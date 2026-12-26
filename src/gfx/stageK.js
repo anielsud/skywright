@@ -4,7 +4,7 @@ import { noWorld } from '../worldK.js';
 import { keep, letGo } from '../lentK.js';
 import { air } from '../airK.js';
 import { show } from '../showK.js';
-import { Pen } from './pen.js';
+import { Pen, begun } from './pen.js';
 import { paramsOf } from './matNames.js';
 import { MOON } from '../moon.js';
 import { EARTH } from '../globe.js';
@@ -126,7 +126,7 @@ export function drawn(id, { of, feed = (ctx) => ctx.on, made = null, still = nul
     if (C.wx) { const p = C.wx.p; C.wx.let(); if (!--C.sky.n) S.sky.delete(p); }
   }
   function make(ctx) {
-    const o = of(ctx); if (!o) return false; const S = ctx.stage, { E, a = [], wx = null } = o; if (E !== S.E) keep(E); /* (its World may go first) */ E.areset(); const L = typeof a === 'function' ? a(E) : a, at = E.aalloc(L.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, at, L.length).set(L);
+    const o = of(ctx); if (!o) return false; const S = ctx.stage, { E, a = [], wx = null } = o; if (E !== S.E) keep(E); /* (its World may go first) */ begun(E); /* (before anything is made there: a place's first records for this renderer start its numbers) */ E.areset(); const L = typeof a === 'function' ? a(E) : a, at = E.aalloc(L.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, at, L.length).set(L);
     const C = (ctx.C = { E, p: 0, wx, sky: null }); if (wx) { wx.hold(); C.sky = S.sky.get(wx.p); if (!C.sky) S.sky.set(wx.p, (C.sky = { n: 0, world: ctx.flight.world })); C.sky.n++; }
     ctx.pen = C.pen = new Pen(ctx, E, (C.p = E.layerNew(S.p, ctx.hold.p, at) >>> 0), null); C.pen.send(); C.line = show().line(E.layerKind(ctx.hold.no), E, C.p, C.pen, ctx.def); made?.(ctx, C); return true;
   }

@@ -2,6 +2,7 @@
 // (src/gfx/layers/signs.js, lights.js, landmarkBridges.js, roadStructures.js, layoutStructures.js, furniture.js, destruct.js, sites.js), beside the JavaScript they were before
 // (ref/airlayers/; node/beside.mjs): the same drawn, frame by frame, as the camera goes and things change; nothing refused, nothing sent while nothing changes, nothing left. The bridges are New York's
 // file at every level of quality; the roads' and the layout's meshes made up here (Node's World has none built); the signs those of New York's survey, on another place's ground.
+import { rwyLamps } from './ref/airfieldWas.js';
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -100,9 +101,9 @@ const CASES = {
   },
   // New York's bridges at every level of quality, as they are neared and left
   async bridges({ W, ok, add }) {
-    const mat = buildingMaterial({ cellPx: 128, interiors: false, lean: true }), all = new Map(), group = new Place('towns'); let bad = '', idle = 0, counts = 0; const lie = (m) => (m.p0 ? m : { p0: [m.c[0], 40, m.c[1]], p1: [m.c[0], 40, m.c[1]], halfW: 30 }); /* (Low has no lines: its bridges are of one level) */ const burn = (v) => { W.wx.heap[W.wx.at('lights', 1)] = v; W.rwyLightsMat.opacity = v; W.rwyLightsMat.visible = true; }; burn(1); /* (the weather's word for the lamps, and what World.relit makes of it) */
+    const old = rwyLamps(), mat = buildingMaterial({ cellPx: 128, interiors: false, lean: true }), all = new Map(), group = new Place('towns'); let bad = '', idle = 0, counts = 0; const lie = (m) => (m.p0 ? m : { p0: [m.c[0], 40, m.c[1]], p1: [m.c[0], 40, m.c[1]], halfW: 30 }); /* (Low has no lines: its bridges are of one level) */ const burn = (v) => { W.wx.heap[W.wx.at('lights', 1)] = v; old.opacity = v; old.visible = true; }; burn(1); /* (the weather's word for the lamps, and what World.relit makes of it) */
     for (const q of ['low', 'medium', 'high', 'ultra']) {
-      const f = await openBridges(await (await fetch(new URL(`../../assets/real/nyc/${bridgesFile(q)}`, import.meta.url))).arrayBuffer(), q), F = { world: Object.create(W, { qName: { value: q }, towns: { value: { group, landmarks: { bridges: f, mat } } } }) }, ids = ['world.towns.bridges', 'world.towns.bridgeLights'], B = await both(ids, F, { caster: true }), had = new Set(), m = f.items.map((it) => it.m), seen = new Map();
+      const f = await openBridges(await (await fetch(new URL(`../../assets/real/nyc/${bridgesFile(q)}`, import.meta.url))).arrayBuffer(), q), F = { world: Object.create(W, { rwyLightsMat: { value: old }, qName: { value: q }, towns: { value: { group, landmarks: { bridges: f, mat } } } }) }, ids = ['world.towns.bridges', 'world.towns.bridgeLights'], B = await both(ids, F, { caster: true }), had = new Set(), m = f.items.map((it) => it.m), seen = new Map();
       F.world.time = W.wx.heap[W.wx.at('time', 1)] = 21.4; const r = await run(B, 40, (i) => { updateBuildingLights(F.world, F.world.t); const b = lie(m[(i >> 2) % m.length]), d = 200 + (i % 4) * 2400 * R(); look((b.p0[0] + b.p1[0]) / 2 + d, 60 + R() * 200, (b.p0[2] + b.p1[2]) / 2 + jig(d), b.p0[0], 40, b.p0[2]); group.visible = i % 11 !== 10; if (i % 7 === 6) burn(pick([0, 0.4, 1])); }, { seen });
       for (const d of drawn(B.N)) had.add(`${d.mat} ${d.count}`); bad ||= r.bad && `${q}: ${r.bad}`; idle += r.idle; for (const [k, v] of seen) all.set(`${q} ${k}`, v); group.visible = true; burn(1); const by = new Set(); for (const d of [100, 1200, 3000, 5000, 9000]) { const b = lie(m[0]); look(b.p0[0] - d - b.halfW, b.p0[1], b.p0[2], 0, 0, 0); B.frame(cam); const w = B.apart(); if (w) bad ||= `${q}, ${d} m off: ${w}`; by.add(drawn(B.N).filter((d) => d.mat === 'building_low_ddn').map((d) => d.count).join()); } counts = by.size;
       if (q === 'ultra') await lives({ ok, add }, B, ids, F); else { B.end(); const w = await gone(B.N); if (w) bad ||= `${q}: left ${w}`; }

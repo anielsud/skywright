@@ -19,7 +19,7 @@
 import { ORDER, BITS } from '../../../../src/gfx/layers.js';
 import { def } from './defs.js';
 import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
-import { airportParts } from '../../../../src/gfx/layers/airport.js';
+import { airportParts } from '../airfieldWas.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst, pointsItem, pointsSync } from './threeKit.js';
 import { floatsOf } from '../../../../src/threeFast.js';
 import { Shown } from './shown.js';

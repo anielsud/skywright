@@ -5,9 +5,8 @@ import { Builder } from './buildings.js';
 import { CollisionMesh } from './collide.js';
 import { putIn, outOf } from './kernMod.js';
 import { WorldK, noWorld } from './worldK.js';
-import { ALS, LOC_Z, KINDS, SignPicture } from './airportKit.js';
-import { FENCE_PARTS, groundMeshes, landsideStyle } from './airportGround.js';
-import { textAt } from './placeK.js';
+import { ALS, LOC_Z } from './airportKit.js';
+import { FENCE_PARTS, landsideStyle } from './airportGround.js';
 
 const F = (L) => Float64Array.from(L);
 // what's put into the module for one call, given back after it: f(put) with put(typed array) -> where
@@ -52,23 +51,21 @@ export function padSlab(world, L, I, lo, dims) {
   });
 }
 
-// The airport (kern/airport.h): the stored buildings T ({ near, far, signs }) and everything built round them, at the runway's height; RWY { len }, World.runways as they are. =>
-// { near, far (its geometry, from close by and from afar), lamps: [places, colours], ground: { meshes, fenceSegs, roadPts, gate }, kit: { signs, signMat, solids, nSigns } }
+// The airport (kern/airport.h): the stored buildings T (placeModels.js) and everything built round them, at the runway's height; RWY { len }, World.runways as they are. It stays in the World's module, `air` { E, p; at: the list of where all of it lies }, where
+// what draws it finds it (kern/airside.h: src/gfx/layers/airport.js, airportArea.js, roads.js). What the page asks of it: { air, ground: { fenceSegs, roadPts, gate }, kit: { solids, nSigns } }
+const SIGNS = ['hold', 'loc', 'dir', 'dist', 'info'];
 export function airport(world, T, RWY) {
-  const { E } = WorldK.of(world), W = world, RW = W.runways, pic = new SignPicture(), str = (L) => new TextEncoder().encode(L.map((t) => t + '\0').join('')), panels = (e) => [...e.front, ...(e.back || [])];
-  const d = F([W.loc.rwyH, W.waterLevel, RWY.len, W.gate ? 1 : 0, landsideStyle(W), RW.length, ...RW.flatMap((r) => [r.x, r.len, r.width])]), more = F(T.signs.flatMap((e) => [e.x, e.z, e.yaw, e.base, e.h || 0, e.frame === false ? 1 : 0, e.front.length, e.back?.length || 0, ...panels(e).map(([k]) => KINDS.indexOf(k))]));
+  const { E } = WorldK.of(world), W = world, RW = W.runways, panels = (e) => [...e.front, ...(e.back || [])], B = T.nameBoard, L = T.lamps;
+  const d = F([W.loc.rwyH, W.waterLevel, RWY.len, W.gate ? 1 : 0, landsideStyle(W), RW.length, ...RW.flatMap((r) => [r.x, r.len, r.width]), ...T.radar.at, ...T.beacon, B.x, B.y, B.z, B.w, B.h, L.p.length / 3, ...L.p, ...L.c]);
+  const more = F(T.signs.flatMap((e) => [e.x, e.z, e.yaw, e.base, e.h || 0, e.frame === false ? 1 : 0, e.front.length, e.back?.length || 0, ...panels(e).map(([k]) => SIGNS.indexOf(k))]));
+  const says = [...RW.flatMap((r) => [r.name, r.back]), ...T.signs.flatMap((e) => panels(e).map(([, t]) => t)), (W.loc.name || 'Skywright').toUpperCase() + ' AIRPORT'].map((t) => t + '\0').join('');
   return lent(E, (put) => {
-    const at = put(d), nP = put(new Int32Array(1)), p = E.apSigns(at, put(str([...RW.flatMap((r) => [r.name, r.back]), ...T.signs.flatMap((e) => panels(e).map(([, t]) => t))])), put(more), T.signs.length, nP) >>> 0, n = new Int32Array(E.memory.buffer, nP, 1)[0]; // (each a view made after the call: the memory may have grown in it)
-    const text = Array.from({ length: n }, (_, k) => textAt(E, p + k * 96 + 40)); text.forEach((t, k) => { new Float64Array(E.memory.buffer, p + k * 96, 5)[1] = pic.wide(t); });
-    const q0 = E.apBuild(at, shapesIn(put, [T.near, T.far])) >>> 0, o = new Uint32Array(E.memory.buffer, q0, 48).slice(), f = (q, k) => outOf(E, Float32Array, o[q], k), list = (q, w) => { const v = outOf(E, Float64Array, o[q], o[q + 1]); return Array.from({ length: v.length / w }, (_, k) => Array.from(v.subarray(k * w, k * w + w))); };
-    const flat = (q, more = null) => { const m = o[q + 3], g = new THREE.BufferGeometry(), set = (name, a, w) => g.setAttribute(name, new THREE.BufferAttribute(a, w)); set('position', f(q, m * 3), 3); set('normal', f(q + 1, m * 3), 3); set('uv', f(q + 2, m * 2), 2); if (more) set('rinfo', f(more, m * 3), 3); return g; };
-    const quads = (q) => { const g = flat(q), I = []; for (let v = 0; v < o[q + 3]; v += 4) I.push(v, v + 2, v + 1, v + 2, v + 3, v + 1); g.setIndex(I); return g; };
-    const mat = pic.paint(text.map((t, k) => { const [kind, , x, y, w] = new Float64Array(E.memory.buffer, p + k * 96, 5); return { kind, text: t, x, y, w }; }), o[46]), signs = new THREE.Mesh(flat(35), mat); signs.name = 'airport signs';
-    const r = { near: builtAt(E, o.subarray(0, 8)), far: builtAt(E, o.subarray(8, 16)), lamps: [f(16, o[18]), f(17, o[18])], kit: { signs, signMat: mat, solids: list(42, 4).map(([x, z, hx, hz]) => ({ x, z, hx, hz })), nSigns: o[47] },
-      ground: { meshes: groundMeshes(W, { edge: quads(19), blast: quads(23), fence: flat(27), road: W.gate ? flat(31, 39) : null }), fenceSegs: list(40, 4), roadPts: list(44, 2), gate: W.gate } };
-    E.apDone(); return r;
+    const q = E.apBuild(put(d), put(new TextEncoder().encode(says)), put(more), T.signs.length, shapesIn(put, [T.near, T.far, T.radar.shape])) >>> 0, o = new Uint32Array(E.memory.buffer, q, 49).slice(), list = (q, w) => { const v = outOf(E, Float64Array, o[q], o[q + 1]); return Array.from({ length: v.length / w }, (_, k) => Array.from(v.subarray(k * w, k * w + w))); };
+    return { air: { E, p: o[48], at: q }, ground: { fenceSegs: list(40, 4), roadPts: list(44, 2), gate: W.gate }, kit: { solids: list(42, 4).map(([x, z, hx, hz]) => ({ x, z, hx, hz })), nSigns: o[47] } };
   });
 }
+// the parked planes' far stand-ins, given to the airport: L [{ at, yaw, far: the faces, farLod.js standIn }]
+export const parkedFar = ({ E, p }, L) => lent(E, (put) => E.apParked(p, L.length, put(F(L.flatMap(({ at, yaw, far }) => [at.x, at.y, at.z, yaw, far.length, ...far.flatMap(([f, col]) => [col, f.length, ...f.flat()])])))));
 
 // where each helipad stands on its roof: roofs { ux, uz, cx, cz, hl, y }, look { x, z } or none, D the deck's half size -> { cx, cz, back, heading, off }
 export function padRoofs(list, net) {

@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { Place } from './place.js';
 import { freeTexOnUpload } from './gpuFree.js';
 import { FB } from './frameBudget.js';
-import { makeNoise, mulberry32, clamp, smoothstep } from './noise.js';
-import { glowTexture, M } from './materials.js';
+import { makeNoise, clamp, smoothstep } from './noise.js';
+import { glowTexture } from './materials.js';
 import { picturesComing } from './pictures.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
@@ -14,8 +14,7 @@ import { todayGround, surfaceOf } from './roads.js';
 import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
-import { Builder, buildingMaterial, C, wallPx } from './buildings.js';
-import { FarLOD, standInInto } from './farLod.js';
+import { buildingMaterial, wallPx } from './buildings.js';
 import { batchParked } from './parkedBatch.js';
 import { TerrainTiles } from './tiles.js';
 import { MapTiles } from './maptiles.js';
@@ -23,7 +22,7 @@ import { terrainDetailUniforms } from './terrainTex.js';
 import { REAL_LOCATIONS, realData } from './realworld.js';
 import { groundMapped } from './groundMap.js';
 import { Squares } from './squares.js';
-import { tileK, paintDone } from './paintK.js';
+import { paintDone } from './paintK.js';
 import { windIn } from './flightK.js';
 import { WeatherK, BOLT, RELIT } from './weatherK.js';
 import { globeOf, earthIn } from './globe.js';
@@ -35,10 +34,10 @@ import { RealScenery } from './realBuildings.js';
 import { Destruction } from './destruction.js';
 import { CloseUpK } from './closeUpK.js';
 import { LaunchPad } from './launchpad.js';
-import { CONNECTORS, TAXI, ALS, airportGate } from './airportKit.js';
+import { airportGate } from './airportKit.js';
 import { infieldPaint, paintInfieldImagery } from './airportGround.js';
 import { STANDS } from './airportPlan.js';
-import { airport as buildAirport } from './sitesK.js';
+import { airport as buildAirport, parkedFar } from './sitesK.js';
 import { infieldColour } from './photos.js';
 import { airportModel } from './placeModels.js';
 import { Helipads } from './helipad.js';
@@ -57,8 +56,6 @@ import { rawHeight } from './fieldK.js';
 import { BuildingK } from './buildingK.js'; // (the build itself, compiled)
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
-import { runwayTexture, taxiTexture, apronTexture, apronGlow } from './airfieldPaint.js';
-import { copyLook, setLook } from './matLook.js';
 
 export const RWY = { len: 1800, width: 45 };
 export { airportGate } from './airportKit.js'; // where the airport's landside road meets the road network (roads.js)
@@ -88,26 +85,6 @@ export const WEATHER = {
   fog: { name: 'Fog', clouds: 0.1, cover: 0, fog: 0.0007, wind: 1, turb: 0.05, rain: 0, snow: 0, storm: 0, dark: 0.25, haze: 4 },
 };
 
-// the airport's far stand-in (World.buildAirport, addParked): from AIRPORT_FAR m (at the flight camera's 60°: 0.25 px a
-// metre at 720p) only its big faces (kern/airport.h poly), and the parked planes as a prism a part (farLod.js)
-const AIRPORT_FAR = 2500;
-// the parked planes: their far stand-ins (farLod.js) from this far from the apron (as traffic.js PATTERN_FAR: a Kestrel's
-// stand-in error well under a pixel at 720p), the rest of the airport still near
-const PARKED_FAR = 800;
-// World.tileNoise's pixels (kern/paint.cpp makes the same)
-export function tilePixels(seed, s, octs, tint, base, amp) {
-  const d = new Uint8ClampedArray(s * s * 4), r = mulberry32(seed);
-  const oct = octs.map(([P, a]) => { const L = new Float32Array(P * P); for (let i = 0; i < L.length; i++) L[i] = r(); return { P, a, L }; });
-  const val = (o, x, y) => { const fx = (x / s) * o.P, fy = (y / s) * o.P; const i = Math.floor(fx), j = Math.floor(fy); const u = fx - i, v = fy - j; const P = o.P;
-    const at = (a, b) => o.L[((b % P + P) % P) * P + ((a % P + P) % P)]; const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
-    return (at(i, j) * (1 - su) + at(i + 1, j) * su) * (1 - sv) + (at(i, j + 1) * (1 - su) + at(i + 1, j + 1) * su) * sv; };
-  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
-    let v = 0; for (const o of oct) v += val(o, x, y) * o.a;
-    const k = base + v * amp + (r() - 0.5) * 24;
-    const i = (y * s + x) * 4; d[i] = k * tint[0]; d[i + 1] = k * tint[1]; d[i + 2] = k * tint[2]; d[i + 3] = 255;
-  }
-  return d;
-}
 const QUALITY = {
   low: { res: 180, bake: 384, trees: 6000, shadows: false, shadowSize: 1024, clouds: 0.45, pixel: 1, post: false },
   medium: { res: 220, bake: 640, trees: 12000, shadows: false, shadowSize: 1024, clouds: 0.65, pixel: 1.25, post: false },
@@ -118,7 +95,6 @@ const QUALITY = {
 // Tables keyed by tier that predate Ultra: look Ultra up as High (World.qBase). Content that wants more on Ultra checks qName.
 export const baseTier = (q) => (q === 'ultra' ? 'high' : q);
 export { QUALITY };
-let NOISE_MAP = null; /* (World.detailTexture's picture) */
 export class World {
   constructor(renderer, scene, opts) {
     this.renderer = renderer; this.scene = scene;
@@ -316,16 +292,6 @@ export class World {
     for (const m of [this.terrainMat, this.patchMat]) if (m) m.userData.U.shadowOn.value = lit ? 0 : 1 - d * 0.8;
     for (const m of [this.detailMat, this.layout?.mats?.ground, this.layout?.mats?.skirt]) if (m?.userData.U) m.userData.U.shadowOn.value = lit ? 0 : 1;
   }
-  detailTexture() { return this.tileNoise(99, [[8, 0.45], [16, 0.25], [32, 0.15], [64, 0.1], [128, 0.05]], [1, 1.01, 0.96], 150, 120); }
-  // (the picture made once a session, each caller's texture its own)
-  tileNoise(seed, octs, tint, base, amp) {
-    const s = 256, tex = (c) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }; if (NOISE_MAP) return tex(NOISE_MAP);
-    const c = document.createElement('canvas'); c.width = c.height = s;
-    const g = c.getContext('2d'), img = g.createImageData(s, s);
-    img.data.set(tileK(seed, s, octs, tint, base, amp) || tilePixels(seed, s, octs, tint, base, amp));
-    g.putImageData(img, 0, 0); NOISE_MAP = c;
-    return tex(c);
-  }
   // Ground colour rules shared by the baked core terrain and the streamed outer tiles.
   baseColor(x, z, h, slope, c, nrm) {
     const r = this.groundColor(x, z, h, slope, c, nrm);
@@ -468,128 +434,35 @@ export class World {
     if (!this.lastBakeDir) { this.lastBakeDir = new THREE.Vector3().copy(d); const L = (this.later ??= []), g = this.bakeShadowsGen(), job = () => { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; /* (FB.later: the frame's share for World.later, frameBudget.js) */ L.unshift(job); } // (the first, while the World is built: once the flight has started, first of World.later, #371; a few ms a frame till done, #426)
     else if (this.lastBakeDir.distanceTo(d) > 0.01) { this.lastBakeDir.copy(d); this.bakeShadows(); }
     if (this.lightsMat) this.lightsMat.opacity = on;
-    if (this.rwyLightsMat) this.rwyLightsMat.opacity = this.rabbitMat.opacity = on;
     if (this.roadGroup) this.roadGroup.userData.lampMat.opacity = Math.max(lamps, this.W.dark > 0.6 ? 1 : 0); ROAD_U.rLamp.value = lamps;
     // (#474: a light switched off (opacity 0) isn't drawn at all: by day each of its Points was a draw of nothing)
-    for (const m of [this.lightsMat, this.rwyLightsMat, this.rabbitMat, this.roadGroup?.userData.lampMat]) if (m) m.visible = m.opacity > 0;
+    for (const m of [this.lightsMat, this.roadGroup?.userData.lampMat]) if (m) m.visible = m.opacity > 0;
     if (this.windowMats) for (const m of this.windowMats) m.emissiveIntensity = 3.5 * f('windows');
   }
 
   // ---------------- runway & airport ----------------
-  // one runway: painted asphalt texture (numbers at both ends: airfieldPaint.js) on a flat strip at x = r.x
-  buildRunwayStrip(r) {
-    const t = runwayTexture(RWY, r.name, r.back, 101 + Math.abs(r.x));
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(RWY.width, RWY.len), new THREE.MeshStandardMaterial({ map: t, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 }));
-    mesh.rotation.x = -Math.PI / 2; mesh.position.set(r.x, this.loc.rwyH + 0.05, 0); mesh.receiveShadow = true; this.group.add(mesh);
-  }
-
+  // where its runways are, and all that goes with them: what the airport is made of (kern/airport.h) and drawn by (kern/airside.h) is in the World's own module, `air`
   buildRunway() {
     // a turned world (real places) names its runways by their real heading: 050 -> 05R / 23L ...
     const n = Math.round((this.loc.north || 0) / 10), nm = (k) => String(((k + 35) % 36) + 1).padStart(2, '0');
     const rwys = n ? RUNWAYS.map((r) => ({ ...r, name: nm(n) + r.name.slice(2), back: nm(n + 18) + r.back.slice(2) })) : RUNWAYS;
-    for (const r of rwys) this.buildRunwayStrip(r);
-    // shoulders, taxiway, apron
-    const asph = new THREE.MeshStandardMaterial({ color: 0x55565a, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, map: this.detailTexture() });
-    asph.map.repeat.set(20, 20);
-    const add = (w2, l, x, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w2, l), asph); m.rotation.x = -Math.PI / 2; m.position.set(x, this.loc.rwyH + 0.03, z); m.receiveShadow = true; this.group.add(m); };
-    // taxiway (centreline + edge lines), connectors with hold-short bars (to both runways), concrete apron with stand markings
-    const paved = (tex, w2, l, x, z, rotZ = false, glow = null) => { const geo = new THREE.PlaneGeometry(w2, l); if (rotZ) geo.rotateZ(Math.PI / 2); const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, ...(glow ? { emissive: 0xffffff, emissiveMap: glow, emissiveIntensity: 0 } : {}) }); if (glow) this.apronMat = mat; const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.set(x, this.loc.rwyH + 0.03, z); m.receiveShadow = true; this.group.add(m); };
-    paved(taxiTexture('taxi', RWY.len), 36, RWY.len, 80, 0);
-    const conn = taxiTexture('conn'); for (const z of [RWY.len / 2 - 20, -RWY.len / 2 + 20, 0]) { paved(conn, 22, 60, 50, z, true); add(160, 22, -100, z); }
-    paved(apronTexture(), 232, 400, 214, 0, false, apronGlow()); // (glow: the floodlights' pools at night)
     this.runways = rwys.map((r) => ({ x: r.x, z: 0, h: this.loc.rwyH, len: RWY.len, width: RWY.width, name: r.name, back: r.back, threshold: new THREE.Vector3(r.x, this.loc.rwyH, RWY.len / 2 - 60), heading: 0 }));
     this.runway = this.runways[0];
-    // runway & approach lights (points shown at night)
-    const lp = [], lc = [];
-    const push = (x, z, c, y = 0.4) => { lp.push(x, this.loc.rwyH + y, z); const cc = new THREE.Color(c); lc.push(cc.r, cc.g, cc.b); };
-    for (const { x: rx } of RUNWAYS) {
-      for (let z = -RWY.len / 2; z <= RWY.len / 2; z += 60) { push(rx - RWY.width / 2 - 1, z, 0xfff0c0); push(rx + RWY.width / 2 + 1, z, 0xfff0c0); }
-      for (let x = -RWY.width / 2; x <= RWY.width / 2; x += 4) { push(rx + x, RWY.len / 2 + 2, 0x30ff60); push(rx + x, -RWY.len / 2 - 2, 0xff3030); }
-    }
-    for (let z = -RWY.len / 2; z <= RWY.len / 2; z += 40) if (!CONNECTORS.some((c) => Math.abs(z - c.z) < 16)) push(TAXI.x0, z, 0x3070ff); // (on airportKit.js's fixtures; none on the apron side)
-    for (const c of CONNECTORS) for (const s of [-1, 1]) for (let x = RWY.width / 2 + 8; x < TAXI.x0; x += 14) push(x, c.z + s * 12, 0x3070ff);
-    // in-pavement lights: runway centreline (white, the last 300 m red), touchdown zone bars over the first 900 m of
-    // each 36, taxiway centreline (green) along A and out over the connectors
-    for (const { x: rx } of RUNWAYS) {
-      for (let z = -RWY.len / 2 + 7.5; z < RWY.len / 2; z += 15) push(rx, z, z < -RWY.len / 2 + 300 ? 0xff4030 : 0xfff6e8, 0.06);
-      for (let z = RWY.len / 2 - 60; z > RWY.len / 2 - 900; z -= 30) for (const s of [-1, 1]) for (const dx of [9, 10.5, 12]) push(rx + s * dx, z, 0xfff6e8, 0.06);
-    }
-    for (let z = -RWY.len / 2; z <= RWY.len / 2; z += 15) push((TAXI.x0 + TAXI.x1) / 2, z, 0x30ff70, 0.06);
-    for (const c of CONNECTORS) for (let x = RWY.width / 2 + 3; x < TAXI.x0; x += 7.5) push(x, c.z, 0x30ff70, 0.06);
-    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3));
-    this.lightsMat = new THREE.PointsMaterial({ size: 3.2, color: new THREE.Color(3, 3, 3), vertexColors: true, map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false });
-    // the airfield's own lights: a fixed few pixels across, like the point sources they are (lightsMat's are metres
-    // across: right for floodlights, but runway lights became glowing balls up close and vanished far off)
-    this.rwyLightsMat = new THREE.PointsMaterial({ size: 4.5, sizeAttenuation: false, color: new THREE.Color(3, 3, 3), vertexColors: true, map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false });
-    // far rows of fixed-size lights pile up in a few pixels and, added together, bloom into blobs: dim each with
-    // distance (a real light's share of the eye falls off too), never below a sixth
-    setLook(this.rwyLightsMat, 'rwy-lights', []);
-    this.group.add(new THREE.Points(lg, this.rwyLightsMat));
-    // sequenced flashing lights ('the rabbit'): one per approach light row, flashing in turn towards each threshold
-    { const sp = [], n = ALS.rows; for (const { x: rx } of RUNWAYS) for (let k = n; k >= 1; k--) sp.push(rx, this.loc.rwyH + 1.6, RWY.len / 2 + ALS.start + k * ALS.step);
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(sp.length), 3));
-      this.rabbitMat = this.rwyLightsMat.clone(); this.rabbitMat.size = 6; copyLook(this.rabbitMat, this.rwyLightsMat); 
-      this.rabbit = new THREE.Points(g, this.rabbitMat); this.rabbit.frustumCulled = false; this.group.add(this.rabbit); }
-    // PAPI (4 lights left of runway near threshold): colour depends on viewer angle, seen from papiAt (kern/airfield.h)
-    this.papiAt = new THREE.Vector3(-RWY.width / 2 - 25, this.loc.rwyH, RWY.len / 2 - 300);
-    const pg = new THREE.BufferGeometry();
-    const pp = []; for (let k = 0; k < 4; k++) pp.push(-RWY.width / 2 - 12 - k * 9, this.loc.rwyH + 1, RWY.len / 2 - 300);
-    pg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3));
-    this.papi = new THREE.Points(pg, new THREE.PointsMaterial({ size: 7, sizeAttenuation: false, color: new THREE.Color(3, 3, 3), vertexColors: true, map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); // (visible by day too, like the real ones)
-    this.group.add(this.papi);
   }
-
   buildAirport() {
-    // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs) with its far stand-in (AIRPORT_FAR); the airfield round them: kern/airport.h
-    const y = this.loc.rwyH, TA = airportModel(), AP = buildAirport(this, TA, RWY);
-    const mat = buildingMaterial({ cellPx: wallPx(this.qName), interiors: this.qName !== 'low', lean: this.qName === 'low' }); // same atlas as the towns
-    this.windowMats = [mat]; if (this.apronMat) this.windowMats.push(this.apronMat);
-    this.beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 6), M.light(0x40ff80).clone()); this.beacon.position.fromArray(TA.beacon); this.beacon.position.y += y; this.group.add(this.beacon);
-    { const B = new Builder(); B.append(TA.radar.shape); this.radar = new THREE.Mesh(B.toGeometry(), mat); this.radar.position.fromArray(TA.radar.at); this.radar.position.y += y; this.radar.castShadow = true; this.radar.name = 'airport radar'; this.group.add(this.radar); }
-    // name board on the terminal roof, lit at night
-    {
-      const c = document.createElement('canvas'); c.width = 1536; c.height = 64; const g = c.getContext('2d');
-      g.fillStyle = '#f2f1ec'; g.fillRect(0, 0, 1536, 64); g.fillStyle = '#1f4f9a'; const txt = (this.loc.name || 'Skywright').toUpperCase() + ' AIRPORT'; g.font = 'bold 50px Arial'; const fs = Math.min(50, 50 * 1480 / g.measureText(txt).width); g.font = `bold ${fs | 0}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 768, 34);
-      const ce = document.createElement('canvas'); ce.width = 1536; ce.height = 64; const ge = ce.getContext('2d'); ge.fillStyle = '#000'; ge.fillRect(0, 0, 1536, 64); ge.font = g.font; ge.textAlign = 'center'; ge.textBaseline = 'middle'; ge.fillStyle = '#fff'; ge.fillText(txt, 768, 34);
-      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-      const sm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: 0x9cc8ff, emissiveMap: new THREE.CanvasTexture(ce), emissiveIntensity: 0 }); this.windowMats.push(sm);
-      const nb = TA.nameBoard, sign = new THREE.Mesh(new THREE.PlaneGeometry(nb.w, nb.h), sm); sign.rotation.y = -Math.PI / 2; sign.position.set(nb.x, nb.y + y, nb.z); this.group.add(sign); // (lettering on the roof slab's fascia, facing the apron)
-    }
-    // the apron's light masts' lamps join the night lights
-    const fp = TA.lamps.p.map((v, i) => (i % 3 === 1 ? v + y : v)), fc = TA.lamps.c;
-    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)); fg.setAttribute('color', new THREE.Float32BufferAttribute(fc, 3));
-    this.group.add(new THREE.Points(fg, this.lightsMat));
-    // the airfield's ground: shoulders, blast pads, perimeter fence, landside road; its furniture: signs, light fixtures, approach lights, PAPI housings, the instrument landing's masts
-    this.airportGround = AP.ground; for (const m of AP.ground.meshes) this.group.add(m);
-    this.apronLife = TA.apronLife; // (the ground equipment's footprints)
-    this.airfield = AP.kit; this.windowMats.push(AP.kit.signMat); AP.kit.signs.receiveShadow = true; this.group.add(AP.kit.signs);
-    { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(AP.lamps[0], 3)); g.setAttribute('color', new THREE.BufferAttribute(AP.lamps[1], 3)); this.group.add(new THREE.Points(g, this.rwyLightsMat)); }
-    const shell = new THREE.Mesh(AP.near, mat); shell.castShadow = shell.receiveShadow = true;
-    const lod = (this.airportLOD = new FarLOD(AIRPORT_FAR, new THREE.Vector3(270, y + 10, 0))); lod.near.add(shell); this.group.add(lod);
-    const far = new THREE.Mesh(AP.far, mat); far.receiveShadow = true; far.name = 'airport far'; lod.far.add(far); this.airportMat = mat;
-    // windsock
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 8, 8), M.paint(0xdddddd)); pole.position.set(-45, y + 4, 600); this.group.add(pole);
-    const sockG = new THREE.ConeGeometry(0.7, 4, 12, 5, true); sockG.rotateX(-Math.PI / 2); sockG.translate(0, 0, 2);
-    const cols = []; const sp = sockG.attributes.position; for (let i = 0; i < sp.count; i++) { const band = Math.floor(sp.getZ(i) / 0.81) % 2; cols.push(1, band ? 1 : 0.35, band ? 1 : 0.05); }
-    sockG.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    this.sock = new THREE.Mesh(sockG, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 })); this.sock.position.set(-45, y + 7.6, 600); this.group.addMoving(this.sock);
+    // what other sites wear: the glow of the night's lamps (the launch pad, the marina, the helipads), the towns' walls (they, and the traffic's far stand-ins)
+    this.lightsMat = new THREE.PointsMaterial({ size: 3.2, color: new THREE.Color(3, 3, 3), vertexColors: true, map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false });
+    this.windowMats = [buildingMaterial({ cellPx: wallPx(this.qName), interiors: this.qName !== 'low', lean: this.qName === 'low' })];
+    // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs) with its far stand-in; the airfield round them
+    const TA = airportModel(), A = buildAirport(this, TA, RWY); this.air = A.air; this.airportGround = A.ground; this.airfield = A.kit; this.apronLife = TA.apronLife; // (the ground equipment's footprints)
   }
-  addParked(objs) { // place parked aircraft meshes on the apron stands (painted on the apron: airfieldPaint.js)
-    const spots = STANDS, lod = this.airportLOD, B = new Builder(); // (B: their far stand-ins, traffic.js parkedStatic, in one mesh)
-    const placed = spots.map((s, i) => {
+  addParked(objs) { // place parked aircraft meshes on the apron stands (painted on the apron: kern/airpaint.h)
+    const placed = STANDS.map((s, i) => {
       const o = objs[i % objs.length].clone(); // (a clone shares its original's geometry and materials; only its pose is new)
-      o.position.x += s[0]; o.position.y += this.loc.rwyH; o.position.z += s[1]; o.rotation.y = s[2];
-      if (o.userData.far) standInInto(B, o.userData.far, o.position.x, o.position.y, o.position.z, s[2]);
-      return o;
+      o.position.x += s[0]; o.position.y += this.loc.rwyH; o.position.z += s[1]; o.rotation.y = s[2]; return o;
     });
-    this.parked = batchParked(placed); // (as few draw calls as their materials allow: scenery.js)
-    const g = lod && B.n ? B.toGeometry() : null;
-    if (g) { // (past PARKED_FAR the parked planes too are their far stand-ins, as the pattern plane's from PATTERN_FAR: ~30 draws as 1, #474)
-      const c = new THREE.Vector3(); for (const o of placed) c.add(o.position); c.divideScalar(placed.length);
-      const pl = (this.parkedLOD = new FarLOD(PARKED_FAR, c)); lod.near.add(pl);
-      const m2 = new THREE.Mesh(g, this.airportMat); m2.receiveShadow = true; m2.name = 'parked mid'; pl.far.add(m2);
-    }
-    if (g) { const m = new THREE.Mesh(g, this.airportMat); m.receiveShadow = true; m.name = 'parked far'; lod.far.add(m); }
+    this.parked = { ...batchParked(placed), stands: placed.map((o) => o.position) }; // (as few draw calls as their materials allow: scenery.js)
+    if (this.air) parkedFar(this.air, placed.map((o, i) => ({ at: o.position, yaw: STANDS[i][2], far: o.userData.far || [] }))); // (from a distance: traffic.js parkedStatic)
   }
 
   // ---------------- vegetation ----------------

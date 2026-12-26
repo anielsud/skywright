@@ -6,7 +6,11 @@ import * as THREE from 'three';
 import { Traffic, parkedStatic } from '../../src/traffic.js';
 import { trafficModels } from '../../src/trafficModels.js';
 import { Stage } from '../../src/place.js';
-import { BLD_U, DMG, FAC_UTEX } from '../../src/buildings.js';
+import { DMG, FAC_UTEX, updateBuildingLights } from '../../src/buildings.js';
+import { STANDS } from '../../src/airportPlan.js';
+import { castersOf, shadowCfg } from '../../src/gfx/quality.js';
+import { oldField } from './ref/airfieldWas.js';
+import { FORMS } from '../../src/gfx/layers/airportArea.js';
 import { ALS } from '../../src/airportKit.js';
 import { CABIN } from '../../src/cabinLight.js';
 import { PLANE_FX } from '../../src/planeMaterials.js';
@@ -17,11 +21,14 @@ import { WorldK } from '../../src/worldK.js';
 import { roadLanes } from '../../src/roadLanes.js';
 import { signalsOf } from '../../src/signals.js';
 for (const f of ['airport', 'airportArea', 'traffic', 'airWater']) { await import(`../../src/gfx/layers/${f}.js`); await import(`./ref/airlayers/${f}.js`); }
-export const nodeSuite = { files: ['kern/things.h', 'kern/airfield.h', 'kern/movers.h', 'kern/traffic.h', 'kern/pen.h', 'kern/game.cpp', 'kern/build/coat.h', 'kern/build/coats.h', 'kern/vehicle.cpp', 'kern/simplify.cpp', 'src/thingsK.js', 'src/moversK.js', 'src/trafficK.js', 'src/worldK.js', 'src/paints.js', 'src/gfx/pen.js', 'src/gfx/layers/airport.js', 'src/gfx/layers/airportArea.js', 'src/gfx/layers/traffic.js', 'src/gfx/layers/airWater.js', 'src/gfx/layers/threeKit.js', 'tools/test/ref/airlayers/vehicle.js', 'src/gfx/layers/vehicleShow.js', 'tools/test/ref/airlayers/*.js', 'tools/test/ref/airfield.js', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/tapecore.js', 'tools/test/thingsk.js'], headless: true };
+export const nodeSuite = { files: ['kern/things.h', 'kern/airside.h', 'kern/airport.h', 'kern/stood.h', 'kern/setup.h', 'src/soilK.js', 'tools/test/ref/airfieldWas.js', 'kern/airfield.h', 'kern/movers.h', 'kern/traffic.h', 'kern/pen.h', 'kern/game.cpp', 'kern/build/coat.h', 'kern/build/coats.h', 'kern/vehicle.cpp', 'kern/simplify.cpp', 'src/thingsK.js', 'src/moversK.js', 'src/trafficK.js', 'src/worldK.js', 'src/paints.js', 'src/gfx/pen.js', 'src/gfx/layers/airport.js', 'src/gfx/layers/airportArea.js', 'src/gfx/layers/traffic.js', 'src/gfx/layers/airWater.js', 'src/gfx/layers/threeKit.js', 'tools/test/ref/airlayers/vehicle.js', 'src/gfx/layers/vehicleShow.js', 'tools/test/ref/airlayers/*.js', 'tools/test/ref/airfield.js', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/tapecore.js', 'tools/test/thingsk.js'], headless: true };
 export const cases = () => [{ id: 'airport', place: 'islands', cost: 4 }, { id: 'about', place: 'islands', cost: 5 }, { id: 'about', place: 'nyc', cost: 9 }, { id: 'lives', place: 'islands', cost: 3 }].map((c) => ({ ...c, what: c.id, id: `${c.id} ${c.place}`, world: c.place }));
 
-const FIELD = ['airport.ground', 'airport.lights', 'world.papi', 'world.rabbit', 'world.airportLOD', 'world.radar', 'world.beacon', 'world.sock', 'world.airfield.signs', 'airport.nameBoard', 'airport.fence'], ABOUT = ['traffic.cars', 'traffic.signals', 'traffic.birds', 'traffic.boats', 'traffic.pattern', 'traffic.heli'];
+const FIELD = ['airport.ground', 'airport.lights', 'world.papi', 'world.rabbit', 'world.airportLOD', 'world.parked', 'world.radar', 'world.beacon', 'world.sock', 'world.airfield.signs', 'airport.nameBoard', 'airport.fence'], ABOUT = ['traffic.cars', 'traffic.signals', 'traffic.birds', 'traffic.boats', 'traffic.pattern', 'traffic.heli'];
 
+// (the pictures the page painted on canvases, which are empty here: airpaint.js has what is on them; the windsock, whose cone three.js turned with a cosine of 6e-17)
+const casts = (q) => (id) => id !== 'world.parked' || castersOf(shadowCfg(q) ? q : null).has(id); // (the parked planes throw one where the terminal does)
+const PAINTED = { drawnOn: (m) => m.startsWith('inst_std'), soft: (M) => M.verts === 78 };
 // ---- both, over one World
 let R, clock = 0; const jig = (k = 1) => (R() - 0.5) * k, pick = (L) => L[Math.floor(R() * L.length)], flight = (W, T = null) => ({ world: W, traffic: T });
 const traffic = async (W, presets) => { const T = new Traffic(new Stage(), W, presets); for (let i = 0; i < 80 && !T.vehicles.shapes; i++) await new Promise((r) => setTimeout(r, 25)); if (!T.vehicles.shapes) throw new Error('no car models'); return T; };
@@ -32,29 +39,32 @@ export async function runCase(c, { presets }) {
 }
 async function run(c, presets) {
   const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.place), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), add = (name, bad, why = '') => ok(name, !bad, bad || why);
-  W.reset(); if (!W.parked) W.addParked([2, 0, 4, 7].map((i) => parkedStatic(presets[i]))); await trafficModels('low'); await CASES[c.what]({ W, ok, add, presets, c }); idsFrom(null); return out;
+  W.reset(); const parked = [2, 0, 4, 7].map((i) => parkedStatic(presets[i])); W.addParked(parked); /* (each case's own: the renderer has their lists let go once it has them) */ await trafficModels('low'); await CASES[c.what]({ W, ok, add, presets, c, parked }); idsFrom(null); return out;
 }
 const CASES = {
-  // the airfield, by day and night, from the ground and the air, near and far, its things and their paints changed at random
-  async airport({ W, ok, add }) {
-    const F = flight(W), B = await both(FIELD, F, { caster: true }), { airportParts } = await import('../../src/gfx/layers/airport.js'), { nameBoard, sockPole } = await import('../../src/gfx/layers/airportArea.js'), P = airportParts(W), objs = [...P.ground, ...P.lights, W.radar, W.beacon, W.sock, sockPole(W), W.airfield.signs, nameBoard(W), W.airportGround.meshes.find((o) => o.name === 'perimeter fence')];
-    const std = objs.map((o) => o.material).filter((m) => !m._A && !m.isPointsMaterial && m !== W.beacon.material && m !== sockPole(W).material), pts = P.lights.map((o) => o.material), back = kept([...std, ...pts, W.airportMat, W.radar.material], [...objs, W.group]), C = W.airportLOD.centre, Pk = W.parkedLOD.centre, forms = new Set(), seen = new Map(), whites = new Set(), rows = new Set(); let bad = '', idle = 0, frames = 0, most = 0; const V0 = [DMG.tex.version, FAC_UTEX.version];
-    const papi = (k) => { W.papi.visible = W.papi.material.visible = W.group.visible = true; look(W.papiAt.x + 3, W.papiAt.y + 900 * Math.tan((2 + k * 0.04) * Math.PI / 180), W.papiAt.z + 900, W.papiAt.x, W.papiAt.y, W.papiAt.z); };
-    const views = [(k) => look(C.x + 120, C.y + 12, C.z + 160 - k, C.x, C.y, C.z), papi, (k) => look(Pk.x + 700 + k * 6, Pk.y + 60, Pk.z, Pk.x, Pk.y, Pk.z), (k) => look(C.x, C.y + 400, C.z + W.airportLOD.dist * (0.9 + k * 0.006), C.x, C.y, C.z), (k) => look(C.x, C.y + 900, C.z - W.airportLOD.dist * (1.2 - k * 0.006), C.x, C.y, C.z)];
+  // the airfield, by day and night, from the ground and the air, near and far, as the wind blows, at every quality
+  async airport({ W, ok, add, parked }) {
+    let O = oldField(W, parked); const C = O.airportLOD.centre, Pk = O.parkedLOD.centre, forms = new Set(), seen = new Map(), whites = new Set(), rows = new Set(), at = (k) => W.wx.at(k, 1), put = (k, v) => { W.wx.heap[at(k)] = v; }, back = kept([], [W.group]), was = W.time, nums = W.wx.heap.slice(); let bad = '', idle = 0, frames = 0, most = 0;
+    const hour = (i = 0, n0 = 1) => { put('time', (W.time = R() * 24)); put('sunElev', jig(2.4)); put('lightsK', pick([0, R() * 0.2, R(), 1])); put('lights', i % n0 && views[Math.floor(i / n0)] === papi ? 1 : pick([0, R(), 1])); put('windows', pick([0, R(), 1])); }, lit = () => { updateBuildingLights(W, W.t); O.sync(); };
+    const papi = (k) => look(O.papiAt.x + 3, O.papiAt.y + 900 * Math.tan((2 + k * 0.04) * Math.PI / 180), O.papiAt.z + 900, O.papiAt.x, O.papiAt.y, O.papiAt.z);
+    const views = [(k) => look(C.x + 120, C.y + 12, C.z + 160 - k, C.x, C.y, C.z), papi, (k) => look(Pk.x + 700 + k * 6, Pk.y + 60, Pk.z, Pk.x, Pk.y, Pk.z), (k) => look(C.x, C.y + 400, C.z + O.airportLOD.dist * (0.9 + k * 0.006), C.x, C.y, C.z), (k) => look(C.x, C.y + 900, C.z - O.airportLOD.dist * (1.2 - k * 0.006), C.x, C.y, C.z)];
     try {
-      for (const f of [() => {}, ...Array.from({ length: 5 * 55 }, (_, i) => () => views[Math.floor(i / 55)](i % 55))]) {
-        if (!frames) views[0](0); f(); W.t += 0.037; W.gust.set(jig(12), 0, jig(12)); if (frames % 40 < 4) W.gust.copy(W.windBase).negate(); cam.fov = frames % 60 > 50 ? 25 : 60;
-        if (frames % 3 === 1) { const m = pick(std); m.color.setRGB(R(), R(), R()); m.emissive?.setRGB(R(), R(), R()); m.emissiveIntensity = R() * 4; if (m.roughness !== undefined) { m.roughness = R(); m.metalness = R(); } }
-        if (frames % 7 === 2) { const m = pick(std); [() => { m.side = pick([0, 1, 2]); }, () => { m.depthWrite = !m.depthWrite; }, () => { m.polygonOffset = !m.polygonOffset; }, () => { m.fog = !m.fog; }, () => { m.toneMapped = !m.toneMapped; }, () => { if (m.alphaTest > 0) m.alphaTest = 0.2 + R() * 0.5; }, () => { if (m.map) m.map.offset.set(R(), R()); }][Math.floor(R() * 7)](); }
-        if (frames % 5 === 3) { const m = pick(pts); m.opacity = pick([0, R(), 1]); m.visible = R() > 0.2; m.size = 2 + R() * 5; m.color.setRGB(R() * 3, R() * 3, R() * 3); } if (frames % 6 === 4) { pick(objs).visible = R() > 0.5; for (const o of objs) if (R() < 0.3) o.visible = true; }
-        if (frames % 8 === 5) { BLD_U.uDark.value = R(); BLD_U.uDay.value = R(); BLD_U.uLit.value.set(R(), R(), R(), R()); BLD_U.uProf.value.x = R(); W.airportMat.emissive.setRGB(R(), R(), R()); } if (frames % 90 === 60) { DMG.data[7] = R(); DMG.tex.needsUpdate = true; } if (frames % 70 === 65) FAC_UTEX.needsUpdate = true; W.group.visible = frames % 50 !== 49; if (frames % 97 === 96) B.on(false); else B.on(true);
-        const n = B.frame(cam); most = Math.max(most, frames ? n : 0); const w = B.apart(); if (w) bad ||= `frame ${frames}: ${w}`; if (frames % 4 === 0) idle += B.again(cam); for (const d of drawn(B.N)) { seen.set(d.mat, (seen.get(d.mat) || 0) + 1); if (d.M.verts === 8 && d.mat === 'lamp_pts_low') whites.add(d.from); }
-        { const d = drawn(B.N).find((d) => d.mat === 'lamp_pts_low' && d.M.nix === W.rabbit.geometry.attributes.position.count); if (d) rows.add(d.from / d.count); } forms.add(B.L[4].was.ctx.field.forms); frames++;
+      hour(); lit(); views[0](0); for (const q of ['low', 'medium', 'high', 'ultra']) {
+        const WQ = Object.create(W, { qName: { value: q } }), F = flight(WQ); if (q !== 'low') { O.parked.dispose(); O = oldField(WQ, parked); lit(); } const B = await both(FIELD, F, { caster: casts(q) }, undefined, flight(O)), full = q === 'low', n0 = full ? 55 : 12, wide = views[1]; let none = 0;
+        for (let i = 0; i < 5 * n0; i++) {
+          W.t += 0.037; W.gust.set(jig(12), 0, jig(12)); if (frames % 40 < 4) W.gust.copy(W.windBase).negate(); if (frames % 3 === 1) hour(i, n0); (full ? views[Math.floor(i / n0)] : views[Math.floor(i / n0)])(Math.floor((i % n0) * 55 / n0)); cam.fov = frames % 60 > 50 ? 25 : 60; if (views[Math.floor(i / n0)] === wide) cam.fov = 60;
+          W.group.visible = frames % 50 !== 49; if (frames % 97 === 96) B.on(false); else B.on(true); lit();
+          const n = B.frame(cam); most = Math.max(most, i ? n : 0); const w = B.apart(PAINTED); if (w) bad ||= `${q}, frame ${i}: ${w}`; if (frames % 4 === 0) idle += B.again(cam); const D = drawn(B.N); if (!D.length) none++; for (const d of D) { seen.set(d.mat, (seen.get(d.mat) || 0) + 1); if (d.M.verts === 8 && d.mat === 'lamp_pts_low') whites.add(d.from); }
+          { const d = D.find((d) => d.mat === 'lamp_pts_low' && d.M.verts === O.rabbit.geometry.attributes.position.count); if (d) rows.add(d.from / d.count); } forms.add(B.L[4].was.ctx.field.forms); frames++;
+        }
+        if (none > 5 * n0 / 10) bad ||= `${q}: nothing drawn in ${none} frames`;
+        if (full) { const far = ['world.radar', 'world.sock'].map((id) => B.L.find((l) => l.id === id)); W.group.visible = true; B.on(true); lit(); cam.fov = 60; look(C.x, C.y + 100, C.z + 9000, C.x, C.y, C.z); B.frame(cam); W.t += 1; W.gust.set(9, 0, -9); ok('too far off to see it turn: nothing sent', far.reduce((s, l) => s + l.now.frame({ camera: cam }), 0) === 0); }
+        B.end(); add(`${q}: nothing refused, nothing left`, await gone(B.N));
       }
-    } finally { back(); }
+    } finally { back(); W.wx.heap.set(nums); W.time = was; O.parked?.dispose(); }
     add('every frame, drawn as it was', bad, `${frames} frames, ${[...seen].map(([k, v]) => `${k} ${v}`).join(', ')}`); ok('all of it was seen: every form of the terminal and its planes, every count of the PAPI\'s white, every row of the rabbit, every program', forms.size === 4 && whites.size === 5 && rows.size === ALS.rows && ['inst_std_low', 'inst_std_low_mask', 'lamp_pts_low', 'building_low_ddn', 'vehicle_lean_grime', 'vehicle_lean_skin_r', 'vehicle_lean_glass', 'vehicle_low_blend_l0'].every((k) => seen.has(k)), `${[...forms]}; white from ${[...whites]}; ${rows.size} of ${ALS.rows} rows; ${[...seen.keys()]}`);
-    { const far = ['world.radar', 'world.sock'].map((id) => B.L.find((l) => l.id === id)); back(); cam.fov = 60; look(C.x, C.y + 100, C.z + 9000, C.x, C.y, C.z); B.frame(cam); W.t += 1; W.gust.set(9, 0, -9); ok('too far off to see it turn: nothing sent', far.reduce((s, l) => s + l.now.frame({ camera: cam }), 0) === 0); }
-    ok('nothing changed, nothing sent; little when something does', idle === 0 && most < 60, `${idle} idle, ${most} records at most`); DMG.tex.version = Math.max(DMG.tex.version, V0[0]); B.end(); add('nothing refused, nothing left', await gone(B.N));
+    ok('nothing changed, nothing sent; little when something does', idle === 0 && most < 60, `${idle} idle: ${[...noisy]}, ${most} records at most`);
+    ok("the page's numbers for it are the C++'s", STANDS.length === 6 && FORMS.area(W).dist === O.airportLOD.dist && FORMS.planes === O.parkedLOD.dist && C.distanceTo(FORMS.area(W).centre) < 1e-9, '');
   },
   // the street, the lights, the birds, the boats, the plane and the helicopter, for a while, from by each and from far off
   async about({ W, ok, add, presets, c }) {
@@ -73,13 +83,13 @@ const CASES = {
     ok('nothing changed, nothing sent', idle === 0, `${idle} idle: ${[...noisy]}`); B.end(); T.dispose(); add('nothing refused, nothing left', await gone(B.N));
   },
   // hidden between flights and taken back; a World's module gone and made again; a picture that comes late, or is drawn again; a new renderer
-  async lives({ W, add, ok, presets }) {
-    const T = await traffic(W, presets), F = flight(W, T), all = [...FIELD, ...ABOUT], C = W.airportLOD.centre, go = (B, n = 3) => { let w = ''; for (let i = 0; i < n; i++) { step(T, 1 / 30); W.t += 0.03; clock += 33; look(C.x + 90 + i, C.y + 30, C.z + 200, C.x, C.y, C.z); B.frame(cam); w ||= B.apart({ tol: 1e-6, fewer: true }); } return w; };
-    const others = new Set(WorldK.of(W).ends); /* (the World is shared: what an earlier case has still drawn from it isn't this one's) */ let B = await both(all, F, { caster: false }), N = B.N; add('drawn as it was with no shadows of its own', go(B)); const had = N.C.left(), n0 = N.C.shown().length;
+  async lives({ W, add, ok, presets, parked }) {
+    const O = oldField(W, parked), T = await traffic(W, presets), F = flight(W, T), FO = flight(O, T), all = [...FIELD, ...ABOUT], C = O.airportLOD.centre, go = (B, n = 3) => { let w = ''; for (let i = 0; i < n; i++) { step(T, 1 / 30); W.t += 0.03; clock += 33; look(C.x + 90 + i, C.y + 30, C.z + 200, C.x, C.y, C.z); updateBuildingLights(W, W.t); O.sync(); B.frame(cam); w ||= B.apart({ tol: 1e-6, fewer: true, ...PAINTED }); } return w; };
+    const others = new Set(WorldK.of(W).ends); /* (the World is shared: what an earlier case has still drawn from it isn't this one's) */ let B = await both(all, F, { caster: false }, undefined, FO), N = B.N; add('drawn as it was with no shadows of its own', go(B)); const had = N.C.left(), n0 = N.C.shown().length;
     for (const l of B.L) l.now.park(true); const hid = N.C.shown().length, sent = B.L.reduce((s, l) => s + l.now.frame({ camera: cam }), 0); for (const l of B.L) l.now.park(false); const w = go(B), stay = had.map((x) => N.C.left().includes(x)); ok('put by, nothing of it shows and nothing is sent; taken back, it is all there again, none of it made afresh', !hid && !sent && !w && stay.every(Boolean) && n0 > 40, `${hid} shown, ${sent} sent, ${w}, ${stay.filter(Boolean).length} of ${had.length} things still there`);
     const K = WorldK.of(W), was = N.C.left().length, held = [...K.ends].filter((f) => !others.has(f)); for (const f of held) f(); N.gfx.flush(); const less = N.C.left().length, again = go(B); ok("the World's module gone, what was drawn from it is gone from the renderer; made again, it is drawn again", held.length === 5 && less < was && !again && N.C.left().length > less + 50, `${held.length} layers of it, ${was} things, ${less}, ${N.C.left().length}: ${again}`);
-    const L = B.L.find((l) => l.id === 'world.airportLOD').now.ctx.T, wears = [...L.wears].map((k) => L.paints.pics[k]).filter((t) => t.image?.width > 0 && !t.isDataTexture), t = wears[0]; let re = 0; if (t) { const at = N.C.records; t.needsUpdate = true; go(B, 1); re = N.C.records - at; } add('a picture of a paint drawn again is given again', !t ? 'no picture' : re ? '' : 'nothing sent', re);
+    const L = B.L.find((l) => l.id === 'world.parked').now.ctx.T, wears = [...L.wears].map((k) => L.paints.pics[k]).filter((t) => t.image?.width > 0 && !t.isDataTexture), t = wears[0]; let re = 0; if (t) { const at = N.C.records; t.needsUpdate = true; go(B, 1); re = N.C.records - at; } add('a picture of a paint drawn again is given again', !t ? 'no picture' : re ? '' : 'nothing sent', re);
     if (t) { const im = t.image; t.image = { width: 0, height: 0 }; L.make(() => L.give(L.paints.pics.indexOf(t))); const waits = L.late.size, dark = go(B, 1); t.image = im; const w = go(B, 1); ok('one that comes late is worn when it comes, a dark one till then', waits === 1 && L.late.size === 0 && dark && !w, `${waits}, then ${L.late.size}; ${dark}; ${w}`); }
-    B.end(); add('nothing left, nor refused', await gone(N)); B = await both(all, F, { caster: true }); add('a new renderer: drawn as it was', go(B)); B.end(); T.dispose(); add('nothing left of that either', await gone(B.N));
+    B.end(); add('nothing left, nor refused', await gone(N)); B = await both(all, F, { caster: casts('low') }, undefined, FO); add('a new renderer: drawn as it was', go(B)); B.end(); T.dispose(); add('nothing left of that either', await gone(B.N));
   },
 };

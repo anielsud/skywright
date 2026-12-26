@@ -36,7 +36,7 @@ import { setup as vehSetup, makeInstance, layout as vehLayout, meshOf as vehMesh
 import { CULL2 } from '../../../../src/gfx/layers/pieces.js';
 import { Shown } from './shown.js';
 import { levelPieces } from './was.js';
-import { nameBoard, sockPole } from '../../../../src/gfx/layers/airportArea.js';
+import { nameBoard, sockPole } from '../airfieldWas.js';
 import { AirfieldK, NEAR, PARKED, MID, FAR, NEVER, RADAR as RADAR_K, SOCK as SOCK_K, BEACON as BEACON_K, AREA as AREA_K } from './was.js';
 import { shown } from '../../../../src/place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
