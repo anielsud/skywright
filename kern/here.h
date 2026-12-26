@@ -39,6 +39,8 @@ EX(worldIn) void worldIn(OnePlace* p) { goTo(p ? p : &NOWHERE); } // (0: none)
 // a new one, nothing in it; 0: there are too many
 EX(worldNew) OnePlace* worldNew() { u32 id = 1; while (id < MOST_HEAPS && WHOSE[id]) id++; if (id == MOST_HEAPS) return 0; AtHome s; OnePlace* p = new (halloc(sizeof(OnePlace))) OnePlace(0); p->own.id = id; WHOSE[id] = &p->own; return p; }
 EX(worldEnd) void worldEnd(OnePlace* p) { if (thePlace == p) goTo(&NOWHERE); hWhole(p->own); WHOSE[p->own.id] = 0; hfree(p); }
+// how many there are now (tests: none is left behind)
+EX(worldCount) int worldCount() { int n = 0; for (u32 id = 1; id < MOST_HEAPS; id++) n += WHOSE[id] != 0; return n; }
 // where the places' own data is (field.cpp, placeData.h): kept for the session, whichever World is built from it; with an arena of its own, for it is read while another's calls are in hand
 static Heap* nature::landHeap() { if (!LANDS.own.id) { u32 id = 1; while (id < MOST_HEAPS && WHOSE[id]) id++; if (id == MOST_HEAPS) __builtin_trap(); LANDS.own.id = id; WHOSE[id] = &LANDS.own; } return &LANDS.own; }
 // a World's own ground asks these of the land it lies on, past its grids (world.h NAT): h its Here (outer.h)
