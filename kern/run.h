@@ -226,6 +226,7 @@ struct Sortie {
       case V_STRAIN: sayOf("strain", part); play(Mixer::PL_WARN); if (M) M->strain(x, inside); break;
       case V_OVERG: sayOf("overg", part); play(Mixer::PL_WARN); break;
       case V_SCORCH: if (part >= 0 && part < A.np && A.P[part].eng >= 0) { sayOf("scorch", part); play(Mixer::PL_WARN); } break;
+      case V_DETACH: if (const int why = (int)e.a[0]; why != Y_WRECK) { sayOf("off", part, why == Y_GEAR); play(Mixer::PL_WARN); } break;
       case V_WRECK: say("wreck"); break;
       case V_UPRIGHT: say("upright"); break;
       case V_AFLOAT: say("afloat"); break;

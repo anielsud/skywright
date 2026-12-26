@@ -25,6 +25,8 @@ import { HEADLESS } from '../../src/aircraft.js';
 import { cloneDesign, analyze } from '../../src/design.js';
 import { mulberry32 } from '../../src/noise.js';
 import { noWorld, WorldK } from '../../src/worldK.js';
+import { FAR_ON } from '../../src/farCity.js';
+import { POOL } from '../../src/pool.js';
 import { flightLog } from '../../src/page/flightLog.js';
 import { oldRun } from './ref/run.js';
 import { Governor, nextTier, TIERS } from './ref/autoQuality.js';
@@ -43,7 +45,7 @@ const RUNS = [
   { id: 'the quality changed, frames too slow, Auto', car: 'Kestrel', cfg: { start: 'air' }, frames: 700, slow: (i) => i > 150 && i < 420, does: [(i, H) => { if (i === 30) H.set({ resolution: '0.75' }); if (i === 60) H.set({ resolution: 'auto' }); if (i === 90) H.set({ quality: 'auto' }); if (i === 600) { H.tap('p'); H.click('hangar'); } }], need: { ratios: 5, left: 1 } },
   { id: 'a place that will not load, then one that does', car: 'Kestrel', cfg: { start: 'air', location: 'nyc' }, fails: true, frames: 90, does: [(i, H) => { if (i === 10) H.start({ location: 'islands' }); }], need: { failed: 1, starts: 2 } },
   { id: 'the ring race', car: 'Kestrel', cfg: { start: 'air', mode: 'rings' }, frames: 900, does: [hold(2, 40, 'Shift'), (i, H) => { if (i > 300 && i % 40 === 0) H.ring(); if (i === 890) H.click('hangar'); }], need: { ended: 1, said: 12 } },
-  { id: 'the landing challenge', car: 'Kestrel', cfg: { start: 'approach', mode: 'landing' }, frames: 700, does: [(i, H) => { if (i === 30) H.down(); }, hold(35, 400, 'b')], need: { ended: 1, said: 1 } },
+  { id: 'the landing challenge', car: 'Kestrel', cfg: { start: 'approach', mode: 'landing' }, frames: 1100, does: [(i, H) => { if (i === 30) H.down(); }, hold(5, 500, 'Control'), hold(31, 1000, 'b')], need: { ended: 1, said: 1 } },
 ];
 export const cases = () => [...RUNS.flatMap((r) => [0, 3].map((late) => ({ id: `${r.id}${late ? ', three frames late' : ''}`, run: r.id, late, world: 'islands', cost: 8 }))), { id: 'Auto quality, number for number', auto: true, cost: 1 }];
 
@@ -78,12 +80,12 @@ async function play(old, r, late, world, presets) {
   const hud = { visible: true, toast: note('toast'), center: note('center'), station: (t) => t && said.push(`station ${t}`), show(on) { this.visible = on; }, setTouch() {}, draw() {} }, hint = ui.hint; ui.hint = note('hint');
   const controls = { enabled: false, vehicle: 'plane', showTouch() {}, setVehicle(k) { this.vehicle = k; }, setExit(v) { this.exit = v; }, setRepair(v) { this.mend = !!v; }, calibrate() {}, poll() {}, draw() {}, sync() {} };
   const ctl = new ControlsK(L); const cam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000), rig = new CameraRig(cam, ctl.look()), gsight = new GSight(), diag = new Proxy({}, { get: (t, k) => (k === 'ext' ? null : k === 'loaf' ? false : () => ({})) }), hperf = { arm() {}, stop() {}, frame() {} }, pacer = new Pacer(null), sounds = new Sounds();
-  const net = { count: 1, active: false, players: new Map(), markers: () => null, attach() {}, detach() {}, leave() {}, update() {}, building() {}, pauseHTML: () => '' }, upd = { updatePending: false, settingsRestart: false, reloadFresh() {}, restartWanted: () => false }, analytics = { on: true, capture: (n, p) => sent.push(`${n} ${JSON.stringify(p)}`), flush() {} }; let settled = null, G = null, X = null, readouts = null;
+  const net = { count: 1, active: false, players: new Map(), markers: () => null, attach() {}, detach() {}, leave() {}, update() {}, building() {}, pauseHTML: () => '' }, upd = { updatePending: false, settingsRestart: false, reloadFresh() {}, restartWanted: () => false }, analytics = { on: true, capture: (n, p) => /* (but fif_0: the frame a pause or the end is pressed in was counted as flown; now the press is heard before) */ sent.push(`${n} ${JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(JSON.stringify(p))).filter(([k]) => !/fif_0$/.test(k)).sort(([a], [b]) => (a < b ? -1 : 1))))}`), flush() {} }; let settled = null, G = null, X = null, readouts = null;
   const settingsModal = (back) => { settled = ui.modal('<h2>Settings</h2>', '', back); }, bar = { begin: () => {}, phase() {}, text(s) { this.line = s; }, glide() {}, done() {}, armed: () => Promise.resolve() }, post = { rays: { uv: new THREE.Vector2() }, tick() {}, look(o) { this.l = o; }, shafts() {}, flare() {}, ambientOcclusion() {}, shock(v) { said.push(`shock ${v}`); } };
   const perf = old ? new Governor() : null, logbook = new LogK({ crossing: () => !old && X.inside, get perf() { return old ? perf : X.perf; }, diag, pacer, settings, renderer: 'new', msaa: false, farCity: () => false, canvas: () => renderer.domElement, cockpit: () => rig.mode === 'cockpit', battery: () => ({}), hidden: () => hidden, now: () => clock }, L);
   hud.onMessage = old ? (k, t) => logbook.log(k, t) : null; ctl.open(); logbook.open(); sounds.open(L.way, 9); for (const k of ['shot', 'place', 'ui', 'say', 'start', 'stop', 'boom', 'duck']) if (soundsOf(L, k)) L.on(`sound.${k}`, (of, ...a) => sounds_.push(`${k} ${k === 'place' ? '' : a[0]}`)); flightLog(L, (n, p) => analytics.capture(n, p), () => {});
   const common = { ui, link: L, LS, settings, flightCfg, analytics, logbook, renderer, hangar, presets, diag, pacer, post, audio, sounds, rig, ctl, controls, hud, gsight, net, isTouch: false, hperf, upd, planeLabel: (d) => d.name, planeKind: () => 'plane' }, key = () => `${World.key({ location: 'islands', quality: 'low', time: 12, weather: 'clear', moon: 'real' })}|cliff${CLIFF.level}`;
-  const place = () => ({ key: key(), world, scene: world.testScene ||= new Stage(), kids: world.testKids ||= new Set(world.testScene.children) }), facts = () => ({ touch: false, dpr: 2, msaa: false, aa: 'off' }); let draw = () => {}, act, start, away;
+  const place = () => ({ key: key(), world, scene: world.testScene ||= new Stage(), kids: world.testKids ||= new Set(world.testScene.children) }), facts = () => ({ touch: false, dpr: 2, msaa: false, aa: 'off', far_city: FAR_ON.on, rock_relief: 'undefined', cliff_detail: 'undefined', threads: POOL, threads_setting: 'undefined', res_setting: String(settings.resolution), cpu_cores: globalThis.navigator?.hardwareConcurrency || null, gpu: 'other' }); let draw = () => {}, act, start, away;
   if (old) {
     readouts = new ReadoutsK(L.way); X = oldRun({ ...common, flightCam: cam, perf, gfxCore: core, gvis: { draw() {} }, yard: { poll() {}, seen() {} }, buildStats: { take: () => ({}), base: null }, flightUI: page.querySelector('#flight-ui'), readouts, startExpected: expected, loadBar: bar, view: () => [W, HT], dpr: 2, paceMode: () => 'off', autoTier: 'high', loading(on) { page.querySelector('#loading').classList.toggle('show', on); }, settingsModal });
     L.on('input.act', (n) => X.onAction(ACTS[n])); act = (n) => X.onAction(n); start = (cfg) => X.startFlight(cfg); away = () => X.away(); X.applyQuality();
@@ -92,16 +94,16 @@ async function play(old, r, late, world, presets) {
     const P = flightPage({ link: L, LS, settings, analytics, audio, hud, controls, net, loadBar: bar, expected, touch: () => false, placeName: (l) => l, report: () => logbook.report(), upd, settingsModal, helpModal: settingsModal, canvas: renderer.domElement }), tell = () => P.tell(W, HT, 2, 0); tell(); L.frame(); readouts = new ReadoutsK(L.way);
     draw = () => P.draw(); act = (n) => P.act([...ACTS, 'report'].indexOf(n)); start = (cfg) => P.start({ ...flightCfg, ...cfg }, design.name); away = () => P.away(); X.frameOf = (now) => { audio.tell(); tell(); X.due = now; L.frame(); draw(); audio.frame(); };
   }
-  if (old) X.kept = place(); else X.make.kept = place(); said.length = 0; seen.ratios = 0; let lastScreen = '', lastState = '';
+  if (old) X.frame(clock); else X.frameOf(clock); /* (a frame of the hangar) */ if (old) X.kept = place(); else X.make.kept = place(); said.length = core.drawn = 0; seen.ratios = 0; let lastScreen = '', lastState = '';
   const H = {
     key: (k, down) => { if (!down || controls.enabled) L.do('input.key', KEYS.indexOf(k), down ? 1 : 0); }, tap(k) { this.key(k, true); this.key(k, false); }, act,
-    click(a) { if (late) { this.want = a; return; } this.press(a); }, press(a) { const b = page.querySelector(`#modal-root [data-a="${a}"]`); if (!b) return false; if (a === 'hangar') { seen.left++; } if (a === 'restart') seen.restarts++; b.fire('click'); return true; },
+    click(a) { this.want = a; }, /* (as soon as it's there to press) */ press(a) { const b = page.querySelector(`#modal-root [data-a="${a}"]`); if (!b) return false; if (a === 'hangar') { seen.left++; } if (a === 'restart') seen.restarts++; b.fire('click'); return true; },
     hide() { hidden = true; away(); hidden = false; }, closed() { settled?.close(); settled = null; }, set(o) { Object.assign(settings, o); if (old) { if (o.quality) { perf.scale = 1; perf.level = 0; } if (o.resolution) perf.scale = 1; X.applyQuality(); } },
     start(cfg = {}) { seen.starts++; if (old) X.kept ||= place(); else if (!X.make.kept) X.make.kept = place(); start({ ...r.cfg, ...cfg }); return this.loading(); },
     // (the place's files come in their own time: no frame meanwhile, or as many as the link is late)
     async loading() { for (let i = 0; i < 4000 && (X.state === 'loading' || (late && X.state === 'hangar' && i < 40)); i++) { if (late) L.frame(); await rest(1); } await rest(6); dice(); world.wx.reset(); world.wx.set({ windBase: [2, 0, -2.5], gust: [0, 0, 0], gustT: [0, 0, 0] }); dice(); }, // (chance from its start again: what drew on it while loading did so in its own time)
-    hurt() { X.F?.ac.damage?.(3, 40); X.F?.ac.breakOff?.(4, 'impact'); }, ring() { const F = X.F, m = F?.mission; if (!m || m.done) return; const g = m.rings[m.idx]; F.ac.spawn(F.env, g.p.clone().addScaledVector(g.n, -60), Math.atan2(-g.n.x, -g.n.z), { air: true, alt: g.p.y, speed: 90 }); },
-    down() { const F = X.F; F.ac.spawn(F.env, new THREE.Vector3(world.runway.x, 0, world.runway.len / 2 - 300), 0, { air: true, alt: world.loc.rwyH + 6, speed: 40 }); },
+    hurt() { X.F.ac.breakPart(X.F.ac.parts[3].i, 'impact'); X.F.ac.events = X.F.ac.events.filter((e) => e.type === 'debris'); } /* (by hand: its words aren't the game's to say) */, ring() { const F = X.F, m = F?.mission; if (!m || m.done) return; const g = m.rings[m.idx]; F.ac.spawn(F.env, g.p.clone().addScaledVector(g.n, -60), Math.atan2(-g.n.x, -g.n.z), { air: true, alt: g.p.y, speed: 90 }); },
+    down() { const F = X.F; F.ac.spawn(F.env, new THREE.Vector3(world.runway.x, 0, world.runway.len / 2 - 300), 0, { air: true, alt: 6, speed: 33 }); },
   };
   const net_ = globalThis.fetch; if (r.fails) globalThis.fetch = () => Promise.reject(new Error('offline')); await H.start(); globalThis.fetch = net_; const log = [];
   for (let i = 0; i < r.frames; i++) {
@@ -111,7 +113,8 @@ async function play(old, r, late, world, presets) {
     const g = old ? perf : X.perf; log.push({ state: [st, !!F?.warm, !!F?.blink, !!F?.shownEnd], flight: F ? [F.t, ...v(F.ac.x), ...v(F.ac.v), F.ac.dead, F.play.on, F.ac.gearDown, F.ac.flaps, F.ac.smokeOn] : null, camera: [rig.mode, ...v(cam.position), +cam.fov.toFixed(9), cam.near, cam.far], said: said.slice(), screen, quality: [g.scale, g.level, g.ema, X.tier, pic.ratio, ...pic.size], drawn: [core.drawn, core.view, bar.line], page: [body.at.class || '', controls.enabled, controls.vehicle, controls.exit ?? null, !!controls.mend, hud.visible, page.querySelector('#blink')?.at.class || '', page.querySelector('#flight-ui').style.display || '', page.querySelector('#loading').at.class || ''], sent: sent.slice(), heard: sounds_.splice(0).sort(), kept: { ...store } });
     log.at(-1).said = said.slice(log.at(-1).from = said.done || 0); said.done = said.length; delete log.at(-1).from; log.at(-1).sent = sent.slice(sent.done || 0); sent.done = sent.length;
   }
-  if (X.F) { if (old) X.endFlight(); else X.bid('end'); } ui.hint = hint; return { log, said, sent, screens, states, errors, seen };
+  if (X.F) { if (old) X.endFlight(); else X.bid('end'); } ui.hint = hint; if (globalThis.DBG && process.env.RUNK_TRACE) for (let i = 0; i < log.length; i++) { const q = log[i]; if (q.heard.length || q.said.length || i % 50 === 0) globalThis.DBG(old ? 'old' : 'new', i, q.state[0], q.flight?.slice(0, 7).map((v) => v.toFixed(1)).join(), q.heard.join('; '), '|', q.said.join('; ')); }
+  return { log, said, sent, screens, states, errors, seen };
 }
 const soundsOf = (L, k) => { try { L.on(`sound.${k}`, () => {}); return true; } catch { return false; } };
 

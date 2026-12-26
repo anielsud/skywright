@@ -380,7 +380,7 @@ export function oldRun(D) {
     if (upd.updatePending) { if (upd.isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
     if (upd.settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
     gsight.clear(); gvis.draw(null); readouts?.leave();
-    document.body.classList.remove('onfoot'); controls.setExit(null); controls.setRepair(false); $('#blink')?.classList.remove('on');
+    loading.remove('show'); /* (put right since: left while it loaded, its loading screen stayed over the hangar) */ document.body.classList.remove('onfoot'); controls.setExit(null); controls.setRepair(false); $('#blink')?.classList.remove('on');
     const f = F; F = null; GLASS.onePass = false; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
     // Collect every GPU resource the flight scene holds BEFORE the subsystems detach their groups (anything detached first
     // used to be skipped, and materials/textures were never freed: ~64 geometries + ~18 textures leaked per flight, #80).
