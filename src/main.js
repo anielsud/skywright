@@ -676,7 +676,7 @@ function onAction(a) {
 // ---------- flight event handling ----------
 // what the frame's step says happened (playK.js), once the vehicle has had its own (Aircraft.happened): what's heard, written and noted of it. Its smoke and sparks are made already (kern/play.h)
 function played(f, L) {
-  const { ac } = f, o = f.play.look().out; if (o[6] > 0) rig.shake(o[6]); if (o[7] > 0) post.shock(o[7]);
+  const { ac } = f;
   for (const { kind, part, a } of L) switch (kind) {
     case 'sound': { const [name, p, at] = soundOf(a); audio.play(name, p, at); break; }
     case 'engineoff': audio.engineStop(engineKinds(ac)); break;
@@ -759,9 +759,13 @@ function stepFlight(dtReal) {
   const { ac, world, effects, traffic } = f;
   if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
   f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
-  const c = controls.update(dtReal), [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
+  // all of it that's worked out (kern/round.h): your vehicle and what it runs into, all else that moves, then the camera and what goes by it: what the g does to the eyes, the air rushing past, the weather there, your lamps, what there is to hear, whether the flight is over
+  // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests': the two halves of it, with that in between; rate: the cockpit's screens are drawn less often when frames are tight)
+  const c = controls.update(dtReal), o = { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }, deck = f.cfgStart === 'pad' ? world.pad.deckY : NaN;
+  const s = { foot: f.onFoot, over: f.shownEnd, rush: !f.onFoot && (rig.mode === 'chase' || rig.mode === 'cockpit'), shows: { rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1, metric: settings.units === 'metric', players: net.players } };
+  let [L, M, H] = f.steer ? f.round.fly(dtReal, c, o, flightCam.position, deck) : f.round.frame(dtReal, c, o, flightCam.position, deck, s); f.steer?.();
   ac.happened(L); const [dt] = f.play.look().out; if (f.steer) { ac.seen(dt); f.play.lie(); } ac.after(); // (dt: the game's time, slowed by slow motion)
-  played(f, [...L, ...M]); // (M: from meeting the traffic, and on foot)
+  played(f, [...L, ...M]); { const [,,,,,, shake, shock] = f.play.look().out; if (f.steer && shake > 0) rig.shake(shake); if (shock > 0) post.shock(shock); } // (M: from meeting the traffic, and on foot)
   bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
   handleEvents(f);
   net.update(dtReal, f, flightCam, settings.units);
@@ -777,17 +781,11 @@ function stepFlight(dtReal) {
   if (ac.smokeOn && !ac.dead && f.boatFx) for (const p of ac.parts) if (p.alive && p.smoke && p.d.cannon) f.boatFx.cannon(p); // (a fireboat's monitors squirt water)
   { const t = performance.now(), u = FB.used; traffic.stream(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
   world.destruct.stepped(effects, f.events); // falling buildings, debris, dust, fires
-  // camera
-  let focus = null;
-  if (ac.dead || ac.wrecked) { const biggest = ac.dead ? f.debris.reduce((a, d) => (!a || d.mass > a.mass ? d : a), null) : null; focus = biggest ? biggest.x : null; if (rig.mode === 'cockpit') rig.set('orbit'); }
-  if (f.onFoot) focus = null;
-  // the camera and all that goes by it: what the g does to the eyes, the air rushing past, the weather there, your lamps, what there is to hear, whether the flight is over (kern/round.h see; dt: the game time the vehicle just moved, which the chase camera follows over)
-  const H = f.round.see(dtReal, dt, { focus, foot: f.onFoot, over: f.shownEnd, rush: !f.onFoot && ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'),
-    shows: { rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1, metric: settings.units === 'metric', players: net.players } }); // (rate: the cockpit's screens are drawn less often when frames are tight)
+  if (f.steer) H = f.round.see(dtReal, dt, { ...s, rush: s.rush && ac.rocketK > 0.5 });
   if (f.mission) { const M = []; f.mission.told(M, ac); for (const e of M) missionSaid(f, e); } // (the race or the landing, stepped in see())
   if (f.onFoot) ac.setCockpitView(null);
   else {
-    ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
+    ac.setCockpitView(rig.mode === 'cockpit' ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
   }
   controls.setExit(f.blink ? null : f.onFoot ? (f.round.near ? 'in' : null) : f.round.spot ? 'out' : null);
   if (!f.onFoot && f.round.spot && !footHinted && f.t > 12) { footHinted = true; ui.hint(touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500); } // (once a session: the first stop with somewhere to step)

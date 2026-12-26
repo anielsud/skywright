@@ -1,4 +1,4 @@
-// A flight's frame, whole, in two calls (src/roundK.js; src/main.js stepFlight):
+// A flight's frame, whole, in one call (src/roundK.js frame; src/main.js stepFlight), in two halves, which something of the page's that flies the vehicle itself calls apart, moving it in between:
 //   fly   your vehicle and all it runs into (play.h), then all else that moves: the launch pad's arm and steam, the air round something fast, the traffic, birds, boats and
 //         aircraft, what of the traffic it meets in its new places, a boat's wake, the smoke and fire, falling buildings
 //         and whoever is on foot: you, out of it, or those of the crowd knocked over
@@ -23,8 +23,8 @@ struct Whole {
   struct In { double now, built, surf, dark, seen, damp, lamps, fog, deck, boat; V3 at; /* (where the camera is, as the last frame left it) */
     /* see: its way (cameras.h; WALK: you are on foot), the game's time moved, its real time, the world's clock; sits: it looks out of the seat its people were told of (aboard.h Seat); up: that seat's; suit, shows: as cockpit.h Sight; rush: the air rushes past; over: it's over already; inside: heard from the cockpit; can: what could be said, a bit each */
     double mode, moved, dt, t, sits; V3 up; double suit, shows, rush, over, inside, can; } in;
-  // met: where the events of meeting the traffic start; drove: the traffic decided its driving; heli.., plane..: where they are, land: its searchlight; lampsHeli.., own: which lamps are on has changed; told: the weather's (weather.h)
-  struct Out { double met, drove; V3 heli; double land; V3 plane; double lampsHeli, lampsPlane, own, told; } out;
+  // met: where the events of meeting the traffic start; drove: the traffic decided its driving; heli.., plane..: where they are, land: its searchlight; lampsHeli.., own: which lamps are on has changed; told: the weather's (weather.h); looked: where the events of the second half start
+  struct Out { double met, drove; V3 heli; double land; V3 plane; double lampsHeli, lampsPlane, own, told, looked; } out;
 
   int fly(double* d, const i32* n, double id) {
     Play& P = *its<Play>(PLAY); Fx& F = *its<Fx>(FX); Weather& X = *its<Weather>(WEATHER); const V3 eye = in.at; EN = {}; EN.shapes = in.built != 0; put(EN.base, X.s.windBase); put(EN.gust, X.s.gust); EN.th = (double*)X.th.p; EN.nTh = X.th.n;
@@ -44,8 +44,16 @@ struct Whole {
     for (int i = 0; i < nEv && nDown < 4; i++) if (EV[i].kind == (double)V_LANDING) down[nDown++] = EV[i].a[0]; // (touch-downs: the landing challenge and the voice go by them)
     return nEv;
   }
-  int see(double* d, const i32* n, double id) {
-    Play& P = *its<Play>(PLAY); Fx& F = *its<Fx>(FX); Eye& E = *its<Eye>(EYE); Vehicle A = vehicleAt(d, n); const Head& h = A.h; const bool dead = h.dead != 0; nEv = nOff = nBits = 0; P.out.shake = P.out.shock = 0;
+  // the two as one, with what comes between them: the blow shakes the camera (what shakes it later, the next frame's), which looks at the biggest piece of what was a vehicle, from outside, once there's nobody left to see out of it
+  int frame(double* d, const i32* n, double id) {
+    fly(d, n, id); Play& P = *its<Play>(PLAY); Eye& E = *its<Eye>(EYE); const Vehicle A = vehicleAt(d, n); const Head& h = A.h; const bool foot = (int)in.mode == Eye::WALK; const double shock = P.out.shock, shake = P.out.shake; E.out.shake = lo(2, E.out.shake + shake); in.moved = E.in.moved = P.out.dt; in.rush = in.rush != 0 && h.rocketK > 0.5;
+    if ((h.dead != 0 || h.wrecked != 0) && !foot) {
+      if ((int)in.mode == Eye::COCKPIT) { in.mode = Eye::ORBIT; E.has &= ~Eye::FLY; in.sits = in.inside = in.rush = in.shows = 0; } const int b = h.dead != 0 ? P.biggest() : -1; E.in.focus = b >= 0; if (b >= 0) { const Piece& Q = P.bits.p[b].P; E.in.at = {Q.x, Q.y, Q.z}; }
+    }
+    out.looked = nEv; see(d, n, id, true); E.out.shake = lo(2, E.out.shake + P.out.shake); P.out.shock += shock; P.out.shake += shake; return nEv;
+  }
+  int see(double* d, const i32* n, double id, bool more = false) {
+    Play& P = *its<Play>(PLAY); Fx& F = *its<Fx>(FX); Eye& E = *its<Eye>(EYE); Vehicle A = vehicleAt(d, n); const Head& h = A.h; const bool dead = h.dead != 0; if (!more) nEv = nOff = nBits = 0; P.out.shake = P.out.shock = 0;
     Race* R = its<Race>(RACE); if (R) R->frame(h, in.moved, in.now); Approach* L = its<Approach>(APPROACH); if (L) L->frame(h, nDown ? down[0] : NONE_H);
     Aboard* B = its<Aboard>(CREW); if (B && !dead) { B->pose(A, 0, in.moved); if (in.sits != 0) { const V3 e = B->eye(); E.in.seat[0] = e.x; E.in.seat[1] = e.y; E.in.seat[2] = e.z; } }
     Afoot* K = its<Afoot>(AFOOT); const bool foot = (int)in.mode == Eye::WALK; EN = {}; EN.shapes = in.built != 0; if (foot) K->look(E, A, id); else E.vehicle((int)in.mode, A); cam = E.out.at; vel = E.out.vel;
@@ -66,6 +74,7 @@ EX(rdWith) void rdWith(Whole* R, int what, void* p) { R->with[what] = p; }
 EX(rdAt) double* rdAt(Whole* R, int out) { return out ? &R->out.met : &R->in.now; }
 EX(rdFly) int rdFly(Whole* R, double* d, const i32* n, double id) { return R->fly(d, n, id); }
 EX(rdSee) int rdSee(Whole* R, double* d, const i32* n, double id) { return R->see(d, n, id); }
+EX(rdFrame) int rdFrame(Whole* R, double* d, const i32* n, double id) { return R->frame(d, n, id); }
 // another player's vehicle a frame on: flown as its controls have it, then all that shows of it, its people too
 EX(vsOther) void vsOther(Vessel* S, Aboard* B, double* d, const i32* n, double dt, int rocket, double spawn, double steer) { Vehicle A = fresh(d, n); Flight F(A); F.mimic(dt, rocket); F.age(dt, spawn); if (!S) return; S->seen(A, d, n, dt); if (B) B->pose(A, steer, dt); }
 EX(rdFoot) double* rdFoot(Afoot* K, int out) { return out ? &K->out.near_ : &K->in.sx; }
