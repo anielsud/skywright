@@ -11,11 +11,11 @@ import { put } from '../../../../src/worksK.js';
 // (what shop.js had of the knocks)
 let dice = 0; const seed = () => { dice ^= dice << 13; dice ^= dice >>> 17; dice ^= dice << 5; return (dice >>>= 0); }; // (chance: as the compiled one has it: vessel.h toss, begun as each vehicle is)
 const dent = (V, E, part, at, way, amount) => { E.areset(); return E.vehicleDent(V, part, put(E, Float64Array.of(at.x, at.y, at.z, way.x, way.y, way.z)), amount, seed()) > 0; };
-import { F } from '../../../../src/paints.js';
+import { F, saysOf } from '../../../../src/paints.js';
 import { Lent, dropWorks, holdWorks } from '../../../../src/worksK.js';
 import { CABIN } from '../../../../src/cabinLight.js';
 import { LIVERIES, compile } from '../../../../src/liveries.js';
-import { copyLook, setLook } from '../../../../src/matLook.js';
+import { setLook } from '../../../../src/matLook.js';
 import { heatMaterial } from './sonic.js';
 import { collimatedHud } from '../../../../src/liveHud.js';
 import { Aboard } from './aboard.js';
@@ -27,12 +27,11 @@ export const shop = () => Shop.of(() => { const f = FILE_(), H = f.H; return { t
 const KIND = [THREE.MeshBasicMaterial, THREE.MeshStandardMaterial, THREE.MeshPhysicalMaterial], MAPS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'emissiveMap', 'alphaMap', 'aoMap', 'normalMap'];
 const DID = { TINT: 1, CABIN: 2, LAMP: 4, LIVERY: 16, COLOUR: 32, PBR: 64, RELIEF: 128 };
 function made(P, k, scheme) {
-  const E = P.E, p = E.paintAt(k) >>> 0, b = E.memory.buffer, d = new Float64Array(b, p, 24).slice(), i = new Int32Array(b, p + 192, 32).slice(), did = i[24], base = P.paints.mats[i[25]] || null; if (i[25] === k && base) return base; // (as the page made it)
-  const m = new KIND[i[0]](), f = i[2], on = (q) => (f & q) !== 0, lit = i[0] > 0; m.name = base?.name || ''; m.color.setRGB(d[0], d[1], d[2]); m.opacity = d[16]; m.alphaTest = d[19]; m.side = i[1]; m.blending = i[3]; m.blendSrc = i[4]; m.blendDst = i[5];
+  const E = P.E, p = E.paintAt(k) >>> 0, b = E.memory.buffer, d = new Float64Array(b, p, 24).slice(), i = new Int32Array(b, p + 192, 32).slice(), did = i[24];
+  const m = new KIND[i[0]](), f = i[2], on = (q) => (f & q) !== 0, lit = i[0] > 0; m.color.setRGB(d[0], d[1], d[2]); m.opacity = d[16]; m.alphaTest = d[19]; m.side = i[1]; m.blending = i[3]; m.blendSrc = i[4]; m.blendDst = i[5];
   m.transparent = on(F.CLEAR); m.depthWrite = on(F.WRITES); m.depthTest = on(F.TESTS); m.vertexColors = on(F.TINTED); m.fog = on(F.FOG); m.forceSinglePass = on(F.ONEPASS); m.toneMapped = on(F.TONED); m.polygonOffset = on(F.OFFSET); m.polygonOffsetFactor = d[20]; m.polygonOffsetUnits = d[21]; m.aoMapIntensity = d[22];
   if (lit) { m.emissive.setRGB(d[3], d[4], d[5]); m.emissiveIntensity = d[6]; m.roughness = d[7]; m.metalness = d[8]; m.envMapIntensity = d[17]; m.bumpScale = d[18]; m.flatShading = on(F.FLAT); } if (i[0] === 2) { m.clearcoat = d[9]; m.clearcoatRoughness = d[10]; m.sheen = d[11]; m.sheenColor.setRGB(d[12], d[13], d[14]); m.sheenRoughness = d[15]; }
-  MAPS.forEach((n, q) => { const t = P.paints.pics[i[6 + q]]; if (t && n in m) m[n] = t; }); if (base?.userData.grime !== undefined) m.userData.grime = d[23];
-  if (i[14] && base) copyLook(m, base); /* (what it was before anything was laid over it) */
+  MAPS.forEach((n, q) => { const t = P.paints.pics[i[6 + q]]; if (t && n in m) m[n] = t; }); saysOf(m, i.subarray(14, 20), d[23]); /* (what it is before anything is laid over it) */
   if (m.look?.finish) setLook(m, 'fin', [], { finK: i[17] }, m.look);
   if (did & DID.LIVERY) { const L = compile(scheme); setLook(m, 'livery', [{ livData: { value: L.data }, livArt: { value: L.art }, livMask: { value: i[29] }, livN: { value: L.n } }], { livery: true }, m.look); }
   if (did & (DID.PBR | DID.RELIEF)) setLook(m, 'own', [], { pv: true }, m.look); if (did & DID.TINT && lit) setLook(m, 'tint', [], { tint: true }, m.look); if (did & DID.CABIN) setLook(m, 'cabin', [CABIN], { cabin: true, lamp: (did & DID.LAMP) !== 0 }, m.look); return m;

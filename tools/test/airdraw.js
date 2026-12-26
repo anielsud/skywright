@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { nodeWorld } from './node/world.mjs';
 import { page } from './ref/sky/page.js';
+import { lakeAt } from './ref/place/laid.js';
 import { packed } from './ref/layout/block.js';
 import { paramsOf } from '../../src/gfx/matNames.js';
 export const nodeSuite = { files: ['kern/spill.h', 'src/waterways.js', 'kern/skies.h', 'kern/waters.h', 'kern/air.h', 'kern/pen.h', 'kern/record.h', 'kern/stream.h', 'kern/chunks.h', 'src/layout/chunksK.js', 'kern/game.cpp', 'src/skyK.js', 'src/airK.js', 'kern/stage.h', 'kern/setup.h', 'kern/skypics.h', 'kern/outputs.h', 'src/gfx/stageK.js', 'src/gfx/layers.js', 'tools/test/node/stage.mjs', 'src/globe.js', 'src/weatherK.js', 'kern/weather.h', 'kern/clouds.h', 'src/world.js', 'src/shaders.js', 'src/gfx/pen.js', ...['sky', 'clouds', 'space', 'precip', 'flare', 'water', 'falls', 'groundKit'].map((k) => `src/gfx/layers/${k}.js`), 'tools/test/ref/air.js', 'tools/test/ref/sky/', 'tools/test/tapecore.js', 'tools/test/airdraw.js'], headless: true };
@@ -68,7 +69,7 @@ async function beside({ place, tier }) {
   const A = air(), was = Q.QUALITY.post, post = !!Q.postCfg(tier), moon0 = MOON.face, earth0 = [EARTH.day, EARTH.lights]; MOON.face = MOON_U.moonTex.value = EARTH.day = EARTH.lights = null; A.E.airNew && resetSky(A);
   const rnd = Math.random; let seed = 0; const seeds = { rain: 11, snow: 12 };
   try {
-    W.renderer = { domElement: { width: 1280, height: 720 }, getDrawingBufferSize: (v) => v.set(1280, 720), setClearColor() {} }; if (W.falls || W.streams) Object.assign(W, makeWaterways(W)); /* (once more: on the ground as asking for it left it, the same for both) */
+    W.renderer = { domElement: { width: 1280, height: 720 }, getDrawingBufferSize: (v) => v.set(1280, 720), setClearColor() {} }; if (W.falls || W.streams) { W.building.E.plDrapes(0, 0); Object.assign(W, makeWaterways(W)); } /* (once more: on the ground as asking for it left it, the same for both) */
     W.snow.map = { image: { key: 'glow', width: 64, height: 64 } }; const O = oldWorld(W, seeds), R = await page({ world: O, scene: O.scene }), N = await page({ world: W, scene: W.scene }, false, { 'pictures/glow.webp': { key: 'glow', width: 64, height: 64 } }), cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 4e5), vel = new THREE.Vector3(), old = [], cur = [], seen = new Set(); W.setWeather('clear'); Math.random = mulberry32(3); if (W.layout) W.layout.update = ({ position: p }) => { W.layout.sk.look(p.x, p.z, performance.now()); W.layout.winSync(); }; /* (its window follows; its own chunks don't come: suite chunksk has them; some made up, below) */
     for (const id of LAYERS) old.push(await R.layer(DEFS.get(id)));
     for (const id of LAYERS) { const k = id === 'world.rain' ? 'rain' : id === 'world.snow' ? 'snow' : null, r = Math.random; if (k) Math.random = () => seeds[k] / 2 ** 32; cur.push(await N.layer(now.get(id))); Math.random = r; }
@@ -108,7 +109,7 @@ async function beside({ place, tier }) {
     W.setWeather('overcast'); await scene('overcast again');
     for (const [k, o] of Object.entries(BED)) { if (k === 'cells') continue; const { d } = bedOf(W), was = d.slice(), n = ['deep', 'shallow', 'sand'].includes(k) ? 3 : 1; for (let q = 0; q < n; q++) d[o + q] += 0.125 * (q + 1); await draw(); const w = apart(R.C, N.C, seen); if (w && !fail) fail = `the sea's ${k}: ${w}`; bedOf(W).d.set(was); }
     // the lakes: a city's ponds with colours of their own, and a valley's
-    if (W.towns) { const had = W.towns.lakes, lake = { pos: new Float32Array([0, 50, 0, 90, 50, 0, 0, 50, 90, 90, 50, 90]), dep: new Float32Array([0, 1, 2, 3]), idx: new Uint32Array([0, 2, 1, 1, 2, 3]), pond: false }; W.towns.lakes = lake; await scene('a lake'); W.towns.lakes = { ...lake, pond: true }; await scene('a pond'); W.towns.lakes = had; }
+    if (W.towns) { const had = W.towns.lakes, lake = { pos: new Float32Array([0, 50, 0, 90, 50, 0, 0, 50, 90, 90, 50, 90]), dep: new Float32Array([0, 1, 2, 3]), idx: new Uint32Array([0, 2, 1, 1, 2, 3]), pond: false }; lake.p = lakeAt(lake); W.towns.lakes = lake; await scene('a lake'); W.towns.lakes = { ...lake, pond: true, p: lakeAt({ ...lake, pond: true }) }; await scene('a pond'); W.towns.lakes = had; }
     if (W.streams) for (const lv of [1, 0, 2]) { STREAMS.level = refStreams.STREAMS.level = lv; await scene('streams, level ' + lv); }
     if (W.falls) { W.falls.group.visible = false; await scene('falls hidden'); W.falls.group.visible = true; }
     { const k = R.gfx.readback; R.gfx.readback = N.gfx.readback = async (...a) => { const r = await k(...a); r.data.fill(NaN); return r; }; W.setTime(15); await scene('a table read back as nothing'); } /* (what was known stays) */

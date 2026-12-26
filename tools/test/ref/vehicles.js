@@ -15,7 +15,7 @@ import { glowTexture } from '../../../src/materials.js';
 import { RoadLanes } from './setting/roadLanes.js';
 import { decodeLanes, lanesHeader } from '../../../src/laneBake.js';
 import { Signals } from './setting/signals.js';
-import { trafficModels, trafficModelsNow } from '../../../src/trafficModels.js';
+import { trafficModels, trafficModelsNow } from './trafficModels.js';
 import { gunzipped } from '../../../src/gunzip.js';
 
 // ---------- simple shapes (the train) ----------

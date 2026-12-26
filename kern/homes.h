@@ -13,11 +13,11 @@ struct Homes : Walled {
   struct Home { i32 vs, nv, ni, nMain, np[2]; u8 lv, carved; u32 mesh, d[2]; float box[6]; double c[3]; i16* pos; u8* data; Stretch* parts; }; // (vs: its first vertex in its chunk; np: parts of its whole and its cut-out triangles; lv: some have a far level; data: till they're sent; pos: kept, they move)
   struct Chunk { i32 first, n; u8 in; double x, z, r; };
   struct Run { i32 home, a, n, val; }; // (vertices a .. a + n - 1 of a piece; val: their damage, -1 moved)
-  Row<Home> H; Row<Chunk> C; Row<Run> runs; Row<i32> line; Row<void*> spent; i32 shown, ranked, more, fresh, caster; double view, split, at[2], sent[4]; // (line: the chunks with anything in them, as they were finished; sent: chunks, bytes, runs, runs' bytes)
+  Row<Home> H; Row<Chunk> C; Row<Run> runs; Row<i32> line; Row<void*> spent; Row<i32> whose; i32 shown, ranked, more, fresh, caster; double view, split, at[2], sent[4]; // (line: the chunks with anything in them, as they were finished; sent: chunks, bytes, runs, runs' bytes)
 
   static u32 size(const Home& h, int k) { const u32 v = (u32)h.nv; return k == UV || k == TAN || k == COL || k == ATL || k == DMG ? v * 4 : k == IX ? (u32)h.ni * 2 : 0; }
   static u8* part(const Home& h, int k) { u8* p = h.data; for (int q = 0; q < k; q++) p += size(h, q); return p; }
-  int chunk() { Chunk c = {}; c.first = H.n; C.push(c); return C.n - 1; }
+  int chunk(int block) { Chunk c = {}; c.first = H.n; C.push(c); while (whose.n <= block) whose.push(-1); return whose.p[block] = C.n - 1; } // (whose: which is which of the village's blocks: village.h)
   void take(int c, const vil::Piece& P) {
     Home h = {}; h.vs = P.vs; h.nv = P.nv; h.ni = P.ni; h.nMain = P.nMain; h.np[0] = P.np[0]; h.np[1] = P.np[1]; h.lv = P.lv != 0; for (int k = 0; k < 6; k++) h.box[k] = (float)P.box[k]; memcpy(h.c, P.c, 24);
     h.pos = (i16*)halloc(h.nv * 8); memcpy(h.pos, P.pos, h.nv * 8); u32 b = 0; for (int k = 0; k < PARTS_OF; k++) b += size(h, k); h.data = (u8*)halloc(b); const void* from[PARTS_OF] = {P.tan, P.uv, P.col, P.atl, 0, P.ix};
@@ -70,7 +70,7 @@ struct Homes : Walled {
   }
   // the layer gone (gone: the towns too, their meshes with them)
   void leave(int gone) { begin(); undress(); shown = 0; for (int i = 0; i < H.n; i++) { Home& h = H.p[i]; h.d[0] = h.d[1] = 0; if (gone && h.mesh) { scrap(h.mesh); h.mesh = 0; } } }
-  void end_() { for (int i = 0; i < H.n; i++) { hfree(H.p[i].pos); hfree(H.p[i].data); hfree(H.p[i].parts); } for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); hfree(H.p); hfree(C.p); hfree(runs.p); hfree(line.p); hfree(spent.p); Kit::free(); }
+  void end_() { for (int i = 0; i < H.n; i++) { hfree(H.p[i].pos); hfree(H.p[i].data); hfree(H.p[i].parts); } for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); hfree(H.p); hfree(C.p); hfree(runs.p); hfree(line.p); hfree(spent.p); hfree(whose.p); Kit::free(); }
 };
 }
 using game::Homes;
@@ -78,7 +78,7 @@ EX(hmNew) Homes* hmNew(int tier) { Homes* h = (Homes*)halloc(sizeof(Homes)); mem
 EX(hmFree) void hmFree(Homes* h) { h->end_(); hfree(h); }
 EX(hmCast) void hmCast(Homes* h, int on) { h->caster = on; } // (its layer casts shadows on this tier)
 EX(hmPic) void hmPic(Homes* h, int k, u32 id) { h->pic[k] = id; }
-EX(hmChunk) int hmChunk(Homes* h) { return h->chunk(); }
+EX(hmChunk) int hmChunk(Homes* h, int block) { return h->chunk(block); }
 EX(hmTake) void hmTake(Homes* h, int c, const game::vil::Piece* p) { h->take(c, *p); }
 EX(hmDone) int hmDone(Homes* h, int c) { return h->done(c); }
 EX(hmFlag) void hmFlag(Homes* h, int c, int first, int n, int val) { h->flag(c, first, n, val); }

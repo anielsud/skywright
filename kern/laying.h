@@ -214,7 +214,7 @@ struct Laying {
   }
 
   void end() {
-    gone = true; if (gen) q->end(gen); const int nn = s->n * s->n; for (int k = 0; k < nn; k++) { hfree(C[k].file); hfree(C[k].pts); hfree(C[k].edge); } for (int i = 0; i < done.n; i++) hfree(done.p[i].b); hfree(C); hfree(nat.G); hfree((void*)cl.K); hfree((void*)cl.D); hfree(order.p); hfree(soon.p); hfree(jobs.p); hfree(late.p); hfree(done.p); hfree(this);
+    gone = true; if (gen) q->end(gen); const int nn = s->n * s->n; for (int k = 0; k < nn; k++) { hfree(C[k].file); hfree(C[k].pts); hfree(C[k].edge); } for (int i = 0; i < done.n; i++) hfree(done.p[i].b); hfree(C); hfree(nat.G); hfree(order.p); hfree(soon.p); hfree(jobs.p); hfree(late.p); hfree(done.p); hfree(this);
   }
 };
 static int m_edge(double x, double z, double reach) { Laying* L = theLaying(); return L && L->edgeAt(x, z, reach, FL.O); }
@@ -224,7 +224,7 @@ static int m_edge(double x, double z, double reach) { Laying* L = theLaying(); r
 EX(lyNew) Laying* lyNew(int who, Stream* s, Chunks* c, squares::Going* sq, const u8* is, const u32* mg, const i32* order, int n, int placing, int walls) {
   Laying* L = (Laying*)halloc(sizeof(Laying)); memset((void*)L, 0, sizeof *L); L->who = who; L->s = s; L->c = c; L->sq = sq; L->placing = placing; L->walls = walls; const int nn = s->n * s->n; L->C = (Laying::One*)halloc(nn * sizeof(Laying::One)); memset((void*)L->C, 0, nn * sizeof(Laying::One)); for (int k = 0; k < nn; k++) { L->C[k].is = is[k]; L->C[k].mg = mg[k]; } for (int i = 0; i < n; i++) L->order.push(order[i]); L->ver = (u32)s->ver; L->sqVer = MAP.ver; L->mergeWait = __builtin_nan(""); return L;
 }
-// the workers' queue; the materials made: it is to be drawn; the cliffs' detail: v: x0, z0, sp, f, q, size, sub, how many, level; K, D kept from here on
+// the workers' queue; the materials made: it is to be drawn; the cliffs' detail: v: x0, z0, sp, f, q, size, sub, how many, level; K, D: the place's own, where they lie
 EX(lyWorkers) void lyWorkers(Laying* L, queue::JobQueue* q, int nW) { L->q = q; L->nW = nW; L->gen = q->begin(); }
 EX(lyDrawn) void lyDrawn(Laying* L, int fades) { L->mats = true; L->fades = fades; }
 EX(lyTrig) const double* lyTrig() { return Laying::trig(); } // (512 of them: chunksk)

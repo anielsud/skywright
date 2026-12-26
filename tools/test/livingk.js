@@ -8,15 +8,16 @@ import { Stage } from '../../src/place.js';
 import { Traffic } from '../../src/traffic.js';
 import { Aircraft, HEADLESS, REALISM } from '../../src/aircraft.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
-import { Hears } from '../../src/soundK.js';
+import { OldHears as Hears } from './ref/stepParts.js';
 import { CLIPS } from '../../src/soundClips.js';
 import { WorldSound } from '../../src/worldsound.js';
 import { MOTOR, MOTORS, makeMotor, setMotor } from '../../src/motorSound.js';
-import { Callouts } from '../../src/callouts.js';
+import { Voice } from './voice.js';
 import { LandingChallenge, RingRace } from '../../src/missions.js';
 import { GVision } from '../../src/gvision.js';
 import { GSight, gTarget } from '../../src/sightK.js';
-import { NAV_U, NavLights, aircraftLights, heliLamps, updateAircraftLights } from '../../src/navLights.js';
+import { NAV_U, NavLights, aircraftLights, updateAircraftLights } from '../../src/navLights.js';
+import { heliLamps } from '../traffic/rigs.mjs';
 import { LaunchPad, STOCK_FIT } from '../../src/launchpad.js';
 import { REST, dialNames } from '../../src/liveDisplays.js';
 import { Signals } from './ref/shown.js';
@@ -142,7 +143,7 @@ async function callouts(K, W, presets) {
   const g = (x, z) => Math.max(W.heightAt(x, z), W.waterLevel);
   for (const d of presets) {
     const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), a = new Ears(), b = new Ears(), all = ['pullup', 'stall', 'sinkrate', 'gear', 'bank', 'rotate', 'posrate', 'smooth', 'firm', 100, 50, 40, 30, 20, 10].map((n) => `vo_${n}`); a.clips(all.slice(0, 13)); b.clips(all.slice(0, 13));
-    ac.onGround = true; ac.x.set(-900, 0, 700); const A = new CalloutsRef(a, ac), B = new Callouts(b, ac); if (ac.isRocket || d.name.length % 3 === 0) ac.mass = 30000; let y = 3, vy = 0; const low = -A.low;
+    ac.onGround = true; ac.x.set(-900, 0, 700); const A = new CalloutsRef(a, ac), B = new Voice(b, ac); if (ac.isRocket || d.name.length % 3 === 0) ac.mass = 30000; let y = 3, vy = 0; const low = -A.low;
     // (a leg: seconds, forward speed, sink or climb, then what of it)
     const legs = [[2, 0, 0, { ground: 1 }], [4, 60, 0, { ground: 1, thr: 1 }], [4, 70, 4, {}], [14, 80, 12, {}], [6, 80, -7, {}], [9, 80, -14, { up: 1 }], [3, 80, 30, {}], [6, 50, 5, { stall: 1, bank: 1 }], [20, 40, -5.2, { up: 1 }], [2, 30, 0, { ground: 1 }], [3, 3, 0, { ground: 1 }], [3, 70, 0, { ground: 1, thr: 1 }], [14, 60, 5, { bank: 1 }], [24, 60, -2.4, {}], [2, 60, 0, { dead: 1 }], [3, 60, -9, {}]];
     let f = 0; for (const [i, [secs, V_, climb, o]] of legs.entries()) for (let k = 0; k < secs * 30; k++, f++) {
@@ -209,11 +210,11 @@ async function sight(K, W, presets) {
 async function lamps(K, W, presets) {
   const was = [NAV_U.night.value, NAV_U.fogK.value, lampsRef.NAV_U.night.value, lampsRef.NAV_U.fogK.value], g = (x, z) => W.groundAt(x, z).h, R = dice(9), sky = (night, fog) => { for (const U of [NAV_U, lampsRef.NAV_U]) { U.night.value = night; U.fogK.value = fog; } };
   const same = (w, A, B) => {
-    const p = A.points.geometry.attributes, q = B.points.geometry.attributes; for (let i = 0; i < A.on.length; i++) K.num(`${w} lamp ${i}`, A.on[i], B.on[i], 1e-6); K.same(`${w} told`, p.on.version, q.on.version); K.num(`${w} land`, A.land, B.land); if (A.land > 0.01 && A.land < 0.99) K.saw('coming up');
+    const p = A.points.geometry.attributes; for (let i = 0; i < A.on.length; i++) K.num(`${w} lamp ${i}`, A.on[i], B.on[i], 1e-6); K.same(`${w} told`, p.on.version, B.ver); K.num(`${w} land`, A.land, B.land); if (A.land > 0.01 && A.land < 0.99) K.saw('coming up');
     A.beams.forEach((b, i) => { const c = B.beams[i]; K.same(`${w} beam ${i}`, b.visible, !!c.visible); K.num(`${w} beam ${i} strength`, b.k, c.k); if (b.visible) K.saw('beam'); }); K.same(`${w} spot`, !!A.spot, !!B.spot); if (A.spot) { K.num(`${w} spot's power`, A.spot.intensity, B.spot.intensity); if (A.spot.intensity > 0) K.saw('spot'); }
     K.same(`${w} shines`, A.beams.some((b) => b.visible) || !!(A.spot?.intensity > 0), B.shines);
   }, made = (w, A, B) => {
-    for (const k of ['position', 'color', 'lamp', 'dir', 'on']) { const x = A.points.geometry.attributes[k].array, y = B.points.geometry.attributes[k].array; K.same(`${w} ${k}s`, x.length, y.length); x.forEach((v, i) => K.num(`${w} ${k} ${i}`, v, y[i])); } K.same(`${w} beams`, A.beams.length, B.beams.length);
+    for (const [k, L, w8, at, n] of [['position', B.at, 3, 0, 3], ['color', B.col, 4, 0, 3], ['lamp', B.lam, 8, 0, 4], ['dir', B.lam, 8, 4, 3], ['on', B.col, 4, 3, 1]]) { const x = A.points.geometry.attributes[k].array, y = L.filter((_, i) => i % w8 >= at && i % w8 < at + n); K.same(`${w} ${k}s`, x.length, y.length); x.forEach((v, i) => K.num(`${w} ${k} ${i}`, v, y[i])); } K.same(`${w} beams`, A.beams.length, B.beams.length);
     A.beams.forEach((b, i) => { b.m.elements.forEach((v, j) => K.num(`${w} beam ${i} place ${j}`, v, B.beams[i].m.elements[j])); for (const c of 'rgb') K.num(`${w} beam ${i} ${c}`, b.col[c], B.beams[i].col[c]); }); if (A.spot) { for (const c of 'xyz') { K.num(`${w} spot ${c}`, A.spot.pos[c], B.spot.pos[c]); K.num(`${w} spot at ${c}`, A.spot.at[c], B.spot.at[c]); } for (const c of 'rgb') K.num(`${w} spot ${c}`, A.spot.color[c], B.spot.color[c]); for (const c of ['angle', 'penumbra', 'decay', 'distance']) K.num(`${w} spot ${c}`, A.spot[c], B.spot[c]); }
   };
   HEADLESS.on = false; try {

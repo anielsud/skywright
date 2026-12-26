@@ -10,6 +10,7 @@ import { picturesComing } from '../../../../src/pictures.js';
 import { mergeGeometries } from '../../../../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from '../../../../src/placeLook.js';
 import { makeWaterways } from '../../../../src/waterways.js';
+import { drapesOf } from './drapes.js';
 import { TUBES, terrainMaterial } from '../../../../src/shaders.js';
 import { waterValues } from './waterValues.js';
 import { flattenGrid, flattenHi, roadSurface, cityGround } from '../../../../src/roads.js';
@@ -25,8 +26,8 @@ import { groundMapped } from '../../../../src/groundMap.js';
 import { Squares } from '../../../../src/squares.js';
 import { paintDone } from '../../../../src/paintK.js';
 import { windIn } from '../../../../src/flightK.js';
-import { WeatherK, BOLT, RELIT } from '../../../../src/weatherK.js';
-import { globeOf, earthIn } from '../../../../src/globe.js';
+import { WeatherK, BOLT, RELIT } from './weatherK.js';
+import { earthIn } from '../../../../src/globe.js';
 // From high up (#531 round 2) the near detail isn't drawn: hidden from HIGH_UP, back below HIGH_DOWN (the camera's height, m)
 export const HIGH_UP = 9000, HIGH_DOWN = 8000;
 // ...and the far city and far treetops sink into the ground between these heights, then aren't drawn either (World.highHide)
@@ -40,7 +41,8 @@ import { infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from '../../
 import { STANDS } from '../../../../src/airportPlan.js';
 import { infieldColour } from '../../../../src/photos.js';
 import { Helipads } from '../../../../src/helipad.js';
-import { StuntParks, planStunts, padsHeight } from '../../../../src/stuntPark.js';
+import { StuntParks, padsHeight } from '../../../../src/stuntPark.js';
+import { planStunts, globeOf } from './sites.js';
 import { roadStart } from '../../../../src/landStart.js';
 import { Marina } from '../../../../src/marina.js';
 import { WaterParks } from '../../../../src/waterPark.js';
@@ -54,6 +56,7 @@ import { openNet as openWas } from './netCols.js';
 import { noWorld } from '../../../../src/worldK.js';
 import { putIn } from '../../../../src/kernMod.js';
 import { gunzipSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
 import { Ground, shareable, nearRoadIn } from '../../../../src/ground.js';
 import { WorldK } from '../../../../src/worldK.js';
 import { heightGrid, rawHeight, bakeNormals, shadowTracer } from '../../../../src/fieldK.js';
@@ -172,17 +175,17 @@ export class World {
     this.size = this.loc.core || 22000; // (a real place can ask for a bigger detailed core: New York's reaches the Statue of Liberty)
     this.coreK = this.size / 22000; // grid and bake resolutions scale with it, so the spacing stays the same
     this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
-    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
+    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
     this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
     this.t = 0;
     this.openWeather();
     this.buildTerrain();
-    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, this.real.layout.pre, true); // (and the layout's outer edge there: its edge heights are today's terrain's, built now)
+    if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, true); // (and the layout's outer edge there: its edge heights are today's terrain's, built now)
     this.buildWater();
     this.buildRunway();
     this.buildAirport();
     this.flora = new Flora(this);
-    Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
+    this.building = drapesOf(this); Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
     if (this.real) this.net.towns = this.real.towns(this);
     this.towns = new RealScenery(this); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
@@ -316,7 +319,7 @@ export class World {
   // layout's natural ground, the ground the bake's solve keeps them to, so the decks, tubes and portals the World draws meet the layout's surface; loadReal has opened it and
   // seen that it is the one this game was built for. A World of the bakes' or the tests' that did without the file has it worked out. The junctions' shapes from it, once.
   layoutNet() {
-    const N = this.real.net, city = !!this.loc.city; let B = N ? asWas(N.z) : null, areas = null; this.netKey = B?.key ?? null; // (netKey: the stored lanes are this network's only if they name its stamp: vehicles.js bakedLanes)
+    const N = this.real.net, city = !!this.loc.city; let B = N ? asWas(new Uint8Array(readFileSync(new URL('../../../../' + N.file, import.meta.url)))) : null, areas = null; this.netKey = B?.key ?? null; // (netKey: the stored lanes are this network's only if they name its stamp: vehicles.js bakedLanes)
     if (!B) { const o = lent('make', this); areas = o.areas; this.netBytes = o.bytes; B = openNet(o.packed); } // (netBytes: what the bakes store)
     this.twinsNarrowed = B.stats.twins; this.tubeDive = B.stats.dive;
     this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };

@@ -14,8 +14,11 @@ export class NetK {
   // net.bin.gz's bytes -> its columns, and H, the rest of its header; a file that is broken is an error that names it
   static open(z, file) {
     const E = ownPlace(), text = (p, n) => new TextDecoder().decode(new Uint8Array(E.memory.buffer, p, n)), f = E.fileRoom(z.length) >>> 0; if (!f) throw new Error(`${file}: no memory left for it`); new Uint8Array(E.memory.buffer, f, z.length).set(z);
-    const t = E.netOpen(f, z.length) >>> 0; if (!t) { const a = E.netWhy() >>> 0; const why = text(a, new Uint8Array(E.memory.buffer).indexOf(0, a) - a); finish(E); throw new Error(`${file}: ${why}`); }
-    const [R, P, J, props, at, len, ...p] = new Uint32Array(E.memory.buffer, t, 21), K = new NetK(); K.E = E; K.H = JSON.parse(text(at, len)); K.pr = p[14]; K.nPr = props; K.cols = { R, P, K }; K.file = t;
+    const t = E.netOpen(f, z.length) >>> 0; if (!t) { const a = E.netWhy() >>> 0; const why = text(a, new Uint8Array(E.memory.buffer).indexOf(0, a) - a); finish(E); throw new Error(`${file}: ${why}`); } return NetK.of(E);
+  }
+  // those opened in the place whose functions E are
+  static of(E) {
+    const t = E.netFile() >>> 0, text = (p, n) => new TextDecoder().decode(new Uint8Array(E.memory.buffer, p, n)), [R, P, J, props, at, len, ...p] = new Uint32Array(E.memory.buffer, t, 21), K = new NetK(); K.E = E; K.H = JSON.parse(text(at, len)); K.pr = p[14]; K.nPr = props; K.cols = { R, P, K }; K.file = t;
     K.of = [['start', Int32Array, R + 1], ['jStart', Int32Array, R + 1], ['x', Float64Array, P], ['y', Float64Array, P], ['z', Float64Array, P], ['t', Float32Array, P], ['pf', Uint8Array, P], ['we', Uint8Array, P], ['rf', Uint8Array, R], ['any', Uint8Array, R], ['jj', Int32Array, J * 2], ['pi', Int32Array, R], ['bb', Float64Array, R * 4], ['lay', Uint8Array, R]].map((e, i) => [...e, p[i]]); K.at = Object.fromEntries(K.of.map(([f, , , a]) => [f, a])); K.views(); return K; // (at: where each lies, for another module: villageK.js)
   }
   // the page's views of the columns: each made when it is asked for, again whenever the memory has grown (which empties the old ones)
@@ -28,8 +31,11 @@ export class NetK {
   layout(G) { const E = this.E; E.laySet(G.S, G.i0, G.j0, G.n, G.m, putIn(E, G.b)); this.laid = true; E.layRoads(this.at.lay); }
   // junctions.js junctionShapes: with a layout, only of those it leaves (World.layoutNet). null: a network it can't take. (kept in the module till the World's ground is made of them: kern/place.h roads)
   junctions(city) {
-    const E = this.E; E.junctionsFree(); const n = E.junctions(city ? 1 : 0, this.laid ? 1 : 0); if (n < 0) return null;
-    const H = (this.JH = this.get(0, Int32Array, n * 16)), I = (this.JI = this.get(1, Int32Array, this.out(3))), D = (this.JD = this.get(2, Float64Array, this.out(4))), out = new Array(n);
+    const E = this.E; E.junctionsFree(); const n = E.junctions(city ? 1 : 0, this.laid ? 1 : 0); return n < 0 ? null : this.shapesOf(n);
+  }
+  // the n made
+  shapesOf(n) {
+    const E = this.E, H = (this.JH = this.get(0, Int32Array, n * 16)), I = (this.JI = this.get(1, Int32Array, this.out(3))), D = (this.JD = this.get(2, Float64Array, this.out(4))), out = new Array(n);
     for (let q = 0; q < n; q++) {
       const [how, nd, fl, nNds, nKs, nA, nR, nb, nv, nt, nP, fan, oI, oD] = H.subarray(q * 16, q * 16 + 16), flat = !!fl; let i = oI, d = oD; const is = (m) => Array.from(I.subarray(i, (i += m))), ds = (m) => Array.from(D.subarray(d, (d += m)));
       const [x, z, y, ...bb] = ds(7), nds = is(nNds), ks = new Set(is(nKs)), ak = is(nA * 3), rk = is(nR * 3), open = is(nb), tris = is(nt), pn = is(nP), box = ds(nb * 2), ey = ds(nb), vtx = fan ? ds(nv * 2) : box, hy = ds(nv), lift = ds(nv), ad = ds(nA * 4), r = new Map(), arms = [];

@@ -10,7 +10,8 @@ import { WASM } from '../../vendor/kern/inflate.js';
 import { instance } from '../../src/kernMod.js';
 import { cityCuts, farCuts, pack, roadCuts } from '../bake/pieces.mjs';
 import { farFile } from '../bake/farPack.mjs';
-import { decodeFarCity, reliefGrid } from '../../src/farCity.js';
+import { reliefGrid } from '../../src/farCity.js';
+import { decodeFarCity } from '../bake/farRead.mjs';
 import { FAR } from './farfile.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), nyc = (f) => readFileSync(`${REPO}assets/real/nyc/${f}`);

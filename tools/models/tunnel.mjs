@@ -1,4 +1,4 @@
-// The wind tunnel building (src/tunnelScene.js), kept in assets/models/hangar.bin.gz (bake.mjs): a shape for each of its materials, the fan about its own axle, a desk dial's
+// The wind tunnel building (src/tunnelScene.js), kept in assets/models/rooms.bin.gz (bake.mjs): a shape for each of its materials, the fan about its own axle, a desk dial's
 // face and marks, and its needle.
 import * as THREE from 'three';
 import { mergeGeometries } from '../../vendor/addons/BufferGeometryUtils.js';

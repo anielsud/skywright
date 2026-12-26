@@ -8,12 +8,18 @@ Layers [`hangar.js`](../hangar.js) (`env.root`, `hangar.props`, `hangar.designGr
 sheets, `--measure`). Browser test: the hangar job's New part (`tools/test/jobs/hangar_new.js`). Pixel bench rows:
 `gfx/test/materials/serve.py --bench hangar`.
 
-- **The room is drawn by C++** ([`kern/shed.h`](../../../../kern/shed.h); the page's side
-  [`src/shedK.js`](../../../shedK.js)): `env.root` is one call a frame. The page says how each mesh is now (a row: shown, where,
-  its colour, picture), the lamps, the camera; what differs from what was sent is sent, and a still hangar sends nothing
-  (from High up: the mirrored view only). In that layer too: the frame-wide light, the balance markers, the selection's box
-  and the ghost, the reflection, the shafts and the dust. The floor's picture stays a canvas of the page's
-  ([`src/hangarFloor.js`](../../../hangarFloor.js)).
+- **The room is set up and drawn by C++** ([`kern/rooms.h`](../../../../kern/rooms.h) makes it, [`kern/shed.h`](../../../../kern/shed.h)
+  says how it is now): `env.root` is a line of the show ([`stageK.js`](../stageK.js) `drawn`), its numbers the hour, the camera and
+  where the vehicle is; what differs from what was sent is sent, and a still hangar sends nothing (from High up: the
+  mirrored view only). Its shapes: `assets/models/rooms.bin.gz` (`tools/models/bake.mjs`); its pictures: `assets/hangar/`,
+  the walls' relief already in their colour (`tools/hangar/relief.py`). In that layer too: the frame-wide light, the
+  balance marks and the box round the chosen part (from the session's own numbers, `hangarK.js`), the reflection, the
+  shafts and the dust. The page's: the floor's picture, a canvas ([`src/hangarFloor.js`](../../../hangarFloor.js)), and the
+  ghost of a part being put on, whose shape the page builds ([`src/shedK.js`](../../../shedK.js)). Another quality chosen in
+  the hangar: the room is made again (`tiers`), drawn as it was till the new one's pictures are in.
+- **What stands about** ([`kern/props.h`](../../../../kern/props.h), `hangar.props`): `tools/hangar/props.mjs` stores the scans'
+  shapes, where each stands and Low's fewer corners in `assets/hangar/props.bin.gz`, their pictures small and big in
+  `props_256.bin` and `props_512.bin` (webp; [`src/roomProps.js`](../../../roomProps.js) decodes them).
 - **The layers get the Hangar itself.** `core.frame`'s globals carry `hangar` in the hangar (main.js `hangarFrame`), and every
   layer's ctx has it (`ctx.hangar`): the design group, its batches, the environment, the overlays. The layers are made per
   scene (the hangar's scene is the key), so they go when a flight starts and are made again on the way back, as Classic
@@ -35,7 +41,7 @@ sheets, `--measure`). Browser test: the hangar job's New part (`tools/test/jobs/
   maps (1038 / 1183 fragment instructions and 11 / 24 reads for the floor and the cladding, `shader_size.py`). New's:
   - `hangar_low` (44 instructions, 1 read): all light per vertex (hemisphere, the fill standing for the reflection cube, the
     key spot as a point light with its cone, the sun only where a vertex is outdoors: Classic's sun is shadowed inside the
-    shell), the colour map with its normal map's relief baked in on the CPU once (`reliefOf`: the slope towards up, as the
+    shell), the colour map with its normal map's relief baked in, stored so (`tools/hangar/relief.py`: the slope towards up, as the
     hemisphere and key light the walls), metalness as the fill's reflection;
   - `hangar_low_floor` (52, 2 reads): the tile, and one composite at the decal's size (1536 x 1280) of the floor's paint times
     every light it gets: hemisphere and fill and the lamps' light map under the AO, the key's pool, the sun patches through
@@ -64,7 +70,7 @@ sheets, `--measure`). Browser test: the hangar job's New part (`tools/test/jobs/
 | `env_sunBake` | the sun bake's mesh (its own layer) | not needed (the composite) |
 | sky dome | ShaderMaterial (SKY_FRAG), after the opaque | `hangar_sky_low`, ORDER.sky |
 | hills band | MeshBasicMaterial, canvas map, transparent, no fog | `hangar_low_blend` (keyD.w: no fog) |
-| `env_props` | Poly Haven GLB, an InstancedMesh per prop mesh, simplified at Low | `inst_std_low` / `_blend`, instanced |
+| `env_props` | Poly Haven scans, an InstancedMesh per prop mesh, simplified at Low | `inst_std_low` / `_blend`, instanced |
 | shafts, dust | High / Ultra only | not drawn (Medium+ falls back to Low) |
 | floor reflection | High / Ultra only (planar, mipmapped) | not drawn |
 | `hangar.designGroup` | built.js batches and solos | `vehicle_low` buckets (vehicle.js `drawVehicle`) |
@@ -114,8 +120,8 @@ program is unchanged (52 instructions, 2 reads):
 
 ## The wind tunnel
 
-Layers [`tunnel.js`](../tunnel.js) (`tunnel-set`: the room, the smoke and the shocks, drawn by C++, `kern/shed.h` and
-`kern/flow.h`; `tunnel.model`) and [`people.js`](../people.js)
+Layers [`tunnel.js`](../tunnel.js) (`tunnel-set`: the room, the smoke and the shocks, set up and drawn by C++, `kern/rooms.h`,
+`kern/shed.h` and `kern/flow.h`; `tunnel.model`) and [`people.js`](../people.js)
 (`tunnel.crew`); material `gfx/materials/tunnel_low.mat` (outputs `tunnel_flow_low`, `tunnel_cone_low`). main.js passes the
 WindTunnel in `core.frame`'s globals (`tunnel`, `ctx.tunnel`); the layers are made per tunnel scene.
 

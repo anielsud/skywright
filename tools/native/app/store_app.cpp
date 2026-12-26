@@ -1,6 +1,7 @@
 // The store (store.h) in the app: its thread, the copy in the APK (assets/seed/), what Java asks of it, and the game's side: fileAsk, and placeFile on the
 // game's thread. The network is Java's (Main.java): it takes what's wanted (storeNext) and hands back what came (storeFetched).
 #include "frame.h"
+#include "placeHost.h"
 #include "store.h"
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
@@ -11,17 +12,18 @@
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyFrame", __VA_ARGS__)
 namespace {
 sky::Store* gStore = nullptr; AAssetManager* gAssets = nullptr;
-struct Answer { uint32_t id; int state; sky::Bytes bytes; }; std::mutex gLock; std::vector<Answer> gAnswers; /* for the game's thread */
+struct Answer { uint32_t id; int state; sky::Bytes bytes; sky::Done done = nullptr; }; std::mutex gLock; std::vector<Answer> gAnswers; /* for the game's thread */
 double now() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 bool seedRead(const std::string& path, sky::Bytes& out) {
     AAsset* a = AAssetManager_open(gAssets, ("seed/" + path).c_str(), AASSET_MODE_STREAMING); if (!a) return false; out.resize(size_t(AAsset_getLength64(a))); size_t n = 0; while (n < out.size()) { const int r = AAsset_read(a, out.data() + n, out.size() - n); if (r <= 0) break; n += size_t(r); } AAsset_close(a); return n == out.size();
 }
 std::string str(JNIEnv* E, jstring s) { if (!s) return ""; const char* c = E->GetStringUTFChars(s, 0); std::string r = c; E->ReleaseStringUTFChars(s, c); return r; }
 }
-void fileAsk(uint32_t id, const char* path, double urgency) { gStore->ask(path, urgency, [id](int state, sky::Bytes&& b) { std::lock_guard<std::mutex> l(gLock); gAnswers.push_back({ id, state, std::move(b) }); }); }
-// (an id with TEST in it is Java's, storeAsk: said in the log, for the test. The game's, LOAD * a load's number + a file's, never gets there)
-constexpr uint32_t TEST = 1u << 31; extern "C" { void* game_fileRoom(uint32_t n); void game_ldFile(uint32_t id, int state, uint8_t* b, uint32_t n); void game_xhfree(void*); }
-void filesDeliver() { std::vector<Answer> a; { std::lock_guard<std::mutex> l(gLock); a.swap(gAnswers); } for (auto& q : a) placeFile(q.id, q.state, q.bytes.data(), uint32_t(q.bytes.size())); }
+constexpr uint32_t TEST = 1u << 31; // (an id with it is Java's, storeAsk: said in the log, for the test. The game's, LOAD * a load's number + a file's, never gets there)
+void fileAsk(uint32_t id, const char* path, double urgency) { if (!(id & TEST) && placeHas(id)) return; gStore->ask(std::string(path, strcspn(path, "?")), /* (what follows tells a browser's own store which one: here a file is known by its hash) */ urgency, [id](int state, sky::Bytes&& b) { std::lock_guard<std::mutex> l(gLock); gAnswers.push_back({ id, state, std::move(b) }); }); }
+void fileGet(const char* path, double urgency, std::function<void(int, std::vector<uint8_t>&&)> done) { gStore->ask(path, urgency, [done = std::move(done)](int state, sky::Bytes&& b) { std::lock_guard<std::mutex> l(gLock); gAnswers.push_back({ 0, state, std::move(b), done }); }); }
+extern "C" { void* game_fileRoom(uint32_t n); void game_ldFile(uint32_t id, int state, uint8_t* b, uint32_t n); void game_xhfree(void*); }
+void filesDeliver() { std::vector<Answer> a; { std::lock_guard<std::mutex> l(gLock); a.swap(gAnswers); } for (auto& q : a) if (q.done) q.done(q.state, std::move(q.bytes)); else placeFile(q.id, q.state, q.bytes.data(), uint32_t(q.bytes.size())); placeFrame(); }
 // The game's side: the bytes go into the loader's own room, its from then on (kern/placeFiles.h ldFile). No room, or more than a file can be: it failed
 void placeFile(uint32_t id, int state, const uint8_t* p, uint32_t n) {
     if (id & TEST) { if (state == sky::FILE_FAILED) LOG("file %u %d %.*s", id & ~TEST, state, int(n), (const char*)p); else LOG("file %u %d %u %s", id & ~TEST, state, n, sky::hashOf(p, n).c_str()); return; }

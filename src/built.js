@@ -7,11 +7,11 @@ import * as THREE from 'three';
 import { Shop } from './shop.js';
 import { FILE_ } from './partModels.js';
 import { Loose, Vessel } from './vesselK.js';
-import { F } from './paints.js';
+import { F, saysOf } from './paints.js';
 import { Lent, dropWorks, holdWorks } from './worksK.js';
 import { CABIN } from './cabinLight.js';
 import { LIVERIES, compile } from './liveries.js';
-import { copyLook, setLook } from './matLook.js';
+import { setLook } from './matLook.js';
 import { heatMaterial, heatOf } from './sonic.js';
 import { collimatedHud } from './liveHud.js';
 import { Aboard } from './aboard.js';
@@ -24,21 +24,20 @@ const KIND = [THREE.MeshBasicMaterial, THREE.MeshStandardMaterial, THREE.MeshPhy
 const DID = { TINT: 1, CABIN: 2, LAMP: 4, LIVERY: 16, COLOUR: 32, PBR: 64, RELIEF: 128 };
 // Two paints alike in all that shows are one material, whichever works each lies in (a works fills up and another takes over, with boats half built: what was painted in both would
 // be drawn apart). ALIKE: what one looks like -> it, for as long as something holds it; one that is somebody's own is never another's
-const ALIKE = new Map(), OBJ = new WeakMap(); let objs = 0; const idOf = (x) => { if (x === null || typeof x !== 'object') return x; if (!OBJ.has(x)) OBJ.set(x, `#${++objs}`); return OBJ.get(x); };
+const ALIKE = new Map();
 const letAlike = new FinalizationRegistry((q) => { if (!ALIKE.get(q)?.deref()) ALIKE.delete(q); });
 function paintOf(P, k, scheme) {
   const E = P.E, p = E.paintAt(k) >>> 0, b = E.memory.buffer, i = new Int32Array(b, p + 192, 32).slice(); if (i[26]) return made(P, k, scheme); /* (own) */
-  const N = P.paints, names = N.named?.length === N.kinds.size + 1 ? N.named : (N.named = [0, ...N.kinds.keys()]), said = (n) => (n ? idOf(names[n]) : 0), pic = (n) => (n && N.pics[n] ? N.pics[n].uuid : 0), base = N.mats[i[25]];
-  const q = [...new Float64Array(b, p, 24), ...i.subarray(0, 6), ...Array.from(i.subarray(6, 14), pic), said(i[14]), said(i[15]), said(i[16]), i[17], i[18], i[19], i[24], i[27], i[29], i[24] & DID.LIVERY ? scheme : '', base?.name, i[25] === k].join('|');
+  const N = P.paints, pic = (n) => (n && N.pics[n] ? N.pics[n].uuid : 0);
+  const q = [...new Float64Array(b, p, 24), ...i.subarray(0, 6), ...Array.from(i.subarray(6, 14), pic), ...i.subarray(14, 20), i[24], i[27], i[29], i[24] & DID.LIVERY ? scheme : ''].join('|');
   let m = ALIKE.get(q)?.deref(); if (!m) { m = made(P, k, scheme); ALIKE.set(q, new WeakRef(m)); letAlike.register(m, q); } return m;
 }
 function made(P, k, scheme) {
-  const E = P.E, p = E.paintAt(k) >>> 0, b = E.memory.buffer, d = new Float64Array(b, p, 24).slice(), i = new Int32Array(b, p + 192, 32).slice(), did = i[24], base = P.paints.mats[i[25]] || null; if (i[25] === k && base) return base; // (as the page made it)
-  const m = new KIND[i[0]](), f = i[2], on = (q) => (f & q) !== 0, lit = i[0] > 0; m.name = base?.name || ''; m.color.setRGB(d[0], d[1], d[2]); m.opacity = d[16]; m.alphaTest = d[19]; m.side = i[1]; m.blending = i[3]; m.blendSrc = i[4]; m.blendDst = i[5];
+  const E = P.E, p = E.paintAt(k) >>> 0, b = E.memory.buffer, d = new Float64Array(b, p, 24).slice(), i = new Int32Array(b, p + 192, 32).slice(), did = i[24];
+  const m = new KIND[i[0]](), f = i[2], on = (q) => (f & q) !== 0, lit = i[0] > 0; m.color.setRGB(d[0], d[1], d[2]); m.opacity = d[16]; m.alphaTest = d[19]; m.side = i[1]; m.blending = i[3]; m.blendSrc = i[4]; m.blendDst = i[5];
   m.transparent = on(F.CLEAR); m.depthWrite = on(F.WRITES); m.depthTest = on(F.TESTS); m.vertexColors = on(F.TINTED); m.fog = on(F.FOG); m.forceSinglePass = on(F.ONEPASS); m.toneMapped = on(F.TONED); m.polygonOffset = on(F.OFFSET); m.polygonOffsetFactor = d[20]; m.polygonOffsetUnits = d[21]; m.aoMapIntensity = d[22];
   if (lit) { m.emissive.setRGB(d[3], d[4], d[5]); m.emissiveIntensity = d[6]; m.roughness = d[7]; m.metalness = d[8]; m.envMapIntensity = d[17]; m.bumpScale = d[18]; m.flatShading = on(F.FLAT); } if (i[0] === 2) { m.clearcoat = d[9]; m.clearcoatRoughness = d[10]; m.sheen = d[11]; m.sheenColor.setRGB(d[12], d[13], d[14]); m.sheenRoughness = d[15]; }
-  MAPS.forEach((n, q) => { const t = P.paints.pics[i[6 + q]]; if (t && n in m) m[n] = t; }); if (base?.userData.grime !== undefined) m.userData.grime = d[23];
-  if (i[14] && base) copyLook(m, base); /* (what it was before anything was laid over it) */
+  MAPS.forEach((n, q) => { const t = P.paints.pics[i[6 + q]]; if (t && n in m) m[n] = t; }); saysOf(m, i.subarray(14, 20), d[23]); /* (what it is before anything is laid over it) */
   if (m.look?.finish) setLook(m, 'fin', [], { finK: i[17] }, m.look);
   if (did & DID.LIVERY) { const L = compile(scheme); setLook(m, 'livery', [{ livData: { value: L.data }, livArt: { value: L.art }, livMask: { value: i[29] }, livN: { value: L.n } }], { livery: true }, m.look); }
   if (did & (DID.PBR | DID.RELIEF)) setLook(m, 'own', [], { pv: true }, m.look); if (did & DID.TINT && lit) setLook(m, 'tint', [], { tint: true }, m.look); if (did & DID.CABIN) setLook(m, 'cabin', [CABIN], { cabin: true, lamp: (did & DID.LAMP) !== 0 }, m.look); return m;

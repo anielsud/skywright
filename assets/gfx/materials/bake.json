@@ -1750,19 +1750,19 @@
    "source": "gfx/materials/mark_low.mat"
   },
   "octimp_low": {
-   "bytes": 23301,
+   "bytes": 23539,
    "defines": {
     "IMP_SOLID": 0
    },
-   "hash": "d872c6ca75d67a9aafd3d24428e54b31d4cf7640155dddc5182d0021be4f9fe5",
+   "hash": "12bf553461420ec1bf7a6022eb662273e449235de87a19f8878da1085b8942d0",
    "source": "gfx/materials/octimp_low.mat"
   },
   "octimp_low_solid": {
-   "bytes": 18809,
+   "bytes": 18737,
    "defines": {
     "IMP_SOLID": 1
    },
-   "hash": "f74bb7d28065df7ccaacf712c9bbb809fa0a07fb40ff407d48b2879939492e9b",
+   "hash": "33550e20a0c0f9e2e68cf0b10ea7d9800077738d4b777dff5db44199de9726cc",
    "source": "gfx/materials/octimp_low.mat"
   },
   "parts_low": {
@@ -4277,9 +4277,9 @@
    "source": "gfx/materials/trail_low.mat"
   },
   "tree_far": {
-   "bytes": 12694,
+   "bytes": 12631,
    "defines": {},
-   "hash": "72b7587981d5421051859f6d3ccc42f82da062d69595c443296e2615337cee09",
+   "hash": "6d517648dd8d72b6ffa8e518e554ac8b1e6c700653097cf4eb30c8c093416d18",
    "source": "gfx/materials/tree_far.mat"
   },
   "tunnel_cone_low": {

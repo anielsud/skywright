@@ -187,5 +187,6 @@ EX(wxFrame) int wxFrame(Weather* w, double dt, double t, double x, double y, dou
 EX(wxWrap) void wxWrap(Weather* w) { if (w->wraps && w->F) w->wrap(w->wrapped.x, w->wrapped.z); }
 EX(wxReset) void wxReset(Weather* w, u32 seed) { w->reset(seed); }
 EX(wxEcef) double* wxEcef(Weather* w) { return w->ecef; }
+EX(wxRising) int wxRising(const Weather* w) { return w->th.n; } // (how many)
 EX(wxThermals) Thermal* wxThermals(Weather* w) { return w->th.p; }
 }

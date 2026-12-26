@@ -67,7 +67,7 @@ private:
     bool here(const std::string& path, const Entry& e) const;
     bool allOfPageHere(const Set& s) const;
     bool read(const std::string& path, const Entry& e, Bytes& out);
-    bool write(const std::string& to, const uint8_t* p, size_t n, const std::string& path, std::string& why);
+    bool write(const std::string& to, const uint8_t* p, size_t n, const std::string& path, std::string& why, bool flushed = true);
     bool put(const std::string& path, const Entry& e, const uint8_t* p, std::string& why);
     void scan();
     void sweep();

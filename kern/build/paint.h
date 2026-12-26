@@ -1,5 +1,4 @@
-// What things are painted with: a paint is a number, its record what it is. One asked for by name is described by the page (src/paints.js) before the step that
-// reads it; one made from another here (tinted, lit by a cabin's windows, heated, scorched, its colour moved into its vertices) is that one's record, changed.
+// What things are painted with: a paint is a number, its record what it is. One asked for by name is what shop.h says; one made from another here (tinted, lit by a cabin's windows, heated, scorched, its colour moved into its vertices) is that one's record, changed.
 // Its number is a name, and says nothing: neither which came first nor what goes before what (paintsMixed, a test's, hands them out in any order).
 #pragma once
 #include "build/tags.h"
@@ -16,9 +15,10 @@ static int paintNew() {
   mixed ^= mixed << 13; mixed ^= mixed >> 17; mixed ^= mixed << 5; const int i = (int)(mixed % (u32)FREE.n), k = FREE.p[i]; FREE.p[i] = FREE.p[--FREE.n]; memset(C.p + k, 0, sizeof(Coat)); memset(AK.p + k, 0, sizeof(Asked)); return k;
 }
 static void paintGone(int k) { if (!mixed) { C.n--; AK.n--; return; } C.p[k].told = 1; AK.p[k].shop = UNUSED; FREE.add() = k; } // (the newest)
+static bool described(int k); // (shop.h)
 static int paintAsk(int shop, int name, int n, const double* args) {
   for (int i = 0; i < AK.n; i++) if (AK.p[i].shop >= 0 && sameAsk(AK.p[i], shop, name, n, args)) return i;
-  const int k = paintNew(); Asked& a = AK.p[k]; a.shop = shop; a.name = name; a.nargs = n; a.args = (double*)halloc(n * 16 + 8); memcpy(a.args, args, n * 16); C.p[k].base = k; return k;
+  const int k = paintNew(); Asked& a = AK.p[k]; a.shop = shop; a.name = name; a.nargs = n; a.args = (double*)halloc(n * 16 + 8); memcpy(a.args, args, n * 16); C.p[k].base = k; described(k); return k;
 }
 static int paintKit(int name, int colour = -1) { if (name > KIT_MATTE && name != KIT_DUCT && name != KIT_LEATHER) colour = -1; const double a[2] = {1, (double)colour}; return paintAsk(3, name, colour < 0 ? 0 : 1, a); }
 // stored paint k, on a part of this colour
@@ -48,9 +48,11 @@ static int paintScreens(const Panel& w) {
 }
 }
 struct Ask5 { i32 paint, shop, name, nargs; const double* args; }; struct Asks { i32 n; const Ask5* a; };
-EX(paintsWanted) const Asks* paintsWanted() { using namespace build; Asks* o = anew<Asks>(1); Vec<Ask5> L; for (int i = 0; i < C.n; i++) if (!C.p[i].told) { bool ready = true; const Asked& a = AK.p[i]; for (int k = 0; k < a.nargs; k++) if (a.args[k * 2] == 4 && !C.p[(int)a.args[k * 2 + 1]].told) ready = false; if (ready) L.push({i, a.shop, a.name, a.nargs, a.args}); } o->n = L.n; o->a = L.p; return o; }
-EX(paintGiven) void paintGiven(int k, const double* d, const i32* w) { build::Coat& o = build::C.p[k]; memcpy(&o, d, 24 * 8); memcpy(&o.type, w, 20 * 4); o.told = 1; }
-EX(paintFitting) void paintFitting(int k, const double* v) { using namespace build; if (fittingOf(k)) return; Fitting& f = FITS.add(); f.paint = k; memcpy(f.v, v, 40); C.p[k].f |= P_FITTING; }
+// the paints asked for by name: all of them, or only those nothing is known of (an error: src/paints.js)
+EX(paintsAsked) const Asks* paintsAsked(int unknown) { using namespace build; Asks* o = anew<Asks>(1); Vec<Ask5> L; for (int i = 0; i < C.n; i++) { const Asked& a = AK.p[i]; if (a.shop >= 0 && !(unknown && C.p[i].told)) L.push({i, a.shop, a.name, a.nargs, a.args}); } o->n = L.n; o->a = L.p; return o; }
+// (tests: a step's by its number, one of a shop's by a word)
+EX(paintKitted) int paintKitted(int name, int colour) { return build::paintKit(name, colour); }
+EX(paintNamed) int paintNamed(int shop, int word) { return build::paintAsk(shop, word, 0, 0); }
 EX(paintAt) const build::Coat* paintAt(int k) { return build::C.p + k; }
 EX(paintsMixed) void paintsMixed(int seed) { build::mixed = (u32)seed; } // (before the first)
 EX(paintSize) int paintSize() { return sizeof(build::Coat); }

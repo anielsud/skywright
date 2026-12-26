@@ -1,5 +1,5 @@
 // A place's rivers and streams laid on its ground as ribbons, and its big waterfalls found on its cliffs (src/waterways.js: what they
-// are; kern/waters.h draws them). Made once, when the place is, in the World's module: its ground is here (world.h gridAt).
+// are; kern/placeWaters.h has them made, kern/waters.h draws them). Made once, when the place is, in the World's module: its ground is here (world.h gridAt).
 //  - a stream's reach under dense forest isn't drawn: the canopy hides the real one, and over the trees' ground it read as a thin line
 //    through the woods. The mapped forest averaged over ~25 m, so that its ragged edge doesn't cut the line into dashes
 //  - a fall: from its known position to the steepest ground near it, up that face to its lip and down to its foot, so it meets the wall drawn
@@ -62,13 +62,8 @@ static void fall(const double* f, int k) { // f: x, z, search radius, the drop s
   float* q = R.at.add(10); const double v[10] = {(double)k, s.tx, s.ty, s.tz, s.bx, s.by, s.bz, s.dx, s.dz, drop}; for (int e = 0; e < 10; e++) q[e] = v[e];
 }
 // the cliff detail (n 0: none). d: x0, z0, step, metres a unit; K: its cells; D: their steps
-EX(spillLift) void spillLift(const double* d, int n, int sub, const i32* K, const i16* D) { L = {d[0], d[1], d[2], d[3], n, sub, K, D, {}}; for (int c = 0; c < n; c++) L.at.set((i64)K[c * 2] * 100000 + K[c * 2 + 1], c); }
-// streams: n of them, each half its width then its points (x, z) from start[k] on: rivers first (what is drawn first at a lower level); falls: n of them, 5 numbers each. -> what is drawn of them, there as long as
-// the World is; o: (falls) where what was found is, how much of it
-EX(spillMake) Spilt* spillMake(int falls, const double* A, const i32* start, int n, iptr* o) {
-  R = {}; if (falls) for (int k = 0; k < n; k++) fall(A + k * 5, k);
-  else for (int big = 1; big >= 0; big--) { for (int k = 0; k < n; k++) { const double* p = A + start[k]; const int m = (start[k + 1] - start[k] - 1) / 2; if (m > 1 && (p[0] >= 5) == (big == 1)) stream(p[0], p + 1, m); } if (big) R.nRiver = R.idx.n; }
-  const auto kept = [](const auto& v) { auto* p = v.p; const u32 b = (u32)v.n * (u32)sizeof *p; p = (decltype(p))halloc(b + 4); memcpy(p, v.p, b); return p; }; const Vec<float>& e = falls ? R.puff : R.dir; o[0] = (iptr)R.at.p; o[1] = R.at.n;
-  Spilt* s = (Spilt*)halloc(sizeof(Spilt)); *s = {kept(R.pos), kept(R.st), kept(e), kept(R.idx), R.pos.n / 3, e.n, R.idx.n, R.nRiver}; return s;
-}
+static void spillLift(const double* d, int n, int sub, const i32* K, const i16* D) { L = {d[0], d[1], d[2], d[3], n, sub, K, D, {}}; for (int c = 0; c < n; c++) L.at.set((i64)K[c * 2] * 100000 + K[c * 2 + 1], c); }
+// streams: n of them, each half its width then its points (x, z), up to end[k]: rivers first (what is drawn first at a lower level); falls: n of them, 5 numbers each. What they come to is in R
+static void streams(const double* A, const i32* end, int n) { R = {}; for (int big = 1; big >= 0; big--) { for (int k = 0; k < n; k++) { const int from = k ? end[k - 1] : 0, m = (end[k] - from - 1) / 2; const double* p = A + from; if (m > 1 && (p[0] >= 5) == (big == 1)) stream(p[0], p + 1, m); } if (big) R.nRiver = R.idx.n; } }
+static void falls(const double* A, int n) { R = {}; for (int k = 0; k < n; k++) fall(A + k * 5, k); }
 }

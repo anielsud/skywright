@@ -31,6 +31,7 @@ namespace build { static void undrawn(Vehicle& V); static void hurtEnd(Vehicle& 
 using namespace build;
 #include "build/live.h"
 #include "build/paint.h"
+#include "build/shop.h"
 namespace build { enum { HUD = -2 }; } // (a head-up display's glass is painted with what the page draws)
 EX(vehicleNew) Vehicle* vehicleNew(int livery) { Vehicle* V = (Vehicle*)halloc(sizeof(Vehicle)); memset(V, 0, sizeof(Vehicle)); V->livery = livery; return V; }
 EX(vehicleEnd) void vehicleEnd(Vehicle* V) { for (int i = 0; i < V->S.n; i++) { Shp& s = V->S.p[i]; if (!s.own) continue; for (int k = 0; k < S_LISTS; k++) if (s.a[k] && s.own >> k & 1) hfree((void*)s.a[k]); if (s.ix && s.own >> S_LISTS & 1) hfree((void*)s.ix); } for (int i = 0; i < V->P.n; i++) if (V->P.p[i].tub) hfree(V->P.p[i].tub); V->R.end(); V->T.end(); V->N.end(); V->S.end(); V->P.end(); for (int i = 0; i < V->L.n; i++) if (V->L.p[i].m) hfree(V->L.p[i].m); V->L.end(); V->K.end(); V->J.end(); V->X.end(); V->D.end(); V->Q.end(); V->C.end(); hurtEnd(*V); undrawn(*V); V->G.end(); V->W.end(); V->E.end(); V->O.end(); hfree(V); }

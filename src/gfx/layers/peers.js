@@ -38,8 +38,8 @@ registerLayer({
   update(ctx, { camera }) {
     const P = ctx.peers, seen = new Set(); for (const p of ctx.flight?.net?.players?.values() || []) {
       const r = p.remote, B = r?.ac?.built; if (!B?.V) continue; let S = P.get(r); if (!S) P.set(r, (S = ctx.make())); seen.add(r);
-      S.is(B, () => ({ built: B, loose: hungOn(B), lamps: r.nav?.root === r.ac.root ? r.nav.points : null })); S.frame(ctx.on, camera); }
+      S.is(B, () => ({ built: B, loose: hungOn(B), lamps: r.nav?.root === r.ac.root ? r.nav : null })); S.frame(ctx.on, camera); }
     for (const [r, S] of P) if (!seen.has(r)) { S.is(null); S.frame(false, null); P.delete(r); } /* (gone, or made again on a respawn) */
   },
-  dispose(ctx) { for (const S of ctx.peers?.values() || []) S.end(); ctx.peers?.clear(); },
+  dispose(ctx) { for (const S of ctx.peers?.values() || []) S.end(); ctx.peers?.clear(); ctx.pics?.end(); },
 });

@@ -1,5 +1,5 @@
 // The hangar building, what is built into it (the office, the crane, workbenches, an engine on its stand, the tug) and the ground outside its door, merged into a
-// mesh for each material: written to assets/models/hangar.bin.gz by bake.mjs, read by src/hangarEnv.js, which has the materials, the light, the sky and the
+// mesh for each material: written to assets/models/rooms.bin.gz by bake.mjs, read by kern/rooms.h, which has what they wear, the light, the sky and the
 // props. The suite partmodels fails while the file is not what this makes.
 import * as THREE from 'three';
 import { mergeGeometries } from '../../vendor/addons/BufferGeometryUtils.js';

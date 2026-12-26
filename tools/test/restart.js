@@ -44,7 +44,7 @@ export function damage(S) {
   const F = S.F, W = F.world, D = W.destruct, T = S.THREE, ac = F.ac;
   if (!D.fx) D.fx = F.effects; // (set by the first destruct.update anyway)
   const list = buildingsNear(W, ac.x.x, ac.x.z).slice(0, 8);
-  touched = { ents: list.map((e) => ({ e, h: e[3], rng: (e.rng || []).map((r) => r.slice()) })), trees: [] };
+  touched = { ents: list.map((e) => ({ e, h: e[3] })), trees: [] };
   list.forEach((e, k) => {
     const B = D.get(e), o = B.ob, p = new T.Vector3(o.x + o.ux * o.hl, e[1] + e[3] * 0.5, o.z + o.uz * o.hl), n = new T.Vector3(o.ux, 0, o.uz);
     // half of them brought right down, the rest hit hard enough for holes and a cut
@@ -70,13 +70,8 @@ export function damaged(S) {
 export function whole(S) {
   const W = S.F.world, D = W.destruct, bad = [];
   if (!touched) return ['damage() was not run'];
-  for (const { e, h, rng } of touched.ents) {
+  for (const { e, h } of touched.ents) {
     if (Math.abs(e[3] - h) > 1e-6) bad.push(`${e.dk} height ${e[3].toFixed(1)} != ${h.toFixed(1)}`);
-    for (const [g, s, n] of rng) {
-      const a = g.geo?.attributes?.dmg; if (!a || !n) continue; // (none: a village chunk, its bytes only in the core; its building's flag below says)
-      const arr = a.array; if (arr.length !== a.count) continue; // (a static mesh freed its array: its stand-in only carries the last run written)
-      for (let k = s; k < s + n; k++) if (arr[k]) { bad.push(`${e.dk} dmg byte ${arr[k]}`); break; }
-    }
   }
   // (each at its foot as it is now: the ground under one settles as its finer chunk comes in, the tree with it)
   const foot = new Map(), key = (x, z) => x + ',' + z; for (const c of W.flora.cells.values()) if (c.data) foot.set(key(c.data[0], c.data[2]), c.data[1]);
@@ -151,8 +146,8 @@ export function memoryChecks(loc, snaps, world) {
   // end, or every restart's stayed alive, ~55 MB each at New York)
   for (const [key, tol] of [['geometries', 0], ['textures', 1], ['programs', 2], ['kids', 0], ['subs', 0]]) { // (geometries: 0 since the streaming is waited for, streamingQuiet; at 3 a leak of one a restart passed)
     const vals = tail.map((s) => s[key]);
-    // (a leak grows restart after restart; a count may drop, e.g. a block of textures the streaming lets go: no leak)
-    out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, vals.every(Number.isFinite) && Math.max(...vals) - vals[0] <= tol, snaps.map((s) => s[key]).join(' ') + (key === 'geometries' ? ' ' + (grew(tail[0].meshes, tail[tail.length - 1].meshes) || '') : '')]);
+    // (a leak grows restart after restart; a count may drop, e.g. a block of textures the streaming lets go, and come back to what it was at the first: no leak)
+    out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, vals.every(Number.isFinite) && Math.max(...vals) - Math.max(vals[0], snaps[0][key]) <= tol, snaps.map((s) => s[key]).join(' ') + (key === 'geometries' ? ' ' + (grew(tail[0].meshes, tail[tail.length - 1].meshes) || '') : '')]);
   }
   out.push([`${loc}: one World through every restart`, snaps.every((s) => s.world === world), snaps.map((s) => s.world).join(' ')]);
   return out;

@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { OWN, FLOATS, about, now, drawn, both, beside, unused, gone } from './node/besideFx.mjs';
 import { core } from '../../src/gfx/mode.js';
-import { Effects, BoatFX, Streaks } from '../../src/effects.js';
+import { Effects, Streaks } from '../../src/effects.js';
+import { OldBoat as BoatFX } from './ref/stepParts.js';
 import { Aircraft, HEADLESS } from '../../src/aircraft.js';
 import { field } from '../../src/flightK.js';
 import { BoatFX as BoatWas } from './ref/fxlayers/boatWas.js';

@@ -66,7 +66,8 @@ EX(mvBoat) void mvBoat(Movers* M, double x, double z, double r, double a, double
 EX(mvHeli) void mvHeli(Movers* M, double ax, double ay, double az, double bx, double by, double bz) { M->H = {{ax, ay, az}, {bx, by, bz}, 0, 0}; M->R[HELI].on = 1; }
 // at: LAPS places round the circuit, 7 numbers each (x, y, z, and how it's turned there), length m round
 EX(mvLap) void mvLap(Movers* M, const double* at, double length) { memcpy(M->L, at, LAPS * 56); memcpy(M->L[LAPS], at, 56); M->lapLen = length; M->R[PLANE].on = 1; }
-// a rig's pieces: A, B (12 numbers each, rows) and n: axis, spin, when, 3 each; dist: from where on its far form is drawn
+// (tests) how many pieces a rig has; its pieces told one by one, as rigs.h does of its file: A, B (12 numbers each, rows) and n: axis, spin, when, 3 each; dist: from where on its far form is drawn
+EX(mvPieces) int mvPieces(const Movers* M, int k) { return M->R[k].n; }
 EX(mvRig) void mvRig(Movers* M, int k, const double* d, const i32* n, int c, double dist) { Rig& R = M->R[k]; R.n = c < PIECES ? c : PIECES; R.dist = dist; for (int i = 0; i < R.n; i++) { Piece34& P = R.P[i]; memcpy(&P.A, d + i * 24, 96); memcpy(&P.B, d + i * 24 + 12, 96); P.axis = n[i * 3]; P.spin = n[i * 3 + 1]; P.when = n[i * 3 + 2]; } }
 // a frame: -> how many puffs of wake (mvAt 0: x, z and the way they go, 4 each)
 EX(mvStep) int mvStep(Movers* M, double dt, double now, int cam, double x, double y, double z) { const V3 c = {x, y, z}; M->boats(dt, now, cam ? &c : 0); M->heli(dt); M->plane(dt); return M->nPuff; }

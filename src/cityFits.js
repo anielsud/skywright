@@ -1,3 +1,4 @@
+// (The bakes' and the tests': the game's own reading of it is kern/placeExtra.h FitsFile.)
 // New York's buildings fitted to its new streets (the squares, squares.js): what each is cut or moved to, stands on, starts its shop fronts at,
 // keeps of its walls for a street ... worked out by the city's bake, so that nothing of it is at load. Only handed over here, a city
 // tile's at a time beside that tile's records (realCity.js recsMsg): what it says is read by the builder (kern/cityFit.h). A building it says
@@ -9,7 +10,6 @@
 //   squares there without it, or with another city's or another bake's, fail the place's loading: never old streets' buildings on the new ones
 import { Pieces } from './gunzip.js';
 import { hashBytes } from './layout/shared.js';
-import { siteBytes } from './packs.js';
 
 export const FITS_V = 4, LOW = 1, TALL = 2;
 export class CityFits {
@@ -31,9 +31,4 @@ export class CityFits {
     if (!this.ok[i]) { const h = hashBytes(new Uint8Array(words.buffer, words.byteOffset, words.byteLength)); if (h !== this.hdr.tiles[i * 3 + 2]) this.bad(`made for another city.bin (tile ${i})`); this.ok[i] = 1; this.P.need(a, b); }
     return this.P.out.slice(a, b);
   }
-}
-// with a place's index (squares.js loadSquares' answer, or null): the squares' buildings, fetched and looked at
-export async function withFits(Q) {
-  if (!Q?.index.n.length) return Q; const at = Q.dir + 'buildings.gz'; if (!Q.index.b) throw new Error(`${at}: the index names none (tools/bake/fits.mjs, then squares_index.mjs)`);
-  let z; try { z = await siteBytes(`${at}?v=${Q.index.b}`); } catch (e) { throw new Error(`${at}: ${e?.message || e}`); } Q.fits = new CityFits(new Uint8Array(z), at).covers(Q.index); if (Q.index.far) Q.fits.far = `${Q.dir}farcity.bin.gz?v=${Q.index.far}`; return Q;
 }

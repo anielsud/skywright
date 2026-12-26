@@ -112,18 +112,18 @@ bool Store::read(const std::string& path, const Entry& e, Bytes& out_) {
     if (it != objects.end()) { if (readAll(objectPath(key), out_) && out_.size() == e.size && hashOf(out_.data(), out_.size()) == e.hash) return true; unlink(objectPath(key).c_str()); used -= it->second; objects.erase(it); } // (gone bad on the disk: fetched again)
     return here(path, e) && cfg.seed(path, out_) && out_.size() == e.size && hashOf(out_.data(), out_.size()) == e.hash;
 }
-// whole or not at all: a temporary name, flushed, then its own
-bool Store::write(const std::string& to, const uint8_t* p, size_t n, const std::string& path, std::string& why) {
+// whole or not at all: a temporary name, flushed, then its own. Not flushed: what is only read through its hash (read), so one that a power cut spoiled is fetched again; a place has thousands
+bool Store::write(const std::string& to, const uint8_t* p, size_t n, const std::string& path, std::string& why, bool flushed) {
     const std::string tmp = cfg.dir + "/tmp/" + std::to_string(++temps); const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600); bool ok = fd >= 0;
     for (size_t at = 0, half = n / 2; ok && at < n;) { const ssize_t w = ::write(fd, p + at, at < half ? half - at : n - at); if (w <= 0) { ok = false; break; } at += size_t(w); if (at == half && cfg.midWrite) cfg.midWrite(path); }
-    ok = ok && fsync(fd) == 0; const int err = errno; if (fd >= 0) close(fd);
-    if (ok && rename(tmp.c_str(), to.c_str()) == 0) { syncDir(to.substr(0, to.rfind('/'))); return true; }
+    ok = ok && (!flushed || fsync(fd) == 0); const int err = errno; if (fd >= 0) close(fd);
+    if (ok && rename(tmp.c_str(), to.c_str()) == 0) { if (flushed) syncDir(to.substr(0, to.rfind('/'))); return true; }
     const int e = ok ? errno : err; unlink(tmp.c_str()); why = std::string(e == ENOSPC || e == EDQUOT ? "full: " : "not written: ") + strerror(e); return false;
 }
 bool Store::put(const std::string& path, const Entry& e, const uint8_t* p, std::string& why) {
     const std::string key = e.key(); if (objects.count(key)) return true;
     if (used + e.size > cfg.limit) { why = "full: " + std::to_string(used) + " of " + std::to_string(cfg.limit) + " bytes used, " + std::to_string(e.size) + " more wanted"; return false; }
-    mkdir((cfg.dir + "/o/" + key.substr(0, 2)).c_str(), 0700); if (!write(objectPath(key), p, size_t(e.size), path, why)) return false; objects[key] = e.size; used += e.size; return true;
+    mkdir((cfg.dir + "/o/" + key.substr(0, 2)).c_str(), 0700); if (!write(objectPath(key), p, size_t(e.size), path, why, pagesOwn(path))) return false; objects[key] = e.size; used += e.size; return true;
 }
 
 // ---- the set

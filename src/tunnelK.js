@@ -41,7 +41,6 @@ export class TunnelK {
   part(ac, what, dt = 0, now = 0) { FK.inTunnel(ac, this.st.flaps, (E, p, n) => E.tunPart(this.p, p, n, what, dt, now)); }
   chart(mass, w, h) { const at = this.E.tunChart(this.p, mass, w, h) >>> 0, B = this.E.memory.buffer, n = new Float64Array(B, at, 15)[14]; return new Float64Array(B, at, 15 + n * 2); }
   curve() { return new Float64Array(this.E.memory.buffer, this.E.tunCurve(this.p) >>> 0, 91); } // (lift, kg, each half degree from -10; NaN: none)
-  rake(flow) { const at = this.E.tunRake(flow) >>> 0, B = this.E.memory.buffer, n = new Float64Array(B, at, 1)[0]; return new Float64Array(B, at + 8, n * 5); }
   // ten numbers a lifting strip, as the last step left them (kern/flight.h aero's probe): the checks
   strips(n) { return new Float64Array(this.E.memory.buffer, this.E.tunStrips(this.p) >>> 0, n * 10); }
 }

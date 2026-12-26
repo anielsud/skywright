@@ -18,9 +18,10 @@ import { ORDER, BITS } from '../../../../src/gfx/layers.js';
 import { def } from './defs.js';
 import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Held, bldInstance, bldMesh, bldParams, bldFrame } from './threeKit.js';
-import { WINDOW_RECTS, C } from '../../../../src/buildings.js';
+import { WINDOW_RECTS, C, buildingMaterial, wallPx } from '../../../../src/buildings.js';
 import { debrisDrawn, hollowsDrawn } from './drawn.js';
 import { shown } from '../../../../src/place.js';
+import { mulberry32 } from '../../../../src/noise.js';
 
 export const ID = 'world.destruct.group';
 const ROCK = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }); // (a chunk's or a mound's surface: the building's colour, matte)
@@ -43,7 +44,7 @@ function chunkMeshGeo(g) {
 }
 /* per cell, 8 numbers (kern/wreck.h draw): its wall's colour (linear), the window share of the wall faces' bits and of the window face's,
    its colour from afar (a mound's: the wall's, darkened by the cell's window share in its window band, alpha's high nibble) */
-function cellLooks(av) {
+export function cellLooks(av) {
   const NC = av.length / 12, out = new Float32Array(NC * 8);
   const over = (a, r) => (r ? Math.max(0, Math.min(a[2], r[2]) - Math.max(a[0], r[0])) * Math.max(0, Math.min(a[3], r[3]) - Math.max(a[1], r[1])) / ((a[2] - a[0]) * (a[3] - a[1])) : 0);
   for (let c = 0; c < NC; c++) {
@@ -83,7 +84,7 @@ function cavUpdate(ctx, it, X, on) {
 
 // a toppling top (kern/wreck.h Top): its own boxes as one mesh, drawn as the airport's buildings are (building_low_ddn)
 function topItem(ctx, X, P) {
-  const T = X.w.towns, mat = [T.mat, T.city?.mat, X.bmat].find((m) => m?._A); if (!mat) return null;
+  const q = ctx.flight.world.qName, mat = (ctx.D.walls ||= buildingMaterial({ cellPx: wallPx(q), interiors: false, lean: q === 'low' })); /* (the World's own as it would be at this quality) */
   const I = (ctx.D.bldI ||= bldInstance(ctx, mat, ctx.M.bld)), g = pieceGeo(P.boxes, P.B.look), mesh = bldMesh(ctx, g).mesh; g.dispose();
   return { mesh, d: ctx.drawable({ mesh, mi: I.mi, transform: P.m }), m: P.m };
 }
@@ -91,7 +92,7 @@ function topItem(ctx, X, P) {
 // a chunk: a box with its corners knocked about; each face shows part of one facade bay
 function chunkGeo() {
   const g = new THREE.BoxGeometry(1, 1, 1), p = g.attributes.position, uv = g.attributes.uv;
-  const off = {}; const r = () => (Math.random() - 0.5) * 0.36;
+  const off = {}, R = mulberry32(8), r = () => (R() - 0.5) * 0.36; /* (its chance: kern/debris.h's) */
   for (let i = 0; i < p.count; i++) {
     const k = `${Math.sign(p.getX(i))}${Math.sign(p.getY(i))}${Math.sign(p.getZ(i))}`; off[k] ??= [r(), r(), r()];
     p.setXYZ(i, p.getX(i) + off[k][0], p.getY(i) + off[k][1], p.getZ(i) + off[k][2]);
@@ -121,13 +122,14 @@ function moundGeo() {
   return g;
 }
 /* blotchy soot, darkest in the middle */
+// (its canvas's texels, as numbers: Node draws nothing; the chance as kern/skypics.h has it now)
 function sootTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-  for (let k = 0; k < 40; k++) {
-    const a = Math.random() * 6.28, d = Math.random() * 38, x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, r = 14 + Math.random() * 26;
-    const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(14,11,8,0.7)'); gr.addColorStop(1, 'rgba(20,16,12,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const S = 128, R = mulberry32(40), B = Array.from({ length: 40 }, () => { const a = R() * 6.28, d = R() * 38; return [64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 14 + R() * 26]; }), out = new Uint8Array(S * S * 4), c0 = [14, 11, 8, 0.7], c1 = [20, 16, 12, 0];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let P = [0, 0, 0, 0]; for (const [bx, by, r] of B) { const t = Math.hypot(x + 0.5 - bx, y + 0.5 - by) / r; if (t >= 1) continue; const c = c0.map((v, k) => v + (c1[k] - v) * t); P = P.map((v, k) => (k < 3 ? c[k] * c[3] : c[3]) + v * (1 - c[3])); }
+    out.set([...P.slice(0, 3).map((v) => (P[3] ? Math.round(v / P[3]) : 0)), Math.round(P[3] * 255)], (y * S + x) * 4);
   }
-  return new THREE.CanvasTexture(c);
+  const t = new THREE.DataTexture(out, S, S); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 }
 def({
   id: ID, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world,
@@ -141,7 +143,7 @@ def({
   update(ctx) {
     const D = ctx.D, X = D.X, g = ctx.gfx, t0 = performance.now(), on = ctx.on && !!X.p && shown(X.group); /* (nothing hit yet: nothing there) */
     const av = D.looks ? null : X.bmat._A?.avg?.image?.data; if (av) D.looks = cellLooks(av);
-    if (on) { if (D.looks && X.looksIn && !D.told) { D.told = true; if (D.looks.some((v, i) => v !== X.looksIn[i])) throw new Error('other looks of the facade cells'); } const I = debrisDrawn(X); D.sets.forEach((s, k) => { D.bytes += s.give(X.K.E, I, k * 9); }); } else for (const s of D.sets) if (s.n) s.none();
+    if (on) { const I = debrisDrawn(X); D.sets.forEach((s, k) => { D.bytes += s.give(X.K.E, I, k * 9); }); } else for (const s of D.sets) if (s.n) s.none();
     D.bytes += cavUpdate(ctx, D.cav, X, on);
     if (X.tops || D.tops.size) { /* (made when it appears, gone when it shatters) */
       const L = X.tops ? X.falling() : [], here = new Set(), xs = [], M = [];

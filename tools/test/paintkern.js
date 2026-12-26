@@ -1,16 +1,12 @@
 // Node suite: what a World paints and pours when it's made, compiled (kern/paint.cpp, src/paintK.js) against the JavaScript that
 // makes the same: the wave maps texel by texel, the shore's water
-// (every place's own shape: a made-up ground with lakes, bays and points right at the water's level) and every place's lakes.
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+// (every place's own shape: a made-up ground with lakes, bays and points right at the water's level). The lakes: suites loadk, farportk.
 import { KMOD } from '../../src/kernMod.js';
 import { waveNormals, waveSum } from '../../src/waves.js';
 import { shoreJS } from './ref/place/world.js';
-import { lakesJS } from './ref/lakes.js';
-import { lakesK, shoreK, waveNormalsK, waveSumK } from '../../src/paintK.js';
+import { shoreK, waveNormalsK, waveSumK } from '../../src/paintK.js';
 
-const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['kern/paint.cpp', 'kern/earfull.h', 'vendor/kern/paint.js', 'src/paintK.js', 'src/waves.js', 'src/world.js', 'src/realBuildings.js', 'tools/test/ref/lakes.js', 'tools/test/paintkern.js'], headless: true };
+export const nodeSuite = { files: ['kern/paint.cpp', 'vendor/kern/paint.js', 'src/paintK.js', 'src/waves.js', 'src/world.js', 'tools/test/paintkern.js'], headless: true };
 export function cases() { return [{ id: 'paint', cost: 3 }]; }
 
 const off = (A, B) => { if (!A || !B || A.length !== B.length) return Infinity; let n = 0; for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) n++; return n; };
@@ -23,7 +19,5 @@ export async function runCase() {
   { const R = 200, H = new Float32Array((R + 1) ** 2); for (let j = 0, k = 0; j <= R; j++) for (let i = 0; i <= R; i++, k++) { H[k] = Math.sin(i * 0.13) * 6 + Math.cos(j * 0.09 + i * 0.03) * 5 + (rnd() - 0.5); if (k % 97 === 0) H[k] = 1.5; }
     const x = [H, R, 57.291666666666664, -5729.166666666667, 1.5, 37], A = shoreK(...x), B = shoreJS(...x);
     t("the shore's water: its points", off(A.P, B.P), 'numbers'); t('its triangles', B.chunks.length < 9 ? Infinity : A.chunks.length === B.chunks.length ? A.chunks.reduce((n, c, i) => n + off(c.index, B.chunks[i].index) + off(c.box, B.chunks[i].box), 0) : Infinity, 'numbers'); }
-  for (const p of ['nyc', 'canyon', 'lauterbrunnen']) { const L = JSON.parse(readFileSync(`${REPO}assets/real/${p}/osm.json`, 'utf8')).lakes.map((l) => l[1]), A = lakesK(L, 12, 1500), B = lakesJS(L, 12, 1500);
-    t(`${p}: its ${L.length} lakes' points`, off(A.P, B.P) + off(A.at, B.at), 'numbers'); t(`${p}: their ${B.index.length / 3} triangles`, off(A.index, B.index), 'corners'); }
   return out;
 }

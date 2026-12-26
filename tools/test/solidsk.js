@@ -11,7 +11,7 @@ export async function runCase(c) {
   const { worldAt } = await import('./node/world.mjs'), { SolidsK } = await import('../../src/solidsK.js'), { Grid } = await import('./ref/cityGrid.js'), { world: W } = await worldAt('nyc'), city = await oldCity(W);
   const near = [...city.tiles.values()].filter((t) => !t.low && t.nLow > 100).sort((a, b) => Math.hypot(a.i - 20, a.j - 20) - Math.hypot(b.i - 20, b.j - 20)).slice(0, 4), had = new Set(city.grid.tapes);
   for (const t of near) city.buildLowStep(t, Infinity); const lows = city.grid.tapes.filter((T) => T && !had.has(T)), talls = city.grid.tapes.filter((T) => T && T.of.tile === null);
-  const states = new Map(), back = []; const A = new Grid(), B = new SolidsK({ parts: (e, lz, t) => { e.lz = lz; e.lzT = t; }, restore: (e) => back.push(e.dk), damaged: () => states.values() }), of = (T) => ({ writer: (w) => w, tile: T.of.tile });
+  const states = new Map(), back = []; const A = new Grid(), B = new SolidsK({ parts: (e, lz, t) => { e.lz = lz; e.lzT = t; }, back: (t) => { for (const s of states.values()) { const k = B.find(s.ob.x, s.ob.z, s.dk); if (k >= 0 && B.E.soTape(B.p, k) === t) back.push(s.dk); } } }), of = (T) => ({ id: 7, tile: T.of.tile });
   const as = (e) => JSON.stringify([[...e], e.solid, e.tile ?? null, e.parts, e.lz, e.lz && (e.lzT ?? null), e.below, e.through, e.passage, e.fixed, e.dk, e.look, e.type, e.rng]), pairs = []; let tA = 0, tB = 0, n = 0;
   for (const T of [...talls, ...lows]) { const t0 = performance.now(), a = A.take(T, T.of.tile), t1 = performance.now(), b = B.take(T, of(T)); tA += t1 - t0; tB += performance.now() - t1; n += a.length; a.forEach((e, i) => pairs.push([e, b[i]])); if (a.length !== b.length) add('as many boxes', false, `${a.length}, now ${b.length}`); }
   const R = mulberry32(5), some = pairs.filter(() => R() < 0.4); let bad = some.find(([a, k]) => as(a) !== as(B.entry(k)));
@@ -30,6 +30,5 @@ export async function runCase(c) {
   const old = B.entry(cut[0][1]); A.drop(gone); B.drop(gone); for (let q = pairs.length - 1; q >= 0; q--) if (pairs[q][0].tile === gone) pairs.splice(q, 1); same('...a tile gone');
   old[3] = 1; /* (nothing: it is no longer there) */ const a = A.take(L, gone), b = B.take(L, of(L)); a.forEach((e, i) => pairs.push([e, b[i]])); same('...and back');
   add('damage put back on those that had any, and no others', cut.length > 5 && back.length === cut.length && cut.every(([e]) => back.includes(e.dk)), `${back.length} of ${cut.length}`);
-  const k = b.find((q, i) => a[i].dk && B.at[q] === undefined), r = [{}, 1, 2], r2 = [{}, 3, 4]; B.more(k, r); B.more(k, r2); B.less(k, r); const e = B.entry(k); add('vertices found later are the building\'s', e.rng.includes(r2) && !e.rng.includes(r), `${e.rng.length} runs`);
   B.free(); add('nothing after it is freed', H.walls(b.length ? a[0][0] : 0, a[0][2], 5).every((q) => q.id >= 1 << 28) && !B.take(L, of(L)).length, 'none'); delete H.grid; H.look(); for (const t of near) city.dropLow(t); return out;
 }

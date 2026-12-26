@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { Place } from '../place.js';
 import { decodeLayout, KIND, indexChunks, groundBytes } from './format.js';
 import { physIndex, physAt, latticeOf, EDGE_STEP, groundGrid } from './shared.js';
-import { cliffFor, cliffLevel } from './cliffData.js';
+import { cliffLevel } from './cliffData.js';
 import { ChunksK } from './chunksK.js';
 import { latticeK } from '../fieldK.js';
 import { wanted } from '../stamps.js';
@@ -40,23 +40,6 @@ const FINE_D = 900, LOAD_D = 2500, DROP_D = 4000, AHEAD = 4; // metres from the 
 // what the C++ asks for or says (kern/laying.h DL_*), why a fine mesh wasn't made from the bake's points (W_*: flight_perf jobs['layout.fine'].n_*), a frame's stages, the numbers it keeps (lyState)
 const [HAND, FETCH, NEW, NATURAL, PLACE, YIELD, FLYING, POST, LOST, ON, IN, OFF, LEFT, SEND, MOVED, STAT] = Array.from({ length: 16 }, (_, k) => k), W_KEY = 2, W_LOST = 3, W_NONE = 4;
 const WRONG = ['', '', 'made for other mesh code or another ground grid', 'cannot be fetched', 'is not there', 'made for other ground', 'its fine points are not in the index', 'not of the format this game reads'], WHY = ['baked', 'ground'], STAGES = ['fade', 'squares', 'scan', 'show', 'arrive', 'merge'], KEPT = ['t0', 'earlyMs', 'earlyOff', 'earlyRing', 'ring', 'view', 'firstRingMs', 'firstViewMs', 'meshed', 'workMs', 'loadMainMax', 'mainMax', 'long', 'backlog', 'coarseNear', 'coarseNearFrames', 'frames', 'chunks', 'dropped', 'baked', 'meshedLive'];
-// (#409) the start's baked fine points, fetched with the place (main.js startFlight, beside
-// realworld.js loadReal's chunk files): the World's early() then gives the start's chunks to the worker with their points at
-// once, so they're meshed while the World is built and set up. Before, each chunk's points were fetched from early(), and the
-// fetch's reply could only be taken once the page was free again: after the World
-// build and the setup (~7.5 s at 4x CPU), and the worker sat idle all that time. dir (the place's layout/) -> { pts }
-const PREMESH = new Map();
-export async function prefetchMeshes(dir, [x, z], reach = 2600) {
-  PREMESH.delete(dir);
-  try { // (each start anew: a worker is handed them, they're its then)
-    const ix = await fetch(dir + 'index.json').then((r) => (r.ok ? r.json() : null)); if (!ix?.mk) return;
-    const S = ix.size, pts = new Map();
-    // (and the chunk files: realworld.js loadReal fetches them only with a place not yet in memory, so a second start in a
-    // session had none in hand and meshed nothing while its World was built)
-    await Promise.all(indexChunks(ix).filter((c) => Math.hypot((c.ix + 0.5) * S - x, (c.iz + 0.5) * S - z) <= reach).flatMap((c) => [c.pm, c.file]).filter(Boolean).map((f) => fetch(dir + f).then(gunzipped).then((b) => pts.set(f, b)).catch(() => {})));
-    PREMESH.set(dir, { pts });
-  } catch { /* (fetched by the chunks as before) */ }
-}
 const loader = new THREE.TextureLoader(), texCache = new Map();
 const tex = (name) => { if (!texCache.has(name)) { const t = loader.load(`tex/roads/${name}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; texCache.set(name, t); } return texCache.get(name); };
 // a chunk's fine physics (the mesh physAt reads and its index) moved into shared memory once, as it goes active: a worker
@@ -90,8 +73,8 @@ export class Layout {
     const Q = (this.sq = w.squares || null), S0 = index.size, cs = indexChunks(index).filter((c) => !Q?.touches(c.ix * S0, c.iz * S0, (c.ix + 1) * S0, (c.iz + 1) * S0)); /* (the new ground's squares: a chunk that touches one is not fetched; what of it no square covers is today's ground) */
     // (#565) the cliff detail (cliff.js): its level for this World's tier, and the chunks the place's cliffs reach past the
     // layout's extent, added as ground-only ones (their natural ground the hi grid's, as the extent's own past the core)
-    this.clv = w.loc ? cliffLevel(w.qName) : 0; this.cl = this.clv ? cliffFor(w.loc.id) : null; if (!this.cl) this.clv = 0;
-    if (this.cl) { const have = new Set(cs.map((c) => c.ix + ',' + c.iz)); for (const k of this.cl.chunks.keys()) if (!have.has(k)) { const [ix, iz] = k.split(',').map(Number); cs.push({ ix, iz, file: null, cliff: true }); } }
+    this.clv = w.loc ? cliffLevel(w.qName) : 0; this.cl = this.clv ? w.real?.cliffs ?? null : null; if (!this.cl) this.clv = 0;
+    if (this.cl) { const have = new Set(cs.map((c) => c.ix + ',' + c.iz)); for (const k of this.cl.chunks) if (!have.has(k)) { const [ix, iz] = k.split(',').map(Number); cs.push({ ix, iz, file: null, cliff: true }); } }
     this.cliffGroup = new Place('layoutCliff'); /* (the fine chunks with cliff detail: their own gpu_bench owner, #584) */ this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.cam = { x: 0, z: 0 }; this.made = new Map(); this.broken = null; /* (made: what physics reads of the meshes that are on their way into the World, each under its number there) */
     // the grid they are in (streamK.js); byNum: a chunk by its number there. The shaders' copy of the ground covered is the window about the camera (WIN)
     const S = this.size; this.sk = new StreamK(S, cs, { fine: FINE_D, load: LOAD_D, drop: DROP_D, ahead: AHEAD }); this.byNum = new Array(this.sk.n ** 2).fill(null);
@@ -102,7 +85,7 @@ export class Layout {
     this.place = !(typeof location !== 'undefined' && /[?&]layplace=0\b/.test(location.search || '')); // (false: what stands on the roads placed as before this (?layplace=0, to compare shots))
     const n = this.sk.n ** 2, E = (this.E = this.sk.E), is = new Uint8Array(n), mg = new Uint32Array(n), order = Int32Array.from(cs, (c) => this.sk.num(c.ix, c.iz)), put = (A) => putIn(E, A, E.aalloc); cs.forEach((c, i) => { is[order[i]] = 8 | (c.file ? 1 : 0) | (c.pm ? 2 : 0); mg[order[i]] = c.mg ? parseInt(c.mg, 16) : 0; });
     this.who = opened((...a) => this.door(...a)); E.areset(); this.p = E.lyNew(this.who, this.sk.p, this.ck.p, Q ? Q.p : 0, put(is), put(mg), put(order), order.length, this.place ? 1 : 0, this.wallsOn ? 1 : 0) >>> 0;
-    if (this.cl) { const { x0, z0, sp, f, q, size, sub: m, K, D } = this.cl; E.lyCliffs(this.p, put(Float64Array.of(x0, z0, sp, f, q, size, m, K.length / 2, this.clv)), putIn(E, K), putIn(E, D)); }
+    if (this.cl) { const { x0, z0, sp, f, q, size, sub: m, n: cells, K, D } = this.cl; E.lyCliffs(this.p, put(Float64Array.of(x0, z0, sp, f, q, size, m, cells, this.clv)), K, D); }
   }
   // fn(box: { x0, z0, x1, z1 }) each time a chunk's surface arrives (physics on there): what was placed on today's ground
   // and roads within it (lamps, signals, trees, lanes) re-placed on the layout's
@@ -196,13 +179,11 @@ export class Layout {
     }
   }
   take(id) { const m = this.made.get(id); this.made.delete(id); return m; }
-  // a chunk's file (kind 0) or its baked points (1), if in hand: given (1), or not (0); -1: not this game's (points: bakedOk). 2: only whether its file is
+  // a chunk's file (kind 0) or its baked points (1), if in hand (come with the place: kern/placeExtra.h NearChunks): given (1), or not (0); -1: not this game's (points: bakedOk). 2: only whether its file is
   hand(n, kind) {
-    const e = this.index.get(this.sk.key(n)), P = PREMESH.get(this.dir)?.pts, give = (b) => { const u = b instanceof Uint8Array ? b : new Uint8Array(b); this.E.lyHand(this.p, landed(this.E, u), u.length); return 1; };
-    if (kind === 2) return this.pre?.has(e.file) || P?.has(e.file) ? 1 : 0;
-    if (kind === 1) { const b = P?.get(e.pm); if (!this.bakedOk) return -1; if (!b) return 0; P.delete(e.pm); return give(b); } // (fetched with the place, #409)
-    if (!e.file) { this.byNum[n].yes(); return give(groundBytes(e.ix, e.iz, !!this.w.loc.city)); } // (only ground: worked out, not fetched)
-    const b = this.pre?.get(e.file) || P?.get(e.file); if (!b) return 0; this.pre?.delete(e.file); P?.delete(e.file); this.byNum[n].yes(); return give(b);
+    const e = this.index.get(this.sk.key(n)), { E } = this, D = this.w.real?.p; if (kind === 2) return D ? E.poNearIn(D, e.ix, e.iz) : 0; if (kind === 1 && !this.bakedOk) return -1;
+    if (!kind && !e.file) { const u = new Uint8Array(groundBytes(e.ix, e.iz, !!this.w.loc.city)); this.byNum[n].yes(); E.lyHand(this.p, landed(E, u), u.length); return 1; } // (only ground: worked out, not fetched)
+    const at = D ? E.poNear(D, e.ix, e.iz, kind) >>> 0 : 0; if (!at) return 0; const [b, m] = new Float64Array(E.memory.buffer, at, 2); if (!kind) this.byNum[n].yes(); E.lyHand(this.p, b, m); return 1;
   }
   fetch(n, kind, uid) {
     const c = this.byNum[n], e = this.index.get(c.k), came = (b, how = 0) => { if (this.p) this.E.lyCame(this.p, n, kind, uid, b ? landed(this.E, b) : 0, b ? b.byteLength : 0, how); };
@@ -264,10 +245,10 @@ export class Layout {
   // the place's start, about (World's constructor, before the rest of the World is built: main.js startFlight's guess): the chunks within LOAD_D of it that are in hand (pre: fetched with the
   // place, realworld.js loadReal; only ground) given to the workers now, fine within FINE_D, coarse beyond, so they're meshed while the World is built. Not those on the layout's outer edge (their
   // edge heights are today's terrain's, not built yet): those once it is (edges)
-  early(x, z, pre, edges = false) { this.pre = pre; this.cam.x = x; this.cam.z = z; this.ensurePool(); this.E.lyEarly(this.p, x, z, edges ? 1 : 0); }
+  early(x, z, edges = false) { this.cam.x = x; this.cam.z = z; this.ensurePool(); this.E.lyEarly(this.p, x, z, edges ? 1 : 0); }
   // the flight's start (main.js buildFlight, at the spawn, before its shaders compile): its chunks fetched and meshed from now (those early() gave out, already), and the first view (World.loaded
   // holds the loading screen for it): fine within FINE_D, drawn within LOAD_D. (The start's points not taken by now: fetched again if wanted)
-  begin(x, z) { if (!this.p) return; this.cam.x = x; this.cam.z = z; PREMESH.get(this.dir)?.pts.clear(); this.E.lyBegin(this.p, x, z); }
+  begin(x, z) { if (!this.p) return; this.cam.x = x; this.cam.z = z; if (this.w.real?.p) this.E.poNearLet(this.w.real.p); this.E.lyBegin(this.p, x, z); }
   // each frame: the camera's track; the chunks about it fetched and asked for (fine near, coarse further); the meshes arrived drawn (a few a frame); each drawn at its level
   update(cam) {
     if (!this.p) return; const { x, y, z } = cam.position; this.cam.x = x; this.cam.z = z; if (!this.num(4)) this.begin(x, z);
