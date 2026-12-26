@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shaded fragments per family and per material, Classic against New, at the renderer diagnostics' poses (#642 G1).
+"""Shaded fragments per family and per material, Classic against New, at the poses of tools/gfx/route.js (#642 G1).
 Deterministic counts on this machine (no timings): what each renderer shades at the same pose.
 
   python3 tools/gfx/fragcount.py --out DIR [--size 1920x1021] [--early] [--settle 20]
