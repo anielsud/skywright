@@ -69,7 +69,7 @@ struct Homes : Walled {
     end();
   }
   // the layer gone (gone: the towns too, their meshes with them)
-  void leave(int gone) { begin(); undress(); shown = 0; for (int i = 0; i < H.n; i++) { Home& h = H.p[i]; h.d[0] = h.d[1] = 0; if (gone && h.mesh) { scrap(h.mesh); h.mesh = 0; } } }
+  void leave(int gone) { begin(); dropAll(); undress(); shown = 0; for (int i = 0; i < H.n; i++) { Home& h = H.p[i]; h.d[0] = h.d[1] = 0; if (gone && h.mesh) { scrap(h.mesh); h.mesh = 0; } } }
   void end_() { for (int i = 0; i < H.n; i++) { hfree(H.p[i].pos); hfree(H.p[i].data); hfree(H.p[i].parts); } for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); hfree(H.p); hfree(C.p); hfree(runs.p); hfree(line.p); hfree(spent.p); hfree(whose.p); Kit::free(); }
 };
 }
