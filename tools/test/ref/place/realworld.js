@@ -157,7 +157,7 @@ export function toLocal(meta, lat, lon) {
 }
 // uint16 per sample, (h + 200) * 8, delta-coded along each row
 // (sea: { sp, wl }, the coarse square's: its flat sea carved too, carveFlatSea. In compiled code where there is any: netK.js, the same bits)
-function decodeHeights(bytes, n, sea = null) {
+export function decodeHeights(bytes, n, sea = null) {
   const u = new Uint16Array(bytes.buffer, bytes.byteOffset, n * n), K = placeHeights(u, n, sea && { ...sea, ...SEA }); if (K) return K[0]; const H = new Float32Array(n * n);
   for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0, k = j * n; i < n; i++, k++) { acc = (acc + u[k]) & 0xffff; H[k] = acc / 8 - 200; } }
   if (sea) carveFlatSea({ n, H, sp: sea.sp }, sea.wl); return H;
@@ -168,6 +168,7 @@ async function get(url, kind) {
   return kind === 'json' ? r.json() : kind === 'blob' ? r.blob() : r.arrayBuffer();
 }
 function pixels(bmp, size) {
+  if (bmp.raw) return bmp.raw; /* (the tests' own) */
   const c = document.createElement('canvas'); c.width = c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true, alpha: false }); g.drawImage(bmp, 0, 0, size, size); // (photos: nothing in them see-through, and read back twice as fast said so)
   return g.getImageData(0, 0, size, size).data;
@@ -306,7 +307,7 @@ export class RealData {
     this.cover = { ...meta.hi, n: coverBmp.width, d: greys(coverBmp, coverBmp.width) }; // (meta's n is the height grid's)
     coverBmp.close?.();
     this.edge = 1500; // blend from the detailed heights to the coarse ones over the last 1.5 km of the detailed square
-    this.buildRivers(osm.rivers || []);
+    this.buildRivers(osm.rivers || []); this.tmpA = new THREE.Color(); this.tmpB = new THREE.Color(); this.tmpW = new THREE.Color();
     // past the coarse square: streamed tiles (geostream.js). zMax: the finest zoom a sample may use (the far field
     // asks for coarser ones while it builds a distant cell, World.tiles.far)
     const F = this.far; this.zMax = 10; this.tmpA = new THREE.Color(); this.tmpB = new THREE.Color(); this.tmpW = new THREE.Color();
@@ -314,6 +315,7 @@ export class RealData {
     this.stream.matchTint = () => this.matchTint();
     this.lift = loc.water > 5; this.wl = loc.water; // (at sea level the sea is the sea: Terrarium has the sea floor)
   }
+  setup() { this.edge = 1500; this.lift = this.loc.water > 5; this.tmpA = new THREE.Color(); this.tmpB = new THREE.Color(); this.tmpW = new THREE.Color(); this.buildRivers(this.osm.rivers || []); } // (the tests': what it works out of the rest)
   // the coarse square's mean height and colour along its edge: what ground with no data at all looks like (offline)
   edgeMeans() {
     const G = this.far, n = G.n, P = this.farPx, m = P.n; let h = 0, c = [0, 0, 0], k = 0, q = 0;
@@ -607,9 +609,3 @@ function lanesFromChains(R, way) { const out = new Uint8Array(R.ways), W = [], e
 // (a way's deck stations from structures.json "decks" ([step, cm, ...] from its first point): [x, z, y (m, NaN unmeasured), ...])
 function deckStations(R, W, dM) { const out = [], st = dM[0]; let s = 0, q = 1; for (let i = 0; i + 1 < W.n && q < dM.length; i++) { const ax = R.x[W.s + i], az = R.z[W.s + i], l = Math.hypot(R.x[W.s + i + 1] - ax, R.z[W.s + i + 1] - az); while (q < dM.length && (q - 1) * st <= s + l + 1e-6) { const f = l > 0 ? ((q - 1) * st - s) / l : 0; out.push(ax + (R.x[W.s + i + 1] - ax) * f, az + (R.z[W.s + i + 1] - az) * f, dM[q] == null ? NaN : dM[q] / 100); q++; } s += l; } return out; }
 
-// a place's data opened by all this, from the folder's files (tests): bmps, the two photographs as createImageBitmap gives them
-export async function openWas(loc, rd, bmps) {
-  const js = (f) => JSON.parse(new TextDecoder().decode(rd(f))), meta = js('meta.json'), osm = js('osm.json'), cover = await createImageBitmap(new Blob([rd('cover.png')]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const D = new RealData(loc, meta, decodeHeights(await gunzip(rd('hi.bin.gz')), meta.hi.n), decodeHeights(await gunzip(rd('far.bin.gz')), meta.far.n, { sp: meta.far.size / (meta.far.n - 1), wl: meta.water ?? loc.water }), ...bmps, cover, osm);
-  if (meta.fine) D.fine = decodeFine(await gunzip(rd(meta.fine)), D.hi); if (meta.structures) D.structures = js(meta.structures); D.roadnet = decodeRoadnet((await gunzip(rd('roads.bin.gz'))).buffer); return D;
-}

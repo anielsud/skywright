@@ -130,8 +130,8 @@ export function realData(loc) { return cache.get(loc.id) || null; }
 // A place's data as the page's JavaScript reads it: kern/placeData.h PlaceData at p, in a module of its own (E)
 const NONE = [], V3 = (o) => new THREE.Vector3(o[0], o[1], o[2]);
 export class RealData {
-  constructor(loc) {
-    const E = (this.E = placeE()), s = new TextEncoder().encode(loc.id + '\0'), t = E.halloc(s.length) >>> 0; new Uint8Array(E.memory.buffer, t, s.length).set(s);
+  constructor(loc, E = placeE()) {
+    this.E = E; const s = new TextEncoder().encode(loc.id + '\0'), t = E.halloc(s.length) >>> 0; new Uint8Array(E.memory.buffer, t, s.length).set(s);
     this.loc = loc; this.p = E.pdNew(t) >>> 0; E.hfree(t); this.zMax = 10; // (zMax: the finest streamed zoom a sample may use)
   }
   // the files C++ asks for: [its number, its name, whether the place can't do without it] each

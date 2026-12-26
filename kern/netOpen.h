@@ -38,5 +38,8 @@ EX(netOpen) const NetFile* netOpen(u8* file, u32 n) {
   { i32 s = 0, q = 0; for (u32 k = 0; k < r; k++) { NF.start[k] = s; NF.jStart[k] = q; s += (i32)rs[k * 3]; if (rf[k] & 32) q += (i32)rs[k * 3 + 1]; NF.pi[k] = (i32)rs[k * 3 + 2]; } NF.start[r] = s; NF.jStart[r] = q; }
   netSet(NF.R, NF.P, NF.start, NF.jStart, NF.jj, NF.pi, NF.x, NF.y, NF.z, NF.pf, NF.any, NF.pr, NF.bb, 0);
   column(planes, p, NF.start, 100, NF.x); column(planes + 4ull * p, p, NF.start, 1000, NF.y); column(planes + 8ull * p, p, NF.start, 100, NF.z); column(planes + 12ull * p, p, NF.start, 100, NF.t); // (steps of a centimetre; the height's a millimetre)
-  F.free(); netScan(NF.any, NF.bb); return &NF;
+  F.free(); netScan(NF.any, NF.bb);
+  // (a road that runs out of any place, or to no number: what is laid out by the roads' extent would have no end)
+  bool far = false; for (u32 k = 0; k < r && !far; k++) { const double* b = NF.bb + k * 4; far = NF.start[k + 1] > NF.start[k] && !(b[0] >= -5e4 && b[1] <= 5e4 && b[2] >= -5e4 && b[3] <= 5e4); } for (i32 k = 0; k < props; k++) far = far || !(NF.pr[k].width >= 0 && NF.pr[k].width <= 200);
+  if (far) { hfree(m); return no("a road lies outside any place"); } return &NF;
 }
