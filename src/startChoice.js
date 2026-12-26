@@ -6,6 +6,7 @@
 // startchoice.js).
 import * as THREE from 'three';
 import { noWorld, WorldK } from './worldK.js';
+import { seat } from './flightK.js';
 
 export const BOAT_STARTS = ['marina', 'waterpark', 'water', 'runway']; // boats' start choices (flightCfg.boatStart): afloat at the marina (the default), at the water park's start arch (where there is one: waterPark.js), out on open water, or sat on the runway
 export const LAND_STARTS = ['park', 'road', 'evel']; // cars' and bikes' start choices besides the runway (flightCfg.landStart; World.landStart)
@@ -63,6 +64,8 @@ export const startKey = (cfg, st) => [cfg.location, cfg.mode === 'landing' ? 'la
 // ground off a runway end (Jungfrau, Alpine). The terrain is sampled and a runway end / glide angle / distance picked that
 // clears it (kern/starts.h).
 const height = (world, rwy) => rwy.h ?? world.loc.rwyH;
+// the vehicle put at the runway ('runway'), in the air ('air') or on its way in ('approach') -> { s: which end of the runway, throttle }
+export function putAt(ac, env, world, start, rwy, st, slot) { const [s, throttle] = seat(ac, env, num(start), rwy, height(world, rwy), (st.heli ? 1 : 0) | (st.vertical ? 2 : 0), Number.isFinite(st.stall) ? st.stall : NaN, slot); ac.syncVisual(); return { s, throttle }; }
 export function planApproach(world, rwy) {
   const E = WorldK.of(world).E, [s, dist, deg, worst, heading, alt] = answer(E, E.stApproach(rwy.x, rwy.len, height(world, rwy)), 6);
   return { s, dist, deg, worst, heading, alt };

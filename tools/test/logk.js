@@ -6,12 +6,12 @@ import { makeLink } from '../../src/link.js';
 import { LogK } from '../../src/logK.js';
 import { flightLog } from '../../src/page/flightLog.js';
 import { Pacer, PACE_MODES } from '../../src/pacer.js';
-import { TIERS, nextTier } from './ref/autoQuality.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { mulberry32 } from '../../src/noise.js';
 
 export const nodeSuite = { files: ['kern/logbook.h', 'kern/border/log.h', 'kern/border.h', 'kern/pacer.h', 'src/logK.js', 'src/page/flightLog.js', 'src/pacer.js', 'src/link.js', 'tools/test/logk.js'], headless: true };
 const KINDS = { plane: 'Kestrel', car: 'Dune Buggy' };
+const TIERS = ['low', 'medium', 'high', 'ultra'], nextTier = (f) => TIERS[Math.max(0, TIERS.indexOf(f.tier) - 1)]; /* (what the record is told comes next: any change) */
 export const cases = () => [['plane', 3], ['car', 0]].map(([kind, late]) => ({ id: `${kind}, ${late} frames late`, kind, late, world: 'islands', cost: 4 }));
 
 const clean = (x) => JSON.parse(JSON.stringify(x)); // (as analytics sends it)

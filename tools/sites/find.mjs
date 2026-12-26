@@ -4,7 +4,7 @@
 // (New York's stunt park isn't found here: its tree-canopy rule reads the photo, which Node doesn't decode)
 import { worldAt } from '../test/node/world.mjs';
 import { MARINAS, STUNT_SITES, JUMP_GAPS, WATER_SITES } from '../../src/sites.js';
-import { layoutOf } from '../../src/stuntPark.js';
+import { layoutOf } from '../models/parks/plan.mjs';
 import { findSite, findGap } from './stunt.mjs';
 import { findShore, findRiver } from './marina.mjs';
 import { findWaterSite } from './water.mjs';

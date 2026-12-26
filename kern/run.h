@@ -329,6 +329,7 @@ EX(rnTick) int rnTick(Sortie* S, double now, double t) { return S->tick(now, t);
 EX(rnHangar) int rnHangar(Sortie* S, int want, int other) { return S->hangar(want != 0, other != 0); }
 EX(rnStep) int rnStep(Sortie* S, double dt) { return S->step(dt); }
 EX(rnMade) void rnMade(Sortie* S, double now, double kind, double real, int credit, int park) { S->made(now, kind, real); if (credit) S->later(now, 4000, Sortie::T_CREDIT); if (park) S->later(now, 3800, Sortie::T_PARK); }
+EX(rnShare) double rnShare(const Sortie* S) { const double d = S->set().dpr; return d > 0 ? lo(1, S->ratio / d) : 1; } // (how many of the picture's pixels one of the screen's is)
 EX(rnFlight) int rnFlight(Sortie* S) { return S->B->flight; }
 EX(rnBetter) void rnBetter(Sortie* S) { S->better(); }
 // how far the place has come (0..1), and the paint being got ready: left, of all; the debug line's numbers

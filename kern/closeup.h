@@ -101,6 +101,8 @@ struct CloseUp {
   }
 };
 EX(cuNew) CloseUp* cuNew(int P, int D, double DS, int city) { CloseUp* c = (CloseUp*)halloc(sizeof(CloseUp)); memset((void*)c, 0, sizeof *c); c->open(P, D, DS, city); return c; }
+// how big they are at a quality (0 Low .. 3 Ultra): the patch's cells a side; the detail's, and how far apart its points are
+EX(cuSize) const double* cuSize(int tier) { static const double HOW[4][3] = {{80, 96, 4}, {128, 128, 3}, {192, 192, 2.5}, {256, 256, 2}}; return HOW[tier < 0 ? 0 : tier > 3 ? 3 : tier]; }
 EX(cuFree) void cuFree(CloseUp* c) { c->close(); hfree(c); }
 EX(cuForget) void cuForget(CloseUp* c) { c->forget(); }
 // the camera, a frame

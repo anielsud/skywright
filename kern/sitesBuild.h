@@ -1,4 +1,4 @@
-// The small sites a place has built into it, made here (src/sitesK.js hands over what the page holds and takes back arrays): the launch complex (where it goes,
+// The small sites a place has built into it, made here of the lists placeBuilt.h puts together: the launch complex (where it goes,
 // what stands round it, its slab and trench: src/launchpad.js), New York's rooftop helipads (where each stands on its roof, its merged meshes: src/helipad.js),
 // the stunt park's pad (src/stuntPark.js), the marina (its ramps, boathouse, buoys and where its boats lie: src/marina.js), and every stored model's
 // collision triangles stood in its place (src/collide.js CollisionMesh's numbers). Walls and roofs are written as village.h's Mesh writes them (buildings.js Builder).
@@ -6,6 +6,7 @@
 #include "village.h"
 #include "missions.h"
 #include "noise.h"
+#include "placeModels.h"
 namespace game {
 namespace sites {
 using vil::Mesh; using vil::P3; using vil::ti;
@@ -57,6 +58,16 @@ static void collTri(V3 a, V3 b, V3 c, int type, double depth) {
   V3 n = cross(b - a, c - a); const double l = hyp3(n.x, n.y, n.z); if (l < 1e-9) return; n = {n.x / l, n.y / l, n.z / l};
   const double r[20] = {a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, (double)type, depth, n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z}; for (double v : r) SITEB.coll.push(v);
 }
+
+// ---- where a park stands (placeBuilt.h): its origin and its turn, what is made for it, for what draws it (sited.h) and for the page (src/placeK.js parkAt reads it in this order)
+struct Park {
+  double there, yaw, cs, sn, hide; V3 O, start; double box[4], nBare, rect[2][4]; const char* signs; Site* lot; models::Text model; Row<double> palms; // (hide: drawn from no farther off; box: its bounds, rect: where nothing grows, both in its own frame (x0, x1, z0, z1); palms: x, z, how high, each)
+  V3 at(V3 p) const { return O + way(p); } V3 way(V3 d) const { return {d.x * cs + d.z * sn, d.y, -d.x * sn + d.z * cs}; }
+  void bare(double x0, double x1, double z0, double z1) { double* r = rect[(int)nBare++]; r[0] = x0; r[1] = x1; r[2] = z0; r[3] = z1; }
+};
+// a helipad on its roof (src/helipad.js reads it in this order): the roof's long axis, the deck's middle, the end the stair house is at, a helicopter's heading, how far along the roof, half its length and width; the roof's height, the deck's, half its size; its windsock
+struct Deck { double ux, uz, x, z, back, heading, off, hl, hw, roof, y, D, sock[3]; i32 start; char name[32]; models::Text model; V3 at(double u, double h, double w) const { return {x + ux * u - uz * w, h, z + uz * u + ux * w}; } };
+struct Decks { Deck d[8]; i32 n; };
 
 // ---- the launch complex
 struct Frame { double x, z, cs, sn; V3 at(double lx, double lz, double y = 0) const { return {x + lx * cs + lz * sn, y, z - lx * sn + lz * cs}; } };
