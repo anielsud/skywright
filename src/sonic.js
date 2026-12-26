@@ -5,13 +5,12 @@
 import * as THREE from 'three';
 import { WRAPS } from './materialMerge.js';
 import { mergeGeometries } from './shapes.js';
-import { clamp } from './noise.js';
 import { lookKey, setLook } from './matLook.js';
 import { SOLO } from './solo.js';
 import { seen } from './flightK.js';
+import { noWorld } from './worldK.js';
 
-const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const OUTS = 17; // (kern/sonic.h Sonic::out)
+const OUTS = 18; // (kern/sonic.h Sonic::out)
 
 // Shock diamonds: a row of bright knots inside a flame cone (engine-local, along +Z behind the nozzle).
 function diamondGeometry({ radius: rc, height: h, z }) {
@@ -43,9 +42,9 @@ export class SonicFX {
   // fx: the flight's effects, which it is part of (none: a vehicle on show, only its glow and its diamonds)
   constructor(ac, fx = null) {
     this.ac = ac; this.fx = fx; this.p = 0; this.onBoom = null; this.onMilestone = null;
-    // body-frame extent (relative to the centre of mass)
-    const { min, max } = ac.extent(false, true), c = ac.com, none = !(min.z <= max.z), minZ = none ? -ac.radius : min.z - c.z, maxZ = none ? ac.radius : max.z - c.z, reach = (k) => (none ? 0.5 : Math.max(0.5, c[k] - min[k], max[k] - c[k]));
-    this.U = ac.heat; const len = (this.U.len.value = Math.max(2, maxZ - minZ)); if (fx?.p) this.p = fx.E.sonicNew(fx.p, minZ, len, reach('x'), reach('y'), ac.mach || 0) >>> 0;
+    // its size as designed, about its middle (kern/sonic.h sonicSize): its nose, length, width and height either side
+    const K = noWorld(), [minZ, len, span, hgt] = seen(ac, K, (d, n) => { const E = K.E, o = E.halloc(32) >>> 0; E.sonicSize(d, n, ac.radius, o); const s = new Float64Array(E.memory.buffer, o, 4).slice(); E.hfree(o); return s; });
+    this.U = ac.heat; this.U.len.value = len; if (fx?.p) this.p = fx.E.sonicNew(fx.p, minZ, len, span, hgt, ac.mach || 0) >>> 0;
     // shock diamonds in every flame
     this.diamonds = [];
     for (const p of ac.parts) for (const f of ac.built?.of(p.i, SOLO.FLAME) || []) {
@@ -59,11 +58,15 @@ export class SonicFX {
 
   // dt: game seconds
   update(dt, { world } = {}) {
-    if (!this.live) return; const { ac, fx, U } = this, W = world?.W, L = world?.smoke?.lit, dead = ac.dead || !ac.root.visible;
-    seen(ac, fx.K, (d, n) => fx.E.sonicStep(fx.p, this.p, d, n, dt, ac.root.visible ? 1 : 0, (W?.rain || 0) * 0.3 + (W?.cover || 0) * 0.15, L ? 1 : 0, L?.r || 0, L?.g || 0, L?.b || 0));
-    const o = this.out, boom = o[11], mile = o[12], M = dead ? 0 : ac.mach || 0; U.fwd.value.set(o[0], o[1], o[2]); U.axis.value.set(o[3], o[4], o[5]); U.nose.value.set(o[6], o[7], o[8]); U.c.value = o[9]; U.amb.value = o[10];
+    if (!this.live) return; const { ac, fx } = this, W = world?.W, L = world?.smoke?.lit;
+    seen(ac, fx.K, (d, n) => fx.E.sonicStep(fx.p, this.p, d, n, dt, ac.root.visible ? 1 : 0, (W?.rain || 0) * 0.3 + (W?.cover || 0) * 0.15, L ? 1 : 0, L?.r || 0, L?.g || 0, L?.b || 0)); this.shown();
+  }
+  // what the step came to, on the page's side: the vehicle's glow, its flames' diamonds, a boom's sound (kern/round.h steps it in a flight)
+  shown() {
+    if (!this.live) return; const { ac } = this, U = this.U, dead = ac.dead || !ac.root.visible;
+    const o = this.out, boom = o[11], mile = o[12], bright = o[17]; U.fwd.value.set(o[0], o[1], o[2]); U.axis.value.set(o[3], o[4], o[5]); U.nose.value.set(o[6], o[7], o[8]); U.c.value = o[9]; U.amb.value = o[10];
     for (const { p, d, f } of this.diamonds) {
-      const on = p.alive && !dead && f.seen ? f.clear : 0, k = on * (0.45 + 0.55 * smooth(0.6, 1.4, M)) * (0.85 + Math.random() * 0.3);
+      const on = p.alive && !dead && f.seen ? f.clear : 0, k = on * bright * (0.85 + Math.random() * 0.3);
       d.visible = k > 0.03; d.material.opacity = Math.min(1, k * 1.2);
     }
     if (boom) this.onBoom?.(ac.x.clone(), ac.v.clone()); if (mile) this.onMilestone?.(mile);

@@ -106,6 +106,12 @@ template <class F> static void coloursTo(const Place* P, double gx, double gz, d
   }
 }
 
+// a chunk's lattice (layout/rules.js latticeHeights): the grid's ni x nj points from (i0, j0), sp apart from (gx, gz), snapped off the water at wl, then, with f, the
+// measured ground's residuals f points to a step between them (fsp apart from fx, fz)
+EX(latticeGrid) void latticeGrid(const Place* P, double gx, double gz, double sp, int i0, int j0, int ni, int nj, double wl, int f, double fx, double fz, double fsp, float* out) {
+  grid(P, gx, gz, sp, sp, i0, j0, ni, nj, 1, wl, 0, 0, out); if (f) fineGrid(P, fx, fz, fsp, i0 * f, j0 * f, (ni - 1) * f + 1, (nj - 1) * f + 1, out + ni * nj);
+}
+
 // ---- the terrain's bake
 // a separable box blur of radius r (world.js bakeMaps blur). The second pass goes row by row, a running sum a column
 static void blur(const float* s, int W, int r, float* a, float* b, double* acc) {
@@ -140,3 +146,4 @@ EX(shadow) void shadow(const float* H, int R, double half, double hs, int SR, do
 
 #include "outer.h"
 #include "minimap.h"
+#include "scenery.h"

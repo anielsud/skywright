@@ -80,20 +80,21 @@ export class StreetK {
       case 2: { const N = G.next(this.lanes[a]); return N ? this.lane(G.ensure(N)) : -1; }
       case 3: { const M = G.move(this.lanes[a], this.lanes[b]), t = M.T ? this.lane(M.T) : -1; this.E.areset(); this.E.trMove(this.S, a, b, t, this.put(Float64Array.from(M.poly)), M.poly.length); return t; }
       case 4: return this.o.rand();
-      case 5: { const w = this.meet; return w.walker.knock({ v: new THREE.Vector3(a, 0, b).clampLength(0, 14), y: c, hop: 1 + Math.min(2.5, d * 0.12) }, w.env, this.world) ? 1 : 0; }
-      case 6: { const w = this.meet.walker, p = this.v.o.set(a, 0, b); w.x.add(p); w.slideOff(p); return 0; }
+      case 5: { const w = this.meet; return w.walker.K.knock({ v: new THREE.Vector3(a, 0, b).clampLength(0, 14), y: c, hop: 1 + Math.min(2.5, d * 0.12) }) ? 1 : 0; }
+      case 6: this.meet.walker.K.push(a, b); return 0;
     } return 0;
   }
   // -> whether the driving was decided this frame (SIM times a second), or the cars only rolled on
-  step(dt, cam, night) { if (this.world) { const W = WorldK.of(this.world); if (W !== this.W) this.moved(W); } this.t += dt; return this.call(() => !!this.E.trStep(this.S, dt, (cam ? 1 : 0) | (this.surf() ? 2 : 0) | (night ? 4 : 0) | (this.world?.squares && !this.world.squares.ready() ? 8 : 0), cam?.x || 0, cam?.y || 0, cam?.z || 0, clockOf(this.world))); }
+  ready() { if (this.world) { const W = WorldK.of(this.world); if (W !== this.W) this.moved(W); } } // (in the module the World has now)
+  step(dt, cam, night) { this.ready(); this.t += dt; return this.call(() => !!this.E.trStep(this.S, dt, (cam ? 1 : 0) | (this.surf() ? 2 : 0) | (night ? 4 : 0) | (this.world?.squares && !this.world.squares.ready() ? 8 : 0), cam?.x || 0, cam?.y || 0, cam?.z || 0, clockOf(this.world))); }
   tows(car, first, n) { const k = AT.car; this.cars[car.o + k.cart0] = first; this.cars[car.o + k.tow] = n; } // (the carts behind it: their rows from first on)
   parkedAgain() { this.E.trParked(this.S); }
   parkedAt(i, y) { this.f64(2, this.n[4] * 9)[i * 9 + 1] = y; this.E.trParked(this.S); }
   loosen(c) { if (!c.loose) this.E.trLoosen(this.S, c.i); return c.loose; }
-  // a frame of the traffic meeting you: ac's block goes in (flightK.js meet) -> [the hardest shove's speed, whether the walker was knocked over]
+  // a frame of the traffic meeting you, outside a flight's (kern/play.h meet, kern/afoot.h: this.meet, { walker }, is who a car asks after): ac's block goes in (flightK.js meet) -> [the hardest shove's speed, whether the walker was knocked over]
   contacts(meet, vehicle) {
-    this.meet = meet; const w = meet.walker; let p = 0; this.E.areset(); if (w) { const at = w.down ? w.down.pelvis : w.x; p = this.put(Float64Array.of(w.x.x, w.x.y, w.x.z, at.x, at.z, w.down ? 0 : 1)); }
-    try { this.call(() => vehicle(this.W, (d, n, id) => this.E.trMeet(this.S, d, n, id, p))); } finally { this.meet = null; } const r = this.answer; return [r[0], r[1] !== 0];
+    this.meet = meet; const w = meet.walker; let p = 0; this.E.areset(); if (w) { w.put(); const at = w.down ? w.down.pelvis : w.x; p = this.put(Float64Array.of(w.x.x, w.x.y, w.x.z, at.x, at.z, w.down ? 0 : 1)); }
+    try { this.call(() => vehicle(this.W, (d, n, id) => this.E.trMeet(this.S, d, n, id, p))); } finally { this.meet = null; } const r = this.answer.slice(); w?.look(); return [r[0], r[1] !== 0];
   }
   // ---- birds
   flock(k, f, birds) { const n = birds.length, i0 = (this.nb ||= 0); this.f64(4, this.n[7] * 8).set([f.x, f.y, f.z, f.heading, f.t, f.gull ? 1 : 0, i0, i0 + n], k * 8); const B = this.f64(3, this.n[6] * 8); birds.forEach((b, i) => B.set([b.x, b.y, b.z, 0, 0, 0, b.phase, 1], (i0 + i) * 8)); this.nb += n; }

@@ -130,10 +130,39 @@ EX(lanes) int lanes() {
 // ---- a city's signals (src/signals.js Signals), of the lanes just made: the junctions four or more pieces of road meet at, the headings of the
 // lanes in, and which of the two streets each is of: that of the first, or the one across it (a heading within a hair of the line between the two: the page says, by its own sin and cos).
 // A fork left out (every lane in of one street). OUT 0 a lane's group (-1 none), 1 the nodes' keys, 2 x, y, z, off each, 3 their lanes' starts,
-// 4 groups, 5 how many of those. The nodes' count
+// 4 groups, 5 how many of those, 6 x, z each: where the junction's pole stands (NaN: no corner). The nodes' count
+// The corner: on a corner's pavement, KERB m past the kerbs of the two roads either side of it (two neighbouring legs, 30-170 degrees apart), clear of the carriageway of every road piece near (this
+// junction's and its neighbours' within 35 m, e.g. a divided avenue's other half); the nearest such corner, failing that the clearest.
+static void signalCorner(const Lanes& L, int key, double cx, double cz, double* out) {
+  static constexpr double KERB = 1.2, TAU = 6.283185307179586; out[0] = out[1] = __builtin_nan(""); static Vec<int> near, seen, front, next; near = {}; seen = {}; front = {}; next = {};
+  const auto has = [](const Vec<int>& V, int v) { for (int i = 0; i < V.n; i++) if (V.p[i] == v) return true; return false; };
+  const auto each = [&](int k, auto f) { const int s = slotOf(k); for (int t = 0; t < 2; t++) { const i32 *S = t ? L.os : L.is, *A = t ? L.ol : L.il; for (int i = S[s]; i < S[s + 1]; i++) f(A[i]); } };
+  seen.push(key); front.push(key);
+  for (int d = 0; d < 2 && front.n; d++) { next = {};
+    for (int q = 0; q < front.n; q++) { const int k = front.p[q]; each(k, [&](int e) { bool in = false; for (int i = 0; i < near.n && !in; i++) in = L.piece[near.p[i]] == L.piece[e]; if (!in) near.push(e);
+      const int o = L.to[e] == k ? L.from[e] : L.to[e]; if (has(seen, o)) return; seen.push(o); const int j = N.start[L.road[e]] + ((L.to[e] == k) == (L.fwd[e] != 0) ? L.a[e] : L.b[e]); if (hyp2(N.x[j] - cx, N.z[j] - cz) < 35) next.push(o); }); }
+    front = next; }
+  struct Leg { double ux, uz, hw, ang; }; static Vec<Leg> legs; static Vec<int> had; legs = {}; had = {};
+  each(key, [&](int e) { if (has(had, L.piece[e])) return; had.push(L.piece[e]); const int s = N.start[L.road[e]], a = s + L.a[e], b = s + L.b[e]; const bool atA = (L.to[e] == key) != (L.fwd[e] != 0); const int st = atA ? 1 : -1; /* (the piece's end at this node, and the way along it away from the node) */
+    int i = atA ? a : b; while (i + st >= a && i + st <= b && hyp2(N.x[i] - cx, N.z[i] - cz) < 6) i += st; const double dx = N.x[i] - cx, dz = N.z[i] - cz, l = hyp2(dx, dz); if (l < 0.5) return;
+    const Leg g = {dx / l, dz / l, N.prop(L.road[e]).width / 2, m_atan2(dz, dx)}; legs.push(g); int j = legs.n - 1; while (j > 0 && legs.p[j - 1].ang > g.ang) { legs.p[j] = legs.p[j - 1]; j--; } legs.p[j] = g; });
+  if (legs.n < 2) return;
+  const auto room = [&](double x, double z) { double r = INF; // (how far outside every piece's carriageway: negative, on one)
+    for (int q = 0; q < near.n; q++) { const int e = near.p[q], s = N.start[L.road[e]]; const double hw = N.prop(L.road[e]).width / 2; for (int i = s + L.a[e]; i < s + L.b[e]; i++) { const double ex = N.x[i + 1] - N.x[i], ez = N.z[i + 1] - N.z[i], l = ex * ex + ez * ez, t = l ? hi(0, lo(1, ((x - N.x[i]) * ex + (z - N.z[i]) * ez) / l)) : 0; r = lo(r, hyp2(N.x[i] + ex * t - x, N.z[i] + ez * t - z) - hw); } }
+    return r; };
+  double bx0 = 0, bz0 = 0, mx = 0, mz = 0, bd = INF, mr = -INF;
+  for (int k = 0; k < legs.n; k++) {
+    const Leg &A = legs.p[k], &B = legs.p[(k + 1) % legs.n]; double gap = B.ang - A.ang; if (gap <= 0) gap += TAU; if (gap < 0.52 || gap > 2.97) continue;
+    // A's kerb on B's side, B's on A's: c + nA (hwA + KERB) + t uA = c + nB (hwB + KERB) + s uB
+    const double ax = -A.uz * (A.hw + KERB), az = A.ux * (A.hw + KERB), bx = B.uz * (B.hw + KERB), bz = -B.ux * (B.hw + KERB), den = A.ux * -B.uz - A.uz * -B.ux; if (ab(den) < 1e-6) continue;
+    const double rx = bx - ax, rz = bz - az, t = (rx * -B.uz - rz * -B.ux) / den, x = cx + ax + A.ux * t, z = cz + az + A.uz * t, d = hyp2(x - cx, z - cz); if (t <= 0 || d > 40) continue;
+    const double r = room(x, z); if (r > KERB * 0.6 && d < bd) { bx0 = x; bz0 = z; bd = d; } if (r > mr) { mx = x; mz = z; mr = r; }
+  }
+  if (bd < INF) { out[0] = bx0; out[1] = bz0; } else if (mr > -INF) { out[0] = mx; out[1] = mz; }
+}
 EX(signals) int signals() {
   const Lanes& L = LN; u8* seen = azero<u8>(L.slots);
-  i8* G = anew<i8>(L.n); memset(G, 0xff, L.n); Vec<i32> node, at; Vec<double> p; Vec<u8> g; at.push(0);
+  i8* G = anew<i8>(L.n); memset(G, 0xff, L.n); Vec<i32> node, at; Vec<double> p, corner; Vec<u8> g; at.push(0);
   auto at_ = [&](int key, int s) {
     int n = 0, leg[3] = {}; bool four = false;
     for (int t = 0; t < 2; t++) { const i32 *S = t ? L.os : L.is, *A = t ? L.ol : L.il; for (int i = S[s]; i < S[s + 1] && !four; i++) { const int p = L.piece[A[i]]; int k = 0; while (k < n && leg[k] != p) k++; if (k == n) { if (n == 3) four = true; else leg[n++] = p; } } }
@@ -143,7 +172,8 @@ EX(signals) int signals() {
     if (!c[0] || !c[1]) { g.n = y1; return; }
     for (int i = y1; i < g.n; i++) G[L.il[L.is[s] + i - y1]] = g[i]; node.push(key); at.push(g.n);
     const int e = L.il[L.is[s]], o = N.start[L.road[e]] + (L.fwd[e] ? L.b[e] : L.a[e]); int dg = 1; for (int v = key; v >= 10; v /= 10) dg++; const double h = (dg + 1) * 7.13 + key * 0.6180339; p.push(N.x[o]); p.push(N.y[o]); p.push(N.z[o]); p.push((h - __builtin_trunc(h)) * 46);
+    double c2[2]; signalCorner(L, key, N.x[o], N.z[o], c2); corner.push(c2[0]); corner.push(c2[1]);
   };
   for (int l = 0; l < L.n; l++) { const int key = L.to[l], s = slotOf(key); if (key >= 0 && !seen[s]) { seen[s] = 1; hot(at_, key, s); } }
-  give(0, G); give(1, node.p); give(2, p.p); give(3, at.p); give(4, g.p); OUT[5] = g.n; return node.n;
+  give(0, G); give(1, node.p); give(2, p.p); give(3, at.p); give(4, g.p); OUT[5] = g.n; give(6, corner.p); return node.n;
 }

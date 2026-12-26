@@ -7,18 +7,22 @@
 //     into the seat / forward with the swing) by no more than the seat's clamp, and back once the g is off.
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
-import { GVision, gTarget } from '../../src/gvision.js';
+import { GVision } from '../../src/gvision.js';
+import { GSight, gTarget } from '../../src/sightK.js';
 import { stationEye } from '../../src/stations.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const flat = () => ({ groundAt: () => ({ h: 0, n: V(0, 1, 0), type: 'runway' }), maxGround: () => 0, windAt: () => V(), night: false, groundHeightAtSpawn: 0 });
+
+// the haze as the game has it: what it makes of the g (sightK.js) drawn by the page's two layers (gvision.js)
+const through = (host) => { const s = new GSight(), v = new GVision(host), step = s.step.bind(s); s.step = (...a) => { step(...a); v.draw(s.look()); }; s.layers = v.layers; s.dispose = () => { v.dispose(); s.end(); }; return s; };
 
 // worst opacity the two layers stack to (ring edge over haze)
 const worst = (gv, k) => { const Y = gv.layers[k]; return 1 - (1 - Math.max(0, Y.a)) * (1 - Math.max(0, Y.h)); };
 
 function model() {
   const out = [], host = document.createElement('div'); document.body.append(host);
-  const run = (fn) => { const gv = new GVision(host); const r = fn(gv); gv.dispose(); return r; };
+  const run = (fn) => { const gv = through(host); const r = fn(gv); gv.dispose(); return r; };
   const hold = (gv, g, T, suit = false) => { for (let t = 0; t < T; t += 1 / 60) gv.step(1 / 60, g, suit, true); };
   const add = (check, ok, info) => out.push({ check, ok: !!ok, ...info });
   add('spike', ...run((gv) => { hold(gv, 1, 1); gv.step(1 / 60, 20, false, true); gv.step(1 / 60, 20, false, true); hold(gv, 1, 0.2); return [gv.grey < 0.03, { grey: +gv.grey.toFixed(3) }]; }));
@@ -40,7 +44,7 @@ function pull(design) {
   const ac = new Aircraft(design, REALISM.pilot), env = flat();
   ac.spawn(env, V(0, 0, 0), 0, {}); ac.x.y = 1500; ac.v.set(0, 0, -Math.max(70, ac.vStall ? ac.vStall * 2.2 : 120)); ac.onGround = false; ac.syncVisual();
   const st = ac.stations?.find((s) => s.crew && !s.bike); if (!st) return null;
-  const gv = new GVision(document.body), dt = 1 / 60, r = { name: design.name, seat: st.name, gMax: 0, eyeMax: 0, eyeDown: 0, clamp: Math.min(0.05 * (st.s || 1), 0.4 * (st.clear ?? st.clear0 ?? 0.05)), grey: 0, finite: true };
+  const gv = through(document.body), dt = 1 / 60, r = { name: design.name, seat: st.name, gMax: 0, eyeMax: 0, eyeDown: 0, clamp: Math.min(0.05 * (st.s || 1), 0.4 * (st.clear ?? st.clear0 ?? 0.05)), grey: 0, finite: true };
   const up = st.up.clone().normalize(), e = V();
   for (let f = 0; f * dt < 7; f++) {
     const t = f * dt;
@@ -54,7 +58,7 @@ function pull(design) {
     if (ac.dead || ac.wrecked) break;
   }
   r.eyeEnd = +stationEye(st, e).sub(st.eye).length().toFixed(4);
-  const f = ac._crewG?.f; r.gEnd = f ? +f.clone().sub(V(0, 1, 0).applyQuaternion(ac.q)).length().toFixed(2) : 0; // (still under g at the end: a rocket burning, a plane still climbing hard)
+  const f = ac.built.aboard.felt; r.gEnd = f ? +V(f.x, f.y, f.z).sub(V(0, 1, 0).applyQuaternion(ac.q)).length().toFixed(2) : 0; // (still under g at the end: a rocket burning, a plane still climbing hard)
   gv.dispose();
   r.ok = r.finite && r.eyeMax <= r.clamp + 1e-4 && (r.gMax < 2.5 || r.eyeMax > 0.004) && (r.gEnd > 0.3 || r.eyeEnd < Math.max(0.01, r.eyeMax * 0.6));
   for (const k of ['gMax', 'eyeMax', 'eyeDown', 'clamp', 'grey']) r[k] = +r[k].toFixed(3);
@@ -91,7 +95,7 @@ export function plan(presets) { return [...model(), ...presets.flatMap(vehicle)]
 // Node tier (tools/test/node/run.mjs): the haze model in one case (it only does arithmetic on numbers: the overlay's
 // page elements are stand-ins in Node, and no check reads them back), then one case per vehicle. Not headless: the
 // cockpit eye follows the crew rig's head, which the visual pass builds and poses.
-export const nodeSuite = { files: ['src/gvision.js', 'kern/cockpit.h', 'src/stations.js', 'src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'src/cameras.js', 'src/aircraft.js', 'tools/test/gvision.js'], headless: false };
+export const nodeSuite = { files: ['src/gvision.js', 'src/sightK.js', 'kern/cockpit.h', 'src/stations.js', 'src/crew.js', 'src/aboard.js', 'kern/aboard.h', 'kern/folk/*', 'vendor/kern/folk.js', 'src/cameras.js', 'src/aircraft.js', 'tools/test/gvision.js'], headless: false };
 export function cases({ presets }) { return [{ id: 'haze model', model: true }, ...presets.map((d) => ({ id: d.name, name: d.name, key: 'crew:' + d.name, cost: 2 }))]; } // (key: riders builds the same crews)
 const row = (r) => { const { check, ok, name, why, ...info } = r; return { name: `${check}${name ? ' ' + name : ''}`, ok, why: why || (ok ? '' : JSON.stringify(info)), info }; };
 export function runCase(c, { presets }) { return (c.model ? model() : vehicle(presets.find((d) => d.name === c.name))).map(row); }

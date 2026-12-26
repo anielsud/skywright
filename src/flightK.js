@@ -12,7 +12,8 @@ const T = ['head', 'part', 'surf', 'wheel', 'engine', 'col', 'wall'], AT = {}, S
 export const ENGINES = { prop: 0, jet: 1, rocket: 2, drive: 3, rotor: 4, tailrotor: 5, marine: 6 };
 export const EV = ['touch', 'spray', 'skid', 'dust', 'scrape', 'impact', 'landing', 'wall', 'collapse', 'ignition', 'burnout', 'flameout', 'strain', 'overg', 'deform', 'scorch', 'detach', 'wreck', 'upright', 'afloat', 'rocketsteer', 'planesteer', // (V_*)
   'boost', 'bigair', 'loop', 'loopgo', 'overtop', 'jumped', 'chute', 'stopped', 'mega', 'splashdown', 'pushed', 'hoop', 'falls', 'slalom', // (kern/play.h Q_*)
-  'sound', 'engineoff', 'struck', 'bird', 'height', 'reentry', 'bump', 'pens']; // (kern/parks.h P_*)
+  'sound', 'engineoff', 'struck', 'bird', 'height', 'reentry', 'bump', 'pens', 'engineon', // (kern/parks.h P_*, then kern/play.h Q_*)
+  'fixed', 'knocked']; // (kern/afoot.h Q_*)
 export const WHY = ['impact', 'gear', 'overload', 'wreck'], CAUSE = ['', 'hard_landing', 'scrape', 'hit', 'overload', 'wall', 'building', 'tree', 'bird']; // (Y_*, C_*)
 const EVN = 40;
 
@@ -84,7 +85,7 @@ function enter(ac, K) {
   return K.E.memory === b.E.memory ? b.p + 32 : copied(ac, K);
 }
 function copied(ac, K) {
-  const b = ac._b, f = b.f, p = buffer(K, 'ac', 32 + f.length * 8), all = K.flying !== b || K.flyingAt !== p; new Int32Array(K.E.memory.buffer, p, 6).set(b.n); doubles(K, p + 32, f.length).set(all ? f : f.subarray(0, ac.hullAt)); K.flying = b; K.flyingAt = p; /* (the hull only when it isn't the one in there) */ return p + 32;
+  const b = ac._b, p = buffer(K, 'ac', 32 + b.f.length * 8), f = b.f, all = K.flying !== b || K.flyingAt !== p; /* (the view taken after: making room can grow the memory, and drop one taken before) */ new Int32Array(K.E.memory.buffer, p, 6).set(b.n); doubles(K, p + 32, f.length).set(all ? f : f.subarray(0, ac.hullAt)); K.flying = b; K.flyingAt = p; /* (the hull only when it isn't the one in there) */ return p + 32;
 }
 // read: nothing was to be changed
 function leave(ac, K, p, read = false) {
@@ -119,6 +120,8 @@ export const seen = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p 
 export const step = (ac, dt, env) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => K.E.step(p, c, dt, (ac.kid ||= ++ids), env.groundHeightAtSpawn || 0)); return happenings(K, n); };
 // a whole frame of the flight (playK.js): f(E, its block, its counts, a number of its own) -> what happened
 export const frame = (ac, env, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => f(K.E, p, c, (ac.kid ||= ++ids))); return happenings(K, n); };
+// a frame of the flight in one call (roundK.js), its World's own wind and ground: f(E, its block, its counts, a number of its own) -> what f does
+export const whole = (ac, env, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const was = ASK.env, K = WorldK.of(env.world), p = enter(ac, K); ASK.env = env; try { return f(K.E, p, p - 32, (ac.kid ||= ++ids)); } finally { ASK.env = was; leave(ac, K, p); } };
 export const substep = (ac, dt, env) => { const [K, n] = run(ac, env, true, (K, p, c) => K.E.substep(p, c, dt)); return happenings(K, n); };
 export const damage = (ac, part, amount) => { const [K, n] = run(ac, null, false, (K, p, c) => K.E.damage(p, c, part, amount)); return happenings(K, n); };
 export const breakOff = (ac, part, why) => { const [K, n] = run(ac, null, false, (K, p, c) => K.E.breakPart(p, c, part, Math.max(0, WHY.indexOf(why)))); return happenings(K, n); };
@@ -126,6 +129,9 @@ export const real = (ac, R) => { run(ac, null, false, (K, p, c) => K.E.real(p, c
 export const spawn = (ac, env, x, z, heading, pitch, air, y, speed) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; run(ac, env, false, (K, p, c) => K.E.spawn(p, c, x, z, heading, pitch, air ? 1 : 0, y, speed)); };
 export const rest = (ac, env) => { run(ac, env, false, (K, p, c) => K.E.rest(p, c)); };
 export const mend = (ac) => run(ac, null, false, (K, p, c) => K.E.mend(p, c))[1];
+// a key or a button's (kern/acts.h): the gear asked up or down -> 0 none that folds, 1 not on the ground, 2 down, 3 up; the next flap setting; anything to fix
+export const gear = (ac) => run(ac, null, false, (K, p, c) => K.E.acGear(p, c))[1], flaps = (ac) => run(ac, null, false, (K, p, c) => K.E.acFlaps(p, c))[1];
+export const damaged = (ac) => seen(ac, noWorld(), (p, c) => noWorld().E.acDamaged(p, c) !== 0);
 export const mimic = (ac, dt, env, rocket) => { run(ac, null, false, (K, p, c) => K.E.mimic(p, c, dt, rocket ? 1 : 0, env.groundHeightAtSpawn || 0)); };
 // the box of each part, its hull's and (tyres) its wheels': low and high corners, six numbers a part; none: infinite, inside out
 export const boxes = (ac, tyres) => { let o; run(ac, null, false, (K, p, c) => { const at = K.E.partBoxes(p, c, tyres ? 1 : 0) >>> 0; o = doubles(K, at, ac.counts[0] * 6).slice(); }); return o; };

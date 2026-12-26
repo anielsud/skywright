@@ -310,7 +310,7 @@ export class Flora {
     spent('flora');
     if (!first) this.cover.update(cam);
   }
-  // flight_perf's lateness (main.js lateSample): of the cells within D m of (x, z), those with no trees drawn yet (late),
+  // flight_perf's lateness (logK.js late): of the cells within D m of (x, z), those with no trees drawn yet (late),
   // and those nearer than the dense radius not drawn dense yet (thin); the cells still to make
   lateNow(x, z, D) { const s = this.grove.stats(x, z, D, this.T.dense * (this.perfLevel >= 2 ? 0.6 : 1)); return { late: s.late, thin: s.thin, q: this.grove.left() }; }
   setPerf(level) { this.perfLevel = level; this.wantAt = null; this.cover.setPerf(level); }

@@ -17,11 +17,11 @@
 // scene's fixed light set stays as it is).
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { CollisionMesh } from './collide.js';
 import { glowTexture } from './materials.js';
 import { helipadModels } from './placeModels.js';
 import { HELIPAD_ROOFS } from './sites.js';
 import { setLook } from './matLook.js';
+import { placedMesh, padRoofs, turned } from './sitesK.js'; // (where each stands, its merged meshes and collision: kern/sitesBuild.h)
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const NET = 1.6; // safety net width beyond the deck edge
@@ -50,23 +50,17 @@ function netTexture() {
 }
 
 // one pad: a stored model (tools/models/helipad.mjs) on its roof (u along the roof's long axis, w across it, y up), its collision mesh and solids
+// at: where it stands on the roof (kern/sitesBuild.h sbRoofs): towards the view (the end nearer the look point), leaving room for the stair house behind
 class Pad {
-  constructor(cfg, M) {
-    const b = HELIPAD_ROOFS[cfg.name], R = b;
+  constructor(cfg, M, at) {
+    const R = HELIPAD_ROOFS[cfg.name];
     this.name = cfg.name; this.start = !!cfg.start;
-    this.ux = b.ux; this.uz = b.uz; // the roof's long axis
-    const D = (this.D = M.D); // the deck's half size
-    // along the roof: towards the view (the end nearer the look point), leaving room for the stair house behind
-    const s = cfg.look ? Math.sign((cfg.look.x - b.cx) * b.ux + (cfg.look.z - b.cz) * b.uz) || 1 : 0;
-    const off = s * Math.max(0, b.hl - D - NET - 2);
-    this.cx = b.cx + b.ux * off; this.cz = b.cz + b.uz * off;
-    this.back = s >= 0 ? -1 : 1; // the stair house side (local u)
+    this.ux = R.ux; this.uz = R.uz; // the roof's long axis
+    this.D = M.D; // the deck's half size
+    this.cx = at.cx; this.cz = at.cz; this.back = at.back; /* the stair house side (local u) */ this.heading = at.heading; // (where a helicopter starts: on the H, facing the view)
     this.roofY = R.y; this.y = R.y + M.y;
-    this.hl = b.hl; this.hw = b.hw; this.off = off; this.cfg = cfg; this.M = M;
-    // where a helicopter starts: on the H, facing the view
-    const look = cfg.look || { x: this.cx + b.ux, z: this.cz + b.uz };
-    this.heading = Math.atan2(-(look.x - this.cx), -(look.z - this.cz));
-    this.cm = CollisionMesh.placed(M.coll, V(this.cx, R.y, this.cz), this.ux, -this.uz); // (u along (ux, uz): turned about y)
+    this.hl = R.hl; this.hw = R.hw; this.off = at.off; this.cfg = cfg; this.M = M;
+    this.cm = placedMesh(M.coll, V(this.cx, R.y, this.cz), this.ux, -this.uz); // (u along (ux, uz): turned about y)
     this.solids = M.solids.map((s) => ({ ...s, y0: s.y0 + R.y, y1: s.y1 + R.y }));
     this.sockAt = this.W(M.sockAt[0], R.y + M.sockAt[1], M.sockAt[2]);
   }
@@ -79,24 +73,20 @@ class Pad {
 }
 
 const shape = (pos, nor, col, uv) => { const g = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['color', col, 3], ['uv', uv, 2]]) g.setAttribute(k, new THREE.BufferAttribute(a, n)); g.computeBoundingSphere(); return g; };
+const joinedOf = (L) => { const out = new Float32Array(L.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of L) { out.set(a, o); o += a.length; } return out; };
 export class Helipads {
   // cfgs: realCity.js CityScenery.helipads
   constructor(world, cfgs) {
     this.w = world;
-    const M = helipadModels();
-    this.pads = cfgs.filter((c) => HELIPAD_ROOFS[c.name] && M.pads[c.name]).map((c) => new Pad(c, M.pads[c.name]));
+    const M = helipadModels(), L = cfgs.filter((c) => HELIPAD_ROOFS[c.name] && M.pads[c.name]);
+    const at = padRoofs(L.map((c) => ({ roof: HELIPAD_ROOFS[c.name], look: c.look, D: M.pads[c.name].D })), NET);
+    this.pads = L.map((c, k) => new Pad(c, M.pads[c.name], at[k]));
     this.start = this.pads.find((p) => p.start) || null;
     this.cms = this.pads.map((p) => p.cm);
     this.buildMeshes(M.sock);
   }
-  // every pad's own points or directions (get(its model): x, y, z ...), where the pads stand
-  placed(get, turnOnly = false) {
-    const L = this.pads.map((p) => [p, get(p.M)]), out = new Float32Array(L.reduce((n, [, a]) => n + a.length, 0)); let o = 0;
-    for (const [{ cx, cz, roofY, ux, uz }, a] of L) for (let i = 0; i < a.length; i += 3, o += 3) { const u = a[i], w = a[i + 2]; out[o] = ux * u - uz * w + (turnOnly ? 0 : cx); out[o + 1] = a[i + 1] + (turnOnly ? 0 : roofY); out[o + 2] = uz * u + ux * w + (turnOnly ? 0 : cz); }
-    return out;
-  }
   // the pads' own numbers one after another
-  joined(get) { const L = this.pads.map((p) => get(p.M)), out = new Float32Array(L.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of L) { out.set(a, o); o += a.length; } return out; }
+  joined(get) { return joinedOf(this.pads.map((p) => get(p.M))); }
   buildMeshes(sock) {
     const grp = (this.group = new Place('helipads'));
     this.mats = {
@@ -108,14 +98,17 @@ export class Helipads {
     };
     setLook(this.mats.lamp, 'own-glow'); // (gfx/layers/sites.js kindOf)
     this.meshes = {};
-    for (const k of ['deck', 'paint', 'net', 'lamp', 'pool']) {
-      const m = new THREE.Mesh(shape(this.placed((M) => M.shapes[k].pos), this.placed((M) => M.shapes[k].nor, true), this.joined((M) => M.shapes[k].col), this.joined((M) => M.shapes[k].uv)), this.mats[k]); m.name = 'helipad-' + k;
+    // every pad's own points and directions stood on their roofs, one mesh's after another, in one call
+    const KINDS = ['deck', 'paint', 'net', 'lamp', 'pool'], SETS = [...KINDS.flatMap((k) => [(M) => M.shapes[k].pos, (M) => M.shapes[k].nor]), (M) => M.lamps.p, (M) => M.small.p];
+    const stood = turned(SETS.flatMap((get, q) => this.pads.map((p) => ({ a: get(p.M), turn: q < KINDS.length * 2 && q % 2 === 1, pad: p })))), placed = SETS.map((_, q) => joinedOf(stood.slice(q * this.pads.length, (q + 1) * this.pads.length)));
+    for (const [q, k] of KINDS.entries()) {
+      const m = new THREE.Mesh(shape(placed[q * 2], placed[q * 2 + 1], this.joined((M) => M.shapes[k].col), this.joined((M) => M.shapes[k].uv)), this.mats[k]); m.name = 'helipad-' + k;
       m.castShadow = k === 'deck' || k === 'paint'; m.receiveShadow = k !== 'pool';
       if (k === 'pool') m.renderOrder = 2;
       grp.add(m); this.meshes[k] = m;
     }
     // the lamps: glow points on the world's night-light material (shown after dark)
-    const points = (which, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.placed((M) => M[which].p), 3)); g.setAttribute('color', new THREE.BufferAttribute(this.joined((M) => M[which].c), 3)); grp.add(new THREE.Points(g, mat)); };
+    const points = (which, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(placed[KINDS.length * 2 + (which === 'small' ? 1 : 0)], 3)); g.setAttribute('color', new THREE.BufferAttribute(this.joined((M) => M[which].c), 3)); grp.add(new THREE.Points(g, mat)); };
     points('lamps', this.w.lightsMat); this.mats.small = this.w.lightsMat.clone(); this.mats.small.size = this.w.lightsMat.size / 3; points('small', this.mats.small); // (switched with the world's)
     // windsocks: one small mesh each, turned by the wind
     const sg = shape(sock.pos, sock.nor, sock.col, sock.uv), sm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });

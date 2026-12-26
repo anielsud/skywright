@@ -2,6 +2,7 @@
 // make next (kern/grove.h; flora.js makes them), what runs into them, and how they are drawn (kern/trees.h: TreesK, the layer gfx/layers/flora.js's).
 import { noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
+import { show, DRAWN } from './showK.js';
 import { CELL, STRIDE, TUFT } from './woodsK.js';
 
 const M = { E: null, buf: null, at: 0, o: null };
@@ -73,10 +74,9 @@ export class TreesK {
   cover(material) { this.E.foCover(this.p, material); }
   pic(k, tex) { this.E.foPic(this.p, k, tex); }
   shade(x, z, span, on) { this.E.foShade(this.p, x, z, span, on); }
-  // a frame's records written. lo: how far the models may reach (m); t: the wind's (s); R: how far the grass does; frame: the renderer's last drawn; bit: the atlas's layer
-  frame(eye, lo, t, R, on, cover, frame, bit) {
-    const E = this.E; E.areset(); E.foFrame(this.p, tmp(Float64Array.of(eye.x, eye.y, eye.z, lo, t, R)), on ? 1 : 0, cover ? 1 : 0, frame, bit);
-    const o = O(); this.captured = !!o[0]; this.stones = !!o[1]; this.G.cut = o[2]; this.G.nModels = o[3]; this.tufts = o[4];
-  }
-  free() { if (this.p) this.E.foFree(this.p); this.p = 0; }
+  // the layer's place in the frame (showK.js); what came out of a frame, after it: told()
+  open(pen, def, told) { this.line = show().line(DRAWN.trees, this.E, this.p, pen, def); this.line.done = (o) => { this.captured = !!o[0]; this.stones = !!o[1]; this.G.cut = o[2]; this.G.nModels = o[3]; this.tufts = o[4]; told(); }; }
+  // a frame of it asked for. lo: how far the models may reach (m); t: the wind's (s); R: how far the grass does; frame: the renderer's last drawn; bit: the atlas's layer
+  frame(eye, lo, t, R, on, cover, frame, bit) { const V = this.line.v; V[0] = eye.x; V[1] = eye.y; V[2] = eye.z; V[3] = lo; V[4] = t; V[5] = R; V[6] = cover ? 1 : 0; V[7] = frame; V[8] = bit; this.line.go(on); }
+  free() { if (this.p) { this.line?.end(); this.E.foFree(this.p); } this.p = 0; }
 }

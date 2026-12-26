@@ -1,6 +1,6 @@
 // Cockpit stations: one first-person view per seat. Visual and camera only; nothing here is seen by physics.
 //
-// Every seat a builder declares (obj.userData.seats) gets a crew figure (crew.js), and the view of that seat is from
+// Where each eye looks and what each seat is called are sums in compiled code (kern/seats.h). Every seat a builder declares (obj.userData.seats) gets a crew figure (crew.js), and the view of that seat is from
 // that figure's eyes, looking along its own forward axis, so it follows the part wherever a builder put it, at any size,
 // rotation or mirror. A cockpit without a seat (the greenhouse nose) uses its part's `eye`, and a build with no
 // cockpit at all gets a camera on the top of its nose. Each eye is then checked against the meshes that were really
@@ -12,6 +12,7 @@
 // tools/test/cockpitcheck.py checks every view of every stock vehicle and of random builds.
 import * as THREE from 'three';
 import { CapsuleView } from './capsule.js';
+import { noWorld } from './worldK.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 // ---------- what's round a seat that isn't the vehicle's own ----------
@@ -29,45 +30,28 @@ function trianglesOf(root, inv) {
 const someone = (c, inv) => { const p = c.who.triangles(1, new THREE.Matrix4().multiplyMatrices(inv, c.root.matrixWorld)); return { p, how: new Uint8Array(p.length / 9).fill(BODY) }; }; // (one of its people)
 const boxOf = (q) => { const b = new THREE.Box3(), v = V(); for (let i = 0; i < q.p.length; i += 3) b.expandByPoint(v.fromArray(q.p, i)); return b; };
 
-// The station's frame (body space): eye, forward and up from a figure / part matrix (mirrors and scale taken out).
-function frameOf(m, eyeLocal, inv, tilt = 0) {
-  const mm = new THREE.Matrix4().multiplyMatrices(inv, m);
-  const eye = eyeLocal.clone().applyMatrix4(mm), fwd = V(0, 0, -1).transformDirection(mm), up0 = V(0, 1, 0).transformDirection(mm);
-  const right = V().crossVectors(fwd, up0).normalize(); if (tilt) fwd.applyAxisAngle(right, tilt);
-  const up = V().crossVectors(right, fwd).normalize();
-  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, fwd.clone().negate()));
-  const s = Math.cbrt(Math.abs(mm.determinant()));
-  return { eye, fwd, up, q, s };
+// ---------- the sums: kern/seats.h, one call for the frames and one for what each seat is ----------
+const KINDS = ['', 'airline', 'driver', 'space', 'heli', 'boat'], ROLES = ['', 'pilot', 'crew']; // (kern/seats.h K_*, R_*; any other: 0)
+const NAMES = ['Captain', 'Driver', 'Astronaut', 'Pilot', 'Helm', 'Rider', 'Nose camera', 'Medic', 'Passenger', 'First officer', 'Co-pilot', 'Bomb aimer', 'Tail gunner', 'Belly gunner', 'Nose gunner', 'Top gunner', 'Gunner']; // (kern/seats.h CAPTAIN ...)
+const ASKED = 21, FRAME = 15, SEAT = 12; // (numbers each: seats::Asked, Frame, Seat)
+const given = (E, A) => { const p = E.aalloc(A.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, p, A.length).set(A); return p; };
+const back = (E, p, n) => new Float64Array(E.memory.buffer, p >>> 0, n);
+// each seat's frame (body space) from a figure's or a part's matrix and the eye in it: eye, forward and up, the turn, the seat's scale, the room to clear.
+// ask: [{ m, eye, tilt }] or, with no cockpit at all, [{ box }]: a camera on top of the nose of that body
+function framesOf(ask) {
+  const E = noWorld().E; E.areset(); const A = new Float64Array(ask.length * ASKED);
+  ask.forEach((q, i) => A.set(q.box ? [1, ...q.box.min.toArray(), ...q.box.max.toArray()] : [0, ...q.m.elements, ...q.eye.toArray(), q.tilt || 0], i * ASKED));
+  const F = back(E, E.seatFrames(given(E, A), ask.length), ask.length * FRAME);
+  return ask.map((_, i) => { const k = i * FRAME; return { eye: V().fromArray(F, k), fwd: V().fromArray(F, k + 3), up: V().fromArray(F, k + 6), q: new THREE.Quaternion().fromArray(F, k + 9), s: F[k + 13], clear0: F[k + 14] }; });
 }
-
-// Names: the first flying seat is the Pilot (Captain on an airliner's left seat, Driver in a car, the astronaut in a
-// capsule); the others by what they are and where they sit from the pilot.
+// Names and near planes, once every eye is settled: the first flying seat is the Pilot (Captain on an airliner's left seat,
+// Driver in a car, the astronaut in a capsule); the others by what they are and where they sit from the pilot. The pilot goes first.
 function nameStations(list, ac) {
   if (!list.length) return;
-  const fwdOK = (s) => s.fwd.z < -0.7 && s.up.y > 0.5;
-  const flying = list.filter((s) => s.role === 'pilot' && !s.noSeat);
-  let P = flying.find(fwdOK) || flying[0] || list[0];
-  const sameCk = list.filter((s) => s.part === P.part && s.role === 'pilot');
-  if (P.kind === 'airline' && sameCk.length > 1) P = sameCk.reduce((a, b) => (b.eye.x < a.eye.x ? b : a)); // the captain sits on the left
-  const box = ac.built.box;
-  const len = box.max.z - box.min.z;
-  const first = { airline: 'Captain', driver: 'Driver', space: 'Astronaut', heli: 'Pilot', boat: 'Helm' }; // (a boat's skipper is at the helm)
-  for (const s of list) {
-    if (s === P) { s.name = s.bike ? 'Rider' : first[s.kind] || (s.noSeat && !s.part ? 'Nose camera' : 'Pilot'); continue; }
-    const d = s.eye.clone().sub(P.eye), id = s.part ? s.part.p.id : '';
-    if (s.part === P.part) s.name = s.role === 'crew' ? (s.kind === 'heli' ? 'Medic' : 'Passenger') : s.kind === 'airline' ? 'First officer' : 'Co-pilot';
-    else if (id === 'ck_glassnose') s.name = 'Bomb aimer';
-    else if (s.kind === 'driver') s.name = s.bike ? 'Rider' : 'Passenger';
-    else if (s.fwd.z > 0.5) s.name = 'Tail gunner';
-    else if (s.up.y < -0.3 || d.y < -0.8) s.name = 'Belly gunner';
-    else if (Math.abs(d.z) < 1.5 && Math.abs(d.x) > 0.8 && Math.abs(d.y) < 0.6) s.name = s.role === 'crew' ? 'Passenger' : 'Co-pilot';
-    else if (d.z < -1) s.name = 'Nose gunner';
-    else if (s.eye.z > box.max.z - len * 0.2) s.name = 'Tail gunner';
-    else if (d.z > 1) s.name = 'Top gunner';
-    else s.name = 'Gunner';
-  }
-  const count = new Map(), k = new Map(); for (const s of list) count.set(s.name, (count.get(s.name) || 0) + 1);
-  for (const s of list) if (count.get(s.name) > 1) { const n = (k.get(s.name) || 0) + 1; k.set(s.name, n); s.name += ' ' + n; } // Gunner 1, Gunner 2
+  const E = noWorld().E, box = ac.built.box; E.areset(); const A = new Float64Array(list.length * SEAT);
+  list.forEach((s, i) => A.set([s.part ? ac.parts.indexOf(s.part) : -1, Math.max(0, ROLES.indexOf(s.role)), Math.max(0, KINDS.indexOf(s.kind)), +!!s.bike, +!!s.noSeat, +(s.part?.p.id === 'ck_glassnose'), s.eye.x, s.eye.y, s.eye.z, s.fwd.z, s.up.y, s.clear], i * SEAT));
+  const out = back(E, E.seatNames(given(E, A), list.length, box.min.z, box.max.z), 1 + list.length * 3), P = list[out[0]];
+  list.forEach((s, i) => { const [name, n, near] = out.subarray(1 + i * 3, 4 + i * 3); s.name = n ? `${NAMES[name]} ${n}` : NAMES[name]; s.near = near; }); // (Gunner 1, Gunner 2)
   list.sort((a, b) => (a === P ? -1 : b === P ? 1 : 0));
 }
 
@@ -75,41 +59,36 @@ function nameStations(list, ac) {
 // s (seat scale), near, clear, los, buried }] in body (root) space, the pilot first.
 export function buildStations(ac) {
   const B = ac.built, list = []; if (!B) return list; const root = ac.root; root.updateMatrixWorld(true);
-  const inv = root.matrixWorld.clone().invert(), one = new THREE.Matrix4();
+  const inv = root.matrixWorld.clone().invert(), ask = [];
   for (const p of ac.parts) {
     const crews = B.crew.filter((c) => c.part === p.i);
     for (const c of crews) {
-      const live = c.root.matrix.clone(), bike = c.ctl === 'bars', f = frameOf(live, c.who.eye, one, bike ? -0.36 : 0); // (a rider looks down the road over the bars)
+      const live = c.root.matrix.clone(), bike = c.ctl === 'bars';
       // the eye follows the figure's head: a motorbike rider moves on the bike (bends over the tank, tucks, leans into
       // turns); a seated pilot or driver only sways a little with the g (stationEye keeps that close to the seat's eye)
-      list.push({ part: p, crew: c.root, rig: c.who, role: c.role || 'pilot', kind: c.kind || 'light', bike, live, ...f });
+      list.push({ part: p, crew: c.root, rig: c.who, role: c.role || 'pilot', kind: c.kind || 'light', bike, live }); ask.push({ m: live, eye: c.who.eye, tilt: bike ? -0.36 : 0 }); // (a rider looks down the road over the bars)
     }
     if (!crews.length && p.d.cat === 'cockpit' && p.d.eye) { // a cockpit without a seat (a glazed nose): its part's eye, looking ahead and down
-      const f = frameOf(p.m, V(...p.d.eye), one, -0.26);
-      list.push({ part: p, crew: null, role: 'pilot', kind: 'light', noSeat: true, ...f });
+      list.push({ part: p, crew: null, role: 'pilot', kind: 'light', noSeat: true }); ask.push({ m: p.m, eye: V(...p.d.eye), tilt: -0.26 });
     }
   }
   if (!list.length) { // no cockpit at all: a camera on top of the nose of the main body
     const body = ac.parts.find((p) => ['fuselage', 'cockpit'].includes(p.d.cat)) || ac.parts[0];
-    if (body) {
-      const b = B.shop.box(B.V, body.i);
-      const e = V((b.min.x + b.max.x) / 2, b.max.y + 0.12, b.min.z + (b.max.z - b.min.z) * 0.22);
-      list.push({ part: null, crew: null, role: 'pilot', kind: 'light', noSeat: true, eye: e, fwd: V(0, 0, -1), up: V(0, 1, 0), q: new THREE.Quaternion(), s: 1 });
-    }
+    if (body) { list.push({ part: null, crew: null, role: 'pilot', kind: 'light', noSeat: true }); ask.push({ box: B.shop.box(B.V, body.i) }); }
   }
-  const people = new Map(B.crew.map((c) => { const q = someone(c, inv); q.box = boxOf(q); q.part = c.part; return [c.root, q]; })), vbox = B.box.clone(); for (const q of people.values()) vbox.union(q.box);
   // a crew riding inside a round body (the Rocket's capsule) looks out from capsule.js's cabin: padded walls, its
   // windows, a panel; the body is swapped for it while you sit there. Its seat looks up the body, out of the nose windows.
   const cab = CapsuleView.for(ac);
-  for (const st of list) if (cab && st.part === cab.part && st.crew) Object.assign(st, frameOf(cab.part.m, cab.L.eye, one), { cabin: cab });
+  list.forEach((st, i) => { if (cab && st.part === cab.part && st.crew) { ask[i] = { m: cab.part.m, eye: cab.L.eye }; st.cabin = cab; } });
+  framesOf(ask).forEach((f, i) => Object.assign(list[i], f));
+  const people = new Map(B.crew.map((c) => { const q = someone(c, inv); q.box = boxOf(q); q.part = c.part; return [c.root, q]; })), vbox = B.box.clone(); for (const q of people.values()) vbox.union(q.box);
   for (const st of list) {
     st.eye0 = st.eye.clone();
-    st.clear0 = THREE.MathUtils.clamp(0.07 * st.s, 0.035, 0.12);
     const box = st.part ? B.shop.box(B.V, st.part.i) : null; if (box) for (const q of people.values()) if (q.part === st.part.i) box.union(q.box);
     const gone = st.cabin ? [st.cabin.part, ...st.cabin.inside].map((q) => q.i) : []; let extra = [...people].filter(([r, q]) => r !== st.crew && !gone.includes(q.part)).map(([, q]) => q);
     if (st.cabin) { st.cabin.root.updateMatrixWorld(true); extra = [...extra, trianglesOf(st.cabin.root, inv)]; } // (settled against the cabin it will see)
     const r = B.shop.view(B.V, { eye: st.eye, fwd: st.fwd, up: st.up, s: st.s, clear: st.clear0, box, all: vbox, extra, gone });
-    Object.assign(st, { los: r.los < 0 ? undefined : r.los, shut: r.shut, buried: r.buried, clear: r.clear, linings: r.linings }); st.eye.copy(r.eye); st.near = THREE.MathUtils.clamp(st.clear * 0.5, 0.02, 0.2);
+    Object.assign(st, { los: r.los < 0 ? undefined : r.los, shut: r.shut, buried: r.buried, clear: r.clear, linings: r.linings }); st.eye.copy(r.eye);
     if (st.live) st.eyeRest = st.rig.eyeNow(V()).applyMatrix4(st.live); // (the rider's pose when it was settled)
   }
   nameStations(list, ac);

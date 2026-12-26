@@ -8,6 +8,10 @@
 #include "fmath.h"
 #include "row.h"
 #include "seafloor.h"
+#include "png.h"
+
+// a frame's share of some work: the milliseconds, by the page's clock, or (stepClock.js, the tests' stepper) a count of slices
+struct Budget { double until; i32 n; void set(double ms, int units) { n = units; until = units ? -1 : p_clock() + ms; } bool more() { return until < 0 ? n-- > 0 : p_clock() < until; } };
 
 // Things found by their key (never below 0), 2^B places for them; born: the order they came in
 template <class T, int B> struct Keyed {
@@ -27,6 +31,8 @@ struct GeoTile { i32 key, born, used; void* d; }; // (heights: 256 x 256 floats;
 struct Missed { double b[4]; i32 key, born; }; // (the box of the samples that wanted it)
 struct Refused { double at; i32 key, born, n, pad; }; // (a tile that couldn't be had: how often, and when it may be asked for again, ms)
 
+struct Done { void* d; double at; i32 job, key; }; // (what came back for a job: d its numbers, 0 it couldn't be had; at: when, ms)
+struct Seed { i32 key; u32 at, n; }; // (a tile's file shipped with the place: where in the seeds' bytes)
 struct Geo {
   static constexpr int SIDE = 256, FLYING = 6, TELL = 4, KEEP = 120, MISSED = 3000, REFUSED = 3000; // (KEEP: tiles kept, a pair of them ~450 KB)
   static constexpr double RAD = 3.141592653589793 / 180, PLAN = 700, MARGIN = 50; // (PLAN: ms between plans; MARGIN: m round what is told of)
@@ -36,10 +42,10 @@ struct Geo {
   static constexpr Level LEVELS[3] = {{10, 30000, 25}, {8, 80000, 30}, {6, 0, 40}};
   struct Box { double b[4]; };
   // what the page is to do after a step: tiles to fetch, boxes whose ground is to be made again
-  struct { i32 nAsk, nTell, ask[FLYING]; double tell[TELL][4], c[3]; } out; // (c: the last colour asked for by itself)
+  struct { i32 nAsk, nTell, ask[FLYING], job[FLYING]; u32 seed[FLYING]; i32 seedN[FLYING]; double tell[TELL][4], c[3]; } out; // (job: each ask's number; seed: its file where the place has it, 0 none; c: the last colour asked for by itself)
   double lat0, lon0, cs, sn, kx, kz, inset[4], fbh, fbc[3], wl, tint[3]; // (kx, kz: metres to degrees; inset: what the baked squares cover by themselves; fb: where nothing has come at all; wl: the sea's level, NaN: none given a floor)
   double vx, vz, camx, camz, camT, planned; i32 clock, zMax, tinted, seen, memo[2]; // (camT: when the camera was there, ms; seen: whether it has been)
-  Keyed<GeoTile, 10> t; Keyed<Missed, 12> miss; Keyed<Refused, 12> no; i32 flying[FLYING], nFly, head; game::Row<i32> want, queue; game::Row<Box> rects; i32 told; // (head, told: how far the queue and the boxes have been gone through)
+  Keyed<GeoTile, 10> t; Keyed<Missed, 12> miss; Keyed<Refused, 12> no; i32 flying[FLYING], jobs[FLYING], nFly, head, lastJob, evictDue; Done done[FLYING]; i32 nDone; u8* seeds; game::Row<Seed> seeded; game::Row<i32> want, queue; game::Row<Box> rects; i32 told; // (head, told: how far the queue and the boxes have been gone through)
 
   void init() { memset((void*)this, 0, sizeof *this); zMax = 10; tint[0] = tint[1] = tint[2] = 1; t.init(); miss.init(); no.init(); fresh(); forget(); }
   void forget() { memo[0] = memo[1] = -1; }
@@ -101,7 +107,17 @@ struct Geo {
     for (int q = 0; q < 2 * L.n; q++) { const i32 k = L[q >> 1].k + (q & 1); want.push(k); if (t.get(k) || inFlight(k)) continue; const Refused* r = no.get(k); if (!r || r->at <= now) queue.push(k); } // (its heights, then its photo)
   }
   // the requests kept going, FLYING at once
-  void ask() { out.nAsk = 0; while (nFly < FLYING && head < queue.n) { const i32 k = queue.p[head++]; if (t.get(k) || inFlight(k)) continue; out.ask[out.nAsk++] = flying[nFly++] = k; } }
+  void ask() {
+    out.nAsk = 0; while (nFly < FLYING && head < queue.n) { const i32 k = queue.p[head++]; if (t.get(k) || inFlight(k)) continue; const int a = out.nAsk++; out.ask[a] = flying[nFly] = k; out.job[a] = jobs[nFly++] = ++lastJob; out.seed[a] = 0; out.seedN[a] = 0;
+      for (int q = 0; q < seeded.n; q++) if (seeded.p[q].key == k) { out.seed[a] = (u32)(uptr)(seeds + seeded.p[q].at); out.seedN[a] = (i32)seeded.p[q].n; } }
+  }
+  // what came back for a job (d: from now on the module's; 0: it couldn't be had), kept till it is taken in
+  void file(i32 job, void* d, double now) { for (int q = 0; q < nFly; q++) if (jobs[q] == job) { for (int e = 0; e < nDone; e++) if (done[e].job == job) { hfree(d); return; } done[nDone++] = {d, now, job, flying[q]}; return; } hfree(d); }
+  // the next of them, the lowest numbered first: 0 none, 1 one taken in, 2 and the tint is to be matched (before the next is taken)
+  int take() {
+    if (evictDue) { evictDue = 0; evict(); } if (!nDone) return 0; int f = 0; for (int q = 1; q < nDone; q++) if (done[q].job < done[f].job) f = q; const Done r = done[f]; done[f] = done[--nDone];
+    if (!r.d) { refused(r.key, r.at); return 1; } const bool tint = arrived(r.key, r.d); evictDue = 1; return tint ? 2 : 1;
+  }
   // once a frame, the camera at x, z; now: ms; reach: how far the far land is seen (m)
   void step(double x, double z, double now, double reach) {
     clock++; if (!seen) { seen = 1; camx = x; camz = z; camT = now; }
@@ -111,7 +127,7 @@ struct Geo {
   }
   // whether a photo of the coarsest level is still to come: the tint is matched on those, all of them (on whichever were in first, the far ground's colour went by the order they came in)
   bool coarseDue() { auto is = [](i32 k) { return (k & 1) && k >> 25 == 6; }; for (int q = 0; q < nFly; q++) if (is(flying[q])) return true; for (int q = head; q < queue.n; q++) if (is(queue.p[q]) && !t.get(queue.p[q])) return true; return false; }
-  void landed(i32 k) { for (int q = 0; q < nFly; q++) if (flying[q] == k) { flying[q] = flying[--nFly]; return; } }
+  void landed(i32 k) { for (int q = 0; q < nFly; q++) if (flying[q] == k) { flying[q] = flying[--nFly]; jobs[q] = jobs[nFly]; return; } }
   // it couldn't be had: again in 10 s, 20 s ... 2 min
   void refused(i32 k, double now) { landed(k); Refused* r = no.get(k); if (!r) { if (no.n > REFUSED) no.cutOldest(); r = no.add(k); } r->n++; r->at = now + (r->n > 5 ? 120000 : lo(120000, 5000 * (double)(1 << r->n))); }
   // it has come, d its own from now on; whether it's a photo and the tint isn't matched yet
@@ -128,6 +144,21 @@ struct Geo {
   // everything made from it: all the ground outside the inset, four slabs
   void all() { constexpr double B = 1e7; const double* I = inset; rects.push({{-B, -B, B, I[1]}}); rects.push({{-B, I[3], B, B}}); rects.push({{-B, I[1], I[0], I[3]}}); rects.push({{I[2], I[1], B, I[3]}}); }
 };
+
+// The coarse backdrop shipped with a place (assets/real/<id>/geo.bin, tools/realworld/geotiles.mjs): "SKG1", a u32 of its header's length, the header
+// ({"v":1,"tiles":[["e"|"i", zoom, column, row, bytes], ...]}), the tile files back to back, exactly as the hosts serve them. d: n bytes, the stream's
+// from now on. A bad file is ignored, all of it
+static bool geoSeeds(Geo* g, u8* d, u32 n) {
+  hfree(g->seeds); g->seeds = d; g->seeded.n = 0; if (n < 8 || d[0] != 'S' || d[1] != 'K' || d[2] != 'G' || d[3] != '1') return false;
+  const u32 hl = d[4] | d[5] << 8 | d[6] << 16 | (u32)d[7] << 24; if (hl > n - 8) return false; const u8 *p = d + 8, *end = p + hl; u32 at = 8 + hl;
+  auto skip = [&] { while (p < end && (*p == ' ' || *p == ',' || *p == '\n' || *p == '\r' || *p == '\t')) p++; }; auto is = [&](char c) { skip(); if (p >= end || *p != c) return false; p++; return true; };
+  auto number = [&](u32& v) { skip(); if (p >= end || *p < '0' || *p > '9') return false; v = 0; for (; p < end && *p >= '0' && *p <= '9'; p++) { if (v > 100000000) return false; v = v * 10 + (*p - '0'); } return true; };
+  bool found = false; for (; p + 7 <= end && !found; p++) found = p[0] == '"' && p[1] == 't' && p[2] == 'i' && p[3] == 'l' && p[4] == 'e' && p[5] == 's' && p[6] == '"'; if (!found) return false; p += 6;
+  if (!is(':') || !is('[')) return false;
+  while (is('[')) { if (!is('"') || p + 2 > end || (*p != 'e' && *p != 'i') || p[1] != '"') return false; const int kind = *p == 'i'; p += 2; u32 Z, tx, ty, len;
+    if (!number(Z) || !number(tx) || !number(ty) || !number(len) || !is(']') || Z > 30 || tx > 4095 || ty > 4095 || len > n - at) return false; g->seeded.push({Geo::keyOf(kind, (int)Z, (int)tx, (int)ty), at, len}); at += len; }
+  return is(']');
+}
 
 // A decoded picture (256 x 256, rgba) into what its tile keeps (in o). Heights, Terrarium's: red * 256 + green + blue / 256 - 32768, the flat sea
 // given its floor, wl its level (NaN: none): depth by distance from the shore inside this tile (the floor is at its deepest ~500 m off one), a smaller
@@ -152,7 +183,14 @@ EX(geoPlan) void geoPlan(Geo* g, double x, double z, double now, double reach) {
 EX(geoAsk) int geoAsk(Geo* g) { g->ask(); return g->out.nAsk; }
 EX(geoStep) int geoStep(Geo* g, double x, double z, double now, double reach) { g->step(x, z, now, reach); return g->out.nAsk + g->out.nTell; }
 EX(geoBusy) int geoBusy(const Geo* g) { return (g->nFly || g->head < g->queue.n ? 1 : 0) | (g->nFly || g->rects.n ? 2 : 0); } // (1: tiles still to come of the last plan; 2: some on their way, or ground still to be made again)
-EX(geoRefused) void geoRefused(Geo* g, i32 k, double now) { g->refused(k, now); }
+EX(geoRefused) void geoRefused(Geo* g, i32 k, double now) { g->refused(k, now); } // (by its key, at once: tools/test, the reference)
+EX(geoFile) void geoFile(Geo* g, i32 job, void* d, double now) { g->file(job, d, now); }
+EX(geoTake) int geoTake(Geo* g) { return g->take(); }
+EX(geoSeed) void geoSeed(Geo* g, u8* d, u32 n) { if (!geoSeeds(g, d, n)) { hfree(g->seeds); g->seeds = 0; g->seeded.n = 0; } }
+EX(geoUnseed) void geoUnseed(Geo* g) { hfree(g->seeds); g->seeds = 0; g->seeded.n = 0; }
+EX(geoSeeded) int geoSeeded(const Geo* g) { return g->seeded.n; }
+// the worker's job for a height tile: its file's bytes into what the tile keeps (geoMade); 0: not such a picture, or damaged
+EX(geoDecode) int geoDecode(i32 k, const u8* file, u32 n, double wl, void* o) { if (k & 1) return 0; u8* px = (u8*)halloc(Geo::SIDE * Geo::SIDE * 4); const bool ok = pngPixels(file, n, Geo::SIDE, Geo::SIDE, px); if (ok) geoMade(k, px, wl, o); hfree(px); return ok; }
 EX(geoArrived) int geoArrived(Geo* g, i32 k, void* d) { return g->arrived(k, d); }
 EX(geoEvict) void geoEvict(Geo* g) { g->evict(); }
 EX(geoDrop) void geoDrop(Geo* g, i32 k) { g->drop(k); }

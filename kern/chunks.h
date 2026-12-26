@@ -134,7 +134,6 @@ EX(chTold) void chTold(Chunks* C, const double* T) { C->told(T); }
 EX(chMeet) void chMeet(Chunks* C, land::Land* L) { C->L = L; }
 EX(chCatch) int chCatch(Chunks* C, int i) { return C->catchUp(i); }
 EX(chLeave) void chLeave(Chunks* C) { C->leave(); }
-EX(chFrame) void chFrame(Chunks* C, int on, int paving) { C->frame(on, paving); }
 EX(chSent) void chSent() { if (aUsed() > 4u << 20) atrim(); } // (the records are read: a big one's room isn't kept)
 EX(chCount) int chCount(Chunks* C) { return C->drawn; }
 }

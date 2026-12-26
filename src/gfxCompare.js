@@ -43,7 +43,7 @@ const CFG = { location: 'nyc', online: false, mode: 'free', start: 'air', time: 
 /* (the watchdogs: STALL_S s with the game's clock still (not hidden); a segment over OVER x the route's length; the
    hangar and the loading screen given HANGAR_MS / LOAD_MS) */
 const STALL_S = 5, OVER = 1.5, HANGAR_MS = 120e3, LOAD_MS = 240e3, BEAT_S = 5, BEATS = 40, LOG_MAX = 80, PAUSES_MAX = 20;
-export const DIAG_MINUTES = 8; /* (about; main.js GFX_DIAG_MIN labels its button with the same) */
+export const DIAG_MINUTES = 8; /* (about; page/settingsPage.js GFX_DIAG_MIN labels its button with the same) */
 
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },

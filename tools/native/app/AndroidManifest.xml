@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A test app: its ID must never be the real app's (com.anielsud.skywright), whose storage has people's saved vehicles -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.skywright.frame" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36" />
+    <uses-feature android:glEsVersion="0x00030001" android:required="true" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="Skywright frame test" android:extractNativeLibs="false" android:hardwareAccelerated="true" android:allowBackup="false">
+        <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:screenOrientation="fullUser" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|uiMode|density|locale" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -33,7 +33,7 @@ window.__hs = {
   frames(n) { return new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); }); },
   ready() { const c = __sky.gfx.core; if (__sky.gfx.renderer !== 'new') return true; const L = c.layers?.report() || {}; return !!c.loop && Object.keys(L).length > 0 && Object.values(L).every((l) => l.ready || l.failed); },
   async settle(n = 20) { const h = __sky.hangar; for (let k = 0; k < 1200 && (h.env.loading || h.job || !h.env.props || !this.ready()); k++) { h.needsRender = true; await this.frames(1); } h.needsRender = true; await this.frames(n); },
-  look(pos, target) { const h = __sky.hangar; h.camera.position.set(...pos); h.controls.target.set(...target); h.controls.update(); h.updateNear(true); h.needsRender = true; },
+  look(pos, target) { __sky.hangar.look(pos, target); },
   async load(name) { const h = __sky.hangar, d = name ? __sky.presets.find((p) => p.name === name) : { name: 'My Vehicle', parts: [] }; h.load(d); h.cancelPlacing(); h.sel = -1; h.updateSelection(); await this.settle(); return h.design.parts.length; },
   wing() { const ps = __sky.hangar.design.parts; return ps.findIndex((p) => /^w_/.test(p.id)); },
   async tunnel(name, V, aoa, mode, pos) {
@@ -48,7 +48,7 @@ window.__hs = {
   // the Vehicles window's picture of each vehicle and the palette's pictures of some parts, as data URLs, and what each cost
   // (ms from asking to the answer; a WebGL context made meanwhile: three's own renderer, which New mode must not make)
   async pictures(names, parts) {
-    const S = __sky, T = await import('/src/thumbs.js'), H = await import('/src/hangar.js'), nw = S.gfx.renderer === 'new', out = { vehicles: {}, parts: {}, ms: [], partMs: [] };
+    const S = __sky, T = await import('/src/thumbs.js'), H = await import('/src/partPictures.js'), nw = S.gfx.renderer === 'new', out = { vehicles: {}, parts: {}, ms: [], partMs: [] };
     for (const n of names) { const d = S.presets.find((p) => p.name === n), t0 = performance.now(); out.vehicles[n] = await T.renderThumb(d, { size: T.STOCK_SIZE, quality: 0.92 }); out.ms.push(performance.now() - t0); }
     const dr = H.thumbnailDrawer(96, nw ? S.gfx.core : null);
     for (const id of parts) { const t0 = performance.now(); out.parts[id] = await dr.draw(id); out.partMs.push(performance.now() - t0); }
@@ -148,8 +148,8 @@ MEASURE = r"""
   const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
   try {
     // an orbit: the camera moved every frame (each frame draws)
-    rec.length = 0; const t0 = h.controls.target.clone(), p0 = h.camera.position.clone();
-    for (let k = 0; k < 60; k++) { const a = k * 0.02, d = p0.clone().sub(t0); d.applyAxisAngle(new S.THREE.Vector3(0, 1, 0), 0.02); h.camera.position.copy(t0).add(d); h.needsRender = true; await hs.frames(1); }
+    rec.length = 0; const t0 = new S.THREE.Vector3(...h.K.all('mid')), p0 = h.camera.position.clone();
+    for (let k = 0; k < 60; k++) { const a = k * 0.02, d = p0.clone().sub(t0); d.applyAxisAngle(new S.THREE.Vector3(0, 1, 0), 0.02); h.look(d.add(t0).toArray(), t0.toArray()); await hs.frames(1); }
     out.orbit = { frames: rec.length, js: med(rec.map((r) => r.js)), rd: med(rec.map((r) => r.rd)), draws: med(rec.map((r) => r.calls)), tris: med(rec.map((r) => r.tris)) };
     // a held Move step a frame (hangar.js moveParts: the part's meshes moved, the batches follow, no rebuild)
     const i = hs.wing(); h.sel = i; h.updateSelection(); h.holding = true; const q0 = [...h.design.parts[i].pos], ed = []; rec.length = 0;
@@ -177,7 +177,7 @@ MEASURE = r"""
   // pictures (#642 H1): the Vehicles window's (a picture asked for, to its answer, each of 6 vehicles, after one to warm up)
   // and the longest page frame while they are drawn (the hitch), and a part picture
   {
-    const T = await import('/src/thumbs.js'), H = await import('/src/hangar.js'), names = ['Kestrel', 'Jumbo', 'Dragonfly', 'Rocket', 'Centipede', 'Dune Buggy'];
+    const T = await import('/src/thumbs.js'), H = await import('/src/partPictures.js'), names = ['Kestrel', 'Jumbo', 'Dragonfly', 'Rocket', 'Centipede', 'Dune Buggy'];
     await T.renderThumb(S.presets.find((p) => p.name === 'Kestrel'), { size: T.SAVED_SIZE });
     let worst = 0, last = performance.now(), on = true; const tick = () => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; if (on) requestAnimationFrame(tick); }; requestAnimationFrame(tick);
     const ms = [], t0 = performance.now();

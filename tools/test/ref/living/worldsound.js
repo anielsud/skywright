@@ -6,7 +6,7 @@
 // Cheap on purpose: a few pooled voices for the nearest sources only, ranked a few times a second; everything
 // out of earshot has its source stopped, not just muted.
 import * as THREE from 'three';
-import { SAMPLE_ENGINES, SAMPLE_LEVEL, RPM_RANGE } from '../../../../src/audio.js';
+import { SAMPLE_ENGINES, SAMPLE_LEVEL, RPM_RANGE } from '../sound/audio.js';
 import { isMotor } from './motorSound.js';
 
 // Linear trims (clips are normalised to ≈-26 dB weighted, then the master's -12 dB headroom applies).

@@ -17,6 +17,8 @@ export class ParksK {
     for (const [s, f] of this.add) f(E, P, put(F(s.O.toArray(), s.cs, s.sn)), put(F(s.boosts.map((b) => [b.a.toArray(), b.t.toArray(), b.r.toArray(), b.L, b.w, b.target, b.push, b.add || 0, +!!b.cap, +!!b.exact, +!!b.rumble, this.words.push(b.msg) - 1]))), s.boosts.length, put);
     return (this.k = { W, E, P });
   }
+  // which of the stunt park's features p is at (Stunt::where): [feature (0 none), x, z in the park, how far round the loop]
+  where(p) { const { W, E, P } = this.K(); E.pkWhere(P, p.x, p.y, p.z); return Array.from(W.o.subarray(0, 4)); }
   // a vehicle, dt on, through the parks of that kind it's in -> what's said, or null
   drive(ac, dt, which) { const { W, E, P } = this.K(), n = lent(ac, W, (d, c, id) => E.pkDrive(P, d, c, dt, which, id)); return n ? this.said(happenings(W, n), ac) : null; }
   said(L, ac) {

@@ -41,7 +41,7 @@ export class CityK extends Lasting {
   // levelD: the levels' distances, farthest first; furnD, furnFar: how far furniture is drawn, and near a tank's whole shape; groupR, tileR: a group's and a tile's
   // radius; lowR: low tiles built within it; relD: the relief's levels' reach; casts: relief casts shadows; tier: its name; grid: the city's tiles [size, x0, z0]
   constructor({ levelD = [0, 0, 0], furnD = 0, groupR = 0, furnFar = 0, lowR = 0, tileR = 0, relD = null, casts = false, tier = 'low', grid = [1000, 0, 0] } = {}) {
-    super(); const E = (this.E = noWorld().E); this.t = E.halloc(256) >>> 0; this.queue = []; this.emissiveK = 0;
+    super('city'); const E = (this.E = noWorld().E); this.t = E.halloc(256) >>> 0; this.queue = []; this.emissiveK = 0;
     this.p = E.ctNew(this.tmp([...levelD, furnD, groupR, furnFar, lowR, tileR, ...[...(relD || []), 0, 0, 0].slice(0, 3), ...grid]), relD?.length || 0, casts ? 1 : 0, Math.max(0, TIERS.indexOf(tier)), CULL2.on ? 1 : 0) >>> 0; this.near = E.ctTown(this.p) >>> 0;
   }
   end() { this.queue.length = 0; this.E.ctFree(this.p); this.E.hfree(this.t); }
@@ -83,9 +83,9 @@ export class CityK extends Lasting {
     }
     if (k) Q.splice(0, k);
   }
-  // ---- the layer's: a picture (gfx/layers/wallPics.js), a frame's records
+  // ---- the layer's: a picture (gfx/layers/wallPics.js), a frame of it asked for (drawn; else only what streams, now)
   pic(k, id) { this.E.ctPic(this.p, k, id); }
-  frame(numbers, drawn) { this.feed(); this.E.ctFrame(this.p, this.tmp(numbers), drawn ? 1 : 0); }
+  frame(numbers, drawn) { this.feed(); if (drawn) { this.line.v.set(numbers); this.line.go(true); } else { this.E.ctFrame(this.p, this.tmp(numbers), 0); this.pen.send(); } }
   // (tools, tests: what there is and was sent; pre, preTris: shown, by kind, before the renderer's own tests; mem: the meshes sent, by layout)
   get stats() {
     if (!this.live) return null; const E = this.E, of = (at, L) => Object.fromEntries(L.map((k, i) => [k, at[i]])), num = (at, n) => new Float64Array(E.memory.buffer, at >>> 0, n), S = of(num(E.ctInfo(this.p, 0, 0), STATS.length), STATS), M = num(E.ctInfo(this.p, 1, 0), 15).slice(), T = num(E.twTally(this.near), KINDS.length * 2);

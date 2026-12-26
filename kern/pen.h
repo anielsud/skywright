@@ -14,7 +14,7 @@ namespace game {
 #ifdef __wasm__
 IMPORT(ids) u32 idBlock(int kind, int n);
 #else
-static u32 idBlock(int kind, int n) { static u32 at[16]; u32 a = at[kind] + 1; at[kind] += n; return a; }
+extern "C" u32 p_ids(int kind, int n); static u32 idBlock(int kind, int n) { return p_ids(kind, n); } // (kern/native/host.cpp: one count for every module that draws, as the page's)
 #endif
 enum Kind { MESH, TEX, MI, DRAW, SET, TARGET, VIEW, SKIN, KINDS };
 enum Rec : u32 { R_MESH = 0x0101, R_MESH_DATA, R_MESH_DROP, R_TEX = 0x0110, R_TEX_DATA, R_TEX_DROP, R_TEX_MIPS, R_MI = 0x0130, R_PARAM, R_MI_TEX, R_MI_STATE, R_MI_DROP, R_DRAW = 0x0140, R_DRAW_DROP, R_DRAW_MI,

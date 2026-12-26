@@ -61,11 +61,11 @@ static int screenShape(Vehicle& V, const Panel& w) {
 // node i is what panel w draws: 0 its needles, 1 its screens, 2 a head-up display (its glass: the stored shape)
 static void liveOn(Vehicle& V, int i, int w, int what, int first) {
   int k = 0; while (k < V.L.n && !(V.L.p[k].panel == w && V.L.p[k].from == first)) k++;
-  if (k == V.L.n) { Live& n = V.L.add(); n.panel = w; n.from = first; n.node[0] = n.node[1] = n.node[2] = -1; const int b = (F.W[w].items + 1) * sizeof(Moves); n.m = (Moves*)halloc(b); memset(n.m, 0, b); }
-  Live& l = V.L.p[k]; l.node[what] = i; if (what == 2) return; const int s = what ? screenShape(V, F.W[w]) : needleShape(V, F.W[w], l.m); V.N.p[i].shape = s;
+  if (k == V.L.n) { Live& n = V.L.add(); n.panel = w; n.from = first; n.node[0] = n.node[1] = n.node[2] = -1; n.at = 0; const int b = (F.W[w].items + 1) * sizeof(Moves); n.m = (Moves*)halloc(b); memset(n.m, 0, b); }
+  Live& l = V.L.p[k]; l.node[what] = i; if (what == 2) return; const int s = what ? screenShape(V, F.W[w]) : needleShape(V, F.W[w], l.m); V.N.p[i].shape = s; if (!what) l.at = V.S.p[s].a[S_POS];
 }
 }
 // the signals at rest, n of them (liveDisplays.js REST), and which are the nose's angle and the bank
 EX(liveRest) void liveRest(const double* S, int n, int pitch, int bank) { double* p = (double*)halloc(n * 8); memcpy(p, S, n * 8); build::REST = p; build::SIG_PITCH = pitch; build::SIG_ROLL = bank; }
-// a frame of a vehicle's needles: S the signals now. A mesh that lost points since (another part's cabin) is left as it is
-EX(liveStep) void liveStep(build::Vehicle* V, const double* S, double dt) { using namespace build; for (int k = 0; k < V->L.n; k++) { const Live& l = V->L.p[k]; const Panel& w = F.W[l.panel]; if (l.node[0] < 0 || !w.items) continue; Shp& s = V->S.p[V->N.p[l.node[0]].shape]; int nv = 0; for (int i = 0; i < w.items; i++) nv += F.A[F.I[w.item + i].pos].n / 3; if (s.nv != nv || !(s.own & 1)) continue; needles(w, l.m, (float*)s.a[S_POS], S, dt, false); s.ver++; } }
+// a frame of a vehicle's needles: S the signals now. A mesh that lost points since (another part's cabin) is left as it is; one lit since (cabinlit.h vehicleLit) is another shape on the same points
+EX(liveStep) void liveStep(build::Vehicle* V, const double* S, double dt) { using namespace build; for (int k = 0; k < V->L.n; k++) { const Live& l = V->L.p[k]; const Panel& w = F.W[l.panel]; if (l.node[0] < 0 || !w.items) continue; Shp& s = V->S.p[V->N.p[l.node[0]].shape]; int nv = 0; for (int i = 0; i < w.items; i++) nv += F.A[F.I[w.item + i].pos].n / 3; if (s.nv != nv || s.a[S_POS] != l.at) continue; needles(w, l.m, (float*)s.a[S_POS], S, dt, false); s.ver++; } }

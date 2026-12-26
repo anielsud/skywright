@@ -188,6 +188,4 @@ EX(wxWrap) void wxWrap(Weather* w) { if (w->wraps && w->F) w->wrap(w->wrapped.x,
 EX(wxReset) void wxReset(Weather* w, u32 seed) { w->reset(seed); }
 EX(wxEcef) double* wxEcef(Weather* w) { return w->ecef; }
 EX(wxThermals) Thermal* wxThermals(Weather* w) { return w->th.p; }
-// how much of the sun the clouds let through to p, along d (the ground's in the way or not: the World's own module says, src/world.js sunVisibility)
-EX(wxSun) double wxSun(Weather* w, double x, double y, double z) { V3 d = w->s.sunDir; double v = 1; for (int i = 3; i <= 36 && v > 0; i += 3) v = lo(v, 1 - w->inCloud(V3{x, y, z} + d * (i * i * 9)) * 3); return hi(0, v); }
 }

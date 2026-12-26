@@ -11,7 +11,8 @@ import { BoatFX as BoatWas } from './ref/fxlayers/boatWas.js';
 import { Streaks as StreaksWas } from './ref/fxlayers/streaksWas.js';
 import { SonicFX } from '../../src/sonic.js';
 import { SonicFX as SonicWas } from './ref/fxlayers/sonicWas.js';
-import { collimatedHud } from '../../src/liveHud.js';
+import { collimatedHud, watched } from '../../src/liveHud.js';
+import { look } from './ref/shown.js';
 import { collimatedHud as hudWas, forgetPictures } from './ref/fxlayers/liveHudWas.js';
 import { REST } from '../../src/liveDisplays.js';
 import { pictureImage, picturesReady } from '../../src/pictures.js';
@@ -47,6 +48,7 @@ function poolsWas(X, U) {
 
 // the effects on the whole picture, both ways, for a flight F: { old, look: the numbers each reads; frame(); apart(): what differs of what the renderer was told, or ''; hot(): places that shimmer }
 async function screens(F, how = {}) {
+  Object.assign(QUALITY, { post: true, screen: { ao: true, shafts: true, shock: true, shimmer: true } }); // (a case before may have left a lower quality's)
   const old = new LookWas(), look = new Look(), B = await both(['post.screen'], [], F, how); B.O.gfx.postScreen = postScreenOf(B.O.gfx.packet); B.W.push(await B.O.layer(WAS.get('post.screen'), F, how)); const sent = (P) => P.C.screen || { flags: 0, mats: [], n: [] };
   return { B, old, look, told: () => sent(B.N), frame(cam) { for (const l of B.W) l.frame({ camera: cam, globals: { look: old } }); return B.L.reduce((n, l) => n + l.frame({ camera: cam, globals: { look } }), 0); }, hot: () => sent(B.N).n.slice(29).filter((x, i) => i & 1 && x > 0).length,
     apart() { const a = sent(B.O), b = sent(B.N); if (a.flags !== b.flags) return `effects ${a.flags}, now ${b.flags}`; if (a.flags && a.mats.join() !== b.mats.join()) return `its materials ${a.mats}, now ${b.mats}`; if (!a.flags) return ''; const spare = (i) => i >= 13 && i < 29 && a.n[29 + ((i - 13) >> 2) * 2] === 0 && b.n[29 + ((i - 13) >> 2) * 2] === 0; /* (a place nothing shimmers at: what was left in it) */ const k = a.n.findIndex((x, i) => !spare(i) && !(Math.abs(x - b.n[i]) <= 1e-5 * Math.max(1, Math.abs(x)))); return k < 0 ? '' : `number ${k}: ${a.n[k]}, now ${b.n[k]}`; },
@@ -124,7 +126,7 @@ const CASES = {
     let bad = '', odd = '', hot = '', hz = '', idle = 0, hazes = 0; const most = {}, kinds = {}, rad = (o, k) => o[k].value;
     for (let i = 0; i < 900; i++) {
       const dt = i % 70 === 3 ? 0 : i % 50 === 7 ? 0.2 : 1 / 30; W.W.rain = i > 300 ? 1 : 0; W.W.cover = i > 500 ? 0.8 : 0; if (i === 400) W.U.litColor.value.setRGB(0.3, 0.3, 0.6);
-      if (i === 600) { P[1].now.dispose(); players.delete(2); const ac = craft('Viper'); { const x = ac.extent; ac.extent = function (...a) { const b = x.apply(this, a); b.min.z = ac.com.z - 0.7; return b; }; } /* (one with hardly a nose) */ P[1] = pair(ac, heatOf(ac)); players.set(3, { remote: { sonic: P[1].was } }); }
+      if (i === 600) { P[1].now.dispose(); players.delete(2); const ac = craft('Viper'); ac.com.z = ac.extent().min.z + 0.7; /* (one with hardly a nose) */ P[1] = pair(ac, heatOf(ac)); players.set(3, { remote: { sonic: P[1].was } }); }
       for (const [k, { ac, now, was, heat }] of P.entries()) {
         const M = i > 780 ? 0.5 : k && i > 194 && i < 240 ? (i < 201 ? 0.9 : 1.1) /* (it comes back into sight supersonic) */ : !k && i > 234 && i < 270 ? (i & 8 ? 0.97 : 1.02) /* (about Mach 1: one boom) */ : k ? 0.7 + 0.5 * Math.abs(Math.sin(i / 25)) : i > 500 ? Math.min(10, (i - 500) / 25) : 0.8 + 0.4 * Math.abs(Math.sin(i / 35)); ac.mach = M; ac.airFx = i > 450 && i < 470 ? 0.02 : 1; ac.skinC = i > 700 ? 1200 : 15 + M * 90; ac.dead = i > 840 && !k; ac.root.visible = !(k && i > 200 && i < 230);
         e.set(Math.sin(i / 30) * 1.4, i / 40, i / 25); ac.q.setFromEuler(e); ac.v.set(0, 0, -1).applyQuaternion(ac.q).multiplyScalar(i % 100 === 0 ? 0.3 : M * 300); ac.x.addScaledVector(ac.v, dt); ac.x.y = i < 250 ? 100 : 9000; for (const p of ac.parts) if (p.engine) { p.engine.spoolT = t(); p.engine.abOn = t() < 0.5; if (k && i === 300 && t() < 0.5) p.alive = false; }
@@ -147,7 +149,7 @@ const CASES = {
     const t = R, X = new Effects(), clock = performance.now, make = document.createElement; let ms = 1000; await picturesReady({ parts: [{ id: 'ck_fighter' }] }); for (const n of ['jet-ladder', 'jet-tape']) { const im = pictureImage(n); im.width = 64; im.height = 32; im.px = Uint8ClampedArray.from({ length: im.width * im.height * 4 }, () => t() * 256); }
     forgetPictures(); performance.now = () => ms; document.createElement = (k) => { const c = make.call(document, k); if (k === 'canvas') { const get = c.getContext; let g = null; c.getContext = (w) => (g ||= get.call(c, w)); } return c; }; /* (one drawing a canvas) */
     try {
-      const root = new THREE.Group(), side = (fn, o) => { const lp = { fns: [], hook(f) { this.fns.push(f); } }, m = new THREE.Matrix4().makeRotationX(-0.35).setPosition(o * 0.6, 0.345, -0.62), g = new THREE.PlaneGeometry(0.182, 0.152).applyMatrix4(m), q = fn(lp, root, g, o ? {} : { occluders: [[0, 0.2535, -0.635, 0.068, 0.021, 0.056], [0.12, 0.252, -0.665, 0.027, 0.017, 0.015]] }); q.matrixAutoUpdate = false; q.matrix.makeTranslation(0, 1.2, -3); return { lp, q }; };
+      const root = new THREE.Group(), side = (fn, o) => { const lp = { fns: [], hook(f) { this.fns.push(f); } }, m = new THREE.Matrix4().makeRotationX(-0.35).setPosition(o * 0.6, 0.345, -0.62), g = new THREE.PlaneGeometry(0.182, 0.152).applyMatrix4(m), q = fn(lp, root, g, o ? {} : { occluders: [[0, 0.2535, -0.635, 0.068, 0.021, 0.056], [0.12, 0.252, -0.665, 0.027, 0.017, 0.015]] }); if (fn === collimatedHud) lp.fns.push((S, dt) => { look(q, S, dt); watched(q); }); q.matrixAutoUpdate = false; q.matrix.makeTranslation(0, 1.2, -3); return { lp, q }; };
       let was = [side(hudWas, 0), side(hudWas, 1)], glass = [side(collimatedHud, 0), side(collimatedHud, 1)]; const solos = () => [{ what: SOLO.DISC }, ...glass.map(({ q }) => ({ what: SOLO.HUD, mesh: q }))], ac = { root, built: { solos: solos() } }, F = { ac, effects: X }, cam = new THREE.PerspectiveCamera(), e = new THREE.Euler(), S = { ...REST, hasRetract: 1 };
       const B = await both(['F.hud'], ['F.hud'], F, {}), had = new Map(); { const G = B.N.gfx, f = G.textureData; G.textureData = (id, d, r) => { if (r.width === 512 && r.height === 512 && d.length === 512 * 512) had.set(id, { d: d.slice(), n: 1, part: 0 }); else if (had.has(id)) { const h = had.get(id), { x = 0, y = 0 } = r; h.n++; h.part++; for (let k = 0; k < r.height; k++) h.d.set(d.subarray(k * r.width, (k + 1) * r.width), (y + k) * 512 + x); } return f.call(G, id, d, r); }; }
       const plain = (L) => L.map((d) => ({ ...d, tex: { ...d.tex, dyn: '' } })), sent_ = () => [...had.values()].reduce((s, h) => s + h.n, 0), as = (q) => new Uint8Array(q.numbers.E.memory.buffer, q.numbers.E.figuresPicture(q.numbers.p) >>> 0, 512 * 512); let bad = '', sent = '', idle = 0, over = 0, seen = 0, sends = 0, part = 0;

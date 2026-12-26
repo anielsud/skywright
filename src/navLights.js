@@ -56,103 +56,19 @@ export function beamGeometry() { // unit cone along +z: apex at the origin, 1 lo
 }
 
 // ---------------- where the lamps go ----------------
-// pts: flat [x, y, z, tag, ...]. Returns the stats of the points passing filter f.
-function scan(pts, f) {
-  const r = { n: 0, min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9], sum: [0, 0, 0], at: { min: [], max: [] } };
-  for (let i = 0; i < pts.length; i += 4) {
-    const x = pts[i], y = pts[i + 1], z = pts[i + 2]; if (!f(x, y, z, pts[i + 3])) continue;
-    r.n++; const v = [x, y, z];
-    for (let k = 0; k < 3; k++) {
-      r.sum[k] += v[k];
-      if (v[k] < r.min[k]) { r.min[k] = v[k]; r.at.min[k] = [x, y, z, pts[i + 3]]; }
-      if (v[k] > r.max[k]) { r.max[k] = v[k]; r.at.max[k] = [x, y, z, pts[i + 3]]; }
-    }
-  }
-  r.mean = r.sum.map((s) => s / Math.max(1, r.n));
-  return r;
-}
-
-// Lamps for a vehicle built from parts. parts: [{ obj, d (the PARTS def), i (part index) }], all under root.
-// kind: 'plane' | 'heli' | 'car' | 'bike' (default: guessed from the parts). Returns [{ mode, pos, dir, color, size, power, part }].
+// Lamps for a vehicle built from parts (kern/build/lamps.h). parts: [{ d (the PARTS def), i (part index) }]. kind: 'plane' | 'heli' | 'car' | 'bike' (default: guessed
+// from the parts). Returns [{ mode, pos, dir, color, size, power, part }], .box round the points they were placed by.
+const KINDS = ['plane', 'heli', 'car', 'bike'], COLORS = [RED, GREEN, WHITE, LAMP, TAIL];
 export function lightLayout(built, parts, kind) {
-  const wing = [], body = [], all = [], eng = [], to = new Map(); // (each kind's points: flat [x, y, z, part])
+  const flags = new Uint8Array(parts.reduce((m, p) => Math.max(m, p.i + 1), 0)); // (what each part's points count in: LAMP_*)
   for (const p of parts) {
-    const c = p.d?.cat, L = []; if (c === 'wing') L.push(wing); if (c === 'fuselage' || c === 'cockpit') L.push(body);
-    if (c === 'wing' || c === 'tail' || c === 'fuselage' || c === 'cockpit' || (c === 'extra' && !p.d.light) || (c === 'bike' && !p.d.gear && !p.d.engine)) L.push(all); // (bike frames: a bike's lamps)
-    else if (c === 'engine') L.push(eng);
-    if (L.length) to.set(p.i, L);
+    const c = p.d?.cat, e = p.d?.engine?.type, all = c === 'wing' || c === 'tail' || c === 'fuselage' || c === 'cockpit' || (c === 'extra' && !p.d.light) || (c === 'bike' && !p.d.gear && !p.d.engine); // (bike frames: a bike's lamps)
+    flags[p.i] = (c === 'wing' ? 1 : 0) | (c === 'fuselage' || c === 'cockpit' ? 2 : 0) | (all ? 4 : c === 'engine' ? 8 : 0) | (e === 'rotor' ? 16 : 0) | (e === 'drive' ? 32 : 0);
   }
-  const Q = built.shop.soup(built.V), step = Math.max(1, Math.floor(Q.n / 40000)); // (its triangles' corners, but no glass)
-  for (let t = 0; t < Q.n; t += step) { if (Q.how[t] & 2) continue; const k = built.parts[Q.node[t]], L = to.get(k); if (L) for (let e = t * 9; e < t * 9 + 9; e += 3) for (const a of L) a.push(Q.p[e], Q.p[e + 1], Q.p[e + 2], k); }
-  if (!all.length) return [];
-  kind = kind || (parts.some((p) => p.d?.engine?.type === 'rotor') ? 'heli' : parts.some((p) => p.d?.engine?.type === 'drive') && !wing.length ? 'car' : 'plane');
-  const A = scan(all, () => true), out = [];
-  out.box = new THREE.Box3(new THREE.Vector3(...A.min), new THREE.Vector3(...A.max));
-  if (eng.length) { const E = scan(eng, () => true); out.box.expandByPoint(new THREE.Vector3(...E.min)).expandByPoint(new THREE.Vector3(...E.max)); } // (props reach past the nose)
-  const B = body.length ? scan(body, () => true) : A;
-  const len = A.max[2] - A.min[2], add = (mode, pos, dir, color, size, power, part) => out.push({ mode, pos: new THREE.Vector3(...pos), dir: new THREE.Vector3(...dir).normalize(), color, size, power, part });
-  const S = Math.max(1, Math.cbrt((A.max[0] - A.min[0]) * len * (A.max[1] - A.min[1]) / 30)); // ~1 for a light plane, ~3 for an airliner
-
-  if (kind === 'bike') { // a motorbike: one headlight at the front of its nose and a tail light at the back, on the centreline
-    const H = A.max[1] - A.min[1], mid = (x) => Math.abs(x - (A.max[0] + A.min[0]) / 2) < 0.12;
-    const F = scan(all, (x, y) => mid(x) && y > A.min[1] + H * 0.35), R = scan(all, (x) => mid(x));
-    if (F.n) { const p = F.at.min[2]; add(L.LAND, [p[0], p[1], p[2] - 0.03], [0, -0.03, -1], LAMP, 0.7, 6, p[3]); }
-    if (R.n) { const p = R.at.max[2]; add(L.NAV, [p[0], p[1], p[2] + 0.03], [0, 0, 1], TAIL, 0.5, 2, p[3]); }
-    return out;
-  }
-  if (kind === 'car') { // head- and tail-lights at the corners of the body
-    const hw = (A.max[0] - A.min[0]) / 2, xc = (A.max[0] + A.min[0]) / 2, y = A.min[1] + (A.max[1] - A.min[1]) * 0.45;
-    for (const s of [-1, 1]) {
-      add(L.LAND, [xc + s * hw * 0.7, y, A.min[2] - 0.05], [0, -0.01, -1], LAMP, 0.9, 7, -1);
-      add(L.NAV, [xc + s * hw * 0.7, y + 0.05, A.max[2] + 0.05], [0, 0, 1], TAIL, 0.7, 2.5, -1);
-    }
-    return out;
-  }
-  // position lights: the outermost points of the main wings (or of the body when there are no wings)
-  const W = wing.length ? wing : body.length ? body : all, WS = scan(W, () => true);
-  const span = WS.max[0] - WS.min[0];
-  for (const s of [1, -1]) {
-    const xe = s > 0 ? WS.max[0] : WS.min[0];
-    const tip = scan(W, (x) => (s > 0 ? x > xe - span * 0.03 : x < xe + span * 0.03));
-    const part = (s > 0 ? WS.at.max[0] : WS.at.min[0])[3];
-    const chord = tip.max[2] - tip.min[2];
-    const y = tip.mean[1], z = wing.length ? tip.min[2] + chord * 0.3 : tip.mean[2];
-    add(L.NAV, [xe + s * 0.06 * S, y, z], [s, 0, -1.2], s > 0 ? GREEN : RED, 0.9 * S, 4.5, part);
-    if (kind === 'plane') add(L.STROBE, [xe + s * 0.04 * S, y, Math.min(tip.max[2], z + chord * 0.35 + 0.1)], [0, 0, -1], WHITE, 1.4 * S, 10, part);
-  }
-  // tail light: the rearmost point near the centreline
-  const cw = Math.max(0.35, (B.max[0] - B.min[0]) * 0.3);
-  const T = scan(all, (x) => Math.abs(x) < cw);
-  if (T.n) {
-    const tail = scan(all, (x, y, z) => Math.abs(x) < cw && z > T.max[2] - 0.12 * S);
-    add(L.NAV, [0, tail.mean[1], T.max[2] + 0.06 * S], [0, 0.1, 1], WHITE, 0.45 * S, 1.6, T.at.max[2][3]);
-  }
-  // beacons on top of and under the body, over the wing (or the middle of the body)
-  if (body.length) {
-    const zw = wing.length ? WS.mean[2] : B.mean[2], bl = B.max[2] - B.min[2], bw = Math.max(0.15, (B.max[0] - B.min[0]) * 0.18);
-    const zr = THREE.MathUtils.clamp(zw + bl * 0.08, B.min[2] + bl * 0.2, B.max[2] - bl * 0.2);
-    const win = scan(body, (x, y, z) => Math.abs(x) < bw && Math.abs(z - zr) < Math.max(0.3, bl * 0.06));
-    if (win.n) {
-      add(L.BEACON, [0, win.max[1] + 0.08 * S, win.at.max[1][2]], [0, 1, 0], RED, 1.4 * S, 6, win.at.max[1][3]);
-      out.at(-1).phase = 0;
-      add(L.BEACON, [0, win.min[1] - 0.08 * S, win.at.min[1][2]], [0, -1, 0], RED, 1.4 * S, 6, win.at.min[1][3]);
-      out.at(-1).phase = 0.56;
-    }
-  }
-  // landing lights: the wing's leading edge a quarter of the way out (or under the nose: helicopters' searchlight)
-  if (wing.length && kind === 'plane') {
-    for (const s of [1, -1]) {
-      const x0 = WS.mean[0] + s * span * 0.16;
-      const st = scan(wing, (x) => Math.abs(x - x0) < span * 0.025);
-      if (!st.n) continue;
-      const le = scan(wing, (x, y, z) => Math.abs(x - x0) < span * 0.025 && z < st.min[2] + 0.06 * S);
-      add(L.LAND, [x0, le.mean[1] - 0.04 * S, st.min[2] - 0.05 * S], [0, -0.1, -1], LAMP, 1.3 * S, 7, st.at.min[2][3]);
-    }
-  } else {
-    const nose = scan(B === A ? all : body, (x) => Math.abs(x) < cw), y = nose.min[1] + (nose.max[1] - nose.min[1]) * 0.15;
-    const zf = scan(B === A ? all : body, (x, yy) => Math.abs(x) < cw && yy < y + 0.2 * S);
-    add(L.LAND, [0, y - 0.05 * S, (zf.n ? zf.min[2] : nose.min[2]) + 0.3 * S], kind === 'heli' ? [0, -0.6, -1] : [0, -0.1, -1], LAMP, 1.3 * S, 7, nose.at.min[2]?.[3] ?? -1);
-  }
+  const L = built.shop.lamps(built.V, flags, KINDS.indexOf(kind)), out = [], V = (o) => new THREE.Vector3(L[o], L[o + 1], L[o + 2]);
+  if (!L[1]) return out;
+  out.box = new THREE.Box3(V(2), V(5));
+  for (let o = 8; o < L.length; o += 12) { const l = { mode: L[o], pos: V(o + 1), dir: V(o + 4), color: COLORS[L[o + 7]], size: L[o + 8], power: L[o + 9], part: L[o + 10] }; if (L[o + 11] === L[o + 11]) l.phase = L[o + 11]; out.push(l); }
   return out;
 }
 
@@ -180,17 +96,11 @@ export class NavLights {
       l.pos.toArray(pos, i * 3); l.dir.toArray(dir, i * 3); col.set(l.color, i * 3);
       lamp.set([l.mode, l.size, l.power, (l.phase || 0) + phase], i * 4);
     });
-    // beams in front of the landing lights: each in the vehicle's frame, its colour
-    const land = lights.map((l, i) => i).filter((i) => lights[i].mode === L.LAND), rays = land.flatMap((i) => { const l = lights[i], Lb = 70 * Math.sqrt(l.size), R = Lb * 0.2; return [0, ...l.color, 0, ...new THREE.Matrix4().compose(l.pos, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), l.dir), new THREE.Vector3(R, R, Lb)).elements]; });
-    // the light they throw on the ground: one spot between them, from its place towards what it looks at (both in the vehicle's frame)
-    let S = null; if (spot) {
-      const c = land.reduce((a, i) => a.add(lights[i].pos), new THREE.Vector3()).divideScalar(Math.max(1, land.length)), d = land.length ? lights[land[0]].dir.clone() : new THREE.Vector3(0, -0.1, -1), color = new THREE.Color(0xfff0d8);
-      if (lights.box) c.z = Math.min(c.z, lights.box.min.z - 0.5); // out in front of the nose: it must not light up its own plane
-      S = [0, ...c.toArray(), ...c.clone().addScaledVector(d.setY(d.y - 0.03).normalize(), 50).toArray(), 1600, 1.6, 0.3, 0.6, color.r, color.g, color.b];
-    }
+    const land = lights.map((l, i) => i).filter((i) => lights[i].mode === L.LAND);
     if (n > 24 || land.length > RAYS) throw new Error('more lamps than kern/nightlamps.h Nav has room for');
-    const K = noWorld(), E = K.E, put = (A) => putIn(E, A, E.aalloc); this.S = new KeptK(K, E.nvSize()); E.areset();
-    E.nvNew(this.S.p, put(Int32Array.from(lights.flatMap((l) => [l.mode, l.part >= 0 ? partAt(l.part) : -1]))), n, put(Int32Array.from(land)), put(Float64Array.from(rays)), land.length, S ? put(Float64Array.from(S)) : 0, spotPower, car ? 1 : 0); this.on = this.lit();
+    // (the beams in front of the landing lights and the light they throw on the ground: placed there, kern/nightlamps.h nvNew)
+    const K = noWorld(), E = K.E, color = new THREE.Color(0xfff0d8); this.S = new KeptK(K, E.nvSize()); E.areset();
+    E.nvNew(this.S.p, putIn(E, Float64Array.from(lights.flatMap((l) => [l.mode, l.part >= 0 ? partAt(l.part) : -1, l.pos.x, l.pos.y, l.pos.z, l.dir.x, l.dir.y, l.dir.z, l.size, ...l.color])), E.aalloc), n, spot ? 1 : 0, lights.box ? lights.box.min.z : NaN, color.r, color.g, color.b, spotPower, car ? 1 : 0); this.on = this.lit();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('lamp', new THREE.BufferAttribute(lamp, 4)); g.setAttribute('dir', new THREE.BufferAttribute(dir, 3));

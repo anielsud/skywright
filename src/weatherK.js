@@ -31,7 +31,6 @@ export class WeatherK {
   light() { if (this.p) this.E.wxLight(this.p); }
   frame(dt, t, at, v) { return this.E.wxFrame(this.p, dt, t, at.x, at.y, at.z, v?.x || 0, v?.y || 0, v?.z || 0); }
   wrap() { this.E.wxWrap(this.p); }
-  sun(p) { return this.E.wxSun(this.p, p.x, p.y, p.z); }
   reset() { this.E.wxReset(this.p, seed()); }
   // kept while the World (one user) or a layer drawing from it needs it
   hold() { this.users++; return this; }

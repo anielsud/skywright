@@ -2,71 +2,84 @@ import './threeFast.js'; // (three's per-vertex helpers, fast: before anything b
 import { predownload, restLater } from './predownload.js';
 import * as THREE from 'three';
 import { installStaticMatrices } from './staticMatrix.js';
-import { PARTS, CATEGORIES, PAINTS } from './parts.js';
-import { makePresets, encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from './design.js';
-import { Hangar, thumbnailDrawer } from './hangar.js';
+import { PARTS } from './parts.js';
+import { makePresets, cloneDesign, analyze, encodeDesign, decodeDesign } from './design.js';
+import { Hangar } from './hangar.js';
+import { thumbnailDrawer } from './partPictures.js';
 import { HangarPerf } from './hangarPerf.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
 import { preloadFoliage } from './flora.js';
 import { Aircraft, REALISM } from './aircraft.js';
-import { World, LOCATIONS, WEATHER, baseTier, RUNWAYS, RWY } from './world.js';
+import { World, LOCATIONS, baseTier, RUNWAYS, RWY } from './world.js';
 import { placesReady } from './placeModels.js';
 import { picturesReady } from './pictures.js';
 import { STOCK_FIT } from './launchpad.js';
 import { prefetchMeshes } from './layout/runtime.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
-import { streamPool, POOL, AUTO_POOL, poolSize } from './pool.js';
+import { streamPool, POOL } from './pool.js';
 import { Diag } from './diag.js';
 import { Pacer, PACE_MODES, FRAME_MAX } from './pacer.js';
 import { PlayK, soundOf, engineKinds } from './playK.js';
-import { Governor, nextTier, remembered, V as AUTO_V } from './autoQuality.js';
+import { Sounds } from './soundK.js';
+import { link } from './link.js';
+import { RoundK } from './roundK.js';
+import { Governor, nextTier, remembered, V as AUTO_V, TIERS } from './autoQuality.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 import { prewarmMarina } from './marina.js';
 import { Effects, BoatFX, Streaks } from './effects.js';
 import { SonicFX } from './sonic.js';
 import { Audio, MIX_DEFAULTS, OLD_MIX_DEFAULTS } from './audio.js';
-import { WorldSound } from './worldsound.js';
 import { Callouts } from './callouts.js';
-import { vehicleKind, isLand, words, modeChoice, startMessage } from './vehicleKind.js';
-import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater, BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS } from './startChoice.js';
+import { vehicleKind, isLand, startMessage } from './vehicleKind.js';
+import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater } from './startChoice.js';
 import { Controls } from './controls.js';
+import { ControlsK } from './controlsK.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
 import { Walker, exitSpot, reach, WALK } from './walker.js';
 import { setCrewView } from './aboard.js';
-import { MODES, RingRace, LandingChallenge } from './missions.js';
-import { clamp, smoothstep } from './noise.js';
-import { ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
+import { RingRace, LandingChallenge } from './missions.js';
+import { clamp } from './noise.js';
+import { ROCK_RELIEF } from './shaders.js';
 import { CLIFF, loadCliff } from './layout/cliff.js';
 import { Look } from './look.js';
-import { VERSION, COMMIT, BUILT } from './version.js';
-import { CHANGELOG, changesSince, newer } from './changelog.js';
+import { VERSION, COMMIT } from './version.js';
 import { Net } from './net.js';
+import { PeersK } from './peersK.js';
 import { stepping, stepTick } from './stepClock.js';
 import { Analytics } from './analytics.js';
-import { Blackbox } from './blackbox.js';
-import { designSummary, trackHangar } from './buildStats.js';
+import { LogK } from './logK.js';
+import { flightLog } from './page/flightLog.js';
+import { designSummary } from './buildStats.js';
 import { loadReal } from './realworld.js';
 import { groundMapLoc, loadGroundMap } from './groundMap.js';
 import { loadSquares } from './squares.js';
 import { withFits } from './cityFits.js';
 import { roadHint } from './landStart.js';
 import { trafficModels } from './trafficModels.js';
-import { newStart, mark, phases, gpuFamily, frameStats, PERF_WINDOW_MS } from './startStats.js';
-import { aircraftLights, updateAircraftLights } from './navLights.js';
+import { newStart, mark, phases, gpuFamily } from './startStats.js';
+import { aircraftLights } from './navLights.js';
 import { WindTunnel } from './windTunnel.js';
 import { cabinSun, CABIN } from './cabinLight.js';
 import { GLASS } from './materials.js';
 import { Stage } from './place.js';
-import { updateLive } from './liveDisplays.js';
 import { GVision } from './gvision.js';
+import { GSight } from './sightK.js';
+import { ReadoutsK } from './readoutsK.js';
 import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
 import { RENDERER, failsNow, makeRenderer, core as gfxCore, FAIL_LIMIT } from './gfx/mode.js';
 import { lent } from './lentK.js';
 import { MISSES as gfxMisses } from './gfx/nullRenderer.js';
-import { initThumbs, renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './thumbs.js';
+import { initThumbs } from './thumbs.js';
+import { $, ui } from './page/ui.js';
+import { hangarPage } from './page/hangarPage.js';
+import { flightSetup, MOONS } from './page/flightSetup.js';
+import { updates } from './page/updates.js';
+import { settingsPage } from './page/settingsPage.js';
+import { endings } from './page/endings.js';
+import { touchAndScroll } from './page/scroll.js';
 await globalThis.__coi; // (index.html: once cross-origin isolation is settled; never, when the page reloads into it)
 
 // ---------- persistence ----------
@@ -82,10 +95,12 @@ CLIFF.level = settings.cliffDetail; // (Settings > Cliff detail: layout/cliff.js
 ROCK_RELIEF.level = settings.rockRelief; // (Settings > Rock relief: shaders.js rockRelief, #565/#566; read when the ground's materials are made)
 FAR_ON.on = CANOPY_ON.on = settings.farCity !== false; // (Settings > Whole city to the horizon: farCity.js, #493)
 const analytics = new Analytics({ version: VERSION, commit: COMMIT, enabled: settings.analytics !== false });
-const bbox = new Blackbox(); // the last two minutes of a flight, for 🐞 reports (blackbox.js)
-addEventListener('error', (e) => bbox.log('js_error', `${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`));
-addEventListener('unhandledrejection', (e) => bbox.log('js_error', String(e.reason?.message || e.reason)));
-for (const k of ['error', 'warn']) { const o = console[k]; console[k] = (...a) => { try { bbox.log('console_' + k, a.map((x) => (x instanceof Error ? x.message : typeof x === 'object' ? '[obj]' : String(x))).join(' ')); } catch { /* never break logging */ } o.apply(console, a); }; }
+// what the game keeps about a flight, for its statistics and 🐞 reports (kern/logbook.h, logK.js)
+const logbook = new LogK({ get perf() { return perf; }, get diag() { return diag; }, get pacer() { return pacer; }, get settings() { return settings; }, get renderer() { return RENDERER; }, get msaa() { return MSAA; },
+  farCity: () => FAR_ON.on, canvas: () => renderer.domElement, cockpit: () => rig.mode === 'cockpit', battery: () => batteryInfo(), hidden: () => document.hidden, now: () => performance.now() });
+addEventListener('error', (e) => logbook.log('js_error', `${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}`));
+addEventListener('unhandledrejection', (e) => logbook.log('js_error', String(e.reason?.message || e.reason)));
+for (const k of ['error', 'warn']) { const o = console[k]; console[k] = (...a) => { try { logbook.log('console_' + k, a.map((x) => (x instanceof Error ? x.message : typeof x === 'object' ? '[obj]' : String(x))).join(' ')); } catch { /* never break logging */ } o.apply(console, a); }; }
 if ((settings.v || 1) < 2) { settings.quality = 'auto'; settings.v = 2; LS.set('settings', settings); } // move everyone onto adaptive quality once
 if ((settings.v || 1) < 3) { if (settings.pacing === 'off') settings.pacing = 'auto'; settings.v = 3; LS.set('settings', settings); } // frame pacing Off was only the default (1.362-1.363): move it to Auto once; an explicit Smooth/Steady stays
 // 'auto' = medium features on tablets / high on desktops (Ultra is opt-in for now) (set once the renderer
@@ -94,7 +109,6 @@ let autoTier = isTouch ? 'medium' : 'high';
 const qualityTier = () => (settings.quality === 'auto' ? autoTier : settings.quality);
 const perf = new Governor(); // (the render resolution and effects following the frame rate: autoQuality.js)
 const flightCfg = Object.assign({ location: 'islands', moon: 'real', time: 10, weather: 'clear', realism: 'pilot', mode: 'free', start: 'runway', online: true }, LS.get('flight', {}));
-const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // ---------- renderer ----------
 const canvas = document.getElementById('c');
@@ -135,22 +149,8 @@ const post = new Look(); // (the picture's look, as numbers the core's layers re
 
 // mixer: the old single linear 'volume' setting is dropped (its scale meant something else); start from the new defaults
 if (!settings.mix || Object.keys(OLD_MIX_DEFAULTS).every((k) => settings.mix[k] === OLD_MIX_DEFAULTS[k])) settings.mix = { ...MIX_DEFAULTS }; delete settings.volume;
-const audio = new Audio(); audio.setMix(settings.mix); audio.callouts = settings.callouts;
-const $ = (s) => document.querySelector(s);
+const audio = new Audio(); audio.setMix(settings.mix); audio.callouts = settings.callouts; const sounds = new Sounds(); // (audio: the page's nodes; sounds: what the game tells the mixer, kern/sound.h)
 const presets = makePresets();
-
-// ---------- UI helpers ----------
-const ui = {
-  hint(t, ms = 2200) { const h = $('#hint'); h.textContent = t; h.classList.add('show'); clearTimeout(this._h); this._h = setTimeout(() => h.classList.remove('show'), ms); },
-  // onClose: run once when it closes, however (its close button, a tap outside, close())
-  modal(html, cls = '', onClose = null) {
-    const root = $('#modal-root'); root.innerHTML = `<div class="modal-bg"><div class="modal ${cls}">${html}</div></div>`; root.style.display = 'block';
-    const close = () => { root.innerHTML = ''; root.style.display = 'none'; const f = onClose; onClose = null; f?.(); };
-    root.querySelector('.modal-bg').addEventListener('pointerdown', (e) => { if (e.target.classList.contains('modal-bg') && !cls.includes('sticky')) close(); });
-    root.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
-    return { el: root.querySelector('.modal'), close };
-  },
-};
 
 // ---------- hangar ----------
 // (?viewer, the developer viewer, tools/viewer/README.md: straight into a place, so no hangar built, drawn or shown: a
@@ -178,593 +178,40 @@ const showThumbs = () => document.querySelectorAll('#part-list .part-card').forE
 const bakedThumbs = (COMMIT === 'dev' ? Promise.resolve(null) : fetch('assets/boot/parts.json').then((r) => (r.ok ? r.json() : null)).catch(() => null))
   .then((b) => { if (b?.key === COMMIT) { baked = b.pics; thumbs = { ...b.pics, ...thumbs }; showThumbs(); } });
 let baked = {};
-let activeCat = 'fuselage';
-
-function buildPalette() {
-  $('#cats').innerHTML = CATEGORIES.map((c) => `<button data-cat="${c.id}" class="${c.id === activeCat ? 'on' : ''}"><span>${c.icon}</span>${c.name}</button>`).join('');
-  $('#cats').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { activeCat = b.dataset.cat; audio.play('click'); buildPalette(); }));
-  const list = Object.values(PARTS).filter((p) => p.cat === activeCat);
-  $('#part-list').innerHTML = list.map((p) => `<button class="part-card ${hangar.placing === p.id ? 'on' : ''}" data-id="${p.id}"><img ${thumbs[p.id] ? `src="${thumbs[p.id]}"` : ''} alt=""><div><b>${p.name}</b><small>${p.desc}</small><em>${p.mass.toLocaleString()} kg${p.engine ? ` · ${Math.round((p.engine.ab || p.engine.thrust) / 1000)} kN` : ''}</em></div></button>`).join('');
-  $('#part-list').querySelectorAll('.part-card').forEach((b) => b.addEventListener('click', () => {
-    audio.init();
-    if (hangar.placing === b.dataset.id) hangar.cancelPlacing(); else { hangar.startPlacing(b.dataset.id); if (hangar.design.parts.length > 1 || hangar.placing) ui.hint(isTouch ? 'Tap on your vehicle to attach' : 'Click on your vehicle to attach (Esc to cancel)'); }
-    buildPalette();
-  }));
-}
-
-function fmt(n, d = 0) { return Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d }) : '—'; }
-let sizeDrag = false; // a slider drag or button hold is in progress: don't rebuild the panel under the finger
-// Size sliders: an absolute slider for coarse changes and +/- buttons (tap = one fine step, hold = repeat).
-function ctlRows(p) {
-  const x = (v) => `${v.toFixed(2)}×`;
-  return [
-    ['Size', sizeSliders(p.id).map(([a, name, lo, hi]) => ({ k: 's' + a, name, v: sizeValue(p, a), lo, hi, step: 0.01, fine: 0.01, fmt: x }))],
-    ['Engine', engineRows(p)],
-  ].filter(([, rows]) => rows.length);
-}
-// Power: % of stock thrust, shown with the resulting kN. Rockets also get a burn time.
-function engineRows(p) {
-  const e = PARTS[p.id].engine; if (!e) return [];
-  const kN = (v) => `${Math.round(v * 100)}% · ${Math.round((e.ab || e.thrust) * thrustScale(p) * v / 1000)} kN`;
-  return [
-    { k: 'tpower', name: 'Power', v: partPower(p), lo: POWER_RANGE[0], hi: POWER_RANGE[1], step: 0.05, fine: 0.05, fmt: kN, stock: 1 },
-    ...(e.type === 'rocket' ? [{ k: 'tburn', name: 'Burn time', v: partBurn(p), lo: BURN_RANGE[0], hi: BURN_RANGE[1], step: 1, fine: 1, fmt: (v) => `${Math.round(v)} s`, stock: e.burn }] : []),
-  ];
-}
-function applyCtl(k, v, undo) {
-  if (k[0] === 't') { const p = hangar.design.parts[hangar.sel], e = PARTS[p.id].engine; hangar.setTune(k.slice(1), v, k === 'tburn' ? e.burn : 1, undo); }
-  else hangar.resizePart(k.slice(1), v, undo);
-}
-// Press-and-hold repeat for a button: tick(first, held, ticks) once on press, then every 60 ms after a short pause.
-// held = seconds since the repeat started and ticks = 60 ms periods since the last call, both from the clock,
-// so a hold moves at the same speed even when a busy tablet fires the timer late.
-function holdRepeat(b, tick, done) {
-  let timer = 0, t0 = 0, last = 0;
-  const stop = () => { if (!timer) return; clearTimeout(timer); clearInterval(timer); timer = 0; done(); };
-  b.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault(); b.setPointerCapture?.(ev.pointerId);
-    tick(true, 0, 1);
-    timer = setTimeout(() => {
-      t0 = last = performance.now();
-      timer = setInterval(() => { const now = performance.now(); tick(false, (now - t0) / 1000, Math.max(1, (now - last) / 60)); last = now; }, 60);
-    }, 400);
-  });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, stop);
-}
-// Move and Rotate pads: big arrow buttons laid out the way the part will go, so "Up" is up and "Left" is left.
-// Tap = 1 cm / 1°, hold = repeat and speed up (to 10 cm / 6° per step), so no slider is needed.
-const PAD_MOVE = [
-  ['m1', 1, '▲', 'Up', 'u'], ['m0', -1, '◀', 'Left', 'l'], ['m0', 1, '▶', 'Right', 'r'], ['m1', -1, '▼', 'Down', 'd'],
-  ['m2', -1, '⇑', 'Front', 'f'], ['m2', 1, '⇓', 'Back', 'b'],
-];
-const PAD_ROT = [
-  ['r2', 1, '⟲', 'Roll left', 'tl'], ['r0', 1, '⤴', 'Nose up', 'u'], ['r2', -1, '⟳', 'Roll right', 'tr'],
-  ['r1', 1, '↶', 'Turn left', 'l'], ['r1', -1, '↷', 'Turn right', 'r'], ['r0', -1, '⤵', 'Nose down', 'd'],
-];
-function padHTML(kind, btns, centre = '') {
-  return `<div class="pad pad-${kind}">${btns.map(([k, dir, icon, name, at]) =>
-    `<button class="at-${at}" data-nudge="${k},${dir}" aria-label="${name}"><i>${icon}</i><small>${name}</small></button>`).join('')}${centre}</div>`;
-}
-function padReadout(p) {
-  const e = hangar.euler(), m = (v) => `${v >= 0 ? '+' : ''}${(Math.abs(v) < 0.005 ? 0 : v).toFixed(2)}`, d = hangar.toDisplay(new THREE.Vector3(...p.pos)); // as shown (a standing rocket's Up is along it)
-  return { m: `Side ${m(d.x)} · Up ${m(d.y)} · Back ${m(d.z)} m`, r: `Nose ${Math.round(e[0])}° · Turn ${Math.round(e[1])}° · Roll ${Math.round(e[2])}°` };
-}
-function wirePads(sp, sel) {
-  const L = Math.max(4, Math.ceil(Math.max(...hangar.design.parts.flatMap((q) => q.pos.map(Math.abs)))) + 2);
-  let raf = 0, pending = null;
-  const show = () => { const r = padReadout(hangar.design.parts[hangar.sel]); sp.querySelector('[data-ro=m]').textContent = r.m; sp.querySelector('[data-ro=r]').textContent = r.r; };
-  const apply = (fn, first) => {
-    if (first) { fn(true); show(); return; }
-    pending = fn;
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; pending(false); show(); }); // at most one rebuild per frame
-  };
-  sp.querySelectorAll('[data-nudge]').forEach((b) => {
-    const [k, d] = b.dataset.nudge.split(','), dir = +d, axis = +k[1];
-    let v = 0, base = null, p0 = null, u = null;
-    holdRepeat(b, (first, held, ticks) => {
-      // 1 step per tick at first, ramping over ~2 s to 10 cm or 6° per tick (about 1.7 m/s or 100°/s)
-      const per = Math.min(k[0] === 'm' ? 10 : 6, 1 + (held / 0.06) ** 2 / 40) * ticks;
-      // Move works in the display frame (Up is up on screen, along a standing rocket): the pad's axis is turned into the
-      // design frame the part's position is stored in
-      if (first) { sizeDrag = true; hangar.holding = true; audio.play(k[0] === 'm' ? 'move' : 'rotate'); const p = hangar.design.parts[hangar.sel]; v = 0; p0 = [...p.pos]; u = hangar.toDesign(new THREE.Vector3(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0)).toArray(); base = [...p.quat]; } else audio.tick(k[0] === 'm' ? 'slide' : 'ratchet');
-      if (k[0] === 'm') {
-        v += dir * 0.01 * per; const t = Math.round(v * 100) / 100, pos = p0.map((x, n) => clamp(Math.abs(u[n]) < 1e-6 ? x : x + u[n] * t, -L, L));
-        apply((un) => hangar.setPosVec(pos, un), first);
-      }
-      else { v += dir * per; const t = Math.round(v); apply((u) => hangar.rotateFrom(base, axis, t, u), first); }
-    }, () => { if (raf) { cancelAnimationFrame(raf); raf = 0; pending(false); } pending = null; sizeDrag = false; hangar.holding = false; renderInspector(); });
-  });
-  sp.querySelector('[data-reset]').addEventListener('click', () => { audio.play('rotate'); hangar.resetRotation(); });
-}
-function wireCtls(sp, sel) {
-  const rows = Object.fromEntries(ctlRows(sel).flatMap(([, r]) => r).map((c) => [c.k, c]));
-  let raf = 0, pending = null;
-  const show = (k, v) => { sp.querySelector(`[data-cv="${k}"]`).textContent = rows[k].fmt(v); };
-  const begin = () => { hangar.holding = true; };
-  const step = (k, v, first) => {
-    if (first) { applyCtl(k, v, true); return; }
-    pending = [k, v];
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyCtl(...pending, false); }); // at most one rebuild per frame
-  };
-  const end = (k, v) => { cancelAnimationFrame(raf); raf = 0; if (sizeDrag) { applyCtl(k, v, false); sizeDrag = false; renderInspector(); } hangar.holding = false; };
-  sp.querySelectorAll('[data-ctl]').forEach((r) => {
-    const k = r.dataset.ctl;
-    r.addEventListener('input', () => { audio.tick('slide', (r.value - r.min) / (r.max - r.min)); const first = !sizeDrag; if (first) begin(); sizeDrag = true; show(k, +r.value); step(k, +r.value, first); });
-    r.addEventListener('change', () => end(k, +r.value));
-  });
-  sp.querySelectorAll('[data-fine]').forEach((b) => {
-    const [k, dir] = b.dataset.fine.split(','), c = rows[k], slider = sp.querySelector(`[data-ctl="${k}"]`);
-    let timer = 0, v = c.v;
-    const tick = (first) => {
-      v = Math.min(c.hi, Math.max(c.lo, +(v + dir * c.fine).toFixed(3)));
-      slider.value = v; show(k, v); step(k, v, first); audio.tick('slide', (v - c.lo) / (c.hi - c.lo));
-    };
-    const stop = () => { if (!timer) return; clearTimeout(timer); clearInterval(timer); timer = 0; end(k, v); };
-    b.addEventListener('pointerdown', (ev) => {
-      ev.preventDefault(); b.setPointerCapture?.(ev.pointerId);
-      v = +slider.value; begin(); sizeDrag = true; tick(true);
-      timer = setTimeout(() => { timer = setInterval(() => tick(false), 60); }, 400); // hold to repeat
-    });
-    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, stop);
-  });
-}
-function renderInspector() {
-  const d = hangar.design, s = hangar.stats || analyze(d);
-  $('#plane-name').value = d.name || '';
-  const sel = hangar.sel >= 0 ? d.parts[hangar.sel] : null;
-  const sp = $('#sel-panel');
-  if (sel && sizeDrag) { /* keep the slider being dragged alive: don't rebuild the panel mid-drag */ }
-  else if (sel) {
-    const def = PARTS[sel.id];
-    sp.hidden = false;
-    const { sym, copies } = hangar.symSet(hangar.sel), mirrored = sym === 2;
-    sp.innerHTML = `<h3>${def.name}${copies.length ? ` <span class="pill">×${copies.length + 1} ${mirrored ? 'mirrored' : 'round'}</span>` : ''}</h3>
-      <p class="desc">${def.desc}</p>
-      <label class="lbl grp">Move</label>
-      ${padHTML('move', PAD_MOVE, '<span class="pad-plane" aria-hidden="true">✈</span>')}
-      <p class="pad-ro" data-ro="m">${padReadout(sel).m}</p>
-      <label class="lbl grp">Line up</label>
-      <div class="align">
-        <span>On its part</span><button data-align="0,parent" aria-label="Centre side to side on its part"><i>⇹</i><small>Side</small></button><button data-align="1,parent" aria-label="Centre up and down on its part"><i>⇳</i><small>Up/down</small></button>
-        <span>On whole vehicle</span><button data-align="0,all" aria-label="Centre side to side on the whole vehicle"><i>⇹</i><small>Side</small></button><button data-align="1,all" aria-label="Centre up and down on the whole vehicle"><i>⇳</i><small>Up/down</small></button>
-      </div>
-      <label class="lbl grp">Turn</label>
-      ${padHTML('rot', PAD_ROT, '<button class="at-c" data-reset aria-label="Straighten"><i>⊙</i><small>Straight</small></button>')}
-      <p class="pad-ro" data-ro="r">${padReadout(sel).r}</p>
-      ${ctlRows(sel).map(([group, rows]) => `<label class="lbl grp">${group}</label>` + rows.map((c) => `
-        <div class="ctl"><label class="lbl">${c.name} <b data-cv="${c.k}">${c.fmt(c.v)}</b></label>
-          <div class="ctl-row"><button data-fine="${c.k},-1" aria-label="${c.name} down">−</button>
-          <input type="range" data-ctl="${c.k}" min="${c.lo}" max="${c.hi}" step="${c.step}" value="${c.v}">
-          <button data-fine="${c.k},1" aria-label="${c.name} up">+</button></div></div>`).join('')).join('')}
-      <button class="wide" data-flip>⇄ Flip</button>
-      <label class="lbl">Paint</label>
-      <div class="swatches">${PAINTS.map((c) => `<button style="background:#${c.toString(16).padStart(6, '0')}" data-c="${c}" class="${c === sel.color ? 'on' : ''}"></button>`).join('')}</div>
-      <button class="danger wide" data-del>🗑 Remove part${hangar.sel === 0 ? ' (and everything)' : ''}</button>`;
-    sp.querySelector('[data-flip]').addEventListener('click', () => { hangar.flip(); audio.play('flip'); });
-    sp.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => hangar.paint(+b.dataset.c)));
-    sp.querySelector('[data-del]').addEventListener('click', () => hangar.deleteSel());
-    sp.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => { const [ax, to] = b.dataset.align.split(','); if (hangar.alignSel(+ax, to)) audio.play('move'); else ui.hint('Already lined up'); }));
-    wireCtls(sp, sel); wirePads(sp, sel);
-  } else sp.hidden = true;
-  const marginPct = clamp(s.margin, -0.5, 1);
-  const balPos = clamp(50 + marginPct * 60, 4, 96);
-  $('#stats').innerHTML = `
-    <h3>${d.parts.length ? words(vehicleKind(s)).check : 'Empty hangar'}</h3>
-    <div class="stat-grid">
-      <div><label>Mass</label><b>${fmt(s.mass)} kg</b></div>
-      <div><label>Parts</label><b>${d.parts.length}</b></div>
-      ${s.car && !s.heli && s.wingArea < 0.5 ? `<div><label>Power/Weight</label><b>${fmt(s.grip, 2)}</b></div>
-      <div><label>Wheels</label><b>${s.wheels} (${s.driveWheels} driven)</b></div>` : s.heli ? `<div><label>Lift/Weight</label><b>${fmt(s.hover, 2)}</b></div>
-      <div><label>Rotors</label><b>${s.rotors} + ${s.tailRotors} tail</b></div>` : `<div><label>Thrust/Weight</label><b>${fmt(s.tw, 2)}</b></div>
-      <div><label>Engines</label><b>${s.engines}</b></div>
-      <div><label>Wing area</label><b>${fmt(s.wingArea, 1)} m²</b></div>
-      <div><label>Stall speed</label><b>${Number.isFinite(s.stall) ? fmt(s.stall * (settings.units === 'metric' ? 3.6 : 1.944)) + (settings.units === 'metric' ? ' km/h' : ' kt') : '—'}</b></div>`}
-    </div>
-    ${s.heli || (s.car && s.wingArea < 0.5) ? '' : `<label class="lbl">Balance <small>(<span style="color:#ffd400">●</span> mass &nbsp;<span style="color:#3ab0ff">●</span> lift)</small></label>
-    <div class="balance"><div class="zone"></div><div class="needle" style="left:${balPos}%"></div><span class="l">tail-heavy</span><span class="r">nose-heavy</span></div>`}
-    <ul class="warnings">${s.warnings.map(([k, t]) => `<li class="${k}">${t}</li>`).join('')}</ul>`;
-  if (!hangar.symAllowed(hangar.symMode)) hangar.symMode = 2; // 3 / 4 round the body are for rockets only
-  for (const b of document.querySelectorAll('#sym-seg [data-sym]')) { b.hidden = !hangar.symAllowed(+b.dataset.sym); const on = +b.dataset.sym === hangar.symMode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
-  $('#btn-bal').classList.toggle('on', hangar.showBalance); $('#btn-bal').setAttribute('aria-pressed', hangar.showBalance); $('#btn-bal .bal-txt').textContent = hangar.showBalance ? 'Dots on' : 'Dots off';
-  $('#btn-fly').disabled = !d.parts.length; $('#btn-tunnel').disabled = !d.parts.length;
-  $('#btn-fly').textContent = `${words(vehicleKind(s)).go} ▶`; // FLY, DRIVE (cars and bikes) or SAIL (boats)
-  $('#placing-bar').hidden = !hangar.placing;
-  if (hangar.placing) $('#placing-bar span').textContent = `Placing: ${PARTS[hangar.placing].name}`;
-  LS.set('current', hangar.design);
-}
-hangar.onChange = () => { renderInspector(); };
-
-$('#plane-name').addEventListener('input', (e) => { hangar.design.name = e.target.value; LS.set('current', hangar.design); });
-const undo = () => { if (hangar.canUndo) audio.play('undo'); hangar.undo(); }, redo = () => { if (hangar.canRedo) audio.play('redo'); hangar.redo(); };
-$('#btn-undo').addEventListener('click', undo);
-$('#btn-redo').addEventListener('click', redo);
-for (const b of document.querySelectorAll('#sym-seg [data-sym]')) b.addEventListener('click', () => { audio.play('select'); hangar.applySymmetry(+b.dataset.sym); renderInspector(); });
-hangar.showBalance = LS.get('showBalance', true); // the balance dots: on unless the player switched them off (remembered)
-$('#btn-bal').addEventListener('click', () => { hangar.showBalance = !hangar.showBalance; LS.set('showBalance', hangar.showBalance); audio.play('click'); hangar.rebuild(); ui.hint(hangar.showBalance ? 'Balance dots on: yellow = weight, blue = lift' : 'Balance dots off'); });
-$('#btn-frame').addEventListener('click', () => hangar.frame());
-$('#placing-bar button').addEventListener('click', () => { hangar.cancelPlacing(); buildPalette(); });
-$('#btn-save').addEventListener('click', () => { audio.init(); saveCurrent(); });
-$('#btn-planes').addEventListener('click', () => { audio.init(); planesModal(); });
-$('#btn-settings').addEventListener('click', () => settingsModal());
-$('#btn-help').addEventListener('click', () => helpModal());
-$('#btn-fly').addEventListener('click', () => { audio.init(); flightModal(); });
-$('#btn-tunnel').addEventListener('click', () => openTunnel());
-$('#btn-toggle-left').addEventListener('click', () => document.body.classList.toggle('hide-left'));
-$('#btn-toggle-right').addEventListener('click', () => document.body.classList.toggle('hide-right'));
-window.addEventListener('keydown', (e) => {
-  if (state !== 'hangar' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-  if (e.key === 'Escape') { hangar.cancelPlacing(); hangar.sel = -1; hangar.updateSelection(); buildPalette(); renderInspector(); }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && hangar.sel >= 0) hangar.deleteSel();
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.shiftKey ? redo() : undo(); e.preventDefault(); }
-});
-
-// For analytics: preset planes by name; anything built or changed by the player is just 'custom' (their names stay on the device)
-const planeLabel = (d) => presets.find((p) => p.name === d.name && p.parts.length === d.parts.length)?.name || 'custom';
-const buildStats = trackHangar(hangar, planeLabel); // what gets built and how (anonymous; see buildStats.js)
-const planeKind = (st) => (st.heli ? 'helicopter' : st.car && st.wingArea < 0.5 ? 'car' : st.floats ? 'seaplane' : 'plane');
-// Save the vehicle on the hangar floor into "My vehicles" under its name (same name = overwrite that save).
-function saveCurrent() {
-  if (!hangar.design.parts.length) { ui.hint('Build something first!'); return; }
-  const mine = LS.get('designs', []), name = (hangar.design.name || '').trim() || 'My Vehicle';
-  hangar.design.name = name; $('#plane-name').value = name;
-  const i = mine.findIndex((d) => d.name === name), c = cloneDesign(hangar.design);
-  if (i >= 0) mine[i] = c; else mine.push(c);
-  LS.set('designs', mine); audio.play('save');
-  const key = designKey(c); // its picture for the Vehicles menu, drawn on the next frame
-  if (!savedThumbs()[key]) renderThumb(c).then((url) => url && storeThumb(key, url, LS.get('designs', []).map(designKey)));
-  analytics.capture('plane_saved', { parts: c.parts.length, overwrite: i >= 0, saved_planes: mine.length, design: designSummary(hangar.design, analyze(hangar.design), buildStats.base) });
-  ui.hint(`Saved “${name}” — find it in Vehicles`);
-}
-function planesModal() {
-  const mine = LS.get('designs', []);
-  const card = (d, i, kind) => { const s = analyze(d); return `<div class="plane-card"><button class="pc-pic" data-pic="${kind}:${i}" data-load="${kind}:${i}" aria-label="Load"></button><b>${d.name}</b><small>${d.desc || `${d.parts.length} parts · ${fmt(s.mass)} kg`}</small><div class="row2"><button data-load="${kind}:${i}" class="primary">Load</button>${kind === 'mine' ? `<button data-delp="${i}" class="danger">Delete</button>` : ''}</div></div>`; };
-  const m = ui.modal(`
-    <h2>Vehicles</h2>
-    <div class="tabs"><button class="on" data-tab="presets">Hangar classics</button><button data-tab="mine">My vehicles (${mine.length})</button><button data-tab="share">Share / import</button></div>
-    <div data-pane="presets" class="plane-grid">${presets.map((d, i) => card(d, i, 'preset')).join('')}<div class="plane-card"><div class="pc-pic blank">＋</div><b>Blank sheet</b><small>Start from nothing.</small><div class="row2"><button data-new class="primary">New</button></div></div></div>
-    <div data-pane="mine" class="plane-grid" hidden>${mine.map((d, i) => card(d, i, 'mine')).join('') || '<p>No saved vehicles yet.</p>'}<div class="plane-card"><div class="pc-pic blank">💾</div><b>Save current</b><small>“${hangar.design.name}”</small><div class="row2"><button data-save class="primary">Save</button></div></div></div>
-    <div data-pane="share" hidden>
-      <p>Copy this code to share <b>${hangar.design.name}</b>:</p>
-      <textarea readonly rows="3" id="share-code">${encodeDesign(hangar.design)}</textarea>
-      <div class="row2"><button id="copy-code">Copy code</button></div>
-      <p>Paste a code to import a vehicle:</p>
-      <textarea rows="3" id="import-code" placeholder="paste code here"></textarea>
-      <div id="import-preview" class="import-preview" hidden></div>
-      <div class="row2"><button id="import-btn" class="primary">Import</button></div>
-    </div>
-    <div class="modal-foot"><button data-close>Close</button></div>`, 'wide');
-  const el = m.el;
-  el.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { el.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b)); el.querySelectorAll('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== b.dataset.tab)); }));
-  el.querySelectorAll('[data-load]').forEach((b) => b.addEventListener('click', () => { const [k, i] = b.dataset.load.split(':'); hangar.load(k === 'preset' ? presets[+i] : mine[+i]); buildStats.setBase(k === 'preset' ? presets[+i].name : 'saved'); audio.play('load'); m.close(); analytics.capture('plane_loaded', { source: k, plane: k === 'preset' ? presets[+i].name : 'custom' }); }));
-  el.querySelectorAll('[data-delp]').forEach((b) => b.addEventListener('click', () => { mine.splice(+b.dataset.delp, 1); LS.set('designs', mine); storeThumb(null, null, mine.map(designKey)); m.close(); planesModal(); }));
-  el.querySelector('[data-new]').addEventListener('click', () => { hangar.load({ name: 'My Vehicle', parts: [] }); analytics.capture('plane_loaded', { source: 'blank' }); activeCat = 'fuselage'; buildPalette(); m.close(); ui.hint('Pick a body to start'); });
-  el.querySelector('[data-save]').addEventListener('click', () => { saveCurrent(); m.close(); });
-  el.querySelector('#copy-code').addEventListener('click', () => { const t = el.querySelector('#share-code'); t.select(); navigator.clipboard?.writeText(t.value).then(() => ui.hint('Copied!'), () => document.execCommand('copy')); });
-  let previewT; // a look at a pasted vehicle before loading it
-  el.querySelector('#import-code').addEventListener('input', (e) => {
-    clearTimeout(previewT); previewT = setTimeout(() => {
-      const box = el.querySelector('#import-preview'); let d = null;
-      try { d = e.target.value.trim() ? decodeDesign(e.target.value) : null; } catch { /* not a code (yet) */ }
-      box.hidden = !d?.parts.length; if (box.hidden) return;
-      box.innerHTML = `<div class="pc-pic"></div><div><b>${esc(d.name)}</b><small>${d.parts.length} parts · ${fmt(analyze(d).mass)} kg</small></div>`;
-      const pic = box.firstChild; renderThumb(d, { alive: () => pic.isConnected }).then((url) => url && showPic(pic, url));
-    }, 250);
-  });
-  el.querySelector('#import-btn').addEventListener('click', () => { try { hangar.load(decodeDesign(el.querySelector('#import-code').value)); audio.play('load'); m.close(); ui.hint('Imported!'); buildStats.setBase('import'); analytics.capture('plane_loaded', { source: 'import' }); } catch (e) { ui.hint('That code didn’t work'); } });
-  // pictures: stock ones from assets/thumbs/ (drawn live if a vehicle changed since they were made), saved ones from
-  // localStorage (drawn now if missing). Placeholders shimmer until then; drawing stops when the menu closes.
-  const alive = () => el.isConnected, saved = savedThumbs(), keep = mine.map(designKey);
-  stockThumbs().then((ix) => presets.forEach((d, i) => {
-    const pic = el.querySelector(`[data-pic="preset:${i}"]`), key = designKey(d), slug = presetSlug(d.name);
-    if (ix?.[slug] === key) showPic(pic, `assets/thumbs/${slug}.webp`, () => livePreset(d, key, pic, alive));
-    else livePreset(d, key, pic, alive);
-  }));
-  mine.forEach((d, i) => {
-    const pic = el.querySelector(`[data-pic="mine:${i}"]`), key = keep[i];
-    if (saved[key]) showPic(pic, saved[key]);
-    else renderThumb(d, { alive }).then((url) => { if (!url) return; storeThumb(key, url, LS.get('designs', []).map(designKey)); showPic(pic, url); });
-  });
-}
-const livePictures = new Map(); // stock vehicles whose pre-made picture is out of date: drawn once a session
-function livePreset(d, key, pic, alive) {
-  if (livePictures.has(key)) { showPic(pic, livePictures.get(key)); return; }
-  renderThumb(d, { size: STOCK_SIZE, quality: 0.88, alive }).then((url) => { if (!url) return; livePictures.set(key, url); showPic(pic, url); });
-}
-function showPic(pic, url, onError) {
-  if (!pic?.isConnected) return;
-  const img = new Image(); img.alt = ''; img.decoding = 'async';
-  img.onload = () => pic.classList.add('ready');
-  img.onerror = () => { img.remove(); onError?.(); };
-  img.src = url; pic.replaceChildren(img);
-}
-
-function timeLabel(t) { const h = Math.floor(t), mm = Math.round((t - h) * 60); const lab = t < 5 || t > 20.5 ? 'Night' : t < 7.5 ? 'Dawn' : t < 11 ? 'Morning' : t < 15 ? 'Midday' : t < 18 ? 'Afternoon' : 'Sunset'; return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${lab}`; }
-// Moon phase choices for the flight: [id, label, moon age in days (null = today's real phase)]
-const MOONS = [['real', 'Tonight’s real moon', null], ['full', 'Full', 14.77], ['half', 'Half', 7.38], ['crescent', 'Crescent', 3.5], ['new', 'No moon', 0]];
-if (LOCATIONS[flightCfg.location]?.hidden || !LOCATIONS[flightCfg.location]) flightCfg.location = 'islands'; // hidden/removed places move to Bora Bora
-// the ground start's name in the flight setup: where this vehicle will really start (see buildFlight)
-function groundStartLabel(s, loc) { return s.vertical ? 'On the launch pad' : s.heli && LOCATIONS[loc]?.city?.helipads?.some((h) => h.start) ? 'On the rooftop helipad' : 'On the runway'; }
-function boatChips() {
-  const cur = BOAT_STARTS.includes(flightCfg.boatStart) ? flightCfg.boatStart : 'marina';
-  const chip = (id, label, extra = '') => `<button data-bs="${id}" class="${cur === id ? 'on' : ''}"${extra}>${label}</button>`;
-  return chip('marina', 'At the marina') + chip('waterpark', 'At the water park', ` data-wpark${LOCATIONS[flightCfg.location]?.waterPark ? '' : ' hidden'}`) + chip('water', 'Out on the water') + chip('runway', 'On the runway');
-}
-// cars' and bikes' start choices (data-ls: flightCfg.landStart): the stunt park (the default), a street, the runway, and
-// the canyon jump where there is one (shown for the picked location)
-function landChips(amphib = false) {
-  const cur = LAND_STARTS.includes(flightCfg.landStart) || flightCfg.landStart === 'runway' || (amphib && AFLOAT_STARTS.includes(flightCfg.landStart)) ? flightCfg.landStart : 'park';
-  const chip = (id, label, extra = '') => `<button data-ls="${id}" class="${cur === id ? 'on' : ''}"${extra}>${label}</button>`;
-  return chip('park', 'At the stunt park') + chip('road', 'On the road') + chip('runway', 'On the runway') + chip('evel', 'Daredevil canyon jump', ` data-evel${LOCATIONS[flightCfg.location]?.stunts?.evel ? '' : ' hidden'}`)
-    + (amphib ? chip('marina', 'At the marina') + chip('water', 'Out on the water') : '');
-}
-function flightModal() {
-  const s = analyze(hangar.design), kind = vehicleKind(s), W = words(kind);
-  const m = ui.modal(`
-    <h2>${W.ready}: ${hangar.design.name}</h2>
-    <label class="lbl">Location</label>
-    <div class="choice-row">${Object.values(LOCATIONS).filter((l) => !l.hidden).map((l) => `<button class="loc-card ${l.id}${flightCfg.location === l.id ? ' on' : ''}" data-loc="${l.id}"><span class="loc-online" data-online="${l.id}"></span><b>${l.name}</b><small>${l.desc}</small></button>`).join('')}</div>
-    <div class="mp-online">
-      <div class="mp-head"><b>${W.verb[0].toUpperCase() + W.verb.slice(1)} together</b><div class="chips"><button data-on="1" class="${flightCfg.online !== false ? 'on' : ''}">With others</button><button data-on="0" class="${flightCfg.online === false ? 'on' : ''}">Alone</button></div>
-        <label class="mp-name">Your name <input id="mp-name" maxlength="16" autocomplete="off" spellcheck="false" value="${esc(net.name)}"></label></div>
-      <div id="mp-list"></div>
-    </div>
-    <label class="lbl">Time of day <span id="tlab">${timeLabel(flightCfg.time)}</span></label>
-    <input type="range" min="0" max="24" step="0.25" value="${flightCfg.time}" id="time" class="time-slider">
-    <label class="lbl">Moon</label>
-    <div class="chips">${MOONS.map(([k, n]) => `<button data-moon="${k}" class="${(flightCfg.moon || 'real') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <label class="lbl">Weather</label>
-    <div class="chips">${Object.entries(WEATHER).map(([k, w]) => `<button data-w="${k}" class="${flightCfg.weather === k ? 'on' : ''}">${w.name}</button>`).join('')}</div>
-    <label class="lbl">${modeChoice(kind, REALISM.pilot).label}</label>
-    <div class="choice-row" id="mode-row">${Object.values(REALISM).map((r) => { const c = modeChoice(kind, r); return `<button class="opt-card${flightCfg.realism === r.id ? ' on' : ''}" data-r="${r.id}"><b>${c.name}</b><small>${c.desc}</small></button>`; }).join('')}</div>
-    <label class="lbl">Mode</label>
-    <div class="choice-row">${Object.entries(MODES).map(([k, mo]) => `<button class="opt-card${flightCfg.mode === k ? ' on' : ''}" data-m="${k}"><b>${k === 'free' && isLand(kind) ? 'Free Drive' : mo.name}</b><small>${mo.desc}</small></button>`).join('')}</div>
-    <label class="lbl">Start</label>
-    <div class="start-row"><div class="chips">${s.car && !s.heli ? landChips(!!s.boat) : s.boat ? boatChips() : `<button data-s="runway" class="${flightCfg.start === 'runway' ? 'on' : ''}">${groundStartLabel(s, flightCfg.location)}</button><button data-s="air" class="${flightCfg.start === 'air' ? 'on' : ''}">In the air</button>${s.floats ? `<button data-s="water" class="${flightCfg.start === 'water' ? 'on' : ''}">On the water</button>` : ''}`}</div>
-    <div class="start-go"><button data-close>Back</button><button class="primary big" id="go">${W.go} ▶</button></div></div>`, 'wide');
-  const el = m.el;
-  const pick = (attr, key) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { flightCfg[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); audio.play('click'); }));
-  el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const e = el.querySelector('[data-evel]'); if (e) e.hidden = !LOCATIONS[b.dataset.loc]?.stunts?.evel; const p = el.querySelector('[data-wpark]'); if (p) p.hidden = !LOCATIONS[b.dataset.loc]?.waterPark; })); // the canyon jump and the water park: only where there is one
-  pick('loc', 'location'); pick('w', 'weather'); pick('r', 'realism'); pick('m', 'mode'); pick('s', 'start'); pick('ls', 'landStart'); pick('bs', 'boatStart'); pick('moon', 'moon');
-  el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const r = el.querySelector('[data-s="runway"]'); if (r) r.textContent = groundStartLabel(s, flightCfg.location); })); // (a helicopter in New York: the rooftop helipad)
-  el.querySelector('#time').addEventListener('input', (e) => { flightCfg.time = +e.target.value; el.querySelector('#tlab').textContent = timeLabel(flightCfg.time); });
-  // ----- online sessions: everyone at a location flies together unless they pick "Alone" -----
-  const list = el.querySelector('#mp-list');
-  const renderOnline = () => {
-    if (!list.isConnected) return;
-    const on = flightCfg.online !== false, loc = flightCfg.location;
-    el.querySelector('.mp-online').classList.toggle('off', !on);
-    for (const b of el.querySelectorAll('[data-online]')) {
-      const n = net.sessionsAt(b.dataset.online).reduce((a, r) => a + Math.max(0, r.count), 0);
-      b.textContent = on && n ? `👥 ${n} flying` : ''; b.hidden = !(on && n);
-    }
-    if (!on) { list.innerHTML = `<p class="mp-note">You’ll ${W.verb} on your own. Nobody else will see your vehicle.</p>`; return; }
-    const rows = net.sessionsAt(loc).filter((r) => r.count > 0);
-    const target = rows.find((r) => r.count < r.max);
-    const sess = rows.map((r) => `<div class="mp-row${r === target ? ' target' : ''}"><div><b>Session ${r.n}</b> · ${r.count} pilot${r.count === 1 ? '' : 's'}: ${r.names.slice(0, 4).map(esc).join(', ')}${r.names.length > 4 ? '…' : ''}
-        <small>${esc(WEATHER[r.cfg.weather]?.name || '')}${Number.isFinite(r.cfg.time) ? ` · ${timeLabel(r.cfg.time)}` : ''}</small></div>
-        <button data-join="${r.n}" ${r.count >= r.max ? 'disabled' : ''}>${r.count >= r.max ? 'Full' : 'Join'}</button></div>`).join('');
-    const status = net.scanning && !rows.length ? 'Looking for other pilots…'
-      : net.scanError ? `Couldn’t check who’s online. ${W.go} will try again, or ${W.verb} alone if there’s no internet.`
-      : target ? `${W.go} joins <b>Session ${target.n}</b> (it keeps its own time of day and weather).`
-      : `Nobody’s here at ${esc(LOCATIONS[loc].name)} yet. ${W.go} starts a session, and anyone who comes here joins you.`;
-    list.innerHTML = `${sess}<p class="mp-note">${status}</p>${rows.length ? `<button class="mp-new" data-newsess>+ Start a new session with my time and weather</button>` : ''}`;
-    list.querySelectorAll('[data-join]').forEach((b) => b.addEventListener('click', () => fly({ join: +b.dataset.join })));
-    list.querySelector('[data-newsess]')?.addEventListener('click', () => fly({ host: true }));
-  };
-  const scan = () => { if (flightCfg.online !== false && !net.scanning) net.scan(Object.keys(LOCATIONS), renderOnline); renderOnline(); };
-  el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', renderOnline));
-  el.querySelectorAll('[data-on]').forEach((b) => b.addEventListener('click', () => { flightCfg.online = b.dataset.on === '1'; el.querySelectorAll('[data-on]').forEach((x) => x.classList.toggle('on', x === b)); audio.play('click'); scan(); }));
-  el.querySelector('#mp-name').addEventListener('input', (e) => net.setName(e.target.value));
-  const rescan = setInterval(() => { if (!list.isConnected) { clearInterval(rescan); return; } scan(); }, 15000);
-  scan();
-  const fly = async (choice) => {
-    LS.set('flight', flightCfg); m.close(); clearInterval(rescan);
-    if (!choice) { startFlight(); return; }
-    const load = $('#loading'), txt = load.querySelector('p'); load.classList.add('show'); txt.textContent = 'Finding other pilots…';
-    let o = null, err = null;
-    try { o = await net.connect(flightCfg, choice); } catch (e) { console.warn(e); err = e; net.leave(); }
-    txt.textContent = 'Generating world…';
-    startFlight(o || {});
-    if (err) setTimeout(() => hud.toast(choice.auto ? `Couldn’t go online, so you’re ${W.ing} alone.` : `${err.message} ${W.ing[0].toUpperCase() + W.ing.slice(1)} alone.`, 'bad'), 1500);
-  };
-  el.querySelector('#go').addEventListener('click', () => fly(flightCfg.online !== false ? { auto: true } : null));
-}
-
-function buildInfo() {
-  const when = BUILT ? new Date(BUILT).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'local dev build';
-  return `Skywright ${VERSION} · build ${COMMIT} · ${when}`;
-}
-// ---------- updates ----------
-// The deployed src/version.js is the source of truth: poll it (a ~200-byte no-store fetch) and when its COMMIT differs
-// from the one we're running, wipe the offline cache and reload. Relying on the browser's service-worker update alone
-// was unreliable: it only checks on load / every 10 min / on refocus, and its all-or-nothing precache can fail on flaky wifi.
-let updatePending = false, lastInput = 0, settingsRestart = false; // (settingsRestart: Smooth edges or Background threads changed in flight: reload when it ends)
-// Smooth edges (the canvas's MSAA) and Background threads (the stream pool) are fixed for the session: a change reloads,
-// at once in the hangar, when the flight ends from the pause menu
-const restartWanted = () => (settings.smoothEdges !== false) !== (MSAA ?? settings.smoothEdges !== false) || poolSize(settings.threads) !== POOL;
-function restartForSettings(what) {
-  settingsRestart = restartWanted(); if (!settingsRestart) return;
-  if (state === 'hangar') { ui.hint(`Restarting to change ${what}…`); setTimeout(() => location.reload(), 800); } else ui.hint(`${what[0].toUpperCase() + what.slice(1)} changes when this flight ends`);
-}
-for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, () => { lastInput = performance.now(); }, { capture: true, passive: true });
-async function liveCommit() {
-  const txt = await (await fetch(`src/version.js?t=${Date.now()}`, { cache: 'no-store' })).text();
-  return (txt.match(/COMMIT = '([^']+)'/) || [])[1] || null;
-}
-async function reloadFresh() {
-  if (window.caches) for (const k of await caches.keys()) await caches.delete(k); // scripts then come from the network
-  location.reload();
-}
-// Called when the hangar is idle: no modal open and no touches for a few seconds, so nobody gets yanked mid-drag.
-function applyUpdateWhenIdle() {
-  if (state !== 'hangar') { updatePending = true; return; } // flights reload when they end
-  const busy = $('#modal-root').style.display === 'block' || performance.now() - lastInput < 4000 || hangar.placing || net.active; // don't drop a multiplayer room either
-  if (busy) { setTimeout(applyUpdateWhenIdle, 2000); return; }
-  if (isoOnly) { setTimeout(() => location.reload(), 300); return; } // (only for cross-origin isolation: the same version, the caches kept)
-  ui.hint('Updating to the latest version…'); setTimeout(reloadFresh, 800);
-}
-// Not cross-origin isolated, but the service worker now in control would make it so (an update's new sw.js took over
-// after this page had loaded, as on the tablet the first time: the update's reload came before it did): reloaded at
-// the same moments as an update, keeping the caches (index.html; #404)
-let isoOnly = false, isoAsked = false;
-async function isoCheck() {
-  if (globalThis.crossOriginIsolated || isoAsked || !navigator.serviceWorker?.controller) return;
-  const r = await fetch('sw.js?iso', { cache: 'no-store' }).catch(() => null); // (answered by the service worker: its headers say whether it isolates)
-  if (!r?.headers.get('cross-origin-embedder-policy') || globalThis.crossOriginIsolated || isoAsked) return;
-  isoAsked = true; if (!updatePending) isoOnly = true; applyUpdateWhenIdle();
-}
-let checking = false;
-async function autoCheckUpdate() {
-  isoCheck();
-  if (checking || COMMIT === 'dev' || document.hidden || !navigator.onLine) return;
-  checking = true;
-  try {
-    const live = await liveCommit();
-    if (!live || live === 'dev' || live === COMMIT) return;
-    // loop guard: if a reload didn't bring in this build (CDN still propagating), try it at most once a minute
-    const tried = JSON.parse(sessionStorage.getItem('skywright.updTried') || 'null');
-    if (tried && tried.live === live && Date.now() - tried.t < 60000) return;
-    sessionStorage.setItem('skywright.updTried', JSON.stringify({ live, t: Date.now() }));
-    isoOnly = false; applyUpdateWhenIdle();
-  } catch { /* offline or server hiccup: next poll */ } finally { checking = false; }
-}
-// Settings button: same check, with feedback, and it reloads even on a dev build.
-async function updateNow(status) {
-  status.textContent = 'Checking…';
-  try {
-    const live = await liveCommit();
-    if (live && live === COMMIT && COMMIT !== 'dev') { status.textContent = 'You have the latest version ✓'; return; }
-    status.textContent = live && live !== 'dev' ? `Updating to build ${live}…` : 'Reloading…';
-    setTimeout(reloadFresh, 400);
-  } catch (e) { status.textContent = 'Couldn’t reach the server. Are you online?'; }
-}
-// ---------- what's new ----------
-// After an update brings in a higher VERSION, list what changed since the version this player last saw.
-function whatsNewModal(entries, title = 'What’s new ✨') {
-  const MAX = 10, shown = entries.slice(0, MAX);
-  const m = ui.modal(`<h2>${title}</h2>
-    <div class="whats-new">${shown.map((e, i) => `<section${i ? '' : ' class="latest"'}>
-      <h4>Version ${e.v}</h4><ul>${e.items.map((t) => `<li>${t}</li>`).join('')}</ul></section>`).join('')}
-    ${entries.length > MAX ? `<p class="more">…and ${entries.length - MAX} more updates before that.</p>` : ''}</div>
-    <div class="modal-foot"><button data-close class="primary">Let’s fly!</button></div>`);
-  m.el.querySelector('[data-close]').addEventListener('click', () => audio.play('click'));
-}
-function maybeShowWhatsNew() {
-  // 1.11.0 is the last release before this popup existed, so a player with saved stuff but no record has seen at least that.
-  // A brand-new player starts at the current version with no popup.
-  const LEGACY_SEEN = '1.11.0';
-  let seen = LS.get('seenVersion', null) || (returningPlayer ? LEGACY_SEEN : VERSION);
-  // One-time repair: 1.13–1.17 showed pre-popup players only the newest release, so they never heard about
-  // helicopters (1.12). Rewind them once so they get the full list.
-  if (!LS.get('seenRepair1', false)) { if (newer(seen, LEGACY_SEEN) && !newer(seen, '1.17.0')) seen = LEGACY_SEEN; LS.set('seenRepair1', true); }
-  LS.set('seenVersion', VERSION);
-  if (!newer(VERSION, seen)) return;
-  const entries = changesSince(seen, VERSION);
-  if (!entries.length) return;
-  // let the splash fade first, and don't cover another modal or a flight
-  setTimeout(() => { if (state === 'hangar' && $('#modal-root').style.display !== 'block') whatsNewModal(entries); }, 1200);
-}
-function settingsModal(onClose = null) {
-  const m = ui.modal(`
-    <h2>Settings</h2>
-    <label class="lbl">Graphics</label><div class="chips">${['auto', 'low', 'medium', 'high', 'ultra'].map((q) => `<button data-q="${q}" class="${settings.quality === q ? 'on' : ''}">${q === 'auto' ? 'Auto (recommended)' : q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Auto picks ${autoTier[0].toUpperCase() + autoTier.slice(1)} on this device, by how your last flights ran. Ultra adds far-reaching shadows, sun shafts and sharper edges: for desktop graphics cards. A new tier applies fully from the next flight.</p>
-    <label class="check"><input type="checkbox" id="fps" ${settings.showFps ? 'checked' : ''}> Show frame rate</label>
-    <label class="check"><input type="checkbox" id="aa" ${settings.smoothEdges !== false ? 'checked' : ''}> Smooth edges (turning it off can make a tablet faster; the game restarts to change it)</label>
-    <label class="check"><input type="checkbox" id="farcity" ${settings.farCity !== false ? 'checked' : ''}> Whole city and forests to the horizon (simple far buildings and treetops; turning it off can make a tablet faster)</label>
-    <label class="lbl">Resolution</label><div class="chips">${[['auto', 'Auto'], ['0.5', '50%'], ['0.75', '75%'], ['1', '100%'], ['full', 'Full']].map(([v, n]) => `<button data-res="${v}" class="${String(settings.resolution) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Auto makes the picture sharper or softer to keep the game smooth. The others stay put (Full: every pixel of this screen, ${Math.round(screen.width * (window.devicePixelRatio || 1))}×${Math.round(screen.height * (window.devicePixelRatio || 1))}).</p>
-    <label class="lbl">Rock relief</label><div class="chips">${[['auto', 'Auto'], ['0', 'Off'], ['1', 'Simple'], ['2', 'Full']].map(([v, n]) => `<button data-rr="${v}" class="${String(settings.rockRelief) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Ledges and cracks on the cliffs that catch the sun (the Grand Canyon, Lauterbrunnen). Simple is cheaper; Off is fastest. Auto: Simple at Low, Full above.</p>
-    <label class="lbl">Cliff detail</label><div class="chips">${[['auto', 'Auto'], ['0', 'Off'], ['1', 'Low'], ['2', 'Full']].map(([v, n]) => `<button data-cd="${v}" class="${String(settings.cliffDetail) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Real sheer walls and ledges from survey data, near the plane (the Grand Canyon). Low reaches less far and uses fewer triangles; Off is fastest. Auto: Low at Low, Full above. Changes on the next flight.</p>
-    <label class="lbl">Frame pacing</label><div class="chips">${[['auto', 'Auto'], ['off', 'Off'], ['steady', 'Steady 30']].map(([v, n]) => `<button data-pace="${v}" class="${(settings.pacing === 'smooth' ? 'off' : settings.pacing) === v ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">When the graphics chip is the limit. Off: a new frame as often as possible, with at most 2 waiting for the chip. Steady 30: at most 30 frames a second, evenly spaced. Auto: Steady 30 on phones and tablets, Off elsewhere.</p>
-    <label class="lbl">Background threads</label><div class="chips">${['auto', '1', '2', '4'].map((t) => `<button data-th="${t}" class="${String(settings.threads) === t ? 'on' : ''}">${t === 'auto' ? `Auto (${AUTO_POOL})` : t}</button>`).join('')}</div>
-    <p class="version" style="margin:6px 0 4px;text-align:left">Helpers that build the world around you while you fly. Fewer can make a tablet smoother; places fill in a little slower. The game restarts to change it.</p>
-    <label class="lbl">Units</label><div class="chips"><button data-u="imperial" class="${settings.units === 'imperial' ? 'on' : ''}">Knots &amp; feet</button><button data-u="metric" class="${settings.units === 'metric' ? 'on' : ''}">km/h &amp; metres</button></div>
-    <label class="lbl">Touch steering</label><div class="chips"><button data-cm="stick" class="${settings.controlMode === 'stick' ? 'on' : ''}">On-screen stick</button><button data-cm="tilt" class="${settings.controlMode === 'tilt' ? 'on' : ''}">Tilt the tablet</button></div>
-    <label class="lbl">On-screen controls</label><div class="chips">${['auto', 'on', 'off'].map((t) => `<button data-t="${t}" class="${settings.touch === t ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
-    <label class="check"><input type="checkbox" id="inv" ${settings.invert ? 'checked' : ''}> Invert pitch (push stick forward / up-arrow to climb)</label>
-    <label class="lbl">Sound</label>
-    <label class="check"><input type="checkbox" id="callouts" ${settings.callouts ? 'checked' : ''}> Voice callouts (altitude on landing, stall, pull up)</label>
-    <div class="mixer">${[['master', 'Volume'], ['engines', 'Engines'], ['world', 'Wind & world'], ['fx', 'Effects'], ['music', 'Music']].map(([k, n]) =>
-      `<label>${n}</label><input type="range" min="0" max="1" step="0.02" value="${settings.mix[k]}" data-mix="${k}"><b data-mixv="${k}">${Math.round(settings.mix[k] * 100)}</b>`).join('')}</div>
-    <label class="lbl">Privacy</label>
-    <label class="check"><input type="checkbox" id="stats" ${settings.analytics !== false ? 'checked' : ''}> Share anonymous usage stats (which vehicles and places get used, frame rate, errors). No names or locations.</label>
-    <details class="dev"><summary class="lbl">Developer</summary>
-      <div class="update-row"><button id="gfxdiag"${state === 'hangar' ? '' : ' disabled'}>Renderer diagnostics (about ${GFX_DIAG_MIN} minutes)</button><span class="version" style="text-align:left">For the developers (#642): holds a plane over New York at each quality in turn (the game restarts between them), times the view, and some features by themselves, then shows the numbers and sends them. Your settings are put back after.${state === 'hangar' ? '' : ' From the hangar only.'}</span></div>
-    </details>
-    <p class="version">${buildInfo()} · device ${analytics.id}</p>
-    <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
-    ${/Android/.test(navigator.userAgent) && !/SkywrightApp\//.test(navigator.userAgent) ? '<p class="version" style="text-align:left"><a href="https://github.com/anielsud/skywright/releases/download/android/Skywright.apk">Get the Skywright app for Android</a> (full screen, works offline, updates itself)</p>' : ''}
-    <div class="modal-foot"><button data-close class="primary">Done</button></div>`, '', onClose);
-  const el = m.el;
-  const pick = (attr, key, after) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { settings[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); LS.set('settings', settings); analytics.capture('setting_changed', { setting: key, value: settings[key] }); after?.(); }));
-  pick('q', 'quality', () => { perf.scale = 1; perf.level = 0; applyQuality(); });
-  el.querySelector('#upd').addEventListener('click', () => updateNow(el.querySelector('#upd-status')));
-  el.querySelector('#wn').addEventListener('click', () => whatsNewModal(CHANGELOG, 'What’s new'));
-  el.querySelector('#fps').addEventListener('change', (e) => { settings.showFps = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'showFps', value: settings.showFps }); });
-  el.querySelector('#farcity').addEventListener('change', (e) => { settings.farCity = FAR_ON.on = CANOPY_ON.on = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'farCity', value: settings.farCity }); });
-  el.querySelector('#aa').addEventListener('change', (e) => { settings.smoothEdges = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'smoothEdges', value: settings.smoothEdges });
-    applyQuality(); restartForSettings('smooth edges'); });
-  pick('th', 'threads', () => restartForSettings('background threads'));
-  el.querySelector('#gfxdiag')?.addEventListener('click', () => { if (state !== 'hangar') return; m.close(); import('./gfxCompare.js').then((x) => x.begin(compareApi())).catch((e) => ui.hint('Renderer diagnostics: ' + e.message)); }); /* (#642 G1: src/gfxDiag.js, through gfxCompare.js's run) */
-  pick('res', 'resolution', () => { perf.scale = 1; applyQuality(); });
-  pick('pace', 'pacing', () => { pacer.mode = paceMode(); });
-  pick('rr', 'rockRelief', () => { ROCK_RELIEF.level = settings.rockRelief; // (the ground's materials re-made with the new level now: their programs compile once, here in the menu)
-    const ms = new Set(); F?.scene.traverse((o) => { if (o.material) for (const x of [].concat(o.material)) if (x.userData?.rockRelief) ms.add(x); });
-    for (const x of ms) setRockRelief([x], reliefLevel('TERRAIN_LEAN' in x.defines)); });
-  pick('cd', 'cliffDetail', () => { CLIFF.level = settings.cliffDetail; }); // (a World's layout reads it when it's made: the next flight's, worldKey)
-  el.querySelector('#stats').addEventListener('change', (e) => { settings.analytics = e.target.checked; LS.set('settings', settings); analytics.setEnabled(settings.analytics); });
-  pick('u', 'units', renderInspector); pick('cm', 'controlMode', () => controls.setMode(settings.controlMode)); pick('t', 'touch');
-  el.querySelector('#inv').addEventListener('change', (e) => { settings.invert = e.target.checked; controls.invert = settings.invert; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'invert', value: settings.invert }); });
-  el.querySelector('#callouts').addEventListener('change', (e) => { settings.callouts = audio.callouts = e.target.checked; LS.set('settings', settings); analytics.capture('setting_changed', { setting: 'callouts', value: settings.callouts }); });
-  el.querySelectorAll('[data-mix]').forEach((r) => r.addEventListener('input', () => {
-    const k = r.dataset.mix; settings.mix[k] = +r.value; el.querySelector(`[data-mixv="${k}"]`).textContent = Math.round(r.value * 100);
-    audio.setMix(settings.mix); LS.set('settings', settings);
-  }));
-}
-function helpModal(onClose = null) {
-  ui.modal(`<h2>How to play</h2>
-  <div class="help">
-  <h4>Build</h4><p>Pick a part on the left, then tap your vehicle where it should attach. With <b>Mirror</b> on, side parts are added in pairs. Tap a part to move, rotate, paint or remove it. The yellow dot is the centre of mass, the blue dot is the centre of lift: for a stable plane keep the yellow dot slightly <b>in front of</b> the blue one. The <b>Dots</b> button at the bottom hides or shows them; <b>Reset view</b> puts the camera back.</p>
-${isLand(vehicleKind(analyze(hangar.design))) ? `<h4>Drive — keyboard</h4>
-  <table><tr><td>W / ↑</td><td>Gas</td></tr><tr><td>S / ↓</td><td>Brake (keep holding to reverse)</td></tr><tr><td>A D / ← →</td><td>Steer (a bike leans into the turn)</td></tr><tr><td>Space</td><td>Handbrake (in Racer: steer + handbrake to drift!)</td></tr><tr><td>C</td><td>Change camera</td></tr><tr><td>Esc / P</td><td>Pause</td></tr></table>
-  <h4>Drive — tablet</h4><p>The GAS and BRAKE pedals, and the stick steers. Or switch on <b>Tilt the tablet</b> in Settings and steer by tilting.</p>
-  <h4>Driving modes</h4><p><b>Easy</b>: sharp steering and sticky tyres, it can’t roll over. <b>Racer</b>: race tyres, traction control and ABS, and the handbrake drifts. <b>Pro</b>: no help at all, real tyre grip, and you can roll it! On a bike, Easy and Racer do the balancing and the wheelies for you.</p>` : ''}
-  <h4>Fly — keyboard</h4>
-  <table><tr><td>↑ ↓ / W S</td><td>Pitch (↓ pulls the nose up)</td></tr><tr><td>← → / A D</td><td>Roll</td></tr><tr><td>Q E</td><td>Rudder / steer on the ground</td></tr>
-  <tr><td>Shift / Ctrl, R / F, 1–0</td><td>Throttle</td></tr><tr><td>B</td><td>Brakes</td></tr><tr><td>G</td><td>Gear up/down</td></tr><tr><td>V</td><td>Flaps</td></tr><tr><td>Space</td><td>Airshow smoke</td></tr><tr><td>C</td><td>Change camera</td></tr><tr><td>H</td><td>Hide HUD (photo mode)</td></tr><tr><td>Esc / P</td><td>Pause</td></tr></table>
-  <p><b>Cars:</b> W / ↑ gas, S / ↓ brake (keep holding to reverse), A D steer, Space handbrake. On a tablet: the GAS and BRAKE pedals, and the stick steers.<br><b>Rockets:</b> the stick points the nose left, right, up or down on the screen; Q E (or the slider) roll.</p>
-  <h4>Fly — tablet</h4><p>Left thumb: throttle lever and rudder slider. Right thumb: the stick (pull down to climb). Or switch on <b>Tilt the tablet</b> in Settings. Drag the sky to look around; pinch to zoom.</p>
-  <h4>Gamepad</h4><p>Left stick flies, right stick X is rudder, triggers set throttle, A brakes, B gear, X flaps, Y camera, LB smoke.</p>
-  <h4>Tips</h4><p>Take off around the stall speed shown in the hangar. In Simulator mode, land gently (under ~3 m/s sink) or your gear will snap! Sailplanes can ride rising air under cumulus clouds and along sunny ridges.</p>
-  <h4>Credits</h4><p>Voice callouts use the open-source Piper voice "joe". Engines, wind, tyres, weather, nature and crash sounds are real recordings from <a href="https://freesound.org" target="_blank" rel="noopener">Freesound</a>: <a href="assets/sfx/CREDITS.md" target="_blank" rel="noopener">sound credits</a>. Music: “Easy Lemon”, “Floating Cities” and “Heroic Age” by Kevin MacLeod (incompetech.com), licensed under <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Walking and running are motion capture from the <a href="http://mocap.cs.cmu.edu" target="_blank" rel="noopener">CMU Graphics Lab Motion Capture Database</a> (created with funding from NSF EIA-0196217).</p>
-  <p>Crew helmets: “space helmet” by J4747 and “Fox X Supreme Helmet” by Muhammad Seno Aji (Sketchfab, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>); “Motorcycle helmet - racing helmet” by ramyouny (Sketchfab). Simplified and recoloured.</p>
-  <p>Jungfrau Region and Bora Bora: satellite imagery <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016, CC BY 4.0); elevation from Terrain Tiles on AWS; Bora Bora's lagoon depths are estimated from the imagery; map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).</p>
-  <p>Grand Canyon: aerial imagery from the USDA National Agriculture Imagery Program (NAIP) via the USGS <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">National Map</a> (public domain), and Sentinel-2 cloudless 2016 by EOX (CC BY 4.0) farther out; elevation from Terrain Tiles on AWS (USGS 3DEP); map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL).</p>
-  <p>Earth from space: NASA Visible Earth (<a href="https://visibleearth.nasa.gov" target="_blank" rel="noopener">Blue Marble Next Generation and Earth at Night</a>, public domain).</p>
-  <p>New York City: aerial imagery from the USGS National Map (NAIP, public domain) and Sentinel-2 cloudless 2016 by EOX (CC BY 4.0); building footprints and heights from <a href="https://opendata.cityofnewyork.us/" target="_blank" rel="noopener">NYC Open Data</a> (NYC OTI Building Footprints); elevation from Terrain Tiles on AWS; map data and building parts © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL). The Statue of Liberty: <a href="https://sketchfab.com/3d-models/statue-of-liberty-a66ff5ea231f42e8839d68116dbfec8c" target="_blank" rel="noopener">photogrammetry scan</a> by TT3D (CC BY 4.0), cropped, recoloured and simplified.</p>
-  <p>Road traffic and airport vehicles: <a href="https://sketchfab.com/3d-models/20f9af9b8a404d5cb022ac6fe87f21f5" target="_blank" rel="noopener">Generic passenger car pack</a> and <a href="https://sketchfab.com/3d-models/8ff2a13f30914932a70c7950cfa58465" target="_blank" rel="noopener">Generic civil service vehicles pack</a> by comrade1280, <a href="https://sketchfab.com/3d-models/443da3cd0f4547c980e52168bfbe7b76" target="_blank" rel="noopener">Fuel Truck</a> by abdullahjavedyo90 <a href="https://sketchfab.com/3d-models/7ae8444bb5044376a04ee7bb0664ff39" target="_blank" rel="noopener">Airport baggage cart</a> and <a href="https://sketchfab.com/3d-models/aircraft-tractor-lowpoly-model-2e9a078c365243c888f4c70f85be7b85" target="_blank" rel="noopener">Aircraft tractor</a> by propmaker1 (all CC BY 4.0), repainted and simplified.</p>
-  <p>Every real place carries on past its baked data with elevation tiles (Terrain Tiles on AWS) and <a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2016</a> imagery by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016, CC BY 4.0), streamed while flying.</p>
-  </div><div class="modal-foot"><button data-close class="primary">Got it</button></div>`, 'wide', onClose);
-}
+// the hangar screen (page/hangarPage.js); the functions further down it is given are wrapped, as they don't exist yet
+const page = hangarPage({ hangar, LS, settings, isTouch, audio, analytics, presets, thumbs: () => thumbs, state: () => state,
+  flightModal: () => flightModal(), settingsModal: () => settingsModal(), helpModal: () => helpModal(), openTunnel: () => openTunnel() });
+const { buildPalette, renderInspector, buildStats, planeLabel, planeKind } = page;
 
 // ---------- flight ----------
 let state = 'hangar';
 let F = null; // current flight
 const flightUI = $('#flight-ui');
 const hud = new HUD($('#hud'));
-hud.onMessage = (k, t) => bbox.log(k, t);
-const gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in the cockpit view (gvision.js)
-const controls = new Controls($('#touch-root'), (a) => onAction(a));
+hud.onMessage = (k, t) => logbook.log(k, t);
+const gsight = new GSight(), gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in the cockpit view (sightK.js; drawn: gvision.js)
+let readouts = null; // (kern/readouts.h: made once the link is open)
+const controls = new Controls($('#touch-root'), (a) => onAction(a), { wake: () => audio.init() });
+const ctl = new ControlsK(); // (the game's side of them)
+// the door to the game, and the controls behind it (once the render core's memory is there: its module lives in it)
+async function openLink() { await link.open(); ctl.open(); logbook.open(); sounds.open(link.way); audio.attach(link); controls.ready(); readouts = new ReadoutsK(); }
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
-const rig = new CameraRig(flightCam, canvas);
-const net = new Net({ ui, hud, audio, LS, getDesign: () => hangar.design, getCfg: () => flightCfg, addDebris: (f, d) => addDebris(f, d, false) });
+const rig = new CameraRig(flightCam, ctl.look()); controls.view(canvas);
+const net = new Net({ hud, audio: sounds, LS, design: () => encodeDesign(hangar.design), partsOf: (code) => decodeDesign(code).parts.length, placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
+net.game = new PeersK(net, { hud, audio: sounds, addDebris: (f, d) => addDebris(f, d, false) }); // (the other players' vehicles)
 $('#hud').addEventListener('click', (e) => { if (e.target.id === 'h-cam') onAction('camera'); if (e.target.id === 'h-pause') onAction('pause'); if (e.target.id === 'h-bug') onAction('report'); });
 window.addEventListener('keydown', (e) => { if (e.key === 'F8' && F && state === 'flight') { e.preventDefault(); onAction('report'); } });
+
+// the page's other screens (page/*.js)
+const { flightModal } = flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFlight });
+const upd = updates({ hangar, LS, settings, audio, net, MSAA, returningPlayer, state: () => state });
+const { restartWanted, reloadFresh, autoCheckUpdate, maybeShowWhatsNew } = upd;
+const { settingsModal, helpModal } = settingsPage({ hangar, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector,
+  buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
+  autoTier: () => autoTier, state: () => state, flight: () => F, compareApi: () => compareApi() });
+const { grabShot, report, togglePause, restartFlight, showEnd } = endings({ settings, analytics, audio, bbox: logbook, hud, controls, rig, flightCam, renderer, net,
+  qualityTier, state: () => state, flight: () => F, startFlight, endFlight, settingsModal, helpModal });
 
 
 function startFlight(cfgOverride) {
@@ -891,7 +338,7 @@ function buildFlight(cfg, layoutAt = null) {
     // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
     waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
-    onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) audio.play('impact', sp / 40, p.clone()); },
+    onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) sounds.play('impact', sp / 40, p); },
   };
   // where it starts (startChoice.js): the start picked in the flight setup, as this vehicle gets it at this place
   const gearOK = ac.parts.some((p) => p.gear && (!p.gear.float || p.gear.skid)); // skids can sit on a runway
@@ -928,15 +375,15 @@ function buildFlight(cfg, layoutAt = null) {
   if (start === 'air') { // on the extended centreline of whichever runway end has room, high enough to clear the hills ahead
     const sp = planAirStart(world, rwy, st.heli ? 120 : 450);
     ac.spawn(env, new THREE.Vector3(rwy.x + slotX, 0, sp.s * (rwy.len / 2 + 1200 + slot * 40)), sp.heading, { air: true, alt: sp.alt + slot * 30, speed: st.heli ? 0 : vApp * 1.1 });
-    controls.setThrottle(st.heli ? 0.5 : ac.hasEngine ? 0.65 : 0); } // helicopters start hovering
+    ctl.setThrottle(st.heli ? 0.5 : ac.hasEngine ? 0.65 : 0); } // helicopters start hovering
   else if (start === 'approach') {
     const ap = (F_approach = { ...planApproach(world, rwy), x: rwy.x }); F_approach.name = ap.s > 0 ? rwy.name : rwy.back || rwy.name; // a glide path that clears the terrain (real places have mountains off the runway ends)
     ac.spawn(env, new THREE.Vector3(rwy.x, 0, ap.s * (rwy.len / 2 - 380 + ap.dist)), ap.heading, { air: true, alt: ap.alt, speed: st.heli ? 20 : vApp, pitch: -0.02 });
-    ac.gearDown = true; ac.gearT = 1; ac.flaps = 1; controls.setThrottle(st.heli ? 0.45 : 0.55);
-  } else controls.setThrottle(0);
+    ac.gearDown = true; ac.gearT = 1; ac.flaps = 1; ctl.setThrottle(st.heli ? 0.45 : 0.55);
+  } else ctl.setThrottle(0);
   if (start === 'air') { ac.flaps = 0; }
   const touchUI = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
-  const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; controls.setVehicle(...ctlKind); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
+  const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; controls.setVehicle(...ctlKind); ctl.setVehicle(ctlKind[0]); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
   if (st.bike) flightLater(() => ui.hint(touchUI ? 'Bike: GAS to go, BRAKE to stop, stick to lean into turns. Full GAS for a wheelie! Hold SKID and steer to slide the back wheel.' : 'Bike: W go · S brake · A D lean and turn · full W for a wheelie, hard S for a stoppie · Space + steer to skid', 6000), 1500);
   else if (st.boat) flightLater(() => ui.hint(touchUI ? 'Boat: GAS to go, BRAKE to slow down (keep holding it to reverse), stick to steer.' : 'Boat: W go · S slow down, hold to reverse · A D steer', 6000), 1500);
   else if (st.car && !st.heli) flightLater(() => ui.hint((touchUI ? 'Car: GAS to go, BRAKE to stop (keep holding it to reverse), stick to steer' : 'Car: W go · S brake, hold to reverse · A D steer · Space handbrake') + (cfg.realism === 'pilot' ? (touchUI ? ' · HANDBRAKE + steer to drift!' : ' · Space + steer to drift!') : ''), 6000), 1500);
@@ -947,11 +394,11 @@ function buildFlight(cfg, layoutAt = null) {
   else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
   sonic.onBoom = (pos) => {
     const ck = rig.mode === 'cockpit'; // outside, the boom reaches the camera distance/343 s later, from where the shock formed
-    audio.sonicBoom(1.5, pos, ck ? 0 : Math.min(8, flightCam.position.distanceTo(pos) / 343), ck);
+    sounds.boom(1.5, pos, ck);
     hud.center('MACH 1!', 2200); if (!ac.boomed) hud.toast('You broke the sound barrier!', 'good');
     ac.boomed = true; rig.shake(1.4); post.shock(0.45);
   };
-  sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); audio.play('ring'); };
+  sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); sounds.play('ring'); };
   F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, debris: [], paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start };
   F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
   F.reseat = reseat;
@@ -959,16 +406,16 @@ function buildFlight(cfg, layoutAt = null) {
   if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
   applyQuality(); // the tier may have changed since the last flight (post effects, shadow cascades)
   F.callouts = new Callouts(audio, ac, F.kind);
-  F.worldSound = new WorldSound(audio, world, traffic);
   world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
   // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
-  const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach', started: (kinds) => audio.engineStart(kinds) }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
+  const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach' }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
+  F.round = new RoundK(F, rig, gsight);
   F.eng = { get on() { return play.on; }, set on(v) { play.on = v; }, get hold() { return play.hold; } }; for (const [k, of] of [['t', 't'], ['timeScale', 'scale'], ['tOff', 'tOff'], ['turn', 'turn']]) Object.defineProperty(F, k, { get: () => play[of], set(v) { play[of] = v; }, enumerable: true, configurable: true }); Object.defineProperty(F, 'thr', { get: () => play.look().out[5], enumerable: true }); // (the flight's clock and engines: kern/play.h)
-  ac.engineRunning = F.eng.on; audio.engineReset(F.eng.on);
+  ac.engineRunning = F.eng.on; sounds.begin(audio.newFlight(F.eng.on), F.eng.on, world, traffic);
   F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
   net.attach(F);
   rig.fresh(); rig.set('chase'); rig.look.dist = 1;
-  hud.setUnits(settings.units, ac.isCar || ac.isBoat); hud.stallLamp = F.stallWarn; hud.land = isLand(F.kind) || F.kind === 'boat'; hud.show(true); // (the stall horn, buffeting and STALL lamp are for planes)
+  F.landLamps = isLand(F.kind) || F.kind === 'boat'; F.hudMetric = settings.units === 'metric'; hud.show(true); // (no gear or flaps lamps; the HUD's units are those the flight began with)
   flightUI.style.display = ''; $('#hangar-ui').style.display = 'none';
   const showTouch = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
   controls.showTouch(showTouch); controls.enabled = true;
@@ -978,10 +425,10 @@ function buildFlight(cfg, layoutAt = null) {
   audio.music(false);
   state = 'flight';
   F.track = { location: cfg.location, realism: cfg.realism, mode: cfg.mode, start, time_of_day: cfg.time, weather: cfg.weather, online: !!net.active, plane: planeLabel(design), kind: planeKind(st), engine: ac.hasEngine };
-  bbox.reset(); bbox.log('start', `${cfg.location} · ${planeLabel(design)}`);
-  Object.assign(F, { t0: performance.now(), frames: 0, activeT: 0, fpsLow: Infinity, maxLevel: perf.level, playersMax: net.count });
+  F.t0 = performance.now();
   F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; // (where it started, before any step: tools/test padcheck/helipadcheck)
   const dsum = designSummary(design, st, buildStats.base); F.track.design_hash = dsum.design_hash; F.track.base = dsum.base; // flight_end carries these too
+  logbook.flight(F, `${cfg.location} · ${planeLabel(design)}`, perf.level, net.count);
   analytics.capture('flight_start', { ...F.track, isolated: !!globalThis.crossOriginIsolated, design: dsum, build: buildStats.take(), parts: design.parts.length, part_types: [...new Set(design.parts.map((p) => p.id))], quality: settings.quality, touch: showTouch, control_mode: settings.controlMode });
   // The loading screen stays up while the core draws once everything the flight's layers can draw (frameBody's 'paint')
   F.startRec = rec; mark(rec, 'setup');
@@ -1047,103 +494,27 @@ function flightReady(f, frames, loaded) {
     analytics.capture('flight_ready', lastStart);
     { const ms = { load: lastStart.load_ms, world: lastStart.world_ms, setup: lastStart.setup_ms, compile: lastStart.compile_ms, frame: lastStart.first_frame_ms, effects: lastStart.effects_ms, settle: lastStart.settle_ms };
       if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${lastStart.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
-    f.perfRec = newPerfRec(lastStart, 'start');
+    logbook.perfStart(f, lastStart, 'start');
     pacer.flightBegin(); diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z), x: f.ac.x.x, z: f.ac.x.z, paused: !!f.paused })); // (the whole flight's hitches, for flight_end: diag.js)
   } catch (err) { console.warn('flight_ready', err); } // (analytics never breaks a flight)
 }
-// a flight_perf window: frame times, and per frame the CPU (JS) time, the part of it spent drawing, draw calls and
-// triangles (#388: where a device's frame goes). 'start': the first 10 s; 'steady': 10 s once STEADY_AT s in, past
-// the start's one-off building (streaming as you fly stays in)
-const STEADY_AT = 60;
-const newPerfRec = (rec, window) => { diag.start(); pacer.start(); return { undrawn: 0, ms: [], js: [], gap: [], rd: [], st: [], share: [], calls: [], tris: [], alt: [], agl: [], spd: [], ck: 0, sum: 0, gaps: 0, late: { n: 0, at: 0, city: 0, cityN: 0, cityMax: 0, bare: 0, coarse: 0, flora: 0, floraN: 0, floraMax: 0, thinN: 0, floraQ: 0 }, rec, window }; };
 const fstat = { js: 0, rd: 0, st: 0, share: 0, calls: 0, tris: 0 }; // (the last drawn frame's: frame() fills it)
-function perfFrame(f, ms) {
-  const P = f.perfRec; if (f.paused || document.hidden) return; // (paused or in the background: not the device's frame rate)
-  if (ms > 1000) { P.gaps++; return; } // (back from a tab switch)
-  const ac = f.ac; if (ac) { P.alt.push(ac.x.y); P.agl.push(ac.x.y - f.world.heightAt(ac.x.x, ac.x.z)); P.spd.push(ac.v.length()); P.x = ac.x.x; P.z = ac.x.z; } if (rig.mode === 'cockpit') P.ck++; // (where the window was flown: #463)
-  if (ac && P.sum >= P.late.at) { P.late.at = P.sum + 250; lateSample(f.world, ac.x.x, ac.x.z, P.late); } // (4 times a second of window)
-  diag.probe(); P.gap.push(Math.max(0, ms - fstat.js)); // (gap: this frame's interval less the JS of the frame it follows: the wait for anything else, paired frame by frame)
-  P.ms.push(ms); P.sum += ms; P.js.push(fstat.js); P.rd.push(fstat.rd); P.st.push(fstat.st); P.share.push(fstat.share); P.calls.push(fstat.calls); P.tris.push(fstat.tris);
-  if (P.sum >= PERF_WINDOW_MS) flightPerf(f, true);
-}
-// streaming's lateness about the aircraft (#475: what should be there by now and isn't), a sample: the city's low tiles
-// with buildings within LATE_CITY m not built (city: samples with any, city_late_pct; cityN: their count, summed; within lowR, the
-// tiles it wants), the layout's chunks within LATE_BARE m with nothing drawn (bare) or within LATE_FINE m not drawn fine
-// and the tree cells within LATE_TREES m with no trees drawn (flora: samples with any, flora_late_pct; floraN their count),
-// those inside the trees' dense ring not drawn dense yet (thinN, flora_thin_avg) and Flora's queue (floraQ) (flora.js lateNow)
-const LATE_CITY = 300, LATE_BARE = 900, LATE_FINE = 450, LATE_TREES = 900;
-function lateSample(w, x, z, L) {
-  L.n++; const C = w.towns?.city, LY = w.layout;
-  let late = false;
-  if (C?.lateLow) { if (C.lateLow(x, z, LATE_CITY)) { L.city++; late = true; } const n = C.lateLow(x, z, C.lowR); L.cityN += n; L.cityMax = Math.max(L.cityMax, n); }
-  if (LY?.lateNow) { if (LY.lateNow(x, z, LATE_BARE).bare) { L.bare++; late = true; } if (LY.lateNow(x, z, LATE_FINE).coarse) { L.coarse++; late = true; } }
-  const FL = w.flora; if (FL?.lateNow) { const f = FL.lateNow(x, z, LATE_TREES); if (f.late) { L.flora++; late = true; } L.floraN += f.late; L.floraMax = Math.max(L.floraMax, f.late); L.thinN += f.thin; L.floraQ += f.q; }
-  diag.poolSample(late); // (the pool idle while something's late: dispatch, not the workers' speed; diag.js idle_late_pct)
-}
-function flightPerf(f, complete) {
-  const P = f.perfRec; if (!P) return; f.perfRec = null; const D = { ...diag.finish(), ...pacer.finish() };
-  if (P.window === 'start') f.steadyAt = f.t + STEADY_AT; // (then the steady window, once: stepFlight)
-  if (!P.ms.length) return;
-  try {
-    const med = (a) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; }, r1 = (v) => Math.round(v * 10) / 10;
-    const R = P.rec, stats = { ...frameStats(P.ms), gaps: P.gaps, complete, perf_level: perf.level, res_scale: +perf.scale.toFixed(2), window: P.window,
-      js_p50: r1(med(P.js)), render_p50: r1(med(P.rd)), stream_p50: r1(med(P.st)), stream_max: r1(Math.max(0, ...P.st)), share_p50: r1(med(P.share)), calls_p50: med(P.calls), tris_k_p50: Math.round(med(P.tris) / 1000), canvas_w: renderer.domElement.width, canvas_h: renderer.domElement.height, msaa: MSAA, far_city: FAR_ON.on,
-      alt_m: P.alt.length ? Math.round(med(P.alt)) : null, agl_m: P.agl.length ? Math.round(med(P.agl)) : null, speed_kmh: P.spd.length ? Math.round(med(P.spd) * 3.6) : null, x: P.x != null ? Math.round(P.x) : null, z: P.z != null ? Math.round(P.z) : null, cockpit_share: r1(P.ck / P.ms.length), gap_p50: P.gap.length ? r1(med(P.gap)) : null,
-      late_n: P.late.n, city_late_pct: P.late.n ? Math.round(100 * P.late.city / P.late.n) : null, city_backlog_avg: P.late.n ? r1(P.late.cityN / P.late.n) : null, city_backlog_max: P.late.cityMax, layout_bare_pct: P.late.n ? Math.round(100 * P.late.bare / P.late.n) : null, layout_coarse_pct: P.late.n ? Math.round(100 * P.late.coarse / P.late.n) : null, flora_late_pct: P.late.n ? Math.round(100 * P.late.flora / P.late.n) : null, flora_backlog_avg: P.late.n ? r1(P.late.floraN / P.late.n) : null, flora_backlog_max: P.late.floraMax, flora_thin_avg: P.late.n ? r1(P.late.thinN / P.late.n) : null, flora_q_avg: P.late.n ? r1(P.late.floraQ / P.late.n) : null, ...D, ...batteryInfo() }; // (medians over the window; x/z where it ended)
-    stats.drawn_frames = P.ms.length; stats.undrawn_frames = P.undrawn; /* (G1: ms are drawn frames' intervals; undrawn: page frames the core skipped) */
-    if (P.window === 'start') R.perf = stats; lastPerf = stats;
-    analytics.capture('flight_perf', { renderer: RENDERER, location: R.location, kind: R.kind, world: R.world, quality_tier: R.quality_tier, gpu: R.gpu, cliff_detail: String(settings.cliffDetail), ...stats });
-  } catch (err) { console.warn('flight_perf', err); }
-}
-// One flight_end per flight: outcome is how it ended (crash, mission result) or why it was left (hangar, restart, closed the app)
-function trackFlightEnd(f, exit) {
-  if (f) flightPerf(f, false); // (the first 10 s's frame times, if the flight ended before they were in)
-  if (!f || f.tracked || !f.track) return; f.tracked = true;
-  const s = f.ac.stats, secs = (performance.now() - f.t0) / 1000;
-  analytics.capture('flight_end', {
-    ...f.track, renderer: RENDERER, outcome: f.outcome || exit, exit, seconds: Math.round(secs), air_seconds: Math.round(s.airTime),
-    max_speed_kmh: Math.round(s.maxSpeed * 3.6), max_alt_m: Math.round(s.maxAlt), max_mach: +(s.maxMach || 0).toFixed(2), max_g: +s.maxG.toFixed(1),
-    distance_km: +(s.distance / 1000).toFixed(1), landings: s.landings, best_landing_ms: s.bestLanding == null ? null : +s.bestLanding.toFixed(2), parts_lost: s.partsLost,
-    fps_avg: f.activeT > 1 ? Math.round(f.frames / f.activeT) : null, fps_low: Number.isFinite(f.fpsLow) ? Math.round(f.fpsLow) : null,
-    quality_level: f.maxLevel, res_scale: +perf.scale.toFixed(2), players_max: f.playersMax,
-    end_title: f.endTitle ? f.endTitle.replace(/[^\w !:.-]/g, '').trim().slice(0, 40) : null, // (outcome 'crashed' covers "Crashed!" and "Crash landing!")
-    // physics health: numeric blow-ups reset, spin clamped (substeps), deep pushes out of a ramp/loop (tunnelling), deepest
-    // penetration (m), bikes/cars set back on their wheels, gear/wheels collapsed; frames under 20 fps and the worst
-    // frame
-    diag: { ...f.ac.diag, maxPen: +f.ac.diag.maxPen.toFixed(2), slow_frames: f.slowFrames || 0, worst_frame_ms: Math.round(f.worstMs || 0) },
-    deep_pen_at: f.penAt || null, // (frames with a deep push-out, by stunt feature: where the "glitch" jolts happen)
-    loops_tried: f.loops?.tried || 0, loops_made: f.loops?.made || 0, parts_lost_events: f.partEvents || 0,
-    ...diag.flightTake(), ...pacer.flightTake(), // (flight_pace, flight_fif_*, flight_ip_*, flight_gt_pct: Settings > Frame pacing, pacer.js)
-    // (flight_hitch_n, flight_hitches: the flight's worst frames, with when (since take-off), the turn so far and why, #469)
-  });
-}
-// A part came off (aircraft.js detach -> 'debris'): why (the hit, scrape, hard landing, over-G, wall... that broke it), where
-// (the stunt park feature or the canyon jump phase, StuntSites.where), and the vehicle's state at that moment. A wreck
-// (the core destroyed) sends one event, not one per part; at most 15 a flight.
+// flight_perf's numbers, as they were sent: the next start's record keeps the start's (and the tests read them)
+function perfKept({ renderer: _, location, kind, world, quality_tier, gpu, cliff_detail, ...stats }) { if (stats.window === 'start' && lastStart) lastStart.perf = stats; lastPerf = stats; }
+flightLog(link, (name, props) => analytics.capture(name, props), perfKept);
+// A part came off (kern/logbook.h says it: why, where, and the vehicle's state at that moment)
 function trackPartLost(f, e) {
-  try { partLost(f, e); } catch (err) { console.warn('part_lost', err); } // (analytics never breaks a flight)
-}
-function partLost(f, e) {
-  if (e.why === 'wreck') { if (f.wreckSent) return; f.wreckSent = true; }
-  f.partEvents = (f.partEvents || 0) + 1; if (f.partEvents > 15) return;
-  const ac = f.ac, c = e.cause || {}, w = f.world.stunts?.where?.(ac) || null, kmh = (v) => (v == null ? null : Math.round(v * 3.6));
-  analytics.capture('part_lost', {
-    ...f.track, why: e.why, cause: c.why || 'unknown', part_ids: (e.ids || []).slice(0, 8), part_names: e.names.slice(0, 8),
-    impact_kmh: kmh(c.impact), limit_kmh: kmh(c.limit ?? c.thr), surf: c.surf ?? null, on_structure: c.stunt ?? null,
-    site: w?.site ?? null, feature: w?.feature ?? null, loop_progress: w?.loop_progress ?? null, site_x: w?.x ?? null, site_z: w?.z ?? null,
-    t: +(f.t || 0).toFixed(1), speed_kmh: kmh(ac.v.length()), g: +(ac.g || 0).toFixed(1), up_y: +(ac.up?.y ?? 1).toFixed(2), on_ground: !!ac.onGround,
-    on_ramp: !!ac.stuntUp, parts_left: ac.alive().length, fps: Math.round(perf.fps), frame_ms: Math.round((f.dtReal || 0) * 1000), slowmo: (f.timeScale ?? 1) < 1,
-  });
+  try { logbook.partLost(f, e); } catch (err) { console.warn('part_lost', err); } // (analytics never breaks a flight)
 }
 // stunt-site analytics (stuntPark.js loopTrack: loop_attempt), counted for flight_end
 function trackStunt(f, t) {
   try { stuntEvent(f, t); } catch (err) { console.warn('stunt analytics', err); }
 }
 function stuntEvent(f, t) {
-  if (t.event === 'loop_attempt') { const L = (f.loops ||= { tried: 0, made: 0 }); L.tried++; if (t.props.outcome === 'made') L.made++; if (L.tried > 30) return; }
+  if (t.event === 'loop_attempt' && !logbook.loop(t.props.outcome === 'made')) return;
   analytics.capture(t.event, { ...f.track, ...t.props, fps: Math.round(perf.fps) });
 }
-analytics.onLeave = () => { trackFlightEnd(F, 'closed'); tunnel?.track('closed'); };
+analytics.onLeave = () => { logbook.flightEnd(F, 'closed'); tunnel?.track('closed'); };
 // Geometries, materials and textures reachable from a scene (including material uniforms such as custom shader maps).
 function collectGpu(root) {
   const geo = new Set(), mat = new Set(), tex = new Set();
@@ -1164,11 +535,11 @@ function collectGpu(root) {
 function endFlight(restarting = false) {
   if (!F) return;
   for (const id of flightTimers) clearTimeout(id); flightTimers.length = 0; /* (readiness 3: flightLater) */
-  trackFlightEnd(F, restarting ? 'restart' : 'hangar'); if (!restarting) autoNext(F); // (Auto: the next flight's quality)
+  logbook.flightEnd(F, restarting ? 'restart' : 'hangar'); if (!restarting) autoNext(); // (Auto: the next flight's quality)
   net.detach(); if (!restarting) net.leave();
-  if (updatePending) { if (isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
-  if (settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
-  gvis.grey = gvis.red = 0; gvis.draw(false);
+  if (upd.updatePending) { if (upd.isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
+  if (upd.settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
+  gsight.clear(); gvis.draw(null); readouts?.leave();
   document.body.classList.remove('onfoot'); controls.setExit(null); controls.setRepair(false); $('#blink')?.classList.remove('on');
   const f = F; F = null; GLASS.onePass = false; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
   // Collect every GPU resource the flight scene holds BEFORE the subsystems detach their groups (anything detached first
@@ -1177,8 +548,8 @@ function endFlight(restarting = false) {
   freeKept();
   let keepWorld = restarting;
   if (!keepWorld) f.world.dispose();
-  f.play.end(); f.effects.dispose(); f.sonic.dispose(); f.traffic.dispose(); f.mission?.dispose?.();
-  f.worldSound?.dispose();
+  f.round.end(); f.play.end(); f.effects.dispose(); f.sonic.dispose(); f.traffic.dispose(); f.mission?.dispose?.();
+  sounds.end(); audio.endFlight();
   // free geometry and textures (the GPU memory), except what the hangar also uses. Materials stay: their compiled shader
   // programs are shared by key and reused by the next flight, so keeping them avoids recompiling ~100 shaders per flight.
   const keep = collectGpu(hangar.scene);
@@ -1192,7 +563,6 @@ function endFlight(restarting = false) {
   }
   for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
   f.ac.end(); /* (its numbers in the works) */
-  audio.silence();
   flightUI.style.display = 'none'; $('#hangar-ui').style.display = '';
   controls.enabled = false; controls.showTouch(false);
   state = 'hangar'; hangar.activate(true); audio.music(true); audio.setSpace('hangar');
@@ -1220,7 +590,7 @@ function closeTunnel() {
 }
 
 function onAction(a) {
-  bbox.log('action', a);
+  logbook.log('action', a);
   if (!F) return;
   const ac = F.ac;
   audio.init();
@@ -1230,7 +600,7 @@ function onAction(a) {
     case 'jump': if (F.onFoot) F.jump = true; break;
     case 'repair': if (F.onFoot) startRepair(F); break;
     case 'gear': ac.toggleGear(); break;
-    case 'flaps': ac.cycleFlaps(); audio.play('flaps'); break;
+    case 'flaps': ac.cycleFlaps(); sounds.play('flaps'); break;
     case 'camera': { const t = rig.next(ac); if (rig.mode === 'cockpit') hud.station(rig.stationName(ac)); else { hud.station(''); hud.toast(t); } break; } // cockpit: one view per seat, named
     case 'smoke': if (ac.hasSmoke) { ac.smokeOn = !ac.smokeOn; hud.toast(ac.smokeOn ? 'Smoke on!' : 'Smoke off'); } else hud.toast('Add a Smoke Generator in the hangar for airshow smoke'); break;
     case 'pause': togglePause(); break;
@@ -1239,109 +609,36 @@ function onAction(a) {
     case 'debug': F.debug = !F.debug; break;
   }
 }
-// ---- 🐞 Report a problem: a picture of the screen and exactly where you are, sent (with a note) to the game's
-// analytics as a 'bug_report' event. tools/analytics/reports.py fetches them, and puts the camera back where it was to
-// look again. (Nothing personal: the game's own picture and the place in the game.)
-function grabShot() {
-  const src = renderer.domElement, W = 960, H = Math.round((W * src.height) / Math.max(1, src.width)), c = document.createElement('canvas');
-  c.width = W; c.height = H; c.getContext('2d').drawImage(src, 0, 0, W, H);
-  return c.toDataURL('image/jpeg', 0.72);
-}
-function report(shot) {
-  const ac = F.ac, cam = flightCam, d = new THREE.Vector3(); cam.getWorldDirection(d);
-  const r2 = (v) => Math.round(v * 100) / 100, where = {
-    ...F.track, vehicle: F.track?.plane,
-    pos: [r2(ac.x.x), r2(ac.x.y), r2(ac.x.z)], quat: [ac.q.x, ac.q.y, ac.q.z, ac.q.w].map((v) => Math.round(v * 1e4) / 1e4),
-    cam: [r2(cam.position.x), r2(cam.position.y), r2(cam.position.z)], look: [d.x, d.y, d.z].map((v) => Math.round(v * 1e4) / 1e4), fov: cam.fov, cam_mode: rig.mode,
-    quality: settings.quality, tier: qualityTier(), time_of_day: F.world?.time ?? F.cfg?.time, weather: F.cfg?.weather, flight_s: Math.round(F.t || 0),
-  };
-  const done = (sent) => { m.close(); if (sent) hud.toast(analytics.on ? 'Sent, thank you! 🐞' : 'Not sent: analytics is off (Settings)'); };
-  const m = ui.modal(`<h2>🐞 Report a problem</h2>
-    <img src="${shot}" alt="" style="width:100%;border-radius:8px;margin:4px 0 8px">
-    <p style="margin:0 0 6px;opacity:.75">${esc(where.location)} · ${where.pos.map((v) => Math.round(v)).join(', ')}</p>
-    <textarea id="bug-note" rows="3" style="width:100%;box-sizing:border-box" placeholder="What's wrong here? (optional)"></textarea>
-    <div class="modal-actions"><button id="bug-cancel">Cancel</button><button id="bug-send" class="primary">Send</button></div>`, '', () => { if (!F) return; F.reporting = false; F.paused = F.wasPaused; }); // (however it's closed: a tap outside too)
-  m.el.querySelector('#bug-cancel').onclick = () => done(false);
-  m.el.querySelector('#bug-send').onclick = () => { analytics.capture('bug_report', { ...where, note: m.el.querySelector('#bug-note').value.slice(0, 1000), ...bbox.dump(), screenshot: shot }); analytics.flush(); done(true); };
-  setTimeout(() => m.el.querySelector('#bug-note')?.focus(), 50);
-}
-function togglePause(force) {
-  if (!F) return;
-  F.paused = force ?? !F.paused;
-  if (F.paused) {
-    audio.silence();
-    const m = ui.modal(`<h2>Paused</h2>${net.pauseHTML()}
-      <div class="pause-stats">${statsHTML(F.ac)}</div>
-      <div class="col-buttons"><button class="primary big" data-a="resume">Resume</button><button data-a="restart">${net.active ? 'Respawn' : words(F.kind).restart}</button><button data-a="calib" ${settings.controlMode !== 'tilt' ? 'hidden' : ''}>Re-centre tilt</button><button data-a="settings">Settings</button><button data-a="help">Controls help</button><button data-a="hangar" class="danger">Back to hangar${net.active ? ' (leave game)' : ''}</button></div>`, 'sticky');
-    m.el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
-      const a = b.dataset.a; m.close();
-      if (a === 'resume') F.paused = false;
-      if (a === 'restart') restartFlight();
-      if (a === 'hangar') endFlight();
-      if (a === 'calib') { controls.calibrate(); F.paused = false; }
-      // (closing Settings or Help flies on: they used to leave the flight paused with no menu up)
-      const back = () => { if (F && state === 'flight' && !$('#modal-root').children.length) F.paused = false; };
-      if (a === 'settings') { F.paused = true; settingsModal(back); }
-      if (a === 'help') { F.paused = true; helpModal(back); }
-    }));
-  } else { const r = $('#modal-root'); r.innerHTML = ''; r.style.display = 'none'; }
-}
-function restartFlight() { const c = F.cfg; endFlight(true); startFlight(c); }
-function statsHTML(ac, W = words(F?.kind)) {
-  const U = settings.units === 'metric' ? { s: 3.6, su: 'km/h', a: 1, au: 'm' } : ac.isCar || ac.isBoat ? { s: 2.237, su: 'mph', a: 3.28, au: 'ft' } : { s: 1.944, su: 'kt', a: 3.28, au: 'ft' };
-  const t = ac.stats;
-  return `<div class="stat-grid">
-    <div><label>${W.time}</label><b>${Math.floor(t.time / 60)}:${String(Math.floor(t.time % 60)).padStart(2, '0')}</b></div>
-    <div><label>Top speed</label><b>${Math.round(t.maxSpeed * U.s)} ${U.su}</b></div>
-    <div><label>Highest</label><b>${Math.round(t.maxAlt * U.a).toLocaleString()} ${U.au}</b></div>
-    <div><label>Max G</label><b>${t.maxG.toFixed(1)}</b></div>
-    <div><label>${W.landings}</label><b>${t.landings}</b></div>
-    <div><label>Softest landing</label><b>${t.bestLanding === null ? '—' : t.bestLanding.toFixed(1) + ' m/s'}</b></div>
-    <div><label>Distance</label><b>${(t.distance / 1000).toFixed(1)} km</b></div>
-    <div><label>Parts lost</label><b>${t.partsLost}</b></div>${t.maxMach >= 0.8 ? `
-    <div><label>Top Mach</label><b>${t.maxMach.toFixed(2)}</b></div>` : ''}</div>`;
-}
-function showEnd(title, extra = '') {
-  bbox.log('end', title);
-  if (!F || F.shownEnd) return;
-  F.shownEnd = true; F.endTitle = title;
-  F.outcome = /Kaboom/.test(title) ? 'destroyed' : /Splash/.test(title) ? 'splashdown' : /Course/.test(title) ? 'race_done' : /Landing score/.test(title) ? 'landing_done' : 'crashed';
-  const m = ui.modal(`<h2>${title}</h2>${extra}<div class="pause-stats">${statsHTML(F.ac)}</div>
-    <div class="col-buttons"><button class="primary big" data-a="restart">${words(F.kind).again}</button><button data-a="watch">Keep watching</button><button data-a="hangar">Back to hangar (repair)${net.active ? ' · leaves the game' : ''}</button></div>`, 'sticky');
-  m.el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
-    const a = b.dataset.a; m.close();
-    if (a === 'restart') restartFlight();
-    if (a === 'hangar') endFlight();
-  }));
-}
 
 // ---------- flight event handling ----------
-const _v = new THREE.Vector3();
 // what the frame's step says happened (playK.js), once the vehicle has had its own (Aircraft.happened): what's heard, written and noted of it. Its smoke and sparks are made already (kern/play.h)
 function played(f, L) {
   const { ac } = f, o = f.play.look().out; if (o[6] > 0) rig.shake(o[6]); if (o[7] > 0) post.shock(o[7]);
   for (const { kind, part, a } of L) switch (kind) {
-    case 'sound': { const [name, p, at] = soundOf(a); audio.play(name, p, at); break; }
-    case 'engineoff': audio.engineStop(engineKinds(ac)); break;
-    case 'struck': bbox.log('hit', `${a[0] ? 'building' : 'tree'} at ${a[1].toFixed(1)} m/s`); break;
+    case 'sound': { const [name, p, at] = soundOf(a); sounds.play(name, p, at); break; }
+    case 'engineoff': sounds.stop(engineKinds(ac)); break;
+    case 'engineon': sounds.start(engineKinds(ac)); break;
+    case 'struck': logbook.log('hit', `${a[0] ? 'building' : 'tree'} at ${a[1].toFixed(1)} m/s`); break;
     case 'bird': hud.toast(a[0] ? `Bird strike! ${ac.parts[part].name} damaged` : 'Bird strike!', 'bad'); break;
-    case 'bump': bbox.log('hit', `traffic car at ${a[0].toFixed(1)} m/s`); break;
-    case 'pens': { const k = f.world.stunts?.where?.(ac)?.feature || 'other', P = (f.penAt ||= {}); if (Object.keys(P).length < 12 || P[k]) P[k] = (P[k] || 0) + 1; break; } // (which feature it was pushed out of, for flight_end)
+    case 'bump': logbook.log('hit', `traffic car at ${a[0].toFixed(1)} m/s`); break;
+    case 'pens': logbook.pens(f.world.stunts?.where?.(ac)?.feature || 'other'); break; // (which feature it was pushed out of, for flight_end)
     case 'height': passed(f, a[0]); break;
+    case 'fixed': repaired(f); break;
+    case 'knocked': logbook.log('foot', 'knocked over by a car'); break;
     case 'reentry': hud.toast('Re-entry! The air is squeezed so hard it glows', 'bad'); break;
   }
   for (const m of (f.world.stunts || f.world.waterParks)?.K.said(L, ac) || []) { if (m.track) trackStunt(f, m.track); if (m.center) hud.center(m.center, 1200); if (m.toast) hud.toast(m.toast, m.good ? 'good' : ''); } // (boost pads, big air, loops, the water park's ramps)
 }
 function handleEvents(f) {
   for (const e of f.ac.events) switch (e.type) {
-    case 'msg': hud.toast(e.text, e.bad ? 'bad' : ''); if (e.bad) audio.play('warn'); break;
-    case 'strain': audio.strain(f.ac.x, rig.mode === 'cockpit'); break;
+    case 'msg': hud.toast(e.text, e.bad ? 'bad' : ''); if (e.bad) sounds.play('warn'); break;
+    case 'strain': sounds.strain(f.ac.x, rig.mode === 'cockpit'); break;
     case 'landing': {
-      const vs = e.vs; F?.callouts?.landing(vs); const ok = vs < 1.0 ? 'Butter! ' : vs < 2 ? 'Nice landing! ' : vs < 3.2 ? 'Firm landing. ' : 'Ouch! ';
+      const vs = e.vs; const ok = vs < 1.0 ? 'Butter! ' : vs < 2 ? 'Nice landing! ' : vs < 3.2 ? 'Firm landing. ' : 'Ouch! ';
       hud.toast(`${ok}${vs.toFixed(1)} m/s`, vs < 2 ? 'good' : ''); break;
     }
-    case 'gear': audio.play('gear'); hud.toast(e.down ? 'Gear down' : 'Gear up'); break;
-    case 'rocket': audio.play('rocket'); break;
+    case 'gear': sounds.play('gear'); hud.toast(e.down ? 'Gear down' : 'Gear up'); break;
+    case 'rocket': sounds.play('rocket'); break;
     case 'debris': trackPartLost(f, e); addDebris(f, e.debris); break;
     case 'wreck': hud.center('CRASH!', 2500); break;
   }
@@ -1352,14 +649,6 @@ function addDebris(f, d, mine = true) { f.debris.push(d); f.scene.add(d.group); 
 // ---------- on foot (#620): getting out of the vehicle, walking about, getting back in (walker.js) ----------
 // stopped (on the ground, or a boat), in one piece enough to have a seat
 function canGetOut(ac) { return !ac.dead && ac.v.length() < 1.5 && (ac.onGround || ac.isBoat); }
-// where to get out, while stopped: looked for four times a second (exitSpot walks out round the vehicle), so the GET
-// OUT button only shows when there's somewhere to step
-function outSpot(f, dt) {
-  if (!canGetOut(f.ac)) { f.spot = null; f.spotT = 0; return null; }
-  if ((f.spotT = (f.spotT || 0) - dt) <= 0) { f.spotT = 0.25; f.spot = exitSpot(f.ac, f.env, f.world); }
-  if (f.spot && !footHinted && f.t > 12) { footHinted = true; ui.hint(touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500); } // (once a session: the first stop with somewhere to step)
-  return f.spot;
-}
 let footHinted = false, repairHinted = false;
 const touchOn = () => document.body.classList.contains('touch-on');
 // A quick fade to black and back: what happens under it (building the walker's figure, the first time) doesn't show
@@ -1377,151 +666,105 @@ function getOut(f) {
     const pilot = ac.built?.crew[0] || null, R = pilot?.who; // (the walker is the first aboard: the pilot or driver)
     if (!f.walker) { f.walker = new Walker({ outfit: R?.kind || 'light', colors: R ? R.outfit : null, seed: R?.seed || 0 }); f.scene.add(f.walker.root); }
     const w = f.walker; w.vehicle = ac; w.place(f.env, spot.x, spot.z, spot.heading, spot.y + 1); w.root.visible = true;
-    f.pilot = pilot; if (f.pilot) f.pilot.hidden = true; /* (Built.place shows whoever isn't hidden) */
-    f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.onFoot(); f.stepPh = w.phase;
-    controls.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
+    f.pilot = pilot; if (pilot) ac.built.aboard.hide(pilot, true);
+    f.onFoot = true; f.camWas = rig.mode === 'cockpit' ? 'chase' : rig.mode; rig.onFoot();
+    controls.setVehicle('walk'); ctl.setVehicle('walk'); document.body.classList.add('onfoot'); hud.station(''); footHinted = true;
     ui.hint(touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000);
-    bbox.log('foot', 'out'); analytics.capture('on_foot', { ...f.track, act: 'out', kind: f.kind });
+    logbook.log('foot', 'out'); logbook.onFoot('out', f.kind);
   });
 }
 function getIn(f) {
-  const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || w.down || f.repairT > 0 || ac.dead) return;
+  const ac = f.ac, w = f.walker; if (!f.onFoot || f.blink || !w || w.down || w.fixing > 0 || ac.dead) return;
   if (reach(ac, w.x) > WALK.reach) { hud.toast('Walk up to it to get in'); return; }
   blink(f, () => {
-    f.onFoot = false; w.root.visible = false; if (f.pilot) f.pilot.hidden = false;
-    controls.setVehicle(...f.ctlKind); document.body.classList.remove('onfoot');
+    f.onFoot = false; w.root.visible = false; if (f.pilot) ac.built.aboard.hide(f.pilot, false);
+    controls.setVehicle(...f.ctlKind); ctl.setVehicle(f.ctlKind[0]); document.body.classList.remove('onfoot');
     rig.set(f.camWas || 'chase', ac); rig.fresh();
-    bbox.log('foot', 'in'); analytics.capture('on_foot', { ...f.track, act: 'in', kind: f.kind, walked_m: Math.round(f.walked || 0) });
+    logbook.log('foot', 'in'); logbook.onFoot('in', f.kind, w.walked);
   });
 }
 // Repair (on foot): walk up to the vehicle while it's damaged and face it; REPAIR (R) and a moment's work with sparks
 // and a ratchet puts it right (Aircraft.repair: the broken-off parts back on, dents and scorch gone)
-const REPAIR_S = 1.6;
-function canRepair(f) {
-  const ac = f.ac, w = f.walker; if (!f.onFoot || !w || w.down || f.blink || f.repairT > 0 || !ac.damaged) return false;
-  if (reach(ac, w.x) > WALK.reach) return false;
-  const dx = ac.x.x - w.x.x, dz = ac.x.z - w.x.z, d = Math.hypot(dx, dz);
-  return d < 0.5 || (-Math.sin(w.heading) * dx - Math.cos(w.heading) * dz) / d > 0.3; // (facing it: within ~70 degrees of its middle)
-}
+const canRepair = (f) => f.onFoot && !f.blink && !f.walker.down && !(f.walker.fixing > 0) && f.round.mends; // (kern/afoot.h offers, as the last frame left it)
 function startRepair(f) {
   if (!canRepair(f)) { if (f.onFoot && f.ac.damaged) hud.toast('Walk up to it and face it to repair'); else if (f.onFoot) hud.toast('Nothing to fix!'); return; }
-  f.repairT = REPAIR_S; f.repairTick = 0; audio.play('rotate');
-  bbox.log('foot', 'repair');
+  f.walker.fix(); sounds.play('rotate'); logbook.log('foot', 'repair');
 }
-function stepRepair(f, dt) {
-  const w = f.walker, ac = f.ac;
-  if (ac.dead || !f.onFoot) { f.repairT = 0; return; }
-  f.repairT -= dt; f.repairTick -= dt;
-  const fx = -Math.sin(w.heading), fz = -Math.cos(w.heading);
-  if (f.repairTick <= 0) { f.repairTick = 0.28; f.effects.sparks(_v.set(w.x.x + fx * 0.7, w.x.y + 0.9, w.x.z + fz * 0.7), ac.v, 6); audio.play(Math.random() < 0.5 ? 'rotate' : 'move'); }
-  if (f.repairT > 0) return;
-  f.repairT = 0;
-  const back = ac.repair();
+function repaired(f) {
+  const ac = f.ac, back = ac.repair();
   for (let k = f.debris.length; k-- > 0;) if (!f.debris[k].parts.size) { f.debris[k].drop(); f.debris.splice(k, 1); f.play.drop(k); } // (debris whose every part went back on)
-  ac.syncVisual?.(); audio.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
-  analytics.capture('on_foot', { ...f.track, act: 'repair', kind: f.kind, parts_back: back });
+  ac.syncVisual?.(); sounds.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
+  logbook.onFoot('repair', f.kind, -1, back);
 }
-// a frame on foot: the stick turned from the camera's heading into the world, the walker stepped, footsteps
-function stepWalker(f, c, dt) {
-  if (f.repairT > 0) { c = {}; f.jump = false; } // (busy repairing: standing still)
-  const w = f.walker, yaw = rig.walkYawNow(), fx = -Math.sin(yaw), fz = -Math.cos(yaw); // (the camera looks along -z at heading 0)
-  const x0 = w.x.x, z0 = w.x.z, sx = c.walkX || 0, sy = c.walkY || 0; rig.walkSide = Math.hypot(sx, sy) > 0.05 ? Math.abs(sx) / Math.hypot(sx, sy) : 0;
-  w.step(dt, { mx: fx * (c.walkY || 0) - fz * (c.walkX || 0), mz: fz * (c.walkY || 0) + fx * (c.walkX || 0), run: !!c.run, jump: !!f.jump }, f.env, f.world);
-  f.jump = false; f.walked = (f.walked || 0) + Math.hypot(w.x.x - x0, w.x.z - z0);
-  // a footstep each time a foot is planted (the gait's phase passing 0 and 0.5), and on landing
-  const ph = w.phase, was = f.stepPh ?? ph; f.stepPh = ph;
-  const crossed = w.onGround && w.speed > 0.4 && ((was < 0.5 && ph >= 0.5) || ph < was);
-  if (crossed || (w.onGround && f.wasAir)) { const p = w.x.clone(); p.soft = /grass|sand|snow|dirt/.test(w.ground?.type || ''); audio.play('step', f.wasAir ? 1.4 : 0.5 + w.speed / 6, p); }
-  f.wasAir = !w.onGround && w.air > 0.3;
-}
-
-// on foot, a part of the frame: the walker and who they run into; and whoever the vehicle does
-function stepPeople(f, c, dt) {
-  const { ac, world } = f; if (f.onFoot) stepWalker(f, c, dt); if (f.repairT > 0) stepRepair(f, dt);
-  if (world.crowd?.people(dt, { ac: f.onFoot ? null : ac, walker: f.onFoot ? f.walker : null, env: f.env })) { // (people knocked over by the vehicle or the walker; the knocked ones' ragdolls: crowd.js)
-    audio.play('impact', f.onFoot ? 0.15 : 0.3, (f.onFoot ? f.walker.x : ac.x).clone()); if (!f.onFoot) ac.v.multiplyScalar(0.99);
-  }
-}
-// the traffic cars met on foot (#625: you're knocked over by one: vehicles.js; in the vehicle: kern/play.h)
-function meetTraffic(f, dt) {
-  if (!f.onFoot) return; const T = f.traffic.vehicles.contacts(dt, { ac: f.ac, walker: f.walker, env: f.env });
-  if (T.bump > 1) { audio.play('impact', Math.min(0.6, 0.1 + T.bump / 40), f.ac.x.clone()); bbox.log('hit', `traffic car at ${T.bump.toFixed(1)} m/s`); }
-  if (T.knocked) { audio.play('impact', 0.3, f.walker.x.clone()); rig.shake(0.3); bbox.log('foot', 'knocked over by a car'); }
-}
+let heard = false; // (the flight's step has been over the border this frame)
 function stepFlight(dtReal) {
-  const f = F; if (!f || f.paused) return;
+  const f = F; if (!f || f.paused) { ctl.idle(dtReal); return; }
   const { ac, world, effects, traffic } = f;
-  if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
-  f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
-  const c = controls.update(dtReal), L = f.play.fly(dtReal, c, f.env, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
-  ac.happened(L); const [dt, h, parts] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion; moved on in parts of h)
-  for (let k = 1; k <= parts; k++) { stepPeople(f, c, h); if (k < parts) meetTraffic(f, h); } // (the last part's meeting: after the traffic has moved, below)
-  played(f, L); if (f.cfgStart === 'pad') world.pad.update(dtReal, f.eng.on && !ac.dead ? f.thr || 0 : 0, ac.x.y - world.pad.deckY, effects, f.eng.hold > 0 || f.eng.on);
-  bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
+  f.dtReal = dtReal;
+  const c = ctl.step(dtReal); for (const a of ctl.acts) onAction(a); // (the pad's presses; the keys' come with the link's frame)
+  const [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer, sound: sounds.on() }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
+  ac.happened(L); const [dt] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion)
+  played(f, [...L, ...M]); // (M: from meeting the traffic, and on foot)
+  logbook.step(f, ac, dtReal);
   handleEvents(f);
-  net.update(dtReal, f, flightCam, settings.units);
-  f.mission?.update(dt, ac, f.events);
+  net.update(dtReal, f, flightCam);
   ac.events.length = 0;
   for (const e of f.events.splice(0)) {
-    if (e.type === 'count') { audio.mission(e.n ? 'count' : 'go', e.n); hud.center(e.n ? `${e.n}` : 'GO!', 800); }
-    if (e.type === 'ring') { audio.mission('checkpoint', e.n, e.total); hud.center(`${e.n} / ${e.total}`, 900); }
-    if (e.type === 'raceDone') { audio.mission('win'); analytics.capture('mission_done', { ...f.track, mission: 'rings', seconds: +e.time.toFixed(1) }); const best = LS.get('best', {}); const key = `${f.cfg.location}:${hangar.design.name}`; const pb = !best[key] || e.time < best[key]; if (pb) { best[key] = e.time; LS.set('best', best); setTimeout(() => audio.mission('record'), 2600); } setTimeout(() => showEnd(`Course complete: ${e.time.toFixed(1)} s`, pb ? '<p class="good">New personal best!</p>' : `<p>Best: ${best[key].toFixed(1)} s</p>`), 1500); }
-    if (e.type === 'landingDone') { analytics.capture('mission_done', { ...f.track, mission: 'landing', crashed: !!e.crashed, score: e.score, sink_ms: +e.vs.toFixed(2), on_runway: !!e.onRwy }); audio.mission(e.crashed || e.score < 300 ? 'fail' : e.score > 500 ? 'win' : 'ok'); const stars = '★'.repeat(Math.round(e.score / 200)) + '☆'.repeat(5 - Math.round(e.score / 200)); setTimeout(() => showEnd(e.crashed ? 'Crashed on landing' : `Landing score: ${e.score}`, e.crashed ? '' : `<p class="stars">${stars}</p><p>Sink rate ${e.vs.toFixed(1)} m/s · ${Math.abs(e.cl).toFixed(1)} m off centreline · ${Math.round(Math.abs(e.aim))} m ${e.aim > 0 ? 'short of' : 'past'} the aim point${e.onRwy ? '' : ' · missed the runway!'}</p>`), 800); }
-    if (e.type === 'thunder') setTimeout(() => audio.play('thunder', e.power), e.delay * 1000);
+    if (e.type === 'thunder') sounds.play('thunder', e.power, null, e.delay);
     // buildings (destruction.js): crumble / splinter / glass on each blow, the collapse and the rubble settling (Audio.buildingHit / collapse)
     const near = e.type === 'building_hit' || e.type === 'collapse' ? Math.max(0, 1 - e.pos.distanceTo(flightCam.position) / 900) : 0; // (shake the camera only close by)
-    if (e.type === 'building_hit' && f.t - (f.bldT ?? -1) > 0.2) { f.bldT = f.t; audio.buildingHit(e); rig.shake((0.4 + e.power) * near); }
-    if (e.type === 'collapse') audio.collapse(e);
+    if (e.type === 'building_hit' && f.t - (f.bldT ?? -1) > 0.2) { f.bldT = f.t; sounds.hit(e); rig.shake((0.4 + e.power) * near); }
+    if (e.type === 'collapse') sounds.collapse(e);
     if (e.type === 'collapse' && e.phase === 'start') { rig.shake(Math.min(2, 0.5 + e.size / 50) * near); if (e.size > 20 && near > 0.2) f.play.slow(1.6, 6); }
   }
   f.play.lay(f.debris); for (const B of new Set(f.debris.map((d) => d.built))) B?.lie(); // (the pieces drawn where they lie now)
   if (ac.smokeOn && !ac.dead && f.boatFx) for (const p of ac.parts) if (p.alive && p.smoke && p.d.cannon) f.boatFx.cannon(p); // (a fireboat's monitors squirt water)
-  f.sonic.update(dt, { world });
-  { const t = performance.now(), u = FB.used; traffic.update(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
-  if (f.onFoot) meetTraffic(f, h); else played(f, f.play.met());
-  f.boatFx?.update(dt);
-  const wind = world.windBase.clone().add(world.gust);
-  effects.update(dt, wind);
-  for (let k = 0; k < parts; k++) world.destruct.update(h, effects, flightCam.position, f.events); // falling buildings, debris, dust, fires
+  { const t = performance.now(), u = FB.used; traffic.stream(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
+  world.destruct.stepped(effects, f.events); // falling buildings, debris, dust, fires
   // camera
   let focus = null;
   if (ac.dead || ac.wrecked) { const biggest = ac.dead ? f.debris.reduce((a, d) => (!a || d.mass > a.mass ? d : a), null) : null; focus = biggest ? biggest.x : null; if (rig.mode === 'cockpit') rig.set('orbit'); }
-  if (f.onFoot) { rig.updateWalk(dtReal, f.walker, world, f.env, ac.dead ? null : ac); gvis.update(dt, ac, null, false); f.streaks?.update(dtReal, flightCam.position, ac, false); ac.setCockpitView(null); }
+  if (f.onFoot) focus = null;
+  // the camera and all that goes by it: what the g does to the eyes, the air rushing past, the weather there, your lamps, what there is to hear, whether the flight is over (kern/round.h see; dt: the game time the vehicle just moved, which the chase camera follows over)
+  const H = f.round.see(dtReal, dt, { focus, foot: f.onFoot, over: f.shownEnd, rush: !f.onFoot && ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'),
+    shows: { rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1, metric: settings.units === 'metric', players: net.players } }); // (rate: the cockpit's screens are drawn less often when frames are tight)
+  if (f.mission) { const M = []; f.mission.told(M, ac); for (const e of M) missionSaid(f, e); } // (the race or the landing, stepped in see())
+  if (f.onFoot) ac.setCockpitView(null);
   else {
-    rig.update(dtReal, ac, world, focus, dt); // (dt: the game time the vehicle just moved, which the chase camera follows over)
-    gvis.update(dt, ac, ac.dead ? null : rig.curStation(ac), rig.mode === 'cockpit' && !focus); // (the body feels the g whatever the camera; it shows from the seat)
-    f.streaks?.update(dtReal, flightCam.position, ac, ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'));
     ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
   }
-  controls.setExit(f.blink ? null : f.onFoot ? (!ac.dead && !f.walker.down && reach(ac, f.walker.x) < WALK.reach ? 'in' : null) : outSpot(f, dtReal) ? 'out' : null);
+  controls.setExit(f.blink ? null : f.onFoot ? (f.round.near ? 'in' : null) : f.round.spot ? 'out' : null);
+  if (!f.onFoot && f.round.spot && !footHinted && f.t > 12) { footHinted = true; ui.hint(touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500); } // (once a session: the first stop with somewhere to step)
   { const can = canRepair(f); controls.setRepair(can); // (REPAIR: on foot, facing the damaged vehicle; the first time, a hint)
     if (can && !repairHinted) { repairHinted = true; ui.hint(touchOn() ? 'Your vehicle is damaged: tap REPAIR to fix it!' : 'Your vehicle is damaged: press R to fix it!', 4500); } }
   { const t = performance.now(), u = FB.used; world.update(dtReal, flightCam, rig.vel, f.events); const d = performance.now() - t; subOut += d; sub('f.world', d - (FB.used - u)); }
   cabinSun(world.lightDir, world.q.shadows && perf.level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
-  updateAircraftLights(f.nav, dtReal, f.env);
   // what there is to hear, and whether the flight is over (kern/play.h listen)
-  const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot; f.play.over(f.shownEnd || f.mission?.done === true); played(f, f.play.listen(dtReal, flightCam.position, rig.vel, cockpit));
+  const cockpit = rig.mode === 'cockpit' && !ac.dead && !f.onFoot; played(f, H);
   const S = f.play.sounds, over = f.play.ended; if (over) showEnd(over === 'pieces' ? 'Kaboom! It’s in pieces.' : over === 'crashed' ? 'Crashed!' : over === 'landing' ? 'Crash landing!' : 'Splashdown! Glub glub.');
-  const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(flightCam.quaternion), camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(flightCam.quaternion);
-  audio.update({ ...S, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, cockpit, rain: world.rain.visible ? world.W.rain : 0, listener: { pos: flightCam.position, fwd: camFwd, up: camUp },
-    amb: { loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0, agl: f.play.agl, waterNear: f.play.water },
-    g: ac.dead ? 0 : ac.g, acPos: ac.x, airDensity: ac.rho ?? 1.225, // (kg/m³: wind and engines could fade in thin air)
-    music: ac.dead || ac.wrecked ? null : f.mission && !f.mission.done ? 'mission' : f.play.high ? 'cruise' : null }); // (the heroic one during a mission, a quiet one when cruising high, nothing near the ground or after a crash)
-  f.worldSound?.update(f, flightCam.position, dtReal, net.players?.values(), cockpit);
-  f.callouts?.update(world, dtReal);
+  sounds.frame(f.play, flightCam, { cockpit, dt: dtReal, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, rain: world.rain.visible ? world.W.rain : 0, loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0,
+    g: ac.dead ? 0 : ac.g, at: ac.x, fwd: ac.forward, gone: ac.dead || ac.wrecked, mission: f.mission && !f.mission.done, players: net.players?.values() });
+  audio.frame(); heard = true; // (the game's numbers and one-shots over the border, into the audio's nodes)
   flightCam.userData.ladder = rig.mode === 'chase' || rig.mode === 'cockpit';
-  hud.update(ac, world, f.mission, flightCam, net.markers());
-  updateLive(ac, { dt: dtReal, cockpit, world, wheelV: S.wheelV, stallWarn: f.stallWarn, metric: settings.units === 'metric', traffic, net, rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1 }); // (rate: the screens redraw slower when frames are tight) // the cockpit's needles and lamps (liveDisplays.js: only ours, only seen from the cockpit)
+  readouts.frame(f, { camera: flightCam, metric: f.hudMetric, tagsMetric: settings.units === 'metric', land: f.landLamps, others: net.markers(), players: net.players, look: gsight.look() }); const P = link.frame(); hud.draw(); gvis.draw(P.readouts.look);
   if (f.debug) $('#debug').textContent = `α ${(ac.alpha * 57.3).toFixed(1)}° g ${ac.g.toFixed(2)} V ${ac.airspeed?.toFixed(1)} m=${Math.round(ac.mass)} com=${ac.com.toArray().map((v) => v.toFixed(2))} w=${ac.w.toArray().map((v) => v.toFixed(2))}`;
   $('#debug').style.display = f.debug ? '' : 'none';
+}
+
+// what the race or the landing challenge told of a frame (missions.js told)
+function missionSaid(f, e) {
+  if (e.type === 'count') { sounds.mission(e.n ? 'count' : 'go', e.n); hud.center(e.n ? `${e.n}` : 'GO!', 800); }
+  if (e.type === 'ring') { sounds.mission('checkpoint', e.n, e.total); hud.center(`${e.n} / ${e.total}`, 900); }
+  if (e.type === 'raceDone') { sounds.mission('win'); logbook.mission(e); const best = LS.get('best', {}); const key = `${f.cfg.location}:${hangar.design.name}`; const pb = !best[key] || e.time < best[key]; if (pb) { best[key] = e.time; LS.set('best', best); sounds.mission('record', 1, 12, 2.6); } setTimeout(() => showEnd(`Course complete: ${e.time.toFixed(1)} s`, pb ? '<p class="good">New personal best!</p>' : `<p>Best: ${best[key].toFixed(1)} s</p>`), 1500); }
+  if (e.type === 'landingDone') { logbook.mission(e); sounds.mission(e.crashed || e.score < 300 ? 'fail' : e.score > 500 ? 'win' : 'ok'); const stars = '★'.repeat(Math.round(e.score / 200)) + '☆'.repeat(5 - Math.round(e.score / 200)); setTimeout(() => showEnd(e.crashed ? 'Crashed on landing' : `Landing score: ${e.score}`, e.crashed ? '' : `<p class="stars">${stars}</p><p>Sink rate ${e.vs.toFixed(1)} m/s · ${Math.abs(e.cl).toFixed(1)} m off centreline · ${Math.round(Math.abs(e.aim))} m ${e.aim > 0 ? 'short of' : 'past'} the aim point${e.onRwy ? '' : ' · missed the runway!'}</p>`), 800); }
 }
 
 // Flying high: a toast (or a big moment) the first time each height is passed in a flight (kern/play.h heightsPassed: 15, 20, 30, 50, 80, 100 km)
 const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
 function passed(f, k) {
-  if (k < HEIGHTS.length) { hud.toast(HEIGHTS[k], k === 4 ? 'good' : ''); if (k >= 3) audio.play('ring'); return; }
+  if (k < HEIGHTS.length) { hud.toast(HEIGHTS[k], k === 4 ? 'good' : ''); if (k >= 3) sounds.play('ring'); return; }
   hud.center('SPACE!', 3500); hud.toast('You flew into space! Above the Kármán line, 100 km up', 'good');
-  audio.mission('checkpoint', 12, 12); rig.shake(0.3); analytics.capture('space', { ...f.track, speed_kmh: Math.round(f.ac.v.length() * 3.6) });
+  sounds.mission('checkpoint', 12, 12); rig.shake(0.3); logbook.space(f.ac.v.length());
 }
 
 // ---------- launch pad ----------
@@ -1537,17 +780,9 @@ function padSpawn(ac, pad, env) {
   ac.rest(env); // resting on it (in contact), not dropped onto it
 }
 // online: someone is already on a start site (or just above it): start from the runway instead
-function siteBusy(x, z, y, r) {
-  if (!net.active) return false;
-  for (const p of net.players.values()) { const s = p.buf.snaps.at(-1); if (s && Math.hypot(s.x.x - x, s.x.z - z) < r + 10 && Math.abs(s.x.y - y) < 40) return true; }
-  return false;
-}
+function siteBusy(x, z, y, r) { return net.active && net.game.near(x, z, r + 10, y, 40, false); }
 // online: someone is already on the pad (or just above it): start from the runway instead
-function padBusy(pad) {
-  if (!net.active || !pad) return false;
-  for (const p of net.players.values()) { const s = p.buf.snaps.at(-1); if (s && pad.axisDist(s.x.x, s.x.z) < 30 && s.x.y < pad.deckY + 40) return true; }
-  return false;
-}
+function padBusy(pad) { return !!(net.active && pad) && net.game.near(pad.x, pad.z, 30, pad.deckY, 40, true); }
 
 // ---------- main loop ----------
 let last = performance.now();
@@ -1575,7 +810,7 @@ function governPerf(dt, drawnMs) {
   if (drawnMs == null) return; dt = Math.min(0.1, drawnMs / 1000); /* (per drawn frame, G1 above) */
   const ms = dt * 1000, steady = pacer.mode === 'steady' && state === 'flight'; perf.frame(ms);
   if (state === 'flight' && F && !F.paused && !F.warm && F.t > 8 && !fixedRes()) autoNote(F, dt, steady);
-  if (state === 'flight' && F?.t0) { if (ms < 1000) { F.frames++; F.activeT += dt; } if (!F.paused && performance.now() - F.t0 > 8000 && ms < 1000) F.fpsLow = Math.min(F.fpsLow, perf.fps); F.maxLevel = Math.max(F.maxLevel, perf.level); if (net.count > F.playersMax) F.playersMax = net.count; }
+  if (state === 'flight' && F?.t0) logbook.frame(F, dt, net.count);
   const fpsEl = document.getElementById('fps-meter');
   if (fpsEl) { fpsEl.style.display = settings.showFps && state === 'flight' ? '' : 'none'; if (settings.showFps) fpsEl.textContent = `${Math.round(perf.fps)} fps · ${Math.round(renderer.getPixelRatio() * 100)}% res${perf.level ? ' · lite ' + perf.level : ''}`; }
   if (state !== 'flight' && state !== 'hangar') return;
@@ -1584,36 +819,14 @@ function governPerf(dt, drawnMs) {
 }
 // how a flight on Auto runs (autoQuality.js nextTier), and the quality the next one gets for it, kept on this device
 function autoNote(f, dt, steady) {
-  const A = (f.auto ??= { tier: qualityTier(), active: 0, bad: 0, full: 0, gpus: [], steady, n: 0 }); A.active += dt;
-  if (perf.struggling(steady)) A.bad += dt; if (perf.scale >= 1 && perf.level === 0) A.full += dt;
-  if (A.n++ % 15 === 0 && gfxCore.stats?.gpuMs > 0 && A.gpus.length < 4000) A.gpus.push(gfxCore.stats.gpuMs);
+  logbook.autoNote(TIERS.indexOf(qualityTier()), dt, perf.struggling(steady), perf.scale >= 1 && perf.level === 0, gfxCore.stats?.gpuMs, steady);
 }
-function autoNext(f) {
-  const A = f.auto; if (!A || settings.quality !== 'auto' || A.tier !== autoTier) return;
-  const g = A.gpus.sort((a, b) => a - b), t = nextTier({ ...A, gpu: g.length > 20 ? g[g.length >> 1] : null });
-  if (t === autoTier) return;
-  LS.set('autoQuality', { v: AUTO_V, tier: t }); analytics.capture('auto_quality', { from: autoTier, to: t, active_s: Math.round(A.active), bad_s: Math.round(A.bad), gpu_ms: g.length ? +g[g.length >> 1].toFixed(1) : null });
-  autoTier = t; perf.scale = 1; perf.level = 0;
+function autoNext() {
+  if (settings.quality !== 'auto') return;
+  const t = logbook.autoNext(TIERS, autoTier, nextTier); if (!t) return;
+  LS.set('autoQuality', { v: AUTO_V, tier: t }); autoTier = t; perf.scale = 1; perf.level = 0;
 }
-// Depth precision is set almost entirely by the near plane: at 0.2 m a 24-bit depth buffer resolves only ~250 m steps
-// 30 km out, so from high up the far sea, skirt and terrain tiles z-fight in horizontal bands. Push the near plane out
-// as far as the closest things allow (our own plane's bounding sphere, the ground below the camera); the cockpit view,
-// a close orbit and crashes keep the default.
-function fitNearPlane(f) {
-  const cam = flightCam, ac = f.ac, w = f.world, p = cam.position;
-  let room = 0;
-  if (!ac.dead && !ac.wrecked) {
-    const dAc = p.distanceTo(ac.x) - ac.radius * 1.3;
-    const dGnd = p.y - Math.max(w.heightAt(p.x, p.z), w.waterLevel) - 60; // trees, buildings, hills nearby
-    room = Math.min(dAc, dGnd);
-  }
-  let near = clamp(room * 0.5, 0.2, w.rain?.visible || w.snow?.visible ? 0.5 : 20); // rain/snow streaks right in front of the lens
-  if (rig.mode === 'cockpit' && !ac.dead && rig.near) near = rig.near; // from the seat's clearance (stations.js): the panel and canopy frame never clip
-  // the far plane reaches the edge of the far terrain (where the haze has swallowed everything); depth precision is
-  // set by the near plane, so the long far plane costs next to nothing
-  const view = w.tiles?.far.viewDist() ?? 0, far = Math.max(60000, view, p.y > 5000 ? Math.hypot(view, p.y) * 1.1 : 0); // up high: still reach the world's far edge
-  if (Math.abs(near - cam.near) > 0.02 || far !== cam.far) { cam.near = near; cam.far = far; cam.updateProjectionMatrix(); }
-}
+const _sun = new THREE.Vector2();
 // tests (tools/test, __sky.fixedDt): the game time each drawn frame steps, instead of the frame's own time, so what a
 // test's drawn frames do is the same on any machine (null in play: always)
 let testDt = null;
@@ -1623,16 +836,18 @@ function frame(now) {
   // (Settings > Frame pacing: in a flight, this rAF let go while the GPU is behind; its time carries over to the next frame, pacer.js)
   const flying = state === 'flight' && !!F && !F.warm && !F.paused, t = performance.now();
   if (!pacer.tick(now, t, flying)) return;
+  controls.poll(); link.frame(); controls.draw(); // (what the page heard goes over before the game's frame: kern/border.h)
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
   const raw = now - last, dt = Math.min(FRAME_MAX, raw / 1000), drawnMs = drawnInterval(last); last = now;
   if (flying) pacer.begin(now, t, raw); else pacer.reset();
   governPerf(dt, drawnMs);
   if (state !== prevState) { if (state === 'hangar') hperf.arm(); else { hperf.stop(false); hangarRes(false); hangarDrewLast = false; } prevState = state; } // (a hangar visit: its own windows; the canvas back to its size)
   if (state === 'hangar') hperf.frame(raw, hangarDrew && drew.last, fstat); hangarDrew = false; /* (G1: a frame the core skipped drew nothing) */
-  if (state === 'flight' && F) { if (F.perfRec) { if (drawnMs != null) perfFrame(F, drawnMs); else if (!F.paused && !document.hidden) F.perfRec.undrawn++; } else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; F.perfRec = newPerfRec(lastStart, 'steady'); } }
+  if (state === 'flight' && F) { if (F.perfRec) { if (drawnMs != null) logbook.perfFrame(F, drawnMs, fstat); else if (!F.paused && !document.hidden) logbook.undrawn(); } else if (F.steadyAt != null && F.t >= F.steadyAt) { F.steadyAt = null; logbook.perfStart(F, lastStart, 'steady'); } }
   const js0 = performance.now();
   frameBegin(); // (the frame's one streaming budget, #406: frameBudget.js)
-  const hid = F?.warm; try { frameBody(dt); } finally { fstat.js = performance.now() - js0; if (hid?.n > 0 && hid.rec) hiddenFrame(hid, js0); fstat.calls = gfxCore.stats?.draws ?? 0; fstat.tris = gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); }
+  const hid = F?.warm; heard = false; try { frameBody(dt); if (!heard) { sounds.now(); audio.frame(); } /* (the border once a page frame, in a flight or not; what the mixer put off goes on) */ } finally { fstat.js = performance.now() - js0; if (hid?.n > 0 && hid.rec) hiddenFrame(hid, js0); fstat.calls = gfxCore.stats?.draws ?? 0; fstat.tris = gfxCore.stats?.triangles ?? 0; frameEnd(fstat.js); fstat.st = FB.frame.used; fstat.share = FB.frame.share; diag.frameDone(fstat); drew.last = !gfxCore.stats || gfxCore.stats.rendered !== 0; if (!drew.last) pacer.undrawn(); }
+  if (ctl.moved) { ctl.moved = false; link.frame(); controls.draw(); } // (held keys or a pad's trigger moved the throttle this frame: drawn in it too)
 }
 // The hangar at Low while its view moves (#530: an orbit, a zoom, a part dragged; the tablet at Resolution Full drew it
 // at 1920x1155 in 67-78 ms a frame, GPU-bound): drawn on a canvas of at most HANGAR_MOVE_PX pixels (Auto's size on the
@@ -1667,20 +882,11 @@ function frameBody(dt) {
     const tSt = performance.now(); subOut = 0; stepFlight(testDt ?? dt); const tPr = performance.now(); sub('f.step', tPr - tSt - subOut); /* (the step's own: World.update and traffic counted apart) */ // (testDt: tests only, __sky.fixedDt)
     if (F) {
       // sun flare + per-time-of-day grade
-      const w = F.world, sp = flightCam.position.clone().addScaledVector(w.sunDir, 1000).project(flightCam);
-      const onScreen = sp.z < 1 && Math.abs(sp.x) < 1.4 && Math.abs(sp.y) < 1.4;
-      // (whether the sun is hidden: a walk towards it over the ground and through the clouds, only while it's on screen
-      // (the flare is all it's for) and 10 times a second (smoothed below anyway), #469)
-      if (onScreen && !(F.sunAt > F.t - 0.1)) { F.sunAt = F.t; F.sunSeen = w.sunVisibility(flightCam); } else if (!onScreen) F.sunSeen = 0;
-      const vis = F.sunSeen ?? 0; F.sunVis = (F.sunVis ?? 0) + (vis - (F.sunVis ?? 0)) * Math.min(1, dt * 6);
-      post.tick(dt); post.flare(new THREE.Vector2(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5), onScreen ? F.sunVis * (1 - w.W.dark) : 0, w.sun.color, flightCam.aspect);
-      // Ultra: sun shafts from the open sky around the sun (also when the sun itself is just behind a ridge or a cloud)
-      const fx = perf.level < 1; /* (the occlusion, the shafts and the haze behind hot engines: the first things Auto quality sheds) */ post.haze = fx;
+      const fx = perf.level < 1, w = F.world, [u, v, flare, shafts, bloom, threshold, warmth, saturation, near, far] = F.round.picture(dt, fx); /* (kern/picture.h; fx: the occlusion, the shafts and the haze behind hot engines: the first things Auto quality sheds) */ post.haze = fx; _sun.set(u, v);
+      post.tick(dt); post.flare(_sun, flare, w.sun.color, flightCam.aspect); post.shafts(_sun, shafts, w.sun.color); // (Ultra's shafts: from the open sky round the sun, also when it's just behind a ridge or a cloud)
       post.ambientOcclusion({ on: fx, radiusK: 0.04, rMin: 0.25, rMax: 8, maxDist: 1200, strength: 1.5 }); // (a small floor so close-ups get crisp contact shadows, not metre-wide smudges)
-      post.shafts(new THREE.Vector2(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5), fx && sp.z < 1 && w.sunDir.y > -0.03 ? (1 - w.W.dark) * smoothstep(1.8, 1.0, Math.max(Math.abs(sp.x), Math.abs(sp.y))) : 0, w.sun.color);
-      const golden = Math.max(0, 1 - Math.abs(w.sunElev - 0.08) / 0.3);
-      post.look({ bloom: w.night ? 0.65 : 0.5, threshold: w.night ? 2.5 : 4.0, warmth: golden * 1.5 - w.W.dark * 0.5, saturation: (0.97 + golden * 0.12 - w.W.dark * 0.25) * (1 - 0.7 * (gvis.shown ? smoothstep(0, 0.7, gvis.grey) : 0)), contrast: 1.12, vignette: 0.3 }); // near-neutral colour, a little more contrast: photographic rather than candy
-      fitNearPlane(F);
+      post.look({ bloom, threshold, warmth, saturation, contrast: 1.12, vignette: 0.3 }); // (photographic rather than candy)
+      if (Math.abs(near - flightCam.near) > 0.02 || far !== flightCam.far) { flightCam.near = near; flightCam.far = far; flightCam.updateProjectionMatrix(); }
       setCrewView(renderer.domElement.height, qualityTier()); // (the crews' detail by size on screen: aboard.js)
       const warm = F.warm; if (warm) warm.n++;
       diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); gfxCore.frame(flightCam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight', flight: F, look: post }); /* (look: the grade's numbers, which the core's post-processing takes above Low: src/gfx/quality.js POST) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
@@ -1713,53 +919,7 @@ function onResize() {
   hangar.resize(w, h); flightCam.aspect = w / h; flightCam.updateProjectionMatrix();
 }
 window.addEventListener('resize', onResize);
-// Long-presses on a tablet must never open the browser's context menu or start a text selection:
-// both cancel the touch and leave the controls stuck.
-// Only real text boxes keep the menu (for paste). Sliders are <input> too, but on Android a long-press on one
-// opened the browser's own menu, so they are covered like everything else.
-const TEXT_INPUT = 'textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=number]';
-const notText = (e) => !(e.target.closest && e.target.closest(TEXT_INPUT));
-for (const t of [window, document]) {
-  t.addEventListener('contextmenu', (e) => { if (notText(e)) { e.preventDefault(); e.stopPropagation(); } }, { capture: true });
-  t.addEventListener('selectstart', (e) => { if (notText(e)) e.preventDefault(); }, { capture: true });
-}
-window.oncontextmenu = (e) => !notText(e) || false;
-// Stop the long-press gesture itself on the 3D view and the flight controls (Chrome/Android shows its menu
-// from the touch, not only via the contextmenu event). Pointer events still arrive, so nothing else changes.
-const noTouchDefault = (el) => el.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
-noTouchDefault(canvas); noTouchDefault(document.getElementById('touch-root'));
-// Scroll rails: a big grab handle beside each side panel, so a finger can scroll the panel without landing on
-// (and nudging) a control. Drag the thumb, or touch anywhere on the rail to jump there.
-function scrollRail(scroller, rail) {
-  const thumb = rail.firstElementChild;
-  const sync = () => {
-    const h = scroller.clientHeight, H = scroller.scrollHeight, track = rail.clientHeight;
-    const over = H > h + 2; rail.classList.toggle('idle', !over);
-    const th = over ? Math.max(56, track * h / H) : track;
-    thumb.style.height = th + 'px';
-    thumb.style.transform = `translateY(${over ? (track - th) * scroller.scrollTop / (H - h) : 0}px)`;
-  };
-  let grab = null;
-  const to = (y) => {
-    const r = rail.getBoundingClientRect(), th = thumb.offsetHeight, H = scroller.scrollHeight - scroller.clientHeight;
-    scroller.scrollTop = clamp((y - r.top - grab) / Math.max(1, r.height - th), 0, 1) * H;
-  };
-  rail.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); rail.setPointerCapture?.(e.pointerId);
-    const t = thumb.getBoundingClientRect();
-    grab = e.clientY >= t.top && e.clientY <= t.bottom ? e.clientY - t.top : t.height / 2; // off the thumb: centre it under the finger
-    rail.classList.add('drag'); to(e.clientY);
-  });
-  rail.addEventListener('pointermove', (e) => { if (grab !== null) to(e.clientY); });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) rail.addEventListener(t, () => { grab = null; rail.classList.remove('drag'); });
-  rail.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
-  scroller.addEventListener('scroll', sync, { passive: true });
-  new ResizeObserver(sync).observe(scroller);
-  new MutationObserver(sync).observe(scroller, { childList: true, subtree: true });
-  sync();
-}
-scrollRail($('#insp-scroll'), $('.inspector .rail'));
-scrollRail($('#part-list'), $('.palette .rail'));
+touchAndScroll(canvas); // (no long-press menus; the side panels' scroll handles: page/scroll.js)
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'flight' && F && !F.paused) togglePause(true); });
 // Android app back button (native/android MainActivity calls this): close a dismissable dialog; in flight, open the
 // pause menu or resume from it; in the hangar, act like Escape. Never quits the app. Unused in the browser.
@@ -1786,7 +946,7 @@ async function drawPartThumbs() {
     if (audio.samplesLoading) { setTimeout(step, 300); return; }
     const t0 = performance.now();
     do {
-      const i = Math.max(0, todo.findIndex((id) => PARTS[id].cat === activeCat)), id = todo.splice(i, 1)[0];
+      const i = Math.max(0, todo.findIndex((id) => PARTS[id].cat === page.activeCat)), id = todo.splice(i, 1)[0];
       const show = (u) => { thumbs[id] = u || ''; const img = document.querySelector(`#part-list .part-card[data-id="${id}"] img`); if (img && thumbs[id]) img.src = thumbs[id]; };
       let r = null; try { r = drawer.draw(id); } catch (e) { console.warn('part picture failed', id, e); r = ''; }
       if (r?.then) { r.then(show, (e) => { console.warn('part picture failed', id, e); show(''); }).then(() => (todo.length ? later(step, 50) : done())); return; } /* (the core's: one at a time) */
@@ -1842,6 +1002,7 @@ async function boot() {
   await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
   await picturesReady(saved && saved.parts?.length ? saved : presets[0]);
   await Promise.race([lent, gfxCore.ready]); /* (the render core's memory, which the game's module lives in: lentK.js; ready: no core) */
+  await openLink(); // (the page's door to the game, kern/border.h: the controls and online play go through it)
   hangar.setQuality(qualityTier());
   hangar.load(saved && saved.parts?.length ? saved : presets[0]);
   const ready = hangarReady(); // (lit and compiled while the menus are built)
@@ -1900,7 +1061,6 @@ async function boot() {
   window.__sky.compare = { begin: (o) => import('./gfxCompare.js').then((x) => x.begin(compareApi(), o)), result: () => import('./gfxCompare.js').then((x) => { try { const st = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return st && x.result(st); } catch { return null; } }) };
   try { if (localStorage.getItem('skywright.gfxCompare')) import('./gfxCompare.js').then((x) => x.resume(compareApi())).catch((e) => console.error('renderer diagnostics', e)); } catch { /* (no storage) */ }
 }
-const GFX_DIAG_MIN = 8; /* (src/gfxCompare.js DIAG_MINUTES) */
 const compareApi = () => ({ state: () => state, hint: (t) => ui.hint(t, 4000), paceMode });
 // The graphics can't run here (onDead above): said over everything, the splash and a loading screen too
 function graphicsStopped(webgl2) {
@@ -1923,6 +1083,7 @@ async function bootViewer() {
   prewarmAtlas(wallPx(qualityTier())); preloadFoliage();
   exposeSky();
   await Promise.race([lent, gfxCore.ready]); /* (as in boot: the memory the game's module lives in) */
+  await openLink();
   const v = await import('./viewer.js'), on = v.start(window.__sky); // (start calls startFlight before it first waits: state is 'loading' before the first frame, so no hangar frame is ever drawn)
   on.catch((e) => console.error('viewer:', e));
   requestAnimationFrame(frame);
@@ -1941,6 +1102,6 @@ function exposeSky() {
     swapVehicle(design) { hangar.load(design); if (F) restartFlight(); },
     // fixedDt: the game seconds each drawn frame steps the flight (tests: deterministic drawn frames); null: the frame's
     // own time, as in play
-    get fixedDt() { return testDt; }, set fixedDt(v) { testDt = v > 0 ? v : null; }, get tunnel() { return tunnel; }, gvis, openTunnel, closeTunnel, net, presets, settings, flightCfg, controls, rig, analytics, hud, onAction };
+    get fixedDt() { return testDt; }, set fixedDt(v) { testDt = v > 0 ? v : null; }, get tunnel() { return tunnel; }, gvis, openTunnel, closeTunnel, net, presets, settings, flightCfg, controls: ctl, rig, analytics, hud, onAction };
 }
 boot();

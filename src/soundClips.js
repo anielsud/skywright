@@ -1,0 +1,17 @@
+// The sounds by number, as kern/engines.h has them (the same lists in the same order: tools/test/soundk.js). '': no such clip.
+export const VOICES = ['piston', 'radial', 'turboprop', 'electric', 'jet', 'fan', 'rocket', 'rotor', 'dirtbike', 'sportbike', 'v8', 'outboard', 'inboard', 'jetski'];
+export const CLIPS = [
+  'amb_airport', 'amb_town', 'amb_city', 'wind_high', 'wind_storm', 'amb_cowbells', 'rain_canopy', 'veh_road', 'amb_waterfall', 'amb_river', 'bird_flock', 'bird_gull', 'bird_crow', 'siren_1', 'siren_2', 'train_horn',
+  'eng_piston_idle', 'eng_piston_high', 'eng_radial_idle', 'eng_radial_high', 'eng_turboprop_ext', 'eng_turboprop_ext', 'eng_jet_idle', 'eng_jet_high', 'eng_fan_idle', 'eng_jet_high', '', 'eng_rocket', 'eng_rotor_idle', 'eng_rotor_high', // (another's plane: idle and high a kind)
+  'eng_piston_idle', 'eng_piston_high', 'eng_piston_cabin', 'eng_radial_idle', 'eng_radial_high', 'eng_turboprop_ext', 'eng_turboprop_idle', 'eng_turboprop_high', 'eng_jet_idle', 'eng_jet_high', 'eng_jet_ab', 'eng_fan_idle', 'eng_fan_cabin', 'eng_rocket', 'eng_rotor_idle', 'eng_rotor_high', 'eng_rotor_cabin',
+  'eng_start_piston', 'eng_spool', 'eng_start_jet', 'eng_stop_piston', 'eng_stop_jet',
+  'wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop',
+  'bump_1', 'bump_2', 'bump_3', 'groan', 'creak_1', 'creak_2', 'creak_3', 'bld_wood', 'crash_metal', 'bld_crumble', 'debris_big', 'bld_glass_1', 'bld_glass_2', 'debris_small', 'bld_settle', 'bld_collapse', 'bld_collapse_big', 'sonic_rumble',
+  'tyre_chirp', 'splash', 'glass', 'explosion', 'boom', 'thunder_1', 'thunder_2', 'thunder_3', 'bird_strike', 'sw_gear', 'gear_motor', 'sw_flaps',
+  'ms_chime', 'ms_beep', 'ms_go', 'ms_fanfare', 'ms_fail', 'ms_record', 'vo_checkpoint', 'vo_three', 'vo_two', 'vo_one', 'vo_go', 'vo_complete', 'vo_aww', 'vo_record',
+];
+// what the game asks to be played by name (kern/sound.h PL_*): the first fifteen are worked out there; the rest are the page's own foley, asked for by the game
+export const PLAYS = ['impact', 'crack', 'glass', 'explosion', 'step', 'chirp', 'splash', 'gear', 'flaps', 'thunder', 'bird', 'ring', 'rocket', 'warn', 'sonicboom',
+  'click', 'clank', 'pop', 'place', 'remove', 'paint', 'select', 'rotate', 'move', 'flip', 'undo', 'redo', 'load', 'save'];
+export const MISSIONS = ['checkpoint', 'count', 'go', 'win', 'ok', 'fail', 'record'];
+export const SPACES = ['open', 'alpine', 'canyon', 'islands'];

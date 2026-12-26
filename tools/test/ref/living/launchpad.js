@@ -17,7 +17,7 @@ import { Place } from '../../../../src/place.js';
 import { ALS, LOC_Z } from '../../../../src/airportKit.js';
 import { Builder, C } from '../../../../src/buildings.js';
 import { launchPieces } from '../../../../src/placeModels.js';
-import { uprightStage } from '../../../../src/hangar.js';
+import { uprightStage } from '../../../../src/launchStand.js';
 import { Built } from '../../../../src/built.js';
 import { analyze } from '../../../../src/design.js';
 import { inFence } from '../../../../src/airportGround.js';

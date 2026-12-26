@@ -1,6 +1,7 @@
 // Two pages for tools/test/airdraw.js: the page's own renderer (src/gfx/gfx.js), all of it, over one made of maps (../../tapecore.js) where its compiled core is. One runs
 // the layers of this folder, one the game's (C++ through the pen): what each makes comes to the same kind of place. A picture put up from a canvas is known by the canvas
 // (Node draws none); a row read back from the sky's table is made up, the same for both pages when they ask for it as often.
+import { show } from '../../../../src/showK.js';
 import { createGfx } from '../../../../src/gfx/gfx.js';
 import { TapeCore } from '../../tapecore.js';
 import { paramsOf } from '../../../../src/gfx/matNames.js';
@@ -21,7 +22,7 @@ export async function page(flight, casts = false) {
     const own = { instances: [], drawable: [], mi: [], texture: [], mesh: [] }, keep = (k, f) => (d) => { const id = f(d); own[k].push(id); return id; }, ctx = { gfx, def, flight, scene: flight.scene, own, on: true, casts, caster: casts, pen: null, letGo() {}, material,
       instances: keep('instances', gfx.createInstances), mesh: keep('mesh', gfx.createMesh), texture: keep('texture', gfx.createTexture), instance: keep('mi', gfx.createInstance), drawable: keep('drawable', (d) => gfx.createDrawable({ order: def.order, layers: def.bits, ...d, cast: casts })), ...o };
     await def.create(ctx); gfx.flush(); const sent = (f) => { gfx.flush(); const n = C.records; f(); gfx.flush(); return C.records - n; };
-    return { ctx, def, frame: (q) => sent(() => def.update(ctx, q)), park: (on) => sent(() => { ctx.pen?.park(on); ctx.on = !on; if (ctx.pen) return; if (on) { gfx.flush(); ctx.was = own.drawable.filter((d) => C.draw.get(d).shown); } if (ctx.was.length) gfx.visibility(ctx.was, !on); }), /* (layers.js park, resume) */
+    return { ctx, def, frame: (q) => sent(() => { def.update(ctx, q); show().frame(gfx, q); }), park: (on) => sent(() => { ctx.pen?.park(on); ctx.on = !on; if (ctx.pen) return; if (on) { gfx.flush(); ctx.was = own.drawable.filter((d) => C.draw.get(d).shown); } if (ctx.was.length) gfx.visibility(ctx.was, !on); }), /* (layers.js park, resume) */
       end: () => sent(() => { ctx.pen?.drop(); def.dispose?.(ctx); for (const [k, f] of [['instances', 'destroyInstances'], ['drawable', 'destroyDrawable'], ['mi', 'destroyInstance'], ['texture', 'destroyTexture'], ['mesh', 'destroyMesh']]) for (const id of own[k].splice(0)) gfx[f](id); }) };
   };
   return { gfx, C, layer };

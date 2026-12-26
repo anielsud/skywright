@@ -36,7 +36,7 @@ registerLayer({
     for (const t of T.tiles.values()) add(ctx, t);
     ctx.sub = (t, on) => { const k = t.i + ',' + t.j, r = ctx.live.get(k); if (r && (r.t !== t || !on)) { ctx.live.delete(k); K.begin(); K.E.laGone(K.p, r.st); K.send(); } /* (built again at another detail: the one before goes) */ if (on) add(ctx, t); else t.draw = null; }; T.onTile(ctx.sub);
   },
-  update(ctx) { const K = ctx.K; if (!K) return; K.feed(); K.begin(); K.frame(ctx.on); },
+  update(ctx) { const K = ctx.K; if (K) K.frame(ctx.on); },
   dispose(ctx) { const S = ctx.T?.tileSubs, i = S ? S.indexOf(ctx.sub) : -1; if (i >= 0) S.splice(i, 1); if (HELD.K !== ctx.K) ctx.K?.free(); ctx.K = null; ctx.kit?.release(); },
 });
 

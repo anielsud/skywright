@@ -12,6 +12,7 @@ import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { simplifyGeometry } from './meshSimplify.js';
 import { geometry, loadModels } from './partModels.js';
 import { picture } from './pictures.js';
+import { noWorld } from './worldK.js';
 
 // { meshes(): { a material's key in HangarEnv.M: its shape }, feet, lamps }
 const MODEL = await (async () => {
@@ -25,9 +26,6 @@ const PROP_ERR = 0.015; // (metres: the props' simplification at Low, instancePr
 export const FIRE_L = [-28.5, 2.0, 10.5, 22], FIRE_R = [-29, -11, 10.5, 20]; // fire points (extinguisher, sign, red hatching) along the side walls // the open part of the door wall (z = -HD)
 export const roofY = (x) => EAVE + (RIDGE - EAVE) * (1 - Math.abs(x) / HW);
 const BASE = 'assets/hangar/';
-// the camera stays inside the shell and out of the office block
-const ROOM = new THREE.Box3(new THREE.Vector3(-HW + 0.8, -60, -HD + 0.8), new THREE.Vector3(HW - 0.8, EAVE + 2, HD - 0.8));
-const OBSTACLES = [new THREE.Box3(new THREE.Vector3(17.2, -1, 26.0), new THREE.Vector3(HW, 7.6, HD))];
 
 // ---------- small helpers ----------
 // A texture straight from the file's bytes as an ImageBitmap: the browser decodes it off the main thread (decoding an
@@ -240,66 +238,16 @@ export class HangarEnv {
       });
     this.dust = new THREE.Points(new THREE.BufferGeometry(), this.dustMat); this.dust.frustumCulled = false; this.dust.renderOrder = 6; this.root.add(this.dust);
   }
-  shaftGeometry(dir) { // dir: unit vector pointing from the scene towards the sun
-    const pos = [], fade = [], dust = [], seeds = [], r = rng(5);
-    const inward = dir.clone().negate(); // the way the light travels
-    const prism = (corners, len, f0) => { // corners of the aperture (4, in order), extruded along 'inward' to the floor
-      const far = corners.map((c) => { const t = Math.min(len, c.y / Math.max(0.05, -inward.y)); return c.clone().addScaledVector(inward, t); });
-      for (let i = 0; i < 4; i++) {
-        const a = corners[i], b = corners[(i + 1) % 4], c = far[(i + 1) % 4], d = far[i];
-        pos.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...a.toArray(), ...c.toArray(), ...d.toArray());
-        fade.push(f0, f0, 0, f0, 0, 0);
-      }
-      return far;
-    };
-    if (inward.z > 0.05 && inward.y < -0.05) { // the door faces -z: sun from the door side
-      const C = [new THREE.Vector3(DOOR.x0, 0.01, -HD), new THREE.Vector3(DOOR.x1, 0.01, -HD), new THREE.Vector3(DOOR.x1, DOOR.h, -HD), new THREE.Vector3(DOOR.x0, DOOR.h, -HD)];
-      prism(C, 200, 0.5);
-      for (let i = 0; i < 900; i++) { const p0 = new THREE.Vector3(DOOR.x0 + r() * (DOOR.x1 - DOOR.x0), r() * DOOR.h, -HD); const t = r() * p0.y / Math.max(0.05, -inward.y); dust.push(...p0.addScaledVector(inward, t).toArray()); seeds.push(r()); }
-    }
-    if (inward.y < -0.2) for (const [a, b] of [[-34, -30], [-14, -10], [10, 14], [30, 34]]) {
-      for (let z = -HD + 0.5; z < HD - 1; z += 10) {
-        const C = [new THREE.Vector3(a, roofY(a), z), new THREE.Vector3(b, roofY(b), z), new THREE.Vector3(b, roofY(b), z + 9), new THREE.Vector3(a, roofY(a), z + 9)];
-        prism(C, 200, 0.22);
-        for (let i = 0; i < 25; i++) { const p0 = new THREE.Vector3(a + r() * (b - a), 0, z + r() * 9); p0.y = roofY(p0.x); const t = r() * p0.y / -inward.y; const q = p0.addScaledVector(inward, t); if (Math.abs(q.x) < HW && Math.abs(q.z) < HD) { dust.push(...q.toArray()); seeds.push(r()); } }
-      }
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('fade', new THREE.Float32BufferAttribute(fade, 1));
-    this.shafts.geometry.dispose(); this.shafts.geometry = g;
-    const d = new THREE.BufferGeometry(); d.setAttribute('position', new THREE.Float32BufferAttribute(dust, 3)); d.setAttribute('seed', new THREE.Float32BufferAttribute(seeds, 1));
-    this.dust.geometry.dispose(); this.dust.geometry = d;
-  }
-
   // ---------- time of day ----------
+  // (all of it worked out in kern/hangar.h hgHour: here it's put on the lamps, the paints and the floor's pictures)
   setHour(h) {
     h = ((+h % 24) + 24) % 24; if (Math.abs(h - this.hour) < 0.01) return false; this.hour = h;
-    const a = ((h - 6) / 12) * Math.PI, elev = Math.sin(a) * 0.95, day = THREE.MathUtils.smoothstep(elev, -0.08, 0.15);
-    // 6 h east (+x), noon on the door side (-z), 18 h west; the door faces a little towards the sun's path all day
-    const az = THREE.MathUtils.clamp(a, 0, Math.PI), e = Math.max(Math.asin(THREE.MathUtils.clamp(elev, -1, 1)), 0.03);
-    const hz = new THREE.Vector2(Math.cos(az), -Math.sin(az) - 0.6).normalize();
-    const dir = new THREE.Vector3(hz.x * Math.cos(e), Math.sin(e), hz.y * Math.cos(e)).normalize();
-    const low = 1 - THREE.MathUtils.smoothstep(elev, 0.02, 0.35); // golden hour
-    const sunCol = new THREE.Color(1, 0.97, 0.92).lerp(new THREE.Color(1, 0.62, 0.32), low);
-    this.sunDir = dir;
-    this.sun.position.copy(dir).multiplyScalar(160); this.sun.target.position.set(0, 0, 0);
-    this.sun.color.copy(sunCol); this.sun.intensity = 3.6 * day; this.sun.visible = day > 0.01;
-    if (!this.sun.visible) { this.sun.intensity = 0; }
-    // sky
-    const zen = new THREE.Color(0.09, 0.26, 0.72).lerp(new THREE.Color(0.012, 0.02, 0.045), 1 - day), hor = new THREE.Color(0.42, 0.6, 0.9).lerp(new THREE.Color(0.95, 0.6, 0.38), low * day).lerp(new THREE.Color(0.03, 0.04, 0.07), 1 - day);
-    this.skyU.sunDir.value.copy(dir); this.skyU.zenith.value.copy(zen).multiplyScalar(1.2); this.skyU.horizon.value.copy(hor).multiplyScalar(1.15); this.skyU.sunCol.value.copy(sunCol).multiplyScalar(day * 1.5); this.skyU.night.value = 1 - day;
-    this.hillsMat.color.setScalar(0.25 + 0.75 * day).multiply(new THREE.Color(1, 1, 1).lerp(new THREE.Color(1, 0.85, 0.75), low * day));
-    this.scene.fog = new THREE.Fog(hor.clone().multiplyScalar(1.15), 300, 1700);
-    // interior: daylight glazing, lamps, the fill, the light map
-    const glaze = new THREE.Color(0.9, 0.95, 1.05).multiplyScalar(0.4 + 2.6 * day).lerp(new THREE.Color(0.03, 0.04, 0.07), 1 - day);
-    this.M.sky.color.copy(glaze);
-    this.hemi.color.set(0xdfe8f2).multiplyScalar(0.6 + 0.4 * day); this.hemi.groundColor.set(0xa49d92); this.hemi.intensity = 0.55 + 0.45 * day;
-    this.key.intensity = 650 + 300 * (1 - day);
-    this.M.lit.color.setScalar(1.4 + 0.6 * (1 - day));
-    this.composeLight(0.75 + 0.5 * (1 - day), new THREE.Color(0.55, 0.62, 0.72).multiplyScalar(day * 0.9).lerp(new THREE.Color(1, 0.75, 0.5), low * day * 0.6));
-    this.floorMat.lightMapIntensity = 0.8;
-    this.shaftMat.uniforms.tint.value.copy(sunCol).multiplyScalar(0.022 * day);
-    this.dustMat.uniforms.tint.value.copy(sunCol).multiplyScalar(0.22 * day);
-    this.shaftGeometry(dir); this.shafts.visible = this.dust.visible = false; this.applyTier();
+    const E = noWorld().E; E.areset(); const p = E.hgHour(h) >>> 0, b = E.memory.buffer, D = new Float64Array(b, p, 48), I = new Uint32Array(b, p + 384, 4); let k = 0; const one = () => D[k++], v = (o) => { o.fromArray(D, k); k += 3; return o; }, C = () => v(new THREE.Color()), S = this.skyU, sun = this.sun; // (Daylight's, in order)
+    v((this.sunDir = new THREE.Vector3())); S.sunDir.value.copy(this.sunDir); sun.position.copy(this.sunDir).multiplyScalar(160); sun.target.position.set(0, 0, 0); v(sun.color); sun.intensity = one(); sun.visible = one() !== 0;
+    v(S.zenith.value); v(S.horizon.value); v(S.sunCol.value); S.night.value = one(); v(this.hillsMat.color); this.scene.fog = new THREE.Fog(C(), 300, 1700); v(this.M.sky.color);
+    v(this.hemi.color); v(this.hemi.groundColor); this.hemi.intensity = one(); this.key.intensity = one(); this.M.lit.color.setScalar(one()); const lamps = one(), spill = C(); v(this.shaftMat.uniforms.tint.value); v(this.dustMat.uniforms.tint.value);
+    const nb = one(), nm = one(), list = (i, n) => new Float32Array(b, I[i], n).slice(), into = (o, own, at, n) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(list(at, n * 3), 3)); g.setAttribute(own, new THREE.BufferAttribute(list(at + 1, n), 1)); o.geometry.dispose(); o.geometry = g; };
+    into(this.shafts, 'fade', 0, nb); into(this.dust, 'seed', 2, nm); this.composeLight(lamps, spill); this.floorMat.lightMapIntensity = 0.8; this.shafts.visible = this.dust.visible = false; this.applyTier();
     return true;
   }
 
@@ -397,13 +345,8 @@ export class HangarEnv {
     if (foot) { this.repaintAO(); }
     return out;
   }
-  // a soft darkening on the floor under the plane (its bounding box, shrunk: wings are high, the gear is narrow)
-  setPlaneFootprint(box) {
-    const f = box.isEmpty() ? null : [(box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2, (box.max.x - box.min.x) * 0.45, (box.max.z - box.min.z) * 0.6, 0, 0.45];
-    const old = this.planeFoot; if (!f && !old) return;
-    if (f && old && f.every((v, i) => Math.abs(v - old[i]) < 0.25)) return;
-    this.planeFoot = f; this.repaintAO();
-  }
+  // a soft darkening on the floor under the plane: [x, z, w, d, turn, how dark], or null (kern/hangar.h footing)
+  setPlaneFootprint(f) { this.planeFoot = f; this.repaintAO(); }
   repaintAO() { // footprints changed: redraw the AO canvas (keeps the light map)
     const img = this.floorMat.aoMap.image, ag = img.getContext('2d'), S = img.width, H = img.height;
     ag.setTransform(1, 0, 0, 1, 0, 0); ag.fillStyle = '#fff'; ag.fillRect(0, 0, S, H); ag.setTransform(S / (2 * HW), 0, 0, H / (2 * HD), S / 2, H / 2);
@@ -415,20 +358,6 @@ export class HangarEnv {
       ag.restore();
     }
     this.aoTex.needsUpdate = true;
-  }
-
-  // keep the orbit camera inside the shell and out of the office block (pull it in along the line to the target)
-  clampCamera(camera, target) {
-    const d = camera.position.clone().sub(target), len = d.length(); if (len < 1e-4) return false;
-    const dir = d.clone().divideScalar(len), ray = new THREE.Ray(target.clone(), dir);
-    let t = len;
-    // leaving the room: the exit distance along the ray (target is assumed inside)
-    if (ROOM.containsPoint(target)) {
-      for (let a = 0; a < 3; a++) { const o = target.getComponent(a), v = dir.getComponent(a); if (Math.abs(v) < 1e-6) continue; const lim = v > 0 ? ROOM.max.getComponent(a) : ROOM.min.getComponent(a); t = Math.min(t, (lim - o) / v); }
-    }
-    for (const b of OBSTACLES) { if (b.containsPoint(target)) continue; const hit = ray.intersectBox(b, new THREE.Vector3()); if (hit) t = Math.min(t, hit.distanceTo(target) - 0.4); }
-    if (t < len - 1e-3) { camera.position.copy(target).addScaledVector(dir, Math.max(0.5, t)); return true; }
-    return false;
   }
 }
 

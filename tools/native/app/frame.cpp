@@ -1,0 +1,101 @@
+// The frame of the native app: one thread that has the core, the clock and the game; the window that comes and goes; touches and numbers that arrive from others.
+//   the thread   lives as long as the process, whatever happens to the activity: what was loaded stays loaded
+//   the window   window(surface) and window(null) return when the core has taken it or let it go (Android takes the old one away as surfaceDestroyed returns)
+//   the clock    a frame a refresh (Choreographer), while there's a window and the app is in front; the time away isn't played
+//   the numbers  one block, laid out as page.js has it: { i32 the page's count, i32 ours, 8 bytes, 64 doubles from the page, 64 for it }. An odd count: being written.
+//                (the test page's own; the game's go through the border) In memory shared with the page if the web view has it, else copied in and out by calls (Main.java)
+//   the border   kern/border.h, whole: the page's thread brings a block and takes the newest packet (cross), under a lock held only for that; the frame hears it at its start and puts out
+//                its own at its end. Neither waits for the other's work
+#include "frame.h"
+#include "sg_native.h"
+#include "sg_platform.h"
+#include "skygfx.h"
+#include <android/asset_manager_jni.h>
+#include <android/choreographer.h>
+#include <android/log.h>
+#include <android/looper.h>
+#include <android/native_window_jni.h>
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <mutex>
+#include <string.h>
+#include <thread>
+#include <time.h>
+#include <vector>
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyFrame", __VA_ARGS__)
+extern "C" { void* game_borderNew(); void* game_borderAt(void*, int); void game_borderIn(void*); void game_borderHear(void*); void game_borderOut(void*, double, double); void game_borderTakes(void*, uint32_t); uint32_t game_borderGives(void*); void game_borderGone(void*); }
+namespace {
+void* gBorder = nullptr; std::mutex gCross; const uint32_t ROOM = 1 << 16; /* (border.h BLOCK) */
+double now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec * 1e-6; }
+
+struct Block { std::atomic<int32_t> page, native; int32_t pad[2]; double in[NUMBERS], out[NUMBERS]; };
+static_assert(sizeof(Block) == 16 + 2 * 8 * NUMBERS);
+Block gOwn{}; std::atomic<Block*> gBlock{ &gOwn }; std::mutex gCopy; /* (gCopy: the copied way only: a call in is one writer, the frame another) */
+/* (a double at a time, relaxed: the other side may be writing, and the counts say whether to believe it) */
+void take(double* d, const double* s) { for (int i = 0; i < NUMBERS; i++) __atomic_load(&s[i], &d[i], __ATOMIC_RELAXED); }
+void give(double* d, const double* s) { for (int i = 0; i < NUMBERS; i++) __atomic_store(&d[i], const_cast<double*>(&s[i]), __ATOMIC_RELAXED); }
+
+struct App {
+    std::mutex lock; std::condition_variable done; std::deque<std::function<void()>> jobs; std::vector<Touch> touches; ALooper* loop = nullptr; bool started = false;
+    /* the thread's own */
+    ANativeWindow* win = nullptr; AAssetManager* files = nullptr; bool core = false, front = false, asked = false; int w = 0, h = 0; double last = 0, t = 0, in[NUMBERS]{}, out[NUMBERS]{};
+    uint32_t frames = 0, drawn = 0, windows = 0, torn = 0, errors = 0, nTouch[4] = {}, away = 0; std::string error; float at[2] = {}; std::vector<uint8_t> ev = std::vector<uint8_t>(1 << 16);
+
+    void run() { loop = ALooper_prepare(0); { std::lock_guard<std::mutex> l(lock); started = true; } done.notify_all(); for (;;) { ALooper_pollOnce(-1, 0, 0, 0); for (;;) { std::function<void()> j; { std::lock_guard<std::mutex> l(lock); if (jobs.empty()) break; j = std::move(jobs.front()); jobs.pop_front(); } j(); } } }
+    void start() { std::unique_lock<std::mutex> l(lock); if (loop) return; std::thread([this] { { std::lock_guard<std::mutex> c(gCross); gBorder = game_borderNew(); } run(); }).detach(); /* (the game's memory is its thread's alone) */ done.wait(l, [this] { return started; }); }
+    void post(std::function<void()> j) { { std::lock_guard<std::mutex> l(lock); jobs.push_back(std::move(j)); } ALooper_wake(loop); }
+    void call(std::function<void()> j) { bool did = false; post([&] { j(); { std::lock_guard<std::mutex> l(lock); did = true; } done.notify_all(); }); std::unique_lock<std::mutex> l(lock); done.wait(l, [&] { return did; }); }
+
+    void window(ANativeWindow* n, int nw, int nh) {
+        if (n && core && n == win && nw == w && nh == h) { ANativeWindow_release(n); return; }
+        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; gameMake(files); }
+        else if (core && sg_native_window(n, uint32_t(nw), uint32_t(nh))) LOG("window: %s", sg_last_error());
+        if (win) ANativeWindow_release(win); win = n; if (!n) { away++; return; }
+        windows++; w = nw; h = nh; struct { SgRecordHeader r; SgViewport v; } q{ { SG_OP_VIEWPORT, 0, sizeof(SgViewport) }, { 0, 0, 0, uint32_t(w), uint32_t(h) } }; sg_tape((const uint8_t*)&q, sizeof q, 1); last = 0; ask();
+    }
+    void ask() { if (asked || !win || !front) return; asked = true; AChoreographer_postFrameCallback64(AChoreographer_getInstance(), [](int64_t ns, void* me) { ((App*)me)->tick(ns * 1e-6); }, this); }
+    void tick(double ms) {
+        asked = false; if (!win || !front) return; ask(); /* (at once: a frame that runs long doesn't miss the refresh after) */
+        const double dt = last ? std::min(0.1, std::max(0.0, (ms - last) / 1e3)) : 1 / 60.0; last = ms; t += dt; frames++;
+        std::vector<Touch> now_; { std::lock_guard<std::mutex> l(lock); now_.swap(touches); } for (auto& q : now_) { nTouch[q.what]++; if (q.what < 3) { at[0] = q.x; at[1] = q.y; } }
+        Block* b = gBlock; { double v[NUMBERS]; const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->page.load(std::memory_order_acquire); take(v, b->in); std::atomic_thread_fence(std::memory_order_acquire); if (!(c & 1) && b->page.load(std::memory_order_relaxed) == c) memcpy(in, v, sizeof in); else torn++; if (own) gCopy.unlock(); } /* (caught in the middle of being written: last frame's do) */
+        const Frame f{ dt, t, w, h, now_.data(), int(now_.size()), in, out, sg_frame_ready() != 0 }; { std::lock_guard<std::mutex> l(gCross); game_borderIn(gBorder); } game_borderHear(gBorder); gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } sg_frame(nullptr, 0); events();
+        { const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->native.load(std::memory_order_relaxed); b->native.store(c + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); give(b->out, out); b->native.store(c + 2, std::memory_order_release); if (own) gCopy.unlock(); }
+        SgStats s; sg_stats(&s); drawn += s.rendered; if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; }
+    }
+    void events() { for (uint32_t n; (n = sg_events(ev.data(), uint32_t(ev.size())));) { if (n & SG_EVENTS_TOO_BIG) { ev.resize(n & ~SG_EVENTS_TOO_BIG); continue; } for (uint32_t a = 0; a < n;) { SgRecordHeader h; memcpy(&h, &ev[a], 8); gameEvent(h.op, &ev[a + 8], h.size); a += 8 + h.size; } } }
+    std::string says() {
+        SgStats s{}; if (core) sg_stats(&s); uint32_t sh[7]; sg_native_shader_counts(sh); char b[900];
+        snprintf(b, sizeof b, "{\"core\":%d,\"window\":%d,\"front\":%d,\"size\":[%d,%d],\"frames\":%u,\"drawn\":%u,\"time\":%.3f,\"windows\":%u,\"away\":%u,\"torn\":%u,\"touches\":[%u,%u,%u,%u],\"at\":[%.0f,%.0f],\"in\":[%g,%g,%g],\"shared\":%d,\"made\":%u,\"kept\":%u,\"store\":[%u,%u,%u,%u,%u],\"pending\":%u,\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"error\":\"%.200s\",\"game\":%s}",
+            core, win != nullptr, front, w, h, frames, drawn, t, windows, away, torn, nTouch[0], nTouch[1], nTouch[2], nTouch[3], at[0], at[1], in[0], in[1], in[2], gBlock != &gOwn, sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], s.compilesPending, s.draws, s.triangles, errors, error.c_str(), core ? gameSays().c_str() : "null"); return b;
+    }
+} A;
+}
+#define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
+JNI(void, start)(JNIEnv* E, jclass, jobject assets, jstring dir, jstring materials) {
+    if (A.loop) return; const char *d = E->GetStringUTFChars(dir, 0), *m = E->GetStringUTFChars(materials, 0); sg_native_shaders((std::string(d) + "/shaders").c_str(), m); E->ReleaseStringUTFChars(dir, d); E->ReleaseStringUTFChars(materials, m);
+    A.files = AAssetManager_fromJava(E, E->NewGlobalRef(assets)); A.start(); /* (the process's own assets: they outlive any activity) */
+}
+JNI(void, window)(JNIEnv* E, jclass, jobject surface, jint w, jint h) { ANativeWindow* n = surface ? ANativeWindow_fromSurface(E, surface) : nullptr; A.call([=] { A.window(n, w, h); }); }
+JNI(void, front)(JNIEnv*, jclass, jboolean on) { A.call([=] { A.front = on; A.last = 0; if (on) A.ask(); }); }
+JNI(void, touch)(JNIEnv*, jclass, jint id, jint what, jfloat x, jfloat y, jlong ms) { std::lock_guard<std::mutex> l(A.lock); if (A.touches.size() < 4096) A.touches.push_back({ id, what, x, y, double(ms) }); }
+JNI(jstring, state)(JNIEnv* E, jclass) { std::string s; A.call([&] { s = A.says(); }); return E->NewStringUTF(s.c_str()); }
+/* the numbers' block: the shared one from now on (null: our own again, copied). It must stay mapped till the next call */
+JNI(void, share)(JNIEnv* E, jclass, jobject buffer) { Block* b = buffer && E->GetDirectBufferCapacity(buffer) >= jlong(sizeof(Block)) ? (Block*)E->GetDirectBufferAddress(buffer) : nullptr; A.call([=] { gBlock = b ? b : &gOwn; }); }
+JNI(jint, size)(JNIEnv*, jclass) { return jint(sizeof(Block)); }
+/* the copied way: the page's numbers in, ours out (a thread of the web view's) */
+JNI(void, swap)(JNIEnv* E, jclass, jdoubleArray in, jdoubleArray out) {
+    std::lock_guard<std::mutex> l(gCopy); if (in) { E->GetDoubleArrayRegion(in, 0, std::min<jsize>(NUMBERS, E->GetArrayLength(in)), gOwn.in); gOwn.page += 2; } if (out) E->SetDoubleArrayRegion(out, 0, std::min<jsize>(NUMBERS, E->GetArrayLength(out)), gOwn.out);
+}
+/* the border: the page's block over, the newest packet back (a thread of the web view's). A byte a character */
+static jstring crossed(JNIEnv* E, jstring block, uint32_t (*f)(uint8_t* room, uint32_t n, int k, const uint8_t*& back), int k) {
+    static std::vector<jchar> c(ROOM), d; const uint32_t n = uint32_t(E->GetStringLength(block)); if (n > ROOM) return E->NewString(nullptr, 0);
+    std::lock_guard<std::mutex> l(gCross); if (!gBorder) return E->NewString(nullptr, 0); uint8_t* room = (uint8_t*)game_borderAt(gBorder, 0); E->GetStringRegion(block, 0, jsize(n), c.data()); for (uint32_t i = 0; i < n; i++) room[i] = uint8_t(c[i]);
+    const uint8_t* b = nullptr; const uint32_t m = f(room, n, k, b); d.resize(m); for (uint32_t i = 0; i < m; i++) d[i] = b[i]; return E->NewString(d.data(), jsize(m));
+}
+JNI(jstring, cross)(JNIEnv* E, jclass, jstring block) { return crossed(E, block, [](uint8_t*, uint32_t n, int, const uint8_t*& b) { game_borderTakes(gBorder, n); b = (const uint8_t*)game_borderAt(gBorder, 1); return game_borderGives(gBorder); }, 0); }
+/* the same with nothing done: what it costs by size */
+JNI(jstring, echo)(JNIEnv* E, jclass, jstring block, jint bytes) { return crossed(E, block, [](uint8_t* room, uint32_t, int k, const uint8_t*& b) { b = room; return std::min(uint32_t(k), ROOM); }, std::max(0, int(bytes))); }
+JNI(void, gone)(JNIEnv*, jclass) { std::lock_guard<std::mutex> l(gCross); if (gBorder) game_borderGone(gBorder); }

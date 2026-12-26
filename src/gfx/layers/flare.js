@@ -13,11 +13,11 @@ export const OUTPUTS = {
 export const ID = 'post.flare';
 registerLayer({
   id: ID, views: ['flight'], order: ORDER.overlay, bits: BITS.world,
-  async create(ctx) { const W = ctx.flight?.world; if (!W || !postCfg(W.qName)) return; const mat = await ctx.material('flare_low'); ctx.F = new Aloft(ctx, (E, A) => E.flareNew(A), { flare_low: mat }); },
+  async create(ctx) { const W = ctx.flight?.world; if (!W || !postCfg(W.qName)) return; const mat = await ctx.material('flare_low'); ctx.F = new Aloft(ctx, 'flare', (E, A) => E.flareNew(A), { flare_low: mat }); },
   update(ctx, { globals }) {
     const K = ctx.F, u = globals?.look?.grade?.uniforms; if (!K) return; const s = K.st; s[0] = u && QUALITY.post !== false ? 1 : 0;
     if (u) { const p = u.sunUV.value, t = u.sunTint.value; s.set([p.x, p.y, u.sunVis?.value ?? 0, u.aspect?.value ?? 1, t.r ?? t.x, t.g ?? t.y, t.b ?? t.z, u.film?.value ?? 0], 1); }
-    K.E.flareFrame(K.p, ctx.on ? 1 : 0); K.pen.send();
+    K.line.go(ctx.on);
   },
   dispose(ctx) { ctx.F?.free(); },
 });

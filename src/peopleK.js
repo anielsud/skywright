@@ -1,74 +1,80 @@
 // People's side of their compiled code (kern/people.h, in the World's own module: worldK.js): the crowd on a city's
-// pavements (CrowdK), whoever is on foot (stepFoot, exitFrom, reachOf) and a body knocked over (DollK).
+// pavements (CrowdK), whoever is on foot (FootK, exitFrom, reachOf) and those knocked over (FallersK): kern/afoot.h runs these.
 import * as THREE from 'three';
 import { WorldK, noWorld, ASK, SURF } from './worldK.js';
-import { into } from './flightK.js';
-import { tableOf } from './kernMod.js';
+import { into, seen } from './flightK.js';
+import { putIn, tableOf } from './kernMod.js';
 
 const put = (E, A) => { const p = E.aalloc(A.byteLength) >>> 0; new A.constructor(E.memory.buffer, p, A.length).set(A); return p; };
 const doubles = (E, p, n) => new Float64Array(E.memory.buffer, p, n);
 
-// ---- the parked vehicle as boxes in its own frame, its live parts' hull points and whole tyres: [x, q, how many, low and high corners]
-export function partBoxes(ac) {
-  const key = ac.parts.reduce((n, p) => n + (p.alive ? 1 : 0), 0); if (ac._boxes?.key === key) return ac._boxes;
-  const list = [], B = ac.boxes(); ac.parts.forEach((p, k) => { const o = k * 6; if (p.alive && Number.isFinite(B[o])) list.push({ lo: new THREE.Vector3().fromArray(B, o), hi: new THREE.Vector3().fromArray(B, o + 3), cat: p.d.cat, centre: p.center }); });
-  const block = new Float64Array(8 + list.length * 6); block[7] = list.length; list.forEach((q, k) => block.set([q.lo.x, q.lo.y, q.lo.z, q.hi.x, q.hi.y, q.hi.z], 8 + k * 6)); return (ac._boxes = { key, list, block });
-}
-const bodyIn = (E, ac) => { if (!ac) return 0; const { block } = partBoxes(ac), { x, q } = ac; block[0] = x.x; block[1] = x.y; block[2] = x.z; block[3] = q.x; block[4] = q.y; block[5] = q.z; block[6] = q.w; return put(E, block); };
 // f with env's ground in reach of the module
 function asking(env, f) { const K = into(env, false), E = K.E; E.areset(); try { return f(E, K); } finally { ASK.env = null; } }
 
 // The ground under feet at (x, z) from a little above y: { h, n, type } (water is type 'water' at its surface)
 export const groundBelow = (env, x, z, y) => asking(env, (E, K) => { E.wkBelow(x, z, y); const r = answer(E); return { h: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; });
 const answer = (E) => doubles(E, E.answer() >>> 0, 8);
-const RUN = 1, JUMP = 2, FOOT = 16; // (Foot: x, v, heading, on the ground, air, blocked, shoved, the ground's height, normal and type)
-// the walker's frame (walker.js Walker), in steps of 1/60 s
-export function stepFoot(w, dt, input, env, world) {
-  asking(env, (E, K) => {
-    const { x, v } = w, C = world?.crowd?.on ? world.crowd.K(K) : null, F = put(E, Float64Array.of(x.x, x.y, x.z, v.x, v.y, v.z, w.heading, w.onGround ? 1 : 0, w.air, w.blocked, w.shoved, 0, 0, 0, 0, 0)), B = bodyIn(E, w.vehicle);
-    E.wkStep(F, dt, input?.mx || 0, input?.mz || 0, (input?.run ? RUN : 0) | (input?.jump ? JUMP : 0), B, C ? C.p : 0, C ? world.crowd.t : 0); const r = doubles(E, F, FOOT);
-    x.set(r[0], r[1], r[2]); v.set(r[3], r[4], r[5]); w.heading = r[6]; w.onGround = r[7] !== 0; w.air = r[8]; w.blocked = r[9]; w.shoved = r[10]; w.ground = { h: r[11], n: new THREE.Vector3(r[12], r[13], r[14]), type: SURF[r[15]] };
-  });
+// ---- whoever is on foot (kern/afoot.h Walker): w, the page's Walker (walker.js). It lies in the session's module, so it outlives a World's; what steps it is the World's
+const RUN = 1, JUMP = 2, HEAD = 26, DOWN = ['fly', 'lie', 'rise', 'done'];
+const gone = new FinalizationRegistry((p) => noWorld().E.afEnd(p)), boned = (R) => [R?.p || 0, R ? R.bonesAt : 0, ...(R ? R.legs : [0, 0]), R?.floorY || 0, R?.top || 1];
+export class FootK {
+  constructor(w, tall) { this.w = w; this.at = new THREE.Vector3(); this.turn = 0; const { E } = noWorld(); this.p = E.afNew(...boned(w.rig), tall) >>> 0; gone.register(this, this.p, this); }
+  get n() { const b = noWorld().E.memory.buffer; if (b !== this.b) { this.b = b; this._n = new Float64Array(b, this.p, HEAD); } return this._n; }
+  put() { const { w, n } = this, { x, v } = w; n[0] = x.x; n[1] = x.y; n[2] = x.z; n[3] = v.x; n[4] = v.y; n[5] = v.z; n[6] = w.heading; n[7] = w.onGround ? 1 : 0; n[8] = w.air; n[16] = w.phase; }
+  look() {
+    const { w, n } = this; w.x.set(n[0], n[1], n[2]); w.v.set(n[3], n[4], n[5]); w.heading = n[6]; w.onGround = n[7] !== 0; w.air = n[8]; w.blocked = n[9]; w.shoved = n[10]; const g = (w.ground ||= { h: 0, n: new THREE.Vector3(), type: '' }); g.h = n[11]; g.n.set(n[12], n[13], n[14]); g.type = SURF[n[15]];
+    w.phase = n[16]; w.speed = n[17]; this.at.set(n[18], n[19], n[20]); this.turn = n[21]; w.walked = n[23]; w.fixing = n[24]; w.down = n[22] >= 0 ? this.doll(DOWN[n[22]]) : null;
+  }
+  // (x: its joints, stretch: how far its links are off their lengths: tests)
+  doll(state) { const d = (this.d ||= new DollK(noWorld().E, noWorld().E.afDoll(this.p) >>> 0)); d.state = state; return d; }
+  place(env, x, z, heading, y) { asking(env, (E) => E.afPlace(this.p, x, z, heading, y)); }
+  step(dt, input, env, world) { const w = this.w; asking(env, (E, K) => { const C = world?.crowd?.on ? world.crowd.K(K) : null, go = (d, n) => E.afStep(this.p, dt, input?.mx || 0, input?.mz || 0, (input?.run ? RUN : 0) | (input?.jump ? JUMP : 0), d, n, C ? C.p : 0, C ? world.crowd.t : 0); if (w.vehicle) seen(w.vehicle, K, go); else go(0, 0); }); }
+  sync(dt) { noWorld().E.afSync(this.p, dt); }
+  knock(hit) { return !!noWorld().E.afKnock(this.p, hit.v.x, hit.v.y, hit.v.z, hit.y ?? NaN, hit.hop ?? 2.5); } /* (the traffic may be asking, its own numbers in there: nothing put in) */
+  push(x, z) { noWorld().E.afPush(this.p, x, z); }
+  fix() { noWorld().E.afFix(this.p); }
+  free() { if (!this.p) return; gone.unregister(this); noWorld().E.afEnd(this.p); this.p = 0; }
 }
-// the camera behind whoever is on foot (cameras.h walk; rig: Eye): nothing between it and them, a wall within r or the vehicle
-export function walked(rig, w, env, world, ac, r) { asking(env, (E) => E.rigWalk(rig, w.x.x, w.x.y, w.x.z, w.heading, w.speed, r, bodyIn(E, ac))); }
-// how far feet at f are from the vehicle (its nearest part, at body height)
-export function reachOf(ac, f) { const E = noWorld().E; E.areset(); return E.wkReach(bodyIn(E, ac), f.x, f.y, f.z); }
-// where to get out of the vehicle: { x, y, z, heading } (feet on the ground), or null if there's nowhere clear
-export function exitFrom(ac, env, world) {
-  const { list } = partBoxes(ac); if (!list.length) return null; const from = ['cockpit', 'car', 'fuselage'].map((c) => list.find((b) => b.cat === c)).find(Boolean) || list[0];
-  const s = ac.worldPoint(from.centre), span = Math.max(...list.map((b) => Math.max(b.lo.length(), b.hi.length())));
-  return asking(env, (E) => { if (!E.wkExit(bodyIn(E, ac), s.x, s.y, s.z, span + 3.5)) return null; const r = answer(E); return { x: r[0], y: r[1], z: r[2], heading: r[3] }; });
-}
-
-// ---- a body knocked over (ragdoll.js): it stays in the module it fell in
-const NB = 18, _m = new THREE.Matrix4();
-const poseIn = (E, who) => put(E, who.bones.slice()); // (crew.js Crew)
-export class DollK {
-  constructor(who, hit, env) {
-    this.who = who; const K = env?.world ? WorldK.of(env.world) : noWorld(); this.E = K.E; /* (no areset: the traffic may be asking, its own numbers in there) */
-    this.p = this.E.dlNew(this.joints(this.E.aalloc(17 * 24) >>> 0), hit.v.x, hit.v.y, hit.v.z, hit.y ?? NaN, hit.hop ?? 2.5) >>> 0; this.read();
-  }
-  // the figure's joints as it is posed now, in the world
-  joints(to) { const { E, who } = this; who.root.updateWorldMatrix(true, false); const p = poseIn(E, who); E.dlJoints(p, p + NB * 24, put(E, Float64Array.from(who.root.matrixWorld.elements)), ...who.legs, to); return to; }
-  read() { const d = this.at(), a = (this.pelvis ||= new THREE.Vector3()); a.set(d[0], d[1], d[2]); this.state = ['fly', 'lie', 'rise', 'done'][this.E.dlState(this.p)]; }
-  at() { return doubles(this.E, this.E.dlPose(this.p, -1) >>> 0, 51); }
-  // a frame -> 1: its bones moved; 2: it gets up now; 3: it stands
-  step(dt, env, world, ac) {
-    return asking(env, (E) => { if (E !== this.E) return 0; const q = E.dlStep(this.p, dt, bodyIn(E, ac && !ac.dead ? ac : null)); this.read(); return q; });
-  }
-  rise(turn, env) { return asking(env, (E) => { E.dlRise(this.p, turn); this.read(); return Array.from(answer(E).subarray(0, 4)); }); }
-  // the figure's pose now, kept: 1 crouched, 2 standing
-  pose(k) { this.E.areset(); this.joints(this.E.dlPose(this.p, k) >>> 0); }
-  // the bones from the joints, into the figure
-  bones() {
-    const { E, who } = this; E.areset(); who.root.updateWorldMatrix(true, false); const M = put(E, Float64Array.from(_m.copy(who.root.matrixWorld).invert().elements)), p = poseIn(E, who); E.dlBones(this.p, M, p, p + NB * 24); who.bones.set(doubles(E, p, NB * 7).slice()); who.moved();
-  }
+// a body knocked over (people.h Doll), to look at
+class DollK {
+  constructor(E, p) { this.E = E; this.p = p; this._v = new THREE.Vector3(); }
+  at() { return doubles(this.E, this.p, 51); }
+  get pelvis() { const d = this.at(); return this._v.set(d[0], d[1], d[2]); }
   stretch() { this.E.dlStretch(this.p); const r = answer(this.E); return { share: r[0], m: r[1] }; }
-  free() { if (this.p) this.E.hfree(this.p); this.p = 0; }
+}
+// the camera behind whoever is on foot, outside a flight's frame (cameras.h walk; rig: Eye): nothing between it and them, a wall within r or the vehicle
+export function walked(rig, w, env, world, ac, r) { asking(env, (E, K) => { const go = (d, n) => E.afLook(rig, w.x.x, w.x.y, w.x.z, w.heading, w.speed, r, d, n); if (ac) seen(ac, K, go); else go(0, 0); }); }
+// how far feet at f are from the vehicle (its nearest part, at body height)
+export const reachOf = (ac, f) => { const K = noWorld(); let r; seen(ac, K, (d, n) => { r = K.E.afReach(d, n, f.x, f.y, f.z); }); return r; };
+// which of a vehicle's parts one gets out from beside (kern/afoot.h outOf), in E, put there by its alloc
+export const seatsIn = (E, ac, by) => putIn(E, Int32Array.from(ac.parts, (p) => ['cockpit', 'car', 'fuselage'].indexOf(p.d.cat) + 1), by);
+// where to get out of the vehicle: { x, y, z, heading } (feet on the ground), or null if there's nowhere clear
+export const exitFrom = (ac, env) => asking(env, (E, K) => { const at = seatsIn(E, ac, E.aalloc); let on; seen(ac, K, (d, n) => { on = E.afExit(d, n, at); }); if (!on) return null; const r = answer(E); return { x: r[0], y: r[1], z: r[2], heading: r[3] }; });
+
+// ---- those of a crowd knocked over (kern/afoot.h Fallers): a figure each made ahead, looks(k) -> crew.js Crew. list: those down, [{ o: who, w: { root, rig }, rd: { state } }], as crowd.js has them
+const MOST = 6;
+export class FallersK {
+  constructor(place, looks) {
+    const { E } = noWorld(); this.E = E; this.place = place; this.list = []; this.p = E.flNew() >>> 0; gone.register(this, this.p);
+    this.all = Array.from({ length: MOST }, (_, k) => { const rig = looks(k), root = new THREE.Group(); root.name = 'walker'; root.add(rig.root); E.flFigure(this.p, k, ...boned(rig)); return { o: null, w: { root, rig }, rd: { state: 'fly' }, at: E.flOne(this.p, k) >>> 0 }; });
+  }
+  // as they are now, their figures where they lie
+  look() {
+    const E = this.E, L = this.list, d = doubles(E, this.p, 1 + MOST), n = d[0]; if (!n && !L.length) return; const now = Array.from(d.subarray(1, 1 + n), (k) => this.all[k]); for (const f of L) if (!now.includes(f)) f.w.root.removeFromParent();
+    for (const f of now) {
+      const a = doubles(E, f.at, 5 + MET), { root, rig } = f.w; f.o = metAt(a.subarray(5)); f.rd.state = DOWN[a[4]]; root.position.set(a[0], a[1], a[2]); root.rotation.set(0, a[3], 0); const s = f.o.h / (rig.top - rig.floorY); rig.root.scale.setScalar(s); rig.root.position.y = -rig.floorY * s;
+      if (!root.parent) this.place.addMoving(root);
+    } this.list.length = 0; this.list.push(...now);
+  }
+  // someone hit, by hand: hit as Walker.knock's; car: they may fall on the vehicle that did it
+  knock(C, o, hit, car) { const E = C.E; E.areset(); const r = E.flKnock(this.p, C.p, put(E, Float64Array.of(o.plot, o.i, o.x, o.y, o.z, o.yaw, o.sp, o.h, o.ph, ...o.wears)), hit.v.x, hit.v.y, hit.v.z, hit.y ?? NaN, hit.hop ?? 2.5, car ? 1 : 0); this.look(); return !!r; }
+  // a frame of it outside a flight's -> how many were hit
+  step(C, t, dt, ac, w, env) { w?.put(); return asking(env, (E, K) => { let r; const go = (d, n) => { r = E.flStep(this.p, C.p, t, dt, d, n, w ? w.p : 0); }; if (ac) seen(ac, K, go); else go(0, 0); this.look(); return r; }); }
+  clear(C) { (C ? C.E : this.E).flClear(this.p, C ? C.p : 0); this.look(); }
 }
 
 // ---- the crowd: o: { looks: [Looks], hot, ped: [[x, z, r, v]], cloth: [4 lists of colours], walkable, footway }
+const metAt = (a) => ({ plot: a[0], i: a[1], x: a[2], y: a[3], z: a[4], yaw: a[5], sp: a[6], h: a[7], ph: a[8], wears: [a[9], a[10], a[11], a[12]] }); // (people.h Met)
 const RP = { ped: 1, deck: 2, skip: 4, road: 8 }, ROADS = new Set(['highway', 'main', 'street', 'service']), MET = 13;
 export class CrowdK {
   constructor(K, o) { const E = (this.E = K.E); this.of = K; E.areset(); this.p = E.crNew(put(E, Float64Array.from([o.looks, o.hot, o.ped, ...o.cloth].flat(2))), put(E, Int32Array.of(o.hot.length, o.ped.length, ...o.cloth.map((c) => c.length), o.walkable, o.footway))) >>> 0; this.fp = E.crFurn(this.p) >>> 0; }
@@ -93,9 +99,9 @@ export class CrowdK {
   get runs() { return (this._r = tableOf(this._r, this.E, this.E.crTiles(this.p), this.chunks * 18)); }
   get furniture() { return (this._f = tableOf(this._f, this.E, this.fp, 27)); }
   rows(at, n) { return new Float32Array(this.E.memory.buffer, at, n * 16); }
-  met(p) { const n = answer(this.E)[0], d = doubles(this.E, p >>> 0, n * MET), out = []; for (let k = 0; k < n; k++) { const a = d.subarray(k * MET); out.push({ plot: a[0], i: a[1], x: a[2], y: a[3], z: a[4], yaw: a[5], sp: a[6], h: a[7], ph: a[8], wears: [a[9], a[10], a[11], a[12]] }); } return out; }
+  met(p) { const n = answer(this.E)[0], d = doubles(this.E, p >>> 0, n * MET); return Array.from({ length: n }, (_, k) => metAt(d.subarray(k * MET))); }
   around(t, x, z, r) { this.E.areset(); return this.met(this.E.crAround(this.p, t, x, z, r)); }
-  hits(t, ac, w) { const E = this.E; E.areset(); return this.met(ac ? E.crHits(this.p, t, bodyIn(E, ac), ac.radius, 0, 0, 0) : E.crHits(this.p, t, 0, 0, w.x.x, w.x.y, w.x.z)); }
+  // someone out of it, and back as they were or where they stood up: x, y, z, heading, the time (tests; in play kern/afoot.h does)
   hide(o) { o.stamp = this.E.crHide(this.p, o.plot, o.i); }
   show(o, up = null) { this.E.areset(); this.E.crShow(this.p, o.plot, o.stamp, o.i, o.h, up ? put(this.E, Float64Array.from(up)) : 0); }
 }

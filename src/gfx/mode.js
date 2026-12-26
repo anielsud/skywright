@@ -1,6 +1,6 @@
 // The game's renderer (#642): the render core, a C++ core on Filament compiled to wasm. (Until 1.413 three's WebGLRenderer,
 // "Classic", could draw the game instead.) No three WebGLRenderer exists (the hangar's pictures are the core's too:
-// thumbs.js, hangar.js thumbnailDrawer, layers/pictures.js; the hangar job checks none is made). Everything that reaches
+// thumbs.js, partPictures.js thumbnailDrawer, layers/pictures.js; the hangar job checks none is made). Everything that reaches
 // for "the renderer" gets nullRenderer.js's stand-in, which draws nothing and answers as a renderer with no GPU behind it.
 // A core that does not start or dies (no WebGL 2, the wasm not loaded, a trap) is counted (skywright.gfxFails); main.js
 // restarts the page, and after FAIL_LIMIT in a row shows a page that says so. A context lost and restored restarts it too.
@@ -64,7 +64,7 @@ export const core = {
     if (camera && camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     if (this.loop) this.stats = this.loop.frame(camera, globals);
   },
-  // a picture of a three object drawn by the core, offscreen (layers/pictures.js: thumbs.js, hangar.js thumbnailDrawer);
+  // a picture of a three object drawn by the core, offscreen (layers/pictures.js: thumbs.js, partPictures.js thumbnailDrawer);
   // null if the core is not up. picturesBusy: one is waiting (main.js draws the hangar's frame meanwhile: they are drawn in it)
   picture(job) { return this.loop ? this.loop.picture(job) : Promise.resolve(null); },
   picturesBusy() { return !!this.loop?.picturesBusy(); },

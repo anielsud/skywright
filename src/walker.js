@@ -1,13 +1,20 @@
 // On foot (#620): the pilot out of the vehicle, walking and running about the place, and the rules for getting out of a
 // vehicle and back in. One person: the crew's own figure (crew.js Crew.of with stand: the same body, outfit and
-// colours as in the seat), posed by the rig's gait (Rig.standFrame) from how far the feet have gone.
+// colours as in the seat), posed by the rig's gait from how far the feet have gone. It is all kern/afoot.h's (Walker there),
+// which a flight's frame steps itself (roundK.js); here is who it is, where the page sees and puts them, and step() for the tests.
 //
-// Physics: a vertical capsule (WALK.radius) whose feet are at x. Each step the walk speed is eased towards what the
+// Physics (kern/people.h): a vertical capsule (WALK.radius) whose feet are at x. Each step the walk speed is eased towards what the
 // stick asks for, the capsule is moved and pushed out of what's solid at body height (building boxes with their
 // knocked-in holes, tunnel walls, tree trunks, the parked vehicle's parts), and the feet are put on the ground under it:
 // the terrain, the baked layout's streets and decks, and built structures (ramps, docks: collide.js groundUnder). A rise
 // more than a step high or too steep to climb, and water (no swimming yet), stop the walker like a wall. Off an edge it
 // falls and lands. Everything the walker reads is env (main.js's flight env) and the World, so it runs in Node.
+//
+// Knocked over (#625; a car, or by hand: knock): 17 points at the body's joints (pelvis, neck, head, shoulders, elbows, wrists,
+// hips, knees, ankles, toes), moved by Verlet integration under gravity, held at their distances along the bones and across the
+// torso, kept out of the ground (with friction), building and tunnel boxes, and the vehicle's parts. A hit sets them moving with
+// the vehicle (the ones at the bumper's height most: the legs are swept and the body tips over), plus a hop up. Once still for a
+// moment it lies there, then gets up where its pelvis is, facing along the line from its pelvis to its head.
 //
 // Getting out (exitSpot): from beside the crewed part (the cockpit, a car's body), outward to the left, then the right,
 // behind and in front, the first spot clear of every part of the vehicle at body height, on dry ground near the
@@ -15,15 +22,14 @@
 // WALK.reach of the vehicle's parts.
 import * as THREE from 'three';
 import { Crew } from './crew.js';
-import { Ragdoll } from './ragdoll.js';
-import { stepFoot, exitFrom, reachOf, groundBelow } from './peopleK.js';
+import { FootK, exitFrom, reachOf, groundBelow } from './peopleK.js';
 export { groundBelow };
 
 export const WALK = { // (what the game asks of it; the rest is kern/people.h's: STEP_UP, SLOPE ..., walk)
   walk: 1.6, run: 4.8, // m/s at full stick: walking, running
   radius: 0.3, // the capsule (m)
   slope: 0.62, // steepest walkable ground: its normal's up component (about 52 degrees)
-  reach: 2.5, // m from the vehicle's parts to get in
+  reach: 2.5, // m from the vehicle's parts to get in (kern/afoot.h AT_HAND)
   tall: 1.78, // m, the figure's height in its shoes (the crew rig is in its own units: a cockpit scales its crew to fit)
 };
 // How far the walker at f is from the vehicle (its nearest part, at body height): getting in is within WALK.reach
@@ -38,45 +44,30 @@ export class Walker {
     this.x = new THREE.Vector3(); this.v = new THREE.Vector3(); this.heading = 0; // feet; velocity; facing (0 = -z, as Aircraft.spawn)
     this.onGround = true; this.air = 0; this.phase = 0; this.speed = 0; this.ground = null;
     this.vehicle = null; // the parked vehicle (an Aircraft) it bumps into, if any
-    this.blocked = 0; this.shoved = 0; this.down = null; // (down: the Ragdoll while knocked over by a car) // (how many steps a wall, rise or water held it back: tests)
-    this.root = new THREE.Group(); this.root.name = 'walker';
+    this.blocked = 0; this.shoved = 0; // (how many steps a wall, rise or water held it back: tests)
+    this.down = null; // (while knocked over by a car: { state: fly, lie or rise, pelvis })
+    this.walked = 0; this.fixing = 0; // m gone on foot; s of mending the vehicle left
+    this.root = new THREE.Group(); this.root.name = 'walker'; this.rig = null;
     if (figure) {
       const R = this.rig = Crew.of(outfit, 'none', { seed, over: colors, stand: true }), F = this.figure = R.root; this.root.add(F);
       this.scale = tall / (R.top - R.floorY); F.scale.setScalar(this.scale); F.position.y = -R.floorY * this.scale;
     }
+    this.K = new FootK(this, tall);
   }
+  get p() { return this.K.p; }
+  // what the page may have changed, in; and all of it out again, with the figure's place
+  put() { this.K.put(); return this; }
+  look() { this.K.look(); this.root.position.copy(this.K.at); this.root.rotation.set(0, this.K.turn, 0); return this; }
   // feet on the ground at (x, z), facing heading (from about y, for decks and tunnels: the ground under it)
-  place(env, x, z, heading = 0, y = 1e4) {
-    const g = groundBelow(env, x, z, y);
-    this.down?.dispose(); this.down = null; this.x.set(x, g.h, z); this.v.set(0, 0, 0); this.heading = heading; this.onGround = true; this.air = 0; this.ground = g; this.speed = 0;
-    this.sync(0);
-    return this;
-  }
+  place(env, x, z, heading = 0, y = 1e4) { this.K.place(env, x, z, heading, y); return this.look(); }
   // input: { mx, mz } where to go (world xz, length 0..1: how far the stick is pushed), run (bool), jump (bool)
-  step(dt, input, env, world) { if (this.down) return this.stepDown(dt); stepFoot(this, dt, input, env, world); this.sync(dt); }
-  // knocked over (a car, vehicles.js contacts): hit as Ragdoll's. The figure tumbles, lies a moment and gets up; till
+  step(dt, input, env, world) { this.put(); this.K.step(dt, input, env, world); this.look(); }
+  // posed as it is now, dt on
+  sync(dt) { this.put(); this.K.sync(dt); this.look(); }
+  // knocked over: { v (the vehicle's velocity at the hit, world), y (the height of the hit, world; its hips' if none), hop (m/s up) }. The figure tumbles, lies a moment and gets up; till
   // then step() is the ragdoll's and the feet (x, what the camera follows) go along with the body. false: no figure, or down already
-  knock(hit, env, world) {
-    if (this.down || !this.figure) return false;
-    this.figure.updateWorldMatrix(true, true);
-    this.down = new Ragdoll(this.rig, hit, { ac: this.vehicle, env, world });
-    this.v.set(0, 0, 0); this.speed = 0; return true;
-  }
-  stepDown(dt) {
-    const rd = this.down, up = !rd.update(dt), r = this.root;
-    if (up) { rd.dispose(); this.down = null; this.x.copy(r.position); this.heading = r.rotation.y; this.v.set(0, 0, 0); this.onGround = true; this.air = 0; this.phase = 0; this.speed = 0; return; }
-    const P = rd.pelvis, k = 1 - Math.exp(-dt * 8); // (the pelvis while it tumbles and lies; standing up, the feet where it stands)
-    if (rd.state === 'rise') this.x.lerp(r.position, k); else this.x.lerp((this._dn ||= new THREE.Vector3()).set(P.x, P.y - 0.9, P.z), k);
-  }
-  slideOff(p) { const l = p.length(); if (l < 1e-6) return; const nx = p.x / l, nz = p.z / l, d = this.v.x * nx + this.v.z * nz; if (d < 0) { this.v.x -= d * nx; this.v.z -= d * nz; } this.blocked++; }
-  // the figure: where the feet are, facing the heading, its gait from how far the feet have gone
-  sync(dt) {
-    const sp = Math.hypot(this.v.x, this.v.z); this.speed = sp;
-    const stride = this.rig ? this.rig.stride(sp) * this.scale : (0.9 + 0.42 * sp) * Math.min(1, sp / 0.5); // (m a whole stride: the gait's own, so the feet don't slide)
-    if (this.onGround && sp > 0.05 && stride > 1e-3) this.phase = (this.phase + (sp * dt) / stride) % 1;
-    else if (sp <= 0.05) { const to = this.phase < 0.25 ? 0 : this.phase < 0.75 ? 0.5 : 1; this.phase += (to - this.phase) * Math.min(1, dt * 6); this.phase %= 1; } // (coming to a stop: feet together)
-    this.root.position.copy(this.x); this.root.rotation.set(0, this.heading, 0);
-    this.rig?.walk({ phase: this.phase, stride: stride / this.scale, speed: sp, air: this.air }); // (stride in the rig's units)
-  }
-  dispose() { this.down?.dispose(); this.down = null; this.root.removeFromParent(); this.rig?.end(); this.figure = null; this.rig = null; this.vehicle = null; }
+  knock(hit, env, world) { this.put(); const hurt = this.K.knock(hit, world ?? env?.world); this.look(); return hurt; }
+  // the vehicle mended, for a moment (kern/afoot.h FIXING)
+  fix() { this.K.fix(); this.look(); }
+  dispose() { this.K.free(); this.down = null; this.root.removeFromParent(); this.rig?.end(); this.figure = null; this.rig = null; this.vehicle = null; }
 }

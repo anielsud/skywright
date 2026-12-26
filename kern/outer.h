@@ -19,6 +19,8 @@ struct Outer {
   Tile have[HAVE]; Ask q[QUEUE]; i32 nq, nGone, looked; double lx, lz; i32 gone[HAVE][2];
   struct { i32 on, stage, row, stale, pad; double st; Ask a; Tile t; } job; float* Hp; u8 *alb, *nor;
   bool moved; // (a tile built or gone since the sea floor was last made)
+  // the running of it: this frame's share, and where the trees were last told of the tiles
+  Budget budget; bool fresh, told; double tx, ty, tz; // (fresh: tiles built or gone that the trees haven't been told of)
   // the sea floor
   u16* sea; bool seaIs; double sx, sz; i32 nBox, row; bool seaJob, seaAll; double box[BOXES][4], sBox[BOXES][4]; i32 nsBox, di, dj; double ox, oz;
   // the far land
@@ -36,7 +38,7 @@ struct Outer {
   Tile& slot(int i, int j) { return have[(j & (AT - 1)) * AT + (i & (AT - 1))]; } // (all within reach at once: 11 a side at most)
   Tile* tile(int i, int j) { Tile& t = slot(i, j); return t.on && t.i == i && t.j == j ? &t : 0; }
   int padOf(double st) const { return (int)hi(1, jround(10 * texel / st)) + 1; } // (texels round a bake: its wider shade's radius, one for the slopes)
-  void changed(int i, int j) { moved = true; maskMoved = 1; if (nBox < BOXES) { double* b = box[nBox++]; b[0] = i * T - 1; b[1] = j * T - 1; b[2] = (i + 1) * T + 1; b[3] = (j + 1) * T + 1; } else seaAll = true; }
+  void changed(int i, int j) { moved = true; fresh = true; maskMoved = 1; if (nBox < BOXES) { double* b = box[nBox++]; b[0] = i * T - 1; b[1] = j * T - 1; b[2] = (i + 1) * T + 1; b[3] = (j + 1) * T + 1; } else seaAll = true; }
   void sortQ() { areset(); msort(q, nq, [](const Ask& a, const Ask& b) { return a.d < b.d; }); }
 
   // which tiles there should be, once the camera has gone a fifth of one: those too far go (gone: the page's to tell of), those missing or at another detail are queued, the nearest first
@@ -54,6 +56,14 @@ struct Outer {
     for (Tile& t : have) { const double X = t.i * T, Z = t.j * T; if (!t.on || t.stale || X > x1 || X + T < x0 || Z > z1 || Z + T < z0) continue; t.stale = 1; if (nq < QUEUE) q[nq++] = {t.i, t.j, t.lod, 1, looked ? hyp2(t.i + 0.5 - lx / T, t.j + 0.5 - lz / T) : 0}; }
     if (job.on) { const double X = job.a.i * T, Z = job.a.j * T; if (!(X > x1 || X + T < x0 || Z > z1 || Z + T < z0)) job.stale = 1; } sortQ(); // (being made from the old: again after)
     bool any = false; for (Cell*& c : cell) if (c && !(c->i * T > x1 || (c->i + 1) * T < x0 || c->j * T > z1 || (c->j + 1) * T < z0)) { hfree(c); c = 0; any = true; } if (any && !dirty) dirty = now;
+  }
+  int left() const { return (nq + (job.on ? 1 : 0)) * 2 + (seaJob || moved ? 1 : 0); } // (how many tiles there are to make, twice; and one for the sea floor)
+  // slices while the frame's share lasts: stops at a tile finished (2) or the sea floor's map (3) for the page to take, and goes on when called again; 0: the share spent, or nothing left
+  int run(double x, double z) { while (budget.more()) { const int r = slice(x, z); if (r != 1) return r; } return 0; }
+  int farRun() { int r = 1; while (r == 1 && budget.more()) r = farSlice(); return r; }
+  // whether the trees are to be told of the tiles now: every 40 m, and at once when the tiles have changed and no more are about to
+  bool trees(double x, double y, double z) {
+    if (fresh && left() < 2) { fresh = false; told = false; } const double a = tx - x, b = ty - y, c = tz - z; if (told && a * a + b * b + c * c <= 40.0 * 40) return false; told = true; tx = x; ty = y; tz = z; return true;
   }
   // one slice of what there is to do, the camera at x, z: 0 nothing, 1 some done, 2 a tile finished (job.t, its maps in alb and nor), 3 the sea floor's map
   int slice(double x, double z) {
@@ -154,8 +164,12 @@ EX(ouSet) void ouSet(Outer* o, const Place* P, const double* d, const float* cor
 EX(ouFree) void ouFree(Outer* o) { o->free(); hfree(o); }
 EX(ouLook) int ouLook(Outer* o, double x, double z) { o->look(x, z); return o->nGone; }
 EX(ouGone) const i32* ouGone(const Outer* o) { return o->gone[0]; }
-EX(ouLeft) int ouLeft(const Outer* o) { return (o->nq + (o->job.on ? 1 : 0)) * 2 + (o->seaJob || o->moved ? 1 : 0); } // (how many tiles there are to make, twice; and one for the sea floor)
+EX(ouLeft) int ouLeft(const Outer* o) { return o->left(); }
 EX(ouSlice) int ouSlice(Outer* o, double x, double z) { return o->slice(x, z); }
+EX(ouBudget) void ouBudget(Outer* o, double ms, int units) { o->budget.set(ms, units); }
+EX(ouRun) int ouRun(Outer* o, double x, double z) { return o->run(x, z); }
+EX(ouFarRun) int ouFarRun(Outer* o) { return o->farRun(); }
+EX(ouTrees) int ouTrees(Outer* o, double x, double y, double z) { return o->trees(x, y, z); }
 EX(ouBetter) void ouBetter(Outer* o, double x0, double z0, double x1, double z1, double now) { o->better(x0, z0, x1, z1, now); }
 // the tile just finished: 0 { i, j, lod, segs, points a side, land, any, where its heights are }, its maps; the sea floor's map; the far land's mesh, mask and sectors
 EX(ouTile) const i32* ouTile(Outer* o) { static i32 r[11]; const Outer::Tile& t = o->slot(o->job.t.i, o->job.t.j); const i32 v[11] = {t.i, t.j, t.lod, t.segs, t.n, t.land, t.any, (i32)(uptr)t.H, (i32)(uptr)o->alb, (i32)(uptr)o->nor, t.stale}; memcpy(r, v, sizeof r); return r; }

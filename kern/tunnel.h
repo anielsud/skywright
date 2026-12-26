@@ -1,4 +1,5 @@
 // The wind tunnel's sums (src/tunnelK.js, src/windTunnel.js): a vehicle on a sting in the wind, by the very forces it flies by (flight.h aero).
+// What runs it: tunnelRun.h.
 //   step    what the air does to it as it stands; set free on its sting, it swings: pitch about the sting's cross axis, yaw about the vertical, by the
 //           air's moments alone (as much of them as the realism lets a flight feel), a little friction in the bearing, no roll
 //   study   the angle its wings stall at, and whether it swings back to the wind: how its lift and its moments change with the angle
@@ -55,10 +56,4 @@ struct Tunnel {
   // what of it the smoke goes by (five numbers a strip: there, its lift, stalled, its angle, and with its flap or rudder)
   void smoke(Flow& s) const { areset(); double* o = (double*)aalloc(hi(1, n) * 40); for (int k = 0; k < n; k++) { const double* p = strips + k * 10; double* e = o + k * 5; e[0] = 1; e[1] = p[3]; e[2] = p[2]; e[3] = p[0]; e[4] = p[1]; } s.state({q[0], q[1], q[2], q[3]}, mach, o, airDensity(0) * wind * wind, stallSharp > 0); }
 };
-EX(tunNew) Tunnel* tunNew() { Tunnel* t = (Tunnel*)halloc(sizeof(Tunnel)); memset((void*)t, 0, sizeof *t); return t; }
-EX(tunFree) void tunFree(Tunnel* t) { hfree(t->strips); hfree(t); }
-EX(tunStep) void tunStep(Tunnel* t, double* d, const i32* n, double dt) { Vehicle A = fresh(d, n); Flight f(A); t->step(f, dt); }
-EX(tunStudy) void tunStudy(Tunnel* t, double* d, const i32* n) { Vehicle A = fresh(d, n); Flight f(A); t->study(f); }
-EX(tunSmoke) void tunSmoke(Tunnel* t, Flow* s) { t->smoke(*s); }
-EX(tunStrips) double* tunStrips(Tunnel* t) { return t->strips; }
 }

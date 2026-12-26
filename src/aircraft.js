@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import { PARTS, partInfo } from './parts.js';
 import { partMatrix } from './design.js';
 import { Built, SOLO } from './built.js';
-import { pose } from './aboard.js';
 import { heatOf } from './sonic.js';
 import * as FK from './flightK.js';
 import { SURF, noWorld } from './worldK.js';
@@ -90,8 +89,8 @@ export class Aircraft {
   emit(type, data) { this.events.push({ type, ...data }); }
 
   setControls(c) { Object.assign(this.ctl, c); }
-  toggleGear() { if (!this.hasRetract) return; if (this.onGround && this.gearDown) { this.emit('msg', { text: 'Can’t raise gear on the ground!' }); return; } this.gearDown = !this.gearDown; this.emit('gear', { down: this.gearDown }); }
-  cycleFlaps() { this.flaps = (this.flaps + 1) % 4; this.emit('msg', { text: ['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps full'][this.flaps] }); }
+  toggleGear() { const r = FK.gear(this); if (r === 1) this.emit('msg', { text: 'Can’t raise gear on the ground!' }); else if (r) this.emit('gear', { down: r === 2 }); }
+  cycleFlaps() { this.emit('msg', { text: ['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps full'][FK.flaps(this)] }); }
 
   step(dtFrame, env) {
     if (this.dead) return;
@@ -150,11 +149,10 @@ export class Aircraft {
   repair() {
     if (this.dead) return 0;
     for (const p of this.parts) { if (!p.alive) { p.debris?.parts.delete(p.i); p.debris = null; } this.built?.mend(p.i); }
-    this.dented = false; this.root.updateMatrixWorld(true); const back = FK.mend(this);
-    return back;
+    this.dented = false; this.root.updateMatrixWorld(true); return FK.mend(this);
   }
   // anything to fix: a part off, damaged or dented
-  get damaged() { return !this.dead && (this.parts.some((p) => !p.alive || p.dmg > 0 || p.scorched) || !!this.dented); }
+  get damaged() { return FK.damaged(this) || (!this.dead && !!this.dented); }
 
   // a knock on part p at a point of it, that way (both in the vehicle's own space); never on its people or what they hold
   deform(p, at, way, amount) { if (amount < 0.01) return; this.built?.dent(p.i, at, way, amount); this.dented = true; }
@@ -179,12 +177,7 @@ export class Aircraft {
   // what shows of the frame just flown
   seen(dt) {
     if (this.dead) return; this.syncVisual(); const B = this.built; if (!B) return;
-    for (const p of this.parts) {
-      if (!p.alive) continue; const e = p.engine;
-      if (e) for (const q of B.of(p.i, SOLO.FLAME)) { q.clear = e.flame; (q.scale ||= new THREE.Vector3()).set(1, 0.8 + 0.3 * e.flare, 1); q.seen = q.clear > 0.02; for (const c of B.of(p.i, SOLO.CORE)) { c.clear = e.core; c.seen = q.seen; } }
-      if (p.light?.type === 'nav') for (const q of B.of(p.i, SOLO.BULB)) q.seen = p.light.color !== 0xffffff || (this.time % 1.2) < 0.08; // (a white one: a strobe)
-    }
-    B.step(dt); pose(B, this, dt);
+    B.step(dt, true); B.aboard?.pose(this, dt); // (true: its flames and lamps lit as it flies, kern/craft.h Glow)
   }
   // done with: its numbers in the works given back
   end() { this.built?.end(); }

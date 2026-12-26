@@ -159,11 +159,9 @@ export class Traffic {
     const a = new THREE.Vector3(250, W.loc.rwyH, -60), b = t.c.clone().setY(W.sampleGrid(t.c.x, t.c.z));
     this.movers.heli(a, b); this.heli = { obj: lod, pos: this.movers.at[HELI], spins: [{ o: rotor, axis: 1 }, { o: tail, axis: 0 }], nav: new NavLights(lod, heliLamps({ side: 1.45, top: [0, 1.25, 1.2], belly: [0, -1.45, 0.2], tail: [0, 1.05, 7.7], nose: [0, -1.1, -1.9] }), { phase: 0.9 }) };
   }
-  update(dt, fx, cam) {
-    this.vehicles.update(dt, cam); this.vehicles.K.fly(dt, cam);
-    const puffs = this.movers.step(dt, cam), wl = this.world.waterLevel + 0.3; if (puffs && fx) for (let k = 0; k < puffs.length; k += 4) fx.smoke.add(puffs[k], wl, puffs[k + 1], puffs[k + 2], 0.2, puffs[k + 3], 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); // (the boats' wakes)
-    this.heli?.nav.update(dt, { land: this.movers.land }); this.pattern?.nav.update(dt, { land: 1 }); // (the helicopter's searchlight on near the ground)
-    if (cam) { this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
-  }
+  // it moves in the flight's one call (kern/round.h, roundK.js): before it, all of it in the module the World has now; after it, what the page keeps of it (O: Out); then what is built round the camera
+  ready() { this.vehicles.K.ready(); this.movers.here(); }
+  moved(O) { this.movers.put(O.subarray(2, 5), O[5], O.subarray(6, 9)); this.heli?.nav.told(O[9]); this.pattern?.nav.told(O[10]); this.did = O[1] !== 0; }
+  stream(dt, fx, cam) { this.vehicles.drove(dt, cam, this.did); this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
   dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.movers.end(); this.birds.geometry.dispose(); this.birds.material.dispose(); }
 }

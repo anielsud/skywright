@@ -23,4 +23,4 @@ one() {
   { echo "/* built by kern/build.sh from kern/$N.cpp: don't edit */"; echo "export const SRC = '$(cd kern && cat $SEEN | shasum -a 256 | cut -c1-16)'; /* (its source's hash: tools/test/kern.js) */"; echo "export const WASM = '$(base64 < "$T/$N.wasm" | tr -d '\n')';"; } > "vendor/kern/$N.js"
   echo "vendor/kern/$N.js: $(($(wc -c < "$T/$N.wasm"))) bytes of wasm"
 }
-P=(); for N in "$@"; do one "$N" & P+=($!); done; for p in "${P[@]}"; do wait "$p"; done
+P=(); for N in "$@"; do one "$N" & P+=($!); done; BAD=0; for p in "${P[@]}"; do wait "$p" || BAD=1; done; exit $BAD # (all waited for, so that one that fails doesn't clear the folder under the rest)

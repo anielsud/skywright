@@ -12,7 +12,7 @@ export function compiled(name, WASM) {
 }
 export function instance(name, WASM, imports) { const M = KMOD.on ? compiled(name, WASM) : null; return M && new WebAssembly.Instance(M, imports).exports; }
 // one with no JavaScript to fall back on: KMOD.on doesn't turn it off
-export function always(name, WASM) { const on = KMOD.on; KMOD.on = true; try { return instance(name, WASM); } finally { KMOD.on = on; } }
+export function always(name, WASM, imports) { const on = KMOD.on; KMOD.on = true; try { return instance(name, WASM, imports); } finally { KMOD.on = on; } }
 // a module that works in bursts (a vehicle built, a figure dressed) and keeps nothing between calls: () -> its instance, made by make when there's
 // none. Wasm memory never shrinks, so one found grown past keep bytes, `after` ms from its first use, is let go: the next call makes another, small
 export function burst(make, keep = 4 << 20, after = 2000) {

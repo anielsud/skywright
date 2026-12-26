@@ -26,6 +26,5 @@ struct Flash : Kit {
   }
 };
 EX(flashNew) Flash* flashNew() { Flash* f = (Flash*)halloc(sizeof(Flash)); memset((void*)f, 0, sizeof(Flash)); return f; }
-EX(flashFrame) void flashFrame(Flash* f, const Fx* F, int on, int night) { f->frame(F, on, night); }
 EX(flashFree) void flashFree(Flash* f) { f->free(); hfree(f); }
 }

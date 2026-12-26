@@ -10,12 +10,8 @@
 //   - lumpiness at idle (a single's thump, a cross-plane V8's burble), exhaust rasp chopped by the firing pulses, the
 //     exhaust/intake resonance (a band that rises with the revs), and the extras: a supercharger whine, an outboard's
 //     gearcase whine, a jet ski's impeller rush, the wet-exhaust burble of an engine exhausting into the water.
-// What makes each of them sound so in numbers (its revs, gearbox, mix) is in kern/heard.h (Motor), which works the voice out a
-// frame at a time; audio.js owns the voice's spatial chain (v.out -> panner), makeMotor builds the source graph into v.out.
+// What makes each of them sound so in numbers (its revs, gearbox, mix) is in kern/heard.h (Motor), which the game's mixer (kern/sound.h) works out a frame at a time.
 // Here, what a voice is built of: its cylinders, its firing pulse's spectrum, how sharp its resonance is, and which extras it has
-import { noWorld } from './worldK.js';
-import { owned } from './keptK.js';
-
 export const MOTOR = {
   dirtbike: { cyl: 1, wave: 'thump', formQ: 3 },
   sportbike: { cyl: 4, wave: 'four', formQ: 2 },
@@ -37,7 +33,7 @@ export function makeMotor(A, v, kind) {
   const M = MOTOR[kind], to = (node) => node.connect(v.out);
   A.motorWaves ||= {};
   const wave = (A.motorWaves[M.wave] ||= A.makeWave(WAVES[M.wave]));
-  v.motor = M; v.kind = MOTORS.indexOf(kind);
+  v.motor = M;
   // the firing pulses, plus a half-rate thump (the uneven beat at idle), driven through a soft clipper
   v.o1 = A.osc(null, 40, wave); A.wobble(v.o1.detune, M.cyl === 1 ? 30 : 14, M.cyl === 1 ? 9 : 6);
   v.lo = A.osc('triangle', 20); v.log = A.gain(0); v.lo.connect(v.log);
@@ -59,18 +55,14 @@ export function makeMotor(A, v, kind) {
   if (M.rush) { v.jn = A.noise(); v.jf = A.filt('highpass', 1500, 0.7); v.jg = A.gain(0); v.jn.connect(v.jf); v.jf.connect(v.jg); to(v.jg); }
 }
 
-// its nodes set for this frame, from the engine's state ({ rpm, spoolT, vmax, bite }) and the vehicle's ({ onGround, groundSpeed, wheelV, surface }); multi: how much louder for how many of them
-export function updateMotor(A, v, e, s, multi) {
-  const { E } = noWorld(), p = (v.p ||= owned(v, E, E.moNew(v.kind, (Math.random() * 4294967296) >>> 0) >>> 0));
-  E.moSound(p, A.ctx.currentTime, e.rpm || 0, e.spoolT || 0, e.vmax || 0, e.bite ?? 1, s.groundSpeed || 0, s.wheelV ?? NaN, (s.onGround ? 1 : 0) | (s.surface === 'water' ? 2 : 0), v.rateMul ?? 1, multi);
-  const [fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg, gain, fade, , , n, ...pops] = new Float64Array(E.memory.buffer, p, 22 + 32);
-  // (the revs are smoothed already: the oscillators follow closely, so the limiter's bounce and a gear change are heard)
+// its nodes set for this frame, to what the game worked out (heard.h Motor::Mix, in its order: fire .. jg). The revs are smoothed already: the oscillators follow closely (`ease`), so the
+// limiter's bounce and a gear change are heard
+export function setMotor(A, v, m) {
+  const [fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg] = m;
   A.set(v.o1.frequency, fire, ease); A.set(v.lo.frequency, fire / 2, ease); A.set(v.ram.frequency, fire, ease);
   A.set(v.log.gain, log); A.set(v.pre.gain, pre); A.set(v.lp.frequency, lp); A.set(v.form.frequency, form);
   A.set(v.rf.frequency, rf); A.set(v.rg.gain, rg); A.set(v.ramg.gain, ram); A.set(v.bf.frequency, bf); A.set(v.bg.gain, bg);
   if (v.wh) { A.set(v.wh.frequency, wh); A.set(v.whg.gain, whg); }
   if (v.wg) { A.set(v.wg.gain, wg); A.set(v.wl.frequency, wl); A.set(v.wlg.gain, wlg); }
   if (v.jg) A.set(v.jg.gain, jg);
-  A.set(v.out.gain, gain, fade);
-  for (let k = 0; k < n; k++) A.burst('crackle', 'bandpass', pops[k * 4], 1, pops[k * 4 + 1], pops[k * 4 + 2], A.engBus, pops[k * 4 + 3]);
 }

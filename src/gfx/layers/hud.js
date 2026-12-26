@@ -2,6 +2,7 @@
 // and the heading scale's pictures, the numbers given again where they changed, and once a frame where each glass is and what the aircraft tells it. Notes: src/gfx/layers/notes/effects.md.
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { Pen } from '../pen.js';
+import { show, DRAWN } from '../../showK.js';
 import { keep, letGo } from '../../lentK.js';
 import { put } from '../../worksK.js';
 import { matsOf } from '../../thingsK.js';
@@ -21,20 +22,20 @@ function figures(ctx, g) {
 }
 registerLayer({
   id: 'F.hud', views: ['flight'], order: ORDER.transparent, bits: BITS.world,
-  async create(ctx) { const F = ctx.flight, X = F?.effects; if (!F?.ac || !X) throw new Error('no vehicle'); const M = await matsOf(ctx, ['hud_low']), E = (ctx.E = X.E); /* (the flight's module) */ keep(E); ctx.ac = F.ac; ctx.solos = null; ctx.glass = []; ctx.told = new Map(); /* (each glass's numbers, as the renderer has them) */ ctx.p = E.hudNew(pictureOf(ctx, hudPicture('jet-ladder')), pictureOf(ctx, hudPicture('jet-tape'))) >>> 0; new Pen(ctx, E, ctx.p).mats(M); },
+  async create(ctx) { const F = ctx.flight, X = F?.effects; if (!F?.ac || !X) throw new Error('no vehicle'); const M = await matsOf(ctx, ['hud_low']), E = (ctx.E = X.E); /* (the flight's module) */ keep(E); ctx.ac = F.ac; ctx.solos = null; ctx.glass = []; ctx.told = new Map(); /* (each glass's numbers, as the renderer has them) */ ctx.p = E.hudNew(pictureOf(ctx, hudPicture('jet-ladder')), pictureOf(ctx, hudPicture('jet-tape'))) >>> 0; (ctx.pen = new Pen(ctx, E, ctx.p)).mats(M); ctx.line = show().line(DRAWN.hud, E, ctx.p, ctx.pen, ctx.def); },
   update(ctx, { camera }) {
-    const { E, p } = ctx, B = ctx.ac.built; if (!p || ctx.flight.ac !== ctx.ac || !B) return; E.penBegin(p); if (B.solos !== ctx.solos) this.glasses(ctx, B.solos);
+    const { E, p } = ctx, B = ctx.ac.built; if (!p || ctx.flight.ac !== ctx.ac || !B) return; if (B.solos !== ctx.solos) this.glasses(ctx, B.solos);
     const G = ctx.glass, n = G.length; if (n) {
-      const V = new Float64Array(E.memory.buffer, E.hudSeen(p) >>> 0, 3 + n * SEEN), e = camera.matrixWorld.elements; V[0] = e[12]; V[1] = e[13]; V[2] = e[14];
+      const V = new Float64Array(E.memory.buffer, ctx.seen, 3 + n * SEEN), e = camera.matrixWorld.elements; V[0] = e[12]; V[1] = e[13]; V[2] = e[14];
       for (let k = 0; k < n; k++) { const g = G[k], o = 3 + k * SEEN, on = ctx.on && !!g.parent && shown(g); V[o] = on ? 1 : 0; if (!on) continue; g.updateMatrixWorld(); figures(ctx, g); V[o + 1] = hudWatched(g) ? 1 : 0; V.set(g.says, o + 2); V.set(g.matrixWorld.elements, o + 6); }
-      E.hudFrame(p);
+      ctx.line.go(true);
     }
-    ctx.pen.send();
   },
   // the aircraft's glasses, new ones (it has been built again)
   glasses(ctx, solos) {
-    const { E, p } = ctx; ctx.solos = solos; E.hudClear(p); ctx.pen.send(); E.penBegin(p); /* (what wore its numbers goes before them) */ for (const [, id] of ctx.told) ctx.gfx.destroyTexture(id), ctx.own.texture.splice(ctx.own.texture.indexOf(id), 1); ctx.told.clear(); ctx.glass = solos.filter((q) => q.what === SOLO.HUD).map((q) => q.mesh);
+    const { E, p } = ctx; ctx.solos = solos; E.penBegin(p); E.hudClear(p); ctx.pen.send(); E.penBegin(p); /* (what wore its numbers goes before them) */ for (const [, id] of ctx.told) ctx.gfx.destroyTexture(id), ctx.own.texture.splice(ctx.own.texture.indexOf(id), 1); ctx.told.clear(); ctx.glass = solos.filter((q) => q.what === SOLO.HUD).map((q) => q.mesh);
     for (const g of ctx.glass) { const P = g.geometry.attributes.position, ix = g.geometry.index, t = figures(ctx, g), n = ix ? ix.count : P.count, a = put(E, Float32Array.from(P.array)), b = put(E, ix ? Uint16Array.from(ix.array) : Uint16Array.from({ length: n }, (_, i) => i)); E.hudGlass(p, a, P.count, b, n, put(E, g.boxes), t); }
+    ctx.pen.send(); ctx.seen = E.hudSeen(p) >>> 0;
   },
-  dispose(ctx) { if (ctx.p) { ctx.E.hudFree(ctx.p); letGo(ctx.E); } },
+  dispose(ctx) { if (ctx.p) { ctx.line.end(); ctx.E.hudFree(ctx.p); letGo(ctx.E); } },
 });

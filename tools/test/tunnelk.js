@@ -1,4 +1,4 @@
-// Node suite: the wind tunnel's sums in C++ (kern/tunnel.h, src/tunnelK.js) against the JavaScript they were ported from (ref/tunnel.js, over the JavaScript vehicle,
+// Node suite: the wind tunnel's sums in C++ (kern/tunnel.h, tunnelRun.h, src/tunnelK.js) against the JavaScript they were ported from (ref/tunnel.js, over the JavaScript vehicle,
 // ref/aircraft.js): every stock vehicle, at speeds, angles, controls and flaps of all kinds, in every kind of air: the forces, what is stalled, the angle it stalls at and
 // how it's balanced; and set free on its sting, swinging, held and let go, a frame at a time from where the JavaScript had it.
 import * as THREE from 'three';
@@ -7,7 +7,7 @@ import { REALISM } from '../../src/aircraft.js';
 import { Aircraft as Was, REALISM as REAL } from './ref/aircraft.js';
 import { SUMS } from './ref/tunnel.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/tunnel.h', 'kern/flight.h', 'kern/game.cpp', 'src/tunnelK.js', 'src/windTunnel.js', 'src/flightK.js', 'tools/test/ref/tunnel.js', 'tools/test/tunnelk.js'], headless: true };
+export const nodeSuite = { files: ['kern/tunnel.h', 'kern/tunnelRun.h', 'kern/flight.h', 'kern/game.cpp', 'src/tunnelK.js', 'src/windTunnel.js', 'src/flightK.js', 'tools/test/ref/tunnel.js', 'tools/test/tunnelk.js'], headless: true };
 export const cases = ({ presets }) => presets.map((p) => ({ id: p.name, cost: 1 }));
 
 export function runCase(c, { presets }) {
@@ -19,7 +19,7 @@ export function runCase(c, { presets }) {
   for (let i = 0; i < 48; i++) {
     const air = ['sim', 'pilot', 'arcade'][i % 3], S = { V: [3, 20, 60, 120, 330, 700][i % 6] * (0.8 + R() * 0.4), aoa: -10 + R() * 45, beta: -25 + R() * 50, elev: i % 4 ? R() * 2 - 1 : 0, ail: i % 5 ? R() * 2 - 1 : 0, rud: R() * 2 - 1, flaps: i % 4, air, pivot: false };
     both((q) => { Object.assign(q.st, S); q.sweep = null; }); t.ac.R = REALISM[air]; o.ac.R = REAL[air]; both((q) => q.physics(0)); forces(`state ${i}`);
-    if (i % 4 === 0) { both((q) => { q.st.pivot = i % 8 === 0; q.anaKey = null; q.analyse(); }); for (const [k, s] of [['stallAt', 1], ['liftMax', W], ['pitchMargin', 1], ['pitchStiff', 1], ['yawStiff', 1]]) near(`study ${i}: ${k}`, t[k], o[k], Math.max(s, Math.abs(o[k] ?? 0))); if (t.pitchMargin === undefined) no('no study'); }
+    if (i % 4 === 0) { both((q) => { q.st.pivot = i % 8 === 0; if (q === t) t.K.do('AGAIN'); else q.anaKey = null; q.analyse(); }); for (const [k, s] of [['stallAt', 1], ['liftMax', W], ['pitchMargin', 1], ['pitchStiff', 1], ['yawStiff', 1]]) near(`study ${i}: ${k}`, t[k], o[k], Math.max(s, Math.abs(o[k] ?? 0))); if (!t.K.n.studied) no('no study'); }
   }
   let moved = 0;
   for (const [air, V] of [['sim', 40], ['pilot', 90], ['arcade', 60], ['sim', 400]]) {

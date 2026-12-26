@@ -9,10 +9,10 @@
 #include "traffic.h"
 #include "fx.h"
 #include "wreck.h"
+#include "engines.h"
 namespace game {
-enum { Q_SOUND = P_SLALOM + 1, Q_ENGINEOFF, Q_STRUCK, Q_BIRD, Q_HEIGHT, Q_REENTRY, Q_BUMP, Q_PENS };
+enum { Q_SOUND = P_SLALOM + 1, Q_ENGINEOFF, Q_STRUCK, Q_BIRD, Q_HEIGHT, Q_REENTRY, Q_BUMP, Q_PENS, Q_ENGINEON };
 enum { S_SPLASH, S_IMPACT, S_CHIRP, S_CRACK, S_GLASS, S_BIRD, S_BOOM }; // (the sounds: playK.js SOUNDS)
-enum { AT_START }; // what's asked: how long the engines take to catch
 enum { C_WALL = C_OVERLOAD + 1, C_BUILDING, C_TREE, C_BIRD }; // (why a part broke, after flight.h's own)
 #ifdef __wasm__
 IMPORT(play) double p_play(int what, double* d);
@@ -24,16 +24,16 @@ PAGE_ASK(double, play, (int what, double* d), (what, d))
 
 static Vehicle fresh(double* d, const i32* n) { nEv = nOff = nBits = 0; CAUSE = {}; static const double NOTCH[4] = {0, 0.18, 0.35, 0.6}; Vehicle A = vehicleAt(d, n); A.h.flapDefl = NOTCH[(int)clampd(A.h.flaps, 0, 3)]; return A; } // (flaps: up, 10, 20 degrees, full)
 struct Play {
-  static constexpr double PART = 1 / 20.0; static constexpr int KINDS = 12;
+  static constexpr double PART = 1 / 20.0; static constexpr int KINDS = EV_KINDS;
   // from the page, a frame. foot: you're out of it; the stick and pedals; high: something to run into stands far above the ground; pad: on it, and its arm out of the way; warns: it has a stall warning; the camera: its place, how fast it moves
-  struct In { double dt, foot, pitch, roll, yaw, throttle, gas, rev, hand, brake, smoke, high, arm, warns, spawn, led; } in;
+  struct In { double dt, foot, pitch, roll, yaw, throttle, gas, rev, hand, brake, smoke, high, arm, warns, spawn, led, sound; } in; // (sound: there's sound)
   struct Ear { V3 at, v; double inside, dt; } ear;
   // for the page: the frame's own time, slowed; a part's; how many; the clock; how much it's slowed; the throttle as the engines have it; how hard the camera's shaken; the crash's shock; since take-off: when, and how far it has turned
   struct Out { double dt, h, parts, t, scale, thr, shake, shock, tOff, turn, on, hold, held; } out;
   // what there is to hear. scrape, slip, wheelV, buffet: as audio.js update takes them (NaN: none); fire: how bad and where; gear: 0 a wheel, 1 a skid, 2 a float; over: the flight is (1 in pieces, 2 crashed, 3 crash landing, 4 under water)
   struct Heard { double doppler, speed, slip, wheelV, scrape, buffet, rolling, gear, rattle, fire, fireAmt, firex, firey, firez, high, over, surf, agl, water; } heard; // (high: high enough for the cruising music; surf: what's under the vehicle, agl: how high the camera is; water: 0..1, how near it is to open water)
   struct Voice { double n, rpm, spool, idle, top, bite, vmax, ab, burning, dmg, blades, load, tail, x, y, z; } voice[KINDS];
-  // what a part is, beside flight.h's: its engine's sound (-1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip; light: a wing, a tail, a wheel...: it hits with its own weight, not the vehicle's (wreck.h impact)
+  // what a part is, beside flight.h's: its engine's voice (engines.h EV_*; -1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip; light: a wing, a tail, a wheel...: it hits with its own weight, not the vehicle's (wreck.h impact)
   struct Fact { double sound, blades, smoke, glass, wing, skid, light, sx, sy, sz, r, g, b; }; Row<Fact> fact; i32 anyEngine;
   struct Bit { Piece P; V3* hull; i32 n, pad; double burning, smoking, age, mass; }; static_assert(sizeof(void*) > 4 || (sizeof(Bit) == 176 && __builtin_offsetof(Bit, age) == 160)); /* (src/playK.js lay reads them) */ Row<Bit> bits; static constexpr int MOST = 40;
   // ---- the flight's own
@@ -45,10 +45,12 @@ struct Play {
   static void sound(int s, double p, V3 at) { Ev& e = ev(Q_SOUND); e.a[0] = s; e.a[1] = p; put(e.a + 2, at); }
 
   // ---- the engines' switch. On a ground start they are off: the first throttle-up starts them, and the throttle waits till they catch. Parked with it closed for a few seconds they shut down. An air start is never one: they're running already
+  // How long the throttle waits for the slowest of the engines to catch (engines.h). With no sound there is nothing to wait for
+  double catches; void catching(const Vehicle& A) { catches = 0; for (int i = 0; i < A.np; i++) { const Part& P = A.P[i]; if (P.alive == 0 || P.eng < 0) continue; const int k = (int)fact.p[i].sound; if (k >= 0 && ENG_SEQ[k].has) catches = hi(catches, ENG_SEQ[k].catches + 0.6); } }
   double engines(Head& h, double thr, double dt) {
     if (h.dead != 0 || h.hasEngine == 0) return thr;
     if (out.hold > 0) { out.hold -= dt; if (out.hold <= 0) out.on = 1; else thr = 0; }
-    else if (out.on == 0 && thr > 0.02) { double d[1]; out.hold = m_play(AT_START, d); if (out.hold > 0) thr = 0; else out.on = 1; }
+    else if (out.on == 0 && thr > 0.02) { ev(Q_ENGINEON); out.hold = in.sound != 0 ? catches : 0; if (out.hold > 0) thr = 0; else out.on = 1; }
     else if (out.on != 0 && h.onGround != 0 && thr < 0.02 && len(V(h, v)) < 0.5) { idleT += dt; if (idleT > 6) { out.on = 0; idleT = 0; ev(Q_ENGINEOFF); } } else idleT = 0;
     h.engineRunning = out.on != 0 || out.hold > 0; return thr;
   }
@@ -78,8 +80,10 @@ struct Play {
     if (!m) return; HITS.need(x0, z0, x1, z1); const bool trees = up < 60 + h.radius; bool any = false;
     for (int k = 0; k < m; k++) { Found& f = hit[k]; if (HITS.at(at[k], trees, f) == H_BUILDING && HITS.open(f.k, at[k])) f.what = H_NONE; any |= f.what != H_NONE; } if (!any) return; // (all of them looked at before anything gives way)
     for (int k = 0; k < m; k++) {
-      const Found& f = hit[k]; const int c = f.what, i = who[k]; if (!c || A.P[i].alive == 0 || h.dead != 0 || (c != H_TREE && A.nWall)) continue; const double v = len(V(h, v)); if (v <= 5) continue; double give = 1;
-      if (c == H_TREE) { if (!HITS.fell(f.tree)) continue; } /* (another part of it has just knocked it down; down, it isn't hit for ever: a restart stands it up again) */ else if (c == H_BUILDING) give = blow(A, f.k, at[k], i); if (c != H_TREE) fx->dust(at[k], {0, 0, 0}, 3, 6); else fx->leaves(at[k]); // (a building that gives way takes some of the blow, never more than a wall would)
+      Found& f = hit[k]; const int i = who[k]; if (!f.what || A.P[i].alive == 0 || h.dead != 0) continue;
+      if (f.what == H_TREE && HITS.down(f.tree) && HITS.at(at[k], trees, f) == H_BUILDING && HITS.open(f.k, at[k])) f.what = H_NONE; /* (another part has just knocked that one down: what else is this one in? down, a tree isn't hit for ever: a restart stands it up again) */
+      const int c = f.what; if (!c || (c != H_TREE && A.nWall)) continue; const double v = len(V(h, v)); if (v <= 5) continue; double give = 1;
+      if (c == H_TREE) HITS.fell(f.tree); else if (c == H_BUILDING) give = blow(A, f.k, at[k], i); if (c != H_TREE) fx->dust(at[k], {0, 0, 0}, 3, 6); else fx->leaves(at[k]); // (a building that gives way takes some of the blow, never more than a wall would)
       sound(S_IMPACT, 0.5, at[k]); shake(0.5); Ev& e = ev(Q_STRUCK, i); e.a[0] = c != H_TREE; e.a[1] = v; hurt(A, i, v * 8 / h.crashMult * give, c != H_TREE ? C_BUILDING : C_TREE, v, 0); V(h, v) = V(h, v) * (give < 1 ? 0.95 : 0.92);
     }
   }
@@ -159,7 +163,7 @@ struct Play {
 
   void fly(Vehicle& A) {
     Head& h = A.h; const double real = in.dt; out.t += real; if (slow > 0) { slow -= real; out.scale = 0.3; } else out.scale = lo(1, out.scale + real * 2); const double dt = real * out.scale; int parts = (int)__builtin_ceil(dt / PART - 1e-6); if (parts < 1) parts = 1;
-    const double s = dt / parts; out.dt = dt; out.h = s; out.parts = parts; out.shake = out.shock = 0; heading(h); hands(h);
+    const double s = dt / parts; out.dt = dt; out.h = s; out.parts = parts; out.shake = out.shock = 0; heading(h); catching(A); hands(h);
     for (int k = 1; k <= parts; k++) {
       if (h.dead == 0) { Flight F(A); F.step(s); h.sTime += s; if (h.dead == 0) F.age(s, in.spawn); } if (clamp) hold(A); if (stunts) stunts->drive(A, s, 1, id); if (water) water->drive(A, s, 2, id); if (h.deepPens != pens) { pens = h.deepPens; ev(Q_PENS); } // (pushed out from deep inside a ramp: which, for the page's notes)
       things(A); birds(A); if (k < parts) meet(A); // (the last part's: once the traffic has moved: met())

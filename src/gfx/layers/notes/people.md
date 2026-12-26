@@ -57,8 +57,8 @@ Parity: [`tools/test/parity_layers/people.py`](../../../../tools/test/parity_lay
     (160 visual steps, stopped, no input) and chooses the level again from the full figure.
   - *Knocked over:* the prep knocks the walking person nearest the pose's `faller` spot (the crowd's clock pinned first:
     crowd.js around() places people by it) and steps the ragdoll a fixed number of 1/60 s frames.
-- **Knocked-over pedestrians** (`world.crowd.fallers`): crowd.js knock makes a Walker (its own recoloured figure) in the
-  World's group, posed by ragdoll.js until they get up and go back into the instanced crowd. They were not drawn in New
+- **Knocked-over pedestrians** (`world.crowd.fallers`): kern/afoot.h Fallers (crowd.js `down`) takes one of six figures made ahead, recoloured, in the
+  World's group, and poses it until they get up and go back into the instanced crowd. They were not drawn in New
   (neither the crowd layer nor the walker layer, which follows `F.walker` only, saw them): now one figure set per person
   down (the same `Figures` as the walker), made when they go down, dropped when they are back. Classic names each such
   group `walker` (its .name) in the owner list.

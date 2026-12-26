@@ -51,8 +51,8 @@ export class WorldK extends GroundK {
 }
 // What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
-// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (playK.js asked)
-export const ASK = { env: null, street: null, play: null }; const _p = new THREE.Vector3();
+// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js)
+export const ASK = { env: null, street: null, play: null, folk: null, live: null }; const _p = new THREE.Vector3();
 function start(at, beside = null) {
   const answer = () => { const b = at.E.memory.buffer; return at.buf === b ? at.o : ((at.buf = b), (at.o = new Float64Array(b, at.E.answer() >>> 0, 16))); };
   const ask = (what, x, y, z) => {
@@ -61,10 +61,11 @@ function start(at, beside = null) {
   };
   const H = at.here?.E; /* (the place's module, called from the World's with nothing between) */ const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
-    const E = guest('game', WASM, { ids: IDS.take, chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: H ? H.hereOut : (h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: H ? H.hereRaw : (h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: H ? H.hereLand : (h, x, z) => at.w?.real?.height(x, z) ?? 0,
+    const E = guest('game', WASM, { ids: IDS.take, line: beside ? beside.showLine : () => 0, /* (the session's lines of a frame: kern/show.h) */ chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: H ? H.hereOut : (h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: H ? H.hereRaw : (h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: H ? H.hereLand : (h, x, z) => at.w?.real?.height(x, z) ?? 0,
       edge: (x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }, /* (where a road's lamps stand: kern/roadTiles.h) */
       within: (k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0),
-      ask, play: () => ASK.play.asked() ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
+      clock: () => performance.now(), /* (kern/tunnelRun.h) */
+      ask, folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: (dials, dt) => ASK.live(dials >>> 0, dt), street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
       hits: (what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0 }, beside); // (hits: what the page works out of what stands about: hitsK.js)
     if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
   } finally { KMOD.on = on; }

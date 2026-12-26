@@ -150,6 +150,8 @@ export class Destruction {
     this.fx = fx; if (this.byId.length) { this.here().wrStep(this.p, dt, cam.x, cam.z); this.told(); } // (nothing touched yet: nothing to do)
     if (out && this.events.length) out.push(...this.events.splice(0));
   }
+  // stepped in the flight's frame (kern/round.h): what of it the page is told
+  stepped(fx, out) { this.fx = fx; if (this.byId.length) this.told(); if (this.events.length) out.push(...this.events.splice(0)); }
   // the falling tops: { id, B, boxes ({ x, y, z, cu, cv, hl, hh, hw }, its own frame), met (the buildings it isn't to hit again), m: where it is }
   falling() {
     const L = [], E = this.here(), f = (a, n) => Array.from(new Float64Array(E.memory.buffer, a, n)); E.areset(); const q = E.aalloc(64) >>> 0; for (let k = 0; k < this.tops; k++) { E.wrPiece(this.p, k, q); const o = this.o, b = f(o[2], o[3] * 8);

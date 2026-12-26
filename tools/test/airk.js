@@ -1,6 +1,7 @@
 // Node suite: the light, haze and sky of a frame in C++ (kern/air.h, src/airK.js) against the JavaScript they were ported from
 // (tools/test/ref/air.js): the slots the core has, and every number the sky's, clouds', water's and weather's materials read (AirOut), after each frame of a day's
 // changes (the hour, the weather, the tier's looks, climbing into space and back) are what the JavaScript made; slots that didn't change aren't sent. What is drawn with them: airdraw.js.
+import { show } from '../../src/showK.js';
 import * as THREE from 'three';
 import { recorder, apart } from './node/records.mjs';
 export const nodeSuite = { files: ['kern/air.h', 'kern/record.h', 'kern/game.cpp', 'kern/weather.h', 'src/weatherK.js', 'src/airK.js', 'src/gfx/layers/frameGlobals.js', 'tools/test/ref/sky/weather.js', 'src/gfx/quality.js', 'tools/test/ref/air.js', 'tools/test/node/records.mjs', 'tools/test/airk.js'], headless: true };
@@ -31,7 +32,7 @@ export async function runCase() {
   const fly = (y) => { cam.position.set(r(-1e4, 1e4), y, r(-1e4, 1e4)); cam.rotation.set(r(-1, 1), r(-3, 3), r(-1, 1)); cam.fov = r(30, 80); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); const h = y; PLANET.space.value = FOG.fogSpace.value = Math.min(1, Math.max(0, (h - 6000) / 1e4)); PLANET.planetCam.value.set(cam.position.x / 1e3, 6360 + h / 1e3, cam.position.z / 1e3); PLANET.planetC.value = h * 12; PLANET.cloudOff.value.set(rnd(), rnd()); };
   try {
     const A = air(), g = recorder(), ring = A.ins.get('ringA')[0], ring0 = Array.from(A.heap.I.subarray(ring, ring + 29)); let worst = 0, at = '', n = 0, idle = 0, ups = new Set(), first = true; const read = new Set();
-    const frame = (n) => { let k = ring; for (const o of [FOG_RING, LITE_SPACE]) for (const c of Object.values(o)) if (c.isColor) { A.heap.I.set([c.r, c.g, c.b], k); k += 3; } A.heap.I.set([LITE_SPACE.tau, LITE_SPACE.alt], k); /* (as kern/skies.h SkyTable puts them) */ tell(); const u = A.step(F, scene, cam, n); A.slots(g, first); first = false; return u; };
+    const frame = (n) => { let k = ring; for (const o of [FOG_RING, LITE_SPACE]) for (const c of Object.values(o)) if (c.isColor) { A.heap.I.set([c.r, c.g, c.b], k); k += 3; } A.heap.I.set([LITE_SPACE.tau, LITE_SPACE.alt], k); /* (as kern/skies.h SkyTable puts them) */ tell(); A.step(F, scene, cam, n); A.slots({ id: 'slots' }, first); show().frame(g, { camera: cam }); first = false; return A.line.out[0]; };
     const cmp = (what, a, b) => { const d = apart(a, b.map(Math.fround)); if (d > worst) { worst = d; at = what; } };
     for (n = 0; n < 1500; n++) {
       if (n % 5 === 0) light(); if (n % 60 === 0) tier(); fly(n % 3 ? r(0, 5000) : r(0, 120000)); U.uTime.value = FOG.uTime.value = n / 30; W.crowd.on = n % 200 > 100; W.crowd.t = n / 7; sun.position.copy(W.lightDir).multiplyScalar(600);

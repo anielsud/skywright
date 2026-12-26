@@ -8,6 +8,7 @@
 #include "mem.h"
 #include "pen.h"
 #include "vec.h"
+#include "sitter.h"
 #include "folk/rig.h"
 namespace thinning {
 #include "simplify.cpp"
@@ -32,8 +33,9 @@ EX(fkNew) Folk* fkNew(int kind, int ctl, int seed, const double* over, int stand
 EX(fkFree) void fkFree(Folk* f) { if (f) folkEnd(f); }
 EX(fkRefit) void fkRefit(int on) { REFIT = on; }
 // ---- how they are: as they were made (where they look from; the soles' height, or NaN; the top of the head; how far the seat slid; who they are), and now (that swung by the g; where the eyes are)
+static game::V3 eyesOf(const Rig& R) { return game::rot({0, 0.155, -0.075}, R.q[game::B_HEAD]) + R.p[game::B_HEAD]; } static game::V3 swungBy(const Folk& f) { const Rig& R = *f.rig; const game::V3 e = {f.eye[0], f.eye[1], f.eye[2]}; return game::rot(e - R.swingAt, R.swing) + R.swingAt - e; }
 EX(fkAsk) const double* fkAsk(const Folk* f) {
-  const Rig& R = *f->rig; double* o = OUT; const game::V3 e = {f->eye[0], f->eye[1], f->eye[2]}, g = game::rot(e - R.swingAt, R.swing) + R.swingAt - e, n = game::rot({0, 0.155, -0.075}, R.q[game::B_HEAD]) + R.p[game::B_HEAD];
+  const Rig& R = *f->rig; double* o = OUT; const game::V3 e = {f->eye[0], f->eye[1], f->eye[2]}, g = swungBy(*f), n = eyesOf(R);
   const double v[22] = {e.x, e.y, e.z, g.x, g.y, g.z, n.x, n.y, n.z, R.floorY, f->look->top, R.v[crew::SEATZ], R.v[crew::SEATY], (double)f->kind, (double)R.ctl, (double)f->seed, R.D.thigh, R.D.shin, (double)f->look->tris(0), (double)f->look->nv, R.evals, R.D.fore}; memcpy(o, v, sizeof v); return o;
 }
 // what outfit they have on: its numbers, as fkNames(1) has them
@@ -44,8 +46,12 @@ EX(fkBones) double* fkBones(Folk* f) { return &f->rig->p[0].x; }
 EX(fkCoats) int fkCoats(const Folk* f) { int b = 0; for (int g = 0; g < NGROUP; g++) if (f->look->at[0][g].n) b |= 1 << g; return b; }
 EX(fkMoved) void fkMoved(Folk* f) { f->poses++; }
 EX(fkPosture) double* fkPosture(Folk* f) { return f->rig->v; }
-// a frame in the seat (rig.h step) -> 1: still moving, 2: moved; one of a walk; a whole stride's length at a speed
-EX(fkStep) int fkStep(Folk* f, const double* in, double dt, int coarse) { f->rig->coarse = coarse; const int r = f->rig->step(in, dt); if (r & 2) f->poses++; return r; }
+// a frame in the seat (rig.h step), a vehicle's people at once: told and answered in their rows (sitter.h). Then one of a walk; a whole stride's length at a speed
+EX(fkSit) void fkSit(game::Sitter* s, int n) {
+  for (; n--; s++) { Folk* f = (Folk*)(uptr)s->folk; Rig& R = *f->rig; if (s->dt >= 0) { R.coarse = s->coarse != 0; const int r = R.step(s->in, s->dt); if (r & 2) f->poses++; s->did = r; } s->eyes = eyesOf(R); s->swing = swungBy(*f); }
+}
+// one of them out of a seat, moved by the flight's module (kern/afoot.h A_*): a moment of the walk (phase, speed, air, sit); a whole stride's length at a speed; its bones written there; someone else's clothes on
+EX(fkFigure) double fkFigure(int what, Folk* f, const double* d) { switch (what) { case 0: f->rig->walk(d[0], d[1], d[2], 0, d[3], 0); f->poses++; break; case 1: return f->rig->strideAt(d[0]); case 2: f->poses++; break; case 3: { const int c[4] = {(int)d[0], (int)d[1], (int)d[2], (int)d[3]}; wears(*f, c); } } return 0; }
 EX(fkWalk) void fkWalk(Folk* f, double phase, double speed, double air, double lean, double sit, double look) { f->rig->walk(phase, speed, air, lean, sit, look); f->poses++; }
 EX(fkStride) double fkStride(const Folk* f, double speed) { return f->rig->strideAt(speed); }
 EX(fkBlind) void fkBlind(Folk* f, int on) { if (f->headless != (bool)on) { f->headless = on; f->poses++; } }

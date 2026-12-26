@@ -50,7 +50,7 @@ export async function runCase(c, ctx) {
   check('6 s at full power: in one piece', !bad && alive === n0 && !ac.dead, `${alive}/${n0} parts${ac.dead ? ', wrecked' : ''}`);
   if (ac.isBike) check('bike rides off upright', minUp > 0.7 && speed > 3, `up ${minUp.toFixed(2)}, ${speed.toFixed(1)} m/s`);
   // every cockpit view, as the camera button steps through them (main.js onAction 'camera': rig.next)
-  const rig = new CameraRig(new THREE.PerspectiveCamera(60, 1, 0.2, 60000), { addEventListener() {}, removeEventListener() {}, style: {} });
+  const rig = new CameraRig(new THREE.PerspectiveCamera(60, 1, 0.2, 60000));
   rig.set('cockpit', ac);
   const names = [];
   for (let k = 0; k < ac.stations.length; k++) { const s = rig.curStation(ac); names.push(s?.name); rig.next(ac); }
@@ -69,8 +69,8 @@ function chaseCase(ctx) {
     const d = JSON.parse(JSON.stringify(ctx.presets.find((p) => p.name === 'Kestrel'))), ac = new Aircraft(d, REALISM.pilot);
     const env = { groundAt: () => ({ h: 0, n: new THREE.Vector3(0, 1, 0), type: 'grass' }), maxGround: () => 0, windAt: () => new THREE.Vector3(), night: false, groundHeightAtSpawn: 0 };
     ac.spawn(env, new THREE.Vector3(0, 500, 0), 0, { air: true, speed: 75, alt: 500 }); ac.engineRunning = true;
-    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 60000), rig = new CameraRig(cam, { addEventListener() {} });
-    rig.set('chase'); rig.lastDrag = -1e9;
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 60000), rig = new CameraRig(cam);
+    rig.set('chase');
     const world = { heightAt: () => 0, waterLevel: -100, loc: { rwyH: 0 } }, out = [], fw = new THREE.Vector3();
     for (let t = 0, i = 0; t < 6; i++) {
       const dt = Math.min(FRAME_MAX, frameDt(i)), parts = stepParts(dt); // (main.js frame + stepFlight)

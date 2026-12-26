@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'src/ragdoll.js', 'src/walker.js', 'src/crowd.js', 'src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'kern/folk.cpp', 'assets/people/gait.json', 'assets/people/crowd.json', 'assets/people/crowd.bin', 'tools/people/crowd.mjs', 'tools/test/crowd.js'], headless: true };
+export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'kern/afoot.h', 'src/walker.js', 'src/crowd.js', 'src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'kern/folk.cpp', 'assets/people/gait.json', 'assets/people/crowd.json', 'assets/people/crowd.bin', 'tools/people/crowd.mjs', 'tools/test/crowd.js'], headless: true };
 export function cases() { return [{ id: 'bake', kind: 'bake', cost: 3 }, { id: 'nyc crowd at Low', kind: 'nyc', world: 'nyc', cost: 4 }, { id: 'ragdoll', kind: 'ragdoll', cost: 4 }, { id: 'nyc knocked over', kind: 'knock', world: 'nyc', cost: 8 }]; }
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -21,7 +21,7 @@ const REPO = fileURLToPath(new URL('../../', import.meta.url));
 // a spot there as busy as Times Square ([x, z, m, people a metre of pavement]), given to a Crowd of the test's own
 export const OLD_STREETS = [-16367, 5340, 320, 0.26];
 function everyone(W, C, cam) { for (const c of W.layout.active?.values?.() || []) C.come(c); for (let i = 0; i < 400 && C.work(cam.position, Infinity); i++); C.update(cam); }
-const jointsOf = (rd) => { const d = rd.K.at(); return Array.from({ length: 17 }, (_, i) => new THREE.Vector3(d[i * 3], d[i * 3 + 1], d[i * 3 + 2])); };
+const jointsOf = (rd) => { const d = rd.at(); return Array.from({ length: 17 }, (_, i) => new THREE.Vector3(d[i * 3], d[i * 3 + 1], d[i * 3 + 2])); };
 export async function runCase(c) {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) });
   if (c.kind === 'bake') {
@@ -49,22 +49,22 @@ export async function runCase(c) {
     return out;
   }
   if (c.kind === 'ragdoll') {
-    const { Walker } = await import('../../src/walker.js'), { Ragdoll } = await import('../../src/ragdoll.js'), { standing } = await import('./ref/hits.js');
+    const { Walker } = await import('../../src/walker.js'), { standing } = await import('./ref/hits.js');
     const up = new THREE.Vector3(0, 1, 0), wall = { x: 6, z: 0, ux: 1, uz: 0, hl: 1, hw: 4, y0: 0, y1: 10, e: null };
     for (const [sp, withWall] of [[4, false], [8, false], [15, false], [10, true]]) {
       const env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }), ...(withWall ? { walls: (x, z, r, o = []) => { o.length = 0; o.push(wall); return o; } } : {}) };
       await standing(withWall ? [wall] : []); const scene = new THREE.Group(), w = new Walker({ seed: 1 }).place(env, 0, 0, -Math.PI / 2); scene.add(w.root);
-      const rd = new Ragdoll(w.rig, { v: new THREE.Vector3(sp, 0, 0), y: 0.6 }, { env });
+      w.knock({ v: new THREE.Vector3(sp, 0, 0), y: 0.6 }, env);
       let t = 0, under = 0, nan = 0, inWall = 0, flyStretch = { share: 0, m: 0 };
-      while (rd.update(1 / 60) && t < 15) {
-        t += 1 / 60;
+      while ((w.step(1 / 60, null, env, null), w.down) && t < 15) {
+        t += 1 / 60; const rd = w.down;
         for (const v of jointsOf(rd)) { if (!Number.isFinite(v.x + v.y + v.z)) nan++; if (v.y < -0.01) under++; if (withWall && Math.abs(v.x - wall.x) < wall.hl - 0.05 && Math.abs(v.z) < wall.hw && v.y < wall.y1) inWall++; }
-        if (rd.state === 'fly') { const st = rd.K.stretch(); if (st.m > flyStretch.m) flyStretch = st; }
+        if (rd.state === 'fly') { const st = rd.stretch(); if (st.m > flyStretch.m) flyStretch = st; }
       }
       const label = withWall ? `thrown at a wall at ${sp} m/s` : `knocked at ${sp} m/s`;
       add(`ragdoll ${label}: finite, never under the ground${withWall ? ', never inside the wall' : ''}`, !nan && !under && !inWall, `${nan} not finite, ${under} under the ground, ${inWall} in the wall`);
       add(`ragdoll ${label}: the body holds together`, flyStretch.m < 0.04, `links within ${(flyStretch.m * 100).toFixed(1)} cm of their lengths while it tumbled (worst ${(flyStretch.share * 100).toFixed(0)} %)`); // (a short link's cm reads as a big share)
-      add(`ragdoll ${label}: comes to rest and gets back up`, rd.standing && t < 12, `${rd.state} after ${t.toFixed(1)} s`);
+      add(`ragdoll ${label}: comes to rest and gets back up`, !w.down && t < 12, `${w.down?.state || 'up'} after ${t.toFixed(1)} s`);
       const ft = w.root.position.y; add(`ragdoll ${label}: stands on the ground`, Math.abs(ft) < 0.02, `feet at ${ft.toFixed(3)} m`);
     }
     await standing(); return out;

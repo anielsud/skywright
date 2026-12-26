@@ -9,7 +9,7 @@
 namespace game {
 struct Shimmer { V3 a, b; double r, s; }; // (from a to b, r wide, how strong)
 struct Sonic {
-  enum { FWD, AXIS = 3, NOSE = 6, SKIN = 9, AMB, BOOM, MILE, VAPOUR, PLASMA, RINGS, LAST, OUTS }; // (out: which way it goes, which way it points, its nose, in the world; its skin and the coldest it looks, C; it boomed this step; the Mach number it first came to, or 0; how strong each shows, 0: not; its rings, and how long the last has to go: tools)
+  enum { FWD, AXIS = 3, NOSE = 6, SKIN = 9, AMB, BOOM, MILE, VAPOUR, PLASMA, RINGS, LAST, KNOTS, OUTS }; // (out: which way it goes, which way it points, its nose, in the world; its skin and the coldest it looks, C; it boomed this step; the Mach number it first came to, or 0; how strong each shows, 0: not; how bright the shock diamonds in a flame are, for the speed; its rings, and how long the last has to go: tools)
   struct Ring { V3 p, v; Qt q; double t, r0, grow, a; }; struct Shell { M34 m; double k; V3 col; i32 on; }; static const int RINGS_MOST = 4, HOT = 24; static constexpr double RING_LIFE = 1.6;
   double out[OUTS], minZ, len, span, hgt, t, best, vapourI, plasmaI; i32 armed, nR, nH; Ring R[RINGS_MOST]; Shell vapour, plasma; Shimmer H[HOT];
   void make(double z0, double l, double s, double h, double mach) { memset((void*)this, 0, sizeof *this); minZ = z0; len = l; span = s; hgt = h; best = __builtin_floor(mach); out[FWD + 2] = out[AXIS + 2] = -1; }
@@ -24,7 +24,7 @@ struct Sonic {
   }
   // seen: whether it's there at all; damp: how much the weather adds to the air's; lit: the clouds' colour, or 0
   void step(Fx& F, const Vehicle& A, double dt, bool seen, double damp, const float* lit) {
-    const Head& h = A.h; t += dt; out[BOOM] = out[MILE] = 0; const bool dead = h.dead || !seen; const double air = h.airFx, M = dead ? 0 : h.mach, C = h.skinC; const V3 x = {h.xx, h.xy, h.xz}, v = {h.vx, h.vy, h.vz}, axis = rot({0, 0, -1}, {h.qx, h.qy, h.qz, h.qw}), nose = x + axis * -minZ;
+    const Head& h = A.h; t += dt; out[BOOM] = out[MILE] = 0; const bool dead = h.dead || !seen; const double air = h.airFx, M = dead ? 0 : h.mach, C = h.skinC; out[KNOTS] = 0.45 + 0.55 * smooth(0.6, 1.4, M); const V3 x = {h.xx, h.xy, h.xz}, v = {h.vx, h.vy, h.vz}, axis = rot({0, 0, -1}, {h.qx, h.qy, h.qz, h.qw}), nose = x + axis * -minZ;
     const double V = game::len(v); if (V > 1) { const V3 f = v * (1 / V); memcpy(out + FWD, &f, 24); } out[SKIN] = dead ? -300 : C; out[AMB] = lo(C, 15); memcpy(out + AXIS, &axis, 24); memcpy(out + NOSE, &nose, 24); const V3 f = fwd();
     // ---- the boom. (coming into sight supersonic isn't one; and there's nothing to boom in, nor any milestone, where there's no air)
     if (dead) armed = 0; else if (air < 0.05); else if (M < 0.95) armed = 1; else if (M >= 1 && armed) { armed = 0; boom(F, h); }
@@ -93,6 +93,10 @@ struct SonicDrawn {
   void free() { for (Kind& k : K_) hfree(k.L.p); }
 };
 // one vehicle's, from now on (minZ: its nose, len, span, hgt: its size, as designed, about its middle), and no more of it; a step (d, n: its block); a boom now
+// a vehicle's size as designed, about its middle (d, n: its block; all its parts but the tyres): o: its nose, its length, its width and height either side (one of no parts: a box of its radius)
+EX(sonicSize) void sonicSize(double* d, const i32* n, double radius, double* o) {
+  Vehicle A = vehicleAt(d, n); V3 a = {INF, INF, INF}, b = {-INF, -INF, -INF}; for (int k = 0; k < A.np; k++) { V3 l, g; made::boxOf(A, k, false, l, g); a = {lo(a.x, l.x), lo(a.y, l.y), lo(a.z, l.z)}; b = {hi(b.x, g.x), hi(b.y, g.y), hi(b.z, g.z)}; }
+  const V3 c = {A.h.comx, A.h.comy, A.h.comz}; const bool none = !(a.z <= b.z); const double z0 = none ? -radius : a.z - c.z; o[0] = z0; o[1] = hi(2, (none ? radius : b.z - c.z) - z0); o[2] = none ? 0.5 : hi(0.5, hi(c.x - a.x, b.x - c.x)); o[3] = none ? 0.5 : hi(0.5, hi(c.y - a.y, b.y - c.y)); }
 EX(sonicNew) Sonic* sonicNew(Fx* F, double minZ, double len, double span, double hgt, double mach) { Sonic* S = (Sonic*)halloc(sizeof(Sonic)); S->make(minZ, len, span, hgt, mach); F->sonics.push(S); return S; }
 EX(sonicEnd) void sonicEnd(Fx* F, Sonic* S) { Row<Sonic*>& L = F->sonics; for (int i = 0; i < L.n; i++) if (L.p[i] == S) { L.p[i] = L.p[--L.n]; hfree(S); return; } }
 EX(sonicStep) void sonicStep(Fx* F, Sonic* S, double* d, const i32* n, double dt, int seen, double damp, int cloudy, float r, float g, float b) { const float c[3] = {r, g, b}; S->step(*F, vehicleAt(d, n), dt, seen, damp, cloudy ? c : 0); }

@@ -8,7 +8,7 @@ import { gather, same } from '../../src/gather.js';
 import { gatherDiff } from './ref/gather.js';
 import { objects } from './objects.js';
 import { Built } from '../../src/built.js';
-import { standFit } from '../../src/hangar.js';
+import { standFit } from '../../src/launchStand.js';
 import { STOCK_FIT } from '../../src/launchpad.js';
 import { analyze } from '../../src/design.js';
 import { hull2, standIn, area } from '../../src/farLod.js';

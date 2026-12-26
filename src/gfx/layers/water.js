@@ -19,16 +19,16 @@ registerLayer({
   async create(ctx) {
     const W = ctx.flight?.world, g = ctx.gfx, U = W?.waterU; if (!U || !W.water) throw new Error('no World water');
     const reef = U.reef.value > 0 ? '_reef' : '', names = ['water_low', 'water_low_shore', 'water_low_vdepth'].map((n) => n + reef), ids = await Promise.all(names.map((n) => ctx.material(n)));
-    const K = new Aloft(ctx, (E, A) => E.seaNew(A), Object.fromEntries(names.map((n, i) => [n, ids[i]])));
+    const K = new Aloft(ctx, 'sea', (E, A) => E.seaNew(A), Object.fromEntries(names.map((n, i) => [n, ids[i]])));
     ctx.water = { W, U, K, pics: {}, lake: 0, lakes: null, open: false };
     const f = U.fineTex.value.image, fine = ctx.texture({ width: f.width, height: f.height, format: 'r32f' }); g.textureData(fine, f.data, { width: f.width, height: f.height }); K.E.seaPic(K.p, PIC.fine, fine);
     const c = U.nrm.value.image, nrm = ctx.texture({ width: c.width, height: c.height, format: 'rgba8', levels: Math.floor(Math.log2(c.width)) + 1, webUpload: true }); g.uploadImage(nrm, c); g.generateMipmaps(nrm); K.E.seaPic(K.p, PIC.nrm, nrm);
   },
   update(ctx, frame) {
-    const S = ctx.water, { W, U, K } = S, E = K.E, L = W.layout; Aloft.air(ctx, frame);
-    picture(ctx, S, 'outer', U.outerTex.value, 'r16f'); picture(ctx, S, 'mask', U.farMask.value, 'r8'); numbers(K.st, U, W.towns?.lakes?.pond, S.pics); E.seaBegin(K.p); pieces(S);
+    const S = ctx.water, { W, U, K } = S, L = W.layout;
+    picture(ctx, S, 'outer', U.outerTex.value, 'r16f'); picture(ctx, S, 'mask', U.farMask.value, 'r8'); numbers(K.st, U, W.towns?.lakes?.pond, S.pics); pieces(S);
     const b = (o, k) => (o && o.visible && !o.high ? 1 << k : 0), on = ctx.on && shown(W.group) ? b(W.water, GROUP.plane) | b(W.shoreWater, GROUP.shore) | b(L?.group, GROUP.layout) | b(L?.cliffGroup, GROUP.cliffs) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) | (W.squares ? 1 << GROUP.squares : 0) : 0;
-    E.seaFrame(K.p, on, L?.ck?.p || 0); K.pen.send();
+    { const V = K.line.v; V[0] = on; V[1] = L?.ck?.p || 0; } K.frame(ctx, frame, true);
   },
   dispose(ctx) { const K = ctx.water?.K; if (K) { K.E.seaFree(K.p); K.free(); } },
 });
@@ -46,9 +46,9 @@ function numbers(s, U, pond, pics) {
 }
 // the page's own pieces: the shore once, the lakes as they are made
 function pieces(S) {
-  const { W, K } = S, E = K.E, lakes = W.towns?.lakes || null; if (S.open && S.lakes === lakes) return; S.lakes = lakes;
+  const { W, K } = S, E = K.E, lakes = W.towns?.lakes || null; if (S.open && S.lakes === lakes) return; S.lakes = lakes; E.seaBegin(K.p);
   if (!S.open && W.shoreWater) { const { pos, index } = W.shoreWater, [P, I] = lay(E, pos, index); E.seaPiece(K.p, KIND.shore, GROUP.shore, P, 0, pos.length / 3, I, index.length); } S.open = true;
-  if (S.lake) E.seaLet(K.p, S.lake); S.lake = lakes ? add(E, K.p, lakes) : 0;
+  if (S.lake) E.seaLet(K.p, S.lake); S.lake = lakes ? add(E, K.p, lakes) : 0; K.pen.send();
 }
 // (the lakes end to end, one mesh)
 function add(E, p, { parts, pond }) {

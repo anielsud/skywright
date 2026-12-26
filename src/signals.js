@@ -2,7 +2,8 @@
 // coming in are split by heading into two groups (one street, the cross street); the groups take turns: green, amber,
 // then all red, each junction's cycle offset from its neighbours'. Cars (vehicles.js) stop at the stop line when their
 // group isn't green; the lights are drawn at the junctions near the camera (poles and heads instanced, the lamps'
-// colours set every frame).
+// colours set every frame). Which junctions, their lanes' groups and the corner each pole stands on: compiled code, of all of them at once (kern/net.h signals);
+// corner() and the rest here are its twin, for where there's none. What the road layout moves a pole by is added here (pole()): only the page has it.
 import * as THREE from 'three';
 import { KIND } from './layout/format.js';
 import { crossing } from './netK.js';
@@ -66,7 +67,7 @@ function corner(c, lanes, key, pieces) {
 }
 
 // (a signal's junction, its heads made when it's first near the camera)
-class Node { constructor(M, q, make) { this.key = M.key[q]; this.x = M.p[q * 4]; this.y = M.p[q * 4 + 1]; this.z = M.p[q * 4 + 2]; this.off = M.p[q * 4 + 3]; this._q = q; this._make = make; } get heads() { return (this._heads ??= this._make(this._q)); } }
+class Node { constructor(M, q, make) { this.c = M.c[q * 2] === M.c[q * 2] ? [M.c[q * 2], M.c[q * 2 + 1]] : null; this.key = M.key[q]; this.x = M.p[q * 4]; this.y = M.p[q * 4 + 1]; this.z = M.p[q * 4 + 2]; this.off = M.p[q * 4 + 3]; this._q = q; this._make = make; } get heads() { return (this._heads ??= this._make(this._q)); } }
 export class Signals {
   constructor(graph, { city = false, layout = null, fresh = false } = {}) {
     this.fresh = fresh; /* (the place has new roads: their signals are in their squares, kern/movers.h) */
@@ -74,11 +75,11 @@ export class Signals {
     this.nodes = new Map(); // node key -> { key, x, y, z, off, heads: [{ yaw, group }], px, pz (the pole, once placed) }
     if (!city) { graph?.K?.done(); return; }
     /* (from the graph's columns, roadLanes.js: a node's lanes are made into objects only when its pole is placed or a car asks) */
-    const g = (this.graph = graph), into = (this.into = graph.into), { road, a, b, fwd, piece, to } = g.col, { start, x: X, y: Y, z: Z } = g.C, out = g.out, seen = new Uint8Array(g.slots), LEG = [0, 0, 0];
-    const yawOf = (i) => { const s = start[road[i]], f = fwd[i], p = s + (f ? b[i] : a[i]), q = s + (f ? Math.max(a[i], b[i] - 1) : Math.min(b[i], a[i] + 1)); return Math.atan2(X[p] - X[q], Z[p] - Z[q]); };
-    const M = g.K?.signals(); /* (compiled: kern/net.h signals, the same as below) */
+    const g = (this.graph = graph), into = (this.into = graph.into), out = g.out, seen = new Uint8Array(g.slots), LEG = [0, 0, 0];
+    const yawOf = (i) => { const { road, a, b, fwd } = g.col, { start, x: X, z: Z } = g.C, s = start[road[i]], f = fwd[i], p = s + (f ? b[i] : a[i]), q = s + (f ? Math.max(a[i], b[i] - 1) : Math.min(b[i], a[i] + 1)); return Math.atan2(X[p] - X[q], Z[p] - Z[q]); };
+    const M = g.K?.signals(); /* (compiled: kern/net.h signals, the same as below; its columns are read afresh after: the module's memory may have grown) */
     if (M) { this.group = M.group; const make = (q) => { const s = into.start[g.slot(M.key[q])]; return Array.from(M.g.subarray(M.at[q], M.at[q + 1]), (group, i) => ({ yaw: yawOf(into.at[s + i]), group })); }; for (let q = 0; q < M.n; q++) this.nodes.set(M.key[q], new Node(M, q, make)); return; }
-    this.group = new Int8Array(g.n).fill(-1); /* (a lane's group at the signal it arrives at; -1: none there) */
+    const { road, a, b, fwd, piece, to } = g.col, { start, x: X, y: Y, z: Z } = g.C; this.group = new Int8Array(g.n).fill(-1); /* (a lane's group at the signal it arrives at; -1: none there) */
     for (let l = 0; l < g.n; l++) {
       const key = to[l], s = g.slot(key); if (!(key >= 0) || seen[s]) continue; seen[s] = 1; // (a junction's node, not a dead end: laneGraph.js)
       const i0 = into.start[s], i1 = into.start[s + 1];
@@ -99,10 +100,10 @@ export class Signals {
     const c = (t + n.off + (g ? G + A + R : 0)) % CYCLE;
     return c < G ? 'g' : c < G + A ? 'a' : 'r';
   }
-  // where junction n's pole stands (corner(), worked out the first time it's near the camera: x, z)
+  // where junction n's pole stands (its corner, onto the layout's kerb: the first time it's near the camera: x, z)
   pole(n) {
     if (n.px === undefined) {
-      const p = n, c = corner(p, [...(this.into.get(n.key) || []), ...(this.graph.out.get(n.key) || [])], n.key, nearby(this.graph, this.into, n.key, p)), y0 = n.heads[0].yaw;
+      const p = n, c = n.c !== undefined ? n.c : corner(p, [...(this.into.get(n.key) || []), ...(this.graph.out.get(n.key) || [])], n.key, nearby(this.graph, this.into, n.key, p)), y0 = n.heads[0].yaw;
       n.px = c ? c[0] : p.x - Math.sin(y0 + 0.8) * 9; n.pz = c ? c[1] : p.z - Math.cos(y0 + 0.8) * 9; // (no corner at all: as before, 9 m out)
       n.py = n.y; const L = this.lay;
       if (L?.on) { // (a baked layout chunk: out from the junction's middle through the corner to the layout's kerb (its tarmac and kerb's end), KERB past it; on its surface)

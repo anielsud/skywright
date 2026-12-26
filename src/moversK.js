@@ -30,6 +30,8 @@ export class MoversK {
       rows(A, d, i * 24); rows(s < 0 ? IDENT : _m.copy(A).invert().multiply(o.matrixWorld), d, i * 24 + 12); n.set([s < 0 ? -1 : spins[s].axis, Math.max(0, s), when], i * 3); });
     this.E.areset(); this.n[k] = L.length; this.E.mvRig(this.p, k, this.tmp(d), this.tmp(n), L.length, dist);
   }
+  // where the aircraft are, as the flight's frame left them (kern/round.h Out)
+  put(h, land, p) { this.at[HELI].set(...h); this.land = land; this.at[PLANE].set(...p); }
   // a frame -> the wakes' puffs: x, z and the way they go, 4 each
   step(dt, cam) {
     this.here(); const E = this.E, n = E.mvStep(this.p, dt, performance.now(), cam ? 1 : 0, cam?.x || 0, cam?.y || 0, cam?.z || 0); E.mvAt(this.p, -1); const o = this.W.o; this.at[HELI].set(o[0], o[1], o[2]); this.land = o[3]; this.at[PLANE].set(o[4], o[5], o[6]);

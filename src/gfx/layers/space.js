@@ -15,8 +15,8 @@ registerLayer({
   id: ID, views: ['flight'], life: 'world', order: ORDER.transparent, bits: BITS.world,
   async create(ctx) {
     if (!ctx.flight?.world?.wx) return;
-    const mat = await ctx.material('cloudsea_low'), T = SkyTable.of(ctx), kit = kitFor(ctx).acquire(), noise = cloudNoiseTexture(); ctx.S = { T, kit, K: new Aloft(ctx, (E, A) => E.cloudSeaNew(A, T.p, kit.tex(noise), samplerOf(noise, kit.aniso)), { cloudsea_low: mat }) };
+    const mat = await ctx.material('cloudsea_low'), T = SkyTable.of(ctx), kit = kitFor(ctx).acquire(), noise = cloudNoiseTexture(); ctx.S = { T, kit, K: new Aloft(ctx, 'cloudSea', (E, A) => E.cloudSeaNew(A, T.p, kit.tex(noise), samplerOf(noise, kit.aniso)), { cloudsea_low: mat }) };
   },
-  update(ctx, frame) { const S = ctx.S; if (!S) return; const { K } = S; S.T.frame(); Aloft.air(ctx, frame); K.E.cloudSeaFrame(K.p, ctx.on ? 1 : 0); K.pen.send(); },
+  update(ctx, frame) { const S = ctx.S; if (!S) return; const { K } = S; S.T.frame(); K.frame(ctx, frame, ctx.on); },
   dispose(ctx) { const S = ctx.S; if (!S) return; S.K.free(); S.T.release(); S.kit.release(); },
 });

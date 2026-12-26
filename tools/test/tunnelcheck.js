@@ -92,7 +92,7 @@ export function judge(kind, lc, fm) {
 }
 
 // ---------- Node tier: one case per stock vehicle ----------
-export const nodeSuite = { files: ['src/windTunnel.js', 'src/aircraft.js', 'src/aero*.js', 'tools/test/tunnelcheck.js'], headless: true };
+export const nodeSuite = { files: ['src/windTunnel.js', 'src/tunnelK.js', 'kern/tunnelRun.h', 'kern/tunnel.h', 'src/aircraft.js', 'src/aero*.js', 'tools/test/tunnelcheck.js'], headless: true };
 export function cases({ presets }) { return presets.map((d) => ({ id: d.name })); }
 export function runCase(c, { presets }) {
   const d = presets.find((p) => p.name === c.id), kind = kindOf(analyze(d));

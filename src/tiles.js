@@ -2,10 +2,10 @@
 // them (farfield.js). They are made by kern/outer.h (fieldK.js OuterK), a slice at a time within the frame's share of streaming: which
 // there should be and at what detail, their heights (the place's own, so the land carries on seamlessly), their maps (baked exactly as
 // the core's, drawn with its material: crossing the core's edge changes nothing in the look of the ground) and the sea floor's depths
-// for the water. Here: the clock, who is told of what, and the page's record of each tile.
+// for the water. When to tell the trees and how long a frame's share lasts are its too. Here: who is told of what, and the page's record of each tile.
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { slice, now } from './stepClock.js';
+import { now } from './stepClock.js';
 import { sampleTile } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { FarField } from './farfield.js';
@@ -23,7 +23,6 @@ export class TerrainTiles {
     // texels per tile at full detail: the core's bake spacing, or a place's finer one (placeLook.js tiles.texR: the Grand
     // Canyon's walls past the core's edge, #565)
     this.texR = Math.max(Math.round(world.q.bake * world.coreK / 4), placeLook(world.loc.id).tiles?.texR || 0);
-    this.treeCam = null; this.fresh = false; // (fresh: tiles built or gone that the trees haven't been told of)
     this.far = new FarField(world, this); // coarse land beyond the tiles, out to the haze
   }
   key(i, j) { return i + ',' + j; }
@@ -33,20 +32,19 @@ export class TerrainTiles {
   get busy() { return !!this.K && this.K.left() > 0; }
 
   update(cam) {
-    const K = this.k; for (const [i, j] of K.look(cam.x, cam.z)) { const k = this.key(i, j), t = this.tiles.get(k); this.tiles.delete(k); this.fresh = true; if (t) this.tileNote(t, false); }
+    const K = this.k; for (const [i, j] of K.look(cam.x, cam.z)) { const k = this.key(i, j), t = this.tiles.get(k); this.tiles.delete(k); if (t) this.tileNote(t, false); }
     // work is time-sliced (a few ms per frame) so streaming never causes a hitch, even on a tablet (stepClock.js:
     // under the test stepper, 48 slices a step instead)
-    const busy = K.left() > 0, more = slice(busy ? grant('tiles', 4) : 4, 48); // (the frame's share of streaming, frameBudget.js)
-    while (more()) { const r = K.slice(cam.x, cam.z); if (!r) break; if (r === 2) this.built(K.tile()); else if (r === 3) this.seaFloor(); }
+    const busy = K.left() > 0; K.budget(busy ? grant('tiles', 4) : 4, 48); // (the frame's share of streaming, frameBudget.js)
+    for (let r; (r = K.run(cam.x, cam.z)); ) { if (r === 2) this.built(K.tile()); else this.seaFloor(); }
     if (busy) spent('tiles');
-    if (this.fresh && K.left() < 2) { this.fresh = false; this.treeCam = null; }
     this.far.update(cam, K.left() ? 1.5 : 3);
     // vegetation lives in Flora; tell it when the tiles under it change
-    if (!this.treeCam || this.treeCam.distanceToSquared(cam) > 40 * 40) { this.treeCam = cam.clone(); this.w.flora?.tilesChanged?.(this.tiles); }
+    if (K.treesDue(cam)) this.w.flora?.tilesChanged?.(this.tiles);
   }
   built(t) {
     const T = this.size, m = t.maps, h = T / (t.segs * 2) / 2; t.maps = null; t.x0 = t.i * T; t.z0 = t.j * T; t.st = T / t.segs;
-    t.draw = m && { ...m, orig: [t.x0 - h, t.z0 - h], span: T + h * 2 }; this.tiles.set(this.key(t.i, t.j), t); this.fresh = true; this.tileNote(t, true);
+    t.draw = m && { ...m, orig: [t.x0 - h, t.z0 - h], span: T + h * 2 }; this.tiles.set(this.key(t.i, t.j), t); this.tileNote(t, true);
     if (t.draw) { t.draw.alb = m.alb.slice(); t.draw.nor = m.nor.slice(); } /* (nothing draws yet: a copy of its own till something does) */
   }
   // Ground under (x0,z0)-(x1,z1) was built from data that has since got better (a real place's streamed tiles arrived,

@@ -26,10 +26,8 @@ import { toLocal } from './realworld.js';
 import { STEP } from './stepClock.js';
 import { sub } from './frameBudget.js';
 import { Crew } from './crew.js';
-import { Walker } from './walker.js';
-import { Ragdoll } from './ragdoll.js';
 import { WorldK } from './worldK.js';
-import { CrowdK } from './peopleK.js';
+import { CrowdK, FallersK } from './peopleK.js';
 import { clockOf } from './trafficK.js';
 
 // reach: m (3D) people are drawn to; near: m (to a 50 m cell) the detailed figure is drawn to; dens: x the people per
@@ -83,20 +81,18 @@ const PEOPLE = await (async () => {
 })();
 
 // ---------- knocked over (#625): a person hit swaps out of the instanced crowd into a figure of their own ----------
-// One figure is made ahead (while the place loads) in marker colours; a knocked person is the same one in their own
-// clothes, skin and hair (making one at the moment of the hit would stall the frame). It tumbles
-// (ragdoll.js), lies a moment, gets up, and goes back into the crowd where it stood up, walking on.
+// Their figures are made ahead (while the place loads) in marker colours; a knocked person is one of them in their own
+// clothes, skin and hair (making one at the moment of the hit would stall the frame). It tumbles, lies a moment, gets up,
+// and goes back into the crowd where it stood up, walking on: kern/afoot.h Fallers, six down at once at most (about half a
+// millisecond a frame each on the tablet).
 const MARK = { head: 'bare', glasses: false, suit: 0xff0000, suit2: 0x00ff00, boot: 0x0000ff, trim: 0x2a2c2e };
-const MAX_FALLERS = 6; // (down at once, at most: about half a millisecond a frame each on the tablet)
-let marked = null; // (held for the session: whoever goes down is made of the same figure, kern/folk/folk.h Look)
-function warmFallers() { marked ||= Crew.of('light', 'none', { stand: true, seed: 0, over: MARK }); }
 
 export class Crowd {
   constructor(world, busy = null) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests')
     this.w = world; const lv = TIER[world.qName] ?? 0;
     this.level = lv; this.L = LEVELS[lv];
     this.on = !!this.L && !!PEOPLE && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
-    this.fallers = []; // (people knocked over: their own figures, ragdolls; empty where there's no crowd)
+    this.down = null; // (those knocked over, FallersK; none where there's no crowd)
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
     const meta = world.real.meta, ll = (a) => { const [x, z] = toLocal(meta, a[0], a[1]); return [x, z, a[2], a[3]]; };
@@ -105,7 +101,7 @@ export class Crowd {
     this.group = new Place('crowd'); world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
     this.figures = PEOPLE; this.frames = { ...PEOPLE.meta.frames, stride: PEOPLE.meta.stride }; // (near and far)
     const fm = this.L.furn ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 }) : null; this.furnKinds = fm ? furnitureModels().map((geometry) => ({ geometry, material: fm })) : [];
-    if (typeof document !== 'undefined') warmFallers(); // (the knocked-over people's figure, built while the place loads)
+    this.down = new FallersK(world.group, () => Crew.of('light', 'none', { stand: true, seed: 0, over: MARK }));
     this.slots = new Map(); this.k = null; this.at = null; this.lastT = -1; // (slots: a layout chunk's key -> { c, its number in there })
     world.layout.onChunk((c, on) => { if (on) this.come(c); else this.go(c.k); });
     for (const c of world.layout.active?.values?.() || []) this.come(c);
@@ -115,7 +111,7 @@ export class Crowd {
   go(k) { const s = this.slots.get(k); this.slots.delete(k); if (s && s.n >= 0) this.k?.drop(s.n); }
   // its people, in the World's module as it is now (made again: all of them again, the same ones)
   K(W = WorldK.of(this.w)) {
-    if (this.k?.of === W) return this.k; this.fallers.forEach((f) => f.w.dispose()); this.fallers.length = 0; const L = this.L, kinds = (...k) => k.reduce((b, n) => b | (1 << KIND[n]), 0);
+    if (this.k?.of === W) return this.k; this.down.clear(null); const L = this.L, kinds = (...k) => k.reduce((b, n) => b | (1 << KIND[n]), 0);
     this.k = new CrowdK(W, { looks: [L.reach, L.near, L.dens, +L.walk, +L.cross, +L.sit, L.furn, L.furnR, this.frames.stride], hot: this.hot, ped: this.pedHot, cloth: [SHIRTS, PANTS, SKIN, HAIR], walkable: kinds('pave', 'pavers'), footway: kinds('pave', 'pavers', 'verge', 'gravel', 'alley', 'kerb', 'tarmac') });
     for (const s of this.slots.values()) s.n = this.k.add(s.c.L); this.at = null; if (this.w.squares) this.k.roads(); return this.k;
   }
@@ -133,30 +129,15 @@ export class Crowd {
   }
   // who is drawn from here, and as which figure (their rows: K.runs)
   gather(cp) { const t0 = performance.now(), K = this.K(), S = this.stats; K.gather(cp); (this.at ||= new THREE.Vector3()).copy(cp); this.lastT = this.w.t; S.gathers++; S.near = K.near; S.far = K.far; S.people = K.people; S.furn = K.things; S.gatherMax = Math.max(S.gatherMax, performance.now() - t0); }
+  // people knocked over: [{ o (who), w: { root, rig }, rd: { state } }]
+  get fallers() { return this.down?.list || []; }
   // everyone knocked over back in the crowd at once, as they were (a restart: World.reset)
-  standAllUp() { for (const fl of this.fallers) { this.k.show(fl.o); fl.w.dispose(); fl.rd.dispose(); } this.fallers.length = 0; }
+  standAllUp() { if (this.down) this.down.clear(this.k); }
   // the people within r of (x, z) as they are now: [{ plot, i (which one), x, y, z, yaw, sp, h, ph, wears }]
   around(x, z, r) { return this.on ? this.K().around(this.t, x, z, r) : []; }
-  // knock someone over: hit { v (the vehicle's velocity, world), y (the hit's height), hop }, ac: the vehicle; their own
-  // figure takes over (false if too many are down already)
-  knock(o, hit, ac, env) {
-    if (this.fallers.length >= MAX_FALLERS) return false;
-    const w = new Walker({ outfit: 'light', colors: MARK, seed: 0, tall: o.h }); w.rig.wears(...o.wears);
-    w.root.position.set(o.x, o.y, o.z); w.root.rotation.set(0, o.yaw + Math.PI, 0); w.rig.walk({ phase: o.ph, speed: o.sp });
-    this.w.group.addMoving(w.root); this.k.hide(o); // (out of the crowd while down)
-    this.fallers.push({ o, w, rd: new Ragdoll(w.rig, hit, { ac, env, world: this.w }) }); return true;
-  }
-  // a frame of the people's reactions (main.js): a vehicle (ac) hitting them, the walker running into them, and the
-  // knocked-over ones tumbling and getting up. Returns how many were hit this frame.
-  people(dt, { ac = null, walker = null, env } = {}) {
-    if (!this.on) return 0;
-    let hits = 0; const K = this.K();
-    if (ac && !ac.dead && ac.v.length() > 2) for (const o of K.hits(this.t, ac)) if (this.knock(o, { v: ac.v.clone().clampLength(0, 20), /* (a plane's 100 m/s would throw someone out of sight) */ y: o.y + Math.min(1.2, 0.5 + Math.max(0, ac.x.y - o.y) * 0.5), hop: 1.5 + Math.min(3, ac.v.length() * 0.15) }, ac, env)) hits++;
-    if (walker && walker.speed > 3.6) for (const o of K.hits(this.t, null, walker)) if (this.knock(o, { v: walker.v.clone().multiplyScalar(0.8), y: o.y + 1.1, hop: 1.2 }, null, env)) hits++; // (running into someone knocks them down; walking, you bump them aside: kern/people.h collide)
-    for (let k = this.fallers.length - 1; k >= 0; k--) {
-      const fl = this.fallers[k], r = fl.w.root; if (fl.rd.update(dt)) continue;
-      K.show(fl.o, [r.position.x, r.position.y, r.position.z, r.rotation.y, this.t]); fl.rd.dispose(); fl.w.dispose(); this.fallers.splice(k, 1); // (up again: back into the crowd where they stood up, walking on the way they face)
-    }
-    return hits;
-  }
+  // outside a flight's frame, which does it itself (kern/afoot.h; tests, tools): someone knocked over, hit { v (the vehicle's
+  // velocity, world), y (the hit's height), hop } by the vehicle ac; false if too many are down already
+  knock(o, hit, ac) { return this.down.knock(this.k, o, hit, !!ac); }
+  // and a frame of a vehicle (ac) hitting them, the walker running into them, and those down tumbling and getting up -> how many were hit
+  people(dt, { ac = null, walker = null, env } = {}) { return this.on ? this.down.step(this.K(), this.t, dt, ac, walker, env) : 0; }
 }

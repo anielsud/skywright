@@ -1,6 +1,7 @@
 // Node suite: the World's weather in C++ (kern/weather.h, src/weatherK.js) against the JavaScript it was ported from (ref/sky/weather.js), both beside one real World: every number of it,
 // through the hours, the moon's ages, the kinds of weather, the frames of a flight, in the clouds, over them and up to space and back; the rain's and the snow's fall, the thermals, the
 // wind at a point, how much of the sun is seen; a flight started again; the World gone while a layer still draws from it.
+import { WorldK } from '../../src/worldK.js';
 import * as THREE from 'three';
 import { nodeWorld } from './node/world.mjs';
 import { mulberry32 } from '../../src/noise.js';
@@ -45,7 +46,7 @@ async function beside({ place, tier }) {
     for (const w of ['clear', 'cloudy', 'storm', 'overcast']) for (const lv of [0, 2, 0]) {
       W.setWeather(w); W.setPerfLevel(lv); W.setTime(r(6.2, 17)); cam.position.set(r(-2e4, 2e4), 600, r(-2e4, 2e4)); for (let i = 0; i < 4; i++) frame(0.05); const T = W.wx.thermals, Q = O.thermals; th += Q.length; if (T.length !== Q.length * 5) bt ||= `${T.length / 5}, not ${Q.length}`; else Q.forEach((q, i) => { if (off(T.subarray(i * 5, i * 5 + 5), [q.x, q.z, q.r, q.top, q.strength]) > 1e-9) bt ||= `${w}, no. ${i}`; });
       for (let i = 0; i < 60; i++) { const q = i % 3 && Q.length ? Q[i % Q.length] : null, x = (q ? q.x : r(-9000, 9000)) + r(-400, 400), z = (q ? q.z : r(-9000, 9000)) + r(-400, 400), p = new THREE.Vector3(x, W.sampleGrid(x, z) + r(2, i % 2 ? 60 : 1500), z), a = W.windAt(p), b = O.windAt(p); if (q && b.y > 1) up++; if (off([a.x, a.y, a.z], [b.x, b.y, b.z]) > 1e-6) bw ||= `${w} at ${p.toArray()}: ${a.toArray()}, not ${b.toArray()}`; }
-      for (let i = 0; i < 40; i++) { const c = O.clouds.list[i], x = r(-8000, 8000), z = r(-8000, 8000), p = { position: i % 4 && c ? new THREE.Vector3(c.x + r(-300, 300), r(base * 0.3, base * 1.2), c.z) : new THREE.Vector3(x, W.sampleGrid(x, z) + 3, z) }; if (i % 10 === 9) { W.setTime([5.2, 6.05, 18, 17.8][i >> 3 & 3]); } const a = W.sunVisibility(p), b = O.sunVisibility(p); if (b > 0) seen++; else hid++; if (Math.abs(a - b) > 1e-6) bs ||= `${w} at ${p.position.toArray()}: ${a}, not ${b}`; }
+      for (let i = 0; i < 40; i++) { const c = O.clouds.list[i], x = r(-8000, 8000), z = r(-8000, 8000), p = { position: i % 4 && c ? new THREE.Vector3(c.x + r(-300, 300), r(base * 0.3, base * 1.2), c.z) : new THREE.Vector3(x, W.sampleGrid(x, z) + 3, z) }; if (i % 10 === 9) { W.setTime([5.2, 6.05, 18, 17.8][i >> 3 & 3]); } const a = WorldK.of(W).E.pcClear(W.wx.p, ...p.position.toArray(), W.half), b = O.sunVisibility(p); if (b > 0) seen++; else hid++; if (Math.abs(a - b) > 1e-6) bs ||= `${w} at ${p.position.toArray()}: ${a}, not ${b}`; }
     }
     ok('the thermals', !bt && th > 20, bt || th); ok('the wind at a point', !bw && up > 20, bw || up); ok('how much of the sun is seen', !bs && seen > 20 && hid > 20, bs || `${seen}, ${hid}`); }
   // from the start again
