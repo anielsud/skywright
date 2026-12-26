@@ -35,17 +35,13 @@ export const FAR_SINK = [9000, 14000];
 import { RealScenery } from '../../../../src/realBuildings.js';
 import { Destruction } from '../../../../src/destruction.js';
 import { CloseUpK } from '../../../../src/closeUpK.js';
-import { LaunchPad } from '../../../../src/launchpad.js';
 import { airportGate } from '../../../../src/airportKit.js';
 import { infieldPaint, paintInfieldImagery, levelOut, LEVEL_PARTS } from '../../../../src/airportGround.js';
 import { STANDS } from '../../../../src/airportPlan.js';
 import { infieldColour } from '../../../../src/photos.js';
-import { Helipads } from '../../../../src/helipad.js';
-import { StuntParks, padsHeight } from '../../../../src/stuntPark.js';
+import { padsHeight } from '../../../../src/stuntPark.js';
 import { planStunts, globeOf } from './sites.js';
 import { roadStart } from '../../../../src/landStart.js';
-import { Marina } from '../../../../src/marina.js';
-import { WaterParks } from '../../../../src/waterPark.js';
 import { moonAge, loadMoonTexture } from '../../../../src/moon.js';
 import { Layout } from '../../../../src/layout/runtime.js';
 import { junctionShapes } from '../../../../src/junctions.js';
@@ -183,35 +179,16 @@ export class World {
     if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt, true); // (and the layout's outer edge there: its edge heights are today's terrain's, built now)
     this.buildWater();
     this.buildRunway();
-    this.buildAirport();
+    this.windowMats = [];
     this.flora = new Flora(this);
     this.building = drapesOf(this); Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
     if (this.real) this.net.towns = this.real.towns(this);
     this.towns = new RealScenery(this); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
-    if (this.stuntPlan) { // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
-      this.stunts = new StuntParks(this, this.stuntPlan);
-      this.flora.keepOff(this.stunts.sites.flatMap((x) => x.bare()));
-    }
-    // rooftop helipads (New York): on their pinned roofs; helicopters start on the first
-    const hp = this.towns.city?.helipads; this.helipads = hp?.length ? new Helipads(this, hp) : null;
-    // structures the flight model stands on (collide.js CollisionMesh: World.surfRay / surfPoint)
-    this.surfs = [...(this.stunts?.sites.map((x) => x.cm) || []), ...(this.helipads?.cms || [])];
+    this.surfs = []; // (the airport, the parks, the helipads, the launch complex and the marina are C++'s alone: tools/test/sitesk.js, airportcheck.js)
     // a place's own starts for some kinds of vehicle, instead of the runway (startSite): fits(st) picks the vehicles
     this.sites = [];
-    if (this.helipads?.start) { const P = this.helipads.start; this.sites.push({ kind: 'helipad', name: P.name, fits: (st) => st.heli, pos: P.W(0, 0, 0), y: P.y, heading: P.heading, r: P.D }); }
     this.destruct = new Destruction(this); // buildings you can knock down
-    this.pad = new LaunchPad(this); // the launch complex rockets start from (after the scenery: it keeps clear of it)
-    this.marina = this.loc.marina ? Marina.create(this, this.loc.marina) : null; // where boats start (marina.js), clear of the scenery too
-    if (this.marina) this.surfs.push(this.marina.cm); // (its docks and piers are solid)
-    if (this.marina) { // boats start afloat at the marina's channel mouth, facing open water (startSite: a boat that picks 'At the marina')
-      const M = this.marina, S = M.start, right = new THREE.Vector3(Math.cos(S.heading), 0, -Math.sin(S.heading));
-      this.sites.push({ kind: 'marina', name: M.river ? 'the river landing' : 'the marina', fits: (st) => !!st.boat, afloat: true, pos: S.pos, heading: S.heading, y: M.wl, r: 30,
-        at: (slot = 0) => S.pos.clone().addScaledVector(right, slot ? (slot % 2 ? -14 : 14) * Math.ceil(slot / 2) : 0) }); // online: side by side, 14 m apart
-    }
-    // the water park (src/waterPark.js): ramps, a boost strip and a slalom for boats on open water, clear of the marina
-    this.waterParks = this.loc.waterPark ? WaterParks.create(this, this.loc.waterPark) : null;
-    if (this.waterParks) this.surfs.push(...this.waterParks.sites.map((s) => s.cm));
     this.setWeather(this.weatherId);
     this.setTime(this.time);
     this.tiles = new TerrainTiles(this); // endless land beyond the detailed core
@@ -228,9 +205,6 @@ export class World {
     this.destruct.reset(); this.crowd?.standAllUp?.(); // (anyone knocked over: back in the crowd as they were)
     this.kern?.hits.reset(); // (the trees and lamps standing, the buildings as high as they were: kern/hits.h)
     this.t = 0; this.wx.reset(); // (the first update re-lights it, as in a fresh World)
-    this.stunts?.K.reset(); this.waterParks?.K.reset();
-    if (this.helipads) this.helipads.sway = 0;
-    this.pad?.setStand(null); // (the next flight fits its own)
   }
 
   // Resolves once everything a World for this location loads asynchronously is in (the terrain bake). Never rejects.
@@ -651,7 +625,6 @@ export class World {
     this.real?.stream.update(cp, this.tiles, this.mapTiles);
     this.tiles?.update(cp);
     this.roadCam = cp; this.roadGroup?.userData.update?.(cp); // (the frame's share of streaming, frameBudget.js)
-    this.marina?.update(cp);
     // the tunnels' tubes near the camera, for the ground to leave out (TUBES, shaders.js): re-picked every 25 m
     if (this.squares && this.tubeSegs && !this.tubeCut) { this.tubeCut = true; this.tubeSegs = this.tubeSegs.filter((t) => !this.squares.here((t[0] + t[3]) / 2, (t[2] + t[5]) / 2)); }
     if (this.tubeSegs && (!this.tubeAt || Math.hypot(cp.x - this.tubeAt.x, cp.z - this.tubeAt.z) > 25)) {
@@ -671,8 +644,6 @@ export class World {
     if (told & RELIT) this.relit();
     this.renderer.setClearColor(this.scene.fog.color);
     // (the windsock, the radar, the beacon, the PAPI and the rabbit: kern/airfield.h, drawn by kern/things.h)
-    this.stunts?.update?.(dt, this, camera.position); this.waterParks?.update?.(dt, this, camera.position);
-    this.helipads?.update?.(dt, this);
   }
 
   // false while textures the first frames need are still loading (the photo ground detail; the rock impostors are

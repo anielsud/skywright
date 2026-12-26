@@ -26,7 +26,7 @@ async function hangarCase() {
 }
 // the stunt and water parks and the canyon jump: their meshes, what you can drive on, their boost pads and what drives them
 async function parksCase() {
-  const { PARKS } = await import('../models/parks/index.mjs'), { parkIds, parkModel, placesReady } = await import('../../src/placeModels.js'); await placesReady();
+  const { PARKS } = await import('../models/parks/index.mjs'), { parkIds, parkModel } = await import('../models/placeModels.mjs');
   const a = parkIds().sort().join(), b = Object.keys(PARKS).sort().join(), out = [{ name: 'every park has its model', ok: a === b, why: a === b ? '' : `${a} / ${b}` }];
   for (const id of a === b ? Object.keys(PARKS) : []) {
     const { mesh, ...A } = PARKS[id]().model(), { meshes, coll, ...B } = parkModel(id), M = { ...meshes(), ...meshes('chute') }; B.coll = coll(); let w = apart(Object.keys(mesh).sort(), Object.keys(M).sort(), 'meshes');
@@ -64,19 +64,19 @@ const placeCase = (made) => {
   return made.map(([name, a, b, by, count]) => { const L = [], M = [], w = apart(flat(a, L), flat(b, M), name) || L.map((s, i) => near(s, M[i])).find(Boolean); return { name: `${name}: the model is what tools/models/${by}.mjs makes`, ok: !w, why: w || `${count / 3} triangles` }; });
 };
 async function airportCase() {
-  const { airport, launchPieces } = await import('../models/airport.mjs'), P = await import('../../src/placeModels.js'); await P.placesReady(); const A = airport(), L = launchPieces();
+  const { airport, launchPieces } = await import('../models/airport.mjs'), P = await import('../models/placeModels.mjs'); const A = airport(), L = launchPieces();
   return placeCase([['the airport', A, P.airportModel(), 'airport', A.near.idx.length], ['the launch complex', L, P.launchPieces(), 'airport', L.reduce((n, p) => n + p.shape.idx.length, 0)]]);
 }
 // the marinas' docks; the sites they were made for; the Colorado as the landing has it, against the real one
 async function marinaCase() {
-  const { marinas, RIVER } = await import('../models/marina.mjs'), P = await import('../../src/placeModels.js'), { pinnedMarina } = await import('../../src/sites.js'); await P.placesReady(); const M = marinas(), out = placeCase(Object.entries(M).map(([k, a]) => [`the ${k}`, a, P.marinaModel(k), 'marina', a.shape.idx.length]));
+  const { marinas, RIVER } = await import('../models/marina.mjs'), P = await import('../models/placeModels.mjs'), { pinnedMarina } = await import('../../src/sites.js'); const M = marinas(), out = placeCase(Object.entries(M).map(([k, a]) => [`the ${k}`, a, P.marinaModel(k), 'marina', a.shape.idx.length]));
   const odd = ['islands', 'lauterbrunnen', 'nyc'].map((id) => [id, pinnedMarina(id)]).filter(([, s]) => s.len !== M.harbour.pier.len || s.channel !== 450 || s.side !== -1).map(([id]) => id); out.push({ name: 'every pinned harbour has the room its docks take', ok: !odd.length, why: odd.join() });
-  const { worldAt } = await import('./node/world.mjs'), W = (await worldAt('canyon')).world, m = W.marina, water = (x, z) => { const p = m.W(x, z); return W.real.waterAt(p.x, p.z, 30) ?? m.wl; }, far = Math.max(...RIVER.map(([x, y]) => Math.abs(water(x, 5.5) - m.wl - y))); out.push({ name: 'the river landing floats on the river', ok: far < 0.02, why: `at most ${far.toFixed(3)} m off its surface` });
+  const { worldAt } = await import('./node/world.mjs'), W = (await worldAt('canyon')).world, m = W.marina, { quayOf } = await import('./built.js'), quay = quayOf(W), water = (x, z) => { const p = quay.W(x, z); return W.real.waterAt(p.x, p.z, 30) ?? m.wl; }, far = Math.max(...RIVER.map(([x, y]) => Math.abs(water(x, 5.5) - m.wl - y))); out.push({ name: 'the river landing floats on the river', ok: far < 0.02, why: `at most ${far.toFixed(3)} m off its surface` });
   return out;
 }
 // New York's helipads and street furniture; the roofs the pads were made for, against the ones the city has
 async function helipadCase() {
-  const { helipads, PADS } = await import('../models/helipad.mjs'), { furniture } = await import('../models/furniture.mjs'), P = await import('../../src/placeModels.js'); await P.placesReady(); const A = helipads(), B = P.helipadModels(), F = furniture(), G = P.furnitureModels();
+  const { helipads, PADS } = await import('../models/helipad.mjs'), { furniture } = await import('../models/furniture.mjs'), P = await import('../models/placeModels.mjs'); const A = helipads(), B = P.helipadModels(), F = furniture(), G = P.furnitureModels();
   const out = [], w = apart(A, B, 'helipads'), v = F.length !== G.length ? 'how many' : F.map((g, i) => apart(all(g), all(G[i]), `${i}`)).find(Boolean); out.push({ name: 'the helipads: the models are what tools/models/helipad.mjs makes', ok: !w, why: w || `${Object.keys(A.pads).length} pads` }, { name: 'the street furniture: the models are what tools/models/furniture.mjs makes', ok: !v, why: v || `${F.length} models` });
   const { worldAt } = await import('./node/world.mjs'), city = (await worldAt('nyc')).world, pads = Object.fromEntries(city.helipads.pads.map((p) => [p.name, p])), names = [Object.keys(pads).sort().join(), Object.keys(PADS).sort().join()];
   const odd = names[0] !== names[1] ? names.join(' / ') : Object.entries(PADS).filter(([k, r]) => ['hl', 'hw', 'off', 'back'].some((n) => !(Math.abs(pads[k][n] - r[n]) < 0.01))).map(([k]) => `${k}: ${['hl', 'hw', 'off', 'back'].map((n) => pads[k][n])}`).join('; ');

@@ -1,6 +1,8 @@
 // Node suite: what the game stands on and runs into (kern/world.h, src/worldK.js), at every place: the ground answers a height and
 // an upward normal all over, along roads, decks, tunnels, rivers, the airfield and the launch pad; past the core the outer tiles
 // give the World's own heights; rays and points meet the built structures.
+import { placed } from './ref/sites/placed.js';
+import { parkModel } from '../models/placeModels.mjs';
 import { pointsOf } from '../bake/points.mjs';
 import * as THREE from 'three';
 import { OuterK } from '../../src/fieldK.js';
@@ -42,15 +44,15 @@ export async function runCase(c) {
     let flat = 0; for (let k = 0; k < n; k++) { const x = (rnd() * 2 - 1) * 3000, z = (rnd() * 2 - 1) * 3000, r = w.rawHeight(x, z), s = w.real.height(x, z); flat += r !== s ? 1 : 0; if (!(r === F.hereRaw(at, x, z) && s === F.hereLand(at, x, z))) bad.push(`by the airport (${x}, ${z}): ${r}, ${s}, now ${F.hereRaw(at, x, z)}, ${F.hereLand(at, x, z)}`); }
     if (!(flat > 100)) bad.push(`${flat} of ${n} points by the airport levelled`); if (!(on > 200 && on < n - 200)) bad.push(`${on} of ${n} points on ${tiles.size} built tiles`); say('heights past the core: drawn, levelled, surveyed', bad, n * 5, `, ${on} points on ${tiles.size} built tiles, ${flat} on levelled ground`);
   }
-  if (w.surfs.length) {
+  const surfs = [...(w.stunts?.sites || []).map((s, k) => [k ? 'evel' : `stunt.${w.loc.stunts.theme}`, s]), ...(w.waterParks ? [[`water.${w.waterParks.park.signs}`, w.waterParks.park]] : [])].map(([id, s]) => placed(parkModel(id).coll(), s.O, s.cs, s.sn)); if (surfs.length) {
     const o = new THREE.Vector3(), d = new THREE.Vector3(); let rays = 0, hits = 0, inside = 0; const bad = [];
-    for (const m of w.surfs) for (let k = 0; k < Math.min(m.n, 1500); k++) {
+    for (const m of surfs) for (let k = 0; k < Math.min(m.n, 1500); k++) {
       const q = Math.floor(rnd() * m.n) * 20, R = m.raw, u = rnd(), e = rnd() * (1 - u), at = (j) => R[q + j] * (1 - u - e) + R[q + 3 + j] * u + R[q + 6 + j] * e, x = at(0), y = at(1), z = at(2);
       d.set(rnd() - 0.5, -rnd(), rnd() - 0.5).normalize(); o.set(x, y, z).addScaledVector(d, -rnd() * 3); const a = w.surfRay(o, d, 4); rays++; if (a) { hits++; if (!(a.t >= 0 && a.t <= 4.001 && Number.isFinite(a.n.x + a.n.y + a.n.z))) bad.push(`ray at ${o.toArray()}: ${a.t}`); }
       o.set(x + (rnd() - 0.5) * 0.6, y + (rnd() - 0.7) * 0.8, z + (rnd() - 0.5) * 0.6); if (w.surfPoint(o)) inside++;
     }
     if (hits < rays * 0.8) bad.push(`${rays - hits} rays went through`); if (!inside) bad.push('no point found inside any');
-    say(`rays and points meet the ${w.surfs.length} structures`, bad, rays, ` (${hits} of ${rays} rays hit, ${inside} points inside)`);
+    say(`rays and points meet the ${surfs.length} parks`, bad, rays, ` (${hits} of ${rays} rays hit, ${inside} points inside)`);
   }
   return out;
 }

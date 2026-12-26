@@ -1,7 +1,8 @@
 // Node suite: what stands about in a World for whatever runs into it (kern/hits.h, src/hitsK.js) against the JavaScript it was (tools/test/ref/hits.js): the same answer at points in, on
 // and beside everything solid, the same walls and trunks round a point, in the same order; irregular buildings by their own boxes; the holes knocked in a building; trees felled and
 // buildings brought down, and a restart; a city's tiles dropped and brought back; a village's chunks nobody has come near yet. A city, a village place, a forest, the pad, helipads, marina.
-import { OldHits } from './ref/hits.js';
+import { OldHits, deckSolids, quaySolids } from './ref/hits.js';
+import { padOf, deckOf, quayOf } from './built.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
 import { rng } from './bench.js';
@@ -54,10 +55,10 @@ export async function runCase(c) {
   }
   // ---- the pad (and its tower), helipads, marina
   const P = W.pad, A = W.helipads, M = W.marina, v = (x, z, y) => ({ x, y, z });
-  if (P?.solids.length) { const { makePresets } = await import('../../src/design.js'); for (const stand of [false, true]) { P.setStand(stand ? makePresets().find((d) => d.name === 'Rocket') : null); const S = P.solids, tw = P.stand && P.tower, at = (x, z, y) => ({ x: P.x + x * P.cs + z * P.sn, y, z: P.z - x * P.sn + z * P.cs });
+  if (P) { const { makePresets } = await import('../../src/design.js'); for (const stand of [false, true]) { P.setStand(stand ? makePresets().find((d) => d.name === 'Rocket') : null); const { solids: S, tower: tw } = padOf(W), at = (x, z, y) => ({ x: P.x + x * P.cs + z * P.sn, y, z: P.z - x * P.sn + z * P.cs });
     group(`the launch pad${stand ? ', a rocket\'s stand on it' : ''}`, { small: 200, 0: 100 }, (say) => { for (const s of S) for (let k = 0; k < 60; k++) { const a = R() * 6.28, d = R() * 1.5 * s.r; say(point(at(s.lx + Math.cos(a) * d, s.lz + Math.sin(a) * d, s.y0 + (R() * 1.3 - 0.1) * (s.y1 - s.y0)))); } if (tw) for (let k = 0; k < 300; k++) say(point(at(tw.lx + (R() - 0.5) * 3 * tw.hw, tw.lz + (R() - 0.5) * 3 * tw.hw, P.top - 2 + R() * (tw.top - P.top + 4)))); }); } P.setStand(null); }
-  if (A?.pads.length) group('the helipads', { small: 50, 0: 50 }, (say) => { for (const q of A.pads) for (const s of q.solids) for (let k = 0; k < 40; k++) { const u = s.u0 + (R() * 1.6 - 0.3) * (s.u1 - s.u0), w = s.w0 + (R() * 1.6 - 0.3) * (s.w1 - s.w0), [ou, ow] = q.local(0, 0), [xu, xw] = q.local(1, 0), [zu, zw] = q.local(0, 1), a = xu - ou, b = zu - ou, c2 = xw - ow, d = zw - ow, D = a * d - b * c2; say(point(v(((u - ou) * d - (w - ow) * b) / D, ((w - ow) * a - (u - ou) * c2) / D, s.y0 + (R() * 1.4 - 0.2) * (s.y1 - s.y0)))); } });
-  if (M?.solids) group('the marina', { small: 50, 0: 50 }, (say) => { const [ou, ow] = M.L(0, 0), [xu, xw] = M.L(1, 0), [zu, zw] = M.L(0, 1), a = xu - ou, b = zu - ou, c2 = xw - ow, d = zw - ow, D = a * d - b * c2; for (const s of M.solids) for (let k = 0; k < 60; k++) { const u = s.lx + (R() - 0.5) * 3 * s.hx, w = s.lz + (R() - 0.5) * 3 * s.hz; say(point(v(((u - ou) * d - (w - ow) * b) / D, ((w - ow) * a - (u - ou) * c2) / D, s.y0 + (R() * 1.4 - 0.2) * (s.y1 - s.y0)))); } });
+  if (A?.pads.length) group('the helipads', { small: 50, 0: 50 }, (say) => { for (const q of A.pads.map((p) => ({ ...deckOf(W, p), solids: deckSolids(p) }))) for (const s of q.solids) for (let k = 0; k < 40; k++) { const u = s.u0 + (R() * 1.6 - 0.3) * (s.u1 - s.u0), w = s.w0 + (R() * 1.6 - 0.3) * (s.w1 - s.w0), [ou, ow] = q.local(0, 0), [xu, xw] = q.local(1, 0), [zu, zw] = q.local(0, 1), a = xu - ou, b = zu - ou, c2 = xw - ow, d = zw - ow, D = a * d - b * c2; say(point(v(((u - ou) * d - (w - ow) * b) / D, ((w - ow) * a - (u - ou) * c2) / D, s.y0 + (R() * 1.4 - 0.2) * (s.y1 - s.y0)))); } });
+  if (M) group('the marina', { small: 50, 0: 50 }, (say) => { const Q = quayOf(W), [ou, ow] = Q.L(0, 0), [xu, xw] = Q.L(1, 0), [zu, zw] = Q.L(0, 1), a = xu - ou, b = zu - ou, c2 = xw - ow, d = zw - ow, D = a * d - b * c2; for (const s of quaySolids(W)) for (let k = 0; k < 60; k++) { const u = s.lx + (R() - 0.5) * 3 * s.hx, w = s.lz + (R() - 0.5) * 3 * s.hz; say(point(v(((u - ou) * d - (w - ow) * b) / D, ((w - ow) * a - (u - ou) * c2) / D, s.y0 + (R() * 1.4 - 0.2) * (s.y1 - s.y0)))); } });
   // ---- the forest: hit, felled, trunks; all up again after a restart
   if (c.id === 'islands' || !town) {
     const at = W.landStart('park')?.pos ?? { x: W.runway.x, y: 0, z: 0 }; stepping(() => { for (let k = 0; k < 60; k++) { W.flora.update(at, 100); if (!W.flora.grove.left(400)) break; } }); old.again();

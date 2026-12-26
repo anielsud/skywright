@@ -358,7 +358,7 @@ python3 tools/test/run.py startchoice      # or: node tools/test/node/run.mjs st
 ## Stunt park check
 
 `stunts.py` checks every location's stunt park (`src/stuntPark.js`; sites pinned in `src/sites.js`) and the Grand
-Canyon's daredevil canyon jump (`src/evelJump.js`), driving the stock Dune Buggy, Chomper, Dirt Bike and Sport Bike
+Canyon's daredevil canyon jump (`tools/models/parks/evel.mjs`, driven by `kern/parks.h`), driving the stock Dune Buggy, Chomper, Dirt Bike and Sport Bike
 through them on the real flight model (stepped at a fixed 60 Hz from `stunts.js`, scripted inputs: gas plus a simple
 lane-keeping steer; gusts zeroed so every run is the same), in Pilot and Arcade.
 

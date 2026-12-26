@@ -117,8 +117,6 @@ export async function run(T) {
       const how = await begin('Dune Buggy', { landStart: 'park' });
       parkAt = T.F.ac.x.clone();
       archCheck(T, 'Dune Buggy');
-      const st = T.F.world.stunts?.stats;
-      if (st) T.log(`park: ${st.collTris} collision triangles`);
       return how;
     });
 

@@ -1,5 +1,5 @@
-// Painters of the game's stored pictures (tools/bake/pictures.py): the stunt parks' ground and their signs, a picture a style (src/stuntKit.js has where each sign is), and the water park's.
-import { ATLAS, THEME_SIGNS } from '../../../src/stuntKit.js';
+// Painters of the game's stored pictures (tools/bake/pictures.py): the stunt parks' ground and their signs, a picture a style (tools/models/parks/plan.mjs has where each sign is), and the water park's.
+import { ATLAS, THEME_SIGNS } from '../../models/parks/plan.mjs';
 import { mulberry32 } from '../../../src/noise.js';
 import { waveSum } from '../../../src/waves.js';
 
@@ -55,7 +55,7 @@ function board(signs) {
   { const [x, y, w, h] = R('chev'); g.fillStyle = '#1a1a1a'; g.fillRect(x, y, w, h); g.fillStyle = '#ffb000';
     for (let k = 0; k < 2; k++) { const y0 = y + h * (0.9 - k * 0.5); g.beginPath(); g.moveTo(x + w * 0.1, y0); g.lineTo(x + w * 0.5, y0 - h * 0.32); g.lineTo(x + w * 0.9, y0); g.lineTo(x + w * 0.9, y0 - h * 0.12); g.lineTo(x + w * 0.5, y0 - h * 0.44); g.lineTo(x + w * 0.1, y0 - h * 0.12); g.closePath(); g.fill(); } }
   { const [x, y] = R('check'), n = 8, q = (S * 0.25) / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { g.fillStyle = (i + j) % 2 ? '#111' : '#fff'; g.fillRect(x + i * q, y + j * q, q, q); } }
-  // the daredevil jump (evelJump.js): its sign, stars on blue, a red-white-blue rocket chevron, the TV camera board, stripes
+  // the daredevil jump (tools/models/parks/evel.mjs): its sign, stars on blue, a red-white-blue rocket chevron, the TV camera board, stripes
   { const [x, y, w, h] = R('daredevil'); g.fillStyle = '#0a2a6c'; g.fillRect(x, y, w, h);
     for (let k = 0; k < 7; k++) { g.fillStyle = k % 2 ? '#ffffff' : '#c8102e'; g.fillRect(x, y + h * 0.78 + k * (h * 0.22 / 7), w, h * 0.22 / 7 + 1); }
     g.fillStyle = '#ffffff'; for (let k = 0; k < 9; k++) star(g, x + 26 + k * (w - 52) / 8, y + 22, 10);

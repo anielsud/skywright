@@ -21,7 +21,7 @@ import { Place } from '../../../../src/place.js';
 import { CollisionMesh } from '../../../../src/collide.js';
 import { placed } from './placed.js';
 import { glowTexture } from '../../../../src/materials.js';
-import { helipadModels } from '../../../../src/placeModels.js';
+import { helipadModels } from '../../../models/placeModels.mjs';
 import { HELIPAD_ROOFS } from '../../../../src/sites.js';
 import { setLook } from '../../../../src/matLook.js';
 

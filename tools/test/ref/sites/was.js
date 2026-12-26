@@ -9,6 +9,7 @@ import { picture } from '../../../../src/pictures.js';
 import { setLook } from '../../../../src/matLook.js';
 import { Helipads } from './helipad.js';
 import { cablesOf } from '../place/laid.js';
+import { parkModel } from '../../../models/placeModels.mjs';
 
 const listed = ({ E, p }) => { E.areset(); const o = E.aalloc(68) >>> 0; E.siteLists(p, o); return new Uint32Array(E.memory.buffer, o, 17).slice(); };
 const geo = (L) => { const g = new THREE.BufferGeometry(); for (const [k, a, n] of L) g.setAttribute(k, new THREE.BufferAttribute(a, n)); return g; };
@@ -40,7 +41,7 @@ function joined(a, b) {
   I.set(a.index.array); for (let i = 0, k = a.index.count; i < b.index.count; i++) I[k + i] = b.index.array[i] + n; g.setIndex(new THREE.BufferAttribute(I, 1)); return g;
 }
 function park(site, mats, name) {
-  const G = site.model.meshes(), g = new THREE.Group(); g.position.copy(site.O); g.rotation.y = site.yaw; g.name = name; if (site.ground) { const lot = lotOf(site.ground); G.earth = G.earth ? joined(lot, G.earth) : lot; }
+  const G = site.model.meshes(), g = new THREE.Group(), [ground] = new Uint32Array(site.E.memory.buffer, site.p + 196, 1); g.position.copy(site.O); g.rotation.y = site.yaw; g.name = name; if (ground) { const lot = lotOf({ E: site.E, p: ground }); G.earth = G.earth ? joined(lot, G.earth) : lot; }
   for (const k of ['earth', 'paint', 'sign', 'lamp', 'pool']) { if (!G[k]) continue; const m = new THREE.Mesh(G[k], mats[k]); m.name = name + '-' + k; g.add(m); if (k === 'pool') m.renderOrder = 2; } return g;
 }
 // the parachute as it hangs now: m, its mesh
@@ -63,17 +64,17 @@ export function oldSites(W) {
   const q = W.qName, O = Object.create(W, Object.fromEntries(['group', 'helipads', 'towns', 'windowMats', 'lightsMat'].map((k) => [k, { value: undefined, writable: true }]))), G = (O.group = new Place('were')), hung = []; W.group.add(G); hung.push(G);
   O.lightsMat = new THREE.PointsMaterial({ size: 3.2, color: new THREE.Color(3, 3, 3), vertexColors: true, map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false }); O.windowMats = [buildingMaterial({ cellPx: wallPx(q), interiors: q !== 'low', lean: q === 'low' })];
   const built = (site, into, name) => { const { geometry, lamps } = shellOf(site), P = new Place(name), m = new THREE.Mesh(geometry, O.windowMats[0]); P.add(m); if (lamps) P.add(new THREE.Points(lamps, O.lightsMat)); into.add(P); hung.push(P); return P; };
-  const parks = [], mats = [], seen = (P, L, water) => { const m = stuntMaterials(P.board); mats.push(m); for (const [s, name] of L) if (s) { const g = park(s, m, name); G.add(g); parks.push([g, s]); } }, S = W.stunts, A = W.waterParks;
-  if (S) seen(S, [[S.park, 'stuntPark'], [S.evel, 'evelJump']]); if (A) seen(A, [[A.park, 'waterPark']]);
-  let chute = null; if (S?.evel) { chute = new THREE.Mesh(S.evel.model.meshes('chute').chute, mats[0].paint); chute.name = 'evelJump-chute'; G.addMoving(chute); }
-  if (W.pad) built(W.pad.site, W.pad.group, 'pad was'); let slab = null, slabOf = null, made = 0; if (W.marina) built(W.marina.built, W.marina.group, 'marina was');
+  const parks = [], mats = [], seen = (P, L, water) => { const m = stuntMaterials(P.board); mats.push(m); for (const [s, name] of L) if (s) { const g = park(s, m, name); G.add(g); parks.push([g, s]); } }, of = (s, id) => s && { ...s, model: parkModel(id), hideAt: new Float64Array(s.E.memory.buffer, s.p, 5)[4] }, S = W.stunts, A = W.waterParks;
+  if (S) seen(S, [[of(S.park, `stunt.${W.loc.stunts.theme}`), 'stuntPark'], [of(S.evel, 'evel'), 'evelJump']]); if (A) seen(A, [[of(A.park, `water.${A.park.signs}`), 'waterPark']]);
+  let chute = null; if (S?.evel) { chute = new THREE.Mesh(parkModel('evel').meshes('chute').chute, mats[0].paint); chute.name = 'evelJump-chute'; G.addMoving(chute); }
+  if (W.pad) built({ E: W.pad.E, p: W.pad.site }, W.pad.group, 'pad was'); let slab = null, slabOf = 0, standOf = null; if (W.marina) built({ E: W.building.E, p: W.marina.p }, W.marina.group, 'marina was');
   if (W.helipads) { O.helipads = new Helipads(Object.create(O, { group: { value: G } }), W.towns.city.helipads); }
   const T = new Place('towns was'), { scan } = W.towns?.landmarks || {}, st = scan && statue(scan); G.add(T); O.towns = { group: T }; if (st) T.add(st.lod);
   if (W.towns?.cableLines) { const ls = new THREE.LineSegments(geo([['position', cablesOf(W.towns.cableLines), 3]]), new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8 })); ls.name = 'cableCars'; T.add(ls); }
   O.sync = (cam, dt) => {
     const f = (k) => W.wx.heap[W.wx.at(k, 1)], on = f('lights'), night = f('night') !== 0 || f('dark') > 0.55; O.lightsMat.opacity = on; O.lightsMat.visible = on > 0; O.windowMats[0].emissiveIntensity = 3.5 * f('windows');
     for (const m of mats) { m.lamp.emissiveIntensity = night ? 7 : 0.4; m.sign.emissiveIntensity = night ? 0.9 : 0.25; } for (const [g, s] of parks) { g.visible = Math.hypot(cam.position.x - s.O.x, cam.position.z - s.O.z) < s.hideAt; for (const m of g.children) if (m.renderOrder) m.visible = night; } if (chute) chuteOf(S.K, chute);
-    const now = W.pad?.slab; if (W.pad && (now?.p !== slabOf || W.pad.info !== made)) { if (slab) { W.pad.group.remove(slab); } slabOf = now?.p; made = W.pad.info; slab = now ? built(now, W.pad.group, 'slab was') : null; }
+    const now = W.pad?.slab || 0; if (W.pad && (now !== slabOf || W.pad.stand !== standOf)) { if (slab) { W.pad.group.remove(slab); } slabOf = now; standOf = W.pad.stand; slab = now ? built({ E: W.pad.E, p: now }, W.pad.group, 'slab was') : null; }
     if (O.helipads) { O.helipads.group.high = W.high; O.helipads.sway = W.t - dt; /* (their own clock before: the World's now) */ O.helipads.update.call(O.helipads, dt, { night: f('night') !== 0, W: { dark: f('dark') }, lightsMat: O.lightsMat, windBase: W.windBase }); O.helipads.mats.small.visible = on > 0; }
     if (st) { const n = Math.min(1, Math.max(0, (f('lightsK') - 0.3) / 0.35)); st.flame.emissiveIntensity = 0.15 + 2.85 * n; st.flood.emissiveIntensity = 0.9 * n; } G.update();
   };

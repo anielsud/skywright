@@ -1,12 +1,14 @@
 // In-page part of stunts.py: drives stock cars and bikes through a location's stunt park (and, at the Grand Canyon,
 // the daredevil canyon jump) with scripted inputs (gas on, a simple lane-keeping steer) on the real flight model at a
 // fixed 60 Hz, and reports what happened. Needs a flight at a location with stunts (window.__sky.F with world.stunts).
-// Physics only: the flight is paused and stepped from here. Positions are in the site's own frame (stuntKit.js Site:
+// Physics only: the flight is paused and stepped from here. Positions are in the site's own frame (tools/test/parks.js:
 // x along the park, z across it), so it works for any placement and heading.
+import { stuntOf, leapOf } from './parks.js';
 import { stepping } from '../../src/stepClock.js';
 import { SonicFX } from '../../src/sonic.js'; // (a staged vehicle gets the heat-glow materials, like every vehicle the game shows: no extra shader variants)
 const DT = 1 / 60;
-const park = (S) => S.F.world.stunts.park;
+const park = (S) => stuntOf(S.F.world), leap = (S) => leapOf(S.F.world);
+export const at = (which) => (which === 'evel' ? leap : park)(window.__sky); // (stunts.py)
 
 // a fresh vehicle of the given preset at a site-frame spot, heading along +x (dir 1) or -x (dir -1)
 function place(S, name, realism, x, z, dir, v = 0, site = park(S)) {
@@ -87,7 +89,7 @@ export function bowlRun(S, name, realism, speed = 18) {
     const ang = Math.atan2(fl.clone().cross(tang).y, fl.dot(tang));
     const roll = Math.max(-1, Math.min(1, -0.15 * (rr - 36) - 1.5 * ang));
     ac.setControls({ pitch: 0, roll, yaw: 0, throttle: ac.v.dot(fwd) < speed ? 1 : 0, rev: 0, hand: 0 }); ac.brake = 0;
-    ac.step(DT, S.F.env); S.F.world.stunts.drive(ac, DT);
+    ac.step(DT, S.F.env); S.F.world.stunts.K.drive(ac, DT);
     const q = P.Lp(ac.x), right = P.Ld(new T.Vector3(1, 0, 0).applyQuaternion(ac.q));
     tr.push({ x: q.x, y: q.y, z: q.z, d: Math.hypot(q.x + XS, q.z) - 30, up: ac.up.y, bank: Math.asin(Math.max(-1, Math.min(1, right.y))) * 57.3, st: !!ac.stuntUp, v: ac.v.length() });
     if (ac.dead || (i > 60 && q.x > -XS && q.z > 0)) break;
@@ -115,7 +117,7 @@ export function turnRun(S, name, realism) {
 // At the Grand Canyon: steering towards the jump at the fork (held right for a moment at the end of straight 1, as a kid
 // picks it) takes the link lane, and on onto the canyon jump's run-up.
 export function forkRun(S, name, realism) {
-  const P = park(S), E = S.F.world.stunts.evel, XS = P.XS, s0 = P.Lp(P.start.pos), e0 = E.Lp(E.start.pos), ac = place(S, name, realism, s0.x, s0.z, 1);
+  const P = park(S), E = leap(S), XS = P.XS, s0 = P.Lp(P.start.pos), e0 = E.Lp(E.start.pos), ac = place(S, name, realism, s0.x, s0.z, 1);
   const keep = (lp, fl, z) => Math.max(-1, Math.min(1, 0.12 * (z - lp.z) - 1.6 * Math.atan2(fl.z, fl.x)));
   const rollAt = (lp, fl) => (!ac.onGround || ac.up.y < 0.5 ? 0 : lp.x < P.loopInfo.entryX ? keep(lp, fl, s0.z) : lp.x < XS - 10 ? 0 : lp.x < XS + 8 ? 0.6 : keep(lp, fl, 30));
   E.phase = 'idle';
@@ -135,7 +137,7 @@ function longestAir(tr) {
 // Coasting into the loop at the boost pad's speed (no gas after it) still makes it round; far too slow, you fall off
 // the loop, but onto the ground beside it, not through anything.
 export function loopSpeeds(S, name, realism) {
-  const P = park(S), L = P.loopInfo, z = 30 + P.start.lane, bx = -P.XS + P.L.boost, k2 = -P.XS + P.L.kickers.at(-1)[0] + 8;
+  const P = park(S), L = P.loopInfo, z = 30 + P.lane, bx = -P.XS + P.L.boost, k2 = -P.XS + P.L.kickers.at(-1)[0] + 8;
   const coast = place(S, name, realism, bx - Math.min(23, bx - k2 - 4), z, 1, 14); // (on the flat after the last kicker)
   const t1 = drive(S, coast, { z, dir: 1, T: 10, speed: (x) => (x < bx + 17 ? null : 0), until: (a, t) => t.at(-1).x > L.exitXpark + 20 });
   const slow = place(S, name, realism, L.entryX - 4, z, 1, 11);
@@ -169,7 +171,7 @@ export function planeRuns(S, name = 'Kestrel') {
 // The long run-up: from the park's start arch flat out down straight 1 (the kickers, the boost, round the loop), the fork
 // to the link lane, the jump's run-up (on the rocket strip at zE = 0, or beside it at zE = +-4.5: no boost) and over.
 export function longRun(S, name, realism, zE = 0) {
-  const P = park(S), E = S.F.world.stunts.evel, EP = E.P, XS = P.XS, s0 = P.Lp(P.start.pos), ac = place(S, name, realism, s0.x, s0.z, 1), parts = ac.parts.length, msgs = [];
+  const P = park(S), E = leap(S), EP = E.P, XS = P.XS, s0 = P.Lp(P.start.pos), ac = place(S, name, realism, s0.x, s0.z, 1), parts = ac.parts.length, msgs = [];
   const keep = (lp, fl, z) => Math.max(-1, Math.min(1, 0.12 * (z - lp.z) - 1.6 * Math.atan2(fl.z, fl.x)));
   const rollAt = (lp, fl) => { if (!ac.onGround || ac.up.y < 0.5) return 0; const e = E.Lp(ac.x); if (e.x > EP.runStart - 20) { const f = E.Ld(new S.THREE.Vector3(0, 0, -1).applyQuaternion(ac.q)), far = Math.abs(zE - e.z) > 1.5, r = Math.max(-1, Math.min(1, (far ? 0.12 : 0.05) * (zE - e.z) - (far ? 1.6 : 0.8) * Math.atan2(f.z, f.x))); return e.x < EP.ramp0 && Math.abs(r) > 0.04 ? r : 0; } return lp.x < P.loopInfo.entryX ? keep(lp, fl, s0.z) : lp.x < XS - 10 ? 0 : lp.x < XS + 8 ? 0.6 : keep(lp, fl, 30); };
   E.phase = 'idle';
@@ -183,7 +185,7 @@ export function longRun(S, name, realism, zE = 0) {
     onFarSide: end.x > EP.gap + 10 && end.y > EP.yB - 3, msgs: [...new Set(msgs.map((m) => m.center || m.toast).filter(Boolean))] };
 }
 export function evelRun(S, name, realism, { stop = false } = {}) { // stop: off the gas once it's across, till it stands
-  const E = S.F.world.stunts.evel, P = E.P, s0 = E.Lp(E.start.pos);
+  const E = leap(S), P = E.P, s0 = E.Lp(E.start.pos);
   const ac = place(S, name, realism, s0.x, 0, 1, 0, E), parts = ac.parts.length, msgs = [];
   E.phase = 'idle';
   const tr = drive(S, ac, { z: 0, dir: 1, T: 35, steer: false, site: E, msgs, speed: stop ? (x) => (x > P.gap ? 0 : 1e3) : null, until: (a, t) => (t.at(-1).x > P.gap + 40 && t.at(-1).g && a.v.length() < (stop ? 2 : 6)) || t.at(-1).y < -150 });
@@ -199,7 +201,7 @@ export function evelRun(S, name, realism, { stop = false } = {}) { // stop: off 
 }
 // Too slow for the jump (no rocket strip: from the ramp's foot at 30 m/s): the rescue parachute lowers you into the canyon.
 export function evelShort(S, name = 'Dune Buggy') {
-  const E = S.F.world.stunts.evel, P = E.P, ac = place(S, name, 'pilot', P.ramp0 + 2, 0, 1, 30, E), msgs = [];
+  const E = leap(S), P = E.P, ac = place(S, name, 'pilot', P.ramp0 + 2, 0, 1, 30, E), msgs = [];
   E.phase = 'run';
   const tr = drive(S, ac, { z: 0, dir: 1, T: 40, gas: 0, steer: false, site: E, msgs, until: (a, t) => t.at(-1).g && t.at(-1).x > 0 && t.length > 120 });
   const fall = tr.filter((p) => p.x > 0 && !p.g), vmin = Math.min(...fall.map((p) => p.vy)), end = tr.at(-1);
@@ -208,7 +210,7 @@ export function evelShort(S, name = 'Dune Buggy') {
 export function run(opts = {}) {
   const S = window.__sky, F = S.F; F.paused = true;
   F.world.gust.set(0, 0, 0); F.world.gustT.set(0, 0, 0); // (the same wind every run: gusts are random)
-  const P = park(S), out = { stats: F.world.stunts.stats, site: F.world.stuntPlan.site, loop: [], speeds: [], jump: [], bowl: [], turn: [], fork: [], planes: null, evel: [], evelShort: null, longRun: [] };
+  const P = park(S), out = { stats: P.stats, site: P.site, loop: [], speeds: [], jump: [], bowl: [], turn: [], fork: [], planes: null, evel: [], evelShort: null, longRun: [] };
   for (const name of opts.cars || ['Dune Buggy', 'Chomper']) for (const rl of opts.realism || ['pilot']) {
     out.loop.push(loopRun(S, name, rl));
     if (opts.full !== false) { out.speeds.push(loopSpeeds(S, name, rl)); out.jump.push(jumpRun(S, name, rl)); for (const v of opts.bowlSpeeds || [14, 20, 26, 34]) out.bowl.push(bowlRun(S, name, rl, v)); out.turn.push(turnRun(S, name, rl)); if (P.link && F.world.stunts.evel) out.fork.push(forkRun(S, name, rl)); }
@@ -221,7 +223,7 @@ export function run(opts = {}) {
 }
 // debugging: the raw trace of a run (every n-th frame, between site x0 and x1)
 export function trace(which, name = 'Dune Buggy', realism = 'pilot', x0 = -1e9, x1 = 1e9, n = 3, o = {}) {
-  const S = window.__sky; S.F.paused = true; const P = park(S), E = S.F.world.stunts.evel;
+  const S = window.__sky; S.F.paused = true; const P = park(S), E = leap(S);
   let tr;
   if (which === 'evel') { const s0 = E.Lp(E.start.pos), ac = place(S, name, realism, o.x ?? s0.x, 0, 1, o.v || 0, E); E.phase = 'idle'; tr = drive(S, ac, { z: 0, dir: 1, T: o.T || 30, steer: false, site: E }); }
   else if (which === 'loop') { const s0 = P.Lp(P.start.pos), ac = place(S, name, realism, o.x ?? s0.x, s0.z, 1, o.v || 0); tr = drive(S, ac, { z: s0.z, dir: 1, T: o.T || 30, speed: o.speed }); }
@@ -230,7 +232,7 @@ export function trace(which, name = 'Dune Buggy', realism = 'pilot', x0 = -1e9, 
 }
 // screenshots: a fresh vehicle (added to the scene, the flight's own hidden) driven along a lane until cond(ac) holds
 export function stage(name, x, z, dir, v, cond, T = 12, speed = null, which = 'park', steer = true) {
-  const S = window.__sky, F = S.F, site = which === 'evel' ? F.world.stunts.evel : park(S); F.paused = true; F.world.gust.set(0, 0, 0);
+  const S = window.__sky, F = S.F, site = which === 'evel' ? leap(S) : park(S); F.paused = true; F.world.gust.set(0, 0, 0);
   if (S.__stageAc) F.scene.remove(S.__stageAc.root);
   F.ac.root.visible = false;
   const ac = place(S, name, 'pilot', x, z, dir, v, site); F.scene.add(ac.root); new SonicFX(ac); S.__stageAc = ac;
@@ -242,17 +244,17 @@ export function stage(name, x, z, dir, v, cond, T = 12, speed = null, which = 'p
 
 // The park's site: dry, flat and clear (no water, buildings, roads, woods or, where the place asks, tree canopy)
 export function siteCheck(S) {
-  const w = S.F.world, P = w.stuntPlan, R = w.real, k = w.stunts.park, L = P.layout; let n = 0, wet = 0, bare = 0, wood = 0, can = 0, lo = Infinity, hi = -Infinity;
+  const w = S.F.world, P = w.stuntPlan, R = w.real, k = stuntOf(w), L = k.L; let n = 0, wet = 0, bare = 0, wood = 0, can = 0, lo = Infinity, hi = -Infinity;
   const c = { r: 0, g: 0, b: 0, setRGB(r, g, b) { this.r = r; this.g = g; this.b = b; return this; }, lerp(o, t) { this.r += (o.r - this.r) * t; this.g += (o.g - this.g) * t; this.b += (o.b - this.b) * t; return this; } };
   for (let x = -L.pad[0]; x <= L.pad[0]; x += 8) for (let z = -L.pad[1]; z <= L.pad[1]; z += 8) {
     const p = k.W(new S.THREE.Vector3(x, 0, z)), h = w.height(p.x, p.z); n++;
     lo = Math.min(lo, h); hi = Math.max(hi, h); if (h < w.waterLevel + 0.5 || R.waterAt(p.x, p.z) != null) wet++; if (R.bare(p.x, p.z)) bare++; if ((R.forest(p.x, p.z) ?? 0) > 0.5) wood++;
     R.color(p.x, p.z, c); const s = c.r + c.g + c.b; if (s / 3 < 0.315 && (2 * c.g - c.r - c.b) / s > 0.08) can++;
   }
-  const g = w.groundAt(k.start.pos.x, k.start.pos.z), cfg = w.loc.stunts, site = P.site;
+  const g = w.groundAt(k.start.pos.x, k.start.pos.z), cfg = w.loc.stunts, site = k.site;
   const fixed = !!(site.fixed || site.atJump), woodOK = (cfg.maxForest ?? 0.25) > 0.5 ? 1e9 : 0, canopyOK = cfg.canopy ? (cfg.maxCanopy ?? 0.12) + 0.03 : 1, range = hi - lo, canopy = can / n;
   const ok = wet === 0 && range < (fixed ? 40 : 12) && (fixed || (bare === 0 && wood <= woodOK && canopy <= canopyOK));
-  const why = `(${site.x.toFixed(0)}, ${site.z.toFixed(0)}) yaw ${(site.yaw * 57.2958).toFixed(0)}, ${(Math.hypot(k.O.x, k.O.z) / 1000).toFixed(1)} km from the runway; ground range ${range.toFixed(1)} m, water ${wet}, buildings/roads ${bare}, woods ${wood}, canopy ${(canopy * 100).toFixed(0)}% of ${n} points; start ${(g.h - k.O.y).toFixed(2)} m off the pad; planned in ${P.ms} ms`;
+  const why = `(${site.x.toFixed(0)}, ${site.z.toFixed(0)}) yaw ${(site.yaw * 57.2958).toFixed(0)}, ${(Math.hypot(k.O.x, k.O.z) / 1000).toFixed(1)} km from the runway; ground range ${range.toFixed(1)} m, water ${wet}, buildings/roads ${bare}, woods ${wood}, canopy ${(canopy * 100).toFixed(0)}% of ${n} points; start ${(g.h - k.O.y).toFixed(2)} m off the pad`;
   return { ok, why, site: { x: site.x, z: site.z, yaw: site.yaw }, n, wet, bare, wood, canopy, range, fixed };
 }
 // A car or bike started the way main.js starts one at World.landStart(start) ('park', 'road', 'evel'), left a second
@@ -340,7 +342,7 @@ export function judge(r, loc) {
 // timber, lava), the link lane and fork to the canyon jump (the Grand Canyon only: there the rumble strip doesn't slow
 // you for the banked turn), the road start and the canyon jump. So:
 //   ref:      the full set of runs (loop, coasting / too slow, mesa jump, bowl at four speeds, banked turn) for every car
-//             and mode, once, on the reference park: the compact layout without a link, on a flat lot (flatWorld);
+//             and mode, once, on the reference park, Bora Bora's: the compact layout without a link, by the sea;
 //   location: at every place: the site is dry, flat and clear; every car starts at the arch and on the road (and at the
 //             Grand Canyon at the canyon jump) facing the right way; the loop run from the arch (the run-up on the
 //             place's own ground, out into the exit lane) and the mesa jump (its theme's surfaces), in Pilot;
@@ -349,33 +351,18 @@ export function judge(r, loc) {
 //             parachute.
 // New York's site needs the imagery (tree canopy), which Node can't read: the browser tier checks it (stunts.py), and
 // drives the loop run there. In Node, New York's park stands where the search puts it without the canopy rule.
-export const LOCS = ['canyon', 'nyc', 'lauterbrunnen', 'islands'], CARS = ['Dune Buggy', 'Chomper', 'Dirt Bike', 'Sport Bike'], MODES = ['pilot', 'arcade'];
-export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/stunt*.js', 'src/evelJump.js', 'src/aircraft.js', 'src/bike*.js', 'src/drive.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/landStart.js', 'tools/test/stunts.js', 'tools/test/node/world.mjs'], headless: true };
+export const LOCS = ['canyon', 'nyc', 'lauterbrunnen', 'islands'], REF = 'islands', CARS = ['Dune Buggy', 'Chomper', 'Dirt Bike', 'Sport Bike'], MODES = ['pilot', 'arcade'];
+export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'kern/parks.h', 'src/stuntPark.js', 'src/parksK.js', 'tools/test/parks.js', 'src/aircraft.js', 'src/bike*.js', 'src/drive.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/landStart.js', 'tools/test/stunts.js', 'tools/test/node/world.mjs'], headless: true };
 export function cases() {
   return [
     ...[[CARS[0], CARS[2]], [CARS[1], CARS[3]]].map((cars) => ({ id: `canyon ${cars.join(', ')}`, kind: 'canyon', loc: 'canyon', world: 'canyon', cars })), // (a car and a bike each: about the same work)
     ...LOCS.map((loc) => ({ id: `${loc} site, starts, runs`, kind: 'location', loc, world: loc })),
-    ...CARS.flatMap((car) => MODES.map((rl) => ({ id: `ref ${car} ${rl}`, kind: 'ref', loc: 'ref', car, rl }))),
+    ...CARS.flatMap((car) => MODES.map((rl) => ({ id: `ref ${car} ${rl}`, kind: 'ref', loc: 'ref', world: REF, car, rl }))),
   ];
-}
-// The reference park: just the park (the compact layout, no link) on a flat, calm lot of grass at sea level, with
-// main.js's flight env over it: no terrain, roads or buildings to build (the places' own ground is what the location
-// runs are for)
-let flat = null;
-export async function flatWorld() {
-  if (flat) return flat;
-  const THREE = await import('three'), { StuntParks, layoutOf } = await import('../../src/stuntPark.js'), { THEMES } = await import('../../src/stuntKit.js');
-  const { makeNoise } = await import('../../src/noise.js'), { World } = await import('../../src/world.js'), { envOf } = await import('./node/world.mjs');
-  await (await import('../../src/placeModels.js')).placesReady(); const cfg = { layout: 'compact', theme: 'tropical' }, up = new THREE.Vector3(0, 1, 0);
-  const w = { loc: { id: 'flat', stunts: cfg, rwyH: 0 }, noise: makeNoise(1), real: null, flora: null, group: new THREE.Group(), night: false, W: { dark: 0 }, waterLevel: -50, gust: new THREE.Vector3(), gustT: new THREE.Vector3() };
-  w.stuntPlan = { cfg, layout: layoutOf(cfg), theme: THEMES[cfg.theme], site: { x: 0, z: 0, yaw: 0, fixed: true }, park: { x: 0, z: 0, yaw: 0, h: 0, link: 0, linkDy: 0 }, pads: [] };
-  w.stunts = new StuntParks(w, w.stuntPlan); w.surfs = w.stunts.sites.map((s) => s.cm);
-  Object.assign(w, { surfRay: World.prototype.surfRay, surfPoint: World.prototype.surfPoint, groundAt: () => ({ h: 0, n: up.clone(), type: 'grass' }), maxGround(x, z) { return Math.max(0, World.prototype.maxGround.call(this, x, z)); }, windAt: () => new THREE.Vector3(), wallBoxes: (x, z, r, o = []) => ((o.length = 0), o), reset() {} });
-  return (flat = { world: w, env: envOf(w), ms: 0 });
 }
 export async function runCase(c, { presets }) {
   const { worldAt, skyOf } = await import('./node/world.mjs');
-  const w = c.kind === 'ref' ? await flatWorld() : await worldAt(c.loc), S = skyOf(w, presets), out = [], judged = (r, where) => judge(r, where).map(([name, ok, why]) => ({ name, ok, why }));
+  const w = await worldAt(c.kind === 'ref' ? REF : c.loc), S = skyOf(w, presets), out = [], judged = (r, where) => judge(r, where).map(([name, ok, why]) => ({ name, ok, why }));
   w.world.reset(); w.world.gust.set(0, 0, 0); w.world.gustT.set(0, 0, 0);
   w.world.stunts.K.reset();
   const r = { loop: [], speeds: [], jump: [], bowl: [], turn: [], fork: [], planes: null, evel: [], evelShort: null, longRun: [] };
@@ -394,7 +381,7 @@ export async function runCase(c, { presets }) {
     }
     return judged(r, c.loc);
   }
-  const add = (name, ok, why = '') => out.push({ name: `${c.loc}: ${name}`, ok: !!ok, why }), W = w.world, st = W.stunts.stats;
+  const add = (name, ok, why = '') => out.push({ name: `${c.loc}: ${name}`, ok: !!ok, why }), W = w.world, st = W.stunts && stuntOf(W).stats;
   if (c.loc === 'nyc') out.push({ name: 'nyc: site: dry, flat and clear', ok: true, skip: true, why: 'needs the imagery (tree canopy): checked in the browser (stunts.py)' });
   else { const s = siteCheck(S); add('site: dry, flat and clear', s.ok, s.why); }
   add('no stunt site warnings', !w.warns.some((m) => m.includes('[stunts]')), w.warns.filter((m) => m.includes('[stunts]')).join('; '));
@@ -408,7 +395,7 @@ export async function runCase(c, { presets }) {
     if (c.loc !== 'canyon') { r.loop.push(loopRun(S, car, 'pilot')); r.jump.push(jumpRun(S, car, 'pilot')); }
   }
   if (W.stunts.evel) {
-    const { gapFor } = await import('../sites/find.mjs'), E = W.stuntPlan.evel, G = gapFor(W), d = G ? Math.max(...['x', 'z', 'gap', 'hA', 'hB'].map((k) => Math.abs(G[k] - E[k]))) : NaN;
+    const { gapFor } = await import('../sites/find.mjs'), E = (await import('../../src/sites.js')).JUMP_GAPS[W.loc.id], G = gapFor(W), d = G ? Math.max(...['x', 'z', 'gap', 'hA', 'hB'].map((k) => Math.abs(G[k] - E[k]))) : NaN;
     add('the canyon jump crosses the gap that is there (src/sites.js, found again by tools/sites/find.mjs)', d < 0.002, `pinned gap ${E.gap}, rims ${E.hA}, ${E.hB}; found ${JSON.stringify(G)}`);
     r.evelShort = evelShort(S);
   }

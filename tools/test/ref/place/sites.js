@@ -1,9 +1,9 @@
 // What kern/placeSites.h (the stunt sites' plan) and kern/placeSteps.h (where a place is on the globe) were ported from (suite loadk).
 import * as THREE from 'three';
-import { layoutOf, LINK, RT } from '../../../../src/stuntPark.js';
-import { THEMES } from '../../../../src/stuntKit.js';
+import { layoutOf, LINK, RT } from '../../../models/parks/plan.mjs';
+import { THEMES } from '../../../models/parks/plan.mjs';
 import { STUNT_SITES, JUMP_GAPS } from '../../../../src/sites.js';
-import { evelFlight } from '../../../../src/evelJump.js';
+import { evelFlight } from '../../../models/parks/plan.mjs';
 
 // Where the jump goes, its flight and the ground it levels.
 export function planEvel(w) {

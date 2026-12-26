@@ -51,7 +51,7 @@ static const char PLACES[] = R"PLACES({
     "fogBase": 1300, /* haze settles into the canyon */
     "marina": { "river": true, "at": [2330, -17474], "r": 4000, "waves": 0.02 }, /* boats: a landing on the Colorado (flat water near Phantom Ranch) */
     /* the daredevil area on the South Rim by Grandeur Point (between the Village and Yavapai Point): the canyon jump */
-    /* (src/evelJump.js) along the rim, across a notch in it with the main canyon's walls opening beside the flight, */
+    /* along the rim, across a notch in it with the main canyon's walls opening beside the flight, */
     /* found near this hint (stuntSite.js findGap: rise/level, the far rim 16 m up and the rim ground's slope; edge, its */
     /* run-out ends 250 m inside the core; the line held east of the notch's mouth, so the park clears a gully off the */
     /* rim), and the stunt park (src/stuntPark.js) right behind its run-up, its track feeding the jump (on the rim ground */

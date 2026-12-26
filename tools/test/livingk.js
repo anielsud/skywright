@@ -17,7 +17,6 @@ import { LandingChallenge, RingRace } from '../../src/missions.js';
 import { GVision } from '../../src/gvision.js';
 import { GSight, gTarget } from '../../src/sightK.js';
 import { NAV_U, NavLights, aircraftLights, heliLamps, updateAircraftLights } from '../../src/navLights.js';
-import { LaunchPad, STOCK_FIT } from '../../src/launchpad.js';
 import { REST, dialNames } from '../../src/liveDisplays.js';
 import { Signals } from './ref/shown.js';
 import { analyze } from '../../src/design.js';
@@ -27,9 +26,8 @@ import { Callouts as CalloutsRef } from './ref/living/callouts.js';
 import * as missionsRef from './ref/living/missions.js';
 import * as visionRef from './ref/living/gvision.js';
 import * as lampsRef from './ref/living/navLights.js';
-import { LaunchPad as LaunchPadRef } from './ref/living/launchpad.js';
 import { signals as signalsRef } from './ref/living/liveDisplays.js';
-export const nodeSuite = { files: ['kern/heard.h', 'kern/missions.h', 'kern/cockpit.h', 'kern/nightlamps.h', 'kern/movers.h', 'kern/traffic.h', 'kern/solids.h', 'kern/world.h', 'kern/game.cpp', 'src/keptK.js', 'src/worldsound.js', 'src/soundK.js', 'src/motorSound.js', 'src/callouts.js', 'src/missions.js', 'src/gvision.js', 'src/sightK.js', 'src/navLights.js', 'src/launchpad.js', 'src/liveDisplays.js', 'src/traffic.js', ...['worldsound', 'motorSound', 'callouts', 'missions', 'gvision', 'navLights', 'launchpad', 'liveDisplays'].map((f) => `tools/test/ref/living/${f}.js`), 'tools/test/livingk.js'], headless: true };
+export const nodeSuite = { files: ['kern/heard.h', 'kern/missions.h', 'kern/cockpit.h', 'kern/nightlamps.h', 'kern/movers.h', 'kern/traffic.h', 'kern/solids.h', 'kern/world.h', 'kern/game.cpp', 'src/keptK.js', 'src/worldsound.js', 'src/soundK.js', 'src/motorSound.js', 'src/callouts.js', 'src/missions.js', 'src/gvision.js', 'src/sightK.js', 'src/navLights.js', 'src/liveDisplays.js', 'src/traffic.js', ...['worldsound', 'motorSound', 'callouts', 'missions', 'gvision', 'navLights', 'launchpad', 'liveDisplays'].map((f) => `tools/test/ref/living/${f}.js`), 'tools/test/livingk.js'], headless: true };
 const PLACES = ['nyc', 'lauterbrunnen', 'islands', 'canyon'];
 export const cases = () => [...PLACES.map((p) => ({ id: `sounds ${p}`, what: 'sounds', world: p, cost: p === 'nyc' ? 8 : 4 })), { id: 'motors', what: 'motors', cost: 1 }, { id: 'callouts', what: 'callouts', world: 'canyon', cost: 3 },
   ...PLACES.flatMap((p) => ['race', 'landing', 'pad'].map((what) => ({ id: `${what} ${p}`, what, world: p, cost: 1 }))), { id: 'sight', what: 'sight', cost: 1 }, { id: 'lamps', what: 'lamps', world: 'islands', cost: 2 }, { id: 'signals', what: 'dials', world: 'canyon', cost: 3 }];
@@ -229,23 +227,6 @@ async function lamps(K, W, presets) {
   const L = heliLamps({ side: 1.45, top: [0, 1.25, 1.2], belly: [0, -1.45, 0], tail: [0, 0.5, 6], nose: [0, -0.9, -2] }), A = new lampsRef.NavLights(new THREE.Group(), L, { phase: 0.5 }), B = new NavLights(new THREE.Group(), L, { phase: 0.5 }); made('hand-made', A, B);
   for (let f = 0; f < 300; f++) { const o = { land: f % 100 < 50 ? 1 : 0, dead: f % 170 > 150, night: f % 3 ? 1 : 0.4 }; if (f % 90 > 80) delete o.land; if (f % 7 === 0) delete o.night; A.update(0.05, o); B.update(0.05, o); same(`hand-made at ${f}`, A, B); } A.dispose(); B.dispose();
   [NAV_U.night.value, NAV_U.fogK.value, lampsRef.NAV_U.night.value, lampsRef.NAV_U.fogK.value] = was; return { plane: 5, heli: 1, car: 1, bike: 1, beam: 500, spot: 300, 'coming up': 500, gone: 5 };
-}
-
-// ---- the launch pad: what's solid of it, felt for all over; launches slow and fast, the arm, the steam; its stand made anew for another vehicle, and taken away
-async function pad(K, W, presets) {
-  const was = W.pad, R = dice(3), roll = dice(); W.pad = null; try {
-    const A = new LaunchPadRef(W), B = as(() => SEED, () => new LaunchPad(W)); for (const k of ['x', 'z', 'yaw', 'top', 'floorY']) K.num(k, A[k], B[k]); W.pad = B; const p = V();
-    const feel = (w, n) => { for (let k = 0; k < n; k++) {
-      const s = k % 3 ? null : A.solids[Math.floor(R() * A.solids.length)], T = !(k % 5) && A.tower, [lx, lz] = T ? [T.lx + (R() - 0.5) * 4 * T.hw, T.lz + (R() - 0.5) * 4 * T.hw] : s ? [s.lx + (R() - 0.5) * 3 * s.r, s.lz + (R() - 0.5) * 3 * s.r] : [(R() - 0.5) * 140, (R() - 0.5) * 140]; A.toWorld(lx, lz, p); p.y = A.top - 4 + R() * (T ? T.top - A.top + 6 : s ? s.y1 - A.top + 8 : 60);
-      const a = A.hit(p), b = W.treeHit(p, false) === 2; K.same(`${w}, ${lx.toFixed(2)} ${lz.toFixed(2)} hit`, !!a, b); if (a && b) K.saw(T && a[4] === T.hw ? 'tower' : 'solid'); } };
-    feel('bare', 3000); const tall = presets.filter((d) => analyze(d)?.vertical); K.same('no launch without a stand', A.armClear, B.armClear);
-    for (const [i, [d, fit]] of [[tall[0], null], [tall.at(-1), STOCK_FIT], [tall[0], null]].entries()) {
-      A.setStand(JSON.parse(JSON.stringify(d)), fit); B.setStand(JSON.parse(JSON.stringify(d)), fit); K.same(`a stand for ${d.name}`, !!A.stand, !!B.stand); if (!A.stand) continue; K.saw('stand'); feel(d.name, 3000); if (i === 1) W.kern.H = {};
-      for (let f = 0; f < 240; f++) { const dt = 0.01 + R() * 0.04, go = f < 40 ? 0 : i === 2 ? 0.3 : Math.min(1, (f - 40) / 60), h = Math.max(0, f - 120) * 0.9, a = [], b = [], ear = (L) => (f % 50 === 49 ? null : { puff: (at, v, o) => L.push([at.x, at.y, at.z, v.x, v.y, v.z, ...o.color, o.s0, o.s1, o.life, o.a, o.drag, o.grav]) }); if (!ear(a)) continue; /* (no effects: the old one drew no chance then) */
-        as(roll, () => (i ? A.update(dt, go, h, ear(a), f > 20) : A.update(dt, go, h, ear(a)))); as(() => { throw new Error('the page draws no chance of its own here'); }, () => (i ? B.update(dt, go, h, ear(b), f > 20) : B.update(dt, go, h, ear(b)))); K.num(`${d.name} arm at ${f}`, A.arm.rotation.y, B.arm.rotation.y); K.same(`${d.name} clear at ${f}`, A.armClear, B.armClear); K.saw(A.armClear ? 'clear' : 'held'); K.same(`${d.name} puffs at ${f}`, a.length, b.length); a.forEach((x, k) => { K.saw('puff'); x.forEach((v, j) => K.num(`${d.name} puff ${k}, ${j} at ${f}`, v, b[k]?.[j])); }); }
-    }
-    A.setStand(null); B.setStand(null); feel('its stand gone', 1000); K.same('its stand gone, clear', A.armClear, B.armClear); W.group.remove(A.group, B.group);
-  } finally { W.pad = was; } return { tower: 50, solid: 300, stand: 3, puff: 300, clear: 100, held: 60 };
 }
 
 // ---- the cockpit's instruments: every stock vehicle through its engines' run-up and stop, turns, loops, reversing, damage; what a needle can follow, and in that order
