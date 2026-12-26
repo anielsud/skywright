@@ -6,7 +6,7 @@
 //     (STREAMS: a level's quads together, four corners a quad), box: in steps, p0, p1, halfW: the line its distance is from, m }
 //   cables: { n: vertices, i: indices ([Medium's and High's, Ultra's]), pos, nor (float x 3), col (colour, radius: float x 4), ix: byte offsets, box }, m
 //   lines (Low): { n, at, box }: the suspenders, two ends each. lights (not Low): { n, pos, col }: the night lights
-//   pq; boxes: what is solid (Landmarks.obox)
+//   pq; boxes: what is solid (x, foot, z, height, round it, ux, uz, hl, hw: kern/landmarks.h)
 import { Pieces, gunzip } from './gunzip.js';
 
 // a bridge's levels: always drawn; near (High up); closer still, High's part of it, then the rest of Ultra's; closest (Ultra)

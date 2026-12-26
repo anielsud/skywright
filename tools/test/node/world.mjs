@@ -116,7 +116,7 @@ export function lazyLayout(world) {
   const left = L.left.bind(L); L.left = (c) => { left(c); L.on = true; }; /* (a chunk dropped far from the camera (World.update): meshed again when asked about) */
   /* (what waits for a box's chunks, or asks for them, has them: the C++ knows only those that are in) */
   const over = (x0, z0, x1, z1) => { const S = L.size; if (L.place) for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) if (L.index.has(i + ',' + j)) A.has(i + ',' + j); };
-  const ready = L.readyIn.bind(L), need = L.needIn.bind(L); L.readyIn = (...b) => { if (L.sq && !L.sq.readyIn(...b)) return false; over(...b); return ready(...b); }; L.needIn = (B) => { for (const b of B) over(...b); need(B); };
+  const ready = L.readyIn.bind(L); L.readyIn = (...b) => { if (L.sq && !L.sq.readyIn(...b)) return false; over(...b); return ready(...b); };
   return world;
 }
 // main.js's flight env for a World (the parts the flight model reads)

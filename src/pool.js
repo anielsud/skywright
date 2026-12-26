@@ -10,6 +10,7 @@
 //    before (a city's records, the facade programs) is the client's per worker (lane.st).
 import { isShared } from './ground.js';
 import { noWorld } from './worldK.js';
+import { CREW } from './crewK.js';
 import { TALK, inPlace, groundIn, chunkIn, chunkOut, tileIn, tileOut, squareIn, squareOut, forget, GROUND, ASKS } from './jobsK.js';
 
 const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -61,7 +62,7 @@ class Pool {
   post(W, n, o, kd) { if (n) W.sent++; W.w.postMessage({ n, kd, tq: performance.now(), kind: o.kind, b: o.b, ext: o.ext }, o.tr || []); }
   // an answer: to be taken in, unless nobody wants it any more; then all of its client's that are there, lowest number first
   back(d, W) {
-    const { n, r } = d; if (!n) { console.warn(`[stream pool] ${d.kd}:`, r.why); return; } const s = this.sent.get(n);
+    const { n, r } = d; if (!n) { console.warn(`[stream pool] ${d.kd}:`, r.why); return; } const s = this.sent.get(n); if (s?.C === CREW) { this.sent.delete(n); CREW.back(this.q, n, r); return; } /* (the C++'s own: kern/crew.h takes it in) */
     if (!this.E.jqBack(this.q, n, r.end)) { this.sent.delete(n); return; } if (!s) return; if (r.end === ASKS) { s.C.told(s.C.lanes[W.i].talk.in(s.o, r), W.i); return; }
     s.r = r; for (let k; (k = this.E.jqNext(this.q, s.C.g));) { const a = this.sent.get(k); this.sent.delete(k); if (a) { const L = a.C.lanes[a.W.i]; a.C.told(L.talk.in(a.o, a.r), a.W.i); } }
   }

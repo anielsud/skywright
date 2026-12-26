@@ -1,13 +1,13 @@
 // New York as it comes in (game/ARCHITECTURE.md "Streaming and drawing"): which of its tiles are wanted and in what order, the jobs that make them (kern/queue.h hands out the
-// workers, kern/jobs.cpp does them), their answers taken in, and what is then drawn (kern/cityDraw.h), solid (kern/solids.h) and lettered (kern/signs.h). The page only
-// fetches: a file's words, a layout chunk's bytes, a job's bytes carried to a worker and its answer's kept till they are asked for (src/realCity.js).
+// workers, kern/jobs.cpp does them), their answers taken in, and what is then drawn (kern/cityDraw.h), solid (kern/solids.h) and lettered (kern/signs.h). What it asks
+// of what is round it: cityHost.h.
 //   tall     buildings of 20 m and up, a group of 2 x 2 tiles a job: those near the start (or a place a flight may start from) as the World is built, the rest after it, nearest the
 //            camera and in front of it first. Each mesh has room after its vertices for copies of its own far off, simpler: a job each, made after
 //   low      the rest, a tile a job, within lowR of the camera (kern/town.h says which)
 //   relief   cornices, shopfronts: a cell a time, near the camera (kern/town.h)
 //   far      the whole city beyond (kern/horizon.h): only its words are asked for here
-// ORDER    Low tiles and tall groups are taken in in the order they were asked for, whichever worker was done first: their facade programs get the page's numbers then, their boxes and
-//          meshes their places, so two runs that ask the same end the same. A worker is free again as soon as its answer is there. An answer's arrays stay where the page has them till
+// ORDER    Low tiles and tall groups are taken in in the order they were asked for, whichever worker was done first: their facade programs get their numbers here then, their boxes and
+//          meshes their places, so two runs that ask the same end the same. A worker is free again as soon as its answer is there. An answer's arrays stay where the crew has them till
 //          the renderer has room for them (feed)
 // CLOCK    One path. Under the test stepper the jobs are done here in place, one worker's worth, each seen a frame later, and a loop does so many things a step; in play the workers do
 //          them and a loop stops when its share of the frame is used up. The same in place where there are no workers, or one has failed
@@ -16,41 +16,20 @@
 #pragma once
 #include "jobKinds.h"
 #include "queue.h"
+#include "crew.h"
 #include "cityDraw.h"
 #include "signs.h"
 #include "cityTables.h"
-namespace nature { struct Stored; static const u16* wordsOf(Stored*, i32 a, i32 b); static i32 wordsEnd(const Stored*, i32 a); static int fitOf(Stored*, int i, i32 a, i32 b, const u8*& p); static bool farWords(Stored*, const i32* L, int n, u16* to); } // (city.bin.gz: placeOpen.h)
+namespace nature { struct Stored; struct PlaceData; static const u16* wordsOf(Stored*, i32 a, i32 b); static i32 wordsEnd(const Stored*, i32 a); static int fitOf(Stored*, int i, i32 a, i32 b, const u8*& p); static bool farWords(Stored*, const i32* L, int n, u16* to); } // (city.bin.gz: placeOpen.h)
+namespace game { static bool finerStep(double ms, int most); } // (finer.h: is there more)
 namespace game { namespace citystream {
 using nyc::Tier; using nyc::CITY_TIER;
-struct Ext { i32 key, buf, at, bytes; }; // (an array sent beside a job's bytes: of an answer the page has, or (key 0) here, at `at`)
-#ifdef __wasm__
-#define CITY_PAGE(T, n, P) IMPORT(n) T p_##n P;
-#else
-#define CITY_PAGE(T, n, P) extern "C" T p_##n P __attribute__((weak)); T p_##n P { return T(); }
-#endif
-// what is asked of the page, each by the city's number there
-CITY_PAGE(int, cityWords, (int id, int a, int b, u16* to)) // (words a up to b of its file into to; b 0: none, only where the piece of the file that a is in ends)
-CITY_PAGE(int, cityJob, (int id, int key, int worker, int kind, const u8* b, u32 n, const Ext* x, int nx)) // (a job carried to a worker (-1: done now, in place: how it ended). key: the answer's name from now on)
-CITY_PAGE(int, cityBuf, (int id, int key, int k, u32 at, u32 bytes, void* to)) // (bytes of an answer's kth buffer; to 0: how long it is)
-CITY_PAGE(void, cityDrop, (int id, int key)) // (an answer done with)
-CITY_PAGE(int, citySite, (int id, double* to)) // (do buildings stand on the layout's surface; the marina's patch, 8 numbers: 2 there is one)
-CITY_PAGE(void, cityGround, (int id, const double* boxes, int n, int first, u8* in)) // (is the layout's ground in over each box; the first so many are wanted next)
-CITY_PAGE(void, cityChunk, (int id, int i)) // (the bytes of a chunk of the layout: csChunk)
-CITY_PAGE(double, cityRaw, (int id, double x, double z)) // (the natural ground's height)
-CITY_PAGE(void, citySolids, (int id, int key, int tape, int tile, const i32* n, const i32* masks, const i32* tiles, i32* out)) // (n: the boxes' buffer, where in it, numbers, masks, tiles; out: each box's number)
-CITY_PAGE(void, cityUnbox, (int id, int tile))
-CITY_PAGE(void, cityIdle, (int id)) // (the page's own builder let go of)
-#undef CITY_PAGE
-PAGE_ASK(int, cityJob, (int id, int key, int worker, int kind, const u8* b, u32 n, const Ext* x, int nx), (id, key, worker, kind, b, n, x, nx))
-PAGE_ASK(int, cityBuf, (int id, int key, int k, u32 at, u32 bytes, void* to), (id, key, k, at, bytes, to))
-PAGE_ASK(void, cityDrop, (int id, int key), (id, key))
-PAGE_ASK(int, citySite, (int id, double* to), (id, to))
-PAGE_ASK(void, cityGround, (int id, const double* boxes, int n, int first, u8* in), (id, boxes, n, first, in))
-PAGE_ASK(void, cityChunk, (int id, int i), (id, i))
-PAGE_ASK(double, cityRaw, (int id, double x, double z), (id, x, z))
-PAGE_ASK(void, citySolids, (int id, int key, int tape, int tile, const i32* n, const i32* masks, const i32* tiles, i32* out), (id, key, tape, tile, n, masks, tiles, out))
-PAGE_ASK(void, cityUnbox, (int id, int tile), (id, tile))
-PAGE_ASK(void, cityIdle, (int id), (id))
+using crew::Sent; // (an array sent beside a job's bytes: queue.h)
+struct Stream;
+// what is round it, as it needs it (cityHost.h): a job carried to a worker (-1: done now, in place: how it ended); do buildings stand on a finished surface, the marina's patch; the ground over boxes; a file of the
+// old layout; the natural ground's height; an answer's boxes in the solids; a tile's out of them; a word of what comes back
+static int carry(Stream& S, int n, int worker, int kind, const u8* b, u32 nb, const Sent* x, int nx); static int siteOf(const Stream& S, double* to); static void groundIn(const double* boxes, int n, int first, u8* in); static void stripAsk(const Stream& S, int k); static double rawAt(const Stream& S, double x, double z);
+static const i32* solidsIn(Stream& S, int n, int tape, int tile, i32 buf, i32 at, i32 len, const i32* masks, int nm, const i32* tiles, int nt); static void unbox(Stream& S, int tile); static void told(void* self, int n, int end);
 
 // ---- an answer: kern/cityOut.h's list, read where it lies; its arrays are the page's till they are asked for
 enum { T_NUM, T_STR, T_YES, T_NO, T_NULL, T_NONE, T_ARR, T_NUMS, T_PAIRS, T_OBJ, T_OBJN, T_CID, T_TA };
@@ -90,7 +69,7 @@ struct Group { i32 gi, gj, r0, n, hz; double key; };
 struct Tile { i32 i, j, off, nTall, nLow, end, lowOff, ord, li, hz, tape, occ, tris; u8 all, low, queued, coming, boxed; double cx, cz, box[4]; Row<i32> mass, roof, rel, near; i32 lineN; double* line; }; // (all: 1 its low ones, 2 its tall ones, are all fitted to the new streets; coming: its answer is being taken in; near: the layout's chunks its street lines are in)
 struct Worker { bool open; i32 fac; u8* have; };
 enum { SENT, SEEN_NEXT, BACK };
-struct Job { i32 n, kind, id, on, key, end, state; bool named; Answer* A; }; // (id: its tile or group; named: its facade programs have their numbers)
+struct Job { i32 n, kind, id, on, key, end, state; bool named; Answer* A; u8* b; u32 nb; Row<double>* asked; }; // (id: its tile or group; named: its facade programs have their numbers; b, asked: its bytes and the heights it has had, till it is answered: it may ask for some, and be sent again)
 struct Line { double a[4], w; i32 k[4]; };
 struct Strip { i32 i, j; u8 state; Row<Line> s; }; // (a chunk of the layout's street lines: 0 not asked for, 1 coming, 2 in)
 enum Count { N_TALL, N_TRIS, N_FAR_QUADS, N_FAR_VERTS, N_FAR_IDX, N_CHUNKS, N_NEAR_VERTS, N_ROOM, N_KEPT, N_KEPT_I, N_VERTS, N_GROUP_TRIS, N_GROUP_NEAR, N_OVER, N_HASH, N_BUILT, N_BATCHES, N_REL_MADE, N_REL_TRIS, N_REL_VERTS, N_REL_FE, N_REL_1, N_REL_2, N_REL_3, N_BOXES, N_TANKS, N_WORKER, N_SEEN, N_LINES, N_LINE_CHUNKS, N_FAR_MADE, N_TALL_MS, N_TALL_MOST, N_FAR_MS, N_FAR_MOST, N_REL_MS, COUNTS };
@@ -107,9 +86,9 @@ struct Bytes {
 };
 
 struct Stream {
-  nature::Stored* file; bool broken, fitted; // (the place's files; whether a piece of the buildings' was: the page is told, csFrame, csOpen)
+  nature::Stored* file; const nature::PlaceData* P; OnePlace* at; char why[300]; bool said, torn, broken, fitted, patched; double patch[8]; static const int HERE_ = HERE; // (the place's files, its data, its World's place; why the last job that was refused was, and whether that has been said; torn: one it can't stand without was; broken: a piece of the buildings' file was: the page is told, csFrame, csOpen; the marina's patch)
   int id, tier, nt, nMast, nPad, nGroup, nStrip; City* c; Solids* so; Signs* sg; queue::JobQueue *Q, own; int gen, ownGen; const Tier* T; double x0, z0, tile, q, water, hole[2], now, end, cam[3], look[2], hereAt, viewAt, stripM, setS; int lean; bool turned, step, inline_, dead, begun, over, lowCan, tallTurn, farTurn, farMoved, farNew, view, asking;
-  Tile* t; Group* G; Row<Rec> recs; double *mast, *pad; i32* dens; int nDens, nTall, hereKey, tapes, todo; Worker w[HERE + 1];
+  Tile* t; Group* G; Row<Rec> recs; double *mast, *pad; i32* dens; int nDens, nTall, tapes, todo; Worker w[HERE + 1];
   Row<Job> jobs; Row<i32> queue, tallQ, tallAll; Row<Item> feedQ; int fed; Row<Tape> tape; Row<More> more; Row<Hurt> hurt; Row<Far*> farQ, farOut, all_; Row<Rel> rel; Row<double> padsOut; int unit[2]; i32 lod[2][4];
   Strip* strip; u8* ov; u32 col[8]; i32 nOv, nKept; u32* ovAt; double count[COUNTS], st[16], rs[25], cells[64], cutN[19], work[4]; Row<double> miss, passage, crown; Row<i32> cols, tallMass; Row<double> out;
   struct FarDone { Far* f; const double* a; Answer* A; }; Row<FarDone> farDone; struct RelJob { u8* b; Row<i32> j; } rj; struct RelDone { i32 i, job, at; const double* a; Answer* A; }; Row<RelDone> relDone; u8* rjb; // (rjb: the relief being put in: its descriptors)
@@ -117,11 +96,11 @@ struct Stream {
 
   // ---- answers
   Answer* open(int key) {
-    Answer* A = (Answer*)halloc(sizeof(Answer)); memset(A, 0, sizeof *A); A->key = key; A->refs = 1; int n = m_cityBuf(id, key, 0, 0, 0, 0); A->D = (double*)halloc((u32)n + 8); m_cityBuf(id, key, 0, 0, (u32)n, A->D);
-    n = m_cityBuf(id, key, 1, 0, 0, 0); A->nMore = n / 8; A->more = (double*)halloc((u32)n + 8); m_cityBuf(id, key, 1, 0, (u32)n, A->more); return A;
+    Answer* A = (Answer*)halloc(sizeof(Answer)); memset(A, 0, sizeof *A); A->key = key; A->refs = 1; int n = crew::size(key, 0); A->D = (double*)halloc((u32)n + 8); crew::read(key, 0, 0, (u32)n, A->D);
+    n = crew::size(key, 1); A->nMore = n / 8; A->more = (double*)halloc((u32)n + 8); crew::read(key, 1, 0, (u32)n, A->more); return A;
   }
-  void free(Answer* A) { if (!A || --A->refs) return; m_cityDrop(id, A->key); hfree(A->D); hfree(A->more); hfree(A); }
-  void read(Answer* A, Ref r, void* to) { if (r.n) m_cityBuf(id, A->key, r.buf, (u32)r.at, r.bytes(), to); }
+  void free(Answer* A) { if (!A || --A->refs) return; crew::drop(A->key); hfree(A->D); hfree(A->more); hfree(A); }
+  void read(Answer* A, Ref r, void* to) { if (r.n) crew::read(A->key, r.buf, (u32)r.at, r.bytes(), to); }
   template <class T_> T_* load(Answer* A, Ref r) { T_* p = anew<T_>((u32)r.n + 1); read(A, r, p); return p; } // (in the arena)
   // its facade programs known here by the page's numbers
   void name(Answer* A, const double* fac) { const int n = many(fac) / 16; A->fac0 = (i32)A->more[0]; for (int k = 0; k < 256; k++) A->map[k] = (u8)k; if (!n) return; for (int k = 0; k < n; k++) { const int was = NCELL_ + A->fac0 + k, is = vil::facade(fac + 2 + k * 16); if (is != was && was < 256) { A->map[was] = (u8)is; A->mapped = true; } } }
@@ -228,9 +207,9 @@ struct Stream {
   }
   void cutCount(const double* a) { if ((int)*a == T_OBJN) for (int k = 0; k < 19; k++) cutN[k] += a[2 + k]; }
   // its boxes into the solids, all at once: their numbers
-  i32* solid(int tl) {
-    const Ref o = ref(arr.f[J_OPS]); double h[2] = {0, 0}; if (o.n > 1) m_cityBuf(id, arr.A->key, o.buf, (u32)o.at, 16, h); const int nm = many(arr.f[J_MASKS]), ns = many(arr.f[J_TILES]); i32 *E = azero<i32>((u32)h[1] + 1), *I = anew<i32>((u32)(nm + ns) + 1), n[5] = {o.buf, o.at, o.n, nm, ns};
-    for (int k = 0; k < nm; k++) I[k] = (i32)arr.f[J_MASKS][2 + k]; for (int k = 0; k < ns; k++) I[nm + k] = (i32)arr.f[J_TILES][2 + k]; if (h[1]) m_citySolids(id, arr.A->key, arr.tape, tl, n, I, I + nm, E); return E;
+  const i32* solid(int tl) {
+    const Ref o = ref(arr.f[J_OPS]); double h[2] = {0, 0}; if (o.n > 1) crew::read(arr.A->key, o.buf, (u32)o.at, 16, h); const int nm = many(arr.f[J_MASKS]), ns = many(arr.f[J_TILES]); i32* I = anew<i32>((u32)(nm + ns) + 1);
+    for (int k = 0; k < nm; k++) I[k] = (i32)arr.f[J_MASKS][2 + k]; for (int k = 0; k < ns; k++) I[nm + k] = (i32)arr.f[J_TILES][2 + k]; return h[1] ? solidsIn(*this, arr.A->key, arr.tape, tl, o.buf, o.at, o.n, I, nm, I + nm, ns) : azero<i32>(1);
   }
   void begin(Job& j, Answer* A, bool here_) {
     Arrival& a = arr; a.on = true; a.here = here_; a.kind = j.kind; a.id = j.id; a.st = 0; a.A = A; a.tape = ++tapes; a.first = true; a.late.n = a.cell.n = a.mass.n = 0; a.P = 0; a.rd = 0; a.nRd = 0; fields(A->D, a.f); if (j.kind == ::JOB_LOW) { Tile& t_ = t[j.id]; t_.coming = 1; t_.low = 0; DRAW(near.T.p[t_.li].in = 1); }
@@ -299,7 +278,7 @@ struct Stream {
   }
   void drop(int k) {
     Tile& t_ = t[k]; if (arr.on && arr.kind == ::JOB_LOW && arr.id == k) { while (!stepIn()); finish(); } for (int e = jobs.n; e--;) if (jobs.p[e].kind == ::JOB_LOW && jobs.p[e].id == k) giveUp(e); if (!t_.low) { DRAW(near.T.p[t_.li].in = 0); return; }
-    for (int e = 0; e < t_.mass.n; e++) massOff(t_.mass.p[e]); for (int e = 0; e < t_.rel.n; e++) relForget(t_.rel.p[e]); for (int e = 0; e < t_.roof.n; e++) rowOff(t_.roof.p[e]); t_.mass.n = t_.rel.n = t_.roof.n = 0; tapeOff(t_.tape); t_.low = 0; t_.tris = 0; DRAW(near.T.p[t_.li].in = 0); if (t_.hz >= 0 && c->far) { AtHome h; hzLow(c->far, t_.hz, 0); } m_cityUnbox(id, k);
+    for (int e = 0; e < t_.mass.n; e++) massOff(t_.mass.p[e]); for (int e = 0; e < t_.rel.n; e++) relForget(t_.rel.p[e]); for (int e = 0; e < t_.roof.n; e++) rowOff(t_.roof.p[e]); t_.mass.n = t_.rel.n = t_.roof.n = 0; tapeOff(t_.tape); t_.low = 0; t_.tris = 0; DRAW(near.T.p[t_.li].in = 0); if (t_.hz >= 0 && c->far) { AtHome h; hzLow(c->far, t_.hz, 0); } unbox(*this, k);
   }
 
   // ---- far copies: a group's own, into the room after its vertices; its far list written over with one of them
@@ -332,7 +311,7 @@ struct Stream {
   }
   // are they all here? (those that aren't are asked for)
   bool linesIn(int k) { Tile& t_ = t[k]; if (t_.all & 1) return true; return stripsIn(t_); }
-  bool stripsIn(Tile& t_) { boxOf(t_); bool ok = true; for (int k = 0; k < t_.near.n; k++) { Strip& s = strip[t_.near.p[k]]; if (!s.state) { s.state = 1; m_cityChunk(id, t_.near.p[k]); } ok = ok && s.state == 2; } return ok; }
+  bool stripsIn(Tile& t_) { boxOf(t_); bool ok = true; for (int k = 0; k < t_.near.n; k++) { Strip& s = strip[t_.near.p[k]]; if (!s.state) { s.state = 1; stripAsk(*this, t_.near.p[k]); } ok = ok && s.state == 2; } return ok; }
   template <class T_> static T_ rd_(const u8* p, u32 at, int k) { T_ v; memcpy(&v, p + at + (u32)k * sizeof(T_), sizeof(T_)); return v; }
   // a chunk's file (src/layout/format.js encodeLayout; at: where its columns start; its runs, their points, their stations; its corner). None: nothing there
   void chunkIn(int k, const u8* b, int at, int runs, int sp, int stn, double X0, double Z0) {
@@ -341,7 +320,7 @@ struct Stream {
       const u8* K = b + rk + i * 8; const int n = rd_<u16>(b, rn, i), fl_ = K[1]; bx += rd_<i32>(b, r0, i * 3); bz += rd_<i32>(b, r0, i * 3 + 1); by += rd_<i32>(b, r0, i * 3 + 2); const bool deck = fl_ & 16, skip = (fl_ & 1) || K[0] == 4 || (!deck && (fl_ & 96)); const double hw = K[2] / 10.0, pave = K[3] / 10.0, w_ = hw + (pave ? pave : K[0] == 0 ? 1.5 : K[0] == 1 ? 1 : 0.6); int x = bx, z = bz, y = by;
       for (int s = 1; s < n; s++, d++) {
         const int x1 = x + rd_<i16>(b, rd, d * 2), z1 = z + rd_<i16>(b, rd, d * 2 + 1), m = (int)hi(1, __builtin_ceil(hyp2(x1 - x, z1 - z) / 100 / 24)); double h = y / 100.0; for (int q_ = 0; q_ < m; q_++) { y += rd_<i16>(b, rh, e++); h += y / 100.0; }
-        const double A[4] = {X0 + x / 100.0, Z0 + z / 100.0, X0 + x1 / 100.0, Z0 + z1 / 100.0}; x = x1; z = z1; if (skip || (deck && h / (m + 1) - m_cityRaw(id, (A[0] + A[2]) / 2, (A[1] + A[3]) / 2) > DECK_LOW)) continue; Line L = {{A[0], A[1], A[2], A[3]}, w_, {}}; keyOf(L); if (seen.had(L.k)) continue; c_.s.push(L);
+        const double A[4] = {X0 + x / 100.0, Z0 + z / 100.0, X0 + x1 / 100.0, Z0 + z1 / 100.0}; x = x1; z = z1; if (skip || (deck && h / (m + 1) - rawAt(*this, (A[0] + A[2]) / 2, (A[1] + A[3]) / 2) > DECK_LOW)) continue; Line L = {{A[0], A[1], A[2], A[3]}, w_, {}}; keyOf(L); if (seen.had(L.k)) continue; c_.s.push(L);
       }
     }
   }
@@ -379,7 +358,7 @@ struct Stream {
   void release(int on, int n) { if (on == HERE) own.done(n); else { AtHome h; Q->done(n); } }
   void city(int on) { // (its first: the city itself, and the facade programs so far)
     Worker& W = w[on]; if (W.open) return; W.open = true; if (!W.have) W.have = (u8*)halloc((u32)nt + 8); memset(W.have, 0, (u32)nt); Vec<double> F; W.fac = programs(0, F); const double a[15] = {x0, z0, tile, q, water, hole[0], hole[1], T->minA, (double)T->relLv, (double)T->units, (double)T->hatch, T->tanks, (double)T->stair, (double)(lean & 1), (double)(lean >> 1 & 1)}; Vec<i32> L; for (int k = 0; k < nt; k++) { const i32 e[5] = {t[k].i, t[k].j, t[k].off, t[k].nTall, t[k].nLow}; memcpy(L.add(5), e, 20); }
-    Bytes b; b.add(nyc::HUE_AT, 39); b.add(nyc::HUE, 165); b.add(nyc::TURNS, 52); b.add(a, 15); b.add(L.p, L.n); b.add(dens, nDens * 3); b.add(mast, nMast * 4); b.add(pad, nPad * 2); b.add(F.p, F.n); b.make(); m_cityJob(id, 0, on == HERE ? -1 : on, ::JOB_CITY, b.at, b.len, 0, 0); b.free();
+    Bytes b; b.add(nyc::HUE_AT, 39); b.add(nyc::HUE, 165); b.add(nyc::TURNS, 52); b.add(a, 15); b.add(L.p, L.n); b.add(dens, nDens * 3); b.add(mast, nMast * 4); b.add(pad, nPad * 2); b.add(F.p, F.n); b.make(); carry(*this, 0, on == HERE ? -1 : on, ::JOB_CITY, b.at, b.len, 0, 0); b.free();
   }
   int programs(int from, Vec<double>& o) { vil::firstOnes(); const int n = vil::facN; if (n > from) memcpy(o.add((n - from) * 16), vil::facO[from], (u32)(n - from) * 128); return n; }
   void records(int a0, int a1, int b0, int b1, u8* have, Vec<i32>& R, int& words, int& bytes) { // (those of the tiles in a square that a worker hasn't had, in the square's order)
@@ -387,7 +366,7 @@ struct Stream {
   }
   // a low tile's bytes, or a tall group's
   void bytesOf(int kind, int k, int on, Bytes& b) {
-    Worker& W = w[on]; const bool tall_ = kind == ::JOB_TALL; Vec<i32> R; Vec<double> F, recs_, tapes_; int words = 0, bytes = 0, segs = 0; const double* seg = 0; double D[11] = {}; i32 I[5] = {tall_ ? 0 : k, tall_ ? 0 : t[k].lowOff, 0, 0, 0}; const int s = m_citySite(id, D + 3); I[2] = s >> 1 & 1; I[3] = s & 1; W.fac = programs(W.fac, F);
+    Worker& W = w[on]; const bool tall_ = kind == ::JOB_TALL; Vec<i32> R; Vec<double> F, recs_, tapes_; int words = 0, bytes = 0, segs = 0; const double* seg = 0; double D[11] = {}; i32 I[5] = {tall_ ? 0 : k, tall_ ? 0 : t[k].lowOff, 0, 0, 0}; const int s = siteOf(*this, D + 3); I[2] = s >> 1 & 1; I[3] = s & 1; W.fac = programs(W.fac, F);
     if (!tall_ && !(t[k].all & 1)) { segs = linesOf(k); seg = t[k].line; D[0] = setS; I[4] = 1; }
     if (tall_) {
       const Group& g = G[k]; bool fitted = true; for (int r = 0; r < g.n; r++) fitted = fitted && (t[recs.p[g.r0 + r].tile].all & 2); const int by = fitted ? 0 : 1; records(g.gi * 2 - by, g.gi * 2 + 1 + by, g.gj * 2 - by, g.gj * 2 + 1 + by, W.have, R, words, bytes); D[1] = x0 + (g.gi + 0.5) * 2 * tile; D[2] = z0 + (g.gj + 0.5) * 2 * tile;
@@ -395,25 +374,26 @@ struct Stream {
     } else if (I[4]) { Tile& t_ = t[k]; boxOf(t_); records((int)fl((t_.box[0] - x0) / tile), (int)fl((t_.box[2] - x0) / tile), (int)fl((t_.box[1] - z0) / tile), (int)fl((t_.box[3] - z0) / tile), W.have, R, words, bytes); } else records(t[k].i, t[k].i, t[k].j, t[k].j, W.have, R, words, bytes);
     b.add(I, 5); b.add(D, 11); b.add(R.p, R.n); b.add((const u16*)0, words); b.add((const u8*)0, bytes); b.add(F.p, F.n); b.add(seg, segs * 10); b.add(recs_.p, recs_.n); b.add(tapes_.p, tapes_.n); b.make(); for (int e = 0; e < R.n; e += 5) { const Tile& u = t[R[e]]; if (const u16* U = wordsIn(u.off, u.end)) memcpy((u16*)(b.at + b.o[3]) + R[e + 1], U, (u32)(u.end - u.off) * 2); else memset((u16*)(b.at + b.o[3]) + R[e + 1], 0, (u32)(u.end - u.off) * 2); if (R[e + 4]) fitIn(R[e], b.at + b.o[4] + R[e + 3]); }
   }
-  void sent(int kind, int k, int on, int n, Bytes& b, const Ext* x, int nx) { Job j = {n, kind, k, on, on == HERE ? --hereKey : n, 0, SENT, false, 0}; jobs.push(j); if (on == HERE) hereAt = now; const int end_ = m_cityJob(id, j.key, on == HERE ? -1 : on, kind, b.at, b.len, x, nx); b.free(); if (on == HERE) { Job& e = jobs.p[jobs.n - 1]; e.end = end_; e.state = SEEN_NEXT; } }
+  void sent(int kind, int k, int on, int n, Bytes& b, const Sent* x, int nx) { const bool in = on == HERE, keep = !in && (kind == ::JOB_LOW || kind == ::JOB_TALL); Job j = {n, kind, k, on, in ? crew::here() : n, 0, SENT, false, 0, keep ? b.at : 0, b.len, 0}; jobs.push(j); if (in) hereAt = now; const int end_ = carry(*this, j.key, in ? -1 : on, kind, b.at, b.len, x, nx); if (!keep) b.free(); if (!in) return; Job& e = jobs.p[jobs.n - 1]; e.end = end_; e.state = SEEN_NEXT; if (end_ > ::JOB_ASKS) { jobs.n--; release(on, n); crew::drop(j.key); if (kind == ::JOB_FAR) farOut.n = 0; else if (kind == ::JOB_RELIEF) rj.j.n = 0; } }
   bool build(int kind, int k, int most) { int on; const int n = claim(kind, most, on); if (!n) return false; areset(); city(on); Bytes b; bytesOf(kind, k, on, b); if (kind == ::JOB_LOW) t[k].queued = 1; sent(kind, k, on, n, b, 0, 0); return true; }
-  // one made here and now: its answer (the page stops at one that can't be made)
-  Answer* made(int kind, int k) { areset(); hereAt = now; city(HERE); Bytes b; bytesOf(kind, k, HERE, b); const int key = --hereKey; m_cityJob(id, key, -1, kind, b.at, b.len, 0, 0); b.free(); Answer* A = open(key); areset(); name(A, fac_(A)); return A; }
+  // one made here and now: its answer (0: it can't be made: why)
+  Answer* made(int kind, int k) { areset(); hereAt = now; city(HERE); Bytes b; bytesOf(kind, k, HERE, b); const int key = crew::here(), end_ = carry(*this, key, -1, kind, b.at, b.len, 0, 0); b.free(); if (end_ != ::JOB_DONE) { crew::drop(key); return 0; } Answer* A = open(key); areset(); name(A, fac_(A)); return A; }
   static const double* fac_(Answer* A) { const double* f[17]; fields(A->D, f); return f[J_FAC]; }
-  void now_(int kind, int k) { Job j = {0, kind, k, HERE, 0, 0, BACK, true, 0}; Answer* A = made(kind, k); begin(j, A, true); while (!stepIn()); finish(); }
+  void now_(int kind, int k) { Job j = {0, kind, k, HERE, 0, 0, BACK, true, 0, 0, 0, 0}; Answer* A = made(kind, k); if (!A) { torn = true; return; } begin(j, A, true); while (!stepIn()); finish(); }
   // an answer: its worker is free; its facade programs get their numbers once those of all asked for before it have
-  void seen(int k) { Job& j = jobs.p[k]; j.state = BACK; release(j.on, j.n); count[N_SEEN]++; if (j.kind == ::JOB_LOW) tallTurn = farTurn = true; else if (j.kind == ::JOB_TALL) { tallTurn = false; farTurn = true; } names(); }
+  void seen(int k) { Job& j = jobs.p[k]; j.state = BACK; answered(j); release(j.on, j.n); count[N_SEEN]++; if (j.kind == ::JOB_LOW) tallTurn = farTurn = true; else if (j.kind == ::JOB_TALL) { tallTurn = false; farTurn = true; } names(); }
   void names() { for (int k = 0; k < jobs.n; k++) { Job& j = jobs.p[k]; if (j.kind != ::JOB_LOW && j.kind != ::JOB_TALL) continue; if (j.state != BACK) return; if (j.named) continue; j.named = true; if (j.end != ::JOB_DONE) continue; areset(); j.A = open(j.key); name(j.A, fac_(j.A)); } }
+  static void answered(Job& j) { hfree(j.b); j.b = 0; if (j.asked) { hfree(j.asked[0].p); hfree(j.asked[1].p); hfree(j.asked); j.asked = 0; } } // (it isn't sent again)
   void back(int n, int e, double t_) { // (from a worker)
-    now = t_; int k = 0; while (k < jobs.n && (jobs.p[k].on == HERE || jobs.p[k].n != n)) k++; if (k == jobs.n) { m_cityDrop(id, n); return; } jobs.p[k].end = e; if (e == ::JOB_BAD) { stop(true); return; } if (e == ::JOB_CANT) { const Job j = jobs.p[k]; jobs.cut(k); release(j.on, n); m_cityDrop(id, n); names(); return; } /* (a stored file that isn't this game's: the page has said which; it stays unbuilt) */ seen(k); if (!inline_ && !going(::JOB_TALL) && tallQ.n && tallMine() && !yields(::JOB_TALL)) tallNext(); // (the next tall group's sent at once, not a frame later)
+    now = t_; int k = 0; while (k < jobs.n && (jobs.p[k].on == HERE || jobs.p[k].n != n)) k++; if (k == jobs.n) { crew::drop(n); return; } jobs.p[k].end = e; if (e == ::JOB_BAD) { stop(true); return; } if (e == ::JOB_CANT) { Job j = jobs.p[k]; jobs.cut(k); answered(j); release(j.on, n); crew::drop(n); names(); return; } /* (a stored file that isn't this game's, said which: it stays unbuilt) */ seen(k); if (!inline_ && !going(::JOB_TALL) && tallQ.n && tallMine() && !yields(::JOB_TALL)) tallNext(); // (the next tall group's sent at once, not a frame later)
   }
   void giveUp(int k) {
-    const Job j = jobs.p[k]; jobs.cut(k); if (j.state != BACK) release(j.on, j.n); if (j.A) free(j.A); else if (j.state != SENT) m_cityDrop(id, j.key);
+    Job j = jobs.p[k]; jobs.cut(k); answered(j); if (j.state != BACK) release(j.on, j.n); if (j.A) free(j.A); else if (j.state != SENT) crew::drop(j.key);
     if (j.kind == ::JOB_LOW) t[j.id].queued = 0; else if (j.kind == ::JOB_TALL) { tallQ.push(0); memmove(tallQ.p + 1, tallQ.p, (u32)(tallQ.n - 1) * 4); tallQ.p[0] = j.id; } else if (j.kind == ::JOB_FAR) { Row<Far*> L; for (int e = 0; e < farOut.n; e++) L.push(farOut.p[e]); for (int e = 0; e < farQ.n; e++) L.push(farQ.p[e]); hfree(farQ.p); farQ = L; farOut.n = 0; } else if (j.kind == ::JOB_RELIEF) { for (int e = 0; e < rj.j.n; e += 2) DRAW(near.back(rj.j.p[e], rj.j.p[e + 1], 0)); rj.j.n = 0; hfree(rj.b); rj.b = 0; }
   }
   // the workers no longer asked (dead: ever), what they hadn't answered to be asked for again
-  void stop(bool dead_) { for (int k = jobs.n; k--;) if (jobs.p[k].state != BACK) giveUp(k); for (int k = 0; k < HERE; k++) w[k].open = false; if (gen) { AtHome h; Q->end(gen); gen = 0; } if (dead_) dead = true; begun = false; }
-  void mode() { const bool in = step || dead || !Q; if (begun && in == inline_) return; if (begun) stop(false); inline_ = in; begun = true; if (!in) { AtHome h; gen = Q->begin(); } else if (!ownGen) { own.open(1); ownGen = own.begin(); } }
+  void stop(bool dead_) { for (int k = jobs.n; k--;) if (jobs.p[k].state != BACK) giveUp(k); for (int k = 0; k < HERE; k++) w[k].open = false; if (gen) { crew::leave(gen); AtHome h; Q->end(gen); gen = 0; } if (dead_) dead = true; begun = false; }
+  void mode() { const bool in = step || dead || !Q; if (begun && in == inline_) return; if (begun) stop(false); inline_ = in; begun = true; if (!in) { { AtHome h; gen = Q->begin(); } crew::join(gen, this, told, at); } else if (!ownGen) { own.open(1); ownGen = own.begin(); } }
 
   // ---- what is asked for next
   bool yields(int kind) const { return !inline_ && Q->nW == 1 && kind != ::JOB_FAR && farTurn && !going(::JOB_FAR) && farQ.n && farQ.p[0]->key < SOON; } // (one worker for all: the far copies drawn now have their turn)
@@ -429,15 +409,15 @@ struct Stream {
   bool inView(double t_) { if (inline_ || !tallQ.n) return false; if (t_ - viewAt >= 200) { viewAt = t_; view = false; for (int k = 0; k < tallQ.n && !view; k++) view = rankOf(tallQ.p[k]) < TALL_VIEW; } return view; }
   void lowNext() {
     int m = 0; for (int k = 0; k < queue.n; k++) { const Tile& t_ = t[queue.p[k]]; if (!t_.low && !t_.coming) queue.p[m++] = queue.p[k]; } queue.n = m; lowCan = false; if (!m) return; areset(); double* B = anew<double>((u32)m * 4); u8* in = azero<u8>((u32)m); int n = 0; i32* of = anew<i32>((u32)m); const double h = tile / 2 + 40;
-    for (int k = 0; k < m; k++) { const Tile& t_ = t[queue.p[k]]; if (t_.queued) { lowCan = true; continue; } double* o = B + n * 4; o[0] = t_.cx - h; o[1] = t_.cz - h; o[2] = t_.cx + h; o[3] = t_.cz + h; of[n++] = queue.p[k]; } if (n) m_cityGround(id, B, n, NEED, in); i32* go = anew<i32>((u32)n + 1); int ng = 0; const int most = (int)hi(1, lanes() - 2); int room = most - going(::JOB_LOW);
+    for (int k = 0; k < m; k++) { const Tile& t_ = t[queue.p[k]]; if (t_.queued) { lowCan = true; continue; } double* o = B + n * 4; o[0] = t_.cx - h; o[1] = t_.cz - h; o[2] = t_.cx + h; o[3] = t_.cz + h; of[n++] = queue.p[k]; } if (n) groundIn(B, n, NEED, in); i32* go = anew<i32>((u32)n + 1); int ng = 0; const int most = (int)hi(1, lanes() - 2); int room = most - going(::JOB_LOW);
     for (int k = 0; k < n && (!lowCan || ng < room); k++) if (in[k] && linesIn(of[k])) { lowCan = true; go[ng++] = of[k]; } if (lanes() == 1 && (going(::JOB_TALL) || (tallQ.n && tallTurn))) return; if (yields(::JOB_LOW)) return; i32 L[8]; if (ng > 8) ng = 8; memcpy(L, go, (u32)ng * 4); for (int k = 0; k < ng && k < room; k++) if (!build(::JOB_LOW, L[k], most)) break; // (in the workers but two, one of them at least: one is the layout's, one a tall group's)
   }
   void farPlan() { for (int k = 0; k < farQ.n; k++) { Far& F = *farQ.p[k]; const double d = hyp2(F.gx - cam[0], F.gz - cam[2]) - tile * 2 * 0.7, l = T->levelD[2]; F.key = d <= l ? SOON + l - d : d; } areset(); msort(farQ.p, farQ.n, [](Far* a, Far* b) { return a->key < b->key; }); farMoved = farNew = false; } // (those that would be drawn now first, nearest first; then those nearest where they would be)
   bool farSend(int most, bool soon) {
-    int on; const int n = claim(::JOB_FAR, 1, on); if (!n) return false; areset(); city(on); farTurn = false; Worker& W = w[on]; Vec<double> P, base, C; W.fac = programs(W.fac, P); Vec<i32> g, j, R; Vec<Ext> X; int m = 0; double bytes = 0;
+    int on; const int n = claim(::JOB_FAR, 1, on); if (!n) return false; areset(); city(on); farTurn = false; Worker& W = w[on]; Vec<double> P, base, C; W.fac = programs(W.fac, P); Vec<i32> g, j, R; Vec<Sent> X; int m = 0; double bytes = 0;
     while (farQ.n && m < most) {
       Far* F = farQ.p[0]; Pack& K = *F->P; if (soon && !(F->key < SOON)) break; const double b = K.n * FNP_ * 4.0 + K.rings.bytes() + K.pts.bytes() + K.str.bytes() + K.edges.bytes() + K.n * 8.0 + K.I.bytes(); if (j.n && bytes + b > FAR_SEND) break; bytes += b; farQ.cut(0); farOut.push(F);
-      const i32 G_[3] = {farOut.n, 1, BYTES[K.I.type]}, J_[6] = {farOut.n - 1, -1, F->room, 0, R.n, F->nr}; memcpy(g.add(3), G_, 12); base.push(F->base); memcpy(j.add(6), J_, 24); C.push(F->cx); C.push(F->cz); memcpy(R.add(F->nr), F->recs, (u32)F->nr * 4); m += F->nr; X.push({0, 0, (i32)(uptr)K.prm, K.n * FNP_ * 4}); const Ref r[5] = {K.rings, K.pts, K.str, K.edges, K.I}; for (const Ref& e : r) X.push({K.A->key, e.buf, e.at, (i32)e.bytes()});
+      const i32 G_[3] = {farOut.n, 1, BYTES[K.I.type]}, J_[6] = {farOut.n - 1, -1, F->room, 0, R.n, F->nr}; memcpy(g.add(3), G_, 12); base.push(F->base); memcpy(j.add(6), J_, 24); C.push(F->cx); C.push(F->cz); memcpy(R.add(F->nr), F->recs, (u32)F->nr * 4); m += F->nr; X.push({(uptr)K.prm, (uptr)(K.n * FNP_ * 4), 0, 0}); const Ref r[5] = {K.rings, K.pts, K.str, K.edges, K.I}; for (const Ref& e : r) X.push({(uptr)e.at, (uptr)e.bytes(), K.A->key, e.buf});
     }
     if (!j.n) { release(on, n); return false; } Bytes b; b.add(g.p, g.n); b.add(base.p, base.n); b.add(j.p, j.n); b.add(C.p, C.n); b.add(R.p, R.n); b.add(P.p, P.n); b.make(); count[N_BUILT] += m; count[N_BATCHES]++; sent(::JOB_FAR, 0, on, n, b, X.p, X.n); return true;
   }
@@ -458,12 +438,12 @@ struct Stream {
   // ---- a frame. a: the camera, where it looks on the ground (0, 0: nobody knows), the time, how long this may take (ms), under the test stepper, the far city shown
   int frame(const double* a) {
     memcpy(cam, a, 24); look[0] = a[3]; look[1] = a[4]; turned = a[3] || a[4]; asking = true; now = a[5]; end = p_clock() + a[6]; step = a[7] != 0; const auto till = [&] { return step ? INF : hi(p_clock() + 0.5, end); }; const auto some_ = [&](double most) { return step ? INF : lo(p_clock() + most, till()); };
-    if (w[HERE].open && !going(::JOB_TALL) && now - hereAt > HERE_IDLE) { w[HERE].open = false; m_cityIdle(id); } mode(); for (int k = 0; k < jobs.n; k++) if (jobs.p[k].state == SEEN_NEXT) seen(k);
+    if (w[HERE].open && !going(::JOB_TALL) && now - hereAt > HERE_IDLE) { w[HERE].open = false; crew::idle(id); } mode(); for (int k = 0; k < jobs.n; k++) if (jobs.p[k].state == SEEN_NEXT) seen(k);
     if (DRAW(step(cam[0], cam[1], cam[2], FAR_D, 1)) & 2) { farMoved = true; Row<i32> O = {}, W = {}; for (int k = 0; k < c->near.outs.n; k++) O.push(c->near.outs.p[k]); for (int k = 0; k < c->near.wants.n; k++) W.push(c->near.wants.p[k]); for (int k = 0; k < O.n; k++) drop(byLow(O.p[k])); queue.n = 0; for (int k = 0; k < W.n; k++) queue.push(byLow(W.p[k])); hfree(O.p); hfree(W.p); }
     if (T->nRel) { const double t0 = p_clock(); Row<i32> O = {}; for (int k = 0; k < c->near.drops.n; k++) O.push(c->near.drops.p[k]); for (int k = 0; k < O.n; k++) if (rel.p[O.p[k]].used) relDrop(O.p[k]); hfree(O.p); others(); if (relDone.n) relDrain(some_(2), step); relSend(); count[N_REL_MS] += p_clock() - t0; } if (c->far && a[8]) horizon(some_(1.5));
     if (tallQ.n && !going(::JOB_TALL) && tallMine() && !yields(::JOB_TALL)) tallNext(); { const double t0 = p_clock(); arrive(till(), step ? 8 : 0x7fffffff); const double ms = p_clock() - t0; count[N_TALL_MS] += ms; count[N_TALL_MOST] = hi(count[N_TALL_MOST], ms); }
     lowNext(); others(); if (!queue.n || !inline_) { farDrain(till(), step ? 4 : 0x7fffffff); if (farMoved || farNew) farPlan(); const bool busy = going(::JOB_TALL) || tallQ.n || queue.n; if (farQ.n && !going(::JOB_FAR) && (inline_ ? !going(::JOB_TALL) && !tallQ.n : !busy || farQ.p[0]->key < SOON)) farSend(busy ? FAR_NOW : FAR_BATCH, busy && !inline_); }
-    return (busy_() ? 1 : 0) | (ready() ? 2 : 0) | (queue.n ? 0 : 4) | (padsOut.n ? 8 : 0);
+    return (busy_() ? 1 : 0) | (ready() ? 2 : 0) | (queue.n ? 0 : 4) | (padsOut.n ? 8 : 0) | (broken || (why[0] && !said) ? 16 : 0);
   }
   bool busy_() const { return tallQ.n || jobs.n || arr.on || queue.n || farQ.n || farDone.n; }
   bool ready() const { return !(arr.on && arr.kind == ::JOB_LOW) && !queue.n; }
@@ -484,7 +464,7 @@ struct Stream {
     }
     nDens = dn.n / 3; dens = (i32*)halloc((u32)dn.n * 4 + 4); memcpy(dens, dn.p, (u32)dn.n * 4); const double hs = tile; // (half a group)
     for (int g = 0; g < nGroup; g++) { msort(L[g].p, L[g].n, [](const Rec& a, const Rec& b) { return a.top > b.top; }); G[g].r0 = recs.n; G[g].n = L[g].n; for (int k = 0; k < L[g].n; k++) recs.push(L[g].p[k]); hfree(L[g].p); const double x = x0 + (G[g].gi + 0.5) * 2 * tile, z = z0 + (G[g].gj + 0.5) * 2 * tile; double d = started ? INF : 0; if (started) for (int k = 0; k < nSites; k++) { const double a = sites[k * 2], b = sites[k * 2 + 1]; d = lo(d, k ? hyp2(hi(0, ab(x - a) - hs), hi(0, ab(z - b) - hs)) - TALL_SITE : hyp2(x - a, z - b) - TALL_NOW); } G[g].key = d; } hfree(L);
-    i32* o = (i32*)halloc((u32)nGroup * 4 + 4); for (int g = 0; g < nGroup; g++) o[g] = g; const Group* G_ = G; msort(o, nGroup, [G_](int a, int b) { return G_[a].key < G_[b].key; }); Row<i32> wait = {}; for (int k = 0; k < nGroup; k++) if (G[o[k]].key > 0) wait.push(o[k]); else now_(::JOB_TALL, o[k]); hfree(o); todoL = wait;
+    i32* o = (i32*)halloc((u32)nGroup * 4 + 4); for (int g = 0; g < nGroup; g++) o[g] = g; const Group* G_ = G; msort(o, nGroup, [G_](int a, int b) { return G_[a].key < G_[b].key; }); Row<i32> wait = {}; for (int k = 0; k < nGroup; k++) if (G[o[k]].key > 0) wait.push(o[k]); else now_(::JOB_TALL, o[k]); hfree(o); todoL = wait; if (torn) return -1;
     int n = 0; for (int k = 0; k < nt; k++) if (t[k].nLow) n++; lowOf = (i32*)halloc((u32)n * 4 + 4); for (int k = 0; k < nt; k++) if (t[k].nLow) { AtHome h; t[k].li = twTile(&c->near, t[k].cx, t[k].cz); lowOf[t[k].li] = k; }
     return todoL.n;
   }
@@ -499,14 +479,11 @@ static void feeder(void* s) { ((Stream*)s)->feed(); }
 EX(csOpen) int csOpen(Stream* S, const double* sites, int n, int started) { return S->open(sites, n, started); }
 EX(csLanes) void csLanes(Stream* S, queue::JobQueue* Q) { S->Q = Q; } // (the workers' queue, before csOpen; 0: none)
 EX(csLater) void csLater(Stream* S) { S->later(); }
-EX(csFrame) int csFrame(Stream* S, const double* a) { return S->frame(a); }
-EX(csBusy) int csBusy(Stream* S) { return S->busy_(); }
+EX(csFrame) int csFrame(Stream* S, const double* a) { const int r = S->frame(a); if (r & 4) finerStep(S->step ? INF : 1, S->step ? 2 : 0x7fffffff); return r; } // (the low tiles first; then a huge building's finer boxes, a millisecond a frame)
+EX(csBusy) int csBusy(Stream* S) { return S->busy_() || finerStep(0, 0); }
 EX(csReady) int csReady(Stream* S) { return S->ready(); }
-EX(csBack) void csBack(Stream* S, int n, int end, double now) { S->back(n, end, now); }
-EX(csGen) int csGen(Stream* S) { return S->gen; }
 EX(csStop) void csStop(Stream* S) { S->stop(true); }
 EX(csView) int csView(Stream* S, double now) { return S->inView(now); }
-EX(csChunk) void csChunk(Stream* S, int k, u8* b, int at, int runs, int sp, int st, double x0, double z0) { S->chunkIn(k, b, at, runs, sp, st, x0, z0); hfree(b); }
 EX(csLines) int csLines(Stream* S, int tile) { return S->linesOf(tile); }
 EX(csLinesAt) const double* csLinesAt(Stream* S, int tile) { return S->t[tile].line; }
 EX(csFlag) int csFlag(Stream* S, int tape, double w, int s, int n, int v) { return S->flag(tape, w, s, n, v); }

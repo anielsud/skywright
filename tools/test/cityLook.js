@@ -8,7 +8,7 @@ export function known(C) {
   const s = C.read(1), r = C.read(2), of = (L, n) => Array.from({ length: L.length / n }, (_, k) => [...L.slice(k * n, k * n + n)]), c = C.read(0);
   return { setbacks: { cut: s[0], dropped: s[1], through: s[2], ms: C.msTall }, footStats: C.footStats, roofStats: { ...Object.fromEntries(RS.map((k, i) => [k, r[i]])), cells: Object.fromEntries([...C.read(3)].map((n, k) => [k, n]).filter(([, n]) => n)), cols: new Set(C.read(9)) }, gf: { front: s[10], ground: s[11], parts: s[12], miss: of(C.read(6), 4) }, grounded: s[7], nested: s[8], kiosks: s[9], passages: of(C.read(7), 3), ovStats: { used: s[13], miss: s[14], left: s[15] }, made: { box: c[24], tank: c[25] } };
 }
-// every tile's building lines in (its irregular buildings' boxes are worked out against them: src/realCity.js lazyBoxes)
+// every tile's building lines in (its irregular buildings' boxes are worked out against them: kern/finer.h)
 export async function lined(C) { for (const k of C.tiles.values()) for (let n = 0; !C.linesOf(k); n++) { if (n > 5000) throw new Error(`the lines about tile ${k} never came`); await new Promise((f) => setTimeout(f, 1)); } }
 const made = new WeakMap(), own = (value) => ({ value, writable: true, configurable: true });
 export async function oldCity(W, composed = false) {
