@@ -271,8 +271,6 @@ EX(laNeed) int laNeed(Land* l, int skin, const float* b) { return l->need(skin, 
 }
 namespace game {
 // the far terrain (farland.h; src/gfx/layers/farfield.js)
-EX(faNew) FarLand* faNew() { FarLand* f = (FarLand*)halloc(sizeof(FarLand)); memset((void*)f, 0, sizeof *f); return f; }
-EX(faFree) void faFree(FarLand* f) { f->free(); hfree(f); }
 EX(faMerge) void faMerge(FarLand* f, int n, const float* pos, const void* nrm, const void* col, const void* cell, const u32* ix, int nix, const FarLand::Sector* s, double cx, double cz, double R) { const u32 b = (u32)n * 4; const Buf B[4] = {{pos, b * 3}, {nrm, b}, {col, b}, {cell, b}}; f->merge(n, B, ix, nix, s, cx, cz, R); }
 }
 namespace game {

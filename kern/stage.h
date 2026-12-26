@@ -83,8 +83,8 @@ struct Stage : Kit {
   Hold* hold(int layer, const int* f, int n) { Hold* h = (Hold*)halloc(sizeof(Hold)); h->layer = layer; h->n = n; for (int i = 0; i < n; i++) ask(h->f[i] = f[i]); return h; }
   int ready(const Hold& h) const { int r = 1; for (int i = 0; i < h.n; i++) { const int f = h.f[i], s = k[f].state; if (f >= PICTURES && PICT[f - PICTURES].late) continue; if (s == ASKED) r = 0; else if (s == NOT) return -1; } return r; }
   void letAll(Hold* h) { for (int i = 0; i < h->n; i++) let(h->f[i]); hfree(h); }
-  // a layer's struct told its materials, twins as they are drawn here
-  void wear(Kit& K, const Hold& h) const { for (int i = 0; i < h.n; i++) if (h.f[i] < PICTURES) K.mat[h.f[i] % mat::COUNT] = k[h.f[i]].id; }
+  // a layer's struct told its materials, twins as they are drawn here (one it takes both ways: the first asked for)
+  void wear(Kit& K, const Hold& h) const { for (int i = h.n - 1; i >= 0; i--) if (h.f[i] < PICTURES) K.mat[h.f[i] % mat::COUNT] = k[h.f[i]].id; }
 
   // ---- quality
   int twin(int m) const { return sh && outputs::TWINS[m] & 1 ? m + SHADOW_TWIN : pp && pp->bloom && outputs::TWINS[m] & 2 ? m + GLOW_TWIN : m; }

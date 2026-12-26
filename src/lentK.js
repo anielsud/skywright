@@ -39,3 +39,5 @@ export function guest(name, WASM, env, beside = null) {
   const X = new WebAssembly.Instance(M, { env: { ...env, more, memory: h.memory, __indirect_function_table: new WebAssembly.Table({ element: 'anyfunc', initial: table }), __memory_base: num(base), __table_base: num(0), __stack_pointer: num(stack + STACK, true) } }).exports;
   X.__wasm_apply_data_relocs?.(); const E = { ...X, memory: h.memory }; const g = { h, P }; GIVEN.set(E, g); left?.register(E, { h, P }, g); return E;
 }
+// the pieces of memory a guest has been given: its own fixed data's first, then its heap's (kern/mem.h; a suite counts what is in use there: tools/test/node/pagecore.mjs)
+export const piecesOf = (E) => GIVEN.get(E)?.P || [];

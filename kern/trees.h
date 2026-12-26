@@ -173,14 +173,12 @@ struct Trees : Kit {
   }
   void end_() { for (Row<Stand>* R : rows()) hfree(R->p); for (Clump& c : clump) hfree(c.subs.p); for (Patch& p : patch) { hfree(p.subs.p); hfree(p.nb.p); } hfree(cd.p); hfree(cs.p); hfree(cm.p); hfree(P); hfree(model); free(); hfree(this); }
 };
-// ---- what the page calls. n: variants, rich, detail, the atlas's gx, gy, oct, cell; P: the variants; m: the grass's meshes; l: no grass 0
-EX(foNew) Trees* foNew(Grove* g, Lawn* l, const i32* n, const Plant* P, const u32* m, double band) {
+// n: variants, rich, detail, the atlas's gx, gy, oct, cell; P: the variants; l: no grass 0
+static Trees* treesNew(Grove* g, Lawn* l, const i32* n, const Plant* P, double band) {
   Trees* t = fresh<Trees>(); t->g = g; t->l = l; t->nP = n[0]; t->rich = n[1]; t->detail = n[2]; t->gx = n[3]; t->gy = n[4]; t->oct = n[5]; t->cell = n[6]; t->w = t->gx * t->oct * t->cell; t->h = t->gy * t->oct * t->cell; t->band = (float)band; t->shade[2] = 1;
-  t->P = (Plant*)halloc(t->nP * sizeof(Plant)); memcpy(t->P, P, t->nP * sizeof(Plant)); t->model = (Many*)halloc(t->nP * 2 * sizeof(Many)); memset(t->model, 0, t->nP * 2 * sizeof(Many)); for (int k = 0; k < 3; k++) t->patch[k].mesh = m[k]; g->fresh(); if (l) for (Plot& c : l->P) if (c.on) l->drop(c); if (l) l->unsent(); return t;
+  t->P = (Plant*)halloc(t->nP * sizeof(Plant)); memcpy(t->P, P, t->nP * sizeof(Plant)); t->model = (Many*)halloc(t->nP * 2 * sizeof(Many)); memset(t->model, 0, t->nP * 2 * sizeof(Many)); g->fresh(); if (l) for (Plot& c : l->P) if (c.on) l->drop(c); if (l) l->unsent(); return t;
 }
-EX(foCover) void foCover(Trees* t, u32 material) { t->coverMat = material; }
+// ---- what the page calls: a picture has come; the ground's shadow lies elsewhere
 EX(foPic) void foPic(Trees* t, int k, u32 tex) { t->pic[k] = tex; t->dressed[k] = 1; }
 EX(foShade) void foShade(Trees* t, double x, double z, double span, double on) { const float v[4] = {(float)x, (float)z, (float)span, (float)on}; memcpy(t->shade, v, 16); t->dressed[PICS] = 1; }
-// O: the atlas is in, with the stones; how far the models reach, how many, tufts drawn
-EX(foFree) void foFree(Trees* t) { t->end_(); }
 }

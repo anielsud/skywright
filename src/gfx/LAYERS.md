@@ -189,8 +189,8 @@ registerLayer({
 ## A layer set up in C++ (`drawn`)
 
 What a layer needs before it can draw is asked for, kept and given back in C++ (`kern/stage.h`: the design is at its top), the same on the website
-and in the app. The sky, the clouds, the weather, the flare, the effects, the flash, the screen's passes, the soft shadow, the HUD and the landing
-lights are made there altogether; the other layers ask it for their materials (`ctx.material`). To set a layer up there:
+and in the app. The sky, the clouds, the weather, the flare, the effects, the flash, the screen's passes, the soft shadow, the HUD, the landing
+lights, the far land, the far canopy and the trees are made there altogether (the trees' photos and their baked shadow are still handed over by the page); the other layers ask it for their materials (`ctx.material`). To set a layer up there:
 
 1. its struct (a `Kit`, `kern/pen.h`) makes its own meshes, textures and instances in its first frame, and is a line of the frame (`kern/show.h`);
 2. `kern/setup.h`: a line in `PLANS`, what it takes at this quality in `takes`, how it is made in `layerNew`, what it allocated itself in `layerEnd`;

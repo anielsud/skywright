@@ -41,7 +41,7 @@ async function plantsCase() {
   const { PLACES, cover, pack, plantGlb, plantsOf, readPlant } = await import('../models/plants.mjs'), { coverForms, plantModel, plantsReady } = await import('../../src/plantModels.js'), { biome } = await import('../../src/floraBiome.js'), { LOCATIONS } = await import('../../src/world.js'); await plantsReady();
   const SIZE = { pos: 3, uv: 2, nor: 4, col: 4, wind: 4 }, out = [];
   const far = (g, form) => {
-    const a = pack(g), m = form.mesh(), b = { idx: m.indices, pos: m.buffers[0], uv: m.buffers[1], nor: m.buffers[2], col: m.buffers[3], wind: m.buffers[4] }; if (a.idx.length !== b.idx.length) return `${a.idx.length / 3} triangles / ${b.idx.length / 3}`;
+    const a = pack(g), b = form.arrays; if (a.idx.length !== b.idx.length) return `${a.idx.length / 3} triangles / ${b.idx.length / 3}`;
     for (const [k, z] of Object.entries(SIZE)) { if (a[k].constructor !== b[k].constructor) return `${k}: ${a[k].constructor.name} / ${b[k].constructor.name}`; const step = a[k] instanceof Float32Array ? 1.01 / 2048 : 1; for (let i = 0; i < a.idx.length; i++) for (let c = 0; c < z; c++) { const x = a[k][a.idx[i] * z + c], y = b[k][b.idx[i] * z + c]; if (!(Math.abs(x - y) <= step)) return `corner ${i}, ${k}: ${x} / ${y}`; } }
     return a.ball.map((x, i) => (Math.abs(x - form.ball[i]) < 2e-3 ? '' : `its size: ${a.ball} / ${form.ball}`)).find(Boolean) || '';
   };

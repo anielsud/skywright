@@ -100,8 +100,8 @@ const STAGES = new WeakMap(); export const stageOf = (gfx) => { const g = gfx.ra
 
 // ---- a layer set up and drawn in C++ (kern/setup.h): registered as any other (layers.js), its materials and pictures held from its making to its end, its struct one line of the frame's
 // (src/showK.js). of(ctx) -> what it is of: { E: the module whose it is, a: its addresses (setup.h layerNew), wx: the weather it reads }, null: none yet (asked again each frame), false: not on this flight. feed(ctx, v, frame):
-// its numbers for a frame -> to be seen; null: not a line of this frame at all. still(ctx, C) -> false: what it is of is another one now, it is made again
-export function drawn(id, { of, feed = (ctx) => ctx.on, made = null, still = null, ...def }) {
+// its numbers for a frame -> to be seen; null: not a line of this frame at all. a may be a function: what it puts in the module's arena lies there till the layer is made. over(ctx, C): it is gone. still(ctx, C) -> false: what it is of is another one now, it is made again
+export function drawn(id, { of, feed = (ctx) => ctx.on, made = null, still = null, over = null, ...def }) {
   registerLayer({
     id, views: ['flight'], ...def,
     async create(ctx) { ctx.C = null; if (of(ctx) === false) return; const S = (ctx.stage = stageOf(ctx.gfx)); if (!(ctx.hold = S.hold(id))) return; await ctx.hold.ready; ctx.held = true; make(ctx); },
@@ -109,13 +109,13 @@ export function drawn(id, { of, feed = (ctx) => ctx.on, made = null, still = nul
     dispose(ctx) { end(ctx); if (ctx.hold) ctx.stage.let(ctx.hold); ctx.hold = null; },
   });
   function end(ctx) {
-    const C = ctx.C, S = ctx.stage; if (!C) return; ctx.C = null; C.line.end(); C.E.layerEnd(C.E === S.E ? S.p : 0, ctx.hold.no, C.p); C.pen.p = 0; C.pen.send(); ctx.pen = null; if (C.E !== S.E) letGo(C.E);
+    const C = ctx.C, S = ctx.stage; if (!C) return; ctx.C = null; C.line.end(); C.E.layerEnd(C.E === S.E ? S.p : 0, ctx.hold.no, C.p); C.pen.p = 0; C.pen.send(); ctx.pen = null; over?.(ctx, C); if (C.E !== S.E) letGo(C.E);
     if (C.wx) { const p = C.wx.p; C.wx.let(); if (!--C.sky.n) S.sky.delete(p); }
   }
   function make(ctx) {
-    const o = of(ctx); if (!o) return false; const S = ctx.stage, { E, a = [], wx = null } = o; if (E !== S.E) keep(E); /* (its World may go first) */ E.areset(); const at = E.aalloc(a.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, at, a.length).set(a);
+    const o = of(ctx); if (!o) return false; const S = ctx.stage, { E, a = [], wx = null } = o; if (E !== S.E) keep(E); /* (its World may go first) */ E.areset(); const L = typeof a === 'function' ? a(E) : a, at = E.aalloc(L.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, at, L.length).set(L);
     const C = (ctx.C = { E, p: 0, wx, sky: null }); if (wx) { wx.hold(); C.sky = S.sky.get(wx.p); if (!C.sky) S.sky.set(wx.p, (C.sky = { n: 0, world: ctx.flight.world })); C.sky.n++; }
-    ctx.pen = C.pen = new Pen(ctx, E, (C.p = E.layerNew(S.p, ctx.hold.p, at) >>> 0), null); C.line = show().line(E.layerKind(ctx.hold.no), E, C.p, C.pen, ctx.def); made?.(ctx, C); return true;
+    ctx.pen = C.pen = new Pen(ctx, E, (C.p = E.layerNew(S.p, ctx.hold.p, at) >>> 0), null); C.pen.send(); C.line = show().line(E.layerKind(ctx.hold.no), E, C.p, C.pen, ctx.def); made?.(ctx, C); return true;
   }
 }
 // what the sky's, the clouds' and the weather's layers are of: the frame's air, their World's weather; more: what else

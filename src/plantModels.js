@@ -8,17 +8,11 @@ let FILE = null, coming = null;
 export const plantsReady = () => (coming ||= (async () => { FILE = await loadModels('plants'); })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
 plantsReady().catch((e) => console.warn(e));
 const file = () => { if (!FILE) throw new Error('assets/models/plants.bin.gz is not here yet (plantsReady)'); return FILE; };
-/* a form; mesh(): what gfx.createMesh is given (its arrays new each time: the renderer keeps its own copy) */
+/* a form; arrays: { n: corners, tris, idx, pos, uv, nor, col, wind, wide, box }, as they were stored (new each time: put in the renderer's memory, and let go) */
 class Form {
   constructor(d) { this.d = d; this.tris = d.tris; }
   get ball() { return this.d.ball; }
-  mesh() {
-    const { d } = this, F = file(), a = (k) => F.array(d[k]), b = d.box;
-    return { vertexCount: d.n, indexCount: d.tris * 3, indexType: 'u16', indices: a('idx'), buffers: [a('pos'), a('uv'), a('nor'), a('col'), a('wind')],
-      attributes: [{ slot: 'position', type: 'f32x3', buffer: 0, stride: 12 }, d.wide ? { slot: 'uv0', type: 'f32x2', buffer: 1, stride: 8 } : { slot: 'uv0', type: 'u16x2', normalized: true, buffer: 1, stride: 4 },
-        { slot: 'custom0', type: 'i8x4', normalized: true, buffer: 2, stride: 4 }, { slot: 'custom1', type: 'f16x4', buffer: 3, stride: 8 }, { slot: 'custom2', type: 'u8x4', normalized: true, buffer: 4, stride: 4 }],
-      aabb: { center: [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2], half: [(b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2] } };
-  }
+  get arrays() { const { d } = this, F = file(), a = (k) => F.array(d[k]); return { n: d.n, tris: d.tris, idx: a('idx'), pos: a('pos'), uv: a('uv'), nor: a('nor'), col: a('col'), wind: a('wind'), wide: !!d.wide, box: d.box }; }
 }
 // variant v of group `at` of a place's plants, at quality q (0 Low - 3 Ultra): what it is, near: what's drawn by the camera, far: farther off, and its picture (the same at Low, and a stone's)
 export function plantModel(place, at, v, q) {

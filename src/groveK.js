@@ -1,8 +1,7 @@
 // The trees and the grass round the camera, kept in compiled code (in the session's module: worldK.js noWorld): which cells there are and what to
-// make next (kern/grove.h; flora.js makes them), what runs into them, and how they are drawn (kern/trees.h: TreesK, the layer gfx/layers/flora.js's).
+// make next (kern/grove.h; flora.js makes them), what runs into them, and what is drawn of them (kern/trees.h, set up by gfx/layers/flora.js).
 import { noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
-import { show, DRAWN } from './showK.js';
 import { CELL, STRIDE, TUFT } from './woodsK.js';
 
 const M = { E: null, buf: null, at: 0, o: null };
@@ -61,21 +60,5 @@ export class LawnK {
   put(k, job, r) { M.E.areset(); const L = [r.g, r.e, r.f], A = new Float32Array(L.reduce((t, a) => t + a.length, 0)); let at = 0; for (const a of L) { A.set(a, at); at += a.length; } return !!M.E.lwPut(this.p, k, job, tmp(Int32Array.from(L, (a) => a.length / TUFT)), tmp(A), tmp(r.b)); }
 }
 
-// How they are drawn (kern/trees.h). G, L: the trees and the grass (null: none); plants: a variant { x, y, z, R (its ball), sway, stone, cast, far, near (its meshes) }
-// each; meshes: the grass's three; look: { rich, detail, gx, gy, oct, cell, band } (flora.js)
-export const PIC = { leaf: 0, stone: 1, stoneN: 2, shade: 3, blank: 4 };
-export class TreesK {
-  constructor(G, L, plants, meshes, k) {
-    const E = (this.E = start()), D = new ArrayBuffer(plants.length * 36), f = new Float32Array(D), u = new Uint32Array(D); this.G = G;
-    plants.forEach((q, i) => { f.set([q.x, q.y, q.z, q.R, q.sway], i * 9); u.set([q.stone ? 1 : 0, q.cast ? 1 : 0, q.far, q.near], i * 9 + 5); }); E.areset();
-    this.p = E.foNew(G.p, L?.p || 0, tmp(Int32Array.of(plants.length, k.rich ? 1 : 0, k.detail ? 1 : 0, k.gx, k.gy, k.oct, k.cell)), tmp(new Uint8Array(D)), tmp(Uint32Array.from(meshes)), k.band) >>> 0; this.tufts = 0; this.captured = this.stones = false;
-  }
-  cover(material) { this.E.foCover(this.p, material); }
-  pic(k, tex) { this.E.foPic(this.p, k, tex); }
-  shade(x, z, span, on) { this.E.foShade(this.p, x, z, span, on); }
-  // the layer's place in the frame (showK.js); what came out of a frame, after it: told()
-  open(pen, def, told) { this.line = show().line(DRAWN.trees, this.E, this.p, pen, def); this.line.done = (o) => { this.captured = !!o[0]; this.stones = !!o[1]; this.G.cut = o[2]; this.G.nModels = o[3]; this.tufts = o[4]; told(); }; }
-  // a frame of it asked for. lo: how far the models may reach (m); t: the wind's (s); R: how far the grass does; frame: the renderer's last drawn; bit: the atlas's layer
-  frame(eye, lo, t, R, on, cover, frame, bit) { const V = this.line.v; V[0] = eye.x; V[1] = eye.y; V[2] = eye.z; V[3] = lo; V[4] = t; V[5] = R; V[6] = cover ? 1 : 0; V[7] = frame; V[8] = bit; this.line.go(on); }
-  free() { if (this.p) { this.line?.end(); this.E.foFree(this.p); } this.p = 0; }
-}
+// the pictures the page gives the trees' layer (kern/trees.h Pic)
+export const PIC = { leaf: 0, stone: 1, stoneN: 2, shade: 3 };

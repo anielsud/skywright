@@ -3,7 +3,7 @@
 // on the whole picture, the numbers quality.js keeps, through day and night, the switches and a change of quality; what a layer let go of is gone. Then the C++'s own: its pictures,
 // and a file that doesn't come. (The thirteen layers made in C++, at every quality: onecall.js.)
 import { readFileSync } from 'node:fs';
-import { Layers, registerLayer, registerFacts, layerDefs, WARM_PACE } from '../../src/gfx/layers.js';
+import { Layers, registerLayer, registerFacts, layerDefs, WARM_PACE } from '../../src/gfx/layers.js?eighty'; // (its own list of layers: another suite in this worker has the game's own in the page's)
 import * as Was from './ref/layersWas.js';
 import * as Q from '../../src/gfx/quality.js';
 import * as QW from '../../src/gfx/quality.js?was';

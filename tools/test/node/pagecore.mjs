@@ -3,6 +3,8 @@
 import { createGfx } from '../../../src/gfx/gfx.js';
 import { TapeCore } from '../tapecore.js';
 import { show } from '../../../src/showK.js';
+import { noWorld } from '../../../src/worldK.js';
+import { piecesOf } from '../../../src/lentK.js';
 import { paramsOf } from '../../../src/gfx/matNames.js';
 import { staged } from './stage.mjs';
 
@@ -10,7 +12,7 @@ export default async function module() { // (what vendor/gfx/skygfx.js gives: gf
   const mem = new WebAssembly.Memory({ initial: 64 }), size = new Map(), spare = [], C = new TapeCore(); let at = 16; C.owned = []; C.named = new Map();
   const malloc = (n) => { n = (n + 15) & ~15; const i = spare.findIndex((p) => size.get(p) >= n && size.get(p) < n * 2 + 4096); if (i >= 0) return spare.splice(i, 1)[0]; const p = at; at += n; const k = at - mem.buffer.byteLength; if (k > 0) mem.grow((k + 65535) >> 16); size.set(p, n); return p; }, free = (p) => { if (size.has(p)) spare.push(p); };
   const take = (o, n) => { if (n) { const dv = new DataView(mem.buffer, o, 16); C.apply(mem.buffer, o + 16, (n - 16) / 4, dv.getUint32(12, true)); for (const p of C.owned.splice(0)) free(p); } return 0; };
-  return { get HEAPU8() { return new Uint8Array(mem.buffer); }, _malloc: malloc, _free: free, lengthBytesUTF8: () => 8, stringToUTF8() {}, UTF8ToString: () => '', _sg_web_create: () => 0, _sg_web_destroy() {}, _sg_last_error: () => 0, _sg_events: () => 0, _sg_submit: take, _sg_frame: take, _sg_tape: (o, n, k) => C.apply(mem.buffer, o, n / 4, k), _sg_web_texture_gl: () => 0, C };
+  return { get HEAPU8() { return new Uint8Array(mem.buffer); }, _malloc: malloc, _free: free, lengthBytesUTF8: () => 8, stringToUTF8() {}, UTF8ToString: () => '', _sg_web_create: () => 0, _sg_web_destroy() {}, _sg_last_error: () => 0, _sg_events: () => 0, _sg_submit: take, _sg_frame: take, _sg_tape: (o, n, k) => C.apply(mem.buffer, o, n / 4, k), _sg_web_texture_gl: () => 0, _sg_stats: () => 0, C };
 }
 export async function pageCore(pics = {}, plain = true) {
   const gfx = await createGfx({ id: 'c', width: 960, height: 540, addEventListener() {} }, { moduleUrl: import.meta.url }), C = gfx.module.C, mats = new Map(); gfx.uploadImage = (id, src) => { gfx.flush(); Object.assign(C.tex.get(id), { src, data: true }); }; gfx.caps.maxAnisotropy = 8; gfx.warmInfo = () => null; /* (nothing waits to be warmed) */
@@ -24,3 +26,5 @@ export async function pageCore(pics = {}, plain = true) {
   };
   return { gfx, C, layer };
 }
+// how much of the module's heap is in use, block by block (kern/mem.h Blk, a mark of no bytes after a piece's last)
+export const inUse = () => { const { E } = noWorld(); E.areset(); E.atrim(); const V = new DataView(E.memory.buffer); let n = 0; for (const p of piecesOf(E).slice(1)) for (let b = ((p + 15) & ~15) >>> 0, k; (k = V.getUint32(b, true)); b += 16 + k) if (!V.getUint32(b + 4, true)) n++; return `${n} blocks`; };

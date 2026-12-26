@@ -4,10 +4,12 @@
 #pragma once
 #include "show.h"
 namespace game {
-// how a layer is drawn: which kind of line (show.h), its place in the picture (src/gfx/layers.js ORDER), its layer's bit
-struct Plan { i32 layer, kind, order; };
+enum { TREE_ORDER = 39, CANOPY_ORDER = 33 }; // (the trees: after the ground and the buildings, which reject their fragments by depth first (a shader with discard can't write early depth itself), before the sky; the canopy: just after the ground)
+// how a layer is drawn: which kind of line (show.h), its place in the picture (src/gfx/layers.js ORDER), its layer's bits
+struct Plan { i32 layer, kind, order, bits = 1; };
 static const Plan PLANS[] = {{lays::world_sky, D_DOME, 47}, {lays::world_clouds_mesh, D_CUMULUS, 40}, {lays::world_deck, D_DECKS, 40}, {lays::world_space_sheet, D_CLOUDSEA, 40}, {lays::world_rain, D_DROPS, 40}, {lays::world_snow, D_DROPS, 40}, {lays::post_flare, D_FLARE, 63},
-  {lays::fx, D_EFFECTS, 40}, {lays::fx_flash, D_FLASH, 40}, {lays::post_screen, D_SCREEN, 63}, {lays::F_ac_softShadow, D_SHADE, 40}, {lays::F_hud, D_HUD, 40}, {lays::F_nav, D_BEAMS, 40}};
+  {lays::fx, D_EFFECTS, 40}, {lays::fx_flash, D_FLASH, 40}, {lays::post_screen, D_SCREEN, 63}, {lays::F_ac_softShadow, D_SHADE, 40}, {lays::F_hud, D_HUD, 40}, {lays::F_nav, D_BEAMS, 40},
+  {lays::farfield, D_FARLAND, 8, 1 | 16}, {lays::canopy, D_CANOPY, CANOPY_ORDER}, {lays::world_flora_group, D_TREES, TREE_ORDER}};
 static const Plan* planOf(int layer) { for (const Plan& p : PLANS) if (p.layer == layer) return &p; return 0; }
 // the files a layer takes: -> how many, -1: it isn't drawn at this quality
 static int takes(const Stage& S, int layer, int* f) {
@@ -20,7 +22,10 @@ static int takes(const Stage& S, int layer, int* f) {
     case lays::fx_flash: if (t == quality::LOW) return -1; M(mat::glow_quad_low); break;
     case lays::post_screen: if (!fx) return -1; M(mat::post_screen); if (fx & quality::AO) { M(mat::post_ao); M(mat::post_ao_blur); } if (fx & quality::SHAFTS) { M(mat::post_shafts); M(mat::post_shafts2); } break;
     case lays::F_ac_softShadow: if (S.sh) return -1; M(mat::soft_shadow); break; // (High, Ultra: the real one)
-    case lays::F_hud: M(mat::hud_low); P(pic::ladder); P(pic::tape); break; case lays::F_nav: M(mat::landing_beam_low); M(mat::landing_pool_low); break; default: return -1;
+    case lays::F_hud: M(mat::hud_low); P(pic::ladder); P(pic::tape); break; case lays::F_nav: M(mat::landing_beam_low); M(mat::landing_pool_low); break;
+    case lays::farfield: M(mat::farfield_low); break; case lays::canopy: M(mat::canopy_low); break;
+    case lays::world_flora_group: M(mat::veg_low); M(mat::veg_low_rock); M(mat::octimp_low); M(mat::octimp_low_solid); M(mat::impcap_low); M(mat::impsup_low); if (t <= quality::MEDIUM) M(mat::tree_far); if (t == quality::MEDIUM) f[n++] = mat::veg_low; break; // (the grass at Medium: no shadow falls on it)
+    default: return -1;
   } return n;
 }
 // the sky's table of a World's weather: one, for all that read it (each holds its material)
@@ -31,9 +36,23 @@ template <class T> static T* blank() { T* t = (T*)halloc(sizeof(T)); memset((voi
 // what the files of a layer are; asked for, held till holdLet (0: this quality hasn't the layer)
 EX(holdNew) Hold* holdNew(Stage* S, int layer) { S->begin(); int f[16]; const int n = takes(*S, layer, f); return n < 0 ? 0 : S->hold(layer, f, n); }
 EX(holdLet) void holdLet(Stage* S, Hold* h) { S->begin(); S->letAll(h); }
-// a layer made, its files here. a: of the sky's, first the frame's air: then its World's weather (the dome, the decks, the sea of cloud), the clouds' field (the puffs), a number at random (the rain and the snow)
+// the trees as the page has them: what they are drawn from (grove.h; no grass: 0), their numbers, how many forms there are, then where the forms and the plants are; which form is each of the grass's (-1: none)
+struct PlantForm { double corners, indices, pos, uv, nor, col, wind, idx, wide, box[6]; }; // (a plant's form, assets/models/plants.bin.gz: src/plantModels.js; wide: its uv as f32; its box: low corner, high corner)
+struct Greens { double grove, lawn, plants, rich, detail, gx, gy, oct, cell, band, forms, form, plant, grass[3]; };
+static grove::Trees* greens(Stage* S, const Greens& g) {
+  static const Attr A[2][5] = {{{POSITION, 0, F32 | 2, 0, 0, 12}, {UV0, 1, U16 | 1, NORM, 0, 4}, {CUSTOM0, 2, I8 | 3, NORM, 0, 4}, {CUSTOM0 + 1, 3, F16 | 3, 0, 0, 8}, {CUSTOM0 + 2, 4, U8 | 3, NORM, 0, 4}}, {{POSITION, 0, F32 | 2, 0, 0, 12}, {UV0, 1, F32 | 1, 0, 0, 8}, {CUSTOM0, 2, I8 | 3, NORM, 0, 4}, {CUSTOM0 + 1, 3, F16 | 3, 0, 0, 8}, {CUSTOM0 + 2, 4, U8 | 3, NORM, 0, 4}}};
+  const i32 n[7] = {(i32)g.plants, (i32)g.rich, (i32)g.detail, (i32)g.gx, (i32)g.gy, (i32)g.oct, (i32)g.cell}; grove::Plant* P = (grove::Plant*)(uptr)g.plant; grove::Trees* t = grove::treesNew((grove::Grove*)(uptr)g.grove, (grove::Lawn*)(uptr)g.lawn, n, P, g.band); t->age = PEN.age;
+  u32* id = anew<u32>((int)g.forms + 1); for (int k = 0; k < (int)g.forms; k++) {
+    const PlantForm& f = ((const PlantForm*)(uptr)g.form)[k]; const bool w = f.wide != 0; const u32 c = (u32)f.corners; auto at = [](double p) { return (const void*)(uptr)p; }; const Buf B[5] = {{at(f.pos), c * 12}, {at(f.uv), c * (w ? 8 : 4)}, {at(f.nor), c * 4}, {at(f.col), c * 8}, {at(f.wind), c * 4}};
+    Box b; for (int q = 0; q < 3; q++) { b.c[q] = (float)((f.box[q] + f.box[q + 3]) / 2); b.h[q] = (float)((f.box[q + 3] - f.box[q]) / 2); } id[k] = t->mesh((int)c, A[w], 5, B, 5, at(f.idx), (int)f.indices, b);
+  }
+  for (int k = 0; k < t->nP; k++) { t->P[k].far = id[t->P[k].far]; t->P[k].near = t->detail ? id[t->P[k].near] : 0; } for (int k = 0; k < 3; k++) t->patch[k].mesh = g.grass[k] < 0 ? 0 : id[(int)g.grass[k]];
+  u8* w = anew<u8>(4); memset(w, 255, 4); t->texels(t->pic[grove::BLANK] = t->texture(1, 1, RGBA8), 1, 1, w, 4); t->coverMat = S->k[(int)S->in.tier == quality::MEDIUM ? (int)mat::veg_low : S->twin(mat::veg_low)].id; return t;
+}
+
+// a layer made, its files here. The records it writes at once, if any, are on the tape, and what `a` points at lies still till they are sent. a: of the sky's, first the frame's air: then its World's weather (the dome, the decks, the sea of cloud), the clouds' field (the puffs), a number at random (the rain and the snow). The canopy: its blocks (canopy.h); the trees: Greens
 EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
-  Kit* K = 0; Air* A = (Air*)(uptr)a[0]; const Plan& p = *planOf(h->layer);
+  PEN.t.clear(); Kit* K = 0; Air* A = (Air*)(uptr)a[0]; const Plan& p = *planOf(h->layer);
   switch (h->layer) {
     case lays::world_sky: { Dome* d = aloft<Dome>(A); d->S = S; d->T = tableOf(S, A, (Weather*)(uptr)a[1]); K = d; break; }
     case lays::world_clouds_mesh: { Cumulus* c = aloft<Cumulus>(A); c->F = (CloudField*)(uptr)a[1]; c->atlas = S->pic(pic::puffs); K = c; break; }
@@ -47,8 +66,11 @@ EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
     case lays::F_ac_softShadow: { SoftShadow* s = blank<SoftShadow>(); s->has = -1; K = s; break; }
     case lays::F_hud: { Hud* u = blank<Hud>(); u->pic[0] = S->pic(pic::ladder); u->pic[1] = S->pic(pic::tape); K = u; break; }
     case lays::F_nav: K = blank<Beams>(); break;
+    case lays::farfield: K = blank<FarLand>(); break;
+    case lays::canopy: { canopy::Canopy* c = (canopy::Canopy*)(uptr)a[0]; c->anew_(); K = c; break; }
+    case lays::world_flora_group: K = greens(S, *(const Greens*)a); break;
   }
-  S->wear(*K, *h); K->order = p.order; K->bits = 1; K->casts = S->casts(h->layer); return K;
+  S->wear(*K, *h); K->order = p.order; K->bits = p.bits; K->casts = S->casts(h->layer) || (h->layer == lays::world_flora_group && S->sh); return K; /* (the trees say themselves which of them throw one: the near models) */
 }
 EX(layerKind) int layerKind(int layer) { const Plan* p = planOf(layer); return p ? p->kind : -1; }
 // all it made dropped, and it is gone. S: 0 in another module than the Stage's
@@ -57,7 +79,8 @@ EX(layerEnd) void layerEnd(Stage* S, int layer, Kit* K) {
   if (kind == D_DOME) T = ((Dome*)K)->T; if (kind == D_DECKS) T = ((Decks*)K)->T; if (kind == D_CLOUDSEA) T = ((CloudSea*)K)->T; K->dropAll(); if (T) tableLet(S, T);
   switch (kind) {
     case D_DOME: case D_CUMULUS: case D_DECKS: case D_CLOUDSEA: case D_DROPS: case D_FLARE: aloftFree((Aloft*)K); return;
-    case D_EFFECTS: ((Effects*)K)->sonic.free(); break; case D_HUD: hfree(((Hud*)K)->glass.p); hfree(((Hud*)K)->in.p); break; default: break;
+    case D_EFFECTS: ((Effects*)K)->sonic.free(); break; case D_HUD: hfree(((Hud*)K)->glass.p); hfree(((Hud*)K)->in.p); break;
+    case D_TREES: ((grove::Trees*)K)->end_(); return; case D_CANOPY: return; /* (its blocks outlive the layer: the World's, src/farCanopy.js) */ default: break;
   } K->free(); hfree(K);
 }
 // what the renderer read back for the sky's table: room for `bytes` of it, then which question it answers. -> the weather whose light is to be made again of it (weather.h light), or 0
