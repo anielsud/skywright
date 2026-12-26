@@ -11,7 +11,8 @@ import { placeLook } from './placeLook.js';
 import { OuterK } from './fieldK.js';
 
 export class TerrainTiles {
-  constructor(world) {
+  constructor(world, own = 0) {
+    this.own = own;
     this.w = world;
     this.size = world.size / 4; // the core map is exactly 4x4 tiles: indices -2..1
     this.tiles = new Map(); // 'i,j' -> { i, j, lod, segs, n, x0, z0, st, H, land, draw: its maps, till they are drawn }
@@ -23,8 +24,8 @@ export class TerrainTiles {
   }
   key(i, j) { return i + ',' + j; }
   inCore(i, j) { return i >= -2 && i <= 1 && j >= -2 && j <= 1; }
-  // (made at the first frame: it reads the World's finished heights)
-  get k() { return (this.K ||= new OuterK(this.w, this.texR, this.far.maxR)); }
+  // (own: the World's, made with it; 0, the tools' own ground: made at the first frame, of the page's finished heights)
+  get k() { return (this.K ||= new OuterK(this.w, this.texR, this.far.maxR, this.own)); }
   get busy() { return !!this.K && this.K.left() > 0; }
 
   update(cam) {
@@ -52,5 +53,5 @@ export class TerrainTiles {
   // fn(t, on): each tile as it's built (on) or dropped, in order (pool.js: the stream workers' copies of their heights)
   onTile(fn) { (this.tileSubs ||= []).push(fn); }
   tileNote(t, on) { if (this.tileSubs) for (const f of this.tileSubs) f(t, on); }
-  dispose() { this.w.group.remove(this.group); this.far.dispose(); this.K?.free(); this.K = null; }
+  dispose() { this.w.group.remove(this.group); this.far.dispose(); (this.own ? this.k : this.K)?.free(); this.K = null; this.own = 0; }
 }

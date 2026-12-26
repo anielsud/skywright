@@ -7,17 +7,20 @@ import { finish } from './lentK.js';
 import { lies } from './lies.js';
 import { WEATHERS, textAt } from './placeK.js';
 import { dice } from './weatherK.js';
+import { townsHow } from './villageK.js';
+import { skyHow } from './realCity.js';
+import { strideOf } from './crowd.js';
 
-const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED] = [8, 128], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
+const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED, HELI] = [8, 128, 512], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
 // (kern/place.h plSay, in its order: _: where something lies)
 const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_cityT', 'dR', 'dSt', '_seg', '_segStart', '_ids', '_cs', '_sf', 'segs', 'nC', 'nIds', 'S', 'B', '_cells', '_points', 'i0', 'j0', 'nI', 'nJ', 'points',
-  '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky', 'nNear'];
+  '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky', 'nNear', '_here', '_close', 'stands', 'plazas', '_grown'];
 
 export class BuildingK {
-  // o: { time, moon (its age), weather: what it starts with; start: whether that is known; stored: its roads are their file's }
+  // o: { time, moon (its age), weather: what it starts with; start: where, about ([x, z]; null: nowhere), by helicopter (heli); stored: its roads are their file's }
   constructor(w, o) {
-    this.w = w; const F = fieldOf(w.real), E = (this.E = ownPlace()), at = E.halloc(32) >>> 0; F.place(w); new Float64Array(E.memory.buffer, at, 4).set([o.time, o.moon, KINDS.indexOf(o.weather), dice()]);
-    E.plOpen(w.real.p, w.layout?.p || 0, at, TIERS.indexOf(w.qName), (o.start ? START : 0) | (o.stored ? STORED : 0), w.squares ? 1 : 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
+    this.w = w; const F = fieldOf(w.real), E = (this.E = ownPlace()), at = E.halloc(48) >>> 0; F.place(w); new Float64Array(E.memory.buffer, at, 6).set([o.time, o.moon, KINDS.indexOf(o.weather), dice(), ...(o.start || [0, 0])]); E.vlHow(townsHow() | skyHow(w.real)); E.crStride(strideOf());
+    E.plOpen(w.real.p, w.layout?.p || 0, at, TIERS.indexOf(w.qName), (o.start ? START : 0) | (o.heli ? HELI : 0) | (o.stored ? STORED : 0), w.squares ? 1 : 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
   }
   // the page's next step, by World's method; null: built
   // (once the World is stood on: stood, worldK.js make; what stands about is given to the module before it goes on: what it makes next asks it)
@@ -28,6 +31,11 @@ export class BuildingK {
   // kind of weather id (kern/looks.h WEATHERS); a flight's start again
   weather(id, detail) { this.E.plWeather(KINDS.indexOf(id), detail); }
   again() { this.E.plAgain(dice()); }
+  // the plazas it is mapped with (placeStand.h onMap), as RealData.plazaList gives them: good till another list is asked for
+  plazas({ tables: T }, n = this.is.plazas) {
+    const b = this.E.memory.buffer, d = new Float64Array(b, T[13], n * 8), r = new Float32Array(b, T[14], n ? (d[n * 8 - 2] + d[n * 8 - 1]) * 2 : 0);
+    return Array.from({ length: n }, (_, k) => { const [cls, surf, x0, z0, x1, z1, at, m] = d.subarray(k * 8, k * 8 + 8); return { cls, surf, ring: r.slice(at * 2, (at + m) * 2), bb: [x0, z0, x1, z1] }; });
+  }
   // its numbers now
   get is() { const D = new Float64Array(this.E.memory.buffer, this.E.plSay() >>> 0, SAYS.length), o = {}; SAYS.forEach((k, i) => { o[k] = D[i]; }); return o; }
   view(T, p, n) { return new T(this.E.memory.buffer, p, n); }
@@ -41,6 +49,6 @@ export class BuildingK {
   }
   // a copy of its own for the page and the stream workers, who share one; the module goes on reading its own
   shared(T, p, n) { const A = shareable(T, n); A.set(this.view(T, p, n)); lies(A, this.E, p); return A; }
-  // the World never stood on it: its memory back
-  end() { finish(this.E); this.w = {}; }
+  // the World never stood on it: its memory back, and what it made in the session's
+  end() { this.E.plGone(); finish(this.E); this.w = {}; }
 }

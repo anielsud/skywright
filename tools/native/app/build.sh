@@ -23,7 +23,7 @@ sed "s/@GAME@/$([ "${NATIVE_GAME:-}" = 1 ] && echo true || echo false)/" "$D/rea
 mkdir -p "$T/res"; cp -R "$D/real/res/." "$T/res/"; cp -R native/android/app/src/main/res/mipmap-* "$T/res/"; RES="$T/res"
 export VERSION_NAME="${VERSION_NAME:-$(sed -nE "s/^export const VERSION = '(.*)';/\1/p" src/version.js)}" VERSION_CODE="${VERSION_CODE:-2}"
 fi
-for n in $(sed -nE 's/^(IMPORT\([a-zA-Z]+\)|CITY_PAGE\([a-z]+, ([a-zA-Z]+),).*/&/p' kern/*.h | sed -E 's/^CITY_PAGE\([a-z]+, ([a-zA-Z]+),.*/p_\1/; s/^IMPORT\([a-zA-Z]+\)[^(]* ([a-zA-Z_]+)\(.*/\1/' | grep -v '^idBlock$'); do # (every call out of kern/ is in the app's list)
+for n in $(sed -nE 's/^(IMPORT\([a-zA-Z]+\)|CITY_PAGE\([a-z]+, ([a-zA-Z]+),).*/&/p' kern/*.h | sed -E 's/^CITY_PAGE\([a-z]+, ([a-zA-Z]+),.*/p_\1/; s/^IMPORT\([a-zA-Z]+\)[^(]* ([a-zA-Z_]+)\(.*/\1/' | grep -vxE 'idBlock|lateAsk'); do # (every call out of kern/ is in the app's list; lateAsk is a call out on the website alone: placeTrees.h)
   grep -qw "$n" "$D/hooks.cpp" || { echo "tools/native/app/hooks.cpp doesn't answer $n" >&2; exit 1; }; done
 mkdir -p "$T/assets/materials"; cp assets/gfx/materials/*.filamat "$T/assets/materials/"
 for f in $(grep '^static const Pic PICT' -A 6 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)

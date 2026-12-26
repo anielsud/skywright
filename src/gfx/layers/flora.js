@@ -1,10 +1,9 @@
 // The vegetation (#642 P4), set up and drawn by C++ (kern/setup.h greens; the trees, their pictures and the grass: kern/trees.h, the far canopy: kern/canopy.h). What is left here is the
-// page's: the plants' forms handed over as they were stored, the photos (leaves, stones), the terrain's sun shadow, and Flora.captured (the flight's start waits for the trees' pictures:
+// page's: the photos (leaves, stones), the terrain's sun shadow, and Flora.captured (the flight's start waits for the trees' pictures:
 // World.waitingOn 'trees').
 import { registerLayer, BITS, orderOf3 } from '../layers.js';
 import { drawn } from '../stageK.js';
 import { noWorld } from '../../worldK.js';
-import { putIn } from '../../kernMod.js';
 import { PIC } from '../../groveK.js';
 import { STEP } from '../../stepClock.js';
 import { LATE } from '../../drawOrder.js';
@@ -25,15 +24,8 @@ const TREE_ORDER = orderOf3(100), CANOPY_ORDER = orderOf3(LATE + 0.05); /* (kern
 export const COVER = { on: true, ctx: null };
 const levels = (w, h) => Math.floor(Math.log2(Math.max(w, h))) + 1;
 
-// what the C++ is given of a Flora (kern/setup.h Greens, PlantForm; trees.h Plant): its cells, its numbers, each form its plants and its grass have, once
-function greens(E, fl) {
-  const tmp = (A) => putIn(E, A, E.aalloc), forms = [], no = (f) => { let k = forms.indexOf(f); if (k < 0) k = forms.push(f) - 1; return k; }, near = !!fl.T.near, cover = fl.cover.P ? fl.cover : null;
-  const D = new ArrayBuffer(fl.vars.length * 36), f = new Float32Array(D), u = new Uint32Array(D); fl.vars.forEach((V, i) => { f.set([V.bC.x, V.bC.y, V.bC.z, V.bR, V.model.sway || 0], i * 9); u.set([V.rock ? 1 : 0, V.cast ? 1 : 0, no(V.far), near ? no(V.near) : 0], i * 9 + 5); });
-  const grass = [0, 1, 2].map((k) => (cover ? no(cover.forms[k]) : -1)), F = forms.flatMap((q) => { const a = q.arrays; return [a.n, a.tris * 3, ...['pos', 'uv', 'nor', 'col', 'wind', 'idx'].map((k) => tmp(a[k])), a.wide ? 1 : 0, ...a.box]; });
-  return [fl.grove.p, cover?.lawn.p || 0, fl.vars.length, fl.q >= 2 ? 1 : 0, near ? 1 : 0, fl.impGX, fl.impGY, fl.oct, fl.impCell, fl.band, forms.length, tmp(Float64Array.from(F)), tmp(new Uint8Array(D)), ...grass];
-}
 drawn(ID, { life: 'world', order: TREE_ORDER, bits: BITS.world,
-  of(ctx) { const fl = ctx.flight?.world?.flora; if (!fl) throw new Error('no World flora'); fl.captured = fl.rockCaptured = false; /* (the pictures are this layer's: taken again by the next one, a flight started again in the same World) */ return { E: noWorld().E, a: (E) => greens(E, fl) }; },
+  of(ctx) { const fl = ctx.flight?.world?.flora; if (!fl) throw new Error('no World flora'); fl.captured = fl.rockCaptured = false; /* (the pictures are this layer's: taken again by the next one, a flight started again in the same World) */ return { E: noWorld().E, a: (E) => fl.greens(E) }; },
   made(ctx, { E, p, line }) {
     const world = ctx.flight.world, fl = world.flora; E.atrim(); fl.cover.drawn = true; const S = (ctx.flora = { world, fl, E, p, t0: 0, tufts: 0, shade: { tex: 0, src: null, ver: -1, v: null, w: 0, h: 0 }, ms: 0, frames: 0 }); S.cover = fl.cover.P ? { get n() { return S.tufts; } } : null;
     /* the photos, each once it has loaded: the foliage atlas, the stones' maps (three's flipY: the materials flip v) */

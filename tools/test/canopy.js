@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { decodeCanopy, FarCanopy } from '../../src/farCanopy.js';
+import { decodeCanopy, farCanopy } from './canopyfile.js';
 import { layerDefs } from '../../src/gfx/layers.js';
 import { STEP } from '../../src/stepClock.js';
 import { pageCore } from './node/pagecore.mjs';
@@ -25,14 +25,14 @@ export async function runCase(c) {
   const cams = [[0, 0], [H.x0 + H.size / 2, H.z0 + H.size / 2], [H.x0 + 1000, H.z0 + H.size - 1000]]; for (let k = 0; k < 9; k++) cams.push([H.x0 + H.size * ((k % 3) + 0.5) / 3, H.z0 + H.size * (Math.floor(k / 3) + 0.5) / 3]);
   const lap = (a, q) => a.x0 < q.x0 + q.s && q.x0 < a.x0 + a.s && a.z0 < q.z0 + q.s && q.z0 < a.z0 + a.s;
   // four meshes a frame: what the new ones replace stays till they are in (first, and to its end: one renderer at a time has the C++'s records, src/gfx/pen.js begun)
-  let short = 0, stay = 0; { const G = new FarCanopy(world, D, R0), { C, L, go } = await layer(G), at = (d) => of.get(`${d.m[12]} ${d.m[14]} ${C.mesh.get(d.mesh).box.center[0]}`), now = () => new Set(C.shown().map(at)); let was = new Set();
+  let short = 0, stay = 0; { const G = farCanopy(world, D, R0), { C, L, go } = await layer(G), at = (d) => of.get(`${d.m[12]} ${d.m[14]} ${C.mesh.get(d.mesh).box.center[0]}`), now = () => new Set(C.shown().map(at)); let was = new Set();
     for (const [x, z] of cams) {
       let n = C.mesh.size; go(x, z, true, 0, 0); const first = now(); if (C.mesh.size - n > 4) b('late', `${C.mesh.size - n} made in a frame`); for (let k = 0; k < 40 && C.mesh.size !== n; k++) { n = C.mesh.size; go(x, z, true, 0, 0); } const all = now();
       for (const u of all) if (!first.has(u)) { short++; for (const o of was) if (lap(o, u)) { stay++; if (!first.has(o)) b('late', `${o.lv},${o.bi},${o.bj} gone before ${u.lv},${u.bi},${u.bj} is in`); } } was = all;
     }
     /* (the next flight in the same World: a layer made anew of the same blocks) */ L.end(); const Y = await layer(G), [x, z] = cams.at(-1); Y.go(x, z, true, 0, 1); b('again', Y.C.shown().length !== was.size || Y.C.shown().some((d) => ![...was].some((o) => o === of.get(`${d.m[12]} ${d.m[14]} ${Y.C.mesh.get(d.mesh).box.center[0]}`))) ? `${Y.C.shown().length} shown, ${was.size} before` : ''); Y.L.end(); b('again', Y.C.bad[0] || (Y.C.left().length ? `left: ${Y.C.left()}` : ''));
     b('late', C.bad[0] || (C.left().length ? `left: ${C.left()}` : '') || (G.held ? 'still held' : '') || (short ? '' : 'never short')); G.dispose(); }
-  const F = new FarCanopy(world, D, R0), { C, L: LAYER, go } = await layer(F);
+  const F = farCanopy(world, D, R0), { C, L: LAYER, go } = await layer(F);
   const frame = (x, z, on = true, sink = 0, most = 1e9) => { go(x, z, on, sink, most); return C.shown().map((d) => { const q = of.get(`${d.m[12]} ${d.m[14]} ${C.mesh.get(d.mesh).box.center[0]}`); if (!q) b('cover', 'a mesh that is no block'); return { ...d, ...q }; }); };
   const seen = new Set(); let tris = 0, top = H.res.length - 1;
   for (const [cx, cz] of cams) {

@@ -12,15 +12,15 @@ export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 5 }, { id: 'lauterb
 
 export async function runCase(c) {
   const out = [], add = (name, ok, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { worldAt } = await import('./node/world.mjs'), { Effects } = await import('../../src/effects.js'), { world: W } = await worldAt(c.world), T = W.towns, G = (T.city || T).grid, LM = T.landmarks, R = rng(11), town = !G?.need;
+  const { worldAt } = await import('./node/world.mjs'), { Effects } = await import('../../src/effects.js'), { BuildingK } = await import('../../src/buildingK.js'), { world: W } = await worldAt(c.world), T = W.towns, G = (T.city || T).grid, LM = T.landmarks, R = rng(11), town = !G?.need;
   const H = WorldK.of(W).hits; W.reset();
   const D = W.destruct, box = (e) => D.box(e), some = (L, n) => Array.from({ length: Math.min(n, L.length) }, () => L[Math.floor(R() * L.length)]);
   // a village's chunks nobody has come near: the asking builds them, and only them
   if (!town) { /* (a village of its own, only what is near the middle built: this World's has all) */
-    const { RealScenery } = await import('../../src/realBuildings.js'), own = (value) => ({ value, writable: true }), kern = W.ground.kern, W2 = Object.create(W, { layout: own(null), kern: own(null), windowMats: own([]), startAt: own([0, 0]), later: own([]) }), S = { w: W2, view: 4500, chunkM: T.chunkM }; RealScenery.prototype.buildBuildings.call(S, W.real.osm.buildings); W.ground.kern = kern;
-    const V = S.grid, L = W.real.osm.buildings, n0 = V.todo.size; Object.defineProperty(H, 'grid', { value: V, configurable: true }); let hit = 0, walls = 0;
+    const { RealScenery } = await import('../../src/realBuildings.js'), own = (value) => ({ value, writable: true }), kern = W.ground.kern, W2 = Object.create(W, { layout: own(null), kern: own(null), windowMats: own([]), startAt: own([0, 0]), later: own([]), building: own(null) }), S = { w: W2, view: 4500, chunkM: T.chunkM }; W2.building = new BuildingK(W2, { time: 10, moon: 5, weather: 'clear', start: [0, 0] }); /* (begun, no step of it taken: its towns' place) */ RealScenery.prototype.buildBuildings.call(S, W.real.osm.buildings); W.ground.kern = kern;
+    const V = S.grid, L = W.real.osm.buildings, n0 = V.parts.open; Object.defineProperty(H, 'grid', { value: V, configurable: true }); let hit = 0, walls = 0;
     for (let k = 0; k < 80; k++) { const f = L[Math.floor(R() * L.length)][6]; let x = 0, z = 0; for (let i = 0; i < f.length; i += 2) { x += f[i] * 2 / f.length; z += f[i + 1] * 2 / f.length; } const p = { x, y: W.heightAt(x, z) + 2, z }; walls += +(H.walls(x, z, 12).length > 0); hit += +(H.at(p, false) !== NOTHING); }
-    add('chunks built because something came near, and only those', V.todo.size < n0 && V.todo.size > 0 && walls > 55 && hit > 30, `${n0} to do, now ${V.todo.size}; ${walls} of 80 with a wall by them, ${hit} inside something`); delete H.grid; H.look(); V.free();
+    add('chunks built because something came near, and only those', V.parts.open < n0 && V.parts.open > 0 && walls > 55 && hit > 30, `${n0} to do, now ${V.parts.open}; ${walls} of 80 with a wall by them, ${hit} inside something`); delete H.grid; H.look(); H.at({ x: 0, y: 1e4, z: 0 }, false); /* (told of its own again before the other goes) */ V.free(); W2.building.end();
   }
   // buildings
   const E = [...G.values()].flat(), picked = some(E.filter((e) => e[3] > 4), 500);

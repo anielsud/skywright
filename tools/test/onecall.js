@@ -17,7 +17,7 @@ import { Effects } from '../../src/effects.js';
 import { mulberry32 } from '../../src/noise.js';
 import { pageCore, inUse } from './node/pagecore.mjs';
 import '../../src/gfx/layers/flora.js';
-import { FarCanopy, decodeCanopy } from '../../src/farCanopy.js';
+import { decodeCanopy, farCanopy } from './canopyfile.js';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { drawn, beside, gone, cam, look, PAGE } from './node/beside.mjs';
@@ -31,7 +31,7 @@ const MADE = ['world.sky', 'world.clouds.mesh', 'world.deck', 'world.space.sheet
 async function whole(c, { ok, add }) {
   /* (only these: another suite in this worker may have had the rest of the game's registered, and the airport's lets go of its planes' shapes once they are made, which the World here is shared for) */
   const { Layers, registerLayer, registerFacts, layerDefs: mine } = await import('../../src/gfx/layers.js?made'); if (!mine().length) { registerFacts((g, add) => { add('boatfx', false); add('streaks', false); }); for (const d of layerDefs()) if (MADE.includes(d.id)) registerLayer(d); }
-  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('islands'); W.reset(); const had = W.flora.canopy, far = (W.flora.canopy = new FarCanopy(W, decodeCanopy(new Uint8Array(gunzipSync(readFileSync(new URL('../../assets/real/islands/canopy.bin.gz', import.meta.url))))), 3000)); const keep = { ...FILES }, B = await pageCore({}, false), L = new Layers(B.gfx), S = L.stage, X = new Effects({ flash: true, world: W }), err = console.error, told = []; FILES.picture = async () => ({ width: 8, height: 8, data: new Uint8Array(256) }); FILES.pixels = (im) => im.data; FILES.late = () => null; console.error = (m) => told.push(m);
+  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('islands'); W.reset(); const had = W.flora.canopy, far = (W.flora.canopy = farCanopy(W, decodeCanopy(new Uint8Array(gunzipSync(readFileSync(new URL('../../assets/real/islands/canopy.bin.gz', import.meta.url))))), 3000)); const keep = { ...FILES }, B = await pageCore({}, false), L = new Layers(B.gfx), S = L.stage, X = new Effects({ flash: true, world: W }), err = console.error, told = []; FILES.picture = async () => ({ width: 8, height: 8, data: new Uint8Array(256) }); FILES.pixels = (im) => im.data; FILES.late = () => null; console.error = (m) => told.push(m);
   const left = () => { B.gfx.flush(); const C = B.C; return ['draw', 'mi', 'mesh', 'tex', 'target', 'view', 'set', 'skin'].filter((k) => C[k].size).map((k) => `${C[k].size} ${k}`).join(', '); }; let up = '', gone_ = '', n = 0, more = ''; const used = {};
   try {
     for (const tier of ['low', 'medium', 'high', 'ultra', 'low', 'ultra', 'low']) { /* (low last: the light the next case's ground is drawn by is as a page begins) */

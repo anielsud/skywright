@@ -33,8 +33,6 @@ CITY_PAGE(int, cityWords, (int id, int a, int b, u16* to)) // (words a up to b o
 CITY_PAGE(int, cityJob, (int id, int key, int worker, int kind, const u8* b, u32 n, const Ext* x, int nx)) // (a job carried to a worker (-1: done now, in place: how it ended). key: the answer's name from now on)
 CITY_PAGE(int, cityBuf, (int id, int key, int k, u32 at, u32 bytes, void* to)) // (bytes of an answer's kth buffer; to 0: how long it is)
 CITY_PAGE(void, cityDrop, (int id, int key)) // (an answer done with)
-CITY_PAGE(int, cityFacades, (int id, int from, double* to)) // (the facade programs there are, those past `from` put in to, 16 numbers each)
-CITY_PAGE(void, cityFacadesIn, (int id, const double* rows, int n, i32* ids)) // (programs a job made: their numbers)
 CITY_PAGE(int, citySite, (int id, double* to)) // (do buildings stand on the layout's surface; the marina's patch, 8 numbers: 2 there is one)
 CITY_PAGE(void, cityGround, (int id, const double* boxes, int n, int first, u8* in)) // (is the layout's ground in over each box; the first so many are wanted next)
 CITY_PAGE(void, cityChunk, (int id, int i)) // (the bytes of a chunk of the layout: csChunk)
@@ -46,8 +44,6 @@ CITY_PAGE(void, cityIdle, (int id)) // (the page's own builder let go of)
 PAGE_ASK(int, cityJob, (int id, int key, int worker, int kind, const u8* b, u32 n, const Ext* x, int nx), (id, key, worker, kind, b, n, x, nx))
 PAGE_ASK(int, cityBuf, (int id, int key, int k, u32 at, u32 bytes, void* to), (id, key, k, at, bytes, to))
 PAGE_ASK(void, cityDrop, (int id, int key), (id, key))
-PAGE_ASK(int, cityFacades, (int id, int from, double* to), (id, from, to))
-PAGE_ASK(void, cityFacadesIn, (int id, const double* rows, int n, i32* ids), (id, rows, n, ids))
 PAGE_ASK(int, citySite, (int id, double* to), (id, to))
 PAGE_ASK(void, cityGround, (int id, const double* boxes, int n, int first, u8* in), (id, boxes, n, first, in))
 PAGE_ASK(void, cityChunk, (int id, int i), (id, i))
@@ -128,7 +124,7 @@ struct Stream {
   void read(Answer* A, Ref r, void* to) { if (r.n) m_cityBuf(id, A->key, r.buf, (u32)r.at, r.bytes(), to); }
   template <class T_> T_* load(Answer* A, Ref r) { T_* p = anew<T_>((u32)r.n + 1); read(A, r, p); return p; } // (in the arena)
   // its facade programs known here by the page's numbers
-  void name(Answer* A, const double* fac) { const int n = many(fac) / 16; A->fac0 = (i32)A->more[0]; for (int k = 0; k < 256; k++) A->map[k] = (u8)k; if (!n) return; i32* ids = anew<i32>((u32)n); m_cityFacadesIn(id, fac + 2, n, ids); for (int k = 0; k < n; k++) { const int was = NCELL_ + A->fac0 + k; if (ids[k] != was && was < 256) { A->map[was] = (u8)ids[k]; A->mapped = true; } } }
+  void name(Answer* A, const double* fac) { const int n = many(fac) / 16; A->fac0 = (i32)A->more[0]; for (int k = 0; k < 256; k++) A->map[k] = (u8)k; if (!n) return; for (int k = 0; k < n; k++) { const int was = NCELL_ + A->fac0 + k, is = vil::facade(fac + 2 + k * 16); if (is != was && was < 256) { A->map[was] = (u8)is; A->mapped = true; } } }
 
   // ---- handed to the drawing, in the order it was made, while there is room there (City::frame asks)
   bool waits(int g) const { const Mass& m = c->M.p[g]; return !m.data && !m.in; }
@@ -385,7 +381,7 @@ struct Stream {
     Worker& W = w[on]; if (W.open) return; W.open = true; if (!W.have) W.have = (u8*)halloc((u32)nt + 8); memset(W.have, 0, (u32)nt); Vec<double> F; W.fac = programs(0, F); const double a[15] = {x0, z0, tile, q, water, hole[0], hole[1], T->minA, (double)T->relLv, (double)T->units, (double)T->hatch, T->tanks, (double)T->stair, (double)(lean & 1), (double)(lean >> 1 & 1)}; Vec<i32> L; for (int k = 0; k < nt; k++) { const i32 e[5] = {t[k].i, t[k].j, t[k].off, t[k].nTall, t[k].nLow}; memcpy(L.add(5), e, 20); }
     Bytes b; b.add(nyc::HUE_AT, 39); b.add(nyc::HUE, 165); b.add(nyc::TURNS, 52); b.add(a, 15); b.add(L.p, L.n); b.add(dens, nDens * 3); b.add(mast, nMast * 4); b.add(pad, nPad * 2); b.add(F.p, F.n); b.make(); m_cityJob(id, 0, on == HERE ? -1 : on, ::JOB_CITY, b.at, b.len, 0, 0); b.free();
   }
-  int programs(int from, Vec<double>& o) { const int n = m_cityFacades(id, 0, 0); if (n > from) m_cityFacades(id, from, o.add((n - from) * 16)); return n; }
+  int programs(int from, Vec<double>& o) { vil::firstOnes(); const int n = vil::facN; if (n > from) memcpy(o.add((n - from) * 16), vil::facO[from], (u32)(n - from) * 128); return n; }
   void records(int a0, int a1, int b0, int b1, u8* have, Vec<i32>& R, int& words, int& bytes) { // (those of the tiles in a square that a worker hasn't had, in the square's order)
     for (int i = a0; i <= a1; i++) for (int j = b0; j <= b1; j++) for (int k = 0; k < nt; k++) if (t[k].i == i && t[k].j == j && !have[k]) { have[k] = 1; const int n = t[k].end - t[k].off, f = fitIn(k, 0); const i32 e[5] = {k, words, n, bytes, f}; memcpy(R.add(5), e, 20); words += n; bytes += f; }
   }
@@ -501,6 +497,7 @@ EX(csCity) City* csCity(int tier, double tile, double x0, double z0, int blocks)
 EX(csTier) double csTier(int tier, int q) { return q ? CITY_TIER[tier].relD[1] : CITY_TIER[tier].lowR; }
 static void feeder(void* s) { ((Stream*)s)->feed(); }
 EX(csOpen) int csOpen(Stream* S, const double* sites, int n, int started) { return S->open(sites, n, started); }
+EX(csLanes) void csLanes(Stream* S, queue::JobQueue* Q) { S->Q = Q; } // (the workers' queue, before csOpen; 0: none)
 EX(csLater) void csLater(Stream* S) { S->later(); }
 EX(csFrame) int csFrame(Stream* S, const double* a) { return S->frame(a); }
 EX(csBusy) int csBusy(Stream* S) { return S->busy_(); }

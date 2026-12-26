@@ -25,7 +25,9 @@ static u8 LIN[256]; static double LINF[256];
 static double toLin(double c) { return c < 0.04045 ? 0.0773993808 * c : fpow(c * 0.9478672986 + 0.0521327014, 2.4); }
 static int linHex(int h) { return LIN[h >> 16 & 255] << 16 | LIN[h >> 8 & 255] << 8 | LIN[h & 255]; }
 static int darker(int h, double k) { int o = 0; for (int s = 16; s >= 0; s -= 8) { const double c = LINF[h >> s & 255] * k, g = c < 0.0031308 ? c * 12.92 : 1.055 * fpow(c, 0.41666) - 0.055; o |= ti(jround(clamp1(g) * 255)) << s; } return o; }
-static void tables() { if (LIN[255]) return; halfInit(); for (int i = 0; i < 256; i++) { LINF[i] = toLin(i / 255.0); LIN[i] = ti(jround(lo(1, LINF[i]) * 255)); } }
+// (the first of the facade programs, always the same numbers: V_CHALET, a chalet's masonry ground floor under its timber; V_LODGE, a lodge's stone base under its logs)
+static void firstOnes() { if (facN) return; double o[FN]; facPlain(o, V_WOODW); o[F_ground] = V_MASONW; o[F_gH] = 2.8; facade(o); facPlain(o, V_LOGW); o[F_ground] = V_STONEW; o[F_gH] = 3; facade(o); }
+static void tables() { firstOnes(); if (LIN[255]) return; halfInit(); for (int i = 0; i < 256; i++) { LINF[i] = toLin(i / 255.0); LIN[i] = ti(jround(lo(1, LINF[i]) * 255)); } }
 static double ground(double x, double z) { return todayAt(x, z); } // (never the baked layout's, which is in or not as the camera has moved: a house would be on stilts one day and a villa the next. Moved onto it after: settle)
 
 struct Trim { int cell, col; double th; bool gutter; };
@@ -153,7 +155,7 @@ struct Span { i32 pier, at; }; // (a pier's part: a platform (at -1) or the walk
 struct Piece { i16* pos; i8* tan; u16 *uv, *ix; u8 *col, *atl; double* parts; i32 vs, nv, ni, nMain, np[2], lv; double box[6], c[3]; };
 static_assert(__builtin_offsetof(Piece, box) == 56 || sizeof(void*) > 4);
 struct Village {
-  const i16* head; const u32* start; const i32* pts; i32 nB; double chunk, wl, minA, seed0; i32 style, low; double lodge[8][3]; i32 nLodge; vil::Roads roads; double* segs; Solids* S;
+  const i16* head; const u32* start; const i32* pts; /* (the place's: placeData.h Houses) */ i32 nB; double chunk, wl, minA, seed0; i32 style, low; double lodge[8][3]; i32 nLodge; vil::Roads roads; double* segs; Solids* S;
   Row<Pier> piers; Row<Span> spans; const double* ppts; double* mid; u8* off; Row<Block> blocks; Row<i32> order, out; Row<Rec> recs; Row<double> fps; Mesh M; i32 cur, at, rec0, st[20]; Piece P; u32 packed; u8* lvl;
   enum { S_N, S_ROOF, S_TIER = 7, S_BALC, S_PORCH, S_WALK, S_STEEP, S_CUT, S_DROP, S_THROUGH, S_FLAT, S_IRR };
   Ring ringOf(int i) { const u32 a = start[i], n = start[i + 1] - a; Ring R = {mk<Pt>(T, n + 1), (int)n}; for (u32 k = 0; k < n; k++) R.p[k] = {pts[(a + k) * 2] / 10.0, pts[(a + k) * 2 + 1] / 10.0}; return R; }
@@ -381,33 +383,13 @@ EX(vlStreets) int vlStreets(int nR, const i32* start, const double* x, const dou
   return O.n / 10;
 }
 EX(vlStreetAt) double* vlStreetAt() { return VL.STREETS.p; }
-// (its streets: those just made, vlStreets, its own from here)
-EX(vlNew) Village* vlNew(const i16* head, const u32* start, const i32* pts, int nB, const double* d, const i32* n, double set, const i32* pier, const double* wide, const double* ppts, Solids* S) {
-  vil::tables(); Village* V = (Village*)halloc(sizeof(Village)); memset(V, 0, sizeof *V); V->head = head; V->start = start; V->pts = pts; V->nB = nB; V->chunk = d[0]; V->wl = d[1]; V->minA = d[2]; V->seed0 = d[3]; V->style = n[0]; V->low = n[1]; V->M.det = n[2]; V->M.whole = n[5]; V->nLodge = n[3] < 8 ? n[3] : 8; for (int k = 0; k < V->nLodge * 3; k++) V->lodge[k / 3][k % 3] = d[4 + k]; V->S = S; S->deep = 2; V->ppts = ppts;
-  for (int k = 0; k < n[4]; k++) V->piers.push({wide[k], pier[k * 3], pier[k * 3 + 1], pier[k * 3 + 2]}); VL.RD.reset(); vil::indexSegs(VL.RD, V->roads, V->segs = VL.STREETS.p, VL.STREETS.n / 10, set); VL.STREETS = Row<double>(); V->look(); return V;
-}
-EX(vlMid) double* vlMid(Village* V) { return V->mid; }
-EX(vlOff) u8* vlOff(Village* V) { return V->off; }
-EX(vlSpans) int vlSpans(Village* V) { return V->spans.n; }
-EX(vlSpanOf) int vlSpanOf(Village* V, int k) { return V->spans.p[k].pier; }
-EX(vlSort) int vlSort(Village* V) { V->sort(); return V->blocks.n; }
-EX(vlWanted) int vlWanted(Village* V, double x, double z, double r) { return V->wanted(x, z, r); }
-EX(vlBlocks) vil::Block* vlBlocks(Village* V) { return V->blocks.p; }
-EX(vlOut) i32* vlOut(Village* V) { return V->out.p; }
-EX(vlDy) float* vlDy(Village* V) { return V->dy.p; }
-EX(vlBegin) void vlBegin(Village* V, int c) { V->begin(c); }
-EX(vlRun) int vlRun(Village* V, int most) { return V->run(most); }
-EX(vlPack) vil::Piece* vlPack(Village* V) { return V->pack() ? &V->P : 0; }
-EX(vlMesh) vil::Mesh* vlMesh(Village* V) { return &V->M; }
 EX(vlRecs) vil::Rec* vlRecs(Village* V) { return V->recs.p; }
 EX(vlCount) int vlCount(Village* V, int q) { switch (q) { case 0: return V->recs.n; case 1: return V->rec0; case 2: return V->blocks.n; case 3: return V->M.n; case 4: return sizeof(vil::Rec); default: return 0; } }
 EX(vlWork) double* vlWork() { return &vil::WORK.index; }
 EX(vlStats) i32* vlStats(Village* V) { return V->st; }
 EX(vlRing) double* vlRing(Village* V, int k) { return V->fps.p + V->recs.p[k].fp; } // (its outline; its axis after it: as they were worked out, its boxes hang on the last bit)
-EX(vlSettle) int vlSettle(Village* V, double x0, double z0, double x1, double z1) { return V->settle(x0, z0, x1, z1); }
-EX(vlRest) void vlRest(Village* V) { V->M.free(); hfree(V->lvl); V->lvl = 0; } // (nothing being built: its room given back)
-// the facade programs: the page's (rows of 16) in; how many there are now, and the rows
-EX(vlFacades) double* vlFacades(int n) { if (n >= 0) { vil::facN = n; return vil::facO[0]; } for (int k = 0; k < vil::facN; k++) vil::facWords(vil::facO[k], vil::facW[k]); return 0; }
-EX(vlFacadeN) int vlFacadeN() { return vil::facFull ? -1 : vil::facN; }
-EX(vlFree) void vlFree(Village* V) { V->M.free(); hfree(V->lvl); hfree(V->segs); hfree((void*)V->head); hfree((void*)V->start); hfree((void*)V->pts); hfree((void*)V->ppts); hfree(V->mid); hfree(V->off); hfree(V->piers.p); hfree(V->spans.p); hfree(V->blocks.p); hfree(V->order.p); hfree(V->out.p); hfree(V->recs.p); hfree(V->fps.p); hfree(V->dy.p); hfree(V); }
 }
+// the facade programs (cityMesh.h facade), the session's: every town's and city's, one list. One added (a row of FN numbers): its number, -1: there is no more room; how many there are; one's row
+EX(facadeAdd) int facadeAdd(const double* o) { game::vil::firstOnes(); const int id = game::vil::facade(o); return game::vil::facFull ? -1 : id; }
+EX(facadeN) int facadeN() { game::vil::firstOnes(); return game::vil::facN; }
+EX(facadeRows) const double* facadeRows() { return game::vil::facO[0]; }
