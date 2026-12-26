@@ -4,6 +4,10 @@ launch (src/predownload.js), with its size and a hash of its bytes, so a device 
 release changed; and the files themselves concatenated into packs of about PACK_MB, which is what the game downloads.
 
   python3 tools/manifest.py [ROOT] [--site]
+  python3 tools/manifest.py [ROOT] --seed DIR [--stamp COMMIT,BUILT]
+
+--seed (the Android app's build, tools/native/app/build.sh --real): nothing in ROOT is written. DIR gets the manifest and the page's own files,
+the copy of the site packed with the app; --stamp puts that in src/version.js as the deploy does.
 
 --site (the deploy's): the files of ONLY_PACKED, which the game reads through src/packs.js, are then taken off the site by themselves:
 without it every byte is there twice, and the site has a limit of 1 GB. NEVER in a checkout: it deletes them.
@@ -25,19 +29,25 @@ The page's own files (index.html, src/, vendor/, the core's materials) and those
 (tools/native/app/store.h: it keeps the whole site): in no pack, nor in the total. The browser's are sw.js's work. Last in the file:
 src/predownload.js compares what is before it, so a release that changes only code has no player look through what they have.
 
-manifest.json: { v: 2, total (all files' bytes), files: [[path, size, hash, pack, offset], ...],
+manifest.json: { v: 2, core (the C++ interface version this page and these places need: tools/native/app/core.txt), total (all files' bytes), files: [[path, size, hash, pack, offset], ...],
                  packs: [[path, size, hash, later (0, 1), x, z (the middle of a pack's block, m; 0, 0: none)], ...],
                  page: [[path, size, hash], ...] }
 """
 import hashlib, json, os, re, shutil, sys
 
 SITE = '--site' in sys.argv
+def option(name):
+    return sys.argv.pop(sys.argv.index(name) + 1) if name in sys.argv else None
+
+
+SEED, STAMP = option('--seed'), option('--stamp')
 ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
 ROOT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(__file__), '..'))
 DIRS = ['assets', 'tex']
 SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')  # assets/gfx/: the render core's compiled materials (#642); not loaded by the game yet, so not in the launch download until the core ships
 PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).+\.(html|js|css|svg|webmanifest)$')  # (sw.js: the app has no service worker)
-OUT = os.path.join(ROOT, 'assets', 'manifest.json')
+CORE = int(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'native', 'app', 'core.txt')).read())
+OUT = os.path.join(SEED or ROOT, 'assets', 'manifest.json')
 PACKS = os.path.join(ROOT, 'assets', 'packs')
 PACK_MB = 8
 # not downloaded ahead: what only a device whose graphics chip has no compressed format reads (src/photos.js), as it needs it; every other has these pictures in the .ktx2 files
@@ -84,11 +94,19 @@ def main():
     for f in read(DIRS, SKIP):
         (alone if NOT_AHEAD.match(f[0]) else files).append(f)
     page = [one(n) for n in sorted(os.listdir(ROOT)) if PAGE_TOP.match(n) and os.path.isfile(os.path.join(ROOT, n))] + [f for f in read(PAGE_DIRS) if not f[0].endswith('.md')] + alone
+    if STAMP:
+        commit, built = STAMP.split(',')
+        for f in page:
+            if f[0] == 'src/version.js':
+                for name, value in (('COMMIT', commit), ('BUILT', built)):
+                    f[3] = re.sub(rf"(?m)^export const {name} = .*$".encode(), f"export const {name} = '{value}';".encode(), f[3])
+                f[1], f[2] = len(f[3]), hashlib.sha1(f[3]).hexdigest()[:12]
     groups, blocks = {}, {}
     for f in files:
         b = block_of(f[0])
         (blocks if b else groups).setdefault(b or group_of(f[0]), []).append(f)
-    shutil.rmtree(PACKS, ignore_errors=True); os.makedirs(PACKS)
+    if not SEED:
+        shutil.rmtree(PACKS, ignore_errors=True); os.makedirs(PACKS)
     packs, where = [], {}
 
     def pack(name, bf, later=0, x=0, z=0):
@@ -97,8 +115,9 @@ def main():
             off[f[0]] = len(blob); blob += f[3]
         h = hashlib.sha1(blob).hexdigest()[:12]
         path = f"assets/packs/{name}.{h}.pack"
-        with open(os.path.join(ROOT, path), 'wb') as out:
-            out.write(blob)
+        if not SEED:
+            with open(os.path.join(ROOT, path), 'wb') as out:
+                out.write(blob)
         for f in bf:
             where[f[0]] = (len(packs), off[f[0]])
         packs.append([path, len(blob), h, later, x, z])
@@ -115,8 +134,17 @@ def main():
     for (g, i, j), fs in sorted(blocks.items()):
         pack(f"{g.replace('/', '_')}.{i}_{j}", fs, 1, i * BLOCK * SIDE, j * BLOCK * SIDE)
     total = sum(f[1] for f in files)
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w') as f:
-        json.dump({'v': 2, 'total': total, 'files': [[f[0], f[1], f[2], *where[f[0]]] for f in files], 'packs': packs, 'page': [f[:3] for f in page]}, f, separators=(',', ':'))
+        json.dump({'v': 2, 'core': CORE, 'total': total, 'files': [[f[0], f[1], f[2], *where[f[0]]] for f in files], 'packs': packs, 'page': [f[:3] for f in page]}, f, separators=(',', ':'))
+    if SEED:
+        ahead = [f for f in page if not f[0].startswith(('assets/real/', 'tex/'))]  # (NOT_AHEAD's pictures are fetched like any place file)
+        for f in ahead:
+            p = os.path.join(SEED, f[0]); os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'wb') as out:
+                out.write(f[3])
+        print(f'seed: {len(ahead)} files, {sum(f[1] for f in ahead) / 1e6:.1f} MB, core {CORE} -> {SEED}')
+        return
     if SITE:
         alone = [f for f in files if ONLY_PACKED.match(f[0])]
         for f in alone:

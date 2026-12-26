@@ -24,36 +24,38 @@ public class Main extends Activity {
     static native void storeAsk(int id, String path, double urgency); static native void storeCheck(); static native void storeReport();
 
     static final String TAG = "SkyFrame";
-    // the site's address: the page is shown at it, the files come from it. The real app's is the site's own. This test app's: what it was last started with
-    // (--es site URL); with none it has a made-up address, and nothing but what is in the APK
+    // the site's address: the page is shown at it, the files come from it (Cfg: the real app's is the site's own; the test app's is what it was last
+    // started with, and with none it has a made-up address and nothing but what is in the APK)
     static String SITE, ROOT, ORIGIN, PATH; static boolean fetching;
-    Root root; SurfaceView view; static Main has; WebView page; JavaScriptReplyProxy reply; static SharedArrayBuffer shared; // (static: as long as the process, as the C++ that reads it)
+    boolean booted; int boots; // (the page: the start page has run, Saves.java; times it was asked again)
+    Root root; SurfaceView view; static Main has; WebView page; JavaScriptReplyProxy reply; static SharedArrayBuffer shared; static String startPage; // (static: as long as the process, as the C++ that reads it)
     final double[] out = new double[64];
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; getWindow().setDecorFitsSystemWindows(false);
-        start(getApplicationContext().getAssets(), getFilesDir().getPath(), asset("materials.txt")); openStore(); root = new Root(); view = new SurfaceView(this); root.addView(view, new FrameLayout.LayoutParams(-1, -1)); setContentView(root);
-        view.getHolder().addCallback(new SurfaceHolder.Callback() {
+        start(getApplicationContext().getAssets(), getFilesDir().getPath(), asset("materials.txt")); openStore(); root = new Root(); setContentView(root);
+        if (Cfg.GAME) { view = new SurfaceView(this); root.addView(view, new FrameLayout.LayoutParams(-1, -1)); view.getHolder().addCallback(new SurfaceHolder.Callback() {
             public void surfaceCreated(SurfaceHolder s) { }
             public void surfaceChanged(SurfaceHolder s, int f, int w, int h) { has = Main.this; window(s.getSurface(), w, h); }
             public void surfaceDestroyed(SurfaceHolder s) { if (has == Main.this) { has = null; window(null, 0, 0); } } // (not when a newer activity's has taken its place)
-        });
-        openPage(); registerReceiver(test, new IntentFilter("com.skywright.frame.DO"), RECEIVER_EXPORTED);
+        }); }
+        openPage(); Cfg.opened(this);
     }
-    @Override protected void onResume() { super.onResume(); front(true); storeCheck(); if (page != null) page.onResume(); }
-    @Override protected void onPause() { front(false); if (page != null) page.onPause(); root.drop(); super.onPause(); }
-    @Override protected void onDestroy() { unregisterReceiver(test); closePage(); super.onDestroy(); }
+    @Override protected void onResume() { super.onResume(); front(true); storeCheck(); if (page != null) page.onResume(); Update.tick(this, Cfg.updates(this)); }
+    @Override protected void onPause() { front(false); Saves.copy(this); if (page != null) page.onPause(); root.drop(); super.onPause(); }
+    @Override protected void onDestroy() { Cfg.closed(this); closePage(); super.onDestroy(); }
     @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on) { WindowInsetsController c = getWindow().getInsetsController(); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); c.hide(WindowInsets.Type.systemBars()); } }
-    @Override public void onBackPressed() { say("{\"back\":1}"); } // (the game decides what it means)
+    @Override public void onBackPressed() { // (the game decides what it means)
+        if (reply != null) say("{\"back\":1}"); else if (page != null) page.evaluateJavascript("window.skywrightBack && window.skywrightBack()", null);
+    }
     String asset(String name) { try (InputStream in = getAssets().open(name)) { return new String(in.readAllBytes()).trim(); } catch (IOException e) { return ""; } }
 
     // ---- the store of the site's files (store.h): C++ decides, checks and keeps; this is its network
     void openStore() {
         if (ROOT != null) return; // (once a process)
-        File kept = new File(getFilesDir(), "site.txt"); String s = getIntent().getStringExtra("site");
-        try { if (s != null) try (FileWriter w = new FileWriter(kept)) { w.write(s); } else if (kept.exists()) try (FileInputStream in = new FileInputStream(kept)) { s = new String(in.readAllBytes()).trim(); } else s = asset("site.txt"); } catch (IOException e) { Log.i(TAG, "site: " + e); }
-        fetching = s != null && !s.isEmpty(); SITE = fetching ? s.endsWith("/") ? s : s + "/" : "https://appassets.androidplatform.net/"; Uri u = Uri.parse(SITE); ORIGIN = u.getScheme() + "://" + u.getEncodedAuthority(); PATH = u.getPath(); ROOT = ORIGIN + u.getEncodedPath();
-        storeOpen(getApplicationContext().getAssets(), getFilesDir().getPath() + "/site", fetching, getIntent().getLongExtra("limit", 0), Objects.toString(getIntent().getStringExtra("hold"), ""));
+        String s = Cfg.site(this); fetching = !s.isEmpty(); SITE = fetching ? s.endsWith("/") ? s : s + "/" : "https://appassets.androidplatform.net/"; Uri u = Uri.parse(SITE); ORIGIN = u.getScheme() + "://" + u.getEncodedAuthority(); PATH = u.getPath(); ROOT = ORIGIN + u.getEncodedPath();
+        startPage = asset("boot.html").replace("/*ENTRIES*/", Saves.ENTRIES);
+        storeOpen(getApplicationContext().getAssets(), getFilesDir().getPath() + "/site", fetching, Cfg.limit(this), Cfg.hold(this));
         if (fetching) for (int i = 0; i < 3; i++) { Thread t = new Thread(Main::fetch, "fetch" + i); t.setDaemon(true); t.start(); }
         ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() { @Override public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) { return served(r); } });
     }
@@ -71,6 +73,7 @@ public class Main extends Activity {
     static WebResourceResponse served(WebResourceRequest r) {
         Uri u = r.getUrl(); if (u.toString().equals(ORIGIN + "/favicon.ico") && !ROOT.equals(ORIGIN + "/")) return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Map.of(), new ByteArrayInputStream(new byte[0])); // (the web view asks for this of its own accord, outside the site's folder)
         if (!u.toString().startsWith(ROOT)) return null; String p = u.getPath().substring(PATH.length()); if (p.isEmpty() || p.endsWith("/")) p += "index.html";
+        if (p.equals(Saves.BOOT)) return new WebResourceResponse("text/html", "utf-8", 200, "OK", Map.of("Document-Isolation-Policy", "isolate-and-require-corp", "Cache-Control", "no-store"), new ByteArrayInputStream(startPage.getBytes())); // (the app's own, not the site's)
         final String path = p; String type = type(path); Map<String, String> h = Map.of("Document-Isolation-Policy", "isolate-and-require-corp", "Cache-Control", "no-store");
         // (no service worker here: it would be a second cache that disagrees. No manifest for the page: it would download what the app keeps a second time, src/predownload.js)
         boolean no = path.equals("sw.js") || path.equals("assets/manifest.json"), has = !no && storeHas(path);
@@ -91,7 +94,7 @@ public class Main extends Activity {
 
     // ---- the page
     void openPage() {
-        WebView w = page = new WebView(this); w.setBackgroundColor(Color.TRANSPARENT); WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setSupportZoom(false); w.setOverScrollMode(View.OVER_SCROLL_NEVER); w.setVerticalScrollBarEnabled(false); w.setHorizontalScrollBarEnabled(false);
+        WebView w = page = new WebView(this); w.setBackgroundColor(Color.TRANSPARENT); WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setSupportZoom(false); s.setUserAgentString(s.getUserAgentString() + " SkywrightApp/android"); if (!Cfg.GAME) w.setBackgroundColor(0xff14181d); w.setOverScrollMode(View.OVER_SCROLL_NEVER); w.setVerticalScrollBarEnabled(false); w.setHorizontalScrollBarEnabled(false);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST) && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.getProfile(w).setCrossOriginIsolatedAllowlist(Set.of(ORIGIN)); // (only an isolated page may have shared memory)
         w.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return served(r); }
@@ -101,12 +104,13 @@ public class Main extends Activity {
                 if (r.isForMainFrame() && ("https".equals(u.getScheme()) || "http".equals(u.getScheme()))) { Log.i(TAG, "outside " + u); try { startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)); } catch (ActivityNotFoundException e) { Log.i(TAG, "no browser"); } }
                 return true;
             }
+            @Override public void onPageFinished(WebView v, String url) { if (v == page && !booted && !url.contains(Saves.BOOT) && boots++ < 3) { Log.i(TAG, "the old worker answered for the start page: again"); v.loadUrl(ROOT + Saves.BOOT); } }
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { Log.i(TAG, "page gone, crashed " + d.didCrash()); if (v == page) { closePage(); openPage(); } return true; } // (the picture stays; without this the app would go too)
         });
         w.setWebChromeClient(new WebChromeClient() { @Override public boolean onConsoleMessage(ConsoleMessage m) { Log.i(TAG, "page: " + m.message()); return true; } });
-        w.addJavascriptInterface(new Copied(), "copied"); // (the numbers, where they can't be shared; and which touches are the page's)
-        WebViewCompat.addWebMessageListener(w, "app", Set.of(ORIGIN), (v, m, from, main, back) -> { if (!main || v != page) return; reply = back; if (m.getType() == WebMessageCompat.TYPE_ARRAY_BUFFER) back.postMessage(m.getArrayBuffer()); else said(m.getData()); });
-        root.addView(w, new FrameLayout.LayoutParams(-1, -1)); w.loadUrl(ROOT + "index.html");
+        if (Cfg.GAME) w.addJavascriptInterface(new Copied(), "copied"); // (the numbers, where they can't be shared; and which touches are the page's)
+        WebViewCompat.addWebMessageListener(w, "app", Set.of(ORIGIN), (v, m, from, main, back) -> { if (!main || v != page) return; reply = back; if (m.getType() == WebMessageCompat.TYPE_ARRAY_BUFFER) back.postMessage(m.getArrayBuffer()); else if (m.getData() != null) said(m.getData()); });
+        Saves.listen(this, w); root.addView(w, new FrameLayout.LayoutParams(-1, -1)); booted = false; boots = 0; w.loadUrl(ROOT + Saves.BOOT);
     }
     void closePage() { WebView w = page; if (w != null) gone(); page = null; reply = null; root.mine = new float[0]; root.drop(); if (w != null) { root.removeView(w); w.destroy(); } }
     void say(String s) { if (reply != null) reply.postMessage(s); }
@@ -119,10 +123,10 @@ public class Main extends Activity {
         else Log.i(TAG, "said " + s);
     }
     class Copied {
-        @JavascriptInterface public String swap(double[] in) { synchronized (out) { Main.swap(in, out); StringBuilder b = new StringBuilder(400); for (double v : out) b.append(v == 0 ? "0" : Double.toString(v)).append(','); return b.toString(); } }
-        @JavascriptInterface public void mine(double[] r) { float[] f = new float[r.length]; for (int i = 0; i < f.length; i++) f[i] = (float) r[i]; root.mine = f; } // (left, top, right, bottom each, in the window's pixels)
-        @JavascriptInterface public String cross(String block) { return Main.cross(block); } // (src/linkApp.js)
-        @JavascriptInterface public String echo(String block, int bytes) { return Main.echo(block, bytes); } // (what a crossing of that size costs)
+        @JavascriptInterface public String swap(double[] in) { if (in == null) return ""; synchronized (out) { Main.swap(in, out); StringBuilder b = new StringBuilder(400); for (double v : out) b.append(v == 0 ? "0" : Double.toString(v)).append(','); return b.toString(); } }
+        @JavascriptInterface public void mine(double[] r) { if (r == null) return; float[] f = new float[Math.min(r.length, 1024)]; for (int i = 0; i < f.length; i++) f[i] = (float) r[i]; root.mine = f; } // (left, top, right, bottom each, in the window's pixels)
+        @JavascriptInterface public String cross(String block) { return block == null ? "" : Main.cross(block); } // (src/linkApp.js)
+        @JavascriptInterface public String echo(String block, int bytes) { return block == null ? "" : Main.echo(block, bytes); } // (what a crossing of that size costs)
         @JavascriptInterface public int nothing() { return 0; }
     }
 
@@ -133,6 +137,7 @@ public class Main extends Activity {
         boolean pages(float x, float y) { float[] m = mine; for (int i = 0; i + 3 < m.length; i += 4) if (x >= m[i] && x < m[i + 2] && y >= m[i + 1] && y < m[i + 3]) return true; return false; }
         void drop() { its = 0; Main.touch(-1, 3, 0, 0, SystemClock.uptimeMillis()); } // (-1: all of them)
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            if (!Cfg.GAME) return super.dispatchTouchEvent(e); // (every touch is the page's)
             int a = e.getActionMasked(), k = e.getActionIndex(), id = e.getPointerId(k), n = e.getPointerCount(); if (a == MotionEvent.ACTION_DOWN) its = 0;
             boolean down = a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN, up = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP;
             if (down && page != null && pages(e.getX(k), e.getY(k))) { if (its == 0) since = e.getEventTime(); its |= 1 << id; }
@@ -152,26 +157,5 @@ public class Main extends Activity {
                 if (o == null) o = MotionEvent.obtain(since, t, act, m, p, c, e.getMetaState(), 0, e.getXPrecision(), e.getYPrecision(), e.getDeviceId(), e.getEdgeFlags(), e.getSource(), e.getFlags()); else o.addBatch(t, c, e.getMetaState()); }
             page.dispatchTouchEvent(o); o.recycle();
         }
-    }
-
-    // ---- for the test (test.py): am broadcast -a com.skywright.frame.DO --es do WHAT
-    final BroadcastReceiver test = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) {
-        String d = i.getStringExtra("do");
-        if (d.equals("state")) Log.i(TAG, "state " + i.getStringExtra("n") + " " + state());
-        else if (d.equals("crash")) page.loadUrl("chrome://crash");
-        else if (d.equals("finish")) finish();
-        else if (d.equals("fingers")) fingers();
-        else if (d.equals("ask")) storeAsk(i.getIntExtra("id", 0), i.getStringExtra("path"), i.getFloatExtra("urgency", 0));
-        else if (d.equals("store")) storeReport();
-        else if (d.equals("hide")) { view.setVisibility(View.GONE); root.postDelayed(() -> view.setVisibility(View.VISIBLE), 1500); }
-        else { String x = i.getStringExtra("a"); say("{\"do\":\"" + d + "\"" + (x == null ? "" : ",\"a\":" + org.json.JSONObject.quote(x)) + "}"); }
-    } };
-    /** One finger on the page's button, another off it: down, down, both move, up, up */
-    void fingers() {
-        float[] m = root.mine; if (m.length < 4) return; float bx = (m[0] + m[2]) / 2, by = (m[1] + m[3]) / 2, x = root.getWidth() * 0.7f, y = root.getHeight() * 0.6f; long t = SystemClock.uptimeMillis();
-        MotionEvent.PointerProperties[] p = { new MotionEvent.PointerProperties(), new MotionEvent.PointerProperties() }; for (int i = 0; i < 2; i++) { p[i].id = i; p[i].toolType = MotionEvent.TOOL_TYPE_FINGER; }
-        MotionEvent.PointerCoords[] c = { new MotionEvent.PointerCoords(), new MotionEvent.PointerCoords() }; for (MotionEvent.PointerCoords q : c) { q.pressure = 1; q.size = 1; } c[0].x = bx; c[0].y = by; c[1].x = x; c[1].y = y; int ONE = 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
-        int[][] steps = { { 0, 1 }, { 5 | ONE, 2 }, { 2, 2 }, { 2, 2 }, { 6 | ONE, 2 }, { 1, 1 } }; int k = 0;
-        for (int[] s : steps) { if (s[0] == 2) { c[0].x += 3; c[1].x += 20; } MotionEvent e = MotionEvent.obtain(t, t + 16 * k++, s[0], s[1], p, c, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0); root.dispatchTouchEvent(e); e.recycle(); }
     }
 }

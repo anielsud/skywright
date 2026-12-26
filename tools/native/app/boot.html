@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>starting</title><style>html{background:#14181d}</style>
+<script>
+// Loaded by the app before the game's page, at the page's own address (Saves.java). Once: the old web shell's service worker and its caches go.
+// At every start: the saved vehicles and settings are copied to the app, or, if there are none here and the app has a copy, put back.
+const ask = (s) => new Promise((done) => { boot.onmessage = (e) => done(e.data); boot.postMessage(s); });
+const entries = /*ENTRIES*/;
+(async () => {
+  try {
+    if (await ask('clear?') === 'yes') {
+      const q = new URLSearchParams(location.search), R = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : [];
+      for (const r of R) await r.unregister();
+      if (R.length && !q.has('was')) { location.replace('__app-boot.html?was=' + R.length); return; } // (again, out of the worker's hands: it can put nothing back)
+      const K = window.caches ? await caches.keys() : []; for (const k of K) await caches.delete(k);
+      await ask(`cleared ${q.get('was') || 0} ${K.length}`);
+    }
+    const now = entries();
+    if (Object.keys(now).length) await ask('keep ' + JSON.stringify(now));
+    else { const had = await ask('restore'); if (had) for (const [k, v] of Object.entries(JSON.parse(had))) localStorage.setItem(k, v); }
+  } catch (e) { console.log('boot: ' + e); }
+  await ask('done'); location.replace('index.html');
+})();
+</script>
