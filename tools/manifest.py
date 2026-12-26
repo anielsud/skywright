@@ -17,6 +17,13 @@ Later: files that aren't wanted before the hangar opens (LATER: the near ground,
 their own, a pack a block of BLOCK x BLOCK squares (tools/bake/SQUARES.md), so that the game can fetch those near the player first; but the
 block the place's own coordinates start in, where the airfield is, comes with the rest.
 
+Zipped: a file that gzip makes at least a ZIP_SHARE smaller, and ZIP_LEAST bytes, is in its pack gzipped (the packs are sent as they are, with no
+HTTP compression); src/packs.js and the app's store unzip it, and the device keeps the file as ever, under the size and hash of its own bytes. Not the
+files of ONLY_PACKED. Such files have packs of their own (their group's name + .z), and for code from before this (a cached page, an installed app: it
+must never keep zipped bytes as the file) their entry in files still names a pack that is the file itself, by itself on the site, at place 0; where it
+really is, is in the manifest's "zip": {path: [pack, offset, size in the pack]}, which that code passes over. A .z pack no entry in files names, so
+that code never fetches one. The manifest's "total" is what is downloaded: the packs' bytes, not those of the packs that stand for a file.
+
 Run by the deploy (.github/workflows/deploy.yml) after everything under assets/ is in place (assets/boot/ is made
 there), never committed. The other loose files are still served (the game's fetch for a file it lacks, a local server).
 Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network) nor NOT_AHEAD.
@@ -29,7 +36,8 @@ manifest.json: { v: 2, total (all files' bytes), files: [[path, size, hash, pack
                  packs: [[path, size, hash, later (0, 1), x, z (the middle of a pack's block, m; 0, 0: none)], ...],
                  page: [[path, size, hash], ...] }
 """
-import hashlib, json, os, re, shutil, sys
+import hashlib, json, os, re, shutil, sys, zlib
+from concurrent.futures import ThreadPoolExecutor
 
 SITE = '--site' in sys.argv
 ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -40,6 +48,7 @@ PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).
 OUT = os.path.join(ROOT, 'assets', 'manifest.json')
 PACKS = os.path.join(ROOT, 'assets', 'packs')
 PACK_MB = 8
+ZIP_SHARE, ZIP_LEAST = 0.1, 4096  # (less is not worth unzipping; and each zipped file is a request of its own to code from before)
 # not downloaded ahead: what only a device whose graphics chip has no compressed format reads (src/photos.js), as it needs it; every other has these pictures in the .ktx2 files
 NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|groundmap\.png)$')
 ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
@@ -79,6 +88,38 @@ def one(rel):
     return [rel, len(b), hashlib.sha1(b).hexdigest()[:12], b]
 
 
+def zipped(b):
+    """b gzipped, the same bytes every time (no time or system in the header), or None: not worth it"""
+    if len(b) < ZIP_LEAST:
+        return None
+    c = zlib.compressobj(9, zlib.DEFLATED, 31)
+    z = bytearray(c.compress(b) + c.flush())
+    z[9] = 255  # (which system wrote it: unknown)
+    return bytes(z) if len(b) - len(z) >= max(ZIP_LEAST, len(b) * ZIP_SHARE) else None
+
+
+def zip_apart(groups):
+    """the files worth gzipping, out of their groups into groups of their own, with their bytes gzipped (size and hash: still the file's) -> {path: gzipped}"""
+    fs = [f for g in groups.values() for f in g if not ONLY_PACKED.match(f[0])]
+    with ThreadPoolExecutor() as ex:  # (most of this script's time; zlib lets the others run)
+        Z = {f[0]: z for f, z in zip(fs, ex.map(lambda f: zipped(f[3]), fs)) if z}
+    for g in list(groups):
+        groups[g + '.z'] = [[*f[:3], Z[f[0]]] for f in groups[g] if f[0] in Z]
+        groups[g] = [f for f in groups[g] if f[0] not in Z]
+    return Z
+
+
+def stand_ins(files, packs, where, Z):
+    """for each zipped file, a pack that is the file itself, which its entry in files then names -> (the manifest's zip, the bytes to download)"""
+    total, zat = sum(p[1] for p in packs), {}
+    for f in files:
+        if f[0] in Z:
+            zat[f[0]] = [*where[f[0]], len(Z[f[0]])]
+            where[f[0]] = (len(packs), 0)
+            packs.append([f[0], f[1], f[2], 0, 0, 0])
+    return zat, total
+
+
 def main():
     files, alone = [], []
     for f in read(DIRS, SKIP):
@@ -90,6 +131,7 @@ def main():
         (blocks if b else groups).setdefault(b or group_of(f[0]), []).append(f)
     shutil.rmtree(PACKS, ignore_errors=True); os.makedirs(PACKS)
     packs, where = [], {}
+    Z = zip_apart(groups)
 
     def pack(name, bf, later=0, x=0, z=0):
         blob, off = bytearray(), {}
@@ -114,18 +156,20 @@ def main():
             pack(f"{g.replace('/', '_')}.{bi}", bf)
     for (g, i, j), fs in sorted(blocks.items()):
         pack(f"{g.replace('/', '_')}.{i}_{j}", fs, 1, i * BLOCK * SIDE, j * BLOCK * SIDE)
-    total = sum(f[1] for f in files)
+    zat, total = stand_ins(files, packs, where, Z)
     with open(OUT, 'w') as f:
-        json.dump({'v': 2, 'total': total, 'files': [[f[0], f[1], f[2], *where[f[0]]] for f in files], 'packs': packs, 'page': [f[:3] for f in page]}, f, separators=(',', ':'))
+        json.dump({'v': 2, 'total': total, 'files': [[f[0], f[1], f[2], *where[f[0]]] for f in files], 'packs': packs, 'zip': zat, 'page': [f[:3] for f in page]}, f, separators=(',', ':'))
     if SITE:
         alone = [f for f in files if ONLY_PACKED.match(f[0])]
         for f in alone:
             os.remove(os.path.join(ROOT, f[0]))
         print(f'by themselves no more: {len(alone)} files, {sum(f[1] for f in alone) / 1e6:.1f} MB')
+    del packs[len(packs) - len(zat):]  # (what is said below is of the real ones)
+    print(f"zipped: {len(zat)} files, {sum(f[1] for f in files if f[0] in zat) / 1e6:.1f} MB as {sum(v[2] for v in zat.values()) / 1e6:.1f} MB")
     first = sum(p[1] for p in packs if not p[3])
     print(f'at launch {first / 1e6:.1f} MB in {sum(not p[3] for p in packs)} packs, later {(total - first) / 1e6:.1f} MB in {sum(p[3] for p in packs)}')
     print(f'the page: {len(page)} files, {sum(f[1] for f in page) / 1e6:.1f} MB')
-    print(f'manifest: {len(files)} files, {total / 1e6:.1f} MB, in {len(packs)} packs (largest {max(p[1] for p in packs) / 1e6:.1f} MB) -> {os.path.relpath(OUT, ROOT)}')
+    print(f'manifest: {len(files)} files, {sum(f[1] for f in files) / 1e6:.1f} MB, {total / 1e6:.1f} MB to download, in {len(packs)} packs (largest {max(p[1] for p in packs) / 1e6:.1f} MB) -> {os.path.relpath(OUT, ROOT)}')
 
 
 if __name__ == '__main__':

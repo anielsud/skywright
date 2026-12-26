@@ -2,7 +2,7 @@
 // owner's call, "pre-download all chunks and assets on app launch, and show an accurate progress bar". A flight then never
 // fetches mid-air, and the tablet spends no time on it then.
 //  - What: assets/manifest.json (tools/manifest.py, made by the deploy): every file with its size, a hash of its bytes
-//    and where it is in assets/packs/: the files concatenated into packs of ~8 MB, which is what's downloaded (one
+//    and where it is in assets/packs/: the files (those that gain by it gzipped) concatenated into packs of ~8 MB, which is what's downloaded (one
 //    request a file, ~12k, ran into GitHub Pages' rate limits). How they are fetched and kept: packs.js.
 //  - Not all before the hangar opens: the packs the manifest calls later (New York's near ground and traffic, by pieces of the city)
 //    come after it, on a thread of their own, nearest the player first (restLater); one the game wants before then comes at once.
