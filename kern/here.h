@@ -33,7 +33,11 @@ static inline airport::Airport& airport::theAir() { return thePlace->air; }
 static inline Laying*& theLaying() { return thePlace->laying; }
 static inline vil::Made& vil::theMade() { return thePlace->village; }
 }
+#ifdef __wasm__
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
+#else
+#include <new>
+#endif
 using game::goTo;
 EX(worldIn) void worldIn(OnePlace* p) { goTo(p ? p : &NOWHERE); } // (0: none)
 // a new one, nothing in it; 0: there are too many

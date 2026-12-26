@@ -3,7 +3,11 @@
 // One heap (mem.h): what one job gives back, the next one's, whoever's it is; one arena for the first two's jobs, emptied at each one's start.
 // optimise: -O3
 #define SHARED_HEAP
+#ifdef __wasm__
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
+#else
+#include <new>
+#endif
 #include "ground.cpp"
 #include "shapes.h"
 namespace laid {
