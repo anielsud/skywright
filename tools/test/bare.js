@@ -3,6 +3,7 @@
 //              grid point within the thinning's tolerance; no hole, no overlap, nothing face down; the far make's points the near one's; the same bytes each time; the old terrain's heights where
 //              no square is beside; stood on as they are drawn
 //   broken     what isn't a recipe
+//   outer      past the core map, what a worker is sent is the same whatever terrain tiles have come in
 //   baked      where a place's converted squares are linked in (assets/real/islands/squares: not in git): the border of every stored one is that of the made one beside it. It isn't once the natural
 //              ground has been changed: then the squares are to be baked again (tools/bake/layout_squares.sh)
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 export const nodeSuite = { files: ['kern/bare.h', 'src/bare.js', 'kern/squares.h', 'kern/jobs.cpp', 'src/squares.js', 'kern/field.cpp'], headless: true };
 const ROOT = fileURLToPath(new URL('../../', import.meta.url)), DIR = ROOT + 'assets/real/islands/squares/';
 export const linked = () => existsSync(DIR + 'n');
-export const cases = () => [{ id: 'gentle' }, { id: 'steep' }, { id: 'broken' }, ...(linked() ? [{ id: 'baked', world: 'islands composed', cost: 10 }] : [])];
+export const cases = () => [{ id: 'gentle' }, { id: 'steep' }, { id: 'broken' }, { id: 'outer', world: 'islands composed', cost: 5 }, ...(linked() ? [{ id: 'baked', world: 'islands composed', cost: 10 }] : [])];
 
 const SIDE = 400, S = 40000, SP = 11.72, X0 = -1210.3, Z0 = -1190.7, HEAD = 1712, TOLD = 101;
 const HILLS = { gentle: (x, z) => 40 + 30 * Math.sin(x / 90) * Math.cos(z / 130) + 4 * Math.sin(x / 17 + z / 23), steep: (x, z) => 900 + 2.1 * x + 60 * Math.sin(x / 60) * Math.sin(z / 45) }, old = (f) => (x, z) => f(x, z) + 3 + Math.sin(x / 9 + z / 7);
@@ -59,6 +60,11 @@ export async function runCase(c) {
   if (c.id === 'broken') {
     const f = HILLS.gentle, made = () => true, z = told(f, 2, 3, made), no = (name, b, a = 2, q = 3, far = 1) => { let e = ''; try { openSquare(b, a, q, far, 2); } catch (x) { e = x.message; } ok(name, /bare ground|packed file/.test(e), e || 'opened'); }, w = (k, v) => { const b = z.slice(); new Int32Array(b.buffer)[k] = v; return b; };
     no('cut short', z.subarray(0, 900)); no('a height short', z.subarray(0, z.length - 4)); no('another square', z, 2, 4); no('its size not its own', w(1, z.length + 4)); no('no grid', w(7, 1)); no('then something that is no file', Buffer.concat([z, Buffer.alloc(40, 7)])); ok('and whole, it opens', openSquare(z, 2, 3, 1, 2).length > 1000); return out;
+  }
+  if (c.id === 'outer') {
+    const { worldAt } = await import('./node/world.mjs'), { recipe } = await import('../../src/bare.js'), { world: w } = await worldAt('islands', 'composed'), was = w.tiles, made = (a, q) => (q < -29 ? undefined : true), of = (t, rim) => { w.tiles = t; try { return recipe(w, 14, -29, made, () => rim); } finally { w.tiles = was; } };
+    for (const rim of [true, false]) { const a = of(null, rim), b = of({ sample: () => -99 }, rim), n = new Int32Array(a.buffer, 0, 10), side = new Float32Array(a.buffer, 96 + 2 * TOLD * 4, TOLD); ok(`${rim ? 'the rim' : 'beside no square'}: not the tiles that are there`, !Buffer.compare(a, b)); ok(`${rim ? 'the rim' : 'beside no square'}: past the core`, n[4] & 4 && side.every((y) => y > -400 && Math.abs(y) >= 0.29), [n[4], side[0]]); }
+    return out;
   }
   // the converted squares of a place
   const { worldAt } = await import('./node/world.mjs'), { recipe } = await import('../../src/bare.js'), { world: w } = await worldAt('islands', 'composed'), ix = JSON.parse(readFileSync(ROOT + 'assets/real/islands/squares.json')), has = new Map();

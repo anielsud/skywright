@@ -1,5 +1,5 @@
 // What a worker is sent to make a square of bare ground of, instead of a file (kern/bare.h Recipe, whose fields these are): the place's own natural heights over it, and what is beside it.
-import { heightGrid } from './fieldK.js';
+import { heightGrid, rawHeight } from './fieldK.js';
 
 const MARK = 0x45524142, SIDE = 400, TOLD = 101, HEAD = 80 + 4 * 4 + 4 * TOLD * 4, OUT = 2, STAY = 30, TURN = 100; // (OUT: grid points past the square on each side: a normal on its border reads one step out)
 // (a square of the rim, r: one that is there only so that no stored one lies beside the old terrain. The place's old roads had none there: the terrain is what was seen, a coarser grid of the same
@@ -9,14 +9,17 @@ const [OPEN, TIP, FULL] = [1, 16, 256], BY = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 export function recipe(w, a, c, made, rim, file = null) {
   const G = w.real.hi, X = a * SIDE, Z = c * SIDE, i0 = Math.floor((X - G.x0) / G.sp) - OUT, j0 = Math.floor((Z - G.z0) / G.sp) - OUT, ni = Math.ceil(SIDE / G.sp) + 2 * OUT + 1, n = HEAD + ni * ni * 4, B = new ArrayBuffer(n + (file ? file.byteLength : 0)), self = made(a, c);
   let what = 0; const S = new Float32Array(B, 96, 4 * TOLD), T = new Float32Array(B, 80, 4);
-  BY.forEach(([i, j], e) => { const by = made(a + i, c + j); if (by === undefined) { what |= OPEN << e; for (let k = 0; k < TOLD; k++) { const t = k * (SIDE / (TOLD - 1)); S[e * TOLD + k] = e < 2 ? w.sampleToday(X + (e & 1) * SIDE, Z + t) : w.sampleToday(X + t, Z + (e & 1) * SIDE); } } else if (!by || !self) what |= FULL << e; });
-  for (let k = 0; k < 4; k++) { const i = k & 1, j = k >> 1; if ([[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([p, q]) => made(a + i + p, c + j + q) === undefined)) { what |= TIP << k; T[k] = w.sampleToday(X + i * SIDE, Z + j * SIDE); } }
+  BY.forEach(([i, j], e) => { const by = made(a + i, c + j); if (by === undefined) { what |= OPEN << e; for (let k = 0; k < TOLD; k++) { const t = k * (SIDE / (TOLD - 1)); S[e * TOLD + k] = e < 2 ? today(w, X + (e & 1) * SIDE, Z + t) : today(w, X + t, Z + (e & 1) * SIDE); } } else if (!by || !self) what |= FULL << e; });
+  for (let k = 0; k < 4; k++) { const i = k & 1, j = k >> 1; if ([[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([p, q]) => made(a + i + p, c + j + q) === undefined)) { what |= TIP << k; T[k] = today(w, X + i * SIDE, Z + j * SIDE); } }
   new Int32Array(B, 0, 10).set([MARK, n, a, c, what, i0, j0, ni, ni, 0]); new Float64Array(B, 40, 3).set([G.x0, G.z0, G.sp]); /* (their places in the block: 40, 48, 56) */
   const H = new Float32Array(B, HEAD, ni * ni); heightGrid(w, H, { x0: G.x0, z0: G.z0, sx: G.sp, i0, j0, ni, nj: ni, snap: true }); if (rim(a, c)) turned(w, H, a, c, made, rim, { x0: G.x0 + i0 * G.sp, z0: G.z0 + j0 * G.sp, sp: G.sp, n: ni }); if (file) new Uint8Array(B, n).set(new Uint8Array(file.buffer || file, file.byteOffset || 0, file.byteLength)); return new Uint8Array(B);
 }
+// the old terrain's height at a point. Past the core map it is drawn of tiles, finer or coarser as they came in: there the ground they are all made of, or a square would depend on when it was made
+const core = (w, x, z) => { const h = w.ground.half; return x >= -h && z >= -h && x < h && z < h; };
+const today = (w, x, z) => (core(w, x, z) ? w.sampleToday(x, z) : w.shoreSnap(rawHeight(w, x, z)));
 function turned(w, H, a, c, made, rim, { x0, z0, sp, n }) {
   const L = [], P = [], K = []; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (made(a + i, c + j) !== undefined && !rim(a + i, c + j)) L.push([(a + i) * SIDE, (c + j) * SIDE]);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = x0 + i * sp, z = z0 + j * sp; let d = Infinity; for (const [X, Z] of L) d = Math.min(d, Math.hypot(Math.max(0, X - x, x - X - SIDE), Math.max(0, Z - z, z - Z - SIDE))); const t = Math.min(1, (d - STAY) / TURN); if (t > 0) { P.push(x, z); K.push(j * n + i, t); } }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = x0 + i * sp, z = z0 + j * sp; if (!core(w, x, z)) continue; let d = Infinity; for (const [X, Z] of L) d = Math.min(d, Math.hypot(Math.max(0, X - x, x - X - SIDE), Math.max(0, Z - z, z - Z - SIDE))); const t = Math.min(1, (d - STAY) / TURN); if (t > 0) { P.push(x, z); K.push(j * n + i, t); } }
   const T = w.ground.many(Float64Array.from(P), true); for (let k = 0; k < T.length; k++) { const q = K[k * 2], t = K[k * 2 + 1]; H[q] = t < 1 ? w.shoreSnap(H[q] + (T[k] - H[q]) * t) : T[k]; }
 }
 // does it need the old terrain's heights (which are there only once that is built)?
