@@ -47,7 +47,7 @@ export class StreetK {
   // (every car as an object: the tests')
   get list() { return (this._list ||= Array.from({ length: this.n }, (_, i) => new Car(this, i))); }
   // the World's place in the module was made again (its grids or roads changed): what the traffic holds of the old one let go of, and found in the new
-  moved(W) { this.E.trMoved(this.S, 0); this.W = W; this.E = W.E; this.E.trMoved(this.S, 1); }
+  moved(W) { this.E.trMoved(this.S, 0); this.W = W; this.E = W.E; this._ab = null; /* (the answers are another place's now) */ this.E.trMoved(this.S, 1); }
   f64(q, n) { return new Float64Array(this.E.memory.buffer, this.at[q], n); }
   // the cars' rows, as they are now (the view made again when the memory has grown, which drops the old one)
   get cars() { const b = this.E.memory.buffer; if (b !== this._b) { this._b = b; this._cars = new Float64Array(b, this.at[0], this.n * SIZE.car); } return this._cars; }
