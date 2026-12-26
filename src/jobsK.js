@@ -39,7 +39,9 @@ export class Runner {
     } catch (e) { this.E = null; this.chunks.clear(); return { end: BAD, bufs: [], why: String(e?.stack || e) }; }
   }
   // the layout's chunks kept here as they are, not in the module's memory till they are wanted
-  ground(b, ext) { const [op, i, j] = slot(b, Int32Array, 0); if (op === ALL || op === FORGET) this.chunks.clear(); else if (op === CHUNK_IN) { this.chunks.set(i + ',' + j, ext); return []; } else if (op === CHUNK_OUT) this.chunks.delete(i + ',' + j); return ext; }
+  ground(b, ext) {
+    const h = b.length >= 88 ? new Int32Array(b.buffer, b.byteOffset, 2) : [0, 0], n = h[1]; if (n < 1 || h[0] < 88 || h[0] & 15 || h[0] + n * 4 > b.length) return ext; /* (broken: jobRun says so) */ const [op, i, j] = new Int32Array(b.buffer, b.byteOffset + h[0], n);
+    if (op === ALL || op === FORGET) this.chunks.clear(); else if (op === CHUNK_IN && n > 3 && ext.length > 4) { this.chunks.set(i + ',' + j, ext); return []; } else if (op === CHUNK_OUT) this.chunks.delete(i + ',' + j); return ext; }
 }
 
 // ---- the ground: { b, ext } each, in order; the same eleven slots whatever it tells
