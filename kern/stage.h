@@ -177,7 +177,6 @@ EX(stageRoom) u8* stageRoom(Stage* S, int f, int w, int h) { S->begin(); return 
 EX(stageCame) u32 stageCame(Stage* S, int f) { S->came(f); return S->k[f].id; }
 // the building walls of a quality, baked by the host from what is stored: their textures (0: nobody wants them now), by walls.h Pic, for it to fill; after them where the cells' averages go. And the ways a wall is put together, 16 bytes each, as whoever adds one writes them
 EX(stageWalls) u32* stageWalls(Stage* S, int f, int px, int n, int levels) { S->begin(); facade::Sheet* W = S->walls(f, px, n, levels); return W ? W->pic : 0; }
-EX(stageWords) u8* stageWords() { return facade::WORDS.b; }
 EX(stagePlace) u32 stagePlace(Stage* S, int f, int w, int h) { S->begin(); return S->place(f, w, h); }
 EX(stageLost) void stageLost(Stage* S, int f) { S->begin(); S->lost(f); }
 EX(stageReady) int stageReady(const Stage* S, const Hold* h) { return S->ready(*h); }

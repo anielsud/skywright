@@ -13,12 +13,15 @@ static void bare(const double* r, int n) { const int m = WDS.nKeep * 4 + WDS.nTo
 }
 namespace game {
 // ---- a file asked for once a World stands, by whoever is to have it: which file it is and the number of what asked (Growth), under every load's own numbers (placeFiles.h ldFile hands it back here)
-enum { LATE_PLANTS, LATE_STREETS, LATE_CANOPY, LATE_KINDS = 4, LATE_MOST = 1000 };
+enum { LATE_PLANTS, LATE_STREETS, LATE_CANOPY, LATE_SIGNS, LATE_KINDS = 4, LATE_MOST = 1000 };
 #ifdef __wasm__
 IMPORT(lateAsk) void lateAsk(u32 id, const char* path);
 #else
 static void lateAsk(u32 id, const char* path) { fileAsk(id, path, 0); }
 #endif
+// a file f of a place's
+static void lateOf(u32 id, const nature::PlaceData& P, const char* f) { char p[64]; int i = 0; const char* const part[4] = {"assets/real/", P.id, "/", f}; for (const char* s : part) while (*s && i < 63) p[i++] = *s++; p[i] = 0; lateAsk(id, p); }
+static bool lateSigns(i32 id, int state, u8* b, u32 n); // (a city's: placeSkyline.h)
 
 namespace plants {
 enum { IDX, POS, UV, NOR, COL, WIND, ARRAYS, PLAIN = 0, LEAN = 1 };
@@ -109,9 +112,7 @@ static Growth* growthNew(const Making& M, int tier, const char*& why) {
   static i32 count = 0; count = count % (LATE_MOST - 1) + 1; o->id = count; growths().push(o); return o;
 }
 // what comes late asked for: the far canopy; a city's street trees
-static void growthAsks(const Growth& g, const Making& M) {
-  char p[64]; const auto ask = [&](int k, const char* f) { int i = 0; const char* const part[4] = {"assets/real/", M.data->id, "/", f}; for (const char* s : part) while (*s && i < 63) p[i++] = *s++; p[i] = 0; lateAsk(g.id * LATE_KINDS + k, p); }; ask(LATE_CANOPY, "canopy.bin.gz"); if ((M.of & Making::OF_CITY) && g.F->kinds[1].n) ask(LATE_STREETS, "trees.bin.gz");
-}
+static void growthAsks(const Growth& g, const Making& M) { lateOf((u32)g.id * LATE_KINDS + LATE_CANOPY, *M.data, "canopy.bin.gz"); if ((M.of & Making::OF_CITY) && g.F->kinds[1].n) lateOf((u32)g.id * LATE_KINDS + LATE_STREETS, *M.data, "trees.bin.gz"); }
 static void growthEnd(Growth* g) { AtHome h; for (int k = 0; k < growths().n; k++) if (growths().p[k] == g) { growths().cut(k); break; } if (g->far && !g->taken) canopy::cnFree(g->far); g->F->end(); if (g->L) grove::lwFree(g->L); grove::grFree(g->G); hfree(g); }
 
 // the far canopy's file, unpacked (b: n bytes): 'SKN1', u32 header length, JSON { x0, z0, res: the levels' cells, block: cells a side, nb: top blocks a side, blocks: [level, i, j, where] }, then the blocks (tools/realworld/canopy.py); 0: not such a file
@@ -123,7 +124,7 @@ static canopy::Canopy* canopyOf(const u8* b, u32 n, double start, double gain, c
 }
 // a late file here (id: what was asked for; state: placeFiles.h ldFile's: 0 it came): b is ours. false: it is not such a file
 static bool lateFile(u32 id, int state, u8* b, u32 n) {
-  AtHome h; const int kind = id % LATE_KINDS; if (kind == LATE_PLANTS) { if (state) hfree(b); else return plants::file().open(b, n); return true; } Growth* g = 0; for (int k = 0; k < growths().n; k++) if (growths().p[k]->id == (i32)(id / LATE_KINDS)) g = growths().p[k]; if (!g || state || (g->far && kind == LATE_CANOPY)) { hfree(b); return true; }
+  AtHome h; const int kind = id % LATE_KINDS; if (kind == LATE_PLANTS) { if (state) hfree(b); else return plants::file().open(b, n); return true; } if (kind == LATE_SIGNS) return lateSigns((i32)(id / LATE_KINDS), state, b, n); Growth* g = 0; for (int k = 0; k < growths().n; k++) if (growths().p[k]->id == (i32)(id / LATE_KINDS)) g = growths().p[k]; if (!g || state || (g->far && kind == LATE_CANOPY)) { hfree(b); return true; }
   Packed f; if (!f.open(b, n, false) || !f.all()) { f.free(); return false; } bool ok; if (kind == LATE_STREETS) { const u32 m = f.size; u8* t = f.taken(); OnePlace* const was = thePlace; thePlace = g->at; /* (which squares have trees of their own) */ ok = g->F->survey(t, m); thePlace = was; } else { g->far = canopyOf(f.out, f.size, g->from, g->gain, g->canopyTree); ok = g->far != 0; f.free(); } return ok;
 }
 
@@ -131,7 +132,7 @@ static bool lateFile(u32 id, int state, u8* b, u32 n) {
 void Making::wooded(const Growth& g) {
   const plants::Growing& W = g.of; const nature::Spot& S = data->spot; const flora::Tier& T = flora::TIERS[W.tier]; const auto& fl_ = S.flora; const auto r6 = [](double v) { return jround(v * 1e6) / 1e6; }; const auto high = [&](double h) { return (h - fl_.from) * fl_.k; }; const bool grass = T.grass != 0, wood = cover != 0;
   const double mul = fl_.there ? r6(high(1) - high(0)) : 1, off = fl_.there ? r6(-high(0) / mul) : 0, snow = fl_.there ? fl_.snowline : S.snowline; const auto known = [](double v) { return v == v ? v : 1e9; }; static const double STRAW[2][3] = {{0.32, 0.36, 0.14}, {0.42, 0.33, 0.17}}; const double* st = STRAW[S.desert];
-  areset(); const int nT = data->townsIn(half), nb = WDS.nNone; double* none = anew<double>(nb * 8 + 1); if (nb) memcpy(none, WDS.none, nb * 64); /* (those there are stay) */ Vec<double> d = {}; const double v0[14] = {wl, known(snow), off, mul, fl_.there ? fl_.wl : 0, CELL, wood ? cx : 0, wood ? cz : 0, wood ? cSize : 1, grass ? T.per : 0, grass ? st[0] : 0, grass ? st[1] : 0, grass ? st[2] : 0, grass ? known(S.snowline) : 1e9}; for (double v : v0) d.push(v);
+  areset(); int nT; { nature::InLand home; nT = data->townsIn(half); } /* (its list is the place's) */ const int nb = WDS.nNone; double* none = anew<double>(nb * 8 + 1); if (nb) memcpy(none, WDS.none, nb * 64); /* (those there are stay) */ Vec<double> d = {}; const double v0[14] = {wl, known(snow), off, mul, fl_.there ? fl_.wl : 0, CELL, wood ? cx : 0, wood ? cz : 0, wood ? cSize : 1, grass ? T.per : 0, grass ? st[0] : 0, grass ? st[1] : 0, grass ? st[2] : 0, grass ? known(S.snowline) : 1e9}; for (double v : v0) d.push(v);
   for (const plan::Rect& r : plan::KEEP) { d.push(r.x0); d.push(r.x1); d.push(r.z0); d.push(r.z1); } for (int k = 0; k < nT; k++) for (int q = 0; q < 3; q++) d.push(data->list.p[k * 5 + q]);
   Vec<i32> n = {}; const i32 n0[12] = {(i32)S.seed, W.biome, wood && S.city ? 1 : 0, (i32)T.base, (i32)T.cand, W.nG, 4, nT, wood ? nCover : 0, grass && S.desert ? 1 : 0, 0, wood && fl_.bare ? 1 : 0}; for (i32 v : n0) n.push(v); for (int q = 0; q < W.nG; q++) { n.push(W.g[q].at); n.push(W.g[q].is->how & 15); n.push(W.g[q].first); n.push(W.g[q].n); }
   woods::woodsSet(d.p, n.p); const i32 t[4] = {cells.i0, cells.j0, cells.nI, cells.nJ}; if (cells.start) { float* f = (float*)halloc(cells.n * 12 + 8); for (int k = 0; k < cells.n * 3; k++) f[k] = (float)cells.d[k]; woods::woodsTables(t, kept<i32>(cells.start, cells.nI * cells.nJ + 1), f, 0); } if (nb) woods::bare(none, nb);

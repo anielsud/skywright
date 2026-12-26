@@ -11,8 +11,8 @@ const BOX_KEYS = ['parts', 'below', 'through', 'passage', 'fixed', 'dk', 'look',
 const NONE = 0, code = (key) => { if (!key) return NONE; const q = key.indexOf(','); return ((+key.slice(0, q) + 16384) << 15) + (+key.slice(q + 1) + 16384); }; // (a tile's 'i,j' as a number)
 const RE = 1024; // (kern/cityBuild.h O_re: a building damaged before is, again)
 export class SolidsK {
-  // o: { E: another module than the session's; copies(e): what is told of a blow to it besides its own vertices' writers; parts(e, lz, tile): boxes of its own, worked out when first asked for; restore(e): its damage put back; damaged(): [dk's state], those that have any }
-  constructor(o) { this.o = o; const E = (this.E = o.E || noWorld().E); this.p = E.soNew() >>> 0; this.at = []; this.tapes = []; this.spare = []; this.late = new Map(); }
+  // o: { E: another module than the session's, p: one there already; copies(e): what is told of a blow to it besides its own vertices' writers; parts(e, lz, tile): boxes of its own, worked out when first asked for; restore(e): its damage put back; damaged(): [dk's state], those that have any }
+  constructor(o) { this.o = o; const E = (this.E = o.E || noWorld().E); this.p = o.p || E.soNew() >>> 0; this.at = []; this.tapes = []; this.spare = []; this.late = new Map(); }
   free() { if (this.p) { this.E.soFree(this.p); this.p = 0; } this.at = []; this.tapes = []; this.late.clear(); }
   list(n) { return n > 0 ? Array.from(new Int32Array(this.E.memory.buffer, this.E.soOut(this.p) >>> 0, n)) : []; }
   get size() { return this.p ? this.E.soCount(this.p, 0) : 0; }

@@ -3,6 +3,7 @@
 // buildings brought down, and a restart; a city's tiles dropped and brought back; a village's chunks nobody has come near yet. A city, a village place, a forest, the pad, helipads, marina.
 import { OldHits } from './ref/hits.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
+import { BuildingK } from '../../src/buildingK.js';
 import { stepping } from '../../src/stepClock.js';
 import { rng } from './bench.js';
 import { away, bring, isIn } from './cityLook.js';
@@ -30,12 +31,12 @@ export async function runCase(c) {
 
   // ---- a village's chunks nobody has come near: the new asks first
   if (!town) { /* (a village of its own, only what is near the middle built: this World's has all) */
-    const { RealScenery } = await import('../../src/realBuildings.js'), own = (value) => ({ value, writable: true }), kern = W.ground.kern, W2 = Object.create(W, { layout: own(null), kern: own(null), windowMats: own([]), startAt: own([0, 0]), later: own([]) }), S = { w: W2, view: 4500, chunkM: T.chunkM }; RealScenery.prototype.buildBuildings.call(S, W.real.osm.buildings); W.ground.kern = kern;
-    const V = S.grid, L = W.real.osm.buildings, got = [], P = [], n0 = V.todo.size, on = { value: V, configurable: true }; Object.defineProperty(H, 'grid', on); Object.defineProperty(old, 'grid', on);
+    const { RealScenery } = await import('../../src/realBuildings.js'), own = (value) => ({ value, writable: true }), kern = W.ground.kern, W2 = Object.create(W, { layout: own(null), kern: own(null), windowMats: own([]), startAt: own([0, 0]), later: own([]), building: own(null) }), S = { w: W2, view: 4500, chunkM: T.chunkM }; W2.building = new BuildingK(W2, { time: 10, moon: 5, weather: 'clear', start: [0, 0] }); /* (begun, no step of it taken: its towns' place) */ RealScenery.prototype.buildBuildings.call(S, W.real.osm.buildings); W.ground.kern = kern;
+    const V = S.grid, L = W.real.osm.buildings, got = [], P = [], n0 = V.parts.open, on = { value: V, configurable: true }; Object.defineProperty(H, 'grid', on); Object.defineProperty(old, 'grid', on);
     for (let k = 0; k < 80; k++) { const f = L[Math.floor(R() * L.length)][6]; let x = 0, z = 0; for (let i = 0; i < f.length; i += 2) { x += f[i] * 2 / f.length; z += f[i + 1] * 2 / f.length; } P.push({ x, y: W.heightAt(x, z) + 2, z }); }
-    for (const p of P) got.push([H.walls(p.x, p.z, 6).length, H.at(p, false)]); const n1 = V.todo.size; add('chunks built because something came near, and only those', n1 < n0 && n1 > 0, `${n0} to do, now ${n1}`);
-    group('what stands in them', { building: 25 }, (say) => P.forEach((p, i) => say(point(p, false) || (got[i][1] !== old.what(p, false) ? `first ${got[i][1]} at ${p.x}, ${p.z}` : got[i][0] !== old.wallBoxes(p.x, p.z, 6).length ? `first ${got[i][0]} walls at ${p.x}, ${p.z}` : '')))); add('...no more chunks than the page itself would have built', V.todo.size === n1, `${n1} to do, then ${V.todo.size}`);
-    delete H.grid; delete old.grid; H.look(); V.free();
+    for (const p of P) got.push([H.walls(p.x, p.z, 6).length, H.at(p, false)]); const n1 = V.parts.open; add('chunks built because something came near, and only those', n1 < n0 && n1 > 0, `${n0} to do, now ${n1}`);
+    group('what stands in them', { building: 25 }, (say) => P.forEach((p, i) => say(point(p, false) || (got[i][1] !== old.what(p, false) ? `first ${got[i][1]} at ${p.x}, ${p.z}` : got[i][0] !== old.wallBoxes(p.x, p.z, 6).length ? `first ${got[i][0]} walls at ${p.x}, ${p.z}` : '')))); add('...no more chunks than the page itself would have built', V.parts.open === n1, `${n1} to do, then ${V.parts.open}`);
+    delete H.grid; delete old.grid; H.look(); V.free(); W2.building.end();
   }
   // ---- buildings
   const E = [...G.values()].flat(), some = (L, n) => Array.from({ length: Math.min(n, L.length) }, () => L[Math.floor(R() * L.length)]), odd = some(E.filter((e) => { e.parts; return e.parts?.length > 1; }), 150);

@@ -6,24 +6,18 @@ import * as THREE from 'three';
 import { Place } from './place.js';
 import { FB } from './frameBudget.js';
 import { buildingMaterial, updateBuildingLights, useSolid, wallPx } from './buildings.js';
-import { toLocal } from './realworld.js';
 import { CityScenery } from './realCity.js';
 import { Landmarks } from './realLandmarks.js';
-import { WORK, workSince } from './setback.js';
 import { Villages } from './villageK.js';
 import { pinnedMarina } from './sites.js';
-import { FACADE_CUT } from './cityShared.js';
 import { RoadJobs } from './roadJobs.js';
 import { TracksK } from './tracksK.js';
 import { WorldK } from './worldK.js';
 
 // m: the towns are built and drawn a CHUNK square at a time, hidden beyond VIEW. 2 km from Medium up: half the draws (#434); at Low 1 km: there the
 // draws saved were few and the tablet's frame the tightest.
-const CHUNK = { low: 1000 };
-const NOW_R = 3500; // m: the chunks this near the start are built at load, the rest as the camera comes near them (villages)
+const CHUNK = { low: 1000 }; // (kern/placeTowns.h CHUNK, VIEW)
 const VIEW = { low: 4500, medium: 8000, high: 14000, ultra: 15000 }; // (Ultra: as far as High at least: without it Ultra fell back to 8000 m, and its rail ballast reach with it, #564)
-// (a bake's World, made without the files it is about to make: its city stands on them, so it has none)
-const off = (k) => globalThis[k] === false || (typeof process !== 'undefined' && process.env?.[k] === '0'), bakes = () => off('SKY_SETBACKS') || off('SKY_LAYOUT'); // (never on a page)
 export class RealScenery {
   constructor(world) {
     const W = (this.w = world), D = world.real;
@@ -33,8 +27,8 @@ export class RealScenery {
     const t0 = performance.now();
     // a place's pinned marina site (marina.js, #381), before the towns: they leave its patch clear
     if (W.loc.marina && W.marinaSite === undefined) W.marinaSite = pinnedMarina(W.loc.id);
-    if (D.city) { if (!bakes()) this.city = new CityScenery(world, D, this.group); } // a city: baked footprints, built as tiled meshes
-    else { this.buildBuildings(D.osm.buildings); W.layout?.onActive((b) => this.grid.relayout(b)); }
+    if (D.city) { const p = WorldK.of(W).E.skOwn() >>> 0; if (p) this.city = new CityScenery(world, D, this.group, p); } // a city: baked footprints, built as tiled meshes
+    else { this.buildBuildings(); W.layout?.onActive((b) => this.grid.relayout(b)); }
     this.landmarks = new Landmarks(world, D, this.group); // bridge structures, the Statue of Liberty, bridge decks to land on
     this.tall = !!D.city || this.landmarks.boxes.length > 0; // obstacles far above the ground: main.js tests hits at any height
     (world.later ??= []).push(() => this.buildRails(D.osm.rails)); // (after the start: World.later, #371; update takes them in as they come)
@@ -59,18 +53,17 @@ export class RealScenery {
   //  - a gable or a hip spans the footprint's oriented rectangle, so it goes only on footprints that nearly fill one; on any other shape a
   //    gable cut to the footprint, nothing hanging over an empty corner
   //  - set back from the roads (setback.js), or left out where one runs through; a box roof's house trimmed as its rectangle
-  buildBuildings(list) {
-    const W = this.w, w0 = { ...WORK }, t0 = performance.now(), style = { tropical: 1, rustic: 2 }[W.loc.osmStyle] || 0;
-    const V = (this.grid = new Villages(W, list, W.real.osm.piers || [], { chunkM: this.chunkM, minA: { low: 60, medium: 25 }[W.qName] ?? 0, seed: W.loc.seed * 5 + 3, style, det: W.qBase === 'high', whole: !FACADE_CUT.on,
-      lodges: (W.loc.lodges || []).map(([lat, lon, r]) => [...toLocal(W.real.meta, lat, lon), r]) })), s0 = V.work, st = W.startAt; this.chunkList = V.built; this.footStats = V.footStats; this.refiner = V.refiner;
-    // now: what stands near where the flight starts (World.startAt); the rest as the camera comes near it (update). Without a start (tests, bakes): all
-    if (st) V.step(st[0], st[1], NOW_R); else V.all(); const s1 = V.work, js = workSince(w0); this.loadWork = { index: js.index + V.streetWork + s1.index - s0.index, tests: js.tests + s1.tests - s0.tests, cells: js.cells + s1.cells - s0.cells, verts: js.verts + s1.verts - s0.verts, irr: 0, n: V.stats.n }; // (tools/test/setbacks.js)
-    this.roadsMs = performance.now() - t0; this.mat = buildingMaterial({ cellPx: wallPx(W.qName), interiors: W.qName !== 'low', lean: W.qName === 'low' }); // the towns' atlas
+  // what stands near where the flight starts (World.startAt) is made with the World (kern/placeTowns.h); the rest as the camera comes near it (update). Without a start (tests, bakes): all
+  buildBuildings() {
+    const W = this.w, V = (this.grid = new Villages(W)), { ms, load } = V.parts; this.footStats = V.footStats; this.refiner = V.refiner; this.roadsMs = ms;
+    const [index, tests, cells, verts] = load; this.loadWork = { index, tests, cells, verts, irr: 0, n: V.stats.n }; // (tools/test/setbacks.js)
+    this.mat = buildingMaterial({ cellPx: wallPx(W.qName), interiors: W.qName !== 'low', lean: W.qName === 'low' }); // the towns' atlas
     (W.windowMats ||= []).push(this.mat);
   }
+  get chunkList() { return this.grid?.built; }
   // the chunks within reach of the camera, nearest first, a frame's share of World.later at a time (looked for again once it has moved 100 m)
   villages(cam) {
-    const V = this.grid, W = this.w; if (this.vilJob || (this.vilAt && (cam.x - this.vilAt[0]) ** 2 + (cam.z - this.vilAt[1]) ** 2 < 1e4)) return; this.vilAt = [cam.x, cam.z]; const r = this.view + this.chunkM; if (!V.cur && !V.wanted(cam.x, cam.z, r).length) return;
+    const V = this.grid, W = this.w; if (this.vilJob || (this.vilAt && (cam.x - this.vilAt[0]) ** 2 + (cam.z - this.vilAt[1]) ** 2 < 1e4)) return; this.vilAt = [cam.x, cam.z]; const r = this.view + this.chunkM; if (!V.wants(cam.x, cam.z, r)) return;
     const job = () => { if (V.step(this.vilAt[0], this.vilAt[1], r, FB.later)) (W.later ||= []).push(job); else this.vilJob = false; }; this.vilJob = true; (W.later ||= []).push(job);
   }
   get count() { return this.grid?.stats?.n ?? 0; }

@@ -10,7 +10,7 @@ import { quats } from '../../../../src/gfx/quats.js';
 import { facHalves } from './wallPics.js';
 import { makeInstance, layout as vehLayout, meshOf as vehMesh, frameParams, leanOther } from './vehicle.js';
 import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../../../src/buildings.js';
-import { NCELL, NFAC } from '../../../../src/facades.js';
+import { NCELL, NFAC, FACADES } from '../../../../src/facades.js';
 import { PTS } from '../../../../src/gfx/quality.js';
 import { floatsOf } from '../../../../src/threeFast.js';
 
@@ -184,7 +184,7 @@ export function bldParams(ctx, I) {
 }
 export function bldFrame(ctx) {
   const T = ctx.bt; if (!T) return;
-  if (FAC_UTEX.version !== T.facVer) { ctx.gfx.textureData(T.fac, facHalves(), { width: 2, height: NFAC }); T.facVer = FAC_UTEX.version; }
+  FACADES.pull(); if (FAC_UTEX.version !== T.facVer) { ctx.gfx.textureData(T.fac, facHalves(), { width: 2, height: NFAC }); T.facVer = FAC_UTEX.version; }
   if (DMG.tex.version !== T.dmgVer) { ctx.gfx.textureData(T.dmg, DMG.data, { width: 1 + DMG_HOLES, height: DMG_SLOTS }); T.dmgVer = DMG.tex.version; }
 }
 

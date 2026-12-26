@@ -7,17 +7,20 @@ import { finish } from './lentK.js';
 import { lies } from './lies.js';
 import { WEATHERS, textAt } from './placeK.js';
 import { dice } from './weatherK.js';
+import { townsHow } from './villageK.js';
+import { skyHow } from './realCity.js';
+import { strideOf } from './crowd.js';
 
-const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED] = [8, 128], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
+const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED, HELI] = [8, 128, 512], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
 // (kern/place.h plSay, in its order: _: where something lies)
 const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_cityT', 'dR', 'dSt', '_seg', '_segStart', '_ids', '_cs', '_sf', 'segs', 'nC', 'nIds', 'S', 'B', '_cells', '_points', 'i0', 'j0', 'nI', 'nJ', 'points',
   '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky', 'nNear', '_here', '_close', 'stands', 'plazas', '_grown'];
 
 export class BuildingK {
-  // o: { time, moon (its age), weather: what it starts with; start: whether that is known; stored: its roads are their file's }
+  // o: { time, moon (its age), weather: what it starts with; start: where, about ([x, z]; null: nowhere), by helicopter (heli); stored: its roads are their file's }
   constructor(w, o) {
-    const F = fieldOf(w.real), E = (this.E = ownPlace()), at = E.halloc(32) >>> 0; F.place(w); new Float64Array(E.memory.buffer, at, 4).set([o.time, o.moon, KINDS.indexOf(o.weather), dice()]);
-    E.plOpen(w.real.p, w.layout?.p || 0, at, TIERS.indexOf(w.qName), (o.start ? START : 0) | (o.stored ? STORED : 0), w.squares ? 1 : 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
+    const F = fieldOf(w.real), E = (this.E = ownPlace()), at = E.halloc(48) >>> 0; F.place(w); new Float64Array(E.memory.buffer, at, 6).set([o.time, o.moon, KINDS.indexOf(o.weather), dice(), ...(o.start || [0, 0])]); E.vlHow(townsHow() | skyHow(w.real)); E.crStride(strideOf());
+    E.plOpen(w.real.p, w.layout?.p || 0, at, TIERS.indexOf(w.qName), (o.start ? START : 0) | (o.heli ? HELI : 0) | (o.stored ? STORED : 0), w.squares ? 1 : 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
   }
   // the page's next step, by World's method; null: built
   next() { const { E } = this, k = E.plStep(); if (k === WAITS) throw new Error('the World asked for a file that is not in'); if (k === FAILED) throw new Error(textAt(E, E.plWhy())); return k ? textAt(E, E.plName(k)) : null; }
@@ -45,6 +48,6 @@ export class BuildingK {
   }
   // a copy of its own for the page and the stream workers, who share one; the module goes on reading its own
   shared(T, p, n) { const A = shareable(T, n); A.set(this.view(T, p, n)); lies(A, this.E, p); return A; }
-  // the World never stood on it: its memory back
-  end() { finish(this.E); }
+  // the World never stood on it: its memory back, and what it made in the session's
+  end() { this.E.plGone(); finish(this.E); }
 }

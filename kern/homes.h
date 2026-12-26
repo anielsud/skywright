@@ -74,15 +74,10 @@ struct Homes : Walled {
 };
 }
 using game::Homes;
-EX(hmNew) Homes* hmNew(int tier) { Homes* h = (Homes*)halloc(sizeof(Homes)); memset((void*)h, 0, sizeof *h); h->tier = tier; h->slant = game::MIPS | game::aniso(tier ? 3 : 1); h->ranked = 1; return h; }
+static Homes* hmNew(int tier) { Homes* h = (Homes*)halloc(sizeof(Homes)); memset((void*)h, 0, sizeof *h); h->tier = tier; h->slant = game::MIPS | game::aniso(tier ? 3 : 1); h->ranked = 1; return h; }
 EX(hmFree) void hmFree(Homes* h) { h->end_(); hfree(h); }
 EX(hmCast) void hmCast(Homes* h, int on) { h->caster = on; } // (its layer casts shadows on this tier)
 EX(hmPic) void hmPic(Homes* h, int k, u32 id) { h->pic[k] = id; }
-EX(hmChunk) int hmChunk(Homes* h) { return h->chunk(); }
-EX(hmTake) void hmTake(Homes* h, int c, const game::vil::Piece* p) { h->take(c, *p); }
-EX(hmDone) int hmDone(Homes* h, int c) { return h->done(c); }
-EX(hmFlag) void hmFlag(Homes* h, int c, int first, int n, int val) { h->flag(c, first, n, val); }
-EX(hmShift) void hmShift(Homes* h, int c, int first, int n, double dy) { h->shift(c, first, n, dy); }
 EX(hmFrame) void hmFrame(Homes* h, const double* a, int drawn) { h->frame(a, drawn); }
 EX(hmLeave) void hmLeave(Homes* h, int gone) { h->leave(gone); }
 // (the page's and the tests': 0-2 a chunk's middle and how far it reaches; 3 chunks sent, 4 bytes, 5 runs, 6 runs' bytes; 7 pieces of a chunk; 8 its first piece)

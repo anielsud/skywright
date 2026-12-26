@@ -29,15 +29,8 @@ import { WorldK } from './worldK.js';
 import { BUILDING } from './hitsK.js';
 import { putIn } from './kernMod.js';
 
-const TIER = {
-  low: { chunks: 110, shards: 50, dust: 0.3, fires: 3, mounds: 24 },
-  medium: { chunks: 240, shards: 120, dust: 0.5, fires: 5, mounds: 40 },
-  high: { chunks: 480, shards: 260, dust: 1, fires: 9, mounds: 64 },
-  ultra: { chunks: 720, shards: 380, dust: 1.2, fires: 12, mounds: 64 },
-};
 const ROW = (1 + DMG_HOLES) * 4; // floats per damage slot
 const KIND = { waterTower: 1, gasStation: 2, silo: 3 }; // (kern/wreck.h K_*)
-const I32 = (a) => Int32Array.from(a);
 const _c = new THREE.Color(), lin = (hex) => { _c.setHex(hex); return [_c.r, _c.g, _c.b]; };
 const MATERIAL = (cell) => ([C.WOOD, C.WOOD_WIN, C.WTANK, C.WOOD_DOOR, C.BOARDS, C.CLAP, C.CLAP_WIN, C.CLAP_DOOR, C.DARKWOOD, C.THATCH, C.LOG, C.LOG_WIN, C.TIMBER_WIN].includes(cell) ? 'wood'
   : [C.BRICK, C.BRICK_WIN].includes(cell) ? 'brick' : [C.STONE, C.STONE_WIN, C.LIME, C.LIME_WIN, C.BROWN_WIN, C.ADOBE, C.ADOBE_WIN, C.ADOBE_WIN2, C.ADOBE_DOOR, C.CHURCH_WIN, C.MASONRY_WIN].includes(cell) ? 'stone'
@@ -47,7 +40,7 @@ const MATERIAL = (cell) => ([C.WOOD, C.WOOD_WIN, C.WTANK, C.WOOD_DOOR, C.BOARDS,
 const noDamage = () => { DMG.data.fill(0); for (let s = 0; s < DMG_SLOTS; s++) DMG.data[s * ROW] = 1e9; DMG.tex.needsUpdate = true; };
 export class Destruction {
   constructor(world) {
-    this.w = world; this.T = TIER[world.qName] || TIER[world.qBase] || TIER.medium;
+    this.w = world;
     this.group = new Place('destruction'); world.group.add(this.group); // (empty: whether it is to be drawn)
     this.states = new Map(); // building key (collision entry .dk) -> what's known of it here
     this.byId = []; this.events = []; this.tops = 0; this.K = null; this.p = 0; this.fxOn = 0;
@@ -55,10 +48,10 @@ export class Destruction {
     this.bmat = buildingMaterial({ cellPx: wallPx(world.qName), interiors: false, lean: world.qName === 'low' }); // (a falling top's walls)
     noDamage(); this.ready = true;
   }
-  // its side in the World's module, made with the first flight in it; the module made again (never in a flight): all whole again
+  // its side in the World's module, made with it (kern/placeRest.h ruin); the module made again (never in a flight): all whole again
   here() {
     const K = WorldK.of(this.w), E = K.E; if (K !== this.K) {
-      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } const T = this.T; this.K = K; E.areset(); this.p = E.wrNew(putIn(E, I32([T.chunks, T.shards, T.mounds, T.fires, C.SLATE, C.CONCRETE, C.GRAVEL, C.COBBLE, C.SEAM, C.ASPHALT]), E.aalloc), T.dust) >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; this.looksIn = null; K.hits.look();
+      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } this.K = K; this.p = E.plWreck() >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; this.looksIn = null; K.hits.look();
     }
     const f = this.fx?.p && this.fx.E === E ? this.fx.p : 0; if (f !== this.fxOn) E.wrFx(this.p, (this.fxOn = f)); return E;
   }

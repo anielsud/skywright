@@ -15,7 +15,7 @@ import { SolidsK } from '../../src/solidsK.js';
 import { CrowdK } from '../../src/peopleK.js';
 import { Effects } from '../../src/effects.js';
 import { NavLights } from '../../src/navLights.js';
-import { Signs } from '../../src/signs.js';
+import { Signs } from './signskit.js';
 import { furnitureModels } from '../../src/placeModels.js';
 import { bridgesFile, openBridges } from '../../src/bridges.js';
 import { buildingMaterial, updateBuildingLights, DMG } from '../../src/buildings.js';

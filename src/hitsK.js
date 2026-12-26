@@ -4,7 +4,7 @@
 import { putIn } from './kernMod.js';
 import { SEG_N } from './layout/shared.js';
 
-const F = (L) => Float64Array.from(L), NEED = 0, PARTS = 1, LOOK = 2, MARK = 1 << 28, TUBE = 1 << 29, LAID = 1 << 30; // (kern/hits.h A_*, H_*)
+const F = (L) => Float64Array.from(L), PARTS = 1, LOOK = 2, MARK = 1 << 28, TUBE = 1 << 29, LAID = 1 << 30; // (kern/hits.h A_*, H_*)
 export const NOTHING = 0, TREE = 1, WALL = 2, BUILDING = 3; // (H_*)
 export class HitsK {
   constructor(K) { this.K = K; this.w = K.w; this.E = K.E; this.given = []; }
@@ -25,7 +25,7 @@ export class HitsK {
   put(L, f) { const p = putIn(this.E, F([...L, 0])); f(p); this.E.hfree(p); }
   // what the module asks (kern/hits.h A_*)
   asked(what, a, x, y, z, d) {
-    if (what === NEED) this.grid.need(x, z, y); else if (what === PARTS) { const G = this.grid; G.give(G.entry(a)); } else if (what === LOOK) this.w.destruct.touched(a, x, d);
+    if (what === PARTS) { const G = this.grid; G.give(G.entry(a)); } else if (what === LOOK) this.w.destruct.touched(a, x, d);
     return 0;
   }
   // a layout chunk's retaining walls (runtime.js wallSeg; none: gone)

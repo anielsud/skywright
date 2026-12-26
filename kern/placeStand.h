@@ -5,7 +5,7 @@
 namespace game {
 // the rivers far above the World's water, the plazas on dry land off the airport and the stunt sites (PlaceData's list, till it is asked for another), the airfield's paving
 void Making::onMap() {
-  nature::Sites S; S.plan(data); areset(); nPlazas = data->plazasIn(half, wl, (const double*)S.cut, (int)S.nCuts); if (nPlazas < 0) { stop("assets/real/", data->id, "/", data->why); return; }
+  nature::Sites S; S.plan(data); areset(); { nature::InLand home; nPlazas = data->plazasIn(half, wl, (const double*)S.cut, (int)S.nCuts); } /* (its lists are the place's: kept when this World goes) */ if (nPlazas < 0) { stop("assets/real/", data->id, "/", data->why); return; }
   const int n = nPlazas; const double* L = data->list.p; double d[4] = {STRIP_LEN, STRIP_W, STRIP_X[0], STRIP_X[1]}; Vec<double> seg = {}; double *box = anew<double>(n * 4 + 1), *ring = anew<double>(data->rings.n + 1); i32 *start = anew<i32>(n + 1), *sand = anew<i32>(n + 1); start[0] = 0;
   const auto& R = data->river; for (int q = 0, i = 0; q < data->riverEnd.n; i = data->riverEnd.p[q++]) for (; i + 1 < data->riverEnd.p[q]; i++) for (int k = 0; k < 8; k++) seg.push(R.p[i * 4 + k]);
   for (int k = 0; k < n; k++, L += 8) { memcpy(box + k * 4, L + 2, 32); start[k + 1] = (i32)(L[6] + L[7]); sand[k] = L[1] == 2; } for (int k = 0; k < data->rings.n; k++) ring[k] = data->rings.p[k];

@@ -74,11 +74,11 @@ export class FallersK {
 }
 
 // ---- the crowd (kern/crowd.h: how many, where, what they wear, which are worked out next and who is drawn). o: { level, meta (the place's: north, lat0, lon0), stride (the walk's, in heights),
-// busy: a busy spot more, the first: [x, z, radius, people a metre], dens }; chunk(k): the layout's chunk of that name, whose streets are asked for
+// busy: a busy spot more, the first: [x, z, radius, people a metre], dens; own: one that is there already }; chunk(k): the layout's chunk of that name, whose streets are asked for
 const metAt = (a) => ({ plot: a[0], i: a[1], x: a[2], y: a[3], z: a[4], yaw: a[5], sp: a[6], h: a[7], ph: a[8], wears: [a[9], a[10], a[11], a[12]] }); // (people.h Met)
 const RP = { ped: 1, deck: 2, skip: 4, road: 8 }, ROADS = new Set(['highway', 'main', 'street', 'service']), MET = 13;
 export class CrowdK {
-  constructor(K, { level = 0, meta = {}, stride = 1, busy = null, dens = 1 }, chunk = null) { const E = (this.E = K.E); this.of = K; this.chunk = chunk; E.areset(); this.p = E.crNew(put(E, Float64Array.of(meta.north || 0, meta.lat0 || 0, meta.lon0 || 0, stride, dens, ...(busy || []))), level, busy ? 1 : 0) >>> 0; this.fp = E.crFurn(this.p) >>> 0; this.at = E.crSaid(this.p) >>> 0; }
+  constructor(K, { level = 0, meta = {}, stride = 1, busy = null, dens = 1, own = 0 }, chunk = null) { const E = (this.E = K.E); this.of = K; this.chunk = chunk; E.areset(); this.p = own || E.crNew(put(E, Float64Array.of(meta.north || 0, meta.lat0 || 0, meta.lon0 || 0, stride, dens, ...(busy || []))), level, busy ? 1 : 0) >>> 0; this.fp = E.crFurn(this.p) >>> 0; this.at = E.crSaid(this.p) >>> 0; }
   asked(what, ix, iz, plot, seed) { if (what === 0) this.feed(plot, this.chunk(ix + ',' + iz).L, seed); }
   call(f) { const was = ASK.living; ASK.living = this; try { return f(this.E); } finally { ASK.living = was; } }
   come(c) { this.E.crCome(this.p, c.ix, c.iz, c.L.x0, c.L.z0, c.L.size); }

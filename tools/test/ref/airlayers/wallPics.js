@@ -1,7 +1,7 @@
 // The pictures the houses' and the city's walls are drawn with (kern/walls.h), the page's side: made from the facade atlas (src/buildings.js
 // buildingAtlas), handed over by number, and uploaded again when their source changes (the photos in, a facade program made, a building damaged).
 import { BLD_U, FAC_UTEX, codeTable, DMG, DMG_SLOTS, DMG_HOLES } from '../../../../src/buildings.js';
-import { NCELL, NFAC } from '../../../../src/facades.js';
+import { NCELL, NFAC, FACADES } from '../../../../src/facades.js';
 import { leanAtlas, leanSize, LEAN_CELLS, LEAN_LAYERS } from '../leanatlas.js';
 
 const PIC = { SOLID: 0, COLOURS: 1, DATA: 2, HOLES: 3, MEAN: 4, FACADES: 5, CODES: 6, LEAN: 7, LCODES: 8 }; // (kern/walls.h Walled::Pic)
@@ -29,7 +29,7 @@ export class WallPics {
       plain('HOLES', DMG.tex, 'rgba32f', 1 + DMG_HOLES, DMG_SLOTS), plain('FACADES', FAC_UTEX, 'rgba32f', 2, NFAC), plain('CODES', { version: 0 }, 'rgba32f', NCELL, 2)]; this.sync();
   }
   data(k) { const A = this.A; return k === 'SOLID' ? A.packTex.image.data : k === 'MEAN' ? A.avg.image.data : k === 'COLOURS' ? A.map.image.data : k === 'DATA' ? A.data.image.data : k === 'HOLES' ? DMG.data : k === 'FACADES' ? facHalves() : codeTable(); }
-  sync() { for (const p of this.all) if (p.of.version !== p.v) { p.v = p.of.version; p.put(); } }
+  sync() { FACADES.pull(); /* (the programs the C++ has given out since) */ for (const p of this.all) if (p.of.version !== p.v) { p.v = p.of.version; p.put(); } }
   // the lean atlas, baked from the packed one, with its own mips (leanAtlas.js: the windows' contrast kept)
   bake(g, lean, lc) {
     const A = this.A, p = A.packTex.image, t0 = performance.now(), B = leanAtlas(p.data, p.width, codeTable(), NCELL, A.map.image.data, p.width / 8 === 128 ? null : A.nrm.image.data); this.bakes++;

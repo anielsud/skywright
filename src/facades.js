@@ -58,8 +58,13 @@ export const NFAC = 256, FAC_DATA = new Uint8Array(4 * NFAC * 4);
 // the vertices). A job given up leaves nothing behind in the mirror, so page and worker never drift apart.
 export class Facades {
   constructor(page = false) { this.page = page; this.ids = new Map(); this.spec = []; this.opts = []; this.listen = []; this.wc = []; }
-  get count() { return this.opts.length; } // (programs: ids NCELL .. NCELL + count - 1)
-  facade(opts) {
+  // the game's own list is its module's (kern/village.h facadeAdd), once that is there (worldK.js lets it be known): E. Here is a copy, brought up to date when it is asked for, and one added here is added there
+  pull() { const { E } = this; if (!E) return this; const n = E.facadeN(), was = this.opts.length; if (n > was) for (const o of facOpts(new Float64Array(E.memory.buffer, E.facadeRows() >>> 0, n * 16).slice(was * 16))) this.put(o); return this; }
+  of(E) { for (const o of this.opts) this.ask(E, o); this.E = E; }
+  ask(E, o) { const p = E.halloc(128) >>> 0, D = new Float64Array(16); facRow(o, D, 0); new Float64Array(E.memory.buffer, p, 16).set(D); const id = E.facadeAdd(p); E.hfree(p); if (id < 0) throw new Error('facade programs: table full'); return id; }
+  get count() { return this.pull().opts.length; } // (programs: ids NCELL .. NCELL + count - 1)
+  facade(opts) { if (!this.E) return this.put(opts); const id = this.ask(this.E, opts); this.pull(); return id; }
+  put(opts) {
     const { upper, ground = upper, gH = 0, door = -1, door2 = -1, every = 0, band = 0, bandCell = C.LIME, bandCol = null, groundCol = null, shop = false, metric = false, doorUp = false, top = -1, cornice = false, flood = false } = opts;
     const key = [upper, ground, gH, door, door2, every, band, bandCell, bandCol, groundCol, shop, metric, doorUp, top, cornice, flood].join();
     let id = this.ids.get(key); if (id != null) return id;
@@ -70,12 +75,12 @@ export class Facades {
     for (const f of this.listen) f(id);
     return id;
   }
-  specOf(id) { return this.spec[id - NCELL] ?? null; }
-  words(id) { const o = this.opts[id - NCELL]; return o ? (this.wc[id] ||= facWords(o)) : null; } /* (a program's 16 bytes, as FAC_DATA holds them: New's wall cut, cityBuild.js MeshW.wall) */
-  optsOf(id) { return this.opts[id - NCELL]; }
-  list(from = 0) { return this.opts.slice(from); } // (the programs from the from-th on, in order)
+  specOf(id) { return this.pull().spec[id - NCELL] ?? null; }
+  words(id) { const o = this.optsOf(id); return o ? (this.wc[id] ||= facWords(o)) : null; } /* (a program's 16 bytes, as FAC_DATA holds them: New's wall cut, cityBuild.js MeshW.wall) */
+  optsOf(id) { return this.pull().opts[id - NCELL]; }
+  list(from = 0) { return this.pull().opts.slice(from); } // (the programs from the from-th on, in order)
   sync(list) { return list.map((o) => this.facade(o)); } // (register another table's programs in order: their ids here)
-  fork() { const F = new Facades(); F.wc = this.wc.slice(); F.ids = new Map(this.ids); F.spec = this.spec.slice(); F.opts = this.opts.slice(); return F; } // (a job's: the same programs, its own from here on)
+  fork() { this.pull(); const F = new Facades(); F.wc = this.wc.slice(); F.ids = new Map(this.ids); F.spec = this.spec.slice(); F.opts = this.opts.slice(); return F; } // (a job's: the same programs, its own from here on)
 }
 /* a program's 16 bytes (the shader's four words, FAC_TEX): [upper, ground, door, door2] [gH * 20, band * 80, every, flags]
    [band colour, band cell] [ground colour, parapet cell] */

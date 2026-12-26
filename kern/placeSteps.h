@@ -22,7 +22,7 @@ void Making::stop(const char* a, const char* b, const char* c, const char* d) { 
 // there only from past the layout's reach, as a far road tile's, and driven only before its chunk arrives; 1.3 s of New York's load, #371)
 void Making::roadsIn() {
   onMap(); if (why[0] || !(of & OF_STORED)) return; OnePlace *const me = thePlace, *p = nature::poRoads(data); if (!p) { stop("assets/real/", data->id, "/net.bin.gz: ", data->more->why); return; }
-  net = p; of |= OF_COLUMNS; const Grid& G = grid_(); goTo(p); if (G.b) { const u32 n = (u32)(G.n * G.m); u8* b = (u8*)halloc(n + 1); memcpy(b, G.b, n); roadnet::laySet(G.S, G.i0, G.j0, G.n, G.m, b); roadnet::layRoads(p->roads.file.lay); }
+  net = p; ours |= ROADS; of |= OF_COLUMNS; const Grid& G = grid_(); goTo(p); if (G.b) { const u32 n = (u32)(G.n * G.m); u8* b = (u8*)halloc(n + 1); memcpy(b, G.b, n); roadnet::laySet(G.S, G.i0, G.j0, G.n, G.m, b); roadnet::layRoads(p->roads.file.lay); }
   nJunctions = roadnet::junctions(of & OF_CITY ? 1 : 0, G.b ? 1 : 0); goTo(me); if (nJunctions < 0) stop(data->id, ": no junctions can be made of assets/real/", data->id, "/net.bin.gz");
 }
 // ---- the weather: the place's own numbers, where it is on the globe
@@ -39,7 +39,7 @@ static void ecefOf(double lat, double lon, double north, double* o) {
   for (int c = 0; c < 3; c++) for (int r = 0; r < 3; r++) o[c * 3 + r] = A[r][0] * B[0][c] + A[r][1] * B[1][c] + A[r][2] * B[2][c];
 }
 void Making::openWeather() {
-  AtHome h; wx = wxNew(dice); WeatherNums& s = wx->s; const nature::Spot& at = data->spot; s.sunLat = at.sunLat; s.north = at.north; s.cloudBase = at.cloudBase; s.fogFloor = at.fogBase; s.water = wl; s.coarse = tier == 0; s.desert = at.desert;
+  AtHome h; wx = wxNew(dice); ours |= WEATHER; WeatherNums& s = wx->s; const nature::Spot& at = data->spot; s.sunLat = at.sunLat; s.north = at.north; s.cloudBase = at.cloudBase; s.fogFloor = at.fogBase; s.water = wl; s.coarse = tier == 0; s.desert = at.desert;
   ::Json J(nature::LOOKS); J.obj([&](::Json::Str id) { if (!id.is(data->id)) { J.skip(); return; } J.obj([&](::Json::Str what) { const bool g = what.is("grade"), l = what.is("light"), z = what.is("haze"); if (!g && !l && !z) { J.skip(); return; }
     J.obj([&](::Json::Str k) { if (g && k.is("tint")) { double v[3] = {1, 1, 1}; int i = 0; J.arr([&] { const double a = J.num(); if (i < 3) v[i++] = a; }); s.tint = {v[0], v[1], v[2]}; return; }
       double* o = g && k.is("sat") ? &s.sat : g && k.is("gain") ? &s.gain : l && k.is("sun") ? &s.kSun : l && k.is("sky") ? &s.kSky : z && k.is("height") ? &s.hazeH : z && k.is("base") ? &s.hazeFloor : z && k.is("blue") ? &s.hazeBlue : 0; if (o) *o = J.num(); else J.skip(); }); }); });
@@ -51,7 +51,7 @@ void Making::weather(int k, double detail) {
   drawn++; const double a = chance() * 3.141592653589793 * 2; s.windBase = V3{fcos(a), 0, fsin(a)} * o.wind; clouds(detail); if (lit) wx->light();
 }
 void Making::clouds(double detail) {
-  static constexpr double MANY[4] = {0.45, 0.65, 1, 1}; AtHome h; Sort o; sortOf(kind, o); if (!sky) sky = cloudsNew(MANY[tier] >= 1 ? 3200 : 1800); wxClouds(wx, sky, (u32)(i32)(data->spot.seed + o.len * 13), MANY[tier] * detail);
+  static constexpr double MANY[4] = {0.45, 0.65, 1, 1}; AtHome h; Sort o; sortOf(kind, o); if (!sky) sky = cloudsNew(MANY[tier] >= 1 ? 3200 : 1800), ours |= CLOUDS; wxClouds(wx, sky, (u32)(i32)(data->spot.seed + o.len * 13), MANY[tier] * detail);
 }
 void Making::hour(double t, double moon) { lit = true; wx->hour(t, moon); wx->light(); }
 void Making::firstWeather() { weather(kind, 1); hour(time, moon); }

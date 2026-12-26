@@ -46,7 +46,9 @@ export function latticeK(w, grid, lat) {
 
 // ---- the land past the core map (kern/outer.h), of World w: a slice at a time, by tiles.js. far: the far land's reach, tiles
 export class OuterK {
-  constructor(w, texR, far) {
+  // own: the World's own, made with it (kern/placeRest.h tiles); 0: made here, of the page's heights
+  constructor(w, texR, far, own = 0) {
+    if (own) { const F = (this.F = fieldOf(w.real)), E = (this.E = F.E); this.p = own; this.at = E.halloc(32) >>> 0; this.w = w; this.water = E.ouWater(own) >>> 0; return; }
     const F = (this.F = fieldOf(w.real)), E = (this.E = F.E), G = w.ground, L = [], P = w.real.rivers || []; for (const Q of P) for (let i = 0; i + 1 < Q.length; i++) { const a = Q[i], b = Q[i + 1]; L.push(a.x, a.z, a.h, a.w, b.x, b.z, b.h, b.w); }
     this.p = E.ouNew() >>> 0; this.at = E.halloc(32) >>> 0; F.place(w); const H = putIn(E, G.H instanceof Float32Array ? G.H : Float32Array.from(G.H)), R = L.length ? putIn(E, Float64Array.from(L)) : 0, d = putIn(E, Float64Array.of(w.size / 4, w.waterLevel, w.size / w.coreK / w.q.bake, texR, far, G.N, G.half, G.step));
     E.ouSet(this.p, F.p, d, H, R, L.length / 8); E.hfree(d); this.w = w; E.hereTiles(hereOf(w).p, this.p); this.water = E.ouWater(this.p) >>> 0;

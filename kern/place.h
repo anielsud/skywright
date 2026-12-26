@@ -11,15 +11,15 @@ namespace game {
 struct Making {
   // what is in: a file, or made by a step
   enum : u32 { F_LAND = 1, F_ROADS = 2, F_LAYOUT = 4, F_MODELS = 8, GRIDS = 16, NET = 32, GROUND = 64, SKIN = 128, LAND = 256, SEA = 512, AIRPORT = 1024, TREES = 2048, CITY_ = 4096, STANDS = 8192, SKY = 16384, FILES = 15 };
-  enum { DONE, WAITS = -1, FAILED = -2 }; enum { OF_LAYOUT = 1, OF_CITY = 2, OF_STUNTS = 4, OF_START = 8, OF_MEASURED = 16, OF_MARINA = 32, OF_WATERPARK = 64, OF_STORED = 128, OF_COLUMNS = 256 }; // (what this place, this start has. STORED: its roads are taken from their file; COLUMNS: its network is the stored one, or made as one)
+  enum { DONE, WAITS = -1, FAILED = -2 }; enum { OF_LAYOUT = 1, OF_CITY = 2, OF_STUNTS = 4, OF_START = 8, OF_MEASURED = 16, OF_MARINA = 32, OF_WATERPARK = 64, OF_STORED = 128, OF_COLUMNS = 256, OF_HELI = 512 }; // (what this place, this start has. STORED: its roads are taken from their file; COLUMNS: its network is the stored one, or made as one; HELI: a helicopter's start)
   struct Step { const char* page; u32 needs, makes; int only, none; void (Making::*run)(); }; // (page: the page's part of it, by World's method, after run, C++'s; only: of a place that has all of these; none: that has none of these)
   static const Step TABLE[]; static const int STEPS;
 
   // the layout's chunks: their side, the grid's corner and size, a byte each (1: there is one)
   struct Grid { double S; i32 i0, j0, n, m; u8* b; };
-  nature::PlaceData* data; struct Growth* grown; const nature::Here* here; CloseUp* close; bool stands; i32 nPlazas; Laying* lay; Weather* wx; CloudField* sky; Grid laid; double time, moon; u32 dice; i32 kind, nJunctions; bool lit, squared; char why[300]; // (what it is made of; the hour, the moon's age and the kind of weather (looks.h WEATHERS) it starts with; dice: the weather's own chance; lit: the hour is known; squared: the new ground's squares are here; why: what stopped it)
+  nature::PlaceData* data; struct Growth* grown; struct Towns* towns; struct Skyline* sky_; struct crowd::Folk* folk; struct Wreck* wreck; nature::Outer* outer; double startX, startZ; const nature::Here* here; CloseUp* close; bool stands; i32 nPlazas; Laying* lay; Weather* wx; CloudField* sky; Grid laid; double time, moon; u32 dice; i32 kind, nJunctions; bool lit, squared; enum { ROADS = 1, WEATHER = 2, CLOUDS = 4 }; u32 ours; char why[300]; // (what it is made of; the hour, the moon's age and the kind of weather (looks.h WEATHERS) it starts with; dice: the weather's own chance; lit: the hour is known; squared: the new ground's squares are here; ours: what it opened or made that no page has taken yet, plTook; why: what stopped it)
   const Grid& grid_(); bool within(double x0, double z0, double x1, double z1); void stop(const char* a, const char* b, const char* c = "", const char* d = "");
-  void openWeather(); void roadsIn(); void waterways(); void ponds(); void lines(); void overWater(); /* (placeWaters.h) */ void seas(); bool seaIsle() const; /* (waterBed.h) */ void strips(); void onMap(); void ground(const roadnet::JOut& J); /* (placeStand.h) */ void trees(); void wooded(const struct Growth& g); /* (placeTrees.h) */ void firstWeather(); void weather(int k, double detail); void clouds(double detail); void hour(double t, double moon); // (placeSteps.h)
+  void openWeather(); void roadsIn(); void waterways(); void ponds(); void lines(); void overWater(); /* (placeWaters.h) */ void seas(); bool seaIsle() const; /* (waterBed.h) */ void strips(); void onMap(); void ground(const roadnet::JOut& J); /* (placeStand.h) */ void trees(); void wooded(const struct Growth& g); /* (placeTrees.h) */ void houses(); /* (placeTowns.h) */ void buildTowns(); void cityStands(); /* (placeSkyline.h) */ void crowd(); void ruin(); void tiles(); /* (placeRest.h) */ void firstWeather(); void weather(int k, double detail); void clouds(double detail); void hour(double t, double moon); // (placeSteps.h)
   const nature::Place* land; const u8* cover; i32 nCover; double cx, cz, cSize; // (the land cover: rows of nCover, its corner and side)
   i32 tier, of, at; u32 in; double size, half, coreK, wl, step, st, bake; i32 N, R, W; float *H, *Hh; OnePlace* net; struct Drapes* drapes; struct WaterBed* bed; i32 wet[3]; struct Strip { double x, len, width, h; char name[4], back[4]; } strip[2]; // (bed, wet: waterBed.h; strip: the runways, placeSteps.h;  (drapes: placeWaters.h; N, step: the coarse grid's cells and theirs; R, st, W: the fine one's, and its points a side; bake: the tier's base size)
   Rnd chance; i32 drawn;
@@ -127,16 +127,17 @@ constexpr Mk::Step Making::TABLE[] = {
   {"buildAirport", Mk::F_MODELS | Mk::LAND, Mk::AIRPORT, 0, 0, 0},
   {"buildFlora", Mk::GROUND | Mk::NET | Mk::F_MODELS, Mk::TREES, 0, 0, &Mk::trees},
   {"buildWaterways", Mk::GROUND, 0, 0, 0, &Mk::waterways},
-  {"buildTowns", Mk::GROUND | Mk::NET, Mk::CITY_, 0, 0, &Mk::overWater},
-  {"buildCrowd", Mk::CITY_, 0, 0, 0, 0},
+  {"buildTowns", Mk::GROUND | Mk::NET, Mk::CITY_, 0, 0, &Mk::buildTowns},
+  {"cityStands", Mk::CITY_, 0, Mk::OF_CITY, 0, &Mk::cityStands}, // (its tall buildings near the start; the page's workers for the rest told of between the two)
+  {"buildCrowd", Mk::CITY_, 0, 0, 0, &Mk::crowd},
   {"buildStunts", Mk::TREES | Mk::CITY_ | Mk::F_MODELS, 0, Mk::OF_STUNTS, 0, 0},
   {"buildHelipads", Mk::CITY_ | Mk::F_MODELS, Mk::STANDS, 0, 0, 0},
-  {"buildDestruction", Mk::CITY_, 0, 0, 0, 0},
+  {"buildDestruction", Mk::CITY_, 0, 0, 0, &Mk::ruin},
   {"buildPad", Mk::CITY_ | Mk::STANDS | Mk::F_MODELS, 0, 0, 0, 0}, // (after the scenery: it keeps clear of it; so does the marina)
   {"buildMarina", Mk::CITY_ | Mk::STANDS | Mk::F_MODELS, 0, Mk::OF_MARINA, 0, 0},
   {"buildWaterPark", Mk::CITY_ | Mk::STANDS | Mk::F_MODELS, 0, Mk::OF_WATERPARK, 0, 0}, // (clear of the marina)
   {"firstWeather", 0, Mk::SKY, 0, 0, &Mk::firstWeather},
-  {"buildTiles", Mk::GROUND | Mk::SKY, 0, 0, 0, 0},
+  {"buildTiles", Mk::GROUND | Mk::SKY, 0, 0, 0, &Mk::tiles},
 };
 constexpr int Making::STEPS = sizeof TABLE / sizeof *TABLE;
 // (every step's needs are made by one before it that every place has, or are a file's: a table in any other order does not compile)
@@ -180,12 +181,12 @@ static inline Making& theMaking() { return *thePlace->making; }
 }
 using game::Making;
 #define MK game::theMaking()
-// this place's World begun, of the place's data (its ground levelled for it: placeSites.h). lay: its baked layout, 0: none. d: the hour, the moon's age, the kind of weather, the weather's own chance; flags: START, STORED;
+// this place's World begun, of the place's data (its ground levelled for it: placeSites.h). lay: its baked layout, 0: none. d: the hour, the moon's age, the kind of weather, the weather's own chance, where it starts, about: x, z; flags: START, STORED;
 // squared: the new ground's squares are here
 EX(plOpen) void plOpen(nature::PlaceData* P, game::Laying* lay, const double* d, int tier, int flags, int squared) {
   { nature::Sites S; S.plan(P); S.level(P); } Making* m = (Making*)halloc(sizeof(Making)); memset((void*)m, 0, sizeof *m); thePlace->making = m; m->here = nature::hereNew(&P->land); hereIn(m->here); /* (the land it lies on, levelled for it: what its own ground asks past its grids) */ m->data = P; m->lay = lay; const nature::Place* land = &P->land; const auto& at = P->spot; m->land = land; m->size = at.core; m->wl = at.water; m->cover = P->cover; m->nCover = P->nCover; m->cx = land->hi.x0; m->cz = land->hi.z0; m->cSize = land->hi.size;
-  m->tier = tier; m->of = (flags & (Making::OF_START | Making::OF_STORED)) | (lay ? Making::OF_LAYOUT : 0) | (at.city ? Making::OF_CITY : 0) | (land->lev.nPads ? Making::OF_STUNTS : 0) | (P->structures ? Making::OF_MEASURED : 0) | (at.marina ? Making::OF_MARINA : 0) | (at.waterPark ? Making::OF_WATERPARK : 0);
-  m->time = d[0]; m->moon = d[1]; m->kind = (i32)d[2]; m->dice = (u32)d[3]; m->squared = squared; m->chance = {(u32)(i32)(at.seed * 7)}; m->sizes();
+  m->tier = tier; m->of = (flags & (Making::OF_START | Making::OF_STORED | Making::OF_HELI)) | (lay ? Making::OF_LAYOUT : 0) | (at.city ? Making::OF_CITY : 0) | (land->lev.nPads ? Making::OF_STUNTS : 0) | (P->structures ? Making::OF_MEASURED : 0) | (at.marina ? Making::OF_MARINA : 0) | (at.waterPark ? Making::OF_WATERPARK : 0);
+  m->time = d[0]; m->moon = d[1]; m->kind = (i32)d[2]; m->dice = (u32)d[3]; m->startX = d[4]; m->startZ = d[5]; m->squared = squared; m->chance = {(u32)(i32)(at.seed * 7)}; m->sizes();
 }
 EX(plHas) void plHas(u32 files) { MK.in |= files & Making::FILES; }
 EX(plStep) int plStep() { return MK.next(); }
@@ -199,6 +200,8 @@ EX(plSay) const double* plSay() {
   v(m.N); v(m.step); v(m.half); v(m.R); v(m.st); v(m.coreK); p(m.H); p(m.Hh); p(m.cityL); p(m.cityT); v(m.dR); v(m.dSt); p(m.surf.seg); p(m.surf.start); p(m.surf.ids); p(m.surf.cs); p(m.surf.sf); v(m.surf.n); v(m.surf.nC); v(m.surf.nIds); v(m.surf.S); v(m.surf.B);
   p(m.cells.start); p(m.cells.d); v(m.cells.i0); v(m.cells.j0); v(m.cells.nI); v(m.cells.nJ); v(m.cells.n); p(m.walls.p); v(m.walls.n / 8); p(m.tubes.p); v(m.tubes.n / 7); p(m.near); p(m.alb); p(m.nor); p(m.shade.map); v(m.shade.SR); v(m.shade.lit); p(m.waves); p(m.depth); p(m.shoreP.p); v(m.shoreP.n); p(m.shoreI.p); v(m.shoreI.n); p(m.paving); v(m.drawn); p(m.net); v(m.nJunctions); p(m.wx); p(m.sky); v(m.nNear); p(m.here); p(m.close); v(m.stands); v(m.nPlazas); p(m.grown); return m.said;
 }
+// what the page has taken, to let go of itself (Making ROADS ..)
+EX(plTook) void plTook(int what) { MK.ours &= ~(u32)what; }
 // what the page has taken a copy of (textures) let go
 EX(plLet) void plLet(int what) { Making& m = MK; const auto f = [](auto*& p) { hfree(p); p = 0; }; if (what == 0) { f(m.alb); f(m.nor); f(m.paving); } else if (what == 1) { f(m.waves); f(m.depth); f(m.shoreP.p); f(m.shoreI.p); m.shoreP.n = m.shoreP.c = m.shoreI.n = m.shoreI.c = 0; } else f(m.cells.d); }
 EX(plChance) double plChance() { MK.drawn++; return MK.chance(); }
