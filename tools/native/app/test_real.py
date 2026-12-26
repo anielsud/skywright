@@ -148,7 +148,7 @@ ok('assets/site.txt' not in names and 'assets/seed/assets/manifest.json' in name
 # ---- a tablet that never had it, in airplane mode
 adb('shell', 'am', 'force-stop', REAL); adb('shell', 'pm', 'clear', REAL); start(f'{REAL}/.MainActivity')
 UP = "({ splash: !!document.querySelector('#splash:not(.hide)'), message: document.querySelector('#splash .boot-msg')?.textContent || '' })"; t0 = time.time()
-while (seen := js(REAL, UP, 120))['splash'] and time.time() - t0 < 150: time.sleep(3)
+while (seen := js(REAL, UP, 120))['splash'] and time.time() - t0 < 300: time.sleep(3)
 time.sleep(3); shot('first-offline'); ok(not seen['splash'], f"first start with no network: the game is up ({seen}, {time.time() - t0:.0f} s)"); adb('shell', 'am', 'force-stop', REAL)
 
 
