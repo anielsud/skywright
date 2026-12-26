@@ -95,7 +95,7 @@ export async function runCase(c) {
     if (!torn && (now.ix.length % 3 === 2 || now.ix.some((k) => k >= now.verts) || pts.some((p) => !Number.isFinite(p[0] + p[1])))) torn = `frame ${i}: ${now.ix.length} indices, ${now.verts} corners`;
     const onScreen = ([x, y]) => x > 0 && y > 0 && x < W && y < H, pad = Math.max(1, 1 / c.dpr);
     for (const p of pts) if (!far && onScreen(p) && off(p, now.list) > (2.5 + pad) * 4 + 4) far = `frame ${i}: a corner ${off(p, now.list).toFixed(1)} px off every line at ${p.map((n) => n.toFixed(0))}`;
-    for (const e of now.list) if (e.lines && !e.dash) for (const l of e.lines) for (const p of l.circle ? [[l.circle[0] + l.circle[2], l.circle[1]]] : l.length > 1 ? l : []) if (!far && onScreen(p)) { see('corners looked for'); if (!pts.some((c_) => Math.hypot(c_[0] - p[0], c_[1] - p[1]) < (e.halo[1] / 2 + pad) * 4)) far = `frame ${i}: no triangle at ${p.map((n) => n.toFixed(0))}`; }
+    for (const e of now.list) if (e.lines && !e.dash) for (const l of e.lines) for (const p of l.circle ? [[l.circle[0] + l.circle[2], l.circle[1]]] : l.length > 1 ? l : []) if (!far && onScreen(p)) { see('corners looked for'); const near = pts.filter((k) => Math.hypot(k[0] - p[0], k[1] - p[1]) < (e.halo[1] / 2 + pad) * 4), wide = e.halo[1] + 2 * pad - 0.2; /* (as wide as the dark under it, and its soft edge) */ if (!near.some((m) => near.some((n) => Math.hypot(m[0] - n[0], m[1] - n[1]) >= wide))) far = `frame ${i}: no triangle as wide as the line at ${p.map((n) => n.toFixed(0))}`; }
   }
   ok('every line and number where the page drew it, as wide, as coloured, in its order', bad);
   ok('its triangles lie on those lines, and every line has them', far || torn);
