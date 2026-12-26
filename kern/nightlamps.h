@@ -27,8 +27,12 @@ struct Nav {
 };
 EX(nvSize) int nvSize() { return sizeof(Nav); }
 // lamps: n of them, 12 numbers each: kind, part, place, way (made one long), size, colour. A beam in front of each landing light (brightest along its axis, as long as the lamp is big); spot: it throws
-// their light on the ground too, from between them towards where the first looks. nose: how far forward the model reaches (NaN: not known); r, g, b: the light's colour
-EX(nvNew) void nvNew(Nav* N, const double* l, int n, int spot, double nose, double r, double g, double b, double full, int car) {
+// their light on the ground too, from between them towards where the first looks. nose: how far forward the model reaches (NaN: not known); kind: what they're on (nvKind). Low lamps light the ground close by: a car's headlights and a helicopter's
+// searchlight are much weaker than an airliner's
+enum { ON_PLANE, ON_HELI, ON_CAR, ON_BIKE }; // (build/lamps.h's)
+EX(nvKind) int nvKind(double* d, const i32* n) { const Vehicle A = vehicleAt(d, n); bool wing = false; for (int k = 0; k < A.np; k++) wing |= A.P[k].wing != 0; return A.h.isHeli != 0 ? ON_HELI : A.h.isBike != 0 ? ON_BIKE : A.h.isCar != 0 && !wing ? ON_CAR : ON_PLANE; }
+EX(nvNew) void nvNew(Nav* N, const double* l, int n, int spot, double nose, int kind) {
+  const bool car = kind == ON_CAR || kind == ON_BIKE; const double full = car ? 900 : kind == ON_HELI ? 1500 : 12000, r = 1, g = 0.8713671191987972, b = 0.6866853124353135; /* (0xfff0d8) */
   N->n = n < Nav::LAMPS ? n : Nav::LAMPS; N->nRay = 0; V3 c = {0, 0, 0}, first = {0, -0.1, -1}; int nl = 0;
   for (int i = 0; i < n; i++, l += 12) {
     if (i < N->n) N->bulb[i] = {(i32)l[0], (i32)l[1]}; if ((int)l[0] != Nav::LANDING) continue; const V3 p = {l[2], l[3], l[4]}, d = {l[5], l[6], l[7]}; c = c + p; if (!nl++) first = d; if (N->nRay >= Nav::RAYS) continue;

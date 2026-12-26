@@ -21,7 +21,7 @@ namespace game {
   X(oT) X(oWave) X(oL) X(oAwp) X(oPlaning) X(oTurn) X(oBank) X(oCH) X(oSteer) X(oWet) X(oFlipT) X(oFn) X(oSpeed) X(oTrim) \
   X(flaps) X(gearDown) X(hasEngine) X(hasRetract) X(hasAB) X(skinK) X(skinC) X(airFx) X(sSpeed) X(sAlt) X(sG) X(sMach) X(sTime) X(sAir) X(sLandings) X(sBest) X(sLost) X(sDist)
 #define PART(X) X(alive) X(core) X(parent) X(mass) X(hp) X(dmg) X(scorched) F3(X, c) F3(X, s) X(R0) X(R1) X(R2) X(R3) X(R4) X(R5) X(R6) X(R7) X(R8) X(s0) X(s1) X(h0) X(h1) X(w0) X(w1) X(eng) X(hasDrag) F3(X, a) X(gear) X(retract) X(limit) X(wing) X(flaps) X(rcs) X(lift) X(liftS) X(overT) X(strain)
-#define SURF(X) F3(X, p) F3(X, n) F3(X, f) F3(X, s) X(area) X(ar) X(cl0) X(delta) X(flap) X(fixed) X(ctrl) X(mixPitch) X(mixRoll) X(mixYaw) X(defl) X(load)
+#define SURF(X) F3(X, p) F3(X, n) F3(X, f) F3(X, s) X(area) X(ar) X(cl0) X(delta) X(flap) X(fixed) X(ctrl) X(ail) X(mixPitch) X(mixRoll) X(mixYaw) X(defl) X(load)
 #define WHEEL(X) F3(X, t) F3(X, d) X(len) X(r) X(steer) X(brake) X(drive) X(flt) X(grip) X(hasL) X(L) X(xo) X(comp) X(contact) X(was) X(spin) X(vf) X(slip) X(spinX) X(locked)
 #define ENGINE(X) X(type) X(part) X(thrust) X(ab) F3(X, p) F3(X, d) X(ram) X(electric) X(spinDir) X(idleRpm) X(maxRpm) X(vmax) F3(X, pa) F3(X, ta) F3(X, ra) X(hasRud) F3(X, fw) X(steerMax) X(swivel) X(rudderArea) X(spoolT) X(rpm) X(thrustNow) X(burn) X(burning) X(abOn) X(flamed) X(health) X(bite) X(steer) X(flame) X(core) X(flare)
 #define COLUMN(X) F3(X, b) F3(X, a) X(h) X(dA) X(hasN) F3(X, n) X(side) X(part) X(cp) X(lat) X(wl) X(wx) X(wz) X(wet) X(sub)

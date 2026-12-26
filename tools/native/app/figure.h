@@ -1,0 +1,44 @@
+// The vehicle a flight flies, as something to look at: built of the stored parts, painted, crewed, its cabins lit, its lamps, screens and seats' views, by the same C++ as on the website
+// (kern/build, kern/folk, kern/vessel.h). There src/built.js, crew.js, stations.js and gfx/layers/vehicleShow.js ask for the steps; here figure.cpp does, in the same order.
+// Nothing Android's in here: what only a host can do is FigHost's, and with none of it (run_test.cpp) a vehicle is made and flown all the same, its pictures dark.
+#pragma once
+#include <stdint.h>
+#include <map>
+#include <string>
+#include <vector>
+struct Flying; struct Weather; struct Stage; struct Figure;
+struct Pixels { int w = 0, h = 0; std::vector<uint8_t> px; };          // red, green, blue, how solid; the top row first
+struct FigHost {
+    bool (*picture)(const char* name, Pixels& to) = nullptr;           // assets/pictures/<name>.webp, now
+    void (*tape)(const double* t) = nullptr;                           // records a module has written (kern/pen.h penTape), to the core
+    void (*texels)(uint32_t id, int y, int w, int h, const void* d) = nullptr; void (*mips)(uint32_t id) = nullptr;
+    void (*serve)() = nullptr;                                         // after a call of the Stage's (stageHost.h serve)
+};
+extern FigHost figHost;
+struct FigView { const double *eye, *P, *V; double fov, tall, ratio, t; int tier; bool shadows; }; // (eye: where, 3; P, V: the lens, and the world as the camera has it; tall: the picture's height in pixels; ratio: how many of them are one of the page's; t: s)
+std::string figOpen(const void* vehicles, size_t nv, const void* models, size_t nm); // the two files (vehicles.mjs), which stay where they are. Once -> what's wrong with them, or ""
+std::string figScheme(int stock, const char* words);                    // which paint scheme a design wears: a stock one's by number, else what its own words (JSON) say
+Figure* figMake(Flying* F, const double* parts, int n, const std::string& scheme, const Weather* W, std::string& why); // parts: as designs_stockAll has them. The flight has it from then on
+void figEnd(Figure* f, Flying* F);                                     // before the flight ends
+// drawn. stage: whose materials it takes; facts: what of it can be seen, for the Stage's warming (stage.h view)
+void figFacts(const Figure* f, Stage* S, int tier, signed char* facts);
+void figShow(Figure* f, Stage* S, int tier, bool hangar = false);
+void figHide(Figure* f, Stage* S);                                    // all of it out of the picture, its materials given back; before figEnd
+void figDraw(Figure* f, const FigView& v, const Weather* W);
+const double* figRoot(const Figure* f);                                // where it is, 16
+const void* figNav(const Figure* f);                                   // its lamps (kern/nightlamps.h Nav), 0: it has none
+int figGlasses(const Figure* f);                                       // how many head-up displays
+void figHud(Figure* f, void* hud);                                     // those, into the layer's struct (kern/hud.h)
+void figHudSeen(Figure* f, void* hud, const double* eye);
+void figOutline(Figure* f, void* shade);                               // its outline from above, for the painted shadow (kern/softShadow.h)
+int figLeft(const Figure* f);                                          // how many of its parts are still on
+std::string figSays(const Figure* f);
+// the one on the hangar's bench: of a design (rows as designs_stockAll has them), no flight's. quick: its skins coarse, no small fittings, nobody aboard. figEnd(f, nullptr) when done with
+Figure* figBench(const double* parts, int n, const std::string& livery, bool quick, std::string& why);
+void* figBody(const Figure* f);                                        // the works' vehicle
+std::vector<double> figCrew(const Figure* f);                          // its people, 18 numbers each (kern/yard.h Body::One)
+void figReady(Figure* f);                                              // that one, to be drawn from now on: its cabins lit, its paint, its own tree
+void figMoved(Figure* f, const std::map<int, std::vector<double>>& moved); // its parts where a held button has them (yardHost.h YardSays)
+void figStands(Figure* f, const double* root);                         // where it is, 16
+const float* figShape(const Figure* f, int& triangles);                // nine numbers each, in its own space: till the next call
+bool figCoarse(const Figure* f);                                       // built quickly, a button being held

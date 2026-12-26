@@ -98,9 +98,9 @@ EX(showKey) void showKey(build::Show* s, const double* k) { if (!s->key) s->key 
 EX(showScheme) void showScheme(build::Show* s, int art, int n, const float* lay) { build::Livery& S = s->S; hfree(S.lay); S = {0, 0, 0, art ? build::liesOf(art).flip : 0, n, (float*)halloc(n * 96 + 16), art}; memcpy(S.lay, lay, n * 96); }
 // lamps: n of them: where (3), colour and on (4), what each does (8)
 // a piece of the page's own (before the first frame): its paint (src/paints.js record), its lists (S_*, floats but for the light's), its corners, where it is in the vehicle -> which of the frame's pieces it is
-EX(showLoose) int showLoose(build::Show* s, const double* d, const i32* w, int nv, int ni, int wide, const u32* lists, const void* ix, const double* M) {
+EX(showLoose) int showLoose(build::Show* s, const double* d, const i32* w, int nv, int ni, int wide, const uptr* lists, const void* ix, const double* M) {
   using namespace build; Loose& x = s->X.add(); memcpy(&x.c, d, 24 * 8); memcpy(&x.c.type, w, 20 * 4); x.s.nv = nv; x.s.ni = ni; x.s.w = wide; memcpy(x.M, M, 128); static const int Z[S_LISTS] = {12, 12, 8, 8, 12, 8, 4, 8};
-  const auto keep = [](const void* p, int n) { void* q = halloc(n); memcpy(q, p, n); return q; }; for (int k = 0; k < S_LISTS; k++) if (lists[k]) x.s.a[k] = keep((const void*)(uptr)lists[k], nv * Z[k]); if (ix) x.s.ix = keep(ix, ni * wide); return s->V->O.n + s->X.n - 1;
+  const auto keep = [](const void* p, int n) { void* q = halloc(n); memcpy(q, p, n); return q; }; for (int k = 0; k < S_LISTS; k++) if (lists[k]) x.s.a[k] = keep((const void*)lists[k], nv * Z[k]); if (ix) x.s.ix = keep(ix, ni * wide); return s->V->O.n + s->X.n - 1;
 }
 EX(showLamps) void showLamps(build::Show* s, int n, const float* pos, const float* col, const float* lam) { s->strung(n, pos, col, lam); }
 // (after penBegin) picture k, on its way: a dark one till then; in: what wears it wears it

@@ -109,10 +109,24 @@ EX(ogWords) const char* ogWords(game::Sortie* S, double* o) {
   o[0] = w.hour; o[1] = k; o[2] = called(w.moon, "full") ? 14.77 : called(w.moon, "half") ? 7.38 : called(w.moon, "crescent") ? 3.5 : called(w.moon, "new") ? 0 : __builtin_nan(""); o[3] = w.stock; return w.place;
 }
 EX(moonAge) double moonAge(double ms) { constexpr double SYNODIC = 29.530588853, NEW_MOON_2000 = 947182440.0 / 86400; const double d = ms / 86400000 - NEW_MOON_2000; return d - SYNODIC * fl(d / SYNODIC); } // (days since the last new moon at a time (ms since 1970): from a known one, 2000-01-06 18:14 UTC, and the synodic month)
+// the one that flies next, or (bench) the one on the hangar's bench, as designs.cpp stockAll writes one: how many parts, then 16 numbers each. In the session's arena
+EX(ogDesign) const double* ogDesign(int bench) {
+  using namespace OG; const game::bench::Part* P = bench ? game::bench::B.P.p : DESIGN.p; const int n = bench ? game::bench::B.P.n : DESIGN.n; areset(); double *o = anew<double>(1 + n * PART_IN), *q = o; *q++ = n;
+  for (int i = 0; i < n; i++, q += PART_IN) { const game::bench::Part& p = P[i]; const double v[PART_IN] = {(double)(uptr)nth(KIT.ids, p.id), p.at.x, p.at.y, p.at.z, p.q.x, p.q.y, p.q.z, p.q.w, (double)(p.mirror != 0), (double)p.colour, (double)p.parent, p.size.x, p.size.y, p.size.z, p.power, p.burn}; memcpy(q, v, sizeof v); } return o;
+}
 EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace OG; Words w; if (!words(S->cfg, w)) { no("the flight's words are not right"); return 0; } if (!DESIGN.n) { no("nothing to fly"); return 0; } AtHome x; Flying* F = (Flying*)halloc(sizeof(Flying)); memset((void*)F, 0, sizeof *F); goTo(thePlace); if (F->begin(S, read, DESIGN.p, DESIGN.n, UPRIGHT, w)) return F; hfree(F); return 0; }
 EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, aspect); }
 EX(ogEye) const double* ogEye(Flying* F) { return &F->eye->out.at.x; } // (cameras.h Eye::Out)
 EX(ogPicture) const double* ogPicture(Flying* F, const double* P, double dt, int full, double reach) { return F->picture(P, dt, full != 0, reach); } // (picture.h Out)
+// its body, made and drawn elsewhere (tools/native/app/figure.cpp): what that is made of (its block of numbers, its whole numbers, which part of the design each part is, how many, the design's; how long it is), and once made, given to the flight: how it's
+// drawn, its lamps, its people, its screens and what they show, its seats' views and their names, one after another (step.h Berths; the last three lie where they are till ogEnd). Taken back (all 0) before it goes
+struct Body { double d, n, number, np, parts, len; };
+EX(ogBody) const Body* ogBody(Flying* F) { static Body o; double s[4]; game::sonicSize(F->d, F->n, ((const game::Head*)F->d)->radius, s); const auto p = [](const void* a) { return (double)(uptr)a; }; o = {p(F->d), p(F->n), p(F->going->number), (double)F->n[0], (double)OG::DESIGN.n, s[1]}; return &o; }
+EX(ogWears) void ogWears(Flying* F, game::Vessel* S, game::Nav* N, game::Aboard* A, game::Displays* D, int looks, void* berths, const char* names, int len) {
+  using namespace game; F->play->own = S; void** R = F->round->with; R[Whole::NAV] = N; R[Whole::CREW] = A; R[Whole::LIVE] = D; F->going->with[game::Going::SEATS] = berths; F->going->looks = looks; F->going->sits = -1; if (names) spText(F->going, game::Going::SEAT_NAMES, names, len);
+}
+EX(ogLeft) int ogLeft(const Flying* F) { const game::Vehicle A = game::vehicleAt(F->d, F->n); int k = 0; for (int i = 0; i < A.np; i++) k += A.P[i].alive != 0; return k; } // (how many of its parts are still on)
+EX(ogSeat) int ogSeat(const Flying* F) { return (int)F->going->seat; } // (whose view it is, -1: from outside)
 EX(ogHead) const double* ogHead(Flying* F) { return F->d; } // (flight.h HEAD)
 EX(ogFx) game::Fx* ogFx(Flying* F) { return F ? F->fx : 0; } // (none: 0)
 // ---- for what draws the World: its ground's own pictures as they were made, the numbers its layers begin with. alb, nor: W a side; shade: SR, what its hills shade; cover: nCover, a city's land cover (0: none). ogLent: they have been copied

@@ -2,9 +2,9 @@
 // describes none of them: it has the pictures' files (src/paints.js), told here by name, how each is read and where it lies on what wears it (sheet).
 #pragma once
 namespace build {
-// ---- the pictures: a stored file (assets/pictures/<name>.webp), a few texels, or a registration, which the page writes. rep: 1 repeated across, 2 along; sx...: how often it goes in 1 of the uv's, from where
-enum : i32 { S_FILE = 1, S_TEXELS, S_LETTERS, S_PAGE };
-struct Sheet { i32 pic, kind, rep, srgb, fine, dark, word; char file[20]; double sx, sy, ox, oy; }; // (fine: how fine across, its log2; word: the registration, by its number; S_PAGE: the page's own, told by sheetTold)
+// ---- the pictures: a stored file (assets/pictures/<name>.webp), (a registration's among them, reg-<text>-dark or -light), or a few texels. rep: 1 repeated across, 2 along; sx...: how often it goes in 1 of the uv's, from where
+enum : i32 { S_FILE = 1, S_TEXELS, S_PAGE = 4 };
+struct Sheet { i32 pic, kind, rep, srgb, fine, tint; char file[20]; double sx, sy, ox, oy; }; // (fine: how fine across, its log2; tint: a few texels' first; S_PAGE: the page's own, told by sheetTold)
 static List<Sheet> SH; static const char* LETTERS = 0; static i32* WORDAT = 0; static i32 nWords = 0;
 static const char* wordOf(int k) { return k >= 0 && k < nWords ? LETTERS + WORDAT[k] : ""; }
 static bool alike(const char* a, const char* b) { while (*a && *a == *b) a++, b++; return *a == *b; }
@@ -13,7 +13,7 @@ static int sheet(const Sheet& s, int channel = 0) { for (int k = 0; k < SH.n; k+
 static Sheet blankSheet(int kind) { Sheet s; memset(&s, 0, sizeof s); s.kind = kind; s.sx = s.sy = 1; return s; }
 static int file(const char* name, bool srgb = false, double rep = 0, int fine = 0) { Sheet s = blankSheet(S_FILE); for (int i = 0; name[i]; i++) s.file[i] = name[i]; s.srgb = srgb; s.fine = fine; if (rep) { s.rep = 3; s.sx = s.sy = rep; } return sheet(s); }
 // a row of plain colours, read as they are
-static int swatch(const u32* c, int n, bool srgb, int channel = 0) { Sheet s = blankSheet(S_TEXELS); s.srgb = srgb; s.word = (i32)c[0]; const int had = PIX.n, p = sheet(s, channel); if (p < had) return p; Pic& q = PIX.p[p]; q.px = (u8*)halloc(n * 4); q.w = n; q.h = 1; q.srgb = srgb; for (int i = 0; i < n; i++) { q.px[i * 4] = (u8)(c[i] >> 16); q.px[i * 4 + 1] = (u8)(c[i] >> 8); q.px[i * 4 + 2] = (u8)c[i]; q.px[i * 4 + 3] = 255; } return p; }
+static int swatch(const u32* c, int n, bool srgb, int channel = 0) { Sheet s = blankSheet(S_TEXELS); s.srgb = srgb; s.tint = (i32)c[0]; const int had = PIX.n, p = sheet(s, channel); if (p < had) return p; Pic& q = PIX.p[p]; q.px = (u8*)halloc(n * 4); q.w = n; q.h = 1; q.srgb = srgb; for (int i = 0; i < n; i++) { q.px[i * 4] = (u8)(c[i] >> 16); q.px[i * 4 + 1] = (u8)(c[i] >> 8); q.px[i * 4 + 2] = (u8)c[i]; q.px[i * 4 + 3] = 255; } return p; }
 
 // ---- what a paint is made of. Its look, as numbers: which one all alike share, which shader's, what else is known of it (built.js says them back)
 enum : i32 { SAFE_DECAL = 3, SAFE_CANOPY, LOOK_RELIEF, LOOK_FINISH, LOOK_OWN = 1 << 30, K_SKIN = 8, K_LIGHT, K_DECAL, K_CANOPY, K_DECK, K_VINYL, K_CARPET_, K_RELIEF, K_FINISH, U_GRIME = 1, U_GLASS, U_KIND = 3 };
@@ -63,7 +63,7 @@ static const Named NAMES[] = {
   // (a car's: no panels, no rivets: its shut lines are modelled)
   {"PM.carPaint", MIX { const bool satin = a.is(1, "satin"); const int t = swatch(CAR_, 1, false, 1); Mix x = panelled(a.num(0), satin ? 0 : 0.1, satin ? 0.52 : 0.38).lacquer(satin ? 0.2 : 1, satin ? 0.45 : 0.05).wears(M_BUMP, t).wears(M_ROUGH, t).wears(M_AO, t).bumpy(0); x.sheen = satin ? 0.3 : 0; x.sheenRough = 0.6; x.grime = 0.75; x.user = U_GRIME; return x; }},
   {"PM.canopy", MIX { return canopyOf(a.num(0, 0x2c3c4a)); }}, {"PM.windscreen", MIX { Mix x = Mix(0x0c1218, 0.2, 0.06).lacquer(1, 0.03); x.env = 1.5; return x; }}, {"PM.tyre", MIX { const int t = file("tyre"); return Mix(0x1b1b1c, 0, 0.92).wears(M_ROUGH, t).wears(M_BUMP, t).bumpy(2); }}, {"PM.seat", MIX { return Mix(0x24262a, 0, 0.85); }, true},
-  {"PM.reg", MIX { double c[3]; hue(c, a.num(1)); Sheet s = blankSheet(S_LETTERS); s.srgb = 1; s.fine = 2; s.word = (i32)a.a[1]; s.dark = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.35; return lettered(sheet(s)); }}, {"PM.roundel", MIX { return lettered(file("roundel", true, 0, 2)); }}, // (letters dark on a light paint, light on a dark one)
+  {"PM.reg", MIX { double c[3]; hue(c, a.num(1)); const bool dark = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.35; char w[20] = "reg-"; int k = 4; for (const char* q = wordOf((i32)a.a[1]); *q && k < 12;) w[k++] = *q++; for (const char* q = dark ? "-dark" : "-light"; *q;) w[k++] = *q++; return lettered(file(w, true, 0, 2)); }}, {"PM.roundel", MIX { return lettered(file("roundel", true, 0, 2)); }}, // (letters dark on a light paint, light on a dark one)
   {"PM.light", MIX { return Mix(0xffffff).unlit().clear(1, true).own(4, 0, K_LIGHT, TR_NAV); }}, // (every lamp of a plane's: which is in its uv)
   {"PM.metal", MIX { static const double K[5][3] = {{0xb9bdc3, 0.9, 0.38}, {0xd8dbe0, 1, 0.12}, {0x5a4a3e, 0.85, 0.42}, {0x7d828a, 0.9, 0.45}, {0x9c8c4e, 0.75, 0.35}}; const int k = a.is(0, "polished") ? 1 : a.is(0, "hot") ? 2 : a.is(0, "titanium") ? 3 : a.is(0, "anodised") ? 4 : 0; return Mix(K[k][0], K[k][1], K[k][2]).wears(M_ROUGH, brushedT()); }, true},
   {"PM.blade", MIX { return Mix(0xffffff, 0.35, 0.5).wears(M_MAP, swatch(BLADE_, 2, true)); }}, {"PM.duct", MIX { const bool hot = a.is(1, "hot"); Mix x = Mix(a.num(0, 0x8e9399), hot ? 0.85 : 0.55, hot ? 0.42 : 0.6).sides(BOTH); if (hot) x.map[M_ROUGH] = brushedT(); return x; }}, {"PM.exhaust", MIX { return Mix(0x0d0c0b, 0, 1); }, true},
@@ -105,8 +105,7 @@ static bool described(int k) {
 }
 // every name in the parts' file, one after another, each to its nought (the shop's to keep)
 EX(shopWords) void shopWords(const char* w, int n) { using namespace build; LETTERS = w; nWords = n; WORDAT = (i32*)halloc(n * 4 + 4); WORDAT[0] = 0; for (int at = 0, k = 0; k < n; at++) if (!w[at]) WORDAT[++k] = at + 1; }
-// the pictures there are, and what one is (none: 0; the letters of a word: wordAt)
+// the pictures there are, and what one is (none: 0)
 EX(picturesMade) int picturesMade() { return PIX.n; }
 EX(pictureSheet) const build::Sheet* pictureSheet(int k) { return build::sheetOf(k); }
-EX(wordAt) const char* wordAt(int k) { return build::wordOf(k); }
 EX(pictureTexels) const build::Pic* pictureTexels(int k) { return PIX.p + k; }

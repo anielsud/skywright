@@ -19,7 +19,7 @@ const seats = new WeakMap(), left = new FinalizationRegistry((p) => noWorld().E.
 export function berthsOf(ac) {
   let p = seats.get(ac); if (p !== undefined) return p; const { E } = noWorld(), L = ac.stations, crew = ac.built?.crew || [], d = new Float64Array(1 + L.length * BERTH); d[0] = L.length;
   L.forEach((s, i) => { const r = s.eyeRest; d.set([s.part ? ac.parts.indexOf(s.part) : -1, +(s.kind === 'jet' || s.kind === 'space'), s.near, ...s.eye.toArray(), ...s.q.toArray(), s.up.x, s.up.y, s.up.z,
-    s.live ? crew.findIndex((c) => c.who === s.rig) : -1, +!!s.bike, ...s.eye.toArray(), ...(r ? r.toArray() : [0, 0, 0]), Math.min(0.05 * (s.s || 1), 0.4 * (s.clear ?? s.clear0 ?? 0.05)), ...(s.live ? s.live.elements : new Array(16).fill(0))], 1 + i * BERTH); });
+    s.live ? crew.findIndex((c) => c.who === s.rig) : -1, +!!s.bike, ...s.eye.toArray(), ...(r ? r.toArray() : [0, 0, 0]), s.sway, ...(s.live ? s.live.elements : new Array(16).fill(0))], 1 + i * BERTH); });
   p = L.length ? putIn(E, d, E.halloc) >>> 0 : 0; if (p) left.register(ac, p); seats.set(ac, p); return p;
 }
 

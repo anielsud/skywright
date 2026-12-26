@@ -22,9 +22,6 @@ export const FINISH = { DECK: 9, LINER: 10, JET: 11 };
 export function finish(m, K) { RELIEF_K.set(m, K); return setLook(m, 'finish', [], { finish: true }); }
 // a material whose hook wraps another's: material -> { inner, tag } (sonic.js heatMaterial)
 export const WRAPS = new WeakMap();
-// liveries.js liveryMaterial: material -> { L: its design's compiled livery (shared by all its parts), base, mask: the
-// part's layer bits }. Liveries of one design differ only in that mask, which can go per vertex (#474)
-export const LIVERY = new WeakMap();
 // sharedMaterial's results: material -> { src, mode }. Two of them made from equal materials draw alike (their
 // per-vertex fields already in their geometries), so they can share a draw again (built.js, #474)
 export const SHARED = new WeakMap();
@@ -39,7 +36,6 @@ export const innermost = (m) => { while (WRAPS.has(m)) m = WRAPS.get(m).inner; r
 // 'fn<id>' (only by the same hook function, i.e. in practice the same material).
 export function hookKey(m) {
   const w = WRAPS.get(m); if (w) return w.tag + '>' + hookKey(w.inner);
-  const lv = LIVERY.get(m); if (lv) return 'livery' + idOf(lv.L) + '>' + hookKey(lv.base);
   const sh = SHARED.get(m); if (sh) return 'pv-' + sh.mode + '>' + hookKey(sh.src);
   const L = m.look; if (!L) return 'proto';
   if (RELIEF_K.has(m)) return 'relief';
@@ -56,15 +52,13 @@ export function matKey(m, skip) {
   }
   return out.join('|');
 }
-export const PER_VERTEX = { none: new Set(), color: new Set(['color']), pbr: new Set(['color', 'roughness', 'metalness']), relief: new Set(['color', 'roughness', 'metalness']), livery: new Set() };
+export const PER_VERTEX = { none: new Set(), color: new Set(['color']), pbr: new Set(['color', 'roughness', 'metalness']), relief: new Set(['color', 'roughness', 'metalness']) };
 // what can move into the vertices for this material: 'relief' (colour, roughness, metalness, kind), 'pbr' (colour,
-// roughness, metalness), 'livery' (a livery's layer mask), 'color' or 'none'
+// roughness, metalness), 'color' or 'none'
 export function modeOf(m) {
   if (SHARED.has(m)) return 'none'; // (its fields are per vertex already: equal keys share its material as it is)
   const segs = hookKey(m).split('>'), last = segs[segs.length - 1];
   const safe = (s) => s === 'proto' || s === 'heat' || s === 'cabin' || s === 'cabin-lamp' || s.startsWith('safe:');
-  const liv = segs.findIndex((s) => s.startsWith('livery'));
-  if (liv >= 0) return segs.every((s, i) => i === liv || safe(s)) ? 'livery' : 'none';
   if (!segs.slice(0, -1).every(safe)) return 'none';
   if (last === 'relief') return 'relief';
   if (!safe(last) || !m.color || m.vertexColors) return 'none';
@@ -85,10 +79,6 @@ export const attrSig = (A) => Object.keys(A).sort().map((k) => k + A[k].itemSize
 export function sharedMaterial(src, mode) {
   const m = src.clone(); m.name = (src.name || src.type) + ' (merged)';
   copyLook(m, src); // (clone doesn't copy them)
-  if (mode === 'livery') { // (the layer mask from a vertex attribute instead of the livery hook's uniform: patched after the whole chain ran)
-    setLook(m, lookKey(src) + '|livmask-pv', [], {}, src.look);
-    SHARED.set(m, { src, mode }); return m;
-  }
   m.color.set(0xffffff); m.vertexColors = true;
   if (mode === 'relief' || mode === 'pbr') {
     setLook(m, lookKey(src) + '|' + mode + '-pv', [], { pv: true }, src.look);
@@ -97,7 +87,7 @@ export function sharedMaterial(src, mode) {
 }
 // a material's per-vertex fields, as a shape's attributes (gather.js): each the same all over it
 export function fieldsOf(mat, mode) {
-  if (mode === 'none') return {}; if (mode === 'livery') return { livMaskA: same([LIVERY.get(innermost(mat)).mask]) };
+  if (mode === 'none') return {};
   const F = { color: same([mat.color.r, mat.color.g, mat.color.b]) }; // (linear, as three reads vertex colours)
   if (mode === 'relief' || mode === 'pbr') F.pvRM = same([mat.roughness, mat.metalness]);
   if (mode === 'relief') F.relK = same([RELIEF_K.get(innermost(mat))]);

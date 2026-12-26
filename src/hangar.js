@@ -1,10 +1,10 @@
 // The hangar's room and the vehicle in it, as they're drawn: the page's game side. What is built, what's chosen of it, the camera, the pointer, the marks, when to build and when to draw: the session,
-// in compiled code (kern/yard.h, hangarK.js), which the page works through the link (yard.js). Here it's shown, and what the session asks of the vehicle is done: built, moved, met by a ray (asked).
+// in compiled code (kern/yard.h, hangarK.js), which the page works through the link (yard.js). Here it's shown, and what the session asks for is done: the vehicle built, its parts moved (asked).
 import * as THREE from 'three';
 import { Stage } from './place.js';
 import { PARTS } from './parts.js';
 import { partOver, names, number } from './benchWords.js';
-import { HangarK, BUILD, MOVE, RAY, BOX, BOUNDS, DRAW, WHOLE, FOOT, QUICK, LIT, REFIT, box6 } from './hangarK.js';
+import { HangarK, BUILD, MOVE, DRAW, WHOLE, FOOT, QUICK, LIT, REFIT } from './hangarK.js';
 import { ASK } from './worldK.js';
 import { Built, SOLO } from './built.js';
 import { ControlPreview } from './controlCheck.js';
@@ -34,11 +34,7 @@ export class Hangar {
 
   // ---- what the session asks (kern/yard.h Ask). One that fails is said, and the session goes on without
   asked(what, at) {
-    const K = this.K; try {
-      if (what === BUILD) { this.build(at); return 1; } if (what === MOVE) { this.moveParts(at); return 1; } const B = this.built; if (!B) return 0;
-      if (what === RAY) { const h = B.meets(new THREE.Ray(K.to('ray', new THREE.Vector3()), K.to('along', new THREE.Vector3()))); return h ? K.give(at, [h.part, ...h.point.toArray(), ...h.normal.toArray()]) : 0; }
-      if (what === BOX) return K.give(at, box6(B.shop.box(B.V, new Float64Array(K.mem.buffer, at, 1)[0]))); if (what === BOUNDS) return K.give(at, box6(this.bounds()));
-    } catch (e) { globalThis.reportError ? reportError(e) : console.error(e); } return 0;
+    try { if (what === BUILD) { this.build(at); return 1; } if (what === MOVE) { this.moveParts(at); return 1; } } catch (e) { globalThis.reportError ? reportError(e) : console.error(e); } return 0;
   }
 
   // The building, props, lighting and the view outside live in hangarEnv.js; the plane is the only thing you can pick.
@@ -117,12 +113,11 @@ export class Hangar {
     const up = uprightStage(design, this.designGroup, this.stats, { built: B });
     if (up) { this.stand = up.stand; this.scene.add(this.stand); }
     this.designGroup.updateMatrixWorld(true); const K = this.K;
-    const did = K.built(B.box, B.bounds(), this.stand && new THREE.Box3().expandByObject(this.stand), up?.y, this.designGroup.rotation.x !== 0); this.designGroup.position.y = K.one('y'); this.designGroup.updateMatrixWorld(true);
+    const did = K.is(B, this.stand && new THREE.Box3().expandByObject(this.stand)); this.designGroup.position.y = K.one('y'); this.designGroup.updateMatrixWorld(true);
     if (did & FOOT) this.env.setPlaneFootprint(K.one('stands') ? [...K.all('foot')] : null);
     this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.at(k, m); return m; }); // (moveParts: what each part was built at)
     this.needsRender = true; const end = performance.now(); this.onRebuilt(ms(), kind, J && { slice_max: Math.max(J.max, last()), frames: J.frames, steps: J.steps, wall: end - J.t0 }); // (main.js hangar_perf: the whole rebuild's work; spread over frames: its longest piece, the swap included)
   }
-  bounds() { const b = this.built.bounds(); if (this.stand) b.expandByObject(this.stand); return b; }
   // A held Move / Turn / Size step or a slider drag (#530): when parts were only moved, turned or sized since the vehicle was
   // built, they are moved there as they were built, and the full rebuild waits for the release, as after quick rebuilds: well
   // under a millisecond, nothing uploaded. While held, what the assembly fits round a moved part (fillets, skin blends, gear
@@ -130,7 +125,7 @@ export class Hangar {
   moveParts(at) {
     const B = this.built, t0 = performance.now(), D = new Float64Array(this.K.mem.buffer, at), L = Array.from({ length: D[0] }, (_, i) => [D[1 + i * 13], new THREE.Matrix4().set(...D.subarray(i * 13 + 2, i * 13 + 14), 0, 0, 0, 1)]);
     const M = L.filter(([i]) => B.tops[i] >= 0); for (const [i, m] of M) B.put(i, m.multiply(this.tops[i]));
-    this.cancelSliced(); if (M.length) B.place();
+    this.cancelSliced(); if (M.length) { B.place(); this.K.people(B); }
     this.onRebuilt(performance.now() - t0, 'move');
   }
 

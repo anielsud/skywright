@@ -37,7 +37,7 @@ static const Pic PICT[pic::COUNT] = {
   {"walls/low", SRGBA8, 1}, {"walls/medium", SRGBA8, 1}, {"walls/high", SRGBA8, 1}, {"walls/ultra", SRGBA8, 1}, {0, RGBA8, 0, 0, 1, MIPS | REPEAT}, // (walls: a set each, facade.h; the river's ripples: painted)
   {"assets/traffic/atlas.webp", SRGBA8, 0, 0, 2, MIPS}, {"assets/traffic/atlas_half.webp", SRGBA8, 0, 0, 2, MIPS}, {"assets/traffic/data.webp", RGBA8, 0, 0, 2, MIPS}, {"assets/traffic/data_half.webp", RGBA8, 0, 0, 2, MIPS}, {0, RGBA8, 0, 0, 0, MIPS}, // (the street's vehicles, half as big below High: tools/traffic/halves.py; the shadow under each: painted)
   {"pictures/grime.webp", RGBA8, 0, 0, 0, MIPS | REPEAT}, {"pictures/panels.webp", RGBA8, 0, 0, 1, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS},
-  {"pictures/skin.webp", RGBA8}, {"pictures/tyre.webp", RGBA8}, {"pictures/soot.webp", RGBA8}, {"pictures/bubble-colour.webp", SRGBA8}, {"pictures/bubble-rough.webp", RGBA8}, {"pictures/bubble-glow.webp", SRGBA8}, {"pictures/traffic-reg.webp", SRGBA8}, {"pictures/traffic-livery.webp", SRGBA8},
+  {"pictures/skin.webp", RGBA8}, {"pictures/tyre.webp", RGBA8}, {"pictures/soot.webp", RGBA8}, {"pictures/bubble-colour.webp", SRGBA8}, {"pictures/bubble-rough.webp", RGBA8}, {"pictures/bubble-glow.webp", SRGBA8}, {"pictures/reg-N172SW-light.webp", SRGBA8}, {"pictures/livery-kestrel.webp", SRGBA8},
   {"pictures/tunnel-sign.webp", SRGBA8, 1, 0, 2, MIPS}, {"pictures/hangar-signs.webp", SRGBA8, 1, 0, 3, MIPS}, {"pictures/hangar-hills.webp", SRGBA8, 1, 0, 0, MIPS | 1 << 4}, // (rooms.h)
   {"assets/hangar/floor_1024_c.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/floor_2048_c.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/cladding_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/cladding_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
   {"assets/hangar/door_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/door_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plate_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plate_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
@@ -182,6 +182,7 @@ EX(stageView) void stageView(Stage* S, const i32* L, int n) { S->begin(); S->vie
 EX(stageNow) void stageNow(Stage* S) { S->begin(); S->now(); S->end(); }
 EX(stageAsk) int stageAsk(Stage* S, int layer, int m, int twins, int sure) { S->begin(); return S->take(layer, m, twins != 0, sure != 0); }
 EX(stageLet) void stageLet(Stage* S, int f) { S->begin(); S->let(f); }
+EX(stageCasts) int stageCasts(const Stage* S, int layer) { return S->casts(layer); } // (whether what it draws throws a shadow here)
 // what is wanted, how many first; the list begins again
 EX(stageWants) const i32* stageWants(Stage* S) { S->given.n = 0; S->given.push(S->want.n); for (int i = 0; i < S->want.n; i++) S->given.push(S->want.p[i]); S->want.n = 0; S->out.asked = 0; return S->given.p; }
 EX(stageRoom) u8* stageRoom(Stage* S, int f, int w, int h) { S->begin(); return S->room(f, w, h); }
