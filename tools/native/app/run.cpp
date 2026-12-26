@@ -93,6 +93,7 @@ void runMake(void* border, const char* parts, unsigned bytes) {
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }
 Figure* runFigure() { return R.fig; }
+Yard* runYard() { return game_hgOf(R.B); }
 Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 void runClear() { R.why.clear(); }
 void runDice(uint32_t seed) { R.gDice = seed; }

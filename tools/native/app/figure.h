@@ -3,6 +3,7 @@
 // Nothing Android's in here: what only a host can do is FigHost's, and with none of it (run_test.cpp) a vehicle is made and flown all the same, its pictures dark.
 #pragma once
 #include <stdint.h>
+#include <map>
 #include <string>
 #include <vector>
 struct Flying; struct Weather; struct Stage; struct Figure;
@@ -21,7 +22,7 @@ Figure* figMake(Flying* F, const double* parts, int n, const std::string& scheme
 void figEnd(Figure* f, Flying* F);                                     // before the flight ends
 // drawn. stage: whose materials it takes; facts: what of it can be seen, for the Stage's warming (stage.h view)
 void figFacts(const Figure* f, Stage* S, int tier, signed char* facts);
-void figShow(Figure* f, Stage* S, int tier);
+void figShow(Figure* f, Stage* S, int tier, bool hangar = false);
 void figHide(Figure* f, Stage* S);                                    // all of it out of the picture, its materials given back; before figEnd
 void figDraw(Figure* f, const FigView& v, const Weather* W);
 const double* figRoot(const Figure* f);                                // where it is, 16
@@ -38,3 +39,8 @@ struct Walker; Walker* figOuts(Figure* f); void figBack(Figure* f);
 Figure* figBench(const double* parts, int n, const std::string& livery, bool quick, std::string& why);
 void* figBody(const Figure* f);                                        // the works' vehicle
 std::vector<double> figCrew(const Figure* f);                          // its people, 18 numbers each (kern/yard.h Body::One)
+void figReady(Figure* f);                                              // that one, to be drawn from now on: its cabins lit, its paint, its own tree
+void figMoved(Figure* f, const std::map<int, std::vector<double>>& moved); // its parts where a held button has them (yardHost.h YardSays)
+void figStands(Figure* f, const double* root);                         // where it is, 16
+const float* figShape(const Figure* f, int& triangles);                // nine numbers each, in its own space: till the next call
+bool figCoarse(const Figure* f);                                       // built quickly, a button being held

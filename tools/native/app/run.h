@@ -14,6 +14,7 @@ void runMake(void* border, const char* parts, unsigned bytes);  // the parts' fi
 const Ran& runFrame(double now, double aspect, int busy);       // now: ms. aspect: the window's. busy: how much of the paint isn't ready yet. Before the frame is drawn
 const double* runPicture(const double* P, double reach);        // how the picture is taken through lens P (picture.h Out); 0: no flight
 struct Figure; Figure* runFigure();                               // what is seen of the vehicle (figure.h; 0: no flight)
+struct Yard; Yard* runYard();                                    // the hangar's session (kern/yard.h)
 Fx* runFx();                                                    // the flight's smoke, dust and flashes (0: no flight)
 void runDice(uint32_t seed);                                     // the weather's and the crowd's dice from here (else the clock's): a test's flight is the same each time
 std::string runSays(bool all = true); std::string runMore();      // how it stands; more: the vehicle, by itself (the app's state has no room for it: a line of the log)
