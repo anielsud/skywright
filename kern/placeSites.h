@@ -1,10 +1,10 @@
 // Where a place's stunt sites are (its park, and the canyon jump where there is one), and the ground they level: pinned in the tables (looks.h SITES, places.h stunts). Told to the place's ground (Lev) with
-// the airport and its road; src/stuntPark.js planStunts dresses the rest of the plan. A closed road's rectangle: where a real road crossing a site is: no mesh of it, no traffic there.
+// the airport and its road; what is built on them: placeBuilt.h. A closed road's rectangle: where a real road crossing a site is: no mesh of it, no traffic there.
 #pragma once
 #include "looks.h"
+#include "sitePlans.h"
 struct Sites {
-  static constexpr double RT = 30, LINK = 70, XS = 95, PAD[2] = {146, 76}, FLAT = 30, BLEND = 60, FILL = 8; // (src/stuntPark.js LAYOUTS: the turn's radius, the link lane to the jump, half a straight, the dirt pad's half size, the ground levelled past it, then blended; never raised more than about FILL)
-  static constexpr double THETA = (25 * 3.141592653589793) / 180, HK = 16, LIP = -8, STRIP = 170, SPAWN = 30; // (src/evelJump.js: its launch ramp, and the run-up)
+  static constexpr double RT = parkPlan::RT, LINK = parkPlan::LINK, XS = parkPlan::XS; static constexpr const double* PAD = parkPlan::PAD;
   struct Gap { bool there; double x, z, dx, dz, yaw, gap, hA, hB; }; struct Cut { double x, z, c, s, hx, hz; };
   double there, x, z, yaw, link, nPads, nCuts; Pad pad[3]; Cut cut[3];
 
@@ -16,7 +16,7 @@ struct Sites {
     Gap g = {}; g.there = pinned("gaps", id, [&](Json& J, Json::Str k) { double* o = k.is("x") ? &g.x : k.is("z") ? &g.z : k.is("dx") ? &g.dx : k.is("dz") ? &g.dz : k.is("yaw") ? &g.yaw : k.is("gap") ? &g.gap : k.is("hA") ? &g.hA : k.is("hB") ? &g.hB : 0; if (o) *o = J.num(); else J.skip(); }); return g;
   }
   // where the jump's run-up starts, from its launch rim
-  static double runStart() { const double a = (((THETA * 180) / 3.141592653589793) * 3.141592653589793) / 180, r = HK / (1 - fcos(a)), L = r * fsin(a); return LIP - L - STRIP - SPAWN - 15; }
+  static double runStart() { return parkPlan::LIP - parkPlan::rampLength() - parkPlan::STRIP - parkPlan::SPAWN - 15; }
   static Pad evelPad(const Gap& g, double x0, double x1, double h) { return {g.x + g.dx * (x0 + x1) / 2, g.z + g.dz * (x0 + x1) / 2, fcos(g.yaw), fsin(g.yaw), (x1 - x0) / 2, 60, h, 50, 12}; } // (wide and long: flat under the decks at every terrain resolution)
   void plan(const PlaceData* P) {
     const Spot::Stunts& S = P->spot.stunts; const Gap g = S.evel ? gapOf(P->id) : Gap{}; there = nPads = nCuts = link = 0; if (!S.there) return; double at[5] = {S.x, S.z, S.yaw, 2, 2};

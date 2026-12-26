@@ -14,6 +14,14 @@ static Wreck* wreckOf(int tier) {
 
 void Making::ruin() { wreck = wreckOf(tier); wrOf(wreck, sky_ ? sky_->S : 0, towns && !sky_ ? towns->H : 0); } // (which vertices to mark: touch.h)
 
+// what is built into the place kept clear of what grows, each after its step (place.h TABLE): the stunt park's rectangles and the canyon jump's, with the park's own palms planted round it (where palms grow: they
+// match the forest behind), then the marina's patch: the boathouse, the pier's roots
+void Making::bared() {
+  if (!built || !grown) return; if (built->quay.n) { double p[8]; if (Towns::marina(data, p)) vgBare(grown, p, 1); return; }
+  for (int q = 0; q < 2; q++) { const sites::Park& P = built->park[q]; double r[8 * 4]; const int n = (int)P.nBare; if (!P.there || n > 4) continue; for (int k = 0; k < n; k++) { double* o = r + k * 8; o[0] = P.O.x; o[1] = P.O.z; o[2] = P.cs; o[3] = P.sn; memcpy(o + 4, P.rect[k], 32); } if (n) vgBare(grown, r, n); }
+  const auto& T = built->park[0].palms; if (grown->of.kind(plants::PALM)) for (int k = 0; k + 2 < T.n; k += 3) vgAdd(grown, T.p[k], T.p[k + 1], plants::PALM, T.p[k + 2] / 12); // (a palm as it is stored: 12 m)
+}
+
 // the land past the core: tiles of a quarter of it, on the finished heights; the far land's reach, in tiles. In the places' own memory, as all of the ground is
 void Making::tiles() {
   if (!(of & OF_COLUMNS)) return; /* (the tools' own ground: theirs to hand over) */ double tex = jround(bake * coreK / 4); ::Json J(nature::LOOKS); J.obj([&](::Json::Str at) { if (!at.is(data->id)) { J.skip(); return; } J.obj([&](::Json::Str w) { if (!w.is("tiles")) { J.skip(); return; } J.obj([&](::Json::Str k) { if (k.is("texR")) tex = hi(tex, J.num()); else J.skip(); }); }); });
@@ -24,6 +32,7 @@ void Making::tiles() {
 
 // ---- over, with no page to have taken any of it: what it has in the session's memory and in the places' goes back; the rest goes with its place (worldEnd)
 static void makingEnd(Making& M) {
+  models::rest(); // (pieces of the models' file still open, if it was given up half-way)
   if (M.ours & Making::CLOUDS) { AtHome h; cloudsFree(M.sky); M.sky = 0; } if (M.ours & Making::WEATHER) { AtHome h; wxFree(M.wx); M.wx = 0; } if (M.ours & Making::ROADS) { worldEnd(M.net); M.net = 0; } M.ours = 0;
   if (M.outer) { nature::hereTiles((nature::Here*)M.here, 0); nature::InLand s; nature::ouFree(M.outer); M.outer = 0; } if (M.sky_) { skylineEnd(M.sky_, true); M.sky_ = 0; } if (M.towns) { AtHome h; if (M.towns->H) hmFree(M.towns->H); M.towns->H = 0; } if (M.grown) { growthEnd(M.grown); M.grown = 0; }
 }

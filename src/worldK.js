@@ -21,22 +21,19 @@ export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow'
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
 
 export class WorldK extends GroundK {
-  // w's: made again when its grids or roads are (while it is being built)
+  // w's: the place it was built in (kern/place.h), which it keeps. (A test's World, built by the page: made again when its grids or roads are)
   static of(w) {
     const G = w.ground || NONE; let k = w.kern;
     if (!k || k.H !== G.H || k.Hh !== G.Hh || k.rs !== G.rs || k.cityD !== G.cityD || k.real !== w.real || k.areas !== w.net?.areas) k = make(w);
-    if (k.pad !== w.pad?.info) k.padIn(w.pad); if (k.nShape !== (w.surfs?.length || 0)) k.shapesIn(w.surfs); k.hits.look(); return k;
+    k.hits.look(); return k;
   }
   // stands: its build has put all of it in (kern/placeStand.h): else (a World of the tools' own roads; the tests', made again) from what the page has
   constructor(w, E, stands = false) {
-    super(w.ground || NONE, E, stands); this.w = w; this.hits = new HitsK(this); /* (what stands about in it) */ this.real = w.real; this.areas = w.net?.areas; this.pad = undefined; this.nShape = 0; this.O = E.answer() >>> 0; this.before = []; /* (its places before, while it was being built) */ this.ends = new Set(); /* (what is drawn out of it, to be let go of first: thingsK.js) */
+    super(w.ground || NONE, E, stands); this.w = w; this.hits = new HitsK(this); /* (what stands about in it) */ this.real = w.real; this.areas = w.net?.areas; this.O = E.answer() >>> 0; this.before = []; /* (its places before, while it was being built) */ this.ends = new Set(); /* (what is drawn out of it, to be let go of first: thingsK.js) */
     const loc = w.loc, C = w.real?.cover, p = (A) => putIn(E, A);
     this.mapped = true; /* (woodsK.js: not again) */ if (!stands) { E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(loc.desert ? 1 : 0, C?.n || 0)), C ? w.real.coverAt?.() || p(C.d) : 0); mappedIn(E, mappedOf(w)); if (this.rs) E.decksSet(); }
     const LY = w.layout; if (LY) { LY.kernOf = this; if (LY.p && !stands) E.lyHere(LY.p); if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); if (c.wallSeg) k?.hits.laid(c, on); }); } }
   }
-  // the pad as it stands now (its stand is made for what flies)
-  padIn(P) { this.pad = P?.info; const s = P?.info, PAD = P?.dims, d = s ? new THREE.Vector3(0, PAD.RAMP, P.lo - 0.3 - P.top).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), P.yaw) : null; this.E.padSet(s ? this.in(F(P.x, P.z, P.cs, P.sn, s.rIn, s.rOut, P.deckY, P.top, P.floorY, P.lo, P.w, PAD.HALF, PAD.RAMP, PAD.RAMP_W, d.x, d.y, d.z)) : 0, s ? 1 : 0); }
-  shapesIn(L = []) { for (; this.nShape < L.length; this.nShape++) { const m = L[this.nShape], q = putIn(this.E, m.raw); this.E.shapeAdd(q, m.n, m.cell); this.E.hfree(q); } }
   in(A) { this.E.areset(); return putIn(this.E, A, this.E.aalloc); }
   // a layout chunk wanted at once: in, if the layout has its surface
   chunk(i, j) {
@@ -51,8 +48,8 @@ export class WorldK extends GroundK {
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
   get o() { const b = this.E.memory.buffer; return this.buf === b ? this.f : ((this.buf = b), (this.f = new Float64Array(b, this.O, 16))); } // (all of it: kern/flight.h O)
   ground(x, z, y) { this.E.at(x, z, y); const r = this.o; return { h: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
-  ray(o, d, len) { if (!this.nShape || !this.E.ray(o.x, o.y, o.z, d.x, d.y, d.z, len)) return null; const r = this.o; return { t: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
-  point(p) { if (!this.nShape || !this.E.point(p.x, p.y, p.z)) return null; const r = this.o; return { pen: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
+  ray(o, d, len) { if (!this.E.ray(o.x, o.y, o.z, d.x, d.y, d.z, len)) return null; const r = this.o; return { t: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
+  point(p) { if (!this.E.point(p.x, p.y, p.z)) return null; const r = this.o; return { pen: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
 }
 // What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
@@ -109,7 +106,7 @@ export function ownPlace() { noWorld(); const p = raw.worldNew() >>> 0; if (!p) 
 // the same, of one the C++ has made and given out
 export function heldPlace(p) { const at = { p, k: null, w: null, here: null }, E = functions(at); AT.set(p, new WeakRef(at)); HOLD.set(E, at); return share(raw, E, leaving(p)); }
 function make(w) {
-  const old = w.kern, B = w.building, E = B && !B.stood ? B.E : ownPlace(), at = HOLD.get(E); at.w = w; at.here = hereOf(w); if (B) B.stood = true; /* (the place its build was in, once) */
+  const old = w.kern, B = w.building; if (old && B?.E === old.E) throw new Error('a World\'s grids or roads were changed after it was built: what stands in its place would be lost'); const E = B && !B.stood ? B.E : ownPlace(), at = HOLD.get(E); at.w = w; at.here = hereOf(w); if (B) B.stood = true; /* (the place its build was in, once) */
   const stands = E === B?.E && !!B.is.stands; if (at.here && !stands) E.hereIn(at.here.p); old?.gone(); const k = (at.k = w.kern = new WorldK(w, E, stands)); k.link = at; if (old) { k.ends = old.ends; k.before = [...old.before, new WeakRef(old.E)]; }
   if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; if (w.squares) w.ground.sq = w.squares.E; } if (!stands) w.squares?.into(k.E); return k;
 }

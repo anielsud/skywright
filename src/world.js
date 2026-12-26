@@ -38,10 +38,9 @@ import { LaunchPad } from './launchpad.js';
 import { airportGate } from './airportKit.js';
 import { infieldPaint, paintInfieldImagery } from './airportGround.js';
 import { STANDS } from './airportPlan.js';
-import { airport as buildAirport, parkedFar } from './sitesK.js';
+import { parkedFar } from './sitesK.js';
 import { infieldColour } from './photos.js';
-import { airportModel } from './placeModels.js';
-import { Helipads } from './helipad.js';
+import { helipads } from './helipad.js';
 import { StuntParks, planStunts } from './stuntPark.js';
 import { roadStart } from './landStart.js';
 import { Marina } from './marina.js';
@@ -111,9 +110,9 @@ export class World {
     this.real?.attach(this); // land past its baked squares streams in while flying (src/geostream.js) and rebuilds what it changes
     { const U = this.detailU; U.landTex.value = null; U.landOn.value = U.landDry.value = 0; U.landOrig.value.set(0, 0); U.landSpan.value = 1; } // (no baked rivers or lakes: off, and compiled out of the terrain shader)
     this.size = this.loc.core || 22000; // (a real place can ask for a bigger detailed core: New York's reaches the Statue of Liberty)
-    this.stuntPlan = this.loc.stunts ? planStunts(this, this.loc.stunts) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
+    this.stuntPlan = this.loc.stunts ? planStunts(this) : null; // where the stunt sites go (found from the real data) and the ground they level (rawHeight)
     if (this.layout && opts.layoutAt) this.layout.early(...opts.layoutAt); this.squares?.update(opts.layoutAt[0], this.loc.rwyH + 20, opts.layoutAt[1]); // (the baked layout's chunks about the start, fetched with the place: meshed while the rest is built)
-    this.marina = this.waterParks = null; this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
+    this.marina = this.waterParks = this.helipads = null; this.sites = []; /* (a place's own starts for some kinds of vehicle, instead of the runway (startSite): fits(st) picks the vehicles) */ this.group = new Place('world'); scene.add(this.group); // (what stands in it: place.js)
     this.t = 0;
     // (what is built, in which order, and what the page's part of it is: kern/place.h TABLE)
     this.moonAge = moonAge(); /* (today's real phase: src/moon.js) */ this.time = ((this.time % 24) + 24) % 24; const lay = (this.laid = layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1'));
@@ -187,27 +186,21 @@ export class World {
   buildTowns() { this.net.towns = this.real.towns(this); this.towns = new RealScenery(this); } // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
   cityStands() { this.towns.city?.stands(); } // (its tall buildings near the start made)
   buildCrowd() { this.crowd = new Crowd(this, null, this.building.E.plFolk() >>> 0); } // (people and street furniture on the layout's pavements, Medium up: crowd.js)
-  buildStunts() { this.stunts = new StuntParks(this, this.stuntPlan); this.flora.keepOff(this.stunts.sites.flatMap((x) => x.bare())); } // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
-  buildHelipads() {
-    // rooftop helipads (New York): on their pinned roofs; helicopters start on the first
-    const hp = this.towns.city?.helipads; this.helipads = hp?.length ? new Helipads(this, hp) : null;
-    // structures the flight model stands on (collide.js CollisionMesh: World.surfRay / surfPoint)
-    this.surfs = [...(this.stunts?.sites.map((x) => x.cm) || []), ...(this.helipads?.cms || [])];
-    // a place's own starts for some kinds of vehicle, instead of the runway (startSite): fits(st) picks the vehicles
-    this.sites = [];
-    if (this.helipads?.start) { const P = this.helipads.start; this.sites.push({ kind: 'helipad', name: P.name, fits: (st) => st.heli, pos: P.W(0, 0, 0), y: P.y, heading: P.heading, r: P.D }); }
-  }
+  // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them; round it the island's own palms (kern/placeRest.h bared)
+  buildStunts() { this.stunts = new StuntParks(this); }
+  // rooftop helipads (New York): helicopters start on the first
+  buildHelipads() { this.helipads = helipads(this); const P = this.helipads?.start; if (P) this.sites.push({ kind: 'helipad', name: P.name, fits: (st) => st.heli, pos: P.pos.clone(), y: P.y, heading: P.heading, r: P.D }); }
   buildDestruction() { this.destruct = new Destruction(this); } // buildings you can knock down
-  buildPad() { this.pad = new LaunchPad(this); } // the launch complex rockets start from
+  buildPad() { this.pad = new LaunchPad(this); } // the launch complex rockets start from (its stand: a flight's)
   // where boats start (marina.js); boats start afloat at its channel mouth, facing open water (startSite: a boat that picks 'At the marina')
   buildMarina() {
-    const M = (this.marina = Marina.create(this, this.loc.marina)); if (!M) return; this.surfs.push(M.cm); // (its docks and piers are solid)
+    if (!this.building.E.btMarina()) return; const M = (this.marina = new Marina(this));
     const S = M.start, right = new THREE.Vector3(Math.cos(S.heading), 0, -Math.sin(S.heading));
-    this.sites.push({ kind: 'marina', name: M.river ? 'the river landing' : 'the marina', fits: (st) => !!st.boat, afloat: true, pos: S.pos, heading: S.heading, y: M.wl, r: 30,
+    this.sites.push({ kind: 'marina', name: this.loc.marina.river ? 'the river landing' : 'the marina', fits: (st) => !!st.boat, afloat: true, pos: S.pos, heading: S.heading, y: M.wl, r: 30,
       at: (slot = 0) => S.pos.clone().addScaledVector(right, slot ? (slot % 2 ? -14 : 14) * Math.ceil(slot / 2) : 0) }); // online: side by side, 14 m apart
   }
   // the water park (src/waterPark.js): ramps, a boost strip and a slalom for boats on open water
-  buildWaterPark() { this.waterParks = WaterParks.create(this, this.loc.waterPark); if (this.waterParks) this.surfs.push(...this.waterParks.sites.map((s) => s.cm)); }
+  buildWaterPark() { if (this.building.E.btPark(2)) this.waterParks = new WaterParks(this); }
   buildTiles() {
     this.tiles = new TerrainTiles(this, this.building.E.plOuter() >>> 0); // endless land beyond the detailed core
     this.mapTiles = new MapTiles(this, RUNWAYS, RWY.len); // the HUD minimap, built around the plane as it flies
@@ -400,12 +393,11 @@ export class World {
   buildRunway() { // (named by their real heading: kern/placeSteps.h strips)
     this.runways = this.building.strips.map((r) => ({ ...r, z: 0, threshold: new THREE.Vector3(r.x, r.h, r.len / 2 - 60), heading: 0 })); this.runway = this.runways[0];
   }
+  standOn() { WorldK.of(this); } // (its ground stood on, from here on: what is made next asks it)
   buildAirport() {
-    WorldK.of(this); // (its ground stood on, from here on: what is made next asks it)
     // the towns' walls, as the traffic's far stand-ins wear them
     this.windowMats = [buildingMaterial({ cellPx: wallPx(this.qName), interiors: this.qName !== 'low', lean: this.qName === 'low' })];
-    // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs) with its far stand-in; the airfield round them
-    const TA = airportModel(), A = buildAirport(this, TA, RWY); this.air = A.air; this.airportGround = A.ground; this.airfield = A.kit; this.apronLife = TA.apronLife; // (the ground equipment's footprints)
+    { const { E } = this.building, at = E.btAir() >>> 0; this.air = { E, p: new Uint32Array(E.memory.buffer, at, 49)[48] }; } // (the airport as it was built: kern/airport.h, drawn by kern/airside.h)
   }
   addParked(objs) { // place parked aircraft meshes on the apron stands (painted on the apron: kern/airpaint.h)
     const placed = STANDS.map((s, i) => {
@@ -477,7 +469,7 @@ export class World {
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
     this.scene.remove(this.group);
     this.towns?.city?.skyDispose?.(); this.towns?.city?.cwStop?.(true); this.roadGroup?.userData.dispose?.(); this.flora?.fwStop?.(); // (the city's and the roads' workers, #388)
-    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.mapTiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.stunts?.dispose(); this.waterParks?.dispose(); this.falls?.dispose(); this.streams?.dispose();
+    this.towns?.city?.free(); this.towns?.grid?.free?.(); this.towns?.rails?.free(); this.tiles?.dispose(); this.mapTiles?.dispose(); this.layout?.dispose(); this.squares?.dispose(); this.falls?.dispose(); this.streams?.dispose();
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     this.parked?.dispose(); // (the parked planes' batches and shared materials: addParked)
     this.kern?.end(); /* (what stands on it, its memory given back: worldK.js) */ poolForget(this); this.flora?.gone?.(); /* (the stream pool, which is the session's, and flora's module (its lastFlora) let go of this World: pool.js forget, flora.js gone) */

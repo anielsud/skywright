@@ -6,7 +6,8 @@
 //   wmAgain  as it was made, for another flight: what was knocked down stands again, new weather by the seed
 //   wmEnd    gone, whatever it had come to: its place, its roads', what it had in the session's memory
 // Once READY it can be flown in (after worldIn): the ground, the water, the roads, the trees, the houses and what knocks them down are all where a flight reads them (ground.h, world.h, hits.h); numbers: plSay
-// Not made here: what TABLE has no C++ for (the airport, the stunts, the pads, the marina: those steps are gone past); a city's buildings, whose jobs go to the page's workers (cityStream.h PAGE_ASK), and so its
+// The models of what stands there (placeModels.h) are to be in before, as the place's files are: the loader sees to it
+// Not made here: a city's buildings, whose jobs go to the page's workers (cityStream.h PAGE_ASK), and so its
 // signs; the people, without a layout to walk on. An irregular house is solid as its own box: the finer ones are the page's (setback.js)
 #pragma once
 #include "placeRest.h"
@@ -17,7 +18,13 @@ struct Here { OnePlace* was; Here(OnePlace* p) : was(thePlace) { goTo(p); } ~Her
 static bool asked;
 static int plantsIn() { auto& F = plants::file(); if (F.on) { asked = false; return READY; } if (!asked) { asked = true; F.failed = false; lateAsk(LATE_PLANTS, "assets/models/plants.bin.gz"); } if (F.on) return READY; if (F.failed) { asked = false; return FAILED; } return WAITS; }
 // what stands about, told to what runs into it (the page: src/hitsK.js look)
-static void solid(Making& M) { HITS.alone = 1; hiGive(M.grown ? M.grown->G : 0, M.sky_ ? M.sky_->so : M.towns ? &M.towns->S : 0, M.towns && !M.sky_ ? &M.towns->V : 0, M.wreck, 0); hiTubes(M.walls.p, M.walls.n / 8); }
+static void solid(Making& M) { HITS.alone = 1; hiGive(M.grown ? M.grown->G : 0, M.sky_ ? M.sky_->so : M.towns ? &M.towns->S : 0, M.towns && !M.sky_ ? &M.towns->V : 0, M.wreck); hiTubes(M.walls.p, M.walls.n / 8); }
+// the place's own start for a kind of vehicle, instead of the runway: a helicopter's pad on a roof (y: its deck, which it stands on), a boat's at the marina's channel mouth, facing open water (y: the water). false: it has none
+struct Site { double x, z, y, heading; bool afloat; };
+static bool siteOf(const Making& M, bool heli, bool boat, Site& s) {
+  const Built* B = M.built; if (!B) return false; if (heli) for (int k = 0; k < B->decks.n; k++) if (const sites::Deck& q = B->decks.d[k]; q.start) { s = {q.x, q.z, q.y, q.heading, false}; return true; }
+  if (boat && B->quay.n > 8) { const double* q = B->quay.p; s = {q[6], q[7], q[2], q[8], true}; return true; } return false;
+}
 static int more(double ms) {
   Making& M = theMaking(); const double t = p_clock(); if (M.why[0]) return FAILED; if (const int s = plantsIn()) { if (s == FAILED) M.stop(plants::file().why, ""); return s; }
   const i32 how = TOWN_HOW; TOWN_HOW = SKY_BARE; int k; do k = M.next(); while (k > 0 && (ms <= 0 || p_clock() - t < ms)); TOWN_HOW = how; if (k > 0) return MORE; if (k < 0) { if (!M.why[0]) M.stop("a file of the place is not in", ""); return FAILED; } solid(M); return READY;

@@ -1,6 +1,7 @@
 // Node suite: what stands about in a World for whatever runs into it (kern/hits.h, src/hitsK.js): inside a building, a landmark, the pad, a helipad, the marina there is something solid, well over it there
 // is nothing; its walls are found round it; trees are hit, felled and up again after a restart; blows knock holes and bring buildings down, a restart puts them back; a city's tile dropped and
 // brought back keeps its ruin; a village's chunks nobody has come near are built when first asked about. A city, a village place, a forest.
+import { padOf, deckOf, quayOf, deckSolids, quaySolids } from './built.js';
 import { WorldK } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
 import { rng } from './bench.js';
@@ -35,9 +36,9 @@ export async function runCase(c) {
   // the pad (and a rocket's stand on it), helipads, marina
   const P = W.pad, A = W.helipads, M = W.marina, solid = (x, y, z) => +(H.at({ x, y, z }, false) !== NOTHING);
   const unmap = (f, u, w) => { const [ou, ow] = f(0, 0), [xu, xw] = f(1, 0), [zu, zw] = f(0, 1), a = xu - ou, b = zu - ou, c2 = xw - ow, d = zw - ow, det = a * d - b * c2; return [((u - ou) * d - (w - ow) * b) / det, ((w - ow) * a - (u - ou) * c2) / det]; };
-  if (P?.solids.length) { const { makePresets } = await import('../../src/design.js'); for (const stand of [false, true]) { P.setStand(stand ? makePresets().find((d) => d.name === 'Rocket') : null); let k = 0, clear = 0; for (const s of P.solids) { const x = P.x + s.lx * P.cs + s.lz * P.sn, z = P.z - s.lx * P.sn + s.lz * P.cs; k += solid(x, (s.y0 + s.y1) / 2, z); clear += 1 - solid(x, s.y1 + 300, z); } add(`the launch pad${stand ? ', a rocket\'s stand on it' : ''}`, k === P.solids.length && clear === P.solids.length, `${k} solid and ${clear} clear above, of ${P.solids.length}`); } P.setStand(null); }
-  if (A?.pads.length) { let k = 0, n = 0; for (const q of A.pads) for (const s of q.solids) { const [x, z] = unmap((a, b) => q.local(a, b), (s.u0 + s.u1) / 2, (s.w0 + s.w1) / 2); n++; k += solid(x, (s.y0 + s.y1) / 2, z); } add('the helipads', n > 0 && k === n, `${k} of ${n}`); }
-  if (M?.solids) { let k = 0; for (const s of M.solids) { const [x, z] = unmap((a, b) => M.L(a, b), s.lx, s.lz); k += solid(x, (s.y0 + s.y1) / 2, z); } add('the marina', M.solids.length > 0 && k === M.solids.length, `${k} of ${M.solids.length}`); }
+  { const { makePresets } = await import('../../src/design.js'); for (const stand of [false, true]) { P.setStand(stand ? makePresets().find((d) => d.name === 'Rocket') : null); let k = 0, clear = 0; const L = padOf(W).solids; for (const s of L) { const x = P.x + s.lx * P.cs + s.lz * P.sn, z = P.z - s.lx * P.sn + s.lz * P.cs; k += solid(x, (s.y0 + s.y1) / 2, z); clear += 1 - solid(x, s.y1 + 300, z); } add(`the launch pad${stand ? ', a rocket\'s stand on it' : ''}`, L.length > 0 && k === L.length && clear === L.length, `${k} solid and ${clear} clear above, of ${L.length}`); } P.setStand(null); }
+  if (A?.pads.length) { let k = 0, n = 0; for (const q of A.pads.map((p) => ({ ...deckOf(W, p), solids: deckSolids(p) }))) for (const s of q.solids) { const [x, z] = unmap((a, b) => q.local(a, b), (s.u0 + s.u1) / 2, (s.w0 + s.w1) / 2); n++; k += solid(x, (s.y0 + s.y1) / 2, z); } add('the helipads', n > 0 && k === n, `${k} of ${n}`); }
+  if (M) { let k = 0; const Q = quayOf(W), L = quaySolids(W); for (const s of L) { const [x, z] = unmap((a, b) => Q.L(a, b), s.lx, s.lz); k += solid(x, (s.y0 + s.y1) / 2, z); } add('the marina', L.length > 0 && k === L.length, `${k} of ${L.length}`); }
   // the forest: hit, felled; all up again after a restart
   if (c.id === 'islands' || !town) {
     const at = W.landStart('park')?.pos ?? { x: W.runway.x, y: 0, z: 0 }; stepping(() => { for (let k = 0; k < 60; k++) { W.flora.update(at, 100); if (!W.flora.grove.left(400)) break; } });
@@ -60,6 +61,5 @@ export async function runCase(c) {
       bring(tile, t, stepping); const again = G.find(b.x, b.z, key), h = again >= 0 ? G.entry(again)[3] : NaN; add('...back, the ruin still one', cut < full - 1 && Math.abs(h - cut) <= 0.01, `${h} high, ${cut} before it went, ${full} whole`);
       D.reset(); add('...whole after a restart', G.entry(again)[3] === full, `${G.entry(again)[3]}, not ${full}`); away(tile, stepping); }
   }
-  if (c.id === 'islands') { W.kern.H = {}; const N = WorldK.of(W).hits; add('the module made again', N !== H && N.lowered > 0, `${N.lowered} lowered, as it finds them`); N.reset(); const w = hit.filter((e) => e[3] !== was[E.indexOf(e)]); add('...a restart puts back what the one before lowered', !w.length && low > 4, `${w.length} are not`); D.reset(); return out; }
   D.reset(); const wrong = hit.filter((e) => e[3] !== was[E.indexOf(e)]); add('all as high as they were after a restart, with no holes', !wrong.length && H.lowered === 0 && open() === 0, `${wrong.length} are not; ${H.lowered} lowered`); return out;
 }

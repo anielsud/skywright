@@ -10,7 +10,7 @@
 extern "C" {
 PlaceData* game_pdOpen(const char* id); void game_pdShut(PlaceData*); const char* game_pdWhy(const PlaceData*); uint8_t* game_pdPhoto(PlaceData*, int which, int n); void* game_pdReady(PlaceData*);
 uint32_t game_ldOpen(PlaceData*, const char* dir, const char* photo, int tier, int wants); void game_ldGo(uint32_t load); void game_ldOpened(uint32_t load, int k, const char* why); const char* game_ldWhy(uint32_t load); const double* game_ldAt(uint32_t load); void game_ldShut(uint32_t load);
-void game_ldFile(uint32_t id, int state, uint8_t* b, uint32_t n); double p_clock();
+void* game_fileRoom(uint32_t n); const char* game_pmOpen(uint8_t*, uint32_t); void game_ldFile(uint32_t id, int state, uint8_t* b, uint32_t n); double p_clock();
 }
 Place::~Place() { if (data) game_pdShut(data); }
 namespace {
@@ -53,6 +53,15 @@ void photos(uint32_t load, std::shared_ptr<Going> G) {
         }).detach();
     });
 }
+// what stands at the places (kern/placeModels.h): one file for them all, read once
+void models(uint32_t load) {
+    static bool here = false; if (here) { game_ldOpened(load, MODELS, nullptr); return; }
+    fileGet("assets/models/places.bin.gz", 1, [load](int state, std::vector<uint8_t>&& b) {
+        std::string why; if (state != sky::FILE_CAME) why = std::string("assets/models/places.bin.gz: ") + (state == sky::FILE_GONE ? "there is none" : std::string(b.begin(), b.end()));
+        else if (!here) { uint8_t* to = (uint8_t*)game_fileRoom(uint32_t(b.size())); if (!to) why = "no memory left for the places' models"; else { memcpy(to, b.data(), b.size()); const char* w = game_pmOpen(to, uint32_t(b.size())); if (w) why = w; else here = true; } }
+        if (gLoads.count(load)) game_ldOpened(load, MODELS, why.empty() ? nullptr : why.c_str());
+    });
+}
 void ended(uint32_t load, bool good) {
     auto q = gLoads.find(load); if (q == gLoads.end()) return; std::shared_ptr<Going> G = q->second; gLoads.erase(q); if (!good) G->P->why = game_ldWhy(load); if (const double* a = game_ldAt(load)) memcpy(G->P->at, a, 16); game_ldShut(load); G->P->ms = p_clock() - G->from; G->done(std::move(G->P));
 }
@@ -62,7 +71,7 @@ extern "C" void p_place(uint32_t load, int what, int k, double x) {
     if (what == SHARE) { auto q = gLoads.find(load); if (q != gLoads.end() && q->second->share) q->second->share(x); return; } if (what != OPEN) { next([=] { ended(load, what == DONE); }); return; }
     next([=] {
         auto q = gLoads.find(load); if (q == gLoads.end()) return; if (k == PHOTO || k == BLOCKS) { answer(load, k); return; }
-        if (k == WHOLE) { game_ldOpened(load, k, game_pdReady(q->second->P->data) ? nullptr : game_pdWhy(q->second->P->data)); return; } game_ldOpened(load, k, nullptr); /* (what the page gets ready of its own: nothing here) */
+        if (k == WHOLE) { game_ldOpened(load, k, game_pdReady(q->second->P->data) ? nullptr : game_pdWhy(q->second->P->data)); return; } if (k == MODELS) { models(load); return; } game_ldOpened(load, k, nullptr); /* (what the page gets ready of its own: nothing here) */
     });
 }
 void placeLoad(const std::string& id, int tier, std::function<void(double)> share, std::function<void(std::unique_ptr<Place>)> done) {

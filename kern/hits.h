@@ -125,7 +125,7 @@ static bool wallOpen(double id, V3 p) { return HITS.open((int)id, p); }
 
 // ---- the page's side
 // what is the session's or the World's, each 0 when there's none
-EX(hiGive) void hiGive(const grove::Grove* g, Solids* town, const vil::Village* places, Wreck* w, const Launch* pad) { if (HITS.town != town) { HITS.lows.n = 0; if (town) for (int k = 0; k < town->s.n; k++) if (town->s.p[k].low) HITS.lows.push(k); } /* (lowered through this module made before: still to go back) */ HITS.grove = g; HITS.town = town; HITS.places = places; HITS.wreck = w; HITS.pad = pad; HITS.built = 0; }
+EX(hiGive) void hiGive(const grove::Grove* g, Solids* town, const vil::Village* places, Wreck* w) { if (HITS.town != town) { HITS.lows.n = 0; if (town) for (int k = 0; k < town->s.n; k++) if (town->s.p[k].low) HITS.lows.push(k); } /* (lowered through this module made before: still to go back) */ HITS.grove = g; HITS.town = town; HITS.places = places; HITS.wreck = w; HITS.built = 0; }
 static void emptied(Solids& S) { S.free(); memset((void*)&S, 0, sizeof S); }
 // the landmarks' boxes, instead of those there were: x, z, ux, uz, hl, hw, foot, height, whose, whether that has several
 EX(hiMarks) void hiMarks(const double* d, int n) { emptied(HITS.marks); for (int k = 0; k < n; k++, d += 10) { const int e = HITS.marks.add(d, d[6], d[6] + d[7], 0, (int)d[8], d[9] != 0, -1, 0); HITS.marks.s.p[e].h = d[7]; } }

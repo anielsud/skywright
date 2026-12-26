@@ -1,24 +1,20 @@
-// What stands at a place, kept as models: the parks and the airport (assets/models/places.bin.gz, as partModels.js has it; made by tools/models/parks/): each stunt park,
-// the canyon jump and each water park in its own frame (stuntKit.js Site). Header:
-//   airport, launch: tools/models/airport.mjs airport() and launchPieces(), marinas: tools/models/marina.mjs marinas(), their arrays by number ({ $: array })
-//   parks: { id: { mesh: { material: shape }, coll: array, boosts, arrays: { name: array }, and what drives the park says of it (tools/models/parks/) } }
-import { geometry, loadModels } from './partModels.js';
+// What stands at a place, kept as models: the parks, the airport, the launch complex, the marinas, the helipads, the street furniture (assets/models/places.bin.gz, made by tools/models/bake.mjs). Read in C++
+// (kern/placeModels.h), where its bytes lie in the game's memory; here it is only fetched. One that fails, or isn't what the game reads, is asked for again straight from the network (partModels.js loadModels).
+import { loadModels } from './partModels.js';
 import { plantsReady } from './plantModels.js';
+import { noWorld } from './worldK.js';
+import { textAt } from './placeK.js';
+import { lent } from './lentK.js';
 
+let ask; const asked = new Promise((r) => { ask = r; });
+async function opened(b) {
+  await Promise.race([lent, asked]); /* (the game's module has the render core's memory to live in; or it's wanted now: there is no core) */
+  const { E } = noWorld(), u = new Uint8Array(b), p = E.fileRoom(u.length) >>> 0; if (!p) throw new Error('no memory left for it'); new Uint8Array(E.memory.buffer, p, u.length).set(u);
+  const why = E.pmOpen(p, u.length) >>> 0; if (why) throw new Error(textAt(E, why)); return true;
+}
 // (and what grows there: plantModels.js, a file of its own.)
 // Asked for at once, waited for only where a World is about to be made (main.js startFlight): the hangar needs none of it.
-let FILE = null, coming = null;
-const fetched = () => (coming ||= (async () => { FILE = await loadModels('places'); })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
-export const placesReady = () => Promise.all([fetched(), plantsReady()]);
+let coming = null;
+const fetched = () => (coming ||= (async () => { await loadModels('places', undefined, opened); })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
+export const placesReady = () => { ask(); return Promise.all([fetched(), plantsReady()]); };
 fetched().catch((e) => console.warn(e));
-export const parkIds = () => Object.keys(FILE?.H.parks || {});
-// park id's model: { coll(): the triangles you can drive on, meshes(): its shapes by material (or just the one asked for), and the rest as it was written }
-export function parkModel(id) {
-  const d = FILE?.H.parks[id]; if (!d) throw new Error(`no model of the park ${id} in assets/models/places.bin.gz (tools/models/bake.mjs)`);
-  const { mesh, coll, arrays, ...rest } = d;
-  return { ...structuredClone(rest), ...Object.fromEntries(Object.entries(arrays).map(([k, a]) => [k, FILE.array(a)])), coll: () => FILE.array(coll),
-    meshes: (one) => Object.fromEntries(Object.entries(mesh).filter(([k]) => (one ? k === one : k !== 'chute')).map(([k, g]) => { const s = geometry(FILE, g); s.computeBoundingSphere(); s.computeBoundingBox(); return [k, s]; })) };
-}
-const whole = (v) => (v === null || typeof v !== 'object' ? v : Array.isArray(v) ? v.map(whole) : v.$ !== undefined ? FILE.array(v.$) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, whole(x)])));
-const open = (what, one) => { if (!FILE) throw new Error('assets/models/places.bin.gz is not here yet (placesReady)'); return whole(one ? FILE.H[what][one] : FILE.H[what]); };
-export const airportModel = () => open('airport'), launchPieces = () => open('launch'), marinaModel = (kind) => open('marinas', kind), helipadModels = () => open('helipads'), furnitureModels = () => open('furniture').map((g) => geometry(FILE, g));

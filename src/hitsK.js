@@ -12,15 +12,14 @@ export class HitsK {
   get grid() { const T = this.w.towns; return (T?.city || T)?.grid; }
   // given again whatever isn't what it was (before each call into the module: worldK.js of)
   look() {
-    if (this.busy) return; const { w, E, given: g } = this, G = this.grid, D = w.destruct, P = w.pad?.S, LM = w.towns?.landmarks, H = w.helipads, M = w.marina; let pad = 0; if (P) { this.busy = true; pad = P.in(w).p; this.busy = false; }
+    const { w, E, given: g } = this, G = this.grid, D = w.destruct, LM = w.towns?.landmarks;
     const f = w.flora?.grove?.p || 0, t = G?.p || 0, v = G?.v || 0, d = D?.K === this.K ? D.p : 0;
-    if (g[0] !== f || g[1] !== t || g[2] !== v || g[3] !== d || g[4] !== pad) { if (t && G.E.memory !== E.memory) throw new Error('hits: the buildings lie in another memory'); E.hiGive((g[0] = f), (g[1] = t), (g[2] = v), (g[3] = d), (g[4] = pad)); }
-    const nB = LM?.boxes.length || 0, nD = LM?.deckSegs.length || 0, T = w.tubes || null, nS = (H?.pads.length || 0) + (M?.solids ? M.solids.length * 100 : 0);
+    if (g[0] !== f || g[1] !== t || g[2] !== v || g[3] !== d) { if (t && G.E.memory !== E.memory) throw new Error('hits: the buildings lie in another memory'); E.hiGive((g[0] = f), (g[1] = t), (g[2] = v), (g[3] = d)); }
+    const nB = LM?.boxes.length || 0, nD = LM?.deckSegs.length || 0, T = w.tubes || null; // (the launch pad, the helipads and the marina are given as they are built: kern/placeBuilt.h)
     if (g[5] !== w.layout) { g[5] = w.layout; for (const c of w.layout?.chunks?.values() || []) if (c.wallSeg) this.laid(c); }
     if (g[6] !== nB) { g[6] = nB; this.put(LM?.boxes.flatMap((b, k) => [b[0], b[2], b[5], b[6], b[7], b[8], b[1], b[3], k, 0]) || [], (p) => E.hiMarks(p, nB)); }
     if (g[7] !== nD) { g[7] = nD; this.put(LM?.deckSegs.flat() || [], (p) => E.hiDecks(p, nD)); }
     if (g[8] !== T) { g[8] = T; E.hiTubes(T?.p || 0, T?.n || 0); /* (they lie in the module: kern/place.h tunnels) */ }
-    if (g[9] !== nS) { g[9] = nS; const S = (H?.pads || []).map((q) => q.solidsAt()); if (M?.solids) S.push(M.solidsAt()); const n = S.length; this.put([...S.flatMap((s) => [...s.at, s.boxes.length]), ...S.flatMap((s) => s.boxes.flat())], (p) => E.hiSpots(p, n, p + n * 64)); }
   }
   put(L, f) { const p = putIn(this.E, F([...L, 0])); f(p); this.E.hfree(p); }
   // what the module asks (kern/hits.h A_*)

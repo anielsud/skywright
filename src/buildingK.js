@@ -1,6 +1,6 @@
 // A World's build in the game's module (kern/place.h): the steps in their order, the height grids, the roads into them, the ground's surface, the terrain's skin and shadow, the water's picture and shore, the
 // place's chance. All of it lies in the World's own place there (worldK.js ownPlace), which the World stands on afterwards. Here: which step is the page's, and what it reads of the rest.
-import { ownPlace } from './worldK.js';
+import { WorldK, ownPlace } from './worldK.js';
 import { fieldOf } from './fieldK.js';
 import { shareable } from './ground.js';
 import { finish } from './lentK.js';
@@ -19,11 +19,12 @@ const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_
 export class BuildingK {
   // o: { time, moon (its age), weather: what it starts with; start: where, about ([x, z]; null: nowhere), by helicopter (heli); stored: its roads are their file's }
   constructor(w, o) {
-    const F = fieldOf(w.real), E = (this.E = ownPlace()), at = E.halloc(48) >>> 0; F.place(w); new Float64Array(E.memory.buffer, at, 6).set([o.time, o.moon, KINDS.indexOf(o.weather), dice(), ...(o.start || [0, 0])]); E.vlHow(townsHow() | skyHow(w.real)); E.crStride(strideOf());
+    this.w = w; const F = fieldOf(w.real), E = (this.E = ownPlace()), at = E.halloc(48) >>> 0; F.place(w); new Float64Array(E.memory.buffer, at, 6).set([o.time, o.moon, KINDS.indexOf(o.weather), dice(), ...(o.start || [0, 0])]); E.vlHow(townsHow() | skyHow(w.real)); E.crStride(strideOf());
     E.plOpen(w.real.p, w.layout?.p || 0, at, TIERS.indexOf(w.qName), (o.start ? START : 0) | (o.heli ? HELI : 0) | (o.stored ? STORED : 0), w.squares ? 1 : 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
   }
   // the page's next step, by World's method; null: built
-  next() { const { E } = this, k = E.plStep(); if (k === WAITS) throw new Error('the World asked for a file that is not in'); if (k === FAILED) throw new Error(textAt(E, E.plWhy())); return k ? textAt(E, E.plName(k)) : null; }
+  // (once the World is stood on: stood, worldK.js make; what stands about is given to the module before it goes on: what it makes next asks it)
+  next() { const { E, w } = this; if (this.stood) WorldK.of(w); const k = E.plStep(); if (k === WAITS) throw new Error('the World asked for a file that is not in'); if (k === FAILED) throw new Error(textAt(E, E.plWhy())); return k ? textAt(E, E.plName(k)) : null; }
   // the baked layout's chunks as a grid (the new squares' ground among them): a copy; whether there is one everywhere in a box
   grid() { const { E } = this, p = E.plGrid() >>> 0, S = new Float64Array(E.memory.buffer, p, 1)[0], [i0, j0, n, m, b] = new Int32Array(E.memory.buffer, p + 8, 5); return { i0, j0, n, m, S, b: new Uint8Array(E.memory.buffer, b >>> 0, n * m).slice() }; }
   within(x0, z0, x1, z1) { return !!this.E.plWithin(x0, z0, x1, z1); }
@@ -49,5 +50,5 @@ export class BuildingK {
   // a copy of its own for the page and the stream workers, who share one; the module goes on reading its own
   shared(T, p, n) { const A = shareable(T, n); A.set(this.view(T, p, n)); lies(A, this.E, p); return A; }
   // the World never stood on it: its memory back, and what it made in the session's
-  end() { this.E.plGone(); finish(this.E); }
+  end() { this.E.plGone(); finish(this.E); this.w = {}; }
 }

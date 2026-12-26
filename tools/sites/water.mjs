@@ -1,16 +1,17 @@
 // Finds where a place's water park could go (find.mjs): deep enough open water for its course (src/waterPark.js COURSE).
 import * as THREE from 'three';
+import { quayOf } from '../test/built.js';
 import { WorldK } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 import { toLocal } from '../../src/realworld.js';
 import { naturalGround, groundGrid, groundNode } from '../../src/layout/rules.js';
-import { COURSE as C } from '../../src/waterPark.js';
+import { COURSE as C } from '../models/parks/plan.mjs';
 
 const centre = (w, near) => (near?.lat != null ? toLocal(w.real.meta, near.lat, near.lon) : near || [0, 0]);
 const AIRPORT = { x0: -500, x1: 800, z: 1900 };
 // cfg: loc.waterPark. Returns { x, z, yaw, depth, ... } or null.
 export function findWaterSite(w, cfg) {
-  const t0 = performance.now(), R = w.real, rnd = mulberry32(cfg.seed ?? 211), M = w.marina, P = new THREE.Vector3();
+  const t0 = performance.now(), R = w.real, rnd = mulberry32(cfg.seed ?? 211), M = w.marina, quay = M && quayOf(w), P = new THREE.Vector3();
   const [cx, cz] = centre(w, cfg.near), rad = cfg.r ?? 2500, lim = w.size / 2 - 300, need = cfg.depth ?? C.depth;
   const why = { edge: 0, airport: 0, land: 0, shallow: 0, bridge: 0, built: 0, marina: 0 };
   const no = (k) => { why[k]++; return -1; };
@@ -37,7 +38,7 @@ export function findWaterSite(w, cfg) {
     const d = g.h - g.floor; if (d < 1) return no('shallow');
     if (w.roadSurf?.q(x, z, true)) return no('bridge');
     if (WorldK.of(w).hits.built(P.set(x, g.h + 2, z)) || WorldK.of(w).hits.built(P.set(x, g.h + 6, z))) return no('built'); // (overwater bungalows, piers)
-    if (M) { const [lx, lz] = M.L(x, z); if (Math.hypot(x - M.x, z - M.z) < 380 || (lz > -40 && lz < (M.site.channel ?? 300) + 120 && Math.abs(lx) < 90)) return no('marina'); }
+    if (M) { const [lx, lz] = quay.L(x, z); if (Math.hypot(x - M.x, z - M.z) < 380 || (lz > -40 && lz < (w.marinaSite.channel ?? 300) + 120 && Math.abs(lx) < 90)) return no('marina'); }
     return d;
   };
   const hx = (C.x1 - C.x0) / 2, hz = (C.z1 - C.z0) / 2, mx = (C.x1 + C.x0) / 2; // (the footprint's half size and its middle along x)

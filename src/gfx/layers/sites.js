@@ -1,7 +1,7 @@
 // The places built into the World: the stunt parks, the canyon jump, the water parks, the launch complex, the marina, New York's rooftop helipads, the Statue of Liberty, the cable cars' cables and the ring
-// race: set up and drawn by C++ from what the World's module keeps of them (kern/sited.h, setup.h). Handed over here, once: the stored shapes, where they stand; a frame, the clock and the wind.
+// race: set up and drawn by C++ from what the World's module keeps of them (kern/sited.h, setup.h). Handed over here: once, where that lies (the statue's and the cables' shapes: lists); a frame, the clock and the wind.
 //
-//   stuntPark, evelJump, waterPark   a park: its earth, paint, boards, lamps and (a stunt park's) the night's pools of light; not drawn from beyond hideAt (stuntKit.js Site)
+//   stuntPark, evelJump, waterPark   a park: its earth, paint, boards, lamps and (a stunt park's) the night's pools of light; not drawn from beyond `hide` (kern/sitesBuild.h Park)
 //   evelJump-chute                   the canyon jump's parachute, where the jump has it (kern/parks.h Leap)
 //   world.pad.group                  the launch complex, and its slab as it is for the stand on it now
 //   world.pad.stand                  that stand, in vehicles' paint: a flight's (launchpad.js setStand). The page's, till vehicles' paints are read in C++ (src/thingsK.js)
@@ -40,19 +40,16 @@ const site = (id, { of, a, from = null, now = 0, on = () => true, more = null, .
   feed(ctx, v, W) { const w = W.windBase; v[0] = W.t; v[1] = w.x; v[2] = w.y; v[3] = w.z; v[4] = now ? now(of(W, ctx.flight)) : 0; }, on: (ctx) => ctx.on && shown(ctx.world.group) && on(ctx.world) }), more: more && ((ctx) => more(ctx.flight.world)), ...def });
 
 // ---- the parks: { site, board }
-const KINDS = ['earth', 'paint', 'sign', 'lamp', 'pool'], board = (P) => `pictures/stunt-${P.board}.webp`;
-const park = (s, E) => { const G = s.model.meshes(); return [s.O.x, s.O.y, s.O.z, s.yaw, s.hideAt, s.ground?.p || 0, ...forms(E, KINDS.map((k) => ({ geometry: G[k] })))]; };
+const board = (P) => `pictures/stunt-${P.board}.webp`, park = (s) => [s.p];
 site('stuntPark', { of: (W) => W.stunts?.park, a: park, more: (W) => board(W.stunts) });
 site('evelJump', { of: (W) => W.stunts?.evel, a: park, more: (W) => board(W.stunts) });
 site('waterPark', { of: (W) => W.waterParks?.park, a: park, more: (W) => board(W.waterParks) });
-site('evelJump-chute', { of: (W) => W.stunts?.evel, from: (s) => { const { E, P } = s.parks.K(); return { E, p: P }; }, a: (s, E) => [s.parks.K().P, forms(E, [{ geometry: s.model.meshes('chute').chute }])[1]] });
+site('evelJump-chute', { of: (W) => W.stunts?.evel, from: (s, W) => { const { E, P } = W.stunts.K.K(); return { E, p: P }; }, a: (s, E, W) => [W.stunts.K.K().P, s.p] });
 
 // ---- the launch complex, the marina, the helipads (World.highHide: not seen from high up)
-site('world.pad.group', { of: (W) => W.pad, from: (P) => P.site, a: (P) => [P.site.p], now: (P) => P.slab?.p || 0, on: (W) => shown(W.pad.group) });
-site('world.marina.group', { of: (W) => W.marina, from: (M) => M.built, a: (M) => [M.built.p], on: (W) => shown(W.marina.group) });
-const DECK = ['deck', 'paint', 'net', 'lamp', 'pool'], corners = (E, a) => (a ? put(E, Float32Array.from(a)) : 0), listed = (E, L) => flat(E, L.flatMap((s) => [s.pos.length / 3, 0, 0, corners(E, s.pos), corners(E, s.nor), corners(E, s.uv), corners(E, s.col), 0, 0, 0])); // (kern/stood.h Given)
-site('world.helipads.group', { of: (W) => W.helipads, on: (W) => !W.high, a: ({ pads, sock }, E) => [pads.length, flat(E, pads.flatMap((p) => [p.ux, p.uz, p.cx, p.cz, p.roofY, ...p.sockAt.toArray()])),
-  listed(E, [...pads.flatMap(({ M }) => [...DECK.map((k) => M.shapes[k]), { pos: M.lamps.p, col: M.lamps.c }, { pos: M.small.p, col: M.small.c }]), sock])] });
+site('world.pad.group', { of: (W) => W.pad, from: (P) => ({ E: P.E, p: P.site }), a: (P) => [P.site], now: (P) => P.slab, on: (W) => shown(W.pad.group) });
+site('world.marina.group', { of: (W) => W.marina, from: (M, W) => ({ E: W.building.E, p: M.p }), a: (M) => [M.p], on: (W) => shown(W.marina.group) });
+site('world.helipads.group', { of: (W) => W.helipads, on: (W) => !W.high, a: (H) => [H.p] });
 
 // ---- the statue and her flame, the cables
 export const LANDMARKS = 'world.towns.landmarks';

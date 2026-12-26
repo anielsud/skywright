@@ -6,6 +6,7 @@
 //              and nothing that isn't a boat is detected as one.
 //   marina(F): the same ride for every stock boat from the marina's start, in a running flight's real world (water,
 //              shore, the docks' collision mesh): it starts floating level, facing open water.
+import { quayOf } from './built.js';
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { PARTS } from '../../src/parts.js';
@@ -150,11 +151,10 @@ export function flat(presets, others = []) {
 
 // In a running flight's world: every stock boat from the marina's start (F.world.marina), in Arcade and Sim.
 export function marina(F, presets, all = []) {
-  const W = F.world, M = W.marina, out = [], loc = W.loc.id;
+  const W = F.world, M = W.marina, out = [], loc = W.loc.id, river = !!W.loc.marina?.river, Q = M && quayOf(W);
   if (!M) return [{ name: `${loc}: marina`, ok: false, why: 'no marina found' }];
   const s = M.start, ahead = (d) => { const p = s.pos.clone().add(new THREE.Vector3(-Math.sin(s.heading), 0, -Math.cos(s.heading)).multiplyScalar(d)); return W.groundAt(p.x, p.z).type === 'water'; };
-  out.push({ name: `${loc}: marina at (${M.x.toFixed(0)}, ${M.z.toFixed(0)})${M.river ? ' on the river' : ''}, ${M.moored.length} boats moored, ${M.cm.n} solid triangles`, ok: [30, 80, 150].every(ahead), why: 'open water ahead of the start: ' + [30, 80, 150].map((d) => `${d} m ${ahead(d)}`).join(', ') });
-  const river = M.river;
+  out.push({ name: `${loc}: marina at (${M.x.toFixed(0)}, ${M.z.toFixed(0)})${river ? ' on the river' : ''}, ${M.moored.length} boats moored`, ok: [30, 80, 150].every(ahead), why: 'open water ahead of the start: ' + [30, 80, 150].map((d) => `${d} m ${ahead(d)}`).join(', ') });
   // (on the narrow river: part gas, and shorter turns)
   const script = river ? RIVER : RIDE();
   for (const d of presets) for (const mode of ['arcade', 'sim']) {
@@ -171,9 +171,9 @@ export function marina(F, presets, all = []) {
   // a car drives out along the pier (the docks are solid)
   const car = all.find((d) => d.name === "Dune Buggy");
   if (car && !river) {
-    const p0 = M.W(0, -12), p1 = M.W(0, 30), h = Math.atan2(-(p1.x - p0.x), -(p1.z - p0.z));
+    const p0 = Q.W(0, -12), p1 = Q.W(0, 30), h = Math.atan2(-(p1.x - p0.x), -(p1.z - p0.z));
     const r = run(car, 'arcade', (t) => (t < 6 ? { throttle: 0.35 } : { rev: 1 }), { T: 9, env: F.env, pos: p0, heading: h });
-    const [, lz] = M.L(r.ac.x.x, r.ac.x.z), deckY = M.wl + 0.9;
+    const [, lz] = Q.L(r.ac.x.x, r.ac.x.z), deckY = M.wl + 0.9;
     out.push({ name: `${loc}: a car drives out on the pier`, ok: !r.dead && lz > 8 && r.ac.x.y > deckY - 0.2, why: `got ${lz.toFixed(1)} m out, ${(r.ac.x.y - deckY).toFixed(2)} m above the deck` });
   }
   return out;

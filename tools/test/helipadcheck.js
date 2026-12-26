@@ -1,6 +1,7 @@
 // Rooftop helipad check, run by the nyc job (tools/test/jobs/nyc.js). See tools/test/README.md, Rooftop helipad check; heliChecks(r) is its verdicts in JS. The flight's own time is stepped with
 // __sky.advance (no frames drawn), one 1/60 s step at a time so every step can be checked; every wait is on a game
 // state (padcheck.js start/steps: the harness's waits).
+import { deckOf } from './built.js';
 import { start, steps } from './padcheck.js';
 export { spawn, predict } from './padcheck.js';
 const S = window.__sky;
@@ -39,12 +40,12 @@ export async function heli(name = 'Dragonfly', realism = 'pilot', { location = '
 // drawn, nothing awaited). Returns the measurements (heliChecks judges them).
 export function heliRun(F = S.F, { hold = 5 } = {}) {
   const T = S.THREE, ac = F.ac, W = F.world, H = W.helipads, pad = H?.start;
-  const r = { name: ac.design.name, realism: F.cfg.realism, location: W.loc?.id ?? F.cfg.location, start: F.cfgStart, pad: pad ? { name: pad.name, deckY: pad.y, roofY: pad.roofY, D: pad.D, heading: pad.heading } : null, stats: H?.stats };
+  const r = { name: ac.design.name, realism: F.cfg.realism, location: W.loc?.id ?? F.cfg.location, start: F.cfgStart, pad: pad ? { name: pad.name, deckY: pad.y, roofY: pad.roofY, D: pad.D, heading: pad.heading } : null };
   if (!pad) return r;
   const ev = [], own = Object.prototype.hasOwnProperty.call(ac, 'emit'), emit0 = ac.emit, emit = emit0.bind(ac);
   ac.emit = (type, data) => { ev.push({ type, ...data }); emit(type, data); };
   const fwd = () => new T.Vector3(0, 0, -1).applyQuaternion(ac.q), up = () => upOf(ac.q);
-  const H0 = pad.W(0, 0, 0), off = (x = ac.x.x, z = ac.x.z) => Math.hypot(x - H0.x, z - H0.z);
+  const H0 = pad.pos, at = deckOf(W, pad), off = (x = ac.x.x, z = ac.x.z) => Math.hypot(x - H0.x, z - H0.z);
   const dmg = () => ac.parts.reduce((a, p) => a + p.dmg, 0), alive = () => ac.parts.filter((p) => p.alive).length;
   const rotor = () => ac.parts.filter((p) => p.engine?.type === 'rotor').reduce((a, p) => Math.max(a, p.engine.spoolT || 0), 0);
   const rotorAngle = () => { const { E, C, p } = ac.vessel, n = E.vsMany(p, 6), D = new Int32Array(E.memory.buffer, E.vsAt(p, 8) >>> 0, n * 2); return Array.from({ length: n }, (_, i) => new Float64Array(E.memory.buffer, E.craftAt(C, 3, D[i * 2]) >>> 0, 1)[0]); }; // (how far each rotor drawn has turned: kern/craft.h D_PROP)
@@ -55,7 +56,7 @@ export function heliRun(F = S.F, { hold = 5 } = {}) {
   const P = F.spawnPose, q0s = new T.Quaternion().fromArray(P.q), f0 = new T.Vector3(0, 0, -1).applyQuaternion(q0s), g0 = gearLow(ac);
   r.spawn = { off: off(P.x[0], P.x[2]), level: upOf(q0s), gearAboveDeck: g0.lo - pad.y, heading: Math.atan2(-f0.x, -f0.z), engines: F.eng.on, y: P.x[1] };
   // the building under the pad can't be knocked down
-  const under = W.kern.hits.building(new T.Vector3(pad.cx, pad.roofY - 3, pad.cz));
+  const under = W.kern.hits.building(new T.Vector3(H0.x, pad.roofY - 3, H0.z));
   r.building = { found: !!under, dk: under?.dk ?? null, fixed: !!under?.fixed, top: under ? under[1] + under[3] : null };
   // calm air (gusts are random; a parked helicopter creeps a little in a breeze, on any ground): the same every run.
   // Put back afterwards (the World is kept for the job's next flights).
@@ -100,7 +101,7 @@ export function heliRun(F = S.F, { hold = 5 } = {}) {
     steps(F, () => { hitCheck(); if (F.t - t3 > 2 && !x1) { x1 = ac.x.clone(); q1 = ac.q.clone(); } if (x1) { settleDrift = Math.max(settleDrift, ac.x.distanceTo(x1)); settleTilt = Math.max(settleTilt, ac.q.angleTo(q1)); if (!ac.onGround) offG2++; minSkids2 = Math.min(minSkids2, gearLow(ac).skidsDown); } return F.t - t3 > 6 || ac.dead; });
     const g2 = gearLow(ac);
     r.land = { touch, off: off(), level: up(), gearAboveDeck: g2.lo - pad.y, contact: g2.contact, points: g2.n, skids: g2.skids, minSkidsDown: minSkids2, v: ac.v.length(), settleDrift, settleTilt, offGround: offG2,
-      events: [...new Set(ev.map((e) => e.type))], hardLanding: ev.some((e) => e.type === 'msg' && /Hard landing/.test(e.text || '')), hits, dmg: dmg(), alive: alive(), parts: ac.parts.length, dead: !!ac.dead, onDeck: pad.onDeck(ac.x.x, ac.x.z, -1) };
+      events: [...new Set(ev.map((e) => e.type))], hardLanding: ev.some((e) => e.type === 'msg' && /Hard landing/.test(e.text || '')), hits, dmg: dmg(), alive: alive(), parts: ac.parts.length, dead: !!ac.dead, onDeck: at.local(ac.x.x, ac.x.z).every((v) => Math.abs(v) < pad.D - 1) };
     r.maxOff = maxOff; r.minUp = minUp;
   } finally {
     W.W = air.W; W.windBase.copy(air.base); W.gust.copy(air.gust); W.gustT.copy(air.gustT);

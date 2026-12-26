@@ -1,6 +1,8 @@
 // Node suite: what grows (kern/woods.h, src/woodsK.js): cells by the airport, in the woods, in town and at the core's edge, at each
 // quality's candidates: plants in them, none in the rivers, on the plazas, the stunt sites or the marina; a stream worker's module
 // makes the same as the page's, over a cell past the core too; the grass, none on the runway.
+import { quayOf } from './built.js';
+import { marinaPatch } from '../../src/sites.js';
 import { biome, biomeAll } from '../../src/floraBiome.js';
 import { CELL, STRIDE, TUFT } from '../../src/woodsK.js';
 import { WoodsK, placeBlock, undone, woodsOf } from './woodskit.js';
@@ -18,9 +20,9 @@ export async function runCase(c) {
   const { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt(c.world), F = w.flora, out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) }), loc = w.loc;
   const K = WorldK.of(w), T4 = [[40, 450], [60, 1000], [150, 2000], [240, 2800]], cells = [[0, 0], [1, -1], [-3, 2], [-12, 9], [20, -17], [-30, -28], [39, 5], [-40, -40], [7, 31], [15, 12]];
   // where nothing grows, as the page's second pass over a cell had it (flora.js barred), and cells by each kind of it
-  const plaza = (x, z) => (w.net.areas || []).some((a) => x >= a.bb[0] && x <= a.bb[2] && z >= a.bb[1] && z <= a.bb[3] && inside(a.ring, x, z)), sites = w.stunts?.sites || [], M = w.marina, f32 = Math.fround, turned = (o, x, z) => { const u = x - (o.O || o).x, v = z - (o.O || o).z; return [u * o.cs - v * o.sn, u * o.sn + v * o.cs]; };
-  const kinds = { plaza, stunts: (x, z) => sites.some((s) => { const [u, v] = turned(s, x, z), P = s.P; return s === w.stunts.evel ? Math.abs(v) < 40 && ((u > P.runStart - 12 && u < 2) || (u > P.gap - 2 && u < P.runEnd + 12)) : Math.abs(u) < s.L.pad[0] + 12 && Math.abs(v) < s.L.pad[1] + 12; }),
-    marina: (x, z) => { if (!M) return false; const [u, v] = turned(M, x, z), f = M.foot; return u > f[0] && u < f[1] && v > f[2] && v < f[3]; }, paving: (x, z) => !!loc.flora?.bare && w.real.bare(x, z) };
+  const plaza = (x, z) => (w.net.areas || []).some((a) => x >= a.bb[0] && x <= a.bb[2] && z >= a.bb[1] && z <= a.bb[3] && inside(a.ring, x, z)), sites = w.stunts?.sites || [], M = w.marina && { ...quayOf(w), foot: marinaPatch(w.marinaSite, !!loc.marina.river).F }, f32 = Math.fround;
+  const kinds = { plaza, stunts: (x, z) => sites.some((s) => { const [u, v] = s.local(x, z); return s.bare.some((b) => u > b[4] && u < b[5] && v > b[6] && v < b[7]); }),
+    marina: (x, z) => { if (!M) return false; const [u, v] = M.L(x, z), f = M.foot; return u > f[0] && u < f[1] && v > f[2] && v < f[3]; }, paving: (x, z) => !!loc.flora?.bare && w.real.bare(x, z) };
   const river = (m) => (x, z) => w.real.waterAt(f32(x), f32(z), m) != null, some = (A, n) => (A?.length ? Array.from({ length: Math.min(n, A.length) }, (_, q) => A[Math.floor(q * A.length / Math.min(n, A.length))]) : []);
   const by = { plaza: some(w.net.areas, 4).map((a) => [(a.bb[0] + a.bb[2]) / 2, (a.bb[1] + a.bb[3]) / 2]), stunts: sites.map((s) => [s.O.x, s.O.z]), marina: M ? [0.1, 0.35, 0.6, 0.9].flatMap((t) => [0.2, 0.8].map((v) => { const f = M.foot, p = M.W(f[0] + (f[1] - f[0]) * v, f[2] + (f[3] - f[2]) * t); return [p.x, p.z]; })) : [], river: some((w.real.rivers || []).flat(), 6).map((p) => [p.x, p.z]) };
   for (const [x, z] of Object.values(by).flat()) cells.push([Math.floor(x / CELL), Math.floor(z / CELL)]);
