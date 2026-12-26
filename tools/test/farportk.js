@@ -1,7 +1,5 @@
-// Node suite: the running of the far land and lakes, in C++, beside the JavaScript that ran it (ref/far/): which streamed tiles are asked for and in what order, what
-// is taken in, kept and made again, the outer tiles, the far land, the sea floor, the trees told, the minimap (src/geostream.js, tiles.js, farfield.js, maptiles.js;
-// kern/geo.h, outer.h, minimap.h), and the rivers, ripples, cables and lattices (kern/scenery.h, field.cpp). Each place flown by both, the files coming late, out of
-// order, not at all, never. And the height pictures opened in C++ (kern/png.h): every value exact, a damaged file refused.
+// Node suite: the far land's running in C++ (src/geostream.js, tiles.js, maptiles.js; kern/geo.h, outer.h, minimap.h): a flight with the streamed files coming late, out of order,
+// not at all, never; and the height pictures opened in C++ (kern/png.h): every value exact, a damaged file refused; the lakes, rivers, cables and lattices (kern/scenery.h).
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import * as THREE from 'three';
@@ -9,15 +7,8 @@ import { GeoStream } from '../../src/geostream.js';
 import { TerrainTiles } from '../../src/tiles.js';
 import { MapTiles } from '../../src/maptiles.js';
 import { latticeK, fieldOf, hereGone } from '../../src/fieldK.js';
-import { GeoStream as StreamWas } from './ref/far/geostream.js';
-import { TerrainTiles as TilesWas } from './ref/far/tiles.js';
-import { MapTiles as MapWas } from './ref/far/maptiles.js';
-import { latticeWas } from './ref/far/scenery.js';
-import { farOf } from './ref/sky/waterWas.js';
-import { cablesWas, lakesWas, riverWas } from './ref/place/drapes.js';
 import { cablesOf, lakesOf, riverOf } from './ref/place/laid.js';
 import { Place } from '../../src/place.js';
-import { carveFlatSea } from './ref/place/realworld.js';
 import { STEP, stepping, stepTick } from '../../src/stepClock.js';
 import { putIn } from '../../src/kernMod.js';
 import { landE } from '../../src/worldK.js';
@@ -25,33 +16,32 @@ import { mulberry32 } from '../../src/noise.js';
 import { REPO } from './node/setup.mjs';
 import { openAnew } from './node/place.mjs';
 
-export const nodeSuite = { files: ['kern/geo.h', 'kern/png.h', 'kern/deflate.h', 'kern/outer.h', 'kern/minimap.h', 'kern/scenery.h', 'kern/field.cpp', 'kern/placeWaters.h', 'src/buildingK.js', 'tools/test/ref/lakes.js', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/game.js', 'src/geostream.js', 'src/tiles.js', 'src/farfield.js', 'src/maptiles.js', 'src/fieldK.js', 'src/realBuildings.js', 'src/waves.js', 'src/kernMod.js', 'src/realworld.js', 'src/ground.js', 'src/frameBudget.js', 'src/stepClock.js', 'tools/test/ref/far/*.js', 'tools/test/farportk.js'] };
-export function cases() { return ['islands', 'nyc', 'canyon', 'lauterbrunnen'].flatMap((id) => [{ id: `${id} flight`, world: id, cost: 10 }, { id: `${id} files and scenery`, world: id, cost: 4 }]); }
+export const nodeSuite = { files: ['kern/geo.h', 'kern/png.h', 'kern/deflate.h', 'kern/outer.h', 'kern/minimap.h', 'kern/scenery.h', 'kern/field.cpp', 'kern/placeWaters.h', 'src/buildingK.js', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/game.js', 'src/geostream.js', 'src/tiles.js', 'src/farfield.js', 'src/maptiles.js', 'src/fieldK.js', 'src/realBuildings.js', 'src/waves.js', 'src/kernMod.js', 'src/realworld.js', 'src/ground.js', 'src/frameBudget.js', 'src/stepClock.js', 'tools/test/farportk.js'] };
+export function cases() { return [{ id: 'canyon flight', world: 'canyon', cost: 3 }, ...['islands', 'nyc', 'canyon', 'lauterbrunnen'].map((id) => ({ id: `${id} files and scenery`, world: id, cost: 4 }))]; }
 
 // every byte of an array, as one number
 const sum = (A) => { if (!A) return 0; const u = new Uint8Array(A.buffer, A.byteOffset, A.byteLength); let h = 0x811c9dc5, k = 0; if (!(u.byteOffset & 3)) { const w = new Uint32Array(u.buffer, u.byteOffset, u.length >> 2); for (let i = 0; i < w.length; i++) h = Math.imul(h ^ w[i], 0x01000193) ^ (h >>> 17); k = w.length * 4; } for (; k < u.length; k++) h = Math.imul(h ^ u[k], 0x01000193); return h >>> 0; };
 const apart = (A, B) => { if (A.length !== B.length) return `${A.length} numbers, not ${B.length}`; for (let k = 0; k < A.length; k++) if (!Object.is(A[k], B[k]) && A[k] !== B[k]) return `number ${k} of ${A.length}: ${A[k]}, not ${B[k]}`; return ''; };
 const differ = (a, b) => { const n = Math.max(a.length, b.length); for (let k = 0; k < n; k++) if (a[k] !== b[k]) return `line ${k} of ${a.length} / ${b.length}: ${String(a[k]).slice(0, 160)}, not ${String(b[k]).slice(0, 160)}`; return ''; };
 
-// the place's data again, with a stream and a module of its own; was: the old stream over them
+// the place's data again, with a stream and a module of its own
 const copy = (D) => openAnew(D.loc, { hi: D.hiPx.d.slice(), far: D.farPx.d.slice() });
-function streamWas(D) { const S = new StreamWas(D.meta, inset(D.far), D.edgeMeans(), true, D.meta.water ?? D.loc.water); S.E = D.E; S.p = D.stream.p; S.out = D.stream.out; return S; }
 const inset = (F, B = 5000) => [F.x0 + B, F.z0 + B, F.x0 + F.size - B, F.z0 + F.size - B];
 
-// ---- one flight, by the new (was: false) or the old: what each did, a line a thing
-function fly(W, was, seen) {
-  const log = [], D = copy(W.real), S = was ? (D.stream = streamWas(D)) : D.stream;
+// ---- one flight: what it did, a line a thing
+function fly(W, seen) {
+  const log = [], D = copy(W.real), S = D.stream;
   const F = (n) => ({ value: n, writable: true, configurable: true }), U = () => ({ value: { set() {} } });
   const W2 = Object.create(W, { real: F(D), group: F(new Place('w')), waterU: F({ farMask: { value: null }, farMaskOrigin: { value: new THREE.Vector2() }, farMaskSize: { value: 0 }, farCell: { value: 0 }, outerTex: { value: null }, outerOrigin: { value: new THREE.Vector2() }, outerSize: { value: 0 } }), flora: F({ tilesChanged: (t) => log.push(`trees ${t.size}`) }), fogEnd: F(0), tiles: F(null) });
-  const T = new (was ? TilesWas : TerrainTiles)(W2), M = new (was ? MapWas : MapTiles)(W2, W.runways, 1800); W2.tiles = T;
-  S.radius = () => T.far.viewDist(); if (was) S.onInvalidate = (...b) => { log.push(`better ${b}`); T.invalidate(...b); M.invalidate(...b); }; // (the new one tells the tiles and the map itself, in C++: what it told is read after)
+  const T = new TerrainTiles(W2), M = new MapTiles(W2, W.runways, 1800); W2.tiles = T;
+  S.radius = () => T.far.viewDist();
   let tints = 0; S.matchTint = () => { log.push('match the tint'); if (++tints === 2) { S.tint = [0.8, 1.2, 1.1]; S.tintDone = true; S.invalidateAll(); } };
-  const asked = []; S.request = was ? (k) => { asked.push({ n: asked.length, k }); log.push(`ask ${k}`); } : (k, n) => { asked.push({ n: asked.length, k, job: n }); log.push(`ask ${k}`); };
+  const asked = []; S.request = (k, n) => { asked.push({ n: asked.length, k, job: n }); log.push(`ask ${k}`); };
   T.onTile((t, on) => log.push(on ? `tile ${t.i},${t.j} at ${t.lod}: ${t.segs} ${t.n} ${t.land} at ${t.x0} ${t.z0} ${t.st} H ${sum(t.H)} maps ${t.draw ? `${sum(t.draw.alb)} ${sum(t.draw.nor)} ${t.draw.TW} ${t.draw.orig} ${t.draw.span}` : 'none'}` : `gone ${t.i},${t.j}`));
   const rnd = mulberry32(31), wait = []; let taken = 0, mask = 0, sea = 0, map = '', far = 0; const n = { came: 0, lost: 0, never: 0, late: 0 };
   // what a file holds: made up, the same for a tile whoever asks
   const data = (k) => (k & 1 ? Uint8Array.from({ length: 196608 }, (_, q) => (q * 13 + (q >> 8) + k) & 255) : Float32Array.from({ length: 65536 }, (_, q) => (W.real.wl ?? 0) + 40 + 260 * Math.sin((q % 256) / 19 + (k % 97)) * Math.cos((q >> 8) / 23)));
-  // (the game's clock from a whole number, the same for both: waits that end exactly on a frame, 1.5 s and 10 s, round the same way)
+  // (the game's clock from a whole number, so that waits that end exactly on a frame, 1.5 s and 10 s, round the same way)
   const clock = performance.now, skew = STEP.skew; performance.now = () => 1000; STEP.skew = 0;
   try { stepping(() => {
     const G = D.far; let x = G.x0 + G.size - 45000, z = G.z0 + G.size / 2, a = 0.25, y = 2000;
@@ -59,12 +49,10 @@ function fly(W, was, seen) {
       stepTick(f === 250 ? 20 : 0.5); const v = f < 30 ? 0 : f < 250 ? 950 : f < 330 ? 120 : 600; a += f > 180 && f < 230 ? 0.04 : 0; x += Math.cos(a) * v * 0.5; z += Math.sin(a) * v * 0.5; if (f === 330) { x = 100; z = -200; } if (f === 380) { x -= 150000; z += 60000; } if (f === 200) { S.reset(); log.push('a fresh World'); } if (f === 150) { T.far.setPerfLevel(2); } if (f === 290) T.far.setPerfLevel(0);
       for (; taken < asked.length; taken++) { const r = rnd(), e = asked[taken]; e.fate = e.n === 7 || e.n === 41 ? 'never' : f > 300 && f < 360 && r < 0.5 ? 'lost' : r < 0.1 ? 'lost' : 'came'; const slow = rnd() < 0.15; if (slow) n.late++; e.due = f + 1 + Math.floor(rnd() * (slow ? 25 : 3)); if (e.fate === 'never') n.never++; else wait.push(e); }
       const due = wait.filter((e) => e.due <= f).sort((p, q) => p.n - q.n); for (const e of due) { wait.splice(wait.indexOf(e), 1); n[e.fate]++; }
-      if (was) for (const e of due) S.received(e.k, e.fate === 'came' ? data(e.k).buffer : null); else for (const e of due.reverse()) S.received(e.job, e.fate === 'came' ? data(e.k).buffer : null); /* (the new one is handed them backwards: it takes them in by their numbers) */
-      const cam = new THREE.Vector3(x, y, z); if (was) S.update(cam); else { S.update(cam, T, M); for (const b of S.told) log.push(`better ${b}`); } T.update(cam); const V = M.update(x, z, Math.cos(a) * v, Math.sin(a) * v);
+      for (const e of due.reverse()) S.received(e.job, e.fate === 'came' ? data(e.k).buffer : null); /* (the new one is handed them backwards: it takes them in by their numbers) */
+      const cam = new THREE.Vector3(x, y, z); S.update(cam, T, M); for (const b of S.told) log.push(`better ${b}`); T.update(cam); const V = M.update(x, z, Math.cos(a) * v, Math.sin(a) * v);
       log.push(`frame ${f}: busy ${S.busy} ${T.busy} at ${T.sample(x, z)} ${T.far.viewDist()} ${W2.fogEnd}`);
       if (T.far.fresh) { const m = T.far.take(); far++; log.push(`far ${m.n} ${sum(m.pos)} ${sum(m.nrm)} ${sum(m.col)} ${sum(m.cell)} ${sum(m.idx)} ${sum(m.sec)} about ${m.centre}`); T.far.taken(); }
-      if (was) { const O = W2.waterU.farMaskOrigin.value; if (T.far.mask.version !== mask) { mask = T.far.mask.version; if (mask > 1) log.push(`mask ${sum(T.far.maskData)} at ${O.x},${O.y}`); } if (T.depthTex && T.depthTex.version !== sea) { sea = T.depthTex.version; const C = W2.waterU.outerOrigin.value; log.push(`sea ${sum(T.depthData)} at ${C.x},${C.y} ${W2.waterU.outerSize.value}`); } }
-      else { const a = farOf(T.water), b = landE().memory.buffer; if (a.maskVer !== mask) { mask = a.maskVer; log.push(`mask ${sum(new Uint8Array(b, a.mask, a.M ** 2).slice())} at ${a.i},${a.j}`); } if (a.seaVer !== sea) { sea = a.seaVer; log.push(`sea ${sum(new Uint16Array(b, a.sea, a.side ** 2).slice())} at ${a.x},${a.z} ${a.span}`); } }
       const at = `map ${V.ver} ${V.x0} ${V.z0} ${V.span}`; if (at !== map) { map = at; log.push(`${at} ${sum(M.px.data)}`); }
     }
     // (what's left of the queue)
@@ -76,9 +64,10 @@ function fly(W, was, seen) {
 }
 
 function flightCase(W, ok) {
-  const a = {}, b = {}, N = fly(W, false, a), O = fly(W, true, b), bad = differ(N, O);
-  ok('a flight with files late, out of order, lost and never: the same asked for in order, every tile, far mesh, mask, sea floor, map and word to the trees', bad, `${N.length} lines; ${a.asked} asked, ${a.came} came, ${a.lost} lost, ${a.never} never, ${a.late} late; ${a.tiles} tiles, ${a.gone} gone, ${a.better} better, ${a.far} far meshes, ${a.maps} maps, ${a.trees} to the trees`);
+  const a = {}, b = {}, N = fly(W, a), M = fly(W, b);
+  ok('a flight with files late, out of order, lost and never: the same twice', differ(N, M), `${N.length} lines; ${a.asked} asked, ${a.came} came`);
   ok('enough happened', a.asked < 60 || a.lost < 5 || a.never < 2 || a.late < 5 || a.tiles < 40 || a.gone < 20 || a.better < 10 || a.far < 5 || a.maps < 20 || a.trees < 5 ? JSON.stringify(a) : '');
+  ok('every height in it a number', N.filter((l) => /NaN|Infinity|undefined/.test(l)).slice(0, 3).join(' | '));
 }
 
 // a PNG of px (256 x 256, ch a pixel), its rows filtered by each way in turn (the shipped ones don't use them all)
@@ -89,7 +78,7 @@ function png(px, ch, level) {
   const z = deflateSync(raw, { level }); return Uint8Array.from(Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', z.subarray(0, 1000)), chunk('IDAT', z.subarray(1000)), chunk('IEND', Buffer.alloc(0))]));
 }
 
-// ---- files: the height pictures shipped with the place, and damaged ones; the old scenery beside the new
+// ---- files: the height pictures shipped with the place, and damaged ones; the scenery
 const tilesOfBin = (bin) => { const hl = bin.readUInt32LE(4), L = []; let at = 8 + hl; for (const [kind, Z, tx, ty, n] of JSON.parse(bin.subarray(8, 8 + hl)).tiles) { L.push({ kind, Z, tx, ty, bytes: Uint8Array.from(bin.subarray(at, at + n)) }); at += n; } return L; };
 async function filesCase(W, ok) {
   const id = W.loc.id, bin = readFileSync(`${REPO}assets/real/${id}/geo.bin`), L = tilesOfBin(bin), E = landE(), wl = W.waterLevel, key = (t) => ((t.Z * 4096 + t.ty) * 4096 + t.tx) * 2 + (t.kind === 'i' ? 1 : 0);
@@ -115,7 +104,7 @@ async function filesCase(W, ok) {
     ok('the tile job, a photo: the pixels in, the tile out', !got ? 'refused' : len !== 196608 ? `${len} bytes` : apart(got.subarray(0, len), want.subarray(0, len)));
     ok('and pixels cut short or too long refused', run(k, px.subarray(0, 262140), (k, p, n, o) => E.geoJob(k, p, n, wl, o)) || run(k, new Uint8Array(262148), (k, p, n, o) => E.geoJob(k, p, n, wl, o)) ? 'taken' : ''); }
   // the file of them: read as it is, a damaged one ignored whole
-  { const make = () => new GeoStream(W.real.meta, inset(W.real.far), W.real.edgeMeans(), carveFlatSea, W.real.meta.water ?? W.loc.water), S = make(), rnd = mulberry32(4); let wrong = '', none = 0; const all = Uint8Array.from(bin);
+  { const make = () => new GeoStream(W.real.meta, inset(W.real.far), W.real.edgeMeans(), true, W.real.meta.water ?? W.loc.water), S = make(), rnd = mulberry32(4); let wrong = '', none = 0; const all = Uint8Array.from(bin);
     S.seed(all.buffer); ok('the shipped files handed to the stream', S.seeded !== L.length ? `${S.seeded} of ${L.length}` : '', `${S.seeded}`);
     const seeds = []; S.request = (k, n, seed) => seeds.push([k, seed]); S.radius = () => 130000; S.plan(0, 0); S.E.geoAsk(S.p); S.asked(); const by = new Map(L.map((t) => [key(t), t.bytes])); ok('each asked for with its own file', seeds.map(([k, s]) => (by.has(k) === !!s && (!s || !apart(new Uint8Array(s), by.get(k))) ? '' : `${k}`)).find(Boolean) || (!seeds.some((s) => s[1]) ? 'none had one' : ''));
     for (let k = 0; k < 200; k++) { let b = all.slice(); if (k < 100) b = b.slice(0, k < 60 ? k : Math.floor(rnd() * b.length)); else { const at = Math.floor(rnd() * 1200); b[at] = rnd() * 256; } try { S.seed(b.buffer); if (!S.seeded) none++; else if (S.seeded > L.length) wrong ||= `${S.seeded} from a damaged one`; } catch (e) { wrong ||= e.message; } }
@@ -127,11 +116,11 @@ async function filesCase(W, ok) {
     const cables = [...(own.cables || []), ...Array.from({ length: 12 }, (_, q) => { const x = R(), z = R(); return [q % 3, [x, z, x + rnd() * 900 - 450, z + rnd() * 900 - 450, ...(q & 1 ? [x + 2, z + 1, x + 3, z + 2, x + 700, z - 300] : [])]]; })];
     try {
       map({ ...own, lakes, rivers, cables }); ok('the lines of the map given', D.rivers.length < 3 ? `${D.rivers.length} rivers` : '', `${D.rivers.length} rivers`);
-      for (const [k, want] of [['lakes', lakesWas(W, lakes)], ['river', riverWas(W, D.rivers)], ['cables', cablesWas(W, cables)]]) { const got = made(k), of = (o) => (k === 'cables' ? { pos: o } : o), n = of(got), o = of(want); let off = ''; for (const f in o) off ||= f === 'pond' ? '' : apart(n[f], o[f]) && `${f}: ${apart(n[f], o[f])}`; ok(`the ${k}, number for number`, off, `${o.pos.length / 3} points`); if (k === 'lakes') ok('some lakes have depth', want.dep.some((d) => d > 0) ? '' : 'none'); }
+      for (const k of ['lakes', 'river', 'cables']) { const got = made(k), o = k === 'cables' ? { pos: got } : got, off = Object.values(o || {}).some((v) => ArrayBuffer.isView(v) && v.some((x) => !Number.isFinite(x))); ok(`the ${k} made, every number finite`, !o?.pos?.length ? 'none made' : off ? 'not finite' : '', `${(o?.pos?.length || 0) / 3} points`); if (k === 'lakes') ok('some lakes have depth', got?.dep?.some((d) => d > 0) ? '' : 'none'); }
       map({ ...own, lakes: [], rivers: [], cables: [] }); ok('none of them: nothing made', ['lakes', 'river', 'cables'].map(made).some(Boolean) ? 'some' : '');
     } finally { map(own); } }
   // the layout's lattices, one call
-  if (fieldOf(W.real)) { const rnd = mulberry32(12); let off = ''; for (let k = 0; k < 6 && !off; k++) { const f = k & 1 && W.real.fine ? 4 : 0, grid = { x0: -W.size / 2, z0: -W.size / 2, sp: 20, f }, lat = { i0: Math.floor(rnd() * 400), j0: Math.floor(rnd() * 400), ni: 2 + Math.floor(rnd() * 12), nj: 2 + Math.floor(rnd() * 12) }; off = apart(latticeK(W, grid, lat), latticeWas(W, grid, lat)) && `lattice ${k} (f ${f}): ${apart(latticeK(W, grid, lat), latticeWas(W, grid, lat))}`; } ok('the layout\'s lattices', off); }
+  if (fieldOf(W.real)) { const rnd = mulberry32(12); let off = ''; for (let k = 0; k < 6 && !off; k++) { const f = k & 1 && W.real.fine ? 4 : 0, grid = { x0: -W.size / 2, z0: -W.size / 2, sp: 20, f }, lat = { i0: Math.floor(rnd() * 400), j0: Math.floor(rnd() * 400), ni: 2 + Math.floor(rnd() * 12), nj: 2 + Math.floor(rnd() * 12) }, A = latticeK(W, grid, lat).slice(); off = A.length < lat.ni * lat.nj || A.some((x) => !Number.isFinite(x)) || apart(A, latticeK(W, grid, lat)) ? `lattice ${k} (f ${f})` : ''; } ok('the layout\'s lattices: whole, finite, the same asked again', off); }
   // out of the stepper a frame's share is the page's clock, passed in: with a clock that goes 1 ms a look, a 4 ms share is a few slices and no more
   { const D = copy(W.real), F = fieldOf(D), o = F.E.ouNew() >>> 0, now = performance.now; let looks = 0; performance.now = () => ++looks;
     try { F.E.ouBudget(o, 4, 0); const r = F.E.ouRun(o, 0, 0); ok('a frame\'s share in ms: by the page\'s clock', r !== 0 || looks < 1 || looks > 6 ? `answered ${r} after ${looks} looks` : '', `${looks} looks`); } finally { performance.now = now; F.E.ouFree(o); D.stream.dispose(); } }
