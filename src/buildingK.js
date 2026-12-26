@@ -20,8 +20,8 @@ export class BuildingK {
     E.plOpen(w.real.p, w.layout?.p || 0, at, TIERS.indexOf(w.qName), (o.start ? START : 0) | (o.stored ? STORED : 0), w.squares ? 1 : 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
   }
   // the page's next step, by World's method; null: built
-  // (once the World is stood on, what stands about is given to the module before it goes on: what it makes next asks it)
-  next() { const { E, w } = this; if (this.stood) WorldK.of(w); const k = E.plStep(); if (k === WAITS) throw new Error('the World asked for a file that is not in'); if (k === FAILED) throw new Error(textAt(E, E.plWhy())); const step = k ? textAt(E, E.plName(k)) : null; if (step === 'standOn') this.stood = true; return step; }
+  // (once the World is stood on: stood, worldK.js make; what stands about is given to the module before it goes on: what it makes next asks it)
+  next() { const { E, w } = this; if (this.stood) WorldK.of(w); const k = E.plStep(); if (k === WAITS) throw new Error('the World asked for a file that is not in'); if (k === FAILED) throw new Error(textAt(E, E.plWhy())); return k ? textAt(E, E.plName(k)) : null; }
   // the baked layout's chunks as a grid (the new squares' ground among them): a copy; whether there is one everywhere in a box
   grid() { const { E } = this, p = E.plGrid() >>> 0, S = new Float64Array(E.memory.buffer, p, 1)[0], [i0, j0, n, m, b] = new Int32Array(E.memory.buffer, p + 8, 5); return { i0, j0, n, m, S, b: new Uint8Array(E.memory.buffer, b >>> 0, n * m).slice() }; }
   within(x0, z0, x1, z1) { return !!this.E.plWithin(x0, z0, x1, z1); }
