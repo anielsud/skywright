@@ -105,11 +105,11 @@ struct Ladder : Kit {
   u32 mi, d, mesh, pic, see; int cap, icap; double scale, size[2]; bool live_;
   // the labels as the screen's pixels have them: red how much of a pixel the letter covers, green its dark edge (3 px wide)
   void labels(double s) {
-    const int cw = (int)__builtin_ceil(LAD_CW * s), ch = (int)__builtin_ceil(LAD_CH * s), n = cw * ch * LAD_LABELS; drop(TEX, pic); u8 *fill = anew<u8>(n), *edge = anew<u8>(n), *out = anew<u8>(n * 4); memset(fill, 0, (u32)n); memset(edge, 0, (u32)n);
+    const int cw = (int)__builtin_ceil(LAD_CW * s), ch = (int)__builtin_ceil(LAD_CH * s), n = cw * ch * LAD_LABELS; const u32 was = pic; u8 *fill = anew<u8>(n), *edge = anew<u8>(n), *out = anew<u8>(n * 4); memset(fill, 0, (u32)n); memset(edge, 0, (u32)n);
     for (int k = 0; k < LAD_LABELS; k++) { Say t; if (k == 8) t.s("UP"); else t.i((k + 1) * 10); const double x = LAD_CW * s / 2, y = (k + 0.5) * ch, size = LAD_PX * s;
       Ink F(fill, cw, ch * LAD_LABELS, 1); F.write(SANS, t.b, t.n, x, y, size, 0xffffff); Ink E(edge, cw, ch * LAD_LABELS, 1); E.write(SANS, t.b, t.n, x, y, size, 0xffffff); E.stroke(0xffffff, 3 * s); }
     for (int k = 0; k < n; k++) { out[k * 4] = fill[k]; out[k * 4 + 1] = edge[k]; out[k * 4 + 2] = 0; out[k * 4 + 3] = 255; }
-    pic = texture(cw, ch * LAD_LABELS, RGBA8); texels(pic, cw, ch * LAD_LABELS, out, (u32)n * 4); tex(mi, par::mark_low::map, pic, LINEAR); scale = s;
+    pic = texture(cw, ch * LAD_LABELS, RGBA8); texels(pic, cw, ch * LAD_LABELS, out, (u32)n * 4); tex(mi, par::mark_low::map, pic, LINEAR); drop(TEX, was); /* (once nothing has it: the renderer keeps one that is bound, and its number would go to another) */ scale = s;
   }
   void viewport(int w, int h) { u32* p = PEN.t.rec(0x0204, 5); p[0] = see; p[1] = p[2] = 0; p[3] = (u32)w; p[4] = (u32)h; }
   void run(bool on) { if (on == live_) return; live_ = on; u32* p = PEN.t.rec(R_VIEW_RENDER, 2); p[0] = see; p[1] = on ? 1 : 2; }

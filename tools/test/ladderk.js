@@ -8,7 +8,7 @@ import { drawLadder } from './ref/ladder.js';
 
 export const nodeSuite = { files: ['kern/ladder.h', 'kern/ink.h', 'kern/pen.h', 'kern/game.cpp', 'src/gfx/layers/ladder.js', 'tools/test/ref/ladder.js', 'tools/test/ladderk.js'] };
 const SCREENS = [{ id: 'a laptop', w: 1280, h: 720, dpr: 1 }, { id: 'a phone held up', w: 390, h: 844, dpr: 2 }, { id: 'a wide window', w: 2560, h: 1080, dpr: 1 }, { id: 'a tablet, drawn smaller', w: 1180, h: 820, dpr: 0.7 }];
-export function cases() { return [...SCREENS.map((s) => ({ ...s, cost: 2 })), { id: 'when it shows' }]; }
+export function cases() { return [...SCREENS.map((s) => ({ ...s, cost: 2 })), { id: 'when it shows' }, { id: 'the screen changing' }]; }
 
 // a canvas that keeps what is drawn on it, in the form of the C++'s list
 function canvas() {
@@ -67,7 +67,7 @@ function tell(E, V, scale) {
 
 export async function runCase(c) {
   const out = [], ok = (name, bad, note = '') => out.push({ name: `${c.id}: ${name}`, ok: !bad, why: String(bad || note) });
-  if (c.id === 'when it shows') return shows(ok), out;
+  if (c.id === 'when it shows') return shows(ok), out; if (c.id === 'the screen changing') return await changing(ok), out;
   const E = noWorld().E, W = c.w, H = c.h, camera = new THREE.PerspectiveCamera(60, W / H, 0.2, 60000), size = { clientWidth: W, clientHeight: H, width: Math.round(W * c.dpr), height: Math.round(H * c.dpr) };
   const q = new THREE.Quaternion(), v = new THREE.Vector3(), nose = new THREE.Vector3(), lag = new THREE.Vector3(0, 0, -1), up = new THREE.Vector3(), V = new Float64Array(31), F = { onFoot: false, ac: { isRocket: true, rocketK: 1, dead: false, q, v } };
   const STEP = 720, saw = {}, see = (k, n = 1) => { saw[k] = (saw[k] || 0) + n; }; let bad = '', far = '', torn = '';
@@ -114,4 +114,18 @@ function shows(ok) {
     if (want) n++; if (!bad && (on !== want || (on && V[0] !== +seat))) bad = `case ${m}: ${on}, not ${want}`;
   }
   ok('shows only where it did', bad || (n !== 2 ? `${n} cases show` : ''));
+}
+
+// the picture made sharper and coarser in flight (Auto quality does): its numbers are drawn again at each size, one picture of them at a time, and the renderer refuses nothing
+async function changing(ok) {
+  const { pageCore } = await import('./node/pagecore.mjs'), { layerDefs } = await import('../../src/gfx/layers.js'), { Effects } = await import('../../src/effects.js'), { canvasOf } = await import('../../src/gfx/canvasSize.js');
+  const get = document.getElementById, page = { clientWidth: 800, clientHeight: 600, width: 0, height: 0 }; document.getElementById = (id) => (id === 'c' ? page : get.call(document, id));
+  const canvas = canvasOf(), was = Object.getOwnPropertyDescriptors(canvas), X = new Effects({ flash: true }); /* (another suite's may be the one remembered) */
+  try {
+    for (const k of ['clientWidth', 'clientHeight', 'width', 'height']) Object.defineProperty(canvas, k, { value: page[k], writable: true, configurable: true, enumerable: true });
+    const P = await pageCore(), camera = new THREE.PerspectiveCamera(60, 4 / 3, 0.2, 60000), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, 0, 0)); camera.userData.ladder = true; camera.quaternion.copy(q); camera.updateMatrixWorld();
+    const L = await P.layer(layerDefs().find((d) => d.id === 'F.ladder'), { onFoot: false, effects: X, ac: { isRocket: true, rocketK: 1, dead: false, q, v: new THREE.Vector3(0, 60, -90) } }, {}), sizes = []; let n = 0;
+    for (const k of [1, 1, 0.7, 2, 1, 1]) { canvas.width = 800 * k; canvas.height = 600 * k; L.frame({ camera, n: ++n }); sizes.push([...P.C.tex.values()].map((t) => t.w).join('+')); }
+    ok('its numbers drawn at each size, one picture at a time', sizes.join() === '32,32,23,64,32,32' ? '' : `widths ${sizes}`); ok('nothing refused', P.C.bad.join('; ')); L.end(); ok('nothing left of it', P.C.tex.size || P.C.mi.size || P.C.view.size ? `${P.C.tex.size} textures, ${P.C.mi.size} instances, ${P.C.view.size} views` : '');
+  } finally { document.getElementById = get; for (const k in was) Object.defineProperty(canvas, k, was[k]); X.dispose?.(); }
 }
