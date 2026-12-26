@@ -44,7 +44,6 @@ struct Room : Kit {
     if (spare.n) { const int i = spare.p[--spare.n]; L.p[i] = p; return i; } L.push(p); return L.n - 1;
   }
   void remove(int i) { Piece& p = L.p[i]; drop(DRAW, p.d); drop(MI, p.mi); drop(MESH, p.mesh); p = {}; spare.push(i); }
-  void moved(int i, const float* pos) { again(L.p[i].mesh, 0, pos, (u32)L.p[i].n * 12); }
   // where the sun reaches it: indoors the shell shades it
   bool outside(const float* p) const { const double x = p[0], y = p[1], z = p[2]; return ab(x) > K.hw + 0.4 || z < -K.hd - 0.2 || z > K.hd + 0.4 || y > K.eave + (K.ridge - K.eave) * (1 - ab(x) / K.hw) + 0.3; }
 
@@ -167,6 +166,5 @@ struct Room : Kit {
 // ---- the page's calls: the ghost's pieces, and where their rows are
 EX(shedPiece) int shedPiece(Room* r, int kind, const i32* n, const float* pos, const float* nor, const float* uv, const float* col, const float* uv1, const void* ix, const float* box, const float* at) { return r->add(kind, n, pos, nor, uv, col, uv1, ix, *(const Box*)box, box[6], box[7], at); }
 EX(shedGone) void shedGone(Room* r, int i) { r->remove(i); }
-EX(shedMoved) void shedMoved(Room* r, int i, const float* pos) { r->moved(i, pos); }
 EX(shedRows) Line* shedRows(Room* r) { return r->bank(); }
 }

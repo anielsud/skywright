@@ -1,5 +1,6 @@
 // Node suite: a flight's frame in its two calls (kern/round.h, src/roundK.js) against the same frame made of its pieces, one call each, in the order the page had them: the same scripted
 // flights flown twice from the same start. The vehicle, its people, its instruments and screens, the traffic, the air round it, the camera, the eyes, the weather, the lamps, what is heard and said: the same in every frame.
+import { trafficModels } from '../../src/trafficModels.js';
 import * as THREE from 'three';
 import { PlayK, soundOf } from '../../src/playK.js';
 import { RoundK } from '../../src/roundK.js';
@@ -62,6 +63,7 @@ const CALLS = ['pullup', 'stall', 'sinkrate', 'gear', 'bank', 'rotate', 'posrate
 
 export async function runCase(c, { presets }) {
   if (c.id === 'the picture') return picture();
+  await trafficModels('low'); /* (in before the traffic is made, as making.js has it: the plane's and the helicopter's lamps come with them) */
   const { worldAt } = await import('./node/world.mjs'), { world, env } = await worldAt(c.world), r = RUNS.find((q) => q.id === c.id), design = presets.find((p) => p.name === r.car), real = [performance.now, Math.random, HEADLESS.on, NAV_U.night.value, world.night]; let clock = 0, pad = null;
   const mine = world.crowd; if (r.world === 'nyc') world.crowd = await oldStreets(world);
   performance.now = () => clock; HEADLESS.on = false; NAV_U.night.value = r.night || 0; world.night = !!r.night;
