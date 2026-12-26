@@ -49,12 +49,12 @@ export async function runCase(c) {
 const disk = new Map(), read = (u) => { const f = String(u).split('?')[0]; let b = disk.get(f); if (!b) { b = readFileSync(new URL(f, REPO)); disk.set(f, b); } return b; };
 // the page round it: files that come when told to, workers that answer when told to; said: all that was asked, in order. gone(file): 404, or false
 function around(said, gone = () => false) {
-  const files = [], mail = [], before = globalThis.fetch; let i = 0;
+  const files = [], mail = [], hands = [], before = globalThis.fetch; let i = 0;
   globalThis.fetch = (u, o) => { if (!/assets\/real\/nyc\/(layout|squares)\/|^src\/layout\/|^vendor\/layout\//.test(String(u))) return before(u, o); /* (a layer's picture, or the like) */ said.push(`file ${String(u).split('?')[0]}`); return new Promise((yes) => { files.push(() => { const no = gone(String(u)); yes(no ? { ok: false, status: 404, url: u } : { ok: true, status: 200, url: u, arrayBuffer: async () => { const b = read(u); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }, text: async () => read(u).toString(), json: async () => JSON.parse(read(u)) }); }); }); };
-  globalThis.Worker = class { constructor() { this.i = i++; this.run = new Runner(); } terminate() {}
+  globalThis.Worker = class { constructor() { this.i = i++; this.run = new Runner(); hands.push(this); } terminate() {}
     postMessage(m, tr = []) { const big = (a) => (a ? `${a.byteLength}${a.byteLength < 4e6 ? ':' + hash(a) : ''}` : '-'); said.push(`worker ${this.i} ${KINDS[m.kind]} ${big(m.b)} ${m.ext.map((a) => big(unnamed(a))).join(' ')}`); const o = structuredClone(m, { transfer: tr }); if (m.kind === GROUND) { const r = this.run.run(GROUND, o.b, o.ext); if (r.end) throw new Error(r.why); return; } mail.push([this, o]); }
     take(m) { const r = (m.kind === NET ? new Runner() : this.run).run(m.kind, m.b, m.ext); this.onmessage({ data: { n: m.n, r: { ...r, ms: 0 }, kd: m.kd, tq: 0, ts: 0, te: 0, wb: 0, wbk: {}, wbn: {}, wn: 0 } }); } };
-  return { files, mail, before };
+  return { files, mail, before, end() { for (const W of hands) W.run = null; } }; /* (end: 160 MB each, held as long as anything holds the pool they were in: 1.3 GB, 2026-12) */
 }
 // (a square that is in is told of as it lies there, with the number it was given as it was put in (kern/squares.h Head uid), where its answer was sent on before: whoever gets it gives it one of its own)
 function unnamed(a) { if (!a || a.byteLength < 128 || new Uint32Array(a.buffer || a, a.byteOffset || 0, 1)[0] !== 0x31515357) return a; const b = new Uint8Array(a.buffer || a, a.byteOffset || 0, a.byteLength).slice(); new Uint32Array(b.buffer)[30] = 0; return b; }
@@ -90,7 +90,7 @@ async function fly(world, ways, out0) {
     if (f % 6 === 5) F.drawn = drawn(P).map((d) => str([d.mat, d.mesh, d.run, d.from, d.count, d.order, d.rank, d.bits, d.cast, d.par && Object.entries(d.par).map(([p, v]) => [p, [...v]]).sort(), Object.entries(d.tex).sort(), d.box && [[...d.box.center], [...d.box.half]], [...d.m]])).sort(); frames.push(F);
     seen.asked += all.length; if (f < N - 40) seen.ready += Q.ready() && L.viewReady(); seen.chunks = Math.max(seen.chunks, F.chunks.length); seen.squares = Math.max(seen.squares, sq.filter(Boolean).length); seen.tiles = Math.max(seen.tiles, F.tiles ? F.tiles.split(' ').length : 0); seen.drawn = Math.max(seen.drawn, F.drawn?.length || 0);
   }
-  const lost = [Q.lost.length, L.broken?.message || '', Q.broken?.message || ''].join(); for (const l of layers) l.end(); await tick(); P.gfx.flush(); const bad = P.C.bad[0] || '', left = P.C.left().join(); U.dispose(); L.dispose(); Q.dispose(); out0(); delete globalThis.Worker; streamPool(); globalThis.fetch = page.before; return { frames, seen, lost, bad, left };
+  const lost = [Q.lost.length, L.broken?.message || '', Q.broken?.message || ''].join(); for (const l of layers) l.end(); await tick(); P.gfx.flush(); const bad = P.C.bad[0] || '', left = P.C.left().join(); U.dispose(); L.dispose(); Q.dispose(); out0(); delete globalThis.Worker; streamPool(); globalThis.fetch = page.before; page.end(); return { frames, seen, lost, bad, left };
 }
 
 function same(A, B, ok) {
@@ -107,7 +107,7 @@ async function lost(world, ok, out0) {
     const asks = [], tries = new Map(); let f = 0; const page = around(asks, (u) => f >= late && gone(u)); { const was = globalThis.fetch; globalThis.fetch = (u) => { const k = String(u).split('?')[0], n = (tries.get(k) || 0) + 1; tries.set(k, n); if (n > down(k)) return was(u); asks.push(`file ${k}`); return new Promise((_, no) => page.files.push(() => no(new Error('the network')))); }; }
     let clock = 1e6, T0 = clock; performance.now = () => (clock += 1e-4); FB.rest = null; told = []; R.layout = { ...base, index: { ...ix, mk } }; const { L, Q, U } = placed(world, WAYS.now, way.b, undefined), cam = new THREE.PerspectiveCamera(); let at = -1, ready = -1;
     for (; f < frames && at < 0; f++) { T0 += 400; clock = T0; frameBegin(); cam.position.set(way.b[0] + Math.max(0, f - late) * (late ? 90 : 0), 260, way.b[1]); L.update(cam); for (const g of page.files.splice(0)) { g(); await tick(); } await tick(); for (const [W, m] of page.mail.splice(0)) { W.take(m); await tick(); } if (ready < 0 && L.viewReady()) ready = f; if (L.broken || Q.broken) at = f; }
-    const r = { why: L.broken?.message || Q.broken?.message || '', at, ready, lost: Q.lost.length, told: told.slice(), tries, chunks: [...L.chunks.values()].map((q) => [q.k, q.shown]) }; U.dispose(); L.dispose(); Q.dispose(); out0(); R.layout = base; delete globalThis.Worker; streamPool(); globalThis.fetch = page.before; return r;
+    const r = { why: L.broken?.message || Q.broken?.message || '', at, ready, lost: Q.lost.length, told: told.slice(), tries, chunks: [...L.chunks.values()].map((q) => [q.k, q.shown]) }; U.dispose(); L.dispose(); Q.dispose(); out0(); R.layout = base; delete globalThis.Worker; streamPool(); globalThis.fetch = page.before; page.end(); return r;
   };
   const chunk = `${AT}`.replace(',', '_') + '.', all = await run({}); ok('all of them there: the first view comes, nothing said', all.ready > 0 && !all.why && !all.told.length, `${all.ready}; ${all.why}; ${all.told[0]}`);
   const file = [...all.tries.keys()].find((k) => k.includes('/layout/' + chunk) && !/\.p\w+\.bin/.test(k)), pts = [...all.tries.keys()].find((k) => k.includes('/layout/' + chunk) && /\.p\w+\.bin/.test(k)), near = [...all.tries.keys()].find((k) => k.includes('/squares/n/')), named = (r, f) => r.why.includes(f) && r.ready < 0;
