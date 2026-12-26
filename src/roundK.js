@@ -14,7 +14,7 @@ import { Walker } from './walker.js';
 import { FB, sub } from './frameBudget.js';
 
 const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14, LIVE = 15, AFOOT = 16, RACE = 17, APPROACH = 18; // (round.h Whole)
-const RIG = 0, SEATS = 1, READ = 2, HEARD = 3, TOWN = 4, LAMPS = 5, SCREENS_ = 6, IDS = 0, SEAT_NAMES = 1, WORDS = 2, TRACK = 3, RUNWAY = 4; // (step.h Going: with, text)
+const RIG = 0, SEATS = 1, READ = 2, HEARD = 3, TOWN = 4, LAMPS = 5, SCREENS_ = 6, IDS = 0, SEAT_NAMES = 1, TRACK = 2, RUNWAY = 3; // (step.h Going: with, text)
 const STREAM = 1, WORLD = 2, LEAD = 4, OUTS = 5, BACK = 6, SCREENS = 7; // (step.h SP_*)
 const IN = 15, OUT = 14, SLOW = 1, HIDDEN = 4, VEHICLES = ['plane', 'car', 'rocket', 'walk']; // (round.h In, what of it is the page's; Out; readouts.h RoState; controls.h Vehicle)
 const enc = new TextEncoder(), listed = (L) => `${L.join('\0')}\0`;
@@ -49,7 +49,7 @@ export class RoundK {
     this.with(PLAY, play.p); this.with(FX, fx.p); this.with(SONIC, sonic.live ? sonic.p : 0); this.with(STREET, tr.vehicles.K.S); this.with(MOVERS, tr.movers.p); this.with(NAV_HELI, nv(tr.heli)); this.with(NAV_PLANE, nv(tr.pattern)); this.with(WRECK, world.destruct?.p); this.with(PAD, world.pad?.p); this.with(WEATHER, world.wx.p);
     this.with(EYE, rig.eye(world)); this.with(CREW, this.crew?.p); this.with(SIGHT, this.gvis.sight(world).p); this.with(NAV, nav?.ac ? nav.S.in(world).p : 0); this.with(CALLER, callouts?.S?.in(world).p); const m = M?.S.in(world).p; this.with(RACE, M?.race ? m : 0); this.with(APPROACH, M && !M.race ? m : 0); this.with(LIVE, shown?.p); if (shown) ASK.live = shown.live;
     this.sees(RIG, rig.q); this.sees(SEATS, berthsOf(ac)); this.sees(READ, g.readouts().p); this.sees(HEARD, g.sounds.hears?.S.in(world).p); this.sees(TOWN, world.loc.id === 'nyc' && world.towns?.city?.grid?.p); this.sees(LAMPS, tr.vehicles.signals.p); this.goes();
-    const K = (world.stunts || world.waterParks)?.K, words = K?.words.length || 0; if (words !== (this.words || 0)) { this.words = words; this.text(WORDS, listed(K.words)); } if (this.track !== f.track) { this.track = f.track; this.text(TRACK, JSON.stringify(f.track)); }
+    if (this.track !== f.track) { this.track = f.track; this.text(TRACK, JSON.stringify(f.track)); }
     if (f.onFoot && walker) { walker.put(); tr.vehicles.K.meet = { walker, env }; } world.wxBefore(); const G = this.G, p = cam.position;
     this.look().in.set([performance.now(), +!!env.surfRay, tr.vehicles.K.surf(), +!!(world.night || W.dark > 0.5), +ac.root.visible, (W.rain || 0) * 0.3 + (W.cover || 0) * 0.15, NAV_U.night.value, NAV_U.fogK.value, f.cfgStart === 'pad' ? world.pad.deckY : NaN, +!!f.boatFx, clockOf(world), +!!(world.squares && !world.squares.ready()), p.x, p.y, p.z]);
     G[NUMS.high] = +!!world.towns.tall; G[NUMS.arm] = +!!world.pad?.armClear; G[NUMS.crowdT] = world.crowd?.on ? world.crowd.t : 0; G[NUMS.aspect] = cam.aspect; G[NUMS.fov] = cam.fov; G[NUMS.t] = world.t; G[NUMS.carsT] = tr.vehicles.t; G[NUMS.led] = +!!f.steer; handIn(ac, env);

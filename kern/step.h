@@ -53,7 +53,7 @@ struct Going {
   SP_NUMS(N_)
 #undef N_
   enum { RIG, SEATS, READ, HEARD, TOWN, LAMPS, SCREENS_, ROUND, CANNONS, SEAT_OF, HOW_MANY }; void* with[HOW_MANY]; // (what the page says once, and again when it is another)
-  enum { IDS, SEAT_NAMES, WORDS, TRACK, RUNWAY, TEXTS }; char* text[TEXTS]; // (the parts' ids, the seats' names, the parks' boosts' words: one after another, each ending in a 0; the flight's own facts, as JSON; the runway's name)
+  enum { IDS, SEAT_NAMES, TRACK, RUNWAY, TEXTS }; char* text[TEXTS]; // (the parts' ids, the seats' names: one after another, each ending in a 0; the flight's own facts, as JSON; the runway's name)
   Sortie* S; double *d, id; i32* n; double was; V3 spot; double way; i32 sits; const double* number; i32 nCannon; // (d, n: the vehicle's block (flight.h); was: the view before getting out; number: each part's place in its design)
 
   template <class T> T* its(int k) const { return (T*)with[k]; } Whole& W() const { return *its<Whole>(ROUND); } Perch& rig() const { return *its<Perch>(RIG); } Controls& C() const { return *border::controlsOf(*S->B); }
@@ -111,7 +111,7 @@ struct Going {
   void parks(const Ev& e) {
     char s[120]; Json j; j.start(s, sizeof s); const double* a = e.a; const auto good = [&] { put(2, s); };
     switch ((int)e.kind) {
-      case P_BOOST: put(0, a[0] < 0 || !text[WORDS] ? "BOOST!" : nth(text[WORDS], (int)a[0]), 1200); break;
+      case P_BOOST: { const Play* P = W().its<Play>(Whole::PLAY); put(0, a[0] < 0 || !P || !P->stunts ? "BOOST!" : pkSays(P->stunts, (int)a[0]), 1200); break; } /* (what a pad says: kern/parks.h; the water park's strips say none) */
       case P_AIR: j.raw("BIG AIR! "); Sortie::tenths(j, a[0]); j.raw(" s"); if (a[1] >= 0) { j.raw(" · "); Sortie::tenths(j, a[1]); j.raw(" m up"); } good(); break;
       case P_LOOP: put(0, "LOOP THE LOOP!", 1200); break;
       case P_TRY: tried(a); break;
