@@ -47,7 +47,7 @@ export class PeersK {
     pl.remote.sonic.onBoom = (pos) => {
       const d = this.lastCam ? this.lastCam.distanceTo(pos) : 0;
       if (d > 12000) return;
-      setTimeout(() => { if (this.F) this.ctx.audio.play('sonicboom', Math.max(0.3, 1.5 - d / 6000), pos); }, Math.min(20, d / 340) * 1000);
+      this.ctx.audio.play('sonicboom', Math.max(0.3, 1.5 - d / 6000), pos, Math.min(20, d / 340));
       this.ctx.hud.toast(`${pl.name} broke the sound barrier!`, 'good');
     };
   }

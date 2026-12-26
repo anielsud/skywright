@@ -15,7 +15,7 @@ extern "C" double m_figure(int, double, const double*);
 __attribute__((weak)) double m_figure(int, double, const double*) { return 0; }
 #endif
 enum { A_WALK, A_STRIDE, A_MOVED, A_WEARS }; // (what's asked of a figure: folk.cpp)
-enum { Q_FIXED = Q_PENS + 1, Q_KNOCKED }; enum { S_ROTATE = S_BOOM + 1, S_MOVE, S_STEP }; // (after play.h's: flightK.js EV, playK.js SOUNDS)
+enum { Q_FIXED = Q_ENGINEON + 1, Q_KNOCKED }; enum { S_ROTATE = S_BOOM + 1, S_MOVE, S_STEP }; // (after play.h's: flightK.js EV, playK.js SOUNDS)
 extern "C" { // (game.cpp's, by people.h)
   Met* crHits(Crowd* C, double t, const Body* B, double r, double x, double y, double z); int crHide(Crowd* C, int plot, int i); void crShow(Crowd* C, int plot, int stamp, int i, double h, const double* up);
   void wkStep(Foot* F, double dt, double mx, double mz, int f, const Body* B, Crowd* C, double t); int dlStep(Doll* D, double dt, const Body* B); void dlJoints(const V3* p, const Qt* q, const double* M, double thigh, double shin, V3* J); void dlBones(const Doll* D, const double* M, V3* p, Qt* q);
