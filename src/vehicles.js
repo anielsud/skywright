@@ -13,7 +13,10 @@ import { glowTexture } from './materials.js';
 import { roadLanes, lanesIn, lanesOnly } from './roadLanes.js';
 import { Signals, signalsOf } from './signals.js';
 import { trafficModels, trafficModelsNow } from './trafficModels.js';
-import { gunzipped } from './gunzip.js';
+import { gunzip } from './gunzip.js';
+import { siteBytes } from './packs.js';
+import { stamped } from './stamps.js';
+import { lanesHeader } from './laneBake.js';
 import { StreetK } from './trafficK.js';
 import { WorldK } from './worldK.js';
 import { putIn } from './kernMod.js';
@@ -67,13 +70,14 @@ export class Vehicles {
   get cars() { return (this._cars ||= this.all.slice(0, this.K.nMove)); }
   get parked() { return this.K.parked; }
   // the lanes' heights baked (#603 step 5, laneBake.js: assets/real/<id>/lanes.bin.gz, a place with its measured roads on), wanted at once, or with new roads once an old one that is left comes near
-  // (kern/lanes.h older): in use if they were baked from this World's network and layout; else, and until they come, the surface as before. lanesReady: whether they are
+  // (kern/lanes.h older): in use if they were baked from this World's network and layout; else, and until they come, the surface as before. a file that is missing or isn't this game's is an error. lanesReady: whether they are in use
   async bakedLanes() {
     const w = this.world, lay = w.layout, dir = lay?.dir; if (!dir || !lay.lanesBaked || !w.netKey || globalThis.SKY_BAKED_LANES === false) return false; /* (lanesBaked: the layout's index says the place has them) */
+    const at = dir.replace(/layout\/$/, '') + 'lanes.bin.gz';
     try {
-      const r = await fetch(dir.replace(/layout\/$/, '') + 'lanes.bin.gz'); if (!r.ok) return false; const u8 = new Uint8Array(await gunzipped(r)); if (this.disposed) return false;
-      const on = this.K.baked(u8, w.netKey, lay.layKey); if (on < 0) console.warn('[lanes] baked against another network or layout: the surface sampled as before'); return on > 0;
-    } catch { return false; }
+      const u8 = await gunzip(await siteBytes(at)); if (this.disposed) return false; const H = lanesHeader(u8); stamped(at, w.loc.id, 'lanes', `${H.key} ${H.lay} ${H.code}`);
+      const on = this.K.baked(u8, w.netKey, lay.layKey); if (on < 0) throw new Error(`${at}: of another network or layout than those beside it`); return on > 0;
+    } catch (e) { if (this.disposed) return false; console.error('[lanes]', e.message); lay.broken ||= e.message.includes(at) ? e : new Error(`${at}: ${e.message}`); return false; } /* (the loading screen still up: the load is stopped by it, runK.js; in flight it is only said) */
   }
   model(type) { return this.models[type] || DEFAULT; }
   // the models are in: every level of detail and wheel of every type there is, each a shape with its number, and the soft dark

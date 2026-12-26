@@ -20,7 +20,8 @@ import { cliffFor, cliffJob, cliffLevel, meshCliff } from '../../../../src/layou
 import { ChunksK } from './chunksK.js';
 import { groundGrid, latticeHeights } from '../../../../src/layout/rules.js';
 import { latticeK } from '../../../../src/fieldK.js';
-import { MESH_CODE, meshKey, gHash } from '../../../../src/layout/meshPack.js';
+import { gHash } from '../../../../src/layout/meshPack.js';
+import { wanted } from '../../../../src/stamps.js';
 import { shareable, isShared, canShare } from '../../../../src/ground.js';
 import { Lanes, streamPool, jobStat } from '../../../../src/pool.js';
 import { grant, sub, spent } from '../../../../src/frameBudget.js';
@@ -53,17 +54,16 @@ const DROP_D = 4000;
 // once, so they're meshed while the World is built and set up. Before, each chunk's points were fetched from early(), and the
 // fetch's reply (and the mesh code's check, bakedOk) could only be taken once the page was free again: after the World
 // build and the setup (~7.5 s at 4x CPU), and the worker sat idle all that time. dir (the place's layout/) -> { code, pts }
-const PREMESH = new Map(), CODE = new Map();
+const PREMESH = new Map();
 export async function prefetchMeshes(dir, [x, z], reach = 2600) {
   if (globalThis.SKY_BAKED_MESH === false) return; PREMESH.delete(dir);
   try { // (the code's text once a session; the points each start: a worker is handed them, they're its then)
-    const code = CODE.get(dir) || Promise.all(MESH_CODE.map((f) => fetch(f).then((r) => (r.ok ? r.text() : null)))).catch(() => null); CODE.set(dir, code);
     const ix = await fetch(dir + 'index.json').then((r) => (r.ok ? r.json() : null)); if (!ix?.mk) return;
     const S = ix.size, pts = new Map();
     // (and the chunk files: realworld.js loadReal fetches them only with a place not yet in memory, so a second start in a
     // session had none in hand and meshed nothing while its World was built)
     await Promise.all(indexChunks(ix).filter((c) => Math.hypot((c.ix + 0.5) * S - x, (c.iz + 0.5) * S - z) <= reach).flatMap((c) => [c.pm, c.file]).filter(Boolean).map((f) => fetch(dir + f).then(gunzipped).then((b) => pts.set(f, b)).catch(() => {})));
-    PREMESH.set(dir, { code: await code, pts });
+    PREMESH.set(dir, { pts });
   } catch { /* (fetched by the chunks as before) */ }
 }
 const loader = new THREE.TextureLoader(), texCache = new Map();
@@ -186,15 +186,9 @@ export class Layout {
       .finally(() => { this.waits(c, false); if (!--this.loading || this.sk.waiting) this.pump(); });
   }
   waits(c, on) { if (this.byNum[c.n] === c) this.sk.E.stWait(this.sk.p, c.n, on ? 1 : 0); }
-  // whether the index's meshes are today's: its mk the mesh code's (MESH_CODE, fetched: the game's files are served as they
-  // are) and the ground grid's key (meshPack.js meshKey); once a Layout
-  // the same, now, from the text fetched with the place (prefetchMeshes); null: not fetched
-  bakedNow() { if (this.bakedN !== undefined) return this.bakedN; const t = PREMESH.get(this.dir)?.code; this.bakedN = !t ? null : this.mk != null && !t.includes(null) && meshKey(t, groundGrid(this.w)) === this.mk; return this.bakedN; }
-  bakedOk() {
-    if (this.bakedP == null && this.bakedNow() != null) this.bakedP = Promise.resolve(this.bakedN);
-    return (this.bakedP ??= this.mk == null ? Promise.resolve(false) : Promise.all(MESH_CODE.map((f) => fetch(f).then((r) => (r.ok ? r.text() : null))))
-      .then((t) => { const ok = !t.includes(null) && meshKey(t, groundGrid(this.w)) === this.mk; if (!ok) console.warn('[layout] baked points not today\'s: working them out here (re-bake: tools/bake/all.mjs)'); return ok; }).catch(() => false));
-  }
+  // (which points are this game's is told by src/stamps.js, as the game does: once by the mesh code's text, fetched)
+  bakedNow() { return this.mk != null && this.mk === wanted(this.w.loc.id, 'layout'); }
+  bakedOk() { return { then: (f) => Promise.resolve(f(this.bakedNow())) }; } // (told at once)
   ask(c, lv) { if (this.byNum[c.n] === c && this.sk.E.stAsk(this.sk.p, c.n, lv, performance.now())) this.pump(); } // (when asked: its wait to be sent, pump: pool.js JOBS 'queue')
   // (the order meshes are made in, lowest first: kern/stream.h prio: fine within FINE_D of the camera's track, the nearest first;
   // then coarse for the rest in reach (what's drawn further off); then fine for those (their physics, what stands on them))

@@ -16,7 +16,7 @@ import { cliffFor, cliffLevel } from './cliff.js';
 import { ChunksK } from './chunksK.js';
 import { groundGrid, latticeHeights } from './rules.js';
 import { latticeK } from '../fieldK.js';
-import { MESH_CODE, meshKey } from './meshPack.js';
+import { wanted } from '../stamps.js';
 import { shareable, isShared, canShare } from '../ground.js';
 import { jobStat } from '../pool.js';
 import { budgetAt, sub } from '../frameBudget.js';
@@ -41,23 +41,21 @@ const FINE_D = 900, LOAD_D = 2500, DROP_D = 4000, AHEAD = 4; // metres from the 
 // what the C++ asks for or says (kern/laying.h DL_*), why a fine mesh wasn't made from the bake's points (W_*: flight_perf jobs['layout.fine'].n_*), a frame's stages, the numbers it keeps (lyState)
 const [HAND, FETCH, NEW, NATURAL, PLACE, YIELD, FLYING, POST, LOST, ON, IN, OFF, LEFT, SEND, MOVED, STAT] = Array.from({ length: 16 }, (_, k) => k), W_KEY = 2, W_LOST = 3, W_NONE = 4;
 const WRONG = ['', '', 'made for other mesh code or another ground grid', 'cannot be fetched', 'is not there', 'made for other ground', 'its fine points are not in the index', 'not of the format this game reads'], WHY = ['baked', 'ground'], STAGES = ['fade', 'squares', 'scan', 'show', 'arrive', 'merge'], KEPT = ['t0', 'earlyMs', 'earlyOff', 'earlyRing', 'ring', 'view', 'firstRingMs', 'firstViewMs', 'meshed', 'workMs', 'loadMainMax', 'mainMax', 'long', 'backlog', 'coarseNear', 'coarseNearFrames', 'frames', 'chunks', 'dropped', 'baked', 'meshedLive'];
-// (#409) the start's baked fine points and the mesh code's text, fetched with the place (main.js startFlight, beside
+// (#409) the start's baked fine points, fetched with the place (main.js startFlight, beside
 // realworld.js loadReal's chunk files): the World's early() then gives the start's chunks to the worker with their points at
 // once, so they're meshed while the World is built and set up. Before, each chunk's points were fetched from early(), and the
-// fetch's reply (and the mesh code's check, bakedOk) could only be taken once the page was free again: after the World
-// build and the setup (~7.5 s at 4x CPU), and the worker sat idle all that time. dir (the place's layout/) -> { code, pts }
-const PREMESH = new Map(), CODE = new Map();
-const texts = () => Promise.all(MESH_CODE.map((f) => fetch(f).then((r) => { if (!r.ok) throw new Error(`${f} ${r.status}`); return r.text(); }))); // (the mesh code as it is served: what the bake's key is of)
+// fetch's reply could only be taken once the page was free again: after the World
+// build and the setup (~7.5 s at 4x CPU), and the worker sat idle all that time. dir (the place's layout/) -> { pts }
+const PREMESH = new Map();
 export async function prefetchMeshes(dir, [x, z], reach = 2600) {
   PREMESH.delete(dir);
-  try { // (the code's text once a session; the points each start: a worker is handed them, they're its then)
-    const code = CODE.get(dir) || texts().catch(() => (CODE.delete(dir), null)); CODE.set(dir, code);
+  try { // (each start anew: a worker is handed them, they're its then)
     const ix = await fetch(dir + 'index.json').then((r) => (r.ok ? r.json() : null)); if (!ix?.mk) return;
     const S = ix.size, pts = new Map();
     // (and the chunk files: realworld.js loadReal fetches them only with a place not yet in memory, so a second start in a
     // session had none in hand and meshed nothing while its World was built)
     await Promise.all(indexChunks(ix).filter((c) => Math.hypot((c.ix + 0.5) * S - x, (c.iz + 0.5) * S - z) <= reach).flatMap((c) => [c.pm, c.file]).filter(Boolean).map((f) => fetch(dir + f).then(gunzipped).then((b) => pts.set(f, b)).catch(() => {})));
-    PREMESH.set(dir, { code: await code, pts });
+    PREMESH.set(dir, { pts });
   } catch { /* (fetched by the chunks as before) */ }
 }
 const loader = new THREE.TextureLoader(), texCache = new Map();
@@ -203,16 +201,16 @@ export class Layout {
   hand(n, kind) {
     const e = this.index.get(this.sk.key(n)), P = PREMESH.get(this.dir)?.pts, give = (b) => { const u = b instanceof Uint8Array ? b : new Uint8Array(b); this.E.lyHand(this.p, landed(this.E, u), u.length); return 1; };
     if (kind === 2) return this.pre?.has(e.file) || P?.has(e.file) ? 1 : 0;
-    if (kind === 1) { const b = P?.get(e.pm), ok = this.bakedNow(); if (ok === false) return -1; if (!b || !ok) return 0; P.delete(e.pm); return give(b); } // (fetched with the place, #409)
+    if (kind === 1) { const b = P?.get(e.pm); if (!this.bakedOk) return -1; if (!b) return 0; P.delete(e.pm); return give(b); } // (fetched with the place, #409)
     if (!e.file) { this.byNum[n].yes(); return give(groundBytes(e.ix, e.iz, !!this.w.loc.city)); } // (only ground: worked out, not fetched)
     const b = this.pre?.get(e.file) || P?.get(e.file); if (!b) return 0; this.pre?.delete(e.file); P?.delete(e.file); this.byNum[n].yes(); return give(b);
   }
   fetch(n, kind, uid) {
     const c = this.byNum[n], e = this.index.get(c.k), came = (b, how = 0) => { if (this.p) this.E.lyCame(this.p, n, kind, uid, b ? landed(this.E, b) : 0, b ? b.byteLength : 0, how); };
     const get = (f) => fetch(this.dir + f).then((r) => (r.status === 404 ? came(null, W_NONE) : gunzipped(r).then((b) => { came(b); c.yes(); }))).catch((err) => { console.warn('[layout]', f, err?.message || err); came(null, W_LOST); });
-    if (kind) this.bakedOk().then((ok) => (ok ? get(e.pm) : came(null, W_KEY)), (err) => { console.warn('[layout]', err.message); came(null, W_LOST); }); else get(e.file);
+    get(kind ? e.pm : e.file);
   }
-  // a stored file that can't be used, and why: the load is stopped by it (main.js), till the first view is in; after that it is only said
+  // a stored file that can't be used, and why: the load is stopped by it (runK.js), till the first view is in; after that it is only said
   lose(c, points, why) { const e = this.index.get(c.k), err = new Error(`${this.dir}${(points ? e.pm : e.file) || `index.json (${c.k})`}: ${WRONG[why]}`); console.error('[layout]', err.message); c.no(err); if (this.stats?.firstViewMs == null) this.broken ||= err; }
   // a job to its worker, or with none done here, after what asked for it. (walls: where in its points its retaining walls are, how many numbers)
   send(at, lv, walls, n) {
@@ -236,14 +234,10 @@ export class Layout {
   // one let go of: its physics off
   left(c) { if (c.phys && this.chunkSubs && this.act.has(akey(c.ix, c.iz))) for (const f of this.chunkSubs) f(c, false); this.byNum[c.n] = null; this.active.delete(c.k); this.act.delete(akey(c.ix, c.iz)); this.chunks.delete(c.k); this.on = this.active.size > 0; }
   unload(c) { this.E.lyDrop(this.p, c.n); }
-  // the bake's fine points of a chunk (#475, meshPack.js: the first ~70% of fine meshing, which was ~95% of the workers' time) are fetched beside its file, and only if they're today's
-  // (bakedOk: the mesh code and ground grid as baked; then each chunk's natural ground, kern/laying.h make)
-  // whether the index's meshes are today's: its mk the mesh code's (MESH_CODE, fetched: the game's files are served as they
-  // are) and the ground grid's key (meshPack.js meshKey); once a Layout
-  // the same, now, from the text fetched with the place (prefetchMeshes); null: not fetched
-  bakedNow() { if (this.bakedN !== undefined) return this.bakedN; const t = PREMESH.get(this.dir)?.code; return t ? (this.bakedN = this.ours(t)) : null; }
-  ours(t) { return this.mk != null && meshKey(t, groundGrid(this.w)) === this.mk; }
-  async bakedOk() { const ok = this.bakedNow(); if (ok != null) return ok; const t = await (this.codeP ||= texts().finally(() => { this.codeP = null; })); return this.bakedN ?? (this.bakedN = this.ours(t)); } // (rejected: the code couldn't be had to tell by)
+  // the bake's fine points of a chunk (#475, meshPack.js: the first ~70% of fine meshing, which was ~95% of the workers' time) are fetched beside its file, and only if they're this game's
+  // (bakedOk; then each chunk's natural ground, kern/laying.h make)
+  // whether the index's meshes are those this game was built for (stamps.js: the mesh code and the ground's grid they were made with); a World the bakes make has them or not as it is given
+  get bakedOk() { return this.mk != null && this.mk === wanted(this.w.loc?.id, 'layout'); }
   // the chunks over these boxes ([x0, z0, x1, z1], ...) wanted fine first, in place of the last call's (what a caller waits on: the city's next low tiles, 1 km square, reach ~1.6 km past FINE_D: behind
   // every coarse mesh in reach, a tile's far chunks never came while the worker was busy, and the city built nothing, #475)
   needIn(boxes) { if (!this.p) return; const { E } = this; E.areset(); E.lyNeed(this.p, putIn(E, Float64Array.from(boxes.flat()), E.aalloc), boxes.length); }

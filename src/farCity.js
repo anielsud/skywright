@@ -16,6 +16,7 @@
 // flat-shaded program (far_city_low), no shadows. Here: the file, and the words of it the next mesh is made of.
 import { openWords } from './gunzip.js';
 import { siteBytes } from './packs.js';
+import { stamped } from './stamps.js';
 
 // (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
 // FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area. (kern/horizon.h has RES and C too)
@@ -34,7 +35,7 @@ const fileOf = (loc, squares) => squares?.fits?.far || `assets/real/${loc.id}/fa
 export function farBytes(loc, squares) { if (!loc?.real || !loc.city) return null; const z = squares.then((s) => siteBytes(fileOf(loc, s))); z.catch(() => {}); return z; }
 export async function withFar(D, loc, bytes = null) {
   if (!D?.city || D.farCity) return D; const at = fileOf(loc, D.squares);
-  try { const F = await decodeFarCity(await (bytes || siteBytes(at))), n = D.city.hdr.tiles.reduce((s, t) => s + t[3] + t[4], 0); if (F.hdr.city !== n) throw new Error(`of ${F.hdr.city} buildings, this city has ${n}`); D.farCity = F; } catch (e) { throw new Error(`${at} is missing or was not made for this game: ${e?.message || e}`); }
+  try { const F = await decodeFarCity(await (bytes || siteBytes(at))), n = D.city.hdr.tiles.reduce((s, t) => s + t[3] + t[4], 0); if (F.hdr.city !== n) throw new Error(`of ${F.hdr.city} buildings, this city has ${n}`); stamped(at, loc.id, 'farcity', F.hdr.key); D.farCity = F; } catch (e) { throw new Error(`${at} is missing or was not made for this game: ${e?.message || e}`); }
   return D;
 }
 
