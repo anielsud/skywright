@@ -8,11 +8,13 @@
 import { hashArrays } from '../hash.js';
 import { ownWorker } from './ownWorker.js';
 import { answerOf } from '../node/roadblock.mjs';
+import { putIn, outOf } from '../../../src/kernMod.js';
 
 const parts = (g) => [...g.attrs.map(([k, a, z]) => `${g.key}.${k} ${a.length / z}x${z} ${hashArrays([a])}`), `${g.key}.index ${g.index.length} ${hashArrays([Uint32Array.from(g.index)])}`];
 const all = (r) => [...r.geos, ...r.structs].flatMap(parts);
 
 export async function roadWorkerCheck(T, nTiles = 3, nRoads = 80) {
+  const heights = (Q) => { const { E } = W.kern, n = Q.length / 3; E.areset(); const q = putIn(E, Q, E.aalloc), o = E.aalloc(n * 8) >>> 0; E.roadHeights(q, n, o); return outOf(E, Float64Array, o, n); }; // (the page's own, of a worker's points: x, z, what: kern/roads.h asks)
   const W = T.F.world, U = W.roadGroup?.userData, rw = !!U?.working; if (!T.check('the roads have their worker', rw, rw ? '' : U ? 'none' : 'no road group')) return;
   const ac = T.F.ac.x, d = (t) => Math.hypot(t.x - ac.x, t.z - ac.z), net = W.net, LY = W.layout, shared = !!crossOriginIsolated;
   const tiles = U.tiles.filter((t) => t.roads.length).sort((a, b) => d(a) - d(b)).slice(0, nTiles), out = [], w = ownWorker('road');
@@ -24,7 +26,7 @@ export async function roadWorkerCheck(T, nTiles = 3, nRoads = 80) {
       const page = all(answerOf('tile', U.made(ks, st)));
       if (shared) w.ground(W); // (the ground as the page has it now, as the game's workers are sent it and told of each chunk and square)
       const B = U.packed(ks, st); let r = await w.send({ type: 'tile', id: 1, B }), asked = 0, past = 0;
-      while (r.ask) { const P = r.ask, h = U.jobs.heights(P); for (let k = 0; k < h.length; k++) { asked++; if (Math.max(Math.abs(P[k * 3]), Math.abs(P[k * 3 + 1])) >= W.ground.half) past++; } r = await w.send({ type: 'heights', id: 1, h }); }
+      while (r.ask) { const P = r.ask, h = heights(P); for (let k = 0; k < h.length; k++) { asked++; if (Math.max(Math.abs(P[k * 3]), Math.abs(P[k * 3 + 1])) >= W.ground.half) past++; } r = await w.send({ type: 'heights', id: 1, h }); }
       if (r.err) { T.check('the road worker ran', false, r.err); return; }
       const wk = all(answerOf('tile', r.B)), k = page.findIndex((s, i) => s !== wk[i]);
       T.check(`road tile ${t.key} (${ks.length} roads): the worker's == the page's`, k < 0 && page.length === wk.length, k >= 0 ? `page ${page[k]} / worker ${wk[k]}` : page.length !== wk.length ? `${page.length} vs ${wk.length} parts` : '');

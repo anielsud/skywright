@@ -20,7 +20,7 @@ void StageHost::serve() {
     take(); while (game_stageIn(S)[OUT_ASKED] > 0) {
         const int* q = game_stageWants(S); const std::vector<int> L(q + 1, q + 1 + q[0]);
         for (const int f : L) {
-            const int k = f / nMats; if (k < 3) { if (!material(f, (std::string("materials/") + game_stageName(4, f % nMats) + (k == 1 ? "_sh" : k == 2 ? "_hdr" : "") + ".filamat").c_str())) { game_stageLost(S, f); lost++; } take(); continue; }
+            const int k = f / nMats; if (k < 3) { if (!material(f, (std::string("materials/") + game_stageName(4, f % nMats) + (k == 1 ? "_sh" : k == 2 ? "_hdr" : "") + ".filamat").c_str())) { game_stageLost(S, f); lost++; __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "not in the app: material %s, %d", game_stageName(4, f % nMats), k); } take(); continue; }
             const std::string name = game_stageName(3, f - nMats * 3); if (!name.compare(0, 6, "walls/")) { askWalls(f, name.substr(6)); continue; }
             out++; work([this, f, name] {
                 auto p = std::make_shared<Picture>(); AAsset* a = AAssetManager_open(files, name.c_str(), AASSET_MODE_BUFFER); AImageDecoder* D = nullptr; if (a && AImageDecoder_createFromAAsset(a, &D) == ANDROID_IMAGE_DECODER_SUCCESS) decode(D, *p); if (a) AAsset_close(a);
@@ -45,7 +45,7 @@ bool StageHost::decode(AImageDecoder* D, Picture& p) { // (the decoder is done w
     const AImageDecoderHeaderInfo* h = AImageDecoder_getHeaderInfo(D); p.w = AImageDecoderHeaderInfo_getWidth(h); p.h = AImageDecoderHeaderInfo_getHeight(h); AImageDecoder_setAndroidBitmapFormat(D, ANDROID_BITMAP_FORMAT_RGBA_8888); AImageDecoder_setUnpremultipliedRequired(D, true);
     p.px.resize(size_t(p.w) * 4 * size_t(p.h)); const bool good = AImageDecoder_decodeImage(D, p.px.data(), size_t(p.w) * 4, p.px.size()) == ANDROID_IMAGE_DECODER_SUCCESS; AImageDecoder_delete(D); if (!good) p = {}; return good;
 }
-void StageHost::picture(int f, const Picture& p) { if (p.px.empty()) { game_stageLost(S, f); lost++; } else if (uint8_t* to = game_stageRoom(S, f, p.w, p.h)) { memcpy(to, p.px.data(), p.px.size()); game_stageCame(S, f); pictures++; } serve(); }
+void StageHost::picture(int f, const Picture& p) { if (p.px.empty()) { game_stageLost(S, f); lost++; __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "not in the app: %s", game_stageName(3, f - nMats * 3)); } else if (uint8_t* to = game_stageRoom(S, f, p.w, p.h)) { memcpy(to, p.px.data(), p.px.size()); game_stageCame(S, f); pictures++; } serve(); }
 void StageHost::frame() { for (;;) { Job j; { std::lock_guard<std::mutex> l(lock); if (done.empty()) return; j = std::move(done.front()); done.pop_front(); } j(); } }
 void StageHost::finish() { while (out) { { std::unique_lock<std::mutex> l(lock); told.wait(l, [this] { return !done.empty(); }); } frame(); } }
 

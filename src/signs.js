@@ -8,11 +8,8 @@
 //    one-way arrows on their posts, stop signs at the T junctions; green gantries over the expressways before their
 //    exits (the real route numbers and destinations).
 // One atlas texture (assets/pictures/signs.webp, painted by tools/bake/pictures/signs.js: every face, the street lettering's glyphs, a few flat colours for posts
-// and frames), mipmapped; one material program (MeshStandardMaterial with map + emissiveMap, the airport signs' own:
-// airportKit.js), three materials of it. The signs themselves are made in kern/signs.h, a group per relief cell (its shops,
+// and frames), mipmapped; one program, as the airport's signs (inst_std_low), three looks of it (kern/stood.h). The signs themselves are made in kern/signs.h, a group per relief cell (its shops,
 // billboards) and per 250 m cell near the camera (street signs, gantries). No brands: every name and picture here is invented.
-import * as THREE from 'three';
-
 export const AW = 2048, AH = 3072; // (#600: 2048 tall until the billboards' 28 more designs; 3072 x 2048 RGBA, mipmapped: 32 MB)
 
 // ---------------- the atlas ----------------
@@ -31,19 +28,11 @@ export const R_TS = (i) => [i * 256, 1600, 256, 320]; // 8: y 1600..1920
 export const R_GLYPH = (i) => [(i % 51) * 40, 1920 + Math.floor(i / 51) * 64, 40, 64]; // y 1920..2048
 export const R_STOP = [1536, 832, 128, 128], R_ONEWAY = [[1664, 832, 256, 64], [1664, 896, 256, 64]]; // (one way: arrow right, arrow left)
 export const PATCH = { green: [1536, 960, 32, 32], steel: [1568, 960, 32, 32], dark: [1600, 960, 32, 32], white: [1632, 960, 32, 32], grey: [1664, 960, 32, 32] };
-// Their materials, and their glow by the hour: the signs themselves are the city's (kern/placeSkyline.h), a relief cell's made with it, the street signs near the camera as it goes, drawn by kern/signs.h and
-// kern/things.h (src/gfx/layers/signs.js). Nothing of them is kept on the page
-const GLOW = { medium: 1, high: 1.8, ultra: 2.2 }; // (Times Square's screens at night)
+// The signs themselves are the city's (kern/placeSkyline.h), a relief cell's made with it, the street signs near the camera as it goes, drawn, lit by the hour, by kern/signs.h and kern/stood.h
+// (src/gfx/layers/signs.js). Nothing of them is kept on the page
 export class Signs {
-  // q: the tier's name; p: the city's signs (kern/signs.h Signs), E: the functions that have them
-  constructor(world, q, p, E) {
-    this.w = world; this.on = q in GLOW; this.p = p; this.E = E; if (!this.on) return; this.tsGlow = GLOW[q];
-    const tex = (this.tex = new THREE.Texture()); /* (its picture, signs.webp, goes from the file to the render core: gfx/layers/signs.js) */ tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; // (mipmapped: the lettering blurs into its board's colour far off, no shimmer)
-    // (the runs' materials, kern/signs.h's order: lit at night; the street's and the painted ads, just catching the street light; Times Square's, bright by day too)
-    const mk = (name) => { const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 }); m.name = name; return m; }; this.mats = [mk('signs'), mk('signs.street'), mk('signs.ts')];
-  }
-  // the signs' glow by the hour
-  update() { if (!this.on) return; const k = this.w.lightsK ?? (this.w.night ? 1 : 0), lit = Math.min(1, k / 0.12); [1.1 * lit, 0.3 * lit, 0.5 + this.tsGlow * lit].forEach((v, i) => { this.mats[i].emissiveIntensity = v; }); }
+  // on: a tier that has them; p: the city's signs (kern/signs.h Signs), E: the functions that have them
+  constructor(on, p, E) { this.on = on; this.p = p; this.E = E; }
   // how many of each have been made (kern/signs.h ST_*)
   get stats() { const { E } = this, n = new Int32Array(E.memory.buffer, E.snMade(this.p) >>> 0, 10); return Object.fromEntries(['shop', 'neon', 'blade', 'bb', 'wall', 'paint', 'ts', 'post', 'stop', 'gantry'].map((k, i) => [k, n[i]])); }
   free() { this.p = 0; this.on = false; } // (they went with their city)

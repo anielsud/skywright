@@ -7,60 +7,41 @@
 #pragma once
 #include "geom.h"
 #include "json.h"
-#include "meshopt.h"
+#include "glb.h"
 #include "cars.h"
 namespace game {
 namespace motors {
 using Json = ::Json;
 enum { LODS = 4, WHEELS_ = 8, PARTS_ = LODS + WHEELS_ }; // (as the street numbers a type's shapes: traffic.h Model)
-struct List { i32 view, at, n, type, wide; }; struct View { u32 at, bytes, stride, n, from; bool packed, corners; }; struct Mesh { i32 a[4]; }; // (a mesh's lists: its places, normals, places in the picture, corners)
+using glb::Open;
 struct Part { i32 mesh; double size, at[3], reach; }; // (mesh -1: there is none; the last level's: the far file's, where in it)
 struct Type { bool on, back; double L, W, head[6], tail[6]; i32 wheels; double wheel[WHEELS_][4]; Part part[PARTS_]; i32 fv, fi; u32 far; };
-struct Motors { u8 *file, *far; u32 bytes, bin; Type type[cars::TYPES]; Row<List> list; Row<View> view; Row<Mesh> mesh; };
+struct Motors : glb::Glb { u8* far; Type type[cars::TYPES]; };
 static int typeOf(Json::Str s) { const char* p = cars::NAMES_; for (int k = 0; *p; k++) { u32 n = 0; while (p[n] && p[n] != ' ') n++; if (n == s.n) { u32 i = 0; while (i < n && (u8)p[i] == s.p[i]) i++; if (i == n) return k; } p += n; if (*p) p++; } return -1; }
-static int nums(Json& J, double* o, int most) { int n = 0; J.arr([&] { const double v = J.num(); if (n < most) o[n] = v; n++; }); return n; }
+using glb::nums;
 // the vehicles.glb's own table of what is in it
 static bool contents(Motors& M, const u8* text, u32 n) {
-  Json J(text, n); double rev = 1; struct Node { Json::Str name; double s[3], t[3]; i32 mesh; }; Vec<Node> nodes;
+  Json J(text, n); double rev = 1; Vec<glb::Node> nodes;
   const auto measures = [&] { J.obj([&](Json::Str id) { const int k = typeOf(id); if (k < 0) { J.skip(); return; } Type& T = M.type[k]; T.on = true; const auto two = [&](double* o) { int i = 0; J.arr([&] { double p[3] = {0, 0, 0}; nums(J, p, 3); if (i < 2) memcpy(o + i * 3, p, 24); i++; }); };
     J.obj([&](Json::Str q) { if (q.is("L")) T.L = J.num(); else if (q.is("W")) T.W = J.num(); else if (q.is("head")) two(T.head); else if (q.is("tail")) two(T.tail); else if (q.is("wheels")) J.arr([&] { double p[4] = {0, 0, 0, 0}; nums(J, p, 4); if (T.wheels < WHEELS_) memcpy(T.wheel[T.wheels++], p, 32); }); else J.skip(); }); }); };
   J.obj([&](Json::Str k) {
-    if (k.is("accessors")) J.arr([&] { List a = {-1, 0, 0, 0, 1}; J.obj([&](Json::Str q) { if (q.is("bufferView")) a.view = (i32)J.num(); else if (q.is("byteOffset")) a.at = (i32)J.num(); else if (q.is("count")) a.n = (i32)J.num(); else if (q.is("componentType")) a.type = (i32)J.num(); else if (q.is("type")) { const Json::Str s = J.str(); a.wide = s.is("VEC3") ? 3 : s.is("VEC2") ? 2 : 1; } else J.skip(); }); M.list.push(a); });
-    else if (k.is("bufferViews")) J.arr([&] { View v = {}; J.obj([&](Json::Str q) { if (q.is("byteOffset")) v.from = (u32)J.num(); else if (q.is("extensions")) J.obj([&](Json::Str x) { if (!x.is("EXT_meshopt_compression")) { J.skip(); return; } v.packed = true; J.obj([&](Json::Str e) { if (e.is("byteOffset")) v.at = (u32)J.num(); else if (e.is("byteLength")) v.bytes = (u32)J.num(); else if (e.is("byteStride")) v.stride = (u32)J.num(); else if (e.is("count")) v.n = (u32)J.num(); else if (e.is("mode")) v.corners = J.str().is("TRIANGLES"); else J.skip(); }); }); else J.skip(); }); M.view.push(v); });
-    else if (k.is("meshes")) J.arr([&] { Mesh m = {{-1, -1, -1, -1}}; J.obj([&](Json::Str q) { if (!q.is("primitives")) { J.skip(); return; } J.arr([&] { J.obj([&](Json::Str p) { if (p.is("indices")) m.a[3] = (i32)J.num(); else if (p.is("attributes")) J.obj([&](Json::Str a) { const i32 v = (i32)J.num(); if (a.is("POSITION")) m.a[0] = v; else if (a.is("NORMAL")) m.a[1] = v; else if (a.is("TEXCOORD_0")) m.a[2] = v; }); else J.skip(); }); }); }); M.mesh.push(m); });
-    else if (k.is("nodes")) J.arr([&] { Node d = {{0, 0}, {1, 1, 1}, {0, 0, 0}, -1}; J.obj([&](Json::Str q) { if (q.is("name")) d.name = J.str(); else if (q.is("mesh")) d.mesh = (i32)J.num(); else if (q.is("scale")) nums(J, d.s, 3); else if (q.is("translation")) nums(J, d.t, 3); else J.skip(); }); nodes.push(d); });
-    else if (k.is("scenes")) J.arr([&] { J.obj([&](Json::Str q) { if (!q.is("extras")) { J.skip(); return; } J.obj([&](Json::Str e) { if (e.is("vehicles")) measures(); else if (e.is("rev")) rev = J.num(); else J.skip(); }); }); });
+    if (M.table(J, k, nodes)) return;
+    if (k.is("scenes")) J.arr([&] { J.obj([&](Json::Str q) { if (!q.is("extras")) { J.skip(); return; } J.obj([&](Json::Str e) { if (e.is("vehicles")) measures(); else if (e.is("rev")) rev = J.num(); else J.skip(); }); }); });
     else J.skip();
   });
   if (!J.done()) return false;
   for (int i = 0; i < nodes.n; i++) { // (a node's name: the vehicle's, then lod0.. or wheel0..)
-    const Node& d = nodes[i]; u32 e = 0; while (e < d.name.n && d.name.p[e] != '_') e++; if (e + 1 >= d.name.n || d.mesh < 0) continue; const int t = typeOf({d.name.p, e}), no = d.name.p[d.name.n - 1] - '0'; if (t < 0) continue;
+    const glb::Node& d = nodes[i]; u32 e = 0; while (e < d.name.n && d.name.p[e] != '_') e++; if (e + 1 >= d.name.n || d.mesh < 0) continue; const int t = typeOf({d.name.p, e}), no = d.name.p[d.name.n - 1] - '0'; if (t < 0) continue;
     const bool wheel = d.name.p[e + 1] == 'w'; if (no < 0 || no >= (wheel ? (int)WHEELS_ : LODS - 1)) return false; Part& p = M.type[t].part[wheel ? LODS + no : no]; p.mesh = d.mesh; p.size = d.s[0]; memcpy(p.at, d.t, 24);
   }
   if (rev == 1) { Type& T = M.type[cars::taxi]; T.back = true; const auto turn = [](double* p) { p[0] = -p[0]; p[2] = -p[2]; }; double h[6]; memcpy(h, T.head, 48); memcpy(T.head, T.tail, 48); memcpy(T.tail, h, 48); for (int k = 0; k < 2; k++) { turn(T.head + k * 3); turn(T.tail + k * 3); } for (int k = 0; k < T.wheels; k++) turn(T.wheel[k]); }
   return true;
 }
-// a list of the file's, unpacked, a number a float. The corners' are all in one view, unpacked once (all)
-struct Open {
-  const Motors& M; const u32* all = 0; i32 allOf = -1; bool bad = false; Open(const Motors& m) : M(m) {}
-  const u8* view(i32 k) {
-    if (k < 0 || k >= M.view.n) { bad = true; return 0; } const View& v = M.view.p[k]; if (!v.packed || v.corners || (u64)M.bin + v.at + v.bytes > M.bytes) { bad = true; return 0; }
-    u8* o = anew<u8>(v.n * v.stride + 16); if (!mopt::vertices(o, v.n, v.stride, M.file + M.bin + v.at, v.bytes)) bad = true; return o;
-  }
-  float* floats(i32 k, int wide) {
-    if (k < 0 || k >= M.list.n) { bad = true; return 0; } const List& a = M.list.p[k]; const u8* p = view(a.view); if (!p || a.wide != wide) { bad = true; return 0; } const View& v = M.view.p[a.view]; const u32 one = a.type == 5120 ? 1 : 2; if ((u32)a.at + (a.n ? (a.n - 1) * v.stride + one * wide : 0) > v.n * v.stride) { bad = true; return 0; } float* o = anew<float>(a.n * wide + 1);
-    for (int i = 0; i < a.n; i++) for (int c = 0; c < wide; c++) { const u8* q = p + a.at + i * v.stride; const double x = a.type == 5120 ? ((const i8*)q)[c] / 127.0 : a.type == 5122 ? ((const i16*)q)[c] / 32767.0 : ((const u16*)q)[c] / 65535.0; o[i * wide + c] = (float)(x < -1 ? -1 : x); } return o;
-  }
-  const u32* corners(i32 k, int& n) {
-    if (k < 0 || k >= M.list.n) { bad = true; return 0; } const List& a = M.list.p[k]; if (a.view < 0 || a.view >= M.view.n) { bad = true; return 0; } const View& v = M.view.p[a.view]; if (allOf != a.view) { if (!v.packed || !v.corners || (u64)M.bin + v.at + v.bytes > M.bytes) { bad = true; return 0; } u32* o = anew<u32>(v.n + 1); if (!mopt::indices(o, v.n, 0xffffffffu, M.file + M.bin + v.at, v.bytes)) bad = true; all = o; allOf = a.view; }
-    n = a.n; if ((u32)a.at / v.stride + a.n > v.n) { bad = true; return 0; } return all + (u32)a.at / v.stride;
-  }
-};
 struct Body { int nv, ni; const float *pos, *nor, *uv; const u32* ix; };
 static const geom::Mat4 ABOUT = {{-1, 0, -1.2246467991473532e-16, 0, 0, 1, 0, 0, 1.2246467991473532e-16, 0, -1, 0, 0, 0, 0, 1}}; // (half a turn, as three has it)
 // a type's shape, in the vehicle's frame; false: it has none, or (O.bad) the file is broken
 static bool body(Open& O, int type, int part, Body& b) {
-  const Motors& M = O.M; const Type& T = M.type[type]; float *P, *N;
+  const Motors& M = (const Motors&)O.M; const Type& T = M.type[type]; float *P, *N;
   if (part == LODS - 1) {
     if (!T.fv) return false; const u8* f = M.far + T.far; const i16* p = (const i16*)f; const i8* n = (const i8*)(f + ((T.fv * 6 + 3) & ~3)); const u16* u = (const u16*)((const u8*)n + T.fv * 4); const u16* x = u + T.fv * 2; b.nv = T.fv; b.ni = T.fi; P = anew<float>(T.fv * 3); N = anew<float>(T.fv * 3); float* U = anew<float>(T.fv * 2); u32* I = anew<u32>(T.fi + 1);
     for (int i = 0; i < T.fv; i++) { for (int c = 0; c < 3; c++) { P[i * 3 + c] = (float)(p[i * 3 + c] / 1000.0); N[i * 3 + c] = (float)(n[i * 4 + c] / 127.0); } for (int c = 0; c < 2; c++) U[i * 2 + c] = (float)(u[i * 2 + c] / 65535.0); } for (int i = 0; i < T.fi; i++) I[i] = x[i]; b.uv = U; b.ix = I;
