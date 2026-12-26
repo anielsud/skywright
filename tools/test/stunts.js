@@ -398,7 +398,7 @@ export async function runCase(c, { presets }) {
   if (c.loc === 'nyc') out.push({ name: 'nyc: site: dry, flat and clear', ok: true, skip: true, why: 'needs the imagery (tree canopy): checked in the browser (stunts.py)' });
   else { const s = siteCheck(S); add('site: dry, flat and clear', s.ok, s.why); }
   add('no stunt site warnings', !w.warns.some((m) => m.includes('[stunts]')), w.warns.filter((m) => m.includes('[stunts]')).join('; '));
-  add('park built', W.stunts.park && st.collTris > 0, `${st.draws} draw calls, ${st.tris} triangles, ${st.collTris} collision triangles (World built in ${w.ms} ms)`);
+  add('park built', W.stunts.park && st.collTris > 0, `${st.collTris} collision triangles (World built in ${w.ms} ms)`);
   for (const car of CARS) {
     const p = startAt(S, car, 'park');
     add(`${car} starts at the start arch, facing the first kicker`, p && p.car && p.d < 3 && p.fx > 0.95 && p.hit === 0, p ? `${p.d.toFixed(1)} m from the arch, heading ${p.fx.toFixed(2)}${p.bike ? ' (bike)' : ''}, ${p.hit} parts in something` : 'no park start');
