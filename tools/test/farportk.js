@@ -7,7 +7,7 @@ import { GeoStream } from '../../src/geostream.js';
 import { TerrainTiles } from '../../src/tiles.js';
 import { MapTiles } from '../../src/maptiles.js';
 import { latticeK, fieldOf, hereGone } from '../../src/fieldK.js';
-import { cablesOf, lakesOf, riverOf } from './ref/place/laid.js';
+import { cablesOf, lakesOf, riverOf } from './node/laid.mjs';
 import { Place } from '../../src/place.js';
 import { STEP, stepping, stepTick } from '../../src/stepClock.js';
 import { putIn } from '../../src/kernMod.js';
