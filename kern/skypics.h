@@ -50,4 +50,8 @@ static void ripples(u8* out) {
   }
   for (int i = 0; i < s * s; i++, out += 4) { const double a = -X[i] * 0.05, b = -Y[i] * 0.05, l = 1 / __builtin_sqrt(a * a + b * b + 1); out[0] = (u8)__builtin_rint((a * l * 0.5 + 0.5) * 255); out[1] = (u8)__builtin_rint((b * l * 0.5 + 0.5) * 255); out[2] = (u8)__builtin_rint((l * 0.5 + 0.5) * 255); out[3] = 255; }
 }
+// the shadow a car touches the ground with: a soft rounded rectangle, how solid it is, darkest under the middle (its core about the car's footprint: the patch is 1.8 x its width, 1.3 x its length)
+static void blob(u8* out, int w, int h) {
+  for (int y = 0; y < h; y++) for (int x = 0; x < w; x++, out += 4) { const double u = ab((x + 0.5) / w * 2 - 1), v = ab((y + 0.5) / h * 2 - 1), a = hi(0, u - 0.5) / 0.5, b = hi(0, v - 0.72) / 0.28; out[0] = out[1] = out[2] = 255; out[3] = (u8)jround(fpow(hi(0, 1 - __builtin_sqrt(a * a + b * b)), 0.9) * 255); }
+}
 }

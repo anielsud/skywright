@@ -24,14 +24,15 @@
 #include "skypics.h"
 #include "facade.h"
 namespace game {
-namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, walls_low, walls_medium, walls_high, walls_ultra, ripples, COUNT }; }
+namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, walls_low, walls_medium, walls_high, walls_ultra, ripples, cars, cars_half, cars_data, cars_data_half, blob, COUNT }; }
 // a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; layers: an array of so many, one under the other in the file, then one more whose red is how solid each texel of them is (none there: no picture at all); how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
 struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; u8 layers; };
 static const Pic PICT[pic::COUNT] = {
   {"moon/moon_256.jpg", SRGBA8, 0, 1, 0, MIPS | aniso(2)}, {"earth/earth_day.jpg", SRGBA8, 1, 1, 3, MIPS | 1 << 4}, {"earth/earth_lights.jpg", RGBA8, 1, 1, 3, MIPS | 1 << 4}, {0, RGBA8, 0, 0, 0, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS}, // (no file: painted, skypics.h)
   {"pictures/puff.webp", SRGBA8, 0, 0, 0, MIPS}, {"pictures/glow.webp", RGBA8, 0, 0, 0, MIPS}, {"pictures/jet-ladder.webp", R8, 1, 0, 0, MIPS}, {"pictures/jet-tape.webp", R8, 1, 0, 0, MIPS},
   {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}, {"pictures/signs.webp", SRGBA8, 1, 0, 3, MIPS},
-  {"walls/low", SRGBA8, 1}, {"walls/medium", SRGBA8, 1}, {"walls/high", SRGBA8, 1}, {"walls/ultra", SRGBA8, 1}, {0, RGBA8, 0, 0, 1, MIPS | REPEAT}}; // (walls: a set each, facade.h; the river's ripples: painted)
+  {"walls/low", SRGBA8, 1}, {"walls/medium", SRGBA8, 1}, {"walls/high", SRGBA8, 1}, {"walls/ultra", SRGBA8, 1}, {0, RGBA8, 0, 0, 1, MIPS | REPEAT}, // (walls: a set each, facade.h; the river's ripples: painted)
+  {"assets/traffic/atlas.webp", SRGBA8, 0, 0, 2, MIPS}, {"assets/traffic/atlas_half.webp", SRGBA8, 0, 0, 2, MIPS}, {"assets/traffic/data.webp", RGBA8, 0, 0, 2, MIPS}, {"assets/traffic/data_half.webp", RGBA8, 0, 0, 2, MIPS}, {0, RGBA8, 0, 0, 0, MIPS}}; // (the street's vehicles, half as big below High: tools/traffic/halves.py; the shadow under each: painted)
 // (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)
 enum { R_MAT = 0x0120, R_MAT_PARAM, R_MAT_DROP = 0x0123, R_MAT_WARM, R_SHADOWS = 0x0250, R_POST };
 enum { SHADOW_TWIN = mat::COUNT, GLOW_TWIN = mat::COUNT * 2, PICTURES = mat::COUNT * 3, FILES = PICTURES + pic::COUNT }; // (a file's number: a material's, + which twin; a picture's after them)
@@ -91,7 +92,7 @@ struct Stage : Kit {
   void bare(int f) { for (u32& t : wall[wallsOf(f)].pic) { if (t) drop(TEX, t); t = 0; } }
   void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES && wallsOf(f) < 0) { q.state = LOST; q.id = PICT[f - PICTURES].layers ? 0 : clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
   u32 clear(int format) { if (format != R8) format = RGBA8; const u32 t = texture(1, 1, format); texels(t, 1, 1, azero<u8>(4), format == R8 ? 1 : 4); return t; }
-  void paint(int f) { Kept& q = k[f]; const int s = f - PICTURES == pic::ripples ? 128 : 256; u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else if (f - PICTURES == pic::ripples) skypics::ripples(o); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
+  void paint(int f) { Kept& q = k[f]; const int s = f - PICTURES == pic::ripples ? 128 : 256; if (f - PICTURES == pic::blob) { const int w = 64, h = 128; u8* o = anew<u8>(w * h * 4); skypics::blob(o, w, h); q.id = texture(w, h, RGBA8, levelsOf(w, h)); texels(q.id, w, h, o, (u32)(w * h * 4)); mips(q.id); q.state = HERE; return; } u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else if (f - PICTURES == pic::ripples) skypics::ripples(o); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
   // a picture as a layer binds it
   u32 pic(int p) const { return k[PICTURES + p].id; }
   bool has(int p) const { return k[PICTURES + p].state == HERE; }

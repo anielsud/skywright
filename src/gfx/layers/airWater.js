@@ -7,7 +7,9 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import * as THREE from 'three';
 import { kitFor } from './groundKit.js';
-import { ThingsK, matsOf, reachOf, inFlight, STD, MASK, BLEND, BLD, BIRDS as FLY, BOATS as SAIL, RIG } from '../../thingsK.js';
+import { ThingsK, matsOf, reachOf, inFlight, STD, MASK, BLEND, BLD, BOATS as SAIL, RIG } from '../../thingsK.js';
+import { drawn } from '../stageK.js';
+import { onSoil } from '../../soilK.js';
 import { HELI as SHUTTLE, PLANE, NEAR, FAR } from '../../moversK.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
@@ -19,17 +21,19 @@ export const OUTPUTS = {
 };
 
 export const BIRDS = 'traffic.birds', BOATS = 'traffic.boats', PATTERN = 'traffic.pattern', HELI = 'traffic.heli', ERR = 0.02; // (ERR, m: the second level's, drawn while that is under half a pixel)
+const hidden = (W, T) => W.high && (W.highHideExtra || []).includes(T.group); // (from high up none of it is drawn: World.highHide)
 // a layer of them: of(T): what it is of (trafficK.js, moversK.js), made(N, T): its things
 const layer = (id, what, which, of, made, paints = () => []) => registerLayer({
   id, views: ['flight'], order: ORDER.world, bits: BITS.world,
   async create(ctx) { if (!ctx.flight?.traffic) throw new Error('no traffic'); ctx.kit = kitFor(ctx).acquire(); ctx.M = await matsOf(ctx, OUTPUTS[id]); },
   update(ctx, { camera }) {
     const { traffic: T, world: W } = ctx.flight, [K, at] = (T && of(T)) || [], N = inFlight(ctx, W, K, at, () => { const N = new ThingsK(ctx, K.E, what, ctx.M, { which, world: K.W }); N.paint(paints(T)); N.make(() => made(N, T)); return N; });
-    N?.frame(ctx.on && !(W.high && (W.highHideExtra || []).includes(T.group)), camera, { of: at }); /* (from high up none of it is drawn: World.highHide) */
+    N?.frame(ctx.on && !hidden(W, T), camera, { of: at });
   },
   dispose(ctx) { ctx.T?.end(); ctx.kit?.release(); },
 });
-layer(BIRDS, FLY, 0, (T) => [T.vehicles.K, T.vehicles.K.S], (N, { birds: { geometry: g, material } }) => N.many(g, STD, material, reachOf(g, 1.5)));
+drawn(BIRDS, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx) => !!ctx.flight.traffic, from: (ctx) => { const T = ctx.flight.traffic, K = T?.vehicles.K; return K?.S ? { E: K.E, p: K.S } : null; }, a: (ctx) => [ctx.from.p, ctx.flight.traffic.flocks[0].seagull ? 1 : 0],
+  feed(ctx, v) { v[4] = ctx.from.p; }, on: (ctx) => ctx.on && !hidden(ctx.world, ctx.flight.traffic) }) });
 // all the boats one drawing, a row of the table each
 layer(BOATS, SAIL, 0, (T) => T.boats && [T.movers, T.movers.p], (N, T) => {
   const B = T.boats, S = B.sail, M = T.movers.places(); N.rows(M); N.vehicle(B.geometry, B.material, B.parts, M, { err: ERR }); N.many(S.geometry, STD, S.material, reachOf(S.geometry, 1.5));

@@ -88,12 +88,9 @@ export class Traffic {
   }
   // ---------- birds ----------
   // (flocks that wander, each bird steering for its flock's middle: kern/traffic.h fly, in the traffic's module; what they look
-  // like, and where they start, is here)
+  // like: kern/roam.h; where they start is here)
   buildBirds() {
-    const g = new THREE.BufferGeometry(), W = this.world, gull = W.loc.id === 'islands';
-    const v = [0, 0, -0.25, 0, 0, 0.3, -1.1, 1, 0.1, 0, 0, -0.25, 1.1, 1, 0.1, 0, 0, 0.3, 0, 0, -0.35, 0, 0.05, 0.35, 0, -0.1, 0.4];
-    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals();
-    this.birds = { geometry: g, material: new THREE.MeshStandardMaterial({ color: gull ? 0xe8e8e8 : 0x2a2a2a, side: THREE.DoubleSide, roughness: 1 }) };
+    const W = this.world, gull = W.loc.id === 'islands';
     const flocks = []; this.flocks = [];
     for (let k = 0; k < 7; k++) {
       const x = (this.r() - 0.5) * 7000, z = (this.r() - 0.5) * 7000, y = Math.max(W.heightAt(x, z), W.waterLevel) + 60 + this.r() * 220, f = { x, y, z, heading: this.r() * 6.28, t: this.r() * 100, gull, birds: [] };
@@ -163,5 +160,5 @@ export class Traffic {
   ready() { this.vehicles.K.ready(); this.movers.here(); }
   moved(O) { this.movers.put(O.subarray(2, 5), O[5], O.subarray(6, 9)); this.heli?.nav.told(O[9]); this.pattern?.nav.told(O[10]); this.did = O[1] !== 0; }
   stream(dt, fx, cam) { this.vehicles.drove(dt, cam, this.did); this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
-  dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.movers.end(); this.birds.geometry.dispose(); this.birds.material.dispose(); }
+  dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.movers.end(); }
 }

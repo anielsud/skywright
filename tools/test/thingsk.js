@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { Traffic, parkedStatic } from '../../src/traffic.js';
 import { trafficModels } from '../../src/trafficModels.js';
+import { dressed } from './ref/living/street.js';
 import { Stage } from '../../src/place.js';
 import { BLD_U, DMG, FAC_UTEX } from '../../src/buildings.js';
 import { ALS } from '../../src/airportKit.js';
@@ -18,13 +19,13 @@ import { roadLanes } from '../../src/roadLanes.js';
 import { signalsOf } from '../../src/signals.js';
 for (const f of ['airport', 'airportArea', 'traffic', 'airWater']) { await import(`../../src/gfx/layers/${f}.js`); await import(`./ref/airlayers/${f}.js`); }
 export const nodeSuite = { files: ['kern/things.h', 'kern/airfield.h', 'kern/movers.h', 'kern/traffic.h', 'kern/pen.h', 'kern/game.cpp', 'kern/build/coat.h', 'kern/build/coats.h', 'kern/vehicle.cpp', 'kern/simplify.cpp', 'src/thingsK.js', 'src/moversK.js', 'src/trafficK.js', 'src/worldK.js', 'src/paints.js', 'src/gfx/pen.js', 'src/gfx/layers/airport.js', 'src/gfx/layers/airportArea.js', 'src/gfx/layers/traffic.js', 'src/gfx/layers/airWater.js', 'src/gfx/layers/threeKit.js', 'tools/test/ref/airlayers/vehicle.js', 'src/gfx/layers/vehicleShow.js', 'tools/test/ref/airlayers/*.js', 'tools/test/ref/airfield.js', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/tapecore.js', 'tools/test/thingsk.js'], headless: true };
-export const cases = () => [{ id: 'airport', place: 'islands', cost: 4 }, { id: 'about', place: 'islands', cost: 5 }, { id: 'about', place: 'nyc', cost: 9 }, { id: 'lives', place: 'islands', cost: 3 }].map((c) => ({ ...c, what: c.id, id: `${c.id} ${c.place}`, world: c.place }));
+export const cases = () => [{ id: 'airport', place: 'islands', cost: 4 }, { id: 'about', place: 'islands', cost: 5 }, { id: 'about', place: 'nyc', cost: 9 }, { id: 'lives', place: 'islands', cost: 3 }, { id: 'tiers', place: 'nyc', cost: 5 }].map((c) => ({ ...c, what: c.id, id: `${c.id} ${c.place}`, world: c.place }));
 
 const FIELD = ['airport.ground', 'airport.lights', 'world.papi', 'world.rabbit', 'world.airportLOD', 'world.radar', 'world.beacon', 'world.sock', 'world.airfield.signs', 'airport.nameBoard', 'airport.fence'], ABOUT = ['traffic.cars', 'traffic.signals', 'traffic.birds', 'traffic.boats', 'traffic.pattern', 'traffic.heli'];
 
 // ---- both, over one World
 let R, clock = 0; const jig = (k = 1) => (R() - 0.5) * k, pick = (L) => L[Math.floor(R() * L.length)], flight = (W, T = null) => ({ world: W, traffic: T });
-const traffic = async (W, presets) => { const T = new Traffic(new Stage(), W, presets); for (let i = 0; i < 80 && !T.vehicles.shapes; i++) await new Promise((r) => setTimeout(r, 25)); if (!T.vehicles.shapes) throw new Error('no car models'); return T; };
+const traffic = async (W, presets) => { const T = new Traffic(new Stage(), W, presets); if (!T.vehicles.K.drawn) throw new Error('no car models'); return dressed(T, W.qBase === 'high'); };
 const step = (T, dt) => { T.vehicles.update(dt, cam.position); T.vehicles.K.fly(dt, cam.position); T.movers.step(dt, cam.position); T.heli?.nav.update(dt, { land: T.movers.land }); T.pattern?.nav.update(dt, { land: 1 }); };
 
 export async function runCase(c, { presets }) {
@@ -58,7 +59,7 @@ const CASES = {
   },
   // the street, the lights, the birds, the boats, the plane and the helicopter, for a while, from by each and from far off
   async about({ W, ok, add, presets, c }) {
-    const T = await traffic(W, presets), lit = T.vehicles.signals?.n > 3 && signalsOf(roadLanes(W.net)).p, /* (the signals' places, 4 each: the fourth is looked at) */ F = flight(W, T), B = await both(ABOUT, F, { caster: true }), seen = new Map(), v = new THREE.Vector3(); let bad = '', idle = 0, frames = 0, sets = 0, thin = 0; const S = T.vehicles.signals, high = W.high, extra = W.highHideExtra; W.highHideExtra = [T.group, T.vehicles.group]; const mats = [T.vehicles.lamps, ...(S?.parts || []).map((p) => p.material)], back = kept(mats, [T.vehicles.group]);
+    const T = await traffic(W, presets), lit = T.vehicles.signals?.n > 3 && signalsOf(roadLanes(W.net)).p, /* (the signals' places, 4 each: the fourth is looked at) */ F = flight(W, T), B = await both(ABOUT, F, { caster: true }), seen = new Map(), v = new THREE.Vector3(); let bad = '', idle = 0, frames = 0, sets = 0, thin = 0; const S = T.vehicles.signals, high = W.high, extra = W.highHideExtra; W.highHideExtra = [T.group, T.vehicles.group]; const mats = [], back = kept(mats, [T.vehicles.group]);
     const car = () => { const L = T.vehicles.cars; return L.find((q) => q.path) || L[0]; }, by = (p, d, h = 0.4) => look(p.x + d, p.y + d * h, p.z + d * 0.7, p.x, p.y, p.z);
     const views = [(k) => { const q = car(); by(v.set(q.px, q.py || W.heightAt(q.px, q.pz), q.pz), 12 + k * 3); }, (k) => by(T.movers.at[1], 8 + k * k * 0.6), (k) => by(T.movers.at[0], 8 + k * k * 0.6), (k) => { if (T.boats) { const M = T.movers.places(); by(v.fromArray(M, 12), 10 + k * k * 0.12); } }, (k) => { T.flocks[0].left; by(T.flocks[0].c, 20 + k * 5); }, (k) => { if (lit) look(lit[12] + 20 + k, 40, lit[14] + 30, lit[12], 5, lit[14]); else look(0, 900, 0, 1, 0, 1); }];
     try {
@@ -72,12 +73,20 @@ const CASES = {
     add('every frame, drawn as it was', bad, `${frames} frames, ${sets} of one shape at most; ${[...seen].map(([k, n]) => `${k} ${n}`).join(', ')}`); ok('all of it was seen', ['inst_std_low_mask', 'inst_std_low_blend', 'inst_std_low', 'vehicle_low_a', 'vehicle_lean_grime', 'vehicle_lean_glass', 'vehicle_lamp_low', 'building_low_ddn'].every((k) => seen.has(k)) && thin > 20 && (c.place !== 'nyc' || (S.K && sets > 8)), `${[...seen.keys()]}, ${thin} thinned`);
     ok('nothing changed, nothing sent', idle === 0, `${idle} idle: ${[...noisy]}`); B.end(); T.dispose(); add('nothing refused, nothing left', await gone(B.N));
   },
+  // the same at every quality of picture: near, by night, further off
+  async tiers({ W, add, ok, presets }) {
+    for (const tier of ['medium', 'high', 'ultra', 'low']) {
+      const w2 = Object.create(W, { qName: { value: tier }, qBase: { value: tier === 'ultra' ? 'high' : tier } }), T = await traffic(w2, presets), F = flight(w2, T), B = await both(ABOUT, F, { caster: tier === 'high' || tier === 'ultra' }), seen = new Set(), lit = signalsOf(roadLanes(W.net)).p; let bad = '';
+      for (let i = 0; i < 40; i++) { step(T, 1 / 30); clock += 33; const q = T.vehicles.cars.find((q) => q.path), v = T.movers.at[i % 2]; if (i < 12) look(q.px + 14 + i, q.py + 6, q.pz + 9, q.px, q.py, q.pz); else if (i < 24) look(lit[12] + 20 + i, 40, lit[14] + 30, lit[12], 5, lit[14]); else look(v.x + 9 + i * 4, v.y + 3, v.z + 9, v.x, v.y, v.z); B.frame(cam); const w = B.apart({ tol: 1e-6, fewer: true }); if (w) bad ||= `frame ${i}: ${w}`; for (const d of drawn(B.N)) seen.add(d.mat); }
+      add(`${tier}: every frame, drawn as it was`, bad, [...seen].join(', ')); ok(`${tier}: the street was seen`, seen.has('inst_std_low_mask') && seen.has('inst_std_low_blend') && seen.has('inst_std_low'), [...seen].join()); B.end(); T.dispose(); add(`${tier}: nothing refused, nothing left`, await gone(B.N));
+    }
+  },
   // hidden between flights and taken back; a World's module gone and made again; a picture that comes late, or is drawn again; a new renderer
   async lives({ W, add, ok, presets }) {
     const T = await traffic(W, presets), F = flight(W, T), all = [...FIELD, ...ABOUT], C = W.airportLOD.centre, go = (B, n = 3) => { let w = ''; for (let i = 0; i < n; i++) { step(T, 1 / 30); W.t += 0.03; clock += 33; look(C.x + 90 + i, C.y + 30, C.z + 200, C.x, C.y, C.z); B.frame(cam); w ||= B.apart({ tol: 1e-6, fewer: true }); } return w; };
     const others = new Set(WorldK.of(W).ends); /* (the World is shared: what an earlier case has still drawn from it isn't this one's) */ let B = await both(all, F, { caster: false }), N = B.N; add('drawn as it was with no shadows of its own', go(B)); const had = N.C.left(), n0 = N.C.shown().length;
     for (const l of B.L) l.now.park(true); const hid = N.C.shown().length, sent = B.L.reduce((s, l) => s + l.now.frame({ camera: cam }), 0); for (const l of B.L) l.now.park(false); const w = go(B), stay = had.map((x) => N.C.left().includes(x)); ok('put by, nothing of it shows and nothing is sent; taken back, it is all there again, none of it made afresh', !hid && !sent && !w && stay.every(Boolean) && n0 > 40, `${hid} shown, ${sent} sent, ${w}, ${stay.filter(Boolean).length} of ${had.length} things still there`);
-    const K = WorldK.of(W), was = N.C.left().length, held = [...K.ends].filter((f) => !others.has(f)); for (const f of held) f(); N.gfx.flush(); const less = N.C.left().length, again = go(B); ok("the World's module gone, what was drawn from it is gone from the renderer; made again, it is drawn again", held.length === 5 && less < was && !again && N.C.left().length > less + 50, `${held.length} layers of it, ${was} things, ${less}, ${N.C.left().length}: ${again}`);
+    const K = WorldK.of(W), was = N.C.left().length, held = [...K.ends].filter((f) => !others.has(f)); for (const f of held) f(); N.gfx.flush(); const less = N.C.left().length, again = go(B); ok("the World's module gone, what was drawn from it is gone from the renderer; made again, it is drawn again", held.length === 3 && /* (those set up in C++ see for themselves that it is another: soilK.js still) */ less < was && !again && N.C.left().length > less + 50, `${held.length} layers of it, ${was} things, ${less}, ${N.C.left().length}: ${again}`);
     const L = B.L.find((l) => l.id === 'world.airportLOD').now.ctx.T, wears = [...L.wears].map((k) => L.paints.pics[k]).filter((t) => t.image?.width > 0 && !t.isDataTexture), t = wears[0]; let re = 0; if (t) { const at = N.C.records; t.needsUpdate = true; go(B, 1); re = N.C.records - at; } add('a picture of a paint drawn again is given again', !t ? 'no picture' : re ? '' : 'nothing sent', re);
     if (t) { const im = t.image; t.image = { width: 0, height: 0 }; L.make(() => L.give(L.paints.pics.indexOf(t))); const waits = L.late.size, dark = go(B, 1); t.image = im; const w = go(B, 1); ok('one that comes late is worn when it comes, a dark one till then', waits === 1 && L.late.size === 0 && dark && !w, `${waits}, then ${L.late.size}; ${dark}; ${w}`); }
     B.end(); add('nothing left, nor refused', await gone(N)); B = await both(all, F, { caster: true }); add('a new renderer: drawn as it was', go(B)); B.end(); T.dispose(); add('nothing left of that either', await gone(B.N));

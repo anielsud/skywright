@@ -8,8 +8,9 @@
 //            line's records go to the end of one tape, and the arena starts again after what is used of it (Held)
 #pragma once
 #include "townFrames.h"
+#include "roam.h"
 namespace game {
-enum Drawn { D_THINGS, D_GROUND, D_SQUARES, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER, D_LADDER, D_STOOD }; // (showK.js DRAWN)
+enum Drawn { D_THINGS, D_GROUND, D_SQUARES, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER, D_LADDER, D_STOOD, D_ROAM }; // (showK.js DRAWN)
 // cam: there is a camera (2: with a view; its place at, how much nearer its field of view brings things, a pixel's size a metre off, its projection, the World in its eyes, and one by the other); the sun in a cabin, the dark, the lamps' clock and night (build/coats.h);
 // all: nothing left for a later frame; air: the frame's air (its white balance: CANOPY)
 struct Common { double cam, at[3], wide, pix, P[16], V[16], pv[16], sun[4], dark, flash[2], all, air; };
@@ -38,9 +39,9 @@ static bool differ4(const double* a, double* was) { bool d = false; for (int k =
 static void drawLine(Shown& l, const Common& c) {
   const bool on = l.on != 0; const double* v = l.v; void* const p = l.p; const bool seen = on && c.cam;
   switch (l.kind) {
-    case D_THINGS: case D_STOOD: { // v: its clock, the wind (3), what it is of, a rig's lamps (which are lit, or 0: as they were; 5 numbers), nothing left for later
+    case D_THINGS: case D_STOOD: case D_ROAM: { // v: its clock, the wind (3), what it is of, a rig's lamps (which are lit, or 0: as they were; 5 numbers), nothing left for later
       Now f; f.on = seen; f.t = v[0]; memcpy(f.eye, c.at, 24); f.wide = c.wide; f.pix = c.pix; memcpy(f.wind, v + 1, 24); memcpy(f.sun, c.sun, 32); f.dark = c.dark; memcpy(f.flash, c.flash, 16); memcpy(f.pv, c.pv, 128); f.cam = c.cam > 1; f.of = v[4]; f.lampOn = v[5]; memcpy(f.lampU, v + 6, 40); f.all = v[11] != 0 || c.all != 0;
-      l.kit->begin(); if (l.kind == D_STOOD) stood::frame(*(Stood*)p, f, l.out); else ((Things*)p)->frame(f); l.out[0] = (double)(uptr)((Things*)p)->now; break; }
+      l.kit->begin(); if (l.kind == D_STOOD) stood::frame(*(Stood*)p, f, l.out); else if (l.kind == D_ROAM) roam::frame(*(Roam*)p, f); else ((Things*)p)->frame(f); l.out[0] = (double)(uptr)((Things*)p)->now; break; }
     case D_GROUND: ground::frame(*(Ground*)p, on, v, l.out); break; // v: where what it draws is now (scene.h)
     case D_SQUARES: { Sheets* H = (Sheets*)p; Soil& s = *(Soil*)(uptr)v[0]; const Stage& S = *(const Stage*)(uptr)v[1]; soilTo(*H, s, H->mat[mat::squares_pave] ? S.pic(pic::lots) : 0, S.read(pic::lots) | aniso(S.sharp())); rims(*H, s); H->frame(on); break; } // v: the World's ground, the Stage
     case D_AIR: { Air* a = (Air*)p; a->w = (Weather*)(uptr)v[0]; a->w->give(*a); if (a->tables) for (int k = 0; k < a->tables->n; k++) if (a->tables->p[k]->w == a->w) a->tables->p[k]->give(a); a->step(); l.out[0] = a->up; break; }
