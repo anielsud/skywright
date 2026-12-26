@@ -49,14 +49,14 @@ export class OuterK {
   constructor(w, texR, far) {
     const F = (this.F = fieldOf(w.real)), E = (this.E = F.E), G = w.ground, L = [], P = w.real.rivers || []; for (const Q of P) for (let i = 0; i + 1 < Q.length; i++) { const a = Q[i], b = Q[i + 1]; L.push(a.x, a.z, a.h, a.w, b.x, b.z, b.h, b.w); }
     this.p = E.ouNew() >>> 0; this.at = E.halloc(32) >>> 0; F.place(w); const H = putIn(E, G.H instanceof Float32Array ? G.H : Float32Array.from(G.H)), R = L.length ? putIn(E, Float64Array.from(L)) : 0, d = putIn(E, Float64Array.of(w.size / 4, w.waterLevel, w.size / w.coreK / w.q.bake, texR, far, G.N, G.half, G.step));
-    E.ouSet(this.p, F.p, d, H, R, L.length / 8); E.hfree(d); this.w = w; E.hereTiles(hereOf(w).p, this.p);
+    E.ouSet(this.p, F.p, d, H, R, L.length / 8); E.hfree(d); this.w = w; E.hereTiles(hereOf(w).p, this.p); this.water = E.ouWater(this.p) >>> 0;
   }
   i32(p, n) { return new Int32Array(this.F.b, p >>> 0, n); }
   // which tiles went ([i, j] each)
   look(x, z) { const n = this.E.ouLook(this.p, x, z); return n ? Array.from({ length: n }, ((a) => (_, k) => [a[k * 2], a[k * 2 + 1]])(this.i32(this.E.ouGone(this.p), n * 2))) : NONE; }
   left() { return this.E.ouLeft(this.p); }
   better(x0, z0, x1, z1, now) { this.E.ouBetter(this.p, x0, z0, x1, z1, now); }
-  // this frame's share (ms; units: the test stepper's), then slices while it lasts, up to a tile finished (2) or the sea floor's map (3); 0: none
+  // this frame's share (ms; units: the test stepper's), then slices while it lasts, up to a tile finished (2) or the sea floor's map (3: `water`, kern/farWater.h); 0: none
   budget(ms, units) { this.E.ouBudget(this.p, ...share(ms, units)); }
   run(x, z) { const r = this.E.ouRun(this.p, x, z); return r; }
   slice(x, z) { const r = this.E.ouSlice(this.p, x, z); return r; }
@@ -64,16 +64,14 @@ export class OuterK {
   treesDue(c) { return !!this.E.ouTrees(this.p, c.x, c.y, c.z); }
   // the tile just finished: its heights the page's own (posted to the workers, read by the physics), its maps where they lie, good till the next slice
   tile() { const [i, j, lod, segs, n, land, any, H, alb, nor] = this.i32(this.E.ouTile(this.p), 11), T = segs * 2 + 1, m = (p) => new Uint8Array(this.F.b, p >>> 0, T * T * 4); return { i, j, lod, segs, n, land: !!land, H: new Float32Array(this.F.b, H >>> 0, n * n).slice(), maps: any ? { alb: m(alb), nor: m(nor), TW: T } : null }; }
-  // the sea floor's map into out: its corner and side
-  sea(out) { const p = this.E.ouSea(this.p, this.at) >>> 0; out.set(new Uint16Array(this.F.b, p, out.length)); return new Float64Array(this.F.b, this.at, 3); }
   far(x, z, now) { const r = this.E.ouFar(this.p, x, z, now); return r; }
   farSlice() { const r = this.E.ouFarSlice(this.p); return r; }
   farRun() { const r = this.E.ouFarRun(this.p); return r; }
   // the far land's mesh, where it lies (taken: let go)
   mesh() { const [n, ni, pos, nrm, col, cel, idx, sec] = this.i32(this.E.ouFarMesh(this.p), 8), v = (T, p, k) => new T(this.F.b, p >>> 0, k); return { n, pos: v(Float32Array, pos, n * 3), nrm: v(Int8Array, nrm, n * 4), col: v(Uint8Array, col, n * 4), cell: v(Int16Array, cel, n * 2), idx: v(Uint32Array, idx, ni), sec: v(Uint8Array, sec, 64 * 56) }; }
   taken() { this.E.ouFarTaken(this.p); }
-  // its mask into out, if it has changed: the corner's square
-  mask(out) { if (!this.E.ouMask(this.p, this.at)) return null; const [i, j, , p] = this.i32(this.at, 4); out.set(new Uint8Array(this.F.b, p >>> 0, out.length)); return [i, j]; }
+  // which squares are drawn already, or dry land all over, looked at again: its corner's square, if any changed
+  mask() { return this.E.ouMask(this.p, this.at) ? [...this.i32(this.at, 2)] : null; }
   reach(r) { this.E.ouReach(this.p, r); }
   free() { const h = HERE.get(this.w); if (h) this.E.hereTiles(h.p, 0); this.E.ouFree(this.p); this.E.hfree(this.at); this.p = 0; }
 }

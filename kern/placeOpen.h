@@ -26,10 +26,10 @@ struct Stored {
   static bool whole(double a, double most) { return a >= 0 && a <= most && a == fl(a); }
   static int text(Json::Str s, char* o, int most) { int i = 0; for (; i < most - 1 && (u32)i < s.n; i++) o[i] = (char)s.p[i]; o[i] = 0; return i; }
 
-  // the stamp the game wants of a place's file of a kind, into o; false: it knows of none
+  // the stamp the game wants of a place's file of a kind, into o, as the files have it (the table has : for -, see there); false: it knows of none
   bool wanted(const char* place, const char* kind, char* o, int most) {
     bool got = false; u32 a = 0; const char* mark = "/* stamps */"; for (u32 i = 0; i + 12 <= nStamps && !a; i++) { int k = 0; while (k < 12 && stamps[i + k] == (u8)mark[k]) k++; if (k == 12) a = i + 12; }
-    Json J(stamps + a, nStamps - a); J.obj([&](Json::Str p) { if (!p.is(place)) { J.skip(); return; } J.obj([&](Json::Str k) { if (k.is(kind)) { text(J.str(), o, most); got = !J.bad; } else J.skip(); }); }); return got;
+    Json J(stamps + a, nStamps - a); J.obj([&](Json::Str p) { if (!p.is(place)) { J.skip(); return; } J.obj([&](Json::Str k) { if (k.is(kind)) { text(J.str(), o, most); got = !J.bad; for (char* c = o; *c; c++) if (*c == ':') *c = '-'; } else J.skip(); }); }); return got;
   }
   bool stamped(const char* place, const char* kind, const char* its) {
     char want[200]; const bool is = wanted(place, kind, want, 200); if (is) { int i = 0; while (want[i] && want[i] == its[i]) i++; if (want[i] == its[i]) return true; }
@@ -92,7 +92,7 @@ static i32 wordsEnd(const Stored* S, i32 a) { return S->cityEnd(a); }
 static int fitOf(Stored* S, int i, i32 a, i32 b, const u8*& p) { const u16* w = wordsOf(S, a, b); if (!w) return -1; if (!S->fits.on) return 0; char t[300]; const int n = S->fits.part(i, w, (u32)(b - a) * 2, p, {t}); if (n < 0) S->put(S->put(S->put(0, S->squares.dir), "buildings.gz: "), t); return n; }
 static int fitAll(const Stored* S, int i) { return S->fits.on ? S->fits.t[i].all : 0; }
 // words of the far city, L: spans of them ([first, how many] each, n numbers in all), put one after another; false: broken there
-static bool farWords(Stored* S, const i32* L, int n, u16* to) { FarFile& F = S->far; for (int k = 0; k + 1 < n; k += 2) { const i32 a = L[k], m = L[k + 1]; if (a < 0 || m < 0 || a + m > F.words || !F.f.need(F.base + (u32)a * 2, F.base + (u32)(a + m) * 2)) { S->put(S->put(0, S->squares.on && S->squares.n && S->squares.far[0] ? S->squares.dir : ""), "farcity.bin.gz: damaged"); return false; } memcpy(to, F.f.out + F.base + (u32)a * 2, (u32)m * 2); to += m; } return true; }
+static bool farWords(Stored* S, const i32* L, int n, u16* to) { InLand s; FarFile& F = S->far; for (int k = 0; k + 1 < n; k += 2) { const i32 a = L[k], m = L[k + 1]; if (!F.give(a, m, to)) { S->put(S->put(0, S->squares.on && S->squares.n && S->squares.far[0] ? S->squares.dir : ""), "farcity.bin.gz: damaged"); return false; } to += m; } return true; }
 
 // ---- for the page
 // a text of it: 0 the city's header, 1 the setbacks', 2 the bridges', 3 the layout's index, 4 the squares', 5 the far city's header. Where (0: none), and how long into o[0]
@@ -111,3 +111,5 @@ EX(poCliff) const double* poCliff(const PlaceData* P) { static double o[9]; cons
 EX(poNear) const double* poNear(PlaceData* P, int ix, int iz, int points) { static double o[2]; NearChunks::One* c = P->more->near.find(ix, iz, points); if (!c) return 0; o[0] = (double)(uptr)c->b; o[1] = c->n; c->b = 0; return o; }
 EX(poNearIn) int poNearIn(PlaceData* P, int ix, int iz) { return P->more->near.find(ix, iz, false) != 0; }
 EX(poNearLet) void poNearLet(PlaceData* P) { InLand s; P->more->near.free(); }
+// (the tests': n words of the far city from a on, put at `to`; 0: broken there, or there are no such)
+EX(poFar) int poFar(PlaceData* P, int a, int n, u16* to) { const i32 L[2] = {a, n}; return P->more->far.on && farWords(P->more, L, 2, to); }

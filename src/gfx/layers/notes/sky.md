@@ -3,7 +3,7 @@
 From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Drawn by C++ through the pen: `kern/skies.h` (`Dome`, `SkyTable`), called by [`sky.js`](../sky.js) (`world.sky`). What it does: the
 sky-view table is baked by the core (an offscreen view, `gfx/materials/sky_lut.mat`), its two CPU rows come back by readback, and the dome is `sky_low.mat`.
 
-- **One table a World, held by what reads it** (`src/skyK.js SkyTable`): the dome, the overcast decks and the sea of cloud. Whichever of them comes first in a frame has it baked; the last
+- **One table a World, held by what reads it** (`kern/skies.h SkyTable`): the dome, the overcast decks and the sea of cloud. Whichever of them comes first in a frame has it baked; the last
   to go drops it, so nothing is ever bound to a texture that is gone. The page asks for the rows read back (a promise) and hands them to C++, which fits the haze's curves from
   them (`SkyTable.rows`, `down`) straight into `kern/air.h`'s numbers; the World gets the two mean colours it lights by.
 - **The moon's face** is put up from its image straight into the texture. Nothing else may be queued for that texture first: the core's own upload runs later and covers the picture (the
@@ -17,7 +17,7 @@ sky-view table is baked by the core (an offscreen view, `gfx/materials/sky_lut.m
 - **Latency.** A new light (sun, haze) bakes the table that frame; its colours arrive two frames later (the readback's
   frame plus the promise). While the light keeps changing (a fast clock) the World's next `applyLighting` takes them, so
   there is no extra call; once it settles, one more `applyLighting` runs. For a test: wait at least 3 frames after
-  `setTime` / `setWeather` before reading colours. `SkyTable.count` (src/skyK.js) counts bakes, reads and applies.
+  `setTime` / `setWeather` before reading colours. `SkyTable` (kern/skies.h) counts bakes, reads and applies.
 - **Offscreen passes: `BITS.offscreen` (128), `BITS.offscreenHigh` (64).** View 1 draws every bit but these
   (coreLoop.js). A bake pass puts its full-screen drawable on such a bit and makes its own view with
   `viewLayers(BITS.offscreen, view)`. Two passes that must not see each other's quads need two bits; all 8 bits are now

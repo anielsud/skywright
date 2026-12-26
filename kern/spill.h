@@ -1,5 +1,5 @@
 // A place's rivers and streams laid on its ground as ribbons, and its big waterfalls found on its cliffs (src/waterways.js: what they
-// are; kern/waters.h draws them). Made once, when the place is, in the World's module: its ground is here (world.h gridAt).
+// are; kern/placeWaters.h has them made, kern/waters.h draws them). Made once, when the place is, in the World's module: its ground is here (world.h gridAt).
 //  - a stream's reach under dense forest isn't drawn: the canopy hides the real one, and over the trees' ground it read as a thin line
 //    through the woods. The mapped forest averaged over ~25 m, so that its ragged edge doesn't cut the line into dashes
 //  - a fall: from its known position to the steepest ground near it, up that face to its lip and down to its foot, so it meets the wall drawn

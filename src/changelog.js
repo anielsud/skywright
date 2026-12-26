@@ -2,6 +2,30 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.481.0', items: [
+    "The first launch no longer downloads some files twice.",
+  ] },
+  { v: '1.480.0', items: [
+    "The game has a little less to download before you can fly.",
+  ] },
+  { v: '1.479.0', items: [
+    "New York's distant buildings download at half the size.",
+  ] },
+  { v: '1.478.0', items: [
+    "Fixed: after an update the game could stop on the loading screen.",
+  ] },
+  { v: '1.477.0', items: [
+    "New York's streets and ground download about a fifth smaller and open faster.",
+  ] },
+  { v: '1.476.0', items: [
+    "The planes, people, signs and other models download at about half the size.",
+  ] },
+  { v: '1.475.0', items: [
+    "More of the game's engine has been rebuilt on the inside, and every place now checks that its map files match the game.",
+  ] },
+  { v: '1.474.0', items: [
+    "The game's first download is 12 MB smaller.",
+  ] },
   { v: '1.473.0', items: [
     "The lines in the rocket's window now stay right with the picture, and we rebuilt how flights start, pause and end.",
   ] },

@@ -14,7 +14,6 @@
 // What draws what, which mesh is made next and the meshes themselves: kern/horizon.h, in the render core's own layout, one or a few a
 // frame, nearest first; freed again far away; drawn with the rest of the city (kern/cityDraw.h) as the layer 'farCity' with one
 // flat-shaded program (far_city_low), no shadows. Here: the file, and the words of it the next mesh is made of.
-import { openWords } from '../../../src/gunzip.js';
 import { siteBytes } from '../../../src/packs.js';
 
 // (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
@@ -26,8 +25,9 @@ const SB = 4; // (relief groups a block a side)
 // Settings > Whole city to the horizon (main.js): off, none of it drawn or made
 export const FAR_ON = { on: true };
 
-// farcity.bin: 'SKF1', uint32 header length, JSON header, int16 words
-export async function decodeFarCity(z) { const F = await openWords(z, 'SKF1'); return { hdr: F.hdr, w: F.s, need: F.need, get W() { return F.S; } }; } // (z: the file; w: its words, those in that need(a, b) asked for; W: every one in)
+// (the file: read as the game reads it)
+import { decodeFarCity } from '../../bake/farRead.mjs';
+export { decodeFarCity };
 // a place's far city, fetched and decoded (null: none baked, or it failed: the city as before)
 export async function loadFarCity(id, at = `assets/real/${id}/farcity.bin.gz`) { /* (at: the one of the buildings on the new streets, cityFits.js) */
   try {

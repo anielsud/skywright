@@ -43,7 +43,11 @@ struct Arena {
 struct Mark { Arena& A; Chunk* c; u32 at; Mark(Arena& a) : A(a), c(a.cur), at(a.at) {} ~Mark() { if (c) { A.cur = c; A.at = at; } else A.reset(); } };
 static constinit Arena J(1 << 20), T(1 << 18), K(1 << 18);
 #ifndef SHARED_HEAP
+#ifdef __wasm__
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
+#else
+#include <new>
+#endif
 #endif
 template <class X> SI X* mk(Arena& A, u32 n) { return (X*)A.get(n * sizeof(X)); }
 template <class X> SI X* mk0(Arena& A, u32 n) { X* p = mk<X>(A, n); fill_(p, 0, n * sizeof(X)); return p; }

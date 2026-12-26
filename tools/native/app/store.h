@@ -2,7 +2,8 @@
 //   ask(id, path, urgency, done)   a file by its path on the site; done is called once, on the store's thread: came (its bytes) / gone (the set has no such
 //                                  file) / failed (why). A higher urgency comes first
 //   the network                    the platform's: takeFetch() says what to get, fetched() hands back the status and the bytes. No more than atOnce at a time
-//   the set                        assets/manifest.json (tools/manifest.py): every file's size and hash, and the pack it is in (the page's own: none). A new one is
+//   the set                        assets/manifest.json (tools/manifest.py): every file's size and hash, and the pack it is in (the page's own: none), gzipped
+//                                  there or not (its "zip": unzipped before it is checked and kept). A new one is
 //                                  taken up at a later start, once every file outside assets/ and tex/ (the page's own) is here
 //   core                           the set says which C++ it needs ("core"): only one that needs this app's own is used. One that needs a newer is kept
 //                                  (next.json, its page got beforehand) until the app is updated; one that needs an older is passed over
@@ -52,7 +53,7 @@ public:
     void wait(double ms);                                                 // till told, or ms
     std::string report();                                                 // JSON. On the store's thread only (call); reads every file through
 private:
-    struct Entry { uint64_t size = 0, off = 0; std::string hash; int pack = -1; std::string key() const { return hash + "-" + std::to_string(size); } };
+    struct Entry { uint64_t size = 0, off = 0, zip = 0; /* (zip: its bytes in the pack, gzipped; 0: as it is) */ std::string hash; int pack = -1; std::string key() const { return hash + "-" + std::to_string(size); } };
     struct Pack { std::string path; uint64_t size = 0; std::vector<const std::string*> files; };
     struct Set { std::map<std::string, Entry> files; std::vector<Pack> packs; std::string version; int core = 0; };
     struct Wait { std::string path; double urgency; Done done; };

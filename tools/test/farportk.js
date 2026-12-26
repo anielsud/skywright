@@ -13,7 +13,9 @@ import { GeoStream as StreamWas } from './ref/far/geostream.js';
 import { TerrainTiles as TilesWas } from './ref/far/tiles.js';
 import { MapTiles as MapWas } from './ref/far/maptiles.js';
 import { latticeWas } from './ref/far/scenery.js';
+import { farOf } from './ref/sky/waterWas.js';
 import { cablesWas, lakesWas, riverWas } from './ref/place/drapes.js';
+import { cablesOf, lakesOf, riverOf } from './ref/place/laid.js';
 import { Place } from '../../src/place.js';
 import { carveFlatSea } from './ref/place/realworld.js';
 import { STEP, stepping, stepTick } from '../../src/stepClock.js';
@@ -61,8 +63,8 @@ function fly(W, was, seen) {
       const cam = new THREE.Vector3(x, y, z); if (was) S.update(cam); else { S.update(cam, T, M); for (const b of S.told) log.push(`better ${b}`); } T.update(cam); const V = M.update(x, z, Math.cos(a) * v, Math.sin(a) * v);
       log.push(`frame ${f}: busy ${S.busy} ${T.busy} at ${T.sample(x, z)} ${T.far.viewDist()} ${W2.fogEnd}`);
       if (T.far.fresh) { const m = T.far.take(); far++; log.push(`far ${m.n} ${sum(m.pos)} ${sum(m.nrm)} ${sum(m.col)} ${sum(m.cell)} ${sum(m.idx)} ${sum(m.sec)} about ${m.centre}`); T.far.taken(); }
-      if (T.far.mask.version !== mask) { mask = T.far.mask.version; log.push(`mask ${sum(T.far.maskData)} at ${T.far.U.farMaskOrigin.value.x},${T.far.U.farMaskOrigin.value.y}`); }
-      if (T.depthTex && T.depthTex.version !== sea) { sea = T.depthTex.version; log.push(`sea ${sum(T.depthData)} at ${W2.waterU.outerSize.value}`); }
+      if (was) { const O = W2.waterU.farMaskOrigin.value; if (T.far.mask.version !== mask) { mask = T.far.mask.version; if (mask > 1) log.push(`mask ${sum(T.far.maskData)} at ${O.x},${O.y}`); } if (T.depthTex && T.depthTex.version !== sea) { sea = T.depthTex.version; const C = W2.waterU.outerOrigin.value; log.push(`sea ${sum(T.depthData)} at ${C.x},${C.y} ${W2.waterU.outerSize.value}`); } }
+      else { const a = farOf(T.water), b = landE().memory.buffer; if (a.maskVer !== mask) { mask = a.maskVer; log.push(`mask ${sum(new Uint8Array(b, a.mask, a.M ** 2).slice())} at ${a.i},${a.j}`); } if (a.seaVer !== sea) { sea = a.seaVer; log.push(`sea ${sum(new Uint16Array(b, a.sea, a.side ** 2).slice())} at ${a.x},${a.z} ${a.span}`); } }
       const at = `map ${V.ver} ${V.x0} ${V.z0} ${V.span}`; if (at !== map) { map = at; log.push(`${at} ${sum(M.px.data)}`); }
     }
     // (what's left of the queue)
@@ -120,14 +122,14 @@ async function filesCase(W, ok) {
     ok('a damaged file of them: ignored, never a trap', wrong || (none < 100 ? `only ${none} ignored` : ''), `${none} of 200 ignored`); S.dispose(); }
   // the lakes, the rivers and the cables, the place's own and some made up: the place's data given another map, what lies on the ground made again of it (kern/placeWaters.h), then as it was
   { const D = W.real, B = W.building, rnd = mulberry32(23), R = () => (rnd() - 0.5) * W.size * 0.9, ring = () => { const x = R(), z = R(), r = 40 + rnd() * 400, n = 3 + Math.floor(rnd() * 14), f = []; for (let q = 0; q < n; q++) { const a = (q / n) * 6.283, d = r * (0.5 + rnd() * 0.5); f.push(x + Math.cos(a) * d, z + Math.sin(a) * d); } return f; };
-    const own = D.osm, map = (o) => { const u = new TextEncoder().encode(JSON.stringify(o)), p = putIn(B.E, u); B.E.plDrapes(p, u.length); B.E.hfree(p); D.rivers = D.riversOut(D.tables); }, made = (k) => B.drape(k);
+    const own = D.osm, map = (o) => { const u = new TextEncoder().encode(JSON.stringify(o)), p = putIn(B.E, u); B.E.plDrapes(p, u.length); B.E.hfree(p); D.rivers = D.riversOut(D.tables); }, GOT = { lakes: lakesOf, river: riverOf, cables: cablesOf }, made = (k) => GOT[k](B.laid[k]);
     const lakes = [...(own.lakes || []), ...Array.from({ length: 8 }, () => [20 + rnd() * 400, ring()])], rivers = [...(own.rivers || []), ...Array.from({ length: 4 }, (_, q) => { let x = R() * 0.3, z = R() * 0.3; /* (well inside the detailed heights: a river at their edge is left out) */ return Array.from({ length: q ? 30 : 1 }, () => [(x += rnd() * 90 - 30), (z += rnd() * 90 - 45), 40 + rnd() * 30, 3 + rnd() * 40]).flat(); })];
     const cables = [...(own.cables || []), ...Array.from({ length: 12 }, (_, q) => { const x = R(), z = R(); return [q % 3, [x, z, x + rnd() * 900 - 450, z + rnd() * 900 - 450, ...(q & 1 ? [x + 2, z + 1, x + 3, z + 2, x + 700, z - 300] : [])]]; })];
     try {
       map({ ...own, lakes, rivers, cables }); ok('the lines of the map given', D.rivers.length < 3 ? `${D.rivers.length} rivers` : '', `${D.rivers.length} rivers`);
-      for (const [k, want] of [['lakes', lakesWas(W, lakes)], ['river', riverWas(W, D.rivers)], ['cables', cablesWas(W, cables)]]) { const got = made(k); let off = apart(got.pos, want.pos); want.lists.forEach((l, i) => { if (l) off ||= apart(got.lists[i], l); }); if (want.index) off ||= apart(got.index, want.index); if (want.nums) off ||= apart(got.nums, want.nums); ok(`the ${k}, number for number`, off, `${want.pos.length / 3} points`); if (k === 'lakes') ok('some lakes have depth', want.lists[0].some((d) => d > 0) ? '' : 'none'); }
+      for (const [k, want] of [['lakes', lakesWas(W, lakes)], ['river', riverWas(W, D.rivers)], ['cables', cablesWas(W, cables)]]) { const got = made(k), of = (o) => (k === 'cables' ? { pos: o } : o), n = of(got), o = of(want); let off = ''; for (const f in o) off ||= f === 'pond' ? '' : apart(n[f], o[f]) && `${f}: ${apart(n[f], o[f])}`; ok(`the ${k}, number for number`, off, `${o.pos.length / 3} points`); if (k === 'lakes') ok('some lakes have depth', want.dep.some((d) => d > 0) ? '' : 'none'); }
       map({ ...own, lakes: [], rivers: [], cables: [] }); ok('none of them: nothing made', ['lakes', 'river', 'cables'].map(made).some(Boolean) ? 'some' : '');
-    } finally { map(own); ['streams', 'falls', 'lakes', 'river', 'cables'].forEach(made); } }
+    } finally { map(own); } }
   // the layout's lattices, one call
   if (fieldOf(W.real)) { const rnd = mulberry32(12); let off = ''; for (let k = 0; k < 6 && !off; k++) { const f = k & 1 && W.real.fine ? 4 : 0, grid = { x0: -W.size / 2, z0: -W.size / 2, sp: 20, f }, lat = { i0: Math.floor(rnd() * 400), j0: Math.floor(rnd() * 400), ni: 2 + Math.floor(rnd() * 12), nj: 2 + Math.floor(rnd() * 12) }; off = apart(latticeK(W, grid, lat), latticeWas(W, grid, lat)) && `lattice ${k} (f ${f}): ${apart(latticeK(W, grid, lat), latticeWas(W, grid, lat))}`; } ok('the layout\'s lattices', off); }
   // out of the stepper a frame's share is the page's clock, passed in: with a clock that goes 1 ms a look, a 4 ms share is a few slices and no more

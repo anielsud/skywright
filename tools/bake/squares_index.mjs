@@ -5,7 +5,7 @@
    is then drawn as before. The game asks for the index of every place in src/squares.js PLACES:
      v      the format, which the game must know (src/squares.js FORMAT)
      id     this bake: a hash of every file's name and length and its own checksum; the game asks for files by it, so that none of an older bake is used
-     water  true: rivers and ponds are squares' own (kind 14); without it, ground a few cm over the sea is taken for the sea
+     water  true: rivers and ponds are squares' own (kind 14); without it, ground a few cm over the sea is taken for the sea (then the ground's files must have been made so too: tools/bake/squares.sh --low-sea)
      dir    where they are, from the place's folder
      t      the squares there are ways of (t/), each one of those
      p      the squares there are placed parts of (p/), each one of those; names: the parts, as the files number them (p/names.txt); lib: the library, by a hash of
@@ -26,11 +26,11 @@ import { farCityKey } from './farcityKey.mjs';
 
 const args = process.argv.slice(2), at = args.indexOf('--out'), dir = args[0], to = at > 0 ? args[at + 1] : dir && resolve(dirname(resolve(dir)), basename(dir) + '.json');
 if (!dir) { console.error('usage: node tools/bake/squares_index.mjs <folder> [--water] [--out <file>]'); process.exit(2); }
-let signs = 0; const H = createHash('sha256'), out = { v: 2, id: '', water: args.includes('--water'), dir: basename(dir) + '/' }, all = new Set();
+let signs = 0; const H = createHash('sha256'), out = { v: 3, id: '', water: args.includes('--water'), dir: basename(dir) + '/' }, all = new Set();
 for (const lv of ['n', 'f', 't', 'p']) {
   const L = (existsSync(`${dir}/${lv}`) ? readdirSync(`${dir}/${lv}`) : []).map((f) => /^(-?\d+)_(-?\d+)\.gz$/.exec(f)).filter(Boolean).map((m) => [+m[1], +m[2]]).sort((p, q) => p[1] - q[1] || p[0] - q[0]);
   if (lv === 'n') for (const q of L) all.add(q.join('_')); if (lv === 'p') { const on = L.filter((q) => all.has(q.join('_'))); if (on.length < L.length) console.log(`${L.length - on.length} files of parts left out: no ground there`); L.splice(0, L.length, ...on); }
-  for (const [a, c] of L) { const b = readFileSync(`${dir}/${lv}/${a}_${c}.gz`); H.update(`${lv} ${a} ${c} ${b.length} `); H.update(b.subarray(-8)); if (lv === 'p') signs += gunzipSync(b).readUInt32LE(0) === 0x32545250; } /* (kern/parts.h SIGNED) */
+  for (const [a, c] of L) { const b = readFileSync(`${dir}/${lv}/${a}_${c}.gz`); H.update(`${lv} ${a} ${c} ${b.length} `); H.update(b.subarray(-8)); if (lv === 'p') signs += gunzipSync(b).readUInt32LE(0) === 0x32545250; if (lv === 'n' || lv === 'f') { const m = gunzipSync(b), w = lv === 'f' ? 0x31335153 : 0x31335154; if (m.length < 16 || m.readUInt32LE(0) !== w || !!m.readUInt32LE(12) === out.water) { console.error(`${dir}/${lv}/${a}_${c}.gz: ${m.length < 16 || m.readUInt32LE(0) !== w ? 'not as the game reads it: tools/bake/squares.sh first' : 'its sea and --water do not agree'}`); process.exit(1); } } } /* (kern/parts.h SIGNED) */
   out[lv] = L.flat();
 }
 const only = (p, q) => { const s = new Set(); for (let i = 0; i < q.length; i += 2) s.add(q[i] + '_' + q[i + 1]); let n = 0; for (let i = 0; i < p.length; i += 2) if (!s.has(p[i] + '_' + p[i + 1])) n++; return n; };

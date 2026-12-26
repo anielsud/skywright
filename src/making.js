@@ -112,7 +112,7 @@ export function making(G, run) {
     const tier = qualityTier(), photos = photosOf(loc, tier, G.core?.loop?.gfx, realData(loc)); groundMapLoc(loc); /* (the aerial photos as the chip holds them; null: the JPEGs, with the layout's ground map painted in, #521, its imagery full size) */
     // C++ has the order of it all (kern/placeFiles.h): here is what it asks of the page: a file's bytes (realworld.js), these made ready, and, the last of them, the words that it is being built on the
     // screen, painted before the page is held by it (the bar glides across it on the compositor: the glide and its label can't change till the block ends)
-    let t = 0; const start = { at: road ? 'road' : spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len }), kept: keptHere, map: !photos && GROUND_MAPS.has(loc.id), ready: {
+    let t = 0; const start = { at: road ? 'road' : spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len }), kept: keptHere, pixels: photos && photos.pixels, map: !photos && GROUND_MAPS.has(loc.id), ready: {
       models: placesReady, pictures: () => picturesReady(hangar.design), walls: () => prewarmAtlas(wallPx(tier)), blocks: photos && photos.into,
       cars: () => trafficModels(baseTier(tier)).then(() => { rec.ld.cars = performance.now(); }), // (so the World is built with them: trafficModelsNow; never rejects)
       shown: () => { rec.ld.place = t = performance.now(); return run.phase('world', 'setup'); } } };
@@ -203,7 +203,7 @@ export function making(G, run) {
     const touchUI = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
     const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; ctl.setVehicle(ctlKind[0]); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
     let mission = null;
-    if (cfg.mode === 'rings') mission = new RingRace(scene, world, ac, cfg.realism);
+    if (cfg.mode === 'rings') mission = new RingRace(world, ac, cfg.realism);
     else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
     sonic.onBoom = (pos) => {
       const ck = rig.mode === 'cockpit'; // outside, the boom reaches the camera distance/343 s later, from where the shock formed

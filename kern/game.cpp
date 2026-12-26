@@ -430,6 +430,7 @@ namespace roadnet {
 #include "placeNet.h"
 #include "placeCity.h"
 #include "place.h"
+#include "waterBed.h"
 #include "squareRun.h"
 #include "laying.h"
 #include "placeSteps.h"

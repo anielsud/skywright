@@ -39,7 +39,7 @@ export function sizeAxes(id, key) {
 export const sizeValue = (p, key) => partScale(p)[sizeAxes(p.id, key)[0]];
 export const thrustScale = (p) => { const [sx, sy, sz] = partScale(p); return Math.cbrt(sx * sy * sz) ** 2; }; // thrust grows with intake / prop disc area
 // Engine tuning: power multiplies stock thrust (0.25–3); rockets also carry a burn time in seconds.
-export const POWER_RANGE = [0.25, 3], BURN_RANGE = [5, 120];
+export const POWER_RANGE = [0.2, 3], BURN_RANGE = [5, 120];
 export const partPower = (p) => p.power ?? 1;
 export const partBurn = (p) => p.burn ?? PARTS[p.id].engine?.burn ?? 0;
 export function mirroredOf(p) {

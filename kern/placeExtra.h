@@ -2,14 +2,15 @@
 // city, the cliffs' fine heights, and the baked layout's chunks about where the flight starts. Each opened here as it is stored, and refused, saying why, if it is cut short, or of another make.
 //   squares.json          { v, id, water, dir, n, f, t, p, lib, names, off, signs, b, far } (tools/bake/squares_index.mjs): n, f, t, p: the near and far squares, those with ways, with parts, [a, c ...]; b, far: which files of buildings
 //   <dir>/buildings.gz    (tools/bake/fits.mjs) in pieces: 'SKBF', u32 header length, JSON { v, city, n: buildings, sq: the squares it is of, tiles: [bytes, 1: all its low ones are in it | 2: its tall ones, its records' hash] }, a tile's part each
-//   farcity.bin.gz        (tools/bake/farcity.mjs) 'SKF1', u32 header length, JSON { city: buildings, key, ... }, 16-bit words. The place's own, or beside the squares that of the buildings on their streets
+//   farcity.bin.gz        (tools/bake/farcity.mjs) in pieces: 'SKF2', u32 header length, JSON { v, city: buildings, key, tile, wall, tiles, relief, ... }, then a tile's low boxes, its tall ones, a relief group, each as columns, made into 16-bit words when first wanted (farPack.h). The place's own, or beside the squares that of the buildings on their streets
 //   cliff.bin.gz          (tools/realworld/cliffs.py) 'SKC1', u32 header length, JSON { v, sub, sp, x0, z0, q, n }, a cell each [ci, cj], then sub * sub 16-bit steps a cell in two planes, the low bytes, the high
 #pragma once
+#include "farPack.h"
 struct Why { char* why; int put(int i, const char* s) { while (*s && i < 299) why[i++] = *s++; why[i] = 0; return i; } int num(int i, double v) { char t[24]; int n = 0; if (v < 0) { i = put(i, "-"); v = -v; } do { t[n++] = (char)('0' + (int)(v - fl(v / 10) * 10)); v = fl(v / 10); } while (v >= 1 && n < 20); while (n && i < 299) why[i++] = t[--n]; why[i] = 0; return i; } bool no(const char* a) { put(0, a); return false; } };
 static bool tagged(const u8* p, const char* t) { return p[0] == (u8)t[0] && p[1] == (u8)t[1] && p[2] == (u8)t[2] && p[3] == (u8)t[3]; }
 
 struct SquaresIndex {
-  static constexpr double SIDE = 400; static const int FORMAT = 2; static constexpr u32 MOST = 1u << 24;
+  static constexpr double SIDE = 400; static const int FORMAT = 3; static constexpr u32 MOST = 1u << 24;
   u8* text; u32 len; bool on; i32 a0, c0, na, nc, n; u8* is; char dir[64], fits[40], far[40]; // (is: na x nc of them: 1 there is one, 2 its ways, 4 its parts)
   bool at(i32 a, i32 c) const { const i32 i = a - a0, j = c - c0; return i >= 0 && j >= 0 && i < na && j < nc && is[j * na + i]; }
   bool touches(double x0, double z0, double x1, double z1) const { if (!on || !n) return false; for (i32 c = (i32)fl(z0 / SIDE); c * SIDE < z1; c++) for (i32 a = (i32)fl(x0 / SIDE); a * SIDE < x1; a++) if (at(a, c)) return true; return false; }
@@ -26,7 +27,7 @@ struct SquaresIndex {
       if (q >= 0) { if (q == 3 && J.at() == 'n') { J.null(); return; } if (J.at() != '[') { ok[q] = 0; J.skip(); return; } ok[q] = 1; L[q].n = 0; J.arr([&] { const char c = J.at(); if (c != '-' && !(c >= '0' && c <= '9')) { ok[q] = 0; J.skip(); return; } const double a = J.num(); if (a != fl(a) || !(ab(a) < 1e6)) ok[q] = 0; else L[q].push((i32)a); }); if (L[q].n & 1) ok[q] = 0; }
       else if (k.is("v")) { if (J.at() == '"') J.skip(); else v = J.num(); } else if (k.is("lib")) lib = truth(); else if (k.is("names")) { if (J.at() == 'n') J.null(); else { hasNames = true; list(names, &nNames); } } else if (k.is("off")) { if (J.at() == 'n') J.null(); else list(off, 0); }
       else if (k.is("dir")) { const Json::Str s = J.at() == '"' ? J.str() : (J.skip(), Json::Str{0, 0}); if (s.n) { u32 i = 0; for (; i < s.n && i < 63; i++) dir[i] = (char)s.p[i]; dir[i] = 0; } } else if (k.is("b")) word(fits); else if (k.is("far")) word(far); else J.skip(); });
-    if (!J.done()) return end("not whole JSON"); if (v != FORMAT) { S.put(S.num(S.put(0, "format "), v), ", this game reads 2"); for (auto& l : L) hfree(l.p); free(); return false; }
+    if (!J.done()) return end("not whole JSON"); if (v != FORMAT) { S.put(S.num(S.put(0, "format "), v), ", this game reads 3"); for (auto& l : L) hfree(l.p); free(); return false; }
     const char* const NAME[4] = {"n", "f", "t", "p"}; for (int q = 0; q < 4; q++) if (!ok[q]) return end(NAME[q], " is not a list of squares");
     i32 a1 = -1000000, c1 = -1000000; a0 = c0 = 1000000; for (int q = 0; q < 2; q++) for (int i = 0; i + 1 < L[q].n; i += 2) { const i32 a = L[q].p[i], c = L[q].p[i + 1]; if (a < a0) a0 = a; if (a > a1) a1 = a; if (c < c0) c0 = c; if (c > c1) c1 = c; }
     n = L[0].n / 2; if (!n && !L[1].n) { a0 = c0 = 0; a1 = c1 = -1; } na = a1 - a0 + 1; nc = c1 - c0 + 1; if ((u64)na * (u64)nc > MOST) return end("squares too far apart"); is = (u8*)halloc(na * nc + 1); memset(is, 0, na * nc + 1); bool same = true;
@@ -67,13 +68,36 @@ struct FitsFile {
 };
 
 struct FarFile {
-  Packed f; u32 base, len; i32 words; bool on; char key[200];
-  void free() { f.free(); on = false; }
+  static const int FORMAT = 2; static constexpr double G = 2, HQ[canopy::HZ_LV] = {3, 6, 6, 3, 6}; // (src/farCity.js FAR_CITY; the relief's cells: horizon.h)
+  struct Piece { i32 at, n, of[4], kind; i16* w; }; // (words at up to at + n of the whole; kind: how many classes of boxes, or, of a relief, 0 and of: its level, tops, walls; w: once opened)
+  Packed f; u32 len; i32 words, left; double tile; game::Row<Piece> P; game::Row<u16> wall; bool on; char key[200];
+  void free() { f.free(); for (int k = 0; k < P.n; k++) hfree(P.p[k].w); hfree(P.p); hfree(wall.p); P = {}; wall = {}; words = left = 0; on = false; }
+  // its pieces in turn, as its header tells of them: a tile's low boxes, its tall ones; a relief group
+  bool boxes(const double* n, int classes) { Piece p = {words, 0, {}, classes, 0}; for (int k = 0; k < classes; k++) { if (!(n[k] >= 0 && n[k] < 1e7)) return false; p.of[k] = (i32)n[k]; p.n += p.of[k] * 10; } if (p.n) { P.push(p); words += p.n; } return true; }
+  bool relief(const double* r) { if (!(r[0] >= 0 && r[0] < (double)canopy::HZ_LV && r[4] >= 0 && r[4] < 1e6 && r[5] >= 0 && r[5] < 1e6)) return false; const Piece p = {words, (i32)r[4] * 6 + (i32)r[5] * 7, {(i32)r[0], (i32)r[4], (i32)r[5], 0}, 0, 0}; P.push(p); words += p.n; return true; }
+  static u32 size(const Piece& p) { return p.kind ? (u32)p.n / 10 * farPack::BOX : (u32)p.of[1] * farPack::TOP + (u32)p.of[2] * farPack::WALL; }
   bool open(u8* z, u32 m, i32 buildings, Why S) {
-    free(); const auto bad = [&](const char* s) { if (s) S.put(0, s); f.free(); return false; }; if (!f.open(z, m, false) || f.size < 8 || !f.need(0, 8)) return bad("damaged or cut short"); if (!tagged(f.out, "SKF1")) return bad("not a far city"); len = Packed::word(f.out + 4); if (len > f.size - 8 || !f.need(0, 8 + len)) return bad("damaged or cut short"); base = 8 + len;
-    double count = -1; key[0] = 0; Json J(f.out + 8, len); J.obj([&](Json::Str k) { if (k.is("city")) count = J.num(); else if (k.is("key")) { const Json::Str s = J.str(); u32 i = 0; for (; i < s.n && i < 199; i++) key[i] = (char)s.p[i]; key[i] = 0; } else J.skip(); }); if (!J.done()) return bad("damaged or cut short");
+    free(); const auto bad = [&](const char* s) { if (s) S.put(0, s); free(); return false; }; const auto other = [&](double v) { S.put(S.num(S.put(0, "format "), v), ", this game reads 2"); return bad(0); };
+    if (!f.open(z, m, false, true) || f.size < 8 || !f.need(0, 8)) return bad("damaged or cut short"); if (tagged(f.out, "SKF1")) return other(1); if (!tagged(f.out, "SKF2")) return bad("not a far city"); if (!f.at) return bad("not in pieces");
+    len = Packed::word(f.out + 4); if (len > f.size - 8 || !f.need(0, 8 + len)) return bad("damaged or cut short"); double count = -1, v = -1; key[0] = 0; tile = 0; int right = 0; game::Row<double> T = {}, R = {}; Json J(f.out + 8, len);
+    const auto rows = [&](game::Row<double>& L, int most) { J.arr([&] { int i = 0; J.arr([&] { const double a = J.num(); if (i++ < most) L.push(a); }); if (i < most) J.fail(); }); right++; };
+    J.obj([&](Json::Str k) { if (k.is("v")) v = J.num(); else if (k.is("city")) count = J.num(); else if (k.is("tile")) tile = J.num(); else if (k.is("key")) { const Json::Str s = J.str(); u32 i = 0; for (; i < s.n && i < 199; i++) key[i] = (char)s.p[i]; key[i] = 0; }
+      else if (k.is("wall")) { J.arr([&] { const double a = J.num(); if (!(a >= 0 && a < 65536)) J.fail(); else wall.push((u16)a); }); right++; } else if (k.is("tiles")) rows(T, 8); else if (k.is("relief")) rows(R, 6); else J.skip(); });
+    bool good = J.done() && right == 3 && tile > 0; if (good && v == FORMAT) { for (int k = 0; good && k < T.n; k += 8) good = T.p[k + 2] == words && boxes(T.p + k + 3, 1) && boxes(T.p + k + 4, 4); for (int k = 0; good && k < R.n; k += 6) good = R.p[k + 3] == words && relief(R.p + k); }
+    hfree(T.p); hfree(R.p); if (J.done() && v != FORMAT) return other(v); if (!good) return bad("damaged or cut short");
     if (count != buildings) { S.num(S.put(S.num(S.put(0, "of "), count), " buildings, this city has "), buildings); return bad(0); }
-    if (base & 1) { if (!f.all()) return bad("damaged or cut short"); memmove(f.out + base - 1, f.out + base, f.size - base); base--; f.size--; } words = (i32)((f.size - base) >> 1); on = true; return true;
+    bool same = P.n == f.n - 1; for (int k = 0; same && k < P.n; k++) same = f.at[k + 2] - f.at[k + 1] == size(P.p[k]); if (!same) return bad("its pieces are not those its header tells of"); left = P.n; on = true; return true;
+  }
+  // piece k made into words (farPack.h), once; false: broken
+  bool in(int k) {
+    Piece& p = P.p[k]; if (p.w) return true; const u32 n = size(p); u8* t = (u8*)halloc(n + Packed::ROOM); i16* w = (i16*)halloc((u32)p.n * 2 + 2); bool ok = f.piece(k + 1, t);
+    if (ok) ok = p.kind ? farPack::boxes(t, p.of, p.kind, wall.p, wall.n, w) : farPack::relief(t, p.of[1], p.of[2], (int)jround(G * tile / canopy::HZ_RES[p.of[0]]), (int)HQ[p.of[0]] * 4, wall.p, wall.n, w);
+    hfree(t); if (!ok) { hfree(w); return false; } p.w = w; if (!--left) { hfree(f.z); f.z = 0; } return true; // (every one in: the packed file isn't needed any more)
+  }
+  // m words from a on, put at `to`; false: past its end, or broken there
+  bool give(i32 a, i32 m, u16* to) {
+    if (a < 0 || m < 0 || m > words - a) return false; if (!m) return true; int i = 0, h = P.n - 1; while (i < h) { const int q = (i + h + 1) >> 1; if (P.p[q].at <= a) i = q; else h = q - 1; }
+    for (; m; i++) { if (!in(i)) return false; const Piece& p = P.p[i]; const i32 o = a - p.at, k = m < p.n - o ? m : p.n - o; memcpy(to, p.w + o, (u32)k * 2); a += k; to += k; m -= k; } return true;
   }
 };
 

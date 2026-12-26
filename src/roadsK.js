@@ -15,7 +15,6 @@ import { ASKS, NET } from './jobsK.js';
 import { RoadJobs } from './roadJobs.js';
 import { WorldK } from './worldK.js';
 import { putIn, outOf, blockOut } from './kernMod.js';
-import { glowTexture as glow } from './materials.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, pathMaterial } from './roadSurface.js';
 import { colsOf } from './netCols.js';
@@ -47,8 +46,7 @@ export class RoadsK {
     const tarmac = tarmacMaterial(region, { city, lean }), shoulder = shoulderMaterial(region, { lean }), walk = city ? sidewalkMaterial({ lean }) : null, deck = w.layout ? tarmacMaterial(region, { city, layout: true, lean }) : null, path = used.has(1) || used.has(2) ? pathMaterial(region, { lean }) : null; // (deck: decks' and tubes' carriageways, #294; path: ways off the street network and plazas, where there are any but tarmac ones)
     w.layout?.clip(tarmac, shoulder, skirt, walk, path, deck); // (inside a baked layout chunk the layout draws the roads, a deck's and a tube's carriageway too, #294, #358)
     this.ribbonMats = { tarmac, deck, shoulder, walk, path, skirt, KERB_D, WALK_D: KERB_D * 3 };
-    this.lampMat = new THREE.PointsMaterial({ size: 3, color: new THREE.Color(3.2, 2.2, 1.1), map: glow(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
-    this.structs = { concrete: std({ color: 0x9a978f, roughness: 0.8, side: THREE.DoubleSide }), tubeMat: std({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }), tubeLight: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.9, 1.3), toneMapped: false }), poleMat: std({ color: 0x8a8e94, metalness: 0.6, roughness: 0.45 }), lampMat: this.lampMat,
+    this.structs = { concrete: std({ color: 0x9a978f, roughness: 0.8, side: THREE.DoubleSide }), tubeMat: std({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }), tubeLight: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.9, 1.3), toneMapped: false }), poleMat: std({ color: 0x8a8e94, metalness: 0.6, roughness: 0.45 }),
       poleGeo: mergeGeometries([new THREE.CylinderGeometry(0.07, 0.12, 7.4, 6).translate(0, 3.5, 0), new THREE.BoxGeometry(0.08, 0.08, 1.5).translate(0, 7.15, 0.65), new THREE.BoxGeometry(0.28, 0.12, 0.6).translate(0, 7.05, 1.25)]), TILE: loc.roads?.chunk || 2000, D, POLE_D: KERB_D * 2 };
     this.update = (cam, ms = null, within = 0) => this.frame(cam, ms, within); // (an own one: node/world.mjs puts its own round it)
   }

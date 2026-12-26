@@ -7,7 +7,7 @@ import { levelOut } from '../../../../src/airportGround.js';
 
 export class GridsK {
   constructor(K, E, w) {
-    this.E = E; this.w = w; this.J = K.shapes; const A = K.E, n = A.gather(), p = K.out(8), g = [[0, Int32Array, n], [1, Int32Array, n + 1], [2, Float64Array, p], [3, Float64Array, p], [4, Float64Array, p], [5, Uint8Array, p], [6, Uint8Array, n], [7, Int32Array, n]].map(([q, T, m]) => (q ? putIn(E, new T(A.memory.buffer, K.out(q), m)) : 0));
+    this.E = E; this.w = w; this.J = K.shapes; const A = K.E, n = A.gather(), p = K.out(8), g = [[0, Int32Array, n], [1, Int32Array, n + 1], [2, Float64Array, p], [3, Float64Array, p], [4, Float64Array, p], [5, Uint8Array, p], [6, Uint8Array, n], [7, Int32Array, n]].map(([q, T, m]) => (q ? putIn(E, new T(A.memory.buffer, K.out(q) >>> 0, m)) : 0));
     E.netSet(n, p, g[1], 0, 0, g[7], g[2], g[3], g[4], g[5], 0, putIn(E, K.props()), 0, g[6]); E.coreSet(w.half, w.size, w.waterLevel, w.loc.city ? 1 : 0);
     if (K.JH?.length) E.boxesSet(K.JH.length / 16, putIn(E, K.JH), putIn(E, K.JI), putIn(E, K.JD));
   }

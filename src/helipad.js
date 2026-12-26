@@ -11,44 +11,14 @@
 // through env.surfRay / env.surfPoint (World.surfRay), and World.maxGround knows its top. The stair house and the
 // windsock mast are solid obstacles (kern/hits.h), like the launch pad's tower.
 //
-// Cheap to draw: every pad shares five merged meshes (deck, paint, net, lamps, the night light pool) on shared
-// materials. Lights are the world's night lights: glow points on World.lightsMat (floods, obstruction lights), lamp
-// faces that glow in their own colour after dark, and a pool of flood light on the deck (no light objects: the
-// scene's fixed light set stays as it is).
+// Drawn by kern/sited.h, in New York's one layer of them (src/gfx/layers/sites.js): every pad's deck, paint, net, lamps and night light joined, the windsocks turned by the wind.
 import * as THREE from 'three';
-import { Place } from './place.js';
-import { glowTexture } from './materials.js';
 import { helipadModels } from './placeModels.js';
 import { HELIPAD_ROOFS } from './sites.js';
-import { setLook } from './matLook.js';
-import { placedMesh, padRoofs, turned } from './sitesK.js'; // (where each stands, its merged meshes and collision: kern/sitesBuild.h)
+import { placedMesh, padRoofs } from './sitesK.js'; // (where each stands and its collision: kern/sitesBuild.h)
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const NET = 1.6; // safety net width beyond the deck edge
-// the deck's paint: dark non-slip surface, white edge line, the yellow touchdown circle, the white H, the weight box
-function deckTexture() {
-  const s = 1024, c = document.createElement('canvas'); c.width = c.height = s;
-  const g = c.getContext('2d'), m = s / 24; // (drawn for a 24 m deck: the marks scale with smaller decks)
-  g.fillStyle = '#44484c'; g.fillRect(0, 0, s, s);
-  for (let k = 0; k < 9000; k++) { const v = 56 + Math.random() * 30; g.fillStyle = `rgba(${v},${v + 3},${v + 6},0.5)`; g.fillRect(Math.random() * s, Math.random() * s, 2 + Math.random() * 3, 2 + Math.random() * 3); }
-  g.strokeStyle = '#f2f2ee'; g.lineWidth = 0.35 * m; g.strokeRect(0.5 * m, 0.5 * m, s - m, s - m); // the landing area's edge
-  g.strokeStyle = '#f5c518'; g.lineWidth = 1.0 * m; g.beginPath(); g.arc(s / 2, s / 2, 6.6 * m, 0, Math.PI * 2); g.stroke(); // touchdown/positioning circle
-  g.fillStyle = '#f7f7f2'; const hw = 1.9 * m, hh = 2.6 * m, b = 0.75 * m; // the H (its legs along the approach)
-  g.fillRect(s / 2 - hw, s / 2 - hh, b, 2 * hh); g.fillRect(s / 2 + hw - b, s / 2 - hh, b, 2 * hh); g.fillRect(s / 2 - hw, s / 2 - b / 2, 2 * hw, b);
-  g.strokeStyle = '#f7f7f2'; g.lineWidth = 0.25 * m; g.strokeRect(s / 2 - 1.6 * m, s - 3.4 * m, 3.2 * m, 1.9 * m); // max weight box (tonnes)
-  g.fillStyle = '#f7f7f2'; g.font = `bold ${1.4 * m}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('6.0', s / 2, s - 2.42 * m);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-// the safety net: a coarse rope mesh (cut out by alphaTest)
-function netTexture() {
-  const s = 64, c = document.createElement('canvas'); c.width = c.height = s;
-  const g = c.getContext('2d'); g.clearRect(0, 0, s, s); g.strokeStyle = '#fff'; g.lineWidth = 5;
-  g.beginPath(); for (let k = 0; k <= 2; k++) { g.moveTo(k * 32, 0); g.lineTo(k * 32, s); g.moveTo(0, k * 32); g.lineTo(s, k * 32); } g.stroke();
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
 // one pad: a stored model (tools/models/helipad.mjs) on its roof (u along the roof's long axis, w across it, y up), its collision mesh and solids
 // at: where it stands on the roof (kern/sitesBuild.h sbRoofs): towards the view (the end nearer the look point), leaving room for the stair house behind
 class Pad {
@@ -72,8 +42,6 @@ class Pad {
   onDeck(x, z, m = 0) { const [u, w] = this.local(x, z); return Math.abs(u) < this.D + m && Math.abs(w) < this.D + m; }
 }
 
-const shape = (pos, nor, col, uv) => { const g = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['color', col, 3], ['uv', uv, 2]]) g.setAttribute(k, new THREE.BufferAttribute(a, n)); g.computeBoundingSphere(); return g; };
-const joinedOf = (L) => { const out = new Float32Array(L.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of L) { out.set(a, o); o += a.length; } return out; };
 export class Helipads {
   // cfgs: realCity.js CityScenery.helipads
   constructor(world, cfgs) {
@@ -83,51 +51,6 @@ export class Helipads {
     this.pads = L.map((c, k) => new Pad(c, M.pads[c.name], at[k]));
     this.start = this.pads.find((p) => p.start) || null;
     this.cms = this.pads.map((p) => p.cm);
-    this.buildMeshes(M.sock);
+    this.sock = M.sock; this.stats = { pads: this.pads.length, collTris: this.cms.reduce((a, c) => a + c.n, 0) };
   }
-  // the pads' own numbers one after another
-  joined(get) { return joinedOf(this.pads.map((p) => get(p.M))); }
-  buildMeshes(sock) {
-    const grp = (this.group = new Place('helipads'));
-    this.mats = {
-      deck: new THREE.MeshStandardMaterial({ map: deckTexture(), roughness: 0.85, metalness: 0.05 }),
-      paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3 }),
-      net: new THREE.MeshStandardMaterial({ map: netTexture(), color: 0x2a2c2e, alphaTest: 0.5, roughness: 0.9 }),
-      lamp: new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3 }), // (glows in its own colour: below)
-      pool: new THREE.MeshBasicMaterial({ map: glowTexture(), color: new THREE.Color(1.0, 0.94, 0.8), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }),
-    };
-    setLook(this.mats.lamp, 'own-glow'); // (gfx/layers/sites.js kindOf)
-    this.meshes = {};
-    // every pad's own points and directions stood on their roofs, one mesh's after another, in one call
-    const KINDS = ['deck', 'paint', 'net', 'lamp', 'pool'], SETS = [...KINDS.flatMap((k) => [(M) => M.shapes[k].pos, (M) => M.shapes[k].nor]), (M) => M.lamps.p, (M) => M.small.p];
-    const stood = turned(SETS.flatMap((get, q) => this.pads.map((p) => ({ a: get(p.M), turn: q < KINDS.length * 2 && q % 2 === 1, pad: p })))), placed = SETS.map((_, q) => joinedOf(stood.slice(q * this.pads.length, (q + 1) * this.pads.length)));
-    for (const [q, k] of KINDS.entries()) {
-      const m = new THREE.Mesh(shape(placed[q * 2], placed[q * 2 + 1], this.joined((M) => M.shapes[k].col), this.joined((M) => M.shapes[k].uv)), this.mats[k]); m.name = 'helipad-' + k;
-      m.castShadow = k === 'deck' || k === 'paint'; m.receiveShadow = k !== 'pool';
-      if (k === 'pool') m.renderOrder = 2;
-      grp.add(m); this.meshes[k] = m;
-    }
-    // the lamps: glow points on the world's night-light material (shown after dark)
-    const points = (which, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(placed[KINDS.length * 2 + (which === 'small' ? 1 : 0)], 3)); g.setAttribute('color', new THREE.BufferAttribute(this.joined((M) => M[which].c), 3)); grp.add(new THREE.Points(g, mat)); };
-    points('lamps', this.w.lightsMat); this.mats.small = this.w.lightsMat.clone(); this.mats.small.size = this.w.lightsMat.size / 3; points('small', this.mats.small); // (switched with the world's)
-    // windsocks: one small mesh each, turned by the wind
-    const sg = shape(sock.pos, sock.nor, sock.col, sock.uv), sm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
-    this.socks = this.pads.map((p) => { const m = new THREE.Mesh(sg, sm); m.position.copy(p.sockAt); m.castShadow = true; grp.addMoving(m); return m; });
-    this.mats.sock = sm;
-    this.stats = { pads: this.pads.length, tris: Object.values(this.meshes).reduce((a, m) => a + m.geometry.attributes.position.count / 3, 0), collTris: this.cms.reduce((a, c) => a + c.n, 0) };
-    this.w.group.add(grp);
-  }
-  // ---- collision (World.maxGround / surfRay / surfPoint) ----
-  // ---- per frame: lights after dark, the socks in the wind ----
-  update(dt, world) {
-    const night = world.night || (world.W?.dark ?? 0) > 0.55;
-    if (this.mats.small) this.mats.small.opacity = world.lightsMat.opacity;
-    if (night !== this.night) { this.night = night; this.mats.lamp.emissiveIntensity = night ? 0.8 : 0.2; this.mats.pool.opacity = night ? 0.5 : 0; this.meshes.pool.visible = night; }
-    const w = world.windBase, sp = Math.hypot(w.x, w.z), droop = 1.35 - Math.min(1, sp / 8) * 1.2; // limp in calm air, straight out in a breeze
-    const yaw = sp > 0.05 ? Math.atan2(w.x, w.z) : 0; // (the sock points downwind)
-    this.sway = (this.sway || 0) + dt;
-    for (const s of this.socks) s.rotation.set(droop + Math.sin(this.sway * 3.1) * 0.05, yaw + Math.sin(this.sway * 2.3) * 0.08 * Math.min(1, sp / 3), 0, 'YXZ');
-  }
-  dispose() { for (const [k, m] of Object.entries(this.mats)) { if (k !== 'pool' && k !== 'small') m.map?.dispose(); m.dispose(); } } // (the glow texture is shared)
 }
-

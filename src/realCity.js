@@ -3,7 +3,7 @@
 // interior-mapped windows lit at night). Which of it is wanted and when, the jobs that make it, what comes back of them, what is drawn, solid and lettered: C++.
 // Here: the files it reads (a piece at a time as it asks), the workers its jobs are carried to and their answers kept till it has read them, the facade programs' numbers, and
 // the boxes of an irregular building, worked out when something first touches it (setback.js: the one thing still made in JavaScript).
-// The files it stands on must be there and be this game's: the baked setbacks and the far city, or the place doesn't load (withFar: farCity.js)
+// The files it stands on must be there and be this game's: the baked setbacks and the far city, or the place doesn't load (kern/placeOpen.h, placeExtra.h FarFile)
 import { STEP } from './stepClock.js';
 import { FACADES, facadeSync, facRow, facOpts } from './facades.js';
 import { streamPool } from './pool.js';
@@ -81,7 +81,7 @@ export class CityScenery {
     // buildings) now, the rest once it has started, first of World.later. Without a start (Node), all now
     const sites = st ? [st, ...(W.startHeli ? this.helipads : []).map((h) => [h.x, h.z]), ...(W.stuntPlan?.pads || []).map((P) => [P.x, P.z])] : [], q = I(Float64Array.from(sites.flat())), wait = E.csOpen(this.S, q, sites.length, st ? 1 : 0); E.hfree(q); if (wait < 0) throw new Error(this.torn); this.roofs();
     if (wait) (W.later ??= []).unshift(() => { if (!this.S) return; E.csLater(this.S); LY.yieldFar = () => (this.held = !!this.S && !!E.csView(this.S, performance.now())); });
-    this.far = D.farCity ? new FarCity(this, D.farCity, W.qName, H.tiles) : null; // (every building past the reach of these. In the page only: D.farCity, withFar)
+    this.far = D.farCity ? new FarCity(this, D.farCity, W.qName, H.tiles) : null; // (every building past the reach of these. In the page only: D.farCity)
     const w = this.read(5); this.loadWork = { ...workSince(w0), irr: this.footStats.irr, n: this.footStats.n }; ['index', 'tests', 'cells', 'verts'].forEach((k, i) => { this.loadWork[k] += w[i]; }); // (setback.js WORK at load: tools/test/setbacks.js)
     this.msTall = performance.now() - t0;
   }

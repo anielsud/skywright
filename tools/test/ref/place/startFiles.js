@@ -2,13 +2,13 @@
 // for the suites that hold those against each other, or want the files as JavaScript has them.
 import { layoutWanted } from '../../../../src/layout/format.js';
 import { siteBytes } from '../../../../src/packs.js';
-import { openWords } from '../../../../src/gunzip.js';
+import { decodeFarCity } from '../../../bake/farRead.mjs';
 import { stamped } from '../../../../src/stamps.js';
 import { CityFits } from '../../../../src/cityFits.js';
 import { toLocal } from '../../../../src/realworld.js';
 import { GROUND_MAPS } from '../../../../src/groundMap.js';
 
-export const FORMAT = 2;
+export const FORMAT = 3;
 // the index checked: what is wrong with it is an error of the place's loading
 export function checkIndex(ix, at = 'squares.json') { /* (p: none where a bake has no parts) */
   const bad = (why) => { throw new Error(`${at}: ${why}`); }; if (!ix || typeof ix !== 'object') bad('not an index'); if (ix.v !== FORMAT) bad(`format ${ix.v}, this game reads ${FORMAT}`); ix.p ??= []; ix.off ??= [];
@@ -30,8 +30,7 @@ export async function withFits(Q) {
   if (!Q?.index.n.length) return Q; const at = Q.dir + 'buildings.gz'; if (!Q.index.b) throw new Error(`${at}: the index names none (tools/bake/fits.mjs, then squares_index.mjs)`);
   let z; try { z = await siteBytes(`${at}?v=${Q.index.b}`); } catch (e) { throw new Error(`${at}: ${e?.message || e}`); } Q.fits = new CityFits(new Uint8Array(z), at).covers(Q.index); if (Q.index.far) Q.fits.far = `${Q.dir}farcity.bin.gz?v=${Q.index.far}`; return Q;
 }
-// farcity.bin: 'SKF1', uint32 header length, JSON header, int16 words
-export async function decodeFarCity(z) { const F = await openWords(z, 'SKF1'); return { hdr: F.hdr, w: F.s, need: F.need, get W() { return F.S; } }; } // (z: the file; w: its words, those in that need(a, b) asked for; W: every one in)
+export { decodeFarCity };
 // a city's far city with the place's data (D.farCity), as its buildings are: those on the new streets, where there are any (cityFits.js). A file that isn't there, or isn't of this city: an error that names it
 const fileOf = (loc, squares) => squares?.fits?.far || `assets/real/${loc.id}/farcity.bin.gz`;
 // its bytes asked for as soon as the squares' index says which file it is (squares: a promise), beside all else a place needs; whatever goes wrong is told by withFar

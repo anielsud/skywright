@@ -1,6 +1,5 @@
-// What a World paints and pours when it's made, by compiled code (kern/paint.cpp). The waves, the noise and the shore give null without
-// WebAssembly: their callers' own JavaScript then, which makes the same (tools/test/paintkern.js); the airfield's
-// pictures have no other maker. One module for all of it, let go a while after the last use (paintDone: the World's made).
+// What a World paints and pours when it's made, by compiled code (kern/paint.cpp). The waves and the shore give null without
+// WebAssembly: their callers' own JavaScript then, which makes the same (tools/test/paintkern.js). One module for all of it, let go a while after the last use (paintDone: the World's made).
 import { WASM } from '../vendor/kern/paint.js';
 import { KMOD, instance, always, putIn, outOf } from './kernMod.js';
 
@@ -8,8 +7,6 @@ let E = null;
 const kit = () => (KMOD.on ? (E ||= instance('paint', WASM)) : null);
 export const paintDone = () => { E = null; };
 const F64 = (a) => putIn(E, Float64Array.from(a), E.room);
-// World.tileNoise's
-export function tileK(seed, s, octs, tint, base, amp) { if (!kit()) return null; E.reset(); const a = F64(octs.flat()), t = F64(tint), o = E.room(s * s * 4); E.tile(seed, s, a, octs.length, t, base, amp, o); return outOf(E, Uint8ClampedArray, o, s * s * 4); }
 // waves.js: waves [kx, ky, amplitude, phase] summed over an s x s tile
 function sums(s, waves, X, Y) {
   E.reset(); const w = new Float64Array(s * 2); for (let k = 0; k < s; k++) { w[k * 2] = Math.cos(2 * Math.PI * k / s); w[k * 2 + 1] = Math.sin(2 * Math.PI * k / s); }
@@ -22,11 +19,3 @@ export function shoreK(H, R, st, o, wl, C) {
   if (!kit()) return null; E.reset(); E.shore(putIn(E, H, E.room), R, st, o, wl, C); const [p, n, ip, , qp, nq] = outOf(E, Uint32Array, E.res(), 6), q = outOf(E, Uint32Array, qp, nq * 8), b = new Float32Array(q.buffer);
   return { P: outOf(E, Float32Array, p, n), chunks: Array.from({ length: nq }, (_, k) => ({ index: outOf(E, Uint32Array, ip + q[k * 8] * 4, q[k * 8 + 1] - q[k * 8]), box: [...b.subarray(k * 8 + 2, k * 8 + 8)] })).filter((c) => c.index.length) };
 }
-// the airfield's pictures (kern/airpaint.h), each rgba8, bottom row first. glyphs: the sheet's coverage or null; text: its numbers and the labels
-const air = () => { (E ||= always('paint', WASM)).reset(); return E; };
-const painted = (n, paint) => { const o = E.room(n); paint(o); return outOf(E, Uint8Array, o, n); };
-const sheetIn = (glyphs) => (glyphs ? putIn(E, glyphs, E.room) : 0);
-export function stripK(w, h, len, width, seed, glyphs, text) { air(); const g = sheetIn(glyphs), t = putIn(E, text, E.room); return painted(w * h * 4, (o) => E.strip(w, h, len, width, seed, g, t, o)); }
-export function taxiwayK(conn, seed) { air(); return painted(128 * (conn ? 512 : 256) * 4, (o) => E.taxiway(conn ? 1 : 0, seed, o)); }
-export function apronK(seed, stands, glyphs, text) { air(); const s = F64(stands), g = sheetIn(glyphs), t = putIn(E, text, E.room); return painted(1024 * 2048 * 4, (o) => E.apron(seed, s, stands.length / 2, g, t, o)); }
-export function floodlitK(masts) { air(); const m = F64(masts); return painted(256 * 512 * 4, (o) => E.floodlit(m, masts.length / 2, o)); }

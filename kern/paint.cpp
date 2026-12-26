@@ -1,24 +1,12 @@
-// What a World paints and pours when it's made (src/paintK.js): the ground's fine
-// noise, the tileable wave maps and the shore's water. Pixel for pixel, triangle for triangle what the
-// JavaScript in world.js, waves.js and realBuildings.js makes (tools/test/paintkern.js). And the airfield's
-// painted pictures (airpaint.h), which only this makes (tools/test/airpaint.js).
+// What a World paints and pours when it's made (src/paintK.js): the tileable wave
+// maps and the shore's water. Pixel for pixel, triangle for triangle what the
+// JavaScript in world.js and waves.js made (tools/test/paintkern.js).
 #include "earfull.h"
-#include "noise.h"
 
 EX(room) void* room(u32 n) { return J.get(n + 8); }
 EX(reset) void reset() { J.reset(); T.reset(); K.reset(); }
 
 SI u8 clampB(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (u8)__builtin_rint(v); } // (a Uint8ClampedArray's rounding)
-// World.tileNoise: s x s of value noise, no octaves of [cells across, amount], each texel tinted (rgb) and a little random
-EX(tile) void tile(u32 seed, int s, const double* oc, int no, const double* tint, double base, double amp, u8* out) {
-  Rnd r{seed}; double* V = mk0<double>(T, s * s);
-  struct Col { int a, b; double f; }; Col* C = mk<Col>(T, s);
-  for (int k = 0; k < no; k++) { const int P = (int)oc[k * 2]; const double am = oc[k * 2 + 1]; float* L = mk<float>(T, P * P); for (int i = 0; i < P * P; i++) L[i] = r();
-    for (int x = 0; x < s; x++) { const double f = (double)x / s * P, i = flo(f), u = f - i; C[x] = {(int)i % P, ((int)i + 1) % P, u * u * (3 - 2 * u)}; }
-    for (int y = 0; y < s; y++) { const float *A = L + C[y].a * P, *B = L + C[y].b * P; const double sv = C[y].f; double* o = V + y * s; for (int x = 0; x < s; x++) { const Col& c = C[x]; const double su = c.f; o[x] += ((A[c.a] * (1 - su) + A[c.b] * su) * (1 - sv) + (B[c.a] * (1 - su) + B[c.b] * su) * sv) * am; } } }
-  for (int i = 0; i < s * s; i++, out += 4) { const double k = base + V[i] * amp + (r() - 0.5) * 24; out[0] = clampB(k * tint[0]); out[1] = clampB(k * tint[1]); out[2] = clampB(k * tint[2]); out[3] = 255; }
-}
-#include "airpaint.h"
 
 // ---- pictures made of plane waves with whole wave numbers (waves.js): the sum is one inverse Fourier transform of the few numbers
 // that say which waves, two sums (the slopes along x and along y) as one's two parts

@@ -24,6 +24,16 @@ const SB = 4; // (relief groups a block a side)
 // Settings > Whole city to the horizon (main.js): off, none of it drawn or made
 export const FAR_ON = { on: true };
 
+// farcity.bin: 'SKF2', uint32 header length, JSON header, then in pieces int16 words, each piece as columns (tools/bake/farPack.mjs) and made into words as it is opened (kern/farPack.h), by the game (kern/placeExtra.h FarFile), by the bake and the tests (tools/bake/farRead.mjs).
+// Its pieces, in order: a tile's low boxes, its tall ones; a relief group. { of: boxes a class } or { rg: the relief's row in the header }, size: bytes in the file (unzipped), words: how many come of them
+export const FAR_PACK = { v: 2, tag: 'SKF2', BOX: 21, TOP: 9, WALL: 5 };
+export function farPieces(H) {
+  const box = (of) => { const n = of.reduce((a, b) => a + b, 0); return n ? [{ of, size: n * FAR_PACK.BOX, words: n * 10 }] : []; };
+  return [...H.tiles.flatMap((t) => [...box([t[3]]), ...box(t.slice(4, 8))]), ...H.relief.map((rg) => ({ rg, size: rg[4] * FAR_PACK.TOP + rg[5] * FAR_PACK.WALL, words: rg[4] * 6 + rg[5] * 7 }))];
+}
+// (a level's cells along a group's side, and its steps of height in the file's quarter metres)
+export const reliefGrid = (H, lv) => [Math.round((FAR_CITY.G * H.tile) / FAR_CITY.RES[lv]), FAR_CITY.HQ[lv] * 4];
+
 // The page's part: the file's header put in (its words, and which mesh is next: kern/cityStream.h horizon)
 export class FarCity {
   // C: { core (the city's drawing), E, S (the city's stream) }, data: its file's header (storedK.js FarFile), q: the tier's name

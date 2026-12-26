@@ -17,12 +17,12 @@ struct Packed {
   void drop() { hfree(z); hfree(in); hfree(at); hfree(zAt); z = in = 0; at = zAt = 0; T = 0; }
   void free() { drop(); hfree(out); out = 0; size = 0; }
   u8* taken() { u8* o = out; out = 0; free(); return o; } // (the contents, the caller's now)
-  // f: m bytes, this one's now. Whole: opened here; in pieces: when they're asked for. false: not such a file. clear: what isn't in yet reads as nothing (not: a big file's memory isn't touched till its pieces come: only for who asks, need, before each read)
-  bool open(u8* f, u32 m, bool clear = true) {
+  // f: m bytes, this one's now. Whole: opened here; in pieces: when they're asked for. false: not such a file. clear: what isn't in yet reads as nothing (not: a big file's memory isn't touched till its pieces come: only for who asks, need, before each read). first: only its first piece is opened here, who asks opens the others itself (piece)
+  bool open(u8* f, u32 m, bool clear = true, bool first = false) {
     free(); z = f; nz = m; if (m < 18 || f[0] != 31 || f[1] != 139 || f[2] != 8) { free(); return false; } memset(f + m, 0, ROOM);
     if (f[3] & 4 && f[12] == 'S' && f[13] == 'K') { const u32 l = f[14] | f[15] << 8; if (l < 12 || l % 12 || 16 + l > m) { free(); return false; } n = left = l / 12; at = (u32*)halloc((n + 1) * 4); zAt = (u32*)halloc((n + 1) * 4); in = (u8*)halloc(n); memset(in, 0, n); at[0] = zAt[0] = 0;
       for (int i = 0; i < n; i++) { const u32 a = word(f + 16 + i * 12), b = word(f + 20 + i * 12); if (a > m - zAt[i] || b > MOST - at[i] || b / 1040 > a) { free(); return false; } zAt[i + 1] = zAt[i] + a; at[i + 1] = at[i] + b; } if (zAt[n] != m) { free(); return false; }
-      size = at[n]; out = (u8*)halloc(size + ROOM); if (clear) memset(out, 0, size); memset(out + size, 0, ROOM); return true; }
+      size = at[first ? 1 : n]; out = (u8*)halloc(size + ROOM); if (clear) memset(out, 0, size); memset(out + size, 0, ROOM); return true; }
     size = word(f + m - 4); if (size > MOST || size / 1040 > m) { free(); return false; } out = (u8*)halloc(size + ROOM); if (!one(z, nz, out, size)) { free(); return false; } drop(); left = 0; n = 0; return true;
   }
   // bytes a up to b are in from now on; false: past its end, or a piece is broken
@@ -31,6 +31,8 @@ struct Packed {
     for (; i < n && at[i] < b; i++) if (!in[i]) { const u32 m = zAt[i + 1] - zAt[i], want = at[i + 1] - at[i]; if (!one(z + zAt[i], m, out + at[i], want)) return false; in[i] = 1; if (!--left) { drop(); return true; } }
     return true;
   }
+  // piece i into o (at[i + 1] - at[i] bytes, and ROOM); false: broken
+  bool piece(int i, u8* o) const { return one(z + zAt[i], zAt[i + 1] - zAt[i], o, at[i + 1] - at[i]); }
   bool all() { return need(0, size); }
   // where the piece byte a is in ends (all of it in: the file's end)
   u32 endOf(u32 a) const { if (!at) return size; int i = 0, h = n - 1; while (i < h) { const int m = (i + h + 1) >> 1; if (at[m] <= a) i = m; else h = m - 1; } return at[i + 1]; }

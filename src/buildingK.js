@@ -8,7 +8,7 @@ import { lies } from './lies.js';
 import { WEATHERS, textAt } from './placeK.js';
 import { dice } from './weatherK.js';
 
-const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED] = [8, 128], KINDS = Object.keys(WEATHERS), DRAPES = ['streams', 'falls', 'lakes', 'river', 'cables']; // (kern/place.h Making: DONE's others, FILES, OF_*)
+const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED] = [8, 128], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
 // (kern/place.h plSay, in its order: _: where something lies)
 const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_cityT', 'dR', 'dSt', '_seg', '_segStart', '_ids', '_cs', '_sf', 'segs', 'nC', 'nIds', 'S', 'B', '_cells', '_points', 'i0', 'j0', 'nI', 'nJ', 'points',
   '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky', 'nNear'];
@@ -30,10 +30,10 @@ export class BuildingK {
   // its numbers now
   get is() { const D = new Float64Array(this.E.memory.buffer, this.E.plSay() >>> 0, SAYS.length), o = {}; SAYS.forEach((k, i) => { o[k] = D[i]; }); return o; }
   view(T, p, n) { return new T(this.E.memory.buffer, p, n); }
-  // what lies on the ground out of the map (kern/placeWaters.h), k of DRAPES: a copy, its own memory given back; null: none here. pos: its points; lists: what else each has; index: its triangles; nums: numbers of its own; first: how many corners come first
-  drape(k) {
-    const { E } = this, q = DRAPES.indexOf(k), [p, a, b, i, d, n, na, nb, ni, nd, first] = this.view(Uint32Array, E.plDrape(q) >>> 0, 11).slice(); if (!n) return null; const F = (at, m) => this.view(Float32Array, at, m).slice();
-    const o = { pos: F(p, n), lists: [F(a, na), F(b, nb)], index: this.view(Uint32Array, i, ni).slice(), nums: d ? this.view(Float64Array, d, nd).slice() : null, first }; E.plDrapeLet(q); return o;
+  // what lies on the ground out of the map (kern/placeWaters.h): where each is, for what has it drawn; null: none here. streams, falls: the struct, its corners in all and the rivers'; at: ten numbers a fall that was found
+  get laid() {
+    const { E } = this, [s, f, at, n, l, r, , c, m] = this.view(Float64Array, E.plLaid() >>> 0, 9), of = (p) => { if (!p) return null; const [nAll, nRiver] = this.view(Int32Array, p + 24, 2); return { p, nAll, nRiver }; };
+    return { streams: of(s), falls: f ? { p: f, at: this.view(Float64Array, at, n).slice() } : null, lakes: l ? { p: l } : null, river: r ? { p: r } : null, cables: m ? { p: c, n: m } : null };
   }
   // a copy of its own for the page and the stream workers, who share one; the module goes on reading its own
   shared(T, p, n) { const A = shareable(T, n); A.set(this.view(T, p, n)); lies(A, this.E, p); return A; }

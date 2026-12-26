@@ -8,7 +8,7 @@ import { REAL_LOCATIONS as WAS } from './ref/place/realworld.js';
 import { rawHeight as rawWas } from './ref/place/netWork.js';
 import { openNet } from '../../src/netCols.js';
 import { landE } from '../../src/worldK.js';
-import { STAMPS } from '../../src/stamps.js';
+import { STAMPS, wanted } from '../../src/stamps.js';
 import { putIn } from '../../src/kernMod.js';
 import { mulberry32 } from '../../src/noise.js';
 import { Color } from 'three';
@@ -85,10 +85,10 @@ function brokenNet(id, ok) {
 }
 // ---- a stamp that is wrong, a file that isn't there, one cut short: in loadReal, as the page and a World get it
 async function stamps(ok) {
-  const id = 'nyc', loc = { ...REAL_LOCATIONS[id] }, f0 = globalThis.fetch, dir = `assets/real/${id}/`, kept = STAMPS[id].net, tried = async (f, again = '') => { globalThis.fetch = (u, o) => f(String(u?.url ?? u).replace('?sky-dl=1', again)) || (/^https?:|geo\.bin$/.test(String(u)) ? Promise.reject(new Error('offline')) : f0(String(u?.url ?? u).replace('?sky-dl=1', ''), o)); try { await loadReal(loc, 'medium'); return 'loaded'; } catch (e) { return e.message; } finally { globalThis.fetch = f0; } };
+  const id = 'nyc', loc = { ...REAL_LOCATIONS[id] }, f0 = globalThis.fetch, dir = `assets/real/${id}/`, kept = STAMPS[id].net, was_ = wanted(id, 'net'), tried = async (f, again = '') => { globalThis.fetch = (u, o) => f(String(u?.url ?? u).replace('?sky-dl=1', again)) || (/^https?:|geo\.bin$/.test(String(u)) ? Promise.reject(new Error('offline')) : f0(String(u?.url ?? u).replace('?sky-dl=1', ''), o)); try { await loadReal(loc, 'medium'); return 'loaded'; } catch (e) { return e.message; } finally { globalThis.fetch = f0; } };
   const was = realData(loc), cut = (f) => (u) => (u.endsWith(f) ? Promise.resolve(new Response(fileOf(id, f).subarray(0, Math.min(5000, fileOf(id, f).length >> 1)))) : null), gone = (f) => (u) => (u.endsWith(f) ? Promise.resolve(new Response('', { status: 404 })) : null), expect = (name, got, want) => ok(name, got === want ? '' : got, want);
-  STAMPS[id].net = 'other'; expect('another stamp wanted of the roads', await tried(() => null), `${dir}net.bin.gz: made for other data or code (its stamp ${kept}, this game wants other). Bake it again, or stamp it: tools/bake/stamps.mjs`); STAMPS[id].net = kept;
-  const sb = STAMPS[id].setbacks; STAMPS[id].setbacks = 'other'; expect('and of the setbacks', await tried(() => null), `${dir}setbacks.bin.gz: made for other data or code (its stamp ${sb}, this game wants other). Bake it again, or stamp it: tools/bake/stamps.mjs`); STAMPS[id].setbacks = sb;
+  STAMPS[id].net = 'other'; expect('another stamp wanted of the roads', await tried(() => null), `${dir}net.bin.gz: made for other data or code (its stamp ${was_}, this game wants other). Bake it again, or stamp it: tools/bake/stamps.mjs`); STAMPS[id].net = kept;
+  const sb = STAMPS[id].setbacks, sbWas = wanted(id, 'setbacks'); STAMPS[id].setbacks = 'other'; expect('and of the setbacks', await tried(() => null), `${dir}setbacks.bin.gz: made for other data or code (its stamp ${sbWas}, this game wants other). Bake it again, or stamp it: tools/bake/stamps.mjs`); STAMPS[id].setbacks = sb;
   for (const f of ['net.bin.gz', 'setbacks.bin.gz', 'meta.json', 'hi.bin.gz', 'cover.png', 'roads.bin.gz', 'osm.json', 'fine.bin.gz', 'city.bin.gz']) { expect(`${f} not there`, await tried(gone(f)), `${dir}${f}: 404`); const m = await tried(cut(f)); ok(`${f} cut short`, m.startsWith(`${dir}${f}: `) ? '' : m, m); }
   for (const f of ['bridges.bin.gz', 'layout/index.json']) { const m = await tried(cut(f)); ok(`${f} cut short`, m.startsWith(`${dir}${f}: `) ? '' : m, m); }
   ok('the place that was loaded before is as it was', realData(loc) === was ? '' : 'another'); { const m = await tried(cut('net.bin.gz'), '?sky-dl=1'); ok('a broken copy the browser kept, the server\'s whole: it loads', m === 'loaded' ? '' : m); }

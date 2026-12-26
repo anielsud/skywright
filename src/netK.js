@@ -25,7 +25,7 @@ export class NetK {
   views() { const K = this, got = {}; let b = null; for (const [f, T, n, p] of this.of) Object.defineProperty(this.cols, f, { enumerable: true, configurable: true, get() { if (f === 'lay' && !K.laid) return undefined; const m = K.E.memory.buffer; if (m !== b) { b = m; for (const k in got) got[k] = null; } return (got[f] ||= new T(m, p, n)); } }); }
   // nothing reads it any more: its memory back
   end() { finish(this.E); }
-  out(q) { return new Int32Array(this.E.memory.buffer, this.E.netOut(), 32)[q]; }
+  out(q) { return new Int32Array(this.E.memory.buffer, this.E.netOut() >>> 0, 32)[q]; }
   get(q, T, n) { return outOf(this.E, T, this.out(q), n); }
   // the baked layout's chunks (World.layGrid's): cols.lay, whether it has each road whole (roads.js inLayout)
   layout(G) { const E = this.E; E.laySet(G.S, G.i0, G.j0, G.n, G.m, putIn(E, G.b)); this.laid = true; E.layRoads(this.at.lay); }

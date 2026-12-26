@@ -1,9 +1,10 @@
-// The water, drawn by C++ (kern/waters.h Sea): the sea about the camera, the core's shores, the baked layout's water and the lakes: one program for each way the ground's
-// depth is known. The layout's pieces come and go as its chunks stream and change level: the C++ takes them from the chunks themselves (kern/chunks.h), in the same frame. What is left here is the page's: the materials, the
-// textures the game makes and rewrites (the fine heights, the ripples' canvas, the streamed tiles' depths, the far field's dry cells), the
-// pieces' arrays, the numbers of the pictures (World.waterU: tiles.js updateWaterDepth, farfield.js) and the water's own colours. Its light is the weather's (kern/weather.h).
-import { registerLayer, ORDER, BITS } from '../layers.js';
-import { Aloft, lay } from '../../skyK.js';
+// The water, set up and drawn by C++ (kern/waters.h Sea): the sea about the camera, the core's shores, the baked layout's water, the lakes and the new ground's squares': one program for each way the
+// ground's depth is known. The layout's pieces come and go as its chunks stream and change level: the C++ takes them from the chunks themselves (kern/chunks.h), in the same frame; the fine heights, the
+// ripples and the shore from what the World's making left (WaterBed), the depths and the dry squares past the core from the outer tiles (kern/farWater.h). Its light is the weather's (kern/weather.h).
+// Here: the lakes, handed over once, and which of it is to be seen.
+import { ORDER, BITS } from '../layers.js';
+import { drawn, inAir } from '../stageK.js';
+import { air } from '../../airK.js';
 import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
@@ -12,46 +13,15 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.water';
-const PIC = { fine: 0, nrm: 1, outer: 2, mask: 3 }, KIND = { shore: 1, deep: 2, pond: 3 }, GROUP = { plane: 0, shore: 1, layout: 2, cliffs: 3, lakes: 4, squares: 5 }; // (kern/waters.h Sea)
-
-registerLayer({
-  id: ID, views: ['flight'], life: 'world', order: ORDER.water, bits: BITS.world,
-  async create(ctx) {
-    const W = ctx.flight?.world, g = ctx.gfx, U = W?.waterU; if (!U || !W.water) throw new Error('no World water');
-    const reef = U.reef.value > 0 ? '_reef' : '', names = ['water_low', 'water_low_shore', 'water_low_vdepth'].map((n) => n + reef), ids = await Promise.all(names.map((n) => ctx.material(n)));
-    const K = new Aloft(ctx, 'sea', (E, A) => E.seaNew(A), Object.fromEntries(names.map((n, i) => [n, ids[i]])));
-    ctx.water = { W, U, K, pics: {}, lake: 0, lakes: null, open: false };
-    const f = U.fineTex.value.image, fine = ctx.texture({ width: f.width, height: f.height, format: 'r32f' }); g.textureData(fine, f.data, { width: f.width, height: f.height }); K.E.seaPic(K.p, PIC.fine, fine);
-    const c = U.nrm.value.image, nrm = ctx.texture({ width: c.width, height: c.height, format: 'rgba8', levels: Math.floor(Math.log2(c.width)) + 1, webUpload: true }); g.uploadImage(nrm, c); g.generateMipmaps(nrm); K.E.seaPic(K.p, PIC.nrm, nrm);
-  },
-  update(ctx, frame) {
-    const S = ctx.water, { W, U, K } = S, L = W.layout;
-    picture(ctx, S, 'outer', U.outerTex.value, 'r16f'); picture(ctx, S, 'mask', U.farMask.value, 'r8'); numbers(K.st, U, W.towns?.lakes?.pond, S.pics); pieces(S);
-    const b = (o, k) => (o && o.visible && !o.high ? 1 << k : 0), on = ctx.on && shown(W.group) ? b(W.water, GROUP.plane) | b(W.shoreWater, GROUP.shore) | b(L?.group, GROUP.layout) | b(L?.cliffGroup, GROUP.cliffs) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) | (W.squares ? 1 << GROUP.squares : 0) : 0;
-    { const V = K.line.v; V[0] = on; V[1] = L?.ck?.p || 0; } K.frame(ctx, frame, true);
-  },
-  dispose(ctx) { const K = ctx.water?.K; if (K) { K.E.seaFree(K.p); K.free(); } },
-});
-// a texture the game makes or rewrites in flight, by its version
-function picture(ctx, S, k, t, format) {
-  const P = S.pics[k], g = ctx.gfx; if (!t || (P && P.of === t && P.ver === t.version)) return; const im = t.image, tex = P && P.of === t ? P.tex : ctx.texture({ width: im.width, height: im.height, format });
-  g.textureData(tex, im.data, { width: im.width, height: im.height }); if (tex !== P?.tex) S.K.E.seaPic(S.K.p, PIC[k], tex); S.pics[k] = { of: t, ver: t.version, tex };
-}
-// the World's numbers, in Sea.st's order
-function numbers(s, U, pond, pics) {
-  let k = 0; const c = (q) => { s[k++] = q.r; s[k++] = q.g; s[k++] = q.b; }, f = U.fineGrid.value, o = U.outerOrigin.value, m = U.farMaskOrigin.value;
-  s[k++] = f.x; s[k++] = f.y; s[k++] = f.z; s[k++] = f.w; s[k++] = o.x; s[k++] = o.y; s[k++] = pics.outer ? U.outerSize.value : 0; s[k++] = m.x; s[k++] = m.y; s[k++] = pics.mask ? U.farMaskSize.value : 0; s[k++] = U.farCell.value;
-  c(U.deepCol.value); c(U.shallowCol.value); c(U.sandCol.value); s[k++] = U.foamAmt.value; s[k++] = U.reef.value;
-  if (pond) { c(pond.deep); c(pond.shallow); c(pond.sand); s[k++] = pond.foam; }
-}
-// the page's own pieces: the shore once, the lakes as they are made
-function pieces(S) {
-  const { W, K } = S, E = K.E, lakes = W.towns?.lakes || null; if (S.open && S.lakes === lakes) return; S.lakes = lakes; E.seaBegin(K.p);
-  if (!S.open && W.shoreWater) { const { pos, index } = W.shoreWater, [P, I] = lay(E, pos, index); E.seaPiece(K.p, KIND.shore, GROUP.shore, P, 0, pos.length / 3, I, index.length); } S.open = true;
-  if (S.lake) E.seaLet(K.p, S.lake); S.lake = lakes ? add(E, K.p, lakes) : 0; K.pen.send();
-}
-// (the lakes end to end, one mesh)
-function add(E, p, { parts, pond }) {
-  let nv = 0, ni = 0; for (const w of parts) { nv += w.dep.length; ni += w.idx.length; } const at = [nv * 12, nv * 4, ni * 4].map((n) => E.aalloc(n) >>> 0), P = new Float32Array(E.memory.buffer, at[0], nv * 3), D = new Float32Array(E.memory.buffer, at[1], nv), I = new Uint32Array(E.memory.buffer, at[2], ni); let v = 0, i = 0;
-  for (const w of parts) { P.set(w.pos, v * 3); D.set(w.dep, v); I.set(w.idx, i); if (v) for (let q = i; q < i + w.idx.length; q++) I[q] += v; v += w.dep.length; i += w.idx.length; } return E.seaPiece(p, pond ? KIND.pond : KIND.deep, GROUP.lakes, at[0], at[1], nv, at[2], ni);
-}
+const GROUP = { plane: 0, shore: 1, layout: 2, cliffs: 3, lakes: 4, squares: 5 }; // (kern/waters.h Sea)
+const lakesOf = (ctx) => ctx.flight.world.towns?.lakes || null, bit = (o, k) => (o && o.visible && !o.high ? 1 << k : 0);
+// the lakes as Sea::open takes them, where the World's build left them (kern/placeWaters.h Drapes)
+const told = (E, lakes) => (lakes ? new Float64Array(E.memory.buffer, lakes.p, 6) : [0, 0, 0, 0, 0, 0]);
+drawn(ID, { life: 'world', order: ORDER.water, bits: BITS.world,
+  of(ctx) { const W = ctx.flight?.world; if (!W?.water) return false; const A = air(), L = (ctx.lakes = lakesOf(ctx)); return { E: A.E, wx: W.wx, a: (E) => [A.p, W.water.p, ...told(E, L)] }; },
+  still: (ctx) => ctx.lakes === lakesOf(ctx),
+  feed(ctx, v, frame) {
+    const W = ctx.flight.world, L = W.layout; inAir(ctx, frame);
+    v[0] = ctx.on && shown(W.group) ? bit(W.water, GROUP.plane) | bit(W.shoreWater, GROUP.shore) | bit(L?.group, GROUP.layout) | bit(L?.cliffGroup, GROUP.cliffs) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) | (W.squares ? 1 << GROUP.squares : 0) : 0;
+    v[1] = L?.ck?.p || 0; v[2] = W.tiles?.water || 0; return true;
+  } });
