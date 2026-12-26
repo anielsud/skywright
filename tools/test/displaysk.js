@@ -2,7 +2,7 @@
 // through run-up, take-off, stall, wheels up and down, damage, a map that changes, others flying, frames short, long and stopped, the screens slowed down when frames are dear. The same numbers
 // read, needles in the same places, the same pictures drawn, and the same parts of them said to be new.
 import * as THREE from 'three';
-import { Displays } from '../../src/displays.js';
+import { OldDisplays } from './ref/stepParts.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { Built } from '../../src/built.js';
 import { Traffic } from '../../src/traffic.js';
@@ -22,8 +22,8 @@ export async function runCase(c, { presets }) {
   const { worldAt } = await import('./node/world.mjs'), { world: W, env } = await worldAt('islands'), d = presets.find((p) => p.name === c.id), was = Math.random, out = [], R = mulberry32(7); Math.random = mulberry32(3); W.reset(); W.setWeather('clear');
   const ac = new Aircraft(structuredClone(d), REALISM.pilot), traffic = new Traffic(new Stage(), W, presets); let bad = '', n = 0; const saw = { drawn: 0, slowed: 0, stopped: 0, 'the map': 0, others: 0, stall: 0, wheels: 0 };
   try {
-    const B = ac.built; if (!B.hasLive) { const none = Displays.of(ac, W); return [{ name: `${c.id}: nothing live aboard`, ok: !none, why: '' }]; }
-    ac.spawn(env, V(300, 0, 300), 0.6, { air: true, alt: 300, speed: 60 }); const A = new Built(ac.design, { ac, lit: false }), old = new Shown(ac, A), D = Displays.of(ac, W), e = new THREE.Euler(), names = dialNames(D.E), players = new Map(), K = WorldK.of(W); shown(A); shown(B);
+    const B = ac.built; if (!B.hasLive) { const none = OldDisplays.of(ac, W); return [{ name: `${c.id}: nothing live aboard`, ok: !none, why: '' }]; }
+    ac.spawn(env, V(300, 0, 300), 0.6, { air: true, alt: 300, speed: 60 }); const A = new Built(ac.design, { ac, lit: false }), old = new Shown(ac, A), D = OldDisplays.of(ac, W), e = new THREE.Euler(), names = dialNames(D.E), players = new Map(), K = WorldK.of(W); shown(A); shown(B);
     const other = (name, color, o = {}) => ({ name, color, remote: { ac: { x: V(), ...o } } }), [p1, p2, p3] = [other('Niamh', '#ff6a3a'), other('Zoë', '', { isBoat: true }), other('', '#c8ff5a', { dead: true })];
     for (let f = 0; f < 420 && !bad; f++) {
       const t = f / 25, q = Math.floor(f / 30), dt = f % 97 === 96 ? 0 : f % 53 === 52 ? 0.4 : 0.01 + R() * 0.04, w = 0.5 + 0.5 * Math.sin(t * 0.9), rate = [1, 0.75, 0.5][Math.floor(f / 90) % 3];

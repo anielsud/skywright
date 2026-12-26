@@ -1,4 +1,4 @@
-// The hangar and the wind tunnel as they are drawn, written as the renderer's records (pen.h): one room each, a call a frame. The page's side: src/shedK.js; the layers:
+// The hangar and the wind tunnel as they are drawn, written as the renderer's records (pen.h). Set up by rooms.h, a line each of the frame's list (show.h); the ghost of a part being put on: src/shedK.js. The layers:
 // src/gfx/layers/hangar.js, tunnel.js (what they are drawn with, and why: src/gfx/layers/notes/hangar.md).
 //   Piece    a mesh of the room's, by its kind: a wall or whatever stands in it, glass, the floor, the sky, the hills, or something plain drawn over it all (the balance markers,
 //            the selection's box, the tunnel's arrows). Its row (Line) says how the page has it now; what differs from what was sent is sent
@@ -12,18 +12,18 @@ namespace game {
 enum { BATCH, GLASS, FLOOR, SKY, HILLS, FLAT, OVER }; // (shedK.js. FLAT: seen through nothing; OVER: through everything)
 struct Beam { double at[3], to[3], col[3], k, angle, soft; }; // (a lamp: where, at what, its colour and strength, its cone and how much of that is its soft edge)
 struct Overhead { double up[3], sky[3], ground[3], k; };
-// a frame, from the page: whether it shows, the exposure, the fog (its colour, from, to; from -1: none), the vehicle's middle; the lamps (key: the hangar's over the vehicle, the tunnel's fill); the sky outside; the floor's light picture and how it's read;
+// a frame (rooms.h fills it in): whether it shows, the exposure, the fog (its colour, from, to; from -1: none), the vehicle's middle; the lamps (key: the hangar's over the vehicle, the tunnel's fill); the sky outside; the floor's light picture and how it's read;
 // the shafts' and the dust's colours, its clock, whether each shows; whether the floor reflects, the canvas, the camera; the smoke and what moves (RoomMoves), of the tunnel
 struct ShedNow { double on, exposure, fog[5], mid[3]; Beam key, sun; Overhead dome; double zenith[3], horizon[3], disc[3], night, to[3], pic, how, tint[2][3], clock, sees[2], fine, wide, high, cam[16], proj[16], near, far, smoke, movers; };
 // what moves in the tunnel (tunnelRun.h): the arrows (twelve numbers each: there, its turn, the shaft's length, the head's place and size, where it stands), how high they stand, the fan's turn, the desk's needles'
 struct RoomMoves { double arrow[48], y0, fan, needle[3]; };
-struct Line { float see, m[16], col[3], clear, metal, lit, nofog, uv[4], gain; u32 pic, how; }; // (lit: by itself; pic: its picture, 0 none, SOON on its way)
+struct Line { float see, m[16], col[3], clear, metal, lit, nofog, uv[4], gain; u32 pic, how; }; // (lit: by itself; pic: its picture, 0 none)
 struct ShedLook { double hw, hd, eave, ridge, fill[3], fillNight, floorGain, keyAsSun; };
 
 struct Room : Kit {
-  enum { TINT, UVT, KA, KB, ENV, KEYP, KEYD, KEYC, SUND, SUNC, NPAR }; static constexpr u32 SOON = 0xffffffff; static constexpr int MIRRORED = 16, WORLD_ = 1, THROUGH_ = 40, SKY_ = 47, OVER_ = 63, SLOTS = 27; // (bits and orders: layers.js)
+  enum { TINT, UVT, KA, KB, ENV, KEYP, KEYD, KEYC, SUND, SUNC, NPAR }; static constexpr int MIRRORED = 16, WORLD_ = 1, THROUGH_ = 40, SKY_ = 47, OVER_ = 63, SLOTS = 27; // (bits and orders: layers.js)
   struct Piece { i32 kind, n, told, role; u32 mesh, mi, d, pic, how; float at[16], par[NPAR][4], base[16]; }; // (role: which of the tunnel's movers it is: 1..4 an arrow's shaft, 5..8 its head, 9 the fan, 10..12 a needle; base: where it was put)
-  i32 tunnel, cap; ShedLook K; Row<Piece> L; Row<i32> spare; Line* rows; float slot[SLOTS][4]; i32 asks; u32 plain; u8 said[SLOTS]; float P[NPAR][4]; // (P: the light on everything; asks: materials it would draw with that aren't there)
+  i32 tunnel, cap; ShedLook K; Row<Piece> L; Row<i32> spare; Line* rows; float slot[SLOTS][4]; u32 plain; u8 said[SLOTS]; float P[NPAR][4]; // (P: the light on everything)
   Line* bank() { if (L.n > cap) { const int c = L.n * 2; Line* q = (Line*)halloc(c * sizeof(Line)); memset((void*)q, 0, c * sizeof(Line)); if (cap) memcpy(q, rows, cap * sizeof(Line)); hfree(rows); rows = q; cap = c; } return rows; }
 
   // ---- pieces. n: vertices, corners, bytes a corner, which side is seen (three's: 0 its front, 1 its back, 2 both), whether it writes depth, its rank among what's seen through, whether it's lines
@@ -44,7 +44,6 @@ struct Room : Kit {
     if (spare.n) { const int i = spare.p[--spare.n]; L.p[i] = p; return i; } L.push(p); return L.n - 1;
   }
   void remove(int i) { Piece& p = L.p[i]; drop(DRAW, p.d); drop(MI, p.mi); drop(MESH, p.mesh); p = {}; spare.push(i); }
-  void moved(int i, const float* pos) { again(L.p[i].mesh, 0, pos, (u32)L.p[i].n * 12); }
   // where the sun reaches it: indoors the shell shades it
   bool outside(const float* p) const { const double x = p[0], y = p[1], z = p[2]; return ab(x) > K.hw + 0.4 || z < -K.hd - 0.2 || z > K.hd + 0.4 || y > K.eave + (K.ridge - K.eave) * (1 - ab(x) / K.hw) + 0.3; }
 
@@ -84,7 +83,7 @@ struct Room : Kit {
       if (tunnel) { const bool glass = k == GLASS; if (glass) { q[KB][3] = (float)GLASS_ENV; q[TINT][3] = (float)GLASS_A; } const double sp = glass || r.lit ? 0 : SPEC * (1 - (double)r.metal), g = r.gain ? SIGN : 1; for (int i = 0; i < 3; i++) q[TINT][i] = (float)(r.col[i] * g + sp); }
     }
     for (int i = 0; i < NPAR; i++) if (has >> i & 1 && (!p.told || differ(q[i], p.par[i], 4))) { if (k < FLAT) memcpy(p.par[i], q[i], 16); else if (!tunnel) memcpy(p.par[i], q[i], 16); put4(p.mi, par::hangar_low::tint + i, q[i]); }
-    if (k < FLAT && k != SKY) { const u32 t = r.pic ? r.pic : plain, h = r.pic ? r.how : (u32)LINEAR; if (t != SOON && (t != p.pic || h != p.how)) { p.pic = t; p.how = h; tex(p.mi, par::hangar_low::map, t, h); } } else if (k == SKY && !p.told) tex(p.mi, par::hangar_low::map, plain, LINEAR);
+    if (k < FLAT && k != SKY) { const u32 t = r.pic ? r.pic : plain, h = r.pic ? r.how : (u32)LINEAR; if (t != p.pic || h != p.how) { p.pic = t; p.how = h; tex(p.mi, par::hangar_low::map, t, h); } } else if (k == SKY && !p.told) tex(p.mi, par::hangar_low::map, plain, LINEAR);
     p.told = 1;
   }
 
@@ -102,7 +101,7 @@ struct Room : Kit {
 
   // ---- a frame
   void frame(const ShedNow& f) {
-    const bool on = f.on != 0; bank(); asks = 0; light(f); if (tunnel && f.movers != 0) stir(*(const RoomMoves*)(uptr)f.movers);
+    const bool on = f.on != 0; bank(); light(f); if (tunnel && f.movers != 0) stir(*(const RoomMoves*)(uptr)f.movers);
     for (int i = 0; i < L.n; i++) {
       Piece& p = L.p[i]; if (!p.d) continue; const Line& r = rows[i]; dress(p, r, f); if (p.kind == FLOOR) floorPic(p, (u32)f.pic, (u32)f.how); if (differ(p.at, r.m, 16)) { memcpy(p.at, r.m, 64); place(p.d, r.m); } show(p.d, on && r.see != 0);
     }
@@ -114,9 +113,9 @@ struct Room : Kit {
   void floorPic(Piece& p, u32 t, u32 how) { if (t && (t != lit || how != litHow)) { lit = t; litHow = how; tex(p.mi, par::hangar_low::lmap, t, how); } }
   void keep(int nv, const float* pos, int ni, const void* ix, int w) { nFloor = nv; cFloor = ni; floorPos = (float*)halloc(nv * 12); memcpy(floorPos, pos, nv * 12); floorIx = (u32*)halloc(ni * 4); for (int i = 0; i < ni; i++) floorIx[i] = w == 4 ? ((const u32*)ix)[i] : ((const u16*)ix)[i]; }
   static constexpr double BASE = 0.07, GRAZE = 0.45, LOD = 1.3, STREAK = 0.004, SCALE = 0.5; // (how much it mirrors: seen straight down, at a grazing angle; how soft; how streaked; its picture's size to the canvas's)
-  bool here(int m, int bit) { if (mat[m]) return true; asks |= 1 << bit; return false; }
+  
   void reflect(const ShedNow& f) {
-    const bool want = f.on && f.fine && nFloor && f.cam[13] > 0.02 && f.wide > 8 && here(mat::hangar_floor_refl, 0); if (!want) { if (over) show(over, false); return; }
+    const bool want = f.on && f.fine && nFloor && f.cam[13] > 0.02 && f.wide > 8 && mat[mat::hangar_floor_refl]; if (!want) { if (over) show(over, false); return; }
     if (!over) {
       static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}}; const Buf B[2] = {{floorPos, (u32)nFloor * 12}, {azero<float>(nFloor * 3), (u32)nFloor * 12}}; const u32 m = mesh(nFloor, A, 2, B, 2, floorIx, cFloor, {{0, 0, 0}, {100, 1, 100}}, 4);
       overMi = mi(mat::hangar_floor_refl); { u32* p = only(overMi, 2 | 4 | 16); p[2] = 1u << 16; const float o[2] = {-1, -1}; memcpy(p + 4, o, 8); } put(overMi, par::hangar_fx::fx, (float)BASE, (float)GRAZE, (float)LOD, (float)STREAK); put3(overMi, par::hangar_fx::tint, 0, 0, 0);
@@ -136,7 +135,7 @@ struct Room : Kit {
   void sun(int k, int n, const float* pos, const float* own) { Rays& r = ray[k]; hfree(r.pos); hfree(r.own); r.pos = (float*)halloc(n * 12 + 4); r.own = (float*)halloc(n * 12 + 4); memset(r.own, 0, n * 12); memcpy(r.pos, pos, n * 12); for (int i = 0; i < n; i++) r.own[i * 3] = own[i]; r.n = n; r.fresh = 1; }
   static constexpr double SHAFT = 3.5, DUST = 2; // (to the page's colours: those were added in linear light before the tone map, these to what is shown)
   void rays(const ShedNow& f, int k) {
-    Rays& r = ray[k]; const int m = k ? mat::hangar_dust : mat::hangar_shaft; if (!(f.on && f.sees[k] && r.n && here(m, 1 + k))) { if (r.d) show(r.d, false); return; }
+    Rays& r = ray[k]; const int m = k ? mat::hangar_dust : mat::hangar_shaft; if (!(f.on && f.sees[k] && r.n && mat[m])) { if (r.d) show(r.d, false); return; }
     if (r.fresh) {
       drop(DRAW, r.d); drop(MESH, r.mesh); static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}}; const Buf B[2] = {{r.pos, (u32)r.n * 12}, {r.own, (u32)r.n * 12}}; u32* ix = anew<u32>(r.n); for (int i = 0; i < r.n; i++) ix[i] = (u32)i;
       r.mesh = mesh(r.n, A, 2, B, 2, ix, r.n, {{0, 0, 0}, {200, 200, 200}}, 4, k ? 0 : 4); if (!r.mi) { r.mi = mi(m); { u32* p = only(r.mi, 1 | 2 | 4); p[2] = 1u << 16; } /* (seen from both sides, and not said to be two-sided: its program isn't) */ r.tint[0] = r.fx[0] = -1; } How w; w.order = THROUGH_; w.cull = false; r.d = draw(r.mesh, r.mi, w); rank(r.d, THROUGH_, 5 + k); r.fresh = 0;
@@ -164,15 +163,8 @@ struct Room : Kit {
 
   void end_() { hfree(L.p); hfree(spare.p); hfree(rows); hfree(floorPos); hfree(floorIx); for (Rays& r : ray) { hfree(r.pos); hfree(r.own); } Kit::free(); }
 };
-// ---- the page's calls
-EX(shedNew) Room* shedNew(int tunnel, const ShedLook* d) { Room* r = (Room*)halloc(sizeof(Room)); memset((void*)r, 0, sizeof(Room)); r->tunnel = tunnel; r->K = *d; return r; }
+// ---- the page's calls: the ghost's pieces, and where their rows are
 EX(shedPiece) int shedPiece(Room* r, int kind, const i32* n, const float* pos, const float* nor, const float* uv, const float* col, const float* uv1, const void* ix, const float* box, const float* at) { return r->add(kind, n, pos, nor, uv, col, uv1, ix, *(const Box*)box, box[6], box[7], at); }
 EX(shedGone) void shedGone(Room* r, int i) { r->remove(i); }
-EX(shedMoved) void shedMoved(Room* r, int i, const float* pos) { r->moved(i, pos); }
-EX(shedSun) void shedSun(Room* r, int k, int n, const float* pos, const float* own) { r->sun(k, n, pos, own); }
-EX(shedShocks) void shedShocks(Room* r, const i32* n, const float* pos, const float* nor, const float* uv, const void* ix, const float* box) { r->shocks(n, pos, nor, uv, ix, *(const Box*)box); }
-EX(shedRole) void shedRole(Room* r, int i, int what) { r->role(i, what); }
 EX(shedRows) Line* shedRows(Room* r) { return r->bank(); }
-EX(shedFrame) int shedFrame(Room* r, const ShedNow* f) { r->frame(*f); return r->asks; }
-EX(shedFree) void shedFree(Room* r) { r->end_(); hfree(r); }
 }

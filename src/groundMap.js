@@ -19,15 +19,6 @@ export function groundMapLoc(loc) {
   loc.img = { ultra: 'hi.jpg', high: 'hi.jpg', medium: 'hi.jpg', low: 'hi.jpg' };
 }
 
-// the map's picture (an ImageBitmap), or null (none baked here, the layout off, or it didn't come: never rejects)
-export async function loadGroundMap(loc) {
-  if (!loc?.real || !GROUND_MAPS.has(loc.id) || !layoutWanted() || typeof createImageBitmap === 'undefined') return null;
-  try {
-    const r = await fetch('assets/real/' + loc.id + '/groundmap.png'); if (!r.ok) return null;
-    return await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  } catch (e) { console.warn('[groundmap]', e?.message || e); return null; }
-}
-
 // the imagery with the map drawn over it, at the imagery's size: a canvas, or the imagery as it is (no map, or no canvas). Q: the new ground's
 // squares (squares.js), R: where the imagery lies ({ x0, z0, size }): over them no map, whose streets are the old layout's
 export function groundMapped(bmp, map, Q = null, R = null) {

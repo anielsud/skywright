@@ -296,7 +296,7 @@ export class Audio {
   worldVoices() { return this.flight && this.ctx ? (this.world ||= new WorldSound(this)) : null; }
   // once a frame of the page's, before it crosses: what the game wants to know
   tell() {
-    const L = this.link; if (!L) return; const set = L.set.sound; set.on = this.ctx ? 1 : 0;
+    const L = this.link; if (!L) return; const set = L.set.sound; set.on = this.ctx ? 1 : 0; set.calls = this.callouts !== false ? 1 : 0; // (calls: the voice in the cockpit is wanted)
     if (this.ctx && !this.full) { let all = true; for (let w = 0; w * 24 < CLIPS.length; w++) set.has[w] = CLIPS.slice(w * 24, w * 24 + 24).reduce((m, n, k) => { if (!n || this.has(n)) return m | (1 << k); all = false; return m; }, 0); this.full = all; }
   }
   // and after: its events have played; the newest numbers are set

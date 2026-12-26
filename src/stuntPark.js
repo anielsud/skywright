@@ -22,7 +22,6 @@ import * as THREE from 'three';
 import { smoothstep } from './noise.js';
 import { stuntPad } from './sitesK.js';
 import { Site, THEMES, V, col } from './stuntKit.js';
-import { STUNT_SITES } from './sites.js';
 import { EvelJump, planEvel } from './evelJump.js';
 import { ParksK, WAYS_IN, nums, ints } from './parksK.js';
 
@@ -61,32 +60,12 @@ export function inStuntCut(plan, x, z) {
 // a placement's layout: the named one, with the placement's own levelling
 export const layoutOf = (cfg) => ({ ...LAYOUTS[cfg.layout || 'compact'], ...(cfg.flat != null ? { flat: cfg.flat, blend: cfg.blend } : {}), ...(cfg.fill != null ? { fill: cfg.fill } : {}) });
 
-// Where a location's stunt sites go and the ground they level. Runs before the terrain is built (World constructor).
+// Where a location's stunt sites go and the ground they level (kern/placeSites.h, which levels it). Runs before the terrain is built (World constructor).
 export function planStunts(w, cfg) {
-  const t0 = performance.now(), L = layoutOf(cfg);
-  const evel = cfg.evel ? planEvel(w) : null;
-  if (cfg.evel && !evel) console.warn('[stunts] no gap pinned for the canyon jump (sites.js)');
-  let site;
-  if (evel && cfg.atJump) { // one daredevil area: the park right behind the jump's run-up, its straight 1 in line with it, so the
-    // track runs on through a fork at the east turn, down a link lane, onto the run-up (the park frame turned like the jump's)
-    const xe = evel.runStart - LINK - L.XS, { dx, dz } = evel;
-    site = { x: evel.x + xe * dx + RT * dz, z: evel.z + xe * dz - RT * dx, yaw: evel.yaw, link: LINK, atJump: true };
-  } else { const P = cfg.x != null ? cfg : STUNT_SITES[w.loc.id]; site = P && { x: P.x, z: P.z, yaw: P.yaw || 0, fixed: cfg.x != null }; } // (fixed: placed by hand, not found by tools/sites)
-  if (!site) { console.warn(`[stunts] no site pinned for the stunt park at ${w.loc.id} (sites.js)`); return null; }
-  const c = Math.cos(site.yaw), s = Math.sin(site.yaw);
-  let sum = 0, n = 0;
-  for (let x = -L.pad[0]; x <= L.pad[0]; x += 24) for (let z = -L.pad[1]; z <= L.pad[1]; z += 24) { sum += w.height(site.x + (x * c + z * s), site.z + (-x * s + z * c)); n++; }
-  const pad = { x: site.x, z: site.z, c, s, hx: L.pad[0] + L.flat, hz: L.pad[1] + L.flat, blend: L.blend, h: Math.round((site.atJump ? evel.hA : sum / n) * 10) / 10, fill: L.fill }; // (at the jump: level with its launch rim, so the link lane onto the run-up is flat)
-  const plan = { cfg, layout: L, theme: THEMES[cfg.theme || 'canyon'], site, park: { x: site.x, z: site.z, yaw: site.yaw, h: pad.h, link: site.link || 0, linkDy: evel && site.link ? evel.hA - pad.h : 0 }, pads: [pad] };
-  if (evel) { plan.evel = evel; plan.pads.push(...evel.pads); }
-  // where a real road crossing a site is closed (realworld.js network: no road mesh, no traffic there): the park's pad,
-  // its link lane, and the jump's run-up and run-out
-  const rect = (x, z, yaw, hx, hz) => ({ x, z, c: Math.cos(yaw), s: Math.sin(yaw), hx, hz });
-  plan.cut = [rect(site.x, site.z, site.yaw, L.pad[0] + 10 + (site.link ? LINK / 2 : 0), L.pad[1] + 10)];
-  if (site.link) { const k = plan.cut[0]; k.x += (LINK / 2) * k.c; k.z -= (LINK / 2) * k.s; }
-  if (evel) for (const P of evel.pads) plan.cut.push(rect(P.x, P.z, evel.yaw, P.hx, 25));
-  plan.ms = Math.round(performance.now() - t0);
-  return plan;
+  const { E, p } = w.real, evel = cfg.evel ? planEvel(w) : null, d = new Float64Array(E.memory.buffer, E.pdSites(p) >>> 0, 52), [there, x, z, yaw, link, nPads, nCuts] = d, rows = (at, n, of) => Array.from({ length: n }, (_, k) => Object.fromEntries(of.map((f, i) => [f, d[at + k * of.length + i]])));
+  if (cfg.evel && !evel) console.warn('[stunts] no gap pinned for the canyon jump (kern/looks.h)'); if (!there) { console.warn(`[stunts] no site pinned for the stunt park at ${w.loc.id} (kern/looks.h)`); return null; }
+  const pads = rows(7, nPads, ['x', 'z', 'c', 's', 'hx', 'hz', 'h', 'blend', 'fill']).map(({ h, blend, fill, ...P }) => ({ ...P, blend, h, fill })), cut = rows(34, nCuts, ['x', 'z', 'c', 's', 'hx', 'hz']), { h } = pads[0], site = link ? { x, z, yaw, link, atJump: true } : { x, z, yaw, fixed: cfg.x != null }; // (fixed: placed by hand, not found by tools/sites. The pads' fields in this order: tools/bake/network.mjs stamps the roads with their text)
+  return { cfg, layout: layoutOf(cfg), theme: THEMES[cfg.theme || 'canyon'], site, park: { x, z, yaw, h, link, linkDy: evel && link ? evel.hA - h : 0 }, pads, ...(evel ? { evel } : {}), cut };
 }
 
 // A location's stunt sites (the park, and the canyon jump where there is one). board: whose signs they show (stuntKit.js THEME_SIGNS)
@@ -101,7 +80,7 @@ export class StuntParks {
     this.start = this.park.start;
     this.stats = { collTris: 0 };
     for (const s of this.sites) for (const k of Object.keys(this.stats)) this.stats[k] += s.stats[k];
-    this.stats.buildMs = Math.round(performance.now() - t0); this.stats.planMs = plan.ms;
+    this.stats.buildMs = Math.round(performance.now() - t0);
   }
   // where a car starts: 'evel' at the canyon jump's run-up (where there is one), anything else at the park's arch
   startFor(start) { return (start === 'evel' && this.evel?.start) || this.park.start; }

@@ -7,6 +7,8 @@ enum : i32 { P_CLEAR = 1, P_WRITES = 2, P_TESTS = 4, P_TINTED = 8, P_FLAT = 16, 
 enum : i32 { BASIC, STANDARD, PHYSICAL }; enum : i32 { FRONT, BACK, BOTH }; enum : i32 { PLAINLOOK, SHAREDLOOK, RELIEF, OWNLOOK }; // (whose look it is: none; one all alike share; a relief of some kind; one thing's alone)
 enum : i32 { LOOK_SKIN = 1, KIND_PLAIN = 2 }; /* (src/paints.js numbers it first) */ enum : i32 { M_MAP, M_ROUGH, M_METAL, M_BUMP, M_GLOW, M_ALPHA, M_AO, M_NORMAL, MAPS };
 enum : i32 { DID_TINT = 1, DID_CABIN = 2, DID_LAMP = 4, DID_HEAT = 8, DID_LIVERY = 16, DID_COLOUR = 32, DID_PBR = 64, DID_RELIEF = 128, DID_MASK = 256, DID_SCREEN = 512 }; // (what has been laid over it)
+// what a paint is beyond its numbers (Coat.trait; src/paints.js): the shader's own features, and which surface a boat's relief is
+enum : i32 { TR_SKIN = 1, TR_CANOPY = 2, TR_DECAL = 4, TR_FINISH = 8, TR_RELIEF = 16, TR_TINT = 32, TR_NAV = 64 /* a lamp that flashes */, TR_BOAT = 8 /* (from this bit: its number + 1) */ };
 struct Coat {
   double c[3], glow[3], glowK, rough, metal, cc, ccRough, sheen, sheenC[3], sheenRough, opacity, env, bump, alphaTest, offF, offU, ao, grime;
   i32 type, side, f, blend, src, dst, map[MAPS], look, kind, user, relief, whose, trait, pad[4]; // (look, user: equal numbers, the same; kind: its shader's; relief: which; trait: what its shader does beyond that, show.h TR_*)

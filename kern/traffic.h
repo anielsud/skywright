@@ -75,6 +75,7 @@ struct Street {
   Bird* B; i32 nB; Flock* F; i32 nF; Out birds;
   // the new roads (driving.h): their squares; the rows of cars that drive there, those not in use; how far they are, how many a metre; the clock (ways.h), the last drawing's planes
   Road* road; i32 nRoad, roadsAt, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;
+  const void* motors; i32 nShape; // (what the cars look like, motors.h, 0: not here yet; how many shapes)
   double lods[4]; i32 ticks, decided; // (how far off the new roads' cars go to lod1, lod2, lod3, and lose their contact shadow; steps so far; how many times one of those cars has decided: tests)
   // (kinds: which of the types there are (cars.h) each model is) The old roads (lanes.h): their graph (0: none), the one run of chance, whether there is a baked layout; wants: 1 the lanes' baked heights are to be fetched, 2 they have been asked for
   i32 kinds[24]; Graph* G; Rnd run; i32 laid, wants; double oldAt; bool graph() const; int row(int n); void measured(Lane& L); void circled(Lane& L); void onSurf(Lane& L); void points(int li, int i); int laneOf(int i); int pickLane(); int nearLane(double r0, double r1); int nextLane(int li); int turn(int a, int b, int t); Move* wayTo(int a, int b); void rebaked(); void relevel(double x0, double z0, double x1, double z1); void older(double x, double z);

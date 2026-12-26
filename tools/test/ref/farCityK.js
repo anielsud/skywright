@@ -26,7 +26,7 @@ const SB = 4; // (relief groups a block a side)
 export const FAR_ON = { on: true };
 
 // (the file: read as the game reads it)
-import { decodeFarCity } from '../../../src/farCity.js';
+import { decodeFarCity } from '../../bake/farRead.mjs';
 export { decodeFarCity };
 // a place's far city, fetched and decoded (null: none baked, or it failed: the city as before)
 export async function loadFarCity(id, at = `assets/real/${id}/farcity.bin.gz`) { /* (at: the one of the buildings on the new streets, cityFits.js) */

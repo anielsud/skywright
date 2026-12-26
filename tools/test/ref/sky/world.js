@@ -13,12 +13,14 @@ import { Waterfalls } from './waterfalls.js';
 // the layout's cliff detail's lift at (x, z), as it was in layout/cliff.js: the falls and streams sit on the walls drawn
 export function cliffSampler(cl) {
   if (!cl) return null;
-  const { sub, sp, f, x0, z0, K, D, q, n } = cl, cell = new Map(); for (let c = 0; c < n; c++) cell.set(K[c * 2] * 1e5 + K[c * 2 + 1], c);
+  let { sub, sp, f, x0, z0, K, D, q, n } = cl; if (!K.length) { const b = noWorld().E.memory.buffer; K = new Int32Array(b, K, n * 2).slice(); D = new Int16Array(b, D, n * sub * sub).slice(); } /* (where the place's lie: src/storedK.js CliffFile) */ const cell = new Map(); for (let c = 0; c < n; c++) cell.set(K[c * 2] * 1e5 + K[c * 2 + 1], c);
   const at = (I, J) => { const c = cell.get(Math.floor(I / sub) * 1e5 + Math.floor(J / sub)); return c === undefined ? 0 : D[c * sub * sub + (J - Math.floor(J / sub) * sub) * sub + (I - Math.floor(I / sub) * sub)] * q; };
   return (x, z) => { const fi = (x - x0) / f, fj = (z - z0) / f, I = Math.floor(fi), J = Math.floor(fj), u = fi - I, v = fj - J;
     return (at(I, J) * (1 - u) + at(I + 1, J) * u) * (1 - v) + (at(I, J + 1) * (1 - u) + at(I + 1, J + 1) * u) * v; };
 }
 import { Fits } from './atmosphere.js';
+import { noWorld } from '../../../../src/worldK.js';
+import { lakesOf as lakeArrays } from '../place/laid.js';
 
 function waterGrid() {
   const c = [0]; for (let x = 200; x <= 1200; x += 200) c.push(x); while (c[c.length - 1] < 150000) c.push(Math.min(150000, c[c.length - 1] * 1.35));
@@ -71,7 +73,7 @@ export function oldWorld(W, seeds = { rain: 1, snow: 2 }) {
   O.streamed = () => {
     if (rain.visible) rain.color.copy(B.fogColor).multiplyScalar(1.15); // (it was a frame behind when the sky's colours had just been read back)
     if (lay) { lay.group.visible = L.group.visible; lay.cliffGroup.visible = L.cliffGroup.visible; let ch = false; for (const [k, m] of wet) if (O.wet.get(k) !== m.of) { m.removeFromParent(); wet.delete(k); ch = true; } for (const [k, of] of O.wet) if (!wet.has(k)) { const m = new THREE.Mesh(wetGeo(of), wetMat); m.of = of; m.name = 'layout water'; (of.cliff ? lay.cliffGroup : lay.group).add(m); wet.set(k, m); ch = true; } if (ch) lay.waterVer++; }
-    if (towns) { townsGroup.visible = W.towns.group.visible; const k = W.towns.lakes || null; if (k !== lakesOf) { lakesOf = k; towns.lakes?.removeFromParent(); towns.lakes = undefined; if (k) { const p = k.pond, hex = (v) => ({ value: new THREE.Color(v) }), U2 = p ? { ...U, deepCol: hex(0x1b3329), shallowCol: hex(0x3a5440), sandCol: hex(0x3b3526), foamAmt: { value: 0.12 } } : U; townsGroup.add((towns.lakes = new THREE.Mesh(wetGeo({ parts: [k] }), p ? waterMaterial(U2, { shore: true, vdepth: true }) : wetMat))); } } }
+    if (towns) { townsGroup.visible = W.towns.group.visible; const k = W.towns.lakes || null; if (k !== lakesOf) { lakesOf = k; towns.lakes?.removeFromParent(); towns.lakes = undefined; if (k) { const v = k.pos ? k : lakeArrays(k), p = v.pond, hex = (v) => ({ value: new THREE.Color(v) }), U2 = p ? { ...U, deepCol: hex(0x1b3329), shallowCol: hex(0x3a5440), sandCol: hex(0x3b3526), foamAmt: { value: 0.12 } } : U; townsGroup.add((towns.lakes = new THREE.Mesh(wetGeo({ parts: [{ ...v, idx: v.idx || v.index }] }), p ? waterMaterial(U2, { shore: true, vdepth: true }) : wetMat))); } } }
   };
   // after the World's own update: dt s, the camera and how fast it goes
   O.follow = (dt, camera, camVel) => {

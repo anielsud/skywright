@@ -21,6 +21,7 @@ import { idsFrom } from '../../src/penIds.js';
 import * as SqNow from '../../src/squares.js';
 import * as LayNow from '../../src/layout/runtime.js';
 import * as RoadNow from '../../src/roadsK.js';
+import { checkIndex } from './ref/place/startFiles.js';
 import * as SqWas from './ref/ground/squares.js';
 import * as LayWas from './ref/ground/runtime.js';
 import * as RoadWas from './ref/ground/roadsK.js';
@@ -60,9 +61,9 @@ function around(said, gone = () => false) {
 // (a square that is in is told of as it lies there, with the number it was given as it was put in (kern/squares.h Head uid), where its answer was sent on before: whoever gets it gives it one of its own)
 function unnamed(a) { if (!a || a.byteLength < 128 || new Uint32Array(a.buffer || a, a.byteOffset || 0, 1)[0] !== 0x32515357) return a; const b = new Uint8Array(a.buffer || a, a.byteOffset || 0, a.byteLength).slice(); new Uint32Array(b.buffer)[30] = 0; return b; }
 // one more way to have the three: { L, Q, G } put in the World's place
-function placed(world, [Sq, Lay, Road], start, pre) {
-  const R = world.real, index = JSON.parse(read('assets/real/nyc/squares.json')); world.squares = null; const Q = (world.squares = Sq.Squares.of(world, { index: Sq.checkIndex(index), dir: 'assets/real/nyc/squares/' })); Q.into(WorldK.of(world).E);
-  const L = (world.layout = new Lay.Layout(world, R.layout.index, R.layout.dir)); L.early(...start, pre); Q.update(start[0], 20, start[1]);
+function placed(world, [Sq, Lay, Road], start) {
+  const R = world.real, index = JSON.parse(read('assets/real/nyc/squares.json')); world.squares = null; const Q = (world.squares = Sq.Squares.of(world, { index: checkIndex(index), dir: 'assets/real/nyc/squares/' })); Q.into(WorldK.of(world).E);
+  const L = (world.layout = new Lay.Layout(world, R.layout.index, R.layout.dir)); L.early(...start); Q.update(start[0], 20, start[1]);
   L.start({ ...world.terrainMaps, albedo: new THREE.DataTexture(new Uint8Array(16), 2, 2) }); const G = (world.roadGroup = Road.roadPlace(world, world.net)); return { L, Q, U: G.userData };
 }
 // the way: over the squares nearest that chunk, out over it, and back
@@ -72,9 +73,10 @@ function wayOf(world) {
 }
 
 async function fly(world, ways, out0) {
-  const R = mulberry32(5), said = [], page = around(said), way = wayOf(world), frames = [], start = way.a, near = (e) => Math.hypot((e.ix + 0.5) * S - start[0], (e.iz + 0.5) * S - start[1]) < 2200, dir = world.real.layout.dir, has = new Set(LayNow.Layout && [...(world.real.layout.index.chunks || [])].filter(near).flatMap((e) => [e.file, e.pm]));
-  const pre = { has: (f) => has.has(f), get: (f) => { if (!has.has(f)) return undefined; const b = gunzipSync(read(dir + f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }, delete: (f) => has.delete(f) };
-  let clock = 1e6, T0 = clock; performance.now = () => (clock += 1e-4); FB.rest = null; const { L, Q, U } = placed(world, ways, start, pre), cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5), P = await pageCore(); idsFrom(P.gfx);
+  const way = wayOf(world), start = way.a; if (ways === WAYS.now) { const { started } = await import('./node/world.mjs'), { D } = await started('nyc', 'low', start); if (D !== world.real) throw new Error('another place'); D.squares = D.farCity = D.cliffs = null; } /* (the start's chunks, as C++ has them with the place: kern/placeFiles.h near; the old one's: its own) */
+  else await LayWas.prefetchMeshes(world.real.layout.dir, start); /* (its own way to them) */
+  const R = mulberry32(5), said = [], page = around(said), frames = [];
+  let clock = 1e6, T0 = clock; performance.now = () => (clock += 1e-4); FB.rest = null; const { L, Q, U } = placed(world, ways, start), cam = new THREE.PerspectiveCamera(60, 1.7, 0.1, 1e5), P = await pageCore(); idsFrom(P.gfx);
   for (const m of [...Object.values(L.mats), L.matCliff]) for (const u of m ? [...Object.values(m.userData?.U || {}), ...(m.look?.U || []).flatMap((q) => Object.values(typeof q === 'function' ? q() : q))] : []) if (u?.value?.isTexture && !u.value.image) u.value.image = { data: new Uint8Array(4), width: 1, height: 1 };
   const flight = { world, scene: world.scene, warm: true }, layers = []; for (const id of IDS) layers.push(await P.layer(layerDefs().find((d) => d.id === id), flight)); const seen = { asked: 0, chunks: 0, squares: 0, tiles: 0, drawn: 0, ready: 0 };
   const LOAD = 24, N = 106, turn = 66, E = noWorld().E;
@@ -107,7 +109,7 @@ async function lost(world, ok, out0) {
   const way = wayOf(world), R = world.real, ix = R.layout.index, base = R.layout, said = console.error; let told = []; console.error = console.warn = (...a) => { if (/^\[(layout|squares)/.test(a[0])) told.push(a.join(' ')); };
   const run = async ({ gone = () => false, down = () => 0, mk = ix.mk, late = 0, frames = 60 }) => {
     const asks = [], tries = new Map(); let f = 0; const page = around(asks, (u) => f >= late && gone(u)); { const was = globalThis.fetch; globalThis.fetch = (u) => { const k = String(u).split('?')[0], n = (tries.get(k) || 0) + 1; tries.set(k, n); if (n > down(k)) return was(u); asks.push(`file ${k}`); return new Promise((_, no) => page.files.push(() => no(new Error('the network')))); }; }
-    let clock = 1e6, T0 = clock; performance.now = () => (clock += 1e-4); FB.rest = null; told = []; R.layout = { ...base, index: { ...ix, mk } }; const { L, Q, U } = placed(world, WAYS.now, way.b, undefined), cam = new THREE.PerspectiveCamera(); let at = -1, ready = -1;
+    let clock = 1e6, T0 = clock; performance.now = () => (clock += 1e-4); FB.rest = null; told = []; R.layout = { ...base, index: { ...ix, mk } }; const { L, Q, U } = placed(world, WAYS.now, way.b), cam = new THREE.PerspectiveCamera(); let at = -1, ready = -1;
     for (; f < frames && at < 0; f++) { T0 += 400; clock = T0; frameBegin(); cam.position.set(way.b[0] + Math.max(0, f - late) * (late ? 90 : 0), 260, way.b[1]); L.update(cam); for (const g of page.files.splice(0)) { g(); await tick(); } await tick(); for (const [W, m] of page.mail.splice(0)) { W.take(m); await tick(); } if (ready < 0 && L.viewReady()) ready = f; if (L.broken || Q.broken) at = f; }
     const r = { why: L.broken?.message || Q.broken?.message || '', at, ready, lost: Q.lost.length, told: told.slice(), tries, chunks: [...L.chunks.values()].map((q) => [q.k, q.shown]) }; U.dispose(); L.dispose(); Q.dispose(); out0(); R.layout = base; delete globalThis.Worker; streamPool(); globalThis.fetch = page.before; page.end(); return r;
   };

@@ -22,6 +22,7 @@ public class Main extends Activity {
     static native String storeNext(); static native void storeFetched(int job, int status, byte[] body);
     static native byte[] storeRead(String path); static native boolean storeHas(String path);
     static native void storeAsk(int id, String path, double urgency); static native void storeCheck(); static native void storeReport();
+    static native void place(String id, int tier); // (the test's)
 
     static final String TAG = "SkyFrame";
     // the site's address: the page is shown at it, the files come from it (Cfg: the real app's is the site's own; the test app's is what it was last

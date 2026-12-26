@@ -5,7 +5,7 @@
 //
 // Where the lamps go is worked out from the assembled model (lightLayout): the outermost points of the wings, the
 // rearmost point near the centreline, the top and belly of the body over the wing, the wing's leading edge inboard.
-// Every lamp of one vehicle is one THREE.Points draw (all vehicles share one material): additive glow sprites, depth
+// Every lamp of one vehicle is one draw, a point each (kern/build/coats.h lamps): additive glow sprites, depth
 // tested, with a minimum size in pixels so they stay visible kilometres away like real position lights, and HDR
 // brightness that blooms at night but stays a small coloured dot by day.
 //
@@ -17,25 +17,20 @@ import { noWorld } from './worldK.js';
 import { KeptK } from './keptK.js';
 import { lent } from './flightK.js';
 import { putIn } from './kernMod.js';
+import { rendererStub } from './gfx/canvasSize.js';
 
 // mode: 0 steady (directional: brightest along dir, dimmer behind), 1 strobe (double flash), 2 beacon (red pulse),
 // 3 landing / head light (a beam along dir: dazzling head-on, a soft dot from the side)
 const L = { NAV: 0, STROBE: 1, BEACON: 2, LAND: 3 };
 const RED = [1, 0.035, 0.02], GREEN = [0.05, 1, 0.32], WHITE = [1, 0.97, 0.92], LAMP = [1, 0.93, 0.8], TAIL = [1, 0.06, 0.03];
 
-// Shared by every vehicle's lamps (and refreshed from the scene in onBeforeRender: no flight code has to drive it).
+// Shared by every vehicle's lamps (and refreshed from the scene as they are drawn, lampLight: no flight code has to drive it).
 export const NAV_U = { time: { value: 0 }, night: { value: 0 }, vpH: { value: 720 }, pr: { value: 1 }, fogK: { value: 0 } };
 
-
-let _mat = null;
-function lampMaterial() {
-  if (_mat) return _mat;
-  _mat = new THREE.ShaderMaterial({ uniforms: NAV_U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-  return _mat;
-}
 // Refresh the shared uniforms from what is being drawn (once a frame is plenty; it is cheap anyway).
 const _sz = new THREE.Vector2();
-function tick(renderer, scene) {
+export function lampLight(scene) {
+  const renderer = rendererStub();
   NAV_U.time.value = performance.now() / 1000;
   const k = scene?.userData?.nightK;
   NAV_U.night.value = k ?? 1 - smoothstep(0.32, 0.6, scene?.environmentIntensity ?? 1);
@@ -60,13 +55,11 @@ export function lightLayout(built, parts, kind) {
   return out;
 }
 
-// Lamps for a hand-built helicopter (traffic.js): position lights on the cabin sides (side: half-width), red beacons
-// on top and underneath, a white tail light and a searchlight under the nose. Positions in the model's frame.
-export function heliLamps({ side, top, belly, tail, nose }) {
-  const l = (mode, pos, dir, color, size, power, phase = 0) => ({ mode, pos: new THREE.Vector3(...pos), dir: new THREE.Vector3(...dir).normalize(), color, size, power, part: -1, phase });
-  return [l(L.NAV, [side, 0, -0.3], [1, 0, -1.2], GREEN, 0.9, 4.5), l(L.NAV, [-side, 0, -0.3], [-1, 0, -1.2], RED, 0.9, 4.5),
-    l(L.BEACON, top, [0, 1, 0], RED, 1.4, 6), l(L.BEACON, belly, [0, -1, 0], RED, 1.4, 6, 0.56), l(L.NAV, tail, [0, 0.1, 1], WHITE, 0.45, 1.6),
-    l(L.LAND, nose, [0, -0.6, -1], LAMP, 1.3, 7)];
+// the lamps of one that is stored finished (kern/rigs.h: k: the helicopter, the plane in the circuit) -> { lights, phase }, or null: its file isn't in
+export function storedLamps(E, k) {
+  E.areset(); const p = E.rigsLamps(k) >>> 0; if (!p) return null; const [n, phase, front] = new Float64Array(E.memory.buffer, p, 3), N = new Float64Array(E.memory.buffer, p + 24, n * 13), C = new Float64Array(E.memory.buffer, p + 24 + n * 104, n * 3);
+  const lights = Array.from({ length: n }, (_, i) => { const o = i * 13, l = { mode: N[o], part: N[o + 1], pos: new THREE.Vector3(N[o + 2], N[o + 3], N[o + 4]), dir: new THREE.Vector3(N[o + 5], N[o + 6], N[o + 7]), size: N[o + 8], power: N[o + 9], phase: N[o + 10], color: [...C.subarray(i * 3, i * 3 + 3)] }; return l; });
+  if (front === front) lights.box = { min: { z: front } }; return { lights, phase };
 }
 
 // ---------------- the lamps on one vehicle ----------------
@@ -79,24 +72,15 @@ const nums = (S, names) => { const out = {}; for (const [k, i] of Object.entries
 export class NavLights {
   constructor(root, lights, { phase = 0, spot = false, spotPower = 12000, car = false, partAt = (i) => i } = {}) {
     this.root = root; this.lights = lights;
-    const n = lights.length, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), lamp = new Float32Array(n * 4), dir = new Float32Array(n * 3);
-    lights.forEach((l, i) => {
-      l.pos.toArray(pos, i * 3); l.dir.toArray(dir, i * 3); col.set(l.color, i * 3);
-      lamp.set([l.mode, l.size, l.power, (l.phase || 0) + phase], i * 4);
-    });
+    // (as they are drawn: where, 3 numbers each; colour and whether it's lit, 4; what each does, 8: its kind, size, power, start, the way it faces; ver: how often which are lit has changed)
+    const n = (this.n = lights.length), at = (this.at = new Float32Array(n * 3)), col = (this.col = new Float32Array(n * 4)), lam = (this.lam = new Float32Array(n * 8)); this.ver = 0;
+    lights.forEach((l, i) => { l.pos.toArray(at, i * 3); col.set(l.color, i * 4); lam.set([l.mode, l.size, l.power, (l.phase || 0) + phase], i * 8); l.dir.toArray(lam, i * 8 + 4); });
     const land = lights.map((l, i) => i).filter((i) => lights[i].mode === L.LAND);
     if (n > 24 || land.length > RAYS) throw new Error('more lamps than kern/nightlamps.h Nav has room for');
     // (the beams in front of the landing lights and the light they throw on the ground: placed there, kern/nightlamps.h nvNew)
     const K = noWorld(), E = K.E, color = new THREE.Color(0xfff0d8); this.S = new KeptK(K, E.nvSize()); E.areset();
     E.nvNew(this.S.p, putIn(E, Float64Array.from(lights.flatMap((l) => [l.mode, l.part >= 0 ? partAt(l.part) : -1, l.pos.x, l.pos.y, l.pos.z, l.dir.x, l.dir.y, l.dir.z, l.size, ...l.color])), E.aalloc), n, spot ? 1 : 0, lights.box ? lights.box.min.z : NaN, color.r, color.g, color.b, spotPower, car ? 1 : 0); this.on = this.lit();
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.setAttribute('lamp', new THREE.BufferAttribute(lamp, 4)); g.setAttribute('dir', new THREE.BufferAttribute(dir, 3));
-    g.setAttribute('on', new THREE.BufferAttribute(this.on, 1));
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); // never culled (the lamps outshine the model's bounds)
-    this.points = new THREE.Points(g, lampMaterial());
-    this.points.userData.nav = this; this.points.frustumCulled = false; this.points.renderOrder = 5; this.points.onBeforeRender = tick;
-    root.add(this.points);
+    this.on.forEach((v, i) => { col[i * 4 + 3] = v; });
     // (their numbers there, for the tools and tests that look at them or set them)
     this.beams = land.map((_, k) => { const o = HEAD + SPOT + k * RAY, b = nums(this.S, { k: o + 4, visible: o }); Object.defineProperty(b, 'm', { get: () => new THREE.Matrix4().fromArray(this.S.view(NUMS), o + 5) }); Object.defineProperty(b, 'col', { get: () => new THREE.Color().fromArray(this.S.view(NUMS), o + 1) }); return b; });
     this.spot = spot ? Object.assign(nums(this.S, { intensity: HEAD, distance: HEAD + 7, decay: HEAD + 8, angle: HEAD + 9, penumbra: HEAD + 10 }), { pos: V3(this.S, HEAD + 1), at: V3(this.S, HEAD + 4) }) : null;
@@ -108,12 +92,10 @@ export class NavLights {
   get litAt() { const { E, p } = this.S; if (this.of !== p) { this.of = p; this.where = E.nvOn(p) >>> 0; } return this.where; }
   lit() { const { E, p } = this.S; return new Float32Array(E.memory.buffer, E.nvOn(p) >>> 0, this.lights.length).slice(); }
   // which lamps are on has changed: told the points
-  told(is) { if (!is) return; this.on.set(this.lit()); this.points.geometry.attributes.on.needsUpdate = true; }
+  told(is) { if (!is) return; this.on.set(this.lit()); this.ver++; }
   // land: 0..1 landing lights; dead: all off; night: 0..1 (for the spot and beams)
   update(dt, { land = NaN, dead = false, night = NAV_U.night.value } = {}) { const { E, p } = this.S; this.told(E.nvFrame(p, dt, land, dead ? 1 : 0, night, NAV_U.fogK.value)); }
-  dispose() {
-    this.root.remove(this.points); this.points.geometry.dispose(); this.S.end();
-  }
+  dispose() { this.S.end(); }
 }
 
 // ---------------- hooks ----------------

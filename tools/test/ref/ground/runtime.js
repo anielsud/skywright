@@ -55,6 +55,7 @@ const DROP_D = 4000;
 // fetch's reply (and the mesh code's check, bakedOk) could only be taken once the page was free again: after the World
 // build and the setup (~7.5 s at 4x CPU), and the worker sat idle all that time. dir (the place's layout/) -> { code, pts }
 const PREMESH = new Map();
+export const premesh = (dir) => PREMESH.get(dir)?.pts; // (for tools/test/loadk.js)
 export async function prefetchMeshes(dir, [x, z], reach = 2600) {
   if (globalThis.SKY_BAKED_MESH === false) return; PREMESH.delete(dir);
   try { // (the code's text once a session; the points each start: a worker is handed them, they're its then)

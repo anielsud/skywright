@@ -11,6 +11,7 @@
 #include "pacer.h"
 #include "logbook.h"
 #include "missions.h"
+#include "peers.h"
 namespace game {
 // how much picture the device can keep up with (Settings > Graphics): in a flight or the hangar the render resolution, then the effects, stepped down while frames are slow and back up once they're quick. A chosen
 // quality keeps its content: only the resolution moves. What is slow goes by the frame pacing: Steady 30 holds frames to 33 ms on purpose
@@ -60,7 +61,7 @@ struct Sortie {
   RN_NUMS(N_)
 #undef N_
   border::Border* B; Mixer* M; Pace* P; Govern Q; Job job[64]; int nJob, atJob; Timer timer[32]; int nTimer; double last, at, was, best, stat[STATS], how[8]; bool armed, seen, hinted, mendHinted, reasonsTold; char cfg[TEXT], names[TEXT / 2], title[96], outcome[24];
-  double dead, still, ground, boat, damaged; // (of the vehicle, as the last frame left it)
+  double dead, still, ground, boat, damaged; void* going; // (of the vehicle, as the last frame left it; going: what steps the flight there is: step.h)
 
   // ---- small things
   void begin(border::Border* b, Mixer* m, Pace* p) { memset((void*)this, 0, sizeof *this); B = b; M = m; P = p; Q.begin(); hud = drew = seen = 1; at = __builtin_nan(""); ratio = 1; tier = autoTier = 2; still = 1; }
@@ -70,7 +71,7 @@ struct Sortie {
   void say(const char* what, double a = 0, double b = 0) { B->tellText(Tell::say, what, a, b, 0); }
   // "what<tab>the part's name"
   void sayOf(const char* what, int part, double a = 0) { char s[160]; int n = 0; while (*what) { s[n++] = *what++; asm volatile(""); } s[n++] = '\t'; const char* p = names; for (int k = 0; k < part && *p; k++) { p += border::Border::len(p) + 1; } while (*p && n < 158) { s[n++] = *p++; asm volatile(""); } s[n] = 0; B->tellText(Tell::say, s, a, 0, 0); }
-  void play(int name, double p = 1, const V3* where = nullptr, bool soft = false) { if (M) M->play(name, p, where, soft, 0); }
+  void play(int name, double p = 1, const V3* where = nullptr, bool soft = false, double in = 0) { if (M) M->play(name, p, where, soft, in); }
   void noted(const char* kind, const char* what) { log().say(kind, what); }
   bool flying() const { return state == FLIGHT && begun != 0; } bool steady() const { return pace() == Pace::STEADY; } int pace() const { return (int)B->take<border::Run>().pace; }
   const border::Run::Takes& set() const { return B->take<border::Run>(); }
@@ -96,7 +97,7 @@ struct Sortie {
   void go() { state = LOADING; tiers(); todo(MAKE); }
   // the place is there, and what flies in it: begun, the loading screen still up. kind: vehicleKind.js KINDS; real: 0 Arcade, 1 Pilot, 2 Simulator; stands: it stands on wheels, skids or water; hint: what its kind is told first (T_HINT's words)
   void made(double now, double k, double r) {
-    B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; near_ = mends = spot = 0; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0;
+    B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; near_ = mends = spot = 0; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0; bolt = __builtin_nan("");
     for (double& s : stat) s = 0; stat[7] = __builtin_nan(""); title[0] = outcome[0] = 0; if (k == 4 || k == 5 || k == 3 || k == 2) later(now, 1500, T_HINT, k, r); else if (k == 1) later(now, 1500, T_HINT, k, r);
   }
   void failed(const char* s) { leave(false); /* (its loading screen up: a file of the ground that can't be used) */ state = HANGAR; begun = 0; B->tellText(Tell::failed, s); }
@@ -186,6 +187,7 @@ struct Sortie {
       }
     }
   }
+  double bolt, boltIn; // (a flash of the last step: how loud its thunder is, NaN: none; when it is heard, s)
   double land[6]; // (the challenge's landing: crashed, score, sink m/s, off the centreline, from the aim, on the runway)
 
   // ---- a step of the flight. dt: s -> whether it's flown (else it's paused)
@@ -202,6 +204,7 @@ struct Sortie {
     if (Race* C = R.its<Race>(Whole::RACE)) race(*C); if (Approach* C = R.its<Approach>(Whole::APPROACH)) approach(*C, h);
     if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_ != 0; mends = K->out.mend != 0; spot = K->out.spot != 0; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; }
     if (foot == 0 && spot != 0 && black == 0 && !hinted && time > 12) { hinted = true; say("canGetOut"); } if (canMend() && !mendHinted) { mendHinted = true; say("canMend"); } // (once a session: the first stop with somewhere to step, the first damage faced)
+    if (const Caller* C = R.its<Caller>(Whole::CALLER)) for (int i = 0; M && i < (int)C->nSaid; i++) M->say(call((int)C->said[i]));
     if (Pl.heard.over > 0) end((int)Pl.heard.over, 0, 0, 0);
   }
   void happened(Whole& R, const Vehicle& A, const Ev& e, bool inside) {
@@ -234,6 +237,27 @@ struct Sortie {
       case V_PLANESTEER: say("planeSteer"); break;
     }
   }
+  // ---- the voice in the cockpit (heard.h Caller): which of its calls could be made now, a bit each, and those it makes
+  static int call(int k) { static const int CLIP[] = {SC_vo_pullup, SC_vo_stall, SC_vo_sinkrate, SC_vo_gear, SC_vo_bank, SC_vo_rotate, SC_vo_posrate, SC_vo_smooth, SC_vo_firm, SC_vo_100, SC_vo_50, SC_vo_40, SC_vo_30, SC_vo_20, SC_vo_10}; return CLIP[k]; }
+  int calls() const { int m = 0; if (M && M->on() && B->take<border::Sound>().calls != 0) for (int k = 0; k < 15; k++) m |= (int)M->has(call(k)) << k; return m; }
+  // ---- what has come of the buildings (wreck.h) and the storm since the last step, heard and felt from where the camera is now: a blow crumbles, splinters or shatters, a building comes down and settles, thunder follows its flash.
+  // One close by shakes the camera, from its next picture on; a big one coming down near slows the time. n: how many of the notes were there as this step began: those since then are the next one's
+  void knocks(Whole& R, int n) {
+    Play& Pl = *R.its<Play>(Whole::PLAY); const V3 eye = R.its<Eye>(Whole::EYE)->out.at; Wreck* K = R.its<Wreck>(Whole::WRECK);
+    for (int i = 0; K && i < n; i++) {
+      const Note& e = K->note.p[i]; const V3 p = {e.x, e.y, e.z}; const double near = hi(0, 1 - len(p - eye) / 900);
+      if (e.kind == 0) { if (!(Pl.out.t - K->hitT > 0.2)) continue; K->hitT = Pl.out.t; const Skin& s = K->H.p[(int)e.id]->s; if (M) M->hit(p, e.power, s.glass != 0 && e.fuel == 0, e.fuel != 0 ? 1 : s.stuff()); R.shake((0.4 + e.power) * near); continue; }
+      if (M) M->collapse(p, e.size, e.kind == 2); if (e.kind == 1) { R.shake(lo(2, 0.5 + e.size / 50) * near); if (e.size > 20 && near > 0.2) Pl.slowed(1.6, 6); }
+    }
+    if (K && n) { for (int i = n; i < K->note.n; i++) K->note.p[i - n] = K->note.p[i]; K->note.n -= n; } if (bolt == bolt) play(Mixer::PL_THUNDER, bolt, nullptr, false, boltIn); bolt = __builtin_nan("");
+    if ((int)R.out.told & Weather::BOLT) { const Weather& W = *R.its<Weather>(Whole::WEATHER); bolt = W.s.boltPower; boltIn = W.s.boltIn; }
+  }
+  // the buildings' marks, our blows for the others in the session, and theirs
+  void relays(Whole& R) {
+    Wreck* K = R.its<Wreck>(Whole::WRECK); if (!K) return; Peers* O = B->its<Peers>(border::Online::NO); areset(); if (O) { for (int i = 0; i < O->nBlow; i++) { K->remote(O->blow[i].p, O->blow[i].E, O->blow[i].d); areset(); } O->nBlow = 0; } K->marks();
+    if (B->take<border::Online>().on != 0) for (int i = 0; i < K->sent.n; i++) { const Sent& s = K->sent.p[i]; B->tell(border::Online::Tell::bldg, tidy(s.p.x, 10), tidy(s.p.y, 10), tidy(s.p.z, 10), jround(s.E), tidy(s.dir.x, 100), tidy(s.dir.y, 100), tidy(s.dir.z, 100), jround(s.speed)); } K->sent.n = 0;
+  }
+  static double tidy(double v, double q) { return jround(v * q) / q; }
   static void shake(Whole& R, double a) { if (Eye* E = R.its<Eye>(Whole::EYE)) E->out.shake = lo(2, E->out.shake + a); }
   // which engines it has left, a bit a voice
   static int engines(Whole& R, const Vehicle& A) { const Play& Pl = *R.its<Play>(Whole::PLAY); int m = 0; for (int i = 0; i < A.np; i++) if (A.P[i].alive != 0 && Pl.fact.p[i].sound >= 0) m |= 1 << (int)Pl.fact.p[i].sound; return m; }
@@ -299,7 +323,8 @@ EX(rnGovernDown) int rnGovernDown(Govern* Q, int steady) { return Q->struggling(
 EX(rnGovernNext) int rnGovernNext(int tier, double active, double bad, double full, double gpu, int steady) { return Govern::next(tier, active, bad, full, gpu, steady != 0); }
 EX(rnText) char* rnText(Sortie* S, int which) { return which == 0 ? S->cfg : which == 1 ? S->names : which == 2 ? S->title : S->outcome; }
 // the next thing to do: what << 8 | (a, 0..255), 0: nothing
-EX(rnDo) int rnDo(Sortie* S) { if (!S->nJob) { S->shows(); return 0; } const Sortie::Job j = S->job[S->atJob++ & 63]; S->nJob--; return j.what << 8 | ((int)j.a & 255); }
+static bool stepDoes(Sortie& S, const Sortie::Job& j); // (step.h: what of it needs no page)
+EX(rnDo) int rnDo(Sortie* S) { while (S->nJob) { const Sortie::Job j = S->job[S->atJob++ & 63]; S->nJob--; if (!stepDoes(*S, j)) return j.what << 8 | ((int)j.a & 255); } S->shows(); return 0; }
 EX(rnTick) int rnTick(Sortie* S, double now, double t) { return S->tick(now, t); }
 EX(rnHangar) int rnHangar(Sortie* S, int want, int other) { return S->hangar(want != 0, other != 0); }
 EX(rnStep) int rnStep(Sortie* S, double dt) { return S->step(dt); }
@@ -319,7 +344,10 @@ EX(rnBid) void rnBid(Sortie* S, int what, double a, const char* text) { if (what
 // something told as border/run.h has it: which of them, up to three numbers, a text
 EX(rnTell) void rnTell(Sortie* S, int what, double a, double b, double c, const char* text) { const double v[] = {a, b, c}; S->B->send((i32)border::Run::NO << 8 | what, 0, S->B->flight, v, 3, text, text ? border::Border::len(text) : 0, false); }
 // the flight's frame (round.h), and what it came to; its two halves for when something else flies it
-EX(rnFrame) int rnFrame(Whole* R, double* d, const i32* n, double id, Sortie* S) { R->in.over = S->over; const int k = R->frame(d, n, id), at = (int)R->out.looked; const Vehicle A = vehicleAt(d, n); S->saw(*R, A, 0, at, true); S->saw(*R, A, at, k, false); return k; }
-EX(rnFly) int rnFly(Whole* R, double* d, const i32* n, double id, Sortie* S) { const int k = R->fly(d, n, id); S->saw(*R, vehicleAt(d, n), 0, k, true); return k; }
-EX(rnSee) int rnSee(Whole* R, double* d, const i32* n, double id, Sortie* S) { R->in.over = S->over; const int k = R->see(d, n, id); S->saw(*R, vehicleAt(d, n), 0, k, false); return k; }
+static int notes(const Whole* R) { const Wreck* K = R->its<Wreck>(Whole::WRECK); return K ? K->note.n : 0; }
+EX(rnFrame) int rnFrame(Whole* R, double* d, const i32* n, double id, Sortie* S) {
+  R->in.over = S->over; R->in.can = S->calls(); const int was = notes(R), k = R->frame(d, n, id), at = (int)R->out.looked; const Vehicle A = vehicleAt(d, n); S->saw(*R, A, 0, at, true); S->saw(*R, A, at, k, false); S->knocks(*R, was); S->relays(*R); return k;
+}
+EX(rnFly) int rnFly(Whole* R, double* d, const i32* n, double id, Sortie* S) { const int was = notes(R), k = R->fly(d, n, id); S->saw(*R, vehicleAt(d, n), 0, k, true); S->knocks(*R, was); S->relays(*R); return k; }
+EX(rnSee) int rnSee(Whole* R, double* d, const i32* n, double id, Sortie* S) { R->in.over = S->over; R->in.can = S->calls(); const int k = R->see(d, n, id); S->saw(*R, vehicleAt(d, n), 0, k, false); return k; }
 }

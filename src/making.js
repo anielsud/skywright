@@ -1,7 +1,7 @@
 // Making the place a flight is in, and taking it down again: the JavaScript half of the run of the game (kern/run.h), which says when (runK.js). make(): the place's files fetched, its World built, the vehicle and
-// everything that flies with it put in, then run.made(); a load that fails: run.failed(). unmake(): all of it freed, but for a restart, which keeps the World. The C++ that will load a place stands here one day.
+// everything that flies with it put in, then run.made(); a load that fails: run.failed(). unmake(): all of it freed, but for a restart, which keeps the World. What is fetched for a place, and in what order it is made, is C++'s (kern/placeFiles.h).
 // What it shows of itself goes to the page as phases of the loading bar (page/flightPage.js), some of which it waits to see painted.
-//   G, the game as main.js has it: LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam, post, ctl, diag, audio (whether there's sound: callouts.js), facts (what a record of a flight's start carries)
+//   G, the game as main.js has it: LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam, ctl, diag, facts (what a record of a flight's start carries)
 import * as THREE from 'three';
 import { cloneDesign, analyze } from './design.js';
 import { Stage } from './place.js';
@@ -14,12 +14,11 @@ import { PlayK } from './playK.js';
 import { RoundK } from './roundK.js';
 import { Callouts } from './callouts.js';
 import { RingRace, LandingChallenge } from './missions.js';
-import { vehicleKind, isLand, startMessage } from './vehicleKind.js';
+import { vehicleKind, startMessage } from './vehicleKind.js';
 import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater } from './startChoice.js';
 import { aircraftLights } from './navLights.js';
 import { STOCK_FIT } from './launchpad.js';
-import { prefetchMeshes } from './layout/runtime.js';
-import { CLIFF, loadCliff } from './layout/cliffData.js';
+import { CLIFF } from './layout/cliffData.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
 import { prewarmMarina } from './marina.js';
 import { placesReady } from './placeModels.js';
@@ -27,11 +26,7 @@ import { picturesReady } from './pictures.js';
 import { streamPool } from './pool.js';
 import { loadReal, realData } from './realworld.js';
 import { photosOf } from './photos.js';
-import { farBytes, withFar } from './farCity.js';
-import { groundMapLoc, loadGroundMap } from './groundMap.js';
-import { loadSquares } from './squares.js';
-import { withFits } from './cityFits.js';
-import { roadHint } from './landStart.js';
+import { GROUND_MAPS, groundMapLoc } from './groundMap.js';
 import { trafficModels } from './trafficModels.js';
 import { newStart, mark, phases } from './startStats.js';
 import { designSummary } from './buildStats.js';
@@ -60,7 +55,7 @@ function collectGpu(root) {
 }
 
 export function making(G, run) {
-  const { LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam: flightCam, post, ctl, diag, pacer, gsight, isTouch, planeLabel, planeKind } = G, qualityTier = () => run.tier, last = { start: null };
+  const { LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam: flightCam, ctl, diag, pacer, gsight, isTouch, planeLabel, planeKind } = G, qualityTier = () => run.tier, last = { start: null };
   const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon }) + '|cliff' + CLIFF.level; // (the cliff detail is made with the World's layout: another level, another World)
   // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
   // building atlas), a few ms at a time so the hangar never stalls for long. Later flights reuse them anyway.
@@ -110,32 +105,22 @@ export function making(G, run) {
     const loc = LOCATIONS[cfg.location];
     const keptHere = kept?.key === worldKey(cfg); run.loaded(0);
     run.tell('loading', cfg.location, +keptHere);
-    // (where the flight starts, about: the baked layout's chunks there fetched with the place and meshed while the World
-    // is built (#294): a car's street start near the place's hint, anything else about the airfield)
-    const st0 = hangar.stats || analyze(hangar.design), spotKey = startKey(cfg, st0), spot = LS.get('startSpots', {})[spotKey], road = !spot && st0.car && !st0.heli && cfg.landStart === 'road'; /* (spot: where the last start like this one here really was) */
-    // (a runway start: where Aircraft.spawn puts it, buildFlight; the layout's first view is the 900 m round it, #409)
-    const rwyAt = spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len });
-    let layoutAt = rwyAt; const startAt = (meta, osm) => (layoutAt = road ? roadHint(loc, meta, osm.places) : rwyAt);
-    if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
+    // (where the flight starts, about: what stands there comes and is made first: a car's street start near the place's word for it, anything else about the airfield (where Aircraft.spawn puts it))
+    const st0 = hangar.stats || analyze(hangar.design), spot = LS.get('startSpots', {})[startKey(cfg, st0)], road = !spot && st0.car && !st0.heli && cfg.landStart === 'road'; /* (spot: where the last start like this one here really was) */
+    streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
     diag.loadBegin(); swStats(true); rec.ld = { dl: G.dl?.() ?? null }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
-    const photos = photosOf(loc, qualityTier(), G.core?.loop?.gfx, loc?.real && realData(loc)); /* (the aerial photos as the chip holds them; null: the JPEGs) */
-    groundMapLoc(loc); const gmap = photos ? null : loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
-    const squares = loadSquares(loc).then(withFits), far = keptHere ? null : farBytes(loc, squares); // (the far city's file with the rest)
-    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); run.loaded(f); }, road ? startAt : null, photos?.pixels), gmap, placesReady(), picturesReady(hangar.design), squares]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return photos ? photos.into(D) : D; }).then((D) => withFar(D, loc, far));
-    place.then(() => { rec.ld.place = performance.now(); }, () => {});
-    // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
-    const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
-    // (and the start's chunks' baked fine points with the mesh code's text: in hand when the World is built, so the worker
-    // meshes them while the page builds it, layout/runtime.js prefetchMeshes, #409; a road start's spot is known only from the place's data)
-    const pts = loc?.real && !road && !keptHere ? prefetchMeshes(`assets/real/${loc.id}/layout/`, rwyAt) : null;
-    const ready = Promise.all([place, cars, pts, loc?.real ? loadCliff(loc.id) : null, prewarmAtlas(wallPx(qualityTier()))]); // (and the place's cliff detail, layout/cliff.js: in hand when the World's layout is made)
-    // (the World build and the setup after it hold the page: the bar glides across them on the compositor, painted first;
-    // the glide and the bar's label can't change till the block ends)
-    ready.then(() => { const t = performance.now(); run.phase('world', 'setup').then(() => {
+    const tier = qualityTier(), photos = photosOf(loc, tier, G.core?.loop?.gfx, realData(loc)); groundMapLoc(loc); /* (the aerial photos as the chip holds them; null: the JPEGs, with the layout's ground map painted in, #521, its imagery full size) */
+    // C++ has the order of it all (kern/placeFiles.h): here is what it asks of the page: a file's bytes (realworld.js), these made ready, and, the last of them, the words that it is being built on the
+    // screen, painted before the page is held by it (the bar glides across it on the compositor: the glide and its label can't change till the block ends)
+    let t = 0; const start = { at: road ? 'road' : spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len }), kept: keptHere, pixels: photos && photos.pixels, map: !photos && GROUND_MAPS.has(loc.id), ready: {
+      models: placesReady, pictures: () => picturesReady(hangar.design), walls: () => prewarmAtlas(wallPx(tier)), blocks: photos && photos.into,
+      cars: () => trafficModels(baseTier(tier)).then(() => { rec.ld.cars = performance.now(); }), // (so the World is built with them: trafficModelsNow; never rejects)
+      shown: () => { rec.ld.place = t = performance.now(); return run.phase('world', 'setup'); } } };
+    loadReal(loc, tier, (f) => { rec.ld.files = performance.now(); run.loaded(f); }, start).then(() => {
       mark(rec, 'data', t); // (when the data was in: the frame below is the page getting to show the bar)
       Object.assign(rec.ld, diag.loadEnd()); swStats(false).then((v) => { rec.ld.sw = v; });
-      try { build(cfg, layoutAt); } catch (e) { fail(e); }
-    }); }, (e) => { const net = navigator.onLine === false || /fetch|network|offline|load failed/i.test(e.message); /* (what browsers say when nothing came; a file that came and isn't right says its own name) */ fail(new Error(`couldn’t load ${loc.name}${net ? ' (it needs the internet the first time)' : ''}: ${e.message}`)); });
+      try { build(cfg, start.where ?? null); } catch (e) { fail(e); }
+    }, (e) => { const net = navigator.onLine === false || /fetch|network|offline|load failed/i.test(e.message); /* (what browsers say when nothing came; a file that came and isn't right says its own name) */ fail(new Error(`couldn’t load ${loc.name}${net ? ' (it needs the internet the first time)' : ''}: ${e.message}`)); });
   }
   function build(cfg, layoutAt = null) {
     GLASS.onePass = qualityTier() === 'low'; // (vehicle glass in one pass at Low: materials.js GLASS; before the World, whose parked planes and boats warm up with it)
@@ -220,21 +205,13 @@ export function making(G, run) {
     let mission = null;
     if (cfg.mode === 'rings') mission = new RingRace(world, ac, cfg.realism);
     else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
-    sonic.onBoom = (pos) => {
-      const ck = rig.mode === 'cockpit'; // outside, the boom reaches the camera distance/343 s later, from where the shock formed
-      sounds.boom(1.5, pos, ck);
-      run.say('mach1', +!ac.boomed);
-      ac.boomed = true; rig.shake(1.4); post.shock(0.45);
-    };
-    sonic.onMilestone = (n) => { run.say('mach', n); sounds.play('ring'); };
     const F = run.F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, events: [], sounds: [], cfgStart: start };
     F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
     F.reseat = reseat;
     if (ac.isRocket) F.streaks = new Streaks(effects); // rockets: air rushing past (a climbing rocket sees only sky)
     if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
     run.quality(); // the tier may have changed since the last flight (post effects, shadow cascades)
-    F.callouts = new Callouts(G.audio, ac, F.kind);
-    world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
+    F.callouts = new Callouts(ac, F.kind);
     // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
     const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach' }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
     Object.defineProperty(F, 'debris', { get: () => play.pieces() }); // (what has come off anyone's vehicle and lies about: kern/play.h)
@@ -244,7 +221,6 @@ export function making(G, run) {
     F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
     net.attach(F);
     rig.fresh(); rig.set('chase'); rig.look.dist = 1;
-    F.landLamps = isLand(F.kind) || F.kind === 'boat'; F.hudMetric = settings.units === 'metric'; // (no gear or flaps lamps; the HUD's units are those the flight began with)
     const showTouch = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
     hangar.activate(false);
     F.track = { location: cfg.location, realism: cfg.realism, mode: cfg.mode, start, time_of_day: cfg.time, weather: cfg.weather, online: !!net.active, plane: planeLabel(design), kind: planeKind(st), engine: ac.hasEngine };

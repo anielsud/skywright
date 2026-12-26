@@ -2,10 +2,11 @@
 // cables. Pixel for pixel, number for number what the JavaScript was (tools/test/farportk.js): its sine, its hypot, three.js's normals.
 #pragma once
 #include "fmath.h"
+#include "row.h"
 
 // pts: x, z, height, half width of each river's points in turn; counts: how many each has. -> pos (2 points a point: 3 floats), uv (2), nrm (3), idx;
 // ball: the whole's bounding sphere. A little wider than the bed: the edges tuck under the banks
-EX(river) void river(const double* pts, const i32* counts, int n, float* pos, float* uv, float* nrm, u32* idx, double* ball) {
+static void river(const double* pts, const i32* counts, int n, float* pos, float* uv, float* nrm, u32* idx, double* ball) {
   u32 o = 0, q = 0;
   for (int r = 0; r < n; r++, pts += counts[r - 1] * 4) { const int m = counts[r]; double v = 0;
     for (int i = 0; i < m; i++) { const double *p = pts + i * 4, *a = pts + (i ? i - 1 : 0) * 4, *b = pts + (i < m - 1 ? i + 1 : m - 1) * 4, dx = b[0] - a[0], dz = b[1] - a[1], L = hyp2(dx, dz), w = p[3] + 14, nx = -dz / (L ? L : 1) * w, nz = dx / (L ? L : 1) * w;
@@ -23,15 +24,12 @@ EX(river) void river(const double* pts, const i32* counts, int n, float* pos, fl
   for (u32 k = 0; k < o; k++) { double d = 0; for (int c = 0; c < 3; c++) { const double e = ball[c] - pos[k * 3 + c]; d += e * e; } far = hi(far, d); }
   ball[3] = __builtin_sqrt(far);
 }
-// sagging cables between the stations: of each line (kind: 2 one cable, else two 3 m either side; len: its numbers; flat: x, z of its stations). The ground is the
-// page's: called with at alone, the points whose heights are wanted (x, z each); with their heights h, the cables' segments into o (6 numbers each). How many of either
-EX(cables) int cables(const i32* kind, const i32* len, const double* flat, int n, double* at, const double* h, float* o) {
-  int na = 0, ns = 0; auto ground = [&](double x, double z) { if (!h) { at[na * 2] = x; at[na * 2 + 1] = z; } return h ? h[na++] : (na++, 0.0); };
-  for (int c = 0; c < n; flat += len[c++]) for (int k = 0; k + 3 < len[c]; k += 2) {
+// sagging cables between the stations of a line (kind: 2 one cable, else two 3 m either side; flat: x, z of its stations, len numbers) over ground(x, z): their segments (6 numbers each) added to o
+template <class F> static void cable(int kind, const double* flat, int len, game::Row<float>& o, F ground) {
+  for (int k = 0; k + 3 < len; k += 2) {
     const double ax = flat[k], az = flat[k + 1], bx = flat[k + 2], bz = flat[k + 3], L = hyp2(bx - ax, bz - az); if (L < 5) continue;
     const double ha = ground(ax, az) + 12, hb = ground(bx, bz) + 12, segs = hi(4, __builtin_ceil(L / 40));
-    for (int q = 0; q < (kind[c] == 2 ? 1 : 2); q++) { const double side = kind[c] == 2 ? 0 : q ? 3 : -3, nx = -(bz - az) / L * side, nz = (bx - ax) / L * side; double px = 0, py = 0, pz = 0;
+    for (int q = 0; q < (kind == 2 ? 1 : 2); q++) { const double side = kind == 2 ? 0 : q ? 3 : -3, nx = -(bz - az) / L * side, nz = (bx - ax) / L * side; double px = 0, py = 0, pz = 0;
       for (int s = 0; s <= (int)segs; s++) { const double t = s / segs, x = ax + (bx - ax) * t + nx, z = az + (bz - az) * t + nz; double y = ha + (hb - ha) * t - fsin(t * 3.141592653589793) * L * 0.035; /* the sag */ y = hi(y, ground(x, z) + 3);
-        if (s) { if (h) { float* P = o + ns * 6; P[0] = (float)px; P[1] = (float)py; P[2] = (float)pz; P[3] = (float)x; P[4] = (float)y; P[5] = (float)z; } ns++; } px = x; py = y; pz = z; } } }
-  return h ? ns : na;
+        if (s) { const double v[6] = {px, py, pz, x, y, z}; for (double a : v) o.push((float)a); } px = x; py = y; pz = z; } } }
 }

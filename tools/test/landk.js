@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import { pageCore } from './node/pagecore.mjs';
 import * as REF from './ref/land.js';
 import { tileMeshRef } from './ref/outland.js';
-import { paving } from '../../src/soilK.js';
+import { paving, SoilK } from '../../src/soilK.js';
+import { soilFill } from './ref/soilFill.js';
 import { FILES } from '../../src/gfx/stageK.js';
 import { TUBES, terrainMaterial } from '../../src/shaders.js';
 import { ROAD_U, tarmacMaterial, shoulderMaterial, sidewalkMaterial, pathMaterial } from '../../src/roadSurface.js';
@@ -24,7 +25,7 @@ import { ChunksK } from '../../src/layout/chunksK.js';
 import { MISSING } from '../../src/gfx/layers/groundKit.js';
 for (const f of ['terrain', 'tiles', 'roads', 'layout', 'farfield']) await import(`../../src/gfx/layers/${f}.js`);
 export const nodeSuite = { files: ['kern/land.h', 'kern/streets.h', 'kern/chunks.h', 'kern/chunkBlock.h', 'src/layout/chunksK.js', 'tools/test/ref/layout/block.js', 'kern/farland.h', 'kern/pen.h', 'kern/stream.h', 'kern/game.cpp', 'kern/scene.h', 'kern/setup.h', 'kern/stage.h', 'src/soilK.js', 'src/gfx/stageK.js', 'src/roadsK.js', 'tools/test/ref/roads/block.js', 'src/gfx/layers/groundKit.js', 'src/gfx/layers/terrain.js', 'src/gfx/layers/tiles.js', 'src/gfx/layers/roads.js', 'src/gfx/layers/layout.js', 'src/gfx/layers/farfield.js', 'tools/test/ref/land.js', 'tools/test/tapecore.js', 'tools/test/landk.js'], headless: true };
-export const cases = () => [{ id: 'needs', cost: 1 }, { id: 'terrain', tier: 'low', cost: 1 }, { id: 'terrain', tier: 'high', cost: 1 }, { id: 'tiles', cost: 1 }, { id: 'ribbons', place: 'village', cost: 1 }, { id: 'ribbons', place: 'city', cost: 1 }, { id: 'streets', place: 'nyc', cost: 4 }, { id: 'streets', place: 'lauterbrunnen', cost: 4 }, { id: 'swaps', cost: 2 }, { id: 'far', cost: 1 }].map((c) => ({ ...c, id: c.place || c.tier ? `${c.id} ${c.place || c.tier}` : c.id, what: c.id }));
+export const cases = () => [{ id: 'needs', cost: 1 }, { id: 'terrain', tier: 'low', cost: 1 }, { id: 'terrain', tier: 'high', cost: 1 }, { id: 'tiles', cost: 1 }, { id: 'ribbons', place: 'village', cost: 1 }, { id: 'ribbons', place: 'city', cost: 1 }, { id: 'streets', place: 'nyc', alone: true, cost: 4 }, { id: 'streets', place: 'lauterbrunnen', cost: 4 }, { id: 'swaps', cost: 2 }, { id: 'far', cost: 1 }].map((c) => ({ ...c, id: c.place || c.tier ? `${c.id} ${c.place || c.tier}` : c.id, what: c.id }));
 
 // ---- the page round a layer: a renderer that takes the page's own textures too
 let R = mulberry32(5); const V = (n) => (R() - 0.5) * n, v4 = (n = 1) => new THREE.Vector4(R() * n, R() * n, R() * n, R() * n), same = (a, b) => a.byteLength === b.byteLength && Buffer.compare(Buffer.from(a.buffer || a, a.byteOffset || 0, a.byteLength), Buffer.from(b.buffer || b, b.byteOffset || 0, b.byteLength)) === 0;
@@ -64,6 +65,7 @@ function coreWas(W, K) {
 }
 
 export async function runCase(c) {
+  SoilK.prototype.fill = soilFill; /* (stand-in Worlds, with numbers of their own) */
   R = mulberry32(5); const out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, why: String(detail) }), add = (name, bad, detail = '') => ok(name, !bad, bad || detail), back = calm(), first = () => { const o = { bad: '' }; o.see = (b) => { o.bad ||= b; }; return o; };
   try { await CASES[c.what](c, { ok, add, first }); } finally { back(); } return out;
 }

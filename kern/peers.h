@@ -9,12 +9,13 @@
 namespace game {
 static const double PR_DELAY = 120, PR_COAST = 300, PR_SEND = 1.0 / 15; // (ms drawn behind; ms coasted along the last velocity, then held; s between our own)
 enum { PR_PEERS = 8, PR_SNAPS = 40, PR_BROKEN = 200, PR_INBOX = 32, PR_STATE = 17, PR_OUT = 18, PR_RWYS = 16 }; // (a state: t x y z qx qy qz qw vx vy vz throttle pitch roll yaw flaps flags; a sample: seen, then those but t)
-enum { PR_BREAK = 1, PR_AGAIN = 2, PR_BLDG = 3 }; // Inbox.what: a part of theirs broke; they're back whole; a building they flew into
+enum { PR_BREAK = 1, PR_AGAIN = 2, PR_BLOWS = 16 }; // Inbox.what: a part of theirs broke; they're back whole
 struct Snap { double t; V3 x; Qt q; V3 v; double ctl[4]; i32 flaps, flags; };
 struct Peer { i32 id, n, first, nBroken; bool timed; double off; Snap s[PR_SNAPS]; i32 broken[PR_BROKEN]; const Snap& at(int i) const { return s[(first + i) % PR_SNAPS]; } };
-struct Inbox { double what, id, v[7]; }; // (PR_BREAK v[0]: the part; PR_BLDG: the point, the energy, the way)
+struct Inbox { double what, id, v[7]; }; // (PR_BREAK v[0]: the part)
+struct Blow { V3 p; double E; V3 d; }; // (a building they flew into: where, the energy, which way)
 struct Peers {
-  Peer p[PR_PEERS]; Inbox inbox[PR_INBOX]; u32 in, out_; /* (put in, taken out) */ double sendT, out[PR_OUT], mine[PR_STATE - 1], rwy[PR_RWYS]; Inbox taken; i32 refused;
+  Peer p[PR_PEERS]; Inbox inbox[PR_INBOX]; u32 in, out_; /* (put in, taken out) */ double sendT, out[PR_OUT], mine[PR_STATE - 1], rwy[PR_RWYS]; Inbox taken; i32 refused, nBlow; Blow blow[PR_BLOWS]; // (blow: till the flight's next step, run.h; with none on they come to nothing)
   Peer* of(double id) { for (Peer& q : p) if (q.id && q.id == id) return &q; return 0; }
   static bool whole(double x, double a, double b) { return x >= a && x <= b && x == __builtin_floor(x); }
   static bool within(const double* v, int n, double most) { for (int i = 0; i < n; i++) if (!(v[i] >= -most && v[i] <= most)) return false; return true; } // (NaN: no)
@@ -27,6 +28,7 @@ struct Peers {
   static bool brokeOff(Peer* q, double i) { if (!whole(i, 0, 65535)) return false; for (int k = 0; k < q->nBroken; k++) if (q->broken[k] == i) return true; if (q->nBroken < PR_BROKEN) q->broken[q->nBroken++] = (i32)i; return true; }
   void left(double id) { if (Peer* q = of(id)) q->id = 0; }
   void say(int what, double id, const double* v, int n) { if (in - out_ >= PR_INBOX) out_++; Inbox& e = inbox[in++ % PR_INBOX]; e = {(double)what, id, {0}}; for (int i = 0; i < n; i++) e.v[i] = v[i]; }
+  void hit(const double* v) { if (nBlow < PR_BLOWS) blow[nBlow++] = {get(v), v[3], get(v + 4)}; }
   int take() { if (in == out_) return 0; taken = inbox[out_++ % PR_INBOX]; return (int)taken.what; }
   // a state from player `id`, come at `came`; d: n numbers, as the wire has them after the id
   void state(double came, double id, const double* d, int n) {

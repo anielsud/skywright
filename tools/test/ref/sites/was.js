@@ -8,6 +8,7 @@ import { glowTexture } from '../../../../src/materials.js';
 import { picture } from '../../../../src/pictures.js';
 import { setLook } from '../../../../src/matLook.js';
 import { Helipads } from './helipad.js';
+import { cablesOf } from '../place/laid.js';
 
 const listed = ({ E, p }) => { E.areset(); const o = E.aalloc(68) >>> 0; E.siteLists(p, o); return new Uint32Array(E.memory.buffer, o, 17).slice(); };
 const geo = (L) => { const g = new THREE.BufferGeometry(); for (const [k, a, n] of L) g.setAttribute(k, new THREE.BufferAttribute(a, n)); return g; };
@@ -68,7 +69,7 @@ export function oldSites(W) {
   if (W.pad) built(W.pad.site, W.pad.group, 'pad was'); let slab = null, slabOf = null, made = 0; if (W.marina) built(W.marina.built, W.marina.group, 'marina was');
   if (W.helipads) { O.helipads = new Helipads(Object.create(O, { group: { value: G } }), W.towns.city.helipads); }
   const T = new Place('towns was'), { scan } = W.towns?.landmarks || {}, st = scan && statue(scan); G.add(T); O.towns = { group: T }; if (st) T.add(st.lod);
-  if (W.towns?.cableLines) { const ls = new THREE.LineSegments(geo([['position', W.towns.cableLines, 3]]), new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8 })); ls.name = 'cableCars'; T.add(ls); }
+  if (W.towns?.cableLines) { const ls = new THREE.LineSegments(geo([['position', cablesOf(W.towns.cableLines), 3]]), new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8 })); ls.name = 'cableCars'; T.add(ls); }
   O.sync = (cam, dt) => {
     const f = (k) => W.wx.heap[W.wx.at(k, 1)], on = f('lights'), night = f('night') !== 0 || f('dark') > 0.55; O.lightsMat.opacity = on; O.lightsMat.visible = on > 0; O.windowMats[0].emissiveIntensity = 3.5 * f('windows');
     for (const m of mats) { m.lamp.emissiveIntensity = night ? 7 : 0.4; m.sign.emissiveIntensity = night ? 0.9 : 0.25; } for (const [g, s] of parks) { g.visible = Math.hypot(cam.position.x - s.O.x, cam.position.z - s.O.z) < s.hideAt; for (const m of g.children) if (m.renderOrder) m.visible = night; } if (chute) chuteOf(S.K, chute);

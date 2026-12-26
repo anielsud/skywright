@@ -1,4 +1,4 @@
-// Pictures worked out texel by texel, in compiled code (kern/pixel.cpp): the hangar floor's light and its walls' relief
+// Pictures worked out texel by texel, in compiled code (kern/pixel.cpp): the hangar floor's light
 // (hangarFloor.js), the aircraft skin's detail (tools/bake/pictures/skin.js), noise at many points.
 import { WASM } from '../vendor/kern/pixel.js';
 import { always, putIn, outOf } from './kernMod.js';
@@ -26,7 +26,6 @@ export class FloorLight {
   // its bytes (rgba, sRGB) under ao's dark; a view, good until the next call
   bytes(ao) { const E = this.E; E.areset(); const a = inJob(E, ao), o = E.aalloc(this.n * 4) >>> 0; E.light(this.S, a, o); return new Uint8ClampedArray(E.memory.buffer, o, this.n * 4); }
 }
-export function embossK(d, nrm, k) { const E = start(), p = inJob(E, d); E.emboss(p, inJob(E, nrm), d.length / 4, k); d.set(new Uint8ClampedArray(E.memory.buffer, p, d.length)); }
 export function grainK(d, r, seed, a, b) { const E = start(), p = inJob(E, d), q = inJob(E, r); E.grain(p, q, d.length / 4, seed, a, b); d.set(new Uint8ClampedArray(E.memory.buffer, p, d.length)); r.set(new Uint8ClampedArray(E.memory.buffer, q, r.length)); }
 // the skin's three paintings (height, roughness, wear: rgba, s x s) as one
 export function skinK(s, H, R, W) {

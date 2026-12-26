@@ -10,15 +10,14 @@ import { World, LOCATIONS, baseTier, RUNWAYS, RWY } from '../../../src/world.js'
 import { placesReady } from '../../../src/placeModels.js';
 import { picturesReady } from '../../../src/pictures.js';
 import { STOCK_FIT } from '../../../src/launchpad.js';
-import { prefetchMeshes } from '../../../src/layout/runtime.js';
 import { Traffic, parkedStatic, parkedStaticGen, sliced } from '../../../src/traffic.js';
 import { streamPool, POOL } from '../../../src/pool.js';
 import { FRAME_MAX } from '../../../src/pacer.js';
-import { PlayK, soundOf, engineKinds } from '../../../src/playK.js';
-import { RoundK } from '../../../src/roundK.js';
+import { OldPlay as PlayK, OldBoat as BoatFX, OLD, soundOf, engineKinds } from './stepParts.js';
+import { RoundK } from './roundK.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from '../../../src/frameBudget.js';
 import { prewarmMarina } from '../../../src/marina.js';
-import { Effects, BoatFX, Streaks } from '../../../src/effects.js';
+import { Effects, Streaks } from '../../../src/effects.js';
 import { SonicFX } from '../../../src/sonic.js';
 import { Audio } from '../../../src/audio.js';
 import { Callouts } from '../../../src/callouts.js';
@@ -32,10 +31,9 @@ import { clamp } from '../../../src/noise.js';
 import { CLIFF, loadCliff } from '../../../src/layout/cliff.js';
 import { designSummary } from '../../../src/buildStats.js';
 import { loadReal } from '../../../src/realworld.js';
-import { groundMapLoc, loadGroundMap } from '../../../src/groundMap.js';
-import { loadSquares } from '../../../src/squares.js';
-import { withFits } from '../../../src/cityFits.js';
-import { roadHint } from '../../../src/landStart.js';
+import { groundMapLoc } from '../../../src/groundMap.js';
+import { loadGroundMap, loadSquares, roadHint, withFits } from './place/startFiles.js';
+import { prefetchMeshes } from './ground/runtime.js';
 import { trafficModels } from '../../../src/trafficModels.js';
 import { newStart, mark, phases, gpuFamily } from '../../../src/startStats.js';
 import { aircraftLights } from '../../../src/navLights.js';
@@ -53,6 +51,7 @@ export function oldRun(D) {
   const sound = () => { audio.tell(); link.frame(); audio.frame(); }, loading = { add: () => D.loading(true), remove: () => D.loading(false) }, qualityTier = () => (settings.quality === 'auto' ? autoTier : settings.quality);
   let state = 'hangar', F = null, autoTier = D.autoTier, hangarDrew = false, prevState = null;
   const { grabShot, report, togglePause, restartFlight, showEnd } = endings({ settings, analytics, audio, bbox: logbook, hud, controls, rig, flightCam, renderer, net, qualityTier, state: () => state, flight: () => F, startFlight, endFlight, settingsModal: D.settingsModal, helpModal: D.settingsModal });
+  OLD(sounds); OLD(ctl); OLD(readouts);
   const RES_FIXED = { '0.5': 0.5, '0.75': 0.75, '1': 1 };
   const fixedRes = () => (settings.resolution === 'full' ? window.devicePixelRatio || 1 : RES_FIXED[settings.resolution] ?? null);
   const pixelRatio = () => { const f = fixedRes(); if (f) return f; const t = qualityTier(), dpr = window.devicePixelRatio || 1; return Math.max(0.5, Math.min(dpr, t === 'low' ? 1 : 1.25) * perf.scale); };
@@ -77,7 +76,7 @@ export function oldRun(D) {
     if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
     diag.loadBegin(); swStats(true); rec.ld = { dl: dlState }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
     groundMapLoc(loc); const gmap = loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
-    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), loadSquares(loc).then(withFits)]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return D; });
+    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, null), gmap, placesReady(), picturesReady(hangar.design), loadSquares(loc).then(withFits)]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return D; });
     place.then(() => { rec.ld.place = performance.now(); }, () => {});
     // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
     const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
@@ -170,7 +169,7 @@ export function oldRun(D) {
     const nav = aircraftLights(ac, { spot }); // running lights (the landing light lights the ground after dark)
     const effects = new Effects({ flash: world.qName !== 'low', world }); // (Low: no glow on the ground from an explosion)
     const sonic = new SonicFX(ac, effects);
-    const traffic = new Traffic(scene, world, presets);
+    const traffic = OLD(new Traffic(scene, world, presets));
     world.highHideExtra = [traffic.group, traffic.vehicles?.group]; // (not drawn from high up: World.highHide)
     const st = analyze(design);
     const env = {
@@ -246,7 +245,7 @@ export function oldRun(D) {
     if (ac.isRocket) F.streaks = new Streaks(effects); // rockets: air rushing past (a climbing rocket sees only sky)
     if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
     applyQuality(); // the tier may have changed since the last flight (post effects, shadow cascades)
-    F.callouts = new Callouts(audio, ac, F.kind);
+    F.callouts = new Callouts(ac, F.kind);
     world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
     // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
     const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach' }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
@@ -538,7 +537,7 @@ export function oldRun(D) {
     }
     if (ac.smokeOn && !ac.dead && f.boatFx) for (const p of ac.parts) if (p.alive && p.smoke && p.d.cannon) f.boatFx.cannon(p); // (a fireboat's monitors squirt water)
     { const t = performance.now(), u = FB.used; traffic.stream(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
-    world.destruct.stepped(effects, f.events); // falling buildings, debris, dust, fires
+    if (world.destruct.info().buildings) f.events.push(...world.destruct.heard(true).map((e) => ({ ...e, pos: new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z) }))); // falling buildings, debris, dust, fires: what is to be heard of them
     if (f.steer) H = f.round.see(dtReal, dt, { ...s, rush: s.rush && ac.rocketK > 0.5 });
     if (f.mission) { const M = []; f.mission.told(M, ac); for (const e of M) missionSaid(f, e); } // (the race or the landing, stepped in see())
     if (f.onFoot) ac.setCockpitView(null);

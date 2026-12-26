@@ -7,7 +7,7 @@ export const BUILD = 0, MOVE = 1, RAY = 2, BOX = 3, BOUNDS = 4; // (kern/yard.h 
 export const DRAW = 1, WHOLE = 64, FOOT = 128, QUICK = 1, LIT = 2, REFIT = 4; // (kern/hangar.h: what comes of a frame, of its being built; how to build)
 const IN = ['on', 'holding', 'dots', 'flies', 'posed'], OUT = { at: 3, q: 4, near: 1, aspect: 1, mid: 3, minD: 1, maxD: 1, core: 3, R: 1, y: 1, up: 1, ray: 3, along: 3, chosen: 1, ghost: 1, gAt: 3, gQ: 4, flip: 1, clear: 1, box: 1, bMid: 3, bSize: 3,
   dots: 1, com: 3, col: 3, push: 4, lifts: 1, pushes: 1, length: 1, foot: 6, stands: 1, pitch: 1, yaw: 1, roll: 1, flaps: 1, turns: 1, placing: 1 }; // (kern/hangar.h In, Out)
-const FROM = {}; let nOut = 0; for (const k in OUT) { FROM[k] = nOut; nOut += OUT[k]; } const TO = Object.fromEntries(IN.map((k, i) => [k, i])), NONE = [1, 1, 1, 0, 0, 0], enc = new TextEncoder(), dec = new TextDecoder();
+export const FROM = {}; export let nOut = 0; for (const k in OUT) { FROM[k] = nOut; nOut += OUT[k]; } const TO = Object.fromEntries(IN.map((k, i) => [k, i])), NONE = [1, 1, 1, 0, 0, 0], enc = new TextEncoder(), dec = new TextDecoder();
 export const box6 = (b) => (b ? [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z] : NONE);
 
 export class HangarK {

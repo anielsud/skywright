@@ -5,7 +5,7 @@ import { noWorld } from './worldK.js';
 import { seen } from './flightK.js';
 
 // The view they are judged against (main.js, each frame): the drawing buffer's height in pixels and the quality tier.
-const VIEW = { h: 800, low: false }, LOOK = 41, SEAT = 25, ROW = 14; // (aboard.h Look, Seat, abCrew)
+const VIEW = { h: 800, low: false }, LOOK = 41, ROW = 14; // (aboard.h Look, abCrew)
 export function setCrewView(h, tier) { VIEW.h = h || 800; VIEW.low = tier === 'low'; }
 // how many pixels a metre is, a metre off, in this camera; how many of them a lighter figure's surface may be out by
 export const pixels = (camera) => VIEW.h * (camera.zoom || 1) / (2 * Math.tan(camera.fov * Math.PI / 360));
@@ -15,7 +15,7 @@ export const feltIn = (ac) => ac.built?.aboard?.felt ?? null;
 const spent = new FinalizationRegistry(({ E, p }) => E.abEnd(p));
 export class Aboard {
   // built: the vehicle; radius: half its box's diagonal
-  constructor(built, radius) { this.built = built; this.on = true; this.flown = false; /* (posed by the flight's own frame: roundK.js) */ this.seat = null; const E = (this.E = noWorld().E); this.p = E.abNew(40 + radius * 1.2, radius) >>> 0; spent.register(this, { E, p: this.p }, this); }
+  constructor(built, radius) { this.built = built; this.on = true; this.flown = false; /* (posed by the flight's own frame: roundK.js) */ const E = (this.E = noWorld().E); this.p = E.abNew(40 + radius * 1.2, radius) >>> 0; spent.register(this, { E, p: this.p }, this); }
   view(what, n) { return new Float64Array(this.E.memory.buffer, this.E.abAt(this.p, what) >>> 0, n); }
   // what it's drawn by (vesselK.js): where each of its people sits, and where a rider's grips are
   by(vessel) {
@@ -26,11 +26,6 @@ export class Aboard {
   hide(c, hidden) { c.hidden = hidden; this.E.abHide(this.p, this.built.crew.indexOf(c), hidden ? 1 : 0); }
   // pose: its people posed less often far away, not at all unseen; own: the player's vehicle, whose people are whole in its cockpit views
   crewDetail({ pose = true, own = false } = {}) { this.own = own; this.E.abHow(this.p, pose ? 1 : 0, own ? 1 : 0); }
-  // the seat looked out of (stations.js), for the camera to be where its sitter's eyes are
-  from(st) {
-    if (this.seat === st) return; this.seat = st; const who = st.live ? this.built.crew.findIndex((c) => c.who === st.rig) : -1, r = st.eyeRest;
-    this.view(1, SEAT).set([who, +!!st.bike, ...st.eye.toArray(), ...(r ? r.toArray() : [0, 0, 0]), Math.min(0.05 * (st.s || 1), 0.4 * (st.clear ?? st.clear0 ?? 0.05)), ...(st.live ? st.live.elements : new Array(16).fill(0))]);
-  }
   get felt() { const p = this.E.abAt(this.p, 2) >>> 0, f = p && new Float64Array(this.E.memory.buffer, p, 3); return f ? { x: f[0], y: f[1], z: f[2] } : null; }
   // a visual frame on (once the pieces they hold are where they should be), ac: whose numbers it flies by -> any of them moving
   pose(ac, dt) {

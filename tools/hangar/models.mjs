@@ -1,6 +1,6 @@
 // Pack the CC0 Poly Haven hangar props (downloaded by fetch.py) into one GLB per texture size.
 //   npm i @gltf-transform/core @gltf-transform/functions @gltf-transform/extensions sharp meshoptimizer   (in any folder)
-//   node models.mjs DOWNLOAD_DIR OUT_DIR     (copy this file next to that node_modules, or set NODE_PATH-free imports)
+//   node models.mjs DOWNLOAD_DIR tools/hangar   (then props.mjs, which makes what the game reads of them)     (copy this file next to that node_modules, or set NODE_PATH-free imports)
 // Each model becomes one top-level node named after its Poly Haven id, recentred so its footprint centre sits at the
 // origin with its base on y = 0 (wall items: back at z = 0), its meshes joined per material and welded, heavy ones
 // simplified, and its textures resized and re-encoded as WebP. Out: props_512.glb (high / ultra) and props_256.glb.

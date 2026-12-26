@@ -31,8 +31,7 @@ struct Throng : Kit {
     end();
   }
 };
-// L: each figure's Fig, then how many poses; file: the figures' file, the Throng's from here on; w: walk
-EX(thNew) Throng* thNew(Crowd* c, const i32* L, u8* file, const double* w) { Throng* t = grove::fresh<Throng>(); t->c = c; t->file = file; memcpy(t->F, L, sizeof t->F); t->frames = L[10]; for (int k = 0; k < 4; k++) t->walk[k] = (float)w[k]; return t; }
-EX(thFrame) int thFrame(Throng* t, int on) { t->frame(on); return t->tiles; }
-EX(thFree) void thFree(Throng* t) { hfree(t->file); hfree(t->R.p); t->free(); hfree(t); }
+// L: each figure's Fig, then how many poses; file: the figures' file, the Throng's from here on; w: walk (setup.h)
+static Throng* throngNew(Crowd* c, const i32* L, u8* file, const double* w) { Throng* t = grove::fresh<Throng>(); t->c = c; t->file = file; memcpy(t->F, L, sizeof t->F); t->frames = L[10]; for (int k = 0; k < 4; k++) t->walk[k] = (float)w[k]; return t; }
+static void throngEnd(Throng* t) { hfree(t->file); hfree(t->R.p); t->free(); hfree(t); }
 }

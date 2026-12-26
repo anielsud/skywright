@@ -13,11 +13,11 @@ import { BLD_U } from './buildings.js';
 import { samplerOf } from './gfx/layers/groundKit.js';
 import { lookOf, lookU } from './matLook.js';
 import { bldTables, bldFrame, boxOf } from './gfx/layers/threeKit.js';
-import { Pictures } from './gfx/layers/vehicleShow.js';
+import { flipped, howOf, layOf, mipped, there } from './gfx/wornPicture.js';
 import { Pen } from './gfx/pen.js';
 import { show, DRAWN } from './showK.js';
 import { SAMPLER } from './gfx/gfx.js';
-import { canvasOf, pixelRatio, rendererStub } from './gfx/canvasSize.js';
+import { canvasOf, pixelRatio } from './gfx/canvasSize.js';
 import { PTS } from './gfx/quality.js';
 
 // (kern/things.h)
@@ -81,6 +81,27 @@ function harvest(m) {
   const out = { U, f }; LOOKS.set(m, { look: m.look, version: m.version, out }); return out;
 }
 
+// a layer's pictures in the renderer, one each however many vehicles wear it: { id, ver, uses }
+class Pictures {
+  constructor(ctx) { this.ctx = ctx; this.of = new Map(); this.dark = ctx.texture({ width: 1, height: 1, format: 'rgba32f' }); ctx.gfx.textureData(this.dark, new Float32Array(4), { width: 1, height: 1 }); } // (dark: one still on its way)
+  take(t) {
+    let e = this.of.get(t); if (!e) { const { ctx } = this, g = ctx.gfx, im = t.image, d = im.data, srgb = t.colorSpace === THREE.SRGBColorSpace, float = d instanceof Float32Array, levels = mipped(t) && !float ? Math.floor(Math.log2(Math.max(im.width, im.height))) + 1 : 1;
+      if (d && (t.format !== THREE.RGBAFormat || !(float || d instanceof Uint8Array || d instanceof Uint8ClampedArray))) throw new Error(`vehicle: a picture of format ${t.format}`);
+      const id = ctx.texture({ width: im.width, height: im.height, format: float ? 'rgba32f' : srgb ? 'srgba8' : 'rgba8', levels, ...(d ? {} : { webUpload: true }) });
+      if (d) g.textureData(id, float ? d : new Uint8Array(d.buffer, d.byteOffset, d.byteLength), { width: im.width, height: im.height }); else { g.flush(); /* (the renderer has made it before its name there is asked for) */ g.uploadImage(id, im); } if (levels > 1) g.generateMipmaps(id);
+      this.of.set(t, (e = { id, ver: t.version, uses: 0 })); if (t.userData.rects) t.userData.rects.length = 0; } e.uses++; return e.id;
+  }
+  // drawn on since (a panel's screens): those parts of it again (userData.rects), or all of it
+  again(t) {
+    const e = this.of.get(t); if (!e || e.ver === t.version) return; e.ver = t.version; const g = this.ctx.gfx, im = t.image, W = im.width, H = im.height, d = im.data; if (d) { const F = d instanceof Float32Array, B = F ? d : new Uint8Array(d.buffer, d.byteOffset, d.byteLength), Z = t.userData.rects; if (Z?.length && !F) for (const [, y, , h] of Z.splice(0)) g.textureData(e.id, B.subarray(y * W * 4, (y + h) * W * 4), { y, width: W, height: h }); /* (whole rows) */ else g.textureData(e.id, B, { width: W, height: H }); if (Z && mipped(t)) g.generateMipmaps(e.id); return; }
+    g.uploadImage(e.id, im); if (mipped(t) && (W > 1 || H > 1)) g.generateMipmaps(e.id);
+  }
+  leave(t) { const e = this.of.get(t); if (e) e.uses--; }
+  // how picture t is worn (kern/build/coats.h picture): its texture (a dark one till it has come), how it's read, whether its rows are the other way up, whether it changes nothing, where it lies
+  worn(t) { const in_ = there(t); return [in_ ? this.take(t) : this.dark, in_ ? howOf(t) : NEAREST, t && flipped(t) ? 1 : 0, t?.userData.neutral ? 1 : 0, Float64Array.from(t ? layOf(t) : [1, 0, 0, 0, 1, 0, 0, 0, 1])]; }
+  // those nothing wears now, gone
+  sweep() { const own = this.ctx.own.texture; for (const [t, e] of this.of) if (e.uses <= 0) { this.of.delete(t); this.ctx.gfx.destroyTexture(e.id); const k = own.indexOf(e.id); if (k >= 0) own.splice(k, 1); } }
+}
 export class ThingsK {
   // what: which layer's; M: its materials ({ name: id }, loaded); which: a rig's number, the rabbit's rows, across: how many of its lamps a row; at: where its thing is, area: the terminal's two forms (farLod.js), blink: the
   // beacon's colours; world: the World's module it is in (worldK.js), or none: the session's
@@ -177,24 +198,16 @@ export class ThingsK {
   }
   // one of three's meshes as a vehicle by itself
   alone(o, o2) { o.updateMatrixWorld(); const g = o.geometry, n = g.attributes.position.count, M = o.matrixWorld.elements; return this.vehicle(g, o.material, [{ part: 0, vs: 0, vc: n, is: 0, ic: g.index ? g.index.count : n }], M, { one: true, at: M, round: box6(g), ...o2 }); }
-  // navLights.js's lamps: a point each (gfx/materials/vehicle_lamp_low.mat)
-  lamps(pts) {
-    const E = this.E, A = pts.geometry.attributes, n = A.position.count, lam = new Float32Array(n * 8), col = new Float32Array(n * 4); for (let i = 0; i < n; i++) { for (let k = 0; k < 4; k++) lam[i * 8 + k] = A.lamp.getComponent(i, k); for (let k = 0; k < 3; k++) { lam[i * 8 + 4 + k] = A.dir.getComponent(i, k); col[i * 4 + k] = A.color.getComponent(i, k); } col[i * 4 + 3] = A.on.getX(i); }
-    E.thingsLamps(this.p, n, put(E, floatsOf(A.position, 3)), put(E, col), put(E, lam)); this.pts = pts; this.lampVer = A.on.version;
-  }
 
   // ---- a frame: on: whether the layer shows; of: what it is of there (trafficK.js StreetK.S, moversK.js); wind: x, y, z
   // quick: nothing but the lamps' numbers can have changed. What it asks for is drawn with everything else's (showK.js), by the camera that frame has
   frame(on, camera, { t = 0, wind = null, of = 0, quick = false, all = false } = {}) {
-    if (!this.p) return; const { pts, line } = this; on = on && !!camera; if (on && pts && pts.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) pts.onBeforeRender(rendererStub(), this.ctx.scene, camera, pts.geometry, pts.material, null);
+    if (!this.p) return; const { line } = this; on = on && !!camera;
     if (this.ctx.bt) bldFrame(this.ctx); this.feed(quick); if (this.paints) { this.come(); for (const k of this.wears) this.ctx.pics.again(this.paints.pics[k]); }
-    const lit = on && pts && pts.geometry.attributes.on.version !== this.lampVer ? this.lamplit(pts.geometry.attributes.on) : 0, V = line.v; V[0] = t; V[1] = wind ? wind.x : 0; V[2] = wind ? wind.y : 0; V[3] = wind ? wind.z : 0; V[4] = of; V[5] = lit; V[11] = all ? 1 : 0;
-    if (pts) { const U = pts.material.uniforms; V[6] = U.time.value; V[7] = U.night.value; V[8] = U.vpH.value; V[9] = U.pr.value; V[10] = U.fogK.value; } line.go(on);
+    const V = line.v; V[0] = t; V[1] = wind ? wind.x : 0; V[2] = wind ? wind.y : 0; V[3] = wind ? wind.z : 0; V[4] = of; V[5] = 0; V[11] = all ? 1 : 0; line.go(on);
   }
   // pictures that were late and have come
   come() { for (const [k, x] of this.late) if (x.image?.width > 0) this.make(() => this.give(k)); }
-  // which of a rig's lamps are lit, where the frame reads them
-  lamplit(a) { const E = this.E, F = floatsOf(a, 1); this.litAt ||= E.halloc(F.length * 4) >>> 0; new Float32Array(E.memory.buffer, this.litAt, F.length).set(F); this.lampVer = a.version; return this.litAt; }
   // done with: all of it out of the renderer
-  end() { if (!this.p) return; this.ends?.delete(this.over); this.line.end(); this.pen.drop(); if (this.litAt) this.E.hfree(this.litAt); if (this.ctx.pen === this.pen) this.ctx.pen = null; this.E.thingsFree(this.p); this.p = 0; const P = this.ctx.pics; if (P && this.paints) { for (const k of this.wears) P.leave(this.paints.pics[k]); for (const t of this.schemes.keys()) P.leave(t); } }
+  end() { if (!this.p) return; this.ends?.delete(this.over); this.line.end(); this.pen.drop(); if (this.ctx.pen === this.pen) this.ctx.pen = null; this.E.thingsFree(this.p); this.p = 0; const P = this.ctx.pics; if (P && this.paints) { for (const k of this.wears) P.leave(this.paints.pics[k]); for (const t of this.schemes.keys()) P.leave(t); } }
 }

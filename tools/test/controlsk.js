@@ -2,6 +2,7 @@
 // tilt into both, for each kind of vehicle: every output, every press and every knob drawn, every frame. Then what the old one never had to be asked: presses shorter than a frame, fingers lost,
 // the window left, pause, restart, two fingers, settings changed in flight, the app's way in, and the link three frames late.
 import { makeLink } from '../../src/link.js';
+import { OLD } from './ref/stepParts.js';
 export const nodeSuite = { files: ['kern/controls.h', 'kern/border/input.h', 'kern/border.h', 'src/controls.js', 'src/controlsK.js', 'src/link.js', 'tools/test/ref/controls.js', 'tools/test/controlsk.js'], headless: true };
 export const cases = () => [...['plane', 'car', 'rocket', 'walk', 'mixed'].flatMap((kind) => [1, 2].map((seed) => ({ id: `${kind} ${seed}`, kind, seed }))), { id: 'traps' }, { id: 'looking round' }, { id: "the app's way in" }, { id: 'three frames late' }].map((c) => ({ cost: 1, ...c }));
 
@@ -34,7 +35,7 @@ function page({ iphone = false } = {}) {
 }
 async function both({ old = true, late = 0 } = {}) {
   await modules(); const P = page(), link = makeLink(), oa = [], na = [], o = old ? new Old(element(), (a) => oa.push(a)) : null, woke = [];
-  const n = new Controls(element(), (a) => na.push(a), { link, wake: () => woke.push(1) }), k = new ControlsK(link);
+  const n = new Controls(element(), (a) => na.push(a), { link, wake: () => woke.push(1) }), k = OLD(new ControlsK(link));
   const held = globalThis.SKY_LINK_LATE; globalThis.SKY_LINK_LATE = late; try { await link.open(); } finally { globalThis.SKY_LINK_LATE = held; }
   k.open(); n.ready(); n.enabled = true; if (o) o.enabled = true; n.showTouch(true); if (o) o.showTouch(true);
   const setVehicle = (kind) => { o?.setVehicle(kind); n.setVehicle(kind); k.setVehicle(kind); }, setThrottle = (t) => { o?.setThrottle(t); k.setThrottle(t); };

@@ -8,14 +8,14 @@ import * as THREE from 'three';
 import { GeoStream } from '../../src/geostream.js';
 import { TerrainTiles } from '../../src/tiles.js';
 import { MapTiles } from '../../src/maptiles.js';
-import { RealScenery } from '../../src/realBuildings.js';
 import { latticeK, fieldOf, hereGone } from '../../src/fieldK.js';
 import { GeoStream as StreamWas } from './ref/far/geostream.js';
 import { TerrainTiles as TilesWas } from './ref/far/tiles.js';
 import { MapTiles as MapWas } from './ref/far/maptiles.js';
-import { Was, latticeWas } from './ref/far/scenery.js';
+import { latticeWas } from './ref/far/scenery.js';
 import { farOf } from './ref/sky/waterWas.js';
-import { lakesJS } from './ref/lakes.js';
+import { cablesWas, lakesWas, riverWas } from './ref/place/drapes.js';
+import { cablesOf, lakesOf, riverOf } from './ref/place/laid.js';
 import { Place } from '../../src/place.js';
 import { carveFlatSea } from './ref/place/realworld.js';
 import { STEP, stepping, stepTick } from '../../src/stepClock.js';
@@ -25,7 +25,7 @@ import { mulberry32 } from '../../src/noise.js';
 import { REPO } from './node/setup.mjs';
 import { openAnew } from './node/place.mjs';
 
-export const nodeSuite = { files: ['kern/geo.h', 'kern/png.h', 'kern/deflate.h', 'kern/outer.h', 'kern/minimap.h', 'kern/scenery.h', 'kern/field.cpp', 'kern/paint.cpp', 'vendor/kern/paint.js', 'src/paintK.js', 'tools/test/ref/lakes.js', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/game.js', 'src/geostream.js', 'src/tiles.js', 'src/farfield.js', 'src/maptiles.js', 'src/fieldK.js', 'src/realBuildings.js', 'src/waves.js', 'src/kernMod.js', 'src/realworld.js', 'src/ground.js', 'src/frameBudget.js', 'src/stepClock.js', 'tools/test/ref/far/*.js', 'tools/test/farportk.js'] };
+export const nodeSuite = { files: ['kern/geo.h', 'kern/png.h', 'kern/deflate.h', 'kern/outer.h', 'kern/minimap.h', 'kern/scenery.h', 'kern/field.cpp', 'kern/placeWaters.h', 'src/buildingK.js', 'tools/test/ref/lakes.js', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/game.js', 'src/geostream.js', 'src/tiles.js', 'src/farfield.js', 'src/maptiles.js', 'src/fieldK.js', 'src/realBuildings.js', 'src/waves.js', 'src/kernMod.js', 'src/realworld.js', 'src/ground.js', 'src/frameBudget.js', 'src/stepClock.js', 'tools/test/ref/far/*.js', 'tools/test/farportk.js'] };
 export function cases() { return ['islands', 'nyc', 'canyon', 'lauterbrunnen'].flatMap((id) => [{ id: `${id} flight`, world: id, cost: 10 }, { id: `${id} files and scenery`, world: id, cost: 4 }]); }
 
 // every byte of an array, as one number
@@ -114,28 +114,22 @@ async function filesCase(W, ok) {
   { const rnd = mulberry32(17), px = Uint8Array.from({ length: 262144 }, () => (rnd() * rnd() * 256) | 0), k = key(L[0]) | 1, want = run(k, px, (k, p, n, o) => (E.geoMake(k, p, wl, o), 1)); let len = 0; const got = run(k, px, (k, p, n, o) => (len = E.geoJob(k, p, n, wl, o)));
     ok('the tile job, a photo: the pixels in, the tile out', !got ? 'refused' : len !== 196608 ? `${len} bytes` : apart(got.subarray(0, len), want.subarray(0, len)));
     ok('and pixels cut short or too long refused', run(k, px.subarray(0, 262140), (k, p, n, o) => E.geoJob(k, p, n, wl, o)) || run(k, new Uint8Array(262148), (k, p, n, o) => E.geoJob(k, p, n, wl, o)) ? 'taken' : ''); }
-  // the lakes' surface: every point and its depth, over the place's ground as it lies
-  { const rnd = mulberry32(23), R = () => (rnd() - 0.5) * W.size * 0.9, ring = () => { const x = R(), z = R(), r = 40 + rnd() * 400, n = 3 + Math.floor(rnd() * 14), f = []; for (let q = 0; q < n; q++) { const a = (q / n) * 6.283, d = r * (0.5 + rnd() * 0.5); f.push(x + Math.cos(a) * d, z + Math.sin(a) * d); } return f; };
-    const list = [...(W.real.osm.lakes || []), ...Array.from({ length: 8 }, () => [20 + rnd() * 400, ring()])], self = Object.assign(Object.create(RealScenery.prototype), { w: W }); self.buildLakes(list);
-    const A = lakesJS(list.map((l) => l[1]), 12, 1500), pos = new Float32Array(A.P.length / 2 * 3), dep = new Float32Array(A.P.length / 2);
-    list.forEach(([lvl], l) => { for (let k = A.at[l]; k < A.at[l + 1]; k++) { const x = A.P[k * 2], z = A.P[k * 2 + 1]; pos[k * 3] = x; pos[k * 3 + 1] = lvl + 0.05; pos[k * 3 + 2] = z; dep[k] = Math.max(0, lvl - W.heightAt(x, z)) * 3; } });
-    const got = self.lakes; ok('the lakes, point for point, their depths and triangles', apart(got.pos, pos) || apart(got.dep, dep) || apart(got.idx, A.index) || (dep.some((d) => d > 0) ? '' : 'none with depth'), `${list.length} lakes, ${dep.length} points`);
-    ok('no lakes: none', (() => { const s = Object.assign(Object.create(RealScenery.prototype), { w: W }); s.buildLakes([]); return s.lakes; })() ? 'some' : ''); }
   // the file of them: read as it is, a damaged one ignored whole
   { const make = () => new GeoStream(W.real.meta, inset(W.real.far), W.real.edgeMeans(), carveFlatSea, W.real.meta.water ?? W.loc.water), S = make(), rnd = mulberry32(4); let wrong = '', none = 0; const all = Uint8Array.from(bin);
     S.seed(all.buffer); ok('the shipped files handed to the stream', S.seeded !== L.length ? `${S.seeded} of ${L.length}` : '', `${S.seeded}`);
     const seeds = []; S.request = (k, n, seed) => seeds.push([k, seed]); S.radius = () => 130000; S.plan(0, 0); S.E.geoAsk(S.p); S.asked(); const by = new Map(L.map((t) => [key(t), t.bytes])); ok('each asked for with its own file', seeds.map(([k, s]) => (by.has(k) === !!s && (!s || !apart(new Uint8Array(s), by.get(k))) ? '' : `${k}`)).find(Boolean) || (!seeds.some((s) => s[1]) ? 'none had one' : ''));
     for (let k = 0; k < 200; k++) { let b = all.slice(); if (k < 100) b = b.slice(0, k < 60 ? k : Math.floor(rnd() * b.length)); else { const at = Math.floor(rnd() * 1200); b[at] = rnd() * 256; } try { S.seed(b.buffer); if (!S.seeded) none++; else if (S.seeded > L.length) wrong ||= `${S.seeded} from a damaged one`; } catch (e) { wrong ||= e.message; } }
     ok('a damaged file of them: ignored, never a trap', wrong || (none < 100 ? `only ${none} ignored` : ''), `${none} of 200 ignored`); S.dispose(); }
-  // the rivers, their ripples and the cables, the place's own and some made up
-  { const rnd = mulberry32(8), R = () => (rnd() - 0.5) * W.size * 0.9, lists = [...(W.real.rivers || []), ...Array.from({ length: 4 }, (_, q) => { let x = R(), z = R(); return Array.from({ length: q ? 30 : 1 }, () => ({ x: (x += rnd() * 90 - 30), z: (z += rnd() * 90 - 45), h: 40 + rnd() * 30, w: 3 + rnd() * 40 })); })];
-    const cables = [...(W.real.osm.cables || []), ...Array.from({ length: 12 }, (_, q) => { const x = R(), z = R(); return [q % 3, [x, z, x + rnd() * 900 - 450, z + rnd() * 900 - 450, ...(q & 1 ? [x + 2, z + 1, x + 3, z + 2, x + 700, z - 300] : [])]]; })];
-    const wrap = (f) => { const made = document.createElement; const pics = []; document.createElement = (k) => { const c = made.call(document, k); if (k === 'canvas') { const g = { createImageData: (w, h) => new ImageData(w, h), putImageData: (I) => pics.push(sum(I.data)) }; c.getContext = () => g; } return c; }; try { f(); } finally { document.createElement = made; } return pics; };
-    const run = (make) => { const self = make(new Place('x')), pics = wrap(() => { self.buildRivers(lists); self.buildCables(cables); }), g = self.river.geometry, c = self.group.children.find((o) => o.name === 'cableCars'); return { pics, g, c: c ? c.geometry.attributes.position.array : self.cableLines }; };
-    const N = run((group) => Object.assign(Object.create(RealScenery.prototype), { w: W, group })), O = run((group) => new Was(W, group));
-    let off = ''; for (const k of ['position', 'uv', 'normal']) off ||= apart(N.g.attributes[k].array, O.g.attributes[k].array) && `${k}: ${apart(N.g.attributes[k].array, O.g.attributes[k].array)}`; off ||= apart(N.g.index.array, O.g.index.array); const s = N.g.boundingSphere, t = O.g.boundingSphere; off ||= apart([s.radius, ...s.center.toArray()], [t.radius, ...t.center.toArray()]);
-    ok('the rivers, vertex for vertex', off, `${lists.length} rivers, ${N.g.attributes.position.count} points`); /* (their ripples: shedk.js) */ ok('the cables, vertex for vertex', apart(N.c, O.c), `${cables.length} lines, ${N.c.length / 6} segments`);
-    ok('no cables: none', (() => { const g = new Place('y'); RealScenery.prototype.buildCables.call({ w: W, group: g }, []); return g.children.length; })()); }
+  // the lakes, the rivers and the cables, the place's own and some made up: the place's data given another map, what lies on the ground made again of it (kern/placeWaters.h), then as it was
+  { const D = W.real, B = W.building, rnd = mulberry32(23), R = () => (rnd() - 0.5) * W.size * 0.9, ring = () => { const x = R(), z = R(), r = 40 + rnd() * 400, n = 3 + Math.floor(rnd() * 14), f = []; for (let q = 0; q < n; q++) { const a = (q / n) * 6.283, d = r * (0.5 + rnd() * 0.5); f.push(x + Math.cos(a) * d, z + Math.sin(a) * d); } return f; };
+    const own = D.osm, map = (o) => { const u = new TextEncoder().encode(JSON.stringify(o)), p = putIn(B.E, u); B.E.plDrapes(p, u.length); B.E.hfree(p); D.rivers = D.riversOut(D.tables); }, GOT = { lakes: lakesOf, river: riverOf, cables: cablesOf }, made = (k) => GOT[k](B.laid[k]);
+    const lakes = [...(own.lakes || []), ...Array.from({ length: 8 }, () => [20 + rnd() * 400, ring()])], rivers = [...(own.rivers || []), ...Array.from({ length: 4 }, (_, q) => { let x = R() * 0.3, z = R() * 0.3; /* (well inside the detailed heights: a river at their edge is left out) */ return Array.from({ length: q ? 30 : 1 }, () => [(x += rnd() * 90 - 30), (z += rnd() * 90 - 45), 40 + rnd() * 30, 3 + rnd() * 40]).flat(); })];
+    const cables = [...(own.cables || []), ...Array.from({ length: 12 }, (_, q) => { const x = R(), z = R(); return [q % 3, [x, z, x + rnd() * 900 - 450, z + rnd() * 900 - 450, ...(q & 1 ? [x + 2, z + 1, x + 3, z + 2, x + 700, z - 300] : [])]]; })];
+    try {
+      map({ ...own, lakes, rivers, cables }); ok('the lines of the map given', D.rivers.length < 3 ? `${D.rivers.length} rivers` : '', `${D.rivers.length} rivers`);
+      for (const [k, want] of [['lakes', lakesWas(W, lakes)], ['river', riverWas(W, D.rivers)], ['cables', cablesWas(W, cables)]]) { const got = made(k), of = (o) => (k === 'cables' ? { pos: o } : o), n = of(got), o = of(want); let off = ''; for (const f in o) off ||= f === 'pond' ? '' : apart(n[f], o[f]) && `${f}: ${apart(n[f], o[f])}`; ok(`the ${k}, number for number`, off, `${o.pos.length / 3} points`); if (k === 'lakes') ok('some lakes have depth', want.dep.some((d) => d > 0) ? '' : 'none'); }
+      map({ ...own, lakes: [], rivers: [], cables: [] }); ok('none of them: nothing made', ['lakes', 'river', 'cables'].map(made).some(Boolean) ? 'some' : '');
+    } finally { map(own); } }
   // the layout's lattices, one call
   if (fieldOf(W.real)) { const rnd = mulberry32(12); let off = ''; for (let k = 0; k < 6 && !off; k++) { const f = k & 1 && W.real.fine ? 4 : 0, grid = { x0: -W.size / 2, z0: -W.size / 2, sp: 20, f }, lat = { i0: Math.floor(rnd() * 400), j0: Math.floor(rnd() * 400), ni: 2 + Math.floor(rnd() * 12), nj: 2 + Math.floor(rnd() * 12) }; off = apart(latticeK(W, grid, lat), latticeWas(W, grid, lat)) && `lattice ${k} (f ${f}): ${apart(latticeK(W, grid, lat), latticeWas(W, grid, lat))}`; } ok('the layout\'s lattices', off); }
   // out of the stepper a frame's share is the page's clock, passed in: with a clock that goes 1 ms a look, a 4 ms share is a few slices and no more

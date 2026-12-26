@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { OldHits } from './ref/hits.js';
 import { Aircraft as Was } from './ref/vessel/aircraft.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
-import { PlayK } from '../../src/playK.js';
+import { OldPlay as PlayK } from './ref/stepParts.js';
 import { Effects } from '../../src/effects.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
 import { FLIGHT, Shown } from '../../src/gfx/layers/vehicleShow.js';

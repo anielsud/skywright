@@ -170,16 +170,15 @@ export class WindTunnel {
 
   // the smoke rake: one nozzle per streamline seed, on vertical feed pipes from a manifold on the floor
   buildRake() {
-    const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x9aa3ac, metalness: 0.9, roughness: 0.3 });
-    const geos = [], P = this.K.rake(this.flow.p);
-    for (let i = 0; i < P.length; i += 5) {
-      const [what, x, y, z, len] = P.subarray(i, i + 5);
-      const g = what === 3 ? new THREE.BoxGeometry(len, 0.18, 0.3) : what === 1 ? new THREE.CylinderGeometry(0.045, 0.045, len, 8) : what === 2 ? new THREE.CylinderGeometry(0.03, 0.03, len, 6) : new THREE.CylinderGeometry(0.035, 0.05, len, 8);
-      if (what === 0 || what === 2) g.rotateX(Math.PI / 2);
-      g.translate(x, y, z); geos.push(g);
-    }
+    const g = new THREE.Group(), seeds = this.flow.rakeSeeds, m = new THREE.MeshStandardMaterial({ color: 0x9aa3ac, metalness: 0.9, roughness: 0.3 });
+    const geos = [], nz = new THREE.CylinderGeometry(0.035, 0.05, 0.4, 8); nz.rotateX(Math.PI / 2);
+    const cols = new Map(); for (const p of seeds) { const k = p.x.toFixed(2); cols.set(k, Math.max(cols.get(k) || 0, p.y)); }
+    for (const p of seeds) geos.push(nz.clone().translate(p.x, p.y, p.z - 0.2));
+    for (const [x, top] of cols) { const t = new THREE.CylinderGeometry(0.045, 0.045, top + 0.05, 8); t.translate(+x, (top + 0.05) / 2, seeds[0].z - 0.4); geos.push(t);
+      for (const p of seeds) if (p.x.toFixed(2) === x) { const h = new THREE.CylinderGeometry(0.03, 0.03, 0.22, 6); h.rotateX(Math.PI / 2); h.translate(p.x, p.y, p.z - 0.5); geos.push(h); } }
+    const xs = [...cols.keys()].map(Number), man = new THREE.BoxGeometry(Math.max(...xs) - Math.min(...xs) + 0.6, 0.18, 0.3); man.translate((Math.max(...xs) + Math.min(...xs)) / 2, 0.09, seeds[0].z - 0.4); geos.push(man);
     for (const k of geos) { for (const a of Object.keys(k.attributes)) if (a !== 'position' && a !== 'normal') k.deleteAttribute(a); }
-    const merged = mergeAll(geos); geos.forEach((k) => k.dispose());
+    const merged = mergeAll(geos); nz.dispose(); geos.forEach((k) => k.dispose());
     const mesh = new THREE.Mesh(merged, m); mesh.castShadow = this.tier !== 'low'; g.add(mesh);
     this.scene.add(g);
   }

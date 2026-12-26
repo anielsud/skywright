@@ -5,7 +5,7 @@ import { oldPlay } from './ref/play.js';
 import { OldHits } from './ref/hits.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
-import { PlayK, soundOf } from '../../src/playK.js';
+import { OldPlay as PlayK, soundOf } from './ref/stepParts.js';
 import { VOICES } from '../../src/soundClips.js';
 import { ENG_SEQ } from './ref/sound/audio.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
@@ -62,7 +62,7 @@ export async function runCase(c, { presets }) {
         for (const e of ac.events) { if (e.type === 'msg') q.hud.toast(e.text); if (e.type === 'gear') q.audio.play('gear'); if (e.type === 'rocket') q.audio.play('rocket'); if (e.type === 'wreck') q.hud.center('CRASH!'); if (e.type === 'landing') q.hud.toast('landed'); } ac.events.length = 0;
         for (const m of (world.stunts || world.waterParks)?.K.said(L, ac) || []) { if (m.center) q.hud.center(m.center); if (m.toast) q.hud.toast(m.toast); } f.debris = K.pieces();
       } else { [dts, h, parts] = K.step(f, C, dt); }
-      cam.position.copy(ac.x).add(new THREE.Vector3(12, 5, 30)); effects.update(dts, world.windBase); if (world.destruct.byId.length) for (let k = 0; k < parts; k++) world.destruct.update(h, effects, cam.position, null);
+      cam.position.copy(ac.x).add(new THREE.Vector3(12, 5, 30)); effects.update(dts, world.windBase); if (world.destruct.info().buildings) for (let k = 0; k < parts; k++) world.destruct.update(h, effects, cam.position, null);
       if (now) { K.over(q.T.over !== null); played(K.listen(dt, cam.position, q.rig.vel, false)); if (K.ended) q.showEnd(ENDS[K.ended]); heard = { ...K.sounds, engines: engines(K, ac), high: K.high, agl: K.agl, water: K.water }; }
       else { K.listen(f, dt); f.shownEnd = q.T.over !== null; const H = f.heard; heard = { ...H, high: H.music === 'cruise', agl: H.amb.agl, water: H.amb.waterNear }; }
       const E = f.eng; out.push({ x: ac.x.toArray(), v: ac.v.toArray(), q: ac.q.toArray(), w: ac.w.toArray(), dmg: ac.parts.map((p) => (p.alive ? p.dmg : -1)), t: now ? K.t : f.t, scale: now ? K.scale : f.timeScale, on: now ? K.on : E.on, hold: Math.max(0, now ? K.hold : E.hold), held: now ? K.held : !!f.clamp, tOff: now ? K.tOff : f.tOff ?? null, turn: now ? K.turn : f.turn || 0, thr: ac.ctl.throttle, brake: ac.brake,
