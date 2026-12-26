@@ -70,7 +70,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     mach1: (first) => { hud.center('MACH 1!', 2200); if (first) good('You broke the sound barrier!'); }, mach: (n) => hud.center(`MACH ${n}!`, 1800), glider: () => toast('Glider: look for rising air under clouds and over sunny ridges.'),
     count: (n) => hud.center(n ? `${n}` : 'GO!', 800), ring: (n, of) => hud.center(`${n} / ${of}`, 900), credit: () => { if (flight?.credit) toast(flight.credit); }, park: () => { if (flight?.park) hud.center(flight.park, 3500); }, // (real places: data attribution)
   };
-  link.on('run.say', (a, b, text) => { const [what, of] = text.split('\t'), h = HINTS[what]; if (h) ui.hint(...h(a)); else SAID[what](a, b, of); });
+  link.on('run.say', (a, b, c, text) => { const [what, of] = text.split('\t'), h = HINTS[what]; if (h) ui.hint(...h(a)); else SAID[what](a, b, of); });
   link.on('run.put', (how, ms, c, text) => { if (how === 0) hud.center(text, ms || undefined); else if (how === 4) ui.hint(text, ms || undefined); else toast(text, ['', '', 'good', 'bad'][how]); });
   link.on('run.station', (a, b, c, name) => hud.station(name));
 

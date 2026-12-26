@@ -291,6 +291,11 @@ EX(rnNames) const char* rnNames() {
 #undef N_
 }
 EX(rnGovern) double* rnGovern(Sortie* S) { return &S->Q.scale; }
+// (the governor alone, for runk.js and autoquality.js: a frame of ms at `now`; fresh: begun again)
+EX(rnGovernNew) Govern* rnGovernNew() { Govern* Q = (Govern*)halloc(sizeof(Govern)); Q->begin(); return Q; }
+EX(rnGovernStep) int rnGovernStep(Govern* Q, double ms, double now, int manual, int tier, int steady, int fresh) { if (fresh) { Q->begin(); return 0; } Q->frame(ms); return Q->step(ms, now, manual != 0, tier, steady != 0); }
+EX(rnGovernDown) int rnGovernDown(Govern* Q, int steady) { return Q->struggling(steady != 0); }
+EX(rnGovernNext) int rnGovernNext(int tier, double active, double bad, double full, double gpu, int steady) { return Govern::next(tier, active, bad, full, gpu, steady != 0); }
 EX(rnText) char* rnText(Sortie* S, int which) { return which == 0 ? S->cfg : which == 1 ? S->names : which == 2 ? S->title : S->outcome; }
 // the next thing to do: what << 8 | (a, 0..255), 0: nothing
 EX(rnDo) int rnDo(Sortie* S) { if (!S->nJob) { S->shows(); return 0; } const Sortie::Job j = S->job[S->atJob++ & 63]; S->nJob--; return j.what << 8 | ((int)j.a & 255); }

@@ -1,3 +1,4 @@
+// Auto quality as it was in JavaScript, for autoquality.js and runk.js (in C++ now: kern/run.h Govern)
 // Quality that follows the device (Settings > Graphics: Auto). Two parts, both plain numbers in and out (no page, no
 // renderer: tools/test/node/autoquality.mjs):
 //   Governor  in a flight or the hangar: the render resolution, then the effects, stepped down while frames are slow and back

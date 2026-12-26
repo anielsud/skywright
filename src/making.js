@@ -228,7 +228,7 @@ export function making(G, run) {
     F.reseat = reseat;
     if (ac.isRocket) F.streaks = new Streaks(effects); // rockets: air rushing past (a climbing rocket sees only sky)
     if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
-    G.quality(); // the tier may have changed since the last flight (post effects, shadow cascades)
+    run.quality(); // the tier may have changed since the last flight (post effects, shadow cascades)
     F.callouts = new Callouts(G.audio, ac, F.kind);
     world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
     // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
@@ -255,7 +255,7 @@ export function making(G, run) {
     // (the first frame makes the layers and sends them the world, holding the page: the bar glides across it, painted first: one frame later)
     F.warm.rec = rec;
     mark(rec, 'compiled'); run.phase('frame', 'effects').then(() => { if (run.F === F) run.shown(); });
-    G.resize();
+    run.resize();
     // what to do first, for this kind of vehicle and this start (start ids: World.landStart's park / road / evel, the marina, ...)
     const msg = startMessage(F.kind, start, { loc: world.loc.name, rwy: rwy.name, site: site?.name, touch: touchUI,
       stall: `${Math.round(st.stall * (settings.units === 'metric' ? 3.6 : 1.944))} ${settings.units === 'metric' ? 'km/h' : 'kt'}` });
@@ -353,5 +353,5 @@ export function making(G, run) {
   function siteBusy(x, z, y, r) { return net.active && net.game.near(x, z, r + 10, y, 40, false); }
   // online: someone is already on the pad (or just above it): start from the runway instead
   function padBusy(pad) { return !!(net.active && pad) && net.game.near(pad.x, pad.z, 30, pad.deckY, 40, true); }
-  return { make, unmake, flightReady, hiddenFrame, prewarmWorld, last, get kept() { return kept; } };
+  return { make, unmake, flightReady, hiddenFrame, prewarmWorld, last, get kept() { return kept; }, set kept(k) { kept = k; } }; // (kept: set by the tests, to a World they have already)
 }
