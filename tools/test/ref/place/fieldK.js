@@ -41,10 +41,7 @@ class Field {
     E.placeSet(this.p, this.args, this.args + 23 * 8); return t;
   }
 }
-export function fieldOf(D) {
-  if (!D?.hi?.H) return null; let F = PLACES.get(D); if (F !== undefined) return F;
-  const E = !D.stream ? instance('field', WASM, CLOCK) : KMOD.on ? D.stream.E : null; F = E ? new Field(D, E) : null; PLACES.set(D, F); return F;
-}
+export const fieldOf = () => null; /* (the JavaScript alone: what it called in C++ is gone) */
 // the ground anywhere a point at a time, for a World's own module to call (kern/outer.h Here): { E, p }, or null: no compiled code here
 const HERE = new WeakMap(); // (a World's: { E, p, t: its levelled places' table })
 export function hereOf(w) {

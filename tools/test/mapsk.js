@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { REPO } from './node/setup.mjs';
 import { MapTiles } from '../../src/maptiles.js';
 import { GeoStream } from '../../src/geostream.js';
-import { carveFlatSea } from '../../src/realworld.js';
+import { carveFlatSea } from './ref/place/realworld.js';
 import { stepping, stepTick, now } from '../../src/stepClock.js';
 import { putIn } from '../../src/kernMod.js';
 import { mulberry32 } from '../../src/noise.js';

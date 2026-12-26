@@ -1,7 +1,7 @@
 // The streamed ground (src/geostream.js, kern/geo.h) beside the JavaScript it was (tools/test/ref/geostream.js): its tables read, tiles given to both, and
 // the old one lent to a place while a reference samples it.
 import { GeoStream as Was } from '../ref/geostream.js';
-import { carveFlatSea } from '../../../src/realworld.js';
+import { carveFlatSea } from '../ref/place/realworld.js';
 import { geoKey, geoTile } from '../../../src/geostream.js';
 import { putIn } from '../../../src/kernMod.js';
 

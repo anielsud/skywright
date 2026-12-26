@@ -293,7 +293,7 @@ export function carveFlatSea(G, wl, k = 0.05, dmax = 25, minRun = 64) {
   return carved;
 }
 
-class RealData {
+export class RealData {
   constructor(loc, meta, hiH, farH, hiBmp, farBmp, coverBmp, osm) {
     this.loc = loc; this.meta = meta; this.osm = osm;
     this.gain = loc.satGain ?? GAIN; this.gainS = Math.pow(this.gain, 1 / 2.2); // (per place: aerial photos come brighter than Sentinel-2)
@@ -606,3 +606,10 @@ function lanesFromChains(R, way) { const out = new Uint8Array(R.ways), W = [], e
   return out; }
 // (a way's deck stations from structures.json "decks" ([step, cm, ...] from its first point): [x, z, y (m, NaN unmeasured), ...])
 function deckStations(R, W, dM) { const out = [], st = dM[0]; let s = 0, q = 1; for (let i = 0; i + 1 < W.n && q < dM.length; i++) { const ax = R.x[W.s + i], az = R.z[W.s + i], l = Math.hypot(R.x[W.s + i + 1] - ax, R.z[W.s + i + 1] - az); while (q < dM.length && (q - 1) * st <= s + l + 1e-6) { const f = l > 0 ? ((q - 1) * st - s) / l : 0; out.push(ax + (R.x[W.s + i + 1] - ax) * f, az + (R.z[W.s + i + 1] - az) * f, dM[q] == null ? NaN : dM[q] / 100); q++; } s += l; } return out; }
+
+// a place's data opened by all this, from the folder's files (tests): bmps, the two photographs as createImageBitmap gives them
+export async function openWas(loc, rd, bmps) {
+  const js = (f) => JSON.parse(new TextDecoder().decode(rd(f))), meta = js('meta.json'), osm = js('osm.json'), cover = await createImageBitmap(new Blob([rd('cover.png')]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const D = new RealData(loc, meta, decodeHeights(await gunzip(rd('hi.bin.gz')), meta.hi.n), decodeHeights(await gunzip(rd('far.bin.gz')), meta.far.n, { sp: meta.far.size / (meta.far.n - 1), wl: meta.water ?? loc.water }), ...bmps, cover, osm);
+  if (meta.fine) D.fine = decodeFine(await gunzip(rd(meta.fine)), D.hi); if (meta.structures) D.structures = js(meta.structures); D.roadnet = decodeRoadnet((await gunzip(rd('roads.bin.gz'))).buffer); return D;
+}

@@ -10,7 +10,7 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { placeLook, rockUniforms } from './placeLook.js';
 import { makeWaterways } from './waterways.js';
 import { TUBES, terrainMaterial, waterValues } from './shaders.js';
-import { flattenGrid, flattenHi, gradeReal, roadSurface, cityGround } from './roads.js';
+import { flattenGrid, flattenHi, roadSurface, cityGround } from './roads.js';
 import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
@@ -48,12 +48,11 @@ import { moonAge, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
 import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
-import { netHeader, netKey } from './netBake.js';
+import { lent } from './netBake.js';
 import { openNet, roadCells, roadsNear } from './netCols.js';
-import { rawHeight, shoreSnap, workOutNet } from './netWork.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
-import { heightGrid, bakeNormals, shadowTracer } from './fieldK.js';
+import { heightGrid, rawHeight, bakeNormals, shadowTracer } from './fieldK.js';
 import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 import { waveNormals } from './waves.js';
@@ -76,6 +75,7 @@ export const LOCATIONS = {
 // real places from baked geodata (src/realworld.js): loaded before the World is built
 Object.assign(LOCATIONS, REAL_LOCATIONS);
 
+const SHORE_UNDER = 0.5, SHORE_OVER = 0.3; // metres: see World.shoreSnap
 const AT = {}; // (where in the weather's numbers)
 export const WEATHER = {
   clear: { name: 'Clear', clouds: 0.25, cover: 0, fog: 0.000045, wind: 3, turb: 0.15, rain: 0, snow: 0, storm: 0, dark: 0, haze: 1 },
@@ -287,8 +287,8 @@ export class World {
   // uses (core bake, coarse core mesh, streamed tiles): under water it is at least SHORE_UNDER below, dry land at least
   // SHORE_OVER above. Otherwise gentle beaches, and the edges of the Jungfrau lakes after resampling their 20 m grid,
   // leave ground and water at nearly the same height over wide areas, which no depth buffer can tell apart at a distance.
-  shoreSnap(h) { return shoreSnap(this.waterLevel, h); }
-  rawHeight(x, z) { return rawHeight(this, x, z); } // (netWork.js: in the network bake's key)
+  shoreSnap(h) { const wl = this.waterLevel; return h < wl ? Math.min(h, wl - SHORE_UNDER) : Math.max(h, wl + SHORE_OVER); }
+  rawHeight(x, z) { return rawHeight(this, x, z); } // (fieldK.js; kern/field.cpp levelled)
   buildTerrain() {
     const N = Math.round(this.q.res * this.coreK), S = this.size, half = S / 2, step = S / N;
     this.N = N; this.step = step; this.half = half;
@@ -304,7 +304,7 @@ export class World {
     // High's grid put Lauterbrunnen's decks 2-3 m off the road the layout baked at their ends; Low's, 385 points across the
     // place, blurred a cliff's foot by 35 m, -19,22)
     this.rawFine();
-    if (lay) this.layoutNet(); else gradeReal(this, (this.net = this.real.network(this)));
+    if (lay) this.layoutNet(); else this.net = lent('today', this); // (without the layout: the tools' and the tests' Worlds)
     this.dryLand(); // no-op without a terrain bake (real places)
     this.net.grids = this.net.cols?.K?.grids(this); /* (compiled: the roads into the grids and the surface below, given up after them) */
     flattenGrid(this, this.net);
@@ -327,18 +327,12 @@ export class World {
     this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
-  // The network the layout's roads are (#294, #358), baked (netBake.js, #371): loaded when its key is this data's and code's,
-  // else worked out: twin carriageways each narrowed to fit beside the other (twins.js); every road graded on the
-  // layout's natural ground (rules.js naturalGround: the same on every tier, the ground the bake's solve keeps them to,
-  // so the decks, tubes and portals the World draws meet the layout's surface: #358, High's grid put Lauterbrunnen's
-  // decks 2-3 m off); a road's deck carried over a railway's bed beside it (rails.js); tunnels dived under the natural
-  // ground and the streets over them (tubes.js). A network worked out goes through the bake's encoding too: loaded or
-  // worked out, the same roads. The junctions' shapes from the result, once.
+  // The network the layout's roads are (#294, #358, #371), as it is stored: worked out when the layout was baked (tools/bake/network.mjs), every road graded on the
+  // layout's natural ground, the ground the bake's solve keeps them to, so the decks, tubes and portals the World draws meet the layout's surface; loadReal has opened it and
+  // seen that it is the one this game was built for. A World of the bakes' or the tests' that did without the file has it worked out. The junctions' shapes from it, once.
   layoutNet() {
-    const N = this.real.net, key = N?.code ? netKey(N.data, N.code, this) : null, city = !!this.loc.city; this.netKey = key; // (the baked lanes are this network's only if baked with this key: vehicles.js bakedLanes)
-    let B = null, areas = null;
-    if (N?.bytes && key) { if (netHeader(N.bytes).key === key) B = openNet(N.bytes); else console.warn('[net] baked against other data or network code: worked out at load'); }
-    if (!B) { const o = workOutNet(this, key); areas = o.areas; this.netBytes = o.bytes; B = openNet(o.bytes); } // (netWork.js; tools/bake/all.mjs writes netBytes: net.bin.gz)
+    const N = this.real.net, city = !!this.loc.city; let B = N ? N.take() : null, areas = null; this.netKey = B?.key ?? null; // (netKey: the stored lanes are this network's only if they name its stamp: vehicles.js bakedLanes)
+    if (!B) { const o = lent('make', this); areas = o.areas; this.netBytes = o.bytes; B = openNet(o.packed); } // (netBytes: what the bakes store)
     this.twinsNarrowed = B.stats.twins; this.tubeDive = B.stats.dive;
     this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
     // (no shape for a junction the baked layout draws, its chunks round it all baked: today's junctions are seen there only

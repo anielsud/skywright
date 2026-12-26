@@ -19,7 +19,7 @@ const HOW = ['ring', 'square', 'hull'];
 
 export class NetK {
   // a baked file's arrays (netCols.js openNet) -> its columns; null: not here
-  static open(H, { rs, rf, planes, pf, we, jj }, Q) {
+  static open(H, { rs, rf, planes, pf, we, jj }, Q) { return null; /* (the JavaScript alone) */
     const E = start(); if (!E) return null; const K = new NetK(), { R, P } = H; K.E = E; K.H = H; K.at = {}; K.of = [];
     /* (what the columns take, asked for at once: the memory grown once, to that) */
     const F = [['start', Int32Array, R + 1], ['jStart', Int32Array, R + 1], ['x', Float64Array, P], ['y', Float64Array, P], ['z', Float64Array, P], ['t', Float32Array, P], ['pf', Uint8Array, P], ['we', Uint8Array, P], ['rf', Uint8Array, R], ['any', Uint8Array, R], ['jj', Int32Array, jj.length], ['pi', Int32Array, R], ['bb', Float64Array, R * 4], ['lay', Uint8Array, R]];
@@ -100,7 +100,7 @@ export class GridsK {
 // ---- a place's own heights (realworld.js decodeHeights, carveFlatSea): n x n of them from their differences along each row (d: u16), the flat sea in them
 // carved where sea is given ({ sp: metres apart, wl, k, dmax, minRun }): [heights, how many of the sea]. Each grid in an instance of its own, the heights left
 // where they are: fieldK.js takes them into its own memory, and this one goes
-export function placeHeights(d, n, sea = null) {
+export function placeHeights(d, n, sea = null) { return null; /* (the same) */
   const E = start(); if (!E) return null; E.hfree(E.halloc(n * n * (sea ? 10 : 6) + 1e5)); const h = E.halloc(n * n * 4) >>> 0, u = putIn(E, d); E.rows(u, n, h); E.hfree(u);
   const c = sea ? E.sea(h, n, sea.sp, sea.wl, sea.k, sea.dmax, sea.minRun) : 0; return [new Float32Array(E.memory.buffer, h, n * n), c];
 }

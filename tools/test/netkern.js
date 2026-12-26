@@ -20,7 +20,7 @@ import { Signals } from '../../src/signals.js';
 import { placeHeights } from '../../src/netK.js';
 import { decodeSetbacks } from '../../src/layout/setbacks.js';
 import { openSetbacks, tapeOf } from '../../src/setbackTapes.js';
-import { carveFlatSea } from '../../src/realworld.js';
+import { carveFlatSea } from './ref/place/realworld.js';
 export const nodeSuite = { files: ['kern/net.cpp', 'kern/net.h', 'kern/netJunc.h', 'kern/netGrid.h', 'vendor/kern/net.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/junctions.js', 'src/roadgrade.js', 'src/roadLanes.js', 'src/signals.js', 'src/realworld.js', 'tools/test/netkern.js'] };
 export const cases = () => ['islands', 'canyon', 'lauterbrunnen', 'nyc'].map((loc) => ({ id: loc, loc, world: loc, cost: loc === 'nyc' ? 20 : 4 }));
 

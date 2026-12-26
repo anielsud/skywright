@@ -31,6 +31,13 @@ struct Ways {
   bool plazas() { if (!areas) return true; if (!f.need(atAreas, f.size)) return false; for (int a = 0; a < areas; a++) if (!acount[a] || astart[a] > (u32)apoints || acount[a] > apoints - astart[a]) return false; return true; }
 };
 
+// a row of heights: whole eighths of a metre over -200, each the difference from the one before it
+static void heightRow(const u16* u, int n, float* H) {
+  u16 a = 0; int i = 0; const v128_t e = wasm_f32x4_splat(0.125f), o = wasm_f32x4_splat(200);
+    for (; i + 7 < n; i += 8) { v128_t v = wasm_v128_load(u + i); const v128_t z = wasm_i16x8_splat(0); v = wasm_i16x8_add(v, wasm_i16x8_shuffle(z, v, 0, 8, 9, 10, 11, 12, 13, 14)); v = wasm_i16x8_add(v, wasm_i16x8_shuffle(z, v, 0, 0, 8, 9, 10, 11, 12, 13)); v = wasm_i16x8_add(v, wasm_i16x8_shuffle(z, v, 0, 0, 0, 0, 8, 9, 10, 11)); v = wasm_i16x8_add(v, wasm_i16x8_splat(a)); a = wasm_u16x8_extract_lane(v, 7);
+      wasm_v128_store(H + i, wasm_f32x4_sub(wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_low_u16x8(v)), e), o)); wasm_v128_store(H + i + 4, wasm_f32x4_sub(wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_high_u16x8(v)), e), o)); }
+    for (; i < n; i++) { a = (u16)(a + u[i]); H[i] = (float)(a / 8.0 - 200); }
+}
 struct Town { double x, z, size; i32 name, len; }; // (name: where in names)
 struct PlaceData {
   enum { META, HI, FAR, COVER, OSM, ROADS, GEO, FINE, FILES, PHOTO_HI = FILES, PHOTO_FAR };
@@ -59,7 +66,7 @@ struct PlaceData {
   }
   bool heights(int q, u8* b, u32 n) {
     Sq& S = q ? land.far : land.hi; const u32 N = (u32)S.n * S.n; Packed f; if (!f.open(b, n) || !f.all() || f.size != N * 2) { f.free(); return no(name(q ? FAR : HI), "damaged or cut short"); }
-    float* h = H[q] = (float*)halloc(N * 4); const u16* u = (const u16*)f.out; for (int j = 0, k = 0; j < S.n; j++) { u16 a = 0; for (int i = 0; i < S.n; i++, k++) { a += u[k]; h[k] = (float)(a / 8.0 - 200); } } f.free();
+    float* h = H[q] = (float*)halloc(N * 4); const u16* u = (const u16*)f.out; for (int j = 0; j < S.n; j++) heightRow(u + j * S.n, S.n, h + j * S.n); f.free();
     /* (the coarse square's sea carved under the water: off New York its heights are flat at sea level, exactly 0 m, where the detailed square's have a floor from the bake: seafloor.h) */
     if (q) { areset(); sea(h, S.n, S.sp, water, 0.05, 25, 64); atrim(); } S.H = h; return true;
   }
@@ -166,7 +173,7 @@ EX(pdReady) Geo* pdReady(PlaceData* P) {
   Place& L = P->land; const double wl = P->spot.water; L.edge = D::EDGE; L.band = D::BAND; L.liftTo = wl > 5 ? wl + D::LIFT : -INF; L.gain = fpow(P->spot.satGain, 1 / 2.2); L.wl = wl; L.ph = P->photos; /* (at sea level the sea is the sea: the heights have its floor) */
   double d[12] = {P->lat0, P->lon0, P->north, L.far.x0 + D::BAND, L.far.z0 + D::BAND, L.far.x0 + L.far.size - D::BAND, L.far.z0 + L.far.size - D::BAND}; P->means(d + 7); d[11] = P->water; Geo* g = (Geo*)halloc(sizeof(Geo)); g->init(); g->place(d); return L.geo = g;
 }
-EX(pdGain) void pdGain(PlaceData* P, double g) { P->land.gain = g; }
+EX(pdGain) double pdGain(const PlaceData* P) { return P->land.gain; } // (the photographs' brightness, of their sRGB numbers)
 EX(pdLand) Place* pdLand(PlaceData* P) { return &P->land; }
 EX(pdMeans) void pdMeans(PlaceData* P) { P->means(P->out); } // (into out: a height, a colour)
 EX(pdTint) void pdTint(PlaceData* P) { P->tint(); }

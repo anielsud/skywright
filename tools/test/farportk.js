@@ -16,7 +16,7 @@ import { MapTiles as MapWas } from './ref/far/maptiles.js';
 import { Was, latticeWas } from './ref/far/scenery.js';
 import { lakesJS } from './ref/lakes.js';
 import { Place } from '../../src/place.js';
-import { carveFlatSea } from '../../src/realworld.js';
+import { carveFlatSea } from './ref/place/realworld.js';
 import { STEP, stepping, stepTick } from '../../src/stepClock.js';
 import { always, putIn } from '../../src/kernMod.js';
 import { WASM } from '../../vendor/kern/field.js';

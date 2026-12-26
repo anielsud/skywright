@@ -44,8 +44,6 @@ template <class T> HOT static void colPart(const u8* b, int P, const i32* start,
   at = {k, v, d};
 }
 template <class T> static void column(const u8* b, int P, const i32* start, double q, T* C) { ColAt at = {0, 0, 0}; runs(P, [&](int i, int e) { colPart(b, P, start, q, C, i, e - i, at); }); }
-EX(columnD) void columnD(const u8* b, double q, double* C) { column(b, N.P, N.start, q, C); }
-EX(columnF) void columnF(const u8* b, double q, float* C) { column(b, N.P, N.start, q, C); }
 // every road's bits of its points together (any), its bounds (bb)
 EX(netScan) void netScan(u8* any, double* bb) {
   runs(N.R, [=](int k0, int k1) { for (int k = k0; k < k1; k++) { const int a = N.start[k], e = N.start[k + 1]; int b = 0; v128_t xl = wasm_f64x2_splat(INF), xh = wasm_f64x2_splat(-INF), zl = xl, zh = xh; int i = a;
