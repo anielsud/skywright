@@ -1,5 +1,5 @@
-// What a layer drawn in C++ shows beside what the JavaScript it was before does (../ref/airlayers/), each with a renderer made of maps (pagecore.mjs) under the page's own: the suites
-// thingsk and structk. both(ids, flight, { caster }) -> the pair of them; drawn(P): all that one's renderer shows, each thing by what it is; beside(A, B): '' or how they differ.
+// What a layer drawn in C++ shows, with a renderer made of maps (pagecore.mjs) under the page's own: the suites thingsk, structk and onecall. one(ids, flight) -> its renderer and
+// layers; drawn(P): all that renderer shows, each thing by what it is; beside(A, B): '' or how two such differ.
 import * as THREE from 'three';
 import { createHash } from 'node:crypto';
 import { pageCore } from './pagecore.mjs';
@@ -8,7 +8,6 @@ import { layerDefs } from '../../../src/gfx/layers.js';
 import { PLANE_FX } from '../../../src/planeMaterials.js';
 import { BLD_U } from '../../../src/buildings.js';
 import { idsFrom } from '../../../src/penIds.js';
-import { DEFS as WAS } from '../ref/airlayers/defs.js';
 
 const now = (id) => layerDefs().find((d) => d.id === id), hash = (b) => createHash('md5').update(b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength)).digest('hex').slice(0, 12);
 // ---- what a renderer shows of a layer, each thing drawn as itself: nothing in it of who made it, or in what order
@@ -35,7 +34,7 @@ function holds({ M, box, from, count, parts }) {
   const P = M.attrs.find((a) => a.slot === 0), B = M.bufs[P.buf], dv = new DataView(B.buffer || B, B.byteOffset || 0), I = M.nix ? (M.ix.byteLength === M.nix * 2 ? new Uint16Array(M.ix.buffer || M.ix, M.ix.byteOffset || 0, M.nix) : new Uint32Array(M.ix.buffer || M.ix, M.ix.byteOffset || 0, M.nix)) : null;
   for (let i = from; i < from + count; i++) { const v = I ? I[i] : i; for (let k = 0; k < 3; k++) if (Math.abs(dv.getFloat32(v * P.stride + P.at + k * 4, true) - box.center[k]) > box.half[k] + 1e-3) return false; } return true;
 }
-const NONE = { frame: () => 0, end() {}, park() {}, ctx: {} }, bare = (s) => s?.replace(/ (c\d+( turned)?|[0-9a-f]{12}|nothing in it)(?= read)/, ''); // (NONE: a layer there was none of before; bare: a picture but for what is on it)
+const bare = (s) => s?.replace(/ (c\d+( turned)?|[0-9a-f]{12}|nothing in it)(?= read)/, ''); // (bare: a picture but for what is on it)
 function apart(a, b, { tol = 0, fewer = false, drawnOn = () => false, loose = () => false, even = () => false, later = () => false } = {}) { // (drawnOn(a program): its pictures were painted by the page, whose canvases are empty here: their sizes, levels, how they are read)
   if (a.parts?.list.length === 1 && !b.parts && b.cull) { const p = a.parts.list[0], c = b.box.center, h = b.box.half; if (p.from === a.from && p.count === a.count && near(p.box, [0, 1, 2, 3, 4, 5].map((i) => (i < 3 ? c[i] - h[i] : c[i - 3] + h[i - 3])), 1e-3)) a = { ...a, parts: undefined, cull: true, box: b.box }; } // (one piece: culled by its box, as it is)
   if (later(a.mat) && a.order === 8 && b.order === 40) a = { ...a, order: 40, rank: b.rank }; /* (later(a program): seen through, among the World's solid things before) */
@@ -56,13 +55,9 @@ export function beside(A, B, o) {
   return left.length ? `${left.length} more now: ${left.map((b) => b.mat).slice(0, 4)}` : '';
 }
 
-// ---- both, over one World
+// ---- over one World
 export const PAGE = { width: 960, height: 540 }, noisy = new Map(); /* (noisy: what a layer sent though nothing had changed) */
-export async function both(ids, F, o, before = () => {}, was = F) { /* (before: ahead of each layer's making, one's and the other's; was: the flight of the one before, where it is another) */
-  noisy.clear(); const N = await pageCore(), O = await pageCore(); idsFrom(N.gfx); const L = [], of = (id) => (typeof o?.caster === 'function' ? { ...o, caster: o.caster(id) } : o); for (const id of ids) L.push({ id, now: (before(), await N.layer(now(id), F, of(id))), was: WAS.has(id) ? (before(), await O.layer(WAS.get(id), was, of(id))) : NONE });
-  const each = (f) => L.reduce((s, l) => s + f(l.now), 0); return { N, O, L, frame(cam) { const n = each((l) => l.frame({ camera: cam })); for (const l of L) l.was.frame({ camera: cam }); return n; }, again(cam) { const n = each((l) => { const n = l.frame({ camera: cam }); if (n) noisy.set(l.def.id, (noisy.get(l.def.id) || 0) + n); return n; }); for (const l of L) l.was.frame({ camera: cam }); return n; }, on(v) { for (const l of L) l.now.ctx.on = l.was.ctx.on = v; }, end() { for (const l of L) { l.now.end(); l.was.end(); } }, apart: (how) => beside(drawn(O, how), drawn(N, how), how) };
-}
-// the same, one side alone
+// the layers ids over a flight F, under their own renderer
 export async function one(ids, F, o) {
   noisy.clear(); const N = await pageCore(); idsFrom(N.gfx); const L = [], of = (id) => (typeof o?.caster === 'function' ? { ...o, caster: o.caster(id) } : o); for (const id of ids) L.push({ id, now: await N.layer(now(id), F, of(id)) });
   const each = (f) => L.reduce((s, l) => s + f(l.now), 0); return { N, L, frame(cam) { return each((l) => l.frame({ camera: cam })); }, again(cam) { return each((l) => { const n = l.frame({ camera: cam }); if (n) noisy.set(l.def.id, (noisy.get(l.def.id) || 0) + n); return n; }); }, on(v) { for (const l of L) l.now.ctx.on = v; }, end() { for (const l of L) l.now.end(); } };
