@@ -2,7 +2,7 @@
 // Panel detail lives on uv1, which revolve()/loft() fill in real metres (u = part-local Z, v = around/span);
 // the skin shader rescales uv1 by the mesh's own scale so panel lines stay the same size when a part is resized.
 import * as THREE from 'three';
-import { picture, swatches } from './pictures.js';
+import { picture, regPicture, swatches } from './pictures.js';
 import { setLook } from './matLook.js';
 
 const cache = new Map();
@@ -49,18 +49,8 @@ function lightMat() {
 }
 
 
-export function letters(text, dark) {
-  return cached('regTex' + text + dark, () => {
-    const w = 1024, h = 256, c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d');
-    g.font = 'bold 200px "Arial Narrow", Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const tw = g.measureText(text).width, k = Math.min(1, (w * 0.94) / tw);
-    g.save(); g.translate(w / 2, h / 2 + 8); g.scale(k, 1);
-    g.fillStyle = dark ? '#1c2129' : '#f4f4f0'; g.fillText(text, 0, 0); g.restore();
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-    return t;
-  });
-}
+// a registration, dark or light (pictures.js REGS)
+const letters = (text, dark) => cached('regTex' + text + dark, () => picture(regPicture(text, dark), { srgb: true, anisotropy: 4 }));
 const roundelTexture = () => cached('roundelTex', () => picture('roundel', { srgb: true, anisotropy: 4 }));
 const decalMat = (key, map) => cached(key, () => {
   const m = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.35, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });

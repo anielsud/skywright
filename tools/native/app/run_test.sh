@@ -4,7 +4,7 @@
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); cd "$D/../../.."; O=$1; shift; source gfx/build/env.sh; mkdir -p "$O/inc/android"; echo 'struct AAssetManager;' > "$O/inc/android/asset_manager.h"; B="$FIL_SRC/third_party/basisu"
 [ -f "$O/basis.o" ] || { clang++ -std=c++17 -O2 -w -DNDEBUG -DBASISD_SUPPORT_KTX2_ZSTD=1 -I"$B" -c "$B/transcoder/basisu_transcoder.cpp" -o "$O/basis.o"; clang -O2 -w -c "$B/zstd/zstddeclib.c" -o "$O/zstd.o"; }
-for m in game works folk designs; do [ "$O/k/$m.o" -nt kern/game.cpp ] && [ -z "$(find kern -name '*.h' -newer "$O/k/$m.o" -not -path 'kern/native/*' | head -1)" ] || { bash kern/native/build.sh "$O/k" clang++ -O1; break; }; done
+for m in game works folk designs cabin; do [ "$O/k/$m.o" -nt kern/game.cpp ] && [ -z "$(find kern -name '*.h' -newer "$O/k/$m.o" -not -path 'kern/native/*' | head -1)" ] || { bash kern/native/build.sh "$O/k" clang++ -O1; break; }; done
 node -e 'const s = require("fs").readFileSync("src/photos.js", "utf8"), m = /export const PHOTOS = (\{.*?\}\s*\});/s.exec(s); for (const [k, v] of Object.entries(Function("return " + m[1])())) console.log(`{ "${k}", ${v.hi}, ${v.far}, ${v.block} },`)' > "$O/inc/photos.inc"
-clang++ -std=c++20 -O1 -g -w -DBASISD_SUPPORT_KTX2_ZSTD=1 -Igfx -Igfx/core -I"$B" -I"$O/inc" "$D"/run_test.cpp "$D"/run.cpp "$D"/hooks.cpp "$D"/yardHost.cpp "$D"/placeHost.cpp gfx/photo/photo.cpp "$O"/k/*.o "$O/basis.o" "$O/zstd.o" -o "$O/run_test"
-node --import ./tools/test/node/setup.mjs "$D/parts.mjs" "$O/parts.bin" > /dev/null; "$O/run_test" "$O/parts.bin" "$@"
+clang++ -std=c++20 -O1 -g -w -DBASISD_SUPPORT_KTX2_ZSTD=1 -Igfx -Igfx/core -I"$B" -I"$O/inc" "$D"/run_test.cpp "$D"/run.cpp "$D"/figure.cpp "$D"/hooks.cpp "$D"/yardHost.cpp "$D"/placeHost.cpp gfx/photo/photo.cpp "$O"/k/*.o "$O/basis.o" "$O/zstd.o" -o "$O/run_test"
+node --import ./tools/test/node/setup.mjs "$D/parts.mjs" "$O/parts.bin" > /dev/null; node --import ./tools/test/node/setup.mjs "$D/vehicles.mjs" "$O" > /dev/null; "$O/run_test" "$O/parts.bin" "$@"

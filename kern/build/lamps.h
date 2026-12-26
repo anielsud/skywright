@@ -1,10 +1,10 @@
-// Where a vehicle's running lights go (src/navLights.js lightLayout; which of them are lit: kern/nightlamps.h), worked out from the assembled model: the outermost points of the wings,
+// Where a vehicle's running lights go (src/navLights.js lightLayout, on a phone tools/native/app/figure.cpp; which of them are lit: kern/nightlamps.h), worked out from the assembled model: the outermost points of the wings,
 // the rearmost point near the centreline, the top and belly of the body over the wing, the wing's leading edge inboard. A bike has a headlight and a tail light, a car two of each.
 #pragma once
 namespace build {
 enum { LAMP_WING = 1, LAMP_BODY = 2, LAMP_ALL = 4, LAMP_ENG = 8, LAMP_ROTOR = 16, LAMP_DRIVE = 32 }; // (what a part's points count in, by the design; ROTOR, DRIVE: its engine)
 namespace lamps {
-enum { PLANE, HELI, CAR, BIKE }; enum { NAV, STROBE, BEACON, LAND }; enum { RED, GREEN, WHITE, LAMP, TAIL };
+enum { PLANE, HELI, CAR, BIKE }; enum { NAV, STROBE, BEACON, LAND }; enum { RED, GREEN, WHITE, LAMP, TAIL }; static const double HUES[5][3] = {{1, 0.035, 0.02}, {0.05, 1, 0.32}, {1, 0.97, 0.92}, {1, 0.93, 0.8}, {1, 0.06, 0.03}};
 struct Pt { double p[3]; i32 part; };
 // the points passing a test: how many, their box, their sum, and which point is each side of the box (-1 none)
 struct Scan { int n; double lo_[3], hi_[3], sum[3]; const Pt *at0[3], *at1[3]; double mean(int k) const { return sum[k] / (n > 1 ? n : 1); } };
@@ -13,11 +13,17 @@ template <class F> static Scan scan(const Vec<Pt>& L, F f) {
   for (int i = 0; i < L.n; i++) { const Pt& q = L.p[i]; if (!f(q.p[0], q.p[1], q.p[2])) continue; r.n++; for (int k = 0; k < 3; k++) { const double v = q.p[k]; r.sum[k] += v; if (v < r.lo_[k]) { r.lo_[k] = v; r.at0[k] = &q; } if (v > r.hi_[k]) { r.hi_[k] = v; r.at1[k] = &q; } } }
   return r;
 }
-// out: how many lamps, whether there is a box, the box; then each lamp's 12: mode, place, way, colour, size, power, whose part (-1 nobody's), phase (NaN none)
-static const int HEAD = 8, EACH = 12, MOST = 8;
+// out: how many lamps, whether there is a box, the box; then each lamp's 14: mode, place, way, colour (three), size, power, whose part (-1 nobody's), phase (NaN none)
+static const int HEAD = 8, EACH = 14, MOST = 8;
 struct Out { double* o; void add(int mode, double x, double y, double z, double dx, double dy, double dz, int color, double size, double power, int part, double phase = __builtin_nan("")) {
-  const double l = sq(dx * dx + dy * dy + dz * dz), k = 1 / (l != 0 ? l : 1); double* q = o + HEAD + (int)o[0]++ * EACH; const double v[EACH] = {(double)mode, x, y, z, dx * k, dy * k, dz * k, (double)color, size, power, (double)part, phase}; memcpy(q, v, sizeof v); } };
-static void layout(const Vehicle& V, const u8* flags, int np, int kind, double* o) {
+  const double l = sq(dx * dx + dy * dy + dz * dz), k = 1 / (l != 0 ? l : 1); double* q = o + HEAD + (int)o[0]++ * EACH; const double v[EACH] = {(double)mode, x, y, z, dx * k, dy * k, dz * k, HUES[color][0], HUES[color][1], HUES[color][2], size, power, (double)part, phase}; memcpy(q, v, sizeof v); } };
+// what each part's points count in, by what the part is (a bike's frame has a bike's lamps)
+static u8 flagsOf(const Def& d) {
+  const int c = d.kind(), e = (int)d.engine; const bool all = c == C_WING || c == C_TAIL || c == C_FUSELAGE || c == C_COCKPIT || (c == C_EXTRA && !d.light) || (c == C_BIKE && !d.gear && !d.engine);
+  return (c == C_WING ? LAMP_WING : 0) | (c == C_FUSELAGE || c == C_COCKPIT ? LAMP_BODY : 0) | (all ? LAMP_ALL : c == C_ENGINE ? LAMP_ENG : 0) | (e == E_ROTOR ? LAMP_ROTOR : 0) | (e == E_DRIVE ? LAMP_DRIVE : 0);
+}
+static void layout(const Vehicle& V, int kind, double* o) {
+  const int np = V.P.n; u8* flags = azero<u8>(np + 1); for (int k = 0; k < np; k++) if (V.P.p[k].word >= 0) flags[k] = flagsOf(*defOf(V.P.p[k].word));
   Vec<Pt> wing, body, all, eng; bool any = false; u8 has = 0; for (int i = 0; i < np; i++) { has |= flags[i]; any |= (flags[i] & (LAMP_ALL | LAMP_ENG)) != 0; }
   if (any) { const double none[3] = {0, 0, 0}; const Soup& Q = *soup(V, none, -1); const int step = Q.n / 40000 > 1 ? Q.n / 40000 : 1; // (its triangles' corners, but no glass)
     for (int t = 0; t < Q.n; t += step) { if (Q.how[t] & S_CLEAR) continue; const int part = V.N.p[Q.node[t]].part; if (part < 0 || part >= np || !flags[part]) continue; const u8 f = flags[part];
@@ -72,5 +78,5 @@ static void layout(const Vehicle& V, const u8* flags, int np, int kind, double* 
 }
 }
 }
-// flags: a byte a part of the design (LAMP_*); kind: 0 a plane, 1 a helicopter, 2 a car, 3 a bike, -1 by its parts -> lamps::layout's numbers
-EX(vehicleLamps) const double* vehicleLamps(const build::Vehicle* V, const u8* flags, int np, int kind) { double* o = anew<double>(build::lamps::HEAD + build::lamps::EACH * build::lamps::MOST); build::lamps::layout(*V, flags, np, kind, o); return o; }
+// kind: 0 a plane, 1 a helicopter, 2 a car, 3 a bike, -1 by its parts -> lamps::layout's numbers
+EX(vehicleLamps) const double* vehicleLamps(const build::Vehicle* V, int kind) { double* o = anew<double>(build::lamps::HEAD + build::lamps::EACH * build::lamps::MOST); build::lamps::layout(*V, kind, o); return o; }

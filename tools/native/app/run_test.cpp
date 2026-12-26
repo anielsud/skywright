@@ -2,11 +2,15 @@
 //   run_test PARTS.bin check                                   the run's own test: taken off, paused, crashed, again, home; every stock design; Low and Ultra
 //   run_test PARTS.bin TIER '{the flight's words}' SECONDS     a flight begun, its state said every second
 #include "run.h"
+#include "figure.h"
 #include "frame.h"
 #include "hooks.h"
+#include "yardHost.h"
+#include <math.h>
 #include "placeHost.h"
 #include "skygfx.h"
 #include "store.h"
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -38,7 +42,7 @@ struct Page {
     void names(const std::string& s) { for (size_t i = 0; i < s.size();) { const size_t e = s.find('\n', i); if (e == std::string::npos) break; const std::string l = s.substr(i, e - i); i = e + 1; std::vector<std::string> c; for (size_t a = 0;;) { const size_t q = l.find('|', a); c.push_back(l.substr(a, q == std::string::npos ? q : q - a)); if (q == std::string::npos) break; a = q + 1; } if (c.size() < 5) continue; const int no_ = atoi(c[0].c_str() + c[0].find(' ')); shows[no_] = many(c[1]); if (no_ == 0) runTakes = takes; takes += many(c[3]); } set.assign(size_t(takes), 0); }
     int runTakes = 0;
 };
-enum { START = 1, ACT, PAUSE, RESTART, END, KEY = 1 << 8 | 1, LOAD = 6 << 8 | 1, PAINT = 6 << 8 | 21 }; enum { K_DOWN = 1, K_UP = 0, K_R = 11, K_C = 21 }; // (border/run.h, input.h; controls.h Key)
+enum { START = 1, ACT, PAUSE, RESTART, END, KEY = 1 << 8 | 1, LOAD = 6 << 8 | 1, PUT = 6 << 8 | 6, POINT, HOLD = 6 << 8 | 11, UNDO = 6 << 8 | 15, NUDGE = 6 << 8 | 18, CUT = 6 << 8 | 26 }; enum { K_DOWN = 1, K_UP = 0, K_R = 11, K_F = 15, K_C = 21 }; // (border/run.h, input.h; controls.h Key)
 static double ab(double v) { return v < 0 ? -v : v; } static int bad = 0; static void ok(bool v, const std::string& what) { printf("%s%s\n", v ? "ok   " : "FAIL ", what.c_str()); bad += !v; }
 struct Game {
     void* B; Page P; double now; const Ran* r = nullptr; std::vector<std::string> told; double* head() const { return (double*)r->head; }
@@ -61,11 +65,31 @@ static int holes(const Ran& r) {
 }
 // a design of the player's own: stock number k with a smoke generator on its first part, as the page sends one (src/yard.js load)
 extern "C" double* designs_stockAll();
-static int own(Game& G, const Bytes& parts, int k) {
-    int32_t h[12]; memcpy(h, parts.data(), 48); size_t t = 48; for (int i = 3; i < 9; i++) t += size_t(h[i]) * 8; std::map<std::string, int> no; const char* s = (const char*)parts.data() + t; for (int i = 0; i < h[2]; i++) { no[s] = i; s += strlen(s) + 1; }
+static int PARTNO = 0; static int own(Game& G, const Bytes& parts, int k) {
+    int32_t h[12]; memcpy(h, parts.data(), 48); size_t t = 48; for (int i = 3; i < 9; i++) t += size_t(h[i]) * 8; std::map<std::string, int> no; const char* s = (const char*)parts.data() + t; for (int i = 0; i < h[2]; i++) { no[s] = i; s += strlen(s) + 1; } PARTNO = no.at("x_smoke");
     const double* q = designs_stockAll() + 2; for (int i = 0; i < k; i++) q += 1 + int(*q) * 16; const int n = int(*q++); std::vector<double> v = { double(n + 1), 0 };
     for (int i = 0; i <= n; i++) { const double* p = q + (i < n ? i : 0) * 16; const char* id = i < n ? (const char*)(uintptr_t)p[0] : "x_smoke"; const bool power = p[14] == p[14], burn = p[15] == p[15]; const auto one = [](double x) { return x == x ? x : 1; }; const double o[16] = { double(no.at(id)), double((p[8] != 0) | (i < n && power ? 2 : 0) | (i < n && burn ? 4 : 0)), p[9], i < n ? p[10] : 0, p[1], p[2] + 0, p[3], p[4], p[5], p[6], p[7], one(p[11]), one(p[12]), one(p[13]), power ? p[14] : 0, burn ? p[15] : 0 }; v.insert(v.end(), o, o + 16); }
     G.P.say(LOAD, v, "{\"name\":\"Test Bird\"}"); G.fly(0.1); return n + 1;
+}
+// the hangar: a vehicle touched, put onto, moved, cut, whatever it is
+extern "C" { struct Yard; Yard* game_hgOf(void*); const double* game_hgAt(Yard*, int); int game_hgAsk(Yard*, int, double*); const int32_t* game_hgState(Yard*); double p_clock(); }
+struct Bench_ {
+    Game& G; Yard* Y; const double W = 1280, H = 800; explicit Bench_(Game& g) : G(g), Y(game_hgOf(g.B)) {}
+    int parts() const { return game_hgState(Y)[1]; } int chosen() const { return game_hgState(Y)[2]; }
+    // where a place in the design is on the picture; false: behind it
+    bool at(const double* p, double& x, double& y) const {
+        double how[6] = {}; game_hgAsk(Y, 2, how); double v[3] = { p[0], p[1], p[2] }; if (how[1] != 0) { v[1] = -p[2]; v[2] = p[1]; } v[1] += how[0]; const double *o = game_hgAt(Y, 1), *q = o + 3; double d[3]; for (int k = 0; k < 3; k++) d[k] = v[k] - o[k];
+        const double qx = -q[0], qy = -q[1], qz = -q[2], w = q[3], tx = 2 * (qy * d[2] - qz * d[1]), ty = 2 * (qz * d[0] - qx * d[2]), tz = 2 * (qx * d[1] - qy * d[0]), a = d[0] + w * tx + qy * tz - qz * ty, b = d[1] + w * ty + qz * tx - qx * tz, c = d[2] + w * tz + qx * ty - qy * tx; if (c > -0.1) return false; const double f = 1 / tan(22.5 * M_PI / 180); x = (a / -c * f / (W / H) + 1) / 2 * W; y = (1 - b / -c * f) / 2 * H; return true; }
+    void tap(double x, double y) { G.P.say(POINT, { 0, 1, x, y, W, H, -1, 0 }, ""); G.frame(); G.P.say(POINT, { 2, 1, x, y, W, H, -1, 0 }, ""); G.fly(0.05); }
+};
+static void hangar(Game& G, const Bytes& parts, int& bad_) {
+    Bench_ T(G); const YardSays& S = yardSays(); int built = S.built; const int n = own(G, parts, 0); ok(S.built == built + 1 && S.why.empty() && T.parts() == n && S.crew > 0, "the vehicle on the bench is built, " + std::to_string(S.crew) + " aboard " + S.why); const double* o = game_hgAt(T.Y, 1); ok(o[14] > 1 && o[14] < 30, "the camera has it all: a ball " + std::to_string(o[14]) + " m round");
+    const double* P = designs_stockAll() + 3; double x, y; int hit = -1; for (int k = 0; k < n - 1 && hit < 1; k++) if (T.at(P + k * 16 + 1, x, y)) { T.tap(x, y); hit = T.chosen(); } ok(hit >= 0 && hit < n && o[33] == 1, "a part touched is chosen, part " + std::to_string(hit) + ", with a box round it"); T.tap(3, 3); ok(T.chosen() < 0, "beside it: none");
+    built = S.built; G.P.say(PUT, { double(PARTNO) }, ""); G.fly(0.1); T.tap(3, 3); ok(T.parts() == n, "a new part put beside it: nothing"); T.tap(x, y); ok(T.parts() > n && S.built > built && T.chosen() >= n, "put on where it was touched: " + std::to_string(T.parts() - n) + " more"); const int all = T.parts();
+    built = S.built; const int moves = S.moves; G.P.say(HOLD, { 1 }, ""); for (int k = 0; k < 20; k++) { G.P.say(NUDGE, { 1, 1, 1, double(k == 0), k * 0.05, 1 }, ""); G.frame(); } ok(S.moves > moves && !S.moved.empty() && S.moved.begin()->second[7] > 0.05, "held up, it moves as it was built: " + std::to_string(S.moves - moves) + " steps"); G.P.say(HOLD, { 0 }, ""); G.fly(0.6); ok(S.built > built && S.moved.empty() && S.crew > 0, "let go, all of it is built again");
+    G.P.say(CUT, {}, ""); G.fly(0.1); ok(T.parts() == n, "and taken off again"); G.P.say(UNDO, {}, ""); G.fly(0.1); ok(T.parts() == all, "a step back: there again"); G.fly(0.6);
+    int none = 0, k0 = 0; for (int k = 0; k < 15; k++) { const double* q = designs_stockAll() + 2; for (int i = 0; i < k; i++) q += 1 + int(*q) * 16; const std::vector<double> d(q + 1, q + 1 + int(*q) * 16); own(G, parts, k); G.fly(0.4); int hits = 0; const int m = int(d.size() / 16); for (int i = 0; i < m && hits < 3; i++) if (T.at(&d[size_t(i) * 16 + 1], x, y)) { T.tap(x, y); hits += T.chosen() >= 0; } if (hits < 2 || !S.why.empty()) { none++; printf("  design %d: %d hits of %d, %s\n", k, hits, m, S.why.c_str()); } k0 += hits; }
+    ok(!none, "every stock vehicle can be touched"); (void)bad_;
 }
 extern "C" int game_worldCount(); // (with no World: 1, where the places' own data is, the session's)
 static int check(const Bytes& parts) {
@@ -76,9 +100,11 @@ static int check(const Bytes& parts) {
     const char* const T = "\"track\":{\"location\":\"islands\",\"realism\":\"pilot\",\"mode\":\"free\",\"start\":\"runway\",\"time_of_day\":10,\"weather\":\"clear\",\"online\":false,\"engine\":true,\"plane\":\"Test \\\"Bird\\\"\",\"kind\":\"plane\"}"; ok(G.said("5 ", T) && G.said("5 ", "\"rwy\":\"") && G.said("16 flight_ready", "\"ready_via\":\"loaded\""), "the page is told what it needs for flight_start and the start message; flight_ready comes"); const double y0 = G.high(); G.fly(1); ok(G.num("ground") == 1 && ab(G.high() - y0) < 0.5, "it stands on the runway"); ok(G.heard("1 islands") && G.heard("5 {\"kind\":\"plane\"") && G.heard("3"), "the page is told: loading, begun, ready");
     G.key(K_R, true); double t = 0; for (; t < 40 && G.num("speed") < 32; t += 0.5) G.fly(0.5); ok(G.num("speed") >= 32 && G.num("throttle") == 1, "held throttle: it runs up to 32 m/s"); G.key(K_DOWN, true); G.fly(1.2); G.key(K_DOWN, false); G.fly(6); ok(G.high() > y0 + 10 && G.num("ground") == 0, "pulled up, it climbs: " + std::to_string(G.high() - y0) + " m over the runway after 7 s");
     const std::string e = runSays(); G.key(K_C, true); G.key(K_C, false); G.fly(0.2); ok(G.heard("13") || G.heard("12"), "the camera's button: another view, and its name"); G.P.say(PAUSE, { 1 }, ""); G.fly(0.2); const double s = G.num("steps"); G.fly(1); ok(G.num("steps") == s && G.num("why") == 1 && G.heard("7"), "paused, nothing moves"); G.P.say(PAUSE, { 0 }, ""); G.fly(0.5); ok(G.num("steps") > s, "and on again");
-    G.key(K_R, false); G.key(K_UP, true); for (t = 0; t < 30 && !G.num("over"); t += 0.5) G.fly(0.5); G.key(K_UP, false); if (!G.num("over")) printf("  %s\n", runSays().c_str()); ok(G.num("over") == 1 && G.heard("9"), "nose down into the ground: it's over, and the page is told");
-    const double n = G.num("flights"); G.P.say(RESTART, {}, ""); G.fly(0.1); ok(G.comes() && G.num("flights") == n + 1 && G.num("dead") == 0 && G.high() > y0 - 0.5 && G.high() < y0 + 0.5, "again: whole, on the runway"); G.fly(1); ok(G.said("log1 ", "\"exit\":\"restart\",\"end_title\":\"") && G.said("log1 ", "\"plane\":\"Test \\\"Bird\\\"\"") && G.said("log2 ", "\"part_ids\":[") && !G.said("log1 ", "\"exit\":\"hangar\""), "flight_end and part_lost are told, each once");
+    // (from the air, 100 m up and more: a dive from the 20 m it had climbed to can be a soft hit, which breaks it and leaves it flying)
+    G.key(K_R, false); G.P.say(END, {}, ""); G.fly(0.2); ok(G.up(("{" + W + ",\"mode\":\"free\",\"start\":\"air\"}").c_str()) && G.high() > y0 + 100, "begun in the air, " + std::to_string(int(G.high() - y0)) + " m up"); G.told.clear(); G.key(K_UP, true); double fast = 0, low = 1e9; for (t = 0; t < 60 && !G.num("over"); t += 0.1) { G.fly(0.1); if (G.num("ground") == 1) G.key(K_F, true); /* (an engine still on would drive what is left of it about: that is no end) */ fast = std::max(fast, G.num("speed")); low = std::min(low, G.high() - y0); } G.key(K_UP, false); G.key(K_F, false); G.fly(0.5); ok(G.num("over") == 1 && G.heard("9"), "nose down into the ground: it's over, and the page is told"); if (G.num("over") != 1 || !G.heard("9")) printf("  after %.0f s, %.1f m/s at most, %.1f m at the lowest: %s\n", t, fast, low, runSays().c_str());
+    const double n = G.num("flights"); G.P.say(RESTART, {}, ""); G.fly(0.1); ok(G.comes() && G.num("flights") == n + 1 && G.num("dead") == 0 && G.num("wrecked") == 0 && G.high() > y0 + 100, "again: whole, in the air"); G.fly(1); ok(G.said("log1 ", "\"exit\":\"restart\",\"end_title\":\"") && G.said("log1 ", "\"plane\":\"Test \\\"Bird\\\"\"") && G.said("log2 ", "\"part_ids\":[") && !G.said("log1 ", "\"exit\":\"hangar\""), "flight_end and part_lost are told, each once");
     G.P.say(END, {}, ""); G.fly(0.2); ok(G.said("log1 ", "\"exit\":\"hangar\""), "flight_end, left for the hangar"); ok(G.r->state == 0 && !G.r->home && game_worldCount() == 1, "back to the hangar: no World is left behind");
+    hangar(G, parts, bad);
     // every start there is a design for, every tier: it is there, and flies on for 3 s
     int bads = 0; for (int k = 0; k < 15; k++) for (const char* how : { "runway", "air" }) { char c[300]; snprintf(c, sizeof c, "{%s,\"mode\":\"%s\",\"start\":\"%s\",\"stock\":%d}", W.c_str(), k % 3 == 1 ? "rings" : k % 3 == 2 && k != 14 ? "landing" : "free", how, k); if (!G.up(c)) { bads++; printf("  design %d, %s\n", k, how); } std::string kind; for (auto& t : G.told) if (t.rfind("5 ", 0) == 0) kind = t.substr(2, 13); /* (a car begins on the ground whatever is asked) */ if (how[0] == 'a' && k % 3 != 2 && kind != "{\"kind\":\"car\"") { G.fly(0.5); if (G.num("ground") || G.num("dead") || G.high() < y0 + 60) { bads++; printf("  design %d begun in the air: %.0f m over the runway\n", k, G.high() - y0); } } G.fly(3); if (!(G.num("mass") > 50) || G.num("speed") != G.num("speed") || G.num("steps") < 60 || !(G.high() > -100)) { bads++; printf("  design %d, %s: %s\n", k, how, runSays().c_str()); } G.P.say(END, {}, ""); G.fly(0.1); } ok(!bads, "all fifteen stock designs, on the runway, in the air, through rings and in to land");
     { Game* g = &G; const float t = 4; g->P.set[size_t(g->P.runTakes)] = t; g->fly(0.1); ok(g->up(("{" + W + ",\"stock\":0,\"start\":\"air\"}").c_str()) && g->num("tier") == 3, "at Ultra too"); g->fly(1); }
@@ -87,6 +113,6 @@ static int check(const Bytes& parts) {
 }
 int main(int argc, char** argv) {
     runDice(getenv("DICE") ? uint32_t(atoi(getenv("DICE"))) : 1);
-    if (argc < 3) return 2; Bytes parts; if (!readAll(argv[1], parts)) return 2; hookStops = [](const char* why) { printf("STOPPED: %s\n", why); fflush(stdout); }; if (!strcmp(argv[2], "check")) return check(parts); if (argc < 5) return 2;
+    if (argc < 3) return 2; Bytes parts; if (!readAll(argv[1], parts)) return 2; static Bytes made[2]; { const std::string d(argv[1], strlen(argv[1]) - strlen("parts.bin")); if (!readAll((d + "vehicles.bin").c_str(), made[0]) || !readAll((d + "models.bin").c_str(), made[1])) return 2; if (const std::string s = figOpen(made[0].data(), made[0].size(), made[1].data(), made[1].size()); !s.empty()) { puts(s.c_str()); return 2; } } hookStops = [](const char* why) { printf("STOPPED: %s\n", why); fflush(stdout); }; if (!strcmp(argv[2], "check")) return check(parts); if (argc < 5) return 2;
     Game G(parts, atoi(argv[2])); if (!G.up(argv[3])) return 1; for (int k = 0; k < atoi(argv[4]); k++) { puts(runSays().c_str()); G.fly(1); } for (auto& s : G.told) printf("  the page heard %s\n", s.c_str()); return 0;
 }

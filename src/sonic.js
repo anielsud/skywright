@@ -4,7 +4,6 @@
 // Visual only: nothing here causes damage.
 import * as THREE from 'three';
 import { WRAPS } from './materialMerge.js';
-import { mergeGeometries } from './shapes.js';
 import { lookKey, setLook } from './matLook.js';
 import { SOLO } from './solo.js';
 import { seen } from './flightK.js';
@@ -12,17 +11,12 @@ import { noWorld } from './worldK.js';
 
 const OUTS = 18; // (kern/sonic.h Sonic::out)
 
-// Shock diamonds: a row of bright knots inside a flame cone (engine-local, along +Z behind the nozzle).
-function diamondGeometry({ radius: rc, height: h, z }) {
-  const z0 = z - h / 2;
-  const parts = [];
-  for (let k = 0; k < 5; k++) {
-    const s = rc * (0.78 - 0.1 * k), g = new THREE.SphereGeometry(1, 12, 6);
-    g.scale(s, s, s * 0.55); g.translate(0, 0, z0 + h * (0.1 + 0.17 * k)); parts.push(g); // flattened "Mach disks"
-  }
-  const m = mergeGeometries(parts); parts.forEach((g) => g.dispose()); return m;
+// Shock diamonds: a row of bright knots inside a flame cone (engine-local, along +Z behind the nozzle), shaped and coloured by the works (kern/build/knots.h) -> { mesh, up: the node it hangs on }, or null
+function diamondsIn(built, k) {
+  const { shop: { E }, V } = built; E.areset(); const at = E.vehicleKnots(V, k) >>> 0; if (!at) return null; const b = E.memory.buffer, [P, N, ix, nv, ni, up, r, g_, b_] = new Float64Array(b, at, 9), g = new THREE.BufferGeometry(), of = (p) => new THREE.BufferAttribute(new Float32Array(b, p, nv * 3).slice(), 3);
+  g.setAttribute('position', of(P)); g.setAttribute('normal', of(N)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b, ix, ni).slice(), 1));
+  return { mesh: new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g_, b_), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })), up };
 }
-const diamondMat = () => new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.5, 2.2), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
 
 // Hot-skin glow: patched copy of a lit material. Kinetic heating peaks where the air stagnates, so each fragment gets
 // its own temperature: surfaces facing into the airflow (nose cone, rounded wing/tail leading edges, intake lips) run
@@ -48,8 +42,7 @@ export class SonicFX {
     // shock diamonds in every flame
     this.diamonds = [];
     for (const p of ac.parts) for (const f of ac.built?.of(p.i, SOLO.FLAME) || []) {
-      const cone = f.cone(); if (!cone) continue; const d = new THREE.Mesh(diamondGeometry(cone), diamondMat());
-      ac.built.hang(f.up, d, f, ac.parts.indexOf(p)); this.diamonds.push(d);
+      const q = diamondsIn(ac.built, f.k); if (!q) continue; ac.built.hang(q.up, q.mesh, f, ac.parts.indexOf(p)); this.diamonds.push(q.mesh);
     }
   }
   // what it came to: which way the air meets it, how hot it is, how strongly each effect shows (kern/sonic.h Sonic::out)

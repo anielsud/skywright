@@ -45,4 +45,8 @@ EX(rcBench) int rcBench() { AtHome x; const auto& T = game::bench::B; game::outi
 EX(rcBegan) const char* rcBegan(Flying* F, int kept) { return game::outing::begun(*F, kept != 0); }
 EX(rcReady) void rcReady(Flying* F, const double* ms, double hidden, int all) { game::outing::ready(*F, ms, hidden, all != 0); }
 EX(rcOver) void rcOver(Flying* F, int again) { game::outing::over(*F, again != 0); }
-EX(rcParts) int rcParts(Flying* F) { return F->n[0]; } // (how many parts it was made with)
+// the design that flies, as designs.cpp stockAll has them: 16 numbers a part, its id's address first; and the paint scheme the one on the bench wears ("": none)
+EX(rcRows) const double* rcRows(const game::bench::Part* P, int n) { double *o = anew<double>(n * 16 + 1), *q = o; for (int i = 0; i < n; i++) { const auto& p = P[i]; const double v[16] = {(double)(uptr)game::Going::nth(game::outing::KIT.ids, p.id), p.at.x, p.at.y, p.at.z, p.q.x, p.q.y, p.q.z, p.q.w, (double)p.mirror, (double)p.colour, (double)p.parent, p.size.x, p.size.y, p.size.z, p.power, p.burn}; memcpy(q, v, sizeof v); q += 16; } return o; }
+EX(rcDesign) const double* rcDesign(int* n) { const auto& D = game::outing::DESIGN; *n = D.n; return rcRows(D.p, D.n); }
+EX(rcOnBench) const double* rcOnBench(int* n) { const auto& D = game::bench::B.P; *n = D.n; return rcRows(D.p, D.n); } // (the one on the bench)
+EX(rcLivery) const char* rcLivery() { static char o[17]; o[0] = 0; const auto* Y = game::bench::YARD; if (!Y || !Y->words.n) return o; ::Json J((const char*)Y->words.p, Y->words.n - 1); J.obj([&](::Json::Str k) { if (k.is("livery") && J.at() == '"') { const ::Json::Str s = J.str(); const u32 n = s.n < 16 ? s.n : 16; memcpy(o, s.p, n); o[n] = 0; } else J.skip(); }); return o; }
