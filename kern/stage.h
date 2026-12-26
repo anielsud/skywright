@@ -58,7 +58,7 @@ struct Stage : Kit {
   // as it reads it. Whether there are shadows here at all, and now; the same of the passes; which effects on the whole picture; the numbers quality.js keeps (SHADE, LOOK, GROUND_LOOK, HDR, PTS); what is being warmed; asked: how many files are in the list; busy: warmed ones still to come
   struct Out { double shadowed, shadows, posted, post, screen, shadeOn, fill, lookOn, env, glass, pave, hemi, envK, hdrOn, gain, threshold, pts, outputs, programs, asked, busy; } out;
   i8 fact[fact::COUNT]; // (0, 1; 2: nobody said, which holds either way)
-  Kept k[FILES]; Row<i32> want, seen, given; const quality::Shadows* sh; const quality::Post* pp; bool sunUp, posting; u32 posted[12]; Row<SkyTable*> tables; facade::Sheet wall[quality::TIERS];
+  Kept k[FILES]; Row<i32> want, seen, given; const quality::Shadows* sh; const quality::Post* pp; bool sunUp, posting; i32 tier; u32 posted[12]; Row<SkyTable*> tables; facade::Sheet wall[quality::TIERS];
   u8* px; i32 pw, ph;
 
   // ---- files
@@ -144,13 +144,13 @@ struct Stage : Kit {
   }
   // the layers are about to be made: L, those of this view, as they are drawn
   void view(const i32* L, int m) {
-    using namespace quality; const int t = (int)in.tier; const bool flight = (int)in.what == FLIGHT, any = t >= 0; seen.n = 0; for (int i = 0; i < m; i++) if (L[i] > 0) seen.push(L[i]);
+    using namespace quality; const int t = tier = (int)in.tier; const bool flight = (int)in.what == FLIGHT, any = t >= 0; seen.n = 0; for (int i = 0; i < m; i++) if (L[i] > 0) seen.push(L[i]);
     sh = flight && any && SHADOWS[t].on ? SHADOWS + t : 0; out.shadowed = sh != 0; if (sh) sunUp = in.sun >= NIGHT_SUN; if (sh) { out.shadeOn = 1; out.fill = sh->fillKeep; } else out.fill = 0; shadows(); // (a night's start draws no shadows)
     const quality::Looks l = flight && any ? LOOKS[t] : quality::Looks{}; if (l.on) out.lookOn = 1; out.env = l.env; out.glass = l.glass; const Grounds g = GROUNDS[flight && any ? t : LOW]; out.pave = g.pave; out.hemi = g.hemi; out.envK = g.env; out.screen = flight && any ? SCREEN[t] : 0;
     pp = (flight || (int)in.what == HANGAR) && any && POST[t].on ? POST + t : 0; out.posted = pp != 0; post(); warmAll((int)in.pace);
   }
   // the switches, the sun or the grade are others: what follows from it, at once
-  void now() { if (sh) { const bool up = in.sun >= quality::NIGHT_SUN * (sunUp ? 0.7 : 1.3); const double was = out.shadows; sunUp = up; shadows(); if (out.shadows != was) warmAll(256); } if (pp) post(); } // (all of the other state's programs in the one frame it begins in)
+  void now() { if (sh) { const bool up = in.sun >= quality::NIGHT_SUN * (sunUp ? 0.7 : 1.3); const double was = out.shadows; sunUp = up; shadows(); if (out.shadows != was) warmAll(256); } if (pp) post(); if ((int)in.tier != tier) { tier = (int)in.tier; warmAll((int)in.pace); } } // (the hangar's quality changed with its layers kept: what they draw at the new one; and all of the other state's programs in the one frame it begins in)
   void shadows() {
     const bool on = sh && in.shadows != 0 && sunUp; if (on == (out.shadows != 0)) return; out.shadows = on; static const quality::Shadows OFF = {0, 1024, 1}; const quality::Shadows& s = sh ? *sh : OFF;
     u32* p = PEN.t.rec(R_SHADOWS, 12); p[0] = on; p[1] = (u32)s.mapSize; p[2] = (u32)s.cascades; p[3] = 0; const float v[8] = {(float)s.far, (float)s.nearHint, (float)s.farHint, (float)s.constantBias, (float)s.normalBias, (float)s.splits[0], (float)s.splits[1], (float)s.splits[2]}; memcpy(p + 4, v, 32);

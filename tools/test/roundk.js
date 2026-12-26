@@ -102,7 +102,7 @@ export async function runCase(c, { presets }) {
     }
     f.walker?.dispose(); f.people?.standAllUp(); world.crowd?.standAllUp(); round?.end(); live?.end(); play.end(); mission?.dispose(); f.sonic.dispose(); f.nav.dispose(); effects.dispose(); traffic.dispose(); rig.free(); S.end(); ac.end(); return out;
   };
-  const alone = r.world === 'nyc'; /* (New York's: what the C++ does by itself. Its pieces beside each other are the islands' runs, and the whole step's in the city framek.js) */ let A, B; try { if (!alone) A = fly(false); B = fly(true); A ||= B; } finally { [performance.now, Math.random, HEADLESS.on, NAV_U.night.value, world.night] = real; world.crowd = mine; }
+  const alone = r.world === 'nyc'; /* (New York's: what the C++ does by itself. Its pieces beside each other are the islands' runs) */ let A, B; try { if (!alone) A = fly(false); B = fly(true); A ||= B; } finally { [performance.now, Math.random, HEADLESS.on, NAV_U.night.value, world.night] = real; world.crowd = mine; }
   const flat = (v) => (Array.isArray(v) ? v : [v]), saw = { screens: 0, eyes: 0, lamps: 0, moved: 0, said: 0, arm: 0, steam: 0, air: 0, spawns: 0, shaken: 0, over: 0, steps: 0, walked: 0, rose: 0, fixed: 0, ratchet: 0, near: 0, mends: 0, spot: 0, hit: 0, fell: 0, upAgain: 0, knocked: 0, landed: 0, count: 0, ring: 0, done: 0 }; let bad = '', n = 0;
   for (let i = 0; i < r.n; i++) {
     const a = A[i], b = B[i], p = B[Math.max(0, i - 1)]; for (const k in a) {

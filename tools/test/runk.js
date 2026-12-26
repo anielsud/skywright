@@ -78,7 +78,7 @@ const rough = (k, L, r) => (k === 'said' ? L.filter((t) => !/^hangar at|^toast B
 const cut = (a, b) => { const s = JSON.stringify(a) ?? 'nothing', t = JSON.stringify(b) ?? 'nothing'; let i = 0; while (i < s.length && s[i] === t[i]) i++; return `${s.slice(Math.max(0, i - 40), i + 130)} | now ${t.slice(Math.max(0, i - 40), i + 130)}`; };
 
 // a game with its page, old or new, and what's seen and heard of it frame by frame
-export async function play(old, r, late, world, presets) { // (r.eyes: what framek.js has of it: made(X, L) once the game is there, seen(X, i, what the sounds were told) after each frame)
+export async function play(old, r, late, world, presets) { // (r.eyes: made(X, L) once the game is there, seen(X, i, what the sounds were told) after each frame)
   const LOC = r.cfg?.location && !r.fails ? r.cfg.location : 'islands'; let told = [];
   let clock = 5000, no = 0, timers = [], frames = [], hidden = false; const page = makePage(readFileSync(`${REPO}index.html`, 'utf8')), store = {}, said = [], sent = [], sounds_ = [], screens = [], states = [], errors = [], seen = { ended: 0, restarts: 0, said: 0, paused: 0, left: 0, starts: 0, foot: 0, ratios: 0, failed: 0, drove: 0 };
   performance.now = () => clock; const dice = () => { Math.random = mulberry32(5); WorldK.of(world).E.rdChance(77); noWorld().E.rdChance(78); }; dice(); world.setWeather('clear'); world.setTime(12);
