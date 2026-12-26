@@ -1,6 +1,7 @@
 #include "run.h"
 #include "figure.h"
 #include "hooks.h"
+#include "yardHost.h"
 #include "placeHost.h"
 #include <map>
 #include <math.h>
@@ -17,9 +18,9 @@ double game_rnShare(const Sortie*); void game_rnFailed(Sortie*, const char* why)
 Mixer* game_sndNew(void* B, uint32_t seed); void game_sndBegin(Mixer*, double flight, int running); void game_sndNow(Mixer*, double now); Pace* game_pzNew(); RoState* game_roNew(void* B); double p_clock();
 void game_worldIn(OnePlace*);
 const double* game_plSay(); OnePlace* game_wmNew(PlaceData*, int tier, uint32_t seed, const double* d, int what, void* lay); int game_wmMore(OnePlace*, double ms); const char* game_wmWhy(OnePlace*); void game_wmAgain(OnePlace*, uint32_t seed); void game_wmEnd(OnePlace*); // (kern/placeWhole.h)
-const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_rcBegan(Flying*, int kept); int game_rcBench(); int game_rcParts(Flying*); void game_rcReady(Flying*, const double* ms, double hidden, int all); void game_rcOver(Flying*, int again); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect);
+const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_rcBegan(Flying*, int kept); int game_rcBench(); void game_rcReady(Flying*, const double* ms, double hidden, int all); void game_rcOver(Flying*, int again); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect);
 const double* game_ogEye(Flying*); const double* game_ogPicture(Flying*, const double* P, double dt, int full, double reach); const double* game_ogHead(Flying*); int game_ogLeft(const Flying*); const double* game_ogDesign(int bench); const char* game_hgWords(Yard*); void game_ogEnd(Flying*); Fx* game_ogFx(Flying*); double* designs_stockAll();
-Yard* game_hgOf(void* B); void game_hgOpen(Yard*, int on); void game_hgAspect(Yard*, double a); int game_hgStep(void* B, double dt);
+Yard* game_hgOf(void* B); const double* game_hgAt(Yard*, int o); int game_hgAsk(Yard*, int what, double* d); void game_hgOpen(Yard*, int on); void game_hgAspect(Yard*, double a); int game_hgStep(void* B, double dt);
 }
 void (*runDraws)(const Ran&, bool) = nullptr; void (*runUndraws)(Figure*) = nullptr;
 namespace {
@@ -74,7 +75,7 @@ struct Run {
             if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { n("warmT") = p_clock(); mark_(3); } else { if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), busy ? 9 : 0, 1, 1, 0, busy != 0)) { mark_(4); game_rcReady(F, mark, n("warmN"), how == 1); } } }
             game_worldIn(nullptr);
         } else game_rnStep(S, dt); // (its controls rest)
-        { const bool on = n("state") == 0; Yard* Y = game_hgOf(B); if (on != open) { open = on; game_hgOpen(Y, on); } if (on) { game_hgAspect(Y, aspect); game_hgStep(B, dt); } } /* (the hangar: kern/yard.h. The vehicle on its bench is built and drawn once yardHost.cpp does) */
+        { const bool on = n("state") == 0; Yard* Y = game_hgOf(B); if (on != open) { open = on; game_hgOpen(Y, on); } if (on) { game_hgAspect(Y, aspect); if (game_hgStep(B, dt) & 64) yardWhole(); } } /* (the hangar: kern/yard.h; the vehicle on its bench: yardHost.cpp. 64: hangar.h WHOLE) */
         if (!heard) game_sndNow(M, p_clock() / 1000);
         drain(); if (n("warm") != 0 || n("state") == 1) game_rnPaint(S, share, busy, busy); out.state = int(n("state")); out.tier = int(n("tier")); out.level = int(n("level_")); out.ratio = n("ratio"); out.share = game_rnShare(S);
     }
@@ -84,13 +85,14 @@ extern "C" const char* game_names();
 int Run::at_(const char* k) { static std::map<std::string, int> m; if (m.empty()) { int i = 0; std::string s; for (const char* p = game_names(); *p && *p != '|'; p++) if (*p == ' ') { if (!s.empty()) m[s] = i++; s.clear(); } else s += *p; if (!s.empty()) m[s] = i; } return m.at(k); }
 }
 void runMake(void* border, const char* parts, unsigned bytes) {
-    if (const char* bad = game_ogParts((const uint8_t*)parts, bytes); *bad) { R.why = bad; } R.B = border; R.M = game_sndNew(border, R.dice()); R.read = game_roNew(border); R.S = game_rnNew(border, R.M, game_pzNew());
+    if (const char* bad = game_ogParts((const uint8_t*)parts, bytes); *bad) { R.why = bad; } R.B = border; R.M = game_sndNew(border, R.dice()); R.read = game_roNew(border); R.S = game_rnNew(border, R.M, game_pzNew()); yardOpen(game_hgOf(border));
     int i = 0; std::string s; for (const char* p = game_rnNames(); *p; p++) if (*p == ' ') { if (!s.empty()) R.at[s] = i++; s.clear(); } else s += *p; if (!s.empty()) R.at[s] = i;
     hookStep([](int) {}); // (the World's streaming and the others' vehicles, step.h SP_*: nothing here streams yet, nobody else is in the session, and nobody gets out: Going::shut)
 }
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }
 Figure* runFigure() { return R.fig; }
+Yard* runYard() { return game_hgOf(R.B); }
 Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 void runClear() { R.why.clear(); }
 void runDice(uint32_t seed) { R.gDice = seed; }
@@ -100,5 +102,5 @@ std::string runMore() {
 std::string runSays(bool all) {
     char b[800]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; const double none[3] = {}, *e = R.out.eye ? R.out.eye : none;
     snprintf(b, sizeof b, "{\"state\":%d,\"tier\":%d,\"why\":%g,\"warm\":%g,\"over\":%g,\"place\":\"%s\",\"making\":%d,\"made\":%.0f,\"flights\":%u,\"steps\":%u,\"t\":%.2f,\"at\":[%.1f,%.1f,%.1f],\"speed\":%.1f,\"ground\":%g,\"throttle\":%.2f,\"dead\":%g,\"mass\":%.0f,\"parts\":%d,\"hangar\":%d,\"eye\":[%.1f,%.1f,%.1f],\"failed\":\"%s\"",
-        R.S ? int(R.n("state")) : -1, R.S ? int(R.n("tier")) : -1, R.S ? R.n("why") : 0, R.S ? R.n("warm") : 0, R.S ? R.n("over") : 0, R.place.c_str(), R.building, R.ms, R.flights, R.steps, R.out.t, q("xx"), q("xy"), q("xz"), q("airspeed"), q("onGround"), q("throttle"), q("dead"), q("mass"), R.F ? game_rcParts(R.F) : 0, R.open, e[0], e[1], e[2], R.why.c_str()); return b + (all ? "," + runMore() : std::string()) + "}";
+        R.S ? int(R.n("state")) : -1, R.S ? int(R.n("tier")) : -1, R.S ? R.n("why") : 0, R.S ? R.n("warm") : 0, R.S ? R.n("over") : 0, R.place.c_str(), R.building, R.ms, R.flights, R.steps, R.out.t, q("xx"), q("xy"), q("xz"), q("airspeed"), q("onGround"), q("throttle"), q("dead"), q("mass"), R.F ? game_ogLeft(R.F) : 0, R.open, e[0], e[1], e[2], R.why.c_str()); return b + (all ? "," + runMore() : std::string()) + "}";
 }

@@ -47,7 +47,7 @@ function made(P, k, scheme) {
 const SHAPE = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], ['color', 3, 0], ['cabinLight', 4, 1], ['cabinSun', 4, 2]]; // (tree.h S_*)
 const LOT = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], ['color', 3, 0], ['pvRM', 2, 0], ['livMaskA', 1, 0], ['livMaskA', 1, 0], ['cabinLight', 4, 1], ['cabinSun', 4, 2], ['cabinLamp', 2, 1]], TYPES = [Float32Array, Uint16Array, Int8Array]; // (A_*; a relief's kind goes where a scheme's layers do: the renderer reads one or the other)
 export { SOLO };
-const gone = new FinalizationRegistry(({ S, V }) => { S.end(V); dropWorks(S.E); }), _m = new THREE.Matrix4();
+const gone = new FinalizationRegistry(({ S, V }) => { S.end(V); dropWorks(S.E); });
 const flagsOf = (E, k) => { const p = E.paintAt(k) >>> 0; return new Int32Array(E.memory.buffer, p + 192, 32)[24]; }; /* (what was done to a paint) */
 const rowsOf = ({ n, z, b }) => { const I = new Int32Array(b); return { n, w: z / 4, I, row: (k) => I.subarray((k * z) / 4, ((k + 1) * z) / 4) }; }, list = (S, V, what) => rowsOf(S.see(V, what));
 
@@ -128,11 +128,6 @@ export class Built {
   follow() {
     const S = this.vessel, f = S.look().f, w = S.at[2] >> 3; this.crew.forEach((c, k) => { const o = w + k * 17; c.root.visible = S.i[o * 2 + 1] !== 0 && !c.hidden; c.root.matrix.fromArray(f, o + 1); c.root.matrixWorldNeedsUpdate = true; });
     for (const q of this.solos) if (q.mesh) { q.mesh.matrix.fromArray(S.say, q.o); q.mesh.visible = q.visible; q.mesh.matrixWorldNeedsUpdate = true; } this.root.updateMatrixWorld(true);
-  }
-  // what a ray in the world meets of it first, its people too: { point, normal (the world's), part }
-  meets(ray) {
-    const W = this.root.matrixWorld, r = ray.clone().applyMatrix4(_m.copy(W).invert()), h = this.shop.ray(this.V, r.origin.toArray(), r.direction.toArray()); let out = h && { point: h.point.applyMatrix4(W), normal: h.normal.transformDirection(W), part: h.part, d: 0 }; if (out) out.d = out.point.distanceTo(ray.origin);
-    for (const q of this.crew) { if (!q.root.visible) continue; const x = q.who.ray(q.root.matrixWorld, ray.origin, ray.direction); if (x && (!out || x.t < out.d)) out = { point: ray.at(x.t, new THREE.Vector3()), normal: x.normal, part: q.part, d: x.t }; } return out;
   }
   // a mesh of the page's own, or a group of them, hung on it as it is and drawn with it: on a node, there for as long as that is; or (node: -1) where it lies in the whole, shown when its owner has it visible.
   // flame: shock diamonds, in that one of its loose pieces, of the k-th part it flies with: shown as it burns (kern/vessel.h aired)

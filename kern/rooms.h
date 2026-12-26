@@ -138,3 +138,5 @@ EX(roomsNew) int roomsNew(const u8* file, u32 n) { return game::rooms::opened(fi
 EX(roomPaint) u32 roomPaint(game::Chamber* R, int w, int h) { return game::rooms::paint(*R, w, h); }
 // where things darken its floor (six numbers each: src/hangarEnv.js), and where its lamps hang (two): how many of each, then where they are
 EX(roomsSay) const int* roomsSay() { using namespace game::rooms; int* o = anew<int>(4); if (!FILE) return o[0] = o[2] = 0, o; const Head& H = head(); o[0] = H.nFoot; o[1] = (int)(uptr)(FILE + H.feet); o[2] = H.nLamp; o[3] = (int)(uptr)(FILE + H.lamps); return o; }
+// what darkens the hangar's floor (six numbers each), or where its lamps hang (two): where they lie, and how many
+EX(roomsList) const void* roomsList(int lamps, i32* n) { using namespace game::rooms; if (!FILE) return *n = 0, FILE; const Head& H = head(); *n = lamps ? H.nLamp : H.nFoot; return FILE + (lamps ? H.lamps : H.feet); }

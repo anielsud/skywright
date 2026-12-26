@@ -52,8 +52,9 @@ EX(vehicleAbout) const build::About* vehicleAbout(const build::Vehicle* V, const
   o->nSolo = V->O.n; o->solo = azero<Alone>(V->O.n + 1); for (int k = 0; k < V->O.n; k++) { const Solo& q = V->O.p[k]; const Nod& a = V->N.p[q.node]; Alone& w = o->solo[k]; w.node = q.node; w.what = q.what; w.part = q.part; w.near = (a.yes & Y_NEAR) != 0; w.nav = q.what == SOLO_BULB && q.part >= 0 && defOf(V->P.p[q.part].word)->light == 1; memcpy(w.at, a.W, 128); if (q.what != SOLO_HUD) { const Coat& c = coat(a.paint); memcpy(w.col, c.c, 24); w.clear = c.opacity; } }
   return o;
 }
+namespace build { static int solidDo(const Vehicle& V, int what, int part, double* w); }
 // what a flight does to a part: a knock (w: where, which way), its paint burnt, its lists made again since, as good as new -> a knock: how much it reached
-EX(vesselDo) int vesselDo(build::Vehicle* V, int what, int part, const double* w, double amount, u32 seed) { using namespace build; switch (what) { case W_DENT: return vehicleDent(V, part, w, amount, seed); case W_SCORCH: vehicleScorch(V, part); break; case W_HURT: vehicleHurt(V, part, 1); break; case W_MEND: vehicleMend(V, part); } return 0; }
+EX(vesselDo) int vesselDo(build::Vehicle* V, int what, int part, const double* w, double amount, u32 seed) { using namespace build; switch (what) { case W_DENT: return vehicleDent(V, part, w, amount, seed); case W_SCORCH: vehicleScorch(V, part); break; case W_HURT: vehicleHurt(V, part, 1); break; case W_MEND: vehicleMend(V, part); break; default: return solidDo(*V, what, part, (double*)w); } return 0; }
 // F: a row a part (motion.h Flown), strips: where each strip's deflection is; atOnce: the controls go where they're put, not eased there (a stand-in's)
 EX(vehicleMotion) build::Motion* vehicleMotion(const build::Vehicle* V, const build::Flown* F, const double* strips, int atOnce) { return build::motion(*V, F, strips, atOnce); }
 // one that stands still (parked, a picture of it): its rows of the renderer's table, as kern/craft.h has them, `across` to a line, floats of it in all; far: without its small pieces

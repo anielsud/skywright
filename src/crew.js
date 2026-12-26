@@ -79,8 +79,6 @@ export class Crew {
   wears(shirt, trousers, skin, hair) { E.fkWears(this.p, shirt, trousers, skin, hair); }
   // its triangles at a level (0 all, 4 the fewest), by the matrix M: 9 numbers each
   triangles(level, M) { E.areset(); const n = E.aalloc(8) >>> 0, p = E.fkTris(this.p, level, lay(Float64Array.from(M.elements)), n) >>> 0; return new Float32Array(E.memory.buffer, p, new Int32Array(E.memory.buffer, n, 1)[0] * 9).slice(); }
-  // what a ray in M's space meets of it first: { t, normal }, or null
-  ray(M, o, d) { E.areset(); const a = doubles(E.fkRay(this.p, lay(Float64Array.from(M.elements)), lay(Float64Array.of(o.x, o.y, o.z)), lay(Float64Array.of(d.x, d.y, d.z))), 4); return a[0] > 0 ? { t: a[0], normal: V(a[1], a[2], a[3]) } : null; }
   // its body alone, no clothes on, as its bones are now: { pos, part (kern/folk/body.h S_), along, eye, index, head (its middle, on its bone) } (tools/people/crowd.mjs)
   bare() { E.areset(); const p = E.fkBare(this.p) >>> 0, w = new Uint32Array(E.memory.buffer, p, 7).slice(), [n, ni] = w.slice(5), B = E.memory.buffer; return { pos: new Float32Array(B, w[0], n * 3).slice(), part: new Uint8Array(B, w[1], n).slice(), along: new Float32Array(B, w[2], n).slice(), eye: new Uint8Array(B, w[3], n).slice(), index: new Uint32Array(B, w[4], ni).slice(), head: V(...new Float64Array(B, p + 32, 3)) }; }
   // for its cabin's light (shop.js light), by M (the vehicle from its rig), where O can read it: kern/build/cabinlit.h Worn's numbers, and its bones' places. There till this module's room is next given back

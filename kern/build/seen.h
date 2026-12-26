@@ -17,5 +17,5 @@ struct Motion { i32 nN, nD, nP, nL, nR, nK, nDiscs, nMoves; double* d; i32* n; d
 // a finished vehicle, for what flies it (motion.h about): its parts' nodes, whose each row of its table is, what's drawn by itself, its legs that fold away
 struct Alone { i32 node, what, part, near; double at[16], col[3], clear; i32 nav, pad; }; // (nav: a wingtip's lamp: its colour is its side's)
 struct About { Motion* M; i32 nTop, nRow, nSolo, nLeg; i32 *top, *row, *leg; Alone* solo; }; // (M: 0: it stands still)
-enum { W_DENT, W_SCORCH, W_HURT, W_MEND }; // (what the flight's module asks of the works for a part: motion.h vesselDo)
+enum { W_DENT, W_SCORCH, W_HURT, W_MEND, W_RAY, W_BOX, W_STAND, W_TOP }; // (what the game's module asks of the works for a part, or of all of it: motion.h vesselDo; from W_RAY on answered where `w` lies: solid.h solidDo)
 }

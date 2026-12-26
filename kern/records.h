@@ -45,4 +45,3 @@ EX(rcBench) int rcBench() { AtHome x; const auto& T = game::bench::B; game::outi
 EX(rcBegan) const char* rcBegan(Flying* F, int kept) { return game::outing::begun(*F, kept != 0); }
 EX(rcReady) void rcReady(Flying* F, const double* ms, double hidden, int all) { game::outing::ready(*F, ms, hidden, all != 0); }
 EX(rcOver) void rcOver(Flying* F, int again) { game::outing::over(*F, again != 0); }
-EX(rcParts) int rcParts(Flying* F) { return F->n[0]; } // (how many parts it was made with)
