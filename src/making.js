@@ -135,7 +135,7 @@ export function making(G, run) {
       mark(rec, 'data', t); // (when the data was in: the frame below is the page getting to show the bar)
       Object.assign(rec.ld, diag.loadEnd()); swStats(false).then((v) => { rec.ld.sw = v; });
       try { build(cfg, layoutAt); } catch (e) { fail(e); }
-    }); }, (e) => { fail(new Error(`couldn’t load ${loc.name} (it needs the internet the first time): ${e.message}`)); });
+    }); }, (e) => { const net = navigator.onLine === false || /fetch|network|offline|load failed/i.test(e.message); /* (what browsers say when nothing came; a file that came and isn't right says its own name) */ fail(new Error(`couldn’t load ${loc.name}${net ? ' (it needs the internet the first time)' : ''}: ${e.message}`)); });
   }
   function build(cfg, layoutAt = null) {
     GLASS.onePass = qualityTier() === 'low'; // (vehicle glass in one pass at Low: materials.js GLASS; before the World, whose parked planes and boats warm up with it)

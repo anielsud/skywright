@@ -692,8 +692,8 @@ export async function runCase(c, ctx) {
       { name: `${c.loc}: cars don't drive through each other`, ok: o.long <= 0.02 * o.cars / o.samples, why: `${o.long} pairs of cars overlapping for over 2 s (worst ${o.worst.toFixed(1)} s), ${o.pairs} overlaps in all, ~${(o.cars / o.samples).toFixed(0)} cars within 400 m, ${(100 * o.still / Math.max(1, o.still + o.moving)).toFixed(0)}% standing${o.ex.length ? '; e.g. ' + o.ex.slice(0, 2).join('; ') : ''}` },
     ];
   }
-  if (c.net) { // the World's network as baked (src/netBake.js): its encoding gives back exactly the roads it was made from (a World's roads went through it already: the same bytes again)
-    const { encodeNet, decodeNet } = await import('../../src/netBake.js'), st = { twins: w.twinsNarrowed, dive: w.tubeDive }, { roadCopy } = await import('../../src/netCols.js'), roads = w.net.roads.map((rd) => Object.fromEntries(Object.entries(roadCopy(rd)).filter(([k]) => !k.startsWith('_'))));
+  if (c.net) { // the World's network as baked (tools/bake/netFile.mjs): its encoding gives back exactly the roads it was made from (a World's roads went through it already: the same bytes again)
+    const { encodeNet, decodeNet } = await import('../bake/netFile.mjs'), st = { twins: w.twinsNarrowed, dive: w.tubeDive }, { roadCopy } = await import('../../src/netCols.js'), roads = w.net.roads.map((rd) => Object.fromEntries(Object.entries(roadCopy(rd)).filter(([k]) => !k.startsWith('_'))));
     let a, b, err = ''; try { a = encodeNet(roads, 'test', st); b = encodeNet(decodeNet(a).roads, 'test', st); } catch (e) { err = String(e.message || e); }
     const same = !err && a.length === b.length && a.every((v, i) => v === b[i]);
     return [{ name: `${c.loc}: the network bake gives back its roads`, ok: same, why: err || `${a.length} and ${b.length} bytes, ${same ? 'the same' : 'different'}` }];

@@ -23,7 +23,7 @@ export function woodsOf(F) {
   return { biome: Math.max(0, BIOMES.indexOf(F.bid) < 0 ? BIOMES.length - 1 : BIOMES.indexOf(F.bid)), sharp: !!(C && F.sharp), base: F.T.base, cand: F.T.cand, seed: W.loc.seed,
     wl: W.waterLevel, snow: (fl ? fl.snowline : W.loc.snowline) ?? 1e9, off, mul, up: fl?.wl || 0, grass: g, keep: F.keep, none: F.none || [], parks: C && F.parks ? 1 : 0, mapped: mappedOf(W), towns: W.net.towns.map((t) => [t.c.x, t.c.z, t.size]), roads: W.roadHash,
     kinds: F.groups.map((g) => [g.at, (g.denseOnly ? DENSE : 0) | (g.rock ? ROCK : 0) | (g.align ? ALIGN : 0) | (g.sp === 'shrub' || g.opts?.sapling ? UNDER : 0), g.vars[0].idx, g.vars.length]),
-    cover: C ? { x0: C.x0, z0: C.z0, size: C.size, n: C.n, d: C.d } : null };
+    cover: C ? { x0: C.x0, z0: C.z0, size: C.size, n: C.n, get d() { return C.d; } } : null };
 }
 // the rows of the two big tables a square of side S at (x0, z0) can reach: [each road cell's first point, the points, the forests' raster], null: none; what they are into n
 function rowsOf(m, n, x0, z0, S, forest) {

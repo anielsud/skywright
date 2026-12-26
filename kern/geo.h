@@ -137,6 +137,8 @@ struct Geo {
     landed(k); GeoTile* q = t.get(k); if (!q) { if (t.n >= t.SLOTS / 2) { hfree(d); return false; } q = t.add(k); } hfree(q->d); q->d = d; q->used = clock; forget(); no.cut(k);
     const Missed* m = miss.get(k); if (m) { Box b; memcpy(b.b, m->b, 32); miss.cut(k); rects.push(b); } return (k & 1) && !tinted && !coarseDue();
   }
+  /* all it holds, given back */
+  void free() { for (GeoTile& q : t.t) if (q.key >= 0) hfree(q.d); for (int q = 0; q < nDone; q++) hfree(done[q].d); hfree(seeds); hfree(seeded.p); hfree(want.p); hfree(queue.p); hfree(rects.p); }
   void drop(i32 k) { GeoTile* q = t.get(k); if (!q) return; hfree(q->d); t.cut(k); forget(); }
   // over KEEP, those not wanted go, the longest unread first, some way below it
   void evict() {

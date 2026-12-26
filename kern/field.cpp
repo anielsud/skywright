@@ -1,13 +1,15 @@
-// The natural ground (realworld.js RealData.height, with netWork.js rawHeight's airport, gate road and stunt pads levelled) a
+// The natural ground (a place's own heights, and with the airport, its gate road and the stunt pads levelled: World.rawHeight) a
 // whole grid a call, and the terrain's own bake from such grids (world.js bakeMaps: normals and ambient occlusion;
 // bakeShadowsGen). The place's height grids live here (fieldK.js: the page reads them as views of this memory, no second copy).
 // Every operation on doubles is the JavaScript's, in its order: the same bits (tools/test/field.js).
 #include "geo.h"
+#include "airportPlan.h"
+#include "row.h"
 
 struct Sq { double x0, z0, sp, size; const float* H; i32 n, pad; };
 struct Fine { double x0, z0, sp, q; const i16* W; const i32* ix; i32 n, B, nb, on; }; // (ix: a block's number by [bj * nb + bi], -1 none; nb: blocks a side)
 struct Pad { double x, z, c, s, hx, hz, h, blend, fill; };
-struct Lev { double rwyH, blend, box, x1, gx, gz; const double* parts; const Pad* pads; i32 nParts, nPads, gate, pad; }; // (parts: airportGround.js LEVEL_PARTS; x1: INFIELD.x1; gate: whether gx, gz are one)
+struct Lev { static constexpr int MOST = 12; double rwyH, blend; i32 nPads, gate; Pad pads[MOST]; }; // (what a World levels: the airport, airportPlan.h, its landside road if it has one (gate), its stunt sites' pads)
 struct Photo { double x0, z0, size; const u8* d; i32 n; };
 struct Place { Sq hi, far; Fine fine; Lev lev; double edge, band, liftTo, gain, wl; Geo* geo; const Photo* ph; }; // (liftTo: heights under this outside hi are lifted off the lake unless the photos show water; -Infinity none. ph: hi's photo, far's)
 
@@ -28,15 +30,13 @@ static inline double sample(const Sq& G, const Ax& X, const Ax& Z) {
   return (k[0] * (1 - u) + k[1] * u) * (1 - v) + (k[n] * (1 - u) + k[n + 1] * u) * v;
 }
 static double levelled(const Lev& L, double x, double z, double h) {
-  double d = INF;
-  if (ab(x) < L.box + L.blend && ab(z) < L.box + L.blend) for (int k = 0; k < L.nParts; k++) { const double* p = L.parts + k * 4; double dx = hi(0, hi(p[0] - x, x - p[1])), dz = hi(0, hi(p[2] - z, z - p[3])), e = hyp2(dx, dz); if (e < d) d = e; }
-  double t = smooth(0, L.blend, d), a = L.rwyH + (h - L.rwyH) * t;
-  if (L.gate && !(x < L.x1 - 60 || x > L.gx + 70)) { double w = hi(0, lo(1, (26 - ab(z - L.gz)) / 12)) * hi(0, lo(1, (L.gx + 70 - x) / 50)), s = w * w * (3 - 2 * w); a = a + (L.rwyH - a) * s; }
+  const double d = ab(x) < plan::BOX + L.blend && ab(z) < plan::BOX + L.blend ? plan::outside(x, z) : INF, t = smooth(0, L.blend, d); double a = L.rwyH + (h - L.rwyH) * t; // (blend: a tighter apron, an airport on a narrow reef islet)
+  if (L.gate && !(x < plan::INX1 - 60 || x > plan::GATE_X + 70)) { const double w = hi(0, lo(1, (26 - ab(z - plan::GATE_Z)) / 12)) * hi(0, lo(1, (plan::GATE_X + 70 - x) / 50)), s = w * w * (3 - 2 * w); a = a + (L.rwyH - a) * s; } // (held at the runways' height along the landside road, out past the gate)
   for (int q = 0; q < L.nPads; q++) { const Pad& P = L.pads[q]; double ex = x - P.x, ez = z - P.z, u = ex * P.c - ez * P.s, v = ex * P.s + ez * P.c, dx = hi(0, ab(u) - P.hx), dz = hi(0, ab(v) - P.hz);
     if (dx >= P.blend || dz >= P.blend) continue; double k = 1 - smooth(0, P.blend, hyp2(dx, dz)); if (P.fill) k *= 1 - smooth(P.fill, P.fill * 2, P.h - a); a = a + (P.h - a) * k; }
   return a;
 }
-static inline double shore(double wl, double h) { return h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3); } // (netWork.js shoreSnap)
+static inline double shore(double wl, double h) { return h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3); } // (World.shoreSnap)
 
 static Ax pxAx(double x, double x0, const Photo& P) { const double f = clampd((x - x0) / P.size * P.n - 0.5, 0, P.n - 1.001); const int i = (int)f; return { f - i, i }; }
 static inline void pixel(const Photo& P, const Ax& X, const Ax& Z, double g, double* c) {
@@ -85,9 +85,7 @@ EX(grid) void grid(const Place* P, double gx, double gz, double sx, double sz, i
     }
   }
 }
-// World.rawHeight at n points (x, z pairs), each as it is worked out, on doubles
-EX(points) void points(const Place* P, const double* p, int n, double* o) { for (int i = 0; i < n; i++) o[i] = levelled(P->lev, p[i * 2], p[i * 2 + 1], heightAt(P, p[i * 2], p[i * 2 + 1])); }
-// the fine residuals (fineGround.js fineAt) at such a grid
+// the fine residuals (placeData.h pdFine) at such a grid
 EX(fineGrid) void fineGrid(const Place* P, double gx, double gz, double sp, int i0, int j0, int ni, int nj, float* out) {
   areset(); const Fine& R = P->fine; FAx* C = anew<FAx>(ni); for (int i = 0; i < ni; i++) C[i] = fineAx(gx + (i0 + i) * sp, R.x0, R.sp);
   for (int j = 0; j < nj; j++) { FAx c = fineAx(gz + (j0 + j) * sp, R.z0, R.sp); for (int i = 0; i < ni; i++) out[j * ni + i] = (float)fineAt(R, C[i], c); }
@@ -155,16 +153,8 @@ EX(geoFrame) int geoFrame(Geo* g, double x, double z, double now, double reach, 
   return g->out.nAsk;
 }
 
-// ---- the place's record, filled from the page's numbers (fieldK.js Field.place). ph: a photo of its two; at: where each grid and table lies, and how long
-EX(photoSet) void photoSet(Photo* ph, int i, double x0, double z0, double size, const u8* d, int n) { ph[i] = {x0, z0, size, d, n}; }
-// d: hi's and far's x0, z0, spacing, side; the fine residuals' x0, z0, spacing, step; the levelling (runway height, blend, box, the infield's x1, the gate's x, z);
-// edge, band, what's lifted below, gain, the water's level.  at: hi's heights and points a side, far's; the fine ones' values, index, points, block, blocks a side,
-// whether there are any; the levelled boxes and pads, how many of each, whether there is a gate; the stream; the photos
-EX(placeSet) void placeSet(Place* P, const double* d, const i32* at) {
-  auto ptr = [](i32 a) { return (uptr)(u32)a; };
-  P->hi = {d[0], d[1], d[2], d[3], (const float*)ptr(at[0]), at[1], 0}; P->far = {d[4], d[5], d[6], d[7], (const float*)ptr(at[2]), at[3], 0};
-  P->fine = {d[8], d[9], d[10], d[11], (const i16*)ptr(at[4]), (const i32*)ptr(at[5]), at[6], at[7], at[8], at[9]};
-  P->lev = {d[12], d[13], d[14], d[15], d[16], d[17], (const double*)ptr(at[10]), (const Pad*)ptr(at[11]), at[12], at[13], at[14], 0};
-  P->edge = d[18]; P->band = d[19]; P->liftTo = d[20]; P->gain = d[21]; P->wl = d[22]; P->geo = (Geo*)ptr(at[15]); P->ph = (const Photo*)ptr(at[16]);
-}
-EX(placeNew) Place* placeNew() { return (Place*)halloc(sizeof(Place)); }
+#include "placeData.h"
+
+// what a World levels (Lev), told before its ground is asked for: its pads written first where levelPads says (12 at the most, 9 numbers each), then the runways' height, how far the airport's edge blends, whether a road leaves it, how many pads
+EX(levelPads) Pad* levelPads(Place* P) { return P->lev.pads; }
+EX(placeLevel) void placeLevel(Place* P, double rwyH, double blend, int gate, int n) { P->lev.rwyH = rwyH; P->lev.blend = blend; P->lev.gate = gate; P->lev.nPads = n < 0 ? 0 : n > Lev::MOST ? Lev::MOST : n; }

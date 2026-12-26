@@ -5,7 +5,6 @@
 #pragma once
 #include "net.h"
 #include "ground.h"
-#include "seafloor.h"
 static const double PIN = 0.05, C_REACH = 36;
 struct Boxes { int n; const i32 *H, *I; const double* D; }; static Boxes BX; // (kern/netJunc.h Junc::shape's)
 EX(boxesSet) void boxesSet(int n, const i32* H, const i32* I, const double* D) { BX = {n, H, I, D}; }
@@ -34,7 +33,7 @@ struct Pin {
   }
 };
 // H: (R + 1)^2 heights at spacing st: every gathered road off the layout cut and filled in, the ground pinned under them and the junctions' boxes;
-// then every height off the water level (netWork.js shoreSnap)
+// then every height off the water level (World.shoreSnap)
 EX(carve) void carve(float* H, int R, double st, double bench) {
   areset(); const int W = R + 1, NN = W * W; const double half = CO.half, wl = CO.wl, reach = st * bench + 46, b0 = st * bench; float *bd = anew<float>(NN), *by = anew<float>(NN); for (int k = 0; k < NN; k++) bd[k] = __builtin_inff();
   auto near = [&](int r) {
@@ -123,12 +122,3 @@ EX(surface) int surface(const float* Hh, int R, double hs, double skirt, double 
   runs(ns, [=](int a, int e) { for (int q = a; q < e; q++) { const i32* b = box + q * 4; for (int j = b[2]; j <= b[3]; j++) for (int i = b[0]; i <= b[1]; i++) ids[w[j * nC + i]++] = q; } });
   give(0, S); give(1, cnt); give(2, ids); give(3, cs); give(4, sf); OUT[5] = cnt[nC * nC]; OUT[6] = nC; return ns;
 }
-
-// ---- the place's own heights (realworld.js decodeHeights: whole eighths of a metre over -200, the changes along each row); the flat sea in them: kern/seafloor.h
-HOT static void row(const u16* u, int n, float* H) {
-  u16 a = 0; int i = 0; const v128_t e = wasm_f32x4_splat(0.125f), o = wasm_f32x4_splat(200);
-    for (; i + 7 < n; i += 8) { v128_t v = wasm_v128_load(u + i); const v128_t z = wasm_i16x8_splat(0); v = wasm_i16x8_add(v, wasm_i16x8_shuffle(z, v, 0, 8, 9, 10, 11, 12, 13, 14)); v = wasm_i16x8_add(v, wasm_i16x8_shuffle(z, v, 0, 0, 8, 9, 10, 11, 12, 13)); v = wasm_i16x8_add(v, wasm_i16x8_shuffle(z, v, 0, 0, 0, 0, 8, 9, 10, 11)); v = wasm_i16x8_add(v, wasm_i16x8_splat(a)); a = wasm_u16x8_extract_lane(v, 7);
-      wasm_v128_store(H + i, wasm_f32x4_sub(wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_low_u16x8(v)), e), o)); wasm_v128_store(H + i + 4, wasm_f32x4_sub(wasm_f32x4_mul(wasm_f32x4_convert_u32x4(wasm_u32x4_extend_high_u16x8(v)), e), o)); }
-    for (; i < n; i++) { a = (u16)(a + u[i]); H[i] = (float)(a / 8.0 - 200); }
-}
-EX(rows) void rows(const u16* u, int n, float* H) { for (int j = 0; j < n; j++) row(u + j * n, n, H + j * n); }

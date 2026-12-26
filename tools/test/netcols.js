@@ -1,18 +1,18 @@
-// Node suite: a place's baked network opened as columns (src/netCols.js) is netBake.js decodeNet's, road for road, and the
+// Node suite: a place's baked network opened as columns (src/netCols.js) is netFile.mjs decodeNet's, road for road, and the
 // game's lane graph on it (src/roadLanes.js) laneGraph.js's: every lane, its node's lanes and pieces, and the same cars' choices.
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { decodeNet } from '../../src/netBake.js';
+import { decodeNet } from '../bake/netFile.mjs';
 import { openNet, roadCopy, anyBridge, anyTube } from '../../src/netCols.js';
 import { LaneGraph } from '../../src/laneGraph.js';
 import { RoadLanes } from '../../src/roadLanes.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['src/netCols.js', 'src/roadLanes.js', 'src/laneGraph.js', 'src/netBake.js', 'tools/test/netcols.js'] };
+export const nodeSuite = { files: ['src/netCols.js', 'src/roadLanes.js', 'src/laneGraph.js', 'tools/bake/netFile.mjs', 'kern/netOpen.h', 'vendor/kern/net.js', 'tools/test/netcols.js'] };
 const file = (p) => new URL(`../../assets/real/${p}/net.bin.gz`, import.meta.url);
 export const cases = () => ['canyon', 'islands', 'lauterbrunnen', 'nyc'].filter((p) => existsSync(file(p))).map((id) => ({ id, cost: id === 'nyc' ? 4 : 1 }));
 const flat = (v) => (v instanceof Map || v instanceof Set ? [...v] : ArrayBuffer.isView(v) ? [v.constructor.name, ...v] : v), same = (a, b) => JSON.stringify(flat(a)) === JSON.stringify(flat(b));
 export function runCase(c) {
-  const u8 = new Uint8Array(gunzipSync(readFileSync(file(c.id)))), A = decodeNet(u8), B = openNet(u8), out = [], every = c.id === 'nyc' ? 7 : 1; let bad = 0, n = 0, first = '';
+  const z = new Uint8Array(readFileSync(file(c.id))), A = decodeNet(new Uint8Array(gunzipSync(z))), B = openNet(z), out = [], every = c.id === 'nyc' ? 7 : 1; let bad = 0, n = 0, first = '';
   A.roads.forEach((a, k) => { if (k % every) return; n++; const r = B.roads[k], b = roadCopy(r, {}), ka = Object.keys(a).sort(); /* (New York: one road in seven) */
     const f = ka.join() !== Object.keys(b).sort().join() ? 'fields' : ka.find((q) => !same(a[q], b[q])) || (anyBridge(a) !== anyBridge(r) || anyTube(a) !== anyTube(r) ? 'any' : ''); if (f && !bad++) first = `road ${k}: ${f}`; });
   out.push({ name: `${c.id}: roads from the columns are the decoder's`, ok: !bad && A.roads.length === B.roads.length, why: bad ? `${bad} differ, ${first}` : `${n} roads` });

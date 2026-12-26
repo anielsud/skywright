@@ -26,6 +26,15 @@ def at_least(live, ver):  # live version >= ver, as numbers ('?' when unreadable
         return False
 
 
+def stamps_right():
+    """The stored files (roads, layout, setbacks, lanes, far city) carry the stamps the game asks for (src/stamps.js), and
+    today's code and data would give them the same: a file that parts from that is an error for the player at load."""
+    r = subprocess.run('node --import ./tools/test/node/setup.mjs tools/bake/stamps.mjs --check', shell=True, capture_output=True, text=True)
+    if r.returncode:
+        bad = [l for l in r.stdout.splitlines() if l.startswith('WRONG')]
+        sys.exit('✗ stored files that are not this code\'s, nothing released:\n' + ('\n'.join(bad) or r.stdout + r.stderr))
+
+
 def undo_release(branch, why):
     """A release commit was pushed but the merge failed: take it back off the branch (here and on GitHub), so a
     re-run doesn't add a second changelog entry for the same version, then stop."""
@@ -50,6 +59,7 @@ def main():
         sh('git rebase origin/main')
     if not sh('git rev-list origin/main..HEAD'):
         sys.exit(f'✗ {branch} has no changes beyond origin/main: nothing to release')
+    stamps_right()
     main_ver = re.search(r"VERSION = '(\d+)\.(\d+)\.(\d+)'", sh('git show origin/main:src/version.js')).groups()
     ver = f'{main_ver[0]}.{int(main_ver[1]) + 1}.0'
     v = open('src/version.js').read()
