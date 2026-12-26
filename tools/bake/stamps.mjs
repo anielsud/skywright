@@ -32,11 +32,11 @@ export function rekeyed(u8, key) {
   const now = new TextEncoder().encode(text.slice(0, at) + `"key":${JSON.stringify(key)}` + text.slice(at + 6 + was.length)), pad = (4 - ((now.length + 4) % 4)) % 4, out = new Uint8Array(4 + now.length + pad + u8.length - 4 - hl);
   new DataView(out.buffer).setUint32(0, now.length + pad, true); out.set(now, 4); out.fill(32, 4 + now.length, 4 + now.length + pad); out.set(u8.subarray(4 + hl), 4 + now.length + pad); return out;
 }
-// what the game was built for, as src/stamps.js has it now (read, not imported: a bake may have just written it)
-export const table = () => JSON.parse(readFileSync(TABLE, 'utf8').match(/\/\* stamps \*\/([^]*?)\/\* end \*\//)[1]);
+// what the game was built for, as src/stamps.js has it now (read, not imported: a bake may have just written it), each stamp as a file has it (the table has : for -, see there)
+export const table = () => JSON.parse(readFileSync(TABLE, 'utf8').match(/\/\* stamps \*\/([^]*?)\/\* end \*\//)[1], (k, v) => (typeof v === 'string' ? v.replaceAll(':', '-') : v));
 // it written from the files' own stamps; true: it changed
 export function writeTable() {
-  const T = {}; for (const id of PLACES) for (const [kind, K] of Object.entries(KINDS)) if (existsSync(at(id, K))) (T[id] ??= {})[kind] = K.its(at(id, K));
+  const T = {}; for (const id of PLACES) for (const [kind, K] of Object.entries(KINDS)) if (existsSync(at(id, K))) (T[id] ??= {})[kind] = K.its(at(id, K)).replaceAll('-', ':');
   const was = readFileSync(TABLE, 'utf8'), now = was.replace(/\/\* stamps \*\/[^]*?\/\* end \*\//, () => `/* stamps */ ${JSON.stringify(T, null, 2)} /* end */`); if (now !== was) writeFileSync(TABLE, now); return now !== was;
 }
 // the same, said: for the bakes, after a file is written
