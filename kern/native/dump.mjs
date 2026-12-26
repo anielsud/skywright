@@ -1,60 +1,52 @@
-// Real jobs of the stream workers' compiled code, as the browser's build is handed them and what it makes of each: linked_test.cpp's input, a file each and "list", their names.
-//   laid_*     pieces of every place's ground (kern/layout.cpp): the job, the memory it points into, every array made
-//   city       New York's tall groups and low tiles (kern/city.cpp): the calls made, what was put in before each, the answers
+// Real jobs of the stream workers' door (kern/jobs.cpp), as a browser's worker is handed them and what its build answers to each, byte for byte: linked_test.cpp's input, a file
+// each and "list", their names.
+//   jobs_laid   pieces of every place's ground, and the new ground's square files, each a job that stands on nothing
+//   jobs_nyc    New York's: its ground told, parts of it taken out and put back between the jobs that stand on it: roads, railways, what grows, buildings
+//     a file: job after job { its kind, bytes in, how many ext, how it ended, how many buffers, is it one of the city's; the ext's bytes, the buffers' }, then the job, the ext and the buffers, each at a multiple of 16
 //   packed_*   packed files (kern/inflate.cpp) and what's in them
 // node --import ./tools/test/node/setup.mjs kern/native/dump.mjs DIR (check.sh)
 const R=process.cwd()+'/',out=process.argv[2];
 const fs=await import('fs'),{gunzipSync}=await import('zlib');
-const src=fs.readFileSync(R+'kern/native/linked_test.cpp','utf8'),nums=(re)=>JSON.parse('['+src.match(re)[1]+']');
-const SIZE=nums(/SIZE\[80\] = \{([^}]*)\}/),CALLS=[...src.match(/#define CITY_CALLS\(X\) (.*)/)[1].matchAll(/X\((\w+)\)/g)].map((m)=>m[1]);
-const {chunksOf,jobOf}=await import(R+'tools/test/layoutkern.js');
-const {hiGrid}=await import(R+'tools/test/layoutcheck.js');
-const LK=await import(R+'src/layout/layoutK.js');
-const F=fs.readFileSync(R+'kern/chunk.h','utf8').match(/struct Job \{ double ([^;]*);/)[1].split(', '),ADDR='rk rn r0 rd rh su jx jg jp G eg PX PZ kinds E ks kf bis walls eW eE eS eN clR trig'.split(' ').map((n)=>F.indexOf(n));if(F.length!==72||ADDR.join()!==nums(/ADDR\[\] = \{([^}]*)\}/).join())throw Error('kern/chunk.h Job: its fields have changed (linked_test.cpp ADDR)');
+const J=await import(R+'src/jobsK.js'),LK=await import(R+'src/layout/layoutK.js'),{chunksOf,jobOf}=await import(R+'tools/test/layoutkern.js'),{hiGrid}=await import(R+'tools/test/layoutcheck.js');
 const list=[],write=(n,b)=>{fs.writeFileSync(out+'/'+n,b);list.push(n);},u32=(...v)=>new Uint8Array(new Uint32Array(v).buffer);
-let cur=null,city=null;
-function layoutRun(x){
-  const h=x.heap()>>>0,m=x.memory.buffer,job=new Uint8Array(m.slice(x.layoutJob()>>>0,(x.layoutJob()>>>0)+576)),JD=new Float64Array(job.buffer),top=Math.max(...ADDR.map((i)=>JD[i])),img=new Uint8Array(m.slice(h,Math.min(m.byteLength,top+(1<<20)))),was=new Uint32Array(m,x.layoutOut()>>>0,160);
-  for(const s of [7,11,12])if(was[s*2])new Uint8Array(m,was[s*2],was[s*2+1]*SIZE[s]).fill(0); // (linked_test.cpp laid)
-  const r=x.layoutRun(),M=x.memory.buffer,O=new Uint32Array(M,x.layoutOut()>>>0,160),P=[u32(h,img.length),job,img];
-  for(let s=0;s<80;s++){const c=O[s*2+1];P.push(u32(c),new Uint8Array(M.slice(O[s*2],O[s*2]+c*SIZE[s])));}
-  if(r&&cur)write(cur,Buffer.concat(P));return r;
-}
-// ---- the city's calls: each as numbers (linked_test.cpp city)
-const KEYS=new Function(fs.readFileSync(R+'src/cityKern.js','utf8').match(/^const BUFS[\s\S]*?(?=^const TYPES)/m)[0]+'return KEYS;')(),BYTES=[1,1,2,2,4,4,4,8];
-function cityCall(x,name,args){
-  const C=city,num=(...v)=>C.P.push(new Uint8Array(Float64Array.from(v).buffer)),bytes=(p,n)=>{C.P.push(new Uint8Array(x.memory.buffer.slice(p,p+n)),new Uint8Array((8-n%8)%8));};
-  for(const b of C.fresh){num(2,b.id,b.n);bytes(b.p,b.n);}C.fresh.length=0; // (what was put into the room given since the last call)
-  if(name==='cityOut'){
-    const at=x.cityOut()>>>0,n=x.cityOutN(),D=new Float64Array(x.memory.buffer,at,n),A=[];
-    for(let i=0;i<n;)switch(D[i++]){case 0:case 6:case 9:case 11:i++;break;case 2:case 3:case 4:case 5:break;case 7:i+=1+D[i];break;case 10:i+=1+KEYS[D[i]].length;break;case 12:A.push([i+1,D[i],D[i+2],D[i+1]]);i+=3;break;default:throw Error('not a value at '+(i-1));}
-    num(3,n,A.length);for(const [i,t,c,p] of A){num(i,t,c);bytes(p,c*BYTES[t]);}bytes(at,n*8);C.answers++;return at;
-  }
-  const f=CALLS.indexOf(name);if(f<0){if(!/^city(OutN|LyPts|LyN|WpPts|WpN|Missed|Work)$/.test(name))throw Error('linked_test.cpp CITY_CALLS: '+name);return x[name](...args);}
-  num(1,f,args.length,...args.flatMap((a)=>[C.at.get(a)?.id??-1,Number(a)]));const r=x[name](...args);
-  const n={cityKeep:1,cityJob:1,cityRoom:1,cityStreets:80}[name];if(n){const b={id:C.n++,p:r>>>0,n:args[0]*n};C.at.set(b.p,b);C.fresh.push(b);}return r;
-}
-const I=WebAssembly.Instance;WebAssembly.Instance=new Proxy(I,{construct(t,a){const i=new t(...a),x=i.exports;if(!x.layoutJob)return i;return {exports:new Proxy({},{get:(_,k)=>k==='layoutRun'?()=>layoutRun(x):city&&/^city/.test(k)?(...v)=>cityCall(x,k,v):x[k]})};}});
+let fd=0,jobs=0,made=0;const ends=[0,0,0,0],kinds=new Set(),open=(n)=>{fd=fs.openSync(out+'/'+n,'w');list.push(n);},shut=()=>{fs.closeSync(fd);fd=0;};
+const bytes=(a)=>(a?new Uint8Array(a.buffer||a,a.byteOffset||0,a.byteLength):new Uint8Array(0)),put=(a)=>{const pad=(16-(a.length%16))%16;fs.writeSync(fd,Buffer.from(a));if(pad)fs.writeSync(fd,Buffer.alloc(pad));};
+{const run=J.Runner.prototype.run;J.Runner.prototype.run=function(kind,b,ext=[]){
+  const i=b.slice(),x=ext.map((e)=>bytes(e).slice()),r=run.call(this,kind,b,ext);if(!fd)return r;const B=r.bufs.map(bytes);
+  put(new Uint8Array(Int32Array.of(kind,i.length,x.length,r.end,B.length,kind>=J.CITY?1:0,0,0,...x.map((e)=>e.length),...B.map((e)=>e.length)).buffer));put(i);x.forEach(put);B.forEach(put);jobs++;ends[r.end]++;kinds.add(kind);if(r.end===J.DONE&&kind!==J.GROUND)made++;return r;};}
 
-for(const place of ['nyc','lauterbrunnen','canyon','islands']){const {dir,ix,list:L}=chunksOf(place,6),H=hiGrid(place);for(const level of ['fine','coarse'])for(const e of L){if(level==='fine'&&e.file&&!e.pm)continue;cur=`laid_${place}_${e.ix}_${e.iz}_${level}`;LK.layoutK(jobOf(place,dir,ix,e,level,H));}}cur=null;
+open('jobs_laid');
+for(const place of ['nyc','lauterbrunnen','canyon','islands']){const {dir,ix,list:L}=chunksOf(place,6),H=hiGrid(place);for(const level of ['fine','coarse'])for(const e of L){if(level==='fine'&&e.file&&!e.pm)continue;LK.layoutK(jobOf(place,dir,ix,e,level,H));}}
+const SQ=R+'assets/real/nyc/squares/',index=JSON.parse(fs.readFileSync(R+'assets/real/nyc/squares.json','utf8')),names=index.names?.length||0,file=(d,a,c)=>new Uint8Array(fs.readFileSync(`${SQ}${d}/${a}_${c}.gz`));
+for(const [far,d] of ['n','f','t','p'].entries()){const L=index[d];for(let k=0;k<L.length;k+=2*Math.ceil(L.length/12)){const z=file(d,L[k],L[k+1]);J.inPlace('square')({z,a:L[k],c:L[k+1],far,sea:!index.water,names});}}
+J.inPlace('square')({z:new Uint8Array(40),a:0,c:0,far:0,sea:0,names});shut(); // (and one that is no file)
 
-// ---- some of the tallest groups and the fullest low tiles, on made-up ground (tools/test/citykern.js), the setbacks the baked ones
-const {CityKern,tapeFlat}=await import(R+'src/cityKern.js'),{openSetbacks,tapeOf}=await import(R+'src/setbackTapes.js'),{facadeTable}=await import(R+'src/facades.js');
-{ const D='assets/real/nyc/',z=gunzipSync(fs.readFileSync(R+D+'city.bin.gz')),hl=z.readUInt32LE(4),hdr=JSON.parse(z.subarray(8,8+hl).toString()),W=z.buffer.slice(z.byteOffset+8+hl,z.byteOffset+z.length),U=new Uint16Array(W),S=new Int16Array(W),T=hdr.tile;
-  const ov=openSetbacks(new Uint8Array(gunzipSync(fs.readFileSync(R+D+'setbacks.bin.gz')))),by=new Map(),dens=new Map(),bump=(m,k)=>m.set(k,(m.get(k)||0)+1),key=(t)=>t[0]+','+t[1];
-  const ends=[...hdr.tiles].sort((a,b)=>a[2]-b[2]),end=new Map(ends.map((t,i)=>[key(t),i+1<ends.length?ends[i+1][2]:U.length])),low=[]; let ord=0;
-  hdr.tiles.forEach((t,ti)=>{const cx=hdr.x0+(t[0]+0.5)*T,cz=hdr.z0+(t[1]+0.5)*T,g=Math.floor(t[0]/2)+','+Math.floor(t[1]/2);let o=t[2];
-    for(let r=0;r<t[3];r++){const w0=U[o];if(!by.has(g))by.set(g,[]);by.get(g).push({o,ti,ord:ord+r,top:S[o+2]/4});bump(dens,Math.floor((cx+S[o+10]/hdr.q)/100)+','+Math.floor((cz+S[o+11]/hdr.q)/100));o+=10+(w0&4095)*2;for(let h=w0>>12;h>0;h--)o+=1+U[o]*2;}
-    ord+=t[3];low.push({t,lowOff:o});});
-  city={P:[],at:new Map(),fresh:[],n:0,answers:0};const K=new CityKern(),WY=(x,y)=>4+3*Math.sin(x/97)+2*Math.cos(y/61),LY=(x,y)=>((Math.floor(x/300)+Math.floor(y/300))%5===0?NaN:WY(x,y)+0.2),have=new Set();
-  K.init({hdr,qn:'high',dens:[...dens],cut:true,farWalls:true});K.programs(facadeTable());K.place(null,true);
-  const need=(i0,i1,j0,j1)=>K.records(hdr.tiles.filter((t)=>t[0]>=i0&&t[0]<=i1&&t[1]>=j0&&t[1]<=j1&&!have.has(key(t))&&have.add(key(t))).map((t)=>({key:key(t),data:U.slice(t[2],end.get(key(t)))})));
-  const build=(why)=>{if(why)throw Error('city: '+why);const {ly,wp}=K.points(),on=(P,f)=>Float64Array.from({length:P.length/2},(_,q)=>f(P[q*2],P[q*2+1])),r=K.build(on(ly,LY),on(wp,WY));if(typeof r==='number')throw Error('city: '+r);};
-  K.streets(null);const groups=[...by].sort((a,b)=>b[1].length-a[1].length);
-  for(let g=0;g<groups.length&&g<60;g+=20){const [k,L]=groups[g],[i,j]=k.split(',').map(Number),F=[],recs=new Float64Array(L.length*5);L.sort((a,b)=>b.top-a.top);L.forEach((r,n)=>{const t=tapeOf(ov,r.ord);let at=-1;if(t){at=F.length;tapeFlat(t,F);}recs.set([r.o,r.ti,r.ord,at,r.top],n*5);});
-    need(i*2-1,i*2+2,j*2-1,j*2+2);build(K.footTall({recs,tapes:Float64Array.from(F),cx:hdr.x0+(i+0.5)*2*T,cz:hdr.z0+(j+0.5)*2*T}));}
-  K.streets(Float64Array.from(ov.kept.flat()),ov.S);low.sort((a,b)=>b.t[4]-a.t[4]);for(let q=0;q<low.length&&q<120;q+=24){const {t,lowOff}=low[q],x=hdr.x0+(t[0]+0.5)*T,y=hdr.z0+(t[1]+0.5)*T;need(t[0]-1,t[0]+1,t[1]-1,t[1]+1);build(K.footLow({i:t[0],j:t[1],lowOff}));}
-  K.E.cityForget();write('city',Buffer.concat(city.P));console.log(`${city.answers} city jobs, ${list.length-1} ground pieces written down`);city=null; }
+// ---- New York, on one worker's module
+const {groupsOf,pair}=await import(R+'tools/test/citykern.js'),{worldAt}=await import(R+'tools/test/node/world.mjs'),{reliefList,reliefFlat}=await import(R+'src/cityKern.js'),{FAR_NP}=await import(R+'src/cityBuild.js');
+const {C,js}=await groupsOf(),{world:w}=await worldAt('nyc'),run=new J.Runner(),told=(o)=>{const r=run.run(J.GROUND,o.b,o.ext);if(r.end)throw Error(r.why);};open('jobs_nyc');
+const U=w.roadGroup.userData,net=w.net,road=J.inPlace('road',run),flora=J.inPlace('flora',run),struct=(k)=>net.roads[k].bridge?.some(Boolean)||net.roads[k].tube?.some(Boolean);
+const S=400,busy=[...U.tiles].sort((a,b)=>b.roads.length-a.roads.length),T0=busy[60],near=[];for(let k=0;k<index.n.length;k+=2)near.push([Math.hypot((index.n[k]+.5)*S-T0.x,(index.n[k+1]+.5)*S-T0.z),index.n[k],index.n[k+1]]);near.sort((p,q)=>p[0]-q[0]);
+const opened=near.slice(0,9).map(([,a,c])=>{const b=J.openSquare(file('n',a,c),a,c,0,!index.water);return {a,c,b:b.slice(0,new Uint32Array(b.buffer,b.byteOffset,3)[2])};}),a0=Math.min(...opened.map((q)=>q.a)),c0=Math.min(...opened.map((q)=>q.c)),na=Math.max(...opened.map((q)=>q.a))-a0+1,nc=Math.max(...opened.map((q)=>q.c))-c0+1,is=new Uint8Array(na*nc);for(const q of opened)is[(q.c-c0)*na+q.a-a0]=1;
+const LY=w.layout,laid=[];if(LY)for(const t of [T0,busy[61]])for(const [dx,dz] of [[0,0],[1,0],[0,1],[-1,0],[0,-1]]){const c=LY.chunkAt(Math.floor(t.x/LY.size)+dx,Math.floor(t.z/LY.size)+dz);if(c?.phys&&!laid.includes(c))laid.push(c);}
+const chunks=laid.map((c)=>LY.physData(c)),oneTile=(i,j)=>{const n=17,H=new Float32Array(n*n);for(let k=0;k<n*n;k++)H[k]=20+Math.sin(k*.7)*6;const Z=2000;return {i,j,x0:i*Z,z0:j*Z,st:Z/16,segs:16,n,H};},half=w.ground.half,ti=Math.floor(half/2000)+1;
+const tile=(t)=>{const r=road({type:'tile',id:1,B:U.packed(t.roads.slice(0,90),t.roads.slice(0,90).filter(struct))})[0];if(r.err)throw Error(r.err);return r;};
+const F=w.flora,THREE=await import('three');F.plan(new THREE.Vector3(T0.x,200,T0.z));const cell=(c,dense)=>({k:c.k,ci:c.ci,cj:c.cj,d:c.d,dense,only:!!c.only,extra:F.extra.get(c.key)||null,exFar:F.exFar.get(c.key)??null}),cells=[...F.cells.values()].filter((c)=>F.fwFits(c)).sort((a,b)=>a.d-b.d||(a.key<b.key?-1:1)).slice(0,24);
+const grow=()=>{flora(F.fwInit());for(const dense of [true,false])for(let q=0;q<24;q+=8)flora({type:'cells',id:1,cells:cells.slice(q,q+8).map((c)=>cell(c,dense))});const G=F.cover,ci=Math.floor(T0.x/16),cj=Math.floor(T0.z/16);if(G?.genIn)flora({type:'tufts',id:1,cells:[0,1,2,3,4,5].map((a)=>({k:0,ci:ci+a*3,cj:cj-a,cc:G.genIn(ci+a*3,cj-a).cc}))});};
+grow();tile(T0); // (before there is a ground: what grows can't, the roads ask for every height)
+if(!cells.length)throw Error('nothing grows there');
+const all=J.groundIn(w.ground,chunks,2000,[oneTile(ti,0)],{index:{a0,c0,na,nc,is},blocks:opened.slice(0,6).map((q)=>q.b)});all.forEach(told);
+grow();tile(T0);tile(busy[61]);{const RL=w.real?.osm?.rails||[],L=RL.filter((e)=>!e[4]&&e[2].length>=4),P=Float64Array.from(L.flatMap((e)=>Array.from(e[2]))),I=Int32Array.from(L.flatMap((e)=>[e[2].length/2,e[1]?1:0]));for(let i=-1;i<2;i++)road({type:'rail',id:1,A:[Float64Array.of(i,-1,2000),I,P]});}
+// the ground changes under them, and back
+for(const c of laid.slice(0,3)){told(J.chunkOut(c.ix??c.L.ix,c.iz??c.L.iz));}told(J.squareOut(opened[0].a,opened[0].c,0));tile(T0);for(const q of opened.slice(6))told(J.squareIn(q.b));for(const c of chunks.slice(0,2))told(J.chunkIn(c));told(J.tileIn(oneTile(ti,1)));told(J.tileOut(ti,0));tile(T0);grow();told(J.squareIn(opened[0].b));
+// buildings: with the ground, then none
+const P=pair(C,'high',[()=>()=>[{cells:[]}],()=>J.inPlace('city',run)]),far=[],rel=[],tiles=[...C.tiles.values()].filter((t)=>t.nLow>0).sort((a,b)=>b.nLow-a.nLow);await C.lines.prime(tiles.filter((_,i)=>i%24===0&&i<120));
+const tall=(i)=>{const b=P.tall(js[i])[1];if(b.pk?.n)far.push(b);if(b.rd?.length)rel.push([b.M.cx,b.M.cz,b.rd]);},low=(i)=>{const r=P.low(tiles[i]);for(const c of r?.[1].cells||[])if(c.rd?.length&&rel.length<4)rel.push([c.cx,c.cz,c.rd]);};
+tall(0);tall(20);for(let i=0;i<72;i+=24)low(i);
+for(const [gid,r] of far.entries()){const pk=r.pk,per=new Map();for(let q=0;q<pk.n;q++){const ci=pk.prm[q*FAR_NP+1];if(!per.has(ci))per.set(ci,[]);per.get(ci).push(q);}let off=0;const L=[...per].map(([ci,recs])=>{const o={ci,recs,gid,cx:r.M.cx,cz:r.M.cz,off,size:recs.length*12};off+=o.size;return o;});for(const [k,part] of [L.slice(0,2),L.slice(2,9)].entries())if(part.length)P.H[1]({type:'far',id:1,fac:[],groups:[{gid,data:k?null:{prm:pk.prm,rings:pk.rings,pts:pk.pts,str:pk.str,edges:pk.edges,n:pk.n,I:r.A.I},base:r.M.n,drop:k===1}],jobs:part});}
+for(const [x,z,F_] of rel)for(let lv=1;lv<3;lv++){const L=reliefList(F_);P.H[1]({type:'rel',id:1,jobs:[{x,z,fe:true,signs:lv<2,max:2,rd:reliefFlat(L),lvs:Uint8Array.from(L,(_,i)=>1+((i+lv)%2))}]});}
+told(J.forget());shut();
+for(const k of [J.CHUNK,J.SQUARE,J.TILE,J.RAIL,J.WOODS,J.CELLS,J.TUFTS,J.CITY,J.LOW,J.TALL,J.FAR,J.RELIEF,J.GROUND])if(!kinds.has(k))throw Error('no job of kind '+k);if(!ends[J.ASKS]||!ends[J.CANT]||!ends[J.BAD])throw Error('a way to end that none did: '+ends);
+console.log(`${jobs} jobs written down, ${made} made, ${ends[1]} asked for heights, ${ends[2]} not possible, ${ends[3]} refused`);
 
 for(const place of ['canyon','islands','lauterbrunnen']){const z=fs.readFileSync(R+`assets/real/${place}/net.bin.gz`),b=gunzipSync(z);write('packed_'+place,Buffer.concat([u32(z.length,b.length),z,b]));}
-fs.writeFileSync(out+'/list',list.join('\n')+'\n');
+fs.writeFileSync(out+'/list',list.join('\n')+'\n');process.exit(0);

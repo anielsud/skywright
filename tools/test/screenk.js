@@ -7,7 +7,7 @@ import { collimatedHud as hudWas } from './ref/fxlayers/liveHudWas.js';
 import { Glass } from '../../src/liveGlass.js';
 import { HudGlass } from '../../src/liveHud.js';
 import { REST } from '../../src/liveDisplays.js';
-import { update, write } from './ref/shown.js';
+import { update, write, taken } from './ref/shown.js';
 import { noWorld } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 export const nodeSuite = { files: ['kern/ink.h', 'kern/screens.h', 'kern/letters.h', 'kern/cockpit.h', 'kern/game.cpp', 'src/liveGlass.js', 'src/liveHud.js', 'src/liveDisplays.js', 'src/maptiles.js', 'tools/test/ref/living/liveScreens.js', 'tools/test/screenk.js'], headless: true };
@@ -66,12 +66,12 @@ export function runCase(c) {
 // the head-up display's numbers: each written as it was, when it was; the picture's parts said to be new are those that changed
 function numbers(E, ok, R) {
   const make = document.createElement; const T = []; document.createElement = (k) => { const c = make.call(document, k); if (k === 'canvas') { const t = teller(); T.push(t); t.c.getImageData = (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }); c.getContext = () => t.c; } return c; }; const lp = { hook(f) { this.f = f; } }; hudWas(lp, new THREE.Group(), new THREE.PlaneGeometry()); document.createElement = make; const was = T.find((t) => t.L.some((o) => o.what === 2));
-  const H = new HudGlass(new THREE.PlaneGeometry(), []), N = H.numbers, all = () => new Uint8Array(E.memory.buffer, E.figuresPicture(N.p) >>> 0, 512 * 512).slice(); N.news.length = 0; const p = E.inkTold(1) >>> 0; let bad = '', part = '', quiet = 0, S = flight(R), before = all(); lp.f(S, 1); write(H, S); was.L.length = 0; N.news.length = 0; before = all();
+  const H = new HudGlass(new THREE.PlaneGeometry(), []), N = H.numbers, all = () => new Uint8Array(E.memory.buffer, E.figuresPicture(N.p) >>> 0, 512 * 512).slice(); taken(N); const p = E.inkTold(1) >>> 0; let bad = '', part = '', quiet = 0, S = flight(R), before = all(); lp.f(S, 1); write(H, S); was.L.length = 0; taken(N); before = all();
   for (let i = 0; i < 300; i++) {
     if (i % 5) S = { ...S, ...(i % 5 === 1 ? { kt: S.kt + 3 } : i % 5 === 2 ? { alt: S.alt + 0.01 } : i % 5 === 3 ? { vs: -S.vs, g: 8.2 } : {}) }; else S = flight(R); S.g ||= 0.1; E.inkTold(1); lp.f(S, 1); write(H, S); const black = (o) => o.what === 0 || o.what === 3, L = was.L.splice(0), e = match(L.filter((o) => !black(o)), heard(E, p).filter((o) => !black(o))); if (e) bad ||= `${i}: ${e}`; if (!L.length) quiet++;
-    const now = all(), K = N.news.splice(0); for (let k = 0; k < now.length; k++) if (now[k] !== before[k] && !K.some(([x, y, w, h]) => (k & 511) >= x && (k & 511) < x + w && k >> 9 >= y && k >> 9 < y + h)) part ||= `${i}: ${k & 511}, ${k >> 9} changed, not said`; if (!L.length && K.length) part ||= `${i}: said, though nothing changed`; before = now;
+    const now = all(), K = taken(N); for (let k = 0; k < now.length; k++) if (now[k] !== before[k] && !K.some(([x, y, w, h]) => (k & 511) >= x && (k & 511) < x + w && k >> 9 >= y && k >> 9 < y + h)) part ||= `${i}: ${k & 511}, ${k >> 9} changed, not said`; if (!L.length && K.length) part ||= `${i}: said, though nothing changed`; before = now;
   }
-  E.inkTold(0); ok('each number written as it was, when it was', !bad && quiet > 40, bad || quiet); ok('what changed of it said, and no more', !part, part); E.areset(); const q = new Uint8Array(E.memory.buffer, E.figuresPart(N.p, 100, 200, 7, 5) >>> 0, 35); ok('a part of it, side by side', [...q].every((v, i) => v === before[(200 + Math.floor(i / 7)) * 512 + 100 + (i % 7)]));
+  E.inkTold(0); ok('each number written as it was, when it was', !bad && quiet > 40, bad || quiet); ok('what changed of it said, and no more', !part, part);
 }
 // each at its own pace, only when what it shows changed; the rows said to be new; a module that has no such screen
 function pace(ok) {

@@ -21,7 +21,7 @@ struct Picture {
     double k = clampd((1.8 - hi(ab(x), ab(y))) / 0.8, 0, 1); k = k * k * (3 - 2 * k); out.shafts = in.full != 0 && front && X.s.sunDir.y > -0.03 ? day * k : 0;
     const double golden = hi(0, 1 - ab(X.s.sunElev - 0.08) / 0.3); const bool night = X.s.night != 0; out.bloom = night ? 0.65 : 0.5; out.threshold = night ? 2.5 : 4; out.warmth = golden * 1.5 - X.s.dark * 0.5; out.saturation = (0.97 + golden * 0.12 - X.s.dark * 0.25) * (1 - 0.7 * smooth(0, 0.7, in.grey)); // (near-neutral)
     /* the near plane sets how finely depth is told apart (at 0.2 m, steps of ~250 m 30 km out: the far sea and ground would flicker): as far out as the nearest thing allows, the vehicle or what stands on the ground (60 m) */
-    const V3 p = in.at; const double room = in.whole != 0 ? lo(len(p - in.ac) - in.radius * 1.3, p.y - hi(gridAt(p.x, p.z), W.water) - 60) : 0;
+    const V3 p = in.at; const double room = in.whole != 0 ? lo(len(p - in.ac) - in.radius * 1.3, p.y - hi(gridAt(p.x, p.z), WLD.water) - 60) : 0;
     out.near_ = in.seat > 0 ? in.seat : clampd(room * 0.5, 0.2, X.s.rainOn != 0 || X.s.snowOn != 0 ? 0.5 : 20); out.far_ = hi(hi(60000, in.reach), p.y > 5000 ? hyp2(in.reach, p.y) * 1.1 : 0); // (the rain falls right before the lens; up high, still to the world's edge)
   }
 };

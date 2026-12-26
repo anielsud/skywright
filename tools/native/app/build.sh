@@ -6,7 +6,7 @@ D=$(cd "$(dirname "$0")" && pwd); cd "$D/../../.."; T=$(mktemp -d); trap 'rm -rf
 get() { local f="$J/$2-$3.jar"; [ -f "$f" ] || { curl -fsSL "https://dl.google.com/dl/android/maven2/androidx/$1/$2/$3/$2-$3.aar" -o "$T/$2.aar"; [ "$(shasum -a 256 "$T/$2.aar" | cut -c1-64)" = "$4" ] || { echo "$2: not the file expected" >&2; exit 1; }; unzip -p "$T/$2.aar" classes.jar > "$f"; }; }
 get webkit webkit 1.19.0-alpha04 87add0f411891de39fe4613ebda6c7768aded9310a593452eb1ea9480fd8f40d
 get core core 1.1.0 76c7cfbe596fe3c09a6983bf1c89e889299c08ac9a3b52ce5182a088d056647e
-cp -R "$D/page" "$T/assets/page"; cp src/link.js src/linkApp.js tools/test/borderScript.js "$T/assets/page/"; M=(sky_lut sky_low sky_low_space sky_low_melt cloud_low); mkdir -p "$T/assets/materials" "$T/inc"; for m in "${M[@]}"; do cp "assets/gfx/materials/$m.filamat" "$T/assets/materials/"; done
+cp -R "$D/page" "$T/assets/page"; cp src/link.js src/linkApp.js tools/test/borderScript.js "$T/assets/page/"; mkdir -p "$T/assets/materials"; cp assets/gfx/materials/*.filamat "$T/assets/materials/"
+for f in $(grep '^static const Pic PICT' -A 3 kern/stage.h | grep -o '"[^"]*"' | tr -d '"'); do mkdir -p "$T/assets/$(dirname "$f")"; cp "assets/$f" "$T/assets/$f"; done # (the pictures the layers may ask for)
 cat "$T"/assets/materials/* | shasum -a 256 | cut -c1-16 > "$T/assets/materials.txt" # (others: the kept shaders are begun again)
-node "$D/names.mjs" "${M[@]}" > "$T/inc/names.h"
-KERN=1 INCS="-I$T/inc" JARS="$J/webkit-1.19.0-alpha04.jar $J/core-1.1.0.jar" bash "$D/../apk.sh" "$D" frame "$1" "$T/assets" "$D/frame.cpp" "$D/sky.cpp"
+KERN=1 JARS="$J/webkit-1.19.0-alpha04.jar $J/core-1.1.0.jar" bash "$D/../apk.sh" "$D" frame "$1" "$T/assets" "$D/frame.cpp" "$D/sky.cpp"

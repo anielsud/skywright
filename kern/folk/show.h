@@ -7,7 +7,7 @@
 #include "pen.h"
 #include "folk/folk.h"
 namespace fig {
-using game::Kit; using game::PEN; namespace low = ::par::crew_low;
+using game::Kit; namespace low = ::par::crew_low;
 struct Here { double folk, on, all, m[16]; }; // (one of those about: who, whether they're shown, whole whatever their size; where)
 struct View { double eye[3], px, most, sun[4]; }; // (px: how many pixels a metre is, a metre off; most: how many a level's error may be; sun: towards it, and how much a cabin's own light counts)
 struct Body { u32 id, shape, poses, mesh, skin, d[NGROUP]; i32 lv, blind, seen; float m[16]; };

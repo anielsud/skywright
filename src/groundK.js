@@ -1,18 +1,28 @@
 // The ground (ground.js Ground) in compiled code (kern/ground.cpp): many heights a call, bit for bit Ground's own. It keeps
 // its own copy of the grids and the road index (7 MB at Low in New York), put in once, and of the baked layout's chunks
 // that were asked about lately (CHUNKS of them), put in when a call's points are over them.
-import { hold, letGo } from './buildK.js';
+import { buildOnce } from './buildK.js';
 import { putIn, outOf } from './kernMod.js';
 
 const CHUNKS = 48; // (chunks held: ~0.5-1 MB each)
 export const GRID = 0, TODAY = 1, MESH = 2, COARSE = 3; // (Ground.sampleGrid, sampleToday, meshH, sampleCoarse)
 const akey = (i, j) => (i + 32768) * 65536 + (j + 32768);
 
+// a RoadSurface's numbers and its junction boxes as kern/ground.cpp roadsSet has them (once a surface: jobsK.js groundIn asks for every worker)
+const ROADS = new WeakMap();
+export function roadArrays(R) {
+  const was = ROADS.get(R); if (was) return was;
+  const jd = [], jn = [], jo = [], jt = [], ck = [], cl = [];
+  for (const B of R.jb || []) { jd.push(...B.bb, B.y ?? 0); jn.push(B.flat ? 1 : 0, B.box.length / 2, B.tris.length, B.hy.length); for (const a of [B.box, B.ey, B.vtx, B.hy]) for (let i = 0; i < a.length; i++) jd.push(a[i]); for (let i = 0; i < B.box.length / 2; i++) jo.push(B.open[i] ? 1 : 0); for (let i = 0; i < B.tris.length; i++) jt.push(B.tris[i]); }
+  for (const [c, L] of R.jcell) for (const b of L) { ck.push(c); cl.push(b); } // (a cell's boxes together, in order)
+  const o = { d: [R.half, R.S, R.cell, R.B], n: [R.nC, (R.jb || []).length, ck.length], jd: Float64Array.from(jd), jn: Int32Array.from(jn), jo: Uint8Array.from(jo), jt: Int32Array.from(jt), ck: Int32Array.from(ck), cl: Int32Array.from(cl) }; ROADS.set(R, o); return o;
+}
+
 export class GroundK {
   // G: a Ground; null from of(): no compiled code here
   static of(G) {
     const k = G.kern; /* (the page's: worldK.js's, with the rest of the world in) */ if (k && k.Hh === G.Hh && k.rs === G.rs && k.cityD === G.cityD && k.H === G.H) return k;
-    k?.free?.(); const E = hold('ground', G); return (G.kern = E ? new GroundK(G, E) : null);
+    k?.free?.(); const E = buildOnce(); return (G.kern = E ? new GroundK(G, E) : null);
   }
   constructor(G, E) {
     this.G = G; this.E = E; this.H = G.H; this.Hh = G.Hh; this.rs = G.rs; this.cityD = G.cityD; this.slots = []; this.at = new Map(); this.use = 0;
@@ -20,14 +30,11 @@ export class GroundK {
     const g = [G.H, G.Hh, D?.L, D?.t].map(p); E.areset();
     E.groundSet(putIn(E, F(G.half, G.step, G.hStep || 1, G.lsize || 1, D?.st || 1), E.aalloc), putIn(E, I(G.N, G.hR || 0, D?.R || 0), E.aalloc), ...g);
     const R = G.rs; if (!R) return;
-    const jd = [], jn = [], jo = [], jt = [], ck = [], cl = [];
-    for (const B of R.jb || []) { jd.push(...B.bb, B.y ?? 0); jn.push(B.flat ? 1 : 0, B.box.length / 2, B.tris.length, B.hy.length); for (const a of [B.box, B.ey, B.vtx, B.hy]) for (let i = 0; i < a.length; i++) jd.push(a[i]); for (let i = 0; i < B.box.length / 2; i++) jo.push(B.open[i] ? 1 : 0); for (let i = 0; i < B.tris.length; i++) jt.push(B.tris[i]); }
-    for (const [c, L] of R.jcell) for (const b of L) { ck.push(c); cl.push(b); } // (a cell's boxes together, in order)
-    const a = [R.seg, R.start, R.ids, R.cs, R.sf, Float64Array.from(jd)].map(p), o = p(Uint8Array.from(jo)), t = p(Int32Array.from(jt)), l = p(Int32Array.from(cl));
-    E.roadsSet(putIn(E, F(R.half, R.S, R.cell, R.B), E.aalloc), putIn(E, I(R.nC, (R.jb || []).length, ck.length), E.aalloc), ...a, putIn(E, Int32Array.from(jn), E.aalloc), o, t, putIn(E, Int32Array.from(ck), E.aalloc), l);
+    const A = roadArrays(R), [seg, start, ids, cs, sf, jd, jo, jt, cl] = [R.seg, R.start, R.ids, R.cs, R.sf, A.jd, A.jo, A.jt, A.cl].map(p);
+    E.roadsSet(putIn(E, F(...A.d), E.aalloc), putIn(E, I(...A.n), E.aalloc), seg, start, ids, cs, sf, jd, putIn(E, A.jn, E.aalloc), jo, jt, putIn(E, A.ck, E.aalloc), cl);
   }
-  // its World gone, or its grids changed: its copy of them let go of (a module of its own goes by itself)
-  free() { const { E, G } = this; if (G?.kern === this) G.kern = null; this.at.clear(); this.slots = this.slots.filter(Boolean); if (!letGo('ground', G)) return; for (const s of this.slots) for (const p of s.P) E.hfree(p); E.groundDrop(); for (const p of this.P) E.hfree(p); this.slots = []; this.P = []; }
+  // its World gone, or its grids changed: its copy of them (its module) let go of
+  free() { if (this.G?.kern === this) this.G.kern = null; this.at.clear(); this.slots = []; this.P = []; }
   // a call's start: the layout's chunks dropped or changed since taken out
   begin() { this.use++; for (const [k, s] of this.at) if (this.G.chunks.get(k) !== s.c) this.out(k, s); }
   // those over a box put in

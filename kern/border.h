@@ -115,8 +115,9 @@ struct Border {
 #include "border/readouts.h"
 #include "border/online.h"
 #include "border/log.h"
+#include "border/hangar.h"
 #include "border/try.h"
-#define SECTIONS(X) X(Run) X(Input) X(Sound) X(Readouts) X(Online) X(Log) X(Try)
+#define SECTIONS(X) X(Run) X(Input) X(Sound) X(Readouts) X(Online) X(Log) X(Hangar) X(Try)
 
 void Border::hear() {
   for (u32 to = in_.to(); in_.a != to;) {

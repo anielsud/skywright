@@ -148,7 +148,7 @@ class Job:
 
     def line(self, ok, name, secs, frames=None, stepped=None, detail=''):
         extra = '' if frames is None else f' {frames:4d} fr {stepped:6.1f} s game'
-        print(f'{"PASS" if ok else "FAIL"}  {name:<46} {secs:6.1f} s{extra}  {detail if ok else ""}'.rstrip(), flush=True)
+        print(f'{"PASS" if ok else "FAIL"}  {name:<46} {secs:6.1f} s{extra}  {detail}'.rstrip(), flush=True)
 
     async def fail_shot(self, name):
         try:
@@ -271,7 +271,7 @@ class Job:
                 const g = F.world.heightAt(ac.x.x, ac.x.z); ac.x.y = g + 12; ac.v.set(0, -45, -30); ac.syncVisual?.();
                 const t0 = F.t; while (F.t - t0 < 1.5) await raf();
                 const veh = () => S.gfx.core.loop.layers.live.get('F.ac.root')?.ctx.veh?.now; /* (a loaded machine draws few frames in 1.5 s) */
-                const lying = () => [...new Set((F.debris || []).map((d) => d.built))].reduce((n, B) => {{ const T = B?.off.size && veh()?.built === B && veh().uploads ? B.craft.table() : null; return n + (T ? B.rows.filter((k, r) => B.off.has(k) && (T[r * 16 + 15] || T[(r + B.rows.length) * 16 + 15])).length : 0); }}, 0); /* (their pieces with a place in the table the layer sent) */
+                const lying = () => [F.ac.vessel].reduce((n, S) => {{ const B = S?.built, T = B && S.nOff && veh()?.built === B && veh().counts.uploads ? new Float32Array(S.E.memory.buffer, S.E.vsAt(S.p, 5) >>> 0, S.floats) : null; return n + (T ? B.rows.filter((k, r) => S.off(k) && (T[r * 16 + 15] || T[(r + B.rows.length) * 16 + 15])).length : 0); }}, 0); /* (their pieces with a place in the table the layer sent) */
                 for (let i = 0; i < 300 && F.debris?.length && !lying(); i++) await raf();
                 const c = S.gfx.core, L = c.loop.layers, rep = L.report(), sm = F.effects.smoke.look(), fi = F.effects.fire.look();
                 const dm = await import('/src/gfx/layers/destruct.js'), ds = dm.destructStats(L);

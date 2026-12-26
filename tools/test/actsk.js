@@ -14,6 +14,7 @@ export async function runCase(c, ctx) {
   let n = 0, bad = 0, first = '', folded = 0, refused = 0, hurt = 0;
   for (const d of [...ctx.presets, ...randomBuilds(60, 47)]) {
     const [a, b] = [0, 1].map(() => new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot));
+    for (const ac of [a, b]) Object.defineProperty(ac, 'dented', { value: false, writable: true }); // (its vessel's to say, kern/vessel.h: said here)
     const is = (x, y, what) => { n++; if (JSON.stringify(x) !== JSON.stringify(y)) { bad++; first ||= `${d.name} ${what}: ${JSON.stringify(x)}, before ${JSON.stringify(y)}`; } };
     for (let i = 0; i < 200; i++) {
       const what = (R() * 8) | 0, ground = R() < 0.4;

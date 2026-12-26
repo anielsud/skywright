@@ -2,6 +2,7 @@
 #define IN_GAME
 #define SHARED_HEAP
 #define LENT_MEMORY
+#define MANY_HEAPS
 #include "ground.cpp"
 #include "world.h"
 #include "closeup.h"
@@ -13,6 +14,7 @@
 #include "craft.h"
 #include "people.h"
 #include "stream.h"
+#include "queue.h"
 #include "streets.h"
 #include "farland.h"
 #include "horizon.h"
@@ -75,22 +77,24 @@ namespace thinning {
 #include "round.h"
 #include "picture.h"
 #include "hangar.h"
+#include "yard.h"
+#include "thumb.h"
 #include "peers.h"
 #include "border.h"
 #include "readouts.h"
 #include "sound.h"
 namespace game {
-EX(answer) double* answer() { return O; }
-static void say(const At& a) { O[0] = a.h; O[1] = a.n.x; O[2] = a.n.y; O[3] = a.n.z; O[4] = a.type; O[5] = a.built; O[6] = a.d; }
-static void say(const Hit& h) { O[0] = h.t; O[1] = h.n.x; O[2] = h.n.y; O[3] = h.n.z; O[4] = h.type; }
+EX(answer) double* answer() { return FL.O; }
+static void say(const At& a) { FL.O[0] = a.h; FL.O[1] = a.n.x; FL.O[2] = a.n.y; FL.O[3] = a.n.z; FL.O[4] = a.type; FL.O[5] = a.built; FL.O[6] = a.d; }
+static void say(const Hit& h) { FL.O[0] = h.t; FL.O[1] = h.n.x; FL.O[2] = h.n.y; FL.O[3] = h.n.z; FL.O[4] = h.type; }
 // d: water, runway height, snowline; the cover's x0, z0, size. n: desert, cover's points a side
-EX(worldSet) void worldSet(const double* d, const i32* n, const u8* cover) { W.water = d[0]; W.rwyH = d[1]; W.snow = d[2]; W.cx = d[3]; W.cz = d[4]; W.csize = d[5]; W.desert = n[0]; W.cn = n[1]; W.cover = cover; }
-EX(padSet) void padSet(const double* d, int on) { Pad& P = W.pad; P.on = on; if (on) memcpy(&P.x, d, 17 * 8); }
-EX(shapeAdd) void shapeAdd(const double* R, int n, double cell) { if (W.nsh < 512) W.sh[W.nsh++] = shapeOf(R, n, cell); }
+EX(worldSet) void worldSet(const double* d, const i32* n, const u8* cover) { WLD.water = d[0]; WLD.rwyH = d[1]; WLD.snow = d[2]; WLD.cx = d[3]; WLD.cz = d[4]; WLD.csize = d[5]; WLD.desert = n[0]; WLD.cn = n[1]; WLD.cover = cover; }
+EX(padSet) void padSet(const double* d, int on) { Pad& P = WLD.pad; P.on = on; if (on) memcpy(&P.x, d, 17 * 8); }
+EX(shapeAdd) void shapeAdd(const double* R, int n, double cell) { if (WLD.nsh < 512) WLD.sh[WLD.nsh++] = shapeOf(R, n, cell); }
 // the decks and tubes of the road cells, once the roads are in (roadsSet)
 EX(decksSet) void decksSet() {
-  Roads* R = G.rs; if (!R) return; int nc = R->nC * R->nC; W.dstart = (i32*)halloc((nc + 1) * 4); int n = 0;
-  for (int pass = 0; pass < 2; pass++) { n = 0; for (int c = 0; c < nc; c++) { W.dstart[c] = n; for (int k = R->start[c]; k < R->start[c + 1]; k++) if ((int)R->seg[R->ids[k] * 9 + 7] & 1) { if (pass) W.dids[n] = R->ids[k]; n++; } } W.dstart[nc] = n; if (!pass) W.dids = (i32*)halloc(n * 4 + 4); }
+  Roads* R = GND.rs; if (!R) return; int nc = R->nC * R->nC; WLD.dstart = (i32*)halloc((nc + 1) * 4); int n = 0;
+  for (int pass = 0; pass < 2; pass++) { n = 0; for (int c = 0; c < nc; c++) { WLD.dstart[c] = n; for (int k = R->start[c]; k < R->start[c + 1]; k++) if ((int)R->seg[R->ids[k] * 9 + 7] & 1) { if (pass) WLD.dids[n] = R->ids[k]; n++; } } WLD.dstart[nc] = n; if (!pass) WLD.dids = (i32*)halloc(n * 4 + 4); }
 }
 EX(at) void at(double x, double z, double y) { say(groundAt(x, z, y)); }
 EX(top) double top(double x, double z) { return maxGround(x, z); }
@@ -101,33 +105,30 @@ EX(under) void under(double x, double y, double z, double dx, double dy, double 
 // ---- vehicles (flight.h). names: their tables' fields; a vehicle: its block d and n[] (vehicleAt)
 EX(names) const char* names() { return NAMES; }
 // the world a vehicle is in: d: the wind's base and gust, then thermals; ground, wind: 1 the page answers; shapes: its structures count
-EX(envSet) void envSet(double* d, int nTh, int ground, int wind, int shapes) { for (int k = 0; k < 3; k++) { EN.base[k] = d[k]; EN.gust[k] = d[3 + k]; } EN.th = d + 6; EN.nTh = nTh; EN.ground = ground; EN.wind = wind; EN.shapes = shapes; }
+EX(envSet) void envSet(double* d, int nTh, int ground, int wind, int shapes) { for (int k = 0; k < 3; k++) { FL.EN.base[k] = d[k]; FL.EN.gust[k] = d[3 + k]; } FL.EN.th = d + 6; FL.EN.nTh = nTh; FL.EN.ground = ground; FL.EN.wind = wind; FL.EN.shapes = shapes; }
 // what happened in the last call: nEv events (40 numbers each), and the parts of each piece that came off
-EX(events) Ev* events() { return EV; }
-EX(offs) i32* offs() { return OFF; }
-EX(bits) V3* bits() { return BITS; }
+EX(events) Ev* events() { return FL.EV; }
+EX(offs) i32* offs() { return FL.OFF; }
+EX(bits) V3* bits() { return FL.BITS; }
 // a design's block (made.h): its six counts, how long it is, then the block, then which part of the design each of its is. mode: 0 Arcade, 1 Pilot, 2 Simulator
 // what each part is, given once (after benchFacts); points: all their hulls' points
-EX(madeGists) int madeGists(const double* g, int n, const double* p, int np) { double* a = (double*)halloc(n * sizeof(made::Gist)), *b = (double*)halloc(np * 24 + 8); memcpy(a, g, n * sizeof(made::Gist)); memcpy(b, p, np * 24); made::GISTS = (const made::Gist*)a; made::POINTS = (const V3*)b; return sizeof(made::Gist) / 8; }
+EX(madeGists) int madeGists(const double* g, int n, const double* p, int np) { AtHome s; double* a = (double*)halloc(n * sizeof(made::Gist)), *b = (double*)halloc(np * 24 + 8); memcpy(a, g, n * sizeof(made::Gist)); memcpy(b, p, np * 24); made::GISTS = (const made::Gist*)a; made::POINTS = (const V3*)b; return sizeof(made::Gist) / 8; }
 EX(made) made::Made* madeOf(const bench::Part* p, int n, int mode) { return made::made(p, n, mode); }
 EX(real) void real(double* d, const i32* n, int mode) { made::real(vehicleAt(d, n).h, mode); }
 EX(spawn) void spawn(double* d, const i32* n, double x, double z, double heading, double pitch, int air, double y, double speed) { Vehicle A = vehicleAt(d, n); made::spawn(A, x, z, heading, pitch, air, y, speed); }
 EX(rest) void rest(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); made::rest(A); }
-EX(mend) int mend(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return made::mend(A); }
-EX(mimic) void mimic(double* d, const i32* n, double dt, int rocket, double spawn) { Vehicle A = fresh(d, n); Flight F(A); F.mimic(dt, rocket); F.age(dt, spawn); }
 // the box of each part (none: infinite), six numbers; tyres: its wheels too
 EX(partBoxes) V3* partBoxes(double* d, const i32* n, int tyres) { /* (no areset: a body falling on it may be asking, its own numbers in there) */ Vehicle A = vehicleAt(d, n); V3* o = anew<V3>(A.np * 2 + 1); for (int k = 0; k < A.np; k++) made::boxOf(A, k, tyres, o[k * 2], o[k * 2 + 1]); return o; }
 // a frame flown, and aged by it
-EX(step) int step(double* d, const i32* n, double dt, int id, double spawn) { Vehicle A = fresh(d, n); HITS.carWalls(A, dt, id); Flight F(A); F.step(dt); A.h.sTime += dt; if (!A.h.dead) F.age(dt, spawn); return nEv; }
-EX(substep) int substep(double* d, const i32* n, double dt) { Vehicle A = fresh(d, n); A.h.cePitch = A.h.pitch; A.h.ceRoll = A.h.roll; A.h.ceYaw = A.h.yaw; Flight(A).substep(dt); return nEv; }
-EX(damage) int damage(double* d, const i32* n, int part, double amount) { Vehicle A = fresh(d, n); Flight(A).damage(part, amount); return nEv; }
-EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { Vehicle A = fresh(d, n); Flight(A).breakPart(part, why); return nEv; }
+EX(step) int step(double* d, const i32* n, double dt, int id, double spawn) { Vehicle A = fresh(d, n); HITS.carWalls(A, dt, id); Flight F(A); F.step(dt); A.h.sTime += dt; if (!A.h.dead) F.age(dt, spawn); return FL.nEv; }
+EX(substep) int substep(double* d, const i32* n, double dt) { Vehicle A = fresh(d, n); A.h.cePitch = A.h.pitch; A.h.ceRoll = A.h.roll; A.h.ceYaw = A.h.yaw; Flight(A).substep(dt); return FL.nEv; }
+EX(damage) int damage(double* d, const i32* n, int part, double amount) { Vehicle A = fresh(d, n); Flight(A).damage(part, amount); return FL.nEv; }
+EX(breakPart) int breakPart(double* d, const i32* n, int part, int why) { Vehicle A = fresh(d, n); Flight(A).breakPart(part, why); return FL.nEv; }
 EX(steerAngle) double steerAngle(double* d, const i32* n, int wheel) { Vehicle A = vehicleAt(d, n); return Flight(A).steerAngle(wheel); }
 // the air at a height: its density, or the speed of sound
 // World.windAt for the page: d and nTh as envSet's.
-EX(windOf) void windOf(double x, double y, double z, double* d, int nTh) { const Env was = EN; EN = {}; for (int k = 0; k < 3; k++) { EN.base[k] = d[k]; EN.gust[k] = d[3 + k]; } EN.th = d + 6; EN.nTh = nTh; const V3 w = windAt({x, y, z}); EN = was; O[0] = w.x; O[1] = w.y; O[2] = w.z; }
+EX(windOf) void windOf(double x, double y, double z, double* d, int nTh) { const Env was = FL.EN; FL.EN = {}; for (int k = 0; k < 3; k++) { FL.EN.base[k] = d[k]; FL.EN.gust[k] = d[3 + k]; } FL.EN.th = d + 6; FL.EN.nTh = nTh; const V3 w = windAt({x, y, z}); FL.EN = was; FL.O[0] = w.x; FL.O[1] = w.y; FL.O[2] = w.z; }
 EX(airAt) double airAt(double h, int sound) { return sound ? speedOfSound(h) : airDensity(h); }
-EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
 
 // ---- the street traffic and the birds (traffic.h). tnames: a car's and a model's fields
 EX(tnames) const char* tnames() { return TNAMES; }
@@ -162,7 +163,7 @@ EX(trAdopt) void trAdopt(Street* S, double T) { S->T = T; for (int k = 0; k < S-
 EX(trMove) void trMove(Street* S, int a, int b, int t, const double* p, int n) { Move* m = S->keep<Move>(1); m->A = a; m->B = b; m->T = t; m->n = n; memcpy(m->p, p, n * 8); m->more = S->lanes[a]->moves; S->lanes[a]->moves = m; if (t >= 0) S->lanes[t]->mv = m; }
 EX(trJoin) void trJoin(Street* S, int lane, int car) { S->join(lane, car); }
 EX(trPlace) int trPlace(Street* S, int car, int lane, double s) { return S->place(car, lane, s); }
-EX(trPoint) void trPoint(Street* S, int lane, double s, int rough, int surf) { V3 p, d; const i32 was = S->surf; S->surf = surf; S->point(lane, s, p, d, 0, rough); S->surf = was; put(O, p); put(O + 3, d); }
+EX(trPoint) void trPoint(Street* S, int lane, double s, int rough, int surf) { V3 p, d; const i32 was = S->surf; S->surf = surf; S->point(lane, s, p, d, 0, rough); S->surf = was; put(FL.O, p); put(FL.O + 3, d); }
 EX(trCars) int trCars(Street* S, int lane, i32* to) { Lane& L = *S->lanes[lane]; for (int k = 0; k < L.nq; k++) to[k] = L.q[k]; return L.nq; }
 EX(trNear) int trNear(Street* S, i32* to) { int n = 0; for (int k = 0; k < S->nNear; k++) { Lane& L = *S->lanes[S->nearL[k]]; for (int j = 0; j < L.nq; j++) to[n++] = L.q[j]; } return n; }
 EX(trParked) void trParked(Street* S) { S->pDirty = 1; }
@@ -199,9 +200,9 @@ EX(crTiles) Tile* crTiles(Crowd* C) { return C->T; } // (two a chunk, near and f
 EX(crFurn) Tile* crFurn(Crowd* C) { return C->furn; }
 EX(crState) int crState(Crowd* C, int q) { switch (q) { case 0: return C->nB; case 1: return C->near; case 2: return C->far; case 3: return C->people; case 4: return C->things; case 5: return C->g.plot; } return C->dirty; }
 // the people near a point, or (crHits) those the vehicle touches, or someone running (body 0) into: Mets; O[0]: how many
-EX(crAround) Met* crAround(Crowd* C, double t, double x, double z, double r) { Vec<Met> V; C->each(t, x, z, r, [&](const Met& m, float*, Plot&) { V.push(m); }); O[0] = V.n; return V.p; }
+EX(crAround) Met* crAround(Crowd* C, double t, double x, double z, double r) { Vec<Met> V; C->each(t, x, z, r, [&](const Met& m, float*, Plot&) { V.push(m); }); FL.O[0] = V.n; return V.p; }
 EX(crHits) Met* crHits(Crowd* C, double t, const Body* B, double r, double x, double y, double z) {
-  Vec<Met> V; if (B) C->each(t, B->x.x, B->x.z, r + 1.5, [&](const Met& m, float*, Plot&) { if (ab(m.y - B->x.y) <= r + 2 && reach(*B, {m.x, m.y, m.z}) < 0.32) V.push(m); }); else C->each(t, x, z, 0.75, [&](const Met& m, float*, Plot&) { if (ab(m.y - y) < 1) V.push(m); }); O[0] = V.n; return V.p;
+  Vec<Met> V; if (B) C->each(t, B->x.x, B->x.z, r + 1.5, [&](const Met& m, float*, Plot&) { if (ab(m.y - B->x.y) <= r + 2 && reach(*B, {m.x, m.y, m.z}) < 0.32) V.push(m); }); else C->each(t, x, z, 0.75, [&](const Met& m, float*, Plot&) { if (ab(m.y - y) < 1) V.push(m); }); FL.O[0] = V.n; return V.p;
 }
 // someone out of the crowd while they're down (-> their chunk's stamp), and back in it: as they were (up 0), or where they stood up (x, y, z, heading, the time)
 EX(crHide) int crHide(Crowd* C, int plot, int i) { Plot& B = C->B[plot]; B.P[i * 16 + 10] = 0; C->moved(B); return B.stamp; }
@@ -223,7 +224,7 @@ EX(dlState) int dlState(Doll* D) { return D->state; }
 EX(dlJoints) void dlJoints(const V3* p, const Qt* q, const double* M, double thigh, double shin, V3* J) { jointsOf(p, q, M, thigh, shin, J); }
 EX(dlBones) void dlBones(const Doll* D, const double* M, V3* p, Qt* q) { bonesOf(D->P, M, p, q); }
 // how far its links are off their lengths. O: the largest share, the most in metres (tests)
-EX(dlStretch) void dlStretch(const Doll* D) { O[0] = O[1] = 0; for (int k = 0; k < NL; k++) { const double d = ab(D->gap(LINK[k][0], LINK[k][1]) - D->link[k]); O[0] = hi(O[0], d / D->link[k]); O[1] = hi(O[1], d); } }
+EX(dlStretch) void dlStretch(const Doll* D) { FL.O[0] = FL.O[1] = 0; for (int k = 0; k < NL; k++) { const double d = ab(D->gap(LINK[k][0], LINK[k][1]) - D->link[k]); FL.O[0] = hi(FL.O[0], d / D->link[k]); FL.O[1] = hi(FL.O[1], d); } }
 // ---- what of the place is wanted near the camera (src/streamK.js)
 // d: a piece's size, the reaches (Reach), i0, j0; is: which pieces there are, n x n
 EX(stNew) Stream* stNew(const double* d, int n, const u8* is) {
@@ -239,7 +240,7 @@ EX(stHeld) void stHeld(Stream* s, int k, int in) { if (!s->p[k].held) s->left++;
 EX(stWait) void stWait(Stream* s, int k, int on) { s->p[k].wait = (u8)on; }
 EX(stNeed) void stNeed(Stream* s, int k, int on) { if (k >= 0) s->p[k].need = (u8)on; else for (int i = 0; i < s->n * s->n; i++) s->p[i].need = 0; }
 EX(stAsk) int stAsk(Stream* s, int k, int lv, double t) { return s->ask(k, lv, t); }
-EX(stNext) int stNext(Stream* s, int sparing) { return s->next(sparing, O); }
+EX(stNext) int stNext(Stream* s, int sparing) { return s->next(sparing, FL.O); }
 EX(stQueue) int stQueue(Stream* s) { return s->q.n; }
 EX(stHave) void stHave(Stream* s, int k, int lv) { s->p[k].have |= lv; s->dirty = 1; }
 EX(stDue) int stDue(Stream* s, int fades, double t) { return s->due(fades, t); }
@@ -250,7 +251,7 @@ EX(stFade) void stFade(Stream* s, double t) { s->fadeOn(t); }
 EX(stFading) i32* stFading(Stream* s) { return s->fading.p; }
 EX(stStep) int stStep(Stream* s, int k) { return s->p[k].fstep; }
 EX(stAsked) int stAsked(Stream* s, int k) { return s->p[k].asked; }
-EX(stLate) void stLate(Stream* s, double t) { s->late(t, O); }
+EX(stLate) void stLate(Stream* s, double t) { s->late(t, FL.O); }
 EX(stMark) void stMark(Stream* s, int k, int on) { s->mark(k, on); }
 EX(stMask) u8* stMask(Stream* s) { return s->mask; }
 EX(stBits) u32* stBits(Stream* s) { if (!s->squared()) return s->bits; s->fineWindow(); return s->fine; } // (stCells of them a side, stCell m each)
@@ -294,8 +295,6 @@ EX(laNeed) int laNeed(Land* l, int skin, const float* b) { return l->need(skin, 
 }
 namespace game {
 // the far terrain (farland.h; src/gfx/layers/farfield.js)
-EX(faNew) FarLand* faNew() { FarLand* f = (FarLand*)halloc(sizeof(FarLand)); memset((void*)f, 0, sizeof *f); return f; }
-EX(faFree) void faFree(FarLand* f) { f->free(); hfree(f); }
 EX(faMerge) void faMerge(FarLand* f, int n, const float* pos, const void* nrm, const void* col, const void* cell, const u32* ix, int nix, const FarLand::Sector* s, double cx, double cz, double R) { const u32 b = (u32)n * 4; const Buf B[4] = {{pos, b * 3}, {nrm, b}, {col, b}, {cell, b}}; f->merge(n, B, ix, nix, s, cx, cz, R); }
 }
 namespace game {
@@ -306,7 +305,7 @@ EX(soAdd) int soAdd(Solids* S, double x, double z, double ux, double uz, double 
 EX(soTake) int soTake(Solids* S, double* a, int tape, const i32* tiles, const u16* wide, const i32* masks, int plain) { return S->take(a, tape, tiles, wide, masks, plain); }
 EX(soDrop) int soDrop(Solids* S, int tile) { return S->drop(tile); }
 EX(soFind) int soFind(Solids* S, double x, double z, int dk) { return S->find(x, z, dk); }
-EX(soHere) int soHere(Solids* S, int i, int j) { const auto* c = S->square(i, j, false); O[0] = c ? (double)(uptr)c->k.p : 0; return c ? c->k.n : 0; }
+EX(soHere) int soHere(Solids* S, int i, int j) { const auto* c = S->square(i, j, false); FL.O[0] = c ? (double)(uptr)c->k.p : 0; return c ? c->k.n : 0; }
 EX(soOut) i32* soOut(Solids* S) { return S->out.p; }
 EX(soTape) int soTape(Solids* S, int k) { return S->s.p[k].tape; }
 EX(soPlace) int soPlace(Solids* S, int k) { return S->s.p[k].at; }
@@ -355,12 +354,12 @@ EX(ctHurt) void ctHurt(City* c, int o) { if (o < 0) c->heal(); else c->hurt.push
 EX(ctTake) int ctTake(City* c, int most) { return c->near.take(most, c->hurt.p, c->hurt.n); }
 // (for the page's count and the tests: 0: what was sent and there is, 1: the meshes sent by their layout, five each; 2: a mesh; 3: a row)
 EX(ctInfo) double* ctInfo(City* c, int q, int i) {
-  if (q == 0) { memcpy(O, c->stat, sizeof c->stat); O[City::STATS] = c->made.n; O[City::STATS + 1] = c->up.n; } else if (q == 1) memcpy(O, c->mem, sizeof c->mem); else if (q == 2) { const Mass& m = c->M.p[i]; O[0] = m.in; O[1] = m.cut; O[2] = m.carved; } else { const Form& d = c->D.p[i]; O[0] = d.mass; O[1] = d.P.n; O[2] = d.P.w; O[3] = (double)(uptr)d.P.off; O[4] = d.placed; } return O;
+  if (q == 0) { memcpy(FL.O, c->stat, sizeof c->stat); FL.O[City::STATS] = c->made.n; FL.O[City::STATS + 1] = c->up.n; } else if (q == 1) memcpy(FL.O, c->mem, sizeof c->mem); else if (q == 2) { const Mass& m = c->M.p[i]; FL.O[0] = m.in; FL.O[1] = m.cut; FL.O[2] = m.carved; } else { const Form& d = c->D.p[i]; FL.O[0] = d.mass; FL.O[1] = d.P.n; FL.O[2] = d.P.w; FL.O[3] = (double)(uptr)d.P.off; FL.O[4] = d.placed; } return FL.O;
 }
 EX(twVis) void twVis(Town* t, int i, int v) { t->vis(i, v); }
 EX(twGet) int twGet(Town* t, int i, int q) { const TwRow& r = t->R.p[i]; return q == 0 ? r.vis : q == 1 ? r.a : q == 2 ? r.n : q == 3 ? r.lv : q == 4 ? r.cast : q == 6 ? r.foot : r.sv == 1; }
 EX(twFar) void twFar(Town* t, int i, int g, int b, int bn) { TwRow& r = t->R.p[i]; r.g = g; r.b = b; r.bn = bn; t->look = 1; } // (furniture's group, -1 none, and its far part)
-EX(twTally) double* twTally(Town* t) { t->count(O); return O; }
+EX(twTally) double* twTally(Town* t) { t->count(FL.O); return FL.O; }
 EX(twFoot) void twFoot(Town* t, int i, double key, int pb, int cb) { t->footOf(i, key, pb, cb); }
 EX(twCell) void twCell(Town* t, int g, int near, int far, double key) { TwCell c = {near, far, 0, 0, -1, key}; t->footFor(c); t->C.push(c); t->G.p[g].nc++; t->look = 1; } // (the newest group's)
 EX(twGroup) int twGroup(Town* t, int g, int q) { const TwGroup& G = t->G.p[g]; return q == 0 ? G.from : q == 1 ? G.fa : q == 2 ? G.one : t->C.p[G.c0 + q - 3].inSet; }
@@ -468,3 +467,5 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 }
 #include "show.h"
 #include "squareStream.h"
+#include "setup.h"
+#include "here.h"

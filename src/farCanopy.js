@@ -8,8 +8,6 @@ import { placeLook } from './placeLook.js';
 import { gunzipped } from './gunzip.js';
 import { noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
-import { Pen } from './gfx/pen.js';
-import { show, DRAWN } from './showK.js';
 
 // Settings > Whole city and forests to the horizon (main.js sets it with farCity.js FAR_ON): off, none drawn, Flora's trees as far as before
 export const CANOPY_ON = { on: true };
@@ -36,10 +34,8 @@ export class FarCanopy {
     this.p = E.cnNew(tmp(Float64Array.of(H.x0, H.z0, ...H.res, startR, world.real?.gain ?? 1, ...tree)), tmp(Int32Array.of(H.blocks.length, H.block, H.nb, H.res.length)), tmp(Int32Array.from(H.blocks.flat())), tmp(data.body), data.body.length) >>> 0;
   }
   get on() { return CANOPY_ON.on && !this.off; }
-  // a layer draws it from here on, all of it made again; and lets it go (what it made dropped first: the pen's list of it is in there)
-  hold(ctx, mat) { this.held = true; this.E.cnAgain(this.p); const pen = new Pen(ctx, this.E, this.p); pen.mats({ canopy_low: mat }); this.line = show().line(DRAWN.canopy, this.E, this.p, pen, ctx.def); }
-  let() { this.held = false; this.line?.end(); this.line = null; if (this.gone) this.dispose(); }
-  // a frame of it asked for (showK.js): the camera; on: drawn; sink: how far into the ground (m); most: meshes made in it; wb: the ground's white balance, if it has one (as the light is drawn: kern/show.h)
-  frame(x, z, on, sink, most, wb) { const V = this.line.v; V[0] = x; V[1] = z; V[2] = sink; V[3] = most; if (wb) { V[4] = wb.x; V[5] = wb.y; V[6] = wb.z; V[7] = wb.w; } V[8] = wb ? 1 : 0; this.line.go(on); }
+  // its layer (gfx/layers/flora.js) draws it from here on; and has let it go
+  hold() { this.held = true; }
+  let() { this.held = false; if (this.gone) this.dispose(); }
   dispose() { this.group.removeFromParent(); this.gone = true; if (this.p && !this.held) { this.E.cnFree(this.p); this.p = 0; } }
 }

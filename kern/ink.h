@@ -115,6 +115,6 @@ struct Ink {
     for (int k = 1; k <= m; k++) { const int i = first + k; if (on(i)) { at = pt(i); line(at.x, at.y); continue; } const Pt c = pt(i), e = on(i + 1) ? pt(i + 1) : mid(c, pt(i + 1)); for (int b = 1; b <= bits; b++) { const double t = (double)b / bits, u = 1 - t; line(at.x * u * u + c.x * 2 * u * t + e.x * t * t, at.y * u * u + c.y * 2 * u * t + e.y * t * t); } at = e; if (on(i + 1)) k++; } close();
   }
 };
-EX(inkTold) Told* inkTold(int on) { if (on && !TOLD) TOLD = (Told*)halloc(4000 * sizeof(Told)); if (!on) { hfree(TOLD); TOLD = 0; } nTold = 0; return TOLD; }
+EX(inkTold) Told* inkTold(int on) { AtHome s; if (on && !TOLD) TOLD = (Told*)halloc(4000 * sizeof(Told)); if (!on) { hfree(TOLD); TOLD = 0; } nTold = 0; return TOLD; }
 EX(inkCount) int inkCount() { return nTold; }
 }

@@ -68,10 +68,10 @@ export async function run(T) {
 export async function heldMove(T) {
   const h = T.S.hangar, THREE = T.S.THREE, parts = h.design.parts, i = parts.findIndex((p) => /^w_/.test(p.id));
   if (i < 0) { T.check('the vehicle has a wing to move', false, h.design.name); return; }
-  const placed = () => { const B = h.built, m = new THREE.Matrix4(); B.craft.at(B.tops[i], m); return m; }, inWorld = () => new THREE.Vector3().setFromMatrixPosition(placed().premultiply(h.built.root.matrixWorld));
+  const placed = () => { const B = h.built, m = new THREE.Matrix4(); B.at(B.tops[i], m); return m; }, inWorld = () => new THREE.Vector3().setFromMatrixPosition(placed().premultiply(h.built.root.matrixWorld));
   await T.until(() => h.built?.tops[i] >= 0, { what: 'the vehicle built', timeout: 60 });
   // (what its layer sends as it is made would count as sent while held)
-  await T.until(() => { const n = T.S.gfx.core.layers.live.get('hangar.designGroup')?.ctx.veh?.now; return !!n && n.built === h.built && n.uploads > 0; }, { what: 'the vehicle drawn', timeout: 120 });
+  await T.until(() => { const n = T.S.gfx.core.layers.live.get('hangar.designGroup')?.ctx.veh?.now; return !!n && n.built === h.built && n.counts.uploads > 0; }, { what: 'the vehicle drawn', timeout: 120 });
   let info = null; const kinds = [], was = h.onRebuilt; h.onRebuilt = (ms, kind, inf) => { kinds.push(kind); if (inf) info = inf; was(ms, kind, inf); };
   const p0 = [...parts[i].pos], B0 = h.built, w0 = inWorld();
   const U = vehicleSent(T.S); let R = null;

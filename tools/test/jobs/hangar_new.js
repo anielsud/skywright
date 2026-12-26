@@ -42,7 +42,7 @@ export async function inHangar() {
   const L0 = common(fails); out.draws = s.gfx.core.stats.draws; out.env = L0['env.root']?.drawables;
   // a held Move step: the wing's meshes move (hangar.js moveParts), the batches follow; New only rewrites the part table
   const i = h.design.parts.findIndex((p) => /^w_/.test(p.id)), V = veh(), b0 = V.builds, up0 = V.stats.uploads, p0 = [...h.design.parts[i].pos];
-  h.sel = i; h.updateSelection(); h.holding = true;
+  h.sel = i; h.holding = true;
   for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await frames(1); }
   if (V.builds !== b0) fails.push(`a held Move step made the vehicle's records again (${V.builds - b0} builds)`);
   if (!(V.stats.uploads > up0)) fails.push('a held Move step sent no part table');
@@ -52,7 +52,7 @@ export async function inHangar() {
   // paint, place a part on the vehicle (a tap at the screen's centre), remove it
   const b1 = V.builds; h.sel = 0; h.paint(0x2e7d32); await settle();
   if (V.builds === b1) fails.push('a paint drew no new batches');
-  const n0 = h.design.parts.length; h.startPlacing('e_piston'); tap(h.renderer.domElement); const hit = !h.placing; if (!hit) { h.cancelPlacing(); fails.push('a tap at the middle of the screen met no vehicle'); } await settle();
+  const n0 = h.design.parts.length; h.startPlacing('e_piston'); await frames(2); tap(h.renderer.domElement); await frames(2); /* (what the page hears goes over the link with the next frame) */ const hit = !h.placing; if (!hit) { h.cancelPlacing(); fails.push('a tap at the middle of the screen met no vehicle'); } await settle();
   if (hit && h.design.parts.length <= n0) fails.push('placing a part did not add it'); /* (with its mirror copy, off the centreline) */
   if (hit) { h.deleteSel(); await settle(); }
   common(fails);
@@ -230,7 +230,7 @@ export async function high(loc = 'islands') {
     const Q = await import('/src/gfx/quality.js'), hdrTwins = [...L.warmed.keys()].filter((u) => /_hdr\.filamat$/.test(u)).length;
     if (!hdrTwins) fails.push('no glow twin (_hdr) was loaded');
     if (!(Q.HDR.gain > 0)) fails.push(`the glow twins' gain is ${Q.HDR.gain} with post on`);
-    if (!L.live.get('post.flare')?.ctx?.F) fails.push('the flare layer (post.flare) was not made at High');
+    if (!L.live.get('post.flare')?.ctx?.C) fails.push('the flare layer (post.flare) was not made at High');
     out.on = { hdrTwins, draws: st0?.draws, casters: st0?.shadowCasters, casterTris: st0?.shadowCasterTriangles, mapBytes: st0?.shadowMapBytes, twins, vehTwin, post: st0?.postOn, postBytes: st0?.postTargetBytes };
     L.setPost(false); await frames(6);
     if (c.stats?.postOn) fails.push('Layers.setPost(false) left post-processing on');
@@ -284,11 +284,11 @@ export async function medium(loc = 'islands') {
     if (s.F?.world.qName !== 'medium') fails.push(`the flight's tier is ${s.F?.world.qName}`);
     for (const [k, v] of Object.entries(L.report())) if (v.failed) fails.push(`layer ${k}: ${v.failed}`);
     if (st.shadowOn || L.sh) fails.push('Medium has a shadow map'); if (st.postOn || L.pp) fails.push('Medium has post-processing');
-    if (L.live.get('post.screen')?.ctx?.p) fails.push('Medium made the screen effects');
+    if (L.live.get('post.screen')?.ctx?.C?.p) fails.push('Medium made the screen effects');
     if (!(Q.LOOK.on && Q.LOOK.env > 0)) fails.push("the walls' sky light is off at Medium");
     if (Q.PTS.k !== 1) fails.push(`the lamp points are sized for FXAA at Medium (${Q.PTS.k})`);
     { /* (the painted shadow, layers/softShadow.js: drawn on the runway under the vehicle, its patch the ground's height, its outline not empty) */
-      const c = L.live.get('F.ac.softShadow')?.ctx, at = c?.p ? c.E.shadeLies(c.p) >>> 0 : 0, P = at ? new Float32Array(c.E.memory.buffer, at, 243).slice(120, 123) : null, B = s.F.ac.built, O = B.shop.outline(B.V, () => 0, 96), gy = P && s.F.world.groundAt(P[0], P[2], s.F.ac.x.y).h; /* (its middle corner) */
+      const c = L.live.get('F.ac.softShadow')?.ctx?.C, at = c?.p ? c.E.shadeLies(c.p) >>> 0 : 0, P = at ? new Float32Array(c.E.memory.buffer, at, 243).slice(120, 123) : null, B = s.F.ac.built, O = B.shop.outline(B.V, () => 0, 96), gy = P && s.F.world.groundAt(P[0], P[2], s.F.ac.x.y).h; /* (its middle corner) */
       if (!P) fails.push('no painted shadow under the vehicle at Medium');
       else { if (!O?.data.some((v) => v > 200)) fails.push("the painted shadow's outline is empty"); if (Math.abs(P[1] - gy) > 0.5) fails.push(`the painted shadow is ${(P[1] - gy).toFixed(1)} m off the ground`); if (Math.hypot(P[0] - s.F.ac.x.x, P[2] - s.F.ac.x.z) > 40) fails.push('the painted shadow is not by the vehicle'); }
     }

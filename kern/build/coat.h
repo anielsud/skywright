@@ -15,10 +15,11 @@ struct Coat {
   bool adds() const { return blend == 2; }
 };
 struct Pic { i32 channel, neutral, w, h, flip, srgb; u8* px; }; // (px: only a palette's few texels are here)
-static List<Pic> PX;
+OF_PLACE(List<Pic>, thePictures)
+#define PIX ::build::thePictures()
 static const double* LINEAR = 0; // (an sRGB byte's light, as the renderer decodes it)
-static int pictureOf(int channel, int neutral = 0) { if (!PX.n) PX.add(); Pic& p = PX.add(); p.channel = channel; p.neutral = neutral; return PX.n - 1; }
+static int pictureOf(int channel, int neutral = 0) { if (!PIX.n) PIX.add(); Pic& p = PIX.add(); p.channel = channel; p.neutral = neutral; return PIX.n - 1; }
 }
 EX(pictureNew) int pictureNew(int channel, int neutral) { return build::pictureOf(channel, neutral); } // (neutral: one that changes nothing)
-EX(pictureSmall) void pictureSmall(int k, const u8* d, int w, int h, int flip, int srgb) { build::Pic& p = build::PX.p[k]; if (!p.px) p.px = (u8*)halloc(w * h * 4); memcpy(p.px, d, w * h * 4); p.w = w; p.h = h; p.flip = flip; p.srgb = srgb; }
-EX(linearGiven) void linearGiven(const double* d) { double* q = (double*)halloc(256 * 8); memcpy(q, d, 256 * 8); hfree((void*)build::LINEAR); build::LINEAR = q; }
+EX(pictureSmall) void pictureSmall(int k, const u8* d, int w, int h, int flip, int srgb) { build::Pic& p = PIX.p[k]; if (!p.px) p.px = (u8*)halloc(w * h * 4); memcpy(p.px, d, w * h * 4); p.w = w; p.h = h; p.flip = flip; p.srgb = srgb; }
+EX(linearGiven) void linearGiven(const double* d) { AtHome s; double* q = (double*)halloc(256 * 8); memcpy(q, d, 256 * 8); hfree((void*)build::LINEAR); build::LINEAR = q; }

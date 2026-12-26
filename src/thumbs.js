@@ -11,6 +11,8 @@ import { uprightStage } from './launchStand.js';
 import { unpremultiply } from './partPictures.js';
 import { Built, SOLO } from './built.js';
 import { picturesReady } from './pictures.js';
+import { mod } from './bench.js';
+import { put } from './worksK.js';
 
 const STYLE = 4; // bump when the look of the pictures changes: every picture is redrawn (3: land vehicles, 4: nothing floating)
 export const SAVED_SIZE = [320, 240], STOCK_SIZE = [400, 300];
@@ -37,29 +39,13 @@ function toneMapped(hex, ex) { // (an sRGB colour as OutputPass shows it: decode
   const c = new THREE.Color(hex), v = m3(ACES_IN, [c.r, c.g, c.b].map((x) => (x * ex) / 0.6)).map((x) => (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.432951) + 0.238081));
   const o = new THREE.Color(...m3(ACES_OUT, v).map((x) => Math.min(1, Math.max(0, x)))); return '#' + o.getHexString(THREE.SRGBColorSpace);
 }
-class Studio {
+export class Studio {
   constructor(core) { this.core = core; this.cam = new THREE.PerspectiveCamera(28, 4 / 3, 0.1, 1000); }
-  // frame the box from a 3/4 front view (the nose points down -z), filling about 85% of the picture
+  // the camera where the picture's taken from: a 3/4 front view that the vehicle fills (kern/thumb.h). Its outline: a few thousand of its corners
   frame({ n, p: P }, box) {
-    const cam = this.cam, c = box.getCenter(V()), dir = V().set(-0.8, 0.42, -0.95).normalize();
-    // fit the real outline, not the box (whose corners stick out well past a plane seen at an angle): a few
-    // thousand of its corners
-    const corners = [];
-    for (let i = 0, step = 3 * Math.max(1, Math.floor((n * 3) / 12000)); i < n * 9; i += step) corners.push(V().set(P[i], P[i + 1], P[i + 2]));
-    if (!corners.length) for (let i = 0; i < 8; i++) corners.push(V().set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
-    let dist = Math.max(1, box.getSize(V()).length() * 1.8);
-    const right = V(), up = V(), p = V(), tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    for (let k = 0; k < 4; k++) {
-      cam.position.copy(c).addScaledVector(dir, dist); cam.lookAt(c);
-      cam.near = dist / 50; cam.far = dist * 4; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-      for (const q of corners) { p.copy(q).project(cam); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
-      // re-centre on the projected box, then move in/out so it fills the frame
-      right.setFromMatrixColumn(cam.matrixWorld, 0); up.setFromMatrixColumn(cam.matrixWorld, 1);
-      c.addScaledVector(right, (x0 + x1) / 2 * dist * tanH * cam.aspect).addScaledVector(up, ((y0 + y1) / 2 + 0.04) * dist * tanH);
-      dist *= Math.max((x1 - x0) / 2 / 0.86, (y1 - y0) / 2 / 0.8);
-    }
-    cam.position.copy(c).addScaledVector(dir, dist); cam.lookAt(c); cam.near = dist / 50; cam.far = dist * 4; cam.updateProjectionMatrix();
+    const cam = this.cam, E = mod(), step = 3 * Math.max(1, Math.floor((n * 3) / 12000)), C = []; for (let i = 0; i < n * 9; i += step) C.push(P[i], P[i + 1], P[i + 2]);
+    E.areset(); const at = E.thumbShot(put(E, Float64Array.from(C)), C.length / 3, put(E, Float64Array.of(...box.min.toArray(), ...box.max.toArray())), cam.fov, cam.aspect) >>> 0, S = new Float64Array(E.memory.buffer, at, 9);
+    cam.position.fromArray(S, 0); cam.quaternion.fromArray(S, 3); [cam.near, cam.far] = S.subarray(7); cam.updateProjectionMatrix();
   }
   async draw(design, [w, h], quality) {
     await picturesReady(design);

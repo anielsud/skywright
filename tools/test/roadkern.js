@@ -1,4 +1,4 @@
-// The road tiles' compiled code (kern/roads.h, src/roadWork.js) against the JavaScript it replaced (tools/test/ref/roads.js,
+// The road tiles' compiled code (kern/roads.h) against the JavaScript it replaced (tools/test/ref/roads.js,
 // src/roadBuild.js), bit for bit:
 //  - the network's junctions, every road's, as the ribbons read them
 //  - a few tiles of each place: every material's triangles, corner by corner (positions, normals, uv, rinfo, rjunc), and the
@@ -9,7 +9,7 @@
 //  - the outer sea's depth map (src/tiles.js)
 import { roadPlace } from '../../src/roadsK.js';
 import { answerOf } from './ref/roads/block.js';
-export const nodeSuite = { files: ['kern/roads.h', 'kern/ground.cpp', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/roadWork.js', 'src/roadJobs.js', 'src/groundK.js', 'src/roads.js', 'src/roadsK.js', 'kern/roadTiles.h', 'tools/test/ref/roads/block.js', 'tools/test/ref/roadBuild.js', 'src/realBuildings.js', 'src/tiles.js', 'tools/test/ref/roads.js', 'tools/test/ref/rails.js', 'tools/test/roadkern.js'] };
+export const nodeSuite = { files: ['kern/roads.h', 'kern/ground.cpp', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'src/pool.js', 'src/roadJobs.js', 'src/groundK.js', 'src/roads.js', 'src/roadsK.js', 'kern/roadTiles.h', 'tools/test/ref/roads/block.js', 'tools/test/ref/roadBuild.js', 'src/realBuildings.js', 'src/tiles.js', 'tools/test/ref/roads.js', 'tools/test/ref/rails.js', 'tools/test/roadkern.js'] };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'], N_TILES = +process.env.SKY_RK_N || 3;
 export function cases() { return PLACES.map((loc) => ({ id: loc, loc, world: loc, cost: loc === 'nyc' ? 40 : 10 })); }
 
@@ -38,16 +38,16 @@ const keysOf = (RU) => { const rm = RU.ribbonMats, sm = RU.structs; return new M
 
 export async function runCase(c) {
   const out = [], check = (name, ok, why = '') => out.push({ name: `${c.loc}: ${name}`, ok: !!ok, why }), { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt(c.loc), net = w.net, U = w.roadGroup.userData;
-  const Ref = (await import('./ref/roads.js')).buildRoadMeshes(w, net), RU = Ref.userData, { roadWorker } = await import('../../src/roadWork.js'), A = w.layout?.active; if (A && 'off' in A) A.off++; /* (today's ground: no chunk meshed for this) */
+  const Ref = (await import('./ref/roads.js')).buildRoadMeshes(w, net), RU = Ref.userData, { inPlace, Runner, GROUND } = await import('../../src/jobsK.js'), { groundJobs } = await import('../../src/pool.js'), A = w.layout?.active; if (A && 'off' in A) A.off++; /* (today's ground: no chunk meshed for this) */
   const key = keysOf(RU);
   // the junctions
   { const code = (j, r) => Math.round((r ?? j.r) * 16) * 32 + (j.stop ? 1 : 0) + (j.walk ? 2 : 0) + (j.side >= 0 ? 4 : 0) + (j.side <= 0 ? 8 : 0) + (j.box ? 16 : 0); let bad = 0, n = 0, ex = '';
     for (let k = 0; k < net.roads.length; k++) { const J = RU.junctions(k), N = U.junctionsOf(k); if (N.length / 4 !== J.length) { bad++; ex ||= `road ${k}: ${N.length / 4} junctions, not ${J.length}`; continue; } J.forEach((j, i) => { n++; const v = [j.s, j.r, code(j, j.rA), code(j, j.rB)]; for (let q = 0; q < 4; q++) if (N[i * 4 + q] !== v[q]) { bad++; ex ||= `road ${k} junction ${i}: ${Array.from(N.subarray(i * 4, i * 4 + 4))} not ${v}`; break; } }); }
     check('the network\'s junctions', !bad, bad ? `${bad} off: ${ex}` : `${n} on ${net.roads.length} roads`); }
   // tiles: the ones with the most bridges and tubes, and the most roads
-  const finish = (H, type, A2) => { let r = H({ type, id: 1, ...(A2 instanceof ArrayBuffer ? { B: A2 } : { A: A2 }) })[0], rounds = 0; while (r.ask) { rounds++; r = H({ type: 'heights', id: 1, h: U.jobs.heights(r.ask) })[0]; } if (r.err) throw new Error(r.err); return { r: r.B ? answerOf(type, r.B) : r, rounds }; }, asked = (B) => finish(roadWorker(), 'tile', B).r;
+  const finish = (H, type, A2) => { let r = H({ type, id: 1, ...(A2 instanceof ArrayBuffer ? { B: A2 } : { A: A2 }) })[0], rounds = 0; while (r.ask) { rounds++; r = H({ type: 'heights', id: 1, h: U.jobs.heights(r.ask) })[0]; } if (r.err) throw new Error(r.err); return { r: r.B ? answerOf(type, r.B) : r, rounds }; }, asked = (B) => finish(inPlace('road'), 'tile', B).r;
   const jNo = new Map((net.junctions || []).map((B, i) => [B, i])), aNo = new Map((net.areas || []).map((B, i) => [B, i])), partsOf = (t) => [t.roads, t.roads.filter(struct), (t.juncs || []).map((B) => jNo.get(B)), (t.plazas || []).map((B) => aNo.get(B))];
-  const grounded = () => { const H = roadWorker(), LY = w.layout; H({ type: 'ground', data: w.ground.data(), chunks: LY ? [...LY.active.values()].map((q) => LY.physData(q)) : [] });
+  const grounded = () => { const run = new Runner(), H = inPlace('road', run); for (const o of groundJobs(w)) { const r = run.run(GROUND, o.b, o.ext); if (r.end) throw new Error(r.why); }
     return (type, A2) => finish(H, type, A2); };
   const struct = (k) => net.roads[k].bridge?.some(Boolean) || net.roads[k].tube?.some(Boolean), nS = (t) => t.roads.filter(struct).length;
   const pick = [...new Set([...[...RU.tiles].sort((a, b) => nS(b) - nS(a)).slice(0, N_TILES), ...[...RU.tiles].sort((a, b) => b.roads.length - a.roads.length).slice(c.loc === 'nyc' ? 40 : 0).slice(0, N_TILES)])];

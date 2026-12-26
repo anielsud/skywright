@@ -160,7 +160,7 @@ struct RoadTiles {
       if (i) at += hyp2(X(i) - X(i - 1), Z(i) - Z(i - 1)); if (i % every) continue; bool by = false; for (int e = nStart[k]; e < nStart[k + 1] && !by; e++) by = ab(nJ[e * 4] - at) < nJ[e * 4 + 1] + 1.5; if (by) continue;
       const int u = i ? i - 1 : 0, v = i < n - 1 ? i + 1 : n - 1; double dx = X(v) - X(u), dz = Z(v) - Z(u); const double l = sq(dx * dx + dz * dz), g = 1 / (l != 0 ? l : 1), s = (i / every) % 2 ? 1 : -1; dx *= g; dz *= g;
       const bool br = pf[a + i] & 1; const double off = br ? r.w / 2 + 0.6 : r.w / 2 + 1.5; double x = X(i) - dz * off * s, z = Z(i) + dx * off * s;
-      if (!br && m_edge(x, z, off + 4) && ab(O[4] - (O[5] + 1.5)) > 0.5) { x = O[0] + O[2] * (O[5] + 1.5); z = O[1] + O[3] * (O[5] + 1.5); } // (on the baked layout: 1.5 m past its kerb)
+      if (!br && m_edge(x, z, off + 4) && ab(FL.O[4] - (FL.O[5] + 1.5)) > 0.5) { x = FL.O[0] + FL.O[2] * (FL.O[5] + 1.5); z = FL.O[1] + FL.O[3] * (FL.O[5] + 1.5); } // (on the baked layout: 1.5 m past its kerb)
       if (squares::here(x, z)) continue; // (the new roads have their own: parts.h)
       const double y = br ? pt(1, a + i) + 1 : gridAt(x, z); const float H[3] = {(float)(x + dz * 1.2 * s), (float)(y + 7), (float)(z - dx * 1.2 * s)}, Q[4] = {(float)x, (float)y, (float)z, (float)jatan2(dz * s, -dx * s)}; for (float f : H) L.h.push(f); for (float f : Q) L.p.push(f);
     }
@@ -256,11 +256,11 @@ EX(rgFresh) int rgFresh(RoadTiles* g, int who) { return g->fresh(who); }
 EX(rgTold) const i32* rgTold(RoadTiles* g) { return g->told.p; }
 EX(rgTook) void rgTook(RoadTiles* g, int who) { g->took(who); }
 // (tools: a tile: its middle, whether it's built, how many roads, junctions and plazas it has, how many it left out, its posts; a list of its)
-EX(rgTile) const double* rgTile(RoadTiles* g, int i) { const RoadTiles::Tile& s = g->t[i]; const double V[8] = {s.x, s.z, (double)s.built, (double)s.n[0], (double)s.n[1], (double)s.n[2], (double)s.left.n, (double)s.nLamp}; memcpy(O, V, 64); return O; }
+EX(rgTile) const double* rgTile(RoadTiles* g, int i) { const RoadTiles::Tile& s = g->t[i]; const double V[8] = {s.x, s.z, (double)s.built, (double)s.n[0], (double)s.n[1], (double)s.n[2], (double)s.left.n, (double)s.nLamp}; memcpy(FL.O, V, 64); return FL.O; }
 EX(rgOf) const i32* rgOf(RoadTiles* g, int i, int c) { return g->of[c] + g->t[i].at[c]; }
 EX(rgLeft) int rgLeft(RoadTiles* g, int i, int k) { const RoadTiles::Left& l = g->t[i].left.p[k]; return l.kind << 28 | l.i; }
 EX(rgPosts) const float* rgPosts(RoadTiles* g, int i) { return g->t[i].poles; }
-EX(rgJunctionsAt) const double* rgJunctionsAt(RoadTiles* g, int k) { O[0] = g->nStart[k]; O[1] = g->nStart[k + 1]; return g->nJ; }
+EX(rgJunctionsAt) const double* rgJunctionsAt(RoadTiles* g, int k) { FL.O[0] = g->nStart[k]; FL.O[1] = g->nStart[k + 1]; return g->nJ; }
 // heights a worker has none for (x, z, what: roads.h asks) from the page's ground
-EX(roadHeights) void roadHeights(const double* Q, int n, double* o) { for (int k = 0; k < n; k++, Q += 3) { if (Q[2] == 2) { o[k] = G.rs && rQ(*G.rs, Q[0], Q[1]) && G.rs->nIn > 1; continue; } double h = Q[2] == 1 ? meshH(G, Q[0], Q[1]) : gridAt(Q[0], Q[1]); o[k] = h == h || Q[2] == 0 ? h : outside(Q[0], Q[1]); } }
+EX(roadHeights) void roadHeights(const double* Q, int n, double* o) { for (int k = 0; k < n; k++, Q += 3) { if (Q[2] == 2) { o[k] = GND.rs && rQ(*GND.rs, Q[0], Q[1]) && GND.rs->nIn > 1; continue; } double h = Q[2] == 1 ? meshH(GND, Q[0], Q[1]) : gridAt(Q[0], Q[1]); o[k] = h == h || Q[2] == 0 ? h : outside(Q[0], Q[1]); } }
 }

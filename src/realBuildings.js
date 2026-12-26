@@ -7,17 +7,17 @@ import { Place } from './place.js';
 import { FB } from './frameBudget.js';
 import { buildingMaterial, updateBuildingLights, useSolid, wallPx } from './buildings.js';
 import { toLocal } from './realworld.js';
+import { waveNormals } from './waves.js';
 import { CityScenery } from './realCity.js';
 import { Landmarks } from './realLandmarks.js';
 import { WORK, workSince } from './setback.js';
 import { Villages } from './villageK.js';
 import { pinnedMarina } from './sites.js';
 import { FACADE_CUT } from './cityBuild.js';
-import { waveNormals } from './waves.js';
 import { RoadJobs } from './roadJobs.js';
 import { TracksK } from './tracksK.js';
 import { WorldK } from './worldK.js';
-import { lakesK } from './paintK.js';
+import { lakesK, lakeSurfaceK } from './paintK.js';
 import { riverK, rippleK, cablesK } from './fieldK.js';
 
 // lakes above the World's water level (buildLakes): interior depth points at least LAKE_STEP m apart, at most ~LAKE_PTS
@@ -25,26 +25,6 @@ import { riverK, rippleK, cablesK } from './fieldK.js';
 // within a metre or two of the shore); POND: a city's pond water (sRGB hex; foam: the shore's foam, no surf on a pond)
 const LAKE_STEP = 12, LAKE_PTS = 1500, LAKE_MURK = 3;
 const POND = { deep: 0x1b3329, shallow: 0x3a5440, sand: 0x3b3526, foam: 0.12 };
-const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a.y > z) !== (b.y > z) && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; };
-/* whether (x, z) is more than r from every edge */
-const clearOf = (P, x, z, r) => { for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], ax = a.x - x, az = a.y - z, bx = b.x - x, bz = b.y - z; if ((ax > r && bx > r) || (ax < -r && bx < -r) || (az > r && bz > r) || (az < -r && bz < -r)) continue; const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, -(ax * dx + az * dz) / (dx * dx + dz * dz || 1))), u = ax + dx * t, v = az + dz * t; if (u * u + v * v <= r * r) return false; } return true; };
-
-// RealScenery.buildLakes's points and triangles (kern/paint.cpp makes the same): { P: x, z, index, at: where each lake's points start }
-export function lakesJS(rings, step, most) {
-  const pts = [], index = [], at = [];
-  for (const flat of rings) {
-    const P = [], o = pts.length / 2; at.push(o); for (let k = 0; k < flat.length; k += 2) P.push(new THREE.Vector2(flat[k], flat[k + 1]));
-    if (P.length > 2 && P[0].equals(P[P.length - 1])) P.pop();
-    if (P.length < 3) continue;
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.y); z1 = Math.max(z1, p.y); }
-    const st = Math.max(step, Math.sqrt((x1 - x0) * (z1 - z0) / most)), S = [];
-    for (let z = z0 + st / 2; z < z1; z += st) for (let x = x0 + st / 2; x < x1; x += st) if (inPoly(P, x, z) && clearOf(P, x, z, st * 0.35)) S.push([new THREE.Vector2(x, z)]);
-    const all = P.concat(S.map((h) => h[0])); for (const p of all) pts.push(p.x, p.y);
-    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(P, S)) { const up = (all[b].y - all[a].y) * (all[c].x - all[a].x) - (all[b].x - all[a].x) * (all[c].y - all[a].y) > 0; index.push(o + a, o + (up ? b : c), o + (up ? c : b)); }
-  }
-  at.push(pts.length / 2); return { P: Float64Array.from(pts), index: Uint32Array.from(index), at: Int32Array.from(at) };
-}
-
 // m: the towns are built and drawn a CHUNK square at a time, hidden beyond VIEW. 2 km from Medium up: half the draws (#434); at Low 1 km: there the
 // draws saved were few and the tablet's frame the tightest.
 const CHUNK = { low: 1000 };
@@ -136,10 +116,10 @@ export class RealScenery {
   // (silty olive water over a mud bed, no surf: separate uniform values, same program). Interior points every LAKE_STEP
   // m (earcut Steiner points) carry the depth: the outline alone made every pond a 0 m shallow, all sand and foam.
   buildLakes(list) {
-    const W = this.w, L = lakesK(list.map((l) => l[1]), LAKE_STEP, LAKE_PTS) || lakesJS(list.map((l) => l[1]), LAKE_STEP, LAKE_PTS), n = L.P.length / 2;
+    const W = this.w, L = lakesK(list.map((l) => l[1]), LAKE_STEP, LAKE_PTS); // (kern/paint.cpp)
     if (!L.index.length) return;
-    const pos = new Float32Array(n * 3), dep = new Float32Array(n);
-    list.forEach(([lvl], l) => { for (let k = L.at[l]; k < L.at[l + 1]; k++) { const x = L.P[k * 2], z = L.P[k * 2 + 1]; pos[k * 3] = x; pos[k * 3 + 1] = lvl + 0.05; pos[k * 3 + 2] = z; dep[k] = Math.max(0, lvl - W.heightAt(x, z)) * LAKE_MURK; } });
+    const h = new Float64Array(L.P.length / 2); for (let k = 0; k < h.length; k++) h[k] = W.heightAt(L.P[k * 2], L.P[k * 2 + 1]); // (the ground as it lies, the roads' and the layout's: the page's to know)
+    const { pos, dep } = lakeSurfaceK(L, list.map((l) => l[0]), h, LAKE_MURK);
     this.lakes = { parts: [{ pos, dep, idx: L.index }], pond: W.loc.city ? { deep: new THREE.Color(POND.deep), shallow: new THREE.Color(POND.shallow), sand: new THREE.Color(POND.sand), foam: POND.foam } : null }; // (gfx/layers/water.js)
   }
 

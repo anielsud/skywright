@@ -47,21 +47,21 @@ struct CloseUp {
   bool still(int q, int C, int i, int j) const { return shown[q] && placed[q] && ab(i - at[q][0]) < C / 6.0 && ab(j - at[q][1]) < C / 6.0; }
   void put(int q, int i, int j, double x, double z, double e) { at[q][0] = i; at[q][1] = j; placed[q] = shown[q] = 1; ver[q]++; double* b = box[q]; b[0] = x; b[1] = z; b[2] = x + e; b[3] = z + e; }
 
-  static double coarse(double x, double z) { const double h = sampleCoarse(G, x, z); return h == h ? h : m_outside(x, z); } // (the place's very edge: the land past it)
+  static double coarse(double x, double z) { const double h = sampleCoarse(GND, x, z); return h == h ? h : m_outside(x, z); } // (the place's very edge: the land past it)
   void patch(double x, double z) {
-    const double st = G.hStep, half = G.half, out = half + P * st * 0.3; const int R = G.hR;
+    const double st = GND.hStep, half = GND.half, out = half + P * st * 0.3; const int R = GND.hR;
     if (ab(x) > out || ab(z) > out) return hide(0);
     const int i0 = (int)hi(0, lo(R - P, jround((x + half) / st) - P / 2)), j0 = (int)hi(0, lo(R - P, jround((z + half) / st) - P / 2)); // (on the baked grid, inside the core)
     if (still(0, P, i0, j0)) return;
     float* p = pos[0];
-    for (int j = 0; j <= P; j++) for (int i = 0; i <= P; i++, p += 3) { const double X = -half + (i0 + i) * st, Z = -half + (j0 + j) * st; p[0] = X; p[2] = Z; p[1] = i == 0 || j == 0 || i == P || j == P ? coarse(X, Z) : G.Hh[(j0 + j) * (R + 1) + i0 + i]; }
+    for (int j = 0; j <= P; j++) for (int i = 0; i <= P; i++, p += 3) { const double X = -half + (i0 + i) * st, Z = -half + (j0 + j) * st; p[0] = X; p[2] = Z; p[1] = i == 0 || j == 0 || i == P || j == P ? coarse(X, Z) : GND.Hh[(j0 + j) * (R + 1) + i0 + i]; }
     put(0, i0, j0, -half + i0 * st, -half + j0 * st, P * st); memcpy(skip[0], box[0], 32); skip[0][2] = -half + (i0 + P) * st; skip[0][3] = -half + (j0 + P) * st;
   }
 
   // the ground physics stands on at (x, z); base: what the patch draws there (the baked grid alone); by: a road's meshes cover it
   double ground(double x, double z, double& base, u8& by) const {
-    base = triAt(G.Hh, G.hR + 1, (x + G.half) / G.hStep, (z + G.half) / G.hStep); const double h = cityAt(G, x, z, base);
-    if (G.rs && rQ(*G.rs, x, z)) { by = G.rs->e < cover; return rOver(*G.rs, h); } by = 0; return h;
+    base = triAt(GND.Hh, GND.hR + 1, (x + GND.half) / GND.hStep, (z + GND.half) / GND.hStep); const double h = cityAt(GND, x, z, base);
+    if (GND.rs && rQ(*GND.rs, x, z)) { by = GND.rs->e < cover; return rOver(*GND.rs, h); } by = 0; return h;
   }
   // Under the roads (hidden by their ribbons, which lie on this ground at their own points, 8 m apart) a point is at the lowest of its neighbours also
   // under one, so that a triangle bridging a narrow dip (where two roads' footprints overlap at different heights) can't rise through the ribbon between
@@ -72,7 +72,7 @@ struct CloseUp {
     return m == INF ? h[k] : lo(h[k], on[k] ? m : m + lift);
   }
   void detail(double x, double y, double z) {
-    const double ext = D * DS, lim = G.half - ext / 2 - 10; const int B = BLEND, n = D + 1;
+    const double ext = D * DS, lim = GND.half - ext / 2 - 10; const int B = BLEND, n = D + 1;
     if (!(ab(x) < lim && ab(z) < lim) || !shown[0] || y - gridAt(x, z) > ext * 0.75) return hide(1);
     const int i0 = (int)jround(x / DS) - D / 2, j0 = (int)jround(z / DS) - D / 2; if (still(1, D, i0, j0)) return;
     const double x0 = i0 * DS, z0 = j0 * DS, *s = skip[0];

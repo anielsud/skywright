@@ -117,29 +117,31 @@ let ids = 0; export const lent = (ac, K, f) => { const p = enter(ac, K); try { r
 // its block, only to read what it is doing (its effects: effects.js, sonic.js), in the module K: f(its block, its counts)
 export const seen = (ac, K, f) => { const p = enter(ac, K); try { return f(p, p - 32); } finally { leave(ac, K, p, true); } };
 
-export const step = (ac, dt, env) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => K.E.step(p, c, dt, (ac.kid ||= ++ids), env.groundHeightAtSpawn || 0)); return happenings(K, n); };
+// what it says happened, the vehicle told first (kern/vessel.h did), in the module it happened in
+const told = (ac, [K, n]) => { if (n && ac.vessel?.p) K.E.vsDid(ac.vessel.p); return happenings(K, n); };
+export const step = (ac, dt, env) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; return told(ac, run(ac, env, true, (K, p, c) => K.E.step(p, c, dt, (ac.kid ||= ++ids), env.groundHeightAtSpawn || 0))); };
 // a whole frame of the flight (playK.js): f(E, its block, its counts, a number of its own) -> what happened
 export const frame = (ac, env, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const [K, n] = run(ac, env, true, (K, p, c) => f(K.E, p, c, (ac.kid ||= ++ids))); return happenings(K, n); };
 // a frame of the flight in one call (roundK.js), its World's own wind and ground: f(E, its block, its counts, a number of its own) -> what f does
 export const whole = (ac, env, f) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; const was = ASK.env, K = WorldK.of(env.world), p = enter(ac, K); ASK.env = env; try { return f(K.E, p, p - 32, (ac.kid ||= ++ids)); } finally { ASK.env = was; leave(ac, K, p); } };
-export const substep = (ac, dt, env) => { const [K, n] = run(ac, env, true, (K, p, c) => K.E.substep(p, c, dt)); return happenings(K, n); };
-export const damage = (ac, part, amount) => { const [K, n] = run(ac, null, false, (K, p, c) => K.E.damage(p, c, part, amount)); return happenings(K, n); };
-export const breakOff = (ac, part, why) => { const [K, n] = run(ac, null, false, (K, p, c) => K.E.breakPart(p, c, part, Math.max(0, WHY.indexOf(why)))); return happenings(K, n); };
+export const substep = (ac, dt, env) => told(ac, run(ac, env, true, (K, p, c) => K.E.substep(p, c, dt)));
+export const damage = (ac, part, amount) => told(ac, run(ac, null, false, (K, p, c) => K.E.damage(p, c, part, amount)));
+export const breakOff = (ac, part, why) => told(ac, run(ac, null, false, (K, p, c) => K.E.breakPart(p, c, part, Math.max(0, WHY.indexOf(why)))));
 export const real = (ac, R) => { run(ac, null, false, (K, p, c) => K.E.real(p, c, modeOf(R))); };
 export const spawn = (ac, env, x, z, heading, pitch, air, y, speed) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; run(ac, env, false, (K, p, c) => K.E.spawn(p, c, x, z, heading, pitch, air ? 1 : 0, y, speed)); };
 export const rest = (ac, env) => { run(ac, env, false, (K, p, c) => K.E.rest(p, c)); };
-export const mend = (ac) => run(ac, null, false, (K, p, c) => K.E.mend(p, c))[1];
+export const repair = (ac) => run(ac, null, false, (K, p, c) => K.E.vsRepair(ac.vessel.p, p, c))[1];
 // a key or a button's (kern/acts.h): the gear asked up or down -> 0 none that folds, 1 not on the ground, 2 down, 3 up; the next flap setting; anything to fix
 export const gear = (ac) => run(ac, null, false, (K, p, c) => K.E.acGear(p, c))[1], flaps = (ac) => run(ac, null, false, (K, p, c) => K.E.acFlaps(p, c))[1];
 export const damaged = (ac) => seen(ac, noWorld(), (p, c) => noWorld().E.acDamaged(p, c) !== 0);
-export const mimic = (ac, dt, env, rocket) => { run(ac, null, false, (K, p, c) => K.E.mimic(p, c, dt, rocket ? 1 : 0, env.groundHeightAtSpawn || 0)); };
+export const mimic = (ac, dt, env, rocket) => { run(ac, null, false, (K, p, c) => K.E.vsOther(ac.vessel.p, ac.built?.aboard?.p || 0, p, c, dt, rocket ? 1 : 0, env.groundHeightAtSpawn || 0, ac.crewSteer || 0)); };
 // the box of each part, its hull's and (tyres) its wheels': low and high corners, six numbers a part; none: infinite, inside out
 export const boxes = (ac, tyres) => { let o; run(ac, null, false, (K, p, c) => { const at = K.E.partBoxes(p, c, tyres ? 1 : 0) >>> 0; o = doubles(K, at, ac.counts[0] * 6).slice(); }); return o; };
 // a stand-in's strips and nothing else, over one block (the hangar's control check: controlCheck.js)
 export const strips = (ac, L) => { init(); const f = new Float64Array(L.length * SIZE.surf + 1); const b = (ac._b = { f, n: [0, L.length, 0, 0, 0, 0] }); return L.map((s, k) => { const q = new Surf(b, 0, s); q._o = k * SIZE.surf; return q; }); };
 export const nth = (ac, w) => (w._o - SIZE.head - ac.counts[0] * SIZE.part - ac.counts[1] * SIZE.surf) / SIZE.wheel, field = (o, t, k) => o._o + AT[t][k]; // (which of the vehicle's wheels w is; where in its block an object's number is)
 export const steerAngle = (ac, w) => { const K = noWorld(), p = enter(ac, K); try { return K.E.steerAngle(p, p - 32, w ? nth(ac, w) : -1); } finally { leave(ac, K, p, true); } };
-export const block = (ac, f) => { const K = noWorld(); if (ac.counts) { const p = enter(ac, K); try { f(K.E, p, p - 32); } finally { leave(ac, K, p, true); } } else { const g = ac._b.f, p = buffer(K, 'stub', g.byteLength + 8); doubles(K, p, g.length).set(g); f(K.E, p, p - 32); } }; // (its block to read, how it's drawn: craftV.js)
+export const block = (ac, f) => { const K = noWorld(); if (ac.counts) { const p = enter(ac, K); try { f(K.E, p, p - 32); } finally { leave(ac, K, p, true); } } else { const g = ac._b.f, p = buffer(K, 'stub', g.byteLength + 8); doubles(K, p, g.length).set(g); f(K.E, p, p - 32); } }; // (its block to read, how it's drawn: vesselK.js)
 export const inertia = (ac) => { const f = ac._f, i = H.I0; return new THREE.Matrix3().set(...f.subarray(i, i + 9)); };
 export const diag = (ac) => Object.fromEntries(['nanResets', 'spinClamps', 'deepPens', 'maxPen', 'recovers', 'gearCollapses'].map((k) => [k, ac._f[H[k]]]));
 export const lastAccel = (ac) => new THREE.Vector3(ac._f[H.accx], ac._f[H.accy], ac._f[H.accz]); // (m/s², the forces' but not the ground's, last small step)
@@ -148,11 +150,4 @@ export const standing = (ac) => { const f = ac._f; return f[H.hasStunt] ? new TH
 export function inTunnel(ac, flaps, f) {
   const was = ac.flaps; ac.flaps = flaps; const K = noWorld(), nS = ac.counts[1], s0 = SIZE.head + ac.counts[0] * SIZE.part; enter(ac, K); const p = copied(ac, K); leave(ac, K, p, true); ac.flaps = was;
   f(K.E, p, p - 32); ac._f.set(doubles(K, p + s0 * 8, nS * SIZE.surf), s0);
-}
-// a broken-off piece, one step; hit(p, speed, surface): its hard knocks
-export function pieceStep(P, dt, env, hit) {
-  const K = into(env, false), n = P.hull.length / 3, p = buffer(K, 'piece', (16 + n * 8) * 8), d = doubles(K, p, 16 + n * 3), q = P.q; v3(d, 0, P.x); v3(d, 3, P.v); v3(d, 6, q); d[9] = q.w; v3(d, 10, P.wW); d[13] = P.mass; d[14] = P.radius; d[15] = P.sleep; d.set(P.hull, 16);
-  let m; try { m = K.E.piece(p, p + 128, n, dt, p + 128 + n * 24, n); } finally { ASK.env = null; } const r = doubles(K, p, 16 + n * 8);
-  P.x.set(r[0], r[1], r[2]); P.v.set(r[3], r[4], r[5]); q.set(r[6], r[7], r[8], r[9]); P.wW.set(r[10], r[11], r[12]); P.sleep = r[15];
-  if (m && hit) for (let k = 0; k < m; k++) { const o = 16 + n * 3 + k * 5; hit(new THREE.Vector3(r[o], r[o + 1], r[o + 2]), r[o + 3], SURF[r[o + 4]]); }
 }

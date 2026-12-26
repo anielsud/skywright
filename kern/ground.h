@@ -124,6 +124,7 @@ static bool physAt(Chunk& C, double x, double z, double& h) {
 struct Ground {
   double half, step, hStep, lsize, cst; i32 N, hR, cR, nch; const float *H, *Hh, *L, *t; Roads* rs;
   i32 cix[256], ciz[256]; Chunk* ch[256];
+  Chunk* last; double li = 1e300, lj = 1e300; // (the chunk last asked for, and its square)
 };
 static inline double triAt(const float* H, int W, double fx, double fz) {
   double fi = fl(fx), fj = fl(fz), u = fx - fi, v = fz - fj; const float* p = H + (int)fj * W + (int)fi; double b = p[W], d = p[1];
@@ -147,10 +148,16 @@ static double sampleToday(const Ground& G, double x, double z) {
   if (G.Hh) { double fx = (x + G.half) / G.hStep, fz = (z + G.half) / G.hStep; int R = G.hR; if (fx >= 0 && fz >= 0 && fx < R && fz < R) { double h = cityAt(G, x, z, triAt(G.Hh, R + 1, fx, fz)); return G.rs && rQ(*G.rs, x, z) ? rOver(*G.rs, h) : h; } }
   return sampleCoarse(G, x, z);
 }
-static Chunk* gLast; static double gI = 1e300, gJ = 1e300;
+OF_PLACE(Ground, theGround)
+#define GND ::theGround()
+#ifdef IN_JOBS
+static Chunk* jobChunk(double i, double j); // (jobGround.h: the chunks a stream worker has been told of)
+#else
+static inline Chunk* jobChunk(double, double) { return 0; }
+#endif
 static double sampleGrid(const Ground& G, double x, double z) {
   if (MAP.on) { double h; int k; if (squares::land(x, z, h, k)) return h; if (squares::here(x, z)) return sampleToday(G, x, z); }
-  if (G.nch) { double i = fl(x / G.lsize), j = fl(z / G.lsize); if (i != gI || j != gJ) { gI = i; gJ = j; gLast = 0; for (int q = 0; q < G.nch; q++) if (G.cix[q] == i && G.ciz[q] == j) { gLast = G.ch[q]; break; } }
-    double h; if (gLast && physAt(*gLast, x, z, h)) return h; }
+  if (G.lsize != 0) { double i = fl(x / G.lsize), j = fl(z / G.lsize); if (i != GND.li || j != GND.lj) { GND.last = 0; for (int q = 0; q < G.nch; q++) if (G.cix[q] == i && G.ciz[q] == j) { GND.last = G.ch[q]; break; } if (!GND.last) { Chunk* c = jobChunk(i, j); GND.last = c; } GND.li = i; GND.lj = j; }
+    double h; if (GND.last && physAt(*GND.last, x, z, h)) return h; }
   return sampleToday(G, x, z);
 }

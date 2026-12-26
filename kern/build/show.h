@@ -9,16 +9,14 @@
 //  - Hot (past Mach 1): a pass of the glow alone over the lean ones; the whole program has it in it.
 #pragma once
 #include "build/coats.h"
+#include "build/seen.h"
 namespace build {
 struct Thing : Drawn { i32 lot, hurt, ver, solo, fold, todo; float col[4]; }; // (a lot of its, or of a hurt part's, or a loose piece; todo: baked later)
 struct Loose { Coat c; Shp s; double M[16]; }; // (a piece of the page's own: a stand's, a flame's knots: its paint, its shape, where it was in the vehicle as it was given)
-struct Seen { // (a frame, from the page)
-  double root[16], eye[3], pix, sun[4], night, heat[12]; i32 on, hot, changed, nFold, nSolo, lamps; const float* table; const double *fold, *solo; const float* lampOn; double lampU[5], lampM[16], flash[2]; // (pix: a pixel's size a metre off; sun: towards it, and whether a cabin's baked sun is read; flash: its lamps' clock, how dark it is; fold: a part, its plane; solo: SOLO numbers each: its place, shown, colour, how clear)
-};
-enum { SOLO_N = 21, MORE = 1, ASKS = 2 };
+enum { MORE = 1, ASKS = 2 };
 
 struct Show : Coats {
-  Vehicle* V; i32 nRow, across, high, made, lit, drew, born, tris; double* key; List<Loose> X; List<Thing> T; List<i32> ask;
+  Vehicle* V; i32 sent, nRow, across, high, made, lit, drew, born, tris; double* key; List<Loose> X; List<Thing> T; List<i32> ask;
 
   // a piece drawn by itself, by number: the vehicle's own (V->O), then the page's
   const Coat& coatOf(int k) const { return k < V->O.n ? coat(V->N.p[V->O.p[k].node].paint) : X.p[k - V->O.n].c; }
@@ -67,17 +65,17 @@ struct Show : Coats {
   
   const double* soloAt(const Thing& t, const Seen& f) const { return t.solo < f.nSolo ? f.solo + t.solo * SOLO_N : 0; }
   void colour(Thing& t, const Seen& f) const { const double* q = soloAt(t, f); if (q) for (int k = 0; k < 4; k++) t.col[k] = (float)q[17 + k]; }
-  int frame(const Seen& from) {
+  int frame(Seen& from) {
     const Seen f = from; rootAt = f.root; if (born != PEN.age) { born = PEN.age; W.n = I.n = T.n = P.n = 0; memset(&L.mesh, 0, 12); start(); }
-    const bool blaze = f.hot && f.heat[7] > 150; float h[12]; for (int k = 0; k < 12; k++) h[k] = (float)f.heat[k]; const bool warm = f.hot && (blaze || !heatSent); if (warm) heatSent = blaze ? 2 : 1; light(f.sun, f.night, f.flash, warm ? h : 0);
+    const double* a = f.air; const bool blaze = a && a[9] > 150; float h[12]; if (a) for (int k = 0; k < 3; k++) { h[k] = (float)a[k]; h[4 + k] = (float)a[3 + k]; h[8 + k] = (float)a[6 + k]; } if (a) { h[3] = (float)f.len; h[7] = (float)a[9]; h[11] = (float)a[10]; } const bool warm = a && (blaze || !heatSent); if (warm) heatSent = blaze ? 2 : 1; light(f.sun, f.night, f.flash, warm ? h : 0);
     const double dx = f.eye[0] - f.root[12], dy = f.eye[1] - f.root[13], dz = f.eye[2] - f.root[14], d = hyp3(dx, dy, dz); const bool far = !room && enough(FAR_ERR, d, f.pix, wantFar);
     if (far != (wantFar != 0)) { wantFar = far; for (int k = 0; k < T.n; k++) { Thing& t = T.p[k]; range1(t.whole); for (Bit& b : t.part) range1(b); range1(t.hot); } }
-    const bool all = built(f); if (ask.n) { end(); return ASKS; } if (!drew || f.changed) if (f.table) { drew = 1; texels(table, across * 4, high, f.table, (u32)(across * high * 64)); }
+    const bool all = built(f); if (ask.n) { end(); return ASKS; } if (!drew || f.changed) if (f.table) { drew = 1; from.changed = 0; sent++; texels(table, across * 4, high, f.table, (u32)(across * high * 64)); }
     float M[16]; for (int k = 0; k < 16; k++) M[k] = (float)f.root[k];
-    for (int k = 0; k < T.n; k++) { Thing& t = T.p[k]; bool on = f.on; const float* at = M; float S16[16]; if (t.solo >= 0) { const double* q = soloAt(t, f); if (!q) continue; on = on && q[16] != 0; double w[16]; if (q[16] == 2) memcpy(w, q, 128); else painting::onto(f.root, q, w); for (int e = 0; e < 16; e++) S16[e] = (float)w[e]; at = S16; if (on) livePiece(t, f); }
+    for (int k = 0; k < T.n; k++) { Thing& t = T.p[k]; bool on = f.on != 0; const float* at = M; float S16[16]; if (t.solo >= 0) { const double* q = soloAt(t, f); if (!q) continue; on = on && q[16] != 0; double w[16]; if (q[16] == 2) memcpy(w, q, 128); else painting::onto(f.root, q, w); for (int e = 0; e < 16; e++) S16[e] = (float)w[e]; at = S16; if (on) livePiece(t, f); }
       each(t, [&](Bit& b, bool glow) { const bool v = on && b.n > 0 && (!glow || blaze); show(b.d, v); if (v) place(b.d, at); });
       if (t.fold && t.mi) for (int e = 0; e < f.nFold; e++) if ((int)f.fold[e * 5] == t.fold - 1) { const double* q = f.fold + e * 5; put(t.mi, low::clipP, (float)q[1], (float)q[2], (float)q[3], (float)q[4]); } }
-    if (L.n) { float u[5], m[16]; for (int k = 0; k < 5; k++) u[k] = (float)f.lampU[k]; for (int k = 0; k < 16; k++) m[k] = (float)f.lampM[k]; lamps(f.on && f.lamps, f.lampOn, u, m); } end(); return all ? 0 : MORE;
+    if (L.n) { float u[5]; for (int k = 0; k < 5; k++) u[k] = (float)f.lampU[k]; lamps(f.on != 0 && f.lamps, f.lampOn, u, M); } end(); return all ? 0 : MORE;
   }
   // a loose piece's changes: its colour, how clear it is, a panel's needles moved
   void livePiece(Thing& t, const Seen& f) {
@@ -104,15 +102,15 @@ EX(showLamps) void showLamps(build::Show* s, int n, const float* pos, const floa
 // picture k there: its texture, its sampler, where it lies; again: the same, changed (what wears it wears the new one: after penBegin)
 EX(showPicture) void showPicture(build::Show* s, int k, u32 id, u32 how, int flip, int plain, const double* m) { s->picture(k, id, how, flip, plain, m); }
 // a frame (after penBegin) -> MORE: again at once, there's more to make (what's written sent on first); ASKS: it needs pictures first: showAsks, their numbers after how many
-EX(showFrame) int showFrame(build::Show* s, const build::Seen* f) { return s->frame(*f); }
+EX(showFrame) int showFrame(build::Show* s, build::Seen* f) { return s->frame(*f); }
 EX(showAsks) const i32* showAsks(const build::Show* s) { i32* o = anew<i32>(s->ask.n + 1); o[0] = s->ask.n; memcpy(o + 1, s->ask.p, s->ask.n * 4); return o; }
-EX(showSize) int showSize(int what) { return what ? build::SOLO_N : sizeof(build::Seen); }
+EX(showSize) int showSize(int what) { return what ? (int)build::SOLO_N : (int)sizeof(build::Seen); }
 // how much there is: its triangles, on the lean programs, not on them, vertices, things, left to bake, rows
-EX(showCounts) const i32* showCounts(const build::Show* s) { i32* o = azero<i32>(8); o[0] = s->tris; o[1] = s->leanTris; o[2] = s->fallTris; o[3] = s->verts; o[4] = s->T.n; for (int k = 0; k < s->T.n; k++) o[5] += s->T.p[k].todo != 0; o[6] = s->nRow; return o; }
+EX(showCounts) const i32* showCounts(const build::Show* s) { i32* o = azero<i32>(8); o[0] = s->tris; o[1] = s->leanTris; o[2] = s->fallTris; o[3] = s->verts; o[4] = s->T.n; for (int k = 0; k < s->T.n; k++) o[5] += s->T.p[k].todo != 0; o[6] = s->nRow; o[7] = s->sent; return o; }
 EX(showFree) void showFree(build::Show* s) { s->end_(); }
 // every material a vehicle can be drawn with (the warm-up): how many, then their numbers
 EX(showMats) const i32* showMats(build::Vehicle* V, int hot, int fine, int layers) {
-  using namespace build; Show* s = (Show*)azero<u8>(sizeof(Show)); s->V = V; s->hot = hot; s->fine = fine; s->S.n = layers; u8* in = azero<u8>(mat::COUNT); s->P.p = azero<Pict>(PX.n + 1); s->P.n = PX.n; for (int k = 0; k < PX.n; k++) s->P.p[k].plain = PX.p[k].neutral;
+  using namespace build; Show* s = (Show*)azero<u8>(sizeof(Show)); s->V = V; s->hot = hot; s->fine = fine; s->S.n = layers; u8* in = azero<u8>(mat::COUNT); s->P.p = azero<Pict>(PIX.n + 1); s->P.n = PIX.n; for (int k = 0; k < PIX.n; k++) s->P.p[k].plain = PIX.p[k].neutral;
   for (int k = 0; k < V->G.n; k++) { const Lot& g = V->G.p[k]; const Coat& c = coat(g.paint); in[s->wholeOf(c, false, g.fold)] = 1; in[s->wholeOf(c, true, false)] = 1; const int q = s->leanLot(c, g.fold); if (!q) continue; in[q] = 1; if (Show::liveried(c)) for (int e = 1; e < 4; e++) in[Show::edged(q, e)] = 1; if (s->glows(c)) in[mat::vehicle_lean_heat] = 1; }
   for (int k = 0; k < V->O.n; k++) { if (!s->lone(k)) continue; const Coat& c = s->coatOf(k); in[s->wholeOf(c, true, false)] = 1; if (const int q = s->leanSolo(c)) in[q] = 1; } in[mat::vehicle_low_a] = in[mat::vehicle_lamp_low] = 1;
   i32* o = anew<i32>(mat::COUNT + 1); int n = 0; for (int k = 1; k < mat::COUNT; k++) if (in[k]) o[++n] = k; o[0] = n; return o;

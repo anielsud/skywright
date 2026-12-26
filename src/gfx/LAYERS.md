@@ -186,6 +186,17 @@ registerLayer({
   from the counts, at the knee of vertices saved against draws added (about half of the core's frame is per visible
   draw): 125 m squares a fine layout chunk, 250 m a block or a road tile, 64 m roof furniture.
 
+## A layer set up in C++ (`drawn`)
+
+What a layer needs before it can draw is asked for, kept and given back in C++ (`kern/stage.h`: the design is at its top), the same on the website
+and in the app. The sky, the clouds, the weather, the flare, the effects, the flash, the screen's passes, the soft shadow, the HUD, the landing
+lights, the far land, the far canopy and the trees are made there altogether (the trees' photos and their baked shadow are still handed over by the page); the other layers ask it for their materials (`ctx.material`). To set a layer up there:
+
+1. its struct (a `Kit`, `kern/pen.h`) makes its own meshes, textures and instances in its first frame, and is a line of the frame (`kern/show.h`);
+2. `kern/setup.h`: a line in `PLANS`, what it takes at this quality in `takes`, how it is made in `layerNew`, what it allocated itself in `layerEnd`;
+3. on the page `drawn(id, { of, feed })` (`src/gfx/stageK.js`) in place of `registerLayer`: `of` says what it is of (addresses), `feed` writes a frame's
+   numbers. A picture is a line in `stage.h` `PICT`; one the page paints itself has no place there.
+
 ## Warm-up: declare every output (OUTPUTS)
 
 Under Chrome a GL program is linked only at its first real draw, and `Material::compile` does not prevent that (on
@@ -201,7 +212,8 @@ export const OUTPUTS = {
 };
 ```
 
-then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/warm.json`. That is all.
+then runs `node gfx/build/warm_manifest.mjs` and `kern/build.sh game`, and commits what they write (`warm.json`, `kern/outputs.h`, `kern/quality.h`, the module).
+The same after a change to the tables of `src/gfx/quality.js`. That is all.
 
 - **Static data.** The constant is read from the source text, never by running the module: plain strings, arrays and
   objects only. List every output any state can switch to (day and night, damage, fades, lamps, each vehicle), not just
@@ -210,7 +222,7 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
   Blending, culling, depth state, instancing and the vertex layout make no new program. `warm: false` declares an
   output the layer obtains but only a diagnostic switch draws: allowed, not warmed.
 - **The manifest.** `gfx/build/warm_manifest.mjs` reads every module's `OUTPUTS` with `gfx/materials/materials.json`
-  and writes one file. The Node suite `warmmanifest` fails if the file is stale, a declared output is not baked or a
+  and writes `warm.json`, which the tools and suites read, and the same as C++ (`kern/outputs.h`), which the game goes by. The Node suite `warmmanifest` fails if the file is stale, a declared output is not baked or a
   `skinned` output has no skinning variant, and lists baked outputs no layer declares (dead) and layer modules with no
   `OUTPUTS`.
 - **Only what this flight can draw.** An entry's `maps`, `tiers` and `needs` say when it can be drawn; an output whose
@@ -224,7 +236,7 @@ then runs `node gfx/build/warm_manifest.mjs` and commits `assets/gfx/materials/w
   a need from the code that picks the output, never from what one session drew; the session in the PR that adds a
   need must show the ledger at 0 on every map it changes. The hangar and the tunnel show any design: no vehicle needs
   there.
-- **At the loading screen.** When a view's layers are made, `Layers` loads every output their entries list that can
+- **At the loading screen.** When a view's layers are made, the Stage (`kern/stage.h` `view`) loads every output their entries list that can
   be drawn here, keeps it for the page's life, and sends the core one `MATERIAL_WARM` (gfx/core/warm.inl: a zero-area
   triangle per (output, variant), 4 a drawn frame). The flight's loading screen waits on it ("Getting the paint ready…
   (n of N)"), the boot splash for the hangar, and the tunnel's "Opening the wind tunnel…" screen for the tunnel's (main.js

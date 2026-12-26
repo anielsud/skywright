@@ -290,7 +290,7 @@ struct Street {
   // birds within r of a point: struck (their places left in to)
   int strike(V3 p, double r, double* to) { int n = 0; for (int k = 0; k < nF; k++) { Flock& f = F[k]; const V3 e = f.c - p; if (dot(e, e) > (r + 60) * (r + 60)) continue; for (int i = (int)f.i0; i < (int)f.i1; i++) { Bird& b = B[i]; const V3 q = b.p - p; if (b.alive && dot(q, q) < r * r) { b.alive = 0; game::put(to + n++ * 3, b.p); } } } return n; }
   void contacts(Vehicle* A, double id, double* w) {
-    O[0] = O[1] = 0; int n = 0; for (int k = 0; k < nNear; k++) { Lane& L = *lanes[nearL[k]]; for (int j = 0; j < L.nq; j++) { const Car& c = C[L.q[j]]; if (c.at == frame && !c.tow) close[n++] = L.q[j]; } } for (int k = 0; k < nLoose; k++) close[n++] = loose[k]; if (!n) return;
+    FL.O[0] = FL.O[1] = 0; int n = 0; for (int k = 0; k < nNear; k++) { Lane& L = *lanes[nearL[k]]; for (int j = 0; j < L.nq; j++) { const Car& c = C[L.q[j]]; if (c.at == frame && !c.tow) close[n++] = L.q[j]; } } for (int k = 0; k < nLoose; k++) close[n++] = loose[k]; if (!n) return;
     double cx = 0, cz = 0, pr = 0, ay = 0; if (A) {
       Flight F(*A); double alive = 0; for (int i = 0; i < A->np; i++) alive += A->P[i].alive != 0; if (id != boxId || alive != boxN) { F.makeBox(); memcpy(box, F.box, sizeof box); boxId = id; boxN = alive; }
       V3 K[8]; double y0 = INF, y1 = -INF; for (int i = 0; i < 8; i++) { K[i] = F.at(box[i]); y0 = lo(y0, K[i].y); y1 = hi(y1, K[i].y); cx += K[i].x / 8; cz += K[i].z / 8; } for (int i = 0; i < 8; i++) pr = hi(pr, hyp2(K[i].x - cx, K[i].z - cz)); ay = F.x.y;
@@ -303,10 +303,10 @@ struct Street {
         // the car out of you (all the way: it is the light one), then the blow: a mass of 1 (you) against MASS, some bounce, a little friction along the faces
         const double rx = kx / q - c.px, rz = kz / q - c.pz; c.px -= nx * best; c.pz -= nz * best; const double rvx = F.v.x - c.vx, rvz = F.v.z - c.vz, vn = rvx * nx + rvz * nz, iv = 1 + 1 / MASS; if (vn >= 0) continue;
         const double jn = (-(1 + BOUNCE) * vn) / iv, tx = rvx - vn * nx, tz = rvz - vn * nz, tl = hyp2(tx, tz), jt = tl > 1e-3 ? lo(tl / iv, 0.4 * jn) / tl : 0, dvx = (-jn * nx + jt * tx) / MASS, dvz = (-jn * nz + jt * tz) / MASS;
-        F.v.x += jn * nx - jt * tx; F.v.z += jn * nz - jt * tz; c.vx += dvx; c.vz += dvz; c.w = clampd(c.w + ((rz * dvx - rx * dvz) * 12) / (m.L * m.L + m.W * m.W), -5, 5); O[0] = hi(O[0], -vn);
+        F.v.x += jn * nx - jt * tx; F.v.z += jn * nz - jt * tz; c.vx += dvx; c.vz += dvz; c.w = clampd(c.w + ((rz * dvx - rx * dvz) * 12) / (m.L * m.L + m.W * m.W), -5, 5); FL.O[0] = hi(FL.O[0], -vn);
       }
     }
-    double bump = O[0], down = 0; // (O is anyone's: the page's answers go through it)
+    double bump = FL.O[0], down = 0; // (O is anyone's: the page's answers go through it)
     if (w && w[5]) for (int k = 0; k < n; k++) {
       Car& c = C[close[k]]; const Model& m = mod(c); if (ab(w[1] - c.py) > 1.5) continue; double nx, nz, push; if (!outOf(c.px, c.pz, c.hx, c.hz, m.L * 0.5, m.W * 0.5, w[0], w[2], 0.3, true, nx, nz, push)) continue;
       const double vx = c.loose ? c.vx : c.hx * c.v, vz = c.loose ? c.vz : c.hz * c.v, sp = hyp2(vx, vz); if (sp > KNOCK_V && m_street(Q_KNOCK, vx, vz, c.py + 0.7, sp) > 0) { down = 1; if (!c.loose) c.v *= 0.6; break; }
@@ -315,7 +315,7 @@ struct Street {
     // what is in the way: you, your vehicle, the knocked cars
     double ob[8 + 4 * 32]; int no = 0; auto add = [&](double x, double y, double z, double r) { if (no < 34) { double* o = ob + no++ * 4; o[0] = x; o[1] = y; o[2] = z; o[3] = r; } }; if (w) add(w[3], w[1], w[4], 0.5); if (A) add(cx, ay, cz, lo(6, pr * 0.75)); for (int k = 0; k < nLoose; k++) { const Car& c = C[loose[k]]; add(c.px, c.py, c.pz, hi(mod(c).W * 0.5, mod(c).L * 0.35)); }
     if (no) for (int k = 0; k < n; k++) { Car& c = C[close[k]]; if (c.loose) continue; const double hw = mod(c).W * 0.5, hl = mod(c).L * 0.5; double g = INF; for (int i = 0; i < no; i++) { const double* o = ob + i * 4; if (ab(o[1] - c.py) > 4) continue; const double dx = o[0] - c.px, dz = o[2] - c.pz, al = dx * c.hx + dz * c.hz; if (al <= 0 || al > 40) continue; if (ab(dx * c.hz - dz * c.hx) < hw + o[3] + 0.3) g = lo(g, al - hl - o[3]); } if (g < INF) { c.stopFor = g; c.stopAt = frame; } }
-    O[0] = bump; O[1] = down;
+    FL.O[0] = bump; FL.O[1] = down;
   }
 
   // ---- birds: flocks that wander, each bird steering for its flock's middle; past BIRD_FAR a flock drifts along as it is, not drawn

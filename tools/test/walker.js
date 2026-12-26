@@ -13,6 +13,7 @@
 //              each part back on at its place as built, its own materials and shape back, the mass as built, nothing
 //              left to fix; a Dune Buggy dropped nose first from 14 m onto the runway (a real crash: dented, scorched) repaired drives off again
 import * as THREE from 'three';
+import { dent, knocked } from './knocks.js';
 import { STANDINS, faces } from './walls.js';
 import { randomBuilds } from './meshcheck.js';
 import { WorldK } from '../../src/worldK.js';
@@ -194,15 +195,15 @@ export async function runCase(c, { presets }) {
     const pos = new THREE.Vector3(W.runway.x, 0, W.runway.len / 2 - 120), bad = [];
     // as built: where every triangle is and which paint it wears (what's drawn from it: kern/build/draw.h), each part's place
     const drawn = (ac) => { const B = ac.built, { n, p, how, node } = B.shop.soup(B.V), at = p.slice(0, n * 9), who = node.slice(0, n), was = how.slice(0, n), N = B.nodes(); return { at, how: was, who, paint: Array.from(who, (k) => N.paint(k)) }; };
-    const snap = (ac) => ({ parts: ac.parts.map((p) => ({ p, m: p.m.clone() })), ...drawn(ac), hurt: ac.built.hurt.size });
+    const snap = (ac) => ({ parts: ac.parts.map((p) => ({ p, m: p.m.clone() })), ...drawn(ac), hurt: knocked(ac.built).length });
     const differs = (ac, S0, mass0) => {
       const why = [];
       for (const { p, m } of S0.parts) {
-        if (!p.alive || ac.built.off.has(p.i)) { why.push(`${p.name} not on`); continue; }
+        if (!p.alive || ac.vessel.off(p.i)) { why.push(`${p.name} not on`); continue; }
         if (p.m.elements.some((v, i) => Math.abs(v - m.elements[i]) > 1e-9)) why.push(`${p.name} out of place`);
         if (p.dmg || p.scorched) why.push(`${p.name} still damaged`);
       }
-      ac.built.step(0); const now = drawn(ac), whose = (i) => ac.parts[ac.built.parts[S0.who[i]]]?.name ?? 'a link'; if (ac.built.hurt.size !== S0.hurt) why.push('parts still drawn as hurt');
+      ac.built.step(0); const now = drawn(ac), whose = (i) => ac.parts[ac.built.parts[S0.who[i]]]?.name ?? 'a link'; if (knocked(ac.built).length !== S0.hurt) why.push('parts still drawn as hurt');
       if (now.who.length !== S0.who.length) why.push(`${now.who.length} triangles of ${S0.who.length}`);
       else { const k = now.at.findIndex((v, i) => Math.abs(v - S0.at[i]) > 1e-5), q = now.paint.findIndex((v, i) => v !== S0.paint[i]); if (k >= 0) why.push(`${whose((k / 9) | 0)} dented or out of place`); if (q >= 0) why.push(`${whose(q)} scorched`); }
       if (Math.abs(ac.mass - mass0) > mass0 * 1e-6) why.push(`mass ${ac.mass.toFixed(1)} of ${mass0.toFixed(1)}`);
@@ -214,7 +215,7 @@ export async function runCase(c, { presets }) {
       const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot); ac.spawn(env, pos.clone(), 0.4);
       const S0 = snap(ac), mass0 = ac.mass; ac.root.updateMatrixWorld(true);
       if (ac.damaged) { bad.push(`${d.name}: damaged as built`); continue; }
-      ac.parts.forEach((p, k) => { if (!k) return; const c0 = ac.worldPoint(p.center); ac.deform(p, c0, new THREE.Vector3(0, -1, 0), 0.25); ac.damage(p, p.hp * 0.6, c0); });
+      ac.parts.forEach((p, k) => { if (!k) return; const c0 = ac.worldPoint(p.center); dent(ac.built, p.i, p.center, new THREE.Vector3(0, -1, 0), 0.25); ac.damage(p, p.hp * 0.6, c0); });
       ac.parts.forEach((p, k) => { if (k && k % 2 === 0 && p.alive) ac.breakPart(p.i, 'impact'); });
       if (ac.dead) continue; // (nothing left but the core: not a case)
       if (ac.damaged) dmgSeen++; lost += ac.parts.filter((p) => !p.alive).length;

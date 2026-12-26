@@ -1,7 +1,7 @@
 // The hangar's own work over the bench (bench.h): the camera that goes round the vehicle, what a finger or a mouse does, what's being put on, the marks over it, when it's to be built again
-// and when a frame is to be drawn. The page (src/hangar.js) has the menus, the sounds and the built vehicle.
-//   point, wheel, key   what the player does goes in as it comes. Where it takes knowing what of the vehicle lies under the pointer they say RAY: whoever has the built vehicle finds what
-//                       that ray (out.ray) meets and says so (met), and is told what came of it
+// and when a frame is to be drawn. The session it's part of, and who asks what of it: yard.h.
+//   point, wheel, key   what the player does goes in as it comes. Where it takes knowing what of the vehicle lies under the pointer they say RAY: what that ray (out.ray) meets is then
+//                       given (met), which says what comes of it
 //   frame               once a frame: all of it moved on -> whether to draw, and whether the vehicle is due to be built whole again
 //   build, built, held  it's to be built (how); it was, and stands here (its boxes in); its parts were only moved
 // What there is to show is in Out. And the hangar's light at an hour of the day (hour), with the sun's shafts and the dust in them, and what of it falls on the floor (floorOf).
@@ -25,13 +25,13 @@ struct Hangar {
     V3 at; Qt q; double near, aspect; V3 mid; double minD, maxD; V3 core; double R; // (the camera, what it goes round, how near and far it may; the ball the vehicle's in)
     double y, up; V3 ray, along; double chosen; // (how high it stands, nose up or not; the ray asked about; the part chosen)
     double ghost; V3 gAt; Qt gQ; double flip, clear; double box; V3 bMid, bSize; // (what's being put on, how see-through; round the chosen part)
-    double dots; V3 com, col; Qt push; double lifts, pushes, length; double foot[6], stands; double pitch, yaw, roll, flaps, turns; // (the balance marks: the thrust's arrow; the ground it darkens; the control check: its stick, and where its surfaces' Surf are, as an address)
+    double dots; V3 com, col; Qt push; double lifts, pushes, length; double foot[6], stands; double pitch, yaw, roll, flaps, turns, placing; // (the balance marks: the thrust's arrow; the ground it darkens; the control check: its stick, and where its surfaces' Surf are, as an address; the part being put on)
   } out;
   Orbit O; Qt G; i32 placing, asked, part, stir, moving, held; double px, py, pt, pressed, due, last; V3 hitP, hitN; // (stir: something to draw; due: when it's to be built whole, -1 not; last: when it was last built)
   double hv, hL; V3 h0, hu; Qt hq; i32 hMove, hAxis; // (a button held: how far by now, how far it may go; from where, which way)
 
   void begin() { memset((void*)this, 0, sizeof *this); O.begin({14, 7, 16}, 45); O.maxPhi = PI * 0.97; O.minD = 3; O.maxD = 150; /* (it can swing under: the floor is one-sided) */ G = {0, 0, 0, 1}; placing = -1; due = -1; last = -1e9; out.near = 0.1; out.core = {0, 1.5, 0}; out.R = 4; out.chosen = -1; say(); }
-  void say() { out.at = O.at; out.q = O.q; out.mid = O.mid; out.aspect = O.aspect; out.minD = O.minD; out.maxD = O.maxD; }
+  void say() { out.at = O.at; out.q = O.q; out.mid = O.mid; out.aspect = O.aspect; out.minD = O.minD; out.maxD = O.maxD; out.placing = placing; }
   V3 shown(V3 p) const { return rot(p, G) + V3{0, out.y, 0}; } // (from the design to where it stands)
 
   // ---- the camera and the vehicle. It can't go in through big planes (a little inside the ball round it, about where the skin is) nor so far that it's a small thing in the middle; what's nearer than
@@ -122,33 +122,8 @@ struct Hangar {
   void open(bool on) { in.on = on; stir = 1; if (!on) { due = -1; held = 0; } }
 };
 static Span spanAt(const double* p) { return {get(p), get(p + 3)}; }
-EX(hgNew) Hangar* hgNew() { Hangar* H = (Hangar*)halloc(sizeof(Hangar)); H->begin(); return H; }
-EX(hgEnd) void hgEnd(Hangar* H) { hfree(H); }
-EX(hgAt) double* hgAt(Hangar* H, int o) { return o ? &H->out.at.x : &H->in.on; }
-EX(hgSizes) int hgSizes(int o) { return (o ? sizeof(Hangar::Out) : sizeof(Hangar::In)) / 8; }
-EX(hgOpen) void hgOpen(Hangar* H, int on) { H->open(on); }
-EX(hgAspect) void hgAspect(Hangar* H, double a) { H->resize(a); }
-EX(hgPoint) int hgPoint(Hangar* H, int what, double id, double x, double y, double w, double h, int button, int other, double now) { return H->point(what, id, x, y, w, h, button, other != 0, now); }
-EX(hgMet) int hgMet(Hangar* H, int any, int part, double px, double py, double pz, double nx, double ny, double nz) { return H->met(any != 0, part, {px, py, pz}, {nx, ny, nz}); }
-EX(hgWheel) int hgWheel(Hangar* H, double d) { return H->wheel(d); }
-EX(hgKey) void hgKey(Hangar* H, int bit, int down) { H->key(bit, down != 0); }
-EX(hgLoose) void hgLoose(Hangar* H) { H->held = 0; }
-EX(hgPlay) void hgPlay(Hangar* H) { checkPlay(); H->moving = 1; }
-EX(hgPut) void hgPut(Hangar* H, int id) { H->put(id); }
-EX(hgPlace) int hgPlace(Hangar* H, int at) { return H->place(at != 0); }
-EX(hgNudge) void hgNudge(Hangar* H, int move, int axis, double dir, int first, double held, double ticks) { H->nudge(move != 0, axis, dir, first != 0, held, ticks); }
-EX(hgNudged) int hgNudged(Hangar* H, int first) { return H->nudged(first != 0); }
 // where the chosen part is and how it's turned (degrees), as it's shown
-EX(hgRead) const double* hgRead(Hangar* H) { double* o = azero<double>(6); if (B.has(B.chosen)) { *(V3*)o = rot(B.P.p[B.chosen].at, H->G); *(V3*)(o + 3) = *(const V3*)benchAngles(); } return o; }
-EX(hgBuild) int hgBuild(Hangar* H, int full, int drag, int tap, double now) { return H->build(full != 0, drag != 0, tap != 0, now); }
-EX(hgLater) void hgLater(Hangar* H, double at) { H->due = at; }
-EX(hgBuilt) int hgBuilt(Hangar* H, const double* b, double y, int up) { return H->built(spanAt(b), spanAt(b + 6), spanAt(b + 12), y, up != 0); }
-EX(hgLast) void hgLast(Hangar* H, double now) { H->last = now; }
-EX(hgShifted) void hgShifted(Hangar* H, double now) { H->shifted(now); }
-EX(hgBox) void hgBox(Hangar* H, const double* b) { H->frame(spanAt(b)); }
-EX(hgFrom) void hgFrom(Hangar* H, const double* p) { H->from(get(p), get(p + 3)); }
-EX(hgShow) void hgShow(Hangar* H, const double* b) { H->show(spanAt(b)); }
-EX(hgStep) int hgStep(Hangar* H, double dt, double now) { return H->step(dt, now); }
+static const double* hgRead(const Hangar* H) { double* o = azero<double>(6); if (B.has(B.chosen)) { *(V3*)o = rot(B.P.p[B.chosen].at, H->G); *(V3*)(o + 3) = *(const V3*)benchAngles(); } return o; }
 
 // ---- the light in there at an hour of the day: 6 h the sun's in the east (+x), noon by the door (-z), 18 h west; the door looks a little towards it all day
 struct Daylight { // (all doubles, then lists of floats: src/hangarEnv.js setHour)

@@ -42,11 +42,23 @@ EX(nvFrame) int nvFrame(Nav* N, double dt, double want, int dead, double night, 
 EX(nvFly) int nvFly(Nav* N, double* d, const i32* n, double dt, double night, double fog) { return N->fly(vehicleAt(d, n), dt, night, fog); }
 EX(nvOn) const float* nvOn(const Nav* N) { return N->on; }
 
+// (the beams of one vehicle's lamps, and the light on the ground: made at the first frame)
 struct Beams : Kit {
-  struct Beam { u32 mi, d; float is[4], at[16]; } *b; i32 nb; Beam pool; float is[15];
+  struct Beam { u32 mi, d; float is[4], at[16]; } b[Nav::RAYS]; i32 nb; Beam pool; float is[15];
   u32 shape(int n, const float* pos, const float* uv, const float* nor, const u16* ix, int ni) {
     static const Attr A[3] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {UV0, 1, F32 | 1, 0, 0, 8}, {CUSTOM0, 2, F32 | 2, 0, 0, 12}}; const Buf B[3] = {{pos, (u32)n * 12}, {uv, (u32)n * 8}, {nor, (u32)n * 12}}; return mesh(n, A, 3, B, 3, ix, ni, {{0, 0, 0.5f}, {1, 1, 0.5f}});
   }
+  // a cone along z, its radius 1 where it begins and 0.02 at 1, open at both ends (uv: round it, along it); a 2 x 2 square lying flat
+  void build(const Nav& N) {
+    static const int R = 20, M = (R + 1) * 2; float pos[M * 3], nor[M * 3], uv[M * 2]; u16 ix[R * 6], *q = ix; const double l = hyp2(1, 0.98);
+    for (int k = 0; k < 2; k++) for (int i = 0; i <= R; i++) { const int v = k * (R + 1) + i; const double a = (double)i / R * PI * 2, s = fsin(a), c = fcos(a), r = k ? 0.02 : 1; float *p = pos + v * 3, *n = nor + v * 3; p[0] = (float)(r * s); p[1] = (float)(r * c); p[2] = (float)k; n[0] = (float)(s / l); n[1] = (float)(c / l); n[2] = (float)(0.98 / l); uv[v * 2] = (float)((double)i / R); uv[v * 2 + 1] = (float)k; }
+    for (int i = 0; i < R; i++) { const int a = i, b = i + R + 1, t[6] = {a, b, a + 1, b, b + 1, a + 1}; for (const int c : t) *q++ = (u16)c; }
+    static const float NONE[15] = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, FIRST[15] = {0, 0, 0, 0, 0, -1, 0, 1, 0.9f, 0.95f, 1.6f, 0, 1, 1, 1}, FLAT[12] = {-1, 0, -1, 1, 0, -1, -1, 0, 1, 1, 0, 1}, UP[12] = {0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0}, FUV[8] = {0, 1, 1, 1, 0, 0, 1, 0}; static const u16 FIX[6] = {0, 2, 1, 2, 3, 1};
+    nb = N.nRay; u32 cone = 0; for (int i = 0; i < nb; i++) { if (!cone) cone = shape(M, far(pos, M * 3), far(uv, M * 2), far(nor, M * 3), far(ix, R * 6), R * 6); Beam& w = b[i]; make(w, cone, mat::landing_beam_low, 8); put4(w.mi, par::landing_low::beam, w.is); lampOf(w.mi, NONE, 0); }
+    make(pool, shape(4, FLAT, FUV, UP, FIX, 6), mat::landing_pool_low, 0); offset(pool.mi, -2, -8); // (before what else is see-through: it lights the ground, not what is in the air; past the runway's markings, 0.05 m over the ground and pushed forward (-1, -4): at theirs, rounding would decide which is seen)
+    memcpy(is, FIRST, 60); lampOf(pool.mi, FIRST, 0);
+  }
+  template <class T> static const T* far(const T* p, int n) { T* q = anew<T>(n); memcpy(q, p, (u32)n * sizeof(T)); return q; } // (where it lies till the frame's records are read: pen.h data)
   void make(Beam& q, u32 m, int mat, int place) { q = {}; q.mi = mi(mat); How h; h.cull = false; h.cast = true; q.d = draw(m, q.mi, h); rank(q.d, build::THROUGH, place); memcpy(q.at, UNIT, 64); }
   static double over(V3 p) { return p.y - gridAt(p.x, p.z); }
   // how far along d from o the ground is (coarse steps, then halved); -1: not within its reach
@@ -66,7 +78,7 @@ struct Beams : Kit {
   void put(Beam& q, const float* at) { if (!differ(at, q.at, 16)) return; memcpy(q.at, at, 64); place(q.d, at); }
   // root: the vehicle's matrix
   void frame(const Nav& N, bool on, const double* m) {
-    const Lamp& L = N.spot; const Ray* R = N.ray;
+    if (!pool.d) build(N); const Lamp& L = N.spot; const Ray* R = N.ray;
     for (int i = 0; i < nb; i++) { Beam& q = b[i]; const Ray& r = R[i]; const bool v = on && r.lit != 0; show(q.d, v); if (!v) continue; const float g[4] = {(float)r.col[0], (float)r.col[1], (float)r.col[2], (float)r.k}; if (differ(g, q.is, 4)) { memcpy(q.is, g, 16); put4(q.mi, par::landing_low::beam, g); }
       float at[16]; for (int c = 0; c < 4; c++) for (int e = 0; e < 4; e++) at[c * 4 + e] = (float)(m[e] * r.m[c * 4] + m[4 + e] * r.m[c * 4 + 1] + m[8 + e] * r.m[c * 4 + 2] + m[12 + e] * r.m[c * 4 + 3]); put(q, at); }
     float at[16]; bool lit = on && L.power > 0; if (lit) {
@@ -78,14 +90,4 @@ struct Beams : Kit {
   // the pool's lamp: what differs from `was`
   static void lampOf(u32 mi, const float* v, float* was) { static const int P[3] = {par::landing_low::spotP, par::landing_low::spotD, par::landing_low::spotC}; for (int k = 0; k < 3; k++) if (!was || differ(v + k * 4, was + k * 4, 4)) put4(mi, P[k], v + k * 4); if (!was || differ(v + 12, was + 12, 3)) put3(mi, par::landing_low::spotCol, v + 12); if (was) memcpy(was, v, 60); }
 };
-EX(beamsNew) Beams* beamsNew(int n) { Beams* B = (Beams*)halloc(sizeof(Beams)); memset(B, 0, sizeof *B); B->nb = n; B->b = (Beams::Beam*)halloc(n * sizeof(Beams::Beam) + 8); memset(B->b, 0, n * sizeof(Beams::Beam)); return B; }
-// the two shapes, a unit cone along z and a 2 x 2 quad on the ground: the vertices and corners of each; their lists one after the other
-EX(beamsMake) void beamsMake(Beams* B, const i32* n, const float* pos, const float* uv, const float* nor, const u16* ix) {
-  static const float NONE[15] = {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, FIRST[15] = {0, 0, 0, 0, 0, -1, 0, 1, 0.9f, 0.95f, 1.6f, 0, 1, 1, 1}; u32 cone = 0;
-  for (int i = 0; i < B->nb; i++) { if (!cone) cone = B->shape(n[0], pos, uv, nor, ix, n[1]); Beams::Beam& q = B->b[i]; B->make(q, cone, mat::landing_beam_low, 8); Kit::put4(q.mi, par::landing_low::beam, q.is); Beams::lampOf(q.mi, NONE, 0); }
-  B->make(B->pool, B->shape(n[2], pos + n[0] * 3, uv + n[0] * 2, nor + n[0] * 3, ix + n[1], n[3]), mat::landing_pool_low, 0); // (before what else is see-through: it lights the ground, not what is in the air)
-  Kit::offset(B->pool.mi, -2, -8); // (past the runway's markings, 0.05 m over the ground and pushed forward (-1, -4): at theirs, rounding would decide which is seen)
-  memcpy(B->is, FIRST, 60); Beams::lampOf(B->pool.mi, FIRST, 0); B->end();
-}
-EX(beamsFree) void beamsFree(Beams* B) { B->free(); hfree(B->b); hfree(B); }
 }

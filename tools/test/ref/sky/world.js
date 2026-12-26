@@ -2,7 +2,7 @@
 // JavaScript, built and moved as they did it, round a World of now (oldWorld(W) reads through to W for the rest: its places, the camera's), under the old weather (weather.js).
 import * as THREE from 'three';
 import { FOG, PLANET, weather } from './weather.js';
-import { cloudNoiseTexture } from '../../../../src/sky.js';
+import { cloudNoiseTexture } from './pictures.js';
 import { Place } from '../../../../src/place.js';
 import { placeLook } from '../../../../src/placeLook.js';
 import { shoreJS } from '../../../../src/world.js';

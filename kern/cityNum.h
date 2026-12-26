@@ -12,21 +12,21 @@ typedef unsigned long long u64;
 // is handed out front to back and given back all at once (reset), so nothing is ever freed on its own. J: a job's own (its
 // answer lies in it till the next job), T: scratch, reset many times a job, K: kept (the city's records, its index)
 #ifdef SHARED_HEAP
-static void* sys(u32 n) { return halloc(n); } // (in a module with more in it: its heap, mem.h)
+static void* sys(u32 n, bool place = false) { if (place) return halloc(n); AtHome s; return halloc(n); } // (in a module with more in it: its heap, mem.h; place: the one of the place it is in)
 #else
 static uptr sysAt = 0;
-static void* sys(u32 n) { if (!sysAt) sysAt = heap(); const uptr a = (sysAt + 15) & ~(uptr)15, e = a + n; if (!memTo(e)) __builtin_trap(); sysAt = e; return (void*)a; }
+static void* sys(u32 n, bool = false) { if (!sysAt) sysAt = heap(); const uptr a = (sysAt + 15) & ~(uptr)15, e = a + n; if (!memTo(e)) __builtin_trap(); sysAt = e; return (void*)a; }
 #endif
 struct Chunk { Chunk* next; u32 cap, z0, z1; };
 struct Arena {
-  Chunk *first = 0, *cur = 0; u32 at = 0, unit, all = 0;
-  constexpr Arena(u32 u) : unit(u) {}
+  Chunk *first = 0, *cur = 0; u32 at = 0, unit, all = 0; bool place = false; // (place: a place's, not the module's)
+  constexpr Arena(u32 u, bool p = false) : unit(u), place(p) {}
   char* base() { return (char*)(cur + 1); }
   // (past the block in use: the next one of those not in use yet that it fits, moved up to follow; else a new one, half of all it
   // has so far at least: a few blocks in the end, whatever order the jobs' sizes come in)
   NI void next(u32 n) {
     Chunk **from = cur ? &cur->next : &first, **w = from; while (*w && (*w)->cap < n) w = &(*w)->next;
-    Chunk* q = *w; if (q) *w = q->next; else { u32 cap = n > unit ? n : unit; if (cap < all / 2) cap = all / 2; q = (Chunk*)sys(sizeof(Chunk) + cap); q->cap = cap; all += cap; }
+    Chunk* q = *w; if (q) *w = q->next; else { u32 cap = n > unit ? n : unit; if (cap < all / 2) cap = all / 2; q = (Chunk*)sys(sizeof(Chunk) + cap, place); q->cap = cap; all += cap; }
     q->next = *from; *from = q; cur = q; at = 0;
   }
   NI void* get(u32 n) {

@@ -33,7 +33,7 @@ template <class N> static bool fitNext(FitCols& C, Fit& f, N own) {
   if (m & FB_WALK) { f.walk = C.p[FC_walk]; if (!f.walls) C.bad = true; for (int k = 0; k < f.nw && !C.bad; k++) if (f.walls[k >> 3] >> (k & 7) & 1) if ((q = C.take(FC_walk, 1))) C.take(FC_walk, walkLen(*q)); }
   return !C.bad;
 }
-static bool fitBad = false; // (a file that isn't of this city: the job stops, cityWork.js)
+static bool fitBad = false; // (a file that isn't of this city: the job stops, jobs.cpp)
 static bool fitOpen(const u8* q, u32 n, FitCols& C) { const u8 *p = q + FCN * 4, *end = q + n; C.bad = n < FCN * 4; if (C.bad) return false; for (int c = 0; c < FCN; c++) { const u32 k = rd_<u32>(q); if (k > (u32)(end - p)) { C.bad = true; return false; } C.p[c] = p; C.e[c] = p += k; } C.bad = p != end; return !C.bad; }
 // the buildings of tile t, in the file's order, for a job (one asks for a tile's once); 0: none there (today's way)
 static int fitJob = 0;

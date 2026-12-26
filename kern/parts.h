@@ -29,8 +29,8 @@ struct Place { u16 q[8]; u16 part; u8 run, down; u32 tag; u8 from, to, near, mid
 // a: an arrow's degrees from up, which way a one way goes, whose shield; its text: len letters from text on
 struct Board { u16 w, h; u8 colour, pad; u16 n; u32 at; };
 struct Mark { i16 x, y; u16 size, width, text; i16 a; u8 kind, len; u16 pad; };
-struct Head { u32 mark, bytes; i32 a, c; float base; i32 n; u32 uid; i32 lit, at[CELLS + 1]; float lo[CELLS], hi[CELLS]; i32* grid; i32 stir, boards, marks, chars, pad; Place* pl() const { return (Place*)(this + 1); }
-  const Board* board() const { return (const Board*)(pl() + n); } const Mark* mark_() const { return (const Mark*)(board() + boards); } const char* text() const { return (const char*)(mark_() + marks); } }; // (uid: another each time; lit: it has signals; grid: where what is run into is; stir: another number each time some of it fall)
+struct Head { u32 mark, bytes; i32 a, c; float base; i32 n; u32 uid; i32 lit, at[CELLS + 1]; float lo[CELLS], hi[CELLS]; union { i32* grid; u64 grid8; }; i32 stir, boards, marks, chars; Place* pl() const { return (Place*)(this + 1); }
+  const Board* board() const { return (const Board*)(pl() + n); } const Mark* mark_() const { return (const Mark*)(board() + boards); } const char* text() const { return (const char*)(mark_() + marks); } }; // (uid: another each time; lit: it has signals; grid: where what is run into is, as long in a browser as in the app: the block's bytes are the same; stir: another number each time some of it fall)
 static const u32 LIB = 0x3142494c, PACK = 0x31545250, SIGNED = 0x32545250, MARK = 0x31545241; // (SIGNED: a square's file with faces after its tags)
 enum Err { OK, SHORT, BAD_MARK, BAD_SQUARE, BAD_PART, BAD_COUNT, BAD_LIB, NERR }; static int err;
 static const int NB = 21; static double BAND[NB + 1]; static void bands() { if (BAND[NB] > 0) return; double b = 24; BAND[0] = 0; for (int k = 1; k <= NB; k++) { BAND[k] = b; b *= 1.3; } }
@@ -96,7 +96,7 @@ static inline Head* at(int a, int c) { const squares::Slot* s = squares::slot(a,
 static inline Head* over(double x, double z) { const squares::Slot* s = squares::slotAt(x, z); return s ? (Head*)s->p : 0; }
 // is what stands there told by parts? (whether they are in yet or not)
 static inline bool here(int a, int c) { const squares::Slot* s = squares::slot(a, c); return s && s->is & 4 && !(s->lost & 8) && has(); }
-static void forget() { if (squares::AT || !MAP.lib) return; for (int k = 0; k < MAP.na * MAP.nc; k++) { Head* h = (Head*)MAP.s[k].p; drop(h); MAP.s[k].p = 0; } Store& S = store(); hfree(S.lib); hfree(S.num); hfree(MAP.lib); MAP.lib = 0; }
+static void forget() { if (SQM.AT || !MAP.lib) return; for (int k = 0; k < MAP.na * MAP.nc; k++) { Head* h = (Head*)MAP.s[k].p; drop(h); MAP.s[k].p = 0; } Store& S = store(); hfree(S.lib); hfree(S.num); hfree(MAP.lib); MAP.lib = 0; }
 // the library (its bytes, the heap's: kept), and the index's names (one a line); off: those not to be drawn, a line each, which may end in *. False: err says why
 static bool library(Lib* L, u32 n, const char* names, const char* off) {
   err = OK; static_assert(sizeof(Board) == 12 && sizeof(Mark) == 16 && sizeof(Lib) == 32 && sizeof(Kind) == 40 && sizeof(Part) == 96 && sizeof(Vtx) == 12 && sizeof(Place) == 28, "tools/bake/parts.cpp writes these"); if (n < sizeof(Lib) || L->mark != LIB || L->quads != QUADS || L->kindZ != sizeof(Kind) || L->partZ != sizeof(Part) || L->kinds > 256 || L->parts > 4096 || L->clusters > 4096 || L->bytes() != n) { err = BAD_LIB; return false; }

@@ -21,7 +21,13 @@ extern "C" void* memmove(void* d, const void* s, unsigned long n) { return memcp
 
 // ---- the heap: blocks { size, free } in address order, neighbours joined on free; the free ones also in lists by size (a
 // power of two each), so that finding one doesn't walk every block there is
+// (in a module with places in it (MANY_HEAPS: kern/here.h) there is more than one heap: the session's, HOME, and each place's, given back whole when the place is left. MEM: the one things are
+// made in now. A block says whose it is, so it can be freed whichever that is)
+#ifdef MANY_HEAPS
+struct Blk { u32 n, free : 1, heap : 31; uptr prev; }; // (n: the bytes after this header, 16 at least; prev: the block before, 0 none; heap: its number in WHOSE)
+#else
 struct Blk { u32 n, free; uptr prev; }; // (n: the bytes after this header, 16 at least; prev: the block before, 0 none)
+#endif
 struct Gap { uptr next, last; }; // (a free block's place in its list: in its own first bytes)
 #ifdef LENT_MEMORY
 // (its heap, or any module's outside a browser: pieces the host gives, each one free block with an end mark after it, never free; none given back till the module goes)
@@ -30,20 +36,61 @@ extern "C" __attribute__((import_module("env"), import_name("more"))) uptr p_mor
 #else
 static uptr p_more(u32 n) { return memMore(n); }
 #endif
+#ifdef MANY_HEAPS
+#ifdef __wasm__
+IMPORT(less) void p_less(uptr); // (a piece given back)
+#else
+static void p_less(uptr b) { memLess(b); }
+#endif
+struct Slab;
+struct Heap { uptr last = 0, bin[32] = {}; u32 all = 0, has = 0, id = 0; uptr pieces = 0; Slab *first = 0, *cur = 0, *spare = 0; uptr at = 0, end = 0; }; // (pieces: the latest, each with the one before it in its first bytes; first..end: its arena)
+static constinit Heap HOME; static Heap* MEM = &HOME; static const int MOST_HEAPS = 256; static Heap* WHOSE[MOST_HEAPS] = {&HOME};
+static uptr hTop = ~(uptr)0;
+#define hLast (MEM->last)
+#define hAll (MEM->all)
+#define hBin (MEM->bin)
+#define hHas (MEM->has)
+#define aFirst (MEM->first)
+#define aCur (MEM->cur)
+#define aAt (MEM->at)
+#define aEnd (MEM->end)
+#define aSpare (MEM->spare)
+struct InHeap { Heap* was; InHeap(Heap* h) : was(MEM) { MEM = h; } ~InHeap() { MEM = was; } }; // (made in another for a while)
+struct AtHome : InHeap { AtHome() : InHeap(&HOME) {} };
+#else
 static uptr hTop = ~(uptr)0, hLast = 0; static u32 hAll = 0;
+#endif
 #else
 static uptr hTop = 0, hLast = 0;
 #endif
 #ifndef LENT_MEMORY
-static bool roomTo(uptr e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > k && more < 512) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
+static bool roomTo(uptr e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > 512) more = 512; if (more > k) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
 #endif
+#ifndef MANY_HEAPS
 static uptr hBin[32]; static u32 hHas = 0; // (hHas: which lists hold any)
+struct AtHome { AtHome() {} };
+#endif
 static inline Gap* gapOf(uptr b) { return (Gap*)(b + 16); }
 static inline int binOf(u32 n) { return 31 - __builtin_clz(n); }
 static void gapIn(uptr b) { const int k = binOf(((Blk*)b)->n); Gap* g = gapOf(b); g->last = 0; g->next = hBin[k]; if (hBin[k]) gapOf(hBin[k])->last = b; hBin[k] = b; hHas |= 1u << k; ((Blk*)b)->free = 1; }
 static void gapOut(uptr b) { const int k = binOf(((Blk*)b)->n); Gap* g = gapOf(b); if (g->next) gapOf(g->next)->last = g->last; if (g->last) gapOf(g->last)->next = g->next; else if (!(hBin[k] = g->next)) hHas &= ~(1u << k); ((Blk*)b)->free = 0; }
 #ifdef LENT_MEMORY
-static uptr hMore(u32 n) { u32 z = hAll / 4; z = z < (1u << 18) ? 1u << 18 : z > (8u << 20) ? 8u << 20 : z & ~15u; if (z < n) z = n; const uptr b = p_more(z + 32); if (!b) __builtin_trap(); hAll += z; Blk *B = (Blk*)b, *E = (Blk*)(b + 16 + z); B->n = z; B->prev = 0; E->n = 0; E->free = 0; E->prev = b; gapIn(b); return b; }
+static uptr hMore(u32 n) { u32 z = hAll / 4; z = z < (1u << 18) ? 1u << 18 : z > (8u << 20) ? 8u << 20 : z & ~15u; if (z < n) z = n; 
+#ifdef MANY_HEAPS
+  uptr b = p_more(z + 48); if (!b) __builtin_trap(); *(uptr*)b = MEM->pieces; MEM->pieces = b; b += 16;
+#else
+  const uptr b = p_more(z + 32); if (!b) __builtin_trap();
+#endif
+  hAll += z; Blk *B = (Blk*)b, *E = (Blk*)(b + 16 + z); B->n = z; B->prev = 0; E->n = 0; E->free = 0; E->prev = b;
+#ifdef MANY_HEAPS
+  B->heap = E->heap = MEM->id;
+#endif
+  gapIn(b); return b; }
+#endif
+#ifdef MANY_HEAPS
+static inline void hSame(Blk* a, const Blk* b) { a->heap = b->heap; }
+#else
+static inline void hSame(Blk*, const Blk*) {}
 #endif
 static __attribute__((noinline)) void* halloc(u32 n) {
   n = n < 16 ? 16 : (n + 15) & ~15u;
@@ -56,7 +103,7 @@ static __attribute__((noinline)) void* halloc(u32 n) {
 #ifdef LENT_MEMORY
   if (!b) b = hMore(n);
 #endif
-  if (b) { gapOut(b); Blk* B = (Blk*)b; if (B->n >= n + 64) { const uptr c = b + 16 + n; Blk* C = (Blk*)c; C->n = B->n - n - 16; C->prev = b; const uptr d = c + 16 + C->n; if (d < hTop) ((Blk*)d)->prev = c; else hLast = c; B->n = n; gapIn(c); } return (void*)(b + 16); }
+  if (b) { gapOut(b); Blk* B = (Blk*)b; if (B->n >= n + 64) { const uptr c = b + 16 + n; Blk* C = (Blk*)c; C->n = B->n - n - 16; C->prev = b; hSame(C, B); const uptr d = c + 16 + C->n; if (d < hTop) ((Blk*)d)->prev = c; else hLast = c; B->n = n; gapIn(c); } return (void*)(b + 16); }
 #ifdef LENT_MEMORY
   __builtin_trap();
 #else
@@ -65,20 +112,41 @@ static __attribute__((noinline)) void* halloc(u32 n) {
 }
 static __attribute__((noinline)) void hfree(void* p) {
   if (!p) return; uptr b = (uptr)p - 16; Blk* B = (Blk*)b;
+#ifdef MANY_HEAPS
+  InHeap own(WHOSE[B->heap]);
+#endif
   const uptr c = b + 16 + B->n; if (c < hTop && ((Blk*)c)->free) { gapOut(c); B->n += 16 + ((Blk*)c)->n; if (hLast == c) hLast = b; else ((Blk*)(b + 16 + B->n))->prev = b; }
   if (B->prev && ((Blk*)B->prev)->free) { const uptr a = B->prev; gapOut(a); ((Blk*)a)->n += 16 + B->n; if (hLast == b) hLast = a; else ((Blk*)(a + 16 + ((Blk*)a)->n))->prev = a; b = a; B = (Blk*)a; }
   if (hLast == b) { hTop = b; hLast = B->prev; } else gapIn(b);
 }
 #ifndef __wasm__
 // (the pieces nothing is left in given back to the system)
+#ifdef MANY_HEAPS
+static void hTrim() { for (uptr* w = &MEM->pieces; *w;) { const uptr p = *w, b = p + 16; Blk* B = (Blk*)b; if (!B->free || ((Blk*)(b + 16 + B->n))->n) { w = (uptr*)p; continue; } gapOut(b); hAll -= B->n; *w = *(uptr*)p; memLess(p); } }
+#else
 static void hTrim() { for (SysPiece** w = &memAll; *w;) { SysPiece* q = *w; const uptr b = (uptr)q + 16; Blk* B = (Blk*)b; if (!B->free || ((Blk*)(b + 16 + B->n))->n) { w = &q->next; continue; } gapOut(b); hAll -= B->n; *w = q->next; munmap(q, q->n); } }
+#endif
+#endif
+#ifdef MANY_HEAPS
+// all of a heap given back at once, whatever is still in it; and how it stands: how many pieces, their bytes, blocks in use, their bytes
+static void hWhole(Heap& h) { InHeap in(&h); for (uptr p = h.pieces; p;) { const uptr n = *(uptr*)p; p_less(p); p = n; } const u32 id = h.id; h = Heap(); h.id = id; }
+static void hCount(const Heap& h, double* o) { o[0] = o[1] = o[2] = o[3] = 0; for (uptr p = h.pieces; p; p = *(uptr*)p) { o[0]++; for (const Blk* B = (const Blk*)(p + 16); B->n; B = (const Blk*)((uptr)B + 16 + B->n)) { o[1] += B->n + 16; if (!B->free) { o[2]++; o[3] += B->n; } } } }
+#endif
+// what there is one of for each place (kern/here.h has them all, and defines f), or in a module with no places in it, one: T& f()
+#ifdef MANY_HEAPS
+struct OnePlace;
+#define OF_PLACE(T, f) static inline T& f();
+#else
+#define OF_PLACE(T, f) static T f##_; static inline T& f() { return f##_; }
 #endif
 EX(halloc) void* xhalloc(u32 n) { return halloc(n); }
 EX(hfree) void xhfree(void* p) { hfree(p); }
 
 // ---- the arena: slabs kept between jobs
 struct Slab { Slab* next; u32 n; };
+#ifndef MANY_HEAPS
 static Slab *aFirst = 0, *aCur = 0; static uptr aAt = 0, aEnd = 0;
+#endif
 static void aOpen(Slab* s) { aCur = s; aAt = (uptr)s + 16; aEnd = (uptr)s + 16 + s->n; }
 static void areset() { if (aFirst) aOpen(aFirst); }
 static u32 __attribute__((unused)) aUsed() { u32 k = 0; for (Slab* s = aFirst; s && s != aCur; s = s->next) k += s->n; return aCur ? k + (u32)(aAt - (uptr)aCur) : k; } // (how much of it is in use)

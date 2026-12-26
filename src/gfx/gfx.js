@@ -244,7 +244,7 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
           const r = { requestId: u(0), width: u(1), height: u(2), format: u(3) === 4 ? 'rgba32f' : 'rgba8', frameRequested: u(4), frameDelivered: u(5) };
           const bytes = M.HEAPU8.slice(b + 28, b + 28 + u(6));
           r.data = r.format === 'rgba32f' ? new Float32Array(bytes.buffer) : bytes;
-          const res = reads.get(r.requestId); reads.delete(r.requestId); if (res) res(r);
+          const res = reads.get(r.requestId); reads.delete(r.requestId); if (res) res(r); else api.onRead?.(r); /* (one C++ asked for: stageK.js) */
         } else if (op === EV.CAPS) { /* C2 */
           const u = (k) => dv.getUint32(at + 8 + 4 * k, true), fl = u(0);
           Object.assign(caps, { flags: fl, floatLinear: !!(fl & 1), colorFloat: !!(fl & 2), webUpload: !!(fl & 4), anisotropy: !!(fl & 8),
@@ -392,6 +392,9 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       params.set(id, new Map()); for (const [n, k] of names) bind(id, n, k);
       return id;
     },
+    /* one that C++ made (kern/stage.h): its parameters' numbers, for setParam by name */
+    adopt(id, names) { params.set(id, new Map(names)); },
+    onRead: null,
     /* pre-warm (C2h): compile the material's programs ahead of its first draw; answered by a 'compiled' event.
        variants: VARIANT bits to include (0 = all); high: Filament's HIGH priority queue */
     compileMaterial(material, { variants = 0, high = false } = {}) { P.begin(OP.MATERIAL_COMPILE, high ? 1 : 0).u32(material).u32(variants).end(); },

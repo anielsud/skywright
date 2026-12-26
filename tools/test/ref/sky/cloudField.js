@@ -4,9 +4,8 @@
 // scattering for silver linings. Cheap enough for tablets: one instanced draw, no raymarching.
 import * as THREE from 'three';
 import { FOG } from './weather.js';
-import { cloudNoiseTexture } from '../../../../src/sky.js';
+import { cloudNoiseTexture } from './pictures.js';
 import { makeNoise, mulberry32 } from '../../../../src/noise.js';
-import { puffsK } from '../../../../src/paintK.js';
 
 // 2x2 atlas of puff sprites. RG: normal xy, B: thickness, A: density.
 const ST = 14; // floats per puff in the source array
@@ -15,7 +14,6 @@ const PUFF = 128; // texels a puff
 export function puffPixels() {
   const r = mulberry32(5), all = Array.from({ length: 4 }, () => { // a few overlapping blobs make a cauliflower outline
     const blobs = [[0, -0.05, 0.36]]; for (let i = 0; i < 6; i++) { const a = r() * Math.PI * 2, d = 0.1 + r() * 0.17; blobs.push([Math.cos(a) * d, Math.sin(a) * d * 0.8 + 0.03, 0.14 + r() * 0.12]); } return blobs; });
-  const k = puffsK(PUFF, all.flat(2)); if (k) return k; // (compiled; the rest: the same without)
   const T = PUFF, S = T * 2, data = new Uint8Array(S * S * 4), n = makeNoise(17);
   for (let v = 0; v < 4; v++) {
     const ox = (v % 2) * T, oy = Math.floor(v / 2) * T, blobs = all[v];

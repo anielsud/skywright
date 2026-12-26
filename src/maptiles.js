@@ -39,7 +39,5 @@ export class MapTiles {
   taken() { this.F.E.mmTaken(this.p); }
   // the sheet round a point
   view(x, z) { if (!this.p) this.make(); const V = this.V; V.ver = this.F.E.mmView(this.p, x, z); const f = this.f; V.x0 = f[0]; V.z0 = f[1]; return V; }
-  // New data for the area x0..x1, z0..z1 (world m), e.g. streamed geodata: the tiles over it are rebuilt
-  invalidate(x0, z0, x1, z1) { if (this.p) this.F.E.mmBetter(this.p, x0, z0, x1, z1); }
   dispose() { if (this.p) this.F.E.mmFree(this.p); this.p = 0; }
 }

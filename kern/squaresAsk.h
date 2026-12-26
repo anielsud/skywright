@@ -1,4 +1,4 @@
-// What the page and the workers call of squares.h, ways.h and parts.h (src/squares.js, src/squareWork.js): once a module, after it.
+// What the page and the workers call of squares.h, ways.h and parts.h (src/squares.js, kern/jobs.cpp): once a module, after it.
 #pragma once
 #include "ways.h"
 #include "parts.h"
@@ -24,7 +24,7 @@ EX(squareLand) double squareLand(double x, double z) { double h; int k; return s
 EX(squareKind) int squareKind(double x, double z) { double h; int k; return squares::land(x, z, h, k) ? k : -1; }
 EX(squareMap) squares::Map* squareMap() { return &MAP; }
 // another module's squares read as this one's own (it is in the same memory); 0: its own again
-EX(squareShare) void squareShare(squares::Map* m) { squares::forget(); squares::AT = m; }
+EX(squareShare) void squareShare(squares::Map* m) { squares::forget(); SQM.AT = m; }
 // a square's ways opened (ways.h): their block (the arena's); 0: wayErr says why, wayErrAt in which array
 EX(wayOpen) ways::Head* wayOpen(const u8* b, u32 n, int a, int c) { return ways::open(b, n, a, c); }
 EX(wayErr) int wayErr() { return ways::err; }

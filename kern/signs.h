@@ -281,11 +281,11 @@ EX(snAsk) int snAsk(Signs* S, double x, double z, double* D, int nD, int nB, con
 EX(snDrop) void snDrop(Signs* S, int id) { for (int k = 0; k < S->asks.n; k++) if (S->asks.p[k].id == id) { hfree(S->asks.p[k].D); for (; k + 1 < S->asks.n; k++) S->asks.p[k] = S->asks.p[k + 1]; S->asks.n--; } }
 EX(snAgain) void snAgain(Signs* S) { S->again(); }
 // tests: a street's name (n bytes) as a blade has it: its letters' numbers, how many
-EX(snBrief) i32* snBrief(const u8* t, int n) { Vec<i32> o; Signs::brief(t, n, o); O[0] = o.n; return o.p; }
+EX(snBrief) i32* snBrief(const u8* t, int n) { Vec<i32> o; Signs::brief(t, n, o); FL.O[0] = o.n; return o.p; }
 EX(snMade) i32* snMade(Signs* S) { return S->st; }
 // tests: the camera's at (x, z); the next group to be made: its number (O[0]), its vertices
 EX(snStep) void snStep(Signs* S, double x, double z) { areset(); S->step(x, z); }
-EX(snNext) const void* snNext(Signs* S) { areset(); int id = 0; const void* p = S->next(id); O[0] = id; return p; }
+EX(snNext) const void* snNext(Signs* S) { areset(); int id = 0; const void* p = S->next(id); FL.O[0] = id; return p; }
 EX(snRoom) const void* snRoom(Signs* S) { return S->want.p; } // (where want lies: never moved by a frame, which another module's heap has)
 EX(snWanted) int snWanted(Signs* S, int id) { return S->wanted(id); }
 EX(snFree) void snFree(Signs* S) { hfree(S->own); hfree((void*)S->face); hfree(S->cells.p); hfree(S->list); for (int k = 0; k < S->asks.n; k++) hfree(S->asks.p[k].D); hfree(S->asks.p); hfree(S->want.p); hfree(S); }

@@ -1,4 +1,4 @@
-// A flight's frame, the page's side of kern/play.h (in the World's module: worldK.js). fly(): the stick and pedals go in, your vehicle and all it runs into are moved on, and what happened comes
+// A flight's frame, the page's side of kern/play.h (in the World's place: worldK.js). fly(): the stick and pedals go in, your vehicle and all it runs into are moved on, and what happened comes
 // back; met(): the traffic it runs into in its new places; listen(): once the camera has moved, what there is to hear, and whether the flight is over.
 // What C++ asks of the page meanwhile: what hitsK.js answers.
 import * as THREE from 'three';
@@ -14,7 +14,7 @@ const engSound = (e) => (e.type === 'rotor' ? 'rotor' : e.sound);
 export const engineKinds = (ac) => [...new Set(ac.parts.filter((p) => p.alive && p.engine && engSound(p.engine)).map((p) => engSound(p.engine)))];
 export class PlayK {
   constructor({ world, ac, effects, traffic, running }) {
-    this.world = world; this.ac = ac; this.traffic = traffic.vehicles.K; this.fx = effects; this.pieces = [];
+    this.world = world; this.ac = ac; this.traffic = traffic.vehicles.K;
     const { E } = (this.W = WorldK.of(world)), facts = F(ac.parts.map((p) => { const s = p.smoke; return [p.engine ? VOICES.indexOf(engSound(p.engine)) : -1, BLADES[p.p.id] || 2, s ? (p.d.cannon ? 2 : 1) : 0, /Canopy|Cockpit|Nose/.test(p.name) ? 1 : 0, p.d.wing && p.d.cat === 'wing' ? 1 : 0, p.gear?.skid ? 1 : 0, /wing|tail|gear|prop|extra/.test(p.d.cat || '') ? 1 : 0, ...(s ? [s.pos.x, s.pos.y, s.pos.z, s.color.r, s.color.g, s.color.b] : [0, 0, 0, 0, 0, 0])]; }));
     E.areset(); const p = E.aalloc(facts.byteLength + 8) >>> 0; new Float64Array(E.memory.buffer, p, facts.length).set(facts); this.p = E.plNew(p, ac.parts.length, effects.p, running ? 1 : 0) >>> 0; this.at = [0, 1, 2, 3, 4].map((k) => E.plAt(this.p, k) >>> 0); this.look();
   }
@@ -30,7 +30,7 @@ export class PlayK {
   call(f) { const was = [ASK.play, ASK.street]; ASK.play = this; ASK.street = this.traffic; try { return f(); } finally { [ASK.play, ASK.street] = was; } }
   // what fly() needs, put in: the controls and the rest (c, o: as fly takes them)
   hands(dt, c, env, o) {
-    const { ac, world } = this, E = this.W.E, P = (k) => k?.K.K().P || 0, a = P(world.stunts), b = P(world.waterParks); for (const e of ac.events) if (e.type === 'debris') this.piece(e.debris); /* (broken off since the last frame, not by it) */ E.plWith(this.p, a, b, this.traffic.S);
+    const { ac, world } = this, E = this.W.E, P = (k) => k?.K.K().P || 0, a = P(world.stunts), b = P(world.waterParks); for (const e of ac.events) if (e.type === 'debris') this.piece(e.debris); /* (broken off since the last frame, not by it) */ E.plWith(this.p, a, b, this.traffic.S, ac.vessel.p);
     this.look().in.set([dt, +!!o.foot, c.pitch || 0, c.roll || 0, c.yaw || 0, c.throttle || 0, c.gas || 0, c.rev || 0, c.hand || 0, c.brake || 0, +!!ac.smokeOn, +!!o.high, +!!o.arm, +!!o.warns, env.groundHeightAtSpawn || 0, +!!o.led, +!!o.sound]); world.destruct?.here(); /* (what a blow does: ready for one, with the flight's effects) */
   }
   // dt on. c: the controls; o: { foot, high, arm, warns, led, sound } (play.h In) -> what happened
@@ -48,14 +48,15 @@ export class PlayK {
     const H = this.look().hear, n = (x) => (x === x ? x : null);
     this.sounds = { doppler: H[0], groundSpeed: H[1], slip: n(H[2]), wheelV: n(H[3]), scrape: H[4], buffet: H[5], onGround: H[6] !== 0, gear: GEARS[H[7]], rattle: H[8], fire: H[9] ? { amt: H[10], pos: new THREE.Vector3(H[11], H[12], H[13]) } : null, surface: SURFS[H[16]] }; this.high = H[14] !== 0; this.agl = H[17]; this.water = H[18]; this.ended = OVER[H[15]];
   }
-  // d: a piece the page has (another pilot's), moved on with the rest from now on; the first of them goes when there are too many, here as there (main.js)
-  piece(d) { const { E } = this.W, n = d.hull.length / 3; E.areset(); const p = E.aalloc(136 + d.hull.byteLength) >>> 0, f = new Float64Array(E.memory.buffer, p, 16 + n * 3); f.set([d.x.x, d.x.y, d.x.z, d.v.x, d.v.y, d.v.z, d.q.x, d.q.y, d.q.z, d.q.w, d.wW.x, d.wW.y, d.wW.z, d.mass, d.radius, d.sleep]); f.set(d.hull, 16); E.plPiece(this.p, p, p + 128, n, d.burning); }
-  // L: the pieces, in the order they came: put where they are now
-  lay(L) {
-    if (!L.length) return; const E = this.W.E, p = E.plAt(this.p, 5) >>> 0, z = 176 / 8, f = new Float64Array(E.memory.buffer, p, L.length * z);
-    L.forEach((d, k) => { const o = k * z; d.x.set(f[o], f[o + 1], f[o + 2]); d.v.set(f[o + 3], f[o + 4], f[o + 5]); d.q.set(f[o + 6], f[o + 7], f[o + 8], f[o + 9]); d.wW.set(f[o + 10], f[o + 11], f[o + 12]); d.sleep = f[o + 15]; d.age = f[o + 20]; d.group.position.copy(d.x); d.group.quaternion.copy(d.q); });
+  // d: a piece the page has (another pilot's), moved on with the rest from now on; the first of them goes when there are too many
+  piece(d) { const { E } = this.W, n = d.hull.length / 3; E.areset(); const p = E.aalloc(136 + d.hull.byteLength) >>> 0, f = new Float64Array(E.memory.buffer, p, 16 + n * 3); f.set([d.x.x, d.x.y, d.x.z, d.v.x, d.v.y, d.v.z, d.q.x, d.q.y, d.q.z, d.q.w, d.wW.x, d.wW.y, d.wW.z, d.mass, d.radius, d.sleep]); f.set(d.hull, 16); E.plPiece(this.p, p, p + 128, n, d.burning, d.id); }
+  // the pieces that lie about, as they are now, in the order they came: [{ id, x, v, q, mass, radius, sleep, burning, age }]
+  pieces() {
+    const E = this.W.E, n = E.plBits(this.p); if (!n) return []; const p = E.plAt(this.p, 5) >>> 0, z = 176 / 8, f = new Float64Array(E.memory.buffer, p, n * z), u = new Uint32Array(E.memory.buffer, p, n * z * 2);
+    return Array.from({ length: n }, (_, k) => { const o = k * z; return { id: u[o * 2 + 34], x: new THREE.Vector3(f[o], f[o + 1], f[o + 2]), v: new THREE.Vector3(f[o + 3], f[o + 4], f[o + 5]), q: new THREE.Quaternion(f[o + 6], f[o + 7], f[o + 8], f[o + 9]), mass: f[o + 13], radius: f[o + 14], sleep: f[o + 15], burning: f[o + 18], age: f[o + 20] }; });
   }
-  drop(k) { this.W.E.plDrop(this.p, k); }
+  // every part that has come off, put where its piece lies now (in a flight's frame: kern/round.h)
+  lie() { this.W.E.plLie(this.p); }
   end() { if (this.p && this.W.w) this.W.E.plEnd(this.p); this.p = 0; }
 }
 // a sound: which, how loud, where (none: anywhere), and a footstep's softness (kern/afoot.h)

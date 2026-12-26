@@ -43,18 +43,6 @@ function tick(renderer, scene) {
   NAV_U.fogK.value = scene?.fog?.density ? scene.fog.density * 0.6 : 0;
 }
 
-// A faint cone of light in the air in front of a landing light / searchlight (fake volumetric: brightest along the
-// axis and near the lamp, soft at the edges, gone where it would be seen end-on).
-let _beamGeo = null;
-export function beamGeometry() { // unit cone along +z: apex at the origin, 1 long, radius 1 at the far end
-  if (_beamGeo) return _beamGeo;
-  const g = new THREE.CylinderGeometry(1, 0.02, 1, 20, 1, true);
-  // CylinderGeometry: uv.y 1 at the top (+y). Put the apex (top) at the origin and the open end at +z.
-  g.translate(0, -0.5, 0); g.rotateX(-Math.PI / 2);
-  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
-  return (_beamGeo = g);
-}
-
 // ---------------- where the lamps go ----------------
 // Lamps for a vehicle built from parts (kern/build/lamps.h). parts: [{ d (the PARTS def), i (part index) }]. kind: 'plane' | 'heli' | 'car' | 'bike' (default: guessed
 // from the parts). Returns [{ mode, pos, dir, color, size, power, part }], .box round the points they were placed by.
@@ -107,7 +95,7 @@ export class NavLights {
     g.setAttribute('on', new THREE.BufferAttribute(this.on, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); // never culled (the lamps outshine the model's bounds)
     this.points = new THREE.Points(g, lampMaterial());
-    this.points.frustumCulled = false; this.points.renderOrder = 5; this.points.onBeforeRender = tick;
+    this.points.userData.nav = this; this.points.frustumCulled = false; this.points.renderOrder = 5; this.points.onBeforeRender = tick;
     root.add(this.points);
     // (their numbers there, for the tools and tests that look at them or set them)
     this.beams = land.map((_, k) => { const o = HEAD + SPOT + k * RAY, b = nums(this.S, { k: o + 4, visible: o }); Object.defineProperty(b, 'm', { get: () => new THREE.Matrix4().fromArray(this.S.view(NUMS), o + 5) }); Object.defineProperty(b, 'col', { get: () => new THREE.Color().fromArray(this.S.view(NUMS), o + 1) }); return b; });
@@ -116,6 +104,8 @@ export class NavLights {
   }
   get land() { return this.S.view(NUMS)[0]; } set land(v) { this.S.view(NUMS)[0] = v; }
   get shines() { return this.S.view(NUMS)[1] !== 0; } // (a beam, or the light on the ground)
+  // where they are said in the module (n of them): what draws them reads them there (gfx/layers/vehicleShow.js)
+  get litAt() { const { E, p } = this.S; if (this.of !== p) { this.of = p; this.where = E.nvOn(p) >>> 0; } return this.where; }
   lit() { const { E, p } = this.S; return new Float32Array(E.memory.buffer, E.nvOn(p) >>> 0, this.lights.length).slice(); }
   // which lamps are on has changed: told the points
   told(is) { if (!is) return; this.on.set(this.lit()); this.points.geometry.attributes.on.needsUpdate = true; }

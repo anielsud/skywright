@@ -1,4 +1,4 @@
-// Node suite: what drives and walks on New York's new roads, opened (kern/ways.h, src/squareWork.js): a file written here and every number in its block; what must not pass
+// Node suite: what drives and walks on New York's new roads, opened (kern/ways.h, src/jobsK.js): a file written here and every number in its block; what must not pass
 // (cut short, spoilt, another version, another square, a link to nothing); and, where they are linked in (assets/real/nyc/squares/t: not in git), the baked ones against
 // another reader (fixtures/ways.js): every lane and turn where the file has it, and every link between squares meeting at the same centimetre.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { pack, read, crossroads, town } from './fixtures/ways.js';
 
-export const nodeSuite = { files: ['kern/ways.h', 'kern/squares.h', 'src/squareWork.js', 'tools/test/fixtures/ways.js'], headless: true };
+export const nodeSuite = { files: ['kern/ways.h', 'kern/squares.h', 'src/jobsK.js', 'tools/test/fixtures/ways.js'], headless: true };
 const DIR = fileURLToPath(new URL('../../assets/real/nyc/squares/t/', import.meta.url));
 export function cases() { return [{ id: 'opened' }, { id: 'broken files' }, ...(existsSync(DIR) ? [{ id: 'baked', cost: 12 }] : [])]; }
 // a block's lines, as they lie in it (kern/ways.h Head, Line, P3)
@@ -17,7 +17,7 @@ export function block(b) {
   const name = (k) => new TextDecoder().decode(b.subarray(h.text + i(h.nameAt + k * 4), h.text + i(h.nameAt + k * 4 + 4))); return { h, line, pts: (k) => { const l = line(k); return pts(l.at, l.n); }, name };
 }
 export async function runCase(c) {
-  const { openWays } = await import('../../src/squareWork.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) }), close = (a, b, e = 1e-6) => Math.abs(a - b) <= e, off = (A, B) => A.reduce((m, p, k) => Math.max(m, ...[0, 1, 2].map((e) => Math.abs(p[e] - B[k][e]))), A.length === B.length ? 0 : 1e9);
+  const { openWays } = await import('../../src/jobsK.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) }), close = (a, b, e = 1e-6) => Math.abs(a - b) <= e, off = (A, B) => A.reduce((m, p, k) => Math.max(m, ...[0, 1, 2].map((e) => Math.abs(p[e] - B[k][e]))), A.length === B.length ? 0 : 1e9);
   if (c.id === 'opened') {
     const T = crossroads({ at: [-1000, 3000] }), f = town({ ...T, names: ['', 'Église–Straße "A"', '\\ \u4e2d'] }, { base: 1234 }).get('-3_7'), B = block(openWays(f.z, -3, 7)), R = read(f.z);
     ok('the square, and its counts', B.h.a === -3 && B.h.c === 7 && B.h.nl === 8 && B.h.nj === 1 && B.h.ng === 4 && B.h.nw === 4 && B.h.np === 4 && B.h.nt === 12 + 4, JSON.stringify(B.h)); ok('names, whatever letters', B.name(0) === '' && B.name(1) === 'Église–Straße "A"' && B.name(2) === '\\ \u4e2d', [B.name(1), B.name(2)]);

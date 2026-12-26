@@ -1,0 +1,39 @@
+// What there is one of for each place. The game's module (game.cpp) is one, for as long as the page; a place entered (worldNew) has what the C++ keeps of it in one struct, its own heap
+// in it (mem.h): the ground, what stands about, the streets' squares it reads, a flight's events and answers there, what its drawing has written. Left (worldEnd), all of the heap goes back
+// at once. What outlives a place, the vehicles, the sound, the displays, the hangar, the squares and trees that stay in memory between visits, is the session's: made while NOWHERE is
+// the place it is in, the one there always is, with no World in it. A call from the page is about one of them: it says which first, when that is another than the last (worldIn: src/worldK.js).
+//   the rest of the module's variables are the session's own (its vehicles, the parts' facts, the paints' tables: their memory is asked for AtHome) or a call's scratch, which keeps nothing
+#pragma once
+struct OnePlace {
+  Heap* mem; Heap own; // (mem: what is made while here: its own, or HOME)
+  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Site site;
+  constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures(), site() {}
+};
+static constinit OnePlace NOWHERE(&HOME); static OnePlace* thePlace = &NOWHERE;
+static inline Ground& theGround() { return thePlace->ground; }
+static inline mapped::Map& mapped::theMap() { return thePlace->map; }
+static inline woods::Set& woods::theWoods() { return thePlace->woods; }
+static inline squares::Maps& squares::theMaps() { return thePlace->maps; }
+static inline squares::Coming& squares::theComing() { return thePlace->coming; }
+static inline build::List<build::Pic>& build::thePictures() { return thePlace->pictures; }
+namespace game {
+static OnePlace* placeNow() { return thePlace; }
+static OnePlace* placeId(OnePlace* p) { return p == &NOWHERE ? 0 : p; } // (as the page knows it)
+static void goTo(OnePlace* p) { thePlace = p; MEM = p->mem; }
+static inline World& theWorld() { return thePlace->world; }
+static inline Naturals& theNaturals() { return thePlace->naturals; }
+static inline Hits& theHits() { return thePlace->hits; }
+static inline Flown& theFlown() { return thePlace->flown; }
+static inline Pen& thePen() { return thePlace->pen; }
+static inline Held& theHeld() { return thePlace->held; }
+static inline sites::Site& sites::theSite() { return thePlace->site; }
+static inline vil::Made& vil::theMade() { return thePlace->village; }
+}
+inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
+using game::goTo;
+EX(worldIn) void worldIn(OnePlace* p) { goTo(p ? p : &NOWHERE); } // (0: none)
+// a new one, nothing in it; 0: there are too many
+EX(worldNew) OnePlace* worldNew() { u32 id = 1; while (id < MOST_HEAPS && WHOSE[id]) id++; if (id == MOST_HEAPS) return 0; AtHome s; OnePlace* p = new (halloc(sizeof(OnePlace))) OnePlace(0); p->own.id = id; WHOSE[id] = &p->own; return p; }
+EX(worldEnd) void worldEnd(OnePlace* p) { if (thePlace == p) goTo(&NOWHERE); hWhole(p->own); WHOSE[p->own.id] = 0; hfree(p); }
+// how the heap of one stands (0: the session's): pieces, their bytes, blocks in use, their bytes; where the first piece is (each: where the next is, then from 16 bytes on its blocks, up to one of none)
+EX(worldUse) double* worldUse(const OnePlace* p) { static double o[5]; const Heap& h = p ? *p->mem : HOME; hCount(h, o); o[4] = (double)h.pieces; return o; }

@@ -4,7 +4,8 @@ import { Stage } from '../../../src/place.js';
 import { OrbitControls } from '../../../vendor/addons/OrbitControls.js';
 import { PARTS } from '../../../src/parts.js';
 import { partMatrix, sizeAxes, cloneDesign } from '../../../src/design.js';
-import { Bench, placePart } from '../../../src/bench.js';
+import { placePart } from '../../../src/bench.js';
+import { Bench } from '../onBench.js';
 import { Built, SOLO } from '../../../src/built.js';
 import { ControlPreview } from './controlCheck.js';
 import { HW, HD, EAVE } from '../../../src/hangarEnv.js';
@@ -111,6 +112,13 @@ export class Hangar {
   setTune(key, v, stock, undo = true) { this.edited(this.bench.tune(key === 'burn', v, stock, undo), undo); }
   // Part sizing. axis is a sizeSliders() key (len/dia/span/chord/size).
   resizePart(axis, v, undo = true) { const p = this.design.parts[this.sel]; if (p) this.edited(this.bench.size(sizeAxes(p.id, axis), v, undo), undo); }
+  // A held Move or Turn button, as main.js had it: a tick adds to a running total, which is then applied (nudged) to where the part was at the press
+  nudge(mv, axis, dir, first, held, ticks) {
+    const per = Math.min(mv ? 10 : 6, 1 + (held / 0.06) ** 2 / 40) * ticks; if (first) { const p = this.design.parts[this.sel]; this.N = null; if (!p) return; const L = Math.max(4, Math.ceil(Math.max(...this.design.parts.flatMap((q) => q.pos.map(Math.abs)))) + 2); this.N = { mv, axis, L, v: 0, p0: [...p.pos], u: this.toDesign(new THREE.Vector3(+(axis === 0), +(axis === 1), +(axis === 2))).toArray(), base: [...p.quat] }; }
+    if (this.N) this.N.v += mv ? dir * 0.01 * per : dir * per;
+  }
+  nudged(first) { const N = this.N; if (!N) return; if (N.mv) { const t = Math.round(N.v * 100) / 100; this.setPosVec(N.p0.map((x, n) => Math.max(-N.L, Math.min(N.L, Math.abs(N.u[n]) < 1e-6 ? x : x + N.u[n] * t))), first); } else this.rotateFrom(N.base, N.axis, Math.round(N.v), first); }
+  reading() { const p = this.design.parts[this.sel]; return p ? [...this.toDisplay(new THREE.Vector3(...p.pos)).toArray(), ...this.euler()] : []; }
   // Line the selected part up with its parent part or the whole vehicle: axis 0 = side to side, 1 = up and down, as shown (a standing rocket's up is along it)
   alignSel(axis, to = 'parent') { const did = this.bench.align(axis, to !== 'parent', this.displayQuat().toArray()); this.edited(did, false); return did; }
   // The way the vehicle is shown (a vertical launcher stands nose-up): the design group's rotation. The Move and Turn
@@ -196,7 +204,7 @@ export class Hangar {
     this.designGroup.updateMatrixWorld(true);
     const vbox = this.bounds(); this.env.setPlaneFootprint(vbox); this.fitOrbit(vbox);
     this.placeMarkers();
-    this.bench.built(); this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.craft.at(k, m); return m; }); // (moveParts: what each part was built at)
+    this.bench.built(); this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.at(k, m); return m; }); // (moveParts: what each part was built at)
     this.updateSelection(); this.needsRender = true;
     this.onChange();
     this.lastRebuild = performance.now(); this.onRebuilt(ms(), kind, J && { slice_max: Math.max(J.max, last()), frames: J.frames, steps: J.steps, wall: this.lastRebuild - J.t0 }); // (main.js hangar_perf: the whole rebuild's work; spread over frames: its longest piece, the swap included)
@@ -209,9 +217,9 @@ export class Hangar {
   // (the edit changed something else).
   moveParts() {
     const B = this.built, t0 = performance.now(), L = B && this.bench.moved(); if (!L) return false;
-    const M = L.filter(([i]) => B.tops[i] >= 0); for (const [i, m] of M) B.craft.put(B.tops[i], m.multiply(this.tops[i]));
+    const M = L.filter(([i]) => B.tops[i] >= 0); for (const [i, m] of M) B.put(i, m.multiply(this.tops[i]));
     this.cancelSliced(); this.fullLater();
-    if (M.length) { B.craft.again(); B.place(); B.root.updateMatrixWorld(true); this.stats = this.bench.stats(); this.bench.aim(false); this.placeMarkers(); }
+    if (M.length) { B.place(); B.root.updateMatrixWorld(true); this.stats = this.bench.stats(); this.bench.aim(false); this.placeMarkers(); }
     this.updateSelection(); this.onChange();
     this.onRebuilt(performance.now() - t0, 'move');
     return true;

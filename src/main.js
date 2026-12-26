@@ -34,6 +34,7 @@ import { vehicleKind, isLand, startMessage } from './vehicleKind.js';
 import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater } from './startChoice.js';
 import { Controls } from './controls.js';
 import { ControlsK } from './controlsK.js';
+import { Yard } from './yard.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
 import { Walker, exitSpot, reach, WALK } from './walker.js';
@@ -157,7 +158,9 @@ const presets = makePresets();
 // stand-in holding only what a flight asks of it (bootViewer))
 const VIEWER = typeof location !== 'undefined' && /[?&]viewer(=|&|$)/.test(location.search);
 const hangar = VIEWER ? { design: { name: 'My Vehicle', parts: [] }, stats: null, scene: new Stage(), camera: new THREE.PerspectiveCamera(), canUndo: false, canRedo: false, onChange() {},
-  load(d) { this.design = cloneDesign(d); this.stats = analyze(this.design); }, activate() {}, update() { return false; }, setQuality() {}, resize() {} } : new Hangar(renderer, ui, audio);
+  load(d) { this.design = cloneDesign(d); this.stats = analyze(this.design); }, activate() {}, update() { return false; }, setQuality() {}, resize() {} } : new Hangar(renderer);
+const yard = VIEWER ? hangar : new Yard(renderer.domElement); // (the page's hold on it, over the link: yard.js; hangar: the game's side)
+const toHangar = () => { yard.hour(LS.get('flight', {})?.time); link.frame(); }; // (the light it's come back to in: the time of day last flown at)
 // hangar_perf (hangarPerf.js, #469): the hangar's frame rate as this device draws it, a window per touch (two a visit)
 const hperf = new HangarPerf({ diag, capture: (n, p) => analytics.capture(n, p), ctx: () => {
   const c = renderer.domElement;
@@ -179,8 +182,8 @@ const bakedThumbs = (COMMIT === 'dev' ? Promise.resolve(null) : fetch('assets/bo
   .then((b) => { if (b?.key === COMMIT) { baked = b.pics; thumbs = { ...b.pics, ...thumbs }; showThumbs(); } });
 let baked = {};
 // the hangar screen (page/hangarPage.js); the functions further down it is given are wrapped, as they don't exist yet
-const page = hangarPage({ hangar, LS, settings, isTouch, audio, analytics, presets, thumbs: () => thumbs, state: () => state,
-  flightModal: () => flightModal(), settingsModal: () => settingsModal(), helpModal: () => helpModal(), openTunnel: () => openTunnel() });
+const page = hangarPage({ hangar: yard, LS, settings, isTouch, audio, analytics, presets, thumbs: () => thumbs, state: () => state,
+  flightModal: () => flightModal(), settingsModal: () => settingsModal(), helpModal: () => helpModal(), openTunnel: () => { toHangar(); openTunnel(); } });
 const { buildPalette, renderInspector, buildStats, planeLabel, planeKind } = page;
 
 // ---------- flight ----------
@@ -194,20 +197,20 @@ let readouts = null; // (kern/readouts.h: made once the link is open)
 const controls = new Controls($('#touch-root'), (a) => onAction(a), { wake: () => audio.init() });
 const ctl = new ControlsK(); // (the game's side of them)
 // the door to the game, and the controls behind it (once the render core's memory is there: its module lives in it)
-async function openLink() { await link.open(); ctl.open(); logbook.open(); sounds.open(link.way); audio.attach(link); controls.ready(); readouts = new ReadoutsK(); }
+async function openLink() { await link.open(); ctl.open(); logbook.open(); sounds.open(link.way); audio.attach(link); controls.ready(); if (!VIEWER) { hangar.open(link.way); yard.open(LS.get('flight', {})?.time); link.frame(); } readouts = new ReadoutsK(); }
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
 const rig = new CameraRig(flightCam, ctl.look()); controls.view(canvas);
-const net = new Net({ hud, audio: sounds, LS, design: () => encodeDesign(hangar.design), partsOf: (code) => decodeDesign(code).parts.length, placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
-net.game = new PeersK(net, { hud, audio: sounds, addDebris: (f, d) => addDebris(f, d, false) }); // (the other players' vehicles)
+const net = new Net({ hud, audio: sounds, LS, design: () => encodeDesign(yard.design), partsOf: (code) => decodeDesign(code).parts.length, placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
+net.game = new PeersK(net, { hud, audio: sounds, addDebris: (f, d) => f.play.piece(d) }); // (the other players' vehicles)
 $('#hud').addEventListener('click', (e) => { if (e.target.id === 'h-cam') onAction('camera'); if (e.target.id === 'h-pause') onAction('pause'); if (e.target.id === 'h-bug') onAction('report'); });
 window.addEventListener('keydown', (e) => { if (e.key === 'F8' && F && state === 'flight') { e.preventDefault(); onAction('report'); } });
 
 // the page's other screens (page/*.js)
-const { flightModal } = flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFlight });
-const upd = updates({ hangar, LS, settings, audio, net, MSAA, returningPlayer, state: () => state });
+const { flightModal } = flightSetup({ hangar: yard, LS, flightCfg, audio, hud, net, startFlight: (cfg) => { if (!VIEWER) toHangar(); return startFlight(cfg); } });
+const upd = updates({ hangar: yard, LS, settings, audio, net, MSAA, returningPlayer, state: () => state });
 const { restartWanted, reloadFresh, autoCheckUpdate, maybeShowWhatsNew } = upd;
-const { settingsModal, helpModal } = settingsPage({ hangar, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector,
+const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
   autoTier: () => autoTier, state: () => state, flight: () => F, compareApi: () => compareApi() });
 const { grabShot, report, togglePause, restartFlight, showEnd } = endings({ settings, analytics, audio, bbox: logbook, hud, controls, rig, flightCam, renderer, net,
@@ -338,7 +341,6 @@ function buildFlight(cfg, layoutAt = null) {
     // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
     waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
-    onDebrisHit: (d, p, sp, g) => { if (sp > 10) { if (g.type === 'water') effects.splash(p, sp * 0.5); else effects.dust(p, { x: 0, z: 0 }, g.type, 6); } if (sp > 14 && Math.random() < 0.3) sounds.play('impact', sp / 40, p); },
   };
   // where it starts (startChoice.js): the start picked in the flight setup, as this vehicle gets it at this place
   const gearOK = ac.parts.some((p) => p.gear && (!p.gear.float || p.gear.skid)); // skids can sit on a runway
@@ -399,7 +401,7 @@ function buildFlight(cfg, layoutAt = null) {
     ac.boomed = true; rig.shake(1.4); post.shock(0.45);
   };
   sonic.onMilestone = (n) => { hud.center(`MACH ${n}!`, 1800); sounds.play('ring'); };
-  F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, debris: [], paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start };
+  F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, paused: false, shownEnd: false, events: [], sounds: [], cfgStart: start };
   F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
   F.reseat = reseat;
   if (ac.isRocket) F.streaks = new Streaks(effects); // rockets: air rushing past (a climbing rocket sees only sky)
@@ -409,6 +411,7 @@ function buildFlight(cfg, layoutAt = null) {
   world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
   // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
   const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach' }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
+  Object.defineProperty(F, 'debris', { get: () => play.pieces() }); // (what has come off anyone's vehicle and lies about: kern/play.h)
   F.round = new RoundK(F, rig, gsight);
   F.eng = { get on() { return play.on; }, set on(v) { play.on = v; }, get hold() { return play.hold; } }; for (const [k, of] of [['t', 't'], ['timeScale', 'scale'], ['tOff', 'tOff'], ['turn', 'turn']]) Object.defineProperty(F, k, { get: () => play[of], set(v) { play[of] = v; }, enumerable: true, configurable: true }); Object.defineProperty(F, 'thr', { get: () => play.look().out[5], enumerable: true }); // (the flight's clock and engines: kern/play.h)
   ac.engineRunning = F.eng.on; sounds.begin(audio.newFlight(F.eng.on), F.eng.on, world, traffic);
@@ -613,7 +616,7 @@ function onAction(a) {
 // ---------- flight event handling ----------
 // what the frame's step says happened (playK.js), once the vehicle has had its own (Aircraft.happened): what's heard, written and noted of it. Its smoke and sparks are made already (kern/play.h)
 function played(f, L) {
-  const { ac } = f, o = f.play.look().out; if (o[6] > 0) rig.shake(o[6]); if (o[7] > 0) post.shock(o[7]);
+  const { ac } = f;
   for (const { kind, part, a } of L) switch (kind) {
     case 'sound': { const [name, p, at] = soundOf(a); sounds.play(name, p, at); break; }
     case 'engineoff': sounds.stop(engineKinds(ac)); break;
@@ -623,7 +626,7 @@ function played(f, L) {
     case 'bump': logbook.log('hit', `traffic car at ${a[0].toFixed(1)} m/s`); break;
     case 'pens': logbook.pens(f.world.stunts?.where?.(ac)?.feature || 'other'); break; // (which feature it was pushed out of, for flight_end)
     case 'height': passed(f, a[0]); break;
-    case 'fixed': repaired(f); break;
+    case 'fixed': repaired(f, a[0]); break;
     case 'knocked': logbook.log('foot', 'knocked over by a car'); break;
     case 'reentry': hud.toast('Re-entry! The air is squeezed so hard it glows', 'bad'); break;
   }
@@ -639,12 +642,10 @@ function handleEvents(f) {
     }
     case 'gear': sounds.play('gear'); hud.toast(e.down ? 'Gear down' : 'Gear up'); break;
     case 'rocket': sounds.play('rocket'); break;
-    case 'debris': trackPartLost(f, e); addDebris(f, e.debris); break;
+    case 'debris': trackPartLost(f, e); break;
     case 'wreck': hud.center('CRASH!', 2500); break;
   }
 }
-// a piece of a vehicle, lying about from now on (kern/play.h moves them: in the same order there). mine: it has it already
-function addDebris(f, d, mine = true) { f.debris.push(d); f.scene.add(d.group); if (!mine) f.play.piece(d); if (f.debris.length > 40) f.debris.shift().drop(); }
 
 // ---------- on foot (#620): getting out of the vehicle, walking about, getting back in (walker.js) ----------
 // stopped (on the ground, or a boat), in one piece enough to have a seat
@@ -684,16 +685,14 @@ function getIn(f) {
   });
 }
 // Repair (on foot): walk up to the vehicle while it's damaged and face it; REPAIR (R) and a moment's work with sparks
-// and a ratchet puts it right (Aircraft.repair: the broken-off parts back on, dents and scorch gone)
+// and a ratchet puts it right (kern/play.h repair: the broken-off parts back on, dents and scorch gone)
 const canRepair = (f) => f.onFoot && !f.blink && !f.walker.down && !(f.walker.fixing > 0) && f.round.mends; // (kern/afoot.h offers, as the last frame left it)
 function startRepair(f) {
   if (!canRepair(f)) { if (f.onFoot && f.ac.damaged) hud.toast('Walk up to it and face it to repair'); else if (f.onFoot) hud.toast('Nothing to fix!'); return; }
   f.walker.fix(); sounds.play('rotate'); logbook.log('foot', 'repair');
 }
-function repaired(f) {
-  const ac = f.ac, back = ac.repair();
-  for (let k = f.debris.length; k-- > 0;) if (!f.debris[k].parts.size) { f.debris[k].drop(); f.debris.splice(k, 1); f.play.drop(k); } // (debris whose every part went back on)
-  ac.syncVisual?.(); sounds.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
+function repaired(f, back) { // (back: how many parts came back on)
+  sounds.play('place'); if (/REPAIR|press R/.test($('#hint')?.textContent || '')) $('#hint').classList.remove('show'); /* (the repair hint, done with) */ hud.toast(back ? `All fixed! ${back} part${back > 1 ? 's' : ''} back on` : 'All fixed!', 'good');
   logbook.onFoot('repair', f.kind, -1, back);
 }
 let heard = false; // (the flight's step has been over the border this frame)
@@ -701,10 +700,14 @@ function stepFlight(dtReal) {
   const f = F; if (!f || f.paused) { ctl.idle(dtReal); return; }
   const { ac, world, effects, traffic } = f;
   f.dtReal = dtReal;
+  // all of it that's worked out (kern/round.h): your vehicle and what it runs into, all else that moves, then the camera and what goes by it: what the g does to the eyes, the air rushing past, the weather there, your lamps, what there is to hear, whether the flight is over
+  // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests': the two halves of it, with that in between; rate: the cockpit's screens are drawn less often when frames are tight)
   const c = ctl.step(dtReal); for (const a of ctl.acts) onAction(a); // (the pad's presses; the keys' come with the link's frame)
-  const [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer, sound: sounds.on() }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
-  ac.happened(L); const [dt] = f.play.look().out; ac.seen(dt); // (dt: the game's time, slowed by slow motion)
-  played(f, [...L, ...M]); // (M: from meeting the traffic, and on foot)
+  const o = { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer, sound: sounds.on() }, deck = f.cfgStart === 'pad' ? world.pad.deckY : NaN;
+  const s = { foot: f.onFoot, over: f.shownEnd, rush: !f.onFoot && (rig.mode === 'chase' || rig.mode === 'cockpit'), shows: { rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1, metric: settings.units === 'metric', players: net.players } };
+  let [L, M, H] = f.steer ? f.round.fly(dtReal, c, o, flightCam.position, deck) : f.round.frame(dtReal, c, o, flightCam.position, deck, s); f.steer?.();
+  ac.happened(L); const [dt] = f.play.look().out; if (f.steer) { ac.seen(dt); f.play.lie(); } ac.after(); // (dt: the game's time, slowed by slow motion)
+  played(f, [...L, ...M]); { const [,,,,,, shake, shock] = f.play.look().out; if (f.steer && shake > 0) rig.shake(shake); if (shock > 0) post.shock(shock); } // (M: from meeting the traffic, and on foot)
   logbook.step(f, ac, dtReal);
   handleEvents(f);
   net.update(dtReal, f, flightCam);
@@ -717,21 +720,14 @@ function stepFlight(dtReal) {
     if (e.type === 'collapse') sounds.collapse(e);
     if (e.type === 'collapse' && e.phase === 'start') { rig.shake(Math.min(2, 0.5 + e.size / 50) * near); if (e.size > 20 && near > 0.2) f.play.slow(1.6, 6); }
   }
-  f.play.lay(f.debris); for (const B of new Set(f.debris.map((d) => d.built))) B?.lie(); // (the pieces drawn where they lie now)
   if (ac.smokeOn && !ac.dead && f.boatFx) for (const p of ac.parts) if (p.alive && p.smoke && p.d.cannon) f.boatFx.cannon(p); // (a fireboat's monitors squirt water)
   { const t = performance.now(), u = FB.used; traffic.stream(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
   world.destruct.stepped(effects, f.events); // falling buildings, debris, dust, fires
-  // camera
-  let focus = null;
-  if (ac.dead || ac.wrecked) { const biggest = ac.dead ? f.debris.reduce((a, d) => (!a || d.mass > a.mass ? d : a), null) : null; focus = biggest ? biggest.x : null; if (rig.mode === 'cockpit') rig.set('orbit'); }
-  if (f.onFoot) focus = null;
-  // the camera and all that goes by it: what the g does to the eyes, the air rushing past, the weather there, your lamps, what there is to hear, whether the flight is over (kern/round.h see; dt: the game time the vehicle just moved, which the chase camera follows over)
-  const H = f.round.see(dtReal, dt, { focus, foot: f.onFoot, over: f.shownEnd, rush: !f.onFoot && ac.rocketK > 0.5 && (rig.mode === 'chase' || rig.mode === 'cockpit'),
-    shows: { rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1, metric: settings.units === 'metric', players: net.players } }); // (rate: the cockpit's screens are drawn less often when frames are tight)
+  if (f.steer) H = f.round.see(dtReal, dt, { ...s, rush: s.rush && ac.rocketK > 0.5 });
   if (f.mission) { const M = []; f.mission.told(M, ac); for (const e of M) missionSaid(f, e); } // (the race or the landing, stepped in see())
   if (f.onFoot) ac.setCockpitView(null);
   else {
-    ac.setCockpitView(rig.mode === 'cockpit' && !focus ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
+    ac.setCockpitView(rig.mode === 'cockpit' ? rig.curStation(ac) : null); // (a capsule seat switches its cabin on: stations.js)
   }
   controls.setExit(f.blink ? null : f.onFoot ? (f.round.near ? 'in' : null) : f.round.spot ? 'out' : null);
   if (!f.onFoot && f.round.spot && !footHinted && f.t > 12) { footHinted = true; ui.hint(touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500); } // (once a session: the first stop with somewhere to step)
@@ -836,7 +832,7 @@ function frame(now) {
   // (Settings > Frame pacing: in a flight, this rAF let go while the GPU is behind; its time carries over to the next frame, pacer.js)
   const flying = state === 'flight' && !!F && !F.warm && !F.paused, t = performance.now();
   if (!pacer.tick(now, t, flying)) return;
-  controls.poll(); link.frame(); controls.draw(); // (what the page heard goes over before the game's frame: kern/border.h)
+  controls.poll(); yard.poll?.(); link.frame(); yard.seen?.(); controls.draw(); // (what the page heard goes over before the game's frame: kern/border.h)
   diag.frameBegin(now); // (the frame timeline, before the frame's JS: diag.js, #469)
   const raw = now - last, dt = Math.min(FRAME_MAX, raw / 1000), drawnMs = drawnInterval(last); last = now;
   if (flying) pacer.begin(now, t, raw); else pacer.reset();
@@ -1004,7 +1000,7 @@ async function boot() {
   await Promise.race([lent, gfxCore.ready]); /* (the render core's memory, which the game's module lives in: lentK.js; ready: no core) */
   await openLink(); // (the page's door to the game, kern/border.h: the controls and online play go through it)
   hangar.setQuality(qualityTier());
-  hangar.load(saved && saved.parts?.length ? saved : presets[0]);
+  yard.load(saved && saved.parts?.length ? saved : presets[0]); link.frame(); while (!yard.settled) { await new Promise((r) => setTimeout(r, 5)); link.frame(); }
   const ready = hangarReady(); // (lit and compiled while the menus are built)
   await bootStep('hangar', 'Opening the hangar…', 1, 800);
   buildPalette(); renderInspector();

@@ -3,7 +3,7 @@
 // its tree by that node's number (who sits there, a lamp, a flame).
 import * as THREE from 'three';
 import { block, field, nth } from './flightK.js';
-import { SOLO } from './solo.js';
+import { SOLO } from '../../../../src/solo.js';
 
 const ROW = 40, MAT = 28, ON = 2, SEEN = 1; // (a node there: ROW doubles, its matrix's three rows from MAT, whole numbers after the first 13)
 const spent = new FinalizationRegistry(({ E, C, m }) => { E.craftEnd(C); E.hfree(m); });

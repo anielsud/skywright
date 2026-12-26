@@ -2,7 +2,7 @@
 // it, darkened by the vehicle's own outline from above, blurred (kern/build/solid.h vehicleOutline: a picture the page hands over, again when parts come off). N x N cells of the
 // outline's plane, placed as the vehicle is turned and slid along the light down to the ground, so it turns and narrows with a bank and lies on slopes, decks and water. A corner of
 // it past an edge (a bridge's, a cliff's) isn't drawn: its height is another ground's. Only near the ground, and weaker under cloud and at night, where it falls straight down.
-// It lies on the ground only: nothing falls on roofs or walls. In the World's module, whose ground it asks. Material: gfx/materials/soft_shadow.mat.
+// It lies on the ground only: nothing falls on roofs or walls. In the World's place (here.h), whose ground it asks. Material: gfx/materials/soft_shadow.mat.
 #pragma once
 #include "pen.h"
 #include "world.h"
@@ -11,6 +11,7 @@ struct ShadowSeen { double on, x[3], at[16], light[3], sun[3], power, whole, box
 struct SoftShadow : Kit {
   static const int N = 8, S = N + 1, NV = S * S, SIDE = 96; static constexpr double FULL = 120, GONE = 300, SUN = 0.5, DULL = 0.22, LIFT = 0.06, LOW = 0.3; // (m above the ground: as dark as it gets below, gone at; how dark in sun, and under cloud or at night; m over the ground; the lowest light it is stretched by)
   ShadowSeen in; u32 pic, body, m, d; double has; float P[NV * 3], K[NV * 3], k, uv[NV * 2]; u16 ix[N * N * 6]; // (has: the outline it was given; P: its corners; K: 1 where one is drawn; k: how dark; as the renderer has them)
+  u8* outline() { if (!pic) pic = texture(SIDE, SIDE, RGBA8); const int k = SIDE * SIDE; u32* p = PEN.t.rec(R_TEX_DATA, 9 + k); p[0] = pic; p[1] = p[2] = p[3] = p[4] = 0; p[5] = p[6] = SIDE; p[7] = 1; p[8] = (u32)k * 4; n[B_TEX] += k * 4; return (u8*)(p + 9); }
   void make() {
     u16* q = ix; for (int j = 0; j < S; j++) for (int i = 0; i < S; i++) { uv[(j * S + i) * 2] = (float)i / N; uv[(j * S + i) * 2 + 1] = (float)j / N; }
     for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { const int a = j * S + i, t[6] = {a, a + S, a + 1, a + 1, a + S, a + S + 1}; for (const int c : t) *q++ = (u16)c; }
@@ -33,9 +34,9 @@ struct SoftShadow : Kit {
     if (differ(p, P, NV * 3)) { memcpy(P, p, sizeof P); again(body, 0, P, sizeof P); } if (differ(on, K, NV * 3)) { memcpy(K, on, sizeof K); again(body, 1, K, sizeof K); } const float dark = (float)(near * (DULL + (SUN - DULL) * lit)); if (dark != k) put(m, par::soft_shadow::k, k = dark);
   }
 };
-EX(shadeNew) SoftShadow* shadeNew(u32 pic) { SoftShadow* s = (SoftShadow*)halloc(sizeof(SoftShadow)); memset((void*)s, 0, sizeof(SoftShadow)); s->pic = pic; s->has = -1; return s; }
+// where the outline goes, SIDE x SIDE of red, green, blue and how solid, before shadeFrame is asked again (0: none of it now: only the records begun)
+EX(shadePic) u8* shadePic(SoftShadow* s, int any) { s->begin(); return any ? s->outline() : 0; }
 EX(shadeSeen) double* shadeSeen(SoftShadow* s) { return (double*)&s->in; }
 EX(shadeFrame) int shadeFrame(SoftShadow* s) { return s->frame(); }
 EX(shadeLies) const float* shadeLies(SoftShadow* s) { return s->d && Kit::up(s->d) ? s->P : 0; } // (its corners, while it shows: tests)
-EX(shadeFree) void shadeFree(SoftShadow* s) { s->free(); hfree(s); }
 }

@@ -27,6 +27,7 @@ typedef unsigned long long uptr; typedef long long iptr;
 // the pieces this thread has of the system, last first. A thread that ends gives them back (memEnd), and has no more to do with the module
 struct SysPiece { SysPiece* next; uptr n; }; static SysPiece* memAll = 0;
 static uptr memMore(uptr n) { n += 16; void* p = mmap(0, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0); if (p == MAP_FAILED) return 0; SysPiece* q = (SysPiece*)p; q->next = memAll; q->n = n; memAll = q; return (uptr)p + 16; }
+static void __attribute__((unused)) memLess(uptr b) { for (SysPiece** w = &memAll; *w; w = &(*w)->next) if ((uptr)*w + 16 == b) { SysPiece* q = *w; *w = q->next; munmap(q, q->n); return; } } // (one of them given back)
 EX(memEnd) void memEnd() { while (memAll) { SysPiece* q = memAll; memAll = q->next; munmap(q, q->n); } }
 // (a small module without a heap, kern/mesh.cpp and paint.cpp: one stretch of addresses, real memory only where it's touched)
 static const uptr HEAP_ROOM = 1ull << 30;

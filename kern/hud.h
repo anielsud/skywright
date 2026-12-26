@@ -5,24 +5,27 @@
 #pragma once
 #include "pen.h"
 #include "vec.h"
+#include "screens.h"
 namespace game {
 struct GlassSeen { double on, over, north, az, el, wheels, at[16]; }; // (as the page writes it, a glass; over: seen from the cockpit; north: what its heading is off by; az, el: where the velocity points; wheels: down, and they can fold)
-struct GlassDrawn { u32 mesh, mi, d; i32 over; double way[2]; float a[4], b[4], eye[3], frame[9], at[16]; }; // (way: the horizontal square to its nose, last it had one; a, b, eye, frame, at: what the renderer has)
+struct GlassDrawn { Figures* says; u32 mesh, mi, d, pic; i32 over; double way[2]; float a[4], b[4], eye[3], frame[9], at[16]; }; // (says: its numbers, pic: as the renderer has them; way: the horizontal square to its nose, last it had one; a, b, eye, frame, at: what the renderer has)
 struct Hud : Kit {
   Row<GlassDrawn> glass; Row<double> in; u32 pic[2]; // (in: the eye, then what is seen of each glass; pic: the ladder, the heading scale)
   static const int SEEN = sizeof(GlassSeen) / 8;
   static bool news(float* had, const float* v, int n) { if (!differ(v, had, n)) return false; memcpy(had, v, (u32)n * 4); return true; }
-  // its corners, what hides its foot from the eye (three boxes: their middles, then half their sizes), its picture of numbers
-  void add(const float* P, int nv, const u16* ix, int nix, const float* boxes, u32 numbers) {
-    static const Attr A[1] = {{POSITION, 0, F32 | 2, 0, 0, 12}}; const Buf B[1] = {{P, (u32)nv * 12}}; GlassDrawn g; memset(&g, 0, sizeof g); g.way[0] = 1; g.over = -1; g.a[1] = -1; g.eye[0] = 1e30f; g.b[0] = 1e30f; Kit::How w; w.cull = false;
+  // its corners, what hides its foot from the eye (three boxes: their middles, then half their sizes), its numbers
+  void add(const float* P, int nv, const u16* ix, int nix, const float* boxes, Figures* says) {
+    static const Attr A[1] = {{POSITION, 0, F32 | 2, 0, 0, 12}}; const Buf B[1] = {{P, (u32)nv * 12}}; GlassDrawn g; memset(&g, 0, sizeof g); g.says = says; g.pic = texture(Figures::PX, Figures::PX, R8, levels(Figures::PX)); texels(g.pic, Figures::PX, Figures::PX, says->px, Figures::PX * Figures::PX); mips(g.pic); memset(says->news, 0, sizeof says->news); g.way[0] = 1; g.over = -1; g.a[1] = -1; g.eye[0] = 1e30f; g.b[0] = 1e30f; Kit::How w; w.cull = false;
     g.mesh = mesh(nv, A, 1, B, 1, ix, nix, {{0, 0, 0}, {1, 1, 1}}); g.mi = mi(mat::hud_low); g.d = draw(g.mesh, g.mi, w); using namespace par::hud_low; for (int k = 0; k < 3; k++) { put3(g.mi, bc0 + k, boxes + k * 3); put3(g.mi, bh0 + k, boxes + 9 + k * 3); }
-    tex(g.mi, lad, pic[0], MIPS | aniso(1)); tex(g.mi, tape, pic[1], MIPS | 1 << 4 | aniso(1)); tex(g.mi, dyn, numbers, MIPS | aniso(1)); glass.push(g); while (in.n < 3 + glass.n * SEEN) in.push(0);
+    tex(g.mi, lad, pic[0], MIPS | aniso(1)); tex(g.mi, tape, pic[1], MIPS | 1 << 4 | aniso(1)); tex(g.mi, dyn, g.pic, MIPS | aniso(1)); glass.push(g); while (in.n < 3 + glass.n * SEEN) in.push(0);
   }
-  void clear() { for (int k = 0; k < glass.n; k++) { const GlassDrawn& g = glass.p[k]; drop(DRAW, g.d); drop(MI, g.mi); drop(MESH, g.mesh); } glass.n = 0; }
+  void clear() { for (int k = 0; k < glass.n; k++) { const GlassDrawn& g = glass.p[k]; drop(DRAW, g.d); drop(MI, g.mi); drop(MESH, g.mesh); drop(TEX, g.pic); } glass.n = 0; }
   void frame() {
-    for (int k = 0; k < glass.n; k++) { GlassDrawn& g = glass.p[k]; const GlassSeen& s = *(const GlassSeen*)(in.p + 3 + k * SEEN); show(g.d, s.on != 0); if (s.on != 0) see(g, s, get(in.p)); }
+    for (int k = 0; k < glass.n; k++) { GlassDrawn& g = glass.p[k]; const GlassSeen& s = *(const GlassSeen*)(in.p + 3 + k * SEEN); show(g.d, s.on != 0); if (s.on != 0) { told(g); see(g, s, get(in.p)); } }
     end();
   }
+  // the parts of its numbers drawn since the renderer had them
+  void told(GlassDrawn& g) { Figures& F = *g.says; bool any = false; for (auto& r : F.news) if (r[2]) { any = true; const u32 b = (u32)(r[2] * r[3]); u32* p = PEN.with(R_TEX_DATA, 9, F.part(r[0], r[1], r[2], r[3]), b); p[0] = g.pic; p[1] = 0; p[2] = (u32)r[0]; p[3] = (u32)r[1]; p[4] = 0; p[5] = (u32)r[2]; p[6] = (u32)r[3]; p[7] = 1; p[8] = b; n[B_TEX] += b; r[2] = r[3] = 0; } if (any) mips(g.pic); }
   void see(GlassDrawn& g, const GlassSeen& s, V3 from) {
     using namespace par::hud_low; const bool over = s.over != 0; const double* e = s.at; const V3 ax = get(e), ay = get(e + 4), az = get(e + 8), X = unit(ax), Y = unit(ay), Z = unit(az), nose = Z * -1;
     // the heading: from the horizontal square to the nose, held where it was within about 3 degrees of the vertical (it has none there). The bank flips, at the very top of a loop, with the pitch's other side: nothing jumps
@@ -35,9 +38,7 @@ struct Hud : Kit {
     float m[16]; for (int k = 0; k < 16; k++) m[k] = (float)e[k]; if (news(g.at, m, 16)) place(g.d, m);
   }
 };
-EX(hudNew) Hud* hudNew(u32 lad, u32 tape) { Hud* h = (Hud*)halloc(sizeof(Hud)); memset((void*)h, 0, sizeof(Hud)); h->pic[0] = lad; h->pic[1] = tape; return h; }
-EX(hudGlass) void hudGlass(Hud* h, const float* P, int nv, const u16* ix, int nix, const float* boxes, u32 numbers) { h->add(P, nv, ix, nix, boxes, numbers); }
+EX(hudGlass) void hudGlass(Hud* h, const float* P, int nv, const u16* ix, int nix, const float* boxes, Figures* says) { h->add(P, nv, ix, nix, boxes, says); }
 EX(hudClear) void hudClear(Hud* h) { h->clear(); }
 EX(hudSeen) double* hudSeen(Hud* h) { return h->in.p; }
-EX(hudFree) void hudFree(Hud* h) { hfree(h->glass.p); hfree(h->in.p); h->free(); hfree(h); }
 }

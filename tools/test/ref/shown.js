@@ -38,7 +38,9 @@ export function update(G, S, dt, rate = 1) {
   const n = E.panesStep(own.p, dials, a, dt, rate, out); if (!n) return; const { width } = G.tex.image; for (const k of new Int32Array(E.memory.buffer, out, n)) { const s = G.screens[k]; G.tex.userData.rects.push([0, s.y, width, s.py]); } G.tex.needsUpdate = true;
 }
 // a head-up display's numbers written; the display, a frame on
-export function write(g, S) { const { E, p, news } = g.numbers; E.areset(); const out = E.aalloc(48) >>> 0, n = E.figuresStep(p, lie(E, S), out), L = new Int32Array(E.memory.buffer, out, n * 4); for (let k = 0; k < n; k++) { const r = [...L.subarray(k * 4, k * 4 + 4)]; if (!news.some((q) => q.every((v, i) => v === r[i]))) news.push(r); } }
+export function write(g, S) { const { E, p } = g.numbers; E.areset(); E.figuresStep(p, lie(E, S), E.aalloc(48)); }
+// what of a head-up display's numbers is new since this was last asked (as the renderer takes it, kern/hud.h): [x, y, wide, high] each
+export function taken({ E, p }) { const I = new Int32Array(E.memory.buffer, E.figuresNews(p) >>> 0, 12), L = [0, 4, 8].map((k) => [...I.subarray(k, k + 4)]).filter((r) => r[2]); I.fill(0); return L; }
 const T = new WeakMap(); export function look(g, S, dt) { const q = g.says; q[0] = S.north || 0; q[1] = S.fpmAz; q[2] = S.fpmEl; q[3] = S.gearDown && S.gearMove === 0 && S.hasRetract ? 1 : 0; let t = (T.get(g) ?? 1e9) + dt; if (t >= 1 / 10) { t = 0; write(g, S); } T.set(g, t); }
 // a vehicle's, B: what is drawn of it (Built). ctx: { dt, cockpit, world, wheelV, stallWarn, metric, traffic, net, rate }
 export class Shown {
@@ -51,7 +53,7 @@ export class Shown {
 }
 // all of it as it is now: what its glasses and head-up displays show, and which parts were said to be new since this was last asked
 export function shown(B, whole = true) {
-  const huds = B.solos.filter((q) => q.what === SOLO.HUD).map((q) => q.mesh), sum = (A) => { let h = 2166136261; const n = A.length >> 2, w = new Uint32Array(A.buffer, A.byteOffset, n); for (let i = 0; i < n; i++) h = Math.imul(h ^ w[i], 16777619); return h >>> 0; }, out = { rects: B.panels.map((g) => JSON.stringify(g.tex.userData.rects.splice(0))), news: huds.map((h) => JSON.stringify(h.numbers.news.splice(0))), says: huds.flatMap((h) => [...h.says]) };
+  const huds = B.solos.filter((q) => q.what === SOLO.HUD).map((q) => q.mesh), sum = (A) => { let h = 2166136261; const n = A.length >> 2, w = new Uint32Array(A.buffer, A.byteOffset, n); for (let i = 0; i < n; i++) h = Math.imul(h ^ w[i], 16777619); return h >>> 0; }, out = { rects: B.panels.map((g) => JSON.stringify(g.tex.userData.rects.splice(0))), news: huds.map((h) => JSON.stringify(taken(h.numbers))), says: huds.flatMap((h) => [...h.says]) };
   if (whole) { out.pictures = B.panels.map((g) => sum(g.tex.image.data)); out.numbers = huds.map((h) => { const { E, p } = h.numbers; return sum(new Uint8Array(E.memory.buffer, E.figuresPicture(p) >>> 0, 512 * 512)); }); out.needles = needles(B); } return out;
 }
 // (each panel's needles as they lie: the works' own list of what is live)

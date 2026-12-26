@@ -17,7 +17,7 @@ struct Made { Vec<float> pos, st, dir, puff, at; Vec<u32> idx; int nRiver; } sta
 static bool openAt(double x, double z) { double t = 0; for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { const int v = coverAt(x + a * 12, z + b * 12); t += v <= 1 ? 0 : (v - 1) / 254.0; } return t / 9 <= 0.5; }
 static void stream(double hw, const double* p, int n) {
   double* Y = anew<double>(n); for (int i = 0; i < n; i++) Y[i] = h(p[i * 2], p[i * 2 + 1]);
-  const double wl = (W.water == W.water ? W.water : -1e4) + 0.3; double along = 0; int prev = -1;
+  const double wl = (WLD.water == WLD.water ? WLD.water : -1e4) + 0.3; double along = 0; int prev = -1;
   for (int i = 0; i < n; i++) {
     const int a = i ? i - 1 : 0, b = i + 1 < n ? i + 1 : n - 1; const double x = p[i * 2], z = p[i * 2 + 1], dx = p[b * 2] - p[a * 2], dz = p[b * 2 + 1] - p[a * 2 + 1]; double l = hyp2(dx, dz); if (l == 0) l = 1;
     if (i) along += hyp2(x - p[i * 2 - 2], z - p[i * 2 - 1]);

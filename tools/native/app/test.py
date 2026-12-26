@@ -40,7 +40,8 @@ tap(w * .5, h * .75); t, q = state(), page(); ok(t['touches'][0] == 1 and t['tou
 t0 = time.time(); early = []
 while sum(day := patch(im := shot('day'))) < 30 and time.time() - t0 < 30: early.append((round(time.time() - t0, 1), state()['drawn'])) # (a busy emulator shows the first frames seconds after they are drawn)
 if early: print('black at first, though drawn: (s, frames)', early)
-ok(t['game']['read'] == 2 and t['game']['records'] > 30 and t['draws'] >= 2, f"the game's C++ draws: {t['draws']} draws, {t['triangles']} triangles, {t['game']}"); ok(day[2] > day[0] + 10 and day[2] > 90, f'the sky shows through the page {day}'); ok(clouds(im) > 0.2, f'with clouds in it ({clouds(im):.0%})')
+ok(t['game']['read'] == 3 and t['game']['records'] > 30 and t['draws'] >= 2, f"the game's C++ draws: {t['draws']} draws, {t['triangles']} triangles, {t['game']}"); ok(day[2] > day[0] + 10 and day[2] > 90, f'the sky shows through the page {day}'); ok(clouds(im) > 0.2, f'with clouds in it ({clouds(im):.0%})')
+g = t['game']; ok(g['layers'] == 6 and g['materials'] >= 8 and g['pictures'] == 4 and not g['lost'], f"its layers set up as on the website: {g['layers']} layers, {g['materials']} materials, {g['pictures']} pictures, {g['lost']} lost")
 adb('shell', 'input', 'swipe', str(w * .5), str(h * .7), str(w * .7), str(h * .7), '300'); t0 = time.time()
 while (u := state())['game']['yaw'] - t['game']['yaw'] <= 0.5 and time.time() - t0 < 5: pass # (the touches may come late)
 ok(u['game']['yaw'] - t['game']['yaw'] > 0.5, f"a finger turns the C++'s camera ({u['game']['yaw'] - t['game']['yaw']:.2f})"); t = u
