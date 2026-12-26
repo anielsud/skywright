@@ -19,9 +19,9 @@ struct Making {
   struct Grid { double S; i32 i0, j0, n, m; u8* b; };
   nature::PlaceData* data; Laying* lay; Weather* wx; CloudField* sky; Grid laid; double time, moon; u32 dice; i32 kind, nJunctions; bool lit, squared; char why[300]; // (what it is made of; the hour, the moon's age and the kind of weather (looks.h WEATHERS) it starts with; dice: the weather's own chance; lit: the hour is known; squared: the new ground's squares are here; why: what stopped it)
   const Grid& grid_(); bool within(double x0, double z0, double x1, double z1); void stop(const char* a, const char* b, const char* c = "", const char* d = "");
-  void openWeather(); void roadsIn(); void waterways(); void ponds(); void lines(); void overWater(); /* (placeWaters.h) */ void firstWeather(); void weather(int k, double detail); void clouds(double detail); void hour(double t, double moon); // (placeSteps.h)
+  void openWeather(); void roadsIn(); void waterways(); void ponds(); void lines(); void overWater(); /* (placeWaters.h) */ void seas(); bool seaIsle() const; /* (waterBed.h) */ void strips(); void firstWeather(); void weather(int k, double detail); void clouds(double detail); void hour(double t, double moon); // (placeSteps.h)
   const nature::Place* land; const u8* cover; i32 nCover; double cx, cz, cSize; // (the land cover: rows of nCover, its corner and side)
-  i32 tier, of, at; u32 in; double size, half, coreK, wl, step, st, bake; i32 N, R, W; float *H, *Hh; OnePlace* net; struct Drapes* drapes; // (drapes: placeWaters.h; N, step: the coarse grid's cells and theirs; R, st, W: the fine one's, and its points a side; bake: the tier's base size)
+  i32 tier, of, at; u32 in; double size, half, coreK, wl, step, st, bake; i32 N, R, W; float *H, *Hh; OnePlace* net; struct Drapes* drapes; struct WaterBed* bed; i32 wet[3]; struct Strip { double x, len, width, h; char name[4], back[4]; } strip[2]; // (bed, wet: waterBed.h; strip: the runways, placeSteps.h;  (drapes: placeWaters.h; N, step: the coarse grid's cells and theirs; R, st, W: the fine one's, and its points a side; bake: the tier's base size)
   Rnd chance; i32 drawn;
   float *cityL, *cityT; i32 dR; double dSt; struct Surf { float* seg; i32 *start, *ids; u8 *cs, *sf; i32 n, nC, nIds; double S, B; } surf; struct Cells { i32 *start; double* d; i32 i0, j0, nI, nJ, n; } cells;
   Row<double> walls, tubes; double tubeX, tubeZ, near[24 * 8 + 8]; i32 nNear; bool looked;
@@ -121,8 +121,8 @@ constexpr Mk::Step Making::TABLE[] = {
   {"buildTerrain", Mk::SKIN | Mk::F_LAYOUT, Mk::LAND, 0, 0, 0},
   {"layoutEdge", Mk::LAND, 0, Mk::OF_LAYOUT | Mk::OF_START, 0, 0}, // (the layout's outer edge round the start: its edge heights are today's terrain's, built now)
   {0, Mk::GROUND, Mk::SEA, 0, 0, &Mk::water},
-  {"buildWater", Mk::SEA, 0, 0, 0, 0},
-  {"buildRunway", 0, 0, 0, 0, 0},
+  {"buildWater", Mk::SEA, 0, 0, 0, &Mk::seas},
+  {"buildRunway", 0, 0, 0, 0, &Mk::strips},
   {"buildAirport", Mk::F_MODELS | Mk::LAND, Mk::AIRPORT, 0, 0, 0},
   {"buildFlora", Mk::GROUND | Mk::NET, Mk::TREES, 0, 0, 0},
   {"buildWaterways", Mk::GROUND, 0, 0, 0, &Mk::waterways},

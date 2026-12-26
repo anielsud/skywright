@@ -55,7 +55,13 @@ void Making::clouds(double detail) {
 }
 void Making::hour(double t, double moon) { lit = true; wx->hour(t, moon); wx->light(); }
 void Making::firstWeather() { weather(kind, 1); hour(time, moon); }
+// the airfield's two runways: along z, 1800 m by 45, named by the heading a turned place gives them: 050 -> 05R / 23L
+void Making::strips() {
+  const int n = (int)jround(data->spot.north / 10); const auto name = [](char* o, int k, char side) { const int v = (k + 71) % 36 + 1; o[0] = (char)('0' + v / 10); o[1] = (char)('0' + v % 10); o[2] = side; o[3] = 0; };
+  for (int k = 0; k < 2; k++) { Strip& s = strip[k]; s.x = k ? -200 : 0; s.len = 1800; s.width = 45; s.h = data->spot.rwyH; name(s.name, n, k ? 'L' : 'R'); name(s.back, n + 18, k ? 'R' : 'L'); }
 }
+}
+EX(plStrips) const game::Making::Strip* plStrips() { return game::theMaking().strip; } // (two of them)
 #define MK game::theMaking()
 EX(plGrid) const game::Making::Grid* plGrid() { return &MK.grid_(); }
 EX(plWithin) int plWithin(double x0, double z0, double x1, double z1) { return MK.within(x0, z0, x1, z1); }

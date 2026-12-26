@@ -336,11 +336,9 @@ export class World {
   }
 
   // ---------------- water ----------------
+  // its water, C++'s (kern/waterBed.h, waters.h): the ripples, the depths, the shore
   buildWater() {
-    const pal = this.waterPal = this.loc.waterColors || (this.loc.id === 'islands' ? { deep: 0x05324a, shallow: 0x19b5b0, sand: 0xe9dcb0 } : this.loc.desert ? { deep: 0x163c38, shallow: 0x3d7a68, sand: 0x9a7a52 } : { deep: 0x0b2a35, shallow: 0x2f6f6a, sand: 0x6b6a55 }); // (kept: the minimap paints its water with it)
-    // The rest of it C++ keeps from the making (kern/waterBed.h) and draws: the ripples (the tileable ocean normal map), and where the water is drawn at all, shallows and foam: the fine baked grid, which
-    // the ground near the camera is drawn from and physics uses (the coarse core mesh further out is covered by the water shader's depth lift). waterReef: less made-up coral where the depths are real
-    const B = this.building, shore = B.is.shoreI, isle = this.loc.id === 'islands', p = B.E.plWater(pal.deep, pal.shallow, pal.sand, isle ? 1 : 0.6, this.loc.waterReef ?? (isle ? 1 : 0)) >>> 0;
+    const [p, deep, shallow, sand, shore] = this.building.sea; this.waterPal = { deep, shallow, sand }; // (kept: the minimap paints its water with it)
     this.water = { visible: true, p }; // (the plane, 300 km, kept under the camera, under the whole far terrain (tiles.js / farfield.js): kern/weather.h, waters.h)
     this.shoreWater = shore ? { visible: true } : null; // (a mesh whose edge IS the shoreline: kern/place.h shore)
   }
@@ -399,12 +397,8 @@ export class World {
 
   // ---------------- runway & airport ----------------
   // where its runways are, and all that goes with them: what the airport is made of (kern/airport.h) and drawn by (kern/airside.h) is in the World's own module, `air`
-  buildRunway() {
-    // a turned world (real places) names its runways by their real heading: 050 -> 05R / 23L ...
-    const n = Math.round((this.loc.north || 0) / 10), nm = (k) => String(((k + 35) % 36) + 1).padStart(2, '0');
-    const rwys = n ? RUNWAYS.map((r) => ({ ...r, name: nm(n) + r.name.slice(2), back: nm(n + 18) + r.back.slice(2) })) : RUNWAYS;
-    this.runways = rwys.map((r) => ({ x: r.x, z: 0, h: this.loc.rwyH, len: RWY.len, width: RWY.width, name: r.name, back: r.back, threshold: new THREE.Vector3(r.x, this.loc.rwyH, RWY.len / 2 - 60), heading: 0 }));
-    this.runway = this.runways[0];
+  buildRunway() { // (named by their real heading: kern/placeSteps.h strips)
+    this.runways = this.building.strips.map((r) => ({ ...r, z: 0, threshold: new THREE.Vector3(r.x, r.h, r.len / 2 - 60), heading: 0 })); this.runway = this.runways[0];
   }
   buildAirport() {
     WorldK.of(this); // (its ground stood on, from here on: what is made next asks it)
