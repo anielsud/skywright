@@ -50,7 +50,7 @@
 // Not here, and why: placecheck's canyon marina fallback (Node startchoice + the wiring check at the canyon job);
 // placecheck's "no shaders mid-flight" (every step's stall check); padcheck's/helipadcheck's spawn-everything and --ref
 // pose comparisons (the wiring check: the rule over every preset, the real starts against it).
-import { carsDrawn, recordsOf } from '../ref/airlayers/drawn.js';
+import { carsDrawn, recordsOf } from '../node/drawnrecs.mjs';
 import { heliRun, heliChecks } from '../helipadcheck.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { tour, tourChecks } from '../smoke.js';

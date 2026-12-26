@@ -146,8 +146,8 @@ export function memoryChecks(loc, snaps, world) {
   // end, or every restart's stayed alive, ~55 MB each at New York)
   for (const [key, tol] of [['geometries', 0], ['textures', 1], ['programs', 2], ['kids', 0], ['subs', 0]]) { // (geometries: 0 since the streaming is waited for, streamingQuiet; at 3 a leak of one a restart passed)
     const vals = tail.map((s) => s[key]);
-    // (a leak grows restart after restart; a count may drop, e.g. a block of textures the streaming lets go: no leak)
-    out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, vals.every(Number.isFinite) && Math.max(...vals) - vals[0] <= tol, snaps.map((s) => s[key]).join(' ') + (key === 'geometries' ? ' ' + (grew(tail[0].meshes, tail[tail.length - 1].meshes) || '') : '')]);
+    // (a leak grows restart after restart; a count may drop, e.g. a block of textures the streaming lets go, and come back to what it was at the first: no leak)
+    out.push([`${loc}: ${key} never grows over ${snaps.length} restarts`, vals.every(Number.isFinite) && Math.max(...vals) - Math.max(vals[0], snaps[0][key]) <= tol, snaps.map((s) => s[key]).join(' ') + (key === 'geometries' ? ' ' + (grew(tail[0].meshes, tail[tail.length - 1].meshes) || '') : '')]);
   }
   out.push([`${loc}: one World through every restart`, snaps.every((s) => s.world === world), snaps.map((s) => s.world).join(' ')]);
   return out;

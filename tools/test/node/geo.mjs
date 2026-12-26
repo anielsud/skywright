@@ -1,7 +1,4 @@
-// The streamed ground (src/geostream.js, kern/geo.h) beside the JavaScript it was (tools/test/ref/geostream.js): its tables read, tiles given to both, and
-// the old one lent to a place while a reference samples it.
-import { GeoStream as Was } from '../ref/geostream.js';
-import { carveFlatSea } from '../ref/place/realworld.js';
+// The streamed ground's tables as kern/geo.h holds them, read out (src/geostream.js), and tiles given to it.
 import { geoKey, geoTile } from '../../../src/geostream.js';
 import { putIn } from '../../../src/kernMod.js';
 
@@ -15,10 +12,7 @@ export const queueOf = (S) => { const t = tables(S); return keys(S, t[4], t[5]);
 export const flyingOf = (S) => { const t = tables(S); return keys(S, t[6], t[7]); };
 export const dataOf = (S, t) => (t.key & 1 ? new Uint8Array(S.E.memory.buffer, t.p, 196608) : new Float32Array(S.E.memory.buffer, t.p, 65536));
 
-// the old stream for a place's data, set up as realworld.js sets up the new one
-export function wasFor(D) { const F = D.far, B = 5000; return new Was(D.meta, [F.x0 + B, F.z0 + B, F.x0 + F.size - B, F.z0 + F.size - B], D.edgeMeans(), carveFlatSea, D.meta.water ?? D.loc.water); }
-export { lent } from './place.mjs';
-// a tile's numbers to both (R: may be null)
-export function give(S, R, k, data) { S.arrive(k, putIn(S.E, data)); if (R) { const { kind, Z, tx, ty } = geoTile(k); R.arrive({ k, kind, Z, tx, ty }, data.slice()); } }
+// a tile's numbers to it
+export function give(S, k, data) { S.arrive(k, putIn(S.E, data)); }
 export function dropAll(S) { const L = tilesOf(S).map((t) => [t.key, dataOf(S, t).slice()]); for (const [k] of L) S.E.geoDrop(S.p, k); return L; }
 export { geoKey, geoTile };

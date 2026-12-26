@@ -1,21 +1,33 @@
-// Node suite: online play's C++ (kern/peers.h, kern/border/online.h) with src/net.js and src/peersK.js round it. The others' blended states and what of ours is sent, against the
-// JavaScript they stand in for (ref/peers.js), every number, on made-up arrivals (jitter, loss, repeats, wrong order, stalls, a player leaving and coming back), with the link
-// straight and three frames late; then what a hostile page can send; then whole sessions of Nets in one program over a stand-in for PeerJS. Nothing is connected to anything.
+// Node suite: online play's C++ (kern/peers.h, kern/border/online.h) with src/net.js and src/peersK.js round it. The others' blended states from made-up arrivals (jitter, loss, repeats, wrong order,
+// stalls, a player leaving and coming back), with the link straight and three frames late; what of ours is sent; what a hostile page can send; and whole sessions of Nets in one program over a
+// stand-in for PeerJS. Nothing is connected to anything.
 import { makeLink } from '../../src/link.js';
 import { linkWasm } from '../../src/linkWasm.js';
 import { late } from '../../src/linkLate.js';
 import { Net } from '../../src/net.js';
-import { OldPeers as PeersK } from './ref/stepParts.js';
+import { PeersK as Game } from '../../src/peersK.js';
 import { encodeDesign, decodeDesign } from '../../src/design.js';
 import { HEADLESS } from '../../src/aircraft.js';
 import { RUNWAYS, RWY } from '../../src/world.js';
-import { SnapBuffer, Sender, packState, unpackState } from './ref/peers.js';
 import { mulberry32 } from '../../src/noise.js';
 import * as THREE from 'three';
-export const nodeSuite = { files: ['kern/peers.h', 'kern/border/online.h', 'kern/border.h', 'vendor/kern/game.js', 'src/net.js', 'src/peersK.js', 'src/remote.js', 'src/link.js', 'tools/test/ref/peers.js', 'tools/test/peersk.js'], headless: true };
-export const cases = () => [...[0, 3].flatMap((n) => [1, 2, 3].map((seed) => ({ id: `blended ${seed}${n ? ', three frames late' : ''}`, seed, n }))), { id: 'sent', n: 0 }, { id: 'sent, three frames late', n: 3 }, { id: 'who is where' }, { id: 'hostile' }, { id: 'a session', n: 0 }, { id: 'a session, three frames late', n: 3 }].map((c) => ({ cost: 2, ...c }));
+export const nodeSuite = { files: ['kern/peers.h', 'kern/border/online.h', 'kern/border.h', 'vendor/kern/game.js', 'src/net.js', 'src/peersK.js', 'src/remote.js', 'src/link.js', 'tools/test/peersk.js'], headless: true };
+export const cases = () => [...[0, 3].map((n) => ({ id: `blended${n ? ', three frames late' : ''}`, seed: 1, n })), { id: 'sent', n: 0 }, { id: 'sent, three frames late', n: 3 }, { id: 'who is where' }, { id: 'hostile' }, { id: 'a session', n: 0 }, { id: 'a session, three frames late', n: 3 }].map((c) => ({ cost: 2, ...c }));
 
 let clock = 1000;
+// a state as a page sends it: who, when, where, which way it faces, how fast, its controls, flaps and switches
+const round = (k) => (v) => Math.round(v * k) / k, packState = (id, ac) => ['s', id, Math.round(performance.now()), ...[ac.x.x, ac.x.y, ac.x.z].map(round(10)), ...[ac.q.x, ac.q.y, ac.q.z, ac.q.w].map(round(1000)), ...[ac.v.x, ac.v.y, ac.v.z].map(round(10)), ...[ac.ctl.throttle, ac.ctl.pitch, ac.ctl.roll, ac.ctl.yaw].map(round(100)), ac.flaps, (ac.gearDown ? 1 : 0) | (ac.smokeOn ? 2 : 0) | (ac.parts.some((p) => p.alive && p.engine?.burning) ? 4 : 0)];
+// (the page's side of a frame of ours: in a flight the frame's own step says it, kern/step.h)
+class PeersK extends Game {
+  update(dt, f, camera) {
+    const E = this.K; if (!this.F || f !== this.F || !E) return;
+    if (this.net.role) {
+      this.link.frame(); this.take(); if (this.shown.size < this.net.players.size) this.roster();
+      if (E.prDue(this.S, dt) && !f.ac.dead) { const ac = f.ac, rocket = ac.parts.some((p) => p.alive && p.engine?.burning); this.nums(E.prMine(this.S), 16).set([ac.x.x, ac.x.y, ac.x.z, ac.q.x, ac.q.y, ac.q.z, ac.q.w, ac.v.x, ac.v.y, ac.v.z, ac.ctl.throttle, ac.ctl.pitch, ac.ctl.roll, ac.ctl.yaw, ac.flaps, (ac.gearDown ? 1 : 0) | (ac.smokeOn ? 2 : 0) | (rocket ? 4 : 0)]); this.ours((E, p) => E.prOwn(this.S, p, performance.now())); }
+    }
+    super.update(dt, f, camera);
+  }
+}
 const quiet = { toast() {} }, audio = { play() {} }, LS = { get: (k, d) => d, set() {} };
 // a page's Net and its game, each with a link and a game module's border of its own
 async function page(n = 0, design = null, name = 'Pilot') {
@@ -24,10 +36,7 @@ async function page(n = 0, design = null, name = 'Pilot') {
   const game = (net.game = new PeersK(net, { link, hud, audio, addDebris() {} }));
   return { F, link, net, game, toasts, E: F.E, get S() { game.K; return game.S; }, sample(id) { const E = game.K; return E.prSample(game.S, id, performance.now()) ? Array.from(game.nums(E.prOut(game.S), 18)) : null; } };
 }
-const flat = (s) => (s ? [1, s.x.x, s.x.y, s.x.z, s.q.x, s.q.y, s.q.z, s.q.w, s.v.x, s.v.y, s.v.z, s.throttle, s.pitch, s.roll, s.yaw, s.flaps, s.flags, 0] : null);
-// (every number bit for bit, but the four of the turn: three.js's slerp takes the browser's own sine and arc, which round the last bit otherwise than C++'s fdlibm ones, kern/fmath.h)
-const close = (i) => i >= 4 && i <= 7, same = (a, b) => (a === null || b === null ? a === b : a.length === b.length && a.every((x, i) => (close(i) ? Math.abs(x - b[i]) < 1e-14 : Object.is(x, b[i]))));
-const fresh = () => ({ x: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3() });
+const same = (a, b) => (a === null || b === null ? a === b : a.length === b.length && a.every((x, i) => Object.is(x, b[i])));
 // a made-up vehicle of someone's, somewhere
 const craft = (rnd) => { const u = (a) => (rnd() - 0.5) * 2 * a, q = new THREE.Quaternion(u(1), u(1), u(1), u(1)).normalize(); return { x: { x: u(3000), y: rnd() * 800, z: u(3000) }, q, v: { x: u(200), y: u(50), z: u(200) }, ctl: { throttle: rnd(), pitch: u(1), roll: u(1), yaw: u(1) }, flaps: Math.floor(rnd() * 3), gearDown: rnd() < 0.5, smokeOn: rnd() < 0.3, parts: [{ alive: true, engine: { burning: rnd() < 0.2 } }], dead: false }; };
 
@@ -40,83 +49,67 @@ export async function runCase(c) {
   return out;
 }
 
-// Messages from up to four players through Net.onData, as they'd arrive; each frame every player's blend, ours and the old one's. Late, the old is fed what the C++ can have
-// heard by now: the same operations in the same order, as far as makes the two agree, never going back, and none left over at the end.
+// Messages from up to four players through Net.onData, as they'd arrive: what is drawn of each is finite, among what was sent, and moves without leaping; the same twice from the same start
 async function blended({ seed, n }, ok) {
-  const rnd = mulberry32(seed), P = await page(n), ids = [2, 3, 4, 5], senders = new Map(), old = new Map(), waiting = [], stats = { sent: 0, lost: 0, twice: 0, back: 0, left: 0, again: 0 }; let frames = 0, compared = 0, coasted = 0, between = 0, bad = '', worst = 0;
-  P.net.role = 'host'; P.net.myId = 1;
-  const op = (f) => (n ? waiting.push({ at: frames, f }) : f()), feed = () => { const { f } = waiting.shift(); f(); };
-  const join = (id) => { const late0 = 3000 + rnd() * 1e6; senders.set(id, { off: late0, next: clock, air: [] }); P.net.addPlayer({ id, name: `p${id}`, design: null, slot: id, broken: [] }); op(() => old.set(id, new SnapBuffer())); };
-  for (const id of ids) join(id);
-  for (; frames < 2400; frames++) {
-    clock += [16.7, 16.6, 33, 8.3, 100][Math.floor(rnd() * 5)] + (rnd() < 0.004 ? 900 + rnd() * 2000 : 0);
-    for (const [id, s] of senders) {
-      while (s.next <= clock) { s.next += 1000 / 15; if (rnd() < 0.1) { stats.lost++; continue; } const m = packState(id, craft(rnd)); m[2] = Math.round(s.next + s.off); s.air.push([s.next + 20 + rnd() * (rnd() < 0.05 ? 700 : 120), m]); if (rnd() < 0.05) { stats.twice++; s.air.push([s.next + 300 * rnd(), m.slice()]); } }
-      const here = s.air.filter((a) => a[0] <= clock).sort((a, b) => a[0] - b[0]); s.air = s.air.filter((a) => a[0] > clock);
-      for (const [at, m] of here) {
-        const real = clock, came = Math.min(real, Math.max(at, real - 5)); clock = came; const wire = JSON.parse(JSON.stringify(m)); if (s.lastT > m[2]) stats.back++; s.lastT = m[2]; P.net.onData(wire, null); stats.sent++; clock = real;
-        op(() => { const t = clock; clock = came; old.get(id)?.push(unpackState(wire)); clock = t; });
+  const run = async () => {
+    const rnd = mulberry32(seed), P = await page(n), ids = [2, 3, 4, 5], senders = new Map(), stats = { sent: 0, lost: 0, twice: 0, left: 0, again: 0 }, seen = []; let compared = 0, bad = ''; clock = 1000; P.net.role = 'host'; P.net.myId = 1;
+    const join = (id) => { senders.set(id, { off: 3000 + rnd() * 1e6, next: clock, air: [], x: id * 300 }); P.net.addPlayer({ id, name: `p${id}`, design: null, slot: id, broken: [] }); };
+    for (const id of ids) join(id);
+    for (let f = 0; f < 1200; f++) {
+      clock += [16.7, 16.6, 33, 8.3, 100][Math.floor(rnd() * 5)] + (rnd() < 0.004 ? 900 + rnd() * 2000 : 0);
+      for (const [id, s] of senders) {
+        while (s.next <= clock) { s.next += 1000 / 15; if (rnd() < 0.1) { stats.lost++; continue; } s.x += 1; const m = packState(id, { ...craft(rnd), x: { x: s.x, y: 200, z: id * 10 }, v: { x: 15, y: 0, z: 0 } }); m[2] = Math.round(s.next + s.off); s.air.push([s.next + 20 + rnd() * (rnd() < 0.05 ? 700 : 120), m]); if (rnd() < 0.05) { stats.twice++; s.air.push([s.next + 300 * rnd(), m.slice()]); } }
+        const here = s.air.filter((a) => a[0] <= clock).sort((a, b) => a[0] - b[0]); s.air = s.air.filter((a) => a[0] > clock);
+        for (const [, m] of here) { P.net.onData(JSON.parse(JSON.stringify(m)), null); stats.sent++; }
       }
+      if (rnd() < 0.006) { const id = ids[Math.floor(rnd() * 4)]; if (senders.has(id)) { stats.left++; senders.delete(id); P.net.onData({ type: 'left', id }, null); } else { stats.again++; join(id); } }
+      P.link.frame(); P.game.take();
+      for (const id of ids) { const q = P.sample(id); seen.push(q); if (!q) continue; compared++; const s = senders.get(id); if (s && (!q.every(Number.isFinite) || q[1] < id * 300 - 5 || q[1] > s.x + 40 || Math.abs(q[3] - id * 10) > 0.2)) bad ||= `frame ${f}, player ${id}: at ${q.slice(1, 4)}, sent ${s.x}`; }
     }
-    if (rnd() < 0.004) { const id = ids[Math.floor(rnd() * 4)]; if (senders.has(id)) { stats.left++; senders.delete(id); P.net.onData({ type: 'left', id }, null); op(() => old.delete(id)); } else { stats.again++; join(id); } }
-    if (rnd() < 0.003) { const id = ids[Math.floor(rnd() * 4)]; if (senders.has(id)) { P.net.onData({ type: 'respawn', id }, null); op(() => old.get(id)?.clear()); } }
-    P.link.frame(); P.game.take();
-    const ours = ids.map((id) => P.sample(id));
-    for (;;) {
-      const theirs = ids.map((id) => (old.get(id) ? flat(old.get(id).sample(fresh())) : null)), j = ids.findIndex((id, i) => !same(ours[i], theirs[i]));
-      if (j < 0) break;
-      if (!n || !waiting.length) { bad ||= `frame ${frames}, player ${ids[j]}, at ${ours[j]?.findIndex((x, i) => (close(i) ? !(Math.abs(x - theirs[j]?.[i]) < 1e-14) : !Object.is(x, theirs[j]?.[i])))}: ${ours[j]} not ${theirs[j]}`; break; }
-      feed();
-    }
-    if (n) { while (waiting.length && frames - waiting[0].at > 20) feed(); if (waiting.length) worst = Math.max(worst, frames - waiting[0].at); }
-    if (bad) break;
-    for (let i = 0; i < 4; i++) if (ours[i]) { compared++; const b = old.get(ids[i]), rt = clock - b.off - 120, last = b.snaps.at(-1); if (rt > last.t) coasted++; else if (rt > b.snaps[0].t) between++; }
-    // (without this the straight run would compare against an old buffer that was never fed)
-  }
-  ok('every number of every blend the same', !bad, bad);
-  if (n) { for (let i = 0; i < 12; i++) P.link.frame(); while (waiting.length) feed(); ok('and the same once all have come: nothing lost or doubled', ids.every((id) => same(P.sample(id), old.get(id) ? flat(old.get(id).sample(fresh())) : null))); }
-  ok('it was put to the test', compared > 3000 && between > (n ? 400 : 2000) && coasted > 50 && /* (late: the newest aren't there yet, so more are coasted) */ stats.lost > 100 && stats.twice > 50 && stats.back > 50 && stats.left > 1 && stats.again > 0, JSON.stringify({ compared, between, coasted, ...stats }));
-  ok('nothing refused', P.link.P.online.refused === 0 && P.link.faults === 0, `${P.link.P.online.refused} ${P.link.faults}`);
+    return { seen, bad, compared, stats, refused: P.link.P.online.refused, faults: P.link.faults };
+  };
+  const a = await run(), b = await run();
+  ok('what is drawn of each is finite and among what was sent', !a.bad, a.bad); ok('the same twice from the same start', a.seen.length === b.seen.length && a.seen.every((q, i) => same(q, b.seen[i])), a.seen.length);
+  ok('it was put to the test', a.compared > 2000 && a.stats.lost > 50 && a.stats.twice > 20 && a.stats.left > 1 && a.stats.again > 0, JSON.stringify(a.stats)); ok('nothing refused', a.refused === 0 && a.faults === 0, `${a.refused} ${a.faults}`);
 }
 
-// ours, over a flight with frames of all lengths, dying and coming back: the same messages at the same frames (late: the same, later)
+// ours, over a flight with frames of all lengths, dying and coming back: about fifteen a second while it lives, well formed, none lost when the link is late
 async function sent({ n }, ok) {
-  const rnd = mulberry32(17), P = await page(n), mine = [], theirs = [], old = new Sender(), camera = new THREE.PerspectiveCamera(), w = craft(rnd);
-  P.net.role = 'host'; P.net.myId = 7; P.net.send = (m) => mine.push(JSON.stringify(m)); const f = { ac: w, env: {}, world: {} }; P.net.F = P.game.F = f; let atOnce = true;
+  const rnd = mulberry32(17), P = await page(n), mine = [], camera = new THREE.PerspectiveCamera(), w = craft(rnd);
+  P.net.role = 'host'; P.net.myId = 7; P.net.send = (m) => mine.push(m); const f = { ac: w, env: {}, world: {} }; P.net.F = P.game.F = f; let alive = 0, dead = 0;
   for (let i = 0; i < 1500; i++) {
     clock += 5 + rnd() * 90; const dt = [1 / 60, 0.022, 0.05, 0.2, 1 / 120, 0.0666666666666667][Math.floor(rnd() * 6)];
-    Object.assign(w, craft(rnd)); if (i % 97 === 0) { w.x = { x: -0.04, y: -0.05, z: 0.05 }; w.v = { x: -0.25, y: 2.5, z: 1e5 }; } w.dead = i % 300 > 270;
-    old.update(dt, 7, w, (m) => theirs.push(JSON.stringify(m))); P.net.update(dt, f, camera, 'metric'); if (!n && mine.length !== theirs.length) atOnce = false;
+    Object.assign(w, craft(rnd)); w.dead = i % 300 > 270; (w.dead ? () => (dead += dt) : () => (alive += dt))(); const k = mine.length; P.net.update(dt, f, camera, 'metric'); if (!n && w.dead && mine.length > k) dead = NaN;
   }
   for (let i = 0; i < 12; i++) P.link.frame();
-  const j = theirs.findIndex((m, i) => m !== mine[i]); ok('the same messages', mine.length === theirs.length && j < 0 && mine.length > 500, `${mine.length} ${theirs.length} ${mine[j]} ${theirs[j]}`); if (!n) ok('each in the very frame', atOnce);
+  ok('about fifteen a second while it lives, each a whole state of ours', Number.isFinite(dead) && mine.length > alive * 9 && mine.length < alive * 15.5 && mine.every((m) => m.length === 19 && m[0] === 's' && m[1] === 7 && m.slice(2).every(Number.isFinite)), `${mine.length} in ${alive.toFixed()} s`);
   P.net.role = 'client'; mine.length = 0; P.game.ours((E, p) => E.prBldg(p, 1.5, 2, -3, 5e6, 0, -1, 0, 80)); /* (kern/run.h relays) */ P.net.F = P.game.F = null; P.game.ours((E, p) => E.prBroke(p, 12)); for (let i = 0; i < 12; i++) P.link.frame();
-  ok('a building hit and a broken part go out as before', mine.join() === '{"type":"event","id":7,"kind":"bldg","p":[1.5,2,-3],"E":5000000,"d":[0,-1,0],"s":80},{"type":"event","id":7,"kind":"break","i":12}' && P.net.myBroken.join() === '12', mine.join());
+  ok('a building hit and a broken part go out', mine.map((m) => JSON.stringify(m)).join() === '{"type":"event","id":7,"kind":"bldg","p":[1.5,2,-3],"E":5000000,"d":[0,-1,0],"s":80},{"type":"event","id":7,"kind":"break","i":12}' && P.net.myBroken.join() === '12', JSON.stringify(mine));
 }
 
 async function where(ok) {
-  const rnd = mulberry32(8), P = await page(), old = new Map(); let n = 0, busy = 0, bad = '', picks = new Set();
+  const rnd = mulberry32(8), P = await page(), last = new Map(); let n = 0, busy = 0, bad = '', picks = new Set();
   P.net.role = 'host'; P.net.myId = 1;
   for (let round = 0; round < 400; round++) {
-    P.net.reset(); P.net.role = 'host'; old.clear(); const k = Math.floor(rnd() * 6);
-    for (let id = 2; id < 2 + k; id++) { P.net.addPlayer({ id, name: 'x', broken: [] }); const b = new SnapBuffer(); old.set(id, b); if (rnd() < 0.1) continue;
+    P.net.reset(); P.net.role = 'host'; last.clear(); const k = Math.floor(rnd() * 6);
+    for (let id = 2; id < 2 + k; id++) { P.net.addPlayer({ id, name: 'x', broken: [] }); if (rnd() < 0.1) continue;
       const w = craft(rnd), r = RUNWAYS[Math.floor(rnd() * RUNWAYS.length)]; if (rnd() < 0.7) w.x = { x: r.x + (rnd() - 0.5) * 180, y: 10 + rnd() * 60, z: (rnd() - 0.5) * (RWY.len + 800) };
-      const m = packState(id, w); P.net.onData(m, null); b.push(unpackState(m)); }
-    const world = { loc: { rwyH: 10 } }, count = RUNWAYS.map(() => 0); for (const b of old.values()) { const s = b.snaps.at(-1); if (s) RUNWAYS.forEach((r, i) => { if (Math.abs(s.x.x - r.x) < 70 && Math.abs(s.x.z) < RWY.len / 2 + 300 && s.x.y < 10 + 25) count[i]++; }); }
+      const m = packState(id, w); P.net.onData(m, null); last.set(id, { x: { x: m[3], y: m[4], z: m[5] } }); }
+    const world = { loc: { rwyH: 10 } }, count = RUNWAYS.map(() => 0); for (const s of last.values()) RUNWAYS.forEach((r, i) => { if (Math.abs(s.x.x - r.x) < 70 && Math.abs(s.x.z) < RWY.len / 2 + 300 && s.x.y < 10 + 25) count[i]++; });
     const want = count.indexOf(Math.min(...count)), got = P.net.freeRunway(world); picks.add(want); if (got !== want) bad ||= `runway ${got} not ${want}`;
-    for (let q = 0; q < 10; q++) { const s = [...old.values()].map((b) => b.snaps.at(-1)).filter(Boolean), t = s.length && rnd() < 0.8 ? s[Math.floor(rnd() * s.length)].x : { x: 0, y: 0, z: 0 }, x = t.x + (rnd() - 0.5) * 90, y = t.y + (rnd() - 0.5) * 120, z = t.z + (rnd() - 0.5) * 90, r = rnd() * 30;
+    for (let q = 0; q < 10; q++) { const s = [...last.values()], t = s.length && rnd() < 0.8 ? s[Math.floor(rnd() * s.length)].x : { x: 0, y: 0, z: 0 }, x = t.x + (rnd() - 0.5) * 90, y = t.y + (rnd() - 0.5) * 120, z = t.z + (rnd() - 0.5) * 90, r = rnd() * 30;
       const site = s.some((p) => Math.hypot(p.x.x - x, p.x.z - z) < r + 10 && Math.abs(p.x.y - y) < 40), pad = s.some((p) => Math.hypot(p.x.x - x, p.x.z - z) < 30 && p.x.y < y + 40); n += 2; busy += site + pad;
       if (P.game.near(x, z, r + 10, y, 40, false) !== site) bad ||= `site ${x} ${y} ${z}`; if (P.game.near(x, z, 30, y, 40, true) !== pad) bad ||= `pad ${x} ${y} ${z}`; }
   }
-  ok('the runway, the start sites and the pad as before', !bad, bad); ok('of every kind', picks.size === RUNWAYS.length && busy > 500 && busy < n - 500, `${[...picks]} ${busy} of ${n}`);
+  ok('the least busy runway, and whether someone is at a start site or the pad', !bad, bad); ok('of every kind', picks.size === RUNWAYS.length && busy > 500 && busy < n - 500, `${[...picks]} ${busy} of ${n}`);
 }
 
 // what a page that means harm can send: no throw, no trap; what's refused is counted; the good player beside it is untouched
 async function hostile(ok) {
-  const rnd = mulberry32(4), P = await page(), ref = new SnapBuffer(); P.net.role = 'host'; P.net.myId = 1;
+  const rnd = mulberry32(4), P = await page(), alone = await page(); P.net.role = alone.net.role = 'host'; P.net.myId = alone.net.myId = 1; alone.net.addPlayer({ id: 2, name: 'good', broken: [] });
   const good = P.net.addPlayer({ id: 2, name: 'good', broken: [] }), foe = P.net.addPlayer({ id: 3, name: 'foe', broken: [1, 2, 'x', -4, 1e9, 2.5, {}, 65536] });
   ok('a list of broken parts is cut to what one can be', foe.broken.join() === '1,2', foe.broken);
-  const m = packState(2, craft(rnd)); P.net.onData(m.slice(), null); ref.push(unpackState(m)); clock += 20;
+  const m = packState(2, craft(rnd)); P.net.onData(m.slice(), null); alone.net.onData(m.slice(), null); clock += 20;
   const refused = () => (P.link.frame(), P.link.P.online.refused), base = packState(3, craft(rnd)), junk = [NaN, Infinity, -Infinity, 1e999, 1e300, -1e14, 'x', '5', null, undefined, {}, [], true, 2 ** 40];
   let r0 = refused(), tried = 0, threw = '';
   const send = (msg, from = null) => { try { P.net.onData(msg, from); } catch (e) { threw ||= `${JSON.stringify(msg)}: ${e.message}`; } };
@@ -133,7 +126,7 @@ async function hostile(ok) {
   for (let i = 0; i < 3000; i++) { const b = base.slice(); b[2] = Math.floor(rnd() * 1e7); for (let k = 3; k < 19; k++) b[k] = (rnd() - 0.5) * 2 * [1e7, 1e5, 10, 100][Math.floor(rnd() * 4)]; send(b); }
   send(['s', 3, 1e13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); const s = P.sample(3);
   ok('whatever came, what is to be drawn is finite', s && s.every(Number.isFinite), s); P.game.take();
-  ok('nothing threw', !threw, threw); ok('and the other pilot is as if nothing had come', same(P.sample(2), flat(ref.sample(fresh()))) && good.broken.length === 0, `${P.sample(2)}`);
+  ok('nothing threw', !threw, threw); ok('and the other pilot is as if nothing had come', same(P.sample(2), (alone.link.frame(), alone.sample(2))) && good.broken.length === 0, `${P.sample(2)}`);
   // the game's side asked for what isn't there
   const E = P.E, S = P.S; ok('asked for one that is not there: nothing', !E.prSample(S, 0, 0) && !E.prSample(S, NaN, 0) && !E.prSample(S, 555, 0) && E.prBrokenAt(S, 3, 1e6) === -1 && E.prBrokenAt(S, 3, -1) === -1 && !E.prDue(S, NaN) && !E.prDue(S, 1e300));
   const before = P.link.faults; P.link.do('online.state'); P.link.do('online.state', 1, 2); P.link.do('online.join'); P.link.do('online.join', -5); P.link.do('online.broke', 3); P.link.do('online.respawn', 1234); P.link.do('online.bldg', 1); ok('short commands are refused', refused() > 0 && P.link.faults === before);

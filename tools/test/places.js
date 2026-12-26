@@ -6,14 +6,14 @@ import { runInNewContext } from 'node:vm';
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
-import { CameraRig } from './ref/rig.js';
+import { CameraRig } from './rigk.js';
 import { Effects } from '../../src/effects.js';
 import { Traffic } from '../../src/traffic.js';
 import { SonicFX } from '../../src/sonic.js';
 import { aircraftLights } from '../../src/navLights.js';
 import { Callouts } from '../../src/callouts.js';
-import { OldPlay as PlayK } from './ref/stepParts.js';
-import { RoundK } from './ref/roundK.js';
+import { PlayPart as PlayK } from './pieces.js';
+import { RoundK } from './frame.js';
 import { KeptK } from '../../src/keptK.js';
 import { Stage } from '../../src/place.js';
 import { fixedOf } from '../../src/lentK.js';
@@ -47,7 +47,7 @@ function live(w, env, presets) {
   const said = [], K = () => WorldK.of(w), car = presets.find((p) => /car|truck|buggy/i.test(p.name)) || presets[0], plane = presets.find((p) => /cessna|trainer|sport/i.test(p.name)) || presets[1], R = seeded(7), h = w.half;
   let sum = 0; for (let k = 0; k < 2000; k++) { const x = (R() * 2 - 1) * (k % 8 ? 900 : h * 1.1), z = (R() * 2 - 1) * (k % 8 ? 900 : h * 1.1), g = w.groundAt(x, z); sum += g.h * (k % 7 + 1) + g.n.x + w.maxGround(x, z); } said.push(['ground', sum]);
   const cam = new THREE.PerspectiveCamera(60, 1.6, 0.5, 20000), vel = new THREE.Vector3(); K().E.rdChance(0x9e3779b9); noWorld().E.rdChance(0x9e3779b9);
-  // two flights, as the page has them (main.js; roundk.js, against what the JavaScript did): the cars, the people, the sounds and the camera with them
+  // two flights, as the page has them (frame.js, as roundk.js flies them): the cars, the people, the sounds and the camera with them
   const over = []; for (const [what, D, air] of [['driven', car, false], ['flown', plane, true]]) {
     Math.random = seeded(5); w.wx.set({ windBase: [2, 0, -2.5], gust: [0, 0, 0], gustT: [0, 0, 0] }); const ac = new Aircraft(structuredClone(D), REALISM.pilot); ac.engineRunning = true; ac.spawn(env, new THREE.Vector3(80, 0, 0), 0.4, air ? { air: true, alt: w.loc.rwyH + 900, speed: 70 } : undefined);
     cam.position.copy(ac.x).add(vel.set(6, 4, 12)); const rig = new CameraRig(cam); rig.fresh(); const effects = new Effects({ flash: false, world: w }), traffic = new Traffic(new Stage(), w, presets), f = { ac, world: w, effects, traffic, env, sonic: new SonicFX(ac, effects), nav: aircraftLights(ac, { spot: true, phase: 0.3 }), callouts: new Callouts(ac), stallWarn: false, onFoot: false, debris: [], mission: null, rig };

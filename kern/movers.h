@@ -27,7 +27,7 @@ struct Rig {
   }
 };
 struct Boat { double cx, cz, r, a, sp, x, y, z, yaw, roll, acc, mast; };
-struct Heli { V3 a, b; double t, land; };
+struct Heli { V3 a, b; double t, land, round; }; // (round: there and back, s)
 struct Movers {
   i32 nB, nPuff, moved, placed; double water; Boat B[BOATS]; Heli H; double lap, lapLen; double L[LAPS + 1][7]; Rig R[RIGS]; double puff[BOATS][4]; float T[BOATS][16]; Out sails;
 
@@ -48,7 +48,7 @@ struct Movers {
   }
   // up, across, down and a wait, then back
   void heli(double dt) {
-    Rig& r = R[HELI]; if (!r.on) return; H.t += dt; const double u = modd(H.t, 120) / 120, leg = u < 0.5 ? u * 2 : (u - 0.5) * 2; const V3 f = u < 0.5 ? H.a : H.b, g = u < 0.5 ? H.b : H.a, d = g - f;
+    Rig& r = R[HELI]; if (!r.on) return; H.t += dt; const double u = modd(H.t, H.round) / H.round, leg = u < 0.5 ? u * 2 : (u - 0.5) * 2; const V3 f = u < 0.5 ? H.a : H.b, g = u < 0.5 ? H.b : H.a, d = g - f;
     const double k = clampd((leg - 0.15) / 0.7, 0, 1), e = k * k * (3 - 2 * k), up = fsin(clampd((leg - 0.05) / 0.9, 0, 1) * 3.141592653589793), h = todayAt(f.x + d.x * e, f.z + d.z * e);
     r.p = {f.x + d.x * e, hi(h, f.y + d.y * e) + 2 + up * 160, f.z + d.z * e}; r.q = mul(turnAbout({0, 1, 0}, jatan2(-d.x, -d.z)), turnAbout({1, 0, 0}, -0.15 * fsin(k * 3.141592653589793)));
     r.spin[0] = modd(r.spin[0] + dt * (leg > 0.03 && leg < 0.97 ? 30 : 6), TURN_); r.spin[1] = modd(r.spin[1] + dt * 50, TURN_); H.land = r.p.y - h < 250 ? 1 : 0;
@@ -63,7 +63,7 @@ EX(mvNew) Movers* mvNew(const Movers* was, double water) { Movers* M = (Movers*)
 EX(mvSize) int mvSize() { return sizeof(Movers); }
 EX(mvEnd) void mvEnd(Movers* M) { hfree(M->sails.R); hfree(M); }
 EX(mvBoat) void mvBoat(Movers* M, double x, double z, double r, double a, double sp, int mast) { if (M->nB == BOATS) return; M->B[M->nB++] = {x, z, r, a, sp, x, M->water, z, 0, 0, 0, (double)mast}; M->moved = 1; }
-EX(mvHeli) void mvHeli(Movers* M, double ax, double ay, double az, double bx, double by, double bz) { M->H = {{ax, ay, az}, {bx, by, bz}, 0, 0}; M->R[HELI].on = 1; }
+EX(mvHeli) void mvHeli(Movers* M, double ax, double ay, double az, double bx, double by, double bz) { M->H = {{ax, ay, az}, {bx, by, bz}, 0, 0, hi(120, 2 * 1.5 / 0.7 * hyp2(bx - ax, bz - az) / 65)}; /* (a minute a leg, longer where the town is far: 65 m/s at its fastest, halfway) */ M->R[HELI].on = 1; }
 // at: LAPS places round the circuit, 7 numbers each (x, y, z, and how it's turned there), length m round
 EX(mvLap) void mvLap(Movers* M, const double* at, double length) { memcpy(M->L, at, LAPS * 56); memcpy(M->L[LAPS], at, 56); M->lapLen = length; M->R[PLANE].on = 1; }
 // (tests) how many pieces a rig has; its pieces told one by one, as rigs.h does of its file: A, B (12 numbers each, rows) and n: axis, spin, when, 3 each; dist: from where on its far form is drawn

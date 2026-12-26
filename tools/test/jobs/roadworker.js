@@ -7,7 +7,7 @@
 // and have the ground. Real time: ~1 s.
 import { hashArrays } from '../hash.js';
 import { ownWorker } from './ownWorker.js';
-import { answerOf } from '../ref/roads/block.js';
+import { answerOf } from '../node/roadblock.mjs';
 
 const parts = (g) => [...g.attrs.map(([k, a, z]) => `${g.key}.${k} ${a.length / z}x${z} ${hashArrays([a])}`), `${g.key}.index ${g.index.length} ${hashArrays([Uint32Array.from(g.index)])}`];
 const all = (r) => [...r.geos, ...r.structs].flatMap(parts);
