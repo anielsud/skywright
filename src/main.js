@@ -119,7 +119,8 @@ flightLog(link, (name, props) => analytics.capture(name, props), perfKept);
 analytics.onLeave = () => { game.leaving(); wind.note('closed'); };
 
 // ---------- wind tunnel ----------
-const wind = tunnelPage({ link, audio, settings, analytics, canvas, leave: leaveTunnel, shown(on) { $('#hangar-ui').style.display = on ? 'none' : ''; audio.music(!on); } });
+const wind = tunnelPage({ link, audio, settings, analytics, canvas, leave: leaveTunnel, shown(on) { $('#hangar-ui').style.display = on ? 'none' : ''; audio.music(!on); },
+  design: { name: () => yard.design.name, async about() { const { design, stats } = yard, a = about(design, stats, await yard.code({ ...design, name: '' })); return { plane: a.plane, kind: a.kind, design_hash: a.design_hash }; } } });
 
 // ---------- main loop ----------
 // one crossing a frame: what the page heard goes over, the game's whole frame happens (runK.js), and what's drawn here is that frame's

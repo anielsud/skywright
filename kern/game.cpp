@@ -449,3 +449,4 @@ namespace roadnet {
 #include "outing.h"
 #include "records.h"
 #include "around.h"
+#include "windAlone.h"
