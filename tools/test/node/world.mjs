@@ -83,6 +83,13 @@ const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 // placing that reads the layout's surface directly (Layout.heightAt), not through placeY: a traffic car's height on its
 // lane (vehicles.js pathPoint), each frame, wherever it is in the city. Only the chunks in, as in the game
 const quietly = { n: 0 }; { const pp = Vehicles.prototype.pathPoint; Vehicles.prototype.pathPoint = function (...a) { quietly.n++; try { return pp.apply(this, a); } finally { quietly.n--; } }; }
+// the ground with nothing streamed in, whatever flew here before in this worker: the layout's chunks out till they are asked for again, and the land's tiles past the core (a height there is a
+// tile's once it is in, metres from the plain one on a slope: tiles.js sample), dropped as those out of reach are
+export function bare(world) {
+  const L = world.layout, T = world.tiles; if (L) for (const c of [...L.chunks.values()]) L.unload(c);
+  if (T?.K && T.tiles.size) for (const [i, j] of T.K.look(1e7, 1e7)) { const k = T.key(i, j), t = T.tiles.get(k); T.tiles.delete(k); if (t) T.tileNote(t, false); }
+  if (T?.tiles.size) throw new Error(`${T.tiles.size} tiles would not go`);
+}
 export function lazyLayout(world) {
   const L = world.layout; if (!L || L.lazy || globalThis.SKY_LAYOUT_LAZY === false) return world;
   const mesh = (k) => { const e = L.index.get(k); if (!e) return undefined; let c = L.chunks.get(k);

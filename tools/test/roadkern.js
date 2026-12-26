@@ -37,7 +37,7 @@ function farOf(g) {
 const keysOf = (RU) => { const rm = RU.ribbonMats, sm = RU.structs; return new Map([[rm.tarmac, 'tarmac'], [rm.deck, 'deck'], [rm.shoulder, 'shoulder'], [rm.walk, 'sidewalk'], [rm.path, 'paths'], [rm.skirt, 'skirt'], [sm.concrete, 'bridge'], [sm.tubeMat, 'tube'], [sm.tubeLight, 'light']]); };
 
 export async function runCase(c) {
-  const out = [], check = (name, ok, why = '') => out.push({ name: `${c.loc}: ${name}`, ok: !!ok, why }), { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt(c.loc), net = w.net, U = w.roadGroup.userData;
+  const out = [], check = (name, ok, why = '') => out.push({ name: `${c.loc}: ${name}`, ok: !!ok, why }), { worldAt, bare } = await import('./node/world.mjs'), { world: w } = await worldAt(c.loc), bared = bare(w), net = w.net, U = w.roadGroup.userData;
   const Ref = (await import('./ref/roads.js')).buildRoadMeshes(w, net), RU = Ref.userData, { inPlace, Runner, GROUND } = await import('../../src/jobsK.js'), { groundJobs } = await import('../../src/pool.js'), A = w.layout?.active; if (A && 'off' in A) A.off++; /* (today's ground: no chunk meshed for this) */
   const key = keysOf(RU);
   // the junctions
