@@ -10,7 +10,7 @@ typedef uint8_t u8; typedef int8_t i8; typedef uint16_t u16; typedef uint32_t u3
 #include "../../../kern/cabinJob.h"
 namespace build { struct Vehicle; struct Album; struct Show; struct Want { i32 array, at, bytes; }; struct Wants { i32 n; const Want* w; }; struct Asks { i32 n; const void* at; }; struct Sheet { i32 pic, kind, rep, srgb, fine, tint; char file[20]; double sx, sy, ox, oy; }; struct ViewGot { double eye[3], clear; i32 los, shut, buried, nLin; const i32 *lin, *in, *nIn; };
 struct Worn { double M[16]; const float *pos, *nrm; const u32* ix; const u16* si; const float* sw; const i32* bones; i32 n, ni, nb, part; }; struct Solid { const float* P; const void* ix; i32 nv, ni, w; }; } // (kern/build: model.h, shop.h, views.h, cabinlit.h, tree.h)
-struct Folk; struct Folks; struct Kit; struct OnePlace; struct Hold; struct Panes; struct Figures; struct Vessel; struct Nav; struct Aboard; struct Displays; struct Dials;
+struct Folk; struct Folks; struct Walker; struct Kit; struct OnePlace; struct Hold; struct Panes; struct Figures; struct Vessel; struct Nav; struct Aboard; struct Displays; struct Dials;
 struct FLent { const float *pos, *nrm; const u32* ix; const u16* si; const float* sw; const double* bones; i32 n, ni, nb; }; struct Kept { u32 id; i32 users; u8 state, warm, due, pinned; i32 pace; }; struct Body { double d, n, number, np, parts, len; }; // (kern/folk/folk.h Lent, stage.h, outing.h)
 using build::Vehicle; using build::Album; using build::Show;
 extern "C" {
@@ -39,6 +39,7 @@ double* game_seatFrames(const double*, int n); double* game_seatNames(const doub
 void game_hudClear(void*); void game_hudGlass(void*, const float* P, int nv, const u16* ix, int ni, const float* boxes, Figures*); double* game_hudSeen(void*); double* game_shadeSeen(void*); u8* game_shadePic(void*, int any); int game_shadeFrame(void*);
 int game_stageAsk(Stage*, int layer, int m, int twins, int sure); const Kept* game_stageKept(const Stage*); void game_stageLet(Stage*, int f); int game_stageCasts(const Stage*, int layer); const char* game_stageName(int what, int i);
 }
+extern "C" { Folk* folk_fkNew(int kind, int ctl, int seed, const double* over, int stands, const double* seat); const double* folk_fkWornBy(const Folk*); double* folk_fkBones(Folk*); Walker* game_afNew(double folk, double* bones, double thigh, double shin, double floorY, double top, double tall); void game_afEnd(void*); void game_afRoot(const Walker*, double* m); void game_abHide(Aboard*, int k, int hidden); }
 FigHost figHost;
 enum { FLAME = 1, LIVE = 5, HUD = 6 }; enum { MORE = 1, ASKS = 2 }; enum { FILE_ = 1 }; enum { SEATED, NOSE, RIDER, GLASS_NOSE }; enum { ORDER = 8 }; // (kern/build/drawn.h SOLO_*; show.h frame; shop.h Sheet; seats.h Asked; where a vehicle comes in the picture)
 enum { EYE = 0, EYES_NOW = 6, SEAT_Z = 11, SEAT_Y, CTL = 14, VERTS = 19, BARS = 5 }; // (kern/folk/folk.h fkAsk)
@@ -75,7 +76,7 @@ typedef std::vector<double> Nums;
 static void times(const double* a, const double* b, double* o) { double r[16]; for (int c = 0; c < 4; c++) for (int k = 0; k < 4; k++) r[c * 4 + k] = a[k] * b[c * 4] + a[4 + k] * b[c * 4 + 1] + a[8 + k] * b[c * 4 + 2] + a[12 + k] * b[c * 4 + 3]; memcpy(o, r, sizeof r); }
 struct Figure {
     Vehicle* V = nullptr; Album* album = nullptr; Show* show = nullptr; Vessel* S = nullptr; Nav* nav = nullptr; Aboard* aboard = nullptr; Displays* screens = nullptr; Folks* folks = nullptr; double* berths = nullptr; int nLamps = 0, nLayers = 0, seat = -1, tier = 0; bool near = true, shown = false, retracts = false; double radius = 2; Flying* F = nullptr;
-    struct One { Folk* f; int part, seat, node, kind, role; bool bars; Nums ask, grips; }; std::vector<One> crew; std::vector<i32> who; // (who: which part of the design each that flies is)
+    struct One { Folk* f; int part, seat, node, kind, role; bool bars; Nums ask, grips; }; std::vector<One> crew; Folk* outer = nullptr; Walker* walker = nullptr; bool about = false; /* (who got out of it) */ std::vector<i32> who; // (who: which part of the design each that flies is)
     struct Glass { int pic, w, h; Panes* p; u32 id; }; std::vector<Glass> glass; struct Hud_ { int node; Figures* says; }; std::vector<Hud_> huds; std::vector<int> asked; std::vector<build::Alone> solo; std::vector<i32> tops;
     struct Seat { int part = -1, one = -1, role = 1, kind = 0; bool bike = false, noSeat = false, glassNose = false, jet = false; double eye[3] = {}, fwd[3] = {}, up[3] = {}, q[4] = {}, s = 1, clear0 = 0, clear = 0, rest[3] = {}, live[16] = {}, near = 0, sway = 0; std::vector<i32> lin, nIn, in; std::string name; }; std::vector<Seat> seats;
     uint32_t pictures = 0, dark = 0; double ms = 0;
@@ -188,14 +189,14 @@ Figure* figMake(Flying* F, const double* p, int n, const std::string& id, const 
 void figEnd(Figure* f, Flying* F) {
     if (!f) return; game_worldIn(nullptr); if (F) game_ogWears(F, nullptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr, 0); hookFlown(nullptr); if (f->folks) folk_fkHide(f->folks);
     if (f->show) works_showFree(f->show); if (f->album) works_albumFree(f->album);
-    if (f->aboard) game_abEnd(f->aboard); if (f->screens) game_dsEnd(f->screens); if (f->S) game_vsEnd(f->S); for (auto& g : f->glass) game_panesEnd(g.p); for (auto& h : f->huds) game_xhfree(h.says); if (f->nav) game_xhfree(f->nav); if (f->berths) game_xhfree(f->berths); for (auto& c : f->crew) folk_fkFree(c.f); if (f->V) works_vehicleEnd(f->V); delete f;
+    if (f->aboard) game_abEnd(f->aboard); if (f->screens) game_dsEnd(f->screens); if (f->S) game_vsEnd(f->S); for (auto& g : f->glass) game_panesEnd(g.p); for (auto& h : f->huds) game_xhfree(h.says); if (f->nav) game_xhfree(f->nav); if (f->berths) game_xhfree(f->berths); for (auto& c : f->crew) folk_fkFree(c.f); if (f->walker) game_afEnd(f->walker); if (f->outer) folk_fkFree(f->outer); if (f->V) works_vehicleEnd(f->V); delete f;
 }
 
 // ---- drawn
 static int named(int what, const char* s) { for (int i = 0;; i++) { const char* n = game_stageName(what, i); if (!n) return -1; if (!strcmp(n, s)) return i; } }
 void figFacts(const Figure* f, Stage*, int tier, signed char* facts) {
     std::vector<char> is(1024, 0); works_xareset(); const i32* m = works_showMats(f->V, 1, tier >= 2, f->nLayers); for (int k = 1; k <= m[0]; k++) is[size_t(m[k])] = 1; const auto on_ = [&](const char* n) { const int k = named(4, n); if (k >= 0) is[size_t(k)] = 1; }; if (f->knots) on_("vehicle_low_add_l0"); on_("vehicle_low_clip"); on_("vehicle_low_clip_l0"); /* (its gear may fold) */
-    for (const char* n : WHOLE) { const int k = named(1, (std::string("veh:") + n).c_str()), o = named(4, n); if (k >= 0) facts[k] = o >= 0 && is[size_t(o)]; } int coats = 0; for (auto& c : f->crew) coats |= folk_fkCoats(c.f); for (int i = 0; i < 4; i++) { const int k = named(1, (std::string("crew:") + COATS[i]).c_str()); if (k >= 0) facts[k] = coats >> i & 1; } if (const int k = named(1, "hud"); k >= 0) facts[k] = !f->huds.empty();
+    for (const char* n : WHOLE) { const int k = named(1, (std::string("veh:") + n).c_str()), o = named(4, n); if (k >= 0) facts[k] = o >= 0 && is[size_t(o)]; } int coats = 0; for (auto& c : f->crew) coats |= folk_fkCoats(c.f); for (int i = 0; i < 4; i++) { const int k = named(1, (std::string("crew:") + COATS[i]).c_str()); if (k >= 0 && !f->crew.empty()) facts[k] = coats >> i & 1; } if (const int k = named(1, "hud"); k >= 0) facts[k] = !f->huds.empty();
 }
 void figShow(Figure* f, Stage* S, int tier) {
     f->tier = tier; const int root = named(0, "F.ac.root"), crew = named(0, "F.ac.crew"); const auto ask = [&](int layer, const char* n) { const int m = named(4, n), k = game_stageAsk(S, layer, m, 1, 1); if (figHost.serve) figHost.serve(); if (k >= 0) f->asked.push_back(k); return std::pair<int, u32>(m, k >= 0 ? game_stageKept(S)[k].id : 0); };
@@ -216,7 +217,7 @@ void figDraw(Figure* f, const FigView& v, const Weather* W) {
     const double see[17] = { v.eye[0], v.eye[1], v.eye[2], pix, l[0], l[1], l[2], double(!v.shadows), *wx(W, "deckNight"), v.t, *wx(W, "nightK"), v.tall, v.ratio, *wx(W, "murk") * 0.6, v.t, 1 - k * k * (3 - 2 * k), 1 }; memcpy(&Q, see, sizeof see);
     if (f->screens) if (const i32 n = *(const i32*)game_dsAt(f->screens, 3)) { const i32* r = (const i32*)game_dsAt(f->screens, 2); std::vector<char> new_(f->glass.size(), 0); for (int i = 0; i < n; i++, r += 5) { if (size_t(r[0]) >= f->glass.size()) continue; auto& g = f->glass[size_t(r[0])]; if (!g.id) continue; figHost.texels(g.id, r[2], g.w, r[4], game_panesPicture(g.p) + size_t(r[2]) * size_t(g.w) * 4); new_[size_t(r[0])] = 1; } for (size_t i = 0; i < new_.size(); i++) if (new_[i]) figHost.mips(f->glass[i].id); }
     for (int i = 0; i < 4096; i++) { works_penBegin(f->show); const int r = works_showFrame(f->show, &Q); std::vector<i32> A; if (r == ASKS) { const i32* a = works_showAsks(f->show); A.assign(a + 1, a + 1 + a[0]); } Figure::send(works_penTape(f->show)); if (r == ASKS) { std::vector<i32> no; for (i32 q : A) if (!f->give(q)) no.push_back(q); if (!no.empty()) { works_penBegin(f->show); for (i32 q : no) works_showLate(f->show, q); Figure::send(works_penTape(f->show)); } continue; } if (r != MORE) break; }
-    folk_xareset(); const int n = int(f->crew.size()); double* H = folk_fkHere(f->folks, n); for (int i = 0; i < n; i++) { const double* s = f->sits(size_t(i)); double* o = H + i * 19; o[0] = double(uptr(f->crew[size_t(i)].f)); o[1] = f->near && ((const i32*)s)[1] != 0; o[2] = f->seat >= 0; times(Q.root, s + 1, o + 3); } folk_fkFrame(f->folks, n, v.eye[0], v.eye[1], v.eye[2], 1 / pix, v.tier == 0 ? 1.5 : 1, l[0], l[1], l[2], !v.shadows); Figure::send(folk_penTape(f->folks));
+    folk_xareset(); const int n = int(f->crew.size()); double* H = folk_fkHere(f->folks, n + f->about); if (f->about) { double* o = H + n * 19; o[0] = double(uptr(f->outer)); o[1] = 1; o[2] = 0; game_afRoot(f->walker, o + 3); } for (int i = 0; i < n; i++) { const double* s = f->sits(size_t(i)); double* o = H + i * 19; o[0] = double(uptr(f->crew[size_t(i)].f)); o[1] = f->near && ((const i32*)s)[1] != 0; o[2] = f->seat >= 0; times(Q.root, s + 1, o + 3); } folk_fkFrame(f->folks, n + f->about, v.eye[0], v.eye[1], v.eye[2], 1 / pix, v.tier == 0 ? 1.5 : 1, l[0], l[1], l[2], !v.shadows); Figure::send(folk_penTape(f->folks));
 }
 void figHud(Figure* f, void* hud) {
     game_xareset(); game_penBegin(hud); game_hudClear(hud); for (auto& h : f->huds) { works_xareset(); const build::Solid s = *works_vehicleSolid(f->V, h.node); std::vector<u16> ix; const int n = s.ix ? s.ni : s.nv; for (int k = 0; k < n; k++) ix.push_back(u16(!s.ix ? k : s.w == 2 ? ((const u16*)s.ix)[k] : ((const u32*)s.ix)[k])); const double* b = works_hudBoxes(f->V, h.node); float B[18]; for (int k = 0; k < 3; k++) for (int c = 0; c < 6; c++) B[(c < 3 ? 0 : 9) + k * 3 + c % 3] = float(k < b[0] ? b[1 + k * 6 + c] : c == 1 ? -100 : 0); game_hudGlass(hud, s.P, s.nv, ix.data(), n, B, h.says); }
@@ -232,6 +233,14 @@ std::string figSays(const Figure* f) {
     if (!f) return "null"; works_xareset(); const i32* c = works_showCounts(f->show); std::string s = "{\"ms\":" + std::to_string(int(f->ms)) + ",\"tris\":" + std::to_string(c[0]) + ",\"verts\":" + std::to_string(c[3]) + ",\"things\":" + std::to_string(c[4]) + ",\"crew\":" + std::to_string(f->crew.size()) + ",\"lamps\":" + std::to_string(f->nLamps) + ",\"screens\":" + std::to_string(f->glass.size()) + ",\"huds\":" + std::to_string(f->huds.size()) + ",\"pictures\":" + std::to_string(f->pictures) + ",\"dark\":" + std::to_string(f->dark) + ",\"knots\":" + std::to_string(f->knots) + ",\"seat\":" + std::to_string(f->seat) + ",\"seats\":[";
     for (size_t k = 0; k < f->seats.size(); k++) s += std::string(k ? "," : "") + "\"" + f->seats[k].name + "\""; const double* t = f->shown ? works_penTape(f->show) : nullptr; return s + "],\"drawn\":" + std::to_string(t ? int(t[12]) : 0) + "}";
 }
+
+// ---- whoever got out: the first aboard, in the same clothes; nobody aboard: a pilot in light ones
+Walker* figOuts(Figure* f) {
+    enum { FLOOR = 9, TOP, KIND = 13, SEED = 15, THIGH, SHIN }; constexpr double TALL = 1.78; /* (folk.h fkAsk; src/walker.js WALK.tall) */ if (!f->crew.empty() && f->aboard) game_abHide(f->aboard, 0, 1); f->about = true; if (f->walker) return f->walker;
+    folk_xareset(); const Folk* p = f->crew.empty() ? nullptr : f->crew[0].f; double q[22] = {}; if (p) memcpy(q, folk_fkAsk(p), sizeof q); f->outer = folk_fkNew(p ? int(q[KIND]) : -1, 0, int(q[SEED]), p ? folk_fkWornBy(p) : nullptr, 1, nullptr);
+    memcpy(q, folk_fkAsk(f->outer), sizeof q); return f->walker = game_afNew(double(uptr(f->outer)), folk_fkBones(f->outer), q[THIGH], q[SHIN], q[FLOOR], q[TOP], TALL);
+}
+void figBack(Figure* f) { f->about = false; if (!f->crew.empty() && f->aboard) game_abHide(f->aboard, 0, 0); }
 
 // ---- the one on the hangar's bench: no flight's, nothing of it drawn yet
 Figure* figBench(const double* p, int n, const std::string& livery, bool quick, std::string& why) {

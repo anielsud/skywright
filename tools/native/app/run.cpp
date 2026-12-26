@@ -18,13 +18,13 @@ double game_rnShare(const Sortie*); void game_rnFailed(Sortie*, const char* why)
 Mixer* game_sndNew(void* B, uint32_t seed); void game_sndBegin(Mixer*, double flight, int running); void game_sndNow(Mixer*, double now); Pace* game_pzNew(); RoState* game_roNew(void* B); double p_clock();
 void game_worldIn(OnePlace*);
 const double* game_plSay(); OnePlace* game_wmNew(PlaceData*, int tier, uint32_t seed, const double* d, int what, void* lay); int game_wmMore(OnePlace*, double ms); const char* game_wmWhy(OnePlace*); void game_wmAgain(OnePlace*, uint32_t seed); void game_wmEnd(OnePlace*); // (kern/placeWhole.h)
-const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_rcBegan(Flying*, int kept); int game_rcBench(); void game_rcReady(Flying*, const double* ms, double hidden, int all); void game_rcOver(Flying*, int again); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect);
+const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_rcBegan(Flying*, int kept); int game_rcBench(); void game_rcReady(Flying*, const double* ms, double hidden, int all); void game_rcOver(Flying*, int again); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect); int game_ogSettled(Flying*); void game_ogOut(Flying*, Walker*); const double* game_ogOn(const Flying*);
 const double* game_ogEye(Flying*); const double* game_ogPicture(Flying*, const double* P, double dt, int full, double reach); const double* game_ogHead(Flying*); int game_ogLeft(const Flying*); const double* game_ogDesign(int bench); const char* game_hgWords(Yard*); void game_ogEnd(Flying*); Fx* game_ogFx(Flying*); double* designs_stockAll();
-Yard* game_hgOf(void* B); const double* game_hgAt(Yard*, int o); int game_hgAsk(Yard*, int what, double* d); void game_hgOpen(Yard*, int on); void game_hgAspect(Yard*, double a); int game_hgStep(void* B, double dt);
+Yard* game_hgOf(void* B); const double* game_hgAt(Yard*, int o); const int32_t* game_hgState(Yard*); int game_hgAsk(Yard*, int what, double* d); void game_hgOpen(Yard*, int on); void game_hgAspect(Yard*, double a); int game_hgStep(void* B, double dt);
 }
 void (*runDraws)(const Ran&, bool) = nullptr; void (*runUndraws)(Figure*) = nullptr;
 namespace {
-enum { MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13 }; enum { SKIP = 2, FLIES = 16 }; // (kern/run.h Job, tick)
+enum { MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, OUTS = 5, BACK = 6, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13 }; enum { SKIP = 2, FLIES = 16 }; // (kern/run.h Job, tick)
 enum { T_LOADING = 1, T_PHASE, T_BEGAN = 5, T_SAY = 11 }; enum { P_LOAD, P_WORLD, P_SETUP, P_COMPILE, P_FRAME, P_EFFECTS, P_SETTLE }; // (border/run.h RUN_TELLS; the page's PHASES)
 enum { AT_START = 1, MORE = 1, WAITS = -1, FAILED = -2, WX = 49 }; const double SLICE = 12; // (placeWhole.h; WX: plSay's: its weather; SLICE: ms of a World's making a frame, one step at least)
 struct World { std::unique_ptr<Place> files; OnePlace* home = nullptr; std::string key; double t0 = 0; };
@@ -72,7 +72,7 @@ struct Run {
         frames++; drain(); const int o = game_rnTick(S, now, p_clock()); if (o & SKIP) return; drain(); if (building) more(); drain(); const double dt = n("dt"); bool heard = false;
         if (F) {
             game_worldIn(W->home); if (o & FLIES) { heard = game_ogStep(F, dt, aspect) != 0; steps += heard; } out.flying = true; out.t += heard ? dt : 0;
-            if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { n("warmT") = p_clock(); mark_(3); } else { if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), busy ? 9 : 0, 1, 1, 0, busy != 0)) { mark_(4); game_rcReady(F, mark, n("warmN"), how == 1); } } }
+            if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { n("warmT") = p_clock(); mark_(3); } else { if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), busy ? 9 : 0, 1, 1, 0, busy != 0)) { mark_(4); game_ogSettled(F); game_rcReady(F, mark, n("warmN"), how == 1); } } }
             game_worldIn(nullptr);
         } else game_rnStep(S, dt); // (its controls rest)
         { const bool on = n("state") == 0; Yard* Y = game_hgOf(B); if (on != open) { open = on; game_hgOpen(Y, on); } if (on) { game_hgAspect(Y, aspect); if (game_hgStep(B, dt) & 64) yardWhole(); } } /* (the hangar: kern/yard.h; the vehicle on its bench: yardHost.cpp. 64: hangar.h WHOLE) */
@@ -87,7 +87,8 @@ int Run::at_(const char* k) { static std::map<std::string, int> m; if (m.empty()
 void runMake(void* border, const char* parts, unsigned bytes) {
     if (const char* bad = game_ogParts((const uint8_t*)parts, bytes); *bad) { R.why = bad; } R.B = border; R.M = game_sndNew(border, R.dice()); R.read = game_roNew(border); R.S = game_rnNew(border, R.M, game_pzNew()); yardOpen(game_hgOf(border));
     int i = 0; std::string s; for (const char* p = game_rnNames(); *p; p++) if (*p == ' ') { if (!s.empty()) R.at[s] = i++; s.clear(); } else s += *p; if (!s.empty()) R.at[s] = i;
-    hookStep([](int) {}); // (the World's streaming and the others' vehicles, step.h SP_*: nothing here streams yet, nobody else is in the session, and nobody gets out: Going::shut)
+    hookStep([](int what) { // (step.h SP_*: whoever gets out; the World's streaming and the others' vehicles: nothing here streams yet, nobody else is in the session)
+        if ((what != OUTS && what != BACK) || !R.F) return; game_worldIn(nullptr); Walker* w = nullptr; if (what == OUTS) w = figOuts(R.fig); else figBack(R.fig); game_worldIn(R.W->home); if (w) game_ogOut(R.F, w); });
 }
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }
@@ -96,7 +97,8 @@ Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 void runClear() { R.why.clear(); }
 void runDice(uint32_t seed) { R.gDice = seed; }
 std::string runMore() {
-    char b[300]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; snprintf(b, sizeof b, "\"wrecked\":%g,\"left\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"figure\":", q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir")); return b + figSays(R.fig);
+    static const double NOBODY[6] = {}; const double* w = R.F ? game_ogOn(R.F) : nullptr; if (!w) w = NOBODY; char b[400]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; snprintf(b, sizeof b, "\"wrecked\":%g,\"left\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"foot\":[%.2f,%.2f,%.2f,%.3f,%.2f,%g],\"figure\":", q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir"), w[0], w[1], w[2], w[3], w[4], w[5]); std::string o = b + figSays(R.fig); const YardSays& Y = yardSays(); double mv = 0; for (auto& [k, m] : Y.moved) mv = std::max(mv, sqrt(m[3] * m[3] + m[7] * m[7] + m[11] * m[11])); const double* c = game_hgAt(game_hgOf(R.B), 1); const int32_t* st = game_hgState(game_hgOf(R.B));
+    snprintf(b, sizeof b, ",\"bench\":{\"parts\":%d,\"chosen\":%d,\"built\":%d,\"coarse\":%d,\"moves\":%d,\"moved\":%.3f,\"crew\":%d,\"round\":%.2f,\"why\":\"%s\"}", st[1], st[2], Y.built, Y.quick, Y.moves, mv, Y.crew, c[17], Y.why.c_str()); return o + b; // (moved: how far, m, from where it was built)
 }
 std::string runSays(bool all) {
     char b[800]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; const double none[3] = {}, *e = R.out.eye ? R.out.eye : none;

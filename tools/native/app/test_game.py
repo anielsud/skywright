@@ -74,6 +74,13 @@ def run(apk, g):
         told = lambda name: js(f"window.__told.filter((e) => e[0] === {json.dumps(name)})"); b = told('flight_start'); d = b and b[0][1] or {}
         ok(len(b) == 1 and d['plane'] == 'custom' and d['kind'] == 'plane' and d['location'] == 'islands' and d['start'] == 'runway' and d['parts'] == n0 + 1 and d['engine'] is True and 'x_smoke' in d['part_types'] and d['design_hash'] and d['touch'] is True, f'flight_start is put together: {json.dumps(d)[:300]}')
         a = until(lambda: told('flight_ready'), 10); ok(len(a) == 1 and a[0][1]['renderer'] == 'native' and a[0][1]['ready_via'] == 'loaded', f"flight_ready: {a and a[0][1]['total_ms']} ms")
+        # out of it, a few steps, and in again
+        M = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]; press('[data-act="exit"]'); r = until(lambda: (lambda m: m['foot'][1] and m)(M()), 20); ok(r and js("document.body.classList.contains('onfoot')"), f"out of it, and on foot: {r and r['foot']}"); seen('onfoot')
+        x, y = spot('.t-stick-zone'); a = M()['foot']; adb('shell', 'input', 'swipe', x, y, x, str(int(y) + 130), '900'); b = M()['foot']; ok(b[4] > a[4] + .5, f'the stick walks them: {b[4] - a[4]:.1f} m'); seen('walked')
+        for _ in range(4): # (back to where they can reach it)
+            if js("document.querySelector('[data-act=\"exit\"]').textContent") == 'GET IN': break
+            adb('shell', 'input', 'swipe', x, y, x, str(int(y) - 130), '900'); time.sleep(1)
+        press('[data-act="exit"]'); ok(until(lambda: not M()['foot'][1], 20), 'and in again')
         # the throttle's slider under a finger, then the stick
         x, y = spot('.t-throttle', y=.9); _, top = spot('.t-throttle', y=.04); adb('shell', 'input', 'swipe', x, y, x, top, '900'); r = until(lambda: (lambda r: r['throttle'] > .85 and r)(run_()), 20); ok(r, f"a finger on the throttle: {run_()['throttle']}")
         r = until(lambda: (lambda r: r['speed'] > 34 and r)(run_()), 60); ok(r, f"it runs up: {run_()['speed']} m/s"); y0 = run_()['at'][1]; x, y = spot('.t-stick-zone', x=.5, y=.5)
