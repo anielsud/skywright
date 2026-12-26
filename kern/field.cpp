@@ -85,8 +85,6 @@ EX(grid) void grid(const Place* P, double gx, double gz, double sx, double sz, i
     }
   }
 }
-// World.rawHeight at n points (x, z pairs), each as it is worked out, on doubles
-EX(points) void points(const Place* P, const double* p, int n, double* o) { for (int i = 0; i < n; i++) o[i] = levelled(P->lev, p[i * 2], p[i * 2 + 1], heightAt(P, p[i * 2], p[i * 2 + 1])); }
 // the fine residuals (placeData.h pdFine) at such a grid
 EX(fineGrid) void fineGrid(const Place* P, double gx, double gz, double sp, int i0, int j0, int ni, int nj, float* out) {
   areset(); const Fine& R = P->fine; FAx* C = anew<FAx>(ni); for (int i = 0; i < ni; i++) C[i] = fineAx(gx + (i0 + i) * sp, R.x0, R.sp);

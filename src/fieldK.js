@@ -36,11 +36,7 @@ export function heightGrid(w, out, { x0, z0, sx, sz = sx, i0 = 0, j0 = 0, ni, nj
   E.grid(F.p, x0, z0, sx, sz, i0, j0, ni, nj, raw ? 0 : 1, snap ? w.waterLevel : NaN, keep ? keep[0] : 0, keep ? keep[1] : 0, o); F.views();
   out.set(new Float32Array(F.b, o, n)); E.hfree(o); return out;
 }
-// World.rawHeight, the place's height with the airport, its landside road and the stunt sites levelled: at points (P: x, z pairs), and at one
-export function rawHeights(w, P) {
-  const n = P.length >> 1, F = fieldOf(w.real), H = new Float64Array(n); if (!n) return H;
-  const { E } = F, p = F.room(n * 24), o = p + n * 16; F.place(w); new Float64Array(F.b, p, n * 2).set(P); E.points(F.p, p, n, o); F.views(); H.set(new Float64Array(F.b, o, n)); E.hfree(p); return H;
-}
+// World.rawHeight at a point: the place's height with the airport, its landside road and the stunt sites levelled
 export function rawHeight(w, x, z) { const F = fieldOf(w.real); if (F.of !== w || F.plan !== w.stuntPlan) F.place(w); return F.E.pdRaw(F.p, x, z); }
 // layout/rules.js latticeHeights: the hi grid's points of a chunk's lattice, then the measured ground's residuals between them (js: for a World with no place's data, the tests')
 export function latticeK(w, grid, lat, js) {
