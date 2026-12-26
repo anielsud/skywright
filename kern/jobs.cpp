@@ -5,8 +5,8 @@
 //               sent again: the points answered so far (three numbers each, as asked) and their heights
 //   jobAnswer() its answer: buffers, each to be copied together out of its pieces (JobOut). Asked: the points, three numbers each: x, z, which height (ASK_*)
 //   jobOver()   the answer copied: all it took given back
-// Whose the bytes are: in a browser this module's own from the call on (halloc'd by whoever puts them in), freed or kept by it. Elsewhere the sender's: read where they
-// lie, written over if need be, never freed; a JOB_GROUND's and a far group's for as long as they stay in use (queue.h).
+// Whose the bytes are: in a browser this module's own from the call on (halloc'd by whoever puts them in), freed or kept by it. Elsewhere the sender's: never freed
+// here, ext never written to; a JOB_GROUND's and a far group's are read where they lie for as long as they stay in use (queue.h), so a ground's block isn't written to either.
 // What comes in is checked for what could lead out of bounds: slots, counts, the lengths a file claims. The numbers inside a job's own arrays are the page's own work and are not.
 // in: build.cpp
 #include "jobKinds.h"
@@ -71,7 +71,7 @@ static double laidAt(double x, double z) { double h; int k; if (MAP.on && square
 // ext: the file, the baked points. Out: its block (chunkBlock.h); then, for a fine one, or all, pos, phys, idx, tk, { numbers in pos, triangles, layout.cpp's st }, the index's start and list, and its normals (all)
 static bool placed_(double& a, double bytes) { const double at = a; a = 0; if (at == 0) return bytes <= 0; const int k = (int)(at / 1099511627776.0); const double o = at - k * 1099511627776.0; if (k < 1 || k > 3 || !(bytes >= 0)) return false; const double n = k == 1 ? jN : extN(k - 2), b = k == 1 ? (double)(uptr)jIn : k - 2 < jM ? (double)jX[k - 2].at : 0; if (o + bytes > n) return false; a = b + o; return true; }
 static int chunkJob() {
-  if (!slots("8") || many(0) != sizeof(laid::Job) / 8 + 1) return bad("a chunk's job cut short"); laid::Job& j = *laid::layoutJob(); memcpy(&j, in<double>(0), sizeof j); const bool all = in<double>(0)[sizeof(laid::Job) / 8] != 0; const double R = j.nRuns, J = j.nJ, lat = j.ni * j.nj, el = j.eLen * 4;
+  if (!slots("8") || many(0) != sizeof(laid::Job) / 8 + 1) return bad("a chunk's job cut short"); if (LENT && extN(0)) { u8* f = anew<u8>(extN(0) + 16); f += -(uptr)f & 15; memcpy(f, ext<u8>(0), extN(0)); jX[0].at = (uptr)f; } /* (unpacked where it lies) */ laid::Job& j = *laid::layoutJob(); memcpy(&j, in<double>(0), sizeof j); const bool all = in<double>(0)[sizeof(laid::Job) / 8] != 0; const double R = j.nRuns, J = j.nJ, lat = j.ni * j.nj, el = j.eLen * 4;
   if (!(R >= 0 && R < 1e6 && J >= 0 && J < 1e6 && j.nP >= 0 && j.nE >= 0 && j.nE0 >= 0 && j.nE0 <= j.nE && lat > 0 && lat < 1e8)) return bad("a chunk whose counts are broken");
   bool ok = placed_(j.rk, R * 8) && placed_(j.rn, R * 2) && placed_(j.r0, R * 12); double np = 0; if (ok) for (int i = 0; i < (int)R; i++) { const int n = ((const u16*)(uptr)j.rn)[i]; ok &= n > 0; np += n; } if (!ok) return bad("a chunk's file cut short");
   ok = placed_(j.rd, (np - R) * 4) && placed_(j.rh, 0) && placed_(j.jx, J * 16) && placed_(j.jg, J * 4) && placed_(j.eg, 0) && placed_(j.jp, j.jp != 0 ? J : 0) && placed_(j.su, j.su != 0 ? R * 8 : 0); double* const side[] = {&j.eW, &j.eE, &j.eS, &j.eN}; for (double* p : side) ok = ok && placed_(*p, *p != 0 ? el : 0);

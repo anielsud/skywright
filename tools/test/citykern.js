@@ -140,7 +140,7 @@ export async function tier(qn, run) {
       yield [`${x},${z} level ${lv}`, { ...R, np, a: bufs(named(o), o.n), idx: J, fe, n2: o.fe?.n2 ?? B.n2, signs: sg, occL: F64(o.occL), RS: Object.fromEntries(Object.entries(a.RS).filter(([, v]) => v)) }, { ...B, RS: b.RS }];
     }
   });
-  P.H[1]({ type: 'forget' }); /* (the next tier's city: in the same memory) */
+  run.run(GROUND, forget().b); /* (the next tier's city: in the same memory) */
   t(`${qn}: times`, true, `JavaScript ${Math.round(P.ms[0])} ms, compiled ${Math.round(P.ms[1])} ms`);
   return out;
 }
