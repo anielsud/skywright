@@ -24,6 +24,8 @@ import { meshChunk } from '../../../src/layout/mesh.js';
 import { Vehicles } from '../../../src/vehicles.js';
 import { Villages } from '../../../src/villageK.js';
 import { GeoStream } from '../../../src/geostream.js';
+import { WorldK, noWorld } from '../../../src/worldK.js';
+import { dropAll } from './geo.mjs';
 // the land streamed in past the baked squares never comes: World.update asks for it each frame, and what the network answered, whenever it did, changed the ground
 // for whatever case came next in this worker (2026-12: the sea floor off Hawaii). A suite that wants some gives it, or has a stream of its own
 GeoStream.prototype.here = () => new Promise(() => {});
@@ -32,6 +34,14 @@ Villages.raw = true; // (a village chunk's vertices as they were written, for wh
 const worlds = new Map();
 // a worker goes on to another place only when no case is left for the one it has (run.mjs pick): that one's World goes
 export const only = (id) => { for (const [k, o] of [...worlds]) if (k !== id) { worlds.delete(k); o.world.kern?.end(); } }; // (its module's memory back at once: it lies in the session's, src/worldK.js make, for the next one's)
+// before each case (run.mjs): the World as it was made, whatever the one before did to it: its sky and clock, the ground streamed in, the map drawn, who's about, and C++'s chance from its start
+export function afresh() {
+  for (const { world: w, was } of worlds.values()) {
+    w.setWeather(was.weather); w.setTime(was.time); w.night = was.night; w.reset(); w.t = was.t; w.gust.set(0, 0, 0); w.gustT.set(0, 0, 0); OldHits.of(w).reset(); if (w.crowd && 'on' in w.crowd && w.crowd.on !== was.crowd) w.crowd.on = was.crowd;
+    const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); WorldK.of(w).E.rdChance(0x9e3779b9);
+  }
+  noWorld().E.rdChance(0x9e3779b9);
+}
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) });
 
 // the World at a location (cached per worker): { world, env, warns (console.warn while it was built), ms }
@@ -54,7 +64,7 @@ export async function worldAt(id, { time = 11, composed = false } = {}) {
   } finally { globalThis.fetch = net; console.warn = warn; FACADE_CUT.on = cut; }
   world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); // (the same wind every run: gusts are random)
   lazyLayout(world);
-  const out = { world, env: envOf(world), warns, ms: Math.round(performance.now() - t0) };
+  const out = { world, env: envOf(world), warns, ms: Math.round(performance.now() - t0), was: { weather: world.weatherId, time: world.time, night: world.night, t: world.t, crowd: world.crowd?.on } };
   worlds.set(key, out);
   if (process.env.SKY_WORLD_LOG) console.log(`  [world] ${key} built in ${out.ms} ms`); // (how often, and how long: SKY_WORLD_LOG=1)
   return out;
