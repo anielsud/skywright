@@ -14,7 +14,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { crossroads, town, read } from './fixtures/ways.js';
 
-export const nodeSuite = { files: ['kern/driving.h', 'kern/ways.h', 'kern/traffic.h', 'kern/people.h', 'kern/movers.h', 'kern/signs.h', 'kern/woods.h', 'src/trafficK.js', 'src/peopleK.js', 'src/moversK.js', 'src/signs.js', 'src/squareWork.js', 'gfx/materials/crowd_low.mat', 'tools/test/fixtures/ways.js', 'tools/test/newroads.js'], headless: true };
+export const nodeSuite = { files: ['kern/driving.h', 'kern/ways.h', 'kern/traffic.h', 'kern/people.h', 'kern/movers.h', 'kern/signs.h', 'kern/woods.h', 'src/trafficK.js', 'src/peopleK.js', 'src/moversK.js', 'src/signs.js', 'src/jobsK.js', 'gfx/materials/crowd_low.mat', 'tools/test/fixtures/ways.js', 'tools/test/newroads.js'], headless: true };
 const HERE = (p) => fileURLToPath(new URL(p, import.meta.url)), DIR = HERE('../../assets/real/nyc/squares/');
 export function cases() { return [{ id: 'signals' }, { id: 'all stop' }, { id: 'side stop' }, { id: "the map's edge" }, { id: 'merging' }, { id: 'one car wide' }, { id: 'gone and back' }, { id: 'far off' }, { id: 'people' }, { id: 'lamps' }, { id: 'signs' }, { id: 'gantries' }, { id: 'grass' }, ...(existsSync(DIR + 't/-8_13.gz') ? [{ id: 'Queens', cost: 6 }] : [])]; }
 const mod = (a, b) => ((a % b) + b) % b;
@@ -23,7 +23,7 @@ const light = (v, j, g, T) => { const p = mod(T + v.j_offset[j] / 100 - 23 * g, 
 
 export async function runCase(c) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) });
-  const { noWorld } = await import('../../src/worldK.js'), { StreetK } = await import('../../src/trafficK.js'), { openWays, openSquare } = await import('../../src/squareWork.js'), { putIn } = await import('../../src/kernMod.js'), { mulberry32 } = await import('../../src/noise.js'), E = noWorld().E;
+  const { noWorld } = await import('../../src/worldK.js'), { StreetK } = await import('../../src/trafficK.js'), { openWays, openSquare } = await import('../../src/jobsK.js'), { putIn } = await import('../../src/kernMod.js'), { mulberry32 } = await import('../../src/noise.js'), E = noWorld().E;
   const file = new Map(), users = new Set(), index = (a0, c0, na, nc, is = 3) => E.squareIndex(a0, c0, na, nc, putIn(E, new Uint8Array(na * nc).fill(is))), put = (a, q, z) => { file.set(`${a} ${q}`, read(z)); return E.wayPut(putIn(E, openWays(z, a, q))); };
   // what goes, goes as src/squares.js has it: whoever is on it leaves, then it is given back
   const take = (a, q) => { E.squareOut(a, q, 2); for (const f of users) f(); E.squareBury(); };

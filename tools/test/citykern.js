@@ -1,11 +1,10 @@
-// Node suite: the compiled city builder (kern/city.cpp, src/cityWork.js) against the JavaScript it was ported from
+// Node suite: the compiled city builder (kern/city.cpp, src/jobsK.js) against the JavaScript it was ported from
 // (cityRef.js), bit for bit: New York's tall groups and low tiles at Low, a sample of them at Medium, High and Ultra, the
 // groups' far copies, the buildings' relief at every tier that has it (the reference's meshes as the renderer has them: ref/gpu.js). The same jobs to both; every array, box,
 // occluder, count and facade program compared.
 import { tapeOf } from '../../src/setbackTapes.js';
 import { worldAt } from './node/world.mjs';
-import { cityWorker } from '../../src/cityWork.js';
-import { build, heapTop, SHARE } from '../../src/buildK.js';
+import { Runner, inPlace, forget, GROUND } from '../../src/jobsK.js';
 import { tapeFlat, reliefList, reliefFlat } from '../../src/cityKern.js';
 import { cityWorker as refWorker } from './cityRef.js';
 import { pack, unpack } from '../../src/numPack.js';
@@ -15,7 +14,7 @@ import { bufs, named, split, tallMesh } from './ref/gpu.js';
 import { binsOf } from '../../src/occlusion.js';
 import { MeshW, FAR_NP, LEVELS, PQ, readRec } from '../../src/cityBuild.js';
 
-export const nodeSuite = { files: ['kern/common.h', 'kern/city.cpp', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/cityOut.h', 'kern/citySetback.h', 'kern/cityRelief.h', 'kern/cityTall.h', 'kern/cityFar.h', 'kern/cityBuild.h', 'kern/shapes.h', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/cityKern.js', 'src/cityWork.js', 'src/cityBuild.js', 'src/setback.js', 'src/relief.js', 'src/facades.js', 'src/tallAssemble.js', 'src/numPack.js', 'tools/test/cityRef.js', 'tools/test/ref/gpu.js', 'tools/test/cityMsgRef.js', 'tools/test/citykern.js'], headless: true };
+export const nodeSuite = { files: ['kern/common.h', 'kern/city.cpp', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/cityOut.h', 'kern/citySetback.h', 'kern/cityRelief.h', 'kern/cityTall.h', 'kern/cityFar.h', 'kern/cityBuild.h', 'kern/shapes.h', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/cityKern.js', 'src/jobsK.js', 'src/cityBuild.js', 'src/setback.js', 'src/relief.js', 'src/facades.js', 'src/tallAssemble.js', 'src/numPack.js', 'tools/test/cityRef.js', 'tools/test/ref/gpu.js', 'tools/test/cityMsgRef.js', 'tools/test/citykern.js'], headless: true };
 export const CASES = { low: { tall: 6, low: 6 }, medium: { tall: 12, low: 12 }, high: { tall: 24, low: 24 }, ultra: { tall: 24, low: 24 } }; // (every how many groups and tiles)
 export function cases() { return [{ id: 'nyc', cost: 30 }]; } // (one: every tier's jobs over one World)
 
@@ -85,7 +84,7 @@ export async function groupsOf() {
 // chunk for every spot asked about, minutes for this many tiles; tools/test/jobs/cityworker.js builds on it)
 const WY = (x, z) => 4 + 3 * Math.sin(x / 97) + 2 * Math.cos(z / 61), LY = (x, z) => ((Math.floor(x / 300) + Math.floor(z / 300)) % 5 === 0 ? NaN : WY(x, z) + 0.2);
 // a city's two workers, theirs and ours, at a tier
-export function pair(C, qn, make = [refWorker, cityWorker]) {
+export function pair(C, qn, make = [refWorker, () => inPlace('city')]) {
   const init = { ...C.cwInit(), n: C.city.U.length, qn, dens: [...C.dens], cut: true, farWalls: true }, H = make.map((f) => f()); for (const h of H) h(structuredClone(init)); const have = new Set(); let id = 0;
   if (!C.cwEnd) { const ts = [...C.tiles.entries()].sort((a, b) => a[1].off - b[1].off); C.cwEnd = new Map(ts.map(([k], i) => [k, i + 1 < ts.length ? ts[i + 1][1].off : C.city.U.length])); }
   const recs = (i0, i1, j0, j1) => { const out = []; for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i + ',' + j, t = C.tiles.get(key); if (!t || have.has(key)) continue; have.add(key); out.push({ key, off: t.off, data: C.city.U.slice(t.off, C.cwEnd.get(key)) }); } return out; };
@@ -111,11 +110,11 @@ export function pair(C, qn, make = [refWorker, cityWorker]) {
 }
 
 export async function runCase() {
-  await groupsOf(); const out = [], M = build(), was = heapTop(M), on = SHARE.on; SHARE.on = true; /* (all in one memory, one after another, as in a stream worker) */ try { for (const qn of Object.keys(CASES)) out.push(...await tier(qn)); } finally { SHARE.on = on; }
-  out.push({ name: 'a city let go of gives back all its memory', ok: heapTop(M) === was, why: `the heap's next free place: ${was} before the four, ${heapTop(M)} after; ${M.memory.buffer.byteLength >> 20} MB at most` }); return out;
+  await groupsOf(); const out = [], run = new Runner(), top = () => { run.run(GROUND, forget().b); const E = run.E, p = E.halloc(16) >>> 0; E.hfree(p); return p; }, was = top(); /* (all in one memory, one after another, as in a stream worker) */ for (const qn of Object.keys(CASES)) out.push(...await tier(qn, run));
+  out.push({ name: 'a city let go of gives back all its memory', ok: top() === was, why: `the heap's next free place: ${was} before the four, ${top()} after; ${run.E.memory.buffer.byteLength >> 20} MB at most` }); return out;
 }
-export async function tier(qn) {
-  const out = [], t = (name, ok, why = '') => out.push({ name, ok, why }), { C, js } = await groupsOf(), P = pair(C, qn), S = CASES[qn], say = (L, n) => (L.length ? `${L.length} of ${n} differ: ${L.slice(0, 3).join(' | ')}` : `${n} the same`);
+export async function tier(qn, run) {
+  const out = [], t = (name, ok, why = '') => out.push({ name, ok, why }), { C, js } = await groupsOf(), P = pair(C, qn, [refWorker, () => inPlace('city', run)]), S = CASES[qn], say = (L, n) => (L.length ? `${L.length} of ${n} differ: ${L.slice(0, 3).join(' | ')}` : `${n} the same`);
   const reach = (what, n, f) => { const bad = []; let k = 0; for (const [name, a, b] of f(n)) { k++; const d = diff(a, b); if (d) bad.push(name + d); } t(`${qn}: ${what}`, k > 0 && !bad.length, say(bad, k)); };
   const far = [], rel = []; // (kept for the far copies and the relief)
   reach('tall groups', S.tall, function* (n) { for (let i = 0; i < js.length; i += n) { const [a, b] = P.tall(js[i]), A = refTall(a), B = newTall(b); if (a.A && far.length < 6) far.push(a); if (a.M.rd?.length) rel.push([a.M.cx, a.M.cz, a.M.rd, b.rd]); yield [js[i][0], A, B]; } });
@@ -141,7 +140,7 @@ export async function tier(qn) {
       yield [`${x},${z} level ${lv}`, { ...R, np, a: bufs(named(o), o.n), idx: J, fe, n2: o.fe?.n2 ?? B.n2, signs: sg, occL: F64(o.occL), RS: Object.fromEntries(Object.entries(a.RS).filter(([, v]) => v)) }, { ...B, RS: b.RS }];
     }
   });
-  P.H[1]({ type: 'forget' }); /* (the next tier's city: in the same memory) */
+  run.run(GROUND, forget().b); /* (the next tier's city: in the same memory) */
   t(`${qn}: times`, true, `JavaScript ${Math.round(P.ms[0])} ms, compiled ${Math.round(P.ms[1])} ms`);
   return out;
 }

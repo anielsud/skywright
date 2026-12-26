@@ -9,7 +9,6 @@
 import { Worker } from 'node:worker_threads';
 import { isShared, Ground } from '../../src/ground.js';
 import { GroundK, TODAY, MESH, COARSE } from '../../src/groundK.js';
-import { build, heapTop, SHARE } from '../../src/buildK.js';
 
 export const nodeSuite = { files: ['src/ground.js', 'src/groundK.js', 'kern/ground.cpp', 'kern/ground.h', 'kern/mem.h', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/world.js', 'src/roads.js', 'src/roadgrade.js', 'src/layout/mesh.js', 'tools/test/ground.js'] };
 const PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
@@ -44,13 +43,13 @@ export async function runCase(c) {
   const page = Float64Array.from({ length: P.length / 2 }, (_, k) => w.sampleToday(P[k * 2], P[k * 2 + 1]));
   const pageL = Float64Array.from({ length: LP.length / 2 }, (_, k) => L.heightAt(LP[k * 2], LP[k * 2 + 1]));
   // (the compiled ground, in calls of 4096 points as its callers ask, against Ground's own code)
-  { const A = new Ground(d), B = new Ground(d); for (const ch of chunks) { A.addChunk(ch); B.addChunk(ch); } const on = SHARE.on; SHARE.on = true; const M = build(), was = heapTop(M), K = GroundK.of(B), all = Float64Array.from([...pts, ...lpts]), bad = {}; let n = 0, tj = 0, tk = 0;
+  { const A = new Ground(d), B = new Ground(d); for (const ch of chunks) { A.addChunk(ch); B.addChunk(ch); } const K = GroundK.of(B), all = Float64Array.from([...pts, ...lpts]), bad = {}; let n = 0, tj = 0, tk = 0;
     for (const [name, mode, f] of [['sampleGrid', 0, (x, z) => A.sampleGrid(x, z)], ['sampleToday', TODAY, (x, z) => A.sampleToday(x, z)], ['meshH', MESH, (x, z) => A.meshH(x, z)], ['sampleCoarse', COARSE, (x, z) => A.sampleCoarse(x, z)]])
       for (let o = 0; o < all.length; o += 8192) { const Q = all.slice(o, o + 8192), t0 = performance.now(), H = K ? K.heights(Q, mode) : [], t1 = performance.now(), J = new Float64Array(Q.length / 2); for (let k = 0; k < J.length; k++) J[k] = f(Q[k * 2], Q[k * 2 + 1]); tk += t1 - t0; tj += performance.now() - t1; for (let k = 0; k < J.length; k++, n++) if (!Object.is(H[k], J[k]) && !(H[k] === J[k])) (bad[name] ||= []).push([Q[k * 2], Q[k * 2 + 1], J[k], H[k]]); }
     const b = Object.entries(bad); out.push({ name: `${c.id}: the compiled ground's heights are Ground's, bit for bit`, ok: !!K && !b.length, why: b.length ? b.map(([k, l]) => `${k}: ${l.length} differ, first ${l[0]}`).join('; ') : `${n} heights over ${chunks.length} chunks (${tj.toFixed(0)} ms in JavaScript, ${tk.toFixed(0)} compiled)` });
-    // (let go of, and taken in again as the next flight's is: the same heights out of the same memory)
-    const Q = all.slice(0, 8192), h0 = K.heights(Q, TODAY), shared = K.E === M; K.free(); const now = heapTop(M), K2 = GroundK.of(B), h1 = K2.heights(Q, TODAY); K2.free(); const end = heapTop(M); SHARE.on = on;
-    out.push({ name: `${c.id}: a ground let go of gives back all its memory, and one taken in after it reads the same`, ok: shared && now === was && end === was && h0.every((v, k) => Object.is(v, h1[k])), why: `the heap's next free place: ${was} before, ${now} and ${end} after` }); }
+    // (asked all over again, every chunk put in and out once more: no memory taken for it; then let go of, and taken in again as the next flight's is: the same heights)
+    const Q = all.slice(0, 8192), h0 = K.heights(Q, TODAY), was = K.E.memory.buffer.byteLength; for (let o = 0; o < all.length; o += 8192) K.heights(all.slice(o, o + 8192)); const now = K.E.memory.buffer.byteLength; K.free(); const K2 = GroundK.of(B), h1 = K2.heights(Q, TODAY), own = K2 !== K && K2.E !== K.E; K2.free();
+    out.push({ name: `${c.id}: a ground asked twice takes no more memory, and one taken in after it was let go of reads the same`, ok: own && now === was && h0.every((v, k) => Object.is(v, h1[k])), why: `${was} bytes, then ${now}` }); }
   const wk = new Worker(WORKER, { eval: true, env: { ...process.env, GROUND_URL: new URL('../../src/ground.js', import.meta.url).href } }), ask = (m) => new Promise((res) => { wk.once('message', res); wk.postMessage(m); });
   try {
     await ask({ data: d, chunks });

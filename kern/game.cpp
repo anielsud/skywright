@@ -14,6 +14,7 @@
 #include "craft.h"
 #include "people.h"
 #include "stream.h"
+#include "queue.h"
 #include "streets.h"
 #include "farland.h"
 #include "horizon.h"

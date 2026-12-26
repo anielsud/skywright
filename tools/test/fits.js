@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { CityFits, LOW, TALL, withFits } from '../../src/cityFits.js';
-import { cityWorker } from '../../src/cityWork.js';
+import { inPlace } from '../../src/jobsK.js';
 import { reliefList } from '../../src/cityKern.js';
 import { unpack } from '../../src/numPack.js';
 import { COLS, fitsFile, fnv } from '../bake/fits.mjs';
@@ -17,7 +17,7 @@ import { farFits } from '../bake/farcityFits.mjs';
 import { pack } from '../bake/pieces.mjs';
 import { C as CELLS } from '../../src/buildings.js';
 
-export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'src/cityKern.js', 'src/cityWork.js', 'tools/bake/fits.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
+export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'src/cityKern.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/bake/fits.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), REAL = REPO + 'assets/real/nyc/squares/';
 export function cases() { return [{ id: 'built as the file says' }, { id: 'stoops on a slope' }, { id: 'broken files' }, ...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `on a slope: ${q}` })), ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }, { id: 'the tall ones far off', cost: 6 }] : [])]; }
 
@@ -47,7 +47,7 @@ const open = (F, raw = CITY, s = sq) => { const f = fitsFile(bake(raw, F), raw, 
 const head = (raw) => { const n = raw.readUInt32LE(4); return [JSON.parse(raw.subarray(8, 8 + n)), new Uint16Array(new Uint8Array(raw.subarray(8 + n)).buffer)]; };
 // a tile built by the city's builder: 'tall' or 'low'; segs: old streets (null: none, and asking for them is an error)
 function build(fits, which, { segs = null, raw = CITY, qn = 'high' } = {}) {
-  const [H, W] = head(raw), w = cityWorker(), T = H.tiles[0], fit = fits?.tile(0, W) || null; w({ type: 'init', hdr: H, qn, water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true });
+  const [H, W] = head(raw), w = inPlace('city'), T = H.tiles[0], fit = fits?.tile(0, W) || null; w({ type: 'init', hdr: H, qn, water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true });
   let o = T[2]; const off = []; for (let r = 0; r < T[3] + T[4]; r++) { off.push(o); o += 10 + W[o] * 2; }
   const m = { id: 1, data: [{ key: '0,0', off: 0, data: W, fit }], fac: [], segs, set: 3, lyOn: true, patch: null };
   let [r] = which === 'low' ? w({ ...m, type: 'foot', t: { i: 0, j: 0, lowOff: off[T[3]] } }) : w({ ...m, type: 'tall', cx: 500, cz: 500, recs: Float64Array.from(off.slice(0, T[3]).flatMap((a, k) => [a, 0, k, -1, 60])), tapes: new Float64Array(0) });
@@ -73,7 +73,7 @@ export async function runCase({ id }) {
     const e = build(open(half, CITY, []), 'low'); put('one that needs the old streets, and none sent: an error', /old/.test(e.r.err || ''), e.r.err || 'built');
   }
   if (id === 'stoops on a slope') { /* a brownstone 8 m wide whose floor is `down` over the lowest ground at its foot: the relief's stoop (kern/cityRelief.h) */
-    const w = cityWorker(); w({ type: 'init', hdr: head(CITY)[0], qn: 'high', water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true }); const at = {};
+    const w = inPlace('city'); w({ type: 'init', hdr: head(CITY)[0], qn: 'high', water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true }); const at = {};
     for (const down of [0, 0.25, 0.5, 0.75, 1, 3.5]) {
       const rd = Float64Array.from([11, 0, 4, 0, 1, 1, 20, 34, 35, 1, 0, 20, 3, 0, 0, 15, 0, 0, 7, 20 - down, CELLS.BROWN_WIN, 0x5a3a2c, 2.6, 0, 1, 0, 1, 0, 3, 0, NaN, 0, /* its outline, its street walls */ 0, 0, 8, 0, 8, 15, 0, 15, 1, 0, 0, 0]);
       const [r] = w({ type: 'rel', id: 1, jobs: [{ x: 0, z: 0, fe: true, signs: true, max: 2, rd, lvs: Uint8Array.of(2) }] }), o = r.outs?.[0], ys = new Set(); if (r.err || !o) { put('built', false, r.err || 'nothing'); return out; }
@@ -133,7 +133,7 @@ export async function runCase({ id }) {
     const raw = gunzipSync(readFileSync(REPO + 'assets/real/nyc/city.bin.gz')), [H, U] = head(raw), F = new CityFits(new Uint8Array(readFileSync(REAL + 'buildings.gz'))).of(H), NP = 24, gi = 5, gj = 10, cx = H.x0 + (gi + 0.5) * 2 * H.tile, cz = H.z0 + (gj + 0.5) * 2 * H.tile;
     let ord = 0; const recs = [], data = []; H.tiles.forEach((t, i) => { const mine = t[0] >> 1 === gi && t[1] >> 1 === gj, W = U.slice(t[2], H.tiles[i + 1]?.[2] ?? U.length); if (mine) { data.push([t, W, F.tile(i, W)]); let o = 0; for (let r = 0; r < t[3]; r++) { recs.push([o + t[2], i, ord + r, -1, W[o + 2] / 4]); const nh = W[o] >> 12; let q = o + 10 + (W[o] & 4095) * 2; for (let h = 0; h < nh; h++) q += 1 + 2 * W[q]; o = q; } } ord += t[3]; }); recs.sort((a, b) => b[4] - a[4]);
     for (const qn of ['low', 'medium', 'high', 'ultra']) {
-      const w = cityWorker(); w({ type: 'init', hdr: H, qn, water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true }); const [r] = w({ id: 1, type: 'tall', data: data.map(([t, W, fit]) => ({ key: t[0] + ',' + t[1], off: t[2], data: W.slice(), fit: fit.slice() })), fac: [], segs: null, set: 3, lyOn: true, patch: null, cx, cz, recs: Float64Array.from(recs.flat()), tapes: new Float64Array(0) }); if (!r.A) { put(`${qn}: built`, false, r.err || r.why); continue; }
+      const w = inPlace('city'); w({ type: 'init', hdr: H, qn, water: null, hole: null, dens: [], masts: [], helipads: [], fac: [], cut: true }); const [r] = w({ id: 1, type: 'tall', data: data.map(([t, W, fit]) => ({ key: t[0] + ',' + t[1], off: t[2], data: W.slice(), fit: fit.slice() })), fac: [], segs: null, set: 3, lyOn: true, patch: null, cx, cz, recs: Float64Array.from(recs.flat()), tapes: new Float64Array(0) }); if (!r.A) { put(`${qn}: built`, false, r.err || r.why); continue; }
       const { A, pk } = r, all = A.map ? A.map.length : A.meshes[0].nN; let bad = '', far = 0, stepped = 0; for (const v of pk.str) stepped += v === 3;
       A.meshes.forEach((m, h) => { for (const v of m.X) if (v >= m.nN) bad ||= `mesh ${h}: ${v} of ${m.nN}`; const mine = m.cis && new Set(m.cis), L = []; for (let q = 0; q < pk.n && pk.prm[q * NP] >= 35; q++) if (!mine || mine.has(pk.prm[q * NP + 1])) L.push(q); if (!L.length) return;
         const cp = (o) => o.slice(), [f] = w({ type: 'far', id: 2, fac: [], groups: [{ gid: h + 1, data: { prm: cp(pk.prm), rings: cp(pk.rings), pts: cp(pk.pts), str: cp(pk.str), edges: cp(pk.edges), n: pk.n, I: cp(A.I) }, base: all, drop: true }], jobs: [{ gid: h + 1, ci: -1, recs: L, cx, cz, off: 0, size: m.room }] }), o = f.outs?.[0]; if (!o) { bad ||= f.err || 'no far copies'; return; }

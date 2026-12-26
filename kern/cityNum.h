@@ -12,7 +12,7 @@ typedef unsigned long long u64;
 // is handed out front to back and given back all at once (reset), so nothing is ever freed on its own. J: a job's own (its
 // answer lies in it till the next job), T: scratch, reset many times a job, K: kept (the city's records, its index)
 #ifdef SHARED_HEAP
-static void* sys(u32 n, bool place) { if (place) return halloc(n); AtHome s; return halloc(n); } // (in a module with more in it: its heap, mem.h; place: the one of the place it is in)
+static void* sys(u32 n, bool place = false) { if (place) return halloc(n); AtHome s; return halloc(n); } // (in a module with more in it: its heap, mem.h; place: the one of the place it is in)
 #else
 static uptr sysAt = 0;
 static void* sys(u32 n, bool = false) { if (!sysAt) sysAt = heap(); const uptr a = (sysAt + 15) & ~(uptr)15, e = a + n; if (!memTo(e)) __builtin_trap(); sysAt = e; return (void*)a; }

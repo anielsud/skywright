@@ -1,4 +1,4 @@
-// New York's buildings, built (src/cityKern.js calls it; cityWork.js: which jobs there are): the module keeps the city's records, facade
+// New York's buildings, built (jobs.cpp calls it, and src/cityKern.js for what the page builds itself): the module keeps the city's records, facade
 // programs, density map and street lines, and a job's whole answer lies in its own memory as finished arrays for the page to
 // copy out. What each part does and why is written in the JavaScript it was ported from, which the bakes still run and
 // tools/test/citykern.js holds this to, bit for bit: cityBuild.js (cityBuild.h, cityMesh.h), setback.js (citySetback.h),
@@ -18,7 +18,6 @@ EX(cityJob) void* cityJob(u32 n) { return J.get(n + 8); }
 EX(cityRoom) void* cityRoom(u32 n) { return X.get(n + 8); }
 EX(cityReset) void cityReset() { X.reset(); T.reset(); }
 EX(cityJobReset) void cityJobReset() { J.reset(); T.reset(); }
-EX(cityWork) double* cityWork() { return &WORK.index; }
 
 // a build (0) or another job (1) done and its answer copied out: its memory given back, for whoever's job is next
 EX(cityDone) void cityDone(int x) { (x ? X : J).drop(); outP = 0; outN = 0; }
@@ -36,7 +35,7 @@ EX(cityInit) void cityInit(const double* a, const int* t, int nt, const int* d, 
   i0 = j0 = 1 << 30; i1 = j1 = -i0; for (int k = 0; k < nd; k++) { const int *q = d + k * 3; if (q[0] < i0) i0 = q[0]; if (q[0] > i1) i1 = q[0]; if (q[1] < j0) j0 = q[1]; if (q[1] > j1) j1 = q[1]; } CT.d0 = i0; CT.e0 = j0; CT.dn = nd ? i1 - i0 + 1 : 0; CT.dm = nd ? j1 - j0 + 1 : 0; CT.dens = mk0<u16>(K, CT.dn * CT.dm + 1); for (int k = 0; k < nd; k++) CT.dens[(d[k * 3] - i0) * CT.dm + d[k * 3 + 1] - j0] = d[k * 3 + 2];
   CT.nm = nm; CT.m = mk<Mast>(K, nm + 1); for (int k = 0; k < nm; k++) CT.m[k] = {m[k * 4], m[k * 4 + 1], m[k * 4 + 2], m[k * 4 + 3] != 0}; CT.np = np; CT.p = mk<Pad>(K, np + 1); for (int k = 0; k < np; k++) CT.p[k] = {p[k * 2], p[k * 2 + 1]};
 }
-EX(cityRecords) void cityRecords(int i, const u16* p, u32 n) { CT.t[i].rec = p; CT.t[i].len = n; }
+EX(cityRecords) int cityRecords(int i, const u16* p, u32 n) { Tile& t = CT.t[i]; t.rec = p; t.len = n; u32 o = t.off; for (int r = t.nTall + t.nLow; r > 0 && (o = recEnd(t, o)); r--); if (!o && t.nTall + t.nLow > 0) t.rec = 0; return t.rec != 0; } // (0: not all the tile's: none of them kept)
 // a tile's part of the buildings fitted to the new streets (cityFit.h)
 EX(cityFits) void cityFits(int i, const u8* p, u32 n) { CT.t[i].fit = p; CT.t[i].fitN = n; }
 EX(cityPrograms) int cityPrograms(const double* o, int n) { for (int i = 0; i < n; i++) facade(o + i * FN); return facN; }
@@ -54,7 +53,7 @@ static Item* foots; static u32 nFoots;
 static int state() { return fitBad ? 4 : needRoads ? 1 : lostTile ? 2 : facFull ? 3 : 0; }
 EX(cityFootLow) int cityFootLow(int tile, u32 o) {
   begin(false); Tile& t = CT.t[tile]; jobTile = &t; jobMid = tileMid(t); if (!t.rec) { lostTile = true; return 2; } items = mk<Item>(J, t.nLow + 1); const Fit* fits = fitsOf(t); if (fitBad) return 4;
-  for (int r = 0; r < t.nLow; r++) { Item& I = items[nItems]; I = Item(); I.tile = tile; if (fits && fits[t.nTall + r].m) I.ft = fits + t.nTall + r; readRec(J, t, o, I.R); o = I.R.next; if (skipped(I.R.P)) continue; if (CT.minA && ab(area(I.R.P)) < CT.minA) break; I.ck = cellKey(I.R.P, 500, &t); footprint(I); nItems++; if (needRoads) return 1; }
+  for (int r = 0; r < t.nLow; r++) { Item& I = items[nItems]; I = Item(); I.tile = tile; if (fits && fits[t.nTall + r].m) I.ft = fits + t.nTall + r; if (!recEnd(t, o)) { lostTile = true; return 2; } readRec(J, t, o, I.R); o = I.R.next; if (skipped(I.R.P)) continue; if (CT.minA && ab(area(I.R.P)) < CT.minA) break; I.ck = cellKey(I.R.P, 500, &t); footprint(I); nItems++; if (needRoads) return 1; }
   // (the tall ones of the tile fitted to the new streets: their ground floors in steps are drawn with it, cityBuild.h stepped)
   nFoots = 0; if (fits && CT.cut && CT.farW) { const Stats st = ST; bool any = false; for (int r = 0; r < t.nTall && !any; r++) any = fits[r].walk; if (any) { foots = mk<Item>(J, t.nTall + 1); jobTall = true; o = t.off; for (int r = 0; r < t.nTall; r++) { Item& I = foots[nFoots]; I = Item(); I.tile = tile; readRec(J, t, o, I.R); o = I.R.next; if (!fits[r].m || skipped(I.R.P)) continue; I.ft = fits + r; I.top = I.R.top; I.ck = cellKey(I.R.P, 500, 0); footprint(I); if (I.F.ok) nFoots++; } jobTall = false; } ST = st; }
   points(); return state();
@@ -62,7 +61,7 @@ EX(cityFootLow) int cityFootLow(int tile, u32 o) {
 // recs: per record its first word, its tile, its place in city.bin's order, where its tape starts in tapes (< 0: none), its height
 EX(cityFootTall) int cityFootTall(const double* recs, int n, const double* tapes, double cx, double cz) {
   begin(true); jobTile = 0; jobMid = {cx, cz}; items = mk<Item>(J, n + 1);
-  for (int r = 0; r < n; r++, recs += 5) { Item& I = items[nItems]; I = Item(); I.tile = ti(recs[1]); Tile& t = CT.t[I.tile]; if (!t.rec) { lostTile = true; return 2; } const Fit* fits = fitsOf(t); if (fitBad) return 4; const int at = ti(recs[2]) - t.ord; if (fits && fits[at].m) I.ft = fits + at; I.top = recs[4]; I.tp = recs[3] >= 0 && !I.ft ? tapeOf(tapes + (u32)recs[3]) : 0; readRec(J, t, (u32)recs[0], I.R); if (skipped(I.R.P)) continue; I.ck = cellKey(I.R.P, 500, 0); footprint(I); nItems++; if (needRoads) { missOrd = ti(recs[2]); return 1; } }
+  for (int r = 0; r < n; r++, recs += 5) { Item& I = items[nItems]; I = Item(); I.tile = ti(recs[1]); Tile& t = CT.t[I.tile]; if (!t.rec) { lostTile = true; return 2; } const Fit* fits = fitsOf(t); if (fitBad) return 4; const int at = ti(recs[2]) - t.ord; if (at < 0 || at >= t.nTall || !recEnd(t, (u32)recs[0])) { lostTile = true; return 2; } if (fits && fits[at].m) I.ft = fits + at; I.top = recs[4]; I.tp = recs[3] >= 0 && !I.ft ? tapeOf(tapes + (u32)recs[3]) : 0; readRec(J, t, (u32)recs[0], I.R); if (skipped(I.R.P)) continue; I.ck = cellKey(I.R.P, 500, 0); footprint(I); nItems++; if (needRoads) { missOrd = ti(recs[2]); return 1; } }
   points(); return state();
 }
 EX(cityLyN) u32 cityLyN() { return nLy; }

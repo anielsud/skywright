@@ -141,7 +141,7 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea) {
   Head h = {}; h.mark = MARK; h.a = a; h.c = c; h.far = far; h.nv = nv; h.nt = nt; h.wide = nv > 65535; h.y0 = y0; memcpy(h.part, part, sizeof part); h.nc = nc; h.nlist = total; h.snv = S.v.n; h.sni = S.i.n; h.swide = S.v.n > 65535; h.lo = 1 << 30; h.hi = -(1 << 30); for (u32 k = 0; k < nv; k++) { const i32 y = pv.p[k].y + y0; if (y < h.lo) h.lo = y; if (y > h.hi) h.hi = y; } if (!nv) h.lo = h.hi = 0;
   u32 at = (sizeof(Head) + 15) & ~15u; auto room = [&](u32 z) { const u32 p = at; at = (at + z + 15) & ~15u; return p; }; const u32 iw = h.wide ? 4 : 2, sw = h.swide ? 4 : 2;
   h.pos = room(nv * 8); h.ix = room(nt * 3 * iw); h.start = room((nc * nc + 1) * 4); h.list = room(total * 4); h.tops = room(nc * nc * 2); h.stand = at; h.nrm = room(nv * 4); h.spos = room(S.v.n * sizeof(SV)); h.six = room(S.i.n * sw); h.bytes = at;
-  u8* out = anew<u8>(at); memcpy(out, &h, sizeof h); memcpy(out + h.pos, pv.p, nv * 8); memcpy(out + h.start, st, (nc * nc + 1) * 4); memcpy(out + h.list, li, total * 4); memcpy(out + h.tops, top, nc * nc * 2); memcpy(out + h.spos, S.v.p, S.v.n * sizeof(SV));
+  u8* out = azero<u8>(at); /* (nothing left of the job before in the gaps between its arrays) */ memcpy(out, &h, sizeof h); memcpy(out + h.pos, pv.p, nv * 8); memcpy(out + h.start, st, (nc * nc + 1) * 4); memcpy(out + h.list, li, total * 4); memcpy(out + h.tops, top, nc * nc * 2); memcpy(out + h.spos, S.v.p, S.v.n * sizeof(SV));
   auto put = [&](u32 p, const u32* I, u32 m, bool w) { if (w) memcpy(out + p, I, m * 4); else { u16* d = (u16*)(out + p); for (u32 k = 0; k < m; k++) d[k] = (u16)I[k]; } }; put(h.ix, id, nt * 3, h.wide); put(h.six, S.i.p, S.i.n, h.swide);
   i8* N = (i8*)(out + h.nrm); for (u32 k = 0; k < nv; k++) { const float *f = &pn.p[k * 3], l = __builtin_sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]), s = l > 0 ? 127 / l : 0; for (int q = 0; q < 3; q++) N[k * 4 + q] = (i8)(f[q] * s); if (!(l > 0)) N[k * 4 + 1] = 127; N[k * 4 + 3] = (i8)(pl.p[k] ? LOT : pv.p[k].k); }
   return (Head*)out;
@@ -157,12 +157,14 @@ struct Maps { Map OWN; Map* AT = 0; }; OF_PLACE(Maps, theMaps)
 static inline Slot* slot(double a, double c) { const double i = a - MAP.a0, j = c - MAP.c0; return i >= 0 && j >= 0 && i < MAP.na && j < MAP.nc ? MAP.s + (int)j * MAP.na + (int)i : 0; }
 static inline Slot* slotAt(double x, double z) { return MAP.on ? slot(fl(x / SIDE_M), fl(z / SIDE_M)) : 0; }
 // (a square's ways taken out: nobody may start on them again; given back by bury, once whoever was on them has been told)
+static bool lent; // (squares that lie in the main thread's heap, only read here: never freed, nor written to: jobs.cpp)
+static void let(void* p) { if (!lent) hfree(p); }
 static void unway(Slot& s) { if (!s.w) return; *(void**)s.w = MAP.bye; MAP.bye = s.w; s.w = 0; MAP.wayed++; }
 static void bury() { for (void* p = MAP.bye; p;) { void* q = *(void**)p; hfree(p); p = q; } MAP.bye = 0; }
-static void forget() { if (SQM.AT) { SQM.AT = 0; return; } placed::forget(); for (int k = 0; k < MAP.na * MAP.nc; k++) { hfree(MAP.s[k].n); hfree(MAP.s[k].f); hfree(MAP.s[k].w); } bury(); hfree(MAP.s); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {}; MAP.ver = v + 1; MAP.wayed = w + 1; MAP.parted = p + 1; }
+static void forget() { if (SQM.AT) { SQM.AT = 0; return; } placed::forget(); for (int k = 0; k < MAP.na * MAP.nc; k++) { let(MAP.s[k].n); let(MAP.s[k].f); let(MAP.s[k].w); } bury(); hfree(MAP.s); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {}; MAP.ver = v + 1; MAP.wayed = w + 1; MAP.parted = p + 1; }
 static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16), w, 0, 0, p}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) MAP.on += (MAP.s[k].is = is[k] & 1 ? is[k] & 15 : 0) != 0; }
-static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) hfree(p); p = h; h->uid = (u32)++MAP.seen; return true; }
-static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { if (far == 2) { unway(*s); return; } Head*& p = far ? s->f : s->n; if (p) MAP.seen++; hfree(p); p = 0; } }
+static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) let(p); p = h; const u32 id = (u32)++MAP.seen; if (!lent) h->uid = id; return true; }
+static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { if (far == 2) { unway(*s); return; } Head*& p = far ? s->f : s->n; if (p) MAP.seen++; let(p); p = 0; } }
 // drawn: the old ground there is not
 static inline bool shown(double x, double z) { const Slot* s = slotAt(x, z); return s && s->shown; }
 static void show(Slot& s, int lv) { if (s.shown != lv) { if (!s.shown != !lv) MAP.ver++; s.shown = (u8)lv; } }

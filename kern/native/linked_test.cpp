@@ -1,26 +1,35 @@
-// Every module of the game's C++ linked into one program (build.sh), its job modules doing real work: New York's and the other places' ground (kern/layout.cpp),
-// New York's buildings (kern/city.cpp), packed files opened (kern/inflate.cpp), a picture painted (kern/paint.cpp); and the game's own module, its places entered and left (kern/here.h). dump.mjs wrote the jobs down, with what the
-// browser's build made of each. First one thread does them all, then several at once, every other time each at another kind: every byte the same, every time.
-//   linked_test DIR [THREADS [ROUNDS]]
+// Every module of the game's C++ linked into one program (build.sh), its job modules doing real work: the stream workers' jobs through their one door (kern/jobs.cpp):
+// the ground of New York and the other places, roads, railways, what grows, buildings; packed files opened (kern/inflate.cpp), a picture painted (kern/paint.cpp). dump.mjs wrote the
+// jobs down, with what the browser's build answered to each. First one thread does them all, then several at once, every other time each at another kind: every byte the same,
+// every time. What a job stands on is one copy for all of them, in memory nobody can write to (a write there ends the program).
+// Then as the app will: the queue (kern/queue.h) hands the jobs to two threads and says when a piece of ground may be freed, and it is, at once (a read of it after ends the program).
+// And the game's own module: its places entered and left, two at a time (kern/here.h).
+//   linked_test DIR [THREADS [ROUNDS]]      KERN_EARLY=1: a piece freed as soon as it is dropped, not when the queue says: must fail
+#include <algorithm>
 #include <atomic>
+#include <deque>
+#include <execinfo.h>
+#include <map>
 #include <math.h>
+#include <mutex>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
-#include <type_traits>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; typedef int i32; typedef unsigned long long uptr; typedef long long iptr;
-extern "C" { // (kern/chunk.h Job: numbers, some of them addresses)
+struct Ext { uptr at, n; }; struct Buf { i32 bytes, shared, from, n; }; struct Piece { uptr at; i32 bytes, to; }; struct Out { i32 bufs, pieces; const Buf* buf; const Piece* piece; const char* why; }; // (kern/jobs.cpp JobExt, JobBuf, JobOut)
+extern "C" {
 void kernThreadBegin(); void kernThreadEnd(); double p_clock();
-double* build_layoutJob(); iptr* build_layoutOut(); int build_layoutRun(); void* build_xhalloc(u32); void build_xhfree(void*); void build_xareset(); void build_atrim();
-void build_cityReset(); void build_cityJobReset(); void build_cityDone(int); void build_cityForget(); void* build_cityKeep(u32); void* build_cityJob(u32); void* build_cityRoom(u32); void* build_cityStreets(int);
-void build_cityTables(const int*, const int*, const double*); void build_cityInit(const double*, const int*, int, const int*, int, const double*, int, const double*, int); void build_cityRecords(int, const u16*, u32);
-int build_cityPrograms(const double*, int); void build_cityStreetsIn(double*, int, double); void build_cityNoStreets(); void build_cityPatch(const double*, int, int);
-int build_cityFootLow(int, u32); int build_cityFootTall(const double*, int, const double*, double, double); int build_cityBuild(const double*, const double*); uptr build_cityOut(); u32 build_cityOutN();
+int build_jobRun(int, const u8*, u32, Ext*, int); const Out* build_jobAnswer(); void build_jobOver(); double* build_layoutJob();
 u32 inflate_room(); i32 inflate_gunzip(const u8*, u32, u8*, u32); void* inflate_xhalloc(u32); void inflate_xhfree(void*); void paint_reset(); void paint_tile(u32, int, const double*, int, const double*, double, double, u8*);
+void* game_jqNew(int); void game_jqFree(void*); int game_jqBegin(void*); void game_jqEnd(void*, int); int game_jqAsk(void*, int, int, int, int, int, int, double, double); int game_jqWorker(void*, int); int game_jqBack(void*, int, int); int game_jqNext(void*, int);
+void game_jqDone(void*, int); void game_jqSent(void*, int); void game_jqDid(void*, int); void game_jqLeaving(void*, int); int game_jqGone(void*); int game_jqJobs(void*);
 void game_worldIn(void*); void* game_worldNew(); void game_worldEnd(void*); double* game_worldUse(const void*); void* game_xhalloc(u32); void game_xhfree(void*); void* game_xaalloc(u32); void game_atrim(); double* game_events();
 void* game_wxNew(u32); void game_wxFree(void*); void game_wxHour(void*, double, double); int game_wxFrame(void*, double, double, double, double, double, double, double, double);
 void game_mappedSet(const double*, const i32*, const double*, const double*, const double*, const i32*, const i32*);
@@ -28,56 +37,67 @@ void game_mappedSet(const double*, const i32*, const double*, const double*, con
 int m_edge(double, double, double) { abort(); }
 }
 int m_near(double, double) { abort(); }
-
-static const int SIZE[80] = { 4, 4, 4, 4, 1, 0, 4, 4, 4, 4, 4, 8, 8, 0, 0, 0, 0, 0, 0, 0, 4, 4, 4, 4, 8, 4, 4, 4, 2, 0, 4, 4, 4, 2, 0, 0, 0, 0, 4, 0,
-  4, 4, 4, 0, 0, 0, 2, 8, 4, 4, 4, 4, 4, 0, 2, 8, 4, 4, 4, 4, 4, 0, 2, 8, 4, 4, 2, 4, 4, 2, 4, 4, 2, 4, 4, 2, 4, 4, 2, 8 }; /* (a slot's number size, layoutK.js; 0: not read) */
-static const int ADDR[] = { 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 34, 35, 36, 38, 41, 43, 45, 47, 48, 49, 50, 51, 65, 68 }; /* (which of the job's numbers are addresses) */
+enum { GROUND, CHUNK, SQUARE, NET, TILE, RAIL, WOODS, CELLS, TUFTS, CITY }; enum { ALL, SQ_IN, SQ_OUT, TILE_IN, TILE_OUT, CHUNK_IN, CHUNK_OUT, FORGET }; // (kern/jobKinds.h)
 
 struct File { std::string name; std::vector<u8> b; };
-static std::vector<File> LAID, PACKED; static std::vector<double> CITY; static std::atomic<int> bad{ 0 };
+static std::vector<File> PACKED; static std::atomic<int> bad{ 0 };
 static void wrong(int th, const char* what, const std::string& of, long at) { if (bad++ < 12) printf("thread %d: %s %s: differs at %ld\n", th, of.c_str(), what, at); }
 static void same(int th, const std::string& of, const char* what, const void* a, const void* b, size_t n) { if (n && memcmp(a, b, n)) { size_t k = 0; while (((const u8*)a)[k] == ((const u8*)b)[k]) k++; wrong(th, what, of, long(k)); } }
 
-static long laid(int th) {
-  long n = 0;
-  for (const File& f : LAID) {
-    const u8* d = f.b.data(); u32 at, size; memcpy(&at, d, 4); memcpy(&size, d + 4, 4); u8* img = (u8*)build_xhalloc(size); double* J = build_layoutJob(); memcpy(J, d + 8, 576); memcpy(img, d + 584, size);
-    for (int k : ADDR) if (J[k]) J[k] = (double)(uptr)(img + ((u32)J[k] - at));
-    const iptr* O = build_layoutOut(); for (int k : { 7, 11, 12 }) if (O[k * 2]) memset((void*)O[k * 2], 0, (size_t)O[k * 2 + 1] * SIZE[k]); /* (kept from piece to piece and only written where there is something: begun at nothing here and there, whatever came before) */
-    build_xareset(); const int ok = build_layoutRun(); const u8* w = d + 584 + size; if (!ok) wrong(th, "not made", f.name, 0);
-    for (int s = 0; s < 80; s++) { u32 c; memcpy(&c, w, 4); w += 4; const u32 b = c * SIZE[s]; if (SIZE[s] && ok) { if ((u32)O[s * 2 + 1] != c) wrong(th, "how many", f.name, s); else same(th, f.name, ("slot " + std::to_string(s)).c_str(), (void*)O[s * 2], w, b); n++; } w += b; }
-    build_xhfree(img); build_atrim();
-  }
-  return n;
+// ---- the jobs written down (dump.mjs): in memory that can only be read from here on
+struct Job { std::string name; i32 kind, end; bool city; const u8* in; u32 n; std::vector<std::pair<const u8*, u32>> ext, buf; };
+struct Set { std::string name; std::vector<Job> jobs; }; static std::vector<Set> SETS;
+static size_t pages(size_t n) { const size_t P = (size_t)getpagesize(); return (n + P) / P * P; }
+static u8* shut(const void* p, size_t n) { u8* m = (u8*)mmap(0, pages(n), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); if (m == MAP_FAILED) abort(); if (n) memcpy(m, p, n); mprotect(m, pages(n), PROT_READ); return m; }
+static void readSet(const std::string& name, const std::vector<u8>& f) {
+  const u8* d = shut(f.data(), f.size()); size_t o = 0; const auto up = [](size_t n) { return (n + 15) & ~(size_t)15; }; Set S = { name, {} };
+  while (o < f.size()) { const i32* h = (const i32*)(d + o); Job j = { name + " " + std::to_string(S.jobs.size()) + " (kind " + std::to_string(h[0]) + ")", h[0], h[3], h[5] != 0, 0, (u32)h[1], {}, {} }; o += up(32 + (size_t)(h[2] + h[4]) * 4); j.in = d + o; o += up(j.n);
+    for (int k = 0; k < h[2] + h[4]; k++) { (k < h[2] ? j.ext : j.buf).push_back({ h[8 + k] ? d + o : 0, (u32)h[8 + k] }); o += up((size_t)h[8 + k]); } S.jobs.push_back(j); }
+  SETS.push_back(S);
 }
-
-// ---- the city's jobs: the calls the page's side made (src/cityKern.js), one after another
-struct Arg { double block, v; }; struct Has { std::vector<u8*>& blocks; const Arg* a; };
-template <class T> static T argOf(Has h, int i) { if constexpr (std::is_pointer_v<T>) { return h.a[i].block < 0 ? (T)0 : (T)h.blocks[(size_t)h.a[i].block]; } else return (T)h.a[i].v; }
-template <class R, class... A, int... I> static void callAt(R (*f)(A...), Has h, std::integer_sequence<int, I...>) { if constexpr (std::is_pointer_v<R>) h.blocks.push_back((u8*)f(argOf<A>(h, I)...)); else f(argOf<A>(h, I)...); }
-template <class R, class... A> static void call(R (*f)(A...), Has h) { callAt(f, h, std::make_integer_sequence<int, int(sizeof...(A))>()); }
-#define CITY_CALLS(X) X(cityReset) X(cityJobReset) X(cityDone) X(cityForget) X(cityKeep) X(cityJob) X(cityRoom) X(cityStreets) X(cityTables) X(cityInit) X(cityRecords) X(cityPrograms) X(cityStreetsIn) X(cityNoStreets) X(cityPatch) X(cityFootLow) X(cityFootTall) X(cityBuild)
-static void city(int th) {
-  std::vector<u8*> blocks; const double *q = CITY.data(), *e = q + CITY.size(); int answer = 0; static const int BYTES[] = { 1, 1, 2, 2, 4, 4, 4, 8 };
-  while (q < e) switch ((int)*q++) {
-    case 1: { const int f = (int)*q++, n = (int)*q++; const Has h{ blocks, (const Arg*)q }; int k = 0;
-#define X(name) if (f == k++) call(build_##name, h);
-      CITY_CALLS(X)
-#undef X
-      q += n * 2; break; }
-    case 2: { const size_t b = (size_t)*q++, n = (size_t)*q++; memcpy(blocks[b], q, n); q += (n + 7) / 8; break; }
-    case 3: { // (its answer: the values, and each array where the browser's says how long)
-      const std::string of = "city answer " + std::to_string(answer++); const size_t n = (size_t)*q++; const double* D = (const double*)build_cityOut(); if (build_cityOutN() != n) { wrong(th, "how long", of, build_cityOutN()); return; }
-      const double* A = q; const size_t nA = (size_t)*q++; A = q; for (size_t i = 0; i < nA; i++, A += 3) { const size_t at = (size_t)A[0], b = (size_t)A[2] * BYTES[(int)A[1]]; if (D[at + 1] != A[2]) wrong(th, "an array's length", of, long(at)); else same(th, of, "array", (void*)(uptr)D[at], A + 3, b); A += (b + 7) / 8; }
-      size_t i = 0; for (const double* x = q; x < A; x += 3 + ((size_t)x[2] * BYTES[(int)x[1]] + 7) / 8) { const size_t at = (size_t)x[0]; same(th, of, "values", D + i, A + i, (at - i) * 8); i = at + 1; } same(th, of, "values", D + i, A + i, (n - i) * 8); q = A + n; break; }
-    default: wrong(th, "not a call", "the city's record", q - CITY.data()); return;
-  }
-}
+// its answer: each buffer put together of its pieces, as whoever takes it does
+static std::vector<std::vector<u8>> taken() { const Out* O = build_jobAnswer(); std::vector<std::vector<u8>> B; for (int k = 0; k < O->bufs; k++) { std::vector<u8> b((size_t)O->buf[k].bytes); for (int q = O->buf[k].from; q < O->buf[k].from + O->buf[k].n; q++) memcpy(b.data() + O->piece[q].to, (const void*)O->piece[q].at, (size_t)O->piece[q].bytes); B.push_back(std::move(b)); } return B; }
+static void check(int th, const Job& j, int end, const std::vector<std::vector<u8>>& B) {
+  if (end != j.end) return wrong(th, "ended another way", j.name, end); if (B.size() != j.buf.size()) return wrong(th, "how many buffers", j.name, (long)B.size());
+  for (size_t k = 0; k < B.size(); k++) if (B[k].size() != j.buf[k].second) wrong(th, "how long", j.name, (long)k); else same(th, j.name, ("buffer " + std::to_string(k)).c_str(), B[k].data(), j.buf[k].first, B[k].size()); }
+// a job's bytes are its own: a copy, gone once it is done. What a ground or a far group is made of stays where it lies
+static thread_local const Job* AT; // (what this thread is at: said if the program falls)
+static void fell(int sig, siginfo_t* i, void*) { char s[300]; int n = snprintf(s, sizeof s, "fell (signal %d) at %s, address %p: read after it was freed, or written to where it is only lent\n", sig, AT ? AT->name.c_str() : "no job", i->si_addr); (void)!write(1, s, (size_t)n); void* B[24]; backtrace_symbols_fd(B, backtrace(B, 24), 1); _exit(128 + sig); }
+static int doIt(const Job& j, std::vector<std::vector<u8>>& B) {
+  AT = &j; const bool stays = j.kind == GROUND; u8* in = 0; if (!stays) { in = (u8*)malloc(j.n + 16); memcpy(in, j.in, j.n); } std::vector<Ext> x; for (auto& e : j.ext) x.push_back({ (uptr)e.first, e.second });
+  const int end = build_jobRun(j.kind, stays ? j.in : in, j.n, x.data(), (int)x.size()); B = taken(); build_jobOver(); free(in); AT = 0; return end; }
+static void doors(int th, size_t s) { for (const Job& j : SETS[s].jobs) { std::vector<std::vector<u8>> B; const int end = doIt(j, B); check(th, j, end, B); } }
 static void packed(int th) {
   for (const File& f : PACKED) { u32 z, n; memcpy(&z, &f.b[0], 4); memcpy(&n, &f.b[4], 4); const u32 R = inflate_room(); u8 *a = (u8*)inflate_xhalloc(z + R), *b = (u8*)inflate_xhalloc(n + R); memcpy(a, &f.b[8], z); if (inflate_gunzip(a, z, b, n) != (i32)n) wrong(th, "not opened", f.name, 0); else same(th, f.name, "opened", b, &f.b[8 + z], n); inflate_xhfree(a); inflate_xhfree(b); }
 }
-static std::vector<u8> TILE;
-static void tile(int th) { const double oc[] = { 4, 60, 16, 40, 64, 25 }, tint[] = { 1, 0.9, 0.8 }; std::vector<u8> p(256 * 256 * 4); paint_reset(); paint_tile(5, 256, oc, 3, tint, 120, 1, p.data()); if (TILE.empty()) TILE = p; else same(th, "tile", "painted", p.data(), TILE.data(), p.size()); }
+
+// ---- as the app does it: the main thread asks and tells through the queue, two threads do what they are sent, in order
+struct Ground { std::vector<std::pair<u8*, size_t>> own; Job j; }; // (a piece of it in memory of its own: let go of, whoever still reads it falls)
+struct Mail { int n; Job j; }; struct Back { int w, n, end; std::vector<std::vector<u8>> B; };
+struct Line { std::mutex m; std::deque<Mail> in; }; static Line LINE[2]; static std::mutex BM; static std::deque<Back> BACK; static std::atomic<bool> over{ false };
+static void* worker(void* p) { const int w = (int)(iptr)p; kernThreadBegin(); for (;;) { Mail m; bool any = false; { std::lock_guard<std::mutex> l(LINE[w].m); if (!LINE[w].in.empty()) { m = std::move(LINE[w].in.front()); LINE[w].in.pop_front(); any = true; } } if (!any) { if (over) break; usleep(50); continue; }
+    Back b = { w, m.n, 0, {} }; b.end = doIt(m.j, b.B); if (!m.n && b.end) wrong(w, "not taken in", m.j.name, b.end); std::lock_guard<std::mutex> l(BM); BACK.push_back(std::move(b)); } kernThreadEnd(); return 0; }
+static void queued() {
+  void* q = game_jqNew(2); const int old = game_jqBegin(q), gen = game_jqBegin(q); const bool early = getenv("KERN_EARLY"); std::map<std::string, int> at; std::map<int, Ground> held; std::map<int, Job> asked; std::map<int, Back> there; int id = 0, freed = 0, soon = 0, took = 0, dropped = 0, w0 = 0; pthread_t t[2]; for (int w = 0; w < 2; w++) pthread_create(&t[w], 0, worker, (void*)(iptr)w);
+  const auto send = [&](int w, int n, const Job& j) { game_jqSent(q, w); std::lock_guard<std::mutex> l(LINE[w].m); LINE[w].in.push_back({ n, j }); }; const auto free_ = [&](int i) { for (auto& o : held[i].own) munmap(o.first, o.second); held.erase(i); freed++; };
+  const auto look = [&](bool end) { for (;;) { Back b; { std::lock_guard<std::mutex> l(BM); if (BACK.empty()) break; b = std::move(BACK.front()); BACK.pop_front(); } game_jqDid(q, b.w); if (b.n) { if (game_jqBack(q, b.n, 0)) there[b.n] = std::move(b); else dropped++; } for (int n; (n = game_jqNext(q, gen));) { check(there[n].w, asked[n], there[n].end, there[n].B); there.erase(n); game_jqDone(q, n); took++; } for (int i; (i = game_jqGone(q));) { free_(i); if (!end) soon++; } } };
+  const Set& S = *std::find_if(SETS.begin(), SETS.end(), [](const Set& s) { return s.name == "jobs_nyc"; }); int sent = 0;
+  for (int round = 0; round < 2; round++) for (const Job& j : S.jobs) {
+    if (j.city) continue; // (what a worker keeps of the city hangs on which jobs it had: src/realCity.js; the threads above do those)
+    if (j.kind == GROUND) {
+      Ground g = { {}, j }; g.j.in = shut(j.in, j.n); g.own.push_back({ (u8*)g.j.in, pages(j.n) }); for (auto& e : g.j.ext) if (e.first) { e.first = shut(e.first, e.second); g.own.push_back({ (u8*)e.first, pages(e.second) }); } held[++id] = g; const i32* h = (const i32*)g.j.in; const i32* I = (const i32*)(g.j.in + h[0]); const int op = I[0];
+      const auto key = [&](int what, int a, int b, int c = 0) { return std::to_string(what) + ":" + std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(c); }; std::vector<int> go; const auto out = [&](const std::string& k) { auto f = at.find(k); if (f != at.end()) { go.push_back(f->second); at.erase(f); } };
+      const u32* H = j.ext.empty() ? 0 : (const u32*)g.j.ext[0].first; if (op == ALL || op == FORGET) { for (auto& e : at) go.push_back(e.second); at.clear(); } if (op == CHUNK_IN || op == CHUNK_OUT) out(key(CHUNK_IN, I[1], I[2])); if (op == TILE_IN || op == TILE_OUT) out(key(TILE_IN, I[1], I[2])); if (op == SQ_OUT) out(key(SQ_IN, I[1], I[2], I[3])); if (op == SQ_IN) out(key(SQ_IN, (int)H[3], (int)H[4], (int)H[5]));
+      if (op == ALL) at["all"] = id; else if (op == CHUNK_IN) at[key(CHUNK_IN, I[1], I[2])] = id; else if (op == TILE_IN) at[key(TILE_IN, I[1], I[2])] = id; else if (op == SQ_IN) at[key(SQ_IN, (int)H[3], (int)H[4], (int)H[5])] = id; else go.push_back(id); // (a message of a drop is only its own bytes)
+      for (int w = 0; w < 2; w++) send(w, 0, g.j); for (int i : go) { if (early) free_(i); else game_jqLeaving(q, i); } continue; }
+    if (j.kind == WOODS) { for (int w = 0; w < 2; w++) send(w, 0, j); continue; }
+    for (int twice = 0; twice < 2; twice++) { const int n = game_jqAsk(q, gen, j.kind, 0, 1000, 1, -1, 0, 0), w = game_jqWorker(q, n); asked[n] = j; if (w == 0) w0++; send(w, n, j); sent++; } if (const int n = sent <= 42 ? game_jqAsk(q, old, j.kind, 0, 1000, 1, -1, 0, 0) : 0) { asked[n] = j; send(game_jqWorker(q, n), n, j); } if (sent > 40) game_jqEnd(q, old); /* (another World's among them, till it has gone: the last asked is still away then) */ look(false); while (sent - took > 8 && !bad) { usleep(100); look(false); } }
+  game_jqEnd(q, old); const double t0 = p_clock(); while ((took < sent || !held.empty()) && p_clock() - t0 < 60000 && !bad) { look(true); usleep(100); } over = true; for (int w = 0; w < 2; w++) pthread_join(t[w], 0); look(true);
+  if (took != sent) wrong(0, "answers taken in", "the queue", took); if (!held.empty()) wrong(0, "pieces of ground never freed", "the queue", (long)held.size()); if (!soon || !dropped || !w0 || w0 == sent) wrong(0, "too little happened", "the queue", soon); if (game_jqJobs(q)) wrong(0, "jobs left", "the queue", game_jqJobs(q)); game_jqFree(q);
+  printf("the queue, two threads: %d jobs (%d on one, %d on the other), %d of a World gone dropped, %d pieces of ground freed, %d of them while jobs were still coming: %d differ\n", sent, w0, sent - w0, dropped, freed, soon, bad.load());
+}
+static std::vector<u8> NOISE;
+static void noise(int th) { const double oc[] = { 8, 60, 32, 30, 64, 15 }, tint[] = { 0.9, 1, 0.8 }; std::vector<u8> p(256 * 256 * 4); paint_reset(); paint_tile(7, 256, oc, 3, tint, 90, 1, p.data()); if (NOISE.empty()) NOISE = p; else same(th, "noise", "painted", p.data(), NOISE.data(), p.size()); }
 
 // the places of the game's module (kern/here.h): two at once, each with its own weather, map and memory, their calls in among each other's and the session's; left in turn and entered again,
 // round after round. What a place had is unmapped the moment it is left, so whatever still pointed there would crash. Each does what it did alone; the session's memory is as it was
@@ -111,16 +131,15 @@ static void places() {
 }
 
 static int nThreads, rounds; static std::atomic<int> ready{ 0 }; static double* JOB[16];
-static void all(int th, int from) { for (int k = 0; k < 4; k++) switch ((k + from) % 4) { case 0: laid(th); break; case 1: city(th); break; case 2: packed(th); break; case 3: tile(th); } }
+static void all(int th, int from) { for (int k = 0; k < 4; k++) switch ((k + from) % 4) { case 0: doors(th, 0); break; case 1: doors(th, 1); break; case 2: packed(th); break; case 3: noise(th); } }
 static void* run(void* p) { const int th = (int)(iptr)p; kernThreadBegin(); JOB[th] = build_layoutJob(); ready++; while (ready < nThreads) {} for (int r = 0; r < rounds; r++) all(th, r & 1 ? th : 0); /* (the same work at once, and other work at once) */ kernThreadEnd(); return 0; }
 int main(int argc, char** argv) {
-  setvbuf(stdout, 0, _IOLBF, 0); const std::string dir = argv[1]; nThreads = argc > 2 ? atoi(argv[2]) : 2; rounds = argc > 3 ? atoi(argv[3]) : 2; if (nThreads > 16) return 2;
-  { FILE* l = fopen((dir + "/list").c_str(), "r"); if (!l) return 2; char s[300]; while (fscanf(l, "%299s", s) == 1) { FILE* f = fopen((dir + "/" + s).c_str(), "rb"); if (!f) return 2; fseek(f, 0, SEEK_END); std::vector<u8> b((size_t)ftell(f)); rewind(f); if (fread(b.data(), 1, b.size(), f) != b.size()) return 2; fclose(f);
-      if (!strncmp(s, "city", 4)) { CITY.resize(b.size() / 8); memcpy(CITY.data(), b.data(), b.size()); } else (strncmp(s, "packed", 6) ? LAID : PACKED).push_back({ s, std::move(b) }); } fclose(l); }
-  kernThreadBegin(); if (p_clock() <= 0) { printf("no clock\n"); return 1; } if (LAID.empty() || CITY.empty() || PACKED.empty()) return 2; double t0 = p_clock(); const long arrays = laid(0); double t1 = p_clock(); city(0); double t2 = p_clock(); packed(0); tile(0); double t3 = p_clock();
-  printf("one thread, as the browser: %zu ground pieces (%ld arrays, %.2f ms a piece), the city's jobs (%.0f ms), %zu files: %d differ\n", LAID.size(), arrays, (t1 - t0) / LAID.size(), t2 - t1, PACKED.size(), bad.load()); if (bad) return 1;
+  setvbuf(stdout, 0, _IOLBF, 0); { struct sigaction a = {}; a.sa_sigaction = fell; a.sa_flags = SA_SIGINFO; for (int k : { SIGSEGV, SIGBUS }) sigaction(k, &a, 0); } const std::string dir = argv[1]; nThreads = argc > 2 ? atoi(argv[2]) : 2; rounds = argc > 3 ? atoi(argv[3]) : 2; if (nThreads > 16) return 2;
+  { FILE* l = fopen((dir + "/list").c_str(), "r"); if (!l) return 2; char s[300]; while (fscanf(l, "%299s", s) == 1) { FILE* f = fopen((dir + "/" + s).c_str(), "rb"); if (!f) return 2; fseek(f, 0, SEEK_END); std::vector<u8> b((size_t)ftell(f)); rewind(f); if (fread(b.data(), 1, b.size(), f) != b.size()) return 2; fclose(f); if (!strncmp(s, "jobs", 4)) readSet(s, b); else PACKED.push_back({ s, std::move(b) }); } fclose(l); }
+  kernThreadBegin(); if (p_clock() <= 0) { printf("no clock\n"); return 1; } if (SETS.size() != 2 || PACKED.empty()) return 2; double t0 = p_clock(); doors(0, 0); double t1 = p_clock(); doors(0, 1); double t2 = p_clock(); packed(0); noise(0); double t3 = p_clock();
+  printf("one thread, as the browser: %zu jobs that stand on nothing (%.0f ms), %zu of New York's (%.0f ms), %zu files: %d differ\n", SETS[0].jobs.size(), t1 - t0, SETS[1].jobs.size(), t2 - t1, PACKED.size(), bad.load()); if (bad) return 1;
   places(); if (bad) return 1;
   const double alone = t3 - t0; t0 = p_clock(); pthread_t t[16]; pthread_attr_t A; pthread_attr_init(&A); pthread_attr_setstacksize(&A, 1 << 20); for (int i = 0; i < nThreads; i++) pthread_create(&t[i], &A, run, (void*)(iptr)i); for (int i = 0; i < nThreads; i++) pthread_join(t[i], 0);
   for (int i = 0; i < nThreads; i++) for (int j = 0; j < i; j++) if (JOB[i] == JOB[j]) wrong(i, "are one thread's and another's", "the ground's variables", 0);
-  printf("%d threads at once, %d times each: %d differ (%.0f ms; one after another %.0f)\n", nThreads, rounds, bad.load(), p_clock() - t0, alone * nThreads * rounds); return bad ? 1 : 0;
+  printf("%d threads at once, %d times each: %d differ (%.0f ms; one after another %.0f)\n", nThreads, rounds, bad.load(), p_clock() - t0, alone * nThreads * rounds); if (bad) return 1; queued(); return bad ? 1 : 0;
 }

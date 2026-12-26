@@ -1,4 +1,4 @@
-// The JavaScript city worker the compiled one (src/cityWork.js, kern/city.cpp) was ported from, kept as its reference: the same
+// The JavaScript city worker the compiled one (kern/jobs.cpp, kern/city.cpp) was ported from, kept as its reference: the same
 // jobs built by cityBuild.js, setback.js, relief.js, tallAssemble.js (what the bakes still run), for tools/test/citykern.js to
 // compare with, bit for bit. Not loaded by the game. Its messages are the ones it had: records and tapes as numPack.js packs.
 import { CityBuilder, readRec, area2, farRun, farOut, farDone, MeshW, FurnK, FACADE_CUT, FAR_WALLS } from '../../src/cityBuild.js';
@@ -7,7 +7,6 @@ import { indexSegs } from '../../src/setback.js';
 import { Facades, withFacades } from '../../src/facades.js';
 import { packWriter, packFurn, packOps, packStats } from './cityMsgRef.js';
 import { Ground } from '../../src/ground.js';
-import { WG } from '../../src/workerGround.js';
 import { assembleTall } from '../../src/tallAssemble.js';
 import { pack, unpack } from '../../src/numPack.js';
 
@@ -163,7 +162,7 @@ export function cityWorker() {
       if (m.type === 'ground') { G = new Ground(m.data); for (const c of m.chunks) G.addChunk(c); C.G = G; return null; }
       if (m.type === 'chunk') { G?.addChunk(m.c); return null; }
       if (m.type === 'drop') { G?.dropChunk(m.ix, m.iz); return null; }
-      if (C) C.G = G || WG.G; // (its own ground, or the worker's one: workerGround.js) // (a pool worker is kept between flights: a new city's init starts it afresh; F only grows, as the page's table)
+      if (C) C.G = G; // (a pool worker is kept between flights: a new city's init starts it afresh; F only grows, as the page's table)
       return (m.type === 'far' ? far(m) : m.type === 'tall' ? tall(m) : m.type === 'tallh' ? tallh(m) : m.type === 'foot' ? foot(m) : build(m)) || null;
     } catch (err) { if (C) C.tjob = C.miss = C.jobF = null; return [{ id: m.id, far: m.type === 'far', rel: m.type === 'rel', tall: m.type === 'tall' || m.type === 'tallh', err: String(err?.stack || err) }, []]; }
   };

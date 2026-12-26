@@ -13,7 +13,7 @@ import { GroundK } from '../../src/groundK.js';
 import { Ground } from '../../src/ground.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['src/streetTrees.js', 'src/woodsK.js', 'src/flora.js', 'src/floraWork.js', 'tools/realworld/streettrees.py', 'tools/test/streettrees.js'], headless: true };
+export const nodeSuite = { files: ['src/streetTrees.js', 'src/woodsK.js', 'src/flora.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/realworld/streettrees.py', 'tools/test/streettrees.js'], headless: true };
 export function cases() { return [{ id: 'street trees nyc', cost: 1 }]; }
 
 export async function runCase() {

@@ -18,6 +18,8 @@ SI Pt tileMid(const Tile& t) { return {CT.x0 + (t.i + 0.5) * CT.T, CT.z0 + (t.j 
 
 struct Rec { int flags, kind, roof, lv, col; double top, mh, g0, g1, rh; u32 o, next; Ring P, *H; int nh; };
 static const i16* readRing(Arena& A, const i16* s, int m, Pt c, Ring& R) { R.p = mk<Pt>(A, m); R.n = m; int x = 0, z = 0; for (int k = 0; k < m; k++) { x += *s++; z += *s++; R.p[k] = {c.x + x / CT.q, c.z + z / CT.q}; } return s; }
+// (does the one at o lie in what was sent of its tile? then where the next begins, else 0)
+static u32 recEnd(const Tile& t, u32 o) { if (!t.rec || o < t.off) return 0; u32 p = o - t.off; if (p + 10 > t.len) return 0; const u32 w = t.rec[p]; p += 10 + (w & 4095) * 2; for (u32 h = w >> 12; h; h--) { if (p >= t.len) return 0; p += 1 + t.rec[p] * 2u; } return p <= t.len ? t.off + p : 0; }
 static void readRec(Arena& A, const Tile& t, u32 o, Rec& R) {
   const u16* U = t.rec + (o - t.off); const i16* S = (const i16*)U; const int n = U[0] & 4095; R.nh = U[0] >> 12; R.flags = U[1]; R.top = S[2] / 4.0; R.mh = S[3] / 4.0; R.g0 = S[4] / 4.0; R.g1 = R.g0 + U[5] / 4.0; R.kind = U[6] & 15; R.roof = (U[6] >> 4) & 15; R.lv = U[6] >> 8; R.rh = S[7] / 4.0; R.col = U[8]; R.o = o;
   const Pt c = tileMid(t); const i16* p = readRing(A, S + 10, n, c, R.P); R.H = R.nh ? mk<Ring>(A, R.nh) : 0; for (int h = 0; h < R.nh; h++) { const int m = (u16)*p++; p = readRing(A, p, m, c, R.H[h]); } R.next = o + (u32)(p - S);

@@ -61,7 +61,7 @@ export const TANK = { staves: L([0xf4f0e8, 0xe6ded2, 0xd8cab8, 0xfcfaf4, 0xd0c8b
 
 
 // ---------------- mesh writer: the buildings.js vertex layout, quantised ----------------
-/* New mode's wall cut (MeshW.cutWall): on, the city's writers in New mode cut composed walls (realCity.js, cityWork.js: read when a city
+/* New mode's wall cut (MeshW.cutWall): on, the city's writers in New mode cut composed walls (realCity.js, cityKern.js: read when a city
    is made; off: the walls as Classic's, for a before / after comparison). lean: the cut is on for the city being built (CityScenery,
    the city worker's init): its far copies' writers then write a composed code as its upper code (farRun) */
 export const FACADE_CUT = { on: globalThis.__skyFacadeCut !== false, lean: false }; /* (a page global a tool sets before the game loads: tools/gfx/fragcount.py --cut-off) */
@@ -527,7 +527,7 @@ export function farBuilding(pk, I, r, tol, F, L, S) {
   near(A[o + 20], A[o + 21], -1);
 }
 // One far job's copies, a building at a time while more() (the page: a step's budget; the city worker: all of it), as
-// the page and the city worker both make them (cityWorker.js: the same bytes). j: { recs (the pack's records), ci (its
+// the page and the city worker both make them (kern/jobs.cpp: the same bytes). j: { recs (the pack's records), ci (its
 // cell; < 0: the group mesh's coarser copies), cx, cz (the group's centre), k (the next record) }; used, room: the
 // group's room for the copies' own vertices (as it was when the job began: a job's copies go in once it's done).
 // Out in j: F (the writer of their own vertices), L, S (farBuilding), runs (record, first vertex, count: destruction.js),

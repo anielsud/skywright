@@ -1,4 +1,4 @@
-// Node suite (#402): the city worker's code (cityWork.js, run in place: InlineWorker) and the page's own path
+// Node suite (#402): the city worker's code (kern/jobs.cpp, run in place: src/pool.js Lanes) and the page's own path
 // (CityScenery.buildLowStep: a true fallback now, and what the bakes run) build New York's low tiles alike, byte for byte,
 // facade program ids included, with every third job given up after its build made programs in the worker (the case
 // that once left the worker's table a program off the page's: walls drawn with the wrong facade, #399's cwTainted).
@@ -6,7 +6,7 @@
 // then on the page; those given up, after all the others.
 import { FACADES } from '../../src/facades.js';
 import { arraysOf } from './cityrec.js';
-export const nodeSuite = { files: ['src/cityWork.js', 'src/cityKern.js', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/inlineWorker.js', 'src/facades.js', 'src/realCity.js', 'src/cityBuild.js', 'tools/test/onepath.js'] };
+export const nodeSuite = { files: ['src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'src/cityKern.js', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/pool.js', 'src/facades.js', 'src/realCity.js', 'src/cityBuild.js', 'tools/test/onepath.js'] };
 
 export function cases() { return [{ id: 'nyc: low tiles, worker and page alike', world: 'nyc', cost: 20 }]; }
 

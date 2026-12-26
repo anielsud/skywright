@@ -150,9 +150,14 @@ static double sampleToday(const Ground& G, double x, double z) {
 }
 OF_PLACE(Ground, theGround)
 #define GND ::theGround()
+#ifdef IN_JOBS
+static Chunk* jobChunk(double i, double j); // (jobGround.h: the chunks a stream worker has been told of)
+#else
+static inline Chunk* jobChunk(double, double) { return 0; }
+#endif
 static double sampleGrid(const Ground& G, double x, double z) {
   if (MAP.on) { double h; int k; if (squares::land(x, z, h, k)) return h; if (squares::here(x, z)) return sampleToday(G, x, z); }
-  if (G.nch) { double i = fl(x / G.lsize), j = fl(z / G.lsize); if (i != GND.li || j != GND.lj) { GND.li = i; GND.lj = j; GND.last = 0; for (int q = 0; q < G.nch; q++) if (G.cix[q] == i && G.ciz[q] == j) { GND.last = G.ch[q]; break; } }
+  if (G.lsize != 0) { double i = fl(x / G.lsize), j = fl(z / G.lsize); if (i != GND.li || j != GND.lj) { GND.last = 0; for (int q = 0; q < G.nch; q++) if (G.cix[q] == i && G.ciz[q] == j) { GND.last = G.ch[q]; break; } if (!GND.last) { Chunk* c = jobChunk(i, j); GND.last = c; } GND.li = i; GND.lj = j; }
     double h; if (GND.last && physAt(*GND.last, x, z, h)) return h; }
   return sampleToday(G, x, z);
 }

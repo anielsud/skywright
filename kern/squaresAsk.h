@@ -1,4 +1,4 @@
-// What the page and the workers call of squares.h, ways.h and parts.h (src/squares.js, src/squareWork.js): once a module, after it.
+// What the page and the workers call of squares.h, ways.h and parts.h (src/squares.js, kern/jobs.cpp): once a module, after it.
 #pragma once
 #include "ways.h"
 #include "parts.h"

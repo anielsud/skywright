@@ -29,8 +29,8 @@ struct Place { u16 q[8]; u16 part; u8 run, down; u32 tag; u8 from, to, near, mid
 // a: an arrow's degrees from up, which way a one way goes, whose shield; its text: len letters from text on
 struct Board { u16 w, h; u8 colour, pad; u16 n; u32 at; };
 struct Mark { i16 x, y; u16 size, width, text; i16 a; u8 kind, len; u16 pad; };
-struct Head { u32 mark, bytes; i32 a, c; float base; i32 n; u32 uid; i32 lit, at[CELLS + 1]; float lo[CELLS], hi[CELLS]; i32* grid; i32 stir, boards, marks, chars, pad; Place* pl() const { return (Place*)(this + 1); }
-  const Board* board() const { return (const Board*)(pl() + n); } const Mark* mark_() const { return (const Mark*)(board() + boards); } const char* text() const { return (const char*)(mark_() + marks); } }; // (uid: another each time; lit: it has signals; grid: where what is run into is; stir: another number each time some of it fall)
+struct Head { u32 mark, bytes; i32 a, c; float base; i32 n; u32 uid; i32 lit, at[CELLS + 1]; float lo[CELLS], hi[CELLS]; union { i32* grid; u64 grid8; }; i32 stir, boards, marks, chars; Place* pl() const { return (Place*)(this + 1); }
+  const Board* board() const { return (const Board*)(pl() + n); } const Mark* mark_() const { return (const Mark*)(board() + boards); } const char* text() const { return (const char*)(mark_() + marks); } }; // (uid: another each time; lit: it has signals; grid: where what is run into is, as long in a browser as in the app: the block's bytes are the same; stir: another number each time some of it fall)
 static const u32 LIB = 0x3142494c, PACK = 0x31545250, SIGNED = 0x32545250, MARK = 0x31545241; // (SIGNED: a square's file with faces after its tags)
 enum Err { OK, SHORT, BAD_MARK, BAD_SQUARE, BAD_PART, BAD_COUNT, BAD_LIB, NERR }; static int err;
 static const int NB = 21; static double BAND[NB + 1]; static void bands() { if (BAND[NB] > 0) return; double b = 24; BAND[0] = 0; for (int k = 1; k <= NB; k++) { BAND[k] = b; b *= 1.3; } }

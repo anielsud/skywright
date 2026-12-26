@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { STEP } from '../../src/stepClock.js';
 import { roadPlace, RIBBONS, STRUCTURES } from '../../src/roadsK.js';
-import { roadWorker } from '../../src/roadWork.js';
+import { Runner, GROUND, NET, BAD } from '../../src/jobsK.js';
 import { WorldK } from '../../src/worldK.js';
 import { streamPool } from '../../src/pool.js';
 import { outOf, putIn } from '../../src/kernMod.js';
@@ -22,7 +22,7 @@ import { beside, drawn, PAGE } from './node/beside.mjs';
 import { DEFS as WAS } from './ref/airlayers/defs.js';
 const LAYERS = ['roads', 'roadStructures'], IDS = ['world.roadGroup.ribbons', 'world.roadGroup.structures'];
 for (const f of LAYERS) { await import(`../../src/gfx/layers/${f}.js`); await import(`./ref/airlayers/${f}.js`); }
-export const nodeSuite = { files: ['kern/roadTiles.h', 'kern/roads.h', 'kern/land.h', 'kern/things.h', 'kern/ground.cpp', 'kern/game.cpp', 'src/roadsK.js', 'src/roadJobs.js', 'src/roadWork.js', 'src/pool.js', 'src/roads.js', 'src/landK.js', 'src/thingsK.js', ...LAYERS.map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/roads/*.js', ...LAYERS.map((f) => `tools/test/ref/airlayers/${f}.js`), 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/roadtilesk.js'], headless: true };
+export const nodeSuite = { files: ['kern/roadTiles.h', 'kern/roads.h', 'kern/land.h', 'kern/things.h', 'kern/ground.cpp', 'kern/game.cpp', 'src/roadsK.js', 'src/roadJobs.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/queue.h', 'src/pool.js', 'src/roads.js', 'src/landK.js', 'src/thingsK.js', ...LAYERS.map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/roads/*.js', ...LAYERS.map((f) => `tools/test/ref/airlayers/${f}.js`), 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/roadtilesk.js'], headless: true };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'];
 export const cases = () => [...PLACES.flatMap((loc) => ['low', 'high'].map((q) => ['tiles', loc, q])), ['tiles', 'islands', 'low', true], ['lanes', 'islands', 'low'], ['lanes', 'nyc', 'low'], ['dropped', 'nyc', 'low']].map(([what, loc, q, bare]) => ({ id: `${what} ${loc} ${q}${bare ? ', no baked layout' : ''}`, what, loc, q, bare, world: loc, cost: loc === 'nyc' ? 30 : 8 }));
 
@@ -100,9 +100,11 @@ const CASES = {
 
   async lanes({ w, ok, add }) {
     const net = w.net, mail = [], made = []; let deaf = false; /* (deaf: it hasn't the ground, and says nothing of it) */
-    class Fake { constructor() { this.h = new Map(); made.push(this); } postMessage(m, tr = []) { if (m.k === 'ground') { this.G = m; return; } for (const b of tr) if (!(b instanceof ArrayBuffer)) throw new Error('not to be sent'); mail.push([this, structuredClone(m, { transfer: tr })]); } terminate() {}
-      take(m) { let h = this.h.get(m.g); if (!h) { this.h.set(m.g, (h = roadWorker())); if (this.G && !deaf) h({ type: 'ground', data: this.G.data, chunks: this.G.chunks }); } const r = h(m); if (r) { r[0].k = m.k; r[0].g = m.g; seen.push([m.type, r[0].ask ? 'ask' : r[0].err ? 'err' : 'done', r[0].B?.byteLength]); this.onmessage({ data: r[0] }); } } }
-    const seen = [], post = () => { for (const [W, m] of mail.splice(0)) W.take(m); }, P = () => streamPool().ws, held = () => P().filter((W) => W.held).length, Was = globalThis.Worker;
+    class Fake { constructor() { this.G = []; this.run = new Runner(); made.push(this); } postMessage(m, tr = []) { if (m.kind === GROUND) { this.G.push(m); if (!deaf) say(this.run.run(GROUND, m.b, m.ext)); return; } for (const b of tr) if (!(b instanceof ArrayBuffer)) throw new Error('not to be sent'); mail.push([this, structuredClone(m, { transfer: tr })]); } terminate() {}
+      take(m) { const r = this.run.run(m.kind, m.b, m.ext); seen.push([m.kind === NET ? 'net' : 'tile', ['done', 'ask', 'cant', 'err'][r.end], r.bufs[0]?.byteLength]); this.onmessage({ data: answered(m, r) }); }
+      afresh() { this.run = new Runner(); this.G.length = 0; } }
+    const say = (r) => { if (r.end) throw new Error('the ground: ' + r.why); }, answered = (m, r) => ({ n: m.n, r: { ...r, ms: 0 }, kd: m.kd, tq: 0, ts: 0, te: 0, wb: 0, wbk: {}, wbn: {}, wn: 0 }); /* (as streamWorker.js answers) */
+    const seen = [], post = () => { for (const [W, m] of mail.splice(0)) W.take(m); }, P = () => streamPool().ws, isHeld = (W) => { const Q = streamPool(); return Q.E.jqHeld(Q.q, W.i) !== 0; }, held = () => P().filter(isHeld).length, Was = globalThis.Worker;
     const T0 = roadPlace(w, net).userData, full = [...T0.tiles].sort((a, b) => b.roads.length - a.roads.length)[w.net.roads.length > 9000 ? 60 : 0], cam = { x: full.x, y: 500, z: full.z };
     // the tiles as made in place
     const blocks = (U) => { const L = U.fresh(RIBBONS | STRUCTURES), r = L.filter((q) => q.at).map((q) => [q.tile, outOf(U.E, Uint8Array, q.at, q.bytes)]); U.took(RIBBONS | STRUCTURES); return r; }; STEP.on = true; const want = new Map(); for (let i = 0; i < 3; i++) { T0.update(cam, 1, 0); for (const [t, b] of blocks(T0)) want.set(t, b); } STEP.on = false; const T0at = T0.tiles.map((t) => ({ x: t.x, z: t.z })); T0.dispose();
@@ -110,7 +112,7 @@ const CASES = {
     try {
       globalThis.Worker = Fake; ok('a pool of them', P().length > 1 && made.length === P().length, `${P().length}`);
       for (const how of ['the ground there', 'every height asked for']) {
-        deaf = how !== 'the ground there'; for (const W of P()) W.groundOf = null; for (const W of made) W.h.clear(); seen.length = 0; const U = roadPlace(w, net).userData, got = new Map(); let most = 0, waits = 0, n = 0; U.update(cam, 1e9, 0); const one = mail.length; const sent = mail.reduce((s, [, m]) => s + (m.B?.byteLength || 0), 0);
+        deaf = how !== 'the ground there'; for (const W of P()) W.groundOf = null; for (const W of made) W.afresh(); seen.length = 0; const U = roadPlace(w, net).userData, got = new Map(); let most = 0, waits = 0, n = 0; U.update(cam, 1e9, 0); const one = mail.length; const sent = mail.reduce((s, [, m]) => s + m.b.byteLength, 0);
         for (; n < 400 && got.size < want.size; n++) { most = Math.max(most, held()); post(); U.update(cam, 1e9, 0); waits++; apart(U, got); } const bad = [...want].find(([t, b]) => !got.has(t) || !sameB(got.get(t), b));
         add(`${how}: the same blocks as made in place`, bad ? `tile ${bad[0]}: ${got.get(bad[0])?.length ?? 'none'} bytes, not ${bad[1].length}` : want.size < 2 ? 'too few to tell' : seen.some((s) => s[1] === 'err') ? 'a job failed' : '', `${want.size} tiles of ${[...want.values()].map((b) => b.length)} bytes, ${waits} turns, the network's job ${sent} bytes, ${seen.filter((s) => s[1] === 'ask').length} times asked`);
         ok(`${how}: one job at a time, one block a message`, one === 1 && most === 1, `${one} sent at first, ${most} lanes held at most`); if (deaf) ok('and it did ask', seen.some((s) => s[1] === 'ask')); else ok('and it read them', !seen.some((s) => s[1] === 'ask' && s[0] === 'net'));
@@ -123,8 +125,8 @@ const CASES = {
       }
       { // a worker that fails: the roads go on, on the page
         const warn = console.warn; let said = 0; console.warn = () => { said++; }; try {
-          const U = roadPlace(w, net).userData; U.update(cam, 1e9, 0); mail.splice(0); const W = P().find((q) => q.held), h0 = held(); W.w.onerror({ message: 'gone' }); ok('a worker gone: its lane given back', h0 === 1 && !held() && said); U.update(cam, -1, 0); for (let i = 0; i < 20 && !U.tiles[full.i].built; i++) U.update(cam, -1, 0); ok('and the tile made on the page', U.tiles[full.i].built && !mail.length); U.dispose();
-          const V = roadPlace(w, net).userData; V.update(cam, 1e9, 0); const [[Q, m]] = mail.splice(0); Q.onmessage({ data: { id: m.id, g: m.g, k: m.k, err: 'made up' } }); V.update(cam, -1, 0); ok('a job that failed there: made here, the lane given back', said > 1 && V.tiles.some((t) => t.built || V.known) && held() <= 1, `${held()} held`); V.dispose(); ok('and none held at the end', !held());
+          const U = roadPlace(w, net).userData; U.update(cam, 1e9, 0); mail.splice(0); const W = P().find(isHeld), h0 = held(); W.w.onerror({ message: 'gone' }); ok('a worker gone: its lane given back', h0 === 1 && !held() && said); U.update(cam, -1, 0); for (let i = 0; i < 20 && !U.tiles[full.i].built; i++) U.update(cam, -1, 0); ok('and the tile made on the page', U.tiles[full.i].built && !mail.length); U.dispose();
+          const V = roadPlace(w, net).userData; V.update(cam, 1e9, 0); const [[Q, m]] = mail.splice(0); Q.onmessage({ data: answered(m, { end: BAD, bufs: [], why: 'made up' }) }); V.update(cam, -1, 0); ok('a job that failed there: made here, the lane given back', said > 1 && V.tiles.some((t) => t.built || V.known) && held() <= 1, `${held()} held`); V.dispose(); ok('and none held at the end', !held());
         } finally { console.warn = warn; } }
     } finally { STEP.on = false; if (Was) globalThis.Worker = Was; else delete globalThis.Worker; streamPool(); mail.length = 0; }
   },
