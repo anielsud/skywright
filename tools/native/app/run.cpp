@@ -88,8 +88,11 @@ const double* runPicture(const double* P, double reach) { if (!R.F) return nullp
 Figure* runFigure() { return R.fig; }
 Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 void runDice(uint32_t seed) { R.gDice = seed; }
-std::string runSays() {
+std::string runMore() {
+    char b[300]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; snprintf(b, sizeof b, "\"wrecked\":%g,\"parts\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"figure\":", q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir")); return b + figSays(R.fig);
+}
+std::string runSays(bool all) {
     char b[800]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; const double none[3] = {}, *e = R.out.eye ? R.out.eye : none;
-    snprintf(b, sizeof b, "{\"state\":%d,\"tier\":%d,\"why\":%g,\"warm\":%g,\"over\":%g,\"place\":\"%s\",\"making\":%d,\"made\":%.0f,\"flights\":%u,\"steps\":%u,\"t\":%.2f,\"at\":[%.1f,%.1f,%.1f],\"speed\":%.1f,\"ground\":%g,\"throttle\":%.2f,\"dead\":%g,\"wrecked\":%g,\"parts\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"mass\":%.0f,\"eye\":[%.1f,%.1f,%.1f],\"failed\":\"%s\",\"figure\":",
-        R.S ? int(R.n("state")) : -1, R.S ? int(R.n("tier")) : -1, R.S ? R.n("why") : 0, R.S ? R.n("warm") : 0, R.S ? R.n("over") : 0, R.place.c_str(), R.building, R.ms, R.flights, R.steps, R.out.t, q("xx"), q("xy"), q("xz"), q("airspeed"), q("onGround"), q("throttle"), q("dead"), q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir"), q("mass"), e[0], e[1], e[2], R.why.c_str()); return b + figSays(R.fig) + "}";
+    snprintf(b, sizeof b, "{\"state\":%d,\"tier\":%d,\"why\":%g,\"warm\":%g,\"over\":%g,\"place\":\"%s\",\"making\":%d,\"made\":%.0f,\"flights\":%u,\"steps\":%u,\"t\":%.2f,\"at\":[%.1f,%.1f,%.1f],\"speed\":%.1f,\"ground\":%g,\"throttle\":%.2f,\"dead\":%g,\"mass\":%.0f,\"eye\":[%.1f,%.1f,%.1f],\"failed\":\"%s\"",
+        R.S ? int(R.n("state")) : -1, R.S ? int(R.n("tier")) : -1, R.S ? R.n("why") : 0, R.S ? R.n("warm") : 0, R.S ? R.n("over") : 0, R.place.c_str(), R.building, R.ms, R.flights, R.steps, R.out.t, q("xx"), q("xy"), q("xz"), q("airspeed"), q("onGround"), q("throttle"), q("dead"), q("mass"), e[0], e[1], e[2], R.why.c_str()); return b + (all ? "," + runMore() : std::string()) + "}";
 }

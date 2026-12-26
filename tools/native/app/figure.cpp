@@ -182,8 +182,8 @@ Figure* figMake(Flying* F, const double* p, int n, int stock, const Weather* W, 
     std::string names; for (auto& s : f->seats) { names += s.name; names += '\0'; } names += '\0'; hookFlown(f->V); game_xareset(); game_ogWears(F, f->S, f->nav, f->aboard, f->screens, f->looks, f->berths, names.data(), int(names.size())); f->ms = p_clock() - t0; return f;
 }
 void figEnd(Figure* f, Flying* F) {
-    if (!f) return; game_worldIn(nullptr); if (F) game_ogWears(F, nullptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr, 0); hookFlown(nullptr); if (f->folks) { if (f->shown) { folk_penDrop(f->folks); Figure::send(folk_penTape(f->folks)); } folk_fkHide(f->folks); }
-    if (f->show) { if (f->shown) { works_penDrop(f->show); Figure::send(works_penTape(f->show)); } works_showFree(f->show); } if (f->album) { if (f->shown) { works_penDrop(f->album); Figure::send(works_penTape(f->album)); } works_albumFree(f->album); }
+    if (!f) return; game_worldIn(nullptr); if (F) game_ogWears(F, nullptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr, 0); hookFlown(nullptr); if (f->folks) folk_fkHide(f->folks);
+    if (f->show) works_showFree(f->show); if (f->album) works_albumFree(f->album);
     if (f->aboard) game_abEnd(f->aboard); if (f->screens) game_dsEnd(f->screens); if (f->S) game_vsEnd(f->S); for (auto& g : f->glass) game_panesEnd(g.p); for (auto& h : f->huds) game_xhfree(h.says); if (f->nav) game_xhfree(f->nav); if (f->berths) game_xhfree(f->berths); for (auto& c : f->crew) folk_fkFree(c.f); if (f->V) works_vehicleEnd(f->V); delete f;
 }
 
@@ -198,7 +198,9 @@ void figShow(Figure* f, Stage* S, int tier) {
     works_penIs(f->show, ORDER, 1, game_stageCasts(S, root)); for (const char* n : WHOLE) if (tier >= 2 || strcmp(n, "vehicle_low_fin")) { const auto q = ask(root, n); works_penMat(f->show, q.first, q.second); }
     folk_xareset(); f->folks = folk_fkShow(); folk_penIs(f->folks, ORDER, 1, game_stageCasts(S, crew)); for (const char* n : COATS) { const auto q = ask(crew, n); folk_penMat(f->folks, q.first, q.second); } f->shown = true;
 }
-void figHide(Figure* f, Stage* S) { for (int k : f->asked) { game_stageLet(S, k); if (figHost.serve) figHost.serve(); } f->asked.clear(); }
+void figHide(Figure* f, Stage* S) {
+    if (!f || !f->shown) return; f->shown = false; folk_penDrop(f->folks); Figure::send(folk_penTape(f->folks)); works_penDrop(f->show); Figure::send(works_penTape(f->show)); works_penDrop(f->album); Figure::send(works_penTape(f->album)); /* (what wears a material, before it) */
+    for (int k : f->asked) { game_stageLet(S, k); if (figHost.serve) figHost.serve(); } f->asked.clear(); }
 const double* figRoot(const Figure* f) { return f->seen().root; }
 const void* figNav(const Figure* f) { return f->nLamps ? f->nav : nullptr; }
 int figGlasses(const Figure* f) { return int(f->huds.size()); }

@@ -16,6 +16,6 @@ const double* runPicture(const double* P, double reach);        // how the pictu
 struct Figure; Figure* runFigure();                               // what is seen of the vehicle (figure.h; 0: no flight)
 Fx* runFx();                                                    // the flight's smoke, dust and flashes (0: no flight)
 void runDice(uint32_t seed);                                     // the weather's and the crowd's dice from here (else the clock's): a test's flight is the same each time
-std::string runSays();
+std::string runSays(bool all = true); std::string runMore();      // how it stands; more: the vehicle, by itself (the app's state has no room for it: a line of the log)
 extern void (*runDraws)(const Ran&, bool making);               // a World made (its layers can be), or about to go (they must)
 extern void (*runUndraws)(Figure*);                            // the vehicle about to go: its materials given back

@@ -34,6 +34,9 @@ void StageHost::read(const char* file, std::function<void(int, int, const uint8_
         auto p = std::make_shared<Picture>(); AAsset* a = AAssetManager_open(files, name.c_str(), AASSET_MODE_BUFFER); AImageDecoder* D = nullptr; if (a && AImageDecoder_createFromAAsset(a, &D) == ANDROID_IMAGE_DECODER_SUCCESS) decode(D, *p); if (a) AAsset_close(a); post([=, this] { out--; done_(p->w, p->h, p->px.empty() ? nullptr : p->px.data()); });
     });
 }
+bool StageHost::now(AAssetManager* files, const char* file, int& w, int& h, std::vector<uint8_t>& px) {
+    Picture p; AAsset* a = AAssetManager_open(files, file, AASSET_MODE_BUFFER); AImageDecoder* D = nullptr; if (a && AImageDecoder_createFromAAsset(a, &D) == ANDROID_IMAGE_DECODER_SUCCESS) decode(D, p); if (a) AAsset_close(a); w = p.w; h = p.h; px.swap(p.px); return !px.empty();
+}
 bool StageHost::material(int f, const char* name) {
     AAsset* a = AAssetManager_open(files, name, AASSET_MODE_STREAMING); if (!a) return false; const int n = int(AAsset_getLength(a)); uint8_t* to = game_stageRoom(S, f, n, 0); int k = 0; while (to && k < n) { const int got = AAsset_read(a, to + k, size_t(n - k)); if (got <= 0) break; k += got; } AAsset_close(a);
     if (!to) return true; /* (nobody wants it now) */ if (k < n) return false; game_stageCame(S, f); materials++; return true;

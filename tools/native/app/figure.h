@@ -21,7 +21,7 @@ void figEnd(Figure* f, Flying* F);                                     // before
 // drawn. stage: whose materials it takes; facts: what of it can be seen, for the Stage's warming (stage.h view)
 void figFacts(const Figure* f, Stage* S, int tier, signed char* facts);
 void figShow(Figure* f, Stage* S, int tier);
-void figHide(Figure* f, Stage* S);                                    // its materials given back; before figEnd
+void figHide(Figure* f, Stage* S);                                    // all of it out of the picture, its materials given back; before figEnd
 void figDraw(Figure* f, const FigView& v, const Weather* W);
 const double* figRoot(const Figure* f);                                // where it is, 16
 const void* figNav(const Figure* f);                                   // its lamps (kern/nightlamps.h Nav), 0: it has none
