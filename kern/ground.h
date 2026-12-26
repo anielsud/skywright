@@ -148,10 +148,10 @@ static double sampleToday(const Ground& G, double x, double z) {
   return sampleCoarse(G, x, z);
 }
 static Chunk* gLast; static double gI = 1e300, gJ = 1e300;
-#ifdef IN_GAME
-static inline Chunk* jobChunk(double, double) { return 0; }
-#else
+#ifdef IN_JOBS
 static Chunk* jobChunk(double i, double j); // (jobGround.h: the chunks a stream worker has been told of)
+#else
+static inline Chunk* jobChunk(double, double) { return 0; }
 #endif
 static double sampleGrid(const Ground& G, double x, double z) {
   if (MAP.on) { double h; int k; if (squares::land(x, z, h, k)) return h; if (squares::here(x, z)) return sampleToday(G, x, z); }

@@ -2,6 +2,9 @@
 // (jobs.cpp): here, so that they read the one copy of the ground a thread has.
 // in: build.cpp (the stream workers') and game.cpp (the page's)
 #include "mem.h"
+#ifndef IN_GAME
+#define IN_JOBS
+#endif
 #include "ground.h"
 #include "squaresAsk.h"
 #include "weld.h"
