@@ -16,7 +16,7 @@ static void out(int s, const void* p, int n) { RO[s * 2] = (iptr)p; RO[s * 2 + 1
 
 // ---- heights: 0 the ground's (sampleGrid), 1 the baked grid's own (meshH), 2 whether two roads' footprints overlap there
 struct AskP { double x, z, t, h; bool in; };
-static Vec<AskP> asks; static Vec<double> askNew, needCh; static i32* askT; static u32 askM; static IMap absentC; static bool hasG; static i64 abK; static bool abIs;
+static Vec<AskP> asks; static Vec<double> askNew; static i32* askT; static u32 askM; static bool hasG;
 static const Ground* RG;
 static inline i64 ckey(double i, double j) { return (i64)(i + 32768) * 65536 + (i64)(j + 32768); }
 static u32 askH(double x, double z, double t) { u64 a, b; __builtin_memcpy(&a, &x, 8); __builtin_memcpy(&b, &z, 8); u64 h = (a ^ (b * 0x9E3779B97F4A7C15ull) ^ (u64)(t + 1)) * 0xff51afd7ed558ccdull; return (u32)(h >> 32); }
@@ -24,23 +24,26 @@ static void askTable(u32 m) { askM = m; askT = anew<i32>(m); memset(askT, 0xff, 
 static __attribute__((noinline)) double ask(double x, double z, double t) {
   u32 i = askH(x, z, t) & (askM - 1); while (askT[i] >= 0) { const AskP& a = asks[askT[i]]; if (a.x == x && a.z == z && a.t == t) return a.h; i = (i + 1) & (askM - 1); }
   asks.push({x, z, t, 0, false}); askNew.push(x); askNew.push(z); askNew.push(t); askT[i] = asks.n - 1; if ((u32)asks.n * 2 > askM) askTable(askM * 2); return 0; }
-// kp: x, z, what of the points answered so far, kh their answers; ab: the layout's active chunks not in this module (their keys)
-static void heightsIn(const Ground& G, bool g, int kp, int kh, int ab_) {
-  RG = &G; hasG = g; asks = {}; askNew = {}; needCh = {}; const double *P = arr<double>(kp), *H = arr<double>(kh), *A = arr<double>(ab_); const int n = AL[kh]; for (int q = 0; q < n; q++) asks.push({P[q * 3], P[q * 3 + 1], P[q * 3 + 2], H[q], true}); u32 m = 256; while (m < (u32)n * 4) m *= 2; askTable(m);
-  absentC = {}; if (AL[ab_]) { absentC.init(AL[ab_]); for (int q = 0; q < AL[ab_]; q++) absentC.set((i64)A[q], q); } abK = -1; }
+// kp: x, z, what of the points answered so far, kh their answers
+static void heightsIn(const Ground& G, bool g, int kp, int kh) {
+  RG = &G; hasG = g; asks = {}; askNew = {}; const double *P = arr<double>(kp), *H = arr<double>(kh); const int n = AL[kh]; for (int q = 0; q < n; q++) asks.push({P[q * 3], P[q * 3 + 1], P[q * 3 + 2], H[q], true}); u32 m = 256; while (m < (u32)n * 4) m *= 2; askTable(m); }
 #ifdef IN_GAME
 namespace game { static double gridAt(double x, double z); static double outside(double x, double z); }
+#endif
+#ifdef IN_GAME
+static double pastG(double, double) { return NONE_H; }
+#else
+static double pastG(double x, double z) { return JG.outside(x, z); } // (past the core, a worker's outer tiles)
 #endif
 static bool atHome; // (run in the page's own module: every height is there, the layout's chunks put in as they're stood on)
 static double gH(double x, double z) {
 #ifdef IN_GAME
   if (atHome) return game::gridAt(x, z);
 #endif
-  if (hasG) { if (absentC.n) { const i64 k = ckey(fl(x / RG->lsize), fl(z / RG->lsize)); if (k != abK) { abK = k; abIs = absentC.get(k) >= 0; if (abIs) { bool have = false; for (int q = 0; q < needCh.n; q++) have |= needCh[q] == (double)k; if (!have) needCh.push((double)k); } } if (abIs) return 0; }
-    const double y = sampleGrid(*RG, x, z); if (y == y) return y; }
+  if (hasG) { double y = sampleGrid(*RG, x, z); if (y == y) return y; y = pastG(x, z); if (y == y) return y; }
   return ask(x, z, 0); }
 static double mH(double x, double z) {
-  if (hasG) { const double y = meshH(*RG, x, z); if (y == y) return y; }
+  if (hasG) { double y = meshH(*RG, x, z); if (y == y) return y; y = pastG(x, z); if (y == y) return y; }
 #ifdef IN_GAME
   if (atHome) return game::outside(x, z);
 #endif
@@ -297,14 +300,14 @@ static void outSoup(int s, Soup& S, double size, double far = 0) { const int n =
   const Weld w = weld((const float*)K, n, 6); float *p = pick(V, w, 6, 0, 3), *m = pick(V, w, 6, 3, 3); Vec<Piece> L; if (size > 0) pieces(w.ix, p, 0, n, size, L); out(s, p, w.nv * 3); out(s + 1, m, w.nv * 3); out(s + 2, L.p, L.n * 11); out(s + 6, boundsOf(p, w.nv), 10); if (far > 0 && L.n) { Vec<u32> A; Vec<i32> R; coarse(w.ix, L, p, m, w.nv, far, A, R); if (A.n * 3 < n * 2) { out(s + 3, A.p, A.n); out(s + 4, R.p, R.n); } } outIndex(s + 5, w.ix, n, w.nv); }
 
 // the arrays (roadTiles.h tileArrays): 0 numbers { flags, tier, skirts' width, chunk's size, posts' step, pieces' size, the decks' squares }, 1-6
-// the roads, 7-9 the junction boxes near them, 10-12 those to mesh, 13-14 plazas, 15 the baked chunks, 16-18 heights
+// the roads, 7-9 the junction boxes near them, 10-12 those to mesh, 13-14 plazas, 15 the baked chunks, 16-17 heights
 static void tileJob(const Ground& G, bool g) {
-  tN = (double*)arr<double>(0); tFlags = (int)tN[0]; tTier = (int)tN[1]; heightsIn(G, g, 16, 17, 18); if (g) tFlags = G.rs ? tFlags | T_rs : tFlags & ~T_rs; for (int q = 0; q < NMAT; q++) { MT[q] = Mat(); MT[q].order = -1; } matSeq = 0; RD = {}; MB = {};
+  tN = (double*)arr<double>(0); tFlags = (int)tN[0]; tTier = (int)tN[1]; heightsIn(G, g, 16, 17); if (g) tFlags = G.rs ? tFlags | T_rs : tFlags & ~T_rs; for (int q = 0; q < NMAT; q++) { MT[q] = Mat(); MT[q].order = -1; } matSeq = 0; RD = {}; MB = {};
   BSZ = tN[3]; BKS = {}; { const i32* K = arr<i32>(15); const int n = AL[15] / 2; if (n) { BKS.init(n); for (int q = 0; q < n; q++) BKS.set(ckey(K[q * 2], K[q * 2 + 1]), q); } }
   { const i32* I = arr<i32>(1); const double *D = arr<double>(2), *S = arr<double>(6); const V3* P = arr<V3>(3); const u8* F = arr<u8>(4); const Jn* J = arr<Jn>(5); for (int q = 0; q < AL[1]; q += 6, I += 6, D += 5) { Road r = {I[0], I[1], I[2], I[3], I[4], I[5], D[0], D[1], D[2], D[3], D[4], P, F, J, S, 0}; P += r.n; F += r.n; J += r.nj; S += r.nsk * 4; RD.push(r); } }
   { const i32 *I = arr<i32>(7), *K = arr<i32>(9); const double* D = arr<double>(8); for (int q = 0; q < AL[7]; q += 2, I += 2) { MB.push({D, D + 4, K, I[0], I[1]}); D += 4 + I[0] * 2; K += I[1]; } }
   for (int q = 0; q < RD.n; q++) if (RD[q].fl & R_mesh) roadMesh(RD[q]); plazas(); junctions(); structLists(); Soup B, T, L; B.p = T.p = L.p = {}; for (int q = 0; q < RD.n; q++) if (RD[q].fl & R_struct) { bridge(q, B); tube(q, T, L); }
-  if (askNew.n || needCh.n) return; lay(MT[M_tarmac], MT[M_box]); lay(MT[M_walk], MT[M_pave]); MT[M_walk].split = 0; if (MT[M_kerb].idx.n) { MT[M_walk].split = MT[M_walk].idx.n; lay(MT[M_walk], MT[M_kerb]); }
+  if (askNew.n) return; lay(MT[M_tarmac], MT[M_box]); lay(MT[M_walk], MT[M_pave]); MT[M_walk].split = 0; if (MT[M_kerb].idx.n) { MT[M_walk].split = MT[M_walk].idx.n; lay(MT[M_walk], MT[M_kerb]); }
   for (int q = 0; q <= M_skirt; q++) if (q != M_kerb) outMat(8 + q * 8, MT[q]); outSoup(64, B, tN[5], tTier < 2 ? 3 : 0); outSoup(72, T, tN[5]); outSoup(80, L, tN[5]); }
 
 // ---- the network, once a place: every road's junctions (roads.js junctionsGen), and by tile the roads its bridges and tubes ask about
@@ -338,7 +341,7 @@ static void netJob() {
 // ---- a 2 km square's railways (realBuildings.js buildRails): the ballast, the same coarse for far away, the steel rails
 // 0 { the square's x, z, size }, 1 lines { points, on a bridge }, 2 their points
 static void railJob(const Ground& G, bool g) {
-  heightsIn(G, g, 16, 17, 18); for (int q = 0; q < 3; q++) MT[q] = Mat(); const double *C = arr<double>(0), CELL = C[2], *X = arr<double>(2); const i32* I = arr<i32>(1); struct P2 { double x, z; }; Vec<P2> P, O; Vec<double> Y;
+  heightsIn(G, g, 16, 17); for (int q = 0; q < 3; q++) MT[q] = Mat(); const double *C = arr<double>(0), CELL = C[2], *X = arr<double>(2); const i32* I = arr<i32>(1); struct P2 { double x, z; }; Vec<P2> P, O; Vec<double> Y;
   for (int l = 0; l < AL[1]; l += 2) { const int nr = I[l]; const bool br = I[l + 1]; const double* R = X; X += nr * 2; P.n = 0; P.push({R[0], R[1]}); for (int i = 1; i < nr; i++) { const double *a = R + i * 2 - 2, *b = a + 2; const int n = (int)__builtin_ceil(hyp2(b[0] - a[0], b[1] - a[1]) / 6); for (int k = 1; k <= n; k++) P.push({a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n}); }
     const int n = P.n; if (n < 2) continue; Y.n = 0; Y.add(n); u8* have = azero<u8>(n); double ya = 0, yb = 0; bool ends = false; auto ys = [&](int i) { if (br) { if (!ends) { ends = true; ya = gH(P[0].x, P[0].z); yb = gH(P[n - 1].x, P[n - 1].z); } return ya + (yb - ya) * ((double)i / (n - 1)) + 1; } if (!have[i]) { have[i] = 1; Y[i] = gH(P[i].x, P[i].z); } return Y[i]; };
     for (int rail = -1; rail < 2; rail++) { const Vec<P2>* Q = &P; if (rail >= 0) { const double s = rail ? 0.55 : -0.55; O.n = 0; for (int i = 0; i < n; i++) { const P2 &a = P[i > 0 ? i - 1 : 0], &b = P[i < n - 1 ? i + 1 : n - 1]; const double dx = b.x - a.x, dz = b.z - a.z; double L = hyp2(dx, dz); if (L == 0) L = 1; O.push({P[i].x - dz / L * s, P[i].z + dx / L * s}); } Q = &O; }
@@ -347,14 +350,14 @@ static void railJob(const Ground& G, bool g) {
         if (k0 == C[0] && m0 == C[1]) for (int c = 0; c < (rail < 0 ? 2 : 1); c++) { Mat& M = MT[rail < 0 ? c : 2]; const int step = c ? 5 : 1, o = M.pos.n / 3; int m = 0; for (int i = i0;; i = i < i1 && i + step > i1 ? i1 : i + step) { const P2 &a = p[i - step > 0 ? i - step : 0], &b = p[i + step < n - 1 ? i + step : n - 1]; const double dx = b.x - a.x, dz = b.z - a.z; double L = hyp2(dx, dz); if (L == 0) L = 1; const double nx = -dz / L * width / 2, nz = dx / L * width / 2, y = ys(i) + up;
               float* v = M.pos.add(6); v[0] = (float)(p[i].x - nx); v[1] = (float)y; v[2] = (float)(p[i].z - nz); v[3] = (float)(p[i].x + nx); v[4] = (float)y; v[5] = (float)(p[i].z + nz); if (m++) { const u32 k = o + (m - 2) * 2; u32* x = M.idx.add(6); x[0] = k; x[1] = k + 1; x[2] = k + 2; x[3] = k + 1; x[4] = k + 3; x[5] = k + 2; } if (i == i1) break; } }
         i0 = i1; } } }
-  if (askNew.n || needCh.n) return; for (int q = 0; q < 3; q++) { Mat& M = MT[q]; if (!M.idx.n) continue; normalsFrom(M, 0, 0); M.order = q; M.split = 0; outMat(8 + q * 8, M); } }
+  if (askNew.n) return; for (int q = 0; q < 3; q++) { Mat& M = MT[q]; if (!M.idx.n) continue; normalsFrom(M, 0, 0); M.order = q; M.split = 0; outMat(8 + q * 8, M); } }
 
 // ---- a job, or its answer, as one block of bytes: what goes between the page and a worker, and what the drawing reads a tile from
 // (roadTiles.h). First a pair for each array { where in the block, how many }, then the arrays, each at a multiple of 16
-struct Piece1 { i32 at, bytes, to; }; // (one to copy: from where, to where in the block)
+struct Piece1 { uptr at; i32 bytes, to; }; // (one to copy: from where, to where in the block)
 static struct { i32 bytes, n; Piece1 a[132]; i32 head[256]; } PK;
-static void packOpen(int pairs) { PK.n = 1; PK.bytes = pairs * 8; PK.a[0] = {(i32)(uptr)PK.head, PK.bytes, 0}; memset(PK.head, 0, sizeof PK.head); }
-static void packAdd(int s, const void* p, int n, int size) { if (!n) return; const i32 to = (PK.bytes + 15) & ~15; PK.head[s * 2] = to; PK.head[s * 2 + 1] = n; PK.a[PK.n++] = {(i32)(uptr)p, n * size, to}; PK.bytes = to + n * size; }
+static void packOpen(int pairs) { PK.n = 1; PK.bytes = pairs * 8; PK.a[0] = {(uptr)PK.head, PK.bytes, 0}; memset(PK.head, 0, sizeof PK.head); }
+static void packAdd(int s, const void* p, int n, int size) { if (!n) return; const i32 to = (PK.bytes + 15) & ~15; PK.head[s * 2] = to; PK.head[s * 2 + 1] = n; PK.a[PK.n++] = {(uptr)p, n * size, to}; PK.bytes = to + n * size; }
 // a job's (P, N: its arrays: netJob, tileJob)
 static void packJob(int kind, const iptr* P, const i32* N) { static const u8 Z[2][16] = {{8, 4, 8, 1, 8, 1, 4, 4, 4, 4, 4, 8, 4, 4, 0, 0}, {8, 4, 8, 8, 1, 8, 8, 4, 8, 4, 4, 8, 4, 4, 8, 4}}; packOpen(16); for (int q = 0; q < 16; q++) packAdd(q, (const void*)P[q], N[q], Z[kind][q]); }
 // its answer's (RO)
@@ -362,6 +365,6 @@ static void packAnswer(int kind) {
   packOpen(128); auto add = [](int s, int size) { packAdd(s, (const void*)RO[s * 2], (int)RO[s * 2 + 1], size); }; if (kind == 0) { add(1, 4); add(2, 8); add(3, 4); add(4, 4); return; }
   for (int s = 8; s <= 80; s += 8) { const bool soup = s >= 64; for (int k = 0; k < 8; k++) add(s + k, k == 5 ? (RO[s * 2 + 1] / 3 > 65535 ? 4 : 2) : k == 6 || (soup && k == 2) ? 8 : 4); }
 }
-static void packTo(u8* B) { for (int k = 0; k < PK.n; k++) memcpy(B + PK.a[k].to, (const void*)(uptr)(u32)PK.a[k].at, PK.a[k].bytes); }
+static void packTo(u8* B) { for (int k = 0; k < PK.n; k++) memcpy(B + PK.a[k].to, (const void*)PK.a[k].at, PK.a[k].bytes); }
 template <class T> static const T* inBlock(const u8* B, int s) { const i32* h = (const i32*)B + s * 2; return h[1] ? (const T*)(B + h[0]) : 0; }
 static inline int countIn(const u8* B, int s) { return ((const i32*)B)[s * 2 + 1]; }

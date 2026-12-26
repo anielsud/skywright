@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-export const nodeSuite = { files: ['kern/squares.h', 'kern/meshopt.h', 'kern/ground.cpp', 'src/squareWork.js', 'src/squares.js', 'kern/squareStream.h', 'src/gunzip.js'], headless: true };
+export const nodeSuite = { files: ['kern/squares.h', 'kern/meshopt.h', 'kern/ground.cpp', 'src/jobsK.js', 'src/squares.js', 'kern/squareStream.h', 'src/gunzip.js'], headless: true };
 const DIR = fileURLToPath(new URL('../../assets/real/nyc/squares/', import.meta.url));
 export const linked = () => existsSync(DIR + 'n');
 export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'index' }, ...(linked() ? [{ id: 'baked, near', lv: 'n', cost: 20 }, { id: 'baked, far', lv: 'f', cost: 8 }] : [])]; }
@@ -49,7 +49,7 @@ const ray = (E, v, built = 0) => { E.areset(); const p = E.aalloc(56) >>> 0, o =
 const inside = (E, v, deep) => { E.areset(); const p = E.aalloc(24) >>> 0, o = E.aalloc(40) >>> 0; new Float64Array(E.memory.buffer, p, 3).set(v); return E.squareInside(p, deep, o) ? [...new Float64Array(E.memory.buffer, o, 5)] : null; };
 
 export async function runCase(c) {
-  const { openSquare } = await import('../../src/squareWork.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) });
+  const { openSquare } = await import('../../src/jobsK.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) });
   if (c.id === 'opened and asked') {
     const { A, B, hump, kerb, line } = town(), z = pack([mesh(A), kerb, line, mesh(B)]), b = openSquare(z, -3, 7, 0, 0), h = new Int32Array(b.buffer, 0, 30), E = await K(), ox = -1200, oz = 2800, close = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
     index(E, [[-3, 7], [-1, 7]]); ok('put where the index has it', hold(E, b));

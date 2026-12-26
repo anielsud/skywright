@@ -5,6 +5,7 @@
 #include "citySetback.h"
 enum { NUM, STR, TRUE_, FALSE_, NULL_, UNDEF, ARR, NUMS, PAIRS, OBJ, OBJN, CID, TA };
 enum { t_i8, t_u8, t_i16, t_u16, t_i32, t_u32, t_f32, t_f64 };
+static int* taAt; static int taN, taC; // (where in the answer its arrays are told of: jobs.cpp puts where they went there)
 struct Out : Vec<double> {
   Out(Arena& a) : Vec<double>(a) {}
   void num(double v) { double* q = more(2); q[0] = NUM; q[1] = v; }
@@ -15,7 +16,7 @@ struct Out : Vec<double> {
   void nums(const double* v, u32 c) { head(NUMS, c); put(v, c); }
   void objn(int k, const double* v, u32 c) { head(OBJN, k); put(v, c); }
   void ring(Ring R) { if (!R.n) { head(NUMS, 0); return; } head(PAIRS, R.n); put((const double*)R.p, R.n * 2); }
-  void ta(int t, const void* p, u32 c) { double* q = more(4); q[0] = TA; q[1] = t; q[2] = (uptr)p; q[3] = c; }
+  void ta(int t, const void* p, u32 c) { double* q = more(4); if (taN == taC) { const int c = taC ? taC * 2 : 256; int* t = (int*)sys(c * 4); if (taN) cp_(t, taAt, taN * 4); hfree(taAt); taAt = t; taC = c; } taAt[taN++] = (int)(q - this->p); q[0] = TA; q[1] = t; q[2] = (uptr)p; q[3] = c; }
   void ta(const i8* p, u32 c) { ta(t_i8, p, c); } void ta(const u8* p, u32 c) { ta(t_u8, p, c); } void ta(const i16* p, u32 c) { ta(t_i16, p, c); } void ta(const u16* p, u32 c) { ta(t_u16, p, c); }
   void ta(const int* p, u32 c) { ta(t_i32, p, c); } void ta(const u32* p, u32 c) { ta(t_u32, p, c); } void ta(const float* p, u32 c) { ta(t_f32, p, c); } void ta(const double* p, u32 c) { ta(t_f64, p, c); }
 };

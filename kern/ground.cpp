@@ -6,8 +6,11 @@
 #include "squaresAsk.h"
 #include "weld.h"
 #include "earcut.h"
-#include "roads.h"
 static Ground G;
+#ifndef IN_GAME
+#include "jobGround.h"
+#endif
+#include "roads.h"
 EX(groundAt) Ground* groundAt() { return &G; }
 EX(groundForget) void groundForget() { G.nch = 0; gI = 1e300; gLast = 0; }
 // all of it out, for another place's (its arrays are the caller's to free: src/groundK.js)
@@ -38,8 +41,8 @@ EX(heights) void heights(const double* P, int n, double* o, int mode) {
 }
 
 // a job of the roads (0 the network, 1 a tile, 2 a square's railways): its arrays, their lengths, whether this module has the
-// ground. 0: made; 1: it needs heights or chunks (askAt) and is to be run again with them
-static int roadRun(int kind, const iptr* p, const i32* n, int g) { AP = p; AL = n; memset(RO, 0, sizeof RO); gI = 1e300; askNew = {}; needCh = {}; if (kind == 0) netJob(); else if (kind == 1) tileJob(G, g); else railJob(G, g); out(0, askNew.p, askNew.n); out(127, needCh.p, needCh.n); return askNew.n || needCh.n; }
+// ground. 0: made; else it needs heights (askNew: x, z, what each) and is to be run again with them
+static int roadRun(int kind, const iptr* p, const i32* n, int g) { AP = p; AL = n; memset(RO, 0, sizeof RO); gI = 1e300; askNew = {}; if (kind == 0) netJob(); else if (kind == 1) tileJob(G, g); else railJob(G, g); return askNew.n; }
 EX(roadJob) int roadJob(int kind, const iptr* p, const i32* n, int g) { atHome = false; return roadRun(kind, p, n, g); }
 EX(roadOut) iptr* roadOut() { return RO; }
 // the same of a job that came as a block (0, 1); kp, kh: the nk heights answered so far, ab: the nab chunks not here. Then its answer, to be copied out as one (PK)

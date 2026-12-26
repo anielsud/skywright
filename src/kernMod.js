@@ -27,3 +27,7 @@ export const tableOf = (A, E, at, n) => { if (A?.length !== n) A = new Float64Ar
 export const outOf = (E, T, p, n) => new T(E.memory.buffer, p >>> 0, n).slice();
 // where n bytes at p of one module's memory lie for another: there, where they share it (the page's, in the renderer's: lentK.js); put in its job arena where they don't (Node)
 export const across = (E, from, p, n) => (!p || !n ? 0 : E.memory === from.memory ? p : putIn(E, new Uint8Array(from.memory.buffer, p, n), E.aalloc));
+// what a module says is one block of bytes (kern/roads.h PK), copied out of it, each array once
+export function blockOut(E, at) {
+  const mem = new Uint8Array(E.memory.buffer), [bytes, n] = new Int32Array(E.memory.buffer, (at >>>= 0), 2), L = new Uint32Array(E.memory.buffer, at + 8, n * 3), o = new Uint8Array(bytes); for (let k = 0; k < n * 3; k += 3) o.set(mem.subarray(L[k], L[k] + L[k + 1]), L[k + 2]); return o.buffer;
+}

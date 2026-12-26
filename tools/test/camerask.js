@@ -25,7 +25,7 @@ export async function runCase(c, { presets }) {
     for (let i = 0; i < 240; i++) { b.update(1 / 60, ac, world); const d = b.cam.position.distanceTo(at); if (i < 5) far = Math.max(far, d); if (i > 200) late = Math.max(late, d); } add('shaken by at most two, then still', far > 0.03 && far < 0.27 && late < 1e-4 ? '' : `${far} m, then ${late} m`); ac.end(); return out;
   }
   if (c.deck) { // a car and, 6.5 m over its ground, a deck of the new roads' (kern/parts.h) 32 m wide and 60 long: driven in under it, along and out
-    const { WorldK } = await import('../../src/worldK.js'), { putIn } = await import('../../src/kernMod.js'), { openParts } = await import('../../src/squareWork.js'), { LIBRARY, NAMES, square } = await import('./parts.js'), E = WorldK.of(world).E;
+    const { WorldK } = await import('../../src/worldK.js'), { putIn } = await import('../../src/kernMod.js'), { openParts } = await import('../../src/jobsK.js'), { LIBRARY, NAMES, square } = await import('./parts.js'), E = WorldK.of(world).E;
     const ac = new Aircraft(structuredClone(presets.find((p) => p.name === 'Dune Buggy')), REALISM.pilot), run = (deck, way) => {
       const [, b] = pair(); ac.spawn(env, new THREE.Vector3(0, 0, 0), 0, {}); const y = ac.x.y, x0 = ac.x.x, z0 = ac.x.z, a = Math.floor(x0 / 400), q = Math.floor((z0 - 80) / 400);
       if (deck) { const p = putIn(E, new Uint8Array(9).fill(7)); E.squareIndex(a - 1, q - 1, 3, 3, p); E.hfree(p); const T = (s) => putIn(E, new TextEncoder().encode(s + '\0')), B = LIBRARY(); E.partLibrary(putIn(E, B), B.length, T(NAMES.map((s) => s + '\n').join('')), T('gone\n')); E.partPut(putIn(E, openParts(square(a, q, [{ p: 'deck', x: x0 - a * 400, y: y + 6.5, z: z0 - 110 - q * 400, s: [4, 1, 6] }]), a, q, NAMES.length))); }

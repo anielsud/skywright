@@ -22,7 +22,7 @@ import { groundGrid, latticeHeights } from './rules.js';
 import { latticeK } from '../fieldK.js';
 import { MESH_CODE, meshKey, gHash } from './meshPack.js';
 import { shareable, isShared, canShare } from '../ground.js';
-import { streamPool, jobStat } from '../pool.js';
+import { Lanes, streamPool, jobStat } from '../pool.js';
 import { grant, sub, spent } from '../frameBudget.js';
 import { StreamK, COARSE, FINE, LEVEL } from '../streamK.js';
 import { STEP } from '../stepClock.js';
@@ -151,13 +151,11 @@ export class Layout {
   // the meshing workers (once: early, or start)
   ensurePool() {
     // (the arrived meshes: drawn straight away until the first view is in (behind the loading screen), then a few a frame (update))
-    const P = streamPool(); if (this.workers.length || !P) return;
-    this.workers = P.ws; this.pool = P;
-    // (a reply: this layout's if its generation; a chunk that throws (err): that chunk stays today's, the worker goes on)
-    this.onLay = P.layout = (d, wk) => { if (d.gen !== this.gen || !d.mine) return; /* (an earlier layout's, still in the worker: dropped; pool.js layDone took it off the worker's list) */ const t0 = performance.now(); this.busy--;
+    const P = streamPool(); if (this.workers.length || !P) return; this.workers = P.ws;
+    // (a chunk that throws (err): that chunk stays today's, the worker goes on. A worker that failed: its chunks lost, asked again by no one: they stay today's)
+    this.lanes = new Lanes('layout', false, (d) => { const t0 = performance.now(); if (d.dead) { this.busy -= d.lost; this.pump(); return; } this.busy--;
       if (d.err) { console.warn('[layout] a chunk failed to mesh:', d.id + ':' + d.level, d.err); this.pump(); return; }
-      const st = this.stats; if (st) { st.meshed++; st.workMs += d.ms; } if (d.st) for (const f in d.st) jobStat('layout.' + d.level, 'w_' + f, d.st[f]); /* (the worker's stages: layoutWork.js) */ if (this.eager()) this.arrive(d); else { d.tr = t0; this.done.push(d); } this.pump(); this.note(t0); }; /* (d.tr: its wait to be applied, arrive) */
-    P.layoutErr = (wk) => { this.busy -= wk.lay.filter((e) => e.gen === this.gen).length; wk.lay.length = 0; this.pump(); }; // (the worker failed: its chunks lost, asked again by no one; as before, they stay today's)
+      const st = this.stats; if (st) { st.meshed++; st.workMs += d.ms; } if (d.st) for (const f in d.st) jobStat('layout.' + d.level, 'w_' + f, d.st[f]); /* (the worker's stages: layoutWork.js) */ if (this.eager()) this.arrive(d); else { d.tr = t0; this.done.push(d); } this.pump(); this.note(t0); }); /* (d.tr: its wait to be applied, arrive) */
   }
   // the natural ground at a chunk's grid points (rules.js groundNode: today's terrain base without the roads' carving)
   lattice(L) { const grid = groundGrid(this.w); return { grid, G: latticeK(this.w, grid, latticeOf(L, grid), latticeHeights) }; }
@@ -225,8 +223,8 @@ export class Layout {
       // byte (#475: every New York edge chunk checked; they were ~15% of the chunks, meshed in full at ~3x the cost))
       const B = c.baked, baked = level === 'fine' && B?.pts && gHash(G) === B.mg ? B.pts : null; if (baked) B.pts = null; if (this.stats) this.stats[baked ? 'baked' : 'meshedLive'] = (this.stats[baked ? 'baked' : 'meshedLive'] || 0) + 1;
       if (level === 'fine') jobStat('layout.fine', 'n_' + (baked ? 'baked' : this.liveWhy(c, B)), 0); // (flight_perf jobs: how many fine meshes from the bake's points, and why not)
-      if (this.workers.length) { const P = this.pool, wk = this.workers.reduce((a, b) => (P.load(b) < P.load(a) ? b : a)); wk.lay.push({ gen: this.gen, k: c.k + ':' + level }); this.busy++; const cliff = this.cliffOf(c, level); wk.w.postMessage({ k: 'layout', gen: this.gen, id: c.k, uid: c.uid, buf: c.buf.slice(0), grid, G, level, edgeH, wl, baked, cliff }, [G.buffer, ...(baked ? [baked] : []), ...(cliff ? [cliff.R.buffer] : [])]); } // (the least loaded: a worker held for a city or road job counts as busy, pool.js)
-      else if (this.mats) { const j = { gen: this.gen, id: c.k, uid: c.uid, buf: c.buf, grid, G, level, edgeH, wl, baked, cliff: this.cliffOf(c, level) }; import('./layoutWork.js').then((W) => this.arrive(W.layoutJob(j)[0])); } else this.got(c, level, meshCliff(c.L, grid, G, level, edgeH, baked, this.cliffOf(c, level)), null); // (no workers: the same functions; Node, which draws nothing: the mesh alone)
+      if (this.workers.length) { this.busy++; this.lanes.send({ gen: this.gen, id: c.k, uid: c.uid, buf: c.buf, grid, G, level, edgeH, wl, baked, cliff: this.cliffOf(c, level) }, 1); } // (to the least loaded: a worker held for a city or road job counts as busy, kern/queue.h)
+      else if (this.mats) { const j = { gen: this.gen, id: c.k, uid: c.uid, buf: c.buf, grid, G, level, edgeH, wl, baked, cliff: this.cliffOf(c, level) }; import('./layoutWork.js').then((W) => this.arrive(W.layoutJob(j))); } else this.got(c, level, meshCliff(c.L, grid, G, level, edgeH, baked, this.cliffOf(c, level)), null); // (no workers: the same functions; Node, which draws nothing: the mesh alone)
     }
   }
   // (#565) a chunk's cliff detail for this mesh (cliff.js cliffJob; null: none); c.cliff: its fine mesh has some (drawn in cliffGroup)
@@ -423,7 +421,7 @@ export class Layout {
         if (d < bd || (d === bd && best && o < bo)) { bd = d; bo = o; const ll = Math.sqrt(l) || 1; let nx = -ez / ll, nz = ex / ll; if ((x - px) * nx + (z - pz) * nz < 0) { nx = -nx; nz = -nz; } best = { px, pz, nx, nz, d, hw: r.hw, pave: r.pave }; } } }
     return best;
   }
-  dispose() { this.gone = true; this.byNum.fill(null); this.ck.free(); this.sk.free(); /* (what still comes in finds nothing of it) */ if (this.pool && this.pool.layout === this.onLay) { this.pool.layout = this.pool.layoutErr = null; } this.workers = []; /* (the pool is the session's: pool.js) */ }
+  dispose() { this.gone = true; this.byNum.fill(null); this.ck.free(); this.sk.free(); /* (what still comes in finds nothing of it) */ this.lanes?.stop(); this.workers = []; /* (the pool is the session's: pool.js) */ }
 }
 
 // a paved surface: its photo texture over a base colour (world-space, metres), and on the tarmac the markings from the

@@ -39,7 +39,7 @@ static double tileAt(double x, double z) { return tileHeight(T.H, T.x0, T.z0, T.
 static inline Chunk* chunkAt(double x, double z) { return game::chunkOf(x, z); }
 static double past(double x, double z) { return game::m_outside(x, z); }
 #else
-static inline Chunk* chunkAt(double x, double z) { if (!G.nch) return 0; sampleGrid(G, x, z); return gLast; }
+static inline Chunk* chunkAt(double x, double z) { if (G.lsize == 0) return 0; const double i = fl(x / G.lsize), j = fl(z / G.lsize); if (i != gI || j != gJ) sampleGrid(G, x, z); return i == gI && j == gJ ? gLast : 0; }
 static double past(double, double) { missing = true; return 0; }
 #endif
 static __attribute__((noinline)) double offCore(double x, double z) {

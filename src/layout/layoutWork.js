@@ -4,7 +4,7 @@
 // points weren't baked (its outlines worked out by mesh.js, a tool's or an edited mesh code's case: every chunk's are baked).
 // In: { gen, id, uid (echoed), buf (the decompressed file), grid, G, level, edgeH (mesh.js), wl (the water level, or null:
 // no water drawn), baked (optional: the bake's fine points, packed, meshPack.js: meshed from them), cliff (optional: cliff.js cliffJob, the
-// chunk's cliff detail) }. Out: [{ gen, id, uid, level, m (a fine chunk's mesh, what physics reads: pos, phys, idx, tk, walls, index (mesh.js
+// chunk's cliff detail) }. Out: { gen, id, uid, level, m (a fine chunk's mesh, what physics reads: pos, phys, idx, tk, walls, index (mesh.js
 // physIndex), in shared memory where there is some; null: a coarse one's, which only shows), B (what is drawn of it, one block: kern/chunkBlock.h), ms (it all, ms), st (its stages' ms:
 // kern, the compiled job; or pts, pre, con, post, draw, rec, the JavaScript's: the points, the rest of them with their heights and the
 // triangulation, the outlines fixed in it, the rest of mesh.js, draw.js and gpuParts.js, the records), at0, at1 }, transfer list].
@@ -26,8 +26,7 @@ export function layoutJs({ buf, grid, G, level, edgeH, wl, baked, cliff }) {
   gpuParts(m, d, level); const tri = s.constrainMs || 0, pre = s.delaunayMs || 0;
   return { m, d, at: [L.x0, L.z0, L.size], st: { pts: s.outlineMs || 0, pre: Math.max(0, pre - (s.outlineMs || 0)), con: tri, post: Math.max(0, (s.totalMs || 0) - pre - tri), draw: Math.max(0, performance.now() - t0 - (s.totalMs || 0) - tr), rec: tr } };
 }
-export function layoutJob(data) {
-  const t0 = performance.now(), { gen, id, uid, level } = data; let r = layoutK(data), st = null; if (!r) { const { m, d, at, st: s } = layoutJs(data); st = s; r = { m: level === 'fine' ? m : null, B: blockOf(m, d, at) }; delete m.nrm; } const t1 = performance.now(), { m, B } = r;
-  const own = (m ? [m.pos, m.phys, m.idx, m.tk, m.walls, m.index.start, m.index.list] : []).map((a) => a?.buffer).filter((b) => b instanceof ArrayBuffer); /* (the shared ones need no handing) */
-  return [{ gen, id, uid, level, m, B, st: st || { kern: t1 - t0 }, ms: t1 - t0, at0: performance.timeOrigin + t0, at1: performance.timeOrigin + performance.now() }, [B, ...new Set(own)]];
-}
+// (and packed as the compiled one's: what a stream worker, or this thread, does for one the compiled code leaves)
+export function layoutBare(data) { const { m, d, at, st } = layoutJs(data), B = blockOf(m, d, at); delete m.nrm; return { m: data.level === 'fine' ? m : null, B, st }; }
+// all of it here
+export function layoutJob(data) { const t0 = performance.now(), { gen, id, uid, level } = data, r = layoutK(data) || layoutBare(data), ms = performance.now() - t0; return { gen, id, uid, level, ms, st: { kern: ms }, ...r }; }

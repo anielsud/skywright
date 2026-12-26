@@ -17,7 +17,7 @@ import { C, NCELL, facadeSync, facadeTable } from './facades.js';
 import { Lanes } from './pool.js';
 import { isShared } from './ground.js';
 import { grant, spent } from './frameBudget.js';
-import { cityWorker } from './cityWork.js';
+import { inPlace } from './jobsK.js';
 import { tapeFlat, reliefList, reliefFlat } from './cityKern.js';
 import { FACADE_CUT, FAR_WALLS, CityBuilder, MeshW as MeshWriter, FurnK as FurnWriter, readRec, cityParts, OCC, PQ, FAR_NP, farBytes, LEVELS, TALL_CELL, RELIEF_LV } from './cityBuild.js';
 import { quats } from './gfx/quats.js';
@@ -36,7 +36,7 @@ import { roadIndex, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpa
 import { gunzipped } from './gunzip.js';
 
 const GROUP = 2, TALL_NOW = 2000, TALL_SITE = 300, TALL_VIEW = 4000; // (TALL_NOW: m from the start, the tall buildings built at load: buildTall) tall buildings: the far ones drawn by height, by their distance to these GROUP x GROUP data tiles
-// low tiles built in the city worker (cityWorker.js); ?cityworker=0: on the page (under the test stepper and in Node: its code in place, InlineWorker)
+// low tiles built in the city worker (cityWorker.js); ?cityworker=0: on the page (under the test stepper and in Node: the same jobs in place)
 const CW_ON = !(typeof location !== 'undefined' && /[?&]cityworker=0\b/.test(location.search || ''));
 // (TALL_CELL: cityBuild.js) (m) one mesh per cell (by a footprint's middle): culled each on its own (a low tile's: cityBuild.js LOW_CELL)
 // roof furniture: an InstancedMesh per kind per tall group (#474; a low tile's: per tile), culled each on its own (FurnK)
@@ -604,8 +604,8 @@ export class CityScenery extends CityBuilder {
     this.cwL = null;
     if (!CW_ON || !this.lines || CityScenery.bake) return null;
     try {
-      // (in play the stream pool's workers, pool.js (#404 step 4); under the test stepper, and in Node, its code in place: InlineWorker, #402)
-      this.cwL = new Lanes('city', this.cwInline(), cityWorker, (d, L) => this.cwReply(d, L));
+      // (in play the stream pool's workers, pool.js (#404 step 4); under the test stepper, and in Node, the same jobs done in place, #402)
+      this.cwL = new Lanes('city', this.cwInline(), (d, L) => this.cwReply(d, L));
       this.cwJobs = new Map(); this.cwTiles = new Set(); this.cwId ??= 0; this.farL = null; this.cwGid ??= 0;
     } catch (e) { console.warn('[city worker]', e); this.cwL = null; }
     return this.cwL;
@@ -703,7 +703,7 @@ export class CityScenery extends CityBuilder {
   }
   // ---- the page's own instance of the builder, run in place: what's built at load, and whatever a lane can't take
   // (New York's is 128 MB: let go once idle HERE_IDLE ms, made again, and sent what it needs again, if ever wanted)
-  hereW() { this.hereAt = performance.now(); if (!this.hereH) { this.hereH = cityWorker(); this.hereHave = new Set(); this.hereN = facadeTable().length; this.hereH(this.cwInit()); } return this.hereH; }
+  hereW() { this.hereAt = performance.now(); if (!this.hereH) { this.hereH = inPlace('city'); this.hereHave = new Set(); this.hereN = facadeTable().length; this.hereH(this.cwInit()); } return this.hereH; }
   hereFac() { this.hereW(); const f = facadeTable().slice(this.hereN); this.hereN += f.length; return f; } // (the facade programs made since its last job)
   here(m) {
     const W = this.hereW(); let r = W(m)[0]; if (r.ask) r = W(this.heights(r)[0])[0];

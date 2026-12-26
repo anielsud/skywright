@@ -10,7 +10,7 @@
 //             ground under them still has them baked in, or something else draws them). Whoever plants the trees (planted) is told which came. signs: how many
 //             squares have road signs among them (kern/boards.h): on every square then, the old survey's gantries and one-way arrows (kern/signs.h) are not made
 //   what is wanted, drawn, let go    compiled code (kern/squareStream.h), in the session's module, which holds every square that is in and
-//             draws them (src/gfx/layers/squares.js, kern/sheets.h). Here: files fetched (packs.js siteBytes: on the site they are in packs only), posted to a stream worker to be opened (squareWork.js),
+//             draws them (src/gfx/layers/squares.js, kern/sheets.h). Here: files fetched (packs.js siteBytes: on the site they are in packs only), given to a stream worker to be opened (kern/jobs.cpp JOB_SQUARE),
 //             put in, and passed on to whatever else asks for heights: the World's module (it reads the session's, being in the same memory) and
 //             each worker that has been given the World's ground (pool.js)
 //   a file the index names that is missing or broken is an error, said once and kept in lost; its square stays bare ground, never old roads
@@ -18,7 +18,6 @@ import { noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
 import { gunzipNow } from './gunzip.js';
 import { Lanes, streamPool } from './pool.js';
-import { squareWorker } from './squareWork.js';
 import { STEP } from './stepClock.js';
 import { layoutWanted } from './layout/format.js';
 import { siteBytes, nearFirst } from './packs.js';
@@ -86,9 +85,9 @@ export class Squares {
   *blocks() { for (const h of this.held.values()) if (h.far < 2) yield this.standOf(h); }
   *wayBlocks() { for (const h of this.held.values()) if (h.far === 2) yield this.standOf(h); }
   standOf(h) { return new Uint8Array(this.E.memory.buffer, h.p, h.stand).slice(); }
-  // for a worker given the World's ground (pool.js groundMessage)
+  // for a worker given the World's ground (pool.js groundJobs)
   message() { const { a0, c0, na, nc, is } = this; return { index: { a0, c0, na, nc, is }, blocks: [...this.blocks()] }; }
-  tell(m, tr) { const g = this.w.ground, P = streamPool(); if (P && g) for (const W of P.ws) if (W.groundOf === g) { const c = m.b ? { ...m, b: m.b.slice() } : m; W.w.postMessage(c, c.b ? [c.b.buffer] : []); } }
+  tell(f) { const g = this.w.ground, P = streamPool(); if (P && g) f(P, g); }
 
   // ---- streaming
   // the camera (or where it will be, before there is one)
@@ -100,14 +99,14 @@ export class Squares {
   // whoever drives or walks on the ways: f is called when some are about to go: then to be off them. -> how to leave
   join(f) { this.users.add(f); return () => this.users.delete(f); }
   // of those held, which the module has let go of
-  dropped() { for (const [k, h] of this.held) if (!(this.E.squareState(h.a, h.c) & [1, 2, 64, 256][h.far])) { this.held.delete(k); for (const E of this.minds) E.squareOut(h.a, h.c, h.far); if (h.far < 2) this.tell({ k: 'ground', type: 'unsquare', a: h.a, c: h.c, far: h.far }); }
+  dropped() { for (const [k, h] of this.held) if (!(this.E.squareState(h.a, h.c) & [1, 2, 64, 256][h.far])) { this.held.delete(k); for (const E of this.minds) E.squareOut(h.a, h.c, h.far); if (h.far < 2) this.tell((P, g) => P.squareOut(g, h.a, h.c, h.far)); }
     for (const f of this.users) f(); for (const E of [this.E, ...this.minds]) E.squareBury();
   }
-  lanes() { const inline = STEP.on || typeof Worker === 'undefined'; if (this.L && this.L.inline !== inline) { this.L.stop(); this.L = null; } return (this.L ||= new Lanes('square', inline, squareWorker, (d) => this.back(d))); }
+  lanes() { const inline = STEP.on || typeof Worker === 'undefined'; if (this.L && this.L.inline !== inline) { this.L.stop(); this.L = null; } return (this.L ||= new Lanes('square', inline, (d) => this.back(d))); }
   pump() { while (!this.gone && this.busy < AT_ONCE && this.E.squareNext()) { const [a, c, far] = new Int32Array(this.E.memory.buffer, this.E.answer() >>> 0, 3); this.busy++; this.fetch(a, c, far, 1); } }
   path(a, c, far) { return `${this.dir}${'nftp'[far]}/${a}_${c}.gz?v=${this.index.id}`; }
   fetch(a, c, far, n) {
-    this.read(this.path(a, c, far)).then((z) => { if (this.gone) return; const L = this.lanes().lanes.reduce((p, q) => (!q.W || this.L.pool.load(q.W) < this.L.pool.load(p.W) ? q : p)); L.postMessage({ type: 'square', a, c, far, sea: !this.index.water, names: this.index.names?.length, z }, [z]); if (L.iw) L.iw.drain(); },
+    this.read(this.path(a, c, far)).then((z) => { if (this.gone) return; this.lanes().send({ type: 'square', a, c, far, sea: !this.index.water, names: this.index.names?.length, z }); this.L.drain(); },
       (e) => { if (this.gone) return; if (e?.gone || n >= TRIES) this.fail(a, c, far, `cannot be fetched (${e?.message || e})`); else setTimeout(() => { if (!this.gone) this.fetch(a, c, far, n + 1); }, WAIT * n); });
   }
   back(d) { if (this.gone) return; if (d.dead) { console.error(`[squares] a stream worker failed: ${d.why}`); this.busy = 0; return; } if (d.err) this.fail(d.a, d.c, d.far, d.err); else { this.busy--; this.done.push(d); this.pump(); } }
@@ -115,7 +114,7 @@ export class Squares {
   put(d) {
     const t = performance.now(), E = this.E, { a, c, far, b } = d, p = putIn(E, b) >>> 0, first = (E.squareState(a, c) & 3) === 0, way = far === 2; E.squareCame(a, c, far, 0); if (!this.takes(E, p, far)) { E.hfree(p); return; }
     if (far === 3) { this.held.set(`3 ${a} ${c}`, { a, c, far, p, b: this.minds.length ? b : null }); for (const M of this.minds) this.give(M, b, 3); this.stats.parts = (this.stats.parts || 0) + 1; this.stats.bytes += b.length; for (const f of this.planted) f(a * SIDE, c * SIDE, (a + 1) * SIDE, (c + 1) * SIDE); this.stats.putMs += performance.now() - t; return; }
-    const h = { a, c, far, p, stand: way ? b.length : new Uint32Array(E.memory.buffer, p, 3)[2], bytes: b.length }; this.held.set(`${far} ${a} ${c}`, h); if (way) { for (const M of this.minds) this.give(M, b, 2); this.stats.ways = (this.stats.ways || 0) + 1; this.stats.bytes += b.length; return; } const s = b.subarray(0, h.stand); for (const M of this.minds) this.give(M, s); this.tell({ k: 'ground', type: 'square', b: s });
+    const h = { a, c, far, p, stand: way ? b.length : new Uint32Array(E.memory.buffer, p, 3)[2], bytes: b.length }; this.held.set(`${far} ${a} ${c}`, h); if (way) { for (const M of this.minds) this.give(M, b, 2); this.stats.ways = (this.stats.ways || 0) + 1; this.stats.bytes += b.length; return; } const s = b.subarray(0, h.stand); for (const M of this.minds) this.give(M, s); this.tell((P, g) => P.squareIn(g, s));
     this.stats.opened++; this.stats.bytes += b.length; if (first || !far) { const box = { x0: a * SIDE, z0: c * SIDE, x1: (a + 1) * SIDE, z1: (c + 1) * SIDE, k: `s${a},${c}` }; for (const f of this.subs) f(box); } this.stats.putMs += performance.now() - t;
   }
   // how much of the first view is in or lost, 0 to 1; whether all that will be over a box is

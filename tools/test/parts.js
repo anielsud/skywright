@@ -16,7 +16,7 @@ import { crossroads, town } from './fixtures/ways.js';
 import { TapeCore } from './tapecore.js';
 import { letters, CELLS, TW } from '../../src/signText.js';
 
-export const nodeSuite = { files: ['kern/parts.h', 'kern/partsDraw.h', 'kern/boards.h', 'src/signText.js', 'src/gfx/layers/parts.js', 'gfx/materials/sign_low.mat', 'kern/squares.h', 'kern/squaresAsk.h', 'kern/squareStream.h', 'src/squareWork.js', 'src/squares.js', 'gfx/materials/parts_low.mat', 'tools/bake/parts.txt', 'tools/test/fixtures/ways.js', 'tools/test/tapecore.js'], headless: true };
+export const nodeSuite = { files: ['kern/parts.h', 'kern/partsDraw.h', 'kern/boards.h', 'src/signText.js', 'src/gfx/layers/parts.js', 'gfx/materials/sign_low.mat', 'kern/squares.h', 'kern/squaresAsk.h', 'kern/squareStream.h', 'src/jobsK.js', 'src/squares.js', 'gfx/materials/parts_low.mat', 'tools/bake/parts.txt', 'tools/test/fixtures/ways.js', 'tools/test/tapecore.js'], headless: true };
 const DIR = fileURLToPath(new URL('../../assets/real/nyc/squares/', import.meta.url));
 export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'drawn' }, { id: 'signs' }, ...(existsSync(DIR + 'p') ? [{ id: 'packed', cost: 8 }] : [])]; }
 
@@ -65,7 +65,7 @@ const outOf = (q, [x, y, z]) => { const [a, b, c] = q.s || [1, 1, 1], t = q.t ||
 
 export async function runCase(c) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(typeof why === 'object' ? JSON.stringify(why) : why) });
-  const { noWorld } = await import('../../src/worldK.js'), { putIn } = await import('../../src/kernMod.js'), { openParts, openWays } = await import('../../src/squareWork.js'), E = noWorld().E;
+  const { noWorld } = await import('../../src/worldK.js'), { putIn } = await import('../../src/kernMod.js'), { openParts, openWays } = await import('../../src/jobsK.js'), E = noWorld().E;
   const text = (L) => putIn(E, new TextEncoder().encode(L.map((s) => s + '\n').join('') + '\0'), E.aalloc), lib = (b = LIBRARY(), names = NAMES, off = ['go*']) => { E.areset(); const p = putIn(E, b), y = E.partLibrary(p, b.length, text(names), text(off)); if (!y) E.hfree(p); return y; };
   const index = (a0, c0, na, nc, k = 7) => { const p = putIn(E, new Uint8Array(na * nc).fill(k)); E.squareIndex(a0, c0, na, nc, p); E.hfree(p); }, put = (a, q, z, n = NAMES.length) => { const p = putIn(E, openParts(z, a, q, n)); if (E.partPut(p)) return true; E.hfree(p); return false; };
   const ask = (n, f) => { const p = E.halloc(n * 8) >>> 0, k = f(p), o = [...new Float64Array(E.memory.buffer, p, n)]; E.hfree(p); return k ? o : null; }, hit = (x, y, z, r = 0.5) => ask(8, (p) => E.partHit(x, y, z, r, p)), ray = (a, d, L) => { const q = putIn(E, new Float64Array([...a, ...d, L])), o = ask(4, (p) => E.partRay(q, p)); E.hfree(q); return o; }, ground = (x, z, y) => { const p = E.halloc(24) >>> 0, h = E.partGround(x, z, y, p), n = [...new Float64Array(E.memory.buffer, p, 3)]; E.hfree(p); return h > -1e5 ? [h, ...n] : null; };

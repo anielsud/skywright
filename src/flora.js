@@ -33,7 +33,6 @@ import { AT, REG, biome } from './floraBiome.js';
 import { coverForms, plantModel } from './plantModels.js';
 import { KEEP_PARTS } from './airportGround.js';
 import { Lanes } from './pool.js';
-import { floraWorker } from './floraWork.js';
 import { isShared, shareable, canShare } from './ground.js';
 import { FarCanopy, loadCanopy } from './farCanopy.js';
 import { loadStreetTrees, cellTrees } from './streetTrees.js';
@@ -227,7 +226,7 @@ export class Flora {
     this.fwL = null;
     if (!FW_ON || typeof Worker === 'undefined' || !W.real || !W.roadHash || !isShared(W.ground?.Hh) || !canShare()) return null;
     try {
-      this.fwL = new Lanes('flora', false, floraWorker, (d, L) => this.fwReply(d, L)); this.fwId = 0; this.fwBusy = new Map(); this.fwDone = [];
+      this.fwL = new Lanes('flora', false, (d, L) => this.fwReply(d, L)); this.fwId = 0; this.fwBusy = new Map(); this.fwDone = [];
       // (World.roadHash's arrays and the mapped forests' raster into shared memory, once: posted to each lane, nothing copied)
       const sh = (a) => { if (isShared(a)) return a; const b = shareable(a.constructor, a.length); b.set(a); return b; };
       W.roadHash.start = sh(W.roadHash.start); W.roadHash.d = sh(W.roadHash.d);
@@ -341,7 +340,7 @@ class GroundCover {
     this.forms = coverForms(this.desert); // (tufts, flowers or desert scrub, ferns)
   }
   setPerf(level) { this.level = level; }
-  // ---- cells in the stream pool (floraWork.js 'tufts'), on flora's lanes (Flora.fw):
+  // ---- cells in the stream pool (kern/jobs.cpp JOB_TUFTS), on flora's lanes (Flora.fw):
   // a cell inside the core (its ground the worker's), GW_BATCH a job, one job at once; the page's own tests on return
   grassInit() { const st = this.straw || (this.straw = this.desert ? [0.42, 0.33, 0.17] : [0.32, 0.36, 0.14]); return { per: this.P.per, desert: this.desert, straw: st, snowline: this.f.w.loc.snowline }; }
   gwFits(ci, cj) { const G = this.f.w.ground, lo = -G.half + 20, hi = -G.half + G.hR * G.hStep - 20; return ci * 16 > lo && cj * 16 > lo && (ci + 1) * 16 < hi && (cj + 1) * 16 < hi; }
