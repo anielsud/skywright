@@ -83,6 +83,7 @@ copies, under a short lock: neither side waits for the other's work. The test pl
 The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's and the release's addresses built in, none of the test's switches (`app/real/Cfg.java` against `app/test/Cfg.java`, which also holds the test's messages).
 
     VERSION_CODE=N tools/native/app/build.sh --real Skywright.apk        # NATIVE_GAME=1: the C++ runs the game; else the page does, as in the browser
+    tools/native/app/build.sh --try Trial.apk                            # the same to try on a tablet, beside the installed one: ID com.skywright.trial, so its saved vehicles are its own; no updates, no statistics
     tools/native/emulator.sh python3 tools/native/app/test_real.py       # over a stand-in for the web shell, and the update flow. Emulator only
 
 - **In the APK**, `assets/seed/`: the whole manifest, the page's own files and what a first start needs to get to the hangar (`assets/models`, `people`, `hangar`, `pictures`: `FIRST` in `tools/manifest.py`), 800 files, 56 MB (the APK: 53 MB), stamped as a deploy is (`--seed`). Seen on the emulator: with no network at the very first start the hangar is up. **Not in it:** places, `tex/`, `walls`, `sfx`, `traffic`: fetched on first use, so no flight elsewhere than what needs none of those has been tried offline.
