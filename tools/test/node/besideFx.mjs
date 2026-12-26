@@ -5,7 +5,6 @@ import { pageCore } from './pagecore.mjs';
 import { paramsOf } from '../../../src/gfx/matNames.js';
 import { layerDefs } from '../../../src/gfx/layers.js';
 import { idsFrom } from '../../../src/penIds.js';
-import { DEFS as WAS } from '../ref/airlayers/defs.js';
 
 export const OWN = new Map();
 export const now = (id) => layerDefs().find((d) => d.id === id), hash = (b) => createHash('md5').update(b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength)).digest('hex').slice(0, 12);
@@ -44,6 +43,7 @@ function wide(O, N) {
 // ---- both, over one thing
 const turn = () => new Promise((r) => setTimeout(r));
 export async function both(ids, was, F, o, oWas = o) {
+  const WAS = was.length ? (await import('../ref/airlayers/defs.js')).DEFS : null;
   const N = await pageCore(), O = await pageCore(); idsFrom(N.gfx); const L = [], W = []; for (const id of was) W.push(await O.layer(WAS.get(id), F, oWas)); for (const id of ids) L.push(await N.layer(now(id), F, o)); const nowF = (f) => L.reduce((s, l) => s + f(l), 0);
   return { N, O, L, W, frame(cam) { for (const l of W) { l.def.stream?.(l.ctx, { camera: cam }); O.gfx.flush(); l.frame({ camera: cam }); } return nowF((l) => l.frame({ camera: cam })); }, again: (cam) => nowF((l) => l.frame({ camera: cam })), on(v) { for (const l of [...L, ...W]) l.ctx.on = v; }, park(v) { return nowF((l) => l.park(v)); }, apart: () => beside(drawn(O), drawn(N)) || wide(O, N), end() { for (const l of [...L, ...W]) l.end(); } };
 }
