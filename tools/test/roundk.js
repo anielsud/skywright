@@ -1,17 +1,17 @@
 // Node suite: a flight's frame in its two calls (kern/round.h, src/roundK.js) against the same frame made of its pieces, one call each, in the order the page had them: the same scripted
 // flights flown twice from the same start. The vehicle, its people, its instruments and screens, the traffic, the air round it, the camera, the eyes, the weather, the lamps, what is heard and said: the same in every frame.
 import * as THREE from 'three';
-import { PlayK, soundOf } from '../../src/playK.js';
-import { RoundK } from '../../src/roundK.js';
+import { OldPlay as PlayK, OldBoat as BoatFX, soundOf } from './ref/stepParts.js';
+import { RoundK } from './ref/roundK.js';
 import { Aircraft, HEADLESS, REALISM } from '../../src/aircraft.js';
 import { shownNow } from './knocks.js';
-import { Effects, BoatFX, Streaks } from '../../src/effects.js';
+import { Effects, Streaks } from '../../src/effects.js';
 import { SonicFX } from '../../src/sonic.js';
-import { CameraRig } from '../../src/cameras.js';
+import { CameraRig } from './ref/rig.js';
 import { Traffic } from '../../src/traffic.js';
 import { Stage } from '../../src/place.js';
 import { NAV_U, aircraftLights, updateAircraftLights } from '../../src/navLights.js';
-import { Callouts } from '../../src/callouts.js';
+import { Voice } from './voice.js';
 import { KeptK } from '../../src/keptK.js';
 import { RingRace, LandingChallenge } from '../../src/missions.js';
 import { noWorld, WorldK } from '../../src/worldK.js';
@@ -69,7 +69,7 @@ export async function runCase(c, { presets }) {
     clock = 1000; Math.random = mulberry32(5); WorldK.of(world).E.rdChance(77); noWorld().E.rdChance(78); world.setWeather('clear'); world.setTime(12); world.night = !!r.night; world.reset(); world.t = 0; if (r.crowd || r.at === undefined ? r.crowd : world.crowd?.on) everyone(world); if (world.crowd) world.crowd.t = 0; world.wx.set({ windBase: [2, 0, -2.5], gust: [0, 0, 0], gustT: [0, 0, 0] }); /* (the same air whatever flew before) */ const ac = new Aircraft(structuredClone(design), REALISM.arcade);
     if (r.from) r.from(ac, env, world, world); else if (r.at) ac.spawn(env, ...r.at(world)); else if (r.water) { const P = world.waterParks.start; ac.spawn(env, P.at(0), P.heading); } else if (r.pad) { const D = world.pad.S.in(world), dice = () => new Uint8Array(D.E.memory.buffer, D.p, D.n); if (whole) dice().set(pad); else pad = dice().slice(); /* (its steam's own dice) */ world.pad.setStand(ac.design); const P = world.pad.spawnPose(); ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); ac.q.copy(P.q); ac.x.copy(ac.com).applyQuaternion(P.q).add(P.origin); ac.rest(env); } else ac.spawn(env, V(world.runway.x, 0, world.runway.len / 2 - 60), 0);
     const cam = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5); cam.position.copy(ac.x).add(V(0, 6, 25)); const rig = new CameraRig(cam); rig.fresh(); const said = [], audio = { ctx: {}, buffers: Object.fromEntries(CALLS.map((n) => [n, 1])), say: (n) => said.push(n) };
-    const effects = new Effects({ flash: false, world }), traffic = new Traffic(new Stage(), world, presets), f = { ac, world, effects, traffic, env, sonic: new SonicFX(ac, effects), nav: aircraftLights(ac, { spot: true, phase: 0.3 }), callouts: new Callouts(audio, ac), stallWarn: !!r.from };
+    const effects = new Effects({ flash: false, world }), traffic = new Traffic(new Stage(), world, presets), f = { ac, world, effects, traffic, env, sonic: new SonicFX(ac, effects), nav: aircraftLights(ac, { spot: true, phase: 0.3 }), callouts: new Voice(audio, ac), stallWarn: !!r.from };
     const mission = r.mission === 'rings' ? new RingRace(world, ac, 'arcade') : r.mission ? new LandingChallenge(world) : null; f.mission = mission; /* (as the page has it: its own words for what came of the frame, after the two calls) */
     if (ac.isRocket) f.streaks = new Streaks(effects); if (ac.isBoat) f.boatFx = new BoatFX(ac, effects); const play = (f.play = new PlayK({ world, ac, effects, traffic, running: !!r.from })); if (r.pad) play.clamp();
     const S = new KeptK(noWorld(), noWorld().E.gvSize()), gvis = { sight: (w) => S.in(w), draw() {} }, round = whole ? new RoundK(f, rig, gvis) : null, live = whole ? null : new Shown(ac, ac.built), players = new Map([[1, { name: 'Zoë', color: '#5ad1ff', remote: { ac: { x: V(900, 200, -400) } } }]]), out = [], at = V(); let shake = 0, shock = 0, booms = 0; f.sonic.onBoom = () => booms++; Object.assign(f, { rig, onFoot: false, people: whole || !world.crowd?.on ? null : new People(world.crowd, world), debris: [] }); let heard = [], told_ = null;
@@ -80,10 +80,10 @@ export async function runCase(c, { presets }) {
     /* (as the page had it: at the biggest piece of a wreck, never out of it) */ const lookAt = () => { if (!(ac.dead || ac.wrecked)) return null; if (rig.mode === 'cockpit') rig.set('orbit'); return ac.dead && !f.onFoot ? play.pieces().reduce((a, q) => (!a || q.mass > a.mass ? q : a), null)?.x ?? null : null; };
     const played = (L, T, sums = true, shakes = true) => { const o = play.look().out; if (sums) { shake += o[6]; shock += o[7]; } if (shakes && o[6] > 0) rig.shake(o[6]); for (const { kind, part, a } of L) { T.push(kind === 'sound' ? heardAs(...soundOf(a)) : `${kind} ${part}`); if (kind === 'fixed') mend(); } };
     for (let i = 0; i < r.n; i++) {
-      r.each?.(i, ac, env, mission); const dt = DT[(i * 7 + (i >> 3)) % 6], C = (r.does?.(i, f, D), r.c(i, f)), o = { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn }, told = (told_ = []); clock += dt * 1000; if (r.at) { WorldK.of(world).E.rdChance(900 + i); noWorld().E.rdChance(5000 + i); } said.length = 0; shake = shock = 0; rig.mode = i % 200 < 120 ? 'chase' : 'cockpit'; let game; world.told = null;
+      r.each?.(i, ac, env, mission); const dt = DT[(i * 7 + (i >> 3)) % 6], C = (r.does?.(i, f, D), r.c(i, f)), o = { foot: f.onFoot, high: world.towns.tall || (!whole && world.destruct.tops), arm: world.pad?.armClear, warns: f.stallWarn }, told = (told_ = []); clock += dt * 1000; if (r.at) { WorldK.of(world).E.rdChance(900 + i); noWorld().E.rdChance(5000 + i); } said.length = 0; shake = shock = 0; rig.mode = i % 200 < 120 ? 'chase' : 'cockpit'; let game; world.told = null;
       const inside = () => rig.mode === 'cockpit' && !ac.dead && !f.onFoot, rush = ac.rocketK > 0.5;
-      if (whole) { const deck = r.pad ? world.pad.deckY : NaN, s = { rush: true, foot: f.onFoot, shows: { rate: i % 400 < 200 ? 1 : 0.5, metric: i % 300 > 150, players } }, one = i % 90 < 70; /* (mostly the one call; and its halves) */ let [L, M, H] = one ? round.frame(dt, C, o, cam.position, deck, s) : round.fly(dt, C, o, cam.position, deck); ac.happened(L); ac.after(); played([...L, ...M], told, true, !one); game = play.look().out[0]; traffic.vehicles.drove(game, cam.position, traffic.did); world.destruct.stepped(effects, []);
-        played(H || round.see(dt, game, { ...s, rush: ac.rocketK > 0.5, focus: lookAt() }), told, !one, !one); if (mission) { const M = []; mission.told(M, ac); told.push(...M.map((e) => JSON.stringify(e))); } world.t += dt; }
+      if (whole) { const deck = r.pad ? world.pad.deckY : NaN, s = { rush: true, foot: f.onFoot, shows: { rate: i % 400 < 200 ? 1 : 0.5, metric: i % 300 > 150, players } }, one = i % 90 < 70; /* (mostly the one call; and its halves) */ round.look().in[28] = f.callouts.can; /* (kern/run.h's, in the game) */ let [L, M, H] = one ? round.frame(dt, C, o, cam.position, deck, s) : round.fly(dt, C, o, cam.position, deck); ac.happened(L); ac.after(); played([...L, ...M], told, true, !one); game = play.look().out[0]; traffic.vehicles.drove(game, cam.position, traffic.did);
+        played(H || round.see(dt, game, { ...s, rush: ac.rocketK > 0.5, focus: lookAt() }), told, !one, !one); f.callouts.said(); if (mission) { const M = []; mission.told(M, ac); told.push(...M.map((e) => JSON.stringify(e))); } world.t += dt; }
       else {
         const L = play.fly(dt, C, env, o), [d, h, parts] = play.look().out, on_ = play.on, hold = play.hold; game = d; played(L, told); const t = play.look().out[5]; if (r.pad) world.pad.update(dt, on_ && !ac.dead ? t || 0 : 0, ac.x.y - world.pad.deckY, effects, hold > 0 || on_);
         f.sonic.update(d, { world }); traffic.vehicles.update(d, cam.position); traffic.vehicles.K.fly(d, cam.position); const q = traffic.movers.step(d, cam.position); if (q) for (let k = 0; k < q.length; k += 4) effects.smoke.add(q[k], world.waterLevel + 0.3, q[k + 1], q[k + 2], 0.2, q[k + 3], 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0);
@@ -100,7 +100,7 @@ export async function runCase(c, { presets }) {
     }
     f.walker?.dispose(); f.people?.standAllUp(); world.crowd?.standAllUp(); round?.end(); live?.end(); play.end(); mission?.dispose(); f.sonic.dispose(); f.nav.dispose(); effects.dispose(); traffic.dispose(); rig.free(); S.end(); ac.end(); return out;
   };
-  let A, B; try { if (r.at && r.world === 'nyc') fly(false); /* (which of the city's squares are in decides how high the lanes lie: the same ones in for both) */ A = fly(false); B = fly(true); } finally { [performance.now, Math.random, HEADLESS.on, NAV_U.night.value, world.night] = real; world.crowd = mine; }
+  const alone = r.world === 'nyc'; /* (New York's: what the C++ does by itself. Its pieces beside each other are the islands' runs, and the whole step's in the city framek.js) */ let A, B; try { if (!alone) A = fly(false); B = fly(true); A ||= B; } finally { [performance.now, Math.random, HEADLESS.on, NAV_U.night.value, world.night] = real; world.crowd = mine; }
   const flat = (v) => (Array.isArray(v) ? v : [v]), saw = { screens: 0, eyes: 0, lamps: 0, moved: 0, said: 0, arm: 0, steam: 0, air: 0, spawns: 0, shaken: 0, over: 0, steps: 0, walked: 0, rose: 0, fixed: 0, ratchet: 0, near: 0, mends: 0, spot: 0, hit: 0, fell: 0, upAgain: 0, knocked: 0, landed: 0, count: 0, ring: 0, done: 0 }; let bad = '', n = 0;
   for (let i = 0; i < r.n; i++) {
     const a = A[i], b = B[i], p = B[Math.max(0, i - 1)]; for (const k in a) {
@@ -110,7 +110,8 @@ export async function runCase(c, { presets }) {
     if (b.shows.some((q) => typeof q === 'string' && q !== '[]')) saw.screens++; if (b.eyes[0] > 0.02 || b.eyes[1] > 0.02) saw.eyes++; if (i && b.lamps.join() !== p.lamps.join()) saw.lamps++; if (i && Math.hypot(...b.x.map((v, j) => v - p.x[j])) > 0.05) saw.moved++; saw.said += b.said.length; if (i && b.arm[0] !== p.arm[0]) saw.arm++; if (b.arm[2] > 0) saw.steam++; if (b.sonic[13] > 0.01 || b.sonic[14] > 0.01 || b.sonic[15] > 0) saw.air++; if (b.shake[0] > 0) saw.shaken++; if (b.ended) saw.over++; const had = (s) => b.told.filter((q) => q.startsWith(s)).length; saw.steps += had('step'); saw.ratchet += had('ratchet'); saw.knocked += had('knocked'); if (i && b.walked > p.walked) saw.walked++; if (b.foot[1] - B[0].x[1] > saw.rose) saw.rose = b.foot[1] - B[0].x[1]; saw.fixed = b.fixed; saw.near += b.how[0]; saw.mends += b.how[1]; saw.spot += b.how[2]; const n0 = p.downs.length, n1 = b.downs.length; if (n1 > n0) saw.hit++; if (n1 < n0) saw.upAgain++; if (n1 > 1 || b.downs[0]) saw.fell++; saw.landed += b.landed; for (const t of b.told) if (t[0] === '{') { const e = JSON.parse(t); if (e.type === 'count') saw.count++; else if (e.type === 'ring') saw.ring++; else saw.done++; }
   }
   saw.spawns = B.at(-1).pools[0] - B[0].pools[0]; const missing = Object.entries(r.need).filter(([k, m]) => saw[k] < m);
-  return [{ name: `${c.id}: one call, and its two halves, as its pieces`, ok: !bad, why: bad || `${r.n} frames, ${n} numbers` }, { name: `${c.id}: it did what it was to`, ok: !missing.length, why: `${missing.map(([k, m]) => `${k}: not ${m}; `).join('')}${JSON.stringify(saw)}` }];
+  if (alone) B.forEach((b, i) => { for (const k of ['x', 'v', 'q', 'cam', 'cars', 'movers', 'foot', 'fell', 'crew', 'shake', 'weather']) { const j = flat(b[k]).findIndex((v) => typeof v === 'number' && !Number.isFinite(v)); if (j >= 0) bad ||= `frame ${i}: ${k} ${j}: ${flat(b[k])[j]}`; } });
+  return [{ name: `${c.id}: ${alone ? 'every number is one' : 'one call, and its two halves, as its pieces'}`, ok: !bad, why: bad || `${r.n} frames, ${n} numbers` }, { name: `${c.id}: it did what it was to`, ok: !missing.length, why: `${missing.map(([k, m]) => `${k}: not ${m}; `).join('')}${JSON.stringify(saw)}` }];
 }
 
 // ---- how the picture's taken (kern/picture.h), against main.js's own sums as they were: the sun looked at, past and away from, by every hour and weather, low and high, by the vehicle, in its seat and once it's in pieces

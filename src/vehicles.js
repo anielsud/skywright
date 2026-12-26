@@ -101,8 +101,8 @@ export class Vehicles {
   // car c put down on lane L at s; false: there's a car there
   place(c, L, s) { return this.K.place(c, L, s); }
   loosen(c) { return this.K.loosen(c); }
-  // after the flight's frame has driven them (kern/round.h); did: whether they decided anything in it
-  drove(dt, camPos, did) { this.K.t += dt; this.after(camPos, dt, did); }
+  // the flight's frame has driven them (kern/step.h); lanes: their baked heights are wanted
+  drove(dt, lanes) { this.K.t += dt; this.t += dt; if (lanes) this.lanesReady = this.bakedLanes(); }
   after(cam, dt, did) { this.t += dt; if (this.K.after(cam, this.signals.p || 0, this.t, did)) this.lanesReady = this.bakedLanes(); }
   update(dt, camPos) { const W = this.world; this.after(camPos, dt, this.K.step(dt, camPos, W.night || W.W.dark > 0.5)); }
   // A frame of the traffic meeting you (main.js, after update; #625): your vehicle (ac) shoving cars aside, as if each weighed a

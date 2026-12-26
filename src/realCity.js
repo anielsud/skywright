@@ -51,7 +51,7 @@ function lazyBoxes(city, t, P, holes, q, fit, fallback, exact = false, tile = nu
     // asked for again next time. Not the entry's own box: that's the round one, FOOT.out past its whole outline, an invisible wall over the pavement and a courtyard's yard.)
     if (k !== undefined && !(I = city.linesOf(k))) { bare ||= footBoxes(un(fp), hp.map(un), q.ux, q.uz, true, null, false) || null; return LATER; }
     const t0 = performance.now(), w0 = { ...WORK }, B = parts(), FS = city.foot, dt = performance.now() - t0, w = workSince(w0);
-    if (B?.refine) city.refiner.add(un(fp), hp.map(un), q.ux, q.uz, (T) => { if (city.w.destruct?.states.has(t.dk)) return; t.parts = fit ? T.map((f) => fitBox(I, f)) : T; t.of?.give(t); FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); }); // (still bare: cut into squares, a piece at a time, setback.js Refiner)
+    if (B?.refine) city.refiner.add(un(fp), hp.map(un), q.ux, q.uz, (T) => { if (city.w.destruct?.has(t.dk)) return; t.parts = fit ? T.map((f) => fitBox(I, f)) : T; t.of?.give(t); FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); }); // (still bare: cut into squares, a piece at a time, setback.js Refiner)
     if (dt > FS.lazy) { FS.lazy = dt; FS.lazyRedo = parts; } // (lazyRedo: the slowest one again, for tools/test/setbacks.js)
     if (w.cells + w.verts > (FS.lazyWork?.cells ?? 0) + (FS.lazyWork?.verts ?? 0)) FS.lazyWork = { ...w, walls: exact ? fp.length : fp.length / 2, boxes: B?.length ?? 0, big: exact }; // (the most work any one took: tools/test/setbacks.js)
     return B;
@@ -68,7 +68,7 @@ export class CityScenery {
     // (rooftop helipads (helipad.js): the tallest flat roof at each point is found while the skyline is built (h.roof: the check of sites.js HELIPAD_ROOFS))
     this.helipads = (cfg.helipads || []).map((h) => { const [x, z] = at(h), L = h.look && at(h.look); return { ...h, x, z, look: L ? { x: L[0], z: L[1] } : null, roof: null }; });
     this.foot = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 }; this.refiner = new Refiner(); // (the collision boxes: ms in footBoxes, whenever; lazy: the slowest worked out after load)
-    this.grid = new SolidsK({ parts: (e, lz, tile) => lazyBoxes(this, e, ...lz, tile), restore: (e) => W.destruct?.restore(e), damaged: () => W.destruct?.states.values() || [], copies: (e) => [this.copies(+e.dk.slice(1)), 0, 1] });
+    this.grid = new SolidsK({ parts: (e, lz, tile) => lazyBoxes(this, e, ...lz, tile), back: (t) => W.destruct?.back(this.grid.p, t) });
     this.core = new CityK(tier, H); const E = (this.E = WorldK.of(W).E), I = (A) => { const p = E.halloc(A.byteLength + 8) >>> 0; new Uint8Array(E.memory.buffer, p, A.byteLength).set(new Uint8Array(A.buffer, A.byteOffset, A.byteLength)); return p; };
     this.lowR = E.csTier(tier, 0); this.signs = tier ? new Signs(W, D.meta, W.qName, this.grid) : null; const street = E.csTier(tier, 1); W.awnD2 = street ? (street + 60) ** 2 : 0; // (signs.js: shop signs, billboards, street signs; Medium up. awnD2: the facade program's painted awnings only past the 3D ones' reach, kern/facade.h)
     // the buildings on the new squares (kern/placeExtra.h): each tile's part goes with its records, and nothing of today's streets is asked for a tile that is all in it
@@ -119,13 +119,11 @@ export class CityScenery {
     if (!this.S) return; const { E } = this; if (!b) { E.csChunk(this.S, i, 0, 0, 0, 0, 0, 0, 0); return; } const u = new Uint8Array(b), hl = new DataView(b).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(u.subarray(4, 4 + hl)).trim());
     const p = E.halloc(u.length + 8) >>> 0; this.mem(Uint8Array, p, u.length).set(u); E.csChunk(this.S, i, p, 4 + hl, h.runs, h.sp, h.st, h.x0, h.z0);
   }
-  // a build's boxes in the solids: their numbers. A building's vertices, and the copies of them, are C++'s: what is done to it is told there
+  // a build's boxes in the solids: their numbers
   solids(key, tape, tile, n, masks, tiles, out) {
-    const [buf, at, len, nm, nt] = this.mem(Int32Array, n, 5), B = this.answers.get(key)[buf], T = this.city.hdr.tiles, name = (t) => T[t][0] + ',' + T[t][1], flags = new Map();
-    const writer = (w) => { let h = flags.get(w); if (!h) { const k = w === 'M' ? -1 : w === 'box' || w[0] === 'b' ? -2 : w === 'tank' || w[0] === 't' ? -3 : w, flag = (s, c, v) => !!this.S && !!this.E.csFlag(this.S, tape, k, s, c, v); flags.set(w, (h = { geo: { flag }, dmgW: { push: ([s, c, v]) => flag(s, c, v) } })); } return h; };
-    const K = this.grid.build(new Float64Array(B.slice(at, at + len * 8)), Array.from(this.mem(Int32Array, masks, nm)), Array.from(this.mem(Int32Array, tiles, nt), name), { writer, tile: tile < 0 ? null : name(tile) }); this.mem(Int32Array, out, K.length).set(K);
+    const [buf, at, len, nm, nt] = this.mem(Int32Array, n, 5), B = this.answers.get(key)[buf], T = this.city.hdr.tiles, name = (t) => T[t][0] + ',' + T[t][1];
+    const K = this.grid.build(new Float64Array(B.slice(at, at + len * 8)), Array.from(this.mem(Int32Array, masks, nm)), Array.from(this.mem(Int32Array, tiles, nt), name), { id: tape, tile: tile < 0 ? null : name(tile) }); this.mem(Int32Array, out, K.length).set(K);
   }
-  copies(dk) { const flag = (s, n, v) => !!this.S && !!this.E.csHurt(this.S, dk, v); return { geo: { flag }, dmgW: { push: ([s, n, v]) => flag(s, n, v) } }; }
   unbox(tile) { const t = this.city.hdr.tiles[tile]; this.grid.drop(t[0] + ',' + t[1]); }
   idle() { this.runner = null; } // (New York's builder is 128 MB)
 

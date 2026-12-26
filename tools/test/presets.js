@@ -11,6 +11,7 @@ import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { analyze } from '../../src/design.js';
 import { MOTOR, isMotor } from '../../src/motorSound.js';
 import { CameraRig } from '../../src/cameras.js';
+import { CameraRig as OldRig } from './ref/rig.js';
 import { FRAME_MAX, stepParts } from '../../src/pacer.js';
 
 export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'src/aircraft.js', 'src/design.js', 'src/parts.js', 'src/partDetail.js', 'src/stations.js', 'src/cameras.js', 'src/pacer.js', 'src/motorSound.js', 'src/bike*.js', 'src/boat*.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'src/rocket*.js', 'tools/test/presets.js'], headless: false };
@@ -69,7 +70,7 @@ function chaseCase(ctx) {
     const d = JSON.parse(JSON.stringify(ctx.presets.find((p) => p.name === 'Kestrel'))), ac = new Aircraft(d, REALISM.pilot);
     const env = { groundAt: () => ({ h: 0, n: new THREE.Vector3(0, 1, 0), type: 'grass' }), maxGround: () => 0, windAt: () => new THREE.Vector3(), night: false, groundHeightAtSpawn: 0 };
     ac.spawn(env, new THREE.Vector3(0, 500, 0), 0, { air: true, speed: 75, alt: 500 }); ac.engineRunning = true;
-    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 60000), rig = new CameraRig(cam);
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 60000), rig = new OldRig(cam);
     rig.set('chase');
     const world = { heightAt: () => 0, waterLevel: -100, loc: { rwyH: 0 } }, out = [], fw = new THREE.Vector3();
     for (let t = 0, i = 0; t < 6; i++) {

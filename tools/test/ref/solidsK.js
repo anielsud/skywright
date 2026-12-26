@@ -18,7 +18,7 @@ export class SolidsK {
   take(ops, of) {
     if (!this.p) return []; const { E } = this, { n, s, k, m } = ops, first = k.length - m.length, a = E.halloc(n.byteLength) >>> 0; new Float64Array(E.memory.buffer, a, n.length).set(n);
     const q = E.halloc(4 * (s.length + m.length) + 2 * k.length + 8) >>> 0; new Int32Array(E.memory.buffer, q, s.length).set(s.map((t) => (/^-?\d+,-?\d+$/.test(t) ? code(t) : 0))); new Int32Array(E.memory.buffer, q + s.length * 4, m.length).set(m); new Uint16Array(E.memory.buffer, q + (s.length + m.length) * 4, k.length).set(k.map((x) => x.length));
-    let t = 0; while (this.tapes[t]) t++; const c = E.soTake(this.p, a, t, q, q + (s.length + m.length) * 4, q + s.length * 4, first); E.hfree(a); E.hfree(q); if (c < 0) throw new Error('solids: not a build\'s boxes');
+    let t = 0; while (this.tapes[t]) t++; const c = E.soTake(this.p, a, t, q, q + (s.length + m.length) * 4, q + s.length * 4, first, k.length, m.length, -1); E.hfree(q); /* (the numbers are its own from here: Reply) */ if (c < 0) throw new Error('solids: not a build\'s boxes');
     const ks = this.list(c); if (!c) return ks; this.tapes[t] = { n, s, k, m, of, left: c };
     if (m.some((x) => x & RE)) for (const B of this.o.damaged()) { const i = this.find(B.ob.x, B.ob.z, B.dk); if (i >= 0 && E.soTape(this.p, i) === t) this.o.restore(this.entry(i)); }
     return ks;

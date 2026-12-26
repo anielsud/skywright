@@ -6,14 +6,14 @@ import { runInNewContext } from 'node:vm';
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
-import { CameraRig } from '../../src/cameras.js';
+import { CameraRig } from './ref/rig.js';
 import { Effects } from '../../src/effects.js';
 import { Traffic } from '../../src/traffic.js';
 import { SonicFX } from '../../src/sonic.js';
 import { aircraftLights } from '../../src/navLights.js';
 import { Callouts } from '../../src/callouts.js';
-import { PlayK } from '../../src/playK.js';
-import { RoundK } from '../../src/roundK.js';
+import { OldPlay as PlayK } from './ref/stepParts.js';
+import { RoundK } from './ref/roundK.js';
 import { KeptK } from '../../src/keptK.js';
 import { Stage } from '../../src/place.js';
 import { fixedOf } from '../../src/lentK.js';
@@ -48,9 +48,9 @@ function live(w, env, presets) {
   // two flights, as the page has them (main.js; roundk.js, against what the JavaScript did): the cars, the people, the sounds and the camera with them
   const over = []; for (const [what, D, air] of [['driven', car, false], ['flown', plane, true]]) {
     Math.random = seeded(5); w.wx.set({ windBase: [2, 0, -2.5], gust: [0, 0, 0], gustT: [0, 0, 0] }); const ac = new Aircraft(structuredClone(D), REALISM.pilot); ac.engineRunning = true; ac.spawn(env, new THREE.Vector3(80, 0, 0), 0.4, air ? { air: true, alt: w.loc.rwyH + 900, speed: 70 } : undefined);
-    cam.position.copy(ac.x).add(vel.set(6, 4, 12)); const rig = new CameraRig(cam); rig.fresh(); const effects = new Effects({ flash: false, world: w }), traffic = new Traffic(new Stage(), w, presets), f = { ac, world: w, effects, traffic, env, sonic: new SonicFX(ac, effects), nav: aircraftLights(ac, { spot: true, phase: 0.3 }), callouts: new Callouts({ ctx: {}, buffers: {}, say() {} }, ac), stallWarn: false, onFoot: false, debris: [], mission: null, rig };
+    cam.position.copy(ac.x).add(vel.set(6, 4, 12)); const rig = new CameraRig(cam); rig.fresh(); const effects = new Effects({ flash: false, world: w }), traffic = new Traffic(new Stage(), w, presets), f = { ac, world: w, effects, traffic, env, sonic: new SonicFX(ac, effects), nav: aircraftLights(ac, { spot: true, phase: 0.3 }), callouts: new Callouts(ac), stallWarn: false, onFoot: false, debris: [], mission: null, rig };
     const play = (f.play = new PlayK({ world: w, ac, effects, traffic, running: true })), S = new KeptK(noWorld(), noWorld().E.gvSize()), round = new RoundK(f, rig, { sight: (q) => S.in(q), draw() {} }); traffic.vehicles.K.ready?.();
-    for (let i = 0; i < 240; i++) { const L = round.frame(1 / 60, { pitch: 0, roll: 0, yaw: air ? 0 : 0.2, throttle: 1, rev: 0, hand: 0, brake: 0, flaps: 0 }, { foot: false, high: w.towns.tall || w.destruct.tops, arm: w.pad?.armClear, warns: false }, cam.position, NaN, { rush: true, foot: false, shows: { rate: 1, metric: false, players: new Map() } }); ac.happened(L[0]); ac.after(); ac.events.length = 0; traffic.stream(1 / 60, effects, cam.position); w.t += 1 / 60; if (i % 4 === 0) { cam.updateMatrixWorld(); w.update(4 / 60, cam, ac.v, null); } }
+    for (let i = 0; i < 240; i++) { const L = round.frame(1 / 60, { pitch: 0, roll: 0, yaw: air ? 0 : 0.2, throttle: 1, rev: 0, hand: 0, brake: 0, flaps: 0 }, { foot: false, high: w.towns.tall, arm: w.pad?.armClear, warns: false }, cam.position, NaN, { rush: true, foot: false, shows: { rate: 1, metric: false, players: new Map() } }); ac.happened(L[0]); ac.after(); ac.events.length = 0; traffic.stream(1 / 60, effects, cam.position); w.t += 1 / 60; if (i % 4 === 0) { cam.updateMatrixWorld(); w.update(4 / 60, cam, ac.v, null); } }
     const at = new THREE.Vector3(), cars = traffic.vehicles.cars; said.push([what, ...ac.x.toArray(), ac.v.length(), ac.parts.filter((p) => p.alive).length, ...cam.position.toArray(), cars.length, cars.reduce((a, q) => { traffic.vehicles.where(q, at); return a + at.x - at.z + at.y; }, 0)]); saw.cars += cars.length;
     over.push(() => { round.end(); play.end(); effects.dispose(); f.sonic.dispose(); f.nav.dispose(); traffic.dispose(); rig.free(); S.end(); ac.end(); }); if (!air) over.pop()(); /* (the last one is still up when its World goes: main.js endFlight) */
   }

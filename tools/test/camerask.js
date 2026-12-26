@@ -2,7 +2,7 @@
 // flown about over the islands, at even and uneven frame times and in slow motion, dragged, zoomed, a wreck's piece looked at instead; and on foot, by the town's walls and a parked vehicle.
 import * as THREE from 'three';
 import { CameraRig as Old } from './ref/cameras.js';
-import { CameraRig } from '../../src/cameras.js';
+import { CameraRig } from './ref/rig.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { reach } from '../../src/walker.js';
 import { rng } from './bench.js';

@@ -5,7 +5,7 @@ import { decodeDesign } from './design.js';
 import { RUNWAYS, RWY } from './world.js';
 import { link as pageLink } from './link.js';
 
-const OUT = 18, BREAK = 1, AGAIN = 2, BLDG = 3; // (kern/peers.h PR_OUT, Inbox.what)
+const OUT = 18, BREAK = 1, AGAIN = 2; // (kern/peers.h PR_OUT, Inbox.what)
 
 export class PeersK {
   // ctx: { hud, audio, addDebris(flight, piece), link (tests) }
@@ -29,7 +29,6 @@ export class PeersK {
   }
   // something of ours for the others: in, and across to the page at once
   ours(say) { const E = this.K; if (!E) return; say(E, this.way.p); this.link.frame(); }
-  building(m) { this.ours((E, p) => E.prBldg(p, ...m.p, m.E, ...m.d, m.s)); }
 
   // a vehicle for each of the session's pilots, and none for anyone gone
   roster() {
@@ -57,7 +56,6 @@ export class PeersK {
     const E = this.K; if (!E) return;
     for (let what; (what = E.prTake(this.S));) {
       const [, id, ...v] = this.nums(E.prTaken(this.S), 9); if (!this.F) continue;
-      if (what === BLDG) { this.F.world.destruct?.remote({ p: v.slice(0, 3), E: v[3], d: v.slice(4, 7) }); continue; }
       const pl = this.net.players.get(id); if (!pl) continue;
       if (what === AGAIN && pl.remote) { this.drop(pl); this.spawn(pl); }
       else if (what === BREAK && pl.remote) { pl.remote.ac.breakPart(v[0], 'impact'); this.remoteEvents(pl); }
@@ -81,17 +79,12 @@ export class PeersK {
     ac.events.length = 0;
   }
 
-  // once a frame of the flight's: the others where they are now, and ours sent when it's time
+  // once a frame of the flight's: the others where they are now (ours is sent by the step itself: kern/step.h ours)
   update(dt, f, camera) {
     const E = this.K; if (!this.F || f !== this.F || !E) return;
     if (this.net.role) {
-      this.link.frame(); this.take(); // (what has come since the last frame)
+      this.take(); // (what has come since the last frame)
       if (this.shown.size < this.net.players.size) this.roster();
-      if (E.prDue(this.S, dt) && !f.ac.dead) {
-        const ac = f.ac, rocket = ac.parts.some((p) => p.alive && p.engine?.burning);
-        this.nums(E.prMine(this.S), 16).set([ac.x.x, ac.x.y, ac.x.z, ac.q.x, ac.q.y, ac.q.z, ac.q.w, ac.v.x, ac.v.y, ac.v.z, ac.ctl.throttle, ac.ctl.pitch, ac.ctl.roll, ac.ctl.yaw, ac.flaps, (ac.gearDown ? 1 : 0) | (ac.smokeOn ? 2 : 0) | (rocket ? 4 : 0)]);
-        this.ours((E, p) => E.prOwn(this.S, p, performance.now()));
-      }
     }
     this.lastCam = camera.position.clone();
     const now = performance.now();

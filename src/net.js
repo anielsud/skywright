@@ -243,7 +243,6 @@ export class Net {
     this.renderPanel();
   }
 
-  building(m) { if (this.role && this.F) this.game.building(m); } // (comes back as online.bldg)
   send(m) { if (this.role === 'client') { if (this.conn?.open) this.conn.send(m); } else if (this.role === 'host') this.broadcast(m); }
   broadcast(m, exceptId) { for (const p of this.players.values()) if (p.id !== exceptId && p.conn?.open) p.conn.send(m); }
 

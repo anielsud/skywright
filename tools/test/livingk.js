@@ -8,11 +8,11 @@ import { Stage } from '../../src/place.js';
 import { Traffic } from '../../src/traffic.js';
 import { Aircraft, HEADLESS, REALISM } from '../../src/aircraft.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
-import { Hears } from '../../src/soundK.js';
+import { OldHears as Hears } from './ref/stepParts.js';
 import { CLIPS } from '../../src/soundClips.js';
 import { WorldSound } from '../../src/worldsound.js';
 import { MOTOR, MOTORS, makeMotor, setMotor } from '../../src/motorSound.js';
-import { Callouts } from '../../src/callouts.js';
+import { Voice } from './voice.js';
 import { LandingChallenge, RingRace } from '../../src/missions.js';
 import { GVision } from '../../src/gvision.js';
 import { GSight, gTarget } from '../../src/sightK.js';
@@ -142,7 +142,7 @@ async function callouts(K, W, presets) {
   const g = (x, z) => Math.max(W.heightAt(x, z), W.waterLevel);
   for (const d of presets) {
     const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), a = new Ears(), b = new Ears(), all = ['pullup', 'stall', 'sinkrate', 'gear', 'bank', 'rotate', 'posrate', 'smooth', 'firm', 100, 50, 40, 30, 20, 10].map((n) => `vo_${n}`); a.clips(all.slice(0, 13)); b.clips(all.slice(0, 13));
-    ac.onGround = true; ac.x.set(-900, 0, 700); const A = new CalloutsRef(a, ac), B = new Callouts(b, ac); if (ac.isRocket || d.name.length % 3 === 0) ac.mass = 30000; let y = 3, vy = 0; const low = -A.low;
+    ac.onGround = true; ac.x.set(-900, 0, 700); const A = new CalloutsRef(a, ac), B = new Voice(b, ac); if (ac.isRocket || d.name.length % 3 === 0) ac.mass = 30000; let y = 3, vy = 0; const low = -A.low;
     // (a leg: seconds, forward speed, sink or climb, then what of it)
     const legs = [[2, 0, 0, { ground: 1 }], [4, 60, 0, { ground: 1, thr: 1 }], [4, 70, 4, {}], [14, 80, 12, {}], [6, 80, -7, {}], [9, 80, -14, { up: 1 }], [3, 80, 30, {}], [6, 50, 5, { stall: 1, bank: 1 }], [20, 40, -5.2, { up: 1 }], [2, 30, 0, { ground: 1 }], [3, 3, 0, { ground: 1 }], [3, 70, 0, { ground: 1, thr: 1 }], [14, 60, 5, { bank: 1 }], [24, 60, -2.4, {}], [2, 60, 0, { dead: 1 }], [3, 60, -9, {}]];
     let f = 0; for (const [i, [secs, V_, climb, o]] of legs.entries()) for (let k = 0; k < secs * 30; k++, f++) {
