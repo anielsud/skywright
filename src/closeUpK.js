@@ -1,7 +1,10 @@
 // The ground round the camera (kern/closeup.h): the patch, the baked grid itself, and inside it the detail, the ground physics stands on every few
 // metres. They are worked out and kept in the World's module; the layer that draws them (gfx/layers/terrain.js) is told where.
-import { WorldK } from './worldK.js';
+import { WorldK, noWorld } from './worldK.js';
 import { outOf } from './kernMod.js';
+
+// how big they are at a quality: [the patch's cells a side, [the detail's, how far apart its points are]]
+export function closeSize(tier) { const E = noWorld().E, [P, D, DS] = new Float64Array(E.memory.buffer, E.cuSize(['low', 'medium', 'high', 'ultra'].indexOf(tier)) >>> 0, 3); return [P, [D, DS]]; }
 
 // one of the two squares: shown (the camera is where it's wanted), covered (all of it lies under the layout's own ground: runtime.js coverRect)
 class Square {

@@ -309,9 +309,7 @@ export class Layers {
   /* #642 Medium 2: the sun's (at night the moon's: world.js applyLighting moves the light to it) irradiance on an upward
      surface, luminance x intensity x height: what a shadow would take away (the Stage turns the shadow pass off while it leaves no visible shadow: quality.js NIGHT_SUN) */
   sunLight(globals) {
-    const W = globals?.flight?.world, sun = W?.sun; if (!sun) return 1;
-    const y = Math.max(0, W.lightDir?.y ?? W.sunDir?.y ?? 1);
-    return sun.visible === false ? 0 : (0.2126 * sun.color.r + 0.7152 * sun.color.g + 0.0722 * sun.color.b) * sun.intensity * y;
+    const wx = globals?.flight?.world?.wx; return wx?.p ? wx.E.wxSun(wx.p) : 1; // (kern/weather.h)
   }
   /* the run-time switches (dynamic quality; tools): on or off at once; the shadows' new state's programs warm-drawn in its first frame. Returns whether this view has them at all */
   setShadows(on) { QUALITY.shadows = !!on; if (this.globals) this.stage.now(this.state(this.globals)); return !!this.sh; }

@@ -38,14 +38,14 @@ static int villageLacks(const vil::Village* v, double x0, double z0, double x1, 
 static bool wreckOpen(const Wreck* w, int dk, V3 p); static bool wreckTop(const Wreck* w, V3 p); static bool padHit(const Launch* p, V3 at);
 
 struct Hits {
-  const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; i32 built; // (places: town is a village's, built as something comes near; built: all of it is)
+  const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; i32 built, alone; // (alone: no page to ask: placeWhole.h; places: town is a village's, built as something comes near; built: all of it is)
   Solids marks, decks, tubes, laid; Row<double> deck; Row<Upright> tube; Row<Nest> spot; Row<Nook> nook; // (marks: the landmarks' boxes, dk: whose; decks, tubes: by 30 m and 50 m square, which of deck (7 numbers: two ends and half its width) and tube; laid: the baked layout's retaining walls, dk: whose chunk's)
   Row<Fell> felled; Row<i32> lows, ks; Row<Upright> got; Row<Trunk> stem; Row<Wall> mine; // (lows: the buildings lowered; the rest: the last answers)
   struct Met { i32 who, id; double t; } met[64]; i32 nMet, who; // (when a car last ran into a wall)
 
   // ---- buildings
   void need(double x0, double z0, double x1, double z1) { if (!places || built) return; const int q = villageLacks(places, x0, z0, x1, z1); if (!q) { return; } if (q < 0) { built = 1; return; } villageNeed(places, (x0 + x1) / 2, (z0 + z1) / 2, hi(x1 - x0, z1 - z0) / 2); }
-  void know(int k) { const Stand& t = town->s.p[k]; if (t.odd && !t.known) m_hits(A_PARTS, k, 0, 0, 0, 0); } // (its own boxes in, if it has any)
+  void know(int k) { const Stand& t = town->s.p[k]; if (t.odd && !t.known && !alone) m_hits(A_PARTS, k, 0, 0, 0, 0); } // (its own boxes in, if it has any)
   static bool within(const Stand& t, double x, double z) { if (!t.np) return true; for (int i = 0; i < t.np; i++) if (inBlock2(t.part[i], x, z)) return true; return false; }
   // the building p is in (-1: none, or a landmark is in the way: which: 1)
   int building(V3 p, bool& other) {

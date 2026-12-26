@@ -6,12 +6,14 @@
 #include <string>
 #include <vector>
 struct Touch { int id, what; float x, y; double t; }; // (what: 0 down, 1 moved, 2 up, 3 taken away; in the window's pixels; t: ms, the frames' clock)
-struct Frame { double dt, t; int w, h; const Touch* touches; int nTouches; const double* in; double* out; bool draw; }; // (s; in: the page's numbers, as it last left them, out: the ones it reads, NUMBERS each)
+struct Frame { double dt, t, now; int w, h, pw, ph; const Touch* touches; int nTouches; const double* in; double* out; bool draw; }; // (s; now: ms, the clock everything else goes by; w, h: the window's pixels, pw, ph: the picture's, stretched over it; in: the page's numbers, as it last left them, out: the ones it reads, NUMBERS each)
 static const int NUMBERS = 64;
 void gameMake(AAssetManager* files);  // there is a core now, and nothing in it
 void gameFrame(const Frame& f);       // before sg_frame, on its thread. draw: the core will draw this one
 void gameEvent(uint32_t op, const uint8_t* p, uint32_t bytes); // what the core tells (skygfx.h SG_EV_*)
 std::string gameSays();               // for the log
+double gameShare();                   // how many of the picture's pixels one of the window's is to be (1: as many as it has)
+void* gameBorder();                   // the border to the page (kern/border.h), from the start
 // files of the site (store_app.cpp, store.h)
 extern "C" void fileAsk(uint32_t id, const char* path, double urgency); // (the game calls it: kern/placeFiles.h) the answer comes later, to placeFile. A higher urgency comes first
 void placeFile(uint32_t id, int state, const uint8_t* p, uint32_t n); // on the game's thread. state: 0 came (its bytes), 1 gone (the site has no such file), 2 failed (why, as text)

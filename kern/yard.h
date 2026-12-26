@@ -7,7 +7,8 @@
 #ifdef __wasm__
 IMPORT(yard) int p_yard(int what, uptr at);
 #else
-static int p_yard(int, uptr) { return 0; } // (till the vehicles are built here)
+extern "C" int p_yard(int, uptr);
+__attribute__((weak)) int p_yard(int, uptr) { return 0; } // (till the vehicles are built here)
 #endif
 namespace game { namespace bench {
 struct Yard {

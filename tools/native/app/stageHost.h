@@ -28,6 +28,8 @@ struct StageHost {
     void serve();                                 // after any call of the Stage's: its records to the core, and what it asked for sent for
     void frame();                                 // once a frame: what is in since, handed over. Needs filesDeliver() too, for the walls
     void finish();                                // waits till every picture asked for is in (not the walls: the store brings them)
+    void read(const char* file, std::function<void(int w, int h, const uint8_t* px)> done); // a picture in the APK the Stage has nothing to do with, the top row first (null: there is none): from frame() or finish()
+    int waiting() const { return out; }           // how many pictures are still to come
     int named(int what, const char* s);           // a name's number (stageName); -1: none
 private:
     using Job = std::function<void()>; struct Picture { int w = 0, h = 0; std::vector<uint8_t> px; };

@@ -78,6 +78,9 @@ static Homes* hmNew(int tier) { Homes* h = (Homes*)halloc(sizeof(Homes)); memset
 EX(hmFree) void hmFree(Homes* h) { h->end_(); hfree(h); }
 EX(hmCast) void hmCast(Homes* h, int on) { h->caster = on; } // (its layer casts shadows on this tier)
 EX(hmPic) void hmPic(Homes* h, int k, u32 id) { h->pic[k] = id; }
+// (the tests': vertices of a chunk marked, or moved)
+EX(hmFlag) void hmFlag(Homes* h, int c, int first, int n, int val) { h->flag(c, first, n, val); }
+EX(hmShift) void hmShift(Homes* h, int c, int first, int n, double dy) { h->shift(c, first, n, dy); }
 // (the tests': how many vertices are marked as damaged, of the pieces not sent yet; o: the box they lie in, x0, z0, x1, z1)
 EX(hmMarked) int hmMarked(Homes* h, double* o) {
   int n = 0; o[0] = o[1] = 1e9; o[2] = o[3] = -1e9; for (int i = 0; i < h->H.n; i++) { const Homes::Home& P = h->H.p[i]; if (!P.data) continue; const u8* d = Homes::part(P, Homes::DMG); for (int v = 0; v < P.nv; v++) if (d[v * 4]) { const double x = P.c[0] + P.pos[v * 4] / 16.0, z = P.c[2] + P.pos[v * 4 + 2] / 16.0; n++; o[0] = lo(o[0], x); o[1] = lo(o[1], z); o[2] = hi(o[2], x); o[3] = hi(o[3], z); } } return n;

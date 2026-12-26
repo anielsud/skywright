@@ -29,7 +29,7 @@ struct Shoot { i32 n, tris, a[ARRAYS]; bool wide, on; double box[6], ball[4]; };
 struct Plant { char place[16]; i32 at, v; double H, R, sway; char age; bool rock, small, hit; Shoot form[5]; }; // (its forms: the plain one, a leaner one for far off, then what stands by the camera at Medium, High, Ultra)
 struct Arr { u32 at; i32 n, kind, len; };
 struct PlantFile {
-  Packed f; u32 base = 0; bool on = false; Row<Plant> P = {}; Row<Arr> A = {}; Shoot cover[4] = {}; const char* why = "assets/models/plants.bin.gz is not here yet"; // (cover: grass, flower, scrub, fern)
+  Packed f; u32 base = 0; bool on = false, failed = false; Row<Plant> P = {}; Row<Arr> A = {}; Shoot cover[4] = {}; const char* why = "assets/models/plants.bin.gz is not here yet"; // (cover: grass, flower, scrub, fern)
   static bool truth(::Json& J) { const char c = J.at(); return c == 't' || c == 'f' ? J.yes() : J.num() != 0; }
   static void formOf(::Json& J, Shoot& o) {
     static const char* const N[ARRAYS] = {"idx", "pos", "uv", "nor", "col", "wind"}; o = {}; o.on = true;
@@ -124,7 +124,7 @@ static canopy::Canopy* canopyOf(const u8* b, u32 n, double start, double gain, c
 }
 // a late file here (id: what was asked for; state: placeFiles.h ldFile's: 0 it came): b is ours. false: it is not such a file
 static bool lateFile(u32 id, int state, u8* b, u32 n) {
-  AtHome h; const int kind = id % LATE_KINDS; if (kind == LATE_PLANTS) { if (state) hfree(b); else return plants::file().open(b, n); return true; } if (kind == LATE_SIGNS) return lateSigns((i32)(id / LATE_KINDS), state, b, n); Growth* g = 0; for (int k = 0; k < growths().n; k++) if (growths().p[k]->id == (i32)(id / LATE_KINDS)) g = growths().p[k]; if (!g || state || (g->far && kind == LATE_CANOPY)) { hfree(b); return true; }
+  AtHome h; const int kind = id % LATE_KINDS; if (kind == LATE_PLANTS) { auto& F = plants::file(); if (state) { hfree(b); if (!F.on) { F.why = "assets/models/plants.bin.gz could not be fetched"; F.failed = true; } return true; } F.failed = !F.open(b, n); return !F.failed; } if (kind == LATE_SIGNS) return lateSigns((i32)(id / LATE_KINDS), state, b, n); Growth* g = 0; for (int k = 0; k < growths().n; k++) if (growths().p[k]->id == (i32)(id / LATE_KINDS)) g = growths().p[k]; if (!g || state || (g->far && kind == LATE_CANOPY)) { hfree(b); return true; }
   Packed f; if (!f.open(b, n, false) || !f.all()) { f.free(); return false; } bool ok; if (kind == LATE_STREETS) { const u32 m = f.size; u8* t = f.taken(); OnePlace* const was = thePlace; thePlace = g->at; /* (which squares have trees of their own) */ ok = g->F->survey(t, m); thePlace = was; } else { g->far = canopyOf(f.out, f.size, g->from, g->gain, g->canopyTree); ok = g->far != 0; f.free(); } return ok;
 }
 

@@ -63,7 +63,7 @@ export class RoundK {
   picture(dt, full) {
     const f = this.f, { ac, world } = f, rig = this.rig, c = rig.cam, p = c.position, q = c.quaternion, m = c.projectionMatrix.elements; this.pc ||= this.E.pcNew() >>> 0; const E = WorldK.of(world).E, at = E.pcAt(this.pc, 0) >>> 0;
     new Float64Array(E.memory.buffer, at, 21).set([p.x, p.y, p.z, q.x, q.y, q.z, q.w, m[0], m[5], dt, f.t, +!!full, this.gvis.shown ? this.gvis.grey : 0, world.half, world.tiles?.far.viewDist() ?? 0, ac.x.x, ac.x.y, ac.x.z, ac.radius, +!(ac.dead || ac.wrecked), rig.mode === 'cockpit' && !ac.dead && rig.near ? rig.near : 0]);
-    E.pcTake(this.pc, world.wx.p); return new Float64Array(E.memory.buffer, E.pcAt(this.pc, 1) >>> 0, 10);
+    E.pcTake(this.pc, world.wx.p); return new Float64Array(E.memory.buffer, E.pcAt(this.pc, 1) >>> 0, 12);
   }
   end() { if (this.crew) this.crew.flown = false; this.shown?.end(); this.shown = null; if (this.foot) { const N = noWorld().E; N.hfree(this.seats); N.hfree(this.foot); this.foot = 0; } if (this.p) this.E.rdEnd(this.p); if (this.pc) this.E.pcEnd(this.pc); this.p = this.pc = 0; }
 }
