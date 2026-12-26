@@ -161,7 +161,7 @@ struct City : Walled {
   // frame is drawn (else only what streams)
   enum { A_CAM, A_GROUND = 3, A_SHOWN, A_HOW, A_SPLIT, A_SINK, A_BUDGET, A_OCC, A_HOUR = 14, A_N = 25 };
   void frame(const double* a_, int drawn) {
-    double a[A_N]; memcpy(a, a_, sizeof a); if (feeder) feeder(feeds); begin(); for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); spent.n = 0;
+    double a[A_N]; memcpy(a, a_, sizeof a); if (feeds) feeder(feeds); /* (feeds, not feeder: the first function whose address is taken is number 0 here) */ begin(); for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); spent.n = 0;
     static const int USERS[3] = {SET, DRAW, MI}; for (const int k : USERS) { for (int q = 0; q < bin[k].n; q++) drop(k, bin[k].p[q]); bin[k].n = 0; } for (int q = 0; q < bin[MESH].n; q++) scrap(bin[MESH].p[q]); bin[MESH].n = 0;
     if (!farMi) { blanks(); for (int w = 0; w < WALLS; w++) dressWall(w); farMi = mi(tier ? mat::far_city_low_r : mat::far_city_low); put3(farMi, par::far_city_low::diffuse, 1, 1, 1); }
     upload(a[A_BUDGET]); int k = 0; for (int q = 0; q < made.n; q++) { const int i = made.p[q]; if (M.p[D.p[i].mass].in && D.p[i].given) make(i); else made.p[k++] = i; } made.n = k;
