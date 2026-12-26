@@ -13,7 +13,8 @@ struct Sheets : Kit {
   // one's, the land cover's, the light; then the pictures and how each is read
   struct Feed { float sun[4], sat[4], cliff[4], wb[4], hiR[4], rock[9][4], farR[4], cover[4], fade[4], light[4]; u32 hi[2], far[2], land[2], grain[2], pave[2], gravel[2], slabs[2], shade[2]; float bands[10][4], hills[4]; }; // (bands: the rock's, by height; shade, hills: the hills' shadow, where it lies and how much of it is drawn. light: the lamps', 1 a place that is no city, 1 a desert, 1 the islands)
   struct One { u32 uid, mesh, strips, d, cast, ds, bank, db, rimmed, far, df; }; // (uid: the square's that is drawn, 0 none; rimmed: its bank is made, or it has none; far: it has the far picture; df: a near one's far triangles)
-  struct Rim { i32 x, z; float h, old; i32 side; }; // (cm in the square; the new ground's height and the old's there, m)
+  struct Rim { i32 x, z; float h, old; i32 side; float out; }; // (cm in the square; the new ground's height and the old's there, m, and the old's OUT further out)
+  static constexpr double OUT = 4;
   enum { NEAR_PIC, FAR_PIC, STRIP, NMI };
   Feed now, was; One* at; squares::Slot* of; i32 n, ver, first, drawn, tris; u32 kinds, mis[NMI], blank, rock; bool paved; Row<Rim> rims; i32 rimOf;
 
@@ -55,7 +56,7 @@ struct Sheets : Kit {
       for (int e = 0; e < 4; e++) {
         const Slot* by = slot(h->a + (e == 1) - (e == 0), h->c + (e == 3) - (e == 2)); if (by && by->is) continue; u8* got = azero<u8>(h->nv); struct P { i32 t, y; }; P* p = anew<P>(h->nv); int m = 0;
         for (int t = 0; t < h->part[P_SEA + 1]; t++) { if (t >= h->part[P_BUILT] && t < h->part[P_SEA]) continue; for (int q = 0; q < 3; q++) { const u32 i = h->wide ? ((const u32*)(b + h->ix))[t * 3 + q] : ((const u16*)(b + h->ix))[t * 3 + q]; const V& c = v[i]; if (got[i] || (e < 2 ? c.x : c.z) != (e & 1 ? SIDE_CM : 0)) continue; got[i] = 1; const P w = {e < 2 ? c.z : c.x, (i32)h->cm(c.y)}; int j = m++; for (; j && p[j - 1].t > w.t; j--) p[j] = p[j - 1]; p[j] = w; } }
-        for (int i = 0; i < m; i++) { const P& A = p[i]; const bool end = i == m - 1; const P& B = p[end ? i : i + 1]; const int cut = end ? 1 : (B.t - A.t + 999) / 1000; for (int q = 0; q < cut; q++) { const double f = (double)q / cut; const i32 t = A.t + (i32)jround((B.t - A.t) * f), w = e & 1 ? SIDE_CM : 0; rims.push({e < 2 ? w : t, e < 2 ? t : w, (float)((A.y + (B.y - A.y) * f) * .01), 0, e}); } }
+        for (int i = 0; i < m; i++) { const P& A = p[i]; const bool end = i == m - 1; const P& B = p[end ? i : i + 1]; const int cut = end ? 1 : (B.t - A.t + 999) / 1000; for (int q = 0; q < cut; q++) { const double f = (double)q / cut; const i32 t = A.t + (i32)jround((B.t - A.t) * f), w = e & 1 ? SIDE_CM : 0; rims.push({e < 2 ? w : t, e < 2 ? t : w, (float)((A.y + (B.y - A.y) * f) * .01), 0, e, 1e9f}); } }
       }
       if (rims.n) return rims.n;
     }
@@ -63,11 +64,13 @@ struct Sheets : Kit {
   }
   // the bank, of what the page has answered
   void bank() {
-    using namespace squares; if (!rims.n || rimOf >= n) return; One& o = at[rimOf]; const i32 a = MAP.a0 + rimOf % MAP.na, c = MAP.c0 + rimOf / MAP.na; const int m = rims.n; float lo_ = 1e9f, hi_ = -1e9f; for (int i = 0; i < m; i++) { Rim& r = rims.p[i]; if (!(r.old > r.h - 60 && r.old < r.h + 60)) r.old = r.h; lo_ = (float)lo(lo_, lo(r.old, r.h) - 3); hi_ = (float)hi(hi_, hi(r.old, r.h)); }
-    V* v = anew<V>(m * 2); i8* nn = anew<i8>(m * 8); u16* I = anew<u16>(m * 12); int ni = 0; for (int i = 0; i < m; i++) { const Rim& r = rims.p[i]; for (int q = 0; q < 2; q++) { const double y = q ? hi(r.old, r.h) : lo(r.old, r.h) - 3; v[i * 2 + q] = {(u16)r.x, (u16)jround((y - lo_) * 100), (u16)r.z, 0}; i8* d = nn + (i * 2 + q) * 4; d[0] = d[2] = 0; d[1] = 127; d[3] = GROUND; }
-      if (i + 1 < m && rims.p[i + 1].side == r.side) { const u16 p = (u16)(i * 2), T[12] = {p, (u16)(p + 1), (u16)(p + 2), (u16)(p + 1), (u16)(p + 3), (u16)(p + 2), p, (u16)(p + 2), (u16)(p + 1), (u16)(p + 1), (u16)(p + 2), (u16)(p + 3)}; for (const u16 t : T) I[ni++] = t; } } // (seen from both sides)
-    rims.n = 0; if (!ni) return; static const Attr A[2] = {{POSITION, 0, U16 | 2, 0, 0, 8}, {CUSTOM0, 1, I8 | 3, 0, 0, 4}}; const Buf B[2] = {{v, (u32)m * 16 - 2}, {nn, (u32)m * 8}}; const float half = SIDE_CM / 2.f, up = (hi_ - lo_) * 50; const Box box = {{half, up, half}, {half, up + 1, half}};
-    const float M[16] = {.01f, 0, 0, 0, 0, .01f, 0, 0, 0, 0, .01f, 0, (float)(a * SIDE_M), lo_, (float)(c * SIDE_M), 1}; How w; w.at = M; o.bank = mesh(m * 2, A, 2, B, 2, I, ni, box, 2); o.db = draw(o.bank, mis[o.far ? FAR_PIC : NEAR_PIC], w);
+    using namespace squares; if (!rims.n || rimOf >= n) return; One& o = at[rimOf]; const i32 a = MAP.a0 + rimOf % MAP.na, c = MAP.c0 + rimOf / MAP.na; const int m = rims.n, R = MAP.s[rimOf].is & 16 ? 3 : 2; float lo_ = 1e9f, hi_ = -1e9f; for (int i = 0; i < m; i++) { Rim& r = rims.p[i]; if (!(r.old > r.h - 60 && r.old < r.h + 60)) r.old = r.h; if (R < 3 || !(r.out > r.old - 60 && r.out < r.old + 60)) r.out = r.old; lo_ = (float)lo(lo_, lo(lo(r.old, r.h), r.out) - 3); hi_ = (float)hi(hi_, hi(hi(r.old, r.h), r.out)); }
+    // a place that is no city has flat meadows across such a border: from its top the bank goes on under the terrain, OUT wide, so that a pixel right on the border which neither covers (the terrain is cut out pixel by pixel) shows the ground's colour and not the sky's
+    V* v = anew<V>(m * R); i8* nn = anew<i8>(m * R * 4); u16* I = anew<u16>(m * (R - 1) * 12); int ni = 0; const int in = R > 2 ? (int)(OUT * 100) : 0; const double tall = hi_ - lo_ > 650 ? 25 : 100; /* (in: room for what lies outside the square; tall: steps a metre) */ const auto T = [&](u16 p, u16 q) { const u16 t[12] = {p, q, (u16)(p + R), q, (u16)(q + R), (u16)(p + R), p, (u16)(p + R), q, q, (u16)(p + R), (u16)(q + R)}; for (const u16 k : t) I[ni++] = k; }; // (seen from both sides)
+    for (int i = 0; i < m; i++) { const Rim& r = rims.p[i]; for (int q = 0; q < R; q++) { const double y = q == 2 ? r.out - .03 : q ? hi(r.old, r.h) : lo(r.old, r.h) - 3; const int go = q == 2 ? in : 0; v[i * R + q] = {(u16)(r.x + in + (r.side == 0 ? -go : r.side == 1 ? go : 0)), (u16)jround((y - lo_) * tall), (u16)(r.z + in + (r.side == 2 ? -go : r.side == 3 ? go : 0)), 0}; i8* d = nn + (i * R + q) * 4; d[0] = d[2] = 0; d[1] = 127; d[3] = GROUND; }
+      if (i + 1 < m && rims.p[i + 1].side == r.side) { T((u16)(i * R), (u16)(i * R + 1)); if (R > 2) T((u16)(i * R + 1), (u16)(i * R + 2)); } }
+    rims.n = 0; if (!ni) return; static const Attr A[2] = {{POSITION, 0, U16 | 2, 0, 0, 8}, {CUSTOM0, 1, I8 | 3, 0, 0, 4}}; const Buf B[2] = {{v, (u32)(m * R) * 8 - 2}, {nn, (u32)(m * R) * 4}}; const float half = SIDE_CM / 2.f, up = (float)((hi_ - lo_) * tall / 2); const Box box = {{half + in, up, half + in}, {half + in, up + 1, half + in}};
+    const float M[16] = {.01f, 0, 0, 0, 0, (float)(1 / tall), 0, 0, 0, 0, .01f, 0, (float)(a * SIDE_M - in * .01), lo_, (float)(c * SIDE_M - in * .01), 1}; How w; w.at = M; o.bank = mesh(m * R, A, 2, B, 2, I, ni, box, 2); o.db = draw(o.bank, mis[o.far ? FAR_PIC : NEAR_PIC], w);
   }
   void frame(bool on) {
     const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { memset((void*)at, 0, n * sizeof(One)); kinds = rock = 0; }

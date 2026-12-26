@@ -143,7 +143,7 @@ static void soilTo(Sheets& H, const Soil& s, u32 lots, u32 howLots) {
 // where they end: the old ground's height along the edge, in the World's place, for the bank between the two (a square's a frame)
 static void rims(Sheets& H, const Soil& s) {
   const int n = H.rim(); if (!n || !s.home) return; const i32 a = MAP.a0 + H.rimOf % MAP.na, c = MAP.c0 + H.rimOf / MAP.na; OnePlace* const was = placeNow(); turnTo((OnePlace*)(uptr)s.home);
-  for (int k = 0; k < n; k++) { Sheets::Rim& r = H.rims.p[k]; const double x = a * squares::SIDE_M + r.x / 100.0, z = c * squares::SIDE_M + r.z / 100.0; double h = sampleToday(GND, x, z); if (h != h) h = outside(x, z); r.old = (float)h; } turnTo(was);
+  for (int k = 0; k < n; k++) { Sheets::Rim& r = H.rims.p[k]; const double x = a * squares::SIDE_M + r.x / 100.0, z = c * squares::SIDE_M + r.z / 100.0; const auto old = [](double x, double z) { const double h = sampleToday(GND, x, z); return (float)(h == h ? h : outside(x, z)); }; r.old = old(x, z); if (MAP.s[H.rimOf].is & 16) r.out = old(x + (r.side == 1 ? Sheets::OUT : r.side == 0 ? -Sheets::OUT : 0), z + (r.side == 3 ? Sheets::OUT : r.side == 2 ? -Sheets::OUT : 0)); } turnTo(was);
 }
 
 // ---- what the host calls. A World's, as long as it: what is told is written where it lies
