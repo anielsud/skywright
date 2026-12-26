@@ -1,7 +1,7 @@
 // Node suite: the flight's effects as C++ draws them (kern/effects.h), through the page's own layer (src/gfx/layers/fx.js), into a renderer made of maps (node/pagecore.mjs, besideFx.mjs). Every
 // number told to the renderer is finite, each effect is seen and goes again, nothing is refused, nothing sent when nothing changed, nothing left behind; put by and taken back; a new renderer.
 import * as THREE from 'three';
-import { FLOATS, now, drawn, both, unused, gone } from './node/besideFx.mjs';
+import { FLOATS, now, drawn, set as setUp, unused, gone } from './node/besideFx.mjs';
 import { core } from '../../src/gfx/mode.js';
 import { Effects, Streaks } from '../../src/effects.js';
 import { BoatPart as BoatFX } from './pieces.js';
@@ -38,7 +38,7 @@ const unsound = (L) => L.find((d) => [d.m, d.box, ...Object.values(d.par), d.set
 // the effects on the whole picture, for a flight F: { look: the numbers it reads; frame(); told(): what the renderer was told; hot(): places that shimmer }
 async function screens(F, how = {}) {
   Object.assign(QUALITY, { post: true, screen: { ao: true, shafts: true, shock: true, shimmer: true } }); // (a case before may have left a lower quality's)
-  const look = new Look(), B = await both(['post.screen'], [], F, how); const sent = () => B.N.C.screen || { flags: 0, mats: [], n: [] };
+  const look = new Look(), B = await setUp(['post.screen'], F, how); const sent = () => B.N.C.screen || { flags: 0, mats: [], n: [] };
   return { B, look, told: sent, frame(cam) { return B.L.reduce((n, l) => n + l.frame({ camera: cam, globals: { look } }), 0); }, hot: () => sent().n.slice(29).filter((x, i) => i & 1 && x > 0).length,
     async end() { B.end(); const o = await gone(B.N), t = sent(); return o || (t.flags || t.mats.some((m) => m) ? `the effects still on: ${JSON.stringify(t)}` : ''); } };
 }
@@ -51,7 +51,7 @@ const CASES = {
   // every effect, until each ring has gone round more than once; a slow frame in which one is filled over; the light changing; all of it dying away
   async particles({ ok, add }) {
     const W = sky(), X = new Effects(); X.E.fxSeed(12345); const F = { world: W, effects: X }, cam = new THREE.PerspectiveCamera(), wind = new THREE.Vector3(3, 0, -2), p = new THREE.Vector3(), v = new THREE.Vector3(), t = R;
-    const B = await both(['fx'], [], F, {});
+    const B = await setUp(['fx'], F, {});
     const DO = [() => X.trail(p, new THREE.Color(1, 0.2, 0.1), 1.5), () => X.engineSmoke(p, v), () => X.flame(p, v, 2), () => X.burn(p, 1), () => X.sparks(p, v, 12), () => X.dust(p, v, 'sand', 4), () => X.spray(p, 40), () => X.splash(p, 20), () => X.tireSmoke(p), () => X.feathers(p), () => X.leaves(p), () => X.explosion(p, 1), () => X.puff(p, v, { life: 2 })];
     let bad = '', idle = 0, most = 0, seen = 0, dark = 0; const step = (i) => { B.frame(cam); const L = drawn(B.N), w = unsound(L); if (w) bad ||= `frame ${i}: ${w}`; most = Math.max(most, L.length); if (L.length) seen++; else dark++; idle += B.again(cam); };
     for (let i = 0; i < 5; i++) { X.update(1 / 60, wind); step(i); } /* (nothing yet) */
@@ -69,7 +69,7 @@ const CASES = {
   async wake({ c, ok, add, presets }) {
     const W = sky(), X = new Effects(), ac = new Aircraft(structuredClone(presets.find((p) => p.name === c.boat))), f = ac._f, b = ac.boat, set = (o, t, k, v) => { f[field(o, t, k)] = v; }, H = (k, v) => set(ac, 'head', k, v), jets = ac.parts.filter((p) => p.d.cannon);
     X.E.fxSeed(12345); const spawned = () => X.smoke.look().spawns + X.fire.look().spawns;
-    const boatFx = new BoatFX(ac, X), F = { world: W, effects: X, boatFx }, cam = new THREE.PerspectiveCamera(), t = R, e = new THREE.Euler(); const B = await both(['fx'], [], F, {});
+    const boatFx = new BoatFX(ac, X), F = { world: W, effects: X, boatFx }, cam = new THREE.PerspectiveCamera(), t = R, e = new THREE.Euler(); const B = await setUp(['fx'], F, {});
     let bad = '', idle = 0, seen = 0, slam = 0; ac.x.set(100, 0.2, -50);
     for (let i = 0; i < 700; i++) {
       const still = i > 300 && i < 330, gone = i > 420 && i < 600, dt = still ? 0 : i % 50 === 7 ? 0.2 : 1 / 30, spd = gone ? 0.5 : (Math.sin(i / 40) * 0.5 + 0.4) * 24;
@@ -83,7 +83,7 @@ const CASES = {
   },
   // a rocket's: slow, fast, turning; seen, not seen, in thin air; the camera thrown somewhere else
   async streaks({ ok, add }) {
-    const W = sky(), X = new Effects(), streaks = new Streaks(X), F = { world: W, effects: X, streaks }, ac = { v: new THREE.Vector3(), airFx: 1, dead: false }, at = new THREE.Vector3(5, 900, -3), cam = new THREE.PerspectiveCamera(); const B = await both(['fx'], [], F, {}); 
+    const W = sky(), X = new Effects(), streaks = new Streaks(X), F = { world: W, effects: X, streaks }, ac = { v: new THREE.Vector3(), airFx: 1, dead: false }, at = new THREE.Vector3(5, 900, -3), cam = new THREE.PerspectiveCamera(); const B = await setUp(['fx'], F, {}); 
     let bad = '', idle = 0, seen = 0; for (let i = 0; i < 600; i++) {
       const dt = i % 60 === 9 ? 0 : 1 / 40, V = i < 40 ? 20 : 300 * Math.abs(Math.sin(i / 90)); ac.v.set(Math.sin(i / 50) * V, Math.cos(i / 50) * V, V * 0.2); at.addScaledVector(ac.v, dt); if (i === 200) at.x += 5000; ac.airFx = i > 300 && i < 380 ? 0.1 : i > 500 ? undefined : 1; ac.dead = i > 560; const on = i < 420 || i > 470;
       streaks.update(dt, at, ac, on); B.on(i % 29 !== 28); B.frame(cam); const L = drawn(B.N), w = unsound(L); if (w) bad ||= `frame ${i}: ${w}`; if (L.length) seen++; idle += B.again(cam);
@@ -96,7 +96,7 @@ const CASES = {
     const W = Object.assign(sky(), { W: { rain: 0, cover: 0 } }), X = new Effects(), craft = (n) => new Aircraft(structuredClone(presets.find((p) => p.name === n))), A = ['SR-71 Blackbird', 'Viper'].map(craft), said = [], pair = (ac) => { const now = new SonicFX(ac, X); now.onBoom = (p, v) => said.push(`boom ${[p.x, v.z].every(Number.isFinite)}`); now.onMilestone = (n) => said.push(`mach ${n}`); return { ac, now }; };
     X.E.fxSeed(12345); const P = A.map(pair), players = new Map([[2, { remote: { sonic: P[1].now } }]]), F = { world: W, effects: X, sonic: P[0].now, net: { players } }, cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000), t = R, e = new THREE.Euler();
     const H = []; for (const k of [0, 1]) H.push(await screens({ world: { qName: 'high' }, effects: X, get sonic() { return P[k].now; } })); /* (where hot air shimmers: seen in what the whole picture's effects are told) */
-    const B = await both(['fx'], [], F, {}); /* (the last renderer made: the numbers are its) */
+    const B = await setUp(['fx'], F, {}); /* (the last renderer made: the numbers are its) */
     let bad = '', hot = '', idle = 0, hazes = 0; const most = {}, kinds = {};
     for (let i = 0; i < 900; i++) {
       const dt = i % 70 === 3 ? 0 : i % 50 === 7 ? 0.2 : 1 / 30; W.W.rain = i > 300 ? 1 : 0; W.W.cover = i > 500 ? 0.8 : 0; if (i === 400) W.U.litColor.value.setRGB(0.3, 0.3, 0.6);
@@ -124,7 +124,7 @@ const CASES = {
     try {
       const root = new THREE.Group(), side = (fn, o) => { const lp = { fns: [], hook(f) { this.fns.push(f); } }, m = new THREE.Matrix4().makeRotationX(-0.35).setPosition(o * 0.6, 0.345, -0.62), g = new THREE.PlaneGeometry(0.182, 0.152).applyMatrix4(m), q = fn(lp, root, g, o ? {} : { occluders: [[0, 0.2535, -0.635, 0.068, 0.021, 0.056], [0.12, 0.252, -0.665, 0.027, 0.017, 0.015]] }); if (fn === collimatedHud) lp.fns.push((S, dt) => { look(q, S, dt); watched(q); }); q.matrixAutoUpdate = false; q.matrix.makeTranslation(0, 1.2, -3); return { lp, q }; };
       let glass = [side(collimatedHud, 0), side(collimatedHud, 1)]; const solos = () => [{ what: SOLO.DISC }, ...glass.map(({ q }) => ({ what: SOLO.HUD, mesh: q }))], ac = { root, built: { solos: solos() } }, F = { ac, effects: X }, cam = new THREE.PerspectiveCamera(), e = new THREE.Euler(), S = { ...REST, hasRetract: 1 };
-      const B = await both(['F.hud'], [], F, {}), had = { values: () => [...B.N.C.tex.values()].filter((T) => T.w === 512 && T.h === 512).map((T) => ({ d: new Uint8Array(T.data), n: T.writes, part: T.writes - 1 })) };
+      const B = await setUp(['F.hud'], F, {}), had = { values: () => [...B.N.C.tex.values()].filter((T) => T.w === 512 && T.h === 512).map((T) => ({ d: new Uint8Array(T.data), n: T.writes, part: T.writes - 1 })) };
       const sent_ = () => [...had.values()].reduce((s, h) => s + h.n, 0), as = (q) => new Uint8Array(q.numbers.E.memory.buffer, q.numbers.E.figuresPicture(q.numbers.p) >>> 0, 512 * 512); let bad = '', sent = '', idle = 0, over = 0, seen = 0, sends = 0, part = 0;
       for (let i = 0; i < 700; i++) {
         ms += 33; const inside = i % 120 < 70, gone = i % 90 > 80; if (i === 496) { for (const { q } of glass) root.remove(q); glass = [side(collimatedHud, 0)]; ac.built.solos = solos(); }
@@ -158,7 +158,7 @@ const CASES = {
   // ground and too high for a shadow; out of sight; another vehicle; none at all where there are shadow maps
   async shadow({ c, ok, add, presets }) {
     const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('islands'), { STOCK_FIT } = await import('../../src/launchpad.js'), t = R, craft = (n) => { const h = HEADLESS.on; HEADLESS.on = false; const ac = new Aircraft(structuredClone(presets.find((p) => p.name === n))); HEADLESS.on = h; new THREE.Group().add(ac.root); return ac; }, shade = SHADED[c.q], sun = { color: new THREE.Color(), intensity: 1 }, L = new THREE.Vector3();
-    const w = new Proxy(W, { get: (o, k) => (k === 'q' ? { shadows: shade } : k === 'qName' ? c.q : k === 'sun' ? sun : k === 'lightDir' ? L : k === 'groundAt' ? (x, z, y) => o.groundAt(x, z, y) : o[k]), set: (o, k, v) => { o[k] = v; return true; } }), F = { world: w, ac: craft('Kestrel') }, P = W.pad?.info || (W.pad.setStand(presets.find((p) => p.name === 'Rocket'), STOCK_FIT), W.pad.info), B = await both(['F.ac.softShadow'], [], F), e = new THREE.Euler(); let bad = '', idle = 0, seen = 0, dim = 0, edge = 0, sent = 0;
+    const w = new Proxy(W, { get: (o, k) => (k === 'q' ? { shadows: shade } : k === 'qName' ? c.q : k === 'sun' ? sun : k === 'lightDir' ? L : k === 'groundAt' ? (x, z, y) => o.groundAt(x, z, y) : o[k]), set: (o, k, v) => { o[k] = v; return true; } }), F = { world: w, ac: craft('Kestrel') }, P = W.pad?.info || (W.pad.setStand(presets.find((p) => p.name === 'Rocket'), STOCK_FIT), W.pad.info), B = await setUp(['F.ac.softShadow'], F), e = new THREE.Euler(); let bad = '', idle = 0, seen = 0, dim = 0, edge = 0, sent = 0;
     ok('made only where there is no shadow map', !!B.L[0].ctx.C === !shade); const AT = [[300, 60], [W.pad.x + P.rOut, W.pad.z, 3], [W.pad.x, W.pad.z + P.rOut, 6], [-900, 1500], [2000, -2776, 8] /* (a cliff) */, [0, 400]];
     for (let i = 0; i < 420; i++) {
       if (i === 220) { const b = craft('Dune Buggy'), left = (v) => v.parts.filter((p) => p.alive), n = Math.min(left(b).length, left(F.ac).length); for (const v of [b, F.ac]) for (const p of left(v).slice(n)) p.alive = false; B.frame(null); F.ac = b; } /* (another, as many parts left on it) */ const ac = F.ac, [x, z, near1 = 30] = AT[(i >> 3) % AT.length], up = i % 40 < 28 ? 1 + t() * t() * 25 : 60 + t() * 300; ac.x.set(x + (t() - 0.5) * near1, 0, z + (t() - 0.5) * near1); ac.x.y = W.groundAt(ac.x.x, ac.x.z).h + up; if (near1 < 8 && i & 1) ac.x.y = W.pad.top + 0.3; /* (under the edge of the stand it would lie on from above) */ e.set((t() - 0.5) * 1.5, t() * 6, (t() - 0.5) * 2); ac.q.setFromEuler(e); ac.root.position.copy(ac.x); ac.root.quaternion.copy(ac.q); ac.root.visible = i % 37 !== 5;
