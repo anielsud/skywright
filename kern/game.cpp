@@ -225,7 +225,6 @@ EX(stCovered) int stCovered(Stream* s, double x0, double z0, double x1, double z
 EX(stPrint) u32 stPrint(Stream* s, double x0, double z0, double x1, double z1) { return s->print(x0, z0, x1, z1); } // (tests)
 EX(stPrio) double stPrio(Stream* s, int k, int lv) { return s->prio(k, lv); }
 EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }
-// the ground's drawing (land.h, streets.h; src/landK.js). s: the streaming it draws, or none; n, np: how many numbers (fours) and textures its bank has; ani: log2 of the anisotropy
 }
 namespace land {
 // a road tile's ribbons out of its block (roadTiles.h), in the order the tile was put together. skins: roads.h's slots' (tarmac, shoulder, pavement, -, deck, path, skirt; -1: not drawn)

@@ -33,7 +33,7 @@ export class TapeCore {
         const q = u[p + 1], ix = q === 0xff, A = ix || M.attrs.find((x) => x.buf === q), all = ix ? M.nix * M.wide : A ? M.verts * A.stride : 0, off = u[p + 2], end = off + d.byteLength; if (!A || end > all) { this.no(`mesh ${u[p]} buffer ${q}: bytes to ${end} of ${all}`); } else {
           if (off <= (M.had[q] || 0)) M.had[q] = Math.max(M.had[q] || 0, end); let B = ix ? M.ix?.buffer : M.bufs[q]; if (d.byteLength === all) B = d; else { B ||= new ArrayBuffer(all); new Uint8Array(B, off).set(new Uint8Array(d)); }
           if (ix) { M.ix = new (M.wide === 4 ? Uint32Array : Uint16Array)(B); for (const v of new M.ix.constructor(d)) if (v >= M.verts) { this.no(`mesh ${u[p]}: a corner ${v} of ${M.verts}`); break; } } else M.bufs[q] = B; } } }
-      else if (op === 0x0110) { this.make('tex', u[p], { w: u[p + 1], h: u[p + 2], format: u[p + 4] & 255, levels: (u[p + 4] >>> 16) & 255, usage: u[p + 4] >>> 24 }); used = 5; }
+      else if (op === 0x0110) { this.make('tex', u[p], { w: u[p + 1], h: u[p + 2], layers: u[p + 3], format: u[p + 4] & 255, levels: (u[p + 4] >>> 16) & 255, usage: u[p + 4] >>> 24 }); used = 5; }
       else if (op === 0x0111) { /* (all of it, or a part) */
         const T = this.live('tex', u[p]), d = data(9, u[p + 8]), [x, y] = [u[p + 2], u[p + 3]], [w, h] = [u[p + 5], u[p + 6]]; if (T) {
           T.writes = (T.writes || 0) + 1; const z = { 1: 4, 2: 4, 4: 16, 5: 1 }[T.format], whole = !x && !y && w === T.w && h === T.h; if (u[p + 1] || x + w > T.w || y + h > T.h || (z ? d.byteLength !== w * h * z : !whole) || (!whole && !T.data)) this.no(`texture ${u[p]}: ${d.byteLength} bytes for ${w} x ${h} at ${x}, ${y} of ${T.w} x ${T.h}`);

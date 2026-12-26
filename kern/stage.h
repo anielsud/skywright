@@ -57,7 +57,7 @@ struct Stage : Kit {
   u8* room(int f, int w, int h) {
     px = 0; if (!landed(f)) return 0; Kept& q = k[f];
     if (f < PICTURES) { q.id = own(MATERIAL); u32* p = PEN.t.rec(R_MAT | (u32)(-w & 3) << 16, 1 + (w + 3) / 4); p[0] = q.id; if (w) p[(w + 3) / 4] = 0; return (u8*)(p + 1); }
-    const Pic& P = PICT[f - PICTURES]; pw = w; ph = h; if (P.layers) return px = anew<u8>(w * h * 4); q.id = texture(w, h, P.format, levelsOf(w, h)); if (P.format == R8) return px = anew<u8>(w * h * 4);
+    const Pic& P = PICT[f - PICTURES]; pw = w; ph = h; if (P.layers) return px = azero<u8>(w * (h > w * (P.layers + 1) ? h : w * (P.layers + 1)) * 4); /* (one too short: what isn't there is nothing) */ q.id = texture(w, h, P.format, levelsOf(w, h)); if (P.format == R8) return px = anew<u8>(w * h * 4);
     u32* p = PEN.t.rec(R_TEX_DATA, 9 + w * h); p[0] = q.id; p[1] = p[2] = p[3] = p[4] = 0; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = (u32)(w * h * 4); n[B_TEX] += w * h * 4; return px = (u8*)(p + 9);
   }
   // it is in the room it was given

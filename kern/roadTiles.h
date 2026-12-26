@@ -252,6 +252,9 @@ EX(rgAny) const void* rgAny(RoadTiles* g, const i32* L, const i32* n, int near, 
   Row<i32> r[4] = {}; for (int c = 0; c < 4; c++) for (int k = 0; k < n[c]; k++) r[c].push(*L++); Row<u8> lean = {}; for (int k = 0; k < r[0].n; k++) { double b[4]; lean.push(g->boxOf(ROADS, r[0].p[k], b)); } const i32* N = near < 0 ? g->nIds : g->nIds + g->nNear[near]; const int nn = near < 0 ? g->nNear[g->nt] : g->nNear[near + 1] - g->nNear[near];
   RoadTiles::Arrays* A = g->tileArrays(r[0], lean.p, r[1], N, nn, r[2], r[3]); for (auto& v : r) hfree(v.p); hfree(lean.p); if (!A) return 0; if (here) return RoadTiles::here(1, A); packJob(1, A->p, A->n); return &PK; }
 // ---- to be drawn
+// (tests: one with nothing but blocks of another's making)
+EX(rgBare) RoadTiles* rgBare() { RoadTiles* g = (RoadTiles*)halloc(sizeof(RoadTiles)); memset((void*)g, 0, sizeof *g); return g; }
+EX(rgGive) void rgGive(RoadTiles* g, int tile, u8* block, int who) { g->news.push({tile, g->news.n, block, (u8)who}); }
 EX(rgFresh) int rgFresh(RoadTiles* g, int who) { return g->fresh(who); }
 EX(rgTold) const i32* rgTold(RoadTiles* g) { return g->told.p; }
 EX(rgTook) void rgTook(RoadTiles* g, int who) { g->took(who); }

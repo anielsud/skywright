@@ -6,7 +6,7 @@
 //              three Texture objects that game code fills and marks (needsUpdate): their data, never three's GPU copy.
 //              tex(t) gives the core texture for one, uploaded once and again whenever its version moves (the terrain
 //              shadow re-traced, the imagery repainted), with three's sampler settings (samplerOf(t)). The ground layers,
-//              drawn in C++ (kern/land.h), take theirs from here too (src/landK.js feed)
+//              drawn in C++ (kern/land.h), take theirs from here too (src/soilK.js)
 //   params     set(mi, list): the material parameters from the game's uniform values, sent only when they change
 //              (per-frame records are absolute state; an unchanged value is not sent again)
 import * as THREE from 'three';

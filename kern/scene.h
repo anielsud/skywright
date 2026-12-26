@@ -21,7 +21,7 @@ struct Soil {
   // as the host writes it. The tunnels near: their two ends (a, b); the rock's bands; the photographs' numbers and the rock's, in land.h's order (GROUND_); where they and the maps lie (tile:
   // corner, side, and how much of the ground's own shadow is drawn; shade: the shadows' map, how many tunnels are near); the tunnels' box; what of the core and of the patch is left out, the next finer drawn there
   double a[24][4], b[24][4], bands[24][4], ground[14][4], far[4], cover[4], tile[4], shade[4], box[4], ys[4], under[4], inner[4];
-  double lamp, close, seen, photo, region, city, desert, layout; // (the street lamps; the shadow drawn on what isn't the core or the patch; the World is to be seen; there are photographs; where it is)
+  double lamp, close, seen, photo, region, city, desert, layout; // (the street lamps; the shadow drawn on what isn't the core or the patch; the World is to be seen; there are photographs, 2: but the near one is no more; where it is)
   double stream, air, home, stays; // (the streets that are in, 0 none; the frame's air; the World's place, here.h; it outlives the flight)
   u32 pic[soil::PICS][2]; // (each: the texture, how it is read; 0: not there yet)
   // its own: the tiles, by which their meshes and maps are kept while no layer draws them (rest: that layer's Land)
@@ -52,7 +52,7 @@ static void feed(Ground& L) {
     for (int k = 0; k < BIT_TEX * 2; k++) { const u32 v = k < n ? b[k] : 0; *o++ = (float)(v & 0xffff); *o++ = (float)(v >> 16); } if (x > -(1 << 29)) { w[0] = (float)(x * m); w[1] = (float)(z * m); w[3] = (float)(f ? FINE_N : WIN_N); }
   }
   const float lamp = (float)s.lamp; row(at(PLAIN), s.ground[G_LOOK]); at(PLAIN)[2] = at(PLAIN)[3] = 0; const Region& R = REGIONS[(int)s.region]; float* t = at(TARMAC); t[0] = R.yellow; t[1] = s.city ? 1 : R.lit; t[2] = s.city ? 1 : 0; t[3] = lamp; t += (OWN_ROAD - TARMAC) * 4; t[0] = R.yellow; t[1] = R.lit; t[2] = 0; t[3] = lamp; at(WALK)[3] = lamp; at(PATHS)[0] = lamp;
-  u32* p = (u32*)(B + L.nums * 4); memcpy(p, s.pic, sizeof s.pic); p[so::BLANK * 2] = WHITE; p[so::BLANK * 2 + 1] = 0; if (s.photo) memcpy(p + so::NEAR_OR_BLANK * 2, s.pic[so::NEAR], 8); else { p[so::NEAR_OR_BLANK * 2] = WHITE; p[so::NEAR_OR_BLANK * 2 + 1] = 0; } for (int k = 0; k < 3; k++) { p[(so::ASPHALT_ACROSS + k) * 2] = s.pic[so::ASPHALT + k][0]; p[(so::ASPHALT_ACROSS + k) * 2 + 1] = s.pic[so::ASPHALT + k][1] & (aniso(1) - 1); }
+  u32* p = (u32*)(B + L.nums * 4); memcpy(p, s.pic, sizeof s.pic); p[so::BLANK * 2] = WHITE; p[so::BLANK * 2 + 1] = 0; if (s.photo == 1) memcpy(p + so::NEAR_OR_BLANK * 2, s.pic[so::NEAR], 8); else { p[so::NEAR_OR_BLANK * 2] = WHITE; p[so::NEAR_OR_BLANK * 2 + 1] = 0; } for (int k = 0; k < 3; k++) { p[(so::ASPHALT_ACROSS + k) * 2] = s.pic[so::ASPHALT + k][0]; p[(so::ASPHALT_ACROSS + k) * 2 + 1] = s.pic[so::ASPHALT + k][1] & (aniso(1) - 1); }
 }
 
 // ---- the skins: each a program's parameters, in land.h's order (FAMILIES)
@@ -155,6 +155,7 @@ EX(soilGone) void soilGone(Ground* L, int i, int j) { PEN.t.clear(); ground::gon
 // whether a tile is there as it was built that time (no); those that aren't among n of them (i, j, no) go
 EX(soilKeep) void soilKeep(Ground* L, const double* have, int n) { PEN.t.clear(); Row<Tiled>& T = L->of->tiles; for (int k = T.n - 1; k >= 0; k--) { const Tiled t = T.p[k]; bool is = false; for (int q = 0; q < n && !is; q++) is = have[q * 3] == t.i && have[q * 3 + 1] == t.j && have[q * 3 + 2] == t.no; if (!is) ground::gone(*L, t.i, t.j); } }
 EX(soilHas) int soilHas(const Soil* s, int i, int j, double no) { for (int k = 0; k < s->tiles.n; k++) { const Tiled& t = s->tiles.p[k]; if (t.i == i && t.j == j && t.no == no) return 1; } return 0; }
+EX(soilNeed) int soilNeed(const Ground* L, const float* box) { return L->need(0, box); } // (the suites': what a box of its first skin needs of a program)
 // (tools: how many chunks are drawn fine, how many blocks of far ones)
 EX(soilSets) int soilSets(const Ground* L, int kind) { int n = 0; for (int i = 0; i < L->g.n; i++) n += L->g.p[i].used && L->g.p[i].kind == kind && !L->g.p[i].old; return n; }
 }

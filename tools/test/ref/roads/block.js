@@ -31,6 +31,6 @@ export function ribbonsOf(U) {
 // a three.js geometry as one of its meshes; and such blocks given to the layers as roadsK.js does (fresh, took), all of them again to a layer just made (which reads structs)
 export function recOf(g, key, o = {}) { if (!g.boundingBox) g.computeBoundingBox(); const { min, max } = g.boundingBox; return { key, attrs: Object.entries(g.attributes).map(([n, a]) => [n, a.array, a.itemSize]), index: g.index.array, box: [min.x, min.y, min.z, max.x, max.y, max.z, 0, 0, 0, 0], order: 0, ...o }; }
 export function lender(E, putIn, structs) {
-  const L = [], had = new Map(); return { E, get structs() { had.clear(); return structs; }, fresh: (who) => L.slice(had.get(who) || 0), took: (who) => { had.set(who, L.length); },
-    give(tile, A) { const B = new U8(packAnswer(A)); L.push({ tile, at: putIn(E, B), bytes: B.length, poles: 0, heads: 0, n: 0 }); }, light(tile, P, H) { L.push({ tile, at: 0, bytes: 0, poles: P.length ? putIn(E, F32.from(P)) : 0, heads: P.length ? putIn(E, F32.from(H)) : 0, n: P.length / 4 }); } };
+  const L = [], had = new Map(), p = E.rgBare() >>> 0; return { E, p, /* (the ribbons: read in C++, kern/scene.h) */ get structs() { had.clear(); return structs; }, fresh: (who) => L.slice(had.get(who) || 0), took: (who) => { had.set(who, L.length); if (who === 1) E.rgTook(p, 1); },
+    give(tile, A) { const B = new U8(packAnswer(A)); L.push({ tile, at: putIn(E, B), bytes: B.length, poles: 0, heads: 0, n: 0 }); if (A.geos?.length) E.rgGive(p, tile, putIn(E, B), 1); }, light(tile, P, H) { L.push({ tile, at: 0, bytes: 0, poles: P.length ? putIn(E, F32.from(P)) : 0, heads: P.length ? putIn(E, F32.from(H)) : 0, n: P.length / 4 }); } };
 }
