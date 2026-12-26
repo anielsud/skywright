@@ -269,7 +269,7 @@ export class Audio {
   // ---------- the border: what the game worked out, into the nodes ----------
   // once the link is open
   attach(link) {
-    this.link = link; const mine = (of) => of === this.flight && this.ctx, on = (what, f) => link.on(`sound.${what}`, (of, ...a) => { if (mine(of) && this.ctx.state !== 'suspended') f(...a); }); // (a one-shot with the audio held back would only pile up, to go off all at once)
+    this.link = link; const mine = (of) => (of === this.flight || of === -1) && this.ctx /* (-1: in no flight, as a player joining while you're in the hangar) */, on = (what, f) => link.on(`sound.${what}`, (of, ...a) => { if (mine(of) && this.ctx.state !== 'suspended') f(...a); }); // (a one-shot with the audio held back would only pile up, to go off all at once)
     on('shot', (clip, gain, rate, delay, to) => this.shot(CLIPS[clip], { gain, rate, delay, dest: this.into(to) }));
     on('burst', (noise, filter, f, Q, peak, dur, delay, fEnd, to) => this.burst(NOISES[noise], FILTERS[filter], f, Q, peak, dur, this.into(to), delay, fEnd || null));
     on('tone', (wave, f0, f1, peak, dur, delay, to) => this.tone(WAVES[wave], f0, f1, peak, dur, delay, this.into(to)));

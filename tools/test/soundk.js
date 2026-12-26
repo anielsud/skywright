@@ -290,6 +290,9 @@ async function traps(r, design, presets, ok) {
     ok(`${n} late: a flight ended with its loops on: they're off`, on > 1 && !loopsDown(audio).length, `${on} on, then ${loopsDown(audio).join()}`);
     const later = L.slice(end + 1); ok(`${n} late: and nothing of it is heard after`, later.every((f) => !f.sources.length && !Object.keys(f.params).length), JSON.stringify(later.find((f) => f.sources.length || Object.keys(f.params).length)?.params || '').slice(0, 200));
   }
+  // in no flight (the hangar): what the game asks for by name is still heard
+  let asked = 0; const off = await hear(tape, 0, { tail: 20, at: (i, T) => { if (i === 319) { T.audio.endFlight(); T.sounds.end(); } if (i === 325) { T.sounds.play('click'); asked = i; } } });
+  ok('in no flight, what is asked for by name is heard', off[asked].sources.length > 0, off[asked].sources.length);
   // one flight after another, the first one's sounds still on their way
   const next = await hear(tape, 3, { at: (i, T) => { if (i === 100) { T.sounds.play('explosion', 1, V()); T.sounds.boom(1.5, V(), false); T.sounds.mission('record', 1, 12, 0.5); } if (i === 101) T.begin(); } });
   const stray = next.slice(101, 150).flatMap((f) => f.sources).filter((s) => /explosion|boom|record|sonic|debris_big/.test(s[0]));
