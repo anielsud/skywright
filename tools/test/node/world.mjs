@@ -19,7 +19,7 @@ import { gunzipSync } from 'node:zlib';
 import { FACADE_CUT } from '../../../src/cityBuild.js';
 import { fileURLToPath } from 'node:url';
 import { OldHits } from '../ref/hits.js';
-import { decodeLayout, groundBytes } from '../../../src/layout/format.js';
+import { groundBytes } from '../../../src/layout/format.js';
 import { meshChunk } from '../../../src/layout/mesh.js';
 import { Vehicles } from '../../../src/vehicles.js';
 import { Villages } from '../../../src/villageK.js';
@@ -94,9 +94,9 @@ export function bare(world) {
 export function lazyLayout(world) {
   const L = world.layout; if (!L || L.lazy || globalThis.SKY_LAYOUT_LAZY === false) return world;
   const mesh = (k) => { const e = L.index.get(k); if (!e) return undefined; let c = L.chunks.get(k);
-    if (!c) { c = { k, ix: e.ix, iz: e.iz, cx: (e.ix + 0.5) * L.size, cz: (e.iz + 0.5) * L.size, m: {}, phys: null, mesh: null, shown: null }; L.chunks.set(k, c);
+    if (!c) { c = L.hold(k);
       if (!e.file) c.buf = groundBytes(e.ix, e.iz, !!world.loc.city).buffer; else { const b = gunzipSync(readFileSync(REPO + L.dir + e.file)); c.buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
-      c.L = decodeLayout(c.buf); c.ready = Promise.resolve(); }
+      c.yes(); }
     if (!c.L) return undefined; /* (being fetched by the streaming: it meshes it) */
     if (!c.m.fine) { const { grid, G } = L.lattice(c.L); L.got(c, 'fine', meshChunk(c.L, grid, G, 'fine', L.edgeH(c)), null); }
     return Map.prototype.get.call(L.active, k); };
@@ -112,7 +112,10 @@ export function lazyLayout(world) {
   a lamp over the edge doesn't mesh the next chunk, and that one the next, across the city) */
   const quiet = (f) => (box) => { A.off++; try { return f(box); } finally { A.off--; } };
   L.subs = L.subs.map(quiet); const onActive = L.onActive.bind(L); L.onActive = (f) => onActive(quiet(f));
-  const unload = L.unload.bind(L); L.unload = (c) => { unload(c); L.on = true; }; /* (a chunk dropped far from the camera (World.update): meshed again when asked about) */
+  const left = L.left.bind(L); L.left = (c) => { left(c); L.on = true; }; /* (a chunk dropped far from the camera (World.update): meshed again when asked about) */
+  /* (what waits for a box's chunks, or asks for them, has them: the C++ knows only those that are in) */
+  const over = (x0, z0, x1, z1) => { const S = L.size; if (L.place) for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) if (L.index.has(i + ',' + j)) A.has(i + ',' + j); };
+  const ready = L.readyIn.bind(L), need = L.needIn.bind(L); L.readyIn = (...b) => { if (L.sq && !L.sq.readyIn(...b)) return false; over(...b); return ready(...b); }; L.needIn = (B) => { for (const b of B) over(...b); need(B); };
   return world;
 }
 // main.js's flight env for a World (the parts the flight model reads)

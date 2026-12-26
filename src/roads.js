@@ -1,15 +1,12 @@
 // Road networks at the real places (realworld.js maps them from OpenStreetMap): grading them (gradeReal), carving
 // them and the towns into the heightfield, painting them into the baked albedo. (Their meshes: roadsK.js.)
-import * as THREE from 'three';
-import { shareable, isShared, roadsFrom } from './ground.js';
-import { smoothstep, lerp, clamp } from './noise.js';
+import { shareable, roadsFrom } from './ground.js';
+import { smoothstep, lerp } from './noise.js';
 import { roadCopy, anyBridge, anyTube } from './netCols.js';
-import { VERGE, carveGrid, RoadSurface, PAVE, CITY_TOP, inside as inPoly } from './roadgrade.js';
+import { carveGrid, RoadSurface, CITY_TOP } from './roadgrade.js';
 import { levelOut } from './airportGround.js';
 // the network's grading (netGrade.js: in the network bake's key, netBake.js NET_CODE; this file isn't, so its meshes can change without a re-bake)
 export { resample, gradeReal, gateRoad, gatePins } from './netGrade.js';
-
-
 
 // Flatten the coarse heightfield under towns, then cut and fill the roads / rail into it.
 export function flattenGrid(w, net) {
@@ -141,129 +138,3 @@ function offPieces(rd) { const P = rd.pts, n = P.length, out = [], off = (i) => 
   for (let a = 0; a + 1 < n; a++) { if (!off(a)) continue; let b = a + 1; while (b + 1 < n && off(b)) b++; const keep = []; for (let i = a; i <= b; i++) if (i === a || i === b || (Math.hypot(P[i].x - P[a].x, P[i].z - P[a].z) >= END_MIN && Math.hypot(P[i].x - P[b].x, P[i].z - P[b].z) >= END_MIN)) keep.push(i); /* (no point within END_MIN of the piece's ends: a deck's last segment 0.1 m long left the one before it a joint, its round end a disc of deck 5 m out over the approach past the deck's end, Cross Bronx ramp: cars 0.47 m under it) */
     const pk = (A) => (A ? keep.map((i) => A[i]) : A); out.push(roadCopy(rd, { pts: pk(P), bridge: pk(rd.bridge), tube: pk(rd.tube), span: pk(rd.span), closed: false, jn: [] })); a = b; }
   return out; } // (not a road the baked layout draws and drives, on the ground: decks and tubes are today's everywhere, #371)
-
-
-// Lane paths for traffic: closed roads -> two loops; open roads -> out on one lane, back on the other.
-export function lanePaths(net) {
-  const paths = [];
-  const offset = (pts, off, closed) => pts.map((p, i) => {
-    const n = pts.length, a = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)], b = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
-    const d = new THREE.Vector3().subVectors(b, a).setY(0).normalize();
-    return new THREE.Vector3(p.x - d.z * off, p.y, p.z + d.x * off);
-  });
-  for (const rd of net.roads) {
-    if (rd.minor) continue; // (no traffic off the street network)
-    const lane = rd.width * 0.25, speed = rd.kind === 'highway' ? 27 : rd.kind === 'main' ? 20 : 11;
-    if (rd.closed) {
-      paths.push({ pts: offset(rd.pts, lane, true), speed, kind: rd.kind, bridge: rd.bridge });
-      const rev = rd.pts.slice().reverse(); paths.push({ pts: offset(rev, lane, true), speed, kind: rd.kind, bridge: rd.bridge.slice().reverse() });
-    } else {
-      const fwd = offset(rd.pts, lane, false), back = offset(rd.pts.slice().reverse(), lane, false);
-      paths.push({ pts: [...fwd, ...back], speed, kind: rd.kind, bridge: [...rd.bridge, ...rd.bridge.slice().reverse()] });
-    }
-  }
-  for (const p of paths) {
-    p.len = []; let L = 0; p.pts.forEach((q, i) => { if (i) L += q.distanceTo(p.pts[i - 1]); p.len.push(L); }); p.total = L + p.pts.at(-1).distanceTo(p.pts[0]);
-  }
-  return paths;
-}
-
-// Divided roads (#228): OSM maps each carriageway of a dual carriageway as its own (one-way) way, but the bake
-// doesn't keep 'oneway'. A road whose points mostly have another road running alongside it, parallel, 6-22 m from
-// centre line to centre line, is one carriageway of a pair: rd.median = +1 / -1, the side (+x: its right vector,
-// roads.js frame) the other carriageway is on. roadSurface.js paints it as one-way (no centre line; US: yellow on
-// the median side).
-export function findMedians(roads) {
-  const C = 25, cells = new Map(), key = (x, z) => Math.floor(x / C) + ',' + Math.floor(z / C);
-  roads.forEach((rd, ri) => { const P = rd.pts; for (let i = 0; i + 1 < P.length; i++) { const k = key((P[i].x + P[i + 1].x) / 2, (P[i].z + P[i + 1].z) / 2); let a = cells.get(k); if (!a) cells.set(k, (a = [])); a.push([ri, i]); } });
-  const cand = new Map(), pair = [];
-  roads.forEach((rd, ri) => {
-    const P = rd.pts, n = P.length; if (rd.kind === 'street' && !rd.real || rd.minor || n < 6 || rd.width > 13) return;
-    let hits = 0, side = 0, tried = 0;
-    for (let i = 1; i + 1 < n; i += 2) {
-      const p = P[i], dx = P[i + 1].x - P[i - 1].x, dz = P[i + 1].z - P[i - 1].z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
-      tried++; let best = null;
-      const ci = Math.floor(p.x / C), cj = Math.floor(p.z / C);
-      for (let a = ci - 1; a <= ci + 1; a++) for (let b = cj - 1; b <= cj + 1; b++) for (const [qj, j] of cells.get(a + ',' + b) || []) {
-        if (qj === ri) continue;
-        const A = roads[qj].pts[j], B = roads[qj].pts[j + 1], ex = B.x - A.x, ez = B.z - A.z, EL = Math.hypot(ex, ez) || 1;
-        if (Math.abs((ux * ex + uz * ez) / EL) < 0.94) continue; // parallel (either way round)
-        const t = Math.max(0, Math.min(1, ((p.x - A.x) * ex + (p.z - A.z) * ez) / (EL * EL))), qx = A.x + ex * t - p.x, qz = A.z + ez * t - p.z, d = Math.hypot(qx, qz);
-        const q = roads[qj], gap = d - (rd.width + q.width) / 2; // the median between the two carriageways' edges
-        if (gap < 0.5 || gap > 14 || q.kind !== rd.kind || Math.abs(q.width - rd.width) > 2 || Math.abs(A.y - p.y) > 3) continue;
-        if (!best || d < best.d) best = { d, s: Math.sign(-uz * qx + ux * qz), qj };
-      }
-      if (best) { hits++; side += best.s; (pair[ri] ??= new Map()).set(best.qj, (pair[ri].get(best.qj) || 0) + 1); }
-    }
-    if (tried >= 4 && hits / tried > 0.6) cand.set(ri, side >= 0 ? 1 : -1);
-  });
-  // mutual: the road it runs beside most is a candidate too, and runs beside it
-  for (const [ri, sd] of cand) {
-    const m = [...pair[ri].entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-    if (m != null && cand.has(m) && pair[m]?.has(ri)) roads[ri].median = sd;
-  }
-}
-
-
-// Junctions along every road (#228), for the markings (roadSurface.js): where another road ends on its line (a T: this
-// is the through road, the mouth on one side), where its own end lies on another road's line (a T: this road gives
-// way there), and where two cross (an X: the minor one, later in rank, gives way). Returns per road a sorted list
-// { s (metres along), r (clearance: the other road's half width + 1 m), stop (gives way here), walk (a crossing),
-// side (+1 / -1: the mouth is on its +x / -x side; 0: both) }. Bridge decks don't make junctions (an overpass);
-// two ways meeting end to end are one road carrying on, not a junction. city: every approach stops (traffic
-// lights) and has a crossing.
-export function findJunctions(roads, region, city) {
-  const C = 25, cells = new Map(), rank = (k) => roads[k].rank ?? k;
-  const isDeck = (rd, i) => !!(rd.bridge?.[i] && rd.bridge?.[i + 1]);
-  roads.forEach((rd, ri) => { const P = rd.pts; for (let i = 0; i + 1 < P.length; i++) { if (isDeck(rd, i)) continue; const i0 = Math.floor(Math.min(P[i].x, P[i + 1].x) / C), i1 = Math.floor(Math.max(P[i].x, P[i + 1].x) / C), j0 = Math.floor(Math.min(P[i].z, P[i + 1].z) / C), j1 = Math.floor(Math.max(P[i].z, P[i + 1].z) / C); for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) { const k = a + ',' + b; let A = cells.get(k); if (!A) cells.set(k, (A = [])); A.push([ri, i]); } } });
-  const S = roads.map((rd) => { const P = rd.pts, o = new Float64Array(P.length); for (let i = 1; i < P.length; i++) o[i] = o[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z); return o; });
-  const out = roads.map(() => []);
-  const town = (rd) => rd.kind === 'street' && !rd.lane;
-  const walkAt = (a, b, s) => city ? a.width >= 6 : region !== 'us' && town(a) && town(b) && ((s * 0.37 + a.width * 13.1) % 1) < 0.6;
-  const add = (ri, j) => { const L = out[ri], m = L.find((q) => Math.abs(q.s - j.s) < 3); if (m) { m.r = Math.max(m.r, j.r); m.stop ||= j.stop; m.walk ||= j.walk; if (m.side !== j.side) m.side = 0; } else L.push(j); };
-  // the nearest point on road qi's line to p, within d: { s (along qi), i, side (which side of qi p is on) }
-  const onLine = (qi, p, d) => { let best = null; const ci = Math.floor(p.x / C), cj = Math.floor(p.z / C);
-    for (let a = ci - 1; a <= ci + 1; a++) for (let b = cj - 1; b <= cj + 1; b++) for (const [rj, i] of cells.get(a + ',' + b) || []) {
-      if (rj !== qi) continue; const P = roads[qi].pts, A = P[i], B = P[i + 1], ex = B.x - A.x, ez = B.z - A.z, L2 = ex * ex + ez * ez || 1, t = clamp(((p.x - A.x) * ex + (p.z - A.z) * ez) / L2, 0, 1);
-      const qx = p.x - (A.x + ex * t), qz = p.z - (A.z + ez * t), dd = Math.hypot(qx, qz); if (dd < d && (!best || dd < best.d)) best = { d: dd, s: S[qi][i] + t * Math.sqrt(L2), side: Math.sign(-ez * qx + ex * qz) || 1 };
-    } return best; };
-  roads.forEach((rd, ri) => {
-    const P = rd.pts, n = P.length; if (rd.kind === 'rail' || n < 2) return;
-    // its ends on other roads' lines
-    if (!rd.closed) for (const [e, nb, se] of [[P[0], P[1], 0], [P[n - 1], P[n - 2], S[ri][n - 1]]]) {
-      if (isDeck(rd, se ? n - 2 : 0)) continue;
-      const seen = new Set(), ci = Math.floor(e.x / C), cj = Math.floor(e.z / C);
-      for (let a = ci - 1; a <= ci + 1; a++) for (let b = cj - 1; b <= cj + 1; b++) for (const [qi] of cells.get(a + ',' + b) || []) {
-        if (qi === ri || seen.has(qi)) continue; seen.add(qi);
-        const q = roads[qi], hit = onLine(qi, e, q.width / 2 + 1.5); if (!hit) continue;
-        const atEnd = hit.s < 2 || hit.s > S[qi].at(-1) - 2;
-        if (atEnd) { // end to end: a junction only where three or more meet (else one road carrying on)
-          let k = 0; for (const [qq] of cells.get(ci + ',' + cj) || []) if (qq !== ri && qq !== qi && onLine(qq, e, roads[qq].width / 2 + 1.5)) { k++; break; }
-          if (!k) continue;
-        }
-        const side = onLine(qi, nb, 1e9)?.side ?? 0; // which side of q this road leaves on
-        const walk = walkAt(rd, q, hit.s);
-        if (!atEnd) add(qi, { s: hit.s, r: rd.width / 2 + 1, stop: city, walk, side });
-        add(ri, { s: se, r: q.width / 2 + 1, stop: true, walk, side: 0 });
-      }
-    }
-    // crossings with the roads after it
-    for (let i = 0; i + 1 < n; i++) {
-      if (isDeck(rd, i)) continue;
-      const a = P[i], b = P[i + 1], dx = b.x - a.x, dz = b.z - a.z, seen = new Set(), ci = Math.floor((a.x + b.x) / 2 / C), cj = Math.floor((a.z + b.z) / 2 / C);
-      for (let u = ci - 1; u <= ci + 1; u++) for (let v = cj - 1; v <= cj + 1; v++) for (const [qi, j] of cells.get(u + ',' + v) || []) {
-        if (qi <= ri || seen.has(qi + ':' + j)) continue; seen.add(qi + ':' + j);
-        const q = roads[qi], r = q.pts[j], t2 = q.pts[j + 1], ex = t2.x - r.x, ez = t2.z - r.z, den = dx * ez - dz * ex; if (Math.abs(den) < 1e-9) continue;
-        const t = ((r.x - a.x) * ez - (r.z - a.z) * ex) / den, w = ((r.x - a.x) * dz - (r.z - a.z) * dx) / den;
-        if (t < 0 || t > 1 || w < 0 || w > 1) continue;
-        const sA = S[ri][i] + t * Math.hypot(dx, dz), sB = S[qi][j] + w * Math.hypot(ex, ez);
-        if (sA < 2 || sA > S[ri].at(-1) - 2 || sB < 2 || sB > S[qi].at(-1) - 2) continue; // (ends: done above)
-        const minorA = rank(ri) > rank(qi), walk = walkAt(rd, q, sA);
-        add(ri, { s: sA, r: q.width / 2 + 1, stop: city || minorA, walk, side: 0 });
-        add(qi, { s: sB, r: rd.width / 2 + 1, stop: city || !minorA, walk, side: 0 });
-      }
-    }
-  });
-  for (const L of out) L.sort((p, q) => p.s - q.s);
-  return out;
-}

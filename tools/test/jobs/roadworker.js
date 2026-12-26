@@ -13,7 +13,7 @@ const parts = (g) => [...g.attrs.map(([k, a, z]) => `${g.key}.${k} ${a.length / 
 const all = (r) => [...r.geos, ...r.structs].flatMap(parts);
 
 export async function roadWorkerCheck(T, nTiles = 3, nRoads = 80) {
-  const W = T.F.world, U = W.roadGroup?.userData, rw = !!U?.jobs?.lanes(); if (!T.check('the roads have their worker', rw, rw ? '' : U ? 'none' : 'no road group')) return;
+  const W = T.F.world, U = W.roadGroup?.userData, rw = !!U?.working; if (!T.check('the roads have their worker', rw, rw ? '' : U ? 'none' : 'no road group')) return;
   const ac = T.F.ac.x, d = (t) => Math.hypot(t.x - ac.x, t.z - ac.z), net = W.net, LY = W.layout, shared = !!crossOriginIsolated;
   const tiles = U.tiles.filter((t) => t.roads.length).sort((a, b) => d(a) - d(b)).slice(0, nTiles), out = [], w = ownWorker('road');
   try {
@@ -32,7 +32,7 @@ export async function roadWorkerCheck(T, nTiles = 3, nRoads = 80) {
       out.push(`${t.key} ${ks.length} roads, ${page.length} parts`);
     }
   } finally { w.end(); }
-  const alive = !!U.jobs.lanes(); T.check('the game\'s road workers still there', alive, alive ? '' : 'one failed: the tiles are built on the page');
-  if (shared) T.check('the game\'s road workers have the ground', U.jobs.hasGround(), U.jobs.hasGround() ? '' : 'not sent: they ask the page for every height');
+  const alive = U.working; T.check('the game\'s road workers still there', alive, alive ? '' : 'one failed: the tiles are built on the page');
+  if (shared) T.check('the game\'s road workers have the ground', U.grounded, U.grounded ? '' : 'not sent: they ask the page for every height');
   return out.join('; ');
 }

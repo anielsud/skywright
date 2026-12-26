@@ -34,7 +34,6 @@ void game_worldIn(void*); void* game_worldNew(); void game_worldEnd(void*); doub
 void* game_wxNew(u32); void game_wxFree(void*); void game_wxHour(void*, double, double); int game_wxFrame(void*, double, double, double, double, double, double, double, double);
 void game_mappedSet(const double*, const i32*, const double*, const double*, const double*, const i32*, const i32*);
 // what the modules ask of whoever runs them, and no job here does
-int m_edge(double, double, double) { abort(); }
 }
 int m_near(double, double) { abort(); }
 enum { GROUND, CHUNK, SQUARE, NET, TILE, RAIL, WOODS, CELLS, TUFTS, CITY }; enum { ALL, SQ_IN, SQ_OUT, TILE_IN, TILE_OUT, CHUNK_IN, CHUNK_OUT, FORGET }; // (kern/jobKinds.h)
