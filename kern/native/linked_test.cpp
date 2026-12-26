@@ -19,6 +19,7 @@
 #include <string>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; typedef int i32; typedef unsigned long long uptr; typedef long long iptr;
 struct Ext { uptr at, n; }; struct Buf { i32 bytes, shared, from, n; }; struct Piece { uptr at; i32 bytes, to; }; struct Out { i32 bufs, pieces; const Buf* buf; const Piece* piece; const char* why; }; // (kern/jobs.cpp JobExt, JobBuf, JobOut)

@@ -26,6 +26,7 @@ import { Villages } from '../../../src/villageK.js';
 import { GeoStream } from '../../../src/geostream.js';
 import { WorldK, noWorld } from '../../../src/worldK.js';
 import { dropAll } from './geo.mjs';
+import { mulberry32 } from '../../../src/noise.js';
 // the land streamed in past the baked squares never comes: World.update asks for it each frame, and what the network answered, whenever it did, changed the ground
 // for whatever case came next in this worker (2026-12: the sea floor off Hawaii). A suite that wants some gives it, or has a stream of its own
 GeoStream.prototype.here = () => new Promise(() => {});
@@ -37,7 +38,7 @@ export const only = (id) => { for (const [k, o] of [...worlds]) if (k !== id) { 
 // before each case (run.mjs): the World as it was made, whatever the one before did to it: its sky and clock, the ground streamed in, the map drawn, who's about, and C++'s chance from its start
 export function afresh() {
   for (const { world: w, was } of worlds.values()) {
-    w.setWeather(was.weather); w.setTime(was.time); w.night = was.night; w.reset(); w.t = was.t; w.gust.set(0, 0, 0); w.gustT.set(0, 0, 0); OldHits.of(w).reset(); if (w.crowd && 'on' in w.crowd && w.crowd.on !== was.crowd) w.crowd.on = was.crowd;
+    w.setWeather(was.weather); w.windBase.copy(was.wind); /* (each setWeather draws a new wind) */ w.rnd = mulberry32(w.loc.seed * 7 + 1); w.setTime(was.time); w.night = was.night; w.reset(); w.t = was.t; w.gust.set(0, 0, 0); w.gustT.set(0, 0, 0); OldHits.of(w).reset(); if (w.crowd && 'on' in w.crowd && w.crowd.on !== was.crowd) w.crowd.on = was.crowd;
     const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); WorldK.of(w).E.rdChance(0x9e3779b9);
   }
   noWorld().E.rdChance(0x9e3779b9);
@@ -64,7 +65,7 @@ export async function worldAt(id, { time = 11, composed = false } = {}) {
   } finally { globalThis.fetch = net; console.warn = warn; FACADE_CUT.on = cut; }
   world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); // (the same wind every run: gusts are random)
   lazyLayout(world);
-  const out = { world, env: envOf(world), warns, ms: Math.round(performance.now() - t0), was: { weather: world.weatherId, time: world.time, night: world.night, t: world.t, crowd: world.crowd?.on } };
+  const out = { world, env: envOf(world), warns, ms: Math.round(performance.now() - t0), was: { weather: world.weatherId, time: world.time, night: world.night, t: world.t, crowd: world.crowd?.on, wind: world.windBase.clone() } }; world.rnd = mulberry32(loc.seed * 7 + 1); WorldK.of(world).E.rdChance(0x9e3779b9); // (the draws from here on as after afresh)
   worlds.set(key, out);
   if (process.env.SKY_WORLD_LOG) console.log(`  [world] ${key} built in ${out.ms} ms`); // (how often, and how long: SKY_WORLD_LOG=1)
   return out;

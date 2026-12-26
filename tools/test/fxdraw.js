@@ -51,6 +51,7 @@ function poolsWas(X, U) {
 
 // the effects on the whole picture, both ways, for a flight F: { old, look: the numbers each reads; frame(); apart(): what differs of what the renderer was told, or ''; hot(): places that shimmer }
 async function screens(F, how = {}) {
+  Object.assign(QUALITY, { post: true, screen: { ao: true, shafts: true, shock: true, shimmer: true } }); // (a case before may have left a lower quality's)
   const old = new LookWas(), look = new Look(), B = await both(['post.screen'], [], F, how); B.O.gfx.postScreen = postScreenOf(B.O.gfx.packet); B.W.push(await B.O.layer(WAS.get('post.screen'), F, how)); const sent = (P) => P.C.screen || { flags: 0, mats: [], n: [] };
   return { B, old, look, told: () => sent(B.N), frame(cam) { for (const l of B.W) l.frame({ camera: cam, globals: { look: old } }); return B.L.reduce((n, l) => n + l.frame({ camera: cam, globals: { look } }), 0); }, hot: () => sent(B.N).n.slice(29).filter((x, i) => i & 1 && x > 0).length,
     apart() { const a = sent(B.O), b = sent(B.N); if (a.flags !== b.flags) return `effects ${a.flags}, now ${b.flags}`; if (a.flags && a.mats.join() !== b.mats.join()) return `its materials ${a.mats}, now ${b.mats}`; if (!a.flags) return ''; const spare = (i) => i >= 13 && i < 29 && a.n[29 + ((i - 13) >> 2) * 2] === 0 && b.n[29 + ((i - 13) >> 2) * 2] === 0; /* (a place nothing shimmers at: what was left in it) */ const k = a.n.findIndex((x, i) => !spare(i) && !(Math.abs(x - b.n[i]) <= 1e-5 * Math.max(1, Math.abs(x)))); return k < 0 ? '' : `number ${k}: ${a.n[k]}, now ${b.n[k]}`; },

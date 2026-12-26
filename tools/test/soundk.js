@@ -285,10 +285,11 @@ async function traps(r, design, presets, ok) {
   const during = hidden.slice(56, 200).flatMap((f) => f.sources.filter((s) => !s[1]));
   ok('hidden: nothing is started', during.length === 0, `${during.length}: ${during.slice(0, 3).map((s) => s[0]).join()}`);
   ok('shown again: it goes on, with no heap of what was missed', hidden[200].sources.filter((s) => !s[1]).length < 6 && Object.keys(hidden[205].params).length > 20, hidden[200].sources.length);
-  // a flight ended with its loops on, the border late: all fall silent and nothing of it is heard again
+  // a flight ended with its loops on, the border late: all fall silent and nothing of it is heard again (its last frames shake, said here: the flight's own shaking comes and goes about then)
+  const shaking = { ...tape, frames: tape.frames.map((f, i) => (i < 280 ? f : { ...f, hear: f.hear.map((v, k) => (k === 5 ? 0.3 : v)) })) };
   for (const n of [0, 3]) {
     let audio = null, on = 0, end = 0;
-    const L = await hear(tape, n, { tail: 60, at: (i, T) => { if (i === 319) { audio = T.audio; on = loopsDown(T.audio).length; T.audio.endFlight(); T.sounds.end(); end = i; } } });
+    const L = await hear(shaking, n, { tail: 60, at: (i, T) => { if (i === 319) { audio = T.audio; on = loopsDown(T.audio).length; T.audio.endFlight(); T.sounds.end(); end = i; } } });
     ok(`${n} late: a flight ended with its loops on: they're off`, on > 1 && !loopsDown(audio).length, `${on} on, then ${loopsDown(audio).join()}`);
     const later = L.slice(end + 1); ok(`${n} late: and nothing of it is heard after`, later.every((f) => !f.sources.length && !Object.keys(f.params).length), JSON.stringify(later.find((f) => f.sources.length || Object.keys(f.params).length)?.params || '').slice(0, 200));
   }
