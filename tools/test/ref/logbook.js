@@ -1,7 +1,7 @@
 // The old record of a flight, as main.js had it before kern/logbook.h: its functions word for word, with what they took from the game's file handed in. (The black box: ref/blackbox.js; the pacer's counts:
 // ref/pacer.js. For the suite logk.)
 import { frameStats, PERF_WINDOW_MS } from '../../../src/startStats.js';
-import { nextTier, V as AUTO_V } from '../../../src/autoQuality.js';
+import { nextTier, V as AUTO_V } from './autoQuality.js';
 
 // H: { analytics, bbox, diag, pacer, perf, settings, renderer, rig, RENDERER, MSAA, FAR_ON, batteryInfo, document, performance, gfxCore, LS, net, qualityTier(), autoTier(), setAutoTier(t) }
 export function oldLog(H) {

@@ -1,13 +1,16 @@
-// Node suite: the wind tunnel as it runs in C++ (kern/tunnelRun.h; src/tunnelK.js, src/windTunnel.js) against the JavaScript it was (ref/windTunnel.js, ref/tunnel.js): both opened on the
+// Node suite: the wind tunnel as it runs in C++ (kern/tunnelRun.h; src/tunnelK.js, src/windTunnel.js) and its page over the border (kern/border/tunnel.h, src/page/tunnelPage.js) against the JavaScript it was (ref/windTunnel.js, ref/tunnel.js): both opened on the
 // same vehicle over a page that records what is written to it, given the same sliders, buttons and drags, a frame at a time, short and long: every gauge, word, tip, label, arrow, the chart's
 // drawing, the camera, the sound, the governor, what is logged at the end. A plane, a jet, a glider, a helicopter, a car and a rocket.
 import * as THREE from 'three';
 import { WindTunnel } from '../../src/windTunnel.js';
+import { tunnelPage } from '../../src/page/tunnelPage.js';
+import { makeLink } from '../../src/link.js';
+import { Y0 } from '../../src/tunnelScene.js';
 import { WindTunnel as Was } from './ref/windTunnel.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/tunnelRun.h', 'kern/tunnel.h', 'kern/flow.h', 'kern/flight.h', 'kern/game.cpp', 'src/tunnelK.js', 'src/windTunnel.js', 'src/flightK.js', 'src/worldK.js', 'tools/test/ref/windTunnel.js', 'tools/test/ref/tunnel.js', 'tools/test/tunnelrunk.js'], headless: true };
+export const nodeSuite = { files: ['kern/tunnelRun.h', 'kern/tunnel.h', 'kern/flow.h', 'kern/flight.h', 'kern/game.cpp', 'src/tunnelK.js', 'src/windTunnel.js', 'src/tunnelScene.js', 'src/page/tunnelPage.js', 'kern/border/tunnel.h', 'src/flightK.js', 'src/worldK.js', 'tools/test/ref/windTunnel.js', 'tools/test/ref/tunnel.js', 'tools/test/tunnelrunk.js'], headless: true };
 const WHICH = ['Kestrel', 'Viper', 'Albatross', 'Dragonfly', 'Dune Buggy', 'Rocket'];
-export const cases = () => WHICH.map((id) => ({ id, cost: 2 }));
+export const cases = () => [...WHICH.map((id) => ({ id, cost: 2 })), { id: 'Kestrel, three frames late', plane: 'Kestrel', late: 3, cost: 1 }];
 
 // ---- a page that keeps what is written to it
 function element(sel, all) {
@@ -35,6 +38,13 @@ function surface() {
     addEventListener: (t, f) => (on[t] ||= new Set()).add(f), removeEventListener: (t, f) => on[t]?.delete(f), fire: (t, e) => [...(on[t] || [])].forEach((f) => f(e)) };
 }
 
+// the page and the game with the border between them, late: how many frames. Its frame is main.js's: what the page has, the crossing with the game's frame in it, what's drawn after
+async function openNew(design, tier, made, late) {
+  const P = page(), S = surface(), said = [], captured = [], create = document.createElement, link = makeLink(), settings = { units: 'metric' }; Object.assign(globalThis, { SKY_LINK_LATE: late }); try { await link.open(); } finally { delete globalThis.SKY_LINK_LATE; }
+  const audio = { ctx: {}, airBus: 1, bedGain: (...a) => said.push(a), play() {}, tick() {} }, g = tunnelPage({ link, audio, settings, analytics: { capture: (k, p) => captured.push(p) }, canvas: S, leave() {} }); let t = null, due = null; const cross = () => { document.createElement = (k) => (k === 'div' ? P.root : create(k)); try { g.tell(); link.frame(); g.draw(); } finally { document.createElement = create; } };
+  link.way.shelf.frame = () => { if (due != null) t.frame(due); due = null; }; t = new WindTunnel({ way: link.way, tier, render: (scene, cam) => cam.updateMatrixWorld(), track: {} }); const done = t.open(JSON.parse(JSON.stringify(design))); await done; for (let i = 0; i < (late ? 20 : 1); i++) cross(); made.push(t); t.camera.updateMatrixWorld(); said.length = 0;
+  return { t: Object.create(t, { frame: { value: (dt) => { due = dt; cross(); } }, exit: { value: (why) => g.note(why) } }), P, S, said, captured, settings };
+}
 async function open(Class, design, tier, made) {
   const P = page(), S = surface(), said = [], captured = [], create = document.createElement;
   const audio = { ctx: {}, airBus: 1, bedGain: (...a) => said.push(a), play() {}, tick() {} }, settings = { units: 'metric' };
@@ -45,18 +55,20 @@ async function open(Class, design, tier, made) {
   return { t, P, S, said, captured, settings };
 }
 
+// a canvas as it was last drawn (from its last wiping on)
+const last = (L) => L.slice(Math.max(0, L.findLastIndex((a) => a[0] === 'clearRect')));
 // everything there is to see of one
 function seen({ t, P, said }) {
   const o = {};
-  for (const [k, e] of Object.entries(P.all)) { o[k] = { text: e.textContent, html: e.innerHTML, cls: e.className, style: { ...e.style }, value: +e.value, off: e.disabled, on: [...e.classes].join(), drawn: e.drawn.splice(0) }; }
+  for (const [k, e] of Object.entries(P.all)) { o[k] = { text: e.textContent, html: e.innerHTML, cls: e.className, style: { ...e.style }, value: +e.value, off: e.disabled, on: [...e.classes].join(), drawn: last(e.drawn.splice(0)) }; }
   const c = t.camera; o.camera = [...c.position.toArray(), ...c.quaternion.toArray()];
-  o.arrows = Object.values(t.arrows).map((a) => (a.g.visible ? [a.g.position.toArray(), a.g.quaternion.toArray(), a.s.scale.toArray(), a.h.position.y, a.h.scale.x] : 'hidden'));
-  o.room = [t.set.fan.rotation.z, ...t.set.dials.map((d) => d.rotation.z)];
-  o.forces = [t.F.toArray(), t.T.toArray(), t.Fw.toArray(), t.model.quaternion.toArray(), t.mach, t.stalled, t.stallAt ?? null];
+  const n = t.room && t.K.n; if (n) { o.arrows = [0, 1, 2, 3].map((i) => { const a = n.arrow.subarray(i * 12, i * 12 + 12); return a[0] ? [[a[8], Y0, 0], [...a.subarray(1, 5)], [1, a[5], 1], a[6], a[7]] : 'hidden'; }); o.room = [n.fanAt[0], ...n.needle]; } else { o.arrows = Object.values(t.arrows).map((a) => (a.g.visible ? [a.g.position.toArray(), a.g.quaternion.toArray(), a.s.scale.toArray(), a.h.position.y, a.h.scale.x] : 'hidden'));
+  o.room = [t.set.fan.rotation.z, ...t.set.dials.map((d) => d.rotation.z)]; }
+  o.forces = [t.F.toArray(), t.T.toArray(), t.Fw.toArray(), (t.model || t.ac.root).quaternion.toArray(), t.mach, t.stalled, t.stallAt ?? null];
   o.curve = [...t.curve].sort((a, b) => a[0] - b[0]);
   o.governor = [t.perf.frac, t.perf.ema, t.perf.n || 0, t.perf.msSum, t.perf.worst];
   o.swing = [t.st.aoa, t.st.beta, t.st.V, !!t.sweep, !!t.st.pivot];
-  o.said = said.splice(0);
+  o.said = said.splice(0).map((a) => a.map((v) => (typeof v === 'number' ? Math.fround(v) : v)));
   return o;
 }
 // the first way b isn't a ('' : it is), numbers in words too
@@ -69,12 +81,13 @@ function apart(a, b, at, W) {
 }
 
 export async function runCase(c, { presets }) {
-  const design = presets.find((p) => p.name === c.id), tier = 'low', R = mulberry32(11), made = [], clock = performance.now.bind(performance), random = Math.random;
+  const design = presets.find((p) => p.name === (c.plane || c.id)), tier = 'low', R = mulberry32(11), made = [], clock = performance.now.bind(performance), random = Math.random;
   let now = 1000, bad = '', frames = 0, stalls = 0, swung = 0, sweeps = 0, hid = 0, labels = 0, fewer = 0; const tips = new Set();
   performance.now = () => now;
   try {
-    const A = await open(Was, design, tier, made), B = await open(WindTunnel, design, tier, made), both = [A, B];
-    const rake = (s) => { const m = []; s.t.scene.traverse((o) => { if (o.isMesh && o.geometry.attributes.position.count > 200 && o.geometry.type === 'BufferGeometry' && o.parent?.parent === s.t.scene) m.push(o.geometry.attributes.position.array, o.geometry.attributes.normal.array); }); return m; };
+    const A = await open(Was, design, tier, made), B = await openNew(design, tier, made, c.late || 0), both = [A, B];
+    for (const s of both) { s.P.q('[data-pivot]').textContent = '🔓 Free pivot'; s.P.q('[data-nudge]').disabled = true; } /* (as the HTML has them) */
+    const rake = (s) => { const m = []; if (s.t.room) { const { attributes: A } = s.t.room.pieces.find((q) => q.metal === 0.9).g; return [A.position.array, A.normal.array]; } s.t.scene.traverse((o) => { if (o.isMesh && o.material.metalness === 0.9 && o.geometry.type === 'BufferGeometry' && o.parent?.parent === s.t.scene) m.push(o.geometry.attributes.position.array, o.geometry.attributes.normal.array); }); return m; };
     { const a = rake(A), b = rake(B); if (!a.length) bad ||= 'no rake'; bad ||= apart(a, b, 'rake', 1); }
     bad ||= apart([A.t.scaleN, A.t.st.V, A.t.st.aoa, A.t.piv.th, A.P.q('input[data-k="V"]').sel, A.P.root.innerHTML.replace(/value="[^"]*"/g, '')], [B.t.scaleN, B.t.st.V, B.t.st.aoa, B.t.piv.th, B.P.q('input[data-k="V"]').sel, B.P.root.innerHTML.replace(/value="[^"]*"/g, '')], 'opening', 1);
     // (the old one's smoke isn't traced here: shedk.js holds that; it only says how many lines are drawn)
@@ -88,11 +101,18 @@ export async function runCase(c, { presets }) {
       if (!d) Object.assign(B.t.piv, { th: A.t.piv.th, ps: A.t.piv.ps, thd: A.t.piv.thd, psd: A.t.piv.psd }); // (a swing's own growth of a last bit)
     };
     const run = (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) frame(typeof dt === 'function' ? dt(i) : dt); };
+    /* three frames late: what the page says once each thing pressed has come and gone, all that isn't of the way there (the chart and the tips' first words) */
+    const late = () => {
+      const say = (s) => Object.fromEntries(Object.entries(s.P.all).filter(([k]) => /data-(v|g|lab|air|mode|flaps|pivot|sweep|nudge)|wt-(stall|boom|legend)/.test(k)).map(([k, e]) => [k, [e.textContent, e.className, [...e.classes].join(), e.style.display ?? '', e.disabled]])); let n = 0;
+      const calm = () => { for (let i = 0; i < 30; i++) { now += 33; for (const s of both) s.t.frame(1 / 30); } n++; const d = apart(say(A), say(B), 'page', 1); if (d) bad ||= `after ${n} things: ${d}`; }; calm();
+      for (let i = 0; i < 12; i++) { slide('V', 60 + i * 80); slide('aoa', (i * 5) % 40 - 8); if (i % 3 === 0) slide('beta', i - 5); if (i % 4 === 1) slide('elev', 0.3); click(`[data-flaps="${i % 4}"]`); click(`[data-mode="${i % 3}"]`); if (i === 6) click('[data-air="arcade"]'); if (i === 8) click('[data-zero="beta"]'); calm(); }
+      click('[data-pivot]'); click('[data-pivot]'); calm(); click('[data-sweep]'); for (let i = 0; i < 260; i++) { now += 33; for (const s of both) s.t.frame(1 / 30); } calm(); return { name: 'three frames late: the page says the same', ok: !bad && n === 15, why: bad || `${n}` };
+    };
     const slide = (k, v) => both.forEach((s) => { const e = s.P.q(`input[data-k="${k}"]`); e.value = v; e.fire('input'); });
     const click = (sel) => { const r = R(), r2 = R(); both.forEach((s) => { let i = 0; Math.random = () => [r, r2][i++ % 2]; s.P.q(sel).fire('click'); Math.random = random; }); };
     const held = (k, on) => both.forEach((s) => s.P.q(`input[data-k="${k}"]`).fire(on ? 'pointerdown' : 'pointerup'));
     const touch = (type, id, x, y, more = {}) => both.forEach((s) => s.S.fire(type, { pointerId: id, pointerType: 'mouse', button: 0, clientX: x, clientY: y, pageX: x, pageY: y, ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, ...more }));
-    run(8);
+    if (c.late) return [late()]; run(8);
     // ---- fixed angles, speeds, controls, flaps, air and smoke
     for (let i = 0; i < 30; i++) {
       slide('V', [40, 200, 420, 560, 700, 830, 930, 1000, 0, 300][i % 10] + Math.round(R() * 20) % 20 * (i % 10 !== 7)); slide('aoa', Math.round((-10 + R() * 45) * 2) / 2); if (i % 3 === 0) slide('beta', Math.round((-25 + R() * 50) * 2) / 2);
@@ -122,6 +142,7 @@ export async function runCase(c, { presets }) {
     run(12, (i) => [0.001, 0.2, 0.5, 1.4, 0.0005, 0.099][i % 6]); click('[data-sweep]'); run(8, (i) => [0.5, 0.001][i % 2]); slide('aoa', 4);
     run(110, 0.04); run(400, 1 / 60); slide('V', 0); run(8); slide('aoa', -10); slide('V', 450); run(8);
     for (const s of both) { s.t.exit('back'); }
+    for (const s of both) for (const p of s.captured) if (p.stall_deg != null) p.stall_deg = +p.stall_deg.toFixed(2);
     bad ||= apart(A.captured, B.captured, 'logged', 1);
     if (A.captured.length !== 1) bad ||= `logged ${A.captured.length} times`;
   } finally { performance.now = clock; Math.random = random; for (const t of made) t.dispose(); }

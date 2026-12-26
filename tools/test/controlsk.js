@@ -10,7 +10,7 @@ const dice = (q) => () => (q = (q * 16807) % 2147483647) / 2147483647;
 let Controls, ControlsK, Old, KEYS, ROLES, connected = null; // (both modules listen for gamepads once, as they're read: on a window of ours that every case's passes on to)
 async function modules() {
   if (Old) return; const bus = listeners(), had = globalThis.window; globalThis.window = { addEventListener: bus.add };
-  try { ({ Controls, KEYS, ROLES } = await import('../../src/controls.js')); ({ ControlsK } = await import('../../src/controlsK.js')); ({ Controls: Old } = await import('./ref/controls.js')); } finally { globalThis.window = had; }
+  try { ({ Controls, KEYS, ROLES } = await import('../../src/controls.js?heard')); /* (one of our own: another suite in this worker may have read it already, on a window without a pad) */ ({ ControlsK } = await import('../../src/controlsK.js')); ({ Controls: Old } = await import('./ref/controls.js')); } finally { globalThis.window = had; }
   connected = bus;
 }
 const listeners = () => { const L = new Map(); return { add: (t, f) => (L.has(t) ? L.get(t).push(f) : L.set(t, [f])), fire: (t, e) => (L.get(t) || []).map((f) => { const ev = { ...e, prevented: false, preventDefault() { this.prevented = true; } }; f(ev); return ev.prevented; }) }; };
@@ -39,7 +39,7 @@ async function both({ old = true, late = 0 } = {}) {
   k.open(); n.ready(); n.enabled = true; if (o) o.enabled = true; n.showTouch(true); if (o) o.showTouch(true);
   const setVehicle = (kind) => { o?.setVehicle(kind); n.setVehicle(kind); k.setVehicle(kind); }, setThrottle = (t) => { o?.setThrottle(t); k.setThrottle(t); };
   // a frame as main.js has it
-  let c = null; const frame = (dt = 1 / 60, paused = false) => { n.poll(); link.frame(); n.draw(); if (paused) { k.idle(); return null; } c = k.step(dt); for (const a of k.acts) na.push(a); if (k.moved) { k.moved = false; link.frame(); n.draw(); } return c; };
+  let c = null; const frame = (dt = 1 / 60, paused = false) => { n.poll(); link.frame(); n.draw(); if (paused) { k.idle(); return null; } c = k.step(dt); for (const a of k.acts) na.push(a); link.frame(); n.draw(); return c; };
   return { ...P, link, o, n, k, oa, na, woke, setVehicle, setThrottle, frame, get c() { return c; } };
 }
 const FIELDS = ['pitch', 'roll', 'yaw', 'throttle', 'brake', 'gas', 'rev', 'hand', 'walkX', 'walkY', 'run'];

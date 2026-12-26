@@ -1,7 +1,7 @@
 // Input: the keys, fingers, gamepad and tilt that fly the game, and what the page draws of the controls (../controls.h; the page: src/controls.js). Its part of the border (../border.h; how to fill it in: src/link.js)
 //   key code, down      blur: the window's left, all let go      lift: the controls put away, all fingers off      area role, left, top, width, height, radius: where a control lies
 //   finger role, down/move/up/cancel, id, x, y (role 6: the view itself)      wheel how far      pad on, 3 axes, 3 triggers and buttons, pressed bits      tilt x, y, the screen's angle      how inverted, tilting, flipped      calibrate
-//   act n: a key made a press (gear, camera, ..)      shown: thr, the rudder, the stick (live, where it sits, where its knob is), pedals: 1 gas, 2 brake, 4 handbrake
+//   act n: a key made a press (gear, camera, ..): done already (../run.h), for the page to know      shown: thr, the rudder, the stick (live, where it sits, where its knob is), pedals: 1 gas, 2 brake, 4 handbrake
 #include "controls.h"
 #define INPUT_SHOWS(X, R) X(thr) X(pct) X(rud) X(rudX) X(live) X(sx) X(sy) X(kx) X(ky) X(held)
 #define INPUT_TELLS(X, F) F(act)
@@ -17,7 +17,7 @@ static game::Controls* controlsOf(Border& B) {
 static void hear(Border& B, Input::Hear what, const Rec& r) {
   using H = Input::Hear; game::Controls& c = *controlsOf(B); auto n = [&](int i) { return (int)clampd(r[i], -2e9, 2e9); };
   switch (what) {
-    case H::key: { const int act = c.key(n(0), r[1] != 0); if (act >= 0) B.tell(Input::Tell::act, act); break; }
+    case H::key: { const int act = c.key(n(0), r[1] != 0); if (act >= 0) pressed(B, act); break; }
     case H::blur: c.blur(); break;
     case H::lift: c.lift(); break;
     case H::area: ctlArea(&c, n(0), r[1], r[2], r[3], r[4], r[5]); break;

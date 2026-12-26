@@ -11,12 +11,12 @@ const DOWN = 0, MOVE = 1, UP = 2, CANCEL = 3, OWN = new Set(['ArrowUp', 'ArrowDo
 let PADS = 0;
 if (typeof window !== 'undefined') { window.addEventListener('gamepadconnected', () => PADS++); window.addEventListener('gamepaddisconnected', () => { PADS = Math.max(0, PADS - 1); }); }
 export class Controls {
-  // onAction: a press (a button here, or a key, as the game reads it); wake: called inside a key's own event (sound can only start there)
-  constructor(root, onAction, { link = theLink, wake = null } = {}) {
+  // onAction: a press (a button here, or a key, as the game reads it); wake: called inside a key's own event (sound can only start there); pressed: a key's press, which the game has done already
+  constructor(root, onAction, { link = theLink, wake = null, pressed = null } = {}) {
     this.root = root; this.onAction = onAction; this.link = link; this.wake = wake;
     this.vehicle = 'plane'; this.mode = 'stick'; this.inverted = false; // mode: stick | tilt
     this.enabled = false; this.up = false; this.fingers = ROLES.map(() => new Set()); this.looking = new Set(); this.lying = []; this.drawn = ''; this.padSent = '0';
-    link.on('input.act', (n) => this.onAction(ACTS[n]));
+    link.on('input.act', (n) => (pressed || this.onAction)(ACTS[n]));
     window.addEventListener('keydown', (e) => this.key(e, true));
     window.addEventListener('keyup', (e) => this.key(e, false));
     window.addEventListener('blur', () => this.blur());

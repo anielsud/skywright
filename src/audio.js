@@ -290,16 +290,17 @@ export class Audio {
   // where a one-shot goes (kern/sound.h FX, ENG, HERE, FIRE, ROLL, AIRS + kind)
   into(to) { return to >= 10 ? this.voice(VOICES[to - 10]).air : to === 1 ? this.engBus : to === 2 ? this.here : to === 3 ? this.firePlace() : to === 4 ? this.rolling() : this.fx; }
   // a new flight (its engines running already, or off: on the runway or the water) -> its number, which is all that's listened to from now
-  newFlight(running) { this.endFlight(); this.flight = ++this.flights; this.engineReset(running); return this.flight; }
+  newFlight(running, no = ++this.flights) { this.endFlight(); this.flight = no; this.engineReset(running); return this.flight; }
   // the flight is over: nothing of it sounds any more, and nothing more of it is taken
   endFlight() { this.flight = 0; this.quiet(); for (const s of this.waiting) try { s.stop(); } catch { /* gone */ } this.waiting.clear(); this.world?.dispose(); this.world = null; }
   worldVoices() { return this.flight && this.ctx ? (this.world ||= new WorldSound(this)) : null; }
-  // once a frame of the page's: what the game wants to know goes over, its events play, the newest numbers are set
-  frame() {
+  // once a frame of the page's, before it crosses: what the game wants to know
+  tell() {
     const L = this.link; if (!L) return; const set = L.set.sound; set.on = this.ctx ? 1 : 0;
     if (this.ctx && !this.full) { let all = true; for (let w = 0; w * 24 < CLIPS.length; w++) set.has[w] = CLIPS.slice(w * 24, w * 24 + 24).reduce((m, n, k) => { if (!n || this.has(n)) return m | (1 << k); all = false; return m; }, 0); this.full = all; }
-    this.apply(L.frame().sound);
   }
+  // and after: its events have played; the newest numbers are set
+  frame() { if (this.link) this.apply(this.link.P.sound); }
   // the loops, set to a flight's frame's numbers. NaN: leave that one be (set() does). Numbers of another flight, from before a silence, or had already: not taken
   apply(N) {
     if (!this.ctx || !this.flight || N.of !== this.flight || N.hush !== this.hushes || N.step === this.step) return; this.step = N.step;

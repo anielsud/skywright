@@ -1,5 +1,5 @@
 // The game's side of the log (kern/logbook.h), for as long as the flight is run in JavaScript (main.js): what of a flight the game knows is handed to it here, and the records it makes go to the page as
-// events (kern/border/log.h; page/flightLog.js sends them). Also the 🐞 report's question for the black box (endings.js).
+// events (kern/border/log.h; page/flightLog.js sends them). Also the 🐞 report's question for the black box (page/flightPage.js).
 //   ctx, what the flight has from elsewhere: perf (the Governor: fps, level, scale), diag (diag.js), pacer (pacer.js), settings, renderer (its name), msaa, farCity(), canvas(), cockpit(), battery(), hidden(), now()
 import { link as theLink } from './link.js';
 
@@ -20,7 +20,7 @@ export class LogK {
   put(...v) { const at = this.E.lgIn(this.p) >>> 0, I = new Float64Array(this.E.memory.buffer, at, v.length); for (let i = 0; i < v.length; i++) I[i] = v[i]; }
   text(...s) { const at = this.E.lgText(this.p) >>> 0, B = new Uint8Array(this.E.memory.buffer, at, TEXT); let n = 0; return s.map((x) => { const r = enc.encodeInto(x, B.subarray(n)), k = r.read === x.length ? r.written : 0; n += k; return k; }); }
   json(...o) { return this.text(...o.map((x) => JSON.stringify(x))); }
-  tell(f, ...a) { this.E[f](this.p, this.link.way.p, ...a); this.link.frame(); } // (across to the page at once)
+  tell(f, ...a) { this.E[f](this.p, this.link.way.p, ...a); if (!this.ctx.crossing?.()) this.link.frame(); } // (across to the page at once; in a crossing already: with it)
 
   // ---- the black box. A line of it: what was said or done (nothing before the game is there: a flight's start clears it)
   log(kind, detail = '') {
@@ -64,7 +64,7 @@ export class LogK {
   mission(e) { if (e.type === 'raceDone') this.put(0, e.time); else this.put(1, e.crashed ? 1 : 0, e.score, e.crashed ? NaN : e.vs, e.onRwy ? 1 : 0); this.tell('lgMission'); }
   space(speed) { this.put(speed); this.tell('lgSpace'); }
 
-  // ---- Auto quality: a frame of a flight on it, and after it the quality the next one starts with, by how this one ran (autoQuality.js nextTier) -> the new one, or null
+  // ---- Auto quality: a frame of a flight on it, and after it the quality the next one starts with, by how this one ran (kern/run.h Govern::next) -> the new one, or null
   autoNote(tier, dt, struggling, full, gpuMs, steady) { this.put(tier, dt, struggling ? 1 : 0, full ? 1 : 0, gpuMs || 0, steady ? 1 : 0); this.E.lgAuto(this.p); }
   autoNext(tiers, now, next) {
     if (!this.E.lgAutoHow(this.p)) return null;

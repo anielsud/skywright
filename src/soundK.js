@@ -67,7 +67,7 @@ export class Sounds {
   stop(kinds) { if (this.now()) this.E.sndStop(this.M, mask(kinds)); }
   // once a frame of the flight's, after the camera: play: its PlayK (what there is to hear: kern/play.h); cam: the camera; s: { cockpit, airspeed, stall, rain, loc, night, day, g, at, gone, mission, fwd, players, dt }
   frame(play, cam, s) {
-    if (!this.now()) return; const E = this.E, p = cam.position, q = cam.quaternion, I = new Float64Array(E.memory.buffer, E.sndIn(this.M), IN);
+    if (!this.now()) return; const E = this.E, p = cam.position, q = cam.quaternion, I = new Float64Array(E.memory.buffer, E.sndIn(this.M) >>> 0, IN);
     const x = q.x, Y = q.y, z = q.z, w = q.w, loc = SPACES.indexOf(s.loc);
     I.set([p.x, p.y, p.z, -2 * (x * z + w * Y), -2 * (Y * z - w * x), 2 * (x * x + Y * Y) - 1, 2 * (x * Y - w * z), 1 - 2 * (x * x + z * z), 2 * (Y * z + w * x), // (its way and up: the quaternion's -z and y)
       +!!s.cockpit, s.airspeed, +!!s.stall, s.rain, loc < 0 ? 0 : loc, +!!s.night, +!!s.day, s.g, s.at.x, s.at.y, s.at.z, +!!s.gone, +!!s.mission, s.fwd.x, s.fwd.y, s.fwd.z]);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""🐞 reports sent from the game (page/endings.js report(), kern/logbook.h): fetches the latest 'bug_report' events from PostHog,
+"""🐞 reports sent from the game (page/flightPage.js, kern/logbook.h): fetches the latest 'bug_report' events from PostHog,
 saves each picture as a JPEG and its whole report as JSON, and prints the note, where it was and the last events.
 
   set -a; . ~/.config/skywright/posthog.env; set +a
