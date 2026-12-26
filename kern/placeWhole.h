@@ -30,7 +30,7 @@ static bool siteOf(const Making& M, bool heli, bool boat, Site& s) {
 static void planted(void* self, int a, int c, int far, bool first) { Making& M = *(Making*)self; if (!M.grown || !M.grown->F) return; const double S = squares::SIDE_M, x = a * S, z = c * S; if (far == 3) M.grown->F->plant(x, z, x + S, z + S); else if (far < 2 && (first || !far)) gnRedo(M.grown->F, x, z, x + S, z + S); if (M.towns && far < 2) if (const int n = vlRelay(M.towns, x, z, x + S, z + S); n && M.wreck) wrShift(M.wreck, M.towns->V.out.p, M.towns->V.dy.p, n); }
 // (ms: how long the buildings may take of it, 0: as a frame has it, src/realCity.js update)
 static void near(Making& M, const double* cam, double ms = 0) {
-  crew::takeIn(); if (M.streets_) { Here h(&NOWHERE); sqRun(M.streets_, cam[0], cam[1], cam[2], 0, 0); }
+  crew::takeIn(); if (M.streets_) { M.windowed(); if (M.window) M.window->look(cam[0], cam[2], p_clock()); Here h(&NOWHERE); sqRun(M.streets_, cam[0], cam[1], cam[2], 0, 0); }
   if (M.sky_) { citystream::Stream* S = M.sky_->S; const double fixed = M.tier < 2 ? 3 : 5, a[9] = {cam[0], cam[1], cam[2], cam[3], cam[4], p_clock(), ms > 0 ? ms : csBusy(S) ? fixed + 4 : fixed, 0, 1}; csFrame(S, a); }
   else if (M.towns) { Towns& T = *M.towns; if (T.going || T.near(cam[0], cam[2])) T.more(ms > 0 ? ms : 3); finerStep(1, 0x7fffffff); }
 }

@@ -450,6 +450,7 @@ namespace roadnet {
 #include "placeRest.h"
 #include "placeWhole.h"
 #include "roadFlow.h"
+#include "cityShown.h"
 #include "outing.h"
 #include "records.h"
 #include "around.h"

@@ -68,13 +68,13 @@ struct Loading {
     if (at[PHOTO] == CAME) { busy = true; at[PHOTO] = at[PHOTO_FAR] = GIVEN; p_place(num, OPEN, PHOTO, 0); return; } // (the two together)
     if (!whole) { busy = whole = true; p_place(num, OPEN, WHOLE, 0); return; }
     if (at[STAMPS] == CAME) { if (!open(STAMPS)) return; } else if (at[STAMPS] == ASKED) return;
-    for (int k = CITY; k < FILES; k++) { if (at[k] == ASKED) return; if (at[k] != CAME) continue; if (k == STATUE || k == STREETS) { busy = true; at[k] = GIVEN; p_place(num, OPEN, k, 0); return; } if (!open(k)) return; }
+    for (int k = CITY; k < FILES; k++) { if (at[k] == ASKED) return; if (at[k] != CAME) continue; if (k == STREETS) { busy = true; at[k] = GIVEN; p_place(num, OPEN, k, 0); return; } if (!open(k)) return; }
     if (nearLeft || parts) return; if (wants & WANT_BLOCKS) { wants &= (u16)~WANT_BLOCKS; parts = 1u << BLOCKS; p_place(num, OPEN, BLOCKS, 0); return; }
     if ((wants & START) && !told) { told = true; parts = 1u << READY; p_place(num, OPEN, READY, 0); return; } over = true; p_place(num, DONE, 0, 0);
   }
   // one of the rest opened here (placeOpen.h); false: it won't, and the load is over, or its server asked for it once more
   bool open(int k) {
-    static constexpr u8 KIND[FILES - CITY] = {Stored::CITY, 0, Stored::NET, Stored::LAYOUT, Stored::SETBACKS, Stored::BRIDGES, Stored::STAMPS, Stored::SQUARES, Stored::FITS, Stored::FAR, Stored::CLIFF, 0}; u8* z = b[k]; b[k] = 0; if (openStored(P, KIND[k - CITY], z, n[k])) { at[k] = IN; return true; }
+    static constexpr u8 KIND[FILES - CITY] = {Stored::CITY, Stored::STATUE, Stored::NET, Stored::LAYOUT, Stored::SETBACKS, Stored::BRIDGES, Stored::STAMPS, Stored::SQUARES, Stored::FITS, Stored::FAR, Stored::CLIFF, 0}; u8* z = b[k]; b[k] = 0; if (openStored(P, KIND[k - CITY], z, n[k])) { at[k] = IN; return true; }
     if (FILE[k].stamped && (wants & SERVED) && !again[k]) { again[k] = true; put(why, put(why, put(why, 0, 400, pathOf(k)), 400, ": "), 400, P->more->why); ask(k, true); return false; } char t[300]; put(t, put(t, 0, 300, pathOf(k)), 300, k == FARCITY ? " is missing or was not made for this game: " : ": "); fail(t, P->more->why); return false;
   }
   void file(int k, int state, u8* z, u32 m) {
