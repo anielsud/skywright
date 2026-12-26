@@ -1,5 +1,5 @@
 // The store's deciding, on the Mac: a site held in memory, a clock that jumps, a real folder. A few seconds (test.py runs it too):
-//   clang++ -std=c++20 -O1 tools/native/app/store.cpp tools/native/app/store_test.cpp -o /tmp/store_test && /tmp/store_test
+//   clang++ -std=c++20 -O1 tools/native/app/store.cpp tools/native/app/store_test.cpp -lz -o /tmp/store_test && /tmp/store_test
 #include "store.h"
 #include <signal.h>
 #include <stdio.h>
@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <algorithm>
+#include <zlib.h>
 using namespace sky;
 static int checks = 0, bad = 0;
 static void ok(bool v, const char* what) { checks++; if (!v) bad++; if (!v) printf("FAIL %s\n", what); }
@@ -82,6 +83,13 @@ int main() {
     // gone bad on the disk
     { const std::string k = dir(); { Store s; s.open(setup(k)); Got a; ask(s, "assets/real/a", a); run(s, net); } const std::string h = hashOf((const uint8_t*)p0.at("assets/real/a").data(), 3000), f = k + "/o/" + h.substr(0, 2) + "/" + h + "-3000"; FILE* F = fopen(f.c_str(), "r+"); ok(F, "the object is where store.h says"); if (F) { fputc('!', F); fclose(F); }
       Store s; s.open(setup(k)); Got a; net.log.clear(); ask(s, "assets/real/a", a); run(s, net); ok(a.state == FILE_CAME && a.text == p0.at("assets/real/a") && net.count("pack") == 1, "a file gone bad on the disk is not served: fetched again"); }
+    // a file gzipped in its pack (the manifest's "zip"), one as it is beside it; the pack its entry in files names is the file itself
+    { const std::string a = body("za"), b = body("zb"); Bytes g(4000); z_stream z{}; deflateInit2(&z, 9, Z_DEFLATED, 31, 8, Z_DEFAULT_STRATEGY); z.next_in = (Bytef*)a.data(); z.avail_in = uInt(a.size()); z.next_out = g.data(); z.avail_out = uInt(g.size()); deflate(&z, Z_FINISH); g.resize(z.total_out); deflateEnd(&z);
+      auto h = [](const std::string& t) { return hashOf((const uint8_t*)t.data(), t.size()); }; const std::string all = b + S(g);
+      Site s5; s5.files["assets/packs/z.pack"] = B(all); s5.files["assets/real/za"] = B(a);
+      s5.files["assets/manifest.json"] = B("{\"v\":2,\"total\":1,\"files\":[[\"assets/real/za\",3000,\"" + h(a) + "\",1,0],[\"assets/real/zb\",3000,\"" + h(b) + "\",0,0]],\"packs\":[[\"assets/packs/z.pack\"," + std::to_string(all.size()) + "],[\"assets/real/za\",3000]],\"zip\":{\"assets/real/za\":[0,3000," + std::to_string(g.size()) + "]},\"page\":[]}");
+      { Net n5{ &s5 }; Store s; s.open(setup(dir())); Got x, y; ask(s, "assets/real/za", x); ask(s, "assets/real/zb", y); run(s, n5); ok(x.state == FILE_CAME && x.text == a && y.state == FILE_CAME && y.text == b, "gzipped and not in one pack: both as they are"); ok(n5.count("pack") == 1 && !n5.count("real/za"), "from the pack, not the file by itself"); ok(in(report(s, n5), "\"bad\":0"), "kept unzipped, under its own hash"); }
+      { Net n5{ &s5 }; n5.spoil = [](const std::string& p, int&, Bytes& q) { if (p.find("pack") != std::string::npos) q[3014] ^= 0xff; }; Store s; s.open(setup(dir())); Got x, y; ask(s, "assets/real/za", x); ask(s, "assets/real/zb", y); run(s, n5); ok(x.state == FILE_FAILED && y.state == FILE_CAME && n5.count("pack") == 4, "a broken one: tried again, then failed; its neighbour stands"); ok(in(report(s, n5), "\"files\":1,"), "and it is not kept"); } }
     // a new set
     { const std::string k = dir(); const std::map<std::string, std::string> page2{ { "index.html", body("page2", 500) }, { "src/a.js", page.at("src/a.js") } };
       { Store s; s.open(setup(k)); Got a, b, c, g, i, j; ask(s, "assets/real/a", a); ask(s, "assets/real/c", c); ask(s, "index.html", i); ask(s, "src/a.js", j); run(s, net); }

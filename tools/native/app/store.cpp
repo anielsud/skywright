@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <unordered_set>
+#include <zlib.h>
 namespace sky {
 static const char* MANIFEST = "assets/manifest.json"; static const uint64_t MANIFEST_MOST = 64u << 20;
 
@@ -51,6 +52,22 @@ bool readAll(const std::string& file, Bytes& out) {
     const int fd = ::open(file.c_str(), O_RDONLY); if (fd < 0) return false; struct stat st; bool ok = fstat(fd, &st) == 0; if (ok) { out.resize(size_t(st.st_size)); size_t n = 0; while (n < out.size()) { const ssize_t r = ::read(fd, out.data() + n, out.size() - n); if (r <= 0) break; n += size_t(r); } ok = n == out.size(); } close(fd); return ok;
 }
 void syncDir(const std::string& d) { const int fd = ::open(d.c_str(), O_RDONLY); if (fd >= 0) { fsync(fd); close(fd); } }
+// the manifest's "zip", read by itself once the rest is: where a gzipped file really is (the pack its entry in files names is the file by itself)
+template <class Entry> bool zipAt(const uint8_t* data, size_t n, std::map<std::string, Entry>& files) {
+    Json j{ (const char*)data, (const char*)data + n }; j.need('{');
+    while (!j.bad) {
+        const std::string k = j.text(); j.need(':');
+        if (k != "zip") j.skip();
+        else { j.need('{'); if (!j.eat('}')) while (!j.bad) { const std::string path = j.text(); j.need(':'); j.need('['); const int pack = int(j.number()); j.need(','); const uint64_t off = uint64_t(j.number()); j.need(','); const uint64_t size = uint64_t(j.number()); j.need(']'); const auto f = files.find(path); if (f != files.end()) f->second.pack = pack, f->second.off = off, f->second.zip = size; if (j.eat('}')) break; j.need(','); } }
+        if (j.eat('}')) break; j.need(',');
+    }
+    return !j.bad;
+}
+// n gzipped bytes as the size they must be; false: broken, or another size
+bool unzip(const uint8_t* p, size_t n, size_t size, Bytes& out) {
+    z_stream z{}; if (inflateInit2(&z, 31) != Z_OK) return false; out.resize(size + 1); z.next_in = (Bytef*)p; z.avail_in = uInt(n); z.next_out = out.data(); z.avail_out = uInt(out.size());
+    const bool ok = inflate(&z, Z_FINISH) == Z_STREAM_END && z.total_out == size; inflateEnd(&z); out.resize(size); return ok;
+}
 template <class F> void eachFile(const std::string& d, F f) { DIR* D = opendir(d.c_str()); if (!D) return; while (dirent* e = readdir(D)) if (e->d_name[0] != '.') f(std::string(e->d_name)); closedir(D); }
 }
 
@@ -64,8 +81,8 @@ Store::SetP Store::parse(const uint8_t* data, size_t n) {
         else j.skip();
         if (j.eat('}')) break; j.need(',');
     }
-    if (j.bad || !files) return nullptr;
-    for (auto& f : s->files) { Entry& e = f.second; if (e.pack < 0) continue; if (size_t(e.pack) >= s->packs.size() || e.off + e.size > s->packs[e.pack].size) return nullptr; s->packs[e.pack].files.push_back(&f.first); }
+    if (j.bad || !files || !zipAt(data, n, s->files)) return nullptr;
+    for (auto& f : s->files) { Entry& e = f.second; if (e.pack < 0) continue; if (size_t(e.pack) >= s->packs.size() || e.off + (e.zip ? e.zip : e.size) > s->packs[e.pack].size) return nullptr; s->packs[e.pack].files.push_back(&f.first); }
     s->version = hashOf(data, n); return s;
 }
 
@@ -176,7 +193,7 @@ void Store::putOne(int id, double now) {
     const Entry* e = nullptr; for (const SetP& s : { set, next }) { if (!s) continue; const auto f = s->files.find(path); if (f != s->files.end() && (j.pack < 0 || (s == set && f->second.pack == j.pack))) { e = &f->second; if (j.pack >= 0 || (e->size == j.bytes.size() && hashOf(j.bytes.data(), j.bytes.size()) == e->hash)) break; } }
     const bool waited = std::any_of(j.waits.begin(), j.waits.end(), [&](const Wait& w) { return w.path == path; });
     if (!e || (!waited && here(path, *e))) return;
-    const uint8_t* p = nullptr; if (j.pack >= 0) p = j.bytes.data() + e->off; else if (j.bytes.size() == e->size) p = j.bytes.data();
+    const uint8_t* p = nullptr; Bytes u; if (j.pack >= 0 && e->zip) { if (unzip(j.bytes.data() + e->off, size_t(e->zip), size_t(e->size), u)) p = u.data(); } else if (j.pack >= 0) p = j.bytes.data() + e->off; else if (j.bytes.size() == e->size) p = j.bytes.data();
     if (!p || hashOf(p, size_t(e->size)) != e->hash) { if (!waited && j.pack < 0) { again(id, "not what the manifest says (hash)", now); } return; } // (refused: those waiting stay, and it is tried again)
     std::string why; const bool ok = put(path, *e, p, why);
     Bytes b; if (ok && waited) b.assign(p, p + e->size);

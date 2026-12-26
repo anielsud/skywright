@@ -8,7 +8,7 @@ sha = lambda b: hashlib.sha1(b).hexdigest()[:12]
 
 def on_the_mac():
     with tempfile.TemporaryDirectory() as d:
-        subprocess.run(['clang++', '-std=c++20', '-O1', f'{HERE}/store.cpp', f'{HERE}/store_test.cpp', '-o', f'{d}/t'], check=True)
+        subprocess.run(['clang++', '-std=c++20', '-O1', f'{HERE}/store.cpp', f'{HERE}/store_test.cpp', '-lz', '-o', f'{d}/t'], check=True)
         return subprocess.run([f'{d}/t'], env={**os.environ, 'TMPDIR': d}, timeout=60).returncode == 0
 
 
@@ -43,7 +43,7 @@ class Site:
         subprocess.run([sys.executable, '-I', f'{REPO}/tools/manifest.py', self.dir], check=True, capture_output=True)
         f = os.path.join(self.dir, 'assets/manifest.json'); m = json.load(open(f))
         assert sorted(p[0] for p in m['page']) == sorted(page), m['page']; self.version = sha(open(f, 'rb').read())
-        self.pack = {x[0]: m['packs'][x[3]][0] for x in m['files'] if x[3] >= 0}
+        self.pack = {x[0]: m['packs'][m['zip'].get(x[0], x[3:])[0]][0] for x in m['files'] if x[3] >= 0}
 
     def count(self, p): return self.asked.count(p)
     def close(self): self.server.shutdown(); shutil.rmtree(self.dir, ignore_errors=True)
