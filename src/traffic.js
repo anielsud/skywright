@@ -101,25 +101,13 @@ export class Traffic {
   }
   birdStrikes(pos, radius) { return this.vehicles.K.strike(pos, radius); } // (where the birds were that it hit: they're gone)
   // ---------- boats ----------
-  // (boats: { geometry: the kinds of boat there are, one after another, parts: each boat's stretch of it, material, sail }: a boat's place is its row of the movers' table)
+  // (eight, where the water is deep; what they are made of: kern/roam.h boats; a boat's place is its row of the movers' table)
   buildBoats() {
-    const part = (g, col, f) => { f(g); const c = new THREE.Color(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let k = 0; k < n; k++) a.set([c.r, c.g, c.b], k * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-    const shape = (cab, mast) => mergeGeometries([
-      part(new THREE.BoxGeometry(3.4, 1.4, 10), 0xf2f2ee, (g) => g.translate(0, 0.4, 0)),
-      part(new THREE.ConeGeometry(1.7, 3, 4), 0xf2f2ee, (g) => { g.scale(1, 1, 0.45); g.rotateY(Math.PI / 4); g.rotateX(-Math.PI / 2); g.translate(0, 0.4, -6.4); }),
-      part(new THREE.BoxGeometry(2.6, 1.6, 3.5), cab, (g) => g.translate(0, 1.8, 0.8)),
-      ...(mast ? [part(new THREE.CylinderGeometry(0.08, 0.1, 12), 0xdddddd, (g) => g.translate(0, 7, 0))] : []),
-    ]);
-    const paint = M.paint(0xffffff).clone(); paint.vertexColors = true; // (its own: a material shared with plain meshes switches programs every draw, materialMerge.js)
-    const shapes = new Map(), kinds = [], parts = []; let vs = 0, is = 0;
     for (let i = 0; i < 8; i++) {
       let x, z, tries = 0;
       do { x = (this.r() - 0.5) * 12000; z = (this.r() - 0.5) * 12000; tries++; } while ((this.world.heightAt(x, z) > -8 || this.world.waterParks?.inside(x, z, 700)) && tries < 200); // (their circles keep clear of the water park)
-      const cab = i % 2 ? 0x1d4e89 : 0xc8102e, mast = i % 3 === 0, key = cab + '|' + mast; let s = shapes.get(key);
-      if (!s) { const g = shape(cab, mast); shapes.set(key, (s = { vs, vc: g.attributes.position.count, is, ic: g.index.count })); vs += s.vc; is += s.ic; kinds.push(g); }
-      parts.push({ part: i, ...s }); this.movers.boat(x, z, 150 + this.r() * 300, this.r() * 6.28, (0.02 + this.r() * 0.03) * (this.r() < 0.5 ? 1 : -1), mast);
+      this.movers.boat(x, z, 150 + this.r() * 300, this.r() * 6.28, (0.02 + this.r() * 0.03) * (this.r() < 0.5 ? 1 : -1), i % 3 === 0);
     }
-    this.boats = { geometry: mergeGeometries(kinds), parts, material: paint, sail: { geometry: new THREE.PlaneGeometry(5, 10).rotateY(Math.PI / 2).translate(0, 7, 1.5), material: new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }) } };
   }
   // ---------- pattern plane ----------
   buildPatternPlane(presets) {

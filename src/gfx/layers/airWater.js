@@ -7,7 +7,7 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import * as THREE from 'three';
 import { kitFor } from './groundKit.js';
-import { ThingsK, matsOf, reachOf, inFlight, STD, MASK, BLEND, BLD, BOATS as SAIL, RIG } from '../../thingsK.js';
+import { ThingsK, matsOf, inFlight, STD, MASK, BLEND, BLD, RIG } from '../../thingsK.js';
 import { drawn } from '../stageK.js';
 import { onSoil } from '../../soilK.js';
 import { HELI as SHUTTLE, PLANE, NEAR, FAR } from '../../moversK.js';
@@ -15,7 +15,7 @@ import { HELI as SHUTTLE, PLANE, NEAR, FAR } from '../../moversK.js';
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
   'traffic.birds': ['inst_std_low'],
-  'traffic.boats': ['inst_std_low', 'vehicle_low_l0', 'vehicle_low_blend_l0', { output: 'vehicle_low_blend', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
+  'traffic.boats': ['inst_std_low', 'vehicle_low_l0', 'vehicle_lean_skin_r'],
   'traffic.pattern': ['inst_std_low', 'inst_std_low_blend', { output: 'inst_std_low_mask', warm: false }, 'building_low_ddn', 'vehicle_lamp_low', 'vehicle_low_a', 'vehicle_low_blend_l0', { output: 'vehicle_low_blend', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
   'traffic.heli': ['inst_std_low', 'inst_std_low_blend', { output: 'inst_std_low_mask', warm: false }, 'building_low_ddn', 'vehicle_lamp_low', 'vehicle_low_a', 'vehicle_low_blend_l0', { output: 'vehicle_low_blend', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
 };
@@ -34,10 +34,8 @@ const layer = (id, what, which, of, made, paints = () => []) => registerLayer({
 });
 drawn(BIRDS, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx) => !!ctx.flight.traffic, from: (ctx) => { const T = ctx.flight.traffic, K = T?.vehicles.K; return K?.S ? { E: K.E, p: K.S } : null; }, a: (ctx) => [ctx.from.p, ctx.flight.traffic.flocks[0].seagull ? 1 : 0],
   feed(ctx, v) { v[4] = ctx.from.p; }, on: (ctx) => ctx.on && !hidden(ctx.world, ctx.flight.traffic) }) });
-// all the boats one drawing, a row of the table each
-layer(BOATS, SAIL, 0, (T) => T.boats && [T.movers, T.movers.p], (N, T) => {
-  const B = T.boats, S = B.sail, M = T.movers.places(); N.rows(M); N.vehicle(B.geometry, B.material, B.parts, M, { err: ERR }); N.many(S.geometry, STD, S.material, reachOf(S.geometry, 1.5));
-}, (T) => [T.boats.material]);
+// all the boats one drawing, a row of the table each; none on a map without water
+drawn(BOATS, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx) => !!ctx.flight.traffic?.movers.nB, from: (ctx) => { const M = ctx.flight.traffic?.movers; return M?.p ? { E: M.E, p: M.p } : null; }, a: (ctx) => [ctx.from.p], feed(ctx, v) { v[4] = ctx.from.p; }, on: (ctx) => ctx.on && !hidden(ctx.world, ctx.flight.traffic) }) });
 
 // ---------- the plane and the helicopter ----------
 // which program draws a mesh: a building's, a plain one, or (null) a vehicle's

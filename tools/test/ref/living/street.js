@@ -1,7 +1,8 @@
 // (tools/test/thingsk.js: what the page made for the street's and the birds' drawing before kern/roam.h did: src/vehicles.js, signals.js, traffic.js and trafficModels.js of 579d65166)
 // dressed(T, tier): a Traffic given it all, as its constructors gave it; PICS: the pictures the C++ is to be handed for the same (node/stage.mjs), so that one is known by the other
 import * as THREE from 'three';
-import { glowTexture } from '../../../../src/materials.js';
+import { M as SHOP, glowTexture, grimeTexture, panelTexture } from '../../../../src/materials.js';
+import { mergeGeometries } from '../../../../src/shapes.js';
 import { trafficModels } from '../trafficModels.js';
 import { PICS } from '../../node/stage.mjs';
 
@@ -24,5 +25,22 @@ export async function dressed(T, high) {
     V.signals.parts = [[pole, metal], [arm, metal], [head, new THREE.MeshStandardMaterial({ color: 0x1a1a14, roughness: 0.5 })], [lamp, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), true]].map(([geometry, material, lit = false]) => ({ geometry, material, lit }));
   }
   const g = new THREE.BufferGeometry(), gull = T.world.loc.id === 'islands', v = [0, 0, -0.25, 0, 0, 0.3, -1.1, 1, 0.1, 0, 0, -0.25, 1.1, 1, 0.1, 0, 0, 0.3, 0, 0, -0.35, 0, 0.05, 0.35, 0, -0.1, 0.4];
-  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); T.birds = { geometry: g, material: new THREE.MeshStandardMaterial({ color: gull ? 0xe8e8e8 : 0x2a2a2a, side: THREE.DoubleSide, roughness: 1 }) }; return T;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); T.birds = { geometry: g, material: new THREE.MeshStandardMaterial({ color: gull ? 0xe8e8e8 : 0x2a2a2a, side: THREE.DoubleSide, roughness: 1 }) }; if (T.movers.nB) T.boats = boats(T.movers.nB); return T;
+}
+// (geometry: the kinds of boat there are, one after another, parts: each boat's stretch of it)
+function boats(n) {
+  const part = (g, col, f) => { f(g); const c = new THREE.Color(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let k = 0; k < n; k++) a.set([c.r, c.g, c.b], k * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  const shape = (cab, mast) => mergeGeometries([
+    part(new THREE.BoxGeometry(3.4, 1.4, 10), 0xf2f2ee, (g) => g.translate(0, 0.4, 0)),
+    part(new THREE.ConeGeometry(1.7, 3, 4), 0xf2f2ee, (g) => { g.scale(1, 1, 0.45); g.rotateY(Math.PI / 4); g.rotateX(-Math.PI / 2); g.translate(0, 0.4, -6.4); }),
+    part(new THREE.BoxGeometry(2.6, 1.6, 3.5), cab, (g) => g.translate(0, 1.8, 0.8)),
+    ...(mast ? [part(new THREE.CylinderGeometry(0.08, 0.1, 12), 0xdddddd, (g) => g.translate(0, 7, 0))] : []),
+  ]);
+  const paint = SHOP.paint(0xffffff).clone(); paint.vertexColors = true; PICS['pictures/grime.webp'] = grimeTexture().image; PICS['pictures/panels.webp'] = panelTexture().image;
+  const shapes = new Map(), kinds = [], parts = []; let vs = 0, is = 0;
+  for (let i = 0; i < n; i++) {
+    const cab = i % 2 ? 0x1d4e89 : 0xc8102e, mast = i % 3 === 0, key = cab + '|' + mast; let s = shapes.get(key);
+    if (!s) { const g = shape(cab, mast); shapes.set(key, (s = { vs, vc: g.attributes.position.count, is, ic: g.index.count })); vs += s.vc; is += s.ic; kinds.push(g); } parts.push({ part: i, ...s });
+  }
+  return { geometry: mergeGeometries(kinds), parts, material: paint, sail: { geometry: new THREE.PlaneGeometry(5, 10).rotateY(Math.PI / 2).translate(0, 7, 1.5), material: new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }) } };
 }

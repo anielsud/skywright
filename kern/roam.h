@@ -42,6 +42,28 @@ static void cars(Roam& T, const Street& s) {
   T.shapes(wear(T, CARS_), n.n / 2, n.p, B.P.p, B.N.p, B.U.p, B.I.p); { geom::Shape Q; Q.plane(1, 1); Q.moved(0, geom::turned(0, -PI / 2)); Q.moved(0, geom::shift(0, 0.15, 0)); many(T, BLOB, Q, 4); }
   const int most = s.nMove * 4; float* none = azero<float>(most * 3 + 1); T.points(wear(T, LAMPS_), most, none, none, 0, 0, UNIT);
 }
+// ---- the boats: what each is of, its corners' colours and one paint for them all (src/materials.js M.paint, gloss)
+static build::Coat gloss(int rough, int bump) {
+  build::Coat c; memset(&c, 0, sizeof c); for (double& v : c.c) v = 1; c.glowK = c.sheenRough = c.opacity = c.env = c.ao = 1; c.metal = 0.15; c.rough = 0.38; c.cc = 0.8; c.ccRough = 0.15; c.bump = 1.2; c.grime = 0.32;
+  c.type = build::PHYSICAL; c.side = build::FRONT; c.f = build::P_WRITES | build::P_TESTS | build::P_TINTED | build::P_FOG | build::P_TONED; c.blend = 1; c.src = 204; c.dst = 205; c.map[build::M_ROUGH] = rough; c.map[build::M_BUMP] = bump; c.kind = build::KIND_PLAIN; c.relief = -1; return c;
+}
+// (a picture of a paint has a number, the module's; here the i-th from 1 of those worn by a corner's first place: whose it was makes no difference, a layer has its own pictures by them)
+static int painted(Roam& T, int i, int p) {
+  static const double LIES[9] = {1, 0, 0, 0, -1, 0, 0, 1, 1}; int k = 1; for (; k < PIX.n; k++) if (!PIX.p[k].channel && !PIX.p[k].neutral && !PIX.p[k].px && !--i) break; while (k >= PIX.n && i > 0) { k = build::pictureOf(0); i--; } // (LIES: its rows are the other way up)
+  T.picture(k, T.S->pic(p), T.S->read(p), 1, 0, LIES); return k;
+}
+static void hull(geom::Shape& B, u32 cabin, bool mast) {
+  const u32 HULL = 0xf2f2ee; int k = B.at(); B.box(3.4, 1.4, 10); B.moved(k, geom::shift(0, 0.4, 0)); B.tint(k, HULL);
+  k = B.at(); B.cylinder(0, 1.7, 3, 4); B.moved(k, geom::sized(1, 1, 0.45)); B.moved(k, geom::turned(1, PI / 4)); B.moved(k, geom::turned(0, -PI / 2)); B.moved(k, geom::shift(0, 0.4, -6.4)); B.tint(k, HULL);
+  k = B.at(); B.box(2.6, 1.6, 3.5); B.moved(k, geom::shift(0, 1.8, 0.8)); B.tint(k, cabin); if (mast) { k = B.at(); B.cylinder(0.08, 0.1, 12, 32); B.moved(k, geom::shift(0, 7, 0)); B.tint(k, 0xdddddd); }
+}
+static void boats(Roam& T, Movers& m) {
+  static const u32 CABIN[2] = {0xc8102e, 0x1d4e89}; geom::Shape B; painting::Range kind[4], R[BOATS]; bool had[4] = {}; double M[BOATS * 16]; m.place();
+  for (int i = 0; i < m.nB; i++) { const bool mast = m.B[i].mast != 0; const int k = (i & 1) * 2 + mast; if (!had[k]) { had[k] = true; const int v = B.at(), c = B.I.n; hull(B, CABIN[i & 1], mast); kind[k] = {0, v, B.at() - v, c, B.I.n - c}; } R[i] = kind[k]; R[i].part = i; for (int e = 0; e < 16; e++) M[i * 16 + e] = m.T[i][e]; }
+  T.coats.push(gloss(painted(T, 1, pic::grime), painted(T, 2, pic::panels))); T.rowsOf(m.nB, m.T[0]);
+  painting::Attr A[painting::NA] = {}; A[painting::POS] = {B.P.p, 3, 0, 0}; A[painting::NOR] = {B.N.p, 3, 0, 0}; A[painting::UV] = {B.U.p, 2, 0, 0}; A[painting::COL] = {B.C.p, 3, 0, 0}; T.vehicle(0, A, B.I.p, 4, R, m.nB, M, 0, 0, Things::ERR, false, UNIT);
+  { geom::Shape Q; Q.plane(5, 10); Q.moved(0, geom::turned(1, PI / 2)); Q.moved(0, geom::shift(0, 7, 1.5)); many(T, WHITE_SAIL, Q, Q.reach(1.5)); }
+}
 // a crossroads' poles, an arm and a head over each way in, three lamps a head
 static void signals(Roam& T) {
   { geom::Shape B; B.cylinder(0.09, 0.11, 5.2, 6); B.moved(0, geom::shift(0, 2.6, 0)); many(T, METAL, B, B.reach()); } { geom::Shape B; B.box(0.08, 0.08, 3.2); B.moved(0, geom::shift(0, 5, 1.6)); many(T, METAL, B, B.reach()); }

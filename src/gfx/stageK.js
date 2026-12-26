@@ -27,7 +27,7 @@ export async function materialFile(name, dir = MATERIAL_DIR) {
 const LATE = { 'moon/moon_256.jpg': () => { const im = MOON.face?.image; return im?.complete && im.naturalWidth ? im : null; }, 'earth/earth_day.jpg': () => EARTH.day?.image, 'earth/earth_lights.jpg': () => EARTH.lights?.image }; // (moon.js, globe.js: asked for when they are to be seen; looked for each frame till then)
 const turned = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d'); x.translate(0, im.height); x.scale(1, -1); x.drawImage(im, 0, 0); return c; };
 const pixels = (im) => { const c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0); return x.getImageData(0, 0, im.width, im.height).data; };
-const fetched = async (file) => { const r = await fetch(file); if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return createImageBitmap(await r.blob()); };
+const fetched = async (file) => { const r = await fetch(file); if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none' }); /* (a cut-out's colours under what is clear: read between the texels at its edge) */ };
 const ONCE = new Set(['pictures/signs.webp']); // (big, and only the renderer's: decoded the right way up for it, and let go of)
 export const FILES = { material: materialFile, picture: (file) => { if (!file.startsWith('pictures/')) return fetched(file); const n = file.replace(/^pictures\/|\.webp$/g, ''); return ONCE.has(file) ? pictureOnce(n, { flip: true }) : pictureIn(n); }, late: (file) => LATE[file](), turned, pixels, walls: wallsOf }; // (tests give their own)
 
