@@ -123,13 +123,7 @@ void frameStatsEnd(Clock::time_point t0, Clock::time_point t1, Clock::time_point
     s.statsMs = gFrame.cullMs + msBetween(ts, Clock::now());
 }
 
-uint32_t texelBytes(uint8_t format) {
-    switch (format) {
-        case SG_TEX_R8: return 1; case SG_TEX_RG8: return 2; case SG_TEX_RGBA16F: return 8;
-        case SG_TEX_RGBA32F: case SG_TEX_RGBA32UI: return 16; default: return 4;
-    }
-}
-
+uint64_t levelBytes(uint8_t format, uint32_t w, uint32_t h); /* (core_textures.inc) */
 /* on sg_stats: memory and object counts, current at the call (walks the tables, so only when asked, not every frame) */
 void statsOnRead() {
     auto& s = C->stats;
@@ -139,7 +133,7 @@ void statsOnRead() {
         mesh += uint64_t(m.indexCount) * m.indexSize;
     }
     for (auto const& t : C->textures.v) if (t.live)
-        for (uint32_t l = 0; l < t.levels; l++) tex += uint64_t(std::max(1u, t.w >> l)) * std::max(1u, t.h >> l) * std::max(1u, t.d) * texelBytes(t.format);
+        for (uint32_t l = 0; l < t.levels; l++) tex += levelBytes(t.format, std::max(1u, t.w >> l), std::max(1u, t.h >> l)) * std::max(1u, t.d);
     s.meshBytes = uint32_t(std::min<uint64_t>(mesh, 0xFFFFFFFFu));
     s.textureBytes = uint32_t(std::min<uint64_t>(tex, 0xFFFFFFFFu));
     s.skinBytes = gSkin.live * 16384u;

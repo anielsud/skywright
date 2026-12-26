@@ -271,7 +271,7 @@ void c2GlobalsDestroy();
 void c2Create() {
     C->c2 = new C2State();
     sg_platform_caps(&C->c2->caps);
-    C->c2->capFlags = C->c2->caps.flags;
+    C->c2->capFlags = C->c2->caps.flags | packedCaps(*C->engine);
     C->c2->mainClear.clearColor = float4(0, 0, 0, 1); C->c2->mainClear.clear = true; C->c2->mainClear.discard = true;
     SgEvCaps e{ C->c2->capFlags, (uint32_t)Texture::getMaxTextureSize(*C->engine, Texture::Sampler::SAMPLER_2D),
                 (uint32_t)Texture::getMaxArrayTextureLayers(*C->engine), C->c2->caps.maxSamples, C->c2->caps.maxDrawBuffers,

@@ -49,8 +49,9 @@ const PRIM = { points: 0, lines: 1, lineStrip: 3, triangles: 4, triangleStrip: 5
 export const PARAM = { float: 1, float2: 2, float3: 3, float4: 4, int: 5, int2: 6, int3: 7, int4: 8,
   uint: 9, uint2: 10, uint3: 11, uint4: 12, bool: 13, mat3: 14, mat4: 15 };
 export const PARAM_WORDS = [0, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 9, 16];
-export const TEXFMT = { rgba8: 1, srgba8: 2, rgba16f: 3, rgba32f: 4, r8: 5, rg8: 6, r32f: 7, rgba32ui: 8, depth24: 9, r16f: 10, rg16f: 11, depth32f: 12 };
+export const TEXFMT = { rgba8: 1, srgba8: 2, rgba16f: 3, rgba32f: 4, r8: 5, rg8: 6, r32f: 7, rgba32ui: 8, depth24: 9, r16f: 10, rg16f: 11, depth32f: 12, astc6: 13, astc8: 14, bc7: 15, etc2: 16 };
 const TEX_BPP = [0, 4, 4, 8, 16, 1, 2, 4, 16, 4, 2, 4, 4];
+const PICTURE = { 13: 'astc6', 14: 'astc8', 15: 'bc7', 16: 'etc2' };
 export const SAMPLER = { /* min (bits 0-2), mag (3), wrap s (4-5), t (6-7), r (8-9), anisotropy log2 (10-12) */
   make({ min = 'linear', mag = 'linear', wrapS = 'clamp', wrapT = 'clamp', wrapR = 'clamp', anisotropy = 1 } = {}) {
     const MIN = { nearest: 0, linear: 1, nearestMipNearest: 2, linearMipNearest: 3, nearestMipLinear: 4, linearMipLinear: 5 }, W = { clamp: 0, repeat: 1, mirror: 2 };
@@ -307,10 +308,12 @@ export async function createGfx(canvas, { antialias = true, alpha = false, prese
       P.begin(OP.TEXTURE_CREATE).u32(id).u32(width).u32(height).u32(layers).u8v(TEXFMT[format]).u8v(array ? 1 : 0).u8v(levels).u8v((target ? 1 : 0) | (webUpload ? 2 : 0)).end();
       return id;
     },
-    /* a region of one level (sub-rectangle = partial update); data: typed array of the format's texels, rows top first */
+    /* a region of one level (sub-rectangle = partial update); data: typed array of the format's texels (a compressed one's blocks), rows top first */
     textureData(tex, data, { level = 0, x = 0, y = 0, z = 0, width, height, depth = 1 }) {
       data = P.sure(data); P.begin(OP.TEXTURE_DATA, 0, 36 + data.byteLength + 4).u32(tex).u32(level).u32(x).u32(y).u32(z).u32(width).u32(height).u32(depth).u32(data.byteLength).bytes(data).end();
     },
+    /* the compressed format to hold a stored picture in (its blocks w x h: skygfx.h sg_picture_format), or null: none here */
+    pictureFormat(w, h) { return PICTURE[call(() => M._sg_picture_format(w, h))] || null; },
     generateMipmaps(tex) { P.begin(OP.TEXTURE_MIPMAPS).u32(tex).end(); },
     /* quality setting: every sampler's anisotropy capped (the game's Low uses 2) */
     samplerLimits(maxAnisotropy) { P.begin(OP.SAMPLER_LIMITS).u32(maxAnisotropy).end(); },
