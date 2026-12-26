@@ -69,7 +69,7 @@ struct Sortie {
   Logbook& log() const { return *border::bookOf(*B); }
   void say(const char* what, double a = 0, double b = 0) { B->tellText(Tell::say, what, a, b, 0); }
   // "what<tab>the part's name"
-  void sayOf(const char* what, int part, double a = 0) { char s[160]; int n = 0; while (*what) { s[n++] = *what++; asm volatile(""); } s[n++] = '\t'; const char* p = names; for (int k = 0; k < part && *p; k++) { while (*p) p++; p++; } while (*p && n < 158) s[n++] = *p++; s[n] = 0; B->tellText(Tell::say, s, a, 0, 0); }
+  void sayOf(const char* what, int part, double a = 0) { char s[160]; int n = 0; while (*what) { s[n++] = *what++; asm volatile(""); } s[n++] = '\t'; const char* p = names; for (int k = 0; k < part && *p; k++) { p += border::Border::len(p) + 1; } while (*p && n < 158) { s[n++] = *p++; asm volatile(""); } s[n] = 0; B->tellText(Tell::say, s, a, 0, 0); }
   void play(int name, double p = 1, const V3* where = nullptr, bool soft = false) { if (M) M->play(name, p, where, soft, 0); }
   void noted(const char* kind, const char* what) { log().say(kind, what); }
   bool flying() const { return state == FLIGHT && begun != 0; } bool steady() const { return pace() == Pace::STEADY; } int pace() const { return (int)B->take<border::Run>().pace; }
@@ -112,7 +112,7 @@ struct Sortie {
   }
 
   // ---- paused: any reason will do
-  void stats(Tell what, double a, double b, double c, const char* text) { const double v[7 + STATS] = {a, b, c, stat[0], stat[1], stat[2], stat[3], stat[4], stat[5], stat[6], stat[7], stat[8], land[3], land[4], land[2], land[5]}; u32 n = 0; while (text[n]) { n++; asm volatile(""); } B->send((i32)what, 0, B->flight, v, 7 + STATS, text, n, false); }
+  void stats(Tell what, double a, double b, double c, const char* text) { const double v[7 + STATS] = {a, b, c, stat[0], stat[1], stat[2], stat[3], stat[4], stat[5], stat[6], stat[7], stat[8], land[3], land[4], land[2], land[5]}; B->send((i32)what, 0, B->flight, v, 7 + STATS, text, border::Border::len(text), false); }
   void pause(bool on) {
     if (!flying()) return; if (!on) { why = 0; reporting = 0; B->tell(Tell::unmenu); return; }
     why = (int)why | MENU; stats(Tell::menu, kind, boat, 0, "");

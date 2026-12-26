@@ -10,7 +10,7 @@ import { HangarPerf } from './hangarPerf.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
 import { preloadFoliage } from './flora.js';
 import { Aircraft, REALISM } from './aircraft.js';
-import { World, LOCATIONS } from './world.js';
+import { LOCATIONS } from './world.js';
 import { picturesReady } from './pictures.js';
 import { POOL } from './pool.js';
 import { Diag } from './diag.js';
@@ -49,7 +49,7 @@ import { RENDERER, failsNow, makeRenderer, core as gfxCore, FAIL_LIMIT } from '.
 import { lent } from './lentK.js';
 import { MISSES as gfxMisses } from './gfx/nullRenderer.js';
 import { initThumbs } from './thumbs.js';
-import { ui } from './page/ui.js';
+import { $, ui } from './page/ui.js';
 import { hangarPage } from './page/hangarPage.js';
 import { flightSetup } from './page/flightSetup.js';
 import { updates } from './page/updates.js';

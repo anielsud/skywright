@@ -3,7 +3,7 @@
 // What it shows of itself goes to the page as phases of the loading bar (page/flightPage.js), some of which it waits to see painted.
 //   G, the game as main.js has it: LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam, post, ctl, diag, audio (whether there's sound: callouts.js), facts (what a record of a flight's start carries)
 import * as THREE from 'three';
-import { encodeDesign, cloneDesign, analyze } from './design.js';
+import { cloneDesign, analyze } from './design.js';
 import { Stage } from './place.js';
 import { World, LOCATIONS, baseTier, RUNWAYS, RWY } from './world.js';
 import { Aircraft, REALISM } from './aircraft.js';
@@ -58,7 +58,7 @@ export function collectGpu(root) {
 }
 
 export function making(G, run) {
-  const { LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam: flightCam, post, ctl, diag, isTouch, planeLabel, planeKind } = G, qualityTier = () => run.tier, last = { start: null };
+  const { LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam: flightCam, post, ctl, diag, pacer, gsight, isTouch, planeLabel, planeKind } = G, qualityTier = () => run.tier, last = { start: null };
   const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon }) + '|cliff' + CLIFF.level; // (the cliff detail is made with the World's layout: another level, another World)
   // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
   // building atlas), a few ms at a time so the hangar never stalls for long. Later flights reuse them anyway.
