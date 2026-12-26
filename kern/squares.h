@@ -48,13 +48,14 @@ static const char* const SAID[] = {"", "cut short", "its corners are broken", "i
 // files, the far one's first, in the order the triangles first name them
 enum { B_POINTS, B_OVER, B_TRIS, B_REFS, B_KERBS, B_LINES, NB }; // (points, straight ones left out; those straight over or under one before them: a bit a point, then which, then how much higher;
 //   the triangles over the points they name, in the order they name them; which of those are the far file's: a bit each, then their numbers; the kerbs' runs along points; the painted lines)
-struct Packed { u32 mark, id; i32 base; u32 low, had, np, nover, ni, nseq, ng, bytes[NB]; }; // (base: cm, the lowest point of both files; low: made for a bake with no water of its own; had: the far file's points, np: its own, nover: those of B_OVER; ni: corners; nseq: points named)
+struct Packed { u32 mark, id; i32 base; u32 low, had, np, nover, ni, nseq, ng, bytes[NB]; }; // (base: cm, the lowest point of both files; low: whose the water is, HAS_WATER ...; had: the far file's points, np: its own, nover: those of B_OVER; ni: corners; nseq: points named)
+enum { HAS_WATER, LOW_SEA, BED }; // (whose the water is: the bake's own, kind 14; the sea, and ground a few cm over it is the sea; the place's, over ground that goes on under it)
 static const u32 PACKED = 0x31335153; // (the far file; the near one: + 1)
 struct Head {
   u32 mark, bytes, stand; i32 a, c, far, nv, nt, wide, y0, lo, hi, part[NPART + 1], nc, nlist, snv, sni, swide; // (stand: the bytes a mind that draws nothing needs; heights in cm)
   u32 pos, ix, start, list, tops, nrm, spos, six; // (where each lies, from the block's start)
   u32 uid; // (given as it is put in: no two the same, though one may lie where another did)
-  i32 lot, nf, fpart[NPART + 1], flot, np, id; u32 twin; // (lot: where the soft part's lots begin; nf: a near one's far triangles, after its own in ix, their parts and lots. np: how many places: points 0 to np - 1 are those, each once; the others stand where point twin[i - np] does)
+  i32 lot, nf, fpart[NPART + 1], flot, np, id; u32 twin; i32 bed; // (lot: where the soft part's lots begin; nf: a near one's far triangles, after its own in ix, their parts and lots. np: how many places: points 0 to np - 1 are those, each once; the others stand where point twin[i - np] does)
 };
 static const u32 MARK = 0x32515357;
 // the triangles of one make: a far block's own, or a near one's near or far ones
@@ -135,13 +136,13 @@ struct Sew {
   }
   void tri(u32* t, int k, bool late) { const V &A = v[t[0]], &B = v[t[1]], &C = v[t[2]]; const float ex = (float)B.x - A.x, ey = (float)B.y - A.y, ez = (float)B.z - A.z, fx = (float)C.x - A.x, fy = (float)C.y - A.y, fz = (float)C.z - A.z, f[3] = {ey * fz - ez * fy, ez * fx - ex * fz, ex * fy - ey * fx}; const bool flat = k == LOT || KINDS[k].flags & FLAT; const float ff = flat ? 0 : f[0] * f[0] + f[1] * f[1] + f[2] * f[2]; for (int e = 0; e < 3; e++) t[e] = (u32)corner((i32)t[e], k, flat, late, f, ff); }
 };
-// b: its file, unpacked. held: a near one's far square, opened (its first `stand` bytes are enough): nothing of it is pointed to by what comes out. lowSea: the index says the bake has no water of its own, which
-// its files must have been made for (ground a few cm over the sea is then the sea). -> the block (the arena's); 0: err says why
+// b: its file, unpacked. held: a near one's far square, opened (its first `stand` bytes are enough): nothing of it is pointed to by what comes out. lowSea: whose the water is, as the index says (HAS_WATER, LOW_SEA, BED),
+// which its files must have been made for. -> the block (the arena's); 0: err says why
 static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea, const Head* held = 0) {
   err = OK; errAt = 0; Packed H; if (n < 4) { err = SHORT; return 0; } memcpy(&H, b, 4); if (H.mark != PACKED + (far ? 0 : 1)) { err = OLD_FORMAT; return 0; } if (n < sizeof H) { err = SHORT; return 0; } memcpy(&H, b, sizeof H); if (H.np > 1 << 20 || H.ni > 1 << 24 || H.had > 1 << 20) { err = SHORT; return 0; }
-  if (!far) { if (!held) { err = NO_FAR; return 0; } if (held->mark != MARK || !held->far || held->a != a || held->c != c || (u32)held->id != H.id || (u32)held->np != H.had || held->y0 != H.base) { err = OTHER_FAR; return 0; } } else { if (H.had) { err = SHORT; return 0; } held = 0; } if ((H.low != 0) != (lowSea != 0)) { err = OTHER_SEA; return 0; }
+  if (!far) { if (!held) { err = NO_FAR; return 0; } if (held->mark != MARK || !held->far || held->a != a || held->c != c || (u32)held->id != H.id || (u32)held->np != H.had || held->y0 != H.base) { err = OTHER_FAR; return 0; } } else { if (H.had) { err = SHORT; return 0; } held = 0; } if (H.low != (u32)lowSea) { err = OTHER_SEA; return 0; }
   const u32 np = H.had + H.np, nt = H.ni / 3, nf = held ? (u32)held->nt : 0; V* P = anew<V>(np + 1); u32* I = anew<u32>((nt + nf) * 3 + 3); if (held) memcpy(P, (const u8*)held + held->pos, H.had * 8); const Group* G; const u8* at_[NB]; if (!unpack(b, n, H, G, at_, P, I)) return 0;
-  Head h = {}; h.mark = MARK; h.a = a; h.c = c; h.far = far; h.nt = (i32)nt; h.nf = (i32)nf; h.y0 = H.base; h.np = (i32)np; h.id = (i32)H.id; h.lot = -1;
+  Head h = {}; h.mark = MARK; h.a = a; h.c = c; h.far = far; h.nt = (i32)nt; h.nf = (i32)nf; h.y0 = H.base; h.np = (i32)np; h.id = (i32)H.id; h.lot = -1; h.bed = H.low == BED;
   Sew W; W.begin(P, (i32)np, H.ni + nf * 3); { u32 t = 0; for (u32 g = 0; g < H.ng; g++) { const int part = (int)(G[g].what >> 8), k = (int)(G[g].what & 255); if (part == P_SOFT && k == LOT) h.lot = (i32)t; for (const u32 e = t + G[g].n / 3; t < e; t++) W.tri(I + t * 3, k, false); h.part[part + 1] = (i32)t; } } for (int k = 0; k < NPART; k++) if (h.part[k + 1] < h.part[k]) h.part[k + 1] = h.part[k]; if (h.lot < 0) h.lot = h.part[P_HARD];
   if (held) { // (the far triangles, over the near ones' points where there is one of the same look; those that aren't are the last)
     const u8* q = (const u8*)held; const V* v = (const V*)(q + held->pos); const i32* twin = (const i32*)(q + held->twin); u32* J = I + nt * 3; for (u32 t = 0; t < nf; t++) { int k = 0; for (int e = 0; e < 3; e++) { const u32 i = held->wide ? ((const u32*)(q + held->ix))[t * 3 + e] : ((const u16*)(q + held->ix))[t * 3 + e]; if (!e) k = v[i].k; J[t * 3 + e] = i < H.had ? i : (u32)twin[i - H.had]; } W.tri(J + t * 3, k == GROUND && (i32)t >= held->lot && (i32)t < held->part[P_HARD] ? LOT : k, true); }

@@ -2288,64 +2288,92 @@
    "hash": "64bff00bad53e9dc16d2eac730a9891c6c0b014b2b6d8dc260b14947df038c24",
    "source": "gfx/materials/sonic_low.mat"
   },
-  "squares_low": {
-   "bytes": 16786,
+  "squares_land": {
+   "bytes": 17285,
    "defines": {
     "SG_SHADOW": 0,
+    "SQ_LAND": 1,
     "SQ_PAVE": 0,
     "SQ_STRIP": 0
    },
-   "hash": "be207335996dee6f088addf801508bbad4edf8c508bf531763b54bc2185e7d32",
+   "hash": "a8ae6514c253e599e7fac069c38876308f85aa00f319f707bccbcc273c1af487",
+   "source": "gfx/materials/squares_low.mat"
+  },
+  "squares_land_sh": {
+   "bytes": 29379,
+   "defines": {
+    "SG_SHADOW": 1,
+    "SQ_LAND": 1,
+    "SQ_PAVE": 0,
+    "SQ_STRIP": 0
+   },
+   "hash": "c48746ac031ee08cf0a167b7e303c1138028e8a4f442dbd03b55253c505a85e5",
+   "source": "gfx/materials/squares_low.mat"
+  },
+  "squares_low": {
+   "bytes": 16799,
+   "defines": {
+    "SG_SHADOW": 0,
+    "SQ_LAND": 0,
+    "SQ_PAVE": 0,
+    "SQ_STRIP": 0
+   },
+   "hash": "22a460af1eb5bbd0eb02a3c3db49bab776578d87a2c1f1d871c0332b03f3e0a4",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_low_sh": {
-   "bytes": 28643,
+   "bytes": 28656,
    "defines": {
     "SG_SHADOW": 1,
+    "SQ_LAND": 0,
     "SQ_PAVE": 0,
     "SQ_STRIP": 0
    },
-   "hash": "f8372d815530b0a551c9408c633c4be77ae5f57cc6b8b404b49476c912edaabf",
+   "hash": "6c2e1fc3ea3340aac6dedc1f61a0a7d673342eb2e4347582565c6ab578e427b4",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_pave": {
-   "bytes": 17199,
+   "bytes": 17212,
    "defines": {
     "SG_SHADOW": 0,
+    "SQ_LAND": 0,
     "SQ_PAVE": 1,
     "SQ_STRIP": 0
    },
-   "hash": "ba00a77831a1b9f1507f9e715645dbb65d9a8bd9b8406410c47d48833366d0f5",
+   "hash": "db8da952b4942f4d837036427a172f672edb7463c640e39d0173f2a97d9d5bdd",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_pave_sh": {
-   "bytes": 29235,
+   "bytes": 29248,
    "defines": {
     "SG_SHADOW": 1,
+    "SQ_LAND": 0,
     "SQ_PAVE": 1,
     "SQ_STRIP": 0
    },
-   "hash": "2a5f631007227fb83fac441485c52eb5bb86df0010696efda6c7610e356926bf",
+   "hash": "05f5cfda7c63713e5f15afc49569d31d109f334f0ec58612b2ef05651bda6ba1",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_strip": {
-   "bytes": 16435,
+   "bytes": 16448,
    "defines": {
     "SG_SHADOW": 0,
+    "SQ_LAND": 0,
     "SQ_PAVE": 0,
     "SQ_STRIP": 1
    },
-   "hash": "efe68376944518ddfa31f75598dd33becc16f3ed7e722a770e7488c30d4123a2",
+   "hash": "b7e6da961176fdde3ce9d2410a3ad9a7a5fd3fcaf30f87c1cc2b9724ab15eee7",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_strip_sh": {
-   "bytes": 28258,
+   "bytes": 28271,
    "defines": {
     "SG_SHADOW": 1,
+    "SQ_LAND": 0,
     "SQ_PAVE": 0,
     "SQ_STRIP": 1
    },
-   "hash": "aa7ef763e9546de8e23fb5bd8ca3225ad518b49a6787ba204f253b8d338636cd",
+   "hash": "d83c15ad53478e7aad1f9eac6ffedf8993c9ec7895f0245639cd1a6c1aae962d",
    "source": "gfx/materials/squares_low.mat"
   },
   "stream_low": {

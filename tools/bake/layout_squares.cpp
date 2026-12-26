@@ -1,0 +1,51 @@
+/* A place's old baked roads as squares, the second half: what tools/bake/layout_cut.mjs cut (its head has the form) made into the two meshes a square that tools/bake/squares.cpp reads, near and far.
+     tools/bake/layout_squares.sh <place>      runs all of it
+     layout_squares <folder of .cut files> <folder>  [near cm] [far cm]      writes <folder>/n and <folder>/f
+   Near: the open ground without the points it does not need (none moves more than `near`); roads, pavements and structures as they are. Far: the near one's surface thinned to `far`, its kinds' borders
+   too. The square's own border keeps every point in both, so any square fits any neighbour. A far point is always a near one: points only go, none is moved. */
+#include "../../kern/squares.h"
+#include "../../kern/fmath.h"
+#include "meshoptimizer.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <dirent.h>
+#include <string>
+#include <sys/stat.h>
+#include <unordered_map>
+#include <vector>
+#include <zlib.h>
+namespace placed { static void forget() {} }
+extern "C" double p_clock() { return 0; }
+using std::string; using std::vector; typedef vector<u8> Bytes;
+static void die(const string& s) { fprintf(stderr, "%s\n", s.c_str()); exit(1); }
+struct Corner { u16 x, y, z, k; };
+struct Spot { i32 x, y, z, k; };
+struct Mesh { vector<Spot> v; vector<u32> I; };
+struct Line { u32 yellow, wide; vector<Spot> p; };
+static void var(Bytes& b, u32 v) { while (v > 127) { b.push_back((u8)(v | 128)); v >>= 7; } b.push_back((u8)v); }
+static void svar(Bytes& b, i32 v) { var(b, v < 0 ? (u32)(-(i64)v) * 2 - 1 : (u32)v * 2); }
+static void word(Bytes& b, u32 v) { b.insert(b.end(), (u8*)&v, (u8*)&v + 4); }
+static Mesh weld(const vector<Spot>& T) { Mesh M; std::unordered_map<u64, vector<u32>> at; for (const Spot& s : T) { vector<u32>& L = at[(u64)(u32)s.x << 40 ^ (u64)(u32)s.z << 20 ^ (u64)(u32)(s.y + (1 << 18)) << 5 ^ (u64)s.k]; u32 i = ~0u; for (u32 q : L) if (const Spot& o = M.v[q]; o.x == s.x && o.y == s.y && o.z == s.z && o.k == s.k) i = q; if (i == ~0u) { i = (u32)M.v.size(); M.v.push_back(s); L.push_back(i); } M.I.push_back(i); }
+  vector<u32> J; for (size_t t = 0; t < M.I.size(); t += 3) if (M.I[t] != M.I[t + 1] && M.I[t + 1] != M.I[t + 2] && M.I[t] != M.I[t + 2]) J.insert(J.end(), {M.I[t], M.I[t + 1], M.I[t + 2]}); M.I = J; return M; }
+/* fewer triangles of those that say so, no point of the edge of what is given touched */
+static vector<Spot> thinned(const vector<Spot>& T, double cm) {
+  if (T.empty() || !(cm > 0)) return T; const Mesh M = weld(T); vector<float> P; for (const Spot& s : M.v) { P.push_back((float)s.x); P.push_back((float)s.y); P.push_back((float)s.z); } const float sc = meshopt_simplifyScale(P.data(), M.v.size(), 12); vector<u32> O(M.I.size()); O.resize(meshopt_simplify(O.data(), M.I.data(), M.I.size(), P.data(), M.v.size(), 12, 0, (float)(cm / sc), meshopt_SimplifyLockBorder, 0));
+  vector<Spot> R; for (size_t t = 0; t < O.size(); t += 3) { const Spot &a = M.v[O[t]], &b = M.v[O[t + 1]], &c = M.v[O[t + 2]]; R.insert(R.end(), {a, b, c}); } return R; }
+static Bytes meshOf(const vector<Spot>& T) {
+  Bytes o; if (T.empty()) return o; const Mesh M = weld(T); i32 lo = 1 << 30, hi = -(1 << 30); for (const Spot& s : M.v) { lo = std::min(lo, s.y); hi = std::max(hi, s.y); } if (hi - lo > 65535) die("a square higher from its lowest point to its highest than the 655 m its heights can say"); vector<Corner> C; for (const Spot& s : M.v) C.push_back({(u16)s.x, (u16)(s.y - lo), (u16)s.z, (u16)s.k});
+  Bytes vb(meshopt_encodeVertexBufferBound(C.size(), 8)), ib(meshopt_encodeIndexBufferBound(M.I.size(), C.size())); vb.resize(meshopt_encodeVertexBuffer(vb.data(), vb.size(), C.data(), C.size(), 8)); ib.resize(meshopt_encodeIndexBuffer(ib.data(), ib.size(), M.I.data(), M.I.size())); for (u32 h : {(u32)C.size(), (u32)M.I.size(), (u32)lo, (u32)vb.size(), (u32)ib.size()}) word(o, h); o.insert(o.end(), vb.begin(), vb.end()); o.insert(o.end(), ib.begin(), ib.end()); return o; }
+static Bytes linesOf(vector<Line> L) {
+  Bytes o, l[4]; if (L.empty()) return o; std::stable_sort(L.begin(), L.end(), [](const Line& a, const Line& b) { return a.yellow < b.yellow; }); i32 x = 0, y = 0, z = 0; u32 was = 0; for (const Line& s : L) { if (s.yellow != was) x = y = z = 0; was = s.yellow; var(l[0], (u32)(s.p.size() - 2) << 1 | s.yellow); var(l[0], s.wide); for (const Spot& p : s.p) { svar(l[1], p.x - x); svar(l[2], p.y - y); svar(l[3], p.z - z); x = p.x; y = p.y; z = p.z; } }
+  for (const Bytes& b : l) { word(o, (u32)b.size()); o.insert(o.end(), b.begin(), b.end()); } return o; }
+static size_t put(const string& f, const Bytes& surface, const Bytes& lines, const Bytes& rest) { Bytes b; const Bytes none; for (const Bytes* g : {&surface, &none, &lines, &rest}) { word(b, (u32)g->size()); b.insert(b.end(), g->begin(), g->end()); } gzFile z = gzopen(f.c_str(), "wb9"); if (!z || gzwrite(z, b.data(), (unsigned)b.size()) != (int)b.size() || gzclose(z) != Z_OK) die(f + ": cannot be written"); struct stat s; stat(f.c_str(), &s); return (size_t)s.st_size; }
+int main(int n, char** v) {
+  if (n < 3) { fprintf(stderr, "usage: layout_squares <cut> <out> [near cm] [far cm]\n"); return 2; } const string in = v[1], out = v[2]; const double near = n > 3 ? atof(v[3]) : 5, far = n > 4 ? atof(v[4]) : 40; for (const char* k : {"", "/n", "/f"}) mkdir((out + k).c_str(), 0755);
+  DIR* d = opendir(in.c_str()); if (!d) die(in + ": not there"); vector<string> F; while (dirent* e = readdir(d)) { int a, c, k = 0; if (sscanf(e->d_name, "%d_%d.cut%n", &a, &c, &k) == 2 && k && !e->d_name[k]) F.push_back(e->d_name); } closedir(d); if (F.empty()) die(in + ": no squares"); double was = 0, had[2] = {}, size[2] = {}; const double t0 = 0; (void)t0;
+  for (const string& f : F) {
+    FILE* u = fopen((in + "/" + f).c_str(), "rb"); if (!u) die(f); fseek(u, 0, SEEK_END); vector<i32> w(ftell(u) / 4); rewind(u); if (fread(w.data(), 4, w.size(), u) != w.size()) die(f + ": cut short"); fclose(u); const i32* p = w.data() + 2; const i32 *const end = w.data() + w.size();
+    vector<Spot> soft, hard, built; for (i32 t = 0; t < w[0]; t++, p += 10) { const i32 k = p[9]; vector<Spot>& G = k == squares::GROUND ? soft : squares::KINDS[k].flags & squares::FLAT || k == squares::KERB ? hard : built; for (int e = 0; e < 3; e++) G.push_back({p[e * 3], p[e * 3 + 1], p[e * 3 + 2], k}); } vector<Line> L; for (i32 q = 0; q < w[1]; q++) { Line l{(u32)p[1], (u32)p[2], {}}; const i32 m = p[0]; p += 3; for (i32 k = 0; k < m; k++, p += 3) l.p.push_back({p[0], p[1], p[2], 0}); L.push_back(l); } if (p != end) die(f + ": not as it was cut");
+    vector<Spot> N = thinned(soft, near); N.insert(N.end(), hard.begin(), hard.end()); vector<Spot> A = thinned(N, far); const Bytes b = meshOf(built), l = linesOf(L); const string g = "/" + f.substr(0, f.size() - 3) + "gz"; was += w[0]; had[0] += (double)(N.size() + built.size()) / 3; had[1] += (double)(A.size() + built.size()) / 3; size[0] += (double)put(out + "/n" + g, meshOf(N), l, b); size[1] += (double)put(out + "/f" + g, meshOf(A), l, b);
+  }
+  printf("%zu squares: %.0f triangles, near %.0f (%.1f MB), far %.0f (%.1f MB)\n", F.size(), was, had[0], size[0] / 1e6, had[1], size[1] / 1e6); return 0;
+}

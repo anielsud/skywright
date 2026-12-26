@@ -86,11 +86,23 @@ struct Sea : Aloft {
     }
   }
   void let(u32 id) { for (int i = 0; i < has_.n; i++) if (has_.p[i].id == id) { drop(DRAW, has_.p[i].d); drop(MESH, has_.p[i].mesh); has_.cut(i); return; } }
+  // the water over a square's ground that goes on under it (squares.h BED): what of the ground lies below the water, cut along its line through the very triangles it is drawn with, each
+  // corner knowing its depth (as src/layout/draw.js water has it)
+  u32 over(const squares::Head& h, const squares::Tris& L, double wl) {
+    namespace Q_ = squares; const u8* b = (const u8*)&h; const Q_::V* v = (const Q_::V*)(b + h.pos); const int t0 = L.from + L.part[Q_::P_SOFT], t1 = L.from + L.part[Q_::P_SOFT + 1]; const double x0 = h.a * Q_::SIDE_M, z0 = h.c * Q_::SIDE_M;
+    i32* to = anew<i32>(h.nv); memset(to, 0xff, h.nv * 4); Row<float> P = {}, D = {}; Row<u32> I = {}; auto y = [&](u32 i) { return (v[i].y + h.y0) * .01; }; auto add = [&](double x, double z, double d) { P.push((float)(x0 + x * .01)); P.push((float)wl); P.push((float)(z0 + z * .01)); D.push((float)d); return (u32)D.n - 1; };
+    for (int t = t0; t < t1; t++) {
+      u32 c[3], poly[4]; int n = 0; for (int e = 0; e < 3; e++) c[e] = h.wide ? ((const u32*)(b + h.ix))[t * 3 + e] : ((const u16*)(b + h.ix))[t * 3 + e]; if (y(c[0]) >= wl && y(c[1]) >= wl && y(c[2]) >= wl) continue;
+      for (int e = 0; e < 3; e++) { const u32 i = c[e], j = c[(e + 1) % 3]; const double yi = y(i), yj = y(j); if (yi < wl) { if (to[i] < 0) to[i] = (i32)add(v[i].x, v[i].z, wl - yi); poly[n++] = (u32)to[i]; } if ((yi < wl) != (yj < wl)) { const double f = (yi - wl) / (yi - yj); poly[n++] = add(v[i].x + ((double)v[j].x - v[i].x) * f, v[i].z + ((double)v[j].z - v[i].z) * f, 0); } }
+      for (int k = 1; k + 1 < n; k++) { I.push(poly[0]); I.push(poly[k]); I.push(poly[k + 1]); }
+    }
+    u32 id = 0; if (I.n) { const int w = narrow(I.p, I.n, D.n); id = piece(DEEP, G_SQUARES, P.p, D.p, D.n, I.p, I.n, w); } hfree(P.p); hfree(D.p); hfree(I.p); return id;
+  }
   // the water of the new ground's squares that are drawn (squares.h P_SEA): a piece a square. Its bed isn't known: as deep as the open sea's (water_low.mat), but 5 m at the least, enough for no surf
   void squares_() {
     namespace Q_ = squares; const Q_::Map& Q = MAP; const int m = Q.na * Q.nc; if (of != Q.s || nwet != m) { for (int k = 0; k < nwet; k++) let(wets[k].id); hfree(wets); wets = (Wet*)halloc(m * sizeof(Wet) + 8); memset((void*)wets, 0, m * sizeof(Wet)); of = Q.s; nwet = m; }
     for (int k = 0; k < m; k++) {
-      const Q_::Drawn D_ = Q_::drawn(Q.s[k]); const Q_::Head* h = D_.h; const Q_::Tris L = h ? Q_::trisOf(*h, D_.far) : Q_::Tris(); const u32 uid = h && L.part[Q_::P_SEA] < L.part[Q_::P_SEA + 1] ? h->uid * 2 + (D_.far && !h->far) : 0; if (wets[k].uid == uid) continue; if (wets[k].id) let(wets[k].id); wets[k] = {uid, 0}; if (!uid) continue;
+      const Q_::Drawn D_ = Q_::drawn(Q.s[k]); const Q_::Head* h = D_.h; const Q_::Tris L = h ? Q_::trisOf(*h, D_.far) : Q_::Tris(); const bool bed = h && h->bed && h->lo < A->w->s.water * 100; const u32 uid = bed || (h && L.part[Q_::P_SEA] < L.part[Q_::P_SEA + 1]) ? h->uid * 2 + (D_.far && !h->far) : 0; if (wets[k].uid == uid) continue; if (wets[k].id) let(wets[k].id); wets[k] = {uid, 0}; if (!uid) continue; if (bed) { wets[k].id = over(*h, L, A->w->s.water); continue; }
       const int t0 = (L.from + L.part[Q_::P_SEA]) * 3, ni = (L.from + L.part[Q_::P_SEA + 1]) * 3 - t0; const u8* b = (const u8*)h; const Q_::V* v = (const Q_::V*)(b + h->pos); u32 *to = anew<u32>(h->nv), *I = anew<u32>(ni); memset(to, 0xff, h->nv * 4); float *P = anew<float>(ni * 3), *D = anew<float>(ni); int nv = 0;
       for (int q = 0; q < ni; q++) { const u32 i = h->wide ? ((const u32*)(b + h->ix))[t0 + q] : ((const u16*)(b + h->ix))[t0 + q]; if (to[i] == ~0u) { to[i] = nv; float* p = P + nv * 3; p[0] = (float)(h->a * Q_::SIDE_M + v[i].x * .01); p[1] = (float)((v[i].y + h->y0) * .01); p[2] = (float)(h->c * Q_::SIDE_M + v[i].z * .01); D[nv++] = 1005; } I[q] = to[i]; }
       const int w = narrow(I, ni, nv); wets[k].id = piece(DEEP, G_SQUARES, P, D, nv, I, ni, w);

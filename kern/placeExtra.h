@@ -1,6 +1,6 @@
 // What else a start needs of a place's folder than its data and the files every World of it reads (placeOpen.h): where the new ground's squares are, the city's buildings as fitted to their streets, the far
 // city, the cliffs' fine heights, and the baked layout's chunks about where the flight starts. Each opened here as it is stored, and refused, saying why, if it is cut short, or of another make.
-//   squares.json          { v, id, water, dir, n, f, t, p, lib, names, off, signs, b, far } (tools/bake/squares_index.mjs): n, f, t, p: the near and far squares, those with ways, with parts, [a, c ...]; b, far: which files of buildings
+//   squares.json          { v, id, water, bed, dir, n, f, t, p, lib, names, off, signs, b, far } (tools/bake/squares_index.mjs): n, f, t, p: the near and far squares, those with ways, with parts, [a, c ...]; b, far: which files of buildings
 //   <dir>/buildings.gz    (tools/bake/fits.mjs) in pieces: 'SKBF', u32 header length, JSON { v, city, n: buildings, sq: the squares it is of, tiles: [bytes, 1: all its low ones are in it | 2: its tall ones, its records' hash] }, a tile's part each
 //   farcity.bin.gz        (tools/bake/farcity.mjs) in pieces: 'SKF2', u32 header length, JSON { v, city: buildings, key, tile, wall, tiles, relief, ... }, then a tile's low boxes, its tall ones, a relief group, each as columns, made into 16-bit words when first wanted (farPack.h). The place's own, or beside the squares that of the buildings on their streets
 //   cliff.bin.gz          (tools/realworld/cliffs.py) 'SKC1', u32 header length, JSON { v, sub, sp, x0, z0, q, n }, a cell each [ci, cj], then sub * sub 16-bit steps a cell in two planes, the low bytes, the high
@@ -11,7 +11,7 @@ static bool tagged(const u8* p, const char* t) { return p[0] == (u8)t[0] && p[1]
 
 struct SquaresIndex {
   static constexpr double SIDE = 400; static const int FORMAT = 3; static constexpr u32 MOST = 1u << 24;
-  u8* text; u32 len; bool on; i32 a0, c0, na, nc, n; u8* is; char dir[64], fits[40], far[40]; // (is: na x nc of them: 1 there is one, 2 its ways, 4 its parts)
+  u8* text; u32 len; bool on, bed; i32 a0, c0, na, nc, n; u8* is; char dir[64], fits[40], far[40]; // (is: na x nc of them: 1 there is one, 2 its ways, 4 its parts. bed: a place that is no city: squares.h BED)
   bool at(i32 a, i32 c) const { const i32 i = a - a0, j = c - c0; return i >= 0 && j >= 0 && i < na && j < nc && is[j * na + i]; }
   bool touches(double x0, double z0, double x1, double z1) const { if (!on || !n) return false; for (i32 c = (i32)fl(z0 / SIDE); c * SIDE < z1; c++) for (i32 a = (i32)fl(x0 / SIDE); a * SIDE < x1; a++) if (at(a, c)) return true; return false; }
   void free() { hfree(text); hfree(is); memset((void*)this, 0, sizeof *this); }
@@ -25,7 +25,7 @@ struct SquaresIndex {
     J.obj([&](Json::Str k) {
       const int q = k.is("n") ? 0 : k.is("f") ? 1 : k.is("t") ? 2 : k.is("p") ? 3 : -1;
       if (q >= 0) { if (q == 3 && J.at() == 'n') { J.null(); return; } if (J.at() != '[') { ok[q] = 0; J.skip(); return; } ok[q] = 1; L[q].n = 0; J.arr([&] { const char c = J.at(); if (c != '-' && !(c >= '0' && c <= '9')) { ok[q] = 0; J.skip(); return; } const double a = J.num(); if (a != fl(a) || !(ab(a) < 1e6)) ok[q] = 0; else L[q].push((i32)a); }); if (L[q].n & 1) ok[q] = 0; }
-      else if (k.is("v")) { if (J.at() == '"') J.skip(); else v = J.num(); } else if (k.is("lib")) lib = truth(); else if (k.is("names")) { if (J.at() == 'n') J.null(); else { hasNames = true; list(names, &nNames); } } else if (k.is("off")) { if (J.at() == 'n') J.null(); else list(off, 0); }
+      else if (k.is("v")) { if (J.at() == '"') J.skip(); else v = J.num(); } else if (k.is("lib")) lib = truth(); else if (k.is("bed")) bed = truth(); else if (k.is("names")) { if (J.at() == 'n') J.null(); else { hasNames = true; list(names, &nNames); } } else if (k.is("off")) { if (J.at() == 'n') J.null(); else list(off, 0); }
       else if (k.is("dir")) { const Json::Str s = J.at() == '"' ? J.str() : (J.skip(), Json::Str{0, 0}); if (s.n) { u32 i = 0; for (; i < s.n && i < 63; i++) dir[i] = (char)s.p[i]; dir[i] = 0; } } else if (k.is("b")) word(fits); else if (k.is("far")) word(far); else J.skip(); });
     if (!J.done()) return end("not whole JSON"); if (v != FORMAT) { S.put(S.num(S.put(0, "format "), v), ", this game reads 3"); for (auto& l : L) hfree(l.p); free(); return false; }
     const char* const NAME[4] = {"n", "f", "t", "p"}; for (int q = 0; q < 4; q++) if (!ok[q]) return end(NAME[q], " is not a list of squares");

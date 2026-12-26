@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+/* A place's baked road layout (assets/real/<id>/layout) as 400 m squares, the first half: the triangles the game itself makes of every chunk (src/layout/mesh.js, fine), its bridges, its
+   retaining walls and its painted lines, cut at the squares' borders. tools/bake/layout_squares.sh runs this, then layout_squares.cpp (near and far, as tools/bake/squares.cpp reads them).
+     node --import ./tools/test/node/setup.mjs tools/bake/layout_cut.mjs <id> <folder>      writes <folder>/<a>_<c>.cut, all whole numbers of 32 bits:
+        how many triangles, how many lines; a triangle: x y z of each corner, kind; a line: how many points, yellow or not, its width; x y z of each       (cm; x and z in the square, y over the sea)
+   Which squares: those where the layout is anything but the natural ground (a road, a pavement, a bank, a bridge), and those where its natural ground, finer than the terrain's grid,
+   is over UNLIKE m from the terrain (under more than DEEP m of water nobody sees which). The rest of the place is the terrain's.
+   Where a square has no neighbour its ground takes the terrain's own height along the border, as the layout's outer edge did (src/layout/runtime.js edgeH). */
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { worldAt } from '../test/node/world.mjs';
+import { indexChunks, KIND } from '../../src/layout/format.js';
+import { MARK, MARK_K, MARK_S, ZEBRA_IN, ZEBRA_OUT, GORE } from '../../src/layout/mesh.js';
+import { painted, zebra } from '../../src/layout/rules.js';
+import { SEG_N } from '../../src/layout/walls.js';
+import { regionLook } from '../../src/roadSurface.js';
+
+const [id, out] = process.argv.slice(2); if (!out) { console.error('usage: layout_cut.mjs <place> <folder>'); process.exit(2); }
+const SIDE = 40000, DEEP = 10, UNLIKE = .3, OFF = 2; /* (cm: the layout's ground this near the natural one is the natural one) */
+/* kern/squares.h's kinds, and which each of the layout's is; ground is ground, and a tunnel's lip a hole */
+const [GROUND, ROAD, WALK, KERB, SIDE_, STONE, DECK] = [0, 1, 2, 3, 4, 5, 6], SAND = 15, GRAVEL = 16, PAVERS = 17, BALLAST = 18;
+const TO = { [KIND.ground]: GROUND, [KIND.bank]: GROUND, [KIND.tarmac]: ROAD, [KIND.alley]: ROAD, [KIND.kerb]: KERB, [KIND.pave]: WALK, [KIND.verge]: SAND, [KIND.gravel]: GRAVEL, [KIND.pavers]: PAVERS, [KIND.ballast]: BALLAST, [KIND.lip]: -1 };
+globalThis.SKY_LAYOUT = true; const get = globalThis.fetch, dirL = new URL(`../../assets/real/${id}/layout/index.json`, import.meta.url); let index; try { index = JSON.parse(readFileSync(dirL, 'utf8')); } catch (e) { console.error(`${id}: no baked layout to convert (${e.message})`); process.exit(1); }
+/* (a row more of bare ground round them all, since a square reaches past the chunk it is made for) */
+{ const L0 = indexChunks(index), have = new Set(L0.map((c) => c.ix + ',' + c.iz)); index.ground = [...(index.ground || [])]; for (const c of L0) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const x = c.ix + i, z = c.iz + j; if (!have.has(x + ',' + z)) { have.add(x + ',' + z); index.ground.push([z, x, x]); } } }
+/* (the place as it is without squares) */ globalThis.fetch = (u, o) => { const p = String(u?.url ?? u); return /\/squares\.json$/.test(p) ? Promise.resolve(new Response('{"v":3,"n":[],"f":[],"t":[]}')) : /\/layout\/index\.json$/.test(p) ? Promise.resolve(new Response(JSON.stringify(index))) : get(u, o); };
+const { world: w } = await worldAt(id), L = w.layout; globalThis.fetch = get; if (!L) { console.error(`${id} has no baked layout`); process.exit(1); }
+const cm = (v) => Math.round(v * 100), key = (a, c) => a + ',' + c, squares = new Set(), S = L.size;
+const over = (T) => { const a0 = Math.floor(Math.min(T[0], T[3], T[6]) / SIDE), a1 = Math.ceil(Math.max(T[0], T[3], T[6]) / SIDE), c0 = Math.floor(Math.min(T[2], T[5], T[8]) / SIDE), c1 = Math.ceil(Math.max(T[2], T[5], T[8]) / SIDE), r = []; for (let c = c0; c < c1; c++) for (let a = a0; a < a1; a++) r.push(key(a, c)); return r; };
+const chunk = (e) => { const c = L.chunkAt(e.ix, e.iz); if (!c) throw new Error(`${id}: chunk ${e.ix},${e.iz} cannot be made`); return c; };
+
+/* ---- what is drawn beside the sheet */
+const extra = []; /* (triangles of structures: 9 numbers, kind) */
+const put = (kind, ...p) => { const T = p.flat().map(cm); extra.push([...T, kind]); for (const k of over(T)) squares.add(k); };
+/* the bridges: the old roads' own block (kern/roads.h outSoup: slot 64, corners and index) */
+{ const G = w.roadGroup.userData.ready(), B = G.made([], w.net.roads.flatMap((r, k) => ((r.bridge || []).some(Boolean) ? [k] : []))); if (B) { const at = new Int32Array(B, 0, 200), n = at[64 * 2 + 1] / 3, P = new Float32Array(B, at[64 * 2], n * 3), m = at[69 * 2 + 1], I = m ? new (n > 65535 ? Uint32Array : Uint16Array)(B, at[69 * 2], m) : []; for (let i = 0; i < m; i += 3) put(SIDE_, ...[0, 1, 2].map((q) => Array.from(P.subarray(I[i + q] * 3, I[i + q] * 3 + 3)))); if (at[72 * 2 + 1]) throw new Error(`${id} has tunnels: not converted yet`); } }
+const lines = new Map(); /* (square -> [[points, yellow, width]]) */
+let walls = 0, decks = 0, marks = 0, crossings = 0; const yellow = regionLook(id).yellow ? 1 : 0;
+
+/* ---- a chunk's paint, where the old road's material painted it (gfx/materials/road_low.mat roadPaint; the line that wins, tools/bake/markcheck.mjs) */
+function paint(c, m) {
+  const R = m.rib, C = 8, grid = new Map(), M = MARK, x0 = c.x0, z0 = c.z0;
+  for (let t = 0; t < R.kind.length; t += 3) { if (R.kind[t] !== KIND.tarmac) continue; const X = [0, 3, 6].map((q) => R.pos[t * 3 + q]), Z = [2, 5, 8].map((q) => R.pos[t * 3 + q]); for (let i = Math.floor(Math.min(...X) / C); i <= Math.floor(Math.max(...X) / C); i++) for (let j = Math.floor(Math.min(...Z) / C); j <= Math.floor(Math.max(...Z) / C); j++) { const k = i * 1e6 + j; (grid.get(k) || grid.set(k, []).get(k)).push(t); } }
+  const at = (x, z) => { for (const t of grid.get(Math.floor(x / C) * 1e6 + Math.floor(z / C)) || []) { const p = R.pos, o = t * 3, ax = p[o], az = p[o + 2], bx = p[o + 3], bz = p[o + 5], cx = p[o + 6], cz = p[o + 8], d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (!d) continue; const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d, l3 = 1 - l1 - l2; if (l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6) return [t, l1, l2, l3]; } return null; };
+  const ml = (h, q) => h[1] * R.mark[h[0] * M + q] + h[2] * R.mark[(h[0] + 1) * M + q] + h[3] * R.mark[(h[0] + 2) * M + q];
+  const wins = (h) => { let b = -1, bd = Infinity, bj = 99; for (let i = 0; i < MARK_K; i++) { const o = i * MARK_S, a = h[0] * M, hw = R.mark[a + o + 6], lane = R.mark[a + o + 7]; if (!(hw > 0)) continue; const u = ml(h, o), v = ml(h, o + 1), e = MARK_K * MARK_S + i * 2; if (lane >= GORE) { const g = Math.abs(v) - hw * u; if (u >= 0 && u <= R.mark[a + e + 1] && g < 0 && g - 2e4 < bd) { bd = g - 2e4; b = i; } continue; }
+    const dj = [2, 3, 4, 5].map((q) => ml(h, o + q)).reduce((p, q) => (Math.abs(q) < Math.abs(p) ? q : p)); let d = Math.hypot(v, Math.max(0, R.mark[a + e] - u, u - R.mark[a + e + 1])) - hw; if (d < 0 && lane >= 128 && lane & 64 && dj > ZEBRA_IN && dj < ZEBRA_OUT) d -= 1e4; if (d < bd) { bd = d; b = i; bj = dj; } } return b < 0 ? null : { id: R.mid[h[0] * MARK_K + b], v: ml(h, b * MARK_S + 1), dj: bj, gore: R.mark[h[0] * M + b * MARK_S + 7] >= GORE }; };
+  /* along (ax, az) + u: from s0 to s1 (m), where ok says so: strips of paint, their points where the surface bends */
+  const trace = (ax, az, ux, uz, s0, s1, step, wide, ok) => { let P = [], sq = null; const end = () => { if (P.length > 1) { const keep = [0], go = (i, j) => { let bi = -1, bd = .8; for (let q = i + 1; q < j; q++) { const f = (P[q][3] - P[i][3]) / (P[j][3] - P[i][3]), d = Math.abs(P[q][1] - P[i][1] - (P[j][1] - P[i][1]) * f); if (d > bd) { bd = d; bi = q; } } if (bi >= 0) { go(i, bi); keep.push(bi); go(bi, j); } }; go(0, P.length - 1); keep.push(P.length - 1); (lines.get(sq) || lines.set(sq, []).get(sq)).push([keep.map((q) => P[q].slice(0, 3)), yellow, wide]); marks++; } P = []; };
+    const n = Math.max(1, Math.ceil((s1 - s0) / step)); for (let q = 0; q <= n; q++) { const s = s0 + (s1 - s0) * q / n, x = ax + ux * s, z = az + uz * s, inC = x >= x0 && z >= z0 && x <= x0 + S && z <= z0 + S, h = inC && at(x, z), mk = h && wins(h); if (!mk || mk.gore || !ok(mk)) { end(); sq = null; continue; } const p = R.pos, y = h[1] * p[h[0] * 3 + 1] + h[2] * p[h[0] * 3 + 4] + h[3] * p[h[0] * 3 + 7], k = key(Math.floor(cm(x) / SIDE), Math.floor(cm(z) / SIDE)), pt = [cm(x), y * 100, cm(z), s]; if (sq !== null && k !== sq) end(); sq = k; P.push(pt); } end(); };
+  c.L.net.runs.forEach((r, ri) => { if (r.minor || r.kind === 'rail' || !(r.hw > .5)) return; const pt = painted(r, c.L.city), zb = zebra(r, c.L.city), n = Math.max(1, r.lanes), V = []; if (r.oneway) for (let k = 1; k < Math.min(6, n); k++) V.push([-r.hw + 2 * r.hw / n * k, 1]); else { if (yellow) V.push([-.12, 0], [.12, 0]); else V.push([0, 1]); const per = Math.max(1, Math.floor(n / 2)); for (let k = 1; k < Math.min(4, per); k++) V.push([r.hw / per * k, 1], [-r.hw / per * k, 1]); }
+    for (let s = 0; s + 1 < r.h.length; s++) { const ax = r.pts[s * 2], az = r.pts[s * 2 + 1], dx = r.pts[s * 2 + 2] - ax, dz = r.pts[s * 2 + 3] - az, l = Math.hypot(dx, dz); if (l < 1e-3 || Math.max(ax, ax + dx) < x0 - 20 || Math.min(ax, ax + dx) > x0 + S + 20 || Math.max(az, az + dz) < z0 - 20 || Math.min(az, az + dz) > z0 + S + 20) continue; const ux = dx / l, uz = dz / l, u0 = r.s[s];
+      for (const [v, dash] of V) { const ox = ax - uz * v, oz = az + ux * v, ok = (mk) => mk.id === ri && mk.dj > .5 && Math.abs(mk.v - v) < .06; if (!dash) trace(ox, oz, ux, uz, 0, l, .5, 10, ok); else if (pt) for (let k = Math.floor(u0 / 9); k * 9 < u0 + l; k++) { const a = Math.max(0, k * 9 - u0), b = Math.min(l, k * 9 + 4.05 - u0); if (b - a > .05) trace(ox, oz, ux, uz, a, b, .5, 12, ok); } }
+      if (zb) for (let k = Math.floor(-r.hw / 1.2) - 1; k * 1.2 < r.hw; k++) { const a = Math.max(k * 1.2 + .6, -r.hw + .3), b = Math.min(k * 1.2 + 1.2, r.hw - .3), v = (a + b) / 2; if (b - a < .05) continue; trace(ax - uz * v, az + ux * v, ux, uz, 0, l, .25, Math.round((b - a) * 100), (mk) => mk.id === ri && mk.dj > ZEBRA_IN - .13 && mk.dj < ZEBRA_OUT + .13); crossings++; } } });
+}
+
+/* ---- every chunk with roads: which squares it makes, its paint, its walls, its decks' tarmac */
+const all = indexChunks(index), has = new Map(all.map((e) => [key(e.ix, e.iz), e]));
+const wl = w.waterLevel ?? w.water ?? -Infinity;
+for (const e of all) {
+  const c = chunk(e), m = c.m.fine, P = m.pos, I = m.idx;
+  for (let v = 0; v < P.length; v += 3) { const x = P[v], z = P[v + 2], t = w.sampleToday(x, z); if (Math.abs(P[v + 1] - t) > UNLIKE && Math.max(P[v + 1], t) > wl - DEEP) squares.add(key(Math.min(Math.floor(x * 100 / SIDE), Math.floor((c.x0 + S - .01) * 100 / SIDE)), Math.min(Math.floor(z * 100 / SIDE), Math.floor((c.z0 + S - .01) * 100 / SIDE)))); }
+  if (!e.file) continue;
+  for (let q = 0; q < m.tk.length; q++) { let off = m.tk[q] > KIND.bank; for (let r = 0; r < 3 && !off; r++) { const v = I[q * 3 + r]; off = Math.abs(P[v * 3 + 1] - m.nat[v]) * 100 > OFF; } if (off) for (const k of over([0, 1, 2].flatMap((r) => [0, 1, 2].map((d) => cm(P[I[q * 3 + r] * 3 + d]))))) squares.add(k); }
+  if (c.L.net.runs.some((r) => r.kind === 'rail')) throw new Error(`${id} has railways: their sleepers and rails are not converted yet`); if (m.portals.length) throw new Error(`${id} has tunnels: not converted yet`);
+  let from = 0; for (let q = 0; q < m.tk.length; q++) if ([KIND.tarmac, KIND.kerb, KIND.pave, KIND.gravel].includes(m.tk[q])) from += 3; /* (after the surface's own: the decks' carriageways) */
+  const R = m.rib; for (let t = from; t < R.kind.length; t += 3) { put(DECK, ...[0, 1, 2].map((q) => Array.from(R.pos.subarray((t + q) * 3, (t + q) * 3 + 3)))); decks++; }
+  const W = m.walls; for (let o = 0; o + SEG_N <= (W?.length || 0); o += SEG_N) { walls++; wall(W.subarray(o, o + SEG_N)); } paint(c, m);
+}
+/* a retaining wall's piece: a box from its foot to its top (src/layout/gpuParts.js wallMesh) */
+function wall([ax, az, bx, bz, nx, nz, tA, fA, tB, fB, o0, o1]) {
+  const l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) return; const ux = (bx - ax) / l, uz = (bz - az) / l, fwd = nx * -uz + nz * ux > 0, p = (x, z, o, y) => [x + nx * o, y, z + nz * o], V = [p(ax, az, o0, fA), p(ax, az, o0, tA), p(bx, bz, o0, fB), p(bx, bz, o0, tB), p(ax, az, o1, fA), p(ax, az, o1, tA), p(bx, bz, o1, fB), p(bx, bz, o1, tB)];
+  const quad = (fl, ...q) => { if (fl) q.reverse(); const [a, b, c, d] = q.map((k) => V[k]); put(STONE, a, b, c); put(STONE, a, c, d); }; quad(!fwd, 4, 6, 7, 5); quad(fwd, 0, 2, 3, 1); quad(fwd, 1, 3, 7, 5); quad(!fwd, 0, 4, 5, 1); quad(!fwd, 6, 2, 3, 7); }
+
+/* ---- the cut. Every new corner is worked out from its edge's lower end on, x before z: the same whichever triangle, chunk or square asks */
+const less = (p, q) => p[0] - q[0] || p[2] - q[2] || p[1] - q[1];
+const across = (p, q, d, v) => { if (less(p, q) > 0) [p, q] = [q, p]; const f = (v - p[d]) / (q[d] - p[d]), r = [0, 1, 2].map((k) => Math.round(p[k] + (q[k] - p[k]) * f)); r[d] = v; return r; };
+const half = (P, d, v, sg) => { const o = []; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], a = (p[d] - v) * sg, b = (q[d] - v) * sg; if (a >= 0) o.push(p); if ((a > 0 && b < 0) || (a < 0 && b > 0)) o.push(across(p, q, d, v)); } return o; };
+const area = (a, b, c) => (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
+const today = (x, z) => { const was = L.on, sq = L.sq; L.on = false; const h = w.sampleGrid(x / 100, z / 100); L.on = was; return Math.round(h * 100); }, beside = new Map(); for (const T of extra) for (const k of over(T)) (beside.get(k) || beside.set(k, []).get(k)).push(T);
+let nT = 0, rims = 0, moved = 0, none = 0, flips = 0, high = 0;
+for (const k of squares) {
+  const [a, c] = k.split(',').map(Number), X0 = a * SIDE, Z0 = c * SIDE, X1 = X0 + SIDE, Z1 = Z0 + SIDE, T = [], open = [!squares.has(key(a - 1, c)), !squares.has(key(a + 1, c)), !squares.has(key(a, c - 1)), !squares.has(key(a, c + 1))], tip = (x, z) => [[x, z], [x - 1, z], [x, z - 1], [x - 1, z - 1]].some(([i, j]) => !squares.has(key(i / 1, j / 1)));
+  const cut = (P, kind, solid) => { P = half(half(half(half(P, 0, X0, 1), 0, X1, -1), 2, Z0, 1), 2, Z1, -1); if (P.length < 3) return; let best = 0, worst = -1; if (!solid) for (let s = 0; s < P.length; s++) { let l = Infinity; for (let i = 1; i + 1 < P.length; i++) l = Math.min(l, Math.abs(area(P[s], P[(s + i) % P.length], P[(s + i + 1) % P.length]))); if (l > worst) { worst = l; best = s; } }
+    for (let i = 1; i + 1 < P.length; i++) { const q = [P[best], P[(best + i) % P.length], P[(best + i + 1) % P.length]]; if (!solid) { const A = area(...q); if (!A) { none++; continue; } if (A > 0) flips++; } T.push([q, kind]); } };
+  const i0 = Math.floor(X0 / 100 / S), i1 = Math.ceil(X1 / 100 / S), j0 = Math.floor(Z0 / 100 / S), j1 = Math.ceil(Z1 / 100 / S);
+  for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const e = has.get(key(i, j)); if (!e) throw new Error(`${id}: no chunk ${i},${j} under square ${k}`); const m = chunk(e).m.fine, V = m.pos, I = m.idx; for (let q = 0; q < m.tk.length; q++) { const kind = TO[m.tk[q]]; if (kind === undefined) throw new Error(`${id}: a kind with no square's (${m.tk[q]})`); if (kind < 0) continue; const P = [0, 1, 2].map((r) => { const v = I[q * 3 + r] * 3; return [cm(V[v]), cm(V[v + 1]), cm(V[v + 2])]; }); if (Math.max(P[0][0], P[1][0], P[2][0]) <= X0 || Math.min(P[0][0], P[1][0], P[2][0]) >= X1 || Math.max(P[0][2], P[1][2], P[2][2]) <= Z0 || Math.min(P[0][2], P[1][2], P[2][2]) >= Z1) continue; cut(P, kind, false); } }
+  /* the border no square is beside: the terrain's height there, whatever lies on it */
+  for (const [q] of T) for (let r = 0; r < 3; r++) { const [x, y, z] = q[r], tipped = (x === X0 || x === X1) && (z === Z0 || z === Z1); if (!((x === X0 && open[0]) || (x === X1 && open[1]) || (z === Z0 && open[2]) || (z === Z1 && open[3]) || (tipped && tip(x / SIDE, z / SIDE)))) continue; rims++; const h = today(x, z); moved = Math.max(moved, Math.abs(h - y)); q[r] = [x, h, z]; }
+  for (const t of beside.get(k) || []) cut([t.slice(0, 3), t.slice(3, 6), t.slice(6, 9)], t[9], true);
+  const Q = lines.get(k) || [], o = [T.length, Q.length]; let lo = Infinity, hi = -Infinity; for (const [q, kind] of T) { for (const p of q) { o.push(p[0] - X0, p[1], p[2] - Z0); lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); } o.push(kind); } for (const [P, yel, wide] of Q) { o.push(P.length, yel, wide); for (const p of P) o.push(Math.min(SIDE, Math.max(0, p[0] - X0)), Math.round(p[1]), Math.min(SIDE, Math.max(0, p[2] - Z0))); }
+  high = Math.max(high, hi - lo); nT += T.length; writeFileSync(`${out}/${a}_${c}.cut`, Int32Array.from(o));
+}
+for (const k of lines.keys()) if (!squares.has(k)) throw new Error(`${id}: paint where there is no square (${k})`);
+console.log(`${id}: ${squares.size} squares, ${nT} triangles, ${marks} strips of paint, ${extra.length} triangles of structures (${decks} of decks' tarmac, ${walls} pieces of wall); on the outer border ${rims} corners took the terrain's height, moved ${moved} cm at the most; ${none} slivers of nothing left out, ${flips} face down; the highest square ${high / 100} m from its lowest point to its highest`);
+process.exit(0);

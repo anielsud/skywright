@@ -1,7 +1,7 @@
 // The new ground in a World: the squares (400 m, near and far) of the measured ground, roads, walls and decks, by an index that says which there are.
 // Where there is one, nothing of the old terrain, layout or road ribbons is fetched, drawn or stood on (layout/runtime.js, roads.js); round
 // them, and at the places without an index, the old goes on.
-//   index     assets/real/<id>/squares.json { v, id, water, dir, n, f, t, p, lib, names, off, signs } (tools/bake/squares_index.mjs)
+//   index     assets/real/<id>/squares.json { v, id, water, bed, dir, n, f, t, p, lib, names, off, signs } (tools/bake/squares_index.mjs)
 //   ways      what drives and walks on them (kern/ways.h: lanes, junctions, signals, walks), a third file of a square, where the index names one
 //             (t): fetched, opened, held and let go of the same way. Whoever is on them (join) is told before any is given back
 //   parts     what stands on them, one by one (kern/parts.h: elevated railways, piers, railings, lamps, signals, trees' places ...), a fourth file of a
@@ -42,7 +42,7 @@ export class Squares {
     if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
     const E = (this.E = noWorld().E), at = putIn(E, this.is), parts = !!index.p?.length; E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(this.reach = REACH[w.qName] || REACH.medium));
     this.post = new Postbox((o, r) => this.back(o, r), (why) => { console.error(`[squares] a stream worker failed: ${why}`); E.sqDead(this.p); }); this.who = opened((...a) => this.door(...a));
-    this.p = E.sqNew(this.who, this.post.q, index.water ? 0 : 1, index.names?.length || 0, parts ? text(E, index.names) : 0, parts ? text(E, index.off) : 0) >>> 0; if (parts) E.sqLibrary(this.p);
+    this.p = E.sqNew(this.who, this.post.q, index.bed ? 2 : index.water ? 0 : 1, /* (kern/squares.h BED, HAS_WATER, LOW_SEA) */ index.names?.length || 0, parts ? text(E, index.names) : 0, parts ? text(E, index.off) : 0) >>> 0; if (parts) E.sqLibrary(this.p);
   }
   // is there a square here? is all of a box squares? does it touch one?
   at(a, c) { const i = a - this.a0, j = c - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && this.is[j * this.na + i] !== 0; }
