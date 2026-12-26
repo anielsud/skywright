@@ -9,7 +9,7 @@ namespace game {
 // blocks; NEARLY walls not made whole quads far off; NO_FAR without the far city
 enum { SKY_BARE = 4, SKY_PLAIN = 8, SKY_UNCUT = 16, SKY_NEARLY = 32, SKY_NO_FAR = 64 };
 struct Skyline {
-  City* c; Solids* so; Signs* sg; citystream::Stream* S; i32 id, waits; bool taken; // (id: what its jobs' answers go by; waits: the tall groups left for later; taken: somebody has it, and lets it go)
+  City* c; Solids* so; Signs* sg; citystream::Stream* S; i32 id, waits, tier; bool taken, far; // (id: what its jobs' answers go by; far: the buildings past its reach too, farCity; waits: the tall groups left for later; taken: somebody has it, and lets it go)
 };
 
 // ---- the signs' picture (assets/pictures/signs.webp, 2048 x 3072: tools/bake/pictures/signs.js paints it by src/signs.js, the same numbers): each face's rectangle, in from its edges by some of a pixel
@@ -66,13 +66,13 @@ static Skyline* skylineNew(Making& M, int tier, int how, bool fitted) {
   if (!M.lay || !F.over.b || F.over.recs != talls) { M.stop("assets/real/", M.data->id, M.lay ? "/setbacks.bin.gz" : "/layout/index.json", " is missing or was not made for this game (tools/bake/all.mjs)"); return 0; }
   const auto& H = F.city; static i32 count = 0; count = count % (LATE_MOST - 1) + 1; Skyline* o; City* c = csCity(tier, H.tile, H.x0, H.z0, how & SKY_UNCUT ? 0 : 1); { AtHome h; o = (Skyline*)halloc(sizeof(Skyline)); memset(o, 0, sizeof *o); o->c = c; o->id = count; o->so = soNew(); if (tier && !(how & SKY_PLAIN)) o->sg = signsNew(*M.data, tier); skylines().push(o); }
   const auto& L = F.index.chunks; areset(); i32* ch = anew<i32>((u32)L.n * 3 + 1); for (int k = 0; k < L.n; k++) { ch[k * 3] = L.p[k].ix; ch[k * 3 + 1] = L.p[k].iz; ch[k * 3 + 2] = L.p[k].file; }
-  o->S = csNew(o->id, tier, (how & TOWN_WHOLE ? 0 : 1) | (how & SKY_NEARLY ? 0 : 2), M.data, fitted, ch, L.n, F.index.size, c, o->so, o->sg, 0, p_clock()); if (F.far.on && !(how & SKY_NO_FAR)) farCity(o->S, F.far, tier); if (o->sg) lateOf((u32)o->id * LATE_KINDS + LATE_SIGNS, *M.data, "signs.json.gz"); return o;
+  o->S = csNew(o->id, tier, (how & TOWN_WHOLE ? 0 : 1) | (how & SKY_NEARLY ? 0 : 2), M.data, fitted, ch, L.n, F.index.size, c, o->so, o->sg, 0, p_clock()); o->tier = tier; o->far = F.far.on && !(how & SKY_NO_FAR); if (o->sg) lateOf((u32)o->id * LATE_KINDS + LATE_SIGNS, *M.data, "signs.json.gz"); return o;
 }
 // its tall groups near any place a flight may start (at: where it does, about; every rooftop helipad, for a helicopter's; the stunt parks, whose starts are chosen after the World is built and need their buildings) now, the
 // rest once it has started (csLater). Without a start (Node): all now. false: a piece of its file is broken
 static bool skylineOpen(Making& M, Skyline* o, const double* at, bool heli) {
   double q[32]; int n = 0; const auto put = [&](double x, double z) { if (n < 16) { q[n * 2] = x; q[n * 2 + 1] = z; n++; } }; if (at) { put(at[0], at[1]); if (heli) for (int k = 0; k < o->S->nPad; k++) put(o->S->pad[k * 2], o->S->pad[k * 2 + 1]); const auto& L = M.data->land.lev; for (int k = 0; k < L.nPads; k++) put(L.pads[k].x, L.pads[k].z); }
-  o->waits = o->S->open(q, n, at != 0); return o->waits >= 0;
+  o->waits = o->S->open(q, n, at != 0); if (o->waits < 0) return false; if (o->far) farCity(o->S, M.data->more->far, o->tier); /* (its groups are the city's by number: known once that is open) */ return true;
 }
 // let go of: what it has in the session's memory (its drawing's meshes are the renderer's to drop first: src/realCity.js CityK). whole: nobody took it, so all of it
 static void skylineEnd(Skyline* o, bool whole) { AtHome h; for (int k = 0; k < skylines().n; k++) if (skylines().p[k] == o) { skylines().cut(k); break; } if (whole) { citystream::csEnd(o->S); if (o->sg) snFree(o->sg); soFree(o->so); ctFree(o->c); } hfree(o); }

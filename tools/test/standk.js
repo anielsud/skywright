@@ -1,12 +1,13 @@
 // Node suite: a World made by its build in C++ (kern/place.h, placeStand.h) stands on the same as one told of it by the page, as the tools' Worlds are (src/worldK.js): its ground, roads, junctions,
 // decks, rivers, plazas, paving and land cover, everywhere, to the bit
 import { nodeWorld } from './node/world.mjs';
-import { WorldK, noWorld, ownPlace } from '../../src/worldK.js';
+import { WorldK, noWorld, ownPlace, landE } from '../../src/worldK.js';
+import { OuterK } from '../../src/fieldK.js';
 import { skyHow } from '../../src/realCity.js';
 import { textAt } from '../../src/placeK.js';
 import { finish } from '../../src/lentK.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/placeStand.h', 'kern/placeTowns.h', 'kern/placeSkyline.h', 'kern/placeRest.h', 'kern/place.h', 'kern/placeSteps.h', 'kern/game.cpp', 'src/worldK.js', 'src/groundK.js', 'src/buildingK.js', 'src/world.js', 'src/mapped.js', 'tools/test/standk.js'], headless: true };
+export const nodeSuite = { files: ['kern/placeStand.h', 'kern/placeTowns.h', 'kern/placeSkyline.h', 'kern/placeRest.h', 'src/tiles.js', 'src/fieldK.js', 'kern/place.h', 'kern/placeSteps.h', 'kern/game.cpp', 'src/worldK.js', 'src/groundK.js', 'src/buildingK.js', 'src/world.js', 'src/mapped.js', 'tools/test/standk.js'], headless: true };
 export const cases = () => [['islands', 'low', 5], ['canyon', 'medium', 8], ['lauterbrunnen', 'low', 10], ['nyc', 'low', 40]].map(([place, tier, cost]) => ({ id: `${place} ${tier}`, place, tier, cost }));
 
 export async function runCase({ id, place, tier }) {
@@ -17,7 +18,13 @@ export async function runCase({ id, place, tier }) {
   for (let k = 0; k < 4000; k++) { const p = roads[(R() * roads.length) | 0].pts, q = p[(R() * p.length) | 0]; near(q.x, q.z, 40); }
   for (const J of W.net.junctions.slice(0, 1500)) near(J.x, J.z, 20); for (const A of W.net.areas.slice(0, 500)) near((A.bb[0] + A.bb[2]) / 2, (A.bb[1] + A.bb[3]) / 2, 20); for (const Q of W.real.rivers) for (const q of Q.slice(0, 300)) near(q.x, q.z, 60); for (let k = 0; k < 500; k++) near(0, 0, 2200);
   const all = (K) => P.map(([x, z], k) => { const a = K.ground(x, z, k & 1 ? Infinity : W.loc.rwyH), b = K.E.top(x, z); return [a.h, a.n.x, a.n.y, a.n.z, a.type, b].join(); }), a = all(own); W.kern = null; const b = all(WorldK.of(W));
-  let bad = 0, at = ''; a.forEach((v, k) => { if (v !== b[k]) { bad++; at ||= `${P[k].map(Math.round)}: ${v} | ${b[k]}`; } }); ok('the ground and all on it, as the page tells it', !bad, `${bad} of ${P.length} differ, ${at}`); ok('of every kind', new Set(a.map((v) => v.split(',')[4])).size > 2); alone(W, tier, ok); W.dispose(); return out;
+  let bad = 0, at = ''; a.forEach((v, k) => { if (v !== b[k]) { bad++; at ||= `${P[k].map(Math.round)}: ${v} | ${b[k]}`; } }); ok('the ground and all on it, as the page tells it', !bad, `${bad} of ${P.length} differ, ${at}`); ok('of every kind', new Set(a.map((v) => v.split(',')[4])).size > 2); alone(W, tier, ok); land(W, ok); W.dispose(); return out;
+}
+
+// the land past the core, as the World's build began it, and as the page would of the same numbers: what it is made of (kern/outer.h Outer's first), the finished heights, the rivers
+function land(W, ok) {
+  const T = W.tiles, a = T.k, b = new OuterK(W, T.texR, T.far.maxR), E = landE(), of = (k) => { const D = new Float64Array(E.memory.buffer, k.p, 11), I = new Int32Array(E.memory.buffer, k.p, 22), n = (I[13] + 1) ** 2; return [[I[0], I[1], ...D.slice(1, 4), ...I.slice(8, 12), I[13], I[14], D[8], D[9]].join(), new Float32Array(E.memory.buffer, I[12], n), new Float64Array(E.memory.buffer, I[20], I[14] * 8)]; }, A = of(a), B = of(b), same = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+  ok('the land past the core begun as the page would', T.own !== 0 && A[0] === B[0] && same(A[1], B[1]) && same(A[2], B[2]), `${A[0]}, the page ${B[0]}`); b.free();
 }
 
 // the same place's World again, by the C++ alone, the page having no part in any step: it comes to its end, makes what the other's build did, and gives all of it back. (A city up to its buildings: they are the page's workers' to make)

@@ -10,6 +10,6 @@ const TIERS = ['low', 'medium', 'high', 'ultra'], START = 8;
 export function townBegun(w) {
   const { E } = WorldK.of(w), D = w.real, q = TIERS.indexOf(w.qName), at = E.halloc(48) >>> 0, how = townsHow() | skyHow(D); new Float64Array(E.memory.buffer, at, 6).set([10, 5, 0, 7, ...(w.startAt || [0, 0])]); E.vlHow(how);
   E.plOpen(D.p, w.layout?.p || 0, at, q, w.startAt ? START : 0, w.squares ? 1 : 0); E.hereIn(hereOf(w).p); /* (its ground goes on asking its own) */
-  if (D.city) { const p = E.skNew(q, how, w.squares ? 1 : 0) >>> 0; if (!p || E.skOpen(p, w.startAt ? at + 32 : 0, w.startHeli ? 1 : 0) < 0) throw new Error(textAt(E, E.plWhy())); E.skOwn = () => p; }
-  E.hfree(at);
+  let p = 0; const said = () => { throw new Error(textAt(E, E.plWhy())); }; if (D.city) { p = E.skNew(q, how, w.squares ? 1 : 0) >>> 0; if (!p) said(); E.skOwn = () => p; }
+  return () => { if (p && E.skOpen(p, w.startAt ? at + 32 : 0, w.startHeli ? 1 : 0) < 0) said(); E.hfree(at); w.towns.city?.stands(); }; // (once the page's own of it is there)
 }

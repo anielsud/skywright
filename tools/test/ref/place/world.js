@@ -189,7 +189,7 @@ export class World {
     this.flora = new Flora(this);
     this.building = drapesOf(this); Object.assign(this, makeWaterways(this)); // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
     if (this.real) this.net.towns = this.real.towns(this);
-    if (this.real) townBegun(this); this.towns = new RealScenery(this); this.towns.city?.stands(); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
+    const stands = townBegun(this); this.towns = new RealScenery(this); stands(); // (the city's buildings, towns, landmarks: built in world coordinates or placed once before they're added, never moved)
     this.crowd = new Crowd(this); // (people and street furniture on the layout's pavements, Medium up: crowd.js)
     if (this.stuntPlan) { // the stunt park and the canyon jump (src/stuntPark.js): nothing grows on them
       this.stunts = new StuntParks(this, this.stuntPlan);
