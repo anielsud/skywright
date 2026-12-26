@@ -18,7 +18,7 @@ import { mulberry32 } from '../../src/noise.js';
 import { differ } from './netkern.js';
 export const nodeSuite = { files: ['kern/place.h', 'kern/here.h', 'kern/net*.h', 'kern/net.cpp', 'kern/field.cpp', 'kern/placeData.h', 'kern/placeFiles.h', 'vendor/kern/game.js', 'src/buildingK.js', 'src/lies.js', 'src/world.js', 'src/worldK.js', 'src/groundK.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/fieldK.js', 'src/realworld.js', 'tools/test/ref/place/*', 'tools/test/loadk.js'] };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'], TIERS = ['low', 'medium', 'high', 'ultra'];
-export const cases = () => [...PLACES.flatMap((id) => TIERS.map((q) => ({ id: `${id} ${q}`, place: id, q, cost: id === 'nyc' ? 25 : 5 }))), { id: 'files in any order', order: 'islands', cost: 5 }, { id: 'files missing or wrong', wrong: 'canyon', cost: 5 }];
+export const cases = () => [...PLACES.flatMap((id) => TIERS.map((q) => ({ id: `${id} ${q}`, place: id, q, cost: id === 'nyc' ? 25 : 5 }))), { id: 'files in any order', order: 'islands', cost: 5 }, { id: 'a file after those that need it', late: 'nyc', cost: 5 }, { id: 'files missing or wrong', wrong: 'canyon', cost: 5 }];
 
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) }), real = globalThis.fetch, OFF = /^https?:|geo\.bin$/;
 // the network: nothing past the repo's own files; first: what a test does with one
@@ -48,7 +48,7 @@ const next = (w) => Array.from({ length: 5 }, () => w.rnd());
 const checker = () => { const out = []; return { out, ok: (name, bad, why = '') => out.push({ name, ok: !bad, why: String(bad || why).slice(0, 400) }), same(name, a, b, why) { let bad; try { bad = differ(b, a); } catch (e) { bad = e.message; } this.ok(name, bad, why); }, each(name, a, b) { for (const k in b) this.same(`${name}: ${k}`, a[k], b[k], ArrayBuffer.isView(b[k]) ? `${b[k].length}` : ''); } }; };
 
 export async function runCase(c) {
-  await placesReady(); await picturesReady(); if (c.order) return anyOrder(c.order); if (c.wrong) return wrong(c.wrong);
+  await placesReady(); await picturesReady(); if (c.order) return anyOrder(c.order); if (c.late) return late(c.late); if (c.wrong) return wrong(c.wrong);
   const K = checker(), { place: id, q } = c, count = () => noWorld().E.worldCount(); await withFiles(null, () => loadReal(LOCATIONS[id], q));
   return withFiles(null, async () => {
     noWorld(); realData(LOCATIONS[id]).F; const none = count() - (realData(LOCATIONS[id]).net.first ? 1 : 0) /* (the roads opened as the place was loaded: the first World's, which goes with it) */, A = make(World, id, q), B = make(Was, id, q), a = made(A), sa = stands(A), core = stands(A, true); K.each(`${c.id} built`, a, made(B)); K.each(`${c.id} stands`, sa, stands(B)); const n = A.building.is.drawn; K.same(`${c.id}: the random numbers that come next`, next(A), next(B), `${n} drawn while it was built`); K.ok(`${c.id}: and none more drawn`, n === 1 ? '' : `${n}, not 1`);
@@ -63,8 +63,17 @@ async function anyOrder(id) {
     await withFiles((s, get) => (OFF.test(s) ? null : new Promise((res) => setTimeout(res, r() * 40)).then(() => { came.push(s.split('/').pop()); return get(); })), () => loadReal(LOCATIONS[id], 'medium')); const w = await withFiles(null, async () => make(World, id, 'medium')); built.push({ came: came.join(' '), m: made(w), s: stands(w) }); w.dispose(); }
   K.ok('the files came in three orders', new Set(built.map((b) => b.came)).size === 3 ? '' : 'no other order', built[0].came); for (const b of built.slice(1)) { K.same('the same made of them', b.m, built[0].m); K.same('the same standing on it', b.s, built[0].s); } return K.out;
 }
+// one held back till those that can't be opened before it have come (New York's: it has the residuals too)
+async function late(id) {
+  const K = checker(), r = mulberry32(5), P = Array.from({ length: 3000 }, () => [(r() - 0.5) * 24000, (r() - 0.5) * 24000]), said = (D) => ({ H: Float32Array.from(D.hi.H), far: Float32Array.from(D.far.H), cover: Uint8Array.from(D.cover.d), at: P.map(([x, z]) => D.height(x, z)), fine: P.map(([x, z]) => D.fineAt(x, z)), rails: D.osm.rails?.length, lat: D.meta.lat0 });
+  const want = said(await withFiles(null, () => loadReal(LOCATIONS[id], 'low'))); K.ok('there are residuals', want.fine.some((v) => v) ? '' : 'none');
+  for (const [f, before, q] of [['hi.bin.gz', ['fine.bin.gz'], 'medium'], ['meta.json', ['hi.bin.gz', 'far.bin.gz', 'cover.png', 'osm.json', 'roads.bin.gz', 'net.bin.gz', 'city.bin.gz'], 'low']]) {
+    const left = new Set(before), log = []; let go; const all = new Promise((res) => { go = res; }); const D = await withFiles((s, get) => { const n = s.split('/').pop(); if (n === f) return all.then(() => { log.push(n); return get(); }); if (!left.has(n)) return null; return get().then(async (a) => { const b = await a.arrayBuffer(); log.push(n); left.delete(n); if (!left.size) setTimeout(go, 0); return new Response(b); }); }, () => loadReal(LOCATIONS[id], q));
+    K.ok(`${f} came last of them`, log.at(-1) === f && log.length === before.length + 1 ? '' : log.join(' '), log.join(' ')); K.same(`${f} last: the same data`, said(D), want);
+  } return K.out;
+}
 async function wrong(id) {
   const K = checker(), files = ['meta.json', 'hi.bin.gz', 'far.bin.gz', 'cover.png', 'osm.json', 'roads.bin.gz', 'net.bin.gz']; const said = async (first) => { await withFiles(null, () => loadReal(LOCATIONS[id], 'low')); try { await withFiles(first, () => loadReal(LOCATIONS[id], 'high')); return 'it loaded'; } catch (e) { return e.message; } };
-  for (const f of files) for (const [how, answer] of [['missing', async () => new Response('', { status: 404 })], ['cut short', async (get) => { const b = await (await get()).arrayBuffer(); return new Response(b.slice(0, b.byteLength >> 1)); }]]) { const m = await said((s, get) => (s.endsWith('/' + f) || s.endsWith(`/${f}?sky-dl=1`) ? answer(get) : null)); K.ok(`${f} ${how}: said by its name`, m.includes(f) ? '' : m, m); }
+  for (const f of files) for (const [how, answer] of [['missing', async () => new Response('', { status: 404 })], ['cut short', async (get) => { const b = await (await get()).arrayBuffer(); return new Response(b.slice(0, b.byteLength >> 1)); }]]) { const m = await said((s, get) => (s.endsWith('/' + f) || s.endsWith(`/${f}?sky-dl=1`) ? answer(get) : null)); K.ok(`${f} ${how}: said by its name`, (how === 'missing' ? m === `assets/real/${id}/${f}: 404` : m.startsWith(`assets/real/${id}/${f}: `)) ? '' : m, m); }
   await withFiles(null, () => loadReal(LOCATIONS[id], 'low')); const w = await withFiles(null, async () => make(World, id, 'low')); K.ok('and with all of them there again it loads', w.Hh?.length ? '' : 'nothing built'); w.dispose(); return K.out;
 }
