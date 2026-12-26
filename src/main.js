@@ -61,6 +61,8 @@ import { cabinSun, CABIN } from './cabinLight.js';
 import { GLASS } from './materials.js';
 import { Stage } from './place.js';
 import { GVision } from './gvision.js';
+import { GSight } from './sightK.js';
+import { ReadoutsK } from './readoutsK.js';
 import { FAR_ON } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
@@ -182,11 +184,12 @@ let F = null; // current flight
 const flightUI = $('#flight-ui');
 const hud = new HUD($('#hud'));
 hud.onMessage = (k, t) => bbox.log(k, t);
-const gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in the cockpit view (gvision.js)
+const gsight = new GSight(), gvis = new GVision($('#flight-ui')); // the grey / red haze of heavy g in the cockpit view (sightK.js; drawn: gvision.js)
+let readouts = null; // (kern/readouts.h: made once the link is open)
 const controls = new Controls($('#touch-root'), (a) => onAction(a), { wake: () => audio.init() });
 const ctl = new ControlsK(); // (the game's side of them)
 // the door to the game, and the controls behind it (once the render core's memory is there: its module lives in it)
-async function openLink() { await link.open(); ctl.open(); controls.ready(); }
+async function openLink() { await link.open(); ctl.open(); controls.ready(); readouts = new ReadoutsK(); }
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
 const rig = new CameraRig(flightCam, ctl.look()); controls.view(canvas);
@@ -402,13 +405,13 @@ function buildFlight(cfg, layoutAt = null) {
   world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
   // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
   const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach', started: (kinds) => audio.engineStart(kinds) }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
-  F.round = new RoundK(F, rig, gvis);
+  F.round = new RoundK(F, rig, gsight);
   F.eng = { get on() { return play.on; }, set on(v) { play.on = v; }, get hold() { return play.hold; } }; for (const [k, of] of [['t', 't'], ['timeScale', 'scale'], ['tOff', 'tOff'], ['turn', 'turn']]) Object.defineProperty(F, k, { get: () => play[of], set(v) { play[of] = v; }, enumerable: true, configurable: true }); Object.defineProperty(F, 'thr', { get: () => play.look().out[5], enumerable: true }); // (the flight's clock and engines: kern/play.h)
   ac.engineRunning = F.eng.on; audio.engineReset(F.eng.on);
   F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
   net.attach(F);
   rig.fresh(); rig.set('chase'); rig.look.dist = 1;
-  hud.setUnits(settings.units, ac.isCar || ac.isBoat); hud.stallLamp = F.stallWarn; hud.land = isLand(F.kind) || F.kind === 'boat'; hud.show(true); // (the stall horn, buffeting and STALL lamp are for planes)
+  F.landLamps = isLand(F.kind) || F.kind === 'boat'; F.hudMetric = settings.units === 'metric'; hud.show(true); // (no gear or flaps lamps; the HUD's units are those the flight began with)
   flightUI.style.display = ''; $('#hangar-ui').style.display = 'none';
   const showTouch = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
   controls.showTouch(showTouch); controls.enabled = true;
@@ -608,7 +611,7 @@ function endFlight(restarting = false) {
   net.detach(); if (!restarting) net.leave();
   if (upd.updatePending) { if (upd.isoOnly) location.reload(); else reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
   if (upd.settingsRestart && restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
-  gvis.grey = gvis.red = 0; gvis.draw(false);
+  gsight.clear(); gvis.draw(null);
   document.body.classList.remove('onfoot'); controls.setExit(null); controls.setRepair(false); $('#blink')?.classList.remove('on');
   const f = F; F = null; GLASS.onePass = false; CABIN.uCabinSunBake.value = 0; CABIN.uCabinNight.value = 0; // (the hangar's lamps cast their own shadows; the decks' night lamps off)
   // Collect every GPU resource the flight scene holds BEFORE the subsystems detach their groups (anything detached first
@@ -776,7 +779,7 @@ function stepFlight(dtReal) {
   played(f, [...L, ...M]); // (M: from meeting the traffic, and on foot)
   bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
   handleEvents(f);
-  net.update(dtReal, f, flightCam, settings.units);
+  net.update(dtReal, f, flightCam);
   ac.events.length = 0;
   for (const e of f.events.splice(0)) {
     if (e.type === 'thunder') setTimeout(() => audio.play('thunder', e.power), e.delay * 1000);
@@ -818,7 +821,7 @@ function stepFlight(dtReal) {
     music: ac.dead || ac.wrecked ? null : f.mission && !f.mission.done ? 'mission' : f.play.high ? 'cruise' : null }); // (the heroic one during a mission, a quiet one when cruising high, nothing near the ground or after a crash)
   f.worldSound?.update(f, flightCam.position, dtReal, net.players?.values(), cockpit);
   flightCam.userData.ladder = rig.mode === 'chase' || rig.mode === 'cockpit';
-  hud.update(ac, world, f.mission, flightCam, net.markers());
+  readouts.frame(f, { camera: flightCam, metric: f.hudMetric, tagsMetric: settings.units === 'metric', land: f.landLamps, others: net.markers(), players: net.players, look: gsight.look() }); const P = link.frame(); hud.draw(); gvis.draw(P.readouts.look);
   if (f.debug) $('#debug').textContent = `α ${(ac.alpha * 57.3).toFixed(1)}° g ${ac.g.toFixed(2)} V ${ac.airspeed?.toFixed(1)} m=${Math.round(ac.mass)} com=${ac.com.toArray().map((v) => v.toFixed(2))} w=${ac.w.toArray().map((v) => v.toFixed(2))}`;
   $('#debug').style.display = f.debug ? '' : 'none';
 }

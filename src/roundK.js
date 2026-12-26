@@ -33,7 +33,7 @@ export class RoundK {
     const D = rig.mode === 'cockpit' && !ac.dead && !foot ? this.shown : null; this.with(LIVE, D?.p); D?.before(ac.x.x, ac.x.z, { ...shows, warns: f.stallWarn });
     const I = this.look().in; I[0] = performance.now(); I.set([mode, moved, dt, world.t + dt, +sits, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY);
     const n = play.call(() => lent(ac, wx, (d, c, id) => this.E.rdSee(this.p, d, c, id))), L = happenings(this, n); rig.after(dt, ac, focus, foot);
-    this.gvis.draw(inside && !!st && !ac.dead); const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); D?.after(); world.told = O[12]; return L;
+    this.gvis.shown = inside && !!st && !ac.dead; const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); D?.after(); world.told = O[12]; return L;
   }
   // what can be done from here, as see() left it: near the vehicle; it can be mended; somewhere to get out
   get near() { return this.look().offers[0] !== 0; } get mends() { return this.look().offers[1] !== 0; } get spot() { return this.look().offers[2] !== 0; }
