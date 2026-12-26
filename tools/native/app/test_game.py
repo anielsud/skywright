@@ -12,14 +12,14 @@ READY = "(async () => { const { link } = await import('./src/link.js'); return !
 CATCH = """(async () => { const { Analytics } = await import('./src/analytics.js'), was = Analytics.prototype.capture; window.__told = []; window.__sent = [];
   Analytics.prototype.capture = function (n, p) { window.__told.push([n, JSON.parse(JSON.stringify(p ?? {})), this.on]); return was.call(this, n, p); };
   const f = window.fetch; window.fetch = (u, ...a) => { if (/posthog/.test(String(u?.url ?? u))) { window.__sent.push(String(u)); return Promise.resolve(new Response('')); } return f(u, ...a); }; navigator.sendBeacon = (u) => { window.__sent.push(String(u)); return true; };
-  window.__raw = f; return true; })()"""
+  window.__raw = f; window.__hand = []; for (const k of ['pointerdown', 'pointerup', 'pointercancel', 'touchcancel', 'click']) addEventListener(k, (e) => window.__hand.push(k + ' ' + (e.target.id || e.target.dataset?.tab || e.target.className || e.target.tagName)), true); return true; })()"""
 FETCHED = "performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => /\\.(js|wasm)$/.test(p))"
 
 
 def run(apk, g):
     adb, log, do, ok, wait, state, shot = (g[k] for k in ('adb', 'log', 'do', 'ok', 'wait', 'state', 'shot')); site = test_store.Site(apk); data = {}; run_ = lambda: state()['game']['run']
     with zipfile.ZipFile(apk) as z: data = {n[len('assets/seed/'):]: z.read(n) for n in z.namelist() if n.startswith('assets/seed/assets/') and n != 'assets/seed/assets/manifest.json'}
-    for f in glob.glob(f'{REPO}/assets/real/islands/**', recursive=True) + glob.glob(f'{REPO}/assets/walls/*') + [f'{REPO}/assets/landmarks/liberty.glb']:
+    for f in glob.glob(f'{REPO}/assets/real/islands/**', recursive=True) + glob.glob(f'{REPO}/assets/walls/*') + glob.glob(f'{REPO}/assets/thumbs/*') + [f'{REPO}/assets/landmarks/liberty.glb']:
         if os.path.isfile(f): data[os.path.relpath(f, REPO)] = open(f, 'rb').read()
     v = site.page['src/version.js'].replace(b"COMMIT = 'dev'", b"COMMIT = '9a67a7d'"); assert v != site.page['src/version.js']
     def js(expr, s=60):
@@ -38,7 +38,11 @@ def run(apk, g):
     P = lambda what: js(f"import('./src/link.js').then(({{ link }}) => link.P.{what})")
     def spot(sel, x=.5, y=.5): # (a place on something of the page's, in the screen's pixels: seen, and not under anything else)
         r = wait(lambda: js(f"(() => {{ const e = document.querySelector({json.dumps(sel)}); if (!e) return null; e.scrollIntoView({{ block: 'nearest' }}); const r = e.getBoundingClientRect(), x = r.x + r.width * {x}, y = r.y + r.height * {y}, t = document.elementFromPoint(x, y); return r.width && (t === e || e.contains(t)) ? [x * devicePixelRatio, y * devicePixelRatio] : null; }})()"), f'{sel} to touch', 40); return [str(int(v)) for v in r]
-    def press(sel, **k): adb('shell', 'input', 'tap', *spot(sel, **k)); time.sleep(1)
+    def press(sel, **k): # (a busy emulator can hold a finger up so long that it is no tap: again then, and said)
+        for _ in range(4):
+            js('window.__hand.length = 0'); adb('shell', 'input', 'tap', *spot(sel, **k))
+            if until(lambda: js("window.__hand.some((e) => e.startsWith('click'))"), 8): time.sleep(.5); return
+            print(f"     {sel}: no click came of a tap: {js('window.__hand')}", flush=True)
     def until(f, s=60):
         t = time.time()
         while not (r := f()) and time.time() - t < s: time.sleep(.5)
