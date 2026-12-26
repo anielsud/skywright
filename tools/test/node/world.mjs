@@ -18,7 +18,6 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { FACADE_CUT } from '../../../src/cityBuild.js';
 import { fileURLToPath } from 'node:url';
-import { OldHits } from '../ref/hits.js';
 import { groundBytes } from '../../../src/layout/format.js';
 import { meshChunk } from '../../../src/layout/mesh.js';
 import { Vehicles } from '../../../src/vehicles.js';
@@ -39,7 +38,7 @@ export const only = (id) => { for (const [k, o] of [...worlds]) if (k !== id) { 
 // before each case (run.mjs): the World as it was made, whatever the one before did to it: its sky and clock, the ground streamed in, the map drawn, who's about, and C++'s chance from its start
 export function afresh() {
   for (const { world: w, was } of worlds.values()) {
-    w.setWeather(was.weather); w.windBase.copy(was.wind); /* (each setWeather draws a new wind) */ w.rnd = mulberry32(w.loc.seed * 7 + 1); w.setTime(was.time); w.night = was.night; w.reset(); w.t = was.t; w.gust.set(0, 0, 0); w.gustT.set(0, 0, 0); OldHits.of(w).reset(); if (w.crowd && 'on' in w.crowd && w.crowd.on !== was.crowd) w.crowd.on = was.crowd;
+    w.setWeather(was.weather); w.windBase.copy(was.wind); /* (each setWeather draws a new wind) */ w.rnd = mulberry32(w.loc.seed * 7 + 1); w.setTime(was.time); w.night = was.night; w.reset(); w.t = was.t; w.gust.set(0, 0, 0); w.gustT.set(0, 0, 0); if (w.crowd && 'on' in w.crowd && w.crowd.on !== was.crowd) w.crowd.on = was.crowd;
     const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); const K = WorldK.of(w), U = w.roadGroup?.userData; if (U?.p && U.K !== K) U.stop(); /* (a case made its module again, which the game does only as it builds a World: the roads, begun since, were still in the old, whose ground is told of nothing) */ K.E.rdChance(0x9e3779b9);
   }
   noWorld().E.rdChance(0x9e3779b9);
@@ -127,9 +126,14 @@ export function envOf(world) {
     get night() { return world.night || world.W.dark > 0.6; }, groundHeightAtSpawn: world.loc.rwyH,
     ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
     waveAmp: world.loc.marina?.waves ?? 0.06,
-    walls: (x, z, r, out) => OldHits.of(world).wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => OldHits.of(world).tunnelWalls(x, z, r, out), wallPass: (e, p) => OldHits.of(world).passes(e, p), /* (as the JavaScript found them, for the references and to look with: what is flown and walked asks kern/hits.h) */
+    walls: (x, z, r, out) => world.wallBoxes(x, z, r, out), tunnelWalls: (x, z, r, out) => WorldK.of(world).hits.walls(x, z, r, out, 2), wallPass: (e, p) => { const D = world.destruct, B = e.dk && D?.states.get(e.dk); return !!B && D.here().wrOpen(D.p, B.id, p.x, p.y, p.z) !== 0; }, /* (to look with: what is flown and walked asks kern/hits.h itself) */
     onDebrisHit: () => {},
   };
+}
+// walls for a stand-in with no World (the module of worldK.js noWorld): L: the boxes env.walls gives, { x, z, ux, uz, hl, hw, y0, y1, e }; none: taken away
+export function standing(L = []) {
+  const { E } = noWorld(), of = new Map(), id = (e) => { let k = of.get(e); if (k === undefined) of.set(e, (k = of.size)); return k; }, d = new Float64Array(L.length * 10 + 1);
+  L.forEach((b, k) => d.set([b.x, b.z, b.ux, b.uz, b.hl, b.hw, b.y0, b.y1 - b.y0, id(b.e), b.e?.parts ? 1 : 0], k * 10)); const p = E.halloc(d.byteLength) >>> 0; new Float64Array(E.memory.buffer, p, d.length).set(d); E.hiMarks(p, L.length); E.hfree(p);
 }
 // what the browser tests reach through window.__sky, for a World: S.F.world, S.F.env, S.Aircraft, ...
 export const skyOf = (w, presets) => ({ F: { world: w.world, env: w.env, paused: true }, THREE, Aircraft, REALISM, analyze, presets });

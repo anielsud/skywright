@@ -49,7 +49,7 @@ export async function runCase(c) {
     return out;
   }
   if (c.kind === 'ragdoll') {
-    const { Walker } = await import('../../src/walker.js'), { standing } = await import('./ref/hits.js');
+    const { Walker } = await import('../../src/walker.js'), { standing } = await import('./node/world.mjs');
     const up = new THREE.Vector3(0, 1, 0), wall = { x: 6, z: 0, ux: 1, uz: 0, hl: 1, hw: 4, y0: 0, y1: 10, e: null };
     for (const [sp, withWall] of [[4, false], [8, false], [15, false], [10, true]]) {
       const env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }), ...(withWall ? { walls: (x, z, r, o = []) => { o.length = 0; o.push(wall); return o; } } : {}) };
