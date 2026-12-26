@@ -20,7 +20,7 @@ function crewed(n, seed) {
 const none = () => [{ name: 'no cockpit', parts: [newPart('fus_sport', [0, 0, 0]), newPart('e_piston', [0, 0, -3.5], { parent: 0 })] }, { name: 'a wing alone', parts: [newPart('w_delta', [0, 0, 0])] }];
 
 export function cases(ctx) {
-  return [...ctx.presets.map((d) => ({ id: d.name })), { id: 'crewed builds', kind: 'crewed', cost: 8 }, { id: 'random builds', kind: 'random', cost: 8 }, { id: 'motorbikes', kind: 'bikes', cost: 4 }, { id: 'no cockpit', kind: 'none' }];
+  return [...ctx.presets.map((d) => ({ id: d.name })), ...[0, 1, 2, 3].map((k) => ({ id: `crewed builds ${k + 1}`, kind: 'crewed', from: k * 15, cost: 4 })) /* (sixty in one go held 8 GB: what a vehicle was built in goes back in a pause) */, { id: 'random builds', kind: 'random', cost: 8 }, { id: 'motorbikes', kind: 'bikes', cost: 4 }, { id: 'no cockpit', kind: 'none' }];
 }
 const nums = (v) => (v?.toArray ? v.toArray() : v);
 const KEYS = ['name', 'role', 'kind', 'bike', 'noSeat', 'eye', 'eye0', 'fwd', 'up', 'q', 's', 'near', 'clear0', 'clear', 'los', 'shut', 'buried', 'eyeRest', 'linings'];
@@ -38,7 +38,7 @@ function against(d) {
 }
 export async function runCase(c, ctx) {
   HEADLESS.on = false;
-  const list = c.kind === 'crewed' ? crewed(60, 23) : c.kind === 'random' ? randomBuilds(40, 29) : c.kind === 'bikes' ? bikeBuilds(8) : c.kind === 'none' ? none() : [ctx.presets.find((p) => p.name === c.id)];
+  const list = c.kind === 'crewed' ? crewed(60, 23).slice(c.from, c.from + 15) : c.kind === 'random' ? randomBuilds(40, 29) : c.kind === 'bikes' ? bikeBuilds(8) : c.kind === 'none' ? none() : [ctx.presets.find((p) => p.name === c.id)];
   let n = 0; const bad = [];
   for (const d of list) { const r = against(d); n += r.n; if (r.bad) bad.push(`${d.name}: ${r.bad}`); }
   return [{ name: `${c.id}: every seat as before`, ok: !bad.length && n > 0, why: `${bad.length}/${list.length} builds differ (${n} seats); ${bad[0] || ''}` }];
