@@ -16,7 +16,7 @@ struct Boards {
   struct See { double x, y, z, read, see; float lamps; u32 text; bool on; };
   struct Vtx { float p[3]; u16 uv[2]; i8 n[4]; u8 c[4]; }; // (n: its normal, then which layer; c: its three colours, by the library's kinds, then its panel's own shade)
   static constexpr double STEP = 30; enum { MOST_V = 65532 };
-  Letters L; u32 mi, d, m, text; u64 sig; double at[3]; i32 shown, quads, made; u8 colour[7];
+  Letters L; u32 mi, d, m, text; u64 sig; double at[3]; i32 shown, quads, made; float lit; u8 colour[7];
 
   void none() { mi = d = m = text = 0; sig = 0; shown = quads = 0; }
   void clear(Kit& K) { K.drop(DRAW, d); K.drop(MESH, m); K.drop(MI, mi); }
@@ -67,12 +67,12 @@ struct Boards {
       if (!mi) { static const char* const NAME[7] = {"sign_green", "sign_white", "sign_yellow", "sign_black", "sign_red", "sign_blue", "sign_yellow"}; const placed::Lib& B = *placed::store().lib; for (int c = 0; c < 7; c++) { colour[c] = 0; for (u32 k = 0; k < B.kinds; k++) { int e = 0; while (NAME[c][e] && NAME[c][e] == B.kind()[k].name[e]) e++; if (NAME[c][e] == B.kind()[k].name[e]) colour[c] = (u8)k; } } }
       build(S, of, n); K.drop(DRAW, d); K.drop(MESH, m); d = m = 0; made++;
       if (V.n) {
-        if (!mi) { mi = K.mi(mat::sign_low); K.tex(mi, par::sign_low::kinds, kinds, NEAREST); } if (text != S.text) { text = S.text; K.tex(mi, par::sign_low::map, text, MIPS | aniso(2)); }
+        if (!mi) { lit = -1; mi = K.mi(mat::sign_low); K.tex(mi, par::sign_low::kinds, kinds, NEAREST); } if (text != S.text) { text = S.text; K.tex(mi, par::sign_low::map, text, MIPS | aniso(2)); }
         float b[6] = {1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f}; for (int k = 0; k < V.n; k++) for (int e = 0; e < 3; e++) { b[e] = (float)lo(b[e], V.p[k].p[e]); b[3 + e] = (float)hi(b[3 + e], V.p[k].p[e]); }
         static const Attr A[4] = {{POSITION, 0, F32 | 2, 0, 0, 24}, {UV0, 0, U16 | 1, NORM, 12, 24}, {CUSTOM0, 0, I8 | 3, 0, 16, 24}, {CUSTOM0 + 1, 0, U8 | 3, 0, 20, 24}}; const Buf B = {V.p, (u32)V.n * (u32)sizeof(Vtx)}; m = K.mesh(V.n, A, 4, &B, 1, I.p, I.n, boxOf(b));
         float M[16]; memcpy(M, UNIT, 64); M[12] = (float)ox; M[13] = (float)oy; M[14] = (float)oz; Kit::How w; w.at = M; d = K.draw(m, mi, w);
       } }
-    if (d) { K.show(d, true); K.put(mi, par::sign_low::now, 0, S.lamps, 0, 0); }
+    if (d) { K.show(d, true); if (lit != (float)S.lamps) K.put(mi, par::sign_low::now, 0, lit = (float)S.lamps, 0, 0); }
   }
 };
 }

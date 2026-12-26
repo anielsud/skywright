@@ -188,7 +188,7 @@ export class RunK {
     if (ac.smokeOn && !ac.dead && f.boatFx) for (const q of ac.parts) if (q.alive && q.smoke && q.d.cannon) f.boatFx.cannon(q); // (a fireboat's monitors squirt water)
     { const t = performance.now(), u = FB.used; traffic.stream(dt, effects, cam.position); const d = performance.now() - t; this.subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside not counted)
     world.destruct.stepped(effects, f.events); if (f.steer) f.round.see(dtReal, dt, { ...s, rush: s.rush && ac.rocketK > 0.5 }); // falling buildings, debris, dust, fires
-    f.mission?.told([], ac); ac.setCockpitView(!f.onFoot && rig.mode === 'cockpit' ? rig.curStation(ac) : null); // (a race's rings as they are to be drawn; a capsule seat switches its cabin on: stations.js)
+    f.mission?.told([], ac); ac.setCockpitView(!f.onFoot && rig.mode === 'cockpit' ? rig.curStation(ac) : null); // (which rings of a race are behind you: the map; a capsule seat switches its cabin on: stations.js)
     { const t = performance.now(), u = FB.used; world.update(dtReal, cam, rig.vel, f.events); const d = performance.now() - t; this.subOut += d; sub('f.world', d - (FB.used - u)); }
     cabinSun(world.lightDir, world.q.shadows && level < 3, world.deckNight ?? 0); // cockpits: the sun or moon through the glass (cabinLight.js: baked when there are no shadow maps)
     sounds.frame(f.play, cam, { cockpit: rig.mode === 'cockpit' && !ac.dead && !f.onFoot, dt: dtReal, airspeed: ac.dead ? 0 : (ac.airspeed || 0), stall: ac.stalled && !ac.dead && f.stallWarn, rain: world.rain.visible ? world.W.rain : 0, loc: world.loc.id, night: world.night, day: !world.night && world.W.rain === 0,

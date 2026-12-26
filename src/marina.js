@@ -12,8 +12,8 @@
 //
 // Boats start afloat at the channel's mouth, facing open water (start). The docks, piers and ramps are solid for
 // everything that drives or floats (collide.js: one CollisionMesh, like the stunt park's), so cars can drive out onto
-// the piers. Drawn as one merged mesh on the world's building material (one draw call), the moored boats as one mesh
-// per material (all of them merged), lamps on the world's night-lights points: no new shaders.
+// the piers. What stands there and its lamps are drawn from what the World's module keeps of it (site: kern/sited.h), the moored
+// boats as one mesh per material (all of them merged: group, src/gfx/layers/sites.js).
 import { PARTS } from './parts.js';
 import * as THREE from 'three';
 import { Place } from './place.js';
@@ -46,16 +46,10 @@ export class Marina {
     const M = marinaModel(this.river ? 'landing' : 'harbour'), { x, z, wl, cs, sn } = this, up = (o) => ({ ...o, y0: o.y0 + wl, y1: o.y1 + wl });
     this.seed = (cfg.seed ?? 77) + Math.round(site.x) * 7 + Math.round(site.z) * 13; this.slips = M.slips; this.startAt = M.startAt; this.tie = M.tie; this.foot = marinaPatch(site, this.river).F;
     this.group = new Place('marina'); world.group.add(this.group);
-    const built = marinaBuild(world, this, M); this.moored = []; this.moorings = built.moorings; this.boats = built.boats;
+    const built = marinaBuild(world, this, M); this.moored = []; this.moorings = built.moorings; this.boats = built.boats; this.built = built.site;
     this.solids = [...M.solids.map(up), built.house];
     { const dock = placedMesh(M.coll, { x, y: wl, z }, cs, sn), raw = new Float64Array(dock.raw.length + built.ramps.length); raw.set(dock.raw); raw.set(built.ramps, dock.raw.length); dock.raw = raw; dock.n = raw.length / 20; this.cm = dock.build(); } // (the docks' own triangles, then the ramps)
     { const L = (world.early ??= []), step = () => { if (prewarmMarina()) L.unshift(step); else sliced(this.buildBoatsGen(), L)(); }; L.push(step); } // (the moored boats, a boat a frame (prewarmMarina's steps), then placed, behind the loading screen: World.early (main.js runEarly), #469; was World.later, #371)
-    const m = new THREE.Mesh(built.shell, world.windowMats[0]); m.castShadow = m.receiveShadow = true; this.group.add(m);
-    {
-      const L = M.lamps.p, P = []; for (let i = 0; i < L.length; i += 3) { const p = this.W(L[i], L[i + 2], wl + L[i + 1]); P.push(p.x, p.y, p.z); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(M.lamps.c, 3));
-      this.group.add(new THREE.Points(g, world.lightsMat));
-    }
     // nothing grows on the boathouse's patch or the pier roots
     world.flora?.keepOff([[this.x, this.z, this.cs, this.sn, ...this.foot]]);
   }

@@ -76,19 +76,3 @@ export const ROCK_N = 10; // (rock layers per place at most: placeLook.js)
 // level, roads.js cityGround) is paved near the camera: concrete slabs 3 m square, a shade off one to the next, darker
 // joints, a little grime. Not where the photo is green (yards and street trees the land cover doesn't map as parks),
 // and not far off, where the aerial photo (the streets, roofs and plazas as they really look) is the better picture.
-
-// ---------- water ----------
-// The water's values, one set for all of it (World.waterU): the big plane, the core's shores, the baked layout's water, the lakes. Drawn by
-// kern/waters.h Sea (gfx/layers/water.js hands these over).
-export function waterValues(o) {
-  return {
-    // ground heights for the shore, shallows and foam: the fine baked grid (World.heightTex), relative to the water level
-    fineTex: { value: o.fine.tex }, fineGrid: { value: o.fine.grid },
-    outerTex: { value: null }, outerOrigin: { value: new THREE.Vector2(0, 0) }, outerSize: { value: 1 }, nrm: { value: o.normal },
-    deepCol: { value: new THREE.Color(o.deep) }, shallowCol: { value: new THREE.Color(o.shallow) },
-    sandCol: { value: new THREE.Color(o.sand) }, foamAmt: { value: o.foam ?? 1 }, reef: { value: o.reef ?? 0 },
-    // tile-grid cells known to be dry land all over (farfield.js): no water drawn there at all
-    farMask: { value: null }, farMaskOrigin: { value: new THREE.Vector2() }, farMaskSize: { value: 0 }, farCell: { value: 1 },
-  };
-}
-

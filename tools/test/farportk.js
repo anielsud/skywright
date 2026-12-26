@@ -14,6 +14,7 @@ import { GeoStream as StreamWas } from './ref/far/geostream.js';
 import { TerrainTiles as TilesWas } from './ref/far/tiles.js';
 import { MapTiles as MapWas } from './ref/far/maptiles.js';
 import { Was, latticeWas } from './ref/far/scenery.js';
+import { farOf } from './ref/sky/waterWas.js';
 import { lakesJS } from './ref/lakes.js';
 import { Place } from '../../src/place.js';
 import { carveFlatSea } from './ref/place/realworld.js';
@@ -62,8 +63,8 @@ function fly(W, was, seen) {
       const cam = new THREE.Vector3(x, y, z); if (was) S.update(cam); else { S.update(cam, T, M); for (const b of S.told) log.push(`better ${b}`); } T.update(cam); const V = M.update(x, z, Math.cos(a) * v, Math.sin(a) * v);
       log.push(`frame ${f}: busy ${S.busy} ${T.busy} at ${T.sample(x, z)} ${T.far.viewDist()} ${W2.fogEnd}`);
       if (T.far.fresh) { const m = T.far.take(); far++; log.push(`far ${m.n} ${sum(m.pos)} ${sum(m.nrm)} ${sum(m.col)} ${sum(m.cell)} ${sum(m.idx)} ${sum(m.sec)} about ${m.centre}`); T.far.taken(); }
-      if (T.far.mask.version !== mask) { mask = T.far.mask.version; log.push(`mask ${sum(T.far.maskData)} at ${T.far.U.farMaskOrigin.value.x},${T.far.U.farMaskOrigin.value.y}`); }
-      if (T.depthTex && T.depthTex.version !== sea) { sea = T.depthTex.version; log.push(`sea ${sum(T.depthData)} at ${W2.waterU.outerSize.value}`); }
+      if (was) { const O = W2.waterU.farMaskOrigin.value; if (T.far.mask.version !== mask) { mask = T.far.mask.version; if (mask > 1) log.push(`mask ${sum(T.far.maskData)} at ${O.x},${O.y}`); } if (T.depthTex && T.depthTex.version !== sea) { sea = T.depthTex.version; const C = W2.waterU.outerOrigin.value; log.push(`sea ${sum(T.depthData)} at ${C.x},${C.y} ${W2.waterU.outerSize.value}`); } }
+      else { const a = farOf(T.water), b = landE().memory.buffer; if (a.maskVer !== mask) { mask = a.maskVer; log.push(`mask ${sum(new Uint8Array(b, a.mask, a.M ** 2).slice())} at ${a.i},${a.j}`); } if (a.seaVer !== sea) { sea = a.seaVer; log.push(`sea ${sum(new Uint16Array(b, a.sea, a.side ** 2).slice())} at ${a.x},${a.z} ${a.span}`); } }
       const at = `map ${V.ver} ${V.x0} ${V.z0} ${V.span}`; if (at !== map) { map = at; log.push(`${at} ${sum(M.px.data)}`); }
     }
     // (what's left of the queue)
@@ -118,7 +119,7 @@ async function filesCase(W, ok) {
     const list = [...(W.real.osm.lakes || []), ...Array.from({ length: 8 }, () => [20 + rnd() * 400, ring()])], self = Object.assign(Object.create(RealScenery.prototype), { w: W }); self.buildLakes(list);
     const A = lakesJS(list.map((l) => l[1]), 12, 1500), pos = new Float32Array(A.P.length / 2 * 3), dep = new Float32Array(A.P.length / 2);
     list.forEach(([lvl], l) => { for (let k = A.at[l]; k < A.at[l + 1]; k++) { const x = A.P[k * 2], z = A.P[k * 2 + 1]; pos[k * 3] = x; pos[k * 3 + 1] = lvl + 0.05; pos[k * 3 + 2] = z; dep[k] = Math.max(0, lvl - W.heightAt(x, z)) * 3; } });
-    const got = self.lakes.parts[0]; ok('the lakes, point for point, their depths and triangles', apart(got.pos, pos) || apart(got.dep, dep) || apart(got.idx, A.index) || (dep.some((d) => d > 0) ? '' : 'none with depth'), `${list.length} lakes, ${dep.length} points`);
+    const got = self.lakes; ok('the lakes, point for point, their depths and triangles', apart(got.pos, pos) || apart(got.dep, dep) || apart(got.idx, A.index) || (dep.some((d) => d > 0) ? '' : 'none with depth'), `${list.length} lakes, ${dep.length} points`);
     ok('no lakes: none', (() => { const s = Object.assign(Object.create(RealScenery.prototype), { w: W }); s.buildLakes([]); return s.lakes; })() ? 'some' : ''); }
   // the file of them: read as it is, a damaged one ignored whole
   { const make = () => new GeoStream(W.real.meta, inset(W.real.far), W.real.edgeMeans(), carveFlatSea, W.real.meta.water ?? W.loc.water), S = make(), rnd = mulberry32(4); let wrong = '', none = 0; const all = Uint8Array.from(bin);
@@ -130,7 +131,7 @@ async function filesCase(W, ok) {
   { const rnd = mulberry32(8), R = () => (rnd() - 0.5) * W.size * 0.9, lists = [...(W.real.rivers || []), ...Array.from({ length: 4 }, (_, q) => { let x = R(), z = R(); return Array.from({ length: q ? 30 : 1 }, () => ({ x: (x += rnd() * 90 - 30), z: (z += rnd() * 90 - 45), h: 40 + rnd() * 30, w: 3 + rnd() * 40 })); })];
     const cables = [...(W.real.osm.cables || []), ...Array.from({ length: 12 }, (_, q) => { const x = R(), z = R(); return [q % 3, [x, z, x + rnd() * 900 - 450, z + rnd() * 900 - 450, ...(q & 1 ? [x + 2, z + 1, x + 3, z + 2, x + 700, z - 300] : [])]]; })];
     const wrap = (f) => { const made = document.createElement; const pics = []; document.createElement = (k) => { const c = made.call(document, k); if (k === 'canvas') { const g = { createImageData: (w, h) => new ImageData(w, h), putImageData: (I) => pics.push(sum(I.data)) }; c.getContext = () => g; } return c; }; try { f(); } finally { document.createElement = made; } return pics; };
-    const run = (make) => { const self = make(new Place('x')), pics = wrap(() => { self.buildRivers(lists); self.buildCables(cables); }), g = self.river.geometry, c = self.group.children.find((o) => o.name === 'cableCars'); return { pics, g, c: c.geometry.attributes.position.array }; };
+    const run = (make) => { const self = make(new Place('x')), pics = wrap(() => { self.buildRivers(lists); self.buildCables(cables); }), g = self.river.geometry, c = self.group.children.find((o) => o.name === 'cableCars'); return { pics, g, c: c ? c.geometry.attributes.position.array : self.cableLines }; };
     const N = run((group) => Object.assign(Object.create(RealScenery.prototype), { w: W, group })), O = run((group) => new Was(W, group));
     let off = ''; for (const k of ['position', 'uv', 'normal']) off ||= apart(N.g.attributes[k].array, O.g.attributes[k].array) && `${k}: ${apart(N.g.attributes[k].array, O.g.attributes[k].array)}`; off ||= apart(N.g.index.array, O.g.index.array); const s = N.g.boundingSphere, t = O.g.boundingSphere; off ||= apart([s.radius, ...s.center.toArray()], [t.radius, ...t.center.toArray()]);
     ok('the rivers, vertex for vertex', off, `${lists.length} rivers, ${N.g.attributes.position.count} points`); /* (their ripples: shedk.js) */ ok('the cables, vertex for vertex', apart(N.c, O.c), `${cables.length} lines, ${N.c.length / 6} segments`);
