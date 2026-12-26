@@ -1,4 +1,4 @@
-// The way out to whoever has the network and the workers (the page: src/groundDoor.js; the app: its own). What streams the ground (squareRun.h, laying.h, roadRun.h) asks through one call for a
+// The way out to whoever has the network and the workers (the page: src/groundDoor.js; the app: its own). What streams the ground (squareRun.h, laying.h, roadFlow.h) asks through one call for a
 // file, or for a job to be posted, and says what has come of it to those that listen. Nothing is decided on the other side: an answer comes back in a call of its own, whenever it is there.
 //   who    which of them asks: the number it was opened with
 //   what   each has a list of its own (DS_*, DL_*, DR_*), in the order of its page's side

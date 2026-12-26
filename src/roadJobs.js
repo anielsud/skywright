@@ -1,5 +1,5 @@
-// The roads' jobs on the page (kern/roads.h, done in the stream pool's workers or in place): a lane claimed, a job sent, what a worker has no height
-// for answered, the lane given back. The road tiles' (roadsK.js) are a block of bytes each way; the railways' (realBuildings.js) arrays.
+// The railways' jobs on the page (kern/roads.h, done in the stream pool's workers or in place; asked for by realBuildings.js): a lane claimed, a job sent, what a worker has no height
+// for answered, the lane given back. (The road tiles' own: kern/roadFlow.h)
 import { STEP } from './stepClock.js';
 import { isShared } from './ground.js';
 import { Lanes } from './pool.js';
@@ -7,7 +7,6 @@ import { inPlace } from './jobsK.js';
 import { WorldK } from './worldK.js';
 import { putIn, outOf } from './kernMod.js';
 
-export const WAIT = {}; // (what run() yields while a worker has the job: on next frame)
 // A place's jobs: in the stream pool's workers (pool.js Lanes), or in place under the test stepper and in Node (#402)
 export class RoadJobs {
   constructor(world, on = true) {
@@ -26,22 +25,20 @@ export class RoadJobs {
   }
   // a lane's ground, once a worker (pool.js groundTo). None in place, nor where the page can't share memory: every height is asked for
   ground(L) { const G = this.w.ground; if (!L.st.g && L.W && G?.Hh && isShared(G.Hh)) L.st.g = this.L.pool.groundTo(L.W, this.w); }
-  hasGround() { return !!this.L?.lanes.some((L) => L.st.g); }
   stop() { this.L?.stop(); this.L = null; this.jobs.clear(); }
   dispose() { this.stop(); this.gone = true; }
   // the page's own heights of a worker's points (x, z, what: kern/roads.h asks)
   heights(Q) { const { E } = WorldK.of(this.w), n = Q.length / 3; E.areset(); const q = putIn(E, Q, E.aalloc), o = E.aalloc(n * 8) >>> 0; E.roadHeights(q, n, o); return outOf(E, Float64Array, o, n); }
   // here, at once, the page's own heights
   now(type, A) { const H = (this.here ||= inPlace('road')); let r = H({ type, id: 0, A })[0]; while (r.ask) r = H({ type: 'heights', id: 0, h: this.heights(r.ask) })[0]; if (r.err) throw new Error(r.err); return r; }
-  // a generator: a job of a kind in a worker, at most one of the kind at once; yields WAIT while it has it. make(): what is sent, its arrays, or its one block (an
-  // ArrayBuffer). next('page'): wanted now, made here; as when there's no worker. here(): how, for a block's (the page's own module has all it needs): what that gives is what run gives
-  *run(type, make, here = null) {
-    const at = () => (this.gone ? null : here ? here() : this.now(type, make())); if (here && RoadJobs.inline()) return at();
-    let L; while (!(L = this.lanes()?.claim('road.' + type, 1))) { if (this.gone) return null; if (!this.L || (yield WAIT) === 'page' || (here && RoadJobs.inline())) return at(); }
-    const A = make(), id = ++this.id, job = { id, L, reply: null }, one = A instanceof ArrayBuffer; this.jobs.set(id, job); this.ground(L); L.postMessage(one ? { type, id, B: A } : { type, id, A });
+  // a generator: a job of a kind in a worker, at most one of the kind at once; yields while it has it. make(): the arrays that are sent
+  *run(type, make) {
+    const at = () => (this.gone ? null : this.now(type, make()));
+    let L; while (!(L = this.lanes()?.claim('road.' + type, 1))) { if (this.gone) return null; if (!this.L) return at(); yield; }
+    const A = make(), id = ++this.id, job = { id, L, reply: null }; this.jobs.set(id, job); this.ground(L); L.postMessage({ type, id, A });
     const done = () => { this.jobs.delete(id); this.L?.release(L); };
     for (;;) {
-      if (L.iw) this.L?.drain(); else if ((yield WAIT) === 'page' || this.jobs.get(id) !== job || (here && RoadJobs.inline())) { done(); return at(); }
+      if (L.iw) this.L?.drain(); else { yield; if (this.jobs.get(id) !== job) { done(); return at(); } }
       const r = job.reply; if (!r) continue; job.reply = null;
       if (r.err) { console.warn('[road worker]', r.err); done(); return at(); }
       if (!r.ask) { done(); return r; }
