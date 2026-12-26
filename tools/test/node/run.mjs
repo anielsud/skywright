@@ -50,7 +50,7 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   await import(pathToFileURL(here + 'setup.mjs').href);
   const ctx = await context(), mods = {}, switches = () => ['SKY_LAYOUT', 'SKY_LAYOUT_BAKE', 'SKY_LAYOUT_LAZY', 'SKY_SETBACKS'].filter((k) => globalThis[k] !== undefined).map((k) => `${k} ${globalThis[k]}`).join(', ');
   parentPort.on('message', async ({ suite, i, c }) => {
-    if (c.world != null && c.world !== place) { (await import(pathToFileURL(here + 'world.mjs').href)).only(c.world); if (place != null) grown = true; place = c.world; } await sweep(grown); grown = false; const t = performance.now();
+    if (c.world != null && c.world !== place) { (await import(pathToFileURL(here + 'world.mjs').href)).only(c.world); if (place != null) grown = true; place = c.world; } await sweep(grown); grown = false; if (c.world != null) (await import(pathToFileURL(here + 'world.mjs').href)).afresh(); const t = performance.now();
     try {
       if (!mods[suite]) { mods[suite] = await import(modUrl(suite)); }
       const { HEADLESS } = await import(pathToFileURL(REPO + 'src/aircraft.js').href); HEADLESS.on = !!mods[suite].nodeSuite?.headless && !process.env.SKY_VISUALS;
