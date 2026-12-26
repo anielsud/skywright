@@ -16,7 +16,7 @@ import { cliffFor, cliffLevel } from './cliff.js';
 import { ChunksK } from './chunksK.js';
 import { groundGrid, latticeHeights } from './rules.js';
 import { latticeK } from '../fieldK.js';
-import { MESH_CODE, meshKey, gHash } from './meshPack.js';
+import { MESH_CODE, meshKey } from './meshPack.js';
 import { shareable, isShared, canShare } from '../ground.js';
 import { jobStat } from '../pool.js';
 import { budgetAt, sub } from '../frameBudget.js';

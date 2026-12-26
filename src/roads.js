@@ -1,9 +1,9 @@
 // Road networks at the real places (realworld.js maps them from OpenStreetMap): grading them (gradeReal), carving
 // them and the towns into the heightfield, painting them into the baked albedo. (Their meshes: roadsK.js.)
-import { shareable, isShared, roadsFrom } from './ground.js';
+import { shareable, roadsFrom } from './ground.js';
 import { smoothstep, lerp } from './noise.js';
 import { roadCopy, anyBridge, anyTube } from './netCols.js';
-import { VERGE, carveGrid, RoadSurface, PAVE, CITY_TOP, inside as inPoly } from './roadgrade.js';
+import { carveGrid, RoadSurface, CITY_TOP } from './roadgrade.js';
 import { levelOut } from './airportGround.js';
 // the network's grading (netGrade.js: in the network bake's key, netBake.js NET_CODE; this file isn't, so its meshes can change without a re-bake)
 export { resample, gradeReal, gateRoad, gatePins } from './netGrade.js';
