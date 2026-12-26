@@ -30,6 +30,12 @@ def turn(to):
     t = time.time(); there = lambda z: (z[0] < z[1]) == (to == 1)
     while not there(state()['size']) and time.time() - t < 20: time.sleep(.5)
     if not there(state()['size']): print('not turned: the screen itself', Image.open(io.BytesIO(adb('exec-out', 'screencap', '-p', raw=True))).size, [l.strip()[:200] for l in adb('shell', 'dumpsys', 'window').splitlines() if re.search('otation=|DeferredRotation|mCurrentFocus|mLastOrientation', l)][:14])
+def turned(to, name): # the picture once the screen itself has turned (Android shows its frozen old one for 1.4 to 3 s after the app has its new size, and may fade through black)
+    t = time.time()
+    while True:
+        im = shot(name)
+        if ((im.width < im.height) == (to == 1) and sum(patch(im)) >= 30) or time.time() - t > 30: return im
+        time.sleep(.3)
 def drawing(what): s = state(); time.sleep(1); t = state(); ok(t['drawn'] > s['drawn'] + 5 and not t['errors'], f'{what}: drawing ({t["drawn"] - s["drawn"]} frames, {t["error"]})'); return t
 
 
@@ -58,7 +64,7 @@ adb('shell', 'input', 'keyevent', 'BACK'); time.sleep(.5); ok(page()['back'] == 
 do('cost'); C = wait(lambda: next((json.loads(l[5:]) for l in log() if l.startswith('said {"cost"')), None), 'the costs', 90); print('COST', json.dumps(C)); ok(C['cost']['wrong'] == 0, 'blocks of every size cross whole'); time.sleep(1); shot('cost'); do('close'); time.sleep(.5)
 pid = adb('shell', 'pidof', ID).strip(); s = state(); adb('shell', 'input', 'keyevent', 'HOME'); time.sleep(5); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); time.sleep(1.5); t = drawing('home and back'); ok(t['windows'] == s['windows'] + 1 and t['away'] == s['away'] + 1, 'the window went and came'); ok(t['time'] - s['time'] < 6.5, f"the time away wasn't played ({t['time'] - s['time']:.1f} s)")
 for to, name in ((1, 'upright'), (0, 'across')): # the screen turned
-    adb('shell', 'settings', 'put', 'system', 'user_rotation', str(to)); turn(to); time.sleep(1); t = drawing(name); im = shot(name); ok((t['size'][0] < t['size'][1]) == (to == 1) and t['size'] == list(im.size), f'turned: {t["size"]}'); x, y = t['size']; tap(x * .5, y * .75); u = state(); ok(u['touches'][0] == t['touches'][0] + 1 and abs(u['at'][1] - y * .75) < 2, 'turned: touches where they are'); tap(bx, by); ok(page()['menu'], "turned: the page's button"); tap(x * .5, y * .5)
+    adb('shell', 'settings', 'put', 'system', 'user_rotation', str(to)); turn(to); t = drawing(name); im = turned(to, name); ok((t['size'][0] < t['size'][1]) == (to == 1) and t['size'] == list(im.size), f'turned: {t["size"]}'); x, y = t['size']; tap(x * .5, y * .75); u = state(); ok(u['touches'][0] == t['touches'][0] + 1 and abs(u['at'][1] - y * .75) < 2, 'turned: touches where they are'); tap(bx, by); ok(page()['menu'], "turned: the page's button"); tap(x * .5, y * .5)
     t0 = time.time()
     while sum(c := patch(shot(name))) < 30 and time.time() - t0 < 30: pass # (black: the turned screen's first frames not shown yet, as at the start)
     ok(c[2] > 90, f'turned: the picture {c}')
