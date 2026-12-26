@@ -25,15 +25,15 @@ export function filesOf(id, which, tier) { const L = []; for (let s = startsAt(i
 export class Stored { constructor(width, height, format, levels) { Object.assign(this, { width, height, format, levels, stored: true }); } get bytes() { return this.levels.reduce((n, l) => n + l.length, 0); } close() {} }
 const NAME = Object.fromEntries(Object.entries(TEXFMT).map(([k, v]) => [v, k]));
 
-// files (largest first) -> Stored, by a worker of its own
+// files (largest first) -> Stored, by a worker of its own; each with its smallest file's largest level, 2048 across, as plain pixels too (px: { d, n }: RGBA, rows from the top)
 export function open(lists, as) {
-  const files = lists.flat(), got = [];
+  const files = lists.flat(), got = [], px = {}; let at = -1; for (const L of lists) px[(at += L.length)] = TEXFMT.srgba8;
   return new Promise((yes, no) => {
     const W = new Worker(new URL('./photoWorker.js', import.meta.url), { type: 'module' }), end = (f, v) => { W.terminate(); f(v); };
     W.onerror = (e) => { e.preventDefault?.(); end(no, new Error(e.message || 'no worker')); };
     W.onmessage = ({ data: d }) => { if (d.why) return end(no, new Error(d.why)); got[d.k] = d; if (d.k === files.length - 1) end(yes, got); };
-    W.postMessage({ wasm: new URL('../vendor/gfx/photo.wasm', import.meta.url).href, files: files.map((f) => new URL(f, document.baseURI).href), as });
-  }).then((D) => lists.map((L) => joined(D.splice(0, L.length))));
+    W.postMessage({ wasm: new URL('../vendor/gfx/photo.wasm', import.meta.url).href, files: files.map((f) => new URL(f, document.baseURI).href), as, px });
+  }).then((D) => lists.map((L) => { const F = D.splice(0, L.length), P = joined(F), { d, width: n } = F.at(-1); if (d?.length !== n * n * 4) throw new Error(`${L.at(-1)}: no pixels`); P.px = { d, n }; return P; }));
 }
 // one picture of its files' levels; anything amiss with them is an error, not a picture with a hole in it
 export function joined(D) {
@@ -46,14 +46,16 @@ const JPEGS = new WeakMap(); // (a place -> its own img, as it was before)
 // before loadReal and groundMapLoc: the place's photos from the store, or null: the JPEGs. gfx: the render core's (its device's formats)
 // have: the place as it is loaded already (realworld.js realData), if this is the tier it's for: nothing fetched again
 export function photosOf(loc, tier, gfx, have = null) {
-  if (!loc?.real || !PHOTOS[loc.id]) return null; if (!JPEGS.has(loc)) JPEGS.set(loc, loc.img); loc.img = JPEGS.get(loc);
+  if (!loc?.real || !PHOTOS[loc.id]) return null; if (!JPEGS.has(loc)) JPEGS.set(loc, loc.img); if (JPEGS.get(loc)) loc.img = JPEGS.get(loc); else delete loc.img;
   if (globalThis.SKY_PHOTOS === false || !layoutWanted() || !gfx?.pictureFormat ) return null; /* (SKY_PHOTOS: the bake's and the tests'; without the baked layout its streets aren't in the photo) */
   const { block } = PHOTOS[loc.id], f = gfx.pictureFormat(block, block); if (!f) return null;
-  loc.img = { ultra: SMALL, high: SMALL, medium: SMALL, low: SMALL }; if (have?.hiBmp?.stored && have.key === `${loc.id}:${tier}`) return { into: async (D) => D };
+  loc.img = { ultra: SMALL, high: SMALL, medium: SMALL, low: SMALL }; if (have?.hiBmp?.stored && have.key === `${loc.id}:${tier}`) return { pixels: null, into: async (D) => D };
   const want = ['hi', 'far'].map((w) => filesOf(loc.id, w, tier)), files = open(want, { [block]: TEXFMT[f] }).then((P) => P.map((p, i) => { const n = startsAt(loc.id, i ? 'far' : 'hi', tier) * 1024; if (p.width !== n) throw new Error(`${want[i][0]}: ${p.width} across, not ${n}`); return p; }));
   files.catch(() => {}); // (told where it's waited for: into)
   // D: the place loaded (RealData) -> the same with the stored photos where its bitmaps were
-  return { into: async (D) => {
+  // pixels: what the page reads of the two, { hi: { d, n }, far: { d, n } }, let go of here when they're taken (32 MB)
+  const pixels = files.then((P) => { const [hi, far] = P.map((p) => { const { px } = p; p.px = null; return px; }); return { hi, far }; }); pixels.catch(() => {});
+  return { pixels, into: async (D) => {
     if (!D || D.hiBmp.stored) return D; const [hi, far] = await files;
     D.hiBmp.close?.(); D.farBmp.close?.(); D.hiBmp = hi; D.farBmp = far; D.mapBmp ||= { stored: true }; return D; /* (mapBmp: that the streets are in it: roadsK.js) */
   } };

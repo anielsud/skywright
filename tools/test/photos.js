@@ -50,7 +50,9 @@ export async function runCase({ id }) {
     const P = joined([made(E, read(filesOf(id, w, 'low').at(-1)), { [block]: TEXFMT[f] })]); P.levels.forEach((b, i) => { if (b.length !== bytesOf[f](Math.max(1, 2048 >> i))) open.push(`${w} ${f} level ${i}: ${b.length} bytes`); });
     let sent = 0, made_ = null; storedTexture({ createTexture: (o) => ((made_ = o), 1), textureData: (_, b, r) => { sent += b.length; if (r.width !== Math.max(1, 2048 >> r.level)) open.push('a strip not of the whole width'); } }, P); if (sent !== P.bytes || made_.levels !== 12) open.push(`${w} ${f}: ${sent} of ${P.bytes} bytes sent`);
   } catch (e) { open.push(`${w} ${f}: ${e.message}`); }
-  return [ok(`photos ${id}: every file there, of today's photos`, bad), ok(`photos ${id}: each photo's size, every level`, sizes), ok(`photos ${id}: opened as ASTC, BC7 and ETC2`, open)];
+  const px = []; for (const w of ['hi', 'far']) { const f = filesOf(id, w, 'low').at(-1), b = read(f), as = { [block]: TEXFMT['astc' + block] }, { d } = made(E, b, as, TEXFMT.srgba8); let far = 0; /* (what the page reads: 2048 across, solid, and a picture: more than one colour) */
+    if (d.length !== 2048 * 2048 * 4) { px.push(`${w}: ${d.length} bytes`); continue; } for (let i = 0; i < d.length; i += 4) { if (d[i + 3] !== 255) { px.push(`${w}: see-through at ${i / 4}`); break; } far = Math.max(far, Math.abs(d[i] - d[0])); } if (far < 32) px.push(`${w}: one colour`); if (made(E, b, as).d) px.push(`${w}: pixels nobody asked for`); }
+  return [ok(`photos ${id}: every file there, of today's photos`, bad), ok(`photos ${id}: each photo's size, every level`, sizes), ok(`photos ${id}: opened as ASTC, BC7 and ETC2`, open), ok(`photos ${id}: its pixels for the page`, px)];
 }
 async function devices() {
   const bad = [], same = [], broken = []; for (const [id, w, t, n] of [['nyc', 'hi', 'low', 4], ['nyc', 'far', 'low', 2], ['canyon', 'hi', 'ultra', 8], ['canyon', 'hi', 'high', 8], ['canyon', 'hi', 'medium', 4], ['canyon', 'hi', 'low', 2], ['islands', 'hi', 'medium', 2], ['islands', 'far', 'high', 4], ['islands', 'far', 'low', 2], ['lauterbrunnen', 'hi', 'high', 4], ['lauterbrunnen', 'hi', 'low', 2]]) if (startsAt(id, w, t) !== n) bad.push(`${id} ${w} at ${t}: ${startsAt(id, w, t)}k, was ${n}k`);
@@ -58,8 +60,8 @@ async function devices() {
   try {
     globalThis.Worker = class { postMessage() { Promise.resolve().then(() => this.onmessage({ data: { why: 'no network' } })); } terminate() {} }; console.warn = () => {}; (globalThis.document ||= {}).baseURI ||= 'http://127.0.0.1/';
     for (const id of IDS) for (const t of TIERS) {
-      const loc = LOCATIONS[id], img = loc.img?.[t]; if (photosOf(loc, t, none) || photosOf(loc, t, null) || loc.img?.[t] !== img) same.push(`${id} ${t}: a device with no format`);
-      const p = photosOf(loc, t, astc); if (!p || loc.img[t] !== SMALL) same.push(`${id} ${t}: not asked for`); photosOf(loc, t, none); if (loc.img?.[t] !== img) same.push(`${id} ${t}: its JPEG not put back`);
+      const loc = LOCATIONS[id], img = loc.img?.[t], had = 'img' in loc; if (photosOf(loc, t, none) || photosOf(loc, t, null) || loc.img?.[t] !== img) same.push(`${id} ${t}: a device with no format`);
+      const p = photosOf(loc, t, astc); if (!p || loc.img[t] !== SMALL) same.push(`${id} ${t}: not asked for`); photosOf(loc, t, none); if (loc.img?.[t] !== img || ('img' in loc) !== had) same.push(`${id} ${t}: its JPEG not put back`);
     }
     /* the worker's own code on a thread's stand-in here, with files that aren't there, are cut short, or are another size's: an error that names the file */
     const E = await opener(), wrong = { missing: () => null, damaged: (f) => read(f).subarray(0, 5000), 'not a picture': () => read('assets/real/nyc/meta.json'), 'another size': () => read('assets/real/lauterbrunnen/hi-4k.ktx2') };
