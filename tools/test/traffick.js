@@ -8,11 +8,16 @@ import { birdsDrawn } from './ref/airlayers/drawn.js';
 import { Vehicles } from '../../src/vehicles.js';
 import { Vehicles as Ref } from './ref/vehicles.js';
 export const nodeSuite = { files: ['kern/traffic.h', 'kern/fmath.h', 'kern/game.cpp', 'src/trafficK.js', 'src/worldK.js', 'src/vehicles.js', 'src/traffic.js', 'src/roadLanes.js', 'src/laneGraph.js', 'tools/test/ref/vehicles.js', 'tools/test/traffick.js'], headless: true };
-export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 8 }, { id: 'islands', world: 'islands', cost: 3 }, { id: 'birds', world: 'islands', cost: 2 }];
+export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 8 }, { id: 'islands', world: 'islands', cost: 3 }, { id: 'birds', world: 'islands', cost: 2 }, { id: 'let go', world: 'islands', cost: 2 }];
 
 const lane = (L) => (!L ? 'none' : L.loop ? 'loop' : L.transient ? `turn ${L.node} to ${typeof L.then === 'number' ? L.K.lane(L.then).i : L.then?.i}` : `${L.i}`);
 export async function runCase(c, { presets }) {
   const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = []; W.reset();
+  if (c.id === 'let go') { // ground that comes in while the traffic is there, once the World's module was made again, and after the World let go of it, when it is told no more
+    const { Vehicles } = await import('../../src/vehicles.js'), { WorldK } = await import('../../src/worldK.js'), b = { x0: -9000, z0: -9000, x1: 9000, z1: 9000 }, n = W.layout.subs.length;
+    for (const [name, f] of [['as it is', () => {}], ['the module made again', () => { W.kern.H = {}; WorldK.of(W); }], ['its World gone', (V) => V.gone()]]) {
+      const V = new Vehicles(new Stage(), W); let why = ''; f(V); try { for (const q of [...W.layout.subs]) q(b); } catch (e) { why = e.message; } if (name === 'its World gone' && W.layout.subs.length !== n) why ||= 'still told of ground'; V.dispose(); out.push({ name: `new ground, ${name}`, ok: !why && W.layout.subs.length === n, why: why || `${W.layout.subs.length} told of ground after, ${n} before` }); }
+    return out; }
   if (c.id === 'birds') {
     const { Traffic } = await import('../../src/traffic.js'), T = new Traffic(new Stage(), W, presets), K = T.vehicles.K, F = T.flocks[2], cam = new THREE.Vector3(), one = () => { F.left; return F.one.clone(); };
     let low = 0, far = 0, bad = 0; const n0 = F.left, was = one(); cam.copy(F.c);
