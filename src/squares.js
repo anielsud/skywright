@@ -101,7 +101,7 @@ export class Squares {
   back({ a, c, far }, r) { if (this.gone) return; const b = r.bufs[0]; if (r.end) this.why = r.why; this.E.sqOpened(this.p, a, c, far, r.end ? 0 : landed(this.E, b), r.end ? 0 : b.byteLength); }
   // the parts' library: it comes, before any of their files, or is said to be lost
   library() {
-    const at = `${this.dir}parts.gz?v=${this.index.lib}`, { E } = this, lost = (why) => this.lose({ far: 3, why }, at);
+    const at = `${this.dir}parts.gz?v=${this.index.lib}`, { E } = this, lost = (why) => this.lose({ far: 3, why: `${why}: no placed parts` }, at);
     this.read(at).then((z) => { if (this.gone) return; let b; try { b = gunzipNow(new Uint8Array(z)); } catch (e) { E.sqLibraryCame(this.p, 0, 0, 1); lost(e.message); return; } const e = E.sqLibraryCame(this.p, landed(E, b), b.length, 0); if (e) lost((e & 255) === 4 ? `it has no ${this.index.names[e >> 8]}` : 'not a library this game knows'); },
       (e) => { if (!this.gone && E.sqLibraryCame(this.p, 0, 0, e?.gone ? 1 : 0)) lost(String(e?.message || e)); });
   }
