@@ -1,6 +1,6 @@
 // Node suite: the aerial photographs stored as the graphics chip holds them (src/photos.js, tools/bake/photos.py): every file there, of today's photos, of its source's
-// size with every level down to one texel, and no other; opened by the page's own code for each kind of chip (ASTC, BC7, ETC2) with a picture that is
-// the photo's, not moved; what each tier asks for; the JPEGs where the device
+// size with every level down to one texel, and no other; opened by the page's own code for each kind of chip (ASTC, BC7, ETC2; their colours on a
+// chip: gfx/test/c2.html); what each tier asks for; the JPEGs where the device
 // has no format; and an error, never the JPEG, where a stored file is missing, damaged or of another size. `node ... tools/test/photos.js key`:
 // each place's sizes, key and whether its files are stale, for the bake.
 import { createHash } from 'node:crypto';
@@ -55,7 +55,7 @@ async function devices() {
   const bad = [], same = [], broken = []; for (const [id, w, t, n] of [['nyc', 'hi', 'low', 4], ['nyc', 'far', 'low', 2], ['canyon', 'hi', 'ultra', 8], ['canyon', 'hi', 'high', 8], ['canyon', 'hi', 'medium', 4], ['canyon', 'hi', 'low', 2], ['islands', 'hi', 'medium', 2], ['islands', 'far', 'high', 4], ['islands', 'far', 'low', 2], ['lauterbrunnen', 'hi', 'high', 4], ['lauterbrunnen', 'hi', 'low', 2]]) if (startsAt(id, w, t) !== n) bad.push(`${id} ${w} at ${t}: ${startsAt(id, w, t)}k, was ${n}k`);
   const W0 = globalThis.Worker, warn = console.warn; const none = { pictureFormat: () => null }, astc = { pictureFormat: () => 'astc8' };
   try {
-    globalThis.Worker = class { postMessage() { Promise.resolve().then(() => this.onmessage({ data: { why: 'no network' } })); } terminate() {} }; console.warn = () => {}; globalThis.document ||= { baseURI: 'http://127.0.0.1/' };
+    globalThis.Worker = class { postMessage() { Promise.resolve().then(() => this.onmessage({ data: { why: 'no network' } })); } terminate() {} }; console.warn = () => {}; (globalThis.document ||= {}).baseURI ||= 'http://127.0.0.1/';
     for (const id of IDS) for (const t of TIERS) {
       const loc = LOCATIONS[id], img = loc.img?.[t]; if (photosOf(loc, t, none) || photosOf(loc, t, null) || loc.img?.[t] !== img) same.push(`${id} ${t}: a device with no format`);
       const p = photosOf(loc, t, astc); if (!p || loc.img[t] !== SMALL) same.push(`${id} ${t}: not asked for`); photosOf(loc, t, none); if (loc.img?.[t] !== img) same.push(`${id} ${t}: its JPEG not put back`);
