@@ -2,7 +2,7 @@
 //   ask(id, path, urgency, done)   a file by its path on the site; done is called once, on the store's thread: came (its bytes) / gone (the set has no such
 //                                  file) / failed (why). A higher urgency comes first
 //   the network                    the platform's: takeFetch() says what to get, fetched() hands back the status and the bytes. No more than atOnce at a time
-//   the set                        assets/manifest.json (tools/manifest.py): every file's size and hash, and the pack it is in (-1: by itself). A new one is
+//   the set                        assets/manifest.json (tools/manifest.py): every file's size and hash, and the pack it is in (the page's own: none). A new one is
 //                                  taken up at a later start, once every file outside assets/ and tex/ (the page's own) is here
 //   on disk                        dir/set.json, dir/next.json, dir/o/<2>/<hash>-<size> (a file under its hash: an unchanged one is kept by that),
 //                                  dir/tmp/ (being written: emptied at every start). Only whole files get a name in o/

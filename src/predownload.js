@@ -28,7 +28,7 @@ let rest = null; // (what restLater has to do)
 export async function predownload(onProgress = () => {}) {
   const t0 = performance.now(), out = { files: 0, bytes: 0, total: 0, ms: 0, failed: 0, none: false, later: 0 };
   if (typeof caches === 'undefined' || location.protocol === 'file:' || /^(localhost|127\.)/.test(location.hostname)) { out.none = true; return out; } // (a local server, the tests: no manifest there, as no service worker: main.js)
-  let man, key; try { const r = await fetch('assets/manifest.json?sky-dl=1', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); const text = await r.text(); key = textKey(text); man = JSON.parse(text); } catch { out.none = true; return out; }
+  let man, key; try { const r = await fetch('assets/manifest.json?sky-dl=1', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); const text = await r.text(); key = textKey(text.split(',"page":[')[0]); man = JSON.parse(text); } catch { out.none = true; return out; }
   if (lsGet(DONE) === key) { out.ms = Math.round(performance.now() - t0); return out; } // (this very manifest all downloaded already: nothing to look at, ~2.4 s of cache reads saved a launch)
   navigator.storage?.persist?.().catch(() => {}); // (a few hundred MB: not to be evicted when the device is short of space)
   const P = await new Packs(new URL('./', document.baseURI).href, man).open(), packs = P.due(false), total = packs.reduce((n, k) => n + man.packs[k][1], 0); out.total = total;

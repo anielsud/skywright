@@ -42,8 +42,7 @@ class Site:
             os.makedirs(os.path.dirname(os.path.join(self.dir, n)) or self.dir, exist_ok=True); open(os.path.join(self.dir, n), 'wb').write(b)
         subprocess.run([sys.executable, '-I', f'{REPO}/tools/manifest.py', self.dir], check=True, capture_output=True)
         f = os.path.join(self.dir, 'assets/manifest.json'); m = json.load(open(f))
-        m['files'] += [[n, len(b), sha(b), -1, 0] for n, b in page.items()] # (the page's own: by themselves; manifest.py doesn't list them yet)
-        open(f, 'w').write(json.dumps(m, separators=(',', ':'))); self.version = sha(open(f, 'rb').read())
+        assert sorted(p[0] for p in m['page']) == sorted(page), m['page']; self.version = sha(open(f, 'rb').read())
         self.pack = {x[0]: m['packs'][x[3]][0] for x in m['files'] if x[3] >= 0}
 
     def count(self, p): return self.asked.count(p)

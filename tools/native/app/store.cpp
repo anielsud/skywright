@@ -60,6 +60,7 @@ Store::SetP Store::parse(const uint8_t* data, size_t n) {
         const std::string k = j.text(); j.need(':');
         if (k == "files") { files = true; j.list([&] { Entry e; j.need('['); const std::string path = j.text(); j.need(','); e.size = uint64_t(j.number()); j.need(','); e.hash = j.text(); j.need(','); e.pack = int(j.number()); j.need(','); e.off = uint64_t(j.number()); j.need(']'); if (!hex12(e.hash)) j.bad = true; s->files[path] = e; }); }
         else if (k == "packs") j.list([&] { Pack q; j.need('['); q.path = j.text(); j.need(','); q.size = uint64_t(j.number()); while (!j.bad && j.eat(',')) j.skip(); j.need(']'); s->packs.push_back(q); });
+        else if (k == "page") j.list([&] { Entry e; j.need('['); const std::string path = j.text(); j.need(','); e.size = uint64_t(j.number()); j.need(','); e.hash = j.text(); j.need(']'); if (!hex12(e.hash)) j.bad = true; s->files[path] = e; }); // (in no pack: each by itself)
         else j.skip();
         if (j.eat('}')) break; j.need(',');
     }

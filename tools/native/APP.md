@@ -54,7 +54,7 @@ copies, under a short lock: neither side waits for the other's work. The test pl
 1. **The game's own loop in place of `sky.cpp`.** Needs the remaining page-side code in C++ (loading, the world's making, what the modules still ask the page: `p_*`, `m_edge`, `m_near`), and the
    layers' JavaScript (materials, textures) as `sky.cpp` has it for five materials. Pictures the page decodes (PNG, JPEG, WebP) need a decoder: Android's own `AImageDecoder`.
 2. **Before the store can serve the real site** (its parts are built: "The store"):
-   - `tools/manifest.py` must list the page's files too (`index.html`, `style.css`, `src/`, `vendor/`, `manifest.webmanifest`, `icon.svg`...), each by itself (pack -1). Without them the page isn't kept: no offline, and a set from the site would not name what the APK's copy does.
+   - done: `tools/manifest.py` lists the page's files too (`page`: `index.html`, `src/`, `vendor/`, `assets/gfx/`...), each by itself;
    - the real app builds in the site's address, and packs as `assets/seed/` the page's files and the build's manifest;
    - `kern/place.h` takes over `placeFile`;
    - not tried: the real site's manifest and packs (only this test's small ones, made by `manifest.py`), how long putting away New York's thousands of files takes on the tablet (a flush each).

@@ -19,11 +19,11 @@ static std::string body(const std::string& tag, size_t n = 3000) { std::string s
 struct Site {
     std::map<std::string, Bytes> files; // by path; packs and the manifest too
     void publish(const std::map<std::string, std::string>& page, const std::vector<std::map<std::string, std::string>>& packs) {
-        files.clear(); std::string m = "{\"v\":2,\"total\":1,\"files\":[", p = "],\"packs\":["; bool first = true;
+        files.clear(); std::string m = "{\"v\":2,\"total\":1,\"files\":[", p = "],\"packs\":[", g = "],\"page\":["; bool first = true;
         auto entry = [&](const std::string& path, const std::string& t, int pack, size_t off) { m += std::string(first ? "" : ",") + "[\"" + path + "\"," + std::to_string(t.size()) + ",\"" + hashOf((const uint8_t*)t.data(), t.size()) + "\"," + std::to_string(pack) + "," + std::to_string(off) + "]"; first = false; files[path] = B(t); };
-        for (auto& f : page) entry(f.first, f.second, -1, 0);
+        for (auto& f : page) { g += std::string(g.back() == '[' ? "" : ",") + "[\"" + f.first + "\"," + std::to_string(f.second.size()) + ",\"" + hashOf((const uint8_t*)f.second.data(), f.second.size()) + "\"]"; files[f.first] = B(f.second); }
         for (size_t k = 0; k < packs.size(); k++) { std::string all; for (auto& f : packs[k]) { entry(f.first, f.second, int(k), all.size()); all += f.second; } const std::string name = "assets/packs/g." + hashOf((const uint8_t*)all.data(), all.size()) + ".pack"; files[name] = B(all); p += std::string(k ? "," : "") + "[\"" + name + "\"," + std::to_string(all.size()) + ",\"x\",0,0,0]"; }
-        files["assets/manifest.json"] = B(m + p + "]}");
+        files["assets/manifest.json"] = B(m + p + g + "]}");
     }
 };
 struct Net {
