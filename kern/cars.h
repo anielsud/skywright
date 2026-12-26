@@ -78,6 +78,8 @@ EX(trOf) Street* trOf(const i32* n, const double* d, const i32* m, u32 seed, con
   using namespace cars; areset(); Make K = {}; Mover* M = anew<Mover>(n[0] + 1); u32 seen = 0; const auto type = [&](int t) { if (!(seen >> t & 1)) { seen |= 1u << t; K.types[K.nTypes++] = t; } }; for (int k = 0; k < n[0]; k++) { M[k] = {m[k * 2], m[k * 2 + 1], -1, 0, 0, 0}; type(m[k * 2]); } type(cart);
   K.m = M; K.nm = n[0]; K.first = n[1]; K.pool = n[0] - n[1]; K.birds = n[2]; K.flocks = n[3]; K.city = n[4]; K.back = d[0]; K.far = d[1]; K.d1 = d[2]; K.d2 = d[3]; K.reach = d[4]; K.per = d[5]; K.lods = lods; return make(K, 0, Rnd{seed});
 }
+// a street with nobody on it, for its old roads (tests)
+EX(trOn) Street* trOn(Graph* G, u32 seed) { cars::Make K = {}; K.types[K.nTypes++] = cars::cart; K.far = 1e9; return cars::make(K, G, Rnd{seed}); }
 // how many cars, shapes, cars that drive, parked ones there are; the distances the new roads' cars change at, by detail
 EX(trCount) int trCount(const Street* S, int q) { return q == 0 ? S->nc : q == 1 ? S->nOut : q == 2 ? S->nMove : S->nP; }
 EX(trLevels) const double* trLevels(int tier) { return cars::NEW[tier]; }
