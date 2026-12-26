@@ -33,6 +33,8 @@ function element(tag, log) {
   });
   el.getContext = () => g; return el;
 }
+// (the old page's ladder canvas is left out: the ladder is drawn in the picture now, and held to it by ladderk.js)
+const LADDER = ' #h-ladder';
 // what two writings of the same differ by: the words between the numbers exactly, the numbers as near as a crossing's seven figures leave them
 const NUM = /-?\d+(?:\.\d+)?(?:e-?\d+)?/g;
 function apart(a, b) {
@@ -41,8 +43,8 @@ function apart(a, b) {
   const s = String(a), t = String(b); if (s.replace(NUM, '#') !== t.replace(NUM, '#')) return true; const x = s.match(NUM) || [], y = t.match(NUM) || []; return x.some((v, i) => v !== y[i] && !(Math.abs(v - y[i]) <= 2e-3 + 1e-6 * Math.abs(v)));
 }
 // everything on a page now, and the calls since it was last looked at
-function look(roots, drop = null) {
-  const out = {}; const walk = (el, at) => { const gone = el.tag === 'div' && el.style.display === 'none'; out[at] = [gone ? '' : String(el.textContent), [...el.classes].sort().join(' '), ...Object.keys(el.style).sort().filter((k) => !(k === 'transform' && el.style.display === 'none')).map((k) => `${k}: ${el.style[k]}`)]; /* (where a hidden thing last stood: no matter) */ if (el.calls.length) { out[`${at} calls`] = el.calls.splice(0).filter((c) => c[0] !== drop); } if (el.tag === 'div' && el.style.display === 'none') return; /* (nor what is in a hidden tag) */ for (const [n, c] of el.named()) walk(c, `${at} ${n}`); el.children.forEach((c, i) => c.named && walk(c, `${at} ${i}`)); };
+function look(roots, drop = null, not = null) {
+  const out = {}; const walk = (el, at) => { if (not && at.endsWith(not)) return; const gone = el.tag === 'div' && el.style.display === 'none'; out[at] = [gone ? '' : String(el.textContent), [...el.classes].sort().join(' '), ...Object.keys(el.style).sort().filter((k) => !(k === 'transform' && el.style.display === 'none')).map((k) => `${k}: ${el.style[k]}`)]; /* (where a hidden thing last stood: no matter) */ if (el.calls.length) { out[`${at} calls`] = el.calls.splice(0).filter((c) => c[0] !== drop); } if (el.tag === 'div' && el.style.display === 'none') return; /* (nor what is in a hidden tag) */ for (const [n, c] of el.named()) walk(c, `${at} ${n}`); el.children.forEach((c, i) => c.named && walk(c, `${at} ${i}`)); };
   roots.forEach((r, i) => walk(r, String(i))); return out;
 }
 
@@ -99,11 +101,11 @@ async function fly(c, ctx, W, world, ok, tick) {
     // the old: the page works it out
     if (O.visible === hidden) O.show(!hidden); if (O.was !== metric && O.visible && performance.now() - (O.tSlow ?? -1e9) >= 100) { O.was = metric; O.setUnits(metric ? 'metric' : 'imperial', !!(ac.isCar || ac.isBoat)); } /* (a flight's units are set as it begins: here, with the next numbers) */ O.stallLamp = stallWarn; O.land = land;
     O.update(ac, stub, mission, camera, marks); gvO.step(still ? 0 : 0.03, g, false, shows); for (const p of others) was.updateLabel(p.remote.ac, p.o, camera, metric ? 'metric' : 'imperial');
-    const drop = c.late ? 'drawImage' : null; frames.push({ old: look([rootO, hostO, labelsO], drop), now: look([rootN, hostN, labelsN], drop) });
+    const drop = c.late ? 'drawImage' : null; frames.push({ old: look([rootO, hostO, labelsO], drop, LADDER), now: look([rootN, hostN, labelsN], drop) });
     if (N.sheet && N.sheet !== last) { last = N.sheet; const a = last.c.px; for (let j = 3; !holes && j < a.length; j += 4) if (a[j] !== 255) holes = `frame ${i}: at ${j}`; }
     // the sheet as the page has it beside the game's own
     const M = world.mapTiles; if (N.sheet && !c.late && !hidden) { const a = N.sheet.c.px, b = M.px.data; if (!sheetBad && (a.length !== b.length || Buffer.compare(Buffer.from(a.buffer), Buffer.from(b.buffer, b.byteOffset, b.length)) && i % 7 === 0 && R.map.news[2] <= R.map.news[0])) sheetBad = `frame ${i}`; drawn++; }
-    for (const [n, e] of rootN.named()) { const t = String(e.textContent); if (n === '#h-alt') { if (/AGL/.test(t)) see('agl'); if (/\./.test(t)) see('miles or km'); } if (n === '#h-mission' && t) see(t.replace(/[\d.]+/g, '#')); if (n === '#l-ab' && /ROCKET/.test(t)) see('burning'); if (n === '#h-arrow' && e.style.display === '') see('arrow'); if (n === '#h-ladder' && e.style.display === '') see('ladder'); if (n === '#h-mach' && e.style.color) see('mach colour'); if (n === '#c-thr-v' && /REV/.test(t)) see('reverse'); }
+    for (const [n, e] of rootN.named()) { const t = String(e.textContent); if (n === '#h-alt') { if (/AGL/.test(t)) see('agl'); if (/\./.test(t)) see('miles or km'); } if (n === '#h-mission' && t) see(t.replace(/[\d.]+/g, '#')); if (n === '#l-ab' && /ROCKET/.test(t)) see('burning'); if (n === '#h-arrow' && e.style.display === '') see('arrow'); if (n === '#h-mach' && e.style.color) see('mach colour'); if (n === '#c-thr-v' && /REV/.test(t)) see('reverse'); }
     for (const el of labelsN.children) if (el.style.display === '') see('tags'); if (gsight.shown && gsight.grey > 0.2) see('haze');
   }
   // every field and call, the new beside the old as many frames before
@@ -120,7 +122,7 @@ async function fly(c, ctx, W, world, ok, tick) {
   else { ok('the sheet in the page is the game\'s', sheetBad || (drawn < 100 ? `looked at ${drawn} times` : '')); ok('and it was not sent', pieces ? `${pieces} pieces` : ''); }
   ok('no sheet is shown before it is whole', holes || (last ? '' : 'none shown'));
   ok('no faults, nothing lost', link.faults || link.P.lost ? `${link.faults} ${link.P.lost}` : '');
-  const want = { 'units changed': 2, agl: 50, ...(!foot && { 'miles or km': 50 }), ...(mission && { arrow: 50 }), tags: 100, 'mach colour': 50, haze: 20, ...(c.name === 'Rocket' && { ladder: 100, burning: 30 }), ...(ac.isCar && { reverse: 10 }) }, short = Object.entries(want).filter(([k, m]) => !((saw[k] || 0) >= m));
+  const want = { 'units changed': 2, agl: 50, ...(!foot && { 'miles or km': 50 }), ...(mission && { arrow: 50 }), tags: 100, 'mach colour': 50, haze: 20, ...(c.name === 'Rocket' && { burning: 30 }), ...(ac.isCar && { reverse: 10 }) }, short = Object.entries(want).filter(([k, m]) => !((saw[k] || 0) >= m));
   ok('it came by all it was to', short.length ? short.map(([k, m]) => `${k}: ${saw[k] || 0}, not ${m}`).join('; ') : '', Object.keys(saw).join(', '));
   R.end(); gsight.end(); gvN.dispose(); gvO.dispose(); mission?.dispose(); ac.end();
 }

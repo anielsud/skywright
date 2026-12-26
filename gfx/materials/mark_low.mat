@@ -1,0 +1,41 @@
+// mark_low.mat: flat marks drawn over the finished picture in screen space (kern/ladder.h: the rocket's pitch ladder), in a view of its own with no post-processing, so what is
+// written is the colour on the screen. Strokes: smooth edges worked out per pixel from how far across and along the stroke it is; labels: from a picture of them (red: the
+// letter, green: its dark edge, black 0.6). Premultiplied.
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, clip space), a -> UV0 (FLOAT2: across, along in px; a label: uv), b -> UV1 (FLOAT2: half width, length; x < 0: a label),
+//   COLOR (UBYTE4 normalised: colour, how solid)
+// PARAMETERS: map sampler2d (the labels)
+
+material {
+    name : mark_low,
+    shadingModel : unlit,
+    vertexDomain : device,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    doubleSided : true,
+    flipUV : false,
+    requires : [ uv0, uv1, color ],
+    parameters : [
+        { type : sampler2d, name : map, format : float, precision : medium }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 a = getUV0(), b = getUV1(); vec4 c = getColor();
+        if (b.x < 0.0) {
+            vec2 t = texture(materialParams_map, a).rg;
+            material.baseColor = vec4(c.rgb * t.r, t.r + 0.6 * t.g * (1.0 - t.r));
+        } else {
+            float ax = max(fwidth(a.x), 1.0e-4), ay = max(fwidth(a.y), 1.0e-4);
+            float k = clamp((b.x - abs(a.x)) / ax + 0.5, 0.0, 1.0) * clamp(min(a.y, b.y - a.y) / ay + 0.5, 0.0, 1.0) * c.a;
+            material.baseColor = vec4(c.rgb * k, k);
+        }
+    }
+}

@@ -8,7 +8,7 @@ import { STEP } from './stepClock.js';
 import { canvasOf } from './gfx/canvasSize.js';
 import { Matrix4 } from 'three';
 
-export const DRAWN = Object.fromEntries(['things', 'land', 'chunks', 'air', 'slots', 'dome', 'cumulus', 'decks', 'cloudSea', 'drops', 'flare', 'sea', 'ribbons', 'falls', 'farLand', 'trees', 'canopy', 'effects', 'flash', 'screen', 'shade', 'hud', 'beams', 'city', 'homes', 'tracks', 'river'].map((k, i) => [k, i])); // (kern/show.h Drawn)
+export const DRAWN = Object.fromEntries(['things', 'land', 'chunks', 'air', 'slots', 'dome', 'cumulus', 'decks', 'cloudSea', 'drops', 'flare', 'sea', 'ribbons', 'falls', 'farLand', 'trees', 'canopy', 'effects', 'flash', 'screen', 'shade', 'hud', 'beams', 'city', 'homes', 'tracks', 'river', 'ladder'].map((k, i) => [k, i])); // (kern/show.h Drawn)
 const V = 2, OUT = 34, WORDS = 40, COMMON = 63, SHOW = 70, ACCOUNT = 13; // (its Shown, Common, Show, Account)
 const zoomOf = (c) => (c.isPerspectiveCamera ? c.fov / 60 / (c.zoom || 1) : 1), _pv = new Matrix4();
 

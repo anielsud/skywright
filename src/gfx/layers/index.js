@@ -22,6 +22,7 @@ import './flare.js'; // (#642 Medium 3: post.flare, the sun's lens flare above L
 import './flora.js'; // (#642 P4: world.flora.group, the trees and their impostors; canopy, the far canopy)
 import './fx.js'; // (#642 P9: fx: every particle effect, moved in the vertex stage, a boat's wake, the rocket mode's speed streaks, the vapour cone, plasma sheath and boom's rings, the other players' too: kern/effects.h)
 import './hangar.js'; // (#642 H1: env.root, hangar.props, hangar.designGroup, hangar.stand: the hangar)
+import './ladder.js'; // (F.ladder, the rocket's pitch ladder: kern/ladder.h)
 import './hud.js'; // (#642 P9: F.hud, the fighter's collimated head-up display: kern/hud.h)
 import './landmarkBridges.js'; // (#642 P3: world.towns.bridges, New York's landmark bridges at Low: towers, cables, suspenders)
 import './layout.js'; // (#642 P3: world.layout.group, the baked layout's ground, streets and pavements)

@@ -23,7 +23,6 @@ export class ReadoutsK {
     let n = 0; for (const p of players?.values() || []) { const r = p.remote?.ac; if (r && n < 5) I.set([p.id, +(r.root.visible && !r.dead), r.x.x, r.x.y, r.x.z, r.radius], A.tags + n++ * 6); } num('nTags', n);
     if (!(due & HIDDEN)) {
       num('isCar', +!!ac.isCar); num('isBoat', +!!ac.isBoat); num('isHeli', +!!ac.isHeli); put('v', ac.v.x, ac.v.y, ac.v.z); put('q', ac.q.x, ac.q.y, ac.q.z, ac.q.w); num('dead', +!!ac.dead);
-      num('rocket', +!!(ac.isRocket && ac.rocketK > 0.5)); num('camLadder', +(camera.userData.ladder !== false)); num('inside', +!!camera.userData.cockpit);
       if (due & (SLOW | MID)) {
         num('throttle', c.throttle); num('reversing', +!!ac.reversing); num('rev', c.rev || 0); num('roll', c.roll); num('pitch', c.pitch); num('yaw', c.yaw);
         const t = mission?.target?.(); if (t) { num('hasTarget', 1); put('target', t.x, t.y, t.z); }

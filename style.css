@@ -275,7 +275,7 @@ body.touch-on .hud-ctl { display: none; }
 .touch.walk .t-btn.foot { display: block; }
 .touch .t-btn.repair { display: none; }
 .touch.walk.can-repair .t-btn.repair { display: block; background: rgba(200, 120, 20, .75); }
-body.onfoot .hud-tl, body.onfoot #h-adi, body.onfoot .hud-bc, body.onfoot .hud-ctl, body.onfoot #h-ladder { display: none; }
+body.onfoot .hud-tl, body.onfoot #h-adi, body.onfoot .hud-bc, body.onfoot .hud-ctl { display: none; }
 #blink { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .18s; z-index: 50; }
 #blink.on { opacity: 1; }
 .touch.car .t-throttle, .touch.car .t-rudder, .touch.car [data-act="gear"], .touch.car [data-act="flaps"] { display: none; }

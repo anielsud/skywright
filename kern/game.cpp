@@ -59,6 +59,7 @@ namespace thinning {
 #include "flash.h"
 #include "effects.h"
 #include "hud.h"
+#include "ladder.h"
 #include "screen.h"
 #include "softShadow.h"
 #include "shed.h"

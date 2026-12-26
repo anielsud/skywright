@@ -8,7 +8,7 @@ enum { TREE_ORDER = 39, CANOPY_ORDER = 33 }; // (the trees: after the ground and
 // how a layer is drawn: which kind of line (show.h), its place in the picture (src/gfx/layers.js ORDER), its layer's bits
 struct Plan { i32 layer, kind, order, bits = 1; };
 static const Plan PLANS[] = {{lays::world_sky, D_DOME, 47}, {lays::world_clouds_mesh, D_CUMULUS, 40}, {lays::world_deck, D_DECKS, 40}, {lays::world_space_sheet, D_CLOUDSEA, 40}, {lays::world_rain, D_DROPS, 40}, {lays::world_snow, D_DROPS, 40}, {lays::post_flare, D_FLARE, 63},
-  {lays::fx, D_EFFECTS, 40}, {lays::fx_flash, D_FLASH, 40}, {lays::post_screen, D_SCREEN, 63}, {lays::F_ac_softShadow, D_SHADE, 40}, {lays::F_hud, D_HUD, 40}, {lays::F_nav, D_BEAMS, 40},
+  {lays::fx, D_EFFECTS, 40}, {lays::fx_flash, D_FLASH, 40}, {lays::post_screen, D_SCREEN, 63}, {lays::F_ac_softShadow, D_SHADE, 40}, {lays::F_hud, D_HUD, 40}, {lays::F_ladder, D_LADDER, 40, 4}, {lays::F_nav, D_BEAMS, 40},
   {lays::farfield, D_FARLAND, 8, 1 | 16}, {lays::canopy, D_CANOPY, CANOPY_ORDER}, {lays::world_flora_group, D_TREES, TREE_ORDER}};
 static const Plan* planOf(int layer) { for (const Plan& p : PLANS) if (p.layer == layer) return &p; return 0; }
 // the files a layer takes: -> how many, -1: it isn't drawn at this quality
@@ -22,7 +22,7 @@ static int takes(const Stage& S, int layer, int* f) {
     case lays::fx_flash: if (t == quality::LOW) return -1; M(mat::glow_quad_low); break;
     case lays::post_screen: if (!fx) return -1; M(mat::post_screen); if (fx & quality::AO) { M(mat::post_ao); M(mat::post_ao_blur); } if (fx & quality::SHAFTS) { M(mat::post_shafts); M(mat::post_shafts2); } break;
     case lays::F_ac_softShadow: if (S.sh) return -1; M(mat::soft_shadow); break; // (High, Ultra: the real one)
-    case lays::F_hud: M(mat::hud_low); P(pic::ladder); P(pic::tape); break; case lays::F_nav: M(mat::landing_beam_low); M(mat::landing_pool_low); break;
+    case lays::F_hud: M(mat::hud_low); P(pic::ladder); P(pic::tape); break; case lays::F_ladder: M(mat::mark_low); break; case lays::F_nav: M(mat::landing_beam_low); M(mat::landing_pool_low); break;
     case lays::farfield: M(mat::farfield_low); break; case lays::canopy: M(mat::canopy_low); break;
     case lays::world_flora_group: M(mat::veg_low); M(mat::veg_low_rock); M(mat::octimp_low); M(mat::octimp_low_solid); M(mat::impcap_low); M(mat::impsup_low); if (t <= quality::MEDIUM) M(mat::tree_far); if (t == quality::MEDIUM) f[n++] = mat::veg_low; break; // (the grass at Medium: no shadow falls on it)
     default: return -1;
@@ -66,6 +66,7 @@ EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
     case lays::F_ac_softShadow: { SoftShadow* s = blank<SoftShadow>(); s->has = -1; K = s; break; }
     case lays::F_hud: { Hud* u = blank<Hud>(); u->pic[0] = S->pic(pic::ladder); u->pic[1] = S->pic(pic::tape); K = u; break; }
     case lays::F_nav: K = blank<Beams>(); break;
+    case lays::F_ladder: K = blank<Ladder>(); break;
     case lays::farfield: K = blank<FarLand>(); break;
     case lays::canopy: { canopy::Canopy* c = (canopy::Canopy*)(uptr)a[0]; c->anew_(); K = c; break; }
     case lays::world_flora_group: K = greens(S, *(const Greens*)a); break;
