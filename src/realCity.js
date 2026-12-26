@@ -10,7 +10,7 @@ import { FACADES, facadeSync, facRow, facOpts } from './facades.js';
 import { streamPool } from './pool.js';
 import { Runner, CITY, LOW, TALL, FAR, RELIEF, ASKS, CANT, BAD } from './jobsK.js';
 import { grant, spent } from './frameBudget.js';
-import { FACADE_CUT, FAR_WALLS, cityParts } from './cityBuild.js';
+import { FACADE_CUT, FAR_WALLS, cityParts } from './cityShared.js';
 import { Signs } from './signs.js';
 import { marinaPatch } from './sites.js';
 import { FAR_ON, FarCity } from './farCity.js';

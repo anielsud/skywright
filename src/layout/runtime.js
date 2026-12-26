@@ -11,10 +11,9 @@
 import * as THREE from 'three';
 import { Place } from '../place.js';
 import { decodeLayout, KIND, indexChunks, groundBytes } from './format.js';
-import { physIndex, physAt, latticeOf, EDGE_STEP } from './mesh.js';
-import { cliffFor, cliffLevel } from './cliff.js';
+import { physIndex, physAt, latticeOf, EDGE_STEP, groundGrid } from './shared.js';
+import { cliffFor, cliffLevel } from './cliffData.js';
 import { ChunksK } from './chunksK.js';
-import { groundGrid, latticeHeights } from './rules.js';
 import { latticeK } from '../fieldK.js';
 import { wanted } from '../stamps.js';
 import { shareable, isShared, canShare } from '../ground.js';
@@ -156,7 +155,7 @@ export class Layout {
     if (this.post || typeof Worker === 'undefined' && !post) return; this.post = post || new Postbox((o, r) => this.answer(o, r), () => { if (this.p) this.E.lyDead(this.p); }); this.E.lyWorkers(this.p, this.post.q, this.post.lanes.length); this.post.g = this.E.lyGen(this.p);
   }
   // the natural ground at a chunk's grid points (rules.js groundNode: today's terrain base without the roads' carving)
-  lattice(L) { const grid = groundGrid(this.w); return { grid, G: latticeK(this.w, grid, latticeOf(L, grid), latticeHeights) }; }
+  lattice(L) { const grid = groundGrid(this.w); return { grid, G: latticeK(this.w, grid, latticeOf(L, grid)) }; }
   // how it stands (kern/laying.h lyState): meshes being made, files on their way, meshes to be taken in, meshes to be made; what is drawn; how it has gone so far (goto.py --stats: ring / view how
   // many, firstRingMs the ring fine, firstViewMs all of it drawn (from begin; earlyMs: early() was that long before); in flight mainMax / long the main thread's work here (ms, how many over 50 ms),
   // backlog the most fine meshes waiting within FINE_D, coarseNear the most chunks within FINE_D not drawn fine 2 s after they came in range, chunks / dropped how many are held / were let go)
@@ -181,7 +180,7 @@ export class Layout {
       case HAND: return this.hand(a, b);
       case FETCH: this.fetch(a, b, c); return;
       case NEW: { const q = new Chunk(this, this.index.get(this.sk.key(a)), a, b); this.chunks.set(q.k, q); this.byNum[a] = q; return; }
-      case NATURAL: { const g = groundGrid(this.w), q = this.byNum[a], G = latticeK(this.w, g, latticeOf({ x0: q.x0, z0: q.z0, size: this.size }, g), latticeHeights); E.lyNatural(p, g.x0, g.z0, g.sp, g.f || 0, g.wl ?? -Infinity, this.w.waterLevel ?? NaN, landed(E, new Uint8Array(G.buffer, G.byteOffset, G.byteLength)), G.length); return; }
+      case NATURAL: { const g = groundGrid(this.w), q = this.byNum[a], G = latticeK(this.w, g, latticeOf({ x0: q.x0, z0: q.z0, size: this.size }, g)); E.lyNatural(p, g.x0, g.z0, g.sp, g.f || 0, g.wl ?? -Infinity, this.w.waterLevel ?? NaN, landed(E, new Uint8Array(G.buffer, G.byteOffset, G.byteLength)), G.length); return; }
       case PLACE: return WorldK.of(this.w).E.place;
       case YIELD: return this.yields?.() ? 1 : 0;
       case FLYING: return this.ck.inFlight() ? 1 : 0;

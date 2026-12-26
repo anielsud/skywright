@@ -5,8 +5,6 @@ import { smoothstep, lerp } from './noise.js';
 import { roadCopy, anyBridge, anyTube } from './netCols.js';
 import { carveGrid, RoadSurface, CITY_TOP } from './roadgrade.js';
 import { levelOut } from './airportGround.js';
-// the network's grading (netGrade.js: in the network bake's key, netBake.js NET_CODE; this file isn't, so its meshes can change without a re-bake)
-export { resample, gradeReal, gateRoad, gatePins } from './netGrade.js';
 
 // Flatten the coarse heightfield under towns, then cut and fill the roads / rail into it.
 export function flattenGrid(w, net) {

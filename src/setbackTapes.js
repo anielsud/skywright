@@ -1,7 +1,7 @@
 // The baked setbacks (layout/setbacks.js encodeSetbacks' bytes) opened: decodeSetbacks' answers, each tall building's made only when it is
 // asked for (New York has 37,758; a flight builds the near ones). One pass finds where every BLOCK of records starts in each column;
 // a block is decoded, whole, the first time one of its records is wanted. (That file's text is the overlay's key, so this is beside it.)
-import { setbacksHeader } from './layout/setbacks.js';
+import { setbacksHeader } from './layout/shared.js';
 
 const COLS = ['mask', 'g', 'sb', 'base', 'walls', 'box', 'bp', 'kept'], BIT = { seen: 1, g: 2, sb: 4, base: 8, dense: 16, roofAsked: 32, roof: 64, walls: 128, box: 256, bp: 512 }, BLOCK = 64; // (its COLS and BIT)
 class Tapes {

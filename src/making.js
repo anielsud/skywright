@@ -19,7 +19,7 @@ import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWate
 import { aircraftLights } from './navLights.js';
 import { STOCK_FIT } from './launchpad.js';
 import { prefetchMeshes } from './layout/runtime.js';
-import { CLIFF, loadCliff } from './layout/cliff.js';
+import { CLIFF, loadCliff } from './layout/cliffData.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
 import { prewarmMarina } from './marina.js';
 import { placesReady } from './placeModels.js';

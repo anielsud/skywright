@@ -48,10 +48,9 @@ import { Marina } from './marina.js';
 import { WaterParks } from './waterPark.js';
 import { moonAge, loadMoonTexture } from './moon.js';
 import { Layout } from './layout/runtime.js';
-import { junctionShapes } from './junctions.js';
 import { layoutWanted } from './layout/format.js';
 import { lent } from './netBake.js';
-import { openNet, roadCells, roadsNear } from './netCols.js';
+import { openNet, roadCells } from './netCols.js';
 import { Ground, shareable, nearRoadIn } from './ground.js';
 import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
 import { heightGrid, rawHeight, bakeNormals, shadowTracer } from './fieldK.js';
@@ -340,7 +339,7 @@ export class World {
     // (no shape for a junction the baked layout draws, its chunks round it all baked: today's junctions are seen there only
     // from past the layout's reach, as a far road tile's, and driven only before its chunk arrives; 1.3 s of New York's load, #371)
     const far = this.layout ? (x, z) => !this.layoutAround(x, z, 120) : null, K = B.cols.K; if (K && this.layout) K.layout(this.layBaked || this.layGrid());
-    this.net.junctions = K?.junctions(city) || junctionShapes(roadsNear(this.net, far), city, this.layout ? (J) => !this.layoutAround(J.x, J.z, 40) : null, far); // (nodes left out of the plan with a wider margin: a cluster (~30 m) the shapes keep has all of its nodes)
+    this.net.junctions = K?.junctions(city); if (!this.net.junctions) throw new Error(`${this.loc.id}: no junctions can be made of assets/real/${this.loc.id}/net.bin.gz`);
   }
   // everything left till after the start done now (World.later's jobs, today's road tiles in reach): tests that measure
   // a settled World (restart.js memory, the crash's shaders), as the game is a few seconds into a flight

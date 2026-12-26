@@ -5,10 +5,9 @@
 //   blockOf(m, d, at) -> B, the same block of what the JavaScript made (layoutWork.js layoutJs); at: [x0, z0, size]
 // job: layoutWork.js's. m: a fine chunk's, null for a coarse one (nothing feels it; all: the tests want it, and the normals). The arrays physics reads (m.pos, phys, idx, tk, the index)
 // are made in shared memory where there is some.
-import { EDGE_STEP, latticeOf } from './mesh.js';
+import { EDGE_STEP, latticeOf, SPLIT_LEN, SQ_FINE, SQ_BLOCK } from './shared.js';
 import { LAYOUT_V } from './format.js';
 import { build } from '../buildK.js';
-import { SPLIT_LEN, SQ_FINE, SQ_BLOCK } from './gpuParts.js';
 import { KMOD, blockOut, putIn } from '../kernMod.js';
 import { block, Runner, CHUNK, DONE, BAD } from '../jobsK.js';
 

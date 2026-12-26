@@ -6,7 +6,7 @@
 import { registerLayer, ORDER, BITS } from '../layers.js';
 import { Pen } from '../pen.js';
 import { FAR_ON } from '../../farCity.js';
-import { OCC } from '../../cityBuild.js';
+import { OCC } from '../../cityShared.js';
 import { castersOf, shadowCfg } from '../quality.js';
 import { WallPics, leanTier, wallTier, hourOf } from './wallPics.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data

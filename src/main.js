@@ -25,7 +25,7 @@ import { Yard } from './yard.js';
 import { HUD } from './hud.js';
 import { CameraRig } from './cameras.js';
 import { ROCK_RELIEF } from './shaders.js';
-import { CLIFF } from './layout/cliff.js';
+import { CLIFF } from './layout/cliffData.js';
 import { Look } from './look.js';
 import { VERSION, COMMIT } from './version.js';
 import { Net } from './net.js';

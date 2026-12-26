@@ -20,40 +20,13 @@ import { meshChunk, latticeOf } from './mesh.js';
 import { latticeGround } from './rules.js';
 import { unpackMesh, pointsFrom } from './meshPack.js';
 import { KIND } from './format.js';
-import { gunzipped } from '../gunzip.js';
 
-export const CLIFF = { level: 'auto' }; // (main.js: settings.cliffDetail)
-// the level a World of this tier gets: 0 off, 1 low, 2 full
-export const cliffLevel = (tier, set = CLIFF.level) => (set === 'auto' || set == null ? (tier === 'low' ? 1 : 2) : Math.max(0, Math.min(2, +set || 0)));
+import { CLIFF, cliffLevel, decodeCliff, CLIFF_PLACES, loadCliff, cliffFor } from './cliffData.js';
+export { CLIFF, cliffLevel, decodeCliff, CLIFF_PLACES, loadCliff, cliffFor };
+
 const EDGE_FADE = 40, CLEAR = 0.45; // (m; a new point's clearance from the chunk's own points, in spacings)
 // per level (1 low, 2 full) and mesh level: the finest spacing (lattice steps) and the detail it must show (m)
 const PLAN = { 1: { fine: [2, 0.8], coarse: null }, 2: { fine: [1, 0.6], coarse: [4, 1.0] } }; // (a 500 m wall chunk, fine: ~1.8k tris without, Low ~8k, Full ~20k; coarse: ~1k, Full ~2.6k)
-
-// ---- the asset
-// cliff.bin: 'SKC1', uint32 header length, JSON header { v, sub, sp, x0, z0, q, n }, int32 [ci, cj] per cell, int16
-// [sub * sub] per cell, rows as steps, in two byte planes (tools/realworld/cliffs.py)
-export function decodeCliff(bytes, size = 500) {
-  if (String.fromCharCode(...bytes.subarray(0, 4)) !== 'SKC1') throw new Error('cliff.bin: bad header');
-  const hl = new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true), hdr = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + hl)));
-  const body = bytes.slice(8 + hl), n = hdr.n, K = new Int32Array(body.buffer, 0, n * 2), sub = hdr.sub, nv = n * sub * sub, lo = new Uint8Array(body.buffer, n * 8, nv), hi = new Uint8Array(body.buffer, n * 8 + nv, nv), D = new Int16Array(nv);
-  for (let r = 0; r < nv; r += sub) { let v = 0; for (let i = r; i < r + sub; i++) { const d = (lo[i] | (hi[i] << 8)) << 16 >> 16; v = i === r ? d : v + d; D[i] = v; } } // (each row: its first value, then steps; the low bytes, then the high: cliffs.py)
-  const f = hdr.sp / hdr.sub, cl = { ...hdr, f, K, D, size, chunks: new Map() };
-  // each chunk's cells (a cell's lattice points reach into the chunks it touches)
-  for (let c = 0; c < n; c++) { const x0 = hdr.x0 + K[c * 2] * hdr.sp, z0 = hdr.z0 + K[c * 2 + 1] * hdr.sp;
-    for (let ix = Math.floor((x0 - f) / size); ix <= Math.floor((x0 + hdr.sp + f) / size); ix++) for (let iz = Math.floor((z0 - f) / size); iz <= Math.floor((z0 + hdr.sp + f) / size); iz++) { const k = ix + ',' + iz; (cl.chunks.get(k) || cl.chunks.set(k, []).get(k)).push(c); } }
-  return cl;
-}
-const CLIFFS = new Map(); // (place id -> decoded asset, or null: none)
-// the places with a cliff.bin.gz (tools/realworld/cliffs.py REGIONS; not in meta.json: that's in the network bake's key)
-export const CLIFF_PLACES = new Set(['canyon', 'lauterbrunnen']); // (#597: Lauterbrunnen's from swissALTI3D 2 m)
-export async function loadCliff(id) {
-  if (CLIFFS.has(id)) return CLIFFS.get(id); if (!CLIFF_PLACES.has(id)) { CLIFFS.set(id, null); return null; }
-  let cl = null;
-  try { const r = await fetch(`assets/real/${id}/cliff.bin.gz`); if (r.ok) { cl = decodeCliff(new Uint8Array(await gunzipped(r))); } }
-  catch (e) { console.warn('[cliff]', e?.message || e); }
-  CLIFFS.set(id, cl); return cl;
-}
-export const cliffFor = (id) => CLIFFS.get(id) ?? null;
 
 // a chunk's part of the asset for its mesh job (null: no cliff there, or nothing to do at this level): the lift (m) on
 // the lattice points over the chunk and one round it, and the plan

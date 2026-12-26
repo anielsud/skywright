@@ -16,7 +16,7 @@ import { MeshoptDecoder } from '../vendor/addons/meshopt_decoder.module.js';
 import { GeoStream } from './geostream.js';
 import { netBakeWanted } from './netBake.js';
 import { layoutWanted, indexChunks } from './layout/format.js';
-import { setbacksHeader } from './layout/setbacks.js';
+import { setbacksHeader } from './layout/shared.js';
 import { openSetbacks } from './setbackTapes.js';
 import { Field } from './fieldK.js';
 import { placeE, textAt, TABLE } from './placeK.js';

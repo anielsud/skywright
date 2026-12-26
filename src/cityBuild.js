@@ -14,19 +14,14 @@ import { onPatch } from './sites.js';
 import { reliefDesc } from './relief.js';
 import { setBack, holeInside, fitBox, footBoxes, boundBox, irregular, FOOT, MAJOR, streetWalls, PASSAGE, clip, intrusion, fillBare } from './setback.js';
 
-export const PQ = 16; // GPU position units per metre: int16 positions relative to each mesh's centre (+-2 km, 6 cm steps)
+import { PQ, LEVELS, FAR_NP, OCC, FACADE_CUT, FAR_WALLS, cityParts } from './cityShared.js';
+export { PQ, LEVELS, FAR_NP, OCC, FACADE_CUT, FAR_WALLS, cityParts };
 export const LOW_CELL = 500; // (m) a low tile's buildings: one mesh per cell (by a footprint's middle), culled each on its own
 export const DENSE = 12; // tall buildings within ~300 m (CityScenery.dense): a built-up spot
 export const SUP = 25; // (m) the cells base() looks for what stands under a part in
 export const REACH = 24, FRONT = 40, CONE = 0; // (m) a wall facing a street within REACH of its pavement (CONE: setback.js streetWalls, out in front of it at any angle) is a street front (shop fronts, doors: the city's streets are drawn narrower than the real ones, and a forecourt or plaza can stand between); else the walls facing the nearest street within FRONT
-// occlusion culling (occlude(), occlusion.js): with the camera within h m of the ground, the occluders within r m, at most
-// max of them (the biggest on screen first) and about `corners` pixel corners' worth of rays a frame; low buildings
-// occlude from lowA m2 of footprint (tall ones whatever their size)
-export const OCC = { on: true, h: 150, r: 1000, max: 64, corners: 40000, lowA: 300 };
-export const LEVELS = [150, 70, 35, 0]; // tall meshes, sorted by height: a far mesh draws only buildings >= LEVELS[k] m (realCity.js)
 export const FAR_TOL = 1.2, FAR_TOL_G = 2.4, SECT = 16;
 export const TALL_CELL = 500; // (m) a tall group's meshes, one per cell (realCity.js); its roof furniture one InstancedMesh per kind for the whole group (#474) // (the far copies' footprints simplified to FAR_TOL m, a group mesh's to FAR_TOL_G; SECT compass sectors: realCity.js FAR)
-export const FAR_NP = 24; // (farRec: numbers kept per building)
 // roof furniture per tier: tank sides, rooftop units, hatches; both faces of a tank's stand (seen through it)
 // (Low: no platform beams under a tank, no stair bulkheads on the walk-ups, which have no elevator)
 export const FURN = { low: { seg: 6, units: 0, hatch: 0, both: false, platform: false, stair: false, tanks: 0.75 }, medium: { seg: 6, units: 1, hatch: 0, both: false, platform: false, stair: true },
@@ -64,14 +59,6 @@ export const TANK = { staves: L([0xf4f0e8, 0xe6ded2, 0xd8cab8, 0xfcfaf4, 0xd0c8b
 /* New mode's wall cut (MeshW.cutWall): on, the city's writers in New mode cut composed walls (realCity.js, cityKern.js: read when a city
    is made; off: the walls as Classic's, for a before / after comparison). lean: the cut is on for the city being built (CityScenery,
    the city worker's init): its far copies' writers then write a composed code as its upper code (farRun) */
-export const FACADE_CUT = { on: globalThis.__skyFacadeCut !== false, lean: false }; /* (a page global a tool sets before the game loads: tools/gfx/fragcount.py --cut-off) */
-/* (#642 lod-far) New mode's far level of a tall group's walls (MeshW.farOn): the far cells and far sets (past FAR.d, realCity.js)
-   draw each cut wall as its quad before the cut, written with the upper code (as Classic's far copies write a composed wall),
-   4 vertices of its own after the pieces (in the building's vertex run), every other triangle shared with the near list. The
-   writer keeps a second index stream (fidx) of each building's far triangles: its main triangles but the cut walls' pieces,
-   then those walls' quads; tallRecords keeps each building's range in it (fr). on: false (a page global a tool sets before
-   the game loads) the far cells draw their near lists, as before */
-export const FAR_WALLS = { on: globalThis.__skyFarWalls !== false && globalThis.__skyLodFar !== false }; /* (__skyLodFar false: every #642 lod-far level off, src/gfx/layers/layout.js LEVELS too: the build before, for picture pairs) */
 export class MeshW {
   constructor(cx, cz, cap = 8192) { this.cx = cx; this.cz = cz; this.n = 0; this.ni = 0; this.cap = 0; this.idx = new Uint32Array(cap * 2); this.grow(cap); this.seed = 0; this.yg = 0; this.top = 0; this.late = false; this.lidx = new Uint32Array(1024); this.lni = 0; this.fw = null; }
   // Late triangles (roof furniture): their vertices go with the building's (one run, destruction.js), their indices
@@ -582,15 +569,6 @@ export function spans(p, r, inn) {
 }
 export const c565 = (c) => { const r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31; return ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31); };
 export const pick = (a, h) => a[Math.floor(h * a.length) % a.length];
-
-// an irregular building's boxes (setback.js footBoxes), each kept off the street (fitBox) unless a road runs through
-// the building (fit: false); null if footBoxes has none. quick: the boxes beside a passage, at load (footBoxes quick)
-export function cityParts(city, Q, H, q, fit, quick = false, I = null) { /* (I: the lines to fit to; null: city.roads) */
-  const FS = city.footStats, t0 = performance.now(), B = footBoxes(Q, H, q.ux, q.uz, true, null, quick), out = B && fit ? (quick ? B.map((f) => fitBox(I || city.roads, f)) : fillBare(Q, H, q.ux, q.uz, B, (f) => fitBox(I || city.roads, f))) : B;
-  if (out && B.refine) out.refine = true; // (a huge one under FOOT.retry: cut into squares after load, CityScenery.refiner)
-  FS.irr++; if (B) { FS.boxes += B.length; FS.max = Math.max(FS.max, B.length); } FS.ms += performance.now() - t0;
-  return out;
-}
 
 // A city's buildings, built (CityScenery extends it: the drawing, the streaming, the collisions' queries): the records
 // (city: city.bin's { hdr, U, S }), the quality (qn), the landmarks' (masts, hole: footprints left for a model,

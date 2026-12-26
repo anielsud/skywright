@@ -2,7 +2,7 @@
 // told where things stand, once each (look: the trees and a city's buildings are the session's, read where they lie), and what only the page can work out is
 // answered when it asks (asked). The rest is for a look from outside: tools, tests, the launch pad's choice of a place.
 import { putIn } from './kernMod.js';
-import { SEG_N } from './layout/walls.js';
+import { SEG_N } from './layout/shared.js';
 
 const F = (L) => Float64Array.from(L), NEED = 0, PARTS = 1, LOOK = 2, MARK = 1 << 28, TUBE = 1 << 29, LAID = 1 << 30; // (kern/hits.h A_*, H_*)
 export const NOTHING = 0, TREE = 1, WALL = 2, BUILDING = 3; // (H_*)

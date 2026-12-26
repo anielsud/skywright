@@ -7,7 +7,7 @@
 // rain streaks, splash dirt at the base of walls and moss/soot on roofs.
 import * as THREE from 'three';
 import { packK } from './atlasK.js';
-import { cutCells } from './tallAssemble.js'; // (a writer's vertices: any in a cut-out cell)
+import { cutCells } from './cityShared.js'; // (a writer's vertices: any in a cut-out cell)
 import { C, NCELL, NFAC, FAC_DATA, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS, onFacade } from './facades.js';
 import { setLook } from './matLook.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };

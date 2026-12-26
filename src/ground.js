@@ -10,7 +10,7 @@
 // Everything here is written once, before it's shared, and only read after. Past the core the page reads its streamed
 // terrain tiles (outside()); a worker has none there: NaN.
 import { RoadSurface } from './roadgrade.js';
-import { physAt } from './layout/mesh.js';
+import { physAt } from './layout/shared.js';
 import { GroundK, GRID, TODAY } from './groundK.js';
 
 // shared memory when there is any to share (the page cross-origin isolated, sw.js; a worker; Node), else plain

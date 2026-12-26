@@ -8,8 +8,8 @@
 //     wall: the retaining walls' { pos, nrm, uv, idx } | null;  box: water's, wall's, each of the rails'
 import { pieces } from '../gfx/layers/pieces.js';
 
-export const SPLIT_LEN = 6; // (m: a fine chunk's pavements and carriageway, lit per vertex, in edges of at most this near the camera)
-export const SQ_FINE = 125, SQ_BLOCK = 250; // (m: the squares of the ground a chunk's triangles are sent in: a fine one's, a coarse one's)
+import { SPLIT_LEN, SQ_FINE, SQ_BLOCK } from './shared.js';
+export { SPLIT_LEN, SQ_FINE, SQ_BLOCK };
 export const SEG_N = 13; // (walls.js SEG_N: numbers a wall segment)
 
 export function boxOf(P) { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let v = 0; v + 2 < P.length; v += 3) for (let q = 0; q < 3; q++) { const x = P[v + q]; if (x < b[q]) b[q] = x; if (x > b[q + 3]) b[q + 3] = x; } return b; }

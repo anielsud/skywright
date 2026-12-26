@@ -20,7 +20,7 @@ import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { REGION, roadStyle, tarmacMaterial, shoulderMaterial, sidewalkMaterial, pathMaterial } from './roadSurface.js';
 import { colsOf } from './netCols.js';
 import { PAVE } from './roadgrade.js';
-import { TARMAC_LIFT } from './junctions.js';
+import { TARMAC_LIFT } from './layout/shared.js';
 import { copyLook } from './matLook.js';
 import { skirtWidth } from './roads.js';
 

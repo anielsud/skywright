@@ -21,7 +21,7 @@ Run by the deploy (.github/workflows/deploy.yml) after everything under assets/ 
 there), never committed. The other loose files are still served (the game's fetch for a file it lacks, a local server).
 Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network) nor NOT_AHEAD.
 
-The page's own files (index.html, src/, vendor/, the core's materials) and those of NOT_AHEAD are named too, in a list of their own that only the Android app reads
+The page's own files (index.html, src/ and vendor/ but tools/bake-only.json's, the core's materials) and those of NOT_AHEAD are named too, in a list of their own that only the Android app reads
 (tools/native/app/store.h: it keeps the whole site): in no pack, nor in the total. The browser's are sw.js's work. Last in the file:
 src/predownload.js compares what is before it, so a release that changes only code has no player look through what they have.
 
@@ -37,6 +37,8 @@ ROOT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(__file_
 DIRS = ['assets', 'tex']
 SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')  # assets/gfx/: the render core's compiled materials (#642); not loaded by the game yet, so not in the launch download until the core ships
 PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).+\.(html|js|css|svg|webmanifest)$')  # (sw.js: the app has no service worker)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bake-only.json')) as f:
+    BAKE = set(json.load(f))  # the game never loads these (the bakes and tests do): suite pagefiles
 OUT = os.path.join(ROOT, 'assets', 'manifest.json')
 PACKS = os.path.join(ROOT, 'assets', 'packs')
 PACK_MB = 8
@@ -83,7 +85,7 @@ def main():
     files, alone = [], []
     for f in read(DIRS, SKIP):
         (alone if NOT_AHEAD.match(f[0]) else files).append(f)
-    page = [one(n) for n in sorted(os.listdir(ROOT)) if PAGE_TOP.match(n) and os.path.isfile(os.path.join(ROOT, n))] + [f for f in read(PAGE_DIRS) if not f[0].endswith('.md')] + alone
+    page = [one(n) for n in sorted(os.listdir(ROOT)) if PAGE_TOP.match(n) and os.path.isfile(os.path.join(ROOT, n))] + [f for f in read(PAGE_DIRS) if not f[0].endswith('.md') and f[0] not in BAKE] + alone
     groups, blocks = {}, {}
     for f in files:
         b = block_of(f[0])
