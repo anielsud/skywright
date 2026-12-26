@@ -36,10 +36,11 @@ static void box(Mesh& M, double cx, double y0, double cz, double w, double h, do
 }
 
 // ---- what a call made, for the page to copy out before the next: a mesh (8 numbers: pos, nor, uv, col, atl, idx, corners, indices), points, and runs of doubles
-static Mesh SM; static Row<float> lampP, lampC; static Row<double> nums, coll; static uptr OUT[16];
-static void begin() { vil::tables(); SM.clear(); SM.frame(0, 0, 0, 1, 0); SM.lyOff = 0; SM.seed = 0; lampP.n = lampC.n = 0; nums.n = 0; coll.n = 0; }
-static uptr* done() { const uptr o[16] = {(uptr)SM.pos, (uptr)SM.nor, (uptr)SM.uv, (uptr)SM.col, (uptr)SM.atl, (uptr)SM.idx, SM.n, SM.ni, (uptr)lampP.p, (uptr)lampC.p, (uptr)lampP.n, (uptr)nums.p, (uptr)nums.n, (uptr)coll.p, (uptr)coll.n, 0}; memcpy(OUT, o, sizeof o); return OUT; }
-static void lamp(double x, double y, double z, const double* c) { lampP.push(x); lampP.push(y); lampP.push(z); for (int k = 0; k < 3; k++) lampC.push(c[k]); }
+struct Site { Mesh SM; Row<float> lampP, lampC; Row<double> nums, coll; uptr OUT[16]; }; OF_PLACE(Site, theSite) // (the one being built)
+#define SITEB ::game::sites::theSite()
+static void begin() { vil::tables(); SITEB.SM.clear(); SITEB.SM.frame(0, 0, 0, 1, 0); SITEB.SM.lyOff = 0; SITEB.SM.seed = 0; SITEB.lampP.n = SITEB.lampC.n = 0; SITEB.nums.n = 0; SITEB.coll.n = 0; }
+static uptr* done() { const uptr o[16] = {(uptr)SITEB.SM.pos, (uptr)SITEB.SM.nor, (uptr)SITEB.SM.uv, (uptr)SITEB.SM.col, (uptr)SITEB.SM.atl, (uptr)SITEB.SM.idx, SITEB.SM.n, SITEB.SM.ni, (uptr)SITEB.lampP.p, (uptr)SITEB.lampC.p, (uptr)SITEB.lampP.n, (uptr)SITEB.nums.p, (uptr)SITEB.nums.n, (uptr)SITEB.coll.p, (uptr)SITEB.coll.n, 0}; memcpy(SITEB.OUT, o, sizeof o); return SITEB.OUT; }
+static void lamp(double x, double y, double z, const double* c) { SITEB.lampP.push(x); SITEB.lampP.push(y); SITEB.lampP.push(z); for (int k = 0; k < 3; k++) SITEB.lampC.push(c[k]); }
 
 // ---- collision triangles (collide.js CollisionMesh: 20 numbers each)
 // a stored model's, standing at (ox, oy, oz), turned about y (c, s), written over a copy of them
@@ -52,7 +53,7 @@ static void stand(double* r, int n, double ox, double oy, double oz, double c, d
 // a triangle of the page's own, flat (tri with no vertex normals)
 static void collTri(V3 a, V3 b, V3 c, int type, double depth) {
   V3 n = cross(b - a, c - a); const double l = hyp3(n.x, n.y, n.z); if (l < 1e-9) return; n = {n.x / l, n.y / l, n.z / l};
-  const double r[20] = {a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, (double)type, depth, n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z}; for (double v : r) coll.push(v);
+  const double r[20] = {a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, (double)type, depth, n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z}; for (double v : r) SITEB.coll.push(v);
 }
 
 // ---- the launch complex
@@ -121,10 +122,10 @@ EX(sbPad) uptr* sbPad(Launch* L, const double* d, const sites::Stored* shapes, c
   const double half = F.half, yaw = jatan2(x - 100, z), cs = fcos(yaw), sn = fsin(yaw); const Frame at{x, z, cs, sn}; // (the trench, local +z, points away from the airfield)
   double low = INF, high = -INF; for (double i = -half; i <= half; i += half / 4) for (double j = -half; j <= half + F.spill; j += half / 4) { const V3 q = at.at(i, j); const double h = gridAt(q.x, q.z); low = lo(low, h); high = hi(high, h); }
   const double top = high + F.raise, floor = high + 0.05;
-  const double site[9] = {x, z, yaw, cs, sn, low, high, top, floor}; for (double v : site) nums.push(v);
+  const double site[9] = {x, z, yaw, cs, sn, low, high, top, floor}; for (double v : site) SITEB.nums.push(v);
   L->x = x; L->z = z; L->cs = cs; L->sn = sn; L->yaw = yaw; L->half = half; L->top = top; L->floor = floor; L->dice.s = seed ? seed : 1; L->nSolid = 0;
-  const auto solid = [&](double lx, double lz, double r, double y0, double y1) { const double v[5] = {lx, lz, r, y0, y1}; for (double a : v) nums.push(a); if (L->nSolid < Launch::SOLIDS) L->solid[L->nSolid++] = {lx, lz, r, y0, y1}; };
-  Mesh& M = SM; const int nPiece = (int)*p++;
+  const auto solid = [&](double lx, double lz, double r, double y0, double y1) { const double v[5] = {lx, lz, r, y0, y1}; for (double a : v) SITEB.nums.push(a); if (L->nSolid < Launch::SOLIDS) L->solid[L->nSolid++] = {lx, lz, r, y0, y1}; };
+  Mesh& M = SITEB.SM; const int nPiece = (int)*p++;
   for (int k = 0; k < nPiece; k++) { // the masts, the blockhouse, the tanks, the gas bottles, the water tower: each on the ground where it stands
     const double lx = p[0], lz = p[1]; p += 2; V3 q = at.at(lx, lz); q.y = gridAt(q.x, q.z); M.frame(q.x, q.y, q.z, cs, sn); append(M, shapes[k]);
     for (int n = (int)*p++; n; n--, p += 6) { const V3 w = at.at(p[0], p[2]); lamp(w.x, q.y + p[1], w.z, p + 3); }
@@ -144,10 +145,10 @@ EX(sbPad) uptr* sbPad(Launch* L, const double* d, const sites::Stored* shapes, c
 // The slab and trench, sized for the stand (launchStand.js uprightStage's measures, d: its ring's inner and outer radius, its legs', its tower's x, z, width, top,
 // its vehicle's axis x, z, the ramp's length and width), the tower told to L. low: the lowest ground under the pad. nums out: the trench's half width, the tower (x, z, half width, top)
 EX(sbSlab) uptr* sbSlab(Launch* L, const double* d, double low) {
-  using namespace sites; begin(); Mesh& M = SM; const double rIn = d[0], rOut = d[1], legR = d[2], half = L->half, RAMP = d[9], RW = d[10];
+  using namespace sites; begin(); Mesh& M = SITEB.SM; const double rIn = d[0], rOut = d[1], legR = d[2], half = L->half, RAMP = d[9], RW = d[10];
   const double w = hi(rIn * 0.98, lo(rIn * 1.15, legR * 0.7071067811865476 - 0.4)); // (wide enough for the deflector, narrow enough that the stand's legs stand on the slab either side)
   const double tx = d[3] - d[7], tz = d[4] - d[8], th = d[5] / 2 + 0.15, tt = L->top + d[6]; L->stands = 1; L->armT = L->turn = 0; L->tower[0] = tx; L->tower[1] = tz; L->tower[2] = th; L->tower[3] = tt;
-  nums.push(w); nums.push(tx); nums.push(tz); nums.push(th); nums.push(tt);
+  SITEB.nums.push(w); SITEB.nums.push(tx); SITEB.nums.push(tz); SITEB.nums.push(th); SITEB.nums.push(tt);
   const double y0 = low - 0.6 - L->top, F = L->floor - L->top; const int conc = 0xc4c0b8, dark = 0x4a4642; M.frame(L->x, L->top, L->z, L->cs, L->sn);
   box(M, -(half + w) / 2, y0, 0, half - w, -y0, 2 * half, CELL_CONC, conc); box(M, (half + w) / 2, y0, 0, half - w, -y0, 2 * half, CELL_CONC, conc); box(M, 0, y0, -(half + w) / 2, 2 * w, -y0, half - w, CELL_CONC, conc); // three blocks around the trench
   M.plain({-w, F, half}, {w, F, half}, {w, F, -w}, {-w, F, -w}, CELL_CONC, dark); // its floor and sooty walls
@@ -202,21 +203,21 @@ EX(sbStuntPad) uptr* sbStuntPad(u32 seed, const double* d, const double* real) {
     const int a = j * nx + i, b = a + 1, c = a + nx, e = c + 1; if (at[a] < 0 || at[e] < 0) continue;
     if (at[b] >= 0) { idx[ni++] = at[a]; idx[ni++] = at[e]; idx[ni++] = at[b]; } if (at[c] >= 0) { idx[ni++] = at[a]; idx[ni++] = at[c]; idx[ni++] = at[e]; }
   }
-  const uptr o[6] = {(uptr)pos, (uptr)color, (uptr)uv, (uptr)idx, (uptr)nv, (uptr)ni}; memcpy(sites::OUT, o, sizeof o); return sites::OUT;
+  const uptr o[6] = {(uptr)pos, (uptr)color, (uptr)uv, (uptr)idx, (uptr)nv, (uptr)ni}; memcpy(SITEB.OUT, o, sizeof o); return SITEB.OUT;
 }
 // The marina at its pinned spot: its docks' and house's meshes, what drives onto them (its ramps, then the docks' own triangles), and where its boats lie.
 // d: x, z, the water's level, the angle, cos, sin, on a river, the chance's seed, then the model's numbers: the pier's z, y and length, the dock's z and y, the boat
 // ramp's foot, the house (x, z, width, depth), the slips (n; x, z, angle), the tie (whether, x, z, angle).
 // shapes: the docks', the house's, a mooring buoy's. nums out: the house's floor, moorings (n; x, z, angle), boats (n; which (0..1 of the small, -1 the big), x, water, z, angle)
 EX(sbMarina) uptr* sbMarina(const double* d, const sites::Stored* shapes) {
-  using namespace sites; begin(); Mesh& M = SM; const double x = d[0], z = d[1], wl = d[2], yaw = d[3], cs = d[4], sn = d[5]; const bool river = d[6] != 0; Rnd R{(u32)(i64)d[7]};
+  using namespace sites; begin(); Mesh& M = SITEB.SM; const double x = d[0], z = d[1], wl = d[2], yaw = d[3], cs = d[4], sn = d[5]; const bool river = d[6] != 0; Rnd R{(u32)(i64)d[7]};
   const double pierZ = d[8], pierY = d[9], pierLen = d[10], dockZ = d[11], dockY = d[12], foot = d[13], hx = d[14], hz = d[15], w = d[16], dp = d[17]; const double* p = d + 18; const Frame at{x, z, cs, sn};
   const auto ground = [&](double lx, double lz) { const V3 q = at.at(lx, lz); return gridAt(q.x, q.z); };
   const auto water = [&](double lx, double lz) { if (!river) return wl; const V3 q = at.at(lx, lz); // (a real river's surface there, counting 30 m of bank: RealData.waterAt)
     int a, b; double best = wl, bd = INF, t, e; if (MAPD.river.at(q.x, q.z, a, b)) for (; a < b; a++) { const double* s = MAPD.seg + MAPD.river.list[a] * 8; if (mapped::onPiece(s, q.x, q.z, 30, t, e) && e < bd) { bd = e; best = s[2] + (s[6] - s[2]) * t; } } return best; };
   M.frame(x, wl, z, cs, sn); append(M, shapes[0]);
   double base = INF; for (int i = -1; i <= 1; i += 2) for (int j = -1; j <= 1; j += 2) base = lo(base, ground(hx + i * w / 2, hz + j * dp / 2)); base = hi(base, water(hx, hz) + 0.4); // the boathouse: its floor over its highest corner's ground, clear of the water
-  { const V3 q = at.at(hx, hz); M.frame(q.x, base, q.z, cs, sn); append(M, shapes[1]); } nums.push(base);
+  { const V3 q = at.at(hx, hz); M.frame(q.x, base, q.z, cs, sn); append(M, shapes[1]); } SITEB.nums.push(base);
   // a sloping ramp from (z0, y0) up to (z1, y1), x0..x1 wide (drawn and drivable)
   const auto ramp = [&](double x0, double x1, double z0, double y0, double z1, double y1, int col) {
     M.frame(x, 0, z, cs, sn); M.plain({x0, y0, z0}, {x0, y1, z1}, {x1, y1, z1}, {x1, y0, z0}, CELL_CONC, col);
@@ -234,12 +235,12 @@ EX(sbMarina) uptr* sbMarina(const double* d, const sites::Stored* shapes) {
     for (int sx = -1; sx <= 1; sx += 2) { const double lx = sx * (30 + R() * 8), lz = pierLen * (0.45 + R() * 0.25); if (ground(lx, lz) >= wl - 2.5) continue; // mooring buoys
       const V3 q = at.at(lx, lz); M.frame(q.x, wl, q.z, cs, sn); append(M, shapes[2]); double* m = moor[nMoor++]; m[0] = lx; m[1] = lz - 4.5; m[2] = R() * 0.6 - 0.3; }
   }
-  nums.push(nMoor); for (int k = 0; k < nMoor; k++) for (double v : moor[k]) nums.push(v);
-  const int nSlip = (int)*p++; const double *slips = p, *tie = p + nSlip * 3; const int count = nums.n; nums.push(0); int nBoat = 0;
-  const auto boat = [&](double pick, double lx, double lz, double a) { const V3 q = at.at(lx, lz); nums.push(pick); nums.push(q.x); nums.push(water(lx, lz)); nums.push(q.z); nums.push(yaw + a); nBoat++; };
+  SITEB.nums.push(nMoor); for (int k = 0; k < nMoor; k++) for (double v : moor[k]) SITEB.nums.push(v);
+  const int nSlip = (int)*p++; const double *slips = p, *tie = p + nSlip * 3; const int count = SITEB.nums.n; SITEB.nums.push(0); int nBoat = 0;
+  const auto boat = [&](double pick, double lx, double lz, double a) { const V3 q = at.at(lx, lz); SITEB.nums.push(pick); SITEB.nums.push(q.x); SITEB.nums.push(water(lx, lz)); SITEB.nums.push(q.z); SITEB.nums.push(yaw + a); nBoat++; };
   for (const double* s = slips; s < tie; s += 3) if (R() < 0.75) { const double pick = R(); boat(pick, s[0], s[1], s[2] + (R() - 0.5) * 0.08); }
   for (int k = 0; k < nMoor; k++) boat(R(), moor[k][0], moor[k][1], moor[k][2]);
   if (tie[0]) boat(-1, tie[1], tie[2], tie[3]);
-  nums.p[count] = nBoat; return done();
+  SITEB.nums.p[count] = nBoat; return done();
 }
 }

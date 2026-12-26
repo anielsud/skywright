@@ -6,8 +6,8 @@
 #pragma once
 struct OnePlace {
   Heap* mem; Heap own; // (mem: what is made while here: its own, or HOME)
-  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures;
-  constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures() {}
+  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Site site;
+  constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures(), site() {}
 };
 static constinit OnePlace NOWHERE(&HOME); static OnePlace* thePlace = &NOWHERE;
 static inline Ground& theGround() { return thePlace->ground; }
@@ -26,6 +26,7 @@ static inline Hits& theHits() { return thePlace->hits; }
 static inline Flown& theFlown() { return thePlace->flown; }
 static inline Pen& thePen() { return thePlace->pen; }
 static inline Held& theHeld() { return thePlace->held; }
+static inline sites::Site& sites::theSite() { return thePlace->site; }
 static inline vil::Made& vil::theMade() { return thePlace->village; }
 }
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
@@ -34,5 +35,5 @@ EX(worldIn) void worldIn(OnePlace* p) { goTo(p ? p : &NOWHERE); } // (0: none)
 // a new one, nothing in it; 0: there are too many
 EX(worldNew) OnePlace* worldNew() { u32 id = 1; while (id < MOST_HEAPS && WHOSE[id]) id++; if (id == MOST_HEAPS) return 0; AtHome s; OnePlace* p = new (halloc(sizeof(OnePlace))) OnePlace(0); p->own.id = id; WHOSE[id] = &p->own; return p; }
 EX(worldEnd) void worldEnd(OnePlace* p) { if (thePlace == p) goTo(&NOWHERE); hWhole(p->own); WHOSE[p->own.id] = 0; hfree(p); }
-// how the heap of one stands (0: the session's): pieces, their bytes, blocks in use, their bytes
-EX(worldUse) double* worldUse(const OnePlace* p) { static double o[4]; hCount(p ? *p->mem : HOME, o); return o; }
+// how the heap of one stands (0: the session's): pieces, their bytes, blocks in use, their bytes; where the first piece is (each: where the next is, then from 16 bytes on its blocks, up to one of none)
+EX(worldUse) double* worldUse(const OnePlace* p) { static double o[5]; const Heap& h = p ? *p->mem : HOME; hCount(h, o); o[4] = (double)h.pieces; return o; }

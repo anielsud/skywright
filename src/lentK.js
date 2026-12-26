@@ -37,9 +37,11 @@ export function guest(name, WASM, env, beside = null) {
   const M = compiled(name, WASM); if (!KMOD.on || !M) return null; if (!host && !beside && !EARLY.includes(name)) EARLY.push(name); const h = GIVEN.get(beside)?.h || host || own(), P = [], { size, table } = needs(M), num = (v, mutable = false) => new WebAssembly.Global({ value: 'i32', mutable }, v);
   const more = (n) => { const p = h.malloc((n >>> 0) + 16) >>> 0; if (!p) return 0; P.push(p); const a = ((p + 15) & ~15) >>> 0; new Uint8Array(h.memory.buffer, a, n >>> 0).fill(0); return a; }, less = (a) => { const k = P.findIndex((p) => ((p + 15) & ~15) >>> 0 === a >>> 0); if (k < 0) throw new Error(`${name}: a piece given back that it hasn't`); h.free(P.splice(k, 1)[0]); }, T = new WebAssembly.Table({ element: 'anyfunc', initial: table }), base = more(size + STACK + 32), stack = ((base + size + 31) & ~15) >>> 0; /* (>>> 0: past 2 GB too) */
   const X = new WebAssembly.Instance(M, { env: { ...env, more, less, memory: h.memory, __indirect_function_table: T, __memory_base: num(base), __table_base: num(0), __stack_pointer: num(stack + STACK, true) } }).exports;
-  X.__wasm_apply_data_relocs?.(); const E = { ...X, memory: h.memory }; const g = { h, P, T }; GIVEN.set(E, g); left?.register(E, { h, P }, g); return E;
+  X.__wasm_apply_data_relocs?.(); const E = { ...X, memory: h.memory }; const g = { h, P, T, fixed: [base, size] }; GIVEN.set(E, g); left?.register(E, { h, P }, g); return E;
 }
 // E2: a guest E's exports under another name; with `give` they are a part of it that can be finished with by itself (a place: worldK.js), which that gives back. It mustn't hold E2
 export function share(E, E2, give = null) { const was = GIVEN.get(E); if (!give) { GIVEN.set(E2, was); return E2; } const g = { h: was.h, P: [], give }; GIVEN.set(E2, g); left?.register(E2, { h: g.h, P: g.P, give }, g); return E2; }
 // functions of other modules a guest's C++ is to call straight: where they are in its table from now on (it takes that for their address). at: an earlier lot's places, as many; no F: emptied
 export function calls(E, F, at = -1, n = F.length) { const T = GIVEN.get(E).T; if (at < 0) at = T.grow(n); for (let k = 0; k < n; k++) T.set(at + k, F ? F[k] : null); return at; }
+// where a guest's variables are, and how many bytes (tests: tools/test/places.js)
+export const fixedOf = (E) => GIVEN.get(E).fixed;
