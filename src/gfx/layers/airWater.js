@@ -18,14 +18,15 @@ export const OUTPUTS = {
 };
 
 export const BIRDS = 'traffic.birds', BOATS = 'traffic.boats', PATTERN = 'traffic.pattern', HELI = 'traffic.heli';
+// (all of them a flight's: each has its own traffic)
 const hidden = (W, T) => W.high && (W.highHideExtra || []).includes(T.group); // (from high up none of it is drawn: World.highHide)
 drawn(BIRDS, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx) => !!ctx.flight.traffic, from: (ctx) => { const T = ctx.flight.traffic, K = T?.vehicles.K; return K?.S ? { E: K.E, p: K.S } : null; }, a: (ctx) => [ctx.from.p, ctx.flight.traffic.flocks[0].seagull ? 1 : 0],
-  feed(ctx, v) { v[4] = ctx.from.p; }, on: (ctx) => ctx.on && !hidden(ctx.world, ctx.flight.traffic) }) });
+  feed(ctx, v) { v[4] = ctx.from.p; }, on: (ctx) => ctx.on && !hidden(ctx.world, ctx.flight.traffic) }), life: 'flight' });
 // all the boats one drawing, a row of the table each; none on a map without water
-drawn(BOATS, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx) => !!ctx.flight.traffic?.movers.nB, from: (ctx) => { const M = ctx.flight.traffic?.movers; return M?.p ? { E: M.E, p: M.p } : null; }, a: (ctx) => [ctx.from.p], feed(ctx, v) { v[4] = ctx.from.p; }, on: (ctx) => ctx.on && !hidden(ctx.world, ctx.flight.traffic) }) });
+drawn(BOATS, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx) => !!ctx.flight.traffic?.movers.nB, from: (ctx) => { const M = ctx.flight.traffic?.movers; return M?.p ? { E: M.E, p: M.p } : null; }, a: (ctx) => [ctx.from.p], feed(ctx, v) { v[4] = ctx.from.p; }, on: (ctx) => ctx.on && !hidden(ctx.world, ctx.flight.traffic) }), life: 'flight' });
 
 // the plane and the helicopter: a rig each (kern/rigs.h): its pieces near, or far, where the module has them; its lamps, as lit as they are there
 const rig = (id, of) => drawn(id, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx) => !!of(ctx.flight.traffic || {})?.nav, from: (ctx) => { const T = ctx.flight.traffic, M = T?.movers; return M?.p && of(T) ? { E: M.E, p: M.p } : null; }, a: (ctx) => [ctx.from.p],
-  feed(ctx, v) { const U = NAV_U; lampLight(ctx.scene); v[4] = ctx.from.p; v[5] = of(ctx.flight.traffic).nav.litAt; v[6] = U.time.value; v[7] = U.night.value; v[8] = U.vpH.value; v[9] = U.pr.value; v[10] = U.fogK.value; }, on: (ctx) => ctx.on && !hidden(ctx.world, ctx.flight.traffic) }) });
+  feed(ctx, v) { const U = NAV_U; lampLight(ctx.scene); v[4] = ctx.from.p; v[5] = of(ctx.flight.traffic).nav.litAt; v[6] = U.time.value; v[7] = U.night.value; v[8] = U.vpH.value; v[9] = U.pr.value; v[10] = U.fogK.value; }, on: (ctx) => ctx.on && !hidden(ctx.world, ctx.flight.traffic) }), life: 'flight' });
 rig(PATTERN, (T) => T.pattern);
 rig(HELI, (T) => T.heli);
