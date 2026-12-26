@@ -112,7 +112,6 @@ struct Yard {
     memcpy(v, d, sizeof d); const u32 a = B.P.n * sizeof(Part), b = (u32)(__builtin_offsetof(Look, say) + (int)L->says * sizeof(Say)); u8* o = (u8*)aalloc(a + b + 8); memcpy(o, B.P.p, a); memcpy(o + a, L, b); bytes = a + b; return o;
   }
 };
-static Yard* YARD; // (the one there is: border/hangar.h yardOf)
 EX(hgAt) double* hgAt(Yard* Y, int o) { return o ? &Y->H.out.at.x : &Y->H.in.on; }
 EX(hgSizes) int hgSizes(int o) { return (o ? sizeof(Hangar::Out) : sizeof(Hangar::In)) / 8; }
 EX(hgOpen) void hgOpen(Yard* Y, int on) { Y->H.open(on); }
@@ -124,6 +123,7 @@ EX(hgPeople) void hgPeople(Yard* Y, const double* crew, int n) { Y->people(crew,
 EX(hgLast) void hgLast(Yard* Y, double now) { Y->H.last = now; }
 EX(hgLater) void hgLater(Yard* Y, double at) { Y->H.due = at; }
 EX(hgFrom) void hgFrom(Yard* Y, const double* p) { Y->H.from(get(p), get(p + 3)); }
+EX(hgWords) const char* hgWords(Yard* Y) { return Y->words.n ? (const char*)Y->words.p : ""; } // (the design's own words, ended by a nought)
 EX(hgWhen) double hgWhen(Yard* Y) { return Y->hour; }
 // the session as it is, for what of the game is still JavaScript: where its parts are, how many, the chosen one, the symmetry, steps back and forward, its number, how many loads, whether it's been renamed since, what's being put on; the words, the name
 EX(hgState) const i32* hgState(Yard* Y) { const i32 s[12] = {(i32)(uptr)B.P.p, B.P.n, B.chosen, B.sym, B.undo.n, B.redo.n, B.ver, Y->loads, Y->names, Y->H.placing, (i32)(uptr)Y->words.p, (i32)(uptr)Y->name.p}; memcpy(Y->state, s, sizeof s); return Y->state; }

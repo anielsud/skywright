@@ -109,6 +109,11 @@ EX(ogWords) const char* ogWords(game::Sortie* S, double* o) {
   o[0] = w.hour; o[1] = k; o[2] = called(w.moon, "full") ? 14.77 : called(w.moon, "half") ? 7.38 : called(w.moon, "crescent") ? 3.5 : called(w.moon, "new") ? 0 : __builtin_nan(""); o[3] = w.stock; return w.place;
 }
 EX(moonAge) double moonAge(double ms) { constexpr double SYNODIC = 29.530588853, NEW_MOON_2000 = 947182440.0 / 86400; const double d = ms / 86400000 - NEW_MOON_2000; return d - SYNODIC * fl(d / SYNODIC); } // (days since the last new moon at a time (ms since 1970): from a known one, 2000-01-06 18:14 UTC, and the synodic month)
+// the one that flies next, or (bench) the one on the hangar's bench, as designs.cpp stockAll writes one: how many parts, then 16 numbers each. In the session's arena
+EX(ogDesign) const double* ogDesign(int bench) {
+  using namespace OG; const game::bench::Part* P = bench ? game::bench::B.P.p : DESIGN.p; const int n = bench ? game::bench::B.P.n : DESIGN.n; areset(); double *o = anew<double>(1 + n * PART_IN), *q = o; *q++ = n;
+  for (int i = 0; i < n; i++, q += PART_IN) { const game::bench::Part& p = P[i]; const double v[PART_IN] = {(double)(uptr)nth(KIT.ids, p.id), p.at.x, p.at.y, p.at.z, p.q.x, p.q.y, p.q.z, p.q.w, (double)(p.mirror != 0), (double)p.colour, (double)p.parent, p.size.x, p.size.y, p.size.z, p.power, p.burn}; memcpy(q, v, sizeof v); } return o;
+}
 EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace OG; Words w; if (!words(S->cfg, w)) { no("the flight's words are not right"); return 0; } if (!DESIGN.n) { no("nothing to fly"); return 0; } AtHome x; Flying* F = (Flying*)halloc(sizeof(Flying)); memset((void*)F, 0, sizeof *F); goTo(thePlace); if (F->begin(S, read, DESIGN.p, DESIGN.n, UPRIGHT, w)) return F; hfree(F); return 0; }
 EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, aspect); }
 EX(ogEye) const double* ogEye(Flying* F) { return &F->eye->out.at.x; } // (cameras.h Eye::Out)

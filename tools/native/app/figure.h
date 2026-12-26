@@ -16,8 +16,8 @@ struct FigHost {
 extern FigHost figHost;
 struct FigView { const double *eye, *P, *V; double fov, tall, ratio, t; int tier; bool shadows; }; // (eye: where, 3; P, V: the lens, and the world as the camera has it; tall: the picture's height in pixels; ratio: how many of them are one of the page's; t: s)
 std::string figOpen(const void* vehicles, size_t nv, const void* models, size_t nm); // the two files (vehicles.mjs), which stay where they are. Once -> what's wrong with them, or ""
-Figure* figMake(Flying* F, const double* parts, int n, const std::string& livery, const Weather* W, std::string& why); // parts: as designs_stockAll has them; livery: its paint scheme's name (none, or none known: its parts' own). The flight has it from then on
-std::string figStock(int k);                                           // stock design k's scheme
+std::string figScheme(int stock, const char* words);                    // which paint scheme a design wears: a stock one's by number, else what its own words (JSON) say
+Figure* figMake(Flying* F, const double* parts, int n, const std::string& scheme, const Weather* W, std::string& why); // parts: as designs_stockAll has them. The flight has it from then on
 void figEnd(Figure* f, Flying* F);                                     // before the flight ends
 // drawn. stage: whose materials it takes; facts: what of it can be seen, for the Stage's warming (stage.h view)
 void figFacts(const Figure* f, Stage* S, int tier, signed char* facts);

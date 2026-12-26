@@ -3,12 +3,12 @@
 #include "yardHost.h"
 #include <string>
 struct Yard;
-extern "C" { const double* game_rcOnBench(int* n); const char* game_rcLivery(); int game_hgIs(Yard*, int works, void* V, const double* crew, int n, const double* stand); void game_xareset(); }
+extern "C" { const double* game_ogDesign(int bench); const char* game_hgWords(Yard*); int game_hgIs(Yard*, int works, void* V, const double* crew, int n, const double* stand); void game_xareset(); }
 extern void (*hookStops)(const char* why);
 enum { BUILD, MOVE }; enum { QUICK = 1 }; // (kern/yard.h Ask, hangar.h)
 static struct { Yard* Y = nullptr; Figure* f = nullptr; YardSays says; } H;
 static bool build(bool quick) {
-    int n = 0; const double* p = game_rcOnBench(&n); std::string why; Figure* f = figBench(p, n, game_rcLivery(), quick, why); if (!f) { H.says.why = why; return false; }
+    const double* p = game_ogDesign(1); const int n = int(*p++); std::string why; Figure* f = figBench(p, n, figScheme(-1, game_hgWords(H.Y)), quick, why); if (!f) { H.says.why = why; return false; }
     if (H.f) { if (yardGone) yardGone(H.f); figEnd(H.f, nullptr); } H.f = f; H.says.built++; H.says.quick += quick; H.says.moved.clear(); const std::vector<double> C = figCrew(f); H.says.crew = int(C.size() / 18); game_hgIs(H.Y, 0, figBody(f), C.data(), H.says.crew, nullptr); return true;
 }
 void (*yardGone)(Figure*) = nullptr;
