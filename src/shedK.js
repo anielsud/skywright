@@ -12,10 +12,10 @@ export class GhostK {
   constructor(C) { this.C = C; this.of = new Map(); this.n = 0; }
   // the group it is, or none
   now(root) {
-    const { C, of } = this, { E, p, pen } = C; if (!root && !of.size) return; this.n++; let sent = false; const open = () => { if (!sent) { sent = true; E.penBegin(p); } };
-    root?.traverse((o) => { if (!o.isMesh || !o.geometry?.attributes.position?.count || of.has(o)) return; open(); of.set(o, { i: this.piece(o), at: 0 }); });
-    for (const [o, q] of of) { let r = o; while (r && r !== root) r = r.parent; if (r) { q.at = this.n; continue; } open(); E.shedGone(p, q.i); of.delete(o); }
-    if (sent) { pen.send(); E.atrim(); } if (!of.size) return;
+    const { C, of } = this, { E, p, pen } = C; if (!root && !of.size) return; this.n++; let sent = false; const say = (f) => { E.penBegin(p); f(); pen.send(); sent = true; }; /* (each sent by itself: what it reads lies in the arena, the next one's in the same place) */
+    root?.traverse((o) => { if (!o.isMesh || !o.geometry?.attributes.position?.count || of.has(o)) return; say(() => of.set(o, { i: this.piece(o), at: 0 })); });
+    for (const [o, q] of of) { let r = o; while (r && r !== root) r = r.parent; if (r) { q.at = this.n; continue; } say(() => E.shedGone(p, q.i)); of.delete(o); }
+    if (sent) E.atrim(); if (!of.size) return;
     const bank = E.shedRows(p) >>> 0, F = new Float32Array(E.memory.buffer); for (const [o, { i }] of of) { const a = bank / 4 + i * ROW, m = o.material, c = m.color; F[a] = shown(o) ? 1 : 0; F.set(o.matrixWorld.elements, a + 1); F[a + 17] = c.r; F[a + 18] = c.g; F[a + 19] = c.b; F[a + 20] = m.transparent ? m.opacity : 1; }
   }
   piece(o) {

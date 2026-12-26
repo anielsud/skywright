@@ -35,7 +35,7 @@ drawn(ENV, {
     const H = ctx.hangar, E = H.env, C = ctx.C, W = C.was, c = H.sphere.center, cv = H.renderer.domElement; let k = 0, moved = false; const is = (x) => { if (W[k] !== x) { W[k] = x; moved = true; } k++; };
     is(E.hour); is(E.tier); is(E.ao.version); is(E.light.version); is(E.decal.version); is(!!H.holding); if (!H.holding) { is(H.built); is(H.stand); is(H.design?.parts.length); } /* (the vehicle: its shadow on the floor, not while a part is held) */
     if (moved || !C.floor) { const F = (ctx.floor ||= {}); if (floorComposite(F, E, H) || !C.floor) { const im = F.canvas, g = ctx.gfx; C.E.penBegin(C.p); C.floor = C.E.roomPaint(C.p, im.width, im.height) >>> 0; C.pen.send(); g.flush(); g.uploadImage(C.floor, im); g.generateMipmaps(C.floor); } }
-    C.ghost.now(H.ghost); v[0] = core.renderer?.toneMappingExposure ?? 1; v[1] = E.hour; v[2] = E.t; v[3] = c.x; v[4] = c.y; v[5] = c.z; v[6] = cv.width; v[7] = cv.height; v[8] = camera.near; v[9] = camera.far; v.set(camera.matrixWorld.elements, 10); return ctx.on;
+    C.ghost.now(H.ghost); v = C.line.v; /* (the memory may have grown) */ v[0] = core.renderer?.toneMappingExposure ?? 1; v[1] = E.hour; v[2] = E.t; v[3] = c.x; v[4] = c.y; v[5] = c.z; v[6] = cv.width; v[7] = cv.height; v[8] = camera.near; v[9] = camera.far; v.set(camera.matrixWorld.elements, 10); return ctx.on;
   },
 });
 drawn(PROPS, {

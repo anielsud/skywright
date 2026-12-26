@@ -20,8 +20,8 @@ static void open(Roam& T, bool big, bool few) {
     if (p.base >= 0) stood::picture(q, 0, tex[p.base], MIPS | REPEAT); if (p.rough >= 0) stood::picture(q, 1, tex[p.rough], MIPS | REPEAT);
     float* uv = p.wide == 2 ? parts(p.uv, p.nv * 2, 65535, false) : anew<float>(p.nv * 2 + 4); if (p.wide != 2) plaitOut(FILE + p.uv, p.nv * 2, 4, 0, (u8*)uv); const float* pos = parts(p.pos, p.nv * 3, 32767, true); const bool less = few && p.few; const int ni = less ? p.few : p.ni; u16* ix = anew<u16>(ni + 1); plaitOut(FILE + (less ? p.fewIx : p.ix), ni, 2, 1, (u8*)ix);
     double b[6] = {INF, INF, INF, -INF, -INF, -INF}; for (int k = 0; k < p.nv * 3; k++) { b[k % 3] = lo(b[k % 3], pos[k]); b[k % 3 + 3] = hi(b[k % 3 + 3], pos[k]); } Box B; for (int e = 0; e < 3; e++) { B.c[e] = (float)((b[e] + b[e + 3]) / 2); B.h[e] = (float)((b[e + 3] - b[e]) / 2 + 1e-3); }
-    const int s = roam::wearOwn(T, p.glass ? SK_BLEND : SK_STD, q), item = T.many(s, T.plainMesh({p.nv, pos, parts(p.nor, p.nv * 3, 32767, true), uv, 0, ix, ni, 2, B}), 0, 0xffffffffu, p.reach); T.stands(item, p.n, (const float*)(FILE + p.at), p.glass ? 2 : 0); areset();
-  }
+    const int s = roam::wearOwn(T, p.glass ? SK_BLEND : SK_STD, q), item = T.many(s, T.plainMesh({p.nv, pos, parts(p.nor, p.nv * 3, 32767, true), uv, 0, ix, ni, 2, B}), 0, 0xffffffffu, p.reach); T.stands(item, p.n, (const float*)(FILE + p.at), p.glass ? 2 : 0);
+  } /* (nothing of it given back here: the records say where it lies, and are sent after) */
 }
 }
 }

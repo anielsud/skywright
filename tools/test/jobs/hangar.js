@@ -144,15 +144,15 @@ async function tunnel(T, name) {
     // (the tunnel's own work per drawn frame: information, not a verdict. Its smoke retraces to a time budget per frame
     // (tunnelFlow.js update), so neither ms nor lines per frame is a machine-independent count; no timing verdicts)
     if (perf.frames) T.log(`${name}: the tunnel's own work ${perf.cpuMs.toFixed(1)} ms a frame over ${perf.frames} timed frames (${perf.lines} smoke lines)`);
-    // what the tunnel holds that the hangar doesn't, each given back when it closes: its vehicle's shapes and its smoke (C++'s), its sign's
-    // picture, its layers in the core. (Not a before/after count of the core's memory: textures the game is still loading in the
+    // what the tunnel holds that the hangar doesn't, each given back when it closes: its vehicle's shapes and its smoke (C++'s), its room,
+    // its layers in the core. (Not a before/after count of the core's memory: textures the game is still loading in the
     // background can arrive between the two counts and read as a leak on a busy machine.)
-    const L = S.gfx.core.layers.live, layers = () => [...L.keys()].filter((k) => /^tunnel/.test(k)), B = t.ac.built, { sign } = t.room, { flow } = t, had = [layers().length > 1, !!B.V, !!flow.p, !!sign.image]; let signs = 0; sign.addEventListener('dispose', () => signs++);
+    const L = S.gfx.core.layers.live, layers = () => [...L.keys()].filter((k) => /^tunnel/.test(k)), B = t.ac.built, room = L.get('tunnel-set')?.ctx, { flow } = t, had = [layers().length > 1, !!B.V, !!flow.p, !!room?.C];
     t.exit();
     await T.until(() => !S.tunnel && !document.getElementById('tunnel-ui'), { what: 'the tunnel to close', timeout: 30 });
-    const mem1 = await hangarSettled(), kept = [...layers(), ...(B.V ? ['its vehicle'] : []), ...(flow.p ? ['its smoke'] : []), ...(signs ? [] : ['its sign'])];
+    const mem1 = await hangarSettled(), kept = [...layers(), ...(B.V ? ['its vehicle'] : []), ...(flow.p ? ['its smoke'] : []), ...(room?.C ? ['its room'] : [])];
     T.check("closing it frees what it used (everything the tunnel held that the hangar doesn't)", had.every(Boolean) && !kept.length,
-      `it had its layers, vehicle, smoke and sign: ${had.join()}${kept.length ? `; kept: ${kept.join(', ')}` : ''}; the core's meshes ${mem0.meshMB} -> ${mem1.meshMB} MB, textures ${mem0.texMB} -> ${mem1.texMB} MB`);
+      `it had its layers, vehicle, smoke and room: ${had.join()}${kept.length ? `; kept: ${kept.join(', ')}` : ''}; the core's meshes ${mem0.meshMB} -> ${mem1.meshMB} MB, textures ${mem0.texMB} -> ${mem1.texMB} MB`);
     return `${sw.points}-point sweep, pivot swung; meshes ${mem0.meshMB} -> ${mem1.meshMB} MB`;
   } finally {
     if (S.tunnel) S.tunnel.exit(); // (a failed check above: leave the hangar as the next step expects it)
