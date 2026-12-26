@@ -29,6 +29,7 @@ export class Shop {
   // the works' own (one a memory: its parts, paints and pictures are kept there)
   static of(F) { const E = works(); let S = SHOPS.get(E); if (!S) SHOPS.set(E, (S = new Shop(F()))); return S; }
   constructor(F) { const E = (this.E = works()); this.F = F; this.word = new Map(F.words.map((w, i) => [w, i])); const p = E.halloc(F.table.length) >>> 0; new Uint8Array(E.memory.buffer, p, F.table.length).set(F.table); if (!E.modelOpen(p)) throw new Error('not a table of parts'); E.areset(); E.liveRest(put(E, Float64Array.from(Object.values(REST))), SIGNALS.length, SIGNALS.indexOf('pitch'), SIGNALS.indexOf('roll'));
+    { const L = new TextEncoder().encode(F.words.map((w) => w + '\0').join('')), at = E.halloc(L.length) >>> 0; new Uint8Array(E.memory.buffer, at, L.length).set(L); E.shopWords(at, F.words.length); }
     const D = Object.entries(PARTS).flatMap(([id, d]) => { if (d.cat && !CATS.includes(d.cat)) throw new Error(`no kind ${d.cat}`); return DEF(id, d, this.word); }), n = Object.keys(PARTS).length, z = E.defsGiven(put(E, Float64Array.from(D)), n); if (z !== D.length / n * 8) throw new Error(`a part's definition is ${z} bytes, not ${D.length / n * 8}`);
     const G = fighterGlassLine().flat(); E.linesGiven(put(E, Float64Array.from(G)), G.length / 2); const along = (f) => put(E, Float64Array.from({ length: 602 }, (_, i) => { const z = TC.z0 + (TC.z1 - TC.z0) * ((i >> 1) / 300); return i & 1 ? f(z) : z; })); E.tandemGiven(along(TC.w), along(TC.h), 301); this.paints = new Paints(E, F.words); E.areset(); E.linearGiven(linear(E)); this.schemes = new Set(); }
   // a part's shapes there, fetched if they aren't
@@ -36,7 +37,7 @@ export class Shop {
     const E = this.E, w = this.word.get(id) ?? -1; E.areset(); const q = E.modelWants(w, detail) >>> 0, [n, at] = new Uint32Array(E.memory.buffer, q, 2); if (!n) return this.painted(w, detail, colour);
     const L = new Int32Array(E.memory.buffer, at, n * 3).slice(), P = Uint32Array.from({ length: n }, (_, k) => put(E, this.F.bytes(L[k * 3 + 1], L[k * 3 + 2]))); E.modelGiven(w, detail, put(E, L), put(E, P), n); return this.painted(w, detail, colour);
   }
-  painted(w, detail, colour) { this.E.areset(); this.E.partPaints(w, detail, colour); this.paints.take(); return w; }
+  painted(w, detail, colour) { this.E.areset(); this.E.partPaints(w, detail, colour); this.paints.made(); return w; }
   // a paint scheme (liveries.js), as kern/build/looks.h has it: whose each layer and each finish is
   scheme(id) {
     const def = LIVERIES[id]; if (!def || this.schemes.has(id)) return; this.schemes.add(id); if (!this.word.has(id)) this.word.set(id, 1e6 + this.schemes.size); const w = this.word.get(id); const E = this.E, D = [], on = (L) => { if (!L || L === 'all') { D.push(-1); return; } const P = L.flatMap((k) => (typeof k === 'number' ? [0, k] : k === 'body' ? [3, 0] : CATS.includes(k) ? [2, CATS.indexOf(k)] : [1, this.word.get(k) ?? -1])); D.push(P.length / 2, ...P); };
@@ -48,7 +49,7 @@ export class Shop {
   vehicle(livery = '') { if (livery) this.scheme(livery); return this.E.vehicleNew(this.word.get(livery) ?? -1) >>> 0; }
   part(V, id, detail, colour, { pos = [0, 0, 0], quat = [0, 0, 0, 1], scale = [1, 1, 1] } = {}, parent = -1, mirror = false) { const E = this.E, w = this.ready(id, detail, colour); E.areset(); const k = E.vehiclePart(V, w, detail, colour, put(E, Float64Array.of(...pos, ...quat, ...scale)), parent, mirror ? 1 : 0); if (k < 0) throw new Error(`no model of part ${id}`); return k; }
   // a design's parts, each where it goes, and all that joins them; quick: a slider is being dragged, full: its small pieces too
-  build(parts, { livery = '', detail = 2, quick = false, full = true, steps = STEPS.length } = {}) { const V = this.vehicle(livery), E = this.E; for (const p of parts) if (!this.F.has(p.id)) this.E.vehicleGap(V); else this.part(V, p.id, detail, p.color, p, p.parent ?? -1, p.mirror); const step = (f) => { E.areset(); E[f](V, quick ? 1 : 0, full ? 1 : 0); this.paints.take(); }; for (const f of STEPS.slice(0, steps)) step(f); return V; }
+  build(parts, { livery = '', detail = 2, quick = false, full = true, steps = STEPS.length } = {}) { const V = this.vehicle(livery), E = this.E; for (const p of parts) if (!this.F.has(p.id)) this.E.vehicleGap(V); else this.part(V, p.id, detail, p.color, p, p.parent ?? -1, p.mirror); const step = (f) => { E.areset(); E[f](V, quick ? 1 : 0, full ? 1 : 0); this.paints.made(); }; for (const f of STEPS.slice(0, steps)) step(f); return V; }
   // who sits in it, dressed for it and at its controls (crew.js), a row of kern/build/seats.h each, in their order; their seats slid to where they sit -> [{ part, seat, node, kind, ctl, role, who, grips }]
   crew(V) {
     const E = this.E, W = this.F.words, out = [], n = E.sitters(V); for (let q = 0; q < n; q++) {

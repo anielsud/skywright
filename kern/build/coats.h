@@ -5,8 +5,6 @@
 #include "build/coat.h"
 namespace build {
 using game::Kit; namespace low = ::par::vehicle_low; namespace lean = ::par::vehicle_lean; namespace mat = ::mat;
-// what a paint is beyond its numbers (Coat.trait; src/paints.js): the shader's own features, and which surface a boat's relief is
-enum : i32 { TR_SKIN = 1, TR_CANOPY = 2, TR_DECAL = 4, TR_FINISH = 8, TR_RELIEF = 16, TR_TINT = 32, TR_NAV = 64 /* a lamp that flashes */, TR_BOAT = 8 /* (from this bit: its number + 1) */ };
 static const double FAR_ERR = 0.006, FAR_PX = 0.5; static const float FAR_W[5] = {0.05f, 0.05f, 0.05f, 0.05f, 0.05f}; // (m; pixels; what a normal's and a uv's change weigh)
 static const int PER_ROW = 256, WORLD = 8, THROUGH = 40, BAKE_TRIS = 24000; static const u32 ONE_FAR = 6 << 20; // (rows to a line of the table; the draw orders; the builder's bake a frame; the bytes made before what's written is sent on)
 static const float SAME[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
