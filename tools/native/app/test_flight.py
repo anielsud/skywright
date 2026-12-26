@@ -24,7 +24,6 @@ def run(apk, g, wanted=(('islands', 0),)):
         t = time.time()
         while not f(r := run_()) and time.time() - t < s: time.sleep(.3)
         return r
-    def colours(im): q = im.resize((64, 36)); return len({tuple(c >> 4 for c in p) for p in q.get_flattened_data()})
     def seen(name): # (a busy emulator shows a frame seconds after it is drawn)
         n = state()['drawn']; wait(lambda: state()['drawn'] > n + 12, 'frames drawn', 180); time.sleep(1.5); return shot(name)
     def ground(im): a, b = (list(q.convert('L').crop((0, 720, 1920, 1200)).resize((32, 8)).get_flattened_data()) for q in (im, idle)); return sum(abs(x - y) for x, y in zip(a, b)) / len(a) # (how unlike the sky demo's empty lower half)
@@ -35,7 +34,7 @@ def run(apk, g, wanted=(('islands', 0),)):
     try:
         idle = seen('idle'); place, tier = wanted[0]; begin(place, tier, 'runway'); time.sleep(1.5); s = state(); G = s['game']; r = G['run']; print(json.dumps(s))
         ok(r['ground'] == 1 and r['dead'] == 0 and r['tier'] == tier, f"it stands on the runway over {place}, made in {r['making'] or r['made']} ms"); ok(not s['errors'] and not G['lost'] and not G['why'] and G['layers'] >= 10, f"its World is drawn: {G['layers']} layers, {s['draws']} draws, {s['triangles']} triangles, {s['error'] or G['why'] or 'no error'}")
-        im = seen('runway'); ok(colours(im) > 12 and ground(im) > 12, f'and is to be seen ({colours(im)} colours, ground {ground(im):.0f})'); v = told(); ok(v['state'] == 2 and v['tier'] == tier and [x[0] for x in heard if x[0] in ('run.loading', 'run.began', 'run.ready')] == ['run.loading', 'run.began', 'run.ready'], f'the page has it: {[x[0] for x in heard]}')
+        ok(shown('runway'), 'and is to be seen'); v = told(); ok(v['state'] == 2 and v['tier'] == tier and [x[0] for x in heard if x[0] in ('run.loading', 'run.began', 'run.ready')] == ['run.loading', 'run.began', 'run.ready'], f'the page has it: {[x[0] for x in heard]}')
         y0 = r['at'][1]; say('input.key', THROTTLE, 1); r = until(lambda r: r['speed'] >= 33, 90); ok(r['speed'] >= 33 and r['throttle'] == 1, f"held throttle: {r['speed']} m/s"); pulls = 1; tap(PULL, 1000)
         while (r := until(lambda r: r['at'][1] > y0 + 20 or r['dead'], 8))['at'][1] < y0 + 20 and not r['dead'] and pulls < 6: pulls += 1; tap(PULL, 400)
         ok(r['at'][1] > y0 + 12 and r['ground'] == 0 and not r['dead'], f"it climbs: {r['at'][1] - y0:.1f} m over the runway at {r['speed']} m/s")
