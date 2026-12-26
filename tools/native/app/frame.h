@@ -1,8 +1,10 @@
 // What the app's frame (frame.cpp) and the game in it (game.cpp) know of each other.
 #pragma once
 #include <android/asset_manager.h>
+#include <functional>
 #include <stdint.h>
 #include <string>
+#include <vector>
 struct Touch { int id, what; float x, y; double t; }; // (what: 0 down, 1 moved, 2 up, 3 taken away; in the window's pixels; t: ms, the frames' clock)
 struct Frame { double dt, t; int w, h; const Touch* touches; int nTouches; const double* in; double* out; bool draw; }; // (s; in: the page's numbers, as it last left them, out: the ones it reads, NUMBERS each)
 static const int NUMBERS = 64;
@@ -13,4 +15,5 @@ std::string gameSays();               // for the log
 // files of the site (store_app.cpp, store.h)
 extern "C" void fileAsk(uint32_t id, const char* path, double urgency); // (the game calls it: kern/placeFiles.h) the answer comes later, to placeFile. A higher urgency comes first
 void placeFile(uint32_t id, int state, const uint8_t* p, uint32_t n); // on the game's thread. state: 0 came (its bytes), 1 gone (the site has no such file), 2 failed (why, as text)
+void fileGet(const char* path, double urgency, std::function<void(int state, std::vector<uint8_t>&& bytes)> done); // the same for the app's own C++: done is called on the game's thread
 void filesDeliver();                                                // the frame's, once a frame
