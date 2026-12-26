@@ -212,7 +212,7 @@ const upd = updates({ hangar: yard, LS, settings, audio, net, MSAA, returningPla
 const { restartWanted, reloadFresh, autoCheckUpdate, maybeShowWhatsNew } = upd;
 const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
-  autoTier: () => autoTier, state: () => state, flight: () => F, compareApi: () => compareApi() });
+  autoTier: () => autoTier, state: () => state, flight: () => F });
 const { grabShot, report, togglePause, restartFlight, showEnd } = endings({ settings, analytics, audio, bbox: logbook, hud, controls, rig, flightCam, renderer, net,
   qualityTier, state: () => state, flight: () => F, startFlight, endFlight, settingsModal, helpModal });
 
@@ -701,7 +701,7 @@ function stepFlight(dtReal) {
   const { ac, world, effects, traffic } = f;
   f.dtReal = dtReal;
   // all of it that's worked out (kern/round.h): your vehicle and what it runs into, all else that moves, then the camera and what goes by it: what the g does to the eyes, the air rushing past, the weather there, your lamps, what there is to hear, whether the flight is over
-  // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests': the two halves of it, with that in between; rate: the cockpit's screens are drawn less often when frames are tight)
+  // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the measuring tools' route and the tests': the two halves of it, with that in between; rate: the cockpit's screens are drawn less often when frames are tight)
   const c = ctl.step(dtReal); for (const a of ctl.acts) onAction(a); // (the pad's presses; the keys' come with the link's frame)
   const o = { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer, sound: sounds.on() }, deck = f.cfgStart === 'pad' ? world.pad.deckY : NaN;
   const s = { foot: f.onFoot, over: f.shownEnd, rush: !f.onFoot && (rig.mode === 'chase' || rig.mode === 'cockpit'), shows: { rate: qualityTier() === 'low' || perf.level >= 2 ? 0.5 : perf.level >= 1 ? 0.75 : 1, metric: settings.units === 'metric', players: net.players } };
@@ -1052,12 +1052,7 @@ async function boot() {
   if (gfxCore.contextRestored) gfxCore.onContextRestored();
   /* (the launch record, mode.js: a session that is up and has run 60 s, or ends well, ends the row of failed ones) */
   setTimeout(() => gfxCore.alive(), 60000); addEventListener('pagehide', () => gfxCore.alive());
-  // the renderer diagnostics (#642 G1, Settings > Developer): its module loaded only while a run is on (its record in
-  // localStorage), to run the next pass, put the settings back after a run that stopped, or show the results
-  window.__sky.compare = { begin: (o) => import('./gfxCompare.js').then((x) => x.begin(compareApi(), o)), result: () => import('./gfxCompare.js').then((x) => { try { const st = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return st && x.result(st); } catch { return null; } }) };
-  try { if (localStorage.getItem('skywright.gfxCompare')) import('./gfxCompare.js').then((x) => x.resume(compareApi())).catch((e) => console.error('renderer diagnostics', e)); } catch { /* (no storage) */ }
 }
-const compareApi = () => ({ state: () => state, hint: (t) => ui.hint(t, 4000), paceMode });
 // The graphics can't run here (onDead above): said over everything, the splash and a loading screen too
 function graphicsStopped(webgl2) {
   const el = document.createElement('div'); el.id = 'gfx-stopped';

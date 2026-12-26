@@ -36,9 +36,9 @@ The diagnostics fly only Low and Medium on a tablet, with Medium's own prices.
 
 ## What each feature costs (#642, 2026-12-21; the numbers Medium and High are to be made from)
 
-Settings > Developer > **Renderer diagnostics** (`src/gfxDiag.js`; about 8 minutes) now flies every quality in turn at one picture
-size, then changes one Ultra feature at a time. Read it: `python3 tools/analytics/gfx_diag.py --device <id>`; run it here:
-`python3 tools/test/gfxdiag.py --out r.json`, then `--file r.json`.
+Measured with Settings > Developer > Renderer diagnostics, which was removed on 2026-12-26 (with its tools; the notes
+below that name it are history, and its route lives on in `tools/gfx/route.js`). It flew every quality in turn at one picture
+size, then changed one Ultra feature at a time.
 
 MacBook, M1 Pro, 1512x860, New York at noon, the city loaded; GPU timer, ms a frame. Two runs; A: 150 m up, B: street level.
 

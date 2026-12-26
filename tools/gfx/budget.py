@@ -5,8 +5,8 @@ counts on this machine (no timings ranked): what each renderer submits and sends
   python3 tools/gfx/budget.py --out DIR [--size 1920x1021] [--settle 10] [--no-route] [--no-roads]
 
 For each mode: the game at Low (resolution 1x, Smooth edges off, pacing Off), the comparison's flight (New York, noon,
-clear, from the air) held on its route (src/gfxCompare.js makeRoute / pose), Classic restricted to New's layers
-(restrictClassic), the city let finish loading (src/gfxDiag.js cityLoaded) and --settle s more. Then:
+clear, from the air) held on its route (tools/gfx/route.js makeRoute / pose), Classic restricted to New's layers
+(restrictClassic), the city let finish loading (tools/gfx/route.js cityLoaded) and --settle s more. Then:
   - at pose A (20 s along) and B (0.3 s): FRAMES frames counted (tools/gfx/budget.js): per GL framebuffer and key the
     draws and triangles the GPU was given (Classic key: owner / material; New: GL program, named by its samplers), the
     renderers' own counters (Classic renderer.info; New the core's stats: triangles (every shown drawable, before
@@ -31,7 +31,7 @@ S = 'window.__sky'
 FRAMES = 20
 
 SETUP = r"""(async () => {
-  const S = window.__sky, F = S.F, isNew = S.gfx.renderer === 'new', M = await import(new URL('src/gfxCompare.js', location.href).href);
+  const S = window.__sky, F = S.F, isNew = S.gfx.renderer === 'new', M = await import(new URL('tools/gfx/route.js', location.href).href);
   const Lm = await import(new URL('src/gfx/layers.js', location.href).href); await import(new URL('src/gfx/layers/index.js', location.href).href);
   const ids = Lm.layerDefs().filter((d) => d.views.includes('flight')).map((d) => d.id);
   const route = M.makeRoute(F.world), ac = F.ac;
@@ -60,7 +60,7 @@ SETUP = r"""(async () => {
         if (n === 'setParam') { const k = a[0] + ':' + a[1], v = JSON.stringify(Array.from(typeof a[3] === 'object' ? a[3] : [a[3]])); if (A.last.get(k) === v) e[2]++; A.last.set(k, v); } } return f.apply(this, a); }; } }
   return { renderer: S.gfx.renderer, ids, route: route.info }; })()"""
 
-TALL = r"""(async () => { const D = await import(new URL('src/gfxDiag.js', location.href).href); return { ...D.cityLoaded(window.__sky.F), t: Math.round(window.__sky.F.t) }; })()"""
+TALL = r"""(async () => { const D = await import(new URL('tools/gfx/route.js', location.href).href); return { ...D.cityLoaded(window.__sky.F), t: Math.round(window.__sky.F.t) }; })()"""
 
 # n frames counted; o.hide: New, each layer hidden in turn (its visible triangles: the drop)
 MEASURE = r"""(async (o) => {

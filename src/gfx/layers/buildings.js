@@ -17,9 +17,8 @@ export const OUTPUTS = {
 
 export const ID = 'world.towns.city';
 export const SUBS = { far: 'world.towns.city.far', furn: 'world.towns.city.furn', farcity: 'farCity' };
-/* switches of the diagnostics, read every frame. RELIEF: the buildings' relief above Low (realCity.js relPutCore: cornices, parapets, storefronts, sign
-   boards, fire escapes; src/gfxDiag.js); NEAR_FIRST: off, every drawable at priority 0, Filament's own order (tools/gfx/fragcount.py) */
-export const RELIEF = { on: true }, NEAR_FIRST = { on: true };
+/* a measuring tool's switch, read every frame. NEAR_FIRST: off, every drawable at priority 0, Filament's own order (tools/gfx/fragcount.py) */
+export const NEAR_FIRST = { on: true };
 const SPLIT = 250, UPLOAD = 6 << 20; /* (SPLIT: m from a cell's box within which its pieces are drawn on their own; UPLOAD: bytes of mesh data a frame at most) */
 const SUB_CTX = {}; /* (the sub-layers' contexts: shown or not; the main layer draws them) */
 for (const id of Object.values(SUBS)) registerLayer({ id, views: ['flight'], life: 'world', order: ORDER.world, bits: BITS.world, create(ctx) { SUB_CTX[id] = ctx; }, dispose(ctx) { if (SUB_CTX[id] === ctx) delete SUB_CTX[id]; } });
@@ -44,6 +43,6 @@ function frame(ctx, camera, drawn) {
   const S = ctx.city; if (!S?.K.live || !camera) return; const t0 = performance.now(), { K, city } = S, W = ctx.flight.world, e = camera.matrixWorld.elements; S.pics.sync();
   /* (World.highHide: from high up the towns aren't drawn, the far city sinks into the ground and then isn't drawn either (farGone)) */
   const towns = city.group?.visible !== false && W.towns?.group?.visible !== false && !W.high, far = FAR_ON.on && W.group?.visible !== false && !(W.high && W.farGone);
-  K.frame([e[12], e[13], e[14], drawn && OCC.on ? W.heightAt(e[12], e[14]) : 0, (towns && ctx.on ? 1 : 0) | (towns && shown(SUBS.far) ? 2 : 0) | (towns && shown(SUBS.furn) ? 4 : 0) | (far && shown(SUBS.farcity) ? 8 : 0), (RELIEF.on ? 1 : 0) | (NEAR_FIRST.on ? 2 : 0), SPLIT, city.far?.group?.sink || 0, UPLOAD,
+  K.frame([e[12], e[13], e[14], drawn && OCC.on ? W.heightAt(e[12], e[14]) : 0, (towns && ctx.on ? 1 : 0) | (towns && shown(SUBS.far) ? 2 : 0) | (towns && shown(SUBS.furn) ? 4 : 0) | (far && shown(SUBS.farcity) ? 8 : 0), 1 | (NEAR_FIRST.on ? 2 : 0), SPLIT, city.far?.group?.sink || 0, UPLOAD,
     OCC.on ? 1 : 0, OCC.r, OCC.max, OCC.corners, OCC.h, ...hourOf(K.emissiveK)], drawn); S.ms += performance.now() - t0;
 }

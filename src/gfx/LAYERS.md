@@ -327,7 +327,7 @@ python3 tools/gfx/readiness.py --out DIR --tier ultra          # every state a p
 ```
 
 What [`tools/test/parity_layers/`](../../tools/test/parity_layers/) says of a layer (its README) is how `readiness.py` knows which
-objects it covers. Look at the pictures; time it with Settings > Developer > diagnostics.
+objects it covers. Look at the pictures; time it (tools/gfx/budget.py).
 
 The hangar browser job (`tools/test/jobs.py hangar`) ends with a short run of its own. It boots, waits for the core,
 flies 3 s and fails on any uncaught error, console error or core error event. Run it after touching anything here.
