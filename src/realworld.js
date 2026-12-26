@@ -170,7 +170,7 @@ export class RealData {
   edgeMeans() { this.E.pdMeans(this.p); const o = this.out; return { h: o[0], c: [o[1], o[2], o[3]] }; }
   // the World this data is building (one at a time): streamed tiles that arrive rebuild its ground
   attach(w) { this.stream.reset(); this.stream.onInvalidate = (x0, z0, x1, z1) => w.invalidateArea(x0, z0, x1, z1); this.stream.radius = () => w.tiles?.far.viewDist() ?? 130000; }
-  detach() { this.stream.onInvalidate = null; }
+  detach() { this.stream.onInvalidate = null; if (this.F) this.F.of = this.F.plan = null; } // (F: the ground's field, fieldK.js: it stays with this data, which stays for the session, and would keep the World it last lay for)
   // water surface height of a real river at (x,z), or null when not on one (m: metres of bank to count as well)
   waterAt(x, z, m = 0) { if (!this.rivers.length) return null; const h = this.E.pdWater(this.p, x, z, m); return h === h ? h : null; }
   // where a seaplane starts on the river (a long straight reach, from the bake), or null

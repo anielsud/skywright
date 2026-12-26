@@ -42,7 +42,7 @@ export const only = (id) => { for (const [k, o] of [...worlds]) if (k !== id) { 
 export function afresh() {
   for (const { world: w, was } of worlds.values()) {
     w.setWeather(was.weather); w.windBase.copy(was.wind); /* (each setWeather draws a new wind) */ w.rnd = mulberry32(w.loc.seed * 7 + 1); w.setTime(was.time); w.night = was.night; w.reset(); w.t = was.t; w.gust.set(0, 0, 0); w.gustT.set(0, 0, 0); OldHits.of(w).reset(); if (w.crowd && 'on' in w.crowd && w.crowd.on !== was.crowd) w.crowd.on = was.crowd;
-    const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); WorldK.of(w).E.rdChance(0x9e3779b9);
+    const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); const K = WorldK.of(w), U = w.roadGroup?.userData; if (U?.p && U.K !== K) U.stop(); /* (a case made its module again, which the game does only as it builds a World: the roads, begun since, were still in the old, whose ground is told of nothing) */ K.E.rdChance(0x9e3779b9);
   }
   noWorld().E.rdChance(0x9e3779b9);
 }

@@ -95,7 +95,9 @@ export class RoadsK {
   fresh(who) { const { E, p } = this; if (!p) return []; const n = E.rgFresh(p, who); if (!n) return []; const V = outOf(E, Uint32Array, E.rgTold(p), n * 6); return Array.from({ length: n }, (_, k) => ({ tile: V[k * 6], at: V[k * 6 + 1], bytes: V[k * 6 + 2], poles: V[k * 6 + 3], heads: V[k * 6 + 4], n: V[k * 6 + 5] })); }
   took(who) { if (this.p) this.E.rgTook(this.p, who); }
   // (World.dispose: the jobs with the flight, their lanes given back)
-  dispose() { this.gone = true; this.jobs.dispose(); this.off?.(); if (this.f) { closed(this.who); this.E.rfEnd(this.f); this.post?.close(); this.f = 0; } if (this.p) { this.K.ends.delete(this.over); this.E.rgFree(this.p); } this.p = 0; }
+  dispose() { this.gone = true; this.jobs.dispose(); this.off?.(); this.stop(); }
+  // (all it has in the module; begun again at the next frame, unless it's gone: the tests', whose World's module was made again)
+  stop() { if (this.f) { closed(this.who); this.E.rfEnd(this.f); this.post?.close(); this.f = 0; } if (this.p) { this.K.ends.delete(this.over); this.E.rgFree(this.p); } this.p = 0; this.list = null; }
 
   // ---- for tools and tests: the tiles; any roads, structures, junction boxes and plazas as a job (its block, to be sent) and made here (its answer's)
   get tiles() {
