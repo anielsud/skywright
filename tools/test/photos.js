@@ -11,7 +11,7 @@ import { storedTexture } from '../../src/gfx/stored.js';
 import { TEXFMT } from '../../src/gfx/gfx.js';
 import { GROUND_MAPS, groundMapped } from '../../src/groundMap.js';
 import { paintInfieldImagery, LEVEL_PARTS } from '../../src/airportGround.js';
-import { PLAN } from '../../src/airportPlan.js';
+import { PLAN } from '../../src/placeK.js';
 import { LOCATIONS } from '../../src/world.js';
 export const nodeSuite = { files: ['src/photos.js', 'src/photoWorker.js', 'src/gfx/stored.js', 'src/groundMap.js', 'src/airportGround.js', 'src/squares.js', 'gfx/photo/*', 'vendor/gfx/photo.wasm', 'tools/bake/photos.py', 'tools/test/photos.js', 'assets/real/*/*.jpg', 'assets/real/*/*.ktx2', 'assets/real/nyc/groundmap.png', 'assets/real/nyc/squares.json'] };
 const at = (f) => new URL('../../' + f, import.meta.url), read = (f) => readFileSync(at(f)), IDS = Object.keys(PHOTOS), TIERS = ['low', 'medium', 'high', 'ultra'];
