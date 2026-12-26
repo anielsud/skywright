@@ -64,7 +64,7 @@ static uptr hTop = ~(uptr)0, hLast = 0; static u32 hAll = 0;
 static uptr hTop = 0, hLast = 0;
 #endif
 #ifndef LENT_MEMORY
-static bool roomTo(uptr e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > k && more < 512) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
+static bool roomTo(uptr e) { u32 have = (u32)__builtin_wasm_memory_size(0) << 16; if (e <= have) return true; u32 k = (e - have + 65535) >> 16, more = (have >> 16) / 4; if (more > 512) more = 512; if (more > k) k = more; return __builtin_wasm_memory_grow(0, k) != (unsigned long)-1 || __builtin_wasm_memory_grow(0, (e - have + 65535) >> 16) != (unsigned long)-1; }
 #endif
 #ifndef MANY_HEAPS
 static uptr hBin[32]; static u32 hHas = 0; // (hHas: which lists hold any)
