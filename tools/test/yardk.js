@@ -45,6 +45,8 @@ async function open(old, first, presets, late) {
   };
   // (main.js openLink, boot)
   if (Y) { H.open(L.way); Y.open(LS.get('flight', {}).time); over(); } H.resize(W, HT); H.setQuality('low'); hold.load(first); if (Y) { over(); while (!Y.settled) { await rest(); over(); } } P.buildPalette(); P.renderInspector(); H.activate(true, { rebuild: false });
+  // (a ray right along an edge meets it or not by its last figure: both are given it rounded alike, as in hangark.js, which compares the rays themselves)
+  const round = (v) => v.set(...v.toArray().map((x) => Math.round(x * 1e9) / 1e9)), rounded = (B) => { const m = B?.meets; if (B) B.meets = (r) => m.call(B, new THREE.Ray(round(r.origin.clone()), round(r.direction.clone()))); return B; }; let built = rounded(H.built); Object.defineProperty(H, 'built', { get: () => built, set(B) { built = rounded(B); } });
   const at = (e) => (e.x === undefined ? e : { ...e, clientX: e.x + LEFT, clientY: e.y + UPPER, pageX: e.x + LEFT, pageY: e.y + UPPER });
   return { old, H, hold, page, store, heard, tick, P, el: (s) => { const e = page.querySelector(s); if (!e) throw new Error(`${s} isn't there`); return e; }, press(s) { const e = this.el(s); if (!e.disabled) e.fire('click'); }, has: (s) => !!page.querySelector(s),
     point: (k, e) => { for (const f of [...(el.on[k] || [])]) f({ pointerId: 1, pointerType: 'mouse', button: 0, ctrlKey: false, metaKey: false, shiftKey: false, deltaMode: 0, preventDefault() {}, ...at(e) }); },
@@ -53,9 +55,10 @@ async function open(old, first, presets, late) {
 }
 let last = {};
 const same = (k, v) => (last[k] === v ? last[k] : (last[k] = v)); // (one string for all the frames that have it)
-function seen(S) {
+// rest: long enough after the last thing done for the vehicle to be built whole again: how high it stands and how much of it there is, too
+function seen(S, rest) {
   const { hold: D, H } = S, c = H.camera; return { design: same('design', JSON.stringify(D.design)), chosen: [D.sel, D.symMode, D.placing, D.canUndo, D.canRedo, D.showBalance].join(), cam: [...c.position.toArray(), ...c.quaternion.toArray()], lens: [c.near], sums: same('sums', JSON.stringify(D.stats)), ...Object.fromEntries(PANELS.map((s) => [s, same(s, S.page.querySelector(s).outerHTML)])), name: S.page.querySelector('#plane-name').value,
-    stored: same('stored', JSON.stringify([...S.store].filter(([k]) => k !== 'skywright.postures'))), stands: [...H.designGroup.position.toArray(), H.built?.parts.length ?? 0], heard: S.heard.splice(0).join('\n') };
+    stored: same('stored', JSON.stringify([...S.store].filter(([k]) => k !== 'skywright.postures'))), stands: rest ? [...H.designGroup.position.toArray(), H.built?.parts.length ?? 0] : [], heard: S.heard.splice(0).join('\n') };
 }
 
 // ---- a session: things done, each told apart by a name; between two of them, frames
@@ -87,18 +90,21 @@ function* session(S, seed) {
 }
 const LOOKS = new Set(['turn it', 'wheel', 'move across', 'framed', 'typed']);
 async function played(old, first, presets, seed, late) {
-  last = {}; const S = await open(old, structuredClone(first), presets, old ? 0 : late), out = []; const now = (what) => out.push({ what, ...seen(S) });
-  try { await S.tick(); now('opened'); for (const what of session(S, seed)) { await S.tick(); if (!late) now(what); else if (what !== 'wait') { for (let i = 0, k = LOOKS.has(what) ? 400 : 36; i < k; i++) await S.tick(); now(what); } } } finally { await S.end(); } return out;
+  last = {}; const S = await open(old, structuredClone(first), presets, old ? 0 : late), out = []; const now = (what, rest = true) => out.push({ what, ...seen(S, rest) }); let k = 0;
+  try { await S.tick(); now('opened'); for (const what of session(S, seed)) { await S.tick(); if (!late) now(what); else if (what !== 'wait') { const rest = LOOKS.has(what) || ++k % 12 === 0; for (let i = LOOKS.has(what) ? 400 : rest ? 36 : 16; i > 0; i--) await S.tick(); now(what, rest); } } } finally { await S.end(); } return out;
 }
 const near = (a, b, e) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= e * Math.max(1, Math.abs(v)));
+// the same text, letter for letter; of one that's shown standing, its numbers to the last figure or so (the way it stands was a turn of three's, and is now the hangar's own: they part in the seventeenth)
+const NUM = /[-+]?\d+\.\d+(?:e-?\d+)?/g, alike = (a, b, up) => a === b || (up && a.replace(NUM, '#') === b.replace(NUM, '#') && near((a.match(NUM) || []).map(Number), (b.match(NUM) || []).map(Number), 1e-14));
 const first = (x, y) => { let i = 0; while (i < x.length && x[i] === y[i]) i++; return `…${y.slice(Math.max(0, i - 60), i + 60)}…, not …${x.slice(Math.max(0, i - 60), i + 60)}…`; };
 export async function runCase(c, { presets }) {
   if (c.id === 'pictures') return pictures(presets); initThumbs({ picture: async () => null, renderer: null }); const design = presets.find((p) => p.name === c.key); if (!design) throw new Error(`no ${c.key}`);
-  const A = await played(true, design, presets, c.seed, c.late), B = await played(false, design, presets, c.seed, c.late), did = {}; let why = A.length === B.length ? '' : `${B.length} moments, not ${A.length}`;
+  const A = await played(true, design, presets, c.seed, c.late), B = await played(false, design, presets, c.seed, c.late), did = {}; let why = '';
   for (let i = 0; i < Math.min(A.length, B.length) && !why; i++) {
     const a = A[i], b = B[i]; did[a.what] = (did[a.what] || 0) + 1; if (a.what !== b.what) { why = `${i}: ${b.what}, not ${a.what}`; break; }
-    for (const k in a) if (typeof a[k] === 'string' ? a[k] !== b[k] : !near(a[k], b[k], c.late ? 1e-4 : 1e-7)) { why = `${i}, ${a.what}: ${k}: ${typeof a[k] === 'string' ? first(a[k], b[k]) : `${b[k]}, not ${a[k]}`}`; break; }
+    for (const k in a) if (typeof a[k] === 'string' ? !alike(a[k], b[k], design.vertical) : !near(a[k], b[k], c.late ? 1e-4 : 1e-7)) { why = `${i}, ${a.what}: ${k}: ${typeof a[k] === 'string' ? first(a[k], b[k]) : `${b[k]}, not ${a[k]}`}`; break; }
   }
+  if (!why && A.length !== B.length) why = `${Math.min(A.length, B.length)}: ${B.length} moments, not ${A.length}`;
   if (process.env.DBG && why) { const i = +why.split(/[:,]/)[0]; let o = ''; for (let j = Math.max(0, i - 12); j < i + 3; j++) for (const [t, X] of [['old', A], ['new', B]]) if (X[j]) o += [j, t, X[j].what, X[j].chosen, X[j].cam.slice(0, 3).map((v) => v.toFixed(3)).join(), JSON.stringify(X[j].heard)].join(' ') + '\n'; writeFileSync(process.env.DBG, o); }
   const all = A.map((a) => a.heard).join('\n'), n = (s) => all.split('\n').filter((t) => t.startsWith(s)).length, want = { designs: new Set(A.map((a) => a.design)).size > 60, undone: did.undo > 40 && did.undo === did.redo, placed: n('sound place') > 1, removed: n('sound remove') > 2, 'lined up': n('sound move') > 5, kept: n('plane_saved') === 3, loaded: n('plane_loaded') === 4, flown: n('flight') === 1 && n('tunnel') === 1 };
   return [{ name: `${c.id}: the same`, ok: !why, why: why || `${A.length} moments` }, { name: `${c.id}: enough was done`, ok: !!why || Object.values(want).every(Boolean), why: `${JSON.stringify(want)} ${JSON.stringify(did)}` }];

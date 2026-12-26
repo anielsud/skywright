@@ -42,7 +42,7 @@ export async function inHangar() {
   const L0 = common(fails); out.draws = s.gfx.core.stats.draws; out.env = L0['env.root']?.drawables;
   // a held Move step: the wing's meshes move (hangar.js moveParts), the batches follow; New only rewrites the part table
   const i = h.design.parts.findIndex((p) => /^w_/.test(p.id)), V = veh(), b0 = V.builds, up0 = V.stats.uploads, p0 = [...h.design.parts[i].pos];
-  h.sel = i; h.updateSelection(); h.holding = true;
+  h.sel = i; h.holding = true;
   for (let k = 1; k <= 3; k++) { h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.05 * k : x)), k === 1); await frames(1); }
   if (V.builds !== b0) fails.push(`a held Move step made the vehicle's records again (${V.builds - b0} builds)`);
   if (!(V.stats.uploads > up0)) fails.push('a held Move step sent no part table');
@@ -52,7 +52,7 @@ export async function inHangar() {
   // paint, place a part on the vehicle (a tap at the screen's centre), remove it
   const b1 = V.builds; h.sel = 0; h.paint(0x2e7d32); await settle();
   if (V.builds === b1) fails.push('a paint drew no new batches');
-  const n0 = h.design.parts.length; h.startPlacing('e_piston'); tap(h.renderer.domElement); const hit = !h.placing; if (!hit) { h.cancelPlacing(); fails.push('a tap at the middle of the screen met no vehicle'); } await settle();
+  const n0 = h.design.parts.length; h.startPlacing('e_piston'); await frames(2); tap(h.renderer.domElement); await frames(2); /* (what the page hears goes over the link with the next frame) */ const hit = !h.placing; if (!hit) { h.cancelPlacing(); fails.push('a tap at the middle of the screen met no vehicle'); } await settle();
   if (hit && h.design.parts.length <= n0) fails.push('placing a part did not add it'); /* (with its mirror copy, off the centreline) */
   if (hit) { h.deleteSel(); await settle(); }
   common(fails);

@@ -34,7 +34,7 @@ window.__hs = {
   ready() { const c = __sky.gfx.core; if (__sky.gfx.renderer !== 'new') return true; const L = c.layers?.report() || {}; return !!c.loop && Object.keys(L).length > 0 && Object.values(L).every((l) => l.ready || l.failed); },
   async settle(n = 20) { const h = __sky.hangar; for (let k = 0; k < 1200 && (h.env.loading || h.job || !h.env.props || !this.ready()); k++) { h.needsRender = true; await this.frames(1); } h.needsRender = true; await this.frames(n); },
   look(pos, target) { __sky.hangar.look(pos, target); },
-  async load(name) { const h = __sky.hangar, d = name ? __sky.presets.find((p) => p.name === name) : { name: 'My Vehicle', parts: [] }; h.load(d); h.cancelPlacing(); h.sel = -1; h.updateSelection(); await this.settle(); return h.design.parts.length; },
+  async load(name) { const h = __sky.hangar, d = name ? __sky.presets.find((p) => p.name === name) : { name: 'My Vehicle', parts: [] }; h.load(d); h.cancelPlacing(); h.sel = -1; await this.settle(); return h.design.parts.length; },
   wing() { const ps = __sky.hangar.design.parts; return ps.findIndex((p) => /^w_/.test(p.id)); },
   async tunnel(name, V, aoa, mode, pos) {
     const S = __sky; if (S.tunnel) { S.tunnel.exit(); await this.frames(5); }
@@ -99,14 +99,14 @@ async def scene(cdp, name, shot):
         await cdp.js(f'{hs}.load({json.dumps(name.capitalize())})', timeout=120)
     elif name == 'drag':
         await cdp.js(f'{hs}.load("Kestrel")', timeout=120)
-        await cdp.js(f"""(async () => {{ const h = {S}.hangar, i = {hs}.wing(); h.sel = i; h.updateSelection(); h.onChange(); h.holding = true; const p0 = [...h.design.parts[i].pos];
+        await cdp.js(f"""(async () => {{ const h = {S}.hangar, i = {hs}.wing(); h.sel = i; h.holding = true; const p0 = [...h.design.parts[i].pos];
             for (let k = 1; k <= 6; k++) {{ h.setPosVec(p0.map((x, n) => (n === 1 ? x + 0.08 * k : x)), k === 1); await {hs}.frames(1); }} await {hs}.frames(5); return 1; }})()""", timeout=60)
     elif name == 'paint':
         await cdp.js(f'{hs}.load("Kestrel")', timeout=120)
-        await cdp.js(f"""(async () => {{ const h = {S}.hangar; h.sel = 0; h.updateSelection(); h.onChange(); h.paint(0x2e7d32); await {hs}.settle(); h.sel = 0; h.updateSelection(); h.onChange(); await {hs}.frames(5); return 1; }})()""", timeout=120)
+        await cdp.js(f"""(async () => {{ const h = {S}.hangar; h.sel = 0; h.paint(0x2e7d32); await {hs}.settle(); h.sel = 0; await {hs}.frames(5); return 1; }})()""", timeout=120)
     elif name == 'place':
         await cdp.js(f'{hs}.load("Kestrel")', timeout=120)
-        await cdp.js(f"""(async () => {{ const h = {S}.hangar; h.startPlacing('e_turbofan'); const g = h.ghost; g.visible = true; g.position.set(0, 2.6, 1.5); h.needsRender = true; await {hs}.frames(8); return 1; }})()""", timeout=60)
+        await cdp.js(f"""(async () => {{ const h = {S}.hangar; h.startPlacing('e_turbofan'); await {hs}.frames(2); const cv = h.renderer.domElement, r = cv.getBoundingClientRect(); cv.dispatchEvent(new PointerEvent('pointermove', {{ bubbles: true, pointerId: 1, pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }})); await {hs}.frames(8); return 1; }})()""", timeout=60)
     elif name == 'flight':
         await cdp.js(f'{hs}.load("Kestrel")', timeout=120)
         await cdp.js(f"(() => {{ Object.assign({S}.flightCfg, {{ location: 'islands', online: false, mode: 'free', start: 'runway', time: 10 }}); {S}.startFlight(); return 1; }})()")
@@ -152,7 +152,7 @@ MEASURE = r"""
     for (let k = 0; k < 60; k++) { const a = k * 0.02, d = p0.clone().sub(t0); d.applyAxisAngle(new S.THREE.Vector3(0, 1, 0), 0.02); h.look(d.add(t0).toArray(), t0.toArray()); await hs.frames(1); }
     out.orbit = { frames: rec.length, js: med(rec.map((r) => r.js)), rd: med(rec.map((r) => r.rd)), draws: med(rec.map((r) => r.calls)), tris: med(rec.map((r) => r.tris)) };
     // a held Move step a frame (hangar.js moveParts: the part's meshes moved, the batches follow, no rebuild)
-    const i = hs.wing(); h.sel = i; h.updateSelection(); h.holding = true; const q0 = [...h.design.parts[i].pos], ed = []; rec.length = 0;
+    const i = hs.wing(); h.sel = i; h.holding = true; const q0 = [...h.design.parts[i].pos], ed = []; rec.length = 0;
     for (let k = 1; k <= 60; k++) { const t = performance.now(); h.setPosVec(q0.map((x, n) => (n === 1 ? x + 0.01 * k : x)), k === 1); ed.push(performance.now() - t); await hs.frames(1); }
     h.holding = false;
     out.drag = { frames: rec.length, edit: med(ed), js: med(rec.map((r) => r.js)), rd: med(rec.map((r) => r.rd)), total: med(ed) + med(rec.map((r) => r.js)) };
