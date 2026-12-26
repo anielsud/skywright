@@ -10,7 +10,7 @@ import { noWorld } from './worldK.js';
 //             one asks again.
 //   'steady'  smooth, and frames held to a steady 30 a second (an interval of whole vsyncs: 3 at 90 Hz, 2 at 60):
 //             even frames when the device can't keep up the free rate.
-// Which rAF starts a frame is decided in compiled code (kern/pacer.h); here are the fences, which are the context's, and the telemetry.
+// Which rAF starts a frame is decided in compiled code (kern/pacer.h), and the telemetry is counted there (kern/logbook.h); here are the fences, which are the context's.
 // A let-go rAF does nothing at all (no step, no drawing, no telemetry): the time since the last frame carries over to
 // the next one, so the game's clock and physics get every millisecond (main.js frame: `last` is only moved by a drawn
 // frame; the per-frame cap, FRAME_MAX, is as for any frame that long).
@@ -30,12 +30,10 @@ export const stepParts = (dt) => Math.max(1, Math.ceil(dt / PART_MAX - 1e-6));
 export const PACE_MODES = ['off', 'smooth', 'steady'];
 export const PACE_N = 1; // (unfinished frames allowed when starting one: kern/pacer.h Pace::N)
 const MAX_Q = 8;
-const pct = (a, p) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(p * b.length))]; };
 
 export class Pacer {
   constructor(gl) {
     this.gl = gl; this.mode = 'off'; this.q = []; this.t0 = 0;
-    this.win = null; this.fl = null; this.extra = []; // (extra: more records, a test's)
   }
   // a fence's state, never waiting (false while unsignalled; a broken one counts as done)
   signalled(s) { const gl = this.gl; try { return gl.getSyncParameter(s, gl.SYNC_STATUS) === gl.SIGNALED; } catch { return true; } }
@@ -44,7 +42,7 @@ export class Pacer {
   // each rAF in a flight: whether to start a frame now (now: the rAF timestamp, t: performance.now())
   tick(now, t, active) {
     this.poll(t); const p = this.P, r = this.E.pzTick(p, now, t, PACE_MODES.indexOf(this.mode), active ? 1 : 0, this.q.length);
-    if (r) this.count(r === 1 ? 'skipQ' : 'skipH'); return !r;
+    if (r) this.count(r === 1); return !r;
   }
   // the fences done since the last look: their latency recorded, deleted
   poll(t) {
@@ -57,7 +55,7 @@ export class Pacer {
   // a frame starts (drawn): how many earlier ones are still on the GPU
   begin(now, t, raw) {
     const n = this.q.length, p = this.P; this.E.pzBegin(p, now); this.t0 = t; this.armed = true;
-    for (const W of [this.win, this.fl, ...this.extra]) if (W) { W.fif[Math.min(3, n)]++; if (raw != null && raw < 1000) { W.real += raw; W.game += Math.min(raw, FRAME_MAX * 1000); } }
+    this.E.pzFrame(p, n, raw ?? NaN, FRAME_MAX * 1000);
   }
   // straight after the frame's drawing: its fence (only a frame begin() opened: a flight's, not paused)
   submit() {
@@ -70,18 +68,15 @@ export class Pacer {
   undrawn() { const p = this.P; this.E.pzUndrawn(p); }
   // a flight ended or the context went: nothing outstanding
   reset() { for (const f of this.q) { try { this.gl.deleteSync(f.s); } catch { /* lost */ } } this.q.length = 0; this.armed = false; const p = this.P; this.E.pzReset(p); }
-  count(k) { for (const W of [this.win, this.fl, ...this.extra]) if (W) W[k]++; }
-  lat(ms) { for (const W of [this.win, this.fl, ...this.extra]) if (W && W.lat.length < 4000) W.lat.push(ms); }
-  static rec(mode) { return { mode, fif: [0, 0, 0, 0], lat: [], skipQ: 0, skipH: 0, real: 0, game: 0 }; }
-  // flight_perf's window / flight_end's whole flight: open, and its fields
-  start() { this.win = Pacer.rec(this.mode); }
-  finish() { const W = this.win; this.win = null; return W ? Pacer.fields(W, this.mode, '') : {}; }
-  flightBegin() { this.fl = Pacer.rec(this.mode); }
-  flightTake() { const W = this.fl; this.fl = null; return W ? Pacer.fields(W, this.mode, 'flight_') : {}; }
-  static fields(W, mode, p) {
-    const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
-    return { [p + 'pace']: W.mode === mode ? mode : 'mixed', [p + 'fif_0']: W.fif[0], [p + 'fif_1']: W.fif[1], [p + 'fif_2']: W.fif[2], [p + 'fif_3p']: W.fif[3],
-      [p + 'ip_p50']: r1(pct(W.lat, 0.5)), [p + 'ip_p95']: r1(pct(W.lat, 0.95)), [p + 'ip_n']: W.lat.length,
-      [p + 'pace_skip_q']: W.skipQ, [p + 'pace_skip_h']: W.skipH, [p + 'gt_pct']: W.real > 0 ? r1((100 * W.game) / W.real) : null };
+  count(queue) { this.E.pzSkip(this.p, queue); }
+  lat(ms) { const p = this.P; this.E.pzLat(p, ms); }
+  // flight_perf's window / flight_end's whole flight: open, and its fields (kern/logbook.h PaceTally counts them)
+  start() { const p = this.P; this.E.pzOpen(p, 0, PACE_MODES.indexOf(this.mode)); }
+  finish() { return this.take(0); }
+  flightBegin() { const p = this.P; this.E.pzOpen(p, 1, PACE_MODES.indexOf(this.mode)); }
+  flightTake() { return this.take(1); }
+  take(which) {
+    const p = this.P, at = this.E.pzTake(p, which, PACE_MODES.indexOf(this.mode)) >>> 0; if (!at) return {};
+    const b = new Uint8Array(this.E.memory.buffer, at); return JSON.parse(String.fromCharCode(...b.subarray(0, b.indexOf(0))));
   }
 }
