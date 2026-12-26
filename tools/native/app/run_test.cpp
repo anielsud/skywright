@@ -83,8 +83,8 @@ extern "C" { void game_wmNear(OnePlace*, const double* cam); void game_squareAsk
 static void streets(Game& G) {
     const double cam[5] = { -6582, 60, 6643, 0, 0 }; double o[7] = {}; o[1] = -1; int roads = 0, walks = 0, n = 0;
     for (int k = 0; k < 4000; k++) { game_wmNear(G.r->home, cam); G.next1(); game_worldIn(G.r->home); const double p[3] = { cam[0], __builtin_nan(""), cam[2] }; game_squareAsk(p, 1, o); game_worldIn(nullptr); if (o[1] >= 0) break; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
-    game_worldIn(G.r->home); for (double x = -60; x <= 60; x += 4) for (double z = -60; z <= 60; z += 4) { const double p[3] = { cam[0] + x, __builtin_nan(""), cam[2] + z }; o[1] = -1; game_squareAsk(p, 1, o); n += o[1] >= 0; roads += o[1] == 1 || o[1] == 12 || o[1] == 13; walks += o[1] == 2 || o[1] == 3; } game_worldIn(nullptr);
-    ok(n == 31 * 31 && roads > 100 && walks > 50, "New York: Midtown's squares are in, all of 120 m of it land (" + std::to_string(n) + "), " + std::to_string(roads) + " of its spots road, " + std::to_string(walks) + " pavement");
+    const double y = o[0]; game_worldIn(G.r->home); for (double x = -60; x <= 60; x += 4) for (double z = -60; z <= 60; z += 4) { const double p[3] = { cam[0] + x, __builtin_nan(""), cam[2] + z }; o[1] = -1; game_squareAsk(p, 1, o); n += o[1] >= 0; roads += o[1] == 1 || o[1] == 12 || o[1] == 13; walks += o[1] == 2 || o[1] == 3; } game_worldIn(nullptr);
+    ok(n == 31 * 31 && roads > 100 && walks > 50, "New York: Midtown's squares are in, all of 120 m of it land (" + std::to_string(n) + ", " + std::to_string(y) + " m up), " + std::to_string(roads) + " of its spots road, " + std::to_string(walks) + " pavement");
 }
 extern "C" { int game_hiAt(double x, double y, double z, int trees); int game_hiWalls(double x, double z, double r, int f); }
 // and its buildings, by the World's own jobs on its own threads: what a point 12 m up over 400 m of Midtown is in, walls by the pavements, a building of several boxes

@@ -128,12 +128,18 @@ EX(cvOf) const double* cvOf(int layer) {
     case lays::world_towns_city: return one(M.sky_ ? M.sky_->c : 0); case lays::world_towns_signs: return one(M.sky_ ? M.sky_->sg : 0); case lays::world_towns_rails: { Railways* R = railways(M); return one(R ? R->T : 0); }
     case lays::world_towns_bridges: return cs::bridges(M); case lays::world_towns_bridgeLights: return cs::lights(M); case lays::world_towns_landmarks: return cs::landmarks(M); default: return 0; }
 }
+// what has been knocked down (scene.h Soil wreck), 0: nothing can be here
+EX(cvWreck) const game::Wreck* cvWreck() { return game::theMaking().wreck; }
 // whether its new streets have signs with words on (fact::signs)
 EX(cvSigns) int cvSigns() { return game::cityshown::lettered(game::theMaking()); }
 // how far off, squared, a city's awnings are painted on its walls (scene.h Soil awnings): past those that stand out from them (cityTables.h)
 EX(cvAwnings) double cvAwnings() { const Making& M = game::theMaking(); if (!M.sky_) return 0; const double s = game::citystream::csTier(M.tier, 1); return s ? (s + 60) * (s + 60) : 0; }
 // the layout's chunks as the water looks at them, of a World without a layout (waters.h Sea frame): 0: nothing of it is new ground
 EX(cvWets) const game::Chunks* cvWets() { return game::theMaking().wets; }
+// how it stands (tools, tests): the city's meshes that are in the renderer, the bytes of them, what is on its way still (tall groups, low tiles, relief ..., and squares), the railways' squares laid
+EX(cvSay) const double* cvSay() {
+  using namespace game; static double o[4]; Making& M = theMaking(); o[0] = o[1] = o[2] = o[3] = 0; if (M.sky_) { const City& c = *M.sky_->c; o[0] = c.stat[City::ST_MESHES]; for (const auto& l : c.mem) o[1] += l[3] + l[4]; o[2] = !citystream::csReady(M.sky_->S); } if (M.streets_) { crew::There h(&NOWHERE); o[2] += !sqReady(M.streets_); } if (M.rails_) o[3] = M.rails_->T->Q.n; return o;
+}
 // a frame of the railways being laid. q: the workers' queue, 0 none; here: not by them. 1: there is more to come
 EX(rwFrame) int rwFrame(game::queue::JobQueue* q, int here) { Making& M = game::theMaking(); game::Railways* R = game::railways(M); return R && R->frame(*M.data, q ? q : game::crew::theirs(), here != 0); }
 // what draws them, whoever asks lets it go (src/lastingK.js); how many squares' meshes there are

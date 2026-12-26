@@ -30,6 +30,7 @@ enum { AT_START = 1, WITH_ALL = 4, MORE = 1, WAITS = -1, FAILED = -2, WX = 49 };
 struct World { std::unique_ptr<Place> files; OnePlace* home = nullptr; std::string key; double t0 = 0; };
 struct Run {
     void* B = nullptr; Sortie* S = nullptr; Mixer* M = nullptr; RoState* read = nullptr; std::map<std::string, int> at; Ran out; Flying* F = nullptr; Figure* fig = nullptr; std::unique_ptr<World> W; bool building = false, stood = false, open = false, kept = false; double share = 0, words[4] = {}; std::string place, key, wanted; uint32_t load = 0, frames = 0, steps = 0, flights = 0; double ms = 0, asked = 0, mark[5] = {}; /* (asked: when the place was; mark: ms from then, records.h ready) */ std::string why, last;
+    const double* held = nullptr; // (runEye)
     double& n(const char* k) { return ((double*)S)[at.at(k)]; }
     void tell(int what, double a = 0, double b = 0, double c = 0, const char* s = nullptr) { game_rnTell(S, what, a, b, c, s); }
     uint32_t gDice = 0;
@@ -71,7 +72,7 @@ struct Run {
     void frame(double now, double aspect, int busy) {
         frames++; drain(); const int o = game_rnTick(S, now, p_clock()); if (o & SKIP) return; drain(); if (building) more(); drain(); const double dt = n("dt"); bool heard = false;
         if (F) {
-            { const double *e = out.eye, *h = out.head; const double c[5] = {e ? e[0] : h[at_("xx")], e ? e[1] : h[at_("xy")], e ? e[2] : h[at_("xz")], 0, 0}; game_wmNear(W->home, c); } // (what is wanted round it: kern/placeWhole.h)
+            { const double *e = held ? held : out.eye, *h = out.head; const double c[5] = {e ? e[0] : h[at_("xx")], e ? e[1] : h[at_("xy")], e ? e[2] : h[at_("xz")], e ? -2 * (e[3] * e[5] + e[6] * e[4]) : 0, e ? 2 * (e[3] * e[3] + e[4] * e[4]) - 1 : 0}; game_wmNear(W->home, c); } // (what is wanted round it: kern/placeWhole.h)
             game_worldIn(W->home); if (o & FLIES) { heard = game_ogStep(F, dt, aspect) != 0; steps += heard; } out.flying = true; out.t += heard ? dt : 0;
             if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { n("warmT") = p_clock(); mark_(3); } else { if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), busy ? 9 : 0, 1, 1, 0, busy != 0)) { mark_(4); game_rcReady(F, mark, n("warmN"), how == 1); } } }
             game_worldIn(nullptr);
@@ -96,6 +97,7 @@ const double* runPicture(const double* P, double reach) { if (!R.F) return nullp
 Figure* runFigure() { return R.fig; }
 Yard* runYard() { return game_hgOf(R.B); }
 Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
+void runEye(const double* eye) { R.held = eye; }
 void runClear() { R.why.clear(); }
 void runDice(uint32_t seed) { R.gDice = seed; }
 std::string runMore() {

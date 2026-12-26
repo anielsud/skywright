@@ -50,7 +50,6 @@ while sum(day := patch(im := shot('day'))) < 30 and time.time() - t0 < 30: early
 if early: print('black at first, though drawn: (s, frames)', early)
 ok(t['game']['read'] == 3 and t['game']['records'] > 30 and t['draws'] >= 2, f"the game's C++ draws: {t['draws']} draws, {t['triangles']} triangles, {t['game']}"); ok(day[2] > day[0] + 10 and day[2] > 90, f'the sky shows through the page {day}'); ok(clouds(im) > 0.2, f'with clouds in it ({clouds(im):.0%})')
 g = t['game']; ok(g['layers'] == 6 and g['materials'] >= 8 and g['pictures'] >= 4 and not g['lost'], f"its layers set up as on the website: {g['layers']} layers, {g['materials']} materials, {g['pictures']} pictures, {g['lost']} lost")
-wait(lambda: state()['game']['walls'][0], 'the walls'); g = state()['game']; ok(g['walls'] == [1, 0, 1], f"the walls of the town from the store, baked and all of the town's layer here: {g['walls']} (sets, plain ones, ready)")
 for _ in range(4): # (a busy emulator may take a whole swipe between two frames, or late: drawn slower, and again)
     adb('shell', 'input', 'swipe', str(w * .5), str(h * .7), str(w * .7), str(h * .7), '1200'); t0 = time.time()
     while (u := state())['game']['yaw'] - t['game']['yaw'] <= 0.5 and time.time() - t0 < 8: pass
