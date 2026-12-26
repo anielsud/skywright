@@ -8,10 +8,8 @@ import * as THREE from 'three';
 import { noWorld, WorldK } from './worldK.js';
 import { seat } from './flightK.js';
 
-export const BOAT_STARTS = ['marina', 'waterpark', 'water', 'runway']; // boats' start choices (flightCfg.boatStart): afloat at the marina (the default), at the water park's start arch (where there is one: waterPark.js), out on open water, or sat on the runway
-export const LAND_STARTS = ['park', 'road', 'evel']; // cars' and bikes' start choices besides the runway (flightCfg.landStart; World.landStart)
-// An amphibian (a car or bike with a boat hull) can also start afloat: at the marina or out on the water.
-export const AFLOAT_STARTS = ['marina', 'water'];
+import { BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS } from './page/words.js';
+export { BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS };
 const IDS = ['runway', 'air', 'water', 'approach', 'pad', 'park', 'road', 'evel', 'marina', 'waterpark']; // (kern/starts.h: RUNWAY ...; after them, a site's own kind)
 const SPAWNS = [null, 'waterpark', 'afloat', 'stand', 'park', 'runway', 'pad', 'water'];
 const num = (s) => IDS.indexOf(s);
