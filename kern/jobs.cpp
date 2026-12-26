@@ -15,7 +15,7 @@
 struct JobBuf { i32 bytes, shared, from, n; }; // (its pieces: from which, how many. shared: every thread will read it: into shared memory where there is some)
 struct JobOut { i32 bufs, pieces; const JobBuf* buf; const Piece1* piece; const char* why; }; // (a piece: roads.h: where, how many bytes, where in the buffer)
 struct JobExt { uptr at, n; };
-static JobOut jOut; static Vec<JobBuf> oB; static Vec<Piece1> oP; static char oWhy[200]; static const u8* jIn; static i32 jN, jM, cityUsed; static JobExt* jX; static bool jKeep, xKeep[64], woodsOn, cityOn, cityLean; static float* oF; static i32 oFn, oFc;
+static JobOut jOut; static Vec<JobBuf> oB; static Vec<Piece1> oP; static char oWhy[200]; static const u8* jIn; static i32 jN, jM, cityUsed; static JobExt* jX; static bool jKeep, *xKeep, woodsOn, cityOn, cityLean; static float* oF; static i32 oFn, oFc;
 struct FarPack { i32 gid, w; double base; uptr p[6]; }; static game::Row<FarPack> farPacks;
 
 static void buf(bool shared = false) { oB.push({0, shared, oP.n, 0}); }
@@ -183,15 +183,15 @@ static int reliefJob() {
 
 // ---- the door
 EX(jobRun) int jobRun(int kind, const u8* in_, u32 n, JobExt* x, int m) {
-  areset(); oB = {}; oP = {}; oWhy[0] = 0; jIn = in_; jN = (i32)n; jX = x; jM = m; jKeep = false; cityUsed = 0; memset(xKeep, 0, sizeof xKeep); gI = 1e300; gLast = 0; for (int q = 0; q < JG.chunks.n; q++) if (Chunk* c = JG.chunks.p[q].c) c->lk = -1; // (a job's answer doesn't hang on the one before: the triangle found last is forgotten)
-  int r; if (n > 0x7fffffff || m < 0 || m > 64 || (uptr)in_ & 7) r = bad("not a job"); else switch (kind) {
+  areset(); oB = {}; oP = {}; oWhy[0] = 0; jIn = in_; jN = (i32)n; jX = x; jM = m; jKeep = false; cityUsed = 0; xKeep = m > 0 ? (bool*)halloc((u32)m) : 0; if (xKeep) memset(xKeep, 0, (u32)m); gI = 1e300; gLast = 0; for (int q = 0; q < JG.chunks.n; q++) if (Chunk* c = JG.chunks.p[q].c) c->lk = -1; // (a job's answer doesn't hang on the one before: the triangle found last is forgotten)
+  int r; if (n > 0x7fffffff || m < 0 || (uptr)in_ & 7) r = bad("not a job"); else switch (kind) {
     case JOB_GROUND: r = groundJob(); break; case JOB_CHUNK: r = chunkJob(); break; case JOB_SQUARE: r = squareJob(); break; case JOB_NET: case JOB_TILE: case JOB_RAIL: r = roadsJob(kind); break; case JOB_WOODS: r = woodsJob(); break; case JOB_CELLS: r = cellsJob(false); break; case JOB_TUFTS: r = cellsJob(true); break;
     case JOB_CITY: r = cityJob_(); break; case JOB_LOW: r = buildJob(false); break; case JOB_TALL: r = buildJob(true); break; case JOB_FAR: r = farJob_(); break; case JOB_RELIEF: r = reliefJob(); break; default: r = bad("no such kind of job"); }
   if (r == JOB_CANT || r == JOB_BAD) { oB = {}; oP = {}; } return r;
 }
 EX(jobAnswer) const JobOut* jobAnswer() { jOut = {oB.n, oP.n, oB.p, oP.p, oWhy}; return &jOut; }
 EX(jobOver) void jobOver() {
-  if (cityUsed) nyc::cityDone(cityUsed - 1); cityUsed = 0; if (!LENT) { if (!jKeep) hfree((void*)jIn); for (int k = 0; k < jM; k++) if (!xKeep[k]) hfree((void*)jX[k].at); hfree(jX); } jIn = 0; jX = 0; jM = 0; hfree(oF); oF = 0; oFn = oFc = 0; oB = {}; oP = {}; jOut = {}; atrim();
+  if (cityUsed) nyc::cityDone(cityUsed - 1); cityUsed = 0; if (!LENT) { if (!jKeep) hfree((void*)jIn); for (int k = 0; k < jM; k++) if (!xKeep[k]) hfree((void*)jX[k].at); hfree(jX); } hfree(xKeep); xKeep = 0; jIn = 0; jX = 0; jM = 0; hfree(oF); oF = 0; oFn = oFc = 0; oB = {}; oP = {}; jOut = {}; atrim();
 }
 EX(jobPacks) int jobPacks() { return farPacks.n; } // (tests: far groups held)
 EX(jobChunksIn) int jobChunksIn() { return JG.in; } // (and the layout's chunks this module has copies of)

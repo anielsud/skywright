@@ -12,6 +12,7 @@ import * as was_ from './ref/frameBudget.js';
 import { Claims } from './ref/claims.js';
 import { Ground, shareable } from '../../src/ground.js';
 import * as J from '../../src/jobsK.js';
+import { farJob } from '../../src/cityKern.js';
 
 const A = 'assets/real/', REPO = new URL('../../', import.meta.url).pathname;
 export const nodeSuite = { files: ['kern/queue.h', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/game.cpp', 'vendor/kern/game.js', 'vendor/kern/build.js', 'src/pool.js', 'src/jobsK.js', 'src/frameBudget.js', 'tools/test/ref/claims.js', 'tools/test/ref/frameBudget.js', 'tools/test/fits.js', 'tools/test/queue.js'], headless: true };
@@ -103,4 +104,7 @@ async function broken(ok) {
   { // (a city's jobs lean on its records, sent before: each city's in the order they came, then one of every other kind)
     const last = jobs.filter((j) => ![J.CITY, J.LOW, J.TALL, J.GROUND].includes(j.kind)), all = [told[0], ...inTurn, ...last], play = (r) => all.map((j) => r.run(j.kind, j.b, j.ext)), a = play(new J.Runner()), b = play(run), bad = all.flatMap((j, k) => (same(a[k], b[k]) ? [] : [`kind ${j.kind}: ended ${b[k].end} (${b[k].why}), not ${a[k].end} (${a[k].why})`])), done = a.filter((r) => r.end === J.DONE).length;
     ok('and the good ones after them as in a worker that never had any', !bad.length && done > 20, bad.length ? bad.slice(0, 4).join('; ') : `${all.length} jobs, ${done} done`); }
+    // (far copies of as many tall groups as there are: six arrays each)
+    const far = Array.from({ length: 40 }, (_, k) => ({ gid: 900 + k, base: 0, drop: true, data: { prm: new Float32Array(26), rings: new Int32Array(3), pts: new Int16Array(4), str: new Uint8Array(4), edges: new Int32Array(4), I: new Uint16Array(6) } })), r = run.run(J.FAR, ...Object.values(farJob({ groups: far, jobs: [], fac: [] })));
+    ok('a job with 240 arrays lying elsewhere', r.end === J.DONE, r.why);
 }
