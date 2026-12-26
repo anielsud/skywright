@@ -16,10 +16,14 @@ namespace thinning {
 #include "folk/show.h"
 using namespace fig;
 static double OUT[32];
-// ---- what they're made from, once: the people's mesh and its targets (body.h Files), three helmets (cloth.h Helmets), the walk and the run (rig.h Gait; n frames of each), the works' words as outfit.h's
-EX(fkFiles) void fkFiles(const Files* f) { B0 = (Files*)halloc(sizeof(Files)); *B0 = *f; }
-EX(fkHelmets) void fkHelmets(Helmets* h) { HM = h; }
-EX(fkGait) void fkGait(const double* d, int n) { crew::Gait& g = crew::GT; game::V3* f = (game::V3*)halloc(n * 2 * crew::NK * sizeof(game::V3)); g.stride[0] = d[0]; g.stride[1] = d[1]; memcpy(g.rest, d + 2, sizeof g.rest); memcpy(f, d + 2 + crew::NK * 3, n * 2 * crew::NK * sizeof(game::V3)); g.f[0] = f; g.f[1] = f + n * crew::NK; g.n = n; }
+// ---- what they're made from, once: one file, to stay where it lies (src/peopleFile.js): the people's mesh and its targets (body.h Files), three helmets (cloth.h Helmets), the walk and the run (rig.h Gait; n frames of each)
+EX(fkOpen) int fkOpen(const u8* b) {
+  const i32* h = (const i32*)b; if (h[0] != 0x46594b53) return 0; const auto at = [&](int k) { return h[k] ? (const void*)(b + h[k]) : 0; };
+  if (h[1]) { Files* f = (Files*)halloc(sizeof(Files)); *f = {h[1], h[2], h[3], h[4], h[5], (const float*)at(6), (const float*)at(7), (const u16*)at(8), (const u8*)at(9), (const u8*)at(10), (const u8*)at(11), (const i8*)at(12), (const char*)at(13), (const char*)at(14), (const i32*)at(15), (const i32*)at(16), (const i32*)at(17), (const i32*)at(18), (const i32*)at(19), (const double*)at(20)}; B0 = f; }
+  if (h[21]) { Helmets* m = (Helmets*)halloc(sizeof(Helmets)); *m = {(const float*)at(21), (const u8*)at(22), (const u16*)at(23), (const Part*)at(24), {h[25], h[26], h[27], h[28]}}; memcpy(m->eye, at(29), 13 * 8); HM = m; }
+  const double* d = (const double*)at(30); const int n = h[31]; crew::Gait& g = crew::GT; g.stride[0] = d[0]; g.stride[1] = d[1]; memcpy(g.rest, d + 2, sizeof g.rest); g.f[0] = (const game::V3*)(d + 2 + crew::NK * 3); g.f[1] = g.f[0] + n * crew::NK; g.n = n; return 1;
+}
+// (the works' words as outfit.h's: fkWords)
 EX(fkNames) const char* fkNames(int k) { return k ? OUTFITNAMES : WORDNAMES; }
 EX(fkWords) void fkWords(const i32* m, int n) { hfree(WORDMAP); WORDMAP = (i32*)halloc(n * 4 + 4); memcpy(WORDMAP, m, n * 4); }
 // ---- someone. In the seat of a row of the works' (kern/build/seats.h): their clothes by who drives what, a bike's rider and a car's driver in its colours, a harness where the seat has one
