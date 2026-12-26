@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.472.0', items: [
+    "The real places' aerial photos take about a tenth of the graphics memory, and look the same.",
+  ] },
   { v: '1.471.0', items: [
     "New York is a smaller download: the map of where its cars and people go now takes half the space.",
   ] },
