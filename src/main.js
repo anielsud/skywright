@@ -67,7 +67,7 @@ import { Stage } from './place.js';
 import { GVision } from './gvision.js';
 import { GSight } from './sightK.js';
 import { ReadoutsK } from './readoutsK.js';
-import { FAR_ON } from './farCity.js';
+import { FAR_ON, withFar } from './farCity.js';
 import { CANOPY_ON } from './farCanopy.js';
 import { LoadBar, expected as startExpected } from './loadBar.js';
 import { RENDERER, failsNow, makeRenderer, core as gfxCore, FAIL_LIMIT } from './gfx/mode.js';
@@ -238,7 +238,7 @@ function startFlight(cfgOverride) {
   if (loc?.real) streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
   diag.loadBegin(); swStats(true); rec.ld = { dl: dlState }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
   groundMapLoc(loc); const gmap = loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
-  const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), loadSquares(loc).then(withFits)]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return D; });
+  const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); files = f; }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), loadSquares(loc).then(withFits)]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return withFar(D, loc); });
   place.then(() => { rec.ld.place = performance.now(); }, () => {});
   // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
   const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });

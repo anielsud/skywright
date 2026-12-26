@@ -25,6 +25,8 @@ export class Pieces {
     for (let i = 0; i < n; i++) { this.zAt[i + 1] = this.zAt[i] + T[i * 3]; this.at[i + 1] = this.at[i] + T[i * 3 + 1]; }
     this.out = new Uint8Array(this.at[n]);
   }
+  // (where the piece byte a is in ends)
+  end(a) { let i = 1; while (i < this.n && this.at[i] <= a) i++; return this.at[i]; }
   need(a, b) {
     if (!this.left || b <= a) return; const { at } = this; let i = 0, h = this.n - 1; while (i < h) { const m = (i + h + 1) >> 1; if (at[m] <= a) i = m; else h = m - 1; }
     for (; i < this.n && at[i] < b; i++) if (!this.in[i]) { this.in[i] = 1; if (!into(this.z.subarray(this.zAt[i], this.zAt[i + 1]), this.out.subarray(at[i], at[i + 1]))) throw new Error(`piece ${i} of a packed file is broken`); if (!--this.left) this.z = null; }
@@ -44,11 +46,11 @@ export function gunzipNow(z) {
 // a fetched .gz's contents (an ArrayBuffer)
 export async function gunzipped(r) { if (!r.ok) throw new Error(`${r.url} ${r.status}`); return (await gunzip(await r.arrayBuffer())).buffer; }
 // a record file (a 4 letter tag, uint32 header length, JSON header, then 16-bit words): { hdr, n: its words, u, s: them unsigned
-// and signed, need(a, b): words a up to b are in from now on; U, S: the same two with every word in }
+// and signed, need(a, b): words a up to b are in from now on, end(a): where the piece word a is in ends; U, S: the same two with every word in }
 export async function openWords(z, tag) {
   const P = Pieces.of(z), B = P ? P.out : await gunzip(z); P?.need(0, 8);
   if (String.fromCharCode(...B.subarray(0, 4)) !== tag) throw new Error(`${tag}: bad header`);
   const hl = new DataView(B.buffer, B.byteOffset).getUint32(4, true), o = 8 + hl; P?.need(0, o); const hdr = JSON.parse(new TextDecoder().decode(B.subarray(8, o))), n = (B.length - o) >> 1;
-  if (o % 2) { P?.need(0, B.length); const b = new Uint8Array(B.subarray(o)).buffer; return { hdr, n, u: new Uint16Array(b, 0, n), s: new Int16Array(b, 0, n), need() {}, get U() { return this.u; }, get S() { return this.s; } }; }
-  return { hdr, n, u: new Uint16Array(B.buffer, B.byteOffset + o, n), s: new Int16Array(B.buffer, B.byteOffset + o, n), need(a, b) { P?.need(o + a * 2, o + b * 2); }, get U() { this.need(0, n); return this.u; }, get S() { this.need(0, n); return this.s; } };
+  if (o % 2) { P?.need(0, B.length); const b = new Uint8Array(B.subarray(o)).buffer; return { hdr, n, u: new Uint16Array(b, 0, n), s: new Int16Array(b, 0, n), need() {}, end() { return n; }, get U() { return this.u; }, get S() { return this.s; } }; }
+  return { hdr, n, u: new Uint16Array(B.buffer, B.byteOffset + o, n), s: new Int16Array(B.buffer, B.byteOffset + o, n), need(a, b) { P?.need(o + a * 2, o + b * 2); }, end(a) { return P ? Math.min(n, Math.floor((P.end(o + a * 2) - o) / 2)) : n; }, get U() { this.need(0, n); return this.u; }, get S() { this.need(0, n); return this.s; } };
 }

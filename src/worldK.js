@@ -53,6 +53,8 @@ export class WorldK extends GroundK {
 // What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
 // and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked)
+export const CITIES = new Map(); // (a city's number -> it: what kern/cityStream.h asks of its page's end, realCity.js, even while its World is being built)
+const cityAsks = () => Object.fromEntries(Object.entries({ cityWords: 'words', cityFit: 'fit', cityJob: 'job', cityBuf: 'buf', cityDrop: 'drop', cityFacades: 'facades', cityFacadesIn: 'facadesIn', citySite: 'site', cityGround: 'ground', cityChunk: 'chunk', citySolids: 'solids', cityUnbox: 'unbox', cityFar: 'farWords', cityIdle: 'idle' }).map(([k, f]) => [k, back((at, id, ...a) => CITIES.get(id)[f](...a) ?? 0)]));
 export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null }; const _p = new THREE.Vector3();
 // The module is one, for as long as the page; what it keeps of a World (kern/here.h) is one of its places, with a heap of its own. K.E are the module's functions as that place's: each says which it is
 // for first, when the last call was for another. cur: the one the module is in; back there after whatever the page does while it is asked something.
@@ -83,6 +85,7 @@ function start() {
     raw = guest('game', WASM, { ids: IDS.take, now: (p) => { cur = p >>> 0; }, /* (a frame goes from place to place: kern/show.h) */ chunk: back((at, i, j) => (at.k ? at.k.chunk(i, j) : 0)), outside: back((at, h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity)), raw: back((at, h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0)), land: back((at, h, x, z) => at.w?.real?.height(x, z) ?? 0), /* (these three: a stand-in's; a World's own module is asked straight: make) */
       edge: back((at, x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(at); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }), /* (where a road's lamps stand: kern/roadTiles.h) */
       within: back((at, k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0)),
+      ...cityAsks(), cityRaw: back((at, id, x, z) => CITIES.get(id).w.rawHeight(x, z)),
       clock: () => performance.now(), /* (kern/tunnelRun.h) */
       ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
       hits: back((at, what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0) }); // (hits: what the page works out of what stands about: hitsK.js)

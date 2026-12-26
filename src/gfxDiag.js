@@ -29,8 +29,7 @@ const WARM_MAX_S = 120, DRIFT = 0.15;
 // gfxCompare.js's city hold and its per-leg route state
 export function cityLoaded(F) {
   const W = F?.world, c = W?.towns?.city; if (!W) return { loaded: false, tall_q: null };
-  const q = (c?.tallQ?.length || 0) + (c?.tallJob ? 1 : 0) + (c?.tallArr?.length || 0), later = W.later?.length || 0;
-  const low = (c?.queue?.length || 0) + (c?.lowArr?.length || 0);
+  const { tall: q = 0, low = 0 } = c?.waiting || {}, later = W.later?.length || 0;
   return { loaded: q === 0 && !later, tall_q: q, later, low_q: low };
 }
 export const A_T = 20; /* (pose A, s along the route: gfxCompare.js holds the plane there from the flight's start, so the loading screen and the warm-up settle it) */
