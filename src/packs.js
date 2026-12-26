@@ -5,6 +5,8 @@
 //             the hangar opens; x, z: the middle (m) of the piece of a place such a pack covers
 //   zipped    man.zip { path: [pack, place, bytes there] }: gzipped in that pack, unzipped here, and kept and hashed as the file it is. Its entry in
 //             files names a pack that is the file by itself, for code from before this (tools/manifest.py): passed over here
+//   early     what the page asked for before any of this began (tools/manifest.py EARLY) is a pack that is the file by itself: the copy sw.js has by now is
+//             kept if it is the manifest's (its hash), and only another one is fetched
 //   caches    the ones sw.js reads (same names): the squares' files in a cache a kind (SQUARES + n, f, t or p), the rest of assets/real/ in REAL,
 //             assets/hangar/ in HANGAR, all else in ASSETS. Chrome lists no cache of some 27,000 files ("Operation too large"), which the whole
 //             city's squares and REAL together were; one that can't be listed is taken to hold what was written down
@@ -42,10 +44,16 @@ export class Packs {
   rel(url) { const u = new URL(url); u.search = ''; return u.href.startsWith(this.root) ? u.href.slice(this.root.length) : null; }
   // the packs with something to come: later or not
   due(later) { return [...this.todo.keys()].filter((k) => !!this.man.packs[k][3] === later).sort((a, b) => a - b); }
+  // the copy there is of file f, if it is this one: its bytes, or null (from its cache, or sw.js puts it there now)
+  async here([p, z, h]) {
+    try { const r = await fetch(this.root + p); if (!r.ok) return null; const b = new Uint8Array(await r.arrayBuffer()); if (b.length !== z) return null;
+      const d = new Uint8Array(await crypto.subtle.digest('SHA-1', b)); let s = ''; for (let i = 0; i < 6; i++) s += d[i].toString(16).padStart(2, '0'); return s === h && (await this.C[storeOf(p)].match(this.root + p)) ? b : null; } catch { return null; }
+  }
   // pack k fetched and its files put away. files: which of them (none said: those still to come). got(n): bytes in (or, below 0, to be fetched again)
   // -> its bytes
   async take(k, got = () => {}, files = this.todo.get(k) || []) {
     const [path, size] = this.man.packs[k];
+    if (files.length === 1 && files[0][0] === path) { const b = await this.here(files[0]); if (b) { got(size); this.state[path] = files[0][2]; this.todo.delete(k); return b; } }
     for (let t = 1; ; t++) {
       let n = 0; try {
         const r = await fetch(this.root + path + '?sky-dl=1', { cache: 'no-store' }); if (!r.ok) throw new Error(path + ' ' + r.status); const buf = new Uint8Array(size), rd = r.body.getReader();
