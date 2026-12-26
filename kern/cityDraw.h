@@ -1,5 +1,5 @@
 // The city as it is drawn (the layer src/gfx/layers/buildings.js hands on): town.h says what shows from where the camera is, horizon.h what of the far
-// city; this makes it all in the renderer (kern/pen.h) and keeps it up to date. The page hands over what the workers built (src/cityDraw.js).
+// city; this makes it all in the renderer (kern/pen.h) and keeps it up to date. cityStream.h hands over what the workers built.
 //   meshes    (Mass) buffers as the city's builder wrote them, sent within a budget a frame, then let go of here too; a mesh's drawables are made once
 //             all of it is in. What is written into one after that (put: a tall group's far copies; flag: a building damaged) goes as runs. They
 //             outlast the layer's drawables, as long as the city does: nothing here could make them again
@@ -19,7 +19,7 @@
 #include "town.h"
 #include "horizon.h"
 namespace game {
-enum Lay { L_CITY, L_FAR, L_UNIT, LAYS }; // (src/cityDraw.js LAYOUT)
+enum Lay { L_CITY, L_FAR, L_UNIT, LAYS }; // (src/realCity.js MESHES)
 struct Hider { double x, y, z, ux, uz, hl, hw, hh, r, a, b[7]; i32 ti, tj; u32 ord; i32 dk; }; // (dk: its building's record in city.bin; sent, its number: Nums)
 static_assert(sizeof(Hider) == 152);
 struct Mass { // a mesh

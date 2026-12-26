@@ -8,10 +8,10 @@ enum { D_o, D_ck, D_n, D_tanks, D_hasStreet, D_hasF2, D_yFloor, D_eave, D_wTop, 
 enum { R_flat, R_tanks, R_bulkheads, R_plant, R_units, R_hatches, R_cake, R_screen, R_copper, R_flood, R_crownBox, R_rParapet, R_rCornice, R_rBracket, R_rLedge, R_rSill, R_rSign, R_rAwning, R_rCanopy, R_rBulk, R_rCrown, R_rStoop, R_rEscape, R_rEscBox, R_rTower, NRS }; // (roofStats)
 static double RSr[NRS];
 
-// ---- colour tables, from the page's modules (cityKern.js: linear bytes worked out once, in JavaScript): each list's start and length
+// ---- colour tables, linear bytes, sent with the city's first job (cityTables.h): each list's start and length
 enum { P_brick, P_brown, P_lime, P_glass, P_concrete, P_siding, P_kiosk, P_roofs, P_membrane, P_silver, P_tar, P_gravel, P_pavers, P_green, P_plant, P_unit, P_screen, P_hatch, P_hatchLight, P_copper, P_slate, P_staves, P_cone,
   P_rRow, P_rTenement, P_rStone, P_rCopper, P_rTerra, P_rCoping, P_rMetal, P_rSignB, P_rLetters, P_rAwning, P_rPier, P_rCanopy, P_rStoop, P_rDoor, P_rEscape, NPAL };
-static int palAt[NPAL + 1], palC[256]; static double RT[52]; // (RT: sines and cosines, JavaScript's: cityKern.js)
+static int palAt[NPAL + 1], palC[256]; static double RT[52]; // (RT: sines and cosines, JavaScript's, to the bit: cityTables.h)
 SI int pick(int p, double h) { int n = palAt[p + 1] - palAt[p]; return palC[palAt[p] + (int)flo(h * n) % n]; }
 
 struct Relief {
