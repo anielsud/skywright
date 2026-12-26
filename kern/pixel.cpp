@@ -4,7 +4,11 @@
 // (tools/test/ref/pixel.js): tools/test/pixelk.js.
 #include "mem.h"
 #include "noise.h"
+#ifdef __wasm__
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
+#else
+#include <new>
+#endif
 
 static inline u8 byteOf(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (u8)__builtin_rint(v); } // (a Uint8ClampedArray's rounding)
 static inline int clampi(int v, int m) { return v < 0 ? 0 : v > m ? m : v; }

@@ -18,13 +18,14 @@ export const LAYOUT = {
 export const YES = ['cosmetic', 'decal', 'planeLight', 'near', 'isDisc', 'ab', 'glassSkirt', 'noShadow', 'footTarget', 'keepShape', 'steer', 'rigFallback', 'hull', 'cabinDeep', 'screenGlass', 'ownTub', 'navLens']; // (a tag that is only yes: a bit each)
 export const TAGS = Object.keys(LAYOUT).concat('navLensOf'); /* (navLens is yes on the lens itself, and which it is on its part) */
 import { REST } from '../../src/liveDisplays.js';
+import { unpacked } from '../../src/modelPack.js';
 import { WORDS } from '../../src/paints.js';
 const SIGNALS = Object.keys(REST), ODD = { z: -0, i: Infinity, j: -Infinity, n: NaN }, WIDE = { v3: 3, v4: 4, m4: 16 };
-export const KINDS = [['Float32Array', 4], ['Uint16Array', 2], ['Uint32Array', 4], ['Float64Array', 8], ['Int8Array', 1], ['Uint8Array', 1]], ATTRS = ['position', 'normal', 'uv', 'uv1'];
+export const ATTRS = ['position', 'normal', 'uv', 'uv1'];
 
 export function tableOf(H, base, bytes) { // (base, bytes: where the arrays begin in the file, and it: numbers a tag keeps as an array are read out)
   const words = [...WORDS], wn = new Map(WORDS.map((w, i) => [w, i])), word = (s) => { if (!wn.has(s)) { wn.set(s, words.length); words.push(s); } return wn.get(s); }, nums = [], says = [], nodes = [], places = [], lists = [], paints = [], args = [], panels = [], items = [], screens = [];
-  const arrayOf = (k) => { const [at, n, kind] = H.arrays[k], b = KINDS[kind][1], o = base + at, w = new Uint8Array(n * b); for (let j = 0; j < b; j++) for (let i = 0; i < n; i++) w[i * b + j] = bytes[o + j * n + i]; return [...new globalThis[KINDS[kind][0]](w.buffer)]; };
+  const arrayOf = (k) => { const [at, n, kind, len] = H.arrays[k]; return [...unpacked(bytes, base + at, n, kind, len)]; };
   const lay = (v, L, same) => {
     if (v?.$ === 'is') v = same[v.k] = v.v; else if (v?.$ === 'same') { if (!(v.v in same)) throw new Error('a repeat before what it repeats'); v = same[v.v]; } if (v?.$ === 'num') v = v.v === 'u' ? undefined : ODD[v.v]; if (v?.$ === 'array') v = arrayOf(v.v);
     if (Array.isArray(L)) { if (v == null) { nums.push(-1); return; } if (!Array.isArray(v)) throw new Error(`not a list: ${JSON.stringify(v).slice(0, 200)}`); nums.push(v.length); for (const q of v) lay(q, L[0], same); return; }
@@ -57,8 +58,8 @@ export function tableOf(H, base, bytes) { // (base, bytes: where the arrays begi
   const keep = (L) => (L ? nums.push(...L) - L.length : -1), geos = H.geos.map((g) => { const r = ATTRS.map((k) => { const a = g.a.find((q) => q[0] === k); return a ? a[2] : -1; }); if (Object.keys(g.u || {}).some((k) => k !== 'L0')) throw new Error('a shape that says something else'); if (g.a.some((q) => !ATTRS.includes(q[0]) || q[1] !== (q[0].startsWith('uv') ? 2 : 3))) throw new Error('a shape with another attribute'); return [...r, g.i ?? -1, word(g.k || ''), keep(g.k === 'CylinderGeometry' && g.q ? [g.q.radiusTop, g.q.radiusBottom, g.q.height] : null), keep(g.u ? [g.u.L0] : null)]; }); // (a round bar's sizes, a spring's length as made: where, -1 none)
   const parts = Object.entries(H.parts).map(([id, t]) => [word(id), ...t]);
   // (its head: how many of each list, and where it begins)
-  const L = [[Int32Array, parts.flat(), 4], [Int32Array, trees.flat(), 2], [Int32Array, nodes, 11], [Float64Array, places, 10], [Int32Array, says, 3], [Float64Array, nums, 1], [Int32Array, lists, 1], [Int32Array, geos.flat(), 8], [Int32Array, paints.flat(), 5], [Float64Array, args, 2], [Int32Array, H.arrays.flat(), 3], [Int32Array, panels, 6], [Int32Array, items, 9], [Int32Array, screens, 7]];
-  let at = 8 + L.length * 8; const head = new Int32Array(2 + L.length * 2); head[0] = 0x314d4b53; head[1] = L.length; L.forEach(([T, A, z], k) => { at = (at + 7) & ~7; head[2 + k * 2] = A.length / z; head[3 + k * 2] = at; at += A.length * T.BYTES_PER_ELEMENT; });
+  const L = [[Int32Array, parts.flat(), 4], [Int32Array, trees.flat(), 2], [Int32Array, nodes, 11], [Float64Array, places, 10], [Int32Array, says, 3], [Float64Array, nums, 1], [Int32Array, lists, 1], [Int32Array, geos.flat(), 8], [Int32Array, paints.flat(), 5], [Float64Array, args, 2], [Int32Array, H.arrays.flat(), 4], [Int32Array, panels, 6], [Int32Array, items, 9], [Int32Array, screens, 7]];
+  let at = 8 + L.length * 8; const head = new Int32Array(2 + L.length * 2); head[0] = 0x324d4b53; head[1] = L.length; L.forEach(([T, A, z], k) => { at = (at + 7) & ~7; head[2 + k * 2] = A.length / z; head[3 + k * 2] = at; at += A.length * T.BYTES_PER_ELEMENT; });
   const out = new Uint8Array((at + 7) & ~7); out.set(new Uint8Array(head.buffer)); L.forEach(([T, A], k) => out.set(new Uint8Array(T.from(A).buffer), head[3 + k * 2])); return { bytes: out, words };
 }
 // three's Euler (x then y then z) as a quaternion

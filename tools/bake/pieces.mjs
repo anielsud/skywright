@@ -1,15 +1,16 @@
 // Packs roads.bin.gz, city.bin.gz and farcity.bin.gz in pieces, so the game opens only those it wants (src/gunzip.js Pieces): one gzip after
 // another in one file, which any gunzip still reads as one (their contents and every offset in them are as they were). The first
 // piece is the header; its gzip header's extra field (id 'SK') holds the table: bytes packed, bytes, CRC-32 a piece.
-//   roads.bin: the ways, the plazas. city.bin: a tile's tall records, its low ones. farcity.bin: a tile's low boxes, its tall ones; a relief group.
+//   roads.bin: the ways, the plazas. city.bin: a tile's tall records, its low ones. farcity.bin: a tile's low boxes, its tall ones; a relief group (src/farCity.js farPieces).
 //
-//   node tools/bake/pieces.mjs [place ...]   (after a new roads.bin.gz (tools/realworld/bake.py), city.bin.gz (tools/realworld/city.py, demground.py) or farcity.bin.gz
-//     (tools/bake/farcity.mjs): they write them whole). Files keyed to city.bin.gz's bytes whose key was today's are given its new one.
+//   node tools/bake/pieces.mjs [place ...]   (after a new roads.bin.gz (tools/realworld/bake.py) or city.bin.gz (tools/realworld/city.py, demground.py): they write
+//     them whole; tools/bake/farcity.mjs packs its own). Files keyed to city.bin.gz's bytes whose key was today's are given its new one.
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { crc32, gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { readRec } from '../../src/cityBuild.js';
 import { decodeRoadnet } from './roadnet.mjs';
+import { farPieces } from '../../src/farCity.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 // raw: the whole; cuts: where pieces start (bytes; 0 is one anyway)
@@ -29,7 +30,7 @@ export function cityCuts(raw) {
   return cuts;
 }
 export function roadCuts(raw) { const b = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), R = decodeRoadnet(b); return [4 + raw.readUInt32LE(0), ...(R.ax ? [R.ax.byteOffset] : [])]; }
-export function farCuts(raw) { const [H, o] = head(raw), cuts = [o]; for (const t of H.tiles) cuts.push(o + t[2] * 2, o + (t[2] + t[3] * 10) * 2); for (const g of H.relief) cuts.push(o + g[3] * 2); return cuts; }
+export function farCuts(raw) { let [H, o] = head(raw); return farPieces(H).map((p) => (o += p.size) - p.size); }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { idBytes } = await import('../../src/gunzip.js'), { hashBytes, setbacksHeader, overlayKey, SETBACK_CODE } = await import('../../src/layout/setbacks.js'), { farCityKey } = await import('./farcityKey.mjs');

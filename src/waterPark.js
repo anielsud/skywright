@@ -5,8 +5,8 @@
 //
 // Where: pinned (sites.js, found by tools/sites/water.mjs): deep enough open water (no land, shallows, bridges, buildings on
 // stilts, the airfield) with a margin all round, clear of the marina and its channel, near the location's hint.
-// Built with the stunt builders' kit (stuntKit.js Site: a few merged meshes on shared materials, one CollisionMesh)
-// so nothing new compiles mid-flight. The ramps are 'slick' (collide.js): a wet plastic deck a hull slides up.
+// Built with the stunt builders' kit (stuntKit.js Site: a few merged meshes, one CollisionMesh), drawn by
+// kern/sited.h. The ramps are 'slick' (collide.js): a wet plastic deck a hull slides up.
 //
 // How boats fly: the hull points ride up the ramp (aircraft.js contacts; a submerged ramp foot counts, kern/flight.h
 // envPoint). Out of the water a boat's motor has nothing to push on, so the boost strip carries it to its speed
@@ -19,7 +19,7 @@
 //   z = +38 (kickers):   a small and a medium kicker, the hoop
 //   z = -38 (slalom):    five buoy gates to weave through, the waterfall
 import * as THREE from 'three';
-import { Site, THEMES, V, stuntMaterials, waterSigns } from './stuntKit.js';
+import { Site, THEMES, V, waterSigns } from './stuntKit.js';
 import { WATER_SITES } from './sites.js';
 import { ParksK, WAYS_IN, nums, ints } from './parksK.js';
 
@@ -37,7 +37,7 @@ const C = {
 };
 export { C as COURSE };
 
-// A location's water park (one: loc.waterPark), with its own materials (the same shader programs as the stunt park's).
+// A location's water park (one: loc.waterPark). board: whose signs it shows (stuntKit.js THEME_SIGNS)
 export class WaterParks {
   static create(world, cfg) {
     try {
@@ -48,32 +48,24 @@ export class WaterParks {
   }
   constructor(world, cfg, site, t0) {
     const base = THEMES[cfg.theme || 'tropical'], t1 = performance.now();
-    this.theme = { ...base, signs: waterSigns(base) };
-    const all = stuntMaterials(this.theme); this.mats = { paint: all.paint, sign: all.sign, lamp: all.lamp };
-    all.earth.map.dispose(); all.earth.dispose(); all.pool.dispose(); // (no dirt or light pools on the water)
+    this.theme = { ...base, signs: waterSigns(base) }; this.board = this.theme.signs.board;
     this.site = site;
-    this.park = new WaterPark(world, site, this.mats, cfg);
+    this.park = new WaterPark(world, site, cfg);
     this.K = new ParksK(world); this.K.site(this.park, (...a) => this.park.put(...a));
     this.sites = [this.park]; this.start = this.park.start;
     this.stats = { ...this.park.stats, buildMs: Math.round(performance.now() - t1), planMs: Math.round(t1 - t0) };
   }
   inside(x, z, m = 0) { return this.park.inside(x, z, m); }
-  update(dt, world, cam) {
-    const night = world.night || (world.W?.dark ?? 0) > 0.55;
-    if (night !== this.night) { this.night = night; this.mats.lamp.emissiveIntensity = night ? 7 : 0.4; this.mats.sign.emissiveIntensity = night ? 0.9 : 0.25; }
-    this.park.update(night, cam, dt);
-  }
   // a boat, or anything afloat, dt on, through it (kern/parks.h): what's said of it, or null
   drive(ac, dt) { return this.K.drive(ac, dt, WAYS_IN.water); }
-  dispose() { this.K.end(); this.park.dispose(); for (const m of Object.values(this.mats)) { m.map?.dispose(); m.dispose(); } }
+  dispose() { this.K.end(); }
 }
 
 export class WaterPark extends Site {
-  constructor(world, site, mats, cfg) {
+  constructor(world, site, cfg) {
     const t0 = performance.now(), wl = world.groundAt(site.x, site.z).h;
     super(world, V(site.x, wl, site.z), site.yaw, `water.${cfg.theme || 'tropical'}`);
     this.course = C; Object.assign(this, this.model.course); // (its ramps, boost zones, gates, hoops, waterfalls: what drive() watches)
-    this.buildMeshes(world, mats, 'waterPark');
     this.hideAt = 7000;
     const back = this.Wd(V(-1, 0, 0)), side = this.Wd(V(0, 0, 1)), pos = this.W(V(C.start, 0, C.main.z));
     this.start = { id: 'waterpark', pos, heading: this.heading(1), at: (slot = 0) => pos.clone().addScaledVector(back, 14 * Math.ceil(slot / 2)).addScaledVector(side, slot ? (slot % 2 ? -9 : 9) : 0) };

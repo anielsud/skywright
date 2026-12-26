@@ -183,7 +183,7 @@ def button():
     adb('shell', 'uiautomator', 'dump', '/sdcard/u.xml'); m = re.search(r'text="(?:Update|UPDATE|Install)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', adb('shell', 'cat', '/sdcard/u.xml'))
     return m and [(int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2]
 x, y = wait(button, "Android's question", 60); shot('update'); adb('shell', 'input', 'tap', str(x), str(y)); wait(lambda: version() == 2, 'the update installed', 90); ok(True, "the next start hands it to Android, one tap, and it is installed")
-update(); time.sleep(6); ok(not left(), 'and the file is deleted after')
+update(); wait(lambda: not left(), 'the file gone'); ok(True, 'and the file is deleted after')
 
 # ---- a set that needs newer C++ is kept back
 with zipfile.ZipFile(frame2) as z: core = json.loads(z.read('assets/seed/assets/manifest.json'))['core']

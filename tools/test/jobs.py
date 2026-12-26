@@ -166,6 +166,8 @@ class Job:
 
     async def boot(self):
         cdp = self.cdp
+        if os.environ.get('SKY_CORES'):  # (as on a machine with so many: CI's have 4, which is two stream workers)
+            await cdp.send('Emulation.setHardwareConcurrencyOverride', hardwareConcurrency=int(os.environ['SKY_CORES']))
         await cdp.send('Page.navigate', url=self.url)
         t = 240 if self.a.ci else 90
         await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", t, 'the game to boot (window.__sky, splash gone)')

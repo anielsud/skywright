@@ -1,8 +1,9 @@
 // Which of the new ground's squares (squares.h) are fetched, which are drawn and how, and which are let go, by where the camera is and where it
 // is going. squareRun.h has them fetched, opened by a worker and put in: it asks next() what to fetch while it has room.
 //   near    within R.near of the camera (to the square's nearest point, so nothing nearer than that is ever drawn far), asked for from R.load
-//   far     everything else out to R.far. A square is drawn from the first make of it in; one is swapped for the other in the same frame, and
-//           their edges are the same corners, so neighbours meet whichever each is
+//   far     everything else out to R.far; one is swapped for the other in the same frame, and their edges are the same corners, so neighbours meet
+//           whichever each is. A near one is opened over its far one (squares.h): it is asked for only once that is in or on its way (as urgently as itself,
+//           then), and never where that is lost. The far one stays in as long as the near one does
 //   ways    what drives and walks there (ways.h), where the index says there is any: within R.ways, kept to KEEP past it. Taken out (look), it is given
 //           back only once whoever was on it has been told (squareBury)
 //   parts   what stands on it, one by one (parts.h), where the index says there is any and its library is in: as far as the far squares
@@ -32,8 +33,8 @@ static bool look(double x, double y, double z, double t) {
   if (!MAP.on || (e.on && e.seen == MAP.seen && hyp3(x - e.lx, y - e.ly, z - e.lz) < 10)) return false; e.on = true; SQS.IDLE.on = false; e.lx = x; e.ly = y; e.lz = z; const i32 v = MAP.ver, w = MAP.seen;
   for (int j = 0; j < MAP.nc; j++) for (int i = 0; i < MAP.na; i++) {
     Slot& s = MAP.s[j * MAP.na + i]; if (!s.n && !s.f && !s.w && !s.p) continue; const int a = MAP.a0 + i, c = MAP.c0 + j; if (s.p && track(a, c, s, .33) > SQS.R.gone) placed::out(a, c); if (s.w && track(a, c, s, .33) > SQS.R.ways + KEEP) out(a, c, 2); if (!s.n && !s.f) continue; const double d = away(a, c, x, y, z, topOf(s)), q = track(a, c, s);
-    if (s.n && q > SQS.R.drop) out(a, c, 0); if (s.f && track(a, c, s, .33) > SQS.R.gone) out(a, c, 1);
-    show(s, s.n && (!s.f || d < (s.shown == 2 ? SQS.R.near + 60 : SQS.R.near)) ? 2 : s.f ? 1 : 0);
+    if (s.n && q > SQS.R.drop) out(a, c, 0); if (s.f && !s.n && track(a, c, s, .33) > SQS.R.gone) out(a, c, 1);
+    show(s, s.n && d < (s.shown == 2 ? SQS.R.near + 60 : SQS.R.near) ? 2 : s.n || s.f ? 1 : 0);
   }
   e.seen = MAP.seen; return MAP.ver != v || MAP.seen != w || MAP.bye;
 }
@@ -45,15 +46,15 @@ static bool next(int* o) {
   const auto cell = [](double v, i32 at, i32 n) { return (int)clampd(fl(v / SIDE_M) - at, 0, n); }; const int i0 = cell(lo(SQS.EYE.x, ex) - far, MAP.a0, MAP.na), i1 = cell(hi(SQS.EYE.x, ex) + far + SIDE_M, MAP.a0, MAP.na), j0 = cell(lo(SQS.EYE.z, ez) - far, MAP.c0, MAP.nc), j1 = cell(hi(SQS.EYE.z, ez) + far + SIDE_M, MAP.c0, MAP.nc);
   SQS.LOOKED += (i1 - i0) * (j1 - j0); for (int j = j0; j < j1; j++) for (int i = i0; i < i1; i++) {
     Slot& s = MAP.s[j * MAP.na + i]; if (!s.is) continue; const int no = s.asked | s.lost; const bool ws = s.is & 2 && !s.w && !(no & 4); const bool ps = wantsParts(s) && !(no & 8); if ((s.n || no & 2) && (s.f || no & 1) && !ws && !ps) continue; const int a = MAP.a0 + i, c = MAP.c0 + j; const double d = track(a, c, s);
-    if (!s.n && !(no & 2) && d < SQS.R.load) { const double p = d < 150 ? d : 800 + d; if (p < bp) { bp = p; b = &s; o[0] = a; o[1] = c; o[2] = 0; } }
+    if (!s.n && !(no & 2) && d < SQS.R.load) { const double p = d < 150 ? d : 800 + d; if (p < bp) { bp = p; b = &s; o[0] = a; o[1] = c; o[2] = s.f || s.asked & 1 ? 0 : 1; } }
     if (const double g = track(a, c, s, .33); !s.f && !(no & 1) && g < SQS.R.far) { const double p = 150 + g; if (p < bp) { bp = p; b = &s; o[0] = a; o[1] = c; o[2] = 1; } }
     if (const double g = track(a, c, s, .33); ws && g < SQS.R.ways) { const double p = 160 + g; if (p < bp) { bp = p; b = &s; o[0] = a; o[1] = c; o[2] = 2; } }
     if (const double g = track(a, c, s, .33); ps && g < SQS.R.far) { const double p = 170 + g; if (p < bp) { bp = p; b = &s; o[0] = a; o[1] = c; o[2] = 3; } }
   }
   if (b) b->asked |= bitOf(o[2]); else SQS.IDLE = idleNow(); return b != 0;
 }
-// one asked for has come (it is put in after this), or never will (lost: its file is missing or broken)
-static void came(int a, int c, int far, bool lost) { if (Slot* s = slot(a, c)) { const u8 m = bitOf(far); SQS.IDLE.on = false; s->asked &= ~m; if (lost) { s->lost |= m; MAP.seen++; } } }
+// one asked for has come (it is put in after this), or never will (lost: its file is missing or broken; a far one: then the near one too, which can't be opened without it)
+static void came(int a, int c, int far, bool lost) { if (Slot* s = slot(a, c)) { const u8 m = bitOf(far); SQS.IDLE.on = false; s->asked &= ~m; if (lost) { s->lost |= far == 1 ? 3 : m; MAP.seen++; } } }
 // the first view: how much of what is wanted within r of the camera is in or lost, 0 to 1
 static double ready(double r) {
   if (!MAP.on) return 1; if (!SQS.EYE.on) return 0; int n = 0, k = 0; for (int j = 0; j < MAP.nc; j++) for (int i = 0; i < MAP.na; i++) { const Slot& s = MAP.s[j * MAP.na + i]; if (!s.is) continue; const double d = away(MAP.a0 + i, MAP.c0 + j, SQS.EYE.x, SQS.EYE.y, SQS.EYE.z, topOf(s)), g = away(MAP.a0 + i, MAP.c0 + j, SQS.EYE.x, SQS.EYE.y, SQS.EYE.z, topOf(s), .33); if (d < SQS.R.near) { n++; k += s.n || s.lost & 2; } if (g < r && g < SQS.R.far) { n++; k += s.f || s.n || s.lost & 1; } if (s.is & 2 && g < r && g < SQS.R.ways) { n++; k += s.w || s.lost & 4; } if (s.is & 4 && placed::has() && g < r && g < SQS.R.far) { n++; k += s.p || s.lost & 8; } }

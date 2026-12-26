@@ -79,8 +79,8 @@ registerLayer({
     S.fine = ctx.texture({ width: fine.width, height: fine.height, format: 'r32f' });
     g.textureData(S.fine, fine.data, { width: fine.width, height: fine.height });
     const nc = U.nrm.value.image;
-    S.nrm = ctx.texture({ width: nc.width, height: nc.height, format: 'rgba8', levels: Math.floor(Math.log2(nc.width)) + 1, webUpload: true });
-    g.uploadImage(S.nrm, nc); g.generateMipmaps(S.nrm);
+    S.nrm = ctx.texture({ width: nc.width, height: nc.height, format: 'rgba8', levels: Math.floor(Math.log2(nc.width)) + 1 });
+    g.textureData(S.nrm, nc.data, { width: nc.width, height: nc.height }); g.generateMipmaps(S.nrm);
     S.dummy = ctx.texture({ width: 1, height: 1, format: 'r8' }); g.textureData(S.dummy, new Uint8Array(1), { width: 1, height: 1 });
     S.dummyF = ctx.texture({ width: 1, height: 1, format: 'r16f' }); g.textureData(S.dummyF, new Uint16Array(1), { width: 1, height: 1 });
     S.WIN = world.layout?.U ? 22 : 0; /* (layout/runtime.js WIN: WIN * WIN cells, a bit each in WIN_U = 16 words; not exported there) */

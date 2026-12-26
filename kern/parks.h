@@ -252,6 +252,8 @@ EX(pkWhere) void pkWhere(const Parks* P, double x, double y, double z) { if (P->
 EX(pkPhase) void pkPhase(Parks* P, int phase) { if (P->leap) P->leap->phase = phase; }
 EX(pkReset) void pkReset(Parks* P) { P->reset(); }
 EX(pkDrive) int pkDrive(Parks* P, double* d, const i32* n, double dt, int which, double id) { FL.nEv = FL.nOff = FL.nBits = 0; P->drive(vehicleAt(d, n), dt, which, id); return FL.nEv; }
-// what the page shows and keeps note of: the canyon jump's phase; its parachute (seen, where, looking where, how big); which of the loop's rails it's at
+// (tests: the parachute put somewhere)
+EX(pkHang) void pkHang(Parks* P, const double* d) { Leap* l = P->leap; l->seen = d[0] != 0; l->cAt = {d[1], d[2], d[3]}; l->cTo = {d[4], d[5], d[6]}; l->cBig = d[7]; }
+// what the page keeps note of: the canyon jump's phase; its parachute (seen, where, looking where, how big); which of the loop's rails it's at
 EX(pkAt) void pkAt(const Parks* P) { const Leap* l = P->leap; FL.O[0] = l ? l->phase : 0; FL.O[1] = l && l->seen; if (l) { put(FL.O + 2, l->cAt); put(FL.O + 5, l->cTo); FL.O[8] = l->cBig; } FL.O[9] = P->stunt ? P->stunt->at : -1; }
 }

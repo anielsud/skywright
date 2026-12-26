@@ -231,7 +231,7 @@ export function oldRun(D) {
     else if (st.rocket) flightLater(() => ui.hint(touchUI ? 'Rocket: full throttle to launch · the stick points the nose left/right/up/down on screen · the slider rolls' : 'Rocket: full throttle to launch · arrows / WASD point the nose left/right/up/down on screen · Q E roll', 6000), 1500);
     if (st.heli) flightLater(() => ui.hint(cfg.realism === 'sim' ? 'Helicopter: throttle is the collective. Good luck!' : 'Helicopter: throttle to the middle to hover, more to climb'), 1500);
     let mission = null;
-    if (cfg.mode === 'rings') mission = new RingRace(scene, world, ac, cfg.realism);
+    if (cfg.mode === 'rings') mission = new RingRace(world, ac, cfg.realism);
     else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
     sonic.onBoom = (pos) => {
       const ck = rig.mode === 'cockpit'; // outside, the boom reaches the camera distance/343 s later, from where the shock formed

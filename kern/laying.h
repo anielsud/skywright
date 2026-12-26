@@ -94,6 +94,11 @@ struct Laying {
     const Errand o = {nW ? q->worker(n) : -1, n, JOB_CHUNK, k, (uptr)P.b, (uptr)P.at, (uptr)x, (uptr)(baked ? 2 : 1)}; busy++; jobs.push({n, k, c1.uid, lv}); say(DL_POST, (double)(uptr)&o, lv, walls[0], walls[1]); if (baked) drop(k, true);
   }
   void drop(int k, bool pts) { One& c1 = C[k]; if (pts) { hfree(c1.pts); c1.pts = 0; c1.nPts = 0; } else { hfree(c1.file); c1.file = 0; c1.nFile = 0; } }
+  // the sines and cosines of the whole degrees, by which streets turn: the ones the bake went by, on any machine (a browser's own differ in the last bit from chip to chip). Made once
+  static const double* trig() {
+    static double T[512]; static bool made = false; if (made) return T; made = true; for (int q = 0; q < 256; q++) { const double a = (q - 128) * 3.141592653589793 / 180; T[q * 2] = fcos(a); T[q * 2 + 1] = fsin(a); }
+    static const i16 OFF[9][2] = {{124, -1}, {150, 1}, {161, 1}, {203, 1}, {311, 1}, {347, -1}, {353, 1}, {362, 1}, {388, -1}}; for (const auto& o : OFF) { i64 b; memcpy(&b, T + o[0], 8); b += o[1]; memcpy(T + o[0], &b, 8); } return T; /* (nine of them a last bit off fcos's and fsin's) */
+  }
   // the job's block; false: it can't be made (a chunk with streets whose outlines, or whose edge points, aren't baked). walls: where in its points the walls are, how many numbers
   bool parcel(int k, int lv, bool baked, Parcel& P, i32* walls) {
     static constexpr double PART = 1099511627776.0; const One& c1 = C[k]; const bool fine = lv == FINE; u32 at; const HeadText H = headOf(c1.file, c1.nFile, at); if (!H) return false; const int R = (int)H.num("runs"), na = (int)H.num("na"), jn = (int)H.num("jn"), sp = (int)H.num("sp"), sn = (int)H.num("st"), ap = (int)H.num("ap");
@@ -109,7 +114,7 @@ struct Laying {
     } else for (int q = 0; q < 15; q++) put(0);
     for (const float* e : side) put(e ? in(e, S1) : 0); put(jround(size / EDGE_STEP) + 1); put(cornered); for (double h : corner) put(cornered ? h : __builtin_nan(""));
     if (lift) { for (double v : cj) put(v); put(in(lift, (int)cj[6] * (int)cj[6])); static const double PLAN[2][3][2] = {{{0, 0}, {0, 0}, {4, 1}}, {{0, 0}, {2, .8}, {1, .6}}}; put(PLAN[fine][cl.lv][0]); put(PLAN[fine][cl.lv][1]); } else for (int q = 0; q < 10; q++) put(0);
-    double trig[512]; for (int q = 0; q < 256; q++) { const double a = (q - 128) * 3.141592653589793 / 180; trig[q * 2] = fcos(a); trig[q * 2 + 1] = fsin(a); } { static const i16 OFF[9][2] = {{124, -1}, {150, 1}, {161, 1}, {203, 1}, {311, 1}, {347, -1}, {353, 1}, {362, 1}, {388, -1}}; for (const auto& o : OFF) { i64 b; memcpy(&b, trig + o[0], 8); b += o[1]; memcpy(trig + o[0], &b, 8); } } /* (nine of them a last bit off the browsers' own, which the bake went by) */ put(in(trig, 512)); put(6); put(125); put(250); /* (gpuParts.js SPLIT_LEN, SQ_FINE, SQ_BLOCK) */ put(0); memcpy(mine, J, 73 * 8); return true;
+    put(in(trig(), 512)); put(6); put(125); put(250); /* (gpuParts.js SPLIT_LEN, SQ_FINE, SQ_BLOCK) */ put(0); memcpy(mine, J, 73 * 8); return true;
   }
 
   // ---- taken in
@@ -222,6 +227,7 @@ EX(lyNew) Laying* lyNew(int who, Stream* s, Chunks* c, squares::Going* sq, const
 // the workers' queue; the materials made: it is to be drawn; the cliffs' detail: v: x0, z0, sp, f, q, size, sub, how many, level; K, D kept from here on
 EX(lyWorkers) void lyWorkers(Laying* L, queue::JobQueue* q, int nW) { L->q = q; L->nW = nW; L->gen = q->begin(); }
 EX(lyDrawn) void lyDrawn(Laying* L, int fades) { L->mats = true; L->fades = fades; }
+EX(lyTrig) const double* lyTrig() { return Laying::trig(); } // (512 of them: chunksk)
 EX(lyCliffs) void lyCliffs(Laying* L, const double* v, const i32* K, const i16* D) { L->cl = {v[0], v[1], v[2], v[3], v[4], v[5], (i32)v[6], (i32)v[7], (i32)v[8], K, D}; }
 EX(lyYields) void lyYields(Laying* L, int on) { L->yields = on; }
 EX(lyHere) void lyHere(Laying* L) { theLaying() = L; } // (the place it is of: whose lamps stand on it)

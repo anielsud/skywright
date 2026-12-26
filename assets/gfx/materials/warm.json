@@ -416,7 +416,12 @@
      "variants": [
       "plain"
      ]
-    },
+    }
+   ]
+  },
+  "world.parked": {
+   "file": "src/gfx/layers/airportArea.js",
+   "outputs": [
     {
      "output": "vehicle_low_l0",
      "variants": [
@@ -592,129 +597,7 @@
      ]
     },
     {
-     "output": "vehicle_low_a",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend_l0",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_add_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_px",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_cc",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_glass",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_rmap",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_decal",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_unlit",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "vehicle_lean_skin_r",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3_w",
      "variants": [
       "plain"
      ]
@@ -3056,24 +2939,6 @@
      ]
     },
     {
-     "output": "inst_std_low_mask",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_blend",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "building_low_ddn",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "struct_low",
      "variants": [
       "plain"
@@ -3086,197 +2951,10 @@
      ]
     },
     {
-     "output": "struct_low_vcol_em",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "lamp_pts_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "glow_quad_low",
      "needs": [
       "lights"
      ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_line",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_a",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lamp_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l8",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend_l0",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_add_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_px",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_cc",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_glass",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_rmap",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_decal",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_unlit",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_r",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3_w",
      "variants": [
       "plain"
      ]
@@ -3293,24 +2971,6 @@
      ]
     },
     {
-     "output": "inst_std_low_mask",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_blend",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "building_low_ddn",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "struct_low",
      "variants": [
       "plain"
@@ -3318,202 +2978,6 @@
     },
     {
      "output": "struct_low_vcol",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_vcol_em",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "lamp_pts_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "glow_quad_low",
-     "needs": [
-      "lights"
-     ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_line",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_a",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lamp_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l8",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend_l0",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_add_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_px",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_cc",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_glass",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_rmap",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_decal",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_unlit",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_r",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3_w",
      "variants": [
       "plain"
      ]
@@ -3530,24 +2994,6 @@
      ]
     },
     {
-     "output": "inst_std_low_mask",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_blend",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "building_low_ddn",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "struct_low",
      "variants": [
       "plain"
@@ -3560,197 +3006,10 @@
      ]
     },
     {
-     "output": "struct_low_vcol_em",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "lamp_pts_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "glow_quad_low",
      "needs": [
       "lights"
      ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_line",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_a",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lamp_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l8",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend_l0",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_add_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_px",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_cc",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_glass",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_rmap",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_decal",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_unlit",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_r",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3_w",
      "variants": [
       "plain"
      ]
@@ -3761,233 +3020,7 @@
    "file": "src/gfx/layers/sites.js",
    "outputs": [
     {
-     "output": "inst_std_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_mask",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_blend",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "building_low_ddn",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "struct_low_vcol",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_vcol_em",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "lamp_pts_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "glow_quad_low",
-     "needs": [
-      "lights"
-     ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_line",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_a",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lamp_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l8",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend_l0",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_add_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_px",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_cc",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_glass",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_rmap",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_decal",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_unlit",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_r",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3_w",
      "variants": [
       "plain"
      ]
@@ -3998,44 +3031,7 @@
    "file": "src/gfx/layers/sites.js",
    "outputs": [
     {
-     "output": "inst_std_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_mask",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_blend",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "building_low_ddn",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_vcol",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_vcol_em",
-     "warm": false,
      "variants": [
       "plain"
      ]
@@ -4045,18 +3041,14 @@
      "variants": [
       "plain"
      ]
-    },
+    }
+   ]
+  },
+  "world.pad.stand": {
+   "file": "src/gfx/layers/sites.js",
+   "outputs": [
     {
-     "output": "glow_quad_low",
-     "needs": [
-      "lights"
-     ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_line",
+     "output": "struct_low",
      "variants": [
       "plain"
      ]
@@ -4235,29 +3227,22 @@
    "file": "src/gfx/layers/sites.js",
    "outputs": [
     {
-     "output": "inst_std_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_mask",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_blend",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "building_low_ddn",
      "variants": [
       "plain"
      ]
     },
+    {
+     "output": "lamp_pts_low",
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
+  "world.marina.boats": {
+   "file": "src/gfx/layers/sites.js",
+   "outputs": [
     {
      "output": "struct_low",
      "variants": [
@@ -4271,29 +3256,7 @@
      ]
     },
     {
-     "output": "struct_low_vcol_em",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "lamp_pts_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "glow_quad_low",
-     "needs": [
-      "lights"
-     ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_line",
+     "output": "inst_std_low_blend",
      "variants": [
       "plain"
      ]
@@ -4545,37 +3508,10 @@
    "file": "src/gfx/layers/sites.js",
    "outputs": [
     {
-     "output": "inst_std_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_mask",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "inst_std_low_blend",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "building_low_ddn",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "struct_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "struct_low_vcol",
+     "maps": [
+      "nyc"
+     ],
      "variants": [
       "plain"
      ]
@@ -4590,190 +3526,11 @@
      ]
     },
     {
-     "output": "lamp_pts_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "glow_quad_low",
-     "needs": [
-      "lights"
-     ],
-     "variants": [
-      "plain"
-     ]
-    },
-    {
      "output": "struct_low_line",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_a",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lamp_low",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_l8",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_blend_l0",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_clip_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_low_add_l0",
-     "warm": false,
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_px",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_cc",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_glass",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_rmap",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_decal",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_unlit",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_r",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_skin_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_grime_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e1_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e2_w",
-     "variants": [
-      "plain"
-     ]
-    },
-    {
-     "output": "vehicle_lean_e3_w",
+     "maps": [
+      "nyc",
+      "lauterbrunnen"
+     ],
      "variants": [
       "plain"
      ]

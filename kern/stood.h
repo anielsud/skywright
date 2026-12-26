@@ -44,6 +44,8 @@ static void walls(const Stage& S, const Soil& s, int tier, double shine, float* 
   double h[11]; facade::hour(skyOf(&s), (int)s.folk, s.awnings, shine, h); q[0] = q[1] = q[2] = 1; q[4] = q[5] = q[6] = (float)h[0]; q[8] = (float)h[1]; q[9] = (float)h[2]; q[10] = 0.5f; q[11] = 1; for (int k = 0; k < 8; k++) q[12 + k] = (float)h[3 + k];
   const u32 *p = S.wall[tier].pic, how = MIPS | aniso(lo(3, S.sharp())); picture(q, 0, p[Walled::COLOURS], how); picture(q, 1, p[Walled::DATA], how); picture(q, 2, p[Walled::MEAN], NEAREST); picture(q, 3, p[Walled::FACADES], NEAREST); picture(q, 4, p[Walled::CODES], NEAREST); picture(q, 5, p[Walled::HOLES], NEAREST);
 }
+// (a layer's: its windows shining k times as they are lit)
+static void walls(const Stood& T, double k, int tier, float* q) { walls(*T.S, *T.of, tier, k * windows(T), q); }
 static void row(const Stood& T, int look, float* q) {
   const Look& L = LOOKS[look]; const Soil& s = *T.of; memset(q, 0, WORDS * 4);
   switch (L.skin) {

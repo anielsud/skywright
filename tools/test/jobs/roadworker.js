@@ -4,7 +4,7 @@
 // ground as the game's are (pool.js groundJobs: shared memory, the layout's chunks, the outer tiles, the new roads' squares) and must ask for none of it. Compared material by material: every
 // attribute's bytes, the indices'. Each tile's ground (the baked layout's chunks under its roads) in first, as streaming waits
 // for it. Also: the game's road workers are there (a throw in one puts the tiles on the page for good, with only a warning)
-// and have the ground. Real time: ~1 s. (The JavaScript they replaced: tools/test/roadkern.js)
+// and have the ground. Real time: ~1 s.
 import { hashArrays } from '../hash.js';
 import { ownWorker } from './ownWorker.js';
 import { answerOf } from '../ref/roads/block.js';

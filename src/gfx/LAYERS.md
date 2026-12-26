@@ -113,7 +113,7 @@ registerLayer({
   - at the flight's end (the World kept) it is **held** in the World's holder (`Layers.held`, by layer id): its
     drawables hidden, nothing of it run (no `update`, no `stream`), between the flights (the hangar's frames of a restart);
   - the next flight on that World **takes it back**: `ctx.flight` and `ctx.scene` swapped, the drawables it wants shown
-    shown again, `resume(ctx)` called if it has one (sites.js: the flight's scene looked in again). No `create`: nothing
+    shown again, `resume(ctx)` called if it has one. No `create`: nothing
     is uploaded again, no drawable made again, and its streaming carries on from where it was (tiles, layout chunks,
     city cells already in the core stay);
   - it is **disposed** when the World is (back in the hangar, another place, `World.disposed`), or when another World's
@@ -136,7 +136,7 @@ registerLayer({
   or `freeOnUpload` in its userData) lets go of its arrays then (`coreSent`, bounds first), as three's upload does in Classic.
   A layer still being made when its flight ends is made again by the next flight from those arrays, so `letGo` waits
   until the layer is up. Today: the road tiles' ribbons, kerbs, bridges and tubes (roads.js, roadStructures.js), the
-  moored boats and the stunt and water parks (sites.js), the rail chunks' positions and normals (towns.js; the index is
+  moored boats (sites.js), the rail chunks' positions and normals (towns.js; the index is
   kept for the layout clip), the parked planes' batches (airportArea.js), the street traffic's batch (traffic.js).
 - **Send only what the core takes.** A record the core refuses is an error event and the object is not made, so a
   layer that sends one goes on without it (and every record on that id is refused after). Keep within the limits in
@@ -381,7 +381,7 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
 - [`world-rest.md`](layers/notes/world-rest.md): `world.roadGroup.ribbons`, `airport.road`, `stuntPark`, `waterPark`,
   `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.helipads.group`, `world.towns.landmarks`, `world.space.sheet` and
   the planet in `world.sky` (#642 world rest): a streamed build side's ribbons by material, a pavement's two draw
-  distances over one mesh, a generic site layer picking an output per mesh from its three material, a LOD at its
+  distances over one mesh, the sites made in C++ by a table of looks, a LOD at its
   nearest level, an output swapped in only while its state needs it (the space view).
 - [`towns.md`](layers/notes/towns.md): `world.towns.chunks`, `world.towns.rails`, `world.towns.river` (#642 towns): the towns' buildings outside a
   city through the city's lean facade (composed walls cut into plain pieces on the build side, `kern/village.h` Mesh::cut), a

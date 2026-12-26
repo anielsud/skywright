@@ -23,7 +23,6 @@ import { riverK, cablesK } from './fieldK.js';
 // a lake; LAKE_MURK: the depth the water shader is given per metre of real depth (a city pond is silty: its bed gone
 // within a metre or two of the shore); POND: a city's pond water (sRGB hex; foam: the shore's foam, no surf on a pond)
 const LAKE_STEP = 12, LAKE_PTS = 1500, LAKE_MURK = 3;
-const POND = { deep: 0x1b3329, shallow: 0x3a5440, sand: 0x3b3526, foam: 0.12 };
 // m: the towns are built and drawn a CHUNK square at a time, hidden beyond VIEW. 2 km from Medium up: half the draws (#434); at Low 1 km: there the
 // draws saved were few and the tablet's frame the tightest.
 const CHUNK = { low: 1000 };
@@ -104,8 +103,7 @@ export class RealScenery {
   // ---------------- cable cars / gondolas / chair lifts: sagging cables between the stations (kern/scenery.h) ----------------
   buildCables(list) {
     const pts = cablesK(list, (x, z) => this.w.sampleGrid(x, z)); if (!pts) return;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-    const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8 })); ls.name = 'cableCars'; /* (named: New mode's draw side, src/gfx/layers/sites.js) */ this.group.add(ls);
+    this.cableLines = pts; // (drawn by kern/sited.h: src/gfx/layers/sites.js LANDMARKS)
   }
 
   // ---------------- lakes above the World's water level: flat water at their own level ----------------
@@ -121,7 +119,7 @@ export class RealScenery {
     if (!L.index.length) return;
     const h = new Float64Array(L.P.length / 2); for (let k = 0; k < h.length; k++) h[k] = W.heightAt(L.P[k * 2], L.P[k * 2 + 1]); // (the ground as it lies, the roads' and the layout's: the page's to know)
     const { pos, dep } = lakeSurfaceK(L, list.map((l) => l[0]), h, LAKE_MURK);
-    this.lakes = { parts: [{ pos, dep, idx: L.index }], pond: W.loc.city ? { deep: new THREE.Color(POND.deep), shallow: new THREE.Color(POND.shallow), sand: new THREE.Color(POND.sand), foam: POND.foam } : null }; // (gfx/layers/water.js)
+    this.lakes = { pos, dep, idx: L.index, pond: !!W.loc.city }; // (gfx/layers/water.js; a city's ponds have colours of their own: kern/waters.h)
   }
 
   // ---------------- rivers above the World's water level (the Colorado): a ribbon on the baked downhill surface ----------------
@@ -137,7 +135,7 @@ export class RealScenery {
     if (this.railGen?.next().done) this.railGen = null; // (the railways: a square's meshes as its worker has them)
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
     if (this.w.qName === 'low') useSolid(this.group, this.solidS ||= { ver: -1, n: 0 }); // (#480: walls without discard)
-    if (this.city) { this.city.update(dt, cam); this.landmarks.update(); return; }
+    if (this.city) { this.city.update(dt, cam); return; }
     if (this.refiner?.jobs.length) this.refiner.step(1); // (a huge footprint's boxes, a millisecond a frame)
     if (cam) this.villages(cam);
   }

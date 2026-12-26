@@ -23,7 +23,7 @@ import { STEP } from './stepClock.js';
 import { layoutWanted } from './layout/format.js';
 import { siteBytes, nearFirst } from './packs.js';
 
-export const SIDE = 400, FORMAT = 2;
+export const SIDE = 400, FORMAT = 3;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
 export const DRIVEN = { low: 950, medium: 1150, high: 1450, ultra: 1750 }, LANES = 300;
 // how far a square is near, fetched near, kept near, drawn at all and kept at all, and its ways had (m; kern/squareStream.h Reach), by tier

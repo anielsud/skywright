@@ -5,7 +5,7 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). Layers: [`traff
 Materials: `gfx/materials/inst_std_low.mat` (outputs `inst_std_low`, `_mask`, `_blend`) and `lamp_pts_low.mat`. Parity
 needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_layers/traffic.py),
 [`airport.py`](../../../../tools/test/parity_layers/airport.py). Drawn in C++ since, with the rest of the airport and the traffic
-(`kern/things.h`, [`airport-area.md`](airport-area.md)): what follows is why each is drawn as it is.
+(the traffic: `kern/things.h`; the airport: `kern/airside.h`, which also makes its meshes, looks and pictures, [`airport-area.md`](airport-area.md)): what follows is why each is drawn as it is.
 
 ## Which pattern where
 
@@ -30,8 +30,8 @@ needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_lay
   shoulders and blast pads of airportGround.js), `inst_std_low` with one instance (an identity record) and the plane's
   matrixWorld; polygon offset (-1, -6 / -4) from the three material. The apron's night glow is its emissive map.
 - **The airfield's lights**: one points mesh per three Points (runway, taxiway, approach and in-pavement lights, the
-  airfield kit's fixtures, the floodlights, the rabbit, the PAPI), size and opacity from the three material when they change
-  (the World switches them by night). No colour is ever sent again: the PAPI's mesh has its four lamps white and red and an index
+  airfield kit's fixtures, the floodlights, the rabbit, the PAPI), size and opacity from the table of lamps (`LAMPS`)
+  by the light of the day. No colour is ever sent again: the PAPI's mesh has its four lamps white and red and an index
   run for each count of white ones, the rabbit's has a run a row, and the module (`kern/airfield.h`) says which run is drawn.
 
 ## Materials
@@ -57,9 +57,8 @@ needs: [`tools/test/parity_layers/traffic.py`](../../../../tools/test/parity_lay
   the signals' clock differ. The prep makes the vehicles again (vehicles.js is deterministic from the place's seed),
   awaits the baked lanes, and steps it 600 x 0.1 s round the pose's spot (`window.__gotoT`), then once from the camera;
   `window.__p8frames` more 1/30 s frames for a sequence. The layer notices a new `F.traffic.vehicles` and rebuilds.
-- **Random textures.** world.js paints the runway strips, taxiway, connectors and apron with `Math.random` (grain, patches,
-  slabs, oil stains): Classic against Classic was 2.8-4.4 / 255 at the airfield. The prep paints them again with a seeded
-  `Math.random` in both modes (world.js's own painters).
+- **Random textures.** The runway strips, taxiway, connectors and apron are painted with grain, patches, slabs and oil stains by
+  `kern/airpaint.h`, from a seed: the same picture every time (`airpaint` holds the sums of them).
 - **From high up** the traffic isn't drawn: its layers read `World.high`.
 
 ## Not ported here

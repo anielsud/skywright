@@ -341,8 +341,8 @@ for number, at every place and quality tier.
 
 ## Start choice test
 
-`startsk`, `seatsk`, `designk`, `actsk` (Node tier) compare the compiled start rules (`kern/starts.h`), seats and eyes (`kern/seats.h`), stock
-designs and share codes (`kern/stock.h`, `kern/share.h`) and gear / flaps / damage (`kern/acts.h`) with the JavaScript they replaced, every number.
+`designk` (Node tier) checks that designs come back from their share codes, an old code still loads and a broken one is
+refused; `actsk` holds gear, flaps and damage (`kern/acts.h`) to the rules they had.
 
 `startchoice` (Node tier) runs the start rule `buildFlight` uses (`src/startChoice.js` `chooseStart`) for every stock
 vehicle (its `analyze()` and its built Aircraft's gear and engines), every start choice the flight setup offers (start,
@@ -593,9 +593,8 @@ python3 tools/test/tunnelcheck.py --ui --only Viper --shots /tmp/tunnel
 
 Run it when you change `aircraft.js` (the aero model), `windTunnel.js`, `tunnelFlow.js` or `tunnelScene.js`.
 
-What the tunnel works out each frame is C++ (`kern/tunnelRun.h`). The `tunnelrunk` suite holds it to the JavaScript it
-was (`ref/windTunnel.js`): both opened over a page that records what is written to it, given the same sliders, buttons
-and drags.
+What the tunnel works out each frame is C++ (`kern/tunnelRun.h`); the page over it is checked in the browser
+(`tunnelcheck.py --ui`).
 
 ## Rooftop helipad check
 
@@ -645,7 +644,7 @@ A vehicle is put together from its stored parts in compiled code (`kern/build`, 
   in `vehicles.json` (pieces, triangles, corners, paints, sizes, people). It knocks each about, breaks it and mends it, and asks what rays meet. After a change
   that's meant to alter vehicles, look at them, then `node --import ./tools/test/node/setup.mjs tools/test/vehicles.mjs` writes the file again.
 - `meshcheck`, `gearcheck` and `cockpitcheck` look for what's wrong with the shape itself, on the works' own pieces as three.js objects (`objects.js`).
-- `vehiclek` and `simplifyk` hold the paint bake and the thinning to their JavaScript twins (`ref/paint.js`, meshoptimizer).
+- `vehiclek` checks each kind's far stand-in and the launch pad's kept measurements; `simplifyk` holds the thinning to meshoptimizer.
 
 ## Car handling test
 

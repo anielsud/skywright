@@ -127,7 +127,7 @@ export class ThingsK {
   paint(L) {
     const E = this.E; if (!told.has(E)) { told.add(E); E.areset(); E.linearGiven(linear(E)); } const P = (this.paints ||= new Paints(E, [])), pics = (this.ctx.pics ||= new Pictures(this.ctx));
     for (const m of L) { if (this.coats.has(m)) continue; const { U, f } = harvest(m), [d, w] = P.record(m), S = f.livery ? this.scheme(U, pics) : -1; P.pics.forEach((t, k) => { if (t && !this.wears.has(k)) this.give(k); });
-      E.areset(); this.coats.set(m, E.thingsCoat(this.p, put(E, d), put(E, w), (f.livery ? DID.LIVERY : 0) | (f.cabin ? DID.CABIN : 0) | (f.lamp ? DID.LAMP : 0), f.livery ? U.livMask?.value ?? 0 : 0, f.finish ? f.finK : f.relief ? U.uRelK?.value ?? 0 : -1, S)); }
+      E.areset(); this.coats.set(m, E.thingsCoat(this.p, put(E, d), put(E, w), (f.livery ? DID.LIVERY : 0) | (f.cabin ? DID.CABIN : 0) | (f.lamp ? DID.LAMP : 0), f.livery ? U.livMask?.value ?? 0 : 0, f.finish ? f.finK : f.relief ? U.uRelK?.value ?? -1 : -1, S)); }
   }
   scheme(U, pics) {
     const t = U.livData.value; let k = this.schemes.get(t); if (k !== undefined) return k; const E = this.E, art = U.livArt?.value, a = art ? this.paints.picture(art) : 0, id = pics.take(t); E.areset(); k = E.thingsScheme(this.p, id, a, art && art.flipY && !art.isDataTexture && !art.image?.data ? 1 : 0, U.livN?.value ?? 24, put(E, t.image.data)); this.schemes.set(t, k); return k;

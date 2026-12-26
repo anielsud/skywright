@@ -10,6 +10,7 @@
 #include "pen.h"
 #include "fit.h"
 #include "join.h"
+#include "unpack.h"
 #include "fit.cpp"
 namespace cutting {
 #include "cut.cpp"
@@ -32,8 +33,8 @@ EX(weave) float* weave(const painting::Attr* A, int na, int nv, int size) {
   for (int k = 0; k < na; k++) { const painting::Attr& a = A[k]; const int z = a.w; if (!a.type) { const float* s = (const float*)a.p; for (int i = 0; i < nv; i++) for (int c = 0; c < z; c++) o[i * size + at + c] = s[i * z + c]; } else for (int i = 0; i < nv; i++) for (int c = 0; c < z; c++) o[i * size + at + c] = (float)painting::rd(a, i, c); at += z; } return o;
 }
 EX(unweave) float* unweave(const float* s, int nv, int size, int at, int z) { float* o = (float*)halloc(nv * z * 4); for (int i = 0; i < nv; i++) for (int c = 0; c < z; c++) o[i * z + c] = s[i * size + at + c]; return o; }
-#include "plait.h"
-EX(plait) void plait(const u8* s, int n, int b, int corners, u8* o) { plaitOut(s, n, b, corners, o); }
+// a stored model's array put together at o (src/partModels.js): 1, or 0: its bytes are not whole
+EX(unpack) int unpack(const u8* s, int bytes, int n, int kind, u8* o) { return packed::unpack(s, bytes, n, kind, o); }
 #include "build/model.h"
 #include "build/tree.h"
 #include "build/lamps.h"
