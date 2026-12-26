@@ -47,7 +47,7 @@ static const double* bridges(Making& M) {
   auto& B = M.data->more->bridges; if (!B.f.out) return 0; BridgeFile F(B); const int most = M.tier == 3 ? 5 : M.tier == 2 ? 3 : 1, u = M.tier == 3, n = F.mesh.n, nc = F.cable.n; // (how many of its levels a tier has)
   static constexpr double NEAR2[4] = {4000, 1, 1500, 2}, NEAR3[6] = {6000, 1, 2500, 3, 1000, 4}; /* (m from its nearest point, and the level from there on) */ const int nr = M.tier == 3 ? 3 : M.tier == 2 ? 2 : 0; double* reach = anew<double>(nr * 2 + 1); memcpy(reach, M.tier == 3 ? NEAR3 : NEAR2, (u32)nr * 16);
   Arch* A = azero<Arch>(n + 1); for (int k = 0; k < n; k++) {
-    const BridgeFile::Mesh& m = F.mesh[k]; const int L = lo(most, m.levels); if (L < 1) { F.bad = true; break; } const double s = 1 / F.pq, nv = m.n[L - 1] * 4; static constexpr int EACH[5] = {8, 8, 4, 4, 4}; u32* q = anew<u32>(5 * (sizeof(uptr) / 4)); uptr* p = (uptr*)q; for (int e = 0; e < 5; e++) p[e] = (uptr)F.bytes(m.at[e], nv * EACH[e]);
+    const BridgeFile::Mesh& m = F.mesh[k]; const int L = lo(most, m.levels); if (L < 1) { F.bad = true; break; } const double s = 1 / F.pq, nv = m.n[L - 1] * 4; static constexpr int EACH[5] = {8, 8, 4, 4, 4}; uptr* p = (uptr*)anew<double>(5); for (int e = 0; e < 5; e++) p[e] = (uptr)F.bytes(m.at[e], nv * EACH[e]);
     float *own = anew<float>(6), *stand = azero<float>(16), *round = anew<float>(6); for (int e = 0; e < 6; e++) { own[e] = (float)m.box[e]; round[e] = (float)(m.box[e] * s + (e % 3 == 0 ? m.c[0] : e % 3 == 2 ? m.c[1] : 0) + (e < 3 ? -1 : 1)); } stand[0] = stand[5] = stand[10] = (float)s; stand[12] = (float)m.c[0]; stand[14] = (float)m.c[1]; stand[15] = 1;
     Span* sp = azero<Span>(1); sp->levels = L; for (int e = 0; e < 5; e++) sp->n[e] = (i32)(m.n[e] * 6); if (L > 1) { memcpy(sp->a, m.p0, 24); memcpy(sp->b, m.p1, 24); sp->half = m.half; } A[k] = {nv, at(p), at(own), at(stand), at(round), at(sp)};
   }
@@ -145,5 +145,6 @@ EX(rwFrame) int rwFrame(game::queue::JobQueue* q, int here) { Making& M = game::
 // what draws them, whoever asks lets it go (src/lastingK.js); how many squares' meshes there are
 EX(rwTake) game::Tracks* rwTake() { game::Railways* R = game::railways(game::theMaking()); if (!R) return 0; R->taken = true; return R->T; }
 EX(rwCount) int rwCount(const game::Tracks* T) { return T->Q.n; }
+EX(rwCorners) double rwCorners(const game::Tracks* T) { double n = 0; for (int k = 0; k < T->Q.n; k++) n += T->Q.p[k].ni; return n; } // (of all of them: tests)
 // what this World has in the renderer and keeps itself goes from there: its city's meshes, its railways' (the layers that draw them gone before). The records: penTape of it, one at a time: which 0, 1 ..; 0: no more
 EX(cvLeave) game::Kit* cvLeave(int which) { Making& M = game::theMaking(); if (which == 0 && M.sky_ && !M.sky_->taken) { M.sky_->c->leave(1); return M.sky_->c; } if (which < 2 && M.rails_ && !M.rails_->taken) { M.rails_->T->leave(true); return M.rails_->T; } return 0; }

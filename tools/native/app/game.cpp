@@ -84,8 +84,11 @@ static struct Game {
     void looks() { const double* o = game_stageIn(S); const std::pair<const char*, double> L_[] = { { "exposure", 1 }, { "hdrOn", o[HDR] }, { "hdrGain", o[GAIN] }, { "hdrThr", o[THRESHOLD] }, { "lookOn", o[ENV - 1] }, { "lookEnv", o[ENV] }, { "lookGlass", o[GLASS] }, { "lookK", 1.8 }, { "lookSheen", 0.05 }, { "shadeOn", o[FILLED - 1] }, { "shadeFill", o[FILLED] }, { "toneHemi", o[HEMI] }, { "toneEnv", o[ENVK] } }; for (auto& q : L_) put(q.first, q.second); }
     // a layer, of what it is of: made if this quality has it and its files are here. at: the place what it draws is kept in (null: the session's). after: where among the rest
     bool layer(const char* name, std::initializer_list<double> of, OnePlace* at = nullptr, const char* more = nullptr, std::function<const double*()> late = nullptr) { // (more: a picture it takes besides; late: what it is of, asked for when all it takes is here)
-        const int no = host.named(0, name); Hold* h = game_holdNew(S, no, more ? host.named(3, more) : -1); host.serve(); if (!h) return false; host.finish(); if (game_stageReady(S, h) != 1) { why = std::string(name) + ": its files are not all there"; lost++; game_holdLet(S, h); host.serve(); return false; }
-        game_worldIn(at); double a[16] = {}; std::copy(of.begin(), of.end(), a); if (late) if (const double* q = late()) memcpy(a, q, sizeof a); Kit* k = game_layerNew(S, h, a); give(game_penTape(k)); Shown* l = game_showPut(show, game_layerKind(no), k, at, double(L.size() + 2), ++ids); game_worldIn(nullptr); L.push_back({ name, no, h, k, l, at }); return true;
+        const int no = host.named(0, name); Hold* h = game_holdNew(S, no, more ? host.named(3, more) : -1); host.serve(); if (!h) return false; host.finish(); if (game_stageReady(S, h) != 1) { missed(name, h); return false; } made(name, no, h, of, at, late); return true;
+    }
+    void missed(const char* name, Hold* h) { why += (why.empty() ? "" : "; ") + std::string(name) + ": its files are not all there"; lost++; game_holdLet(S, h); host.serve(); }
+    void made(const char* name, int no, Hold* h, std::initializer_list<double> of, OnePlace* at, const std::function<const double*()>& late) {
+        game_worldIn(at); double a[16] = {}; std::copy(of.begin(), of.end(), a); if (late) if (const double* q = late()) memcpy(a, q, sizeof a); Kit* k = game_layerNew(S, h, a); give(game_penTape(k)); Shown* l = game_showPut(show, game_layerKind(no), k, at, double(L.size() + 2), ++ids); game_worldIn(nullptr); L.push_back({ name, no, h, k, l, at });
     }
     void drop(size_t k) { Layer l = L[k]; L.erase(L.begin() + long(k)); game_showOut(show, l.line); game_worldIn(l.home); game_layerEnd(S, l.no, l.kit); give(game_penTape(nullptr)); game_worldIn(nullptr); game_holdLet(S, l.hold); host.serve(); }
     void close() { hallOut(); while (!L.empty()) drop(L.size() - 1); W = nullptr; }
@@ -170,23 +173,31 @@ static struct Game {
 
     // ---- a place's streets, a city and its landmarks, the railways (kern/cityShown.h says what each layer is made of; the World itself, wmNear, brings in what is near)
     double streets = 0, citySigns = 0, told_[4] = {}; /* (told_: how the city stands, cvSay: for tests) */ // (streets: the water's look at them, 0: no new ground here; citySigns: the city's signs)
+    // what is to be set up once all it takes is here: the walls come from the store and are baked, as long as that takes. low: not seen from high up
+    struct Due { const char* name; int no; Hold* hold; OnePlace* at; double s; bool low; }; std::vector<Due> due;
     void cityUp(double s) {
         // (own: what a layer draws with is kept in its World's place; the rest's is the session's)
         static const struct { const char* name; bool own; } UP[] = { { "world.squares", false }, { "world.parts", false }, { "world.towns.city", false }, { "world.towns.signs", true }, { "world.towns.bridges", false }, { "world.towns.bridgeLights", false }, { "world.towns.landmarks", false }, { "world.towns.rails", true } };
         game_worldIn(home); streets = num(game_cvWets()); citySigns = 0; game_worldIn(nullptr);
         for (const auto& u : UP) {
-            const int no = host.named(0, u.name); OnePlace* const at = u.own ? home : nullptr; game_worldIn(home); const double* q = game_cvOf(no); if (q && !strcmp(u.name, "world.towns.signs")) citySigns = q[1]; game_worldIn(nullptr); if (!q || (!strcmp(u.name, "world.towns.signs") && !tier) || (!strcmp(u.name, "world.towns.bridgeLights") && tier < 3)) continue;
-            if (layer(u.name, { s }, at, nullptr, [&, no, at] { game_worldIn(home); const double* o = game_cvOf(no); static double a[16]; if (o) memcpy(a, o, sizeof a); a[0] = s; game_worldIn(at); return (const double*)a; })) L.back().low = strcmp(u.name, "world.squares") && strcmp(u.name, "world.towns.city");
+            const int no = host.named(0, u.name); game_worldIn(home); const double* q = game_cvOf(no); if (q && !strcmp(u.name, "world.towns.signs")) citySigns = q[1]; game_worldIn(nullptr); if (!q) continue;
+            if (Hold* h = game_holdNew(S, no, -1)) due.push_back({ u.name, no, h, u.own ? home : nullptr, s, strcmp(u.name, "world.squares") && strcmp(u.name, "world.towns.city") }); host.serve(); // (none: this quality has none of it)
+        }
+    }
+    void cityCome() {
+        for (size_t i = 0; i < due.size();) {
+            const Due d = due[i]; const int is = game_stageReady(S, d.hold); if (!is) { i++; continue; } due.erase(due.begin() + long(i)); if (is < 0) { missed(d.name, d.hold); continue; }
+            made(d.name, d.no, d.hold, { d.s }, d.at, [&] { game_worldIn(home); const double* o = game_cvOf(d.no); static double a[16]; if (o) memcpy(a, o, sizeof a); else memset(a, 0, sizeof a); a[0] = d.s; game_worldIn(d.at); return (const double*)a; }); L.back().low = d.low;
         }
     }
     void city_(const Frame& f) {
-        game_worldIn(home); game_rwFrame(nullptr, 0); streets = num(game_cvWets()); memcpy(told_, game_cvSay(), sizeof told_); game_worldIn(nullptr); if (Shown* l = line("world.squares")) { l->v[0] = num(soil); l->v[1] = num(S); } if (Shown* l = line("world.parts")) l->v[0] = fmod(f.t, 4140); /* (the lights' cycle: src/trafficK.js clockOf) */
+        cityCome(); game_worldIn(home); game_rwFrame(nullptr, 0); streets = num(game_cvWets()); memcpy(told_, game_cvSay(), sizeof told_); game_worldIn(nullptr); if (Shown* l = line("world.squares")) { l->v[0] = num(soil); l->v[1] = num(S); } if (Shown* l = line("world.parts")) l->v[0] = fmod(f.t, 4140); /* (the lights' cycle: src/trafficK.js clockOf) */
         // (from high up the near city isn't drawn, the far one sinks into the ground between 9 and 14 km, and then isn't either: src/world.js highHide)
         if (Shown* l = line("world.towns.city")) { const double k = std::min(1.0, std::max(0.0, (eye[1] - 9000) / 5000)), sink = k * k * (3 - 2 * k); l->v[0] = (high ? 0 : 7) | (high && sink >= 1 ? 0 : 8); l->v[1] = 0; l->v[2] = ::floor(sink * 600 + 0.5); }
         if (Shown* l = line("world.towns.signs")) l->v[4] = citySigns; if (Shown* l = line("world.towns.rails")) l->v[0] = !high;
     }
     // the World's own meshes given back, before it goes itself
-    void cityOut() { for (int k = 0; home; k++) { game_worldIn(home); Kit* q = game_cvLeave(k); if (q) give(game_penTape(q)); game_worldIn(nullptr); if (!q && k) break; } streets = citySigns = 0; memset(told_, 0, sizeof told_); }
+    void cityOut() { for (const Due& d : due) game_holdLet(S, d.hold); due.clear(); host.serve(); for (int k = 0; home; k++) { game_worldIn(home); Kit* q = game_cvLeave(k); if (q) give(game_penTape(q)); game_worldIn(nullptr); if (!q && k) break; } streets = citySigns = 0; memset(told_, 0, sizeof told_); }
 
     // the smoke's and the flashes' layers go with a flight (its particles are counted from its own start), the rest stay as long as the World
     void smoke(const Ran& r) { const uint32_t now = runFx() ? r.flight : 0; if (now == flight) return; parted(nullptr); if (!(flight = now)) return; Figure* f = runFigure(); if (f) { std::vector<const char*> all = WORLDS; all.insert(all.end(), FLIGHTS.begin(), FLIGHTS.end()); view(all, r.tier, r.place->id, f); figShow(f, S, r.tier); }
@@ -248,7 +259,7 @@ void gameEvent(uint32_t op, const uint8_t* p, uint32_t) {
 }
 void gameFrame(const Frame& f) {
     static double held[7]; const bool holds = f.in[8] == 1; if (holds) memcpy(held, f.in + 9, sizeof held); runEye(holds ? held : nullptr); // (a test's camera: page/index.html eye)
-    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const Ran& r = runFrame(f.now, double(f.w) / f.h, int(o[BUSY]) + int(s.compilesPending) + G.host.waiting()); G.mine[1] = r.ratio; G.mine[2] = r.share;
+    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const Ran& r = runFrame(f.now, double(f.w) / f.h, int(o[BUSY]) + int(s.compilesPending) + G.host.waiting() + int(G.due.size())); G.mine[1] = r.ratio; G.mine[2] = r.share;
     if (!G.home) G.look(f, r.tier); else if (r.eye) { memcpy(G.eye, r.eye, 56); G.fov = r.eye[7] > 0 ? r.eye[7] : 60; G.seen = true; if (holds) { memcpy(G.eye, held, sizeof held); G.fov = f.in[16]; } } /* (none for a frame or two between a flight and the same again: as it last was) */
     if (f.draw && (!G.home || G.seen)) G.draw(f, r); // (what only feeds the drawing is left out of a frame the core won't draw: src/gfx/coreLoop.js)
     f.out[0] = f.t; f.out[1] = G.hour; f.out[2] = G.eye[2];

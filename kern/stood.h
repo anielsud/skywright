@@ -120,7 +120,7 @@ static void many(Stood& T, int look, Lists f) { // (its box, and how far it reac
 // ---- New York's landmark bridges: every tower and girder (its walls Low's at every quality), then its cables, or Low's lines for them; see-through, so after what isn't. A metre and more of room round them: they are widened far off
 static void bridges(Stood& T, const Arches& A) {
   auto at = [](double p) { return (const float*)(uptr)p; }; T.nReach = (i32)A.reaches; memcpy(T.reach, at(A.reach), (u32)T.nReach * 16);
-  for (int k = 0; k < (int)A.n; k++) { const Arch& a = ((const Arch*)(uptr)A.arch)[k]; const u32* q = (const u32*)(uptr)a.lists; const void* L[5]; for (int e = 0; e < 5; e++) L[e] = (const void*)(uptr)q[e]; T.span(wear(T, BRIDGES), (int)a.n, L, at(a.own), at(a.at), at(a.round), *(const Span*)(uptr)a.span); }
+  for (int k = 0; k < (int)A.n; k++) { const Arch& a = ((const Arch*)(uptr)A.arch)[k]; const uptr* q = (const uptr*)(uptr)a.lists; const void* L[5]; for (int e = 0; e < 5; e++) L[e] = (const void*)(uptr)q[e]; T.span(wear(T, BRIDGES), (int)a.n, L, at(a.own), at(a.at), at(a.round), *(const Span*)(uptr)a.span); }
   Ways w = {40, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 0}; auto thin = [&](int look, const Given& f, int kind, int prim) { T.built(wear(T, look), {(i32)f.corners, at(f.pos), at(f.nor), 0, 0, at(f.ix), (i32)f.indices, f.wide != 0 ? 4 : 2, {}}, at(f.col), kind, prim, UNIT, w); };
   for (int k = 0; k < (int)A.cables; k++) thin(CABLES, ((const Given*)(uptr)A.cable)[k], 2, 4); if (A.line) { w.round = 1; thin(HANGERS, *(const Given*)(uptr)A.line, 0, 1); }
 }
