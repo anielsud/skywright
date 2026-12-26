@@ -14,7 +14,7 @@ extern "C" void fileAsk(u32 id, const char* path, double urgency); // (tools/nat
 extern "C" void p_place(u32, int, int, double) __attribute__((weak));
 void p_place(u32, int, int, double) {}
 #endif
-} namespace game { static bool lateFile(u32 id, int state, u8* b, u32 n); } namespace nature {
+} namespace game { static bool lateFile(u32 id, int state, u8* b, u32 n); namespace citystream { static void stripCame(u32 id, int state, u8* b, u32 n); } } namespace squares { static void fileIn(u32 id, int state, u8* b, u32 n); } namespace nature {
 struct Loading {
   enum { DATA = PlaceData::FILES, PHOTO = DATA, PHOTO_FAR, CITY, STATUE, NET, LAYOUT, SETBACKS, BRIDGES, STAMPS, SQUARES, FITS, FARCITY, CLIFF, STREETS, FILES, MODELS = 24, PICTURES, CARS, ATLAS, BLOCKS, READY, WHOLE = 31, NEAR = 64, LOAD = 4096 };
   // (MODELS to READY: the page's own, told and answered as the files it opens: what stands at a place, the vehicle's pictures, the street cars, the walls' pictures; the photographs as the chip holds them (once the rest is in); that the World is being built, on the screen)
@@ -101,7 +101,7 @@ EX(ldOpen) u32 ldOpen(PlaceData* P, const char* dir, const char* photo, int tier
 EX(ldFrom) void ldFrom(u32 num, double x, double z, int road) { if (Loading* L = loadOf(num)) { L->from = road ? 2 : 1; L->at0[0] = x; L->at0[1] = z; } }
 EX(ldAt) const double* ldAt(u32 num) { Loading* L = loadOf(num); return L && L->from ? L->at0 : 0; } // (where it starts, about: x, z; 0: it wasn't said)
 EX(ldGo) void ldGo(u32 num) { InLand s; if (Loading* L = loadOf(num)) L->begin(); }
-EX(ldFile) void ldFile(u32 id, int state, u8* b, u32 n) { if (id < Loading::LOAD) { game::lateFile(id, state, b, n); return; } /* (no load's: placeTrees.h) */ InLand s; Loading* L = loadOf(id / Loading::LOAD); if (L) L->file(id % Loading::LOAD, state, b, n); else hfree(b); }
+EX(ldFile) void ldFile(u32 id, int state, u8* b, u32 n) { if (id >> 30) { if (id >> 30 == 1) squares::fileIn(id, state, b, n); else game::citystream::stripCame(id, state, b, n); return; } /* (a square's: squareRun.h; an old street's: cityHost.h) */ if (id < Loading::LOAD) { game::lateFile(id, state, b, n); return; } /* (no load's: placeTrees.h) */ InLand s; Loading* L = loadOf(id / Loading::LOAD); if (L) L->file(id % Loading::LOAD, state, b, n); else hfree(b); }
 EX(ldOpened) void ldOpened(u32 num, int k, const char* why) { InLand s; if (Loading* L = loadOf(num)) L->opened(k, why); }
 EX(ldWhy) const char* ldWhy(u32 num) { Loading* L = loadOf(num); return L ? L->why : 0; }
 // a file's bytes, for who opens it (the app: the website's page keeps those it opens, and hands over none)

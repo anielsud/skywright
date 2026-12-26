@@ -78,5 +78,5 @@ void placeLoad(const std::string& id, int tier, std::function<void(double)> shar
     auto G = std::make_shared<Going>(); G->P = std::make_unique<Place>(); G->P->id = id; G->P->tier = tier; G->share = std::move(share); G->done = std::move(done); G->from = p_clock(); G->P->data = game_pdOpen(id.c_str());
     const uint32_t load = game_ldOpen(G->P->data, ("assets/real/" + id + "/").c_str(), "", tier, WANT_NET | WANT_LAYOUT | WANT_SETBACKS | START | WANT_BLOCKS); gLoads[load] = G; photos(load, G); game_ldGo(load);
 }
-bool placeHas(uint32_t id) { const uint32_t k = id % 4096; if (k != PHOTO && k != PHOTO_FAR) return false; next([id] { game_ldFile(id, sky::FILE_CAME, nullptr, 0); }); return true; } // (LOAD * the load's number + the file's)
+bool placeHas(uint32_t id) { const uint32_t k = id % 4096; if (id < 4096 || id >> 30 || (k != PHOTO && k != PHOTO_FAR)) return false; /* (a load's; not a late file's, placeTrees.h, nor a square's, squareRun.h) */ next([id] { game_ldFile(id, sky::FILE_CAME, nullptr, 0); }); return true; } // (LOAD * the load's number + the file's)
 void placeFrame() { for (;;) { std::vector<std::function<void()>> L; { std::lock_guard<std::mutex> l(gLock); L.swap(gNext); } if (L.empty()) return; for (auto& f : L) f(); } }

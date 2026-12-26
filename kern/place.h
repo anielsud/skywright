@@ -7,6 +7,7 @@
 #pragma once
 #include "here.h"
 #include "noise.h"
+namespace squares { struct Going; }
 namespace game {
 struct Making {
   // what is in: a file, or made by a step
@@ -17,7 +18,7 @@ struct Making {
 
   // the layout's chunks: their side, the grid's corner and size, a byte each (1: there is one)
   struct Grid { double S; i32 i0, j0, n, m; u8* b; };
-  nature::PlaceData* data; struct Growth* grown; struct Towns* towns; struct Skyline* sky_; struct crowd::Folk* folk; struct Wreck* wreck; nature::Outer* outer; double startX, startZ; const nature::Here* here; CloseUp* close; bool stands; i32 nPlazas; Laying* lay; Weather* wx; CloudField* sky; Grid laid; double time, moon; u32 dice; i32 kind, nJunctions; bool lit, squared; enum { ROADS = 1, WEATHER = 2, CLOUDS = 4 }; u32 ours; char why[300]; // (what it is made of; the hour, the moon's age and the kind of weather (looks.h WEATHERS) it starts with; dice: the weather's own chance; lit: the hour is known; squared: the new ground's squares are here; ours: what it opened or made that no page has taken yet, plTook; why: what stopped it)
+  nature::PlaceData* data; squares::Going* streets_; struct Growth* grown; struct Towns* towns; struct Skyline* sky_; struct crowd::Folk* folk; struct Wreck* wreck; nature::Outer* outer; double startX, startZ; const nature::Here* here; CloseUp* close; bool stands; i32 nPlazas; Laying* lay; Weather* wx; CloudField* sky; Grid laid; double time, moon; u32 dice; i32 kind, nJunctions; bool lit, squared; enum { ROADS = 1, WEATHER = 2, CLOUDS = 4 }; u32 ours; char why[300]; // (what it is made of; the hour, the moon's age and the kind of weather (looks.h WEATHERS) it starts with; dice: the weather's own chance; lit: the hour is known; squared: the new ground's squares are here; streets_: those, where it brings them in itself (placeWhole.h); ours: what it opened or made that no page has taken yet, plTook; why: what stopped it)
   const Grid& grid_(); bool within(double x0, double z0, double x1, double z1); void stop(const char* a, const char* b, const char* c = "", const char* d = "");
   void openWeather(); void roadsIn(); void waterways(); void ponds(); void lines(); void overWater(); /* (placeWaters.h) */ void seas(); bool seaIsle() const; /* (waterBed.h) */ void strips(); void onMap(); void ground(const roadnet::JOut& J); /* (placeStand.h) */ void trees(); void wooded(const struct Growth& g); /* (placeTrees.h) */ void houses(); /* (placeTowns.h) */ void buildTowns(); void cityStands(); /* (placeSkyline.h) */ void crowd(); void ruin(); void tiles(); void bared(); /* (placeRest.h) */ void firstWeather(); void weather(int k, double detail); void clouds(double detail); void hour(double t, double moon); // (placeSteps.h)
   bool whole(const char* what = 0); void airfield(); void standing(sites::Park& P, models::Text model, V3 O, double yaw, double seen); void stunts(); void waterPark(); void helipads(); void solids(); void launchPad(); void marinaStep(); void finished(); // (placeBuilt.h)

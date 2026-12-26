@@ -12,15 +12,16 @@
 //             ground under them still has them baked in, or something else draws them). Whoever plants the trees (planted) is told which came. signs: how many
 //             squares have road signs among them (kern/boards.h): on every square then, the old survey's gantries and one-way arrows (kern/signs.h) are not made
 //   what is wanted, fetched, opened, put in, drawn, let go    compiled code (kern/squareRun.h, squareStream.h), in the session's module, which holds every square that is in and
-//             draws them (src/gfx/layers/squares.js, kern/sheets.h). Here: a file's bytes when it asks for them (packs.js siteBytes: on the site they are in packs only), its jobs carried to the
-//             stream workers (kern/jobs.cpp JOB_SQUARE), and what comes and goes told to whoever listens, and to each worker that has been given the World's ground (pool.js)
+//             draws them (src/gfx/layers/squares.js, kern/sheets.h). Here: a file's bytes when it asks for them (packs.js siteBytes: on the site they are in packs only), and what comes and goes
+//             told to whoever on the page listens, and to each worker that has been given the World's ground (pool.js)
 //   a file the index names that is missing or broken is an error, said once and kept in lost: it stops the load (broken: main.js); in flight its square stays bare ground, never old roads
-import { noWorld } from './worldK.js';
+import { ASK, noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
-import { gunzipNow } from './gunzip.js';
 import { streamPool } from './pool.js';
+import { crewed } from './crewK.js';
 import { opened, closed } from './doors.js';
-import { Postbox, landed, errand, run } from './groundDoor.js';
+import { landed } from './groundDoor.js';
+import { textAt } from './placeK.js';
 import { STEP } from './stepClock.js';
 import { siteBytes, nearFirst } from './packs.js';
 import { recipe, outer, creasesOf } from './bare.js';
@@ -31,16 +32,22 @@ export const DRIVEN = { low: 950, medium: 1150, high: 1450, ultra: 1750 }, LANES
 // how far a square is near, fetched near, kept near, drawn at all and kept at all, and its ways had (m; kern/squareStream.h Reach), by tier
 const REACH = { low: [700, 950, 1250, 3000, 3300], medium: [800, 1050, 1350, 3400, 3650], high: [1000, 1250, 1550, 3450, 3700], ultra: [1200, 1450, 1750, 3450, 3700] }; /* (kern/placeRest.h REACHES) */ for (const k in REACH) REACH[k].push(DRIVEN[k] + LANES);
 const CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living street', 'service', 'motorway ramp', 'trunk ramp', 'primary ramp', 'secondary ramp', 'tertiary ramp', 'busway']; // (a lane's l_class)
-const [NEAR, LIBRARY, FETCH, POST, PUT, OUT, LEAVE, LOST] = [0, 1, 2, 3, 4, 5, 6, 7]; // (kern/squareRun.h DS_*)
+const [NEAR, PUT, OUT, LEAVE, LOST] = [0, 1, 2, 3, 4]; // (kern/squareRun.h DS_*)
 
+// a square's file the C++ asks for: its bytes straight into the module, or that there is none (1), or why it didn't come (2)
+const LIVE = new Set(); // (those there are: whose folder a file is in says who reads it)
+ASK.squares = { ask(id, path) {
+  const Q = [...LIVE].reverse().find((q) => path.startsWith(q.dir)), said = (state, b) => { const { E } = noWorld(), u = new Uint8Array(b), p = u.length ? E.fileRoom(u.length) >>> 0 : 0; if (p) new Uint8Array(E.memory.buffer, p, u.length).set(u); E.ldFile(id, state, p, p ? u.length : 0); };
+  (Q ? Q.bytes(path) : siteBytes(path)).then((z) => said(0, z), (e) => said(e?.gone ? 1 : 2, new TextEncoder().encode(String(e?.message || e))));
+} };
 const text = (E, L) => landed(E, new TextEncoder().encode(L.map((k) => k + '\n').join('') + '\0'));
 
 export class Squares {
   // a World's (none: what the session's module holds of the last World's let go)
   static of(w, D) { if (D?.index.n.length || D?.index.m?.length) return new Squares(w, D); noWorld().E.squareForget(); return null; }
   constructor(w, { index, dir, read = siteBytes }) {
-    this.w = w; this.index = index; this.dir = dir; this.read = read; this.lost = []; this.subs = []; this.planted = []; this.users = new Set(); this.gone = false; this.why = ''; this.broken = null;
-    const n = index.n, m = index.m || []; this.late = []; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
+    this.w = w; this.index = index; this.dir = dir; this.read = read; this.lost = []; this.subs = []; this.planted = []; this.users = new Set(); this.gone = false; this.broken = null; this.late = []; LIVE.add(this);
+    const n = index.n, m = index.m || []; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
     for (let i = 0; i < m.length; i += 3) { a0 = Math.min(a0, m[i + 1]); a1 = Math.max(a1, m[i + 2]); c0 = Math.min(c0, m[i]); c1 = Math.max(c1, m[i]); }
     Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1; for (let i = 0, t = index.t; i < t.length; i += 2) this.is[(t[i + 1] - c0) * this.na + t[i] - a0] = 3; /* (2: ways too, 4: parts) */ for (let i = 0, p = index.p || []; i < p.length; i += 2) this.is[(p[i + 1] - c0) * this.na + p[i] - a0] |= 4;
     for (let i = 0; i < m.length; i += 3) this.is.fill(33, (m[i] - c0) * this.na + m[i + 1] - a0, (m[i] - c0) * this.na + m[i + 2] - a0 + 1); /* (32: made here) */
@@ -49,8 +56,8 @@ export class Squares {
     if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
     if (index.bed) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 16; /* (16: no city's) */
     const E = (this.E = noWorld().E), parts = !!index.p?.length, own = w.real?.p && w.real.squares?.index === index; if (!own) { const at = putIn(E, this.is); E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(REACH[w.qName] || REACH.medium)); } /* (own: the place's: read there, kern/placeRest.h sqPlace; else the tests') */
-    this.post = new Postbox((o, r) => this.back(o, r), (why) => { console.error(`[squares] a stream worker failed: ${why}`); E.sqDead(this.p); }); this.who = opened((...a) => this.door(...a));
-    this.p = own ? E.sqPlace(w.real.p, Math.max(0, ['low', 'medium', 'high', 'ultra'].indexOf(w.qName)), this.who, this.post.q) >>> 0 : E.sqNew(this.who, this.post.q, index.bed ? 2 : index.water ? 0 : 1, /* (kern/squares.h BED, HAS_WATER, LOW_SEA) */ index.names?.length || 0, parts ? text(E, index.names) : 0, parts ? text(E, index.off) : 0) >>> 0; if (parts) E.sqLibrary(this.p);
+    const q = crewed(); this.who = opened((...a) => this.door(...a));
+    this.p = own ? E.sqPlace(w.real.p, Math.max(0, ['low', 'medium', 'high', 'ultra'].indexOf(w.qName)), this.who, q) >>> 0 : E.sqNew(this.who, q, index.bed ? 2 : index.water ? 0 : 1, /* (kern/squares.h BED, HAS_WATER, LOW_SEA) */ index.names?.length || 0, parts ? text(E, index.names) : 0, parts ? text(E, index.off) : 0, text(E, [dir, index.id, index.lib ?? ''])) >>> 0;
   }
   // is there a square here? is all of a box squares? does it touch one?
   at(a, c) { const i = a - this.a0, j = c - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && this.is[j * this.na + i] !== 0; }
@@ -77,30 +84,18 @@ export class Squares {
   door(what, a, c, far, x) {
     switch (what) {
       case NEAR: nearFirst(a, c); return; /* (what isn't on this device yet: from here outwards) */
-      case LIBRARY: this.library(); return;
-      case FETCH: this.bytes(a, c, far).then((z) => { if (!this.gone) this.E.sqFile(this.p, a, c, far, landed(this.E, z), z.byteLength); }, (e) => { if (this.gone) return; this.why = `cannot be fetched (${e?.message || e})`; this.E.sqMissed(this.p, a, c, far, e?.gone ? 1 : 0); }); return;
-      case POST: { const o = Object.assign(errand(this.E, a), { a: c, c: far, far: x }); if (o.worker < 0) this.back(o, run(o)); else this.post.post(o, 'square.square', this.E.sqGen(this.p)); return; }
       case PUT: { if (far < 2) { const g = this.w.ground, P = streamPool(); if (P && g) P.squareIn(g, this.standOf({ p: this.E.sqLast(this.p) >>> 0 })); } const box = [a * SIDE, c * SIDE, (a + 1) * SIDE, (c + 1) * SIDE]; if (far === 3) for (const f of this.planted) f(...box); else if (far < 2 && (x || !far)) for (const f of this.subs) f({ x0: box[0], z0: box[1], x1: box[2], z1: box[3], k: `s${a},${c}` }); return; }
       case OUT: { const g = this.w.ground, P = streamPool(); if (P && g) P.squareOut(g, a, c, far); return; }
       case LEAVE: for (const f of this.users) f(); return;
-      case LOST: this.lose({ a, c, far, why: this.why }, this.path(a, c, far));
+      // (a file that can't be used, and why: the load is stopped by it (runK.js), till the first view is in; after that it is only said)
+      case LOST: { const said = textAt(this.E, x), at = said.indexOf(': '); this.lost.push({ a, c, far, why: said.slice(at + 2) }); console.error('[squares]', said); if (this.p && !this.broken) { const b = textAt(this.E, this.E.sqBroken(this.p)); if (b) this.broken = new Error(b); } }
     }
   }
-  // the bytes of a square: its file; where there is a bed, what is known of the ground on its borders before it; that alone where it is made here. One beside the old terrain waits till that is built
-  async bytes(a, c, far) {
-    const made = far < 2 && this.made(a, c), z = made ? null : await this.read(this.path(a, c, far)); if (!this.index.bed || far > 1) return z;
-    if (outer(a, c, this.made, this.rim) && !this.w?.ground?.Hh) { await null; if (!this.gone && !this.w.ground?.Hh) await new Promise((f) => this.late.push(f)); } if (this.gone) return z; return recipe(this.w, a, c, this.made, this.rim, z, (this.creases ||= creasesOf(this.w, this.index.x)));
-  }
-  // a file that can't be used, and why: the load is stopped by it (runK.js), till the first view is in; after that it is only said
-  lose(e, at) { this.lost.push(e); const err = new Error(`${at}: ${e.why}`); console.error('[squares]', err.message); if (this.state(9) < 0) this.broken ||= err; }
-  // (where a file of a square is: the one place that says so)
-  path(a, c, far) { return `${this.dir}${'nftp'[far]}/${a}_${c}.gz?v=${this.index.id}`; }
-  back({ a, c, far }, r) { if (this.gone) return; const b = r.bufs[0]; if (r.end) this.why = r.why; this.E.sqOpened(this.p, a, c, far, r.end ? 0 : landed(this.E, b), r.end ? 0 : b.byteLength); }
-  // the parts' library: it comes, before any of their files, or is said to be lost
-  library() {
-    const at = `${this.dir}parts.gz?v=${this.index.lib}`, { E } = this, lost = (why) => this.lose({ far: 3, why: `${why}: no placed parts` }, at);
-    this.read(at).then((z) => { if (this.gone) return; let b; try { b = gunzipNow(new Uint8Array(z)); } catch (e) { E.sqLibraryCame(this.p, 0, 0, 1); lost(e.message); return; } const e = E.sqLibraryCame(this.p, landed(E, b), b.length, 0); if (e) lost((e & 255) === 4 ? `it has no ${this.index.names[e >> 8]}` : 'not a library this game knows'); },
-      (e) => { if (!this.gone && E.sqLibraryCame(this.p, 0, 0, e?.gone ? 1 : 0)) lost(String(e?.message || e)); });
+
+  // the bytes of one of its files; where there is a bed, what is known of the ground on a square's borders before them; that alone where the square is made here. One beside the old terrain waits till that is built
+  async bytes(path) {
+    const [, what, a, c] = /([nftp])\/(-?\d+)_(-?\d+)\.gz/.exec(path.slice(this.dir.length)) || [], [A, C] = [+a, +c], own = what === 'n' || what === 'f', z = own && this.made(A, C) ? null : await this.read(path); if (!this.index.bed || !own) return z;
+    if (outer(A, C, this.made, this.rim) && !this.w?.ground?.Hh) { await null; if (!this.gone && !this.w.ground?.Hh) await new Promise((f) => this.late.push(f)); } if (this.gone) return z ?? new Uint8Array(0); return recipe(this.w, A, C, this.made, this.rim, z, (this.creases ||= creasesOf(this.w, this.index.x)));
   }
 
   // ---- streaming
@@ -131,5 +126,5 @@ export class Squares {
   get version() { return new Int32Array(this.E.memory.buffer, this.E.squareMap() >>> 0, 7)[5]; }
   // every square wanted from here in (tools and tests; the game streams them in update)
   async prime(x, y, z) { const { E } = this; for (;;) { E.sqAgain(this.p); this.update(x, y, z); E.sqAgain(this.p); if (!this.state(0) && !this.state(1) && this.state(3) !== 1) break; await new Promise((r) => setTimeout(r, 5)); } this.update(x, y, z); return this.state(2); }
-  dispose() { if (this.gone) return; this.gone = true; for (const f of this.users) f(true); /* (all of them, now) */ this.E.sqEnd(this.p); this.p = 0; closed(this.who); this.post.close(); if (this.w.squares === this) this.E.squareForget(); this.subs = []; this.planted = []; this.users.clear(); this.w = null; }
+  dispose() { if (this.gone) return; this.gone = true; LIVE.delete(this); for (const f of this.late.splice(0)) f(); for (const f of this.users) f(true); /* (all of them, now) */ this.E.sqEnd(this.p); this.p = 0; closed(this.who); if (this.w.squares === this) this.E.squareForget(); this.subs = []; this.planted = []; this.users.clear(); this.w = null; }
 }

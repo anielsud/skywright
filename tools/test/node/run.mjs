@@ -125,7 +125,7 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
       for (const c of m.checks) if (!c.ok || c.skip) console.log(`${c.ok ? 'skip' : knownFails[m.suite]?.[c.name] ? 'known' : 'FAIL'}  ${m.suite}: ${c.name}${c.why ? '  ' + c.why : ''}`);
       next();
     });
-    w.on('error', (e) => { clearTimeout(late); console.log(`FAIL  a worker crashed, its last case ${last}: ${e?.stack || e}`); results.push({ suite: '?', i: -1, ms: 0, checks: [{ name: 'worker crashed', ok: false, why: String(e) }] }); hold.delete(resolve); resolve(); }); };
+    w.on('error', (e) => { clearTimeout(late); console.log(`FAIL  a worker crashed: ${e?.stack || e}`); results.push({ suite: '?', i: -1, ms: 0, checks: [{ name: 'worker crashed', ok: false, why: String(e) }] }); hold.delete(resolve); resolve(); }); };
     start();
   })));
   // Retry net: a case with a failed check (not a known failure) runs once more, alone, in a fresh worker. Passing on

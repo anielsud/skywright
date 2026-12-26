@@ -218,9 +218,6 @@ export class Layout {
   // (bakedOk; then each chunk's natural ground, kern/laying.h make)
   // whether the index's meshes are those this game was built for (stamps.js: the mesh code and the ground's grid they were made with); a World the bakes make has them or not as it is given
   get bakedOk() { return this.mk != null && this.mk === wanted(this.w.loc?.id, 'layout'); }
-  // the chunks over these boxes ([x0, z0, x1, z1], ...) wanted fine first, in place of the last call's (what a caller waits on: the city's next low tiles, 1 km square, reach ~1.6 km past FINE_D: behind
-  // every coarse mesh in reach, a tile's far chunks never came while the worker was busy, and the city built nothing, #475)
-  needIn(boxes) { if (!this.p) return; const { E } = this; const B = new Float64Array(boxes.length * 4); boxes.forEach((b, k) => B.set(b, k * 4)); E.areset(); E.lyNeed(this.p, putIn(E, B, E.aalloc), boxes.length); }
   // whether the city has groups in view to build (realCity.js tallViewWait): one mesh a worker at a time then, the city's job behind at most one of them
   set yieldFar(f) { this.yields = f; if (this.p) this.E.lyYields(this.p, f ? 1 : 0); }
   // the next meshes given out, if there is room (the city's groups built: the far ones go on)
