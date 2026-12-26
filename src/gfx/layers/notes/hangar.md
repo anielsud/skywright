@@ -124,7 +124,7 @@ WindTunnel in `core.frame`'s globals (`tunnel`, `ctx.tunnel`); the layers are ma
 | `tunnel-set`: the hall, test section, contraction, diffuser, fan, desk, pillars (one merged mesh per material) | MeshStandardMaterial, hemisphere + sun + fill directional, RoomEnvironment PMREM x 0.55; no shadows at Low | `hangar_low`: the sun as its sun (every vertex reached), the fill directional as its key (a point 10 km off, the cone open), a fill for the room's reflections and `spec` added to dielectrics' albedo (the room's reflection, strong at the floor's grazing view); BackSide walls with their normals flipped |
 | lamps, screens, LEDs, needles, the sign (MeshBasic) | MeshBasicMaterial (the sign toneMapped false) | `hangar_low` unlit (the sign x `SIGN`) |
 | glass walls and roof | MeshStandard, transparent 0.1, envMapIntensity 2.2 | `hangar_low_blend` (`GLASS_A` 0.2, the fill as its reflection) |
-| the fan, the dials' needles | spun by windTunnel.js | the same meshes, posed by matrixWorld when it changes |
+| the fan, the dials' needles | spun by windTunnel.js | the same shapes, turned by C++ (`kern/shed.h` `RoomMoves`, set by `kern/tunnelRun.h`) |
 | the rake, the ball | MeshStandard metal | `hangar_low` |
 | force arrows | MeshBasic, toneMapped false, depth test off, renderOrder 30 | `hangar_flat_low` in the overlay channel, the colours sent through the inverse of its tone map (`Room::untoned`) |
 | the model (`tunnel.model`) | the Aircraft unbatched, its meshes | the vehicle layer (`drawVehicle`), every mesh by itself (112 drawables for the Kestrel; Classic draws as many) |
