@@ -7,6 +7,7 @@
 #include "placeHost.h"
 #include "skygfx.h"
 #include "store.h"
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <stdio.h>
@@ -37,7 +38,7 @@ struct Page {
     void names(const std::string& s) { for (size_t i = 0; i < s.size();) { const size_t e = s.find('\n', i); if (e == std::string::npos) break; const std::string l = s.substr(i, e - i); i = e + 1; std::vector<std::string> c; for (size_t a = 0;;) { const size_t q = l.find('|', a); c.push_back(l.substr(a, q == std::string::npos ? q : q - a)); if (q == std::string::npos) break; a = q + 1; } if (c.size() < 5) continue; const int no_ = atoi(c[0].c_str() + c[0].find(' ')); shows[no_] = many(c[1]); if (no_ == 0) runTakes = takes; takes += many(c[3]); } set.assign(size_t(takes), 0); }
     int runTakes = 0;
 };
-enum { START = 1, ACT, PAUSE, RESTART, END, KEY = 1 << 8 | 1 }; enum { K_DOWN = 1, K_UP = 0, K_R = 11, K_C = 21 }; // (border/run.h, input.h; controls.h Key)
+enum { START = 1, ACT, PAUSE, RESTART, END, KEY = 1 << 8 | 1 }; enum { K_DOWN = 1, K_UP = 0, K_R = 11, K_F = 15, K_C = 21 }; // (border/run.h, input.h; controls.h Key)
 static double ab(double v) { return v < 0 ? -v : v; } static int bad = 0; static void ok(bool v, const std::string& what) { printf("%s%s\n", v ? "ok   " : "FAIL ", what.c_str()); bad += !v; }
 struct Game {
     void* B; Page P; double now; const Ran* r = nullptr; std::vector<std::string> told; double* head() const { return (double*)r->head; }
@@ -63,8 +64,9 @@ static int check(const Bytes& parts) {
     ok(G.up(("{" + W + ",\"mode\":\"free\",\"start\":\"runway\"}").c_str()), "a flight over the islands is there"); const double y0 = G.high(); G.fly(1); ok(G.num("ground") == 1 && ab(G.high() - y0) < 0.5, "it stands on the runway"); ok(G.heard("1 islands") && G.heard("5 {\"kind\":\"plane\"") && G.heard("3"), "the page is told: loading, begun, ready");
     G.key(K_R, true); double t = 0; for (; t < 40 && G.num("speed") < 32; t += 0.5) G.fly(0.5); ok(G.num("speed") >= 32 && G.num("throttle") == 1, "held throttle: it runs up to 32 m/s"); G.key(K_DOWN, true); G.fly(1.2); G.key(K_DOWN, false); G.fly(6); ok(G.high() > y0 + 10 && G.num("ground") == 0, "pulled up, it climbs: " + std::to_string(G.high() - y0) + " m over the runway after 7 s");
     const std::string e = runSays(); G.key(K_C, true); G.key(K_C, false); G.fly(0.2); ok(G.heard("13") || G.heard("12"), "the camera's button: another view, and its name"); G.P.say(PAUSE, { 1 }, ""); G.fly(0.2); const double s = G.num("steps"); G.fly(1); ok(G.num("steps") == s && G.num("why") == 1 && G.heard("7"), "paused, nothing moves"); G.P.say(PAUSE, { 0 }, ""); G.fly(0.5); ok(G.num("steps") > s, "and on again");
-    G.key(K_R, false); G.key(K_UP, true); for (t = 0; t < 30 && !G.num("over"); t += 0.5) G.fly(0.5); G.key(K_UP, false); if (!G.num("over")) printf("  %s\n", runSays().c_str()); ok(G.num("over") == 1 && G.heard("9"), "nose down into the ground: it's over, and the page is told");
-    const double n = G.num("flights"); G.P.say(RESTART, {}, ""); G.fly(0.1); ok(G.comes() && G.num("flights") == n + 1 && G.num("dead") == 0 && G.high() > y0 - 0.5 && G.high() < y0 + 0.5, "again: whole, on the runway"); G.fly(1);
+    // (from the air, 100 m up and more: a dive from the 20 m it had climbed to can be a soft hit, which breaks it and leaves it flying)
+    G.key(K_R, false); G.P.say(END, {}, ""); G.fly(0.2); ok(G.up(("{" + W + ",\"mode\":\"free\",\"start\":\"air\"}").c_str()) && G.high() > y0 + 100, "begun in the air, " + std::to_string(int(G.high() - y0)) + " m up"); G.told.clear(); G.key(K_UP, true); double fast = 0, low = 1e9; for (t = 0; t < 60 && !G.num("over"); t += 0.1) { G.fly(0.1); if (G.num("ground") == 1) G.key(K_F, true); /* (an engine still on would drive what is left of it about: that is no end) */ fast = std::max(fast, G.num("speed")); low = std::min(low, G.high() - y0); } G.key(K_UP, false); G.key(K_F, false); G.fly(0.5); ok(G.num("over") == 1 && G.heard("9"), "nose down into the ground: it's over, and the page is told"); if (G.num("over") != 1 || !G.heard("9")) printf("  after %.0f s, %.1f m/s at most, %.1f m at the lowest: %s\n", t, fast, low, runSays().c_str());
+    const double n = G.num("flights"); G.P.say(RESTART, {}, ""); G.fly(0.1); ok(G.comes() && G.num("flights") == n + 1 && G.num("dead") == 0 && G.num("wrecked") == 0 && G.high() > y0 + 100, "again: whole, in the air"); G.fly(1);
     G.P.say(END, {}, ""); G.fly(0.2); ok(G.r->state == 0 && !G.r->home && game_worldCount() == 1, "back to the hangar: no World is left behind");
     // every start there is a design for, every tier: it is there, and flies on for 3 s
     int bads = 0; for (int k = 0; k < 15; k++) for (const char* how : { "runway", "air" }) { char c[300]; snprintf(c, sizeof c, "{%s,\"mode\":\"%s\",\"start\":\"%s\",\"stock\":%d}", W.c_str(), k % 3 == 1 ? "rings" : k % 3 == 2 && k != 14 ? "landing" : "free", how, k); if (!G.up(c)) { bads++; printf("  design %d, %s\n", k, how); } std::string kind; for (auto& t : G.told) if (t.rfind("5 ", 0) == 0) kind = t.substr(2, 13); /* (a car begins on the ground whatever is asked) */ if (how[0] == 'a' && k % 3 != 2 && kind != "{\"kind\":\"car\"") { G.fly(0.5); if (G.num("ground") || G.num("dead") || G.high() < y0 + 60) { bads++; printf("  design %d begun in the air: %.0f m over the runway\n", k, G.high() - y0); } } G.fly(3); if (!(G.num("mass") > 50) || G.num("speed") != G.num("speed") || G.num("steps") < 60 || !(G.high() > -100)) { bads++; printf("  design %d, %s: %s\n", k, how, runSays().c_str()); } G.P.say(END, {}, ""); G.fly(0.1); } ok(!bads, "all fifteen stock designs, on the runway, in the air, through rings and in to land");

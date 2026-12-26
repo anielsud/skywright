@@ -4,7 +4,7 @@ The first place's flight is flown whole; each other's is begun in the air and fl
 import json, os, sys, time
 sys.dont_write_bytecode = True; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import test_place, test_store
-ID = 'com.skywright.frame'; THROTTLE, PULL, PUSH = 11, 1, 0 # (kern/controls.h Key: R, down, up)
+ID = 'com.skywright.frame'; THROTTLE, CUT, PULL, PUSH = 11, 15, 1, 0 # (kern/controls.h Key: R, F, down, up)
 
 
 def run(apk, g, wanted=(('islands', 0),)):
@@ -40,8 +40,10 @@ def run(apk, g, wanted=(('islands', 0),)):
         ok(r['at'][1] > y0 + 12 and r['ground'] == 0 and not r['dead'], f"it climbs: {r['at'][1] - y0:.1f} m over the runway at {r['speed']} m/s")
         say('run.pause', 1); time.sleep(1); seen('climb'); a = run_(); time.sleep(1.5); b = run_(); ok(a['steps'] == b['steps'] and b['why'] == 1, 'paused, nothing moves'); say('run.pause', 0); time.sleep(1.5); ok(run_()['steps'] > b['steps'], 'and on again')
         a = run_(); adb('shell', 'input', 'keyevent', 'HOME'); time.sleep(4); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); time.sleep(1.5); b = run_(); ok(b['flights'] == a['flights'] and b['t'] - a['t'] < 5 and b['place'] == place, f"the app left and come back to: the same flight ({b['t'] - a['t']:.1f} s on)"); say('run.pause', 0)
-        say('input.key', THROTTLE, 0); say('input.key', PUSH, 1); r = until(lambda r: r['over'], 90); say('input.key', PUSH, 0); told(); ok(r['over'] == 1 and any(x[0] == 'run.ended' for x in heard), "nose down into the ground: it's over, and the page is told"); seen('crash')
-        n = run_()['flights']; say('run.restart'); r = until(lambda r: r['flights'] == n + 1, 20); there(place); r = run_(); ok(r['flights'] == n + 1 and not r['dead'] and abs(r['at'][1] - y0) < 1, 'again: whole, on the runway'); say('run.end'); time.sleep(3); s = state(); ok(s['game']['run']['state'] == 0 and s['game']['layers'] == 6 and not s['errors'], f"and home: the World's layers are gone, the sky of its own is back ({s['error']})")
+        # (crashed from an air start, 100 m up and more: a dive from the 20 m it had climbed to can be a soft hit, which breaks it and leaves it flying. Once down, the throttle is shut: an engine still on would drive what is left of it about)
+        say('input.key', THROTTLE, 0); say('run.end'); time.sleep(3); begin(place, tier, 'air'); a = run_(); high = a['at'][1] - y0; ok(high > 100 and not a['dead'], f'begun in the air, {high:.0f} m up'); told(); heard.clear(); say('input.key', PUSH, 1); way = []; r = until(lambda r: way.append((round(r['at'][1] - y0, 1), r['speed'], r['moves'])) or (r['ground'] and say('input.key', CUT, 1) and None) or r['over'], 120); say('input.key', PUSH, 0); say('input.key', CUT, 0); time.sleep(1); told()
+        ok(r['over'] == 1 and any(x[0] == 'run.ended' for x in heard), f"nose down into the ground: it's over, and the page is told{'' if r['over'] else ': ' + json.dumps({k: r[k] for k in ('at', 'speed', 'moves', 'throttle', 'vs', 'parts', 'dead', 'wrecked', 'ground', 'over', 'why')}) + f', at first {a["parts"]} parts; m up, m/s in the air, over the ground: {way[-12:]}'}"); seen('crash')
+        n = run_()['flights']; say('run.restart'); r = until(lambda r: r['flights'] == n + 1, 20); there(place); r = run_(); ok(r['flights'] == n + 1 and not r['dead'] and r['parts'] == a['parts'] and r['at'][1] > y0 + 60, 'again: whole, in the air'); say('run.end'); time.sleep(3); s = state(); ok(s['game']['run']['state'] == 0 and s['game']['layers'] == 6 and not s['errors'], f"and home: the World's layers are gone, the sky of its own is back ({s['error']})")
         for place, tier in wanted[1:]:
             begin(place, tier, 'air'); time.sleep(3); s = state(); G = s['game']; r = G['run']; ok(not r['dead'] and r['steps'] > 0 and not s['errors'] and not G['lost'] and shown(f'{place}-{tier}'), f"over {place} at tier {tier}: {G['layers']} layers, {s['draws']} draws, {s['triangles']} triangles, {s['error'] or G['why'] or 'no error'}"); say('run.end'); time.sleep(2)
     finally: close()

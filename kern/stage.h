@@ -182,6 +182,7 @@ EX(stageView) void stageView(Stage* S, const i32* L, int n) { S->begin(); S->vie
 EX(stageNow) void stageNow(Stage* S) { S->begin(); S->now(); S->end(); }
 EX(stageAsk) int stageAsk(Stage* S, int layer, int m, int twins, int sure) { S->begin(); return S->take(layer, m, twins != 0, sure != 0); }
 EX(stageLet) void stageLet(Stage* S, int f) { S->begin(); S->let(f); }
+EX(stageCasts) int stageCasts(const Stage* S, int layer) { return S->casts(layer); } // (whether what it draws throws a shadow here)
 // what is wanted, how many first; the list begins again
 EX(stageWants) const i32* stageWants(Stage* S) { S->given.n = 0; S->given.push(S->want.n); for (int i = 0; i < S->want.n; i++) S->given.push(S->want.p[i]); S->want.n = 0; S->out.asked = 0; return S->given.p; }
 EX(stageRoom) u8* stageRoom(Stage* S, int f, int w, int h) { S->begin(); return S->room(f, w, h); }

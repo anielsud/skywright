@@ -142,7 +142,7 @@ export function making(G, run) {
     scene.add(ac.root);
     void ac.stations; // the cockpit views (stations.js, with a capsule's cabin): made while loading, so their shaders warm up with the rest and the camera button never waits
     ac.built.aboard.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; whole in its cockpit views
-    const spot = world.sunElev < 0.2 || world.W.dark > 0.6;
+    const spot = world.wx.dusk;
     const nav = aircraftLights(ac, { spot }); // running lights (the landing light lights the ground after dark)
     const effects = new Effects({ flash: world.qName !== 'low', world }); // (Low: no glow on the ground from an explosion)
     const sonic = new SonicFX(ac, effects);

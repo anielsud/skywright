@@ -25,6 +25,7 @@ export class WeatherK {
   set(o) { const f = this.heap; for (const [name, v] of Object.entries(o)) { const [k] = NAMES.get(name) || [this.at(name, 1)]; if (v == null) continue; if (typeof v === 'object') f.set(v, k); else f[k] = +v; } return this; }
   // rising air under the clouds (x, z, radius, top, how strong: as kern/flight.h reads them)
   get thermals() { const { E, p } = this, n = p ? E.wxRising(p) : 0; return n ? new Float64Array(E.memory.buffer, E.wxThermals(p) >>> 0, n * 5) : NONE; }
+  get dusk() { return !!this.p && !!this.E.wxDusk(this.p); }
   light() { if (this.p) this.E.wxLight(this.p); }
   frame(dt, t, at, v) { return this.E.wxFrame(this.p, dt, t, at.x, at.y, at.z, v?.x || 0, v?.y || 0, v?.z || 0); }
   wrap() { this.E.wxWrap(this.p); }

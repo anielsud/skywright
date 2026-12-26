@@ -17,7 +17,7 @@ Mixer* game_sndNew(void* B, uint32_t seed); void game_sndBegin(Mixer*, double fl
 OnePlace* game_worldNew(); void game_worldIn(OnePlace*); void game_worldEnd(OnePlace*);
 void game_plOpen(PlaceData*, void* lay, const double* d, int tier, int flags, int squared); void game_plHas(uint32_t files); const void* game_pdSites(PlaceData*); int game_plStep(); const char* game_plWhy(); const char* game_plName(int k); const double* game_plSay(); void game_plAgain(uint32_t dice);
 const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_ogBegan(Flying*); void game_ogOpened(); void game_ogStand(); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect);
-const double* game_ogEye(Flying*); const double* game_ogPicture(Flying*, const double* P, double dt, int full, double reach); const double* game_ogHead(Flying*); void game_ogEnd(Flying*); Fx* game_ogFx(Flying*); double* designs_stockAll();
+const double* game_ogEye(Flying*); const double* game_ogPicture(Flying*, const double* P, double dt, int full, double reach); const double* game_ogHead(Flying*); int game_ogLeft(const Flying*); void game_ogEnd(Flying*); Fx* game_ogFx(Flying*); double* designs_stockAll();
 }
 void (*runDraws)(const Ran&, bool) = nullptr;
 namespace {
@@ -86,7 +86,7 @@ const double* runPicture(const double* P, double reach) { if (!R.F) return nullp
 Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 void runDice(uint32_t seed) { R.gDice = seed; }
 std::string runSays() {
-    char b[700]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; const double none[3] = {}, *e = R.out.eye ? R.out.eye : none;
-    snprintf(b, sizeof b, "{\"state\":%d,\"tier\":%d,\"why\":%g,\"warm\":%g,\"over\":%g,\"place\":\"%s\",\"making\":%d,\"made\":%.0f,\"flights\":%u,\"steps\":%u,\"t\":%.2f,\"at\":[%.1f,%.1f,%.1f],\"speed\":%.1f,\"ground\":%g,\"throttle\":%.2f,\"dead\":%g,\"mass\":%.0f,\"eye\":[%.1f,%.1f,%.1f],\"failed\":\"%s\"}",
-        R.S ? int(R.n("state")) : -1, R.S ? int(R.n("tier")) : -1, R.S ? R.n("why") : 0, R.S ? R.n("warm") : 0, R.S ? R.n("over") : 0, R.place.c_str(), R.building, R.ms, R.flights, R.steps, R.out.t, q("xx"), q("xy"), q("xz"), q("airspeed"), q("onGround"), q("throttle"), q("dead"), q("mass"), e[0], e[1], e[2], R.why.c_str()); return b;
+    char b[800]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; const double none[3] = {}, *e = R.out.eye ? R.out.eye : none;
+    snprintf(b, sizeof b, "{\"state\":%d,\"tier\":%d,\"why\":%g,\"warm\":%g,\"over\":%g,\"place\":\"%s\",\"making\":%d,\"made\":%.0f,\"flights\":%u,\"steps\":%u,\"t\":%.2f,\"at\":[%.1f,%.1f,%.1f],\"speed\":%.1f,\"ground\":%g,\"throttle\":%.2f,\"dead\":%g,\"wrecked\":%g,\"parts\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"mass\":%.0f,\"eye\":[%.1f,%.1f,%.1f],\"failed\":\"%s\"}",
+        R.S ? int(R.n("state")) : -1, R.S ? int(R.n("tier")) : -1, R.S ? R.n("why") : 0, R.S ? R.n("warm") : 0, R.S ? R.n("over") : 0, R.place.c_str(), R.building, R.ms, R.flights, R.steps, R.out.t, q("xx"), q("xy"), q("xz"), q("airspeed"), q("onGround"), q("throttle"), q("dead"), q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir"), q("mass"), e[0], e[1], e[2], R.why.c_str()); return b;
 }
