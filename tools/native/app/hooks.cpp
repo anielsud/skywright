@@ -3,6 +3,7 @@
 //   2. the app's own: elsewhere, listed here so that the list is whole
 //        p_clock, p_ids     kern/native/host.cpp          p_less   kern/mem.h (nothing to tell: one memory)        p_now   kern/scene.h (nothing: nobody keeps a place of its own)
 //        fileAsk            store_app.cpp                 p_place  placeHost.cpp        p_piece (job modules)   kern/jobGround.h        p_yard   yardHost.cpp
+//        lateAsk            kern/placeTrees.h (by fileAsk)
 //   3. the page's: none. What the page plays and shows goes over the border as messages (kern/border.h: Sound, Readouts, Run)
 //   4. NOT PORTED YET: still JavaScript on the website. Each stops the app with its name, for a made-up answer (a flat ground, a wall that isn't there) would only be found much later
 // (build.sh compares this file with kern/'s list: one that is missing here would quietly get its weak answer, a nought)
