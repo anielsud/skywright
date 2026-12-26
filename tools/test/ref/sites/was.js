@@ -73,7 +73,7 @@ export function oldSites(W) {
     const f = (k) => W.wx.heap[W.wx.at(k, 1)], on = f('lights'), night = f('night') !== 0 || f('dark') > 0.55; O.lightsMat.opacity = on; O.lightsMat.visible = on > 0; O.windowMats[0].emissiveIntensity = 3.5 * f('windows');
     for (const m of mats) { m.lamp.emissiveIntensity = night ? 7 : 0.4; m.sign.emissiveIntensity = night ? 0.9 : 0.25; } for (const [g, s] of parks) { g.visible = Math.hypot(cam.position.x - s.O.x, cam.position.z - s.O.z) < s.hideAt; for (const m of g.children) if (m.renderOrder) m.visible = night; } if (chute) chuteOf(S.K, chute);
     const now = W.pad?.slab; if (W.pad && (now?.p !== slabOf || W.pad.info !== made)) { if (slab) { W.pad.group.remove(slab); } slabOf = now?.p; made = W.pad.info; slab = now ? built(now, W.pad.group, 'slab was') : null; }
-    if (O.helipads) { O.helipads.group.high = W.high; O.helipads.update.call(O.helipads, dt, { night: f('night') !== 0, W: { dark: f('dark') }, lightsMat: O.lightsMat, windBase: W.windBase }); O.helipads.mats.small.visible = on > 0; }
+    if (O.helipads) { O.helipads.group.high = W.high; O.helipads.sway = W.t - dt; /* (their own clock before: the World's now) */ O.helipads.update.call(O.helipads, dt, { night: f('night') !== 0, W: { dark: f('dark') }, lightsMat: O.lightsMat, windBase: W.windBase }); O.helipads.mats.small.visible = on > 0; }
     if (st) { const n = Math.min(1, Math.max(0, (f('lightsK') - 0.3) / 0.35)); st.flame.emissiveIntensity = 0.15 + 2.85 * n; st.flood.emissiveIntensity = 0.9 * n; } G.update();
   };
   G.traverse((o) => { if (o.isMesh && o.material.map && !o.material.vertexColors) o.geometry.deleteAttribute('color'); }); /* (its picture's colours are all it has: those of its corners aren't handed over any more) */

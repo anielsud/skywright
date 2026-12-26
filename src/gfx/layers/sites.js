@@ -50,7 +50,7 @@ site('evelJump-chute', { of: (W) => W.stunts?.evel, from: (s) => { const { E, P 
 // ---- the launch complex, the marina, the helipads (World.highHide: not seen from high up)
 site('world.pad.group', { of: (W) => W.pad, from: (P) => P.site, a: (P) => [P.site.p], now: (P) => P.slab?.p || 0, on: (W) => shown(W.pad.group) });
 site('world.marina.group', { of: (W) => W.marina, from: (M) => M.built, a: (M) => [M.built.p], on: (W) => shown(W.marina.group) });
-const DECK = ['deck', 'paint', 'net', 'lamp', 'pool'], listed = (E, L) => flat(E, L.flatMap((s) => [s.pos.length / 3, 0, 0, put(E, s.pos), s.nor ? put(E, s.nor) : 0, s.uv ? put(E, s.uv) : 0, put(E, s.col), 0, 0, 0])); // (kern/stood.h Given)
+const DECK = ['deck', 'paint', 'net', 'lamp', 'pool'], corners = (E, a) => (a ? put(E, Float32Array.from(a)) : 0), listed = (E, L) => flat(E, L.flatMap((s) => [s.pos.length / 3, 0, 0, corners(E, s.pos), corners(E, s.nor), corners(E, s.uv), corners(E, s.col), 0, 0, 0])); // (kern/stood.h Given)
 site('world.helipads.group', { of: (W) => W.helipads, on: (W) => !W.high, a: ({ pads, sock }, E) => [pads.length, flat(E, pads.flatMap((p) => [p.ux, p.uz, p.cx, p.cz, p.roofY, ...p.sockAt.toArray()])),
   listed(E, [...pads.flatMap(({ M }) => [...DECK.map((k) => M.shapes[k]), { pos: M.lamps.p, col: M.lamps.c }, { pos: M.small.p, col: M.small.c }]), sock])] });
 
@@ -67,10 +67,10 @@ registerFacts((G, add) => add('rings', !!G.flight?.mission?.rings));
 site('F.mission.group', { life: 'flight', of: (W, F) => (F?.mission?.rings && F.mission.S.p ? F.mission : null), from: (m, W) => m.S.in(W), a: (m, E, W) => [m.S.in(W).p] });
 
 // ---- what wears vehicles' paint: the launch stand, the moored boats. at(W): where it is, if there is one; of(that): its three.js group, or none now: made again when it is another
-// (a paint: with vehicles' own look, or see-through; the plainest of them, a colour or one a corner: a structure's)
-const painted = (m) => !m.transparent && (m.isMeshPhysicalMaterial || /^(cab2-|relief-)/.test(lookKey(m)));
+// (a paint: with vehicles' own look; the plainest of them, a colour or one a corner: a structure's)
+const painted = (m) => m.isMeshPhysicalMaterial || /^(cab2-|relief-)/.test(lookKey(m));
 function hand(T, o) {
-  const m = o.material, g = o.geometry, C = g.attributes.color, at = o.matrixWorld.elements, see = () => shown(o); if (m.transparent) return T.mesh(o, BLEND, see); if (painted(m)) return T.alone(o, { see });
+  const m = o.material, g = o.geometry, C = g.attributes.color, at = o.matrixWorld.elements, see = () => shown(o); if (painted(m)) return T.alone(o, { see }); if (m.transparent) return T.mesh(o, BLEND, see);
   if (!m.vertexColors) return T.built(g, STRUCT, m, { at, pad: 0, see }); const c = floatsOf(C, 3), n = C.count, V = new Float32Array(n * 4); for (let i = 0; i < n; i++) { V.set(c.subarray(i * 3, i * 3 + 3), i * 4); V[i * 4 + 3] = m.metalness; } return T.built(g, VCOL, m, { at, more: V, how: 2, pad: 0, see });
 }
 const worn = (id, life, at, of) => registerLayer({

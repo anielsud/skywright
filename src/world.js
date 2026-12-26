@@ -428,14 +428,13 @@ export class World {
   applyLighting() { if (!this.W || this.moonAge == null) return; this.wx.light(); this.relit(); }
   // what the page keeps that follows from it: how dark it is for the lamps, the hills' shadows
   relit() {
-    const s = this.wx, f = (k) => s.heap[s.at(k, 1)], d = this.lightDir, on = f('lights'), lamps = f('lampsOn');
+    const s = this.wx, f = (k) => s.heap[s.at(k, 1)], d = this.lightDir, lamps = f('lampsOn');
     this.scene.userData.nightK = f('nightK'); this.scene.environmentIntensity = f('envK'); /* (the lamps and lit windows read the night from these: navLights.js, planeMaterials.js) */ this.shadowDark = this.W.dark; this.shadowUniforms();
     if (!this.lastBakeDir) { this.lastBakeDir = new THREE.Vector3().copy(d); const L = (this.later ??= []), g = this.bakeShadowsGen(), job = () => { const t = performance.now(); let r; do r = g.next(); while (!r.done && performance.now() - t < FB.later); if (!r.done) L.unshift(job); }; /* (FB.later: the frame's share for World.later, frameBudget.js) */ L.unshift(job); } // (the first, while the World is built: once the flight has started, first of World.later, #371; a few ms a frame till done, #426)
     else if (this.lastBakeDir.distanceTo(d) > 0.01) { this.lastBakeDir.copy(d); this.bakeShadows(); }
-    if (this.lightsMat) this.lightsMat.opacity = on;
     if (this.roadGroup) this.roadGroup.userData.lampMat.opacity = Math.max(lamps, this.W.dark > 0.6 ? 1 : 0); ROAD_U.rLamp.value = lamps;
     // (#474: a light switched off (opacity 0) isn't drawn at all: by day each of its Points was a draw of nothing)
-    for (const m of [this.lightsMat, this.roadGroup?.userData.lampMat]) if (m) m.visible = m.opacity > 0;
+    { const m = this.roadGroup?.userData.lampMat; if (m) m.visible = m.opacity > 0; }
     if (this.windowMats) for (const m of this.windowMats) m.emissiveIntensity = 3.5 * f('windows');
   }
 
@@ -449,8 +448,7 @@ export class World {
     this.runway = this.runways[0];
   }
   buildAirport() {
-    // what other sites wear: the glow of the night's lamps (the launch pad, the marina, the helipads), the towns' walls (they, and the traffic's far stand-ins)
-    this.lightsMat = new THREE.PointsMaterial({ size: 3.2, color: new THREE.Color(3, 3, 3), vertexColors: true, map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false });
+    // the towns' walls, as the traffic's far stand-ins wear them
     this.windowMats = [buildingMaterial({ cellPx: wallPx(this.qName), interiors: this.qName !== 'low', lean: this.qName === 'low' })];
     // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs) with its far stand-in; the airfield round them
     const TA = airportModel(), A = buildAirport(this, TA, RWY); this.air = A.air; this.airportGround = A.ground; this.airfield = A.kit; this.apronLife = TA.apronLife; // (the ground equipment's footprints)
