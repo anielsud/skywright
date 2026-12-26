@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { SAMPLER } from '../gfx.js';
 import { LOW_ANISO } from '../../aniso.js';
+import { storedTexture } from '../stored.js';
 
 const KITS = new WeakMap();
 /* the samplers a layer asked a texture for that nobody has: a field gone from the build side (null: one still loading). Every
@@ -71,6 +72,10 @@ class Kit {
     if (!img || (img.data === undefined && !(img.width > 0))) return r?.id ?? null; /* (an image still loading) */
     const w = img.width, h = img.height;
     if (r && r.version === t.version) return r.id;
+    if (img.stored) { /* (blocks, every level of them: photos.js) */
+      if (r) { const old = r.id; Promise.resolve().then(() => this.gfx.destroyTexture(old)); }
+      this.texs.set(t, (r = { id: storedTexture(this.gfx, img), w, h, fmt: img.format, version: t.version, levels: img.levels.length })); this.note(img.bytes); return r.id;
+    }
     const g = this.gfx, data = img.data, levels = mipped(t) ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1;
     let fmt = 'rgba8';
     if (data !== undefined) {

@@ -40,6 +40,7 @@ no-op (Filament maps no buffer on Emscripten).
 | `sg_destroy()` / `sg_web_destroy()` | Full teardown in dependency order, then `Engine::destroy`; the web form also releases the context | IMPL |
 | (internal) `sg_platform_*` | `sg_platform.h`: the platform layer tells the core about context loss and gives it a program counter and a GPU timer. Not exported to JS, not part of the game's interface | IMPL (web) |
 | `sg_version()` | `SG_VERSION` (1) | IMPL |
+| `sg_picture_format(blockWidth, blockHeight)` | The compressed `SG_TEX_*` this device should hold a stored picture in, 0: none (section 8, Textures) | IMPL |
 | `sg_web_texture_gl(texture)` | Web only (C2): GL name of an `SG_TU_WEB_UPLOAD` texture, for `gfx.uploadImage` | IMPL |
 
 The core has one entry point for data. Creation calls are records too, so a creation stream and a
@@ -268,7 +269,7 @@ Rules:
   that record with an error, `gfx.js` takes the id back, so it is never handed out while still live in the core.
 - `SG_EV_READBACK` 0x0902 (C2): `SgEvReadback` {request id, w, h, format (RGBA8 or RGBA32F), frameRequested,
   frameDelivered, byteLength} + the pixels, top row first. `SG_EV_CAPS` 0x0906 (C2): `SgEvCaps`, queued once by
-  `sg_create` (flags: float-linear, float colour targets, web upload, anisotropy; max texture size, array layers,
+  `sg_create` (flags: float-linear, float colour targets, web upload, anisotropy, ASTC, BC7, ETC2; max texture size, array layers,
   samples, draw buffers, anisotropy), so limits are known without a query (section 10). `gfx.caps` holds it. A readback resolves the promise of `gfx.readback`; neither goes to `onEvent`.
 
 ### Context loss (web)
@@ -735,6 +736,15 @@ keeping every upload in wasm memory, about doubling memory use, so it is not rec
     render-target depth. Kinds: 2D and **2D array** (`depth` = layers; `TEXTURE_DATA` z / depth pick layers).
     Cube and 3D are SPEC. Rows are tightly packed (alignment 1); half floats are sent as raw `u16`. The test page
     uploads every format in three pieces (one 4x2 and two 2x2 sub-rectangles) and reads each back exactly.
+  - **Compressed formats** (sampled only, sRGB): SRGB_ASTC_6X6, SRGB_ASTC_8X8, SRGB_BC7 (blocks of 16 bytes) and
+    SRGB_ETC2 (8 bytes). `TEXTURE_DATA` carries a level's blocks, rows top first; a region starts on a block and ends on
+    one or at the level's edge (`SG_E_VALUE` otherwise). No target, no web upload, and no `TEXTURE_MIPMAPS`
+    (`SG_E_UNSUPPORTED`): every level is sent. `SgEvCaps` flags say which the device samples (`SG_CAP_ASTC`,
+    `SG_CAP_BC7`, `SG_CAP_ETC2`: Filament's own answer, on the web and natively).
+    **`sg_picture_format(blockWidth, blockHeight)`** (`gfx.pictureFormat`) picks the one for a stored picture: its own
+    ASTC blocks, else BC7, else ETC2, else 0 (the caller uses the plain picture). The stored pictures (`.ktx2`) and what
+    turns them into any of these: `gfx/photo/` (`photo.h`, plain C++ for a native build too; `vendor/gfx/photo.wasm` for
+    the page's worker, `src/photoWorker.js`). `src/gfx/stored.js` sends one, in strips of about 1 MB.
   - **Orientation.** `TEXTURE_DATA` row 0 is the image's top. Filament materials flip v by default (matc
     `flipUV: true`), so a mesh with three.js UVs (v = 1 at the top) shows uploaded images upright with no flip on
     upload. **Render-target textures come out the other way up**: their row 0 is the bottom of the render (GL), so
