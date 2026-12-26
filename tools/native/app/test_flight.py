@@ -9,6 +9,7 @@ ID = 'com.skywright.frame'; THROTTLE, PULL, PUSH = 11, 1, 0 # (kern/controls.h K
 
 def run(apk, g, wanted=(('islands', 0),)):
     adb, log, do, ok, wait, said, state, shot = (g[k] for k in ('adb', 'log', 'do', 'ok', 'wait', 'said', 'state', 'shot')); site, close = test_place.site_of(apk, g, wanted)
+    tap = lambda *a: do('tap', '--es', 'a', "'" + json.dumps(a) + "'")
     say = lambda *a: do('say', '--es', 'a', "'" + json.dumps(a) + "'"); put = lambda **k: do('set', '--es', 'a', "'" + json.dumps(k) + "'"); game = lambda: state()['game']; run_ = lambda: game()['run']; heard = []
     def told():
         n = str(time.time()); do('told', '--es', 'a', n); m = wait(lambda: next((m for l in log() if l.startswith('said {"told"') for m in [json.loads(l[5:])] if m['n'] == n), None), 'what the page was told'); heard.extend(m['told']); return m['shows']
@@ -23,20 +24,27 @@ def run(apk, g, wanted=(('islands', 0),)):
         t = time.time()
         while not f(r := run_()) and time.time() - t < s: time.sleep(.3)
         return r
-    def colours(im): q = im.resize((64, 36)); return len({tuple(c >> 4 for c in p) for p in q.getdata()})
+    def colours(im): q = im.resize((64, 36)); return len({tuple(c >> 4 for c in p) for p in q.get_flattened_data()})
     def seen(name): # (a busy emulator shows a frame seconds after it is drawn)
-        n = game()['frames']; wait(lambda: game()['frames'] > n + 12, 'frames drawn', 120); time.sleep(1.5); return shot(name)
+        n = state()['drawn']; wait(lambda: state()['drawn'] > n + 12, 'frames drawn', 180); time.sleep(1.5); return shot(name)
+    def ground(im): a, b = (list(q.convert('L').crop((0, 720, 1920, 1200)).resize((32, 8)).get_flattened_data()) for q in (im, idle)); return sum(abs(x - y) for x, y in zip(a, b)) / len(a) # (how unlike the sky demo's empty lower half)
+    def shown(name): # (at Ultra the emulator's processor draws a frame in many seconds, and they queue)
+        t = time.time(); im = seen(name)
+        while ground(im) <= 12 and time.time() - t < 240: time.sleep(5); im = shot(name)
+        print(f'     {name}: seen after {time.time() - t:.0f} s, {state()["drawn"]} drawn'); return ground(im) > 12
     try:
-        place, tier = wanted[0]; begin(place, tier, 'runway'); time.sleep(1.5); s = state(); G = s['game']; r = G['run']; print(json.dumps(s))
+        idle = seen('idle'); place, tier = wanted[0]; begin(place, tier, 'runway'); time.sleep(1.5); s = state(); G = s['game']; r = G['run']; print(json.dumps(s))
         ok(r['ground'] == 1 and r['dead'] == 0 and r['tier'] == tier, f"it stands on the runway over {place}, made in {r['making'] or r['made']} ms"); ok(not s['errors'] and not G['lost'] and not G['why'] and G['layers'] >= 10, f"its World is drawn: {G['layers']} layers, {s['draws']} draws, {s['triangles']} triangles, {s['error'] or G['why'] or 'no error'}")
-        im = seen('runway'); ok(colours(im) > 12, f'and is to be seen ({colours(im)} colours)'); v = told(); ok(v['state'] == 2 and v['tier'] == tier and [x[0] for x in heard if x[0] in ('run.loading', 'run.began', 'run.ready')] == ['run.loading', 'run.began', 'run.ready'], f'the page has it: {[x[0] for x in heard]}')
-        y0 = r['at'][1]; say('input.key', THROTTLE, 1); r = until(lambda r: r['speed'] >= 33, 90); ok(r['speed'] >= 33 and r['throttle'] == 1, f"held throttle: {r['speed']} m/s"); say('input.key', PULL, 1); r = until(lambda r: r['at'][1] > y0 + 12 or r['dead'], 40); say('input.key', PULL, 0); r = until(lambda r: r['at'][1] > y0 + 20 or r['dead'], 30); ok(r['at'][1] > y0 + 12 and r['ground'] == 0 and not r['dead'], f"it climbs: {r['at'][1] - y0:.1f} m over the runway at {r['speed']} m/s"); seen('climb')
-        say('run.pause', 1); time.sleep(1); a = run_(); time.sleep(1.5); b = run_(); ok(a['steps'] == b['steps'] and b['why'] == 1, 'paused, nothing moves'); say('run.pause', 0); time.sleep(1.5); ok(run_()['steps'] > b['steps'], 'and on again')
+        im = seen('runway'); ok(colours(im) > 12 and ground(im) > 12, f'and is to be seen ({colours(im)} colours, ground {ground(im):.0f})'); v = told(); ok(v['state'] == 2 and v['tier'] == tier and [x[0] for x in heard if x[0] in ('run.loading', 'run.began', 'run.ready')] == ['run.loading', 'run.began', 'run.ready'], f'the page has it: {[x[0] for x in heard]}')
+        y0 = r['at'][1]; say('input.key', THROTTLE, 1); r = until(lambda r: r['speed'] >= 33, 90); ok(r['speed'] >= 33 and r['throttle'] == 1, f"held throttle: {r['speed']} m/s"); pulls = 1; tap(PULL, 1000)
+        while (r := until(lambda r: r['at'][1] > y0 + 20 or r['dead'], 8))['at'][1] < y0 + 20 and not r['dead'] and pulls < 6: pulls += 1; tap(PULL, 400)
+        ok(r['at'][1] > y0 + 12 and r['ground'] == 0 and not r['dead'], f"it climbs: {r['at'][1] - y0:.1f} m over the runway at {r['speed']} m/s")
+        say('run.pause', 1); time.sleep(1); seen('climb'); a = run_(); time.sleep(1.5); b = run_(); ok(a['steps'] == b['steps'] and b['why'] == 1, 'paused, nothing moves'); say('run.pause', 0); time.sleep(1.5); ok(run_()['steps'] > b['steps'], 'and on again')
         a = run_(); adb('shell', 'input', 'keyevent', 'HOME'); time.sleep(4); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); time.sleep(1.5); b = run_(); ok(b['flights'] == a['flights'] and b['t'] - a['t'] < 5 and b['place'] == place, f"the app left and come back to: the same flight ({b['t'] - a['t']:.1f} s on)"); say('run.pause', 0)
         say('input.key', THROTTLE, 0); say('input.key', PUSH, 1); r = until(lambda r: r['over'], 90); say('input.key', PUSH, 0); told(); ok(r['over'] == 1 and any(x[0] == 'run.ended' for x in heard), "nose down into the ground: it's over, and the page is told"); seen('crash')
         n = run_()['flights']; say('run.restart'); r = until(lambda r: r['flights'] == n + 1, 20); there(place); r = run_(); ok(r['flights'] == n + 1 and not r['dead'] and abs(r['at'][1] - y0) < 1, 'again: whole, on the runway'); say('run.end'); time.sleep(3); s = state(); ok(s['game']['run']['state'] == 0 and s['game']['layers'] == 6 and not s['errors'], f"and home: the World's layers are gone, the sky of its own is back ({s['error']})")
         for place, tier in wanted[1:]:
-            begin(place, tier, 'air'); time.sleep(3); s = state(); G = s['game']; r = G['run']; ok(not r['dead'] and r['steps'] > 0 and not s['errors'] and not G['lost'] and colours(seen(f'{place}-{tier}')) > 12, f"over {place} at tier {tier}: {G['layers']} layers, {s['draws']} draws, {s['triangles']} triangles, {s['error'] or G['why'] or 'no error'}"); say('run.end'); time.sleep(2)
+            begin(place, tier, 'air'); time.sleep(3); s = state(); G = s['game']; r = G['run']; ok(not r['dead'] and r['steps'] > 0 and not s['errors'] and not G['lost'] and shown(f'{place}-{tier}'), f"over {place} at tier {tier}: {G['layers']} layers, {s['draws']} draws, {s['triangles']} triangles, {s['error'] or G['why'] or 'no error'}"); say('run.end'); time.sleep(2)
     finally: close()
 
 
