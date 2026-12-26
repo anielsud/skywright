@@ -239,6 +239,6 @@ EX(woodsCell) int woodsCell(const i32* n, double dist, const double* X, const i3
 EX(grassCell) int grassCell(const i32* n, const double* cc, const i32* start, const float* rd, const u8* cover, iptr* at) { begin(n, start, rd, cover, 0, 0); grass(n[8], n[9], cc); for (int k = 0; k < 3; k++) { at[k * 3] = (iptr)B[k].r.p; at[k * 3 + 1] = (iptr)B[k].box; at[k * 3 + 2] = B[k].r.n / 12; } return !missing; }
 // the same over the place's own tables (woodsTables): how: 1 dense | 2 only its fixed ones
 EX(woodsMake) int woodsMake(int ci, int cj, double dist, int how, const double* X, int nX, int nFar, const double* t, const float* H, iptr* at) {
-  P = WDS.all; T = {}; if (H) T = {t[0], t[1], t[2], (i32)t[3], (i32)t[4], H}; missing = false; cell(ci, cj, how & 1, how & 2, dist, X, nX, nFar); at[0] = (iptr)O.d.p; at[1] = O.nBase; at[2] = O.nRest; return missing ? -1 : O.n; }
-EX(grassMake) int grassMake(int ci, int cj, const double* cc, iptr* at) { P = WDS.all; T = {}; missing = false; grass(ci, cj, cc); for (int k = 0; k < 3; k++) { at[k * 3] = (iptr)B[k].r.p; at[k * 3 + 1] = (iptr)B[k].box; at[k * 3 + 2] = B[k].r.n / 12; } return !missing; }
+  P = WDS.all; T = {}; if (H) T = {t[0], t[1], t[2], (i32)t[3], (i32)t[4], H}; missing = false; cell(ci, cj, how & 1, how & 2, dist, X, nX, nFar); P = {}; at[0] = (iptr)O.d.p; at[1] = O.nBase; at[2] = O.nRest; return missing ? -1 : O.n; } // (P: nothing here points into a place once it is done)
+EX(grassMake) int grassMake(int ci, int cj, const double* cc, iptr* at) { P = WDS.all; T = {}; missing = false; grass(ci, cj, cc); P = {}; for (int k = 0; k < 3; k++) { at[k * 3] = (iptr)B[k].r.p; at[k * 3 + 1] = (iptr)B[k].box; at[k * 3 + 2] = B[k].r.n / 12; } return !missing; }
 }

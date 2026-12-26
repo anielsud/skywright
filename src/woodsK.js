@@ -10,7 +10,6 @@ import { block } from './jobsK.js';
 export const CELL = 275; // 22000 / 80: cells tile the core map and the 5500 m outer tiles exactly
 export const STRIDE = 6; // an instance: x, y, z, scale, variant, yaw
 export const TUFT = 12; // a tuft: the renderer's record
-export const OPEN_C = 450; // (a city's park trees: Low's candidates, which plant the open lawns too: kern/woods.h trueShare)
 const BIOMES = ['city', 'alpine', 'islands', 'rim', 'desert'], DENSE = 1, ROCK = 2, ALIGN = 4, UNDER = 8, CS = 16;
 
 // what the cells of a place read, from its Flora: numbers and shared arrays only, so it can be posted to a worker

@@ -72,7 +72,7 @@ export class Crowd {
     for (const c of this.chunks.values()) this.k.come(c); if (this.w.squares) this.k.roads(); return this.k;
   }
   // (where it is busiest: x, z)
-  get ts() { return this.K().busiest; }
+  get ts() { return this.on ? this.K().busiest : null; }
   told() { const S = this.stats; [S.chunks, S.people, S.furn, S.near, S.far, S.gathers, S.genMax, S.gatherMax, S.ms] = this.k.said; }
   update(cam) { if (!this.on) return; this.t = clockOf(this.w); this.K().step(cam.position, this.w.t, STEP.on); this.told(); sub('crowd', this.stats.ms); } // (a long frame's share: diag.js)
   // outside a frame (tests): one more chunk in reach worked out (false: none left); who is drawn from here
