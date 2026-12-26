@@ -1,5 +1,5 @@
 // The city (#642), drawn by C++ (kern/cityDraw.h: what shows and how, one call a frame): the near city's buildings, their roof furniture and relief, and
-// the far city, as realCity.js and farCity.js hand them over (src/cityDraw.js). What is left here is the page's: the materials, the pictures
+// the far city, as realCity.js and farCity.js hand them over (kern/cityStream.h). What is left here is the page's: the materials, the pictures
 // (wallPics.js), and the frame's numbers. Which program draws what: kern/walls.h; gfx/materials/facade_lean.mat.
 // Sub-layers (shown alone by their names): world.towns.city (cells, the groups' own levels, low tiles), .far (far cells and
 // sets), .furn (roof furniture), farCity.

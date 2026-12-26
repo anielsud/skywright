@@ -1,14 +1,13 @@
 // The page's side of the stream workers' door (kern/jobs.cpp): a job's bytes made of what a streamer asks for, and its answer read. The kinds, how a job ends and what it may
 // ask for: kern/jobKinds.h, in its order. What a kind's block holds: kern/jobs.cpp, beside the code that does it.
 //   Runner      one module and its memory, that does jobs: a stream worker's (streamWorker.js), or one of the page's own
-//   talkers     TALK.city, road, flora, square, layout: out(message) -> the job (kind, b, ext, and what reading its answer needs); in(it, answer) -> the reply
+//   talkers     TALK.road, flora, square, layout (New York's jobs are made and read in C++: kern/cityStream.h, realCity.js): out(message) -> the job (kind, b, ext, and what reading its answer needs); in(it, answer) -> the reply
 //   inPlace     a talker with a Runner of its own: message -> [reply] or null, at once: under the test stepper, in Node, and for what the page wants now
 //   groundIn .. forget  the World's ground told to a worker (pool.js groundTo): JOB_GROUND's
 import { WASM } from '../vendor/kern/build.js';
 import { always, putIn } from './kernMod.js';
 import { canShare } from './ground.js';
 import { roadArrays } from './groundK.js';
-import { cityBlock, buildBlock, farJob, reliefBlock, cityRead, cityReply, namesOf } from './cityKern.js';
 import { placeBlock, cellsBlock, tuftsBlock, cellsRead, tuftsRead } from './woodsK.js';
 import { chunkJob, chunkRead } from './layout/layoutK.js';
 
@@ -63,23 +62,10 @@ export function groundIn(G, chunks = [], T = 0, tiles = [], squares = null) {
 // ---- who asks: a message out as a job, its answer in as the reply
 const cat = (a, b) => { const c = new Float64Array(a.length + b.length); c.set(a); c.set(b, a.length); return c; }, NONE = new Float64Array(0);
 // a job that may ask for heights: kept till they come, then sent again, the same bytes, with all that have been answered
-class Asker {
+export class Asker {
   constructor() { this.open = new Map(); }
   asked(o, r) { const Q = new Float64Array(r.bufs[0]); this.open.set(o.id, { ...o, kp: o.ext[0] || NONE, kh: o.ext[1] || NONE, Q }); return Q; }
   again(id, h) { const o = this.open.get(id); if (!o) return null; this.open.delete(id); return { ...o, again: true, ext: [cat(o.kp, o.Q), cat(o.kh, h)] }; }
-}
-class City extends Asker {
-  out(m) {
-    const k = m.type, o = { id: m.id, ext: [], tall: k === 'tall' };
-    if (k === 'init') { this.names = namesOf(m.hdr); this.at = new Map(this.names.map((n, i) => [n, i])); this.open.clear(); return { ...o, kind: CITY, quiet: true, b: cityBlock(m) }; }
-    if (k === 'build') return this.again(m.id, cat(m.hy, m.hw)); if (k === 'far') return { ...o, kind: FAR, ...farJob(m) }; if (k === 'rel') return { ...o, kind: RELIEF, b: reliefBlock(m) };
-    return { ...o, kind: o.tall ? TALL : LOW, b: buildBlock(m, this.at) };
-  }
-  in(o, r) {
-    const { id, tall, kind } = o; if (r.end === BAD) return { id, far: kind === FAR, rel: kind === RELIEF, tall, err: r.why }; if (r.end === CANT) return { id, tall, page: true, why: r.why }; if (kind === CITY) return null;
-    if (r.end === ASKS) { const Q = this.asked(o, r), L = [], W = []; for (let k = 0; k < Q.length; k += 3) (Q[k + 2] === LAID ? L : W).push(Q[k], Q[k + 1]); return { id, tall, ask: true, ly: Float64Array.from(L), wp: Float64Array.from(W) }; }
-    const a = cityRead(r.bufs), N = new Float64Array(r.bufs[1]); if (kind === FAR) return { id, far: true, outs: a }; if (kind === RELIEF) return { id, rel: true, outs: a, RS: a.RS }; return { id, tall, one: !o.again, ...cityReply(a, this.names, N[0]) };
-  }
 }
 class Road extends Asker {
   out(m) { if (m.type === 'heights') return this.again(m.id, m.h); return { id: m.id, kind: { net: NET, tile: TILE, rail: RAIL }[m.type], b: m.B ? new Uint8Array(m.B) : block([...m.A, ...Array(16 - m.A.length).fill(null)]), ext: [] }; }
@@ -101,7 +87,7 @@ class Layout {
   out(m) { const o = chunkJob(m), { gen, id, uid, level } = m; return { gen, id, uid, level, m, kind: CHUNK, ...(o || { js: m }) }; }
   in(o, r) { const { gen, id, uid, level } = o, to = { gen, id, uid, level, ms: r.ms || 0 }; if (r.js) return { ...to, ...r.js }; return r.end === DONE ? { ...to, ...chunkRead(o, r.bufs), st: { kern: r.ms || 0 } } : { ...to, err: r.why }; }
 }
-export const TALK = { city: () => new City(), road: () => new Road(), flora: () => new Flora(), square: () => new Square(), layout: () => new Layout() };
+export const TALK = { road: () => new Road(), flora: () => new Flora(), square: () => new Square(), layout: () => new Layout() };
 
 // a talker over a Runner here: its replies at once. The network's numbers are 16 MB at New York, once: a module of its own, let go of after
 export function inPlace(who, run = new Runner()) { const T = TALK[who](); return Object.assign((m) => { const o = T.out(m); if (!o) return null; const r = T.in(o, (o.kind === NET ? new Runner() : run).run(o.kind, o.b, o.ext)); return r && [r, []]; }, { run }); }

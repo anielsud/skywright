@@ -1,9 +1,9 @@
 // New York's jobs for the stream workers' module (kern/city.cpp through kern/jobs.cpp): their bytes made, their answers read (jobsK.js City): tall groups, low tiles,
 // far copies, relief. An answer is a list of tagged numbers and typed arrays. No World, no three.js.
-import { block } from './jobsK.js';
-import { C } from './facades.js';
-import { PAL, ROOF, TANK, FURN, RELIEF_LV } from './cityBuild.js';
-import { PAINT } from './relief.js';
+import { block } from '../../../src/jobsK.js';
+import { C } from '../../../src/facades.js';
+import { PAL, ROOF, TANK, FURN, RELIEF_LV } from '../../../src/cityBuild.js';
+import { PAINT } from '../../../src/relief.js';
 
 // ---- the answers' format: numPack.js's tagged numbers, and a typed array in the module's memory. The key lists: kern/cityOut.h's k_ list, in its order
 const BUFS = ['position', 'normal', 'uv', 'color', 'atl', 'dmg'], CUTN = ['walls', 'trivial', 'cut', 'ground', 'band', 'upper', 'top', 'topPx', 'corn', 'flood', 'mapped', 'bandMould', 'cornMould', 'cornMiss', 'farOwn', 'farFoot', 'farUp', 'farNoGround', 'farByte'];

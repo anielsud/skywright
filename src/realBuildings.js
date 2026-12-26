@@ -30,6 +30,8 @@ const POND = { deep: 0x1b3329, shallow: 0x3a5440, sand: 0x3b3526, foam: 0.12 };
 const CHUNK = { low: 1000 };
 const NOW_R = 3500; // m: the chunks this near the start are built at load, the rest as the camera comes near them (villages)
 const VIEW = { low: 4500, medium: 8000, high: 14000, ultra: 15000 }; // (Ultra: as far as High at least: without it Ultra fell back to 8000 m, and its rail ballast reach with it, #564)
+// (a bake's World, made without the files it is about to make: its city stands on them, so it has none)
+const off = (k) => globalThis[k] === false || (typeof process !== 'undefined' && process.env?.[k] === '0'), bakes = () => off('SKY_SETBACKS') || off('SKY_LAYOUT'); // (never on a page)
 export class RealScenery {
   constructor(world) {
     const W = (this.w = world), D = world.real;
@@ -40,7 +42,7 @@ export class RealScenery {
     const t0 = performance.now();
     // a place's pinned marina site (marina.js, #381), before the towns: they leave its patch clear
     if (W.loc.marina && W.marinaSite === undefined) W.marinaSite = pinnedMarina(W.loc.id);
-    if (D.city) this.city = new CityScenery(world, D, this.group); // a city: baked footprints, built as tiled meshes
+    if (D.city) { if (!bakes()) this.city = new CityScenery(world, D, this.group); } // a city: baked footprints, built as tiled meshes
     else { this.buildBuildings(D.osm.buildings); W.layout?.onActive((b) => this.grid.relayout(b)); }
     this.landmarks = new Landmarks(world, D, this.group); // bridge structures, the Statue of Liberty, bridge decks to land on
     this.tall = !!D.city || this.landmarks.boxes.length > 0; // obstacles far above the ground: main.js tests hits at any height

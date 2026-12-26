@@ -4,11 +4,11 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/signs.h', 'kern/solids.h', 'kern/town.h', 'kern/people.h', 'kern/world.h', 'kern/game.cpp', 'src/signs.js', 'src/solidsK.js', 'src/worldK.js', 'src/cityKern.js', 'src/realCity.js', 'tools/test/ref/signs.js', 'tools/test/signsk.js'] };
+export const nodeSuite = { files: ['kern/signs.h', 'kern/solids.h', 'kern/town.h', 'kern/people.h', 'kern/world.h', 'kern/game.cpp', 'src/signs.js', 'src/solidsK.js', 'src/worldK.js', 'tools/test/ref/cityKern.js', 'src/realCity.js', 'tools/test/ref/signs.js', 'tools/test/signsk.js'] };
 export const cases = () => ['medium', 'high', 'ultra'].map((q) => ({ id: 'nyc ' + q, world: 'nyc', q, cost: 2 }));
 export async function runCase(c) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { SignsAsked } = await import('./ref/airlayers/drawn.js'), { worldAt } = await import('./node/world.mjs'), Old = await import('./ref/signs.js'), New = await import('../../src/signs.js'), { reliefList } = await import('../../src/cityKern.js');
+  const { SignsAsked } = await import('./ref/airlayers/drawn.js'), { worldAt } = await import('./node/world.mjs'), Old = await import('./ref/signs.js'), New = await import('../../src/signs.js'), { reliefList } = await import('./ref/cityKern.js');
   const { world: W } = await worldAt(c.world), city = W.towns.city, meta = city.D.meta, SD = JSON.parse(gunzipSync(readFileSync(new URL('../../assets/real/nyc/signs.json.gz', import.meta.url))));
   /* (here each module has a memory of its own, not the render core's as in the game: the buildings that stand round about are put in the World's, and both sides asked of those) */
   const { WorldK } = await import('../../src/worldK.js'), { OldHits } = await import('./ref/hits.js'), { SolidsK } = await import('../../src/solidsK.js'), { toLocal } = await import('../../src/realworld.js'), was = city.grid, near = new SolidsK({ E: WorldK.of(W).E }), [tx, tz] = toLocal(meta, 40.758, -73.9855);

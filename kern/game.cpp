@@ -319,7 +319,7 @@ EX(soParts) void soParts(Solids* S, int k, const Block* b, int n, int known) { S
 EX(soCount) int soCount(Solids* S, int all) { return all ? S->s.n : S->count; }
 EX(soOn) int soOn(Solids* S, int k) { return S->s.p[k].on; }
 
-// ---- the city: what shows of it (town.h), the far city (horizon.h) and how it is all drawn (cityDraw.h); src/cityDraw.js, src/farCity.js
+// ---- the city: what shows of it (town.h), the far city (horizon.h) and how it is all drawn (cityDraw.h); src/realCity.js, src/farCity.js
 template <class T> static T* some(int n) { T* p = (T*)halloc(n * sizeof(T) + 8); memset(p, 0, n * sizeof(T) + 8); return p; }
 // d: the levels' three distances, furniture's, a group's radius, furniture's far shape's, the low tiles', a tile's radius, relief's three; the city's tiles: size, corner
 EX(ctNew) City* ctNew(const double* d, int nRel, int casts, int tier, int blocks) {
@@ -470,4 +470,5 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 #include "show.h"
 #include "squareStream.h"
 #include "setup.h"
+#include "cityStream.h"
 #include "here.h"
