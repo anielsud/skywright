@@ -18,6 +18,7 @@ static inline squares::Coming& squares::theComing() { return thePlace->coming; }
 static inline build::List<build::Pic>& build::thePictures() { return thePlace->pictures; }
 namespace game {
 static OnePlace* placeNow() { return thePlace; }
+static OnePlace* placeId(OnePlace* p) { return p == &NOWHERE ? 0 : p; } // (as the page knows it)
 static void goTo(OnePlace* p) { thePlace = p; MEM = p->mem; }
 static inline World& theWorld() { return thePlace->world; }
 static inline Naturals& theNaturals() { return thePlace->naturals; }

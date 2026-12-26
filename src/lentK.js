@@ -20,13 +20,13 @@ const own = () => {
       const p = at; at += n; const k = at - memory.buffer.byteLength; if (k > 0) memory.grow(Math.ceil(k / 65536)); size.set(p, n); return p;
     } };
 };
-const left = typeof FinalizationRegistry === 'undefined' ? null : new FinalizationRegistry(({ h, P }) => { if (h === host || h.own) for (const p of P) h.free(p); }), GIVEN = new WeakMap(); // (E -> what it was given)
+const left = typeof FinalizationRegistry === 'undefined' ? null : new FinalizationRegistry(({ h, P, give }) => { if (h === host || h.own) { give?.(); for (const p of P) h.free(p); } }), GIVEN = new WeakMap(); // (E -> what it was given)
 // a guest that's finished with, its memory given back at once (else it is once nothing holds it). What still calls it after gets 0: a layer or a
 // part of the World let go of later frees what is gone already
 const KEPT = new Map(); // (E -> how many still need it, though it may be finished with: what C++ draws, till its layer is gone (lastingK.js); done: it is)
 export const keep = (E) => { const k = KEPT.get(E); if (k) k.n++; else KEPT.set(E, { n: 1, done: false }); };
 export const letGo = (E) => { const k = KEPT.get(E); if (!k || --k.n) return; KEPT.delete(E); if (k.done) finish(E); };
-export function finish(E) { const g = GIVEN.get(E), k = KEPT.get(E); if (!g) return; if (k) { k.done = true; return; } GIVEN.delete(E); left?.unregister(g); for (const k in E) if (typeof E[k] === 'function') E[k] = () => (globalThis.__late?.(k), 0); if (g.h === host || g.h.own) for (const p of g.P) g.h.free(p); }
+export function finish(E) { const g = GIVEN.get(E), k = KEPT.get(E); if (!g) return; if (k) { k.done = true; return; } GIVEN.delete(E); left?.unregister(g); for (const k in E) if (typeof E[k] === 'function') E[k] = () => (globalThis.__late?.(k), 0); if (g.h === host || g.h.own) { g.give?.(); for (const p of g.P) g.h.free(p); } }
 const NEED = new WeakMap(); // a module's fixed data: its bytes, how many functions its table holds (its first section, dylink.0)
 function needs(M) {
   let r = NEED.get(M); if (r) return r; const b = new Uint8Array(WebAssembly.Module.customSections(M, 'dylink.0')[0]); let i = 0; const leb = () => { let v = 0, s = 0, c; do { c = b[i++]; v |= (c & 127) << s; s += 7; } while (c & 128); return v >>> 0; };
@@ -35,9 +35,11 @@ function needs(M) {
 // beside: another guest's exports, to be in the memory that one is in
 export function guest(name, WASM, env, beside = null) {
   const M = compiled(name, WASM); if (!KMOD.on || !M) return null; if (!host && !beside && !EARLY.includes(name)) EARLY.push(name); const h = GIVEN.get(beside)?.h || host || own(), P = [], { size, table } = needs(M), num = (v, mutable = false) => new WebAssembly.Global({ value: 'i32', mutable }, v);
-  const more = (n) => { const p = h.malloc((n >>> 0) + 16) >>> 0; if (!p) return 0; P.push(p); const a = ((p + 15) & ~15) >>> 0; new Uint8Array(h.memory.buffer, a, n >>> 0).fill(0); return a; }, base = more(size + STACK + 32), stack = ((base + size + 31) & ~15) >>> 0; /* (>>> 0: past 2 GB too) */
-  const X = new WebAssembly.Instance(M, { env: { ...env, more, memory: h.memory, __indirect_function_table: new WebAssembly.Table({ element: 'anyfunc', initial: table }), __memory_base: num(base), __table_base: num(0), __stack_pointer: num(stack + STACK, true) } }).exports;
-  X.__wasm_apply_data_relocs?.(); const E = { ...X, memory: h.memory }; const g = { h, P }; GIVEN.set(E, g); left?.register(E, { h, P }, g); return E;
+  const more = (n) => { const p = h.malloc((n >>> 0) + 16) >>> 0; if (!p) return 0; P.push(p); const a = ((p + 15) & ~15) >>> 0; new Uint8Array(h.memory.buffer, a, n >>> 0).fill(0); return a; }, less = (a) => { const k = P.findIndex((p) => ((p + 15) & ~15) >>> 0 === a >>> 0); if (k < 0) throw new Error(`${name}: a piece given back that it hasn't`); h.free(P.splice(k, 1)[0]); }, T = new WebAssembly.Table({ element: 'anyfunc', initial: table }), base = more(size + STACK + 32), stack = ((base + size + 31) & ~15) >>> 0; /* (>>> 0: past 2 GB too) */
+  const X = new WebAssembly.Instance(M, { env: { ...env, more, less, memory: h.memory, __indirect_function_table: T, __memory_base: num(base), __table_base: num(0), __stack_pointer: num(stack + STACK, true) } }).exports;
+  X.__wasm_apply_data_relocs?.(); const E = { ...X, memory: h.memory }; const g = { h, P, T }; GIVEN.set(E, g); left?.register(E, { h, P }, g); return E;
 }
-// the pieces of memory a guest has been given: its own fixed data's first, then its heap's (kern/mem.h; a suite counts what is in use there: tools/test/node/pagecore.mjs)
-export const piecesOf = (E) => GIVEN.get(E)?.P || [];
+// E2: a guest E's exports under another name; with `give` they are a part of it that can be finished with by itself (a place: worldK.js), which that gives back. It mustn't hold E2
+export function share(E, E2, give = null) { const was = GIVEN.get(E); if (!give) { GIVEN.set(E2, was); return E2; } const g = { h: was.h, P: [], give }; GIVEN.set(E2, g); left?.register(E2, { h: g.h, P: g.P, give }, g); return E2; }
+// functions of other modules a guest's C++ is to call straight: where they are in its table from now on (it takes that for their address). at: an earlier lot's places, as many; no F: emptied
+export function calls(E, F, at = -1, n = F.length) { const T = GIVEN.get(E).T; if (at < 0) at = T.grow(n); for (let k = 0; k < n; k++) T.set(at + k, F ? F[k] : null); return at; }

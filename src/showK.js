@@ -23,11 +23,11 @@ class Line {
   end() { this.list.out(this); }
 }
 class ShowK {
-  constructor() { this.E = noWorld().E; this.p = this.E.showNew() >>> 0; this.lines = new Map(); this.homes = new Map([[this.E, 0]]); this.n = this.ids = 1; this.up = new Set(); this.then = []; this.any = false; this.buf = null; this.air = 0; } // (homes: whose a line is; up: the Worlds' modules with one in the frame to come; then: what is to be done after it)
+  constructor() { this.E = noWorld().E; this.p = this.E.showNew() >>> 0; this.lines = new Map(); this.n = this.ids = 1; this.then = []; this.any = false; this.buf = null; this.air = 0; } // (then: what is to be done after the frame to come)
   // p's (a struct of the module E, a Kit first) put in where its layer comes among the rest
-  line(kind, E, p, pen, def) { let home = this.homes.get(E); if (home === undefined) this.homes.set(E, (home = ++this.ids)); const id = ++this.ids, l = new Line(this, E, p, this.E.showPut(this.p, kind, p, home, def?.place ?? 0, id) >>> 0, pen, def, id); this.lines.set(id, l); return l; }
-  out(l) { if (!this.lines.delete(l.id)) return; this.E.showOut(this.p, l.at); if (l.E !== this.E && ![...this.lines.values()].some((q) => q.E === l.E)) { this.homes.delete(l.E); this.up.delete(l.E); } }
-  asked(l) { this.any = true; if (l.E !== this.E) this.up.add(l.E); if (l.done) this.then.push(l); }
+  line(kind, E, p, pen, def) { const id = ++this.ids, l = new Line(this, E, p, this.E.showPut(this.p, kind, p, E.place, def?.place ?? 0, id) >>> 0, pen, def, id); this.lines.set(id, l); return l; }
+  out(l) { if (!this.lines.delete(l.id)) return; this.E.showOut(this.p, l.at); }
+  asked(l) { this.any = true; if (l.done) this.then.push(l); }
   get heap() { const b = this.E.memory.buffer; if (b !== this.buf) { this.buf = b; this.c = new Float64Array(b, this.p, SHOW); } return this.c; }
   common(camera) {
     const c = this.heap, S = CABIN.uCabinSunDir.value; c[0] = camera ? 1 : 0; if (camera) { const e = camera.position, h = canvasOf()?.height || 0; c[1] = e.x; c[2] = e.y; c[3] = e.z; c[4] = zoomOf(camera); c[5] = camera.isPerspectiveCamera && h ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom || 1) / h : 0; if (camera.isCamera) { c[0] = 2; c.set(camera.projectionMatrix.elements, 6); c.set(camera.matrixWorldInverse.elements, 22); c.set(_pv.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix).elements, 38); } }
@@ -35,9 +35,9 @@ class ShowK {
   }
   // the frame: all that said it is up, to the renderer g. failed(a layer's id, what it threw): what throws isn't drawn, the rest is
   frame(g, { camera = null } = {}, failed = (id, e) => { throw e; }) {
-    if (!this.any) return; this.any = false; this.common(camera); this.heap[COMMON] = this.n; const then = this.then.splice(0), bad = new Set(), Es = this.up.size ? [...this.up] : [this.E]; this.up.clear();
+    if (!this.any) return; this.any = false; this.common(camera); this.heap[COMMON] = this.n; const then = this.then.splice(0), bad = new Set();
     try {
-      Es.forEach((E, k) => { for (let after = 0; ;) { let e = null; try { E.showFrame(this.p, this.homes.get(E), k ? 0 : 1, after); } catch (x) { e = x; } this.send(g); if (!e) break; const l = this.lines.get(this.heap[COMMON + 6]); if (!l) throw e; after = l.at; bad.add(l); failed(l.def?.id, e); } });
+      for (let after = 0; ;) { let e = null; try { this.E.showFrame(this.p, after); } catch (x) { e = x; } this.send(g); if (!e) break; const l = this.lines.get(this.heap[COMMON + 6]); if (!l) throw e; after = l.at; bad.add(l); failed(l.def?.id, e); }
     } finally { this.n++; }
     for (const l of then) if (!bad.has(l) && this.lines.has(l.id)) { const P = g.packet; if (P) P.tag = l.def?.id || ''; try { l.done(l.out); } catch (e) { failed(l.def?.id, e); } finally { if (P) P.tag = ''; } }
   }

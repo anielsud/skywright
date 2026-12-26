@@ -4,7 +4,6 @@ import { createGfx } from '../../../src/gfx/gfx.js';
 import { TapeCore } from '../tapecore.js';
 import { show } from '../../../src/showK.js';
 import { noWorld } from '../../../src/worldK.js';
-import { piecesOf } from '../../../src/lentK.js';
 import { paramsOf } from '../../../src/gfx/matNames.js';
 import { staged } from './stage.mjs';
 
@@ -26,5 +25,5 @@ export async function pageCore(pics = {}, plain = true) {
   };
   return { gfx, C, layer };
 }
-// how much of the module's heap is in use, block by block (kern/mem.h Blk, a mark of no bytes after a piece's last)
-export const inUse = () => { const { E } = noWorld(); E.areset(); E.atrim(); const V = new DataView(E.memory.buffer); let n = 0; for (const p of piecesOf(E).slice(1)) for (let b = ((p + 15) & ~15) >>> 0, k; (k = V.getUint32(b, true)); b += 16 + k) if (!V.getUint32(b + 4, true)) n++; return `${n} blocks`; };
+// how much of the session's heap is in use, block by block (kern/here.h worldUse)
+export const inUse = () => { const { E } = noWorld(); E.areset(); E.atrim(); return `${new Float64Array(E.memory.buffer, E.worldUse(0) >>> 0, 4)[2]} blocks`; };

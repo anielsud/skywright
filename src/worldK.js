@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { WASM } from '../vendor/kern/game.js';
 import { KMOD, putIn } from './kernMod.js';
-import { guest, finish } from './lentK.js';
+import { guest, finish, share, calls } from './lentK.js';
 import { IDS } from './penIds.js';
 import { GroundK, GRID, TODAY } from './groundK.js';
 import { HitsK } from './hitsK.js';
@@ -24,7 +24,7 @@ export class WorldK extends GroundK {
     if (k.pad !== w.pad?.info) k.padIn(w.pad); if (k.nShape !== (w.surfs?.length || 0)) k.shapesIn(w.surfs); k.hits.look(); return k;
   }
   constructor(w, E) {
-    super(w.ground || NONE, E); this.w = w; this.hits = new HitsK(this); /* (what stands about in it) */ this.real = w.real; this.areas = w.net?.areas; this.pad = undefined; this.nShape = 0; this.O = E.answer() >>> 0; this.ends = new Set(); /* (what is drawn out of it, to be let go of first: thingsK.js) */
+    super(w.ground || NONE, E); this.w = w; this.hits = new HitsK(this); /* (what stands about in it) */ this.real = w.real; this.areas = w.net?.areas; this.pad = undefined; this.nShape = 0; this.O = E.answer() >>> 0; this.before = []; /* (its places before, while it was being built) */ this.ends = new Set(); /* (what is drawn out of it, to be let go of first: thingsK.js) */
     const loc = w.loc, C = w.real?.cover, p = (A) => putIn(E, A);
     E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(loc.desert ? 1 : 0, C?.n || 0)), C ? p(C.d) : 0); mappedIn(E, mappedOf(w)); this.mapped = true; /* (woodsK.js: not again) */
     if (this.rs) E.decksSet();
@@ -41,7 +41,7 @@ export class WorldK extends GroundK {
   }
   // the World is gone, or this is made again: nothing of it held
   gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.hits = this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
-  end() { const { E, w } = this; for (const f of [...this.ends]) f(); this.gone(); finish(E); if (w) hereGone(w); }
+  end() { const { E, w } = this; for (const f of [...this.ends]) f(); this.gone(); finish(E); for (const r of this.before) { const e = r.deref(); if (e) finish(e); } this.before = []; if (w) hereGone(w); }
   free() {} // (gone's: the game's module isn't shared)
   begin() { this.use++; } // (its chunks are the layout's: told of what goes)
   heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
@@ -54,24 +54,49 @@ export class WorldK extends GroundK {
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
 // and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked)
 export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null }; const _p = new THREE.Vector3();
-function start(at, beside = null) {
-  const answer = () => { const b = at.E.memory.buffer; return at.buf === b ? at.o : ((at.buf = b), (at.o = new Float64Array(b, at.E.answer() >>> 0, 16))); };
-  const ask = (what, x, y, z) => {
-    if (what === 0) { const g = ASK.env.groundAt(x, z, y === Infinity ? undefined : y), o = answer(); o[0] = g.h; o[1] = g.n.x; o[2] = g.n.y; o[3] = g.n.z; o[4] = Math.max(0, SURF.indexOf(g.type)); }
-    else if (what === 1) { const h = ASK.env.maxGround(x, z); answer()[0] = h; } else { const w = ASK.env.windAt(_p.set(x, y, z)), o = answer(); o[0] = w.x; o[1] = w.y; o[2] = w.z; }
+// The module is one, for as long as the page; what it keeps of a World (kern/here.h) is one of its places, with a heap of its own. K.E are the module's functions as that place's: each says which it is
+// for first, when the last call was for another. cur: the one the module is in; back there after whatever the page does while it is asked something.
+let raw = null, cur = 0; const AT = new Map(), BARE = { p: 0, k: null, w: null, here: null }, FREE = []; // (AT: a place -> what the page has of it, held by its functions; FREE: table places given back)
+const go = (p) => { if (cur !== p) { raw.worldIn(p); cur = p; } }, whose = () => (cur && AT.get(cur)?.deref()) || BARE;
+const answer = (at) => { const b = at.E.memory.buffer; return at.buf === b ? at.o : ((at.buf = b), (at.o = new Float64Array(b, at.E.answer() >>> 0, 16))); };
+const back = (f) => (...a) => { const was = cur; try { return f(whose(), ...a); } finally { go(was); } };
+// (as many arguments as it takes: no lists made a call)
+const as = (f, p) => { switch (f.length) {
+  case 0: return () => { if (cur !== p) go(p); return f(); };
+  case 1: return (a) => { if (cur !== p) go(p); return f(a); };
+  case 2: return (a, b) => { if (cur !== p) go(p); return f(a, b); };
+  case 3: return (a, b, c) => { if (cur !== p) go(p); return f(a, b, c); };
+  case 4: return (a, b, c, d) => { if (cur !== p) go(p); return f(a, b, c, d); };
+  case 5: return (a, b, c, d, e) => { if (cur !== p) go(p); return f(a, b, c, d, e); };
+  case 6: return (a, b, c, d, e, g) => { if (cur !== p) go(p); return f(a, b, c, d, e, g); };
+  case 7: return (a, b, c, d, e, g, h) => { if (cur !== p) go(p); return f(a, b, c, d, e, g, h); };
+  case 8: return (a, b, c, d, e, g, h, i) => { if (cur !== p) go(p); return f(a, b, c, d, e, g, h, i); };
+  default: return (...a) => { if (cur !== p) go(p); return f(...a); }; } };
+const functions = (at) => { const E = { memory: raw.memory, place: at.p }; for (const k in raw) if (typeof raw[k] === 'function') E[k] = as(raw[k], at.p); return (at.E = E); };
+function start() {
+  const ask = (at, what, x, y, z) => {
+    if (what === 0) { const g = ASK.env.groundAt(x, z, y === Infinity ? undefined : y), o = answer(at); o[0] = g.h; o[1] = g.n.x; o[2] = g.n.y; o[3] = g.n.z; o[4] = Math.max(0, SURF.indexOf(g.type)); }
+    else if (what === 1) { const h = ASK.env.maxGround(x, z); answer(at)[0] = h; } else { const w = ASK.env.windAt(_p.set(x, y, z)), o = answer(at); o[0] = w.x; o[1] = w.y; o[2] = w.z; }
   };
-  const H = at.here?.E; /* (the place's module, called from the World's with nothing between) */ const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
+  const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
-    const E = guest('game', WASM, { ids: IDS.take, line: beside ? beside.showLine : () => 0, /* (the session's lines of a frame: kern/show.h) */ chunk: (i, j) => (at.k ? at.k.chunk(i, j) : 0), outside: H ? H.hereOut : (h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity), raw: H ? H.hereRaw : (h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0), land: H ? H.hereLand : (h, x, z) => at.w?.real?.height(x, z) ?? 0,
-      edge: (x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }, /* (where a road's lamps stand: kern/roadTiles.h) */
-      within: (k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0),
+    raw = guest('game', WASM, { ids: IDS.take, now: (p) => { cur = p >>> 0; }, /* (a frame goes from place to place: kern/show.h) */ chunk: back((at, i, j) => (at.k ? at.k.chunk(i, j) : 0)), outside: back((at, h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity)), raw: back((at, h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0)), land: back((at, h, x, z) => at.w?.real?.height(x, z) ?? 0), /* (these three: a stand-in's; a World's own module is asked straight: make) */
+      edge: back((at, x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(at); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }), /* (where a road's lamps stand: kern/roadTiles.h) */
+      within: back((at, k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0)),
       clock: () => performance.now(), /* (kern/tunnelRun.h) */
-      ask, works: (k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: (dials, dt) => ASK.live(dials >>> 0, dt), yard: (what, at) => ASK.yard?.(what, at >>> 0) ?? 0, street: (what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0,
-      hits: (what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0 }, beside); // (hits: what the page works out of what stands about: hitsK.js)
-    if (!E) throw new Error('no WebAssembly here'); return (at.E = E);
+      ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
+      hits: back((at, what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0) }); // (hits: what the page works out of what stands about: hitsK.js)
+    if (!raw) throw new Error('no WebAssembly here'); return { E: share(raw, functions(BARE)) };
   } finally { KMOD.on = on; }
 }
-// (a World's lies in the memory of the session's: the trees and a city's buildings are in that one, and read from this: kern/hits.h)
-function make(w) { w.kern?.gone(); const at = { k: null, w, here: hereOf(w) }, E = start(at, noWorld().E); if (at.here) E.hereIs(at.here.p); const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; if (w.squares) w.ground.sq = w.squares.E; } w.squares?.into(k.E); return k; }
+// a World's place (the trees and a city's buildings are the session's, and read from it: kern/hits.h). The one it had before, if this is it made again, goes with it: what moves over still reads it (keptK.js)
+const leaving = (p, slots) => () => { go(0); raw.worldEnd(p); AT.delete(p); if (slots >= 0) { calls(raw, null, slots, 3); FREE.push(slots); } };
+function make(w) {
+  noWorld(); const old = w.kern, p = raw.worldNew() >>> 0; if (!p) throw new Error('too many places'); const at = { p, k: null, w, here: hereOf(w) }, E = functions(at), H = at.here?.E, slots = H ? calls(raw, [H.hereOut, H.hereRaw, H.hereLand], FREE.pop()) : -1;
+  AT.set(p, new WeakRef(at)); HOLD.set(E, at); share(raw, E, leaving(p, slots));
+  if (H) E.hereIs(at.here.p, slots, slots + 1, slots + 2); old?.gone(); const k = (at.k = w.kern = new WorldK(w, E)); k.link = at; if (old) { k.ends = old.ends; k.before = [...old.before, new WeakRef(old.E)]; }
+  if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; if (w.squares) w.ground.sq = w.squares.E; } w.squares?.into(k.E); return k;
+}
+const HOLD = new WeakMap(); // (a place's functions -> what the page has of it)
 let bare = null; // the module with no World in it: a vehicle in a stand-in's env, or in none (the wind tunnel, one being built)
-export const noWorld = () => (bare ||= { E: start({ k: null, w: null }) }); homeIs(() => noWorld().E);
+export const noWorld = () => (bare ||= start()); homeIs(() => noWorld().E);

@@ -75,16 +75,16 @@ static void drawLine(Shown& l, const Common& c) {
 
 // ---- the places the lines are of (here.h): each has its own arena and pen, made ready as the frame first comes to one of its lines, and the arena put back at its end
 #ifdef __wasm__
-IMPORT(now) void p_now(OnePlace* p); // (the page is told: what it is asked from here is asked for that place)
+IMPORT(now) void p_now(OnePlace* p); // (the page is told, 0 the session: what it is asked from here is asked for that place)
 #else
 static void p_now(OnePlace*) {}
 #endif
-static void goTo(OnePlace* p); static OnePlace* placeNow();
-static void turnTo(OnePlace* p) { if (placeNow() == p) return; goTo(p); p_now(p); }
+static void goTo(OnePlace* p); static OnePlace* placeNow(); static OnePlace* placeId(OnePlace* p);
+static void turnTo(OnePlace* p) { if (placeNow() == p) return; goTo(p); p_now(placeId(p)); }
 EX(showNew) Show* showNew() { AtHome s; Show* S = (Show*)halloc(sizeof(Show)); memset((void*)S, 0, sizeof *S); return S; }
 // a line, put in at its place, and taken out
 EX(showPut) Shown* showPut(Show* S, int kind, void* p, OnePlace* home, double place, int id) {
-  AtHome s; Shown* l = (Shown*)halloc(sizeof(Shown)); memset((void*)l, 0, sizeof *l); l->p = p; l->kit = kind == D_CHUNKS ? (Kit*)((Chunks*)p)->L : (Kit*)p; l->kind = kind; l->home = home; l->place = place; l->id = id; S->L.push(l); int k = S->L.n - 1; for (; k && S->L.p[k - 1]->place > place; k--) S->L.p[k] = S->L.p[k - 1]; S->L.p[k] = l; return l;
+  AtHome s; Shown* l = (Shown*)halloc(sizeof(Shown)); memset((void*)l, 0, sizeof *l); l->p = p; l->kit = kind == D_CHUNKS ? (Kit*)((Chunks*)p)->L : (Kit*)p; l->kind = kind; l->home = home ? home : placeNow(); /* (none: the session) */ l->place = place; l->id = id; S->L.push(l); int k = S->L.n - 1; for (; k && S->L.p[k - 1]->place > place; k--) S->L.p[k] = S->L.p[k - 1]; S->L.p[k] = l; return l;
 }
 EX(showOut) void showOut(Show* S, Shown* l) { int k = 0; while (k < S->L.n && S->L.p[k] != l) k++; if (k == S->L.n) return; for (; k < S->L.n - 1; k++) S->L.p[k] = S->L.p[k + 1]; S->L.n--; hfree(l); }
 // a frame: the lines that were asked for in it, each in its place, on one tape. after: from the line after that one on (the page's: what threw is left out, the rest drawn)
