@@ -31,7 +31,7 @@ fi
 for n in $(sed -nE 's/^(IMPORT\([a-zA-Z]+\)|CITY_PAGE\([a-z]+, ([a-zA-Z]+),).*/&/p' kern/*.h | sed -E 's/^CITY_PAGE\([a-z]+, ([a-zA-Z]+),.*/p_\1/; s/^IMPORT\([a-zA-Z]+\)[^(]* ([a-zA-Z_]+)\(.*/\1/' | grep -vxE 'idBlock|lateAsk'); do # (every call out of kern/ is in the app's list; lateAsk is a call out on the website alone: placeTrees.h)
   grep -qw "$n" "$D/hooks.cpp" || { echo "tools/native/app/hooks.cpp doesn't answer $n" >&2; exit 1; }; done
 mkdir -p "$T/assets/materials"; cp assets/gfx/materials/*.filamat "$T/assets/materials/"
-for f in $(grep '^static const Pic PICT' -A 6 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
+for f in $(grep '^static const Pic PICT' -A 14 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
   g="assets/$f"; [ -f "$g" ] || g="$f"; mkdir -p "$T/assets/$(dirname "$f")"; cp "$g" "$T/assets/$f"; done
 mkdir -p "$T/assets/tex/roads"; cp tex/roads/{asphalt,gravel,sidewalk}_d.jpg "$T/assets/tex/roads/"; mkdir -p "$T/assets/flora"; cp assets/flora/foliage_*.webp "$T/assets/flora/"; cp tex/{cliff_side,aerial_rocks_02}_{d,n}.jpg "$T/assets/tex/" # (the ground's own three: game.cpp paving)
 node --import ./tools/test/node/setup.mjs "$D/parts.mjs" "$T/assets/parts.bin" > /dev/null # (what each part of a vehicle is: kern/outing.h)

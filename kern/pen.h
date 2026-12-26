@@ -79,7 +79,11 @@ struct Kit {
   void again(u32 mesh, int buf, const void* d, u32 bytes) { fill(mesh, buf, 0, d, bytes); } // (one of its buffers written again)
   static void scrap(u32 mesh) { PEN.t.rec(R_MESH_DROP, 1)[0] = mesh; PEN.spare[MESH].push(mesh); }
   // ---- textures
-  u32 texture(int w, int h, int format, int levels = 1, int usage = 0) { const u32 id = own(TEX); u32* p = PEN.t.rec(R_TEX, 5); p[0] = id; p[1] = (u32)w; p[2] = (u32)h; p[3] = 1; p[4] = (u32)format | (u32)levels << 16 | (u32)usage << 24; n[N_TEXTURES]++; return id; }
+  u32 texture(int w, int h, int format, int levels = 1, int usage = 0) {
+#ifndef __wasm__
+    usage &= ~2; // (a page's image straight into it: only on the website, skygfx.h SG_TU_WEB_UPLOAD)
+#endif
+    const u32 id = own(TEX); u32* p = PEN.t.rec(R_TEX, 5); p[0] = id; p[1] = (u32)w; p[2] = (u32)h; p[3] = 1; p[4] = (u32)format | (u32)levels << 16 | (u32)usage << 24; n[N_TEXTURES]++; return id; }
   void texels(u32 tex, int w, int h, const void* d, u32 bytes) { u32* p = PEN.with(R_TEX_DATA, 9, d, bytes); p[0] = tex; p[1] = p[2] = p[3] = p[4] = 0; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = bytes; n[B_TEX] += bytes; }
   static void mips(u32 tex) { PEN.t.rec(R_TEX_MIPS, 1)[0] = tex; } // (the smaller levels, made from the first)
   static int levels(int side) { return 32 - __builtin_clz((u32)side); }
