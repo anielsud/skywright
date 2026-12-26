@@ -48,7 +48,7 @@ export async function runCase(c, { presets }) {
     // (the size as the shocks have it: the length on the glow's uniforms, the rest as the step was given them)
     if (Math.abs(ac.vessel.len - size[1]) > 1e-9) bad ||= `length ${ac.vessel.len}, not ${size[1]}`;
     { const E = fx.E, o = E.halloc(32) >>> 0, { seen } = await import('../../src/flightK.js'), { noWorld } = await import('../../src/worldK.js'), K = noWorld(); const got = seen(ac, K, (p, q) => { const at = K.E.halloc(32) >>> 0; K.E.sonicSize(p, q, ac.radius, at); const s = Array.from(new Float64Array(K.E.memory.buffer, at, 4)); K.E.hfree(at); return s; }); E.hfree(o); got.forEach((v, i) => { n++; if (Math.abs(v - size[i]) > 1e-9) bad ||= `size ${i}: ${v}, not ${size[i]}`; }); }
-    const toss = tosses(), copy = () => B.solos.map((q) => ({ what: q.what, part: q.part, seen: q.seen, clear: q.clear, scale: { y: lenOf(B, q) } }));
+    const toss = tosses(), copy = () => B.solos.map((q) => ({ what: q.what, part: q.part, seen: q.seen, clear: q.clear, scale: new THREE.Vector3(1, lenOf(B, q), 1) }));
     for (let i = 0; i < 1800; i++) {
       const k = Math.floor(i / 300); ac.setControls({ throttle: [1, 0.2, 1, 0, 1, 0.6][k], pitch: 0.05 * Math.sin(i / 40), roll: 0, yaw: 0 });
       if (i % 300 === 0 && k) ac.spawn(env, new THREE.Vector3(R.x, 0, 0), 0, { air: true, alt: 1500 + k * 2000, speed: [100, 260, 420, 100, 800][k - 1] });

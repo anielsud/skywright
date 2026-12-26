@@ -54,7 +54,7 @@ export class Vessel {
   root(m) { this.see.set(m.elements, ROOT); }
   // ---- its tree's node i (tree.h's number): its place in the vehicle into m; false: out of sight, or it isn't kept
   place(i, m) {
-    if (!this.C) { const { shop: S, V } = this.built, W = S.E; W.areset(); const n = W.aalloc(8) >>> 0, N = W.vehicleSee(V, 0, n) >>> 0; m.fromArray(new Float64Array(W.memory.buffer, N + i * W.vehicleSizes(0) + 80, 16)); return true; }
+    if (!this.C) { const { shop: S, V } = this.built, W = S.E; W.areset(); const n = W.aalloc(8) >>> 0, N = (W.vehicleSee(V, 0, n) >>> 0) + i * W.vehicleSizes(0) + 80; m.fromArray(new Float64Array(W.memory.buffer, N, 16)); return true; }
     const k = this.map[i]; if (!(k >= 0)) return false; const f = this.look().f, a = this.nodeAt(k) + MAT; m.set(f[a], f[a + 1], f[a + 2], f[a + 3], f[a + 4], f[a + 5], f[a + 6], f[a + 7], f[a + 8], f[a + 9], f[a + 10], f[a + 11], 0, 0, 0, 1); return this.i[(a - MAT + 13) * 2 + 3] !== 0;
   }
   nodeAt(k) { return ((this.nodes ||= this.E.craftAt(this.C, 0, 0) >>> 0) >> 3) + k * ROW; }

@@ -11,6 +11,7 @@ import { BoatFX as BoatWas } from './ref/fxlayers/boatWas.js';
 import { Streaks as StreaksWas } from './ref/fxlayers/streaksWas.js';
 import { SonicFX } from '../../src/sonic.js';
 import { heatIn } from './knocks.js';
+import { heatOf } from './ref/vessel/sonic.js';
 import { SonicFX as SonicWas } from './ref/fxlayers/sonicWas.js';
 import { collimatedHud, watched } from '../../src/liveHud.js';
 import { look } from './ref/shown.js';
@@ -120,13 +121,13 @@ const CASES = {
   // is, the places hot air shimmers seen from a camera, what it tells the flight; another player leaves, another comes
   async sonic({ ok, add, presets }) {
     const W = Object.assign(sky(), { W: { rain: 0, cover: 0 } }), X = new Effects(), S = begun(X), craft = (n) => new Aircraft(structuredClone(presets.find((p) => p.name === n))), A = ['SR-71 Blackbird', 'Viper'].map(craft), said = [[], []], pair = (ac, heat) => { const now = new SonicFX(ac, X), was = ((ac.heat = heat), new SonicWas(ac)); delete ac.heat; for (const [k, q] of [was, now].entries()) { q.onBoom = (p, v) => said[k].push(`boom ${p.x.toFixed(6)} ${v.z.toFixed(6)}`); q.onMilestone = (n) => said[k].push(`mach ${n}`); } return { ac, now, was, heat }; };
-    const { heatOf } = await import('./ref/vessel/sonic.js'), P = A.map((ac) => pair(ac, heatOf(ac))), players = new Map([[2, { remote: { sonic: P[1].was } }]]), F = { world: W, effects: X, sonic: P[0].was, net: { players } }, cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000), t = R, e = new THREE.Euler();
+    const P = A.map((ac) => pair(ac, heatOf(ac))), players = new Map([[2, { remote: { sonic: P[1].was } }]]), F = { world: W, effects: X, sonic: P[0].was, net: { players } }, cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000), t = R, e = new THREE.Euler();
     const B = await both(['fx'], [], F, {}); for (const id of ['F.sonic.vapour', 'F.sonic.plasma', 'F.sonic.ringWarm', 'net.sonic']) B.W.push(await B.O.layer(WAS.get(id), F, {}));
     const H = []; for (const k of [0, 1]) H.push(await screens({ world: { qName: 'high' }, effects: X, get sonic() { return P[k].now; } })); /* (where hot air shimmers: seen in what the whole picture's effects are told) */
     let bad = '', odd = '', hot = '', hz = '', idle = 0, hazes = 0; const most = {}, kinds = {}, rad = (o, k) => o[k].value;
     for (let i = 0; i < 900; i++) {
       const dt = i % 70 === 3 ? 0 : i % 50 === 7 ? 0.2 : 1 / 30; W.W.rain = i > 300 ? 1 : 0; W.W.cover = i > 500 ? 0.8 : 0; if (i === 400) W.U.litColor.value.setRGB(0.3, 0.3, 0.6);
-      if (i === 600) { P[1].now.dispose(); players.delete(2); const ac = craft('Viper'); { const x = ac.extent; ac.extent = function (...a) { const b = x.apply(this, a); b.min.z = ac.com.z - 0.7; return b; }; } /* (one with hardly a nose) */ P[1] = pair(ac, heatOf(ac)); players.set(3, { remote: { sonic: P[1].was } }); }
+      if (i === 600) { P[1].now.dispose(); players.delete(2); const ac = craft('Viper'); ac.com.z = ac.extent().min.z + 0.7; /* (one with hardly a nose) */ P[1] = pair(ac, heatOf(ac)); players.set(3, { remote: { sonic: P[1].was } }); }
       for (const [k, { ac, now, was, heat }] of P.entries()) {
         const M = i > 780 ? 0.5 : k && i > 194 && i < 240 ? (i < 201 ? 0.9 : 1.1) /* (it comes back into sight supersonic) */ : !k && i > 234 && i < 270 ? (i & 8 ? 0.97 : 1.02) /* (about Mach 1: one boom) */ : k ? 0.7 + 0.5 * Math.abs(Math.sin(i / 25)) : i > 500 ? Math.min(10, (i - 500) / 25) : 0.8 + 0.4 * Math.abs(Math.sin(i / 35)); ac.mach = M; ac.airFx = i > 450 && i < 470 ? 0.02 : 1; ac.skinC = i > 700 ? 1200 : 15 + M * 90; ac.dead = i > 840 && !k; ac.root.visible = !(k && i > 200 && i < 230);
         e.set(Math.sin(i / 30) * 1.4, i / 40, i / 25); ac.q.setFromEuler(e); ac.v.set(0, 0, -1).applyQuaternion(ac.q).multiplyScalar(i % 100 === 0 ? 0.3 : M * 300); ac.x.addScaledVector(ac.v, dt); ac.x.y = i < 250 ? 100 : 9000; for (const p of ac.parts) if (p.engine) { p.engine.spoolT = t(); p.engine.abOn = t() < 0.5; if (k && i === 300 && t() < 0.5) p.alive = false; }
@@ -168,7 +169,7 @@ const CASES = {
   },
   // the effects on the whole picture at a quality: the sun in sight and not, crashes dying away, a jet's hot air, each switched off and on, the machine too slow for the haze and the shafts
   async screen({ c, ok, add, presets }) {
-    const t = R, X = new Effects(), W = Object.assign(sky(), { W: { rain: 0, cover: 0 } }), ac = new Aircraft(structuredClone(presets.find((p) => p.name === 'Viper'))), was = new SonicWas(ac), now = new SonicFX(ac, X), F = { world: { qName: c.q }, effects: X, sonic: now }, cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000), occ = SCREEN.ultra.ao; if (c.ao) SCREEN.ultra.ao = true;
+    const t = R, X = new Effects(), W = Object.assign(sky(), { W: { rain: 0, cover: 0 } }), ac = new Aircraft(structuredClone(presets.find((p) => p.name === 'Viper'))), now = new SonicFX(ac, X), was = ((ac.heat = heatOf(ac)), new SonicWas(ac)), F = { world: { qName: c.q }, effects: X, sonic: now }, cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000), occ = SCREEN.ultra.ao; if (c.ao) SCREEN.ultra.ao = true;
     try {
       const S = await screens(F), { old, look, B } = S, both2 = (f) => { f(old); f(look); }, seen = {}; let bad = '', idle = 0; add('made only where the tier has any', !!S.B.L[0].ctx.p === ['high', 'ultra'].includes(c.q) ? '' : 'or not made');
       for (let i = 0; i < 500; i++) {

@@ -12,7 +12,7 @@
 import { folk } from '../../src/crew.js';
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
-import { fling } from './knocks.js';
+import { dent, fling } from './knocks.js';
 
 const flat = (h = 0) => ({ groundAt: () => ({ h, n: new THREE.Vector3(0, 1, 0), type: 'runway' }), maxGround: () => h, windAt: () => new THREE.Vector3(), night: false, groundHeightAtSpawn: h });
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -153,7 +153,7 @@ export const CHECKS = {
     const before = snap(people), bad = []; let dented = 0;
     for (const p of ac.parts) {
       const rs = ac.built.crew.filter((c) => c.part === p.i); if (!rs.length) continue; const { shop: S, V: it } = ac.built, own = () => { const { n, p: at, node } = S.soup(it), out = []; for (let i = 0; i < n * 9; i++) if (ac.built.parts[node[(i / 9) | 0]] === p.i) out.push(at[i]); return out; }, was = own();
-      for (const r of rs) { const at = V().setFromMatrixPosition(r.root.matrixWorld); for (const n of [V(0, -1, 0), V(1, 0, 0), V(0, 0, 1)]) ac.deform(p, at, n, 0.5); }
+      for (const r of rs) { const at = V().setFromMatrixPosition(r.root.matrixWorld); for (const n of [V(0, -1, 0), V(1, 0, 0), V(0, 0, 1)]) dent(ac.built, p.i, at, n, 0.5); }
       const now = own(); if (now.length !== was.length || now.some((x, i) => x !== was[i])) dented++;
     }
     const moved = (a, b) => { let m = 0; a.forEach((x, k) => x.forEach((v, i) => { m = Math.max(m, Math.abs(v - b[k][i])); })); return m; };
