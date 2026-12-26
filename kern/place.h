@@ -19,9 +19,9 @@ struct Making {
   struct Grid { double S; i32 i0, j0, n, m; u8* b; };
   nature::PlaceData* data; Laying* lay; Weather* wx; CloudField* sky; Grid laid; double time, moon; u32 dice; i32 kind, nJunctions; bool lit, squared; char why[300]; // (what it is made of; the hour, the moon's age and the kind of weather (looks.h WEATHERS) it starts with; dice: the weather's own chance; lit: the hour is known; squared: the new ground's squares are here; why: what stopped it)
   const Grid& grid_(); bool within(double x0, double z0, double x1, double z1); void stop(const char* a, const char* b, const char* c = "", const char* d = "");
-  void openWeather(); void roadsIn(); void firstWeather(); void weather(int k, double detail); void clouds(double detail); void hour(double t, double moon); // (placeSteps.h)
+  void openWeather(); void roadsIn(); void waterways(); void ponds(); void lines(); void overWater(); /* (placeWaters.h) */ void firstWeather(); void weather(int k, double detail); void clouds(double detail); void hour(double t, double moon); // (placeSteps.h)
   const nature::Place* land; const u8* cover; i32 nCover; double cx, cz, cSize; // (the land cover: rows of nCover, its corner and side)
-  i32 tier, of, at; u32 in; double size, half, coreK, wl, step, st, bake; i32 N, R, W; float *H, *Hh; OnePlace* net; // (N, step: the coarse grid's cells and theirs; R, st, W: the fine one's, and its points a side; bake: the tier's base size)
+  i32 tier, of, at; u32 in; double size, half, coreK, wl, step, st, bake; i32 N, R, W; float *H, *Hh; OnePlace* net; struct Drapes* drapes; // (drapes: placeWaters.h; N, step: the coarse grid's cells and theirs; R, st, W: the fine one's, and its points a side; bake: the tier's base size)
   Rnd chance; i32 drawn;
   float *cityL, *cityT; i32 dR; double dSt; struct Surf { float* seg; i32 *start, *ids; u8 *cs, *sf; i32 n, nC, nIds; double S, B; } surf; struct Cells { i32 *start; double* d; i32 i0, j0, nI, nJ, n; } cells;
   Row<double> walls, tubes; double tubeX, tubeZ, near[24 * 8 + 8]; i32 nNear; bool looked;
@@ -125,8 +125,8 @@ constexpr Mk::Step Making::TABLE[] = {
   {"buildRunway", 0, 0, 0, 0, 0},
   {"buildAirport", Mk::F_MODELS | Mk::LAND, Mk::AIRPORT, 0, 0, 0},
   {"buildFlora", Mk::GROUND | Mk::NET, Mk::TREES, 0, 0, 0},
-  {"buildWaterways", Mk::GROUND, 0, 0, 0, 0},
-  {"buildTowns", Mk::GROUND | Mk::NET, Mk::CITY_, 0, 0, 0},
+  {"buildWaterways", Mk::GROUND, 0, 0, 0, &Mk::waterways},
+  {"buildTowns", Mk::GROUND | Mk::NET, Mk::CITY_, 0, 0, &Mk::overWater},
   {"buildCrowd", Mk::CITY_, 0, 0, 0, 0},
   {"buildStunts", Mk::TREES | Mk::CITY_ | Mk::F_MODELS, 0, Mk::OF_STUNTS, 0, 0},
   {"buildHelipads", Mk::CITY_ | Mk::F_MODELS, Mk::STANDS, 0, 0, 0},

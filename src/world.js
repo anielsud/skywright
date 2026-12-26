@@ -507,6 +507,7 @@ export class World {
   }
 
   buildAirport() {
+    WorldK.of(this); // (its ground stood on, from here on: what is made next asks it)
     // the buildings and what stands on the apron: a stored model (tools/models/airport.mjs) with its far stand-in (AIRPORT_FAR); the airfield round them: kern/airport.h
     const y = this.loc.rwyH, TA = airportModel(), AP = buildAirport(this, TA, RWY);
     const mat = buildingMaterial({ cellPx: wallPx(this.qName), interiors: this.qName !== 'low', lean: this.qName === 'low' }); // same atlas as the towns

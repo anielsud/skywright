@@ -40,13 +40,14 @@ static void heightRow(const u16* u, int n, float* H) {
 }
 struct Stored; static Stored* storedNew(); static void storedEnd(Stored*); // (the rest of its files: placeOpen.h)
 struct Town { double x, z, size; i32 name, len; }; // (name: where in names)
+struct Lines { game::Row<double> d; game::Row<i32> end; void none() { d.n = end.n = 0; } void let() { hfree(d.p); hfree(end.p); } }; // (lists of numbers after each other, and where each ends)
 struct PlaceData {
   enum { META, HI, FAR, COVER, OSM, ROADS, GEO, FINE, FILES, PHOTO_HI = FILES, PHOTO_FAR };
   static constexpr const char* NAME[FILES] = {"meta.json", "hi.bin.gz", "far.bin.gz", "cover.png", "osm.json", "roads.bin.gz", "geo.bin", ""}; // (the last: as meta names it)
   static constexpr double EDGE = 1500, BAND = 5000, LIFT = 100; // m: the detailed heights blend into the coarse ones over the last 1.5 km of their square; the coarse square's last 5 km fade into the streamed data; ground under this over a mountain lake's level is lifted off it (field.cpp lifted)
   char id[32]; Stored* more; Spot spot; char why[200]; u32 has; bool fineToo, structures, riverStart; char fine[64]; // (has: a bit each file that is in; structures: whether the mapped structures' file is named: the measured roads)
   double lat0, lon0, north, water, metaWater /* (as meta.json says; NaN: it doesn't) */, sun[2], rs[2]; Place land; Photo photos[2]; float *H[2]; u8* px[2]; i16* fineW; i32* fineIx; u8* cover; i32 nCover;
-  game::Row<double> river, rail; game::Row<i32> riverEnd, railEnd; game::Row<Town> towns; game::Row<u8> names; Ways ways; game::Row<double> list; game::Row<float> rings; double out[16];
+  game::Row<double> river, rail; game::Row<i32> riverEnd, railEnd; Lines streams, lakes, cables; game::Row<Town> towns; game::Row<u8> names; Ways ways; game::Row<double> list; game::Row<float> rings; double out[16];
 
   bool no(const char* file, const char* what) { int n = 0; const char* L[3] = {file, ": ", what}; for (const char* s : L) while (*s && n < 198) why[n++] = *s++; why[n] = 0; return false; }
   const char* name(int k) const { return k == FINE ? fine : NAME[k]; }
@@ -85,13 +86,16 @@ struct PlaceData {
   // ---- OpenStreetMap's: read whole, so that a cut file is known here, whoever reads the rest of it
   static double within(const Sq& G, double x, double z) { return lo(lo(x - G.x0, G.x0 + G.size - x), lo(z - G.z0, G.z0 + G.size - z)); }
   bool osm(const u8* b, u32 n) {
-    river.n = riverEnd.n = towns.n = names.n = rail.n = railEnd.n = 0; riverStart = false; Json J(b, n); i32 from = 0;
+    river.n = riverEnd.n = towns.n = names.n = rail.n = railEnd.n = 0; streams.none(); lakes.none(); cables.none(); riverStart = false; Json J(b, n); i32 from = 0;
     const auto flush = [&] { if (river.n / 4 - from > 2) riverEnd.push(river.n / 4); else river.n = from * 4; from = river.n / 4; };
     J.obj([&](Json::Str k) {
       /* rivers far above the World's water level (the Colorado in the Grand Canyon): the bake carved a bed under a downhill water surface. Kept where the detailed heights are used unblended: [x, z, height, half width ...] each */
       if (k.is("rivers")) J.arr([&] { double v[4]; int i = 0; J.arr([&] { v[i++] = J.num(); if (i < 4) return; i = 0; if (within(land.hi, v[0], v[1]) < EDGE + 100) { flush(); return; } for (double a : v) river.push(a); }); if (i) J.fail(); flush(); });
       /* railways on the ground, neither on a bridge nor in a tunnel: [kind, bridge, [x, z ...], _, tunnel] each */
       else if (k.is("rails")) J.arr([&] { int i = 0; bool off = false; const i32 was = rail.n; J.arr([&] { if (i == 1 || i == 4) { const char c = J.at(); if (c == 't' || c == 'f') off |= J.yes(); else if (c == 'n') J.null(); else off |= J.num() != 0; } else if (i == 2) { if (J.at() == 'n') J.null(); else J.arr([&] { rail.push(J.num()); }); } else J.skip(); i++; }); if (off || rail.n - was < 4) rail.n = was; else { rail.n -= rail.n - was & 1; railEnd.push(rail.n / 2); } });
+      /* streams: [half its width, x, z ...] each; lakes above the World's water: [its level, [x, z ...]]; cable cars, gondolas, chair lifts: [kind, [x, z ...]] */
+      else if (k.is("streams")) J.arr([&] { J.arr([&] { streams.d.push(J.num()); }); streams.end.push(streams.d.n); });
+      else if (k.is("lakes") || k.is("cables")) { Lines& L = k.is("lakes") ? lakes : cables; J.arr([&] { int i = 0; J.arr([&] { if (i == 0) L.d.push(J.num()); else if (i == 1) J.arr([&] { L.d.push(J.num()); }); else J.skip(); i++; }); if (i < 2) J.fail(); L.end.push(L.d.n); }); }
       else if (k.is("riverStart")) { if (J.null()) return; int i = 0; J.arr([&] { const double a = J.num(); if (i < 2) rs[i] = a; i++; }); riverStart = i >= 2; }
       else if (k.is("places")) J.arr([&] { int i = 0; Town t = {}; Json::Str nm = {0, 0}, kind = {0, 0}; J.arr([&] { if (i == 0) nm = J.str(); else if (i == 1) t.x = J.num(); else if (i == 2) t.z = J.num(); else if (i == 3) kind = J.str(); else J.skip(); i++; }); if (i < 4 || J.bad) { J.fail(); return; }
         t.size = (kind.is("village") ? 0.35 : 0.7) * spot.townScale; t.name = names.n; for (u32 q = 0; q < nm.n; q++) names.push(0); t.len = Json::text(nm, names.p + t.name); if (t.len < 0) { J.fail(); return; } names.n = t.name + t.len; towns.push(t); });
@@ -138,7 +142,7 @@ struct PlaceData {
   void sunAt(double* o) const {
     constexpr double R = 3.141592653589793 / 180; const double az = sun[0] * R, el = sun[1] * R, th = north * R, E = fsin(az) * fcos(el), N = fcos(az) * fcos(el), x = E * fcos(th) - N * fsin(th), y = fsin(el), z = -(E * fsin(th) + N * fcos(th)), l = 1 / sq(x * x + y * y + z * z); o[0] = x * l; o[1] = y * l; o[2] = z * l;
   }
-  void free() { storedEnd(more); more = 0; for (int q = 0; q < 2; q++) { hfree(H[q]); hfree(px[q]); } hfree(fineW); hfree(fineIx); hfree(cover); hfree(river.p); hfree(riverEnd.p); hfree(rail.p); hfree(railEnd.p); hfree(towns.p); hfree(names.p); hfree(list.p); hfree(rings.p); ways.f.free(); if (land.geo) { land.geo->free(); hfree(land.geo); } }
+  void free() { storedEnd(more); more = 0; for (int q = 0; q < 2; q++) { hfree(H[q]); hfree(px[q]); } hfree(fineW); hfree(fineIx); hfree(cover); hfree(river.p); hfree(riverEnd.p); hfree(rail.p); hfree(railEnd.p); streams.let(); lakes.let(); cables.let(); hfree(towns.p); hfree(names.p); hfree(list.p); hfree(rings.p); ways.f.free(); if (land.geo) { land.geo->free(); hfree(land.geo); } }
 };
 constexpr const char* PlaceData::NAME[];
 

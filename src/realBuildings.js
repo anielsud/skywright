@@ -16,13 +16,8 @@ import { FACADE_CUT } from './cityShared.js';
 import { RoadJobs } from './roadJobs.js';
 import { TracksK } from './tracksK.js';
 import { WorldK } from './worldK.js';
-import { lakesK, lakeSurfaceK } from './paintK.js';
-import { riverK, cablesK } from './fieldK.js';
 
-// lakes above the World's water level (buildLakes): interior depth points at least LAKE_STEP m apart, at most ~LAKE_PTS
-// a lake; LAKE_MURK: the depth the water shader is given per metre of real depth (a city pond is silty: its bed gone
-// within a metre or two of the shore); POND: a city's pond water (sRGB hex; foam: the shore's foam, no surf on a pond)
-const LAKE_STEP = 12, LAKE_PTS = 1500, LAKE_MURK = 3;
+// a city's pond water (sRGB hex; foam: the shore's foam, no surf on a pond)
 const POND = { deep: 0x1b3329, shallow: 0x3a5440, sand: 0x3b3526, foam: 0.12 };
 // m: the towns are built and drawn a CHUNK square at a time, hidden beyond VIEW. 2 km from Medium up: half the draws (#434); at Low 1 km: there the
 // draws saved were few and the tablet's frame the tightest.
@@ -46,9 +41,7 @@ export class RealScenery {
     this.landmarks = new Landmarks(world, D, this.group); // bridge structures, the Statue of Liberty, bridge decks to land on
     this.tall = !!D.city || this.landmarks.boxes.length > 0; // obstacles far above the ground: main.js tests hits at any height
     (world.later ??= []).push(() => this.buildRails(D.osm.rails)); // (after the start: World.later, #371; update takes them in as they come)
-    this.buildCables(D.osm.cables);
-    this.buildLakes(D.osm.lakes || []);
-    this.buildRivers(D.rivers);
+    this.drape(world.building);
     this.ms = performance.now() - t0;
   }
 
@@ -101,36 +94,17 @@ export class RealScenery {
     if (RoadJobs.inline()) { while (this.railGen && !this.railGen.next().done); this.railGen = null; } // (in place: at once; else update: a step a frame)
   }
 
-  // ---------------- cable cars / gondolas / chair lifts: sagging cables between the stations (kern/scenery.h) ----------------
-  buildCables(list) {
-    const pts = cablesK(list, (x, z) => this.w.sampleGrid(x, z)); if (!pts) return;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-    const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8 })); ls.name = 'cableCars'; /* (named: New mode's draw side, src/gfx/layers/sites.js) */ this.group.add(ls);
-  }
-
-  // ---------------- lakes above the World's water level: flat water at their own level ----------------
-  // (the valley lakes at the World's level are its water.) Drawn with the World's water (#600: Central Park's Lake, Pond,
-  // Turtle Pond and Harlem Meer were a flat MeshStandardMaterial, a mirror of a blank environment: opaque blue beside
-  // the rivers' ripples and sky): the baked layout's water's program (water_low_vdepth: the depth under each
-  // vertex given, no depth map, so any level works), the same program as the harbour's (no new one) with the sun, sky,
-  // fog and time uniforms shared; Low its lite form (#480/#548) as the rivers. A city's ponds get their own colours
-  // (silty olive water over a mud bed, no surf: separate uniform values, same program). Interior points every LAKE_STEP
-  // m (earcut Steiner points) carry the depth: the outline alone made every pond a 0 m shallow, all sand and foam.
-  buildLakes(list) {
-    const W = this.w, L = lakesK(list.map((l) => l[1]), LAKE_STEP, LAKE_PTS); // (kern/paint.cpp)
-    if (!L.index.length) return;
-    const h = new Float64Array(L.P.length / 2); for (let k = 0; k < h.length; k++) h[k] = W.heightAt(L.P[k * 2], L.P[k * 2 + 1]); // (the ground as it lies, the roads' and the layout's: the page's to know)
-    const { pos, dep } = lakeSurfaceK(L, list.map((l) => l[0]), h, LAKE_MURK);
-    this.lakes = { parts: [{ pos, dep, idx: L.index }], pond: W.loc.city ? { deep: new THREE.Color(POND.deep), shallow: new THREE.Color(POND.shallow), sand: new THREE.Color(POND.sand), foam: POND.foam } : null }; // (gfx/layers/water.js)
-  }
-
-  // ---------------- rivers above the World's water level (the Colorado): a ribbon on the baked downhill surface ----------------
-  buildRivers(list) {
-    if (!list.length) return;
-    const R = riverK(list), g = new THREE.BufferGeometry(); // (kern/scenery.h)
-    g.setAttribute('position', new THREE.BufferAttribute(R.pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(R.uv, 2)); g.setIndex(new THREE.BufferAttribute(R.idx, 1));
-    g.setAttribute('normal', new THREE.BufferAttribute(R.nrm, 3)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(R.ball[0], R.ball[1], R.ball[2]), R.ball[3]);
-    this.river = { geometry: g, visible: true }; // (its colour, its ripples and their drift: kern/townFrames.h river)
+  // ---------------- what else of the map lies on the ground, as the World's build made it (kern/placeWaters.h) ----------------
+  // The cable cars', gondolas' and chair lifts' lines, sagging between the stations. The lakes above the World's water level, flat, at their own (the valley lakes at the World's level are its water), drawn with the World's
+  // water (#600: Central Park's Lake, Pond, Turtle Pond and Harlem Meer were a flat MeshStandardMaterial, a mirror of a blank environment: opaque blue beside the rivers' ripples and sky): the baked layout's water's program
+  // (water_low_vdepth: the depth under each vertex given, no depth map, so any level works), the same program as the harbour's (no new one) with the sun, sky, fog and time uniforms shared; Low its lite form (#480/#548) as
+  // the rivers. A city's ponds get their own colours (silty olive water over a mud bed, no surf: separate uniform values, same program). And the river far above the World's water (the Colorado): a ribbon on the baked
+  // downhill surface (its colour, its ripples and their drift: kern/townFrames.h river)
+  drape(B) {
+    const c = B.drape('cables'), l = B.drape('lakes'), r = B.drape('river');
+    if (c) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(c.pos, 3)); const ls = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.8 })); ls.name = 'cableCars'; /* (named: New mode's draw side, src/gfx/layers/sites.js) */ this.group.add(ls); }
+    if (l) this.lakes = { parts: [{ pos: l.pos, dep: l.lists[0], idx: l.index }], pond: this.w.loc.city ? { deep: new THREE.Color(POND.deep), shallow: new THREE.Color(POND.shallow), sand: new THREE.Color(POND.sand), foam: POND.foam } : null }; // (gfx/layers/water.js)
+    if (r) { const g = new THREE.BufferGeometry(), [uv, nrm] = r.lists, b = r.nums; g.setAttribute('position', new THREE.BufferAttribute(r.pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(r.index, 1)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(b[0], b[1], b[2]), b[3]); this.river = { geometry: g, visible: true }; }
   }
 
   update(dt, t, fx, cam) {

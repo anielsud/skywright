@@ -79,24 +79,6 @@ export class OuterK {
 }
 const NONE = [];
 
-// ---- the rivers', the ripples' and the cables' own shapes (kern/scenery.h; realBuildings.js), worked out once a World
-const got = (E, T, p, n) => new T(E.memory.buffer, p, n).slice(), room = (E, n) => E.halloc(n || 1) >>> 0, freed = (E, P, r) => { for (const p of P) E.hfree(p); return r; };
-// lists: each river's points { x, z, h, w } -> { pos, uv, nrm, idx, ball: [x, y, z, r] }
-export function riverK(lists) {
-  const E = landE(), n = lists.reduce((s, P) => s + P.length, 0), q = lists.reduce((s, P) => s + Math.max(0, P.length - 1) * 6, 0);
-  const pts = putIn(E, Float64Array.from(lists.flatMap((P) => P.flatMap((p) => [p.x, p.z, p.h, p.w])))), counts = putIn(E, Int32Array.from(lists, (P) => P.length)), pos = room(E, n * 24), uv = room(E, n * 16), nrm = room(E, n * 24), idx = room(E, q * 4), ball = room(E, 32);
-  E.river(pts, counts, lists.length, pos, uv, nrm, idx, ball);
-  return freed(E, [pts, counts, pos, uv, nrm, idx, ball], { pos: got(E, Float32Array, pos, n * 6), uv: got(E, Float32Array, uv, n * 4), nrm: got(E, Float32Array, nrm, n * 6), idx: got(E, Uint32Array, idx, q), ball: got(E, Float64Array, ball, 4) });
-}
-// n waves [kx, ky, amplitude, phase] from the chance that starts at seed
-// lines: [kind, flat x z] each; ground(x, z): the height there -> the cables' segments (x, y, z of both ends), or null: none
-export function cablesK(lines, ground) {
-  const most = lines.reduce((s, [, f]) => { for (let k = 0; k + 3 < f.length; k += 2) { const L = Math.hypot(f[k + 2] - f[k], f[k + 3] - f[k + 1]); if (L >= 5) s += 2 + 2 * (Math.max(4, Math.ceil(L / 40)) + 1); } return s; }, 0); if (!most) return null; // (most: points wanted, segments made at the most)
-  const E = landE(), kind = putIn(E, Int32Array.from(lines, (l) => l[0])), len = putIn(E, Int32Array.from(lines, (l) => l[1].length)), flat = putIn(E, Float64Array.from(lines.flatMap((l) => l[1]))), at = room(E, most * 16), n = E.cables(kind, len, flat, lines.length, at, 0, 0), h = new Float64Array(n);
-  { const P = got(E, Float64Array, at, n * 2); for (let k = 0; k < n; k++) h[k] = ground(P[k * 2], P[k * 2 + 1]); }
-  const H = putIn(E, h), o = room(E, most * 24), segs = E.cables(kind, len, flat, lines.length, at, H, o); return freed(E, [kind, len, flat, at, H, o], segs ? got(E, Float32Array, o, segs * 6) : null);
-}
-
 // ---- the terrain's bake
 // world.js bakeMaps' normals and occlusion: Hp's heights, blur radii r1, r2, into nor and alb (rgba8; alb's colour black)
 export function bakeNormals(Hp, R, pad, st, r1, r2, nor, alb) {
