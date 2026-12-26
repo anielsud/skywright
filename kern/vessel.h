@@ -79,14 +79,14 @@ struct Vessel {
     for (int i = 0; i < nHung; i++) { Hung& h = hung[i]; if (h.flame < 0) continue; const double* f = say + h.flame * build::SOLO_N; const double lit = A.P[h.k].alive != 0 && A.h.dead == 0 && there && one[h.flame].seen ? f[20] : 0, k = lit * bright * (0.85 + toss(flick) / 4294967296.0 * 0.3); double* o = say + (nOne + i) * build::SOLO_N; h.on = k > 0.03; o[16] = h.on; o[20] = lo(1, k * 1.2); }
   }
 
-  // ---- what happens to it. e: a knock, a scorching, parts off (they lie on piece `id` from now on; its lists and places are seen to with the frame's, or by lie())
+  // ---- what happens to it. e: a knock, a scorching, parts off (they lie on piece `id` from now on)
   void did(const Ev& e, u32 id) {
     const int kind = (int)e.kind;
     if (kind == V_DEFORM) { if (e.a[6] < 0.01) return; dented = 1; if (V && ask(build::W_DENT, who[(int)e.part], e.a, e.a[6], toss(dice))) sores(who[(int)e.part]); }
     else if (kind == V_SCORCH) { if (V) { ask(build::W_SCORCH, who[(int)e.part]); sores(who[(int)e.part]); } }
     else if (kind == V_DETACH) {
       const V3 c = get(e.a + 24); root(get(e.a + 3), {e.a[6], e.a[7], e.a[8], e.a[9]}, get(e.a + 16)); /* (where it was then: its parts keep their places in the world) */ M34 G = rowsOf(S.root); G.m[3] = G.m[3] - c.x; G.m[7] = G.m[7] - c.y; G.m[11] = G.m[11] - c.z;
-      for (int j = 0; j < (int)e.a[2]; j++) { const int k = who[OFF[(int)e.a[1] + j]]; Off& o = off[k]; if (!o.piece) nOff++; o.piece = id; o.x = c; o.q = {0, 0, 0, 1}; if (C && top[k] >= 0) o.m = times(G, C->N[top[k]].W); } if (C) lists(2);
+      for (int j = 0; j < (int)e.a[2]; j++) { const int k = who[OFF[(int)e.a[1] + j]]; Off& o = off[k]; if (!o.piece) nOff++; o.piece = id; o.x = c; o.q = {0, 0, 0, 1}; if (C && top[k] >= 0) o.m = times(G, C->N[top[k]].W); } lie(); /* (nothing on it turns from now on) */
     }
   }
   // all that has come off put where it lies
@@ -145,7 +145,7 @@ EX(vsAired) void vsAired(Vessel* S, double* d, const i32* n, const Sonic* X, int
 // whether it can glow (2: it can, and nobody works out the air about it any more), how long it is, and which of its lamps are lit (n of them; 0: it has none)
 EX(vsWith) void vsWith(Vessel* S, int glows, double len, const float* lampOn, int n) { if (glows != 1 || !S->S.air) S->S.air = glows ? S->still : 0; S->S.len = len; S->S.lampOn = lampOn; S->S.lamps = n; }
 // what the last call into this module said happened to it (outside a flight's frame: play.h did)
-EX(vsDid) void vsDid(Vessel* S) { for (int k = 0; k < nEv; k++) { const bool off = EV[k].kind == (double)V_DETACH; S->did(EV[k], off ? ++S->all->ids : 0); if (off) S->lie(); } }
+EX(vsDid) void vsDid(Vessel* S) { for (int k = 0; k < nEv; k++) { S->did(EV[k], EV[k].kind == (double)V_DETACH ? ++S->all->ids : 0); } }
 EX(vsSeen) void vsSeen(Vessel* S, double* d, const i32* n, double dt) { S->seen(vehicleAt(d, n), d, n, dt); }
 // moved on where it is, by its block as the page has set it (the tunnel's) or by numbers of the page's own (g: craft.h G_*; the hangar's control check)
 EX(vsTurn) void vsTurn(Vessel* S, double* d, const i32* n, const double* g, double dt) { if (g) S->turn(d, n, g, false); else S->stirred(vehicleAt(d, n), d, n, dt, false); }

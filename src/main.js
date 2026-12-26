@@ -760,7 +760,7 @@ function stepFlight(dtReal) {
   if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
   f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;
   const c = controls.update(dtReal), [L, M] = f.round.fly(dtReal, c, { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer }, flightCam.position, f.cfgStart === 'pad' ? world.pad.deckY : NaN); f.steer?.(); // (dtReal: at most FRAME_MAX, frame(); steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests')
-  ac.happened(L); const [dt] = f.play.look().out; if (f.steer) { ac.seen(dt); f.play.lie(); } else ac.after(); // (dt: the game's time, slowed by slow motion)
+  ac.happened(L); const [dt] = f.play.look().out; if (f.steer) { ac.seen(dt); f.play.lie(); } ac.after(); // (dt: the game's time, slowed by slow motion)
   played(f, [...L, ...M]); // (M: from meeting the traffic, and on foot)
   bbox.step({ t: f.t, x: ac.x.x, y: ac.x.y, z: ac.x.z, speed: ac.v.length(), agl: ac.x.y - world.heightAt(ac.x.x, ac.x.z), ground: !!ac.onGround, parts: ac.alive().length, dead: !!ac.dead, level: perf.level, ms: dtReal * 1000 });
   handleEvents(f);
