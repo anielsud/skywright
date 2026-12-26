@@ -117,10 +117,14 @@ struct Flying {
   void texts(const bench::Part* P, const i32* row, int np) const { int m = 0; for (int k = 0; k < np; k++) m += border::Border::len(nth(KIT.ids, P[row[k]].id)) + 1; char *s = anew<char>(m + 1), *t = s; for (int k = 0; k < np; k++) { const char* q = nth(KIT.ids, P[row[k]].id); const int l = border::Border::len(q) + 1; memcpy(t, q, (u32)l); t += l; } spText(going, Going::IDS, s, m); }
   void cannons(const bench::Part* P, const i32* row, int np) const { Cannon* C = anew<Cannon>(np + 1); int m = 0; for (int k = 0; k < np; k++) { const bench::Part& p = P[row[k]]; const Facts& f = KIT.of[p.id]; if (f.smoke == 2) { const M34 T = bench::placeOf(p); C[m++] = {(double)k, craft::on(T, f.tip), bench::along(T, f.dir)}; } } if (m) spCannons(going, (const double*)C, m); }
 
+  // the lens, for what the page writes over the picture: name tags, the arrow to a target (readouts.h; on the website the page's own camera has it). Seen as far as anything is
+  void lens(double aspect) {
+    RoState* Z = (RoState*)going->with[Going::READ]; if (!Z || !(aspect > 0)) return; const double a = (eye->out.fov > 0 ? eye->out.fov : 60) * PI / 360, f = fcos(a) / fsin(a), N = 0.5, D = 1e6; double* P = Z->in.proj; for (int i = 0; i < 16; i++) P[i] = 0; P[0] = f / aspect; P[5] = f; P[10] = -(D + N) / (D - N); P[11] = -1; P[14] = -2 * D * N / (D - N);
+  }
   // ---- a frame's step. aspect: the picture's -> whether it was flown (else it's paused)
   bool step(double dt, double aspect) {
     Whole::In& I = round->in; const Head& h = *(const Head*)d; I.now = p_clock(); I.built = WLD.nsh != 0; I.surf = 0; I.seen = 1; I.deck = __builtin_nan(""); I.boat = h.isBoat; I.clock = t - 4140 * fl(t / 4140); I.fresh = 0; I.at = eye->out.at; 
-    Going& G = *going; G.aspect = aspect; G.t = t; const bool flown = G.step(dt); if (flown) t += dt; G.fov = eye->out.fov > 0 ? eye->out.fov : 60; return flown;
+    Going& G = *going; G.aspect = aspect; G.t = t; lens(aspect); const bool flown = G.step(dt); if (flown) t += dt; G.fov = eye->out.fov > 0 ? eye->out.fov : 60; return flown;
   }
   // how its picture is taken, from its camera: P: the lens (its first and sixth numbers are the lens's own), half: the core's half side, reach: how far the far ground goes
   const double* picture(const double* P, double dt, bool full, double reach) { Picture::In& I = pic->in; const Eye::Out& E = eye->out; I.at = E.at; I.q = E.q; I.wide = P[0]; I.tall = P[5]; I.half = theMaking().half; I.reach = reach; going->picture(*pic, dt, full); return &pic->out.u; }

@@ -54,6 +54,7 @@ def run(apk, g, P_=None):
             js('window.__hand.length = 0'); adb('shell', 'input', 'tap', *spot(sel, **k))
             if until(lambda: js("window.__hand.some((e) => e.startsWith('click'))"), 8): time.sleep(.5); return
             print(f"     {sel}: no click came of a tap: {js('window.__hand')}", flush=True)
+    def touch(sel): adb('shell', 'input', 'tap', *spot(sel)); time.sleep(1) # (a flight's own buttons: they act as the finger comes down, and no click follows)
     def until(f, s=60):
         t = time.time()
         while not (r := f()) and time.time() - t < s: time.sleep(.5)
@@ -100,9 +101,9 @@ def run(apk, g, P_=None):
             O = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]['others']; toast = lambda s: js(f"document.querySelector('#flight-ui').textContent.includes({json.dumps(s)}) || document.body.textContent.includes({json.dumps(s)})")
             press('#btn-fly'); press('[data-loc="islands"]'); ok(until(lambda: js("document.querySelector('.mp-online').textContent.includes('Ada')"), 30), 'online: the flight\'s screen says who is there'); seen('who'); press('#go'); r = until(lambda: (lambda r: (r['state'] == 2 and r['warm'] == 0 or r['failed']) and r)(run_()), 300); ok(r and not r['failed'], 'it flies')
             h = js('window.__hello'); ok(h and h['name'] and len(h['design']) > 50 and 'x_smoke' in base64.b64decode(h['design'] + '==').decode('latin1'), 'they were told what we fly'); L = until(lambda: (lambda o: len(o) == 2 and all(q[5] for q in o) and o)(O()), 60); a = run_()['at']; ok(L and all(math.dist(q[1:4], a) < 60 for q in L), f'both there, built and drawn, beside us: {L}')
-            T = "[...document.querySelectorAll('.mp-label')].map((e) => [e.textContent, e.getBoundingClientRect().x, e.style.display])"; ok(until(lambda: sorted(t[0].split(' ')[1] for t in js(T)) == ['Ada', 'Bob'], 20), f'their names on them: {js(T)}'); seen('others')
+            T = "[...document.querySelectorAll('.mp-label')].map((e) => [e.textContent, e.getBoundingClientRect().x, e.style.display])"; ok(until(lambda: sorted(t[0].split(' ')[1] for t in js(T)) == ['Ada', 'Bob'], 20), f'their names on them: {js(T)}'); X = js("[...document.querySelectorAll('.mp-label')].map((e) => { const r = e.getBoundingClientRect(); return [(r.x + r.width / 2) / innerWidth, r.bottom / innerHeight]; })"); ok(len(X) == 2 and all(.25 < x < .75 and .2 < y < .6 for x, y in X) and abs(X[0][0] - X[1][0]) > .05, f'the names stand over them: {X}'); seen('others')
             n = js('window.__ours.length'); time.sleep(3); w = js('window.__ours.at(-1)'); ok(js('window.__ours.length') > n and w[1] == 3 and math.dist(w[3:6], run_()['at']) < 1, f'ours is told to them: {w[:6]}'); b = {q[0]: q for q in O()}
-            js("window.__told_off({ type: 'event', id: 1, kind: 'break', i: 5 }) || 1"); ok(until(lambda: {q[0]: q for q in O()}[1][4] > b[1][4], 30), 'a part of Ada\'s breaks off'); ok(until(lambda: toast('Ada: '), 10), 'and it is said'); seen('broken')
+            js("window.__told_off({ type: 'event', id: 1, kind: 'break', i: 5 }) || 1"); ok(until(lambda: {q[0]: q for q in O()}[1][4] > b[1][4], 30), 'a part of Ada\'s breaks off'); ok(until(lambda: toast('Ada: '), 10) and not toast('undefined'), 'and it is said, with its name'); seen('broken')
             js("window.__told_off({ type: 'left', id: 2 }) || 1"); ok(until(lambda: [q[0] for q in O()] == [1], 30) and toast('Bob left'), 'Bob leaves'); js('window.__gone() || 1'); ok(until(lambda: O() == [] and toast('hosting the session now'), 40), 'Ada too: the session goes on, ours'); seen('alone')
             adb('shell', 'input', 'keyevent', 'BACK'); press('[data-a="hangar"]'); ok(until(lambda: run_()['state'] == 0, 20) and not js("!!document.querySelector('#mp-labels')"), 'and back in the hangar'); ok(not js("performance.getEntriesByType('resource').some((r) => /peerjs\\.com/.test(r.name))"), 'the real service was never asked'); js(NOBODY % '[]')
         if PART in (None, 'online'): others()
@@ -125,12 +126,12 @@ def run(apk, g, P_=None):
         ok(len(b) == 1 and d['plane'] == 'custom' and d['kind'] == 'plane' and d['location'] == 'islands' and d['start'] == 'runway' and d['parts'] == n0 + 1 and d['engine'] is True and 'x_smoke' in d['part_types'] and d['design_hash'] and d['touch'] is True, f'flight_start is put together: {json.dumps(d)[:300]}')
         a = until(lambda: told('flight_ready'), 10); ok(len(a) == 1 and a[0][1]['renderer'] == 'native' and a[0][1]['ready_via'] == 'loaded', f"flight_ready: {a and a[0][1]['total_ms']} ms")
         # out of it, a few steps, and in again
-        M = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]; press('[data-act="exit"]'); r = until(lambda: (lambda m: m['foot'][1] and m)(M()), 20); ok(r and js("document.body.classList.contains('onfoot')"), f"out of it, and on foot: {r and r['foot']}"); seen('onfoot')
+        M = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]; touch('[data-act="exit"]'); r = until(lambda: (lambda m: m['foot'][1] and m)(M()), 20); ok(r and js("document.body.classList.contains('onfoot')"), f"out of it, and on foot: {r and r['foot']}"); seen('onfoot')
         x, y = spot('.t-stick-zone'); a = M()['foot']; adb('shell', 'input', 'swipe', x, y, x, str(int(y) + 130), '900'); b = M()['foot']; ok(b[4] > a[4] + .5, f'the stick walks them: {b[4] - a[4]:.1f} m'); seen('walked')
         for _ in range(4): # (back to where they can reach it)
             if js("document.querySelector('[data-act=\"exit\"]').textContent") == 'GET IN': break
             adb('shell', 'input', 'swipe', x, y, x, str(int(y) - 130), '900'); time.sleep(1)
-        press('[data-act="exit"]'); ok(until(lambda: not M()['foot'][1], 20), 'and in again')
+        touch('[data-act="exit"]'); ok(until(lambda: not M()['foot'][1], 20), 'and in again')
         # the throttle's slider under a finger, then the stick
         x, y = spot('.t-throttle', y=.9); _, top = spot('.t-throttle', y=.04); adb('shell', 'input', 'swipe', x, y, x, top, '900'); r = until(lambda: (lambda r: r['throttle'] > .85 and r)(run_()), 20); ok(r, f"a finger on the throttle: {run_()['throttle']}")
         r = until(lambda: (lambda r: r['speed'] > 34 and r)(run_()), 60); ok(r, f"it runs up: {run_()['speed']} m/s"); y0 = run_()['at'][1]; x, y = spot('.t-stick-zone', x=.5, y=.5)

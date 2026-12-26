@@ -46,7 +46,7 @@ const PARTS_AT_ONCE = 400, SAID = { 1: (n) => [`${n} broke the sound barrier!`, 
 class Others {
   constructor({ hud, net, link, yard }) {
     Object.assign(this, { net, link, yard }); this.told = new WeakSet(); this.labels = null; this.tags = new Map();
-    link.on('online.saw', (id, what, c, part) => { const p = net.players.get(id); if (p && this.labels) hud.toast(...SAID[what](p.name, part)); });
+    link.on('online.saw', (id, what, part) => { const p = net.players.get(id); if (p && this.labels) hud.toast(...SAID[what](p.name, part)); });
     link.on('run.began', () => { net.detach(); net.attach({}); }); link.on('run.over', (again) => { net.detach(); if (!again) net.leave(); });
   }
   realism() { return null; }
