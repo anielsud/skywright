@@ -1,4 +1,4 @@
-// The new ground's squares (src/squares.js), set up and drawn in C++ (kern/scene.h, sheets.h: a near square is a mesh, one draw for all that is in it; the far ones are joined, 4 x 4 to a mesh; gfx/materials/squares_low.mat: how it looks).
+// The new ground's squares (src/squares.js), set up and drawn in C++ (kern/scene.h, sheets.h: a mesh a square, one draw for all that is in it; gfx/materials/squares_low.mat: how it looks).
 // Which squares are drawn, near or far, is decided before (kern/squareStream.h, in the World's update), in the same frame the old ground there is cut away. The pictures and the light
 // are the old ground's (the photograph, the land's cover, the tarmac's grain), with the lots' paving above Low; the old ground's height is asked for along their edge, for the bank between the two.
 import { ORDER, BITS } from '../layers.js';

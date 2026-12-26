@@ -130,3 +130,4 @@ EX(fbOver) void fbOver(Budget* b, double js) { b->over(js); }
 EX(fbGrant) double fbGrant(Budget* b, int who, double now, double fixed, int step) { return b->grant(who, now, fixed, step); }
 EX(fbSpent) void fbSpent(Budget* b, int who, double now) { b->spent(who, now); }
 } }
+namespace game { namespace crew { struct Sent { uptr at, n; i32 of, k; }; } } // (bytes that go with a job: n at `at` here; of: not 0: that answer's kth buffer, from `at` on)

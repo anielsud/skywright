@@ -26,6 +26,7 @@
 import { VERGE } from '../../src/roadgrade.js';
 import { WorldK } from '../../src/worldK.js';
 import { FOOT } from '../../src/setback.js';
+import { finerSay } from '../../src/solidsK.js';
 import { known, lined, oldCity } from './cityLook.js';
 const FS_MAX = FOOT.max;
 
@@ -136,8 +137,8 @@ export async function footprints(w, which) {
 }
 
 export async function measure(w, which = 'after') {
-  if (which === 'after') { // (every building's boxes, and the big ones still bare cut into squares a piece at a time after (setback.js Refiner): as they are once a car has come near, a few seconds on)
-    const T = w.towns.city || w.towns; if (w.towns.city) await lined(T); for (const a of T.grid.values()) for (const e of a) void e.parts; T.refiner?.flush(); /* (lines: the baked layout's building lines each tile's are set back from, realCity.js TileLines, in as they are once the chunks round a car have come) */
+  if (which === 'after') { // (every building's boxes, and the big ones still bare cut into squares a piece at a time after (kern/finer.h): as they are once a car has come near, a few seconds on)
+    const T = w.towns.city || w.towns; if (w.towns.city) await lined(T); for (const a of T.grid.values()) for (const e of a) void e.parts; while (WorldK.of(w).E.fnStep(1e9, 1e6)); /* (lines: the baked layout's building lines each tile's are set back from, realCity.js TileLines, in as they are once the chunks round a car have come) */
   }
   const Z = await zones(w), F = await footprints(w, which), on = [], under = [];
   for (const f of F) {
@@ -214,8 +215,8 @@ export async function measure(w, which = 'after') {
 export async function runCase(c) {
   const { worldAt } = await import('./node/world.mjs');
   const W = await worldAt(c.loc), w = W.world, TC = w.towns.city ? known(w.towns.city) : w.towns, sb = TC.setbacks, ms = sb.ms; // (at load: before measure builds New York's low footprints too)
-  const fs = TC.footStats, load = fs.load, LW = (w.towns.city || w.towns).loadWork; // (before measure asks every building for its boxes; LW: setback.js WORK counted at load)
-  const m = await measure(w, 'after'), RF = (w.towns.city || w.towns).refiner, T0 = w.towns, d = perBuilding(w), tp = c.loc === 'nyc' ? await topples(w, m.F) : null;
+  const LW = (w.towns.city || w.towns).loadWork; // (before measure asks every building for its boxes; LW: setback.js WORK counted at load)
+  const m = await measure(w, 'after'), fs = finerSay(WorldK.of(w).E), T0 = w.towns, d = perBuilding(w), tp = c.loc === 'nyc' ? await topples(w, m.F) : null;
   const ex0 = EXEMPT[c.loc] || {}, on2 = m.on.filter((o) => !ex0[o.dk]), worst = on2.slice(0, 3).map((o) => `(${o.x}, ${o.z}) ${o.d.toFixed(2)} m into a ${o.kind}`).join('; ');
   const kept = m.n / Math.max(1, m.n + sb.dropped), ex = EXEMPT[c.loc] || {}, low = m.cover.low.filter((o) => !ex[o.dk]), out2 = m.out.filter((o) => !ex[o.dk]);
   return [
@@ -227,7 +228,7 @@ export async function runCase(c) {
     { name: `${c.loc}: few big buildings left over a road`, ok: m.under.length <= Math.max(3, m.n * 0.0005), why: `${m.under.length} (a passage under them, or a mapping clash: ${m.under.slice(0, 4).map((o) => `(${o.x}, ${o.z})`).join(' ')})` },
     { name: `${c.loc}: setbacks keep most buildings`, ok: kept > 0.97, why: `${sb.dropped} left out, ${m.n} kept (${(100 * kept).toFixed(1)}%)` },
     { name: `${c.loc}: setbacks are cheap at load`, ok: !!LW && sbWork(LW) <= CAP[c.loc].sb * LW.n, why: `${LW ? `${sbWork(LW)} units of work for ${LW.n} buildings, ${(sbWork(LW) / Math.max(1, LW.n)).toFixed(0)} a building (at most ${CAP[c.loc].sb}): ${LW.index} road points indexed and index entries visited, ${LW.tests} footprint walls tested against a road` : 'no load work counted'} (Node, Low: the road index, the footprints and boxes built at load; New York's low ones are set back a tile at a time as they stream in). ${ms.toFixed(0)} ms, ${(100 * ms / W.ms).toFixed(1)}% of the World's ${W.ms} ms build: info only` },
-    { name: `${c.loc}: collision boxes cheap`, ok: !!LW && LW.irr <= CAP[c.loc].eager && bxWork(LW) <= CAP[c.loc].load * LW.n && bxWork(fs.lazyWork) <= LAZY_MAX, why: `${LW ? `at load ${LW.irr} irregular buildings boxed (at most ${CAP[c.loc].eager}: the big ones, FOOT.eager, in the other places; New York's the sides of a passage; the rest are worked out when first wanted, setback.js lazyParts), ${bxWork(LW)} units of box work for ${LW.n} buildings (${(bxWork(LW) / Math.max(1, LW.n)).toFixed(1)} a building, at most ${CAP[c.loc].load}: ${LW.cells} grid cells, ${LW.verts} walls visited)` : 'no load work counted'}; then the most any one took: ${bxWork(fs.lazyWork)} (at most ${LAZY_MAX}: ${fs.lazyWork?.cells ?? 0} cells, ${fs.lazyWork?.verts ?? 0} walls visited, a footprint of ${fs.lazyWork?.walls ?? 0} walls into ${fs.lazyWork?.boxes ?? 0} boxes, of at most FOOT.max ${FS_MAX}, ${FOOT.fine?.max ?? FS_MAX} in the fine pass; ${fs.max} the most any had). Info: at load ${load.toFixed(0)} ms (${(100 * load / W.ms).toFixed(1)}% of the build), then ${(fs.ms / Math.max(1, fs.irr)).toFixed(2)} ms a building, the slowest ${slowest(fs).toFixed(1)} ms${RF?.done ? `; the big ones still bare cut into squares after (setback.js Refiner): ${RF.done} buildings, ${RF.pieces} pieces, ${RF.ms.toFixed(0)} ms in all, the slowest piece ${RF.slowest.toFixed(1)} ms` : ''}` },
+    { name: `${c.loc}: collision boxes cheap`, ok: !!LW && LW.irr <= CAP[c.loc].eager && bxWork(LW) <= CAP[c.loc].load * LW.n && bxWork(fs.work) <= LAZY_MAX, why: `${LW ? `at load ${LW.irr} irregular buildings boxed (at most ${CAP[c.loc].eager}: the big ones, FOOT.eager, in the other places; New York's the sides of a passage; the rest are worked out when first wanted, setback.js lazyParts), ${bxWork(LW)} units of box work for ${LW.n} buildings (${(bxWork(LW) / Math.max(1, LW.n)).toFixed(1)} a building, at most ${CAP[c.loc].load}: ${LW.cells} grid cells, ${LW.verts} walls visited)` : 'no load work counted'}; then the most any one took: ${bxWork(fs.work)} (at most ${LAZY_MAX}: ${fs.work?.cells ?? 0} cells, ${fs.work?.verts ?? 0} walls visited, a footprint of ${fs.work?.walls ?? 0} walls into ${fs.work?.boxes ?? 0} boxes, of at most FOOT.max ${FS_MAX}, ${FOOT.fine?.max ?? FS_MAX} in the fine pass; ${fs.max} the most any had). ${fs.pieces} squares of the big ones still bare (kern/finer.h)` },
     { name: `${c.loc}: an irregular building is still one building`, ok: d.n > 0 && !d.bad.length, why: `${d.n} buildings of ${d.boxes} boxes: each box hit is that building, knocked down to 2 m every one of its boxes is 2 m tall, one damage state each${d.bad.length ? '; ' + d.bad.slice(0, 3).join('; ') : ''}` },
     ...(c.loc === 'nyc' ? [(({ used, miss, left } = TC.ovStats || {}) => ({ name: `${c.loc}: the baked setbacks' tapes replay exactly (layout/setbacks.js TAPE_V)`, ok: used > 0 && !miss && !left, why: `${used} tapes replayed, ${miss} answers asked that the tape hadn't got, ${left} tapes with answers left over${miss || left ? ": what cityBuild.js building() taps changed since the bake: bump TAPE_V in layout/setbacks.js and re-bake (tools/bake/all.mjs nyc)" : ''}` }))()] : []),
     ...(tp ? [{ name: `${c.loc}: a toppling top collides as its own shape`, ok: tp.n >= 2 && tp.inside >= 0.9 && tp.off <= 0.01, why: `${tp.n} tall towers' tops knocked off (${tp.boxes} boxes in all), sampled ${tp.frames} times while they fall: ${(100 * tp.inside).toFixed(1)}% of points inside the footprints above the cut hit the piece (at least 90%; planes hit nothing of a falling top before), ${(100 * tp.off).toFixed(1)}% of points more than 2 m off its walls do (at most 1%; ${(100 * 0.417).toFixed(0)}% did inside the one box round the whole building it was before)` }] : []),
@@ -258,14 +259,6 @@ const EXEMPT = { nyc: {
 // walls into 28 boxes; 8.6 ms, below the 12 ms the slowest took before), 1.67M lauterbrunnen (~2.3x over the worst).
 const CAP = { islands: { sb: 65, eager: 5, load: 120 }, canyon: { sb: 190, eager: 5, load: 100 }, lauterbrunnen: { sb: 75, eager: 10, load: 80 }, nyc: { sb: 280, eager: 110, load: 400 } }, LAZY_MAX = 4500000;
 const sbWork = (w) => (w ? w.index + w.tests : 0), bxWork = (w) => (w ? w.cells + w.verts : 0);
-// (info only) the slowest building's boxes worked out after load, timed again 3 times, the best taken
-function slowest(fs) {
-  if (fs._slow != null) return fs._slow;
-  if (!fs.lazyRedo) return (fs._slow = fs.lazy);
-  let best = Infinity; for (let k = 0; k < 3; k++) { const t0 = performance.now(); fs.lazyRedo(); best = Math.min(best, performance.now() - t0); }
-  return (fs._slow = best);
-}
-
 // A tall tower's top knocked off (destruction.js topCollapse 'topple'): its true shape is the footprints above the cut
 // (its own and the parts stacked on it), moved with the piece; points inside them, and points more than 2 m off their
 // walls, sampled at the start and every 1/3 s of its fall, against what a plane meets (destruction.js pieceHit)

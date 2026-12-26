@@ -152,7 +152,7 @@ EX(layerEnd) void layerEnd(Stage* S, int layer, Kit* K) {
   switch (kind) {
     case D_DOME: case D_CUMULUS: case D_DECKS: case D_CLOUDSEA: case D_DROPS: case D_FLARE: case D_RIBBONS: case D_FALLS: aloftFree((Aloft*)K); return; case D_SEA: ((Sea*)K)->leave(); aloftFree((Aloft*)K); return;
     case D_EFFECTS: ((Effects*)K)->sonic.free(); break; case D_HUD: hfree(((Hud*)K)->glass.p); hfree(((Hud*)K)->in.p); break;
-    case D_GROUND: if (layer == lays::world_tiles_group) ((Ground*)K)->of->tiles.n = 0; ground::end((Ground*)K); return; case D_STOOD: case D_AIRSIDE: stood::end((Stood*)K); return; case D_ROAM: roam::end((Roam*)K); return; case D_THRONG: throngEnd((Throng*)K); return; case D_TUNNEL: case D_HANGAR: ((Chamber*)K)->end_(); hfree(K); return; case D_SITED: sited::end((sited::Sited*)K); return; case D_SQUARES: ((Sheets*)K)->room(); hfree(((Sheets*)K)->rims.p); break;
+    case D_GROUND: if (layer == lays::world_tiles_group) ((Ground*)K)->of->tiles.n = 0; ground::end((Ground*)K); return; case D_STOOD: case D_AIRSIDE: stood::end((Stood*)K); return; case D_ROAM: roam::end((Roam*)K); return; case D_THRONG: throngEnd((Throng*)K); return; case D_TUNNEL: case D_HANGAR: ((Chamber*)K)->end_(); hfree(K); return; case D_SITED: sited::end((sited::Sited*)K); return; case D_SQUARES: hfree(((Sheets*)K)->at); hfree(((Sheets*)K)->rims.p); break;
     case D_PARTS: pdFree((PartsDraw*)K); return; case D_TREES: ((grove::Trees*)K)->end_(); return; case D_CANOPY: return; /* (its blocks outlive the layer: the World's, src/farCanopy.js) */ default: break;
   } K->free(); hfree(K);
 }

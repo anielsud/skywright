@@ -16,14 +16,13 @@ import { WorldK } from './worldK.js';
 
 // m: the towns are built and drawn a CHUNK square at a time, hidden beyond VIEW. 2 km from Medium up: half the draws (#434); at Low 1 km: there the
 // draws saved were few and the tablet's frame the tightest.
-const CHUNK = { low: 1000 }; // (kern/placeTowns.h CHUNK, VIEW)
 const VIEW = { low: 4500, medium: 8000, high: 14000, ultra: 15000 }; // (Ultra: as far as High at least: without it Ultra fell back to 8000 m, and its rail ballast reach with it, #564)
 export class RealScenery {
   constructor(world) {
     const W = (this.w = world), D = world.real;
     this.group = new Place('towns'); world.group.add(this.group);
     
-    this.view = VIEW[W.qName] ?? 8000; this.chunkM = CHUNK[W.qBase] ?? 2000;
+    this.view = VIEW[W.qName] ?? 8000;
     const t0 = performance.now();
     // a place's pinned marina site (marina.js, #381), before the towns: they leave its patch clear
     if (W.loc.marina && W.marinaSite === undefined) W.marinaSite = pinnedMarina(W.loc.id);
@@ -55,17 +54,15 @@ export class RealScenery {
   //  - set back from the roads (setback.js), or left out where one runs through; a box roof's house trimmed as its rectangle
   // what stands near where the flight starts (World.startAt) is made with the World (kern/placeTowns.h); the rest as the camera comes near it (update). Without a start (tests, bakes): all
   buildBuildings() {
-    const W = this.w, V = (this.grid = new Villages(W)), { ms, load } = V.parts; this.footStats = V.footStats; this.refiner = V.refiner; this.roadsMs = ms;
+    const W = this.w, V = (this.grid = new Villages(W)), { ms, load } = V.parts; this.roadsMs = ms;
     const [index, tests, cells, verts] = load; this.loadWork = { index, tests, cells, verts, irr: 0, n: V.stats.n }; // (tools/test/setbacks.js)
     this.mat = buildingMaterial({ cellPx: wallPx(W.qName), interiors: W.qName !== 'low', lean: W.qName === 'low' }); // the towns' atlas
     (W.windowMats ||= []).push(this.mat);
   }
   get chunkList() { return this.grid?.built; }
-  // the chunks within reach of the camera, nearest first, a frame's share of World.later at a time (looked for again once it has moved 100 m)
-  villages(cam) {
-    const V = this.grid, W = this.w; if (this.vilJob || (this.vilAt && (cam.x - this.vilAt[0]) ** 2 + (cam.z - this.vilAt[1]) ** 2 < 1e4)) return; this.vilAt = [cam.x, cam.z]; const r = this.view + this.chunkM; if (!V.wants(cam.x, cam.z, r)) return;
-    const job = () => { if (V.step(this.vilAt[0], this.vilAt[1], r, FB.later)) (W.later ||= []).push(job); else this.vilJob = false; }; this.vilJob = true; (W.later ||= []).push(job);
-  }
+  // the chunks within reach of the camera, nearest first (kern/placeTowns.h near), a frame's share of World.later at a time
+  villages(cam) { const V = this.grid, L = (this.w.later ||= []), job = () => { if (V.more(FB.later)) L.push(job); }; if (V.near(cam.x, cam.z)) L.push(job); }
+  get footStats() { return this.grid.footStats; }
   get count() { return this.grid?.stats?.n ?? 0; }
   get stats() { return this.grid.stats; }
   get setbacks() { return { ...this.grid.stats, ms: this.roadsMs }; }
@@ -96,7 +93,7 @@ export class RealScenery {
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
     if (this.w.qName === 'low') useSolid(this.group, this.solidS ||= { ver: -1, n: 0 }); // (#480: walls without discard)
     if (this.city) { this.city.update(dt, cam); return; }
-    if (this.refiner?.jobs.length) this.refiner.step(1); // (a huge footprint's boxes, a millisecond a frame)
+    WorldK.of(this.w).E.fnStep(1, 1e9); // (a huge footprint's boxes, a millisecond a frame)
     if (cam) this.villages(cam);
   }
 }

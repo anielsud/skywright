@@ -5,7 +5,7 @@ import { FACADE_CUT, CityBuilder, MeshW as Writer } from '../../src/cityBuild.js
 import { indexList, cutCells } from '../../src/tallAssemble.js';
 import { dmgAttr } from '../../src/buildings.js';
 import { toLocal } from '../../src/realworld.js';
-import { SolidsK } from '../../src/solidsK.js';
+import { TakenSolids } from './takenSolids.js';
 
 // three's BufferGeometry.computeBoundingSphere for positions P (n points, not normalised)
 function sphereOf(P, n) {
@@ -42,7 +42,7 @@ export class CityTaped extends CityBuilder {
   layoutOn() { const L = this.w.layout; return !!(L?.on && L.place); }
   layoutY(x, z) { return this.w.layout.heightAt(x, z); }
   worldY(x, z) { return this.w.heightAt(x, z); }
-  solids() { return new SolidsK({ back() {} }); }
+  solids() { return new TakenSolids({ back() {} }); }
   free() { this.grid.free(); }
 }
 CityTaped.bake = null; // (cityBuild.js building: this.constructor.bake)

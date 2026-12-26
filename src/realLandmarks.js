@@ -8,6 +8,8 @@ import { colsOf } from './netCols.js';
 import * as THREE from 'three';
 import { buildingMaterial } from './buildings.js';
 import { toLocal } from './realworld.js';
+import { WorldK } from './worldK.js';
+import { boxesOf } from './hitsK.js';
 
 // where the statue stands and which way she faces ((fx, fz): game frame), the ground there, her feet
 export function scanAt(world, cfg) {
@@ -17,9 +19,9 @@ export function scanAt(world, cfg) {
 export class Landmarks {
   constructor(world, D, group) {
     this.w = world; this.D = D; this.group = group;
-    this.boxes = []; // collision: [cx, y0, cz, h, r, ux, uz, hl, hw]
+    this.boxes = boxesOf(world, WorldK.of(world).E); // (what is solid of them, the bridges' and the statue's: made in C++)
     this.buildDecks();
-    this.bridges = D.bridges || null; if (this.bridges) this.boxes.push(...this.bridges.boxes); // (drawn by gfx/layers/landmarkBridges.js)
+    this.bridges = D.bridges || null; // (drawn by gfx/layers/landmarkBridges.js)
     const statue = world.loc.city?.statue;
     if (this.bridges || statue) this.mat = buildingMaterial({ cellPx: 128, interiors: false, lean: world.qName === 'low' });
     if (statue) this.statue(statue);
@@ -54,13 +56,10 @@ export class Landmarks {
     return best;
   }
 
-  obox(cx, cz, ux, uz, hl, hw, y0, y1) { return [cx, y0, cz, y1 - y0, Math.hypot(hl, hw), ux, uz, hl, hw]; }
-
   // ---------------- the Statue of Liberty ----------------
   // the scan on its pedestal (the statue's base 46.9 m up: the real figures)
   statue(cfg) {
-    const W = this.w, { x, z, g, fx, fz, y0 } = scanAt(W, cfg), model = this.D.statue, cut = model?.userData?.cut || { y: -20.87, half: 12.2 }, h = cut.half + 0.35;
-    this.boxes.push(this.obox(x, z, fx, fz, 17, 17, g, g + 19.8), this.obox(x, z, fx, fz, h, h, g + 19.8, y0 - 1), this.obox(x, z, fx, fz, 6.5, 6.5, y0, y0 + 47));
+    const W = this.w, { x, z, fx, fz, y0 } = scanAt(W, cfg), model = this.D.statue;
     this.statuePos = new THREE.Vector3(x, y0 + 46, z); if (!model) return; /* (it failed to load) */
     this.scan = { model, at: new THREE.Matrix4().makeRotationY(Math.atan2(-fx, -fz)).setPosition(x, y0, z) }; // (facing -Z in the model; drawn by kern/sited.h: src/gfx/layers/sites.js LANDMARKS)
   }
