@@ -45,7 +45,7 @@ static int joined(Box* L, int n) {
 struct Outline { vil::Ring P; vil::Ring* H; int nh; double ux, uz; bool fit; int tile; vil::Box one; game::Block* parts; int n; };
 struct Finer {
   struct Big { Solids* so; i32 k, dk, tile, nh, nu, nv, at; u32 no; vil::Pt* p; i32* n; double ux, uz, u0, v0, su, sv; bool fit; Row<vil::Box> out; }; // (a building being cut into squares: nu x nv of them, `at` the next; no: which building it was, solids.h Stand.no; p: its rings' points, n: how many each has)
-  Row<Big> big; i32 irr, boxes, most, pieces; struct { double cells, verts; i32 walls, boxes, big; } worst; // (what it came to, for the tests: worst: the most work any one took)
+  Row<Big> big; i32 irr, boxes, most, pieces, moved; struct { double cells, verts; i32 walls, boxes, big; } worst; // (what it came to, for the tests: worst: the most work any one took)
   static citystream::Stream* cityOf(const Solids* S) { for (int k = 0; k < skylines().n; k++) if (skylines().p[k]->so == S) return skylines().p[k]->S; return 0; }
   // what building k's boxes are to be made of, wherever it is written. false: it is as it is
   static bool outline(const Solids* S, int k, Outline& o) {
@@ -69,7 +69,7 @@ struct Finer {
   void know(Solids* S, int k) {
     if (S->s.p[k].known == 1) return; Aside aside; areset(); vil::Mark m(vil::T); Outline o; if (!outline(S, k, o)) { S->s.p[k].known = 1; return; } if (o.parts) { AtHome h; S->parts(k, o.parts, o.n, 1); return; }
     using namespace vil; Roads* I; const auto w0 = vil::WORK; Boxes B; bool refine; if (!roadsOf(S, o, I)) { if (S->s.p[k].known == 2) return; const bool any = footBoxes(o.P, o.H, o.nh, o.ux, o.uz, true, B, refine); give(S, k, any ? B.p : 0, any ? B.n : 0, 2); return; }
-    irr++; if (!footBoxes(o.P, o.H, o.nh, o.ux, o.uz, true, B, refine)) { give(S, k, &o.one, 1, 1); return; } int n = B.n; const vil::Box* L = o.fit ? offRoads(o.P, o.H, o.nh, o.ux, o.uz, B, I, n) : B.p; give(S, k, L, n, 1);
+    irr++; if (!footBoxes(o.P, o.H, o.nh, o.ux, o.uz, true, B, refine)) { give(S, k, &o.one, 1, 1); return; } int n = B.n; const vil::Box* L = o.fit ? offRoads(o.P, o.H, o.nh, o.ux, o.uz, B, I, n) : B.p; give(S, k, L, n, 1); for (int q = 0; q < n; q++) moved += L[q].fit != 0; /* (kept off a road: moved) */
     boxes += B.n; most = most > B.n ? most : B.n; const double c = vil::WORK.cells - w0.cells, v = vil::WORK.verts - w0.verts; if (c + v > worst.cells + worst.verts) worst = {c, v, o.P.n, n, B.area > F_EAGER}; if (refine) cut(S, k, o);
   }
   // ---- cut into squares F_TILE across, in its own frame
@@ -105,4 +105,4 @@ EX(fnAt) const game::Block* fnAt(const game::Solids* S, int k) { return S->s.p[k
 // so many ms, or squares at most, of those that are cut up: how many buildings still wait
 EX(fnStep) int fnStep(double ms, int most) { game::finerStep(ms, most); const game::Finer* F = thePlace->finer; return F ? F->big.n : 0; }
 // what it came to: irregular ones worked out, their boxes, the most of one; the most work any one took: cells, verts, walls, boxes, whether it is a big one; pieces done, big ones waiting
-EX(fnSay) const double* fnSay() { static double o[10]; const game::Finer& F = game::theFiner(); const double v[10] = {(double)F.irr, (double)F.boxes, (double)F.most, F.worst.cells, F.worst.verts, (double)F.worst.walls, (double)F.worst.boxes, (double)F.worst.big, (double)F.pieces, (double)F.big.n}; memcpy(o, v, sizeof v); return o; }
+EX(fnSay) const double* fnSay() { static double o[11]; const game::Finer& F = game::theFiner(); const double v[11] = {(double)F.irr, (double)F.boxes, (double)F.most, F.worst.cells, F.worst.verts, (double)F.worst.walls, (double)F.worst.boxes, (double)F.worst.big, (double)F.pieces, (double)F.big.n, (double)F.moved}; memcpy(o, v, sizeof v); return o; }

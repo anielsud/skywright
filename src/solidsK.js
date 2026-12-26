@@ -37,4 +37,4 @@ export class SolidsK {
   *values() { const n = this.p ? this.E.soCount(this.p, 1) : 0, L = []; for (let k = 0; k < n; k++) if (this.E.soOn(this.p, k)) L.push(this.entry(k)); yield L; } // (every one, made: tools and tests)
 }
 // how many irregular buildings had their boxes worked out, how many boxes that came to, the most of one; work: the most any one took (tools/test/setbacks.js); waiting: big ones still being cut into squares (kern/finer.h)
-export function finerSay(E) { const [irr, boxes, max, cells, verts, walls, n, big, pieces, waiting] = new Float64Array(E.memory.buffer, E.fnSay() >>> 0, 10); return { irr, boxes, max, work: { cells, verts, walls, boxes: n, big: !!big }, pieces, waiting }; }
+export function finerSay(E) { const [irr, boxes, max, cells, verts, walls, n, big, pieces, waiting, moved] = new Float64Array(E.memory.buffer, E.fnSay() >>> 0, 11); return { irr, boxes, max, work: { cells, verts, walls, boxes: n, big: !!big }, pieces, waiting, moved }; }
