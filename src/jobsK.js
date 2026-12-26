@@ -1,7 +1,7 @@
 // The page's side of the stream workers' door (kern/jobs.cpp): a job's bytes made of what a streamer asks for, and its answer read. The kinds, how a job ends and what it may
 // ask for: kern/jobKinds.h, in its order. What a kind's block holds: kern/jobs.cpp, beside the code that does it.
 //   Runner      one module and its memory, that does jobs: a stream worker's (streamWorker.js), or one of the page's own
-//   talkers     TALK.city, road, flora, square, layout: out(message) -> the job (kind, b, ext, and what reading its answer needs); in(it, answer) -> the reply
+//   talkers     TALK.city, road, flora, square: out(message) -> the job (kind, b, ext, and what reading its answer needs); in(it, answer) -> the reply
 //   inPlace     a talker with a Runner of its own: message -> [reply] or null, at once: under the test stepper, in Node, and for what the page wants now
 //   groundIn .. forget  the World's ground told to a worker (pool.js groundTo): JOB_GROUND's
 import { WASM } from '../vendor/kern/build.js';
@@ -10,7 +10,6 @@ import { canShare } from './ground.js';
 import { roadArrays } from './groundK.js';
 import { cityBlock, buildBlock, farJob, reliefBlock, cityRead, cityReply, namesOf } from './cityKern.js';
 import { placeBlock, cellsBlock, tuftsBlock, cellsRead, tuftsRead } from './woodsK.js';
-import { chunkJob, chunkRead } from './layout/layoutK.js';
 
 export const [GROUND, CHUNK, SQUARE, NET, TILE, RAIL, WOODS, CELLS, TUFTS, CITY, LOW, TALL, FAR, RELIEF] = Array.from({ length: 14 }, (_, k) => k);
 export const [DONE, ASKS, CANT, BAD] = [0, 1, 2, 3];
@@ -96,12 +95,7 @@ class Square {
   out(m) { const { a, c, far } = m, z = m.z instanceof Uint8Array ? m.z : new Uint8Array(m.z); return { a, c, far, kind: SQUARE, b: block([i32(a, c, far, m.sea ? 1 : 0, m.names || 0)]), ext: [z] }; }
   in({ a, c, far }, r) { return r.end === DONE ? { type: 'square', a, c, far, b: new Uint8Array(r.bufs[0]) } : { type: 'square', a, c, far, err: r.why }; }
 }
-// (a chunk its own compiled code leaves, js: layout/layoutWork.js does it, where the job would have run)
-class Layout {
-  out(m) { const o = chunkJob(m), { gen, id, uid, level } = m; return { gen, id, uid, level, m, kind: CHUNK, ...(o || { js: m }) }; }
-  in(o, r) { const { gen, id, uid, level } = o, to = { gen, id, uid, level, ms: r.ms || 0 }; if (r.js) return { ...to, ...r.js }; return r.end === DONE ? { ...to, ...chunkRead(o, r.bufs), st: { kern: r.ms || 0 } } : { ...to, err: r.why }; }
-}
-export const TALK = { city: () => new City(), road: () => new Road(), flora: () => new Flora(), square: () => new Square(), layout: () => new Layout() };
+export const TALK = { city: () => new City(), road: () => new Road(), flora: () => new Flora(), square: () => new Square() };
 
 // a talker over a Runner here: its replies at once. The network's numbers are 16 MB at New York, once: a module of its own, let go of after
 export function inPlace(who, run = new Runner()) { const T = TALK[who](); return Object.assign((m) => { const o = T.out(m); if (!o) return null; const r = T.in(o, (o.kind === NET ? new Runner() : run).run(o.kind, o.b, o.ext)); return r && [r, []]; }, { run }); }

@@ -470,3 +470,4 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 #include "setup.h"
 #include "here.h"
 #include "squareRun.h"
+#include "laying.h"
