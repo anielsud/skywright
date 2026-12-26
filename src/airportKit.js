@@ -12,7 +12,7 @@ export function airportGate(loc) {
 
 // the taxiway connectors (World.buildRunway paves them): z of each, and its letter
 export const CONNECTORS = [{ z: 880, name: 'B' }, { z: 0, name: 'C' }, { z: -880, name: 'D' }];
-export const TAXI = { x0: PLAN.TAXI_X0 };
+export const TAXI = { x0: PLAN.TAXI_X0, x1: 98 };
 // how far the approach lights and the localizers reach (other sites keep clear: launchpad.js): rows at the runway's end + start + k * step
 export const ALS = { start: PLAN.ALS_START, rows: PLAN.ALS_ROWS, step: PLAN.ALS_STEP, half: PLAN.ALS_HALF, wide: PLAN.ALS_WIDE }, LOC_Z = PLAN.LOC_Z; // (LOC_Z: the localizer's array this far past the far end)
 

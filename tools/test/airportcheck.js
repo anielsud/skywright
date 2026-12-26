@@ -4,14 +4,15 @@
 import { worldAt } from './node/world.mjs';
 import { Color } from 'three';
 import { LOCATIONS, STANDS, RWY } from '../../src/world.js';
-import { airportGate } from '../../src/airportKit.js';
+import * as kitNow from '../../src/airportKit.js';
 import { airport } from '../../src/sitesK.js';
-import { buildAirfieldKit as kitWas } from './ref/place/airportKit.js';
+import * as kitThen from './ref/place/airportKit.js';
 import { buildAirportGround as groundWas, infieldPaint as paintWas } from './ref/place/airportGround.js';
 import { farToo } from '../../src/airportPlan.js';
 import { airportModel } from '../../src/placeModels.js';
 import { inAirport, KEEP_PARTS, infieldPaint } from '../../src/airportGround.js';
 import { Builder } from '../../src/buildings.js';
+const { airportGate } = kitNow, { buildAirfieldKit: kitWas } = kitThen;
 
 export const nodeSuite = { files: ['kern/airport.h', 'kern/airportPlan.h', 'kern/sitesBuild.h', 'kern/placeData.h', 'vendor/kern/game.js', 'src/sitesK.js', 'src/airportKit.js', 'src/airportGround.js', 'src/airportPlan.js', 'src/placeModels.js', 'tools/models/airport.mjs', 'assets/models/places.bin.gz', 'src/world.js', 'src/launchpad.js', 'tools/test/airportcheck.js'], headless: true };
 const PLACES = Object.values(LOCATIONS).filter((l) => l && !l.hidden).map((l) => l.id);
@@ -23,6 +24,9 @@ export async function runCase(c) {
   const K = W.airfield, now = airport(W, airportModel(), RWY), [LP, LC] = now.lamps, nLamps = LP.length / 3;
   check('kit built', K && K.nSigns >= 20 && nLamps >= 100, `signs ${K?.nSigns}, lamps ${nLamps}`);
   if (!K) return out;
+  // the numbers others build by (the World's runway and taxiway lights), and nothing drawn at no place at all
+  const odd = ['CONNECTORS', 'TAXI', 'ALS', 'LOC_Z'].filter((k) => { const a = kitThen[k], b = kitNow[k]; return typeof a === 'number' ? a !== b : Object.keys(a).some((q) => q !== 'name' && JSON.stringify(a[q]) !== JSON.stringify(b[q])); }); check('the airport plan\'s numbers as they were', !odd.length, odd.join(', '));
+  const lost = []; W.group.traverse((m) => { const P = m.geometry?.attributes?.position?.array; if (P?.length && P.some((v) => v !== v)) lost.push(`${m.name || m.type}: ${P.length / 3} corners`); }); check('nothing drawn at NaN', !lost.length, lost.join('; '));
   // nothing solid on pavement: sample each solid's footprint (a ring at its radius and its centre)
   const bad = [];
   for (const s of K.solids) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
