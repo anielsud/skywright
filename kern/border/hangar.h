@@ -10,7 +10,7 @@
 #define HANGAR_TAKES(X, R)
 #define HANGAR_HEARS(X, F) X(load) X(more) X(name) X(again) X(hour) X(put) X(point) X(wheel) X(key) X(loose) X(hold) X(dots) X(frame) X(choose) X(undo) X(redo) X(sym) X(nudge) X(straight) X(tune) X(size) X(move) X(align) X(flip) X(paint) X(cut) X(clear) X(build)
 SECTION(Hangar, HANGAR, 6, 0)
-static ::game::bench::Yard* yardOf(Border& B) { auto* Y = B.its<::game::bench::Yard>(Hangar::NO); if (!Y) { Y = (::game::bench::Yard*)halloc(sizeof(::game::bench::Yard)); Y->begin(); B.with[Hangar::NO] = Y; } return Y; } // (made at the first need of it)
+static ::game::bench::Yard* yardOf(Border& B) { auto* Y = B.its<::game::bench::Yard>(Hangar::NO); if (!Y) { AtHome s; Y = (::game::bench::Yard*)halloc(sizeof(::game::bench::Yard)); Y->begin(); B.with[Hangar::NO] = Y; } return Y; } // (made at the first need of it)
 // what came of it, told: what there's no room for now goes after the next thing done, or with the next frame
 static void tellHangar(Border& B, ::game::bench::Yard& Y) {
   using T = Hangar::Tell; Y.done(); auto& S = B.show<Hangar>();
