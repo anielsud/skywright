@@ -335,7 +335,8 @@ EX(wrClear) void wrClear(Wreck* K) { K->clear(); }
 // whose vertices the buildings are (none: 0)
 EX(wrOf) void wrOf(Wreck* K, citystream::Stream* city, Homes* homes) { K->city = city; K->homes = homes; }
 EX(wrFx) void wrFx(Wreck* K, Fx* F) { K->fx = F; }
-EX(wrLooks) void wrLooks(Wreck* K, float* L, int n) { hfree(K->look); K->look = L; K->nCell = n; K->changed = 1; } // (L: ours from here)
+EX(wrLooks) void wrLooks(Wreck* K, float* L, int n) { hfree(K->look); K->look = L; K->nCell = n; K->changed = 1; } // (tests: as debris.h told has them. L: ours from here)
+EX(wrLook) const float* wrLook(Wreck* K) { return K->nCell ? K->look : 0; }
 // building k (kern/hits.h) known from now on -> its number (-1: it can't be knocked about). Back with its tile
 EX(wrHouse) int wrHouse(Wreck* K, int k) { const House* B = K->house(k); return B ? B->id : -1; }
 // the boxes of answer `tape` are in: those knocked about before

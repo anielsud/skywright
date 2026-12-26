@@ -1,4 +1,4 @@
-// Painters of the game's stored pictures (tools/bake/pictures.py): the hangar's signs, posters and boards (makeAtlas().R: where each is, for tools/models/hangar.mjs), and the hills outside.
+// Painters of the game's stored pictures (tools/bake/pictures.py): the hangar's signs, posters and boards (makeAtlas().R: where each is, for tools/models/hangar.mjs), and the hills outside; and the wind tunnel's sign.
 import { rng } from '../../../src/hangarEnv.js';
 
 // ---------- the sign / poster atlas (one canvas, one texture) ----------
@@ -84,5 +84,10 @@ function hills() {
   g.fillRect(0, 222, W, H);
   return c;
 }
+// the sign over the wind tunnel's hall
+function tunnelSign(w = 1024, h = 256, bg = '#11161d', fg = '#ffcf4a') {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = fg; g.lineWidth = 10; g.strokeRect(14, 14, w - 28, h - 28); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [t, size, y] of [['WIND TUNNEL', 120, 105], ['TEST SECTION 1  ·  AIR FLOWS THIS WAY  →', 44, 195]]) { g.font = `800 ${size}px system-ui, sans-serif`; g.fillText(t, w / 2, y); } return c;
+}
 export const from = {};
-export const paint = { 'hangar-signs': () => makeAtlas().canvas, 'hangar-hills': hills };
+export const paint = { 'hangar-signs': () => makeAtlas().canvas, 'hangar-hills': hills, 'tunnel-sign': () => tunnelSign() };

@@ -16,8 +16,6 @@ import { setRefit } from './crew.js';
 const SLICE_MS = 6; // the spread rebuild's work a frame (it runs whole stages: a longer one is one frame's)
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.45, depthWrite: false });
 
-// a box's twelve edges, a metre a side: moved and stretched to where it's wanted
-function boxLines(color) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 24 }, (_, i) => ((i / 3 | 0) >> (i % 3)) & 1 ? 0.5 : -0.5), 3)); g.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7]); return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, toneMapped: false })); }
 
 export class Hangar {
   constructor(renderer) {
@@ -28,8 +26,6 @@ export class Hangar {
     this.ghost = null; this.ghostOf = -1; this.wide = 1;
     this.buildEnv();
     this.designGroup = new THREE.Group(); this.scene.add(this.designGroup); this.built = null; // (where the vehicle stands, and it: built.js)
-    this.markers = this.buildMarkers();
-    this.selBox = boxLines(0xffd400); this.selBox.visible = false; this.scene.add(this.selBox);
     this.onRebuilt = () => {};
     this.preview = new ControlPreview(() => this.K); // (the control check, shown)
   }
@@ -49,18 +45,6 @@ export class Hangar {
   buildEnv() {
     const env = new HangarEnv(this.renderer, this.scene); this.env = env;
     env.onChange = () => { this.needsRender = true; };
-  }
-
-  buildMarkers() {
-    const g = new THREE.Group();
-    const mk = (color) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 14), new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 })); m.renderOrder = 10; g.add(m); return m; };
-    this.comM = mk(0xffd400); this.colM = mk(0x3ab0ff);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 8, 24), new THREE.MeshBasicMaterial({ color: 0x111111, depthTest: false })); ring.renderOrder = 11; this.comM.add(ring);
-    this.thrustArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(), 3, 0xff5a36, 0.6, 0.35);
-    this.thrustArrow.traverse((o) => { if (o.material) { o.material.depthTest = false; o.renderOrder = 10; } });
-    g.add(this.thrustArrow);
-    this.scene.add(g);
-    return g;
   }
 
   activate(on, { rebuild = true } = {}) {
@@ -150,22 +134,14 @@ export class Hangar {
     this.onRebuilt(performance.now() - t0, 'move');
   }
 
-  // ---------- what's worked out, shown ----------
-  show() { this.placeCamera(); this.K.to('core', this.sphere.center); this.sphere.radius = this.K.one('R'); this.placeMarkers(); this.placeGhost(); this.placeBox(); }
+  // ---------- what's worked out, shown (the balance marks and the box round the chosen part: kern/rooms.h) ----------
+  show() { this.placeCamera(); this.K.to('core', this.sphere.center); this.sphere.radius = this.K.one('R'); this.placeGhost(); }
   placeCamera() { const K = this.K, c = this.camera, near = K.one('near'), aspect = K.one('aspect'); K.to('at', c.position); K.to('q', c.quaternion); if (c.near !== near || c.aspect !== aspect) { c.near = near; c.aspect = aspect; c.updateProjectionMatrix(); } }
-  // the balance markers: centre of mass, centre of lift, thrust
-  placeMarkers() {
-    const K = this.K; if (!(this.markers.visible = K.one('dots') !== 0)) return;
-    K.to('com', this.comM.position); K.to('col', this.colM.position); this.colM.visible = K.one('lifts') !== 0;
-    const a = this.thrustArrow; a.visible = K.one('pushes') !== 0; a.position.copy(this.comM.position); K.to('push', a.quaternion); a.setLength(K.one('length'), 0.6, 0.35);
-  }
   // what's being put on, see-through where the pointer has it
   placeGhost() {
     const K = this.K, id = K.one('placing'); if (id !== this.ghostOf) { this.ghostOf = id; if (this.ghost) { this.scene.remove(this.ghost); this.ghost = null; } if (id >= 0) { const P = PARTS[names[id]], g = (this.ghost = P.build(P.color)); g.traverse((o) => { if (o.isMesh) { o.material = ghostMat; o.castShadow = false; } }); this.scene.add(g); } }
     const g = this.ghost; if (!g) return; g.visible = K.one('ghost') !== 0; if (g.visible) { K.to('gAt', g.position); K.to('gQ', g.quaternion); g.scale.set(K.one('flip'), 1, 1); ghostMat.opacity = K.one('clear'); }
   }
-  // the box round the chosen part
-  placeBox() { const K = this.K, o = this.selBox; o.visible = K.one('box') !== 0; if (o.visible) { K.to('bMid', o.position); K.to('bSize', o.scale); o.updateMatrixWorld(true); } }
   // looked at from there (tools: tools/gfx/hangar_shots.py)
   look(at, mid = this.K.all('mid')) { this.K.from(at, mid); this.placeCamera(); }
 

@@ -2,16 +2,12 @@
 // they start. Where they go is compiled (kern/traffic.h, kern/movers.h).
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { PARTS } from './parts.js';
 import { mulberry32 } from './noise.js';
-import { M } from './materials.js';
-import { mergeGeometries } from './shapes.js';
 import { Vehicles } from './vehicles.js';
 import { MoversK, HELI, PLANE } from './moversK.js';
-import { scenery, sceneryGen } from './scenery.js';
+import { sceneryGen } from './scenery.js';
 import { kitMaterial, kitSlot, kitSpot } from './partDetail.js';
-import { NavLights, lightLayout, heliLamps } from './navLights.js';
-import { FarLOD, standIn, standInMesh } from './farLod.js';
+import { NavLights, storedLamps } from './navLights.js';
 import { FB } from './frameBudget.js';
 import { simplifyGeometry } from './meshSimplify.js';
 import { gather, same } from './gather.js';
@@ -53,8 +49,6 @@ export const mergeByMaterial = (root, skip) => runGen(mergeByMaterialGen(root, s
 // A design as one mesh per material, standing on the ground (the airport's parked planes). Each design is built once per session
 // and later flights get a clone sharing its geometry and materials (World.dispose may dispose that geometry: three.js
 // uploads it again when it is next drawn). Keyed by the whole design, so an edited copy of a stock design gets its own.
-const HELI_FAR = 800; // m: the shuttle helicopter's stand-in from here (its rotor 11 m across, as the Kestrel's span)
-const PATTERN_FAR = 800; // m: where the Kestrel (11 m span) is ~8 px across at 720p, its stand-in's error well under one
 const _parked = new Map();
 // (each design's pieces simplified to within PARKED_ERR m as they're merged, meshSimplify.js: a parked plane is seen from the apron, a
 // few metres off at the nearest, where 5 mm is well under a pixel; its parts' detail builds were 27-46k triangles a plane,
@@ -79,21 +73,18 @@ class Flock {
   get left() { return this.T.vehicles.K.left(this.k, this.one); }
 }
 export class Traffic {
-  constructor(scene, world, presets) {
+  constructor(scene, world) {
     this.scene = scene; this.world = world; this.group = new Place('traffic'); scene.add(this.group);
     this.r = mulberry32(world.loc.seed + 5);
     const flocks = this.buildBirds(); this.vehicles = new Vehicles(scene, world, flocks); flocks.forEach((f, k) => this.vehicles.K.flock(k, f, f.birds)); this.movers = new MoversK(world); this.buildHeli();
     if (world.loc.boats) this.buildBoats();
-    this.buildPatternPlane(presets);
+    this.buildPatternPlane();
   }
   // ---------- birds ----------
   // (flocks that wander, each bird steering for its flock's middle: kern/traffic.h fly, in the traffic's module; what they look
-  // like, and where they start, is here)
+  // like: kern/roam.h; where they start is here)
   buildBirds() {
-    const g = new THREE.BufferGeometry(), W = this.world, gull = W.loc.id === 'islands';
-    const v = [0, 0, -0.25, 0, 0, 0.3, -1.1, 1, 0.1, 0, 0, -0.25, 1.1, 1, 0.1, 0, 0, 0.3, 0, 0, -0.35, 0, 0.05, 0.35, 0, -0.1, 0.4];
-    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals();
-    this.birds = { geometry: g, material: new THREE.MeshStandardMaterial({ color: gull ? 0xe8e8e8 : 0x2a2a2a, side: THREE.DoubleSide, roughness: 1 }) };
+    const W = this.world, gull = W.loc.id === 'islands';
     const flocks = []; this.flocks = [];
     for (let k = 0; k < 7; k++) {
       const x = (this.r() - 0.5) * 7000, z = (this.r() - 0.5) * 7000, y = Math.max(W.heightAt(x, z), W.waterLevel) + 60 + this.r() * 220, f = { x, y, z, heading: this.r() * 6.28, t: this.r() * 100, gull, birds: [] };
@@ -104,65 +95,30 @@ export class Traffic {
   }
   birdStrikes(pos, radius) { return this.vehicles.K.strike(pos, radius); } // (where the birds were that it hit: they're gone)
   // ---------- boats ----------
-  // (boats: { geometry: the kinds of boat there are, one after another, parts: each boat's stretch of it, material, sail }: a boat's place is its row of the movers' table)
+  // (eight, where the water is deep; what they are made of: kern/roam.h boats; a boat's place is its row of the movers' table)
   buildBoats() {
-    const part = (g, col, f) => { f(g); const c = new THREE.Color(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let k = 0; k < n; k++) a.set([c.r, c.g, c.b], k * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-    const shape = (cab, mast) => mergeGeometries([
-      part(new THREE.BoxGeometry(3.4, 1.4, 10), 0xf2f2ee, (g) => g.translate(0, 0.4, 0)),
-      part(new THREE.ConeGeometry(1.7, 3, 4), 0xf2f2ee, (g) => { g.scale(1, 1, 0.45); g.rotateY(Math.PI / 4); g.rotateX(-Math.PI / 2); g.translate(0, 0.4, -6.4); }),
-      part(new THREE.BoxGeometry(2.6, 1.6, 3.5), cab, (g) => g.translate(0, 1.8, 0.8)),
-      ...(mast ? [part(new THREE.CylinderGeometry(0.08, 0.1, 12), 0xdddddd, (g) => g.translate(0, 7, 0))] : []),
-    ]);
-    const paint = M.paint(0xffffff).clone(); paint.vertexColors = true; // (its own: a material shared with plain meshes switches programs every draw, materialMerge.js)
-    const shapes = new Map(), kinds = [], parts = []; let vs = 0, is = 0;
     for (let i = 0; i < 8; i++) {
       let x, z, tries = 0;
       do { x = (this.r() - 0.5) * 12000; z = (this.r() - 0.5) * 12000; tries++; } while ((this.world.heightAt(x, z) > -8 || this.world.waterParks?.inside(x, z, 700)) && tries < 200); // (their circles keep clear of the water park)
-      const cab = i % 2 ? 0x1d4e89 : 0xc8102e, mast = i % 3 === 0, key = cab + '|' + mast; let s = shapes.get(key);
-      if (!s) { const g = shape(cab, mast); shapes.set(key, (s = { vs, vc: g.attributes.position.count, is, ic: g.index.count })); vs += s.vc; is += s.ic; kinds.push(g); }
-      parts.push({ part: i, ...s }); this.movers.boat(x, z, 150 + this.r() * 300, this.r() * 6.28, (0.02 + this.r() * 0.03) * (this.r() < 0.5 ? 1 : -1), mast);
+      this.movers.boat(x, z, 150 + this.r() * 300, this.r() * 6.28, (0.02 + this.r() * 0.03) * (this.r() < 0.5 ? 1 : -1), i % 3 === 0);
     }
-    this.boats = { geometry: mergeGeometries(kinds), parts, material: paint, sail: { geometry: new THREE.PlaneGeometry(5, 10).rotateY(Math.PI / 2).translate(0, 7, 1.5), material: new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide }) } };
   }
   // ---------- pattern plane ----------
-  buildPatternPlane(presets) {
-    const d = presets.find((p) => p.name === 'Kestrel'); if (!d) return;
-    const design = JSON.parse(JSON.stringify(d)); design.parts.forEach((p, i) => { if (p.id === 'fus_light') p.color = 0x1d4e89; });
-    const S = scenery(design, { spins: true, far: 0.4, lamps: (B) => lightLayout(B, design.parts.map((p, i) => ({ d: PARTS[p.id], i })), 'plane') });
-    // from PATTERN_FAR on, a stand-in of a few hundred triangles instead (farLod.js); the lights stay on either way
-    const lod = new FarLOD(PATTERN_FAR); lod.near.add(S.group); lod.far.add(standInMesh(S.far, this.world.windowMats[0]));
+  // (what they look like, and their lamps: assets/traffic/rigs.bin.gz, kern/rigs.h; how they fly: kern/movers.h)
+  lampsOf(k) { const L = storedLamps(this.movers.E, k); return L && new NavLights(null, L.lights, { phase: L.phase }); } // (running lights; the plane's landing lights on in the circuit)
+  buildPatternPlane() {
     const h = this.world.loc.rwyH + 320;
     const pts = [[-700, -1400], [-700, 1400], [-450, 1900], [0, 2050], [450, 1900], [700, 1400], [700, -1400], [450, -1900], [0, -2050], [-450, -1900]].map(([x, z]) => new THREE.Vector3(x - 600, h, z));
-    this.movers.circuit(new THREE.CatmullRomCurve3(pts, true)); this.pattern = { obj: lod, pos: this.movers.at[PLANE], spins: S.hubs.slice(0, 1).map((o) => ({ o, axis: 2 })) };
-    this.pattern.nav = new NavLights(lod, S.lamps, { phase: 0.5 }); // running lights, landing lights on in the circuit
-    this.group.addMoving(lod);
+    this.movers.circuit(new THREE.CatmullRomCurve3(pts, true)); this.pattern = { pos: this.movers.at[PLANE], nav: this.lampsOf(PLANE) };
   }
   // ---------- helicopter shuttling between town and airport ----------
   buildHeli() {
-    const W = this.world, t = W.net.towns[0]; if (!t) return;
-    const g = new THREE.Group(), paint = M.paint(0xc8102e), dark = M.darkMetal();
-    const body = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 12), paint); body.scale.set(1, 1, 1.6); g.add(body);
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2.2), M.glass()); glass.rotation.x = -Math.PI / 2.4; glass.position.set(0, 0.2, -1.2); g.add(glass);
-    const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.35, 6, 8), paint); boom.rotation.x = Math.PI / 2; boom.position.set(0, 0.3, 4.4); g.add(boom);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 0.9), paint); fin.position.set(0, 1, 7.2); g.add(fin);
-    for (const s2 of [-0.9, 0.9]) { const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.6, 6), dark); skid.rotation.x = Math.PI / 2; skid.position.set(s2, -1.6, 0); g.add(skid); }
-    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    // (one draw a material: the body's pieces merged, the rotor's blades too; past HELI_FAR a stand-in of a few hundred
-    // triangles instead, one draw, as the circuit's Kestrel has: a draw is the cost on a tablet, #474. Lights stay on.)
-    const lod = new FarLOD(HELI_FAR); lod.near.add(mergeByMaterial(g)); lod.far.add(standInMesh(standIn(g.children, g, 0.4), this.world.windowMats[0]));
-    const blades = new THREE.Group(); for (let k = 0; k < 4; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 11), dark); b.rotation.y = k * Math.PI / 2; blades.add(b); }
-    const rotor = mergeByMaterial(blades); rotor.position.y = 1.7; lod.near.add(rotor);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(5.5, 32), M.propDisc()); disc.rotation.x = -Math.PI / 2; disc.position.y = 1.72; lod.near.add(disc);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2, 0.2), dark); tail.position.set(0.3, 1, 7.3); lod.near.add(tail);
-    for (const o of [rotor, tail]) o.traverse((c) => { if (c.isMesh) c.castShadow = true; });
-    this.group.addMoving(lod);
-    const a = new THREE.Vector3(250, W.loc.rwyH, -60), b = t.c.clone().setY(W.sampleGrid(t.c.x, t.c.z));
-    this.movers.heli(a, b); this.heli = { obj: lod, pos: this.movers.at[HELI], spins: [{ o: rotor, axis: 1 }, { o: tail, axis: 0 }], nav: new NavLights(lod, heliLamps({ side: 1.45, top: [0, 1.25, 1.2], belly: [0, -1.45, 0.2], tail: [0, 1.05, 7.7], nose: [0, -1.1, -1.9] }), { phase: 0.9 }) };
+    const W = this.world, t = W.net.towns[0]; if (!t) return; this.movers.heli(new THREE.Vector3(250, W.loc.rwyH, -60), t.c.clone().setY(W.sampleGrid(t.c.x, t.c.z))); this.heli = { pos: this.movers.at[HELI], nav: this.lampsOf(HELI) };
   }
   // it moves in the flight's one call (kern/round.h, roundK.js): before it, all of it in the module the World has now; after it, what the page keeps of it (O: Out); then what is built round the camera
   ready() { this.vehicles.K.ready(); this.movers.here(); }
-  moved(O) { this.movers.put(O.subarray(2, 5), O[5], O.subarray(6, 9)); this.heli?.nav.told(O[9]); this.pattern?.nav.told(O[10]); this.did = O[1] !== 0; }
+  moved(O) { this.movers.put(O.subarray(2, 5), O[5], O.subarray(6, 9)); this.heli?.nav?.told(O[9]); this.pattern?.nav?.told(O[10]); this.did = O[1] !== 0; }
   // (lanes: their baked heights are wanted: vehicles.js)
   stream(dt, fx, cam, lanes) { this.vehicles.drove(dt, lanes); this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
-  dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.movers.end(); this.birds.geometry.dispose(); this.birds.material.dispose(); }
+  dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.movers.end(); }
 }

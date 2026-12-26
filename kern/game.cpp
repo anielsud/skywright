@@ -388,7 +388,6 @@ EX(thingsPicture) void thingsPicture(Things* t, int k, u32 id, u32 how, int flip
 EX(thingsRows) void thingsRows(Things* t, int n, const float* M) { t->rowsOf(n, M); }
 // n: its corners' bytes, its ranges, whether it's posed as a whole; A: its lists (vehicle.cpp Attr); boxes: a range's own each, or 0; round: a box round it all, or 0; err: thinned that much for further off
 EX(thingsVehicle) int thingsVehicle(Things* t, int coat, const i32* n, const void* A, const void* ix, const void* R, const double* M, const float* boxes, const float* round, double err, const float* at) { return t->vehicle(coat, (const painting::Attr*)A, ix, n[0], (const painting::Range*)R, n[1], M, boxes, (const Box*)round, err, n[2], at); }
-EX(thingsLamps) void thingsLamps(Things* t, int n, const float* pos, const float* col, const float* lam) { t->strung(n, pos, col, lam); }
 // a shape's places, where they never change: n matrices; rank: its place among what's seen through
 EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int rank) { t->stands(item, n, M, rank); }
 // the layout's walls and railways (lining.h). rail: 4 bytes each of the sleepers and the steel; what: L_WALL.., the sleepers' L_NEAR, the steel's after it

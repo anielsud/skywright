@@ -1,0 +1,398 @@
+// src/hangarEnv.js as it was before kern/rooms.h: the hangar as three's objects, which the layers beside this drew (tools/test/shedk.js, hangark.js).
+// The hangar building, its props, lighting and the view out of the door (the 3D environment of the build screen).
+// The building is a model (assets/models/rooms.bin.gz: a mesh per material, colours in vertex colours, world-space UVs;
+// made by tools/models/hangar.mjs); the CC0 Poly Haven props (assets/hangar/props_*.glb) are instanced; surface textures are
+// CC0 Poly Haven scans baked by tools/hangar/bake.py. Lighting: the sun through the door, clerestories and skylights
+// (follows the flight settings' time of day), an overhead key over the build bay, high-bay lamps whose light pools,
+// plus the ambient occlusion under everything, are painted into the floor's light map; a cube map of the hangar
+// itself lights and reflects off the plane. High / Ultra add a blurred planar reflection in the polished floor and
+// sun shafts; Ultra adds drifting dust in them. Shadows are only redrawn when something changes (the plane, the time).
+import * as THREE from 'three';
+import { GLTFLoader } from '../../../../vendor/addons/GLTFLoader.js';
+import { MeshoptDecoder } from '../../../../vendor/addons/meshopt_decoder.module.js';
+import { simplifyGeometry } from '../../../../src/meshSimplify.js';
+import { roomsRead } from '../../../models/rooms.mjs';
+import { picture } from '../../../../src/pictures.js';
+import { noWorld } from '../../../../src/worldK.js';
+
+const FILE = roomsRead(), copy = (L) => Object.fromEntries(Object.entries(L).map(([m, g]) => [m, g.clone()])), MODEL = { tunnel: () => Object.fromEntries(Object.entries(FILE.tunnel).map(([k, S]) => [k, copy(S)])), meshes: () => copy(FILE.mesh), feet: FILE.feet, lamps: FILE.lamps }; // (the stored rooms, as three's shapes)
+export const tunnelModel = () => MODEL.tunnel(); // (the wind tunnel's, in the same file: tunnelScene.js)
+export const HW = 48, HD = 40, EAVE = 16, RIDGE = 21; // interior half width (x), half depth (z), eave and ridge heights
+export const DOOR = { x0: -20, x1: 28, h: 15 };
+const PROP_ERR = 0.015; // (metres: the props' simplification at Low, instanceProps)
+export const FIRE_L = [-28.5, 2.0, 10.5, 22], FIRE_R = [-29, -11, 10.5, 20]; // fire points (extinguisher, sign, red hatching) along the side walls // the open part of the door wall (z = -HD)
+export const roofY = (x) => EAVE + (RIDGE - EAVE) * (1 - Math.abs(x) / HW);
+const BASE = 'assets/hangar/';
+
+// ---------- small helpers ----------
+// A texture straight from the file's bytes as an ImageBitmap: the browser decodes it off the main thread (decoding an
+// <img> into one, as decoded() does, runs on the main thread: ~1.5 s for the hangar's set on a tablet, a freeze just
+// as the hangar opens). Falls back to the plain loader (then decoded()) where that isn't supported.
+function loadBitmapTexture(loader, url, onLoad, onError) {
+  if (typeof createImageBitmap !== 'function' || typeof fetch !== 'function') return loader.load(url, onLoad, undefined, onError);
+  fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`${r.status} ${url}`))))
+    .then((b) => createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none' }))
+    .then((bm) => { const t = new THREE.Texture(bm); t.flipY = false; t.needsUpdate = true; onLoad(t); }, (e) => onError?.(e));
+}
+// swap a loaded <img> for a decoded, already flipped ImageBitmap (falls back to the <img> where that isn't supported)
+const decoded = (t) => (typeof createImageBitmap !== 'function' || (typeof ImageBitmap !== 'undefined' && t.image instanceof ImageBitmap) ? Promise.resolve() : createImageBitmap(t.image, { imageOrientation: 'flipY', premultiplyAlpha: 'none' })
+  .then((bm) => { t.image = bm; t.flipY = false; t.needsUpdate = true; }).catch(() => {}));
+export const rng = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+// ---------- sky ----------
+
+// ---------- the floor: tiled concrete + painted lines / stains (decal) + baked light pools and AO, and the planar reflection ----------
+export class HangarEnv {
+  constructor(renderer, scene) {
+    this.renderer = renderer; this.scene = scene;
+    this.tier = null; this.hour = -1; this.texSet = null; this.propSet = null; this.loading = 0;
+    this.onChange = () => {}; // something visible changed (assets arrived): redraw
+    this.root = new THREE.Group(); scene.add(this.root);
+    this.footprints = [...MODEL.feet]; // [x, z, w, d, rot, strength] for the floor's ambient occlusion
+    this.lamps = MODEL.lamps; // [x, z]
+    this.signs = picture('hangar-signs', { srgb: true, anisotropy: 8 });
+    this.buildMaterials();
+    this.buildOutside();
+    this.buildFloor();
+    this.buildLights();
+    this.buildShafts();
+    this.addModel();
+  }
+
+  // ---------- materials ----------
+  buildMaterials() {
+    const std = (o) => new THREE.MeshStandardMaterial(o);
+    this.M = {
+      paint: std({ vertexColors: true, roughness: 0.55, metalness: 0.25 }),
+      metal: std({ vertexColors: true, roughness: 0.3, metalness: 0.95 }),
+      clad: std({ vertexColors: true, roughness: 0.6, metalness: 0.2, side: THREE.DoubleSide }),
+      block: std({ vertexColors: true, roughness: 0.9 }),
+      door: std({ vertexColors: true, roughness: 0.55, metalness: 0.2 }),
+      plate: std({ vertexColors: true, roughness: 0.45, metalness: 0.85 }),
+      wood: std({ vertexColors: true, roughness: 0.75 }),
+      rubber: std({ vertexColors: true, roughness: 0.92 }),
+      tarp: std({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }),
+      sign: std({ map: this.signs, roughness: 0.55 }),
+      lit: new THREE.MeshBasicMaterial({ map: this.signs }), // self-lit signs and office windows
+      glow: new THREE.MeshBasicMaterial({ vertexColors: true }), // lamp lenses (HDR colours, they bloom)
+      sky: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), // clerestory / skylight glazing, tinted by daylight
+      ground: std({ vertexColors: true, roughness: 0.95 }),
+      apron: std({ vertexColors: true, roughness: 0.85 }),
+      marks: std({ vertexColors: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    };
+  }
+  // the building, what stands in it and the ground outside: one mesh per material (assets/models/rooms.bin.gz)
+  addModel() {
+    for (const [k, geo] of Object.entries(MODEL.meshes())) {
+      const m = new THREE.Mesh(geo, this.M[k]), lit = !['glow', 'sky', 'lit', 'ground', 'apron', 'marks'].includes(k);
+      m.castShadow = lit; m.receiveShadow = lit || k === 'ground' || k === 'apron' || k === 'marks'; m.matrixAutoUpdate = false; m.name = 'env_' + k; this.root.add(m);
+    }
+  }
+
+  // ---------- outside: hills, sky (the apron, the runway and the buildings are in the model) ----------
+  buildOutside() {
+    // distant hills: a painted band all around
+    {
+      const t = picture('hangar-hills', { srgb: true }); t.wrapS = THREE.RepeatWrapping;
+      this.hillsMat = new THREE.MeshBasicMaterial({ map: t, transparent: true, fog: false, depthWrite: false });
+      const h = new THREE.Mesh(new THREE.CylinderGeometry(1500, 1500, 200, 64, 1, true), this.hillsMat); h.material.side = THREE.BackSide; h.position.y = 66; h.renderOrder = -1; this.root.add(h);
+    }
+    // sky dome
+    this.skyU = { sunDir: { value: new THREE.Vector3(0, 1, 0) }, zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, sunCol: { value: new THREE.Color() }, night: { value: 0 } };
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(1900, 32, 16), new THREE.ShaderMaterial({ uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false,
+      }));
+    // drawn after everything opaque, depth tested (#530, as the flight's ground, #546): it shades only where it shows
+    // (the door, the skylights), not under the whole hangar first (2.2 M of the frame's ~5 M fragments at 1920x1155)
+    sky.renderOrder = 5; sky.frustumCulled = false; this.root.add(sky); this.sky = sky;
+  }
+
+  // ---------- floor ----------
+  buildFloor() {
+    const W = 2 * HW, D = 2 * HD, g = new THREE.PlaneGeometry(W, D, 1, 1); g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position, uv = new Float32Array(p.count * 2), uv1 = new Float32Array(p.count * 2), TILE = 4;
+    for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i) / TILE; uv[i * 2 + 1] = p.getZ(i) / TILE; uv1[i * 2] = (p.getX(i) + HW) / W; uv1[i * 2 + 1] = (p.getZ(i) + HD) / D; }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
+    this.floorU = { tDecal: { value: null } };
+    const mat = new THREE.MeshStandardMaterial({ color: 0xc4c4c4, roughness: 0.5, metalness: 0.0 });
+    this.floor = new THREE.Mesh(g, mat); this.floor.receiveShadow = true; this.floor.name = 'env_floor'; this.root.add(this.floor);
+    this.floorMat = mat;
+    this.paintBake();
+  }
+  // AO (under props, along walls) and light (lamp pools, door spill) maps for the floor
+  paintBake() {
+    const S = 1024, H = Math.round((S * HD) / HW), mk = () => { const c = document.createElement('canvas'); c.width = S; c.height = H; return c; };
+    const toC = (g) => g.setTransform(S / (2 * HW), 0, 0, H / (2 * HD), S / 2, H / 2);
+    const ao = mk(), ag = ao.getContext('2d'); ag.fillStyle = '#fff'; ag.fillRect(0, 0, S, H); toC(ag);
+    // soft edges along the walls
+    const edge = (x0, z0, x1, z1, gx0, gz0, gx1, gz1) => { const gr = ag.createLinearGradient(gx0, gz0, gx1, gz1); gr.addColorStop(0, 'rgba(0,0,0,0.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); ag.fillStyle = gr; ag.fillRect(x0, z0, x1 - x0, z1 - z0); };
+    edge(-HW, -HD, -HW + 2.5, HD, -HW, 0, -HW + 2.5, 0); edge(HW - 2.5, -HD, HW, HD, HW, 0, HW - 2.5, 0); edge(-HW, HD - 2.5, HW, HD, 0, HD, 0, HD - 2.5);
+    for (const [x, z, w, d, rot, k] of this.footprints) {
+      ag.save(); ag.translate(x, z); ag.rotate(-rot);
+      for (let i = 0; i < 6; i++) { const e = 0.15 + i * 0.25; ag.fillStyle = `rgba(0,0,0,${0.11 * k})`; ag.beginPath(); ag.roundRect(-w / 2 - e, -d / 2 - e, w + 2 * e, d + 2 * e, e); ag.fill(); }
+      ag.restore();
+    }
+    const lm = mk(), lg = lm.getContext('2d'); lg.fillStyle = '#000'; lg.fillRect(0, 0, S, H); toC(lg);
+    lg.globalCompositeOperation = 'lighter';
+    for (const [x, z] of this.lamps) { const gr = lg.createRadialGradient(x, z, 0, x, z, 9); gr.addColorStop(0, 'rgba(255,236,205,0.55)'); gr.addColorStop(0.5, 'rgba(255,230,195,0.22)'); gr.addColorStop(1, 'rgba(255,230,190,0)'); lg.fillStyle = gr; lg.fillRect(x - 9, z - 9, 18, 18); }
+    { const gr = lg.createRadialGradient(4, 26, 0, 4, 26, 12); gr.addColorStop(0, 'rgba(255,220,170,0.25)'); gr.addColorStop(1, 'rgba(255,220,170,0)'); lg.fillStyle = gr; lg.fillRect(-10, 14, 30, 20); }
+    this.doorSpill = (() => { const c = mk(), g2 = c.getContext('2d'); toC(g2); const gr = g2.createLinearGradient(0, -HD, 0, -HD + 22); gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g2.fillStyle = gr; g2.beginPath(); g2.moveTo(DOOR.x0, -HD); g2.lineTo(DOOR.x1, -HD); g2.lineTo(DOOR.x1 + 8, -HD + 22); g2.lineTo(DOOR.x0 - 8, -HD + 22); g2.fill(); return c; })();
+    this.lampLight = lm;
+    const at = new THREE.CanvasTexture(ao); at.channel = 1; at.flipY = false;
+    const ltc = mk(); this.lightCanvas = ltc;
+    const lt = new THREE.CanvasTexture(ltc); lt.channel = 1; lt.flipY = false; lt.colorSpace = THREE.SRGBColorSpace;
+    this.floorMat.aoMap = at; this.floorMat.aoMapIntensity = 1; this.floorMat.lightMap = lt;
+    this.aoTex = at; this.lightTex = lt;
+  }
+  // light map = lamp pools (scaled for day / night) + sky light spilling in through the door
+  composeLight(lampK, spill) {
+    const c = this.lightCanvas, g = c.getContext('2d');
+    g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = Math.min(1, lampK); g.drawImage(this.lampLight, 0, 0);
+    g.globalAlpha = 1; g.fillStyle = `rgb(${spill.r * 255 | 0},${spill.g * 255 | 0},${spill.b * 255 | 0})`;
+    const tmp = document.createElement('canvas'); tmp.width = c.width; tmp.height = c.height; const t = tmp.getContext('2d');
+    t.drawImage(this.doorSpill, 0, 0); t.globalCompositeOperation = 'source-in'; t.fillStyle = g.fillStyle; t.fillRect(0, 0, c.width, c.height);
+    g.drawImage(tmp, 0, 0); g.globalCompositeOperation = 'source-over';
+    this.lightTex.needsUpdate = true;
+  }
+  // painted lines, hatching, stains, tyre marks, joints and drains (alpha = coverage)
+  paintDecal(px) {
+    const W = px, H = Math.round((px * HD) / HW), c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'), r = rng(21), k = W / (2 * HW);
+    g.setTransform(k, 0, 0, H / (2 * HD), W / 2, H / 2);
+    const lw = (m) => { g.lineWidth = m; };
+    // large-scale tonal variation, so the tiled concrete doesn't repeat visibly
+    for (let i = 0; i < 260; i++) {
+      const x = (r() - 0.5) * 2 * HW, z = (r() - 0.5) * 2 * HD, rad = 2 + r() * 7, dark = r() < 0.6;
+      const gr = g.createRadialGradient(x, z, 0, x, z, rad); const v = dark ? '70,68,64' : '205,205,200';
+      gr.addColorStop(0, `rgba(${v},${0.05 + r() * 0.07})`); gr.addColorStop(1, `rgba(${v},0)`); g.fillStyle = gr; g.fillRect(x - rad, z - rad, 2 * rad, 2 * rad);
+    }
+    // saw-cut expansion joints every 6 m
+    g.strokeStyle = 'rgba(28,27,26,0.75)'; lw(0.035);
+    for (let x = -HW + 6; x < HW; x += 6) { g.beginPath(); g.moveTo(x, -HD); g.lineTo(x, HD); g.stroke(); }
+    for (let z = -HD + 6; z < HD; z += 6) { g.beginPath(); g.moveTo(-HW, z); g.lineTo(HW, z); g.stroke(); }
+    // tyre marks curving in from the door
+    g.strokeStyle = 'rgba(25,24,24,0.10)'; lw(0.22);
+    for (let i = 0; i < 9; i++) {
+      const sx = -14 + r() * 34, ex = -6 + r() * 12, ez = -8 + r() * 14, tw = 1.6 + r() * 2.2;
+      for (const o of [-tw / 2, tw / 2]) { g.beginPath(); g.moveTo(sx + o, -HD); g.bezierCurveTo(sx + o, -HD + 14, ex + o + (r() - 0.5) * 8, ez - 12, ex + o, ez); g.stroke(); }
+    }
+    // oil stains (several overlapping blots, darker in the middle)
+    const stain = (x, z, s, a = 0.45) => { for (let i = 0; i < 7; i++) { const ox = x + (r() - 0.5) * s, oz = z + (r() - 0.5) * s, rr = s * (0.25 + r() * 0.5); const gr = g.createRadialGradient(ox, oz, 0, ox, oz, rr); gr.addColorStop(0, `rgba(22,18,14,${a})`); gr.addColorStop(0.7, `rgba(30,26,20,${a * 0.5})`); gr.addColorStop(1, 'rgba(30,26,20,0)'); g.fillStyle = gr; g.fillRect(ox - rr, oz - rr, 2 * rr, 2 * rr); } };
+    stain(-34, 1.5, 1.6, 0.6); stain(35, -31, 2.2, 0.5); stain(44, -8, 1.4, 0.5); stain(-3, 2.5, 1.2, 0.18); stain(6, -6, 0.9, 0.15); stain(-46, -11, 1.2, 0.4); stain(-14, -30, 1, 0.3); stain(33, 12, 1.4, 0.3);
+    for (let i = 0; i < 30; i++) stain((r() - 0.5) * 2 * HW * 0.9, (r() - 0.5) * 2 * HD * 0.9, 0.3 + r() * 0.6, 0.12 + r() * 0.15);
+    // hatched zones: yellow / black, or red / white for fire points
+    const hatch = (x0, z0, x1, z1, a = '#f2b01e', b = '#1b1b1b', w = 0.3) => {
+      g.save(); g.beginPath(); g.rect(x0, z0, x1 - x0, z1 - z0); g.clip(); g.fillStyle = b; g.globalAlpha = 0.92; g.fillRect(x0, z0, x1 - x0, z1 - z0);
+      g.fillStyle = a; for (let t = x0 - (z1 - z0); t < x1; t += w * 2) { g.beginPath(); g.moveTo(t, z0); g.lineTo(t + w, z0); g.lineTo(t + w + (z1 - z0), z1); g.lineTo(t + (z1 - z0), z1); g.fill(); }
+      g.restore(); g.globalAlpha = 1;
+    };
+    hatch(-HW, -HD, HW, -HD + 1.2); // under the door tracks
+    hatch(9.4, 24.8, 17.5, 26.3); hatch(-HW + 0.2, -25, -HW + 1.4, -22); // stair foot, electrical panel
+    for (const z of FIRE_L) hatch(-HW, z - 0.6, -HW + 1, z + 0.6, '#e8e8e8', '#c8102e', 0.15); for (const z of FIRE_R) hatch(HW - 1, z - 0.6, HW, z + 0.6, '#e8e8e8', '#c8102e', 0.15);
+    // yellow lines: walkways along the walls, the build bay, a lead-in line from the door
+    g.strokeStyle = 'rgba(242,176,30,0.95)'; lw(0.12);
+    const line = (pts, w = 0.12) => { lw(w); g.beginPath(); g.moveTo(...pts[0]); for (const p of pts.slice(1)) g.lineTo(...p); g.stroke(); };
+    line([[-42.6, -38.5], [-42.6, 24]]); line([[39.5, -38.5], [39.5, 24.5]]); line([[-42.6, 24], [8.5, 24]]);
+    line([[-24, -22], [24, -22], [24, 22], [-24, 22], [-24, -22]], 0.15);
+    g.setLineDash([1.2, 0.8]); line([[-23.4, -21.4], [23.4, -21.4], [23.4, 21.4], [-23.4, 21.4], [-23.4, -21.4]], 0.06); g.setLineDash([]);
+    line([[0, -38.6], [0, -22]], 0.15);
+    g.fillStyle = 'rgba(242,176,30,0.95)'; g.beginPath(); g.moveTo(0, -24); g.lineTo(-0.7, -26); g.lineTo(0.7, -26); g.fill();
+    for (const [x, z] of [[-24, -22], [24, -22], [24, 22], [-24, 22]]) { g.fillRect(x - 0.6, z - 0.6, 1.2, 1.2); }
+    // stencilled text
+    const words = (t, x, z, size, rot = 0, color = 'rgba(242,176,30,0.92)') => { g.save(); g.translate(x, z); g.rotate(rot); g.scale(1, 1); g.fillStyle = color; g.font = `900 ${size}px system-ui, Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 0, 0); g.restore(); };
+    words('BUILD BAY 1', 0, 23.4, 1.6, Math.PI); words('KEEP CLEAR', -32, -37.6, 0.9, Math.PI); words('KEEP CLEAR', 34, -37.6, 0.9, Math.PI); words('MAX SPAN 46 m', 0, -20.2, 0.8, Math.PI);
+    words('NO SMOKING', -30, 27, 0.7, Math.PI);
+    // trench drain along the door, round floor drains
+    g.fillStyle = 'rgba(20,20,22,0.95)'; g.fillRect(-HW + 1, -HD + 1.6, 2 * HW - 2, 0.3);
+    g.fillStyle = 'rgba(150,150,150,0.9)'; for (let x = -HW + 1; x < HW - 1; x += 0.08) g.fillRect(x, -HD + 1.62, 0.03, 0.26);
+    for (const [x, z] of [[-30, -10], [30, -10], [-30, 14], [12, 14], [-12, -14]]) {
+      g.fillStyle = 'rgba(70,70,72,0.95)'; g.beginPath(); g.arc(x, z, 0.28, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(15,15,15,0.95)'; for (let i = -2; i <= 2; i++) g.fillRect(x - 0.2, z + i * 0.08 - 0.02, 0.4, 0.035);
+    }
+    const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
+    this.floorU.tDecal.value?.dispose(); this.floorU.tDecal.value = t;
+  }
+
+  // ---------- lights ----------
+  buildLights() {
+    const s = this.scene;
+    this.hemi = new THREE.HemisphereLight(0xdfe8f2, 0x6b655d, 0.5); s.add(this.hemi);
+    const sun = new THREE.DirectionalLight(0xfff1dc, 3);
+    s.add(sun); s.add(sun.target); this.sun = sun;
+    // the key over the build bay (a cluster of high-bay lamps): soft, wide, shadows straight down for contact
+    const key = new THREE.SpotLight(0xfff4e6, 650, 0, 0.95, 1, 2); key.position.set(3, EAVE - 1.5, 5); key.target.position.set(0, 0, 0);
+    s.add(key); s.add(key.target); this.key = key;
+  }
+  // volumetric-looking shafts: the door opening and the skylights extruded along the sun direction
+  buildShafts() {
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { tint: { value: new THREE.Color() } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      });
+    this.shaftMat = mat; this.shafts = new THREE.Mesh(new THREE.BufferGeometry(), mat); this.shafts.frustumCulled = false; this.shafts.renderOrder = 5; this.root.add(this.shafts);
+    // dust motes (Ultra): positions inside the shafts, drifting in the vertex shader
+    this.dustMat = new THREE.ShaderMaterial({
+      uniforms: { time: { value: 0 }, tint: { value: new THREE.Color() }, scale: { value: 600 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+      });
+    this.dust = new THREE.Points(new THREE.BufferGeometry(), this.dustMat); this.dust.frustumCulled = false; this.dust.renderOrder = 6; this.root.add(this.dust);
+  }
+  // ---------- time of day ----------
+  // (all of it worked out in kern/hangar.h hgHour: here it's put on the lamps, the paints and the floor's pictures)
+  setHour(h) {
+    h = ((+h % 24) + 24) % 24; if (Math.abs(h - this.hour) < 0.01) return false; this.hour = h;
+    const E = noWorld().E; E.areset(); const p = E.hgHour(h) >>> 0, b = E.memory.buffer, D = new Float64Array(b, p, 48), I = new Uint32Array(b, p + 384, 4); let k = 0; const one = () => D[k++], v = (o) => { o.fromArray(D, k); k += 3; return o; }, C = () => v(new THREE.Color()), S = this.skyU, sun = this.sun; // (Daylight's, in order)
+    v((this.sunDir = new THREE.Vector3())); S.sunDir.value.copy(this.sunDir); sun.position.copy(this.sunDir).multiplyScalar(160); sun.target.position.set(0, 0, 0); v(sun.color); sun.intensity = one(); sun.visible = one() !== 0;
+    v(S.zenith.value); v(S.horizon.value); v(S.sunCol.value); S.night.value = one(); v(this.hillsMat.color); this.scene.fog = new THREE.Fog(C(), 300, 1700); v(this.M.sky.color);
+    v(this.hemi.color); v(this.hemi.groundColor); this.hemi.intensity = one(); this.key.intensity = one(); this.M.lit.color.setScalar(one()); const lamps = one(), spill = C(); v(this.shaftMat.uniforms.tint.value); v(this.dustMat.uniforms.tint.value);
+    const nb = one(), nm = one(), list = (i, n) => new Float32Array(b, I[i], n).slice(), into = (o, own, at, n) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(list(at, n * 3), 3)); g.setAttribute(own, new THREE.BufferAttribute(list(at + 1, n), 1)); o.geometry.dispose(); o.geometry = g; };
+    into(this.shafts, 'fade', 0, nb); into(this.dust, 'seed', 2, nm); this.composeLight(lamps, spill); this.floorMat.lightMapIntensity = 0.8; this.shafts.visible = this.dust.visible = false; this.applyTier();
+    return true;
+  }
+
+  // ---------- quality ----------
+  setTier(tier) {
+    if (this.tier === tier) return; this.tier = tier;
+    const hi = tier === 'high' || tier === 'ultra';
+    this.paintDecal(hi ? 3072 : tier === 'medium' ? 2048 : 1536);
+    this.loadTextures(hi ? 'hi' : 'lo'); this.loadProps(hi ? 512 : 256);
+    this.applyTier();
+  }
+  applyTier() {
+    const hi = this.tier === 'high' || this.tier === 'ultra', sunUp = this.sun.visible && this.sunDir?.y > 0.05;
+    // Low (#530): the floor without its normal map (a fine bump at 0.6, ~50 instructions and a read a pixel)
+    const low = this.tier === 'low', fm = this.floorMat;
+    if (low && fm.normalMap) { this.floorN = fm.normalMap; fm.normalMap = null; fm.needsUpdate = true; }
+    else if (!low && this.floorN) { fm.normalMap = this.floorN; this.floorN = null; fm.needsUpdate = true; }
+    this.shafts.visible = hi && sunUp; this.dust.visible = this.tier === 'ultra' && sunUp;
+  }
+  get animating() { return this.dust.visible; }
+  update(dt) { this.dustMat.uniforms.time.value += dt; }
+
+  loadTextures(set) {
+    if (this.texSet === set || (this.texSet === 'hi' && set === 'lo')) return; // never downgrade (already in memory)
+    this.texSet = set;
+    const L = new THREE.TextureLoader(), aniso = 16;
+    const px = (name) => ({ floor: [2048, 1024], plate: [512, 256], plywood: [512, 256], rubber: [512, 256] }[name] || [1024, 512])[set === 'hi' ? 0 : 1];
+    const load = (name, mats, rep = 1) => {
+      const sz = px(name), out = {};
+      let left = 3; this.loading++;
+      for (const [suf, key] of [['c', 'map'], ['n', 'normalMap'], ['r', 'roughnessMap']]) {
+        loadBitmapTexture(L, `${BASE}${name}_${sz}_${suf}.webp`, (t) => {
+          t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = name === 'floor' || name === 'apron' ? aniso : Math.min(aniso, 4); t.repeat.setScalar(rep);
+          if (suf === 'c') t.colorSpace = THREE.SRGBColorSpace;
+          out[key] = t;
+          // keep a decoded ImageBitmap (not the <img>, whose pixels the browser may drop and decode again): the
+          // hangar re-uploads its textures every time a flight ends
+          decoded(t).then(() => { if (--left === 0) {
+            if (name === 'floor') { this.floorN?.dispose(); this.floorN = null; } // (applyTier puts the new one away again at Low)
+            for (const m of mats) { for (const k in out) { m[k]?.dispose?.(); m[k] = out[k]; } if (m.normalMap) m.normalScale.setScalar(name === 'floor' ? 0.6 : 1); if (name !== 'floor') m.roughness = 1; m.needsUpdate = true; } // the maps carry the roughness
+            if (name === 'floor') this.applyTier();
+            this.loading--; this.onChange('tex');
+          } });
+        }, () => { if (--left === 0) this.loading--; });
+      }
+    };
+    load('floor', [this.floorMat]); load('cladding', [this.M.clad]); load('door', [this.M.door]); load('plate', [this.M.plate]);
+    load('plywood', [this.M.wood]); load('block', [this.M.block]); load('apron', [this.M.apron]); load('rubber', [this.M.rubber]);
+  }
+
+  // ---------- CC0 props (instanced) ----------
+  loadProps(size) {
+    if (this.propSet && this.propSet >= size) return;
+    this.propSet = size; this.loading++;
+    const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+    loader.load(`${BASE}props_${size}.glb`, (gltf) => {
+      this.loading--;
+      if (this.props) { this.root.remove(this.props); this.props.traverse((o) => { o.geometry?.dispose(); o.dispose?.(); }); }
+      this.props = this.instanceProps(gltf.scene); this.root.add(this.props);
+      this.onChange('props');
+    }, undefined, (e) => { this.loading--; console.warn('hangar props failed to load', e); });
+  }
+  instanceProps(src) {
+    const out = new THREE.Group(); out.name = 'env_props';
+    src.updateMatrixWorld(true);
+    const byId = {}; for (const c of src.children) byId[c.name] = c;
+    const P = PROP_LAYOUT();
+    const groups = {}; for (const p of P) (groups[p[0]] ||= []).push(p);
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), T = new THREE.Vector3(), box = new THREE.Box3();
+    let foot = false;
+    for (const id in groups) {
+      const node = byId[id]; if (!node) continue;
+      const meshes = []; node.traverse((o) => { if (o.isMesh) meshes.push(o); });
+      box.makeEmpty(); for (const m of meshes) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld)); }
+      const sz = box.getSize(new THREE.Vector3());
+      // Low (#530): each prop's mesh simplified until its surface would move by up to PROP_ERR metres (meshSimplify.js;
+      // UV seams kept): the props were ~140k of the hangar's ~300k triangles for about 1% of its pixels; ~87k now. Every
+      // prop is still there.
+      const ws = Math.max(...groups[id].map((p) => p[5] ?? 1));
+      for (const m of meshes) {
+        const geo = this.tier === 'low' ? simplifyGeometry(m.geometry, PROP_ERR / (ws * m.matrixWorld.getMaxScaleOnAxis())) : m.geometry;
+        const im = new THREE.InstancedMesh(geo, m.material, groups[id].length);
+        groups[id].forEach(([, x, y, z, ry, s = 1, rx = 0, rz = 0], i) => {
+          M.compose(T.set(x, y, z), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), S.setScalar(s)).multiply(m.matrixWorld); im.setMatrixAt(i, M);
+        });
+        im.castShadow = im.receiveShadow = true; im.computeBoundingSphere();
+        // (glass as plain see-through: a transmissive material makes three draw the whole opaque scene a second time into a
+        // full-size 4x multisampled half-float target, mipmapped, every frame it's in view: a 10-triangle generator window
+        // or the wall clock's doubled the hangar's draws and triangles, #530)
+        if (m.material.transmission > 0) Object.assign(m.material, { transmission: 0, transparent: true, opacity: Math.min(m.material.opacity, 0.35), depthWrite: false });
+        m.material.envMapIntensity = 1; m.material.side = THREE.FrontSide; out.add(im); // (Poly Haven flags them double-sided: twice the raster work for nothing)
+      }
+      for (const [, x, y, z, ry, s = 1] of groups[id]) if (y < 0.05) { this.footprints.push([x, z, sz.x * s, sz.z * s, ry, 0.9]); foot = true; }
+    }
+    if (foot) { this.repaintAO(); }
+    return out;
+  }
+  // a soft darkening on the floor under the plane: [x, z, w, d, turn, how dark], or null (kern/hangar.h footing)
+  setPlaneFootprint(f) { this.planeFoot = f; this.repaintAO(); }
+  repaintAO() { // footprints changed: redraw the AO canvas (keeps the light map)
+    const img = this.floorMat.aoMap.image, ag = img.getContext('2d'), S = img.width, H = img.height;
+    ag.setTransform(1, 0, 0, 1, 0, 0); ag.fillStyle = '#fff'; ag.fillRect(0, 0, S, H); ag.setTransform(S / (2 * HW), 0, 0, H / (2 * HD), S / 2, H / 2);
+    const edge = (x0, z0, x1, z1, gx0, gz0, gx1, gz1) => { const gr = ag.createLinearGradient(gx0, gz0, gx1, gz1); gr.addColorStop(0, 'rgba(0,0,0,0.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); ag.fillStyle = gr; ag.fillRect(x0, z0, x1 - x0, z1 - z0); };
+    edge(-HW, -HD, -HW + 2.5, HD, -HW, 0, -HW + 2.5, 0); edge(HW - 2.5, -HD, HW, HD, HW, 0, HW - 2.5, 0); edge(-HW, HD - 2.5, HW, HD, 0, HD, 0, HD - 2.5);
+    for (const [x, z, w, d, rot, k] of this.planeFoot ? [...this.footprints, this.planeFoot] : this.footprints) {
+      ag.save(); ag.translate(x, z); ag.rotate(-rot);
+      for (let i = 0; i < 6; i++) { const e = 0.08 + i * 0.16; ag.fillStyle = `rgba(0,0,0,${0.1 * k})`; ag.beginPath(); ag.roundRect(-w / 2 - e + 0.1, -d / 2 - e + 0.1, Math.max(0.05, w + 2 * e - 0.2), Math.max(0.05, d + 2 * e - 0.2), e); ag.fill(); }
+      ag.restore();
+    }
+    this.aoTex.needsUpdate = true;
+  }
+}
+
+// [model id, x, y, z, rotY, scale?, rotX?, rotZ?]: the Poly Haven props around the hangar
+function PROP_LAYOUT() {
+  const P = [], D = Math.PI / 180, add = (...a) => P.push(a), bench = 0.925;
+  // workbench tops (left wall, bench centres x = -47.45)
+  add('bench_vice_01', -47.15, bench, -18.9, 90 * D); add('bench_vice_01', -47.15, bench, -8.4, 90 * D);
+  add('metal_toolbox', -47.55, bench, -17.3, 80 * D); add('metal_toolbox', -47.5, bench, -4.9, 95 * D);
+  add('spray_paint_bottles', -47.6, bench, -14.0, 90 * D); add('spray_paint_bottles', -47.6, bench, -13.85, 70 * D);
+  add('drill_press_01', -47.5, bench, -11.6, 90 * D);
+  add('tire_pump', -46.6, 0, -16.2, 30 * D); add('metal_jerrycan', -47.3, 0, -15.5, 90 * D);
+  add('tool_cart', -44.8, 0, -12.6, 105 * D); add('tool_cart', 27.2, 0, -8, -70 * D);
+  add('metal_tool_chest', -47.4, 0, -2.0, 90 * D); add('metal_tool_chest', -47.4, 0.645, -2.0, 90 * D); add('metal_toolbox', -47.35, 1.29, -2.1, 100 * D);
+  add('metal_tool_chest', -30.5, 0, 0.0, -60 * D);
+  add('ladder_sectioned_01', -47.75, 0, 14.0, 90 * D, 1.4, -12 * D); add('ladder_sectioned_01', 47.75, 0, -19.5, -90 * D, 1.4, -12 * D);
+  // stores corner: shelving, crates, boxes, bags
+  for (let i = 0; i < 8; i++) add('steel_frame_shelves_02', -26.5 + i * 0.62, 0, 39.4, 180 * D);
+  add('wooden_crate_02', -30, 0.145, 36.5, 90 * D); add('wooden_crate_02', -28.6, 0.145, 36.5, 90 * D); add('wooden_crate_01', -29.3, 0.6, 36.4, 0, 1.2);
+  add('wooden_crate_01', -44.5, 0.145, 36.0, 5 * D, 1.3); add('wooden_crate_01', -44.4, 0.6, 36.1, -8 * D, 1.3); add('cardboard_box_01', -44.2, 1.05, 36.2, 20 * D, 1.4);
+  add('cardboard_box_01', -38.3, 0.145, 24.8, 10 * D, 1.5); add('cardboard_box_01', -37.6, 0.145, 25.2, 60 * D, 1.5); add('cardboard_box_01', -38.0, 0.66, 25.0, 40 * D, 1.5);
+  add('cement_bag', -44.2, 0.145, -33.3, 0); add('cement_bag', -44.0, 0.33, -33.2, 10 * D); add('cement_bag', -42.7, 0.145, -34.2, 90 * D);
+  add('wooden_crate_02', -31.5, 0, 33.0, 0.1); add('wooden_crate_01', -31.4, 0.46, 33.0, 0.3); add('metal_toolbox', -31.3, 0.88, 33.1, 0.5);
+  add('industrial_storage_cart', 12.8, 0, 30.5, 180 * D); add('hand_truck', -40.2, 0, -31.5, 140 * D);
+  // compressor / welding corner (right wall)
+  add('old_military_compressor', 45.8, 0, -8.5, 0); add('portable_welding_cart', 44.6, 0, -2.6, -110 * D); add('portable_generator', 45.2, 0, -14.6, -90 * D);
+  add('propane_tank', 47.4, 0, -16.6, 0); add('propane_tank', 47.4, 0, -17.1, 0.4); add('propane_tank', 46.95, 0, -16.85, 1);
+  // drums on a spill pallet + cans (right front)
+  for (const [x, z, k] of [[46.6, -25.6, 1], [46.0, -25.6, 2], [46.6, -25.0, 2], [46.0, -25.0, 1], [46.6, -24.4, 1], [45.4, -25.4, 1]]) add(k === 1 ? 'Barrel_01' : 'Barrel_02', x, 0.15, z, x * 7);
+  add('plastic_jerrycan', 45.0, 0, -23.6, 0.3); add('plastic_jerrycan', 45.25, 0, -23.3, -0.2); add('metal_jerrycan', 44.8, 0, -24.3, 1.4);
+  add('Barrel_02', -33, 0, -26, 0); add('Barrel_01', -33.6, 0, -25.6, 1); add('Barrel_01', -45.8, 0, 30, 2); // a couple used as bins
+  // fire extinguishers at every fire point
+  for (const z of FIRE_L) add('korean_fire_extinguisher_01', -47.55, 0, z, 90 * D); for (const z of FIRE_R) add('korean_fire_extinguisher_01', 47.55, 0, z, -90 * D);
+  // tyres in a rack, a wet-floor sign by the oil, the clock, a mezzanine desk, power boxes
+  for (let i = 0; i < 4; i++) add('old_tyre', 44 + i * 0.2, 0, 23 - i * 0.05, 90 * D);
+  add('WetFloorSign_01', 32.8, 0, -28.6, 30 * D);
+  add('wall_clock', 32, 9.85, HD - 0.1, 180 * D, 2.2);
+  add('metal_office_desk', 40, 4.13, 29.6, 180 * D); add('metal_office_desk', 26, 4.13, 29.6, 180 * D);
+  add('power_box_01', -HW + 0.05, 1.6, -26.8, 90 * D, 1.3); add('power_box_01', HW - 0.05, 1.6, 5.5, -90 * D, 1.3);
+  return P;
+}

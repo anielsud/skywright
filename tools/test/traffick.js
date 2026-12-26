@@ -7,7 +7,9 @@ import { Stage } from '../../src/place.js';
 import { birdsDrawn } from './ref/airlayers/drawn.js';
 import { Vehicles } from '../../src/vehicles.js';
 import { Vehicles as Ref } from './ref/vehicles.js';
-export const nodeSuite = { files: ['kern/traffic.h', 'kern/fmath.h', 'kern/game.cpp', 'src/trafficK.js', 'src/worldK.js', 'src/vehicles.js', 'src/traffic.js', 'src/roadLanes.js', 'src/laneGraph.js', 'tools/test/ref/vehicles.js', 'tools/test/traffick.js'], headless: true };
+import { trafficModels, trafficModelsNow } from '../../src/trafficModels.js';
+import { trafficModels as was } from './ref/trafficModels.js';
+export const nodeSuite = { files: ['kern/traffic.h', 'kern/motors.h', 'src/trafficModels.js', 'tools/test/ref/trafficModels.js', 'kern/fmath.h', 'kern/game.cpp', 'src/trafficK.js', 'src/worldK.js', 'src/vehicles.js', 'src/traffic.js', 'src/roadLanes.js', 'src/laneGraph.js', 'tools/test/ref/vehicles.js', 'tools/test/traffick.js'], headless: true };
 export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 8 }, { id: 'islands', world: 'islands', cost: 3 }, { id: 'birds', world: 'islands', cost: 2 }, { id: 'let go', world: 'islands', cost: 2 }];
 
 const lane = (L) => (!L ? 'none' : L.loop ? 'loop' : L.transient ? `turn ${L.node} to ${typeof L.then === 'number' ? L.K.lane(L.then).i : L.then?.i}` : `${L.i}`);
@@ -26,6 +28,7 @@ export async function runCase(c, { presets }) {
     return [{ name: 'birds: they fly, over the ground, by their flock', ok: !bad && !low && !far && moved > 5, why: `${bad} nowhere, ${low} under the ground, ${far} strayed; one went ${moved.toFixed(0)} m` },
       { name: 'birds: one flown into is gone', ok: hit.length > 0 && left === n0 - hit.length, why: `${hit.length} hit, ${n0} -> ${left}` }, { name: 'birds: those near are drawn', ok: drawn > 0, why: `${drawn} drawn` }];
   }
+  await Promise.all([was(), trafficModels()]); /* (each has its own: one's in and the other's not, and the cars are of other lengths) */ if (!trafficModelsNow()) return [{ name: `${c.id}: the cars' models are read`, ok: false }];
   const a = new Ref(new Stage(), W), b = new Vehicles(new Stage(), W); a.disposed = b.disposed = true; await Promise.all([a.lanesReady, b.lanesReady]);
   const cam = new THREE.Vector3(), home = W.crowd?.ts || [0, 0], bad = []; let worst = 0, tJ = 0, tC = 0, turns = 0, stood = 0, seen = 0; const N = 60 * 60, last = a.cars.map((q) => q.path);
   for (let f = 0; f < N && !bad.length; f++) {

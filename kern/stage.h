@@ -24,15 +24,25 @@
 #include "skypics.h"
 #include "facade.h"
 namespace game {
-namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, signs_text, grime, panels, dirt, classic, graffiti, alpine, tropical, water_alpine, water_tropical, water_graffiti, walls_low, walls_medium, walls_high, walls_ultra, ripples, COUNT }; }
+namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, signs_text, dirt, classic, graffiti, alpine, tropical, water_alpine, water_tropical, water_graffiti, walls_low, walls_medium, walls_high, walls_ultra, ripples, cars, cars_half, cars_data, cars_data_half, blob, grime, panels, soot, skin, tyre, stain, bubble, bubble_rough, bubble_glow, circuit_reg, circuit_livery, tunnel_sign, hangar_signs, hangar_hills,
+  hangar_floor_1024, hangar_floor_2048, hangar_cladding_512, hangar_cladding_1024, hangar_door_512, hangar_door_1024, hangar_plate_256, hangar_plate_512, hangar_plywood_256, hangar_plywood_512, hangar_block_512, hangar_block_1024, hangar_apron_512, hangar_apron_1024, hangar_rubber_256, hangar_rubber_512, COUNT }; }
 // a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; layers: an array of so many, one under the other in the file, then one more whose red is how solid each texel of them is (none there: no picture at all); how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
 struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; u8 layers; };
 static const Pic PICT[pic::COUNT] = {
   {"moon/moon_256.jpg", SRGBA8, 0, 1, 0, MIPS | aniso(2)}, {"earth/earth_day.jpg", SRGBA8, 1, 1, 3, MIPS | 1 << 4}, {"earth/earth_lights.jpg", RGBA8, 1, 1, 3, MIPS | 1 << 4}, {0, RGBA8, 0, 0, 0, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS}, // (no file: painted, skypics.h)
   {"pictures/puff.webp", SRGBA8, 0, 0, 0, MIPS}, {"pictures/glow.webp", RGBA8, 0, 0, 0, MIPS}, {"pictures/jet-ladder.webp", R8, 1, 0, 0, MIPS}, {"pictures/jet-tape.webp", R8, 1, 0, 0, MIPS},
-  {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}, {"pictures/signs.webp", SRGBA8, 1, 0, 3, MIPS}, {"pictures/signs-text.webp", RGBA8, 0, 0, 1, MIPS}, {"pictures/grime.webp", RGBA8, 0, 0, 0, MIPS | REPEAT}, {"pictures/panels.webp", RGBA8, 0, 0, 1, MIPS | REPEAT},
+  {"tex/lots_d.webp", SRGBA8, 0, 0, 0, MIPS | REPEAT, 4}, {"pictures/signs.webp", SRGBA8, 1, 0, 3, MIPS},
+  {"pictures/signs-text.webp", RGBA8, 0, 0, 1, MIPS},
   {"pictures/stunt-dirt.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-classic.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-graffiti.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-alpine.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-tropical.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-water-alpine.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-water-tropical.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, {"pictures/stunt-water-graffiti.webp", SRGBA8, 1, 0, 3, MIPS | REPEAT}, // (a park's ground; its signs, a style each)
-  {"walls/low", SRGBA8, 1}, {"walls/medium", SRGBA8, 1}, {"walls/high", SRGBA8, 1}, {"walls/ultra", SRGBA8, 1}, {0, RGBA8, 0, 0, 1, MIPS | REPEAT}}; // (walls: a set each, facade.h; the river's ripples: painted)
+  {"walls/low", SRGBA8, 1}, {"walls/medium", SRGBA8, 1}, {"walls/high", SRGBA8, 1}, {"walls/ultra", SRGBA8, 1}, {0, RGBA8, 0, 0, 1, MIPS | REPEAT}, // (walls: a set each, facade.h; the river's ripples: painted)
+  {"assets/traffic/atlas.webp", SRGBA8, 0, 0, 2, MIPS}, {"assets/traffic/atlas_half.webp", SRGBA8, 0, 0, 2, MIPS}, {"assets/traffic/data.webp", RGBA8, 0, 0, 2, MIPS}, {"assets/traffic/data_half.webp", RGBA8, 0, 0, 2, MIPS}, {0, RGBA8, 0, 0, 0, MIPS}, // (the street's vehicles, half as big below High: tools/traffic/halves.py; the shadow under each: painted)
+  {"pictures/grime.webp", RGBA8, 0, 0, 0, MIPS | REPEAT}, {"pictures/panels.webp", RGBA8, 0, 0, 1, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS},
+  {"pictures/skin.webp", RGBA8}, {"pictures/tyre.webp", RGBA8}, {"pictures/soot.webp", RGBA8}, {"pictures/bubble-colour.webp", SRGBA8}, {"pictures/bubble-rough.webp", RGBA8}, {"pictures/bubble-glow.webp", SRGBA8}, {"pictures/traffic-reg.webp", SRGBA8}, {"pictures/traffic-livery.webp", SRGBA8},
+  {"pictures/tunnel-sign.webp", SRGBA8, 1, 0, 2, MIPS}, {"pictures/hangar-signs.webp", SRGBA8, 1, 0, 3, MIPS}, {"pictures/hangar-hills.webp", SRGBA8, 1, 0, 0, MIPS | 1 << 4}, // (rooms.h)
+  {"assets/hangar/floor_1024_c.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/floor_2048_c.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/cladding_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/cladding_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
+  {"assets/hangar/door_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/door_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plate_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plate_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
+  {"assets/hangar/plywood_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plywood_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/block_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/block_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
+  {"assets/hangar/apron_512_w.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/apron_1024_w.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/rubber_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/rubber_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}}; // (a painted body's: how rough, its seams and rivets; a scorch mark: painted; then what the plane in the circuit wears: rigs.h, which says how each is read)
 // (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)
 enum { R_MAT = 0x0120, R_MAT_PARAM, R_MAT_DROP = 0x0123, R_MAT_WARM, R_SHADOWS = 0x0250, R_POST };
 enum { SHADOW_TWIN = mat::COUNT, GLOW_TWIN = mat::COUNT * 2, PICTURES = mat::COUNT * 3, FILES = PICTURES + pic::COUNT }; // (a file's number: a material's, + which twin; a picture's after them)
@@ -92,13 +102,14 @@ struct Stage : Kit {
   void bare(int f) { for (u32& t : wall[wallsOf(f)].pic) { if (t) drop(TEX, t); t = 0; } }
   void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES && wallsOf(f) < 0) { q.state = LOST; q.id = PICT[f - PICTURES].layers ? 0 : clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
   u32 clear(int format) { if (format != R8) format = RGBA8; const u32 t = texture(1, 1, format); texels(t, 1, 1, azero<u8>(4), format == R8 ? 1 : 4); return t; }
-  void paint(int f) { Kept& q = k[f]; const int s = f - PICTURES == pic::ripples ? 128 : 256; u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else if (f - PICTURES == pic::ripples) skypics::ripples(o); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
+  void paint(int f) { Kept& q = k[f]; const int s = f - PICTURES == pic::ripples || f - PICTURES == pic::soot ? 128 : 256; if (f - PICTURES == pic::blob) { const int w = 64, h = 128; u8* o = anew<u8>(w * h * 4); skypics::blob(o, w, h); q.id = texture(w, h, RGBA8, levelsOf(w, h)); texels(q.id, w, h, o, (u32)(w * h * 4)); mips(q.id); q.state = HERE; return; } u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else if (f - PICTURES == pic::ripples) skypics::ripples(o); else if (f - PICTURES == pic::soot) skypics::soot(o, s); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
   // a picture as a layer binds it
   u32 pic(int p) const { return k[PICTURES + p].id; }
   bool has(int p) const { return k[PICTURES + p].state == HERE; }
-  u32 read(int p) const { const Pic& P = PICT[p]; int s = in.slant < P.slant ? (int)in.slant : P.slant; if ((int)in.tier == quality::LOW && s > 1) s = 1; return P.read | aniso(s); } // (Low: src/aniso.js LOW_ANISO)
+  u32 read(int p) const { const Pic& P = PICT[p]; int s = in.slant < P.slant ? (int)in.slant : P.slant; if (spared() && s > 1) s = 1; return P.read | aniso(s); }
 
-  int sharp() const { return (int)in.tier == quality::LOW && in.slant > 1 ? 1 : (int)in.slant; } // (the most a picture is sharpened at a slant here, a power of 2)
+  bool spared() const { return (int)in.tier == quality::LOW && (int)in.what != HANGAR; } // (Low, but for the hangar: src/aniso.js LOW_ANISO)
+  int sharp() const { return spared() && in.slant > 1 ? 1 : (int)in.slant; } // (the most a picture is sharpened at a slant here, a power of 2)
 
   // ---- what a layer takes (setup.h), held for as long as it is there. -> 1 all of it is here, 0 not yet, -1 it can't be made
   Hold* hold(int layer, const int* f, int n, int more = -1) { Hold* h = (Hold*)halloc(sizeof(Hold)); h->layer = layer; h->n = n; h->more = more; for (int i = 0; i < n; i++) ask(h->f[i] = f[i]); return h; }

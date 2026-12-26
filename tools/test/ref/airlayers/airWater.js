@@ -15,7 +15,8 @@ import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 import { stdLayout, stdParams, whiteOf, indexOf, boxOf, Inst, Held } from './threeKit.js';
 import { setup as vehSetup, makeInstance, layout as vehLayout, meshOf as vehMesh, frameParams, leanOther, leanShown } from './vehicle.js';
 import { setLod, lodOk, rigDrawn, boatsDrawn, birdsDrawn } from './was.js';
-import { HELI as SHUTTLE, PLANE, NEAR, FAR } from '../../../../src/moversK.js';
+import { HELI as SHUTTLE, PLANE } from '../../../../src/moversK.js';
+const NEAR = 1, FAR = 2; // (kern/movers.h)
 import { bldInstance, bldMesh, bldParams, bldFrame } from './threeKit.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */

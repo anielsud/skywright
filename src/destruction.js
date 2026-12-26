@@ -98,7 +98,7 @@ export class Destruction {
     const L = [], E = this.here(), f = (a, n) => Array.from(new Float64Array(E.memory.buffer, a, n)); E.areset(); const q = E.aalloc(64) >>> 0; for (let k = 0; k < this.tops; k++) { E.wrPiece(this.p, k, q); const o = this.o.slice(), b = f(o[2], o[3] * 8), met = Array.from(new Int32Array(E.memory.buffer, o[4], o[5]));
       L.push({ id: o[0], B: this.known(o[1]), boxes: Array.from({ length: o[3] }, (_, i) => { const [x, y, z, cu, cv, hl, hh, hw] = b.slice(i * 8, i * 8 + 8); return { x, y, z, cu, cv, hl, hh, hw }; }), met: met.map((i) => this.known(i)), m: new Float32Array(E.memory.buffer, q, 16).slice() }); } return L;
   }
-  // a building's state; one cut down to y; its top knocked off at p along dir; a piece of debris
+  // tests: a building's state; one cut down to y; its top knocked off at p along dir; a piece of debris
   state(B) { const y = this.here().wrTop(this.p, B.id), o = this.o; return { y0: o[0], hp: o[1], cut: o[2], slot: o[3], down: !!o[4], falling: !!o[5], holes: o[6], y1: o[7], top: y }; }
   cut(B, y, jag = 0) { this.here().wrCut(this.p, B.id, y, jag); }
   behead(B, p, dir, over = true) { this.here().wrBehead(this.p, B.id, p.x, p.y, p.z, dir.x, dir.z, over ? 1 : 0); }
