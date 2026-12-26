@@ -1,10 +1,10 @@
 // The game in the app: a run (run.cpp) and what is drawn of it, with no page in the frame. The layers are set up by the same C++ as on the website (kern/stage.h, setup.h) and written in one
 // call a frame (kern/show.h); here is what a host does for that (src/gfx/layers.js, coreLoop.js, soilK.js there): the camera and the clear handed over, the ground's pictures sent, a World's
 // layers put up as it comes and taken down before it goes.
-//   on a flight     the World's sky, clouds, rain and snow, its ground out to the haze, its water, trees and grass, a small place's houses, the airport, the parks, the marina and the launch pad; the vehicle with all that is its (figure.cpp), its shadow, beams and head-up display, its smoke and flashes
+//   on a flight     the World's sky, clouds, rain and snow, its ground out to the haze, its water, trees and grass, a small place's houses, a city's streets, buildings, signs, bridges and statue, the railways and cables, the airport, the parks, the marina and the launch pad; the vehicle with all that is its (figure.cpp), its shadow, beams and head-up display, its smoke and flashes
 //   in the hangar   the building, what stands in it, its floor (hall.cpp) and the vehicle on the bench (yardHost.cpp)
 //   else            (nothing on the bench: the test page) a sky of its own to look at: a finger off the page looks round, the page's first number is the hour
-// Not drawn yet: a city's buildings and streets, roads, people, traffic, what is knocked down, parked planes, moored boats, the launch stand (tools/native/APP.md). None is made up.
+// Not drawn yet: roads but a city's new streets, people, traffic, what is knocked down, parked planes, moored boats, the launch stand (tools/native/APP.md). None is made up.
 #include "frame.h"
 #include "run.h"
 #include "yardHost.h"
