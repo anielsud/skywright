@@ -1,5 +1,5 @@
 // The effects on the whole picture above Low, asked of the renderer by C++ (kern/screen.h): ambient occlusion and the sun's shafts (Ultra), a crash's shock and the shimmer behind hot
-// engines (High and up). Set up there too (kern/setup.h), those the tier has (quality.js SCREEN). Here: the switches (QUALITY.screen, Layers.setScreen) and the machine allow, and look.js' numbers.
+// engines (High and up). Set up there too (kern/setup.h), those the tier has (quality.js SCREEN). Here: the switches (QUALITY.screen) and the machine allow, and look.js' numbers.
 // No drawable: the renderer draws the passes itself (gfx/core/post.inl). Low, Medium: not made (nothing fetched, nothing sent). The hangar: not used.
 import { BITS, ORDER } from '../layers.js';
 import { QUALITY, screenCfg } from '../quality.js';

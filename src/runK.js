@@ -174,7 +174,7 @@ export class RunK {
   advance(dt) { this.stepBy = dt; this.G.link.frame(); this.G.stepped?.(); }
 
   // ---- a step of the flight, nothing drawn. All of it that's worked out is kern/round.h's; what came of it, kern/run.h's; here, what of the World and the vehicle is still JavaScript
-  // (steer: something else flies it, and nothing breaks: the diagnostics' route, gfxCompare.js, and the tests': the two halves of it, with that in between)
+  // (steer: something else flies it, and nothing breaks: the measuring tools' route and the tests': the two halves of it, with that in between)
   step(dtReal) {
     const f = this.F, { E, p, n, G } = this, { ctl, rig, cam, post, sounds, settings, net, logbook, gsight } = G; if (!E.rnStep(p, dtReal)) return; const c = ctl.take(); this.drain(); sounds.now(); /* (the mixer's clock: what this step sounds counts from now) */ const { ac, world, effects, traffic } = f, level = this.perf.level; f.dtReal = dtReal;
     const o = { foot: f.onFoot, high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, led: !!f.steer, sound: sounds.on() }, deck = f.cfgStart === 'pad' ? world.pad.deckY : NaN;

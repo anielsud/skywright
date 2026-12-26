@@ -185,7 +185,7 @@ const upd = updates({ hangar: yard, LS, settings, audio, net, MSAA, returningPla
 const { autoCheckUpdate, maybeShowWhatsNew } = upd;
 const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, perf, pacer, paceMode, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
-  autoTier: () => TIERS[run.n?.autoTier] ?? firstTier, state: () => run.state, flight: () => run.F, compareApi: () => compareApi() });
+  autoTier: () => TIERS[run.n?.autoTier] ?? firstTier, state: () => run.state, flight: () => run.F });
 const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar: new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading')), expected, touch: touchOn, placeName: (l) => LOCATIONS[l]?.name, report: () => logbook.report(), upd, settingsModal, helpModal, canvas,
   onOver: () => gvis.draw(null) });
 const tellHow = () => fly.tell(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, PACE_MODES.indexOf(paceMode()));
@@ -355,12 +355,7 @@ async function boot() {
   if (gfxCore.contextRestored) gfxCore.onContextRestored();
   /* (the launch record, mode.js: a session that is up and has run 60 s, or ends well, ends the row of failed ones) */
   setTimeout(() => gfxCore.alive(), 60000); addEventListener('pagehide', () => gfxCore.alive());
-  // the renderer diagnostics (#642 G1, Settings > Developer): its module loaded only while a run is on (its record in
-  // localStorage), to run the next pass, put the settings back after a run that stopped, or show the results
-  window.__sky.compare = { begin: (o) => import('./gfxCompare.js').then((x) => x.begin(compareApi(), o)), result: () => import('./gfxCompare.js').then((x) => { try { const st = JSON.parse(localStorage.getItem('skywright.gfxCompare') || 'null'); return st && x.result(st); } catch { return null; } }) };
-  try { if (localStorage.getItem('skywright.gfxCompare')) import('./gfxCompare.js').then((x) => x.resume(compareApi())).catch((e) => console.error('renderer diagnostics', e)); } catch { /* (no storage) */ }
 }
-const compareApi = () => ({ state: () => run.state, hint: (t) => ui.hint(t, 4000), paceMode });
 // The graphics can't run here (onDead above): said over everything, the splash and a loading screen too
 function graphicsStopped(webgl2) {
   const el = document.createElement('div'); el.id = 'gfx-stopped';

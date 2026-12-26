@@ -239,6 +239,7 @@
     "furn_lean_r": { "source": "furn_lean.mat", "defines": {"LEAN_ENV": 1}, "programs": ["furn_lean at Medium: the environment's sky light, as the walls' there"] },
     "furn_lean_cut_r": { "source": "furn_lean.mat", "defines": {"FURN_CUT": 1, "LEAN_ENV": 1}, "programs": ["furn_lean_cut at Medium"] },
     "facade_lean_grad": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): diagnostic: facade_lean on the old 8 x 8 atlas layout (fract cells, textureGrad)", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_GRAD": 1}, "programs": [] },
-    "facade_lean_px": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): diagnostic: facade_lean with the Lambert term per pixel", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_PXLIGHT": 1}, "programs": [] }
+    "facade_lean_px": { "source": "facade_lean.mat", "candidate": "facade lean bench only (#642 facade lean, serve.py --bench lean): diagnostic: facade_lean with the Lambert term per pixel", "defines": {"LEAN_WIN": 1, "LEAN_DETAIL": 1, "LEAN_NIGHT": 1, "LEAN_PXLIGHT": 1}, "programs": [] },
+    "mark_low":           { "source": "mark_low.mat", "defines": {}, "programs": ["kern/ladder.h: flat marks over the finished picture (the rocket's pitch ladder), in screen space"] }
   }
 }

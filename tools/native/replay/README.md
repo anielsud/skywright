@@ -1,7 +1,7 @@
 # How fast is drawing in an app, against the browser?
 
 Step 1 of the native app (#642). A flight's drawing is written down once: every record the page hands the render core
-(`gfx/core/skygfx.h`), with its data, from the core's start to 600 frames of the diagnostics' route over New York. The same
+(`gfx/core/skygfx.h`), with its data, from the core's start to 600 frames of a route over New York (tools/gfx/route.js). The same
 file is then played by the same core twice on one device, by one small app: as WebAssembly in the system's web view (Chrome's engine; what the
 installed Skywright runs in), and as native code.
 Neither runs any of the game: what differs is the browser.

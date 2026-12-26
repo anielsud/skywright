@@ -54,7 +54,7 @@ import { LATE, WATER_ORDER } from '../drawOrder.js';
 import { MAX_INSTANCES, WARM } from './gfx.js';
 import { coreSent, coreSentTex } from '../gpuFree.js';
 import { show } from '../showK.js';
-import { shadowCfg, castersOf, QUALITY, LOOK, GROUND_LOOK } from './quality.js';
+import { shadowCfg, castersOf, QUALITY } from './quality.js';
 
 // Draw order: channel * 8 + priority (INTERFACE.md section 7: channels draw in turn, lower first). The game's opaque
 // order (drawOrder.js): the opaque world first (renderOrder 0: buildings, trees, vehicles), then
@@ -316,12 +316,6 @@ export class Layers {
   /* the run-time switches (dynamic quality; tools): on or off at once; the shadows' new state's programs warm-drawn in its first frame. Returns whether this view has them at all */
   setShadows(on) { QUALITY.shadows = !!on; if (this.globals) this.stage.now(this.state(this.globals)); return !!this.sh; }
   setPost(on) { QUALITY.post = !!on; if (this.globals) this.stage.now(this.state(this.globals)); return this.stage.out('posted') !== 0; }
-  /* (#642 Ultra post: the screen effects' switches, { ao, shafts, shock, shimmer }: quality.js SCREEN; from the next frame) */
-  setScreen(o = {}) { for (const k in QUALITY.screen) if (o[k] != null) QUALITY.screen[k] = !!o[k]; return { ...QUALITY.screen }; }
-  /* (#642 ultra ground: the lots' paving and the sky light's colour, { pave, hemi, env }: quality.js GROUND_LOOK; pave only on a tier that warmed it) */
-  setGround(o = {}) { for (const k of ['pave', 'hemi', 'env']) if (o[k] != null) GROUND_LOOK[k] = +o[k]; return { ...GROUND_LOOK }; }
-  /* #642 low sun: the facades' light above Low (quality.js LOOK: { env, glass } 0 or 1, k, sheen), at once (slot 29, the next frame). Returns whether this view has it (Low: no) */
-  setLook(o = {}) { if (LOOK.on) for (const k of ['env', 'glass', 'k', 'sheen']) if (o[k] != null) LOOK[k] = +o[k]; return LOOK.on; }
   /* a layer's own ask for a material: only what it declared (all of it, whatever this flight can draw); what it obtains is warmed if this flight can draw it */
   take(id, name, twin, own) {
     let o = this.obtained.get(id); if (!o) this.obtained.set(id, (o = new Set())); o.add(name); if (!this.stage.N.layers.has(id)) this.compat.add(id); /* (a layer with no OUTPUTS obtaining a game output: the jobs list it) */

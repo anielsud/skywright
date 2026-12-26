@@ -8,7 +8,7 @@
 //            line's records go to the end of one tape, and the arena starts again after what is used of it (Held)
 #pragma once
 namespace game {
-enum Drawn { D_THINGS, D_LAND, D_CHUNKS, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER }; // (showK.js DRAWN)
+enum Drawn { D_THINGS, D_LAND, D_CHUNKS, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER, D_LADDER }; // (showK.js DRAWN)
 // cam: there is a camera (2: with a view; its place at, how much nearer its field of view brings things, a pixel's size a metre off, its projection, the World in its eyes, and one by the other); the sun in a cabin, the dark, the lamps' clock and night (build/coats.h);
 // all: nothing left for a later frame; air: the frame's air (its white balance: LAND, CANOPY)
 struct Common { double cam, at[3], wide, pix, P[16], V[16], pv[16], sun[4], dark, flash[2], all, air; };
@@ -65,6 +65,7 @@ static void drawLine(Shown& l, const Common& c) {
     case D_SCREEN: l.kit->begin(); ((Screen*)p)->frame((const Sonic*)(uptr)v[0]); break; // v: the vehicle's hot air (its other numbers: Screen::now)
     case D_SHADE: l.kit->begin(); l.out[0] = ((SoftShadow*)p)->frame(); break; // (out: 1: another outline of it is wanted first)
     case D_HUD: l.kit->begin(); ((Hud*)p)->frame(); break;
+    case D_LADDER: ((Ladder*)p)->frame(on, *(const LadderIn*)v); break; // v: LadderIn
     case D_BEAMS: l.kit->begin(); ((Beams*)p)->frame(*(const Nav*)(uptr)v[0], on, v + 1); break; // v: the lamps, where they are carried (16)
     case D_CITY: ((City*)p)->frame(v, 1); break;
     case D_HOMES: ((Homes*)p)->frame(v, 1); break;

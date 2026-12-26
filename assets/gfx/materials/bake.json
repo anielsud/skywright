@@ -1743,6 +1743,12 @@
    "hash": "72cf6d4f5d43366b4c1e976e6d15ba1e9b047ca359d166b47d6d69c0ac4ac6ad",
    "source": "gfx/materials/landing_low.mat"
   },
+  "mark_low": {
+   "bytes": 7585,
+   "defines": {},
+   "hash": "86e9c903822cbe0c8719d58268f4f1d26448ca08323baa4b9ea3bbba09f3cecf",
+   "source": "gfx/materials/mark_low.mat"
+  },
   "octimp_low": {
    "bytes": 23301,
    "defines": {

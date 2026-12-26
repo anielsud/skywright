@@ -17,8 +17,8 @@ export const OUTPUTS = {
 
 export const ID = 'world.towns.city';
 export const SUBS = { far: 'world.towns.city.far', furn: 'world.towns.city.furn', farcity: 'farCity' };
-/* switches of the diagnostics, read every frame. RELIEF: the buildings' relief above Low (realCity.js relPutCore: cornices, parapets, storefronts, sign
-   boards, fire escapes; src/gfxDiag.js); NEAR_FIRST: off, every drawable at priority 0, Filament's own order (tools/gfx/fragcount.py) */
+/* switches of the tests and tools, read every frame. RELIEF: the buildings' relief above Low (realCity.js relPutCore: cornices, parapets, storefronts, sign
+   boards, fire escapes; tools/test/jobs/hangar_new.js); NEAR_FIRST: off, every drawable at priority 0, Filament's own order (tools/gfx/fragcount.py) */
 export const RELIEF = { on: true }, NEAR_FIRST = { on: true };
 const SPLIT = 250, UPLOAD = 6 << 20; /* (SPLIT: m from a cell's box within which its pieces are drawn on their own; UPLOAD: bytes of mesh data a frame at most) */
 const SUB_CTX = {}; /* (the sub-layers' contexts: shown or not; the main layer draws them) */
