@@ -56,11 +56,12 @@ let main = null; const mainThread = () => (main ||= new Function('self', SRC + '
 export class GeoStream {
   // meta: the place's meta.json (lat0, lon0, north); inset: [x0, z0, x1, z1], the area the baked squares cover by
   // themselves (no tile wholly inside it is fetched); fallback: { h, c: [r, g, b] 0..1 } for ground with no data at all;
-  // carve: whether flat sea at the water level wl gets a floor (it does in realworld.js's own grids: carveFlatSea)
-  constructor(meta, inset, fallback, carve, wl) {
-    const E = (this.E = always('field', WASM, CLOCK)); if (!E) throw new Error('no WebAssembly here');
-    this.wl = carve ? wl : NaN; const d = putIn(E, Float64Array.of(meta.lat0, meta.lon0, meta.north || 0, ...inset, fallback.h, ...fallback.c, this.wl));
-    this.p = E.geoNew(d) >>> 0; E.hfree(d); this.out = E.geoOut(this.p) >>> 0;
+  // carve: whether flat sea at the water level wl gets a floor (kern/seafloor.h, as in the place's own grid)
+  // made: { E, p, wl }, one a place's data has already (kern/placeData.h pdReady), instead of all that
+  constructor(meta, inset, fallback, carve, wl, made = null) {
+    const E = (this.E = made?.E || always('field', WASM, CLOCK)); if (!E) throw new Error('no WebAssembly here');
+    this.wl = made ? made.wl : carve ? wl : NaN; if (made) this.p = made.p; else { const d = putIn(E, Float64Array.of(meta.lat0, meta.lon0, meta.north || 0, ...inset, fallback.h, ...fallback.c, this.wl)); this.p = E.geoNew(d) >>> 0; E.hfree(d); }
+    this.out = E.geoOut(this.p) >>> 0;
     this.radius = () => 130000; this.matchTint = null; this.moved = null; // (moved: the module's memory may have grown, so views of it are stale: fieldK.js)
     try {
       if (typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') throw new Error('no worker decode');

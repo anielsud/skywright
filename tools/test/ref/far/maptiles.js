@@ -21,8 +21,8 @@ export class MapTiles {
     if (!w.infieldTint) w.baseColor(0, 0, 0, 0, new THREE.Color()); /* (airportGround.js works it out when it's first wanted) */
     // the core's heights at the pixels' middles, with the airport, roads and towns flattened in
     const core = PX.map((res) => { const n = res * 4, st = T / res, at = (k) => (Math.floor(k / res) - 2) * T + ((k % res) + 0.5) * st, P = new Float64Array(n * n * 2); for (let b = 0, o = 0; b < n; b++) for (let a = 0, z = at(b); a < n; a++) { P[o++] = at(a); P[o++] = z; } return putIn(E, Float32Array.from(w.ground.many(P, true))); });
-    const t = F.place(w), d = putIn(E, Float64Array.of(T, w.waterLevel, this.rwyLen, ...w.infieldTint.toArray(), ...this.runways.map((r) => r.x), ...LEVEL_PARTS.flat())), hex = putIn(E, Int32Array.of(...[pal.deep, pal.shallow, pal.sand].map((c) => new THREE.Color(c).getHex())));
-    this.p = E.mmNew(F.p, d, this.runways.length, LEVEL_PARTS.length, hex, ...core) >>> 0; for (const q of [hex, d, t]) E.hfree(q); F.views();
+    F.place(w); const d = putIn(E, Float64Array.of(T, w.waterLevel, this.rwyLen, ...w.infieldTint.toArray(), ...this.runways.map((r) => r.x), ...LEVEL_PARTS.flat())), hex = putIn(E, Int32Array.of(...[pal.deep, pal.shallow, pal.sand].map((c) => new THREE.Color(c).getHex())));
+    this.p = E.mmNew(F.p, d, this.runways.length, LEVEL_PARTS.length, hex, ...core) >>> 0; for (const q of [hex, d]) E.hfree(q); F.views();
     const span = this.f[2], side = this.i[6], c = document.createElement('canvas'), M = this; c.width = c.height = side; this.g = c.getContext('2d');
     // (one of these, its numbers changed: c the sheet as a canvas, as the HUD last had it; px its pixels as they are now, n a side)
     this.V = { c, x0: 0, z0: 0, span, ver: 0, n: side, get px() { return M.px.data; } };
