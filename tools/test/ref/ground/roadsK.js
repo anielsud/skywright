@@ -19,7 +19,8 @@ import { colsOf } from '../../../../src/netCols.js';
 import { PAVE } from '../../../../src/roadgrade.js';
 import { TARMAC_LIFT } from '../../../../src/junctions.js';
 import { copyLook } from '../../../../src/matLook.js';
-import { findJunctions, skirtWidth } from '../../../../src/roads.js';
+import { skirtWidth } from '../../../../src/roads.js';
+import { findJunctions } from '../findJunctions.js';
 
 export const RIBBONS = 1, STRUCTURES = 2; // (the layers that draw them: kern/roadTiles.h)
 export const STRUCT_PIECE = 250; // (m: the squares a tile's bridges and tubes are drawn by)
