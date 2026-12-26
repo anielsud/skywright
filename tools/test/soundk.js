@@ -166,7 +166,7 @@ async function hear(tape, how, o = {}) {
   const { r, world, T, design, frames } = tape, timers = [], real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, random: Math.random, now: performance.now, window: globalThis.window, fetch: globalThis.fetch }, W = world.W;
   CLOCK.now = 10; performance.now = () => CLOCK.now * 1000; Math.random = () => 0.5; globalThis.window = { AudioContext: Ctx }; globalThis.fetch = (u, ...a) => (String(u).startsWith('assets/sfx') ? Promise.reject(new Error('no clips to fetch here')) : real.fetch(u, ...a)); globalThis.dice = seeded(SEED);
   globalThis.motorSeed = (k) => ((((SEED * 4294967296) >>> 0) ^ Math.imul(VOICES.indexOf('dirtbike') + k + 1, 2654435761)) >>> 0); // (as kern/sound.h motorVoice)
-  const out = []; let K, effects, ac, sounds, oldWorld, audio;
+  const out = []; let K, effects, ac, sounds, oldWorld, audio; for (const M of [WorldK.of(world), noWorld()]) M.E.rdChance(77);
   try {
     ac = new Aircraft(structuredClone(design), REALISM.arcade); ac.spawn({ ...(await import('./node/world.mjs').then((m) => m.worldAt(r.world))).env }, tape.start, 0); effects = new Effects({ flash: false, world }); K = new PlayK({ world, ac, effects, traffic: T, running: !!r.air });
     const old = how === 'old', cam = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5); audio = old ? new OldAudio() : new Audio(); cam.position.copy(tape.start);
