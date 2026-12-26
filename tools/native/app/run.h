@@ -16,4 +16,5 @@ const double* runPicture(const double* P, double reach);        // how the pictu
 Fx* runFx();                                                    // the flight's smoke, dust and flashes (0: no flight)
 void runDice(uint32_t seed);                                     // the weather's and the crowd's dice from here (else the clock's): a test's flight is the same each time
 std::string runSays();
+void runClear();                                                 // the last failure forgotten (a test's)
 extern void (*runDraws)(const Ran&, bool making);               // a World made (its layers can be), or about to go (they must)

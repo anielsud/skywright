@@ -1,6 +1,5 @@
 // What a finger on the page needs: no long-press menus, and the grab handles that scroll the hangar's side panels.
-import { clamp } from '../noise.js';
-import { $ } from './ui.js';
+import { $, clamp } from './ui.js';
 
 export function touchAndScroll(canvas) {
   // Long-presses on a tablet must never open the browser's context menu or start a text selection:

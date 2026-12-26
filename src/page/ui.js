@@ -2,6 +2,9 @@
 export const $ = (s) => document.querySelector(s);
 export const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const cloneDesign = (d) => JSON.parse(JSON.stringify(d));
+
 // ---------- UI helpers ----------
 export const ui = {
   hint(t, ms = 2200) { const h = $('#hint'); h.textContent = t; h.classList.add('show'); clearTimeout(this._h); this._h = setTimeout(() => h.classList.remove('show'), ms); },

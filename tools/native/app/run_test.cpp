@@ -9,6 +9,7 @@
 #include "store.h"
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,14 +31,14 @@ struct Page {
         int32_t h[10] = { 1, 0, 77, block ? 0 : 1, ++block, tick, read, flight, int(set.size()), 0 }; Bytes b(40); const size_t n = (set.size() * 4 + 7) & ~size_t(7); b.resize(40 + n); if (!set.empty()) memcpy(&b[40], set.data(), set.size() * 4); b.insert(b.end(), records.begin(), records.end()); h[1] = int(b.size()); memcpy(b.data(), h, 40); records.clear();
         memcpy(game_borderAt(B, 0), b.data(), b.size()); game_borderTakes(B, uint32_t(b.size())); const uint32_t m = game_borderGives(B); const uint8_t* p = (const uint8_t*)game_borderAt(B, 1); int32_t g[14]; memcpy(g, p, 56); if (m < 56) { puts("the border: no packet"); exit(1); }
         tick = g[3]; flight = g[6]; if (g[9]) names(std::string((const char*)p + 56, size_t(g[9]))); size_t at = 56 + size_t(g[9]); for (int k = 0; k < 16; k++) if (g[8] >> k & 1) at += size_t((shows[k] * 4 + 7) & ~7);
-        while (at < m) { int32_t r[6]; memcpy(r, p + at, 24); if (r[0] == read + 1) { read = r[0]; std::string t((const char*)p + at + 32 + r[4] * 8, size_t(r[5])); if ((r[1] & 0xffff) >> 8 == 0 && (r[1] & 255) != 16) heard.push_back(std::to_string(r[1] & 255) + (r[5] ? " " + t : "")); } at += 32 + size_t(r[4]) * 8 + size_t((r[5] + 7) & ~7); }
+        while (at < m) { int32_t r[6]; memcpy(r, p + at, 24); if (r[0] == read + 1) { read = r[0]; std::string t((const char*)p + at + 32 + r[4] * 8, size_t(r[5])); if ((r[1] & 0xffff) >> 8 == 5) heard.push_back("log" + std::to_string(r[1] & 255) + " " + t); if ((r[1] & 0xffff) >> 8 == 0) heard.push_back(std::to_string(r[1] & 255) + (r[5] ? " " + t : "")); } at += 32 + size_t(r[4]) * 8 + size_t((r[5] + 7) & ~7); }
     }
     int shows[16] = {};
     static int many(const std::string& s) { int n = 0; for (size_t i = 0; i < s.size();) { const size_t e = s.find(' ', i); const std::string w = s.substr(i, e == std::string::npos ? e : e - i); if (!w.empty()) { const size_t c = w.find(':'); n += c == std::string::npos ? 1 : atoi(w.c_str() + c + 1); } if (e == std::string::npos) break; i = e + 1; } return n; }
     void names(const std::string& s) { for (size_t i = 0; i < s.size();) { const size_t e = s.find('\n', i); if (e == std::string::npos) break; const std::string l = s.substr(i, e - i); i = e + 1; std::vector<std::string> c; for (size_t a = 0;;) { const size_t q = l.find('|', a); c.push_back(l.substr(a, q == std::string::npos ? q : q - a)); if (q == std::string::npos) break; a = q + 1; } if (c.size() < 5) continue; const int no_ = atoi(c[0].c_str() + c[0].find(' ')); shows[no_] = many(c[1]); if (no_ == 0) runTakes = takes; takes += many(c[3]); } set.assign(size_t(takes), 0); }
     int runTakes = 0;
 };
-enum { START = 1, ACT, PAUSE, RESTART, END, KEY = 1 << 8 | 1 }; enum { K_DOWN = 1, K_UP = 0, K_R = 11, K_C = 21 }; // (border/run.h, input.h; controls.h Key)
+enum { START = 1, ACT, PAUSE, RESTART, END, KEY = 1 << 8 | 1, LOAD = 6 << 8 | 1, PAINT = 6 << 8 | 21 }; enum { K_DOWN = 1, K_UP = 0, K_R = 11, K_C = 21 }; // (border/run.h, input.h; controls.h Key)
 static double ab(double v) { return v < 0 ? -v : v; } static int bad = 0; static void ok(bool v, const std::string& what) { printf("%s%s\n", v ? "ok   " : "FAIL ", what.c_str()); bad += !v; }
 struct Game {
     void* B; Page P; double now; const Ran* r = nullptr; std::vector<std::string> told; double* head() const { return (double*)r->head; }
@@ -46,9 +47,10 @@ struct Game {
     void fly(double s) { for (int k = 0; k < s * 60; k++) frame(); }
     double num(const char* k) const { const std::string s = runSays(), w = std::string("\"") + k + "\":"; const size_t i = s.find(w); if (i == std::string::npos) { printf("no %s\n", k); exit(1); } const char* c = s.c_str() + i + w.size(); return atof(*c == '[' ? c + 1 : c); }
     double high() const { const std::string s = runSays(); double x = 0, y = 0; sscanf(s.c_str() + s.find("\"at\":["), "\"at\":[%lf,%lf", &x, &y); return y; }
-    bool up(const char* cfg) { P.say(START, { 0 }, cfg); return comes(); }
-    bool comes() { for (int k = 0; k < 6000; k++) { frame(); if (r->state == 2 && num("warm") == 0) return true; if (runSays().find("\"failed\":\"\"") == std::string::npos) break; std::this_thread::sleep_for(std::chrono::milliseconds(1)); } puts(runSays().c_str()); return false; }
+    bool up(const char* cfg, bool why = true) { P.say(START, { 0 }, cfg); return comes(why); }
+    bool comes(bool why = true) { for (int k = 0; k < 6000; k++) { frame(); if (r->state == 2 && num("warm") == 0) { frame(); frame(); return true; } if (runSays().find("\"failed\":\"\"") == std::string::npos) break; std::this_thread::sleep_for(std::chrono::milliseconds(1)); } frame(); frame(); if (why) puts(runSays().c_str()); return false; }
     void key(int k, bool down) { P.say(KEY, { double(k), double(down) }, ""); }
+    bool said(const std::string& s, const std::string& part) const { for (auto& t : told) if (t.rfind(s, 0) == 0 && t.find(part) != std::string::npos) return true; return false; }
     bool heard(const std::string& s) const { for (auto& t : told) if (t.rfind(s, 0) == 0) return true; return false; }
 };
 extern "C" { const double* game_plSay(); void game_worldIn(OnePlace*); struct CloseUp* game_cuNew(int, int, double, int); void game_cuStep(CloseUp*, double, double, double); const float* game_cuAt(CloseUp*, int, int); int game_cuMany(CloseUp*, int, int); void game_cuFree(CloseUp*); }
@@ -57,18 +59,29 @@ static int holes(const Ran& r) {
     game_worldIn(r.home); const double* s = game_plSay(); int n = 0; for (int g = 0; g < 2; g++) { const float* H = (const float*)(uintptr_t)s[6 + g]; const int w = int(s[g ? 3 : 0]) + 1; for (int i = 0; i < w * w; i++) n += H[i] != H[i]; }
     CloseUp* c = game_cuNew(80, 96, 4, 0); game_cuStep(c, 0, s[1] > 0 ? 40 : 0, 840); for (int q = 0; q < 2; q++) { const float* p = game_cuAt(c, q, 0); for (int i = 0; i < game_cuMany(c, q, 0) * 3; i++) n += p[i] != p[i]; } game_cuFree(c); game_worldIn(nullptr); return n;
 }
+// a design of the player's own: stock number k with a smoke generator on its first part, as the page sends one (src/yard.js load)
+extern "C" double* designs_stockAll();
+static int own(Game& G, const Bytes& parts, int k) {
+    int32_t h[12]; memcpy(h, parts.data(), 48); size_t t = 48; for (int i = 3; i < 9; i++) t += size_t(h[i]) * 8; std::map<std::string, int> no; const char* s = (const char*)parts.data() + t; for (int i = 0; i < h[2]; i++) { no[s] = i; s += strlen(s) + 1; }
+    const double* q = designs_stockAll() + 2; for (int i = 0; i < k; i++) q += 1 + int(*q) * 16; const int n = int(*q++); std::vector<double> v = { double(n + 1), 0 };
+    for (int i = 0; i <= n; i++) { const double* p = q + (i < n ? i : 0) * 16; const char* id = i < n ? (const char*)(uintptr_t)p[0] : "x_smoke"; const bool power = p[14] == p[14], burn = p[15] == p[15]; const auto one = [](double x) { return x == x ? x : 1; }; const double o[16] = { double(no.at(id)), double((p[8] != 0) | (i < n && power ? 2 : 0) | (i < n && burn ? 4 : 0)), p[9], i < n ? p[10] : 0, p[1], p[2] + 0, p[3], p[4], p[5], p[6], p[7], one(p[11]), one(p[12]), one(p[13]), power ? p[14] : 0, burn ? p[15] : 0 }; v.insert(v.end(), o, o + 16); }
+    G.P.say(LOAD, v, "{\"name\":\"Test Bird\"}"); G.fly(0.1); return n + 1;
+}
 extern "C" int game_worldCount(); // (with no World: 1, where the places' own data is, the session's)
 static int check(const Bytes& parts) {
-    Game G(parts, 0); const std::string W = "\"location\":\"islands\",\"time\":10,\"weather\":\"clear\",\"moon\":\"full\",\"realism\":\"pilot\"";
-    ok(G.up(("{" + W + ",\"mode\":\"free\",\"start\":\"runway\"}").c_str()), "a flight over the islands is there"); const double y0 = G.high(); G.fly(1); ok(G.num("ground") == 1 && ab(G.high() - y0) < 0.5, "it stands on the runway"); ok(G.heard("1 islands") && G.heard("5 {\"kind\":\"plane\"") && G.heard("3"), "the page is told: loading, begun, ready");
+    Game G(parts, 0); ok(!G.up("{\"location\":\"islands\",\"start\":\"runway\"}", false) && G.heard("4 "), "nothing on the hangar's bench: no flight, and the page is told why"); runClear(); G.told.clear();
+    const std::string A = "\"about\":{\"plane\":\"Test \\\"Bird\\\"\",\"kind\":\"plane\"}", W = A + ",\"location\":\"islands\",\"time\":10,\"weather\":\"clear\",\"moon\":\"full\",\"realism\":\"pilot\"";
+    G.up(("{" + W + ",\"stock\":0}").c_str()); const double plain = G.num("mass"); G.P.say(END, {}, ""); G.fly(0.1); G.told.clear(); const int np = own(G, parts, 0);
+    ok(G.up(("{" + W + ",\"mode\":\"free\",\"start\":\"runway\"}").c_str()), "a flight over the islands is there"); ok(G.num("parts") == np && G.num("mass") > plain + 10, "what flies is the design from the hangar: " + std::to_string(np) + " parts, " + std::to_string(int(G.num("mass"))) + " kg, not the stock one's " + std::to_string(int(plain)));
+    const char* const T = "\"track\":{\"location\":\"islands\",\"realism\":\"pilot\",\"mode\":\"free\",\"start\":\"runway\",\"time_of_day\":10,\"weather\":\"clear\",\"online\":false,\"engine\":true,\"plane\":\"Test \\\"Bird\\\"\",\"kind\":\"plane\"}"; ok(G.said("5 ", T) && G.said("5 ", "\"rwy\":\"") && G.said("16 flight_ready", "\"ready_via\":\"loaded\""), "the page is told what it needs for flight_start and the start message; flight_ready comes"); const double y0 = G.high(); G.fly(1); ok(G.num("ground") == 1 && ab(G.high() - y0) < 0.5, "it stands on the runway"); ok(G.heard("1 islands") && G.heard("5 {\"kind\":\"plane\"") && G.heard("3"), "the page is told: loading, begun, ready");
     G.key(K_R, true); double t = 0; for (; t < 40 && G.num("speed") < 32; t += 0.5) G.fly(0.5); ok(G.num("speed") >= 32 && G.num("throttle") == 1, "held throttle: it runs up to 32 m/s"); G.key(K_DOWN, true); G.fly(1.2); G.key(K_DOWN, false); G.fly(6); ok(G.high() > y0 + 10 && G.num("ground") == 0, "pulled up, it climbs: " + std::to_string(G.high() - y0) + " m over the runway after 7 s");
     const std::string e = runSays(); G.key(K_C, true); G.key(K_C, false); G.fly(0.2); ok(G.heard("13") || G.heard("12"), "the camera's button: another view, and its name"); G.P.say(PAUSE, { 1 }, ""); G.fly(0.2); const double s = G.num("steps"); G.fly(1); ok(G.num("steps") == s && G.num("why") == 1 && G.heard("7"), "paused, nothing moves"); G.P.say(PAUSE, { 0 }, ""); G.fly(0.5); ok(G.num("steps") > s, "and on again");
     G.key(K_R, false); G.key(K_UP, true); for (t = 0; t < 30 && !G.num("over"); t += 0.5) G.fly(0.5); G.key(K_UP, false); if (!G.num("over")) printf("  %s\n", runSays().c_str()); ok(G.num("over") == 1 && G.heard("9"), "nose down into the ground: it's over, and the page is told");
-    const double n = G.num("flights"); G.P.say(RESTART, {}, ""); G.fly(0.1); ok(G.comes() && G.num("flights") == n + 1 && G.num("dead") == 0 && G.high() > y0 - 0.5 && G.high() < y0 + 0.5, "again: whole, on the runway"); G.fly(1);
-    G.P.say(END, {}, ""); G.fly(0.2); ok(G.r->state == 0 && !G.r->home && game_worldCount() == 1, "back to the hangar: no World is left behind");
+    const double n = G.num("flights"); G.P.say(RESTART, {}, ""); G.fly(0.1); ok(G.comes() && G.num("flights") == n + 1 && G.num("dead") == 0 && G.high() > y0 - 0.5 && G.high() < y0 + 0.5, "again: whole, on the runway"); G.fly(1); ok(G.said("log1 ", "\"exit\":\"restart\",\"end_title\":\"") && G.said("log1 ", "\"plane\":\"Test \\\"Bird\\\"\"") && G.said("log2 ", "\"part_ids\":[") && !G.said("log1 ", "\"exit\":\"hangar\""), "flight_end and part_lost are told, each once");
+    G.P.say(END, {}, ""); G.fly(0.2); ok(G.said("log1 ", "\"exit\":\"hangar\""), "flight_end, left for the hangar"); ok(G.r->state == 0 && !G.r->home && game_worldCount() == 1, "back to the hangar: no World is left behind");
     // every start there is a design for, every tier: it is there, and flies on for 3 s
     int bads = 0; for (int k = 0; k < 15; k++) for (const char* how : { "runway", "air" }) { char c[300]; snprintf(c, sizeof c, "{%s,\"mode\":\"%s\",\"start\":\"%s\",\"stock\":%d}", W.c_str(), k % 3 == 1 ? "rings" : k % 3 == 2 && k != 14 ? "landing" : "free", how, k); if (!G.up(c)) { bads++; printf("  design %d, %s\n", k, how); } std::string kind; for (auto& t : G.told) if (t.rfind("5 ", 0) == 0) kind = t.substr(2, 13); /* (a car begins on the ground whatever is asked) */ if (how[0] == 'a' && k % 3 != 2 && kind != "{\"kind\":\"car\"") { G.fly(0.5); if (G.num("ground") || G.num("dead") || G.high() < y0 + 60) { bads++; printf("  design %d begun in the air: %.0f m over the runway\n", k, G.high() - y0); } } G.fly(3); if (!(G.num("mass") > 50) || G.num("speed") != G.num("speed") || G.num("steps") < 60 || !(G.high() > -100)) { bads++; printf("  design %d, %s: %s\n", k, how, runSays().c_str()); } G.P.say(END, {}, ""); G.fly(0.1); } ok(!bads, "all fifteen stock designs, on the runway, in the air, through rings and in to land");
-    { Game* g = &G; const float t = 4; g->P.set[size_t(g->P.runTakes)] = t; g->fly(0.1); ok(g->up(("{" + W + ",\"start\":\"air\"}").c_str()) && g->num("tier") == 3, "at Ultra too"); g->fly(1); }
+    { Game* g = &G; const float t = 4; g->P.set[size_t(g->P.runTakes)] = t; g->fly(0.1); ok(g->up(("{" + W + ",\"stock\":0,\"start\":\"air\"}").c_str()) && g->num("tier") == 3, "at Ultra too"); g->fly(1); }
     for (const char* place : { "islands", "canyon", "lauterbrunnen", "nyc" }) { G.P.say(END, {}, ""); G.fly(0.1); const bool up = G.up((std::string("{\"location\":\"") + place + "\",\"start\":\"runway\"}").c_str()); const int n = up ? holes(*G.r) : -1; G.fly(1); ok(n == 0 && G.num("ground") == 1 && !G.num("dead"), std::string("over ") + place + ": stood on the runway, all of its ground a height (" + std::to_string(n) + " that are none)"); }
     printf("%d failed\n", bad); return bad != 0;
 }

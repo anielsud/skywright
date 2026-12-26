@@ -1,15 +1,14 @@
 // The hangar screen: the parts palette, the inspector (move, line up, turn, size, paint), the buttons round the view, saving,
 // the Vehicles menu and share codes. What's done to the vehicle goes to the game, and is shown once it's done (yard.js).
-import { PARTS, CATEGORIES, PAINTS } from '../parts.js';
-import { encodeDesign, decodeDesign, cloneDesign, analyze, sizeSliders, sizeAxes, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from '../design.js';
+import { PARTS, CATEGORIES, PAINTS, PRESETS as presets } from './lists.js';
+import { sizeSliders, sizeAxes, sizeValue, thrustScale, partPower, partBurn, POWER_RANGE, BURN_RANGE } from './sizes.js';
 import { trackHangar, designSummary } from '../buildStats.js';
-import { vehicleKind, words } from '../vehicleKind.js';
-import { clamp } from '../noise.js';
-import { renderThumb, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from '../thumbs.js';
-import { $, esc, ui } from './ui.js';
+import { kindOf, words } from './words.js';
+import { designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE } from './pictures.js';
+import { $, clamp, cloneDesign, esc, ui } from './ui.js';
 
-// hangar: the page's hold on it (yard.js); thumbs(): the part pictures there are so far; state(): 'hangar', 'flight', ...
-export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, presets, thumbs, state, flightModal, settingsModal, helpModal, openTunnel }) {
+// hangar: the page's hold on it (yard.js); thumbs(): the part pictures there are so far; state(): 'hangar', 'flight', ...; picture(design, opts): a vehicle's, drawn -> its address, or null (../thumbs.js renderThumb)
+export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, thumbs, picture, state, flightModal, settingsModal, helpModal, openTunnel }) {
   let activeCat = 'fuselage';
 
   function buildPalette() {
@@ -119,7 +118,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     });
   }
   function renderInspector() {
-    const d = hangar.design, s = hangar.stats || analyze(d);
+    const d = hangar.design, s = hangar.stats; if (!s) return; // (nothing has come of it yet)
     $('#plane-name').value = d.name || '';
     const sel = hangar.sel >= 0 ? d.parts[hangar.sel] : null;
     const sp = $('#sel-panel');
@@ -159,7 +158,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     const marginPct = clamp(s.margin, -0.5, 1);
     const balPos = clamp(50 + marginPct * 60, 4, 96);
     $('#stats').innerHTML = `
-    <h3>${d.parts.length ? words(vehicleKind(s)).check : 'Empty hangar'}</h3>
+    <h3>${d.parts.length ? words(kindOf(s)).check : 'Empty hangar'}</h3>
     <div class="stat-grid">
       <div><label>Mass</label><b>${fmt(s.mass)} kg</b></div>
       <div><label>Parts</label><b>${d.parts.length}</b></div>
@@ -176,7 +175,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     for (const b of document.querySelectorAll('#sym-seg [data-sym]')) { b.hidden = !hangar.symAllowed(+b.dataset.sym); const on = +b.dataset.sym === hangar.symMode; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }
     $('#btn-bal').classList.toggle('on', hangar.showBalance); $('#btn-bal').setAttribute('aria-pressed', hangar.showBalance); $('#btn-bal .bal-txt').textContent = hangar.showBalance ? 'Dots on' : 'Dots off';
     $('#btn-fly').disabled = !d.parts.length; $('#btn-tunnel').disabled = !d.parts.length;
-    $('#btn-fly').textContent = `${words(vehicleKind(s)).go} ▶`; // FLY, DRIVE (cars and bikes) or SAIL (boats)
+    $('#btn-fly').textContent = `${words(kindOf(s)).go} ▶`; // FLY, DRIVE (cars and bikes) or SAIL (boats)
     $('#placing-bar').hidden = !hangar.placing;
     if (hangar.placing) $('#placing-bar span').textContent = `Placing: ${PARTS[hangar.placing].name}`;
     if (hangar.known) LS.set('current', hangar.design); // (never the empty one there is till the game's has come)
@@ -211,7 +210,6 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
   // For analytics: preset planes by name; anything built or changed by the player is just 'custom' (their names stay on the device)
   const planeLabel = (d) => presets.find((p) => p.name === d.name && p.parts.length === d.parts.length)?.name || 'custom';
   const buildStats = trackHangar(hangar, planeLabel); // what gets built and how (anonymous; see buildStats.js)
-  const planeKind = (st) => (st.heli ? 'helicopter' : st.car && st.wingArea < 0.5 ? 'car' : st.floats ? 'seaplane' : 'plane');
   // Save the vehicle on the hangar floor into "My vehicles" under its name (same name = overwrite that save).
   function saveCurrent() {
     if (!hangar.design.parts.length) { ui.hint('Build something first!'); return; }
@@ -221,13 +219,13 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     if (i >= 0) mine[i] = c; else mine.push(c);
     LS.set('designs', mine); audio.play('save');
     const key = designKey(c); // its picture for the Vehicles menu, drawn on the next frame
-    if (!savedThumbs()[key]) renderThumb(c).then((url) => url && storeThumb(key, url, LS.get('designs', []).map(designKey)));
-    analytics.capture('plane_saved', { parts: c.parts.length, overwrite: i >= 0, saved_planes: mine.length, design: designSummary(hangar.design, analyze(hangar.design), buildStats.base) });
+    if (!savedThumbs()[key]) picture(c).then((url) => url && storeThumb(key, url, LS.get('designs', []).map(designKey)));
+    const { stats } = hangar, { base } = buildStats; hangar.code({ ...c, name: '' }).then((code) => analytics.capture('plane_saved', { parts: c.parts.length, overwrite: i >= 0, saved_planes: mine.length, design: designSummary(c, stats, base, code) }));
     ui.hint(`Saved “${name}” — find it in Vehicles`);
   }
-  function planesModal() {
-    const mine = LS.get('designs', []);
-    const card = (d, i, kind) => { const s = analyze(d); return `<div class="plane-card"><button class="pc-pic" data-pic="${kind}:${i}" data-load="${kind}:${i}" aria-label="Load"></button><b>${d.name}</b><small>${d.desc || `${d.parts.length} parts · ${fmt(s.mass)} kg`}</small><div class="row2"><button data-load="${kind}:${i}" class="primary">Load</button>${kind === 'mine' ? `<button data-delp="${i}" class="danger">Delete</button>` : ''}</div></div>`; };
+  async function planesModal() {
+    const mine = LS.get('designs', []), [code, ...mass] = await Promise.all([hangar.code(hangar.design), ...mine.map((d) => hangar.weigh(d).then((s) => s.mass))]); // (the game's to say: kern/bench.h, share.h)
+    const card = (d, i, kind) => { return `<div class="plane-card"><button class="pc-pic" data-pic="${kind}:${i}" data-load="${kind}:${i}" aria-label="Load"></button><b>${d.name}</b><small>${d.desc || `${d.parts.length} parts · ${fmt(mass[i])} kg`}</small><div class="row2"><button data-load="${kind}:${i}" class="primary">Load</button>${kind === 'mine' ? `<button data-delp="${i}" class="danger">Delete</button>` : ''}</div></div>`; };
     const m = ui.modal(`
     <h2>Vehicles</h2>
     <div class="tabs"><button class="on" data-tab="presets">Hangar classics</button><button data-tab="mine">My vehicles (${mine.length})</button><button data-tab="share">Share / import</button></div>
@@ -235,7 +233,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     <div data-pane="mine" class="plane-grid" hidden>${mine.map((d, i) => card(d, i, 'mine')).join('') || '<p>No saved vehicles yet.</p>'}<div class="plane-card"><div class="pc-pic blank">💾</div><b>Save current</b><small>“${hangar.design.name}”</small><div class="row2"><button data-save class="primary">Save</button></div></div></div>
     <div data-pane="share" hidden>
       <p>Copy this code to share <b>${hangar.design.name}</b>:</p>
-      <textarea readonly rows="3" id="share-code">${encodeDesign(hangar.design)}</textarea>
+      <textarea readonly rows="3" id="share-code">${code}</textarea>
       <div class="row2"><button id="copy-code">Copy code</button></div>
       <p>Paste a code to import a vehicle:</p>
       <textarea rows="3" id="import-code" placeholder="paste code here"></textarea>
@@ -252,15 +250,15 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     el.querySelector('#copy-code').addEventListener('click', () => { const t = el.querySelector('#share-code'); t.select(); navigator.clipboard?.writeText(t.value).then(() => ui.hint('Copied!'), () => document.execCommand('copy')); });
     let previewT; // a look at a pasted vehicle before loading it
     el.querySelector('#import-code').addEventListener('input', (e) => {
-      clearTimeout(previewT); previewT = setTimeout(() => {
+      clearTimeout(previewT); previewT = setTimeout(async () => {
         const box = el.querySelector('#import-preview'); let d = null;
-        try { d = e.target.value.trim() ? decodeDesign(e.target.value) : null; } catch { /* not a code (yet) */ }
+        const typed = e.target.value; let mass = 0; try { d = typed.trim() ? await hangar.read(typed) : null; if (d?.parts.length) ({ mass } = await hangar.weigh(d)); } catch { /* not a code (yet) */ } if (e.target.value !== typed) return;
         box.hidden = !d?.parts.length; if (box.hidden) return;
-        box.innerHTML = `<div class="pc-pic"></div><div><b>${esc(d.name)}</b><small>${d.parts.length} parts · ${fmt(analyze(d).mass)} kg</small></div>`;
-        const pic = box.firstChild; renderThumb(d, { alive: () => pic.isConnected }).then((url) => url && showPic(pic, url));
+        box.innerHTML = `<div class="pc-pic"></div><div><b>${esc(d.name)}</b><small>${d.parts.length} parts · ${fmt(mass)} kg</small></div>`;
+        const pic = box.firstChild; picture(d, { alive: () => pic.isConnected }).then((url) => url && showPic(pic, url));
       }, 250);
     });
-    el.querySelector('#import-btn').addEventListener('click', () => { try { hangar.load(decodeDesign(el.querySelector('#import-code').value)); audio.play('load'); m.close(); ui.hint('Imported!'); buildStats.setBase('import'); analytics.capture('plane_loaded', { source: 'import' }); } catch (e) { ui.hint('That code didn’t work'); } });
+    el.querySelector('#import-btn').addEventListener('click', async () => { try { hangar.load(await hangar.read(el.querySelector('#import-code').value)); audio.play('load'); m.close(); ui.hint('Imported!'); buildStats.setBase('import'); analytics.capture('plane_loaded', { source: 'import' }); } catch (e) { ui.hint('That code didn’t work'); } });
     // pictures: stock ones from assets/thumbs/ (drawn live if a vehicle changed since they were made), saved ones from
     // localStorage (drawn now if missing). Placeholders shimmer until then; drawing stops when the menu closes.
     const alive = () => el.isConnected, saved = savedThumbs(), keep = mine.map(designKey);
@@ -272,13 +270,13 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     mine.forEach((d, i) => {
       const pic = el.querySelector(`[data-pic="mine:${i}"]`), key = keep[i];
       if (saved[key]) showPic(pic, saved[key]);
-      else renderThumb(d, { alive }).then((url) => { if (!url) return; storeThumb(key, url, LS.get('designs', []).map(designKey)); showPic(pic, url); });
+      else picture(d, { alive }).then((url) => { if (!url) return; storeThumb(key, url, LS.get('designs', []).map(designKey)); showPic(pic, url); });
     });
   }
   const livePictures = new Map(); // stock vehicles whose pre-made picture is out of date: drawn once a session
   function livePreset(d, key, pic, alive) {
     if (livePictures.has(key)) { showPic(pic, livePictures.get(key)); return; }
-    renderThumb(d, { size: STOCK_SIZE, quality: 0.88, alive }).then((url) => { if (!url) return; livePictures.set(key, url); showPic(pic, url); });
+    picture(d, { size: STOCK_SIZE, quality: 0.88, alive }).then((url) => { if (!url) return; livePictures.set(key, url); showPic(pic, url); });
   }
   function showPic(pic, url, onError) {
     if (!pic?.isConnected) return;
@@ -287,5 +285,5 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, pr
     img.onerror = () => { img.remove(); onError?.(); };
     img.src = url; pic.replaceChildren(img);
   }
-  return { buildPalette, renderInspector, buildStats, planeLabel, planeKind, get activeCat() { return activeCat; } };
+  return { buildPalette, renderInspector, buildStats, planeLabel, get activeCat() { return activeCat; } };
 }

@@ -120,7 +120,7 @@ ok('Success' in adb('install', '-r', real), 'the real app installs over it (same
 said('web: cleared', 90); ok(any('workers and caches 1 ' in l for l in log()), said('web: cleared')); said('saves: kept'); shot('upgraded'); time.sleep(3)
 ok(js(REAL, STORAGE).get('skywright.designs') == SAVED['skywright.designs'], 'the saved vehicle is still there')
 w = js(REAL, WEB); old_caches = [c for c in w['caches'] if c != 'skywright-geo-v1']; ok(w['workers'] == 0 and not w['controlled'] and not old_caches and w['url'] == SITE + 'index.html', f"the worker and its caches are gone, at the same address ({w})")
-ok(js(REAL, "navigator.userAgent.includes('SkywrightApp/android')"), 'the page knows it is in the app')
+ok(js(REAL, "navigator.userAgent.includes('SkywrightApp/test')"), 'the page knows it is in the app, and one no player has (no PLAYERS=1): its statistics stay here')
 files = lambda: adb('shell', 'ls', f'/data/data/{REAL}/files/saves').split()
 ok(any(f.startswith('copy-') for f in files()), f'a copy in the app: {files()}')
 

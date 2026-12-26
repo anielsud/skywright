@@ -45,9 +45,10 @@ function deviceInfo() {
 // stamped site there), not a browser driven by automation (navigator.webdriver: headless and CDP-driven Chrome). Their
 // events (js_errors from test pages, flights flown by scripts) were mixed in with the players'. ?analytics=1 still sends
 // from any of them (tools/test/bugreport.py: it catches the post in the page). app: the Android/iOS shell (native/),
-// whose offline fallback page may be served from its own localhost: a player's, so sent.
+// whose offline fallback page may be served from its own localhost: a player's, so sent. 'test': a build of the app that
+// isn't a player's (tools/native/app/build.sh): never, whatever else is said.
 export function sendable(commit, host, webdriver, app = false) {
-  if (commit === 'dev' || webdriver) return false; if (app) return true;
+  if (commit === 'dev' || webdriver || app === 'test') return false; if (app) return true;
   const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
   return !(h === 'localhost' || h.endsWith('.localhost') || /^127\./.test(h) || h === '::1' || h === '0.0.0.0' || h === '');
 }
@@ -55,8 +56,8 @@ export function sendable(commit, host, webdriver, app = false) {
 export class Analytics {
   constructor({ version, commit, enabled = true }) {
     this.version = version; this.commit = commit;
-    const params = new URLSearchParams(location.search);
-    this.allowed = sendable(commit, location.hostname, typeof navigator !== 'undefined' && navigator.webdriver, /SkywrightApp\//.test(navigator.userAgent || '')) || params.get('analytics') === '1'; // keep local testing out of the stats
+    const params = new URLSearchParams(location.search), shell = (/SkywrightApp\/(\w+)/.exec(globalThis.navigator?.userAgent || '') || [])[1];
+    this.allowed = sendable(commit, location.hostname, typeof navigator !== 'undefined' && navigator.webdriver, shell) || (params.get('analytics') === '1' && shell !== 'test'); // keep local testing out of the stats
     this.enabled = enabled;
     this.id = ls.get(LS_ID); this.newDevice = !this.id;
     if (!this.id) { this.id = 'd-' + hex(8); ls.set(LS_ID, this.id); }

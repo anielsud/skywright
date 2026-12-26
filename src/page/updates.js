@@ -1,11 +1,10 @@
 // Which build this is, updating to a newer one (and reloading for a setting that needs it), and the What's new window.
 import { VERSION, COMMIT, BUILT } from '../version.js';
 import { changesSince, newer } from '../changelog.js';
-import { POOL, poolSize } from '../pool.js';
 import { $, ui } from './ui.js';
 
-// MSAA: what the browser granted; returningPlayer: had something stored before this launch; state(): 'hangar', 'flight', ...
-export function updates({ hangar, LS, settings, audio, net, MSAA, returningPlayer, state }) {
+// restartWanted(): a setting that's fixed for the session is another than the game goes by; returningPlayer: had something stored before this launch; state(): 'hangar', 'flight', ...
+export function updates({ hangar, LS, settings, audio, net, restartWanted, returningPlayer, state }) {
   function buildInfo() {
     const when = BUILT ? new Date(BUILT).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'local dev build';
     return `Skywright ${VERSION} · build ${COMMIT} · ${when}`;
@@ -17,7 +16,6 @@ export function updates({ hangar, LS, settings, audio, net, MSAA, returningPlaye
   let updatePending = false, lastInput = 0, settingsRestart = false; // (settingsRestart: Smooth edges or Background threads changed in flight: reload when it ends)
   // Smooth edges (the canvas's MSAA) and Background threads (the stream pool) are fixed for the session: a change reloads,
   // at once in the hangar, when the flight ends from the pause menu
-  const restartWanted = () => (settings.smoothEdges !== false) !== (MSAA ?? settings.smoothEdges !== false) || poolSize(settings.threads) !== POOL;
   function restartForSettings(what) {
     settingsRestart = restartWanted(); if (!settingsRestart) return;
     if (state() === 'hangar') { ui.hint(`Restarting to change ${what}…`); setTimeout(() => location.reload(), 800); } else ui.hint(`${what[0].toUpperCase() + what.slice(1)} changes when this flight ends`);
