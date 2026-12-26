@@ -12,9 +12,10 @@ import { readRec, LEVELS } from '../../src/cityBuild.js';
 import { farCityKey } from '../bake/farcityKey.mjs';
 import { FAR, FITS } from './farfile.js';
 import { farFits } from '../bake/farcityFits.mjs';
+import { farRounded } from '../bake/farPack.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['src/farCity.js', 'tools/test/ref/farcity.js', 'src/realCity.js', 'tools/bake/farcity.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/farcityKey.mjs', 'tools/test/farfile.js', 'tools/test/farcity.js'], headless: true };
+export const nodeSuite = { files: ['src/farCity.js', 'tools/test/ref/farcity.js', 'src/realCity.js', 'tools/bake/farcity.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/farcityKey.mjs', 'tools/bake/farPack.mjs', 'kern/farPack.h', 'tools/test/farfile.js', 'tools/test/farcity.js'], headless: true };
 export function cases() { return [{ id: 'far city nyc', cost: 3 }]; }
 
 export async function runCase() {
@@ -32,6 +33,10 @@ export async function runCase() {
     if (!f || n.some((v, c) => f[3 + c] < v || (v === 0) !== (f[3 + c] === 0))) bad.push(`${t[0]},${t[1]}: city ${n} far ${f?.slice(3)}`);
   }
   out.push({ name: 'every building in the far city, in its tall group\'s height class', ok: !bad.length && H.city === C.tiles.reduce((s, t) => s + t[3] + t[4], 0), why: bad.length ? bad.slice(0, 5).join('; ') : `${H.tiles.length} tiles, ${H.city} buildings` });
+  // the boxes as the file has them (tools/bake/farPack.mjs farRounded): places and sizes to 25 cm, none thinner than a metre, within a quarter turn, the angle in 256 steps of it, or finer for a long one (0.2: its own size was rounded too)
+  { const w = F.W, end = H.relief[0][3]; let off = 0, long = 0, thin = Infinity; for (let o = 0; o < end; o += 10) { let s = 64; const r = Math.hypot(w[o + 2], w[o + 3]) / 8; if (r > 90) long++; while (s > 1 && ((r + 0.2) * s) / 2 / 10430 > 0.05) s /= 2; thin = Math.min(thin, w[o + 2], w[o + 3]); if ((w[o] | w[o + 1] | w[o + 2] | w[o + 3]) & 1 || w[o + 4] < 0 || w[o + 4] >= 16384 || w[o + 4] % s) off++; }
+    const c = [[0.01, 0.01, 0.05, 40, 3.14159], [5, -5, 300, 9, 1.234567], [1, 2, 8, 6, -0.4]].map(([x, z, hw, hl, t]) => { const r = farRounded(x, z, hw, hl, t), P = (X, Z, W, L, a) => [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([p, q]) => [X + p * W * Math.cos(a) - q * L * Math.sin(a), Z + p * W * Math.sin(a) + q * L * Math.cos(a)]), A = P(x, z, hw, hl, t), B = P(r[0] / 8, r[1] / 8, r[2] / 8, r[3] / 8, r[4] / 10430); return Math.max(...A.map((p) => Math.min(...B.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1]))))); });
+    out.push({ name: 'boxes to 25 cm, a long one\'s angle finer; none rounded away, no corner of one moved 41 cm', ok: !off && thin >= 4 && long > 100 && c.every((d) => d < 0.41), why: `${end / 10} boxes, ${off} not so, thinnest half ${thin / 8} m, ${long} long; three rounded: ${c.map((d) => d.toFixed(2))} m` }); }
   // faces out: each box triangle's normal away from its box's middle (walls) or up (roofs); relief tops up, walls level
   const tri = (P, I, k) => { const v = [0, 1, 2].map((q) => new THREE.Vector3().fromBufferAttribute(P, I[k + q])); return { n: v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).normalize(), c: v[0].add(v[1]).add(v[2]).divideScalar(3) }; };
   const T = H.tiles.reduce((a, t) => (t[3] + t[4] + t[5] + t[6] + t[7] > a[3] + a[4] + a[5] + a[6] + a[7] ? t : a)), nb = T[3] + T[4] + T[5] + T[6] + T[7];
