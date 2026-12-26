@@ -138,7 +138,7 @@ async function fly(r, design, o) {
   const { worldAt } = await import('./node/world.mjs'), { world, env } = await worldAt(r.world), was = Math.random; Math.random = () => 0.5;
   for (const M of [WorldK.of(world), noWorld()]) M.E.rdChance(77); // (C++'s own chance, from the same start whatever ran before: which loops are on at the end hangs on it)
   try {
-    world.reset(); OldHits.of(world).reset(); world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0);
+    world.setWeather('clear'); world.setTime(11); world.night = false; world.reset(); world.t = 0; OldHits.of(world).reset(); /* (as worldAt made it) */ world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0);
     const ac = new Aircraft(structuredClone(design), REALISM.arcade), T = new Traffic(new Stage(), world, o.presets), effects = new Effects({ flash: false, world });
     if (r.water) { const P = world.waterParks.start; ac.spawn(env, P.at(0), P.heading); } else if (r.pad) { world.pad.setStand(ac.design); const P = world.pad.spawnPose(); ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); ac.q.copy(P.q); ac.x.copy(ac.com).applyQuaternion(P.q).add(P.origin); ac.rest(env); }
     else if (r.air) ac.spawn(env, V(0, 0, 900), 0, { air: true, alt: 300, speed: 110 }); else { const R = world.runway; ac.spawn(env, V(R.x, 0, R.len / 2 - 60), 0); }
