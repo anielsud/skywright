@@ -118,11 +118,11 @@ export class RunK {
   flightFrame(dt) {
     const { G, fstat, n } = this, { diag, core, post, cam, pacer, renderer } = G, tSt = performance.now(); this.subOut = 0; this.step(this.fixedDt ?? dt); const tPr = performance.now(); sub('f.step', tPr - tSt - this.subOut); /* (the step's own: World.update and traffic counted apart; fixedDt: tests only) */ const { F } = this; if (!F) return;
     // sun flare + per-time-of-day grade (kern/picture.h; fx: the occlusion, the shafts and the haze behind hot engines: the first things Auto quality sheds)
-    const fx = this.perf.level < 1, w = F.world, [u, v, flare, shafts, bloom, threshold, warmth, saturation, near, far] = F.round.picture(dt, fx); post.haze = fx; this.sun.set(u, v);
+    const fx = this.perf.level < 1, w = F.world, [u, v, flare, shafts, bloom, threshold, warmth, saturation, near, far, contrast, vignette] = F.round.picture(dt, fx); post.haze = fx; this.sun.set(u, v);
     post.tick(dt); post.flare(this.sun, flare, w.sun.color, cam.aspect); post.shafts(this.sun, shafts, w.sun.color); // (Ultra's shafts: from the open sky round the sun, also when it's just behind a ridge or a cloud)
     post.ambientOcclusion({ on: fx, radiusK: 0.04, rMin: 0.25, rMax: 8, maxDist: 1200, strength: 1.5 }); // (a small floor so close-ups get crisp contact shadows, not metre-wide smudges)
-    post.look({ bloom, threshold, warmth, saturation, contrast: 1.12, vignette: 0.3 }); // (photographic rather than candy)
-    if (Math.abs(near - cam.near) > 0.02 || far !== cam.far) { cam.near = near; cam.far = far; cam.updateProjectionMatrix(); }
+    post.look({ bloom, threshold, warmth, saturation, contrast, vignette });
+    if (near !== cam.near || far !== cam.far) { cam.near = near; cam.far = far; cam.updateProjectionMatrix(); }
     setCrewView(renderer.domElement.height, this.tier); const warm = F.warm; if (warm) n.warmN++; const broke = warm && (F.world.squares?.broken || F.world.layout?.broken); if (broke) { this.text(broke.message, (at) => this.E.rnFailed(this.p, at)); return; } /* (a stored file of the ground that is missing or isn't this game's: back to the hangar, which is told its name) */ // (the crews' detail by size on screen: aboard.js)
     diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); core.frame(cam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight', flight: F, look: post }); /* (look: the grade's numbers: src/gfx/quality.js POST) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();
     if (n.shot) { n.shot = 0; this.tell('shot', JSON.stringify(this.where(F))); } // (🐞: the page takes its picture as this frame's crossing ends: a canvas can only be read straight after it's drawn)

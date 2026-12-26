@@ -15,13 +15,6 @@ namespace game {
 enum { Q_SOUND = P_SLALOM + 1, Q_ENGINEOFF, Q_STRUCK, Q_BIRD, Q_HEIGHT, Q_REENTRY, Q_BUMP, Q_PENS, Q_ENGINEON };
 enum { S_SPLASH, S_IMPACT, S_CHIRP, S_CRACK, S_GLASS, S_BIRD, S_BOOM }; // (the sounds: playK.js SOUNDS)
 enum { C_WALL = C_OVERLOAD + 1, C_BUILDING, C_TREE, C_BIRD }; // (why a part broke, after flight.h's own)
-#ifdef __wasm__
-IMPORT(play) double p_play(int what, double* d);
-#else
-extern "C" double p_play(int, double*);
-__attribute__((weak)) double p_play(int, double*) { return 0; }
-#endif
-PAGE_ASK(double, play, (int what, double* d), (what, d))
 
 static Vehicle fresh(double* d, const i32* n) { FL.nEv = FL.nOff = FL.nBits = 0; FL.CAUSE = {}; static const double NOTCH[4] = {0, 0.18, 0.35, 0.6}; Vehicle A = vehicleAt(d, n); A.h.flapDefl = NOTCH[(int)clampd(A.h.flaps, 0, 3)]; return A; } // (flaps: up, 10, 20 degrees, full)
 struct Play {

@@ -8,7 +8,7 @@ static bool sunClear(V3 p, V3 d, double half) { for (int i = 1; i <= 36; i++) { 
 struct Picture {
   // at, q, wide, tall: the camera and its lens (three's projection, [0] and [5]); t: the flight's clock; full: the costlier parts of the picture are on; grey: how grey the g makes it; half: the core's half side; reach: how far the far ground goes; ac, radius: the vehicle, whole: it's in one piece; seat: how near its cockpit's view may start (0: not in it)
   struct In { V3 at; Qt q; double wide, tall, dt, t, full, grey, half, reach; V3 ac; double radius, whole, seat; } in;
-  struct Out { double u, v, flare, shafts, bloom, threshold, warmth, saturation, near_, far_; } out;
+  struct Out { double u, v, flare, shafts, bloom, threshold, warmth, saturation, near_, far_, contrast, vignette; } out; // (near_, far_: kept from frame to frame while they hardly change; contrast, vignette: photographic rather than candy)
   double looked, seen, vis; i32 has;
   double clear(const Weather& X) const { // (how much of the sun shows from here: the ground, the clouds and the overcast hide it)
     const V3 d = X.s.sunDir; if (d.y < -0.02 || (X.s.cover != 0 && in.at.y < X.s.cloudBase + 500)) return 0; double v = 1; for (int i = 3; i <= 36 && v > 0; i += 3) v = lo(v, 1 - X.inCloud(in.at + d * (i * i * 9)) * 3);
@@ -22,7 +22,8 @@ struct Picture {
     const double golden = hi(0, 1 - ab(X.s.sunElev - 0.08) / 0.3); const bool night = X.s.night != 0; out.bloom = night ? 0.65 : 0.5; out.threshold = night ? 2.5 : 4; out.warmth = golden * 1.5 - X.s.dark * 0.5; out.saturation = (0.97 + golden * 0.12 - X.s.dark * 0.25) * (1 - 0.7 * smooth(0, 0.7, in.grey)); // (near-neutral)
     /* the near plane sets how finely depth is told apart (at 0.2 m, steps of ~250 m 30 km out: the far sea and ground would flicker): as far out as the nearest thing allows, the vehicle or what stands on the ground (60 m) */
     const V3 p = in.at; const double room = in.whole != 0 ? lo(len(p - in.ac) - in.radius * 1.3, p.y - hi(gridAt(p.x, p.z), WLD.water) - 60) : 0;
-    out.near_ = in.seat > 0 ? in.seat : clampd(room * 0.5, 0.2, X.s.rainOn != 0 || X.s.snowOn != 0 ? 0.5 : 20); out.far_ = hi(hi(60000, in.reach), p.y > 5000 ? hyp2(in.reach, p.y) * 1.1 : 0); // (the rain falls right before the lens; up high, still to the world's edge)
+    const double near = in.seat > 0 ? in.seat : clampd(room * 0.5, 0.2, X.s.rainOn != 0 || X.s.snowOn != 0 ? 0.5 : 20), far = hi(hi(60000, in.reach), p.y > 5000 ? hyp2(in.reach, p.y) * 1.1 : 0); // (the rain falls right before the lens; up high, still to the world's edge)
+    if (ab(near - out.near_) > 0.02 || far != out.far_) { out.near_ = near; out.far_ = far; } out.contrast = 1.12; out.vignette = 0.3;
   }
 };
 EX(pcNew) Picture* pcNew() { Picture* P = (Picture*)halloc(sizeof(Picture)); memset((void*)P, 0, sizeof *P); return P; }

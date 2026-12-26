@@ -13,7 +13,7 @@
 #include <time.h>
 #include <utility>
 #include <vector>
-struct Weather; struct Air; struct Field; struct Kit; struct Show;
+struct Weather; struct Air; struct Field; struct Kit; struct Show; struct OnePlace;
 struct Shown { double run, on, v[32], out[6]; }; // (kern/show.h: as far as a host writes it)
 extern "C" {
 Weather* game_wxNew(uint32_t seed); const char* game_wxNames(); int game_wxClouds(Weather*, Field*, uint32_t seed, double detail); void game_wxHour(Weather*, double t, double age); void game_wxLight(Weather*);
@@ -22,12 +22,8 @@ Air* game_airNew(); double* game_airIn(Air*); const char* game_anames(); Field* 
 void game_penFresh(int shared); double* game_penTape(void* kit);
 signed char* game_stageFacts(Stage*); void game_stageView(Stage*, const int* layers, int n); float* game_stageReadRoom(int bytes); Weather* game_stageRead(Stage*, uint32_t id, const float*);
 Kit* game_layerNew(Stage*, const Hold*, const double* of); int game_layerKind(int layer);
-Show* game_showNew(); Shown* game_showPut(Show*, int kind, void* p, int home, double place, int id); void game_showFrame(Show*, int home, int all, const Shown* after);
-// what the page answers on the website and nothing here asks: the baked streets (roadTiles.h); one step of baking the roads (net.h)
-int m_edge(double, double, double) { return 0; }
-double pageClock() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return double(t.tv_sec) * 1e3 + double(t.tv_nsec) * 1e-6; } // (geo.h: how long a piece of work has been at it)
+Show* game_showNew(); Shown* game_showPut(Show*, int kind, void* p, OnePlace* home, double place, int id); void game_showFrame(Show*, const Shown* after);
 }
-int m_near(double, double) { __builtin_trap(); }
 
 typedef std::map<std::string, std::pair<int, int>> Cells; // (a number's name -> where, how many)
 static Cells cells(const char* s) {
@@ -50,7 +46,7 @@ static struct Sky {
     // a layer, of what it is of: made if this quality has it and its files are here
     Shown* layer(const char* name, std::initializer_list<double> of) {
         const int no = host.named(0, name); Hold* h = game_holdNew(S, no, -1); host.serve(); host.finish(); if (!h || game_stageReady(S, h) != 1) return nullptr;
-        Shown* l = game_showPut(show, game_layerKind(no), game_layerNew(S, h, of.begin()), 0, double(lines.size() + 2), int(lines.size() + 2)); lines.push_back(l); layers++; return l;
+        Shown* l = game_showPut(show, game_layerKind(no), game_layerNew(S, h, of.begin()), nullptr, double(lines.size() + 2), int(lines.size() + 2)); lines.push_back(l); layers++; return l;
     }
 } S;
 
@@ -65,7 +61,7 @@ void gameMake(AAssetManager* files) {
     S.S = game_stageNew(); S.host.open(S.S, files); S.show = game_showNew(); const double view[IN] = { 1, 0, -2, 1, 1, 1, 1, 0, 0, 0, 0, 0.5, 4, 16, 4 }; memcpy(game_stageIn(S.S), view, sizeof view); for (const char* f : { "rain", "snow" }) game_stageFacts(S.S)[S.host.named(1, f)] = 0;
     static const char* const L[] = { "world.sky", "world.clouds.mesh", "world.deck", "world.space.sheet", "world.rain", "world.snow" }; int no[6]; for (int k = 0; k < 6; k++) no[k] = S.host.named(0, L[k]); game_stageView(S.S, no, 6); S.host.serve();
     const double* o = game_stageIn(S.S); const std::pair<const char*, double> looks[] = { { "exposure", 1 }, { "hdrOn", o[HDR] }, { "hdrGain", o[GAIN] }, { "hdrThr", o[THRESHOLD] }, { "lookOn", o[ENV - 1] }, { "lookEnv", o[ENV] }, { "lookGlass", o[GLASS] }, { "lookK", 1.8 }, { "lookSheen", 0.05 }, { "shadeOn", o[FILLED - 1] }, { "shadeFill", o[FILLED] }, { "toneHemi", o[HEMI] }, { "toneEnv", o[ENVK] } }; for (auto& q : looks) S.put(q.first, q.second);
-    S.air = game_showPut(S.show, D_AIR, S.A, 0, -1, 0); S.slots = game_showPut(S.show, D_SLOTS, S.A, 0, 0, 1);
+    S.air = game_showPut(S.show, D_AIR, S.A, nullptr, -1, 0); S.slots = game_showPut(S.show, D_SLOTS, S.A, nullptr, 0, 1);
     const double A = double(uintptr_t(S.A)), W = double(uintptr_t(S.W)); S.layer(L[0], { A, W }); S.layer(L[1], { A, double(uintptr_t(S.F)) }); S.layer(L[2], { A, W }); S.layer(L[3], { A, W }); S.layer(L[4], { A, 3 }); S.layer(L[5], { A, 4 });
     S.walls = game_holdNew(S.S, S.host.named(0, "world.towns.city"), -1); S.host.serve(); // (nothing of it is drawn here: that the walls come is seen)
 }
@@ -90,7 +86,7 @@ void gameFrame(const Frame& f) {
         S.t.rec(SG_OP_CAMERA, &c, sizeof c); S.t.rec(SG_OP_CLEAR, &cl, sizeof cl); S.t.send();
         S.put("eye", S.at); S.put("P", c.projection); S.put("V", V); double* C = (double*)S.show; C[0] = 1; memcpy(C + 1, S.at, 24); C[62] = double(uintptr_t(S.A)); C[NOW]++; /* (kern/show.h Common: there is a camera, where; the frame's air) */
         S.air->v[0] = double(uintptr_t(S.W)); S.slots->v[0] = S.fresh; S.fresh = false; for (Shown* l : { S.air, S.slots }) { l->run = C[NOW]; l->on = 1; } for (Shown* l : S.lines) { l->run = C[NOW]; l->on = 1; }
-        game_showFrame(S.show, 0, 1, nullptr); S.give(C[TAPE], C[WORDS], C[COUNT]);
+        C[61] = 1; game_showFrame(S.show, nullptr); S.give(C[TAPE], C[WORDS], C[COUNT]);
     }
     f.out[0] = f.t; f.out[1] = S.hour; f.out[2] = S.at[2];
 }
