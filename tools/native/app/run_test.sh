@@ -1,5 +1,5 @@
 #!/bin/bash
-# The app's run (run.cpp) built for this Mac and flown, nothing drawn.   tools/native/app/run_test.sh OUT_DIR TIER '{"location":"islands","start":"air"}' SECONDS [name=value ...: the page's input, border/input.h]
+# The app's run (run.cpp) built for this Mac and flown, nothing drawn.   tools/native/app/run_test.sh OUT_DIR check      or: OUT_DIR TIER '{"location":"islands","start":"air"}' SECONDS
 #   the C++ is compiled when OUT_DIR hasn't it or it has changed since; what isn't answered yet stops with its name (hooks.cpp)
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); cd "$D/../../.."; O=$1; shift; source gfx/build/env.sh; mkdir -p "$O/inc/android"; echo 'struct AAssetManager;' > "$O/inc/android/asset_manager.h"; B="$FIL_SRC/third_party/basisu"

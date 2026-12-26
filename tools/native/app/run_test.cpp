@@ -1,5 +1,6 @@
 // The app's run (run.cpp) on a Mac, nothing drawn: the page's part said over the border as src/link.js says it, the places' files read from this checkout. run_test.sh builds and runs it.
-//   run_test PARTS.bin PLACE[:TIER] '{the flight's words}' SECONDS [THROTTLE]: a flight begun, stepped 60 times a second (as fast as it goes), its state said every second
+//   run_test PARTS.bin check                                   the run's own test: taken off, paused, crashed, again, home; every stock design; Low and Ultra
+//   run_test PARTS.bin TIER '{the flight's words}' SECONDS     a flight begun, its state said every second
 #include "run.h"
 #include "frame.h"
 #include "hooks.h"
@@ -33,19 +34,38 @@ struct Page {
     }
     int shows[16] = {};
     static int many(const std::string& s) { int n = 0; for (size_t i = 0; i < s.size();) { const size_t e = s.find(' ', i); const std::string w = s.substr(i, e == std::string::npos ? e : e - i); if (!w.empty()) { const size_t c = w.find(':'); n += c == std::string::npos ? 1 : atoi(w.c_str() + c + 1); } if (e == std::string::npos) break; i = e + 1; } return n; }
-    void names(const std::string& s) { for (size_t i = 0; i < s.size();) { const size_t e = s.find('\n', i); if (e == std::string::npos) break; const std::string l = s.substr(i, e - i); i = e + 1; std::vector<std::string> c; for (size_t a = 0;;) { const size_t q = l.find('|', a); c.push_back(l.substr(a, q == std::string::npos ? q : q - a)); if (q == std::string::npos) break; a = q + 1; } if (c.size() < 5) continue; const int no_ = atoi(c[0].c_str() + c[0].find(' ')); shows[no_] = many(c[1]); if (no_ == 0) runTakes = takes; takes += many(c[3]); if (no_ == 1) axes(c[3]); } set.assign(size_t(takes), 0); }
-    int runTakes = 0, inputAt = 0; std::string inputNames; void axes(const std::string& s) { inputAt = takes - many(s); inputNames = s; }
-    void give(const char* name, float v) { size_t i = 0; int k = inputAt; while (i < inputNames.size()) { size_t e = inputNames.find(' ', i); if (e == std::string::npos) e = inputNames.size(); if (inputNames.substr(i, e - i) == name) { set[size_t(k)] = v; return; } k++; i = e + 1; } printf("no input called %s\n", name); exit(1); }
+    void names(const std::string& s) { for (size_t i = 0; i < s.size();) { const size_t e = s.find('\n', i); if (e == std::string::npos) break; const std::string l = s.substr(i, e - i); i = e + 1; std::vector<std::string> c; for (size_t a = 0;;) { const size_t q = l.find('|', a); c.push_back(l.substr(a, q == std::string::npos ? q : q - a)); if (q == std::string::npos) break; a = q + 1; } if (c.size() < 5) continue; const int no_ = atoi(c[0].c_str() + c[0].find(' ')); shows[no_] = many(c[1]); if (no_ == 0) runTakes = takes; takes += many(c[3]); } set.assign(size_t(takes), 0); }
+    int runTakes = 0;
 };
+enum { START = 1, ACT, PAUSE, RESTART, END, KEY = 1 << 8 | 1 }; enum { K_DOWN = 1, K_UP = 0, K_R = 11, K_C = 21 }; // (border/run.h, input.h; controls.h Key)
+static double ab(double v) { return v < 0 ? -v : v; } static int bad = 0; static void ok(bool v, const std::string& what) { printf("%s%s\n", v ? "ok   " : "FAIL ", what.c_str()); bad += !v; }
+struct Game {
+    void* B; Page P; double now; const Ran* r = nullptr; std::vector<std::string> told; double* head() const { return (double*)r->head; }
+    Game(const Bytes& parts, int tier) : B(game_borderNew()), P{ B }, now(p_clock()) { runMake(B, (const char*)parts.data(), unsigned(parts.size())); for (int k = 0; k < 3; k++) frame(); float* t = &P.set[size_t(P.runTakes)]; t[0] = float(tier + 1); t[5] = 1; t[6] = 1280; t[7] = 720; frame(); frame(); }
+    void frame() { now += 1000 / 60.0; std::vector<std::function<void()>> L; L.swap(next); for (auto& g : L) g(); placeFrame(); P.cross(); game_borderIn(B); game_borderHear(B); r = &runFrame(now, 16 / 9.0, 0); game_borderOut(B, r->t, now); for (auto& s : P.heard) told.push_back(s); P.heard.clear(); }
+    void fly(double s) { for (int k = 0; k < s * 60; k++) frame(); }
+    double num(const char* k) const { const std::string s = runSays(), w = std::string("\"") + k + "\":"; const size_t i = s.find(w); if (i == std::string::npos) { printf("no %s\n", k); exit(1); } const char* c = s.c_str() + i + w.size(); return atof(*c == '[' ? c + 1 : c); }
+    double high() const { const std::string s = runSays(); double x = 0, y = 0; sscanf(s.c_str() + s.find("\"at\":["), "\"at\":[%lf,%lf", &x, &y); return y; }
+    bool up(const char* cfg) { P.say(START, { 0 }, cfg); return comes(); }
+    bool comes() { for (int k = 0; k < 6000; k++) { frame(); if (r->state == 2 && num("warm") == 0) return true; if (runSays().find("\"failed\":\"\"") == std::string::npos) break; std::this_thread::sleep_for(std::chrono::milliseconds(1)); } puts(runSays().c_str()); return false; }
+    void key(int k, bool down) { P.say(KEY, { double(k), double(down) }, ""); }
+    bool heard(const std::string& s) const { for (auto& t : told) if (t.rfind(s, 0) == 0) return true; return false; }
+};
+extern "C" int game_worldCount(); // (with no World: 1, where the places' own data is, the session's)
+static int check(const Bytes& parts) {
+    Game G(parts, 0); const std::string W = "\"location\":\"islands\",\"time\":10,\"weather\":\"clear\",\"moon\":\"full\",\"realism\":\"pilot\"";
+    ok(G.up(("{" + W + ",\"mode\":\"free\",\"start\":\"runway\"}").c_str()), "a flight over the islands is there"); const double y0 = G.high(); G.fly(1); ok(G.num("ground") == 1 && ab(G.high() - y0) < 0.5, "it stands on the runway"); ok(G.heard("1 islands") && G.heard("5 {\"kind\":\"plane\"") && G.heard("3"), "the page is told: loading, begun, ready");
+    G.key(K_R, true); double t = 0; for (; t < 40 && G.num("speed") < 32; t += 0.5) G.fly(0.5); ok(G.num("speed") >= 32 && G.num("throttle") == 1, "held throttle: it runs up to 32 m/s"); G.key(K_DOWN, true); G.fly(1.2); G.key(K_DOWN, false); G.fly(6); ok(G.high() > y0 + 10 && G.num("ground") == 0, "pulled up, it climbs: " + std::to_string(G.high() - y0) + " m over the runway after 7 s");
+    const std::string e = runSays(); G.key(K_C, true); G.key(K_C, false); G.fly(0.2); ok(G.heard("13") || G.heard("12"), "the camera's button: another view, and its name"); G.P.say(PAUSE, { 1 }, ""); G.fly(0.2); const double s = G.num("steps"); G.fly(1); ok(G.num("steps") == s && G.num("why") == 1 && G.heard("7"), "paused, nothing moves"); G.P.say(PAUSE, { 0 }, ""); G.fly(0.5); ok(G.num("steps") > s, "and on again");
+    G.key(K_R, false); G.key(K_UP, true); for (t = 0; t < 30 && !G.num("over"); t += 0.5) G.fly(0.5); G.key(K_UP, false); ok(G.num("over") == 1 && G.heard("9"), "nose down into the ground: it's over, and the page is told");
+    const double n = G.num("flights"); G.P.say(RESTART, {}, ""); G.fly(0.1); ok(G.comes() && G.num("flights") == n + 1 && G.num("dead") == 0 && G.high() > y0 - 0.5 && G.high() < y0 + 0.5, "again: whole, on the runway"); G.fly(1);
+    G.P.say(END, {}, ""); G.fly(0.2); ok(G.r->state == 0 && !G.r->home && game_worldCount() == 1, "back to the hangar: no World is left behind");
+    // every start there is a design for, every tier: it is there, and flies on for 3 s
+    int bads = 0; for (int k = 0; k < 15; k++) for (const char* how : { "runway", "air" }) { char c[300]; snprintf(c, sizeof c, "{%s,\"mode\":\"%s\",\"start\":\"%s\",\"stock\":%d}", W.c_str(), k % 3 == 1 ? "rings" : k % 3 == 2 && k != 14 ? "landing" : "free", how, k); if (!G.up(c)) { bads++; printf("  design %d, %s\n", k, how); } G.fly(3); if (!(G.num("mass") > 50) || G.num("speed") != G.num("speed") || G.num("steps") < 60 || !(G.high() > -100)) { bads++; printf("  design %d, %s: %s\n", k, how, runSays().c_str()); } G.P.say(END, {}, ""); G.fly(0.1); } ok(!bads, "all fifteen stock designs, on the runway, in the air, through rings and in to land");
+    { Game* g = &G; const float t = 4; g->P.set[size_t(g->P.runTakes)] = t; g->fly(0.1); ok(g->up(("{" + W + ",\"start\":\"air\"}").c_str()) && g->num("tier") == 3, "at Ultra too"); g->fly(1); }
+    printf("%d failed\n", bad); return bad != 0;
+}
 int main(int argc, char** argv) {
-    if (argc < 5) return 2; Bytes parts; if (!readAll(argv[1], parts)) return 2; hookStops = [](const char* why) { printf("STOPPED: %s\n", why); fflush(stdout); }; void* B = game_borderNew(); runMake(B, (const char*)parts.data(), unsigned(parts.size())); Page P{ B };
-    const double secs = atof(argv[4]), t0 = p_clock(); double now = t0; const int tier = argc > 2 ? atoi(argv[2]) : 0; bool asked = false, up = false; double flown = 0, said = -1;
-    for (int f = 0; f < 60 * 600; f++) {
-        now += 1000 / 60.0; { std::vector<std::function<void()>> L; L.swap(next); for (auto& g : L) g(); placeFrame(); } P.cross(); game_borderIn(B); game_borderHear(B);
-        if (f == 2) { P.set[size_t(P.runTakes)] = float(tier + 1); P.set[size_t(P.runTakes) + 5] = 1; P.set[size_t(P.runTakes) + 6] = 1280; P.set[size_t(P.runTakes) + 7] = 720; } if (f == 5 && !asked) { asked = true; P.say(1, { 0 }, argv[3]); }
-        const Ran& r = runFrame(now, 16 / 9.0, 0); game_borderOut(B, r.t, now); for (auto& s : P.heard) printf("  page hears %s\n", s.c_str()); P.heard.clear(); if (r.state != 2 && !up) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); const std::string s = runSays(); if (s.find("\"failed\":\"\"") == std::string::npos) { puts(s.c_str()); return 1; } continue; }
-        if (!up) { up = true; printf("up after %.0f ms\n", p_clock() - t0); if (argc > 5) for (int k = 5; k < argc; k++) if (const char* e = strchr(argv[k], '=')) P.give(std::string(argv[k], size_t(e - argv[k])).c_str(), float(atof(e + 1))); }
-        flown += 1 / 60.0; if (int(flown) != said) { said = int(flown); puts(runSays().c_str()); } if (flown > secs) return 0;
-    }
-    puts("never up"); return 1;
+    if (argc < 3) return 2; Bytes parts; if (!readAll(argv[1], parts)) return 2; hookStops = [](const char* why) { printf("STOPPED: %s\n", why); fflush(stdout); }; if (!strcmp(argv[2], "check")) return check(parts); if (argc < 5) return 2;
+    Game G(parts, atoi(argv[2])); if (!G.up(argv[3])) return 1; for (int k = 0; k < atoi(argv[4]); k++) { puts(runSays().c_str()); G.fly(1); } for (auto& s : G.told) printf("  the page heard %s\n", s.c_str()); return 0;
 }

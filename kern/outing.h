@@ -95,11 +95,11 @@ struct Flying {
     if (going) spEnd(going); if (play) plEnd(play); if (round) rdEnd(round); if (fx) fxEnd(fx); if (eye) rigEnd(eye); if (pic) pcEnd(pic); hfree(sight); hfree(caller); hfree(race); hfree(landing); hfree(afoot); hfree(rig); hfree(seats); hfree(n); memset((void*)this, 0, sizeof *this);
   }
 };
-// the World stood on as far as its making goes by itself, for a flight before the rest of its steps are C++ (placeStand.h then does it, roads, squares and all): its grids, its water, snow and land cover, its natural ground past them.
+// the World stood on as far as its making goes by itself, for a flight before the rest of its steps are C++ (placeStand.h then does it, roads, squares and all): its grids, its water, snow and land cover.
 // Its roads are carved into the grids; their own surface and the junctions' are not laid over them yet
 static void stand() {
   Making& m = theMaking(); { const double d[5] = {m.half, m.step, m.st, 0, m.dSt != 0 ? m.dSt : 1}; const i32 n[3] = {m.N, m.R, m.dR}; groundSet(d, n, m.H, m.Hh, m.cityL, m.cityT); }
-  const auto& at = m.data->spot; const double d[6] = {m.wl, at.rwyH, sited(m.data->id, 0, "snowline", __builtin_nan("")), m.cx, m.cz, m.cSize}; const i32 n[2] = {at.desert, m.nCover}; worldSet(d, n, m.cover); decksSet(); hereIn(hereNew(m.land));
+  const auto& at = m.data->spot; const double d[6] = {m.wl, at.rwyH, sited(m.data->id, 0, "snowline", __builtin_nan("")), m.cx, m.cz, m.cSize}; const i32 n[2] = {at.desert, m.nCover}; worldSet(d, n, m.cover); decksSet();
 }
 enum { PART_IN = 16 }; static Row<bench::Part> DESIGN; static bool UPRIGHT; // (the one that flies next)
 } }
@@ -120,6 +120,7 @@ EX(ogWords) const char* ogWords(game::Sortie* S, double* o) {
 }
 EX(moonAge) double moonAge(double ms) { constexpr double SYNODIC = 29.530588853, NEW_MOON_2000 = 947182440.0 / 86400; const double d = ms / 86400000 - NEW_MOON_2000; return d - SYNODIC * fl(d / SYNODIC); } // (days since the last new moon at a time (ms since 1970): from a known one, 2000-01-06 18:14 UTC, and the synodic month)
 EX(ogBegan) const char* ogBegan(Flying* F) { static char o[300]; F->began(o); return o; }
+EX(ogOpened) void ogOpened() { hereIn(hereNew(game::theMaking().land)); } // (a World's making has been begun (plOpen): its natural ground, past its grids and before there are any)
 EX(ogStand) void ogStand() { OG::stand(); }
 EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace OG; Words w; if (!words(S->cfg, w)) { no("the flight's words are not right"); return 0; } if (!DESIGN.n) { no("nothing to fly"); return 0; } AtHome x; Flying* F = (Flying*)halloc(sizeof(Flying)); memset((void*)F, 0, sizeof *F); goTo(thePlace); if (F->begin(S, read, DESIGN.p, DESIGN.n, UPRIGHT, w)) return F; hfree(F); return 0; }
 EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, aspect); }
