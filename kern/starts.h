@@ -3,6 +3,7 @@
 #pragma once
 #include "fmath.h"
 #include "world.h"
+#include "made.h"
 namespace game { namespace starts {
 enum { RUNWAY, AIR, WATER, APPROACH, PAD, PARK, ROAD, EVEL, MARINA, WATERPARK, SITE, OTHER = -1 }; // (start ids: src/startChoice.js IDS. SITE: the site's own kind)
 enum { SPAWN_NONE, SPAWN_WATERPARK, SPAWN_AFLOAT, SPAWN_STAND, SPAWN_PARK, SPAWN_RUNWAY, SPAWN_PAD, SPAWN_WATER };
@@ -11,10 +12,8 @@ enum { PLANE, HELI, ROCKET, CAR, BIKE, BOAT }; // (src/vehicleKind.js KINDS)
 static double said[8];
 static bool isLandStart(int s) { return s == PARK || s == ROAD || s == EVEL; }
 
-// the player-facing kind (a car with real wings is a plane: it flies; a car or bike with a hull is an amphibian, not a boat)
-static int kind(bool boat, bool car, bool bike, bool heli, bool rocket, bool vertical, double wingArea) {
-  if (boat && !car) return BOAT; if (bike) return BIKE; if (heli) return HELI; if (car && wingArea < 0.5) return CAR; if (rocket && vertical) return ROCKET; return PLANE;
-}
+// the player-facing kind (bench.h Sort, in the same order)
+static int kind(bool boat, bool car, bool bike, bool heli, bool rocket, bool vertical, double wingArea) { return bench::sortOf(boat, car, bike, heli, rocket, vertical, wingArea); }
 
 struct Veh { bool car, boat, heli, vertical, floats; double wingArea; bool gearOK, hasEngine; };
 struct Cfg { int start, landStart, boatStart; bool landing; };
@@ -84,6 +83,16 @@ static Plan airStart(double rx, double L, double h, double above) {
   const Plan a = plan(1), b = plan(-1); return b.alt < a.alt - 50 ? b : a; // (the usual side unless the other is clearly lower)
 }
 
+// ---- put there: a vehicle at the runway's start (RUNWAY; a rocket standing on its tail), in the air on the runway's line (AIR: a helicopter hovering), or on its way in to land (APPROACH: gear and flaps down). x, len, h: the runway;
+// slot: its place among those who start together: side by side, stepped up. -> the plan, and the throttle it starts with
+struct Seated { Plan plan; double throttle; };
+static Seated seat(Vehicle& A, int start, double x, double len, double h, bool heli, bool vertical, double stall, int slot) {
+  Head& H = A.h; const double fast = clampd(stall - stall == 0 ? stall * 1.45 : 45, 32, 110); /* (none it could stall at: 45 m/s) */
+  if (start == AIR) { const Plan p = airStart(x, len, h, heli ? 120 : 450); const double aside = slot ? (slot % 2 ? 1 : -1) * (double)((slot + 1) / 2) * 70 : 0; made::spawn(A, x + aside, p.s * (len / 2 + 1200 + slot * 40), p.heading, 0, true, p.alt + slot * 30, heli ? 0 : fast * 1.1); H.flaps = 0; return {p, heli ? 0.5 : H.hasEngine != 0 ? 0.65 : 0}; }
+  if (start == APPROACH) { const Plan p = approach(x, len, h); made::spawn(A, x, p.s * (len / 2 - 380 + p.dist), p.heading, -0.02, true, p.alt, heli ? 20 : fast); H.gearDown = H.gearT = H.flaps = 1; return {p, heli ? 0.45 : 0.55}; }
+  made::spawn(A, x, len / 2 - 60, 0, vertical ? PI / 2 : 0, false, 0, 0); return {{1, 0, 0, 0, 0, h}, 0};
+}
+
 // where a flight will start, about, before the place's data is in. In the air: the side airStart / approach try first; other: the baked places where those planners choose the runway's other end (bit 1 the landing, bit 2 a helicopter)
 static void guess(const Veh& v, const Cfg& c, int other, double rx, double len, double& x, double& z) {
   const bool runway = c.start == RUNWAY; x = rx;
@@ -101,6 +110,8 @@ EX(stChoose) double* stChoose(int bits, double wingArea, int start, int landStar
   said[0] = c.start; said[1] = c.spawn; said[2] = c.site; said[3] = c.park; said[4] = c.wpark; said[5] = c.at; return said;
 }
 EX(stWater) double* stWater(int spot, double wx, double wz, int river) { using namespace game::starts; double x = 0, z = 0; said[0] = water(spot, wx, wz, river, x, z); said[1] = x; said[2] = z; return said; }
+// start: RUNWAY, AIR or APPROACH; flags: 1 a helicopter, 2 it stands on its tail -> which end of the runway, the throttle
+EX(stSeat) double* stSeat(double* d, const i32* n, int start, double x, double len, double h, int flags, double stall, int slot) { using namespace game::starts; game::Vehicle A = game::vehicleAt(d, n); const Seated p = seat(A, start, x, len, h, flags & 1, (flags & 2) != 0, stall, slot); said[0] = p.plan.s; said[1] = p.throttle; return said; }
 EX(stApproach) double* stApproach(double rx, double len, double h) { using namespace game::starts; const Plan p = approach(rx, len, h); said[0] = p.s; said[1] = p.dist; said[2] = p.deg; said[3] = p.worst; said[4] = p.heading; said[5] = p.alt; return said; }
 EX(stAirStart) double* stAirStart(double rx, double len, double h, double above) { using namespace game::starts; const Plan p = airStart(rx, len, h, above); said[0] = p.s; said[1] = p.heading; said[2] = p.alt; return said; }
 // bits, start as stChoose's

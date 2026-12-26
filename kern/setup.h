@@ -120,7 +120,7 @@ EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
     case lays::world_squares: K = blank<Sheets>(); break; case lays::world_parts: K = partsShown::open(S, (const Soil*)A, (const float*)(uptr)a[1]); break;
     case lays::world_roadGroup_structures: { Stood* s = stood::open(S, (Soil*)A, h->layer, FIXED); s->side = a[1]; K = s; break; }
     case lays::world_layout_structures: { Stood* s = stood::open(S, (Soil*)A, h->layer, LINED, 25); stood::wear(*s, stood::MASONRY); stood::wear(*s, stood::GRAVEL_BED); stood::wear(*s, stood::RAIL_DECK); stood::wear(*s, stood::TUBE); stood::wear(*s, stood::RAILWAY); K = s; break; } // (lining.h's parts, in their order; 25: its tubes just after the ground)
-    case lays::world_crowd_furn: { Stood* s = stood::open(S, (Soil*)A, h->layer, FURN); dressed(S, *h, s); for (int k = 0; k < (int)a[1]; k++) stood::many(*s, stood::BENCHES, ((const Given*)(uptr)a[2])[k]); K = s; break; }
+    case lays::world_crowd_furn: { Stood* s = stood::open(S, (Soil*)A, h->layer, FURN); dressed(S, *h, s); models::list(models::STORE->furniture, [&](int, models::Text t) { stood::many(*s, stood::BENCHES, sited::shapeNo(t)); }); models::rest(); K = s; break; }
     case lays::world_towns_signs: { Stood* s = stood::open(S, (Soil*)A, h->layer, SIGNS_); ((Signs*)(uptr)a[1])->again(); stood::wear(*s, stood::SHOP_SIGNS); stood::wear(*s, stood::STREET_SIGNS); stood::wear(*s, stood::SCREENS); K = s; break; } // (signs.h's runs, in their order)
     case lays::world_towns_bridges: { Stood* s = stood::open(S, (Soil*)A, h->layer, SPANS); dressed(S, *h, s); stood::bridges(*s, *(const Arches*)(a + 1)); K = s; break; }
     case lays::world_towns_bridgeLights: { Stood* s = stood::open(S, (Soil*)A, h->layer, FIXED); dressed(S, *h, s); stood::lights(*s, stood::NECKLACE, (int)a[1], (const float*)(uptr)a[2], (const float*)(uptr)a[3]); K = s; break; }
@@ -152,7 +152,7 @@ EX(layerEnd) void layerEnd(Stage* S, int layer, Kit* K) {
   switch (kind) {
     case D_DOME: case D_CUMULUS: case D_DECKS: case D_CLOUDSEA: case D_DROPS: case D_FLARE: case D_RIBBONS: case D_FALLS: aloftFree((Aloft*)K); return; case D_SEA: ((Sea*)K)->leave(); aloftFree((Aloft*)K); return;
     case D_EFFECTS: ((Effects*)K)->sonic.free(); break; case D_HUD: hfree(((Hud*)K)->glass.p); hfree(((Hud*)K)->in.p); break;
-    case D_GROUND: if (layer == lays::world_tiles_group) ((Ground*)K)->of->tiles.n = 0; ground::end((Ground*)K); return; case D_STOOD: case D_AIRSIDE: stood::end((Stood*)K); return; case D_ROAM: roam::end((Roam*)K); return; case D_THRONG: throngEnd((Throng*)K); return; case D_TUNNEL: case D_HANGAR: ((Chamber*)K)->end_(); hfree(K); return; case D_SITED: sited::end((sited::Sited*)K); return; case D_SQUARES: hfree(((Sheets*)K)->at); hfree(((Sheets*)K)->rims.p); break;
+    case D_GROUND: if (layer == lays::world_tiles_group) ((Ground*)K)->of->tiles.n = 0; ground::end((Ground*)K); return; case D_STOOD: case D_AIRSIDE: stood::end((Stood*)K); return; case D_ROAM: roam::end((Roam*)K); return; case D_THRONG: throngEnd((Throng*)K); return; case D_TUNNEL: case D_HANGAR: ((Chamber*)K)->end_(); hfree(K); return; case D_SITED: sited::end((sited::Sited*)K); return; case D_SQUARES: ((Sheets*)K)->room(); hfree(((Sheets*)K)->rims.p); break;
     case D_PARTS: pdFree((PartsDraw*)K); return; case D_TREES: ((grove::Trees*)K)->end_(); return; case D_CANOPY: return; /* (its blocks outlive the layer: the World's, src/farCanopy.js) */ default: break;
   } K->free(); hfree(K);
 }

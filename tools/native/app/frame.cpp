@@ -41,7 +41,7 @@ void give(double* d, const double* s) { for (int i = 0; i < NUMBERS; i++) __atom
 struct App {
     std::mutex lock; std::condition_variable done; std::deque<std::function<void()>> jobs; std::vector<Touch> touches; ALooper* loop = nullptr; bool started = false;
     /* the thread's own */
-    ANativeWindow* win = nullptr; AAssetManager* files = nullptr; bool core = false, front = false, asked = false; int w = 0, h = 0; double last = 0, t = 0, in[NUMBERS]{}, out[NUMBERS]{};
+    ANativeWindow* win = nullptr; AAssetManager* files = nullptr; bool core = false, front = false, asked = false; int w = 0, h = 0, pw = 0, ph = 0; double last = 0, t = 0, in[NUMBERS]{}, out[NUMBERS]{};
     uint32_t frames = 0, drawn = 0, windows = 0, torn = 0, errors = 0, nTouch[4] = {}, away = 0; std::string error; float at[2] = {}; std::vector<uint8_t> ev = std::vector<uint8_t>(1 << 16);
 
     void run() { loop = ALooper_prepare(0); { std::lock_guard<std::mutex> l(lock); started = true; } done.notify_all(); for (;;) { ALooper_pollOnce(-1, 0, 0, 0); for (;;) { std::function<void()> j; { std::lock_guard<std::mutex> l(lock); if (jobs.empty()) break; j = std::move(jobs.front()); jobs.pop_front(); } j(); } } }
@@ -54,7 +54,12 @@ struct App {
         if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; gameMake(files); }
         else if (core && sg_native_window(n, uint32_t(nw), uint32_t(nh))) LOG("window: %s", sg_last_error());
         if (win) ANativeWindow_release(win); win = n; if (!n) { away++; return; }
-        windows++; w = nw; h = nh; struct { SgRecordHeader r; SgViewport v; } q{ { SG_OP_VIEWPORT, 0, sizeof(SgViewport) }, { 0, 0, 0, uint32_t(w), uint32_t(h) } }; sg_tape((const uint8_t*)&q, sizeof q, 1); last = 0; ask();
+        windows++; w = nw; h = nh; pw = ph = 0; sized(); last = 0; ask();
+    }
+    /* the picture as big as the game wants it, the screen stretching it over the window */
+    void sized() {
+        const double k = std::min(1.0, std::max(0.2, gameShare())); const int nw = std::max(1, int(w * k + 0.5)), nh = std::max(1, int(h * k + 0.5)); if (nw == pw && nh == ph) return; pw = nw; ph = nh; ANativeWindow_setBuffersGeometry(win, k < 1 ? pw : 0, k < 1 ? ph : 0, 0);
+        struct { SgRecordHeader r; SgViewport v; } q{ { SG_OP_VIEWPORT, 0, sizeof(SgViewport) }, { 0, 0, 0, uint32_t(pw), uint32_t(ph) } }; sg_tape((const uint8_t*)&q, sizeof q, 1);
     }
     void ask() { if (asked || !win || !front) return; asked = true; AChoreographer_postFrameCallback64(AChoreographer_getInstance(), [](int64_t ns, void* me) { ((App*)me)->tick(ns * 1e-6); }, this); }
     void tick(double ms) {
@@ -62,18 +67,19 @@ struct App {
         const double dt = last ? std::min(0.1, std::max(0.0, (ms - last) / 1e3)) : 1 / 60.0; last = ms; t += dt; frames++;
         std::vector<Touch> now_; { std::lock_guard<std::mutex> l(lock); now_.swap(touches); } for (auto& q : now_) { nTouch[q.what]++; if (q.what < 3) { at[0] = q.x; at[1] = q.y; } }
         Block* b = gBlock; { double v[NUMBERS]; const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->page.load(std::memory_order_acquire); take(v, b->in); std::atomic_thread_fence(std::memory_order_acquire); if (!(c & 1) && b->page.load(std::memory_order_relaxed) == c) memcpy(in, v, sizeof in); else torn++; if (own) gCopy.unlock(); } /* (caught in the middle of being written: last frame's do) */
-        const Frame f{ dt, t, w, h, now_.data(), int(now_.size()), in, out, sg_frame_ready() != 0 }; { std::lock_guard<std::mutex> l(gCross); game_borderIn(gBorder); } game_borderHear(gBorder); filesDeliver(); gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } sg_frame(nullptr, 0); events();
+        sized(); const Frame f{ dt, t, now(), w, h, pw, ph, now_.data(), int(now_.size()), in, out, sg_frame_ready() != 0 }; { std::lock_guard<std::mutex> l(gCross); game_borderIn(gBorder); } game_borderHear(gBorder); filesDeliver(); gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } sg_frame(nullptr, 0); events();
         { const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->native.load(std::memory_order_relaxed); b->native.store(c + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); give(b->out, out); b->native.store(c + 2, std::memory_order_release); if (own) gCopy.unlock(); }
         SgStats s; sg_stats(&s); drawn += s.rendered; if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; }
     }
     void events() { for (uint32_t n; (n = sg_events(ev.data(), uint32_t(ev.size())));) { if (n & SG_EVENTS_TOO_BIG) { ev.resize(n & ~SG_EVENTS_TOO_BIG); continue; } for (uint32_t a = 0; a < n;) { SgRecordHeader h; memcpy(&h, &ev[a], 8); gameEvent(h.op, &ev[a + 8], h.size); a += 8 + h.size; } } }
     std::string says() {
         SgStats s{}; if (core) sg_stats(&s); uint32_t sh[7]; sg_native_shader_counts(sh); char b[900];
-        snprintf(b, sizeof b, "{\"core\":%d,\"window\":%d,\"front\":%d,\"size\":[%d,%d],\"frames\":%u,\"drawn\":%u,\"time\":%.3f,\"windows\":%u,\"away\":%u,\"torn\":%u,\"touches\":[%u,%u,%u,%u],\"at\":[%.0f,%.0f],\"in\":[%g,%g,%g],\"shared\":%d,\"made\":%u,\"kept\":%u,\"store\":[%u,%u,%u,%u,%u],\"pending\":%u,\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"error\":\"%.200s\",\"game\":%s}",
-            core, win != nullptr, front, w, h, frames, drawn, t, windows, away, torn, nTouch[0], nTouch[1], nTouch[2], nTouch[3], at[0], at[1], in[0], in[1], in[2], gBlock != &gOwn, sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], s.compilesPending, s.draws, s.triangles, errors, error.c_str(), core ? gameSays().c_str() : "null"); return b;
+        snprintf(b, sizeof b, "{\"core\":%d,\"window\":%d,\"front\":%d,\"size\":[%d,%d],\"picture\":[%d,%d],\"frames\":%u,\"drawn\":%u,\"time\":%.3f,\"windows\":%u,\"away\":%u,\"torn\":%u,\"touches\":[%u,%u,%u,%u],\"at\":[%.0f,%.0f],\"in\":[%g,%g,%g],\"shared\":%d,\"made\":%u,\"kept\":%u,\"store\":[%u,%u,%u,%u,%u],\"pending\":%u,\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"error\":\"%.200s\",\"game\":%s}",
+            core, win != nullptr, front, w, h, pw, ph, frames, drawn, t, windows, away, torn, nTouch[0], nTouch[1], nTouch[2], nTouch[3], at[0], at[1], in[0], in[1], in[2], gBlock != &gOwn, sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], s.compilesPending, s.draws, s.triangles, errors, error.c_str(), core ? gameSays().c_str() : "null"); return b;
     }
 } A;
 }
+void* gameBorder() { return gBorder; }
 #define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
 JNI(void, start)(JNIEnv* E, jclass, jobject assets, jstring dir, jstring materials) {
     if (A.loop) return; const char *d = E->GetStringUTFChars(dir, 0), *m = E->GetStringUTFChars(materials, 0); sg_native_shaders((std::string(d) + "/shaders").c_str(), m); E->ReleaseStringUTFChars(dir, d); E->ReleaseStringUTFChars(materials, m);

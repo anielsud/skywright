@@ -34,9 +34,12 @@ struct Whole {
       for (int k = 0; k < L->nPuff; k++) { const Launch::Puff& q = L->puff[k]; F.smoke.add(q.at.x, q.at.y, q.at.z, q.v.x, q.v.y, q.v.z, q.life, q.s0, q.s1, q.col[0], q.col[1], q.col[2], q.a, q.drag, q.grav); }
     }
     if (Sonic* S = its<Sonic>(SONIC)) { const float c[3] = {(float)X.s.cLit.x, (float)X.s.cLit.y, (float)X.s.cLit.z}; S->step(F, A, dt, in.seen != 0, in.damp, c); if (P.own) P.own->aired(A, *S, in.seen != 0); }
-    Street& T = *its<Street>(STREET); T.fresh = in.fresh != 0; T.clock = in.clock; T.ways(false); T.cam = 1; T.surf = in.surf != 0; T.night = in.dark != 0; T.camx = eye.x; T.camy = eye.y; T.camz = eye.z; out.drove = T.update(dt); T.fly(dt);
-    Movers& M = *its<Movers>(MOVERS); M.boats(dt, in.now, &eye); M.heli(dt); M.plane(dt); for (int k = 0; k < M.nPuff; k++) { const double* q = M.puff[k]; F.smoke.add(q[0], WLD.water + 0.3, q[1], q[2], 0.2, q[3], 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); } // (the boats' wakes)
-    out.heli = M.R[HELI].p; out.land = M.H.land; out.plane = M.R[PLANE].p; Nav *a = its<Nav>(NAV_HELI), *b = its<Nav>(NAV_PLANE); out.lampsHeli = a ? a->frame(dt, out.land, 0, in.lamps, in.fog, 0) : 0; out.lampsPlane = b ? b->frame(dt, 1, 0, in.lamps, in.fog, 0) : 0;
+    out.drove = 0; if (its<Street>(STREET)) { Street& T = *its<Street>(STREET); T.fresh = in.fresh != 0; T.clock = in.clock; T.ways(false); T.cam = 1; T.surf = in.surf != 0; T.night = in.dark != 0; T.camx = eye.x; T.camy = eye.y; T.camz = eye.z; out.drove = T.update(dt); T.fly(dt); } // (none: a place with no traffic in it)
+    if (its<Movers>(MOVERS)) {
+      Movers& M = *its<Movers>(MOVERS); M.boats(dt, in.now, &eye); M.heli(dt); M.plane(dt); for (int k = 0; k < M.nPuff; k++) { const double* q = M.puff[k]; F.smoke.add(q[0], WLD.water + 0.3, q[1], q[2], 0.2, q[3], 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); } // (the boats' wakes)
+      out.heli = M.R[HELI].p; out.land = M.H.land; out.plane = M.R[PLANE].p;
+    }
+    Nav *a = its<Nav>(NAV_HELI), *b = its<Nav>(NAV_PLANE); out.lampsHeli = a ? a->frame(dt, out.land, 0, in.lamps, in.fog, 0) : 0; out.lampsPlane = b ? b->frame(dt, 1, 0, in.lamps, in.fog, 0) : 0;
     nDown = 0; out.met = FL.nEv; P.met(A); if (F.wake && in.boat != 0) F.wake->step(F, A, dt); const V3 wind = X.s.windBase + X.s.gust; fxStep(&F, dt, wind.x, wind.z);
     if (Wreck* K = its<Wreck>(WRECK); K && K->H.n) for (int k = 0; k < P.out.parts; k++) K->frame(P.out.h, eye.x, eye.z); // (nothing touched yet: nothing to do)
     if (Wreck* K = its<Wreck>(WRECK)) K->fx = &F;

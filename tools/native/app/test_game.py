@@ -1,0 +1,95 @@
+"""The game's own page over the C++ game, as a player has it: opened, a saved vehicle that is no stock one taken from the menu, a flight begun by the page's buttons, its controls touched, paused, left and
+come back to, ended, and the hangar again; what the statistics would be told, and that nothing leaves the app:
+  tools/native/app/build.sh --page page.apk; tools/native/emulator.sh python3 tools/native/app/test_game.py page.apk [--pictures DIR]
+The page is stamped here as a deploy stamps it, so that only the app's own guard keeps its statistics in. How a flight itself goes, with nothing drawn: run_test.sh"""
+import glob, json, os, sys, time, urllib.request, zipfile
+sys.dont_write_bytecode = True; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import websockets.sync.client
+import test_store
+REPO = test_store.REPO; ID = 'com.skywright.frame'
+# in the page: its own modules, a receiver in place of the statistics service, and what the game's module or picture would have been fetched as
+READY = "(async () => { const { link } = await import('./src/link.js'); return !!link.P?.run && !document.querySelector('#splash') && link.P.run.state === 0 && !!document.querySelector('#stats')?.textContent; })()"
+CATCH = """(async () => { const { Analytics } = await import('./src/analytics.js'), was = Analytics.prototype.capture; window.__told = []; window.__sent = [];
+  Analytics.prototype.capture = function (n, p) { window.__told.push([n, JSON.parse(JSON.stringify(p ?? {})), this.on]); return was.call(this, n, p); };
+  const f = window.fetch; window.fetch = (u, ...a) => { if (/posthog/.test(String(u?.url ?? u))) { window.__sent.push(String(u)); return Promise.resolve(new Response('')); } return f(u, ...a); }; navigator.sendBeacon = (u) => { window.__sent.push(String(u)); return true; };
+  window.__raw = f; window.__hand = []; for (const k of ['pointerdown', 'pointerup', 'pointercancel', 'touchcancel', 'click']) addEventListener(k, (e) => window.__hand.push(k + ' ' + (e.target.id || e.target.dataset?.tab || e.target.className || e.target.tagName)), true); return true; })()"""
+FETCHED = "performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => /\\.(js|wasm)$/.test(p))"
+
+
+def run(apk, g):
+    adb, log, do, ok, wait, state, shot = (g[k] for k in ('adb', 'log', 'do', 'ok', 'wait', 'state', 'shot')); site = test_store.Site(apk); data = {}; run_ = lambda: state()['game']['run']
+    with zipfile.ZipFile(apk) as z: data = {n[len('assets/seed/'):]: z.read(n) for n in z.namelist() if n.startswith('assets/seed/assets/') and n != 'assets/seed/assets/manifest.json'}
+    for f in glob.glob(f'{REPO}/assets/real/islands/**', recursive=True) + glob.glob(f'{REPO}/assets/walls/*') + glob.glob(f'{REPO}/assets/thumbs/*') + [f'{REPO}/assets/landmarks/liberty.glb']:
+        if os.path.isfile(f): data[os.path.relpath(f, REPO)] = open(f, 'rb').read()
+    v = site.page['src/version.js'].replace(b"COMMIT = 'dev'", b"COMMIT = '9a67a7d'"); assert v != site.page['src/version.js']
+    def js(expr, s=60):
+        def page():
+            pid = adb('shell', 'pidof', ID).strip()
+            if not pid: return None
+            adb('forward', 'tcp:9334', f'localabstract:webview_devtools_remote_{pid}')
+            try: L = json.load(urllib.request.urlopen('http://127.0.0.1:9334/json', timeout=10))
+            except OSError: return None
+            return next((q['webSocketDebuggerUrl'] for q in L if q['type'] == 'page' and q['url'].startswith(site.url) and '__app-boot' not in q['url']), None)
+        with websockets.sync.client.connect(wait(page, 'the page', s), max_size=None, open_timeout=30) as w:
+            w.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': expr, 'awaitPromise': True, 'returnByValue': True}}))
+            while True:
+                r = json.loads(w.recv(timeout=s))
+                if r.get('id') == 1: assert 'exceptionDetails' not in r['result'], (expr[:200], r['result']); return r['result']['result'].get('value')
+    P = lambda what: js(f"import('./src/link.js').then(({{ link }}) => link.P.{what})")
+    def spot(sel, x=.5, y=.5): # (a place on something of the page's, in the screen's pixels: seen, and not under anything else)
+        r = wait(lambda: js(f"(() => {{ const e = document.querySelector({json.dumps(sel)}); if (!e) return null; e.scrollIntoView({{ block: 'nearest' }}); const r = e.getBoundingClientRect(), x = r.x + r.width * {x}, y = r.y + r.height * {y}, t = document.elementFromPoint(x, y); return r.width && (t === e || e.contains(t)) ? [x * devicePixelRatio, y * devicePixelRatio] : null; }})()"), f'{sel} to touch', 40); return [str(int(v)) for v in r]
+    def press(sel, **k): # (a busy emulator can hold a finger up so long that it is no tap: again then, and said)
+        for _ in range(4):
+            js('window.__hand.length = 0'); adb('shell', 'input', 'tap', *spot(sel, **k))
+            if until(lambda: js("window.__hand.some((e) => e.startsWith('click'))"), 8): time.sleep(.5); return
+            print(f"     {sel}: no click came of a tap: {js('window.__hand')}", flush=True)
+    def until(f, s=60):
+        t = time.time()
+        while not (r := f()) and time.time() - t < s: time.sleep(.5)
+        return r
+    def seen(name): n = state()['drawn']; until(lambda: state()['drawn'] > n + 12, 120); time.sleep(1.5); return shot(name)
+    start = lambda: (adb('shell', 'am', 'force-stop', ID), adb('logcat', '-c'), adb('shell', 'am', 'start', '-n', f'{ID}/.Main', '--es', 'site', site.url), wait(lambda: js(READY), 'the hangar', 240))
+    try:
+        site.publish(data, {**site.page, 'src/version.js': v, 'src/stamps.js': open(f'{REPO}/src/stamps.js', 'rb').read()}); adb('reverse', f'tcp:{site.port}', f'tcp:{site.port}'); adb('shell', 'am', 'force-stop', ID); adb('shell', 'pm', 'clear', ID)
+        start(); had = lambda: (do('store'), time.sleep(1), json.loads([l[6:] for l in log() if l.startswith('store {')][-1]))[2]; until(lambda: (lambda r: r['ready'] or r['set'] == site.version)(had()), 120)
+        # a player's own: a stock one with a smoke generator more, saved as the page saves it, and Low for this slow machine
+        js("""import('./src/page/lists.js').then(({ PRESETS }) => { const d = structuredClone(PRESETS[0]); d.name = 'Test Bird'; d.parts.push({ ...structuredClone(d.parts[0]), id: 'x_smoke', parent: 0 }); localStorage.setItem('skywright.designs', JSON.stringify([d]));
+          localStorage.setItem('skywright.settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('skywright.settings') || '{}'), quality: 'low', touch: 'on', v: 3 })); return 1; })"""); time.sleep(6)
+        start(); ok(had()['set'] == site.version, 'the page is the site\'s, stamped as a deploy'); js(CATCH); F = js(FETCHED); bad = [p for p in F if '/vendor/' in p and 'peerjs' not in p or p.endswith(('.wasm', '/gameHere.js', 'K.js', '/linkWasm.js'))]
+        ok(len(F) > 20 and not bad, f'the page is up in the hangar, {len(F)} scripts and none of the game\'s ({bad[:5]})'); r = run_(); ok(r['state'] == 0 and r['hangar'] == 1, 'the C++ has its hangar open'); seen('hangar')
+        n0 = js("import('./src/page/lists.js').then(({ PRESETS }) => PRESETS[0].parts.length)"); press('#btn-planes'); press('[data-tab="mine"]'); seen('vehicles'); press('.row2 [data-load="mine:0"]')
+        ok(until(lambda: js("document.querySelector('#plane-name').value") == 'Test Bird', 20) and P('hangar.told') > 0, 'a saved vehicle, chosen from the menu'); seen('chosen')
+        # a flight, by the page's buttons
+        press('#btn-fly'); press('[data-loc="islands"]'); seen('setup'); press('#go'); until(lambda: run_()['state'] == 1 or run_()['state'] == 2, 20); shot('loading'); r = until(lambda: (lambda r: (r['state'] == 2 and r['warm'] == 0 or r['failed']) and r)(run_()), 300)
+        ok(r and not r['failed'] and r['place'] == 'islands' and r['parts'] == n0 + 1 and r['ground'] == 1, f"it flies that design: {r and r['parts']} parts (the stock one has {n0}), on the runway: {r and r['failed']}")
+        T = js("[document.querySelector('#loading').classList.contains('show'), document.querySelector('#flight-ui').style.display, document.body.classList.contains('touch-on'), document.querySelector('#hud').textContent]"); ok(not T[0] and T[1] == '' and T[2], 'the loading screen is gone, the flight\'s screen and its touch controls are up'); seen('runway')
+        told = lambda name: js(f"window.__told.filter((e) => e[0] === {json.dumps(name)})"); b = told('flight_start'); d = b and b[0][1] or {}
+        ok(len(b) == 1 and d['plane'] == 'custom' and d['kind'] == 'plane' and d['location'] == 'islands' and d['start'] == 'runway' and d['parts'] == n0 + 1 and d['engine'] is True and 'x_smoke' in d['part_types'] and d['design_hash'] and d['touch'] is True, f'flight_start is put together: {json.dumps(d)[:300]}')
+        a = until(lambda: told('flight_ready'), 10); ok(len(a) == 1 and a[0][1]['renderer'] == 'native' and a[0][1]['ready_via'] == 'loaded', f"flight_ready: {a and a[0][1]['total_ms']} ms")
+        # the throttle's slider under a finger, then the stick
+        x, y = spot('.t-throttle', y=.9); _, top = spot('.t-throttle', y=.04); adb('shell', 'input', 'swipe', x, y, x, top, '900'); r = until(lambda: (lambda r: r['throttle'] > .85 and r)(run_()), 20); ok(r, f"a finger on the throttle: {run_()['throttle']}")
+        r = until(lambda: (lambda r: r['speed'] > 34 and r)(run_()), 60); ok(r, f"it runs up: {run_()['speed']} m/s"); y0 = run_()['at'][1]; x, y = spot('.t-stick-zone', x=.5, y=.5)
+        for _ in range(6): # (a pull, as long as it needs one)
+            adb('shell', 'input', 'swipe', x, y, x, str(int(y) + 130), '1500')
+            if (r := run_())['at'][1] > y0 + 12 or r['dead']: break
+        ok(r['at'][1] > y0 + 5 and not r['dead'], f"a pull on the stick: {r['at'][1] - y0:.1f} m up"); seen('climb')
+        # paused by the back button, and on again; by leaving the app
+        adb('shell', 'input', 'keyevent', 'BACK'); m = "document.querySelector('#modal-root h2')?.textContent"; ok(until(lambda: run_()['why'] == 1, 15) and js(m) == 'Paused', 'the back button pauses, the menu is up'); a = run_(); time.sleep(2); ok(run_()['steps'] == a['steps'], 'and nothing moves'); seen('paused')
+        adb('shell', 'input', 'keyevent', 'BACK'); ok(until(lambda: run_()['steps'] > a['steps'] and run_()['why'] == 0, 15) and not js(m), 'back again: on with it')
+        adb('shell', 'input', 'keyevent', 'HOME'); time.sleep(4); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); time.sleep(3); b = run_(); ok(until(lambda: run_()['why'] == 1, 15) and js(m) == 'Paused' and b['flights'] == 1, 'the app left and come back to: paused, the same flight')
+        press('[data-a="hangar"]'); ok(until(lambda: run_()['state'] == 0, 20) and until(lambda: run_()['hangar'] == 1, 5) and js("document.querySelector('#hangar-ui').style.display") == '' and js("document.querySelector('#plane-name').value") == 'Test Bird', 'and back in the hangar, the same vehicle there'); seen('back')
+        e = until(lambda: told('flight_end'), 10) or [[0, {}]]; d = e[0][1]; ok(len(e) == 1 and d.get('exit') == 'hangar' and d['plane'] == 'custom' and d['design_hash'] == told('flight_start')[0][1]['design_hash'] and d['max_speed_kmh'] > 100 and d['renderer'] == 'native' and d['fps_avg'], f'flight_end is put together: {json.dumps(d)[:400]}')
+        # nothing of it was sent, and nothing could be
+        ok(js('window.__told.length') >= 3 and not js('window.__told.some((e) => e[2])') and js('window.__sent') == [] and not js("localStorage.getItem('skywright.analyticsQueue')"), f"{js('window.__told.length')} events, none sent or kept for later"); ok(not any('kept back' in l for l in log()), 'none was even tried')
+        ok(js("window.__raw('https://eu.i.posthog.com/batch/', { method: 'POST', body: '{}' }).then((r) => r.status, () => 0)") in (0, 403) and any('kept back' in l for l in log()), 'one sent by hand stops in the app')
+        # the settings, and the back button over them
+        js("""(async () => { document.querySelector('#btn-settings').click(); })()"""); seen('settings'); ok(js("!!document.querySelector('#modal-root .modal')"), 'the settings open'); adb('shell', 'input', 'keyevent', 'BACK'); time.sleep(1); ok(not js("!!document.querySelector('#modal-root .modal')"), 'the back button closes them')
+        s = state(); ok(not s['errors'], f"the core has no complaint: {s['error']}"); bad = [l for l in log() if l.startswith('page: ') and ('rror' in l)]; ok(not bad, f'the page said no error {bad[:3]}')
+        time.sleep(5); start(); ok(js("JSON.parse(localStorage.getItem('skywright.designs'))[0].name") == 'Test Bird' and js("document.querySelector('#plane-name').value") == 'Test Bird', 'closed and opened again: the saved vehicle is there, and it stands in the hangar')
+    finally: site.close()
+
+
+if __name__ == '__main__':
+    A = sys.argv[1:]; P_ = A[A.index('--pictures') + 1] if '--pictures' in A else None; A = [a for a in A if a not in ('--pictures', P_)]
+    sys.argv = ['test.py', A[0]] + (['--pictures', P_] if P_ else []); src = open(f'{HERE}/test.py').read(); g = {'__name__': 'x', '__file__': f'{HERE}/test.py'}; exec(src[:src.index('\nif not test_store.on_the_mac()')], g)
+    g['adb']('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); g['adb']('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); g['adb']('install', '-r', A[0]); g['adb']('logcat', '-G', '8M'); run(A[0], g); print(f"{g['count']} checks, {len(g['bad'])} failed"); sys.exit(bool(g['bad']))

@@ -1,7 +1,10 @@
 // The ground round the camera (kern/closeup.h): the patch, the baked grid itself, and inside it the detail, the ground physics stands on every few
 // metres. They are worked out and kept in the World's module; the layer that draws them (gfx/layers/terrain.js) is told where.
-import { WorldK } from './worldK.js';
+import { WorldK, noWorld } from './worldK.js';
 import { outOf } from './kernMod.js';
+
+// how big they are at a quality: [the patch's cells a side, [the detail's, how far apart its points are]]
+export function closeSize(tier) { const E = noWorld().E, [P, D, DS] = new Float64Array(E.memory.buffer, E.cuSize(['low', 'medium', 'high', 'ultra'].indexOf(tier)) >>> 0, 3); return [P, [D, DS]]; }
 
 // one of the two squares: shown (the camera is where it's wanted), covered (all of it lies under the layout's own ground: runtime.js coverRect)
 class Square {
@@ -16,11 +19,11 @@ class Square {
 }
 
 export class CloseUpK {
-  // P: the patch's cells a side; D, DS: the detail's, and how far apart its points are; under, inner: what the core's and the patch's materials leave out
-  constructor(w, P, [D, DS], under, inner) { this.w = w; this.size = [P, D, DS]; this.skips = [under, inner]; this.patch = new Square(this, 0); this.detail = new Square(this, 1); this.K = null; }
+  // size: the patch's cells a side, the detail's, and how far apart its points are; none: the World's own, made with its build (kern/placeStand.h); under, inner: what the core's and the patch's materials leave out
+  constructor(w, size, under, inner) { this.w = w; const B = w.building; this.own = size ? 0 : B.is._close; this.size = size || [...B.view(Int32Array, this.own + 148, 2), B.view(Float64Array, this.own + 160, 1)[0]]; this.skips = [under, inner]; this.patch = new Square(this, 0); this.detail = new Square(this, 1); this.K = null; }
   get E() { return this.K.E; }
   // in the module that has this World's ground now
-  open() { const K = WorldK.of(this.w); if (K === this.K) return; this.K = K; this.p = K.E.cuNew(...this.size, this.w.loc.city ? 1 : 0) >>> 0; }
+  open() { const K = WorldK.of(this.w); if (K === this.K) return; this.K = K; this.p = this.own && K.E === this.w.building.E ? this.own : K.E.cuNew(...this.size, this.w.loc.city ? 1 : 0) >>> 0; }
   get view() { const b = this.E.memory.buffer; if (b !== this.b) { this.b = b; this._n = new Float64Array(b, this.p, 16); this._i = new Int32Array(b, this.p + 128, 5); } return this; }
   get nums() { return this.view._n; }
   get ints() { return this.view._i; }

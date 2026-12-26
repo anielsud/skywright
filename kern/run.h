@@ -60,7 +60,7 @@ struct Sortie {
 #define N_(n) double n;
   RN_NUMS(N_)
 #undef N_
-  border::Border* B; Mixer* M; Pace* P; Govern Q; Job job[64]; int nJob, atJob; Timer timer[32]; int nTimer; double last, at, was, best, stat[STATS], how[8]; bool armed, seen, hinted, mendHinted, reasonsTold; char cfg[TEXT], names[TEXT / 2], title[96], outcome[24];
+  border::Border* B; Mixer* M; Pace* P; Govern Q; Job job[64]; int nJob, atJob; Timer timer[32]; int nTimer; double last, at, was, best, stat[STATS], how[8]; bool stays, armed, seen, hinted, mendHinted, reasonsTold; char cfg[TEXT], names[TEXT / 2], title[96], outcome[24];
   double dead, still, ground, boat, damaged; void* going; // (of the vehicle, as the last frame left it; going: what steps the flight there is: step.h)
 
   // ---- small things
@@ -97,7 +97,7 @@ struct Sortie {
   void go() { state = LOADING; tiers(); todo(MAKE); }
   // the place is there, and what flies in it: begun, the loading screen still up. kind: vehicleKind.js KINDS; real: 0 Arcade, 1 Pilot, 2 Simulator; stands: it stands on wheels, skids or water; hint: what its kind is told first (T_HINT's words)
   void made(double now, double k, double r) {
-    B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; near_ = mends = spot = 0; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0; bolt = __builtin_nan("");
+    B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; stays = false; /* (stays: whoever flies it can't get out, step.h shut: not offered) */ near_ = mends = spot = 0; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0; bolt = __builtin_nan("");
     for (double& s : stat) s = 0; stat[7] = __builtin_nan(""); title[0] = outcome[0] = 0; if (k == 4 || k == 5 || k == 3 || k == 2) later(now, 1500, T_HINT, k, r); else if (k == 1) later(now, 1500, T_HINT, k, r);
   }
   void failed(const char* s) { leave(false); /* (its loading screen up: a file of the ground that can't be used) */ state = HANGAR; begun = 0; B->tellText(Tell::failed, s); }
@@ -202,7 +202,7 @@ struct Sortie {
       damaged = 0; for (int k = 0; k < A.np && damaged == 0; k++) damaged = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; if (dead == 0 && Pl.own && Pl.own->dented != 0) damaged = 1; return;
     }
     if (Race* C = R.its<Race>(Whole::RACE)) race(*C); if (Approach* C = R.its<Approach>(Whole::APPROACH)) approach(*C, h);
-    if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_ != 0; mends = K->out.mend != 0; spot = K->out.spot != 0; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; }
+    if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_ != 0; mends = K->out.mend != 0; spot = K->out.spot != 0 && !stays; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; }
     if (foot == 0 && spot != 0 && black == 0 && !hinted && time > 12) { hinted = true; say("canGetOut"); } if (canMend() && !mendHinted) { mendHinted = true; say("canMend"); } // (once a session: the first stop with somewhere to step, the first damage faced)
     if (const Caller* C = R.its<Caller>(Whole::CALLER)) for (int i = 0; M && i < (int)C->nSaid; i++) M->say(call((int)C->said[i]));
     if (Pl.heard.over > 0) end((int)Pl.heard.over, 0, 0, 0);
@@ -282,7 +282,7 @@ struct Sortie {
 
   // ---- what the page is shown
   void shows() {
-    auto& S = B->show<border::Run>(); S.state = state; S.why = why; S.foot = foot; S.exit = !flying() || black != 0 ? 0 : foot != 0 ? (near_ != 0 ? 2 : 0) : spot != 0; S.mend = canMend(); S.warm = warm; S.wait = waits; S.black = black; S.over = over; S.hud = hud; S.tier = tier; S.fps = jround(Q.fps); S.res = jround(ratio * 100); S.lite = Q.level; S.debug = debug;
+    auto& S = B->show<border::Run>(); S.state = state; S.why = why; S.foot = foot; S.exit = !flying() || black != 0 ? 0 : foot != 0 ? (near_ != 0 ? 2 : 0) : spot != 0; S.mend = canMend(); S.warm = warm; S.wait = waits; S.black = black; S.over = over; S.hud = hud; S.tier = tier; S.autoTier = autoTier; S.fps = jround(Q.fps); S.res = jround(ratio * 100); S.lite = Q.level; S.debug = debug;
   }
 };
 }
@@ -329,6 +329,7 @@ EX(rnTick) int rnTick(Sortie* S, double now, double t) { return S->tick(now, t);
 EX(rnHangar) int rnHangar(Sortie* S, int want, int other) { return S->hangar(want != 0, other != 0); }
 EX(rnStep) int rnStep(Sortie* S, double dt) { return S->step(dt); }
 EX(rnMade) void rnMade(Sortie* S, double now, double kind, double real, int credit, int park) { S->made(now, kind, real); if (credit) S->later(now, 4000, Sortie::T_CREDIT); if (park) S->later(now, 3800, Sortie::T_PARK); }
+EX(rnShare) double rnShare(const Sortie* S) { const double d = S->set().dpr; return d > 0 ? lo(1, S->ratio / d) : 1; } // (how many of the picture's pixels one of the screen's is)
 EX(rnFlight) int rnFlight(Sortie* S) { return S->B->flight; }
 EX(rnBetter) void rnBetter(Sortie* S) { S->better(); }
 // how far the place has come (0..1), and the paint being got ready: left, of all; the debug line's numbers

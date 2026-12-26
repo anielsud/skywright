@@ -1,16 +1,19 @@
 // The log: what the game keeps about a flight (../logbook.h), and the records it makes of it for the page to send. Its part of the border (../border.h; how to fill it in: src/link.js)
 // Each event is one record, as JSON text: the page sends it under the event's name (src/page/flightLog.js). None is about "the flight that's on": a flight's last record is read after it's over.
+//   note "kind<tab>detail": a line of the black box from the page (a script's error, a warning)
 //   report: a question, answered with the black box's last two minutes {"path":[..],"events":[..]}
 #include "logbook.h"
 #define LOG_SHOWS(X, R)
 #define LOG_TELLS(X, F) X(flightEnd) X(partLost) X(onFoot) X(missionDone) X(space) X(autoQuality) X(flightPerf)
 #define LOG_TAKES(X, R)
-#define LOG_HEARS(X, F) X(report)
+#define LOG_HEARS(X, F) X(report) X(note)
 SECTION(Log, LOG, 5, 0)
 // the logbook there is: made the first time it's asked for, and kept as long as the game is
 static ::game::Logbook* bookOf(Border& B) { ::game::Logbook* L = B.its<::game::Logbook>(Log::NO); if (!L) { AtHome s; L = (::game::Logbook*)halloc(sizeof(::game::Logbook)); memset((void*)L, 0, sizeof *L); L->fpsLow = INF; B.with[Log::NO] = L; } return L; }
 static void hear(Border& B, Log::Hear what, const Rec& r) {
-  if (what != Log::Hear::report) return; ::game::Logbook& L = *bookOf(B); L.dump(); if (!B.answerText(r.no, r.flight, L.out)) B.answer(r.no, r.flight);
+  ::game::Logbook& L = *bookOf(B);
+  if (what == Log::Hear::note) { const char* s = r.text(); int k = 0; while (k < r.bytes && s[k] != '\t') k++; ::game::Logbook::Note& e = L.add(s, k); if (k < r.bytes) ::game::Logbook::copy(e.detail, s + k + 1, r.bytes - k - 1, ::game::Logbook::NOTE); return; }
+  if (what != Log::Hear::report) return; L.dump(); if (!B.answerText(r.no, r.flight, L.out)) B.answer(r.no, r.flight);
 }
 // ---- the game's side of it (src/logK.js, until the flight is run here)
 EX(lgOf) ::game::Logbook* lgOf(Border* B) { return bookOf(*B); }

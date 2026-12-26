@@ -18,7 +18,9 @@ namespace game {
 enum Drawn { D_THINGS, D_GROUND, D_SQUARES, D_AIR, D_SLOTS, D_DOME, D_CUMULUS, D_DECKS, D_CLOUDSEA, D_DROPS, D_FLARE, D_SEA, D_RIBBONS, D_FALLS, D_FARLAND, D_TREES, D_CANOPY, D_EFFECTS, D_FLASH, D_SCREEN, D_SHADE, D_HUD, D_BEAMS, D_CITY, D_HOMES, D_TRACKS, D_RIVER, D_LADDER, D_STOOD, D_ROAM, D_THRONG, D_TUNNEL, D_HANGAR, D_AIRSIDE, D_SITED, D_PARTS }; // (showK.js DRAWN)
 // cam: there is a camera (2: with a view; its place at, how much nearer its field of view brings things, a pixel's size a metre off, its projection, the World in its eyes, and one by the other); the sun in a cabin, the dark, the lamps' clock and night (build/coats.h);
 // all: nothing left for a later frame; air: the frame's air (its white balance: CANOPY)
-struct Common { double cam, at[3], wide, pix, P[16], V[16], pv[16], sun[4], dark, flash[2], all, air; };
+struct Common { double cam, at[3], wide, pix, P[16], V[16], pv[16], sun[4], dark, flash[2], all, air;
+  void both() { for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++) pv[c * 4 + r] = P[r] * V[c * 4] + P[4 + r] * V[c * 4 + 1] + P[8 + r] * V[c * 4 + 2] + P[12 + r] * V[c * 4 + 3]; }
+};
 struct Shown { double run, on, v[32], out[6], place; void* p; Kit* kit; i32 kind, id; OnePlace* home; }; // (home: whose; the first 42 as the page writes and reads them: showK.js)
 struct Account { double id, end, n[9], draws, meshes; }; // (a line that wrote or made something: where on the tape it ends, in words, and the page's counts: Kit)
 struct Show { Common c; double now, at, told, tape, words, count, doing; Row<Shown*> L; }; // (now: the frame's number; at, told: where the lines' accounts are, how many; tape, words, count: the records; doing: the line being written, 0 none)
@@ -87,8 +89,15 @@ EX(showPut) Shown* showPut(Show* S, int kind, void* p, OnePlace* home, double pl
   AtHome s; Shown* l = (Shown*)halloc(sizeof(Shown)); memset((void*)l, 0, sizeof *l); l->p = p; l->kit = (Kit*)p; l->kind = kind; l->home = home ? home : placeNow(); /* (none: the session) */ l->place = place; l->id = id; S->L.push(l); int k = S->L.n - 1; for (; k && S->L.p[k - 1]->place > place; k--) S->L.p[k] = S->L.p[k - 1]; S->L.p[k] = l; return l;
 }
 EX(showOut) void showOut(Show* S, Shown* l) { int k = 0; while (k < S->L.n && S->L.p[k] != l) k++; if (k == S->L.n) return; for (; k < S->L.n - 1; k++) S->L.p[k] = S->L.p[k + 1]; S->L.n--; hfree(l); }
+// a camera from where it is, which way it looks and how wide, as the renderer takes it: its place in the World (16, a column at a time), its projection (depth -1 to 1), and all of it for the lines. fov: degrees up and down; tall: the picture's height, pixels
+struct Lens { double world[16], P[16]; };
+EX(showLens) const Lens* showLens(Show* S, const double* at, const double* q, double fov, double aspect, double near, double far, double tall) {
+  static Lens L; memset((void*)&L, 0, sizeof L); const Qt t = {q[0], q[1], q[2], q[3]}; const V3 ax[3] = {rot({1, 0, 0}, t), rot({0, 1, 0}, t), rot({0, 0, 1}, t)}, e = get(at); Common& c = S->c; memset(c.V, 0, sizeof c.V); for (int k = 0; k < 3; k++) { put(L.world + k * 4, ax[k]); c.V[k] = ax[k].x; c.V[4 + k] = ax[k].y; c.V[8 + k] = ax[k].z; c.V[12 + k] = -dot(ax[k], e); } put(L.world + 12, e); L.world[15] = c.V[15] = 1;
+  const double half = fov * PI / 360, h = fcos(half) / fsin(half); L.P[0] = h / aspect; L.P[5] = h; L.P[10] = -(far + near) / (far - near); L.P[11] = -1; L.P[14] = -2 * far * near / (far - near); memcpy(c.P, L.P, sizeof c.P); c.cam = 2; put(c.at, e); c.wide = fov / 60; c.pix = tall > 0 ? 2 / h / tall : 0; return &L;
+}
 // a frame: the lines that were asked for in it, each in its place, on one tape. after: from the line after that one on (the page's: what threw is left out, the rest drawn)
 EX(showFrame) void showFrame(Show* S, const Shown* after) {
+  if (!after && S->c.cam > 1) S->c.both();
   OnePlace* const from = placeNow(); SHOWN.clear(); static Row<Account> T; static Row<OnePlace*> been; been.n = 0; const auto come = [&](OnePlace* p) { turnTo(p); for (int b = 0; b < been.n; b++) if (been.p[b] == p) return; { AtHome s; been.push(p); } HELD.open(); PEN.t.clear(); }; come(from); T.n = 0; S->told = S->words = S->count = 0; int k = 0; if (after) { while (k < S->L.n && S->L.p[k] != after) k++; k++; }
   for (; k < S->L.n; k++) {
     Shown& l = *S->L.p[k]; if (l.run != S->now) continue; S->doing = l.id; come(l.home);

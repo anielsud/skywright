@@ -1,0 +1,159 @@
+// The game in the app: a run (run.cpp) and what is drawn of it, with no page in the frame. The layers are set up by the same C++ as on the website (kern/stage.h, setup.h) and written in one
+// call a frame (kern/show.h); here is what a host does for that (src/gfx/layers.js, coreLoop.js, soilK.js there): the camera and the clear handed over, the ground's pictures sent, a World's
+// layers put up as it comes and taken down before it goes.
+//   on a flight     the World's sky, clouds, rain and snow, its ground, its water, the flight's smoke and flashes
+//   else            a sky of its own to look at (the hangar isn't C++ yet): a finger off the page looks round, the page's first number is the hour
+// Not drawn, for nothing in the app makes it yet: the vehicle, its crew, buildings, trees, roads, the airport, traffic, the land past the core. None is made up.
+#include "frame.h"
+#include "run.h"
+#include "placeHost.h"
+#include "skygfx.h"
+#include "stageHost.h"
+#include <algorithm>
+#include <map>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <utility>
+#include <vector>
+struct Air; struct Field; struct Soil; struct CloseUp; struct Shading { double at[3]; int has, busy; }; // (kern/outing.h)
+struct Shown { double run, on, v[32], out[6]; }; // (kern/show.h: as far as a host writes it)
+struct Lens { double world[16], P[16]; }; struct Lent { double alb, nor, W, shade, SR, cover, nCover, H, N, half, step, city, bed, field, seed; }; // (show.h, outing.h)
+extern "C" {
+Weather* game_wxNew(uint32_t seed); const char* game_wxNames(); int game_wxClouds(Weather*, Field*, uint32_t seed, double detail); void game_wxHour(Weather*, double t, double age); void game_wxLight(Weather*); double game_wxSun(const Weather*);
+int game_wxFrame(Weather*, double dt, double t, double x, double y, double z, double vx, double vy, double vz);
+Air* game_airNew(); double* game_airIn(Air*); const char* game_anames(); Field* game_cloudsNew(int cap); int game_cloudsCount(Field*);
+void game_penFresh(int shared); unsigned p_ids(int kind, int n); void game_worldIn(OnePlace*);
+signed char* game_stageFacts(Stage*); void game_stageView(Stage*, const int* layers, int n); void game_stageNow(Stage*); float* game_stageReadRoom(int bytes); Weather* game_stageRead(Stage*, uint32_t id, const float*);
+Kit* game_layerNew(Stage*, const Hold*, const double* of); int game_layerKind(int layer); void game_layerEnd(Stage*, int layer, Kit*); void game_holdLet(Stage*, Hold*);
+Show* game_showNew(); Shown* game_showPut(Show*, int kind, void* p, OnePlace* home, double place, int id); void game_showOut(Show*, Shown*); void game_showFrame(Show*, const Shown* after); const Lens* game_showLens(Show*, const double* at, const double* q, double fov, double aspect, double near, double far, double tall);
+Soil* game_soilNew(); void game_soilEnd(Soil*); void game_soilTell(Soil*, const double* told, OnePlace* home, const void* wreck, const CloseUp*, const void* air, const uint32_t* pic);
+CloseUp* game_cuNew(int P, int D, double DS, int city); const double* game_cuSize(int tier); void game_cuStep(CloseUp*, double x, double y, double z); int game_plTubes(double x, double z);
+const Lent* game_ogLand(); void game_ogLent(); void game_ogFacts(signed char*); int game_ogShade(Shading*, double ms);
+}
+typedef std::map<std::string, std::pair<int, int>> Cells; // (a number's name -> where, how many)
+static Cells cells(const char* s) {
+    Cells m; int k = 0;
+    while (*s && *s != '|') { const char* c = strchr(s, ':'); const int n = atoi(c + 1); m[std::string(s, c)] = { k, n }; k += n; s = c + 1; while (*s && *s != ' ' && *s != '|') s++; if (*s == ' ') s++; }
+    return m;
+}
+enum { IN = 15, SHADOWED = IN, POSTED = IN + 2, FILLED = IN + 6, ENV = IN + 8, GLASS, HEMI = IN + 11, ENVK, HDR, GAIN, THRESHOLD, BUSY = IN + 20 }; // (kern/stage.h Stage::In, Out: where the numbers a host reads are)
+enum { NOW = 63, TAPE = 66, WORDS, COUNT }; // (kern/show.h Show, after its Common)
+enum { D_AIR = 3, D_SLOTS = 4 }; // (its Drawn)
+enum { TEX = 1 }; enum { LINEAR = 1 | 8, MIPS = 5 | 8, REPEAT = 1 << 4 | 1 << 6 }; // (kern/pen.h: a texture's kind; samplers)
+enum { ALB, NOR, SHADE, FAR_, COVER, NEAR_, PAVES, PICS = PAVES + 3 }; // (kern/scene.h Soil::pic)
+enum { U_BLOOM = 4, U_THRESHOLD, U_WARMTH, U_SATURATION, U_NEAR, U_FAR, U_CONTRAST }; // (kern/picture.h Out)
+static double num(const void* p) { return double(uintptr_t(p)); }
+
+static struct Game {
+    StageHost host; AAssetManager* files = nullptr; Air* A = nullptr; Stage* S = nullptr; Show* show = nullptr; Cells w, in; Records t; Shown *air = nullptr, *slots = nullptr; bool fresh = true;
+    struct Layer { std::string name; int no; Hold* hold; Kit* kit; Shown* line; OnePlace* home; }; std::vector<Layer> L; Weather* W = nullptr; double mine[4] = {}; int ids = 1, tier = 0; // (L: what is up; W: the weather it is under)
+    // the sky with no flight in it
+    Weather* own = nullptr; Field* puffs = nullptr; Hold* walls = nullptr; double hour = -1, yaw = 0.6, pitch = 0.12, way = 0; int finger = -1; float fx = 0, fy = 0;
+    // a World's
+    OnePlace* home = nullptr; Soil* soil = nullptr; CloseUp* near = nullptr; Shading shading{}; uint32_t pic[PICS][2] = {}, paves[3] = {}, side = 0; double city = 0, seed = 0, lens[2] = { 0.5, 60000 }, eye[7] = {}, fov = 60; bool seen = false; uint32_t flight = 0; /* (whose smoke is drawn) */
+    uint32_t records = 0, bytes = 0, frames = 0, read = 0, worlds = 0, lost = 0; std::string why;
+
+    double* wx(const char* k) { return (double*)W + w.at(k).first; }
+    void put(const char* k, const double* v) { auto c = in.at(k); memcpy(game_airIn(A) + c.first, v, size_t(c.second) * 8); }
+    void put(const char* k, double v) { put(k, &v); }
+    void give(const double* q) { if (q[2] > 0) { sg_tape((const uint8_t*)(uintptr_t)q[0], uint32_t(q[1]) * 4, uint32_t(q[2])); records += uint32_t(q[2]); bytes += uint32_t(q[1]) * 4; } }
+
+    // ---- layers
+    // what the picture is to be of, and at which quality: what its layers draw with is warmed (16 a frame: src/gfx/layers.js WARM_PACE)
+    void view(const std::vector<const char*>& names, int quality, const std::string& place) {
+        int map = place.empty() ? -2 : host.named(2, place.c_str()); double* v = game_stageIn(S); const double q[IN] = { 1, double(quality), double(map), W ? game_wxSun(W) : 1, 1, 1, mine[0], 0, 0, 0, 0, 0.5, 4, 16, 4 }; memcpy(v, q, sizeof q); tier = quality;
+        signed char* f = game_stageFacts(S); for (int k = 0; game_stageName(1, k); k++) f[k] = 2; if (home) { game_worldIn(home); game_ogFacts(f); game_worldIn(nullptr); } else for (const char* k : { "rain", "snow" }) f[host.named(1, k)] = 0;
+        std::vector<int> no; for (const char* k : names) no.push_back(host.named(0, k)); game_stageView(S, no.data(), int(no.size())); host.serve(); looks();
+    }
+    void looks() { const double* o = game_stageIn(S); const std::pair<const char*, double> L_[] = { { "exposure", 1 }, { "hdrOn", o[HDR] }, { "hdrGain", o[GAIN] }, { "hdrThr", o[THRESHOLD] }, { "lookOn", o[ENV - 1] }, { "lookEnv", o[ENV] }, { "lookGlass", o[GLASS] }, { "lookK", 1.8 }, { "lookSheen", 0.05 }, { "shadeOn", o[FILLED - 1] }, { "shadeFill", o[FILLED] }, { "toneHemi", o[HEMI] }, { "toneEnv", o[ENVK] } }; for (auto& q : L_) put(q.first, q.second); }
+    // a layer, of what it is of: made if this quality has it and its files are here. at: the place what it draws is kept in (null: the session's). after: where among the rest
+    void layer(const char* name, std::initializer_list<double> of, OnePlace* at = nullptr) {
+        const int no = host.named(0, name); Hold* h = game_holdNew(S, no, -1); host.serve(); if (!h) return; host.finish(); if (game_stageReady(S, h) != 1) { why = std::string(name) + ": its files are not all there"; lost++; game_holdLet(S, h); host.serve(); return; }
+        game_worldIn(at); double a[10] = {}; std::copy(of.begin(), of.end(), a); Kit* k = game_layerNew(S, h, a); give(game_penTape(k)); Shown* l = game_showPut(show, game_layerKind(no), k, at, double(L.size() + 2), ++ids); game_worldIn(nullptr); L.push_back({ name, no, h, k, l, at });
+    }
+    void drop(size_t k) { Layer l = L[k]; L.erase(L.begin() + long(k)); game_showOut(show, l.line); game_worldIn(l.home); game_layerEnd(S, l.no, l.kit); give(game_penTape(nullptr)); game_worldIn(nullptr); game_holdLet(S, l.hold); host.serve(); }
+    void close() { while (!L.empty()) drop(L.size() - 1); W = nullptr; }
+    void aloft(Field* clouds, uint32_t dice) { const double a = num(A), q = num(W); layer("world.sky", { a, q }); layer("world.clouds.mesh", { a, num(clouds) }); layer("world.deck", { a, q }); layer("world.space.sheet", { a, q }); layer("world.rain", { a, double(dice) }); layer("world.snow", { a, double(dice ^ 0x5bd1e995) }); }
+    Shown* line(const char* name) { for (Layer& l : L) if (l.name == name) return l.line; return nullptr; }
+
+    // ---- the sky with no flight in it: a fair day (src/world.js WEATHER clear) with more clouds
+    void idle(int quality) {
+        if (!own) { W = own = game_wxNew(7); puffs = game_cloudsNew(1800); const std::pair<const char*, double> day[] = { { "cloudBase", 900 }, { "fogFloor", 0 }, { "wind", 3 }, { "turb", 0.15 }, { "murk", 0.000045 }, { "clouds", 0.6 }, { "clear", 1 }, { "windBase", 3 }, { "fogEnd", 60000 } }; for (auto& q : day) *wx(q.first) = q.second; game_wxHour(own, 15, 10); game_wxClouds(own, puffs, 11, 0.7); }
+        W = own; view({ "world.sky", "world.clouds.mesh", "world.deck", "world.space.sheet", "world.rain", "world.snow" }, quality, ""); aloft(puffs, 3);
+    }
+
+    // ---- a World's
+    uint32_t texture(uint32_t wide, uint32_t high, uint8_t format, uint32_t levels) { const uint32_t id = p_ids(TEX, 1); const SgTextureCreate c{ id, wide, high, 1, format, SG_TEX_2D, uint8_t(levels), 0 }; t.rec(SG_OP_TEXTURE_CREATE, &c, sizeof c); return id; }
+    void fill(uint32_t id, uint32_t level, uint32_t wide, uint32_t high, const void* d, size_t n) { const SgTextureData q{ id, level, 0, 0, 0, wide, high, 1, uint32_t(n) }; t.rec(SG_OP_TEXTURE_DATA, &q, sizeof q, d, n); t.send(); }
+    static uint32_t levels(uint32_t n) { uint32_t k = 1; while (n >>= 1) k++; return k; }
+    uint32_t aniso() const { return (tier ? 3u : 1u) << 10; } // (8, at Low 2: src/aniso.js)
+    void picture(int k, uint32_t n, uint8_t format, const void* d, int each, bool small, uint32_t how) { const uint32_t id = texture(n, n, format, small ? levels(n) : 1); fill(id, 0, n, n, d, size_t(n) * n * size_t(each)); if (small) { t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); } pic[k][0] = id; pic[k][1] = how; }
+    void photo(int k, const PhotoBlocks& P) { const uint32_t id = texture(P.size, P.size, uint8_t(P.format), uint32_t(P.levels.size())); uint32_t n = P.size; for (size_t l = 0; l < P.levels.size(); l++, n = std::max(1u, n / 2)) fill(id, uint32_t(l), n, n, P.levels[l].data(), P.levels[l].size()); pic[k][0] = id; pic[k][1] = MIPS | aniso(); }
+    void tell(int high, double ratio) { const double told[5] = { 1, 1, double(high), ratio, 0 }; game_worldIn(home); game_soilTell(soil, told, home, nullptr, near, A, &pic[0][0]); game_worldIn(nullptr); }
+    void paving() { // (the tarmac's, the gravel's, the slabs': once, for every World)
+        static const char* const N[] = { "tex/roads/asphalt_d.jpg", "tex/roads/gravel_d.jpg", "tex/roads/sidewalk_d.jpg" }; for (int k = 0; k < 3; k++) host.read(N[k], [this, k](int wide, int high, const uint8_t* px) {
+            if (!px) { lost++; why = "a picture of the paving is not there"; return; } std::vector<uint8_t> up(size_t(wide) * 4 * size_t(high)); const size_t row = size_t(wide) * 4; for (int y = 0; y < high; y++) memcpy(&up[size_t(y) * row], px + size_t(high - 1 - y) * row, row); /* (the bottom row first, as three has them) */
+            const uint32_t id = texture(uint32_t(wide), uint32_t(high), SG_TEX_SRGB8_A8, levels(uint32_t(std::max(wide, high)))); fill(id, 0, uint32_t(wide), uint32_t(high), up.data(), up.size()); t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); paves[k] = id; });
+        host.finish();
+    }
+    void open(const Ran& r) {
+        close(); home = r.home; W = r.weather; game_worldIn(home); game_penFresh(0); const Lent G = *game_ogLand(); const double* n = game_cuSize(r.tier); near = game_cuNew(int(n[0]), int(n[1]), n[2], G.city != 0); game_worldIn(nullptr); city = G.city; side = uint32_t(G.SR); shading = {}; tier = r.tier; worlds++; if (!paves[0]) paving();
+        view({ "world.sky", "world.clouds.mesh", "world.deck", "world.space.sheet", "world.rain", "world.snow", "world.terrain", "world.patch", "world.detail", "world.water", "fx", "fx.flash" }, r.tier, r.place->id);
+        const auto at = [](double p) { return (const void*)(uintptr_t)p; }; picture(ALB, uint32_t(G.W), SG_TEX_SRGB8_A8, at(G.alb), 4, true, MIPS | aniso()); picture(NOR, uint32_t(G.W), SG_TEX_RGBA8, at(G.nor), 4, true, MIPS | aniso()); picture(SHADE, side, SG_TEX_RGBA8, at(G.shade), 4, false, LINEAR | aniso());
+        photo(NEAR_, r.place->photo[0]); photo(FAR_, r.place->photo[1]); const uint8_t bare[1] = { 0 }; if (G.cover) picture(COVER, uint32_t(G.nCover), SG_TEX_R8, at(G.cover), 1, true, MIPS); else picture(COVER, 1, SG_TEX_R8, bare, 1, false, LINEAR); for (int k = 0; k < 3; k++) { pic[PAVES + k][0] = paves[k]; pic[PAVES + k][1] = MIPS | REPEAT | aniso(); }
+        soil = game_soilNew(); tell(1080, 1); const double s = num(soil), a = num(A); layer("world.terrain", { s, G.H, G.N, G.half, G.step }); layer("world.patch", { s, num(near) }); layer("world.detail", { s, num(near) }); if (G.bed) layer("world.water", { a, G.bed }); aloft((Field*)at(G.field), uint32_t(G.seed) + worlds * 7919); flight = 0;
+        game_worldIn(home); game_ogLent(); game_worldIn(nullptr); /* (copied) */ for (PhotoBlocks& P : r.place->photo) for (auto& l : P.levels) std::vector<uint8_t>().swap(l);
+    }
+    void shut() { close(); game_soilEnd(soil); give(game_penTape(nullptr)); soil = nullptr; near = nullptr; home = nullptr; seen = false; for (int k = 0; k < PAVES; k++) { t.rec(SG_OP_TEXTURE_DESTROY, &pic[k][0], 4); pic[k][0] = 0; } t.send(); idle(tier); }
+
+    // the smoke's and the flashes' layers go with a flight (its particles are counted from its own start), the rest stay as long as the World
+    void smoke(const Ran& r) { const uint32_t now = runFx() ? r.flight : 0; if (now == flight) return; for (size_t k = L.size(); k--;) if (L[k].home) drop(k); if ((flight = now)) { layer("fx", {}, home); layer("fx.flash", {}, home); } }
+
+    // ---- a frame's
+    void look(const Frame& f) { // (no flight: along at 80 m/s, from the start again every 8 s, so the test finds the same clouds however long it took to get there, looking where the finger turned it)
+        for (int i = 0; i < f.nTouches; i++) {
+            const Touch& q = f.touches[i]; if (q.what == 0 && finger < 0) { finger = q.id; fx = q.x; fy = q.y; }
+            else if (q.what == 1 && q.id == finger) { yaw += (q.x - fx) * 0.002; pitch = std::min(1.4, std::max(-0.6, pitch + (q.y - fy) * 0.002)); fx = q.x; fy = q.y; } else if (q.what == 3 || (q.what == 2 && q.id == finger)) finger = -1;
+        }
+        const double to = f.in[0] > 0 && f.in[0] < 24 ? f.in[0] : 15; if (to != hour) { hour = to; game_wxHour(own, hour, 10); game_wxLight(own); }
+        const double a = yaw / 2, b = pitch / 2, v[3] = { -sin(yaw) * 80, 0, -cos(yaw) * 80 }; way = fmod(way + f.dt, 8); const double q[7] = { v[0] * way, 700, v[2] * way, cos(a) * sin(b), sin(a) * cos(b), -sin(a) * sin(b), cos(a) * cos(b) }; memcpy(eye, q, sizeof q); fov = 60; lens[0] = 1; lens[1] = 120000;
+        game_wxFrame(own, f.dt, f.t, eye[0], eye[1], eye[2], v[0], v[1], v[2]);
+    }
+    void draw(const Frame& f, const Ran& r) {
+        const double aspect = double(f.pw) / f.ph, *u = nullptr; const Lens* c = game_showLens(show, eye, eye + 3, fov, aspect, lens[0], lens[1], f.ph); if (r.eye) { u = runPicture(c->P, 60000); if (u && (u[U_NEAR] != lens[0] || u[U_FAR] != lens[1])) { lens[0] = u[U_NEAR]; lens[1] = u[U_FAR]; c = game_showLens(show, eye, eye + 3, fov, aspect, lens[0], lens[1], f.ph); } }
+        SgCamera k{}; k.view = 1; memcpy(k.worldFromCamera, c->world, sizeof c->world); memcpy(k.projection, c->P, sizeof c->P); k.nearFar[0] = lens[0]; k.nearFar[1] = lens[1]; SgClear cl{ 1, 1, { 0, 0, 0, 1 } }; const double* fog = wx("fogNow"); for (int q = 0; q < 3; q++) cl.rgba[q] = float(fog[q] <= 0.0031308 ? 12.92 * fog[q] : 1.055 * pow(fog[q], 1 / 2.4) - 0.055);
+        t.rec(SG_OP_CAMERA, &k, sizeof k); t.rec(SG_OP_CLEAR, &cl, sizeof cl); t.send(); double* o = game_stageIn(S);
+        if (o[SHADOWED] || o[POSTED]) { const double q[8] = { game_wxSun(W), double(r.shadows), 1, mine[0], u ? 1.0 : 0.0, u ? u[U_SATURATION] : 0, u ? u[U_CONTRAST] : 0, u ? u[U_WARMTH] : 0 }, g[2] = { u ? u[U_BLOOM] : 0.5, u ? u[U_THRESHOLD] : 4 }; if (memcmp(o + 3, q, sizeof q) || memcmp(o + 11, g, sizeof g)) { memcpy(o + 3, q, sizeof q); memcpy(o + 11, g, sizeof g); game_stageNow(S); host.serve(); looks(); } } // (above Low: the sun's strength, the grade, the switches)
+        double* C = (double*)show; if (home) { smoke(r); C[62] = num(A); world(f); } put("eye", eye); put("P", C + 6); put("V", C + 22); C[62] = num(A); C[NOW]++; C[61] = 1; air->v[0] = num(W); slots->v[0] = fresh; fresh = false; for (Shown* l : { air, slots }) { l->run = C[NOW]; l->on = 1; }
+        for (Layer& l : L) { l.line->run = C[NOW]; l.line->on = 1; } for (const char* q : { "world.rain", "world.snow" }) if (Shown* l = line(q)) { l->v[0] = 0.25; l->v[1] = f.ph / 2.0; }
+        frames++; game_showFrame(show, nullptr); give(C + TAPE);
+    }
+    void world(const Frame& f) {
+        game_worldIn(home); game_plTubes(eye[0], eye[2]); game_cuStep(near, eye[0], eye[1], eye[2]); const bool shade = game_ogShade(&shading, 2) != 0; const void* now = shade ? (const void*)(uintptr_t)game_ogLand()->shade : nullptr; game_worldIn(nullptr); Fx* flying = runFx(); if (now) fill(pic[SHADE][0], 0, side, side, now, size_t(side) * side * 4);
+        tell(f.ph, mine[1] > 0 ? mine[1] : 1); for (const char* q : { "world.patch", "world.detail" }) if (Shown* l = line(q)) l->v[0] = num(near); if (Shown* l = line("world.water")) { l->v[0] = 1 | 2; l->v[1] = l->v[2] = 0; } // (the plane and the core's shore: kern/waters.h Sea G_*)
+        if (Shown* l = line("fx")) { l->v[0] = num(flying); memcpy(l->v + 1, wx("cLit"), 24); memcpy(l->v + 4, wx("cShade"), 24); } if (Shown* l = line("fx.flash")) { l->v[0] = num(flying); l->v[1] = *wx("night"); }
+    }
+} G;
+
+static void draws(const Ran& r, bool made) { if (made) G.open(r); else G.shut(); game_worldIn(r.home); }
+void gameMake(AAssetManager* files) {
+    game_penFresh(0); const SgViewLayers see{ 1, 0xff & ~(64u | 128u) }; G.t.rec(SG_OP_VIEW_LAYERS, &see, sizeof see); G.t.send(); /* (all but the sky's table: src/gfx/coreLoop.js) */ G.files = files; G.mine[0] = 1; G.w = cells(game_wxNames()); G.A = game_airNew(); G.in = cells(game_anames());
+    G.S = game_stageNew(); G.host.open(G.S, files); G.show = game_showNew(); G.air = game_showPut(G.show, D_AIR, G.A, nullptr, -1, 0); G.slots = game_showPut(G.show, D_SLOTS, G.A, nullptr, 0, 1); G.idle(0);
+    G.walls = game_holdNew(G.S, G.host.named(0, "world.towns.city"), -1); G.host.serve(); // (nothing of it is drawn here yet: that the walls come is seen)
+    AAsset* a = AAssetManager_open(files, "parts.bin", AASSET_MODE_BUFFER); runDraws = draws; runMake(gameBorder(), a ? (const char*)AAsset_getBuffer(a) : "", a ? unsigned(AAsset_getLength(a)) : 0); if (a) AAsset_close(a);
+}
+// the sky's table read back: its horizon and its zenith, for the light and the haze
+void gameEvent(uint32_t op, const uint8_t* p, uint32_t) {
+    if (op != SG_EV_READBACK) return; SgEvReadback h; memcpy(&h, p, sizeof h); if (h.format != SG_TEX_RGBA32F) return; const int n = int(h.width * h.height * 16); float* to = game_stageReadRoom(n); memcpy(to, p + sizeof h, size_t(n)); G.read++; if (Weather* w = game_stageRead(G.S, h.requestId, to)) game_wxLight(w);
+}
+void gameFrame(const Frame& f) {
+    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const Ran& r = runFrame(f.now, double(f.w) / f.h, int(o[BUSY]) + int(s.compilesPending) + G.host.waiting()); G.mine[1] = r.ratio; G.mine[2] = r.share;
+    if (!G.home) G.look(f); else if (r.eye) { memcpy(G.eye, r.eye, 56); G.fov = r.eye[7] > 0 ? r.eye[7] : 60; G.seen = true; } /* (none for a frame or two between a flight and the same again: as it last was) */
+    if (f.draw && (!G.home || G.seen)) G.draw(f, r); // (what only feeds the drawing is left out of a frame the core won't draw: src/gfx/coreLoop.js)
+    f.out[0] = f.t; f.out[1] = G.hour; f.out[2] = G.eye[2];
+}
+double gameShare() { return G.home ? G.mine[2] : 1; }
+std::string gameSays() {
+    char b[700]; const double* h = G.wx("horizon"); snprintf(b, sizeof b, "{\"hour\":%.2f,\"yaw\":%.3f,\"puffs\":%d,\"frames\":%u,\"records\":%u,\"bytes\":%u,\"read\":%u,\"layers\":%zu,\"materials\":%u,\"pictures\":%u,\"walls\":[%u,%u,%d],\"lost\":%u,\"horizon\":[%.3f,%.3f,%.3f],\"worlds\":%u,\"lens\":[%.2f,%.0f],\"why\":\"%.200s\",\"run\":", G.hour, G.yaw, game_cloudsCount(G.puffs), G.frames, G.records, G.bytes, G.read, G.L.size(), G.host.materials, G.host.pictures, G.host.walls, G.host.plain, G.walls ? game_stageReady(G.S, G.walls) : -2, G.host.lost + G.lost, h[0], h[1], h[2], G.worlds, G.lens[0], G.lens[1], G.why.c_str()); return b + runSays() + "}";
+}

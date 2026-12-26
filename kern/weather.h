@@ -183,6 +183,7 @@ EX(wxNames) const char* wxNames() { return WNAMES; }
 EX(wxClouds) int wxClouds(Weather* w, CloudField* F, u32 seed, double detail) { w->F = F; w->layClouds(seed, detail); return w->th.n; }
 EX(wxHour) void wxHour(Weather* w, double t, double age) { w->hour(t, age); }
 EX(wxLight) void wxLight(Weather* w) { w->light(); }
+EX(wxSun) double wxSun(const Weather* w) { const V3 c = w->s.sunCol; return (0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z) * w->s.sunI * hi(0, w->s.lightDir.y); } // (what the sun, at night the moon, gives level ground: what a shadow would take away, stage.h In::sun)
 EX(wxFrame) int wxFrame(Weather* w, double dt, double t, double x, double y, double z, double vx, double vy, double vz) { return w->frame(dt, t, {x, y, z}, {vx, vy, vz}); }
 EX(wxWrap) void wxWrap(Weather* w) { if (w->wraps && w->F) w->wrap(w->wrapped.x, w->wrapped.z); }
 EX(wxReset) void wxReset(Weather* w, u32 seed) { w->reset(seed); }

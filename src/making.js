@@ -14,8 +14,8 @@ import { PlayK } from './playK.js';
 import { RoundK } from './roundK.js';
 import { Callouts } from './callouts.js';
 import { RingRace, LandingChallenge } from './missions.js';
-import { vehicleKind, startMessage } from './vehicleKind.js';
-import { chooseStart, guessStart, startKey, planApproach, planAirStart, findWater } from './startChoice.js';
+import { vehicleKind } from './vehicleKind.js';
+import { chooseStart, guessStart, startKey, putAt, findWater } from './startChoice.js';
 import { aircraftLights } from './navLights.js';
 import { STOCK_FIT } from './launchpad.js';
 import { CLIFF } from './layout/cliffData.js';
@@ -29,10 +29,8 @@ import { photosOf } from './photos.js';
 import { GROUND_MAPS, groundMapLoc } from './groundMap.js';
 import { trafficModels } from './trafficModels.js';
 import { newStart, mark, phases } from './startStats.js';
-import { designSummary } from './buildStats.js';
 import { GLASS } from './materials.js';
 import { CABIN } from './cabinLight.js';
-import { clamp } from './noise.js';
 
 const PARKED = [2, 0, 4, 7]; // the airport's parked planes (presets)
 const MOON_AGE = { full: 14.77, half: 7.38, crescent: 3.5, new: 0 }; // (days; 'real' keeps today's phase)
@@ -55,7 +53,7 @@ function collectGpu(root) {
 }
 
 export function making(G, run) {
-  const { LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam: flightCam, ctl, diag, pacer, gsight, isTouch, planeLabel, planeKind } = G, qualityTier = () => run.tier, last = { start: null };
+  const { LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam: flightCam, ctl, diag, pacer, gsight } = G, qualityTier = () => run.tier, last = { start: null };
   const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon }) + '|cliff' + CLIFF.level; // (the cliff detail is made with the World's layout: another level, another World)
   // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
   // building atlas), a few ms at a time so the hangar never stalls for long. Later flights reuse them anyway.
@@ -155,7 +153,7 @@ export function making(G, run) {
       groundAt: (x, z, y) => world.groundAt(x, z, y), maxGround: (x, z) => world.maxGround(x, z), windAt: (p) => world.windAt(p),
       get night() { return world.night || world.W.dark > 0.6; }, groundHeightAtSpawn: world.loc.rwyH,
       // built structures (the canyon's stunt park, rooftop helipads, a marina's docks and piers): wheel rays and hull points hit their collision meshes (collide.js)
-      ...(world.surfs.length ? { surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p) } : {}),
+      surfRay: (o, d, len) => world.surfRay(o, d, len), surfPoint: (p) => world.surfPoint(p),
       waveAmp: world.loc.marina?.waves ?? 0.06, // the swell boats ride (kern/flight.h)
     };
     // where it starts (startChoice.js): the start picked in the flight setup, as this vehicle gets it at this place
@@ -165,8 +163,7 @@ export function making(G, run) {
     const pick = chooseStart(st, cfg, { gearOK, hasEngine: ac.hasEngine, water: () => findWater(world), site: (s) => world.startSite(s), siteBusy: (s) => siteBusy(s.pos.x, s.pos.z, s.y, s.r),
       padOK: () => padStand && !padBusy(world.pad), landStart: (s) => world.landStart(s), waterPark: () => world.waterParks?.start ?? null });
     let start = pick.start, F_approach = null; const { site, park, wpark } = pick;
-    const slot = cfg.mpSlot || 0, slotX = slot ? (slot % 2 ? 1 : -1) * Math.ceil(slot / 2) * 70 : 0; // multiplayer: side by side, stepped up
-    const vApp = clamp(Number.isFinite(st.stall) ? st.stall * 1.45 : 45, 32, 110);
+    const slot = cfg.mpSlot || 0; // multiplayer: its place among those who start together
     const rwy = world.runways[net.active ? net.freeRunway(world) : cfg.rwy || 0] || world.runway; // online: a runway nobody is on
     let parkMsg = null; const place = () => { // (again at the hand-over, on the ground: reseat)
     if (pick.spawn === 'waterpark') ac.spawn(env, wpark.at(slot), wpark.heading); // afloat at the arch, facing the boost strip and the MEGA JUMP
@@ -175,7 +172,7 @@ export function making(G, run) {
       ac.spawn(env, site.pos, site.heading); ac.x.y += site.y - env.groundAt(site.pos.x, site.pos.z).h - 0.031; ac.syncVisual();
     } else if (pick.spawn === 'park') { // facing the way to go; online, the others line up behind
       ac.spawn(env, park.at(slot), park.heading); if (park.msg) parkMsg = park.msg;
-    } else if (pick.spawn === 'runway') { ac.spawn(env, new THREE.Vector3(rwy.x, 0, rwy.len / 2 - 60), 0, st.vertical ? { pitch: Math.PI / 2 } : {}); }
+    } else if (pick.spawn === 'runway') { putAt(ac, env, world, 'runway', rwy, st, slot); }
     else if (pick.spawn === 'pad') padSpawn(ac, world.pad, env);
     else if (pick.spawn === 'water') { const w = pick.at; ac.spawn(env, w.pos || w, w.heading || 0); }
     };
@@ -190,17 +187,9 @@ export function making(G, run) {
     // it, its gear compressed as it rests. Seated again, it's a fresh seat: the gear unloaded, as Aircraft.spawn leaves a new one.)
     const sx = ac.x.x, sz = ac.x.z, ground0 = env.groundAt(sx, sz).h, reseat = ['park', 'runway'].includes(pick.spawn) && start !== 'air' && start !== 'approach' && world.layout
       ? () => { if (!park?.look?.() && Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
-    if (start === 'air') { // on the extended centreline of whichever runway end has room, high enough to clear the hills ahead
-      const sp = planAirStart(world, rwy, st.heli ? 120 : 450);
-      ac.spawn(env, new THREE.Vector3(rwy.x + slotX, 0, sp.s * (rwy.len / 2 + 1200 + slot * 40)), sp.heading, { air: true, alt: sp.alt + slot * 30, speed: st.heli ? 0 : vApp * 1.1 });
-      ctl.setThrottle(st.heli ? 0.5 : ac.hasEngine ? 0.65 : 0); } // helicopters start hovering
-    else if (start === 'approach') {
-      const ap = (F_approach = { ...planApproach(world, rwy), x: rwy.x }); F_approach.name = ap.s > 0 ? rwy.name : rwy.back || rwy.name; // a glide path that clears the terrain (real places have mountains off the runway ends)
-      ac.spawn(env, new THREE.Vector3(rwy.x, 0, ap.s * (rwy.len / 2 - 380 + ap.dist)), ap.heading, { air: true, alt: ap.alt, speed: st.heli ? 20 : vApp, pitch: -0.02 });
-      ac.gearDown = true; ac.gearT = 1; ac.flaps = 1; ctl.setThrottle(st.heli ? 0.45 : 0.55);
+    if (start === 'air' || start === 'approach') { // (on the runway's line, high enough to clear the hills, or on a glide path that clears the ground)
+      const at = putAt(ac, env, world, start, rwy, st, slot); ctl.setThrottle(at.throttle); if (start === 'approach') F_approach = { s: at.s, x: rwy.x, name: at.s > 0 ? rwy.name : rwy.back || rwy.name };
     } else ctl.setThrottle(0);
-    if (start === 'air') { ac.flaps = 0; }
-    const touchUI = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
     const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; ctl.setVehicle(ctlKind[0]); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
     let mission = null;
     if (cfg.mode === 'rings') mission = new RingRace(world, ac, cfg.realism);
@@ -221,13 +210,10 @@ export function making(G, run) {
     F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
     net.attach(F);
     rig.fresh(); rig.set('chase'); rig.look.dist = 1;
-    const showTouch = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
     hangar.activate(false);
-    F.track = { location: cfg.location, realism: cfg.realism, mode: cfg.mode, start, time_of_day: cfg.time, weather: cfg.weather, online: !!net.active, plane: planeLabel(design), kind: planeKind(st), engine: ac.hasEngine };
+    F.track = { location: cfg.location, realism: cfg.realism, mode: cfg.mode, start, time_of_day: cfg.time, weather: cfg.weather, online: !!net.active, engine: ac.hasEngine, ...cfg.about }; // (about: what the page says of the vehicle: main.js. flight_end and the rest carry these too)
     F.spawnPose = { x: F.ac.x.toArray(), q: F.ac.q.toArray(), v: F.ac.v.toArray() }; // (where it started, before any step: tools/test padcheck/helipadcheck)
-    const dsum = designSummary(design, st, G.base()); F.track.design_hash = dsum.design_hash; F.track.base = dsum.base; // flight_end carries these too
-    logbook.flight(F, `${cfg.location} · ${planeLabel(design)}`, run.perf.level, net.count);
-    run.record('flight_start', { ...F.track, isolated: !!globalThis.crossOriginIsolated, design: dsum, build: G.built(), parts: design.parts.length, part_types: [...new Set(design.parts.map((p) => p.id))], quality: settings.quality, touch: showTouch, control_mode: settings.controlMode });
+    logbook.flight(F, `${cfg.location} · ${cfg.about?.plane}`, run.perf.level, net.count);
     // The loading screen stays up while the core draws once everything the flight's layers can draw (frameBody's 'paint')
     F.startRec = rec; mark(rec, 'setup');
     if (world.layout) { const all = LS.get('startSpots', {}); all[startKey(cfg, st)] = [Math.round(ac.x.x), Math.round(ac.x.z)]; LS.set('startSpots', all); } /* (the next start like it: startFlight's guess) */
@@ -236,10 +222,8 @@ export function making(G, run) {
     F.warm.rec = rec;
     mark(rec, 'compiled'); run.phase('frame', 'effects').then(() => { if (run.F === F) run.shown(); });
     run.resize();
-    // what to do first, for this kind of vehicle and this start (start ids: World.landStart's park / road / evel, the marina, ...)
-    const msg = startMessage(F.kind, start, { loc: world.loc.name, rwy: rwy.name, site: site?.name, touch: touchUI,
-      stall: `${Math.round(st.stall * (settings.units === 'metric' ? 3.6 : 1.944))} ${settings.units === 'metric' ? 'km/h' : 'kt'}` });
-    run.put(0, msg, 3500); run.began({ kind: F.kind, vehicle: ctlKind, running: F.eng.on, credit: world.loc.credit || '', park: parkMsg || '' });
+    // (the page says what to do first, for this kind of vehicle and this start, and sends flight_start: page/flightPage.js. Start ids: World.landStart's park / road / evel, the marina, ...)
+    run.began({ kind: F.kind, vehicle: ctlKind, running: F.eng.on, park: parkMsg || '', start, rwy: rwy.name, site: site?.name, stall: st.stall, track: F.track });
     if (!ac.hasEngine) run.say('glider');
   }
 
@@ -282,9 +266,7 @@ export function making(G, run) {
         ...loadInfo(r), ...settleInfo(r),
       };
       last.start.renderer = G.name; // (#642: always 'new' now; Classic's old numbers stay apart from it)
-      run.record('flight_ready', last.start);
-      { const ms = { load: last.start.load_ms, world: last.start.world_ms, setup: last.start.setup_ms, compile: last.start.compile_ms, frame: last.start.first_frame_ms, effects: last.start.effects_ms, settle: last.start.settle_ms };
-        if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${last.start.location}|${r.world}`] = ms; LS.set('startMs', all); } } // (the next start's loading bar, loadBar.js)
+      run.record('flight_ready', last.start); // (the page keeps its phases' times for the next start's loading bar)
       logbook.perfStart(f, last.start, 'start');
       pacer.flightBegin(); diag.flightBegin(() => ({ t: f.tOff == null ? null : f.t - f.tOff, turn: f.turn, alt: f.ac.x.y - f.world.heightAt(f.ac.x.x, f.ac.x.z), x: f.ac.x.x, z: f.ac.x.z, paused: !!f.paused })); // (the whole flight's hitches, for flight_end: diag.js)
     } catch (err) { console.warn('flight_ready', err); } // (analytics never breaks a flight)

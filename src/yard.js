@@ -2,10 +2,12 @@
 // what it amounts to. The pointer on the canvas, the wheel and the control check's keys are heard here too. A thing done is done when the game says so: onChange() then, and onDid(what) for a sound or a hint.
 import { link as theLink } from './link.js';
 import { names, number, partOver, partsAt, lookAt } from './benchWords.js';
+import { codeIn, codeOut } from './page/share.js';
+import { POWER_RANGE, BURN_RANGE } from './page/sizes.js';
 
 const DOWN = 0, MOVE = 1, UP = 2, LOST = 3, DID = ['', 'placed', 'chose', 'missed', 'cut', 'lined', 'level']; // (kern/hangar.h; kern/yard.h Did)
 const KEYS = { ArrowDown: 1, s: 1, ArrowUp: 2, w: 2, ArrowRight: 4, d: 4, ArrowLeft: 8, a: 8, e: 16, q: 32, f: 64 }; // (the control check's: kern/bench.h check; f: the flaps)
-const PARTS_AT_ONCE = 400; // (a longer design goes over in several)
+const PARTS_AT_ONCE = 400, NULL = 1e300; // (a longer design goes over in several; what isn't a number in a design's code: only numbers cross)
 
 export class Yard {
   constructor(canvas, link = theLink) {
@@ -69,6 +71,15 @@ export class Yard {
   deleteSel() { this.send('cut'); }
   clear() { this.send('clear'); }
   frame() { this.send('frame'); }
+
+  // ---- asked of the game, about any design (kern/border/hangar.h): what it amounts to; the code it's shared by; the design in a code (it throws: there's none)
+  weigh(d) { return this.asked('weigh', [d.vertical ? 1 : 0], d.parts.map(partOver), PARTS_AT_ONCE).then(([b]) => lookAt(b.buffer, 0)); }
+  code(d) { const o = codeIn(d).map((v) => (Number.isNaN(v) ? NULL : v)); return this.asked('code', [], o, 6000).then(([t]) => t); }
+  read(text) { return this.asked('read', [...POWER_RANGE, ...BURN_RANGE], text.trim(), 40000).then(([b]) => { if (!b) throw new Error('not a design’s code'); return codeOut(new Float64Array(b.buffer)); }); }
+  // all: a list of numbers (or of parts' lists of them), or a text: in pieces of n, the last of them the question; across at once
+  asked(what, head, all, n) {
+    const { link } = this, own = (x) => (typeof x === 'string' ? [x] : x.flat()); let i = 0; for (; i + n < all.length; i += n) link.do(`hangar.${what}`, 1, ...head, ...own(all.slice(i, i + n))); const a = link.ask(`hangar.${what}`, 0, ...head, ...own(all.slice(i))); link.frame(); return a;
+  }
 
   // ---- the pointer, the wheel, the keys
   get on() { return !!this.link.P.hangar?.on; }

@@ -2,6 +2,7 @@
 // events (kern/border/log.h; page/flightLog.js sends them). Also the 🐞 report's question for the black box (page/flightPage.js).
 //   ctx, what the flight has from elsewhere: perf (the Governor: fps, level, scale), diag (diag.js), pacer (pacer.js), settings, renderer (its name), msaa, farCity(), canvas(), cockpit(), battery(), hidden(), now()
 import { link as theLink } from './link.js';
+import { blackBox } from './page/flightLog.js';
 
 const enc = new TextEncoder(), TEXT = 1 << 17, NOTE = 160;
 // flight_perf (#388: where a device's frame goes): 'start': the first 10 s of flight; 'steady': 10 s once STEADY_AT s in, past the start's one-off building (streaming as you fly stays in)
@@ -29,7 +30,7 @@ export class LogK {
     const [k, d] = this.text(kind, String(detail).slice(0, NOTE)); this.E.lgSay(this.p, k, d);
   }
   // the black box's last two minutes -> { path, events }
-  report() { const a = this.link.ask('log.report'); this.link.frame(); return a.then(([text]) => (text ? JSON.parse(text) : {})); }
+  report() { return blackBox(this.link); }
 
   // ---- a flight. f: main.js's (f.track: its setup, part of every record of it)
   flight(f, where, level, players) { this.put(level, players); const [t, w] = this.text(JSON.stringify(f.track), where.slice(0, NOTE)); this.E.lgFlight(this.p, t, w); }

@@ -41,6 +41,10 @@ async function script(long) {
   playing = false; tell({ script: r.checks, first: r.said[0], how: border.how });
 }
 heard.add((m) => { if (m.do === 'long') script(true); if (m.do === 'script') script(false); if (m.do === 'close') $('p').hidden = true; if (m.back) n.back++; if (m.do === 'page') tell({ page: { ...n, how, menu: !$('m').hidden, seen: Array.from(seen.slice(0, 3)), title: document.title, w: innerWidth, h: innerHeight } }); if (m.do === 'cost') cost(); if (m.do === 'night') hour = 22; if (m.do === 'day') hour = 15; });
+// a flight, by the border as the game's page has it (src/link.js, linkApp.js): numbers set ({ run: { quality: 1 } }), commands said (["input.key", 11, 1]), a key held for so many ms (tap [1, 400]: timed here, a word from the test takes seconds), what the game told kept for the test (test_flight.py)
+const told = []; for (const k of border.names.filter((n) => /^run\./.test(n))) try { link.on(k, (...v) => { if (k !== 'run.record') told.push([k, ...v].map((x) => (typeof x === 'string' ? x.slice(0, 120) : x))); }); } catch { /* (a command, not an event) */ }
+Object.assign(link.set.run, { dpr: devicePixelRatio, w: innerWidth, h: innerHeight }); addEventListener('resize', () => Object.assign(link.set.run, { w: innerWidth, h: innerHeight }));
+heard.add((m) => { if (m.do === 'set') for (const [s, o] of Object.entries(JSON.parse(m.a))) Object.assign(link.set[s], o); if (m.do === 'say') link.do(...JSON.parse(m.a)); if (m.do === 'tap') { const [k, ms] = JSON.parse(m.a); link.do('input.key', k, 1); setTimeout(() => link.do('input.key', k, 0), ms); } if (m.do === 'told') tell({ told: told.splice(0), n: m.a, shows: { ...link.P.run } }); });
 // for the store's checks: a file fetched as the game's page would, a service worker asked for, a link followed
 heard.add(async (m) => {
   if (m.do === 'get') { try { const r = await fetch(m.a, { cache: 'no-store' }), t = await r.text(); tell({ got: [m.a, r.status, t.length, t.slice(0, 40)] }); } catch (e) { tell({ got: [m.a, 0, 0, String(e)] }); } }

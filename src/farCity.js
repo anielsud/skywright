@@ -16,11 +16,8 @@
 // flat-shaded program (far_city_low), no shadows. Here: the file's header handed on (the file: kern/placeExtra.h FarFile).
 
 // (bake: tools/bake/farcity.mjs) G: tiles a relief group a side; RES: its cells (m) at each level; HQ: heights rounded to (m);
-// FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area. (kern/horizon.h has RES and C too)
+// FILL: a footprint filling less of its rectangle than this has the rectangle shrunk to its area. (kern/horizon.h has RES and C too; how far off relief begins, by tier: kern/placeSkyline.h)
 export const FAR_CITY = { G: 2, RES: [31.25, 62.5, 62.5, 31.25, 62.5], HQ: [3, 6, 6, 3, 6], C: [1, 1, 4, 2, 3], FILL: 0.75 }; // (levels: the classes below C in cells of RES m: 0 fine and 1 coarse, the low buildings; 2 coarse, all below 150 m; 3 fine below 35 m; 4 coarse below 70 m)
-// (m) relief past this from a group's square (else boxes); its coarser levels past MID_D
-const RELIEF_D = { low: 1600, medium: 1900, high: 3200, ultra: 3600 }, MID_D = { low: 3000, medium: 3300, high: 5000, ultra: 5500 };
-const SB = 4; // (relief groups a block a side)
 // Settings > Whole city to the horizon (main.js): off, none of it drawn or made
 export const FAR_ON = { on: true };
 
@@ -34,21 +31,8 @@ export function farPieces(H) {
 // (a level's cells along a group's side, and its steps of height in the file's quarter metres)
 export const reliefGrid = (H, lv) => [Math.round((FAR_CITY.G * H.tile) / FAR_CITY.RES[lv]), FAR_CITY.HQ[lv] * 4];
 
-// The page's part: the file's header put in (its words, and which mesh is next: kern/cityStream.h horizon)
+// The page's part: whether it shows, and what there is of it. It is made with its city, of its file's header (kern/placeSkyline.h farCity)
 export class FarCity {
-  // C: { core (the city's drawing), E, S (the city's stream) }, data: its file's header (storedK.js FarFile), q: the tier's name
-  constructor(C, data, q, tiles) {
-    const H = data.hdr, gs = FAR_CITY.G * H.tile, E = C.core.E; this.core = C.core;
-    this.group = { visible: true, sink: 0 }; /* (sink: metres down, from high up: World.highHide) */
-    const num = (M, k) => { let i = M.get(k); if (i === undefined) M.set(k, (i = M.size)); return i; }, R = new Map(), G = new Map(), B = new Map(), of = (n) => (t) => Math.floor(t[0] / n) + ',' + Math.floor(t[1] / n), rk = of(FAR_CITY.G), gk = of(2);
-    for (const r of H.relief) { num(R, r[1] + ',' + r[2]); num(B, Math.floor(r[1] / SB) + ',' + Math.floor(r[2] / SB)); } const nb = B.size; for (const t of H.tiles) { num(R, rk(t)); num(G, gk(t)); }
-    this.p = E.hzNew(C.core.p, H.tiles.length, R.size, nb, G.size, H.tile, gs, RELIEF_D[q] ?? RELIEF_D.medium, MID_D[q] ?? MID_D.medium) >>> 0; const at = (k) => k.split(',').map(Number), baked = new Set(H.relief.map((r) => r[1] + ',' + r[2]));
-    for (const [k, i] of B) { const [x, z] = at(k); E.hzBlock(this.p, i, H.x0 + x * SB * gs, H.z0 + z * SB * gs); }
-    for (const [k, i] of R) { const [x, z] = at(k); E.hzGroup(this.p, i, H.x0 + x * gs, H.z0 + z * gs, baked.has(k) ? B.get(Math.floor(x / SB) + ',' + Math.floor(z / SB)) : -1); }
-    for (const r of H.relief) E.hzLevel(this.p, R.get(r[1] + ',' + r[2]), r[0], r[3], r[4], r[5]);
-    H.tiles.forEach((t, i) => E.hzTile(this.p, i, t[2], t[3], t[4], t[5], t[6], t[7], G.get(gk(t)), R.get(rk(t)), H.x0 + (t[0] + 0.5) * H.tile, H.z0 + (t[1] + 0.5) * H.tile));
-    // (which of its tiles and groups are the city's: what they draw is left out here, kern/cityDraw.h tellFar)
-    const N = new Map(H.tiles.map((t, i) => [t[0] + ',' + t[1], i])), I = (A) => { const p = C.E.halloc(A.length * 4 + 8) >>> 0; new Int32Array(C.E.memory.buffer, p, A.length).set(A); return p; }, a = I(tiles.map((t) => N.get(t[0] + ',' + t[1]) ?? -1)), g = I([...G].flatMap(([k, i]) => [...at(k), i])); C.E.csHorizon(C.S, a, g, G.size); C.E.hfree(a); C.E.hfree(g);
-  }
+  constructor(core) { this.core = core; this.group = { visible: true, sink: 0 }; } // (core: the city's drawing; sink: metres down, from high up: World.highHide)
   info() { const S = this.core.stats; return { shown: S?.pre.farcity ?? 0, tris: Math.round(S?.preTris.farcity ?? 0) }; }
 }

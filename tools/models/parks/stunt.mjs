@@ -2,7 +2,7 @@
 // banked turn, the bowl, the mesa jump, whoops, berms, the start arch, barriers, flags, grandstands, floodlights.
 // (The pad itself, whose colours are the real ground's, is made in the game.)
 import { smoothstep } from '../../../src/noise.js';
-import { LAYOUTS, RT, TW, LANE, LINK, bankOf, bowlOf } from '../../../src/stuntPark.js';
+import { LAYOUTS, RT, TW, LANE, LINK, bankOf, bowlOf } from './plan.mjs';
 import { Site, THEMES, V, Y, PAINT, DIRT, col, kicker, descent, loopCurve, ATLAS } from './kit.mjs';
 
 // theme: its look; layout: where everything goes (LAYOUTS); link: how far up the lane to the canyon jump goes (null: there is none)

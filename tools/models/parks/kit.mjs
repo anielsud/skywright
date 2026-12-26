@@ -1,17 +1,17 @@
 // The stunt builders' kit, for every stunt park (stunt.mjs), the Grand Canyon's daredevil jump (evel.mjs) and the water parks (water.mjs):
-// a Site gathers a park's shapes in the park's own frame (src/stuntKit.js Site), one list of triangles for each of the
+// a Site gathers a park's shapes in the park's own frame (Site, below), one list of triangles for each of the
 // five shared materials (earth, paint, signs, lamps, night light pools), and the triangles you can drive on; with the primitives
 // (ramps swept along a path, extrusions, boxes, tubes, signs, flags, tyre stacks, grandstands, floodlights, boost pads).
 // Themes give a park its look (colours, which arch, what the barriers are made of); the shape comes from the layout.
 import * as THREE from 'three';
 import { CollisionMesh } from '../../../src/collide.js';
 import { mulberry32, clamp, smoothstep } from '../../../src/noise.js';
-import { V, Y, PAINT, DIRT, ROCK, col, ATLAS, THEMES as LOOKS } from '../../../src/stuntKit.js';
+import { V, Y, PAINT, DIRT, ROCK, col, ATLAS, THEMES as LOOKS } from './plan.mjs';
 import { weld } from '../weld.mjs';
 export { V, Y, PAINT, DIRT, ROCK, col, ATLAS };
-export { kicker } from '../../../src/stuntKit.js';
+export { kicker } from './plan.mjs';
 
-// ---- themes: a park's look (the pad's colours and the signs' lettering are the game's: src/stuntKit.js) ----
+// ---- themes: a park's look (the pad's colours and the signs' lettering are the game's: plan.mjs) ----
 // jump: what the jump's two mesas are made of (strata: rock bands; containers: stacked shipping containers; timber:
 // a wooden stack; lava: black rock). barrier: what lines the turns (tyres, hay bales). arch: the start arch.
 export const THEMES = {
@@ -65,7 +65,7 @@ export const THEMES = {
   },
 };
 
-// ---- profiles along a ramp: height h(s) for s in [0, L] (kicker(): src/stuntKit.js) ----
+// ---- profiles along a ramp: height h(s) for s in [0, L] (kicker(): plan.mjs) ----
 // down from H to 0 at slope `deg`, rounded over r0 m at the top and r1 m at the bottom (a landing)
 export function descent(H, deg, r0, r1) {
   const k = Math.tan((deg * Math.PI) / 180), L = H / k + (r0 + r1) / 2, n = 400, tab = new Float32Array(n + 1);

@@ -13,17 +13,27 @@ import { offChecks } from '../bake/layout-off.mjs';
 import { KERB, latticeHeights, makeRules, latticeGround } from '../../src/layout/rules.js';
 import { World, LOCATIONS } from '../../src/world.js';
 import { airportGate } from '../../src/airportKit.js';
-import { rawHeight } from './ref/place/netWork.js';
+import { levelOut } from '../../src/airportGround.js';
+import { padsHeight } from '../../src/stuntPark.js';
+import { smoothstep, lerp } from '../../src/noise.js';
 
 export const nodeSuite = { files: ['src/layout/format.js', 'src/layout/mesh.js', 'src/layout/rules.js', 'src/layout/outline.js', 'src/layout/bake.js', 'tools/bake/layout-off.mjs', 'tools/bake/groundcheck.mjs', 'tools/test/layoutcheck.js', 'assets/real/nyc/layout/index.json', 'assets/real/lauterbrunnen/layout/index.json', 'assets/real/canyon/layout/index.json', 'assets/real/islands/layout/index.json'] };
 const PLACES = ['nyc', 'lauterbrunnen', 'canyon', 'islands'], SHORE = new Set(PLACES.filter((p) => LOCATIONS[p]?.shore)); // (SHORE: the places on the sea, realworld.js loc.shore: the layout's shore rules at meta.json's water level)
 export function cases() { return PLACES.filter((p) => existsSync(`assets/real/${p}/layout/index.json`)).map((place) => ({ id: `${place} layout`, place, cost: 1 })); }
 
+// the terrain base of a stand-in World (no data of a place's): the place's height with the airport levelled, along the landside road out to the gate, and the stunt sites (kern/field.cpp levelled)
+const LEVEL_BOX = 1400, ROAD_END = 390; /* (past LEVEL_BOX and the blend nothing is levelled; ROAD_END: the landside road leaves the infield) */
+function rawHeight(w, x, z) {
+  const h = w.height(x, z), blend = w.loc.padBlend || 700, d = Math.abs(x) < LEVEL_BOX + blend && Math.abs(z) < LEVEL_BOX + blend ? levelOut(x, z) : Infinity; let a = lerp(w.loc.rwyH, h, smoothstep(0, blend, d));
+  const g = w.gate; if (g && x >= ROAD_END && x <= g.x + 70) a += (w.loc.rwyH - a) * smoothstep(0, 1, Math.max(0, Math.min(1, (26 - Math.abs(z - g.z)) / 12)) * Math.max(0, Math.min(1, (g.x + 70 - x) / 50)));
+  return w.stuntPlan ? padsHeight(w.stuntPlan.pads, x, z, a) : a;
+}
+
 export function hiGrid(id) { // the hi grid as realworld.js decodes it: uint16 (h + 200) * 8, each row delta-coded
   const m = JSON.parse(readFileSync(`assets/real/${id}/meta.json`)), { x0, z0, size, n } = m.hi, b = gunzipSync(readFileSync(`assets/real/${id}/hi.bin.gz`)), u = new Uint16Array(b.buffer, b.byteOffset, n * n), H = new Float32Array(n * n);
   for (let j = 0; j < n; j++) { let v = 0; for (let i = 0; i < n; i++) { v = i ? (v + u[j * n + i]) & 65535 : u[j * n]; H[j * n + i] = v / 8 - 200; } }
   const sp = size / (n - 1), loc = LOCATIONS[id], height = (x, z) => { const fx = Math.max(0, Math.min(n - 1.0001, (x - x0) / sp)), fz = Math.max(0, Math.min(n - 1.0001, (z - z0) / sp)), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * n + i; return (H[k] * (1 - u) + H[k + 1] * u) * (1 - v) + (H[k + n] * (1 - u) + H[k + n + 1] * u) * v; }; // (realworld.js sampleH)
-  const w = { loc, gate: airportGate(loc), stuntPlan: null, waterLevel: loc.water, height, rawHeight(x, z) { return rawHeight(this, x, z); }, shoreSnap: World.prototype.shoreSnap }; // (a stand-in World, with no data of a place's: its terrain base as the JavaScript had it)
+  const w = { loc, gate: airportGate(loc), stuntPlan: null, waterLevel: loc.water, height, rawHeight(x, z) { return rawHeight(this, x, z); }, shoreSnap: World.prototype.shoreSnap }; // (a stand-in World, with no data of a place's: its terrain base above)
   return { x0, z0, n, sp, H, water: m.water, w };
 }
 

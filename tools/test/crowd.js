@@ -49,7 +49,7 @@ export async function runCase(c) {
     return out;
   }
   if (c.kind === 'ragdoll') {
-    const { Walker } = await import('../../src/walker.js'), { standing } = await import('./ref/hits.js');
+    const { Walker } = await import('../../src/walker.js'), { standing } = await import('./node/world.mjs');
     const up = new THREE.Vector3(0, 1, 0), wall = { x: 6, z: 0, ux: 1, uz: 0, hl: 1, hw: 4, y0: 0, y1: 10, e: null };
     for (const [sp, withWall] of [[4, false], [8, false], [15, false], [10, true]]) {
       const env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }), ...(withWall ? { walls: (x, z, r, o = []) => { o.length = 0; o.push(wall); return o; } } : {}) };
@@ -118,7 +118,7 @@ export async function runCase(c) {
     // every level builds, street furniture and all (Medium up: benches, hydrants, bins), on the same World as if it were
     // that quality (a level's own setup only reads the quality's name)
     { const errs = [];
-      for (const q of ['medium', 'high', 'ultra']) { try { const c2 = new Crowd(Object.create(W, { qName: { value: q } })); if (!c2.on) errs.push(`${q}: off`); if (!c2.furnKinds.length !== (q === 'medium')) errs.push(`${q}: furniture`); c2.group?.removeFromParent(); } catch (e) { errs.push(`${q}: ${e.message}`); } }
+      for (const q of ['medium', 'high', 'ultra']) { try { const c2 = new Crowd(Object.create(W, { qName: { value: q } })); if (!c2.on) errs.push(`${q}: off`); if (c2.furnished === (q === 'medium')) errs.push(`${q}: furniture`); c2.group?.removeFromParent(); } catch (e) { errs.push(`${q}: ${e.message}`); } }
       add('the crowd builds at every level, furniture and all', !errs.length, errs.join('; ') || 'medium, high, ultra'); }
     if (!C?.on) return out;
     const [x, z] = C.ts, y = W.layout.heightAt(x, z), cam = new THREE.PerspectiveCamera(); cam.position.set(x + 10, (y === y ? y : 0) + 2, z + 10);

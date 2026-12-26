@@ -72,8 +72,9 @@ struct FitsFile {
 struct FarFile {
   static const int FORMAT = 2; static constexpr double G = 2, HQ[canopy::HZ_LV] = {3, 6, 6, 3, 6}; // (src/farCity.js FAR_CITY; the relief's cells: horizon.h)
   struct Piece { i32 at, n, of[4], kind; i16* w; }; // (words at up to at + n of the whole; kind: how many classes of boxes, or, of a relief, 0 and of: its level, tops, walls; w: once opened)
-  Packed f; u32 len; i32 words, left; double tile; game::Row<Piece> P; game::Row<u16> wall; bool on; char key[200];
-  void free() { f.free(); for (int k = 0; k < P.n; k++) hfree(P.p[k].w); hfree(P.p); hfree(wall.p); P = {}; wall = {}; words = left = 0; on = false; }
+  // (tiles: 8 numbers each: its column and row, where its words start, its low boxes, its tall ones by class; reliefs: 6: level, column and row, where its words start, tops, walls)
+  Packed f; u32 len; i32 words, left; double tile; game::Row<Piece> P; game::Row<u16> wall; game::Row<double> tiles, reliefs; bool on; char key[200];
+  void free() { f.free(); for (int k = 0; k < P.n; k++) hfree(P.p[k].w); hfree(P.p); hfree(wall.p); hfree(tiles.p); hfree(reliefs.p); P = {}; wall = {}; tiles = reliefs = {}; words = left = 0; on = false; }
   // its pieces in turn, as its header tells of them: a tile's low boxes, its tall ones; a relief group
   bool boxes(const double* n, int classes) { Piece p = {words, 0, {}, classes, 0}; for (int k = 0; k < classes; k++) { if (!(n[k] >= 0 && n[k] < 1e7)) return false; p.of[k] = (i32)n[k]; p.n += p.of[k] * 10; } if (p.n) { P.push(p); words += p.n; } return true; }
   bool relief(const double* r) { if (!(r[0] >= 0 && r[0] < (double)canopy::HZ_LV && r[4] >= 0 && r[4] < 1e6 && r[5] >= 0 && r[5] < 1e6)) return false; const Piece p = {words, (i32)r[4] * 6 + (i32)r[5] * 7, {(i32)r[0], (i32)r[4], (i32)r[5], 0}, 0, 0}; P.push(p); words += p.n; return true; }
@@ -86,7 +87,7 @@ struct FarFile {
     J.obj([&](Json::Str k) { if (k.is("v")) v = J.num(); else if (k.is("city")) count = J.num(); else if (k.is("tile")) tile = J.num(); else if (k.is("key")) { const Json::Str s = J.str(); u32 i = 0; for (; i < s.n && i < 199; i++) key[i] = (char)s.p[i]; key[i] = 0; }
       else if (k.is("wall")) { J.arr([&] { const double a = J.num(); if (!(a >= 0 && a < 65536)) J.fail(); else wall.push((u16)a); }); right++; } else if (k.is("tiles")) rows(T, 8); else if (k.is("relief")) rows(R, 6); else J.skip(); });
     bool good = J.done() && right == 3 && tile > 0; if (good && v == FORMAT) { for (int k = 0; good && k < T.n; k += 8) good = T.p[k + 2] == words && boxes(T.p + k + 3, 1) && boxes(T.p + k + 4, 4); for (int k = 0; good && k < R.n; k += 6) good = R.p[k + 3] == words && relief(R.p + k); }
-    hfree(T.p); hfree(R.p); if (J.done() && v != FORMAT) return other(v); if (!good) return bad("damaged or cut short");
+    tiles = T; reliefs = R; if (J.done() && v != FORMAT) return other(v); if (!good) return bad("damaged or cut short");
     if (count != buildings) { S.num(S.put(S.num(S.put(0, "of "), count), " buildings, this city has "), buildings); return bad(0); }
     bool same = P.n == f.n - 1; for (int k = 0; same && k < P.n; k++) same = f.at[k + 2] - f.at[k + 1] == size(P.p[k]); if (!same) return bad("its pieces are not those its header tells of"); left = P.n; on = true; return true;
   }

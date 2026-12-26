@@ -23,7 +23,7 @@ struct Cells {
   void drop() { hfree(key); hfree(run); hfree(list); *this = {}; }
 };
 // (seg: a river's piece: x, z, height, half width at both ends; a plaza: its box, its outline from start, whether it's sand)
-struct Map { Cells river, plaza; double *seg = 0, *box = 0, *ring = 0; i32 *start = 0, *sand = 0; double rwyLen = 0, rwyW = 0, rwy[8] = {}; i32 nRwy = 0; };
+struct Map { Cells river, plaza; double *seg = 0, *box = 0, *ring = 0; i32 *start = 0, *sand = 0; double rwyLen = 0, rwyW = 0, rwy[8] = {}; i32 nRwy = 0, nSeg = 0, nPlaza = 0; };
 OF_PLACE(Map, theMap)
 #define MAPD ::mapped::theMap()
 // a river's piece at (x, z), m more of bank counted: how far along (0..1), how far off; false: past its bank
@@ -51,7 +51,7 @@ template <class T> static T* kept(const T* p, int n) { T* o = (T*)halloc(n * siz
 // d: the runways' length, width, x's; n: runways, river pieces, plazas (copied: the caller's are let go of)
 EX(mappedSet) void mappedSet(const double* d, const i32* n, const double* seg, const double* box, const double* ring, const i32* start, const i32* sand) {
   MAPD.river.drop(); MAPD.plaza.drop(); hfree(MAPD.seg); hfree(MAPD.box); hfree(MAPD.ring); hfree(MAPD.start); hfree(MAPD.sand); MAPD = {};
-  MAPD.rwyLen = d[0]; MAPD.rwyW = d[1]; MAPD.nRwy = n[0]; for (int k = 0; k < n[0]; k++) MAPD.rwy[k] = d[2 + k];
+  MAPD.rwyLen = d[0]; MAPD.rwyW = d[1]; MAPD.nRwy = n[0]; MAPD.nSeg = n[1]; MAPD.nPlaza = n[2]; for (int k = 0; k < n[0]; k++) MAPD.rwy[k] = d[2 + k];
   if (n[1]) { MAPD.seg = kept(seg, n[1] * 8); double* B = (double*)halloc(n[1] * 32); for (int q = 0; q < n[1]; q++) { const double *s = seg + q * 8, m = hi(s[3], s[7]) + 20; double* b = B + q * 4; b[0] = lo(s[0], s[4]) - m; b[1] = lo(s[1], s[5]) - m; b[2] = hi(s[0], s[4]) + m; b[3] = hi(s[1], s[5]) + m; } MAPD.river.make(100, B, n[1]); hfree(B); }
   if (n[2]) { MAPD.box = kept(box, n[2] * 4); MAPD.start = kept(start, n[2] + 1); MAPD.ring = kept(ring, start[n[2]] * 2); MAPD.sand = kept(sand, n[2]); MAPD.plaza.make(64, box, n[2]); }
 }

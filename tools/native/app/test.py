@@ -17,7 +17,7 @@ def wait(f, what, s=30):
         r = f()
         if r: return r
         time.sleep(0.3)
-    print('\n'.join(log()[-15:])); print(adb('logcat', '-d', '-s', 'AndroidRuntime', 'DEBUG', 'libc')[-3000:]); sys.exit(f'never came: {what}')
+    print('\n'.join(log()[-15:])); print('\n'.join([l[:300] for l in adb('logcat', '-d', '-s', 'AndroidRuntime', 'DEBUG', 'libc', 'sky').splitlines() if 'Access denied' not in l][-60:])); sys.exit(f'never came: {what}')
 def state():
     n = str(time.time()); do('state', '--es', 'n', n); return json.loads(wait(lambda: next((l for l in log() if l.startswith(f'state {n} ')), None), 'the state').split(' ', 2)[2])
 def said(key, n=0): r = [json.loads(l[5:]) for l in log() if l.startswith('said {')]; r = [m[key] for m in r if key in m]; return r[n:] and r[-1]
