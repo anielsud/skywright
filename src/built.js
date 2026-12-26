@@ -17,7 +17,9 @@ import { collimatedHud } from './liveHud.js';
 import { Aboard } from './aboard.js';
 import { SOLO } from './solo.js';
 
-export const shop = () => Shop.of(() => { const f = FILE_(), H = f.H; return { table: f.array(H.table), words: H.words, bytes: f.bytes, has: (id) => !!H.parts[id] }; });
+// which of the stored shapes are cones, how wide and long each (kern/build/knots.h)
+export const conesOf = (H) => Float64Array.from(H.geos.flatMap(({ q }, k) => (q?.radius > 0 && q.height > 0 ? [k, q.radius, q.height] : [])));
+export const shop = () => Shop.of(() => { const f = FILE_(), H = f.H; return { table: f.array(H.table), words: H.words, bytes: f.bytes, has: (id) => !!H.parts[id], cones: conesOf(H) }; });
 
 // ---------- a paint's record as a material ----------
 const KIND = [THREE.MeshBasicMaterial, THREE.MeshStandardMaterial, THREE.MeshPhysicalMaterial], MAPS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'emissiveMap', 'alphaMap', 'aoMap', 'normalMap'];
@@ -44,7 +46,6 @@ function made(P, k, scheme) {
 }
 const SHAPE = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], ['color', 3, 0], ['cabinLight', 4, 1], ['cabinSun', 4, 2]]; // (tree.h S_*)
 const LOT = [['position', 3, 0], ['normal', 3, 0], ['uv', 2, 0], ['uv1', 2, 0], ['color', 3, 0], ['pvRM', 2, 0], ['livMaskA', 1, 0], ['livMaskA', 1, 0], ['cabinLight', 4, 1], ['cabinSun', 4, 2], ['cabinLamp', 2, 1]], TYPES = [Float32Array, Uint16Array, Int8Array]; // (A_*; a relief's kind goes where a scheme's layers do: the renderer reads one or the other)
-const coneOf = ({ radius, height }) => ({ radius, height });
 export { SOLO };
 const gone = new FinalizationRegistry(({ S, V }) => { S.end(V); dropWorks(S.E); }), _m = new THREE.Matrix4();
 const flagsOf = (E, k) => { const p = E.paintAt(k) >>> 0; return new Int32Array(E.memory.buffer, p + 192, 32)[24]; }; /* (what was done to a paint) */
@@ -94,7 +95,7 @@ export class Built {
     for (let r = 0; r < W.n; r++) { const [node, flip] = W.row(r), o = (node * N.z) / 8 + 10; for (let k = 0; k < 16; k++) at[r * 16 + k] = at[(r + W.n) * 16 + k] = flip && k < 3 ? -ND[o + k] : ND[o + k]; }
     this.rows = Array.from({ length: W.n }, (_, r) => NI[(W.row(r)[0] * N.z) / 4 + 53]); /* (whose each is) */
     this.rest = at; const legs = new Set(); for (let k = 0; k < G.n; k++) if (G.row(k)[2]) legs.add(G.row(k)[2] - 1); this.legs = [...legs]; /* (whose legs fold away, cut off at the skin as they do) */ this.parts = Int32Array.from({ length: N.n }, (_, i) => NI[(i * N.z) / 4 + 53]); /* (whose each node is) */ this.tops = Array.from({ length: S.parts(V) }, () => -1); { const P = list(S, V, 2); for (let k = 0; k < P.n; k++) this.tops[k] = P.row(k)[1]; }
-    this.solos = Array.from({ length: O.n }, (_, k) => { const [node, what, part, live] = O.row(k), b = (node * N.z) / 4 + 52, shape = NI[b + 3], paint = NI[b + 4], s = H.row(shape), g = this.geometry(s, 0, s[9], s[10], s[11], s[8], SHAPE), q = new Loose(null, k, { node, what, part, live, paint, stored: s[14], up: NI[b], cone: () => { const g = FILE_().H.geos[s[14]]?.q; return g ? { ...coneOf(g), z: ND[(node * N.z) / 8 + 2] } : null; } });
+    this.solos = Array.from({ length: O.n }, (_, k) => { const [node, what, part, live] = O.row(k), b = (node * N.z) / 4 + 52, shape = NI[b + 3], paint = NI[b + 4], s = H.row(shape), g = this.geometry(s, 0, s[9], s[10], s[11], s[8], SHAPE), q = new Loose(null, k, { node, what, part, live, paint, stored: s[14], up: NI[b] });
       if (what === SOLO.HUD) { const E = S.E; E.areset(); const at = E.hudBoxes(V, node) >>> 0, B = new Float64Array(E.memory.buffer, at, 19), boxes = Array.from({ length: B[0] }, (_, i) => [...B.subarray(1 + i * 6, 7 + i * 6)]); q.mesh = collimatedHud({}, this.root, g, { occluders: boxes }); }
       else return q;
       q.mesh.matrixAutoUpdate = false; q.mesh.frustumCulled = false; return q; });

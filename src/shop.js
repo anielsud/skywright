@@ -21,27 +21,37 @@ const SIGNALS = Object.keys(REST);
 const DEF = (id, d, word) => { const n = (v) => (v === undefined || v === null ? NaN : +v), y = (v) => (v ? 1 : 0), w = d.wing, g = d.gear; return [word.get(id) ?? -1, CATS.indexOf(d.cat), y(d.attach === 'fin'), n(d.frontal), n(d.ramp?.z0), n(d.ramp?.z1), n(d.ramp?.door), ...(d.eye || [NaN, NaN, NaN]), y(d.allMoving), y(d.mudFlaps), y(d.axles === 'solid' || d.axle === 'solid'), y(d.smoke), d.light === 'nav' ? 1 : d.light ? 2 : 0, d.engine ? ENGINES.indexOf(d.engine.type) : 0, y(d.boatHull),
   y(w), n(w?.span), n(w?.root), n(w?.tip), n(w?.sweep), n(w?.dihedral), n(w?.thick), n(w?.camber), n(w?.hinge), n(w?.ar), y(w?.planform === 'ellipse'), y(w?.flaps), y(w?.slats), w?.strips?.length || 0, y(g), n(g?.len), n(g?.r), y(g?.retract), g?.wheels || 0, y(g?.float), y(g?.skid), y(g?.steer), n(g?.flen), n(g?.clen), n(g?.cr), y(g?.drive)]; };
 
-// F: { table: its bytes, words: every name in it, bytes(at, n): that many of the file's own (partModels.js) }
+// what the works are told once, before the first vehicle (the app's: tools/native/app/vehicles.mjs has it in a file)
+export function facts(words) {
+  const word = new Map(words.map((w, i) => [w, i])), defs = Float64Array.from(Object.entries(PARTS).flatMap(([id, d]) => { if (d.cat && !CATS.includes(d.cat)) throw new Error(`no kind ${d.cat}`); return DEF(id, d, word); }));
+  const along = (f) => Float64Array.from({ length: 602 }, (_, i) => { const z = TC.z0 + (TC.z1 - TC.z0) * ((i >> 1) / 300); return i & 1 ? f(z) : z; });
+  return { rest: Float64Array.from(Object.values(REST)), pitch: SIGNALS.indexOf('pitch'), roll: SIGNALS.indexOf('roll'), letters: new TextEncoder().encode(words.map((w) => w + '\0').join('')), defs, n: Object.keys(PARTS).length, line: Float64Array.from(fighterGlassLine().flat()), wide: along(TC.w), high: along(TC.h) };
+}
+// a paint scheme (liveries.js), as kern/build/looks.h has it: whose each layer and each finish is
+export function schemeRows(def, word) {
+  const D = [], on = (L) => { if (!L || L === 'all') { D.push(-1); return; } const P = L.flatMap((k) => (typeof k === 'number' ? [0, k] : k === 'body' ? [3, 0] : CATS.includes(k) ? [2, CATS.indexOf(k)] : [1, word.get(k) ?? -1])); D.push(P.length / 2, ...P); };
+  const layers = def.layers.slice(0, 24), rules = def.finish || []; for (const l of layers) on(l.on); for (const f of rules) { on(f.on); const q = FINISH[f.kind] || {}; D.push(...['roughness', 'metalness', 'clearcoat', 'clearcoatRoughness', 'envMapIntensity'].map((k) => q[k] ?? NaN)); } return { layers: layers.length, finishes: rules.length, roundels: def.roundels === false ? 0 : 1, rows: Float64Array.from(D) };
+}
+
+// F: { table: its bytes, words: every name in it, bytes(at, n): that many of the file's own (partModels.js), cones: which of its shapes are cones, how wide and long each }
 const SHOPS = new WeakMap();
 // what makes a vehicle of its parts, in order
 export const STEPS = ['vehicleJoin', 'vehicleFit', 'vehicleClear', 'vehicleSeats', 'vehicleLooks'];
 export class Shop {
   // the works' own (one a memory: its parts, paints and pictures are kept there)
   static of(F) { const E = works(); let S = SHOPS.get(E); if (!S) SHOPS.set(E, (S = new Shop(F()))); return S; }
-  constructor(F) { const E = (this.E = works()); this.F = F; this.word = new Map(F.words.map((w, i) => [w, i])); const p = E.halloc(F.table.length) >>> 0; new Uint8Array(E.memory.buffer, p, F.table.length).set(F.table); if (!E.modelOpen(p)) throw new Error('not a table of parts'); E.areset(); E.liveRest(put(E, Float64Array.from(Object.values(REST))), SIGNALS.length, SIGNALS.indexOf('pitch'), SIGNALS.indexOf('roll'));
-    { const L = new TextEncoder().encode(F.words.map((w) => w + '\0').join('')), at = E.halloc(L.length) >>> 0; new Uint8Array(E.memory.buffer, at, L.length).set(L); E.shopWords(at, F.words.length); }
-    const D = Object.entries(PARTS).flatMap(([id, d]) => { if (d.cat && !CATS.includes(d.cat)) throw new Error(`no kind ${d.cat}`); return DEF(id, d, this.word); }), n = Object.keys(PARTS).length, z = E.defsGiven(put(E, Float64Array.from(D)), n); if (z !== D.length / n * 8) throw new Error(`a part's definition is ${z} bytes, not ${D.length / n * 8}`);
-    const G = fighterGlassLine().flat(); E.linesGiven(put(E, Float64Array.from(G)), G.length / 2); const along = (f) => put(E, Float64Array.from({ length: 602 }, (_, i) => { const z = TC.z0 + (TC.z1 - TC.z0) * ((i >> 1) / 300); return i & 1 ? f(z) : z; })); E.tandemGiven(along(TC.w), along(TC.h), 301); this.paints = new Paints(E, F.words); E.areset(); E.linearGiven(linear(E)); this.schemes = new Set(); }
+  constructor(F) { const E = (this.E = works()); this.F = F; this.word = new Map(F.words.map((w, i) => [w, i])); const p = E.halloc(F.table.length) >>> 0, Q = facts(F.words); new Uint8Array(E.memory.buffer, p, F.table.length).set(F.table); if (!E.modelOpen(p)) throw new Error('not a table of parts'); E.areset(); E.liveRest(put(E, Q.rest), Q.rest.length, Q.pitch, Q.roll);
+    { const at = E.halloc(Q.letters.length) >>> 0; new Uint8Array(E.memory.buffer, at, Q.letters.length).set(Q.letters); E.shopWords(at, F.words.length); }
+    const z = E.defsGiven(put(E, Q.defs), Q.n); if (z !== Q.defs.length / Q.n * 8) throw new Error(`a part's definition is ${z} bytes, not ${Q.defs.length / Q.n * 8}`);
+    E.linesGiven(put(E, Q.line), Q.line.length / 2); E.tandemGiven(put(E, Q.wide), put(E, Q.high), 301); E.conesGiven(put(E, F.cones), F.cones.length / 3); this.paints = new Paints(E, F.words); E.areset(); E.linearGiven(linear(E)); this.schemes = new Set(); }
   // a part's shapes there, fetched if they aren't
   ready(id, detail, colour) {
     const E = this.E, w = this.word.get(id) ?? -1; E.areset(); const q = E.modelWants(w, detail) >>> 0, [n, at] = new Uint32Array(E.memory.buffer, q, 2); if (!n) return this.painted(w, detail, colour);
     const L = new Int32Array(E.memory.buffer, at, n * 3).slice(), P = Uint32Array.from({ length: n }, (_, k) => put(E, this.F.bytes(L[k * 3 + 1], L[k * 3 + 2]))); if (!E.modelGiven(w, detail, put(E, L), put(E, P), n)) throw new Error(`the model of part ${id} is broken`); return this.painted(w, detail, colour);
   }
   painted(w, detail, colour) { this.E.areset(); this.E.partPaints(w, detail, colour); this.paints.made(); return w; }
-  // a paint scheme (liveries.js), as kern/build/looks.h has it: whose each layer and each finish is
   scheme(id) {
-    const def = LIVERIES[id]; if (!def || this.schemes.has(id)) return; this.schemes.add(id); if (!this.word.has(id)) this.word.set(id, 1e6 + this.schemes.size); const w = this.word.get(id); const E = this.E, D = [], on = (L) => { if (!L || L === 'all') { D.push(-1); return; } const P = L.flatMap((k) => (typeof k === 'number' ? [0, k] : k === 'body' ? [3, 0] : CATS.includes(k) ? [2, CATS.indexOf(k)] : [1, this.word.get(k) ?? -1])); D.push(P.length / 2, ...P); };
-    const layers = def.layers.slice(0, 24), rules = def.finish || []; for (const l of layers) on(l.on); for (const f of rules) { on(f.on); const q = FINISH[f.kind] || {}; D.push(...['roughness', 'metalness', 'clearcoat', 'clearcoatRoughness', 'envMapIntensity'].map((k) => q[k] ?? NaN)); } E.areset(); E.schemeGiven(w, layers.length, rules.length, def.roundels === false ? 0 : 1, put(E, Float64Array.from(D)));
+    const def = LIVERIES[id]; if (!def || this.schemes.has(id)) return; this.schemes.add(id); if (!this.word.has(id)) this.word.set(id, 1e6 + this.schemes.size); const E = this.E, Q = schemeRows(def, this.word); E.areset(); E.schemeGiven(this.word.get(id), Q.layers, Q.finishes, Q.roundels, put(E, Q.rows));
   }
   put(A) { return put(this.E, A); }
   parts(V) { return this.E.vehicleCount(V, 0); }
