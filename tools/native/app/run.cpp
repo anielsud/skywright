@@ -29,7 +29,8 @@ struct Run {
     void* B = nullptr; Sortie* S = nullptr; Mixer* M = nullptr; RoState* read = nullptr; std::map<std::string, int> at; Ran out; Flying* F = nullptr; std::unique_ptr<World> W; bool building = false, stood = false; double share = 0, words[4] = {}; std::string place, key, wanted; uint32_t load = 0, frames = 0, steps = 0, flights = 0; double ms = 0; std::string why, last;
     double& n(const char* k) { return ((double*)S)[at.at(k)]; }
     void tell(int what, double a = 0, double b = 0, double c = 0, const char* s = nullptr) { game_rnTell(S, what, a, b, c, s); }
-    uint32_t dice() { static uint32_t s = uint32_t(time(nullptr)) | 1; s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
+    uint32_t gDice = 0;
+    uint32_t dice() { uint32_t& s = gDice; if (!s) s = uint32_t(time(nullptr)) | 1; s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
     void fail(const std::string& s) { why = s; building = false; game_worldIn(nullptr); drop(); game_rnFailed(S, s.c_str()); }
     void drop() { if (!W) return; if (W->home) { if (stood && runDraws) { out.home = W->home; runDraws(out, false); } game_worldIn(W->home); OnePlace* roads = (OnePlace*)uintptr_t(game_plSay()[NET]); game_worldIn(nullptr); game_worldEnd(W->home); if (roads) game_worldEnd(roads); } stood = false; W.reset(); out.home = nullptr; out.place = nullptr; out.weather = nullptr; }
 
@@ -83,6 +84,7 @@ void runMake(void* border, const char* parts, unsigned bytes) {
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }
 Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
+void runDice(uint32_t seed) { R.gDice = seed; }
 std::string runSays() {
     char b[700]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; const double none[3] = {}, *e = R.out.eye ? R.out.eye : none;
     snprintf(b, sizeof b, "{\"state\":%d,\"tier\":%d,\"why\":%g,\"warm\":%g,\"over\":%g,\"place\":\"%s\",\"making\":%d,\"made\":%.0f,\"flights\":%u,\"steps\":%u,\"t\":%.2f,\"at\":[%.1f,%.1f,%.1f],\"speed\":%.1f,\"ground\":%g,\"throttle\":%.2f,\"dead\":%g,\"mass\":%.0f,\"eye\":[%.1f,%.1f,%.1f],\"failed\":\"%s\"}",
