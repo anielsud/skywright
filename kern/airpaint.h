@@ -1,9 +1,16 @@
-// The airfield's pictures (src/airfieldPaint.js; part of paint.cpp): a runway strip with its markings and numbers, the two
-// taxiway pictures, the apron with its stand markings and names, and the apron floodlights' pools. Painted as a 2D canvas
-// would paint them (x right, y down, edges by how much of a texel they cover), stored bottom row first (a data texture's
-// v = 0). Lettering is stamped from the stored glyph sheet (assets/pictures/glyphs.webp: none given, none drawn).
+// The airfield's pictures, painted when its layers are made (airside.h): a runway strip with its markings and numbers, the two
+// taxiway pictures, the apron with its stand markings and names, the apron floodlights' pools; the asphalt's grain, the blast
+// pads' chevrons, the fence's chain-link; the signs' faces and the terminal's name board. Painted as a 2D canvas would paint
+// them (x right, y down, edges by how much of a texel they cover), stored bottom row first (v = 0). The lettering is the
+// displays' own letters (ink.h, letters.h: as wide as Arial Bold's).
 #pragma once
-
+#include "ink.h"
+#include "noise.h"
+#include "airport.h"
+namespace game { namespace airpaint {
+static double flo(double x) { return fl(x); }
+static double sqr(double x) { return sq(x); }
+static double cl255(double v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 struct Rgb { double r, g, b; };
 static constexpr Rgb rgb(u32 h) { return {(double)((h >> 16) & 255), (double)((h >> 8) & 255), (double)(h & 255)}; }
 struct Pic {
@@ -17,10 +24,10 @@ static Span span(double a, double b, int n) { return {(int)flo(hi(0, a)), (int)l
 static double over(double a, double b, int i) { return hi(0, lo(b, i + 1) - hi(a, i)); } // (how much of texel i lies in [a, b])
 // every texel one colour up to amp / 2 lighter or darker: a 512 x 512 tile of it laid side by side, four texels a random number
 static void grit(const Pic& P, u32 seed, u32 hex, double amp) {
-  const int G = 512; u32 *px = mk<u32>(T, G * G), C[256]; const Rgb c = rgb(hex);
-  for (int i = 0; i < 256; i++) { const double k = ((i + 0.5) / 256 - 0.5) * amp; C[i] = 0xff000000u | (u32)ti(cl255(c.b + k + 0.5)) << 16 | (u32)ti(cl255(c.g + k + 0.5)) << 8 | (u32)ti(cl255(c.r + k + 0.5)); }
+  const int G = 512; u32 *px = anew<u32>(G * G), C[256]; const Rgb c = rgb(hex);
+  for (int i = 0; i < 256; i++) { const double k = ((i + 0.5) / 256 - 0.5) * amp; C[i] = 0xff000000u | (u32)(int)(cl255(c.b + k + 0.5)) << 16 | (u32)(int)(cl255(c.g + k + 0.5)) << 8 | (u32)(int)(cl255(c.r + k + 0.5)); }
   u32 n = (seed * 0x9E3779B9u) | 1; for (int i = 0; i < G * G; i += 4) { n ^= n << 13; n ^= n >> 17; n ^= n << 5; px[i] = C[n & 255]; px[i + 1] = C[(n >> 8) & 255]; px[i + 2] = C[(n >> 16) & 255]; px[i + 3] = C[n >> 24]; }
-  for (int y = 0; y < P.h; y++) for (int x = 0; x < P.w; x += G) cp_(P.at(x, y), px + (y % G) * G, (P.w - x < G ? P.w - x : G) * 4);
+  for (int y = 0; y < P.h; y++) for (int x = 0; x < P.w; x += G) memcpy(P.at(x, y), px + (y % G) * G, (P.w - x < G ? P.w - x : G) * 4);
 }
 // (the wholly covered columns of a row blended four bytes a texel in whole numbers: most of a painting is its big patches)
 static void rect(const Pic& P, double x, double y, double w, double h, const Rgb& c, double a = 1) {
@@ -46,7 +53,7 @@ static void oval(const Pic& P, double cx, double cy, double rx, double ry, const
 // a stroke with round ends: its segments' cover gathered (the most of any, so that joints aren't painted twice), then painted once
 struct Pen {
   const Pic& P; u8* m; int x0, y0, x1, y1;
-  Pen(const Pic& p) : P(p), m(mk0<u8>(T, p.w * p.h)) { clear(); }
+  Pen(const Pic& p) : P(p), m(azero<u8>(p.w * p.h)) { clear(); }
   void clear() { x0 = P.w; y0 = P.h; x1 = y1 = 0; }
   void seg(double ax, double ay, double bx, double by, double lw) {
     const double r = lw / 2, dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; const Span X = span(lo(ax, bx) - r - 1, hi(ax, bx) + r + 1, P.w), Y = span(lo(ay, by) - r - 1, hi(ay, by) + r + 1, P.h);
@@ -56,26 +63,30 @@ struct Pen {
   }
   void paint(const Rgb& c) { for (int j = y0; j < y1; j++) for (int i = x0; i < x1; i++) { u8& v = m[j * P.w + i]; if (v) { P.put(i, j, c, v / 255.0); v = 0; } } clear(); }
 };
-// text from the glyph sheet. t: [cell w, h, the origin's x, y in a cell, cells a row, the sheet's font px]; a label: [glyphs, (cell, pen
-// from the label's middle in sheet px) x 3]. Text (lx, ly), in picture px of a font `size` px high, lands at (tx + a lx + c ly, ty + b lx + d ly)
-static void label(const Pic& P, const u8* sheet, const double* t, const double* L, double size, double tx, double ty, double a, double b, double c, double d, const Rgb& col) {
-  if (!sheet) return;
-  const int cw = (int)t[0], ch = (int)t[1], cols = (int)t[4], sw = cw * cols; const double ox = t[2], oy = t[3], k = size / t[5], det = a * d - b * c; const int n = (int)hi(2, lo(6, flo(1 / k) + 1));
-  for (int g = 0; g < (int)L[0]; g++) {
-    const int cell = (int)L[1 + g * 2]; const double left = (L[2 + g * 2] - ox) * k, right = left + cw * k, top = -oy * k, bot = top + ch * k; const u8* s = sheet + (cell / cols) * ch * sw + (cell % cols) * cw;
-    double x0 = INF, y0 = INF, x1 = -INF, y1 = -INF; for (int e = 0; e < 4; e++) { const double lx = e & 1 ? right : left, ly = e & 2 ? bot : top, x = tx + a * lx + c * ly, y = ty + b * lx + d * ly; x0 = lo(x0, x); x1 = hi(x1, x); y0 = lo(y0, y); y1 = hi(y1, y); }
-    const Span X = span(x0, x1, P.w), Y = span(y0, y1, P.h);
-    for (int j = Y.a; j < Y.b; j++) for (int i = X.a; i < X.b; i++) { double sum = 0;
-      for (int v = 0; v < n; v++) for (int u = 0; u < n; u++) { const double dx = i + (u + 0.5) / n - tx, dy = j + (v + 0.5) / n - ty, gx = ((d * dx - c * dy) / det - left) / k, gy = ((a * dy - b * dx) / det - top) / k; if (gx < 0 || gy < 0 || gx >= cw || gy >= ch) continue;
-        const double fx = hi(0, gx - 0.5), fy = hi(0, gy - 0.5); const int xi = (int)fx, yi = (int)fy, xj = xi + 1 < cw ? xi + 1 : xi, yj = yi + 1 < ch ? yi + 1 : yi; const double wx = fx - xi, wy = fy - yi;
-        sum += (s[yi * sw + xi] * (1 - wx) + s[yi * sw + xj] * wx) * (1 - wy) + (s[yj * sw + xi] * (1 - wx) + s[yj * sw + xj] * wx) * wy; }
-      if (sum > 0) P.put(i, j, col, sum / (n * n * 255)); }
+// a path laid down on it (K: the brush, its picture's size): filled, or as a line `wide` across
+struct Brush : Ink { const Pic& P; Brush(const Pic& p) : Ink(0, p.w, p.h, 4), P(p) {}
+  void lay(const Rgb& c) { cover([&](int, int x, int y, float v) { P.put(x, y, c, v); }); }
+  void full(const Rgb& c) { lines(); lay(c); }
+  void drawn(const Rgb& c, double wide) { bands(wide); lay(c); }
+  void bands(double wide) { for (int k = 0; k < S.n; k++) { const int s = S[k] >> 1; band(Ink::P.p + s, (k + 1 < S.n ? S[k + 1] >> 1 : Ink::P.n) - s, S[k] & 1, wide / 2); } }
+  // the outlines of words, from x on, their foot at y: letters as ink.h has them, and the arrows left and right, a letter's size wide
+  static bool arrow(const char* s, int k) { return (u8)s[k] == 0xE2 && (u8)s[k + 1] == 0x86; }
+  static double across(const char* s, double size) { const int n = ::game::span(s); double w = 0; for (int k = 0; k < n;) { if (arrow(s, k)) { w += size; k += 3; continue; } int e = k; while (e < n && !arrow(s, e)) e++; w += Ink::wide(SANS, s + k, e - k, size); k = e; } return w; }
+  void spell(const char* s, double x, double y, double size) {
+    using namespace letters; const int n = ::game::span(s), bits = 2 + (int)(size / 10); const double z = size / (double)EM; path();
+    for (int k = 0; k < n;) {
+      if (arrow(s, k)) { const double d = (u8)s[k + 2] == 0x90 ? 1 : -1, m = y - SANS_CAP * z / 2, o = d > 0 ? x : x + size; to(o + d * 0.07 * size, m).line(o + d * 0.38 * size, m - 0.25 * size).line(o + d * 0.38 * size, m - 0.065 * size).line(o + d * 0.93 * size, m - 0.065 * size).line(o + d * 0.93 * size, m + 0.065 * size).line(o + d * 0.38 * size, m + 0.065 * size).line(o + d * 0.38 * size, m + 0.25 * size).close(); x += size; k += 3; continue; }
+      const int g = letter(SANS, s, n, k); const i16 *q = SANS_D + SANS_AT[g], *e = SANS_D + SANS_AT[g + 1]; while (q < e) { const int m = *q++; loop(q, m, x, y, z, bits); q += m * 2; } x += SANS_WIDE[g] * z; }
   }
+};
+// a label, centred: text (lx, ly), its foot at ly 0, in a font `size` px high, lands at (tx + a lx + c ly, ty + b lx + d ly)
+static void label(Brush& K, const char* s, double size, double tx, double ty, double a, double b, double c, double d, const Rgb& col) {
+  if (!s) return; K.spell(s, -Brush::across(s, size) / 2, 0, size); for (int k = 0; k < K.Ink::P.n; k++) { Ink::Pt& p = K.Ink::P[k]; p = {tx + a * p.x + c * p.y, ty + b * p.x + d * p.y}; } K.full(col);
 }
 
 static const Rgb WHITE = rgb(0xe9e9e4), YELLOW = rgb(0xe2b52a);
-// a runway len x wid metres on a w x h picture; t: the glyph sheet's numbers, then the two ends' labels
-EX(strip) void strip(int w, int h, double len, double wid, u32 seed, const u8* sheet, const double* t, u8* o) {
+// a runway len x wid metres on a w x h picture; near, far: its two ends' numbers
+static void strip(int w, int h, double len, double wid, u32 seed, const char* near, const char* far, u8* o) {
   const Pic P{o, w, h}; grit(P, seed, 0x4a4b4e, 22); Rnd r{seed};
   for (int i = 0; i < 60; i++) { const Rgb c = r() < 0.5 ? rgb(0x1e1e20) : rgb(0x5a5a5c); const double x = r() * w, y = r() * h, pw = 40 + r() * 160, ph = 60 + r() * 300; rect(P, x, y, pw, ph, c, 0.12); } // patches
   const double ppm = h / len, wpm = w / wid;
@@ -89,24 +100,26 @@ EX(strip) void strip(int w, int h, double len, double wid, u32 seed, const u8* s
     for (int k = 0; k < 40; k++) { const double x = w / 2 + (r() - 0.5) * wpm * 12, y = base + dir * (250 + r() * 450) * ppm, sl = 40 * ppm * r(); rect(P, x, y, 3, sl, rgb(0x0f0f0f), 0.25); } // skid marks
   }
   const double size = jround(12 * ppm);
-  label(P, sheet, t, t + 6, size, w / 2, h - 60 * ppm, 1, 0, 0, 1.6, WHITE);
-  label(P, sheet, t, t + 13, size, w / 2, 60 * ppm, -1, 0, 0, -1.6, WHITE); // (the far end's, turned about)
+  Brush K(P); label(K, near, size, w / 2, h - 60 * ppm, 1, 0, 0, 1.6, WHITE);
+  label(K, far, size, w / 2, 60 * ppm, -1, 0, 0, -1.6, WHITE); // (the far end's, turned about)
 }
 // the taxiway (128 x 256) or a connector with its hold-short bars (128 x 512)
-EX(taxiway) void taxiway(int conn, u32 seed, u8* o) {
+static void taxiway(int conn, u32 seed, u8* o) {
   const Pic P{o, 128, conn ? 512 : 256}; grit(P, seed, 0x4c4d50, 18);
   if (!conn) { rect(P, 62, 0, 5, 256, YELLOW); rect(P, 4, 0, 3, 256, YELLOW); rect(P, 121, 0, 3, 256, YELLOW); return; } // centreline + edges (36 m wide)
   const double y = (40 - 20) * 512 / 60.0; rect(P, 62, 0, 5, 512, YELLOW); rect(P, 0, y, 128, 4, YELLOW); rect(P, 0, y + 8, 128, 4, YELLOW);
   for (int x = 0; x < 128; x += 16) { rect(P, x, y + 18, 9, 4, YELLOW); rect(P, x, y + 26, 9, 4, YELLOW); }
 }
-// the apron, 1024 x 2048 over x 98..330, z -200..200 (world metres); st: each stand's x, z; t: the glyph sheet's numbers, then each stand's label
-EX(apron) void apron(u32 seed, const double* st, int ns, const u8* sheet, const double* t, u8* o) {
+// a stand's name: its row's letter, its place in it
+static void standName(double z, char* o) { o[0] = (char)('A' + (int)flo((z + 200) / 70)); o[1] = (char)('1' + (int)jround(ab(z) / 40) % 9); o[2] = 0; }
+// the apron, 1024 x 2048 over x 98..330, z -200..200 (world metres); st: each stand's x, z; named: with their names
+static void apron(u32 seed, const double* st, int ns, bool named, u8* o) {
   const int W = 1024, H = 2048; const Pic P{o, W, H}; const double S = W / 232.0; auto X = [&](double x) { return (x - 98) * W / 232; }; auto Z = [&](double z) { return (z + 200) * H / 400; };
   grit(P, seed, 0x4e4d4b, 14); Rnd r{seed};
   for (double x = 98; x < 330; x += 7.5) for (double z = -200; z < 200; z += 7.5) { const double v = r(); if (v < 0.3) rect(P, X(x), Z(z), 7.5 * S, 7.5 * S, v < 0.15 ? rgb(0x3c3a36) : rgb(0xc8c6be), 0.10); } // concrete slabs, some a shade off
   const Rgb joint = rgb(0x282828); for (double x = 98; x < 330; x += 7.5) rect(P, X(x), 0, 1, H, joint, 0.35); for (double z = -200; z < 200; z += 7.5) rect(P, 0, Z(z), W, 1, joint, 0.35);
   for (int k = 0; k < 40; k++) { const double x = X(140 + r() * 120), z = Z(-180 + r() * 360), rx = 4 + r() * 10, rz = 3 + r() * 8; oval(P, x, z, rx, rz, rgb(0x1e1c19), 0.12); } // oil stains
-  Pen pen(P);
+  Pen pen(P); Brush K(P);
   auto line = [&](double x0, double z0, double x1, double z1, double w, const Rgb& c) { pen.seg(X(x0), Z(z0), X(x1), Z(z1), w * S); pen.paint(c); };
   line(128, -198, 128, 198, 0.35, YELLOW); // the apron's taxi lane
   for (int k = 0; k < ns; k++) { const double x = st[k * 2], z = st[k * 2 + 1];
@@ -114,7 +127,7 @@ EX(apron) void apron(u32 seed, const double* st, int ns, const u8* sheet, const 
     pen.seg(px, py, X(x + 14), Z(z), 0.35 * S); pen.paint(YELLOW);
     line(x + 14, z - 5, x + 14, z + 5, 0.6, YELLOW); // stop bar
     frame(P, X(x - 14), Z(z - 14), 32 * S, 28 * S, 0.25 * S, rgb(0xd23a2a)); // stand clearance box
-    label(P, sheet, t, t + 6 + k * 7, jround(5 * S), X(x + 20), Z(z), 0, 1, -1, 0, YELLOW);
+    char name[3]; standName(z, name); label(K, named ? name : 0, jround(5 * S), X(x + 20), Z(z), 0, 1, -1, 0, YELLOW);
   }
   // service road (white dashes, 3 S px long and apart) along the buildings
   for (int x = 250; x <= 258; x += 8) { const double a = Z(-198), b = Z(198); for (double y = a; y < b; y += 6 * S) pen.seg(X(x), y, X(x), lo(b, y + 3 * S), 0.25 * S); pen.paint(rgb(0xe8e8e2)); }
@@ -122,11 +135,37 @@ EX(apron) void apron(u32 seed, const double* st, int ns, const u8* sheet, const 
   for (int z0 = -142; z0 <= -62; z0 += 80) { frame(P, X(262), Z(z0), 8 * S, 44 * S, 0.3 * S, YELLOW); for (int z = z0; z < z0 + 44; z += 3) line(262, z, 270, z + 3, 0.3, YELLOW); }
 }
 // the floodlights' pools on the apron (emissive: 256 x 512, the apron's mapping): an ellipse thrown out from each mast m (x, z)
-EX(floodlit) void floodlit(const double* m, int n, u8* o) {
-  const int W = 256, H = 512; const Pic P{o, W, H}; const double S = W / 232.0, R = 48 * S; float* sum = mk0<float>(T, W * H * 3);
+static void floodlit(const double* m, int n, u8* o) {
+  const int W = 256, H = 512; const Pic P{o, W, H}; const double S = W / 232.0, R = 48 * S; float* sum = azero<float>(W * H * 3);
   for (int k = 0; k < n; k++) { const double x = m[k * 2], z = m[k * 2 + 1], cx = (x + (x < 200 ? 34 : -30) - 98) * W / 232, cy = (z + (z < -150 ? 20 : z > 150 ? -20 : 0) + 200) * H / 400;
     const Span X = span(cx - R * 1.25, cx + R * 1.25, W), Y = span(cy - R, cy + R, H);
     for (int j = Y.a; j < Y.b; j++) for (int i = X.a; i < X.b; i++) { const double dx = (i + 0.5 - cx) / 1.25, dy = j + 0.5 - cy, d = sqr(dx * dx + dy * dy) / R; if (d >= 1) continue;
       const double u = d < 0.45 ? d / 0.45 : (d - 0.45) / 0.55, a = d < 0.45 ? 0.17 + (0.07 - 0.17) * u : 0.07 * (1 - u), g = d < 0.45 ? 226 - 6 * u : 220, b = d < 0.45 ? 180 - 10 * u : 170; float* s = sum + (j * W + i) * 3; s[0] += 255 * a; s[1] += g * a; s[2] += b * a; } }
-  for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) { const float* s = sum + (j * W + i) * 3; u8* p = P.at(i, j); for (int c = 0; c < 3; c++) p[c] = ti(cl255(s[c] + 0.5)); p[3] = 255; }
+  for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) { const float* s = sum + (j * W + i) * 3; u8* p = P.at(i, j); for (int c = 0; c < 3; c++) p[c] = (int)(cl255(s[c] + 0.5)); p[3] = 255; }
 }
+// the asphalt's fine grain, s x s: value noise, an octave a size, each texel tinted and a little random (World.tileNoise's: a picture's rows, so the top one last)
+static void grain(int s, u8* out) {
+  static const double OCT[5][2] = {{8, 0.45}, {16, 0.25}, {32, 0.15}, {64, 0.1}, {128, 0.05}}, TINT[3] = {1, 1.01, 0.96}; Rnd r{99}; double* V = azero<double>(s * s); struct Col { int a, b; double f; }; Col* C = anew<Col>(s);
+  for (const auto& e : OCT) { const int P = (int)e[0]; float* L = anew<float>(P * P); for (int i = 0; i < P * P; i++) L[i] = (float)r();
+    for (int x = 0; x < s; x++) { const double f = (double)x / s * P, i = flo(f), u = f - i; C[x] = {(int)i % P, ((int)i + 1) % P, u * u * (3 - 2 * u)}; }
+    for (int y = 0; y < s; y++) { const float *A = L + C[y].a * P, *B = L + C[y].b * P; const double sv = C[y].f; for (int x = 0; x < s; x++) { const Col& c = C[x]; const double su = c.f; V[y * s + x] += ((A[c.a] * (1 - su) + A[c.b] * su) * (1 - sv) + (B[c.a] * (1 - su) + B[c.b] * su) * sv) * e[1]; } } }
+  for (int y = 0; y < s; y++) { u8* p = out + (s - 1 - y) * s * 4; for (int x = 0; x < s; x++, p += 4) { const double k = 150 + V[y * s + x] * 120 + (r() - 0.5) * 24; for (int c = 0; c < 3; c++) p[c] = (u8)__builtin_rint(cl255(k * TINT[c])); p[3] = 255; } }
+}
+static void flat(const Pic& P, u32 hex) { for (int i = 0; i < P.w * P.h; i++) { u8* p = P.o + i * 4; p[0] = (u8)(hex >> 16); p[1] = (u8)(hex >> 8); p[2] = (u8)hex; p[3] = 255; } }
+// a blast pad: yellow chevrons pointing at the runway (towards -v), on dark asphalt (256 x 256)
+static void chevrons(u8* o) { const Pic P{o, 256, 256}; flat(P, 0x3e3f42); Brush K(P); for (int y = -64; y < 300; y += 64) { K.path().to(0, y + 60).line(128, y).line(256, y + 60); K.drawn(YELLOW, 9); } }
+// chain-link: a diamond mesh, clear between its wires (alpha-tested), its top wire (64 x 64); the posts stand by themselves (airport.h fence)
+static void chainLink(u8* o) {
+  const Pic P{o, 64, 64}; memset(o, 0, 64 * 64 * 4); Brush K(P); for (int k = -64; k < 128; k += 16) for (int e = 0; e < 2; e++) { K.path().to(k + e * 64, 0).line(k + 64 - e * 64, 64); K.bands(2.2); K.cover([&](int, int x, int y, float v) { u8* p = P.at(x, y); p[0] = 170; p[1] = 174; p[2] = 176; p[3] = (u8)(p[3] + (255 - p[3]) * v + 0.5f); }); }
+  for (int y = 0; y < 3; y++) for (int x = 0; x < 64; x++) { static const u8 WIRE[4] = {150, 154, 156, 255}; memcpy(P.at(x, y), WIRE, 4); }
+}
+// the signs' faces (airport.h Panel), a picture w x h: each panel's ground, its border, its words
+static constexpr double LETTERS = 60; // (px: airport.h PX * 0.62)
+static void faces(const airport::Panel* L, int n, int w, int h, u8* o) {
+  struct Style { u32 ground, words; bool edged; }; static const Style S[5] = {{0xc51f2a, 0xffffff, true}, {0x141414, 0xf2c318, true}, {0xf2c318, 0x141414, false}, {0x141414, 0xffffff, false}, {0x1f4f9a, 0xffffff, false}}; constexpr double PX = airport::PX;
+  const Pic P{o, w, h}; memset(o, 0, (u32)(w * h) * 4); Brush K(P); for (int k = 0; k < n; k++) { const airport::Panel& p = L[k]; const Style& s = S[(int)p.kind]; for (int y = (int)flo(p.y); y < p.y + PX && y < h; y++) for (int x = (int)flo(p.x); x < p.x + p.w && x < w; x++) P.at(x, y)[3] = 255; rect(P, p.x, p.y, p.w, PX, rgb(s.ground));
+    if (s.edged) frame(P, p.x + PX * 0.09, p.y + PX * 0.09, p.w - PX * 0.18, PX * 0.82, PX * 0.05, rgb(s.words)); K.spell(p.s, p.x + (p.w - Brush::across(p.s, LETTERS)) / 2, p.y + PX * 0.52 + letters::SANS_CAP * LETTERS / (double)letters::EM / 2, LETTERS); K.full(rgb(s.words)); }
+}
+// the name board (1536 x 64), or (glow) where its letters are, white on black
+static void board(const char* s, bool glow, u8* o) { const Pic P{o, 1536, 64}; flat(P, glow ? 0 : 0xf2f1ec); Brush K(P); const double size = flo(lo(50, 50 * 1480 / hi(1, Brush::across(s, 50)))); K.spell(s, 768 - Brush::across(s, size) / 2, 33.5 + letters::SANS_CAP * size / (double)letters::EM / 2, size); K.full(rgb(glow ? 0xffffff : 0x1f4f9a)); }
+} }

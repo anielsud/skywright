@@ -46,7 +46,5 @@ export class ParksK {
   // how the canyon jump's going (tests put it there too)
   get phase() { return PHASES[this.state[0]]; }
   set phase(s) { const { E, P } = this.K(); E.pkPhase(P, PHASES.indexOf(s)); }
-  // the canyon jump's parachute, as it hangs now: m, its mesh
-  chute(m) { const o = this.state; m.visible = o[1] !== 0; if (!m.visible) return; m.position.set(o[2], o[3], o[4]); m.scale.setScalar(o[8]); m.lookAt(o[5], o[6], o[7]); }
 }
 export { F as nums, I as ints };

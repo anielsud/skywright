@@ -1,4 +1,4 @@
-// New York's placed parts drawn (parts.h; the page's side: src/gfx/layers/parts.js): whatever they are, however many, near or far, one draw, and one more
+// New York's placed parts drawn (parts.h; as a layer: partsShown.h): whatever they are, however many, near or far, one draw, and one more
 // for those that throw a shadow, and one for the lamps' glow at night. No part has a mesh: a mesh of 3 quads is drawn once for each cluster of each place,
 // its corners read from the library's own texture (parts_low.mat).
 //   squares  each is a tree of cells: 400 m, 200, 100, 50. A cell is drawn whole where it is far for its size, else its four are looked at; what is drawn of
@@ -12,13 +12,13 @@
 #include "boards.h"
 namespace game {
 struct PartsDraw : Kit {
-  // what the page fills in each frame (src/gfx/layers/parts.js, in this order)
+  // what a frame is drawn by (partsShown.h; the tests, in this order)
   struct Feed { double x, y, z, clock, lamps, see, shade, glow; float pts[4], pts2[4], col[4]; u32 map[2], on, text; double read; }; // (see: how much farther than Low this tier sees; shade: how far what throws a shadow does, m, 0 none; glow: how far lamps are seen lit; text: the signs' picture, 0 not in yet; read: how far off a big sign is lettered)
   enum { PAGE = 64, PAGES = MOST / PAGE, NODES = 85, SETS = 8, NONE = 255 };
   struct Block { u32 first, count; float box[6]; };
-  struct Set { u32 mi, d, set; Block* b; i32 *next, free, used; bool cast, dirty; };
+  struct Set { u32 mi, d, set; Block* b; i32 *next, free, used; bool cast, dirty; float told[4]; };
   struct Sq { u32 uid; i32 stir, wayed; u8 band[NODES]; i32 page[NODES]; }; // (band: what a cell is drawn at, NONE: not itself; page: the first of its pages, each telling the next, -1 none. Cells: the square, its 4, their 16, 64)
-  Feed now; Sq** at; squares::Slot* of; i32 n, libVer; u32 lib, kinds, mesh_; Set S[SETS]; i32 nSet; bool pressed; double frameRecs;
+  const struct Stage* stage; const struct Soil* soil; /* (where what it is fed is read from: partsShown.h) */ Feed now; Sq** at; squares::Slot* of; i32 n, libVer; u32 lib, kinds, mesh_; Set S[SETS]; i32 nSet; bool pressed; double frameRecs;
   u32 glowMi, glowD, glowM; i32 glowVer, glowN; double gx, gz; Boards signs;
 
   void start() {
@@ -30,8 +30,8 @@ struct PartsDraw : Kit {
     float* p = anew<float>(Q * 3); u16* ix = anew<u16>(placed::QUADS * 6); for (int k = 0; k < Q; k++) { p[k * 3] = (float)k; p[k * 3 + 1] = p[k * 3 + 2] = 0; } for (int k = 0; k < placed::QUADS; k++) { static const u8 C[6] = {0, 1, 2, 0, 2, 3}; for (int e = 0; e < 6; e++) ix[k * 6 + e] = (u16)(k * 4 + C[e]); }
     static const Attr A[1] = {{POSITION, 0, F32 | 2, 0, 0, 12}}; const Buf B = {p, (u32)Q * 12}; mesh_ = mesh(Q, A, 1, &B, 1, ix, placed::QUADS * 6, {{0, 0, 0}, {1, 1, 1}});
   }
-  float* held;
-  int setFor(bool cast) { for (int k = 0; k < nSet; k++) if (S[k].cast == cast && S[k].free >= 0) return k; if (nSet == SETS) return -1; Set& s = S[nSet]; s = {}; s.cast = cast;
+  float* held; float glowTold[12];
+  int setFor(bool cast) { for (int k = 0; k < nSet; k++) if (S[k].cast == cast && S[k].free >= 0) return k; if (nSet == SETS) return -1; Set& s = S[nSet]; s = {}; s.cast = cast; s.told[0] = -1;
     s.b = (Block*)halloc(PAGES * sizeof(Block)); s.next = (i32*)halloc(PAGES * 4); for (int k = 0; k < PAGES; k++) { s.b[k] = {(u32)k * PAGE, 0, {0, 0, 0, 0, 0, 0}}; s.next[k] = k + 1 < PAGES ? k + 1 : -1; }
     s.mi = mi(mat::parts_low); tex(s.mi, par::parts_low::lib, lib, NEAREST); tex(s.mi, par::parts_low::kinds, kinds, NEAREST); How h; h.cull = false; h.cast = cast; s.d = draw(mesh_, s.mi, h); s.set = set(s.d, PAGES * PAGE, 2, par::parts_low::inst, PAGES * PAGE, {{0, 0, 0}, {1, 1, 1}}); blocks(s.set, s.b, PAGES); return nSet++; }
   void clearSets(bool live_) { for (int k = 0; k < nSet; k++) { Set& s = S[k]; if (live_) { drop(SET, s.set); drop(DRAW, s.d); drop(MI, s.mi); } hfree(s.b); hfree(s.next); s = {}; } nSet = 0; }
@@ -68,8 +68,8 @@ struct PartsDraw : Kit {
   }
   // the lamps' light, a point each, at night
   void glow() {
-    const bool on = now.on && now.lamps > .01 && now.map[0]; if (!on) { if (glowD) show(glowD, false); return; } if (!glowMi) { glowMi = mi(mat::lamp_pts_low); tex(glowMi, par::lamp_pts_low::map, now.map[0], now.map[1]); }
-    put4(glowMi, par::lamp_pts_low::pts, now.pts); put4(glowMi, par::lamp_pts_low::pts2, now.pts2); put3(glowMi, par::lamp_pts_low::color, now.col); if (glowVer == MAP.parted && hyp2(now.x - gx, now.z - gz) < 120) { if (glowD) show(glowD, true); return; }
+    const bool on = now.on && now.lamps > .01 && now.map[0]; if (!on) { if (glowD) show(glowD, false); return; } if (!glowMi) { glowTold[0] = -1; glowMi = mi(mat::lamp_pts_low); tex(glowMi, par::lamp_pts_low::map, now.map[0], now.map[1]); }
+    if (differ(now.pts, glowTold, 12)) { memcpy(glowTold, now.pts, 48); put4(glowMi, par::lamp_pts_low::pts, now.pts); put4(glowMi, par::lamp_pts_low::pts2, now.pts2); put3(glowMi, par::lamp_pts_low::color, now.col); } if (glowVer == MAP.parted && hyp2(now.x - gx, now.z - gz) < 120) { if (glowD) show(glowD, true); return; }
     glowVer = MAP.parted; gx = now.x; gz = now.z; drop(DRAW, glowD); drop(MESH, glowM); glowD = glowM = 0; Vec<float> P; float b[6] = {1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f}; const double r = now.glow + 120;
     for (int k = 0; k < n; k++) if (const placed::Head* h = (const placed::Head*)of[k].p) { const double x = h->a * squares::SIDE_M, z = h->c * squares::SIDE_M; if (hyp2(hi(0, hi(x - gx, gx - x - 400)), hi(0, hi(z - gz, gz - z - 400))) > r) continue;
       for (int i = 0; i < h->n && P.n < 3 * 16000; i++) { const placed::Place& p = h->pl()[i]; if (placed::gone(p) || p.down) continue; const placed::Part& q = placed::partOf(p); if (!(q.flags & placed::LAMP)) continue; const double l[3] = {q.lamp[0], q.lamp[1], q.lamp[2]}; double w[3]; placed::poseOf(*h, p).out(l, w); if (hyp2(w[0] - gx, w[2] - gz) > r) continue; float* o = P.add(3); for (int e = 0; e < 3; e++) { o[e] = (float)w[e]; b[e] = (float)lo(b[e], o[e]); b[3 + e] = (float)hi(b[3 + e], o[e]); } } }
@@ -82,7 +82,7 @@ struct PartsDraw : Kit {
         const placed::Head* h = (const placed::Head*)of[k].p; Sq*& q = at[k]; if (q && (!h || q->uid != h->uid || q->stir != h->stir || (h->lit && q->wayed != Q.wayed))) { for (int i = 0; i < NODES; i++) if (q->band[i] != NONE) release(*q, i); hfree(q); q = 0; } if (!h || !h->n) continue;
         if (!q) { q = (Sq*)halloc(sizeof(Sq)); q->uid = h->uid; q->stir = h->stir; q->wayed = Q.wayed; memset(q->band, NONE, NODES); for (i32& p : q->page) p = -1; } look(*h, *q, 0, 0); }
       const float v[4] = {(float)(now.clock - 138 * fl(now.clock / 138)), (float)now.lamps, 0, 0};
-      for (int k = 0; k < nSet; k++) { Set& s = S[k]; if (s.dirty) { s.dirty = false; blocks(s.set, s.b, PAGES); float b[6] = {1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f}; for (int i = 0; i < PAGES; i++) if (s.b[i].count) for (int e = 0; e < 3; e++) { b[e] = (float)lo(b[e], s.b[i].box[e]); b[3 + e] = (float)hi(b[3 + e], s.b[i].box[3 + e]); } if (s.used) bounds(s.set, boxOf(b)); } put4(s.mi, par::parts_low::now, v); show(s.d, now.on && s.used); }
+      for (int k = 0; k < nSet; k++) { Set& s = S[k]; if (s.dirty) { s.dirty = false; blocks(s.set, s.b, PAGES); float b[6] = {1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f}; for (int i = 0; i < PAGES; i++) if (s.b[i].count) for (int e = 0; e < 3; e++) { b[e] = (float)lo(b[e], s.b[i].box[e]); b[3 + e] = (float)hi(b[3 + e], s.b[i].box[3 + e]); } if (s.used) bounds(s.set, boxOf(b)); } if (differ(v, s.told, 4)) { memcpy(s.told, v, 16); put4(s.mi, par::parts_low::now, v); } show(s.d, now.on && s.used); }
       glow(); signs.frame(*this, of, n, kinds, {now.x, now.y, now.z, now.read, now.see, (float)now.lamps, now.text, now.on != 0});
     }
     end();

@@ -10,8 +10,9 @@ Statue of Liberty, and the view from space. Their parity needs: [`roads.py`](../
 |---|---|---|
 | [`world.roadGroup.ribbons`](../roads.js) | part of `world.roadGroup` ([src/roadsK.js](../../../roadsK.js), [kern/roadTiles.h](../../../../kern/roadTiles.h), per road tile): the tarmac with its markings and the junction boxes (`tarmac4-<region>-lean\|layout3`), the decks' and tubes' carriageway on a place with a layout (the same, rLay 1), the gravel shoulders (`shoulder2`), a city's pavements with their kerbs (`sidewalk3`; the kerbs drawn within KERB_D only), the ways off the network and the plazas (`path3`), the embankment skirts off a city (the terrain patch's program) | `street_low_tarmac_vl` / `_vl_lamp`, `street_low_shoulder_vl`, `street_low_walk_lean_cut` / `_lamp_cut`, `path_low_vl`, the skirts `terrain_low_layout`'s lean outputs (kern/land.h outOf); drawn by `kern/land.h ribbon` |
 | [`airport.road`](../roads.js) | airportGround.js's 'landside road' (tarmacMaterial, not lean, not clipped by the layout) | `street_low_tarmac_vl` / `_vl_lamp`, the layout window empty on its instances (no cut) |
-| [`stuntPark`, `waterPark`, `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`](../sites.js) | each its own owner: stunts.js, waterPark.js, rocketPad.js, marina.js meshes made with the World (the marina's moored boats as the camera nears) | per mesh by its material (sites.js kindOf): the building material `building_low_ddn`; a vehicle's (the boats, the rocket) `vehicle_low_a`; plain lit `struct_low`; lit with vertex colours `struct_low_vcol`; anything else `inst_std_low` / `_mask` / `_blend`; glow sprites `lamp_pts_low` |
-| [`world.towns.landmarks`](../sites.js) | part of `world.towns.group`: realLandmarks.js's Statue of Liberty ('liberty': the scan, a LOD; its pedestal is with the landmark bridges' models) | the scan `struct_low_vcol_em` (its floodlight: emissive times the colours, new), the flame `struct_low` |
+| [`stuntPark`, `waterPark`, `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.helipads.group`](../sites.js) | the places built into the World ([kern/sited.h](../../../../kern/sited.h), from what the World's module keeps of them: `kern/sitesBuild.h`, `kern/parks.h`) | per thing, by its look (sited.h `LOOKS`): walls `building_low_ddn`; plain `struct_low`; colours a corner `struct_low_vcol`; the earth, the boards, the deck `inst_std_low`, its net `_mask`; lamps `lamp_pts_low`; the pools of light `glow_quad_low` |
+| [`world.pad.stand`, `world.marina.boats`](../sites.js) | the launch stand with a flight's rocket on it, the moored boats: vehicles' paint, the page's ([src/thingsK.js](../../../thingsK.js)) till that is read in C++ | `vehicle_low_a`, the lean programs, `struct_low` / `_vcol`, `inst_std_low_blend` |
+| [`world.towns.landmarks`](../sites.js), [`F.mission.group`](../sites.js) | the Statue of Liberty (its three forms by distance, her flame), the cable cars' cables; the ring race's rings as `kern/missions.h` has them | the statue `struct_low_vcol_em` (its floodlight: emissive times the colours), the flame and rings `struct_low`, the cables `struct_low_line` |
 | [`world.space.sheet`](../space.js) | space.js's sea of cloud from above (from 7 km up when there is cloud) | `cloudsea_low` (new: the cloud pattern per pixel, its light and the fog per vertex on a 48 x 48 grid) |
 | `world.sky` (the planet, [`sky.js`](../sky.js)) | the dome's space branch: the round Earth below the horizon from high up, the Blue / Black Marble imagery, the cloud sea on it | `sky_low_space` (new: `sky_low` with SKY_SPACE), swapped in while space > 0, warm-drawn at create |
 
@@ -27,10 +28,9 @@ Statue of Liberty, and the view from space. Their parity needs: [`roads.py`](../
   one 0.93), keeps the patterns per pixel (markings, slabs and kerb, pavers, gravel ruts) and the layout cut (one texel
   fetch inside the layout window, none outside it). The shoulder is a new pattern in street_low.mat (STREET_SHOULDER:
   the gravel grain, the shadow line, the outer part dropped as Classic's lean program does with fbm 0.5).
-- **Sites, generically**: a site layer walks its roots once at create and again every 120 drawn frames for what was
-  added (the marina's boats appear as the camera nears) and hands each mesh to C++ (`kern/things.h`) once, with its kind (`kindOf`): one drawable
-  each, a material instance shared by what wears one three material. Every eighth drawn frame it tells what moved or was shown or hidden
-  (the glow sprites, whose opacity follows the dusk, every frame; the rings and the helipads' socks too), and only changes go.
+- **Sites**: `stage` makes one in one call when the place is ready (`kern/setup.h`), out of the World's own module: no mesh,
+  material or picture of the page's. Each frame the page hands over the clock, the wind and which slab the pad has now; how lit
+  the windows, lamps, boards and pools are is read from the weather (`stood.h sky`), and only what changed goes to the renderer.
 - **The space view**: below 5 km the dome is `sky_low` (no space code compiled in: the Adreno pays for a dormant
   branch); from 5 km up the layer swaps `sky_low_space` in (the planet's imagery and cloud sea, 6 texture reads, only
   where the planet is) with PLANET's values (sky.js, written by space.js each frame) and the imagery through the
@@ -40,7 +40,7 @@ Statue of Liberty, and the view from space. Their parity needs: [`roads.py`](../
 
 - **The stunt parks' pool glow** (the additive basic quad under each floodlight at night, `stuntPark-pool`): drawn since
   #642 looks rest with `glow_quad_low` (lamp_pts_low's additive glow on triangles, the map at uv0: 51 fragment instructions,
-  1 read, no branch; vertex 226), kind `glow` in sites.js, warmed only where the night lights are on (needs `lights`).
+  1 read, no branch; vertex 226), sited.h `POOL`, warmed only where the night lights are on (needs `lights`).
 - **The statue's levels** (#642 looks rest): every level of a THREE.LOD is drawn, each by the core between its distance and
   the next one's (DRAW_BOX `SG_BOX_NEAR` + `SG_BOX_FAR`, the horizontal distance to the nearest level's box: a level switches
   up to the box's half-width before or after three's, which measures to the LOD's origin). The statue's model carries its
@@ -62,5 +62,3 @@ Statue of Liberty, and the view from space. Their parity needs: [`roads.py`](../
   `ribbonMats`.
 - The landside road is not clipped by the layout in Classic: drawn with the cut it vanished inside the layout window
   (the canyon's airport); its instances get an empty window (`noCut`).
-- A site's objects can be taken out of the scene (made again): an item whose object no longer reaches the scene is
-  hidden (sites.js inScene), not shown by its own visible flag.

@@ -42,11 +42,11 @@ export const onSoil = ({ a, there = () => true, from = null, feed = () => {}, ma
   made(ctx, C) { ctx.kit.acquire(); ctx.soil.users++; made?.(ctx, C, ctx.world); },
   over(ctx, C) { over?.(ctx, C, ctx.world); if (!--ctx.soil.users) ctx.soil.kit = null; /* (the kit has the World, and this may be kept till the next flight) */ ctx.kit.release(); ctx.kit = ctx.soil = ctx.world = ctx.from = null; },
   feed(ctx, v, frame) { ctx.soil.tell(ctx, frame?.n); return feed(ctx, v, ctx.world) === null ? null : on(ctx); } });
-// a three geometry's lists where the C++ reads them (kern/stood.h Given): reach: how far it goes from its place
+// a three geometry's lists where the C++ reads them (kern/stood.h Given; none: nothing of it): reach: how far it goes from its place
 const put = (E, A) => putIn(E, A, E.aalloc);
 const given = (E, { n, pos, nor, uv, col, ix, box, reach = 0 }) => [n, ix ? ix.length : 0, ix?.BYTES_PER_ELEMENT === 4 ? 1 : 0, ...[pos, nor, uv, col, ix, box].map((A) => (A ? put(E, A) : 0)), reach];
 export function forms(E, G) {
-  const L = G.flatMap(({ geometry: g, reach = 0 }) => { const A = g.attributes, b = boxOf(g); return given(E, { n: A.position.count, pos: floatsOf(A.position, 3), nor: A.normal && floatsOf(A.normal, 3), uv: A.uv && floatsOf(A.uv, 2), col: A.color && floatsOf(A.color, 3), ix: g.index?.array, box: Float32Array.of(...b.center, ...b.half), reach }); });
+  const L = G.flatMap(({ geometry: g, reach = 0 }) => { if (!g) return new Array(10).fill(0); const A = g.attributes, b = boxOf(g); return given(E, { n: A.position.count, pos: floatsOf(A.position, 3), nor: A.normal && floatsOf(A.normal, 3), uv: A.uv && floatsOf(A.uv, 2), col: A.color && floatsOf(A.color, 3), ix: g.index?.array, box: Float32Array.of(...b.center, ...b.half), reach }); });
   return [G.length, put(E, Float64Array.from(L))];
 }
 // lists the host has as they are: { n: corners, pos, nor, uv, col, ix, box }

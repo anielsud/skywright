@@ -8,14 +8,19 @@ Layers: [`airportArea.js`](../airportArea.js) (`world.airportLOD`, `world.radar`
 [`air_water.py`](../../../../tools/test/parity_layers/air_water.py). No existing `src/` file outside `src/gfx/layers/` is
 edited.
 
-**All of it is decided and drawn in C++** ([`kern/things.h`](../../../../kern/things.h), a struct `Things` a layer; the page's side is
+**The airport is set up and drawn in C++ whole** ([`kern/airside.h`](../../../../kern/airside.h)): `apBuild` makes an `Airport` (`kern/airport.h`) and keeps it, and
+its layers take their meshes, looks and pictures (`kern/airpaint.h`) from that in the one call that makes a place's layers. The page
+only says which layers there are (`airside` in [`airport.js`](../airport.js)). What is still handed over is the parked planes' near form (`world.parked`),
+which wears vehicles' paint. The pictures' lettering is the displays' own (`kern/ink.h`), so nothing waits for a font.
+
+**The rest is decided and drawn in C++ too** ([`kern/things.h`](../../../../kern/things.h), a struct `Things` a layer; the page's side is
 [`src/thingsK.js`](../../../thingsK.js), and each layer file only says what it is made of). The page hands over the meshes once, each with the
 material it wears, and then a frame's camera, light and clock; a material is read once a frame however many things wear it (a `skin`), and
 what differs from the last frame's goes to each that does. The suite `thingsk` compares it with the JavaScript it was (`tools/test/ref/airlayers/`).
 
 ## Which pattern where
 
-- **The terminal area is one Builder mesh** (world.js buildAirport: hangars, terminal, tower, fuel farm, car park, mast
+- **The terminal area is one Builder mesh** (`kern/airport.h`: hangars, terminal, tower, fuel farm, car park, mast
   poles, the ground equipment round the stands from tools/models/airport.mjs, the fence posts), drawn with the town building
   material. So the shell is ONE drawable, its far form ('airport far', AIRPORT_FAR 2500 m) another, as in Classic. The
   ground equipment needs nothing of its own.

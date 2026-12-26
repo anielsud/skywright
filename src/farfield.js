@@ -2,8 +2,7 @@
 // so from high up the world fades into the sky instead of ending at a straight edge. It is made by kern/outer.h, of cells aligned
 // with the tile grid, coarser further out, coloured per vertex with the ground's own photos. A cell is hidden (collapsed in the vertex
 // shader, by a small mask texture) wherever the core map or a streamed tile already draws that ground, so the two never overlap. Only
-// for looks: physics never samples it. Here: how far it reaches, its turn in the frame, and the mask as a picture.
-import * as THREE from 'three';
+// for looks: physics never samples it. Here: how far it reaches, and its turn in the frame. The mask goes from there to where it is drawn (kern/farWater.h).
 import { now } from './stepClock.js';
 import { grant, spent } from './frameBudget.js';
 
@@ -11,13 +10,7 @@ export class FarField {
   constructor(world, tiles) {
     this.w = world; this.tiles = tiles; this.T = tiles.size;
     this.maxR = world.qName === 'low' ? 16 : 22; this.R = this.maxR; // radius in tiles
-    const M = (this.M = 2 * (this.maxR + 3) + 1); // mask texture size (cells)
-    this.maskData = new Uint8Array(M * M); this.mask = new THREE.DataTexture(this.maskData, M, M, THREE.RedFormat, THREE.UnsignedByteType);
-    this.mask.magFilter = this.mask.minFilter = THREE.NearestFilter; this.mask.needsUpdate = true;
-    // shared with the water, which skips cells that are dry land all over
-    const wU = world.waterU;
-    this.U = { farMask: wU.farMask, farMaskOrigin: wU.farMaskOrigin, farMaskSize: wU.farMaskSize, farCell: wU.farCell };
-    this.U.farMask.value = this.mask; this.U.farMaskSize.value = M; this.U.farCell.value = this.T;
+    this.M = 2 * (this.maxR + 3) + 1; this.at = [0, 0]; // (the mask of the cells: how many a side, its corner's)
     this.fresh = false; this.applyRadius(); // (fresh: a mesh its layer hasn't taken, src/gfx/layers/farfield.js)
   }
   // Auto quality: a smaller far field when the tablet is struggling (the cells there are stay)
@@ -33,9 +26,9 @@ export class FarField {
     const K = this.tiles.k; K.reach(this.R); let r = K.far(cam.x, cam.z, now());
     if (r === 1) { K.budget(grant('far', budget), Math.round(budget * 4)); r = K.farRun(); spent('far'); }
     if (r === 2) this.fresh = true;
-    const at = K.mask(this.maskData); if (at) { this.mask.needsUpdate = true; this.U.farMaskOrigin.value.set(...at); }
+    this.at = K.mask() || this.at;
   }
-  take() { return { ...this.tiles.K.mesh(), centre: [this.U.farMaskOrigin.value.x + (this.M - 1) / 2, this.U.farMaskOrigin.value.y + (this.M - 1) / 2] }; }
+  take() { return { ...this.tiles.K.mesh(), centre: this.at.map((a) => a + (this.M - 1) / 2) }; }
   taken() { this.fresh = false; this.tiles.K.taken(); }
-  dispose() { this.w.fogEnd = 1e9; this.mask.dispose(); this.fresh = false; }
+  dispose() { this.w.fogEnd = 1e9; this.fresh = false; }
 }

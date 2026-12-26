@@ -218,7 +218,7 @@ export function making(G, run) {
     const touchUI = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
     const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; ctl.setVehicle(ctlKind[0]); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
     let mission = null;
-    if (cfg.mode === 'rings') mission = new RingRace(scene, world, ac, cfg.realism);
+    if (cfg.mode === 'rings') mission = new RingRace(world, ac, cfg.realism);
     else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
     sonic.onBoom = (pos) => {
       const ck = rig.mode === 'cockpit'; // outside, the boom reaches the camera distance/343 s later, from where the shock formed

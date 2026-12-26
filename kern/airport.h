@@ -1,4 +1,4 @@
-// The airport round its stored buildings, made here (src/sitesK.js airport hands over what the page holds and takes back copies). What stands on the ground goes into one mesh with the buildings:
+// The airport round its stored buildings, made here (src/sitesK.js airport hands over what the page holds) and kept as long as its World: what draws it is airside.h. What stands on the ground goes into one mesh with the buildings:
 // the perimeter fence's posts and the gate; the light fixtures one sees by day (runway edge, threshold and end, taxiway edge), the approach lights on their stands out over the grass, the PAPI's
 // housings, the instrument landing's arrays and masts, the signs' frames. With it its far stand-in: every face big enough to show from AIRPORT_FAR. Then what lies flat or is seen through, a mesh
 // each: the runways' shoulders and blast pads, the fence's chain-link, the landside road, the signs' faces; and the lamps that glow at night, the footprints of what is solid.
@@ -9,13 +9,17 @@
 namespace game {
 namespace airport {
 using sites::Mesh; using sites::P3;
-enum { PLAIN = 0, METAL = 16, SEAM = 20, CONCRETE = 25, RAIL_IRON = 47 }; // (facades.js C)
-// a sign's face: panels side by side, each a kind (hold, location, direction, distance, information: airportKit.js STYLE) and its words, painted by the page into one picture W across
-struct Panel { double kind, wide, x, y, w; char s[56]; }; // (wide: its words', as the page measured them; x, y, w: where it is in the picture, px)
+enum { PLAIN = 0, METAL = 16, SEAM = 20, CONCRETE = 25, RAIL_IRON = 47, TRIM = 49 }; // (facades.js C)
+// a sign's face: panels side by side, each a kind (hold, location, direction, distance, information: airportKit.js STYLE) and its words, painted into one picture PIC_W across (airpaint.h)
+struct Panel { double kind, wide, x, y, w; char s[56]; }; // (wide: its words', px; x, y, w: where it is in the picture)
 struct Face { int a, n; double w, x, y; }; // (its panels; its width in metres at 1 m high; where in the picture)
 struct Sign { double x, z, yaw, base, h; bool wall; int front, back; };
 struct Flat { Row<float> pos, nor, uv, more; }; // (three corners a triangle)
-struct Airport { Row<Panel> panels; Row<Face> faces; Row<Sign> signs; Mesh far; Flat edge, blast, chain, road, face; Row<double> segs, solids, way; double picH; uptr OUT[48]; }; OF_PLACE(Airport, theAir)
+// near: the buildings and all that stands round them; far: what of it is seen from afar; planes: the parked ones' stand-ins, end to end (apParked); radar: its aerial; lamps: the kit's (places, colours), and the apron's light masts'
+struct Airport {
+  Row<Panel> panels; Row<Face> faces; Row<Sign> signs; Mesh near, far, planes, radar; Flat edge, blast, chain, road, face; Row<float> lampP, lampC, mastP, mastC; Row<double> segs, solids, way; double picH; uptr OUT[64];
+  double y, len, wide, at[2], turns[3], beacon[3], board[5], park[3]; i32 nRw; char ends[2][2][4], title[96]; // (the runways: how high, long and wide, where each is across, what is written at its near end and its far one; where the radar and the beacon are, the name board and how big, the parked planes' middle; the board's words)
+}; OF_PLACE(Airport, theAir)
 #define APB ::game::airport::theAir()
 static constexpr double PX = 96, PIC_W = 2048, FT = 0.3048, SIGN_H = 1;
 
@@ -81,9 +85,10 @@ static void signs(const Strip& F) {
   for (int r = 0; r < F.nRw; r++) { const double* R = F.rw + r * 3, total = R[1] / FT / 1000;
     for (int k = 1; k < total; k++) { const int back = sites::ti(jround(total - k)); if (back < 1) continue; char s[12]; number(s, k); Words a; const int f = a.say(DIST, s); number(s, back); Words b; stand(R[0] - F.wide / 2 - 18, -F.half + k * 1000.0 * FT, 0, 1, f, b.say(DIST, s)); } }
 }
-// where each face is in the picture, and how wide: its words measured
+// where each face is in the picture, and how wide: its words measured (airpaint.h: as they are painted)
+static double wordsWide(const char* s);
 static void picture() {
-  double x = 0, y = 0; for (int i = 0; i < APB.faces.n; i++) { Face& f = APB.faces.p[i]; double w = 0; for (int k = f.a; k < f.a + f.n; k++) w += hi(0.9, APB.panels.p[k].wide / PX + 0.5); const double wp = __builtin_ceil(w * PX) + 4;
+  double x = 0, y = 0; for (int i = 0; i < APB.faces.n; i++) { Face& f = APB.faces.p[i]; double w = 0; for (int k = f.a; k < f.a + f.n; k++) w += hi(0.9, (APB.panels.p[k].wide = wordsWide(APB.panels.p[k].s)) / PX + 0.5); const double wp = __builtin_ceil(w * PX) + 4;
     if (x + wp > PIC_W) { x = 0; y += PX + 4; } f.x = x + 2; f.y = y + 2; x += wp; double px = f.x; for (int k = f.a; k < f.a + f.n; k++) { Panel& p = APB.panels.p[k]; p.x = px; p.y = f.y; p.w = hi(0.9 * PX, p.wide + 0.5 * PX); px += p.w; } f.w = (px - f.x) / PX; }
   APB.picH = 64; while (APB.picH < y + PX + 4) APB.picH *= 2;
 }
@@ -172,23 +177,28 @@ static void frames(const Strip& F) {
 // d: the runway's height, the water's, the runways' length, whether there is a gate, how its road is marked, the runways (n; x, length, width each)
 static Strip field(const double* d) { Strip F; F.y = d[0]; F.water = d[1]; F.rwyLen = d[2]; F.nRw = (int)d[5]; F.rw = d + 6; F.half = F.rw[1] / 2; F.wide = F.rw[2]; return F; }
 }
-// The airport, in two calls: first what its signs say, for the page to measure (into each Panel's wide; how many are in n), then all of it. d: airport::field's; text: each runway's two names, then
-// the words of the other signs' panels (the terminal's), each ended with a 0. more: those signs (nMore; x, z, angle, how far up its foot is, its height, whether on a wall, panels in front, behind, then each panel's kind)
-EX(apSigns) airport::Panel* apSigns(const double* d, const char* text, const double* more, int nMore, i32* n) {
-  using namespace airport; Strip F = field(d); APB.panels.n = APB.faces.n = APB.signs.n = 0; const auto next = [&] { /* (volatile: or the compiler makes it a call to strlen, which there is none of) */ const char* s = text; const volatile char* e = text; while (*e++) {} text = (const char*)e; return s; };
-  for (int r = 0; r < F.nRw; r++) { const char *a = next(), *b = next(); if (r < 2) { F.name[r] = a; F.back[r] = b; } } signs(F);
-  for (; nMore--; ) { Sign S{more[0], more[1], more[2], more[3], more[4], more[5] != 0, -1, -1}; const int a = (int)more[6], b = (int)more[7]; more += 8; { Words w; for (int k = 0; k < a; k++) w.say((int)*more++, next()); S.front = w; } if (b) { Words w; for (int k = 0; k < b; k++) w.say((int)*more++, next()); S.back = w; } APB.signs.push(S); }
-  *n = APB.panels.n; return APB.panels.p;
-}
-// shapes: the buildings', near and far. Out: the mesh (8 numbers as sites::done's), its far stand-in (8), then where and how many numbers: the lamps' places, colours; the corners, normals, uv
-// of the shoulders, the blast pads, the fence, the road, the signs' faces; the road's marks; the fence's pieces (x, z, x, z), the solids (x, z, half sizes), the road's middle (x, z); the picture's height; how many signs
-EX(apBuild) uptr* apBuild(const double* d, const sites::Stored* shapes) {
-  using namespace airport; sites::begin(); const Strip F = field(d); Mesh &A = SITEB.SM, &B = APB.far; B.clear(); B.lyOff = 0; B.seed = 0; Flat* all[5] = {&APB.edge, &APB.blast, &APB.chain, &APB.road, &APB.face}; for (Flat* f : all) empty(*f); APB.segs.n = APB.solids.n = APB.way.n = 0;
+// The airport, in one call. d: airport::field's, then where the radar's aerial is, the beacon, the name board and its size, all from the runway's height, and the light masts' lamps (n; places, colours); text: each runway's two names, then
+// the words of the other signs' panels (the terminal's), then the name board's, each ended with a 0. more: those signs (nMore; x, z, angle, how far up its foot is, its height, whether on a wall, panels in front, behind, then
+// each panel's kind). shapes: the buildings', near and far, and the radar's. Out: the near mesh (8 numbers as sites::done's), its far stand-in (8), then where and how many numbers: the lamps' places, colours; the corners, normals, uv
+// of the shoulders, the blast pads, the fence, the road, the signs' faces; the road's marks; the fence's pieces (x, z, x, z), the solids (x, z, half sizes), the road's middle (x, z); the picture's height; how many signs; the airport
+EX(apBuild) uptr* apBuild(const double* d, const char* text, const double* more, int nMore, const sites::Stored* shapes) {
+  using namespace airport; Airport& H = APB; sites::begin(0); Strip F = field(d); H.panels.n = H.faces.n = H.signs.n = 0; const auto next = [&] { /* (volatile: or the compiler makes it a call to strlen, which there is none of) */ const char* s = text; const volatile char* e = text; while (*e++) {} text = (const char*)e; return s; };
+  const auto copy = [](char* o, int n, const char* s) { int k = 0; for (; k < n - 1 && s[k]; k++) { o[k] = s[k]; __asm__ volatile(""); } o[k] = 0; };
+  H.y = F.y; H.len = F.rwyLen; H.wide = F.wide; H.nRw = F.nRw < 2 ? F.nRw : 2; for (int r = 0; r < F.nRw; r++) { const char *a = next(), *b = next(); if (r < 2) { F.name[r] = a; F.back[r] = b; H.at[r] = F.rw[r * 3]; copy(H.ends[r][0], 4, a); copy(H.ends[r][1], 4, b); } } signs(F);
+  for (; nMore--; ) { Sign S{more[0], more[1], more[2], more[3], more[4], more[5] != 0, -1, -1}; const int a = (int)more[6], b = (int)more[7]; more += 8; { Words w; for (int k = 0; k < a; k++) w.say((int)*more++, next()); S.front = w; } if (b) { Words w; for (int k = 0; k < b; k++) w.say((int)*more++, next()); S.back = w; } H.signs.push(S); }
+  copy(H.title, 96, next()); { const double* q = d + 6 + F.nRw * 3; memcpy(H.turns, q, 24); memcpy(H.beacon, q + 3, 24); memcpy(H.board, q + 6, 40); H.turns[1] += F.y; H.beacon[1] += F.y; H.board[1] += F.y; const int n = (int)q[11]; q += 12; H.mastP.n = H.mastC.n = 0; for (int k = 0; k < n * 3; k++) { H.mastP.push((float)(q[k] + (k % 3 == 1 ? F.y : 0))); H.mastC.push((float)q[n * 3 + k]); } }
+  Mesh &A = SITEB.SM, &B = H.far; B.clear(); B.lyOff = 0; B.seed = 0; Flat* all[5] = {&H.edge, &H.blast, &H.chain, &H.road, &H.face}; for (Flat* f : all) empty(*f); H.segs.n = H.solids.n = H.way.n = 0; H.radar.clear(); H.radar.frame(0, 0, 0, 1, 0); sites::append(H.radar, shapes[2]);
   A.frame(0, F.y, 0, 1, 0); B.frame(0, F.y, 0, 1, 0); sites::append(A, shapes[0]); sites::append(B, shapes[1]); shoulders(F); fence(F, d[3] != 0); if (d[3]) road(d[4]); A.seed = 11; picture(); furniture(F); frames(F);
-  uptr* o = APB.OUT; const Mesh* M[2] = {&A, &B}; for (const Mesh* m : M) { const uptr v[8] = {(uptr)m->pos, (uptr)m->nor, (uptr)m->uv, (uptr)m->col, (uptr)m->atl, (uptr)m->idx, m->n, m->ni}; for (uptr x : v) *o++ = x; }
-  *o++ = (uptr)SITEB.lampP.p; *o++ = (uptr)SITEB.lampC.p; *o++ = SITEB.lampP.n; for (const Flat* f : all) { *o++ = (uptr)f->pos.p; *o++ = (uptr)f->nor.p; *o++ = (uptr)f->uv.p; *o++ = f->pos.n / 3; }
-  *o++ = (uptr)APB.road.more.p; const Row<double>* L[3] = {&APB.segs, &APB.solids, &APB.way}; for (const Row<double>* l : L) { *o++ = (uptr)l->p; *o++ = l->n; } *o++ = (uptr)APB.picH; *o++ = APB.signs.n;
-  return APB.OUT;
-}// (copied out: what the two calls made, given back)
-EX(apDone) void apDone() { using namespace airport; Airport& a = APB; hfree(a.panels.p); hfree(a.faces.p); hfree(a.signs.p); hfree(a.segs.p); hfree(a.solids.p); hfree(a.way.p); Flat* all[5] = {&a.edge, &a.blast, &a.chain, &a.road, &a.face}; for (Flat* f : all) { hfree(f->pos.p); hfree(f->nor.p); hfree(f->uv.p); hfree(f->more.p); } a.far.free(); SITEB.SM.free(); memset((void*)&a, 0, sizeof a); }
+  { u8 t[sizeof(Mesh)]; memcpy(t, (void*)&H.near, sizeof t); memcpy((void*)&H.near, (void*)&A, sizeof t); memcpy((void*)&A, t, sizeof t); Row<float>* L[2][2] = {{&H.lampP, &SITEB.lampP}, {&H.lampC, &SITEB.lampC}}; for (auto& q : L) { const Row<float> w = *q[0]; *q[0] = *q[1]; *q[1] = w; } } sites::rid(sites::theSite().s); // (it is the airport's now)
+  uptr* o = H.OUT; const Mesh* M[2] = {&H.near, &B}; for (const Mesh* m : M) { const uptr v[8] = {(uptr)m->pos, (uptr)m->nor, (uptr)m->uv, (uptr)m->col, (uptr)m->atl, (uptr)m->idx, m->n, m->ni}; for (uptr x : v) *o++ = x; }
+  *o++ = (uptr)H.lampP.p; *o++ = (uptr)H.lampC.p; *o++ = H.lampP.n; for (const Flat* f : all) { *o++ = (uptr)f->pos.p; *o++ = (uptr)f->nor.p; *o++ = (uptr)f->uv.p; *o++ = f->pos.n / 3; }
+  *o++ = (uptr)H.road.more.p; const Row<double>* L[3] = {&H.segs, &H.solids, &H.way}; for (const Row<double>* l : L) { *o++ = (uptr)l->p; *o++ = l->n; } *o++ = (uptr)H.picH; *o++ = H.signs.n; *o++ = (uptr)&H;
+  return H.OUT;
+}
+// the parked planes' stand-ins (src/farLod.js prism), in one mesh: n planes, each where it stands (x, y, z, angle), how many faces, then each its colour, its corners (3 or 4) and they
+EX(apParked) void apParked(airport::Airport* H, int n, const double* d) {
+  using namespace airport; Mesh& M = H->planes; M.clear(); M.lyOff = 0; M.seed = 0; double at[3] = {0, 0, 0};
+  for (int k = 0; k < n; k++) { M.frame(d[0], d[1], d[2], fcos(d[3]), fsin(d[3])); for (int e = 0; e < 3; e++) at[e] += d[e]; int f = (int)d[4]; d += 5; for (; f--; ) { const int col = (int)d[0], c = (int)d[1]; airport::P3 p[4]; for (int i = 0; i < c; i++) p[i] = {d[2 + i * 3], d[3 + i * 3], d[4 + i * 3]}; d += 2 + c * 3; static const double U3[6] = {0, 0, 1, 0, 0, 1}, U4[8] = {0, 0, 1, 0, 1, 1, 0, 1}; M.poly(p, c, c == 3 ? U3 : U4, TRIM, col); } }
+  for (int e = 0; e < 3; e++) H->park[e] = at[e] / (n ? n : 1);
+}
 }
