@@ -15,6 +15,7 @@ import { linkWasm } from '../../src/linkWasm.js';
 import { late } from '../../src/linkLate.js';
 import { PlayK, soundOf, engineKinds, SURFS, GEARS } from '../../src/playK.js';
 import { Sounds } from '../../src/soundK.js';
+import { WorldK, noWorld } from '../../src/worldK.js';
 import { Audio } from '../../src/audio.js';
 import { CLIPS, VOICES, SPACES, PLAYS } from '../../src/soundClips.js';
 import { Audio as OldAudio, ENG_SEQ as OLD_SEQ } from './ref/sound/audio.js';
@@ -135,6 +136,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 // that every way of hearing it is given exactly the same
 async function fly(r, design, o) {
   const { worldAt } = await import('./node/world.mjs'), { world, env } = await worldAt(r.world), was = Math.random; Math.random = () => 0.5;
+  for (const M of [WorldK.of(world), noWorld()]) M.E.rdChance(77); // (C++'s own chance, from the same start whatever ran before: which loops are on at the end hangs on it)
   try {
     world.reset(); OldHits.of(world).reset(); world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0);
     const ac = new Aircraft(structuredClone(design), REALISM.arcade), T = new Traffic(new Stage(), world, o.presets), effects = new Effects({ flash: false, world });

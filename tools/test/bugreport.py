@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """🐞 report test: in a flight, F8 pauses, takes a picture of the frame and opens the report form; Send queues one
 'bug_report' event with the place, the pose, a JPEG that isn't blank and the flight recorder (kern/logbook.h: path samples
-and events, including a forced hit) and posts it. The post is caught in the page (window.fetch), nothing leaves.
+and events, including a forced hit) and posts it. The posts are caught in the page from before it starts, and the
+browser refuses the service's address: nothing leaves.
 
 Run:  python3 tools/test/bugreport.py      (same requirements as smoke.py)
 """
@@ -22,10 +23,14 @@ async def main():
         async with websockets.connect(ws_url, max_size=None, ping_interval=None) as ws:
             cdp = CDP(ws); probs = Problems(origin); cdp.handlers.append(probs.on)
             await cdp.send('Runtime.enable')
+            # before the page's first line runs, so that what it says as it starts is caught too; and the service's address refused by the browser itself
+            await cdp.send('Network.enable'); await cdp.send('Network.setBlockedURLs', urls=['*posthog.com*'])
+            await cdp.send('Page.enable'); await cdp.send('Page.addScriptToEvaluateOnNewDocument', source="""(() => { window.__posts = []; const f = window.fetch, b = navigator.sendBeacon;
+                window.fetch = function (u, o) { if (String(u?.url ?? u).includes('/batch/')) { window.__posts.push(o?.body); return Promise.resolve(new Response('{}')); } return f.apply(this, arguments); };
+                navigator.sendBeacon = function (u, d) { if (String(u).includes('/batch/')) { window.__posts.push(d); return true; } return b.apply(navigator, arguments); }; })()""")
             await cdp.send('Page.navigate', url=origin + '/?analytics=1')
             await cdp.wait_for(f'{S} && {S}.hangar && {S}.presets.length', 60, 'boot')
             await cdp.wait_for("!document.getElementById('splash')", 30, 'splash')
-            await cdp.js("""(() => { window.__posts = []; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/batch/')) { window.__posts.push(o.body); return Promise.resolve(new Response('{}')); } return f(u, o); }; return 1; })()""")
             await cdp.js(f"""(() => {{ Object.assign({S}.flightCfg, {{ location: 'islands', online: false, mode: 'free', start: 'runway', time: 11, weather: 'clear' }});
                 {S}.hangar.load({S}.presets.find((d) => d.name === 'Kestrel')); {S}.startFlight(); return 1; }})()""")
             await cdp.wait_for(f'{S}.F && {S}.F.t > 2 && !{S}.F.warm', 180, 'flight running')
@@ -35,8 +40,8 @@ async def main():
             await cdp.wait_for("document.getElementById('bug-send')", 20, 'report form')
             check('F8 pauses', await cdp.js(f'{S}.F.paused'))
             await cdp.js("document.getElementById('bug-note').value = 'test note'; document.getElementById('bug-send').click(); 1")
-            await cdp.wait_for("window.__posts.some((b) => b.includes('bug_report'))", 20, 'the post')
-            ev = json.loads(await cdp.js("window.__posts.find((b) => b.includes('bug_report'))"))
+            await cdp.wait_for("window.__posts.some((b) => String(b).includes('bug_report'))", 20, 'the post')
+            ev = json.loads(await cdp.js("window.__posts.find((b) => String(b).includes('bug_report'))"))
             ev = next(e for e in ev['batch'] if e['event'] == 'bug_report'); p = ev['properties']
             check('unpaused after send', not await cdp.js(f'{S}.F.paused'))
             check('form closed', not await cdp.js("document.getElementById('bug-send')"))
