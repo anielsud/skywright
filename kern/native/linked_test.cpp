@@ -36,6 +36,7 @@ void game_mappedSet(const double*, const i32*, const double*, const double*, con
 // what the modules ask of whoever runs them, and no job here does
 }
 int m_near(double, double) { abort(); }
+extern "C" void fileAsk(u32, const char*, double) { abort(); }
 enum { GROUND, CHUNK, SQUARE, NET, TILE, RAIL, WOODS, CELLS, TUFTS, CITY }; enum { ALL, SQ_IN, SQ_OUT, TILE_IN, TILE_OUT, CHUNK_IN, CHUNK_OUT, FORGET }; // (kern/jobKinds.h)
 
 struct File { std::string name; std::vector<u8> b; };

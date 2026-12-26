@@ -9,7 +9,7 @@ import { GeoStream } from '../../src/geostream.js';
 import { TerrainTiles } from '../../src/tiles.js';
 import { MapTiles } from '../../src/maptiles.js';
 import { RealScenery } from '../../src/realBuildings.js';
-import { latticeK, fieldOf, hereGone, CLOCK } from '../../src/fieldK.js';
+import { latticeK, fieldOf, hereGone } from '../../src/fieldK.js';
 import { GeoStream as StreamWas } from './ref/far/geostream.js';
 import { TerrainTiles as TilesWas } from './ref/far/tiles.js';
 import { MapTiles as MapWas } from './ref/far/maptiles.js';
@@ -18,13 +18,13 @@ import { lakesJS } from './ref/lakes.js';
 import { Place } from '../../src/place.js';
 import { carveFlatSea } from './ref/place/realworld.js';
 import { STEP, stepping, stepTick } from '../../src/stepClock.js';
-import { always, putIn } from '../../src/kernMod.js';
-import { WASM } from '../../vendor/kern/field.js';
+import { putIn } from '../../src/kernMod.js';
+import { landE } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 import { REPO } from './node/setup.mjs';
 import { openAnew } from './node/place.mjs';
 
-export const nodeSuite = { files: ['kern/geo.h', 'kern/png.h', 'kern/deflate.h', 'kern/outer.h', 'kern/minimap.h', 'kern/scenery.h', 'kern/field.cpp', 'kern/paint.cpp', 'vendor/kern/paint.js', 'src/paintK.js', 'tools/test/ref/lakes.js', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/field.js', 'src/geostream.js', 'src/tiles.js', 'src/farfield.js', 'src/maptiles.js', 'src/fieldK.js', 'src/realBuildings.js', 'src/waves.js', 'src/kernMod.js', 'src/realworld.js', 'src/ground.js', 'src/frameBudget.js', 'src/stepClock.js', 'tools/test/ref/far/*.js', 'tools/test/farportk.js'] };
+export const nodeSuite = { files: ['kern/geo.h', 'kern/png.h', 'kern/deflate.h', 'kern/outer.h', 'kern/minimap.h', 'kern/scenery.h', 'kern/field.cpp', 'kern/paint.cpp', 'vendor/kern/paint.js', 'src/paintK.js', 'tools/test/ref/lakes.js', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/game.js', 'src/geostream.js', 'src/tiles.js', 'src/farfield.js', 'src/maptiles.js', 'src/fieldK.js', 'src/realBuildings.js', 'src/waves.js', 'src/kernMod.js', 'src/realworld.js', 'src/ground.js', 'src/frameBudget.js', 'src/stepClock.js', 'tools/test/ref/far/*.js', 'tools/test/farportk.js'] };
 export function cases() { return ['islands', 'nyc', 'canyon', 'lauterbrunnen'].flatMap((id) => [{ id: `${id} flight`, world: id, cost: 10 }, { id: `${id} files and scenery`, world: id, cost: 4 }]); }
 
 // every byte of an array, as one number
@@ -91,7 +91,7 @@ function png(px, ch, level) {
 // ---- files: the height pictures shipped with the place, and damaged ones; the old scenery beside the new
 const tilesOfBin = (bin) => { const hl = bin.readUInt32LE(4), L = []; let at = 8 + hl; for (const [kind, Z, tx, ty, n] of JSON.parse(bin.subarray(8, 8 + hl)).tiles) { L.push({ kind, Z, tx, ty, bytes: Uint8Array.from(bin.subarray(at, at + n)) }); at += n; } return L; };
 async function filesCase(W, ok) {
-  const id = W.loc.id, bin = readFileSync(`${REPO}assets/real/${id}/geo.bin`), L = tilesOfBin(bin), E = always('field', WASM, CLOCK), wl = W.waterLevel, key = (t) => ((t.Z * 4096 + t.ty) * 4096 + t.tx) * 2 + (t.kind === 'i' ? 1 : 0);
+  const id = W.loc.id, bin = readFileSync(`${REPO}assets/real/${id}/geo.bin`), L = tilesOfBin(bin), E = landE(), wl = W.waterLevel, key = (t) => ((t.Z * 4096 + t.ty) * 4096 + t.tx) * 2 + (t.kind === 'i' ? 1 : 0);
   const run = (k, bytes, f) => { const p = putIn(E, bytes), o = E.halloc(262144) >>> 0, r = f(k, p, bytes.length, o), out = r ? new Uint8Array(E.memory.buffer, o, 262144).slice() : null; E.hfree(p); E.hfree(o); return out; };
   const decode = (k, bytes) => run(k, bytes, (k, p, n, o) => E.geoJob(k, p, n, wl, o));
   const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d'); let bad = '', n = 0;

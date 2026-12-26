@@ -1,12 +1,10 @@
 // The natural ground in compiled code (kern/field.cpp, over a place's own data, kern/placeData.h): World.rawHeight and RealData.height a whole grid a call, the
-// layout's lattices, the terrain's bake from them, and all the land past the core map (OuterK: kern/outer.h). Everything of a place is in one instance of the module, its
-// data's (realworld.js RealData.E): its grids and photographs, what is streamed of both past them (geostream.js), and what is made of them here.
-import { WASM } from '../vendor/kern/field.js';
-import { KMOD, instance, always, putIn } from './kernMod.js';
+// layout's lattices, the terrain's bake from them, and all the land past the core map (OuterK: kern/outer.h). All of it lies in the game's
+// own memory (worldK.js landE): a place's grids and photographs (realworld.js RealData), what is streamed of both past them (geostream.js), and what is made of them here.
+import { putIn } from './kernMod.js';
+import { landE } from './worldK.js';
 import { STEP } from './stepClock.js';
 
-// what the module asks of the page: the time, for a frame's share of work (kern/geo.h Budget)
-export const CLOCK = { env: { clock: () => performance.now() } };
 // that share, as the module takes it: ms, or under the test stepper (stepClock.js) units of work
 export const share = (ms, units) => (STEP.on ? [0, units] : [ms, 0]);
 // a place's ground, of its data D (RealData): where the module has it, what a World levels told to it first
@@ -81,36 +79,33 @@ export class OuterK {
 }
 const NONE = [];
 
-// ---- the rivers', the ripples' and the cables' own shapes (kern/scenery.h; realBuildings.js), worked out once a World: an instance for each, given up with it
-const sceneE = () => { const E = always('field', WASM, CLOCK); if (!E) throw new Error('no WebAssembly here'); return E; };
-const got = (E, T, p, n) => new T(E.memory.buffer, p, n).slice(), room = (E, n) => E.halloc(n || 1) >>> 0;
+// ---- the rivers', the ripples' and the cables' own shapes (kern/scenery.h; realBuildings.js), worked out once a World
+const got = (E, T, p, n) => new T(E.memory.buffer, p, n).slice(), room = (E, n) => E.halloc(n || 1) >>> 0, freed = (E, P, r) => { for (const p of P) E.hfree(p); return r; };
 // lists: each river's points { x, z, h, w } -> { pos, uv, nrm, idx, ball: [x, y, z, r] }
 export function riverK(lists) {
-  const E = sceneE(), n = lists.reduce((s, P) => s + P.length, 0), q = lists.reduce((s, P) => s + Math.max(0, P.length - 1) * 6, 0);
+  const E = landE(), n = lists.reduce((s, P) => s + P.length, 0), q = lists.reduce((s, P) => s + Math.max(0, P.length - 1) * 6, 0);
   const pts = putIn(E, Float64Array.from(lists.flatMap((P) => P.flatMap((p) => [p.x, p.z, p.h, p.w])))), counts = putIn(E, Int32Array.from(lists, (P) => P.length)), pos = room(E, n * 24), uv = room(E, n * 16), nrm = room(E, n * 24), idx = room(E, q * 4), ball = room(E, 32);
   E.river(pts, counts, lists.length, pos, uv, nrm, idx, ball);
-  return { pos: got(E, Float32Array, pos, n * 6), uv: got(E, Float32Array, uv, n * 4), nrm: got(E, Float32Array, nrm, n * 6), idx: got(E, Uint32Array, idx, q), ball: got(E, Float64Array, ball, 4) };
+  return freed(E, [pts, counts, pos, uv, nrm, idx, ball], { pos: got(E, Float32Array, pos, n * 6), uv: got(E, Float32Array, uv, n * 4), nrm: got(E, Float32Array, nrm, n * 6), idx: got(E, Uint32Array, idx, q), ball: got(E, Float64Array, ball, 4) });
 }
 // n waves [kx, ky, amplitude, phase] from the chance that starts at seed
-export function rippleK(n, seed) { const E = sceneE(), o = room(E, n * 32); E.ripple(n, seed, o); const F = got(E, Float64Array, o, n * 4); return Array.from({ length: n }, (_, k) => [...F.subarray(k * 4, k * 4 + 4)]); }
+export function rippleK(n, seed) { const E = landE(), o = room(E, n * 32); E.ripple(n, seed, o); const F = got(E, Float64Array, o, n * 4); return freed(E, [o], Array.from({ length: n }, (_, k) => [...F.subarray(k * 4, k * 4 + 4)])); }
 // lines: [kind, flat x z] each; ground(x, z): the height there -> the cables' segments (x, y, z of both ends), or null: none
 export function cablesK(lines, ground) {
   const most = lines.reduce((s, [, f]) => { for (let k = 0; k + 3 < f.length; k += 2) { const L = Math.hypot(f[k + 2] - f[k], f[k + 3] - f[k + 1]); if (L >= 5) s += 2 + 2 * (Math.max(4, Math.ceil(L / 40)) + 1); } return s; }, 0); if (!most) return null; // (most: points wanted, segments made at the most)
-  const E = sceneE(), kind = putIn(E, Int32Array.from(lines, (l) => l[0])), len = putIn(E, Int32Array.from(lines, (l) => l[1].length)), flat = putIn(E, Float64Array.from(lines.flatMap((l) => l[1]))), at = room(E, most * 16), n = E.cables(kind, len, flat, lines.length, at, 0, 0), h = new Float64Array(n);
+  const E = landE(), kind = putIn(E, Int32Array.from(lines, (l) => l[0])), len = putIn(E, Int32Array.from(lines, (l) => l[1].length)), flat = putIn(E, Float64Array.from(lines.flatMap((l) => l[1]))), at = room(E, most * 16), n = E.cables(kind, len, flat, lines.length, at, 0, 0), h = new Float64Array(n);
   { const P = got(E, Float64Array, at, n * 2); for (let k = 0; k < n; k++) h[k] = ground(P[k * 2], P[k * 2 + 1]); }
-  const H = putIn(E, h), o = room(E, most * 24), segs = E.cables(kind, len, flat, lines.length, at, H, o); return segs ? got(E, Float32Array, o, segs * 6) : null;
+  const H = putIn(E, h), o = room(E, most * 24), segs = E.cables(kind, len, flat, lines.length, at, H, o); return freed(E, [kind, len, flat, at, H, o], segs ? got(E, Float32Array, o, segs * 6) : null);
 }
 
-// ---- the terrain's bake: its own instance, given up with its memory after
-let B; const bakeE = () => (!KMOD.on ? null : B && B.memory.buffer.byteLength < 48e6 ? B : (B = instance('field', WASM, CLOCK))); // (the core's bake at High: its memory not kept for the tiles')
-// world.js bakeMaps' normals and occlusion: Hp's heights, blur radii r1, r2, into nor and alb (rgba8; alb's colour black). false: not here
+// ---- the terrain's bake
+// world.js bakeMaps' normals and occlusion: Hp's heights, blur radii r1, r2, into nor and alb (rgba8; alb's colour black)
 export function bakeNormals(Hp, R, pad, st, r1, r2, nor, alb) {
-  const E = bakeE(); if (!E) return false;
-  const h = putIn(E, Hp), n = E.halloc(nor.length) >>> 0, a = E.halloc(alb.length) >>> 0; E.maps(h, R, pad, st, r1, r2, n, a);
+  const E = landE(), h = putIn(E, Hp), n = E.halloc(nor.length) >>> 0, a = E.halloc(alb.length) >>> 0; E.maps(h, R, pad, st, r1, r2, n, a);
   nor.set(new Uint8Array(E.memory.buffer, n, nor.length)); alb.set(new Uint8Array(E.memory.buffer, a, alb.length)); E.hfree(a); E.hfree(n); E.hfree(h); E.atrim(); return true;
 }
-// world.js bakeShadowsGen's rows: a tracer over heights H (rows(j0, j1) -> their light, 0..255), or null; done() frees it
+// world.js bakeShadowsGen's rows: a tracer over heights H (rows(j0, j1) -> their light, 0..255); done(): its copy of them given back
 export function shadowTracer(H, R, half, hs, SR, size, dx, dz, tanE) {
-  const E = instance('field', WASM, CLOCK); if (!E) return null; const h = putIn(E, H), o = E.halloc(SR * 16) >>> 0;
-  return { step: 16, rows(j0, j1) { E.shadow(h, R, half, hs, SR, size, dx, dz, tanE, j0, j1, o); return new Uint8Array(E.memory.buffer, o, (j1 - j0) * SR); } };
+  const E = landE(), h = putIn(E, H), o = E.halloc(SR * 16) >>> 0;
+  return { step: 16, rows(j0, j1) { E.shadow(h, R, half, hs, SR, size, dx, dz, tanE, j0, j1, o); return new Uint8Array(E.memory.buffer, o, (j1 - j0) * SR); }, done() { E.hfree(h); E.hfree(o); } };
 }

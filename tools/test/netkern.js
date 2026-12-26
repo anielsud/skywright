@@ -17,10 +17,11 @@ import { heightGrid } from '../../src/fieldK.js';
 import { padsHeight } from '../../src/stuntPark.js';
 import { roadLanes, lanesIn, lanesOnly } from '../../src/roadLanes.js';
 import { signalsOf } from '../../src/signals.js';
-import { noWorld } from '../../src/worldK.js';
+import { noWorld, ownPlace } from '../../src/worldK.js';
+import { GridsK } from './ref/place/gridsK.js';
 import { decodeSetbacks } from '../../src/layout/setbacks.js';
 import { openSetbacks, tapeOf } from '../../src/setbackTapes.js';
-export const nodeSuite = { files: ['kern/net.cpp', 'kern/net.h', 'kern/netJunc.h', 'kern/netGrid.h', 'vendor/kern/net.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/junctions.js', 'src/roadgrade.js', 'src/roadLanes.js', 'src/signals.js', 'kern/netOpen.h', 'tools/test/ref/place/netCols.js', 'tools/test/netkern.js'] };
+export const nodeSuite = { files: ['kern/net.cpp', 'kern/net.h', 'kern/netJunc.h', 'kern/netGrid.h', 'vendor/kern/game.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/junctions.js', 'src/roadgrade.js', 'src/roadLanes.js', 'src/signals.js', 'kern/netOpen.h', 'tools/test/ref/place/netCols.js', 'tools/test/netkern.js'] };
 export const cases = () => ['islands', 'canyon', 'lauterbrunnen', 'nyc'].map((loc) => ({ id: loc, loc, world: loc, cost: loc === 'nyc' ? 20 : 4 }));
 
 // where two values differ first ('' nowhere): numbers by their bits, objects key by key, in order
@@ -33,7 +34,7 @@ export function differ(a, b, at = '') {
   for (const k of ka) { const d = differ(a[k], b[k], `${at}.${k}`); if (d) return d; } return '';
 }
 // a network as the JavaScript opened it: the game's own roads (what is read of one goes by its class) over the reference's columns, no compiled code behind them
-function asWas(z, u8) { const N = openNet(z), { props, ...J } = openWas(u8).cols; delete N.cols.K; delete N.cols.lay; Object.assign(N.cols, J); return N; }
+function asWas(z, u8) { const N = openNet(z), { props, ...J } = openWas(u8).cols; const C = { props: N.cols.props, R: N.cols.R, P: N.cols.P, ...J }; for (const r of N.roads) r._c = C; return { ...N, cols: C }; }
 const js = (fn) => { KMOD.on = false; try { return fn(); } finally { KMOD.on = true; } };
 
 export async function runCase(c) {
@@ -45,13 +46,13 @@ export async function runCase(c) {
   const lay = !!w.layout, on = (net) => Object.assign(Object.create(w), { net }); if (lay) K.layout(w.layBaked || w.layGrid());
   check('the roads the layout has whole', () => Uint8Array.from(A.roads, (r) => (inLayout(w, r) ? 1 : 0)), () => (lay ? B.cols.lay.slice() : new Uint8Array(B.roads.length)));
   const far = lay ? (x, z) => !w.layoutAround(x, z, 120) : null, [JA, JB] = check('the junctions the layout leaves', () => junctionShapes(roadsNear({ roads: A.roads, cols: A.cols }, far), city, lay ? (J) => !w.layoutAround(J.x, J.z, 40) : null, far), () => K.junctions(city));
-  const net = (N, J) => ({ roads: N.roads, cols: N.cols, junctions: J, towns: [], fields: [], rail: null }), NA = net(A, JA), NB = net(B, JB), wa = on(NA), wb = on(NB); NB.grids = K.grids(w);
+  const net = (N, J) => ({ roads: N.roads, cols: N.cols, junctions: J, towns: [], fields: [], rail: null }), NA = net(A, JA), NB = net(B, JB), wa = on(NA), wb = on(NB); const g = new GridsK(K, ownPlace(), w);
   const raw = (R) => { const st = w.size / R, H = new Float32Array((R + 1) ** 2); heightGrid(w, H, { x0: -w.half, z0: -w.half, sx: st, ni: R + 1, nj: R + 1 }); return H; }, coarse = (x) => { x.H = raw(w.N); flattenGrid(x, x.net); return x.H; }, fine = (x) => { x.Hh = raw(w.hR); flattenHi(x, x.net, x.Hh, w.hR); return x.Hh; };
-  check('the coarse grid with the roads in', () => coarse(wa), () => coarse(wb)); check('the fine grid with the roads in', () => fine(wa), () => fine(wb));
+  check('the coarse grid with the roads in', () => coarse(wa), () => g.carve(raw(w.N), w.N, w.step, 0.6)); check('the fine grid with the roads in', () => fine(wa), () => (wb.Hh = g.carve(raw(w.hR), w.hR, w.hStep, 0.75, true)));
   const pads = w.stuntPlan ? (x, z) => padsHeight(w.stuntPlan.pads, x, z, 1e4) !== 1e4 : null, plain = (D) => D && { ...D, L: Float32Array.from(D.L), t: Float32Array.from(D.t) };
-  check('the open ground', () => plain(cityGround(wa, NA, wa.Hh, w.hR, pads)), () => plain(cityGround(wb, NB, wb.Hh, w.hR, pads)));
+  check('the open ground', () => plain(cityGround(wa, NA, wa.Hh, w.hR, pads)), () => plain(g.ground(pads)));
   const surf = (S) => ({ half: S.half, S: S.S, cell: S.cell, B: S.B, nC: S.nC, seg: S.seg.slice(), start: S.start.slice(), ids: S.ids.slice(), cs: S.cs.slice(), sf: S.sf.slice(), jb: S.jb, jcell: S.jcell }), nums = (o) => (o && ArrayBuffer.isView(o) ? o.constructor.from(o) : o);
-  check('the surface physics stands on', () => { const S = surf(roadSurface(wa, NA)); for (const k in S) S[k] = nums(S[k]); return S; }, () => { const S = surf(roadSurface(wb, NB)); for (const k in S) S[k] = nums(S[k]); return S; }); NB.grids = null;
+  check('the surface physics stands on', () => { const S = surf(roadSurface(wa, NA)); for (const k in S) S[k] = nums(S[k]); return S; }, () => { const S = surf(g.surface()); for (const k in S) S[k] = nums(S[k]); return S; }); g.end();
   const ex = Float64Array.from({ length: 500 }, (_, i) => Math.sin(i) * w.half), ez = ex.map((v, i) => Math.cos(i * 1.7) * w.half), eh = ex.map(() => 2.5), cells = (N) => { const h = roadCells(N, ex, ez, eh); return { ...h, start: Int32Array.from(h.start), d: Float64Array.from(h.d) }; };
   check('the points by cell', () => cells(NA), () => cells(NB));
   const lanes = ({ n, top, slots, col, cum, grid, out, into, deg }) => ({ n, top, slots, col, cum, grid, out, into, deg });

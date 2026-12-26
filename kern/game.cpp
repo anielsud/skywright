@@ -433,7 +433,37 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 #include "flora.h"
 #include "setup.h"
 #include "cityStream.h"
+#include "json.h"
+#include "packed.h"
+#include "png.h"
+#include "airportPlan.h"
+#include "simd.h"
+#include "runs.h"
+#include "seafloor.h"
+#include "row.h"
+#include "tile.h"
+namespace nature {
+#include "field.cpp"
+}
+#include "netPage.h"
+#include "earcut.h"
+namespace roadnet {
+#include "net.cpp"
+}
+#undef N
+#undef OUT
+#undef LG
+#undef LN
+#undef JO
+#undef BX
+#undef CO
+#undef CN
+#undef CV
+#undef cIx
+#undef NF
+#undef netBad
 #include "here.h"
+#include "place.h"
 #include "squareRun.h"
 #include "laying.h"
 #include "roadFlow.h"

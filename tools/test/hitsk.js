@@ -2,7 +2,7 @@
 // and beside everything solid, the same walls and trunks round a point, in the same order; irregular buildings by their own boxes; the holes knocked in a building; trees felled and
 // buildings brought down, and a restart; a city's tiles dropped and brought back; a village's chunks nobody has come near yet. A city, a village place, a forest, the pad, helipads, marina.
 import { OldHits } from './ref/hits.js';
-import { WorldK } from '../../src/worldK.js';
+import { WorldK, noWorld } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
 import { rng } from './bench.js';
 import { away, bring, isIn } from './cityLook.js';
@@ -45,7 +45,7 @@ export async function runCase(c) {
   group('the walls near a point', { wall: 1000, 'own box': 200 }, (say) => { for (const [x, z] of near) for (const r of [0.5, 3, 12, 70]) say(round(x, z, r)); });
   if (LM?.boxes.length) group('landmarks', { landmark: 100, 'landmark wall': 30 }, (say) => { for (const b of some(LM.boxes, 120)) { about({ x: b[0], z: b[2], ux: b[5], uz: b[6], hl: b[7], hw: b[8] }, b[1], b[1] + b[3], 12, (p) => say(point(p))); say(round(b[0] + b[7] * R(), b[2], 1 + 30 * R())); } });
   if (LM?.deckSegs.length) group('under the bridges\' decks', { deck: 100 }, (say) => { for (const s of some(LM.deckSegs, 200)) for (let k = 0; k < 6; k++) { const t = R() * 1.2 - 0.1, a = R() * 6.28, d = R() * 1.2 * s[6]; say(point({ x: s[0] + (s[3] - s[0]) * t + Math.cos(a) * d, y: s[1] + (s[4] - s[1]) * t - 4 * R() + 0.3, z: s[2] + (s[5] - s[2]) * t + Math.sin(a) * d })); } });
-  if (W.tubeWalls?.length) group('a tunnel\'s walls', { 'tunnel wall': 50 }, (say) => { for (const b of some(W.tubeWalls, 150)) say(round(b[0] + (R() - 0.5) * 20, b[1] + (R() - 0.5) * 20, 1 + 20 * R())); });
+  const tubeWalls = W.tubes ? Array.from({ length: W.tubes.n }, (_, k) => [...new Float64Array(noWorld().E.memory.buffer, W.tubes.p + k * 64, 8)]) : []; if (tubeWalls.length) group('a tunnel\'s walls', { 'tunnel wall': 50 }, (say) => { for (const b of some(tubeWalls, 150)) say(round(b[0] + (R() - 0.5) * 20, b[1] + (R() - 0.5) * 20, 1 + 20 * R())); });
   // ---- the baked layout's retaining walls: a few chunks brought in, one dropped, and back
   const LY = W.layout, spot = { nyc: [-11250, 9750] /* (New Jersey: the old roads left at New York) */, lauterbrunnen: [7227, 2860] }[c.id]; if (LY?.lazy && spot) {
     const Q = rng(12), S = LY.size, bring = () => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) W.groundAt(spot[0] + i * S, spot[1] + j * S); return [...LY.chunks.values()].filter((q) => q.wallSeg && Math.abs(q.cx - spot[0]) < 2 * S && Math.abs(q.cz - spot[1]) < 2 * S); }, L = bring(), P = []; for (const q of L) for (let k = 0; k < 60; k++) { const o = Math.floor(Q() * q.wallSeg.length / 13) * 13; P.push([q.wallSeg[o] + (Q() - 0.5) * 12, q.wallSeg[o + 1] + (Q() - 0.5) * 12]); }

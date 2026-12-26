@@ -3,6 +3,10 @@
 // for the other references (play.js, walker.js...). The trees and boxes are read where they are kept now, and gone through here.
 import { inParts } from '../../../src/setback.js';
 import { CELL, STRIDE } from '../../../src/woodsK.js';
+import { noWorld } from '../../../src/worldK.js';
+
+// the tunnels' walls, from where the build left them: [x, z, ux, uz, half length, half width, y0, y1] each
+export const wallsOf = (w) => (w.tubes ? Array.from({ length: w.tubes.n }, (_, k) => [...new Float64Array(noWorld().E.memory.buffer, w.tubes.p + k * 64, 8)]) : []);
 
 const LM_CELL = 200, all = new WeakMap(), PIECE = { solid: true, piece: true }, MARK = 1 << 28, TUBE = 1 << 29;
 export class OldHits {
@@ -64,7 +68,7 @@ export class OldHits {
   what(p, trees) { const t = this.treeHit(p, trees); return !t ? 0 : !t.solid ? 1 : t.dk ? 3 : 2; }
   // ---- walls
   tunnelWalls(x, z, r, out = []) {
-    out.length = 0; const R = r + 12, T = this.w.tubeWalls; if (this.tubesOf !== T) { this.tubesOf = T; this.tubes.clear(); for (const [bx, bz, ux, uz, hl, hw, y0, y1] of T || []) { const k = Math.floor(bx / 50) + ',' + Math.floor(bz / 50); let c = this.tubes.get(k); if (!c) this.tubes.set(k, (c = [])); c.push({ x: bx, z: bz, ux, uz, hl, hw, y0, y1, e: {} }); } }
+    out.length = 0; const R = r + 12, B = this.w.tubes, T = B?.n ? B : null; if (this.tubesOf !== T) { this.tubesOf = T; this.tubes.clear(); for (const [bx, bz, ux, uz, hl, hw, y0, y1] of T ? wallsOf(this.w) : []) { const k = Math.floor(bx / 50) + ',' + Math.floor(bz / 50); let c = this.tubes.get(k); if (!c) this.tubes.set(k, (c = [])); c.push({ x: bx, z: bz, ux, uz, hl, hw, y0, y1, e: {} }); } }
     for (let i = Math.floor((x - R) / 50); i <= Math.floor((x + R) / 50); i++) for (let j = Math.floor((z - R) / 50); j <= Math.floor((z + R) / 50); j++) for (const b of this.tubes.get(i + ',' + j) || []) if ((b.x - x) ** 2 + (b.z - z) ** 2 < (R + b.hl) ** 2) out.push(b);
     return out;
   }

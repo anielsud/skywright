@@ -5,14 +5,7 @@
 #include "mem.h"
 #include "simd.h"
 #include "runs.h"
-// (the page's own tan and atan2: their last bit is the engine's, fused multiply-adds in an arm64 build's; near: src/netK.js)
-#define PAGE(n) extern "C" __attribute__((import_module("page"), import_name(#n)))
-#ifdef __wasm__
-PAGE(tan) double m_tan(double x); PAGE(atan2) double m_atan2(double y, double x); PAGE(near) int m_near(double y, double y0);
-#else
-#include <math.h>
-static double m_tan(double x) { return tan(x); } static double m_atan2(double y, double x) { return atan2(y, x); } int m_near(double y, double y0);
-#endif
+#include "netPage.h"
 
 enum { P_MINOR = 1, P_NOBOX = 2, P_HIGHWAY = 4, P_BAKED = 8, P_CLOSED = 16, P_MAIN = 32, P_STREET = 64, P_RAIL = 128, P_TUNNEL = 256 }; // (src/netK.js PF; bits 9 and 10: the surface)
 struct Prop { double width, rank, pave, lift, flags, oneway; inline int f() const { return (int)flags; } }; // (a distinct set of a road's plain values; rank: NaN none)
@@ -20,7 +13,9 @@ struct Net {
   i32 R, P; const i32 *start, *jStart, *jj, *pi; const double *x, *y, *z; const u8 *pf, *lay, *any; const Prop* pr; const double* bb; // (pf: 1 bridge, 2 span, 4 tube; lay: the baked layout has it whole; bb: x0, x1, z0, z1 a road)
   inline const Prop& prop(int k) const { return pr[pi[k]]; }
 };
-static Net N; static iptr OUT[32];
+static inline Net& nN(); static inline iptr* nOut(); /* (a place's own: Held, net.cpp) */
+#define N nN()
+#define OUT nOut()
 EX(netOut) iptr* netOut() { return OUT; }
 static inline void give(int q, const void* p) { OUT[q] = (iptr)p; }
 EX(netSet) void netSet(int R, int P, const i32* start, const i32* jStart, const i32* jj, const i32* pi, const double* x, const double* y, const double* z, const u8* pf, const u8* any, const Prop* pr, const double* bb, const u8* lay) { N = {R, P, start, jStart, jj, pi, x, y, z, pf, lay, any, pr, bb}; }
@@ -54,7 +49,8 @@ EX(netScan) void netScan(u8* any, double* bb) {
 }
 
 // ---- the baked layout's chunks (World.layGrid, layoutBox, layoutAround)
-struct Lay { double S; i32 i0, j0, n, m; const u8* b; }; static Lay LG;
+struct Lay { double S; i32 i0, j0, n, m; const u8* b; }; static inline Lay& nLay();
+#define LG nLay()
 EX(laySet) void laySet(double S, int i0, int j0, int n, int m, const u8* b) { LG = {S, i0, j0, n, m, b}; }
 static inline bool layIn(double a, double b, double c, double d) { if (!(a >= 0 && c >= 0 && b < LG.n && d < LG.m)) return false; for (int j = (int)c; j <= (int)d; j++) for (int i = (int)a; i <= (int)b; i++) if (!LG.b[j * LG.n + i]) return false; return true; }
 static inline bool layBox(double x0, double z0, double x1, double z1) { const double S = LG.S; return layIn(fl(x0 / S) - LG.i0, fl(x1 / S) - LG.i0, fl(z0 / S) - LG.j0, fl(z1 / S) - LG.j0); }
@@ -97,7 +93,8 @@ EX(cells) int cells(double C, const double* ex, const double* ez, int ne, i32* p
 
 // ---- the traffic's lanes (src/roadLanes.js RoadLanes): OUT 0-7 road, a, b, piece, from, to, fwd, len, 8 cum; 9, 10 the lanes at each node leaving
 // it (starts, lanes), 11, 12 arriving; 13 the pieces at a node; 14-17 the 400 m cells' x0, z0, W, H, 18, 19 their starts and lanes; 20 top, 21 slots
-struct Lanes { int n, top, slots; i32 *road, *a, *b, *piece, *from, *to, *os, *ol, *is, *il; u8* fwd; }; static Lanes LN;
+struct Lanes { int n, top, slots; i32 *road, *a, *b, *piece, *from, *to, *os, *ol, *is, *il; u8* fwd; }; static inline Lanes& nLanes();
+#define LN nLanes()
 static inline int slotOf(int k) { return k >= 0 ? k : LN.top - k; }
 static void byNode(const i32* key, int n, i32*& s, i32*& at) { s = azero<i32>(LN.slots + 1); at = anew<i32>(n + 1); i32 *const S = s, *const A = at; runs(n, [=](int a, int b) { for (int i = a; i < b; i++) S[slotOf(key[i]) + 1]++; }); summed(s, LN.slots); i32* w = anew<i32>(LN.slots + 1); memcpy(w, s, LN.slots * 4); runs(n, [=](int a, int b) { for (int i = a; i < b; i++) A[w[slotOf(key[i])]++] = i; }); }
 EX(lanes) int lanes() {

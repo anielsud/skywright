@@ -22,7 +22,7 @@ export function tileRef(W, i, j, lod, texR) {
   const T = W.size / 4, x0 = i * T, z0 = j * T, R = texR / lod, st = T / R, segs = R / 2, n = segs + 1, H = new Float32Array(n * n), at = (x, z) => W.shoreSnap(W.height(x, z)), rv = W.real.riverHash?.size ? W.real : null; let any = false, low = Infinity, cut = 0;
   for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const x = x0 + a * 2 * st, z = z0 + b * 2 * st, k = b * n + a; H[k] = at(x, z); const rw = rv && rv.waterAt(x, z, 2 * st); if (rw != null && H[k] > rw - 1) { H[k] = rw - 1; cut++; } if (H[k] > W.waterLevel + 0.5) any = true; if (H[k] < low) low = H[k]; }
   const t = { i, j, lod, segs, n, H, x0, z0, st: 2 * st, land: low > W.waterLevel + 20, cut, maps: null }; if (!any) return t;
-  const pad = W.bakePad(st), PW = R + 1 + 2 * pad, Hp = new Float32Array(PW * PW); for (let b = 0; b < PW; b++) for (let a = 0; a < PW; a++) Hp[b * PW + a] = at(x0 + (a - pad) * st, z0 + (b - pad) * st); for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) Hp[(b * 2 + pad) * PW + a * 2 + pad] = H[b * n + a];
+  const pad = Math.max(1, Math.round(10 * (W.size / W.coreK / W.q.bake) / st)) + 1 /* (as wide as the World's own) */, PW = R + 1 + 2 * pad, Hp = new Float32Array(PW * PW); for (let b = 0; b < PW; b++) for (let a = 0; a < PW; a++) Hp[b * PW + a] = at(x0 + (a - pad) * st, z0 + (b - pad) * st); for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) Hp[(b * 2 + pad) * PW + a * 2 + pad] = H[b * n + a];
   t.maps = bakeRef(W, Hp, R, pad, x0, z0, st); return t;
 }
 export function tileMeshRef(H, n, x0, z0, st) {
