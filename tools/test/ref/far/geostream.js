@@ -17,7 +17,6 @@ const IMG = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/
 export const geoTileUrl = (kind, z, x, y) => (kind === 'e' ? ELEV : IMG)(z, x, y); // (tools/realworld/geotiles.mjs bakes these)
 export const GEO_CACHE = 'skywright-geo-v1'; // (sw.js keeps it across releases and leaves these requests to us)
 const CACHE_MAX = 1500; // tiles kept in the Cache API (~70 KB each)
-const R_EARTH = 6371008.8, D2R = Math.PI / 180;
 // a tile's one number (kern/geo.h keyOf), and back
 export const geoKey = (kind, Z, tx, ty) => ((Z * 4096 + ty) * 4096 + tx) * 2 + (kind === 'i' ? 1 : 0);
 export const geoTile = (k) => ({ kind: k & 1 ? 'i' : 'e', Z: k >> 25, tx: (k >> 1) & 4095, ty: (k >> 13) & 4095 });
@@ -57,8 +56,8 @@ export class GeoStream {
   // themselves (no tile wholly inside it is fetched); fallback: { h, c: [r, g, b] 0..1 } for ground with no data at all;
   // carve: whether flat sea at the water level wl gets a floor (it does in realworld.js's own grids: carveFlatSea)
   constructor(meta, inset, fallback, carve, wl) {
-    const th = (meta.north || 0) * D2R, E = (this.E = always('field', WASM, CLOCK)); if (!E) throw new Error('no WebAssembly here');
-    this.wl = carve ? wl : NaN; const d = putIn(E, Float64Array.of(meta.lat0, meta.lon0, Math.cos(th), Math.sin(th), 1 / (R_EARTH * Math.cos(meta.lat0 * D2R) * D2R), 1 / (R_EARTH * D2R), ...inset, fallback.h, ...fallback.c, this.wl)); // (m -> degrees)
+    const E = (this.E = always('field', WASM, CLOCK)); if (!E) throw new Error('no WebAssembly here');
+    this.wl = carve ? wl : NaN; const d = putIn(E, Float64Array.of(meta.lat0, meta.lon0, meta.north || 0, ...inset, fallback.h, ...fallback.c, this.wl)); // (geoNew works the projection out of these)
     this.p = E.geoNew(d) >>> 0; E.hfree(d); this.out = E.geoOut(this.p) >>> 0;
     this.onInvalidate = null; this.radius = () => 130000; this.matchTint = null; this.moved = null; // (moved: the module's memory may have grown, so views of it are stale: fieldK.js)
     this.seeded = new Map(); // key -> Blob: tile files shipped with the place (seed)

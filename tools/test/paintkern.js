@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { KMOD } from '../../src/kernMod.js';
 import { waveNormals, waveSum } from '../../src/waves.js';
 import { shoreJS, tilePixels } from '../../src/world.js';
-import { lakesJS } from '../../src/realBuildings.js';
+import { lakesJS } from './ref/lakes.js';
 import { lakesK, shoreK, tileK, waveNormalsK, waveSumK } from '../../src/paintK.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['kern/paint.cpp', 'kern/earfull.h', 'vendor/kern/paint.js', 'src/paintK.js', 'src/waves.js', 'src/world.js', 'src/realBuildings.js', 'tools/test/paintkern.js'], headless: true };
+export const nodeSuite = { files: ['kern/paint.cpp', 'kern/earfull.h', 'vendor/kern/paint.js', 'src/paintK.js', 'src/waves.js', 'src/world.js', 'src/realBuildings.js', 'tools/test/ref/lakes.js', 'tools/test/paintkern.js'], headless: true };
 export function cases() { return [{ id: 'paint', cost: 3 }]; }
 
 const off = (A, B) => { if (!A || !B || A.length !== B.length) return Infinity; let n = 0; for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) n++; return n; };

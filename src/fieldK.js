@@ -16,11 +16,11 @@ export const share = (ms, units) => (STEP.on ? [0, units] : [ms, 0]);
 const PLACES = new WeakMap(); // RealData -> its Field (null: no compiled code here)
 class Field {
   constructor(D, E) {
-    this.D = D; this.E = E; const F = D.fine; this.p = E.halloc(512) >>> 0;
+    this.D = D; this.E = E; const F = D.fine; this.p = E.placeNew() >>> 0; this.args = E.halloc(23 * 8 + 17 * 4) >>> 0; // (place()'s numbers)
     this.hi = putIn(E, D.hi.H); this.far = putIn(E, D.far.H);
     if (F) { const B = F.B, nb = Math.ceil(F.n / B), ks = [...F.blocks.keys()], ix = new Int32Array(nb * nb).fill(-1), W = new Int16Array(ks.length * B * B); ks.forEach((k, i) => { ix[Math.floor(k / 65536) * nb + (k % 65536)] = i; W.set(F.blocks.get(k), i * B * B); }); this.fine = { ks, nb, ix: putIn(E, ix), W: putIn(E, W) }; }
     const P = [D.hiPx, D.farPx]; this.px = P.map((p) => putIn(E, p.d)); this.ph = E.halloc(80) >>> 0; this.geo = D.stream?.p || 0; this.views();
-    P.forEach((p, i) => { new Float64Array(this.b, this.ph + i * 32, 3).set([p.x0, p.z0, p.size]); new Int32Array(this.b, this.ph + i * 32 + 24, 2).set([this.px[i], p.n]); });
+    P.forEach((p, i) => E.photoSet(this.ph, i, p.x0, p.z0, p.size, this.px[i], p.n));
     if (this.geo) D.stream.moved = () => this.views();
   }
   // the page's views of the grids, made again when the memory has grown (which drops the old ones)
@@ -35,11 +35,10 @@ class Field {
   place(w) {
     const { D, E } = this, F = D.fine, pads = w?.stuntPlan?.pads || [], gate = w?.gate, parts = LEVEL_PARTS.flat(), t = this.room((parts.length + pads.length * 9) * 8 + 8);
     const f = new Float64Array(this.b, t, parts.length + pads.length * 9); f.set(parts); pads.forEach((P, i) => f.set([P.x, P.z, P.c, P.s, P.hx, P.hz, P.h, P.blend, P.fill || 0], parts.length + i * 9));
-    const d = new Float64Array(this.b, this.p, 36), n = new Int32Array(this.b, this.p, 72); let o = 0;
-    for (const [G, at] of [[D.hi, this.hi], [D.far, this.far]]) { d.set([G.x0, G.z0, G.sp, G.size], o); n[(o + 4) * 2] = at; n[(o + 4) * 2 + 1] = G.n; o += 6; } /* (hi: 0-5, far: 6-11) */
-    if (F) { d.set([F.x0, F.z0, F.sp, F.q], 12); n.set([this.fine.W, this.fine.ix, F.n, F.B, this.fine.nb, 1], 32); } else n.set([0, 0, 0, 1, 0, 0], 32); /* (12-18) */
-    d.set([w?.loc.rwyH ?? 0, w?.loc.padBlend || 700, LEVEL_BOX, INFIELD.x1, gate?.x ?? 0, gate?.z ?? 0], 19); n.set([t, t + parts.length * 8, parts.length / 4, pads.length, gate ? 1 : 0, 0], 50); /* (19-27) */
-    d.set([D.edge, BAND, D.lift ? D.wl + LIFT : -Infinity, D.gainS, D.wl], 28); n.set([this.geo, this.ph], 66); return t;
+    const [hi, far] = [D.hi, D.far], d = new Float64Array(this.b, this.args, 23), at = new Int32Array(this.b, this.args + 23 * 8, 17);
+    d.set([hi.x0, hi.z0, hi.sp, hi.size, far.x0, far.z0, far.sp, far.size, ...(F ? [F.x0, F.z0, F.sp, F.q] : [0, 0, 0, 0]), w?.loc.rwyH ?? 0, w?.loc.padBlend || 700, LEVEL_BOX, INFIELD.x1, gate?.x ?? 0, gate?.z ?? 0, D.edge, BAND, D.lift ? D.wl + LIFT : -Infinity, D.gainS, D.wl]);
+    at.set([this.hi, hi.n, this.far, far.n, ...(F ? [this.fine.W, this.fine.ix, F.n, F.B, this.fine.nb, 1] : [0, 0, 0, 1, 0, 0]), t, t + parts.length * 8, parts.length / 4, pads.length, gate ? 1 : 0, this.geo, this.ph]);
+    E.placeSet(this.p, this.args, this.args + 23 * 8); return t;
   }
 }
 export function fieldOf(D) {

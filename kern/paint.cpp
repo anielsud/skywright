@@ -38,6 +38,12 @@ EX(waves) Cx* waves(int s, const double* wv, int nw, const Cx* w) {
 }
 EX(normals) void normals(int s, const Cx* F, double k, u8* o) { for (int i = 0; i < s * s; i++, o += 4) { const double a = -F[i].r * k, b = -F[i].i * k, l = 1 / sqr(a * a + b * b + 1); o[0] = clampB((a * l * 0.5 + 0.5) * 255); o[1] = clampB((b * l * 0.5 + 0.5) * 255); o[2] = clampB((l * 0.5 + 0.5) * 255); o[3] = 255; } }
 
+// ---- the lakes' surface (src/realBuildings.js): each lake's points at its level (lvl, by lake), a little over it, and the depth the water shader is given: murk a metre
+// of the water over the ground under each point (h: its height there, which the page knows)
+EX(lakeSurface) void lakeSurface(const double* P, const int* at, int nl, const double* lvl, const double* h, double murk, float* pos, float* dep) {
+  for (int l = 0; l < nl; l++) for (int k = at[l]; k < at[l + 1]; k++) { float* o = pos + k * 3; o[0] = (float)P[k * 2]; o[1] = (float)(lvl[l] + 0.05); o[2] = (float)P[k * 2 + 1]; dep[k] = (float)(hi(0, lvl[l] - h[k]) * murk); }
+}
+
 // ---- the shore's water (World.buildShoreWater): the fine grid H ((R + 1) squared heights, st apart from o), the cells partly under
 // wl and those next to them, their triangles cut along wl. The points made once: a grid point's or an edge's number is looked up
 // in two rows' worth of them (a cell touches no others)

@@ -147,3 +147,24 @@ EX(shadow) void shadow(const float* H, int R, double half, double hs, int SR, do
 #include "outer.h"
 #include "minimap.h"
 #include "scenery.h"
+
+// ---- once a frame: the stream's step, and what it says has better ground now told to what was made of the worse (o: the outer tiles and far land, m: the map;
+// 0: not made yet). How many tiles are to be fetched
+EX(geoFrame) int geoFrame(Geo* g, double x, double z, double now, double reach, Outer* o, Minimap* m) {
+  g->step(x, z, now, reach); for (int k = 0; k < g->out.nTell; k++) { const double* b = g->out.tell[k]; if (o) o->better(b[0], b[1], b[2], b[3], now); if (m) m->better(b[0], b[1], b[2], b[3]); }
+  return g->out.nAsk;
+}
+
+// ---- the place's record, filled from the page's numbers (fieldK.js Field.place). ph: a photo of its two; at: where each grid and table lies, and how long
+EX(photoSet) void photoSet(Photo* ph, int i, double x0, double z0, double size, const u8* d, int n) { ph[i] = {x0, z0, size, d, n}; }
+// d: hi's and far's x0, z0, spacing, side; the fine residuals' x0, z0, spacing, step; the levelling (runway height, blend, box, the infield's x1, the gate's x, z);
+// edge, band, what's lifted below, gain, the water's level.  at: hi's heights and points a side, far's; the fine ones' values, index, points, block, blocks a side,
+// whether there are any; the levelled boxes and pads, how many of each, whether there is a gate; the stream; the photos
+EX(placeSet) void placeSet(Place* P, const double* d, const i32* at) {
+  auto ptr = [](i32 a) { return (uptr)(u32)a; };
+  P->hi = {d[0], d[1], d[2], d[3], (const float*)ptr(at[0]), at[1], 0}; P->far = {d[4], d[5], d[6], d[7], (const float*)ptr(at[2]), at[3], 0};
+  P->fine = {d[8], d[9], d[10], d[11], (const i16*)ptr(at[4]), (const i32*)ptr(at[5]), at[6], at[7], at[8], at[9]};
+  P->lev = {d[12], d[13], d[14], d[15], d[16], d[17], (const double*)ptr(at[10]), (const Pad*)ptr(at[11]), at[12], at[13], at[14], 0};
+  P->edge = d[18]; P->band = d[19]; P->liftTo = d[20]; P->gain = d[21]; P->wl = d[22]; P->geo = (Geo*)ptr(at[15]); P->ph = (const Photo*)ptr(at[16]);
+}
+EX(placeNew) Place* placeNew() { return (Place*)halloc(sizeof(Place)); }

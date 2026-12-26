@@ -794,7 +794,7 @@ export class World {
     this.crowd?.update(camera);
     // endless world: stream terrain tiles (and the far terrain), keep the sea and clouds centred on the camera
     const cp = camera.position;
-    this.real?.stream.update(cp);
+    this.real?.stream.update(cp, this.tiles, this.mapTiles);
     this.tiles?.update(cp);
     this.roadCam = cp; this.roadGroup?.userData.update?.(cp); // (the frame's share of streaming, frameBudget.js)
     this.marina?.update(cp);
@@ -832,12 +832,6 @@ export class World {
     if (!this.layout && this.roadCam && this.roadGroup?.userData.update && !this.roadGroup.userData.update(this.roadCam, 0, 2500)) return 'roads'; // (with the layout, it draws the roads round the start: today's tiles stream in after, #371; without it, those round the start built now, behind the loading screen)
     if (this.flora && !this.flora.captured) return 'trees'; if (this.flora && !this.flora.rockCaptured) return 'rocks'; // (the tree impostors too: captured after the warm-up, their textured shader would compile mid-flight)
     return null;
-  }
-  // The ground under (x0,z0)-(x1,z1) (world metres) has better data than it was built from (a real place's streamed
-  // geodata arrived): rebuild the streamed tiles and far-field cells there, and the minimap's tiles. Time-sliced.
-  invalidateArea(x0, z0, x1, z1) {
-    this.tiles?.invalidate(x0, z0, x1, z1);
-    this.mapTiles?.invalidate(x0, z0, x1, z1);
   }
   dispose() {
     this.disposed = true; /* (New mode's layers free what they kept for a next flight on this World: src/gfx/layers/buildings.js, towns.js) */

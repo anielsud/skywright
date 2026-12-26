@@ -5,7 +5,6 @@
 // for the water. When to tell the trees and how long a frame's share lasts are its too. Here: who is told of what, and the page's record of each tile.
 import * as THREE from 'three';
 import { Place } from './place.js';
-import { now } from './stepClock.js';
 import { sampleTile } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { FarField } from './farfield.js';
@@ -47,10 +46,6 @@ export class TerrainTiles {
     t.draw = m && { ...m, orig: [t.x0 - h, t.z0 - h], span: T + h * 2 }; this.tiles.set(this.key(t.i, t.j), t); this.tileNote(t, true);
     if (t.draw) { t.draw.alb = m.alb.slice(); t.draw.nor = m.nor.slice(); } /* (nothing draws yet: a copy of its own till something does) */
   }
-  // Ground under (x0,z0)-(x1,z1) was built from data that has since got better (a real place's streamed tiles arrived,
-  // geostream.js): the tiles there are made again, nearest first, each swapped in when ready like any other (no hitch), and
-  // the far land's cells there.
-  invalidate(x0, z0, x1, z1) { this.K?.better(x0, z0, x1, z1, now()); }
   // Sea-floor heights around the camera for the water shader (shallows and surf beyond the core map)
   seaFloor() {
     const U = this.w.waterU; if (!U) return; if (!this.depthData) { this.depthData = new Uint16Array(SEA * SEA); this.depthTex = new THREE.DataTexture(this.depthData, SEA, SEA, THREE.RedFormat, THREE.HalfFloatType); this.depthTex.magFilter = this.depthTex.minFilter = THREE.LinearFilter; }
