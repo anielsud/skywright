@@ -1,7 +1,7 @@
 // Making the place a flight is in, and taking it down again: the JavaScript half of the run of the game (kern/run.h), which says when (runK.js). make(): the place's files fetched, its World built, the vehicle and
 // everything that flies with it put in, then run.made(); a load that fails: run.failed(). unmake(): all of it freed, but for a restart, which keeps the World. The C++ that will load a place stands here one day.
 // What it shows of itself goes to the page as phases of the loading bar (page/flightPage.js), some of which it waits to see painted.
-//   G, the game as main.js has it: LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam, post, ctl, diag, audio (whether there's sound: callouts.js), facts (what a record of a flight's start carries)
+//   G, the game as main.js has it: LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam, post, ctl, diag, facts (what a record of a flight's start carries)
 import * as THREE from 'three';
 import { cloneDesign, analyze } from './design.js';
 import { Stage } from './place.js';
@@ -233,8 +233,7 @@ export function making(G, run) {
     if (ac.isRocket) F.streaks = new Streaks(effects); // rockets: air rushing past (a climbing rocket sees only sky)
     if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
     run.quality(); // the tier may have changed since the last flight (post effects, shadow cascades)
-    F.callouts = new Callouts(G.audio, ac, F.kind);
-    world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
+    F.callouts = new Callouts(ac, F.kind);
     // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
     const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach' }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
     Object.defineProperty(F, 'debris', { get: () => play.pieces() }); // (what has come off anyone's vehicle and lies about: kern/play.h)

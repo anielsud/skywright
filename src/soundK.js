@@ -9,7 +9,7 @@ import { MISSIONS, PLAYS, SPACES, VOICES } from './soundClips.js';
 
 const KINDS = ['piston', 'radial', 'turboprop', 'jet', 'fan', 'rocket', 'rotor']; // (kern/heard.h Heard::PISTON ...)
 const PLACES = { lauterbrunnen: 1, alpine: 2, nyc: 3 }, HEAVY = new Set(['tanker', 'garbage', 'citybus', 'schoolbus', 'firetruck', 'towtruck']); // (traffic model ids: vehicles.js)
-const ALL = 148, IN = 25, MATERIALS = { fuel: 1, wood: 2, metal: 3, glass: 4 };
+const ALL = 148, IN = 25;
 const mask = (kinds) => kinds.reduce((m, k) => (VOICES.includes(k) ? m | (1 << VOICES.indexOf(k)) : m), 0);
 
 // the living world's sounds round the camera, of one World (kern/heard.h): which there are, where, how loud
@@ -58,9 +58,6 @@ export class Sounds {
   play(name, p = 1, pos = null, after = 0) { const i = PLAYS.indexOf(name); if (i >= 0 && this.now()) this.E.sndPlay(this.M, i, p, pos ? 1 : 0, pos?.x || 0, pos?.y || 0, pos?.z || 0, pos?.soft ? 1 : 0, after); }
   boom(P, pos, cockpit) { if (this.now()) this.E.sndBoom(this.M, P, pos.x, pos.y, pos.z, cockpit ? 1 : 0); }
   strain(pos, cockpit) { if (this.now()) this.E.sndStrain(this.M, pos.x, pos.y, pos.z, cockpit ? 1 : 0); }
-  // destruction.js events: a blow to a building ({pos, power, glass, material}), and one coming down ({pos, size, phase})
-  hit(e) { if (this.now()) this.E.sndHit(this.M, e.pos.x, e.pos.y, e.pos.z, e.power ?? 0.5, e.glass ? 1 : 0, MATERIALS[e.material] || 0); }
-  collapse(e) { if (this.now()) this.E.sndCollapse(this.M, e.pos.x, e.pos.y, e.pos.z, e.size || 0, e.phase === 'end' ? 1 : 0); }
   mission(kind, n = 1, total = 12, after = 0) { if (this.now()) this.E.sndMission(this.M, MISSIONS.indexOf(kind), n, total, after); }
   // the engines of these kinds start, or stop
   start(kinds) { if (this.now()) this.E.sndStart(this.M, mask(kinds)); }

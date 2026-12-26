@@ -213,7 +213,7 @@ function closeTunnel() { const t = tunnel; tunnel = null; t?.dispose(); }
 // ---------- main loop ----------
 // one crossing a frame: what the page heard goes over, the game's whole frame happens (runK.js), and what's drawn here is that frame's
 function frame(now) {
-  requestAnimationFrame(frame); controls.poll(); yard.poll?.(); audio.tell(); tellHow(); wind.tell(); run.due = now; const P = link.frame(); yard.seen?.(); controls.draw(); fly.draw(); wind.draw();
+  requestAnimationFrame(frame); controls.poll(); yard.poll?.(); audio.tell(); link.set.online.on = net.role ? 1 : 0; tellHow(); wind.tell(); run.due = now; const P = link.frame(); yard.seen?.(); controls.draw(); fly.draw(); wind.draw();
   if (P.run.state === 2 && !P.run.why) { hud.draw(); gvis.draw(P.readouts.look); } audio.frame();
 }
 function onResize() { const w = window.innerWidth, h = window.innerHeight; canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; if (run.p) { tellHow(); link.frame(); } else run.resize(); }

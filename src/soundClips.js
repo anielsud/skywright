@@ -9,6 +9,7 @@ export const CLIPS = [
   'bump_1', 'bump_2', 'bump_3', 'groan', 'creak_1', 'creak_2', 'creak_3', 'bld_wood', 'crash_metal', 'bld_crumble', 'debris_big', 'bld_glass_1', 'bld_glass_2', 'debris_small', 'bld_settle', 'bld_collapse', 'bld_collapse_big', 'sonic_rumble',
   'tyre_chirp', 'splash', 'glass', 'explosion', 'boom', 'thunder_1', 'thunder_2', 'thunder_3', 'bird_strike', 'sw_gear', 'gear_motor', 'sw_flaps',
   'ms_chime', 'ms_beep', 'ms_go', 'ms_fanfare', 'ms_fail', 'ms_record', 'vo_checkpoint', 'vo_three', 'vo_two', 'vo_one', 'vo_go', 'vo_complete', 'vo_aww', 'vo_record',
+  'vo_pullup', 'vo_stall', 'vo_sinkrate', 'vo_gear', 'vo_bank', 'vo_rotate', 'vo_posrate', 'vo_smooth', 'vo_firm', 'vo_100', 'vo_50', 'vo_40', 'vo_30', 'vo_20', 'vo_10', // (the voice in the cockpit)
 ];
 // what the game asks to be played by name (kern/sound.h PL_*): the first fifteen are worked out there; the rest are the page's own foley, asked for by the game
 export const PLAYS = ['impact', 'crack', 'glass', 'explosion', 'step', 'chirp', 'splash', 'gear', 'flaps', 'thunder', 'bird', 'ring', 'rocket', 'warn', 'sonicboom',

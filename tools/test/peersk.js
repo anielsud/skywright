@@ -90,7 +90,7 @@ async function sent({ n }, ok) {
   }
   for (let i = 0; i < 12; i++) P.link.frame();
   const j = theirs.findIndex((m, i) => m !== mine[i]); ok('the same messages', mine.length === theirs.length && j < 0 && mine.length > 500, `${mine.length} ${theirs.length} ${mine[j]} ${theirs[j]}`); if (!n) ok('each in the very frame', atOnce);
-  P.net.role = 'client'; mine.length = 0; P.net.building({ p: [1.5, 2, -3], E: 5e6, d: [0, -1, 0], s: 80 }); P.net.F = P.game.F = null; P.net.building({ p: [1, 2, 3], E: 1, d: [1, 0, 0], s: 1 }); P.game.ours((E, p) => E.prBroke(p, 12)); for (let i = 0; i < 12; i++) P.link.frame();
+  P.net.role = 'client'; mine.length = 0; P.game.ours((E, p) => E.prBldg(p, 1.5, 2, -3, 5e6, 0, -1, 0, 80)); /* (kern/run.h relays) */ P.net.F = P.game.F = null; P.game.ours((E, p) => E.prBroke(p, 12)); for (let i = 0; i < 12; i++) P.link.frame();
   ok('a building hit and a broken part go out as before', mine.join() === '{"type":"event","id":7,"kind":"bldg","p":[1.5,2,-3],"E":5000000,"d":[0,-1,0],"s":80},{"type":"event","id":7,"kind":"break","i":12}' && P.net.myBroken.join() === '12', mine.join());
 }
 

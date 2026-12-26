@@ -6,7 +6,7 @@ export class HomesK extends Lasting {
   constructor(E, tier) { super(); this.E = E; this.p = E.hmNew(Math.max(0, TIERS.indexOf(tier))) >>> 0; }
   end() { this.E.hmFree(this.p); }
   left() { this.E.hmLeave(this.p, 1); }
-  chunk() { return this.E.hmChunk(this.p); }
+  chunk(block) { return this.E.hmChunk(this.p, block); } // (block: the village's number for it)
   take(c, piece) { this.E.hmTake(this.p, c, piece); }
   // a chunk all in: { x, z: its middle, r: round it }, null: nothing in it
   done(c) { const { E, p } = this; return E.hmDone(p, c) ? { x: E.hmGet(p, 0, c), z: E.hmGet(p, 1, c), r: E.hmGet(p, 2, c) } : null; }

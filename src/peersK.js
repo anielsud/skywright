@@ -5,7 +5,7 @@ import { decodeDesign } from './design.js';
 import { RUNWAYS, RWY } from './world.js';
 import { link as pageLink } from './link.js';
 
-const OUT = 18, BREAK = 1, AGAIN = 2, BLDG = 3; // (kern/peers.h PR_OUT, Inbox.what)
+const OUT = 18, BREAK = 1, AGAIN = 2; // (kern/peers.h PR_OUT, Inbox.what)
 
 export class PeersK {
   // ctx: { hud, audio, addDebris(flight, piece), link (tests) }
@@ -29,7 +29,6 @@ export class PeersK {
   }
   // something of ours for the others: in, and across to the page at once
   ours(say) { const E = this.K; if (!E) return; say(E, this.way.p); this.link.frame(); }
-  building(m) { this.ours((E, p) => E.prBldg(p, ...m.p, m.E, ...m.d, m.s)); }
 
   // a vehicle for each of the session's pilots, and none for anyone gone
   roster() {
@@ -57,7 +56,6 @@ export class PeersK {
     const E = this.K; if (!E) return;
     for (let what; (what = E.prTake(this.S));) {
       const [, id, ...v] = this.nums(E.prTaken(this.S), 9); if (!this.F) continue;
-      if (what === BLDG) { this.F.world.destruct?.remote({ p: v.slice(0, 3), E: v[3], d: v.slice(4, 7) }); continue; }
       const pl = this.net.players.get(id); if (!pl) continue;
       if (what === AGAIN && pl.remote) { this.drop(pl); this.spawn(pl); }
       else if (what === BREAK && pl.remote) { pl.remote.ac.breakPart(v[0], 'impact'); this.remoteEvents(pl); }

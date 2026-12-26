@@ -23,7 +23,7 @@ export async function runCase(c) {
     const was = W.destruct; W.destruct = D; const rows = [], gives = [], ev = [], B = []; let n = 0; try {
       for (let f = 0; f < 700; f++) {
         for (const [t, i, share, up, side] of DO) if (t === f) { const e = L[i]; B[i] ||= D.get(e); const o = B[i].ob, s = state(D, B[i]), d = [[1, 0], [0, 1], [-1, 0], [0, -1]][side % 4], x = d[0] * o.hl * 0.98, z = d[1] * o.hw * 0.98, u = V(o.ux * d[0] - o.uz * d[1], 0, o.uz * d[0] + o.ux * d[1]); gives.push(blow(D, B[i], s.hp * share, V(o.x + x * o.ux - z * o.uz, s.y0 + (s.y1 - s.y0) * up, o.z + x * o.uz + z * o.ux), u.negate())); }
-        const E = []; D.update(DT, fx, { x: L[0][0], y: 100, z: L[0][2] }, E); for (const e of E) ev.push(`${f} ${e.type} ${e.phase || e.material + ' ' + e.glass} ${e.size.toFixed(2)} ${(e.power || 0).toFixed(3)} ${e.pos.x.toFixed(4)},${e.pos.y.toFixed(4)},${e.pos.z.toFixed(4)}`);
+        const E = []; D.update(DT, fx, { x: L[0][0], y: 100, z: L[0][2] }, E); for (const e of E) ev.push(`${f} ${e.type} ${e.phase || (['wood', 'metal', 'glass', 'fuel'].includes(e.material) ? e.material : 'stone') /* (what it sounds of) */ + ' ' + e.glass} ${e.size.toFixed(2)} ${(e.power || 0).toFixed(3)} ${e.pos.x.toFixed(4)},${e.pos.y.toFixed(4)},${e.pos.z.toFixed(4)}`);
         if (f % 10 === 0) B.forEach((b, i) => { const s = state(D, b); rows.push([f, i, s.cut > 1e8 ? 0 : s.cut, s.slot, s.down ? 1 : 0, s.falling ? 1 : 0, s.holes, L[i][3], b.flag]); }); n = Math.max(n, D.states.size);
       } } finally { W.destruct = was; } return { rows, gives, ev, n };
   };

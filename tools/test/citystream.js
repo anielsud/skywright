@@ -12,7 +12,7 @@ const num = String, nums = (L) => (L ? Array.prototype.join.call(L, ' ') : '-');
 // what a list has that the other hasn't, both ways
 export function apart(a, b) { const n = new Map(); for (const x of a) n.set(x, (n.get(x) || 0) + 1); const more = []; for (const x of b) { const k = n.get(x) || 0; if (k) n.set(x, k - 1); else more.push(x); } return { gone: [...n].flatMap(([x, k]) => Array(k).fill(x)), more }; }
 
-const blow = (w, s, n, v) => { if (w.geo) w.geo.flag(s, n, v); else (w.dmgW ||= []).push([s, n, v]); }; // (as src/destruction.js)
+const blow = (w, s, n, v) => { if (w.geo) w.geo.flag(s, n, v); else (w.dmgW ||= []).push([s, n, v]); }; // (as src/destruction.js did)
 
 // the stream pool's workers, in this thread (src/streamWorker.js): each does its jobs one after another, but how many are done a frame, and whose answer comes first, is drawn by lot
 class Hand {
@@ -54,6 +54,8 @@ export async function runCase(c) {
   const states = new Map(), at = [-1500, 2500], mk = () => Object.create(W0, { startAt: own(at), startHeli: own(true), later: own([]), cam: own(sees), destruct: own({ states, restore(e) { const s = states.get(e.dk); if (s) for (const x of S) if (x.city.grid === e.of) { x.hit.forEach((o) => o.dk === e.dk && x.hit.delete(o)); x.hit.add(e); } if (s) for (const [w, a, n] of e.rng || []) (w.dmgW ||= []).push([a, n, s.flag]); } }) });
   const A = new Side('old', (w) => new Old(w, D, W0.group), mk(), D, null, q, pen), work = how === 'workers', { Runner } = await import('../../src/jobsK.js'), draw = mulberry32(11); if (work) globalThis.Worker = class extends Hand { constructor() { super(Runner); } };
   const B = new Side('new', (w) => new New(w, D, W0.group), mk(), D, null, q, pen), S = [A, B];
+  // the new one's buildings are marked as the game marks them (kern/touch.h): a wreck of its own, and what stands in the World is its city's
+  const { Destruction } = await import('../../src/destruction.js'), { WorldK } = await import('../../src/worldK.js'), wreck = new Destruction(Object.create(W0, { towns: own({ city: B.city }), group: own({ add() {} }) })), hits = WorldK.of(W0).hits; Object.defineProperty(hits, 'grid', { value: B.city.grid, configurable: true }); B.w.destruct = wreck; wreck.here();
   for (let n = 0; fitted && !A.city.far && n < 5000; n++) await new Promise((f) => setTimeout(f, 1)); /* (the old one has it when it comes) */
   const say = (k, where, a, b) => { const { gone, more } = apart(a, b); if (gone.length || more.length) no(k, `${where}: ${gone.length} missing, ${more.length} too many of ${a.length}: ${gone[0] ?? '-'} <> ${more[0] ?? '-'}`); return a.length; };
   let here = false; /* (with workers: the test stepper's clock for a while, as a browser check has it: what was asked of them is given up and made here) */
@@ -72,9 +74,9 @@ export async function runCase(c) {
     here = false; /* (away and back: a tile stays a way past where it's wanted, so what is there hangs on how fast each made it on the way) */ const y1 = cam.x; cam.x += 60000; step(); cam.x = y1; step();
     steps += await rest(`stop ${k}`); if (k !== 0 && k !== 2 && k !== 4) seen.push(look(`stop ${k}`)); /* (else once damaged) */
     if (k === 0 || k === 2 || k === 4) { /* a few buildings near damaged, one gone; at the last put back */
-      if (k === 4) { for (const s of S) { for (const e of s.hit) for (const [w, a, n] of e.rng || []) blow(w, a, n, 0); s.hit.clear(); s.K.hurt(null); } states.clear(); }
+      if (k === 4) { for (const e of A.hit) for (const [w, a, n] of e.rng || []) blow(w, a, n, 0); A.hit.clear(); A.K.hurt(null); wreck.reset(); states.clear(); }
       else { const [L] = A.city.grid.values(), near = L.filter((e) => e.dk?.[0] === 'c' && e.rng).sort((e, f) => Math.hypot(e[0] - x, e[2] - z) - Math.hypot(f[0] - x, f[2] - z) || (e.dk < f.dk ? -1 : 1)), dks = [...new Set(near.map((e) => e.dk))].filter((_, i) => i % 7 === 0).slice(0, 6); if (dks.length < 6) no('draw', 'nothing to damage');
-        dks.forEach((dk, i) => { const e0 = near.find((e) => e.dk === dk), flag = i % 3 === 2 ? 255 : 1 + i; states.set(dk, { ob: { x: e0[0], z: e0[2] }, dk, flag }); for (const s of S) { for (const e of s.city.grid.values().next().value) if (e.dk === dk) { s.hit.add(e); for (const [w, a, n] of e.rng || []) blow(w, a, n, flag); } s.K.hurt(dk); } }); }
+        dks.forEach((dk, i) => { const e0 = near.find((e) => e.dk === dk), flag = i % 3 === 2 ? 255 : 1 + i; states.set(dk, { ob: { x: e0[0], z: e0[2] }, dk, flag }); for (const e of A.city.grid.values().next().value) if (e.dk === dk) { A.hit.add(e); for (const [w, a, n] of e.rng || []) blow(w, a, n, flag); } A.K.hurt(dk); const E = wreck.here(), k = B.city.grid.find(e0[0], e0[2], dk); if (k < 0) no('draw', `${dk} not found`); else E.wrMark(wreck.p, E.wrHouse(wreck.p, k), flag); }); wreck.here().wrNotes(wreck.p, 0); }
       steps += await rest(`damage ${k}`); seen.push(look(`damage ${k}`));
     }
   }
@@ -83,5 +85,5 @@ export async function runCase(c) {
   const c0 = B.city.read(0), cs = A.city.stats; say('known', 'stats', [cs.tall, cs.tris].map(String), [c0[0], c0[1]].map(String));
   if (fitted && !(A.city.far && B.city.far && B.city.far.info().shown)) no('rest', 'no far city'); ok('all of it made', 'rest', `${steps} steps`); ok('the same drawables, of the same bytes', 'draw', seen.join(', ')); ok('the same solids', 'solid'); ok('the same known of it', 'known'); if (work) { const n = B.city.read(0)[26]; ok('made in the workers', 'work', `${Hand.all.length} of them, ${n} tall groups`, n > 10); } ok('the rest of the skyline after the start', 'later', `${early} buildings, then ${c0[0]}`, early > 0 && early < c0[0]);
   for (const s of S) if (s.C.bad.length) no('refused', `${s.name}: ${s.C.bad.slice(0, 3)}`); ok('nothing refused', 'refused');
-  /* (the World first, then the layer; the other way about) */ B.city.free(); B.pen.drop(); B.K.leave(true); A.pen.drop(); A.K.leave(false); A.city.free(); if (B.C.left().length) no('gone', B.C.left().slice(0, 4)); ok('nothing left', 'gone'); W0.towns.city = null; W0.dispose(); if (work) { delete globalThis.Worker; Hand.all.length = 0; } return out;
+  /* (the World first, then the layer; the other way about) */ wreck.reset(); delete hits.grid; hits.look(); B.city.free(); B.pen.drop(); B.K.leave(true); A.pen.drop(); A.K.leave(false); A.city.free(); if (B.C.left().length) no('gone', B.C.left().slice(0, 4)); ok('nothing left', 'gone'); W0.towns.city = null; W0.dispose(); if (work) { delete globalThis.Worker; Hand.all.length = 0; } return out;
 }

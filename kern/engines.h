@@ -10,7 +10,7 @@ enum { EV_PISTON, EV_RADIAL, EV_TURBOPROP, EV_ELECTRIC, EV_JET, EV_FAN, EV_ROCKE
   X(wind_ext) X(wind_cockpit) X(roll_runway) X(roll_grass) X(roll_dirt) X(roll_snow) X(water_taxi) X(float_slap) X(rain) X(amb_sea) X(amb_lake) X(amb_night) X(amb_day) X(fire_loop) X(rattle_loop) \
   X(bump_1) X(bump_2) X(bump_3) X(groan) X(creak_1) X(creak_2) X(creak_3) X(bld_wood) X(crash_metal) X(bld_crumble) X(debris_big) X(bld_glass_1) X(bld_glass_2) X(debris_small) X(bld_settle) X(bld_collapse) X(bld_collapse_big) X(sonic_rumble) \
   X(tyre_chirp) X(splash) X(glass) X(explosion) X(boom) X(thunder_1) X(thunder_2) X(thunder_3) X(bird_strike) X(sw_gear) X(gear_motor) X(sw_flaps) \
-  X(ms_chime) X(ms_beep) X(ms_go) X(ms_fanfare) X(ms_fail) X(ms_record) X(vo_checkpoint) X(vo_three) X(vo_two) X(vo_one) X(vo_go) X(vo_complete) X(vo_aww) X(vo_record)
+  X(ms_chime) X(ms_beep) X(ms_go) X(ms_fanfare) X(ms_fail) X(ms_record) X(vo_checkpoint) X(vo_three) X(vo_two) X(vo_one) X(vo_go) X(vo_complete) X(vo_aww) X(vo_record) X(vo_pullup) X(vo_stall) X(vo_sinkrate) X(vo_gear) X(vo_bank) X(vo_rotate) X(vo_posrate) X(vo_smooth) X(vo_firm) X(vo_100) X(vo_50) X(vo_40) X(vo_30) X(vo_20) X(vo_10)
 #define CLIP_ENUM_(n) SC_##n,
 enum { CLIPS_(CLIP_ENUM_) SC_CLIPS, SC_NONE = -1 };
 static_assert(SC_CLIPS <= 144); // (border/sound.h has: 6 words of 24 bits)

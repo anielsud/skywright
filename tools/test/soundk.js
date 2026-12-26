@@ -192,8 +192,8 @@ async function hear(tape, how, o = {}) {
           if (what === 'play') play(a, b ?? 1, c ? where : null);
           else if (what === 'thunder') { if (old) setTimeout(() => audio.play('thunder', a), b * 1000); else sounds.play('thunder', a, null, b); }
           else if (what === 'strain') (old ? audio : sounds).strain(where, false);
-          else if (what === 'hit') (old ? audio : sounds)[old ? 'buildingHit' : 'hit']({ pos: where, ...a });
-          else if (what === 'collapse') (old ? audio : sounds).collapse({ pos: where, ...a });
+          else if (what === 'hit') { if (old) audio.buildingHit({ pos: where, ...a }); else sounds.E.sndHit(sounds.now(), where.x, where.y, where.z, a.power ?? 0.5, a.glass ? 1 : 0, { fuel: 1, wood: 2, metal: 3, glass: 4 }[a.material] || 0); }
+          else if (what === 'collapse') { if (old) audio.collapse({ pos: where, ...a }); else sounds.E.sndCollapse(sounds.now(), where.x, where.y, where.z, a.size || 0, a.phase === 'end' ? 1 : 0); }
           else if (what === 'mission') (old ? audio : sounds).mission(a, b, c);
           else if (what === 'record') { if (old) setTimeout(() => audio.mission('record'), 2600); else sounds.mission('record', 1, 12, 2.6); }
           else if (what === 'boom') { if (old) audio.sonicBoom(1.5, where, Math.min(8, cam.position.distanceTo(where) / 343), false); else sounds.boom(1.5, where, false); }

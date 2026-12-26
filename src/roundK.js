@@ -8,7 +8,7 @@ import { seatsIn } from './peopleK.js';
 import { happenings, handsOf, lent, whole } from './flightK.js';
 
 const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14, LIVE = 15, AFOOT = 16, RACE = 17, APPROACH = 18; // (round.h Round)
-const FLY = 15, IN = 29, OUT = 14; // (how many numbers fly() needs of In; all of In; Out)
+const FLY = 15, IN = 29, OUT = 14; // (how many numbers fly() needs of In; all of In, the last of them kern/run.h's; Out)
 export class RoundK {
   // f: the flight (main.js F); rig: its cameras; gvis: what the g does to the eyes
   constructor(f, rig, gvis) { this.f = f; this.rig = rig; this.gvis = gvis; this.E = WorldK.of(f.world).E; this.p = this.E.rdNew() >>> 0; this.told = []; this.crew = f.ac.built?.aboard || null; if (this.crew) this.crew.flown = true; this.shown = Displays.of(f.ac, f.world); const N = noWorld().E; this.foot = N.rdAfoot() >>> 0; this.seats = seatsIn(N, f.ac, N.halloc) >>> 0; this.with(AFOOT, this.foot); /* (there: it outlives a World) */ this.at = [this.E.rdAt(this.p, 0) >>> 0, this.E.rdAt(this.p, 1) >>> 0]; }
@@ -43,11 +43,11 @@ export class RoundK {
     const f = this.f, { ac, world, play, callouts, nav } = f, rig = this.rig, st = ac.dead || foot ? null : rig.curStation(ac), inside = rig.mode === 'cockpit' && !focus && !foot, B = this.crew, sits = inside && !!st && !!B, mode = rig.before(dt, ac, world, foot ? null : focus, moved, sits, foot), S = this.gvis.sight(world), u = st?.up; if (sits) B.from(st);
     this.with(EYE, rig.p); this.with(CREW, B?.p); this.with(SIGHT, S.p); this.with(NAV, nav?.ac ? nav.S.in(world).p : 0); this.with(CALLER, callouts?.S?.in(world).p); const M = f.mission, m = M?.S.in(world).p; this.with(RACE, M?.race ? m : 0); this.with(APPROACH, M && !M.race ? m : 0); const wx = world.wxBefore();
     const D = rig.mode === 'cockpit' && !ac.dead && !foot ? this.shown : null; this.with(LIVE, D?.p); D?.before(ac.x.x, ac.x.z, { ...shows, warns: f.stallWarn });
-    const I = this.look().in; I[0] = performance.now(); I.set([mode, moved, dt, world.t + dt, +sits, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY); return wx;
+    const I = this.look().in; I[0] = performance.now(); I.set([mode, moved, dt, world.t + dt, +sits, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot)], FLY); return wx;
   }
   saw(dt, { focus = null, foot = false } = {}) {
-    const f = this.f, { ac, world, play, callouts, nav } = f, rig = this.rig; rig.after(dt, ac, focus, foot); const inside = rig.mode === 'cockpit' && !focus && !foot && !ac.dead, D = rig.mode === 'cockpit' && !ac.dead && !foot ? this.shown : null;
-    this.gvis.shown = inside && !!rig.curStation(ac); const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); D?.after(); world.told = O[12];
+    const f = this.f, { ac, world, play, nav } = f, rig = this.rig; rig.after(dt, ac, focus, foot); const inside = rig.mode === 'cockpit' && !focus && !foot && !ac.dead, D = rig.mode === 'cockpit' && !ac.dead && !foot ? this.shown : null;
+    this.gvis.shown = inside && !!rig.curStation(ac); const O = this.look().out; nav?.told(O[11]); play.heard(); D?.after(); world.told = O[12];
   }
   // what can be done from here, as see() left it: near the vehicle; it can be mended; somewhere to get out
   get near() { return this.look().offers[0] !== 0; } get mends() { return this.look().offers[1] !== 0; } get spot() { return this.look().offers[2] !== 0; }
