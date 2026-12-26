@@ -69,7 +69,7 @@ export function bikeStand(design, root, built) {
   const wheels = [];
   design.parts.forEach((p, i) => {
     const d = PARTS[p.id]; if (!d?.gear || d.gear.float) return;
-    const W = new THREE.Matrix4(); built.craft.at(built.tops[i], W); W.premultiply(root.matrixWorld);
+    const W = new THREE.Matrix4(); built.at(built.tops[i], W); W.premultiply(root.matrixWorld);
     const s = Math.cbrt(Math.abs(W.determinant())), top = V().setFromMatrixPosition(W), across = measuresOf(p.id).axleHalf;
     const hub = top.clone().add(V(0, -d.gear.len * s, 0)), half = across ? across * s : built.shop.box(built.V, i).getSize(V()).x / 2;
     wheels.push({ hub, r: d.gear.r * s, half, i });

@@ -1,5 +1,5 @@
-// A flight's frame, the page's side of kern/round.h: fly() moves your vehicle and all else that moves; see() its crew, the camera and all that goes by it.
-// Each is one call. What flies is told once (what it is made of: `parts`), what only the page knows goes in with each, and what happened comes back.
+// A flight's frame, the page's side of kern/round.h: frame(), one call: your vehicle and all else that moves, then its crew, the camera and all that goes by it.
+// (fly() and see(): its two halves, for when something of the page's moves the vehicle in between: main.js F.steer.) What flies is told once (what it is made of: `parts`), what only the page knows goes in with each, and what happened comes back.
 import { clockOf } from './trafficK.js';
 import { WorldK, noWorld } from './worldK.js';
 import { NAV_U } from './navLights.js';
@@ -8,7 +8,7 @@ import { seatsIn } from './peopleK.js';
 import { happenings, handsOf, lent, whole } from './flightK.js';
 
 const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14, LIVE = 15, AFOOT = 16, RACE = 17, APPROACH = 18; // (round.h Round)
-const FLY = 15, IN = 29, OUT = 13; // (how many numbers fly() needs of In; all of In; Out)
+const FLY = 15, IN = 29, OUT = 14; // (how many numbers fly() needs of In; all of In; Out)
 export class RoundK {
   // f: the flight (main.js F); rig: its cameras; gvis: what the g does to the eyes
   constructor(f, rig, gvis) { this.f = f; this.rig = rig; this.gvis = gvis; this.E = WorldK.of(f.world).E; this.p = this.E.rdNew() >>> 0; this.told = []; this.crew = f.ac.built?.aboard || null; if (this.crew) this.crew.flown = true; this.shown = Displays.of(f.ac, f.world); const N = noWorld().E; this.foot = N.rdAfoot() >>> 0; this.seats = seatsIn(N, f.ac, N.halloc) >>> 0; this.with(AFOOT, this.foot); /* (there: it outlives a World's module) */ this.at = [this.E.rdAt(this.p, 0) >>> 0, this.E.rdAt(this.p, 1) >>> 0]; }
@@ -17,24 +17,36 @@ export class RoundK {
   // whoever is on foot (kern/afoot.h): what they're told, before the frame; and after it, where they are. c: the stick on foot; jump: one was asked for
   walk(c, foot) {
     const f = this.f, { ac, world, walker: w } = f, C = world.crowd?.on ? world.crowd : null, k = C?.K(), now = [w?.p || 0, C?.down.p || 0, k?.p || 0], was = this.goes ||= []; if (now.some((p, i) => p !== was[i])) { this.goes = now; this.E.rdGoes(this.foot, ...now, this.seats); }
-    this.look().walks.set([c.walkX || 0, c.walkY || 0, this.rig.walkYawNow(), +!!c.run, +!!f.jump, +!!ac.dented, C ? C.t : 0]); f.jump = false; if (foot && w) { w.put(); this.f.traffic.vehicles.K.meet = { walker: w, env: f.env }; }
+    this.look().walks.set([c.walkX || 0, c.walkY || 0, this.rig.walkYawNow(), +!!c.run, +!!f.jump, 0, C ? C.t : 0]); f.jump = false; if (foot && w) { w.put(); this.f.traffic.vehicles.K.meet = { walker: w, env: f.env }; }
   }
   // dt on: c, o: the controls and the rest, as PlayK.hands takes them; cam: the camera's place, as the last frame left it; deck: the launch pad's height, if it started there -> what happened: [your vehicle's, then from meeting the traffic]
   fly(dt, c, o, cam, deck = NaN) {
+    const { ac, env, play } = this.f; this.flies(dt, c, o, cam, deck); const n = play.call(() => whole(ac, env, (E, d, n, id) => E.rdFly(this.p, d, n, id))); handsOf(ac); const L = happenings(this, n), met = this.look().out[0]; this.flown(o); return [L.slice(0, met), L.slice(met)];
+  }
+  flies(dt, c, o, cam, deck) {
     const f = this.f, { ac, world, effects: fx, traffic: tr, play, sonic, env } = f, W = world.W; play.hands(dt, c, env, o); tr.ready(); const nav = (n) => n && n.nav.S.in(world).p;
     this.with(PLAY, play.p); this.with(FX, fx.p); this.with(SONIC, sonic.live ? sonic.p : 0); this.with(STREET, tr.vehicles.K.S); this.with(MOVERS, tr.movers.p); this.with(NAV_HELI, nav(tr.heli)); this.with(NAV_PLANE, nav(tr.pattern)); this.with(WRECK, world.destruct?.p); this.with(PAD, world.pad?.S?.in(world).p); this.with(WEATHER, world.wx.p); this.walk(c, o.foot);
     const I = this.look().in; I.set([performance.now(), +!!env.surfRay, tr.vehicles.K.surf(), +!!(world.night || W.dark > 0.5), +ac.root.visible, (W.rain || 0) * 0.3 + (W.cover || 0) * 0.15, NAV_U.night.value, NAV_U.fogK.value, deck, +!!f.boatFx, clockOf(world), +!!(world.squares && !world.squares.ready()), cam.x, cam.y, cam.z]);
-    const n = play.call(() => whole(ac, env, (E, d, n, id) => E.rdFly(this.p, d, n, id))); handsOf(ac); const L = happenings(this, n), O = this.look().out, met = O[0];
-    tr.moved(O); tr.vehicles.K.meet = null; if (o.foot) f.walker?.look(); world.crowd?.down?.look(); sonic.shown(); world.pad?.swung(); return [L.slice(0, met), L.slice(met)];
   }
+  flown(o) { const { world, traffic: tr, sonic, walker } = this.f; tr.moved(this.look().out); tr.vehicles.K.meet = null; if (o.foot) walker?.look(); world.crowd?.down?.look(); sonic.shown(); world.pad?.swung(); }
   // the rest of the frame. moved: the game's time it took; dt: its real time; focus: what the camera looks at instead of the vehicle; foot: you are out of it; over: the flight's over already; shows: { rate, metric, players }, as Displays.before takes them -> what happened
-  see(dt, moved, { focus = null, foot = false, over = false, rush = false, shows = {} } = {}) {
+  see(dt, moved, o = {}) {
+    const f = this.f, wx = this.sees(dt, moved, o), n = f.play.call(() => lent(f.ac, wx, (d, c, id) => this.E.rdSee(this.p, d, c, id))), L = happenings(this, n); this.saw(dt, o); return L;
+  }
+  // both in one: c, o, cam, deck: as fly takes them; s: as see does (but focus: the frame finds that itself) -> what happened: [your vehicle's, from meeting the traffic, the rest]
+  frame(dt, c, o, cam, deck, s) {
+    const f = this.f, { ac, env, play } = f, rig = this.rig, { mode } = rig; this.flies(dt, c, o, cam, deck); this.sees(dt, dt, s); const n = play.call(() => whole(ac, env, (E, d, n, id) => E.rdFrame(this.p, d, n, id))); handsOf(ac);
+    const L = happenings(this, n), O = this.look().out, met = O[0], looked = O[13]; this.flown(o); if (mode === 'cockpit' && (ac.dead || ac.wrecked)) rig.mode = 'orbit'; /* (there's nobody left to see out of it) */ this.saw(dt, s); return [L.slice(0, met), L.slice(met, looked), L.slice(looked)];
+  }
+  sees(dt, moved, { focus = null, foot = false, over = false, rush = false, shows = {} } = {}) {
     const f = this.f, { ac, world, play, callouts, nav } = f, rig = this.rig, st = ac.dead || foot ? null : rig.curStation(ac), inside = rig.mode === 'cockpit' && !focus && !foot, B = this.crew, sits = inside && !!st && !!B, mode = rig.before(dt, ac, world, foot ? null : focus, moved, sits, foot), S = this.gvis.sight(world), u = st?.up; if (sits) B.from(st);
     this.with(EYE, rig.p); this.with(CREW, B?.p); this.with(SIGHT, S.p); this.with(NAV, nav?.ac ? nav.S.in(world).p : 0); this.with(CALLER, callouts?.S?.in(world).p); const M = f.mission, m = M?.S.in(world).p; this.with(RACE, M?.race ? m : 0); this.with(APPROACH, M && !M.race ? m : 0); const wx = world.wxBefore();
     const D = rig.mode === 'cockpit' && !ac.dead && !foot ? this.shown : null; this.with(LIVE, D?.p); D?.before(ac.x.x, ac.x.z, { ...shows, warns: f.stallWarn });
-    const I = this.look().in; I[0] = performance.now(); I.set([mode, moved, dt, world.t + dt, +sits, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY);
-    const n = play.call(() => lent(ac, wx, (d, c, id) => this.E.rdSee(this.p, d, c, id))), L = happenings(this, n); rig.after(dt, ac, focus, foot);
-    this.gvis.shown = inside && !!st && !ac.dead; const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); D?.after(); world.told = O[12]; return L;
+    const I = this.look().in; I[0] = performance.now(); I.set([mode, moved, dt, world.t + dt, +sits, u ? u.x : 0, u ? u.y : 1, u ? u.z : 0, +!!(st && (st.kind === 'jet' || st.kind === 'space')), +(inside && !!st), +!!rush, +!!over, +(rig.mode === 'cockpit' && !ac.dead && !foot), callouts?.can ?? 0], FLY); return wx;
+  }
+  saw(dt, { focus = null, foot = false } = {}) {
+    const f = this.f, { ac, world, play, callouts, nav } = f, rig = this.rig; rig.after(dt, ac, focus, foot); const inside = rig.mode === 'cockpit' && !focus && !foot && !ac.dead, D = rig.mode === 'cockpit' && !ac.dead && !foot ? this.shown : null;
+    this.gvis.shown = inside && !!rig.curStation(ac); const O = this.look().out; nav?.told(O[11]); play.heard(); callouts?.said(); D?.after(); world.told = O[12];
   }
   // what can be done from here, as see() left it: near the vehicle; it can be mended; somewhere to get out
   get near() { return this.look().offers[0] !== 0; } get mends() { return this.look().offers[1] !== 0; } get spot() { return this.look().offers[2] !== 0; }

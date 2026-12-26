@@ -8,8 +8,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { Built } from '../../src/built.js';
+import { again, dent, laid, mend, scorch, tableOf } from './knocks.js';
 import { ODD } from './oddbuilds.js';
-export const nodeSuite = { files: ['kern/build/*', 'kern/craft.h', 'kern/works.cpp', 'vendor/kern/works.js', 'vendor/kern/game.js', 'src/shop.js', 'src/built.js', 'src/craftV.js', 'src/aircraft.js', 'src/paints.js', 'src/design.js', 'assets/models/*', 'tools/test/oddbuilds.js', 'tools/test/vehicles.json', 'tools/test/wholek.js'] };
+export const nodeSuite = { files: ['kern/build/*', 'kern/craft.h', 'kern/works.cpp', 'vendor/kern/works.js', 'vendor/kern/game.js', 'src/shop.js', 'src/built.js', 'src/vesselK.js', 'kern/vessel.h', 'src/aircraft.js', 'src/paints.js', 'src/design.js', 'assets/models/*', 'tools/test/oddbuilds.js', 'tools/test/vehicles.json', 'tools/test/wholek.js'] };
 export const vehicles = (presets) => [...presets, ...ODD];
 export const cases = ({ presets }) => vehicles(presets).map((p, k) => ({ id: p.name, k, cost: 2 }));
 export const TOLD = new URL('./vehicles.json', import.meta.url);
@@ -47,7 +48,7 @@ const flown = (d, see) => { const ac = inFlight(d), rnd = Math.random; Math.rand
 // what's to be told of one -> { said: vehicles.json's of it, names: a lot's name in full }
 export function tell(d) {
   return flown(d, (ac) => {
-    const B = ac.built, C = B.craft, at = (r) => { const T = C.table(), o = (Math.floor(r / C.across) * C.across + (r % C.across)) * 16; return T[o + 15] ? [...T.subarray(o, o + 16)] : null; }, names = {}, said = { aboard: B.crew.map((c) => `${c.kind} ${c.ctl} ${c.role || ''} ${c.grips.length}`.trim()), loose: B.solos.map((q) => q.what).sort().join('') };
+    const B = ac.built, C = B.vessel, at = (r) => { const T = tableOf(B), o = (Math.floor(r / C.across) * C.across + (r % C.across)) * 16; return T[o + 15] ? [...T.subarray(o, o + 16)] : null; }, names = {}, said = { aboard: B.crew.map((c) => `${c.kind} ${c.ctl} ${c.role || ''} ${c.grips.length}`.trim()), loose: B.solos.map((q) => q.what).sort().join('') };
     for (let f = 0; f < 100; f++) { const dt = f % 17 === 16 ? 0.2 : 1 / 30; pose(ac, f, 1 / 30); ac.gearT += Math.max(-dt / 3, Math.min(dt / 3, (ac.gearDown ? 1 : 0) - ac.gearT)); /* (the legs' travel: kern/flight.h age) */ ac.seen(dt); if (f !== 0 && f !== 45 && f !== 99) continue; const L = said[f] = {}; for (const [k, S] of lotsIn(B.shop, B.V, at)) if (S.n) { names[short(k)] = k; L[short(k)] = few(S); } } return { said, names };
   });
 }
@@ -60,14 +61,14 @@ function asTold(c, d) {
 const tris = (L) => L.reduce((s, b) => s + b.ranges().reduce((q, r) => q + r.ic, 0), 0) / 3;
 function hurt(c, d) {
   return flown(d, (ac) => {
-    const b = ac.built, S = b.shop, bad = [], soup = () => S.soup(b.V).p.slice(), alike = (p, q) => p.length === q.length && p.every((v, i) => v === q[i]), T0 = b.craft.table().slice(), P0 = soup(), n = b.rows.length; let hit = 0;
-    const shown = (r) => { const a = b.craft.across; return b.craft.table()[(Math.floor(r / a) * a + (r % a)) * 16 + 15] === 1; };
-    for (const p of ac.parts) { if (!b.dent(p.i, p.center.clone().add(new THREE.Vector3(0, 0.3, 0)), new THREE.Vector3(0, -1, 0), 0.3)) continue; if (p.i % 2) b.scorch(p.i); b.again(9); b.step(0); hit++; const L = b.hurtLots(p.i), was = b.batch.batches.reduce((s, x) => s + x.ranges().filter((r) => b.rows[r.id] === p.i).reduce((q, r) => q + r.ic, 0), 0) / 3;
+    const b = ac.built, S = b.shop, bad = [], soup = () => S.soup(b.V).p.slice(), alike = (p, q) => p.length === q.length && p.every((v, i) => v === q[i]), T0 = tableOf(b), P0 = soup(), n = b.rows.length; let hit = 0;
+    const shown = (r) => { const a = b.vessel.across; return tableOf(b)[(Math.floor(r / a) * a + (r % a)) * 16 + 15] === 1; };
+    for (const p of ac.parts) { if (!dent(b, p.i, p.center.clone().add(new THREE.Vector3(0, 0.3, 0)), new THREE.Vector3(0, -1, 0), 0.3)) continue; if (p.i % 2) scorch(b, p.i); again(b, 9); b.step(0); hit++; const L = b.hurtLots(p.i), was = b.batch.batches.reduce((s, x) => s + x.ranges().filter((r) => b.rows[r.id] === p.i).reduce((q, r) => q + r.ic, 0), 0) / 3;
       if (tris(L) < was * 0.999) bad.push(`${p.p.id}: ${tris(L)} triangles of ${was}`); for (const x of L) for (const r of x.ranges()) { if (b.rows[r.id - n] !== p.i) bad.push(`${p.p.id}: another part's row`); else if (shown(r.id - n)) bad.push(`${p.p.id}: drawn twice`); } }
     if (alike(P0, soup())) bad.push('nothing dented');
-    const k0 = b.tops.findIndex((t) => t >= 0), g = new THREE.Group(), m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4(); b.root.position.set(100, 50, 20); b.root.updateMatrixWorld(true); b.craft.at(b.tops[k0], m0); m0.premultiply(b.root.matrixWorld); g.position.set(5, 3, 2); g.updateMatrixWorld(true);
-    b.apart([k0], g); b.root.position.x += 30; b.lie(); if (!b.craft.at(b.tops[k0], m1)) bad.push('what broke off is out of sight'); m1.premultiply(b.root.matrixWorld); if (!m1.elements.every((v, i) => Math.abs(v - m0.elements[i]) < 1e-6)) bad.push('what broke off went along');
-    for (const p of ac.parts) b.mend(p.i); b.step(0); if (!alike(P0, soup())) bad.push('not mended as it was'); const T = b.craft.table(); let w = 0; for (let i = 0; i < T0.length; i++) w = Math.max(w, Math.abs(T0[i] - T[i])); if (!(w < 1e-3)) bad.push(`mended, its places are ${w.toFixed(3)} off`);
+    const k0 = b.tops.findIndex((t) => t >= 0), g = new THREE.Group(), m0 = new THREE.Matrix4(), m1 = new THREE.Matrix4(); b.root.position.set(100, 50, 20); b.root.updateMatrixWorld(true); b.vessel.root(b.root.matrixWorld); b.at(b.tops[k0], m0); m0.premultiply(b.root.matrixWorld); g.position.set(5, 3, 2); g.updateMatrixWorld(true);
+    laid(b, k0, 9, g.position, g.quaternion); b.root.position.x += 30; b.root.updateMatrixWorld(true); b.vessel.root(b.root.matrixWorld); b.vessel.E.vsLie(b.vessel.p); if (!b.at(b.tops[k0], m1)) bad.push('what broke off is out of sight'); m1.premultiply(b.root.matrixWorld); if (!m1.elements.every((v, i) => Math.abs(v - m0.elements[i]) < 1e-6)) bad.push('what broke off went along');
+    for (const p of ac.parts) mend(b, p.i); b.step(0); if (!alike(P0, soup())) bad.push('not mended as it was'); const T = tableOf(b); let w = 0; for (let i = 0; i < T0.length; i++) w = Math.max(w, Math.abs(T0[i] - T[i])); if (!(w < 1e-3)) bad.push(`mended, its places are ${w.toFixed(3)} off`);
     return { name: `${c.id}: hurt, and mended`, ok: hit > 0 && !bad.length, why: bad.slice(0, 5).join('; ') || `${hit} of ${ac.parts.length} parts dented` };
   });
 }

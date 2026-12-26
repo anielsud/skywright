@@ -135,7 +135,7 @@ export class Hangar {
     this.designGroup.updateMatrixWorld(true); const K = this.K;
     const did = K.built(B.box, B.bounds(), this.stand && new THREE.Box3().expandByObject(this.stand), up?.y, this.designGroup.rotation.x !== 0); this.designGroup.position.y = K.one('y'); this.designGroup.updateMatrixWorld(true);
     if (did & FOOT) this.env.setPlaneFootprint(K.one('stands') ? [...K.all('foot')] : null);
-    this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.craft.at(k, m); return m; }); // (moveParts: what each part was built at)
+    this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.at(k, m); return m; }); // (moveParts: what each part was built at)
     this.needsRender = true; const end = performance.now(); this.onRebuilt(ms(), kind, J && { slice_max: Math.max(J.max, last()), frames: J.frames, steps: J.steps, wall: end - J.t0 }); // (main.js hangar_perf: the whole rebuild's work; spread over frames: its longest piece, the swap included)
   }
   bounds() { const b = this.built.bounds(); if (this.stand) b.expandByObject(this.stand); return b; }
@@ -145,8 +145,8 @@ export class Hangar {
   // legs, interiors cut) stays as it was built. at: the session's list (kern/bench.h benchMoved): how many, then each: which part, how it has moved since it was built (three rows of four)
   moveParts(at) {
     const B = this.built, t0 = performance.now(), D = new Float64Array(this.K.mem.buffer, at), L = Array.from({ length: D[0] }, (_, i) => [D[1 + i * 13], new THREE.Matrix4().set(...D.subarray(i * 13 + 2, i * 13 + 14), 0, 0, 0, 1)]);
-    const M = L.filter(([i]) => B.tops[i] >= 0); for (const [i, m] of M) B.craft.put(B.tops[i], m.multiply(this.tops[i]));
-    this.cancelSliced(); if (M.length) { B.craft.again(); B.place(); B.root.updateMatrixWorld(true); }
+    const M = L.filter(([i]) => B.tops[i] >= 0); for (const [i, m] of M) B.put(i, m.multiply(this.tops[i]));
+    this.cancelSliced(); if (M.length) B.place();
     this.onRebuilt(performance.now() - t0, 'move');
   }
 

@@ -1,5 +1,5 @@
 // A vehicle on the screen: the page's side of kern/build/show.h, which makes, changes and drops all that a vehicle is drawn with, in the works, from the works'
-// own lists of it. What is left here: its pictures given to the renderer by number, and once a frame where it is, the light on it, and how its loose pieces stand.
+// own lists of it; where it is, how its loose pieces stand and what has become of it, it reads where the game's module has them (kern/vessel.h). What is left here: its pictures given to the renderer by number, and once a frame the view and the light on it.
 //   Show              one vehicle (built.js Built), or a few of the page's own meshes without one (a stand), in one layer; made for it, dropped with it
 //   Shown             the one a layer has now: made when there's another vehicle, its pictures handed on to the next that wears them
 //   F.ac.root         the player's vehicle in flight (the layer; the hangar's, the tunnel's, the peers' and the pictures' are theirs)
@@ -12,6 +12,7 @@ import { MATS } from '../matNames.js';
 import { rendererStub } from '../canvasSize.js';
 import { put, attr, dropWorks, holdWorks } from '../../worksK.js';
 import { shop } from '../../built.js';
+import { Vessel } from '../../vesselK.js';
 import { CABIN } from '../../cabinLight.js';
 import { LIVERIES, compile } from '../../liveries.js';
 import { SOLO } from '../../solo.js';
@@ -34,7 +35,7 @@ export const OUTPUTS = {
 
 export const FLIGHT = 0, BUILDER = 1, PICTURE = 2; // (whose it is: the builder's has its paints baked a few lots a frame, so an edit shows at once; a picture's all at once)
 const NEAREST = SAMPLER.make({ min: 'nearest', mag: 'nearest' }), FLIPV = new THREE.Matrix3().fromArray([1, 0, 0, 0, -1, 0, 0, 1, 1]), MORE = 1, ASKS = 2; // (FLIPV: u, 1 - v)
-const _m = new THREE.Matrix4(), _w = new THREE.Vector3();
+const _m = new THREE.Matrix4();
 
 // ---------------- its pictures ----------------
 const wrap = (w) => (w === THREE.RepeatWrapping ? 'repeat' : w === THREE.MirroredRepeatWrapping ? 'mirror' : 'clamp');
@@ -70,44 +71,39 @@ const wide = (a, w, T = Float32Array) => { if (!a) return null; if (a.array inst
 export class Show {
   // M: the layer's materials ({ name: id }, loaded); pics: its Pictures; built: a vehicle, or null: only `loose`, the page's own meshes; room: FLIGHT...; key: a spot light laid into its paint (12 numbers, layers/hangar.js); lamps: navLights.js's points; fine: its cabins have their finish
   constructor(ctx, M, pics, { built = null, loose = [], room = FLIGHT, key = null, lamps = null, fine = false, root = null }) {
-    this.ctx = ctx; this.pics = pics; this.built = built; const S = (this.shop = built ? built.shop : shop()), E = (this.E = S.E); this.V = built ? built.V : (this.bare = S.vehicle()); holdWorks(E); this.heat = built?.heat || null; this.wears = new Map(); this.late = new Map(); this.ms = 0; this.uploads = 0; this.rows = []; this.root = root; this.hung = new Set(); this.scheme = null;
-    this.p = E.showNew(this.V, room, this.heat && room === FLIGHT ? 1 : 0, fine ? 1 : 0) >>> 0; this.z = [E.showSize(0), E.showSize(1)]; this.pen = new Pen(ctx, E, this.p, ctx.caster); this.pen.mats(M); if (key) { E.areset(); E.showKey(this.p, put(E, Float64Array.from(key))); }
-    this.rows = (built?.solos || []).map((q) => (q.what === SOLO.HUD ? null : q)); for (const o of loose) this.hang(o); this.lamps = null; if (lamps?.geometry.attributes.position.count) this.lit(lamps);
+    this.ctx = ctx; this.pics = pics; this.built = built; const S = (this.shop = built ? built.shop : shop()), E = (this.E = S.E); this.V = built ? built.V : (this.bare = S.vehicle()); holdWorks(E); this.wears = new Map(); this.late = new Map(); this.ms = 0; this.root = root; this.hangs = built?.hangs; this.scheme = null; this.own = built ? null : new Vessel(null, null); /* (the page's own meshes: a vehicle of nothing else) */ this.loose = [];
+    this.p = E.showNew(this.V, room, built?.heat && room === FLIGHT ? 1 : 0, fine ? 1 : 0) >>> 0; this.pen = new Pen(ctx, E, this.p, ctx.caster); this.pen.mats(M); if (key) { E.areset(); E.showKey(this.p, put(E, Float64Array.from(key))); }
+    for (const o of loose) this.hang(o); this.lamps = null; if (lamps?.geometry.attributes.position.count) this.lit(lamps);
     const id = built?.design.livery; if (id && LIVERIES[id]) { const L = (this.scheme = compile(id)), art = there(L.art); E.areset(); E.showScheme(this.p, this.wear(L.data), art ? this.wear(L.art) : 0, art ? samplerOf(L.art) : 0, art && flipped(L.art) ? 1 : 0, L.n, put(E, L.data.image.data)); this.bareArt = !art; }
   }
   wear(t, k = -1) { this.wears.set(t, k); return this.pics.take(t); }
   // a mesh of the page's own, drawn with it
   hang(o) {
     const E = this.E, g = o.geometry, A = g.attributes, [d, w] = this.shop.paints.record(o.material); o.updateWorldMatrix(true, false); const M = (this.root ? _m.copy(this.root.matrixWorld).invert() : _m.identity()).multiply(o.matrixWorld).elements; E.areset();
-    const L = [wide(A.position, 3), wide(A.normal, 3), wide(A.uv, 2), wide(A.uv1, 2), wide(A.color, 3), null, null, null].map((a) => put(E, a)), ix = g.index; const k = E.showLoose(this.p, put(E, d), put(E, w), A.position.count, ix ? ix.count : 0, ix ? ix.array.BYTES_PER_ELEMENT : 0, put(E, Uint32Array.from(L)), put(E, ix), put(E, Float64Array.from(M))); this.rows[k] = { mesh: o }; this.hung.add(o);
+    const L = [wide(A.position, 3), wide(A.normal, 3), wide(A.uv, 2), wide(A.uv1, 2), wide(A.color, 3), null, null, null].map((a) => put(E, a)), ix = g.index; E.showLoose(this.p, put(E, d), put(E, w), A.position.count, ix ? ix.count : 0, ix ? ix.array.BYTES_PER_ELEMENT : 0, put(E, Uint32Array.from(L)), put(E, ix), put(E, Float64Array.from(M))); if (this.own) { this.own.hang(-1, null, [1, 1, 1, 1]); this.loose.push(o); }
   }
   lit(pts) {
     const E = this.E, A = pts.geometry.attributes, n = A.position.count, lam = new Float32Array(n * 8), col = new Float32Array(n * 4); for (let i = 0; i < n; i++) { for (let k = 0; k < 4; k++) lam[i * 8 + k] = A.lamp.getComponent(i, k); for (let k = 0; k < 3; k++) { lam[i * 8 + 4 + k] = A.dir.getComponent(i, k); col[i * 4 + k] = A.color.getComponent(i, k); } col[i * 4 + 3] = A.on.getX(i); }
-    E.areset(); E.showLamps(this.p, n, put(E, A.position), put(E, col), put(E, lam)); this.lamps = pts; this.lampVer = A.on.version;
+    E.areset(); E.showLamps(this.p, n, put(E, A.position), put(E, col), put(E, lam)); this.lamps = pts;
   }
   // picture k (paints.js): given, or a dark one till it has come
   give(k) { const E = this.E, t = this.shop.paints.pics[k], in_ = there(t), id = in_ ? this.wear(t, k) : this.pics.dark; if (in_) this.late.delete(k); else if (t) this.late.set(k, t); E.showPicture(this.p, k, id, in_ ? samplerOf(t) : NEAREST, in_ && flipped(t) ? 1 : 0, t?.userData.neutral ? 1 : 0, put(E, Float64Array.from(in_ ? layOf(t) : [1, 0, 0, 0, 1, 0, 0, 0, 1]))); }
-  // the frame's numbers (show.h Seen), in the works' room
-  seen(on, camera, W, send) {
-    const E = this.E, B = this.built, H = this.heat, C = B?.craft, folds = B ? B.folds() : [], at = E.aalloc(this.z[0] + 16) >>> 0, D = new Float64Array(56), F = folds.flat(), n = this.rows.length, z = this.z[1], Q = new Float64Array(n * z), L = this.lamps;
-    this.rows.forEach((q, k) => { if (!q) return; const o = k * z; if (q.mesh) { const m = q.mesh, c = m.material.color; Q.set(m.matrixWorld.elements, o); Q[o + 16] = shown(m) ? 2 : 0; Q[o + 17] = c.r; Q[o + 18] = c.g; Q[o + 19] = c.b; Q[o + 20] = m.material.opacity; } else { Q.set(q.matrix.elements, o); Q[o + 16] = q.visible ? 1 : 0; Q.set(q.colour, o + 17); Q[o + 20] = q.clear; } });
-    D.set(W); if (camera) { D.set(_w.setFromMatrixPosition(camera.matrixWorld).toArray(), 16); const h = globalThis.document?.getElementById('c')?.height || 0; D[19] = camera.isPerspectiveCamera && h ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom || 1) / h : 0; } /* (a pixel's size a metre off) */
-    D.set([...CABIN.uCabinSunDir.value.toArray(), CABIN.uCabinSunBake.value, CABIN.uCabinNight.value], 20); if (H) D.set([...H.fwd.value.toArray(), H.len.value, ...H.axis.value.toArray(), H.c.value, ...H.nose.value.toArray(), H.amb.value], 25);
-    const T = C && send ? put(E, C.table()) : 0, lampOn = L && L.geometry.attributes.on.version !== this.lampVer ? put(E, L.geometry.attributes.on) : 0, f = put(E, Float64Array.from(F)), s = put(E, Q), LU = new Float64Array(23); tickFx(null, this.ctx.scene); LU.set([PLANE_FX.navTime.value, PLANE_FX.navNight.value], 21); if (L) { const U = L.material.uniforms; LU.set([U.time.value, U.night.value, U.vpH.value, U.pr.value, U.fogK.value]); LU.set(L.matrixWorld.elements, 5); this.lampVer = L.geometry.attributes.on.version; }
-    const b = E.memory.buffer, lampShown = !!L && shown(L); new Float64Array(b, at, 37).set(D.subarray(0, 37)); new Int32Array(b, at + 296, 6).set([on ? 1 : 0, H ? 1 : 0, T ? 1 : 0, folds.length, n, lampShown ? 1 : 0]); new Uint32Array(b, at + 320, 4).set([T, f, s, lampOn]); new Float64Array(b, at + 336, 23).set(LU); return at;
-  }
-  // a frame of it: on: to be drawn at all; root: where it is (a vehicle's own root unless said)
+  // a frame of it: on: to be drawn at all. S: the vehicle, all but the view of it said already where the show reads it (kern/build/seen.h Seen)
   frame(on, camera) {
-    const B = this.built; if (B && !B.V) return; if (B?.hung && hungOn(B).some((o) => !this.hung.has(o))) this.stale = true; const t0 = performance.now(), E = this.E, p = this.p, root = B ? B.root : this.root, C = B?.craft; root.updateWorldMatrix(true, false); root.updateMatrixWorld(true); if (this.lamps) this.lamps.onBeforeRender(rendererStub(), this.ctx.scene, camera, this.lamps.geometry, this.lamps.material, null);
+    const B = this.built; if (B && !B.V) return; if (B && B.hangs !== this.hangs) this.stale = true; const t0 = performance.now(), E = this.E, p = this.p, S = B ? B.vessel : this.own, root = B ? B.root : this.root, L = this.lamps; root.updateWorldMatrix(true, false);
     for (const [t] of this.wears) if (t.version !== this.pics.of.get(t)?.ver) this.pics.again(t); if (this.bareArt && there(this.scheme.art) && this.scheme.art.image) this.stale = true; /* (its scheme's pictures are in: made again with them) */
-    let send = !!C && (C !== this.craft || C.changed); this.craft = C; if (send) this.uploads++; on = on && shown(root);
-    for (let k = 0; k < 4096; k++) { E.penBegin(p); for (const [i, t] of this.late) if (there(t)) this.give(i); const r = E.showFrame(p, this.seen(on, camera, root.matrixWorld.elements, send)); let L = null; if (r === ASKS) { const a = E.showAsks(p) >>> 0, [n] = new Int32Array(E.memory.buffer, a, 1); L = new Int32Array(E.memory.buffer, a + 4, n).slice(); }
-      this.pen.send(); if (L) { E.areset(); for (const i of L) this.give(i); continue; } send = false; if (r !== MORE) break; }
+    if (S.led) S.root(root.matrixWorld); if (B) B.hungSeen(); if (L) { L.onBeforeRender(rendererStub(), this.ctx.scene, camera, L.geometry, L.material, null); const N = L.userData.nav, n = shown(L) ? N.lights.length : 0; if (S.lit !== N.litAt || S.lamps !== n) S.told(N.litAt, n); }
+    if (this.own) { root.updateMatrixWorld(true); const Q = S.say; this.loose.forEach((m, k) => { const o = k * 21, c = m.material.color; Q.set(m.matrixWorld.elements, o); Q[o + 16] = shown(m) ? 2 : 0; Q[o + 17] = c.r; Q[o + 18] = c.g; Q[o + 19] = c.b; Q[o + 20] = m.material.opacity; }); }
+    tickFx(null, this.ctx.scene); const D = S.see, U = L?.material.uniforms, e = camera?.matrixWorld.elements, h = globalThis.document?.getElementById('c')?.height || 0, sun = CABIN.uCabinSunDir.value;
+    D[0] = e ? e[12] : 0; D[1] = e ? e[13] : 0; D[2] = e ? e[14] : 0; D[3] = camera?.isPerspectiveCamera && h ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom || 1) / h : 0; /* (a pixel's size a metre off) */ D[4] = sun.x; D[5] = sun.y; D[6] = sun.z; D[7] = CABIN.uCabinSunBake.value; D[8] = CABIN.uCabinNight.value;
+    if (U) { D[9] = U.time.value; D[10] = U.night.value; D[11] = U.vpH.value; D[12] = U.pr.value; D[13] = U.fogK.value; } D[14] = PLANE_FX.navTime.value; D[15] = PLANE_FX.navNight.value; D[16] = on && shown(root) ? 1 : 0;
+    for (let k = 0; k < 4096; k++) { E.penBegin(p); for (const [i, t] of this.late) if (there(t)) this.give(i); const r = E.showFrame(p, S.at[0]); let A = null; if (r === ASKS) { const a = E.showAsks(p) >>> 0, [n] = new Int32Array(E.memory.buffer, a, 1); A = new Int32Array(E.memory.buffer, a + 4, n).slice(); }
+      this.pen.send(); if (A) { E.areset(); for (const i of A) this.give(i); continue; } if (r !== MORE) break; }
     this.ms += performance.now() - t0;
   }
-  get counts() { const E = this.E; E.areset(); const p = E.showCounts(this.p) >>> 0, [tris, lean, whole, verts, things, left, rows] = new Int32Array(E.memory.buffer, p, 7); return { tris, lean, whole, verts, things, left, rows }; }
+  get counts() { const E = this.E; E.areset(); const p = E.showCounts(this.p) >>> 0, [tris, lean, whole, verts, things, left, rows, sent] = new Int32Array(E.memory.buffer, p, 8); return { tris, lean, whole, verts, things, left, rows, uploads: sent }; }
   // done with: all of it out of the renderer (keep: the layer's being let go, its pen is dropped for it)
-  end(keep = false) { if (!this.p) return; if (!keep) { this.pen.drop(); if (this.ctx.pen === this.pen) this.ctx.pen = null; } for (const [t] of this.wears) this.pics.leave(t); this.wears.clear(); this.E.showFree(this.p); this.p = 0; if (this.bare) this.shop.end(this.bare); dropWorks(this.E); }
+  end(keep = false) { if (!this.p) return; if (!keep) { this.pen.drop(); if (this.ctx.pen === this.pen) this.ctx.pen = null; } for (const [t] of this.wears) this.pics.leave(t); this.wears.clear(); this.E.showFree(this.p); this.p = 0; this.own?.end(); if (this.bare) this.shop.end(this.bare); dropWorks(this.E); }
 }
 
 // ---------------- the one a layer has now ----------------
@@ -121,11 +117,11 @@ export class Shown {
   }
   frame(on, camera) { const n = this.now; if (n) { n.frame(on, camera); this.frames++; } if (!this.swept) { this.swept = true; this.pics.sweep(); } } // (the last one's pictures, those this one hasn't taken up)
   end() { this.now?.end(true); this.now = null; }
-  get stats() { const n = this.now; return { builds: this.builds, frames: this.frames, msPerFrame: n ? n.ms / Math.max(1, this.frames) : 0, uploads: n?.uploads || 0, drawables: n?.pen.drawables || 0, meshes: n?.pen.meshes || 0, pictures: this.pics.of.size, solo: n?.rows.filter(Boolean).length || 0, ...(n ? n.counts : {}) }; }
+  get stats() { const n = this.now; return { builds: this.builds, frames: this.frames, msPerFrame: n ? n.ms / Math.max(1, this.frames) : 0, uploads: 0, drawables: n?.pen.drawables || 0, meshes: n?.pen.meshes || 0, pictures: this.pics.of.size, solo: n ? n.loose.length + (n.built?.solos.filter((q) => q.what !== SOLO.HUD).length || 0) : 0, ...(n ? n.counts : {}) }; }
 }
 // the page's own meshes under a root, drawn by themselves (a stand, a part): not a vehicle's, nor its people, nor what another layer draws
 export const looseIn = (root, built = null) => { const out = []; const walk = (o) => { if (built && o === built.root) return; if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && (o.material.isMeshStandardMaterial || o.material.isMeshBasicMaterial) && o.geometry.attributes.position?.count && o.geometry.index?.count !== 0) out.push(o); o.children.forEach(walk); }; walk(root); return out; };
-export const hungOn = (built) => { const L = []; for (const { mesh } of built.hung || []) mesh.traverse((o) => { if (o.isMesh) L.push(o); }); return L; };
+export const hungOn = (built) => built.hung.flatMap((h) => h.all);
 
 // ---------------- the player's ----------------
 /* the warm-up (src/gfx/LAYERS.md "Warm-up"): veh:<output> for each this vehicle can be drawn with (show.h showMats). No vehicle yet: no facts, every one warmed.
@@ -134,7 +130,7 @@ registerFacts((G, add) => {
   const F = G.flight, ac = F?.ac; if (!ac?.root) return; const parts = ac.parts || [], eng = (k) => parts.some((p) => p.d?.engine?.type === k), B = ac.built;
   add('air', ac.isHeli || ac.isRocket || eng('jet') || eng('rocket') || parts.some((p) => p.d?.cat === 'wing') || !(ac.isCar || ac.isBoat || ac.isBike)); add('hud', B?.solos.some((q) => q.what === SOLO.HUD)); add('streaks', F.streaks); add('boatfx', F.boatFx); add('beams', F.nav?.beams?.length > 0); add('spot', F.nav?.spot);
   if (!B?.V) return; const E = B.shop.E, on = new Set(), fine = FINE_TIERS.includes(G.tier ?? F.world?.qName); for (const f of fine ? [0, 1] : [0]) { E.areset(); const p = E.showMats(B.V, B.heat ? 1 : 0, f, LIVERIES[B.design.livery] ? compile(B.design.livery).n : 0) >>> 0, n = new Int32Array(E.memory.buffer, p, 1)[0]; for (const k of new Int32Array(E.memory.buffer, p + 4, n)) on.add(MATS[k]); }
-  if (B.hung?.length) on.add('vehicle_low_add_l0'); if (ac.hasRetract) { on.add('vehicle_low_clip_l0'); on.add('vehicle_low_clip'); } for (const k of [...WHOLE, ...LEAN, FINE, HEAT]) add('veh:' + k, on.has(k));
+  if (B.hung.length) on.add('vehicle_low_add_l0'); if (ac.hasRetract) { on.add('vehicle_low_clip_l0'); on.add('vehicle_low_clip'); } for (const k of [...WHOLE, ...LEAN, FINE, HEAT]) add('veh:' + k, on.has(k));
 });
 export const ID = 'F.ac.root';
 registerLayer({

@@ -9,6 +9,7 @@ import { PlayK, soundOf } from '../../src/playK.js';
 import { VOICES } from '../../src/soundClips.js';
 import { ENG_SEQ } from './ref/sound/audio.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
+import { Aircraft as Was } from './ref/vessel/aircraft.js';
 import { Effects } from '../../src/effects.js';
 import { rng } from './bench.js';
 export const nodeSuite = { files: ['kern/play.h', 'kern/parks.h', 'kern/flight.h', 'kern/traffic.h', 'kern/fx.h', 'src/playK.js', 'kern/engines.h', 'src/parksK.js', 'src/flightK.js', 'src/aircraft.js', 'tools/test/ref/play.js', 'tools/test/playk.js'] };
@@ -50,7 +51,7 @@ export async function runCase(c, { presets }) {
     if (r.lift) ac.v.set(0, 1700, 0);
   };
   const woods = {}, fly = (now) => {
-    const ac = new Aircraft(structuredClone(design), REALISM[c.R]); place(ac); const q = page(), dents = [], dent = ac.deform; ac.deform = function (p, at, way, k) { if (k >= 0.01) dents.push(`${p.i} ${k.toFixed(5)}`); return dent.call(this, p, at, way, k); }; const effects = new Effects({ flash: false, world }), out = [], traffic = { vehicles: { K: { S: 0 }, contacts: () => ({ bump: 0, knocked: false }) }, birdStrikes: () => [] };
+    const ac = new (now ? Aircraft : Was)(structuredClone(design), REALISM[c.R]); place(ac); const q = page(), dents = [], told = ac.happened; ac.happened = function (L) { for (const { kind, part, a } of L) if (now && kind === 'deform' && a[6] >= 0.01) dents.push(`${ac.parts[part].i} ${a[6].toFixed(5)}`); return told.call(this, L); }; if (!now) { const dent = ac.deform; ac.deform = function (p, at, way, k) { if (k >= 0.01) dents.push(`${p.i} ${k.toFixed(5)}`); return dent.call(this, p, at, way, k); }; } const effects = new Effects({ flash: false, world }), out = [], traffic = { vehicles: { K: { S: 0 }, contacts: () => ({ bump: 0, knocked: false }) }, birdStrikes: () => [] };
     const f = { ac, world, effects, traffic, env, debris: [], scene: { add() {} }, timeScale: 1, slowmo: 0, lastSlowmo: -99, endT: null, stallWarn: !ac.isCar && !ac.isBoat && !ac.isHeli && !ac.isRocket, eng: { on: !!r.air, hold: 0, idleT: 0 }, onFoot: false }; ac.engineRunning = !!r.air;
     const K = now ? new PlayK({ world, ac, effects, traffic, running: !!r.air }) : oldPlay({ ...q, flightCam: cam }); if (r.clamp) world.pad.N[1] = 1; /* (its arm swung clear: armT) */ if (r.pad || r.clamp) { if (now) K.clamp(); else f.clamp = { x: ac.x.clone(), q: ac.q.clone() }; }
     const played = (L) => { const o = K.look().out; q.T.shake += o[6]; q.T.shock += o[7]; /* (as main.js played: after each of the frame's three calls) */ for (const { kind, a } of L) if (kind === 'sound') q.audio.play(soundOf(a)[0], a[1]); else if (kind === 'engineoff') q.audio.engineStop(); else if (kind === 'engineon') q.T.start++; else if (kind === 'struck') q.T.said.push(a[0] ? 'into a building' : 'into a tree'); else if (kind === 'height') { if (a[0] === 5) q.rig.shake(0.3); q.T.said.push(['stratosphere', '', '', '', '', 'SPACE!'][a[0]]); } };
@@ -58,8 +59,8 @@ export async function runCase(c, { presets }) {
       const dt = DT[(i * 7 + (i >> 3)) % 6], C = r.c(i); q.T.sounds.length = 0; q.T.said.length = 0; q.T.shake = q.T.shock = 0; let heard, h, parts, dts;
       if (now) {
         const L = K.fly(dt, C, env, { high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: f.stallWarn, sound: true }); const o = K.look().out; [dts, h, parts] = o; ac.happened(L); played(L);
-        for (const e of ac.events) { if (e.type === 'debris') { f.debris.push(e.debris); if (f.debris.length > 40) f.debris.shift(); } if (e.type === 'msg') q.hud.toast(e.text); if (e.type === 'gear') q.audio.play('gear'); if (e.type === 'rocket') q.audio.play('rocket'); if (e.type === 'wreck') q.hud.center('CRASH!'); if (e.type === 'landing') q.hud.toast('landed'); } ac.events.length = 0;
-        for (const m of (world.stunts || world.waterParks)?.K.said(L, ac) || []) { if (m.center) q.hud.center(m.center); if (m.toast) q.hud.toast(m.toast); } K.lay(f.debris);
+        for (const e of ac.events) { if (e.type === 'msg') q.hud.toast(e.text); if (e.type === 'gear') q.audio.play('gear'); if (e.type === 'rocket') q.audio.play('rocket'); if (e.type === 'wreck') q.hud.center('CRASH!'); if (e.type === 'landing') q.hud.toast('landed'); } ac.events.length = 0;
+        for (const m of (world.stunts || world.waterParks)?.K.said(L, ac) || []) { if (m.center) q.hud.center(m.center); if (m.toast) q.hud.toast(m.toast); } f.debris = K.pieces();
       } else { [dts, h, parts] = K.step(f, C, dt); }
       cam.position.copy(ac.x).add(new THREE.Vector3(12, 5, 30)); effects.update(dts, world.windBase); if (world.destruct.byId.length) for (let k = 0; k < parts; k++) world.destruct.update(h, effects, cam.position, null);
       if (now) { K.over(q.T.over !== null); played(K.listen(dt, cam.position, q.rig.vel, false)); if (K.ended) q.showEnd(ENDS[K.ended]); heard = { ...K.sounds, engines: engines(K, ac), high: K.high, agl: K.agl, water: K.water }; }

@@ -204,7 +204,7 @@ export class Hangar {
     this.designGroup.updateMatrixWorld(true);
     const vbox = this.bounds(); this.env.setPlaneFootprint(vbox); this.fitOrbit(vbox);
     this.placeMarkers();
-    this.bench.built(); this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.craft.at(k, m); return m; }); // (moveParts: what each part was built at)
+    this.bench.built(); this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.at(k, m); return m; }); // (moveParts: what each part was built at)
     this.updateSelection(); this.needsRender = true;
     this.onChange();
     this.lastRebuild = performance.now(); this.onRebuilt(ms(), kind, J && { slice_max: Math.max(J.max, last()), frames: J.frames, steps: J.steps, wall: this.lastRebuild - J.t0 }); // (main.js hangar_perf: the whole rebuild's work; spread over frames: its longest piece, the swap included)
@@ -217,9 +217,9 @@ export class Hangar {
   // (the edit changed something else).
   moveParts() {
     const B = this.built, t0 = performance.now(), L = B && this.bench.moved(); if (!L) return false;
-    const M = L.filter(([i]) => B.tops[i] >= 0); for (const [i, m] of M) B.craft.put(B.tops[i], m.multiply(this.tops[i]));
+    const M = L.filter(([i]) => B.tops[i] >= 0); for (const [i, m] of M) B.put(i, m.multiply(this.tops[i]));
     this.cancelSliced(); this.fullLater();
-    if (M.length) { B.craft.again(); B.place(); B.root.updateMatrixWorld(true); this.stats = this.bench.stats(); this.bench.aim(false); this.placeMarkers(); }
+    if (M.length) { B.place(); B.root.updateMatrixWorld(true); this.stats = this.bench.stats(); this.bench.aim(false); this.placeMarkers(); }
     this.updateSelection(); this.onChange();
     this.onRebuilt(performance.now() - t0, 'move');
     return true;
