@@ -13,7 +13,11 @@ def eye_of(p):
 
 
 def run(apk, g, poses, wanted):
-    adb, log, do, ok, state, shot = (g[k] for k in ('adb', 'log', 'do', 'ok', 'state', 'shot')); _, close = test_place.site_of(apk, g, wanted); arg = lambda *a: "'" + json.dumps(*a) + "'"
+    adb, log, do, ok, read, shot = (g[k] for k in ('adb', 'log', 'do', 'ok', 'state', 'shot'))
+    def state():
+        try: return read()
+        except json.JSONDecodeError as e: raise SystemExit(f'not JSON at {e.pos}: {e.doc}')
+    _, close = test_place.site_of(apk, g, wanted); arg = lambda *a: "'" + json.dumps(*a) + "'"
     say = lambda *a: do('say', '--es', 'a', arg(a)); look = lambda q: do('eye', '--es', 'a', arg(q))
     def memory():
         t = adb('shell', 'dumpsys', 'meminfo', ID); f = lambda k: next((int(m[1]) // 1024 for m in [re.search(rf'^\s*{k}:?\s+(\d+)', t, re.M)] if m), -1); return {'all': f('TOTAL PSS'), 'native': f('Native Heap'), 'graphics': f('Graphics')}
