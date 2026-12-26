@@ -115,3 +115,7 @@ globalThis.fetch = async (u, o) => {
   const path = s.startsWith('file:') ? fileURLToPath(s) : REPO + s.replace(/^\.?\//, '');
   try { return new Response(await readFile(path.split('?')[0].split('#')[0]), { status: 200 }); } catch { return new Response('', { status: 404, statusText: 'not found' }); }
 };
+
+// flat() doesn't unpack a typed array: a list of them made "flat" goes on as text, then as NaN, and C++ told how many boxes there are reads on past its end (the city's boxes to the layout's
+// needIn, 2026-12: a load that never ended, one time in many). Here it is an error at once
+{ const flat = Array.prototype.flat; Object.defineProperty(Array.prototype, 'flat', { configurable: true, writable: true, value(...a) { for (const x of this) if (ArrayBuffer.isView(x)) throw new Error('flat() of a list of typed arrays: it leaves them as they are'); return flat.apply(this, a); } }); }
