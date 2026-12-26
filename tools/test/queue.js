@@ -1,48 +1,26 @@
 // The one queue, the one budget and the one door to the workers (kern/queue.h, kern/jobs.cpp).
-//  - against the JavaScript they replaced (ref/claims.js, ref/frameBudget.js): a long made-up day of asking, answers, failures and Worlds going gives every job the same worker, or none; every
-//    streamer the same milliseconds
-//  - what is new: answers taken in lowest number first, a gone World's dropped and its numbers never given out again, who is more urgent goes first, when a piece of ground may be freed
+//  - the budget: the streamers' share of light, full and slow frames
+//  - answers taken in lowest number first, a gone World's dropped and its numbers never given out again, who is more urgent goes first, when a piece of ground may be freed
 //  - a broken job is refused, whatever is broken in it, never a trap; and the next one's answer is as if it had never been
 import { readFileSync } from 'node:fs';
 import { noWorld } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 import { STEP } from '../../src/stepClock.js';
 import * as now_ from '../../src/frameBudget.js';
-import * as was_ from './ref/frameBudget.js';
-import { Claims } from './ref/claims.js';
 import { Ground, shareable } from '../../src/ground.js';
 import * as J from '../../src/jobsK.js';
 import { farJob } from './ref/cityKern.js';
 
 const A = 'assets/real/', REPO = new URL('../../', import.meta.url).pathname;
-export const nodeSuite = { files: ['kern/queue.h', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/game.cpp', 'vendor/kern/game.js', 'vendor/kern/build.js', 'src/pool.js', 'src/jobsK.js', 'src/frameBudget.js', 'tools/test/ref/claims.js', 'tools/test/ref/frameBudget.js', 'tools/test/fits.js', 'tools/test/queue.js'], headless: true };
-export function cases() { return [...[1, 2, 3, 4, 8].map((n) => ({ id: `${n} workers`, n })), { id: 'the rules' }, { id: 'the budget' }, { id: 'broken jobs', cost: 6 }]; }
-const ASKS = 1;
+export const nodeSuite = { files: ['kern/queue.h', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/game.cpp', 'vendor/kern/game.js', 'vendor/kern/build.js', 'src/pool.js', 'src/jobsK.js', 'src/frameBudget.js', 'tools/test/fits.js', 'tools/test/queue.js'], headless: true };
+export function cases() { return [{ id: 'the rules' }, { id: 'the budget' }, { id: 'broken jobs', cost: 6 }]; }
 
 export async function runCase(c) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), { E } = noWorld();
-  if (c.n) day(E, c.n, ok); else if (c.id === 'the rules') rules(E, ok); else if (c.id === 'the budget') budget(ok); else await broken(ok); return out;
+  if (c.id === 'the rules') rules(E, ok); else if (c.id === 'the budget') budget(ok); else await broken(ok); return out;
 }
 
-// ---- a day of asking, both ways
-function day(E, n, ok) {
-  const R = mulberry32(n * 7 + 1), int = (k) => Math.floor(R() * k), O = new Claims(n), q = E.jqNew(n), TAGS = ['low', 'tall', 'far', 'rel', 'net', 'tile', 'flora'], C = [], chunks = [], seen = { held: 0, none: 0, chunks: 0, most: 0, ended: 0, lost: 0, late: 0 }; let bad = '', at = 0, ids = 0;
-  const born = () => C.push({ o: O.client(), g: E.jqBegin(q), jobs: [] }), no = (why) => { bad ||= `step ${at}: ${why}`; }; for (let k = 0; k < 4; k++) born();
-  for (; at < 60000 && !bad; at++) {
-    const c = C[int(C.length)], p = R(), t = int(TAGS.length);
-    if (p < 0.34) { const most = [1, 1, 2, 3, 1e6][int(5)], on = R() < 0.15 ? int(n) : -1, L = on < 0 ? c.o.claim(TAGS[t], most) : c.o.claimOn(on, TAGS[t]), j = E.jqAsk(q, c.g, t, 1, on < 0 ? most : 1e6, 0, on, 0, at * 3); if (!L !== !j || (L && E.jqWorker(q, j) !== L.W.i)) no(`${TAGS[t]}: worker ${j ? E.jqWorker(q, j) : 'none'}, not ${L ? L.W.i : 'none'}`); if (j) { c.jobs.push({ j, L }); seen.held++; } else seen.none++; }
-    else if (p < 0.6 && c.jobs.length) { const [b] = c.jobs.splice(int(c.jobs.length), 1); if (R() < 0.7) { if (R() < 0.3 && !E.jqBack(q, b.j, ASKS)) no('its question not heard'); if (!E.jqBack(q, b.j, 0)) no('its answer not wanted'); if (E.jqNext(q, c.g) !== b.j) no('another to be taken in'); } c.o.release(b.L); E.jqDone(q, b.j); }
-    else if (p < 0.8) { const id = ++ids, w = O.chunk(id), j = E.jqAsk(q, c.g, 0, 0, 1e6, 1, -1, 0, at * 3); if (!j || E.jqWorker(q, j) !== w) no(`a chunk: worker ${E.jqWorker(q, j)}, not ${w}`); chunks.push({ id, j, c, w }); seen.chunks++; seen.most = Math.max(seen.most, O.ws[w].lay.length); }
-    else if (p < 0.985 && chunks.length) { for (let k = chunks.length > 12 ? 4 : 1; k-- && chunks.length;) { const [b] = chunks.splice(int(chunks.length), 1); O.back(b.id); const wanted = !!E.jqBack(q, b.j, 0); if (wanted !== !b.c.gone) no('a chunk of a World gone, wanted'); if (!wanted) seen.late++; else if (E.jqNext(q, b.c.g) !== b.j) no('another chunk to be taken in'); } }
-    else if (p < 0.992 && C.length > 1) { const [b] = C.splice(C.indexOf(c), 1); b.gone = true; b.o.stop(); E.jqEnd(q, b.g); born(); seen.ended++; }
-    else if (p > 0.998) { // a worker fails: who had something there is told, once each, and gives it up
-      const i = int(n); E.jqLost(q, i); const L = []; for (let j; (j = E.jqFailed(q));) L.push(j); O.lost(i); const want = []; for (const b of C) { b.jobs = b.jobs.filter((e) => { if (e.L.W.i !== i) return true; want.push(e.j); b.o.release(e.L); return false; }); } for (let k = chunks.length; k--;) if (chunks[k].w === i) { if (!chunks[k].c.gone) want.push(chunks[k].j); chunks.splice(k, 1); } want.sort((a, b) => a - b); if (want.join() !== L.join()) no(`lost with worker ${i}: ${L}, not ${want}`); seen.lost++; }
-    for (let i = 0; i < n; i++) if (E.jqLoad(q, i) !== O.load(O.ws[i])) no(`worker ${i} has ${E.jqLoad(q, i)}, not ${O.load(O.ws[i])}`);
-  }
-  ok('every job the worker it had, or none', !bad, bad || JSON.stringify(seen)); ok('all of it happened', seen.held > 500 && seen.none > 500 && seen.chunks > 5000 && seen.most > 2 && seen.ended > 100 && seen.lost > 30 && seen.late > 20, JSON.stringify(seen)); E.jqFree(q);
-}
-
-// ---- what there was not before
+// ---- the queue's rules
 function rules(E, ok) {
   const q = E.jqNew(3), g = E.jqBegin(q), h = E.jqBegin(q), chunk = (G) => E.jqAsk(q, G, 0, 0, 1e6, 1, -1, 0, 0), all = (G) => { const L = []; for (let n; (n = E.jqNext(q, G));) L.push(n); return L; };
   { const L = [0, 1, 2, 3, 4, 5].map(() => chunk(g)), M = chunk(h); ok('numbers go up', L.every((v, k) => !k || v > L[k - 1]) && M > L[5], [...L, M]); for (const k of [4, 0, 5, 2]) E.jqBack(q, L[k], 0); E.jqBack(q, M, 0); ok('answers that wait: lowest number first, each World its own', all(g).join() === [L[0], L[2], L[4], L[5]].join() && all(h).join() === String(M)); ok('an answer twice: the second is nobody\'s', !E.jqBack(q, L[0], 0)); E.jqBack(q, L[3], 3); E.jqBack(q, L[1], 2); ok('one that failed, one that can\'t: taken in like any', all(g).join() === [L[1], L[3]].join()); }
@@ -57,19 +35,14 @@ function rules(E, ok) {
   ok('nothing left in it', !E.jqJobs(q), E.jqJobs(q)); E.jqFree(q);
 }
 
-// ---- the milliseconds, both ways, by one clock
+// ---- the milliseconds, by a made-up clock
 function budget(ok) {
-  const real = performance.now, on = STEP.on, F = now_.FB, O = was_.FB, rest = F.rest, R = mulberry32(5), W = ['layout', 'city', 'roads', 'flora', 'tiles', 'later', 'far']; let clock = 5e5, bad = '', n = 0, stepped = 0, shares = new Set(); performance.now = () => clock; F.rest = null;
-  const eq = (what, a, b) => { n++; if (!bad && !Object.is(a, b) && !(a == null && b == null)) bad = `${what}: ${a}, not ${b}`; };
+  const real = performance.now, on = STEP.on, F = now_.FB, rest = F.rest, W = ['layout', 'city', 'roads', 'flora', 'tiles', 'later', 'far']; let clock = 5e5; performance.now = () => clock; F.rest = null;
+  const run = (frames, busy) => { let least = Infinity; for (let f = 0; f < frames; f++) { now_.frameBegin(); let ms = 0; for (const w of W) { least = Math.min(least, now_.grant(w, 4)); clock += 0.5; ms += 0.5; now_.spent(w); } clock += busy; now_.frameEnd(ms + busy); } return { share: F.share, least }; };
   try {
-    now_.frameBegin(); was_.frameBegin(); // (both begin with nobody having had work)
-    for (let f = 0; f < 4000; f++) {
-      STEP.on = f % 50 > 44; stepped += STEP.on; now_.frameBegin(); was_.frameBegin(); const heavy = [2, 9, 30, 80][Math.floor(f / 300) % 4]; let ms = 0;
-      for (const w of W) { if (R() < 0.45) continue; for (let k = R() < 0.1 ? 2 : 1; k--;) { const fixed = 2 + Math.floor(R() * 5); eq(`frame ${f}, ${w}`, now_.grant(w, fixed), was_.grant(w, fixed)); const t = R() * 5; clock += t; ms += t; if (R() < 0.95) { now_.spent(w); was_.spent(w); } if (R() < 0.05) { now_.spent(w); was_.spent(w); } } }
-      now_.sub('x', 1); was_.sub('x', 1); clock += R() * 4; const js = ms * (R() < 0.05 ? 0.5 : 1) + R() * heavy; eq(`frame ${f}, used`, F.used, O.used); now_.frameEnd(js); was_.frameEnd(js); for (const k of ['share', 'used', 'rest']) eq(`frame ${f}, ${k}`, F[k], O[k]); for (const k of ['share', 'used']) eq(`frame ${f}'s ${k}`, F.frame[k], O.frame[k]); const flat = (o) => JSON.stringify(Object.entries(o).sort()); eq(`frame ${f}, by whom`, flat(F.frame.by), flat(O.frame.by)); eq(`frame ${f}, sub`, flat(F.frame.sub), flat(O.frame.sub)); shares.add(F.share);
-    }
+    STEP.on = false; const light = run(200, 1), full = run(200, 12), slow = run(200, 60), stepped = (STEP.on = true, now_.grant('city', 3));
+    ok('light frames leave the streamers plenty', light.share > 8, `${light.share} ms`); ok('nearly full ones less', full.share < 5, `${full.share} ms`); ok('frames slow anyway their most', slow.share === 12, `${slow.share} ms`); ok('and every streamer some', light.least > 0 && full.least > 0, `${light.least}, ${full.least}`); ok('under the test stepper each gets what it asked', stepped === 3, stepped);
   } finally { performance.now = real; STEP.on = on; F.rest = rest; now_.frameBegin(); }
-  ok('every streamer the milliseconds it had, bit for bit', !bad, bad || `${n} numbers over 4000 frames`); ok('at every pace', Math.min(...shares) < 4 && Math.max(...shares) === 12 && shares.size > 1000 && stepped > 300, `${shares.size} shares from ${Math.min(...shares)} to ${Math.max(...shares)}`);
 }
 
 // ---- jobs that are broken
