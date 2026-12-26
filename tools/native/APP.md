@@ -18,9 +18,25 @@ A test app, `tools/native/app` (the real app is built from the same sources: "Th
 - **The page** is a transparent web view over it. If it crashes, the picture stays and the page is opened again.
 - **Touches.** The page marks its own parts with `data-touch` and tells the app where they are. A finger belongs to whoever it came down on, till it lifts; two fingers can be one each.
 - **Shaders are kept** between starts (`gfx/core/shader_store.h`): safe if the app is killed in mid-write, begun again when the core, the materials or the graphics driver change.
-- **The game's C++** is all built in, a module an object (`kern/native/build.sh`: its names have the module's in front, `game_wxNew`; the job modules, all but `game`, `folk` and `works`, can run on any thread that has called `kernThreadBegin()` first). `sky.cpp` drives the weather, air, sky, clouds, rain and snow with it: C++ -> records -> core, no page involved.
+- **The game's C++** is all built in, a module an object (`kern/native/build.sh`: its names have the module's in front, `game_wxNew`; the job modules, all but `game`, `folk` and `works`, can run on any thread that has called `kernThreadBegin()` first). `game.cpp` runs a flight with it (below): C++ -> records -> core, no page involved.
 - **Layers are set up by the website's own C++** (`kern/stage.h`, `setup.h`). What the app does for it is what `src/gfx/stageK.js` does on the page: read the files asked for (a material straight into the
   record it is sent in), have Android's `AImageDecoder` decode the pictures, say what the view is. All the materials are in the APK (7 MB), and the pictures those layers may ask for.
+
+### The game in the frame
+
+    bash tools/native/app/run_test.sh OUT_DIR check                                      # the run on the Mac, nothing drawn: half a minute (a minute and a half more after a change in kern/)
+    bash tools/native/app/run_test.sh OUT_DIR 3 '{"location":"nyc","start":"air"}' 5     # one flight, its state each second
+    tools/native/emulator.sh python3 tools/native/app/test_flight.py app.apk             # a flight begun, flown, crashed, begun again and ended by the page, over the border, and seen
+
+- **A frame** (`frame.cpp` `tick`): the page's block in and heard, the files that came, `gameFrame`, the packet out, `sg_frame`, what the core tells. `gameFrame` is `run.cpp` `runFrame`, then `game.cpp`'s drawing.
+- **The run** (`run.cpp`, portable) does what `src/runK.js` does, in its order: what `kern/run.h` says is to be done, its tick, a flight's step (`kern/step.h`), the loading screen let go. A place's files come by `placeHost`; its World is made by `kern/place.h`, 12 ms of it a frame.
+- **A flight put together** where no JavaScript is: `kern/outing.h` (the design, where it starts, its camera, its rings or landing; each from the header that has the rule). What each part is comes from `parts.bin`, written by `parts.mjs` from the parts list as the APK is built.
+  Which vehicle: `stock`, a number in the flight's words, one of the fifteen stock designs. The hangar's own comes when the hangar is C++ here.
+- **What is drawn** (`game.cpp`): the World's sky, clouds, rain, snow, ground (core, patch, detail), sea, and the flight's smoke and flashes, by the website's own C++ layers. With no flight on: a sky to look at.
+- **What the C++ calls out for** is answered in one file, `hooks.cpp`. What nothing in the app can answer yet is on its `NOT_YET` list and stops the app with its own name. `build.sh` fails if an `IMPORT` or `CITY_PAGE` in `kern/` isn't in that file.
+- **The picture's size** goes by the resolution setting, as on the website (`kern/run.h` `ratio`): smaller than the window, the screen stretches it.
+- **The page** sends the same messages as in the browser (`link.do('run.start', best, words)`, `input.key`, `link.set.run`) through `src/link.js` and `linkApp.js`. The test page does so by `--es do say` and `set`.
+- **Not there yet**, and left out rather than made up: the vehicle's own figure, its crew, lamps and screens; buildings, trees, roads' surface, airport, parks and pads; traffic and people; the land past the core; getting out; online play; the hangar and the wind tunnel; the flight's words of welcome and its start and end statistics (still the page's JavaScript, `src/making.js`).
 
 ### The store: the site's files, kept by the app
 
@@ -67,8 +83,8 @@ The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's a
 
 ## What is left, in the order I'd do it
 
-1. **The game's own loop in place of `sky.cpp`.** Needs the remaining page-side code in C++ (loading, the world's making, what the modules still ask the page: `p_*`, `m_edge`, `m_near`), and the
-   layers' JavaScript (materials, textures) as `sky.cpp` has it for five materials. Pictures the page decodes (PNG, JPEG, WebP) need a decoder: Android's own `AImageDecoder`.
+1. **The rest of a flight** ("The game in the frame", what isn't there yet). The World's remaining steps (`kern/place.h` TABLE; `outing.h` `stand()` goes when `placeStand.h` stands the World itself), then their layers in `game.cpp` `open`, the vehicle's figure,
+   the streaming that `hookStep` is told of (`run.cpp`: nothing yet), the hangar.
 2. **What the real build still needs:**
    - the page says which parts of the screen are its own (`copied.mine`, as `app/page/app.js`): the game's page doesn't yet. Till the C++ runs the game (`NATIVE_GAME=1`) every touch is the page's;
    - places aren't in the APK: see "The real app";

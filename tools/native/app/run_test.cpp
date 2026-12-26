@@ -51,6 +51,12 @@ struct Game {
     void key(int k, bool down) { P.say(KEY, { double(k), double(down) }, ""); }
     bool heard(const std::string& s) const { for (auto& t : told) if (t.rfind(s, 0) == 0) return true; return false; }
 };
+extern "C" { const double* game_plSay(); void game_worldIn(OnePlace*); struct CloseUp* game_cuNew(int, int, double, int); void game_cuStep(CloseUp*, double, double, double); const float* game_cuAt(CloseUp*, int, int); int game_cuMany(CloseUp*, int, int); void game_cuFree(CloseUp*); }
+// how many of a World's heights are no number: its two grids', and the ground's round the camera made of them
+static int holes(const Ran& r) {
+    game_worldIn(r.home); const double* s = game_plSay(); int n = 0; for (int g = 0; g < 2; g++) { const float* H = (const float*)(uintptr_t)s[6 + g]; const int w = int(s[g ? 3 : 0]) + 1; for (int i = 0; i < w * w; i++) n += H[i] != H[i]; }
+    CloseUp* c = game_cuNew(80, 96, 4, 0); game_cuStep(c, 0, s[1] > 0 ? 40 : 0, 840); for (int q = 0; q < 2; q++) { const float* p = game_cuAt(c, q, 0); for (int i = 0; i < game_cuMany(c, q, 0) * 3; i++) n += p[i] != p[i]; } game_cuFree(c); game_worldIn(nullptr); return n;
+}
 extern "C" int game_worldCount(); // (with no World: 1, where the places' own data is, the session's)
 static int check(const Bytes& parts) {
     Game G(parts, 0); const std::string W = "\"location\":\"islands\",\"time\":10,\"weather\":\"clear\",\"moon\":\"full\",\"realism\":\"pilot\"";
@@ -63,6 +69,7 @@ static int check(const Bytes& parts) {
     // every start there is a design for, every tier: it is there, and flies on for 3 s
     int bads = 0; for (int k = 0; k < 15; k++) for (const char* how : { "runway", "air" }) { char c[300]; snprintf(c, sizeof c, "{%s,\"mode\":\"%s\",\"start\":\"%s\",\"stock\":%d}", W.c_str(), k % 3 == 1 ? "rings" : k % 3 == 2 && k != 14 ? "landing" : "free", how, k); if (!G.up(c)) { bads++; printf("  design %d, %s\n", k, how); } G.fly(3); if (!(G.num("mass") > 50) || G.num("speed") != G.num("speed") || G.num("steps") < 60 || !(G.high() > -100)) { bads++; printf("  design %d, %s: %s\n", k, how, runSays().c_str()); } G.P.say(END, {}, ""); G.fly(0.1); } ok(!bads, "all fifteen stock designs, on the runway, in the air, through rings and in to land");
     { Game* g = &G; const float t = 4; g->P.set[size_t(g->P.runTakes)] = t; g->fly(0.1); ok(g->up(("{" + W + ",\"start\":\"air\"}").c_str()) && g->num("tier") == 3, "at Ultra too"); g->fly(1); }
+    for (const char* place : { "islands", "canyon", "lauterbrunnen", "nyc" }) { G.P.say(END, {}, ""); G.fly(0.1); const bool up = G.up((std::string("{\"location\":\"") + place + "\",\"start\":\"runway\"}").c_str()); const int n = up ? holes(*G.r) : -1; G.fly(1); ok(n == 0 && G.num("ground") == 1 && !G.num("dead"), std::string("over ") + place + ": stood on the runway, all of its ground a height (" + std::to_string(n) + " that are none)"); }
     printf("%d failed\n", bad); return bad != 0;
 }
 int main(int argc, char** argv) {

@@ -7,7 +7,7 @@
 struct Show; struct Stage; struct Weather; struct Fx; struct OnePlace; struct PlaceData; struct Place; struct Kit;
 struct Flying;
 struct Ran { // (what there is to draw)
-    int state = 0, tier = 2, level = 0; bool shadows = true, flying = false; // (state: kern/run.h HANGAR ..; flying: a flight was stepped, or stands paused)
+    int state = 0, tier = 2, level = 0; unsigned flight = 0; bool shadows = true, flying = false; // (state: kern/run.h HANGAR ..; flight: how many have begun; flying: a flight was stepped, or stands paused)
     OnePlace* home = nullptr; Place* place = nullptr; const double *eye = nullptr, *head = nullptr, *made_ = nullptr; Weather* weather = nullptr; double t = 0; double ratio = 1, share = 1; // (eye: cameras.h Eye::Out; head: flight.h HEAD; made_: place.h plSay; ratio: how many of the picture's pixels are one of the page's, share: one of the screen's)
 };
 void runMake(void* border, const char* parts, unsigned bytes);  // the parts' file (parts.mjs). Once
