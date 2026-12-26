@@ -111,6 +111,10 @@ static const char PLACES[] = R"PLACES({
 // what the C++ here goes by of a place's entry. A city's: its masts (lat, lon, metres above the ground), its rooftop helipads (lat, lon, where they look), its statue (lat, lon, its bearing)
 struct Spot {
   double rwyH = 0, water = 0, satGain = 1.35, townScale = 1; bool there = false, city = false, statue = false; struct Mast { double at[2], top; bool done; } mast[8] = {}; struct Pad { double at[2], look[2]; bool looks, start; } pad[8] = {}; int masts = 0, pads = 0; double stands[2] = {0, 0}, facing = 0;
+  // (NaN: the place hasn't one). x, z, yaw: a stunt park placed by hand; flat, blend, fill: its own levelling (placeSites.h)
+  double north = 0, sunLat = __builtin_nan(""), cloudBase = 0, fogBase = __builtin_nan(""), seed = 0, core = 22000, padBlend = 700; bool desert = false, marina = false, waterPark = false; struct Stunts { bool there = false, evel = false, atJump = false; double x = __builtin_nan(""), z = 0, yaw = 0, flat = 30, blend = 60, fill = 8; } stunts;
+  double cliff[4] = {0.15, 0.14, 0.125, 0.75}, deshade = 0.3, detail = 1; // (the colour of steep rock the photo can't see, and how much; how much of the photos' baked-in shading to take out, and of the ground's own detail to put on)
+  void stuntsOf(Json& J) { Stunts& S = stunts; S.there = true; J.obj([&](Json::Str k) { double* o = k.is("x") ? &S.x : k.is("z") ? &S.z : k.is("yaw") ? &S.yaw : k.is("flat") ? &S.flat : k.is("blend") ? &S.blend : k.is("fill") ? &S.fill : 0; if (o) *o = J.num(); else if (k.is("atJump")) S.atJump = J.yes(); else { S.evel |= k.is("evel"); J.skip(); } }); }
   static void latLon(Json& J, Json::Str k, double* o) { if (k.is("lat")) o[0] = J.num(); else if (k.is("lon")) o[1] = J.num(); else J.skip(); }
   void cityOf(Json& J) {
     city = true; J.obj([&](Json::Str a) {
@@ -122,6 +126,7 @@ struct Spot {
 };
 static Spot spotOf(const char* id) {
   Spot S; Json J(PLACES); J.obj([&](Json::Str at) { if (!at.is(id)) { J.skip(); return; } S.there = true;
-    J.obj([&](Json::Str k) { if (k.is("rwyH")) S.rwyH = J.num(); else if (k.is("water")) S.water = J.num(); else if (k.is("satGain")) S.satGain = J.num(); else if (k.is("townScale")) S.townScale = J.num(); else if (k.is("city")) S.cityOf(J); else J.skip(); }); });
+    J.obj([&](Json::Str k) { if (k.is("rwyH")) S.rwyH = J.num(); else if (k.is("water")) S.water = J.num(); else if (k.is("satGain")) S.satGain = J.num(); else if (k.is("townScale")) S.townScale = J.num(); else if (k.is("city")) S.cityOf(J); else if (k.is("desert")) S.desert = J.yes(); else if (k.is("cliff")) { int i = 0; J.arr([&] { const double v = J.num(); if (i < 4) S.cliff[i++] = v; }); } else if (k.is("sat")) J.obj([&](Json::Str a) { if (a.is("deshade")) S.deshade = J.num(); else if (a.is("detail")) S.detail = J.num(); else J.skip(); }); else if (k.is("stunts")) S.stuntsOf(J); else if (k.is("marina")) { S.marina = true; J.skip(); } else if (k.is("waterPark")) { S.waterPark = true; J.skip(); }
+      else { double* o = k.is("north") ? &S.north : k.is("sunLat") ? &S.sunLat : k.is("cloudBase") ? &S.cloudBase : k.is("fogBase") ? &S.fogBase : k.is("seed") ? &S.seed : k.is("core") ? &S.core : k.is("padBlend") ? &S.padBlend : 0; if (o) *o = J.num(); else J.skip(); } }); });
   if (J.bad) __builtin_trap(); return S; /* (the table is this program's own) */
 }

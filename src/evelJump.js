@@ -25,12 +25,8 @@ export const STRIP = 170, SPAWN = 30; // the rocket strip's length, and the star
 export const SW = 2.8, OVER = 1.25; // the rocket strip's half-width (down the middle: ride beside it to go without), and how much faster
 // than the plan it can send you (on top of your own speed: a long run-up's speed is kept)
 
-// Where the jump goes, its flight and the ground it levels.
-export function planEvel(w) {
-  const g = JUMP_GAPS[w.loc.id]; if (!g) return null;
-  const P = evelFlight(g), pad = (x0, x1, h) => ({ x: g.x + g.dx * (x0 + x1) / 2, z: g.z + g.dz * (x0 + x1) / 2, c: Math.cos(g.yaw), s: Math.sin(g.yaw), hx: (x1 - x0) / 2, hz: 60, blend: 50, h, fill: 12 }); // (wide and long: flat under the decks at every terrain resolution)
-  return { ...P, pads: [pad(P.runStart - 10, -2, g.hA), pad(g.gap + 6, g.gap + 290, g.hB)] };
-}
+// Where the jump goes, and its flight (the ground it levels: kern/placeSites.h).
+export const planEvel = (w) => { const g = JUMP_GAPS[w.loc.id]; return g ? evelFlight(g) : null; };
 // The ramps and the flight over a gap ({ gap: its width, hA, hB: how high its rims are }), in the jump's own frame.
 export function evelFlight(g) {
   const yB = g.hB - g.hA + 0.05, xT = g.gap + 20; // the run-out deck's level (launch frame), and the touchdown point

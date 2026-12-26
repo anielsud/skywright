@@ -26,8 +26,8 @@ import { groundMapped } from '../../../../src/groundMap.js';
 import { Squares } from '../../../../src/squares.js';
 import { tileK, paintDone } from '../../../../src/paintK.js';
 import { windIn } from '../../../../src/flightK.js';
-import { WeatherK, BOLT, RELIT } from '../../../../src/weatherK.js';
-import { globeOf, earthIn } from '../../../../src/globe.js';
+import { WeatherK, BOLT, RELIT } from './weatherK.js';
+import { earthIn } from '../../../../src/globe.js';
 // From high up (#531 round 2) the near detail isn't drawn: hidden from HIGH_UP, back below HIGH_DOWN (the camera's height, m)
 export const HIGH_UP = 9000, HIGH_DOWN = 8000;
 // ...and the far city and far treetops sink into the ground between these heights, then aren't drawn either (World.highHide)
@@ -43,7 +43,8 @@ import { airport as buildAirport } from '../../../../src/sitesK.js';
 import { infieldColour } from '../../../../src/photos.js';
 import { airportModel } from '../../../../src/placeModels.js';
 import { Helipads } from '../../../../src/helipad.js';
-import { StuntParks, planStunts, padsHeight } from '../../../../src/stuntPark.js';
+import { StuntParks, padsHeight } from '../../../../src/stuntPark.js';
+import { planStunts, globeOf } from './sites.js';
 import { roadStart } from '../../../../src/landStart.js';
 import { Marina } from '../../../../src/marina.js';
 import { WaterParks } from '../../../../src/waterPark.js';

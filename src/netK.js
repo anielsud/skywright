@@ -31,8 +31,11 @@ export class NetK {
   layout(G) { const E = this.E; E.laySet(G.S, G.i0, G.j0, G.n, G.m, putIn(E, G.b)); this.laid = true; E.layRoads(this.at.lay); }
   // junctions.js junctionShapes: with a layout, only of those it leaves (World.layoutNet). null: a network it can't take. (kept in the module till the World's ground is made of them: kern/place.h roads)
   junctions(city) {
-    const E = this.E; E.junctionsFree(); const n = E.junctions(city ? 1 : 0, this.laid ? 1 : 0); if (n < 0) return null;
-    const H = (this.JH = this.get(0, Int32Array, n * 16)), I = (this.JI = this.get(1, Int32Array, this.out(3))), D = (this.JD = this.get(2, Float64Array, this.out(4))), out = new Array(n);
+    const E = this.E; E.junctionsFree(); const n = E.junctions(city ? 1 : 0, this.laid ? 1 : 0); return n < 0 ? null : this.shapesOf(n);
+  }
+  // the n made
+  shapesOf(n) {
+    const E = this.E, H = (this.JH = this.get(0, Int32Array, n * 16)), I = (this.JI = this.get(1, Int32Array, this.out(3))), D = (this.JD = this.get(2, Float64Array, this.out(4))), out = new Array(n);
     for (let q = 0; q < n; q++) {
       const [how, nd, fl, nNds, nKs, nA, nR, nb, nv, nt, nP, fan, oI, oD] = H.subarray(q * 16, q * 16 + 16), flat = !!fl; let i = oI, d = oD; const is = (m) => Array.from(I.subarray(i, (i += m))), ds = (m) => Array.from(D.subarray(d, (d += m)));
       const [x, z, y, ...bb] = ds(7), nds = is(nNds), ks = new Set(is(nKs)), ak = is(nA * 3), rk = is(nR * 3), open = is(nb), tris = is(nt), pn = is(nP), box = ds(nb * 2), ey = ds(nb), vtx = fan ? ds(nv * 2) : box, hy = ds(nv), lift = ds(nv), ad = ds(nA * 4), r = new Map(), arms = [];

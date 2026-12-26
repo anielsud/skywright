@@ -16,7 +16,7 @@ import { TUBES } from '../../src/shaders.js';
 import { noWorld } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 import { differ } from './netkern.js';
-export const nodeSuite = { files: ['kern/place.h', 'kern/here.h', 'kern/net*.h', 'kern/net.cpp', 'kern/field.cpp', 'kern/placeData.h', 'kern/placeFiles.h', 'kern/placeOpen.h', 'kern/placeNet.h', 'kern/placeCity.h', 'src/storedK.js', 'vendor/kern/game.js', 'src/buildingK.js', 'src/lies.js', 'src/world.js', 'src/worldK.js', 'src/groundK.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/fieldK.js', 'src/realworld.js', 'tools/test/ref/place/*', 'tools/test/loadk.js'] };
+export const nodeSuite = { files: ['kern/place.h', 'kern/here.h', 'kern/net*.h', 'kern/net.cpp', 'kern/field.cpp', 'kern/placeData.h', 'kern/placeFiles.h', 'kern/placeOpen.h', 'kern/placeNet.h', 'kern/placeCity.h', 'kern/placeSites.h', 'kern/placeSteps.h', 'kern/looks.h', 'src/storedK.js', 'vendor/kern/game.js', 'src/buildingK.js', 'src/lies.js', 'src/world.js', 'src/worldK.js', 'src/groundK.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/fieldK.js', 'src/realworld.js', 'tools/test/ref/place/*', 'tools/test/loadk.js'] };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'], TIERS = ['low', 'medium', 'high', 'ultra'];
 export const cases = () => [...PLACES.flatMap((id) => TIERS.map((q) => ({ id: `${id} ${q}`, place: id, q, cost: id === 'nyc' ? 25 : 5 }))), { id: 'files in any order', order: 'islands', cost: 5 }, { id: 'a file after those that need it', late: 'nyc', cost: 5 }, { id: 'files missing or wrong', wrong: 'canyon', cost: 5 }];
 
@@ -38,7 +38,7 @@ function stands(w, core = false) {
   return { heights: Float64Array.from(P, ([x, z]) => w.sampleGrid(x, z)), raw: Float64Array.from(P, ([x, z]) => w.rawHeight(x, z)), ground: P.slice(0, 2000).map(([x, z]) => { const g = w.groundAt(x, z); return [g.h, V(g.n), g.type]; }), top: Float64Array.from(P, ([x, z]) => w.maxGround(x, z)), road: Uint8Array.from(P, ([x, z]) => w.nearRoad(x, z, 12)),
     walls: P.slice(0, 200).map(([x, z]) => walls(w.wallBoxes(x, z, 60))), tubes: T, tunnels: Array.from({ length: Math.min(60, T.length / 8) }, (_, k) => walls(w.tunnelWalls(T[k * 8], T[k * 8 + 1], 30))), hit: Uint8Array.from(P, ([x, z]) => w.treeHit({ x, y: w.sampleGrid(x, z) + 2, z })),
     bare: w.flora.none, keep: w.flora.keep, surfs: w.surfs.map((s) => [s.n, s.cell, plain(s.raw)]), sites: w.sites.map((s) => [s.kind, s.name, V(s.pos), s.heading, s.y, s.r, s.afloat, [0, 1, 2, 5].map((k) => V(s.at?.(k)))]), picks: [{ heli: true }, { boat: true }, {}].map((st) => w.startSite(st)?.kind ?? null),
-    starts: ['road', 'park', 'evel'].map((k) => start(w.landStart(k))), runways: w.runways.map((s) => [s.name, s.back, s.x, V(s.threshold)]), pad: [w.pad.x, w.pad.z, w.pad.yaw, w.pad.deckY], marina: start(w.marina?.start), park: start(w.waterParks?.start), wind: V(w.windBase), sun: V(w.lightDir) };
+    starts: ['road', 'park', 'evel'].map((k) => start(w.landStart(k))), runways: w.runways.map((s) => [s.name, s.back, s.x, V(s.threshold)]), pad: [w.pad.x, w.pad.z, w.pad.yaw, w.pad.deckY], marina: start(w.marina?.start), park: start(w.waterParks?.start), wind: V(w.windBase), sun: V(w.lightDir), weather: w.wx.heap.slice(), globe: new Float64Array(w.wx.E.memory.buffer, w.wx.E.wxEcef(w.wx.p) >>> 0, 9).slice(), thermals: w.thermals.slice(), chunks: (({ i0, j0, n, m, S, b }) => [i0, j0, n, m, S, ...b])(w.layGrid()), plan: w.stuntPlan ? JSON.stringify([w.stuntPlan.pads, w.stuntPlan.cut]) : null, park: w.stuntPlan ? [w.stuntPlan.park, w.stuntPlan.site.yaw, !!w.stuntPlan.site.fixed] : null };
 }
 // some frames of flight: what is waited for, the tubes near
 function flown(w) { const cam = new THREE.PerspectiveCamera(60, 1.6, 0.5, 60000), v = new THREE.Vector3(60, 0, 0), T = w.tubes ? new Float64Array(noWorld().E.memory.buffer, w.tubes.p, 2).slice() : null, o = [];
@@ -49,11 +49,12 @@ const checker = () => { const out = []; return { out, ok: (name, bad, why = '') 
 
 export async function runCase(c) {
   await placesReady(); await picturesReady(); if (c.order) return anyOrder(c.order); if (c.late) return late(c.late); if (c.wrong) return wrong(c.wrong);
+  Date.now = () => 1.8e12; { const D = Date; globalThis.Date = class extends D { constructor(...a) { super(...(a.length ? a : [1.8e12])); } }; } /* (the moon's age: the same for all of them) */
   const K = checker(), { place: id, q } = c, count = () => noWorld().E.worldCount(); await withFiles(null, () => loadReal(LOCATIONS[id], q));
   return withFiles(null, async () => {
     noWorld(); realData(LOCATIONS[id]).F; const none = count() - (realData(LOCATIONS[id]).net.first ? 1 : 0) /* (the roads opened as the place was loaded: the first World's, which goes with it) */, A = make(World, id, q), B = make(Was, id, q), a = made(A), sa = stands(A), core = stands(A, true); K.each(`${c.id} built`, a, made(B)); K.each(`${c.id} stands`, sa, stands(B)); const n = A.building.is.drawn; K.same(`${c.id}: the random numbers that come next`, next(A), next(B), `${n} drawn while it was built`); K.ok(`${c.id}: and none more drawn`, n === 1 ? '' : `${n}, not 1`);
     K.same(`${c.id}: frame by frame, what is waited for and the tunnels near`, flown(A), flown(B), A.tubes ? `${A.tubes.n} walls` : 'no tunnel'); const B2 = B; B2.dispose();
-    A.reset(); const again = make(World, id, q), sb = stands(again); K.each(`${c.id} made again`, made(again), a); K.each(`${c.id} made again stands`, sb, sa); K.each(`${c.id} after a restart`, made(A), a); { const { sun, wind, ...r } = stands(A, true), { sun: s1, wind: w1, ...f } = core; K.each(`${c.id} after a restart stands`, r, f); }
+    A.reset(); const again = make(World, id, q), sb = stands(again); K.each(`${c.id} made again`, made(again), a); K.each(`${c.id} made again stands`, sb, sa); K.each(`${c.id} after a restart`, made(A), a); { const { sun, wind, weather, thermals, ...r } = stands(A, true), { sun: s1, wind: w1, weather: w2, thermals: t2, ...f } = core; K.each(`${c.id} after a restart stands`, r, f); }
     A.dispose(); again.dispose(); K.ok(`${c.id}: nothing of them left in the module`, count() === none ? '' : `${count()} places, ${none} before`); return K.out;
   });
 }

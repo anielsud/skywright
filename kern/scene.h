@@ -18,7 +18,7 @@ namespace soil { enum : int { ALBEDO, NORMAL, SHADED, FAR, COVER, NEAR, ASPHALT,
 struct Tiled { i32 i, j, set; double no; }; // (an outer tile: which, its set; no: which time it was built)
 struct Ground;
 struct Soil {
-  // as the host writes it. The tunnels near: their two ends (a, b); the rock's bands; the photographs' numbers and the rock's, in land.h's order (GROUND_); where they and the maps lie (tile:
+  // as soilTell fills it (placeSoil.h). The tunnels near: their two ends (a, b); the rock's bands; the photographs' numbers and the rock's, in land.h's order (GROUND_); where they and the maps lie (tile:
   // corner, side, and how much of the ground's own shadow is drawn; shade: the shadows' map, how many tunnels are near); the tunnels' box; what of the core and of the patch is left out, the next finer drawn there
   double a[24][4], b[24][4], bands[24][4], ground[14][4], far[4], cover[4], tile[4], shade[4], box[4], ys[4], under[4], inner[4];
   double lamp, close, seen, photo, region, city, desert, layout; // (the street lamps; the shadow drawn on what isn't the core or the patch; the World is to be seen; there are photographs, 2: but the near one is no more; where it is)
@@ -27,7 +27,7 @@ struct Soil {
   double wreck, folk, awnings; // (what has been knocked down there, wreck.h, 0 nothing yet; its people's habits and how far off, squared, a city's awnings are painted: facade.h)
   u32 pic[soil::PICS][2]; // (each: the texture, how it is read; 0: not there yet)
   // its own: the tiles, by which their meshes and maps are kept while no layer draws them (rest: that layer's Land)
-  Row<Tiled> tiles; Ground* rest;
+  Row<Tiled> tiles; Ground* rest; i32 made; // (made: what doesn't change is filled in: placeSoil.h)
 };
 static const WeatherNums* skyOf(const Soil* s) { const Weather* w = s ? (const Weather*)(uptr)s->weather : 0; return w ? &w->s : 0; }
 struct Ground : land::Land { Stage* S; Soil* of; Chunks* streets; CloseUp* near; i32 which, seen, layer; u8 paves; }; // (near: the square round the camera it draws, which of the two; seen: as it was put there last; paves: the lots' paving is had)

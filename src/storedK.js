@@ -39,5 +39,8 @@ export class Net {
   static of(E, p, file) { return E.poHasRoads(p) & 1 ? new Net(E, p, file) : null; }
   constructor(E, p, file) { this.E = E; this.p = p; this.file = file; }
   get first() { return (this.E.poHasRoads(this.p) & 2) !== 0; } // (whether a World's are ready: the first one's, opened as the place loaded)
-  take() { const q = this.E.poRoads(this.p) >>> 0; if (!q) throw new Error(`${this.file}: ${textAt(this.E, this.E.poWhy(this.p))}`); return netOf(NetK.of(heldPlace(q)), this.file); }
+  // (for the bakes and the tests: a World's are taken by its build, kern/placeSteps.h roadsIn)
+  take() { const q = this.E.poRoads(this.p) >>> 0; if (!q) throw new Error(`${this.file}: ${textAt(this.E, this.E.poWhy(this.p))}`); return this.taken(q); }
+  // those in place q, as objects
+  taken(q) { return netOf(NetK.of(heldPlace(q)), this.file); }
 }

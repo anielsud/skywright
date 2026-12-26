@@ -5,20 +5,28 @@ import { fieldOf } from './fieldK.js';
 import { shareable } from './ground.js';
 import { finish } from './lentK.js';
 import { lies } from './lies.js';
+import { WEATHERS, textAt } from './placeK.js';
+import { dice } from './weatherK.js';
 
-const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, ALL] = [-1, 15]; // (kern/place.h Making: WAITS, FILES)
+const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED] = [8, 128], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
 // (kern/place.h plSay, in its order: _: where something lies)
 const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_cityT', 'dR', 'dSt', '_seg', '_segStart', '_ids', '_cs', '_sf', 'segs', 'nC', 'nIds', 'S', 'B', '_cells', '_points', 'i0', 'j0', 'nI', 'nJ', 'points',
-  '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn'];
+  '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky'];
 
 export class BuildingK {
-  // of: what the place and this start have (kern/place.h OF_*)
-  constructor(w, of) {
-    const F = fieldOf(w.real), E = (this.E = ownPlace()), C = w.real.cover, at = E.halloc(40) >>> 0; F.place(w); new Float64Array(E.memory.buffer, at, 5).set([w.size, w.waterLevel, C?.x0 || 0, C?.z0 || 0, C?.size || 1]);
-    E.plOpen(F.p, at, C ? w.real.coverAt() : 0, C?.n || 0, TIERS.indexOf(w.qName), of, (w.loc.seed * 7) | 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
+  // o: { time, moon (its age), weather: what it starts with; start: whether that is known; stored: its roads are their file's }
+  constructor(w, o) {
+    const F = fieldOf(w.real), E = (this.E = ownPlace()), at = E.halloc(32) >>> 0; F.place(w); new Float64Array(E.memory.buffer, at, 4).set([o.time, o.moon, KINDS.indexOf(o.weather), dice()]);
+    E.plOpen(w.real.p, w.layout?.p || 0, at, TIERS.indexOf(w.qName), (o.start ? START : 0) | (o.stored ? STORED : 0), w.squares ? 1 : 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
   }
   // the page's next step, by World's method; null: built
-  next() { const k = this.E.plStep(); if (k === WAITS) throw new Error('the World asked for a file that is not in'); if (!k) return null; const b = new Uint8Array(this.E.memory.buffer), p = this.E.plName(k) >>> 0; return new TextDecoder().decode(b.slice(p, b.indexOf(0, p))); }
+  next() { const { E } = this, k = E.plStep(); if (k === WAITS) throw new Error('the World asked for a file that is not in'); if (k === FAILED) throw new Error(textAt(E, E.plWhy())); return k ? textAt(E, E.plName(k)) : null; }
+  // the baked layout's chunks as a grid (the new squares' ground among them): a copy; whether there is one everywhere in a box
+  grid() { const { E } = this, p = E.plGrid() >>> 0, S = new Float64Array(E.memory.buffer, p, 1)[0], [i0, j0, n, m, b] = new Int32Array(E.memory.buffer, p + 8, 5); return { i0, j0, n, m, S, b: new Uint8Array(E.memory.buffer, b >>> 0, n * m).slice() }; }
+  within(x0, z0, x1, z1) { return !!this.E.plWithin(x0, z0, x1, z1); }
+  // kind of weather id (kern/looks.h WEATHERS); a flight's start again
+  weather(id, detail) { this.E.plWeather(KINDS.indexOf(id), detail); }
+  again() { this.E.plAgain(dice()); }
   // its numbers now
   get is() { const D = new Float64Array(this.E.memory.buffer, this.E.plSay() >>> 0, SAYS.length), o = {}; SAYS.forEach((k, i) => { o[k] = D[i]; }); return o; }
   view(T, p, n) { return new T(this.E.memory.buffer, p, n); }
