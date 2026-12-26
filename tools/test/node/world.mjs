@@ -46,6 +46,8 @@ export function afresh() {
   }
   noWorld().E.rdChance(0x9e3779b9);
 }
+// after each case (run.mjs): what it did to a World the next ones share, by name ('' if nothing): its memory given back, or itself. What broke of it showed cases later, under another suite's name (2026-12: a copy of a World ended, and its roads with it)
+export function harmed() { for (const [k, { world: w }] of worlds) { const of = w.net?.cols?.K?.E; if (w.disposed) return `${k}: disposed of`; if (w.kern && !w.kern.E.answer()) return `${k}: its place given back`; if (of && !of.answer()) return `${k}: its roads given back`; } return ''; }
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) });
 
 // the World at a location (cached per worker): { world, env, warns (console.warn while it was built), ms }
