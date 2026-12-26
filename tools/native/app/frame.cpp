@@ -43,7 +43,7 @@ void give(double* d, const double* s) { for (int i = 0; i < NUMBERS; i++) __atom
 struct App {
     std::mutex lock; std::condition_variable done; std::deque<std::function<void()>> jobs; std::vector<Touch> touches; ALooper* loop = nullptr; bool started = false;
     /* the thread's own */
-    ANativeWindow* win = nullptr; AAssetManager* files = nullptr; bool core = false, front = false, asked = false; int w = 0, h = 0, pw = 0, ph = 0; bool smooth = true; double last = 0, t = 0, in[NUMBERS]{}, out[NUMBERS]{};
+    ANativeWindow* win = nullptr; AAssetManager* files = nullptr; bool core = false, front = false, asked = false; int w = 0, h = 0, pw = 0, ph = 0; bool smooth = true; uint32_t can = 0; /* (samples a window can have: asked once, for it waits for all that is being drawn) */ double last = 0, t = 0, in[NUMBERS]{}, out[NUMBERS]{};
     uint32_t frames = 0, drawn = 0, windows = 0, torn = 0, errors = 0, nTouch[4] = {}, away = 0; std::string error; float at[2] = {}; std::vector<uint8_t> ev = std::vector<uint8_t>(1 << 16);
 
     void run() { loop = ALooper_prepare(0); { std::lock_guard<std::mutex> l(lock); started = true; } done.notify_all(); for (;;) { ALooper_pollOnce(-1, 0, 0, 0); for (;;) { std::function<void()> j; { std::lock_guard<std::mutex> l(lock); if (jobs.empty()) break; j = std::move(jobs.front()); jobs.pop_front(); } j(); } } }
@@ -53,7 +53,7 @@ struct App {
 
     void window(ANativeWindow* n, int nw, int nh) {
         if (n && core && n == win && nw == w && nh == h) { ANativeWindow_release(n); return; }
-        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; gameMake(files); picturesOpen(); }
+        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; can = sg_native_samples(); gameMake(files); picturesOpen(); }
         else if (core && sg_native_window(n, uint32_t(nw), uint32_t(nh))) LOG("window: %s", sg_last_error());
         if (win) ANativeWindow_release(win); win = n; if (!n) { away++; return; }
         windows++; w = nw; h = nh; pw = ph = 0; sized(); last = 0; ask();
@@ -79,7 +79,7 @@ struct App {
     std::string says() {
         SgStats s{}; if (core) sg_stats(&s); uint32_t sh[7]; sg_native_shader_counts(sh); char b[960]; /* (at_: the frame drawn last, the last the GPU is done with, whether the picture has its passes on; samples: whether they are asked for, and how many the device's windows can have) */
         snprintf(b, sizeof b, "{\"core\":%d,\"window\":%d,\"front\":%d,\"size\":[%d,%d],\"picture\":[%d,%d],\"frames\":%u,\"drawn\":%u,\"time\":%.3f,\"windows\":%u,\"away\":%u,\"torn\":%u,\"touches\":[%u,%u,%u,%u],\"at\":[%.0f,%.0f],\"in\":[%g,%g,%g],\"shared\":%d,\"made\":%u,\"kept\":%u,\"store\":[%u,%u,%u,%u,%u],\"pending\":%u,\"at_\":[%u,%u,%u],\"samples\":[%d,%u],\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"error\":\"%.200s\",\"game\":%s}",
-            core, win != nullptr, front, w, h, pw, ph, frames, drawn, t, windows, away, torn, nTouch[0], nTouch[1], nTouch[2], nTouch[3], at[0], at[1], in[0], in[1], in[2], gBlock != &gOwn, sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], s.compilesPending, s.frame, s.gpuDoneFrame, s.postOn, smooth, core ? sg_native_samples() : 0, s.draws, s.triangles, errors, error.c_str(), core ? gameSays().c_str() : "null"); return b;
+            core, win != nullptr, front, w, h, pw, ph, frames, drawn, t, windows, away, torn, nTouch[0], nTouch[1], nTouch[2], nTouch[3], at[0], at[1], in[0], in[1], in[2], gBlock != &gOwn, sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], s.compilesPending, s.frame, s.gpuDoneFrame, s.postOn, smooth, can, s.draws, s.triangles, errors, error.c_str(), core ? gameSays().c_str() : "null"); return b;
     }
 } A;
 }
