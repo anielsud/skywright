@@ -166,11 +166,11 @@ static struct Game {
     void land(const Frame& f) {
         Layer *tiles = up("world.tiles.group"), *far = up("farfield"), *trees = up("world.flora.group"); if (tiles) for (;;) { game_worldIn(home); const int more = game_arTile(tiles->kit, eye[0], eye[2]); if (more) give(game_penTape(tiles->kit)); game_worldIn(nullptr); if (!more) break; }
         if (far) { game_worldIn(home); const int more = game_arFar(far->kit, eye[0], eye[2], f.now); if (more) give(game_penTape(far->kit)); game_worldIn(nullptr); far->line->v[0] = around[AR_WATER]; } if (Layer* l = up("world.towns.chunks")) { game_worldIn(home); game_arTowns(eye[0], eye[2], 1); game_worldIn(nullptr); l->line->v[0] = 1; l->line->v[1] = 0; l->line->v[2] = around[AR_VIEW]; }
-        if (Shown* l = line("world.streams.group")) { l->v[0] = ((const int*)(uintptr_t)around[AR_STREAMS])[10]; l->v[1] = f.ph; } /* (all of its corners: kern/waters.h Spilt ni) */ if (!trees) return; void* const g = const_cast<void*>(grown); if (!canopy && (canopy = game_vgFar(g))) if (!layer("canopy", { num(canopy) })) canopy = nullptr; trees = up("world.flora.group");
-        const bool far_ = up("canopy") != nullptr; game_worldIn(home); const double* parts = game_vgParts(g); const double from = parts[4]; grass = game_arGrow(eye[0], eye[1], eye[2], far_ ? from + 40 : INFINITY, NAN); const double lo = game_gnTier(tier)[4]; const Lent S_ = *game_ogLand(); game_worldIn(nullptr);
+        if (Shown* l = line("world.streams.group")) { l->v[0] = ((const int*)(uintptr_t)around[AR_STREAMS])[10]; l->v[1] = f.ph; } /* (all of its corners: kern/waters.h Spilt ni) */ if (!trees) return; void* const g = const_cast<void*>(grown); if (mine[3] != 0 && !canopy && (canopy = game_vgFar(g))) if (!layer("canopy", { num(canopy) })) canopy = nullptr; trees = up("world.flora.group");
+        const bool far_ = mine[3] != 0 && up("canopy"); /* (Settings > Whole city and forests to the horizon) */ game_worldIn(home); const double* parts = game_vgParts(g); const double from = parts[4]; grass = game_arGrow(eye[0], eye[1], eye[2], far_ ? from + 40 : INFINITY, NAN); const double lo = game_gnTier(tier)[4]; const Lent S_ = *game_ogLand(); game_worldIn(nullptr);
         const double d = 2 * S_.half / (S_.SR - 1); game_foShade(trees->kit, -S_.half - d / 2, -S_.half - d / 2, 2 * S_.half + d, 1 - *wx("dark") * 0.8); SgStats q{}; sg_stats(&q);
         const double v[9] = { eye[0], eye[1], eye[2], lo, f.t, grass, grass > 0 ? 1.0 : 0.0, double(q.frame), 8 }; memcpy(trees->line->v, v, sizeof v);
-        if (Shown* l = line("canopy")) { const double* w = wx("wb"); const double c[9] = { eye[0], eye[2], 0, 4, w[0], w[1], w[2], *wx("wbSat"), 1 }; memcpy(l->v, c, sizeof c); }
+        if (Shown* l = line("canopy")) { l->on = far_; const double* w = wx("wb"); const double c[9] = { eye[0], eye[2], 0, 4, w[0], w[1], w[2], *wx("wbSat"), 1 }; memcpy(l->v, c, sizeof c); }
     }
     void shut() { close(); game_arOver(); if (canopy) { game_worldIn(nullptr); game_cnFree(canopy); } grown = nullptr; canopy = nullptr; around[AR_GROWN] = 0; game_soilEnd(soil); give(game_penTape(nullptr)); soil = nullptr; near = nullptr; home = nullptr; seen = false; for (int k = 0; k < PAVES; k++) { t.rec(SG_OP_TEXTURE_DESTROY, &pic[k][0], 4); pic[k][0] = 0; } t.send(); if (yardFigure()) hall(tier); else idle(tier); }
 
@@ -235,7 +235,7 @@ void gameEvent(uint32_t op, const uint8_t* p, uint32_t) {
     if (op != SG_EV_READBACK) return; SgEvReadback h; memcpy(&h, p, sizeof h); if (h.format != SG_TEX_RGBA32F) return; const int n = int(h.width * h.height * 16); float* to = game_stageReadRoom(n); memcpy(to, p + sizeof h, size_t(n)); G.read++; if (Weather* w = game_stageRead(G.S, h.requestId, to)) game_wxLight(w);
 }
 void gameFrame(const Frame& f) {
-    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const Ran& r = runFrame(f.now, double(f.w) / f.h, int(o[BUSY]) + int(s.compilesPending) + G.host.waiting()); G.mine[0] = r.smooth; G.mine[1] = r.ratio; G.mine[2] = r.share;
+    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const Ran& r = runFrame(f.now, double(f.w) / f.h, int(o[BUSY]) + int(s.compilesPending) + G.host.waiting()); G.mine[0] = r.smooth; G.mine[3] = r.far; G.mine[1] = r.ratio; G.mine[2] = r.share;
     if (!G.home) G.look(f, r.tier); else if (r.eye) { memcpy(G.eye, r.eye, 56); G.fov = r.eye[7] > 0 ? r.eye[7] : 60; G.seen = true; } /* (none for a frame or two between a flight and the same again: as it last was) */
     if (f.draw && (!G.home || G.seen)) G.draw(f, r); // (what only feeds the drawing is left out of a frame the core won't draw: src/gfx/coreLoop.js)
     f.out[0] = f.t; f.out[1] = G.hour; f.out[2] = G.eye[2];
