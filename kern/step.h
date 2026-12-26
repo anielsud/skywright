@@ -46,9 +46,9 @@ struct Cannon { double part; V3 tip, dir; };
 
 struct Going {
   // from the page. high, arm, spawn: play.h In; crowdT: the crowd's clock; aspect, fov: the camera's; rwyH, north, place: the World's own (sound.h In::place); t: its clock; carsT: the traffic's; led: something of the page's flies it;
-  // by its weather (air): night, rain (falling: how hard; 0 none), dry, storm, wind. smokes, smoke: it has some, it is on; boomed: it has been through Mach 1; looks: what its screens show (displays.h)
+  // by its weather (air): night, rain (falling: how hard; 0 none), dry, storm, wind. smokes, smoke: it has some, it is on; boomed: it has been through Mach 1; looks: what its screens show (displays.h); shut: nobody can get out of it (there's no figure for them)
   // for the page: seat: whose view it is (-1: from outside); boom, shock: how hard the picture is shaken; lanes: the lanes' heights are wanted; due: which readouts were written (RoState); pieces: the map's sheet is to be sent, not lent; sees: the g shows on the eyes
-#define SP_NUMS(X) X(high) X(arm) X(spawn) X(crowdT) X(aspect) X(fov) X(rwyH) X(north) X(place) X(t) X(carsT) X(led) X(night) X(rain) X(dry) X(storm) X(wind) X(smokes) X(smoke) X(boomed) X(looks) X(ctl) \
+#define SP_NUMS(X) X(high) X(arm) X(spawn) X(crowdT) X(aspect) X(fov) X(rwyH) X(north) X(place) X(t) X(carsT) X(led) X(night) X(rain) X(dry) X(storm) X(wind) X(smokes) X(smoke) X(boomed) X(looks) X(ctl) X(shut) \
   X(seat) X(boom) X(shock) X(lanes) X(due) X(pieces) X(sees)
 #define N_(n) double n;
   SP_NUMS(N_)
@@ -68,7 +68,7 @@ struct Going {
     const Vehicle A = vehicleAt(d, n); const Head& h = A.h; Whole& R = W(); Afoot& K = *R.its<Afoot>(Whole::AFOOT); Play& P = *R.its<Play>(Whole::PLAY); if (j.what == Sortie::SPOT || j.what == Sortie::OUT) { FL.EN = {}; FL.EN.shapes = R.in.built != 0; }
     switch (j.what) {
       case Sortie::ACT: act((int)j.a, A); return true;
-      case Sortie::SPOT: { const bool any = outOf(A, 0, K.seats); if (any) { spot = get(FL.O); way = FL.O[3]; } S->spotted(p_clock(), any); return true; }
+      case Sortie::SPOT: { const bool any = shut == 0 && outOf(A, 0, K.seats); if (any) { spot = get(FL.O); way = FL.O[3]; } S->spotted(p_clock(), any); return true; }
       case Sortie::OUT: { m_step(SP_OUTS); if (K.you) K.you->place(spot.x, spot.z, way, spot.y + 1); was = (int)rig().mode == Eye::COCKPIT ? (double)Eye::CHASE : rig().mode; rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); C().setVehicle(Controls::WALK); S->B->tellText(border::Run::Tell::station, "", 0, 0, 0); S->stepped(true); return true; }
       case Sortie::IN_: m_step(SP_BACK); C().setVehicle((int)ctl); turned(rig().set((int)was, its<Berths>(SEATS), A)); rig().forget(Eye::LIVE); S->stepped(false); return true;
       case Sortie::FIX: if (K.you) { K.you->fixing = FIXING; K.you->tick = 0; } return true;

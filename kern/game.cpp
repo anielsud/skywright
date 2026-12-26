@@ -439,3 +439,4 @@ namespace roadnet {
 #include "placeSoil.h"
 #include "placeWaters.h"
 #include "roadFlow.h"
+#include "outing.h"

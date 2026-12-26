@@ -14,8 +14,8 @@ const ROCKET_BODIES = new Set(['fus_rocket']); // (one of these makes the whole 
 const FACT = 43, FACE = 16, COL = 10, GIST = 37; // (numbers each: kern/bench.h Fact, Face, Col; kern/made.h Gist)
 saysOf((id) => PARTS[id]?.name);
 
-// what each part is, given once
-function facts(E) {
+// what each part is, given once (and packed for the app: tools/native/app/parts.mjs)
+export function facts(E) {
   const F = [], S = [], C = [], G = [], H = [], y = (v) => (v ? 1 : 0), ids = Object.keys(PARTS); for (const id of ids) number(id);
   for (const id of names.slice(0, ids.length)) {
     const d = PARTS[id], I = partInfo(id), e = d.engine, g = d.gear, solid = new THREE.Box3().setFromPoints(I.hull), cols = measuresOf(id).columns || [];
