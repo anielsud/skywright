@@ -15,3 +15,8 @@ export async function oldCity(W, composed = false) {
   let C = made.get(W); if (C) return C; const { CityScenery } = await import('./ref/realCity.js'), cut = FACADE_CUT.on, w = Object.create(W, { later: own([]), startAt: own(null), destruct: own(null) }), yields = W.layout?.yieldFar; if (composed) FACADE_CUT.on = false;
   try { C = new CityScenery(w, W.real, W.group); } finally { FACADE_CUT.on = cut; if (W.layout) W.layout.yieldFar = yields; } made.set(W, C); WorldK.of(W).ends.add(() => { made.delete(W); C.free(); }); return C;
 }
+// a low tile (its number in city.bin) brought in by flying to it, and let go of by flying off: the middle of it, and whether it is in
+export const middle = (C, k) => { const H = C.city.hdr, t = H.tiles[k]; return [H.x0 + (t[0] + 0.5) * H.tile, H.z0 + (t[1] + 0.5) * H.tile]; };
+export const isIn = (C, k) => !!C.read(17, k)[0];
+export function bring(C, k, stepping) { const [x, z] = middle(C, k); stepping(() => { for (let n = 0; !isIn(C, k); n++) { if (n > 3000) throw new Error(`tile ${k} never came in`); C.update(1 / 60, { x, y: 60, z }); } }); }
+export function away(C, stepping) { stepping(() => { for (let n = 0; n < 4; n++) C.update(1 / 60, { x: 4e5, y: 60, z: 4e5 }); }); }

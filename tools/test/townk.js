@@ -1,4 +1,4 @@
-// Node suite: the near city's choices in C++ (kern/town.h, src/cityDraw.js) against the JavaScript they were ported from
+// Node suite: the near city's choices in C++ (kern/town.h, ref/cityDraw.js) against the JavaScript they were ported from
 // (tools/test/ref/town.js), over a made-up city flown through at random: what each group, cell and roof furniture draws, the low
 // tiles wanted, each cell's relief by its squares with a builder that answers late. (What is then drawn: citydraw.js)
 export const nodeSuite = { files: ['kern/town.h', 'kern/game.cpp', 'kern/cityDraw.h', 'tools/test/ref/cityDraw.js', 'tools/test/ref/town.js', 'tools/test/townk.js'], headless: true };

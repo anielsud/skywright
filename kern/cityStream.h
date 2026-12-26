@@ -101,7 +101,7 @@ enum { SENT, SEEN_NEXT, BACK };
 struct Job { i32 n, kind, id, on, key, end, state; bool named; Answer* A; }; // (id: its tile or group; named: its facade programs have their numbers)
 struct Line { double a[4], w; i32 k[4]; };
 struct Strip { i32 i, j; u8 state; Row<Line> s; }; // (a chunk of the layout's street lines: 0 not asked for, 1 coming, 2 in)
-enum Count { N_TALL, N_TRIS, N_FAR_QUADS, N_FAR_VERTS, N_FAR_IDX, N_CHUNKS, N_NEAR_VERTS, N_ROOM, N_KEPT, N_KEPT_I, N_VERTS, N_GROUP_TRIS, N_GROUP_NEAR, N_OVER, N_HASH, N_BUILT, N_BATCHES, N_REL_MADE, N_REL_TRIS, N_REL_VERTS, N_REL_FE, N_REL_1, N_REL_2, N_REL_3, N_BOXES, N_TANKS, N_WORKER, N_ASKED, N_LINES, N_LINE_CHUNKS, N_FAR_MADE, N_TALL_MS, N_TALL_MOST, N_FAR_MS, N_FAR_MOST, N_REL_MS, COUNTS };
+enum Count { N_TALL, N_TRIS, N_FAR_QUADS, N_FAR_VERTS, N_FAR_IDX, N_CHUNKS, N_NEAR_VERTS, N_ROOM, N_KEPT, N_KEPT_I, N_VERTS, N_GROUP_TRIS, N_GROUP_NEAR, N_OVER, N_HASH, N_BUILT, N_BATCHES, N_REL_MADE, N_REL_TRIS, N_REL_VERTS, N_REL_FE, N_REL_1, N_REL_2, N_REL_3, N_BOXES, N_TANKS, N_WORKER, N_SEEN, N_LINES, N_LINE_CHUNKS, N_FAR_MADE, N_TALL_MS, N_TALL_MOST, N_FAR_MS, N_FAR_MOST, N_REL_MS, COUNTS };
 static constexpr double PQ_ = 16, FAR_D = 1000, FURN_FAR = 400, TALL_NOW = 2000, TALL_SITE = 300, TALL_VIEW = 4000, HERE_IDLE = 10000, LINES_PAD = 64, DECK_LOW = 5, SOON = 1e6;
 static const int FNP_ = 24, NCELL_ = 64, NFAC_ = 256, HERE = queue::JobQueue::MOST, WAITING_ = 6 << 20, FAR_BATCH = 2000, FAR_NOW = 400, FAR_SEND = 4000000, REL_BATCH = 300, REL_VERTS = 60000, NEED = 2; // (HERE: the page's own builder, after the workers')
 #define DRAW(x) ({ AtHome home_; c->x; }) /* (what is drawn outlasts the place: in the session's memory) */
@@ -405,7 +405,7 @@ struct Stream {
   static const double* fac_(Answer* A) { const double* f[17]; fields(A->D, f); return f[J_FAC]; }
   void now_(int kind, int k) { Job j = {0, kind, k, HERE, 0, 0, BACK, true, 0}; Answer* A = made(kind, k); begin(j, A, true); while (!stepIn()); finish(); }
   // an answer: its worker is free; its facade programs get their numbers once those of all asked for before it have
-  void seen(int k) { Job& j = jobs.p[k]; j.state = BACK; release(j.on, j.n); count[N_ASKED]++; if (j.kind == ::JOB_LOW) tallTurn = farTurn = true; else if (j.kind == ::JOB_TALL) { tallTurn = false; farTurn = true; } names(); }
+  void seen(int k) { Job& j = jobs.p[k]; j.state = BACK; release(j.on, j.n); count[N_SEEN]++; if (j.kind == ::JOB_LOW) tallTurn = farTurn = true; else if (j.kind == ::JOB_TALL) { tallTurn = false; farTurn = true; } names(); }
   void names() { for (int k = 0; k < jobs.n; k++) { Job& j = jobs.p[k]; if (j.kind != ::JOB_LOW && j.kind != ::JOB_TALL) continue; if (j.state != BACK) return; if (j.named) continue; j.named = true; if (j.end != ::JOB_DONE) continue; areset(); j.A = open(j.key); name(j.A, fac_(j.A)); } }
   void back(int n, int e, double t_) { // (from a worker)
     now = t_; int k = 0; while (k < jobs.n && (jobs.p[k].on == HERE || jobs.p[k].n != n)) k++; if (k == jobs.n) { m_cityDrop(id, n); return; } jobs.p[k].end = e; if (e == ::JOB_BAD) { stop(true); return; } if (e == ::JOB_CANT) { const Job j = jobs.p[k]; jobs.cut(k); release(j.on, n); m_cityDrop(id, n); names(); return; } /* (a stored file that isn't this game's: the page has said which; it stays unbuilt) */ seen(k); if (!inline_ && !going(::JOB_TALL) && tallQ.n && tallMine() && !yields(::JOB_TALL)) tallNext(); // (the next tall group's sent at once, not a frame later)

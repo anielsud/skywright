@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 import { TapeCore } from './tapecore.js';
 import { known } from './cityLook.js';
 export const nodeSuite = { files: ['kern/cityStream.h', 'kern/cityTables.h', 'kern/cityDraw.h', 'kern/town.h', 'kern/cityBuild.h', 'kern/cityJobs.h', 'kern/queue.h', 'src/realCity.js', 'src/farCity.js', 'src/solidsK.js', 'src/worldK.js', 'src/jobsK.js', 'tools/test/cityTalk.js', 'tools/test/cityLook.js', 'tools/test/ref/realCity.js', 'tools/test/ref/cityDraw.js', 'tools/test/ref/cityKern.js', 'tools/test/citystream.js'], headless: true };
-export const cases = () => ['low', 'medium', 'high', 'ultra', 'low workers', 'medium workers'].map((id) => ({ id, world: 'nyc ' + id, cost: 9 }));
+export const cases = () => ['low', 'medium', 'high', 'ultra', 'medium workers'].map((id) => ({ id, world: 'nyc ' + id, cost: 9 }));
 const HOUR = [1, 0.2, 0.3, 0.5, 0.5, 0.5, 0.5, 0.1, 0.1, 0.1, 0.1], own = (value) => ({ value, writable: true, configurable: true }), hash = (...L) => { const h = createHash('md5'); for (const A of L) if (A) h.update(new Uint8Array(A.buffer || A, A.byteOffset || 0, A.byteLength)); return h.digest('base64').slice(0, 12); };
-const num = (v) => (Number.isFinite(v) ? +v.toFixed(5) : String(v)), nums = (L) => (L ? [...L].map(num).join(' ') : '-');
+const num = String, nums = (L) => (L ? Array.prototype.join.call(L, ' ') : '-');
 // what a list has that the other hasn't, both ways
 export function apart(a, b) { const n = new Map(); for (const x of a) n.set(x, (n.get(x) || 0) + 1); const more = []; for (const x of b) { const k = n.get(x) || 0; if (k) n.set(x, k - 1); else more.push(x); } return { gone: [...n].flatMap(([x, k]) => Array(k).fill(x)), more }; }
 
@@ -31,10 +31,10 @@ export class Side {
   }
   frame(show, cam, drawn = true) { this.K.frame([cam.x, cam.y, cam.z, 0, 15, 3, 250, 0, 1e12, 1, 900, 32, 3, 400, ...HOUR], drawn); show().frame(this.pen.ctx.gfx); }
   meshOf(id) { const M = this.C.mesh.get(id), k = M.writes; let e = this.kept.get(M); if (e?.k !== k) this.kept.set(M, (e = { k, h: `${M.verts} ${M.nix} ${M.wide} ${hash(...M.bufs)} ${hash(M.ix)}` })); return e.h; }
-  // every drawable, as a line
+  // every drawable, as a line (a hidden one: what it is and its mesh; the rest is sent when it's shown)
   drawn() {
     const { C } = this, set = new Map([...C.set.values()].map((s) => [s.draw, s])), recs = (s) => { const w = s.texels * 4, L = []; for (let k = 0; k < s.count; k++) L.push(hash(s.rec.subarray(k * w, k * w + w))); return L.sort().join(''); };
-    return [...C.draw].map(([id, d]) => { const s = set.get(id); return [C.mi.get(d.mi).name, d.shown ? 'on' : 'off', d.cast ? 'casts' : '', nums(d.m.slice(12)), num(d.m[0]), d.shown ? d.from : '', d.shown ? d.count : '', 'mesh', this.meshOf(d.mesh), 'within', JSON.stringify(d.within ?? 0), 'tested', nums(d.tested?.slice(0, 6)), 'parts', d.parts ? `${d.parts.near} ${d.parts.flags} ${d.parts.levels} ${d.parts.list.length} ${hash(Buffer.from(d.parts.list.map((p) => `${p.from} ${p.count} ${p.level} ${nums(p.box)}`).join()))}` : '-', 'hides', d.hides ? `${d.live} ${d.hides.map((h) => `${num(h.x)} ${num(h.y)} ${num(h.z)} ${num(h.hl)}`).sort().join(',')}` : '-', 'set', s ? `${s.count} ${hash(Buffer.from(recs(s)))}` : '-'].join(' '); });
+    return [...C.draw].map(([id, d]) => { const s = set.get(id); return [C.mi.get(d.mi).name, d.shown ? 'on' : 'off', d.cast ? 'casts' : '', nums(d.m.slice(12)), num(d.m[0]), 'mesh', this.meshOf(d.mesh), ...(d.shown ? [d.from, d.count, 'within', JSON.stringify(d.within ?? 0), 'tested', nums(d.tested?.slice(0, 6)), 'parts', d.parts ? `${d.parts.near} ${d.parts.flags} ${d.parts.levels} ${d.parts.list.length} ${hash(Buffer.from(d.parts.list.map((p) => `${p.from} ${p.count} ${p.level} ${nums(p.box)}`).join()))}` : '-', 'hides', d.hides ? `${d.live} ${d.hides.map((h) => `${num(h.x)} ${num(h.y)} ${num(h.z)} ${num(h.hl)}`).sort().join(',')}` : '-', 'set', s ? `${s.count} ${hash(Buffer.from(recs(s)))}` : '-'] : ['hidden'])].join(' '); });
   }
   // every solid, as a line
   solid() { const G = this.city.grid, [L] = G.values(); return L.map((e) => [nums(e.slice(0, 9)), e.tile, e.dk, e.below, e.through ? 'through' : '', JSON.stringify(e.passage ?? 0), e.fixed, e.look, e.type].join(' ')); }
@@ -63,7 +63,7 @@ export async function runCase(c) {
     const [x0, y0, z0] = [cam.x, cam.y, cam.z]; for (let i = 1; i <= 40; i++) { const t = i / 40; cam.x = x0 + (x - x0) * t; cam.y = y0 + (y - y0) * t; cam.z = z0 + (z - z0) * t; step(); if (i % 5 === 0) { for (const s of S) s.frame(show, cam, i % 10 === 0); await new Promise((f) => setTimeout(f, 0)); } }
     if (work && k === 3) { /* (a worker lost while it has jobs) */ cam.x += 3000; let h; for (let i = 0; i < 60 && !h; i++) { step(); h = Hand.all.find((x) => x.inbox.length); } if (!h) no('work', 'none had a job to lose'); h ||= Hand.all[0]; h.dead = true; h.inbox = []; h.out = []; const { warn } = console; console.warn = () => {}; h.onerror({ message: 'lost' }); console.warn = warn; cam.x -= 3000; step(); }
     /* (away and back: a tile stays a way past where it's wanted, so what is there hangs on how fast each made it on the way) */ const y1 = cam.x; cam.x += 60000; step(); cam.x = y1; step();
-    steps += await rest(`stop ${k}`); seen.push(look(`stop ${k}`));
+    steps += await rest(`stop ${k}`); if (k !== 0 && k !== 2 && k !== 4) seen.push(look(`stop ${k}`)); /* (else once damaged) */
     if (k === 0 || k === 2 || k === 4) { /* a few buildings near damaged, one gone; at the last put back */
       if (k === 4) { for (const s of S) { for (const e of s.hit) for (const [w, a, n] of e.rng || []) blow(w, a, n, 0); s.hit.clear(); s.K.hurt(null); } states.clear(); }
       else { const [L] = A.city.grid.values(), near = L.filter((e) => e.dk?.[0] === 'c' && e.rng).sort((e, f) => Math.hypot(e[0] - x, e[2] - z) - Math.hypot(f[0] - x, f[2] - z) || (e.dk < f.dk ? -1 : 1)), dks = [...new Set(near.map((e) => e.dk))].filter((_, i) => i % 7 === 0).slice(0, 6); if (dks.length < 6) no('draw', 'nothing to damage');

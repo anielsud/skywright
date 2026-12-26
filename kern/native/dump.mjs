@@ -22,7 +22,7 @@ for(const [far,d] of ['n','f','t','p'].entries()){const L=index[d];for(let k=0;k
 J.inPlace('square')({z:new Uint8Array(40),a:0,c:0,far:0,sea:0,names});shut(); // (and one that is no file)
 
 // ---- New York, on one worker's module
-const {groupsOf,pair}=await import(R+'tools/test/citykern.js'),{worldAt}=await import(R+'tools/test/node/world.mjs'),{reliefList,reliefFlat}=await import(R+'src/cityKern.js'),{FAR_NP}=await import(R+'src/cityBuild.js');
+const {groupsOf,pair}=await import(R+'tools/test/citykern.js'),{worldAt}=await import(R+'tools/test/node/world.mjs'),{reliefList,reliefFlat}=await import(R+'tools/test/ref/cityKern.js'),{FAR_NP}=await import(R+'src/cityBuild.js');
 const {C,js}=await groupsOf(),{world:w}=await worldAt('nyc'),run=new J.Runner(),told=(o)=>{const r=run.run(J.GROUND,o.b,o.ext);if(r.end)throw Error(r.why);};open('jobs_nyc');
 const U=w.roadGroup.userData,net=w.net,road=J.inPlace('road',run),flora=J.inPlace('flora',run),struct=(k)=>net.roads[k].bridge?.some(Boolean)||net.roads[k].tube?.some(Boolean);
 const S=400,busy=[...U.tiles].sort((a,b)=>b.roads.length-a.roads.length),T0=busy[60],near=[];for(let k=0;k<index.n.length;k+=2)near.push([Math.hypot((index.n[k]+.5)*S-T0.x,(index.n[k+1]+.5)*S-T0.z),index.n[k],index.n[k+1]]);near.sort((p,q)=>p[0]-q[0]);
