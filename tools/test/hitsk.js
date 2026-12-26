@@ -36,7 +36,7 @@ export async function runCase(c) {
     for (let k = 0; k < 80; k++) { const f = L[Math.floor(R() * L.length)][6]; let x = 0, z = 0; for (let i = 0; i < f.length; i += 2) { x += f[i] * 2 / f.length; z += f[i + 1] * 2 / f.length; } P.push({ x, y: W.heightAt(x, z) + 2, z }); }
     for (const p of P) got.push([H.walls(p.x, p.z, 6).length, H.at(p, false)]); const n1 = V.parts.open; add('chunks built because something came near, and only those', n1 < n0 && n1 > 0, `${n0} to do, now ${n1}`);
     group('what stands in them', { building: 25 }, (say) => P.forEach((p, i) => say(point(p, false) || (got[i][1] !== old.what(p, false) ? `first ${got[i][1]} at ${p.x}, ${p.z}` : got[i][0] !== old.wallBoxes(p.x, p.z, 6).length ? `first ${got[i][0]} walls at ${p.x}, ${p.z}` : '')))); add('...no more chunks than the page itself would have built', V.parts.open === n1, `${n1} to do, then ${V.parts.open}`);
-    delete H.grid; delete old.grid; H.look(); V.free(); W2.building.end();
+    delete H.grid; delete old.grid; H.look(); H.at(P[0], false); /* (told of its own again before the other goes) */ V.free(); W2.building.end();
   }
   // ---- buildings
   const E = [...G.values()].flat(), some = (L, n) => Array.from({ length: Math.min(n, L.length) }, () => L[Math.floor(R() * L.length)]), odd = some(E.filter((e) => { e.parts; return e.parts?.length > 1; }), 150);

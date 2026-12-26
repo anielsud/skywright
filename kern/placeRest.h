@@ -29,10 +29,10 @@ static void makingEnd(Making& M) {
 }
 EX(plGone) void plGone() { if (thePlace->making) makingEnd(theMaking()); }
 EX(crStride) void crStride(double s) { FOLK_STRIDE = s; }
-// what the last steps made, taken by whoever lets it go from now on; 0: none, or taken already. The wreck: another, then
-EX(plFolk) crowd::Folk* plFolk() { Making& M = theMaking(); crowd::Folk* p = M.folk; M.folk = 0; return p; }
-EX(plWreck) Wreck* plWreck() { Making& M = theMaking(); Wreck* p = M.wreck ? M.wreck : wreckOf(M.tier); M.wreck = 0; return p; }
-EX(plOuter) nature::Outer* plOuter() { Making& M = theMaking(); nature::Outer* p = M.outer; M.outer = 0; return p; }
+// what the last steps made, taken by whoever lets it go from now on; 0: none, or taken already. The wreck: another, then (and in a place the World moved to, which no build was in)
+EX(plFolk) crowd::Folk* plFolk() { if (!thePlace->making) return 0; Making& M = theMaking(); crowd::Folk* p = M.folk; M.folk = 0; return p; }
+EX(plWreck) Wreck* plWreck(int tier) { Making* M = thePlace->making; if (!M || !M->wreck) return wreckOf(tier); Wreck* p = M->wreck; M->wreck = 0; return p; }
+EX(plOuter) nature::Outer* plOuter() { if (!thePlace->making) return 0; Making& M = theMaking(); nature::Outer* p = M.outer; M.outer = 0; return p; }
 }
 
 namespace squares {

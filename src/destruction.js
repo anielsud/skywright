@@ -51,7 +51,7 @@ export class Destruction {
   // its side in the World's module, made with it (kern/placeRest.h ruin); the module made again (never in a flight): all whole again
   here() {
     const K = WorldK.of(this.w), E = K.E; if (K !== this.K) {
-      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } this.K = K; this.p = E.plWreck() >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; this.looksIn = null; K.hits.look();
+      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } this.K = K; this.p = E.plWreck(['low', 'medium', 'high', 'ultra'].indexOf(this.w.qName)) >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; this.looksIn = null; K.hits.look();
     }
     const f = this.fx?.p && this.fx.E === E ? this.fx.p : 0; if (f !== this.fxOn) E.wrFx(this.p, (this.fxOn = f)); return E;
   }

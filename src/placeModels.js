@@ -8,8 +8,9 @@ import { plantsReady } from './plantModels.js';
 // (and what grows there: plantModels.js, a file of its own.)
 // Asked for at once, waited for only where a World is about to be made (main.js startFlight): the hangar needs none of it.
 let FILE = null, coming = null;
-export const placesReady = () => (coming ||= (async () => { const plants = plantsReady(); plants.catch(() => {}); FILE = await loadModels('places'); await plants; })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
-placesReady().catch((e) => console.warn(e));
+const fetched = () => (coming ||= (async () => { FILE = await loadModels('places'); })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
+export const placesReady = () => Promise.all([fetched(), plantsReady()]);
+fetched().catch((e) => console.warn(e));
 export const parkIds = () => Object.keys(FILE?.H.parks || {});
 // park id's model: { coll(): the triangles you can drive on, meshes(): its shapes by material (or just the one asked for), and the rest as it was written }
 export function parkModel(id) {
