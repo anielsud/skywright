@@ -99,6 +99,7 @@ const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, 
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }
 Figure* runFigure() { return R.fig; }
 Yard* runYard() { return game_hgOf(R.B); }
+const Wind* runWind() { static Wind w; if (!R.wind) return nullptr; const auto at = [](int k) { return game_waAt(R.wind, k); }; w = { (const double*)at(0), (const double*)at(1), at(2), at(3) }; return &w; }
 Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 void runClear() { R.why.clear(); }
 void runDice(uint32_t seed) { R.gDice = seed; }
