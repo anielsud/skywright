@@ -22,6 +22,16 @@ export const shop = () => Shop.of(() => { const f = FILE_(), H = f.H; return { t
 // ---------- a paint's record as a material ----------
 const KIND = [THREE.MeshBasicMaterial, THREE.MeshStandardMaterial, THREE.MeshPhysicalMaterial], MAPS = ['map', 'roughnessMap', 'metalnessMap', 'bumpMap', 'emissiveMap', 'alphaMap', 'aoMap', 'normalMap'];
 const DID = { TINT: 1, CABIN: 2, LAMP: 4, LIVERY: 16, COLOUR: 32, PBR: 64, RELIEF: 128 };
+// Two paints alike in all that shows are one material, whichever works each lies in (a works fills up and another takes over, with boats half built: what was painted in both would
+// be drawn apart). ALIKE: what one looks like -> it, for as long as something holds it; one that is somebody's own is never another's
+const ALIKE = new Map(), OBJ = new WeakMap(); let objs = 0; const idOf = (x) => { if (x === null || typeof x !== 'object') return x; if (!OBJ.has(x)) OBJ.set(x, `#${++objs}`); return OBJ.get(x); };
+const letAlike = new FinalizationRegistry((q) => { if (!ALIKE.get(q)?.deref()) ALIKE.delete(q); });
+function paintOf(P, k, scheme) {
+  const E = P.E, p = E.paintAt(k) >>> 0, b = E.memory.buffer, i = new Int32Array(b, p + 192, 32).slice(); if (i[26]) return made(P, k, scheme); /* (own) */
+  const N = P.paints, names = N.named?.length === N.kinds.size + 1 ? N.named : (N.named = [0, ...N.kinds.keys()]), said = (n) => (n ? idOf(names[n]) : 0), pic = (n) => (n && N.pics[n] ? N.pics[n].uuid : 0), base = N.mats[i[25]];
+  const q = [...new Float64Array(b, p, 24), ...i.subarray(0, 6), ...Array.from(i.subarray(6, 14), pic), said(i[14]), said(i[15]), said(i[16]), i[17], i[18], i[19], i[24], i[27], i[29], i[24] & DID.LIVERY ? scheme : '', base?.name, i[25] === k].join('|');
+  let m = ALIKE.get(q)?.deref(); if (!m) { m = made(P, k, scheme); ALIKE.set(q, new WeakRef(m)); letAlike.register(m, q); } return m;
+}
 function made(P, k, scheme) {
   const E = P.E, p = E.paintAt(k) >>> 0, b = E.memory.buffer, d = new Float64Array(b, p, 24).slice(), i = new Int32Array(b, p + 192, 32).slice(), did = i[24], base = P.paints.mats[i[25]] || null; if (i[25] === k && base) return base; // (as the page made it)
   const m = new KIND[i[0]](), f = i[2], on = (q) => (f & q) !== 0, lit = i[0] > 0; m.name = base?.name || ''; m.color.setRGB(d[0], d[1], d[2]); m.opacity = d[16]; m.alphaTest = d[19]; m.side = i[1]; m.blending = i[3]; m.blendSrc = i[4]; m.blendDst = i[5];
@@ -58,7 +68,7 @@ export class Built {
   }
   // what moves it: a vehicle's numbers, or nothing
   fly(ac) { this.vessel?.end(); this.vessel = new Vessel(this, ac, this.shop.parts(this.V)); for (const q of this.solos) q.S = this.vessel; for (const h of this.hung) this.hook(h); this.aboard?.by(this.vessel); this.follow(); }
-  material(k) { let m = this.mats.get(k); if (m) return m; const M = (this.shop.made ||= new Map()), E = this.shop.E, key = flagsOf(E, k) & DID.LIVERY ? `${k} ${this.design.livery}` : k; /* (a scheme's paints are its own) */ m = M.get(key); if (!m) M.set(key, (m = made(this.shop, k, this.design.livery))); if (this.heat && m.isMeshStandardMaterial && !m.transparent) this.held.push((m = heatMaterial(m, this.heat))); this.mats.set(k, m); return m; }
+  material(k) { let m = this.mats.get(k); if (m) return m; const M = (this.shop.made ||= new Map()), E = this.shop.E, key = flagsOf(E, k) & DID.LIVERY ? `${k} ${this.design.livery}` : k; /* (a scheme's paints are its own) */ m = M.get(key); if (!m) M.set(key, (m = paintOf(this.shop, k, this.design.livery))); if (this.heat && m.isMeshStandardMaterial && !m.transparent) this.held.push((m = heatMaterial(m, this.heat))); this.mats.set(k, m); return m; }
   geometry(a, at, nv, ni, w, ix, names) { // (a: where each list is)
     const E = this.shop.E, g = new THREE.BufferGeometry(); names.forEach(([n, z, t], k) => { const p = a[at + k] >>> 0; if (p) g.setAttribute(n, new Lent(E, TYPES[t], p, nv * z, z, t > 0, this)); });
     if (ix) g.setIndex(new Lent(E, w === 2 ? Uint16Array : Uint32Array, ix >>> 0, ni, 1, false, this)); return g;

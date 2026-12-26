@@ -23,6 +23,7 @@ import { LOCATIONS } from '../../src/world.js';
 import { loadReal } from '../../src/realworld.js';
 import { placesReady } from '../../src/placeModels.js';
 import { picturesReady } from '../../src/pictures.js';
+import { STEP } from '../../src/stepClock.js';
 export const nodeSuite = { files: ['kern/here.h', 'kern/mem.h', 'kern/show.h', 'kern/game.cpp', 'src/worldK.js', 'src/lentK.js', 'src/showK.js', 'src/world.js', 'src/squares.js', 'src/keptK.js', 'tools/test/places.js'] };
 export const cases = () => [{ id: 'in and out', cost: 25 }, { id: 'two at once', cost: 1 }];
 
@@ -31,8 +32,8 @@ const use = (p = 0) => { const { E } = noWorld(), [pieces, bytes, blocks, held, 
 function runs(p) { const { E } = noWorld(), out = [], { first } = use(p), U = new Uint32Array(E.memory.buffer); for (let a = first; a; a = U[a >>> 2]) { let b = a + 16; while (U[b >>> 2]) b += 16 + U[b >>> 2]; out.push([a, b + 16 - a]); } return out; }
 // the blocks in use in a run: [where, how many bytes]
 function blocks([a]) { const U = new Uint32Array(noWorld().E.memory.buffer), out = []; for (let b = a + 16; U[b >>> 2]; b += 16 + U[b >>> 2]) if (!(U[(b >>> 2) + 1] & 1)) out.push([b + 16, U[b >>> 2]]); return out; }
-// what still points at one of those that went (starts): the module's own variables, the session's blocks (but for the scratch arenas', kern/cityNum.h T and K, 256 KB each: nothing there is read again)
-function pointing(starts) { const { E } = noWorld(), U = new Uint32Array(E.memory.buffer), [at, n] = fixedOf(E), out = [], look = (what, a, n) => { for (let i = a >>> 2; i < (a + n) >>> 2; i++) if (starts.has(U[i])) out.push(`${what} ${a}, ${i * 4 - a} on: ${U[i]}`); }; look('the variables', at, n); for (const r of runs(0)) for (const [a, n] of blocks(r)) if (n !== 262160) look(`the block of ${n}`, a, n); return out; }
+// what still points at one of those that went (starts): the module's own variables, the session's blocks (but for the scratch arenas', kern/cityNum.h T and K, 256 KB each, and a slab of the module's own, whatever its size: how much it holds is said in its head, kern/mem.h Slab. Nothing there is read again)
+function pointing(starts) { const { E } = noWorld(), U = new Uint32Array(E.memory.buffer), [at, n] = fixedOf(E), out = [], look = (what, a, n) => { for (let i = a >>> 2; i < (a + n) >>> 2; i++) if (starts.has(U[i])) out.push(`${what} ${a}, ${i * 4 - a} on: ${U[i]}`); }; look('the variables', at, n); for (const r of runs(0)) for (const [a, n] of blocks(r)) if (n !== 262160 && U[(a >>> 2) + 1] !== n - 16) look(`the block of ${n}`, a, n); return out; }
 const spoil = (L) => { const B = new Uint8Array(noWorld().E.memory.buffer); for (const [a, n] of L) B.fill(0xdb, a, a + n); };
 // (what only goes once nothing holds it, a vehicle, a place's own module: made to go now)
 async function swept() { setFlagsFromString('--expose-gc'); const gc = runInNewContext('gc'); for (let k = 0; k < 4; k++) { gc(); await new Promise((r) => setTimeout(r, 5)); } }
@@ -68,6 +69,7 @@ export async function runCase(c, { presets }) {
     const kept = E.halloc(4096) >>> 0; new Uint8Array(E.memory.buffer, kept, 4096).fill(7); a.halloc(3e6); const mine = b.halloc(5e6) >>> 0; new Uint8Array(b.memory.buffer, mine, 5e6).fill(9); const L1 = runs(a.place); ka.end(); spoil(L1); ok('one left: the other and the session as they were', new Uint8Array(b.memory.buffer, mine, 5e6).every((q) => q === 9) && new Uint8Array(E.memory.buffer, kept, 4096).every((q) => q === 7)); ok('nothing more is asked of what is left', a.halloc(64) === 0 && a.at(1, 2, 3) === 0);
     E.hfree(kept); kb.end(); ok("the session's heap as it was", same(use(), s0), JSON.stringify([s0, use()])); return out;
   }
+  const stepped = STEP.on; STEP.on = true; /* (what a frame has time for, not by this machine's clock: fewer trees stood by the road on a busy one) */
   try {
     const seen = {}, after = [], ids = process.env.PLACES?.split(',') || ['islands', 'canyon', 'islands', 'canyon']; let peak = 0, room = 0;
     for (const id of ids) {
@@ -76,6 +78,6 @@ export async function runCase(c, { presets }) {
       await swept(); const { E } = noWorld(); E.areset(); E.atrim(); const u = use(); after.push({ id, blocks: u.blocks, held: u.held }); if (seen[id]) ok(`${id}: as it was the first time`, seen[id] === went, seen[id] === went ? went.slice(0, 200) : `${seen[id]}, now ${went}`); else seen[id] = went; const size = E.memory.buffer.byteLength; if (after.length === 2) room = size; if (after.length > 2) ok(`${id}, again: no more memory than the first time round, but for where its gaps are`, size <= room * 1.25, `${size} of ${room}`);
     }
     const [, , a, b] = after; ok("the session's heap no more after the second round than the first", a.blocks <= after[1].blocks && b.blocks === after[1].blocks && b.held === after[1].held, JSON.stringify(after)); ok('nothing of the session\'s points into what went', !points.length, points.slice(0, 5).join('; ')); ok('there was something to give back', peak > 5e6, `${(peak / 1e6).toFixed(1)} MB at most, ${spoilt} pieces`);
-  } finally { Math.random = chance; }
+  } finally { Math.random = chance; STEP.on = stepped; }
   return out;
 }
