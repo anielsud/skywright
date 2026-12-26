@@ -237,7 +237,7 @@ const STILL = 20, STILL_S = 30;
 export function streamState(F) {
   const W = F.world, L = W.layout, c = W.towns?.city, st = sky().gfx.core.stats || {}, n = (v) => (typeof v === 'number' ? v : v?.length ?? v?.size ?? (v ? 1 : 0));
   const jobs = { ...(L ? { 'layout.queue': n(L.queue), 'layout.busy': L.busy || 0, 'layout.loading': L.loading || 0, 'layout.done': n(L.done) } : {}),
-    ...(c ? { 'city.tallQ': n(c.tallQ), 'city.tallJob': n(c.tallJob), 'city.tallArr': n(c.tallArr), 'city.lowArr': n(c.lowArr), 'city.queue': n(c.queue), 'city.cwTiles': n(c.cwTiles) } : {}) };
+    ...(c ? Object.fromEntries(Object.entries(c.waiting).filter(([k]) => k === 'tall' || k === 'low').map(([k, v]) => ['city.' + k, v])) : {}) };
   const busy = Object.entries(jobs).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${v}`).join(', ') || null;
   return { why: W.waitingOn?.() ?? (W.loaded?.() === false ? 'world' : null), busy, drawn: L?.drawn?.size ?? null,
     later: W.later?.length || 0, drawables: st.drawables || 0, mesh: st.meshBytes || 0, tex: st.textureBytes || 0 };
@@ -246,7 +246,7 @@ export async function settle({ quiet = 2, max = 400, chunk = 0.5 } = {}) {
   const S = sky(), F = S.F; if (!F) throw new Error('settle: no flight');
   const ac = F.ac, x = ac.x.clone(), q = ac.q.clone(), pin = () => { ac.x.copy(x); ac.q.copy(q); ac.v.set(0, 0, 0); ac.w?.set?.(0, 0, 0); };
   F.world.finishLater?.(); // (what the game builds after the start (World.later, today's road tiles): done first, as a few seconds into a flight)
-  F.world.towns?.city?.tallFlush?.(); // (and the tall groups it queued for the city worker meanwhile: realCity.js tallLater)
+  F.world.towns?.city?.tallFlush?.(); // (and the tall groups it queued for the city worker meanwhile)
   const c0 = counters(); const held = {}; let calm = 0, rounds = 0, moved = 0, still = 0, tStill = performance.now(), st = streamState(F), last = JSON.stringify(st);
   const tell = () => `waiting on ${st.why || st.busy || 'nothing'}; ${rounds} rounds; state ${last}`;
   while (calm < quiet) {

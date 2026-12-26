@@ -64,7 +64,7 @@ export function latticeWas(w, grid, lat, js) {
   const F = fieldOf(w.real); if (!F) return js(w, grid, lat);
   const f = grid.f || 0, nf = f ? (lat.ni - 1) * f + 1 : 0, mf = f ? (lat.nj - 1) * f + 1 : 0, o = lat.ni * lat.nj, G = new Float32Array(o + nf * mf), R = w.real.fine;
   heightGrid(w, G.subarray(0, o), { x0: grid.x0, z0: grid.z0, sx: grid.sp, i0: lat.i0, j0: lat.j0, ni: lat.ni, nj: lat.nj, snap: true });
-  if (f) { const p = F.room(nf * mf * 4), t = F.place(w); F.E.fineGrid(F.p, R.x0, R.z0, R.sp, lat.i0 * f, lat.j0 * f, nf, mf, p); F.views(); G.set(new Float32Array(F.b, p, nf * mf), o); F.E.hfree(t); F.E.hfree(p); }
+  if (f) { const p = F.room(nf * mf * 4); F.place(w); F.E.fineGrid(F.p, R.x0, R.z0, R.sp, lat.i0 * f, lat.j0 * f, nf, mf, p); F.views?.(); G.set(new Float32Array(F.b, p, nf * mf), o); F.E.hfree(p); }
   return G;
 }
 

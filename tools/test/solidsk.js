@@ -2,12 +2,13 @@
 // (tools/test/ref/cityGrid.js), from the same builds' answers: the tall groups' as the World made them, and some low tiles'.
 import { inParts } from '../../src/setback.js';
 import { WorldK } from '../../src/worldK.js';
+import { oldCity } from './cityLook.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/solids.h', 'kern/game.cpp', 'src/solidsK.js', 'src/numPack.js', 'src/cityKern.js', 'src/realCity.js', 'tools/test/ref/cityGrid.js', 'tools/test/solidsk.js'], headless: true };
+export const nodeSuite = { files: ['kern/solids.h', 'kern/game.cpp', 'src/solidsK.js', 'src/numPack.js', 'tools/test/cityLook.js', 'tools/test/ref/realCity.js', 'tools/test/ref/cityGrid.js', 'tools/test/solidsk.js'], headless: true };
 export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 4 }];
 export async function runCase(c) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { worldAt } = await import('./node/world.mjs'), { SolidsK } = await import('../../src/solidsK.js'), { Grid } = await import('./ref/cityGrid.js'), { world: W } = await worldAt('nyc'), city = W.towns.city;
+  const { worldAt } = await import('./node/world.mjs'), { SolidsK } = await import('../../src/solidsK.js'), { Grid } = await import('./ref/cityGrid.js'), { world: W } = await worldAt('nyc'), city = await oldCity(W);
   const near = [...city.tiles.values()].filter((t) => !t.low && t.nLow > 100).sort((a, b) => Math.hypot(a.i - 20, a.j - 20) - Math.hypot(b.i - 20, b.j - 20)).slice(0, 4), had = new Set(city.grid.tapes);
   for (const t of near) city.buildLowStep(t, Infinity); const lows = city.grid.tapes.filter((T) => T && !had.has(T)), talls = city.grid.tapes.filter((T) => T && T.of.tile === null);
   const states = new Map(), back = []; const A = new Grid(), B = new SolidsK({ parts: (e, lz, t) => { e.lz = lz; e.lzT = t; }, restore: (e) => back.push(e.dk), damaged: () => states.values() }), of = (T) => ({ writer: (w) => w, tile: T.of.tile });

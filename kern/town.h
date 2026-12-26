@@ -12,7 +12,7 @@
 #include "stream.h"
 #include "grove.h"
 namespace game {
-enum { TK_GROUP = 0, TK_CELL, TK_LOW, TK_FAR, TK_FA, TK_FURN, TK_FARCITY, TK_N }; // (src/cityDraw.js KINDS)
+enum { TK_GROUP = 0, TK_CELL, TK_LOW, TK_FAR, TK_FA, TK_FURN, TK_FARCITY, TK_N }; // (src/realCity.js DRAWN_KINDS)
 enum { RD_o = 0, RD_n = 2, RD_tanks = 3, RD_hasStreet = 4, RD_hasF2 = 5, RD_yFloor = 6, RD_eave = 7, RD_wTop = 8, RD_raised = 13, RD_H = 32 }; // (a descriptor: cityRelief.h D_*)
 static const double TW_MOVE = 20, TW_PLAN = 100, TW_KEEP = 600, REL_SQ = 125, REL_CAST = 120, REL_MORE = 1.25; // (m the camera moves before the levels, the low tiles are looked at again; a low tile kept this much farther than built; relief: its squares, how near it casts, how much farther kept)
 struct TwRow {

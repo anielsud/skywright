@@ -1,5 +1,6 @@
 // What the compiled code would have drawn, read from where it has it (kern/traffic.h Out; kern/movers.h): the cars, their lamps, the birds, the lights, the boats, the rigs. For the old layers here, and the tools.
 import { WorldK } from '../../../../src/worldK.js';
+import { putIn } from '../../../../src/kernMod.js';
 // ---- the compiled code's records: where, how many, whether they changed since this was last asked, their box: 9 numbers of each
 const OUT = 88, seen = new Map();
 export function outs(E, p, n) {
@@ -7,7 +8,7 @@ export function outs(E, p, n) {
 }
 export const recordsOf = (E, I, k) => new Float32Array(E.memory.buffer, I[k * 9], I[k * 9 + 1] * 16);
 // a street's shapes, then its contact shadows (trafficK.js StreetK); pl: the camera's planes, or none: all of it
-export function carsDrawn(K, pl = null) { const E = K.E; E.areset(); E.trDraw(K.S, pl ? K.put(pl) : 0); return outs(E, E.trAt(K.S, 5) >>> 0, K.nShapes); }
+export function carsDrawn(K, pl = null) { const E = K.E; E.areset(); E.trDraw(K.S, pl ? putIn(E, pl, E.aalloc) : 0); return outs(E, E.trAt(K.S, 5) >>> 0, K.nShapes); }
 export function lampsLit(K) { const E = K.E, n = E.trAt(K.S, 8), f = (q) => new Float32Array(E.memory.buffer, E.trAt(K.S, q) >>> 0, n * 3); return { n, get p() { return f(6); }, get c() { return f(7); } }; }
 export const birdsDrawn = (K) => outs(K.E, K.E.trAt(K.S, 13) >>> 0, 1);
 export const signalsDrawn = (K) => outs(K.E, K.E.sgOut(K.p, 0) >>> 0, 4); // (poles, arms, heads, lamps)

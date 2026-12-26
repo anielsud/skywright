@@ -56,12 +56,13 @@ let main = null; const mainThread = () => (main ||= new Function('self', SRC + '
 export class GeoStream {
   // meta: the place's meta.json (lat0, lon0, north); inset: [x0, z0, x1, z1], the area the baked squares cover by
   // themselves (no tile wholly inside it is fetched); fallback: { h, c: [r, g, b] 0..1 } for ground with no data at all;
-  // carve: whether flat sea at the water level wl gets a floor (it does in realworld.js's own grids: carveFlatSea)
-  constructor(meta, inset, fallback, carve, wl) {
-    const E = (this.E = always('field', WASM, CLOCK)); if (!E) throw new Error('no WebAssembly here');
-    this.wl = carve ? wl : NaN; const d = putIn(E, Float64Array.of(meta.lat0, meta.lon0, meta.north || 0, ...inset, fallback.h, ...fallback.c, this.wl));
-    this.p = E.geoNew(d) >>> 0; E.hfree(d); this.out = E.geoOut(this.p) >>> 0;
-    this.radius = () => 130000; this.matchTint = null; this.moved = null; // (moved: the module's memory may have grown, so views of it are stale: fieldK.js)
+  // carve: whether flat sea at the water level wl gets a floor (kern/seafloor.h, as in the place's own grid)
+  // made: { E, p, wl }, one a place's data has already (kern/placeData.h pdReady), instead of all that
+  constructor(meta, inset, fallback, carve, wl, made = null) {
+    const E = (this.E = made?.E || always('field', WASM, CLOCK)); if (!E) throw new Error('no WebAssembly here');
+    this.wl = made ? made.wl : carve ? wl : NaN; if (made) this.p = made.p; else { const d = putIn(E, Float64Array.of(meta.lat0, meta.lon0, meta.north || 0, ...inset, fallback.h, ...fallback.c, this.wl)); this.p = E.geoNew(d) >>> 0; E.hfree(d); }
+    this.out = E.geoOut(this.p) >>> 0;
+    this.radius = () => 130000; this.matchTint = null;
     try {
       if (typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') throw new Error('no worker decode');
       const url = URL.createObjectURL(new Blob([SRC], { type: 'text/javascript' }));
@@ -83,14 +84,14 @@ export class GeoStream {
   set tint([r, g, b]) { this.E.geoTint(this.p, r, g, b); }
   set tintDone(on) { this.E.geoTinted(this.p, on ? 1 : 0); }
   // everything built from the stream is made again
-  invalidateAll() { this.E.geoAll(this.p); this.moved?.(); }
+  invalidateAll() { this.E.geoAll(this.p); }
 
   // ---- fetching
   // whether tiles are on their way, or ground is still to be made again
   get busy() { return !!(this.E.geoBusy(this.p) & 2); }
   // what the last plan has still to ask for, in order ({ kind, Z, tx, ty })
   get queue() { const b = this.E.memory.buffer, t = new Int32Array(b, this.E.geoTables(this.p) >>> 0, 8); return Array.from(new Int32Array(b, t[4] >>> 0, t[5]), geoTile); }
-  plan(x, z) { this.E.geoPlan(this.p, x, z, clock(), this.radius()); this.moved?.(); }
+  plan(x, z) { this.E.geoPlan(this.p, x, z, clock(), this.radius()); }
   // those the module has just said to fetch, each a job with its number
   asked() {
     const n = this.i[0], J = []; for (let a = 0; a < n; a++) { const I = this.i, at = I[14 + a] >>> 0; J.push([I[2 + a], I[8 + a], at ? new Uint8Array(this.E.memory.buffer, at, I[20 + a]).slice().buffer : null]); } for (const j of J) this.request(...j);
@@ -102,23 +103,23 @@ export class GeoStream {
   }
   here(k, url, seed) { return mainThread()(this.E, k, url, this.wl, seed); }
   // what came of job n (null: it couldn't be had): put by, to be taken in at the next frame, in the order of the numbers
-  received(n, data) { if (this.gone) return; const p = data ? putIn(this.E, new Uint8Array(data)) : 0; this.E.geoFile(this.p, n, p, clock()); this.moved?.(); }
-  take() { for (let r; (r = this.E.geoTake(this.p)); ) { this.moved?.(); if (r === 2) this.matchTint?.(); } }
+  received(n, data) { if (this.gone) return; const p = data ? putIn(this.E, new Uint8Array(data)) : 0; this.E.geoFile(this.p, n, p, clock()); }
+  take() { for (let r; (r = this.E.geoTake(this.p)); ) { if (r === 2) this.matchTint?.(); } }
   // a tile's numbers at o, the module's from now on, taken in at once (the tests)
-  arrive(k, o) { const { E } = this, tint = E.geoArrived(this.p, k, o); this.moved?.(); if (tint) this.matchTint?.(); E.geoEvict(this.p); }
+  arrive(k, o) { const { E } = this, tint = E.geoArrived(this.p, k, o); if (tint) this.matchTint?.(); E.geoEvict(this.p); }
 
   // Once a frame (World.update): re-planned now and then, the requests kept flowing, and the areas that better data has come for made again, a few
   // per frame, by what was made of the worse: the outer tiles and far land, and the map (tiles, map: the World's TerrainTiles and MapTiles, once
   // they are). All of it is small: decoding happens in the worker.
   update(cam, tiles, map) {
-    this.take(); const n = this.E.geoFrame(this.p, cam.x, cam.z, clock(), this.radius(), tiles?.K?.p || 0, map?.p || 0); this.moved?.(); if (n) this.asked();
+    this.take(); const n = this.E.geoFrame(this.p, cam.x, cam.z, clock(), this.radius(), tiles?.K?.p || 0, map?.p || 0); if (n) this.asked();
   }
   // the boxes the last step told of: [x0, z0, x1, z1] each
   get told() { const f = this.f; return Array.from({ length: this.i[1] }, (_, k) => Array.from(f.subarray(k * 4, k * 4 + 4))); }
   // The coarse backdrop shipped with the place (assets/real/<id>/geo.bin, tools/realworld/geotiles.mjs): the tile files
   // exactly as the hosts serve them, so the first view needs no outside fetch. Requests for these tiles hand the file
   // to the same job as a fetched one; the rest still stream. A bad file is ignored.
-  seed(buf) { this.E.geoSeed(this.p, putIn(this.E, new Uint8Array(buf)), buf.byteLength); this.moved?.(); }
+  seed(buf) { this.E.geoSeed(this.p, putIn(this.E, new Uint8Array(buf)), buf.byteLength); }
   get seeded() { return this.E.geoSeeded(this.p); } // (how many tiles' files it has)
   // Before the World is built: start fetching what the first view needs (the coarse backdrop, and anything near the
   // start past the baked squares), keeping requests flowing for at most `ms`; resolves then or when all are in. Never

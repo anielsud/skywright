@@ -2,10 +2,10 @@
 // here, a mesh (CoreGeo) or a row, a drawable of part of one (CoreDraw), at a time; what of it shows, and everything the renderer is told, is in there.
 // Its data goes as the renderer uses it up (feed: the module's memory never shrinks, and a city's meshes at the start are ~150 MB): till its turn
 // a mesh's arrays wait here, with what is written into them meanwhile.
-import { noWorld } from './worldK.js';
-import { putIn } from './kernMod.js';
-import { Lasting } from './lastingK.js';
-import { CULL2 } from './gfx/layers/pieces.js';
+import { noWorld } from '../../../src/worldK.js';
+import { putIn } from '../../../src/kernMod.js';
+import { Lasting } from '../../../src/lastingK.js';
+import { CULL2 } from '../../../src/gfx/layers/pieces.js';
 
 // the buffers of each kind of mesh, in the order the renderer has them (kern/cityDraw.h LAY)
 //   city  position i16 x 4 (PQ a metre), tangents i8 x 4, uv half x 2, colour + shade u8 x 4, atlas u8 x 4, damage + stack rank u8 x 4

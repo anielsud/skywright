@@ -6,12 +6,12 @@ import { show } from '../../src/showK.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FAR as NYC } from './farfile.js';
-export const nodeSuite = { files: ['kern/horizon.h', 'kern/cityDraw.h', 'kern/pen.h', 'kern/game.cpp', 'src/farCity.js', 'src/cityDraw.js', 'tools/test/ref/farcity.js', 'tools/test/tapecore.js', 'tools/test/horizonk.js', 'tools/test/farfile.js', 'assets/real/nyc/farcity.bin.gz'], headless: true };
+export const nodeSuite = { files: ['kern/horizon.h', 'kern/cityDraw.h', 'kern/pen.h', 'kern/game.cpp', 'src/farCity.js', 'tools/test/ref/cityDraw.js', 'tools/test/ref/farCityK.js', 'tools/test/ref/farcity.js', 'tools/test/tapecore.js', 'tools/test/horizonk.js', 'tools/test/farfile.js', 'assets/real/nyc/farcity.bin.gz'], headless: true };
 export const cases = () => [{ id: 'low', cost: 4 }, { id: 'ultra', cost: 4 }, { id: 'late', cost: 2 }];
 // the render core of the JavaScript: what it was asked to draw
 class OldCore { constructor() { this.draws = new Set(); } geoRef(n, a, index, m, box) { return { n, a, index, m, box }; } draw(geo, kind, s, n) { const d = { isCoreDraw: true, geo, visible: false, drawRange: { start: s, count: n }, setDrawRange(a, b) { d.drawRange = { start: a, count: b }; } }; this.draws.add(d); return d; } drop(geo, L) { for (const d of L) this.draws.delete(d); } }
 export async function runCase(c) {
-  const { decodeFarCity, FarCity } = await import('../../src/farCity.js'), Ref = await import('./ref/farcity.js'), { CityK, KINDS } = await import('../../src/cityDraw.js'), { Pen } = await import('../../src/gfx/pen.js'), { TapeCore } = await import('./tapecore.js'), { mulberry32 } = await import('../../src/noise.js');
+  const { decodeFarCity, FarCity } = await import('./ref/farCityK.js'), Ref = await import('./ref/farcity.js'), { CityK, KINDS } = await import('./ref/cityDraw.js'), { Pen } = await import('../../src/gfx/pen.js'), { TapeCore } = await import('./tapecore.js'), { mulberry32 } = await import('../../src/noise.js');
   const D = await decodeFarCity(readFileSync(NYC)), H = D.hdr, R = mulberry32(9), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) }), S = H.tile, X0 = H.x0, Z0 = H.z0, W = H.nx * S, L = H.nz * S;
   /* (the near city: tall groups with nothing of their own, what they'd draw by how far they are: 1 all within 1.8 km, fewer farther out) */
   const tiles = new Map(H.tiles.map((t) => [t[0] + ',' + t[1], { i: t[0], j: t[1], low: null }])), k = new CityK({ levelD: [9000, 5000, 1800], tier: 'low', grid: [S, X0, Z0] }), C = new TapeCore(), pen = new Pen(C.ctx(), k.E, k.p); k.hold(pen);

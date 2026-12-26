@@ -77,9 +77,23 @@ EX(mvAt) uptr mvAt(Movers* M, int q) { switch (q) { case 0: return (uptr)M->puff
 
 // ---- a city's traffic lights: a pole on a corner of each crossroads near the camera, over each way in an arm and a head of three lamps
 static const double GO = 18, AMBER = 3, ALL_RED = 2, CYCLE = 2 * (GO + AMBER + ALL_RED), LIGHTS_R = 450, REDEAL = 60;
-static const int LEGS = 8, POLES = 220;
+static const int LEGS = 8, POLES = 220, TARMAC_ = 2, KERB_ = 3; // (the last two: src/layout/format.js KIND)
 struct Cross { double x, z, off, px, py, pz; i32 placed, n; float yaw[LEGS]; u8 group[LEGS]; ways::Joint j; i32 on; }; // (on: a post of the new roads', ways.h: its junction j)
+// (the junctions as src/signals.js has them: x, y, z and the place in the cycle, 4 each; the corner its pole stands on, NaN: none; its ways in from first on, a heading and a group each)
+struct Crossings { double *at, *corner; i32* first; float* yaw; u8* group; };
 struct Lights {
+  Crossings J; i32 laid; // (laid: there is a baked layout, whose kerbs the poles stand past)
+  // a pole's place: the corner, or with none 9 m out; where the layout is in, out from the junction's middle through that corner to its kerb (its tarmac's and kerb's end), 1.2 m past it, on its surface
+  void place(int i) {
+    static constexpr double PAST = 1.2; Cross& c = C[i]; const double* a = J.at + i * 4; const int f = J.first[i], m = J.first[i + 1] - f; c.n = m < LEGS ? m : LEGS; for (int k = 0; k < c.n; k++) { c.yaw[k] = J.yaw[f + k]; c.group[k] = J.group[f + k]; }
+    c.px = J.corner[i * 2]; c.pz = J.corner[i * 2 + 1]; c.py = a[1]; c.placed = 1; if (c.px != c.px) { const double y0 = m ? J.yaw[f] : 0; c.px = a[0] - fsin(y0 + 0.8) * 9; c.pz = a[2] - fcos(y0 + 0.8) * 9; } if (!laid) return;
+    const double dx = c.px - a[0], dz = c.pz - a[2], l = hyp2(dx, dz); const auto kind = [](double x, double z) { return m_street(Q_KIND, x, z, 0, 0); };
+    if (l > 0.5 && kind(a[0], a[2]) >= 0) { const double ux = dx / l, uz = dz / l; double e = -1; bool was = false; for (double s = 0; s < l + 12; s += 0.1) { const double k = kind(a[0] + ux * s, a[2] + uz * s); if (k < 0) break; if (k == TARMAC_ || k == KERB_) was = true; else if (was) { e = s; break; } }
+      if (e > 0 && ab(e + PAST - l) > 0.5) { c.px = a[0] + ux * (e + PAST); c.pz = a[2] + uz * (e + PAST); } }
+    const double y = m_street(Q_SURF, c.px, c.pz, 0, 0); if (y == y) c.py = y;
+  }
+  void again(double x0, double z0, double x1, double z1) { for (int i = 0; i < n; i++) { Cross& c = C[i]; if (c.x > x0 && c.x < x1 && c.z > z0 && c.z < z1) { c.placed = 0; dealt = 0; } } }
+  int show(double x, double z, double t, double now) { const int m = pick(x, z); for (int k = 0; k < m; k++) if (near[k] < n && !C[near[k]].placed) place(near[k]); clock = now; return draw(t); }
   Cross* C; i32 n, nNear, dealt, ways; double ax, az, clock; Cross N[POLES]; i32 near[POLES]; // (near: of C, or, from n on, of N: those near of the new roads'; ways: which of their squares were in; clock: ways.h's)
   Cross& at(int k) { return near[k] < n ? C[near[k]] : N[near[k] - n]; }
    u8 lit[POLES * LEGS]; Out o[4]; // (poles, arms, heads, lamps)
@@ -107,14 +121,10 @@ struct Lights {
     if (any) for (Out& q : o) Street::shut(q); else if (ch) o[3].ver++; return any || ch;
   }
 };
-EX(sgNew) Lights* sgNew(const double* d, int n) { Lights* L = (Lights*)halloc(sizeof(Lights)); memset(L, 0, sizeof *L); L->n = n; L->C = (Cross*)halloc(n * sizeof(Cross) + 16); memset(L->C, 0, n * sizeof(Cross)); for (int i = 0; i < n; i++) { L->C[i].x = d[i * 3]; L->C[i].z = d[i * 3 + 1]; L->C[i].off = d[i * 3 + 2]; } return L; }
-EX(sgEnd) void sgEnd(Lights* L) { for (Out& o : L->o) hfree(o.R); hfree(L->C); hfree(L); }
-// the camera's place -> how many crossroads near it have no pole placed yet (their numbers at sgOut); -1: none to deal
-EX(sgPick) int sgPick(Lights* L, double x, double z) { const int n = L->pick(x, z); if (n < 0) return -1; Vec<i32> V; for (int k = 0; k < n; k++) if (!L->at(k).placed) V.push(L->near[k]); FL.O[0] = (double)(uptr)V.p; return V.n; }
-// a crossroads' pole, and which way each way in faces and its group of lights (yaw, group: 2 each)
-EX(sgPole) void sgPole(Lights* L, int i, double x, double y, double z, const double* h, int n) { Cross& c = L->C[i]; c.px = x; c.py = y; c.pz = z; c.placed = 1; c.n = n < LEGS ? n : LEGS; for (int k = 0; k < c.n; k++) { c.yaw[k] = (float)h[k * 2]; c.group[k] = (u8)h[k * 2 + 1]; } }
-// the poles in a box are to be placed again
-EX(sgAgain) void sgAgain(Lights* L, double x0, double z0, double x1, double z1) { for (int i = 0; i < L->n; i++) { Cross& c = L->C[i]; if (c.x > x0 && c.x < x1 && c.z > z0 && c.z < z1) { c.placed = 0; L->dealt = 0; } } }
-EX(sgDraw) int sgDraw(Lights* L, double t, double clock) { L->clock = clock; return L->draw(t); }
+// n crossroads, each list its own from now on
+EX(sgNew) Lights* sgNew(int n, double* at, double* corner, i32* first, float* yaw, u8* group, int laid) { AtHome h; Lights* L = (Lights*)halloc(sizeof(Lights)); memset(L, 0, sizeof *L); L->n = n; L->J = {at, corner, first, yaw, group}; L->laid = laid; L->C = (Cross*)halloc(n * sizeof(Cross) + 16); memset(L->C, 0, n * sizeof(Cross)); for (int i = 0; i < n; i++) { L->C[i].x = at[i * 4]; L->C[i].z = at[i * 4 + 2]; L->C[i].off = at[i * 4 + 3]; } return L; }
+EX(sgEnd) void sgEnd(Lights* L) { for (Out& o : L->o) hfree(o.R); hfree(L->C); void* J[] = {L->J.at, L->J.corner, L->J.first, L->J.yaw, L->J.group}; for (void* p : J) hfree(p); hfree(L); }
+EX(sgShow) int sgShow(Lights* L, double x, double z, double t, double clock) { return L->show(x, z, t, clock); }
+EX(sgPole) void sgPole(Lights* L, int i) { if (!L->C[i].placed) L->place(i); put(FL.O, {L->C[i].px, L->C[i].py, L->C[i].pz}); } // (where a crossroads' pole stands: tests)
 EX(sgOut) Out* sgOut(Lights* L, int k) { return L->o + k; } // (the tests')
 }

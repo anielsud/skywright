@@ -3,14 +3,14 @@
 // (rawHeight, shoreSnap), so world.js's drawing and streaming can change without staling every place's bake. This file
 // is in NET_CODE (the bake's key): change it, re-bake. The node suite's netbake check works the network out afresh and
 // compares it with the bake, byte for byte, which catches code the key leaves out.
-import { smoothstep, lerp } from './noise.js';
+import { smoothstep, lerp } from '../../../../src/noise.js';
 import { gateLevel, levelOut, LEVEL_BOX } from './airportGround.js';
-import { padsHeight } from './stuntPark.js';
-import { gradeReal } from './netGrade.js';
-import { decksOverRails } from './layout/rails.js';
-import { twinWidths } from './layout/twins.js';
-import { diveTubes } from './layout/tubes.js';
-import { naturalGround } from './layout/rules.js';
+import { padsHeight } from '../../../../src/stuntPark.js';
+import { gradeReal } from '../../../../src/netGrade.js';
+import { decksOverRails } from '../../../../src/layout/rails.js';
+import { twinWidths } from '../../../../src/layout/twins.js';
+import { diveTubes } from '../../../../src/layout/tubes.js';
+import { naturalGround } from '../../../../src/layout/rules.js';
 import { encodeNet } from './netBake.js';
 
 export const SHORE_UNDER = 0.5, SHORE_OVER = 0.3; // metres: see World.shoreSnap

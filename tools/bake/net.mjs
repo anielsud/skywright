@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 process.env.SKY_NETBAKE = '0'; globalThis.SKY_NETBAKE = false;
 const id = process.argv[2] || 'nyc', dir = new URL(`../../assets/real/${id}/`, import.meta.url), file = new URL('net.bin.gz', dir);
-await import('./layout.mjs'); const { worldAt } = await import('../test/node/world.mjs'), { decodeNet } = await import('../../src/netBake.js');
+await import('./layout.mjs'); const { worldAt } = await import('../test/node/world.mjs'), { decodeNet } = await import('./netFile.mjs'), { keep } = await import('./stamps.mjs');
 const was = decodeNet(new Uint8Array(gunzipSync(readFileSync(file)))).roads, bytes = (await worldAt(id)).world.netBytes; if (!bytes) throw new Error('no network worked out');
 const now = decodeNet(bytes).roads, ix = JSON.parse(readFileSync(new URL('layout/index.json', dir))), S = ix.size, baked = new Set(ix.chunks.map((c) => c.ix + ',' + c.iz)); let roads = 0, bad = was.length !== now.length ? 1 : 0;
 if (!bad) for (let i = 0; i < was.length; i++) {
@@ -15,4 +15,4 @@ if (!bad) for (let i = 0; i < was.length; i++) {
   if (any) roads++;
 }
 if (bad) { console.error(`${id}: ${bad} points of roads in the layout's tiles differ: bake it whole (all.mjs ${id})`); process.exit(1); }
-writeFileSync(file, gzipSync(bytes, { level: 9 })); console.log(`${id}: ${roads} of ${now.length} roads differ, none in a baked tile: net.bin.gz written`); process.exit(0);
+writeFileSync(file, gzipSync(bytes, { level: 9 })); keep(); console.log(`${id}: ${roads} of ${now.length} roads differ, none in a baked tile: net.bin.gz written`); process.exit(0);

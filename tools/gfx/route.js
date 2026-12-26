@@ -15,7 +15,7 @@ export function makeRoute(w) {
   const meta = w.real?.meta; if (!meta) throw new Error('no real-world data for the route');
   const P = (k) => toLocal(meta, LL[k][0], LL[k][1]);
   const a1 = P('a1'), b1 = P('b1'), a2 = P('a2'); let d = [b1[0] - a1[0], b1[1] - a1[1]]; { const l = Math.hypot(...d); d = [d[0] / l, d[1] / l]; }
-  let roads = []; try { roads = w.real.roadList().roads.filter((r) => r.cls <= 1); } catch { roads = []; }
+  let roads = []; try { const R = w.real.roads(); for (let k = 0; k < R.ways; k++) if (R.cls[k] <= 1 && !(R.flags[k] & 2)) roads.push({ cls: R.cls[k], pts: Array.from({ length: R.count[k] }, (_, i) => [R.x[R.start[k] + i], R.z[R.start[k] + i]]) }); } catch { roads = []; }
   const snap = (p) => { let best = null;
     for (const r of roads) for (let i = 0; i + 1 < r.pts.length; i++) {
       const [ax, az] = r.pts[i], [bx, bz] = r.pts[i + 1], ex = bx - ax, ez = bz - az, L = Math.hypot(ex, ez); if (L < 1) continue;

@@ -10,14 +10,15 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { CityFits, LOW, TALL, withFits } from '../../src/cityFits.js';
 import { inPlace } from '../../src/jobsK.js';
-import { reliefList } from '../../src/cityKern.js';
+import { reliefList } from './ref/cityKern.js';
+import './cityTalk.js';
 import { unpack } from '../../src/numPack.js';
 import { COLS, fitsFile, fnv } from '../bake/fits.mjs';
 import { farFits } from '../bake/farcityFits.mjs';
 import { pack } from '../bake/pieces.mjs';
 import { C as CELLS } from '../../src/buildings.js';
 
-export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'src/cityKern.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/bake/fits.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
+export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'tools/test/ref/cityKern.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/bake/fits.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), REAL = REPO + 'assets/real/nyc/squares/';
 export function cases() { return [{ id: 'built as the file says' }, { id: 'stoops on a slope' }, { id: 'broken files' }, ...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `on a slope: ${q}` })), ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }, { id: 'the tall ones far off', cost: 6 }] : [])]; }
 

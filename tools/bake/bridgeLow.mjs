@@ -4,7 +4,7 @@
 // the stored model bridges.mjs writes. lm: what they stand in (bridges.mjs: w, boxes, obox).
 import * as THREE from 'three';
 import { C } from '../../src/buildings.js';
-import { MeshW } from '../../src/realCity.js';
+import { MeshW } from './cityBake.js';
 
 const STEEL = { 'Manhattan Bridge': 0x7f9cba, 'Williamsburg Bridge': 0xa89a90, 'George Washington Bridge Upper Level': 0xa8acb0, 'Robert F. Kennedy Bridge': 0xb8b0a0, 'Queensboro Bridge': 0xb0a898 };
 

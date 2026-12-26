@@ -11,8 +11,8 @@
 #include "row.h"
 #include "jsmath.h"
 #include "roads.h"
-IMPORT(edge) int m_edge(double x, double z, double reach); // (the baked layout's street nearest a place, in O: its line's nearest point, the way from it, how far off, its half width; 0: none)
 namespace game {
+struct Laying; static int m_edge(double x, double z, double reach); // (laying.h: the baked layout's street nearest a place, in O: its line's nearest point, the way from it, how far off, its half width; 0: none)
 static double outside(double x, double z) { return m_outside(x, z); }
 static const int RD_lane = 1 << 10, RD_mountain = 1 << 11, RD_tunnel = 1 << 12; // (more of a road's flags, roads.h R_*)
 struct RoadRow { double w, cls; i32 fl; u8 kind, style; i16 surf; }; // (kind: which pavement and which lift; style: roadSurface.js roadStyle)

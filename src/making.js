@@ -27,6 +27,7 @@ import { picturesReady } from './pictures.js';
 import { streamPool } from './pool.js';
 import { loadReal, realData } from './realworld.js';
 import { photosOf } from './photos.js';
+import { farBytes, withFar } from './farCity.js';
 import { groundMapLoc, loadGroundMap } from './groundMap.js';
 import { loadSquares } from './squares.js';
 import { withFits } from './cityFits.js';
@@ -119,7 +120,8 @@ export function making(G, run) {
     diag.loadBegin(); swStats(true); rec.ld = { dl: G.dl?.() ?? null }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
     const photos = photosOf(loc, qualityTier(), G.core?.loop?.gfx, loc?.real && realData(loc)); /* (the aerial photos as the chip holds them; null: the JPEGs) */
     groundMapLoc(loc); const gmap = photos ? null : loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
-    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); run.loaded(f); }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), loadSquares(loc).then(withFits)]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return photos ? photos.into(D) : D; });
+    const squares = loadSquares(loc).then(withFits), far = keptHere ? null : farBytes(loc, squares); // (the far city's file with the rest)
+    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); run.loaded(f); }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), squares]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return photos ? photos.into(D) : D; }).then((D) => withFar(D, loc, far));
     place.then(() => { rec.ld.place = performance.now(); }, () => {});
     // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
     const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
@@ -133,7 +135,7 @@ export function making(G, run) {
       mark(rec, 'data', t); // (when the data was in: the frame below is the page getting to show the bar)
       Object.assign(rec.ld, diag.loadEnd()); swStats(false).then((v) => { rec.ld.sw = v; });
       try { build(cfg, layoutAt); } catch (e) { fail(e); }
-    }); }, (e) => { fail(new Error(`couldn’t load ${loc.name} (it needs the internet the first time): ${e.message}`)); });
+    }); }, (e) => { const net = navigator.onLine === false || /fetch|network|offline|load failed/i.test(e.message); /* (what browsers say when nothing came; a file that came and isn't right says its own name) */ fail(new Error(`couldn’t load ${loc.name}${net ? ' (it needs the internet the first time)' : ''}: ${e.message}`)); });
   }
   function build(cfg, layoutAt = null) {
     GLASS.onePass = qualityTier() === 'low'; // (vehicle glass in one pass at Low: materials.js GLASS; before the World, whose parked planes and boats warm up with it)

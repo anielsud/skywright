@@ -9,7 +9,7 @@ import '../../src/gfx/layers/flora.js';
 import { pageCore, inUse } from './node/pagecore.mjs';
 import { CELL, STRIDE, TUFT } from '../../src/woodsK.js';
 const MOST = 32767;
-export const nodeSuite = { files: ['kern/grove.h', 'kern/trees.h', 'kern/pen.h', 'kern/setup.h', 'src/groveK.js', 'src/gfx/stageK.js', 'src/gfx/layers/flora.js', 'tools/test/node/pagecore.mjs', 'src/gfx/pen.js', 'tools/test/tapecore.js', 'src/flora.js', 'tools/test/grovek.js'], headless: true };
+export const nodeSuite = { files: ['kern/grove.h', 'kern/flora.h', 'kern/trees.h', 'kern/pen.h', 'kern/setup.h', 'src/groveK.js', 'src/gfx/stageK.js', 'src/gfx/layers/flora.js', 'tools/test/node/pagecore.mjs', 'src/gfx/pen.js', 'tools/test/tapecore.js', 'src/flora.js', 'tools/test/grovek.js'], headless: true };
 export const cases = () => [{ id: 'low' }, { id: 'ultra' }, { id: 'late' }, { id: 'grass' }, { id: 'turns' }, { id: 'made' }];
 const rnd = (s) => () => { s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0; return ((s ^ (s >>> 13)) >>> 0) / 4294967296; };
 const LOOKS = [{ R: 4, H: 18, bR: 10, bY: 9, hit: true, small: false }, { R: 3, H: 12, bR: 7, bY: 6, hit: true, small: false }, { R: 1, H: 1.5, bR: 1.5, bY: 0.7, hit: false, small: true }, { R: 1.4, H: 0.9, bR: 1.6, bY: 0.4, hit: false, small: true }];
@@ -54,14 +54,13 @@ const shownBad = (C, x, y, z) => { for (const s of kinds(C).models) if (s.shown 
 // trees asked first every frame, and the grass came when 10,000 cells were done
 async function turns(add) {
   const { nodeWorld } = await import('./node/world.mjs'), { STEP } = await import('../../src/stepClock.js'), lazy = globalThis.SKY_LAYOUT_LAZY; globalThis.SKY_LAYOUT_LAZY = false;
-  const { world: W } = await nodeWorld('islands', 'high'); globalThis.SKY_LAYOUT_LAZY = lazy; const F = W.flora, was = STEP.on, got = [], jobs = []; let held = null;
-  const lane = { st: { init: true }, postMessage: (m) => jobs.push(m) }; F.fwId = 0; F.fwBusy = new Map(); F.fwDone = [];
-  F.fwL = { claim: (tag) => (held ? null : ((held = lane), got.push(tag), lane)), release: () => { held = null; }, stop() {} }; F.fw = () => F.fwL;
-  const cam = W.startPos ? W.startPos.clone() : new (await import('three')).Vector3(0, 0, 0); cam.y = W.sampleGrid(cam.x, cam.z) + 3; F.cover.drawn = true; F.grove.clear(); F.wantAt = null; F.cover.lawn.clear?.();
-  STEP.on = false; try { for (let k = 0; k < 12; k++) { F.update(cam, 1000); for (const m of jobs.splice(0)) F.fwReply({ id: m.id, tufts: m.type === 'tufts', outs: [] }, lane); } } finally { STEP.on = was; }
+  const { world: W } = await nodeWorld('islands', 'high'); globalThis.SKY_LAYOUT_LAZY = lazy; const F = W.flora, was = STEP.on, got = [], jobs = [];
+  const { E } = noWorld(), q = E.jqNew(1) >>> 0, lane = { st: { init: true } }; F.fwL = { pool: { q }, lanes: [lane], post: (l, n, m) => { got.push(m.type); jobs.push(m); }, stop() {} }; F.fw = () => F.fwL; F.E.gnLanes(F.p, q, E.jqBegin(q));
+  const cam = W.startPos ? W.startPos.clone() : new (await import('three')).Vector3(0, 0, 0); cam.y = W.sampleGrid(cam.x, cam.z) + 3; F.cover.drawn = true; F.reset(); F.cover.lawn.clear();
+  STEP.on = false; try { for (let k = 0; k < 12; k++) { F.update(cam, 1000); for (const m of jobs.splice(0)) { E.jqBack(q, m.id, 0); F.fwReply({ id: m.id, bufs: [new ArrayBuffer(640), new ArrayBuffer(72)] }); } } /* (nothing grows in any of them) */ } finally { STEP.on = was; }
   const n = (t) => got.filter((g) => g === t).length, left = F.grove.left(); W.dispose?.();
   add('there are trees waiting all along', left > 1000 ? '' : `${left} cells left`, `${left} cells left`);
-  add('the trees and the grass take turns with one worker', n('grass') >= 4 && n('flora') >= 4 ? '' : `12 frames went to ${got.join(' ')}`, got.join(' '));
+  add('the trees and the grass take turns with one worker', n('tufts') >= 4 && n('cells') >= 4 ? '' : `12 frames went to ${got.join(' ')}`, got.join(' '));
 }
 export async function runCase(c) {
   const out = [], add = (n, why, ok) => out.push({ name: `${c.id}: ${n}`, ok: !why, why: String(why || ok || '') });

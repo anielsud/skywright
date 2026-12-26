@@ -5,18 +5,23 @@ import { Builder } from './buildings.js';
 import { CollisionMesh } from './collide.js';
 import { putIn, outOf } from './kernMod.js';
 import { WorldK, noWorld } from './worldK.js';
-import { ALS, LOC_Z } from './airportKit.js';
-import { FENCE_PARTS } from './airportGround.js';
+import { ALS, LOC_Z, KINDS, SignPicture } from './airportKit.js';
+import { FENCE_PARTS, groundMeshes, landsideStyle } from './airportGround.js';
+import { textAt } from './placeK.js';
 
 const F = (L) => Float64Array.from(L);
 // what's put into the module for one call, given back after it: f(put) with put(typed array) -> where
 function lent(E, f) { const held = []; try { return f((A) => { const p = putIn(E, A); held.push(p); return p; }); } finally { for (const p of held) E.hfree(p); } }
 // stored shapes (tools/models: pos, nor, uv, col, atl, idx) as the module's table of them
 const shapesIn = (put, shapes) => put(Int32Array.from(shapes.flatMap((s) => [put(s.pos), put(s.nor), put(s.uv), put(s.col), put(s.atl), put(s.idx), s.pos.length / 3, s.idx.length])));
+// a mesh where the module has it (where its numbers are, how many corners, indices), copied out as a Builder's
+function builtAt(E, [pos, nor, uv, col, atl, idx, n, ni]) {
+  if (!n) return new Builder().toGeometry(); const B = new Builder(), m = E.memory.buffer; B.n = n; B.ni = ni; B.pos = new Float32Array(m, pos, n * 3); B.nor = new Int8Array(m, nor, n * 3); B.uv = new Float32Array(m, uv, n * 2); B.col = new Uint8Array(m, col, n * 3); B.atl = new Uint8Array(m, atl, n * 4); B.idx = new Uint32Array(m, idx, ni); return B.toGeometry();
+}
 // what a call made: its mesh (as a Builder's, drawn like any), its lamps and its runs of numbers
 function made(E, o) {
   const b = E.memory.buffer, [pos, nor, uv, col, atl, idx, n, ni, lp, lc, nl, nums, nn, coll, nc] = new Uint32Array(b, o >>> 0, 15);
-  const mesh = () => { if (!n) return new Builder().toGeometry(); const B = new Builder(), m = E.memory.buffer; B.n = n; B.ni = ni; B.pos = new Float32Array(m, pos, n * 3); B.nor = new Int8Array(m, nor, n * 3); B.uv = new Float32Array(m, uv, n * 2); B.col = new Uint8Array(m, col, n * 3); B.atl = new Uint8Array(m, atl, n * 4); B.idx = new Uint32Array(m, idx, ni); return B.toGeometry(); };
+  const mesh = () => builtAt(E, [pos, nor, uv, col, atl, idx, n, ni]);
   return { geometry: mesh, lampPos: outOf(E, Float32Array, lp, nl), lampCol: outOf(E, Float32Array, lc, nl), nums: outOf(E, Float64Array, nums, nn), coll: outOf(E, Float64Array, coll, nc) };
 }
 
@@ -44,6 +49,24 @@ export function padSlab(world, L, I, lo, dims) {
   return lent(E, (put) => {
     const r = made(E, E.sbSlab(L, put(F([I.rIn, I.rOut, I.legR, I.tower.x, I.tower.z, I.tower.w, I.tower.top, I.c.x, I.c.y, dims.RAMP, dims.RAMP_W])), lo)), [w, lx, lz, hw, top] = r.nums;
     return { slab: r.geometry(), w, tower: { lx, lz, hw, top } };
+  });
+}
+
+// The airport (kern/airport.h): the stored buildings T ({ near, far, signs }) and everything built round them, at the runway's height; RWY { len }, World.runways as they are. =>
+// { near, far (its geometry, from close by and from afar), lamps: [places, colours], ground: { meshes, fenceSegs, roadPts, gate }, kit: { signs, signMat, solids, nSigns } }
+export function airport(world, T, RWY) {
+  const { E } = WorldK.of(world), W = world, RW = W.runways, pic = new SignPicture(), str = (L) => new TextEncoder().encode(L.map((t) => t + '\0').join('')), panels = (e) => [...e.front, ...(e.back || [])];
+  const d = F([W.loc.rwyH, W.waterLevel, RWY.len, W.gate ? 1 : 0, landsideStyle(W), RW.length, ...RW.flatMap((r) => [r.x, r.len, r.width])]), more = F(T.signs.flatMap((e) => [e.x, e.z, e.yaw, e.base, e.h || 0, e.frame === false ? 1 : 0, e.front.length, e.back?.length || 0, ...panels(e).map(([k]) => KINDS.indexOf(k))]));
+  return lent(E, (put) => {
+    const at = put(d), nP = put(new Int32Array(1)), p = E.apSigns(at, put(str([...RW.flatMap((r) => [r.name, r.back]), ...T.signs.flatMap((e) => panels(e).map(([, t]) => t))])), put(more), T.signs.length, nP) >>> 0, n = new Int32Array(E.memory.buffer, nP, 1)[0]; // (each a view made after the call: the memory may have grown in it)
+    const text = Array.from({ length: n }, (_, k) => textAt(E, p + k * 96 + 40)); text.forEach((t, k) => { new Float64Array(E.memory.buffer, p + k * 96, 5)[1] = pic.wide(t); });
+    const q0 = E.apBuild(at, shapesIn(put, [T.near, T.far])) >>> 0, o = new Uint32Array(E.memory.buffer, q0, 48).slice(), f = (q, k) => outOf(E, Float32Array, o[q], k), list = (q, w) => { const v = outOf(E, Float64Array, o[q], o[q + 1]); return Array.from({ length: v.length / w }, (_, k) => Array.from(v.subarray(k * w, k * w + w))); };
+    const flat = (q, more = null) => { const m = o[q + 3], g = new THREE.BufferGeometry(), set = (name, a, w) => g.setAttribute(name, new THREE.BufferAttribute(a, w)); set('position', f(q, m * 3), 3); set('normal', f(q + 1, m * 3), 3); set('uv', f(q + 2, m * 2), 2); if (more) set('rinfo', f(more, m * 3), 3); return g; };
+    const quads = (q) => { const g = flat(q), I = []; for (let v = 0; v < o[q + 3]; v += 4) I.push(v, v + 2, v + 1, v + 2, v + 3, v + 1); g.setIndex(I); return g; };
+    const mat = pic.paint(text.map((t, k) => { const [kind, , x, y, w] = new Float64Array(E.memory.buffer, p + k * 96, 5); return { kind, text: t, x, y, w }; }), o[46]), signs = new THREE.Mesh(flat(35), mat); signs.name = 'airport signs';
+    const r = { near: builtAt(E, o.subarray(0, 8)), far: builtAt(E, o.subarray(8, 16)), lamps: [f(16, o[18]), f(17, o[18])], kit: { signs, signMat: mat, solids: list(42, 4).map(([x, z, hx, hz]) => ({ x, z, hx, hz })), nSigns: o[47] },
+      ground: { meshes: groundMeshes(W, { edge: quads(19), blast: quads(23), fence: flat(27), road: W.gate ? flat(31, 39) : null }), fenceSegs: list(40, 4), roadPts: list(44, 2), gate: W.gate } };
+    E.apDone(); return r;
   });
 }
 

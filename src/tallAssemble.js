@@ -5,11 +5,12 @@
 // groups it builds itself (at load, and what a worker can't take).
 import { PQ, FAR_NP, LEVELS } from './cityBuild.js';
 import { C } from './facades.js';
-import { cityMatrix, boxToWorld } from './cityDraw.js';
 import { binsOf } from './occlusion.js';
 import { MeshK, quats8 } from './kern.js';
 import { quats } from './gfx/quats.js';
 
+// an object-space box through a scale-and-translate matrix m (the city's: 1/PQ, (cx, 0, cz)) into the world
+const boxToWorld = (b, m) => [b[0] * m[0] + m[12], b[1] * m[5] + m[13], b[2] * m[10] + m[14], b[3] * m[0] + m[12], b[4] * m[5] + m[13], b[5] * m[10] + m[14]], cityMatrix = (cx, cz, s) => [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, cx, 0, cz, 1];
 // the cells whose colour carries alpha (cut out by alphaTest: tools/bake/walls/paint.js's FRAME, RAIL_WOOD, RAIL_IRON)
 const CUT_CELLS = new Set([C.FRAME, C.RAIL_WOOD, C.RAIL_IRON]);
 export function cutCells(atl, n) { for (let i = 0; i < n * 4; i += 4) if (CUT_CELLS.has(atl[i])) return true; return false; }

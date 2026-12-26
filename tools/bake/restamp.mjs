@@ -16,7 +16,7 @@
 //     bake's heights (.cache/bake/<id>/ref/, kept by any full bake of this layout: all.mjs).
 //  3. the fine points (sampled): --mesh N more chunks (default 300, all of a smaller place), spread over the place, meshed
 //     with today's MESH_CODE: each must be its committed points file.
-//  4. then the keys: net.bin.gz's header, the index's mk, groundmap.png's 'layout' text; lanes.bin.gz (measured roads on)
+//  4. then the keys: net.bin.gz's header, the index's mk, src/stamps.js (what the game asks for: stamps.mjs), groundmap.png's 'layout' text; lanes.bin.gz (measured roads on)
 //     re-baked by lanes.mjs. A setbacks overlay that isn't today's (SETBACK_CODE or city.bin changed) isn't restamped.
 // Any difference: nothing restamped, exit 1, the place needs its full bake (all.mjs <place>). --dry: check only.
 //
@@ -33,13 +33,12 @@ import { onWorkers, workers } from './pool.mjs';
 import { groundMapKey, groundMapKeyOf } from './groundmap.mjs';
 import { CHUNK, indexChunks } from '../../src/layout/format.js';
 import { latticeOf } from '../../src/layout/mesh.js';
-import { MESH_CODE, meshKey, meshCodeKey } from '../../src/layout/meshPack.js';
+import { MESH_CODE, meshKey } from '../../src/layout/meshPack.js';
 import { groundGrid, latticeHeights } from '../../src/layout/rules.js';
-import { NET_CODE, netHeader, netData, netCode } from '../../src/netBake.js';
-import { overlayKey, hashBytes, SETBACK_CODE, setbacksHeader } from '../../src/layout/setbacks.js';
+import { netHeader } from './netFile.mjs';
+import { look, keep, KINDS } from './stamps.mjs';
 import { LOCATIONS } from '../../src/world.js';
 import { spawnSync } from 'node:child_process';
-import { idBytes } from '../../src/gunzip.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : +args[i + 1]; }, dry = args.includes('--dry');
@@ -50,12 +49,12 @@ let bad = 0;
 for (const id of want) {
   const t0 = performance.now(), d = `assets/real/${id}/`, ixText = rd(d + 'layout/index.json').toString(), ix = JSON.parse(ixText), meta = JSON.parse(rd(d + 'meta.json'));
   const netOld = existsSync(REPO + d + 'net.bin.gz') ? new Uint8Array(gunzipSync(rd(d + 'net.bin.gz'))) : null;
-  const netNow = netData(rd(d + 'roads.bin.gz'), rd(d + 'hi.bin.gz'), meta, JSON.parse(rd(d + 'osm.json')), LOCATIONS[id], meta.fine ? rd(d + meta.fine) : null, meta.structures ? JSON.parse(rd(d + meta.structures)) : null) + '-' + netCode(code(NET_CODE));
-  const netOk = !!netOld && (netHeader(netOld).key || '').startsWith(netNow + '-'), mkOk = typeof ix.mk === 'string' && ix.mk.startsWith(meshCodeKey(code(MESH_CODE)) + '-');
+  const L = Object.fromEntries(look(LOCATIONS[id]).map((r) => [r.kind, r])), today = (kind) => !L[kind] || !!L[kind].its && (L[kind].partly ? L[kind].its.startsWith(L[kind].today) : L[kind].its === L[kind].today); /* (the file's own stamp against today's; the game's table is written at the end) */
+  const netOk = !!netOld && today('net'), mkOk = today('layout');
   const gm = existsSync(REPO + d + 'groundmap.png'), gmOk = !gm || groundMapKeyOf(REPO + d + 'groundmap.png') === groundMapKey(REPO + d);
-  const sbOk = !existsSync(REPO + d + 'setbacks.bin.gz') || setbacksHeader(new Uint8Array(gunzipSync(rd(d + 'setbacks.bin.gz')))).key === overlayKey(ix, hashBytes(idBytes(rd(d + 'city.bin.gz'))), code(SETBACK_CODE));
+  const sbOk = today('setbacks');
   const measured = (() => { try { return JSON.parse(rd(d + 'roads.json')).measured === true; } catch { return false; } })();
-  if (netOk && mkOk && gmOk) { console.log(`${id}: keyed to today's code${sbOk ? '' : ' (but its setbacks overlay is STALE: all.mjs ' + id + ')'}`); if (!sbOk) bad++; continue; }
+  if (netOk && mkOk && gmOk) { keep(); console.log(`${id}: keyed to today's code${sbOk ? '' : ' (but its setbacks overlay is STALE: all.mjs ' + id + ')'}`); if (!sbOk) bad++; continue; }
   if (!sbOk) { console.log(`${id}: setbacks overlay STALE (SETBACK_CODE or city.bin changed): not restamped, re-bake: all.mjs ${id}`); bad++; continue; }
   console.log(`${id}: stale keys: ${[!netOk && 'network', !mkOk && 'mesh code', !gmOk && 'ground map'].filter(Boolean).join(', ')}; checking its outputs with today's code`);
   const fail = [];
@@ -94,7 +93,7 @@ for (const id of want) {
   writeFileSync(REPO + d + 'layout/index.json', JSON.stringify({ ...ix, mk }) + '\n'); /* (as the bake writes it: the same fields in the same order) */
   if (gm) writePngText(REPO + d + 'groundmap.png', 'layout', groundMapKey(REPO + d));
   if (measured) { const r = spawnSync(process.execPath, ['--import', './tools/test/node/setup.mjs', 'tools/bake/lanes.mjs', id], { cwd: REPO, stdio: 'inherit' }); if (r.status) { bad++; console.log(`${id}: lanes.mjs failed`); } }
-  console.log(`${id}: restamped (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+  keep(); console.log(`${id}: restamped (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
 process.exit(bad ? 1 : 0);
 

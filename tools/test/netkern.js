@@ -4,24 +4,23 @@
 //  - the junctions' shapes: those the layout leaves, and every one
 //  - the coarse and the fine height grid with the roads in, a city's open ground, the surface physics stands on
 //  - the points by cell, the traffic's lanes, the signals
-//  - a place's height grids decoded and their flat sea carved (src/realworld.js)
-// The JavaScript stays in the game's own files: it is what runs without WebAssembly (kernMod.js KMOD), what the network's and the layout's bakes run,
-// and the reference here.
+// (a place's height grids, decoded and their flat sea carved: placek.js)
+// The JavaScript of the rest stays in the game's own files: it is what the network's and the layout's bakes run (roads as plain lists), and the reference here.
 import { readFileSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { KMOD } from '../../src/kernMod.js';
 import { openNet, roadsNear, roadCells } from '../../src/netCols.js';
+import { openNet as openWas } from './ref/place/netCols.js';
 import { junctionShapes } from '../../src/junctions.js';
 import { flattenGrid, flattenHi, cityGround, roadSurface, inLayout } from '../../src/roads.js';
 import { heightGrid } from '../../src/fieldK.js';
 import { padsHeight } from '../../src/stuntPark.js';
-import { RoadLanes } from '../../src/roadLanes.js';
-import { Signals } from '../../src/signals.js';
-import { placeHeights } from '../../src/netK.js';
+import { roadLanes, lanesIn, lanesOnly } from '../../src/roadLanes.js';
+import { signalsOf } from '../../src/signals.js';
+import { noWorld } from '../../src/worldK.js';
 import { decodeSetbacks } from '../../src/layout/setbacks.js';
 import { openSetbacks, tapeOf } from '../../src/setbackTapes.js';
-import { carveFlatSea } from '../../src/realworld.js';
-export const nodeSuite = { files: ['kern/net.cpp', 'kern/net.h', 'kern/netJunc.h', 'kern/netGrid.h', 'vendor/kern/net.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/junctions.js', 'src/roadgrade.js', 'src/roadLanes.js', 'src/signals.js', 'src/realworld.js', 'tools/test/netkern.js'] };
+export const nodeSuite = { files: ['kern/net.cpp', 'kern/net.h', 'kern/netJunc.h', 'kern/netGrid.h', 'vendor/kern/net.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/junctions.js', 'src/roadgrade.js', 'src/roadLanes.js', 'src/signals.js', 'kern/netOpen.h', 'tools/test/ref/place/netCols.js', 'tools/test/netkern.js'] };
 export const cases = () => ['islands', 'canyon', 'lauterbrunnen', 'nyc'].map((loc) => ({ id: loc, loc, world: loc, cost: loc === 'nyc' ? 20 : 4 }));
 
 // where two values differ first ('' nowhere): numbers by their bits, objects key by key, in order
@@ -33,14 +32,16 @@ export function differ(a, b, at = '') {
   const ka = Object.keys(a), kb = Object.keys(b); if (Array.isArray(a) !== Array.isArray(b) || ka.length !== kb.length || (!Array.isArray(a) && ka.join() !== kb.join())) return `${at}: ${ka.length} (${ka.slice(0, 20)}), not ${kb.length} (${kb.slice(0, 20)})`;
   for (const k of ka) { const d = differ(a[k], b[k], `${at}.${k}`); if (d) return d; } return '';
 }
+// a network as the JavaScript opened it: the game's own roads (what is read of one goes by its class) over the reference's columns, no compiled code behind them
+function asWas(z, u8) { const N = openNet(z), { props, ...J } = openWas(u8).cols; delete N.cols.K; delete N.cols.lay; Object.assign(N.cols, J); return N; }
 const js = (fn) => { KMOD.on = false; try { return fn(); } finally { KMOD.on = true; } };
 
 export async function runCase(c) {
   const out = [], { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt(c.loc), city = !!w.loc.city, dir = new URL(`../../assets/real/${c.loc}/`, import.meta.url), file = (f) => new Uint8Array(gunzipSync(readFileSync(new URL(f, dir))));
   const check = (name, fa, fb) => { let t = performance.now(); const a = js(fa), ta = performance.now() - t; t = performance.now(); const b = fb(), d = differ(b, a), tb = performance.now() - t; out.push({ name: `${c.loc}: ${name}`, ok: !d, why: d || `the same (${ta.toFixed(0)} ms in JavaScript, ${tb.toFixed(0)} compiled and compared)` }); return [a, b]; };
-  const u8 = file('net.bin.gz'), strip = ({ K, lay, props, ...C }) => Object.fromEntries(Object.entries(C).filter(([k]) => k !== 'pi' && k !== 'bb').sort(([p], [q]) => (p < q ? -1 : 1)));
-  let A, B; check('the columns', () => strip((A = openNet(u8)).cols), () => strip((B = openNet(u8)).cols)); const K = B.cols.K; if (!K) return [...out, { name: `${c.loc}: compiled code`, ok: false, why: 'none' }];
-  check('every junction\'s shape', () => junctionShapes(A.roads, city), () => openNet(u8).cols.K.junctions(city));
+  const u8 = file('net.bin.gz'), z = new Uint8Array(readFileSync(new URL('net.bin.gz', dir))), strip = ({ K, lay, props, ...C }) => Object.fromEntries(Object.entries(C).filter(([k]) => k !== 'pi' && k !== 'bb').sort(([p], [q]) => (p < q ? -1 : 1)));
+  let A, B; check('the columns', () => strip((A = asWas(z, u8)).cols), () => strip((B = openNet(z)).cols)); const K = B.cols.K; if (!K) return [...out, { name: `${c.loc}: compiled code`, ok: false, why: 'none' }];
+  check('every junction\'s shape', () => junctionShapes(A.roads, city), () => openNet(z).cols.K.junctions(city));
   const lay = !!w.layout, on = (net) => Object.assign(Object.create(w), { net }); if (lay) K.layout(w.layBaked || w.layGrid());
   check('the roads the layout has whole', () => Uint8Array.from(A.roads, (r) => (inLayout(w, r) ? 1 : 0)), () => (lay ? B.cols.lay.slice() : new Uint8Array(B.roads.length)));
   const far = lay ? (x, z) => !w.layoutAround(x, z, 120) : null, [JA, JB] = check('the junctions the layout leaves', () => junctionShapes(roadsNear({ roads: A.roads, cols: A.cols }, far), city, lay ? (J) => !w.layoutAround(J.x, J.z, 40) : null, far), () => K.junctions(city));
@@ -53,16 +54,12 @@ export async function runCase(c) {
   check('the surface physics stands on', () => { const S = surf(roadSurface(wa, NA)); for (const k in S) S[k] = nums(S[k]); return S; }, () => { const S = surf(roadSurface(wb, NB)); for (const k in S) S[k] = nums(S[k]); return S; }); NB.grids = null;
   const ex = Float64Array.from({ length: 500 }, (_, i) => Math.sin(i) * w.half), ez = ex.map((v, i) => Math.cos(i * 1.7) * w.half), eh = ex.map(() => 2.5), cells = (N) => { const h = roadCells(N, ex, ez, eh); return { ...h, start: Int32Array.from(h.start), d: Float64Array.from(h.d) }; };
   check('the points by cell', () => cells(NA), () => cells(NB));
-  const lanes = (G) => ({ n: G.n, top: G.top, slots: G.slots, col: G.col, cum: G.cum, totalLen: G.totalLen, grid: G.grid, out: [G.out.start, G.out.at], into: [G.into.start, G.into.at], deg: Uint16Array.from({ length: G.slots }, (_, s) => G.deg.get(s < G.top ? s : G.top - s) || 0) });
-  let GA, GB; check('the traffic\'s lanes', () => lanes((GA = new RoadLanes(NA))), () => lanes((GB = new RoadLanes(NB))));
-  const sig = (S) => ({ group: S.group, nodes: [...S.nodes.values()].map((n) => { S.pole(n); return [n.key, n.x, n.y, n.z, n.off, n.heads, Math.round(n.px * 1e6), Math.round(n.pz * 1e6)]; }) }); check('the signals', () => sig(new Signals(GA, { city: true })), () => sig(new Signals(GB, { city: true })));
+  const lanes = ({ n, top, slots, col, cum, grid, out, into, deg }) => ({ n, top, slots, col, cum, grid, out, into, deg });
+  let GA, GB; check('the traffic\'s lanes', () => lanes((GA = roadLanes(NA))), () => lanes((GB = roadLanes(NB))));
+  const sig = (S) => ({ ...S, c: Float64Array.from(S.c, (v) => Math.round(v * 1e6)), n: S.n }), order = ({ n, group, key, p, at, g, yaw, c }) => ({ n, group, key, p, at, g, yaw, c }); let SB; check('the signals', () => order(sig(signalsOf(GA))), () => order(sig((SB = signalsOf(GB)))));
   { /* the new roads' squares take the east half of the roads: only the lanes outside are left, and where some are near */
-    const G = GB, C = G.C, L = G.col, mid = Float64Array.from(C.x).sort()[C.x.length >> 1], gone = (x) => x > mid, end = (i, q) => C.x[C.start[L.road[i]] + q], k = G.only(gone), stays = (i) => !gone(end(i, L.a[i])) && !gone(end(i, L.b[i])), first = [...Array(G.n).keys()].find(stays) ?? 0, p = C.start[L.road[first]] + (L.fwd[first] ? L.a[first] : L.b[first]);
-    let bad = 0; for (let n = 0; n < 300 && G.totalLen > 0; n++) if (!stays(G.pick().i)) bad++; out.push({ name: `${c.loc}: the old lanes where new roads are: none driven, none near`, ok: k > 0 && k < 1 && !bad && G.left(C.x[p], C.z[p], 10) && !G.left(mid + 1300, 0, 500) && G.left(mid + 1300, 0, 1e6) && (G.only(() => true), !G.left(C.x[p], C.z[p], 1e6)), why: `${(k * 100).toFixed(1)} % left, ${bad} wrong` }); }
-  const meta = JSON.parse(readFileSync(new URL('meta.json', dir))), wl = meta.water ?? w.loc.water;
-  for (const f of ['hi', 'far']) { const n = meta[f].n, sp = meta[f].size / (n - 1), b = file(f + '.bin.gz'), u = new Uint16Array(b.buffer, b.byteOffset, n * n);
-    const decode = () => { const H = new Float32Array(n * n); for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0, k = j * n; i < n; i++, k++) { acc = (acc + u[k]) & 0xffff; H[k] = acc / 8 - 200; } } return H; };
-    check(`the ${f} heights`, decode, () => placeHeights(u, n)[0]); check(`the ${f} heights' sea`, () => { const H = decode(), m = carveFlatSea({ n, H, sp }, wl); return [H, m]; }, () => placeHeights(u, n, { sp, wl, k: 0.05, dmax: 25, minRun: 64 })); }
+    const { E } = noWorld(), G = lanesIn(GB, SB), C = GB.C, L = GB.col, mid = Float64Array.from(C.x).sort()[C.x.length >> 1], gone = (x) => x > mid, end = (i, q) => C.x[C.start[L.road[i]] + q], stays = (i) => !gone(end(i, L.a[i])) && !gone(end(i, L.b[i])), all = Array.from({ length: GB.n }, (_, i) => i), k = lanesOnly(E, G, GB, all.map((i) => !stays(i))), first = all.find(stays) ?? 0, p = C.start[L.road[first]] + (L.fwd[first] ? L.a[first] : L.b[first]), left = (x, z, r) => !!E.lnLeft(G, x, z, r);
+    let bad = 0; const met = new Set(); for (let n = 0; n < 300; n++) { const i = E.lnPick(G, 9, n); met.add(i); if (!stays(i)) bad++; } const near = left(C.x[p], C.z[p], 10) && !left(mid + 1300, 0, 500) && left(mid + 1300, 0, 1e6); lanesOnly(E, G, GB, all.map(() => 1)); out.push({ name: `${c.loc}: the old lanes where new roads are: none driven, none near`, ok: k > 0 && k < 1 && !bad && met.size > 20 && near && !left(C.x[p], C.z[p], 1e6), why: `${(k * 100).toFixed(1)} % left, ${bad} wrong` }); E.lnEnd(G); }
   if (existsSync(new URL('setbacks.bin.gz', dir))) { const b = file('setbacks.bin.gz'), A2 = decodeSetbacks(b), B2 = openSetbacks(b), { tapes: t1, ...h1 } = A2, { tapes: t2, ...h2 } = B2; let d = differ(h2, h1); for (let k = t1.length - 1; k >= 0 && !d; k--) d = differ(tapeOf(B2, k), t1[k], `tape ${k}`); out.push({ name: `${c.loc}: the baked setbacks, opened as asked`, ok: !d, why: d || `${t1.length} tapes` }); } /* (src/setbackTapes.js) */
   out.push({ name: `${c.loc}: the module's memory`, ok: true, why: `${(K.bytes / 1e6).toFixed(1)} MB for ${B.cols.P} points` }); return out;
 }

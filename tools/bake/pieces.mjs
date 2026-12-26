@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { crc32, gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { readRec } from '../../src/cityBuild.js';
-import { decodeRoadnet } from '../../src/roadnet.js';
+import { decodeRoadnet } from './roadnet.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 // raw: the whole; cuts: where pieces start (bytes; 0 is one anyway)

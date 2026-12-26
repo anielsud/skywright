@@ -5,16 +5,18 @@
 import { tapeOf } from '../../src/setbackTapes.js';
 import { worldAt } from './node/world.mjs';
 import { Runner, inPlace, forget, GROUND } from '../../src/jobsK.js';
-import { tapeFlat, reliefList, reliefFlat } from '../../src/cityKern.js';
+import './cityTalk.js';
+import { oldCity } from './cityLook.js';
+import { tapeFlat, reliefList, reliefFlat } from './ref/cityKern.js';
 import { cityWorker as refWorker } from './cityRef.js';
 import { pack, unpack } from '../../src/numPack.js';
 import { indexList, cutCells } from '../../src/tallAssemble.js';
-import { posBox } from '../../src/cityDraw.js';
+import { posBox } from './ref/cityDraw.js';
 import { bufs, named, split, tallMesh } from './ref/gpu.js';
 import { binsOf } from '../../src/occlusion.js';
 import { MeshW, FAR_NP, LEVELS, PQ, readRec } from '../../src/cityBuild.js';
 
-export const nodeSuite = { files: ['kern/common.h', 'kern/city.cpp', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/cityOut.h', 'kern/citySetback.h', 'kern/cityRelief.h', 'kern/cityTall.h', 'kern/cityFar.h', 'kern/cityBuild.h', 'kern/shapes.h', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'src/cityKern.js', 'src/jobsK.js', 'src/cityBuild.js', 'src/setback.js', 'src/relief.js', 'src/facades.js', 'src/tallAssemble.js', 'src/numPack.js', 'tools/test/cityRef.js', 'tools/test/ref/gpu.js', 'tools/test/cityMsgRef.js', 'tools/test/citykern.js'], headless: true };
+export const nodeSuite = { files: ['kern/common.h', 'kern/city.cpp', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/cityOut.h', 'kern/citySetback.h', 'kern/cityRelief.h', 'kern/cityTall.h', 'kern/cityFar.h', 'kern/cityBuild.h', 'kern/shapes.h', 'vendor/kern/build.js', 'kern/build.cpp', 'src/buildK.js', 'tools/test/ref/cityKern.js', 'src/jobsK.js', 'src/cityBuild.js', 'src/setback.js', 'src/relief.js', 'src/facades.js', 'src/tallAssemble.js', 'src/numPack.js', 'tools/test/cityRef.js', 'tools/test/ref/gpu.js', 'tools/test/cityMsgRef.js', 'tools/test/citykern.js'], headless: true };
 export const CASES = { low: { tall: 6, low: 6 }, medium: { tall: 12, low: 12 }, high: { tall: 24, low: 24 }, ultra: { tall: 24, low: 24 } }; // (every how many groups and tiles)
 export function cases() { return [{ id: 'nyc', cost: 30 }]; } // (one: every tier's jobs over one World)
 
@@ -73,7 +75,7 @@ let groups_ = null;
 export const useCity = (c) => { groups_ = c; }; // (a city kept from an earlier run: tools)
 export async function groupsOf() {
   if (groups_) return groups_;
-  const C = (await worldAt('nyc')).world.towns.city, by = new Map(), R = {};
+  const C = await oldCity((await worldAt('nyc')).world), by = new Map(), R = {};
   for (const t of C.tiles.values()) {
     if (!t.nTall) continue; const k = Math.floor(t.i / 2) + ',' + Math.floor(t.j / 2), [cx, cz] = C.tileCentre(t.i, t.j); if (!by.has(k)) by.set(k, []); let o = t.off;
     for (let r = 0; r < t.nTall; r++) { readRec(C.city.U, C.city.S, o, C.q, cx, cz, R); by.get(k).push({ o, cx, cz, top: R.top, t, ord: t.ord0 + r }); o = R.next; }

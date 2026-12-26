@@ -12,6 +12,7 @@ import { HitsK } from './hitsK.js';
 import { mappedIn, mappedOf } from './mapped.js';
 import { hereOf, hereGone } from './fieldK.js';
 import { doIn, homeIs } from './worksK.js';
+import { asked } from './doors.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
@@ -28,7 +29,7 @@ export class WorldK extends GroundK {
     const loc = w.loc, C = w.real?.cover, p = (A) => putIn(E, A);
     E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(loc.desert ? 1 : 0, C?.n || 0)), C ? p(C.d) : 0); mappedIn(E, mappedOf(w)); this.mapped = true; /* (woodsK.js: not again) */
     if (this.rs) E.decksSet();
-    const LY = w.layout; if (LY) { LY.kernOf = this; if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); if (c.wallSeg) k?.hits.laid(c, on); }); } }
+    const LY = w.layout; if (LY) { LY.kernOf = this; if (LY.p) E.lyHere(LY.p); if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); if (c.wallSeg) k?.hits.laid(c, on); }); } }
   }
   // the pad as it stands now (its stand is made for what flies)
   padIn(P) { this.pad = P?.info; const s = P?.info, PAD = P?.dims, d = s ? new THREE.Vector3(0, PAD.RAMP, P.lo - 0.3 - P.top).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), P.yaw) : null; this.E.padSet(s ? this.in(F(P.x, P.z, P.cs, P.sn, s.rIn, s.rOut, P.deckY, P.top, P.floorY, P.lo, P.w, PAD.HALF, PAD.RAMP, PAD.RAMP_W, d.x, d.y, d.z)) : 0, s ? 1 : 0); }
@@ -37,7 +38,7 @@ export class WorldK extends GroundK {
   // a layout chunk wanted at once: in, if the layout has its surface
   chunk(i, j) {
     const L = this.w.layout, c = L?.on ? L.chunkAt(i, j) : null, m = c?.m.fine; if (!m || !c.phys) return 0; const k = akey(i, j), s = this.at.get(k); if (s) this.out(k, s);
-    this.use++; this.room(); this.slot(k, { L: { x0: c.L.x0, z0: c.L.z0 }, m, ix: c.phys }); return 1;
+    this.use++; this.room(); this.slot(k, { L: { x0: c.x0 ?? c.L.x0, z0: c.z0 ?? c.L.z0 }, m, ix: c.phys }); return 1;
   }
   // the World is gone, or this is made again: nothing of it held
   gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.hits = this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
@@ -52,8 +53,10 @@ export class WorldK extends GroundK {
 }
 // What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
-// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked)
-export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null }; const _p = new THREE.Vector3();
+// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked); living: the crowd or the trees whose frame it is (peopleK.js, flora.js: kern/living.h)
+export const CITIES = new Map(); // (a city's number -> it: what kern/cityStream.h asks of its page's end, realCity.js, even while its World is being built)
+const cityAsks = () => Object.fromEntries(Object.entries({ cityWords: 'words', cityFit: 'fit', cityJob: 'job', cityBuf: 'buf', cityDrop: 'drop', cityFacades: 'facades', cityFacadesIn: 'facadesIn', citySite: 'site', cityGround: 'ground', cityChunk: 'chunk', citySolids: 'solids', cityUnbox: 'unbox', cityFar: 'farWords', cityIdle: 'idle' }).map(([k, f]) => [k, back((at, id, ...a) => CITIES.get(id)[f](...a) ?? 0)]));
+export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null, living: null }; const _p = new THREE.Vector3();
 // The module is one, for as long as the page; what it keeps of a World (kern/here.h) is one of its places, with a heap of its own. K.E are the module's functions as that place's: each says which it is
 // for first, when the last call was for another. cur: the one the module is in; back there after whatever the page does while it is asked something.
 let raw = null, cur = 0; const AT = new Map(), BARE = { p: 0, k: null, w: null, here: null }, FREE = []; // (AT: a place -> what the page has of it, held by its functions; FREE: table places given back)
@@ -81,10 +84,11 @@ function start() {
   const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
     raw = guest('game', WASM, { ids: IDS.take, now: (p) => { cur = p >>> 0; }, /* (a frame goes from place to place: kern/show.h) */ chunk: back((at, i, j) => (at.k ? at.k.chunk(i, j) : 0)), outside: back((at, h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity)), raw: back((at, h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0)), land: back((at, h, x, z) => at.w?.real?.height(x, z) ?? 0), /* (these three: a stand-in's; a World's own module is asked straight: make) */
-      edge: back((at, x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(at); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }), /* (where a road's lamps stand: kern/roadTiles.h) */
       within: back((at, k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0)),
+      ...cityAsks(), cityRaw: back((at, id, x, z) => CITIES.get(id).w.rawHeight(x, z)),
+      door: back((at, who, what, a, b, c, d) => asked(who, what, a, b, c, d)), /* (what streams the ground) */
       clock: () => performance.now(), /* (kern/tunnelRun.h) */
-      ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
+      ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), living: back((at, what, a, b, c, d) => ASK.living.asked(what, a, b, c, d) ?? 0), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
       hits: back((at, what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0) }); // (hits: what the page works out of what stands about: hitsK.js)
     if (!raw) throw new Error('no WebAssembly here'); return { E: share(raw, functions(BARE)) };
   } finally { KMOD.on = on; }

@@ -640,12 +640,12 @@ export async function safetyCheck(w) {
 // lamps' posts round Midtown (roads.js, the tiles within 700 m built): how many stand on a road's carriageway (closer to
 // a road's centre line than its half width; bridge decks and tunnels aside: they're above or below).
 export async function postsCheck(w) {
-  const { RoadLanes } = await import('../../src/roadLanes.js'), { Signals } = await import('../../src/signals.js'), { toLocal } = await import('../../src/realworld.js');
+  const { roadLanes } = await import('../../src/roadLanes.js'), { Signals, signalsOf } = await import('../../src/signals.js'), { toLocal } = await import('../../src/realworld.js');
   const C = 20, cells = new Map();
   for (const rd of w.net.roads) { if (rd.kind === 'rail' || rd.minor) continue; const P = rd.pts; for (let i = 0; i + 1 < P.length; i++) { if ((rd.bridge?.[i] && rd.bridge?.[i + 1]) || (rd.tube?.[i] && rd.tube?.[i + 1])) continue; const a = P[i], b = P[i + 1]; const i0 = Math.floor(Math.min(a.x, b.x) / C), i1 = Math.floor(Math.max(a.x, b.x) / C), j0 = Math.floor(Math.min(a.z, b.z) / C), j1 = Math.floor(Math.max(a.z, b.z) / C); for (let u = i0; u <= i1; u++) for (let v = j0; v <= j1; v++) { const k = u + ',' + v; let L = cells.get(k); if (!L) cells.set(k, (L = [])); L.push([a, b, rd.width / 2]); } } }
   const onRoad = (x, z) => { for (const [a, b, hw] of cells.get(Math.floor(x / C) + ',' + Math.floor(z / C)) || []) { const ex = b.x - a.x, ez = b.z - a.z, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l)) : 0; if (Math.hypot(a.x + ex * t - x, a.z + ez * t - z) < hw) return true; } return false; };
-  const S = new Signals(new RoadLanes(w.net), { city: !!w.loc.city }); let sig = 0, sigOn = 0; const ex = [];
-  for (const n of S.nodes.values()) { S.pole(n); sig++; if (onRoad(n.px, n.pz)) { sigOn++; if (ex.length < 3) ex.push(`(${Math.round(n.x)}, ${Math.round(n.z)})`); } }
+  const M = signalsOf(roadLanes(w.net)), S = new Signals(M); let sig = 0, sigOn = 0; const ex = [];
+  for (let k = 0; k < M.n; k++) { S.E.sgPole(S.p, k); const [px, , pz] = new Float64Array(S.E.memory.buffer, S.E.answer() >>> 0, 3), n = { x: M.p[k * 4], z: M.p[k * 4 + 2], px, pz }; sig++; if (onRoad(n.px, n.pz)) { sigOn++; if (ex.length < 3) ex.push(`(${Math.round(n.x)}, ${Math.round(n.z)})`); } }
   const [x, z] = toLocal(w.real.meta, 40.7531, -73.9810), G = w.roadGroup.userData;
   G.update({ x, y: 0, z }, 0, 700);
   let lamps = 0, lampsOn = 0; const lex = [];
@@ -692,8 +692,8 @@ export async function runCase(c, ctx) {
       { name: `${c.loc}: cars don't drive through each other`, ok: o.long <= 0.02 * o.cars / o.samples, why: `${o.long} pairs of cars overlapping for over 2 s (worst ${o.worst.toFixed(1)} s), ${o.pairs} overlaps in all, ~${(o.cars / o.samples).toFixed(0)} cars within 400 m, ${(100 * o.still / Math.max(1, o.still + o.moving)).toFixed(0)}% standing${o.ex.length ? '; e.g. ' + o.ex.slice(0, 2).join('; ') : ''}` },
     ];
   }
-  if (c.net) { // the World's network as baked (src/netBake.js): its encoding gives back exactly the roads it was made from (a World's roads went through it already: the same bytes again)
-    const { encodeNet, decodeNet } = await import('../../src/netBake.js'), st = { twins: w.twinsNarrowed, dive: w.tubeDive }, { roadCopy } = await import('../../src/netCols.js'), roads = w.net.roads.map((rd) => Object.fromEntries(Object.entries(roadCopy(rd)).filter(([k]) => !k.startsWith('_'))));
+  if (c.net) { // the World's network as baked (tools/bake/netFile.mjs): its encoding gives back exactly the roads it was made from (a World's roads went through it already: the same bytes again)
+    const { encodeNet, decodeNet } = await import('../bake/netFile.mjs'), st = { twins: w.twinsNarrowed, dive: w.tubeDive }, { roadCopy } = await import('../../src/netCols.js'), roads = w.net.roads.map((rd) => Object.fromEntries(Object.entries(roadCopy(rd)).filter(([k]) => !k.startsWith('_'))));
     let a, b, err = ''; try { a = encodeNet(roads, 'test', st); b = encodeNet(decodeNet(a).roads, 'test', st); } catch (e) { err = String(e.message || e); }
     const same = !err && a.length === b.length && a.every((v, i) => v === b[i]);
     return [{ name: `${c.loc}: the network bake gives back its roads`, ok: same, why: err || `${a.length} and ${b.length} bytes, ${same ? 'the same' : 'different'}` }];
@@ -701,19 +701,20 @@ export async function runCase(c, ctx) {
 
   if (c.traffic) { // the cars drive the road graph (laneGraph.js): onto the next road at a junction, turning round only at a dead end
     const THREE = await import('three'), { Vehicles } = await import('../../src/vehicles.js');
-    const V = new Vehicles(new Stage(), w), G = V.graph, orig = G.next.bind(G), baked = await V.lanesReady; let on = 0, back = 0, none = 0; /* (baked: the place's baked lanes in use, #603 step 5) */
-    G.next = (L) => { const N = orig(L); if (!N) none++; else if (N === L.rev) back++; else on++; return N; };
+    const V = new Vehicles(new Stage(), w), K = V.K, baked = await V.lanesReady; let on = 0, back = 0, none = 0; /* (baked: the place's baked lanes in use, #603 step 5) */
+    /* (each car's last lane, and the one it is on now: from that one's end, back the way it came, or put somewhere else for want of a way) */
+    const last = V.cars.map((q) => q.path), went = (q, i) => { const N = q.path, L = last[i]; if (!N || !L || N.transient || N.loop || N === L) return; last[i] = N; if (N.from !== L.to) none++; else if (N.piece.rd === L.piece.rd && N.piece.a === L.piece.a && N.fwd !== L.fwd) back++; else on++; };
     let still = 0, seen = 0;
-    for (let k = 0; k < 60 * 20; k++) { V.update(1 / 20, null); if (k > 400 && k % 20 === 0) for (const q of V.cars) if (!q.path.loop && !q.path.transient) { seen++; if (q.v < 0.5) still++; } }
-    const moves = on + back + none, lights = V.signals.nodes.size, city = !!w.loc.city;
+    for (let k = 0; k < 60 * 20; k++) { V.update(1 / 20, null); V.cars.forEach(went); if (k > 400 && k % 20 === 0) for (const q of V.cars) if (!q.path.loop && !q.path.transient) { seen++; if (q.v < 0.5) still++; } }
+    const moves = on + back + none, lights = V.signals.n, city = !!w.loc.city;
     // (in a tunnel's tube the cars drive its floor, the road's own height, never the ground over it: every metre of every lane through a tube, by Vehicles.pathPoint as a car's drawn height)
     const tb = { n: 0, off: 0, worst: 0, at: null }, o3 = new THREE.Vector3(), d3 = new THREE.Vector3();
-    for (const L of G.lanes) { const rd = L.piece.rd; if (!rd.tube?.some(Boolean)) continue; G.ensure(L); const P = rd.pts;
-      for (let k = 0; k + 1 < L.pts.length; k++) { const i = L.vi[k], j = L.vi[k + 1]; if (i < 0 || j < 0 || !rd.tube[i] || !rd.tube[j]) continue; /* (vi: each lane point's road point, -1 for one the lanes' bake added: laneGraph.js) */
-        for (let s = L.len[k]; s < L.len[k + 1]; s += 1) { const t = (s - L.len[k]) / Math.max(1e-6, L.len[k + 1] - L.len[k]); V.pathPoint(L, s, o3, d3); const dy = Math.abs(o3.y - 0.02 - (P[i].y + (P[j].y - P[i].y) * t)); tb.n++; if (dy > 0.3) tb.off++; if (dy > tb.worst) { tb.worst = dy; tb.at = [Math.round(o3.x), Math.round(o3.z)]; } } } }
+    for (let n = 0; n < K.L.n; n++) { const rd = w.net.roads[K.L.col.road[n]]; if (!rd.tube?.some(Boolean)) continue; const L = K.laneOf(n), P = rd.pts, pts = L.pts, len = L.len, vi = L.vi;
+      for (let k = 0; k + 1 < pts.length; k++) { const i = vi[k], j = vi[k + 1]; if (i < 0 || j < 0 || !rd.tube[i] || !rd.tube[j]) continue; /* (vi: each lane point's road point, -1 for one the lanes' bake added: laneGraph.js) */
+        for (let s = len[k]; s < len[k + 1]; s += 1) { const t = (s - len[k]) / Math.max(1e-6, len[k + 1] - len[k]); V.pathPoint(L, s, o3, d3); const dy = Math.abs(o3.y - 0.02 - (P[i].y + (P[j].y - P[i].y) * t)); tb.n++; if (dy > 0.3) tb.off++; if (dy > tb.worst) { tb.worst = dy; tb.at = [Math.round(o3.x), Math.round(o3.z)]; } } } }
     return [
       ...(tb.n ? [{ name: `${c.loc}: traffic in tunnels drives the tube's floor, not the ground over it`, ok: tb.off <= 0.001 * tb.n, why: `${tb.off} of ${tb.n} metres of lane in tubes more than 0.3 m off the road's height (worst ${tb.worst.toFixed(1)} m at ${tb.at})${baked ? '; baked lanes' : ''}` }] : []),
-      { name: `${c.loc}: traffic turns onto the next road at junctions`, ok: moves > 20 && back / moves < 0.15, /* (Bora Bora has many real dead ends; before #252 every road's end was a U-turn) */ why: `${on} onto another road, ${back} turned round at a dead end, ${none} with nowhere to go (${G.lanes.length} lanes, 60 s)` },
+      { name: `${c.loc}: traffic turns onto the next road at junctions`, ok: moves > 20 && back / moves < 0.15, /* (Bora Bora has many real dead ends; before #252 every road's end was a U-turn) */ why: `${on} onto another road, ${back} turned round at a dead end, ${none} with nowhere to go (${K.L.n} lanes, 60 s)` },
       { name: `${c.loc}: traffic rarely has nowhere to go`, ok: none / Math.max(1, moves) < 0.02, why: `${none} of ${moves}` },
       { name: `${c.loc}: ${city ? 'traffic lights hold the cars at red, not for ever' : 'no traffic lights out of town'}`, ok: city ? lights > 100 && still / seen > 0.05 && still / seen < 0.6 : !lights, why: `${lights} signalled junctions; cars standing ${(100 * still / Math.max(1, seen)).toFixed(0)}% of the time` },
     ];

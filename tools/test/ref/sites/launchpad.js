@@ -21,7 +21,7 @@ import { launchPieces } from '../../../../src/placeModels.js';
 import { uprightStage } from '../../../../src/launchStand.js';
 import { Built } from '../../../../src/built.js';
 import { analyze } from '../../../../src/design.js';
-import { inFence } from '../../../../src/airportGround.js';
+import { inFence } from '../place/airportGround.js';
 
 export const HALF = 17; // the slab: 34 m square
 const RAISE = 1.2; // slab top above the ground

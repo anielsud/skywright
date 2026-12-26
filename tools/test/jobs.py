@@ -307,6 +307,10 @@ class Job:
             hd = f"{alive} World(s) alive after a forced collection" + (', kept' if hw['kept'] else '') + (', held by ' + ', '.join(hw['holds']) if hw['holds'] else '')
             self.line(hok, 'core: the hangar holds no World', 0, detail=hd)
             if not hok: print('      ' + hd, flush=True)
+            if not hok and os.environ.get('SKY_HEAP'):  # (what holds it: tools/test/whoholds.mjs SKY_HEAP's file World)
+                with open(os.environ['SKY_HEAP'], 'w') as f:
+                    take = lambda m, p: f.write(p['chunk']) if m == 'HeapProfiler.addHeapSnapshotChunk' else None
+                    cdp.handlers.append(take); await cdp.send('HeapProfiler.takeHeapSnapshot', _timeout=900, reportProgress=False); cdp.handlers.remove(take)
             # (#642 D1: the wind tunnel warms its own outputs behind its opening screen: open it, wind past Mach 1 (the cone),
             # back to the hangar; its first draws go in the ledger below. Its opening waited on with this step's safety net, t: the
             # fixed 60 s it had was 2x what a CI runner takes, a flake on a slow one, #717)

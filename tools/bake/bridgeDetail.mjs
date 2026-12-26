@@ -17,7 +17,7 @@
 // break up into crawling dots.
 import * as THREE from 'three';
 import { C } from '../../src/buildings.js';
-import { MeshW } from '../../src/realCity.js';
+import { MeshW } from './cityBake.js';
 
 // Traced from photos (Wikimedia Commons) and the bridges' published dimensions. s along the bridge, n across.
 //  span: main span (m); side: side spans to the anchorages; top: tower top above the water; cab: cable planes (n, m

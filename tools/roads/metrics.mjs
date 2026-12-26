@@ -34,7 +34,7 @@ export async function lanesFor(w) {
 }
 // what the measures need from a World, built once: lanes, junction cells
 export async function roadCtx(w, dem) {
-  const { KIND } = await src('layout/format.js'), { LaneGraph } = await src('laneGraph.js'), { Vehicles } = await src('vehicles.js'), THREE = await import('three');
+  const { KIND } = await src('layout/format.js'), { LaneGraph } = await src('laneGraph.js'), { Vehicles } = await import('../test/ref/vehicles.js'), THREE = await import('three');
   const L = w.layout, R = w.net.roads;
   if (!L) throw new Error('no layout in this World');
   const jk = (i, j) => (i + 50000) * 100000 + j + 50000, jcell = new Map(); R.forEach((rd) => (rd.jn || []).forEach(([j]) => { const p = rd.pts[j]; if (!p) return; const k = jk(Math.floor(p.x / 20), Math.floor(p.z / 20)); (jcell.get(k) || jcell.set(k, []).get(k)).push(p); }));

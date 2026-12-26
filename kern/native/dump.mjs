@@ -22,7 +22,7 @@ for(const [far,d] of ['n','f','t','p'].entries()){const L=index[d];for(let k=0;k
 J.inPlace('square')({z:new Uint8Array(40),a:0,c:0,far:0,sea:0,names});shut(); // (and one that is no file)
 
 // ---- New York, on one worker's module
-const {groupsOf,pair}=await import(R+'tools/test/citykern.js'),{worldAt}=await import(R+'tools/test/node/world.mjs'),{reliefList,reliefFlat}=await import(R+'src/cityKern.js'),{FAR_NP}=await import(R+'src/cityBuild.js');
+const {groupsOf,pair}=await import(R+'tools/test/citykern.js'),{worldAt}=await import(R+'tools/test/node/world.mjs'),{reliefList,reliefFlat}=await import(R+'tools/test/ref/cityKern.js'),{FAR_NP}=await import(R+'src/cityBuild.js');
 const {C,js}=await groupsOf(),{world:w}=await worldAt('nyc'),run=new J.Runner(),told=(o)=>{const r=run.run(J.GROUND,o.b,o.ext);if(r.end)throw Error(r.why);};open('jobs_nyc');
 const U=w.roadGroup.userData,net=w.net,road=J.inPlace('road',run),flora=J.inPlace('flora',run),struct=(k)=>net.roads[k].bridge?.some(Boolean)||net.roads[k].tube?.some(Boolean);
 const S=400,busy=[...U.tiles].sort((a,b)=>b.roads.length-a.roads.length),T0=busy[60],near=[];for(let k=0;k<index.n.length;k+=2)near.push([Math.hypot((index.n[k]+.5)*S-T0.x,(index.n[k+1]+.5)*S-T0.z),index.n[k],index.n[k+1]]);near.sort((p,q)=>p[0]-q[0]);
@@ -30,8 +30,10 @@ const opened=near.slice(0,9).map(([,a,c])=>{const b=J.openSquare(file('n',a,c),a
 const LY=w.layout,laid=[];if(LY)for(const t of [T0,busy[61]])for(const [dx,dz] of [[0,0],[1,0],[0,1],[-1,0],[0,-1]]){const c=LY.chunkAt(Math.floor(t.x/LY.size)+dx,Math.floor(t.z/LY.size)+dz);if(c?.phys&&!laid.includes(c))laid.push(c);}
 const chunks=laid.map((c)=>LY.physData(c)),oneTile=(i,j)=>{const n=17,H=new Float32Array(n*n);for(let k=0;k<n*n;k++)H[k]=20+Math.sin(k*.7)*6;const Z=2000;return {i,j,x0:i*Z,z0:j*Z,st:Z/16,segs:16,n,H};},half=w.ground.half,ti=Math.floor(half/2000)+1;
 const tile=(t)=>{const r=road({type:'tile',id:1,B:U.packed(t.roads.slice(0,90),t.roads.slice(0,90).filter(struct))})[0];if(r.err)throw Error(r.err);return r;};
-const F=w.flora,THREE=await import('three');F.plan(new THREE.Vector3(T0.x,200,T0.z));const cell=(c,dense)=>({k:c.k,ci:c.ci,cj:c.cj,d:c.d,dense,only:!!c.only,extra:F.extra.get(c.key)||null,exFar:F.exFar.get(c.key)??null}),cells=[...F.cells.values()].filter((c)=>F.fwFits(c)).sort((a,b)=>a.d-b.d||(a.key<b.key?-1:1)).slice(0,24);
-const grow=()=>{flora(F.fwInit());for(const dense of [true,false])for(let q=0;q<24;q+=8)flora({type:'cells',id:1,cells:cells.slice(q,q+8).map((c)=>cell(c,dense))});const G=F.cover,ci=Math.floor(T0.x/16),cj=Math.floor(T0.z/16);if(G?.genIn)flora({type:'tufts',id:1,cells:[0,1,2,3,4,5].map((a)=>({k:0,ci:ci+a*3,cj:cj-a,cc:G.genIn(ci+a*3,cj-a).cc}))});};
+const {jobOf:cellJob}=await import(R+'tools/test/florajobs.js'),{woodsOf}=await import(R+'src/woodsK.js');
+const {Flora}=await import(R+'src/flora.js'),q0=w.qName;w.qName='medium';const F=new Flora(w);w.qName=q0;F.setForestMask(w.flora.mask,w.flora.parks);F.keepOff(w.flora.none); /* (with grass: the World is a Low one) */
+const wanted=(dense)=>{F.grove.plan(T0.x,T0.z,dense?1e9:0,F.T.far,F.T.far);return [...F.grove.cells()].filter((c)=>c.wantDense===dense).sort((a,b)=>a.d-b.d||(a.key<b.key?-1:1)).slice(0,24).map((c)=>c.k);},cells=wanted(true),cc=Array.from({length:12},(_,i)=>.05+(i*3%11)/20);
+const grow=()=>{flora({type:'init',m:woodsOf(F)});for(const dense of [true,false]){const ks=wanted(dense);for(let q=0;q<ks.length;q+=8)flora(cellJob(F,ks.slice(q,q+8)));}const G=F.cover;if(G?.lawn){const ks=[...G.lawn.look(T0.x,T0.z,G.R)].slice(0,6);flora(cellJob(F,ks,ks.flatMap(()=>cc)));}};
 grow();tile(T0); // (before there is a ground: what grows can't, the roads ask for every height)
 if(!cells.length)throw Error('nothing grows there');
 const all=J.groundIn(w.ground,chunks,2000,[oneTile(ti,0)],{index:{a0,c0,na,nc,is},blocks:opened.slice(0,6).map((q)=>q.b)});all.forEach(told);
