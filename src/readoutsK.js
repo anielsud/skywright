@@ -57,5 +57,6 @@ export class ReadoutsK {
     let px = 0; if (pieces) { E.areset(); px = across(E, F, M.at, V.n * V.n * 4); }
     E.roSheet(way.p, this.p, px, MAPS.get(M), V.n, V.x0, V.z0, V.span, at); E.hfree(at);
   }
+  leave() { this.map = this.V = null; } // (a flight over: its map, and the World that has it, let go of)
   end() { if (this.p) this.E.roEnd(this.p); this.p = 0; }
 }
