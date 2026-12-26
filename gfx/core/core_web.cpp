@@ -91,6 +91,7 @@ int32_t sg_web_create(const char* canvasSelector, uint32_t width, uint32_t heigh
     emscripten_webgl_enable_extension(gContext, "WEBGL_compressed_texture_s3tc_srgb");
     emscripten_webgl_enable_extension(gContext, "WEBGL_compressed_texture_astc");
     emscripten_webgl_enable_extension(gContext, "WEBGL_compressed_texture_etc");
+    emscripten_webgl_enable_extension(gContext, "EXT_texture_compression_bptc");
     sg_web_expose_gl();
     int32_t r = sg_create(nullptr, width, height, flags);
     if (r != SG_OK) { emscripten_webgl_destroy_context(gContext); gContext = 0; }

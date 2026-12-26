@@ -19,9 +19,9 @@ block the place's own coordinates start in, where the airfield is, comes with th
 
 Run by the deploy (.github/workflows/deploy.yml) after everything under assets/ is in place (assets/boot/ is made
 there), never committed. The other loose files are still served (the game's fetch for a file it lacks, a local server).
-Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network).
+Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network) nor NOT_AHEAD.
 
-The page's own files (index.html, src/, vendor/, the core's materials) are named too, in a list of their own that only the Android app reads
+The page's own files (index.html, src/, vendor/, the core's materials) and those of NOT_AHEAD are named too, in a list of their own that only the Android app reads
 (tools/native/app/store.h: it keeps the whole site): in no pack, nor in the total. The browser's are sw.js's work. Last in the file:
 src/predownload.js compares what is before it, so a release that changes only code has no player look through what they have.
 
@@ -40,6 +40,8 @@ PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).
 OUT = os.path.join(ROOT, 'assets', 'manifest.json')
 PACKS = os.path.join(ROOT, 'assets', 'packs')
 PACK_MB = 8
+# not downloaded ahead: what only a device whose graphics chip has no compressed format reads (src/photos.js), as it needs it; every other has these pictures in the .ktx2 files
+NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|groundmap\.png)$')
 ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
 LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
 
@@ -78,8 +80,10 @@ def one(rel):
 
 
 def main():
-    files = read(DIRS, SKIP)
-    page = [one(n) for n in sorted(os.listdir(ROOT)) if PAGE_TOP.match(n) and os.path.isfile(os.path.join(ROOT, n))] + [f for f in read(PAGE_DIRS) if not f[0].endswith('.md')]
+    files, alone = [], []
+    for f in read(DIRS, SKIP):
+        (alone if NOT_AHEAD.match(f[0]) else files).append(f)
+    page = [one(n) for n in sorted(os.listdir(ROOT)) if PAGE_TOP.match(n) and os.path.isfile(os.path.join(ROOT, n))] + [f for f in read(PAGE_DIRS) if not f[0].endswith('.md')] + alone
     groups, blocks = {}, {}
     for f in files:
         b = block_of(f[0])

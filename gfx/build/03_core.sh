@@ -22,7 +22,7 @@ CXXFLAGS=(-std=c++20 $OPT -fno-exceptions -fno-rtti -fno-unwind-tables -fno-asyn
 LIBS=("$FIL_WASM/filament/libfilament.a" "$FIL_WASM/filament/backend/libbackend.a"
       "$FIL_WASM/libs/filabridge/libfilabridge.a" "$FIL_WASM/libs/filaflat/libfilaflat.a"
       "$FIL_WASM/libs/utils/libutils.a" "$FIL_WASM/libs/math/libmath.a" "$FIL_WASM/third_party/zstd/tnt/libzstd.a")
-EXPORTS='["_sg_version","_sg_create","_sg_destroy","_sg_submit","_sg_tape","_sg_frame","_sg_frame_ready","_sg_stats","_sg_events","_sg_last_error","_sg_occ_info","_sg_rank_info","_sg_split_info","_sg_cull_info","_sg_warm_info","_sg_warm_marks","_sg_web_create","_sg_web_destroy","_sg_web_texture_gl","_malloc","_free"]'
+EXPORTS='["_sg_version","_sg_create","_sg_destroy","_sg_submit","_sg_tape","_sg_frame","_sg_frame_ready","_sg_stats","_sg_events","_sg_last_error","_sg_occ_info","_sg_rank_info","_sg_split_info","_sg_cull_info","_sg_warm_info","_sg_warm_marks","_sg_web_create","_sg_web_destroy","_sg_web_texture_gl","_sg_picture_format","_malloc","_free"]'
 
 for f in core core_web; do
   em++ "${CXXFLAGS[@]}" "${INC[@]}" -c "$GFX_DIR/core/$f.cpp" -o "$CORE_OUT/$f.o"

@@ -174,10 +174,14 @@ typedef struct SgMeshData {
 
 /* Texture formats (C2). Bytes per texel in TEXTURE_DATA: RGBA8/SRGB8_A8 4, R8 1, RG8 2, R16F 2, RG16F 4, RGBA16F 8
    (half floats as raw u16), R32F 4, RGBA32F 16, RGBA32UI 16. DEPTH24 / DEPTH32F are render-target depth only (no data,
-   not sampleable). 32F formats filter linearly only where SG_CAP_FLOAT_LINEAR is set; integer formats never. */
+   not sampleable). 32F formats filter linearly only where SG_CAP_FLOAT_LINEAR is set; integer formats never.
+   Compressed (sRGB, sampled only): blocks of 16 bytes, SRGB_ETC2's of 8, for as many texels as the name says (BC7 and
+   ETC2: 4x4); a level is its blocks, rows top first, and a region starts on a block and ends on one or at the level's
+   edge. The device makes no mipmaps of them: each level is sent. Which a device has: SG_CAP_*; sg_picture_format picks. */
 enum SgTexFormat { SG_TEX_RGBA8 = 1, SG_TEX_SRGB8_A8 = 2, SG_TEX_RGBA16F = 3, SG_TEX_RGBA32F = 4,
                    SG_TEX_R8 = 5, SG_TEX_RG8 = 6, SG_TEX_R32F = 7, SG_TEX_RGBA32UI = 8 /* IMPL-U */,
-                   SG_TEX_DEPTH24 = 9, SG_TEX_R16F = 10, SG_TEX_RG16F = 11, SG_TEX_DEPTH32F = 12 /* IMPL-U */ };
+                   SG_TEX_DEPTH24 = 9, SG_TEX_R16F = 10, SG_TEX_RG16F = 11, SG_TEX_DEPTH32F = 12 /* IMPL-U */,
+                   SG_TEX_SRGB_ASTC_6X6 = 13, SG_TEX_SRGB_ASTC_8X8 = 14, SG_TEX_SRGB_BC7 = 15, SG_TEX_SRGB_ETC2 = 16 };
 enum SgTexKind { SG_TEX_2D = 0, SG_TEX_2D_ARRAY = 1, SG_TEX_CUBE = 2 /* SPEC */, SG_TEX_3D = 3 /* SPEC */ };
 enum SgTexUsage {
     SG_TU_TARGET = 1,     /* render-target attachment (colour, or depth for the DEPTH formats) */
@@ -575,7 +579,8 @@ typedef struct SgEvReadback {
 enum SgCapFlags { SG_CAP_FLOAT_LINEAR = 1,   /* 32F textures may filter linearly (OES_texture_float_linear) */
                   SG_CAP_COLOR_FLOAT = 2,    /* 16F / 32F colour targets and their mipmaps (EXT_color_buffer_float) */
                   SG_CAP_WEB_UPLOAD = 4,     /* SG_TU_WEB_UPLOAD textures available (web build) */
-                  SG_CAP_ANISOTROPY = 8 };   /* EXT_texture_filter_anisotropic */
+                  SG_CAP_ANISOTROPY = 8,     /* EXT_texture_filter_anisotropic */
+                  SG_CAP_ASTC = 16, SG_CAP_BC7 = 32, SG_CAP_ETC2 = 64 }; /* the compressed SG_TEX_* this device samples */
 typedef struct SgEvCaps {
     uint32_t flags;          /* SgCapFlags */
     uint32_t maxTextureSize;
@@ -651,6 +656,9 @@ typedef struct SgStats {
 /* ---------------- calls ---------------- */
 /* Create the core on an existing GL context / native window. On the web, use sg_web_create instead. */
 int32_t sg_create(void* nativeWindow, uint32_t width, uint32_t height, uint32_t flags);
+/* The compressed SG_TEX_* this device should hold a stored picture in, whose own blocks are blockWidth x blockHeight (its .ktx2
+   file: gfx/photo): those very blocks where it samples ASTC, else BC7, else ETC2; 0: none, the plain picture instead. */
+uint32_t sg_picture_format(uint32_t blockWidth, uint32_t blockHeight);
 /* Tear everything down in dependency order, then Engine::destroy. Safe to call twice. */
 int32_t sg_destroy(void);
 /* Apply a packet. Returns failed record count, or a negative SgError for a rejected packet. */

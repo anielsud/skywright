@@ -62,6 +62,11 @@ struct FmtInfo {
     uint8_t bpp;
     FmtClass cls;
     const char* name;
+    uint8_t bw = 1, bh = 1;           /* a compressed format's block (pf, pt unused), bpp then the bytes of one */
+    Texture::CompressedType ct{};
+    bool packed() const { return bw > 1; }
+    /* the bytes of w x h texels */
+    uint64_t bytes(uint32_t w, uint32_t h) const { return uint64_t((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpp; }
 };
 bool fmtInfo(uint8_t f, FmtInfo& o) {
     using I = Texture::InternalFormat; using F = Texture::Format; using T = Texture::Type;
@@ -78,8 +83,22 @@ bool fmtInfo(uint8_t f, FmtInfo& o) {
         case SG_TEX_RGBA32UI: o = { I::RGBA32UI, F::RGBA_INTEGER, T::UINT, 16, FC_UINT, "RGBA32UI" }; return true;
         case SG_TEX_DEPTH24:  o = { I::DEPTH24, F::DEPTH_COMPONENT, T::UINT, 4, FC_DEPTH, "DEPTH24" }; return true;
         case SG_TEX_DEPTH32F: o = { I::DEPTH32F, F::DEPTH_COMPONENT, T::FLOAT, 4, FC_DEPTH, "DEPTH32F" }; return true;
+#define SG_PACKED(id, name, w, h, size, inner) case id: o = { I::inner, F::RGBA, T::COMPRESSED, size, FC_UNORM, name, w, h, Texture::CompressedType::inner }; return true;
+        SG_PACKED(SG_TEX_SRGB_ASTC_6X6, "SRGB_ASTC_6X6", 6, 6, 16, SRGB8_ALPHA8_ASTC_6x6)
+        SG_PACKED(SG_TEX_SRGB_ASTC_8X8, "SRGB_ASTC_8X8", 8, 8, 16, SRGB8_ALPHA8_ASTC_8x8)
+        SG_PACKED(SG_TEX_SRGB_BC7, "SRGB_BC7", 4, 4, 16, SRGB_ALPHA_BPTC_UNORM)
+        SG_PACKED(SG_TEX_SRGB_ETC2, "SRGB_ETC2", 4, 4, 8, ETC2_SRGB8)
+#undef SG_PACKED
         default: return false;
     }
+}
+uint64_t levelBytes(uint8_t format, uint32_t w, uint32_t h) { FmtInfo f; return fmtInfo(format, f) ? f.bytes(w, h) : 0; }
+/* which compressed formats this device samples (SG_CAP_*): Filament's own answer, on every platform */
+uint32_t packedCaps(Engine& e) {
+    uint32_t c = 0; FmtInfo f;
+    for (auto [id, cap] : { std::pair<uint8_t, uint32_t>{ SG_TEX_SRGB_ASTC_8X8, SG_CAP_ASTC }, { SG_TEX_SRGB_BC7, SG_CAP_BC7 }, { SG_TEX_SRGB_ETC2, SG_CAP_ETC2 } })
+        if (fmtInfo(id, f) && Texture::isTextureFormatSupported(e, f.fi)) c |= cap;
+    return c;
 }
 /* colour-renderable on this device (the rule GenerateMipmap also needs, with filterable) */
 bool fmtRenderable(FmtClass c) { return c == FC_UNORM || c == FC_UINT || ((c == FC_HALF || c == FC_FLOAT) && (C->c2->capFlags & SG_CAP_COLOR_FLOAT)); }
@@ -105,6 +124,7 @@ int opTextureCreate(const uint8_t* p, uint32_t size) {
     uint32_t maxLevels = 1; for (uint32_t s = std::max(h.width, h.height); s > 1; s >>= 1) maxLevels++;
     if (!h.levels || h.levels > maxLevels) return fail(SG_E_VALUE, h.id, "TEXTURE_CREATE: levels %u (max %u)", h.levels, maxLevels);
     if (!Texture::isTextureFormatSupported(*C->engine, f.fi)) return fail(SG_E_UNSUPPORTED, h.id, "TEXTURE_CREATE: %s not supported on this device", f.name);
+    if (f.packed() && (target || web)) return fail(SG_E_VALUE, h.id, "TEXTURE_CREATE: %s is only sampled (no SG_TU_TARGET, no SG_TU_WEB_UPLOAD)", f.name);
     if (f.cls == FC_DEPTH && (!target || web || array || h.levels != 1))
         return fail(SG_E_VALUE, h.id, "TEXTURE_CREATE: %s is a render-target depth format only (SG_TU_TARGET, 2D, 1 level)", f.name);
     if (target && f.cls != FC_DEPTH && !fmtRenderable(f.cls))
@@ -117,7 +137,7 @@ int opTextureCreate(const uint8_t* p, uint32_t size) {
     using U = Texture::Usage;
     U usage = f.cls == FC_DEPTH ? U::DEPTH_ATTACHMENT : (U::UPLOADABLE | U::SAMPLEABLE);
     if (target && f.cls != FC_DEPTH) usage = usage | U::COLOR_ATTACHMENT | U::BLIT_SRC;
-    const bool mipmappable = h.levels > 1 && f.cls != FC_DEPTH && f.cls != FC_UINT && fmtRenderable(f.cls) && fmtFilterable(f.cls);
+    const bool mipmappable = h.levels > 1 && !f.packed() && f.cls != FC_DEPTH && f.cls != FC_UINT && fmtRenderable(f.cls) && fmtFilterable(f.cls);
     if (mipmappable) usage = usage | U::GEN_MIPMAPPABLE;
     Texture::Builder b;
     b.width(h.width).height(h.height).depth(h.depth).levels(h.levels).format(f.fi).sampler(sampler).usage(usage);
@@ -146,8 +166,15 @@ int opTextureData(const uint8_t* p, uint32_t size) {
     uint32_t lw = std::max(1u, t->w >> h.level), lh = std::max(1u, t->h >> h.level);
     if (!h.width || !h.height || !h.depth || uint64_t(h.x) + h.width > lw || uint64_t(h.y) + h.height > lh || uint64_t(h.z) + h.depth > t->d)
         return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: region %u,%u,%u %ux%ux%u outside %ux%ux%u", h.x, h.y, h.z, h.width, h.height, h.depth, lw, lh, t->d);
-    uint64_t need = uint64_t(h.width) * h.height * h.depth * f.bpp;
+    if (f.packed() && (h.x % f.bw || h.y % f.bh || (h.width % f.bw && h.x + h.width != lw) || (h.height % f.bh && h.y + h.height != lh)))
+        return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: region %u,%u %ux%u is not whole %ux%u blocks of %s", h.x, h.y, h.width, h.height, f.bw, f.bh, f.name);
+    uint64_t need = f.bytes(h.width, h.height) * h.depth;
     if (h.byteLength != need) return fail(SG_E_VALUE, h.texture, "TEXTURE_DATA: %u bytes, %s %ux%ux%u needs %llu", h.byteLength, f.name, h.width, h.height, h.depth, (unsigned long long)need);
+    if (f.packed()) {
+        t->t->setImage(*C->engine, h.level, h.x, h.y, h.z, h.width, h.height, h.depth,
+            Texture::PixelBufferDescriptor(copyBytes(dataOf(p, sizeof h), h.byteLength), h.byteLength, f.ct, h.byteLength, freeCb));
+        return SG_OK;
+    }
     /* rows tightly packed: alignment 1 (Filament sets GL_UNPACK_ALIGNMENT from it) */
     t->t->setImage(*C->engine, h.level, h.x, h.y, h.z, h.width, h.height, h.depth,
         Texture::PixelBufferDescriptor(copyBytes(dataOf(p, sizeof h), h.byteLength), h.byteLength, f.pf, f.pt, 1, 0, 0, 0, freeCb));
@@ -242,6 +269,16 @@ void c2FreeGlNames() {
 }
 
 } /* namespace */
+/* declared in skygfx.h: the choice is the core's, so that the page and a native build make the same one */
+extern "C" uint32_t sg_picture_format(uint32_t blockWidth, uint32_t blockHeight) {
+    if (!C) return 0;
+    const uint32_t caps = C->c2->capFlags;
+    if (caps & SG_CAP_ASTC) { /* the very blocks that are stored */
+        if (blockWidth == 6 && blockHeight == 6) return SG_TEX_SRGB_ASTC_6X6;
+        if (blockWidth == 8 && blockHeight == 8) return SG_TEX_SRGB_ASTC_8X8;
+    }
+    return caps & SG_CAP_BC7 ? SG_TEX_SRGB_BC7 : caps & SG_CAP_ETC2 ? SG_TEX_SRGB_ETC2 : 0;
+}
 #if defined(__EMSCRIPTEN__)
 /* web only (declared in skygfx.h): the GL name gfx.js uploads canvases into */
 extern "C" uint32_t sg_web_texture_gl(uint32_t id) {
