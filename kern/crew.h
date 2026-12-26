@@ -8,8 +8,8 @@
 // An answer's bytes stay the host's till they are asked for: they go from where the worker left them to their place in one copy
 #pragma once
 #include "door.h"
+#include "queue.h"
 namespace game { namespace crew {
-struct Sent { uptr at, n; i32 of, k; }; // (bytes that go with a job: at `at` here; of: not 0: that answer's kth buffer, from `at` on)
 struct Post { i32 worker, n, kind, of; uptr b, nb, x, nx; }; // (of: whose: 0 no World's; what is done here is done by a builder of its own, and its worker stands on that World's ground)
 } }
 #ifdef __wasm__

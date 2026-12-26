@@ -63,10 +63,10 @@ static Row<Skyline*>& skylines() { static Row<Skyline*> L = {}; return L; } // (
 // how: placeTowns.h's and SKY_*; fitted: on the new streets. 0: something it stands on isn't there (why: M.stop)
 static Skyline* skylineNew(Making& M, int tier, int how, bool fitted) {
   using namespace citystream; nature::Stored& F = *M.data->more; int talls = 0; for (int k = 0; k < F.city.n; k++) talls += F.city.t[k].tall;
-  if (!M.lay || !F.over.b || F.over.recs != talls) { M.stop("assets/real/", M.data->id, M.lay ? "/setbacks.bin.gz" : "/layout/index.json", " is missing or was not made for this game (tools/bake/all.mjs)"); return 0; }
+  if ((!M.lay && !fitted) || !F.over.b || F.over.recs != talls) { M.stop("assets/real/", M.data->id, M.lay || fitted ? "/setbacks.bin.gz" : "/layout/index.json", " is missing or was not made for this game (tools/bake/all.mjs)"); return 0; }
   const auto& H = F.city; static i32 count = 0; count = count % (LATE_MOST - 1) + 1; Skyline* o; City* c = csCity(tier, H.tile, H.x0, H.z0, how & SKY_UNCUT ? 0 : 1); { AtHome h; o = (Skyline*)halloc(sizeof(Skyline)); memset(o, 0, sizeof *o); o->c = c; o->id = count; o->so = soNew(); if (tier && !(how & SKY_PLAIN)) o->sg = signsNew(*M.data, tier); skylines().push(o); }
   const auto& L = F.index.chunks; areset(); i32* ch = anew<i32>((u32)L.n * 3 + 1); for (int k = 0; k < L.n; k++) { ch[k * 3] = L.p[k].ix; ch[k * 3 + 1] = L.p[k].iz; ch[k * 3 + 2] = L.p[k].file; }
-  o->S = csNew(o->id, tier, (how & TOWN_WHOLE ? 0 : 1) | (how & SKY_NEARLY ? 0 : 2), M.data, fitted, ch, L.n, F.index.size, c, o->so, o->sg, 0, p_clock()); o->tier = tier; o->far = F.far.on && !(how & SKY_NO_FAR); if (o->sg) lateOf((u32)o->id * LATE_KINDS + LATE_SIGNS, *M.data, "signs.json.gz"); return o;
+  o->S = csNew(o->id, tier, (how & TOWN_WHOLE ? 0 : 1) | (how & SKY_NEARLY ? 0 : 2), M.data, fitted, ch, L.n, F.index.size, c, o->so, o->sg, 0, p_clock()); o->S->patched = Towns::marina(M.data, o->S->patch); o->tier = tier; o->far = F.far.on && !(how & SKY_NO_FAR); if (o->sg) lateOf((u32)o->id * LATE_KINDS + LATE_SIGNS, *M.data, "signs.json.gz"); return o;
 }
 // its tall groups near any place a flight may start (at: where it does, about; every rooftop helipad, for a helicopter's; the stunt parks, whose starts are chosen after the World is built and need their buildings) now, the
 // rest once it has started (csLater). Without a start (Node): all now. false: a piece of its file is broken

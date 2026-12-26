@@ -1,28 +1,23 @@
-// A real city (New York): the page's end of kern/cityStream.h. Every OpenStreetMap building and building:part (© OpenStreetMap contributors, ODbL), baked by
+// A real city (New York), the page's side of kern/cityStream.h. Every OpenStreetMap building and building:part (© OpenStreetMap contributors, ODbL), baked by
 // tools/realworld/city.py into a compact file of footprints and heights (city.bin.gz), becomes meshes drawn with the towns' building kit (buildings.js: the facade atlas,
-// interior-mapped windows lit at night). Which of it is wanted and when, the jobs that make it, what comes back of them, what is drawn, solid and lettered: C++.
-// Here: the files it reads (a piece at a time as it asks), the workers its jobs are carried to and their answers kept till it has read them, the facade programs' numbers, and
-// the boxes of an irregular building, worked out when something first touches it (setback.js: the one thing still made in JavaScript).
+// interior-mapped windows lit at night). Which of it is wanted and when, the jobs that make it, the workers' answers, what is drawn, solid and lettered, an irregular building's own boxes: C++.
+// Here: a frame handed on, the rooftop helipads, what went wrong said, and a look at it from outside (tools, tests).
 // The files it stands on must be there and be this game's: the baked setbacks and the far city, or the place doesn't load (kern/placeOpen.h, placeExtra.h FarFile)
 import { STEP } from './stepClock.js';
-import { streamPool } from './pool.js';
-import { Runner, CITY, LOW, TALL, FAR, RELIEF, ASKS, CANT, BAD } from './jobsK.js';
+import { crewed } from './crewK.js';
 import { grant, spent } from './frameBudget.js';
-import { FAR_WALLS, cityParts } from './cityShared.js';
+import { FAR_WALLS } from './cityShared.js';
 import { Signs } from './signs.js';
-import { marinaPatch } from './sites.js';
 import { FAR_ON, FarCity } from './farCity.js';
 import { toLocal } from './realworld.js';
-import { SolidsK } from './solidsK.js';
-import { indexSegs, LATER, fitBox, footBoxes, inParts, lazyParts, packRing, unpackRing, WORK, workSince, Refiner } from './setback.js';
-import { gunzipped } from './gunzip.js';
+import { SolidsK, finerSay } from './solidsK.js';
+import { indexSegs } from './setback.js';
 import { textAt } from './placeK.js';
 import { Lasting } from './lastingK.js';
-import { CITIES, WorldK, noWorld } from './worldK.js';
+import { WorldK, noWorld } from './worldK.js';
 import { CULL2 } from './gfx/layers/pieces.js';
 
-const TIERS = ['low', 'medium', 'high', 'ultra'], KIND = { [CITY]: 'init', [LOW]: 'foot', [TALL]: 'tall', [FAR]: 'far', [RELIEF]: 'rel' };
-const LAID = 3; // (kern/jobKinds.h ASK_LAID: a height of the layout's surface)
+const TIERS = ['low', 'medium', 'high', 'ultra'];
 export const DRAWN_KINDS = ['group', 'cell', 'low', 'far', 'fa', 'furn', 'farcity'], MESHES = ['city', 'far', 'unit']; // (kern/town.h TK_*, kern/cityDraw.h LAY: as stats names them)
 const STATS = ['meshes', 'drawables', 'twins', 'uploads', 'uploadBytes', 'ranges', 'rangeBytes', 'made', 'up'], MEM = ['geos', 'v', 'idx', 'vBytes', 'iBytes'];
 
@@ -40,103 +35,44 @@ export class CityK extends Lasting {
   }
 }
 
-// An irregular building's boxes, worked out when something first asks (setback.js lazyParts), from its footprint kept compact till then. exact: the footprint kept as it is
-// (a big one, FOOT.eager: a few hundred of them; packRing's floats would move its points a millimetre). fit: kept off the street; tile: the one it stands in, whose building lines say where that is
-function lazyBoxes(city, t, P, holes, q, fit, fallback, exact = false, tile = null) {
-  const fp = exact ? P : packRing(P), hp = exact ? holes : holes.map(packRing), un = exact ? (a) => a : unpackRing, at = { footStats: city.foot };
-  const k = fit && tile ? city.tiles.get(tile) : undefined; let I = null, bare = null; const parts = () => cityParts(at, un(fp), hp.map(un), q, fit, false, I) || fallback;
-  lazyParts(t, () => {
-    // (the lines about its tile not in yet: its boxes for now hug its walls, not fitted to the street (its footprint is already set back: footBoxes keeps them within FOOT.out of it), and they're
-    // asked for again next time. Not the entry's own box: that's the round one, FOOT.out past its whole outline, an invisible wall over the pavement and a courtyard's yard.)
-    if (k !== undefined && !(I = city.linesOf(k))) { bare ||= footBoxes(un(fp), hp.map(un), q.ux, q.uz, true, null, false) || null; return LATER; }
-    const t0 = performance.now(), w0 = { ...WORK }, B = parts(), FS = city.foot, dt = performance.now() - t0, w = workSince(w0);
-    if (B?.refine) city.refiner.add(un(fp), hp.map(un), q.ux, q.uz, (T) => { if (city.w.destruct?.has(t.dk)) return; t.parts = fit ? T.map((f) => fitBox(I, f)) : T; t.of?.give(t); FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); }); // (still bare: cut into squares, a piece at a time, setback.js Refiner)
-    if (dt > FS.lazy) { FS.lazy = dt; FS.lazyRedo = parts; } // (lazyRedo: the slowest one again, for tools/test/setbacks.js)
-    if (w.cells + w.verts > (FS.lazyWork?.cells ?? 0) + (FS.lazyWork?.verts ?? 0)) FS.lazyWork = { ...w, walls: exact ? fp.length : fp.length / 2, boxes: B?.length ?? 0, big: exact }; // (the most work any one took: tools/test/setbacks.js)
-    return B;
-  });
-  if (k !== undefined) { const get = Object.getOwnPropertyDescriptor(t, 'parts').get; Object.defineProperty(t, 'parts', { configurable: true, enumerable: true, get: () => get.call(t) ?? bare }); } // (lazyParts gives none while LATER: the bare ones then)
-}
-
 // how the next World's city is made (tools, tests; kern/placeSkyline.h SKY_*). bakes: a bake's World, made without the files it is about to make: its city stands on them, so it has none (never on a page)
 const [BARE, PLAIN, UNCUT, NEARLY, NO_FAR] = [4, 8, 16, 32, 64], off = (k) => globalThis[k] === false || (typeof process !== 'undefined' && process.env?.[k] === '0');
 export const skyHow = (D) => (off('SKY_SETBACKS') || off('SKY_LAYOUT') ? BARE : 0) | (typeof document === 'undefined' ? PLAIN : 0) | (CULL2.on ? 0 : UNCUT) | (FAR_WALLS.on ? 0 : NEARLY) | (D.farCity ? 0 : NO_FAR);
 
 export class CityScenery {
-  // p: a city made with its World (kern/placeSkyline.h Skyline): known here from now on, by its number, for what it asks (stands: then its tall buildings are made)
+  // p: a city made with its World (kern/placeSkyline.h Skyline) (stands: then its tall buildings are made)
   constructor(world, D, group, p) {
-    const w0 = { ...WORK }, W = (this.w = world), LY = W.layout, H = D.city.hdr, cfg = W.loc.city || {}, at = (o) => toLocal(D.meta, o.lat, o.lon), tier = Math.max(0, TIERS.indexOf(W.qName)), E = (this.E = WorldK.of(W).E); this.p = p; this.t0 = performance.now(); this.w0 = w0;
-    const [core, solids, signs, S, id] = new Float64Array(E.memory.buffer, E.skSay(p) >>> 0, 6);
+    const W = (this.w = world), H = D.city.hdr, cfg = W.loc.city || {}, at = (o) => toLocal(D.meta, o.lat, o.lon), tier = Math.max(0, TIERS.indexOf(W.qName)), E = (this.E = WorldK.of(W).E); this.p = p; this.t0 = performance.now();
+    const [core, solids, signs, S] = new Float64Array(E.memory.buffer, E.skSay(p) >>> 0, 6);
     this.D = D; this.city = D.city; this.group = group; this.tiles = new Map(H.tiles.map((t, i) => [t[0] + ',' + t[1], i]));
     // (rooftop helipads (helipad.js): the tallest flat roof at each point is found while the skyline is built (h.roof: the check of sites.js HELIPAD_ROOFS))
     this.helipads = (cfg.helipads || []).map((h) => { const [x, z] = at(h), L = h.look && at(h.look); return { ...h, x, z, look: L ? { x: L[0], z: L[1] } : null, roof: null }; });
-    this.foot = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 }; this.refiner = new Refiner(); // (the collision boxes: ms in footBoxes, whenever; lazy: the slowest worked out after load)
-    this.grid = new SolidsK({ p: solids, parts: (e, lz, tile) => lazyBoxes(this, e, ...lz, tile), back: (t) => W.destruct?.back(this.grid.p, t) });
-    this.core = new CityK(core); this.lowR = E.csTier(tier, 0); this.signs = tier ? new Signs(W, signs ? W.qName : '', signs, this.grid.E) : null; const street = E.csTier(tier, 1); W.awnD2 = street ? (street + 60) ** 2 : 0; // (signs.js: shop signs, billboards, street signs; Medium up. awnD2: the facade program's painted awnings only past the 3D ones' reach, kern/facade.h)
-    // ---- the page's end: its workers and their answers (pool.js: a client of it), what it is known by
-    const pool = (this.pool = streamPool()); this.answers = new Map(); this.runner = null; if (pool?.ws.length) { this.lanes = pool.ws.map((X) => ({ W: X, talk: { in: (o, r) => ({ o, r }) } })); pool.clients.add(this); } CITIES.set((this.id = id), this);
-    this.chunks = [...LY.index.values()]; this.S = S; if (this.lanes) E.csLanes(S, pool.q); this.a = E.halloc(72) >>> 0; this.far = D.farCity ? new FarCity(this.core) : null; // (every building past the reach of these)
+    this.grid = new SolidsK(E, solids);
+    this.core = new CityK(core); this.lowR = E.csTier(tier, 0); this.signs = tier ? new Signs(W, signs ? W.qName : '', signs, noWorld().E) : null; const street = E.csTier(tier, 1); W.awnD2 = street ? (street + 60) ** 2 : 0; // (signs.js: shop signs, billboards, street signs; Medium up. awnD2: the facade program's painted awnings only past the 3D ones' reach, kern/facade.h)
+    this.S = S; const q = crewed(); if (q) E.csLanes(S, q); this.a = E.halloc(72) >>> 0; this.far = D.farCity ? new FarCity(this.core) : null; // (its jobs: the stream workers', crewK.js; far: every building past the reach of these)
   }
   // the tall buildings near anywhere the flight may start are made (kern/placeSkyline.h skylineOpen); the rest once it has started, first of World.later
   stands() {
     const { E, w: W } = this, LY = W.layout; this.roofs();
     if (new Float64Array(E.memory.buffer, E.skSay(this.p) >>> 0, 6)[5]) (W.later ??= []).unshift(() => { if (!this.S) return; E.csLater(this.S); LY.yieldFar = () => (this.held = !!this.S && !!E.csView(this.S, performance.now())); });
-    const w = this.read(5); this.loadWork = { ...workSince(this.w0), irr: this.footStats.irr, n: this.footStats.n }; ['index', 'tests', 'cells', 'verts'].forEach((k, i) => { this.loadWork[k] += w[i]; }); // (setback.js WORK at load: tools/test/setbacks.js)
+    const F = this.footStats, [index, tests, cells, verts] = this.read(5); this.loadWork = { index, tests, cells, verts, irr: F.irr, n: F.n }; /* (kern/citySetback.h WORK at load: tools/test/setbacks.js) */ this.says();
     this.msTall = performance.now() - this.t0;
   }
 
-  // ---- what C++ asks (kern/cityStream.h CITY_PAGE; worldK.js hands each on by the city's number). `to`: an address in the module's memory
   mem(T, at, n) { return new T(this.E.memory.buffer, at >>> 0, n); }
-  get torn() { return `assets/real/${this.w.loc.id}/${textAt(this.E, this.E.poWhy(this.D.p))}`; } // (a piece of it that was opened in flight)
-  // a job carried to worker i (-1: done here, now): how it ended
-  job(key, i, kind, b, n, x, nx) {
-    const X = this.mem(Int32Array, x, nx * 4).slice(), ext = Array.from({ length: nx }, (_, k) => { const [from, buf, at, bytes] = X.subarray(k * 4, k * 4 + 4); if (!from) return this.mem(Uint8Array, at, bytes).slice(); const B = this.answers.get(from)[buf]; return B instanceof ArrayBuffer ? new Uint8Array(B.slice(at, at + bytes)) : new Uint8Array(B, at, bytes); });
-    const o = { kind, b: this.mem(Uint8Array, b, n).slice(), ext, key }; if (i >= 0) { const { W } = this.lanes[i]; if (key) this.pool.groundTo(W, this.w); this.post(W, o); return 0; }
-    const R = (this.runner ||= new Runner()); let r = R.run(kind, o.b, ext); while (r.end === ASKS) r = R.run(kind, o.b, this.heights(o, r)); if (r.end > ASKS) throw new Error(this.refused(r)); if (key) this.answers.set(key, r.bufs); return r.end;
-  }
-  post(W, o, kd = KIND[o.kind]) { if (o.key) this.pool.sent.set(o.key, { C: this, W, o }); this.pool.post(W, o.key, o, 'city.' + kd); }
-  refused(r) { return r.end === CANT ? `assets/real/${this.w.loc.id}/setbacks.bin.gz was not made for this game: ${r.why}` : `[city] ${r.why}`; }
-  // the heights a job asked for, with all it has had before
-  heights(o, r) { const Q = new Float64Array(r.bufs[0]), h = new Float64Array(Q.length / 3), cat = (a, b) => { const c = new Float64Array((a?.length || 0) + b.length); if (a) c.set(a); c.set(b, a?.length || 0); return c; }, L = this.w.layout; for (let k = 0; k < h.length; k++) h[k] = Q[k * 3 + 2] === LAID ? L.heightAt(Q[k * 3], Q[k * 3 + 1]) : this.w.heightAt(Q[k * 3], Q[k * 3 + 1]); return (o.ext = [cat(o.ext[0], Q), cat(o.ext[1], h)]); }
-  // (the pool's: an answer, or a worker gone)
-  get g() { return this.S ? this.E.csGen(this.S) : 0; }
-  told(d, i) {
-    if (!this.S) return; if (d.dead) { console.warn('[city worker]', d.why); this.stop(); return; } const { o, r } = d;
-    if (r.end === ASKS) { this.heights(o, r); this.post(this.lanes[i].W, o, 'build'); return; } if (r.end >= CANT) console.error(this.refused(r)); this.answers.set(o.key, r.bufs); this.E.csBack(this.S, o.key, r.end, performance.now()); if (r.end === BAD) this.unsent();
-  }
-  unsent() { for (const [n, s] of this.pool?.sent || []) if (s.C === this) this.pool.sent.delete(n); }
-  stop() { if (this.S) this.E.csStop(this.S); this.unsent(); }
-  buf(key, k, at, bytes, to) { const L = this.answers.get(key), B = L?.[k]; if (!L) throw new Error(`[city] an answer read after it was let go of (${key})`); if (!to) return B?.byteLength || 0; this.mem(Uint8Array, to, bytes).set(new Uint8Array(B, at, bytes)); return bytes; }
-  drop(key) { this.answers.delete(key); }
-  site(to) { const s = this.w.marinaSite, L = this.w.layout; if (s !== this.mSite) { this.mSite = s; this.mPatch = marinaPatch(s, !!this.w.loc.marina?.river); } const p = this.mPatch; if (p) this.mem(Float64Array, to, 8).set([p.x, p.z, p.cs, p.sn, ...p.F]); return (L?.on && L.place ? 1 : 0) | (p ? 2 : 0); } // (World.marinaSite: set once the marina's planned)
-  ground(boxes, n, first, to) { const L = this.w.layout, B = this.mem(Float64Array, boxes, n * 4).slice(), box = (k) => B.subarray(k * 4, k * 4 + 4); if (first && L.needIn) L.needIn(Array.from({ length: Math.min(first, n) }, (_, k) => box(k))); const R = Uint8Array.from({ length: n }, (_, k) => (L.readyIn(...box(k)) ? 1 : 0)); this.mem(Uint8Array, to, n).set(R); }
-  // a chunk of the layout, for the old streets a building still stands back from (the layout's own copy, if it has it)
-  chunk(i) { const L = this.w.layout, e = this.chunks[i], b = L.chunks.get(e.ix + ',' + e.iz)?.buf; if (b) { this.chunkIn(i, b); return; } fetch(L.dir + e.file).then(gunzipped).then((z) => this.chunkIn(i, z)).catch((err) => { console.error(`[setbacks] ${L.dir}${e.file}:`, err); this.chunkIn(i, null); }); }
-  chunkIn(i, b) {
-    if (!this.S) return; const { E } = this; if (!b) { E.csChunk(this.S, i, 0, 0, 0, 0, 0, 0, 0); return; } const u = new Uint8Array(b), hl = new DataView(b).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(u.subarray(4, 4 + hl)).trim());
-    const p = E.halloc(u.length + 8) >>> 0; this.mem(Uint8Array, p, u.length).set(u); E.csChunk(this.S, i, p, 4 + hl, h.runs, h.sp, h.st, h.x0, h.z0);
-  }
-  // a build's boxes in the solids: their numbers
-  solids(key, tape, tile, n, masks, tiles, out) {
-    const [buf, at, len, nm, nt] = this.mem(Int32Array, n, 5), B = this.answers.get(key)[buf], T = this.city.hdr.tiles, name = (t) => T[t][0] + ',' + T[t][1];
-    const K = this.grid.build(new Float64Array(B.slice(at, at + len * 8)), Array.from(this.mem(Int32Array, masks, nm)), Array.from(this.mem(Int32Array, tiles, nt), name), { id: tape, tile: tile < 0 ? null : name(tile) }); this.mem(Int32Array, out, K.length).set(K);
-  }
-  unbox(tile) { const t = this.city.hdr.tiles[tile]; this.grid.drop(t[0] + ',' + t[1]); }
-  idle() { this.runner = null; } // (New York's builder is 128 MB)
-
-  // ---- the page's own questions
+  // what went wrong, once each: a job refused (kern/cityHost.h), a piece of its file that was opened in flight
+  says() { const { E, S } = this, why = E.csSaid(S); if (why) console.error(textAt(E, why)); if (!this.said && E.csBroken(S)) { this.said = true; console.error(`assets/real/${this.w.loc.id}/${textAt(E, E.poWhy(this.D.p))}`); } }
   // the building lines of tile k (kern/cityStream.h linesOf) as setback.js asks them; null: not in yet
   linesOf(k) { const L = (this.lined ||= new Map()), I = L.get(k); if (I || !this.S) return I || null; const { E } = this, n = E.csLines(this.S, k); if (n < 0) return null; const A = this.mem(Float64Array, E.csLinesAt(this.S, k), n * 10), J = indexSegs(Array.from({ length: n }, (_, q) => Array.from(A.subarray(q * 10, q * 10 + 10))), this.D.setbacks.S); L.set(k, J); return J; }
-  within(k, x, z) { const e = this.grid.entry(k); return !e.parts || inParts(e.parts, x, z); } // (kern/signs.h: is (x, z) in building k itself, where it's no plain box)
   read(q, k = 0) { if (!this.S) return new Float64Array(0); const n = this.E.csRead(this.S, q, k); return this.mem(Float64Array, this.E.csAt(this.S), n).slice(); } // (numbers of it: kern/cityStream.h csRead)
   get waiting() { const [tall = 0, low = 0, far = 0, relief = 0, fed = 0] = this.read(15); return { tall, low, far, relief, fed }; } // (tall groups and low tiles not in yet, far copies, relief, what the drawing hasn't taken yet)
-  get footStats() { const s = this.read(1), F = this.foot; return { ...F, n: s[3], irr: F.irr + s[4], boxes: F.boxes + s[5], max: Math.max(F.max, s[6]) }; }
+  get footStats() { const s = this.read(1), F = finerSay(this.E); return { n: s[3], irr: F.irr + s[4], boxes: F.boxes + s[5], max: Math.max(F.max, s[6]), lazyWork: F.work }; }
   roofs() { const q = this.read(16); for (let i = 0; i < q.length;) { const [k, y, g, n, cx, cz, ux, uz, hl, hw, ar] = q.subarray(i, i + 11); i += 11; const P = []; for (let e = 0; e < n; e++, i += 2) P.push([q[i], q[i + 1]]); const h = this.helipads[k]; if (!(h.roof && h.roof.y >= y)) h.roof = { y, box: cx === cx ? { cx, cz, ux, uz, hl, hw, ar } : null, P, g }; } } // (the rooftop helipads the roofs just built came under)
   update(dt, cam) {
-    if (!cam || !this.S) return; const { E, S, w } = this, q = w.cam?.quaternion, work = E.csBusy(S) || this.refiner.jobs.length, fixed = w.qName === 'low' || w.qName === 'medium' ? 3 : 5, ms = work ? grant('city', fixed + 4) : fixed; // (the frame's share of streaming: frameBudget.js)
+    if (!cam || !this.S) return; const { E, S, w } = this, q = w.cam?.quaternion, work = E.csBusy(S), fixed = w.qName === 'low' || w.qName === 'medium' ? 3 : 5, ms = work ? grant('city', fixed + 4) : fixed; // (the frame's share of streaming: frameBudget.js)
     if (this.signs?.on) this.signs.update(); if (this.far) this.far.group.visible = FAR_ON.on; if (this.held && !E.csView(S, performance.now())) { this.held = false; w.layout.pump(); } /* (the groups in view built: the layout's far meshes go on) */
     this.mem(Float64Array, this.a, 9).set([cam.x, cam.y, cam.z, q ? -2 * (q.x * q.z + q.w * q.y) : 0, q ? 2 * (q.x * q.x + q.y * q.y) - 1 : 0, performance.now(), ms, STEP.on ? 1 : 0, FAR_ON.on ? 1 : 0]);
-    const r = E.csFrame(S, this.a); if (!this.said && E.csBroken(S)) { this.said = true; console.error(this.torn); } if (r & 8) this.roofs(); if (r & 4 && this.refiner.jobs.length) this.refiner.step(STEP.on ? Infinity : 1, STEP.on ? 2 : Infinity); // (the low tiles first; then a huge footprint's boxes, a millisecond a frame)
+    const r = E.csFrame(S, this.a); this.says(); if (r & 8) this.roofs();
     if (work) spent('city');
   }
   // the low tiles with buildings nearer than D m to (x, z) not built yet (logK.js)
@@ -146,7 +82,7 @@ export class CityScenery {
   tallFlush() { if (this.S) { this.E.csFlush(this.S); this.roofs(); } }
   farFlush() { if (this.S) this.E.csFarFlush(this.S); }
   // over (World.dispose): its jobs given up; then what it has in the session's memory. The rest goes with its place
-  cwStop() { this.stop(); }
-  free() { if (!this.S) return; this.E.csEnd(this.S); this.S = 0; this.unsent(); this.pool?.clients.delete(this); CITIES.delete(this.id); this.answers.clear(); this.runner = null; if (this.signs?.p) this.signs.E.snFree(this.signs.p); this.signs?.free(); this.grid.free(); this.core.free(); this.E.skEnd(this.p); }
+  cwStop() { if (this.S) this.E.csStop(this.S); }
+  free() { if (!this.S) return; this.E.csEnd(this.S); this.S = 0; if (this.signs?.p) this.signs.E.snFree(this.signs.p); this.signs?.free(); this.grid.free(); this.core.free(); this.E.skEnd(this.p); }
   info() { const c = this.read(0), S = this.core.stats; return { tall: c[0], tallTris: c[1], msTall: this.msTall, low: S?.pre.low ?? 0, waiting: this.waiting }; }
 }

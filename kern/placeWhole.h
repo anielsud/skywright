@@ -20,7 +20,7 @@ typedef crew::There Here;
 static bool asked;
 static int plantsIn() { auto& F = plants::file(); if (F.on) { asked = false; return READY; } if (!asked) { asked = true; F.failed = false; lateAsk(LATE_PLANTS, "assets/models/plants.bin.gz"); } if (F.on) return READY; if (F.failed) { asked = false; return FAILED; } return WAITS; }
 // what stands about, told to what runs into it (the page: src/hitsK.js look)
-static void solid(Making& M) { HITS.alone = 1; hiGive(M.grown ? M.grown->G : 0, M.sky_ ? M.sky_->so : M.towns ? &M.towns->S : 0, M.towns && !M.sky_ ? &M.towns->V : 0, M.wreck); hiTubes(M.walls.p, M.walls.n / 8); }
+static void solid(Making& M) { hiGive(M.grown ? M.grown->G : 0, M.sky_ ? M.sky_->so : M.towns ? &M.towns->S : 0, M.towns && !M.sky_ ? &M.towns->V : 0, M.wreck); hiTubes(M.walls.p, M.walls.n / 8); }
 // the place's own start for a kind of vehicle, instead of the runway: a helicopter's pad on a roof (y: its deck, which it stands on), a boat's at the marina's channel mouth, facing open water (y: the water). false: it has none
 struct Site { double x, z, y, heading; bool afloat; };
 static bool siteOf(const Making& M, bool heli, bool boat, Site& s) {

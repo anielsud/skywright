@@ -1,11 +1,11 @@
 // The towns outside a city, the page's side of kern/placeTowns.h, where a place's mapped buildings and piers are built and drawn: those round the start with the World, then a chunk when the camera comes
-// within reach of it or something runs into it. Here: a building's entry, what the walls and the tests know it by (solidsK.js), made when something first touches it, and its own boxes.
+// within reach of it or something runs into it. Here: a building's entry, what the walls and the tests know it by (solidsK.js), made when something asks for it.
 import * as THREE from 'three';
 import { WorldK } from './worldK.js';
-import { SolidsK } from './solidsK.js';
+import { SolidsK, finerSay } from './solidsK.js';
 import { HomesK } from './homesK.js';
 import { FACADE_CUT } from './cityShared.js';
-import { footBoxes, fitBox, fillBare, lazyParts, Refiner, SETBACK, WORK, workSince } from './setback.js';
+import { SETBACK } from './setback.js';
 import { VERGE } from './roadgrade.js';
 import { colsOf } from './netCols.js';
 import { across, putIn } from './kernMod.js';
@@ -36,9 +36,10 @@ export class Villages extends SolidsK {
   // the towns the World's build has made; those of the tools' own roads are made here
   constructor(W) {
     const { E } = WorldK.of(W); let v = E.vlTowns(0) >>> 0; if (!v) { streetsIn(E, W.net); v = E.vlTowns(1) >>> 0; if (textAt(E, E.plWhy())) throw new Error(textAt(E, E.plWhy())); } const [S, H] = new Float64Array(E.memory.buffer, E.vlParts(v) >>> 0, 2);
-    super({ E, p: S }); this.v = v; this.W = W; this.homes = HomesK.at(E, H); this.kern = W.kern; this.of = []; this.footStats = { n: 0, irr: 0, boxes: 0, max: 0, ms: 0, lazy: 0, load: 0 }; this.refiner = new Refiner();
+    super(E, S); this.v = v; this.W = W; this.homes = HomesK.at(E, H); this.kern = W.kern; this.of = [];
   }
   free() { this.homes.free(); if (this.v) { this.E.vlEnd(this.v); this.v = this.p = 0; } super.free(); }
+  get footStats() { const F = finerSay(this.E); return { n: 0, irr: F.irr, boxes: F.boxes, max: F.max, lazyWork: F.work }; } // (the irregular ones' own boxes, worked out as something comes near: kern/finer.h)
   get parts() { const { E } = this, [, , n, at, open, ms, ...load] = new Float64Array(E.memory.buffer, E.vlParts(this.v) >>> 0, 10); return { built: Array.from(new Int32Array(E.memory.buffer, at, n)), open, ms, load }; }
   chunk(id) { let o = this.of[id]; if (!o) { o = this.of[id] = new Built(this, id); this.rawOf(o); } return o; }
   // those built with anything in them, in the order they were (tools, tests); m: as they were written, where that is kept
@@ -54,9 +55,9 @@ export class Villages extends SolidsK {
   all() { this.step(0, 0, 1e9); }
   // ---- what's solid
   entry(k) {
-    let e = this.at[k]; if (e) return e; const { E } = this, at = (E.vlRecs(this.v) >>> 0) + k * REC * 4, f = new Float32Array(E.memory.buffer, at, REC), n = new Int32Array(E.memory.buffer, at, REC), box = (o) => ({ x: f[o], z: f[o + 1], ux: f[o + 2], uz: f[o + 3], hl: f[o + 4], hw: f[o + 5] }), F = n[32], ring = new Float64Array(E.memory.buffer, E.vlRing(this.v, k) >>> 0, n[22] * 2 + 2);
-    e = this.at[k] = [f[0], f[1], f[2], f[3], f[4]]; e.solid = true; e.of = this; e.k = k; e.fp = Array.from({ length: n[22] }, (_, i) => [ring[i * 2], ring[i * 2 + 1]]); if (F & THROUGH) e.through = true; e.dk = 'r' + n[24]; e.rng = [[this.chunk(n[23]), n[19], n[20]]]; e.ob = box(5); e.src = n[24];
-    if (F & IRR) boxesOf(this, e, ring[n[22] * 2], ring[n[22] * 2 + 1], !(F & THROUGH), [box(13)]);
+    const { E } = this, no = E.soNo(this.p, k); let e = this.at[k]; if (e?.no === no) return e; const at = (E.vlRecs(this.v) >>> 0) + k * REC * 4, f = new Float32Array(E.memory.buffer, at, REC), n = new Int32Array(E.memory.buffer, at, REC), box = (o) => ({ x: f[o], z: f[o + 1], ux: f[o + 2], uz: f[o + 3], hl: f[o + 4], hw: f[o + 5] }), F = n[32], ring = new Float64Array(E.memory.buffer, E.vlRing(this.v, k) >>> 0, n[22] * 2 + 2);
+    e = this.at[k] = [f[0], f[1], f[2], f[3], f[4]]; this.own(e, k, no); e.fp = Array.from({ length: n[22] }, (_, i) => [ring[i * 2], ring[i * 2 + 1]]); if (F & THROUGH) e.through = true; e.dk = 'r' + n[24]; e.rng = [[this.chunk(n[23]), n[19], n[20]]]; e.ob = box(5); e.src = n[24];
+    if (F & IRR) this.odd(e);
     e.look = { cell: n[31], wall: f[25] < 0 ? WALL0 : [f[25], f[26], f[27]], roof: f[28] < 0 ? ROOF0 : [f[28], f[29], f[30]], glass: !!(F & GLASS) };
     Object.assign(e, { wet: !!(F & WET), kind: n[33], roof: n[34], rect: f[35], walls: f[36], chalet: !!(F & CHALET), pitch: f[37], rise: f[38], ridge: [f[11], f[12]], overMax: f[39], stones: !!(F & STONES), tagged: !!(F & TAGGED), porch: !!(F & PORCH), steeple: !!(F & STEEPLE) }); return this.live(e); // (what it was built as: tools/test/bldcheck.js)
   }
@@ -70,15 +71,4 @@ export class Villages extends SolidsK {
     A('position', of(Float32Array, pos, n * 3), 3); A('normal', of(Int8Array, nor, n * 3), 3, true); A('uv', of(Float32Array, uv, n * 2), 2); A('color', of(Uint8Array, col, n * 3), 3, true); A('atl', of(Uint8Array, atl, n * 4), 4); A('dmg', new Uint8Array(n), 1); g.setIndex(new THREE.BufferAttribute(of(Uint32Array, idx, ni), 1)); g.userData.lv = { near: run(10), far: run(13) }; g.userData.sh = run(16);
     o.attributes = g.attributes; o.index = g.index; o.userData = g.userData; o.m = { geometry: g, position: new THREE.Vector3() };
   }
-}
-// an irregular building's boxes (setback.js footBoxes), each kept off the roads (fitBox) unless a road runs through it, worked out when something
-// first asks for them
-function boxesOf(S, e, ux, uz, fit, fallback) {
-  lazyParts(e, () => {
-    const FS = S.footStats, t0 = performance.now(), w0 = { ...WORK }, B = footBoxes(e.fp, [], ux, uz), roads = S.roads, dt = performance.now() - t0; FS.irr++; if (B) { FS.boxes += B.length; FS.max = Math.max(FS.max, B.length); } FS.ms += dt; if (dt > FS.lazy) FS.lazy = dt;
-    const w = workSince(w0); if (w.cells + w.verts > (FS.lazyWork?.cells ?? 0) + (FS.lazyWork?.verts ?? 0)) FS.lazyWork = { ...w, walls: e.fp.length, boxes: B?.length ?? 0 }; // (the most work any one took: tools/test/setbacks.js)
-    // (a huge one under FOOT.retry covered: these for now, then cut into squares a piece at a time, refiner)
-    if (B?.refine) S.refiner.add(e.fp, [], ux, uz, (T) => { if (S.W.destruct?.has(e.dk)) return; e.parts = fit ? T.map((f) => fitBox(roads, f)) : T; S.give(e); FS.boxes += T.length; FS.max = Math.max(FS.max, T.length); });
-    return B ? (fit ? fillBare(e.fp, [], ux, uz, B, (f) => fitBox(roads, f)) : B) : fallback;
-  });
 }

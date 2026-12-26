@@ -1,10 +1,9 @@
 // What stands about in a World, for what runs into it: the page's side of kern/hits.h. The answers are all worked out in the World's module; here it is
-// told where things stand, once each (look: the trees and a city's buildings are the session's, read where they lie), and what only the page can work out is
-// answered when it asks (asked). The rest is for a look from outside: tools, tests, the launch pad's choice of a place.
+// told where things stand, once each (look: the trees and a city's buildings are the session's, read where they lie). The rest is for a look from outside: tools, tests, the launch pad's choice of a place.
 import { putIn } from './kernMod.js';
 import { SEG_N } from './layout/shared.js';
 
-const F = (L) => Float64Array.from(L), PARTS = 1, MARK = 1 << 28, TUBE = 1 << 29, LAID = 1 << 30; // (kern/hits.h A_*, H_*)
+const F = (L) => Float64Array.from(L), MARK = 1 << 28, TUBE = 1 << 29, LAID = 1 << 30; // (kern/hits.h H_*)
 export const NOTHING = 0, TREE = 1, WALL = 2, BUILDING = 3; // (H_*)
 export class HitsK {
   constructor(K) { this.K = K; this.w = K.w; this.E = K.E; this.given = []; }
@@ -22,11 +21,6 @@ export class HitsK {
     if (g[8] !== T) { g[8] = T; E.hiTubes(T?.p || 0, T?.n || 0); /* (they lie in the module: kern/place.h tunnels) */ }
   }
   put(L, f) { const p = putIn(this.E, F([...L, 0])); f(p); this.E.hfree(p); }
-  // what the module asks (kern/hits.h A_*)
-  asked(what, a, x, y, z, d) {
-    if (what === PARTS) { const G = this.grid; G.give(G.entry(a)); }
-    return 0;
-  }
   // a layout chunk's retaining walls (runtime.js wallSeg; none: gone)
   laid(c, on = true) { const S = on && c.wallSeg, E = this.E, k = (c.ix + 16384) * 32768 + c.iz + 16384, n = S ? S.length / SEG_N : 0, p = n ? putIn(E, S) : 0; E.hiLaid(k, p, n, SEG_N); if (p) E.hfree(p); }
 
