@@ -10,13 +10,13 @@
 //    (all.mjs: answered by the layout bake's checks, from the meshes they make anyway; run alone: the chunks meshed
 //    on a worker per core, heights.mjs);
 // 2. the building lines: each baked street out to its pavement's (or verge's) edge; today's roads in the chunks not baked;
-// 3. the city's tall buildings built once with those (realCity.js CityScenery.bake), every road-dependent answer recorded.
+// 3. the city's tall buildings built once with those (cityBake.js CityTaped), every road-dependent answer recorded.
 import { writeFileSync, readFileSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
-import * as THREE from 'three';
 import { worldAt } from '../test/node/world.mjs';
-import { CityScenery, readRec } from '../../src/realCity.js';
+import { readRec } from '../../src/cityBuild.js';
+import { CityTaped } from './cityBake.js';
 import { Layout } from '../../src/layout/runtime.js';
 import { roadIndex } from '../../src/setback.js';
 import { groundGrid, latticeHeights } from '../../src/layout/rules.js';
@@ -75,8 +75,7 @@ export async function bakeSetbacks(id, W, answered = new Map()) {
   console.log(`  building lines: ${lines.segs.length} segments (${lines.segs.length - lines.kept} the layout's, ${lines.kept} today's outside its chunks)`);
   // ---- 3. the tall buildings, recorded
   const tl2 = performance.now();
-  CityScenery.bake = { roads: lines, ground };
-  let C; try { C = new CityScenery(W, D, new THREE.Group()); } finally { CityScenery.bake = null; }
+  const C = new CityTaped(W, { roads: lines, ground });
   const tapes = Array.from({ length: recs.length }, (_, i) => C.tapes[i] || null), key = bakedKey(id, index);
   const raw = encodeSetbacks(tapes, key, lines), gz = gzipSync(raw, { level: 9 }), out = `assets/real/${id}/setbacks.bin.gz`;
   writeFileSync(out, gz);

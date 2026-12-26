@@ -17,7 +17,6 @@ import { FACADE_CUT } from './cityBuild.js';
 import { RoadJobs } from './roadJobs.js';
 import { TracksK } from './tracksK.js';
 import { WorldK } from './worldK.js';
-import { layoutWanted } from './layout/format.js';
 import { lakesK, lakeSurfaceK } from './paintK.js';
 import { riverK, rippleK, cablesK } from './fieldK.js';
 
@@ -32,7 +31,7 @@ const CHUNK = { low: 1000 };
 const NOW_R = 3500; // m: the chunks this near the start are built at load, the rest as the camera comes near them (villages)
 const VIEW = { low: 4500, medium: 8000, high: 14000, ultra: 15000 }; // (Ultra: as far as High at least: without it Ultra fell back to 8000 m, and its rail ballast reach with it, #564)
 // (a bake's World, made without the files it is about to make: its city stands on them, so it has none)
-const bakes = () => typeof window === 'undefined' && (globalThis.SKY_SETBACKS === false || !layoutWanted());
+const off = (k) => globalThis[k] === false || (typeof process !== 'undefined' && process.env?.[k] === '0'), bakes = () => off('SKY_SETBACKS') || off('SKY_LAYOUT'); // (never on a page)
 export class RealScenery {
   constructor(world) {
     const W = (this.w = world), D = world.real;
