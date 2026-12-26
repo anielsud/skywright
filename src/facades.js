@@ -54,7 +54,7 @@ export const NFAC = 256, FAC_DATA = new Uint8Array(4 * NFAC * 4);
 // A program table (#402): ids handed out in the order programs are first asked for. The page's (FACADES) writes each
 // program into FAC_DATA and tells its listeners (buildings.js: FAC_TEX re-uploaded). A city worker keeps a mirror of
 // it, grown only by the programs the page sends, and builds each job on a fork of that mirror: the programs a job makes
-// get ids past the mirror's and go back to the page, which gives them its own ids (realCity.js facadesIn: remapped in
+// get ids past the mirror's and go back to the page, which gives them its own ids (kern/cityStream.h: remapped in
 // the vertices). A job given up leaves nothing behind in the mirror, so page and worker never drift apart.
 export class Facades {
   constructor(page = false) { this.page = page; this.ids = new Map(); this.spec = []; this.opts = []; this.listen = []; this.wc = []; }

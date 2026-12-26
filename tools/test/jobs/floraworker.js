@@ -4,7 +4,6 @@
 // place, cross-origin isolated) and still has them at the end (a throw puts the cells back on the page for good, with only a
 // warning). Real time (the worker's reply): a second or so.
 import { WorldK } from '../../../src/worldK.js';
-import { woodsOf } from '../../../src/woodsK.js';
 import { OwnWoods } from '../woodskit.js';
 import { jobOf, cellsOf, tuftsOf, fixedOf, tileOf } from '../florajobs.js';
 import { ownWorker } from './ownWorker.js';
@@ -22,7 +21,7 @@ export async function floraWorkerCheck(T, n = 12) {
   // the real-time frames it waits through; under load they were a few hundred, and its stalls came up in this step)
   const out = [], wasPaused = T.F.paused; T.F.paused = true;
   try {
-    w.tell({ type: 'init', m: woodsOf(F) }); // (the ground: the worker's one, as the game's workers get it, outer tiles too)
+    w.tell({ type: 'init', b: F.woods() }); // (the ground: the worker's one, as the game's workers get it, outer tiles too)
     for (const dense of [true, false]) {
       // (the page's cells and the worker's ground in the same task: a chunk going active between them would differ)
       const cells = near(dense); if (!cells.length) continue; const page = cells.map((c) => { const { X, far } = fixedOf(F, c); return OWN.cell(WorldK.of(W), c, dense, X, far, tileOf(F, c)); }); w.ground(W);

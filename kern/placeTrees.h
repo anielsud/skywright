@@ -17,7 +17,7 @@ enum { LATE_PLANTS, LATE_STREETS, LATE_CANOPY, LATE_SIGNS, LATE_KINDS = 4, LATE_
 #ifdef __wasm__
 IMPORT(lateAsk) void lateAsk(u32 id, const char* path);
 #else
-static void lateAsk(u32 id, const char* path) { fileAsk(id, path, 0); }
+static void lateAsk(u32 id, const char* path) { nature::fileAsk(id, path, 0); }
 #endif
 // a file f of a place's
 static void lateOf(u32 id, const nature::PlaceData& P, const char* f) { char p[64]; int i = 0; const char* const part[4] = {"assets/real/", P.id, "/", f}; for (const char* s : part) while (*s && i < 63) p[i++] = *s++; p[i] = 0; lateAsk(id, p); }

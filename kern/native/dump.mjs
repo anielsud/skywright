@@ -30,10 +30,10 @@ const opened=near.slice(0,9).map(([,a,c])=>{const b=J.openSquare(file('n',a,c),a
 const LY=w.layout,laid=[];if(LY)for(const t of [T0,busy[61]])for(const [dx,dz] of [[0,0],[1,0],[0,1],[-1,0],[0,-1]]){const c=LY.chunkAt(Math.floor(t.x/LY.size)+dx,Math.floor(t.z/LY.size)+dz);if(c?.phys&&!laid.includes(c))laid.push(c);}
 const chunks=laid.map((c)=>LY.physData(c)),oneTile=(i,j)=>{const n=17,H=new Float32Array(n*n);for(let k=0;k<n*n;k++)H[k]=20+Math.sin(k*.7)*6;const Z=2000;return {i,j,x0:i*Z,z0:j*Z,st:Z/16,segs:16,n,H};},half=w.ground.half,ti=Math.floor(half/2000)+1;
 const tile=(t)=>{const r=road({type:'tile',id:1,B:U.packed(t.roads.slice(0,90),t.roads.slice(0,90).filter(struct))})[0];if(r.err)throw Error(r.err);return r;};
-const {jobOf:cellJob}=await import(R+'tools/test/florajobs.js'),{woodsOf}=await import(R+'src/woodsK.js');
-const {Flora}=await import(R+'src/flora.js'),q0=w.qName;w.qName='medium';const F=new Flora(w);w.qName=q0;F.setForestMask(w.flora.mask,w.flora.parks);F.keepOff(w.flora.none); /* (with grass: the World is a Low one) */
+const {jobOf:cellJob}=await import(R+'tools/test/florajobs.js');
+const {Flora}=await import(R+'src/flora.js'),q0=w.qName;w.qName='medium';const F=new Flora(w,true);w.qName=q0; /* (with grass: the World is a Low one) */
 const wanted=(dense)=>{F.grove.plan(T0.x,T0.z,dense?1e9:0,F.T.far,F.T.far);return [...F.grove.cells()].filter((c)=>c.wantDense===dense).sort((a,b)=>a.d-b.d||(a.key<b.key?-1:1)).slice(0,24).map((c)=>c.k);},cells=wanted(true),cc=Array.from({length:12},(_,i)=>.05+(i*3%11)/20);
-const grow=()=>{flora({type:'init',m:woodsOf(F)});for(const dense of [true,false]){const ks=wanted(dense);for(let q=0;q<ks.length;q+=8)flora(cellJob(F,ks.slice(q,q+8)));}const G=F.cover;if(G?.lawn){const ks=[...G.lawn.look(T0.x,T0.z,G.R)].slice(0,6);flora(cellJob(F,ks,ks.flatMap(()=>cc)));}};
+const grow=()=>{flora({type:'init',b:F.woods()});for(const dense of [true,false]){const ks=wanted(dense);for(let q=0;q<ks.length;q+=8)flora(cellJob(F,ks.slice(q,q+8)));}const G=F.cover;if(G?.lawn){const ks=[...G.lawn.look(T0.x,T0.z,G.R)].slice(0,6);flora(cellJob(F,ks,ks.flatMap(()=>cc)));}};
 grow();tile(T0); // (before there is a ground: what grows can't, the roads ask for every height)
 if(!cells.length)throw Error('nothing grows there');
 const all=J.groundIn(w.ground,chunks,2000,[oneTile(ti,0)],{index:{a0,c0,na,nc,is},blocks:opened.slice(0,6).map((q)=>q.b)});all.forEach(told);
