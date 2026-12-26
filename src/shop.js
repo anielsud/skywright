@@ -34,7 +34,7 @@ export class Shop {
   // a part's shapes there, fetched if they aren't
   ready(id, detail, colour) {
     const E = this.E, w = this.word.get(id) ?? -1; E.areset(); const q = E.modelWants(w, detail) >>> 0, [n, at] = new Uint32Array(E.memory.buffer, q, 2); if (!n) return this.painted(w, detail, colour);
-    const L = new Int32Array(E.memory.buffer, at, n * 3).slice(), P = Uint32Array.from({ length: n }, (_, k) => put(E, this.F.bytes(L[k * 3 + 1], L[k * 3 + 2]))); E.modelGiven(w, detail, put(E, L), put(E, P), n); return this.painted(w, detail, colour);
+    const L = new Int32Array(E.memory.buffer, at, n * 3).slice(), P = Uint32Array.from({ length: n }, (_, k) => put(E, this.F.bytes(L[k * 3 + 1], L[k * 3 + 2]))); if (!E.modelGiven(w, detail, put(E, L), put(E, P), n)) throw new Error(`the model of part ${id} is broken`); return this.painted(w, detail, colour);
   }
   painted(w, detail, colour) { this.E.areset(); this.E.partPaints(w, detail, colour); this.paints.take(); return w; }
   // a paint scheme (liveries.js), as kern/build/looks.h has it: whose each layer and each finish is

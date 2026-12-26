@@ -3,15 +3,14 @@
 // asked for is a new tree with arrays of its own (partDetail.js has what cuts and joins them), its colour put in where
 // the model says "the part's colour". Opened a part at a time, when one is first asked for (gunzip.js Pieces).
 //
-// The file: 'SKPM', uint32 header length, the header (JSON, padded to 4 bytes), then the arrays. Header:
+// The file: 'SKP2', uint32 header length, the header (JSON, padded to 4 bytes), then the arrays. Header:
 //   parts: { id: [a tree for detail 0, 1, 2] }, cabins: { id: a tree, the inside of a part a crew rides in }, trees: lists of nodes, each after its parent:
 //     { t: 1 a mesh, 2 an Object3D, 3 a live panel's mesh (else a Group), h: its parent's place in the list, n: name, p: position, r: rotation (Euler) or q: quaternion,
 //       s: scale, x: its matrix is already worked out, f: [castShadow, receiveShadow, visible] where not three's own, o: renderOrder, g: geometry, m: material (or a list), u: userData }
 //     a live panel's (liveDisplays.js LivePanel): { l: [which of the tree's panels, its 0 needles, 1 screens or 2 head-up display (g: its quad, u: its options)], L: the panel (record(), m: its base material), on the first of its meshes }
 //   geos: { a: [[name, numbers a point, array]], i: index array, gr: groups, u: userData, k, q: the three.js primitive it was and its sizes (kern/fit.h, sonic.js read them) }
 //   mats: [factory (M: materials.js, PM: planeMaterials.js, N: named.js), name, what it is asked with ('$c': the part's colour, { m }: another of these)], and a 1 after those: a copy of its own for each build (a flame's glow is its engine's)
-//   arrays: [byte offset, numbers, kind (KIND)], their bytes sorted by place in the number (all the first bytes, then all the second: it packs better); an index
-//     as the step from the corner three before it.
+//   arrays: [byte offset, numbers, kind (KIND), bytes], packed as modelPack.js has it
 //   userData: plain, but for { $: what, v }: see tell().
 //   table, words: all but the arrays again, as the compiled code reads it (shop.js; tools/models/table.mjs): which array, and the names in it by number
 //   measures: { id: its box, the middle of its volume, points round it, its lifting surfaces; a crew capsule's profile, seat, eye and cabin ends }: parts.js partInfo
@@ -26,25 +25,22 @@ import './bubbleCockpit.js';
 import { LivePanel } from './liveDisplays.js';
 import { collimatedHud } from './liveHud.js';
 import { gunzip, Pieces } from './gunzip.js';
+import { KIND, unpacked } from './modelPack.js';
 import { put, room, works } from './worksK.js';
 
-export const KIND = [Float32Array, Uint16Array, Uint32Array, Float64Array, Int8Array, Uint8Array];
+export { KIND };
 export const FACTORY = { M, PM, N: NAMED };
 
 const HEAD = 8, tag = (B) => String.fromCharCode(...B.subarray(0, 4));
 // a file's bytes, opened: { H: its header, array(k): array k, new }
 export async function openModels(z) {
-  const u = new Uint8Array(z), P = Pieces.of(u), B = P ? P.out : await gunzip(u); P?.need(0, HEAD); if (tag(B) !== 'SKPM') throw new Error('not a file of part models');
+  const u = new Uint8Array(z), P = Pieces.of(u), B = P ? P.out : await gunzip(u); P?.need(0, HEAD); if (tag(B) !== 'SKP2') throw new Error(`not a file of part models (SKP2), but ${JSON.stringify(tag(B))}: tools/models/bake.mjs makes them`);
   const base = HEAD + new DataView(B.buffer, B.byteOffset).getUint32(4, true); P?.need(0, base); const H = JSON.parse(new TextDecoder().decode(B.subarray(HEAD, base)));
   // (lie: the same array in the vehicle works, as an attribute of `size` numbers a point: src/worksK.js)
   return { H, base, size: B.length, bytes(at, n) { const o = n === B.length ? 0 : base + at; P?.need(o, o + n); return B.subarray(o, o + n); }, lie(E, k, size) {
-    const [at, n, kind] = H.arrays[k], T = KIND[kind], b = T.BYTES_PER_ELEMENT, o = base + at; P?.need(o, o + n * b); const a = room(E, T, n, size), s = put(E, B.subarray(o, o + n * b)); E.plait(s, n, b, kind === 1 || kind === 2 ? 1 : 0, a.at.p); return a;
+    const [at, n, kind, len] = H.arrays[k], o = base + at; P?.need(o, o + len); const a = room(E, KIND[kind], n, size), s = put(E, B.subarray(o, o + len)); if (!E.unpack(s, len, n, kind, a.at.p)) throw new Error(`array ${k} of the part models is broken`); return a;
   }, array(k) {
-    const [at, n, kind] = H.arrays[k], T = KIND[kind], b = T.BYTES_PER_ELEMENT, o = base + at; P?.need(o, o + n * b); const out = new T(n);
-    if (b === 4) { const w = kind === 2 ? out : new Uint32Array(out.buffer), o1 = o + n, o2 = o1 + n, o3 = o2 + n; for (let i = 0; i < n; i++) w[i] = B[o + i] | (B[o1 + i] << 8) | (B[o2 + i] << 16) | (B[o3 + i] << 24); }
-    else { const w = new Uint8Array(out.buffer); for (let k = 0; k < b; k++) for (let i = 0, f = o + k * n; i < n; i++) w[i * b + k] = B[f + i]; }
-    if (kind === 1 || kind === 2) for (let i = 3; i < n; i++) out[i] += out[i - 3];
-    return out;
+    const [at, n, kind, len] = H.arrays[k], o = base + at; P?.need(o, o + len); return unpacked(B, o, n, kind, len);
   } };
 }
 
