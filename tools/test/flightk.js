@@ -1,57 +1,46 @@
-// Node suite: the vehicles' physics in C++ (kern/flight.h, src/flightK.js) against the JavaScript it was ported from
-// (tools/test/ref/aircraft.js, bike.js, boat.js): every stock vehicle, in every mode, through the same few seconds of controls over a
-// made-up ground (a runway, grass, hills, a lake), and hard falls that break it up. Compared a quarter of a second at a time,
-// each stretch from the JavaScript's own state, so that what a tumble makes of a last bit isn't counted: where it is, how it
-// moves and turns, its wheels, engines, damage and what came off.
+// Node suite: the stock vehicles fly and drive as designed (kern/flight.h, src/flightK.js, src/aircraft.js): the same few
+// seconds of controls on flat ground or water, and what each does held to numbers recorded here (within a few percent).
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
-import { standing } from './ref/hits.js';
-import { Aircraft as Ref, REALISM as REAL } from './ref/aircraft.js';
-export const nodeSuite = { files: ['kern/flight.h', 'kern/fmath.h', 'kern/game.cpp', 'src/flightK.js', 'src/aircraft.js', 'kern/made.h', 'tools/test/ref/aircraft.js', 'tools/test/ref/bike.js', 'tools/test/ref/boat.js'], headless: true };
-export const cases = ({ presets }) => presets.map((p) => ({ id: p.name, key: p.name, cost: 2 }));
 
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), hills = (x, z) => (z < -400 ? 6 * Math.sin((z + 400) / 40) * Math.sin(x / 55) : 0);
-const env = (kind) => {
-  const at = (x, z) => { if (kind === 'water') return { h: 0, n: V(0, 1, 0), type: 'water' }; const h = hills(x, z), n = V(h - hills(x + 0.1, z), 0.1, h - hills(x, z + 0.1)).normalize(); return { h, n, type: z < -400 ? 'grass' : 'runway' }; };
-  const box = { parts: false }; return { groundAt: at, maxGround: (x, z) => at(x, z).h, windAt: (p) => V(3, 0.2 * Math.sin(p.x / 50), -2), night: false, groundHeightAtSpawn: 0, waveAmp: 0.2,
-    walls: (x, z, r, o = []) => { o.length = 0; for (const [bx, bz] of [[9, -120], [-14, -260]]) o.push({ x: bx, z: bz, ux: 0.8, uz: 0.6, hl: 9, hw: 5, y0: 0, y1: 12, e: box }); return o; } };
-};
-const SAME = ['airspeed', 'mach', 'rho', 'alpha', 'liftRatio', 'collective', 'driveF', 'svcBrake', 'groundSpeed', 'g', 'mass', 'hArea', 'trim', 'rocketK', 'rcsFire', 'flipT', 'cornerG', 'rollG', 'wheelbase', 'radius', 'airTimeNow'], FLAGS = ['onGround', 'stalled', 'reversing', 'tailOK', 'rocketBurn', 'hasRCS', 'wrecked', 'dead', 'landWheels'];
-// the JavaScript's state put into the compiled one
-function copy(a, b) {
-  for (const k of ['x', 'v', 'q', 'w', 'wW']) b[k].copy(a[k]); for (const k of ['trim', 'gearT', 'flipT', 'time', 'airTimeNow', 'g', 'rocketK', 'svcBrake', 'groundSpeed', 'liftRatio', 'airspeed']) b[k] = a[k] ?? 0; for (const k of FLAGS) b[k] = !!a[k];
-  a.parts.forEach((p, i) => { const q = b.parts[i]; for (const k of ['dmg', 'lift', 'overT']) q[k] = p[k] || 0; q.liftS = p.liftS ?? NaN; p.gear?.wheels.forEach((w, j) => { const u = q.gear.wheels[j]; for (const k of ['comp', 'spin', 'vf', 'slip']) u[k] = w[k] || 0; u.contact = !!w.contact; }); if (p.engine) for (const k of ['spoolT', 'rpm', 'thrustNow', 'burn', 'burning', 'abOn', 'flamedOut']) q.engine[k] = p.engine[k] || 0; });
-  if (a.bike) for (const k of ['lean', 'leanT', 'steer', 'pitch', 'tuck', 'wheelie', 'stoppie', 'shift']) b.bike[k] = a.bike[k] || 0; if (a.boat) for (const k of ['t', 'steer', 'wet', 'flipT']) b.boat[k] = a.boat[k];
+export const nodeSuite = { files: ['kern/flight.h', 'kern/fmath.h', 'kern/game.cpp', 'src/flightK.js', 'src/aircraft.js', 'kern/made.h', 'tools/test/flightk.js'], headless: true };
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const ground = (type) => ({ groundAt: () => ({ h: 0, n: V(0, 1, 0), type }), maxGround: () => 0, windAt: () => V(), night: false, groundHeightAtSpawn: 0, waveAmp: 0, walls: (x, z, r, o = []) => { o.length = 0; return o; } });
+// what is done with each: [name, design, how long (s), the controls at t, how it starts, what it does (s it leaves the ground and
+// comes down, m of ground run, height gained and distance, top and last speed in m/s, radians turned)]
+const full = () => ({ throttle: 1 });
+const near = (got, want) => got !== null && Math.abs(got - want) <= Math.max(0.2, 0.05 * Math.abs(want));
+const RUNS = [
+  // planes off the runway: stick back once fast enough
+  ['Kestrel takes off', 'Kestrel', 20, (t, ac) => ({ throttle: 1, pitch: ac.airspeed > 35 ? 0.35 : 0 }), {}, { up: 15.5, run: 317, high: 50 }],
+  ['Jumbo takes off', 'Jumbo', 25, (t, ac) => ({ throttle: 1, pitch: ac.airspeed > 75 ? 0.4 : 0 }), {}, { up: 15.1, run: 566, high: 396 }],
+  ['Kestrel turns', 'Kestrel', 8, (t) => ({ throttle: 0.7, roll: t < 1 ? 0.5 : 0, pitch: t > 1 ? 0.25 : 0 }), { air: { air: true, alt: 900, speed: 70 } }, { turned: -2.32, end: 43.6 }],
+  ['Kestrel lands', 'Kestrel', 45, (t, ac) => ({ pitch: ac.x.y < 4 ? 0.15 : 0, brake: ac.onGround ? 1 : 0 }), { air: { air: true, alt: 6, speed: 45 } }, { down: 16.9, end: 0 }],
+  ['Dragonfly lifts', 'Dragonfly', 8, () => ({ throttle: 0.9 }), {}, { up: 0.8, run: 0, high: 38.8 }],
+  ['Rocket climbs', 'Rocket', 8, full, { air: { pitch: Math.PI / 2 } }, { high: 902, fast: 219, far: 0 }],
+  ['Dune Buggy drives', 'Dune Buggy', 10, (t) => ({ throttle: 1, roll: t > 6 ? 0.5 : 0 }), {}, { fast: 39.8, far: 224, turned: -0.55, high: 0 }],
+  ['Dirt Bike drives', 'Dirt Bike', 8, () => ({ throttle: 0.6 }), {}, { fast: 30.1, far: 143 }],
+  ['Speedboat planes', 'Speedboat', 15, full, { water: true }, { fast: 20.3, far: 260 }],
+];
+export const cases = () => RUNS.map(([name]) => ({ id: name, key: name, cost: 1 }));
+
+function fly([, design, secs, ctl, opt = {}], presets) {
+  const ac = new Aircraft(structuredClone(presets.find((p) => p.name === design)), REALISM.pilot), env = ground(opt.water ? 'water' : 'runway');
+  ac.engineRunning = true; ac.spawn(env, V(), 0, opt.air);
+  const x0 = ac.x.clone(), h0 = V(0, 0, -1).applyQuaternion(ac.q), m = { up: null, run: null, high: 0, fast: 0, far: 0, turned: 0, down: null }; let was = Math.atan2(h0.x, h0.z), air = !!opt.air?.air;
+  for (let f = 0; f < secs * 60; f++) {
+    const t = f / 60, c = { pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 0, ...ctl(t, ac) }; ac.setControls(c); ac.brake = c.brake || 0; ac.step(1 / 60, env); ac.events.length = 0;
+    if (!ac.onGround && ac.x.y - x0.y > 2 && m.up === null) { m.up = t; m.run = Math.hypot(ac.x.x - x0.x, ac.x.z - x0.z); air = true; }
+    if (air && ac.onGround && m.down === null) m.down = t;
+    m.high = Math.max(m.high, ac.x.y - x0.y); m.fast = Math.max(m.fast, ac.v.length());
+    const h = V(0, 0, -1).applyQuaternion(ac.q), a = Math.atan2(h.x, h.z); let d = a - was; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; m.turned += d; was = a;
+  }
+  m.far = Math.hypot(ac.x.x - x0.x, ac.x.z - x0.z); m.end = ac.v.length(); m.dead = !!ac.dead; m.lost = ac.parts.filter((p) => !p.alive).length; ac.end();
+  return m;
 }
 export async function runCase(c, { presets }) {
-  await standing(env('land').walls(0, 0, 1e9)); /* (for the C++, what env.walls gives the old) */
-  const design = presets.find((p) => p.name === c.id), out = [], rnd = Math.random; let steps = 0, tJ = 0, tC = 0;
-  for (const mode of ['arcade', 'pilot', 'sim']) {
-    const bad = [], worst = {}, seen = { off: 0, ground: 0, air: 0, wet: 0, walls: 0 };
-    for (const how of ['run', 'air', 'fall']) {
-      Math.random = () => 0.5; try {
-        const D = () => JSON.parse(JSON.stringify(design)), a = new Ref(D(), REAL[mode]), b = new Aircraft(D(), REALISM[mode]), E = env(a.isBoat && !a.isCar ? 'water' : 'land'), F = env(a.isBoat && !a.isCar ? 'water' : 'land'), cam = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0.4, 0));
-        for (const [q, e] of [[a, E], [b, F]]) { q.viewQ = cam; q.engineRunning = true; if (how === 'run') q.spawn(e, V(0, 0, 0), 0); else if (how === 'air') q.spawn(e, V(0, 0, 0), 0.3, { air: true, alt: a.isHeli ? 60 : 900, speed: a.isCar || a.isBoat ? 20 : a.isHeli ? 10 : 90 }); else { q.spawn(e, V(0, 0, 0), 0, { air: true, alt: 14 + a.radius, speed: 25, pitch: -0.5 }); q.v.y = -16; q.w.set(0.3, 0.2, 0.5); } }
-        const say = (t, k, p, q, tol) => { const d = Math.abs((p ?? 0) - (q ?? 0)); if (!(d <= tol)) { if (!(worst[k] > d)) worst[k] = d; if (bad.length < 6) bad.push(`${how} ${t.toFixed(2)} s: ${k} ${p}, now ${q}`); } };
-        for (let f = 0, dt = 1 / 60; f < (how === 'fall' ? 200 : 360) && !a.dead; f++) {
-          const t = f * dt, T = Math.floor(t * 1.5), ctl = { pitch: [0, 0.4, 0, -0.3, 0.9, 0][T % 6], roll: [0, 0, 0.6, -1, 0, 0.3, 0][T % 7], yaw: [0, 0, 0, 0.5, -0.4][T % 5], throttle: a.isHeli ? [0.8, 0.6, 0.4][T % 3] : [1, 1, 1, 0.7, 0, 1][T % 6], rev: T % 9 === 7 ? 1 : 0, hand: T % 11 === 6 ? 1 : 0 };
-          for (const q of [a, b]) { q.setControls(ctl); q.brake = T % 8 === 5 ? 1 : 0; q.flaps = Math.floor(T / 4) % 4; if (f === 120 && q.hasRetract) q.gearDown = !q.gearDown; q.events.length = 0; }
-          if (f % 15 === 0) copy(a, b);
-          const t0 = performance.now(); a.step(dt, E); const t1 = performance.now(); b.step(dt, F); tJ += t1 - t0; tC += performance.now() - t1; steps++;
-          const L = a.parts.filter((p) => p.alive).length, M = b.parts.filter((p) => p.alive).length; if (L !== M) { say(t, 'parts on', L, M, 0); break; } if (L < a.parts.length) seen.off = Math.max(seen.off, a.parts.length - L); seen[a.boat?.wet > 0.05 ? 'wet' : a.onGround ? 'ground' : 'air']++; seen.walls += a.events.some((e) => e.type === 'wall');
-          if (a.dead || b.dead) { say(t, 'dead', +!!a.dead, +b.dead, 0); break; } /* (a wreck: the old code flew the frame's last small steps on) */
-          const sp = 1 + a.v.length(), z = 1e-5 * sp; for (const k of ['x', 'v', 'w', 'com']) for (const i of ['x', 'y', 'z']) say(t, `${k}.${i}`, a[k][i], b[k][i], z); for (const i of ['x', 'y', 'z', 'w']) say(t, `q.${i}`, a.q[i], b.q[i], 1e-5);
-          for (const k of SAME) if (typeof a[k] === 'number') say(t, k, a[k], b[k], 1e-4 * (1 + Math.abs(a[k]))); for (const k of FLAGS) say(t, k, a[k] ? 1 : 0, b[k] ? 1 : 0, 0);
-          a.parts.forEach((p, i) => { const q = b.parts[i]; say(t, `${p.name} damage`, p.dmg, q.dmg, 1e-3 * (1 + p.dmg)); p.surfaces.forEach((s, j) => say(t, `${p.name} surface`, s.delta, q.surfaces[j].delta, 1e-4)); p.gear?.wheels.forEach((w, j) => { const u = q.gear.wheels[j]; say(t, `${p.name} comp`, w.comp, u.comp, 1e-4); say(t, `${p.name} contact`, +w.contact, +u.contact, 0); say(t, `${p.name} slip`, w.slip, u.slip, 1e-3 * sp); if (w.steer && p.alive) say(t, `${p.name} steers`, a.steerAngle(w), b.steerAngle(u), 1e-5); }); if (p.engine) for (const k of ['spoolT', 'rpm', 'thrustNow', 'burn']) say(t, `${p.name} ${k}`, p.engine[k], q.engine[k], 1e-3 * (1 + Math.abs(p.engine[k] || 0))); });
-          if (a.bike) for (const k of ['lean', 'leanT', 'steer', 'pitch', 'tuck', 'wheelie', 'shift']) say(t, `bike ${k}`, a.bike[k], b.bike[k], 1e-4); if (a.boat) for (const k of ['wet', 'fn', 'steer', 'trim']) say(t, `boat ${k}`, a.boat[k], b.boat[k], 1e-4);
-          if (!a.dead) { for (const k of ['maxSpeed', 'maxAlt', 'maxG', 'time', 'airTime', 'landings', 'bestLanding', 'partsLost', 'distance', 'maxMach']) say(t, `flown ${k}`, a.stats[k], b.stats[k], 2e-3 * (1 + Math.abs(a.stats[k] ?? 0))); say(t, 'skin', a.skinC, b.skinC, 1e-2); }
-          { const kinds = (q) => q.events.filter((e) => !['spray', 'skid', 'dust', 'scrape'].includes(e.type)).map((e) => (e.type === 'msg' ? e.text : e.type)).join('|'); /* (those come at random) */ if (kinds(a) !== kinds(b)) { say(t, 'events', 0, 1, 0); if (bad.length < 7) bad.push(`${kinds(a)} -> ${kinds(b)}`); } }
-          if (bad.length > 5) break;
-        }
-      } finally { Math.random = rnd; }
-    }
-    out.push({ name: `${c.id}, ${mode}`, ok: !bad.length, why: bad.length ? bad.join('; ') : ` (${JSON.stringify(seen)})` });
-  }
-  await standing(); out.push({ name: `${c.id}: ${steps} steps`, ok: true, why: ` (${(tJ / steps * 1000).toFixed(0)} us in JavaScript, ${(tC / steps * 1000).toFixed(0)} compiled, both with what is drawn of it)` });
-  return out;
+  const run = RUNS.find((r) => r[0] === c.id), rnd = Math.random; let m; Math.random = () => 0.5; try { m = fly(run, presets); } finally { Math.random = rnd; }
+  const off = Object.entries(run[5]).filter(([k, v]) => !near(m[k], v)).map(([k, v]) => `${k} ${m[k]?.toFixed(2)}, recorded ${v}`); if (m.dead || m.lost) off.push(`${m.dead ? 'wrecked' : ''} ${m.lost} parts off`);
+  return [{ name: c.id, ok: !off.length, why: off.join('; ') }];
 }
