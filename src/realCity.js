@@ -72,7 +72,7 @@ export class CityScenery {
     if (!cam || !this.S) return; const { E, S, w } = this, q = w.cam?.quaternion, work = E.csBusy(S), fixed = w.qName === 'low' || w.qName === 'medium' ? 3 : 5, ms = work ? grant('city', fixed + 4) : fixed; // (the frame's share of streaming: frameBudget.js)
     if (this.signs?.on) this.signs.update(); if (this.far) this.far.group.visible = FAR_ON.on; if (this.held && !E.csView(S, performance.now())) { this.held = false; w.layout.pump(); } /* (the groups in view built: the layout's far meshes go on) */
     this.mem(Float64Array, this.a, 9).set([cam.x, cam.y, cam.z, q ? -2 * (q.x * q.z + q.w * q.y) : 0, q ? 2 * (q.x * q.x + q.y * q.y) - 1 : 0, performance.now(), ms, STEP.on ? 1 : 0, FAR_ON.on ? 1 : 0]);
-    const r = E.csFrame(S, this.a); this.says(); if (r & 8) this.roofs();
+    const r = E.csFrame(S, this.a); if (r & 16) this.says(); if (r & 8) this.roofs();
     if (work) spent('city');
   }
   // the low tiles with buildings nearer than D m to (x, z) not built yet (logK.js)

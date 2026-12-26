@@ -443,7 +443,7 @@ struct Stream {
     if (T->nRel) { const double t0 = p_clock(); Row<i32> O = {}; for (int k = 0; k < c->near.drops.n; k++) O.push(c->near.drops.p[k]); for (int k = 0; k < O.n; k++) if (rel.p[O.p[k]].used) relDrop(O.p[k]); hfree(O.p); others(); if (relDone.n) relDrain(some_(2), step); relSend(); count[N_REL_MS] += p_clock() - t0; } if (c->far && a[8]) horizon(some_(1.5));
     if (tallQ.n && !going(::JOB_TALL) && tallMine() && !yields(::JOB_TALL)) tallNext(); { const double t0 = p_clock(); arrive(till(), step ? 8 : 0x7fffffff); const double ms = p_clock() - t0; count[N_TALL_MS] += ms; count[N_TALL_MOST] = hi(count[N_TALL_MOST], ms); }
     lowNext(); others(); if (!queue.n || !inline_) { farDrain(till(), step ? 4 : 0x7fffffff); if (farMoved || farNew) farPlan(); const bool busy = going(::JOB_TALL) || tallQ.n || queue.n; if (farQ.n && !going(::JOB_FAR) && (inline_ ? !going(::JOB_TALL) && !tallQ.n : !busy || farQ.p[0]->key < SOON)) farSend(busy ? FAR_NOW : FAR_BATCH, busy && !inline_); }
-    return (busy_() ? 1 : 0) | (ready() ? 2 : 0) | (queue.n ? 0 : 4) | (padsOut.n ? 8 : 0);
+    return (busy_() ? 1 : 0) | (ready() ? 2 : 0) | (queue.n ? 0 : 4) | (padsOut.n ? 8 : 0) | (broken || (why[0] && !said) ? 16 : 0);
   }
   bool busy_() const { return tallQ.n || jobs.n || arr.on || queue.n || farQ.n || farDone.n; }
   bool ready() const { return !(arr.on && arr.kind == ::JOB_LOW) && !queue.n; }
