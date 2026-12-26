@@ -11,7 +11,7 @@ import { dice } from './weatherK.js';
 const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED] = [8, 128], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
 // (kern/place.h plSay, in its order: _: where something lies)
 const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_cityT', 'dR', 'dSt', '_seg', '_segStart', '_ids', '_cs', '_sf', 'segs', 'nC', 'nIds', 'S', 'B', '_cells', '_points', 'i0', 'j0', 'nI', 'nJ', 'points',
-  '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky'];
+  '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky', 'nNear'];
 
 export class BuildingK {
   // o: { time, moon (its age), weather: what it starts with; start: whether that is known; stored: its roads are their file's }

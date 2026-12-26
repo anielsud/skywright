@@ -49,4 +49,4 @@ EX(soilTell) void soilTell(game::Soil* s, const double* told, OnePlace* home, co
   s->seen = told[0]; s->photo = told[1]; s->high = told[2]; s->ratio = told[3]; s->awnings = told[4]; s->layout = m.lay && m.lay->mats; s->stream = m.lay ? (double)(uptr)m.lay->s : 0; s->air = (double)(uptr)air; s->home = (double)(uptr)home; s->stays = 1; s->weather = (double)(uptr)m.wx; s->wreck = (double)(uptr)wreck; memcpy(s->pic, pic, sizeof s->pic);
 }
 // its World is over: what is drawn of it still goes by what was last told
-EX(soilOver) void soilOver(game::Soil* s) { s->stays = 0; s->weather = 0; }
+EX(soilOver) void soilOver(game::Soil* s, const void* weather) { s->stays = 0; s->weather = (double)(uptr)weather; }

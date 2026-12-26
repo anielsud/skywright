@@ -13,12 +13,14 @@ import { placesReady } from '../../src/placeModels.js';
 import { picturesReady } from '../../src/pictures.js';
 import { Stage } from '../../src/place.js';
 import { TUBES } from '../../src/shaders.js';
+import { SoilK } from '../../src/soilK.js';
+import { soilFill } from './ref/soilFill.js';
 import { noWorld } from '../../src/worldK.js';
 import { loadSquares } from '../../src/squares.js';
 import { withFits } from '../../src/cityFits.js';
 import { mulberry32 } from '../../src/noise.js';
 import { differ } from './netkern.js';
-export const nodeSuite = { files: ['kern/place.h', 'kern/here.h', 'kern/net*.h', 'kern/net.cpp', 'kern/field.cpp', 'kern/placeData.h', 'kern/placeFiles.h', 'kern/placeOpen.h', 'kern/placeNet.h', 'kern/placeCity.h', 'kern/placeSites.h', 'kern/placeSteps.h', 'kern/looks.h', 'src/storedK.js', 'vendor/kern/game.js', 'src/buildingK.js', 'src/lies.js', 'src/world.js', 'src/worldK.js', 'src/groundK.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/fieldK.js', 'src/realworld.js', 'tools/test/ref/place/*', 'tools/test/loadk.js'] };
+export const nodeSuite = { files: ['kern/place.h', 'kern/here.h', 'kern/net*.h', 'kern/net.cpp', 'kern/field.cpp', 'kern/placeData.h', 'kern/placeFiles.h', 'kern/placeOpen.h', 'kern/placeNet.h', 'kern/placeCity.h', 'kern/placeSites.h', 'kern/placeSteps.h', 'kern/placeSoil.h', 'kern/scene.h', 'src/soilK.js', 'tools/test/ref/soilFill.js', 'tools/test/ref/place/sites.js', 'kern/looks.h', 'src/storedK.js', 'vendor/kern/game.js', 'src/buildingK.js', 'src/lies.js', 'src/world.js', 'src/worldK.js', 'src/groundK.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/fieldK.js', 'src/realworld.js', 'tools/test/ref/place/*', 'tools/test/loadk.js'] };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'], TIERS = ['low', 'medium', 'high', 'ultra'];
 export const cases = () => [...PLACES.flatMap((id) => TIERS.map((q) => ({ id: `${id} ${q}`, place: id, q, cost: id === 'nyc' ? 25 : 5 }))), { id: 'nyc low on its new squares', place: 'nyc', q: 'low', squares: true, cost: 25 }, { id: 'files in any order', order: 'islands', cost: 5 }, { id: 'a file after those that need it', late: 'nyc', cost: 5 }, { id: 'files missing or wrong', wrong: 'canyon', cost: 5 }];
 
@@ -42,10 +44,21 @@ function stands(w, core = false) {
     bare: w.flora.none, keep: w.flora.keep, surfs: w.surfs.map((s) => [s.n, s.cell, plain(s.raw)]), sites: w.sites.map((s) => [s.kind, s.name, V(s.pos), s.heading, s.y, s.r, s.afloat, [0, 1, 2, 5].map((k) => V(s.at?.(k)))]), picks: [{ heli: true }, { boat: true }, {}].map((st) => w.startSite(st)?.kind ?? null),
     starts: ['road', 'park', 'evel'].map((k) => start(w.landStart(k))), runways: w.runways.map((s) => [s.name, s.back, s.x, V(s.threshold)]), pad: [w.pad.x, w.pad.z, w.pad.yaw, w.pad.deckY], marina: start(w.marina?.start), park: start(w.waterParks?.start), wind: V(w.windBase), sun: V(w.lightDir), weather: w.wx.heap.slice(), globe: new Float64Array(w.wx.E.memory.buffer, w.wx.E.wxEcef(w.wx.p) >>> 0, 9).slice(), thermals: w.thermals.slice(), chunks: (({ i0, j0, n, m, S, b }) => [i0, j0, n, m, S, ...b])(w.layGrid()), plan: w.stuntPlan ? JSON.stringify([w.stuntPlan.pads, w.stuntPlan.cut]) : null, park: w.stuntPlan ? [w.stuntPlan.park, w.stuntPlan.site.yaw, !!w.stuntPlan.site.fixed] : null };
 }
-// some frames of flight: what is waited for, the tubes near
+// some frames of flight: what is waited for, the tubes near (the new World's: kern/place.h near; the old one's: the page's)
+const near = (w) => { if (!w.building?.within) return null; const n = w.building.is.nNear, D = new Float64Array(w.building.E.memory.buffer, w.building.is._near, 198), q = (i, k) => Array.from(D.subarray(i * 8 + k, i * 8 + k + 4)), L = (k) => Array.from({ length: n }, (_, i) => q(i, k)); return [n, L(0), L(4), Array.from(D.subarray(192, 196)), Array.from(D.subarray(196, 198))]; };
 function flown(w) { const cam = new THREE.PerspectiveCamera(60, 1.6, 0.5, 60000), v = new THREE.Vector3(60, 0, 0), T = w.tubes ? new Float64Array(noWorld().E.memory.buffer, w.tubes.p, 2).slice() : null, o = [];
-  for (let k = 0; k < 24; k++) { const at = T && k > 7 ? T : [0, 840]; cam.position.set(at[0] + k * 9, w.waterLevel + 400, at[1]); cam.updateMatrixWorld(); w.update(1 / 60, cam, v, []); o.push([w.waitingOn(), k > 7 && T ? [TUBES.tubeN.value, TUBES.tubeA.value.slice(0, TUBES.tubeN.value).map((q) => q.toArray()), TUBES.tubeB.value.slice(0, TUBES.tubeN.value).map((q) => q.toArray()), TUBES.tubeBox.value.toArray(), TUBES.tubeY.value.toArray()] : null]); }
+  for (let k = 0; k < 24; k++) { const at = T && k > 7 ? T : [0, 840]; cam.position.set(at[0] + k * 9, w.waterLevel + 400, at[1]); cam.updateMatrixWorld(); w.update(1 / 60, cam, v, []); o.push([w.waitingOn(), k > 7 && T && near(w) ? near(w) : k > 7 && T ? [TUBES.tubeN.value, TUBES.tubeA.value.slice(0, TUBES.tubeN.value).map((q) => q.toArray()), TUBES.tubeB.value.slice(0, TUBES.tubeN.value).map((q) => q.toArray()), TUBES.tubeBox.value.toArray(), TUBES.tubeY.value.toArray()] : null]); }
   return o; }
+// what the ground is drawn by (kern/placeSoil.h), against the page's own filling of it from the World's materials: at the last of those frames, then by night, the hills' shadows traced for the moon
+function ground(K, id, w) {
+  const pics = Array.from({ length: 18 }, (_, k) => k + 1), told = (fill) => { const s = new SoilK(w); fill.call(s, w, pics); const m = s.E.memory.buffer, o = [new Float64Array(m, s.p, 394).slice(), new Uint32Array(m, s.p + 394 * 8, 18).slice()]; s.end(null); return o; };
+  for (const when of ['by day', 'by night, in a storm']) {
+    if (when !== 'by day') { w.setWeather('storm'); w.setTime(23); } const [[a, p], [b, q]] = [told(SoilK.prototype.fill), told(soilFill)], n = b[288 + 56 + 15]; for (const d of [a, b]) for (let k = n * 4; k < 96; k++) d[k] = d[96 + k] = 0; if (!n) for (const d of [a, b]) d.fill(0, 288 + 56 + 16, 288 + 56 + 24); // (past the tunnels near: whatever was there; none: their box is nowhere)
+    for (const d of [a, b]) for (let k = 0; k < 394; k++) if ((k >= 192 && k < 288) || (k >= 312 && k < 316) || (k >= 332 && k < 336)) d[k] = Math.fround(d[k]); // (the rock's colours, as the picture card is given them: the page's power function ends an ulp away)
+    K.same(`${id}: what its ground is drawn by, ${when}`, a, b, `${n} tunnels near`); K.same(`${id}: its pictures, ${when}`, p, q);
+  }
+  w.setWeather('clear'); w.setTime(11);
+}
 const next = (w) => Array.from({ length: 5 }, () => w.rnd());
 const checker = () => { const out = []; return { out, ok: (name, bad, why = '') => out.push({ name, ok: !bad, why: String(bad || why).slice(0, 400) }), same(name, a, b, why) { let bad; try { bad = differ(b, a); } catch (e) { bad = e.message; } this.ok(name, bad, why); }, each(name, a, b) { for (const k in b) this.same(`${name}: ${k}`, a[k], b[k], ArrayBuffer.isView(b[k]) ? `${b[k].length}` : ''); } }; };
 
@@ -55,7 +68,7 @@ export async function runCase(c) {
   const K = checker(), { place: id, q } = c, count = () => noWorld().E.worldCount(); await withFiles(null, () => loadReal(LOCATIONS[id], q)); if (c.squares) realData(LOCATIONS[id]).squares = await withFits(await loadSquares(LOCATIONS[id]));
   return withFiles(null, async () => {
     noWorld(); realData(LOCATIONS[id]).F; const none = count() - (realData(LOCATIONS[id]).net.first ? 1 : 0) /* (the roads opened as the place was loaded: the first World's, which goes with it) */, A = make(World, id, q), B = make(Was, id, q), a = made(A), sa = stands(A), core = stands(A, true); K.each(`${c.id} built`, a, made(B)); K.each(`${c.id} stands`, sa, stands(B)); const n = A.building.is.drawn; K.same(`${c.id}: the random numbers that come next`, next(A), next(B), `${n} drawn while it was built`); K.ok(`${c.id}: and none more drawn`, n === 1 ? '' : `${n}, not 1`);
-    K.same(`${c.id}: frame by frame, what is waited for and the tunnels near`, flown(A), flown(B), A.tubes ? `${A.tubes.n} walls` : 'no tunnel'); const B2 = B; B2.dispose();
+    K.same(`${c.id}: frame by frame, what is waited for and the tunnels near`, flown(A), flown(B), A.tubes ? `${A.tubes.n} walls` : 'no tunnel'); ground(K, c.id, A); B.dispose();
     A.reset(); const again = make(World, id, q), sb = stands(again); K.each(`${c.id} made again`, made(again), a); K.each(`${c.id} made again stands`, sb, sa); K.each(`${c.id} after a restart`, made(A), a); { const { sun, wind, weather, thermals, ...r } = stands(A, true), { sun: s1, wind: w1, weather: w2, thermals: t2, ...f } = core; K.each(`${c.id} after a restart stands`, r, f); }
     A.dispose(); again.dispose(); K.ok(`${c.id}: nothing of them left in the module`, count() === none ? '' : `${count()} places, ${none} before`); return K.out;
   });

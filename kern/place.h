@@ -196,7 +196,7 @@ EX(plNet) void plNet(OnePlace* net) { MK.net = net; MK.of |= Making::OF_COLUMNS;
 EX(plSay) const double* plSay() {
   Making& m = MK; int k = 0; const auto p = [&](const void* a) { m.said[k++] = (double)(uptr)a; }; const auto v = [&](double a) { m.said[k++] = a; };
   v(m.N); v(m.step); v(m.half); v(m.R); v(m.st); v(m.coreK); p(m.H); p(m.Hh); p(m.cityL); p(m.cityT); v(m.dR); v(m.dSt); p(m.surf.seg); p(m.surf.start); p(m.surf.ids); p(m.surf.cs); p(m.surf.sf); v(m.surf.n); v(m.surf.nC); v(m.surf.nIds); v(m.surf.S); v(m.surf.B);
-  p(m.cells.start); p(m.cells.d); v(m.cells.i0); v(m.cells.j0); v(m.cells.nI); v(m.cells.nJ); v(m.cells.n); p(m.walls.p); v(m.walls.n / 8); p(m.tubes.p); v(m.tubes.n / 7); p(m.near); p(m.alb); p(m.nor); p(m.shade.map); v(m.shade.SR); v(m.shade.lit); p(m.waves); p(m.depth); p(m.shoreP.p); v(m.shoreP.n); p(m.shoreI.p); v(m.shoreI.n); p(m.paving); v(m.drawn); p(m.net); v(m.nJunctions); p(m.wx); p(m.sky); return m.said;
+  p(m.cells.start); p(m.cells.d); v(m.cells.i0); v(m.cells.j0); v(m.cells.nI); v(m.cells.nJ); v(m.cells.n); p(m.walls.p); v(m.walls.n / 8); p(m.tubes.p); v(m.tubes.n / 7); p(m.near); p(m.alb); p(m.nor); p(m.shade.map); v(m.shade.SR); v(m.shade.lit); p(m.waves); p(m.depth); p(m.shoreP.p); v(m.shoreP.n); p(m.shoreI.p); v(m.shoreI.n); p(m.paving); v(m.drawn); p(m.net); v(m.nJunctions); p(m.wx); p(m.sky); v(m.nNear); return m.said;
 }
 // what the page has taken a copy of (textures) let go
 EX(plLet) void plLet(int what) { Making& m = MK; const auto f = [](auto*& p) { hfree(p); p = 0; }; if (what == 0) { f(m.alb); f(m.nor); f(m.paving); } else if (what == 1) { f(m.waves); f(m.depth); f(m.shoreP.p); f(m.shoreI.p); m.shoreP.n = m.shoreP.c = m.shoreI.n = m.shoreI.c = 0; } else f(m.cells.d); }

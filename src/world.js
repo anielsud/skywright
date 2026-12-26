@@ -9,7 +9,7 @@ import { picturesComing } from './pictures.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 import { rockUniforms } from './placeLook.js';
 import { makeWaterways } from './waterways.js';
-import { TUBES, terrainMaterial, waterValues } from './shaders.js';
+import { terrainMaterial, waterValues } from './shaders.js';
 import { todayGround, surfaceOf } from './roads.js';
 import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
@@ -588,12 +588,8 @@ export class World {
     this.tiles?.update(cp);
     this.roadCam = cp; this.roadGroup?.userData.update?.(cp); // (the frame's share of streaming, frameBudget.js)
     this.marina?.update(cp);
-    // the tunnels' tubes near the camera, for the ground to leave out (TUBES, shaders.js): re-picked every 25 m
-    const nT = this.tubes ? this.building.E.plTubes(cp.x, cp.z) : -1;
-    if (nT >= 0) {
-      const B = this.building, D = B.view(Float64Array, B.is._near, 198); for (let i = 0; i < nT; i++) { const o = i * 8; TUBES.tubeA.value[i].set(D[o], D[o + 1], D[o + 2], D[o + 3]); TUBES.tubeB.value[i].set(D[o + 4], D[o + 5], D[o + 6], 0); }
-      TUBES.tubeN.value = nT; TUBES.tubeBox.value.set(D[192], D[193], D[194], D[195]); TUBES.tubeY.value.set(D[196], D[197]); // (their box: the ground's pixels outside it skip the loop)
-    } // (lazy road tiles: a few ms a frame, nearest first)
+    // the tunnels' tubes near the camera, for the ground to leave out (kern/placeSoil.h): re-picked every 25 m
+    if (this.tubes) this.building.E.plTubes(cp.x, cp.z);
     const near = this.near; near.update(cp);
     if (this.layout) { this.layout.coverRect(near.patch, ...near.patch.box); this.layout.coverRect(near.detail, ...near.detail.box); } /* (wholly in drawn layout chunks: not drawn) */
     this.highHide(camera);
