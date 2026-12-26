@@ -28,7 +28,7 @@ import { idBytes } from '../../src/gunzip.js';
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) { // (run as a script; all.mjs calls bakeSetbacks with the layout bake's World)
   globalThis.SKY_LAYOUT = true; globalThis.SKY_SETBACKS = false; globalThis.SKY_LAYOUT_LAZY = false; // (the World with its layout, its ground today's as before (node/world.mjs lazyLayout); no overlay read while baking one)
-  const id = process.argv[2] || 'nyc'; await bakeSetbacks(id, (await worldAt(id)).world);
+  const id = process.argv[2] || 'nyc'; await bakeSetbacks(id, (await worldAt(id)).world); (await import('./stamps.mjs')).keep();
   process.exit(0);
 }
 // A city's tall records (city.bin's order) and the points the stage asks the layout's height at: each footprint's

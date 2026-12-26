@@ -27,6 +27,7 @@ import { GeoStream } from '../../../src/geostream.js';
 import { WorldK, noWorld } from '../../../src/worldK.js';
 import { dropAll } from './geo.mjs';
 import { mulberry32 } from '../../../src/noise.js';
+import '../../bake/network.mjs'; // (how a World without the layout, or without its stored roads, has them worked out: src/netBake.js NET)
 // the land streamed in past the baked squares never comes: World.update asks for it each frame, and what the network answered, whenever it did, changed the ground
 // for whatever case came next in this worker (2026-12: the sea floor off Hawaii). A suite that wants some gives it, or has a stream of its own
 GeoStream.prototype.here = () => new Promise(() => {});
