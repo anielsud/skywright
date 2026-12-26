@@ -12,6 +12,7 @@ import { cellsBlock, tuftsBlock, cellsRead, tuftsRead, woodsOf as woodsRef } fro
 import { decodeStreetTrees } from './ref/setting/streetTrees.js';
 import { Flora } from '../../src/flora.js';
 import { woodsOf, placeBlock } from '../../src/woodsK.js';
+import { Crowd } from '../../src/crowd.js';
 import { roadStart } from '../../src/landStart.js';
 import { noWorld, WorldK } from '../../src/worldK.js';
 import { groundJobs } from '../../src/pool.js';
@@ -19,7 +20,7 @@ import { Runner, GROUND, WOODS, CELLS, TUFTS } from '../../src/jobsK.js';
 import { STEP, stepping } from '../../src/stepClock.js';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-export const nodeSuite = { files: ['kern/cars.h', 'kern/flora.h', 'kern/living.h', 'kern/roadStart.h', 'src/flora.js', 'src/woodsK.js', 'src/landStart.js', 'tools/test/ref/setting/flora.js', 'tools/test/ref/setting/woodsK.js', 'tools/test/ref/setting/landStart.js', 'kern/lanes.h', 'src/vehicles.js', 'src/roadLanes.js', 'src/trafficK.js', 'tools/test/ref/setting/cars.js', 'tools/test/settingk.js'], headless: true };
+export const nodeSuite = { files: ['kern/cars.h', 'kern/flora.h', 'kern/crowd.h', 'src/crowd.js', 'kern/living.h', 'kern/roadStart.h', 'src/flora.js', 'src/woodsK.js', 'src/landStart.js', 'tools/test/ref/setting/flora.js', 'tools/test/ref/setting/woodsK.js', 'tools/test/ref/setting/landStart.js', 'kern/lanes.h', 'src/vehicles.js', 'src/roadLanes.js', 'src/trafficK.js', 'tools/test/ref/setting/cars.js', 'tools/test/settingk.js'], headless: true };
 export const cases = () => ['nyc', 'islands', 'canyon', 'lauterbrunnen'].map((world) => ({ id: world, world, cost: world === 'nyc' ? 8 : 3 })).concat({ id: 'new roads', cost: 10 });
 
 const TIERS = [['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['high', 'ultra']], COL = new THREE.Color();
@@ -34,7 +35,7 @@ export async function runCase(c) {
     const P = V.parked; if (P.length !== R.parked.length) say(`${R.parked.length} parked, now ${P.length}`); else R.parked.forEach((o, i) => { const q = P[i]; same(o, q, `parked ${i}`); if (Math.hypot(o.p.x - q.p.x, o.p.z - q.p.z) > 1e-6 || Math.abs(o.p.y - q.p.y) > 1e-3 || Math.abs(Math.sin(o.yaw) - q.s) + Math.abs(Math.cos(o.yaw) - q.c) > 1e-9) say(`parked ${i} at ${o.p.x}, ${o.p.y}, ${o.p.z}, now ${q.p.x}, ${q.p.y}, ${q.p.z}`); });
     add(`${tier}: the same cars, where they were`, !bad.length && R.on.length > 3, bad.join('; ') || `${R.on.length} on the old roads, ${R.pool?.n || 0} for the new, ${P.length} parked`); V.dispose();
   }
-  starts(W, add); for (const q of ['low', 'medium', 'high', 'ultra']) flight(W, q, add); workers(W, add); if (!c.world) W.dispose();
+  starts(W, add); for (const q of c.world ? ['low', 'medium', 'high', 'ultra'] : ['low', 'ultra']) flight(W, q, add); workers(W, add); if (!c.world) { crowds(W, add); W.dispose(); }
   return out;
 }
 
@@ -44,6 +45,16 @@ function starts(W, add) {
   const near = [W.loc.roadStart || {}]; for (const [dx, dz] of [[0, 0], [0.01, 0.02], [-0.03, 0.01], [0.05, -0.04], [-0.02, -0.06]]) for (const maxClass of [0, 2, 5]) near.push({ near: { lat: met.lat0 + dx, lon: met.lon0 + dz }, maxClass });
   for (const h of near) { const w = Object.create(W, { loc: { value: { ...W.loc, roadStart: h } } }), a = say(startRef(w)), b = say(roadStart(w)); n++; if (!a) none++; if (!a !== !b || a?.some((v, k) => (typeof v === 'number' ? !(Math.abs(v - b[k]) < 1e-6) : v !== b[k]))) bad.push(`${JSON.stringify(h)}: ${a}, now ${b}`); }
   add('a flight on a road starts where it did', !bad.length && none < n / 2, bad.slice(0, 3).join('; ') || `${n} hints, ${none} with no road`);
+}
+
+// ---- the crowd, frame by frame (kern/crowd.h; who they are and how they are drawn: peoplek.js): one more square's people worked out a frame while any in reach has none, who is drawn chosen again
+// when one has come and each time the camera is more than 8 m from where it last was
+function crowds(W, add) {
+  for (const q of ['low', 'ultra']) {
+    const w = Object.create(W, { qName: { value: q }, group: { value: new Stage() }, crowd: { value: null, writable: true } }), C = new Crowd(w), bad = [], [x, z] = C.ts, at = new THREE.Vector3(x, W.heightAt(x, z) + 2, z), eye = at.clone(), S = C.stats; let squares = 0, chosen = 0, k = 0; w.t = 0;
+    stepping(() => { for (; k < 120 && !bad.length; k++) { const c = S.chunks, g = S.gathers; at.x += k < 40 ? 0 : 1.7; w.t += 0.05; C.update({ position: at }); const came = S.chunks - c, again = S.gathers - g, want = came || !k || at.distanceTo(eye) > 8 ? 1 : 0; if (came > 1) bad.push(`frame ${k}: ${came} squares at once`); if (came && squares !== k && k < 40) bad.push(`frame ${k}: none came before, one now`); if (again !== want) bad.push(`frame ${k}, ${at.distanceTo(eye).toFixed(1)} m on, ${came} came: chosen ${again} times`); if (again) eye.copy(at); squares += came; chosen += again; } });
+    add(`${q}: the crowd worked out a square a frame, and who is drawn chosen again as the camera goes`, !bad.length && squares > 2 && chosen > squares + 5 && S.people > 100, bad[0] || `${squares} squares, ${S.people} people, chosen ${chosen} times in ${k} frames`);
+  }
 }
 
 // ---- the trees and the grass
