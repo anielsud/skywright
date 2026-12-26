@@ -19,7 +19,10 @@
    float, mipmapped, one-shot vs every frame); asynchronous readback latency; globals and their per-frame cost with
    1,000 material instances; canvas resize. Every check reads pixels back and compares numbers. ?aa=0 creates the
    canvas without MSAA. window.__result holds the numbers; window.__teardown() destroys the core. */
-import { createGfx, SAMPLER, GLOBAL, OP } from '../../src/gfx/gfx.js';
+import { createGfx, SAMPLER, GLOBAL, OP, TEXFMT } from '../../src/gfx/gfx.js';
+import { made } from '../../src/photoWorker.js';
+import { joined } from '../../src/photos.js';
+import { storedTexture } from '../../src/gfx/stored.js';
 
 const Q = new URLSearchParams(location.search);
 const AA = Q.get('aa') !== '0', ITER = +Q.get('iter') || 60;
@@ -217,6 +220,24 @@ async function main() {
     const e0 = errs(); gfx.setTexture(miProbe, 'tex', tex, nearestS); gfx.flush();
     check('array texture on a 2D sampler is refused (VALUE)', errorsSince(e0).some((e) => e.code === 'VALUE'), errorsSince(e0)[0]?.message);
     gfx.destroyTexture(tex);
+  }
+
+  /* ---------- 1b. compressed: a stored photo in each format this device has, its 4x4 level against the JPEG made as small ---------- */
+  {
+    const dir = '../../assets/real/lauterbrunnen/', file = new Uint8Array(await (await fetch(dir + 'hi-2k.ktx2')).arrayBuffer()), none = () => 0;
+    const E = (await WebAssembly.instantiate(await (await fetch('../../vendor/gfx/photo.wasm')).arrayBuffer(), { env: { emscripten_notify_memory_growth: none }, wasi_snapshot_preview1: { fd_close: none, fd_write: none, fd_seek: none } })).instance.exports; E._initialize();
+    const jpg = await createImageBitmap(await (await fetch(dir + 'hi-2k.jpg')).blob()), cv = new OffscreenCanvas(2048, 2048), cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(jpg, 0, 0);
+    const px = cx.getImageData(0, 0, 2048, 2048).data, mean = new Float64Array(64); for (let y = 0; y < 2048; y++) for (let x = 0; x < 2048; x++) { const q = ((y >> 9) * 4 + (x >> 9)) * 4, p = (y * 2048 + x) * 4; for (let c = 0; c < 3; c++) mean[q + c] += srgbToLinear(px[p + c] / 255) / 262144; }
+    const have = { astc8: caps.flags & 16, bc7: caps.flags & 32, etc2: caps.flags & 64 }; R.compressed = {};
+    check('compressed: the core picks a format this device has, its own blocks first', gfx.pictureFormat(8, 8) === (have.astc8 ? 'astc8' : have.bc7 ? 'bc7' : have.etc2 ? 'etc2' : null), `${gfx.pictureFormat(8, 8)} of ${JSON.stringify(have)}`);
+    for (const f of Object.keys(have)) {
+      if (!have[f]) { const e0 = errs(), t = gfx.createTexture({ width: 8, height: 8, format: f }); gfx.flush(); check(`compressed ${f}: not on this device, refused (UNSUPPORTED)`, errorsSince(e0)[0]?.code === 'UNSUPPORTED', errorsSince(e0)[0]?.message); void t; continue; }
+      const e0 = errs(), t = storedTexture(gfx, joined([made(E, file, { 8: TEXFMT[f] })])), r = await probe(t, { sampler: SAMPLER.make({ min: 'nearestMipNearest', mag: 'nearest' }), lod: 9 }), c = cmp(r, (i) => [mean[i * 4], mean[i * 4 + 1], mean[i * 4 + 2], 1], 0.02);
+      R.compressed[f] = c.worst; check(`compressed ${f}: a stored photo's 12 levels, sampled the JPEG's colours the right way up`, c.ok && !errorsSince(e0).length, `max error ${c.worst} ${errorsSince(e0)[0]?.message || ''}`);
+      const e1 = errs(); gfx.textureData(t, new Uint8Array(16), { x: 2, width: 4, height: 4 }); gfx.flush(); check(`compressed ${f}: a region that isn't whole blocks refused (VALUE)`, errorsSince(e1)[0]?.code === 'VALUE', errorsSince(e1)[0]?.message);
+      const e2 = errs(); gfx.generateMipmaps(t); gfx.flush(); check(`compressed ${f}: no mipmaps made of it (UNSUPPORTED)`, errorsSince(e2)[0]?.code === 'UNSUPPORTED', errorsSince(e2)[0]?.message);
+      gfx.destroyTexture(t);
+    }
   }
 
   /* ---------- 2. samplers: linear vs nearest, float filtering, integer refusal, anisotropy cap ---------- */

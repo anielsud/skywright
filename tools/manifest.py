@@ -19,7 +19,7 @@ block the place's own coordinates start in, where the airfield is, comes with th
 
 Run by the deploy (.github/workflows/deploy.yml) after everything under assets/ is in place (assets/boot/ is made
 there), never committed. The other loose files are still served (the game's fetch for a file it lacks, a local server).
-Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network).
+Covers assets/ and tex/, but not the music (streamed with range requests, sw.js leaves it to the network) nor NOT_AHEAD.
 
 manifest.json: { v: 2, total (all files' bytes), files: [[path, size, hash, pack, offset], ...],
                  packs: [[path, size, hash, later (0, 1), x, z (the middle of a pack's block, m; 0, 0: none)], ...] }
@@ -34,6 +34,8 @@ SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')
 OUT = os.path.join(ROOT, 'assets', 'manifest.json')
 PACKS = os.path.join(ROOT, 'assets', 'packs')
 PACK_MB = 8
+# not downloaded ahead: what only a device whose graphics chip has no compressed format reads (src/photos.js), as it needs it; every other has these pictures in the .ktx2 files
+NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|groundmap\.png)$')
 ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
 LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
 
@@ -58,7 +60,7 @@ def main():
             for fn in sorted(fns):
                 p = os.path.join(dp, fn)
                 rel = os.path.relpath(p, ROOT).replace(os.sep, '/')
-                if rel.startswith(SKIP) or fn.startswith('.'):
+                if rel.startswith(SKIP) or NOT_AHEAD.match(rel) or fn.startswith('.'):
                     continue
                 with open(p, 'rb') as f:
                     b = f.read()

@@ -2699,3 +2699,13 @@ all 374.6 -> 321.5 (-14%); S120 towns 76.9 -> 54.2 (-30%), all 304.9 -> 291.8 (-
 (-17%), all 133.8 -> 129.0; S120 towns 28.4 -> 26.2, parked 84.4 -> 74.8, all 265.6 -> 252.5 (-5%). The 25% target
 on the whole frame is not reached: the towns are a third of Lauterbrunnen's vertex work and a tenth of the islands'.
 Not done: merged roofs, the bridges' cables, the rail beds.
+
+### The aerial photos stay compressed on the chip (2026-12-26)
+
+`satHi` and `satFar` were bitmaps sent as SRGB8_A8 with the chip's own mipmaps: 85 MB each at 4096, 341 MB for the Grand
+Canyon at High and Ultra. They are now stored as the chip holds them (`assets/real/<id>/*.ktx2`: ASTC blocks, 6x6 for New
+York, 8x8 for the others, packed by Basis Universal's XUASTC), and turned in a worker into what the device samples
+(`src/photos.js`, `photoWorker.js`, `gfx/photo/`). `groundKit.js` `tex()` takes such a picture (`image.stored`) in place of
+a bitmap. The detailed photo is the game's own painted one (ground map and infield in it), so a new ground map, infield or
+set of squares makes it stale: `tools/bake/photos.py`, checked by `tools/test/photos.js`. A device with no format gets the
+JPEGs, painted at load as before; a stored file that is missing or wrong is an error. Next: the walls' atlases.
