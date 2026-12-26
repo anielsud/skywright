@@ -18,9 +18,9 @@ const DT = 1 / 60;
 // with the ground under it where the lane is. { L, s0 } (the straight run from s0)
 function testLane(W, V, env, need) {
   const G = V.K, [x0, z0] = W.crowd.ts, out = [];
-  for (const L0 of G.lanes) {
-    const { rd, a, b } = L0.piece, p = rd.pts[L0.fwd ? a : b]; if (Math.hypot(p.x - x0, p.z - z0) > 500) continue;
-    const L = G.ensure(L0); if (L.loop || L.total < need + 10 || L.bridge?.some(Boolean)) continue;
+  const C = G.L.col; for (let i = 0; i < G.L.n; i++) {
+    const p = W.net.roads[C.road[i]].pts[C.fwd[i] ? C.a[i] : C.b[i]]; if (Math.hypot(p.x - x0, p.z - z0) > 500) continue;
+    const L = G.laneOf(i); if (L.loop || L.total < need + 10 || L.bridge?.some(Boolean)) continue;
     out.push(L);
   }
   const at = new THREE.Vector3(), d = new THREE.Vector3(), d0 = new THREE.Vector3();

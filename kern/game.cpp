@@ -78,6 +78,8 @@ namespace thinning {
 #include "picture.h"
 #include "hangar.h"
 #include "cars.h"
+#include "crowd.h"
+#include "roadStart.h"
 #include "yard.h"
 #include "thumb.h"
 #include "peers.h"
@@ -153,29 +155,10 @@ EX(trMeet) void trMeet(Street* S, double* d, const i32* n, double id, double* w)
 // birds within r of a point: struck (their places left in to)
 EX(trStrike) int trStrike(Street* S, double x, double y, double z, double r, double* to) { return S->strike({x, y, z}, r, to); }
 
-// ---- people (people.h). A crowd: L its looks (Looks), hot spots x, z, r, v each (n[0]) then the footways' (n[1]), clothes' colours (n[2..5]); n[6], n[7]: the
-// kinds of ground walked on, a pavement's and a footway's (bits)
-EX(crNew) Crowd* crNew(const double* L, const i32* n) {
-  Crowd* C = (Crowd*)halloc(sizeof(Crowd)); memset(C, 0, sizeof *C); memcpy(&C->L, L, sizeof(Looks)); L += sizeof(Looks) / 8; int m = (n[0] + n[1]) * 4; for (int k = 0; k < 4; k++) m += (C->nCloth[k] = n[2 + k]); double* q = (double*)halloc(m * 8); memcpy(q, L, m * 8);
-  C->hot = (Spot*)q; C->nHot = n[0]; C->ped = C->hot + n[0]; C->nPed = n[1]; q += (n[0] + n[1]) * 4; for (int k = 0; k < 4; k++) { C->cloth[k] = q; q += n[2 + k]; } C->walkable = n[6]; C->footway = n[7];
-  C->g.plot = -1; C->dirty = 1; return C;
-}
-EX(crAdd) int crAdd(Crowd* C, double x0, double z0, double size) { return C->add(x0, z0, size); }
-EX(crDrop) void crDrop(Crowd* C, int k) { C->drop(k); }
-// (-2: one of the new roads' squares, begun: its walks are in here; roads: which there are looked at again)
-EX(crWanted) int crWanted(Crowd* C, double x, double y, double z) { const int k = C->wanted({x, y, z}); if (k < 0 || !C->B[k].H) return k; C->beginOn(k); return -2; }
-EX(crRoads) void crRoads(Crowd* C, int all) { C->roads(all != 0); }
-// a chunk's streets to work its people out from: in d (its own block, freed when done), n[0] runs of 5 (half width, pavement, R_* bits, first point, points), n[1] points x, z, their heights,
-// n[2] junctions x, z, r, n[3] plazas' n[4] points x, z, and where each starts (n[3] + 1)
-EX(crFeed) void crFeed(Crowd* C, int plot, u32 seed, double* d, const i32* n) {
-  auto& g = C->g; g.mem = d; g.nRun = n[0]; g.nJ = n[2]; g.nA = n[3]; g.run = (Run*)d; for (int k = 0; k < n[0]; k++) { double v[5]; memcpy(v, d + k * 5, 40); g.run[k] = {v[0], v[1], (i32)v[2], (i32)v[3], (i32)v[4]}; } g.pt = d + n[0] * 5; g.h = g.pt + n[1] * 2; g.J = g.h + n[1]; g.ring = g.J + n[2] * 3;
-  double* at = g.ring + n[4] * 2; g.ringAt = (i32*)at; for (int k = 0; k <= n[3]; k++) { const i32 v = (i32)at[k]; g.ringAt[k] = v; } C->begin(plot, seed);
-}
-EX(crWork) int crWork(Crowd* C) { return C->g.plot < 0 || C->work(); } // (1: done)
-EX(crGather) void crGather(Crowd* C, double x, double y, double z) { C->gather({x, y, z}); }
+// ---- people (people.h; a crowd's making and its frame: crowd.h)
 EX(crTiles) Tile* crTiles(Crowd* C) { return C->T; } // (two a chunk, near and far, 9 numbers each: where, how many, which version, box)
 EX(crFurn) Tile* crFurn(Crowd* C) { return C->furn; }
-EX(crState) int crState(Crowd* C, int q) { switch (q) { case 0: return C->nB; case 1: return C->near; case 2: return C->far; case 3: return C->people; case 4: return C->things; case 5: return C->g.plot; } return C->dirty; }
+EX(crCount) int crCount(Crowd* C) { return C->nB; } // (chunks: crTiles' pairs)
 // the people near a point, or (crHits) those the vehicle touches, or someone running (body 0) into: Mets; O[0]: how many
 EX(crAround) Met* crAround(Crowd* C, double t, double x, double z, double r) { Vec<Met> V; C->each(t, x, z, r, [&](const Met& m, float*, Plot&) { V.push(m); }); FL.O[0] = V.n; return V.p; }
 EX(crHits) Met* crHits(Crowd* C, double t, const Body* B, double r, double x, double y, double z) {
@@ -444,5 +427,6 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 }
 #include "show.h"
 #include "squareStream.h"
+#include "flora.h"
 #include "setup.h"
 #include "here.h"

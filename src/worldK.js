@@ -52,8 +52,8 @@ export class WorldK extends GroundK {
 }
 // What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
-// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked)
-export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null }; const _p = new THREE.Vector3();
+// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked); living: the crowd or the trees whose frame it is (peopleK.js, flora.js: kern/living.h)
+export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null, living: null }; const _p = new THREE.Vector3();
 // The module is one, for as long as the page; what it keeps of a World (kern/here.h) is one of its places, with a heap of its own. K.E are the module's functions as that place's: each says which it is
 // for first, when the last call was for another. cur: the one the module is in; back there after whatever the page does while it is asked something.
 let raw = null, cur = 0; const AT = new Map(), BARE = { p: 0, k: null, w: null, here: null }, FREE = []; // (AT: a place -> what the page has of it, held by its functions; FREE: table places given back)
@@ -84,7 +84,7 @@ function start() {
       edge: back((at, x, z, reach) => { const L = at.w?.layout?.on ? at.w.layout.edgeAt(x, z, reach) : null; if (!L) return 0; const o = answer(at); o[0] = L.px; o[1] = L.pz; o[2] = L.nx; o[3] = L.nz; o[4] = L.d; o[5] = L.hw; return 1; }), /* (where a road's lamps stand: kern/roadTiles.h) */
       within: back((at, k, x, z) => (at.w?.towns?.city?.within(k, x, z) ? 1 : 0)),
       clock: () => performance.now(), /* (kern/tunnelRun.h) */
-      ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
+      ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), living: back((at, what, a, b, c, d) => ASK.living.asked(what, a, b, c, d) ?? 0), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0),
       hits: back((at, what, a, x, y, z, d) => at.k?.hits?.asked(what, a, x, y, z, d >>> 0) ?? 0) }); // (hits: what the page works out of what stands about: hitsK.js)
     if (!raw) throw new Error('no WebAssembly here'); return { E: share(raw, functions(BARE)) };
   } finally { KMOD.on = on; }

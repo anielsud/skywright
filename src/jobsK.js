@@ -9,7 +9,7 @@ import { always, putIn } from './kernMod.js';
 import { canShare } from './ground.js';
 import { roadArrays } from './groundK.js';
 import { cityBlock, buildBlock, farJob, reliefBlock, cityRead, cityReply, namesOf } from './cityKern.js';
-import { placeBlock, cellsBlock, tuftsBlock, cellsRead, tuftsRead } from './woodsK.js';
+import { placeBlock } from './woodsK.js';
 import { chunkJob, chunkRead } from './layout/layoutK.js';
 
 export const [GROUND, CHUNK, SQUARE, NET, TILE, RAIL, WOODS, CELLS, TUFTS, CITY, LOW, TALL, FAR, RELIEF] = Array.from({ length: 14 }, (_, k) => k);
@@ -88,9 +88,10 @@ class Road extends Asker {
     return { id, geos: ['ballast', 'coarse', 'steel'].map((key, q) => { const s = 8 + q * 8, P = at(Float32Array, s), n = P.length / 3; return n ? { key, attrs: [['position', P, 3], ['normal', at(Float32Array, s + 1), 3]], index: at(n > 65535 ? Uint32Array : Uint16Array, s + 5), box: at(Float64Array, s + 6) } : null; }).filter(Boolean) };
   }
 }
+// (its jobs' bytes are made, and their answers read, by what asks for them: kern/flora.h)
 class Flora {
-  out(m) { const o = { id: m.id, ext: [] }; if (m.type === 'init') { this.m = m.m; return { ...o, kind: WOODS, quiet: true, b: placeBlock(m.m) }; } const cells = m.type === 'cells'; return { ...o, cells: m.cells, kind: cells ? CELLS : TUFTS, b: (cells ? cellsBlock : tuftsBlock)(this.m, m.cells) }; }
-  in(o, r) { const { id, cells } = o; if (r.end !== DONE) return { id, err: r.why }; if (o.kind === WOODS) return null; return o.kind === CELLS ? { id, outs: cellsRead(cells, r.bufs) } : { id, tufts: true, outs: tuftsRead(cells, r.bufs) }; }
+  out(m) { return m.type === 'init' ? { ext: [], kind: WOODS, quiet: true, b: placeBlock(m.m) } : { ext: [], n: m.id, kind: m.kind, b: m.b }; }
+  in(o, r) { return o.kind === WOODS ? null : r.end === DONE ? { id: o.n, bufs: r.bufs } : { id: o.n, err: r.why }; }
 }
 class Square {
   out(m) { const { a, c, far } = m, z = m.z instanceof Uint8Array ? m.z : new Uint8Array(m.z); return { a, c, far, kind: SQUARE, b: block([i32(a, c, far, m.sea ? 1 : 0, m.names || 0)]), ext: [z] }; }

@@ -27,5 +27,7 @@ export function frameEnd(js) {
 }
 // a streamer's ms this frame (fixed: its old budget, under the test stepper and wherever no frame is measured)
 export function grant(tag, fixed) { return on() ? E.fbGrant(at, WHO.indexOf(tag), performance.now(), fixed, STEP.on ? 1 : 0) : fixed; }
+// where it is in the session's module, for what asks for its share there (kern/flora.h); 0: no frame is measured
+export const budgetAt = () => (on() ? at : 0);
 // a streamer done for this frame: the time it took counted
 export function spent(tag) { if (at) E.fbSpent(at, WHO.indexOf(tag), performance.now()); }

@@ -35,7 +35,7 @@ import { KEEP_PARTS } from '../../../../src/airportGround.js';
 import { Lanes } from '../../../../src/pool.js';
 import { isShared, shareable, canShare } from '../../../../src/ground.js';
 import { FarCanopy, loadCanopy } from '../../../../src/farCanopy.js';
-import { loadStreetTrees, cellTrees } from '../../../../src/streetTrees.js';
+import { loadStreetTrees, cellTrees } from './streetTrees.js';
 import { SIDE } from '../../../../src/squares.js';
 
 const V3 = THREE.Vector3;
