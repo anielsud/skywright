@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* The index of the new ground's squares (src/squares.js): which there are, near and far, and what bake they are.
      node tools/bake/squares_index.mjs assets/real/nyc/squares [--water] [--off name,name*]
-   (a folder with n/ and f/ in it, and t/: what drives and walks there, plan/bake_traffic.sh's files, named <a>_<c>.gz; and p/ with parts.gz, the placed parts and their library, tools/bake/parts.cpp's) writes the index beside it, squares.json (or --out <file>). With no squares there, an index of none: the place
+   (a folder with n/ and f/ in it, and t/: what drives and walks there, tools/bake/ways.cpp's files; and p/ with parts.gz, the placed parts and their library, tools/bake/parts.cpp's) writes the index beside it, squares.json (or --out <file>). With no squares there, an index of none: the place
    is then drawn as before. The game asks for the index of every place in src/squares.js PLACES:
      v      the format, which the game must know (src/squares.js FORMAT)
      id     this bake: a hash of every file's name and length and its own checksum; the game asks for files by it, so that none of an older bake is used
