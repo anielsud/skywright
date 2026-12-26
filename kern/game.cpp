@@ -468,4 +468,5 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 #include "show.h"
 #include "squareStream.h"
 #include "setup.h"
+#include "cityStream.h"
 #include "here.h"

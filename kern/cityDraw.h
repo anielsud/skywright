@@ -47,7 +47,7 @@ struct City : Walled {
   enum Stat { ST_MESHES, ST_DRAWS, ST_TWINS, ST_UPLOADS, ST_BYTES, ST_RUNS, ST_RUN_BYTES, STATS }; enum { FEW = 300, FEW_FAR = 1200, CELLS = 7, FAR_LATE = 7 }; // (FEW: parts this many triangles apart or less are joined in one draw; more on a far list, whose runs are shorter; CELLS: x 4 numbers a roof furniture record)
   static constexpr double BLOCK = 64;
   Town near; Horizon* far; Row<Mass> M; Row<Form> D; Row<Put> puts; Row<i32> up, made, redo, turned, farRow, hurt, live; Row<u32> bin[KINDS]; Nums nums;
-  double grid[3], sink, split, occ[5], stat[STATS], mem[LAYS][5]; u32 waiting, farMi; i32 mask, relief, ranked, blocks, caster, told_, healed; // (grid: the city's tiles, for what hides; waiting: bytes handed over and not sent; caster: its walls cast shadows on this tier; told_: how many of the hurt the renderer knows)
+  double grid[3], sink, split, occ[5], stat[STATS], mem[LAYS][5]; u32 waiting, farMi; i32 mask, relief, ranked, blocks, caster, told_, healed; void (*feeder)(void*); void* feeds; // (feeder: what hands over the built meshes' data, a frame's worth: kern/cityStream.h; grid: the city's tiles, for what hides; waiting: bytes handed over and not sent; caster: its walls cast shadows on this tier; told_: how many of the hurt the renderer knows)
 
   // ---- meshes: made with no data yet; room: where the page puts it, buffer after buffer as LAY has them, the indices last
   int mass(int lay, int n, int ni, bool wide, bool cut, const float* b, double s, double x, double z) {
@@ -161,7 +161,7 @@ struct City : Walled {
   // frame is drawn (else only what streams)
   enum { A_CAM, A_GROUND = 3, A_SHOWN, A_HOW, A_SPLIT, A_SINK, A_BUDGET, A_OCC, A_HOUR = 14, A_N = 25 };
   void frame(const double* a_, int drawn) {
-    double a[A_N]; memcpy(a, a_, sizeof a); begin(); for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); spent.n = 0;
+    double a[A_N]; memcpy(a, a_, sizeof a); if (feeder) feeder(feeds); begin(); for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); spent.n = 0;
     static const int USERS[3] = {SET, DRAW, MI}; for (const int k : USERS) { for (int q = 0; q < bin[k].n; q++) drop(k, bin[k].p[q]); bin[k].n = 0; } for (int q = 0; q < bin[MESH].n; q++) scrap(bin[MESH].p[q]); bin[MESH].n = 0;
     if (!farMi) { blanks(); for (int w = 0; w < WALLS; w++) dressWall(w); farMi = mi(tier ? mat::far_city_low_r : mat::far_city_low); put3(farMi, par::far_city_low::diffuse, 1, 1, 1); }
     upload(a[A_BUDGET]); int k = 0; for (int q = 0; q < made.n; q++) { const int i = made.p[q]; if (M.p[D.p[i].mass].in && D.p[i].given) make(i); else made.p[k++] = i; } made.n = k;
