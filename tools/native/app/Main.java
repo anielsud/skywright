@@ -69,7 +69,8 @@ public class Main extends Activity {
     }
     // the site's own address, answered from the store. null: the network's (a file the set doesn't name: the music, say)
     static WebResourceResponse served(WebResourceRequest r) {
-        Uri u = r.getUrl(); if (!u.toString().startsWith(ROOT)) return null; String p = u.getPath().substring(PATH.length()); if (p.isEmpty() || p.endsWith("/")) p += "index.html";
+        Uri u = r.getUrl(); if (u.toString().equals(ORIGIN + "/favicon.ico") && !ROOT.equals(ORIGIN + "/")) return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Map.of(), new ByteArrayInputStream(new byte[0])); // (the web view asks for this of its own accord, outside the site's folder)
+        if (!u.toString().startsWith(ROOT)) return null; String p = u.getPath().substring(PATH.length()); if (p.isEmpty() || p.endsWith("/")) p += "index.html";
         final String path = p; String type = type(path); Map<String, String> h = Map.of("Document-Isolation-Policy", "isolate-and-require-corp", "Cache-Control", "no-store");
         // (no service worker here: it would be a second cache that disagrees. No manifest for the page: it would download what the app keeps a second time, src/predownload.js)
         boolean no = path.equals("sw.js") || path.equals("assets/manifest.json"), has = !no && storeHas(path);

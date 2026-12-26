@@ -121,7 +121,7 @@ void Store::newSet(Bytes&& t) {
     SetP s = parse(t.data(), t.size()); if (!s) return; std::string why;
     if (set && s->version == set->version) { unlink((cfg.dir + "/next.json").c_str()); next = nullptr; return; }
     if (next && s->version == next->version) { wantPage(*next); return; }
-    if (!write(cfg.dir + (set ? "/next.json" : "/set.json"), t.data(), t.size(), MANIFEST, why)) return;
+    if (!write(cfg.dir + (set ? "/next.json" : "/set.json"), t.data(), t.size(), MANIFEST, why)) { std::vector<Wait> w; w.swap(noSet); for (auto& q : w) q.done(FILE_FAILED, Bytes(why.begin(), why.end())); return; } // (no room for it: those who waited for a first set are told)
     if (set) { next = std::move(s); wantPage(*next); return; }
     use(std::move(s)); std::vector<Wait> w; w.swap(noSet); for (auto& q : w) want(std::move(q)); // (the first set there is)
 }

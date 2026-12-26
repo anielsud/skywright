@@ -112,6 +112,9 @@ int main() {
     { const std::string k = dir(); const pid_t pid = fork();
       if (!pid) { signal(SIGXFSZ, SIG_IGN); Store s; s.open(setup(k)); Got i; ask(s, "index.html", i); run(s, net); rlimit r{ 1000, 1000 }; setrlimit(RLIMIT_FSIZE, &r); Got a; ask(s, "assets/real/a", a); run(s, net); const std::string q = report(s, net); _exit(i.state == FILE_CAME && a.state == FILE_FAILED && in(a.text, "not written") && in(q, "\"temps\":0") && in(q, "\"bad\":0") ? 0 : 1); }
       int st = 0; waitpid(pid, &st, 0); ok(WIFEXITED(st) && !WEXITSTATUS(st), "a write that fails: failed, with why, nothing half left"); }
+    { const pid_t pid = fork();
+      if (!pid) { signal(SIGXFSZ, SIG_IGN); Store s; s.open(setup(dir())); rlimit r{ 100, 100 }; setrlimit(RLIMIT_FSIZE, &r); Got a; ask(s, "assets/real/a", a); run(s, net); _exit(a.state == FILE_FAILED && in(a.text, "not written") ? 0 : 1); }
+      int st = 0; waitpid(pid, &st, 0); ok(WIFEXITED(st) && !WEXITSTATUS(st), "no room for the first set itself: those waiting are told"); }
     for (auto& x : dirs) if (system(("rm -rf '" + x + "'").c_str())) printf("left: %s\n", x.c_str());
     printf("store on the Mac: %d checks, %d failed\n", checks, bad); return bad != 0;
 }
