@@ -4,7 +4,7 @@ The aim: C++ runs the loop, the world, loading, physics and drawing. A see-throu
 
 ## What there is
 
-A test app, `tools/native/app` (its own ID, `com.skywright.frame`; it can sit beside the real one and never touches its saves).
+A test app, `tools/native/app` (the real app is built from the same sources: "The real app"; the test one has its own ID, `com.skywright.frame`; it can sit beside the real one and never touches its saves).
 
     bash gfx/build/04_android.sh                                          # once: Filament for Android
     tools/native/app/build.sh app.apk                                     # half a minute
@@ -32,7 +32,7 @@ A test app, `tools/native/app` (its own ID, `com.skywright.frame`; it can sit be
 - **Room**: at most 1.5 GB (`StoreSetup::limit`); over it, or with the disk full, the answer is failed. Nothing is evicted to make room, and a newer set's files take room beside the old until it is taken up.
 - **The page** is shown at the site's own address and answered from the store (`shouldInterceptRequest`); a file the set doesn't name goes to the network (music). `sw.js` and `assets/manifest.json` are answered "not found": no service worker, and `src/predownload.js` downloads nothing a second time. Any other address opens in the browser.
 - **In the APK**, `assets/seed/`: a copy of the site's files with its own `assets/manifest.json`, for a first start with no network. What it has is not fetched.
-- **The test app only**: `assets/site.txt` or `--es site URL` says where the site is (none: nothing is fetched); `--el limit`, `--es hold PATH` (stops in the middle of writing it). The real app has the site's address built in and none of these.
+- **The test app only**: `assets/site.txt` or `--es site URL` says where the site is (none: nothing is fetched); `--es updates URL` where the releases are (none: no updates); `--el limit`, `--es hold PATH` (stops in the middle of writing it).
 
 ### The border between the page and the game
 
@@ -49,32 +49,42 @@ copies, under a short lock: neither side waits for the other's work. The test pl
   the test measures it there too (`--es do cost`).
 - Rule either way: the C++ never waits for the page. It takes what the page last left.
 
+## The real app
+
+The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's and the release's addresses built in, none of the test's switches (`app/real/Cfg.java` against `app/test/Cfg.java`, which also holds the test's messages).
+
+    VERSION_CODE=N tools/native/app/build.sh --real Skywright.apk        # NATIVE_GAME=1: the C++ runs the game; else the page does, as in the browser
+    tools/native/emulator.sh python3 tools/native/app/test_real.py       # over a stand-in for the web shell, and the update flow. Emulator only
+
+- **In the APK**, `assets/seed/`: the page's own files (about 700, 21 MB) and the whole manifest, `tools/manifest.py --seed`, stamped as a deploy is. **With no network at the very first start there is the page and no other file** (no models, textures or places): they are fetched on first use.
+- **The old web shell** (`native/`): at the first start the store can serve, its service worker is unregistered and its caches deleted, `localStorage` kept (`app/boot.html`, `Saves.java`). Its activity's name is kept, so a home screen icon still works.
+- **Saved vehicles.** They are in the web view's `localStorage` for `https://anielsud.github.io`. An update keeps them by itself if **all** of these stay the same: the app ID, the release signing key (and a higher version code; uninstalling wipes them),
+  and the page's address, `https://anielsud.github.io/skywright/`, in the web view's default profile. Besides that, `skywright.*` entries are copied to `files/saves/` at every start and when the app goes to the back (written whole or not at all, the last 5, and always
+  the newest that has vehicles; `thumbs`, `analyticsQueue` and `downloaded` are left out, the game makes them again). If the web view has none, the copy is put back before the game starts. Uninstalling or "clear data" removes both.
+- **Self-update** (`Update.java`). Page, places and materials come as one set that says which C++ it needs (`core` in the manifest, from `app/core.txt`). The app uses only a set for its own; one that needs a newer is kept back, and one stored from before an
+  app update is dropped for the APK's own. A newer APK: `update.json` beside `Skywright.apk` on the GitHub release says its version code, size and SHA-256; it is fetched, checked (this app, newer, signed with the same key) and handed to `PackageInstaller` at the next start:
+  "Update?", one tap (the first time Android also asks to allow Skywright to install apps). While a set is held back, a place not yet fetched can fail to load, if the site's newer files have replaced the old.
+
 ## What is left, in the order I'd do it
 
 1. **The game's own loop in place of `sky.cpp`.** Needs the remaining page-side code in C++ (loading, the world's making, what the modules still ask the page: `p_*`, `m_edge`, `m_near`), and the
    layers' JavaScript (materials, textures) as `sky.cpp` has it for five materials. Pictures the page decodes (PNG, JPEG, WebP) need a decoder: Android's own `AImageDecoder`.
-2. **Before the store can serve the real site** (its parts are built: "The store"):
-   - done: `tools/manifest.py` lists the page's files too (`page`: `index.html`, `src/`, `vendor/`, `assets/gfx/`...), each by itself;
-   - the real app builds in the site's address, and packs as `assets/seed/` the page's files and the build's manifest;
+2. **What the real build still needs:**
    - `kern/place.h` takes over `placeFile`;
-   - not tried: the real site's manifest and packs (only this test's small ones, made by `manifest.py`), how long putting away New York's thousands of files takes on the tablet (a flush each).
-3. **Saves from the web view's service worker.** The installed app has one, and its caches: unregister it and delete them once the store serves the page, keeping `localStorage`.
-4. **Self-update.** Today a release reaches the app by itself because it is a web page. C++ can't be fetched like that safely, so there are two kinds of update:
-   - page, places and materials: fetched as now, as one set with a version the C++ checks (the records and materials must match the core);
-   - the C++: a new APK. The app can fetch it from the GitHub release and hand it to Android's `PackageInstaller`. Expect one "Update?" tap; Android may allow later ones without, which has to be tried on the tablet.
-   A page newer than the app must not run with it: keep the last set that matches until the APK is in.
-5. **Saved vehicles.** They are in the web view's `localStorage` (`skywright.designs`, `skywright.current`, `skywright.settings` and others) for `https://anielsud.github.io`. An update keeps them by itself if **all three** stay the same:
-   - the app ID, `com.anielsud.skywright`;
-   - the release signing key (and a higher version code), or Android refuses the update, and uninstalling wipes the saves;
-   - the page's address, `https://anielsud.github.io/skywright/`, in the web view's default profile. Another address sees an empty store.
-
-   Before the first real build is installed: copy those entries to a file in the app's folder at every start, so there is a second copy. Try the update on the emulator first: today's APK, a saved vehicle, the new APK over it,
-   vehicle still there. That needs a build signed with the release key (or both signed with one test key), which is the owner's to do.
-6. **The bridge, closed to others.** Done for the page's address (above). Still to do: online play talks to other players from inside the page, so what the page passes on is checked in C++ like any input.
+   - the page says which parts of the screen are its own (`copied.mine`, as `app/page/app.js`): the game's page doesn't yet. Till the C++ runs the game (`NATIVE_GAME=1`) every touch is the page's;
+   - a first start with no network has the page and nothing else of `assets/`: see "The real app";
+   - not tried: the real site's manifest and packs (only small ones made by `manifest.py`), how long putting away New York's thousands of files takes on the tablet (a flush each).
+3. **The release** (the owner's: not changed here). `.github/workflows/android.yml` still builds the web shell. For the C++ app it has to: build Filament for Android (`gfx/build/04_android.sh`, long: cache it) with the NDK; run
+   `tools/native/app/build.sh --real Skywright.apk` with `SKYWRIGHT_KEYSTORE`, `SKYWRIGHT_KEYSTORE_PASSWORD`, `SKYWRIGHT_KEY_ALIAS` as now, `VERSION_CODE=${{ github.run_number }}` (**the same workflow**, so the number keeps rising: a new workflow
+   file starts again at 1 and nothing would install) and `NATIVE_GAME=1` when the loop is in; upload beside the APK an `update.json`:
+   `python3 -c 'import hashlib,json,sys; b=open("Skywright.apk","rb").read(); json.dump({"code":int(sys.argv[1]),"size":len(b),"sha256":hashlib.sha256(b).hexdigest()},open("update.json","w"))' "$GITHUB_RUN_NUMBER"`.
+   The weekly rebuild would then offer a new app every week: build on changes to `kern/`, `gfx/`, `tools/native/` and `core.txt` instead. `apk.sh` and `emulator.sh` look for this Mac's SDK places by default.
+4. **When the C++'s interface changes** (records, materials, the border, the files' formats): add one to `app/core.txt`. Nothing checks that this was done.
 
 ## Worth knowing
 
 - Google's developer verification for apps installed outside the Play Store is due to go worldwide in 2027. The app will then need a registered developer, or an extra step on the tablet.
 - Changes in `tools/native/` on `main` make GitHub rebuild and publish the installed app's APK (`.github/workflows/android.yml`). Nothing here is in that APK.
+- The real app needs Android 13 (the web shell: 7). A tablet on an older one keeps the web shell.
 - If the graphics context itself is lost (rare on Android), the core has to be made again and everything sent again. Not handled yet.
 - Not measured: anything about speed on the tablet.

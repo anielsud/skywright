@@ -94,7 +94,7 @@ public class Main extends Activity {
 
     // ---- the page
     void openPage() {
-        WebView w = page = new WebView(this); w.setBackgroundColor(Color.TRANSPARENT); WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setSupportZoom(false); s.setUserAgentString(s.getUserAgentString() + " SkywrightApp/android"); if (!Cfg.GAME) w.setBackgroundColor(0xff14181d); w.setOverScrollMode(View.OVER_SCROLL_NEVER); w.setVerticalScrollBarEnabled(false); w.setHorizontalScrollBarEnabled(false);
+        WebView w = page = new WebView(this); w.setBackgroundColor(Color.TRANSPARENT); WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setSupportZoom(false); s.setUserAgentString(s.getUserAgentString() + " SkywrightApp/android"); WebView.setWebContentsDebuggingEnabled(true); /* (chrome://inspect over USB, as the web shell) */ if (!Cfg.GAME) w.setBackgroundColor(0xff14181d); w.setOverScrollMode(View.OVER_SCROLL_NEVER); w.setVerticalScrollBarEnabled(false); w.setHorizontalScrollBarEnabled(false);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST) && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.getProfile(w).setCrossOriginIsolatedAllowlist(Set.of(ORIGIN)); // (only an isolated page may have shared memory)
         w.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return served(r); }
