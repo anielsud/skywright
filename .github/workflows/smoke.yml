@@ -34,9 +34,10 @@ jobs:
     name: node tier (part ${{ matrix.shard }}/5)
     steps:
       - uses: actions/checkout@v4
+      # (26, as on the Mac: in 24 a module's memory growing by a page costs a whole garbage collection, and the tests that shake it never ended)
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
       - name: Node suites
         run: node tools/test/node/run.mjs --jobs 2 --shard ${{ matrix.shard }}/5 # (split by place and case times: tools/test/node/times.json)
       - name: Case times (this runner's, for tools/test/node/times.json)
@@ -56,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
       - name: Today's road internals, the layout off (roadcheck's cases marked today; removed with today's road code, #294)
         run: SKY_LAYOUT=0 node tools/test/node/run.mjs roadcheck --jobs 4 --only '"today":true'
 
@@ -68,7 +69,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
       - name: Every module in one program; the workers' jobs byte for byte as in the browser, two threads at once
         run: bash kern/native/check.sh
 

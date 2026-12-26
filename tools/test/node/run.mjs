@@ -30,6 +30,7 @@ export const SUITES = ['autoquality', 'kern', 'bench', 'squares', 'packs', 'fits
 // what building a place's World costs (ms: node/world.mjs worldAt on a quiet Mac, 2026-11; New York's also ~1.2 GB): pick
 const BUILD_MS = { nyc: 13000, lauterbrunnen: 4000, islands: 2500, canyon: 2000 }; for (const k of Object.keys(BUILD_MS)) BUILD_MS[k + ' composed'] = BUILD_MS[k], BUILD_MS[k + ' sites'] = 1; // (world.mjs worldAt: composed; sitesk.js: each its own)
 // how many workers may hold a World of New York at once: 5 to 6.5 GB each (its roads, squares and layout, the kernel's memory; 2026-12), and the others up to 3 GB: one on CI's 16 GB. More, and the machine died.
+const STUCK = (+process.env.TEST_STUCK_S || 300) * 1000; // (how long a case may take: the longest is under a minute here)
 const HOLD_NYC = Math.max(1, Math.floor((+process.env.TEST_MEM_GB || totalmem() / 2 ** 30) / 11)), ofNYC = (a) => /^nyc/.test(a), holds = (world) => (ofNYC(world) ? HOLD_NYC : Infinity), some = (mine) => [...mine].some(ofNYC);
 const modUrl = (name) => pathToFileURL(`${REPO}tools/test/${name}.js`).href;
 
@@ -106,16 +107,18 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   const t0 = performance.now(), results = [], n = Math.min(jobs, queue.length);
   console.log(`${queue.length} cases${shardN > 1 ? ` (part ${shardK}/${shardN} of ${work.length})` : ''} from ${suites.join(', ')} on ${n} workers`);
   await Promise.all(Array.from({ length: n }, () => new Promise((resolve) => {
-    let w, mine, first = null, place = null;
+    let w, mine, first = null, place = null, late = 0;
     // (done with a place: a new worker for the rest. The World and all that was read for it stayed to the end else, 3 GB a worker and more, through cases that need none)
-    const next = () => { const job = first || pick(queue, mine, started, est, n, hold.size); if (job && !first && place != null && job.c.world !== place) { first = job; const was = w; was.removeAllListeners(); was.terminate().then(() => { hold.delete(resolve); start(); }); return; } first = null; if (job) { place = job.c.world ?? null; if (ofNYC(aff(job))) hold.add(resolve); const a = aff(job); if (a != null && !mine.has(a)) { mine.add(a); started.set(a, (started.get(a) || 0) + 1); } w.postMessage(job); } else { w.terminate(); hold.delete(resolve); resolve(); } };
+    const next = () => { const job = first || pick(queue, mine, started, est, n, hold.size); if (job && !first && place != null && job.c.world !== place) { first = job; const was = w; was.removeAllListeners(); ended(was).then(() => { hold.delete(resolve); start(); }); return; } first = null; if (job) { place = job.c.world ?? null; if (ofNYC(aff(job))) hold.add(resolve); const a = aff(job); if (a != null && !mine.has(a)) { mine.add(a); started.set(a, (started.get(a) || 0) + 1); } w.postMessage(job); clearTimeout(late); late = setTimeout(stuck, STUCK, job, w.performance.eventLoopUtilization()); } else { w.terminate(); hold.delete(resolve); resolve(); } };
+    // (one that never ends: named, failed, and the rest goes to a new worker. Without this a run ends at its time limit with nothing said)
+    const stuck = (job, from) => { const u = w.performance.eventLoopUtilization(from).utilization, was = w; results.push({ suite: job.suite, i: job.i, ms: STUCK, checks: [{ name: `${job.c.id ?? job.i}: never ended`, ok: false, why: `${STUCK / 60000} minutes, ${u > 0.5 ? 'at work all the while' : 'waiting for something'}` }] }); console.log(`FAIL  ${job.suite}: ${job.c.id ?? job.i}: never ended, ${u > 0.5 ? 'at work' : 'waiting'} (${u.toFixed(2)})`); was.removeAllListeners(); ended(was).then(() => { hold.delete(resolve); place = null; start(); }); };
     const start = () => { w = new Worker(fileURLToPath(import.meta.url)); mine = new Set(); w.on('message', (m) => {
       if (m.ready) return next();
-      results.push(m);
+      clearTimeout(late); results.push(m);
       for (const c of m.checks) if (!c.ok || c.skip) console.log(`${c.ok ? 'skip' : knownFails[m.suite]?.[c.name] ? 'known' : 'FAIL'}  ${m.suite}: ${c.name}${c.why ? '  ' + c.why : ''}`);
       next();
     });
-    w.on('error', (e) => { results.push({ suite: '?', i: -1, ms: 0, checks: [{ name: 'worker crashed', ok: false, why: String(e) }] }); hold.delete(resolve); resolve(); }); };
+    w.on('error', (e) => { clearTimeout(late); results.push({ suite: '?', i: -1, ms: 0, checks: [{ name: 'worker crashed', ok: false, why: String(e) }] }); hold.delete(resolve); resolve(); }); };
     start();
   })));
   // Retry net: a case with a failed check (not a known failure) runs once more, alone, in a fresh worker. Passing on
@@ -159,11 +162,14 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
 // one case run alone in a new worker (the retry net): resolves with its result message
 function runFresh(job) {
   return new Promise((resolve) => {
-    const w = new Worker(fileURLToPath(import.meta.url)), done = (m) => { w.terminate(); resolve(m); };
+    const w = new Worker(fileURLToPath(import.meta.url)), done = (m) => { clearTimeout(late); w.terminate(); resolve(m); };
     w.on('message', (m) => { if (m.ready) w.postMessage(job); else done(m); });
     w.on('error', (e) => done({ suite: job.suite, i: job.i, ms: 0, checks: [{ name: 'worker crashed', ok: false, why: String(e) }] }));
+    const late = setTimeout(() => done({ suite: job.suite, i: job.i, ms: STUCK, checks: [{ name: `${job.c.id ?? job.i}: never ended`, ok: false, why: `${STUCK / 60000} minutes` }] }), STUCK);
   });
 }
+// a worker told to end; one that doesn't in 20 s is said, and left behind (the process ends with exit())
+function ended(w) { return Promise.race([w.terminate(), new Promise((r) => { setTimeout(r, 20000, 'late').unref(); })]).then((r) => { if (r === 'late') console.log('a worker told to end has not, after 20 s: left behind'); }); }
 // what a case shares with others (World first: node/world.mjs caches one per worker)
 function aff(j) { return j.c.world ?? j.c.key; }
 // the case a worker takes next: one for something it already has, else for something no worker has started, else one
