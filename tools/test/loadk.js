@@ -14,11 +14,13 @@ import { picturesReady } from '../../src/pictures.js';
 import { Stage } from '../../src/place.js';
 import { TUBES } from '../../src/shaders.js';
 import { noWorld } from '../../src/worldK.js';
+import { loadSquares } from '../../src/squares.js';
+import { withFits } from '../../src/cityFits.js';
 import { mulberry32 } from '../../src/noise.js';
 import { differ } from './netkern.js';
 export const nodeSuite = { files: ['kern/place.h', 'kern/here.h', 'kern/net*.h', 'kern/net.cpp', 'kern/field.cpp', 'kern/placeData.h', 'kern/placeFiles.h', 'kern/placeOpen.h', 'kern/placeNet.h', 'kern/placeCity.h', 'kern/placeSites.h', 'kern/placeSteps.h', 'kern/looks.h', 'src/storedK.js', 'vendor/kern/game.js', 'src/buildingK.js', 'src/lies.js', 'src/world.js', 'src/worldK.js', 'src/groundK.js', 'src/netK.js', 'src/netCols.js', 'src/roads.js', 'src/fieldK.js', 'src/realworld.js', 'tools/test/ref/place/*', 'tools/test/loadk.js'] };
 const PLACES = ['islands', 'canyon', 'lauterbrunnen', 'nyc'], TIERS = ['low', 'medium', 'high', 'ultra'];
-export const cases = () => [...PLACES.flatMap((id) => TIERS.map((q) => ({ id: `${id} ${q}`, place: id, q, cost: id === 'nyc' ? 25 : 5 }))), { id: 'files in any order', order: 'islands', cost: 5 }, { id: 'a file after those that need it', late: 'nyc', cost: 5 }, { id: 'files missing or wrong', wrong: 'canyon', cost: 5 }];
+export const cases = () => [...PLACES.flatMap((id) => TIERS.map((q) => ({ id: `${id} ${q}`, place: id, q, cost: id === 'nyc' ? 25 : 5 }))), { id: 'nyc low on its new squares', place: 'nyc', q: 'low', squares: true, cost: 25 }, { id: 'files in any order', order: 'islands', cost: 5 }, { id: 'a file after those that need it', late: 'nyc', cost: 5 }, { id: 'files missing or wrong', wrong: 'canyon', cost: 5 }];
 
 const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () => ({})) }), real = globalThis.fetch, OFF = /^https?:|geo\.bin$/;
 // the network: nothing past the repo's own files; first: what a test does with one
@@ -50,7 +52,7 @@ const checker = () => { const out = []; return { out, ok: (name, bad, why = '') 
 export async function runCase(c) {
   await placesReady(); await picturesReady(); if (c.order) return anyOrder(c.order); if (c.late) return late(c.late); if (c.wrong) return wrong(c.wrong);
   Date.now = () => 1.8e12; { const D = Date; globalThis.Date = class extends D { constructor(...a) { super(...(a.length ? a : [1.8e12])); } }; } /* (the moon's age: the same for all of them) */
-  const K = checker(), { place: id, q } = c, count = () => noWorld().E.worldCount(); await withFiles(null, () => loadReal(LOCATIONS[id], q));
+  const K = checker(), { place: id, q } = c, count = () => noWorld().E.worldCount(); await withFiles(null, () => loadReal(LOCATIONS[id], q)); if (c.squares) realData(LOCATIONS[id]).squares = await withFits(await loadSquares(LOCATIONS[id]));
   return withFiles(null, async () => {
     noWorld(); realData(LOCATIONS[id]).F; const none = count() - (realData(LOCATIONS[id]).net.first ? 1 : 0) /* (the roads opened as the place was loaded: the first World's, which goes with it) */, A = make(World, id, q), B = make(Was, id, q), a = made(A), sa = stands(A), core = stands(A, true); K.each(`${c.id} built`, a, made(B)); K.each(`${c.id} stands`, sa, stands(B)); const n = A.building.is.drawn; K.same(`${c.id}: the random numbers that come next`, next(A), next(B), `${n} drawn while it was built`); K.ok(`${c.id}: and none more drawn`, n === 1 ? '' : `${n}, not 1`);
     K.same(`${c.id}: frame by frame, what is waited for and the tunnels near`, flown(A), flown(B), A.tubes ? `${A.tubes.n} walls` : 'no tunnel'); const B2 = B; B2.dispose();
