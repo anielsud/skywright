@@ -835,6 +835,7 @@ export class World {
   }
   dispose() {
     this.disposed = true; /* (New mode's layers free what they kept for a next flight on this World: src/gfx/layers/buildings.js, towns.js) */
+    this.real?.detach();
     /* (the place's data is cached for the session (realworld.js loadReal) and must not hold this World through what
        it hooked on it, the infield painter and the geodata's radius: in the hangar they kept the whole World alive) */
     if (this.real) { this.real.paintHi = null; this.real.stream.radius = () => 130000; }
