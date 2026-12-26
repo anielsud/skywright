@@ -8,6 +8,8 @@
 //              beside no square         the old terrain's heights as they are here now (they are not the same at each quality)
 //   make     the border's points joined (Delaunay), then the grid's point farthest off the triangle it is over put in, till none is over FAR_CM off, nor any edge where it crosses a line of the grid: the far make; and on, to NEAR_CM: the
 //            near one. So the far make's points are the near one's too, and a near square's worker finds the very far make that is in, without being sent it
+//   creases  a cell of the grid is two triangles, split along one diagonal or the other, which on a cliff are metres apart. The place's baked ground had each split some way, no rule to it: where it matters
+//            the index says which (squares_index.mjs x), and the middle of such a cell, on that diagonal, is a point the triangles must be as near to as to the grid's own
 //   heights  whole cm; along borders even ones, so that a square whose heights are told in steps of 2 cm (Head::up: over 655 m from its lowest point to its highest) fits one that isn't
 //   normals  of the heights round a point, not of the triangles: the same on both sides of a border, and near and far
 #pragma once
@@ -16,9 +18,10 @@ namespace bare {
 using namespace squares;
 static const u32 MARK_R = 0x45524142; static const double NEAR_CM = 5, FAR_CM = 40; static const int TOLD = 101, CLOSE = 60; // (TOLD: heights along a side beside no square, 4 m apart; CLOSE: a grid point this near a border, or a crossing this near a corner, is left out, cm)
 enum { OPEN = 1, TIP = 16, FULL = 256 }; // (a side: << x low, x high, z low, z high; a corner: << low low, high low, low high, high high. OPEN: no square beside it; TIP: one of the four round it is none; FULL: a stored one is beside it, or it is one)
-struct Recipe { u32 mark, bytes; i32 a, c, what, i0, j0, ni, nj, pad; double x0, z0, sp, spare[2]; float tip[4]; float side[4][TOLD]; float h[1]; }; // (x0, z0, sp: the whole grid's first point and step, m; i0, j0, ni, nj: this piece of it; h: rows of z)
+struct Crease { u16 i, j; float y; }; // (a cell of this piece of the grid, by its first point; the height of its middle, m)
+struct Recipe { u32 mark, bytes; i32 a, c, what, i0, j0, ni, nj, nx; double x0, z0, sp, spare[2]; float tip[4]; float side[4][TOLD]; float h[1]; const Crease* creases() const { return (const Crease*)(h + ni * nj); } }; // (x0, z0, sp: the whole grid's first point and step, m; i0, j0, ni, nj: this piece of it; h: rows of z; then the creases, nx of them)
 static const u32 HEAD_R = __builtin_offsetof(Recipe, h);
-static bool whole(const Recipe& R, u32 n) { return n >= HEAD_R && R.mark == MARK_R && R.ni > 4 && R.nj > 4 && R.ni < 2048 && R.nj < 2048 && R.bytes == HEAD_R + (u32)R.ni * R.nj * 4 && R.bytes <= n && R.sp > 0; }
+static bool whole(const Recipe& R, u32 n) { return n >= HEAD_R && R.mark == MARK_R && R.ni > 4 && R.nj > 4 && R.ni < 2048 && R.nj < 2048 && R.nx >= 0 && R.nx < 1 << 20 && R.bytes == HEAD_R + (u32)R.ni * R.nj * 4 + (u32)R.nx * 8 && R.bytes <= n && R.sp > 0; }
 // the natural height (m) at a point (cm, of the world): from the whole grid's numbers, so that whoever has the points round it gets the same
 static double heightAt(const Recipe& R, double X, double Z) {
   const double fx = (X * .01 - R.x0) / R.sp, fz = (Z * .01 - R.z0) / R.sp, i = fl(fx), j = fl(fz), u = fx - i, v = fz - j; const int p = (int)clampd(i - R.i0, 0, R.ni - 2), q = (int)clampd(j - R.j0, 0, R.nj - 2); const float* h = R.h + q * R.ni + p;
@@ -80,9 +83,10 @@ struct Tin {
 };
 // the square's points and triangles, till no grid point is over cm off. Kept, it goes on from there
 struct Ground {
-  const Recipe& R; Tin T; double *gx, *gz; int n0 = 0; // (the grid's points as they lie in the square, whole cm)
+  const Recipe& R; Tin T; double *gx, *gz; Pt* mid; int nm = 0; // (the grid's points as they lie in the square, whole cm; the creases' middles in it)
   Ground(const Recipe& r) : R(r) {
     gx = anew<double>(R.ni); gz = anew<double>(R.nj); for (int i = 0; i < R.ni; i++) gx[i] = jround((R.x0 + (R.i0 + i) * R.sp) * 100) - R.a * (double)SIDE_CM; for (int j = 0; j < R.nj; j++) gz[j] = jround((R.z0 + (R.j0 + j) * R.sp) * 100) - R.c * (double)SIDE_CM;
+    mid = anew<Pt>(R.nx + 1); for (int k = 0; k < R.nx; k++) { const Crease& c = R.creases()[k]; if (c.i + 1 >= R.ni || c.j + 1 >= R.nj) continue; const Pt p = {(i32)jround((gx[c.i] + gx[c.i + 1]) / 2), (i32)jround((gz[c.j] + gz[c.j + 1]) / 2), jround(c.y * 100.)}; if (p.x >= CLOSE && p.z >= CLOSE && p.x <= SIDE_CM - CLOSE && p.z <= SIDE_CM - CLOSE) mid[nm++] = p; }
     for (int k = 0; k < 4; k++) T.p.push({k & 1 ? SIDE_CM : 0, k >> 1 ? SIDE_CM : 0, (double)tipOf(R, k)}); T.add({{0, 2, 3}, {-1, -1, 1}}); T.add({{0, 3, 1}, {0, -1, -1}});
     At* B = anew<At>(borderMost(R)); for (int e = 0; e < 4; e++) { const int m = border(R, e, B); const i32 w = e & 1 ? SIDE_CM : 0; /* (the longest stretch halved first: no fans of splinters) */ struct S { int i, j; }; Vec<S> L; L.push({0, m - 1}); for (int s = 0; s < L.n; s++) { const S g = L.p[s]; if (g.j - g.i < 2) continue; const int h = (g.i + g.j) / 2; L.push({g.i, h}); L.push({h, g.j}); const Pt P = e < 2 ? Pt{w, B[h].t, (double)B[h].y} : Pt{B[h].t, w, (double)B[h].y};
       for (i32 k = 0; k < T.t.n; k++) { const Tr& Q = T.t.p[k]; bool on = false; for (int f = 0; f < 3 && !on; f++) if (Q.n[f] < 0) { const Pt &a = T.p.p[Q.v[f]], &b = T.p.p[Q.v[(f + 1) % 3]]; const i32 a1 = e < 2 ? a.z : a.x, b1 = e < 2 ? b.z : b.x; on = (e < 2 ? a.x == w && b.x == w : a.z == w && b.z == w) && B[h].t > (a1 < b1 ? a1 : b1) && B[h].t < (a1 > b1 ? a1 : b1); } if (on) { T.put(k, P); break; } } } }
@@ -91,7 +95,7 @@ struct Ground {
   // no grid point is far off triangle k; is it off where its edges cross the grid's lines (a splinter along a border passes no grid point at all)? The worst such place is made a point
   void across(i32 k, double cm) {
     const Tr Q = T.t.p[k]; const double s = R.sp * 100, ox = R.a * (double)SIDE_CM, oz = R.c * (double)SIDE_CM; double worst = cm; Pt W = {};
-    for (int e = 0; e < 3; e++) { if (Q.n[e] < 0) continue; const Pt &a = T.p.p[Q.v[e]], &b = T.p.p[Q.v[(e + 1) % 3]]; for (int ax = 0; ax < 2; ax++) { const double u0 = ax ? a.z : a.x, u1 = ax ? b.z : b.x, *g = ax ? gz : gx; const int n = ax ? R.nj : R.ni; if (ab(u1 - u0) < s) continue; const double l = lo(u0, u1) + CLOSE, h = hi(u0, u1) - CLOSE;
+    for (int e = 0; e < 3; e++) { if (Q.n[e] < 0) continue; const Pt &a = T.p.p[Q.v[e]], &b = T.p.p[Q.v[(e + 1) % 3]]; for (int ax = 0; ax < 2; ax++) { const double u0 = ax ? a.z : a.x, u1 = ax ? b.z : b.x, *g = ax ? gz : gx; const int n = ax ? R.nj : R.ni; if (ab(u1 - u0) < (nm ? 2 * CLOSE : s)) continue; /* (nm: one from the middle of a cell is over its side sooner) */ const double l = lo(u0, u1) + CLOSE, h = hi(u0, u1) - CLOSE;
       for (int i = first(g, n, l, s); i < n && g[i] <= h; i++) { const double f = (g[i] - u0) / (u1 - u0), v = ax ? a.x + (b.x - a.x) * f : a.z + (b.z - a.z) * f; if (v < CLOSE || v > SIDE_CM - CLOSE) continue; const double y = heightAt(R, ox + (ax ? v : g[i]), oz + (ax ? g[i] : v)) * 100, d = ab(y - (a.y + (b.y - a.y) * f)); if (d > worst) { worst = d; W = {(i32)jround(ax ? v : g[i]), (i32)jround(ax ? g[i] : v), jround(y)}; } } } }
     if (worst <= cm) return; const Tr O = T.t.p[k]; for (int e = 0; e < 3; e++) { const Pt &a = T.p.p[O.v[e]]; if (a.x == W.x && a.z == W.z) return; }
     /* (rounded to a cm it may lie just past the edge: then in the one beside) */ const auto in = [&](i32 t) { const Tr& q = T.t.p[t]; for (int e = 0; e < 3; e++) if (side(T.p.p[q.v[e]], T.p.p[q.v[(e + 1) % 3]], W) < 0) return false; return true; };
@@ -105,7 +109,8 @@ struct Ground {
       const Pt* P[3] = {&A, &B, &C}; for (int j = first(gz, R.nj, z0, s); j < R.nj && gz[j] <= z1; j++) { double l = x0, r = x1; bool out = false; /* (the row's stretch inside the triangle) */
         for (int e = 0; e < 3; e++) { const Pt &a = *P[e], &b = *P[(e + 1) % 3]; const double dz = b.z - a.z, m = (double)(b.x - a.x) * (gz[j] - a.z); if (dz == 0) { if (m > 0) out = true; continue; } const double x = a.x + m / dz; if (dz > 0) l = hi(l, x); else r = lo(r, x); } if (out || l > r + 1e-6) continue;
         const float* h = R.h + j * R.ni; for (int i = first(gx, R.ni, l - 1e-6, s); i < R.ni && gx[i] <= r + 1e-6; i++) { const double e = ab(h[i] * 100. - (A.y + gx_ * (gx[i] - A.x) + gz_ * (gz[j] - A.z))); if (e > worst) { worst = e; wi = i; wj = j; } } }
-      if (wi < 0) { across(k, cm); continue; } const Pt N = {(i32)gx[wi], (i32)gz[wj], jround(R.h[wj * R.ni + wi] * 100.)}; if (side(A, B, N) < 0 || side(B, C, N) < 0 || side(C, A, N) < 0) continue; bool had = false; for (const Pt* q : P) had |= q->x == N.x && q->z == N.z; if (!had) T.put(k, N);
+      const Pt* M = 0; for (int q = 0; q < nm; q++) { const Pt& m = mid[q]; if (m.x < x0 || m.x > x1 || m.z < z0 || m.z > z1 || side(A, B, m) < 0 || side(B, C, m) < 0 || side(C, A, m) < 0) continue; const double e = ab(m.y - (A.y + gx_ * (m.x - A.x) + gz_ * (m.z - A.z))); if (e > worst) { worst = e; M = &m; } }
+      if (wi < 0 && !M) { across(k, cm); continue; } const Pt N = M ? *M : Pt{(i32)gx[wi], (i32)gz[wj], jround(R.h[wj * R.ni + wi] * 100.)}; bool out = side(A, B, N) < 0 || side(B, C, N) < 0 || side(C, A, N) < 0; for (const Pt* q : P) out |= q->x == N.x && q->z == N.z; if (out) across(k, cm); else T.put(k, N); /* (out: by the rounding to a cm: another triangle's) */
     }
     T.todo.n = 0;
   }

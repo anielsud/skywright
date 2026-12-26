@@ -2,6 +2,7 @@
 //   made up    a 3 x 3 of them over hills written here, gentle and steep (over 655 m in one square), with a hole beside: their borders the same to the cm, near, far and each other's; every
 //              grid point within the thinning's tolerance; no hole, no overlap, nothing face down; the far make's points the near one's; the same bytes each time; the old terrain's heights where
 //              no square is beside; stood on as they are drawn
+//   creased    cells told which way they are split: the middle of each, and of the side two of them share, where it was told to be; the borders as without
 //   broken     what isn't a recipe
 //   outer      past the core map, what a worker is sent is the same whatever terrain tiles have come in
 //   baked      where a place's converted squares are linked in (assets/real/islands/squares: not in git): the border of every stored one is that of the made one beside it. It isn't once the natural
@@ -13,16 +14,17 @@ import { fileURLToPath } from 'node:url';
 export const nodeSuite = { files: ['kern/bare.h', 'src/bare.js', 'kern/squares.h', 'kern/jobs.cpp', 'src/squares.js', 'kern/field.cpp'], headless: true };
 const ROOT = fileURLToPath(new URL('../../', import.meta.url)), DIR = ROOT + 'assets/real/islands/squares/';
 export const linked = () => existsSync(DIR + 'n');
-export const cases = () => [{ id: 'gentle' }, { id: 'steep' }, { id: 'broken' }, { id: 'outer', world: 'islands composed', cost: 5 }, ...(linked() ? [{ id: 'baked', world: 'islands composed', cost: 10 }] : [])];
+export const cases = () => [{ id: 'gentle' }, { id: 'steep' }, { id: 'creased' }, { id: 'broken' }, { id: 'outer', world: 'islands composed', cost: 5 }, ...(linked() ? [{ id: 'baked', world: 'islands composed', cost: 10 }] : [])];
 
 const SIDE = 400, S = 40000, SP = 11.72, X0 = -1210.3, Z0 = -1190.7, HEAD = 1712, TOLD = 101;
 const HILLS = { gentle: (x, z) => 40 + 30 * Math.sin(x / 90) * Math.cos(z / 130) + 4 * Math.sin(x / 17 + z / 23), steep: (x, z) => 900 + 2.1 * x + 60 * Math.sin(x / 60) * Math.sin(z / 45) }, old = (f) => (x, z) => f(x, z) + 3 + Math.sin(x / 9 + z / 7);
 // what src/bare.js writes, of a function: made(a, c) as there
-function told(f, a, c, made) {
+function told(f, a, c, made, split = null) {
   const i0 = Math.floor((a * SIDE - X0) / SP) - 2, j0 = Math.floor((c * SIDE - Z0) / SP) - 2, n = Math.ceil(SIDE / SP) + 5, b = new ArrayBuffer(HEAD + n * n * 4), H = new Float32Array(b, HEAD), E = new Float32Array(b, 96, 4 * TOLD), T = new Float32Array(b, 80, 4), o = old(f), self = made(a, c); let what = 0;
   [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([i, j], e) => { const by = made(a + i, c + j); if (by === undefined) { what |= 1 << e; for (let k = 0; k < TOLD; k++) E[e * TOLD + k] = e < 2 ? o((a + (e & 1)) * SIDE, c * SIDE + k * 4) : o(a * SIDE + k * 4, (c + (e & 1)) * SIDE); } else if (!by || !self) what |= 256 << e; });
   for (let k = 0; k < 4; k++) if ([[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([p, q]) => made(a + (k & 1) + p, c + (k >> 1) + q) === undefined)) { what |= 16 << k; T[k] = o((a + (k & 1)) * SIDE, (c + (k >> 1)) * SIDE); }
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] = f(X0 + (i0 + i) * SP, Z0 + (j0 + j) * SP); new Int32Array(b, 0, 10).set([0x45524142, b.byteLength, a, c, what, i0, j0, n, n, 0]); new Float64Array(b, 40, 3).set([X0, Z0, SP]); return new Uint8Array(b);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] = f(X0 + (i0 + i) * SP, Z0 + (j0 + j) * SP); new Int32Array(b, 0, 10).set([0x45524142, b.byteLength, a, c, what, i0, j0, n, n, 0]); new Float64Array(b, 40, 3).set([X0, Z0, SP]); if (!split) return new Uint8Array(b);
+  const L = []; for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const t = split(i, j), o = j * n + i; if (t !== undefined) L.push([i, j, t ? (H[o] + H[o + n + 1]) / 2 : (H[o + 1] + H[o + n]) / 2]); } const B = new Uint8Array(b.byteLength + L.length * 8), V = new DataView(B.buffer); B.set(new Uint8Array(b)); V.setInt32(4, B.length, true); V.setInt32(36, L.length, true); L.forEach(([i, j, y], k) => { V.setUint16(b.byteLength + k * 8, i, true); V.setUint16(b.byteLength + k * 8 + 2, j, true); V.setFloat32(b.byteLength + k * 8 + 4, y, true); }); return Object.assign(B, { mids: L.map(([i, j, y]) => [(X0 + (i0 + i + 0.5) * SP - a * SIDE) * 100, (Z0 + (j0 + j + 0.5) * SP - c * SIDE) * 100, y * 100]) });
 }
 // a block read: its points (cm, world), triangles near and far
 export function read(b) {
@@ -56,6 +58,14 @@ export async function runCase(c) {
     const tall = [...all.values()].some(([, N]) => N.hi - N.lo > 65535); ok(c.id === 'steep' ? 'one is over 655 m high' : 'none is over 655 m high', tall === (c.id === 'steep') && [...all.values()].every(([, N]) => N.up === (N.hi - N.lo > 65534 ? 2 : 1)), [...all.values()].map(([, N]) => [N.hi - N.lo, N.up]));
     { const { buildOnce } = await import('../../src/buildK.js'), E = await buildOnce(), z = told(f, 0, 0, made), b = openSquare(z, 0, 0, 0, 2), p = E.halloc(b.length) >>> 0, u = E.halloc(1) >>> 0; new Uint8Array(E.memory.buffer, u, 1)[0] = 49; E.squareIndex(0, 0, 1, 1, u); E.hfree(u); new Uint8Array(E.memory.buffer, p, b.length).set(b); E.squarePut(p); let w = 0, at = null; for (let x = 3; x < 330; x += 9.7) for (let q = 3; q < 330; q += 11.3) { const d = Math.abs(E.squareLand(x, q) - f(x, q)); if (d > w) { w = d; at = [x, q]; } } ok('stood on: the hill (away from the corner that is the old terrain’s)', w < (c.id === 'steep' ? 3 : 1), `${w} at ${at}`); E.squareForget(); }
     return out;
+  }
+  if (c.id === 'creased') {
+    const f = (x, z) => 200 + (((Math.round((x - X0) / SP) * 7 + Math.round((z - Z0) / SP) * 13) % 11) * 4), made = () => true, z = told(f, 0, 0, made, (i, j) => (i > 12 && i < 24 && j > 12 && j < 24 ? (i * 5 + j * 3) & 1 : undefined)), p = told(f, 0, 0, made); // (points up and down by metres)
+    for (const [far, cm] of [[1, 40], [0, 5]]) {
+      const B = read(openSquare(z, 0, 0, far, 2)), P = read(openSquare(p, 0, 0, far, 2)), at = (x, y) => { for (let q = 0; q < B.nt * 3; q += 3) { const [a, b, d] = [0, 1, 2].map((k) => { const i = B.I[q + k]; return [B.x(i), B.z(i), B.y(i)]; }), D = (b[1] - a[1]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[1] - a[1]), l = ((b[1] - a[1]) * (x - a[0]) - (b[0] - a[0]) * (y - a[1])) / D, m = ((a[1] - d[1]) * (x - d[0]) - (a[0] - d[0]) * (y - d[1])) / D; if (l > -1e-9 && m > -1e-9 && l + m < 1 + 1e-9) return a[2] * (1 - l - m) + b[2] * m + d[2] * l; } return NaN; };
+      const w = z.mids.map(([x, y, h]) => Math.abs(at(x, y) - h)), side_ = z.mids.filter(([x, y]) => z.mids.some((q) => Math.abs(q[0] - x - SP * 100) < 1 && Math.abs(q[1] - y) < 1)).map(([x, y]) => { const X = Math.round((x / 100 + SP / 2 - X0) / SP) * SP + X0, Z = Math.floor((y / 100 - Z0) / SP) * SP + Z0; return Math.abs(at(x + SP * 50, y) - 50 * (f(X, Z) + f(X, Z + SP))); });
+      ok(`${far ? 'far' : 'near'}: the middles where they were told`, w.length === 121 && Math.max(...w) <= cm + 2.1, Math.max(...w)); ok(`${far ? 'far' : 'near'}: the sides they share`, side_.length > 100 && Math.max(...side_) <= cm + 2.1, Math.max(...side_)); ok(`${far ? 'far' : 'near'}: whole`, !whole(B, 0, B.nt), whole(B, 0, B.nt)); ok(`${far ? 'far' : 'near'}: its borders as without`, [0, 1, 2, 3].every((e) => heights(side(B, e)) === heights(side(P, e))));
+    } return out;
   }
   if (c.id === 'broken') {
     const f = HILLS.gentle, made = () => true, z = told(f, 2, 3, made), no = (name, b, a = 2, q = 3, far = 1) => { let e = ''; try { openSquare(b, a, q, far, 2); } catch (x) { e = x.message; } ok(name, /bare ground|packed file/.test(e), e || 'opened'); }, w = (k, v) => { const b = z.slice(); new Int32Array(b.buffer)[k] = v; return b; };

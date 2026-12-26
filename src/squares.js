@@ -3,7 +3,7 @@
 // them, and at the places without an index, the old goes on.
 //   index     assets/real/<id>/squares.json { v, id, water, bed, dir, n, f, m, t, p, lib, names, off, signs } (tools/bake/squares_index.mjs)
 //   made      squares that hold only a place's natural ground are not stored: the index says where they are (m: runs of them, [c, first a, last a ...]; r: those of the rim, bare.js), and a worker makes them of the
-//             heights the game has (bare.js, kern/bare.h). Asked for, opened, put in and let go of like the others; only what they come from is another thing (fetch)
+//             heights the game has (bare.js, kern/bare.h; x: which way the place's baked ground split the grid's cells where that matters). Asked for, opened, put in and let go of like the others; only what they come from is another thing (fetch)
 //   ways      what drives and walks on them (kern/ways.h: lanes, junctions, signals, walks), a third file of a square, where the index names one
 //             (t): fetched, opened, held and let go of the same way. Whoever is on them (join) is told before any is given back
 //   parts     what stands on them, one by one (kern/parts.h: elevated railways, piers, railings, lamps, signals, trees' places ...), a fourth file of a
@@ -23,7 +23,7 @@ import { opened, closed } from './doors.js';
 import { Postbox, landed, errand, run } from './groundDoor.js';
 import { STEP } from './stepClock.js';
 import { siteBytes, nearFirst } from './packs.js';
-import { recipe, outer } from './bare.js';
+import { recipe, outer, creasesOf } from './bare.js';
 
 export const SIDE = 400;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
@@ -89,7 +89,7 @@ export class Squares {
   // the bytes of a square: its file; where there is a bed, what is known of the ground on its borders before it; that alone where it is made here. One beside the old terrain waits till that is built
   async bytes(a, c, far) {
     const made = far < 2 && this.made(a, c), z = made ? null : await this.read(this.path(a, c, far)); if (!this.index.bed || far > 1) return z;
-    if (outer(a, c, this.made, this.rim) && !this.w?.ground?.Hh) { await null; if (!this.gone && !this.w.ground?.Hh) await new Promise((f) => this.late.push(f)); } if (this.gone) return z; return recipe(this.w, a, c, this.made, this.rim, z);
+    if (outer(a, c, this.made, this.rim) && !this.w?.ground?.Hh) { await null; if (!this.gone && !this.w.ground?.Hh) await new Promise((f) => this.late.push(f)); } if (this.gone) return z; return recipe(this.w, a, c, this.made, this.rim, z, (this.creases ||= creasesOf(this.w, this.index.x)));
   }
   // a file that can't be used, and why: the load is stopped by it (runK.js), till the first view is in; after that it is only said
   lose(e, at) { this.lost.push(e); const err = new Error(`${at}: ${e.why}`); console.error('[squares]', err.message); if (this.state(9) < 0) this.broken ||= err; }
