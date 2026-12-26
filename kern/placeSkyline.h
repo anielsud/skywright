@@ -79,7 +79,6 @@ static void skylineEnd(Skyline* o, bool whole) { AtHome h; for (int k = 0; k < s
 static bool lateSigns(i32 id, int state, u8* b, u32 n) { AtHome h; for (int k = 0; k < skylines().n; k++) { Skyline* o = skylines().p[k]; if (o->id == id && o->sg && !state) return signsSurvey(o->sg, b, n); } hfree(b); return true; }
 
 void Making::buildTowns() { overWater(); if (why[0]) return; if (of & OF_CITY) { if (data->more->city.on && !(TOWN_HOW & SKY_BARE)) sky_ = skylineNew(*this, tier, TOWN_HOW, squared && data->more->squares.on && data->more->squares.n); } else if (of & OF_COLUMNS) houses(); }
-void Making::cityStands() { if (sky_ && !skylineOpen(*this, sky_, of & OF_START ? &startX : 0, of & OF_HELI)) stop("assets/real/", data->id, "/", data->more->why); }
 EX(skOwn) Skyline* skOwn() { return thePlace->making ? theMaking().sky_ : 0; } // (the World's own; 0: none)
 // another of this World's (tests): skOpen'd by its maker too
 EX(skNew) Skyline* skNew(int tier, int how, int fitted) { Making& M = theMaking(); M.why[0] = 0; return skylineNew(M, tier, how, fitted); }

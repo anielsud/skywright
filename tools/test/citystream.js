@@ -35,7 +35,7 @@ export class Side {
   }
   // every solid, as a line
   solid() { const G = this.city.grid, [L] = G.values(); return L.map((e) => [nums(e.slice(0, 9)), e.tile, e.dk, e.below, e.through ? 'through' : '', JSON.stringify(e.passage ?? 0), e.fixed, JSON.stringify(e.look ?? 0), e.type].join(' ')); }
-  // some irregular buildings' boxes, worked out as something touches them (src/realCity.js lazyBoxes), once the building lines about their tiles are in; as a line each. but: not those damaged on the way (a wreck asks for its buildings' boxes, so on one side they are worked out by now)
+  // some irregular buildings' boxes, worked out as something touches them (kern/finer.h), once the building lines about their tiles are in; as a line each. but: not those damaged on the way (a wreck asks for its buildings' boxes, so on one side they are worked out by now)
   async boxes(prime, but) {
     const [L] = this.city.grid.values(), K = L.filter((e) => e.dk && !but.has(e.dk) && Object.getOwnPropertyDescriptor(e, 'parts')?.get).map((e) => [e.dk + ' ' + nums(e.slice(0, 4)), e]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).filter((_, i) => i % 40 === 0); await prime([...new Set(K.map(([, e]) => e.tile).filter(Boolean))]);
     return K.map(([k, e]) => `${k} ${JSON.stringify(e.parts?.map((q) => [q.x, q.z, q.ux, q.uz, q.hl, q.hw]) ?? 0)}`);

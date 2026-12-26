@@ -446,6 +446,7 @@ namespace roadnet {
 #include "placeSkyline.h"
 #include "cityHost.h"
 #include "finer.h"
+#include "landmarks.h"
 #include "placeRest.h"
 #include "placeWhole.h"
 #include "roadFlow.h"

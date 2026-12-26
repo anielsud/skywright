@@ -202,7 +202,7 @@ static Box boundBox(const Box* B, int n) {
 }
 
 // ---- footBoxes(P, [], ux, uz, true, null, quick): the boxes beside a passage, worked out as the building is built (the others'
-// are asked for later, one at a time, by whatever comes near: realCity.js lazyBoxes)
+// are asked for later, one at a time, by whatever comes near: finer.h)
 static const double Q90 = PI / 2, D8 = (8 * PI) / 180, D3 = (3 * PI) / 180;
 struct Fine { double step, edge, crumbs, cover, grow, turn; int max, frames; };
 static const Fine FINE = {0.5, 1, 0.5, 0.99, 0.5, 3, 32, 6};

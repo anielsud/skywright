@@ -5,6 +5,8 @@ import { SEG_N } from './layout/shared.js';
 
 const F = (L) => Float64Array.from(L), MARK = 1 << 28, TUBE = 1 << 29, LAID = 1 << 30; // (kern/hits.h H_*)
 export const NOTHING = 0, TREE = 1, WALL = 2, BUILDING = 3; // (H_*)
+// a place's landmarks' boxes, as they stand in the World's module (kern/landmarks.h): [x, foot, z, height, round it, ux, uz, hl, hw] each
+export function boxesOf(w, E) { if (!w.real?.p) return []; E.areset(); const p = E.lmBoxes(w.real.p) >>> 0, n = new Float64Array(E.memory.buffer, E.answer() >>> 0, 1)[0], A = new Float64Array(E.memory.buffer, p, n * 9); return Array.from({ length: n }, (_, k) => Array.from(A.subarray(k * 9, k * 9 + 9))); }
 export class HitsK {
   constructor(K) { this.K = K; this.w = K.w; this.E = K.E; this.given = []; }
   // the grid of buildings: a city's, or a place's villages
@@ -16,7 +18,7 @@ export class HitsK {
     if (g[0] !== f || g[1] !== t || g[2] !== v || g[3] !== d) { if (t && G.E.memory !== E.memory) throw new Error('hits: the buildings lie in another memory'); E.hiGive((g[0] = f), (g[1] = t), (g[2] = v), (g[3] = d)); }
     const nB = LM?.boxes.length || 0, nD = LM?.deckSegs.length || 0, T = w.tubes || null; // (the launch pad, the helipads and the marina are given as they are built: kern/placeBuilt.h)
     if (g[5] !== w.layout) { g[5] = w.layout; for (const c of w.layout?.chunks?.values() || []) if (c.wallSeg) this.laid(c); }
-    if (g[6] !== nB) { g[6] = nB; this.put(LM?.boxes.flatMap((b, k) => [b[0], b[2], b[5], b[6], b[7], b[8], b[1], b[3], k, 0]) || [], (p) => E.hiMarks(p, nB)); }
+    if (g[6] !== nB) { g[6] = nB; if (nB) boxesOf(w, E); } /* (the landmarks': there since the World's build, unless this is its place made again) */
     if (g[7] !== nD) { g[7] = nD; this.put(LM?.deckSegs.flat() || [], (p) => E.hiDecks(p, nD)); }
     if (g[8] !== T) { g[8] = T; E.hiTubes(T?.p || 0, T?.n || 0); /* (they lie in the module: kern/place.h tunnels) */ }
   }
