@@ -324,7 +324,8 @@ EX(wrNew) Wreck* wrNew(const i32* n, double dust) {
 EX(wrEnd) void wrEnd(Wreck* K) { K->clear(); hfree(K->H.p); hfree(K->note.p); hfree(K->flags.p); hfree(K->sent.p); hfree(K->falling.p); hfree(K->chunk.p); hfree(K->shard.p); hfree(K->look); for (Out& o : K->out) hfree(o.R); hfree(K); }
 EX(wrClear) void wrClear(Wreck* K) { K->clear(); }
 EX(wrFx) void wrFx(Wreck* K, Fx* F) { K->fx = F; }
-EX(wrLooks) void wrLooks(Wreck* K, float* L, int n) { hfree(K->look); K->look = L; K->nCell = n; K->changed = 1; } // (L: ours from here)
+EX(wrLooks) void wrLooks(Wreck* K, float* L, int n) { hfree(K->look); K->look = L; K->nCell = n; K->changed = 1; } // (tests: as debris.h told has them. L: ours from here)
+EX(wrLook) const float* wrLook(Wreck* K) { return K->nCell ? K->look : 0; }
 // building k (kern/hits.h) known from now on -> its number (-1: it can't be knocked about). Back with its tile
 EX(wrHouse) int wrHouse(Wreck* K, int k) { const House* B = K->house(k); return B ? B->id : -1; }
 EX(wrBack) void wrBack(Wreck* K, int k) { K->back(k); }

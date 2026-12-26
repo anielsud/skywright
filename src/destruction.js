@@ -58,7 +58,7 @@ export class Destruction {
   // its side in the World's module, made with the first flight in it; the module made again (never in a flight): all whole again
   here() {
     const K = WorldK.of(this.w), E = K.E; if (K !== this.K) {
-      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } const T = this.T; this.K = K; E.areset(); this.p = E.wrNew(putIn(E, I32([T.chunks, T.shards, T.mounds, T.fires, C.SLATE, C.CONCRETE, C.GRAVEL, C.COBBLE, C.SEAM, C.ASPHALT]), E.aalloc), T.dust) >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; this.looksIn = null; K.hits.look();
+      if (this.p) { const f = this.fx, m = this.onImpact; this.reset(); this.K.E.wrEnd(this.p); this.fx = f; this.onImpact = m; } const T = this.T; this.K = K; E.areset(); this.p = E.wrNew(putIn(E, I32([T.chunks, T.shards, T.mounds, T.fires, C.SLATE, C.CONCRETE, C.GRAVEL, C.COBBLE, C.SEAM, C.ASPHALT]), E.aalloc), T.dust) >>> 0; this.O = E.answer() >>> 0; this.fxOn = 0; K.hits.look();
     }
     const f = this.fx?.p && this.fx.E === E ? this.fx.p : 0; if (f !== this.fxOn) E.wrFx(this.p, (this.fxOn = f)); return E;
   }
@@ -157,8 +157,6 @@ export class Destruction {
     const L = [], E = this.here(), f = (a, n) => Array.from(new Float64Array(E.memory.buffer, a, n)); E.areset(); const q = E.aalloc(64) >>> 0; for (let k = 0; k < this.tops; k++) { E.wrPiece(this.p, k, q); const o = this.o, b = f(o[2], o[3] * 8);
       L.push({ id: o[0], B: this.byId[o[1]], boxes: Array.from({ length: o[3] }, (_, i) => { const [x, y, z, cu, cv, hl, hh, hw] = b.slice(i * 8, i * 8 + 8); return { x, y, z, cu, cv, hl, hh, hw }; }), met: Array.from(new Int32Array(E.memory.buffer, o[4], o[5]), (i) => this.byId[i]), m: new Float32Array(E.memory.buffer, q, 16).slice() }); } return L;
   }
-  // a facade cell's look, 8 numbers each, once they are known (src/gfx/layers/destruct.js cellLooks)
-  looks(L) { const E = this.here(); if (L && this.looksIn !== L) { this.looksIn = L; E.wrLooks(this.p, putIn(E, L), L.length / 8); } }
   // tests: a building's state; one cut down to y; its top knocked off at p along dir; a piece of debris
   state(B) { const y = this.here().wrTop(this.p, B.id), o = this.o; return { y0: o[0], hp: o[1], cut: o[2], slot: o[3], down: !!o[4], falling: !!o[5], holes: o[6], y1: o[7], top: y }; }
   cut(B, y, jag = 0) { this.here().wrCut(this.p, B.id, y, jag); this.told(); }

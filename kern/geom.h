@@ -55,6 +55,12 @@ struct Shape {
   void circle(double r, int seg) { const int m = at(); corner(0, 0, 0, 0, 0, 1, 0.5, 0.5); for (int s = 0; s <= seg; s++) { const double t = 0 + (double)s / seg * (PI * 2), x = (float)(r * fcos(t)), y = (float)(r * fsin(t)); corner(x, y, 0, 0, 0, 1, (r * fcos(t) / r + 1) / 2, (r * fsin(t) / r + 1) / 2); } for (int i = 1; i <= seg; i++) tri(m + i, m + i + 1, m); }
   // (each three corners in order a triangle of their own, facing its own way: computeVertexNormals of one with no list of them)
   void flat() { for (int t = 0; t + 8 < P.n; t += 9) { const float* p = P.p + t; const double bx = p[3], by = p[4], bz = p[5], cx = p[6] - bx, cy = p[7] - by, cz = p[8] - bz, ax = p[0] - bx, ay = p[1] - by, az = p[2] - bz; const double n[3] = {(float)(cy * az - cz * ay), (float)(cz * ax - cx * az), (float)(cx * ay - cy * ax)}, l = sq(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), k = 1 / (l != 0 ? l : 1); for (int i = 0; i < 9; i++) N.p[t + i] = (float)(n[i % 3] * k); } }
+  // (each corner facing the way of the triangles it is in, the larger ones more: computeVertexNormals of one with a list)
+  void smooth() {
+    for (int i = 0; i < N.n; i++) N.p[i] = 0; for (int t = 0; t < I.n; t += 3) { const u32 *q = I.p + t, a = q[0] * 3, b = q[1] * 3, c = q[2] * 3; const float* p = P.p; const double bx = p[b], by = p[b + 1], bz = p[b + 2], cx = p[c] - bx, cy = p[c + 1] - by, cz = p[c + 2] - bz, ax = p[a] - bx, ay = p[a + 1] - by, az = p[a + 2] - bz, n[3] = {cy * az - cz * ay, cz * ax - cx * az, cx * ay - cy * ax};
+      for (int e = 0; e < 3; e++) { float* o = N.p + e; const double u = o[a] + n[e], v = o[b] + n[e], w = o[c] + n[e]; o[a] = (float)u; o[b] = (float)v; o[c] = (float)w; } } /* (all three read before any is written: a corner used twice gains it once) */
+    for (int i = 0; i < N.n; i += 3) { float* o = N.p + i; const double x = o[0], y = o[1], z = o[2], l = sq(x * x + y * y + z * z), k = 1 / (l != 0 ? l : 1); o[0] = (float)(x * k); o[1] = (float)(y * k); o[2] = (float)(z * k); }
+  }
   void plane(double w, double h) { const int a = at(); for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) corner(x * w - w / 2, -(y * h - h / 2), 0, 0, 0, 1, x, 1 - y); tri(a, a + 2, a + 1); tri(a + 2, a + 3, a + 1); }
 };
 }

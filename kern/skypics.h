@@ -54,4 +54,10 @@ static void ripples(u8* out) {
 static void blob(u8* out, int w, int h) {
   for (int y = 0; y < h; y++) for (int x = 0; x < w; x++, out += 4) { const double u = ab((x + 0.5) / w * 2 - 1), v = ab((y + 0.5) / h * 2 - 1), a = hi(0, u - 0.5) / 0.5, b = hi(0, v - 0.72) / 0.28; out[0] = out[1] = out[2] = 255; out[3] = (u8)jround(fpow(hi(0, 1 - __builtin_sqrt(a * a + b * b)), 0.9) * 255); }
 }
+// a scorch mark: 40 blots over one another, each fading out from its middle, darkest in the middle of it all
+static void soot(u8* out, int s) {
+  ::Rnd r{40}; double B[40][3], *C = (double*)aalloc(s * s * 32); for (int i = 0; i < s * s * 4; i++) C[i] = 0; for (auto& b : B) { const double a = r() * 6.28, d = r() * 38; b[0] = 64 + fcos(a) * d; b[1] = 64 + fsin(a) * d; b[2] = 14 + r() * 26; }
+  for (const auto& b : B) for (int y = 0; y < s; y++) for (int x = 0; x < s; x++) { const double dx = x + 0.5 - b[0], dy = y + 0.5 - b[1], t = __builtin_sqrt(dx * dx + dy * dy) / b[2]; if (t >= 1) continue; const double a = 0.7 * (1 - t), c[3] = {14 + 6 * t, 11 + 5 * t, 8 + 4 * t}; double* q = C + (y * s + x) * 4; for (int k = 0; k < 3; k++) q[k] = c[k] * a + q[k] * (1 - a); q[3] = a + q[3] * (1 - a); }
+  for (int i = 0; i < s * s; i++, out += 4) { const double* q = C + i * 4; for (int k = 0; k < 3; k++) out[k] = q[3] > 0 ? (u8)jround(q[k] / q[3]) : 0; out[3] = (u8)jround(q[3] * 255); }
+}
 }
