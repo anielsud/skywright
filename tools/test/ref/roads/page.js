@@ -14,7 +14,7 @@ import { TARMAC_LIFT } from '../../../../src/junctions.js';
 import { copyLook } from '../../../../src/matLook.js';
 import { findJunctions, skirtWidth } from '../../../../src/roads.js';
 import { packJob, answerOf } from './block.js';
-import { roadWorker } from '../../../../src/roadWork.js';
+import { inPlace } from '../../../../src/jobsK.js';
 const STRUCT_PIECE = 250, WAIT = {};
 const F = { mesh: 1, struct: 2, minor: 4, real: 8, closed: 16, baked: 32, lean: 64, rail: 128, highway: 256, street: 512 };
 export const T = { city: 1, walk: 2, deck: 4, skirts: 8, mapped: 16, layout: 32, measured: 64, rs: 128 };
@@ -66,7 +66,7 @@ class RoadJobs {
   static inline() { return true; }
   dispose() {}
   height(x, z, what) { const w = this.w; return what === 1 ? w.ground.meshH(x, z) : what === 2 ? (w.roadSurf?.q(x, z) && w.roadSurf.nIn > 1 ? 1 : 0) : w.sampleGrid(x, z); }
-  now(type, A) { const H = (this.here ||= roadWorker()); let r = H({ type, id: 0, B: packJob(type, A) })[0]; while (r.ask) { const n = r.ask.length / 3, h = new Float64Array(n); for (let k = 0; k < n; k++) h[k] = this.height(r.ask[k * 3], r.ask[k * 3 + 1], r.ask[k * 3 + 2]); r = H({ type: 'heights', id: 0, h })[0]; } if (r.err) throw new Error(r.err); return answerOf(type, r.B); }
+  now(type, A) { const H = (this.here ||= inPlace('road')); let r = H({ type, id: 0, B: packJob(type, A) })[0]; while (r.ask) { const n = r.ask.length / 3, h = new Float64Array(n); for (let k = 0; k < n; k++) h[k] = this.height(r.ask[k * 3], r.ask[k * 3 + 1], r.ask[k * 3 + 2]); r = H({ type: 'heights', id: 0, h })[0]; } if (r.err) throw new Error(r.err); return answerOf(type, r.B); }
   *run(type, make) { return this.now(type, make()); }
 }
 

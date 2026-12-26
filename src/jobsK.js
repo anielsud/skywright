@@ -42,18 +42,19 @@ export class Runner {
   ground(b, ext) { const [op, i, j] = slot(b, Int32Array, 0); if (op === ALL || op === FORGET) this.chunks.clear(); else if (op === CHUNK_IN) { this.chunks.set(i + ',' + j, ext); return []; } else if (op === CHUNK_OUT) this.chunks.delete(i + ',' + j); return ext; }
 }
 
-// ---- the ground: { b, ext } each, in order
-export const chunkIn = (c) => ({ b: block([i32(CHUNK_IN, c.ix, c.iz, c.nc), f64(c.x0, c.z0)]), ext: [c.pos, c.phys, c.idx, c.start, c.list, c.tk || null] });
-export const chunkOut = (ix, iz) => ({ b: block([i32(CHUNK_OUT, ix, iz)]), ext: [] });
-export const tileIn = (t) => ({ b: block([i32(TILE_IN, t.i, t.j, t.segs, t.n), f64(t.x0, t.z0, t.st), null, null, null, null, null, null, null, null, t.H]), ext: [] });
-export const tileOut = (i, j) => ({ b: block([i32(TILE_OUT, i, j)]), ext: [] });
-export const squareIn = (b) => ({ b: block([i32(SQ_IN)]), ext: [b] });
-export const squareOut = (a, c, far) => ({ b: block([i32(SQ_OUT, a, c, far)]), ext: [] });
-export const forget = () => ({ b: block([i32(FORGET)]), ext: [] });
+// ---- the ground: { b, ext } each, in order; the same eleven slots whatever it tells
+const told = (slots) => block([...slots, ...Array(11 - slots.length).fill(null)]);
+export const chunkIn = (c) => ({ b: told([i32(CHUNK_IN, c.ix, c.iz, c.nc), f64(c.x0, c.z0)]), ext: [c.pos, c.phys, c.idx, c.start, c.list, c.tk || null] });
+export const chunkOut = (ix, iz) => ({ b: told([i32(CHUNK_OUT, ix, iz)]), ext: [] });
+export const tileIn = (t) => ({ b: told([i32(TILE_IN, t.i, t.j, t.segs, t.n), f64(t.x0, t.z0, t.st), null, null, null, null, null, null, null, null, t.H]), ext: [] });
+export const tileOut = (i, j) => ({ b: told([i32(TILE_OUT, i, j)]), ext: [] });
+export const squareIn = (b) => ({ b: told([i32(SQ_IN)]), ext: [b] });
+export const squareOut = (a, c, far) => ({ b: told([i32(SQ_OUT, a, c, far)]), ext: [] });
+export const forget = () => ({ b: told([i32(FORGET)]), ext: [] });
 // all of it: G: ground.js Ground; T: the outer tiles' side; squares: squares.js message()
 export function groundIn(G, chunks = [], T = 0, tiles = [], squares = null) {
   const D = G.cityD, R = G.rs, A = R ? roadArrays(R) : null, I = squares?.index;
-  const b = block([i32(ALL), f64(G.half, G.step, G.hStep || 1, G.lsize || 0, D?.st || 1, T, ...(A ? A.d : [0, 0, 0, 0])), i32(G.N, G.hR || 0, D?.R || 0, R ? 1 : 0, ...(A ? A.n : [0, 0, 0]), I?.a0 || 0, I?.c0 || 0, I?.na || 0, I?.nc || 0), A?.jd, A?.jn, A?.jo, A?.jt, A?.ck, A?.cl, I?.is]);
+  const b = told([i32(ALL), f64(G.half, G.step, G.hStep || 1, G.lsize || 0, D?.st || 1, T, ...(A ? A.d : [0, 0, 0, 0])), i32(G.N, G.hR || 0, D?.R || 0, R ? 1 : 0, ...(A ? A.n : [0, 0, 0]), I?.a0 || 0, I?.c0 || 0, I?.na || 0, I?.nc || 0), A?.jd, A?.jn, A?.jo, A?.jt, A?.ck, A?.cl, I?.is]);
   return [{ b, ext: [G.H, G.Hh || null, D?.L || null, D?.t || null, ...(R ? [R.seg, R.start, R.ids, R.cs, R.sf] : [])] }, ...tiles.map(tileIn), ...chunks.map(chunkIn), ...(squares?.blocks || []).map(squareIn)];
 }
 

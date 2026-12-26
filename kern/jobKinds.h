@@ -12,7 +12,7 @@ enum JobKind { // (what each takes and gives: jobs.cpp, beside the code that doe
 };
 enum JobEnd { // (every one but the first says why, in words)
   JOB_DONE,
-  JOB_ASKS, /* it needs the heights of points this thread's ground hasn't got: four numbers each (ASK_*: which height, a spare one). It is sent again, the same bytes, with the answers */
+  JOB_ASKS, /* it needs the heights of points this thread's ground hasn't got: three numbers each (ASK_*: which height, a spare one). It is sent again, the same bytes, with the answers */
   JOB_CANT, /* not to be done here (its ground isn't in, a tape it can't follow): the page's side makes it */
   JOB_BAD, /* the job or the file it holds is broken. Nothing was done, and the next job isn't touched by it */
 };

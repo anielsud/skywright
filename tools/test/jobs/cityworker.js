@@ -1,9 +1,9 @@
-// The city worker (realCity.js lowJob, src/cityWorker.js) builds a low tile byte for byte as the page does
+// The city worker (realCity.js lowJob, kern/jobs.cpp) builds a low tile byte for byte as the page does
 // (buildLowStep): the few tiles with low buildings nearest the aircraft, each built on the page and then in the worker, compared: every
 // cell's mesh (its arrays as written, before the GPU upload empties them), the roof furniture's instances, the
 // occluders, the collision boxes (their numbers, parts, flags, look, and which mesh's vertices they damage). Also: the
 // worker is still there at the end (a throw in it puts the tiles back on the page for good, with only a warning).
-// And the tall buildings' far copies (realCity.js farSend, cityWorker.js 'far'): a group's jobs made on the page
+// And the tall buildings' far copies (realCity.js farSend, kern/cityFar.h): a group's jobs made on the page
 // (cityBuild.js farRun) and in a city worker of the check's own (the game's has its streaming to do), compared: each
 // job's own vertices, triangles, sectors, runs and levels (farCheck).
 // Real time (the worker's replies): a second or two.
@@ -16,7 +16,7 @@ import { reliefFlat } from '../../../src/cityKern.js';
 import { farRun, farOut, FAR_NP, LEVELS } from '../../../src/cityBuild.js';
 import { facadeTable } from '../../../src/facades.js';
 import { TALL } from '../../../src/cityFits.js';
-import { groundMessage } from '../../../src/pool.js';
+import { ownWorker } from './ownWorker.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // streaming's own jobs in the workers (if any) done first, as the city's update would
@@ -100,10 +100,10 @@ export async function farCheck(T, n = 8) {
   const grp = []; for (let r = 0; r < pk.n && pk.prm[r * FAR_NP] >= LEVELS[LEVELS.length - 2]; r++) if (mine(r)) grp.push(r);
   const js = jobs.slice(0, n - 1); if (grp.length) js.push({ ci: -1, recs: grp });
   farSlots({ pk, room: f.room }, js); // (each job's own slot of the room, as farPlan gives them: #403)
-  const w = new Worker(new URL('../../../src/cityWorker.js', import.meta.url), { type: 'module' });
-  city.cw(); w.postMessage(city.cwInit()); // (its settings first, as the game's lanes get them: the wall cut among them)
-  const r = await new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage({ type: 'far', id: 1, fac: facadeTable(), groups: [{ gid: 1, data: { prm: pk.prm, rings: pk.rings, pts: pk.pts, str: pk.str, edges: pk.edges, n: pk.n, I: f.I }, base: f.base, drop: true }], jobs: js.map((j) => ({ gid: 1, ...j, cx: f.cx, cz: f.cz })) }); });
-  w.terminate();
+  const w = ownWorker('city');
+  city.cw(); w.tell(city.cwInit()); // (its settings first, as the game's lanes get them: the wall cut among them)
+  const r = await w.send({ type: 'far', id: 1, fac: facadeTable(), groups: [{ gid: 1, data: { prm: pk.prm, rings: pk.rings, pts: pk.pts, str: pk.str, edges: pk.edges, n: pk.n, I: f.I }, base: f.base, drop: true }], jobs: js.map((j) => ({ gid: 1, ...j, cx: f.cx, cz: f.cz })) });
+  w.end();
   if (r.err) { T.check('the far worker ran', false, r.err); return; }
   const out = []; let used = 0, bad = 0, over = 0;
   for (let k = 0; k < js.length; k++) {
@@ -139,15 +139,15 @@ export async function tallCheck(T) {
   const x0 = H.x0 + gi * S, z0 = H.z0 + gj * S;
   if (LY) await T.until(() => LY.readyIn(x0 - 40, z0 - 40, x0 + S + 40, z0 + S + 40), { what: `tall group ${k}'s layout ground in`, timeout: 120 });
   city.cw(); // (its density map: the worker's init)
-  const w = new Worker(new URL('../../../src/streamWorker.js', import.meta.url), { type: 'module' }), post = (m, tr) => w.postMessage({ ...m, k: 'city', g: 0 }, tr), send = (m, tr) => new Promise((res) => { w.onmessage = (e) => res(e.data); post(m, tr); });
+  const w = ownWorker('city');
   let r, rounds = 0, nLy = 0, nWp = 0, onLy = 0;
   try {
-    post(city.cwInit());
-    if (crossOriginIsolated) w.postMessage(groundMessage(T.F.world)); // (#404: the ground as the game's lanes are sent it, the squares too, pool.js groundTo; then it asks for none)
-    const [msg, tr] = city.tallMsg(j, new Set(), []);
-    r = await send(msg, tr);
-    while (r.ask && rounds++ < 4) { const [m, tr2] = city.heights(r); nLy += m.hy.length; nWp += m.hw.length; for (const y of m.hy) if (y === y) onLy++; r = await send(m, tr2); }
-  } finally { w.terminate(); }
+    w.tell(city.cwInit());
+    if (crossOriginIsolated) w.ground(T.F.world); // (#404: the ground as the game's lanes are sent it, the squares too, pool.js groundTo; then it asks for none)
+    const [msg] = city.tallMsg(j, new Set(), []);
+    r = await w.send(msg);
+    while (r.ask && rounds++ < 4) { const [m] = city.heights(r); nLy += m.hy.length; nWp += m.hw.length; for (const y of m.hy) if (y === y) onLy++; r = await w.send(m); }
+  } finally { w.end(); }
   if (r.err || r.page) { T.check('the worker built the held group', false, r.err || 'it couldn\'t follow a tape (built on the page)'); city.tallBuilt(j); return; }
   /* its meshes worked out (kern/cityTall.h): every array, and the numbers of each mesh and cell */
   const num = (o) => Object.entries(o).filter(([, v]) => v === null || typeof v !== 'object' || (Array.isArray(v) && typeof v[0] !== 'object')).map(([q, v]) => [q, v instanceof Array ? v.map((x) => (Number.isFinite(x) ? x : String(x))) : v]).sort((a, b) => (a[0] < b[0] ? -1 : 1));

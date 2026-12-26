@@ -1,5 +1,5 @@
 // The ground's module (src/groundK.js calls it): many heights a call; and what's laid on it, a road tile's meshes a call
-// (src/roadWork.js): here, so that they read the one copy of the ground a thread has.
+// (jobs.cpp): here, so that they read the one copy of the ground a thread has.
 // in: build.cpp (the stream workers') and game.cpp (the page's)
 #include "mem.h"
 #include "ground.h"
@@ -43,11 +43,7 @@ EX(heights) void heights(const double* P, int n, double* o, int mode) {
 // a job of the roads (0 the network, 1 a tile, 2 a square's railways): its arrays, their lengths, whether this module has the
 // ground. 0: made; else it needs heights (askNew: x, z, what each) and is to be run again with them
 static int roadRun(int kind, const iptr* p, const i32* n, int g) { AP = p; AL = n; memset(RO, 0, sizeof RO); gI = 1e300; askNew = {}; if (kind == 0) netJob(); else if (kind == 1) tileJob(G, g); else railJob(G, g); return askNew.n; }
-EX(roadJob) int roadJob(int kind, const iptr* p, const i32* n, int g) { atHome = false; return roadRun(kind, p, n, g); }
 EX(roadOut) iptr* roadOut() { return RO; }
-// the same of a job that came as a block (0, 1); kp, kh: the nk heights answered so far, ab: the nab chunks not here. Then its answer, to be copied out as one (PK)
-EX(roadBlock) int roadBlock(int kind, const u8* B, const double* kp, const double* kh, int nk, const double* ab, int nab, int g) {
-  iptr* P = azero<iptr>(20); i32* N = azero<i32>(20); for (int q = 0; q < 16; q++) { P[q] = (iptr)inBlock<u8>(B, q); N[q] = countIn(B, q); } P[16] = (iptr)kp; N[16] = nk * 3; P[17] = (iptr)kh; N[17] = nk; P[18] = (iptr)ab; N[18] = nab; atHome = false; return roadRun(kind, P, N, g); }
 EX(roadPacked) const void* roadPacked(int kind) { packAnswer(kind); return &PK; }
 #ifndef IN_GAME
 #include "woods.h"

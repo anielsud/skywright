@@ -40,7 +40,7 @@ static void cityGone() { if (cityOn) nyc::cityForget(); cityOn = false; if (!LEN
 static void own(void* p) { if (!LENT && p) JG.own.push(p); }
 EX(jobPiece) void jobPiece(i32 i, i32 j, const float* pos, const float* phys, const u32* idx, const u32* start, const u32* list, const u8* tk);
 static int groundJob() {
-  if (!slots("48488414418484") || !many(0)) return bad("a ground message cut short"); const i32* I = in<i32>(0); const double* D = in<double>(1); const int ni = many(0), nd = many(1); gI = 1e300; gLast = 0;
+  if (!slots("48484144414") || !many(0)) return bad("a ground message cut short"); const i32* I = in<i32>(0); const double* D = in<double>(1); const int ni = many(0), nd = many(1); gI = 1e300; gLast = 0;
   switch (I[0]) {
     // all of it. 1 { half, step, hStep, the layout's chunks' side, the city grid's step, the outer tiles' side; the roads' half, S, cell, B }, 2 { N, hR, the city's cells a side, are there roads, their cells a side, junction
     // boxes, entries; the squares' a0, c0, na, nc }, 3-8 roadsSet's jd, jn, jo, jt, ck, cl, 9 which squares there are. ext: H, Hh, the city's L and t; the roads' seg, start, ids, cs, sf
@@ -125,8 +125,8 @@ static const char* const CITY_WHY[] = {"", "it needs the street lines", "a tile'
 static int cityBad(const char* s) { return bad("city worker: ", s); }
 static void cityAnswer(const double* I, int ni) {
   static const u8 Z[] = {1, 1, 2, 2, 4, 4, 4, 8}; const int SMALL = 512, SLAB = 16384; double* D = (double*)nyc::cityOut(); const int nT = nyc::taN; i32* L = nyc::taAt; one(D, nyc::cityOutN() * 8); one(I, ni * 8);
-  struct S { const void* p; i32 b, at; }; Vec<S> s; int slab = -1, so = SLAB; Vec<i32> big; // (pieces of one buffer lie together: a buffer is opened, then filled)
-  for (int k = 0; k < nT; k++) { double* q = D + L[k]; const i32 b = (i32)q[3] * Z[(int)q[1]]; if (b > SMALL) { big.push(k); continue; } if (so + b > SLAB) { slab++; so = 0; } s.push({(const void*)(uptr)q[2], b, slab}); q[2] = (2.0 + slab) * 65536 + so; so = (so + b + 7) & ~7; }
+  struct S { const void* p; i32 b, at; }; Vec<S> s; int slab = -1, so = 0; Vec<i32> big; // (pieces of one buffer lie together: a buffer is opened, then filled)
+  for (int k = 0; k < nT; k++) { double* q = D + L[k]; const i32 b = (i32)q[3] * Z[(int)q[1]]; if (b > SMALL) { big.push(k); continue; } if (slab < 0 || so + b > SLAB) { slab++; so = 0; } s.push({(const void*)(uptr)q[2], b, slab}); q[2] = (2.0 + slab) * 65536 + so; so = (so + b + 7) & ~7; }
   int at = 0; for (int b = 0; b <= slab; b++) { buf(); i32 o = 0; for (; at < s.n && s[at].at == b; at++) { piece(s[at].p, s[at].b, o); o = (o + s[at].b + 7) & ~7; } }
   for (int k = 0; k < big.n; k++) { double* q = D + L[big[k]]; one((const void*)(uptr)q[2], (i32)q[3] * Z[(int)q[1]]); q[2] = (double)(oB.n - 1) * 65536; }
 }

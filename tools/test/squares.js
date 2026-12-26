@@ -41,7 +41,7 @@ function town() {
 }
 // a level square at y with rectangles [kind, x0, x1, z0, z1] (m in it) side by side, packed (tools/test/newroads.js)
 export function level(R, y) { const M = sheet(Math.round(y * 100)); for (const [k, x0, x1, z0, z1] of R) M.quad(k, ...up(x0, x1, z0, z1, () => y)); return pack([mesh(M), new Uint8Array(0), new Uint8Array(0), new Uint8Array(0)]); }
-const K = async () => { const { instance } = await import('../../src/kernMod.js'), { WASM } = await import('../../vendor/kern/build.js'); return instance('build', WASM); };
+const K = async () => { return (await import('../../src/buildK.js')).buildOnce(); };
 const hold = (E, b, near = true) => { const h = new Uint32Array(b.buffer, b.byteOffset, 3), n = near ? h[2] : h[1], p = E.halloc(n) >>> 0; new Uint8Array(E.memory.buffer, p, n).set(b.subarray(0, n)); return E.squarePut(p); };
 const index = (E, L) => { let a0 = 1e9, c0 = 1e9, a1 = -1e9, c1 = -1e9; for (const [a, c] of L) { a0 = Math.min(a0, a); c0 = Math.min(c0, c); a1 = Math.max(a1, a); c1 = Math.max(c1, c); } const w = a1 - a0 + 1, h = c1 - c0 + 1, p = E.halloc(w * h) >>> 0, u = new Uint8Array(E.memory.buffer, p, w * h).fill(0); for (const [a, c] of L) u[(c - c0) * w + a - a0] = 1; E.squareIndex(a0, c0, w, h, p); E.hfree(p); };
 const ask = (E, P) => { E.areset(); const n = P.length / 3, p = E.aalloc(n * 24) >>> 0, o = E.aalloc(n * 56) >>> 0; new Float64Array(E.memory.buffer, p, n * 3).set(P); E.squareAsk(p, n, o); return new Float64Array(E.memory.buffer, o, n * 7).slice(); };
