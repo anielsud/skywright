@@ -121,7 +121,7 @@ export function making(G, run) {
     const photos = photosOf(loc, qualityTier(), G.core?.loop?.gfx, loc?.real && realData(loc)); /* (the aerial photos as the chip holds them; null: the JPEGs) */
     groundMapLoc(loc); const gmap = photos ? null : loadGroundMap(loc); // (the layout's ground map, #521: the streets painted into the imagery; its imagery full size)
     const squares = loadSquares(loc).then(withFits), far = keptHere ? null : farBytes(loc, squares); // (the far city's file with the rest)
-    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); run.loaded(f); }, road ? startAt : null), gmap, placesReady(), picturesReady(hangar.design), squares]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return photos ? photos.into(D) : D; }).then((D) => withFar(D, loc, far));
+    const place = Promise.all([loadReal(loc, qualityTier(), (f) => { rec.ld.files = performance.now(); run.loaded(f); }, road ? startAt : null, photos?.pixels), gmap, placesReady(), picturesReady(hangar.design), squares]).then(([D, m, , , sq]) => { if (D && m && !D.mapBmp) D.mapBmp = m; if (D) D.squares = sq; return photos ? photos.into(D) : D; }).then((D) => withFar(D, loc, far));
     place.then(() => { rec.ld.place = performance.now(); }, () => {});
     // (and the street cars' models, so the World is built with them: trafficModelsNow; never rejects)
     const cars = trafficModels(baseTier(qualityTier())); cars.then(() => { rec.ld.cars = performance.now(); });
@@ -218,7 +218,7 @@ export function making(G, run) {
     const touchUI = settings.touch === 'on' || (settings.touch === 'auto' && isTouch);
     const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; ctl.setVehicle(ctlKind[0]); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
     let mission = null;
-    if (cfg.mode === 'rings') mission = new RingRace(scene, world, ac, cfg.realism);
+    if (cfg.mode === 'rings') mission = new RingRace(world, ac, cfg.realism);
     else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
     const F = run.F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, events: [], sounds: [], cfgStart: start };
     F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)

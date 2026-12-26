@@ -66,10 +66,12 @@ async function prefetchLayout(index, dir, [x, z]) {
 
 // ---- the photographs: the browser's part. hiB, farB: their files, for a World of this tier (the largest texture there; a place with loc.img has a ready-made hi file per
 // tier, no resize). Sets D.hiBmp and D.farBmp, what is drawn (uniforms), and gives C++ their pixels, for the ground's, the grass's and the roofs' colours (2048 px is plenty)
-async function decodePhotos(D, hiB, farB, quality) {
+// px: the same pixels as the stored photos' worker gives them (photos.js pixels; { d, n } each): then neither file is fetched, and what is drawn comes after (photos.js into)
+async function decodePhotos(D, hiB, farB, quality, px) {
+  if (px) { const P = await px; if (!D.p) return; [D.hiBmp, D.farBmp] = [P.hi, P.far].map(({ n }) => ({ width: n, height: n })); D.photo(0, P.hi.d, P.hi.n); D.photo(1, P.far.d, P.far.n); return; }
   const texSize = quality === 'high' || quality === 'ultra' ? 4096 : 2048, fit = texSize < 4096 ? { resizeWidth: texSize, resizeHeight: texSize, resizeQuality: 'high' } : {};
   [D.hiBmp, D.farBmp] = await Promise.all([createImageBitmap(hiB, D.loc.img ? {} : fit), createImageBitmap(farB, fit)]); if (!D.p) return; /* (given up meanwhile) */
-  D.photo(0, D.hiBmp, 2048); D.photo(1, D.farBmp, Math.min(2048, D.farBmp.width));
+  { const n = Math.min(2048, D.farBmp.width); D.photo(0, pixels(D.hiBmp, 2048), 2048); D.photo(1, pixels(D.farBmp, n), n); }
 }
 function pixels(bmp, size) {
   const c = document.createElement('canvas'); c.width = c.height = size;
@@ -80,10 +82,10 @@ function pixels(bmp, size) {
 // Load (once) everything a real location needs. quality: the World's tier (smaller imagery textures on low/medium). Any file that is missing, broken or
 // made for other data or code fails it, by name; only the streamed land's backdrop, the statue's and the bridges' models can be done without.
 // startAt(meta, osm): where the flight will start, about ([x, z]; the baked layout's chunks there fetched with the rest)
-export async function loadReal(loc, quality = 'high', onProgress, startAt = null) {
+export async function loadReal(loc, quality = 'high', onProgress, startAt = null, px = null) {
   const id = loc.id, key = id + ':' + quality;
   if (cache.get(id)?.key === key) { cache.get(id).stream.prime(1500); return cache.get(id); } // (not awaited: see Load's WHOLE)
-  const D = new RealData(loc); try { await new Load(D, quality, onProgress, startAt).end; } catch (e) { D.free(); throw e; }
+  const D = new RealData(loc); try { await new Load(D, quality, onProgress, startAt, px).end; } catch (e) { D.free(); throw e; }
   D.key = key;
   cache.get(id)?.dispose();
   cache.set(id, D);
@@ -95,12 +97,13 @@ const TIERS = ['low', 'medium', 'high', 'ultra'], META = 0, OSM = 4, PHOTO = 8, 
 const WITHOUT = { [STATUE]: '[landmarks] statue model', [BRIDGES]: '[landmarks] bridges' }; // (said when it can't be had)
 const json = (b) => JSON.parse(new TextDecoder().decode(b));
 class Load {
-  constructor(D, quality, onProgress, startAt) {
-    const { E, loc } = D, lay = layoutWanted(), t = (s) => putIn(E, new TextEncoder().encode(s + '\0')); Object.assign(this, { D, E, quality, onProgress, startAt, dir: BASE + loc.id + '/', files: [], over: false }); this.end = new Promise((yes, no) => { this.yes = yes; this.no = no; });
+  constructor(D, quality, onProgress, startAt, px) {
+    const { E, loc } = D, lay = layoutWanted(), t = (s) => putIn(E, new TextEncoder().encode(s + '\0')); Object.assign(this, { D, E, quality, onProgress, startAt, px, dir: BASE + loc.id + '/', files: [], over: false }); this.end = new Promise((yes, no) => { this.yes = yes; this.no = no; });
     const dir = t(this.dir), photo = t(loc.img?.[quality] || 'hi.jpg'); this.n = E.ldOpen(D.p, dir, photo, TIERS.indexOf(quality), (lay && netBakeWanted() ? 4 : 0) | (lay ? 8 : 0) | (lay && setbacksWanted() ? 16 : 0)) >>> 0; E.hfree(dir); E.hfree(photo); loads.set(this.n, this); E.ldGo(this.n);
   }
   // C++ asks for file k of it. What the page opens itself stays here (files), the rest's bytes go in
   ask(id, k, path) {
+    if (this.px && (k === PHOTO || k === PHOTO_FAR)) { this.files[k] = null; Promise.resolve().then(() => this.came(id, k)); return; }
     const p = (this.files[k] = (async () => { const r = await fetch(path); if (!r.ok) throw new Error(`${path}: ${r.status}`); return k === PHOTO || k === PHOTO_FAR ? r.blob() : r.arrayBuffer(); })());
     p.then((b) => this.came(id, k, path, b), (e) => { if (WITHOUT[k]) console.warn(WITHOUT[k], e); this.lost(id, e); });
   }
@@ -120,7 +123,7 @@ class Load {
     const { D, dir, quality } = this, { id } = D.loc, z = await this.files[k], named = dir + { [CITY]: 'city.bin.gz', [NET]: 'net.bin.gz', [SETBACKS]: 'setbacks.bin.gz', [BRIDGES]: bridgesFile(quality) }[k]; if (this.over) return;
     switch (k) {
       // (all of the data is in by now: the JavaScript that reads more of meta.json and osm.json than C++ does has them parsed; the start's chunks of the layout begin to come)
-      case PHOTO: D.meta = json(await this.files[META]); D.osm = json(await this.files[OSM]); this.pre = this.startAt && this.files[LAYOUT]?.then((b) => prefetchLayout(json(b), dir + 'layout/', this.startAt(D.meta, D.osm))).catch(() => null); await decodePhotos(D, z, await this.files[PHOTO_FAR], quality); return;
+      case PHOTO: D.meta = json(await this.files[META]); D.osm = json(await this.files[OSM]); this.pre = this.startAt && this.files[LAYOUT]?.then((b) => prefetchLayout(json(b), dir + 'layout/', this.startAt(D.meta, D.osm))).catch(() => null); await decodePhotos(D, z, await this.files[PHOTO_FAR], quality, this.px); return;
       // the streamed land the first view reaches past the coarse square: requested now, not waited for (up to 3 s on a cold
       // cache). Ground built before a tile arrives samples a coarser level or the edge means, and is rebuilt when it does
       // (geostream.js miss/rects -> World.invalidateArea; World's attach starts that bookkeeping afresh). Never fails.
@@ -158,8 +161,8 @@ export class RealData {
     if (!E.pdTake(this.p, k, b, u.length) && E.pdMust(k)) throw new Error(dir + this.why());
     if (k === 0) this.meta = JSON.parse(new TextDecoder().decode(u)); else if (k === 4) this.osm = JSON.parse(new TextDecoder().decode(u));
   }
-  // photograph q (0 the detailed square's, 1 the coarse): its pixels, n x n
-  photo(q, bmp, n) { const { E } = this, d = pixels(bmp, n), p = E.pdPhoto(this.p, q, n) >>> 0; if (!p) throw new Error('no memory left for a photograph'); new Uint8Array(E.memory.buffer, p, d.length).set(d); }
+  // photograph q (0 the detailed square's, 1 the coarse): its pixels, n x n, RGBA
+  photo(q, d, n) { const { E } = this, p = E.pdPhoto(this.p, q, n) >>> 0; if (!p) throw new Error('no memory left for a photograph'); new Uint8Array(E.memory.buffer, p, d.length).set(d); }
   // all of it in
   ready(dir = '') {
     const { E, meta } = this, g = E.pdReady(this.p) >>> 0; if (!g) throw new Error(dir + this.why()); const wl = this.loc.water;

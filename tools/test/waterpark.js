@@ -114,7 +114,7 @@ export function siteCheck(S) {
     if (w.roadSurf?.q(p.x, p.z, true)) bridge++;
     if (M) nearM = Math.min(nearM, Math.hypot(p.x - M.x, p.z - M.z));
   }
-  return { site: WP.site, n, dry, shallow, built, bridge, minDepth: r2(minD), marinaDist: Math.round(nearM), stats: WP.stats, wl: r2(P.O.y) };
+  return { site: WP.site, n, dry, shallow, built, bridge, minDepth: r2(minD), marinaDist: Math.round(nearM), stats: { ...WP.stats, ...drawnOf(P) }, wl: r2(P.O.y) };
 }
 export function run(opts = {}) {
   const S = window.__sky, F = S.F; F.paused = true;
@@ -131,6 +131,8 @@ export function run(opts = {}) {
   return out;
 }
 // [name, ok, why] for every assertion on a report (run()'s shape: site, mega, kids, kick, slalom, wrong; any may be left out)
+// what's drawn of a park (kern/sited.h: a draw for each material's mesh of its model)
+const drawnOf = (P) => { const M = Object.values(P.model.meshes()); return { draws: M.length, tris: M.reduce((n, g) => n + g.index.count / 3, 0) }; };
 export const MAX_DRAWS = 6, MAX_TRIS = 32000;
 export function judge(r, loc) {
   const out = [], add = (name, ok, why = '') => out.push([`${loc}: ${name}`, !!ok, why]), s = r.site;

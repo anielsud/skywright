@@ -2,6 +2,7 @@
 // src/shaders.js FOG; src/moon.js), which kern/weather.h was ported from. weather(W, seed): it, running beside a World of now (suites weatherk, airdraw). As it was, but for what
 // isn't the weather's (the lamps and the hills' shadows: here only numbers), its chances (its own row of them, to match), its clouds (cloudField.js) and the flash by the clock.
 import * as THREE from 'three';
+import { waterWas } from './waterWas.js';
 import { mulberry32, smoothstep, clamp } from '../../../../src/noise.js';
 import { placeLook } from '../../../../src/placeLook.js';
 import { moonAge } from '../../../../src/moon.js';
@@ -505,7 +506,7 @@ export const WAS = {
 // one beside the World W (whose places, ground and quality it reads): what is set on W is told it too; update() is the test's to call after W's. seed: both rows of chances
 export function weather(W, seed = 1) {
   const O = Object.create(W), own = (o) => { for (const k of Object.keys(o)) Object.defineProperty(O, k, { value: o[k], writable: true, configurable: true, enumerable: true }); };
-  const V = () => new THREE.Vector3(), w = (v) => ({ value: v }), U = W.waterU, waterU = { ...U, sunDir: w(V()), sunCol: w(new THREE.Color()), skyZen: w(new THREE.Color()), skyHor: w(new THREE.Color()), amb: w(1), rough: w(0.35) };
+  const V = () => new THREE.Vector3(), w = (v) => ({ value: v }), U = waterWas(W).U, waterU = { ...U, sunDir: w(V()), sunCol: w(new THREE.Color()), skyZen: w(new THREE.Color()), skyHor: w(new THREE.Color()), amb: w(1), rough: w(0.35) };
   own({ ...Object.fromEntries(Object.entries(WAS)), now: W, scene: { userData: {}, fog: null }, rand: mulberry32(seed), windBase: V(), gust: V(), gustT: V(), t: W.t, W: null, weatherId: W.weatherId, waterU, satWB: w(new THREE.Vector4(1, 1, 1, 1)), rockSun: w(new THREE.Vector4()), water: { x: 0, y: W.waterLevel, z: 0, scale: 1 }, clouds: new CloudField(W.q.clouds >= 1 ? 3200 : 1800),
     time: 0, moonAge: W.moonAge, cloudDetail: W.cloudDetail, night: false, sunElev: 0, moonElev: 0, lightsK: 0, deckNight: 0, flash: 0, nextBolt: 5, sunDir: null, moonDir: null, lightDir: null, cloudAnchor: null, atmoKey: null, cloudLitDir: null, thermals: [], cloudList: [], envDirty: true, skyLite: false, sun: null, hemi: null, atmo: null, sky: null, deck: null, deck2: null, space: null, rain: null, snow: null, fogColor: null, lamps: null, moonLight: 0 });
   FOG.fogEnd.value = W.fogEnd; FOG.fogSpace.value = PLANET.space.value = 0; O.buildSky(); O.buildPrecip(); O.space = new SpaceView(O); O.setWeather(W.weatherId); O.setTime(W.time); W.wx.E.wxReset(W.wx.p, seed);

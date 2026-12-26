@@ -26,11 +26,13 @@ struct Photo {
             case SG_TEX_SRGB_ASTC_8X8: f = F::cTFASTC_LDR_8x8_RGBA; return w == 8 && h == 8;
             case SG_TEX_SRGB_BC7: f = F::cTFBC7_RGBA; return true;
             case SG_TEX_SRGB_ETC2: f = F::cTFETC1_RGB; return true;
+            case SG_TEX_SRGB8_A8: f = F::cTFRGBA32; return true; /* (plain pixels: what the page reads colours of) */
             default: return false;
         }
     }
     uint32_t blocks(uint32_t level, basist::transcoder_texture_format f) const {
-        const uint32_t w = std::max(1u, width() >> level), h = std::max(1u, height() >> level), bw = basist::basis_get_block_width(f), bh = basist::basis_get_block_height(f);
+        const uint32_t w = std::max(1u, width() >> level), h = std::max(1u, height() >> level); if (basist::basis_transcoder_format_is_uncompressed(f)) return w * h; /* (pixels, not blocks) */
+        const uint32_t bw = basist::basis_get_block_width(f), bh = basist::basis_get_block_height(f);
         return ((w + bw - 1) / bw) * ((h + bh - 1) / bh);
     }
     uint32_t bytes(uint32_t level, uint32_t format) const {

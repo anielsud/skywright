@@ -2,8 +2,8 @@
 #pragma once
 #include "ways.h"
 #include "parts.h"
-// a packed square opened: its block (the arena's, till the next job); 0: squareErr says why
-EX(squareOpen) squares::Head* squareOpen(const u8* b, u32 n, int a, int c, int far, int lowSea) { return squares::open(b, n, a, c, far, lowSea); }
+// a packed square opened: its block (the arena's, till the next job); 0: squareErr says why (squares.h SAID). held: a near one's far square, opened
+EX(squareOpen) squares::Head* squareOpen(const u8* b, u32 n, int a, int c, int far, int lowSea, const squares::Head* held) { return squares::open(b, n, a, c, far, lowSea, held); }
 EX(squareErr) int squareErr() { return squares::err | squares::errAt << 8; }
 EX(squareIndex) void squareIndex(int a0, int c0, int na, int nc, const u8* is) { squares::index(a0, c0, na, nc, is); }
 EX(squarePut) int squarePut(squares::Head* h) { return squares::put(h); }

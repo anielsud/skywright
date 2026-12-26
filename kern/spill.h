@@ -63,11 +63,12 @@ static void fall(const double* f, int k) { // f: x, z, search radius, the drop s
 }
 // the cliff detail (n 0: none). d: x0, z0, step, metres a unit; K: its cells; D: their steps
 EX(spillLift) void spillLift(const double* d, int n, int sub, const i32* K, const i16* D) { L = {d[0], d[1], d[2], d[3], n, sub, K, D, {}}; for (int c = 0; c < n; c++) L.at.set((i64)K[c * 2] * 100000 + K[c * 2 + 1], c); }
-// streams: n of them, each half its width then its points (x, z) from start[k] on: rivers first (what is drawn first at a lower level); falls: n of them, 5 numbers each. o: where
-// the points, edges, directions (streams) or puffs, triangles and (falls) what was found are, how many of each, and how many corners are the rivers'
-EX(spillMake) void spillMake(int falls, const double* A, const i32* start, int n, iptr* o) {
+// streams: n of them, each half its width then its points (x, z) from start[k] on: rivers first (what is drawn first at a lower level); falls: n of them, 5 numbers each. -> what is drawn of them, there as long as
+// the World is; o: (falls) where what was found is, how much of it
+EX(spillMake) Spilt* spillMake(int falls, const double* A, const i32* start, int n, iptr* o) {
   R = {}; if (falls) for (int k = 0; k < n; k++) fall(A + k * 5, k);
   else for (int big = 1; big >= 0; big--) { for (int k = 0; k < n; k++) { const double* p = A + start[k]; const int m = (start[k + 1] - start[k] - 1) / 2; if (m > 1 && (p[0] >= 5) == (big == 1)) stream(p[0], p + 1, m); } if (big) R.nRiver = R.idx.n; }
-  Vec<float>& e = falls ? R.puff : R.dir; const iptr v[11] = {(iptr)R.pos.p, (iptr)R.st.p, (iptr)e.p, (iptr)R.idx.p, (iptr)R.at.p, R.pos.n, R.st.n, e.n, R.idx.n, R.at.n, R.nRiver}; for (int k = 0; k < 11; k++) o[k] = v[k];
+  const auto kept = [](const auto& v) { auto* p = v.p; const u32 b = (u32)v.n * (u32)sizeof *p; p = (decltype(p))halloc(b + 4); memcpy(p, v.p, b); return p; }; const Vec<float>& e = falls ? R.puff : R.dir; o[0] = (iptr)R.at.p; o[1] = R.at.n;
+  Spilt* s = (Spilt*)halloc(sizeof(Spilt)); *s = {kept(R.pos), kept(R.st), kept(e), kept(R.idx), R.pos.n / 3, e.n, R.idx.n, R.nRiver}; return s;
 }
 }

@@ -3,15 +3,12 @@
 // there should be and at what detail, their heights (the place's own, so the land carries on seamlessly), their maps (baked exactly as
 // the core's, drawn with its material: crossing the core's edge changes nothing in the look of the ground) and the sea floor's depths
 // for the water. When to tell the trees and how long a frame's share lasts are its too. Here: who is told of what, and the page's record of each tile.
-import * as THREE from 'three';
 import { Place } from './place.js';
 import { sampleTile } from './ground.js';
 import { grant, spent } from './frameBudget.js';
 import { FarField } from './farfield.js';
 import { placeLook } from './placeLook.js';
 import { OuterK } from './fieldK.js';
-
-const SEA = 512; // (kern/outer.h)
 
 export class TerrainTiles {
   constructor(world) {
@@ -35,7 +32,7 @@ export class TerrainTiles {
     // work is time-sliced (a few ms per frame) so streaming never causes a hitch, even on a tablet (stepClock.js:
     // under the test stepper, 48 slices a step instead)
     const busy = K.left() > 0; K.budget(busy ? grant('tiles', 4) : 4, 48); // (the frame's share of streaming, frameBudget.js)
-    for (let r; (r = K.run(cam.x, cam.z)); ) { if (r === 2) this.built(K.tile()); else this.seaFloor(); }
+    for (let r; (r = K.run(cam.x, cam.z)); ) if (r === 2) this.built(K.tile()); // (3: the sea floor's depths, which the water takes from there itself)
     if (busy) spent('tiles');
     this.far.update(cam, K.left() ? 1.5 : 3);
     // vegetation lives in Flora; tell it when the tiles under it change
@@ -45,11 +42,8 @@ export class TerrainTiles {
     const T = this.size, m = t.maps, h = T / (t.segs * 2) / 2; t.maps = null; t.x0 = t.i * T; t.z0 = t.j * T; t.st = T / t.segs;
     t.draw = m && { ...m, alb: m.alb.slice(), nor: m.nor.slice(), /* (copies: the module's own are gone once its memory grows, which putting the tile's heights in may do) */ orig: [t.x0 - h, t.z0 - h], span: T + h * 2 }; this.tiles.set(this.key(t.i, t.j), t); this.tileNote(t, true);
   }
-  // Sea-floor heights around the camera for the water shader (shallows and surf beyond the core map)
-  seaFloor() {
-    const U = this.w.waterU; if (!U) return; if (!this.depthData) { this.depthData = new Uint16Array(SEA * SEA); this.depthTex = new THREE.DataTexture(this.depthData, SEA, SEA, THREE.RedFormat, THREE.HalfFloatType); this.depthTex.magFilter = this.depthTex.minFilter = THREE.LinearFilter; }
-    const [x, z, span] = this.K.sea(this.depthData); this.depthTex.needsUpdate = true; U.outerTex.value = this.depthTex; U.outerOrigin.value.set(x, z); U.outerSize.value = span;
-  }
+  // where the C++ has the water's part of it: the sea-floor heights around the camera (shallows and surf beyond the core map), the dry squares (kern/farWater.h); 0: not begun yet
+  get water() { return this.K ? this.K.water : 0; }
   // height at (x,z) from a built tile (matches its triangles), else straight from the height function
   sample(x, z) {
     const T = this.size, t = this.tiles.get(this.key(Math.floor(x / T), Math.floor(z / T)));

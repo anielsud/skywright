@@ -6,7 +6,7 @@
 // Data-driven: a park is a layout (where everything goes along the track: LAYOUTS) plus a placement (sites.js: its
 // spot, pinned)
 // plus a theme (its look). What stands on the pad is a stored model, built by tools/models/parks/stunt.mjs from both of those (after a
-// change to a layout or a builder: tools/models/bake.mjs); the pad itself, coloured from the real ground, is made here. The materials.
+// change to a layout or a builder: tools/models/bake.mjs); the pad itself, coloured from the real ground, is made for it (sitesK.js stuntPad). Drawn by kern/sited.h.
 // The Grand Canyon also has the daredevil canyon jump (evelJump.js); StuntParks holds a location's sites.
 //
 // Everything you can drive on is also a triangle in a site's CollisionMesh (collide.js): the flight model's wheel rays
@@ -21,7 +21,7 @@
 import * as THREE from 'three';
 import { smoothstep } from './noise.js';
 import { stuntPad } from './sitesK.js';
-import { Site, THEMES, V, col, stuntMaterials } from './stuntKit.js';
+import { Site, THEMES, V, col } from './stuntKit.js';
 import { STUNT_SITES } from './sites.js';
 import { EvelJump, planEvel } from './evelJump.js';
 import { ParksK, WAYS_IN, nums, ints } from './parksK.js';
@@ -89,36 +89,28 @@ export function planStunts(w, cfg) {
   return plan;
 }
 
-// A location's stunt sites (the park, and the canyon jump where there is one), with one set of materials.
+// A location's stunt sites (the park, and the canyon jump where there is one). board: whose signs they show (stuntKit.js THEME_SIGNS)
 export class StuntParks {
   constructor(world, plan) {
     const t0 = performance.now();
-    this.plan = plan; this.mats = stuntMaterials(plan.theme); this.K = new ParksK(world);
-    this.park = new StuntPark(world, plan, this.mats);
-    this.evel = plan.evel ? new EvelJump(world, plan.evel, this.mats) : null;
+    this.plan = plan; this.board = plan.theme.signs.style; this.K = new ParksK(world);
+    this.park = new StuntPark(world, plan);
+    this.evel = plan.evel ? new EvelJump(world, plan.evel) : null;
     this.sites = [this.park, this.evel].filter(Boolean);
     for (const s of this.sites) this.K.site(s, (...a) => s.put(...a));
     this.start = this.park.start;
-    this.stats = { tris: 0, collTris: 0, draws: 0 };
+    this.stats = { collTris: 0 };
     for (const s of this.sites) for (const k of Object.keys(this.stats)) this.stats[k] += s.stats[k];
     this.stats.buildMs = Math.round(performance.now() - t0); this.stats.planMs = plan.ms;
   }
   // where a car starts: 'evel' at the canyon jump's run-up (where there is one), anything else at the park's arch
   startFor(start) { return (start === 'evel' && this.evel?.start) || this.park.start; }
   // (collision: each site's CollisionMesh is in World.surfs, which the flight model's wheel rays and hull points query)
-  update(dt, world, cam) {
-    const night = world.night || (world.W?.dark ?? 0) > 0.55;
-    if (night !== this.night) { this.night = night; this.mats.lamp.emissiveIntensity = night ? 7 : 0.4; this.mats.sign.emissiveIntensity = night ? 0.9 : 0.25; }
-    for (const s of this.sites) s.update(night, cam, dt);
-  }
   // a vehicle, dt on, through them (kern/parks.h): what's said of it, or null
   drive(ac, dt) { return this.K.drive(ac, dt, WAYS_IN.stunts); }
   // which feature a vehicle is at, for analytics (main.js part_lost): { feature, x, z } in the site's own frame, or null
   where(ac) { for (const s of this.sites) { const w = s.where?.(ac); if (w) return w; } return null; }
-  dispose() {
-    this.K.end(); for (const s of this.sites) s.dispose();
-    for (const m of Object.values(this.mats)) { if (m.map && m.map !== this.mats.pool.map) m.map.dispose(); m.dispose(); }
-  }
+  dispose() { this.K.end(); }
 }
 
 // Where the ground turns, the same for the model (tools/models/parks/stunt.mjs) and for what keeps a car on it below:
@@ -135,13 +127,13 @@ export function bowlOf() {
 }
 
 export class StuntPark extends Site {
-  constructor(world, plan, mats) {
+  constructor(world, plan) {
     const t0 = performance.now(), P = plan.park, M = `stunt.${plan.cfg.theme || 'canyon'}`;
     super(world, V(P.x, P.h, P.z), P.yaw, M);
     this.L = plan.layout; this.XS = this.L.XS; this.link = P.link; this.bankInfo = bankOf(!!P.link); this.bowlInfo = bowlOf();
     const { loop, guide, gapAt, jumpAim, trees } = this.model, at = (i) => V(guide[i], guide[i + 1], guide[i + 2]), F = Array.from({ length: guide.length / 12 }, (_, i) => ({ p: at(i * 12), t: at(i * 12 + 3), b: at(i * 12 + 6), n: at(i * 12 + 9) }));
     this.loopInfo = { ...loop, guide: F, frames: F.slice(loop.lead) }; this.gapAt = gapAt; this.jumpAim = jumpAim;
-    this.buildMeshes(world, mats, 'stuntPark', this.pad(plan.theme));
+    this.ground = this.pad(plan.theme);
     // the island's own palms (flora.js: textured fronds, ringed trunks, wind sway, LODs, impostors far away), placed as
     // fixed trees round the park: they match the forest behind and cost one instance each instead of park geometry
     if (world.flora?.kinds?.palm) world.flora.addTrees(trees.map(([x, z, h]) => { const p = this.W(V(x, 0, z)); return { x: p.x, z: p.z, kind: 'palm', scale: h / 12 }; }));
@@ -166,7 +158,7 @@ export class StuntPark extends Site {
     const [PX, PZ] = this.L.pad, real = this.w.real; let c = null;
     if (real) { const step = 6, nx = Math.round((PX * 2) / step) + 1, nz = Math.round((PZ * 2) / step) + 1, cc = new THREE.Color(); c = new Float64Array(nx * nz * 3);
       for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k += 3) { const p = this.W(V(-PX + i * step, 0, -PZ + j * step)); real.color(p.x, p.z, cc); cc.convertSRGBToLinear(); c[k] = cc.r; c[k + 1] = cc.g; c[k + 2] = cc.b; } }
-    return stuntPad(this.w.loc.seed, this.L.pad, this.XS, RT, col(T.pad[0]), col(T.pad[1]), c);
+    return stuntPad(this.w, this.w.loc.seed, this.L.pad, this.XS, RT, col(T.pad[0]), col(T.pad[1]), c);
   }
 
   // ---- per frame ----

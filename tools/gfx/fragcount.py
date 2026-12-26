@@ -79,7 +79,7 @@ COUNT = r"""(async (opts) => {
 
 GROUPS = {
     'ground': ['world.terrain', 'world.patch', 'world.detail', 'world.tiles.group', 'farfield', 'world.layout.group', 'airport.ground', 'dev.grid'],
-    'city': ['world.towns.city', 'world.towns.city.far', 'world.towns.city.sky', 'world.towns.city.furn', 'farCity', 'world.airportLOD'],
+    'city': ['world.towns.city', 'world.towns.city.far', 'world.towns.city.sky', 'world.towns.city.furn', 'farCity', 'world.airportLOD', 'world.parked'],
     'flora': ['world.flora.group', 'canopy'],
     'traffic': ['traffic.cars', 'traffic.signals', 'traffic.pattern', 'traffic.heli', 'traffic.birds', 'traffic.boats', 'world.crowd.group', 'world.crowd.fallers', 'walker'],
     'vehicle': ['F.ac.root', 'F.ac.crew'],

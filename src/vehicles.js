@@ -54,7 +54,7 @@ export class Vehicles {
     const T = world.towns?.parkSpots || [], spots = Float64Array.from(T.flatMap((s) => [s.x, s.z, s.yaw])), towns = Float64Array.from(world.net.towns.flatMap((t) => [t.c.x, t.c.z, t.dir.x, t.dir.z, t.size]));
     E.areset(); const d = [Float64Array.of(world.loc.seed + 77, FIRE.x, FIRE.z), Int32Array.of(base, tier, city ? 1 : 0, birds.length * 20, birds.length, lay ? 1 : 0, S ? 1 : 0, T.length, world.net.towns.length), spots, towns].map((A) => putIn(E, A)), ask = { L, C: L.C, E, world, asked: StreetK.prototype.asked };
     const street = StreetK.prototype.call.call(ask, () => E.trPlace_(G, ...d, DRIVEN[world.qName] || DRIVEN.medium)); d.forEach((p) => E.hfree(p));
-    this.K = new StreetK(world, street, { L, flocks: birds.length }); const { ends } = WorldK.of(world); ends.add(this.gone = () => { this.K.end(); this.signals.dispose(); ends.delete(this.gone); }); // (a World that goes first lets go of them: afterwards nothing can be asked of its place in the module)
+    this.K = new StreetK(world, street, { L, flocks: birds.length }); const { ends } = WorldK.of(world); ends.add(this.gone = () => { this.offActive?.(); this.offActive = null; /* (nor told of ground that comes: there is nothing of them left to put on it) */ this.K.end(); this.signals.dispose(); ends.delete(this.gone); }); // (a World that goes first lets go of them: afterwards nothing can be asked of its place in the module)
     // a baked layout chunk's surface arrived (#294): the lanes, turns, parked cars and signals in it onto it
     this.offActive = lay?.onActive((b) => this.K.laid(b, this.signals.p || 0));
     this.models = {}; // type -> meta (L, wheels, lights), once loaded
@@ -111,5 +111,5 @@ export class Vehicles {
   contacts(dt, { ac = null, walker = null, env = null } = {}) {
     const on = ac && !ac.dead, [bump, knocked] = this.K.contacts({ walker, env }, on ? (K, f) => lent(ac, K, f) : (K, f) => f(0, 0, 0)); return { bump, knocked };
   }
-  dispose() { this.disposed = true; this.offActive?.(); this.offActive = null; /* (the kept World's layout lets go of this flight's traffic) */ this.group.parent?.remove(this.group); this.gone(); this.blob?.geometry.dispose(); this.blob?.material.dispose(); this.lamps.dispose(); }
+  dispose() { this.disposed = true; /* (gone: the kept World's layout lets go of this flight's traffic) */ this.group.parent?.remove(this.group); this.gone(); this.blob?.geometry.dispose(); this.blob?.material.dispose(); this.lamps.dispose(); }
 }

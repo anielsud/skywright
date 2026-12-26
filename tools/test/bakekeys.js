@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { posix } from 'node:path';
 import { NET_CODE } from '../bake/network.mjs';
 import { look, said, table, KINDS, PLACES, rekeyed } from '../bake/stamps.mjs';
-import { STAMPS } from '../../src/stamps.js';
+import { STAMPS, wanted } from '../../src/stamps.js';
 import { SETBACK_CODE } from '../../src/layout/setbacks.js';
 import { MESH_CODE } from '../../src/layout/meshPack.js';
 import { createHash } from 'node:crypto';
@@ -36,7 +36,7 @@ export async function runCase(c) {
         { name: `${id}: measured ground off, no fine.bin.gz`, ok: !existsSync(`${REPO}assets/real/${id}/fine.bin.gz`), why: 'run tools/realworld/demground.py ' + id }]); }
   if (c.stamps) { // (the table; and a file stamped anew is the same but for its stamp)
     const u = new Uint8Array(gunzipSync(readFileSync(`${REPO}assets/real/islands/net.bin.gz`))), body = (b) => Buffer.from(b.subarray(4 + new DataView(b.buffer, b.byteOffset).getUint32(0, true))), H = (b) => JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + new DataView(b.buffer, b.byteOffset).getUint32(0, true)))), a = rekeyed(u, 'another, longer by far than the one it had, and with "quotes" in it, for the padding'), b = rekeyed(a, H(u).key);
-    return [{ name: 'the game reads the table the tool writes', ok: JSON.stringify(STAMPS) === JSON.stringify(table()), why: `${Object.values(STAMPS).reduce((n, o) => n + Object.keys(o).length, 0)} stamps` }, { name: 'a file stamped anew is the same but for its stamp', ok: !Buffer.compare(body(a), body(u)) && !Buffer.compare(Buffer.from(b), Buffer.from(u)) && JSON.stringify({ ...H(a), key: 0 }) === JSON.stringify({ ...H(u), key: 0 }), why: `${u.length} bytes` }];
+    return [{ name: 'the game reads the table the tool writes', ok: JSON.stringify(Object.keys(STAMPS)) === JSON.stringify(Object.keys(table())) && Object.entries(table()).every(([id, o]) => Object.keys(o).length === Object.keys(STAMPS[id]).length && Object.entries(o).every(([k, v]) => wanted(id, k) === v)), why: `${Object.values(STAMPS).reduce((n, o) => n + Object.keys(o).length, 0)} stamps` }, { name: 'a file stamped anew is the same but for its stamp', ok: !Buffer.compare(body(a), body(u)) && !Buffer.compare(Buffer.from(b), Buffer.from(u)) && JSON.stringify({ ...H(a), key: 0 }) === JSON.stringify({ ...H(u), key: 0 }), why: `${u.length} bytes` }, { name: 'no stamp in the table looks like a secret key', ok: !/[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{8}/.test(JSON.stringify(STAMPS)), why: 'its parts are written with : between them' }];
   }
   if (c.mesh) { // (MESH_CODE: mesh.js's imports, all of them, and meshPack.js: a file left out could change the meshes without staling the bake)
     const seen = new Set(), walk = (f) => { if (seen.has(f)) return; seen.add(f); for (const m of readFileSync(REPO + f, 'utf8').matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)) if (m[1] !== 'three') walk(posix.normalize(posix.join(posix.dirname(f), m[1]))); };

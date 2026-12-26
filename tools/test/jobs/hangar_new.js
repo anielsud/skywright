@@ -210,7 +210,7 @@ const stages = () => { const L = (window.__stages = []), loop = S().gfx.core.loo
 export async function high(loc = 'islands') {
   const fails = [], s = S(), was = s.settings.quality, out = {}, stage = stages();
   try {
-    s.settings.quality = 'high'; s.applyQuality?.();
+    s.settings.quality = 'high'; /* (nothing else told: a quality set just before the start is this flight's, its photographs too) */
     Object.assign(s.flightCfg, { location: loc, online: false, mode: 'free', start: 'runway' }); s.hangar.load(s.presets[0]); s.startFlight();
     for (let k = 0; k < 6000 && !(s.F && !s.F.warm); k++) await frames(1); stage('loading');
     for (let k = 0; k < 6000 && !(s.F && s.F.t > 3 && !s.F.warm); k++) await frames(1); stage('3 s flown');
@@ -218,6 +218,7 @@ export async function high(loc = 'islands') {
     const c = s.gfx.core, L = c.layers, rep = L.report(), st0 = c.stats;
     for (const [k, v] of Object.entries(rep)) if (v.failed) fails.push(`layer ${k}: ${v.failed}`);
     if (s.F.world.qName !== 'high') fails.push(`the flight's tier is ${s.F.world.qName}`);
+    { const w = s.F.world.terrainMat.userData.U.satHi?.value?.image?.width; if (!(w > 2048)) fails.push(`the place's photograph is ${w} across, Low's and Medium's: it was loaded for another quality than High`); }
     if (!st0?.shadowOn) fails.push('the shadow map is off at High');
     if (!(st0?.shadowCasters > 0)) fails.push('nothing casts at High');
     const TL = L.live.get('world.towns.chunks')?.ctx?.S, TA = s.F.world.towns?.mat?._A; /* (#642 Medium 3: the towns' lean bake reads the atlas Classic's town material draws at this tier) */

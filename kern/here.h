@@ -7,7 +7,7 @@
 namespace game { struct Laying; static inline Laying*& theLaying(); struct Making; }
 struct OnePlace {
   Heap* mem; Heap own; // (mem: what is made while here: its own, or HOME)
-  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Site site; game::airport::Airport air; game::Laying* laying; roadnet::Held roads; game::Making* making; // (making: its World's build, place.h)
+  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Building site; game::airport::Airport air; game::Laying* laying; roadnet::Held roads; game::Making* making; // (making: its World's build, place.h)
   constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures(), site(), air(), laying(0), roads(), making(0) {}
 };
 static constinit OnePlace NOWHERE(&HOME), LANDS(0); static OnePlace* thePlace = &NOWHERE;
@@ -28,12 +28,16 @@ static inline Hits& theHits() { return thePlace->hits; }
 static inline Flown& theFlown() { return thePlace->flown; }
 static inline Pen& thePen() { return thePlace->pen; }
 static inline Held& theHeld() { return thePlace->held; }
-static inline sites::Site& sites::theSite() { return thePlace->site; }
+static inline sites::Building& sites::theSite() { return thePlace->site; }
 static inline airport::Airport& airport::theAir() { return thePlace->air; }
 static inline Laying*& theLaying() { return thePlace->laying; }
 static inline vil::Made& vil::theMade() { return thePlace->village; }
 }
+#ifdef __wasm__
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
+#else
+#include <new>
+#endif
 using game::goTo;
 EX(worldIn) void worldIn(OnePlace* p) { goTo(p ? p : &NOWHERE); } // (0: none)
 // a new one, nothing in it; 0: there are too many

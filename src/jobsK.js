@@ -79,13 +79,13 @@ class Flora {
   in(o, r) { return o.kind === WOODS ? null : r.end === DONE ? { id: o.n, bufs: r.bufs } : { id: o.n, err: r.why }; }
 }
 class Square {
-  out(m) { const { a, c, far } = m, z = m.z instanceof Uint8Array ? m.z : new Uint8Array(m.z); return { a, c, far, kind: SQUARE, b: block([i32(a, c, far, m.sea ? 1 : 0, m.names || 0)]), ext: [z] }; }
+  out(m) { const { a, c, far } = m, z = m.z instanceof Uint8Array ? m.z : new Uint8Array(m.z); return { a, c, far, kind: SQUARE, b: block([i32(a, c, far, m.sea ? 1 : 0, m.names || 0)]), ext: m.held ? [z, m.held] : [z] }; } /* (held: a near one's far block: kern/squares.h) */
   in({ a, c, far }, r) { return r.end === DONE ? { type: 'square', a, c, far, b: new Uint8Array(r.bufs[0]) } : { type: 'square', a, c, far, err: r.why }; }
 }
 export const TALK = { road: () => new Road(), flora: () => new Flora(), square: () => new Square() };
 
 // a talker over a Runner here: its replies at once. The network's numbers are 16 MB at New York, once: a module of its own, let go of after
 export function inPlace(who, run = new Runner()) { const T = TALK[who](); return Object.assign((m) => { const o = T.out(m); if (!o) return null; const r = T.in(o, (o.kind === NET ? new Runner() : run).run(o.kind, o.b, o.ext)); return r && [r, []]; }, { run }); }
-// one square's file opened: its block, or an error that says what is wrong with it (far: 0 near, 1 far, 2 its ways, 3 its parts)
+// one square's file opened: its block, or an error that says what is wrong with it (far: 0 near, 1 far, 2 its ways, 3 its parts; held: a near one's far block)
 let one = null; const open = (z, a, c, far, more) => { const r = (one ||= inPlace('square'))({ z, a, c, far, ...more })[0]; if (r.err) throw new Error(r.err); return r.b; };
-export const openSquare = (z, a, c, far, sea) => open(z, a, c, far ? 1 : 0, { sea }), openWays = (z, a, c) => open(z, a, c, 2), openParts = (z, a, c, names) => open(z, a, c, 3, { names });
+export const openSquare = (z, a, c, far, sea, held) => open(z, a, c, far ? 1 : 0, { sea, held }), openWays = (z, a, c) => open(z, a, c, 2), openParts = (z, a, c, names) => open(z, a, c, 3, { names });

@@ -82,16 +82,15 @@ static int chunkJob() {
   const iptr* O = laid::OUT; auto put = [&](int s, int size, bool sh) { one((const void*)O[s * 2], (i32)O[s * 2 + 1] * size, sh); }; put(0, 4, true); put(1, 4, true); put(3, 4, true); put(4, 1, true); i32* I = anew<i32>(10); I[0] = (i32)O[1]; I[1] = (i32)O[9]; memcpy(I + 2, (const void*)O[14], 32); one(I, 40); put(8, 4, true); put(9, 4, true); if (all) put(2, 4, false); return JOB_DONE;
 }
 
-// ---- JOB_SQUARE. 0 { a, c, what: 0 near, 1 far, 2 its ways, 3 its parts; the bake has no water of its own; how many parts the index names }. ext: its file, packed. Out: one block (squares.h, ways.h, parts.h)
+// ---- JOB_SQUARE. 0 { a, c, what: 0 near, 1 far, 2 its ways, 3 its parts; the bake has no water of its own; how many parts the index names }. ext: its file, packed; a near one's: its far square's block, `stand` bytes of it at least. Out: one block (squares.h, ways.h, parts.h)
 static int squareJob() {
-  static const char* const S[] = {"", "cut short", "its corners are broken", "its triangles are broken", "a kind of ground this game does not know", "its kerbs or lines are broken"};
   static const char* const W[] = {"", "cut short", "its header is broken", "a format this game does not know", "it is another square", "an array is missing", "an array is of the wrong type or length", "it leads to something that is not there", "its points are broken"};
   static const char* const P[] = {"", "cut short", "not a file of parts", "it is another square", "a part the index does not name", "its counts are broken"};
   if (!slots("4") || many(0) != 5) return bad("a square's job cut short"); const i32* I = in<i32>(0); const u8* z = ext<u8>(0); const u32 n = extN(0); u32 size = 0; if (n >= 18 && z[0] == 31 && z[1] == 139) memcpy(&size, z + n - 4, 4); if (!size || size >= (u64)n * 1040) return bad("not a whole packed file");
   u8 *c = anew<u8>(n + deflate::SPARE), *u = anew<u8>(size + deflate::SPARE); memcpy(c, z, n); memset(c + n, 0, deflate::SPARE); if (deflate::gzip(c, n, u, size) != (i32)size) return bad("not a whole packed file");
   const u32* h; if (I[2] == 3) { h = (const u32*)partOpen(u, size, I[0], I[1], I[4]); if (!h) return bad(P[partErr()]); }
   else if (I[2] == 2) { h = (const u32*)wayOpen(u, size, I[0], I[1]); if (!h) { const char* at = wayErrAt(); return *at ? why(JOB_BAD, W[wayErr()], " (", -1, at, ")") : bad(W[wayErr()]); } }
-  else { h = (const u32*)squareOpen(u, size, I[0], I[1], I[2], I[3]); if (!h) { const int e = squareErr(); return (e & 255) == 4 ? why(JOB_BAD, S[4], " (", e >> 8, ")") : bad(S[e & 255]); } }
+  else { const squares::Head* f = extN(1) >= sizeof(squares::Head) ? ext<squares::Head>(1) : 0; if (f && f->stand > extN(1)) f = 0; h = (const u32*)squareOpen(u, size, I[0], I[1], I[2], I[3], f); if (!h) { const int e = squareErr(); return (e & 255) == squares::BAD_KIND ? why(JOB_BAD, squares::SAID[e & 255], " (", e >> 8, ")") : bad(squares::SAID[e & 255]); } }
   one(h, h[1]); return JOB_DONE;
 }
 

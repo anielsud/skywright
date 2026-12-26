@@ -22,7 +22,7 @@ export class SoilK {
   end(gfx) { const { E, p } = this, rest = E.soilRest(p) >>> 0; if (rest) new Pen({ gfx, def: {} }, E, rest, null).drop(); E.soilEnd(p); this.p = 0; const W = this.W.deref(); if (W) OF.delete(W); if (last === this) last = null; }
   // as it is now (n: the frame's number; none: a layer is being made). ctx: a layer's, its kit had (groundKit.js: the pictures as the renderer has them)
   tell(ctx, n) {
-    if (n !== undefined && n === this.n && this.kit === ctx.kit) return this.p; this.n = n; this.kit = ctx.kit; const W = this.W.deref(), { E, p } = this, U = W.terrainMat.userData.U, L = W.layout, kit = ctx.kit, loc = W.loc, T = TUBES, at = WorldK.of(W).E.place;
+    if (n !== undefined && n === this.n && this.kit === ctx.kit) return this.p; this.n = n; this.kit = ctx.kit; const W = this.W.deref(), { E, p } = this, U = W.terrainMat.userData.U, L = W.layout, kit = ctx.kit, loc = W.loc, T = TUBES, at = W.disposed ? 0 : WorldK.of(W).E.place; /* (one taken down has no place any more: asking would make it another, and keep it) */
     const pics = [U.albedoTex, U.normTex, U.shadowTex, U.satFar, U.coverTex, U.satHi, ...paving()].flatMap((h, k) => { const t = h?.value; if (t === undefined) MISSING.add('the ground\'s picture ' + k); /* (never comes: what wears it stays undrawn for good) */ const id = t ? kit.tex(t) || 0 : 0; return [id, t ? samplerOf(t, kit.aniso) : 0]; });
     const F = new Float64Array(E.memory.buffer, p, NUMS); for (let k = 0; k < 24; k++) { four(F, k * 4, T.tubeA.value[k]); four(F, 96 + k * 4, T.tubeB.value[k]); four(F, 192 + k * 4, U.rockBand?.value?.[k]); } let o = 288;
     for (const k of GROUND) { four(F, o, U[k]?.value); o += 4; } const { tOrig: a, sOrig: s } = U, off = (m) => m.userData.U.shadowOn.value; F.set([U.satGain?.value ?? 1, U.satDeshade?.value ?? 0, U.satDetail?.value ?? 0, 0], o); o += 4;
@@ -40,13 +40,13 @@ export const onSoil = ({ a, there = () => true, from = null, feed = () => {}, ma
   },
   still: from && ((ctx) => { const q = ctx.world.disposed ? null : from(ctx, ctx.world), o = ctx.from; return !!q && q.p === o.p && q.E?.place === o.E.place; }),
   made(ctx, C) { ctx.kit.acquire(); ctx.soil.users++; made?.(ctx, C, ctx.world); },
-  over(ctx, C) { over?.(ctx, C, ctx.world); ctx.soil.users--; ctx.kit.release(); ctx.kit = ctx.soil = ctx.world = ctx.from = null; },
+  over(ctx, C) { over?.(ctx, C, ctx.world); if (!--ctx.soil.users) ctx.soil.kit = null; /* (the kit has the World, and this may be kept till the next flight) */ ctx.kit.release(); ctx.kit = ctx.soil = ctx.world = ctx.from = null; },
   feed(ctx, v, frame) { ctx.soil.tell(ctx, frame?.n); return feed(ctx, v, ctx.world) === null ? null : on(ctx); } });
-// a three geometry's lists where the C++ reads them (kern/stood.h Given): reach: how far it goes from its place
+// a three geometry's lists where the C++ reads them (kern/stood.h Given; none: nothing of it): reach: how far it goes from its place
 const put = (E, A) => putIn(E, A, E.aalloc);
 const given = (E, { n, pos, nor, uv, col, ix, box, reach = 0 }) => [n, ix ? ix.length : 0, ix?.BYTES_PER_ELEMENT === 4 ? 1 : 0, ...[pos, nor, uv, col, ix, box].map((A) => (A ? put(E, A) : 0)), reach];
 export function forms(E, G) {
-  const L = G.flatMap(({ geometry: g, reach = 0 }) => { const A = g.attributes, b = boxOf(g); return given(E, { n: A.position.count, pos: floatsOf(A.position, 3), nor: A.normal && floatsOf(A.normal, 3), uv: A.uv && floatsOf(A.uv, 2), col: A.color && floatsOf(A.color, 3), ix: g.index?.array, box: Float32Array.of(...b.center, ...b.half), reach }); });
+  const L = G.flatMap(({ geometry: g, reach = 0 }) => { if (!g) return new Array(10).fill(0); const A = g.attributes, b = boxOf(g); return given(E, { n: A.position.count, pos: floatsOf(A.position, 3), nor: A.normal && floatsOf(A.normal, 3), uv: A.uv && floatsOf(A.uv, 2), col: A.color && floatsOf(A.color, 3), ix: g.index?.array, box: Float32Array.of(...b.center, ...b.half), reach }); });
   return [G.length, put(E, Float64Array.from(L))];
 }
 // lists the host has as they are: { n: corners, pos, nor, uv, col, ix, box }

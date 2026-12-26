@@ -4,7 +4,7 @@
 # light strip, the lamp posts and their glow); the road ribbons in the same tiles are not ported yet
 # (src/gfx/layers/notes/road-structures.md).
 KEEP = ("((o, F) => { const S = F.world.roadGroup?.userData.structs; if (!S) return false;"
-        " return [S.concrete, S.tubeMat, S.tubeLight, S.poleMat, S.lampMat].includes(o.material); })")
+        " return [S.concrete, S.tubeMat, S.tubeLight, S.poleMat].includes(o.material); })")
 # world.towns.bridges (src/gfx/layers/landmarkBridges.js): New York's landmark bridges at Low (realLandmarks.js: the
 # towers, cables and truss sides, 'bridgeLow:<name>', and every bridge's suspenders, 'bridgeHangers'), children of
 # Classic's world.towns.group; Medium up also the traced bridges, 'bridge:<name>', and their 'bridgeCables' (bridgeDetail.js)

@@ -34,7 +34,7 @@ export async function runCase(c) {
     frame(X, Z, 1, { split: 700 }); const lv = [...C.draw.values()].filter((d) => d.parts?.levels); if (!lv.length || lv.some((d) => d.parts.levels !== 700)) no('hide', 'its far level');
     const n1 = C.draw.size, meshes = C.mesh.size; pen.drop(); K.leave(false); if (notMesh().length || C.mesh.size !== meshes) no('gone', `the layer: ${notMesh().slice(0, 4)}`); pen = layer(K); frame(X, Z, 1); if (C.shown().length !== n1 || C.mesh.size !== meshes) no('gone', `made again: ${C.shown().length} of ${n1}`); if (!carved()) no('gone', 'its damage forgotten'); look();
     /* the World gone first, with the module it's in; the layer after (World.dispose, then Layers.dropHeld) */
-    V.free(); W.kern.end(); W0.ground.kern = kern; pen.drop(); K.leave(true); if (C.left().length) no('gone', C.left().slice(0, 4));
+    V.free(); W.net = null; /* (its roads are W0's, which goes on: a World's roads go with it) */ W.kern.end(); W0.ground.kern = kern; pen.drop(); K.leave(true); if (C.left().length) no('gone', C.left().slice(0, 4));
     ok('a chunk or so a frame, all of what\'s near', ['in'], `${a} pieces, then ${b}, then ${all}`, a > 0 && b > a && all >= b); ok('its triangles, in parts, where it is', ['list', 'at'], `${near} shown`, near > 0); ok('a still frame sends nothing', ['still']); ok('one damaged, moved and gone: its vertices only', ['damage']); ok('hidden and drawn again', ['hide']); ok('made again on its meshes; nothing left once all is gone', ['gone']); return over();
   }
   const K = new CityK({ levelD: [5000, 3000, 1800], furnD: 1300, groupR: 700, furnFar: 400, relD: [700, 450, 180], casts: true, tier: wr ? 'high' : 'low', grid: [1000, 0, 0] }); let pen = layer(K);

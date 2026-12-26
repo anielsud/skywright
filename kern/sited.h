@@ -1,0 +1,148 @@
+// The places built into the World set up for drawing (things.h draws them): the stunt parks, the canyon jump and its parachute, the water parks, the launch complex, the marina, New York's helipads, the Statue
+// of Liberty and the cable cars' cables, and the ring race. A layer each (setup.h), made in the World's own module from what that has of it: the sites as they were built (sitesBuild.h Site), the parks and the race
+// as they are flown (parks.h, missions.h). A stored shape comes from the host as lists (stood.h Given) when its layer is made.
+//   LOOKS    what a thing wears: a program, its numbers by day and by night, its picture; glowing things that are only there at night burn (stood.h Burn)
+//   far off  a park isn't drawn past `hide`; the statue has three forms, each from so far to so far (the core keeps to that)
+//   moves    the parachute, the windsocks and the rings are placed anew each frame, from the struct that says where they are
+//   vehicles the launch stand and the moored boats wear vehicles' paint: the page's (src/gfx/layers/sites.js)
+#pragma once
+#include "stood.h"
+#include "airpaint.h"
+namespace game { namespace sited {
+struct Sited : Stood { double O[3], hide; void* from; sites::Site* slab; u32 made; i32 slabItem; u32 deck, net; Row<double> at; }; // (from: the parks or the race; slab: as drawn, which time it was built; at: what stands where, for what moves)
+enum : int { EARTH, PAINT, BOARDS_, LAMPS_, POOL, DECK, STEEL, NET, EDGE, LIGHT, SOCKS, STATUE, FLAME, CABLEWAY, WALLS, L_NIGHT, L_SMALL, RINGS_ };
+// rgb: its own colour; glow: the light it gives, k[0] times by day, k[1] by night (a glowing or a clear one: how much of it there is); own: colours a corner of its own
+struct Look { i32 skin; u32 rgb; float metal, rough; u32 glow; float k[2], slope, steps; bool own; };
+static const Look LOOKS[] = {
+  {SK_STD, 0xffffff, 0, 0.97f, 0, {0, 0}, 0, 0, true}, {SK_VCOL, 0xffffff, 0.15f, 0.5f, 0, {0, 0}, 0, 0, true}, {SK_STD, 0xffffff, 0, 0.55f, 0xffffff, {0.25f, 0.9f}, -2, -4, false},
+  {SK_STRUCT, 0xfff8e8, 0, 0.3f, 0xfff2d0, {0.4f, 7}, 0, 0, false}, {SK_GLOW, 0, 0, 0, 0, {0, 0.4f}, -4, -8, false},
+  {SK_STD, 0xffffff, 0.05f, 0.85f, 0, {0, 0}, 0, 0, false}, {SK_VCOL, 0xffffff, 0.3f, 0.6f, 0, {0, 0}, 0, 0, true}, {SK_MASK, 0x2a2c2e, 0, 0.9f, 0, {0, 0}, 0, 0, false},
+  {SK_GLOWING, 0xffffff, 0, 0.3f, 0xffffff, {0.2f, 0.8f}, 0, 0, true}, {SK_GLOW, 1, 0, 0, 0, {0, 0.5f}, -4, -8, false}, {SK_VCOL, 0xffffff, 0, 0.8f, 0, {0, 0}, 0, 0, true},
+  {SK_GLOWING, 0xffffff, 0.06f, 0.66f, 0xffffff, {0, 0.9f}, 0, 0, true}, {SK_STRUCT, 0xd8a640, 0.85f, 0.28f, 0xffb040, {0.15f, 3}, 0, 0, false}, {SK_LINE, 0x1a1a1a, 0, 0.8f, 0, {0, 0}, 0, 0, false},
+  {SK_BLD, 0xffffff}, {SK_LAMP, 0}, {SK_LAMP, 1}, {SK_STRUCT, 0xffb020, 0.2f, 0.4f, 0xff8a00, {0, 0}, 0, 0, false}};
+static constexpr float POOLS[2][3] = {{1, 0.92f, 0.75f}, {1, 0.94f, 0.8f}}; // (the floodlights' light on the ground, in a park, on a deck)
+static constexpr u32 PASSED[2] = {0x40ff80, 0x20c060}; // (a ring flown through)
+static constexpr double LAMP_M = 3.2; // (m across: the World's night lights; a deck's small ones a third of it)
+
+// ---- what they wear
+static bool night(const Sited& T) { const WeatherNums* w = stood::sky(T); return w && (w->night != 0 || w->dark > 0.55); }
+static double floodlit(const Sited& T) { const WeatherNums* w = stood::sky(T); return w ? hi(0, lo(1, (w->lightsK - 0.3) / 0.35)) : 0; } // (in the last of the dusk, with the towers' crowns)
+static void row(const Sited& T, int look, float* q) {
+  memset(q, 0, WORDS * 4); const Race::Ring* r = 0; if (look > RINGS_) { r = ((const Race*)T.from)->ring + (look - RINGS_ - 1); look = RINGS_; } const Look& L = LOOKS[look]; const Soil& s = *T.of;
+  if (L.skin == SK_BLD) { stood::walls(T, 1, stood::tier(T), q); return; } const bool dark = night(T); const double lit = look == STATUE || look == FLAME ? L.k[0] + (L.k[1] - L.k[0]) * floodlit(T) : r ? r->glow : L.k[dark];
+  if (L.skin == SK_LAMP) { const WeatherNums* w = stood::sky(T); q[0] = (float)(LAMP_M * T.S->out.pts / (L.rgb ? 3 : 1)); q[1] = 1; q[2] = w ? (float)w->lights : 0; q[4] = (float)(s.high / 2); q[5] = (float)s.ratio; q[8] = q[9] = q[10] = 3; stood::picture(q, 0, T.S->pic(pic::glow), T.S->read(pic::glow)); return; }
+  if (L.skin == SK_GLOW) { q[2] = (float)lit; q[3] = 1; memcpy(q + 4, POOLS[L.rgb], 12); q[STATE + 3] = L.slope; q[STATE + 4] = L.steps; stood::picture(q, 0, T.S->pic(pic::glow), T.S->read(pic::glow)); return; }
+  if (L.skin == SK_LINE) { q[0] = q[1] = q[2] = 1; q[3] = L.rough; stood::rgb(q + 4, L.rgb); q[7] = 1; return; }
+  stood::rgb(q, r && r->passed ? PASSED[0] : L.rgb); if (L.glow) { float e[3]; stood::rgb(e, r && r->passed ? PASSED[1] : L.glow); for (int c = 0; c < 3; c++) q[4 + c] = (float)(e[c] * lit); }
+  if (L.skin != SK_STD && L.skin != SK_MASK) { q[3] = L.metal; q[7] = L.rough; return; }
+  q[3] = 1; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[16] = look == BOARDS_; q[20] = q[21] = q[24] = q[25] = 1; q[26] = L.own;  float* z = q + STATE; z[1] = z[2] = 1; z[3] = L.slope; z[4] = L.steps; z[5] = look == NET ? 0.5f : 0;
+  const u32 how = MIPS | aniso(lo(3, T.S->sharp())); if (look == DECK) stood::picture(q, 0, T.deck, how); else if (look == NET) stood::picture(q, 0, T.net, MIPS | REPEAT); else { const int p = look == EARTH ? (int)pic::dirt : T.which; const u32 id = T.S->pic(p), h = T.S->read(p); stood::picture(q, 0, id, h); if (look == BOARDS_) stood::picture(q, 2, id, h); }
+}
+static int wear(Sited& T, int look) { for (int k = 0; k < T.looks.n; k++) if (T.looks.p[k] == look) return k; T.looks.push(look); T.skins.push(LOOKS[look > RINGS_ ? (int)RINGS_ : look].skin); row(T, look, T.bank() + (T.skins.n - 1) * WORDS); return T.skins.n - 1; }
+
+// ---- a helipad's pictures, painted as a canvas would (airpaint.h)
+// its deck: a dark non-slip surface, the landing area's edge, the yellow touchdown circle, the H, the weight it bears (drawn for a 24 m deck: the marks scale with smaller ones)
+static void deckPicture(u8* o) {
+  using namespace airpaint; constexpr int S = 1024; constexpr double M = S / 24.0, C = S / 2; const airpaint::Pic P{o, S, S}; flat(P, 0x44484c); Rnd r{4711}; for (int k = 0; k < 9000; k++) { const double v = 56 + r() * 30, x = r() * S, y = r() * S, w = 2 + r() * 3, h = 2 + r() * 3; rect(P, x, y, w, h, {v, v + 3, v + 6}, 0.5); }
+  const Rgb line = rgb(0xf2f2ee), yellow = rgb(0xf5c518), white = rgb(0xf7f7f2); airpaint::frame(P, 0.5 * M, 0.5 * M, S - M, S - M, 0.35 * M, line);
+  { const double a = 6.1 * M, b = 7.1 * M; for (int y = (int)(C - b) - 1; y < C + b + 1; y++) for (int x = (int)(C - b) - 1; x < C + b + 1; x++) { const double d = hyp2(x + 0.5 - C, y + 0.5 - C); P.put(x, y, yellow, hi(0, lo(1, lo(d - a, b - d) + 0.5))); } }
+  const double hw = 1.9 * M, hh = 2.6 * M, b = 0.75 * M; rect(P, C - hw, C - hh, b, 2 * hh, white); rect(P, C + hw - b, C - hh, b, 2 * hh, white); rect(P, C - hw, C - b / 2, 2 * hw, b, white);
+  airpaint::frame(P, C - 1.6 * M, S - 3.4 * M, 3.2 * M, 1.9 * M, 0.25 * M, white); Brush K(P); const double size = 1.4 * M; K.spell("6.0", C - Brush::across("6.0", size) / 2, S - 2.42 * M + letters::SANS_CAP * size / (double)letters::EM / 2, size); K.full(white);
+}
+// its safety net: a coarse rope mesh, clear between the ropes
+static void netPicture(u8* o) { for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { const auto on = [](int v) { const double d = lo(ab(v + 0.5 - 32), lo(v + 0.5, 63.5 - v)); return hi(0, lo(1, 3 - d)); }; const double a = on(x), b = on(y); u8* p = o + (y * 64 + x) * 4; p[0] = p[1] = p[2] = 255; p[3] = (u8)((a + b - a * b) * 255 + 0.5); } }
+static u32 painted(Sited& T, int s, void (*f)(u8*), int format) { u8* o = anew<u8>(s * s * 4); f(o); const u32 id = T.texture(s, s, format, Kit::levels(s)); T.texels(id, s, s, o, (u32)(s * s * 4)); Kit::mips(id); return id; }
+
+// ---- shapes
+static const float* floats(double p) { return (const float*)(uptr)p; }
+// the box in the world of what stands at m, half a metre wider
+static void about(const float* pos, int n, const float* m, float* o) {
+  double b[6] = {INF, INF, INF, -INF, -INF, -INF}, w[6] = {INF, INF, INF, -INF, -INF, -INF}; for (int i = 0; i < n * 3; i++) { const int e = i % 3; b[e] = lo(b[e], pos[i]); b[e + 3] = hi(b[e + 3], pos[i]); }
+  for (int c = 0; c < 8; c++) { const double x = b[c & 1 ? 3 : 0], y = b[c & 2 ? 4 : 1], z = b[c & 4 ? 5 : 2]; for (int e = 0; e < 3; e++) { const double v = m[e] * x + m[4 + e] * y + m[8 + e] * z + m[12 + e]; w[e] = lo(w[e], v); w[e + 3] = hi(w[e + 3], v); } } for (int e = 0; e < 6; e++) o[e] = (float)(w[e] + (e < 3 ? -0.5 : 0.5));
+}
+static Box boxed(const float* p, int n) { double b[6] = {INF, INF, INF, -INF, -INF, -INF}; for (int i = 0; i < n * 3; i++) { const int e = i % 3; b[e] = lo(b[e], p[i]); b[e + 3] = hi(b[e + 3], p[i]); } Box B; for (int e = 0; e < 3; e++) { B.c[e] = (float)((b[e] + b[e + 3]) / 2); B.h[e] = (float)((b[e + 3] - b[e]) / 2 + 1e-3); } return B; }
+// a mesh where it stands, in whichever way its look is drawn; stays: kept to its box in the world (what moves has only its own)
+static int stand(Sited& T, int look, const Lists& s, const float* m, bool stays = true) {
+  const Look& L = LOOKS[look > RINGS_ ? (int)RINGS_ : look]; const int skin = wear(T, look); int i;
+  if (L.skin == SK_STD || L.skin == SK_MASK) { Lists q = s; q.box = boxed(s.pos, s.n); if (!L.own) q.col = 0; i = T.single(skin, q, m, false); }
+  else if (L.skin == SK_GLOW) { float* c = anew<float>(s.n * 3); for (int k = 0; k < s.n * 3; k++) c[k] = 1; Lists q = s; q.nor = c; i = T.built(skin, q, s.uv, 1, 4, m, {(double)build::THROUGH, 4, 0, -1}); T.burning.push({i, skin}); }
+  else { float* c = 0; if (L.own) { c = anew<float>(s.n * 4); for (int k = 0; k < s.n; k++) { memcpy(c + k * 4, s.col + k * 3, 12); c[k * 4 + 3] = L.metal; } } i = T.built(skin, s, c, c ? 2 : 0, 4, m, {-1, -1, 0, -1}); }
+  if (stays) { float b[6]; about(s.pos, s.n, m, b); T.band(i, b, 0, 0); } return i;
+}
+static Lists listsOf(const Given& g) { return {(i32)g.corners, floats(g.pos), floats(g.nor), floats(g.uv), floats(g.col), (const void*)(uptr)g.ix, (i32)g.indices, g.wide != 0 ? 4 : 2, {}}; }
+static void lamps(Sited& T, int look, int n, const float* pos, const float* col) { if (!n) return; const int s = wear(T, look), i = T.points(s, n, pos, col, 0, 0, UNIT); T.burning.push({i, s}); float b[6]; about(pos, n, UNIT, b); T.band(i, b, 0, 0); }
+static int walls(Sited& T, const sites::Site& S) {
+  const auto& M = S.SM; const int n = (int)M.n, ni = (int)M.ni, wide = n > 65535 ? 4 : 2; const void* ix = M.idx; if (wide == 2) { u16* o = anew<u16>(ni + 1); for (int i = 0; i < ni; i++) o[i] = (u16)M.idx[i]; ix = o; }
+  const int k = T.building(wear(T, WALLS), {n, M.pos, 0, M.uv, 0, ix, ni, wide, boxed(M.pos, n)}, M.nor, M.col, M.atl, azero<u8>(n + 1), UNIT); T.items.p[k].own = 1; float b[6]; about(M.pos, n, UNIT, b); T.band(k, b, 0, 0); return k;
+}
+// turned about y and standing at x, y, z (as three.js makes a matrix of a turn)
+static void posed(float* m, double x, double y, double z, double yaw) { const double q = fsin(yaw / 2), w = fcos(yaw / 2), q2 = q + q, c = 1 - q * q2, s = w * q2; memcpy(m, UNIT, 64); m[0] = m[10] = (float)c; m[2] = (float)-s; m[8] = (float)s; m[12] = (float)x; m[13] = (float)y; m[14] = (float)z; }
+// at p, its z towards `to`, k times as big
+static void facing(float* m, V3 p, V3 to, double k) {
+  V3 z = to - p; double l = hyp3(z.x, z.y, z.z); if (l == 0) z = {0, 0, 1}; else z = {z.x / l, z.y / l, z.z / l}; V3 x = cross({0, 1, 0}, z); l = hyp3(x.x, x.y, x.z); if (l == 0) { z.z += 0.0001; z = unit(z); x = cross({0, 1, 0}, z); l = hyp3(x.x, x.y, x.z); } x = {x.x / l, x.y / l, x.z / l}; const V3 y = cross(z, x), A[3] = {x, y, z};
+  memcpy(m, UNIT, 64); for (int c = 0; c < 3; c++) { m[c * 4] = (float)(A[c].x * k); m[c * 4 + 1] = (float)(A[c].y * k); m[c * 4 + 2] = (float)(A[c].z * k); } m[12] = (float)p.x; m[13] = (float)p.y; m[14] = (float)p.z;
+}
+
+// ---- the layers. a: as setup.h layerNew lists it
+// a park: its earth (with the lot it lies on, where the page's ground was levelled for one), paint, boards, lamps, pools of light
+static void park(Sited& T, const double* a) {
+  float m[16]; for (int k = 0; k < 3; k++) T.O[k] = a[1 + k]; T.hide = a[5]; posed(m, a[1], a[2], a[3], a[4]); const sites::Site* lot = (const sites::Site*)(uptr)a[6]; const Given* G = (const Given*)(uptr)a[8];
+  for (int k = EARTH; k <= POOL; k++) {
+    Lists s = listsOf(G[k]); const int l = k == EARTH && lot ? lot->lotP.n / 3 : 0; if (!s.n && !l) continue; if (!l) { stand(T, k, s, m); continue; }
+    const int n = l + s.n, li = lot->lotI.n, ni = li + s.ni; float *P = anew<float>(n * 3), *N = azero<float>(n * 3), *U = anew<float>(n * 2), *C = anew<float>(n * 3); u32* I = anew<u32>(ni + 1); for (int i = 0; i < l; i++) N[i * 3 + 1] = 1; memcpy(P, lot->lotP.p, l * 12); memcpy(C, lot->lotC.p, l * 12); memcpy(U, lot->lotU.p, l * 8); memcpy(I, lot->lotI.p, li * 4);
+    if (s.n) { memcpy(P + l * 3, s.pos, s.n * 12); memcpy(N + l * 3, s.nor, s.n * 12); memcpy(U + l * 2, s.uv, s.n * 8); memcpy(C + l * 3, s.col, s.n * 12); } for (int i = 0; i < s.ni; i++) I[li + i] = (s.wide == 4 ? ((const u32*)s.ix)[i] : ((const u16*)s.ix)[i]) + (u32)l;
+    const int wide = n > 65535 ? 4 : 2; if (wide == 2) for (int i = 0; i < ni; i++) ((u16*)I)[i] = (u16)I[i]; stand(T, k, {n, P, N, U, C, I, ni, wide, {}}, m);
+  }
+}
+struct Roof { double ux, uz, cx, cz, y, sock[3]; }; // (a helipad's: its roof's long axis, the deck's middle, how high the roof is, where its windsock hangs)
+// every pad's things of a kind end to end, each stood on its roof
+static Lists roofed(const Roof* R, int n, const Given* G, int step) {
+  int nv = 0; for (int k = 0; k < n; k++) nv += (int)G[k * step].corners; Lists o = {nv, anew<float>(nv * 3 + 1), azero<float>(nv * 3 + 1), azero<float>(nv * 2 + 1), anew<float>(nv * 3 + 1), 0, 0, 0, {}}; int v = 0; o.ix = Things::corners(nv, o.wide); o.ni = nv;
+  for (int k = 0; k < n; k++) { const Lists s = listsOf(G[k * step]); const Roof& r = R[k]; for (int i = 0; i < s.n * 3; i += 3) for (int e = 0; e < (s.nor ? 2 : 1); e++) { const float* p = (e ? s.nor : s.pos) + i; float* q = (float*)(e ? o.nor : o.pos) + v * 3 + i; const double u = p[0], w = p[2]; q[0] = (float)(r.ux * u - r.uz * w + (e ? 0 : r.cx)); q[1] = (float)(p[1] + (e ? 0 : r.y)); q[2] = (float)(r.uz * u + r.ux * w + (e ? 0 : r.cz)); }
+    memcpy((float*)o.col + v * 3, s.col, s.n * 12); if (s.uv) memcpy((float*)o.uv + v * 2, s.uv, s.n * 8); v += s.n; } return o;
+}
+static void helipads(Sited& T, const double* a) {
+  const int n = (int)a[1]; const Roof* R = (const Roof*)(uptr)a[2]; const Given* G = (const Given*)(uptr)a[3]; static const int KIND[5] = {DECK, STEEL, NET, EDGE, LIGHT}; T.deck = painted(T, 1024, deckPicture, SRGBA8); T.net = painted(T, 64, netPicture, RGBA8);
+  for (int k = 0; k < 5; k++) stand(T, KIND[k], roofed(R, n, G + k, 7), UNIT, false); for (int k = 0; k < 2; k++) { const Lists s = roofed(R, n, G + 5 + k, 7); lamps(T, L_NIGHT + k, s.n, s.pos, s.col); }
+  int first = -1; for (int k = 0; k < n; k++) { for (const double v : R[k].sock) T.at.push(v); if (first < 0) first = stand(T, SOCKS, listsOf(G[n * 7]), UNIT, false); else { const u32 m = T.items.p[first].mesh; T.add(ONE, m, T.draw(m, T.wearing(wear(T, SOCKS)), T.how(wear(T, SOCKS), UNIT)), UNIT); } } T.rows = first;
+}
+// the statue's forms, each from its distance to the next one's, off the nearest's box; its flame; the cables
+static void landmarks(Sited& T, const double* a) {
+  const int n = (int)a[1]; const Given* G = (const Given*)(uptr)a[2]; const float* M = floats(a[3]); const double* D = (const double*)(uptr)a[4]; float b[6];
+  for (int k = 0; k < n; k++) { const Lists s = listsOf(G[k]); if (!k) { about(s.pos, s.n, M, b); for (int e = 0; e < 6; e++) b[e] += e < 3 ? 0.5f : -0.5f; } const int i = stand(T, STATUE, s, M + k * 16, n < 2); if (n > 1) T.band(i, b, k ? D[k] : 0, k + 1 < n ? D[k + 1] : 0); }
+  if (a[5]) stand(T, FLAME, listsOf(G[n]), M + n * 16); if (a[6]) { const float* P = floats(a[7]); const int c = (int)a[6]; const int i = T.built(wear(T, CABLEWAY), {c, P, 0, 0, 0, 0, 0, 2, {}}, 0, 0, 1, UNIT, {(double)build::THROUGH, 0, 2, -1}); float w[6]; about(P, c, UNIT, w); for (int e = 0; e < 6; e++) w[e] += e < 3 ? -1.5f : 1.5f; T.band(i, w, 0, 0); }
+}
+// the race's rings: one shape, a torus, twelve looks (each glows as it is)
+static void rings(Sited& T) {
+  const Race& R = *(const Race*)T.from; constexpr int J = 12, I = 48; constexpr double TUBE = 1.3; const int n = (J + 1) * (I + 1); float *P = anew<float>(n * 3), *N = anew<float>(n * 3); u16* ix = anew<u16>(J * I * 6); int v = 0, c = 0;
+  for (int j = 0; j <= J; j++) for (int i = 0; i <= I; i++, v++) { const double u = (double)i / I * (PI * 2), w = (double)j / J * PI * 2, p[3] = {(R.R + TUBE * fcos(w)) * fcos(u), (R.R + TUBE * fcos(w)) * fsin(u), TUBE * fsin(w)}, d[3] = {p[0] - R.R * fcos(u), p[1] - R.R * fsin(u), p[2]}, l = 1 / hyp3(d[0], d[1], d[2]); for (int e = 0; e < 3; e++) { P[v * 3 + e] = (float)p[e]; N[v * 3 + e] = (float)(d[e] * l); } }
+  for (int j = 1; j <= J; j++) for (int i = 1; i <= I; i++) { const int a = (I + 1) * j + i - 1, b = (I + 1) * (j - 1) + i - 1; const int Q[6] = {a, b, a + 1, b, b + 1, a + 1}; for (const int q : Q) ix[c++] = (u16)q; }
+  for (int k = 0; k < Race::RINGS; k++) { if (!k) stand(T, RINGS_ + 1, {n, P, N, 0, 0, ix, c, 2, {}}, UNIT, false); else { const u32 m = T.items.p[0].mesh; T.add(ONE, m, T.draw(m, T.wearing(wear(T, RINGS_ + 1 + k)), T.how(k, UNIT)), UNIT); } }
+}
+static Sited* open(Stage* S, Soil* s, int layer, int picture) { Sited* T = (Sited*)halloc(sizeof(Sited)); memset((void*)T, 0, sizeof *T); T->S = S; T->of = s; T->layer = layer; T->what = FIXED; T->which = picture; T->runs = -1; T->age = PEN.age; T->slabItem = -1; return T; }
+static void make(Sited& T, const double* a) {
+  switch (T.layer) {
+    case lays::stuntPark: case lays::waterPark: case lays::evelJump: park(T, a); break; case lays::evelJump_chute: T.from = (void*)(uptr)a[1]; stand(T, PAINT, listsOf(*(const Given*)(uptr)a[2]), UNIT, false); break;
+    case lays::world_pad_group: case lays::world_marina_group: { const sites::Site& S = *(const sites::Site*)(uptr)a[1]; walls(T, S); lamps(T, L_NIGHT, S.lampP.n / 3, S.lampP.p, S.lampC.p); break; }
+    case lays::world_helipads_group: helipads(T, a); break; case lays::world_towns_landmarks: landmarks(T, a); break; case lays::F_mission_group: T.from = (void*)(uptr)a[1]; rings(T); break;
+  }
+}
+// the launch pad's slab, as it is for the stand there now (S; 0: none, and it isn't shown: kept for the next, often the same)
+static void slab(Sited& T, sites::Site* S) { if (!S || (T.slab == S && T.made == S->made)) return; if (T.slabItem >= 0) T.drop(T.slabItem); T.slab = S; T.made = S->made; T.slabItem = walls(T, *S); }
+static void end(Sited* T) { hfree(T->at.p); stood::end(T); }
+static void frame(Sited& T, const Now& f) {
+  Now g = f; if (T.hide > 0 && !(hyp2(f.eye[0] - T.O[0], f.eye[2] - T.O[2]) < T.hide)) g.on = 0; if (T.layer == lays::world_pad_group) slab(T, (sites::Site*)(uptr)f.of);
+  float* B = T.bank(); for (int k = 0; k < T.looks.n; k++) row(T, T.looks.p[k], B + k * WORDS); float* F = B + T.skins.n * WORDS; for (int i = 0; i < T.items.n; i++) F[i] = 1; if (T.slabItem >= 0 && !f.of) F[T.slabItem] = 0;
+  for (int i = 0; i < T.burning.n; i++) { const Burn& b = T.burning.p[i]; F[b.item] = B[b.skin * WORDS + 2] > 0; }
+  if (T.layer == lays::evelJump_chute) { const Leap* l = ((const Parks*)T.from)->leap; F[0] = l && l->seen; if (F[0]) facing(T.items.p[0].home, l->cAt, l->cTo, l->cBig); }
+  if (T.layer == lays::F_mission_group) for (int k = 0; k < Race::RINGS; k++) { const Race::Ring& r = ((const Race*)T.from)->ring[k]; facing(T.items.p[k].home, r.p, r.p + r.n, r.size); }
+  if (T.layer == lays::world_helipads_group) { // (the windsocks: limp in calm air, straight out in a breeze, downwind)
+    const double sp = hyp2(f.wind[0], f.wind[2]), droop = 1.35 - lo(1, sp / 8) * 1.2 + fsin(f.t * 3.1) * 0.05, yaw = (sp > 0.05 ? jatan2(f.wind[0], f.wind[2]) : 0) + fsin(f.t * 2.3) * 0.08 * lo(1, sp / 3), a = fcos(droop), b = fsin(droop), c = fcos(yaw), d = fsin(yaw);
+    for (int k = 0; k < T.at.n / 3; k++) { const double* p = T.at.p + k * 3; const float m[16] = {(float)c, 0, (float)-d, 0, (float)(d * b), (float)a, (float)(c * b), 0, (float)(a * d), (float)-b, (float)(a * c), 0, (float)p[0], (float)p[1], (float)p[2], 1}; memcpy(T.items.p[T.rows + k].home, m, 64); }
+  }
+  T.frame(g); for (int k = 0; k < T.looks.n; k++) if (T.looks.p[k] == WALLS) T.S->wall[stood::tier(T)].sync(T, (const Wreck*)(uptr)T.of->wreck);
+}
+}
+// (tests: a helipad's picture as it is painted: 0 its deck, 1024 a side, 1 its net, 64)
+EX(sitePicture) u8* sitePicture(int p) { u8* o = anew<u8>(p ? 64 * 64 * 4 : 1024 * 1024 * 4); if (p) sited::netPicture(o); else sited::deckPicture(o); return o; }
+}

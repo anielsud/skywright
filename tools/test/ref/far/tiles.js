@@ -12,6 +12,7 @@ import { grant, spent } from '../../../../src/frameBudget.js';
 import { FarField } from './farfield.js';
 import { placeLook } from '../../../../src/placeLook.js';
 import { OuterK } from '../../../../src/fieldK.js';
+import { seaOf } from '../sky/waterWas.js';
 
 const SEA = 512; // (kern/outer.h)
 
@@ -57,7 +58,7 @@ export class TerrainTiles {
   // Sea-floor heights around the camera for the water shader (shallows and surf beyond the core map)
   seaFloor() {
     const U = this.w.waterU; if (!U) return; if (!this.depthData) { this.depthData = new Uint16Array(SEA * SEA); this.depthTex = new THREE.DataTexture(this.depthData, SEA, SEA, THREE.RedFormat, THREE.HalfFloatType); this.depthTex.magFilter = this.depthTex.minFilter = THREE.LinearFilter; }
-    const [x, z, span] = this.K.sea(this.depthData); this.depthTex.needsUpdate = true; U.outerTex.value = this.depthTex; U.outerOrigin.value.set(x, z); U.outerSize.value = span;
+    const [x, z, span] = seaOf(this.K, this.depthData); this.depthTex.needsUpdate = true; U.outerTex.value = this.depthTex; U.outerOrigin.value.set(x, z); U.outerSize.value = span;
   }
   // height at (x,z) from a built tile (matches its triangles), else straight from the height function
   sample(x, z) {

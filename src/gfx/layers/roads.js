@@ -26,8 +26,6 @@ import { ORDER, BITS } from '../layers.js';
 import { drawn } from '../stageK.js';
 import { onSoil } from '../../soilK.js';
 import { RIBBONS } from '../../roadsK.js';
-import { putIn } from '../../kernMod.js';
-import { floatsOf } from '../../threeFast.js';
 import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
@@ -46,10 +44,5 @@ drawn(ID, { ...LAY, ...onSoil({
 // what's drawn, for tools
 export function ribbonStats(layers) { const c = layers?.live?.get(ID)?.ctx; return c?.tiles && c.pen ? { tiles: c.tiles.size, meshes: c.pen.meshes, draws: c.pen.drawables } : null; }
 
-// airport.road: the airport's landside road (kern/airport.h, airportGround.js 'landside road'), one ribbon of the same tarmac, not clipped by the layout
-const SLOTS = ['position', 'normal', 'uv', 'rinfo', 'rjunc'], road = (W) => W.airportGround?.meshes.find((m) => m.name === 'landside road'); // (kern/land.h ribbon)
-drawn('airport.road', { ...LAY, ...onSoil({ there: (ctx, W) => !!road(W)?.geometry, on: (ctx) => ctx.on && shown(road(ctx.world)),
-  a(ctx, W, E) {
-    const o = road(W), g = o.geometry, n = g.attributes.position.count, ix = g.index?.array || Uint32Array.from({ length: n }, (_, i) => i), wide = n > 65535, put = (A) => putIn(E, A, E.aalloc); if (!g.boundingBox) g.computeBoundingBox(); const { min, max } = g.boundingBox; o.updateMatrixWorld();
-    return [n, ...SLOTS.map((k) => { const a = g.attributes[k]; return a ? put(floatsOf(a)) : 0; }), put((wide ? Uint32Array : Uint16Array).from(ix)), ix.length, +wide, put(Float32Array.of(min.x, min.y, min.z, max.x, max.y, max.z)), put(Float32Array.from(o.matrixWorld.elements))];
-  } }) });
+// airport.road: the airport's landside road (kern/airport.h road, airside.h road), one ribbon of the same tarmac, not clipped by the layout
+drawn('airport.road', { ...LAY, ...onSoil({ there: (ctx, W) => !!W.air && !!W.gate, from: (ctx, W) => W.air, a: (ctx, W) => [W.air.p], on: (ctx) => ctx.on && shown(ctx.world.group) }) });

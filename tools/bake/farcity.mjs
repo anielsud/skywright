@@ -15,14 +15,15 @@
 //   (the highest building's top in each, a building smaller than a cell still raising its cell), tops of equal height
 //   merged into rectangles and the walls between cells of different heights into runs, per group of G x G tiles.
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { readRec, aboveWater, hash, PAL, LEVELS, c565, pick, inside } from '../../src/cityBuild.js';
 import { FAR_CITY } from '../../src/farCity.js';
 import { farCityKey } from './farcityKey.mjs';
-/*fits:*/
-import { farFits } from './farcityFits.mjs'; /* (with the squares' folder after the place: of the buildings on the new streets, written there, packed; its marks: farcityFits.mjs) */
+import { farFile, farRounded, along } from './farPack.mjs';
 import { pack, farCuts } from './pieces.mjs';
+/*fits:*/
+import { farFits } from './farcityFits.mjs'; /* (with the squares' folder after the place: of the buildings on the new streets, written there; its marks: farcityFits.mjs) */
 /*:fits*/
 const id = process.argv[2] || 'nyc', dir = `assets/real/${id}/`;
 const { G, RES, HQ, FILL, C } = FAR_CITY;
@@ -121,14 +122,15 @@ for (const t of H.tiles) {
   }
 }
 
-// ---- the file: header, then int16 words
+// ---- the file's words (int16), and its header; how they are stored: farPack.mjs. A class's boxes in the order of a curve along the ground, so that the next is near (nothing asks which is which)
 const W = []; const tiles = [];
 const byTile = new Map(); for (const b of blds) { const k = b.i + ',' + b.j; if (!byTile.has(k)) byTile.set(k, []); byTile.get(k).push(b); }
 for (const t of H.tiles) {
-  const k = t[0] + ',' + t[1], L = (byTile.get(k) || []).slice().sort((a, b) => a.c - b.c), cx = H.x0 + (t[0] + 0.5) * H.tile, cz = H.z0 + (t[1] + 0.5) * H.tile;
+  const k = t[0] + ',' + t[1], L = byTile.get(k) || [], cx = H.x0 + (t[0] + 0.5) * H.tile, cz = H.z0 + (t[1] + 0.5) * H.tile;
   const n = [0, 0, 0, 0, 0]; for (const b of L) n[b.c]++;
   tiles.push([t[0], t[1], W.length, ...n]);
-  for (const b of L) W.push(Math.round((b.x - cx) * 8), Math.round((b.z - cz) * 8), Math.round(b.hw * 8), Math.round(b.hl * 8), Math.round(Math.atan2(b.uz, b.ux) * 10430), Math.round(b.g * 4), Math.round(b.base * 4), Math.round(b.top * 4), b.wall << 16 >> 16, b.roof << 16 >> 16);
+  const S = L.map((b) => { const r = farRounded(b.x - cx, b.z - cz, b.hw, b.hl, Math.atan2(b.uz, b.ux)); return { b, r, d: along(r[0] / 2, r[1] / 2) }; }).sort((p, q) => p.b.c - q.b.c || p.d - q.d);
+  for (const { b, r } of S) W.push(...r, Math.round(b.g * 4), Math.round(b.base * 4), Math.round(b.top * 4), b.wall << 16 >> 16, b.roof << 16 >> 16);
 }
 // ---- the relief, per level
 // (its grid: the tiles there are, from a group's corner: a tile may lie past the square, below 0 or past nx, nz)
@@ -181,10 +183,8 @@ for (let lv = 0; lv < RES.length; lv++) {
     if (nTop || nWall) relief.push([lv, GI + gi, GJ + gj, off, nTop, nWall]);
   }
 }
-const hdr = { v: 1, key: farCityKey(readFileSync(dir + 'city.bin.gz')/*fits:*/, fits?.z/*:fits*/), tile: H.tile, x0: H.x0, z0: H.z0, nx: H.nx, nz: H.nz, n: blds.length, city: H.tiles.reduce((s, t) => s + t[3] + t[4], 0), tiles, relief };
-let hb = Buffer.from(JSON.stringify(hdr)); hb = Buffer.concat([hb, Buffer.alloc((4 - (hb.length % 4)) % 4, 32)]);
-const head = Buffer.alloc(8); head.write('SKF1', 0); head.writeUInt32LE(hb.length, 4);
-const out = gzipSync(Buffer.concat([head, hb, Buffer.from(Int16Array.from(W).buffer)]), { level: 9 });
-writeFileSync(/*fits:*/fits ? fits.at + 'farcity.bin.gz' : /*:fits*/dir + 'farcity.bin.gz', /*fits:*/fits ? pack(gunzipSync(out), farCuts(gunzipSync(out))) : /*:fits*/out);/*fits:*/ if (fits) console.log(fits.nums);/*:fits*/
+const hdr = { key: farCityKey(readFileSync(dir + 'city.bin.gz')/*fits:*/, fits?.z/*:fits*/), tile: H.tile, x0: H.x0, z0: H.z0, nx: H.nx, nz: H.nz, n: blds.length, city: H.tiles.reduce((s, t) => s + t[3] + t[4], 0), tiles, relief };
+const raw = farFile(hdr, Int16Array.from(W)), out = pack(raw, farCuts(raw));
+writeFileSync(/*fits:*/fits ? fits.at + 'farcity.bin.gz' : /*:fits*/dir + 'farcity.bin.gz', out);/*fits:*/ if (fits) console.log(fits.nums);/*:fits*/
 const lvN = RES.map((_, lv) => relief.filter((g) => g[0] === lv).reduce((s, g) => [s[0] + g[4], s[1] + g[5]], [0, 0]));
-console.log(`farcity.bin.gz ${id}: ${blds.length} boxes (${hdr.city} buildings, ${splits} more boxes for big irregular ones), relief ${RES.map((r, lv) => `${r} m: ${lvN[lv][0]} tops ${lvN[lv][1]} walls`).join(', ')}; ${(out.length / 1e6).toFixed(2)} MB (${(W.length * 2 / 1e6).toFixed(1)} MB raw)`);
+console.log(`farcity.bin.gz ${id}: ${blds.length} boxes (${hdr.city} buildings, ${splits} more boxes for big irregular ones), relief ${RES.map((r, lv) => `${r} m: ${lvN[lv][0]} tops ${lvN[lv][1]} walls`).join(', ')}; ${(out.length / 1e6).toFixed(2)} MB (${(raw.length / 1e6).toFixed(1)} MB unzipped, ${(W.length * 2 / 1e6).toFixed(1)} MB as the game has it)`);

@@ -8,7 +8,6 @@ import { colsOf } from './netCols.js';
 import * as THREE from 'three';
 import { buildingMaterial } from './buildings.js';
 import { toLocal } from './realworld.js';
-import { setLook } from './matLook.js';
 
 // where the statue stands and which way she faces ((fx, fz): game frame), the ground there, her feet
 export function scanAt(world, cfg) {
@@ -63,23 +62,6 @@ export class Landmarks {
     const W = this.w, { x, z, g, fx, fz, y0 } = scanAt(W, cfg), model = this.D.statue, cut = model?.userData?.cut || { y: -20.87, half: 12.2 }, h = cut.half + 0.35;
     this.boxes.push(this.obox(x, z, fx, fz, 17, 17, g, g + 19.8), this.obox(x, z, fx, fz, h, h, g + 19.8, y0 - 1), this.obox(x, z, fx, fz, 6.5, 6.5, y0, y0 + 47));
     this.statuePos = new THREE.Vector3(x, y0 + 46, z); if (!model) return; /* (it failed to load) */
-    // the scan, nearest level of detail first; facing -Z in the model
-    // (at night floodlit: an emissive glow in the scan's own colours, so the copper stays green and the granite pale)
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, metalness: 0.06, emissive: 0xffffff, emissiveIntensity: 0 }), lod = new THREE.LOD();
-    setLook(mat, 'liberty-flood', []);
-    this.flood = mat;
-    [0, 450, 1600].forEach((d, i) => { const src = model.getObjectByName('lod' + i); if (!src) return; const m = src.clone(); m.material = mat; m.castShadow = i < 2 && W.qBase === 'high'; m.receiveShadow = true; lod.addLevel(m, d); });
-    lod.position.set(x, y0, z); lod.rotation.y = Math.atan2(-fx, -fz); lod.name = 'liberty'; lod.updateMatrixWorld(true);
-    this.group.add(lod);
-    // the torch's gold flame (the scan's own): lit at night
-    const fsrc = model.getObjectByName('flame');
-    this.flame = new THREE.MeshStandardMaterial({ color: 0xd8a640, metalness: 0.85, roughness: 0.28, emissive: 0xffb040, emissiveIntensity: 0 });
-    if (fsrc) { const f = fsrc.clone(); f.material = this.flame; lod.add(f); } // (rides with the nearest level: it's small)
-  }
-
-  update() {
-    const k = this.w.lightsK ?? (this.w.night ? 1 : 0), night = Math.min(1, Math.max(0, (k - 0.3) / 0.35)); // (floodlights on in the last of the dusk, with the towers' crowns: buildings.js)
-    if (this.flame) this.flame.emissiveIntensity = 0.15 + 2.85 * night;
-    if (this.flood) this.flood.emissiveIntensity = 0.9 * night;
+    this.scan = { model, at: new THREE.Matrix4().makeRotationY(Math.atan2(-fx, -fz)).setPosition(x, y0, z) }; // (facing -Z in the model; drawn by kern/sited.h: src/gfx/layers/sites.js LANDMARKS)
   }
 }

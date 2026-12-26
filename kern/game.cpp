@@ -431,6 +431,7 @@ namespace roadnet {
 #undef netBad
 #include "here.h"
 #include "place.h"
+#include "waterBed.h"
 #include "squareRun.h"
 #include "laying.h"
 #include "roadFlow.h"

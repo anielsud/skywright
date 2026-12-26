@@ -59,16 +59,11 @@ export function landing(P) {
 }
 
 export class EvelJump extends Site {
-  constructor(world, P, mats) {
+  constructor(world, P) {
     const t0 = performance.now();
     super(world, V(P.x, P.hA, P.z), P.yaw, 'evel');
     this.P = P;
     ({ y: this.landY, end: this.landEnd } = landing(P));
-    this.buildMeshes(world, mats, 'evelJump');
-    { // the parachute: a red, white and blue canopy on lines from the hitch at the origin, opening along +z
-      const m = (this.chute = new THREE.Mesh(this.model.meshes('chute').chute, mats.paint)); m.name = 'evelJump-chute'; m.castShadow = true; m.receiveShadow = true; m.visible = false; m.frustumCulled = false;
-      world.group.addMoving(m);
-    }
     const back = this.Wd(V(-1, 0, 0)), side = this.Wd(V(0, 0, 1)), pos = this.W(V(P.ramp0 - STRIP - SPAWN, 0, 0));
     this.start = { id: 'evel', pos, heading: this.heading(1), lane: 4, at: (slot) => pos.clone().addScaledVector(back, 10 * slot).addScaledVector(side, slot % 2 ? -4 : slot ? 4 : 0), msg: 'DAREDEVIL CANYON JUMP! Full gas, hit the rocket strip!' };
     this.stats.buildMs = Math.round(performance.now() - t0);
@@ -85,8 +80,6 @@ export class EvelJump extends Site {
   // how the jump's going: 'idle', 'run', 'air', 'landed', 'done', 'rescue'
   get phase() { return this.parks.phase; }
   set phase(s) { this.parks.phase = s; }
-  update(night, cam, dt) { super.update(night, cam, dt); if (this.chute) this.parks.chute(this.chute); }
   // for analytics (StuntSites.where): which part of the jump a vehicle is at
   where(ac) { if (!this.inside(ac.x.x, ac.x.z)) return null; const lp = this.Lp(ac.x); return { site: 'evel', feature: `evel_${this.phase}`, x: Math.round(lp.x), z: Math.round(lp.z) }; }
-  dispose() { super.dispose(); this.chute?.geometry.dispose(); this.chute?.parent?.remove(this.chute); }
 }
