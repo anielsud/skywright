@@ -10,7 +10,9 @@ export function compiled(name, WASM) {
   if (M === undefined) { M = null; try { const s = atob(WASM), b = new Uint8Array(s.length); for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i); M = new WebAssembly.Module(b); } catch (e) { console.warn(`[kern] ${name}: its JavaScript instead:`, e?.message || e); } MODS.set(name, M); }
   return M;
 }
-export function instance(name, WASM, imports) { const M = KMOD.on ? compiled(name, WASM) : null; return M && new WebAssembly.Instance(M, imports).exports; }
+// (left out: the workers' module alone, told of no ground, which never asks for a piece of it, kern/jobGround.h)
+const ALONE = { env: { piece() {} } };
+export function instance(name, WASM, imports = ALONE) { const M = KMOD.on ? compiled(name, WASM) : null; return M && new WebAssembly.Instance(M, imports).exports; }
 // one with no JavaScript to fall back on: KMOD.on doesn't turn it off
 export function always(name, WASM, imports) { const on = KMOD.on; KMOD.on = true; try { return instance(name, WASM, imports); } finally { KMOD.on = on; } }
 // a module that works in bursts (a vehicle built, a figure dressed) and keeps nothing between calls: () -> its instance, made by make when there's

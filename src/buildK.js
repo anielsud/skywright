@@ -3,8 +3,8 @@
 import { WASM } from '../vendor/kern/build.js';
 import { KMOD, instance } from './kernMod.js';
 
-const ASKS = { env: { piece() {} } }, BIG = 96 << 20; let E = null;
+const BIG = 96 << 20; let E = null;
 // this thread's, for what keeps nothing in it; null: no compiled code here (past BIG: a new one)
 export const build = () => { if (!KMOD.on) return null; if (E && E.memory.buffer.byteLength > BIG) E = null; return (E ||= buildOnce()); };
 // one to itself: a ground, or something big done once
-export const buildOnce = () => instance('build', WASM, ASKS);
+export const buildOnce = () => instance('build', WASM);
