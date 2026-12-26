@@ -1,0 +1,42 @@
+// The store (store.h) in the app: its thread, the copy in the APK (assets/seed/), what Java asks of it, and the game's side: fileAsk, and placeFile on the
+// game's thread. The network is Java's (Main.java): it takes what's wanted (storeNext) and hands back what came (storeFetched).
+#include "frame.h"
+#include "store.h"
+#include <android/asset_manager_jni.h>
+#include <android/log.h>
+#include <chrono>
+#include <thread>
+#include <unistd.h>
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyFrame", __VA_ARGS__)
+namespace {
+sky::Store* gStore = nullptr; AAssetManager* gAssets = nullptr;
+struct Answer { uint32_t id; int state; sky::Bytes bytes; }; std::mutex gLock; std::vector<Answer> gAnswers; /* for the game's thread */
+double now() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+bool seedRead(const std::string& path, sky::Bytes& out) {
+    AAsset* a = AAssetManager_open(gAssets, ("seed/" + path).c_str(), AASSET_MODE_STREAMING); if (!a) return false; out.resize(size_t(AAsset_getLength64(a))); size_t n = 0; while (n < out.size()) { const int r = AAsset_read(a, out.data() + n, out.size() - n); if (r <= 0) break; n += size_t(r); } AAsset_close(a); return n == out.size();
+}
+std::string str(JNIEnv* E, jstring s) { const char* c = E->GetStringUTFChars(s, 0); std::string r = c; E->ReleaseStringUTFChars(s, c); return r; }
+}
+void fileAsk(uint32_t id, const char* path, double urgency) { gStore->ask(path, urgency, [id](int state, sky::Bytes&& b) { std::lock_guard<std::mutex> l(gLock); gAnswers.push_back({ id, state, std::move(b) }); }); }
+void filesDeliver() { std::vector<Answer> a; { std::lock_guard<std::mutex> l(gLock); a.swap(gAnswers); } for (auto& q : a) placeFile(q.id, q.state, q.bytes.data(), uint32_t(q.bytes.size())); }
+// (till there is a loader to take them, kern/place.h: said in the log, for the test)
+void placeFile(uint32_t id, int state, const uint8_t* p, uint32_t n) { if (state == sky::FILE_FAILED) LOG("file %u %d %.*s", id, state, int(n), (const char*)p); else LOG("file %u %d %u %s", id, state, n, sky::hashOf(p, n).c_str()); }
+
+#define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
+JNI(void, storeOpen)(JNIEnv* E, jclass, jobject assets, jstring dir, jboolean online, jlong limit, jstring hold) {
+    if (gStore) return; gAssets = AAssetManager_fromJava(E, E->NewGlobalRef(assets)); sky::StoreSetup c; c.dir = str(E, dir); c.online = online; if (limit > 0) c.limit = uint64_t(limit); c.seed = seedRead;
+    const std::string h = str(E, hold); if (!h.empty()) c.midWrite = [h](const std::string& p) { if (p == h) { LOG("held in the middle of writing %s", p.c_str()); for (;;) pause(); } }; /* (the test kills the app here) */
+    gStore = new sky::Store; gStore->open(std::move(c)); std::thread([] { for (;;) { const double d = gStore->step(now()); if (d != 0) gStore->wait(d); } }).detach();
+}
+JNI(jstring, storeNext)(JNIEnv* E, jclass) { sky::Fetch f; gStore->waitFetch(f); return E->NewStringUTF((std::to_string(f.job) + "\t" + std::to_string(f.most) + "\t" + f.path).c_str()); }
+JNI(void, storeFetched)(JNIEnv* E, jclass, jint job, jint status, jbyteArray body) { sky::Bytes b(size_t(E->GetArrayLength(body))); E->GetByteArrayRegion(body, 0, jsize(b.size()), (jbyte*)b.data()); gStore->fetched(job, status, std::move(b)); }
+JNI(jbyteArray, storeRead)(JNIEnv* E, jclass, jstring path) { /* for the page, on a thread of the web view's: waits */
+    struct W { std::mutex m; std::condition_variable c; bool done = false; int state; sky::Bytes b; }; auto w = std::make_shared<W>(); const std::string p = str(E, path);
+    gStore->ask(p, 1e9, [w](int state, sky::Bytes&& b) { std::lock_guard<std::mutex> l(w->m); w->state = state; w->b = std::move(b); w->done = true; w->c.notify_one(); });
+    std::unique_lock<std::mutex> l(w->m); w->c.wait(l, [&] { return w->done; }); if (w->state != sky::FILE_CAME) { LOG("page: %s not had: %.*s", p.c_str(), int(w->b.size()), (const char*)w->b.data()); return nullptr; }
+    jbyteArray r = E->NewByteArray(jsize(w->b.size())); E->SetByteArrayRegion(r, 0, jsize(w->b.size()), (const jbyte*)w->b.data()); return r;
+}
+JNI(jboolean, storeHas)(JNIEnv* E, jclass, jstring path) { return gStore->has(str(E, path)); }
+JNI(void, storeAsk)(JNIEnv* E, jclass, jint id, jstring path, jdouble urgency) { fileAsk(uint32_t(id), str(E, path).c_str(), urgency); }
+JNI(void, storeCheck)(JNIEnv*, jclass) { gStore->check(); }
+JNI(void, storeReport)(JNIEnv*, jclass) { gStore->call([] { LOG("store %s", gStore->report().c_str()); }); }

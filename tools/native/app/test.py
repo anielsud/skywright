@@ -2,8 +2,9 @@
 """The frame's test app put through what an Android app goes through (../APP.md).
   tools/native/emulator.sh python3 tools/native/app/test.py APP.apk [--pictures DIR]     ($ADB: the emulator's adb)"""
 import argparse, io, json, os, re, subprocess, sys, time
+sys.dont_write_bytecode = True; import test_store
 from PIL import Image
-p = argparse.ArgumentParser(); p.add_argument('apk'); p.add_argument('--pictures'); a = p.parse_args(); ADB = os.environ['ADB'].split(); ID = 'com.skywright.frame'; bad = []; count = 0
+sys.dont_write_bytecode = True; p = argparse.ArgumentParser(); p.add_argument('apk'); p.add_argument('--pictures'); a = p.parse_args(); ADB = os.environ['ADB'].split(); ID = 'com.skywright.frame'; bad = []; count = 0
 
 
 def adb(*x, raw=False): r = subprocess.run(ADB + list(x), capture_output=True, timeout=120).stdout; return r if raw else r.decode(errors='replace')
@@ -32,6 +33,7 @@ def turn(to):
 def drawing(what): s = state(); time.sleep(1); t = state(); ok(t['drawn'] > s['drawn'] + 5 and not t['errors'], f'{what}: drawing ({t["drawn"] - s["drawn"]} frames, {t["error"]})'); return t
 
 
+if not test_store.on_the_mac(): sys.exit('the store fails on the Mac: see above') # (quick, and the emulator is slow)
 # the emulator's own driver may keep no compiled shaders: Android's ANGLE does (the renderer is printed at the end)
 adb('shell', 'settings', 'put', 'global', 'angle_gl_driver_all_angle', '1'); adb('shell', 'settings', 'put', 'global', 'angle_debug_package', 'com.android.angle')
 adb('shell', 'settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); adb('shell', 'settings', 'put', 'system', 'user_rotation', '0'); adb('install', '-r', a.apk); adb('logcat', '-c'); adb('logcat', '-G', '4M'); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); wait(lambda: said('open'), 'the page'); time.sleep(2)
@@ -65,4 +67,4 @@ s = state(); do('hide'); time.sleep(.8); t = state(); ok(t['window'] == 0 and t[
 n = len([1 for l in log() if '"open"' in l]); s = state(); do('crash'); wait(lambda: len([1 for l in log() if '"open"' in l]) > n, 'the page again'); time.sleep(1); t = drawing('the page crashed'); ok(adb('shell', 'pidof', ID).strip() == pid and t['drawn'] > s['drawn'], 'the app went on without it'); u = state()['touches'][0]; tap(bx, by); ok(page()['menu'] and state()['touches'][0] == u, "the new page has its touches"); tap(w * .5, h * .5)
 n = len([1 for l in log() if '"open"' in l]); do('finish'); time.sleep(3); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); wait(lambda: len([1 for l in log() if '"open"' in l]) > n, 'the page of a new activity'); time.sleep(1); t = drawing('the activity thrown away'); ok(adb('shell', 'pidof', ID).strip() == pid and t['frames'] > s['frames'], 'the same core in a new activity')
 wait(lambda: state()['pending'] == 0, 'the shaders'); s = state(); adb('shell', 'am', 'force-stop', ID); adb('logcat', '-c'); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); wait(lambda: said('open'), 'the page'); time.sleep(3); t = drawing('started again'); print('shaders: first start', s['made'], 'made,', s['store'], '; second', t['made'], 'made', t['kept'], 'kept', t['store']); ok(t['made'] == 0 and t['kept'] > 0, 'the second start makes no shader')
-print(json.dumps(t)); print('driver:', next((l.split('): ', 1)[-1] for l in adb('logcat', '-d').splitlines() if re.search(r'ANGLE \(|OpenGL ES 3', l)), 'not said')); shot('end'); print(f'{count} checks, {len(bad)} failed', bad); sys.exit(bool(bad))
+print(json.dumps(t)); shot('end'); test_store.run(a.apk, globals()); print('driver:', next((l.split('): ', 1)[-1] for l in adb('logcat', '-d').splitlines() if re.search(r'ANGLE \(|OpenGL ES 3', l)), 'not said')); print(f'{count} checks, {len(bad)} failed', bad); sys.exit(bool(bad))
