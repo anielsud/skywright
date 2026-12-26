@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
 import { Vehicles } from '../../src/vehicles.js';
 import { Flora } from '../../src/flora.js';
-import { woodsOf, placeBlock } from '../../src/woodsK.js';
 import { Crowd } from '../../src/crowd.js';
 import { roadStart } from '../../src/landStart.js';
 import { noWorld, WorldK } from '../../src/worldK.js';
@@ -14,7 +13,7 @@ import { Runner, GROUND, WOODS } from '../../src/jobsK.js';
 import { STEP, stepping } from '../../src/stepClock.js';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-export const nodeSuite = { files: ['kern/cars.h', 'kern/flora.h', 'kern/crowd.h', 'src/crowd.js', 'kern/living.h', 'kern/roadStart.h', 'src/flora.js', 'src/woodsK.js', 'src/landStart.js', 'kern/lanes.h', 'src/vehicles.js', 'src/roadLanes.js', 'src/trafficK.js', 'tools/test/settingk.js'], headless: true };
+export const nodeSuite = { files: ['kern/cars.h', 'kern/flora.h', 'kern/crowd.h', 'src/crowd.js', 'kern/living.h', 'kern/roadStart.h', 'src/flora.js', 'kern/placeTrees.h', 'src/landStart.js', 'kern/lanes.h', 'src/vehicles.js', 'src/roadLanes.js', 'src/trafficK.js', 'tools/test/settingk.js'], headless: true };
 export const cases = () => ['nyc', 'islands', 'canyon', 'lauterbrunnen'].map((world) => ({ id: world, world, cost: world === 'nyc' ? 8 : 3 })).concat({ id: 'new roads', cost: 10 });
 
 const TIERS = [['low', 'low'], ['high', 'ultra']];
@@ -50,8 +49,8 @@ function crowds(W, add) {
 const file = () => new Uint8Array(gunzipSync(readFileSync(new URL('../../assets/real/nyc/trees.bin.gz', import.meta.url))));
 // one of a World at a quality
 function grown(W, q) {
-  const w = Object.create(W, { qName: { value: q }, group: { value: new Stage() }, flora: { value: null, writable: true } }), was = [W.layout?.on, W.squares?.planted?.length], f = new Flora(w), M = W.flora;
-  f.setForestMask(M.mask, M.parks); f.keepOff(M.none); f.cover.drawn = true; f.tilesDirty = true;
+  const w = Object.create(W, { qName: { value: q }, group: { value: new Stage() }, flora: { value: null, writable: true } }), was = [W.layout?.on, W.squares?.planted?.length], f = new Flora(w, true);
+  f.cover.drawn = true; f.tilesDirty = true;
   const street = () => f.street(file());
   return { w, f, street, end() { f.over = true; f.dispose(); if (was[1] != null) W.squares.planted.length = was[1]; } };
 }
@@ -71,7 +70,7 @@ function flight(W, q, add) {
 // with two workers (one of them really here): what each is sent, the answers taken in
 function workers(W, add) {
   const T = grown(W, 'high'), { f } = T, { E } = noWorld(), R = new Runner(), cam = new THREE.Vector3(), at = placeAt(W), was = STEP.on, sent = []; cam.set(at.x, 0, at.z); cam.y = Math.max(W.sampleGrid(cam.x, cam.z), W.waterLevel) + 3;
-  if (W.loc.id === 'nyc') T.street(); const told = (r) => { if (r.end) throw new Error(r.why); return r; }; for (const o of groundJobs(W)) told(R.run(GROUND, o.b, o.ext)); told(R.run(WOODS, placeBlock(woodsOf(f))));
+  if (W.loc.id === 'nyc') T.street(); const told = (r) => { if (r.end) throw new Error(r.why); return r; }; for (const o of groundJobs(W)) told(R.run(GROUND, o.b, o.ext)); told(R.run(WOODS, f.woods()));
   const jq = E.jqNew(2) >>> 0; f.fw = () => f.fwL; f.fwL = { pool: { q: jq }, lanes: [{ st: { init: true } }, { st: { init: true } }], post: (l, n, m) => sent.push(m), stop() {} }; f.E.gnLanes(f.p, jq, E.jqBegin(jq)); let jobs = 0; STEP.on = false;
   try {
     for (let k = 0; k < 14; k++) {

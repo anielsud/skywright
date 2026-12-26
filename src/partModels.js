@@ -46,10 +46,10 @@ export async function openModels(z) {
 
 // assets/models/<name>.bin.gz, opened. One that fails, or that isn't what this code reads, is asked for again, twice, straight from the network (?sky-dl=1: sw.js answers all else from the
 // device's copy, which after a release is the one before's until the launch's download has been, and this is asked for before it): without the parts no vehicle can be made
-export async function loadModels(name, waits = [300, 1500]) {
+export async function loadModels(name, waits = [300, 1500], open = openModels) {
   const url = new URL(`../assets/models/${name}.bin.gz`, import.meta.url);
   for (let k = 0; ; k++) {
-    try { const r = await (k ? fetch(url.href + '?sky-dl=1', { cache: 'reload' }) : fetch(url)); if (!r.ok) throw new Error(`${r.status}`); return await openModels(await r.arrayBuffer()); }
+    try { const r = await (k ? fetch(url.href + '?sky-dl=1', { cache: 'reload' }) : fetch(url)); if (!r.ok) throw new Error(`${r.status}`); return await open(await r.arrayBuffer()); }
     catch (e) { if (k >= waits.length) throw new Error(`${name} models: ${e?.message || e}`); await new Promise((f) => setTimeout(f, waits[k])); }
   }
 }

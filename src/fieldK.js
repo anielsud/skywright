@@ -23,10 +23,10 @@ export const fieldOf = (D) => D?.F || null;
 // the ground anywhere a point at a time, for a World's own module to call (kern/outer.h Here): { E, p }, or null: a World with no real place
 const HERE = new WeakMap(); // (a World's: { E, p })
 export function hereOf(w) {
-  let h = HERE.get(w); if (h) return h; const F = fieldOf(w.real); if (!F) return null; const { E } = F; F.place(w);
-  h = { E, p: E.hereNew(F.p) >>> 0 }; HERE.set(w, h); return h;
+  let h = HERE.get(w); if (h) return h; const F = fieldOf(w.real); if (!F) return null; const { E } = F, own = w.building?.is._here; if (!own) F.place(w);
+  h = { E, p: own || E.hereNew(F.p) >>> 0, own }; HERE.set(w, h); return h;
 }
-export function hereGone(w) { const h = HERE.get(w); if (h) { HERE.delete(w); h.E.hereFree(h.p); } }
+export function hereGone(w) { const h = HERE.get(w); if (h) { HERE.delete(w); if (!h.own) h.E.hereFree(h.p); /* (own: its build's, kern/place.h plOpen: it goes with that) */ } }
 // heights at (x0 + (i0 + i) * sx, z0 + (j0 + j) * sz), ni x nj, rows of z, into out (a Float32Array). raw: World.height's (as the
 // streamed tiles take them), else World.rawHeight's; snap: World.shoreSnap; keep [a, b): columns and rows a..b-1 left alone
 export function heightGrid(w, out, { x0, z0, sx, sz = sx, i0 = 0, j0 = 0, ni, nj, raw = false, snap = false, keep = null }) {

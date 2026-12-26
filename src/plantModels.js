@@ -1,23 +1,10 @@
-// The plants kept as models (assets/models/plants.bin.gz, opened as partModels.js has it; made by tools/models/plants.mjs): each real place's trees, bushes, logs
-// and stones, and the grass round the camera, as the renderer takes them: nothing is worked out here, its arrays are handed on. Unpacked a place and a form at a time.
-//   Header: plants: { place: [{ at: its group in floraBiome.js, v: which of the group's variants, name, sp, age, H: height, R: crown, sway, rock, small, hit, forms: { plain, lean, 1, 2, 3 } }] }, cover: { grass, flower, scrub, fern }
-//   A form: { n: corners, idx, pos, uv, nor, col, wind: arrays by number, wide: its uv as f32 (a stone's), box: [least x y z, most x y z], ball: [x, y, z, radius] }
+// The plants kept as models (assets/models/plants.bin.gz; made by tools/models/plants.mjs): each real place's trees, bushes, logs and stones, and the grass round the camera. Fetched here, as partModels.js
+// fetches; opened, picked from and handed to the renderer by C++ (kern/placeTrees.h PlantFile, which says how the file is laid out).
 import { loadModels } from './partModels.js';
+import { noWorld } from './worldK.js';
+import { textAt } from './placeK.js';
 
-let FILE = null, coming = null;
-export const plantsReady = () => (coming ||= (async () => { FILE = await loadModels('plants'); })().catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
+let coming = null;
+const open = (b) => { const { E } = noWorld(), z = new Uint8Array(b), p = E.fileRoom(z.length) >>> 0; new Uint8Array(E.memory.buffer, p, z.length).set(z); if (!E.vgOpen(p, z.length)) throw new Error(textAt(E, E.vgWhy())); };
+export const plantsReady = () => (coming ||= loadModels('plants', undefined, open).catch((e) => { coming = null; throw e; })); /* (failed: asked for again next time) */
 plantsReady().catch((e) => console.warn(e));
-const file = () => { if (!FILE) throw new Error('assets/models/plants.bin.gz is not here yet (plantsReady)'); return FILE; };
-/* a form; arrays: { n: corners, tris, idx, pos, uv, nor, col, wind, wide, box }, as they were stored (new each time: put in the renderer's memory, and let go) */
-class Form {
-  constructor(d) { this.d = d; this.tris = d.tris; }
-  get ball() { return this.d.ball; }
-  get arrays() { const { d } = this, F = file(), a = (k) => F.array(d[k]); return { n: d.n, tris: d.tris, idx: a('idx'), pos: a('pos'), uv: a('uv'), nor: a('nor'), col: a('col'), wind: a('wind'), wide: !!d.wide, box: d.box }; }
-}
-// variant v of group `at` of a place's plants, at quality q (0 Low - 3 Ultra): what it is, near: what's drawn by the camera, far: farther off, and its picture (the same at Low, and a stone's)
-export function plantModel(place, at, v, q) {
-  const P = file().H.plants[place]?.find((p) => p.at === at && p.v === v); if (!P) throw new Error(`no plant ${at}, ${v} of ${place} in assets/models/plants.bin.gz (tools/models/bake.mjs)`);
-  const { forms: D, ...is } = P, plain = new Form(D.plain), near = q && !P.rock ? new Form(D[q]) : plain;
-  return { ...is, near, far: q && D.lean ? new Form(D.lean) : plain };
-}
-export const coverForms = (desert) => ['grass', desert ? 'scrub' : 'flower', 'fern'].map((k) => new Form(file().H.cover[k]));

@@ -4,6 +4,7 @@
 // cells that come back from a worker late; the grass. Made-up trees: no place needed.
 import { GroveK, LawnK } from '../../src/groveK.js';
 import { noWorld } from '../../src/worldK.js';
+import { putIn } from '../../src/kernMod.js';
 import { layerDefs } from '../../src/gfx/layers.js';
 import '../../src/gfx/layers/flora.js';
 import { pageCore, inUse } from './node/pagecore.mjs';
@@ -32,11 +33,18 @@ function blocksBad(S, n = S.has) {
 function make(G, K, stop = Infinity) { let n = 0; for (let c; n < stop && (c = G.next()) !== null;) if (c) { G.put(c.k, 0, plants(c, c.dense, K), c.dense, c.only); n++; } return n; }
 // a plant's form, made up: one triangle, known by its first corner; wide: a stone's
 const form = (k, wide = false) => ({ arrays: { n: 3, tris: 1, idx: Uint16Array.of(0, 1, 2), pos: Float32Array.of(k, 0, 0, k + 1, 0, 0, k, 2, 0), uv: wide ? new Float32Array(6).fill(k) : new Uint16Array(6).fill(k), nor: new Int8Array(12).fill(k), col: new Uint16Array(12).fill(k), wind: new Uint8Array(12).fill(k), wide, box: [k, 0, -1, k + 1, 2, 1] } });
+// what the C++ is given of it (kern/setup.h Greens, PlantForm; trees.h Plant): its cells, its numbers, each form its plants and its grass have, once
+function greens(E, fl) {
+  const tmp = (A) => putIn(E, A, E.aalloc), forms = [], no = (f) => { let k = forms.indexOf(f); if (k < 0) k = forms.push(f) - 1; return k; }, near = !!fl.T.near, cover = fl.cover.P ? fl.cover : null;
+  const D = new ArrayBuffer(fl.vars.length * 36), f = new Float32Array(D), u = new Uint32Array(D); fl.vars.forEach((V, i) => { f.set([V.bC.x, V.bC.y, V.bC.z, V.bR, V.model.sway || 0], i * 9); u.set([V.rock ? 1 : 0, V.cast ? 1 : 0, no(V.far), near ? no(V.near) : 0], i * 9 + 5); });
+  const grass = [0, 1, 2].map((k) => (cover ? no(cover.forms[k]) : -1)), F = forms.flatMap((q) => { const a = q.arrays; return [a.n, a.tris * 3, ...['pos', 'uv', 'nor', 'col', 'wind', 'idx'].map((k) => tmp(a[k])), a.wide ? 1 : 0, ...a.box]; });
+  return [fl.grove.p, cover?.lawn.p || 0, fl.vars.length, fl.q >= 2 ? 1 : 0, near ? 1 : 0, fl.impGX, fl.impGY, fl.oct, fl.impCell, fl.band, forms.length, tmp(Float64Array.from(F)), tmp(new Uint8Array(D)), ...grass];
+}
 // the layer over G and L as the game has it (gfx/layers/flora.js), of a made-up World at a quality: its renderer C, frame(eye, lo) a frame of it, form(a mesh) -> which one it is
 const PHOTO = { width: 4, height: 4 };
 async function layer(G, L, tier, detail, plain = true, page = null) {
   const forms = LOOKS.flatMap((l, k) => [form(k * 2, k === 3), form(k * 2 + 1, k === 3)]), q = ['low', 'medium', 'high', 'ultra'].indexOf(tier), P = page || await pageCore({}, plain), { C } = P; let n = 0; P.gfx.stats = () => ({ frame: n++ });
-  const fl = { grove: G, q, T: { near: detail ? 220 : 0 }, lo: 0, impGX: 2, impGY: 2, oct: 4, impCell: 16, band: 20, group: { visible: true, parent: null }, vars: LOOKS.map((l, k) => ({ bC: { x: 0, y: l.bY, z: 0 }, bR: l.bR, model: { sway: 0.1 }, rock: k === 3, cast: k < 2, far: forms[k * 2], near: forms[k * 2 + 1] })), cover: { lawn: L, P: L ? {} : null, forms: [100, 101, 102].map((k) => form(k)), R: 0, on: true, n: 0 }, atlas: { tex: { image: null } }, rockTex: { image: null } };
+  const fl = { grove: G, q, T: { near: detail ? 220 : 0 }, lo: 0, impGX: 2, impGY: 2, oct: 4, impCell: 16, band: 20, group: { visible: true, parent: null }, vars: LOOKS.map((l, k) => ({ bC: { x: 0, y: l.bY, z: 0 }, bR: l.bR, model: { sway: 0.1 }, rock: k === 3, cast: k < 2, far: forms[k * 2], near: forms[k * 2 + 1] })), cover: { lawn: L, P: L ? {} : null, forms: [100, 101, 102].map((k) => form(k)), R: 0, on: true, n: 0 }, atlas: { tex: { image: null } }, rockTex: { image: null }, greens: (E) => greens(E, fl) };
   const world = { qName: tier, flora: fl, t: 1, detailU: { rN: { value: { image: null } } } }, Y = await P.layer(layerDefs().find((d) => d.id === 'world.flora.group'), { world }, { caster: q >= 2 }), e = new Float64Array(16), cam = { matrixWorld: { elements: e }, position: { x: 0, y: 0, z: 0 } };
   const frame = (eye, lo, R = 0) => { e[12] = eye.x; e[13] = eye.y; e[14] = eye.z; Object.assign(cam.position, eye); fl.lo = lo; fl.cover.R = R; fl.cover.on = R > 0; return Y.frame({ camera: cam }); };
   return { C, fl, forms: [...forms, ...fl.cover.forms], Y, frame, form: (id) => { const m = C.mesh.get(id); return m?.bufs.length === 5 ? new Float32Array(m.bufs[0])[0] : -1; }, photos() { fl.atlas.tex.image = fl.rockTex.image = world.detailU.rN.value.image = PHOTO; }, end() { Y.end(); return C.left(); } };

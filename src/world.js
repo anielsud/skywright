@@ -179,7 +179,7 @@ export class World {
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
     this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup);
-    this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
+    this.near = new CloseUpK(this, this.building.is._close ? null : [{ ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, ...this.detailGrid()], mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
   layoutEdge(opts) { this.layout.early(...opts.layoutAt, true); } // (its edge heights are today's terrain's, built now)
@@ -219,7 +219,7 @@ export class World {
     const N = this.real.net, S = this.building.is; let B = N ? N.taken(S._net) : null, areas = null; this.netKey = B?.key ?? null; // (netKey: the stored lanes are this network's only if they name its stamp: vehicles.js bakedLanes)
     if (!B) { const o = lent('make', this); areas = o.areas; this.netBytes = o.bytes; B = openNet(o.packed); } // (netBytes: what the bakes store)
     this.twinsNarrowed = B.stats.twins; this.tubeDive = B.stats.dive;
-    this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.real.plazaList(this) };
+    this.net = { roads: B.roads, cols: B.cols, towns: [], fields: [], rail: null, areas: areas || this.building.plazas(this.real) };
     const { K } = B.cols; if (N) K.laid = !!this.layout; else if (this.layout) K.layout(this.layGrid());
     this.net.junctions = N ? K.shapesOf(S.junctions) : K.junctions(!!this.loc.city);
   }

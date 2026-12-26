@@ -21,7 +21,7 @@ void Making::stop(const char* a, const char* b, const char* c, const char* d) { 
 // them to, so the decks, tubes and portals the World draws meet the layout's surface. The junctions' shapes from them, once: none for one the layout draws, its chunks round it all baked (today's are seen
 // there only from past the layout's reach, as a far road tile's, and driven only before its chunk arrives; 1.3 s of New York's load, #371)
 void Making::roadsIn() {
-  if (!(of & OF_STORED)) return; OnePlace *const me = thePlace, *p = nature::poRoads(data); if (!p) { stop("assets/real/", data->id, "/net.bin.gz: ", data->more->why); return; }
+  onMap(); if (why[0] || !(of & OF_STORED)) return; OnePlace *const me = thePlace, *p = nature::poRoads(data); if (!p) { stop("assets/real/", data->id, "/net.bin.gz: ", data->more->why); return; }
   net = p; of |= OF_COLUMNS; const Grid& G = grid_(); goTo(p); if (G.b) { const u32 n = (u32)(G.n * G.m); u8* b = (u8*)halloc(n + 1); memcpy(b, G.b, n); roadnet::laySet(G.S, G.i0, G.j0, G.n, G.m, b); roadnet::layRoads(p->roads.file.lay); }
   nJunctions = roadnet::junctions(of & OF_CITY ? 1 : 0, G.b ? 1 : 0); goTo(me); if (nJunctions < 0) stop(data->id, ": no junctions can be made of assets/real/", data->id, "/net.bin.gz");
 }
@@ -58,7 +58,7 @@ void Making::firstWeather() { weather(kind, 1); hour(time, moon); }
 // the airfield's two runways: along z, 1800 m by 45, named by the heading a turned place gives them: 050 -> 05R / 23L
 void Making::strips() {
   const int n = (int)jround(data->spot.north / 10); const auto name = [](char* o, int k, char side) { const int v = (k + 71) % 36 + 1; o[0] = (char)('0' + v / 10); o[1] = (char)('0' + v % 10); o[2] = side; o[3] = 0; };
-  for (int k = 0; k < 2; k++) { Strip& s = strip[k]; s.x = k ? -200 : 0; s.len = 1800; s.width = 45; s.h = data->spot.rwyH; name(s.name, n, k ? 'L' : 'R'); name(s.back, n + 18, k ? 'R' : 'L'); }
+  for (int k = 0; k < 2; k++) { Strip& s = strip[k]; s.x = STRIP_X[k]; s.len = STRIP_LEN; s.width = STRIP_W; s.h = data->spot.rwyH; name(s.name, n, k ? 'L' : 'R'); name(s.back, n + 18, k ? 'R' : 'L'); }
 }
 }
 EX(plStrips) const game::Making::Strip* plStrips() { return game::theMaking().strip; } // (two of them)

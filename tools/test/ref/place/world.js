@@ -16,7 +16,8 @@ import { waterValues } from './waterValues.js';
 import { flattenGrid, flattenHi, roadSurface, cityGround } from '../../../../src/roads.js';
 import { roadPlace } from '../../../../src/roadsK.js';
 import { ROAD_U } from '../../../../src/roadSurface.js';
-import { Flora } from '../../../../src/flora.js';
+// (what grows is the build's own, kern/placeTrees.h: here only what is kept off is written down)
+class Flora { constructor() { this.none = []; this.keep = []; this.kinds = {}; this.captured = this.rockCaptured = true; } keepOff(r) { this.none.push(...r); } addTrees() {} reset() {} update() {} tilesChanged() {} setPerf() {} gone() {} fwStop() {} }
 import { Builder, buildingMaterial, C, wallPx } from '../../../../src/buildings.js';
 import { TerrainTiles } from '../../../../src/tiles.js';
 import { MapTiles } from '../../../../src/maptiles.js';
@@ -312,7 +313,7 @@ export class World {
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
     this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup);
-    this.near = new CloseUpK(this, { ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, this.detailGrid(), mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
+    this.near = new CloseUpK(this, [{ ultra: 256, high: 192, low: 80 }[this.qName] ?? 128, ...this.detailGrid()], mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
   // The network the layout's roads are (#294, #358, #371), as it is stored: worked out when the layout was baked (tools/bake/network.mjs), every road graded on the

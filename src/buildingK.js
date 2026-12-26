@@ -11,7 +11,7 @@ import { dice } from './weatherK.js';
 const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED] = [8, 128], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
 // (kern/place.h plSay, in its order: _: where something lies)
 const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_cityT', 'dR', 'dSt', '_seg', '_segStart', '_ids', '_cs', '_sf', 'segs', 'nC', 'nIds', 'S', 'B', '_cells', '_points', 'i0', 'j0', 'nI', 'nJ', 'points',
-  '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky', 'nNear'];
+  '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky', 'nNear', '_here', '_close', 'stands', 'plazas', '_grown'];
 
 export class BuildingK {
   // o: { time, moon (its age), weather: what it starts with; start: whether that is known; stored: its roads are their file's }
@@ -27,6 +27,11 @@ export class BuildingK {
   // kind of weather id (kern/looks.h WEATHERS); a flight's start again
   weather(id, detail) { this.E.plWeather(KINDS.indexOf(id), detail); }
   again() { this.E.plAgain(dice()); }
+  // the plazas it is mapped with (placeStand.h onMap), as RealData.plazaList gives them: good till another list is asked for
+  plazas({ tables: T }, n = this.is.plazas) {
+    const b = this.E.memory.buffer, d = new Float64Array(b, T[13], n * 8), r = new Float32Array(b, T[14], n ? (d[n * 8 - 2] + d[n * 8 - 1]) * 2 : 0);
+    return Array.from({ length: n }, (_, k) => { const [cls, surf, x0, z0, x1, z1, at, m] = d.subarray(k * 8, k * 8 + 8); return { cls, surf, ring: r.slice(at * 2, (at + m) * 2), bb: [x0, z0, x1, z1] }; });
+  }
   // its numbers now
   get is() { const D = new Float64Array(this.E.memory.buffer, this.E.plSay() >>> 0, SAYS.length), o = {}; SAYS.forEach((k, i) => { o[k] = D[i]; }); return o; }
   view(T, p, n) { return new T(this.E.memory.buffer, p, n); }
