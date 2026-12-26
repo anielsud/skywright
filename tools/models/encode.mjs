@@ -30,7 +30,7 @@ export function namesOf(m, color) {
 const NUM = (x) => (Object.is(x, -0) ? { $: 'num', v: 'z' } : Number.isFinite(x) ? x : { $: 'num', v: Number.isNaN(x) ? 'n' : x > 0 ? 'i' : 'j' });
 const FRESH = Object.fromEntries([['Mesh', new THREE.Mesh()], ['Object3D', new THREE.Object3D()], ['Group', new THREE.Group()]]);
 const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]), say = (t) => t.toArray().map((x) => { if (Object.is(x, -0) || !Number.isFinite(x)) return x === 0 ? 0 : (() => { throw new Error('a place that is no number'); })(); return x; });
-// root in the file's terms: { nodes, geos, mats: a list of each material's names }; put(array) gives an array's number. color: what it was built in
+// root in the file's terms: { nodes, geos, mats: a list of each material's names }; put(array, numbers a row, what it is) gives an array's number. color: what it was built in
 export function describe(root, color, put) {
   const panels = [], list = [], at = new Map(), geos = [], geoAt = new Map(), mats = [], matAt = new Map(); const all = (r) => r.traverse((o) => { at.set(o, list.length); list.push(o); }); all(root);
   /* what userData alone holds (the wheel a bike's fork stands in for): kept too, hung on nothing */
@@ -49,8 +49,8 @@ export function describe(root, color, put) {
   };
   const geo = (g) => {
     if (geoAt.has(g)) return geoAt.get(g); const d = { a: [] }; geoAt.set(g, geos.length); geos.push(d); if (Object.keys(g.morphAttributes).length || g.drawRange.start || g.drawRange.count !== Infinity) throw new Error('a geometry with morphs or a draw range');
-    const flat = (a, n) => { if (a.isInterleavedBufferAttribute || a.normalized || a.isInstancedBufferAttribute || a.count * a.itemSize !== a.array.length) throw new Error(`${n}: not a plain attribute`); return put(a.array.slice()); }; /* (a copy: a part's own may lie in the works' memory, src/worksK.js) */
-    for (const [n, a] of Object.entries(g.attributes)) d.a.push([n, a.itemSize, flat(a, n)]); if (g.index) d.i = flat(g.index, 'index'); if (g.groups.length) d.gr = g.groups.map((q) => [q.start, q.count, q.materialIndex]);
+    const flat = (a, n) => { if (a.isInterleavedBufferAttribute || a.normalized || a.isInstancedBufferAttribute || a.count * a.itemSize !== a.array.length) throw new Error(`${n}: not a plain attribute`); return put(a.array.slice(), a.itemSize, n); }; /* (a copy: a part's own may lie in the works' memory, src/worksK.js) */
+    for (const [n, a] of Object.entries(g.attributes)) d.a.push([n, a.itemSize, flat(a, n)]); if (g.index) d.i = put(g.index.array.slice(), 3, 'index'); if (g.groups.length) d.gr = g.groups.map((q) => [q.start, q.count, q.materialIndex]);
     if (g.type !== 'BufferGeometry') { d.k = g.type; const q = g.parameters; if (q && Object.values(q).every((x) => x === undefined || typeof x !== 'object')) d.q = Object.fromEntries(Object.entries(q).filter(([, x]) => x !== undefined)); } /* (a shape or a path it was drawn from: not kept) */
     if (Object.keys(g.userData).length) { for (const v of Object.values(g.userData)) if (v && typeof v === 'object') times.delete(v); d.u = tell(g.userData, 'geometry'); } return geos.indexOf(d);
   };

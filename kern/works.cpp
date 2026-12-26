@@ -10,6 +10,7 @@
 #include "pen.h"
 #include "fit.h"
 #include "join.h"
+#include "unpack.h"
 #include "fit.cpp"
 namespace cutting {
 #include "cut.cpp"
@@ -32,15 +33,8 @@ EX(weave) float* weave(const painting::Attr* A, int na, int nv, int size) {
   for (int k = 0; k < na; k++) { const painting::Attr& a = A[k]; const int z = a.w; if (!a.type) { const float* s = (const float*)a.p; for (int i = 0; i < nv; i++) for (int c = 0; c < z; c++) o[i * size + at + c] = s[i * z + c]; } else for (int i = 0; i < nv; i++) for (int c = 0; c < z; c++) o[i * size + at + c] = (float)painting::rd(a, i, c); at += z; } return o;
 }
 EX(unweave) float* unweave(const float* s, int nv, int size, int at, int z) { float* o = (float*)halloc(nv * z * 4); for (int i = 0; i < nv; i++) for (int c = 0; c < z; c++) o[i * z + c] = s[i * size + at + c]; return o; }
-// n numbers of b bytes kept with all their first bytes first, then all their second... (src/partModels.js), put together at o; corners: each a step from the one three before
-EX(plait) void plait(const u8* s, int n, int b, int corners, u8* o) {
-  if (b == 4) { int i = 0; for (; i + 16 <= n; i += 16) { const v128_t A = wasm_v128_load(s + i), B = wasm_v128_load(s + n + i), C = wasm_v128_load(s + 2 * n + i), D = wasm_v128_load(s + 3 * n + i);
-      const v128_t l = wasm_i8x16_shuffle(A, B, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23), h = wasm_i8x16_shuffle(A, B, 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31), m = wasm_i8x16_shuffle(C, D, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23), k = wasm_i8x16_shuffle(C, D, 8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31);
-      u8* q = o + i * 4; wasm_v128_store(q, wasm_i16x8_shuffle(l, m, 0, 8, 1, 9, 2, 10, 3, 11)); wasm_v128_store(q + 16, wasm_i16x8_shuffle(l, m, 4, 12, 5, 13, 6, 14, 7, 15)); wasm_v128_store(q + 32, wasm_i16x8_shuffle(h, k, 0, 8, 1, 9, 2, 10, 3, 11)); wasm_v128_store(q + 48, wasm_i16x8_shuffle(h, k, 4, 12, 5, 13, 6, 14, 7, 15)); }
-    for (; i < n; i++) for (int k = 0; k < 4; k++) o[i * 4 + k] = s[k * n + i]; }
-  else for (int k = 0; k < b; k++) for (int i = 0; i < n; i++) o[i * b + k] = s[k * n + i];
-  if (corners && b == 2) { u16* x = (u16*)o; for (int i = 3; i < n; i++) x[i] += x[i - 3]; } else if (corners && b == 4) { u32* x = (u32*)o; for (int i = 3; i < n; i++) x[i] += x[i - 3]; }
-}
+// a stored model's array put together at o (src/partModels.js): 1, or 0: its bytes are not whole
+EX(unpack) int unpack(const u8* s, int bytes, int n, int kind, u8* o) { return packed::unpack(s, bytes, n, kind, o); }
 #include "build/model.h"
 #include "build/tree.h"
 #include "build/lamps.h"

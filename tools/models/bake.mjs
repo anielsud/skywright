@@ -4,23 +4,24 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, digest, listen } from './encode.mjs';
+import { squeezed } from './squeeze.mjs';
 import { tableOf } from './table.mjs';
 import { axleOf, columnsOf, capsuleOf, measured } from './measure.mjs';
 listen(); /* (before any part is built: it hears what each material is called) */
 const { MODELS } = await import('./parts/index.mjs'), { capsuleLayout, capsuleCabin } = await import('./parts/capsule.mjs'), { KIND } = await import('../../src/partModels.js'), { pack } = await import('../bake/pieces.mjs');
 
 const PROBE = [0x123457, 0xfedcb9]; // two colours no part is painted with, a dark one and a light one: what differs between them is the part's colour
-// a file being filled: put(array) gives its number there, start() begins a piece that is unpacked on its own, done() is its bytes
+// a file being filled: put(array, z: numbers a row, sort: what it is) gives its number there, start() begins a piece that is unpacked on its own, settle() packs what is in this one (squeeze.mjs:
+// each sort of array together, one after another), done() is its bytes
 function filling(H) {
-  const bytes = [], cuts = [], arrayAt = new Map(); let len = 0; H.arrays = [];
-  const put = (a) => {
+  const bytes = [], cuts = [], arrayAt = new Map(); let len = 0, wait = new Map(); H.arrays = [];
+  const put = (a, z = 1, sort = '') => {
     const kind = KIND.findIndex((T) => a instanceof T); if (kind < 0) throw new Error(`arrays of ${a.constructor.name} are not kept`); const key = digest(a); if (arrayAt.has(key)) return arrayAt.get(key);
-    const d = a.slice(), n = a.length, b = a.BYTES_PER_ELEMENT, out = Buffer.alloc(n * b); if (kind === 1 || kind === 2) for (let i = n - 1; i >= 3; i--) d[i] = a[i] - a[i - 3];
-    const u = new Uint8Array(d.buffer); for (let i = 0; i < n; i++) for (let k = 0; k < b; k++) out[k * n + i] = u[i * b + k];
-    arrayAt.set(key, H.arrays.length); H.arrays.push([len, n, kind]); bytes.push(out); len += out.length; return H.arrays.length - 1;
+    const k = H.arrays.length, g = `${sort} ${kind}`; arrayAt.set(key, k); H.arrays.push([0, a.length, kind, 0]); if (!wait.has(g)) wait.set(g, []); wait.get(g).push({ k, a: a.slice(), z }); return k;
   };
-  return { put, start: () => cuts.push(len), body: () => Buffer.concat(bytes), done() {
-    let head = JSON.stringify(H); while ((Buffer.byteLength(head) + 8) % 4) head += ' '; const h = Buffer.from(head), top = Buffer.alloc(8); top.write('SKPM'); top.writeUInt32LE(h.length, 4);
+  const settle = () => { for (const L of wait.values()) squeezed(L).forEach((b, i) => { const d = H.arrays[L[i].k]; d[0] = len; d[3] = b.length; bytes.push(b); len += b.length; }); wait = new Map(); };
+  return { put, settle, start() { settle(); cuts.push(len); }, body: () => Buffer.concat(bytes), done() {
+    settle(); let head = JSON.stringify(H); while ((Buffer.byteLength(head) + 8) % 4) head += ' '; const h = Buffer.from(head), top = Buffer.alloc(8); top.write('SKP2'); top.writeUInt32LE(h.length, 4);
     return { raw: Buffer.concat([top, h, ...bytes]), cuts: [8, 8 + h.length, ...cuts.map((c) => c + 8 + h.length)], H };
   } };
 }
@@ -44,11 +45,11 @@ export function bake() {
       return once(treeAt, H.trees, JSON.stringify(nodes), nodes);
     } catch (e) { e.message = `${what}: ${e.message}`; throw e; }
   }
-  const { bytes, words } = tableOf(H, 0, F.body()); F.start(); H.table = put(bytes); H.words = words; // (all of it but the arrays, as the compiled code reads it: src/shop.js)
+  F.start(); const { bytes, words } = tableOf(H, 0, F.body()); H.table = put(bytes); H.words = words; // (all of it but the arrays, as the compiled code reads it: src/shop.js)
   return F.done();
 }
 // a three.js geometry kept: its number in H.geos
-const shapes = (H, put) => (g) => H.geos.push({ a: Object.entries(g.attributes).map(([n, a]) => [n, a.itemSize, put(a.array)]), i: put(g.index.array) }) - 1;
+const shapes = (H, put) => (g) => H.geos.push({ a: Object.entries(g.attributes).map(([n, a]) => [n, a.itemSize, put(a.array, a.itemSize, n)]), i: put(g.index.array, 3, 'index') }) - 1;
 // the hangar building (hangar.mjs): a mesh for each of its materials, what stands on its floor, its lamps; the wind tunnel's (tunnel.mjs)
 export async function bakeHangar() {
   const { hangar } = await import('./hangar.mjs'), { mesh, feet, lamps } = hangar(), H = { geos: [], hangar: { mesh: {}, feet, lamps } }, { put, done } = filling(H), shape = shapes(H, put);
@@ -59,12 +60,13 @@ export async function bakeHangar() {
 // what stands at a place: the airport and the launch complex (airport.mjs), the marinas' docks (marina.mjs), New York's helipads (helipad.mjs) and street furniture (furniture.mjs), and the parks (parks/index.mjs), a piece each
 export async function bakePlaces() {
   const { PARKS } = await import('./parks/index.mjs'), { airport, launchPieces } = await import('./airport.mjs'), H = { geos: [], parks: {} }, F = filling(H), { put } = F, shape = shapes(H, put);
-  const down = (v) => (v === null || typeof v !== 'object' ? v : ArrayBuffer.isView(v) ? { $: put(v) } : Array.isArray(v) ? v.map(down) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, down(x)])));
+  const row = (v, k, on) => { const z = k === 'idx' ? 3 : on?.pos ? v.length / (on.pos.length / 3) : 1; return v.length && Number.isInteger(z) ? z : 1; }; /* (numbers a corner, in a shape: { idx, pos, ... }) */
+  const down = (v, k = '', on = null) => (v === null || typeof v !== 'object' ? v : ArrayBuffer.isView(v) ? { $: put(v, row(v, k, on), k) } : Array.isArray(v) ? v.map((x) => down(x, k)) : Object.fromEntries(Object.entries(v).map(([q, x]) => [q, down(x, q, v)])));
   F.start(); H.airport = down(airport()); H.launch = down(launchPieces()); H.marinas = down((await import('./marina.mjs')).marinas()); H.helipads = down((await import('./helipad.mjs')).helipads()); H.furniture = (await import('./furniture.mjs')).furniture().map(shape);
   for (const [id, make] of Object.entries(PARKS)) {
-    F.start(); const { mesh, coll, ...rest } = make().model(), d = { mesh: {}, coll: put(coll), arrays: {} };
+    F.start(); const { mesh, coll, ...rest } = make().model(), d = { mesh: {}, coll: put(coll, 20, 'coll'), arrays: {} };
     for (const [k, g] of Object.entries(mesh)) d.mesh[k] = shape(g);
-    for (const [k, v] of Object.entries(rest)) if (ArrayBuffer.isView(v)) d.arrays[k] = put(v); else d[k] = v;
+    for (const [k, v] of Object.entries(rest)) if (ArrayBuffer.isView(v)) d.arrays[k] = put(v, 1, k); else d[k] = v;
     H.parks[id] = d;
   }
   return F.done();
@@ -72,7 +74,7 @@ export async function bakePlaces() {
 // each place's plants and the grass (plants.mjs), a piece a form of each place's: what one quality draws is a piece or two
 export async function bakePlants() {
   const { PLACES, cover, pack: corners, plantsOf } = await import('./plants.mjs'), H = { plants: {}, cover: {} }, F = filling(H), { put } = F;
-  const kept = (g) => { const { n, idx, box, ball, ...a } = corners(g), r = (x) => Math.round(x * 1e4) / 1e4; return { n, tris: idx.length / 3, idx: put(idx), ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, put(v)])), ...(a.uv instanceof Float32Array ? { wide: 1 } : {}), box: box.map(r), ball: ball.map(r) }; };
+  const kept = (g) => { const { n, idx, box, ball, ...a } = corners(g), r = (x) => Math.round(x * 1e4) / 1e4; return { n, tris: idx.length / 3, idx: put(idx, 3, 'idx'), ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, put(v, v.length / n, k)])), ...(a.uv instanceof Float32Array ? { wide: 1 } : {}), box: box.map(r), ball: ball.map(r) }; };
   F.start(); for (const [k, g] of Object.entries(cover())) H.cover[k] = kept(g);
   for (const id of PLACES) {
     const L = plantsOf(id); H.plants[id] = L.map((P) => ({ ...P, forms: {} }));

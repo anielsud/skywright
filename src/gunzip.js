@@ -2,10 +2,12 @@
 // DecompressionStream hands over 64 KB at a time, later). And files packed in pieces (tools/bake/pieces.mjs: city.bin.gz,
 // farcity.bin.gz): each opened when something in it is first wanted, where it belongs in the whole.
 import { WASM } from '../vendor/kern/inflate.js';
-import { instance } from './kernMod.js';
+import { always, instance } from './kernMod.js';
 
 const KEEP = 4e6; // bytes, packed and not: what more than this takes goes with its own copy of the module
 let E = null;
+// the module, for what else is opened there (modelPack.js): `size` bytes in and out
+export const opener = (size) => (size > KEEP ? always('inflate', WASM) : (E ||= always('inflate', WASM)));
 // n bytes of gzip at z into out (as long as what's in it); false: no compiled code here, or not one whole gzip of that
 function into(z, out) {
   const n = z.length, size = out.length, big = n + size > KEEP, K = big ? instance('inflate', WASM) : (E ||= instance('inflate', WASM)); if (!K) return false;
