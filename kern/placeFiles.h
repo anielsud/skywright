@@ -1,11 +1,17 @@
 // A place's files: which there are, asked for all at once by one call out (fileAsk), each opened as soon as what it needs is in, a missing or a wrong one ending the load by its name. What the
-// page still opens itself (the browser's picture decoder, the parts whose readers are JavaScript) is handed to it one at a time, in the order of FILE (placeDoes). The website's side of the two calls:
+// page still opens itself (the browser's picture decoder, the parts whose readers are JavaScript) is handed to it one at a time, in the order of FILE (p_place). The website's side of the two calls:
 // src/realworld.js; the app's: tools/native/app/store.h.
 //   ldOpen      asks for the files; ldFile: one came (its bytes, this load's from then on), there is none, or it failed (why, as text); ldOpened: the page's answer to OPEN; ldShut: it is over
 //   fileAsk     (id, path from the site's address, urgency: the higher the sooner). An id is LOAD * the load's number + the file's, so an answer to a load that is over finds nothing
 #pragma once
+#ifdef __wasm__
 IMPORT(fileAsk) void fileAsk(u32 id, const char* path, double urgency);
-IMPORT(placeDoes) void placeDoes(u32 load, int what, int k, double x);
+IMPORT(placeDoes) void p_place(u32 load, int what, int k, double x);
+#else
+extern "C" void fileAsk(u32 id, const char* path, double urgency); // (tools/native/app/store_app.cpp)
+extern "C" void p_place(u32, int, int, double) __attribute__((weak));
+void p_place(u32, int, int, double) {}
+#endif
 struct Loading {
   enum { DATA = PlaceData::FILES, PHOTO = DATA, PHOTO_FAR, CITY, STATUE, NET, LAYOUT, SETBACKS, BRIDGES, FILES, WHOLE = FILES, LOAD = 32 };
   enum { OPEN, SHARE, DONE, FAILED }; // (what the page is told: open file k (WHOLE: the data is whole); x of the files the bar counts are in; everything is; it ended, ldWhy)
@@ -22,10 +28,10 @@ struct Loading {
   const char* pathOf(int k, bool fresh = false) { const char* f = k == PlaceData::FINE ? P->fine : k == PHOTO ? photo : k == BRIDGES && !tier ? "bridges-low.bin.gz" : FILE[k].name; int i = put(path, 0, 200, FILE[k].site ? "" : dir); i = put(path, i, 200, f); if (fresh) put(path, i, 200, "?sky-dl=1"); return path; }
   void ask(int k, bool fresh = false) { at[k] = ASKED; fileAsk(num * LOAD + k, pathOf(k, fresh), k == PlaceData::META ? 2 : FILE[k].must ? 1 : 0); }
   void drop(int k) { hfree(b[k]); b[k] = 0; n[k] = 0; }
-  void fail(const char* a, const char* s = "") { if (over) return; put(why, put(why, 0, 400, a), 400, s); over = true; placeDoes(num, FAILED, 0, 0); }
+  void fail(const char* a, const char* s = "") { if (over) return; put(why, put(why, 0, 400, a), 400, s); over = true; p_place(num, FAILED, 0, 0); }
 
   void begin() { for (int k = 0; k < FILES && !over; k++) { const u8 o = FILE[k].only; if ((wants & o) == o) ask(k); } }
-  void bar() { int in = 0, all = 0; for (int k = 0; k < FILES; k++) if (FILE[k].bar && at[k] != NO) { all++; in += at[k] != ASKED; } placeDoes(num, SHARE, 0, (double)in / all); }
+  void bar() { int in = 0, all = 0; for (int k = 0; k < FILES; k++) if (FILE[k].bar && at[k] != NO) { all++; in += at[k] != ASKED; } p_place(num, SHARE, 0, (double)in / all); }
   // the data's own: meta.json before any, the residuals after the heights they are of
   bool may(int k) const { return at[k] == CAME && (k == PlaceData::META || at[PlaceData::META] == IN) && (k != PlaceData::FINE || at[PlaceData::HI] == IN); }
   void data() {
@@ -35,10 +41,10 @@ struct Loading {
   // the next for the page: one at a time, once every file the bar counts and all the data is in
   void give() {
     if (over || busy) return; for (int k = 0; k < DATA; k++) if (at[k] == ASKED || at[k] == CAME) return; for (int k = DATA; k < FILES; k++) if (FILE[k].bar && at[k] == ASKED) return;
-    if (at[PHOTO] == CAME) { busy = true; at[PHOTO] = at[PHOTO_FAR] = GIVEN; placeDoes(num, OPEN, PHOTO, 0); return; } // (the two together)
-    if (!whole) { busy = whole = true; placeDoes(num, OPEN, WHOLE, 0); return; }
-    for (int k = CITY; k < FILES; k++) { if (at[k] == ASKED) return; if (at[k] == CAME) { busy = true; at[k] = GIVEN; placeDoes(num, OPEN, k, 0); return; } }
-    over = true; placeDoes(num, DONE, 0, 0);
+    if (at[PHOTO] == CAME) { busy = true; at[PHOTO] = at[PHOTO_FAR] = GIVEN; p_place(num, OPEN, PHOTO, 0); return; } // (the two together)
+    if (!whole) { busy = whole = true; p_place(num, OPEN, WHOLE, 0); return; }
+    for (int k = CITY; k < FILES; k++) { if (at[k] == ASKED) return; if (at[k] == CAME) { busy = true; at[k] = GIVEN; p_place(num, OPEN, k, 0); return; } }
+    over = true; p_place(num, DONE, 0, 0);
   }
   void file(int k, int state, u8* z, u32 m) {
     if (over || k >= FILES || at[k] != ASKED) { hfree(z); return; } b[k] = z; n[k] = m;
