@@ -27,6 +27,7 @@ import * as RoadWas from './ref/ground/roadsK.js';
 import './ref/ground/layoutTalk.js';
 import { pageCore } from './node/pagecore.mjs';
 import { drawn, PAGE } from './node/beside.mjs';
+import { sinesAsBaked } from './node/sines.mjs';
 for (const f of ['layout', 'squares', 'roads', 'roadStructures', 'layoutStructures']) await import(`../../src/gfx/layers/${f}.js`);
 
 export const nodeSuite = { files: ['kern/laying.h', 'kern/squareRun.h', 'kern/roadFlow.h', 'kern/door.h', 'kern/headJson.h', 'kern/stream.h', 'kern/squareStream.h', 'kern/roadTiles.h', 'kern/queue.h', 'kern/jobs.cpp', 'kern/game.cpp', 'src/squares.js', 'src/layout/runtime.js', 'src/roadsK.js', 'src/groundDoor.js', 'src/doors.js', 'src/pool.js', 'src/jobsK.js', 'tools/test/ref/ground/*.js', 'tools/test/node/pagecore.mjs', 'tools/test/groundrunk.js'], headless: true };
@@ -36,7 +37,7 @@ const REPO = new URL('../../', import.meta.url), S = 500, AT = [-18, 14], IDS = 
 const hash = (b) => createHash('md5').update(b instanceof ArrayBuffer || b instanceof SharedArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength)).digest('hex').slice(0, 12), str = JSON.stringify, tick = () => new Promise((r) => setTimeout(r));
 const KINDS = ['ground', 'chunk', 'square', 'net', 'tile'], WAYS = { was: [SqWas, LayWas, RoadWas], now: [SqNow, LayNow, RoadNow] };
 
-export async function runCase(c) {
+export async function runCase(c) { sinesAsBaked();
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), { worldAt } = await import('./node/world.mjs'), { world } = await worldAt('nyc'), K = WorldK.of(world);
   const kept = [world.squares, world.layout, world.roadGroup, world.qName, performance.now, globalThis.fetch, globalThis.Worker, FB.rest, STEP.on, document.getElementById, console.error, console.warn], out0 = () => { for (const [k, q] of [...K.at]) K.out(k, q); };
   document.getElementById = (id) => (id === 'c' ? PAGE : kept[9].call(document, id)); out0(); STEP.on = false; world.qName = c.q;

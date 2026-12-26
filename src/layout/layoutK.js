@@ -13,7 +13,7 @@ import { KMOD, blockOut, putIn } from '../kernMod.js';
 import { block, Runner, CHUNK, DONE, BAD } from '../jobsK.js';
 
 const dec = new TextDecoder(), MATS = ['steel', 'sleeper', 'deck', 'tube', 'ballast'], pad4 = (n) => (4 - (n % 4)) % 4, ADDR = [18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 34, 35, 36, 38, 41, 43, 45, 47, 48, 49, 50, 51, 65, 68]; // (ADDR: which of kern/chunk.h Job's numbers are addresses)
-let T = null; const trig = () => { if (!T) { T = new Float64Array(512); for (let k = 0; k < 256; k++) { const a = (k - 128) * Math.PI / 180; T[k * 2] = Math.cos(a); T[k * 2 + 1] = Math.sin(a); } } return T; };
+let T = null; export const trig = () => { if (!T) { T = new Float64Array(512); for (let k = 0; k < 256; k++) { const a = (k - 128) * Math.PI / 180; T[k * 2] = Math.cos(a); T[k * 2 + 1] = Math.sin(a); } } return T; };
 export const layoutKern = () => build();
 const head = (u8, at, n) => JSON.parse(dec.decode(u8.subarray(at, at + n)));
 // ---- its job (kern/jobs.cpp JOB_CHUNK): { b, ext, walls }; null: the JavaScript's. Its file and its baked points go as they are; an address is which piece it lies in times 2^40, and how far in

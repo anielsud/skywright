@@ -28,11 +28,12 @@ import { WasLining } from './ref/lining.js';
 import { joinPart, joinSurf } from './ref/land.js';
 import { DEFS as WAS } from './ref/airlayers/defs.js';
 import { cliffsAs } from './node/cliffs.mjs';
+import { sinesAsBaked } from './node/sines.mjs';
 import { pageCore } from './node/pagecore.mjs';
 import { beside, drawn, PAGE } from './node/beside.mjs';
 for (const f of ['layout', 'water', 'layoutStructures']) await import(`../../src/gfx/layers/${f}.js`); await import('./ref/airlayers/layoutStructures.js');
 
-export const nodeSuite = { files: ['kern/chunks.h', 'kern/chunkBlock.h', 'kern/layoutPack.h', 'kern/streets.h', 'kern/land.h', 'kern/lining.h', 'kern/waters.h', 'kern/stream.h', 'kern/laying.h', 'kern/headJson.h', 'kern/door.h', 'kern/game.cpp', 'src/groundDoor.js', 'src/doors.js', 'tools/test/ref/ground/*.js', 'src/layout/chunksK.js', 'src/layout/runtime.js', 'src/layout/layoutK.js', 'src/landK.js', 'src/streamK.js', 'src/worldK.js', 'src/frameBudget.js', ...['layout', 'water', 'layoutStructures'].map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/layout/*.js', 'tools/test/ref/lining.js', 'tools/test/ref/land.js', 'tools/test/node/cliffs.mjs', 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/chunksk.js'], headless: true };
+export const nodeSuite = { files: ['kern/chunks.h', 'kern/chunkBlock.h', 'kern/layoutPack.h', 'kern/streets.h', 'kern/land.h', 'kern/lining.h', 'kern/waters.h', 'kern/stream.h', 'kern/laying.h', 'kern/headJson.h', 'kern/door.h', 'kern/game.cpp', 'src/groundDoor.js', 'src/doors.js', 'tools/test/ref/ground/*.js', 'src/layout/chunksK.js', 'src/layout/runtime.js', 'src/layout/layoutK.js', 'src/landK.js', 'src/streamK.js', 'src/worldK.js', 'src/frameBudget.js', ...['layout', 'water', 'layoutStructures'].map((f) => `src/gfx/layers/${f}.js`), 'tools/test/ref/layout/*.js', 'tools/test/ref/lining.js', 'tools/test/ref/land.js', 'tools/test/node/cliffs.mjs', 'tools/test/node/sines.mjs', 'tools/test/node/beside.mjs', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'tools/test/chunksk.js'], headless: true };
 // (at: the chunk the flight starts over: the rim, cliffs; a rail bridge and cliffs; streets by the water)
 const PLACES = { islands: null, canyon: '-10,-22', lauterbrunnen: '-3,4', nyc: '-18,14' }, REACH = 3; /* (New York's: in New Jersey, where its old roads are left) */
 export const cases = () => Object.keys(PLACES).flatMap((loc) => ['low', 'high'].map((q) => ({ id: `${loc} ${q}`, loc, q, world: loc, cost: loc === 'nyc' ? 30 : 12 })));
@@ -68,6 +69,7 @@ export async function runCase(c) {
 }
 
 async function fly(c, world, ok, undo) {
+  { const { far, why } = sinesAsBaked(); ok('the sines and cosines are this machine\'s but for a last bit', far < 0, why); }
   const R = mulberry32(11), tick = () => new Promise((r) => setTimeout(r)), real = world.real.layout, S = real.index.size, all = indexChunks(real.index), start = world.runways?.[0] || { x: 0, z: 0 };
   const from = PLACES[c.loc]?.split(',').map(Number) || (() => { const e = all.filter((e) => e.file && e.pm).map((e) => [Math.hypot((e.ix + 0.5) * S - start.x, (e.iz + 0.5) * S - start.z), e]).sort((a, b) => a[0] - b[0])[0][1]; return [e.ix, e.iz]; })();
   const index = { ...real.index, ground: [], chunks: all.filter((e) => Math.abs(e.ix - from[0]) <= REACH && Math.abs(e.iz - from[1]) <= REACH) }, dir = real.dir;
