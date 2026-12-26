@@ -10,21 +10,37 @@ struct Controls {
   enum Key { UP, DOWN, LEFT, RIGHT, W, S, A, D, Q, E_, SHIFT, R, EQUALS, PLUS, CONTROL, F, MINUS, B, SPACE, G, V, C, P, ESCAPE, H, M, L, TICK, X, ENTER, DIGIT0, KEYS = DIGIT0 + 10 };
   enum Act { GEAR, FLAPS, CAMERA, SMOKE, PAUSE, HUD_, MAP, LIGHTS, DEBUG, JUMP, EXIT, REPAIR };
   enum Vehicle { PLANE, CAR, ROCKET, WALK };
-  enum Role { STICK, THROTTLE, RUDDER, GAS, BRAKE, HANDBRAKE, ROLES }; // (the first three: dragged, and one finger's)
+  enum Role { STICK, THROTTLE, RUDDER, GAS, BRAKE, HANDBRAKE, ROLES, VIEW = ROLES }; // (the first three: dragged, and one finger's; the last: the view itself, anywhere else)
   enum What { DOWN_, MOVE, UP_, CANCEL };
   struct Area { double l, t, w, h, r; }; // where a control lies, in the page's pixels; r: the stick's radius
+  // The view, turned by a finger or the mouse and brought nearer by two, or the wheel: read by the flight's cameras (cameras.h Eye::In), which ease it back once it's been left alone a while
+  struct Look {
+    double yaw, pitch, dist, since; /* (seconds since it was last dragged) */ struct F { i32 id; double x, y; } at[10]; i32 n; double lx, ly, apart; /* (the last of them moved; how far apart two were, 0: not yet) */
+    void finger(int what, int id, double x, double y) {
+      int k = 0; while (k < n && at[k].id != id) k++;
+      if (what == DOWN_) { if (k == n) { if (n == 10) return; n++; } at[k] = {id, x, y}; lx = x; ly = y; since = 0; return; }
+      if (k == n) { if (what != MOVE && n < 2) apart = 0; return; }
+      if (what != MOVE) { for (n--; k < n; k++) at[k] = at[k + 1]; if (n < 2) apart = 0; return; }
+      at[k].x = x; at[k].y = y;
+      if (n == 2) { const double d = hyp2(at[0].x - at[1].x, at[0].y - at[1].y); if (apart > 0 && d > 0) dist = clampd(dist * (apart / d), 0.35, 6); apart = d; return; }
+      yaw -= (x - lx) * 0.006; pitch = clampd(pitch + (y - ly) * 0.005, -1.3, 1.3); lx = x; ly = y; since = 0;
+    }
+    void wheel(double d) { dist = clampd(dist * (1 + d * 0.001), 0.35, 6); }
+    int held() const { return n ? 2 : since <= 2.5; }
+  };
   struct Pad { i32 on; double ax[3], b0, b6, b7; u32 pressed, tapped; }; // (pressed, tapped: a bit a button; tapped: newly down since the last step, however briefly)
 
   u64 held; i32 vehicle, invert, tilting, flip; double k[3], thr;        // k: pitch, roll, yaw as the keys have eased them
   double tPitch, tRoll, tYaw; i32 active, gas, brake, hand, owner[3];    // the fingers'
   double ox, oy, sx, sy, kx, ky, rudX; Area area[ROLES];                 // what the page draws of them
   double gpGas, gpRev; u32 gpPrev; Pad pad; double tx, ty, cx, cy; i32 tiltOk, calibrated;
+  Look look;
   double out[19]; // pitch roll yaw throttle brake gas rev hand walkX walkY run | the throttle moved | how many presses the pad made, and which
   float* shows;   // (kern/border/input.h Input::Shows, in this order)
 
   void show() { if (!shows) return; const double v[] = {thr, thr > 0.95 ? -1 : jround(thr * 100) /* (rounded here: as a 32-bit float 31.5% would read 31) */, tYaw, rudX, (double)(owner[STICK] >= 0), sx, sy, kx, ky, (double)(gas + 2 * brake + 4 * hand)}; for (int i = 0; i < 10; i++) shows[i] = (float)v[i]; }
   void setThrottle(double t) { thr = clampd(t, 0, 1); show(); }
-  void setVehicle(int kind) { vehicle = kind; gas = brake = 0; show(); }
+  void setVehicle(int kind) { vehicle = kind; gas = brake = 0; look.since = 1e9; /* (a new flight: what was dragged in the hangar is over) */ show(); }
   bool has(int key) const { return held >> key & 1; }
   void hold(int key, bool down) { if (key < 0 || key >= KEYS) return; if (down) held |= 1ull << key; else held &= ~(1ull << key); }
   // a key the page heard: -> the press it makes, or -1. A key already down (the system repeating it) makes none
@@ -40,7 +56,7 @@ struct Controls {
   }
   // a finger on a control, from where it came down on it until it lifts. A second one takes a dragged control over; a pedal is let go by either
   void finger(int role, int what, int id, double x, double y) {
-    if (role < 0 || role >= ROLES) return; const bool down = what == DOWN_, up = what == UP_ || what == CANCEL;
+    if (role == VIEW) { look.finger(what, id, x, y); return; } if (role < 0 || role >= ROLES) return; const bool down = what == DOWN_, up = what == UP_ || what == CANCEL;
     if (role >= GAS) { if (down || up) (role == GAS ? gas : role == BRAKE ? brake : hand) = down; show(); return; }
     const Area& a = area[role];
     if (down) { if (!(a.w > 0 && a.h > 0) || (role == STICK && !(a.r > 0))) return; /* (not drawn) */ owner[role] = id; if (role == STICK) { ox = x; oy = y; sx = x - a.l - a.r; sy = y - a.t - a.r; } }
@@ -63,12 +79,12 @@ struct Controls {
     const double a = angle * 3.141592653589793 / 180, c = fcos(a), s = fsin(a); tx = x * c + y * s; ty = -x * s + y * c; tiltOk = 1; if (!calibrated) calibrate();
   }
   void calibrate() { cx = tx; cy = ty; calibrated = 1; }
-  void idle() { pad.tapped = 0; } // (a frame the game doesn't step: what was tapped meanwhile is not saved up)
+  void idle(double dt) { pad.tapped = 0; look.since += dt; } // (a frame the game doesn't step: what was tapped meanwhile is not saved up)
 
   static double dz(double v, double d) { return ab(v) < d ? 0 : v - (v > 0 ? d : -d); }
   static double ramp(double cur, double to, double dt) { const double r = to == 0 ? 5 : 3; return cur + clampd(to - cur, -r * dt, r * dt); }
   void step(double dt) {
-    const double was = thr; int acts = 0;
+    const double was = thr; int acts = 0; look.since += dt;
     auto kb = [&](int a, int b) { return has(a) || has(b) ? 1.0 : 0.0; };
     // pitch: down/S = nose up (pull back) unless inverted
     k[0] = ramp(k[0], kb(DOWN, S) - kb(UP, W), dt); k[1] = ramp(k[1], kb(RIGHT, D) - kb(LEFT, A), dt); k[2] = ramp(k[2], (has(E_) ? 1.0 : 0.0) - (has(Q) ? 1.0 : 0.0), dt);
@@ -113,7 +129,7 @@ struct Controls {
 };
 }
 
-EX(ctlNew) game::Controls* ctlNew() { auto* c = (game::Controls*)halloc(sizeof(game::Controls)); memset(c, 0, sizeof *c); for (int& o : c->owner) o = -1; return c; }
+EX(ctlNew) game::Controls* ctlNew() { auto* c = (game::Controls*)halloc(sizeof(game::Controls)); memset(c, 0, sizeof *c); for (int& o : c->owner) o = -1; c->look.dist = 1; c->look.since = 1e9; return c; }
 EX(ctlKey) void ctlKey(game::Controls* c, int key, int down) { c->hold(key, down); } // (held only, no press: the tools)
 EX(ctlThrottle) void ctlThrottle(game::Controls* c, double t) { c->setThrottle(t); }
 EX(ctlVehicle) void ctlVehicle(game::Controls* c, int kind) { c->setVehicle(kind); }
@@ -123,4 +139,6 @@ EX(ctlArea) void ctlArea(game::Controls* c, int role, double l, double t, double
 EX(ctlPad) void ctlPad(game::Controls* c, int on, double a0, double a1, double a2, double b0, double b6, double b7, u32 pressed) { c->padIs(on, a0, a1, a2, b0, b6, b7, pressed); }
 EX(ctlTilt) void ctlTilt(game::Controls* c, double x, double y, double angle) { c->tilt(x, y, angle); }
 EX(ctlStep) double* ctlStep(game::Controls* c, double dt) { c->step(dt); return c->out; }
-EX(ctlIdle) void ctlIdle(game::Controls* c) { c->idle(); }
+EX(ctlIdle) void ctlIdle(game::Controls* c, double dt) { c->idle(dt); }
+EX(ctlLook) double* ctlLook(game::Controls* c) { return &c->look.yaw; } // yaw, pitch, how near: read and set by the cameras (src/cameras.js)
+EX(ctlHeld) int ctlHeld(game::Controls* c) { return c->look.held(); } // 2: a finger on it, 1: let go a moment ago, 0: left alone

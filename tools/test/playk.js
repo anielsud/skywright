@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { oldPlay } from './ref/play.js';
 import { OldHits } from './ref/hits.js';
-import { WorldK } from '../../src/worldK.js';
+import { WorldK, noWorld } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
 import { PlayK, soundOf } from '../../src/playK.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
@@ -66,8 +66,8 @@ export async function runCase(c, { presets }) {
     }
     if (now) K.end(); effects.dispose(); ac.end(); return out;
   };
-  if (r.world === 'nyc') fly(false); /* (which of the city's squares are in decides how high the lanes lie: the same ones in for both, whatever case came before) */
-  const A = fly(false), B = fly(true); let bad = '', at = 0; const n = Math.min(A.length, B.length), say = (what, a, b) => { if (!bad) bad = `frame ${at}: ${what} ${JSON.stringify(b)}, not ${JSON.stringify(a)}`.slice(0, 300); }, set = (L) => L.filter((s) => !/land|Firm|Nice|Butter|Ouch|Bird|sky|stars|space|Astronaut|weather|strato|SPACE/i.test(s)).sort().join('|');
+  /* (a part that breaks off is kicked by chance, and time slows or not by how fast it leaves; sparks and dust draw from the same chance, in another order in each. From nought it is always nought: the same for both) */
+  const chanceFrom = (n) => { for (const M of [WorldK.of(world), noWorld()]) M.E.rdChance(n); }; let A, B; chanceFrom(0); try { A = fly(false); B = fly(true); } finally { chanceFrom(0x9e3779b9); } let bad = '', at = 0; const n = Math.min(A.length, B.length), say = (what, a, b) => { if (!bad) bad = `frame ${at}: ${what} ${JSON.stringify(b)}, not ${JSON.stringify(a)}`.slice(0, 300); }, set = (L) => L.filter((s) => !/land|Firm|Nice|Butter|Ouch|Bird|sky|stars|space|Astronaut|weather|strato|SPACE/i.test(s)).sort().join('|');
   for (; at < n && !bad; at++) {
     const a = A[at], b = B[at]; for (const k of ['x', 'v', 'q', 'w', 'dmg']) if (a[k].length !== b[k].length || a[k].some((v, i) => !near(v, b[k][i], 1e-5))) say(k, a[k].slice(0, 6), b[k].slice(0, 6));
     for (const k of ['t', 'scale', 'hold', 'tOff', 'turn', 'thr', 'brake', 'shake', 'shock']) if (!near(+a[k] || 0, +b[k] || 0, 1e-5)) say(k, a[k], b[k]); for (const k of ['on', 'held', 'start', 'stop', 'dents']) if (a[k] !== b[k]) say(k, a[k], b[k]); if ((a.over === null) !== (b.over === null) || (a.over && !a.over.startsWith(b.over))) say('over', a.over, b.over);

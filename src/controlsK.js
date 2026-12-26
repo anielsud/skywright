@@ -22,5 +22,10 @@ export class ControlsK {
     c.pitch = O[0]; c.roll = O[1]; c.yaw = O[2]; c.throttle = O[3]; c.brake = O[4]; c.gas = O[5]; c.rev = O[6]; c.hand = O[7]; c.walkX = O[8]; c.walkY = O[9]; c.run = !!O[10];
     if (O[11]) this.moved = true; this.acts.length = 0; for (let i = 0; i < O[12]; i++) this.acts.push(ACTS[O[13 + i]]); return c;
   }
-  idle() { if (this.p) this.E.ctlIdle(this.p); }
+  idle(dt = 0) { if (this.p) this.E.ctlIdle(this.p, dt); }
+  // which way the view has been turned (kern/controls.h Look), for the cameras (cameras.js) to read and set
+  look() {
+    const K = this, at = (i) => ({ get: () => new Float64Array(K.E.memory.buffer, K.E.ctlLook(K.p) >>> 0, 3)[i], set: (v) => { new Float64Array(K.E.memory.buffer, K.E.ctlLook(K.p) >>> 0, 3)[i] = v; }, enumerable: true });
+    return Object.defineProperties({}, { yaw: at(0), pitch: at(1), dist: at(2), held: { get: () => K.E.ctlHeld(K.p) } });
+  }
 }

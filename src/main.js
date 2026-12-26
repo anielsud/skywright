@@ -189,7 +189,7 @@ const ctl = new ControlsK(); // (the game's side of them)
 async function openLink() { await link.open(); ctl.open(); controls.ready(); }
 controls.invert = settings.invert; controls.setMode(settings.controlMode);
 const flightCam = new THREE.PerspectiveCamera(60, 1, 0.2, 60000);
-const rig = new CameraRig(flightCam, canvas);
+const rig = new CameraRig(flightCam, ctl.look()); controls.view(canvas);
 const net = new Net({ hud, audio, LS, design: () => encodeDesign(hangar.design), partsOf: (code) => decodeDesign(code).parts.length, placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
 net.game = new PeersK(net, { hud, audio, addDebris: (f, d) => addDebris(f, d, false) }); // (the other players' vehicles)
 $('#hud').addEventListener('click', (e) => { if (e.target.id === 'h-cam') onAction('camera'); if (e.target.id === 'h-pause') onAction('pause'); if (e.target.id === 'h-bug') onAction('report'); });
@@ -766,7 +766,7 @@ function repaired(f) {
   analytics.capture('on_foot', { ...f.track, act: 'repair', kind: f.kind, parts_back: back });
 }
 function stepFlight(dtReal) {
-  const f = F; if (!f || f.paused) { ctl.idle(); return; }
+  const f = F; if (!f || f.paused) { ctl.idle(dtReal); return; }
   const { ac, world, effects, traffic } = f;
   if (dtReal > 1 / 20) f.slowFrames = (f.slowFrames || 0) + 1; // (flight_end's slow_frames)
   f.worstMs = Math.max(f.worstMs || 0, dtReal * 1000); f.dtReal = dtReal;

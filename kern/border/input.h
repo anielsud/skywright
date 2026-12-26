@@ -1,12 +1,12 @@
 // Input: the keys, fingers, gamepad and tilt that fly the game, and what the page draws of the controls (../controls.h; the page: src/controls.js). Its part of the border (../border.h; how to fill it in: src/link.js)
 //   key code, down      blur: the window's left, all let go      lift: the controls put away, all fingers off      area role, left, top, width, height, radius: where a control lies
-//   finger role, down/move/up/cancel, id, x, y      pad on, 3 axes, 3 triggers and buttons, pressed bits      tilt x, y, the screen's angle      how inverted, tilting, flipped      calibrate
+//   finger role, down/move/up/cancel, id, x, y (role 6: the view itself)      wheel how far      pad on, 3 axes, 3 triggers and buttons, pressed bits      tilt x, y, the screen's angle      how inverted, tilting, flipped      calibrate
 //   act n: a key made a press (gear, camera, ..)      shown: thr, the rudder, the stick (live, where it sits, where its knob is), pedals: 1 gas, 2 brake, 4 handbrake
 #include "controls.h"
 #define INPUT_SHOWS(X, R) X(thr) X(pct) X(rud) X(rudX) X(live) X(sx) X(sy) X(kx) X(ky) X(held)
 #define INPUT_TELLS(X, F) F(act)
 #define INPUT_TAKES(X, R)
-#define INPUT_HEARS(X, F) X(key) X(blur) X(lift) X(area) X(finger) X(pad) X(tilt) X(how) X(calibrate)
+#define INPUT_HEARS(X, F) X(key) X(blur) X(lift) X(area) X(finger) X(wheel) X(pad) X(tilt) X(how) X(calibrate)
 SECTION(Input, INPUT, 1, 0)
 static_assert(Input::SHOWS == 10); // (game::Controls::show writes them in this order)
 // the controls there are: made the first time they're asked for, and kept as long as the game is
@@ -22,6 +22,7 @@ static void hear(Border& B, Input::Hear what, const Rec& r) {
     case H::lift: c.lift(); break;
     case H::area: ctlArea(&c, n(0), r[1], r[2], r[3], r[4], r[5]); break;
     case H::finger: c.finger(n(0), n(1), n(2), r[3], r[4]); break;
+    case H::wheel: c.look.wheel(r[0]); break;
     case H::pad: c.padIs(r[0] != 0, r[1], r[2], r[3], r[4], r[5], r[6], (u32)clampd(r[7], 0, 4294967295.0)); break;
     case H::tilt: c.tilt(r[0], r[1], r[2]); break;
     case H::how: c.invert = r[0] != 0; c.tilting = r[1] != 0; c.flip = r[2] != 0; break;
