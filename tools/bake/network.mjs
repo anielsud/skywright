@@ -32,7 +32,7 @@ function mapped(id) {
 }
 
 // ---- the stamp
-// the key: the place's data (dataHash: realworld.js netData), the code's text (NET_CODE's, in order), the stunt sites
+// the key: the place's data (dataHash: netData), the code's text (NET_CODE's, in order), the stunt sites
 // (their cut and pads: found from the data at load, cut out of the network) and the core's size
 export const netCode = (texts) => hashBytes(new TextEncoder().encode(texts.join('\u0000')));
 export function netKey(dataHash, texts, w) {
@@ -40,7 +40,7 @@ export function netKey(dataHash, texts, w) {
   return dataHash + '-' + netCode(texts) + '-' + hashBytes(new TextEncoder().encode(sp + '|' + w.half + '|' + NET_V));
 }
 // the data's part of the key: roads.bin and hi.bin's bytes (gzipped, as fetched; and fine.bin's, the measured ground's
-// fine residuals, where meta names it: fineGround.js), meta, the OSM data the network reads (and the mapped structures,
+// fine residuals, where meta names it), meta, the OSM data the network reads (and the mapped structures,
 // where meta names them: tools/roads/structures.py)
 // and the place's settings (LOCATIONS': as they were when the place was first loaded, locJSON)
 const LOC0 = new Map();
@@ -167,7 +167,7 @@ export function workOutNet(w, key) {
   gradeReal(w, net, ng, false);
   net.roads = decksOverRails(net.roads, w.real.osm?.rails, ng, !!w.real?.structures); /* (the mapped structures: a deck carried on over the bed across its way's end, its height then fitted over the tracks (tubes.js smoothDecks), #603 step 4c) */
   const dive = diveTubes(net.roads, ng, !!w.loc.city, w.loc.shore ? w.waterLevel : -Infinity, !!w.real?.structures, w.real?.structures ? w.real.osm?.rails : null); /* (the mapped structures: the measured roads' tunnels, #603 step 4; their decks fitted over the railways too, step 4c) */
-  for (const rd of net.roads) delete rd.deckM; /* (the LiDAR's deck heights, read: not the network bake's, netBake.js stores plain values) */
+  for (const rd of net.roads) delete rd.deckM; /* (the LiDAR's deck heights, read: not the network bake's, netFile.mjs stores plain values) */
   return { bytes: encodeNet(net.roads, key, { twins, dive }), areas: net.areas };
 }
 

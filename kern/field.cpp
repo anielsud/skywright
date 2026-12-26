@@ -36,7 +36,7 @@ static double levelled(const Lev& L, double x, double z, double h) {
     if (dx >= P.blend || dz >= P.blend) continue; double k = 1 - smooth(0, P.blend, hyp2(dx, dz)); if (P.fill) k *= 1 - smooth(P.fill, P.fill * 2, P.h - a); a = a + (P.h - a) * k; }
   return a;
 }
-static inline double shore(double wl, double h) { return h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3); } // (netWork.js shoreSnap)
+static inline double shore(double wl, double h) { return h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3); } // (World.shoreSnap)
 
 static Ax pxAx(double x, double x0, const Photo& P) { const double f = clampd((x - x0) / P.size * P.n - 0.5, 0, P.n - 1.001); const int i = (int)f; return { f - i, i }; }
 static inline void pixel(const Photo& P, const Ax& X, const Ax& Z, double g, double* c) {
@@ -87,7 +87,7 @@ EX(grid) void grid(const Place* P, double gx, double gz, double sx, double sz, i
 }
 // World.rawHeight at n points (x, z pairs), each as it is worked out, on doubles
 EX(points) void points(const Place* P, const double* p, int n, double* o) { for (int i = 0; i < n; i++) o[i] = levelled(P->lev, p[i * 2], p[i * 2 + 1], heightAt(P, p[i * 2], p[i * 2 + 1])); }
-// the fine residuals (fineGround.js fineAt) at such a grid
+// the fine residuals (placeData.h pdFine) at such a grid
 EX(fineGrid) void fineGrid(const Place* P, double gx, double gz, double sp, int i0, int j0, int ni, int nj, float* out) {
   areset(); const Fine& R = P->fine; FAx* C = anew<FAx>(ni); for (int i = 0; i < ni; i++) C[i] = fineAx(gx + (i0 + i) * sp, R.x0, R.sp);
   for (int j = 0; j < nj; j++) { FAx c = fineAx(gz + (j0 + j) * sp, R.z0, R.sp); for (int i = 0; i < ni; i++) out[j * ni + i] = (float)fineAt(R, C[i], c); }

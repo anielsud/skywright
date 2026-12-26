@@ -4,17 +4,23 @@
 // JSON between the marks: the tool rewrites it, and a program without JavaScript reads it from here
 export const STAMPS = /* stamps */ {
   "islands": {
-    "net": "7f79d64f12db322c8a1e7cbd-d06daee4-05a72a12"
+    "net": "7f79d64f12db322c8a1e7cbd-127ce35d-05a72a12",
+    "layout": "3737646-6d2d2651"
   },
   "lauterbrunnen": {
-    "net": "29befe2bfe290dacb9597277-d06daee4-388e6b1c"
+    "net": "29befe2bfe290dacb9597277-127ce35d-388e6b1c",
+    "layout": "3737646-c5d51b49"
   },
   "canyon": {
-    "net": "c7d61894b48cfa8700a9a925-d06daee4-af41c367"
+    "net": "c7d61894b48cfa8700a9a925-127ce35d-af41c367",
+    "layout": "3737646-35d16f86"
   },
   "nyc": {
-    "net": "5cc381c53200d8e64279e3d438681089-d06daee4-616a1c77",
-    "setbacks": "087df086-bf505f84-9e4b0f27"
+    "net": "5cc381c53200d8e64279e3d438681089-127ce35d-616a1c77",
+    "layout": "3737646-20968fa3",
+    "setbacks": "087df086-bf505f84-9e4b0f27",
+    "lanes": "5cc381c53200d8e64279e3d438681089-127ce35d-616a1c77 e7b46902 684506bd",
+    "farcity": "8d89b9cb"
   }
 } /* end */;
 export const wanted = (place, kind) => STAMPS[place]?.[kind];

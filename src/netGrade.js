@@ -1,4 +1,4 @@
-// The real places' road network graded (#228, #358): what the network bake (netBake.js, #371) works out, moved out of
+// The real places' road network graded (#228, #358): what the network bake (tools/bake/network.mjs, #371) works out, moved out of
 // roads.js (#405) so that file's meshes and streaming can change without staling every place's net.bin.gz. This file
 // is in NET_CODE (the bake's key): change it, re-bake (tools/bake/all.mjs). roads.js re-exports what others import.
 import * as THREE from 'three';

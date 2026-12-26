@@ -33,7 +33,7 @@ struct Pin {
   }
 };
 // H: (R + 1)^2 heights at spacing st: every gathered road off the layout cut and filled in, the ground pinned under them and the junctions' boxes;
-// then every height off the water level (netWork.js shoreSnap)
+// then every height off the water level (World.shoreSnap)
 EX(carve) void carve(float* H, int R, double st, double bench) {
   areset(); const int W = R + 1, NN = W * W; const double half = CO.half, wl = CO.wl, reach = st * bench + 46, b0 = st * bench; float *bd = anew<float>(NN), *by = anew<float>(NN); for (int k = 0; k < NN; k++) bd[k] = __builtin_inff();
   auto near = [&](int r) {
