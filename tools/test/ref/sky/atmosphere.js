@@ -1,6 +1,6 @@
 // What src/sky.js Atmosphere made of the sky table's rows, in JavaScript (kern/skies.h SkyTable.rows, down): the World's colours, the fog's ring, the haze from high up.
 import * as THREE from 'three';
-import { READ_ROWS } from '../../../../src/sky.js';
+import { READ_ROWS } from './pictures.js';
 export class Fits {
   constructor() { this.sunDir = new THREE.Vector3(0, 1, 0); this.horizon = new THREE.Color(0.55, 0.67, 0.82); this.zenith = new THREE.Color(0.2, 0.35, 0.7); }
   // the CPU side's colours from the table's two rows (READ_ROWS: the horizon's and the zenith's, texel rows from the

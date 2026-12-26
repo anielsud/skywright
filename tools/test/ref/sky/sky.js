@@ -19,12 +19,12 @@
 //                through the flight's kit; below 5 km with sky_low, which carries none of it.
 import { registerLayer, ORDER, BITS } from './defs.js';
 import { SAMPLER } from '../../../../src/gfx/gfx.js';
-import { SKY_LUT, READ_ROWS } from '../../../../src/sky.js';
+import { SKY_LUT, READ_ROWS } from './pictures.js';
 import { MOON_U, PLANET } from './weather.js';
 import { FOG_RING, LITE_SPACE } from '../air.js';
 import { air } from './airK.js';
 import { Shown } from './shown.js';
-import { cloudNoiseTexture } from '../../../../src/sky.js';
+import { cloudNoiseTexture } from './pictures.js';
 import { kitFor } from '../../../../src/gfx/layers/groundKit.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */

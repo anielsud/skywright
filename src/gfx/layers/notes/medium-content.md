@@ -76,7 +76,7 @@ above" (the inventory) and "Medium content". Low makes none of it: no record, no
   through as in Classic's views instead of dark bluish panes. 290 -> 335 instructions. No depth for the upper floors (a
   parallax of the painted room would shift its frame with it). A shop is lit at night as a whole (its group's hash against the
   lit share), as Classic's unit of a shop is its three bays.
-- **The ground cover receives the shadow at High and Ultra** (`flora.js` `COVER.recv`, a run-time switch per tier: the trees'
+- **The ground cover receives the shadow at High and Ultra** (`kern/setup.h` `greens`, a run-time switch per tier: the trees'
   `veg_low` twin, already warmed): the cause of the faint tree shadows of #722 was LiSPSM's warp. Received, the tufts round the
   camera are the nearest receivers, and with Filament's default near hint (1 m) the warp spent the map on the first metres:
   the palms' shadows on the road beside the grass went faint and soft. High and Ultra now set `shadowNearHint` 20 m

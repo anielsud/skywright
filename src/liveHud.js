@@ -16,19 +16,9 @@
 import * as THREE from 'three';
 import { REST, dialsIn } from './liveDisplays.js';
 import { noWorld } from './worldK.js';
-import { pictureImage } from './pictures.js';
 
 export const HUD_LADW = 16; // the ladder texture's half-width (degrees of azimuth)
-export const FIGURES = 512; // (how wide and tall the numbers' picture is)
 const left = new FinalizationRegistry(({ E, p }) => E.hfree(p));
-// the pitch ladder (its horizon line, a rung every 5 degrees: by elevation, -90 at the bottom .. 90 at the top, and azimuth, -HUD_LADW .. HUD_LADW) and the heading tape (0..360 degrees across): stored
-// pictures (tools/bake/pictures/hud.js), their red alone, a byte each, bottom row first: { w, h, d }. Nothing till they're in
-const reds = new Map(); export const hudPicture = (name) => { let r = reds.get(name); if (!r && (r = red(name))) reds.set(name, r); return r || { w: 1, h: 1, d: new Uint8Array(1) }; };
-function red(name) {
-  const im = pictureImage(name); if (!im) return null; const { width: w, height: h } = im, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); const src = g.getImageData(0, 0, w, h).data, d = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) { const row = (h - 1 - y) * w * 4, o = y * w; for (let x = 0; x < w; x++) d[o + x] = src[row + x * 4]; } return { w, h, d };
-}
-
 // the glass the player looks through from the cockpit, and when it was last told anything
 const WATCHED = { glass: null, t: 0 }; export const watched = (g) => { WATCHED.glass = g; WATCHED.t = performance.now(); }; export const hudWatched = (g) => WATCHED.glass === g && performance.now() - WATCHED.t <= 300;
 // (see-through to stations.js' line of sight; drawn by its own layer alone)
@@ -36,10 +26,8 @@ const CLEAR = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, s
 export class HudGlass extends THREE.Mesh {
   // boxes: the occluders' middles, then half their sizes
   constructor(geo, boxes) { super(geo, CLEAR); this.boxes = boxes; this.says = new Float64Array(4); /* [what the heading is off north by, where the velocity points: right of the nose, up from it (all degrees), 1: its wheels are down and can fold] */ this._numbers = null; }
-  // its numbers, made the first time they're wanted (another player's never are): { E, p, news: parts of them drawn since the renderer last took any: [x, y, wide, high] }
-  get numbers() { if (this._numbers) return this._numbers; const { E } = noWorld(), own = { E, p: E.figuresNew() >>> 0, news: [] }; left.register(this, { E, p: own.p }); E.areset(); E.figuresStep(own.p, dialsIn(E, REST), E.aalloc(48)); return (this._numbers = own); }
-  // part of them has been written again (displays.js)
-  drew(r) { const { news } = this._numbers; if (!news.some((q) => q.every((v, i) => v === r[i]))) news.push(r); }
+  // its numbers, made the first time they're wanted (another player's never are): { E, p } (what of them was drawn since the renderer last took any, it keeps: Figures::news)
+  get numbers() { if (this._numbers) return this._numbers; const { E } = noWorld(), own = { E, p: E.figuresNew() >>> 0 }; left.register(this, { E, p: own.p }); E.areset(); E.figuresStep(own.p, dialsIn(E, REST), E.aalloc(48)); return (this._numbers = own); }
 }
 // the HUD on a quad (geo, in the part's own coordinates) for a LivePanel lp
 // occluders: up to three boxes [cx, cy, cz, hx, hy, hz] (part coordinates) that hide the glass's foot from the eye (the HUD's body, things beside it)

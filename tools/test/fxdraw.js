@@ -14,14 +14,15 @@ import { SonicFX as SonicWas } from './ref/fxlayers/sonicWas.js';
 import { collimatedHud, watched } from '../../src/liveHud.js';
 import { look } from './ref/shown.js';
 import { collimatedHud as hudWas, forgetPictures } from './ref/fxlayers/liveHudWas.js';
-import { REST } from '../../src/liveDisplays.js';
+import { REST, liveStats } from '../../src/liveDisplays.js';
 import { pictureImage, picturesReady } from '../../src/pictures.js';
 import { SOLO } from '../../src/solo.js';
 import { Look } from '../../src/look.js';
 import { Look as LookWas } from './ref/fxlayers/lookWas.js';
 import { postScreenOf } from './ref/fxlayers/postScreen.js';
 import { QUALITY, SCREEN } from '../../src/gfx/quality.js';
-import { puffTexture, glowTexture } from '../../src/materials.js';
+import { glowTexture } from '../../src/materials.js';
+import { picture } from '../../src/pictures.js';
 import { mulberry32 } from '../../src/noise.js';
 import { idsFrom } from '../../src/penIds.js';
 import { DEFS as WAS } from './ref/airlayers/defs.js';
@@ -43,7 +44,7 @@ const sky = () => { const U = { litColor: { value: new THREE.Color(1, 0.9, 0.8) 
 function poolsWas(X, U) {
   const own = (P, additive, tex, lit, shade) => { let sent = 0; const cap = P.look().spawns + (additive ? 1500 : 3000), starts = (at) => new Float32Array(X.E.memory.buffer, at, cap * 20);
     return { cap, additive, tex, lit, shade, fx: X, starts, look(take) { const q = P.look(), n = q.spawns - sent, a = q.head - n; if (take) sent = q.spawns; return { ...q, from: a < 0 ? 0 : a, to: a < 0 ? q.used : a + n }; } }; };
-  return { smoke: own(X.smoke, false, puffTexture(), U.litColor.value, U.shadeColor.value), fire: own(X.fire, true, glowTexture(), new THREE.Color(1, 1, 1), new THREE.Color(0.5, 0.5, 0.5)) };
+  return { smoke: own(X.smoke, false, picture('puff', { srgb: true }), U.litColor.value, U.shadeColor.value), fire: own(X.fire, true, glowTexture(), new THREE.Color(1, 1, 1), new THREE.Color(0.5, 0.5, 0.5)) };
 }
 
 // the effects on the whole picture, both ways, for a flight F: { old, look: the numbers each reads; frame(); apart(): what differs of what the renderer was told, or ''; hot(): places that shimmer }
@@ -120,8 +121,8 @@ const CASES = {
   async sonic({ ok, add, presets }) {
     const W = Object.assign(sky(), { W: { rain: 0, cover: 0 } }), X = new Effects(), S = begun(X), craft = (n) => new Aircraft(structuredClone(presets.find((p) => p.name === n))), A = ['SR-71 Blackbird', 'Viper'].map(craft), said = [[], []], pair = (ac, heat) => { const now = new SonicFX(ac, X), own = ac.heat; ac.heat = heat; const was = new SonicWas(ac); ac.heat = own; for (const [k, q] of [was, now].entries()) { q.onBoom = (p, v) => said[k].push(`boom ${p.x.toFixed(6)} ${v.z.toFixed(6)}`); q.onMilestone = (n) => said[k].push(`mach ${n}`); } return { ac, now, was, heat }; };
     const { heatOf } = await import('../../src/sonic.js'), P = A.map((ac) => pair(ac, heatOf(ac))), players = new Map([[2, { remote: { sonic: P[1].was } }]]), F = { world: W, effects: X, sonic: P[0].was, net: { players } }, cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000), t = R, e = new THREE.Euler();
-    const B = await both(['fx'], [], F, {}); for (const id of ['F.sonic.vapour', 'F.sonic.plasma', 'F.sonic.ringWarm', 'net.sonic']) B.W.push(await B.O.layer(WAS.get(id), F, {}));
     const H = []; for (const k of [0, 1]) H.push(await screens({ world: { qName: 'high' }, effects: X, get sonic() { return P[k].now; } })); /* (where hot air shimmers: seen in what the whole picture's effects are told) */
+    const B = await both(['fx'], [], F, {}); for (const id of ['F.sonic.vapour', 'F.sonic.plasma', 'F.sonic.ringWarm', 'net.sonic']) B.W.push(await B.O.layer(WAS.get(id), F, {})); /* (the last renderer made: the numbers are its) */
     let bad = '', odd = '', hot = '', hz = '', idle = 0, hazes = 0; const most = {}, kinds = {}, rad = (o, k) => o[k].value;
     for (let i = 0; i < 900; i++) {
       const dt = i % 70 === 3 ? 0 : i % 50 === 7 ? 0.2 : 1 / 30; W.W.rain = i > 300 ? 1 : 0; W.W.cover = i > 500 ? 0.8 : 0; if (i === 400) W.U.litColor.value.setRGB(0.3, 0.3, 0.6);
@@ -150,13 +151,13 @@ const CASES = {
     try {
       const root = new THREE.Group(), side = (fn, o) => { const lp = { fns: [], hook(f) { this.fns.push(f); } }, m = new THREE.Matrix4().makeRotationX(-0.35).setPosition(o * 0.6, 0.345, -0.62), g = new THREE.PlaneGeometry(0.182, 0.152).applyMatrix4(m), q = fn(lp, root, g, o ? {} : { occluders: [[0, 0.2535, -0.635, 0.068, 0.021, 0.056], [0.12, 0.252, -0.665, 0.027, 0.017, 0.015]] }); if (fn === collimatedHud) lp.fns.push((S, dt) => { look(q, S, dt); watched(q); }); q.matrixAutoUpdate = false; q.matrix.makeTranslation(0, 1.2, -3); return { lp, q }; };
       let was = [side(hudWas, 0), side(hudWas, 1)], glass = [side(collimatedHud, 0), side(collimatedHud, 1)]; const solos = () => [{ what: SOLO.DISC }, ...glass.map(({ q }) => ({ what: SOLO.HUD, mesh: q }))], ac = { root, built: { solos: solos() } }, F = { ac, effects: X }, cam = new THREE.PerspectiveCamera(), e = new THREE.Euler(), S = { ...REST, hasRetract: 1 };
-      const B = await both(['F.hud'], ['F.hud'], F, {}), had = new Map(); { const G = B.N.gfx, f = G.textureData; G.textureData = (id, d, r) => { if (r.width === 512 && r.height === 512 && d.length === 512 * 512) had.set(id, { d: d.slice(), n: 1, part: 0 }); else if (had.has(id)) { const h = had.get(id), { x = 0, y = 0 } = r; h.n++; h.part++; for (let k = 0; k < r.height; k++) h.d.set(d.subarray(k * r.width, (k + 1) * r.width), (y + k) * 512 + x); } return f.call(G, id, d, r); }; }
+      const B = await both(['F.hud'], ['F.hud'], F, {}), had = { values: () => [...B.N.C.tex.values()].filter((T) => T.w === 512 && T.h === 512).map((T) => ({ d: new Uint8Array(T.data), n: T.writes, part: T.writes - 1 })) }; let took = 0;
       const plain = (L) => L.map((d) => ({ ...d, tex: { ...d.tex, dyn: '' } })), sent_ = () => [...had.values()].reduce((s, h) => s + h.n, 0), as = (q) => new Uint8Array(q.numbers.E.memory.buffer, q.numbers.E.figuresPicture(q.numbers.p) >>> 0, 512 * 512); let bad = '', sent = '', idle = 0, over = 0, seen = 0, sends = 0, part = 0;
       for (let i = 0; i < 700; i++) {
-        ms += 33; const inside = i % 120 < 70, gone = i % 90 > 80; if (i === 496) { for (const { q } of [...was, ...glass]) root.remove(q); was = [side(hudWas, 0)]; glass = [side(collimatedHud, 0)]; ac.built.solos = solos(); had.clear(); }
+        ms += 33; const inside = i % 120 < 70, gone = i % 90 > 80; if (i === 496) { for (const { q } of [...was, ...glass]) root.remove(q); was = [side(hudWas, 0)]; glass = [side(collimatedHud, 0)]; ac.built.solos = solos(); }
         e.set(i < 200 ? i / 20 : i < 300 ? Math.PI / 2 + (t() - 0.5) * 0.08 : Math.sin(i / 30), i / 25, Math.sin(i / 17) * 3); root.position.set(t() * 9000, 800, -t() * 9000); root.rotation.copy(e); root.scale.setScalar(i > 400 ? 1.3 : 1); root.updateMatrixWorld(true); cam.position.set(t() * 0.1, 1.6 + t() * 0.1, -3 + t() * 0.1).applyMatrix4(root.matrixWorld); cam.updateMatrixWorld(true); for (const { q } of [...was, ...glass]) q.visible = !gone;
         Object.assign(S, { north: i > 350 ? 29 : 0, fpmAz: (t() - 0.5) * 20, fpmEl: (t() - 0.5) * 24, gearDown: i % 60 < 30 ? 1 : 0, gearMove: i % 60 > 25 && i % 60 < 30 ? 1 : 0, kt: t() * 600, alt: t() * 30000, g: t() * 9, gMax: 5 + (i >> 6) * 0.5, mach: 0.4 + (i >> 5) * 0.1, vs: (t() - 0.5) * 9000, stall: t() < 0.2 ? 1 : 0, ab: t() < 0.5 ? 1 : 0 });
-        if (inside) for (const { lp } of [...was, ...glass]) for (const f of lp.fns) f(S, 0.033); const on = i % 31 !== 30; B.on(on); const n0 = sent_(), due = glass.some(({ q }) => q._numbers?.news.length); B.frame(cam);
+        if (inside) for (const { lp } of [...was, ...glass]) for (const f of lp.fns) f(S, 0.033); const on = i % 31 !== 30; B.on(on); const n0 = sent_(), due = liveStats.uploads > took; B.frame(cam); if (on && !gone) took = liveStats.uploads;
         const a = drawn(B.O), b = drawn(B.N), w = beside(plain(a), plain(b)); if (w) bad ||= `frame ${i}: ${w}`; if (b.length) seen++; if (b.some((d) => d.order === 63)) over++;
         if (on && !gone) { const n = sent_() - n0; if (n && i && i !== 496) sends += n; if (!due && n && i && i !== 496) sent ||= `frame ${i}: sent, though nothing changed`; const H = [...had.values()]; glass.forEach(({ q }, k) => { if (i % 7 === 0 || i > 690) { const A = as(q); if (!H[k] || H[k].d.some((v, j) => v !== A[j])) sent ||= `frame ${i}: glass ${k}: the renderer's isn't what's written`; } }); part = H.reduce((s, h) => s + h.part, 0); }
         idle += B.again(cam);
@@ -169,7 +170,7 @@ const CASES = {
   async screen({ c, ok, add, presets }) {
     const t = R, X = new Effects(), W = Object.assign(sky(), { W: { rain: 0, cover: 0 } }), ac = new Aircraft(structuredClone(presets.find((p) => p.name === 'Viper'))), was = new SonicWas(ac), now = new SonicFX(ac, X), F = { world: { qName: c.q }, effects: X, sonic: now }, cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000), occ = SCREEN.ultra.ao; if (c.ao) SCREEN.ultra.ao = true;
     try {
-      const S = await screens(F), { old, look, B } = S, both2 = (f) => { f(old); f(look); }, seen = {}; let bad = '', idle = 0; add('made only where the tier has any', !!S.B.L[0].ctx.p === ['high', 'ultra'].includes(c.q) ? '' : 'or not made');
+      const S = await screens(F), { old, look, B } = S, both2 = (f) => { f(old); f(look); }, seen = {}; let bad = '', idle = 0; add('made only where the tier has any', !!S.B.L[0].ctx.C === ['high', 'ultra'].includes(c.q) ? '' : 'or not made');
       for (let i = 0; i < 500; i++) {
         const fast = i % 120 < 100, uv = new THREE.Vector2(t() * 1.4 - 0.2, t()), k = i % 50 < 25 ? (t() < 0.2 ? 0.005 : t()) : 0, tint = new THREE.Color(t(), t(), t()), hit = i % 90 === 20 ? 1.2 : i === 352 ? 0.5 : 0;
         ac.mach = 0.6; ac.skinC = i % 100 > 60 ? 300 : 20; for (const p of ac.parts) if (p.engine) { p.engine.spoolT = i % 200 < 100 ? 1 : 0; p.engine.abOn = i % 40 < 20; } ac.v.set(0, 0, -200); seed = 5; was.update(1 / 30, { world: W }); now.update(1 / 30, { world: W });
@@ -184,8 +185,8 @@ const CASES = {
   // ground and too high for a shadow; out of sight; another vehicle; none at all where there are shadow maps
   async shadow({ c, ok, add, presets }) {
     const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('islands'), { STOCK_FIT } = await import('../../src/launchpad.js'), t = R, craft = (n) => { const h = HEADLESS.on; HEADLESS.on = false; const ac = new Aircraft(structuredClone(presets.find((p) => p.name === n))); HEADLESS.on = h; new THREE.Group().add(ac.root); return ac; }, shade = SHADED[c.q], sun = { color: new THREE.Color(), intensity: 1 }, L = new THREE.Vector3();
-    const w = new Proxy(W, { get: (o, k) => (k === 'q' ? { shadows: shade } : k === 'sun' ? sun : k === 'lightDir' ? L : k === 'groundAt' ? (x, z, y) => o.groundAt(x, z, y) : o[k]), set: (o, k, v) => { o[k] = v; return true; } }), F = { world: w, ac: craft('Kestrel') }, P = W.pad?.info || (W.pad.setStand(presets.find((p) => p.name === 'Rocket'), STOCK_FIT), W.pad.info), B = await both(['F.ac.softShadow'], ['F.ac.softShadow'], F), e = new THREE.Euler(); let bad = '', idle = 0, seen = 0, dim = 0, edge = 0, sent = 0;
-    ok('made only where there is no shadow map', !!B.L[0].ctx.p === !shade, B.L[0].ctx.p); const AT = [[300, 60], [W.pad.x + P.rOut, W.pad.z, 3], [W.pad.x, W.pad.z + P.rOut, 6], [-900, 1500], [2000, -2776, 8] /* (a cliff) */, [0, 400]];
+    const w = new Proxy(W, { get: (o, k) => (k === 'q' ? { shadows: shade } : k === 'qName' ? c.q : k === 'sun' ? sun : k === 'lightDir' ? L : k === 'groundAt' ? (x, z, y) => o.groundAt(x, z, y) : o[k]), set: (o, k, v) => { o[k] = v; return true; } }), F = { world: w, ac: craft('Kestrel') }, P = W.pad?.info || (W.pad.setStand(presets.find((p) => p.name === 'Rocket'), STOCK_FIT), W.pad.info), B = await both(['F.ac.softShadow'], ['F.ac.softShadow'], F), e = new THREE.Euler(); let bad = '', idle = 0, seen = 0, dim = 0, edge = 0, sent = 0;
+    ok('made only where there is no shadow map', !!B.L[0].ctx.C === !shade); const AT = [[300, 60], [W.pad.x + P.rOut, W.pad.z, 3], [W.pad.x, W.pad.z + P.rOut, 6], [-900, 1500], [2000, -2776, 8] /* (a cliff) */, [0, 400]];
     for (let i = 0; i < 420; i++) {
       if (i === 220) { const b = craft('Dune Buggy'), left = (v) => v.parts.filter((p) => p.alive), n = Math.min(left(b).length, left(F.ac).length); for (const v of [b, F.ac]) for (const p of left(v).slice(n)) p.alive = false; B.frame(null); F.ac = b; } /* (another, as many parts left on it) */ const ac = F.ac, [x, z, near1 = 30] = AT[(i >> 3) % AT.length], up = i % 40 < 28 ? 1 + t() * t() * 25 : 60 + t() * 300; ac.x.set(x + (t() - 0.5) * near1, 0, z + (t() - 0.5) * near1); ac.x.y = W.groundAt(ac.x.x, ac.x.z).h + up; if (near1 < 8 && i & 1) ac.x.y = W.pad.top + 0.3; /* (under the edge of the stand it would lie on from above) */ e.set((t() - 0.5) * 1.5, t() * 6, (t() - 0.5) * 2); ac.q.setFromEuler(e); ac.root.position.copy(ac.x); ac.root.quaternion.copy(ac.q); ac.root.visible = i % 37 !== 5;
       if (i === 60 || i === 150 || i === 151) { const p = ac.parts.filter((q) => q.alive).at(-1); p.alive = false; } const day = (i >> 5) % 3; L.set(t() - 0.5, day ? t() : t() * 0.1, t() - 0.5).normalize(); sun.color.setRGB(1, 0.9, 0.7); sun.intensity = day === 1 ? 3 : day ? 0.3 : 0.05;

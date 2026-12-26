@@ -11,7 +11,7 @@
 // Per frame with the lights off (every day flight): nothing but one visibility check. Both programs are in OUTPUTS:
 // linked at the loading screen by the warm-up (src/gfx/LAYERS.md), not on approach.
 import * as THREE from 'three';
-import { beamGeometry } from '../../../../src/navLights.js';
+import { beamGeometry } from '../living/navLights.js';
 import { ORDER, BITS } from '../../../../src/gfx/layers.js';
 import { def } from './defs.js';
 import { shown } from '../../../../src/place.js';

@@ -45,14 +45,14 @@ static void drawLine(Shown& l, const Common& c) {
     case D_LAND: case D_CHUNKS: { // v: the paving now, the photos' white balances as the World has them (how many, where: which four of the bank, then its numbers), told as the light is drawn; the streets' stream, its version as the page has it, which four of the bank their window is (-1 none); out: how many heights the skirts want (chunks.h), the stream's version
       land::Land* L = (land::Land*)l.kit; const double *b = (const double*)(uptr)v[2], *wb = ((const Air*)(uptr)c.air)->wb; for (int k = 0; k < (int)v[1]; k++, b += 5) { float* q = L->now + (int)b[0]; for (int e = 0; e < 3; e++) q[e] = (float)(b[1 + e] * wb[e]); q[3] = (float)b[4]; } if (const Stream* s = l.kind == D_LAND ? newer(v + 3) : 0) { float* q = L->now + land::BITS_AT * 4; for (int w = 0; w < WIN_U; w++) { *q++ = (float)(s->bits[w] & 0xffff); *q++ = (float)(s->bits[w] >> 16); } if (v[5] >= 0) { q = L->now + (int)v[5]; q[0] = (float)(s->wx * s->S); q[1] = (float)(s->wz * s->S); q[2] = (float)s->S; q[3] = WIN_N; } }
       L->begin(); if (l.kind == D_LAND) L->frame(on, (int)v[0]); else { Chunks* C = (Chunks*)p; C->frame(on, (int)v[0]); l.out[0] = C->pts.n / 2; l.out[1] = C->s->ver; } break; }
-    case D_AIR: { Air* a = (Air*)p; a->w = (Weather*)(uptr)v[0]; a->w->give(*a); a->step(); l.out[0] = a->up; break; }
+    case D_AIR: { Air* a = (Air*)p; a->w = (Weather*)(uptr)v[0]; a->w->give(*a); if (a->tables) for (int k = 0; k < a->tables->n; k++) if (a->tables->p[k]->w == a->w) a->tables->p[k]->give(a); a->step(); l.out[0] = a->up; break; }
     case D_SLOTS: { Air* a = (Air*)p; a->t.clear(); if (v[0]) a->told = 0; a->globals(); PEN.t.clear(); join(PEN.t, a->t); break; }
     case D_DOME: ((Dome*)p)->frame(on); break;
     case D_CUMULUS: ((Cumulus*)p)->frame(on); break;
     case D_DECKS: ((Decks*)p)->frame(on); break;
     case D_CLOUDSEA: ((CloudSea*)p)->frame(on); break;
-    case D_DROPS: ((Drops*)p)->frame(on); break;
-    case D_FLARE: ((Flare*)p)->frame(on); break;
+    case D_DROPS: memcpy(((Drops*)p)->st, v, 16); ((Drops*)p)->frame(on); break; // v: a flake's size, half the picture's height
+    case D_FLARE: memcpy(((Flare*)p)->st, v, 72); ((Flare*)p)->frame(on); break; // v: post-processing is on; where the sun is on the screen (2), how much of it is seen, the picture's shape, its colour (3), how much like film
     case D_SEA: { Sea* s = (Sea*)p; s->begin(); if (!s->made) s->make(); s->frame((int)v[0], (const Chunks*)(uptr)v[1]); s->end(); break; } // v: which groups show, the layout's chunks
     case D_RIBBONS: ((Ribbons*)p)->frame(on); break;
     case D_FALLS: ((Falls*)p)->frame(on); break;

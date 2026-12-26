@@ -25,6 +25,4 @@ struct Flash : Kit {
     const float k = (float)((night ? NIGHT : DAY) * lo(1, F->boom.k) * live / (1 + (up / 35) * (up / 35))); if (k != was) { was = k; put(m, par::glow_quad_low::pts, 0, 0, k, 0); } end(); // (dimmer the higher it went off, and a small one less than a big one)
   }
 };
-EX(flashNew) Flash* flashNew() { Flash* f = (Flash*)halloc(sizeof(Flash)); memset((void*)f, 0, sizeof(Flash)); return f; }
-EX(flashFree) void flashFree(Flash* f) { f->free(); hfree(f); }
 }

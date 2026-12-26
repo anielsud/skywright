@@ -3,7 +3,7 @@
 // everything it makes goes through its Kit, which has it all on a list, so dropping a layer, hiding it between flights and making it again
 // for a new renderer are written once, here. What a layer does itself: make what it needs, change it, drop what it is done with.
 //   ids        one space a type, shared with the page while it has layers of its own: taken from it in blocks (idBlock), then used again here
-//   materials  by number (kern/mats.h mat::x, their parameters par::x::y); Kit.mat[] has their ids, told by the page once it has the files
+//   materials  by number (kern/mats.h mat::x, their parameters par::x::y); Kit.mat[] has their ids, told once their files are in (stage.h wear, or the page: penMat)
 //   data       a mesh's, a texture's or a set's numbers aren't copied where the renderer shares this memory (PEN.far): the record says where
 //              they lie, and they must stay there till the frame's records have been read: the arena, reset by begin()
 //   shown      only what changes is sent. A drawable starts hidden
@@ -16,10 +16,10 @@ IMPORT(ids) u32 idBlock(int kind, int n);
 #else
 extern "C" u32 p_ids(int kind, int n); static u32 idBlock(int kind, int n) { return p_ids(kind, n); } // (kern/native/host.cpp: one count for every module that draws, as the page's)
 #endif
-enum Kind { MESH, TEX, MI, DRAW, SET, TARGET, VIEW, SKIN, KINDS };
+enum Kind { MESH, TEX, MI, DRAW, SET, TARGET, VIEW, SKIN, MATERIAL, KINDS };
 enum Rec : u32 { R_MESH = 0x0101, R_MESH_DATA, R_MESH_DROP, R_TEX = 0x0110, R_TEX_DATA, R_TEX_DROP, R_TEX_MIPS, R_MI = 0x0130, R_PARAM, R_MI_TEX, R_MI_STATE, R_MI_DROP, R_DRAW = 0x0140, R_DRAW_DROP, R_DRAW_MI,
-  R_SET = 0x0150, R_SET_DATA, R_SET_COUNT, R_SET_DROP, R_SET_BOX, R_SET_BLOCKS, R_SKIN = 0x0160, R_SKIN_BONES, R_SKIN_DROP, R_SKIN_ON, R_TARGET = 0x0170, R_TARGET_DROP, R_VIEW = 0x0180, R_VIEW_DROP, R_VIEW_RENDER, R_CAMERA = 0x0201, R_CLEAR, R_VIEW_LAYERS, R_XFORM = 0x0210, R_VISIBLE = 0x0212, R_RANGE, R_ORDER, R_BOX = 0x0216, R_PARTS = 0x021C, R_CASTS, R_GLOBALS = 0x0220, R_FAR = 0x80000000u };
-static const u32 DROP_OF[KINDS] = {R_MESH_DROP, R_TEX_DROP, R_MI_DROP, R_DRAW_DROP, R_SET_DROP, R_TARGET_DROP, R_VIEW_DROP, R_SKIN_DROP};
+  R_SET = 0x0150, R_SET_DATA, R_SET_COUNT, R_SET_DROP, R_SET_BOX, R_SET_BLOCKS, R_SKIN = 0x0160, R_SKIN_BONES, R_SKIN_DROP, R_SKIN_ON, R_TARGET = 0x0170, R_TARGET_DROP, R_READ, R_VIEW = 0x0180, R_VIEW_DROP, R_VIEW_RENDER, R_CAMERA = 0x0201, R_CLEAR, R_VIEW_LAYERS, R_XFORM = 0x0210, R_VISIBLE = 0x0212, R_RANGE, R_ORDER, R_BOX = 0x0216, R_PARTS = 0x021C, R_CASTS, R_GLOBALS = 0x0220, R_FAR = 0x80000000u };
+static const u32 DROP_OF[KINDS] = {R_MESH_DROP, R_TEX_DROP, R_MI_DROP, R_DRAW_DROP, R_SET_DROP, R_TARGET_DROP, R_VIEW_DROP, R_SKIN_DROP, 0x0123};
 static const int MOST = 32767; // (instances a set: the renderer's limit)
 // vertex attributes: which slot, which buffer, what numbers (kind << 2 | how many - 1), 0 or NORM, bytes between
 enum { POSITION = 0, TANGENTS, COLOR, UV0, UV1, BONE_IX, BONE_W, CUSTOM0 = 8 }; enum { F32 = 0, F16 = 4, I8 = 8, U8 = 12, I16 = 16, U16 = 20 }; enum { NORM = 1 };
@@ -60,7 +60,7 @@ struct Kit {
   void drop(int k, u32 i) { if (!i) return; Row<u32>& r = has[k]; for (int q = r.n - 1; q >= 0; q--) if (r.p[q] == i) { r.p[q] = r.p[--r.n]; gone(k, i); return; } }
   void gone(int k, u32 i) { if (k == DRAW) { for (int q = vis.n - 1; q >= 0; q--) if ((vis.p[q] & 0x7fffffff) == i) vis.p[q] = vis.p[--vis.n]; if ((int)i < PEN.up.n) PEN.up.p[i] = 0; } PEN.t.rec(DROP_OF[k], 1)[0] = i; PEN.spare[k].push(i); }
   // all of it, users first (a mesh or a texture something still uses isn't dropped)
-  void dropAll() { static const u8 IN[KINDS] = {VIEW, SET, DRAW, SKIN, MI, TARGET, TEX, MESH}; if (live()) for (const int k : IN) while (has[k].n) gone(k, has[k].p[--has[k].n]); vis.n = 0; for (auto& r : has) r.n = 0; }
+  void dropAll() { static const u8 IN[KINDS] = {VIEW, SET, DRAW, SKIN, MI, TARGET, TEX, MESH, MATERIAL}; if (live()) for (const int k : IN) while (has[k].n) gone(k, has[k].p[--has[k].n]); vis.n = 0; for (auto& r : has) r.n = 0; }
   void free() { for (auto& r : has) hfree(r.p); hfree(vis.p); }
   // between two flights: hidden, and as it was after
   void park(bool on) { parked = on; const Row<u32>& d = has[DRAW]; for (int k = 0; k < d.n; k++) if (up(d.p[k])) vis.push(d.p[k] | (on ? 0 : 0x80000000u)); }
@@ -156,5 +156,5 @@ EX(penBegin) void penBegin(Kit* K) { K->begin(); }
 EX(penPark) void penPark(Kit* K, int on) { K->begin(); K->park(on); K->end(); }
 EX(penDrop) void penDrop(Kit* K) { K->begin(); K->dropAll(); }
 static double told[16];
-EX(penTape) double* penTape(Kit* K) { told[0] = (double)(uptr)PEN.t.w; told[1] = PEN.t.n; told[2] = PEN.t.count; memcpy(told + 3, K->n, sizeof K->n); told[12] = K->has[DRAW].n; told[13] = K->has[MESH].n; memset(K->n, 0, sizeof K->n); return told; }
+EX(penTape) double* penTape(Kit* K) { static Kit NONE; if (!K) K = &NONE; /* (one that is gone: its last records) */ told[0] = (double)(uptr)PEN.t.w; told[1] = PEN.t.n; told[2] = PEN.t.count; memcpy(told + 3, K->n, sizeof K->n); told[12] = K->has[DRAW].n; told[13] = K->has[MESH].n; memset(K->n, 0, sizeof K->n); return told; }
 }

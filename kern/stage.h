@@ -1,0 +1,160 @@
+// Setting the layers up: what a layer needs before it can draw, asked for, kept, shared and given back here, the same on the website and in the app.
+//
+//   a layer    setup.h: what it takes to draw at this quality (its materials, its pictures), then the struct that draws it. The host (the page: src/gfx/stageK.js; the app:
+//              tools/native/app/sky.cpp) says which layers there are and what they are of; everything it makes is on its Kit's list (pen.h), which drops it
+//   files      a compiled material, by its number (mats.h mat::x) and which of its twins; a picture (PICT). One store for all the layers: the first who asks has it fetched, the last to
+//              let it go has it dropped. A layer holds what it takes (Hold), all of it asked for at once; one still coming when it is let go is dropped as it lands
+//   asking     what is wanted is put in a list the host empties (wants) after any call that may ask. It answers each when it has it:
+//                a material    room: where in the renderer's own record its bytes go, so that they are written once, from the file to there; then came
+//                a picture     as pixels (the app: Android's decoder writes them): room, and came. Or where the browser has it decoded (an ImageBitmap): place, a texture it puts
+//                              it straight into. A picture of one channel (R8) always comes as pixels
+//                neither       lost: a layer without a material isn't made, one without a picture has a clear texel there; forgotten, so the next flight asks again
+//              Materials are to be answered in the order they were asked for: the renderer draws equal things in the order their materials were made
+//   names      outputs.h has the materials' and their parameters' names, by the numbers mats.h gives them, from the sources and each layer's OUTPUTS: the page and the app load by those
+//   ids        the store's own are taken and given back through the pen, as a layer's are; so are the materials', which the page's own layers share (stageAsk, stageLet)
+//   quality    view: a flight, the hangar or the tunnel is about to have its layers. From the tables (quality.h, made from src/gfx/quality.js) come the shadows, the passes on the whole
+//              picture, the looks, which twins are drawn (twin), and what is warmed: each (material, variant) the layers there can draw on this map, at this quality, given the flight's
+//              facts, is loaded, kept, and drawn once behind the loading screen. Another quality is another view: the layers are made again (a World's own are kept if it is), what both
+//              draw with stays where it is. Within one view the switches (now) turn shadows and the passes off and on with nothing made again
+//   where      one Stage a renderer, in the module that outlives the Worlds. A World's module may read it (one memory), and only that: what it allocates is its own
+#pragma once
+#include "pen.h"
+#include "outputs.h"
+#include "quality.h"
+#include "skypics.h"
+namespace game {
+namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, COUNT }; }
+// a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
+struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; };
+static const Pic PICT[pic::COUNT] = {
+  {"moon/moon_256.jpg", SRGBA8, 0, 1, 0, MIPS | aniso(2)}, {"earth/earth_day.jpg", SRGBA8, 1, 1, 3, MIPS | 1 << 4}, {"earth/earth_lights.jpg", RGBA8, 1, 1, 3, MIPS | 1 << 4}, {0, RGBA8, 0, 0, 0, MIPS | REPEAT}, {0, RGBA8, 0, 0, 0, MIPS}, // (no file: painted, skypics.h)
+  {"pictures/puff.webp", SRGBA8, 0, 0, 0, MIPS}, {"pictures/glow.webp", RGBA8, 0, 0, 0, MIPS}, {"pictures/jet-ladder.webp", R8, 1, 0, 0, MIPS}, {"pictures/jet-tape.webp", R8, 1, 0, 0, MIPS}};
+enum { R_MAT = 0x0120, R_MAT_PARAM, R_MAT_DROP = 0x0123, R_MAT_WARM, R_SHADOWS = 0x0250, R_POST };
+enum { SHADOW_TWIN = mat::COUNT, GLOW_TWIN = mat::COUNT * 2, PICTURES = mat::COUNT * 3, FILES = PICTURES + pic::COUNT }; // (a file's number: a material's, + which twin; a picture's after them)
+enum { W_PLAIN = 1, W_SKINNED = 2, W_SHADOW = 4, W_CASTER = 8, W_CASTER_SKINNED = 16 };
+struct Kept { u32 id; i32 users; u8 state, warm, due, pinned; i32 pace; }; // (warm: the variants asked to be warmed so far; due: those still to be, once it is here; pinned: kept as long as the page)
+struct Hold { i32 layer, n; i32 f[16]; };
+struct SkyTable; struct Weather;
+
+struct Stage : Kit {
+  enum { NOT, ASKED, HERE, LOST }; enum { OTHER, FLIGHT, HANGAR };
+  // as the host writes it. what: which view; tier (-1 none), map (outputs.h MAP; -1 another, -2 none); sun: what its light gives level ground; the switches; the game's own numbers for the grade (graded: there are some) and the bloom; pace: how many are warmed a frame (-1: none is); slant: the renderer's sharpest, a power of 2
+  struct In { double what, tier, map, sun, shadows, post, smooth, graded, saturation, contrast, warmth, bloom, threshold, pace, slant; } in;
+  // as it reads it. Whether there are shadows here at all, and now; the same of the passes; which effects on the whole picture; the numbers quality.js keeps (SHADE, LOOK, GROUND_LOOK, HDR, PTS); what is being warmed; asked: how many files are in the list; busy: warmed ones still to come
+  struct Out { double shadowed, shadows, posted, post, screen, shadeOn, fill, lookOn, env, glass, pave, hemi, envK, hdrOn, gain, threshold, pts, outputs, programs, asked, busy; } out;
+  i8 fact[fact::COUNT]; // (0, 1; 2: nobody said, which holds either way)
+  Kept k[FILES]; Row<i32> want, seen, given; const quality::Shadows* sh; const quality::Post* pp; bool sunUp, posting; u32 posted[12]; Row<SkyTable*> tables;
+  u8* px; i32 pw, ph;
+
+  // ---- files
+  const Kept& file(int f) const { return k[f]; }
+  static int levelsOf(int w, int h) { return Kit::levels(w > h ? w : h); }
+  void ask(int f) { Kept& q = k[f]; q.users++; if (q.state != NOT) return; q.state = ASKED; if (f >= PICTURES && !PICT[f - PICTURES].file) paint(f); else { want.push(f); out.asked = want.n; } }
+  void let(int f) { Kept& q = k[f]; if (--q.users > 0) return; q.users = 0; if (q.state == ASKED) return; if (q.id) drop(f < PICTURES ? MATERIAL : TEX, q.id); q.id = 0; q.state = NOT; q.warm = q.due = 0; }
+  bool landed(int f) { Kept& q = k[f]; if (q.state != ASKED) return false; if (q.users) return true; q.state = NOT; return false; } // (nobody waits for it any more)
+  // where n bytes of a material go, or a picture's w x h pixels (red, green, blue, how solid); 0: not wanted now
+  u8* room(int f, int w, int h) {
+    px = 0; if (!landed(f)) return 0; Kept& q = k[f];
+    if (f < PICTURES) { q.id = own(MATERIAL); u32* p = PEN.t.rec(R_MAT | (u32)(-w & 3) << 16, 1 + (w + 3) / 4); p[0] = q.id; if (w) p[(w + 3) / 4] = 0; return (u8*)(p + 1); }
+    const Pic& P = PICT[f - PICTURES]; q.id = texture(w, h, P.format, levelsOf(w, h)); pw = w; ph = h; if (P.format == R8) return px = anew<u8>(w * h * 4);
+    u32* p = PEN.t.rec(R_TEX_DATA, 9 + w * h); p[0] = q.id; p[1] = p[2] = p[3] = p[4] = 0; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = (u32)(w * h * 4); n[B_TEX] += w * h * 4; return px = (u8*)(p + 9);
+  }
+  // it is in the room it was given
+  void came(int f) {
+    Kept& q = k[f]; q.state = HERE;
+    if (f >= PICTURES) { const Pic& P = PICT[f - PICTURES]; const u32 row = (u32)pw * 4;
+      if (P.format == R8) { u8* o = anew<u8>(pw * ph); for (int y = 0; y < ph; y++) { const u8* s = px + (u32)(P.flip ? ph - 1 - y : y) * row; for (int x = 0; x < pw; x++) o[y * pw + x] = s[x * 4]; } texels(q.id, pw, ph, o, (u32)(pw * ph)); }
+      else if (P.flip) { u8* t = anew<u8>((int)row); for (int y = 0; y < ph / 2; y++) { u8 *a = px + (u32)y * row, *b = px + (u32)(ph - 1 - y) * row; memcpy(t, a, row); memcpy(a, b, row); memcpy(b, t, row); } }
+      if (levelsOf(pw, ph) > 1) mips(q.id); px = 0; return; }
+    const int m = f % mat::COUNT, at = outputs::PAR_AT[outputs::SOURCE[m]]; for (int i = 0; i < 64; i++) if (outputs::HAS[m] >> i & 1) { const char* s = outputs::PAR[at + i]; int z = 0; for (; s[z]; z++) __asm__ volatile(""); /* (else it becomes a call to strlen, which there is none of here) */ u32* p = PEN.t.rec(R_MAT_PARAM, 3 + (z + 3) / 4); p[0] = q.id; p[1] = (u32)i; p[2] = (u32)z; p[2 + (z + 3) / 4] = 0; memcpy(p + 3, s, (u32)z); }
+    if (q.pinned) out.busy--; if (q.due) { warmed(q.id, q.due, q.pace); q.due = 0; }
+  }
+  // a texture for the host to put a picture straight into (then its smaller levels: mips)
+  u32 place(int f, int w, int h) { if (!landed(f)) return 0; Kept& q = k[f]; q.state = HERE; return q.id = texture(w, h, PICT[f - PICTURES].format, levelsOf(w, h), 2); }
+  void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES) { q.state = LOST; q.id = clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
+  u32 clear(int format) { if (format != R8) format = RGBA8; const u32 t = texture(1, 1, format); texels(t, 1, 1, azero<u8>(4), format == R8 ? 1 : 4); return t; }
+  void paint(int f) { Kept& q = k[f]; const int s = 256; u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
+  // a picture as a layer binds it
+  u32 pic(int p) const { return k[PICTURES + p].id; }
+  bool has(int p) const { return k[PICTURES + p].state == HERE; }
+  u32 read(int p) const { const Pic& P = PICT[p]; int s = in.slant < P.slant ? (int)in.slant : P.slant; if ((int)in.tier == quality::LOW && s > 1) s = 1; return P.read | aniso(s); } // (Low: src/aniso.js LOW_ANISO)
+
+  // ---- what a layer takes (setup.h), held for as long as it is there. -> 1 all of it is here, 0 not yet, -1 it can't be made
+  Hold* hold(int layer, const int* f, int n) { Hold* h = (Hold*)halloc(sizeof(Hold)); h->layer = layer; h->n = n; for (int i = 0; i < n; i++) ask(h->f[i] = f[i]); return h; }
+  int ready(const Hold& h) const { int r = 1; for (int i = 0; i < h.n; i++) { const int f = h.f[i], s = k[f].state; if (f >= PICTURES && PICT[f - PICTURES].late) continue; if (s == ASKED) r = 0; else if (s == NOT) return -1; } return r; }
+  void letAll(Hold* h) { for (int i = 0; i < h->n; i++) let(h->f[i]); hfree(h); }
+  // a layer's struct told its materials, twins as they are drawn here (one it takes both ways: the first asked for)
+  void wear(Kit& K, const Hold& h) const { for (int i = h.n - 1; i >= 0; i--) if (h.f[i] < PICTURES) K.mat[h.f[i] % mat::COUNT] = k[h.f[i]].id; }
+
+  // ---- quality
+  int twin(int m) const { return sh && outputs::TWINS[m] & 1 ? m + SHADOW_TWIN : pp && pp->bloom && outputs::TWINS[m] & 2 ? m + GLOW_TWIN : m; }
+  bool casts(int layer) const { return sh && quality::CASTS[layer] >> (int)in.tier & 1; }
+  bool drawable(const outputs::Out& o) const {
+    if (in.map > -2 && o.maps != 255 && (in.map < 0 || !(o.maps >> (int)in.map & 1))) return false; if (in.tier >= 0 && o.tiers != 255 && !(o.tiers >> (int)in.tier & 1)) return false;
+    for (const int q : o.need) if (q) { const int v = fact[q < 0 ? -q : q]; if (v != 2 && v != (q > 0)) return false; } return true;
+  }
+  // the program an output is warmed as: its twin's if that is drawn in its place (with the shadows, while they are on), and the depth's of what throws one
+  int program(int layer, const outputs::Out& o, int& bits) const {
+    const int f = o.mat + o.twin * mat::COUNT; bits = o.variants; if (o.how & outputs::OWN || o.twin) { if (o.how & outputs::OWN || !sh) return f; } const int t = o.twin ? f : twin(o.mat); if (!sh) return t;
+    if (t >= SHADOW_TWIN && t < GLOW_TWIN && !o.twin) bits = (out.shadows ? W_SHADOW : W_PLAIN) | (bits & W_SKINNED);
+    if (out.shadows && (casts(layer) || o.how & outputs::NEAR)) bits |= (o.variants & W_PLAIN ? W_CASTER : 0) | (o.variants & W_SKINNED ? W_CASTER_SKINNED : 0); return t;
+  }
+  static void warmed(u32 id, int bits, int pace) { u32* p = PEN.t.rec(R_MAT_WARM, 4); p[0] = 1; p[1] = (u32)pace; p[2] = id; p[3] = (u32)bits; }
+  void warm(int f, int bits, int pace) {
+    Kept& q = k[f]; const int add = bits & ~q.warm; if (!add || in.pace < 0) return; q.warm |= (u8)add; if (!q.pinned) { q.pinned = 1; if (q.state != HERE) out.busy++; ask(f); }
+    if (q.state == HERE) warmed(q.id, add, pace); else { q.due |= (u8)add; q.pace = pace; }
+  }
+  // everything the layers of this view (seen) can draw
+  void warmAll(int pace) {
+    static u8 bits[PICTURES]; Row<i32>& L = given; L.n = 0; memset(bits, 0, sizeof bits);
+    for (int i = 0; i < seen.n; i++) for (int a = outputs::FROM[seen.p[i]], b = outputs::FROM[seen.p[i] + 1]; a < b; a++) { const outputs::Out& o = outputs::OUT[a]; if (o.how & outputs::COLD || !drawable(o)) continue; int v; const int f = program(seen.p[i], o, v); if (!bits[f]) L.push(f); bits[f] |= (u8)v; }
+    out.outputs = L.n; out.programs = 0; for (int i = 0; i < L.n; i++) { out.programs += __builtin_popcount(bits[L.p[i]]); warm(L.p[i], bits[L.p[i]], pace); } L.n = 0;
+  }
+  // the layers are about to be made: L, those of this view, as they are drawn
+  void view(const i32* L, int m) {
+    using namespace quality; const int t = (int)in.tier; const bool flight = (int)in.what == FLIGHT, any = t >= 0; seen.n = 0; for (int i = 0; i < m; i++) if (L[i] > 0) seen.push(L[i]);
+    sh = flight && any && SHADOWS[t].on ? SHADOWS + t : 0; out.shadowed = sh != 0; if (sh) sunUp = in.sun >= NIGHT_SUN; if (sh) { out.shadeOn = 1; out.fill = sh->fillKeep; } else out.fill = 0; shadows(); // (a night's start draws no shadows)
+    const quality::Looks l = flight && any ? LOOKS[t] : quality::Looks{}; if (l.on) out.lookOn = 1; out.env = l.env; out.glass = l.glass; const Grounds g = GROUNDS[flight && any ? t : LOW]; out.pave = g.pave; out.hemi = g.hemi; out.envK = g.env; out.screen = flight && any ? SCREEN[t] : 0;
+    pp = (flight || (int)in.what == HANGAR) && any && POST[t].on ? POST + t : 0; out.posted = pp != 0; post(); warmAll((int)in.pace);
+  }
+  // the switches, the sun or the grade are others: what follows from it, at once
+  void now() { if (sh) { const bool up = in.sun >= quality::NIGHT_SUN * (sunUp ? 0.7 : 1.3); const double was = out.shadows; sunUp = up; shadows(); if (out.shadows != was) warmAll(256); } if (pp) post(); } // (all of the other state's programs in the one frame it begins in)
+  void shadows() {
+    const bool on = sh && in.shadows != 0 && sunUp; if (on == (out.shadows != 0)) return; out.shadows = on; static const quality::Shadows OFF = {0, 1024, 1}; const quality::Shadows& s = sh ? *sh : OFF;
+    u32* p = PEN.t.rec(R_SHADOWS, 12); p[0] = on; p[1] = (u32)s.mapSize; p[2] = (u32)s.cascades; p[3] = 0; const float v[8] = {(float)s.far, (float)s.nearHint, (float)s.farHint, (float)s.constantBias, (float)s.normalBias, (float)s.splits[0], (float)s.splits[1], (float)s.splits[2]}; memcpy(p + 4, v, 32);
+  }
+  static double near_(double v, double k) { return jround(v * k) / k; }
+  void post() {
+    using namespace quality; const bool on = pp && in.post != 0, bloom = on && pp->bloom; out.pts = on && in.smooth != 0 ? PTS_FXAA : 1; out.post = on;
+    if (pp && pp->bloom) { out.hdrOn = 1; out.gain = bloom ? HDR_GAIN : 0; out.threshold = near_(in.threshold, 10); } else out.gain = 0;
+    struct { u32 a[4]; float b[8]; } r = {{0, 0, 0, 0}, {0.1f, 1, 1, 0, 0, 0.5f, 0.5f, 0}}; // (the bloom's strength; the grade: saturation, contrast, warmth; the vignette)
+    if (on) { r.a[0] = 1 | (in.smooth != 0 ? 2 : 0) | (bloom ? 4 | (pp->threshold ? 8 : 0) | (pp->add ? 16 : 0) : 0); if (bloom) { r.a[2] = (u32)pp->levels; r.b[0] = (float)near_(lo(1, in.bloom * BLOOM_K), 100); } const bool g = in.graded != 0; r.b[1] = (float)(g ? near_(in.saturation, 100) : 1.12); r.b[2] = (float)(g ? near_(in.contrast, 100) : 1.06); r.b[3] = (float)(g ? near_(in.warmth, 50) : 0); if (pp->vignette) { r.b[4] = (float)pp->midPoint; r.b[5] = (float)pp->roundness; r.b[6] = (float)pp->feather; } }
+    if (posting ? !differ(&r, posted, 12) : !on) return; posting = true; memcpy(posted, &r, 48); memcpy(PEN.t.rec(R_POST, 12), &r, 48); // (never on: nothing to turn off)
+  }
+  // a layer of the page's own wants a material: -> its file, taken; -1: not in its OUTPUTS (sure: all the same). It is warmed if this flight can draw it
+  int take(int layer, int m, bool twins, bool sure) {
+    const int no = m % mat::COUNT, tw = m / mat::COUNT; const outputs::Out *all = 0, *now_ = 0; if (layer) for (int a = outputs::FROM[layer], b = outputs::FROM[layer + 1]; a < b; a++) { const outputs::Out& o = outputs::OUT[a]; if (o.mat != no || o.twin != tw) continue; all = &o; if (!now_ && drawable(o)) now_ = &o; }
+    if (!all) { if (layer && !sure) return -1; warm(m, W_PLAIN, (int)in.pace); } else if (now_ && !(now_->how & outputs::COLD)) { int v; const int f = program(layer, *now_, v); warm(f, v, (int)in.pace); }
+    const int f = twins && !tw ? twin(no) : m; ask(f); return f;
+  }
+};
+// ---- what the host calls. After any of these the records it left are on the pen's tape (penTape), and out.asked says whether files are wanted
+EX(stageNew) Stage* stageNew() { Stage* S = (Stage*)halloc(sizeof(Stage)); memset((void*)S, 0, sizeof *S); S->bits = 1; S->in.tier = -1; S->in.map = -2; S->out.hemi = S->out.envK = S->out.pts = 1; S->out.threshold = 4; memset(S->fact, 2, sizeof S->fact); return S; }
+EX(stageFree) void stageFree(Stage* S) { hfree(S->want.p); hfree(S->seen.p); hfree(S->given.p); hfree(S->tables.p); S->free(); hfree(S); }
+EX(stageIn) double* stageIn(Stage* S) { return (double*)&S->in; } // (Stage::In, then Out)
+EX(stageFacts) i8* stageFacts(Stage* S) { return S->fact; }
+EX(stageKept) const Kept* stageKept(const Stage* S) { return S->k; }
+// a name by number: what 0 a layer, 1 a fact, 2 a map, 3 a picture's file, 4 a material; 0 past the last
+EX(stageName) const char* stageName(int what, int i) { static const int N[5] = {lays::COUNT, fact::COUNT, sizeof(outputs::MAP) / sizeof(char*), pic::COUNT, mat::COUNT}; if (i >= N[what]) return 0; const char* s = what == 0 ? outputs::LAYER[i] : what == 1 ? outputs::FACT[i] : what == 2 ? outputs::MAP[i] : what == 3 ? PICT[i].file : outputs::NAME[i]; return s || what == 2 ? s : ""; }
+EX(stageView) void stageView(Stage* S, const i32* L, int n) { S->begin(); S->view(L, n); S->end(); }
+EX(stageNow) void stageNow(Stage* S) { S->begin(); S->now(); S->end(); }
+EX(stageAsk) int stageAsk(Stage* S, int layer, int m, int twins, int sure) { S->begin(); return S->take(layer, m, twins != 0, sure != 0); }
+EX(stageLet) void stageLet(Stage* S, int f) { S->begin(); S->let(f); }
+// what is wanted, how many first; the list begins again
+EX(stageWants) const i32* stageWants(Stage* S) { S->given.n = 0; S->given.push(S->want.n); for (int i = 0; i < S->want.n; i++) S->given.push(S->want.p[i]); S->want.n = 0; S->out.asked = 0; return S->given.p; }
+EX(stageRoom) u8* stageRoom(Stage* S, int f, int w, int h) { S->begin(); return S->room(f, w, h); }
+EX(stageCame) u32 stageCame(Stage* S, int f) { S->came(f); return S->k[f].id; }
+EX(stagePlace) u32 stagePlace(Stage* S, int f, int w, int h) { S->begin(); return S->place(f, w, h); }
+EX(stageLost) void stageLost(Stage* S, int f) { S->begin(); S->lost(f); }
+EX(stageReady) int stageReady(const Stage* S, const Hold* h) { return S->ready(*h); }
+}

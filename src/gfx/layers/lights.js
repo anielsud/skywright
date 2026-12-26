@@ -1,43 +1,23 @@
-// The player's landing lights at night in New mode (#642 P9): the beams in the air in front of the landing lamps and
-// the pool of light the landing light throws on the ground (src/navLights.js NavLights: F.nav), placed and drawn by C++ (kern/nightlamps.h). The lamps themselves
-// (point sprites) are the vehicle layer's. Notes: src/gfx/layers/notes/effects.md.
+// The player's landing lights at night (#642 P9): the beams in the air in front of the landing lamps and the pool of light the landing light throws on the ground
+// (src/navLights.js NavLights: F.nav), set up, placed and drawn by C++ (kern/setup.h, nightlamps.h). The lamps themselves (point sprites) are the vehicle layer's.
+// Notes: src/gfx/layers/notes/effects.md.
 //
 // Each beam's strength (the lamp on, the night, the haze) and the spot's are worked out there too (Nav), and both are placed in the
 // vehicle's frame: the page only says where that is. Each beam is one drawable (landing_beam_low, additive); the pool is ONE decal quad (landing_pool_low, added: a VISUAL TRADE,
 // landing_low.mat's header). Per frame with the lights off (every day flight): nothing but one check. Both programs are in OUTPUTS:
 // linked at the loading screen by the warm-up (src/gfx/LAYERS.md), not on approach.
-import * as THREE from 'three';
-import { beamGeometry } from '../../navLights.js';
-import { registerLayer, ORDER, BITS } from '../layers.js';
-import { Pen } from '../pen.js';
-import { show, DRAWN } from '../../showK.js';
-import { matsOf, inFlight } from '../../thingsK.js';
-import { put } from '../../worksK.js';
+import { ORDER, BITS } from '../layers.js';
+import { drawn } from '../stageK.js';
 import { shown } from '../../place.js';
-/* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
-   (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
+/* (the warm-up, src/gfx/LAYERS.md) */
 export const OUTPUTS = {
   'F.nav': [{ output: 'landing_beam_low', needs: ['beams', 'navnight'] }, { output: 'landing_pool_low', needs: ['spot', 'navnight'] }],
 };
 export const ID = 'F.nav';
 
-// the module's side: the shapes in once, a frame's numbers
-class Beams {
-  constructor(ctx, K, N) {
-    const E = (this.E = K.E), G = [beamGeometry(), new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)], all = (k) => put(E, Float32Array.from(G.flatMap((g) => [...g.attributes[k].array]))); this.ctx = ctx; this.N = N; this.lit = false;
-    this.p = E.beamsNew(N.beams.length) >>> 0; this.pen = new Pen(ctx, E, this.p, ctx.caster); this.pen.mats(ctx.M); this.line = show().line(DRAWN.beams, E, this.p, this.pen, ctx.def); E.penBegin(this.p); E.beamsMake(this.p, put(E, Int32Array.from(G.flatMap((g) => [g.attributes.position.count, g.index.count]))), all('position'), all('uv'), all('normal'), put(E, Uint16Array.from(G.flatMap((g) => [...g.index.array])))); this.pen.send();
-    this.ends = K.ends; this.over = () => this.end(); this.ends.add(this.over); /* (out of the renderer before the World's module goes) */
-  }
-  frame(on) {
-    const { N } = this; on = on && N.shines; if (!on && !this.lit) return; this.lit = on;
-    const V = this.line.v; V[0] = N.S.p; V.set(N.root.matrixWorld.elements, 1); this.line.go(on);
-  }
-  end() { if (!this.p) return; this.ends.delete(this.over); this.line.end(); this.pen.drop(); if (this.ctx.pen === this.pen) this.ctx.pen = null; this.E.beamsFree(this.p); this.p = 0; }
-}
-
-registerLayer({
-  id: ID, views: ['flight'], order: ORDER.transparent, bits: BITS.world,
-  async create(ctx) { const N = ctx.flight?.nav; if (!N) throw new Error('no landing lights'); ctx.N = N; ctx.M = await matsOf(ctx, OUTPUTS[ID]); ctx.T = null; },
-  update(ctx) { const F = ctx.flight, W = F?.world, N = ctx.N; if (F?.nav !== N || !W) return; const { K } = N.S.in(W); inFlight(ctx, W, K, N, () => new Beams(ctx, K, N))?.frame(ctx.on && shown(N.root)); },
-  dispose(ctx) { ctx.T?.end(); },
-});
+const homeOf = (F) => F.nav.S.in(F.world).K.E; // (the World's module, the lamps moved into it)
+drawn(ID, { order: ORDER.transparent, bits: BITS.world,
+  of(ctx) { const F = ctx.flight; if (!F?.nav) throw new Error('no landing lights'); return F.world && !F.world.disposed ? { E: homeOf(F) } : null; },
+  made(ctx) { ctx.N = ctx.flight.nav; ctx.lit = false; },
+  still: (ctx, C) => ctx.flight.nav === ctx.N && !ctx.flight.world.disposed && homeOf(ctx.flight) === C.E, /* (a World's module made again) */
+  feed(ctx, v) { const { N } = ctx, on = ctx.on && shown(N.root) && N.shines; if (!on && !ctx.lit) return null; ctx.lit = on; v[0] = N.S.p; v.set(N.root.matrixWorld.elements, 1); return on; } });

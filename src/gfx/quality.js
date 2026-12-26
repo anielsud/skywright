@@ -15,7 +15,7 @@ export const SHADOWS = {
   ultra: { mapSize: 2048, cascades: 3, far: 2000, constantBias: 0.002, normalBias: 1.5, fillKeep: FILL_KEEP, nearHint: NEAR_HINT },
 };
 /* (#642 High looks, nearHint: Filament's shadowNearHint, where LiSPSM's warp starts (its default 1 m). High and Ultra's ground cover
-   receives the shadow (src/gfx/layers/flora.js COVER.recv): its tufts round the camera made the nearest receivers a metre or so
+   receives the shadow (kern/setup.h greens): its tufts round the camera made the nearest receivers a metre or so
    away, the warp then spent the map's texels on the first metres, and the trees' shadows on the road beside the grass went faint
    and soft (islands village, High, 9 h: nearHint 1 / 5 faint, 20 / 60 as crisp as with the cover unshaded; LiSPSM off soft).
    20 m: the chase camera's distance, so the vehicle's own shadow keeps its share */

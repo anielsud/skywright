@@ -21,8 +21,5 @@ struct Screen : Kit {
   }
   void off() { Rec_ r; memset(&r, 0, sizeof r); tell(r); } // (the renderer lets go of its materials, its views and its targets)
 };
-EX(screenNew) Screen* screenNew() { Screen* s = (Screen*)halloc(sizeof(Screen)); memset((void*)s, 0, sizeof(Screen)); s->sent.flags = 0xffffffff; return s; }
 EX(screenNow) double* screenNow(Screen* s) { return (double*)&s->now; }
-EX(screenOff) void screenOff(Screen* s) { s->off(); }
-EX(screenFree) void screenFree(Screen* s) { s->free(); hfree(s); }
 }

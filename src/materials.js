@@ -51,6 +51,5 @@ export const M = {
   visor: () => cached('visor', () => new THREE.MeshStandardMaterial({ color: 0x332200, metalness: 0.9, roughness: 0.1 })),
 };
 
-// Soft round puff texture (clouds/smoke)
-export const puffTexture = () => cached('puff', () => picture('puff', { srgb: true }));
+// a soft round glow
 export const glowTexture = () => cached('glow', () => picture('glow'));

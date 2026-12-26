@@ -37,7 +37,7 @@ export class Displays {
   // after it: what was drawn again, for the renderer
   after() {
     const { E, p } = this, b = E.memory.buffer, n = new Int32Array(b, E.dsAt(p, 3) >>> 0, 1)[0];
-    if (n) { const L = new Int32Array(b, E.dsAt(p, 2) >>> 0, n * 5); for (let k = 0; k < n; k++) { const [of, ...r] = L.subarray(k * 5, k * 5 + 5); if (of >= 0) this.glasses[of].drew(r); else this.huds[-1 - of].drew(r); } }
+    if (n) { const L = new Int32Array(b, E.dsAt(p, 2) >>> 0, n * 5); for (let k = 0; k < n; k++) { const [of, ...r] = L.subarray(k * 5, k * 5 + 5); this.glasses[of].drew(r); } }
     if (this.huds.length) { const S = new Float64Array(b, E.dsAt(p, 1) >>> 0, 4); for (const h of this.huds) h.says.set(S); watched(this.huds.at(-1)); }
   }
   end() { if (ASK.live === this.live) ASK.live = null; left.unregister(this.own); if (this.p) this.E.dsEnd(this.p); this.p = this.own.p = 0; }
