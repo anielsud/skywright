@@ -9,7 +9,7 @@ import { Traffic } from '../../src/traffic.js';
 import { Stage } from '../../src/place.js';
 import { lent } from '../../src/flightK.js';
 import { WorldK } from '../../src/worldK.js';
-import { dialNames } from '../../src/liveDisplays.js';
+import { REST, dialNames } from '../../src/liveDisplays.js';
 import { SOLO } from '../../src/solo.js';
 import { mulberry32 } from '../../src/noise.js';
 export const nodeSuite = { files: ['kern/displays.h', 'kern/screens.h', 'kern/cockpit.h', 'kern/build/live.h', 'src/displays.js', 'src/liveDisplays.js', 'src/liveGlass.js', 'src/liveHud.js', 'tools/test/pieces.js', 'tools/test/displaysk.js'] };
@@ -45,6 +45,7 @@ async function fly(d, presets) {
       const whole = f % 6 === 5 || f < 3, a = shown(B, whole); said.push({ ...a, pictures: 0 }); /* (pictures aside: the map fills in as it streams) */ if (![...a.says, ...(a.needles?.flat() || [])].every(Number.isFinite)) bad ||= `${f}: a needle or a head-up number is not one`;
       if (a.rects) { saw.drawn++; if (rate < 1) saw.slowed++; } if (!dt) saw.stopped++; if (D.looks & 2 && W.mapTiles.view(ac.x.x, ac.x.z)) saw['the map']++; if (D.looks & 1 && players.size) saw.others++; if (ac.stalled) saw.stall++; if (ac.gearT > 0 && ac.gearT < 1) saw.wheels++;
     }
+    if (Object.keys(REST).join() !== names.slice(0, Object.keys(REST).length).join()) bad ||= 'what a needle can follow does not come first';
     const looks = D.looks, quiet = !B.panels.length && !B.solos.some((s) => s.what === SOLO.HUD); D.end();
     return { bad, n, saw, looks, quiet, said: JSON.stringify(said) };
   } finally { Math.random = was; traffic.dispose(); ac.end(); }
