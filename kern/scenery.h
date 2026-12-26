@@ -1,4 +1,4 @@
-// Scenery made of a place's mapped lines (src/realBuildings.js): the rivers above the water as ribbons, the ripples' waves on them, and the cable cars'
+// Scenery made of a place's mapped lines (src/realBuildings.js): the rivers above the water as ribbons, and the cable cars'
 // cables. Pixel for pixel, number for number what the JavaScript was (tools/test/farportk.js): its sine, its hypot, three.js's normals.
 #pragma once
 #include "fmath.h"
@@ -22,11 +22,6 @@ EX(river) void river(const double* pts, const i32* counts, int n, float* pos, fl
   for (int c = 0; c < 3; c++) ball[c] = o ? (lo3[c] + hi3[c]) * 0.5 : 0;
   for (u32 k = 0; k < o; k++) { double d = 0; for (int c = 0; c < 3; c++) { const double e = ball[c] - pos[k * 3 + c]; d += e * e; } far = hi(far, d); }
   ball[3] = __builtin_sqrt(far);
-}
-// the river's ripples: the plane waves its tileable normal map is made of (waves.js: kx, ky, amplitude, phase each)
-EX(ripple) void ripple(int n, u32 seed, double* o) {
-  u32 a = seed; auto rr = [&] { a += 0x6d2b79f5u; u32 t = (a ^ a >> 15) * (1u | a); t = (t + (t ^ t >> 7) * (61u | t)) ^ t; return (double)(t ^ t >> 14) / 4294967296.0; }; // (noise.js mulberry32)
-  for (int k = 0; k < n; k++, o += 4) { const double f = 1 + fl(fpow(rr(), 1.5) * 12), an = (rr() - 0.5) * 2.2, x = jround(fsin(an) * f); o[0] = x ? x : 1; o[1] = jround(fcos(an) * f * 1.6); o[2] = 1 / f; o[3] = rr() * 6.28; }
 }
 // sagging cables between the stations: of each line (kind: 2 one cable, else two 3 m either side; len: its numbers; flat: x, z of its stations). The ground is the
 // page's: called with at alone, the points whose heights are wanted (x, z each); with their heights h, the cables' segments into o (6 numbers each). How many of either

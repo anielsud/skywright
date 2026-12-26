@@ -4,7 +4,7 @@
 #include "mem.h"
 struct Ear {
   struct Nd { int i, prev, next; double x, y; };
-  Vec<Nd> N; Vec<i32> T;
+  Vec<Nd> N; Vec<i32> T; void clear() { N = {}; T = {}; }
   Nd& at(int k) { return N.p[k]; }
   double area(int p, int q, int r) { const Nd &P = at(p), &Q = at(q), &R = at(r); return (Q.y - P.y) * (R.x - Q.x) - (Q.x - P.x) * (R.y - Q.y); }
   bool eq(int a, int b) { return at(a).x == at(b).x && at(a).y == at(b).y; }

@@ -19,8 +19,9 @@ static std::string body(const std::string& tag, size_t n = 3000) { std::string s
 
 struct Site {
     std::map<std::string, Bytes> files; // by path; packs and the manifest too
+    int core = 0;                       // the C++ its set asks for
     void publish(const std::map<std::string, std::string>& page, const std::vector<std::map<std::string, std::string>>& packs) {
-        files.clear(); std::string m = "{\"v\":2,\"total\":1,\"files\":[", p = "],\"packs\":[", g = "],\"page\":["; bool first = true;
+        files.clear(); std::string m = "{\"v\":2,\"core\":" + std::to_string(core) + ",\"total\":1,\"files\":[", p = "],\"packs\":[", g = "],\"page\":["; bool first = true;
         auto entry = [&](const std::string& path, const std::string& t, int pack, size_t off) { m += std::string(first ? "" : ",") + "[\"" + path + "\"," + std::to_string(t.size()) + ",\"" + hashOf((const uint8_t*)t.data(), t.size()) + "\"," + std::to_string(pack) + "," + std::to_string(off) + "]"; first = false; files[path] = B(t); };
         for (auto& f : page) { g += std::string(g.back() == '[' ? "" : ",") + "[\"" + f.first + "\"," + std::to_string(f.second.size()) + ",\"" + hashOf((const uint8_t*)f.second.data(), f.second.size()) + "\"]"; files[f.first] = B(f.second); }
         for (size_t k = 0; k < packs.size(); k++) { std::string all; for (auto& f : packs[k]) { entry(f.first, f.second, int(k), all.size()); all += f.second; } const std::string name = "assets/packs/g." + hashOf((const uint8_t*)all.data(), all.size()) + ".pack"; files[name] = B(all); p += std::string(k ? "," : "") + "[\"" + name + "\"," + std::to_string(all.size()) + ",\"x\",0,0,0]"; }
@@ -123,6 +124,20 @@ int main() {
     { const pid_t pid = fork();
       if (!pid) { signal(SIGXFSZ, SIG_IGN); Store s; s.open(setup(dir())); rlimit r{ 100, 100 }; setrlimit(RLIMIT_FSIZE, &r); Got a; ask(s, "assets/real/a", a); run(s, net); _exit(a.state == FILE_FAILED && in(a.text, "not written") ? 0 : 1); }
       int st = 0; waitpid(pid, &st, 0); ok(WIFEXITED(st) && !WEXITSTATUS(st), "no room for the first set itself: those waiting are told"); }
+    // a set says which C++ it needs
+    { const std::string k = dir(); Site v2; v2.core = 2; v2.publish(page, { p0 }); Net n{ &v2 };
+      auto app = [&](int core) { StoreSetup c = setup(k); c.core = core; return c; };
+      { Store s; s.open(app(2)); Got a; ask(s, "index.html", a); run(s, n); ok(a.state == FILE_CAME, "a set for this app is used"); }
+      const std::map<std::string, std::string> page3{ { "index.html", body("needs3", 500) } }; Site v3; v3.core = 3; v3.publish(page3, { p0 }); Net n3{ &v3 };
+      { Store s; s.open(app(2)); run(s, n3); Got i; ask(s, "index.html", i); run(s, n3); const std::string r = report(s, n3); ok(i.text == page.at("index.html") && in(r, "\"kept\":3") && in(r, "\"ready\":0") && n3.count("index.html") == 1, "one that needs a newer app is kept, its page got beforehand"); }
+      { Store s; s.open(app(2)); Got i; ask(s, "index.html", i); run(s, n3); ok(i.text == page.at("index.html"), "and not taken up at a later start"); }
+      { Net off{ &v3 }; off.up = false; Store s; s.open(app(3)); Got i; ask(s, "index.html", i); run(s, off); ok(i.state == FILE_CAME && i.text == page3.at("index.html"), "the app updated: taken up at its first start"); }
+      { Site older = v2; Net o{ &older }; Store s; s.open(app(3)); run(s, o); Got i; ask(s, "index.html", i); run(s, o); ok(i.text == page3.at("index.html") && in(report(s, o), "\"next\":\"\""), "a set for an older app is passed over"); }
+      { StoreSetup c = app(4); Site seed; seed.core = 4; seed.publish({ { "index.html", body("seed4", 500) } }, {}); c.seed = [&](const std::string& p, Bytes& o) { const auto it = seed.files.find(p); if (it == seed.files.end()) return false; o = it->second; return true; }; c.online = false;
+        Net off{ &seed }; Store s; s.open(c); Got i; ask(s, "index.html", i); run(s, off); ok(i.state == FILE_CAME && i.text == S(seed.files.at("index.html")), "an app updated past what it had stored starts from its own copy"); }
+      { Store s; s.open([&] { StoreSetup c = setup(dir()); c.core = 2; return c; }()); Got i; ask(s, "index.html", i); run(s, n3); ok(i.state == FILE_FAILED && in(i.text, "newer app"), "nothing but a set for a newer app: failed, with why"); } }
+    // names that could lead out of the folder
+    for (const char* name : { "../x", "a/../../x", "/etc/x", "a//x", "a/./x", "a\\\\x" }) { Site b; b.publish({ { name, "y" } }, {}); Net n{ &b }; Store s; s.open(setup(dir())); Got a; ask(s, name, a); run(s, n); ok(a.state == FILE_FAILED && !n.count("x"), "a set with such a name is refused"); }
     for (auto& x : dirs) if (system(("rm -rf '" + x + "'").c_str())) printf("left: %s\n", x.c_str());
     printf("store on the Mac: %d checks, %d failed\n", checks, bad); return bad != 0;
 }

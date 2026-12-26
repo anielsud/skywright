@@ -2,7 +2,7 @@
 import { analyze } from '../design.js';
 import { AUTO_POOL } from '../pool.js';
 import { ROCK_RELIEF, setRockRelief, reliefLevel } from '../shaders.js';
-import { CLIFF } from '../layout/cliff.js';
+import { CLIFF } from '../layout/cliffData.js';
 import { FAR_ON } from '../farCity.js';
 import { CANOPY_ON } from '../farCanopy.js';
 import { CHANGELOG } from '../changelog.js';

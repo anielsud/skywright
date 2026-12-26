@@ -5,7 +5,7 @@ import { OuterK, fieldOf } from '../../src/fieldK.js';
 import * as OLD from './ref/outland.js';
 import { wasFor, lent, give, dropAll, tilesOf, missOf, geoKey } from './node/geo.mjs';
 
-export const nodeSuite = { files: ['kern/outer.h', 'kern/geo.h', 'kern/field.cpp', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/field.js', 'src/fieldK.js', 'src/tiles.js', 'src/farfield.js', 'src/geostream.js', 'src/realworld.js', 'src/ground.js', 'tools/test/ref/outland.js', 'tools/test/ref/geostream.js', 'tools/test/node/geo.mjs', 'tools/test/outland.js'] };
+export const nodeSuite = { files: ['kern/outer.h', 'kern/geo.h', 'kern/field.cpp', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/game.js', 'src/fieldK.js', 'src/tiles.js', 'src/farfield.js', 'src/geostream.js', 'src/realworld.js', 'src/ground.js', 'tools/test/ref/outland.js', 'tools/test/ref/geostream.js', 'tools/test/node/geo.mjs', 'tools/test/outland.js'] };
 export function cases() { return ['islands', 'lauterbrunnen', 'canyon', 'nyc'].map((id) => ({ id, world: id, cost: id === 'nyc' ? 12 : 8 })); }
 // how far two arrays are apart: the most, and where
 const apart = (A, B, by, step = 1, only = step) => { let most = 0, at = -1, n = 0; if (A.length !== B.length) return `${A.length} numbers, not ${B.length}`; for (let k = 0; k < A.length; k++) { if (k % step >= only) continue; const d = Math.abs(A[k] - B[k]); if (!(d <= by)) { n++; if (!(d <= most)) { most = d; at = k; } } } return n ? `${n} of ${A.length} off, most ${most} at ${at}: ${A[at]} / ${B[at]}` : ''; };

@@ -8,7 +8,9 @@
 #include "json.h"
 #include "packed.h"
 struct NetFile { i32 R, P, J, props; const u8* text; i32 len; i32 *start, *jStart; double *x, *y, *z; float* t; u8 *pf, *we, *rf, *any; i32 *jj, *pi; double* bb; u8* lay; Prop* pr; }; // (as src/netK.js reads it: numbers and places, 4 bytes each)
-static NetFile NF; static const char* netBad = "";
+static inline NetFile& nFile(); static inline const char*& nBad();
+#define NF nFile()
+#define netBad nBad()
 EX(netWhy) const char* netWhy() { return netBad; }
 // (a road's plain values as numbers: its pavement and how far its tarmac lies over the ground by its kind, roadgrade.js PAVE, junctions.js TARMAC_LIFT)
 static Prop propOf(Json& J) {

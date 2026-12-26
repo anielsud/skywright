@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { TapeCore } from './tapecore.js';
 import { known } from './cityLook.js';
+import { keptLine } from './keptLine.js';
 export const nodeSuite = { files: ['kern/cityStream.h', 'kern/cityTables.h', 'kern/cityDraw.h', 'kern/town.h', 'kern/cityBuild.h', 'kern/cityJobs.h', 'kern/queue.h', 'src/realCity.js', 'src/farCity.js', 'src/solidsK.js', 'src/worldK.js', 'src/jobsK.js', 'tools/test/cityTalk.js', 'tools/test/cityLook.js', 'tools/test/ref/realCity.js', 'tools/test/ref/cityDraw.js', 'tools/test/ref/cityKern.js', 'tools/test/citystream.js'], headless: true };
 export const cases = () => ['low', 'medium', 'high', 'ultra', 'medium workers'].map((id) => ({ id, world: 'nyc ' + id, cost: 40 }));
 const HOUR = [1, 0.2, 0.3, 0.5, 0.5, 0.5, 0.5, 0.1, 0.1, 0.1, 0.1], own = (value) => ({ value, writable: true, configurable: true }), hash = (...L) => { const h = createHash('md5'); for (const A of L) if (A) h.update(new Uint8Array(A.buffer || A, A.byteOffset || 0, A.byteLength)); return h.digest('base64').slice(0, 12); };
@@ -24,10 +25,10 @@ class Hand {
 
 // one of the two, with a renderer of its own
 export class Side {
-  constructor(name, make, W, D, group, q, { leanTier, wallTier }, { Pen }) {
-    this.name = name; this.w = W; this.city = make(W, D, group); this.C = new TapeCore(); const K = (this.K = this.city.core), lr = leanTier(q), wr = wallTier(q), light = q === 'low' || q === 'medium';
+  constructor(name, make, W, D, group, q, { Pen }) {
+    this.name = name; this.w = W; this.city = make(W, D, group); this.C = new TapeCore(); const K = (this.K = this.city.core), leanTier = (q) => (q === 'low' ? '' : '_r'), wallTier = (q) => (q === 'medium' ? '_m' : leanTier(q)), lr = leanTier(q), wr = wallTier(q), light = q === 'low' || q === 'medium';
     const names = ['building_low_dd', 'building_low_fdd', 'far_city_low' + lr, ...(light ? ['furn_lean' + lr, 'furn_lean_cut' + lr] : ['building_low_f']), ...['', '_p', '_gf', '_cut', '_fu'].map((k) => 'facade_lean' + k + wr)];
-    K.casts(q === 'high' || q === 'ultra'); this.pen = new Pen(this.C.ctx({ order: 5, bits: 1 }, true), K.E, K.p); K.hold(this.pen); this.pen.mats(TapeCore.mats(names)); for (let k = 0; k < 9; k++) K.pic(k, this.C.give('tex', 900 + k)); this.kept = new WeakMap(); this.hit = new Set(); /* (the buildings damaged: destruction.js ents) */
+    if (!K.frame) keptLine(K, 'city'); K.casts(q === 'high' || q === 'ultra'); this.pen = new Pen(this.C.ctx({ order: 5, bits: 1 }, true), K.E, K.p); K.hold(this.pen); this.pen.mats(TapeCore.mats(names)); for (let k = 0; k < 9; k++) K.pic(k, this.C.give('tex', 900 + k)); this.kept = new WeakMap(); this.hit = new Set(); /* (the buildings damaged: destruction.js ents) */
   }
   frame(show, cam, drawn = true) { this.K.frame([cam.x, cam.y, cam.z, 0, 15, 3, 250, 0, 1e12, 1, 900, 32, 3, 400, ...HOUR], drawn); show().frame(this.pen.ctx.gfx); }
   meshOf(id) { const M = this.C.mesh.get(id), k = M.writes; let e = this.kept.get(M); if (e?.k !== k) this.kept.set(M, (e = { k, h: `${M.verts} ${M.nix} ${M.wide} ${hash(...M.bufs)} ${hash(M.ix)}` })); return e.h; }
@@ -46,13 +47,13 @@ export class Side {
 }
 
 export async function runCase(c) {
-  const { nodeWorld } = await import('./node/world.mjs'), { CityScenery: Old } = await import('./ref/realCity.js'), { CityScenery: New } = await import('../../src/realCity.js'), { show } = await import('../../src/showK.js'), { mulberry32 } = await import('../../src/noise.js'), pics = await import('../../src/gfx/layers/wallPics.js'), pen = await import('../../src/gfx/pen.js'), { stepping, stepTick, STEP } = await import('../../src/stepClock.js');
+  const { nodeWorld } = await import('./node/world.mjs'), { CityScenery: Old } = await import('./ref/realCity.js'), { CityScenery: New } = await import('../../src/realCity.js'), { show } = await import('../../src/showK.js'), { mulberry32 } = await import('../../src/noise.js'), pen = await import('../../src/gfx/pen.js'), { stepping, stepTick, STEP } = await import('../../src/stepClock.js');
   const out = [], [q, how] = c.id.split(' '), bad = new Map(), no = (k, why) => { (bad.get(k) || bad.set(k, []).get(k)).push(why); }, ok = (name, k, more = '', and = true) => { const L = bad.get(k) || []; out.push({ name: `${c.id}: ${name}`, ok: !L.length && !!and, detail: `${L.length} wrong${L.length ? ': ' + L.slice(0, 4).join(' | ').slice(0, 1800) : ''} ${more}` }); };
   const { world: W0 } = await nodeWorld('nyc', q), was = W0.towns.city, fitted = q !== 'medium', sees = { position: null, quaternion: { x: 0, y: 0, z: 0, w: 1 } }; was.free();
   let D = W0.real; /* (as the game has it: on the new streets, with the far city. Medium: the old streets' part of it, as a place without them) */ if (fitted) { const { loadSquares } = await import('../../src/squares.js'), { withFits } = await import('../../src/cityFits.js'), { withFar } = await import('../../src/farCity.js'), { LOCATIONS } = await import('../../src/world.js'), loc = LOCATIONS.nyc; D = Object.create(D, { squares: own(await loadSquares(loc).then(withFits)) }); await withFar(D, loc); }
   const states = new Map(), at = [-1500, 2500], mk = () => Object.create(W0, { startAt: own(at), startHeli: own(true), later: own([]), cam: own(sees), destruct: own({ states, restore(e) { const s = states.get(e.dk); if (s) for (const x of S) if (x.city.grid === e.of) { x.hit.forEach((o) => o.dk === e.dk && x.hit.delete(o)); x.hit.add(e); } if (s) for (const [w, a, n] of e.rng || []) (w.dmgW ||= []).push([a, n, s.flag]); } }) });
-  const A = new Side('old', (w) => new Old(w, D, W0.group), mk(), D, null, q, pics, pen), work = how === 'workers', { Runner } = await import('../../src/jobsK.js'), draw = mulberry32(11); if (work) globalThis.Worker = class extends Hand { constructor() { super(Runner); } };
-  const B = new Side('new', (w) => new New(w, D, W0.group), mk(), D, null, q, pics, pen), S = [A, B];
+  const A = new Side('old', (w) => new Old(w, D, W0.group), mk(), D, null, q, pen), work = how === 'workers', { Runner } = await import('../../src/jobsK.js'), draw = mulberry32(11); if (work) globalThis.Worker = class extends Hand { constructor() { super(Runner); } };
+  const B = new Side('new', (w) => new New(w, D, W0.group), mk(), D, null, q, pen), S = [A, B];
   for (let n = 0; fitted && !A.city.far && n < 5000; n++) await new Promise((f) => setTimeout(f, 1)); /* (the old one has it when it comes) */
   const say = (k, where, a, b) => { const { gone, more } = apart(a, b); if (gone.length || more.length) no(k, `${where}: ${gone.length} missing, ${more.length} too many of ${a.length}: ${gone[0] ?? '-'} <> ${more[0] ?? '-'}`); return a.length; };
   let here = false; /* (with workers: the test stepper's clock for a while, as a browser check has it: what was asked of them is given up and made here) */

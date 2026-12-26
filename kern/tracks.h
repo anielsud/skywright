@@ -8,7 +8,9 @@
 #include "pen.h"
 #include "vec.h"
 namespace game {
+struct Soil;
 struct Tracks : Kit {
+  Soil* of; // (its World's ground: scene.h)
   enum { BED, STEEL, COARSE }; static constexpr double REACH = 1000, FAR_BED = 1500; // (FAR_BED: the coarse bed from here on)
   struct Square { i32 kind, nv, ni, wide, n, ver, vis; double x, z, r; float box[6]; u32 mesh, d; float *pos, *nor, *mid; u8* ix; }; // (n: corners left in; mid: each triangle's middle, x z; ver: the window it was last cut for)
   Row<Square> Q; Row<void*> spent; u32 mis[2], *bits; i32 nBits, ver, shown, fresh, near_, seen_; double view[2], at[2], sentAt[2], win[4]; float look[2][5]; // (bits, win: the layout's chunks that are on: runtime.js U)
@@ -48,7 +50,7 @@ struct Tracks : Kit {
   void end_() { for (int i = 0; i < Q.n; i++) { Square& q = Q.p[i]; hfree(q.pos); hfree(q.nor); hfree(q.mid); hfree(q.ix); } for (int i = 0; i < spent.n; i++) hfree(spent.p[i]); hfree(spent.p); hfree(Q.p); hfree(bits); Kit::free(); }
 };
 struct River : Kit {
-  u32 m, d; float drift[4];
+  Soil* of; u32 m, d; float drift[4];
   // n: vertices, corners, bytes a corner; c: its colour, how much a metal, how rough; tex: its ripples; box: low, high
   void make(const i32* n, const float* pos, const float* nor, const float* uv, const void* ix, const float* box, const float* at, const float* c, u32 pic, u32 how) {
     static const Attr A[3] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}, {UV0, 2, F32 | 1, 0, 0, 8}}; const u32 v = (u32)n[0]; const Buf B[3] = {{pos, v * 12}, {nor, v * 12}, {uv, v * 8}}; m = mi(mat::river_low); put(m, par::river_low::albedo, c[0], c[1], c[2], c[3]); put(m, par::river_low::emis, 0, 0, 0, c[4]); tex(m, par::river_low::map, pic, how);

@@ -225,36 +225,15 @@ EX(stCovered) int stCovered(Stream* s, double x0, double z0, double x1, double z
 EX(stPrint) u32 stPrint(Stream* s, double x0, double z0, double x1, double z1) { return s->print(x0, z0, x1, z1); } // (tests)
 EX(stPrio) double stPrio(Stream* s, int k, int lv) { return s->prio(k, lv); }
 EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }
-// the ground's drawing (land.h, streets.h; src/landK.js). s: the streaming it draws, or none; n, np: how many numbers (fours) and textures its bank has; ani: log2 of the anisotropy
 }
 namespace land {
-EX(laNew) Land* laNew(Stream* s, int n, int np, int ani) { Land* l = (Land*)halloc(sizeof(Land)); memset((void*)l, 0, sizeof *l); l->open(s, n, np, ani); return l; }
-EX(laFree) void laFree(Land* l) { l->end(); hfree(l); }
-EX(laBank) float* laBank(Land* l) { return l->now; }
-EX(laSkin) int laSkin(Land* l, const Skin* k) { l->skins.push(*k); return l->skins.n - 1; }
-EX(laStreet) void laStreet(Land* l, const i32* of) { memcpy(l->street, of, sizeof l->street); }
-EX(laPave) void laPave(Land* l, u32 tex) { l->paveTex = tex; } // (the lots' paving, where there is any)
-EX(laReach) void laReach(Land* l, double d, double walk, double kerb, double pad) { l->reach[0] = d; l->reach[1] = walk; l->reach[2] = kerb; l->reach[3] = pad; }
-// (what is handed over: in a pen's records, begun by the page, its arrays in the arena)
-EX(laGeo) int laGeo(Land* l, int skin, int n, const float* pos, const float* nrm, const void* ix, int nix, int wide, int cull) { return l->geo(skin, n, pos, nrm, ix, nix, wide, cull); }
-EX(laGeos) Geo* laGeos(Land* l) { return l->geos.p; }
-EX(laRewrite) void laRewrite(Land* l, int i, int buf, const void* d, u32 bytes) { l->rewrite(i, buf, d, bytes); }
-EX(laCore) void laCore(Land* l, int skin, const float* H, int N, double half, double step, int K) { l->core(skin, H, N, half, step, K); }
-EX(laTile) int laTile(Land* l, int skin, int s, const float* H, const void* alb, const void* nor, int w, const float* own, const double* at) { return l->tile(skin, s, H, alb, nor, w, own, at); }
-EX(laRibbon) int laRibbon(Land* l, int skin, int n, const u32* a, const void* ix, int nix, int wide, const float* b, int split, int far, const float* at) { const float* A[5]; for (int k = 0; k < 5; k++) A[k] = (const float*)(uptr)a[k]; return l->ribbon(skin, n, A, ix, nix, wide, b, split, far, at); }
 // a road tile's ribbons out of its block (roadTiles.h), in the order the tile was put together. skins: roads.h's slots' (tarmac, shoulder, pavement, -, deck, path, skirt; -1: not drawn)
-EX(laRoad) int laRoad(Land* l, const u8* B, const i32* skins) {
+static int laRoad(Land* l, const u8* B, const i32* skins) {
   int at[7], n = 0; for (int q = 0; q < 7; q++) { if (skins[q] < 0 || !countIn(B, 8 + q * 8)) continue; int k = n++; const int o = inBlock<i32>(B, 15 + q * 8)[0]; for (; k && inBlock<i32>(B, 15 + at[k - 1] * 8)[0] > o; k--) at[k] = at[k - 1]; at[k] = q; }
   for (int k = 0; k < n; k++) { const int s = 8 + at[k] * 8, nv = countIn(B, s) / 3; const float* A[5]; for (int e = 0; e < 5; e++) A[e] = inBlock<float>(B, s + e); const double* d = inBlock<double>(B, s + 6); float b[6]; for (int e = 0; e < 6; e++) b[e] = (float)d[e];
     l->ribbon(skins[at[k]], nv, A, inBlock<u8>(B, s + 5), countIn(B, s + 5), nv > 65535, b, inBlock<i32>(B, s + 7)[1], true, 0, d); }
   return n;
 }
-EX(laGone) void laGone(Land* l, int st) { l->free(st); }
-// (a chunk: drawn coarse now, its fine drawing kept till its block has it; fine again before that: whether it was still there; let go of)
-EX(laRest) void laRest(Land* l) { l->rest(); }
-EX(laWake) void laWake(Land* l) { l->wake(); }
-EX(laCount) int laCount(Land* l, int kind) { int n = 0; for (int i = 0; i < l->g.n; i++) n += l->g.p[i].used && l->g.p[i].kind == kind && !l->g.p[i].old; return n; } // (tools: sets of a kind)
-EX(laNeed) int laNeed(Land* l, int skin, const float* b) { return l->need(skin, b); } // (tests)
 }
 namespace game {
 // the far terrain (farland.h; src/gfx/layers/farfield.js)
@@ -385,22 +364,7 @@ EX(thingsMesh) int thingsMesh(Things* t, int skin, const i32* n, const float* po
 // a structure's mesh (Things::built). n: vertices, corners, bytes a corner, what more it has, triangles or lines
 EX(thingsBuilt) int thingsBuilt(Things* t, int skin, const i32* n, const float* pos, const float* nor, const void* more, const void* ix, const float* at, const Ways* w) { return t->built(skin, {n[0], pos, nor, 0, 0, ix, n[1], n[2], {}}, more, n[3], n[4], at, *w); }
 // a shape many things share: positions and normals; then the places it stands at
-// a road tile's structures out of its block (roadTiles.h): bridges, tubes, their strips of light, a skin each. w: how far off they're seen, how far off a bridge's far form is, the tubes' order, the squares' side. Their items' numbers in o
-EX(thingsRoad) int thingsRoad(Things* t, const u8* B, const i32* skins, const double* w, i32* o) {
-  int n = 0; for (int q = 0; q < 3; q++) {
-    const int s = 64 + q * 8, nv = countIn(B, s) / 3, wide = nv > 65535 ? 4 : 2, np = countIn(B, s + 2) / 11, nf = np ? countIn(B, s + 3) : 0; if (!nv) continue; const double* A = inBlock<double>(B, s + 2); const u32* F = inBlock<u32>(B, s + 3);
-    Stretch* P = anew<Stretch>(np + 1); for (int k = 0; k < np; k++, A += 11) { P[k].from = (u32)A[0]; P[k].count = (u32)A[1]; for (int e = 0; e < 6; e++) P[k].box[e] = (float)A[4 + e]; } const void* f = F; if (nf && wide == 2) { u16* c = anew<u16>(nf + 1); for (int k = 0; k < nf; k++) c[k] = (u16)F[k]; f = c; }
-    const Ways W = {q ? w[2] : -1, -1, 1, 0, w[0], np ? 0 : w[3], (double)np, (double)(uptr)P, (double)nf, (double)(uptr)f, (double)(uptr)inBlock<i32>(B, s + 4), w[1]}; o[n++] = t->built(skins[q], {nv, inBlock<float>(B, s), inBlock<float>(B, s + 1), 0, 0, inBlock<u8>(B, s + 5), countIn(B, s + 5), wide, {}}, 0, 0, 4, UNIT, W);
-  }
-  return n;
-}
-// its lamps: n posts of a shape (P: roadTiles.h) in blocks, and their heads. w: a block's side, how far off a block of posts is seen, a tile of them, the heads
-EX(thingsRoadLamps) void thingsRoadLamps(Things* t, const i32* skins, u32 shape, int n, const float* P, const float* H, const double* w, i32* o) {
-  o[0] = t->posts(skins[0], shape, n, P, w[0], w + 1); double b[6] = {INF, INF, INF, -INF, -INF, -INF}; for (int i = 0; i < n * 3; i++) { const int e = i % 3; if (H[i] < b[e]) b[e] = H[i]; if (H[i] > b[e + 3]) b[e + 3] = H[i]; }
-  float r[7]; for (int e = 0; e < 6; e++) r[e] = (float)(b[e] + (e < 3 ? -3 : 3)); r[6] = (float)w[3]; o[1] = t->points(skins[1], n, H, 0, 0, 0, UNIT, r);
-}
 EX(thingsShape) u32 thingsShape(Things* t, const i32* n, const float* pos, const float* nor, const void* ix, const float* box) { static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}}; const Buf B[2] = {{pos, (u32)n[0] * 12}, {nor, (u32)n[0] * 12}}; return t->mesh(n[0], A, 2, B, 2, ix, n[1], *(const Box*)box, n[2]); }
-EX(thingsPosts) int thingsPosts(Things* t, int skin, u32 shape, int n, const float* P, double block, const double* far) { return t->posts(skin, shape, n, P, block, far); }
 EX(thingsSpan) int thingsSpan(Things* t, int skin, int n, const u32* B, const float* own, const float* at, const float* round, const Span* s) { const void* L[5]; for (int k = 0; k < 5; k++) L[k] = (const void*)(uptr)B[k]; return t->span(skin, n, L, own, at, round, *s); }
 EX(thingsReach) void thingsReach(Things* t, int n, const double* d) { t->nReach = n; memcpy(t->reach, d, n * 16); }
 // runs of one mesh, a shape each: k of them (from, count)
@@ -433,7 +397,37 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 #include "flora.h"
 #include "setup.h"
 #include "cityStream.h"
+#include "json.h"
+#include "packed.h"
+#include "png.h"
+#include "airportPlan.h"
+#include "simd.h"
+#include "runs.h"
+#include "seafloor.h"
+#include "row.h"
+#include "tile.h"
+namespace nature {
+#include "field.cpp"
+}
+#include "netPage.h"
+#include "earcut.h"
+namespace roadnet {
+#include "net.cpp"
+}
+#undef N
+#undef OUT
+#undef LG
+#undef LN
+#undef JO
+#undef BX
+#undef CO
+#undef CN
+#undef CV
+#undef cIx
+#undef NF
+#undef netBad
 #include "here.h"
+#include "place.h"
 #include "squareRun.h"
 #include "laying.h"
 #include "roadFlow.h"

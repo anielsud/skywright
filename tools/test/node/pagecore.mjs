@@ -6,6 +6,8 @@ import { show } from '../../../src/showK.js';
 import { noWorld } from '../../../src/worldK.js';
 import { paramsOf } from '../../../src/gfx/matNames.js';
 import { staged } from './stage.mjs';
+import { stageOf } from '../../../src/gfx/stageK.js';
+import { castersOf } from '../../../src/gfx/quality.js';
 
 export default async function module() { // (what vendor/gfx/skygfx.js gives: gfx.js coreModule)
   const mem = new WebAssembly.Memory({ initial: 64 }), size = new Map(), spare = [], C = new TapeCore(); let at = 16; C.owned = []; C.named = new Map();
@@ -18,7 +20,7 @@ export async function pageCore(pics = {}, plain = true) {
   const material = async (name) => { let k = mats.get(name); if (!k) { mats.set(name, (k = gfx.createMaterial(new Uint8Array(4), paramsOf(name)))); C.named.set(k, name); } return k; };
   // a layer by its definition, for a flight (more: what else its ctx has: hangar, tunnel): { ctx, frame(what the camera sees) -> how many records it sent, end() }
   const S = staged(gfx, C, { pics, plain }); const layer = async (def, flight, { caster = false, ...more } = {}) => {
-    S.view(flight); const own = { instances: [], drawable: [], mi: [], texture: [], mesh: [] }, keep = (k, f) => (d) => { const id = f(d); own[k].push(id); return id; }, ctx = { gfx: Object.create(gfx, { createDrawable: { value: (d) => gfx.createDrawable({ ...d, cast: d.cast ?? caster }) } }), def, /* (layers.js: a caster's all cast) */ flight, own, on: true, casts: caster, caster, pen: null, letGo() {}, material, ...more,
+    const K = S.view(flight), no = K.N.layers.get(def.id); if (no && K.E.layerKind(no) >= 0) caster = castersOf(flight?.world?.qName).has(def.id); /* (one set up in C++ says itself what casts at this quality, kern/setup.h: so the one before it is told the same) */ const own = { instances: [], drawable: [], mi: [], texture: [], mesh: [] }, keep = (k, f) => (d) => { const id = f(d); own[k].push(id); return id; }, ctx = { gfx: Object.create(gfx, { createDrawable: { value: (d) => gfx.createDrawable({ ...d, cast: d.cast ?? caster }) } }), def, /* (layers.js: a caster's all cast) */ flight, own, on: true, casts: caster, caster, pen: null, letGo() {}, material, ...more,
       instances: keep('instances', gfx.createInstances), mesh: keep('mesh', gfx.createMesh), texture: keep('texture', gfx.createTexture), instance: keep('mi', gfx.createInstance), drawable: keep('drawable', (d) => gfx.createDrawable({ order: def.order, layers: def.bits, ...d, cast: caster })) };
     await def.create(ctx); gfx.flush(); const sent = (f) => { gfx.flush(); const n = C.records; f(); gfx.flush(); return C.records - n; };
     return { ctx, def, frame: (o) => sent(() => { def.update(ctx, o); show().frame(gfx, o); S.answer(); }), park: (on) => sent(() => { ctx.pen?.park(on); ctx.on = !on; }), end: () => sent(() => { ctx.pen?.drop(); def.dispose?.(ctx); for (const [k, f] of [['instances', 'destroyInstances'], ['drawable', 'destroyDrawable'], ['mi', 'destroyInstance'], ['texture', 'destroyTexture'], ['mesh', 'destroyMesh']]) for (const id of own[k].splice(0)) gfx[f](id); }) };

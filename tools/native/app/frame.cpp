@@ -91,7 +91,7 @@ JNI(void, swap)(JNIEnv* E, jclass, jdoubleArray in, jdoubleArray out) {
 }
 /* the border: the page's block over, the newest packet back (a thread of the web view's). A byte a character */
 static jstring crossed(JNIEnv* E, jstring block, uint32_t (*f)(uint8_t* room, uint32_t n, int k, const uint8_t*& back), int k) {
-    static std::vector<jchar> c(ROOM), d; const uint32_t n = uint32_t(E->GetStringLength(block)); if (n > ROOM) return E->NewString(nullptr, 0);
+    static std::vector<jchar> c(ROOM), d; const uint32_t n = block ? uint32_t(E->GetStringLength(block)) : ROOM + 1; if (n > ROOM) return E->NewString(nullptr, 0);
     std::lock_guard<std::mutex> l(gCross); if (!gBorder) return E->NewString(nullptr, 0); uint8_t* room = (uint8_t*)game_borderAt(gBorder, 0); E->GetStringRegion(block, 0, jsize(n), c.data()); for (uint32_t i = 0; i < n; i++) room[i] = uint8_t(c[i]);
     const uint8_t* b = nullptr; const uint32_t m = f(room, n, k, b); d.resize(m); for (uint32_t i = 0; i < m; i++) d[i] = b[i]; return E->NewString(d.data(), jsize(m));
 }

@@ -5,6 +5,8 @@
 //   the set                        assets/manifest.json (tools/manifest.py): every file's size and hash, and the pack it is in (the page's own: none), gzipped
 //                                  there or not (its "zip": unzipped before it is checked and kept). A new one is
 //                                  taken up at a later start, once every file outside assets/ and tex/ (the page's own) is here
+//   core                           the set says which C++ it needs ("core"): only one that needs this app's own is used. One that needs a newer is kept
+//                                  (next.json, its page got beforehand) until the app is updated; one that needs an older is passed over
 //   on disk                        dir/set.json, dir/next.json, dir/o/<2>/<hash>-<size> (a file under its hash: an unchanged one is kept by that),
 //                                  dir/tmp/ (being written: emptied at every start). Only whole files get a name in o/
 // One thread drives it: step() does one piece of work. ask(), check(), fetched(), takeFetch(), has() and call() may be used from any thread.
@@ -31,6 +33,7 @@ struct StoreSetup {
     double pause = 500; int tries = 4, atOnce = 3;                        // (ms: after the first failed try, doubled each time)
     double every = 600000;                                                // (ms: no new look for a new set sooner than this)
     bool online = true;                                                   // false: there is no site to fetch from
+    int core = 0;                                                         // the C++'s interface version: what a set must ask for to be used
     std::function<bool(const std::string& path, Bytes& out)> seed;        // a file of the copy packed with the app ("assets/manifest.json": its set)
     std::function<void(const std::string& path)> midWrite;                // (tests: called with half of a file written)
 };
@@ -52,7 +55,7 @@ public:
 private:
     struct Entry { uint64_t size = 0, off = 0, zip = 0; /* (zip: its bytes in the pack, gzipped; 0: as it is) */ std::string hash; int pack = -1; std::string key() const { return hash + "-" + std::to_string(size); } };
     struct Pack { std::string path; uint64_t size = 0; std::vector<const std::string*> files; };
-    struct Set { std::map<std::string, Entry> files; std::vector<Pack> packs; std::string version; };
+    struct Set { std::map<std::string, Entry> files; std::vector<Pack> packs; std::string version; int core = 0; };
     struct Wait { std::string path; double urgency; Done done; };
     struct Job { int id = 0, pack = -1, tries = 0; std::string path; /* (pack < 0: the file, or the manifest) */ bool manifest = false; enum { QUEUED, OUT, PUTTING } at = QUEUED; double due = 0, urgency = 0; std::vector<Wait> waits; Bytes bytes; std::deque<std::string> todo; std::string why; };
     using SetP = std::shared_ptr<const Set>;

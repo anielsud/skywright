@@ -10,7 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), PLACES = ['islands', 'lauterbrunnen', 'canyon', 'nyc'];
-export const nodeSuite = { files: ['src/netBake.js', 'tools/bake/network.mjs', 'tools/bake/netFile.mjs', 'tools/bake/roadnet.mjs', 'kern/airportPlan.h', 'kern/placeData.h', 'vendor/kern/field.js', 'src/netGrade.js', 'src/realworld.js', 'src/world.js', 'src/roads.js', 'src/roadgrade.js', 'src/junctions.js', 'src/stuntPark.js', 'tools/test/netbake.js'] };
+export const nodeSuite = { files: ['src/netBake.js', 'tools/bake/network.mjs', 'tools/bake/netFile.mjs', 'tools/bake/roadnet.mjs', 'kern/airportPlan.h', 'kern/placeData.h', 'vendor/kern/game.js', 'src/netGrade.js', 'src/realworld.js', 'src/world.js', 'src/roads.js', 'src/roadgrade.js', 'src/junctions.js', 'src/stuntPark.js', 'tools/test/netbake.js'] };
 
 export function cases() { return PLACES.map((id) => ({ id: `network bake is today's work-out: ${id}`, place: id, world: id, cost: id === 'nyc' ? 30 : 6 })); }
 

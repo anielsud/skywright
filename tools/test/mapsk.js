@@ -15,7 +15,7 @@ import { MapTiles as MapWas } from './ref/maptiles.js';
 import { workerSrc } from './ref/geostream.js';
 import { wasFor, lent, give, dropAll, tilesOf, missOf, wantOf, queueOf, flyingOf, dataOf, geoKey, geoTile } from './node/geo.mjs';
 
-export const nodeSuite = { files: ['kern/minimap.h', 'kern/geo.h', 'kern/seafloor.h', 'kern/runs.h', 'kern/outer.h', 'kern/field.cpp', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/field.js', 'src/maptiles.js', 'src/geostream.js', 'src/fieldK.js', 'src/ground.js', 'src/groundK.js', 'src/realworld.js', 'src/airportGround.js', 'src/world.js', 'tools/test/ref/maptiles.js', 'tools/test/ref/geostream.js', 'tools/test/node/geo.mjs', 'tools/test/mapsk.js'] };
+export const nodeSuite = { files: ['kern/minimap.h', 'kern/geo.h', 'kern/seafloor.h', 'kern/runs.h', 'kern/outer.h', 'kern/field.cpp', 'kern/mem.h', 'kern/fmath.h', 'kern/jsmath.h', 'vendor/kern/game.js', 'src/maptiles.js', 'src/geostream.js', 'src/fieldK.js', 'src/ground.js', 'src/groundK.js', 'src/realworld.js', 'src/airportGround.js', 'src/world.js', 'tools/test/ref/maptiles.js', 'tools/test/ref/geostream.js', 'tools/test/node/geo.mjs', 'tools/test/mapsk.js'] };
 export function cases() { return ['islands', 'lauterbrunnen', 'canyon', 'nyc'].flatMap((id) => [{ id: `${id} map`, place: id, world: id, cost: 6 }, { id: `${id} stream`, place: id, world: id, cost: 3 }]); }
 
 // ---- a canvas that holds what is drawn on it: pictures put, copied, or made twice the size smoothly; rectangles by how much of a pixel they cover

@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { drawn, beside, gone, cam, look, PAGE } from './node/beside.mjs';
 for (const f of ['airport', 'airportArea', 'terrain', 'farfield', 'water', 'fx', 'flash', 'sky', 'clouds', 'space', 'precip', 'flare', 'screen', 'softShadow', 'hud', 'lights']) await import(`../../src/gfx/layers/${f}.js`);
-export const nodeSuite = { files: ['kern/show.h', 'kern/stage.h', 'kern/setup.h', 'src/gfx/stageK.js', 'kern/pen.h', 'kern/mem.h', 'kern/game.cpp', 'src/showK.js', 'src/gfx/pen.js', 'src/gfx/layers.js', 'src/gfx/gfx.js', 'src/worldK.js', 'src/thingsK.js', 'src/landK.js', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/onecall.js'], headless: true };
+export const nodeSuite = { files: ['kern/show.h', 'kern/stage.h', 'kern/setup.h', 'src/gfx/stageK.js', 'kern/pen.h', 'kern/mem.h', 'kern/game.cpp', 'src/showK.js', 'src/gfx/pen.js', 'src/gfx/layers.js', 'src/gfx/gfx.js', 'src/worldK.js', 'src/thingsK.js', 'src/soilK.js', 'kern/scene.h', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/onecall.js'], headless: true };
 export const cases = () => [{ id: 'one call', place: 'islands', world: 'islands', cost: 3 }, { id: 'made and gone', place: 'islands', world: 'islands', whole: true, cost: 6 }];
 const IDS = ['world.terrain', 'airport.ground', 'airport.lights', 'world.papi', 'world.airportLOD', 'world.radar', 'world.beacon', 'world.sock', 'farfield', 'world.water', 'fx', 'fx.flash'];
 

@@ -5,7 +5,9 @@
 #pragma once
 #include "pen.h"
 namespace game {
+struct Stage; struct Soil;
 struct Walled : Kit {
+  Stage* S; Soil* of; // (the World's ground and sky, scene.h: as its layer was made)
   enum Pic { SOLID, COLOURS, DATA, HOLES, MEAN, FACADES, CODES, LEAN, LCODES, PICS }; // (SOLID: the packed atlas, High's roof furniture only; HOLES: the damage table)
   enum Wall { CARVED, EITHER, PLAIN, GROUND, CUT, WHOLE, WALLS }; // (made in this order, which is Filament's for two drawables of one ranked place: the walls before the ground floors they stand on)
   enum Num { NIGHT, LIT, SHARE, GLOW, DAY, NUMS };

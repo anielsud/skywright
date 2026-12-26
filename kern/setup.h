@@ -4,16 +4,19 @@
 #pragma once
 #include "show.h"
 namespace game {
-enum { TREE_ORDER = 39, CANOPY_ORDER = 33 }; // (the trees: after the ground and the buildings, which reject their fragments by depth first (a shader with discard can't write early depth itself), before the sky; the canopy: just after the ground)
+enum { GROUND_ORDER = 24, TREE_ORDER = 39, CANOPY_ORDER = 33 }; // (the trees: after the ground and the buildings, which reject their fragments by depth first (a shader with discard can't write early depth itself), before the sky; the canopy: just after the ground)
 // how a layer is drawn: which kind of line (show.h), its place in the picture (src/gfx/layers.js ORDER), its layer's bits
 struct Plan { i32 layer, kind, order, bits = 1; };
 static const Plan PLANS[] = {{lays::world_sky, D_DOME, 47}, {lays::world_clouds_mesh, D_CUMULUS, 40}, {lays::world_deck, D_DECKS, 40}, {lays::world_space_sheet, D_CLOUDSEA, 40}, {lays::world_rain, D_DROPS, 40}, {lays::world_snow, D_DROPS, 40}, {lays::post_flare, D_FLARE, 63},
   {lays::fx, D_EFFECTS, 40}, {lays::fx_flash, D_FLASH, 40}, {lays::post_screen, D_SCREEN, 63}, {lays::F_ac_softShadow, D_SHADE, 40}, {lays::F_hud, D_HUD, 40}, {lays::F_ladder, D_LADDER, 40, 4}, {lays::F_nav, D_BEAMS, 40},
+  {lays::world_terrain, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_patch, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_detail, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_tiles_group, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_layout_group, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_roadGroup_ribbons, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::airport_road, D_GROUND, GROUND_ORDER, 1 | 16}, {lays::world_squares, D_SQUARES, GROUND_ORDER, 1 | 16},
+  {lays::world_roadGroup_structures, D_STOOD, 8}, {lays::world_layout_structures, D_STOOD, 8}, {lays::world_crowd_furn, D_STOOD, 8}, {lays::world_towns_signs, D_STOOD, 8, 1 | 32},
+  {lays::world_towns_bridges, D_STOOD, 8}, {lays::world_towns_bridgeLights, D_STOOD, 40}, {lays::world_towns_chunks, D_HOMES, 8, 1 | 32}, {lays::world_towns_rails, D_TRACKS, 8}, {lays::world_towns_river, D_RIVER, 8}, {lays::world_towns_city, D_CITY, 8, 1 | 32},
   {lays::farfield, D_FARLAND, 8, 1 | 16}, {lays::canopy, D_CANOPY, CANOPY_ORDER}, {lays::world_flora_group, D_TREES, TREE_ORDER}};
 static const Plan* planOf(int layer) { for (const Plan& p : PLANS) if (p.layer == layer) return &p; return 0; }
 // the files a layer takes: -> how many, -1: it isn't drawn at this quality
 static int takes(const Stage& S, int layer, int* f) {
-  int n = 0; auto M = [&](int m) { f[n++] = S.twin(m); }; auto P = [&](int p) { f[n++] = PICTURES + p; }; auto told = [&](int k) { return S.fact[k] != 0; }; const int t = (int)S.in.tier, fx = (int)S.out.screen;
+  int n = 0; auto M = [&](int m) { f[n++] = S.twin(m); }; auto P = [&](int p) { f[n++] = PICTURES + p; }; auto told = [&](int k) { return S.fact[k] != 0; }; auto ladder = [&](int l) { const land::Ladder& L = land::LADDERS[l]; for (int i = 0; i < L.n; i++) M(L.r[i].out); }; const int t = (int)S.in.tier < 0 ? 0 : (int)S.in.tier, fx = (int)S.out.screen;
   switch (layer) {
     case lays::world_sky: M(mat::sky_lut); M(mat::sky_low); M(mat::sky_low_space); M(mat::sky_low_melt); P(pic::moon); P(pic::day); P(pic::lights); P(pic::noise); break;
     case lays::world_clouds_mesh: M(mat::cloud_low); P(pic::puffs); break; case lays::world_deck: M(mat::sky_lut); M(mat::deck_low); P(pic::noise); break; case lays::world_space_sheet: M(mat::sky_lut); M(mat::cloudsea_low); P(pic::noise); break;
@@ -25,16 +28,30 @@ static int takes(const Stage& S, int layer, int* f) {
     case lays::F_hud: M(mat::hud_low); P(pic::ladder); P(pic::tape); break; case lays::F_ladder: M(mat::mark_low); break; case lays::F_nav: M(mat::landing_beam_low); M(mat::landing_pool_low); break;
     case lays::farfield: M(mat::farfield_low); break; case lays::canopy: M(mat::canopy_low); break;
     case lays::world_flora_group: M(mat::veg_low); M(mat::veg_low_rock); M(mat::octimp_low); M(mat::octimp_low_solid); M(mat::impcap_low); M(mat::impsup_low); if (t <= quality::MEDIUM) M(mat::tree_far); if (t == quality::MEDIUM) f[n++] = mat::veg_low; break; // (the grass at Medium: no shadow falls on it)
+    case lays::world_terrain: case lays::world_patch: case lays::world_tiles_group: ladder(land::L_CORE); break; case lays::world_detail: ladder(land::L_DETAIL); break;
+    case lays::world_layout_group: ladder(land::L_TURNED); ladder(land::L_PLAIN); if (told(fact::city) && quality::GROUNDS[t].pave) { ladder(land::L_PAVED); P(pic::lots); } M(mat::road_low_vl); M(mat::road_low_vl_fade); M(mat::road_low_marks_vl); M(mat::road_low_marks_vlp_vl); M(mat::street_low_walk_lean); M(mat::street_low_walk_lean_lamp); M(mat::street_low_walk_lean_fade); M(mat::path_low_fade); break;
+    case lays::world_roadGroup_ribbons: M(mat::street_low_tarmac_vl); M(mat::street_low_tarmac_vl_lamp); if (told(fact::city)) { M(mat::street_low_walk_lean_cut); M(mat::street_low_walk_lean_lamp_cut); } M(mat::street_low_shoulder_vl); M(mat::path_low_vl); if (S.fact[fact::city] != 1) ladder(land::L_CORE); break;
+    case lays::airport_road: M(mat::street_low_tarmac_vl); M(mat::street_low_tarmac_vl_lamp); break;
+    case lays::world_squares: M(mat::squares_low); M(mat::squares_strip); if (quality::GROUNDS[t].pave) { M(mat::squares_pave); P(pic::lots); } break;
+    case lays::world_roadGroup_structures: M(mat::struct_low); M(mat::struct_low_inst); M(mat::struct_low_unlit); M(mat::lamp_pts_low); P(pic::glow); break; case lays::world_layout_structures: M(mat::struct_low); M(mat::struct_low_tex); M(mat::struct_low_vcol); M(mat::struct_low_det); break;
+    case lays::world_crowd_furn: if (t < quality::HIGH || !told(fact::crowd)) return -1; M(mat::inst_std_low); break; case lays::world_towns_signs: if (t < quality::MEDIUM || !told(fact::city)) return -1; M(mat::inst_std_low); P(pic::signs); break;
+    case lays::world_towns_bridges: M(mat::building_low_ddn); if (t == quality::LOW) M(mat::struct_low_line); else if (told(fact::city)) M(mat::struct_low_cable); P(pic::walls_low); break; case lays::world_towns_bridgeLights: if (t < quality::ULTRA) return -1; M(mat::lamp_pts_low); P(pic::glow); break;
+    case lays::world_towns_chunks: M(Walled::wallMat(t, Walled::EITHER)); M(Walled::wallMat(t, Walled::CUT)); M(mat::building_low_dd); P(pic::walls_low + t); break;
+    case lays::world_towns_rails: M(mat::struct_low); break; case lays::world_towns_river: M(mat::river_low); P(pic::ripples); break;
+    case lays::world_towns_city: M(mat::building_low_dd); M(mat::building_low_fdd); M(t ? mat::far_city_low_r : mat::far_city_low); if (t >= quality::HIGH) M(mat::building_low_f); else { M(t ? mat::furn_lean_r : mat::furn_lean); M(t ? mat::furn_lean_cut_r : mat::furn_lean_cut); }
+      { static const int W[5] = {Walled::EITHER, Walled::PLAIN, Walled::GROUND, Walled::CUT, Walled::WHOLE}; for (const int w : W) M(Walled::wallMat(t, w)); } P(pic::walls_low + t); break;
     default: return -1;
   } return n;
 }
 // the sky's table of a World's weather: one, for all that read it (each holds its material)
 static SkyTable* tableOf(Stage* S, Air* A, Weather* w) { A->tables = &S->tables; SkyTable* t = 0; for (int k = 0; k < S->tables.n; k++) if (S->tables.p[k]->w == w) t = S->tables.p[k]; if (!t) S->tables.push(t = tableNew(w)); t->mat[mat::sky_lut] = S->k[mat::sky_lut].id; t->users++; return t; }
+static void reachOf(double& near, double& far) { near = SQS.R.near; far = SQS.R.far; }
+static void dressed(Stage* S, const Hold& h, Kit* K) { const Plan& p = *planOf(h.layer); S->wear(*K, h); K->order = p.order; K->bits = p.bits; K->casts = S->casts(h.layer); K->age = PEN.age; } // (before what it draws is made)
 static void tableLet(Stage* S, SkyTable* t) { if (--t->users) return; t->dropAll(); for (int k = 0; k < S->tables.n; k++) if (S->tables.p[k] == t) { S->tables.cut(k); break; } t->free(); hfree(t); }
 template <class T> static T* blank() { T* t = (T*)halloc(sizeof(T)); memset((void*)t, 0, sizeof(T)); return t; }
 
 // what the files of a layer are; asked for, held till holdLet (0: this quality hasn't the layer)
-EX(holdNew) Hold* holdNew(Stage* S, int layer) { S->begin(); int f[16]; const int n = takes(*S, layer, f); return n < 0 ? 0 : S->hold(layer, f, n); }
+EX(holdNew) Hold* holdNew(Stage* S, int layer) { S->begin(); int f[MOST_FILES]; const int n = takes(*S, layer, f); return n < 0 ? 0 : S->hold(layer, f, n); }
 EX(holdLet) void holdLet(Stage* S, Hold* h) { S->begin(); S->letAll(h); }
 // the trees as the page has them: what they are drawn from (grove.h; no grass: 0), their numbers, how many forms there are, then where the forms and the plants are; which form is each of the grass's (-1: none)
 struct PlantForm { double corners, indices, pos, uv, nor, col, wind, idx, wide, box[6]; }; // (a plant's form, assets/models/plants.bin.gz: src/plantModels.js; wide: its uv as f32; its box: low corner, high corner)
@@ -50,7 +67,7 @@ static grove::Trees* greens(Stage* S, const Greens& g) {
   u8* w = anew<u8>(4); memset(w, 255, 4); t->texels(t->pic[grove::BLANK] = t->texture(1, 1, RGBA8), 1, 1, w, 4); t->coverMat = S->k[(int)S->in.tier == quality::MEDIUM ? (int)mat::veg_low : S->twin(mat::veg_low)].id; return t;
 }
 
-// a layer made, its files here. The records it writes at once, if any, are on the tape, and what `a` points at lies still till they are sent. a: of the sky's, first the frame's air: then its World's weather (the dome, the decks, the sea of cloud), the clouds' field (the puffs), a number at random (the rain and the snow). The canopy: its blocks (canopy.h); the trees: Greens
+// a layer made, its files here. The records it writes at once, if any, are on the tape, and what `a` points at lies still till they are sent. a: of the sky's, first the frame's air: then its World's weather (the dome, the decks, the sea of cloud), the clouds' field (the puffs), a number at random (the rain and the snow). The canopy: its blocks (canopy.h); the trees: Greens. The ground's: its World's (scene.h Soil), then the core's heights, cells a side, half its side and a cell's; a square round the camera (closeup.h); the streets' chunks (chunks.h); a road tile's side; the airport's own road (scene.h OwnRoad). What stands: the same, then a road tile's side; how many shapes and where they are (stood.h Given); the city's signs (signs.h); the bridges (stood.h Arches); how many lights, where and their colours. The towns': the same, then the World's houses (homes.h), city (cityDraw.h) or railways (tracks.h); the river: a Given, its colour
 EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
   PEN.t.clear(); Kit* K = 0; Air* A = (Air*)(uptr)a[0]; const Plan& p = *planOf(h->layer);
   switch (h->layer) {
@@ -68,6 +85,23 @@ EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
     case lays::F_nav: K = blank<Beams>(); break;
     case lays::F_ladder: K = blank<Ladder>(); break;
     case lays::farfield: K = blank<FarLand>(); break;
+    case lays::world_terrain: { Ground* g = ground::open(S, (Soil*)A, h->layer, true); dressed(S, *h, g); ground::core(*g, (const float*)(uptr)a[1], (int)a[2], a[3], a[4]); K = g; break; }
+    case lays::world_patch: case lays::world_detail: { Ground* g = ground::open(S, (Soil*)A, h->layer, false); dressed(S, *h, g); ground::close(*g, (CloseUp*)(uptr)a[1], h->layer == lays::world_detail); K = g; break; }
+    case lays::world_tiles_group: { Soil* s = (Soil*)A; Ground* g = s->rest; s->rest = 0; if (g && !g->live()) { ground::end(g); g = 0; s->tiles.n = 0; } if (g) { g->S = S; dressed(S, *h, g); ground::feed(*g); g->wake(); } else { g = ground::outer(S, s); dressed(S, *h, g); } K = g; break; } // (the last one's tiles, left in the renderer, are this one's)
+    case lays::world_layout_group: { Ground* g = ground::open(S, (Soil*)A, h->layer, true); dressed(S, *h, g); g->streets = (Chunks*)(uptr)a[1]; ground::streets(*g); K = g; break; }
+    case lays::world_roadGroup_ribbons: { Ground* g = ground::open(S, (Soil*)A, h->layer, true); dressed(S, *h, g); ground::ribbons(*g, a[1]); K = g; break; }
+    case lays::airport_road: { Ground* g = ground::open(S, (Soil*)A, h->layer, false); dressed(S, *h, g); ground::ownRoad(*g, *(const ground::OwnRoad*)(a + 1)); K = g; break; }
+    case lays::world_squares: K = blank<Sheets>(); break;
+    case lays::world_roadGroup_structures: { Stood* s = stood::open(S, (Soil*)A, h->layer, FIXED); s->side = a[1]; K = s; break; }
+    case lays::world_layout_structures: { Stood* s = stood::open(S, (Soil*)A, h->layer, LINED, 25); stood::wear(*s, stood::MASONRY); stood::wear(*s, stood::GRAVEL_BED); stood::wear(*s, stood::RAIL_DECK); stood::wear(*s, stood::TUBE); stood::wear(*s, stood::RAILWAY); K = s; break; } // (lining.h's parts, in their order; 25: its tubes just after the ground)
+    case lays::world_crowd_furn: { Stood* s = stood::open(S, (Soil*)A, h->layer, FURN); dressed(S, *h, s); for (int k = 0; k < (int)a[1]; k++) stood::many(*s, stood::BENCHES, ((const Given*)(uptr)a[2])[k]); K = s; break; }
+    case lays::world_towns_signs: { Stood* s = stood::open(S, (Soil*)A, h->layer, SIGNS_); ((Signs*)(uptr)a[1])->again(); stood::wear(*s, stood::SHOP_SIGNS); stood::wear(*s, stood::STREET_SIGNS); stood::wear(*s, stood::SCREENS); K = s; break; } // (signs.h's runs, in their order)
+    case lays::world_towns_bridges: { Stood* s = stood::open(S, (Soil*)A, h->layer, SPANS); dressed(S, *h, s); stood::bridges(*s, *(const Arches*)(a + 1)); K = s; break; }
+    case lays::world_towns_bridgeLights: { Stood* s = stood::open(S, (Soil*)A, h->layer, FIXED); dressed(S, *h, s); stood::lights(*s, stood::NECKLACE, (int)a[1], (const float*)(uptr)a[2], (const float*)(uptr)a[3]); K = s; break; }
+    case lays::world_towns_chunks: { Homes* H = (Homes*)(uptr)a[1]; towns::of(*H, S, (Soil*)A); H->caster = S->casts(h->layer); K = H; break; }
+    case lays::world_towns_city: { City* H = (City*)(uptr)a[1]; towns::of(*H, S, (Soil*)A); H->caster = S->casts(h->layer); K = H; break; }
+    case lays::world_towns_rails: { Tracks* T = (Tracks*)(uptr)a[1]; T->of = (Soil*)A; K = T; break; }
+    case lays::world_towns_river: { River* r = blank<River>(); dressed(S, *h, r); towns::river(*r, S, (Soil*)A, *(const Given*)(uptr)a[1], (u32)a[2]); K = r; break; }
     case lays::canopy: { canopy::Canopy* c = (canopy::Canopy*)(uptr)a[0]; c->anew_(); K = c; break; }
     case lays::world_flora_group: K = greens(S, *(const Greens*)a); break;
   }
@@ -76,11 +110,13 @@ EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
 EX(layerKind) int layerKind(int layer) { const Plan* p = planOf(layer); return p ? p->kind : -1; }
 // all it made dropped, and it is gone. S: 0 in another module than the Stage's
 EX(layerEnd) void layerEnd(Stage* S, int layer, Kit* K) {
-  K->begin(); SkyTable* T = 0; const int kind = planOf(layer)->kind; if (kind == D_SCREEN) ((Screen*)K)->off(); // (before its materials go)
+  K->begin(); SkyTable* T = 0; const int kind = planOf(layer)->kind; if (layer == lays::world_tiles_group && ((Ground*)K)->of->stays) { Ground* g = (Ground*)K; g->rest(); g->of->rest = g; return; } if (kind == D_SCREEN) ((Screen*)K)->off(); // (before its materials go)
+  if (kind == D_CITY || kind == D_HOMES || kind == D_TRACKS) { if (kind == D_CITY) ((City*)K)->leave(0); else if (kind == D_HOMES) ((Homes*)K)->leave(0); else ((Tracks*)K)->leave(false); return; } // (the World's: src/lastingK.js)
   if (kind == D_DOME) T = ((Dome*)K)->T; if (kind == D_DECKS) T = ((Decks*)K)->T; if (kind == D_CLOUDSEA) T = ((CloudSea*)K)->T; K->dropAll(); if (T) tableLet(S, T);
   switch (kind) {
     case D_DOME: case D_CUMULUS: case D_DECKS: case D_CLOUDSEA: case D_DROPS: case D_FLARE: aloftFree((Aloft*)K); return;
     case D_EFFECTS: ((Effects*)K)->sonic.free(); break; case D_HUD: hfree(((Hud*)K)->glass.p); hfree(((Hud*)K)->in.p); break;
+    case D_GROUND: if (layer == lays::world_tiles_group) ((Ground*)K)->of->tiles.n = 0; ground::end((Ground*)K); return; case D_STOOD: stood::end((Stood*)K); return; case D_SQUARES: hfree(((Sheets*)K)->at); hfree(((Sheets*)K)->rims.p); break;
     case D_TREES: ((grove::Trees*)K)->end_(); return; case D_CANOPY: return; /* (its blocks outlive the layer: the World's, src/farCanopy.js) */ default: break;
   } K->free(); hfree(K);
 }

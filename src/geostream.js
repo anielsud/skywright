@@ -7,9 +7,9 @@
 // briefly-offline tablet), a worker that fetches and runs that job, having the browser decode the photos, and who is told. Nothing here throws: offline, a sample falls back to the nearest coarser level, then to the baked square's mean edge
 // colour and height.
 import { now as clock } from './stepClock.js';
-import { WASM } from '../vendor/kern/field.js';
-import { always, compiled, putIn } from './kernMod.js';
-import { CLOCK } from './fieldK.js';
+import { WASM } from '../vendor/kern/places.js';
+import { compiled, putIn } from './kernMod.js';
+import { landE } from './worldK.js';
 
 const ELEV = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const IMG = (z, x, y) => `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/${z}/${y}/${x}.jpg`;
@@ -59,14 +59,14 @@ export class GeoStream {
   // carve: whether flat sea at the water level wl gets a floor (kern/seafloor.h, as in the place's own grid)
   // made: { E, p, wl }, one a place's data has already (kern/placeData.h pdReady), instead of all that
   constructor(meta, inset, fallback, carve, wl, made = null) {
-    const E = (this.E = made?.E || always('field', WASM, CLOCK)); if (!E) throw new Error('no WebAssembly here');
+    const E = (this.E = made?.E || landE());
     this.wl = made ? made.wl : carve ? wl : NaN; if (made) this.p = made.p; else { const d = putIn(E, Float64Array.of(meta.lat0, meta.lon0, meta.north || 0, ...inset, fallback.h, ...fallback.c, this.wl)); this.p = E.geoNew(d) >>> 0; E.hfree(d); }
     this.out = E.geoOut(this.p) >>> 0;
     this.radius = () => 130000; this.matchTint = null;
     try {
       if (typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') throw new Error('no worker decode');
       const url = URL.createObjectURL(new Blob([SRC], { type: 'text/javascript' }));
-      this.worker = new Worker(url); URL.revokeObjectURL(url); this.worker.postMessage({ M: compiled('field', WASM) });
+      this.worker = new Worker(url); URL.revokeObjectURL(url); this.worker.postMessage({ M: compiled('places', WASM) });
       this.worker.onmessage = (e) => this.received(e.data.n, e.data.data);
       this.worker.onerror = () => { this.worker?.terminate(); this.worker = null; }; // (main-thread decode from here on)
     } catch (e) { this.worker = null; }
