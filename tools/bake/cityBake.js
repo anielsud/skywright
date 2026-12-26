@@ -42,7 +42,7 @@ export class CityTaped extends CityBuilder {
   layoutOn() { const L = this.w.layout; return !!(L?.on && L.place); }
   layoutY(x, z) { return this.w.layout.heightAt(x, z); }
   worldY(x, z) { return this.w.heightAt(x, z); }
-  solids() { return new SolidsK({ parts() {}, restore() {}, damaged: () => [] }); }
+  solids() { return new SolidsK({ back() {} }); }
   free() { this.grid.free(); }
 }
 CityTaped.bake = null; // (cityBuild.js building: this.constructor.bake)

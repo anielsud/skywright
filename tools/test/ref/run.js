@@ -246,7 +246,7 @@ export function oldRun(D) {
     if (ac.isRocket) F.streaks = new Streaks(effects); // rockets: air rushing past (a climbing rocket sees only sky)
     if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
     applyQuality(); // the tier may have changed since the last flight (post effects, shadow cascades)
-    F.callouts = new Callouts(audio, ac, F.kind);
+    F.callouts = new Callouts(ac, F.kind);
     world.destruct.onImpact = (m) => net.building(m); // online: the others see the same building come down
     // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
     const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach' }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
@@ -538,7 +538,7 @@ export function oldRun(D) {
     }
     if (ac.smokeOn && !ac.dead && f.boatFx) for (const p of ac.parts) if (p.alive && p.smoke && p.d.cannon) f.boatFx.cannon(p); // (a fireboat's monitors squirt water)
     { const t = performance.now(), u = FB.used; traffic.stream(dt, effects, flightCam.position); const d = performance.now() - t; subOut += d; sub('f.traffic', d - (FB.used - u)); } // (a long frame's phases, diag.js: own time, the streamers inside (flora, the towns) not counted)
-    world.destruct.stepped(effects, f.events); // falling buildings, debris, dust, fires
+    if (world.destruct.info().buildings) f.events.push(...world.destruct.heard(true).map((e) => ({ ...e, pos: new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z) }))); // falling buildings, debris, dust, fires: what is to be heard of them
     if (f.steer) H = f.round.see(dtReal, dt, { ...s, rush: s.rush && ac.rocketK > 0.5 });
     if (f.mission) { const M = []; f.mission.told(M, ac); for (const e of M) missionSaid(f, e); } // (the race or the landing, stepped in see())
     if (f.onFoot) ac.setCockpitView(null);

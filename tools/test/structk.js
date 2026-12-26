@@ -46,7 +46,7 @@ function strewn(n, wide, { more = {}, index = Uint16Array, x = 0, z = 0 } = {}) 
 export async function runCase(c) {
   R = mulberry32(5); let sky = null; const real = performance.now, get = document.getElementById, rnd = Math.random, bmp = globalThis.createImageBitmap; let clock = 0; performance.now = () => (clock += 1e-3); document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id));
   try {
-    const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.place), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }); W.reset(); sky = [W, W.wx.heap.slice()]; Math.random = () => R(); await CASES[c.what]({ W, ok, add: (name, bad, why = '') => ok(name, !bad, bad || why) }); idsFrom(null); return out;
+    const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.place), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }); W.reset(); W.destruct?.reset(); /* (another suite's flight may have left its marks) */ sky = [W, W.wx.heap.slice()]; Math.random = () => R(); await CASES[c.what]({ W, ok, add: (name, bad, why = '') => ok(name, !bad, bad || why) }); idsFrom(null); return out;
   } finally { sky?.[0].wx.heap.set(sky[1]); performance.now = real; document.getElementById = get; Math.random = rnd; globalThis.createImageBitmap = bmp; STEP.on = false; }
 }
 // n frames of a pair: change(i) before each, half of them asked for again with nothing changed; now and then not shown, or put by and taken back -> how they differ, first; what programs were seen

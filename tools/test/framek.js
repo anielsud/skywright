@@ -52,7 +52,7 @@ function eyes(r, rows, by) {
 }
 export async function runCase(c, { presets }) {
   const r = { ...RUNS.find((q) => q.id === c.id) }, out = [], add = (name, ok, why) => out.push({ name, ok: !!ok, why: String(why) }), script = r.does, by = {}; r.cfg = { location: r.world, ...r.cfg };
-  const one = { ...r, need: {}, does: [(i, H) => { by.H = H; script[i]?.(by.X, H); }] }; const rows = [], e = eyes({ does: {} }, rows, by); one.eyes = e; const chance = Math.random; Math.random = mulberry32(RUNS.findIndex((q) => q.id === c.id) + 1); /* (a World made here takes its dice from it: the launch pad's) */
+  const one = { ...r, need: {}, does: [(i, H) => { by.H = H; script[i]?.(by.X, H); }] }; const rows = [], e = eyes({ does: {} }, rows, by); one.eyes = e; const chance = Math.random; Math.random = mulberry32(1); /* (a World made here takes its dice from it, the launch pad's: the same whichever flight is first in it) */
   const R = await staged(r.world, one, presets, (side) => side(false)).finally(() => { Math.random = chance; }); add('nothing failed on the way', !R.errors.length, R.errors.slice(0, 2).join('; ')); const text = JSON.stringify({ rows, said: R.said, sent: R.sent, screens: R.screens }), file = (d) => `${d}/${c.id.replace(/\W+/g, '-')}.json`;
   if (COUNT) console.log(`  [crossings] ${c.id}: ${by.n} steps, ${(by.out / by.n).toFixed(1)} calls into C++ and ${(by.back / by.n).toFixed(1)} back a step: ${[...by.of].sort((a, b) => b[1] - a[1]).slice(0, 70).map(([k, v]) => `${k} ${(v / by.n).toFixed(2)}`).join(', ')}`);
   if (process.env.FRAMEK_LOG) console.log(c.id, JSON.stringify(by.seen), rows.length, R.said.length);
