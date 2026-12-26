@@ -36,7 +36,7 @@ export function heliLamps({ side, top, belly, tail, nose }) {
 export function plane() {
   averages['bubble-colour'] = new THREE.Color().setRGB(60 / 255, 64 / 255, 63 / 255, THREE.SRGBColorSpace); // (the dial panel seen from far off: the mean of assets/pictures/bubble-colour.webp)
   const design = structuredClone(makePresets().find((p) => p.name === 'Kestrel')); for (const p of design.parts) if (p.id === 'fus_light') p.color = 0x1d4e89;
-  const S = scenery(design, { spins: true, far: 0.4, lamps: (B) => lightLayout(B, design.parts.map((p, i) => ({ d: PARTS[p.id], i })), 'plane') });
+  const S = scenery(design, { spins: true, far: 0.4, lamps: (B) => lightLayout(B, 'plane') });
   return { near: S.group, far: group(standInMesh(S.far, FACADE)), spins: S.hubs.slice(0, 1).map((o) => ({ o, axis: 2 })), lamps: S.lamps, phase: 0.5 };
 }
 export function helicopter() {
