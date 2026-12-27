@@ -12,7 +12,7 @@ def serve(d, port):
     os.makedirs(d, exist_ok=True)
     class H(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
-            m = re.fullmatch(r'/rec/(\d+-\d+\.(?:rec|json))', self.path); n = int(self.headers.get('Content-Length', 0))
+            m = re.fullmatch(r'/rec/(\d+-\d+\.(?:rec|json|pic))', self.path); n = int(self.headers.get('Content-Length', 0))
             if not m or not 0 < n < 1 << 26: self.send_error(400); return
             b = self.rfile.read(n)
             if len(b) != n: return
@@ -61,7 +61,9 @@ def look(d, start):
         J = np.flatnonzero(fly & (R['flight'] == fl)); print(f"  refreshes on which the GPU wasn't ready: {100 * np.mean(R['ready'][J] == 0):.0f}%; resolution changed {np.count_nonzero(np.diff(R['pw'][I]))} times ({R['pw'][I].min():.0f} to {R['pw'][I].max():.0f})")
         if 'shown' in R: # (when they were really on the screen, as Android tells it: each is to be there the same while after the refresh it was begun at)
             Q = np.flatnonzero(fly & (R['flight'] == fl) & (R['shows'] > 0) & (R['shown'] >= 0)); q = lambda k: ' / '.join(f"{v:.0f}" for v in np.percentile(R[k][Q], (5, 50, 95))) if len(Q) else '-'
-            D = R['shown'][Q]; print(f"  on the screen (5% / half / 95%): done {q('done')} ms after their refresh, seen {q('shown')}, {q('since')} between two; {100 * np.mean(np.abs(D - np.median(D)) < 6) if len(Q) else 0:.0f}% the usual while after; held {m('steps_', J):.0f} refreshes; {R['misfits'].max():.0f} in a buffer of the wrong size")
+            D = R['shown'][Q]; print(f"  on the screen (5% / half / 95%): done {q('done')} ms after their refresh, seen {q('shown')}, {q('since')} between two; {100 * np.mean(np.abs(D - np.median(D)) < 6) if len(Q) else 0:.0f}% the usual while after; {R['misfits'].max():.0f} in a buffer of the wrong size")
+            G = R['goes'] > 0; d = np.minimum.accumulate((np.cumsum(np.where(G, R['shows'], 0)) - np.cumsum(R['drew']) - (R['kept'] if 'kept' in R else 0))[::-1])[::-1]; U = np.flatnonzero(np.diff(d) > 0) + 1; U = U[(U > J[0] + 8) & (U < J[-1] - 200)] # (more shown than were drawn: a frame with nothing in it went to the window, which shows one from some pictures ago)
+            print(f"  shown without having been drawn (an old picture again): {len(U)}{': ' + ', '.join(clock(i) for i in U[:40]) if len(U) else ''}" + (f"; kept from the window: {R['kept'][J[-1]] - R['kept'][J[0]]:.0f}" if 'kept' in R else ''))
         slow = np.flatnonzero(T > max(2 * np.median(T), np.median(T) + 25)); print(f"  slow: {len(slow)} pictures ({60000 * len(slow) / T.sum():.1f} a minute); the worst:")
         for k in slow[np.argsort(-T[slow])][:12]:
             i = I[k + 1]; w = slice(I[k] + 1, i + 1); print(f"   {clock(i)}  {T[k]:4.0f} ms: ours {R['ours'][w].max():.0f} (border {R['border'][w].max():.0f}, run {R['run'][w].max():.0f}, draw {R['draw'][w].max():.0f}, core {R['core'][w].max():.0f}; busy {R['cpu'][w].max():.0f}), waited for the GPU {np.sum(R['ready'][w] == 0)}, new programs {R['programs'][i] - R['programs'][I[k]]:.0f}, textures {R['texMB'][i] - R['texMB'][I[k]]:+.1f} MB, meshes {R['meshMB'][i] - R['meshMB'][I[k]]:+.1f} MB, sent {R['bytes'][w].sum() / 1024:.0f} KB")

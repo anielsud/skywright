@@ -23,6 +23,9 @@ void sg_platform_gpu_timer(int (*begin)(void), void (*end)(void), float (*lastMs
 #ifndef __EMSCRIPTEN__
 /* The core has ended a frame of Filament's: one more picture is on its way to the window */
 void sg_platform_ended(void);
+/* The core is about to end a frame it drew nothing in (frame_policy.inl): it must not go to the window. Told before
+   Filament's endFrame, which hands the swap to the thread that draws */
+void sg_platform_empty(void);
 #endif
 
 #ifdef __cplusplus
