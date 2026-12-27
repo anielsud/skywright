@@ -16,7 +16,7 @@ namespace game {
 // how much picture the device can keep up with (Settings > Graphics): in a flight or the hangar the render resolution, then the effects, stepped down while frames are slow and back up once they're quick. A chosen
 // quality keeps its content: only the resolution moves. What is slow goes by the frame pacing: Steady 30 holds frames to 33 ms on purpose
 struct Govern {
-  static constexpr double HOLD = 1500, SLOW_S = 1.5, FAST_S = 5, FAST_MAX = 120, REGRET = 10000; // (ms between steps; s slow before a step down; s quick before a step up, at first and at most; a step up followed by slow frames within this many ms was a mistake)
+  static constexpr double HOLD = 1500, SLOW_S = 1.5, FAST_S = 5, FAST_MAX = 120, REGRET = 10000, BLIND = 3; // (ms between steps; s slow before a step down; s quick before a step up, at first and at most; a step up followed by slow frames within this many ms was a mistake; BLIND: with Steady 30 a quick frame doesn't tell how much quicker it could be, so a step up is a guess: so many times rarer, and regretted for as much longer)
   double scale, level, ema, fps, slowT, fastT, lastChange, wait, raised; // (raised: when it last went up, NaN: not)
   void begin() { scale = 1; level = 0; ema = 16.7; fps = 60; slowT = fastT = lastChange = 0; wait = FAST_S; raised = __builtin_nan(""); }
   static double slow(bool steady) { return steady ? 40 : 22; } static double fast(bool steady) { return steady ? 35 : 17.5; } static double due(bool steady) { return steady ? 33.4 : 16.7; }
@@ -27,11 +27,11 @@ struct Govern {
     if (ema > slow(steady)) { slowT += dt; fastT = 0; } else if (ema < fast(steady)) { fastT += dt; slowT = 0; } else slowT = fastT = 0;
     if (now - lastChange < HOLD) return false;
     if (slowT > SLOW_S) {
-      if (raised == raised && now - raised < REGRET) wait = lo(FAST_MAX, wait * 2); /* (the step up was one too many: longer before the next try) */ raised = __builtin_nan(""); slowT = 0; const double s = scale, l = level;
+      if (raised == raised && now - raised < REGRET * (steady ? BLIND : 1)) wait = lo(FAST_MAX, wait * 2); /* (the step up was one too many: longer before the next try) */ raised = __builtin_nan(""); slowT = 0; const double s = scale, l = level;
       if (manual) { if (s > 0.6) scale = hi(0.6, s - 0.1); } else if (tier == 3 && l == 0 && s < 0.95) level = 1; /* (Ultra: its effects after one step of the resolution) */ else if (s > 0.55) scale = hi(0.55, s - 0.12); else if (l < 3) level++;
       if (s == scale && l == level) return false; lastChange = now; return true;
     }
-    if (fastT > wait && (scale < 1 || (!manual && level > 0))) {
+    if (fastT > wait * (steady ? BLIND : 1) && (scale < 1 || (!manual && level > 0))) {
       if (!manual && level > 0 && scale >= 0.9) level--; else if (scale < 1) scale = lo(1, scale + 0.08); else level--;
       fastT = 0; raised = lastChange = now; return true;
     }
