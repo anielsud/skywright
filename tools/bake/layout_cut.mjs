@@ -16,6 +16,8 @@ import { painted, zebra } from '../../src/layout/rules.js';
 import { SEG_N } from '../../src/layout/walls.js';
 import { regionLook } from '../../src/roadSurface.js';
 import { recipe } from '../../src/bare.js';
+import { railBuffers } from '../../src/layout/draw.js';
+import { Rails } from './layout_rails.mjs';
 
 const [id, out] = process.argv.slice(2); if (!out) { console.error('usage: layout_cut.mjs <place> <folder>'); process.exit(2); }
 const SIDE = 40000, DEEP = 10, UNLIKE = .3, OFF = 2; /* (cm: the layout's ground this near the natural one is the natural one) */
@@ -37,7 +39,7 @@ const put = (kind, ...p) => { const T = p.flat().map(cm); extra.push([...T, kind
 /* the bridges: the old roads' own block (kern/roads.h outSoup: slot 64, corners and index) */
 { const G = w.roadGroup.userData.ready(), B = G.made([], w.net.roads.flatMap((r, k) => ((r.bridge || []).some(Boolean) ? [k] : []))); if (B) { const at = new Int32Array(B, 0, 200), n = at[64 * 2 + 1] / 3, P = new Float32Array(B, at[64 * 2], n * 3), m = at[69 * 2 + 1], I = m ? new (n > 65535 ? Uint32Array : Uint16Array)(B, at[69 * 2], m) : []; for (let i = 0; i < m; i += 3) put(SIDE_, ...[0, 1, 2].map((q) => Array.from(P.subarray(I[i + q] * 3, I[i + q] * 3 + 3)))); if (at[72 * 2 + 1]) throw new Error(`${id} has tunnels: not converted yet`); } }
 const lines = new Map(); /* (square -> [[points, yellow, width]]) */
-let walls = 0, decks = 0, marks = 0, crossings = 0; const yellow = regionLook(id).yellow ? 1 : 0;
+let railways = 0, walls = 0, decks = 0, marks = 0, crossings = 0; const yellow = regionLook(id).yellow ? 1 : 0;
 
 /* ---- a chunk's paint, where the old road's material painted it (gfx/materials/road_low.mat roadPaint; the line that wins, tools/bake/markcheck.mjs) */
 function paint(c, m) {
@@ -62,17 +64,22 @@ function follow(c) { for (const r of c.L.net.runs) { if (r.kind === 'rail' || !(
   for (let j = Math.floor((Math.min(p[1], p[3]) - by) / SIDE); j * SIDE <= Math.max(p[1], p[3]) + by; j++) for (let i = Math.floor((Math.min(p[0], p[2]) - by) / SIDE); i * SIDE <= Math.max(p[0], p[2]) + by; i++) { const L = ways.get(key(i, j)) || ways.set(key(i, j), []).get(key(i, j)), l = L.at(-1); if (l && l.track === track && l.hw === cm(r.hw) && l.p.at(-2) === p[0] && l.p.at(-1) === p[1]) l.p.push(p[2], p[3]); else L.push({ track, hw: cm(r.hw), p: [...p] }); } } } }
 
 /* ---- every chunk with roads: which squares it makes, its paint, its walls, its decks' tarmac */
-const all = indexChunks(index), has = new Map(all.map((e) => [key(e.ix, e.iz), e]));
+const rails = new Rails(), all = indexChunks(index), has = new Map(all.map((e) => [key(e.ix, e.iz), e]));
 const wl = w.waterLevel ?? w.water ?? -Infinity;
 for (const e of all) {
   const c = chunk(e), m = c.m.fine, P = m.pos, I = m.idx;
   for (let v = 0; v < P.length; v += 3) { const x = P[v], z = P[v + 2], t = w.sampleToday(x, z); if (Math.abs(P[v + 1] - t) > UNLIKE && Math.max(P[v + 1], t) > wl - DEEP) squares.add(key(Math.min(Math.floor(x * 100 / SIDE), Math.floor((c.x0 + S - .01) * 100 / SIDE)), Math.min(Math.floor(z * 100 / SIDE), Math.floor((c.z0 + S - .01) * 100 / SIDE)))); }
   if (!e.file) continue;
   for (let q = 0; q < m.tk.length; q++) { let off = m.tk[q] > KIND.bank; for (let r = 0; r < 3 && !off; r++) { const v = I[q * 3 + r]; off = Math.abs(P[v * 3 + 1] - m.nat[v]) * 100 > OFF; } if (off) for (const k of over([0, 1, 2].flatMap((r) => [0, 1, 2].map((d) => cm(P[I[q * 3 + r] * 3 + d]))), 2)) built.add(k); } /* (2 cm: nor does one that is made touch any of it) */
-  if (c.L.net.runs.some((r) => r.kind === 'rail')) throw new Error(`${id} has railways: their sleepers and rails are not converted yet`); if (m.portals.length) throw new Error(`${id} has tunnels: not converted yet`);
+  rails.take(c); railDecks(c); if (m.portals.length) throw new Error(`${id} has tunnels: not converted yet`);
   let from = 0; for (let q = 0; q < m.tk.length; q++) if ([KIND.tarmac, KIND.kerb, KIND.pave, KIND.gravel].includes(m.tk[q])) from += 3; /* (after the surface's own: the decks' carriageways) */
   const R = m.rib; for (let t = from; t < R.kind.length; t += 3) { put(DECK, ...[0, 1, 2].map((q) => Array.from(R.pos.subarray((t + q) * 3, (t + q) * 3 + 3)))); decks++; }
   const W = m.walls; for (let o = 0; o + SEG_N <= (W?.length || 0); o += SEG_N) { walls++; wall(W.subarray(o, o + SEG_N)); } paint(c, m); follow(c);
+}
+/* a railway's bridge: its deck and the bed on it (src/layout/draw.js railBuffers), and its piers where it is 3 m or more over the ground (kern/lining.h piers) */
+function railDecks(c) {
+  if (!c.L.net.runs.some((r) => r.kind === 'rail' && r.off === 'deck')) return; const { pos, idx, piers } = railBuffers(c.L, c.m.fine); for (const [k, kind] of [['deck', SIDE_], ['ballast', STONE]]) if (pos[k]) for (let q = 0; q < idx[k].length; q += 3) put(kind, ...[0, 1, 2].map((r) => Array.from(pos[k].subarray(idx[k][q + r] * 3, idx[k][q + r] * 3 + 3)))); railways++;
+  for (let q = 0; q < piers.length; q += 6) { const [x, z, top, ux, uz, w] = piers.slice(q, q + 6), g = w.sampleGrid(x, z); if (top - g < 3) continue; const C = [[-.8, -w], [.8, -w], [.8, w], [-.8, w]].map(([a, b]) => [x + ux * a - uz * b, z + uz * a + ux * b]); for (let s = 0; s < 4; s++) { const [a, b] = [C[s], C[(s + 1) % 4]], V = [[a[0], g - 1, a[1]], [b[0], g - 1, b[1]], [b[0], top, b[1]], [a[0], top, a[1]]]; put(SIDE_, V[0], V[2], V[1]); put(SIDE_, V[0], V[3], V[2]); } }
 }
 /* a retaining wall's piece: a box from its foot to its top (src/layout/gpuParts.js wallMesh) */
 function wall([ax, az, bx, bz, nx, nz, tA, fA, tB, fB, o0, o1]) {
@@ -106,6 +113,7 @@ for (const k of built) {
 const creases = []; { const CREASE = 1, G = w.real.hi; for (const k of squares) { if (built.has(k) || rim.has(k)) continue; const [a, c] = k.split(',').map(Number), b = recipe(w, a, c, made, () => false).buffer, [, , , , , i0, j0, ni] = new Int32Array(b, 0, 10), H = new Float32Array(b, 1712, ni * ni);
   for (let j = 0; j + 1 < ni; j++) for (let i = 0; i + 1 < ni; i++) { const x = G.x0 + (i0 + i + .5) * G.sp, z = G.z0 + (j0 + j + .5) * G.sp, o = j * ni + i, d = [(H[o + 1] + H[o + ni]) / 2, (H[o] + H[o + ni + 1]) / 2]; if (Math.floor(x * 100 / SIDE) !== a || Math.floor(z * 100 / SIDE) !== c || Math.abs(d[0] - d[1]) < CREASE || Math.max(...d) < wl - DEEP) continue; const y = w.sampleGrid(x, z), t = Math.abs(y - d[0]) < Math.abs(y - d[1]) ? 0 : 1; if (Math.abs(y - d[t]) < .05) creases.push(((j0 + j) * 4096 + i0 + i) * 2 + t); } } creases.sort((p, q) => p - q); }
 const bare = [...squares].filter((k) => !built.has(k)).map((k) => k.split(',').map(Number)); writeFileSync(`${out}/made.json`, JSON.stringify({ made: bare, rim: bare.filter(([a, c]) => rim.has(key(a, c))), creases }));
+{ const said = rails.write(out + '/rails'); if (said) console.log(`${id}: ${said}`); }
 for (const k of lines.keys()) if (!built.has(k)) throw new Error(`${id}: paint where there is no square (${k})`);
 console.log(`${id}: ${built.size} squares and ${bare.length} to be made in the game (${rim.size} of them the rim; ${creases.length} cells' creases told), ${nT} triangles, ${marks} strips of paint, ${extra.length} triangles of structures (${decks} of decks' tarmac, ${walls} pieces of wall); ${none} slivers of nothing left out, ${flips} face down; the highest square ${high / 100} m from its lowest point to its highest`);
 process.exit(0);
