@@ -18,13 +18,19 @@ final class Rec {
         TextView b = button; if (b == null || x < b.getLeft() || x > b.getRight() || y < b.getTop() || y > b.getBottom()) return false;
         recMark(); b.setText("Thanks!"); b.postDelayed(() -> b.setText("I just saw it"), 1200); return true;
     }
+    /** a report of the page's (JSON, its picture in it): sent with the rows */
+    static boolean report(Main m, String s) {
+        if (Cfg.REPORT.isEmpty() || !Cfg.GAME) return false; File d = new File(m.getFilesDir(), "rec"); d.mkdirs(); File t = new File(d, "report");
+        try (FileOutputStream o = new FileOutputStream(t)) { o.write(s.getBytes("UTF-8")); } catch (IOException e) { Log.i(Main.TAG, "report: " + e); return false; }
+        return t.renameTo(new File(d, System.currentTimeMillis() + "-00000.json"));
+    }
     static void run(File d) {
         long start = System.currentTimeMillis(); int n = 0;
         for (;;) {
             try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
             try {
                 byte[] b = recTake(); if (b != null && b.length > 0) { File t = new File(d, "part"); try (FileOutputStream o = new FileOutputStream(t)) { o.write(b); } t.renameTo(new File(d, String.format(Locale.ROOT, "%d-%05d.rec", start, n++))); }
-                File[] all = d.listFiles((x, name) -> name.endsWith(".rec")); if (all == null) continue; Arrays.sort(all); long room = 0; for (File f : all) room += f.length();
+                File[] all = d.listFiles((x, name) -> name.endsWith(".rec") || name.endsWith(".json")); if (all == null) continue; Arrays.sort(all); long room = 0; for (File f : all) room += f.length();
                 for (File f : all) { if (room > 60 << 20) { room -= f.length(); f.delete(); continue; } if (!send(f)) break; f.delete(); }
             } catch (Exception e) { Log.i(Main.TAG, "rec: " + e); }
         }

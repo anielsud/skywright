@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The recorder's other end (tools/native/app/rec.h: the app to try, built with REPORT=http://THIS_COMPUTER:PORT).
 
-  python3 tools/native/rec.py serve DIR [PORT]   takes what the tablet sends (default port 8081) and keeps it in DIR
+  python3 tools/native/rec.py serve DIR [PORT]   takes what the tablet sends (default port 8081) and keeps it in DIR (a problem reported there: NUMBER-00000.json, its picture inside)
   python3 tools/native/rec.py look DIR [START]   what was slow, and which single frames were odd (START: one start of the app; else the newest)
 
 Odd: something of a frame is unlike the frame before AND the one after, while those two agree. Marks: the player's "I just saw it"."""
@@ -12,7 +12,7 @@ def serve(d, port):
     os.makedirs(d, exist_ok=True)
     class H(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
-            m = re.fullmatch(r'/rec/(\d+-\d+\.rec)', self.path); n = int(self.headers.get('Content-Length', 0))
+            m = re.fullmatch(r'/rec/(\d+-\d+\.(?:rec|json))', self.path); n = int(self.headers.get('Content-Length', 0))
             if not m or not 0 < n < 1 << 26: self.send_error(400); return
             b = self.rfile.read(n)
             if len(b) != n: return

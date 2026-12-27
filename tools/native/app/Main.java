@@ -144,6 +144,7 @@ public class Main extends Activity {
                 if (!done.await(1, java.util.concurrent.TimeUnit.SECONDS) || got[0] != PixelCopy.SUCCESS) return ""; ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, o); return "data:image/jpeg;base64," + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP);
             } catch (Exception e) { Log.i(TAG, "no picture of it: " + e); return ""; } finally { t.quitSafely(); }
         }
+        @JavascriptInterface public boolean report(String s) { return s != null && Rec.report(Main.this, s); } // (a problem reported, kept for the recorder's computer; false in the real app: the page sends it itself)
         @JavascriptInterface public int nothing() { return 0; }
     }
 
