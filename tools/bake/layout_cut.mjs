@@ -7,6 +7,10 @@
    Which squares: those where the layout is anything but the natural ground (a road, a pavement, a bank, a bridge) are cut, and stored. Those where its natural ground, finer than the terrain's
    grid, is over UNLIKE m from the terrain (under more than DEEP m of water nobody sees which), and one all round each stored one, are made in the game (kern/bare.h): <folder>/made.json { made, rim (only for that second reason: src/bare.js) }, [a, c] each, and creases (kern/bare.h).
    So a stored square never lies beside the terrain. The rest of the place is the terrain's.
+     --round: the land round a city that has squares of its own, made of other data (assets/real/<id>/squares.json: New York's; round.mjs): none of the city's is made; a square of the land that touches one of them
+   meets it, and is stored, or, if it would only be there for the rim, isn't there: the terrain lies beside the city's then, as it did. The chunks the layout has lost, since a city's square lies on part of them,
+   are read from tools/bake/round/<id>. <folder>/<a>_<c>.own: what is added to one of the city's squares, where the old roads come over its border and the city has none of them (how many triangles near, how many
+   far; x y z of each corner, kind); cells.json: where that is, by cells of 4 m: which, x and z, and the heights (cm) of the roads there, for lanes_cut.mjs. --only a0,c0,a1,c1: only the squares from a0, c0 to a1, c1 (to try something)
         <a>_<c>.edge: which of its sides are beside a made one (1 x low, 2 x high, 4 z low, 8 z high), which of its corners (1, 2, 4, 8), then what it would be made of (src/bare.js): its border's points */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { worldAt } from '../test/node/world.mjs';
@@ -22,19 +26,21 @@ import { recipe, liftsOf } from './bare.mjs';
 import { decodeCliff, cliffJob, meshCliff } from '../../src/layout/cliff.js';
 import { railBuffers } from '../../src/layout/draw.js';
 import { Rails, DECK_BED } from './layout_rails.mjs';
+import { Round } from './round.mjs';
 
 const FULL = 2; /* (the cliffs' level a stored square has: all of them) */
-const [id, out] = process.argv.slice(2); if (!out) { console.error('usage: layout_cut.mjs <place> <folder>'); process.exit(2); }
+const [id, out] = process.argv.slice(2), arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; }, ROUND = process.argv.includes('--round'); if (!out) { console.error('usage: layout_cut.mjs <place> <folder>'); process.exit(2); }
 const SIDE = 40000, DEEP = 10, UNLIKE = .3, OFF = 2; /* (cm: the layout's ground this near the natural one is the natural one) */
 /* kern/squares.h's kinds, and which each of the layout's is; ground is ground, and a tunnel's lip a hole */
 const [GROUND, ROAD, WALK, KERB, SIDE_, STONE, DECK] = [0, 1, 2, 3, 4, 5, 6], TUBE = 9, FLOOR = 10, LAMP = 11, SAND = 15, GRAVEL = 16, PAVERS = 17, BALLAST = 18;
 const TO = { [KIND.ground]: GROUND, [KIND.bank]: GROUND, [KIND.tarmac]: ROAD, [KIND.alley]: ROAD, [KIND.kerb]: KERB, [KIND.pave]: WALK, [KIND.verge]: SAND, [KIND.gravel]: GRAVEL, [KIND.pavers]: PAVERS, [KIND.ballast]: BALLAST, [KIND.lip]: -1 };
 globalThis.SKY_LAYOUT = true; const get = globalThis.fetch, dirL = new URL(`../../assets/real/${id}/layout/index.json`, import.meta.url); let index; try { index = JSON.parse(readFileSync(dirL, 'utf8')); } catch (e) { console.error(`${id}: no baked layout to convert (${e.message})`); process.exit(1); }
+if (ROUND) { const R = new URL(`round/${id}/`, import.meta.url), J = JSON.parse(readFileSync(new URL('index.json', R), 'utf8')), had = new Set(J.chunks.map((c) => c.ix + ',' + c.iz)); index.chunks = [...index.chunks.filter((c) => !had.has(c.ix + ',' + c.iz)), ...J.chunks.map(({ ix, iz, file }) => ({ ix, iz, file: `../../../../tools/bake/round/${id}/${file}` }))]; }
 /* (a row more of bare ground round them all, since a square reaches past the chunk it is made for) */
 { const L0 = indexChunks(index), have = new Set(L0.map((c) => c.ix + ',' + c.iz)); index.ground = [...(index.ground || [])]; for (const c of L0) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const x = c.ix + i, z = c.iz + j; if (!have.has(x + ',' + z)) { have.add(x + ',' + z); index.ground.push([z, x, x]); } } }
 /* (the place as it is without squares) */ globalThis.fetch = (u, o) => { const p = String(u?.url ?? u); return /\/squares\.json$/.test(p) ? Promise.resolve(new Response('{"v":3,"n":[],"f":[],"t":[]}')) : /\/layout\/index\.json$/.test(p) ? Promise.resolve(new Response(JSON.stringify(index))) : get(u, o); };
 const { world: w } = await worldAt(id), L = w.layout; globalThis.fetch = get; if (!L) { console.error(`${id} has no baked layout`); process.exit(1); }
-const cm = (v) => Math.round(v * 100), key = (a, c) => a + ',' + c, built = new Set(), squares = new Set(), S = L.size;
+const cm = (v) => Math.round(v * 100), key = (a, c) => a + ',' + c, built = new Set(), squares = new Set(), S = L.size, city = ROUND ? new Round(id) : null, ours = (k) => !city?.has(k), ONLY = arg('--only')?.split(',').map(Number), within = (a, c, by = 0) => !ONLY || (a >= ONLY[0] - by && c >= ONLY[1] - by && a <= ONLY[2] + by && c <= ONLY[3] + by), theirs = []; /* (theirs: the old roads' triangles in the city's squares near its border) */
 const over = (T, by = 0) => { const a0 = Math.floor((Math.min(T[0], T[3], T[6]) - by) / SIDE), a1 = Math.ceil((Math.max(T[0], T[3], T[6]) + by) / SIDE), c0 = Math.floor((Math.min(T[2], T[5], T[8]) - by) / SIDE), c1 = Math.ceil((Math.max(T[2], T[5], T[8]) + by) / SIDE), r = []; for (let c = c0; c < c1; c++) for (let a = a0; a < a1; a++) r.push(key(a, c)); return r; };
 const chunk = (e) => { const c = L.chunkAt(e.ix, e.iz); if (!c) throw new Error(`${id}: chunk ${e.ix},${e.iz} cannot be made`); return c; };
 
@@ -44,9 +50,10 @@ const rock = (e) => { const c = chunk(e), k = key(e.ix, e.iz); if (!cl?.chunks.h
 
 /* ---- what is drawn beside the sheet */
 const extra = []; /* (triangles of structures: 9 numbers, kind) */
-const put = (kind, ...p) => { const T = p.flat().map(cm); extra.push([...T, kind]); for (const k of over(T)) built.add(k); };
+/* (is a triangle looked at at all) */ const mind = (T) => !city || over(T.flat().map(cm)).some((k) => (ours(k) || city.near.has(k)) && within(...k.split(',').map(Number), 1));
+const put = (kind, ...p) => { if (!mind(p)) return; const T = p.flat().map(cm); const K = over(T); if (city) { if (K.some((k) => city.near.has(k))) theirs.push([...T, kind]); if (!K.some(ours)) return; } extra.push([...T, kind]); for (const k of K) if (ours(k)) built.add(k); };
 /* a tunnel's inside: its faces turned to its middle line, which from there is all of them; one that lies across it (a kerb's end at the mouth) is put in from both sides, and so is one that comes out of the land, over a valley. axis: the line's stretches, 6 numbers each */
-const inward = (axis, kind, T) => { const n = (([a, b, c]) => { const u = b.map((v, k) => v - a[k]), v = c.map((p, k) => p - a[k]); return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; })(T), l = Math.hypot(...n); if (l < 1e-9) return; const m = [0, 1, 2].map((k) => (T[0][k] + T[1][k] + T[2][k]) / 3); let bd = Infinity, to = null;
+const inward = (axis, kind, T) => { if (!mind(T)) return; const n = (([a, b, c]) => { const u = b.map((v, k) => v - a[k]), v = c.map((p, k) => p - a[k]); return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; })(T), l = Math.hypot(...n); if (l < 1e-9) return; const m = [0, 1, 2].map((k) => (T[0][k] + T[1][k] + T[2][k]) / 3); let bd = Infinity, to = null;
   for (let i = 0; i < axis.length; i += 6) { const p = axis.slice(i, i + 3), d = [0, 1, 2].map((k) => axis[i + 3 + k] - p[k]), t = Math.max(0, Math.min(1, d.reduce((s, v, k) => s + v * (m[k] - p[k]), 0) / (d.reduce((s, v) => s + v * v, 0) || 1))), q = p.map((v, k) => v + d[k] * t - m[k]), e = Math.hypot(...q); if (e < bd) { bd = e; to = q; } }
   if (!to) throw new Error(`${id}: a tunnel's wall with no tunnel`); const f = (n[0] * to[0] + n[1] * to[1] + n[2] * to[2]) / l / (bd || 1); const out = kind === TUBE && T.some((p) => p[1] > w.sampleGrid(p[0], p[2])); if (f > -.02 || out) put(kind, ...T); if (f < .02 || out) put(kind, T[0], T[2], T[1]); };
 /* the bridges and the tunnels: the old roads' own block (kern/roads.h outSoup: slot 64 the bridges, 72 the tubes, 80 their strips of light: corners and index). A bridge is put in from both sides, as it was drawn: a square's faces have one. A tunnel's portals are the layout's: tunnels() */
@@ -80,11 +87,13 @@ function follow(c) { for (const r of c.L.net.runs) { if (r.kind === 'rail' || !(
 /* ---- every chunk with roads: which squares it makes, its paint, its walls, its decks' tarmac */
 const rails = new Rails(), all = indexChunks(index), has = new Map(all.map((e) => [key(e.ix, e.iz), e]));
 const wl = w.waterLevel ?? w.water ?? -Infinity;
+let done = 0; const sweep = () => { for (const c of [...L.chunks.values()]) L.unload(c); };
 for (const e of all) {
+  if (ONLY && !within(Math.floor((e.ix + .5) * S * 100 / SIDE), Math.floor((e.iz + .5) * S * 100 / SIDE), 3)) continue; if (city && ++done % 40 === 0) sweep(); /* (all of them at once would be more than there is room for) */
   const c = chunk(e), m = c.m.fine, P = m.pos, I = m.idx;
   for (let v = 0; v < P.length; v += 3) { const x = P[v], z = P[v + 2], t = w.sampleToday(x, z); if (Math.abs(P[v + 1] - t) > UNLIKE && Math.max(P[v + 1], t) > wl - DEEP) squares.add(key(Math.min(Math.floor(x * 100 / SIDE), Math.floor((c.x0 + S - .01) * 100 / SIDE)), Math.min(Math.floor(z * 100 / SIDE), Math.floor((c.z0 + S - .01) * 100 / SIDE)))); }
   if (!e.file) continue;
-  for (let q = 0; q < m.tk.length; q++) { let off = m.tk[q] > KIND.bank; for (let r = 0; r < 3 && !off; r++) { const v = I[q * 3 + r]; off = Math.abs(P[v * 3 + 1] - m.nat[v]) * 100 > OFF; } if (off) for (const k of over([0, 1, 2].flatMap((r) => [0, 1, 2].map((d) => cm(P[I[q * 3 + r] * 3 + d]))), 2)) built.add(k); } /* (2 cm: nor does one that is made touch any of it) */
+  for (let q = 0; q < m.tk.length; q++) { let off = m.tk[q] > KIND.bank; for (let r = 0; r < 3 && !off; r++) { const v = I[q * 3 + r]; off = Math.abs(P[v * 3 + 1] - m.nat[v]) * 100 > OFF; } if (off) { const T = [0, 1, 2].flatMap((r) => [0, 1, 2].map((d) => cm(P[I[q * 3 + r] * 3 + d]))); for (const k of over(T, 2)) if (ours(k)) built.add(k); if (city && TO[m.tk[q]] > GROUND && over(T).some((k) => city.near.has(k))) theirs.push([...T, TO[m.tk[q]]]); } } /* (2 cm: nor does one that is made touch any of it) */
   rails.take(c); railDecks(c); tunnels(c);
   let from = 0; for (let q = 0; q < m.tk.length; q++) if ([KIND.tarmac, KIND.kerb, KIND.pave, KIND.gravel].includes(m.tk[q])) from += 3; /* (after the surface's own: the decks' carriageways) */
   const R = m.rib; for (let t = from; t < R.kind.length; t += 3) { put(c.L.net.runs[R.id[t]].off === 'tube' ? FLOOR : DECK, ...[0, 1, 2].map((q) => Array.from(R.pos.subarray((t + q) * 3, (t + q) * 3 + 3)))); decks++; }
@@ -108,8 +117,11 @@ function wall([ax, az, bx, bz, nx, nz, tA, fA, tB, fB, o0, o1]) {
   const quad = (fl, ...q) => { if (fl) q.reverse(); const [a, b, c, d] = q.map((k) => V[k]); put(STONE, a, b, c); put(STONE, a, c, d); }; quad(!fwd, 4, 6, 7, 5); quad(fwd, 0, 2, 3, 1); quad(fwd, 1, 3, 7, 5); quad(!fwd, 0, 4, 5, 1); quad(!fwd, 6, 2, 3, 7); }
 
 if (cl) for (let c = 0; c < cl.n; c++) { const m = cl.sub * cl.sub; if (cl.D.subarray(c * m, c * m + m).some(Boolean)) for (const k of over([0, 1].flatMap((d) => [cl.x0 + (cl.K[c * 2] + d) * cl.sp, 0, cl.z0 + (cl.K[c * 2 + 1] + d) * cl.sp]).concat([cl.x0 + cl.K[c * 2] * cl.sp, 0, cl.z0 + cl.K[c * 2 + 1] * cl.sp]).map(cm))) squares.add(k); }
-const rim = new Set(); for (const k of built) { const [a, c] = k.split(',').map(Number); for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const q = key(a + i, c + j); if (!squares.has(q) && !built.has(q)) rim.add(q); squares.add(q); } }
-const made = (a, c) => { const k = key(a, c); return built.has(k) ? false : squares.has(k) ? true : undefined; };
+if (city) { for (const k of [...squares]) if (!ours(k) || !within(...k.split(',').map(Number))) squares.delete(k); for (const k of [...built]) if (!within(...k.split(',').map(Number))) built.delete(k); }
+const beside_ = (k) => { const [a, c] = k.split(',').map(Number); for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (!ours(key(a + i, c + j))) return true; return false; };
+if (city) for (const k of squares) if (beside_(k)) built.add(k);
+const rim = new Set(); for (const k of built) { const [a, c] = k.split(',').map(Number); for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const q = key(a + i, c + j); if (city && !built.has(q) && (!ours(q) || beside_(q) || !within(a + i, c + j))) continue; if (!squares.has(q) && !built.has(q)) rim.add(q); squares.add(q); } }
+const made = (a, c) => { const k = key(a, c); return built.has(k) || !ours(k) ? false : squares.has(k) ? true : undefined; };
 
 /* ---- the cut. Every new corner is worked out from its edge's lower end on, x before z: the same whichever triangle, chunk or square asks */
 const less = (p, q) => p[0] - q[0] || p[2] - q[2] || p[1] - q[1];
@@ -118,30 +130,46 @@ const half = (P, d, v, sg) => { const o = []; for (let i = 0; i < P.length; i++)
 const area = (a, b, c) => (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
 rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
 const beside = new Map(); for (const T of extra) for (const k of over(T)) (beside.get(k) || beside.set(k, []).get(k)).push(T);
+/* the land round a city: what is to be added to the city's squares, then how far everything is raised to meet it */
+const GND_ = new Map(), meets = new Map(); let nOwn = 0, own = [];
+if (city) {
+  sweep(); const N = new Set([...built]); city.measure((x, z) => w.sampleGrid(x / 100, z / 100) * 100, (k) => N.has(k)); const mid = (t) => [(t[0] + t[3] + t[6]) / 3, (t[1] + t[4] + t[7]) / 3, (t[2] + t[5] + t[8]) / 3];
+  city.join(theirs.filter((t) => (t[9] === DECK || t[9] === FLOOR) && area(t.slice(0, 3), t.slice(3, 6), t.slice(6, 9)) < 0).map(mid)); const C = city.over(theirs), by = new Map([...C.keys()].map((k) => [k, []])); for (const t of theirs) for (const k of over(t)) by.get(k)?.push(t);
+  mkdirSync(out, { recursive: true }); writeFileSync(out + '/cells.json', JSON.stringify([...city.cells].flatMap(([, M]) => [...M].map(([q, L]) => [Math.round(q / 1e6), q - Math.round(q / 1e6) * 1e6, ...L.map(Math.round)])))); for (const [k, T] of by) { const { near, far } = city.added(k, T); if (!near.length) continue; own.push([k, Int32Array.from([near.length, far.length, ...near.flat(), ...far.flat()])]); nOwn += near.length; }
+}
+/* is a square beside one of the city's, and so its ground moved */
+const moved = (k) => { if (!city) return false; let m = meets.get(k); if (m === undefined) meets.set(k, m = beside_(k)); return m; };
+const raised = ([x, y, z]) => { if (!moved(key(Math.floor(x / SIDE), Math.floor(z / SIDE)))) return [x, y, z]; const q = x + ',' + z; let d = GND_.get(q); if (d === undefined) GND_.set(q, d = city.sheet(x, z)); return [x, Math.round(y + d), z]; };
+const joined = ([x, y, z]) => { const d = city.built(x, y, z); return d ? [x, Math.round(y + d), z] : raised([x, y, z]); };
+/* a piece of ground at the city's border: its points there at the city's height, and the city's own points put in */
+const met = (P, k) => { const [a, c] = k.split(',').map(Number), o = P.map(([x, y, z]) => (x % SIDE === 0 || z % SIDE === 0 ? [x, city.meet(x, y, z), z] : [x, y, z])); for (let e = 0; e < 4; e++) { const E = city.edge(k, e); if (!E) continue; const ax = e < 2 ? 0 : 2, line = (e < 2 ? a : c) * SIDE + (e & 1 ? SIDE : 0); for (let i = 0; i < o.length; i++) { const p = o[i], q = o[(i + 1) % o.length]; if (p[ax] !== line || q[ax] !== line || p[2 - ax] === q[2 - ax]) continue; const lo = Math.min(p[2 - ax], q[2 - ax]), hi = Math.max(p[2 - ax], q[2 - ax]), M = E.filter((s) => s[0] > lo && s[0] < hi); if (!M.length) continue; if (p[2 - ax] > q[2 - ax]) M.reverse(); const f = (s) => { const y = Math.round(p[1] + (q[1] - p[1]) * (s[0] - p[2 - ax]) / (q[2 - ax] - p[2 - ax])), r = [0, 0, 0]; r[ax] = line; r[2 - ax] = s[0]; r[1] = city.meet(r[0], y, r[2]); return r; }; o.splice(i + 1, 0, ...M.map(f)); i += M.length; } } return o; };
 let nT = 0, none = 0, flips = 0, high = 0; const cuts = new Map(), tall = new Set(), TALL = 65400; /* (cm: from here on a square's heights go by 2 cm, squares.h TALL) */
-for (const k of built) {
+/* a height as it is stored: even in a tall square, and along its border in the one beside it too */
+const on = (v) => { const a = Math.floor(v / SIDE); return v === a * SIDE ? [a - 1, a] : [a]; }, stored = (k, p) => (tall.has(k) || (tall.size && (p[0] % SIDE === 0 || p[2] % SIDE === 0) && on(p[0]).some((a) => on(p[2]).some((c) => tall.has(key(a, c))))) ? 2 * Math.round(p[1] / 2) : p[1]);
+let row = null; for (const k of city ? [...built].sort((p, q) => { const [a, c] = p.split(',').map(Number), [b, d] = q.split(',').map(Number); return c - d || a - b; }) : built) {
   const [a, c] = k.split(',').map(Number), X0 = a * SIDE, Z0 = c * SIDE, X1 = X0 + SIDE, Z1 = Z0 + SIDE, T = [];
-  const cut = (P, kind, solid) => { P = half(half(half(half(P, 0, X0, 1), 0, X1, -1), 2, Z0, 1), 2, Z1, -1); if (P.length < 3) return; let best = 0, worst = -1; if (!solid) for (let s = 0; s < P.length; s++) { let l = Infinity; for (let i = 1; i + 1 < P.length; i++) l = Math.min(l, Math.abs(area(P[s], P[(s + i) % P.length], P[(s + i + 1) % P.length]))); if (l > worst) { worst = l; best = s; } }
+  if (city && row !== c) { row = c; sweep(); GND_.clear(); } const near_ = moved(k); const cut = (P, kind, solid) => { if (city) P = P.map(solid ? joined : raised); P = half(half(half(half(P, 0, X0, 1), 0, X1, -1), 2, Z0, 1), 2, Z1, -1); if (P.length < 3) return; if (near_ && !solid) P = met(P, k); let best = 0, worst = -1; if (!solid) for (let s = 0; s < P.length; s++) { let l = Infinity; for (let i = 1; i + 1 < P.length; i++) l = Math.min(l, Math.abs(area(P[s], P[(s + i) % P.length], P[(s + i + 1) % P.length]))); if (l > worst) { worst = l; best = s; } }
     for (let i = 1; i + 1 < P.length; i++) { const q = [P[best], P[(best + i) % P.length], P[(best + i + 1) % P.length]]; if (!solid) { const A = area(...q); if (!A) { none++; continue; } if (A > 0) flips++; } T.push([q, kind]); } };
   const i0 = Math.floor(X0 / 100 / S), i1 = Math.ceil(X1 / 100 / S), j0 = Math.floor(Z0 / 100 / S), j1 = Math.ceil(Z1 / 100 / S);
   for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const e = has.get(key(i, j)); if (!e) throw new Error(`${id}: no chunk ${i},${j} under square ${k}`); const m = rock(e), V = m.pos, I = m.idx; for (let q = 0; q < m.tk.length; q++) { const kind = TO[m.tk[q]]; if (kind === undefined) throw new Error(`${id}: a kind with no square's (${m.tk[q]})`); if (kind < 0) continue; const P = [0, 1, 2].map((r) => { const v = I[q * 3 + r] * 3; return [cm(V[v]), cm(V[v + 1]), cm(V[v + 2])]; }); if (Math.max(P[0][0], P[1][0], P[2][0]) <= X0 || Math.min(P[0][0], P[1][0], P[2][0]) >= X1 || Math.max(P[0][2], P[1][2], P[2][2]) <= Z0 || Math.min(P[0][2], P[1][2], P[2][2]) >= Z1) continue; cut(P, kind, false); } }
   for (const t of beside.get(k) || []) cut([t.slice(0, 3), t.slice(3, 6), t.slice(6, 9)], t[9], true);
-  let lo = Infinity, hi = -Infinity; for (const [q] of T) for (const p of q) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); } high = Math.max(high, hi - lo); if (hi - lo > TALL) tall.add(k); cuts.set(k, T);
+  let lo = Infinity, hi = -Infinity; for (const [q] of T) for (const p of q) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); } high = Math.max(high, hi - lo); if (hi - lo > TALL) { if (city) throw new Error(`${id}: ${k} is over 655 m high: not looked for here`); tall.add(k); } if (city) write(k, T); else cuts.set(k, T);
 }
-/* a height as it is stored: even in a tall square, and along its border in the one beside it too */
-const on = (v) => { const a = Math.floor(v / SIDE); return v === a * SIDE ? [a - 1, a] : [a]; }, stored = (k, p) => (tall.has(k) || (tall.size && (p[0] % SIDE === 0 || p[2] % SIDE === 0) && on(p[0]).some((a) => on(p[2]).some((c) => tall.has(key(a, c))))) ? 2 * Math.round(p[1] / 2) : p[1]);
-for (const [k, T] of cuts) {
+function write(k, T) {
   const [a, c] = k.split(',').map(Number), X0 = a * SIDE, Z0 = c * SIDE;
-  const Q = lines.get(k) || [], Y = T.some(([, kind]) => kind === WALK || kind === GRAVEL) ? ways.get(k) || [] : [], o = [T.length, Q.length, Y.length]; for (const [q, kind] of T) { for (const p of q) o.push(p[0] - X0, stored(k, p), p[2] - Z0); o.push(kind); } for (const [P, yel, wide] of Q) { o.push(P.length, yel, wide); for (const p of P) o.push(Math.min(SIDE, Math.max(0, p[0] - X0)), Math.round(p[1]), Math.min(SIDE, Math.max(0, p[2] - Z0))); } for (const { track, hw, p } of Y) { o.push(p.length / 2, track, hw); p.forEach((v, q) => o.push(v - (q & 1 ? Z0 : X0))); }
+  const Q = lines.get(k) || [], Y = T.some(([, kind]) => kind === WALK || kind === GRAVEL) ? ways.get(k) || [] : [], o = [T.length, Q.length, Y.length]; for (const [q, kind] of T) { for (const p of q) o.push(p[0] - X0, stored(k, p), p[2] - Z0); o.push(kind); } for (const [P, yel, wide] of Q) { o.push(P.length, yel, wide); for (const p of P) o.push(Math.min(SIDE, Math.max(0, p[0] - X0)), Math.round(city ? raised(p)[1] : p[1]), Math.min(SIDE, Math.max(0, p[2] - Z0))); } for (const { track, hw, p } of Y) { o.push(p.length / 2, track, hw); p.forEach((v, q) => o.push(v - (q & 1 ? Z0 : X0))); }
   nT += T.length; writeFileSync(`${out}/${a}_${c}.cut`, Int32Array.from(o));
   const sides = [[-1, 0], [1, 0], [0, -1], [0, 1]].reduce((m, [i, j], e) => m | (made(a + i, c + j) ? 1 << e : 0), 0), tips = [0, 1, 2, 3].reduce((m, q) => m | ([[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([i, j]) => made(a + (q & 1) + i, c + (q >> 1) + j)) ? 1 << q : 0), 0);
   writeFileSync(`${out}/${a}_${c}.edge`, Buffer.concat([Buffer.from(Int32Array.of(sides, tips).buffer), recipe(w, a, c, made, () => false, null, undefined, lifts)]));
 }
+for (const [k, T] of cuts) write(k, T);
+for (const [k, A] of own) writeFileSync(`${out}/${k.replace(',', '_')}.own`, A);
 /* which way each cell of the natural grid is split, in the squares the game makes: where its two diagonals are over CREASE m apart in the middle, and the layout's ground lies along one of them */
 const creases = []; { const CREASE = 1, G = w.real.hi; for (const k of squares) { if (built.has(k) || rim.has(k)) continue; const [a, c] = k.split(',').map(Number), b = recipe(w, a, c, made, () => false).buffer, [, , , , , i0, j0, ni] = new Int32Array(b, 0, 10), H = new Float32Array(b, 1712, ni * ni);
   for (let j = 0; j + 1 < ni; j++) for (let i = 0; i + 1 < ni; i++) { const x = G.x0 + (i0 + i + .5) * G.sp, z = G.z0 + (j0 + j + .5) * G.sp, o = j * ni + i, d = [(H[o + 1] + H[o + ni]) / 2, (H[o] + H[o + ni + 1]) / 2]; if (lifts?.at(i0 + i, j0 + j) || Math.floor(x * 100 / SIDE) !== a || Math.floor(z * 100 / SIDE) !== c || Math.abs(d[0] - d[1]) < CREASE || Math.max(...d) < wl - DEEP) continue; const y = w.sampleGrid(x, z), t = Math.abs(y - d[0]) < Math.abs(y - d[1]) ? 0 : 1; if (Math.abs(y - d[t]) < .05) creases.push(((j0 + j) * 4096 + i0 + i) * 2 + t); } } creases.sort((p, q) => p - q); }
-const bare = [...squares].filter((k) => !built.has(k)).map((k) => k.split(',').map(Number)); writeFileSync(`${out}/made.json`, JSON.stringify({ made: bare, rim: bare.filter(([a, c]) => rim.has(key(a, c))), creases }));
+const bare = [...squares].filter((k) => !built.has(k)).map((k) => k.split(',').map(Number)); writeFileSync(`${out}/made.json`, JSON.stringify({ made: bare, rim: bare.filter(([a, c]) => rim.has(key(a, c))), creases, ...(city ? { own: own.map(([k]) => k.split(',').map(Number)) } : {}) }));
 { const said = rails.write(out + '/rails'); if (said) console.log(`${id}: ${said}`); }
-for (const k of lines.keys()) if (!built.has(k)) throw new Error(`${id}: paint where there is no square (${k})`);
+for (const k of lines.keys()) if (!built.has(k) && !city) throw new Error(`${id}: paint where there is no square (${k})`);
 console.log(`${id}: ${built.size} squares and ${bare.length} to be made in the game (${rim.size} of them the rim; ${creases.length} cells' creases told), ${nT} triangles, ${marks} strips of paint, ${extra.length} triangles of structures (${decks} of decks' tarmac, ${walls} pieces of wall; ${(tubes / 1000).toFixed(1)} km of tunnels, ${portals} portals); ${none} slivers of nothing left out, ${flips} face down; the highest square ${high / 100} m from its lowest point to its highest, ${tall.size} in steps of 2 cm`);
+if (city) console.log(`${id}: beside the city: ${city.stats.joints} places where a bridge or a tunnel goes on in it, at most ${(city.stats.most / 100).toFixed(2)} m apart (at ${city.stats.at}); ${own.length} of its squares are given what they had not, ${nOwn} triangles: ${own.map(([k]) => k).join(' ')}`);
 process.exit(0);

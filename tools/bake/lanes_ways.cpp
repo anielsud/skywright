@@ -12,6 +12,10 @@
    Two       stretches that meet, or one that goes on: lane runs into lane, at the corner of their two lines.
    Ends      a street's end: a turn round into its other way. A one-way street that leads nowhere: its cars go there, out of sight.
    Walks     along the pavements there are, and over the road where a crossing is painted (the layout's circles, with a pavement on both sides).
+   --city    FOLDER: the squares of the city these lanes lie round (New York's): where a lane is cut because the city has roads of its own from there on (lanes_cut.mjs --round: `cuts`), it runs into the city's lanes
+             that begin there with nothing before them, and the city's that end there with nothing after them run into it: over JOIN m of road each of them goes from the one line to the other (several into one: they let
+             each other in as wherever lanes run together, kern/driving.h). A city's square that a lane runs into, or that lies under one, is written with what the city's own file has and that: the numbers of all that
+             was in it stay what they were.
    The ground must be stored under every road. A square that the game makes (kern/bare.h) has none by definition, since a road changes the ground it is on: one under a road means that squares and
    lanes are not of the same bake, and stops it. */
 #include "../../kern/ways.h"
@@ -21,10 +25,12 @@
 #include <dirent.h>
 #include <set>
 #include <sys/stat.h>
+#include <tuple>
+#include <unistd.h>
 namespace placed { static void forget() {} }
 extern "C" double p_clock() { return 0; }
 using std::pair; using squares::SIDE_M;
-static const double PI = 3.141592653589793, SHORT_M = 4, STOP = 10, OUT_M = 6, STEP_S = .5, FLAT_CM = 1.6, LEVEL = 1.2, CLEAR = 1.9, KERB_M = .1, PAVED = 1.8, SLOWS = 5, ROOM = 4, HOLDS = 7;
+static const double PI = 3.141592653589793, SHORT_M = 4, STOP = 10, OUT_M = 6, STEP_S = .5, FLAT_CM = 1.6, LEVEL = 1.2, CLEAR = 1.9, KERB_M = .1, PAVED = 1.8, JOIN = 60, SLOWS = 5, ROOM = 4, HOLDS = 7;
 static void die(const string& s) { fprintf(stderr, "lanes_ways: %s\n", s.c_str()); exit(1); }
 static string slurp(const string& f) { FILE* h = fopen(f.c_str(), "rb"); if (!h) die(f + ": not there"); string o; char b[1 << 16]; size_t n; while ((n = fread(b, 1, sizeof b, h))) o.append(b, n); fclose(h); return o; }
 static string gunzipped(const string& f) { gzFile g = gzopen(f.c_str(), "rb"); if (!g) die(f + ": not there"); string o; char b[1 << 16]; int n; while ((n = gzread(g, b, sizeof b)) > 0) o.append(b, (size_t)n); if (gzclose(g) != Z_OK || n < 0) die(f + ": broken"); return o; }
@@ -74,13 +80,13 @@ static bool nearby(const vector<C3>& a, const vector<C3>& b, double d) {
 }
 
 /* ---- the old lanes */
-struct In_ { vector<double> meta, start, x, y, z, on, width, oneway, kind, name, road, a, b, fwd, piece, from, to, deg, group, key, at, corner, rings; }; static In_ I; static vector<string> NAMES;
+struct In_ { vector<double> meta, start, x, y, z, on, width, oneway, kind, name, road, a, b, fwd, piece, from, to, deg, group, key, at, corner, rings, cuts; }; static In_ I; static vector<string> NAMES;
 static void readIn(const string& f) {
-  const string d = slurp(f); const double *p = (const double*)d.data(), *e = p + d.size() / 8; for (vector<double>* v : {&I.meta, &I.start, &I.x, &I.y, &I.z, &I.on, &I.width, &I.oneway, &I.kind, &I.name, &I.road, &I.a, &I.b, &I.fwd, &I.piece, &I.from, &I.to, &I.deg, &I.group, &I.key, &I.at, &I.corner, &I.rings}) { if (p >= e || p + 1 + (size_t)*p > e) die(f + ": cut short"); v->assign(p + 1, p + 1 + (size_t)*p); p += 1 + (size_t)*p; } if (p != e) die(f + ": not as lanes_cut.mjs writes it");
+  const string d = slurp(f); const double *p = (const double*)d.data(), *e = p + d.size() / 8; for (vector<double>* v : {&I.meta, &I.start, &I.x, &I.y, &I.z, &I.on, &I.width, &I.oneway, &I.kind, &I.name, &I.road, &I.a, &I.b, &I.fwd, &I.piece, &I.from, &I.to, &I.deg, &I.group, &I.key, &I.at, &I.corner, &I.rings, &I.cuts}) { if (p >= e || p + 1 + (size_t)*p > e) die(f + ": cut short"); v->assign(p + 1, p + 1 + (size_t)*p); p += 1 + (size_t)*p; } if (p != e) die(f + ": not as lanes_cut.mjs writes it");
   const string n = slurp(f + ".names"); for (size_t k = 0, q; (q = n.find('\n', k)) != string::npos; k = q + 1) NAMES.push_back(n.substr(k, q - k)); if (NAMES.empty() || !NAMES[0].empty()) die(f + ".names: its first line is not empty");
 }
 enum { HIGHWAY, MAIN, STREET }; static const double SPEED[4] = {27, 20, 11, 14}; static const int CLASS[4] = {0, 2, 6, 2}; /* (kern/lanes.h laneOf; ways.h l_class) */
-struct Lane_ { int road, piece, from, to, rev, arm0, arm1, group; double w, off, speed, s0, s1; int kind; Line_ L; bool dead, inner; vector<Bit> B; vector<int> id; double ex, ez, sx, sz; }; /* (arm0, arm1: which of its junctions' arms it leaves by and arrives on; ex, ez: the way it goes at its end; sx, sz: at its start; id: each piece's number in its square) */
+struct Lane_ { int road, piece, from, to, rev, arm0, arm1, group; double w, off, speed, s0, s1; int kind; Line_ L; bool dead, inner; vector<Bit> B; vector<int> id; double ex, ez, sx, sz; Sq cq = {}; int cityTo = -1, cityFrom = -1; }; /* (cityTo, cityFrom: the city's lane it runs into or comes from, by its number in square cq) (arm0, arm1: which of its junctions' arms it leaves by and arrives on; ex, ez: the way it goes at its end; sx, sz: at its start; id: each piece's number in its square) */
 static vector<Lane_> L_; static vector<vector<int>> OUT_, IN_;
 static const P* roadPt(int road, int i) { static P p; const int k = (int)I.start[road] + i; p = {I.x[k], I.z[k], I.y[k], 0, (u8)I.on[k]}; return &p; }
 static void lanes() {
@@ -115,7 +121,7 @@ static void through(int i, vector<int>& by, double len, vector<Way_>& o) {
 static void trim() {
   for (Lane_& l : L_) { measure(l.L); const double T = l.L.back().s; if (!(T > .1)) die("a lane of no length"); l.s0 = joint(l.from) ? lo(OUT_M, .4 * T) : 0; l.s1 = joint(l.to) ? T - lo(STOP, .4 * T) : T; }
   merge(); for (Lane_& l : L_) if (joint(l.from) && joint(l.to) && !l.inner) l.speed = lo(l.speed, sq(2 * SLOWS * hi(1, l.s1 - l.s0 - ROOM)));
-  for (bool more = true; more;) { more = false; for (size_t i = 0; i < L_.size(); i++) { if (L_[i].dead) continue; const vector<int> A = after((int)i); bool d = !(A.empty() && L_[i].rev >= 0); for (int k : A) d = d && L_[k].dead; if (d) L_[i].dead = more = true; } }
+  for (bool more = true; more;) { more = false; for (size_t i = 0; i < L_.size(); i++) { if (L_[i].dead) continue; const vector<int> A = after((int)i); bool d = !(A.empty() && (L_[i].rev >= 0 || L_[i].cityTo >= 0)); for (int k : A) d = d && L_[k].dead; if (d) L_[i].dead = more = true; } }
 }
 
 /* ---- the squares */
@@ -123,8 +129,41 @@ struct Lists {
 #define V_(name, T, g) vector<T> name;
   WAYS_IN(V_)
 #undef V_
-  struct Wide { vector<C3> l, t, w; vector<C3> j, p; } c; vector<int> names{0}; int name(int k) { for (size_t i = 0; i < names.size(); i++) if (names[i] == k) return (int)i; names.push_back(k); return (int)names.size() - 1; } }; /* (c: points in cm of the world) */
+  struct Wide { vector<C3> l, t, w; vector<C3> j, p, s; } c; size_t had = 0; /* (lanes that were in the city's own file) */ vector<pair<int, C3>> more; /* (city's lanes that now lead somewhere: which, {square, lane}) */ vector<int> names{0}; int name(int k) { for (size_t i = 0; i < names.size(); i++) if (names[i] == k) return (int)i; names.push_back(k); return (int)names.size() - 1; } }; /* (c: points in cm of the world) */
 static std::map<Sq, Lists> S_;
+/* the city's own files of ways, near the land round it; a square's lists begin with what is in its file */
+static std::map<Sq, string> CITY;
+static vector<C3> places(const i16* x, const i16* z, const i16* y, int n, const u16* each, i32 X, i32 Z, i32 Y) { vector<C3> o; int left = 0, at = 0; C3 p = {}; for (int k = 0; k < n; k++) { if (!left) { p = {X, Z, Y}; left = each ? each[at++] : 1; } p = {p.x + x[k], p.z + z[k], p.y + y[k]}; o.push_back(p); left--; } return o; }
+static Raw rawOf(Sq q) { const string& b = CITY[q]; Raw R = {}; const char* at = ""; if (const int e = unpack((const u8*)b.data(), (u32)b.size(), R, at)) die("the city's ways of square " + at_(q) + " do not open (" + std::to_string(e) + ", " + at + ")"); return R; }
+static Lists& listsOf(Sq q) {
+  const auto f = S_.find(q); if (f != S_.end()) return f->second; Lists& s = listsOf(q); if (!CITY.count(q)) return s; const Raw R = rawOf(q);
+#define TAKE_(name, T, g) s.name.assign(R.name, R.name + R.n[g]);
+  WAYS_IN(TAKE_)
+#undef TAKE_
+  const i32 X = q.first * 40000 + 20000, Z = q.second * 40000 + 20000, Y = R.base; s.c.l = places(R.l_x, R.l_z, R.l_y, (int)s.l_x.size(), R.l_n, X, Z, Y); s.c.t = places(R.t_x, R.t_z, R.t_y, (int)s.t_x.size(), R.t_n, X, Z, Y); s.c.w = places(R.w_x, R.w_z, R.w_y, (int)s.w_x.size(), R.w_n, X, Z, Y); s.c.j = places(R.j_x, R.j_z, R.j_y, (int)s.j_x.size(), 0, X, Z, Y); s.c.p = places(R.p_x, R.p_z, R.p_y, (int)s.p_x.size(), 0, X, Z, Y); s.c.s = places(R.s_x, R.s_z, R.s_y, (int)s.s_x.size(), 0, X, Z, Y);
+  s.names.clear(); const char* t = (const char*)R.text; for (int k = 0; k < R.names; k++) { const string w = t; t += w.size() + 1; int at = (int)(std::find(NAMES.begin(), NAMES.end(), w) - NAMES.begin()); if (at == (int)NAMES.size()) NAMES.push_back(w); s.names.push_back(at); } s.had = s.l_n.size(); return s;
+}
+static int slotNew() { OUT_.push_back({}); IN_.push_back({}); I.deg.push_back(2); return (int)OUT_.size() - 1; }
+static int nCuts = 0, nTo = 0, nFrom = 0, nAlone = 0; static vector<string> alone;
+/* where the city goes on: its lanes that begin (to) or end there with nothing beyond, on that road, that way, on that level */
+struct Mouth { Sq q; int lane; P p; double dx, dz, s, side; int name; float speed, w; };
+static vector<Mouth> mouths(const P& e, double dx, double dz, double off, double wide, bool to) {
+  vector<Mouth> o; const Sq me = sqOf(e.x, e.z); for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { const Sq q = {me.first + i, me.second + j}; if (!CITY.count(q)) continue; areset(); const Raw R = rawOf(q); const vector<C3> L = places(R.l_x, R.l_z, R.l_y, R.n[ways::G_LP], R.l_n, q.first * 40000 + 20000, q.second * 40000 + 20000, R.base);
+    for (int k = 0, at = 0; k < R.n[ways::G_L]; at += R.l_n[k++]) { const int m = R.l_n[k]; if ((to ? R.l_flags[k] >> 5 & 7 : R.l_flags[k] >> 8 & 7) != ways::MAP_END || (to ? R.l_from[k] : R.l_to[k]) >= 0 || (!to && R.l_nnext[k])) continue; const C3 &p = L[at + (to ? 0 : m - 1)], &n = L[at + (to ? 1 : m - 2)]; double ux = (to ? n.x - p.x : p.x - n.x) / 100., uz = (to ? n.z - p.z : p.z - n.z) / 100.; const double l = hi(1e-6, hyp2(ux, uz)); ux /= l; uz /= l;
+      const double rx = p.x / 100. - e.x, rz = p.z / 100. - e.z, s = rx * dx + rz * dz, side = rz * dx - rx * dz + off; if (ux * dx + uz * dz < .8 || ab(s) > JOIN || ab(side) > wide / 2 + 8 || ab(p.y / 100. - e.y) > 5) continue; o.push_back({q, k, {p.x / 100., p.z / 100., p.y / 100., 0, e.on}, ux, uz, s, side, 0, R.l_speed[k] * .2f, R.l_width[k] / 25.f}); } } return o;
+}
+static void joinCity() {
+  if (CITY.empty()) return; struct Try { double cost; int cut; Mouth m; }; struct End { int lane; bool to; }; vector<End> E; vector<Try> T; for (double c : I.cuts) { const int n = (int)c; nCuts++; for (int i : IN_[n]) E.push_back({i, true}); for (int i : OUT_[n]) E.push_back({i, false}); }
+  for (size_t k = 0; k < E.size(); k++) { const Lane_& l = L_[E[k].lane]; const P e = E[k].to ? l.L.back() : l.L.front(); for (const Mouth& m : mouths(e, E[k].to ? l.ex : l.sx, E[k].to ? l.ez : l.sz, l.off, l.w, E[k].to)) T.push_back({ab(m.side - l.off) + 2 * ab(m.p.y - e.y) + .02 * ab(m.s), (int)k, m}); }
+  std::sort(T.begin(), T.end(), [](const Try& a, const Try& b) { return a.cost < b.cost; }); std::map<std::tuple<int, int, int, bool>, int> taken; vector<vector<Mouth>> has(E.size()); for (const Try& t : T) if (taken.emplace(std::tuple{t.m.q.first, t.m.q.second, t.m.lane, E[t.cut].to}, t.cut).second) has[t.cut].push_back(t.m); /* (each of the city's to the nearest of these) */
+  for (size_t k = 0; k < E.size(); k++) { const int i = E[k].lane; const bool to = E[k].to; if (has[k].empty()) { nAlone++; const P& e = to ? L_[i].L.back() : L_[i].L.front(); char t[80]; snprintf(t, 80, "%s %.0f,%.0f,%.0f", to ? "to" : "from", e.x, e.z, e.y); alone.push_back(t); continue; }
+    measure(L_[i].L); const double len = L_[i].L.back().s; double near = 1e9, far = -1e9; for (const Mouth& m : has[k]) { near = lo(near, to ? m.s : -m.s); far = hi(far, to ? m.s : -m.s); } const double back = clampd(JOIN - near, 1, hi(1, len * .7)); (void)far; L_[i].L = to ? stretch(L_[i].L, 0, len - back) : stretch(L_[i].L, back, len); Line_& G = L_[i].L; measure(G);
+    const P a = to ? G.back() : G.front(), b = to ? G[G.size() - 2] : G[1]; const double l = hi(1e-6, hyp2(a.x - b.x, a.z - b.z)), ux = (to ? a.x - b.x : b.x - a.x) / l, uz = (to ? a.z - b.z : b.z - a.z) / l; const int node = slotNew(), old = to ? L_[i].to : L_[i].from; if (to) { L_[i].to = node; IN_[node].push_back(i); auto& v = IN_[old]; v.erase(std::find(v.begin(), v.end(), i)); L_[i].ex = ux; L_[i].ez = uz; } else { L_[i].from = node; OUT_[node].push_back(i); auto& v = OUT_[old]; v.erase(std::find(v.begin(), v.end(), i)); L_[i].sx = ux; L_[i].sz = uz; }
+    if (L_[i].rev >= 0) { L_[L_[i].rev].rev = -1; L_[i].rev = -1; }
+    for (const Mouth& m : has[k]) { Lane_ c = L_[i]; c.piece = -1 - (int)L_.size(); c.L.clear(); c.group = -1; c.speed = lo(L_[i].speed, (double)m.speed); if (!(c.speed > 1)) c.speed = L_[i].speed; c.cq = m.q; const P p = to ? a : m.p, q = to ? m.p : a; const double px = to ? ux : m.dx, pz = to ? uz : m.dz, qx = to ? m.dx : ux, qz = to ? m.dz : uz, D = hyp2(q.x - p.x, q.z - p.z), h = D / 3; if (D < 1) continue; const int n = (int)hi(3, std::ceil(D / 2));
+      for (int e = 0; e <= n; e++) { const double t = (double)e / n, u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, F = t * t * t; c.L.push_back({A * p.x + B * (p.x + px * h) + C * (q.x - qx * h) + F * q.x, A * p.z + B * (p.z + pz * h) + C * (q.z - qz * h) + F * q.z, p.y + (q.y - p.y) * t, 0, a.on}); }
+      c.sx = px; c.sz = pz; c.ex = qx; c.ez = qz; c.cityTo = to ? m.lane : -1; c.cityFrom = to ? -1 : m.lane; const int id = (int)L_.size(), end = slotNew(); c.from = to ? node : end; c.to = to ? end : node; OUT_[c.from].push_back(id); IN_[c.to].push_back(id); L_.push_back(c); (to ? nTo : nFrom)++; } }
+}
 static int from9(Sq me, Sq to) { const int i = to.first - me.first, j = to.second - me.second; if (ab(i) > 1 || ab(j) > 1) die("square " + at_(me) + " leads into " + at_(to) + ", which is not beside it"); return (j + 1) * 3 + i + 1; }
 struct Arm_ { int piece; bool atB; double ux, uz; int in, out, group, name, cls, road, cross; double w; };
 struct Node_ { int id; double x, z, y; Sq q; int num, signal; vector<Arm_> A; vector<int> all, in, out; vector<P> at; }; static vector<Node_> N_; static vector<int> nodeOf;
@@ -141,21 +180,25 @@ static void number() {
   for (Lane_& l : L_) if (!l.inner) l.B = cut(ground(stretch(l.L, l.s0, l.s1)));
   /* (a street's end and the way back from it are in one square) */
   for (Lane_& l : L_) if (after((int)(&l - &L_[0])).empty() && l.rev >= 0 && !joint(l.to)) { Bit &a = l.B.back(), &b = L_[l.rev].B.front(); if (a.q != b.q) { Bit& s = lengthOf(a.L) < lengthOf(b.L) ? a : b; s.q = &s == &a ? b.q : a.q; } }
-  for (Lane_& l : L_) for (Bit& b : l.B) { Lists& s = S_[b.q]; l.id.push_back((int)s.l_n.size()); s.l_n.push_back(0); }
-  for (Node_& n : N_) { Lists& s = S_[n.q]; n.num = (int)s.j_kind.size(); s.j_kind.push_back(n.signal >= 0 ? ways::J_SIGNALS : ways::J_FREE); }
-  for (auto& [q, s] : S_) s.l_n.clear();
+  for (Lane_& l : L_) for (Bit& b : l.B) { Lists& s = listsOf(b.q); l.id.push_back((int)s.l_n.size()); s.l_n.push_back(0); }
+  for (Node_& n : N_) { Lists& s = listsOf(n.q); n.num = (int)s.j_kind.size(); s.j_kind.push_back(n.signal >= 0 ? ways::J_SIGNALS : ways::J_FREE); }
+  for (auto& [q, s] : S_) s.l_n.resize(s.had);
 }
 static void put(vector<C3>& to, vector<u16>& n, const vector<C3>& P) { to.insert(to.end(), P.begin(), P.end()); n.push_back((u16)P.size()); }
 static u8 u8of(double v) { return (u8)clampd(std::lround(v), 0, 255); }
 static vector<vector<vector<C3>>> PIECE; /* (each lane's pieces' points) */
 static void writeLanes() {
   PIECE.resize(L_.size()); std::map<Sq, vector<pair<int, int>>> O; for (size_t i = 0; i < L_.size(); i++) for (size_t k = 0; k < L_[i].B.size(); k++) { PIECE[i].push_back(thin(L_[i].B[k].L)); O[L_[i].B[k].q].push_back({(int)i, (int)k}); }
-  for (auto& [q, V] : O) { Lists& s = S_[q]; for (auto [i, k] : V) {
+  for (auto& [q, V] : O) { Lists& s = listsOf(q); for (auto [i, k] : V) {
     const Lane_& l = L_[i]; const Bit& b = l.B[k]; const int last = (int)l.B.size() - 1; if (l.id[k] != (int)s.l_n.size()) die("lanes out of their order"); put(s.c.l, s.l_n, PIECE[i][k]); s.l_width.push_back(u8of(l.off ? l.w * 25 : lo(l.w * 50, 255))); s.l_speed.push_back(u8of(l.speed * 5)); s.l_class.push_back((u8)CLASS[l.kind]); s.l_name.push_back((u16)s.name((int)I.name[l.road])); s.l_merge_dm.push_back(0); s.l_split_dm.push_back(0);
     int on = 0; for (const P& p : b.L) on |= p.on; int fl_ = (on & 1 ? ways::F_BRIDGE : 0) | (on & 2 ? ways::F_TUNNEL : 0) | (l.off ? 0 : ways::F_ONEWAY) | (l.dead ? ways::F_DEAD : 0) | (!on && lengthOf(b.L) >= 60 ? ways::F_OPEN : 0); int tw = -1; if (l.rev >= 0) { const Lane_& r = L_[l.rev]; double best = 1e9; const double T = l.L.back().s, me = (b.L.front().s + b.L.back().s) / 2; for (size_t e = 0; e < r.B.size(); e++) if (r.B[e].q == q) { const double d = ab(T - (r.B[e].L.front().s + r.B[e].L.back().s) / 2 - me); if (d < best) { best = d; tw = r.id[e]; } } if (k == last && !joint(l.to) && after(i).empty()) tw = r.B[0].q == q ? r.id[0] : -1; }
-    int to = -1, toSq = 4, toLeg = 255, fr = -1, frSq = 4, frLeg = 255, ctl = 0, group = 255, nn = 0; if (k < last) { s.n_sq.push_back((u8)from9(q, l.B[k + 1].q)); s.n_lane.push_back((u16)l.id[k + 1]); nn = 1; } else if (joint(l.to)) { const Node_& n = N_[nodeOf[l.to]]; to = n.num; toSq = from9(q, n.q); toLeg = l.arm1; if (n.signal >= 0) { ctl = ways::C_SIGNAL; group = l.group; } } else { for (int x : after(i)) { s.n_sq.push_back((u8)from9(q, L_[x].B[0].q)); s.n_lane.push_back((u16)L_[x].id[0]); nn++; } if (!nn) fl_ |= (l.rev >= 0 ? ways::STREET_END : ways::SIGNS_END) << 8; }
-    if (!k && joint(l.from)) { const Node_& n = N_[nodeOf[l.from]]; fr = n.num; frSq = from9(q, n.q); frLeg = l.arm0; } else if (!k) { bool any = false; for (int x : IN_[l.from]) any |= x != l.rev; if (!any) fl_ |= (l.rev >= 0 ? ways::STREET_END : ways::SIGNS_END) << 5; }
+    int to = -1, toSq = 4, toLeg = 255, fr = -1, frSq = 4, frLeg = 255, ctl = 0, group = 255, nn = 0; if (k < last) { s.n_sq.push_back((u8)from9(q, l.B[k + 1].q)); s.n_lane.push_back((u16)l.id[k + 1]); nn = 1; } else if (joint(l.to)) { const Node_& n = N_[nodeOf[l.to]]; to = n.num; toSq = from9(q, n.q); toLeg = l.arm1; if (n.signal >= 0) { ctl = ways::C_SIGNAL; group = l.group; } } else if (l.cityTo >= 0) { s.n_sq.push_back((u8)from9(q, l.cq)); s.n_lane.push_back((u16)l.cityTo); nn = 1; listsOf(l.cq).more.push_back({l.cityTo, {0, 0, 0}}); } else { for (int x : after(i)) { s.n_sq.push_back((u8)from9(q, L_[x].B[0].q)); s.n_lane.push_back((u16)L_[x].id[0]); nn++; } if (!nn) fl_ |= (l.rev >= 0 ? ways::STREET_END : ways::SIGNS_END) << 8; }
+    if (!k && joint(l.from)) { const Node_& n = N_[nodeOf[l.from]]; fr = n.num; frSq = from9(q, n.q); frLeg = l.arm0; } else if (!k && l.cityFrom >= 0) listsOf(l.cq).more.push_back({l.cityFrom, {(q.second - l.cq.second + 1) * 3 + q.first - l.cq.first + 1, l.id[0], 1}}); else if (!k) { bool any = false; for (int x : IN_[l.from]) any |= x != l.rev; if (!any) fl_ |= (l.rev >= 0 ? ways::STREET_END : ways::SIGNS_END) << 5; }
     s.l_flags.push_back((u16)fl_); s.l_twin.push_back((i16)tw); s.l_ctl.push_back((u8)ctl); s.l_group.push_back((u8)group); s.l_to.push_back((i16)to); s.l_to_sq.push_back((u8)toSq); s.l_to_leg.push_back((u8)toLeg); s.l_from.push_back((i16)fr); s.l_from_sq.push_back((u8)frSq); s.l_from_leg.push_back((u8)frLeg); s.l_nnext.push_back((u8)nn); } }
+}
+/* the city's lanes that go on now, or are come to: they no longer end or begin with nothing; where they lead goes in among the others' */
+static void goOn() {
+  for (auto& [q, s] : S_) for (const auto& [k, to] : s.more) { if (!to.y) { s.l_flags[k] &= (u16)~(7 << 5); continue; } int at = 0; for (int i = 0; i < k; i++) at += s.l_nnext[i]; s.n_sq.insert(s.n_sq.begin() + at, (u8)to.x); s.n_lane.insert(s.n_lane.begin() + at, (u16)to.z); s.l_nnext[k]++; s.l_flags[k] &= (u16)~(7 << 8 | ways::F_DEAD); }
 }
 /* ---- the junctions: their turns, arms, lights */
 static int nTurn = 0, nMeet = 0; static vector<vector<C3>> TURNS; static vector<int> MOVED; 
@@ -168,7 +211,7 @@ static Line_ turn(const Lane_& a, const Lane_& b, double& bend) {
 }
 static void writeNodes() {
   for (const Node_& n : N_) {
-    Lists& s = S_[n.q]; const int t0 = (int)s.t_n.size(); if (n.num != (int)s.j_x.size()) die("junctions out of their order"); s.c.j.push_back({cm(n.x), cm(n.z), cm(n.y)}); s.j_x.push_back(0); s.j_groups.push_back(n.signal >= 0 ? 2 : 0); double off = n.signal >= 0 ? I.at[n.signal * 4 + 3] : 0; s.j_offset.push_back((u16)std::lround(off * 100)); s.j_turn0.push_back((u16)t0); s.j_nlegs.push_back((u16)n.A.size());
+    Lists& s = listsOf(n.q); const int t0 = (int)s.t_n.size(); if (n.num != (int)s.c.j.size()) die("junctions out of their order"); s.c.j.push_back({cm(n.x), cm(n.z), cm(n.y)}); s.j_x.push_back(0); s.j_groups.push_back(n.signal >= 0 ? 2 : 0); double off = n.signal >= 0 ? I.at[n.signal * 4 + 3] : 0; s.j_offset.push_back((u16)std::lround(off * 100)); s.j_turn0.push_back((u16)t0); s.j_nlegs.push_back((u16)n.A.size());
     for (const Arm_& a : n.A) { s.g_yaw.push_back((i16)std::lround(jatan2(a.ux, -a.uz) * 18000 / PI)); s.g_name.push_back((u16)s.name(a.name)); s.g_class.push_back((u8)a.cls); s.g_in.push_back((u8)a.in); s.g_out.push_back((u8)a.out); s.g_group.push_back((u8)a.group); s.g_ctl.push_back(n.signal >= 0 && a.in ? ways::C_SIGNAL : 0); s.g_cross.push_back(-1); }
     struct T_ { int a, b; vector<C3> p; }; vector<T_> T; for (int i : n.in) { vector<Way_> A; { vector<int> by; through(i, by, 0, A); } if (A.empty() && L_[i].rev >= 0) A.push_back({{}, L_[i].rev, 0}); for (const Way_& w : A) { const int k = w.to; const Lane_ &a = L_[i], &b = L_[k]; double bend = 0, v = 1e9; Line_ G; int at = i; for (size_t u = 0; u <= w.by.size(); u++) { const Lane_ &c = L_[at], &d = L_[u < w.by.size() ? w.by[u] : k]; double by; const Line_ t = turn(c, d, by); bend += by; G.insert(G.end(), t.begin() + (G.empty() ? 0 : 1), t.end()); if (u < w.by.size()) { const Line_ e = ground(stretch(d.L, d.s0, d.s1)); G.insert(G.end(), e.begin() + 1, e.end()); }
           const bool apart = hyp2(d.L.front().x - c.L.back().x, d.L.front().z - c.L.back().z) >= .6; /* (the old cars slowed for a turn only where the lanes do not meet) */ v = lo(v, lo(c.speed, d.speed) * (apart ? .6 : 1)); at = u < w.by.size() ? w.by[u] : k; }
@@ -181,7 +224,7 @@ static void writeNodes() {
 }
 /* ---- the walks */
 static int nWalk[3] = {}; static double mWalk = 0;
-static void walk(const Line_& L, int kind, Sq q, int joint_, int leg) { Lists& s = S_[q]; put(s.c.w, s.w_n, thin(L)); s.w_width.push_back(u8of(kind == 2 ? 150 : PAVED * 50)); s.w_kind.push_back((u8)kind); s.w_joint.push_back((i16)joint_); s.w_leg.push_back((u8)leg); nWalk[kind]++; mWalk += lengthOf(L); }
+static void walk(const Line_& L, int kind, Sq q, int joint_, int leg) { Lists& s = listsOf(q); put(s.c.w, s.w_n, thin(L)); s.w_width.push_back(u8of(kind == 2 ? 150 : PAVED * 50)); s.w_kind.push_back((u8)kind); s.w_joint.push_back((i16)joint_); s.w_leg.push_back((u8)leg); nWalk[kind]++; mWalk += lengthOf(L); }
 static void walks() {
   struct End { double x, z; int run; }; vector<End> E; struct Over { int road; double s; int node, arm; }; std::map<int, vector<Over>> O; int run = 0; const int R = (int)I.meta[1]; std::set<int> driven; for (const Lane_& l : L_) driven.insert(l.road);
   const auto kindAt = [](double x, double z, double y, double* h = 0) { squares::Face f; if (!squares::at(x, z, y, f)) return -1; if (h) *h = f.y; return f.kind; };
@@ -189,7 +232,7 @@ static void walks() {
     const auto side = [&](double s, int e, double by) { const P p = along(C, s), a = along(C, hi(0, s - .5)), b = along(C, lo(T, s + .5)); const double dx = b.x - a.x, dz = b.z - a.z, l = hi(1e-6, hyp2(dx, dz)); return P{p.x - dz / l * by * e, p.z + dx / l * by * e, p.y, s, 0}; };
     vector<double> X; for (size_t k = 0; k + 2 < I.rings.size(); k += 3) { const double x = I.rings[k], z = I.rings[k + 1], rr = I.rings[k + 2]; for (const P& p : C) if (hyp2(p.x - x, p.z - z) < .6) { for (int e : {-1, 1}) { const double s = p.s + e * (rr + 2); if (s < 1 || s > T - 1) continue; const P a = side(s, -1, off), b = side(s, 1, off), m = along(C, s); const int km = kindAt(m.x, m.z, m.y); if (kindAt(a.x, a.z, a.y) != squares::WALK || kindAt(b.x, b.z, b.y) != squares::WALK || (km != squares::ROAD && km != squares::DECK)) continue; bool near = false; for (double u : X) near |= ab(u - s) < 3; if (near) continue; X.push_back(s);
           Line_ W{a, m, b}; measure(W); W = ground(W); int nd = -1, arm = -1; for (size_t j = 0; j < N_.size(); j++) for (const P& o : N_[j].at) if (hyp2(o.x - x, o.z - z) < 1) { nd = (int)j; const double dx = (m.x - x), dz = (m.z - z), l = hi(1e-6, hyp2(dx, dz)); double best = .7; for (size_t g = 0; g < N_[j].A.size(); g++) { const Arm_& A = N_[j].A[g]; const double c = A.road == r ? (A.ux * dx + A.uz * dz) / l : -1; if (c > best) { best = c; arm = (int)g; } } }
-          const Sq q = nd >= 0 ? N_[nd].q : sqOf(m.x, m.z); if (nd >= 0 && arm < 0) nd = -1; Lists& L = S_[q]; if (nd >= 0) { int g0 = 0; for (int j = 0; j < N_[nd].num; j++) g0 += L.j_nlegs[j]; if (L.g_cross[g0 + arm] < 0) L.g_cross[g0 + arm] = (i16)L.w_n.size(); } walk(W, 2, q, nd >= 0 ? N_[nd].num : -1, nd >= 0 ? arm : 255); } break; } }
+          const Sq q = nd >= 0 ? N_[nd].q : sqOf(m.x, m.z); if (nd >= 0 && arm < 0) nd = -1; Lists& L = listsOf(q); if (nd >= 0) { int g0 = 0; for (int j = 0; j < N_[nd].num; j++) g0 += L.j_nlegs[j]; if (L.g_cross[g0 + arm] < 0) L.g_cross[g0 + arm] = (i16)L.w_n.size(); } walk(W, 2, q, nd >= 0 ? N_[nd].num : -1, nd >= 0 ? arm : 255); } break; } }
     vector<double> S; for (double s = 0; s < T; s += STEP_S) S.push_back(s); S.push_back(T); S.insert(S.end(), X.begin(), X.end()); std::sort(S.begin(), S.end());
     for (int e : {-1, 1}) { Line_ W; const auto end = [&] { if (W.size() > 1) { Line_ M = W; measure(M); if (lengthOf(M) >= 3) { E.push_back({M.front().x, M.front().z, run}); E.push_back({M.back().x, M.back().z, run}); run++; for (const Bit& b : cut(M)) walk(b.L, 0, b.q, -1, 255); } } W.clear(); };
       for (double s : S) { P p = side(s, e, off); double h; if (kindAt(p.x, p.z, p.y, &h) != squares::WALK) { end(); continue; } p.y = h; if (!W.empty() && hyp2(p.x - W.back().x, p.z - W.back().z) < .02) continue; W.push_back(p); if (std::find(X.begin(), X.end(), s) != X.end()) { end(); W.push_back(p); } } end(); } }
@@ -203,15 +246,16 @@ static void steps(Sq q, i32 base, const vector<C3>& P, const vector<u16>* n, vec
   x.clear(); z.clear(); y.clear(); const i32 X = q.first * 40000 + 20000, Z = q.second * 40000 + 20000; size_t left = 0, at = 0; C3 was = {}; for (const C3& p : P) { const C3 r = {p.x - X, p.z - Z, p.y - base}; for (i32 v : {r.x, r.z, r.y}) if (v < -32000 || v > 32000) die("square " + at_(q) + ": something in it lies more than 320 m from its middle, or from the middle of its heights"); if (!left) { was = {}; left = n ? (*n)[at++] : 1; } x.push_back((i16)(r.x - was.x)); z.push_back((i16)(r.z - was.z)); y.push_back((i16)(r.y - was.y)); was = r; left--; }
 }
 int main(int n, char** v) {
-  if (n != 3) { fprintf(stderr, "lanes_ways <lanes> <folder of squares>\n"); return 2; } readIn(v[1]); const string D = v[2]; vector<Sq> Q; DIR* d = opendir((D + "/n").c_str()); if (!d) die(D + "/n: not there"); while (dirent* e = readdir(d)) { int a, c, k = 0; if (sscanf(e->d_name, "%d_%d.gz%n", &a, &c, &k) == 2 && k && !e->d_name[k]) Q.push_back({a, c}); } closedir(d); if (Q.empty()) die(D + "/n: no squares");
+  const string N_CITY = n == 5 && !strcmp(v[3], "--city") ? v[4] : ""; if (n != 3 && N_CITY.empty()) { fprintf(stderr, "lanes_ways <lanes> <folder of squares> [--city <folder of the city's>]\n"); return 2; } readIn(v[1]); const string D = v[2]; vector<Sq> Q; std::set<Sq> cityOnly; DIR* d = opendir((D + "/n").c_str()); if (!d) die(D + "/n: not there"); while (dirent* e = readdir(d)) { int a, c, k = 0; if (sscanf(e->d_name, "%d_%d.gz%n", &a, &c, &k) == 2 && k && !e->d_name[k]) Q.push_back({a, c}); } closedir(d); if (Q.empty()) die(D + "/n: no squares");
+  if (!N_CITY.empty()) { std::set<Sq> S(Q.begin(), Q.end()); for (Sq q : vector<Sq>(Q)) for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { const Sq k = {q.first + i, q.second + j}; const string f = "/" + std::to_string(k.first) + "_" + std::to_string(k.second) + ".gz"; if (!access((N_CITY + "/t" + f).c_str(), R_OK)) CITY.emplace(k, gunzipped(N_CITY + "/t" + f)); if (!S.count(k) && !access((N_CITY + "/n" + f).c_str(), R_OK)) { S.insert(k); Q.push_back(k); cityOnly.insert(k); } } }
   { int a0 = 1 << 30, a1 = -a0, c0 = a0, c1 = -a0; for (Sq q : Q) { a0 = lo(a0, q.first); a1 = hi(a1, q.first); c0 = lo(c0, q.second); c1 = hi(c1, q.second); } vector<u8> is((a1 - a0 + 1) * (c1 - c0 + 1), 0); for (Sq q : Q) is[(q.second - c0) * (a1 - a0 + 1) + q.first - a0] = 1; squares::index(a0, c0, a1 - a0 + 1, c1 - c0 + 1, is.data());
-    for (Sq q : Q) { const string f = "/" + std::to_string(q.first) + "_" + std::to_string(q.second) + ".gz", F = gunzipped(D + "/f" + f), N = gunzipped(D + "/n" + f); areset(); squares::Head* H = 0; int sea = 0; for (; sea < 3 && !H; sea++) H = squares::open((const u8*)F.data(), (u32)F.size(), q.first, q.second, 1, sea); if (!H) die("f" + f + ": " + squares::SAID[squares::err]); squares::Head* G = squares::open((const u8*)N.data(), (u32)N.size(), q.first, q.second, 0, sea - 1, H); if (!G) die("n" + f + ": " + squares::SAID[squares::err]); squares::Head* K = (squares::Head*)halloc(G->bytes); memcpy((void*)K, G, G->bytes); if (!squares::put(K)) die("n" + f + ": no place for it"); } }
-  lanes(); corners(); trim(); nodes(); number(); writeLanes(); writeNodes(); walks();
+    for (Sq q : Q) { const string f = "/" + std::to_string(q.first) + "_" + std::to_string(q.second) + ".gz", &W = cityOnly.count(q) ? N_CITY : D, F = gunzipped(W + "/f" + f), N = gunzipped(W + "/n" + f); areset(); squares::Head* H = 0; int sea = 0; for (; sea < 3 && !H; sea++) H = squares::open((const u8*)F.data(), (u32)F.size(), q.first, q.second, 1, sea); if (!H) die("f" + f + ": " + squares::SAID[squares::err]); squares::Head* G = squares::open((const u8*)N.data(), (u32)N.size(), q.first, q.second, 0, sea - 1, H); if (!G) die("n" + f + ": " + squares::SAID[squares::err]); squares::Head* K = (squares::Head*)halloc(G->bytes); memcpy((void*)K, G, G->bytes); if (!squares::put(K)) die("n" + f + ": no place for it"); } }
+  lanes(); corners(); joinCity(); trim(); nodes(); number(); writeLanes(); goOn(); writeNodes(); walks();
   mkdir((D + "/t").c_str(), 0755); size_t bytes = 0, raw = 0; int nl = 0, nj = 0;
   double km = 0, wx = 0, wz = 0, most = -1; vector<double> off; int astray = 0, over = 0, all = 0;
   for (auto& [q, s] : S_) {
-    areset(); Raw R = {}; R.a = q.first; R.c = q.second; i32 y0 = 1 << 30, y1 = -(1 << 30); for (const vector<C3>* L : {&s.c.l, &s.c.t, &s.c.w, &s.c.j, &s.c.p}) for (const C3& p : *L) { y0 = lo(y0, p.y); y1 = hi(y1, p.y); } R.base = y1 < y0 ? 0 : y1 - y0 < 30000 ? y0 : y0 + (y1 - y0) / 2;
-    steps(q, R.base, s.c.l, &s.l_n, s.l_x, s.l_z, s.l_y); steps(q, R.base, s.c.t, &s.t_n, s.t_x, s.t_z, s.t_y); steps(q, R.base, s.c.w, &s.w_n, s.w_x, s.w_z, s.w_y); steps(q, R.base, s.c.j, 0, s.j_x, s.j_z, s.j_y); steps(q, R.base, s.c.p, 0, s.p_x, s.p_z, s.p_y);
+    areset(); Raw R = {}; R.a = q.first; R.c = q.second; i32 y0 = 1 << 30, y1 = -(1 << 30); for (const vector<C3>* L : {&s.c.l, &s.c.t, &s.c.w, &s.c.j, &s.c.p, &s.c.s}) for (const C3& p : *L) { y0 = lo(y0, p.y); y1 = hi(y1, p.y); } R.base = y1 < y0 ? 0 : y1 - y0 < 30000 ? y0 : y0 + (y1 - y0) / 2;
+    steps(q, R.base, s.c.l, &s.l_n, s.l_x, s.l_z, s.l_y); steps(q, R.base, s.c.t, &s.t_n, s.t_x, s.t_z, s.t_y); steps(q, R.base, s.c.w, &s.w_n, s.w_x, s.w_z, s.w_y); steps(q, R.base, s.c.j, 0, s.j_x, s.j_z, s.j_y); steps(q, R.base, s.c.p, 0, s.p_x, s.p_z, s.p_y); steps(q, R.base, s.c.s, 0, s.s_x, s.s_z, s.s_y);
     for (i32& k : R.n) k = -1;
 #define GIVE_(name, T, g) if (R.n[g] >= 0 && R.n[g] != (i32)s.name.size()) die("square " + at_(q) + ": " #name " is of another length than what goes with it"); R.n[g] = (i32)s.name.size(); s.name.push_back(0); R.name = s.name.data();
     WAYS_IN(GIVE_)
@@ -224,5 +268,5 @@ int main(int n, char** v) {
   }
   std::sort(off.begin(), off.end()); double old = 0; for (const Lane_& l : L_) old += l.L.back().s; double inside = 0; for (const auto& t : TURNS) for (size_t k = 1; k < t.size(); k++) inside += hyp2(t[k].x - t[k - 1].x, t[k].z - t[k - 1].z) / 1e5;
   printf("%zu squares with ways: %d lanes (%zu before they were cut), %.1f km and %.1f km of turns; the old lanes %.1f km\n%d junctions (%d lanes between them left out), %zu with lights, %d turns, %d meetings; walks: %d along pavements, %d round corners, %d over roads, %.1f km\n", S_.size(), nl, L_.size(), km, inside, old / 1000, nj, nInner, I.key.size(), nTurn, nMeet, nWalk[0], nWalk[1], nWalk[2], mWalk / 1000);
-  if (!off.empty()) printf("off the ground: %.1f cm at most (at %.1f, %.1f), 99 %% under %.1f cm; %.2f %% of the way not on tarmac, %d places off the squares\n", off.back() * 100, wx, wz, off[(size_t)(off.size() * .99)] * 100, 100. * over / all, astray); printf("%.1f KB, %.1f KB unpacked\n", bytes / 1e3, raw / 1e3); return 0;
+  if (!off.empty()) printf("off the ground: %.1f cm at most (at %.1f, %.1f), 99 %% under %.1f cm; %.2f %% of the way not on tarmac, %d places off the squares\n", off.back() * 100, wx, wz, off[(size_t)(off.size() * .99)] * 100, 100. * over / all, astray); if (!CITY.empty()) { printf("at the city: %d places where a lane is cut; %d of its lanes come to from here, %d lead here; %d ends that meet none of its:", nCuts, nTo, nFrom, nAlone); for (const string& a : alone) printf(" (%s)", a.c_str()); printf("\n"); } printf("%.1f KB, %.1f KB unpacked\n", bytes / 1e3, raw / 1e3); return 0;
 }
