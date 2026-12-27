@@ -53,7 +53,7 @@ static void drawLine(Shown& l, const Common& c) {
     case D_TUNNEL: l.kit->begin(); rooms::tunnelNow(*(Chamber*)p, on, v); break; case D_HANGAR: l.kit->begin(); rooms::hangarNow(*(Chamber*)p, on, v, c.P, l.out); break; // v: rooms.h
     case D_THRONG: ((Throng*)p)->frame(on); l.out[0] = ((Throng*)p)->tiles; break;
     case D_GROUND: ground::frame(*(Ground*)p, on, v, l.out); break; // v: where what it draws is now (scene.h)
-    case D_SQUARES: { Sheets* H = (Sheets*)p; Soil& s = *(Soil*)(uptr)v[0]; const Stage& S = *(const Stage*)(uptr)v[1]; soilTo(*H, s, H->mat[mat::squares_pave] ? S.pic(pic::lots) : 0, S.read(pic::lots) | aniso(S.sharp())); rims(*H, s); H->frame(on); break; } // v: the World's ground, the Stage
+    case D_SQUARES: { Sheets* H = (Sheets*)p; Soil& s = *(Soil*)(uptr)v[0]; const Stage& S = *(const Stage*)(uptr)v[1]; soilTo(*H, s, H->mat[mat::squares_pave] ? S.pic(pic::lots) : 0, S.read(pic::lots) | aniso(S.sharp()), v[2] != 0); rims(*H, s); H->frame(on); break; } // v: the World's ground, the Stage, whether fine cliffs are in the squares
     case D_AIR: { Air* a = (Air*)p; a->w = (Weather*)(uptr)v[0]; a->w->give(*a); if (a->tables) for (int k = 0; k < a->tables->n; k++) if (a->tables->p[k]->w == a->w) a->tables->p[k]->give(a); a->step(); l.out[0] = a->up; break; }
     case D_SLOTS: { Air* a = (Air*)p; a->t.clear(); if (v[0]) a->told = 0; a->globals(); PEN.t.clear(); join(PEN.t, a->t); break; }
     case D_DOME: ((Dome*)p)->frame(on); break;

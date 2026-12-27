@@ -24,7 +24,8 @@ import { landed } from './groundDoor.js';
 import { textAt } from './placeK.js';
 import { STEP } from './stepClock.js';
 import { siteBytes, nearFirst } from './packs.js';
-import { recipe, outer, creasesOf } from './bare.js';
+import { recipe, outer, creasesOf, liftsOf } from './bare.js';
+import { cliffLevel } from './layout/cliffData.js';
 
 export const SIDE = 400;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
@@ -95,8 +96,13 @@ export class Squares {
   // the bytes of one of its files; where there is a bed, what is known of the ground on a square's borders before them; that alone where the square is made here. One beside the old terrain waits till that is built
   async bytes(path) {
     const [, what, a, c] = /([nftp])\/(-?\d+)_(-?\d+)\.gz/.exec(path.slice(this.dir.length)) || [], [A, C] = [+a, +c], own = what === 'n' || what === 'f', z = own && this.made(A, C) ? null : await this.read(path); if (!this.index.bed || !own) return z;
-    if (outer(A, C, this.made, this.rim) && !this.w?.ground?.Hh) { await null; if (!this.gone && !this.w.ground?.Hh) await new Promise((f) => this.late.push(f)); } if (this.gone) return z ?? new Uint8Array(0); return recipe(this.w, A, C, this.made, this.rim, z, (this.creases ||= creasesOf(this.w, this.index.x)));
+    if (outer(A, C, this.made, this.rim) && !this.w?.ground?.Hh) { await null; if (!this.gone && !this.w.ground?.Hh) await new Promise((f) => this.late.push(f)); } if (this.gone) return z ?? new Uint8Array(0); return recipe(this.w, A, C, this.made, this.rim, z, (this.creases ||= creasesOf(this.w, this.index.x)), this.lifts());
   }
+
+  // are they in the squares (the painted ledges are then fainter: kern/scene.h soilTo)
+  get ledged() { return !!this.index.bed && !!this.w.real?.cliffs && cliffLevel(this.w.qName) > 0; }
+  // the place's fine cliffs, as made squares are given them, at the level of the settings
+  lifts() { const c = this.w.real?.cliffs; if (!c) return null; const { E } = c; return (this.lift ||= liftsOf(c, () => new Int32Array(E.memory.buffer, c.K, c.n * 2), () => new Int16Array(E.memory.buffer, c.D, c.n * c.sub * c.sub), cliffLevel(this.w.qName))); }
 
   // ---- streaming
   // the camera (or where it will be, before there is one): a frame's (the layout's own frame has this in it: kern/laying.h)

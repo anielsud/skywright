@@ -6,6 +6,7 @@ import { railPieces, GAUGE, SLEEPER_L, RAIL_TOP, SLEEPER_TOP, SLEEPER_STEP } fro
 import { physIndex, physAt } from '../../src/layout/mesh.js';
 
 const SIDE = 400, TIES = 8, LONG = TIES * SLEEPER_STEP, HEAD = .035, TIE = .11, UNIT = 160; /* (m; UNIT: a place's steps in one) */
+export const DECK_BED = .04; /* (m: a bridge's bed over its deck's own top, which is a cm under the old one: whole cm would flicker through each other) */
 const NAME = (cls) => `rails_${cls}`;
 /* a file as those sets are: how long its header is, the header, the rest */
 const packed = (h, ...rest) => { const j = Buffer.from(JSON.stringify(h)), n = Buffer.alloc(4); n.writeUInt32LE(j.length); return gzipSync(Buffer.concat([n, j, ...rest.map((a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength))]), { level: 9 }); };
@@ -25,13 +26,13 @@ function library(classes) {
 export class Rails {
   constructor() { this.P = []; }
   /* a chunk's lines, on its own ground (c: src/layout/runtime.js chunkAt) */
-  take(c) { if (!c.L.net.runs.some((r) => r.kind === 'rail')) return; const phys = physIndex(c.L, c.m.fine); for (const p of railPieces(c.L, (x, z) => physAt(c.L, c.m.fine, phys, x, z))) { if (p.off === 'tube') throw new Error(`a railway in a tunnel by ${p.P[0].toFixed()}, ${p.P[1].toFixed()}: not converted yet`); this.P.push(p); } }
-  /* the chunks' stretches joined where one goes on from another the same way */
+  take(c) { if (!c.L.net.runs.some((r) => r.kind === 'rail')) return; const phys = physIndex(c.L, c.m.fine); for (const p of railPieces(c.L, (x, z) => physAt(c.L, c.m.fine, phys, x, z))) { if (p.off === 'tube') throw new Error(`a railway in a tunnel by ${p.P[0].toFixed()}, ${p.P[1].toFixed()}: not converted yet`); if (p.off) for (let k = 2; k < p.P.length; k += 5) p.P[k] += DECK_BED; this.P.push(p); } }
+  /* the chunks' stretches joined where one goes on from another the same way; a line ends where a bridge does, and at a step (a bridge's end that the ground does not meet) */
   lines() {
     const at = new Map(), K = (x, z) => Math.round(x * 20) + ',' + Math.round(z * 20), used = new Set(), first = (p) => [p.P[0], p.P[1], p.P[3], p.P[4]], last = (p) => p.P.slice(-5).filter((_, k) => k !== 2), out = [];
     for (const p of this.P) { const [x, z] = first(p); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = K(x + i / 20, z + j / 20); (at.get(k) || at.set(k, []).get(k)).push(p); } }
-    const next = (p) => { const [x, z, ux, uz] = last(p); let b = null, bd = .8; for (const q of at.get(K(x, z)) || []) { if (q === p || q.cls !== p.cls) continue; const [, , vx, vz] = first(q), d = ux * vx + uz * vz; if (d > bd) { bd = d; b = q; } } return b; }, led = new Set(this.P.map(next).filter(Boolean));
-    for (const pass of [0, 1]) for (const p of this.P) { if (used.has(p) || (!pass && led.has(p))) continue; const L = []; for (let q = p; q && !used.has(q); q = next(q)) { used.add(q); for (let k = L.length ? 5 : 0; k < q.P.length; k += 5) L.push([q.P[k], q.P[k + 2], q.P[k + 1]]); } out.push({ cls: p.cls, L }); }
+    const next = (p) => { const [x, z, ux, uz] = last(p); let b = null, bd = .8; for (const q of at.get(K(x, z)) || []) { if (q === p || q.cls !== p.cls || q.off !== p.off) continue; const [, , vx, vz] = first(q), d = ux * vx + uz * vz; if (d > bd) { bd = d; b = q; } } return b; }, led = new Set(this.P.map(next).filter(Boolean));
+    for (const pass of [0, 1]) for (const p of this.P) { if (used.has(p) || (!pass && led.has(p))) continue; const L = []; for (let q = p; q && !used.has(q); q = next(q)) { used.add(q); for (let k = L.length ? 5 : 0; k < q.P.length; k += 5) L.push([q.P[k], q.P[k + 2], q.P[k + 1]]); } let from = 0; for (let k = 1; k <= L.length; k++) if (k === L.length || Math.abs(L[k][1] - L[k - 1][1]) > .1 + .15 * Math.hypot(L[k][0] - L[k - 1][0], L[k][2] - L[k - 1][2])) { if (k - from > 1) out.push({ cls: p.cls, L: L.slice(from, k) }); from = k; } }
     return out;
   }
   write(dir) {

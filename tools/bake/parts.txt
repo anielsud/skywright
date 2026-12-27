@@ -17,8 +17,8 @@ kind tie      #57483b .95 0   0
 kind rail     #8d8a86 .45 .6  0
 kind conc     #aaa497 .9  0   0
 # (the other places' railways, as they were drawn: tools/bake/layout_rails.mjs)
-kind sleeper  #5a4a3a .95 0   0
-kind steelrail #8b9097 .4 .8  0
+kind sleeper  #66584b .95 0   0
+kind steelrail #404346 .4 0   0
 kind plat     #a5a29a .9  0   0
 kind tact     #d9b23a .8  0   0
 kind tact3    #b9a36a .8  0   0

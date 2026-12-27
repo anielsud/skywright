@@ -8,4 +8,4 @@ export const OUTPUTS = { /* (squares_land: a place that is no city) */
   'world.squares': [{ output: 'squares_low', maps: ['nyc'] }, { output: 'squares_pave', maps: ['nyc'], tiers: ['medium', 'high', 'ultra'] }, { output: 'squares_strip', maps: ['nyc', 'islands'] }, { output: 'squares_land', maps: ['islands'] }],
 };
 export const ID = 'world.squares';
-drawn(ID, { order: ORDER.ground, bits: BITS.world | BITS.ground, ...onSoil({ there: (ctx, W) => !!W.squares && !!W.layout?.mats, feed(ctx, v) { v[0] = ctx.soil.p; v[1] = ctx.stage.p; } }) });
+drawn(ID, { order: ORDER.ground, bits: BITS.world | BITS.ground, ...onSoil({ there: (ctx, W) => !!W.squares && !!W.layout?.mats, feed(ctx, v, W) { v[0] = ctx.soil.p; v[1] = ctx.stage.p; v[2] = W.squares.ledged ? 1 : 0; } }) });
