@@ -70,7 +70,7 @@ static int err; static i32 errAt; // (errAt: the kind there's no line for)
 struct Bits { const u8 *p, *e; bool more() const { return p < e; } u32 u() { u32 r = 0, s = 0; while (p < e) { const u8 c = *p++; r |= (u32)(c & 127) << s; s += 7; if (c < 128 || s > 28) break; } return r; } i32 s() { const u32 q = u(); return q & 1 ? -(i32)((q >> 1) + 1) : (i32)(q >> 1); } };
 static int lists(const u8* b, u32 n, Bits* L, int most) { int k = 0; for (u32 o = 0; o + 4 <= n;) { u32 m; memcpy(&m, b + o, 4); if (k == most || m > n - o - 4) return -1; L[k++] = {b + o + 4, b + o + 4 + m}; o += 4 + m; } return k; }
 // a strip along points: two edges, mitred at the corners
-struct Strips { Vec<SV> v; Vec<u32> i; };
+struct Strips { Vec<SV> v; Vec<u32> i; i32 kerbs = 0; }; // (kerbs: how many of the corners, the first, are kerbs')
 static void strip(Strips& S, const double* P, int n, double wl, double wr, double lift, int kind, double first = -1) { // (first: the left edge's lift, if it is another)
   const int at = S.v.n; for (int j = 0; j < n; j++) {
     const double x = P[j * 3], z = P[j * 3 + 2]; double ax = 0, az = 0, bx = 0, bz = 0;
@@ -85,6 +85,7 @@ static const double COUNTRY_KERB = 35;
 static bool lay(const u8* kb, u32 kn, const u8* lb, u32 ln, const V* A, i32 np, i32 y0, Strips& S, double kerb = 18, int up = 1) { // (up: Head::up. The strips' heights are in its steps too)
   Bits L[5]; Vec<double> P; int n = lists(kb, kn, L, 2); if (n != 0 && n != 2) return false;
   if (n) { i64 at = 0; while (L[0].more()) { const int m = (int)L[0].u() + 2; P.n = 0; if (m > 1 << 20) return false; for (int j = 0; j < m; j++) { if (!L[1].more()) return false; at += L[1].s(); if (at < 0 || at >= np) return false; const V& v = A[at]; P.push(v.x); P.push(v.y); P.push(v.z); } strip(S, P.p, m, 0, kerb, 2. / up, KERB, kerb == COUNTRY_KERB ? 0 : -1); /* (a wide one's edge lies on the kerb's own: raised, the pavement shows under it from across the street) */ } }
+  S.kerbs = S.v.n;
   n = lists(lb, ln, L, 5); if (n != 0 && n != 4 && (n != 5 || kerb != COUNTRY_KERB)) return false; if (!n) return true;
   i64 x = 0, y = 0, z = 0; u32 was = 0; while (L[0].more()) {
     const u32 u = L[0].u(), yel = u & 1; const int m = (int)(u >> 1) + 2; if (!L[0].more() || m > 1 << 20) return false; const double w = L[0].u() / 2.0; if (yel != was) { x = y = z = 0; was = yel; } P.n = 0;
@@ -163,6 +164,15 @@ static Head* block(Head& h, const Sew& W, const u32* I, const Strips& S) {
   i8* N = (i8*)(out + h.nrm); for (u32 k = 0; k < nv; k++) { const float *f = W.n + k * 3, l = __builtin_sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]), s = l > 0 ? 127 / l : 0; for (int q = 0; q < 3; q++) N[k * 4 + q] = (i8)(f[q] * s); if (!(l > 0)) N[k * 4 + 1] = 127; N[k * 4 + 3] = (i8)(W.look[k] & ~Sew::LATE); }
   return (Head*)out;
 }
+// a wide kerb's inner edge (every second corner of the first n of the strips) on its pavement: laid level across, it goes under one that rises from its kerb. up: cm in a step of the heights
+static void onPavement(Strips& S, i32 n, const V* v, const u32* I, i32 from, i32 to, int up) {
+  static constexpr int M = 50; static constexpr double CELL = 800; if (n < 2) return; const auto cell = [](double a) { return (int)clampd(fl(a / CELL), 0, M - 1); }; i32* first = azero<i32>(M * M + 1); i32* list = anew<i32>(n); const float* was = 0; { float* w = anew<float>(n); for (i32 i = 1; i < n; i += 2) w[i] = S.v.p[i].y; was = w; }
+  for (i32 i = 1; i < n; i += 2) first[cell(S.v.p[i].z) * M + cell(S.v.p[i].x) + 1]++; for (int k = 0; k < M * M; k++) first[k + 1] += first[k]; i32* at = anew<i32>(M * M); memcpy(at, first, M * M * 4); for (i32 i = 1; i < n; i += 2) list[at[cell(S.v.p[i].z) * M + cell(S.v.p[i].x)]++] = i;
+  for (i32 t = from; t < to; t++) { const V &A = v[I[t * 3]], &B = v[I[t * 3 + 1]], &C = v[I[t * 3 + 2]]; if (A.k != WALK) continue; const double D = ((double)B.z - A.z) * ((double)C.x - A.x) - ((double)B.x - A.x) * ((double)C.z - A.z); if (!(D > 0)) continue;
+    const int x0 = cell(lo(lo(A.x, B.x), C.x)), x1 = cell(hi(hi(A.x, B.x), C.x)), z1 = cell(hi(hi(A.z, B.z), C.z)); for (int j = cell(lo(lo(A.z, B.z), C.z)); j <= z1; j++) for (int i = x0; i <= x1; i++) for (i32 q = first[j * M + i]; q < first[j * M + i + 1]; q++) {
+      SV& s = S.v.p[list[q]]; const double c = (((double)B.z - A.z) * (s.x - A.x) - ((double)B.x - A.x) * (s.z - A.z)) / D, b = (((double)A.z - C.z) * (s.x - C.x) - ((double)A.x - C.x) * (s.z - C.z)) / D; if (b < 0 || c < 0 || b + c > 1) continue;
+      const double y = A.y + ((double)B.y - A.y) * b + ((double)C.y - A.y) * c + 2. / up; if (ab(y - was[list[q]]) * up < 40 && y > s.y) s.y = (float)y; } }
+}
 // b: its file, unpacked. held: a near one's far square, opened (its first `stand` bytes are enough): nothing of it is pointed to by what comes out. lowSea: whose the water is, as the index says (HAS_WATER, LOW_SEA, BED),
 // which its files must have been made for. -> the block (the arena's); 0: err says why
 static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea, const Head* held = 0) {
@@ -178,6 +188,7 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea, const H
   }
   for (u32 p = 0; p < np; p++) if (W.look[p] == 255) { err = BAD_TRIANGLES; return 0; } // (a point no triangle has)
   Strips S; if (!far && !lay(at_[B_KERBS], H.bytes[B_KERBS], at_[B_LINES], H.bytes[B_LINES], P, (i32)np, H.base, S, h.bed ? COUNTRY_KERB : 18, h.up)) { err = BAD_LINES; return 0; }
+  if (h.bed && S.kerbs) onPavement(S, S.kerbs, W.v, I, 0, (i32)nt, h.up);
   return block(h, W, I, S);
 }
 
