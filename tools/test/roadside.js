@@ -1,0 +1,48 @@
+// Node suite: a place that has let go of its old roads (kern/roadside.h; made by tools/bake/roadside.mjs: Bora Bora's) is the place it was with them.
+//   file       a record that is cut short, damaged, of another format or another place's is refused, by name
+//   low ..     at every quality, the World as the game makes it beside one made of the old files: not one of those is asked for; the same terrain grids to the bit, the same houses, launch pad, plazas and
+//              start on the road; on its squares the same trees; and its lamps on their ground (where each stands, the bake takes from the old roads)
+import { existsSync, readFileSync } from 'node:fs';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+export const nodeSuite = { files: ['kern/roadside.h', 'kern/placeFiles.h', 'kern/placeOpen.h', 'kern/placeStand.h', 'kern/placeTowns.h', 'kern/village.h', 'src/world.js', 'src/landStart.js', 'tools/bake/roadside.mjs'], headless: true };
+const PLACE = 'islands', DIR = fileURLToPath(new URL(`../../assets/real/${PLACE}/`, import.meta.url)), OLD = /\/(net\.bin\.gz|roads\.bin\.gz|layout\/)/, TOWN = [5699, -3909];
+export const cases = () => (existsSync(DIR + 'roadside.bin.gz') ? [{ id: 'file', cost: 2 }, ...['low', 'medium', 'high', 'ultra'].map((id) => ({ id, cost: 8 }))] : []);
+
+export async function runCase(c) {
+  const { nodeWorld, squaresAt } = await import('./node/world.mjs'), { WorldK } = await import('../../src/worldK.js'), { roadStart } = await import('../../src/landStart.js'), { realData } = await import('../../src/realworld.js'), { LOCATIONS } = await import('../../src/world.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) });
+  if (c.id === 'file') return file(ok, out);
+  const asked = [], get = globalThis.fetch; let A, B; globalThis.fetch = (u, o) => { const p = String(u?.url ?? u); if (p.includes(`real/${PLACE}/`)) asked.push(p); return get(u, o); };
+  // what stands there, by number; then, the squares round the town in, the trees over them
+  const seen = async (w) => {
+    const S = w.building.is, b = w.building, f = (p, n) => b.view(Float32Array, p, n).slice(), V = w.towns.grid, s = roadStart(w), W = WorldK.of(w).E; V.all(); const n = W.vlCount(V.v, 0), o = { squares: !!w.squares, H: f(S._H, (S.N + 1) ** 2), Hh: f(S._Hh, (S.R + 1) ** 2), houses: new Float32Array(W.memory.buffer, W.vlRecs(V.v) >>> 0, n * 40).slice(), start: [s.pos.x, s.pos.z, s.heading, s.lane, s.dist], pad: [w.pad.x, w.pad.z, w.pad.yaw, w.pad.top], plazas: w.net.areas.map((a) => [a.cls, a.surf, ...a.ring]) };
+    const Q = await squaresAt(w, ...TOWN), at = W.halloc(64) >>> 0; o.held = Q.state(2); o.trees = []; for (let j = -2; j < 3; j++) for (let i = -2; i < 3; i++) { const m = W.woodsMake(Math.floor(TOWN[0] / 275) + i, Math.floor(TOWN[1] / 275) + j, 0, 1, 0, 0, 0, 0, 0, at); o.trees.push(m); if (m > 0) { const [p] = new Uint32Array(W.memory.buffer, at, 1); o.trees.push(...new Float32Array(W.memory.buffer, p, Math.min(m, 4000))); } } W.hfree(at);
+    if (w.aside) { let n = 0, off = 0; for (const h of Q.held.values()) if (h.far === 3 && Q.held.has(`0 ${h.a} ${h.c}`)) for (const [x, y, z] of posts(h)) { n++; if (Math.abs(y + 0.2 - Q.height(x, z)) > 0.01) off++; } ok('its street lamps stand on the ground of its squares', n > 20 && !off, [n, off]); }
+    return o;
+  };
+  try {
+    { const had = realData(LOCATIONS[PLACE]); if (had) had.key = ''; /* (whatever the case before left: loaded anew) */ const { world: w } = await nodeWorld(PLACE, c.id, { squares: true }); try { ok('made without its old roads', w.aside && !w.layout && !w.net.roads.length && !w.roadGroup, [w.aside, !!w.layout, w.net.roads.length]); A = await seen(w);
+      const old = asked.filter((p) => OLD.test(p)); ok('none of them asked for', asked.some((p) => p.includes('roadside.bin.gz')) && !old.length, old);
+      asked.length = 0; const { world: v } = await nodeWorld(PLACE, c.id, { squares: true, old: true }); try { B = await seen(v); ok('and the other of them', !v.aside && v.net.roads.length > 0 && asked.some((p) => OLD.test(p))); } finally { v.dispose(); } } finally { w.dispose(); } }
+    const same = (k) => { const a = A[k], b = B[k]; let n = 0, first = -1; if (a.length !== b.length) return ok(`the same ${k}`, false, `${a.length}, not ${b.length}`); for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i]) && JSON.stringify(a[i]) !== JSON.stringify(b[i])) { n++; if (first < 0) first = i; } ok(`the same ${k}`, a.length && !n, `${n} of ${a.length}, the first ${first}: ${a[first]}, not ${b[first]}`); };
+    for (const k of ['H', 'Hh', 'houses', 'start', 'pad', 'plazas', 'trees']) same(k); ok('squares under both', A.held > 0 && A.held === B.held, [A.held, B.held]);
+  } finally { globalThis.fetch = get; }
+  return out;
+}
+
+// the places in a file of parts (tools/bake/parts.cpp squaresOf): x, y, z
+function posts({ a, c }) {
+  const b = gunzipSync(readFileSync(`${DIR}squares/p/${a}_${c}.gz`)), n = b.readUInt32LE(20), at = 28 + b.readUInt32LE(16) * 8, col = (q) => { let v = 0; return Array.from({ length: n }, (_, i) => { const w = b[at + q * 2 * n + i] | (b[at + q * 2 * n + n + i] << 8); return (v = (v + ((w >> 1) ^ -(w & 1))) & 65535); }); }, [x, y, z] = [0, 1, 2].map(col);
+  return x.map((v, i) => [a * 400 + v / 160, b.readFloatLE(12) + y[i] / 160, c * 400 + z[i] / 160]);
+}
+
+async function file(ok, out) {
+  const { loadReal } = await import('../../src/realworld.js'), { LOCATIONS } = await import('../../src/world.js'), whole = readFileSync(DIR + 'roadside.bin.gz'), raw = gunzipSync(whole), n = raw.readUInt32LE(0), head = raw.subarray(4, 4 + n).toString(), body = raw.subarray(4 + n);
+  const headed = (f) => { let t = f(head).trimEnd(); while (t.length % 4) t += ' '; const l = Buffer.alloc(4); l.writeUInt32LE(t.length); return gzipSync(Buffer.concat([l, Buffer.from(t), body])); }, get = globalThis.fetch;
+  const load = async (b, q) => { globalThis.fetch = (u, o) => (String(u?.url ?? u).includes('roadside.bin.gz') ? Promise.resolve(b ? new Response(b) : new Response('', { status: 404 })) : get(u, o)); try { const D = await loadReal({ ...LOCATIONS[PLACE] }, q, null, { at: null }); return D.E.poSide(D.p) ? '' : 'let through without it'; } catch (e) { return e.message; } finally { globalThis.fetch = get; } };
+  { const D = await loadReal(LOCATIONS[PLACE], 'low'); D.key = ''; } /* (whatever the case before left: loaded anew) */
+  for (const [name, b, why] of [['not there', null, /roadside\.bin\.gz: 404/], ['cut short', gzipSync(raw.subarray(0, raw.length - 8)), /cut short/], ['not a file of ours', Buffer.from('nothing'), /damaged/], ['of another format', headed((t) => t.replace('"v":1', '"v":2')), /another format/],
+    ['of other roads', headed((t) => t.replace(/"key":"./, '"key":"!')), /made for other data/], ['a count that is not so', headed((t) => t.replace(/"roads":\d/, '"roads":9')), /cut short|damaged/]]) { const s = await load(b, 'low'); ok(`${name}: refused, by name`, why.test(s) && s.includes('roadside.bin.gz'), s); }
+  ok('as it is: opened', !(await load(whole, 'low'))); return out;
+}

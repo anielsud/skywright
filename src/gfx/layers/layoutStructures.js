@@ -18,5 +18,5 @@ export const OUTPUTS = {
 };
 export const ID = 'world.layout.structures';
 
-drawn(ID, { order: ORDER.world, bits: BITS.world, ...onSoil({ there(ctx, W) { if (!W.layout?.ck.lining) throw new Error('no layout'); return true; }, on: (ctx) => ctx.on && shown(ctx.world.layout.group),
+drawn(ID, { order: ORDER.world, bits: BITS.world, ...onSoil({ there(ctx, W) { if (W.aside) return false; if (!W.layout?.ck.lining) throw new Error('no layout'); return true; }, on: (ctx) => ctx.on && shown(ctx.world.layout.group),
   feed(ctx, v, W) { const LY = W.layout; v[0] = now(); v[4] = LY.ck.lining; v[11] = LY.eager() ? 1 : 0; } }) });

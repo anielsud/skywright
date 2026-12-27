@@ -1,12 +1,12 @@
 // New York's placed parts (src/squares.js, kern/parts.h): elevated railways, piers, railings, lamps, signals, signs, hydrants, benches, tree pits, set up and drawn by
 // C++ (kern/partsShown.h, partsDraw.h: all of them in one draw, those that throw a shadow in one more; gfx/materials/parts_low.mat: how they look), and the lamps' glow at
-// night; and what is written on the signs (kern/boards.h), from one small picture. Here: the clock the signals go by.
+// night; and what is written on the signs (kern/boards.h), from one small picture. On the islands: their street lamps. Here: the clock the signals go by.
 import { registerFacts, ORDER, BITS } from '../layers.js';
 import { drawn } from '../stageK.js';
 import { onSoil, ofPlace } from '../../soilK.js';
 import { noWorld } from '../../worldK.js';
 import { clockOf } from '../../trafficK.js';
-export const OUTPUTS = { 'world.parts': [{ output: 'parts_low', maps: ['nyc'] }, { output: 'lamp_pts_low', maps: ['nyc'], needs: ['lamps'] }, { output: 'sign_low', maps: ['nyc'], needs: ['signs'] }] };
+export const OUTPUTS = { 'world.parts': [{ output: 'parts_low', maps: ['nyc', 'islands'] }, { output: 'lamp_pts_low', maps: ['nyc', 'islands'], needs: ['lamps'] }, { output: 'sign_low', maps: ['nyc'], needs: ['signs'] }] };
 export const ID = 'world.parts';
 registerFacts((g, add) => { if (g.flight?.world) add('signs', g.flight.world.squares?.index.signs); });
 // (the counts: tools and tests, kern/partsDraw.h pdCount)

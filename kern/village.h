@@ -156,7 +156,7 @@ struct Piece { i16* pos; i8* tan; u16 *uv, *ix; u8 *col, *atl; double* parts; i3
 static_assert(__builtin_offsetof(Piece, box) == 56 || sizeof(void*) > 4);
 struct Village {
   const i16* head; const u32* start; const i32* pts; /* (the place's: placeData.h Houses) */ i32 nB; double chunk, wl, minA, seed0; i32 style, low; double lodge[8][3]; i32 nLodge; vil::Roads roads; double* segs; Solids* S;
-  Row<Pier> piers; Row<Span> spans; const double* ppts; double* mid; u8* off; Row<Block> blocks; Row<i32> order, out; Row<Rec> recs; Row<double> fps; Mesh M; i32 cur, at, rec0, st[20]; Piece P; u32 packed; u8* lvl;
+  Row<Pier> piers; Row<Span> spans; const double* ppts; double* mid; u8* off; Row<Block> blocks; Row<i32> order, out; Row<Rec> recs; Row<double> fps; Mesh M; i32 cur, at, rec0, st[20]; Piece P; u32 packed; u8* lvl; const u32 *foot, *feet; i32 nFeet; // (foot: the houses whose ground is known beforehand, ascending, feet: its lowest and highest, two doubles each: roadside.h)
   enum { S_N, S_ROOF, S_TIER = 7, S_BALC, S_PORCH, S_WALK, S_STEEP, S_CUT, S_DROP, S_THROUGH, S_FLAT, S_IRR };
   Ring ringOf(int i) { const u32 a = start[i], n = start[i + 1] - a; Ring R = {mk<Pt>(T, n + 1), (int)n}; for (u32 k = 0; k < n; k++) R.p[k] = {pts[(a + k) * 2] / 10.0, pts[(a + k) * 2 + 1] / 10.0}; return R; }
   static void middle(Ring P, double& cx, double& cz, double& ar) { cx = cz = ar = 0; for (int k = 0; k < P.n; k++) { const Pt &a = P.p[k], &c = P.p[k + 1 == P.n ? 0 : k + 1]; cx += a.x; cz += a.z; ar += a.x * c.z - c.x * a.z; } cx /= P.n; cz /= P.n; ar *= 0.5; }
@@ -185,9 +185,14 @@ struct Village {
   static Obb obb(Ring P) { Frame b; Obb o = {}; if (!frame(P, b, true)) return o; o.ok = true; o.ar = b.ar; o.ux = b.ux; o.uz = b.uz; o.hl = (b.f[1] - b.f[0]) / 2; o.hw = (b.f[3] - b.f[2]) / 2; const double u = (b.f[0] + b.f[1]) / 2, v = (b.f[2] + b.f[3]) / 2; if (o.hw > o.hl) { const double t = o.hl; o.hl = o.hw; o.hw = t; o.ux = -b.uz; o.uz = b.ux; } o.ox = u * b.ux - v * b.uz; o.oz = u * b.uz + v * b.ux; return o; }
   Rnd rngOf(double seed, double x, double z) const { return {(u32)ti(jround(x * 2)) * 73856093u ^ (u32)ti(jround(z * 2)) * 19349663u ^ (u32)ti(seed) * 83492791u}; }
 
+  // the ground's lowest and highest at a house's corners
+  void stands(int src, Ring P, double& g0, double& g1) const {
+    int a = 0, b = nFeet; while (a < b) { const int m = (a + b) >> 1; if (foot[m] < (u32)src) a = m + 1; else b = m; } if (a < nFeet && foot[a] == (u32)src) { double g[2]; memcpy(g, feet + a * 4, 16); g0 = g[0]; g1 = g[1]; return; }
+    g0 = INF; g1 = -INF; for (int k = 0; k < P.n; k++) { const double h = ground(P.p[k].x, P.p[k].z); g0 = lo(g0, h); g1 = hi(g1, h); }
+  }
   NI void house(int src) {
     const i16* H = head + src * 6; const int kind = H[0] / 100, rsTag = H[3] / 100; const double hTag = H[1] / 100.0, lv = H[2] / 100.0, rhTag = H[4] / 100.0, minH = H[5] / 100.0; Ring P = ringOf(src); double cx, cz, ar; middle(P, cx, cz, ar); Rnd r = rngOf(seed0, cx, cz);
-    const bool trop = style == 1, rustic = style == 2, alpine = !style; Obb O = obb(P); if (!O.ok) return; const double A = ab(ar), rect = A / hi(1, O.ar); double g0 = INF, g1 = -INF; for (int k = 0; k < P.n; k++) { const double h = ground(P.p[k].x, P.p[k].z); g0 = lo(g0, h); g1 = hi(g1, h); }
+    const bool trop = style == 1, rustic = style == 2, alpine = !style; Obb O = obb(P); if (!O.ok) return; const double A = ab(ar), rect = A / hi(1, O.ar); double g0, g1; stands(src, P, g0, g1);
     const bool wet = trop && (kind == 7 || g0 < wl + 0.2); if (wet ? A > 900 || g0 < wl - 15 : g0 < wl - 2) return; const double base = wet ? wl + DECK : g0 - 0.6;
     // ---- its roof: 0 flat, 1 gable, 2 hip, 5 a gable cut to the footprint. Gables and hips span its rectangle: only where it nearly is one
     bool boxy = rect >= 0.9; for (int q = 0; boxy && q < 16; q++) { static const double Q[16][2] = {{-1, -1}, {-1, -0.5}, {-1, 0}, {-1, 0.5}, {-1, 1}, {-0.5, -1}, {-0.5, 1}, {0, -1}, {0, 1}, {0.5, -1}, {0.5, 1}, {1, -1}, {1, -0.5}, {1, 0}, {1, 0.5}, {1, 1}}; const double a = Q[q][0] * O.hl, b = Q[q][1] * O.hw; if (outside(P, O.ox + O.ux * a - O.uz * b, O.oz + O.uz * a + O.ux * b) > 0.6) boxy = false; }
@@ -361,26 +366,30 @@ static int villageLacks(const Village* V, double x0, double z0, double x1, doubl
   const int i0 = (int)fl((x0 - REACH) / V->chunk), i1 = (int)fl((x1 + REACH) / V->chunk), j0 = (int)fl((z0 - REACH) / V->chunk), j1 = (int)fl((z1 + REACH) / V->chunk); int q = -1; for (int k = 0; k < V->blocks.n; k++) { const vil::Block& b = V->blocks.p[k]; if (b.built) continue; if (b.i >= i0 && b.i <= i1 && b.j >= j0 && b.j <= j1) return 1; q = 0; } return q;
 }
 static V3 villageMid(const Village* V, int k) { return {V->recs.p[k].x, 0, V->recs.p[k].z}; }
+// one street's pieces (vlStreets): its n points, half its clear width, how far beyond that a house keeps; a ring, dead ends; off(i): the stretch from point i is up in the air or in a tube
+namespace vil { template <class F> static void street(const double* X, const double* Z, int n, double r, double set, bool closed, bool end0, bool end1, F off) {
+  Row<double>& O = VL.STREETS; const double R = r + set; const int last = closed ? n : n - 1; WORK.index += n;
+  // does the run from i0 carry on straight to i1 (the next point off the line through i0 and i1 - 1 by 3 cm at most)?
+  auto straight = [&](int i0, int i1) { const int m = (i1 - 1) % n, b = i1 % n; const double ex = X[m] - X[i0], ez = Z[m] - Z[i0], bx = X[b] - X[i0], bz = Z[b] - Z[i0];
+    return sq(bx * bx + bz * bz) < 80 && (X[b] - X[m]) * ex + (Z[b] - Z[m]) * ez > 0 && ab(bx * ez - bz * ex) < 0.03 * sq(ex * ex + ez * ez); };
+  bool next = last > 0 && off(0);
+  for (int i = 0, a = -1; i < last; i++) {
+    const bool now = next; next = i + 1 < last && off(i + 1); if (now) continue; if (a < 0) a = i; if (i + 1 < last && !next && straight(a, i + 2)) continue;
+    const int j = (i + 1) % n; const double s[10] = {X[a], Z[a], X[j], Z[j], r, (double)((a == 0 && end0 ? 1 : 0) | (j == n - 1 && end1 ? 2 : 0)), lo(X[a], X[j]) - R, hi(X[a], X[j]) + R, lo(Z[a], Z[j]) - R, hi(Z[a], Z[j]) + R}; for (double q : s) O.push(q); a = -1;
+  }
+} }
 // the clear zones of a place's streets (src/setback.js roadIndex, which the bake keeps): 10 numbers a piece in citySetback.h's order. Tubes and decks up in the
 // air left out, straight runs merged. The network's columns (src/netCols.js); half, how: a distinct set of a road's plain values each (half its clear width, or
 // < 0: moves no building; 1 closed); pi: each road's set
 EX(vlStreets) int vlStreets(int nR, const i32* start, const double* x, const double* y, const double* z, const u8* pf, const u8* any, const i32* jStart, const i32* jj, const i32* pi, const double* half, const u8* how, double set) {
-  Row<double>& O = VL.STREETS; O.n = 0;
+  VL.STREETS.n = 0;
   for (int k = 0; k < nR; k++) {
-    const double r = half[pi[k]], R = r + set; const int a0 = start[k], n = start[k + 1] - a0; if (r < 0 || n < 1) continue; const bool closed = how[pi[k]]; const int last = closed ? n : n - 1; vil::WORK.index += n;
+    const double r = half[pi[k]]; const int a0 = start[k], n = start[k + 1] - a0; if (r < 0 || n < 1) continue; const bool closed = how[pi[k]];
     bool end0 = !closed, end1 = !closed; for (int q = jStart[k]; q < jStart[k + 1]; q++) { if (jj[q * 2] == 0) end0 = false; if (jj[q * 2] == n - 1) end1 = false; } // (dead ends)
     const double *X = x + a0, *Y = y + a0, *Z = z + a0; const u8* F = pf + a0; const bool up = any[k] & 5;
-    auto off = [&](int i) { if (!up) return false; const int j = (i + 1) % n, f = F[i] & F[j]; return (f & 4) || ((f & 1) && (Y[i] + Y[j]) / 2 - m_raw((X[i] + X[j]) / 2, (Z[i] + Z[j]) / 2) > 5); };
-    // does the run from i0 carry on straight to i1 (the next point off the line through i0 and i1 - 1 by 3 cm at most)?
-    auto straight = [&](int i0, int i1) { const int m = (i1 - 1) % n, b = i1 % n; const double ex = X[m] - X[i0], ez = Z[m] - Z[i0], bx = X[b] - X[i0], bz = Z[b] - Z[i0];
-      return sq(bx * bx + bz * bz) < 80 && (X[b] - X[m]) * ex + (Z[b] - Z[m]) * ez > 0 && ab(bx * ez - bz * ex) < 0.03 * sq(ex * ex + ez * ez); };
-    bool next = last > 0 && off(0);
-    for (int i = 0, a = -1; i < last; i++) {
-      const bool now = next; next = i + 1 < last && off(i + 1); if (now) continue; if (a < 0) a = i; if (i + 1 < last && !next && straight(a, i + 2)) continue;
-      const int j = (i + 1) % n; const double s[10] = {X[a], Z[a], X[j], Z[j], r, (double)((a == 0 && end0 ? 1 : 0) | (j == n - 1 && end1 ? 2 : 0)), lo(X[a], X[j]) - R, hi(X[a], X[j]) + R, lo(Z[a], Z[j]) - R, hi(Z[a], Z[j]) + R}; for (double q : s) O.push(q); a = -1;
-    }
+    vil::street(X, Z, n, r, set, closed, end0, end1, [&](int i) { if (!up) return false; const int j = (i + 1) % n, f = F[i] & F[j]; return (f & 4) || ((f & 1) && (Y[i] + Y[j]) / 2 - m_raw((X[i] + X[j]) / 2, (Z[i] + Z[j]) / 2) > 5); });
   }
-  return O.n / 10;
+  return VL.STREETS.n / 10;
 }
 EX(vlStreetAt) double* vlStreetAt() { return VL.STREETS.p; }
 EX(vlRecs) vil::Rec* vlRecs(Village* V) { return V->recs.p; }

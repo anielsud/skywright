@@ -30,14 +30,14 @@ import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.roadGroup.ribbons': [{ output: 'street_low_tarmac_vl', needs: ['unlit'] }, { output: 'street_low_tarmac_vl_lamp', needs: ['lamps'] }, { output: 'street_low_walk_lean_cut', needs: ['city', 'unlit'] }, { output: 'street_low_walk_lean_lamp_cut', needs: ['city', 'lamps'] }, 'street_low_shoulder_vl', 'path_low_vl', { output: 'terrain_low_layout_lean_nc', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean_m', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean_s', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean_f', needs: ['!city', 'rock'] }],
+  'world.roadGroup.ribbons': [{ output: 'street_low_tarmac_vl', maps: ['canyon', 'lauterbrunnen', 'nyc'], needs: ['unlit'] }, { output: 'street_low_tarmac_vl_lamp', maps: ['canyon', 'lauterbrunnen', 'nyc'], needs: ['lamps'] }, { output: 'street_low_walk_lean_cut', maps: ['canyon', 'lauterbrunnen', 'nyc'], needs: ['city', 'unlit'] }, { output: 'street_low_walk_lean_lamp_cut', maps: ['canyon', 'lauterbrunnen', 'nyc'], needs: ['city', 'lamps'] }, { output: 'street_low_shoulder_vl', maps: ['canyon', 'lauterbrunnen', 'nyc'] }, { output: 'path_low_vl', maps: ['canyon', 'lauterbrunnen', 'nyc'] }, { output: 'terrain_low_layout_lean_nc', maps: ['canyon', 'lauterbrunnen', 'nyc'], needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean', maps: ['canyon', 'lauterbrunnen', 'nyc'], needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean_m', maps: ['canyon', 'lauterbrunnen', 'nyc'], needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean_s', maps: ['canyon', 'lauterbrunnen', 'nyc'], needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean_f', maps: ['canyon', 'lauterbrunnen', 'nyc'], needs: ['!city', 'rock'] }],
   'airport.road': [{ output: 'street_low_tarmac_vl', needs: ['unlit'] }, { output: 'street_low_tarmac_vl_lamp', needs: ['lamps'] }],
 };
 
 export const ID = 'world.roadGroup.ribbons';
 const LAY = { order: ORDER.ground, bits: BITS.world | BITS.ground };
 drawn(ID, { ...LAY, ...onSoil({
-  there(ctx, W) { if (!W.roadGroup?.userData.structs) throw new Error('no road group'); return true; }, a: (ctx, W) => [W.loc.roads?.chunk || 2000],
+  there(ctx, W) { if (W.aside) return false; if (!W.roadGroup?.userData.structs) throw new Error('no road group'); return true; }, a: (ctx, W) => [W.loc.roads?.chunk || 2000],
   made(ctx, C, W) { const U = (ctx.R = W.roadGroup.userData); ctx.tiles = new Set(); C.line.done = (out) => { if (!out[0]) return; for (const q of U.fresh(RIBBONS)) ctx.tiles.add(q.tile); U.took(RIBBONS); }; },
   feed(ctx, v) { v[0] = ctx.R.p; }, on: (ctx) => ctx.on && ctx.world.roadGroup.visible !== false }) });
 

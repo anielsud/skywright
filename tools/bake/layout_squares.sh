@@ -12,3 +12,4 @@ if [ -d "$B/cut/rails" ]; then clang++ -std=c++17 -O2 "$H/parts.cpp" -lz -o "$B/
 mkdir -p "$T/g" "$T/d"; clang++ -std=c++20 -O3 -ffp-contract=off -Wall -Wno-unused-function "$H/ground.cpp" -o "$B/ground"; J=6; W=; for k in 0 1 2 3 4 5; do "$B/ground" "$B/cut/ground" "$T" $k $J & W="$W $!"; done; for k in $W; do wait $k; done; "$B/ground" edges "$B/cut/lean" "$T"
 sh "$H/layout_ways.sh" "$P" "$T" --no-index
 node "$H/squares_index.mjs" "$T" --country --made "$B/cut/made.json"
+[ -n "$2" ] || [ ! -f "$H/../../assets/real/$P/roadside.bin.gz" ] || sh "$H/layout_roadside.sh" "$P" # (what else the old roads leave, where the game has let go of them)
