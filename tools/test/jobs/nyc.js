@@ -128,7 +128,10 @@ export async function run(T) {
       T.checks(judge({ loop: [loop] }, LOC));
     });
 
-    await T.step('a traffic car in the land round the city knocked off its lane, drawn sliding', () => knockedCar(T, 16));
+    await T.step('a traffic car in the land round the city knocked off its lane, drawn sliding', async () => {
+      const at = T.F.ac.x.clone(), [x, z] = [-11000, -3400]; T.teleport({ pos: [x, T.F.world.heightAt(x, z) + 60, z] }); await T.settle({ quiet: 1 }); // (Fort Lee: few drive by the park)
+      T.stepUntil(() => T.F.traffic.vehicles.near.length > 5, { max: 20, soft: true, what: 'cars in Fort Lee' }); knockedCar(T, 16); T.teleport({ pos: at }); await T.settle({ quiet: 1 });
+    });
 
     await T.step('Dune Buggy: road start', () => roadCheck(T, 'Dune Buggy'));
 
@@ -208,7 +211,7 @@ async function roadCheck(T, name) {
 
 // A traffic car knocked off its lane (#625, vehicles.js loosen: as a shove from the player's vehicle leaves it) is drawn
 // where it slides, with the real models in the batch, by the game loop's own frames (the Node suite traffichits has the
-// physics, but no batch to draw into). At the stunt park, in New Jersey, a car
+// physics, but no batch to draw into). In Fort Lee, in New Jersey, a car
 // of the land round the city (land 16: src/squares.js is); at the road start one of the city's (0). It is not put
 // back on a lane (kern/driving.h) but goes among the idle ones, to come in again elsewhere, and only once nobody sees it (kern/traffic.h rejoin)
 function knockedCar(T, land) {
