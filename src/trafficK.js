@@ -1,6 +1,6 @@
 // The street traffic's and the birds' side of their compiled code (kern/traffic.h, lanes.h, driving.h and cars.h, in the session's part of the game's module: worldK.js).
-// A StreetK is one flight's traffic in there, its cars rows of numbers read and written through Car's fields. The page is asked only for a stretch of an old road's points, the baked
-// layout's surface, and what a car does to the walker.
+// A StreetK is one flight's traffic in there, its cars rows of numbers read and written through Car's fields. The page is asked only for a stretch of an old road's points and the baked
+// layout's surface.
 import * as THREE from 'three';
 import { WorldK, noWorld, ASK } from './worldK.js';
 import { putIn } from './kernMod.js';
@@ -90,8 +90,6 @@ export class StreetK {
       case 0: return roadPoints(this.E, this.C, a, b, c, d);
       case 1: return this.world.layout.placeY(a, b);
       case 2: return this.world.layout.on ? this.world.layout.kindAt(a, b) : -1;
-      case 3: { const w = this.meet; return w.walker.K.knock({ v: new THREE.Vector3(a, 0, b).clampLength(0, 14), y: c, hop: 1 + Math.min(2.5, d * 0.12) }) ? 1 : 0; }
-      case 4: this.meet.walker.K.push(a, b); return 0;
     } return 0;
   }
   // -> whether the driving was decided this frame (SIM times a second), or the cars only rolled on
@@ -99,13 +97,13 @@ export class StreetK {
   step(dt, cam, night) { this.ready(); this.t += dt; return this.call(() => !!this.E.trStep(this.S, dt, (cam ? 1 : 0) | (this.surf() ? 2 : 0) | (night ? 4 : 0) | (this.world?.squares && !this.world.squares.ready() ? 8 : 0), cam?.x || 0, cam?.y || 0, cam?.z || 0, clockOf(this.world))); }
   parkedAgain() { this.E.trParked(this.S); }
   loosen(c) { if (!c.loose) this.E.trLoosen(this.S, c.i); return c.loose; }
-  // a frame of the traffic meeting you, outside a flight's (kern/play.h meet, kern/afoot.h: this.meet, { walker }, is who a car asks after): ac's block goes in (flightK.js meet) -> [the hardest shove's speed, whether the walker was knocked over]
+  // a frame of the traffic meeting you, outside a flight's (kern/play.h meet, kern/afoot.h; meet: { walker }, whoever is on foot): ac's block goes in (flightK.js meet) -> [the hardest shove's speed, whether the walker was knocked over]
   contacts(meet, vehicle) {
-    this.meet = meet; const w = meet.walker; let p = 0; this.E.areset(); if (w) { w.put(); const at = w.down ? w.down.pelvis : w.x; p = putIn(this.E, Float64Array.of(w.x.x, w.x.y, w.x.z, at.x, at.z, w.down ? 0 : 1), this.E.aalloc); }
-    try { this.call(() => vehicle(this.W, (d, n, id) => this.E.trMeet(this.S, d, n, id, p))); } finally { this.meet = null; } const r = this.answer.slice(); w?.look(); return [r[0], r[1] !== 0];
+    const w = meet.walker; let p = 0; this.E.areset(); if (w) { w.put(); const at = w.down ? w.down.pelvis : w.x; p = putIn(this.E, Float64Array.of(w.x.x, w.x.y, w.x.z, at.x, at.z, w.down ? 0 : 1), this.E.aalloc); }
+    this.call(() => vehicle(this.W, (d, n, id) => this.E.trMeet(this.S, d, n, id, p, w ? w.K.p : 0))); const r = this.answer.slice(); w?.look(); return [r[0], r[1] !== 0];
   }
   // ---- birds
-  flock(k, f, birds) { const n = birds.length, i0 = (this.nb ||= 0); this.f64(4, this.nf * 8).set([f.x, f.y, f.z, f.heading, f.t, f.gull ? 1 : 0, i0, i0 + n], k * 8); const B = this.f64(3, this.nb_ * 8); birds.forEach((b, i) => B.set([b.x, b.y, b.z, 0, 0, 0, b.phase, 1], (i0 + i) * 8)); this.nb += n; }
+  gulls(k) { return this.f64(4, this.nf * 8)[k * 8 + 5] !== 0; }
   fly(dt, cam) { this.E.trBirds(this.S, dt, cam ? 1 : 0, cam?.x || 0, cam?.y || 0, cam?.z || 0); }
   flockAt(k, out) { const f = this.f64(4, this.nf * 8), o = k * 8; return out.set(f[o], f[o + 1], f[o + 2]); }
   // how many of a flock are left, and where one of them is

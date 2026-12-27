@@ -43,7 +43,7 @@ export class Studio {
     const all = new THREE.Group(), root = new THREE.Group(); all.add(root); let built = null, px = null, shadow = null; const tm = (lastTiming = { t0: performance.now() });
     try {
       built = new Built(design, { full: false, crew: false }); root.add(built.root); for (const q of built.solos) if (q.what === SOLO.DISC) q.seen = false; built.place();
-      const up = uprightStage(design, root, undefined, { built });
+      const up = uprightStage(design, root, { built });
       if (up) { all.add(up.stand); root.position.y = up.y; }
       root.updateMatrixWorld(true);
       let box = built.bounds();

@@ -18,7 +18,16 @@ python3 tools/manifest.py . --seed "$T/assets/seed"; echo "${SITE:-}" > "$T/asse
 elif [ -z "$REAL" ]; then
 # the copy of the site's files packed with the app, for a first start with no network (store.h): here the test page. SITE=URL: where the app fetches from (none: nowhere)
 mkdir -p "$T/assets/seed/assets"; mkdir -p "$T/assets/seed/assets/walls"; cp assets/walls/averages.bin assets/walls/low-*.webp "$T/assets/seed/assets/walls/"
-cp "$D"/page/* src/link.js src/linkApp.js tools/test/borderScript.js "$T/assets/seed/"; echo "${SITE:-}" > "$T/assets/site.txt"
+cp "$D"/page/* tools/test/borderScript.js "$T/assets/seed/"
+python3 - src/link.js src/linkApp.js "$T/assets/seed" <<'END' # (the border's page side, and all it imports, under src/ as on the site)
+import os, re, shutil, sys
+todo, to, had = sys.argv[1:-1], sys.argv[-1], set()
+while todo:
+    f = os.path.normpath(todo.pop())
+    if f in had: continue
+    had.add(f); o = os.path.join(to, f); os.makedirs(os.path.dirname(o), exist_ok=True); shutil.copy(f, o); todo += [os.path.join(os.path.dirname(f), m) for m in re.findall(r"""^(?:import|export)\b[^;'"]*['"](\.[^'"]+)['"]""", open(f).read(), re.M)]
+END
+echo "${SITE:-}" > "$T/assets/site.txt"
 python3 -c 'import hashlib,json,os,sys; d=sys.argv[1]; F=[(n,open(d+"/"+n,"rb").read()) for n in sorted(os.path.relpath(r+"/"+f,d) for r,_,fs in os.walk(d) for f in fs)]; json.dump({"v":2,"core":int(sys.argv[2]),"total":sum(len(b) for _,b in F),"files":[[n,len(b),hashlib.sha1(b).hexdigest()[:12],-1,0] for n,b in F],"packs":[]},open(d+"/assets/manifest.json","w"),separators=(",",":"))' "$T/assets/seed" "$CORE"
 JAVA="$D/test/Cfg.java"
 else
@@ -34,7 +43,7 @@ fi
 for n in $(sed -nE 's/^(IMPORT\([a-zA-Z]+\)|CITY_PAGE\([a-z]+, ([a-zA-Z]+),).*/&/p' kern/*.h | sed -E 's/^CITY_PAGE\([a-z]+, ([a-zA-Z]+),.*/p_\1/; s/^IMPORT\([a-zA-Z]+\)[^(]* ([a-zA-Z_]+)\(.*/\1/' | grep -vxE 'idBlock|lateAsk|crew[A-Z][a-z]+|p_crew[A-Z][a-z]+'); do # (every call out of kern/ is in the app's list; lateAsk, crew.. are calls out on the website alone: placeTrees.h, crew.h)
   grep -qw "$n" "$D/hooks.cpp" || { echo "tools/native/app/hooks.cpp doesn't answer $n" >&2; exit 1; }; done
 mkdir -p "$T/assets/materials"; cp assets/gfx/materials/*.filamat "$T/assets/materials/"
-for f in $(grep '^static const Pic PICT' -A 14 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
+for f in $(grep '^static const Pic PICT' -A 16 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
   g="assets/$f"; [ -f "$g" ] || g="$f"; mkdir -p "$T/assets/$(dirname "$f")"; cp "$g" "$T/assets/$f"; done
 mkdir -p "$T/assets/tex/roads"; cp tex/roads/{asphalt,gravel,sidewalk}_d.jpg "$T/assets/tex/roads/"; mkdir -p "$T/assets/flora"; cp assets/flora/foliage_*.webp "$T/assets/flora/"; cp tex/{cliff_side,aerial_rocks_02}_{d,n}.jpg "$T/assets/tex/" # (the ground's own three: game.cpp paving)
 node --import ./tools/test/node/setup.mjs "$D/parts.mjs" "$T/assets/parts.bin" > /dev/null # (what each part of a vehicle is: kern/outing.h)

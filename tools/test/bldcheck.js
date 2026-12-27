@@ -20,12 +20,13 @@
 //  - lights (phase 5): the windows lit by hour (homes peak in the evening and go dark after midnight, offices empty
 //    after work but some floors stay lit, the villages earlier to bed and sparser), the lamps coming on through the dusk
 //    (not at once), floodlit programs flagged in the facade table, and New York's landmark crowns floodlit
-import { viewOf, placeOf, instCount } from './cityrec.js';
-import { known, oldCity } from './cityLook.js'; // (New York's meshes: read from the old JavaScript city, a copy that nothing holds to C++'s any more)
+import { brought, known, meshesOf, newCity } from './cityLook.js'; // (New York: a city of the suite's own, its meshes read back from a renderer of the tests')
+import { stepping } from '../../src/stepClock.js';
+import { WorldK } from '../../src/worldK.js';
 import * as THREE from 'three';
 import { Builder, C, WINDOW_RECTS, TIER, tierCells, facade, facadeSpec, floodlit, FAC_TEX, occupancy, lightsDark, LIGHT_PROFILES, LY0, LYS } from '../../src/buildings.js';
 
-export const nodeSuite = { files: ['src/buildings.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/setback.js', 'src/relief.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/test/bldcheck.js'] };
+export const nodeSuite = { files: ['src/buildings.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/setback.js', 'src/relief.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/cityBuild.h', 'kern/cityStream.h', 'tools/test/cityLook.js', 'tools/test/citystream.js', 'tools/test/tapecore.js', 'tools/test/bldcheck.js'] };
 
 export function cases() {
   return [
@@ -38,8 +39,8 @@ export function cases() {
     { id: 'rules islands', loc: 'islands', composed: true, world: 'islands composed', cost: 3 },
     { id: 'rules canyon', loc: 'canyon', composed: true, world: 'canyon composed', cost: 3 },
     { id: 'rules lauterbrunnen', loc: 'lauterbrunnen', composed: true, world: 'lauterbrunnen composed', cost: 10 },
-    { id: 'facades nyc', loc: 'nyc', composed: true, world: 'nyc composed', cost: 12 },
-    { id: 'roofs nyc', loc: 'nyc', composed: true, world: 'nyc composed', cost: 6 },
+    { id: 'facades nyc', loc: 'nyc', world: 'nyc', cost: 12 },
+    { id: 'roofs nyc', loc: 'nyc', world: 'nyc', cost: 6 },
     { id: 'streets nyc', loc: 'nyc', world: 'nyc', cost: 10 },
   ];
 }
@@ -118,7 +119,7 @@ function kit() {
 async function decks(c) {
   const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), T = world.towns, wl = world.waterLevel;
   let deckN = 0, deckDown = 0, n = 0, wrong = 0, ex = '';
-  for (const ch of T.chunkList || []) for (const t of tris(viewOf(ch.m))) {
+  for (const ch of T.chunkList || []) for (const t of tris(ch.m.geometry)) {
     n++;
     if (dot(t.n, t.w) < 0.9) { wrong++; ex ||= `cell ${t.cell} at y ${t.y.toFixed(1)}: normal ${t.n.map((v) => v.toFixed(2))}, wound ${t.w.map((v) => v.toFixed(2))}`; }
     if (t.cell === C.BOARDS && t.flat && t.y > wl + DECK - 0.5) { deckN++; if (t.w[1] < 0.99) deckDown++; } // (deck heights: wl + DECK, piers above)
@@ -264,67 +265,58 @@ async function rules(c) {
   return out;
 }
 
-// New York's facades (realCity.js, Low): its streets' ground floors, read back from the skyline's meshes. Every wall
+// New York's facades (kern/cityBuild.h, Low; composed: one facade program a wall): its streets' ground floors, read back from the skyline's meshes. Every wall
 // with a ground floor reads its height above the floor from atl.z, which must interpolate true up it (no vertex past
 // atl.z's range, else the ground floor slides up the wall), and no wall's uv may overflow a half float (a v of
 // Infinity: NaN in the shader, a black frame through the bloom)
 async function facadesNyc(c) {
   const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), out = [];
   const n = { shop: 0, rust: 0, cornice: 0, door: 0, walls: 0 }; let clamped = 0, inf = 0, ex = '';
-  const seen = new Set(); // (a group's cell meshes share its vertices: realCity.js buildTall)
-  for (const m of (await oldCity(world, c.composed)).tallMeshes) {
-    const g = viewOf(m.m), A = g.attributes.atl.array, U = g.attributes.uv.array, I = g.index.array;
-    if (!seen.has(U)) { seen.add(U); for (let i = 0; i < U.length; i++) if ((U[i] & 0x7c00) === 0x7c00) inf++; }
+  const s = await newCity(world, { composed: true }); s.city.tallFlush(); s.draw();
+  for (const { atl: A, uv: U, I } of meshesOf(s.tape)) {
+    for (let i = 0; i < U.length; i++) if ((U[i] & 0x7c00) === 0x7c00) inf++;
     for (let k = 0; k + 5 < I.length; k += 3) {
-      const a = I[k]; if (I[k + 1] !== a + 1 || I[k + 2] !== a + 2 || I[k + 3] !== a || I[k + 5] !== a + 3) continue; // (a wall: MeshW.wall's quad)
+      const a = I[k]; if (I[k + 1] !== a + 1 || I[k + 2] !== a + 2 || I[k + 3] !== a || I[k + 5] !== a + 3) continue; // (a wall: the quad as the builder writes it)
       const f = facadeSpec(A[a * 4]); if (!f) continue;
       n.walls++; if (f.ground === C.SHOPFRONT) n.shop++; if (f.ground === C.RUST) n.rust++; if (f.cornice) n.cornice++; if (f.door >= 0 || f.door2 >= 0) n.door++;
       if (f.gH > 0 && Math.min(A[I[k] * 4 + 2], A[I[k + 1] * 4 + 2]) < (20 + LY0) * LYS) for (const v of [I[k + 2], I[k + 5]]) if (A[v * 4 + 2] >= 255) { clamped++; ex ||= `program ${A[a * 4]} (gH ${f.gH})`; break; } // (a quad from near the ground up past the range: a tall wall's upper quad may go past it)
     }
   }
+  s.free();
   out.push({ name: `${c.id}: shop fronts, rusticated bases, doors and cornices on the streets`, ok: n.shop > 2000 && n.rust > 2000 && n.cornice > 2000 && n.door > 5000, why: JSON.stringify(n) });
   out.push({ name: `${c.id}: ground-floor heights true up every wall (atl.z in range, ${-LY0} to ${255 / LYS - LY0} m)`, ok: !clamped, why: `${clamped} walls past it${ex ? `, e.g. ${ex}` : ''}` });
   out.push({ name: `${c.id}: no wall's uv overflows a half float`, ok: !inf, why: `${inf} infinite uv values` });
   return out;
 }
 
-// New York's roofs (realCity.js, Low): what the flat roofs got (CityScenery.roofStats), read back from the skyline
+// New York's roofs (Low, composed): what the flat roofs got (the builder's counts), read back from the skyline
 async function roofsNyc(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), CS = await oldCity(world, c.composed), RS = known(world.towns.city).roofStats, out = [];
-  const cells = RS.cells, total = Object.values(cells).reduce((a, b) => a + b, 0), share = (k) => (cells[k] || 0) / Math.max(1, total);
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), out = [], s = await newCity(world, { composed: true }); s.city.tallFlush(); s.draw();
+  const { roofStats: RS, made } = known(s.city), cells = RS.cells, total = Object.values(cells).reduce((a, b) => a + b, 0), share = (k) => (cells[k] || 0) / Math.max(1, total);
   out.push({ name: `${c.id}: flat roofs varied (membrane, tar, gravel, pavers; many colours)`, ok: total > 20000 && [C.ROOF_MEMBRANE, C.ROOF_TAR, C.ROOF_GRAVEL, C.PAVERS].every((k) => share(k) > 0.04) && RS.cols.size >= 12, why: `${total} roofs: ${Object.entries(cells).map(([k, n]) => `cell ${k} ${(n / total * 100).toFixed(0)}%`).join(', ')}; ${RS.cols.size} colours` });
   out.push({ name: `${c.id}: water tanks, bulkheads and plant rooms on the roofs, crowns on the towers`, ok: RS.tanks > 3000 && RS.bulkheads > 3000 && RS.plant > 2000 && RS.cake > 50 && RS.copper > 15 && RS.screen > 50, why: JSON.stringify({ tanks: RS.tanks, bulkheads: RS.bulkheads, plant: RS.plant, cake: RS.cake, copper: RS.copper, screen: RS.screen }) });
-  // the furniture: instances (realCity.js FurnK), one for every piece roofStats counted, none of it left in the buildings'
-  // meshes; and the tanks' staves wound outwards (their normals out from the tank's axis), counted over the instances
-  let bad = 0, out0 = 0, wound = 0, staves = 0, ex = '';
-  for (const g of CS.tallMeshes) {
-    { const o = g.m.parts.off, at = [g.m.base, g.m.base + g.m.np]; for (let i = 0; i < o.length; i += 2) { const k = (i >> 1) & 1; if (o[i] !== at[k]) at[k] = NaN; at[k] += o[i + 1]; } if (at[0] !== g.m.base + g.m.np || at[1] !== g.m.base + g.m.cap) { bad++; continue; } } // (its pieces: its list end to end, plain triangles then composed)
-    const G = viewOf(g.m), A = G.attributes.atl.array, I = G.index.array;
-    for (let k = g.base; k < g.base + g.all; k++) if (A[I[k] * 4] === C.WTANK || A[I[k] * 4] === C.FRAME) { out0++; ex ||= `tank cell in a building mesh`; break; }
-  }
-  for (const g of CS.tallGroups) {
-    for (const f of g.furn) {
-      if (f.of !== 'tank') continue;
-      const F = viewOf(f), P = F.attributes.position.array, V = F.attributes.fv.array, N = F.attributes.normal.array, J = F.index.array;
-      for (let k = 0; k + 2 < J.length; k += 3) {
-        const a = J[k]; if (V[a * 4] !== C.WTANK) continue;
-        staves += instCount(f);
-        const ux = P[J[k + 1] * 3] - P[a * 3], uy = P[J[k + 1] * 3 + 1] - P[a * 3 + 1], uz = P[J[k + 1] * 3 + 2] - P[a * 3 + 2], vx = P[J[k + 2] * 3] - P[a * 3], vy = P[J[k + 2] * 3 + 1] - P[a * 3 + 1], vz = P[J[k + 2] * 3 + 2] - P[a * 3 + 2];
-        const wx = uy * vz - uz * vy, wz = ux * vy - uy * vx; // (the winding's normal, horizontal part)
-        if (wx * N[a * 3] + wz * N[a * 3 + 2] <= 0) wound += instCount(f);
-      }
+  // the furniture: instances of unit shapes (cityStream.h Shape), one for every piece the builds counted, none of it left in the
+  // buildings' meshes; and the tanks' staves wound outwards (their normals out from the tank's axis)
+  let inside = 0, wound = 0, staves = 0, lit = 0;
+  for (const { atl: A, I } of meshesOf(s.tape)) { for (const v of I) if (A[v * 4] === C.WTANK || A[v * 4] === C.FRAME) inside++; for (let i = 0; i < A.length; i += 4) if (facadeSpec(A[i])?.flood) lit++; }
+  for (const { pos: P, fv: V, nor: Q, I: J } of meshesOf(s.tape, true)) {
+    const N = (a) => { const [x, y, z, w] = [0, 1, 2, 3].map((k) => Q[a * 4 + k] / 32767); return [2 * (x * z + w * y), 1 - 2 * (x * x + y * y)]; }; // (+Z through the quaternion, its x and z)
+    for (let k = 0; k + 2 < J.length; k += 3) {
+      const a = J[k]; if (V[a * 4] !== C.WTANK) continue; staves++;
+      const ux = P[J[k + 1] * 3] - P[a * 3], uy = P[J[k + 1] * 3 + 1] - P[a * 3 + 1], uz = P[J[k + 1] * 3 + 2] - P[a * 3 + 2], vx = P[J[k + 2] * 3] - P[a * 3], vy = P[J[k + 2] * 3 + 1] - P[a * 3 + 1], vz = P[J[k + 2] * 3 + 2] - P[a * 3 + 2];
+      const wx = uy * vz - uz * vy, wz = ux * vy - uy * vx, [nx, nz] = N(a); // (the winding's normal, horizontal part)
+      if (wx * nx + wz * nz <= 0) wound++;
     }
   }
-  const FC = CS.furnCount(), boxes = RS.plant + RS.bulkheads + RS.units + RS.hatches + RS.crownBox;
-  out.push({ name: `${c.id}: roof furniture instanced (none in the buildings' meshes; an instance for every piece counted)`, ok: !bad && !out0 && FC.made.tank === RS.tanks && FC.made.box === boxes && FC.tall.tank + FC.low.tank === RS.tanks, why: `${bad} meshes with ranges out of order, ${out0} with tank cells in them${ex ? ` (${ex})` : ''}; instances ${JSON.stringify(FC)}, counted: tanks ${RS.tanks}, boxes ${boxes}` });
-  out.push({ name: `${c.id}: every tank's staves wound the way their normals point (outwards)`, ok: staves > 1000 && !wound, why: `${wound} of ${staves} stave triangles wound inwards` });
-  // floodlit crowns (realCity.js crown(): most of the pre-war towers' crowns, a few glass towers' screens), in the meshes
-  let lit = 0; for (const A of new Set(CS.tallMeshes.map((g) => viewOf(g.m).attributes.atl.array))) { for (let i = 0; i < A.length; i += 4) if (facadeSpec(A[i])?.flood) { lit++; } }
+  const boxes = RS.plant + RS.bulkheads + RS.units + RS.hatches + RS.crownBox;
+  out.push({ name: `${c.id}: roof furniture instanced (none in the buildings' meshes; an instance for every piece counted)`, ok: !s.tape.bad.length && !inside && made.tank === RS.tanks && made.box === boxes, why: `${inside} corners with tank cells in the buildings' meshes; instances ${JSON.stringify(made)}, counted: tanks ${RS.tanks}, boxes ${boxes}; ${s.tape.bad.slice(0, 3).join(', ')}` });
+  out.push({ name: `${c.id}: every tank's staves wound the way their normals point (outwards)`, ok: staves * made.tank > 1000 && !wound, why: `${wound} of ${staves} stave triangles of the tank's shapes wound inwards (${made.tank} tanks)` });
   out.push({ name: `${c.id}: landmark crowns floodlit at night`, ok: RS.flood > 50 && RS.flood < RS.cake + RS.screen && lit > 1000, why: `${RS.flood} of ${RS.cake + RS.screen} crowns, ${lit} floodlit vertices` });
+  s.free();
   return out;
 }
 
-// New York's buildings where they meet the streets (realCity.js, Low; the 🐞 reports of 2026-11-25):
+// New York's buildings where they meet the streets (kern/cityBuild.h, Low; the 🐞 reports of 2026-11-25):
 //  - ground floors: every building but the houses and sheds with a wall facing a street (setback.js streetWalls: its
 //    pavement within reach, at any angle out in front; else the nearest street's walls) has a ground floor of its own
 //    on it (shop fronts, a lobby, a stone base), building:parts standing on the street too
@@ -336,38 +328,44 @@ async function roofsNyc(c) {
 //  - small structures in the built-up spots (kiosks, booths) are kiosks, never clapboard houses; no wall of slates
 //    (a pitched roof steeper than a roof), a glass tower's sloped top in glass
 async function streetsNyc(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), CS = await oldCity(world, c.composed), out = [];
-  const { readRec } = await import('../../src/cityBuild.js'), G = CS.gf;
+  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), out = [], s = await newCity(world), C_ = s.city, D = world.real, H = D.city.hdr, T = H.tiles;
+  const { readRec, CityBuilder } = await import('../../src/cityBuild.js'), meshes = new Set(), take = () => { s.draw(); for (const m of meshesOf(s.tape)) if (!meshes.has(m.M)) meshes.add(m.M), all.push(m); }, all = [];
+  C_.tallFlush(); take(); const G = known(C_).gf;
   out.push({ name: `${c.id}: a ground floor on the street walls of every building but the houses (parts too)`, ok: G.front > 25000 && G.parts > 5000 && G.ground >= G.front * 0.995, why: `${G.ground} of ${G.front} buildings facing a street (${G.parts} of them parts)${G.miss.length ? ', e.g. without: ' + G.miss.map((m) => `(${m[0]}, ${m[1]}) cell ${m[2]} ${m[3]} m`).join('; ') : ''}` });
-  // the low tiles round Midtown built (the kiosks, the Times Square booth), then every tile's walls read back
-  for (const t of CS.tiles.values()) { const [x, z] = CS.tileCentre(t.i, t.j); if (Math.hypot(x + 6300, z - 6600) < 1300 && !t.low) while (!CS.buildLowStep(t, 1e9)); }
+  // the low tiles round Midtown brought in (the kiosks, the Times Square booth), then every tile's walls read back
+  const centre = (t) => [H.x0 + (t[0] + 0.5) * H.tile, H.z0 + (t[1] + 0.5) * H.tile], holds = (x, z) => T.findIndex((t) => t[0] === Math.floor((x - H.x0) / H.tile) && t[1] === Math.floor((z - H.z0) / H.tile));
+  for (const [k, t] of T.entries()) { const [x, z] = centre(t); if (t[4] && Math.hypot(x + 6300, z - 6600) < 1300) { await brought(C_, k, stepping); take(); } }
+  // (how built-up a spot is, as the builder has it: cityBuild.js density)
+  const town = { city: D.city, q: H.q, tiles: new Map(T.map(([i, j, off, nTall], k) => [k, { i, j, off, nTall }])), tileCentre: CityBuilder.prototype.tileCentre, density: CityBuilder.prototype.density }, dense = (x, z) => CityBuilder.prototype.dense.call(town, x, z);
   let clap = 0, steep = 0, glassSlope = 0, ceil = 0, ex = '';
-  const meshes = [...CS.tallMeshes.map((m) => m.m), ...[...CS.tiles.values()].flatMap((t) => t.meshes || [])];
-  for (const m of meshes) {
-    const g = viewOf(m), P = g.attributes.position.array, A = g.attributes.atl.array, I = g.index.array, [ox, oz] = placeOf(m);
+  for (const { pos: P, atl: A, I, x: ox, z: oz, s: unit } of all) {
     for (let k = 0; k < I.length; k += 3) {
       const a = I[k], cell = A[a * 4]; if (cell !== C.CLAP_WIN && cell !== C.SLATE && cell !== C.SHINGLE && cell !== C.GLASS && cell !== C.CONCRETE) continue;
-      const b = I[k + 1], d = I[k + 2], ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[d * 3] - P[a * 3], vy = P[d * 3 + 1] - P[a * 3 + 1], vz = P[d * 3 + 2] - P[a * 3 + 2];
+      const b = I[k + 1], d = I[k + 2], ux = P[b * 4] - P[a * 4], uy = P[b * 4 + 1] - P[a * 4 + 1], uz = P[b * 4 + 2] - P[a * 4 + 2], vx = P[d * 4] - P[a * 4], vy = P[d * 4 + 1] - P[a * 4 + 1], vz = P[d * 4 + 2] - P[a * 4 + 2];
       const wx = uy * vz - uz * vy, wy = uz * vx - ux * vz, wz = ux * vy - uy * vx, l = Math.hypot(wx, wy, wz); if (l < 1) continue;
-      const ny = wy / l, x = ox + P[a * 3] / 16, z = oz + P[a * 3 + 2] / 16; // (MeshW: 16 units a metre about the mesh's centre)
-      if (cell === C.CLAP_WIN && [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([a, b]) => CS.dense(x + a, z + b))) { clap++; ex ||= `clapboard at (${x.toFixed(0)}, ${z.toFixed(0)})`; }
+      const ny = wy / l, x = ox + P[a * 4] * unit, z = oz + P[a * 4 + 2] * unit;
+      if (cell === C.CLAP_WIN && [[0, 0], [15, 0], [-15, 0], [0, 15], [0, -15]].every(([a, b]) => dense(x + a, z + b))) { clap++; ex ||= `clapboard at (${x.toFixed(0)}, ${z.toFixed(0)})`; }
       if ((cell === C.SLATE || cell === C.SHINGLE) && Math.abs(ny) < 0.3) steep++;
       if (cell === C.GLASS && Math.abs(ny) > 0.05 && Math.abs(ny) < 0.95) glassSlope++;
       if (cell === C.CONCRETE && ny < -0.99) ceil++;
     }
   }
-  out.push({ name: `${c.id}: no clapboard houses among the towers; kiosks in the plazas`, ok: !clap && CS.kiosks > 20, why: `${clap} clapboard triangles in built-up spots${ex ? ` (${ex})` : ''}, ${CS.kiosks} kiosks` });
+  await brought(C_, holds(-5677, 6773), stepping); await brought(C_, holds(-5825, 6292), stepping); const { kiosks, passages, grounded, nested } = known(C_);
+  out.push({ name: `${c.id}: no clapboard houses among the towers; kiosks in the plazas`, ok: !clap && kiosks > 20, why: `${clap} clapboard triangles in built-up spots${ex ? ` (${ex})` : ''}, ${kiosks} kiosks` });
   out.push({ name: `${c.id}: no wall of slates (a pitched roof steeper than 72 degrees); glass towers' sloped tops in glass`, ok: !steep && glassSlope > 50, why: `${steep} steep slate or shingle triangles, ${glassSlope} sloped glass` });
   // through-buildings: the passages (their underside a ceiling, the boxes below it off the road: setbacks.js checks
   // every box), nothing over the road where the 🐞 report crashed (Madison Avenue at 47th) or floating over it
+  const hits = WorldK.of(world).hits; Object.defineProperty(hits, 'grid', { value: C_.grid, configurable: true }); /* (what stands in the World is this city's, till the end of the check) */
   const bx = []; world.wallBoxes(-5825, 6292, 6, bx); const gr = world.sampleGrid(-5825, 6292), low = bx.filter((b) => b.y0 < gr + 4 && Math.abs((-5825 - b.x) * b.ux + (6292 - b.z) * b.uz) < b.hl && Math.abs(-(-5825 - b.x) * b.uz + (6292 - b.z) * b.ux) < b.hw);
-  let boxes = 0, raised = 0; const seen = new Set(); for (const a of CS.grid.values()) for (const e of a) if (e.passage && !seen.has(e)) { seen.add(e); boxes++; if (e[1] >= world.sampleGrid(e[0], e[2]) + 4) raised++; }
-  out.push({ name: `${c.id}: passages under the buildings over a road (raised over it, a ceiling); none over Madison Avenue at 47th`, ok: CS.passages.length >= 20 && raised === boxes && ceil > 100 && !low.length, why: `${CS.passages.length} passages, ${raised} of ${boxes} raised, ${ceil} ceiling triangles; ${low.length} boxes on the road at (-5825, 6292)` });
+  let boxes = 0, raised = 0; const seen = new Set(); const [stand] = C_.grid.values(); for (const e of stand) if (e.passage && !seen.has(e)) { seen.add(e); boxes++; if (e[1] >= world.sampleGrid(e[0], e[2]) + 4) raised++; }
+  out.push({ name: `${c.id}: passages under the buildings over a road (raised over it, a ceiling); none over Madison Avenue at 47th`, ok: passages.length >= 20 && raised === boxes && ceil > 100 && !low.length, why: `${passages.length} passages, ${raised} of ${boxes} raised, ${ceil} ceiling triangles; ${low.length} boxes on the road at (-5825, 6292)` });
   // Grand Central's train shed (157,000 m2 over Park Avenue, no height, under the street: city.py leaves out what is mapped underground since the bake after #271): not left standing over the streets
-  const R = {}; let shed = null;
+  const R = {}; let shed = false;
   const GC = [-5677, 6773], inP = (P, x, z) => { let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > z) !== (P[b][1] > z) && x < (P[b][0] - P[a][0]) * (z - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) c = !c; return c; };
-  for (const t of CS.tiles.values()) { const [cx, cz] = CS.tileCentre(t.i, t.j); let o = t.off; for (let r = 0; r < t.nTall + t.nLow && !shed; r++) { readRec(CS.city.U, CS.city.S, o, CS.q, cx, cz, R); if (Math.abs(R.P.reduce((s, p, i, P) => s + p[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * p[1], 0) / 2) > 1e5 && inP(R.P, GC[0], GC[1])) shed = CS.footprint(R, false) || 'dropped'; o = R.next; } if (shed) break; }
-  out.push({ name: `${c.id}: a footprint over whole streets is cut back, not left over them (Grand Central's train shed); parts grounded or on their podium`, ok: (!shed || shed === 'dropped' || !shed.through) && CS.grounded > 200 && CS.nested > 500, why: `the shed: ${shed === 'dropped' ? 'left out' : shed ? (shed.through ? 'left over the road' : 'cut back') : 'left out at the bake (underground)'}; ${CS.grounded} floating parts grounded, ${CS.nested} parts set on their podium` });
+  for (const t of T) { let o = t[2]; for (let r = 0; r < t[3] + t[4] && !shed; r++) { readRec(D.city.U, D.city.S, o, H.q, ...centre(t), R); shed = Math.abs(R.P.reduce((s, p, i, P) => s + p[0] * P[(i + 1) % P.length][1] - P[(i + 1) % P.length][0] * p[1], 0) / 2) > 1e5 && inP(R.P, GC[0], GC[1]); o = R.next; } if (shed) break; }
+  const over = stand.filter((e) => e.through && Math.abs((GC[0] - e[0]) * e[5] + (GC[1] - e[2]) * e[6]) < e[7] && Math.abs(-(GC[0] - e[0]) * e[6] + (GC[1] - e[2]) * e[5]) < e[8]);
+  out.push({ name: `${c.id}: a footprint over whole streets is cut back, not left over them (Grand Central's train shed); parts grounded or on their podium`, ok: !over.length && grounded > 200 && nested > 500, why: `the shed: ${shed ? (over.length ? 'left over the road' : 'cut back or left out') : 'left out at the bake (underground)'}; ${grounded} floating parts grounded, ${nested} parts set on their podium` });
+  delete hits.grid; hits.look(); s.free();
   return out;
 }
 

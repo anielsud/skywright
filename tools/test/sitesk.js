@@ -41,6 +41,7 @@ function pad(K, W, presets) {
   for (let i = -N.HALF; i <= N.HALF; i += N.HALF / 4) for (let j = -N.HALF; j <= N.HALF; j += N.HALF / 4) { const p = at(i, j); K.ok('pad: clear of roads', !W.nearRoad(p.x, p.z, 1), `${p.x}, ${p.z}`); K.ok('pad: dry', !W.waterOver?.(p.x, p.z, W.heightAt(p.x, p.z)), `${p.x}, ${p.z}`); }
   { const { geometry, lamps } = shellOf({ E: P.E, p: P.site }); K.ok('pad: its walls', geometry.attributes.position.count > 1000 && finite(geometry)); K.ok('pad: its lamps', lamps && finite(lamps)); }
   K.ok('pad: its solids', Q.solids.length > 5, Q.solids.length); const felt = () => { for (const s of Q.solids) { const p = at(s.lx, s.lz, (s.y0 + s.y1) / 2); K.ok(`pad: solid at ${s.lx.toFixed(1)}, ${s.lz.toFixed(1)}`, solid(W, p)); K.ok('pad: nothing over it', !solid(W, p.setY(s.y1 + 60))); K.saw('solids'); } };
+  { const E = P.E, f = new Float64Array(E.memory.buffer, E.btStockFit(), 8), S = STOCK_FIT; K.ok('pad: the stock rocket measured the same in both hosts', [S.c.x, 0, S.c.z, S.Rf, S.yRest, S.y0, S.y1, S.reach].every((v, k) => v === f[k])); }
   felt(); K.ok('pad: no stand yet', !P.stand && !P.slab && P.armClear); const none = W.groundAt(P.x, P.z, 1e4).h;
   const tall = presets.filter((d) => analyze(d)?.vertical), stock = tall.find((d) => d.name === 'Rocket') || tall[0];
   for (const [d, fit] of [[stock, STOCK_FIT], [tall[0], null], [tall.at(-1), null]]) {

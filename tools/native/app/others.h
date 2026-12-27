@@ -2,6 +2,7 @@
 #pragma once
 #include <string>
 struct Flying; struct Figure; struct Weather; struct OnePlace;
+int othersScreens(Flying* F); // in the middle of the step: what the cockpit's screens show of them, and the map (kern/others.h otScreens)
 void othersFrame(void* border, Flying* F, Figure* own, OnePlace* home, const Weather* W, double dt); // after the flight's step
 void othersEnd(Figure* own, OnePlace* home);                                                         // before the flight ends
 int othersMany(void* border); // how many fly in the session, oneself too; 0: in none

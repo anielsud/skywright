@@ -62,12 +62,14 @@ EX(vehicleOutline) const u8* vehicleOutline(const build::Vehicle* V, const i32* 
   u8* out = azero<u8>(n * n * 4); for (int i = 0; i < n * n; i++) out[i * 4 + 3] = (u8)(a[i] * 255 + 0.5f); return out;
 }
 // what the hangar asks of it (kern/yard.h), answered where it was asked from: w. W_RAY: from w along w + 3 -> where it meets it (3), its skin's way there (3), and which part's, 1 more than that (0: nothing met); W_BOX: a part's box, or all of it (-1);
-// W_STAND: what a launch stand is sized by, stood as w has it (Stood; 0: there's nothing to stand); W_TOP: where the node a part begins with is (0: it has none)
+// W_STAND: what a launch stand is sized by, stood as w has it (Stood; 0: there's nothing to stand); W_TOP: where the node a part begins with is (0: it has none);
+// W_LOW: its lowest point near its middle line: from [how far off that, from where to where along it; how many parts don't count, and which] -> how high, how far along (0: none)
 namespace build { static int solidDo(const Vehicle& V, int what, int part, double* w) {
   switch (what) {
     case W_RAY: { const Met* m = vehicleRay(&V, w, w + 3); if (m->node < 0) return 0; memcpy(w, m->at, 48); return m->part + 1; }
     case W_BOX: memcpy(w, vehicleBox(&V, part), 48); return 1;
     case W_STAND: { const Stood* s = vehicleStand(&V, w); if (!s) return 0; memcpy(w, s, sizeof *s); return 1; }
     case W_TOP: { const int k = part >= 0 && part < V.P.n ? V.P.p[part].first : -1; if (k < 0) return 0; memcpy(w, V.N.p[k].W, 128); return 1; }
+    case W_LOW: { const double none[3] = {0, 0, 0}, wide = w[0], z0 = w[1], z1 = w[2]; const Soup* S = soup(V, none, -1); const int n = (int)w[3]; float y = 0, z = 0; bool any = false; for (int t = 0; t < S->n; t++) { const int of = V.N.p[S->node[t]].part; bool out = false; for (int k = 0; k < n; k++) out |= (int)w[4 + k] == of; if (out) continue; for (int e = 0; e < 3; e++) { const float* p = S->p + t * 9 + e * 3; if (ab((double)p[0]) < wide && p[2] > z0 && p[2] < z1 && (!any || p[1] < y)) { any = true; y = p[1]; z = p[2]; } } } w[0] = y; w[1] = z; return any; }
   } return 0;
 } }

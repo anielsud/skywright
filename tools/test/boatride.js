@@ -154,7 +154,7 @@ export function marina(F, presets, all = []) {
   const W = F.world, M = W.marina, out = [], loc = W.loc.id, river = !!W.loc.marina?.river, Q = M && quayOf(W);
   if (!M) return [{ name: `${loc}: marina`, ok: false, why: 'no marina found' }];
   const s = M.start, ahead = (d) => { const p = s.pos.clone().add(new THREE.Vector3(-Math.sin(s.heading), 0, -Math.cos(s.heading)).multiplyScalar(d)); return W.groundAt(p.x, p.z).type === 'water'; };
-  out.push({ name: `${loc}: marina at (${M.x.toFixed(0)}, ${M.z.toFixed(0)})${river ? ' on the river' : ''}, ${M.moored.length} boats moored`, ok: [30, 80, 150].every(ahead), why: 'open water ahead of the start: ' + [30, 80, 150].map((d) => `${d} m ${ahead(d)}`).join(', ') });
+  out.push({ name: `${loc}: marina at (${M.x.toFixed(0)}, ${M.z.toFixed(0)})${river ? ' on the river' : ''}, ${M.boats.length} boats moored`, ok: [30, 80, 150].every(ahead), why: 'open water ahead of the start: ' + [30, 80, 150].map((d) => `${d} m ${ahead(d)}`).join(', ') });
   // (on the narrow river: part gas, and shorter turns)
   const script = river ? RIVER : RIDE();
   for (const d of presets) for (const mode of ['arcade', 'sim']) {

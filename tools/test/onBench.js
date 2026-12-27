@@ -41,7 +41,7 @@ export class Bench {
   // the vehicle was built as the design is now; and what's moved since: [[part, how it moved (a Matrix4)]], or null when more than that changed
   built() { this.mod().benchBuilt(); }
   moved(one = -1) { const E = this.mod(), p = E.benchMoved(one) >>> 0; if (!p) return null; const n = nums(E, p, 1)[0], D = nums(E, p + 8, n * 13); return Array.from({ length: n }, (_, i) => { const m = D.subarray(i * 13 + 1, i * 13 + 13); return [D[i * 13], new THREE.Matrix4().set(...m, 0, 0, 0, 1)]; }); }
-  // the control check (controlCheck.js)
+  // the control check (kern/bench.h check)
   aim(again) { this.mod().checkAim(again); }
   play() { this.mod().checkPlay(); }
   key(flaps) { this.mod().checkKey(flaps); }

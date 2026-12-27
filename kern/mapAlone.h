@@ -1,5 +1,5 @@
 // The minimap where there is no page to see to it (the app): made for the flight's place, a little more of it built as it flies, and its sheet sent to the page in pieces (readouts.h). On the website src/maptiles.js and
-// readoutsK.js do it. (The cockpit's own map screens don't have it yet: src/displays.js view)
+// readoutsK.js do it. The cockpit's screens show it too (others.h otScreens)
 //   maFrame   once a frame of a flight, after its step      maEnd   the flight is over
 #pragma once
 #include "outing.h"

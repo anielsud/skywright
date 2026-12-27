@@ -55,7 +55,7 @@ struct Going {
 #undef N_
   enum { RIG, SEATS, READ, HEARD, TOWN, LAMPS, SCREENS_, ROUND, CANNONS, SEAT_OF, HOW_MANY }; void* with[HOW_MANY]; // (what the page says once, and again when it is another)
   enum { IDS, SEAT_NAMES, TRACK, RUNWAY, TEXTS }; char* text[TEXTS]; // (the parts' ids, the seats' names: one after another, each ending in a 0; the flight's own facts, as JSON; the runway's name)
-  Sortie* S; double *d, id; i32* n; double was; V3 spot; double way; i32 sits; const double* number; i32 nCannon; // (d, n: the vehicle's block (flight.h); was: the view before getting out; number: each part's place in its design)
+  Sortie* S; double *d, id; i32* n; double was; V3 spot; double way; i32 sits; const double* number; i32 nCannon; double jolt; // (jolt: how hard the picture was shaken since it was last drawn; d, n: the vehicle's block (flight.h); was: the view before getting out; number: each part's place in its design)
 
   template <class T> T* its(int k) const { return (T*)with[k]; } Whole& W() const { return *its<Whole>(ROUND); } Perch& rig() const { return *its<Perch>(RIG); } Controls& C() const { return *border::controlsOf(*S->B); }
   void turned(int o) const { Controls::Look& L = C().look; if (o & Perch::TURN) L.yaw = L.pitch = 0; if (o & Perch::NEAR) L.dist = 1; }
@@ -93,9 +93,9 @@ struct Going {
     R.in.dark = night != 0 || s.dark > 0.5; R.in.damp = s.rain * 0.3 + s.cover * 0.15; R.in.lamps = s.nightK; R.in.fog = s.murk * 0.6;
   }
   // ---- how a drawn frame's picture is taken, a paused one's too (picture.h): all that isn't the camera itself, which whoever draws has put in, with the core's half side and how far the far ground goes
-  void picture(Picture& K, double dt, bool full) const {
+  void picture(Picture& K, double dt, bool full) {
     Whole& R = W(); const Vehicle A = vehicleAt(d, n); const Head& h = A.h; const Perch& Q = rig(); const Sight* G = R.its<Sight>(Whole::SIGHT); const bool whole = h.dead == 0 && h.wrecked == 0;
-    K.in.dt = dt; K.in.t = R.its<Play>(Whole::PLAY)->out.t; K.in.full = full; K.in.grey = sees != 0 && G ? G->grey : 0; K.in.ac = V(h, x); K.in.radius = h.radius; K.in.whole = whole; K.in.seat = (int)Q.mode == Eye::COCKPIT && h.dead == 0 ? Q.room : 0; if (const Weather* X = R.its<Weather>(Whole::WEATHER)) K.take(*X);
+    K.in.dt = dt; K.in.t = R.its<Play>(Whole::PLAY)->out.t; K.in.full = full; K.in.grey = sees != 0 && G ? G->grey : 0; K.in.ac = V(h, x); K.in.radius = h.radius; K.in.whole = whole; K.in.seat = (int)Q.mode == Eye::COCKPIT && h.dead == 0 ? Q.room : 0; if (const Weather* X = R.its<Weather>(Whole::WEATHER)) K.take(*X); K.shaken(jolt); jolt = 0;
   }
 
   // ---- the camera, before the frame that moves it and after. dt: the frame's real time; moved: the game's
@@ -199,7 +199,7 @@ struct Going {
     if (lead) { rnFly(&R, d, n, id, S); sonic(); m_step(SP_LEAD); Vehicle A = vehicleAt(d, n); if (P.own) { P.own->seen(A, d, n, P.out.dt); P.lie(); } } // (nothing breaks then, and nobody is out of it)
     else { before(real, real); rnFrame(&R, d, n, id, S); sonic(); const Head& h = *(Head*)d; if ((int)rig().mode == Eye::COCKPIT && (h.dead != 0 || h.wrecked != 0)) rig().mode = Eye::ORBIT; /* (there's nobody left to see out of it) */ after(real); }
     const Vehicle A = vehicleAt(d, n); const int seen = lead ? FL.nEv : (int)R.out.looked; const double dt = P.out.dt; if (P.stunts || P.water) for (int i = 0; i < seen; i++) parks(FL.EV[i]);
-    if (lead && P.out.shake > 0) rig().shaken = lo(2, rig().shaken + P.out.shake); shock = P.out.shock;
+    if (lead && P.out.shake > 0) rig().shaken = lo(2, rig().shaken + P.out.shake); shock = P.out.shock; jolt += boom + shock;
     for (int i = 0; i < seen; i++) { if (FL.EV[i].kind == (double)V_DETACH) off(FL.EV[i], A); else if (FL.EV[i].kind == (double)V_WRECK) broke(0); } ours(real, A);
     if (smoke != 0 && A.h.dead == 0) { const Cannon* G = its<Cannon>(CANNONS); for (int k = 0; k < nCannon; k++) if (A.P[(int)G[k].part].alive != 0) Wake::jet(*R.its<Fx>(Whole::FX), A, G[k].tip, G[k].dir); } // (a fireboat's monitors squirt water)
     const V3 at = E.out.at; if (Street* T = R.its<Street>(Whole::STREET)) lanes = trAfter(T, its<Lights>(LAMPS), at.x, at.z, carsT + dt, R.in.clock, R.out.drove != 0);

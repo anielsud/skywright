@@ -7,7 +7,7 @@ import { cloneDesign, analyze } from './design.js';
 import { Stage } from './place.js';
 import { World, LOCATIONS, baseTier, RUNWAYS, RWY } from './world.js';
 import { Aircraft, REALISM } from './aircraft.js';
-import { Traffic, parkedStatic, parkedStaticGen, sliced } from './traffic.js';
+import { Traffic } from './traffic.js';
 import { Effects, BoatFX, Streaks } from './effects.js';
 import { SonicFX } from './sonic.js';
 import { PlayK } from './playK.js';
@@ -20,7 +20,6 @@ import { aircraftLights } from './navLights.js';
 import { STOCK_FIT } from './launchpad.js';
 import { CLIFF } from './layout/cliffData.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
-import { prewarmMarina } from './marina.js';
 import { placesReady } from './placeModels.js';
 import { picturesReady } from './pictures.js';
 import { streamPool } from './pool.js';
@@ -32,7 +31,6 @@ import { newStart, mark, phases } from './startStats.js';
 import { GLASS } from './materials.js';
 import { CABIN } from './cabinLight.js';
 
-const PARKED = [2, 0, 4, 7]; // the airport's parked planes (presets)
 const MOON_AGE = { full: 14.77, half: 7.38, crescent: 3.5, new: 0 }; // (days; 'real' keeps today's phase)
 // Geometries, materials and textures reachable from a scene (including material uniforms such as custom shader maps).
 function collectGpu(root) {
@@ -74,12 +72,8 @@ export function making(G, run) {
     setTimeout(step, 1000);
   }
   // one step of that warming, a few ms at most but for the atlas (true: more to do)
-  let warmParked = null, warmJob = null, warmCars = false;
+  let warmCars = false;
   function warmStep() {
-    if (prewarmMarina()) return true;
-    if (warmJob) { if (warmJob.next().done) warmJob = null; return true; } // (a parked plane, a piece at a time: parkedStaticGen, kept for the session)
-    warmParked ??= PARKED.map((i) => presets[i]);
-    const d = warmParked.shift(); if (d) { warmJob = parkedStaticGen(d); return true; }
     if (!warmCars) { warmCars = true; trafficModels(baseTier(qualityTier())); return true; } // (the street cars' models, unpacked once a session: ~0.25 s of a start's load at 4x CPU)
     return false;
   }
@@ -130,7 +124,6 @@ export function making(G, run) {
       scene = new Stage(); // (what the flight draws: place.js)
       world = new World(renderer, scene, { location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, layoutAt, heli: !!(hangar.stats || analyze(hangar.design)).heli }); // (heli: it may start on a rooftop helipad: those buildings built at load, realCity.js buildTall)
       const moonSet = MOON_AGE[cfg.moon]; if (moonSet != null) world.setMoonAge(moonSet); // 'real' keeps today's phase
-      { const L = (world.early ??= []); L.push(...PARKED.map((i) => sliced(parkedStaticGen(presets[i]), L)), () => world.addParked(PARKED.map((i) => parkedStatic(presets[i])))); } // (kept per design for the session: traffic.js; a plane a frame behind the loading screen: World.early, #469)
       kids = new Set(scene.children);
     }
     const rec = startRec; startRec = null; mark(rec, 'world');
