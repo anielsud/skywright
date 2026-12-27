@@ -17,8 +17,8 @@
             wants them wherever there are squares, so without them only an index of none is written
      far    the far layer of those buildings (farcity.bin.gz there, tools/bake/farcity.mjs nyc <folder>), by a hash of its own; none: the old streets'
      m      (--made <layout_cut.mjs's made.json>) squares with no file: only the place's natural ground, which the game makes of its heights (kern/bare.h). Runs: c, the first a, the last, run together
-     r      those of m that are the rim (src/bare.js), the same way
-     x      which way the baked layout split the natural grid's cells in those of m, where that matters (src/bare.js creasesOf)
+     r      those of m that are the rim (tools/bake/bare.mjs), the same way
+     x      which way the baked layout split the natural grid's cells in those of m, where that matters (tools/bake/bare.mjs creasesOf)
      n, f   the squares, [a, c] pairs run together: a square covers x from a * 400 and z from c * 400 */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';

@@ -50,6 +50,49 @@ namespace squares {
 // how far a square is near, fetched near, kept near, drawn at all and kept at all, and its ways had (m; squareStream.h Reach: as far as cars are, and 300 m more), by tier
 static constexpr double REACHES[4][6] = {{700, 950, 1250, 3000, 3300, 1250}, {800, 1050, 1350, 3400, 3650, 1450}, {1000, 1250, 1550, 3450, 3700, 1750}, {1200, 1450, 1750, 3450, 3700, 2050}};
 }
+namespace squares {
+// what a worker is sent to make a square of bare ground of, or to know a stored one's borders by (bare.h Recipe): the place's own natural heights over it, and what is beside it
+//   rim    (the index's r) a square that is there only so that no stored one lies beside the old terrain. The place's old roads had none there: the terrain is what was seen, a coarser grid of the same heights, with another
+//          shoreline here and there. It has the natural ground for STAY m from any square that isn't of the rim, so that they meet, and is the terrain's TURN m further on
+//   creases (its x) which way the place's baked ground split its cells, where that matters (tools/bake/layout_cut.mjs: numbers going up, each less the one before: (j * 4096 + i) * 2 + which way)
+//   the old terrain past the core map is drawn of tiles, finer or coarser as they came in: there the ground they are all made of, or a square would depend on when it was made
+struct Bed {
+  static const int AROUND = 2; static constexpr double SIDE = 400, STAY = 30, TURN = 100; // (AROUND: grid points past the square on each side: a normal on its border reads one step out)
+  struct Split { i32 a, c, i, j; bool on; };
+  const nature::PlaceData* P; Row<i32> rims; Row<Split> x; // (rims: runs: c, the first a, the last)
+  int at(int a, int c) const { const nature::SquaresIndex& I = P->more->squares; return I.at(a, c) ? I.is[(c - I.c0) * I.na + a - I.a0] & 32 ? 1 : 0 : -1; } // (-1 no square there, 1 made here, 0 a stored one)
+  bool rim(int a, int c) const { for (int k = 0; k < rims.n; k += 3) if (rims.p[k] == c && a >= rims.p[k + 1] && a <= rims.p[k + 2]) return true; return false; }
+  static const nature::Place* land() { return &((const nature::Here*)game::theNaturals().at)->P; } // (as this World levels it)
+  static bool core(double x, double z) { const double h = GND.half; return x >= -h && z >= -h && x < h && z < h; }
+  static double shore(double wl, double h) { return h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3); } // (field.cpp)
+  double today(double wl, double x, double z) const { return core(x, z) ? sampleToday(GND, x, z) : shore(wl, nature::pdRaw(land(), x, z)); }
+  // in the place whose ground it is. 0: that isn't built yet
+  u8* give(int a, int c, const u8* z, u32 n, u32* bytes) const {
+    if (!GND.Hh) return 0; const double wl = WLD.water, X = a * SIDE, Z = c * SIDE; const auto& G = P->land.hi; const int i0 = (int)fl((X - G.x0) / G.sp) - AROUND, j0 = (int)fl((Z - G.z0) / G.sp) - AROUND, m = (int)__builtin_ceil(SIDE / G.sp) + 2 * AROUND + 1, self = at(a, c); int nx = 0;
+    if (self == 1) for (int k = 0; k < x.n; k++) nx += x.p[k].a == a && x.p[k].c == c; const u32 size = bare::HEAD_R + (u32)m * m * 4 + (u32)nx * 8; u8* b; { AtHome h; b = (u8*)halloc(size + n + 8); } bare::Recipe& R = *(bare::Recipe*)b; memset(b, 0, bare::HEAD_R);
+    static const i32 BY[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}}; for (int e = 0; e < 4; e++) { const int by = at(a + BY[e][0], c + BY[e][1]); if (by < 0) { R.what |= bare::OPEN << e; for (int k = 0; k < bare::TOLD; k++) { const double t = k * (SIDE / (bare::TOLD - 1)); R.side[e][k] = (float)(e < 2 ? today(wl, X + (e & 1) * SIDE, Z + t) : today(wl, X + t, Z + (e & 1) * SIDE)); } } else if (!by || self != 1) R.what |= bare::FULL << e; }
+    for (int k = 0; k < 4; k++) { const int i = k & 1, j = k >> 1; if (at(a + i, c + j) < 0 || at(a + i - 1, c + j) < 0 || at(a + i, c + j - 1) < 0 || at(a + i - 1, c + j - 1) < 0) { R.what |= bare::TIP << k; R.tip[k] = (float)today(wl, X + i * SIDE, Z + j * SIDE); } }
+    R.mark = bare::MARK_R; R.bytes = size; R.a = a; R.c = c; R.i0 = i0; R.j0 = j0; R.ni = R.nj = m; R.nx = nx; R.x0 = G.x0; R.z0 = G.z0; R.sp = G.sp;
+    { const nature::Place* const L = land(); game::crew::There t(&LANDS); nature::grid(L, G.x0, G.z0, G.sp, G.sp, i0, j0, m, m, 1, wl, 0, 0, R.h); } if (rim(a, c)) turned(R, wl);
+    bare::Crease* C = (bare::Crease*)(R.h + m * m); if (nx) for (int k = 0; k < x.n; k++) { const Split& s = x.p[k]; if (s.a != a || s.c != c) continue; const int i = s.i - i0, j = s.j - j0; const float* h = R.h + j * m + i; *C++ = {(u16)i, (u16)j, (float)((s.on ? (double)h[0] + h[m + 1] : (double)h[1] + h[m]) / 2)}; }
+    if (n) memcpy(b + size, z, n); *bytes = size + n; return b;
+  }
+  void turned(bare::Recipe& R, double wl) const {
+    double L[9][2]; int n = 0; for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) if (at(R.a + i, R.c + j) >= 0 && !rim(R.a + i, R.c + j)) { L[n][0] = (R.a + i) * SIDE; L[n++][1] = (R.c + j) * SIDE; } const double x0 = R.x0 + R.i0 * R.sp, z0 = R.z0 + R.j0 * R.sp;
+    for (int j = 0; j < R.nj; j++) for (int i = 0; i < R.ni; i++) {
+      const double x = x0 + i * R.sp, z = z0 + j * R.sp; if (!core(x, z)) continue; double d = INF; for (int k = 0; k < n; k++) d = lo(d, hyp2(hi(0, hi(L[k][0] - x, x - L[k][0] - SIDE)), hi(0, hi(L[k][1] - z, z - L[k][1] - SIDE)))); const double t = lo(1, (d - STAY) / TURN); if (!(t > 0)) continue;
+      float& h = R.h[j * R.ni + i]; const double T = sampleToday(GND, x, z); h = (float)(t < 1 ? shore(wl, h + (T - h) * t) : T);
+    }
+  }
+  static void begin(Going* G, const nature::PlaceData* P) {
+    AtHome s; Bed* B = (Bed*)halloc(sizeof(Bed)); memset((void*)B, 0, sizeof *B); B->P = P; const nature::SquaresIndex& I = P->more->squares; ::Json J(I.text, I.len); const auto& H = P->land.hi; double at = 0;
+    J.obj([&](::Json::Str k) { if (k.is("r") && J.at() == '[') J.arr([&] { B->rims.push((i32)J.num()); }); else if (k.is("x") && J.at() == '[') J.arr([&] { at += J.num(); const i64 v = (i64)at; const i32 i = (i32)((v >> 1) % 4096), j = (i32)((v >> 1) / 4096); B->x.push({(i32)fl((H.x0 + (i + 0.5) * H.sp) / SIDE), (i32)fl((H.z0 + (j + 0.5) * H.sp) / SIDE), i, j, (v & 1) != 0}); }); else J.skip(); });
+    B->rims.n -= B->rims.n % 3; G->bed = {B, [](void* b, int a, int c) { return ((Bed*)b)->at(a, c) == 1; }, [](void* b, OnePlace* home, int a, int c, const u8* z, u32 n, u32* bytes) { game::crew::There t(home); return ((Bed*)b)->give(a, c, z, n, bytes); }, [](void* b) { Bed* B = (Bed*)b; hfree(B->rims.p); hfree(B->x.p); hfree(B); }};
+  }
+};
+}
+// (what one of them is made of, as a worker is sent it: tests. In the World's place)
+EX(sqBare) u8* sqBare(Going* G, OnePlace* home, int a, int c, const u8* z, u32 n) { static u32 bytes; return G->bed.give ? G->bed.give(G->bed.self, home, a, c, z, n, &bytes) : 0; }
 // a World's squares begun, by the place's own index (placeExtra.h SquaresIndex). who, q: sqNew's. 0: the place has none
 EX(sqPlace) Going* sqPlace(const nature::PlaceData* P, int tier, int who, game::queue::JobQueue* q) {
   const nature::SquaresIndex& I = P->more->squares; if (!I.on || !I.n) return 0; bool signs = false, parts = false; int sea = squares::LOW_SEA, nNames = 0; game::Row<u8> names = {}, off = {}, id = {}, lib = {}; AtHome h; ::Json J(I.text, I.len);
@@ -57,5 +100,5 @@ EX(sqPlace) Going* sqPlace(const nature::PlaceData* P, int tier, int who, game::
   J.obj([&](::Json::Str k) { if (k.is("water")) sea = J.yes() ? squares::HAS_WATER : squares::LOW_SEA; else if (k.is("signs")) signs = J.num() > 0; else if (k.is("id") || k.is("lib")) { game::Row<u8>& o = k.is("id") ? id : lib; if (J.at() != '"') { J.skip(); return; } const ::Json::Str s = J.str(); for (u32 i = 0; i < s.n; i++) o.push(s.p[i]); } else if (k.is("names")) list(names, &nNames); else if (k.is("off")) list(off, 0); else if (k.is("p")) { if (!J.null()) J.arr([&] { J.num(); parts = true; }); } else J.skip(); });
   const int n = I.na * I.nc; u8* is = (u8*)halloc((u32)n + 1); for (int k = 0; k < n; k++) is[k] = I.is[k] ? (u8)(I.is[k] | (signs ? 8 : 0) | (I.bed ? 16 : 0)) : 0; squareIndex(I.a0, I.c0, I.na, I.nc, is); hfree(is); const double* r = squares::REACHES[tier]; squareReach(r[0], r[1], r[2], r[3], r[4], r[5]);
   if (!parts) { hfree(names.p); hfree(off.p); names.p = off.p = 0; } game::Row<u8> at = {}; const auto line = [&](const char* t) { while (*t) at.push((u8)*t++); };
-  line("assets/real/"); line(P->id); line("/"); line(I.dir); const game::Row<u8>* const two[2] = {&id, &lib}; for (const game::Row<u8>* r : two) { at.push('\n'); for (int k = 0; k < r->n; k++) at.push(r->p[k]); } at.push(0); hfree(id.p); hfree(lib.p); return sqNew(who, q, I.bed ? (int)squares::BED : sea, nNames, (const char*)names.p, (const char*)off.p, (char*)at.p);
+  line("assets/real/"); line(P->id); line("/"); line(I.dir); const game::Row<u8>* const two[2] = {&id, &lib}; for (const game::Row<u8>* r : two) { at.push('\n'); for (int k = 0; k < r->n; k++) at.push(r->p[k]); } at.push(0); hfree(id.p); hfree(lib.p); Going* G = sqNew(who, q, I.bed ? (int)squares::BED : sea, nNames, (const char*)names.p, (const char*)off.p, (char*)at.p); if (I.bed) squares::Bed::begin(G, P); return G;
 }
