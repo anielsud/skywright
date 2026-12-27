@@ -59,6 +59,14 @@ SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')
 # a place that has let go of its old roads (kern/roadside.h): their files are for the bakes and the tests, no game opens them; and what stands on its squares, street lamps only, is seen from afar: with the rest of the place, not when one comes near
 ASIDE = tuple(f'assets/real/{p}/' for p in sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.exists(os.path.join(ROOT, 'assets/real', p, 'roadside.bin.gz'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()
 SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'layout/'))
+def all_round(place):
+    """a city whose index has all the land round it too (tools/bake/squares_index.mjs --round --all)"""
+    f = os.path.join(ROOT, 'assets/real', place, 'squares.json')
+    return os.path.exists(f) and json.load(open(f)).get('round', {}).get('all') is True
+
+
+# (its old roads' chunks are opened by nobody: the bakes read them; their index is still asked which there were)
+CHUNKS = re.compile('assets/real/(%s)/layout/(?!index\\.json$)' % ('|'.join(p for p in (sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()) if all_round(p)) or '(?!)'))
 PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).+\.(html|js|css|svg|webmanifest)$')  # (sw.js: the app has no service worker)
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bake-only.json')) as f:
     BAKE = set(json.load(f))  # the game never loads these (the bakes and tests do): suite pagefiles
@@ -71,10 +79,10 @@ ZIP_SHARE, ZIP_LEAST = 0.1, 4096  # (less is not worth unzipping; and each zippe
 NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|hi-2k\.jpg|far\.jpg|groundmap\.png)$')
 # asked for by the page before its download starts: index.html (preload), src/partModels.js, hangarEnv.js, plantModels.js, placeModels.js, crew.js, crowd.js, pictures.js (the hangar's), main.js
 EARLY = re.compile(r'assets/(models/(parts|rooms|plants|places)\.bin\.gz|people/((body|helmets|crowd)\.(json|bin)|targets\.bin|gait\.json)|pictures/hangar-(signs|hills)\.webp|boot/(postures|parts)\.json)$')
-ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
+ONLY_PACKED = re.compile(r'assets/real/\w+/(squares|round)/')
 # packed with the Android app besides the page's own: without these a first start with no network doesn't get to the hangar
 FIRST = re.compile(r'assets/(models|people|hangar|pictures|boot)/')
-LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
+LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/(?:squares|round))/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
 
 
 def block_of(rel):
@@ -98,7 +106,7 @@ def read(dirs, skip=()):
             for fn in sorted(fns):
                 p = os.path.join(dp, fn)
                 rel = os.path.relpath(p, ROOT).replace(os.sep, '/')
-                if rel.startswith(skip) or fn.startswith('.'):
+                if rel.startswith(skip) or fn.startswith('.') or CHUNKS.match(rel):
                     continue
                 files.append(one(rel))
     return sorted(files, key=lambda f: f[0])
