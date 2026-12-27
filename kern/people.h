@@ -131,7 +131,7 @@ struct Crowd {
     }
     const Stop* E[2] = {&a, &b}; const bool J[2] = {ja, jb}; const double sg[2] = {-1, 1};
     // waiting at the crossings, facing the road across
-    if (L.cross != 0 && !foot) for (int e = 0; e < 2; e++) { if (!J[e]) continue; const int m = (int)fl(densAt(E[e]->x, E[e]->z, false) * 14 + R());
+    if (L.cross != 0 && !foot && !g.H) for (int e = 0; e < 2; e++) { if (!J[e]) continue; const int m = (int)fl(densAt(E[e]->x, E[e]->z, false) * 14 + R());
       for (int k = 0; k < m && k < 6; k++) { const double along = 0.6 + R() * 1.6, o = (R() - 0.6) * width, yaw = jatan2(ux * sg[e], uz * sg[e]) + (R() - 0.5) * 0.5; person(E[e]->x - ux * sg[e] * along + nx * o, E[e]->y, E[e]->z - uz * sg[e] * along + nz * o, 0.01, ux, uz, 0, 0, 0, 0, yaw); } }
     // a hydrant now and then by the kerb, a bin at the corner; benches along the wider park paths (sat on, Ultra)
     if (L.furn != 0 && !foot && !deck) {
@@ -157,6 +157,8 @@ struct Crowd {
   static bool walkedOn(int k) { using namespace squares; return k == WALK || k == PAVERS || k == KERB || k == GROUND || k == GRAVEL || k == SAND || k == SIDE || k == STONE || k == DECK; }
   // what one stands on there, near height y -> its kind (-1: nothing)
   static int foot(double x, double z, double y, double& h) { squares::Face f; if (!squares::at(x, z, y + .3, f, .7) || ab(f.y - y) > 1.2) return -1; h = f.y; return f.kind; }
+  // is a walk's end a corner of the street: does a crossing begin there? (only asked round a city: its own corners have no litter bins)
+  static bool corner(const ways::Head& h, double x, double z) { for (int i = 0; i < h.nw; i++) { const ways::Walk& w = h.wk(i); if (w.kind != 2) continue; const ways::P3* p = h.of<ways::P3>(h.pt) + w.at; for (int e = 0; e < w.n; e += hi(1, w.n - 1)) if (hyp2(h.px(p[e]) - x, h.pz(p[e]) - z) < 3) return true; } return false; }
   void walkway(int i) {
     const ways::Head& h = *g.H; const ways::Walk& w = h.wk(i); const ways::P3* p = h.of<ways::P3>(h.pt) + w.at; g.S.n = 0; int left = 0, right = 0; const double out = w.width / 2 + .7;
     for (int k = 0; k + 1 < w.n; k++) {
@@ -164,7 +166,7 @@ struct Crowd {
       for (int q = k || g.S.n ? 1 : 0; q <= m; q++) { const double t = (double)q / m, x = x0 + dx * t, z = z0 + dz * t; Stop s = {x, y0 + dy * t, z, 1, 0}; double y; const int kind = foot(x, z, s.y, y); if (!walkedOn(kind)) s.ok = 0; else s.y = y; g.S.add() = s;
         const double nx = -dz / l * out, nz = dx / l * out; double q2; left += foot(x + nx, z + nz, s.y, q2) == squares::ROAD; right += foot(x - nx, z - nz, s.y, q2) == squares::ROAD; }
     }
-    if (g.S.n < 2) return; const Run r = {0, w.width, 0, 0, g.S.n}; pieces(r, left > right ? -1 : 1); // (piece's n: away from the road)
+    if (g.S.n < 2) return; if (const squares::Slot* s = squares::slot(h.a, h.c); s && s->is & 16) for (int e = 0; e < g.S.n; e += g.S.n - 1) { Stop& q = g.S.p[e]; q.junction = corner(h, q.x, q.z); } const Run r = {0, w.width, 0, 0, g.S.n}; pieces(r, left > right ? -1 : 1); // (piece's n: away from the road)
   }
   // Over a road (people.js crowd_low.mat, each): one of these waits, crosses as it may, waits, and comes back the next time. Its row: along the crossing at P[8] as a walker's, but
   // back and forth over P[11] m, a cycle's walk, of which only the middle len are gone and the rest stood; P[9]: -(1 + how far out the kerbs are at both ends, dm, 7 bits each, how deep, cm, 6, and
