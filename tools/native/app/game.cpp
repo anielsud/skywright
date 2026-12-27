@@ -278,7 +278,7 @@ bool gameFrame(const Frame& f) {
 }
 double gameShare() { return G.home || G.halls ? G.mine[2] : 1; }
 bool gameWhole() { return ALL_THERE; }
-uint32_t gameIdle() { return G.rests; }
+uint32_t gameIdle() { return G.home ? 0 : G.rests; }
 std::string gameSays() {
     char b[800]; const double* h = G.wx("horizon"); snprintf(b, sizeof b, "{\"hour\":%.2f,\"yaw\":%.3f,\"puffs\":%d,\"frames\":%u,\"records\":%u,\"bytes\":%u,\"read\":%u,\"layers\":%zu,\"standing\":%d,\"due\":%zu,\"materials\":%u,\"pictures\":%u,\"walls\":[%u,%u],\"city\":[%g,%g,%g,%g],\"lost\":%u,\"horizon\":[%.3f,%.3f,%.3f],\"worlds\":%u,\"lens\":[%.2f,%.0f],\"why\":\"%.200s\",\"run\":", G.hour, G.yaw, game_cloudsCount(G.puffs), G.frames, G.records, G.bytes, G.read, G.L.size(), int(std::count_if(G.L.begin(), G.L.end(), [](const auto& l) { return l.windy; })), G.due.size(), G.host.materials, G.host.pictures, G.host.walls, G.host.plain, G.told_[0], G.told_[1], G.told_[2], G.told_[3], G.host.lost + G.lost, h[0], h[1], h[2], G.worlds, G.lens[0], G.lens[1], G.why.c_str()); __android_log_write(ANDROID_LOG_INFO, "SkyFrame", ("more {" + runMore() + "}").c_str()); /* (.._print cuts a line at 1,024) */ return b + runSays(false) + "}";
 }
