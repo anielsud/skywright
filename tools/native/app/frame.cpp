@@ -67,7 +67,9 @@ struct App {
     void patient() { struct { SgRecordHeader r; SgFramePolicy v; } q{ { SG_OP_FRAME_POLICY, 0, sizeof(SgFramePolicy) }, { SG_FRAME_PENDING, 2, 10000, 0 } }; sg_tape((const uint8_t*)&q, sizeof q, 1); }
     /* the picture as big as the game wants it, the screen stretching it over the window */
     void sized() {
-        const double k = std::min(1.0, std::max(0.2, gameShare())); const int nw = std::max(1, int(w * k + 0.5)), nh = std::max(1, int(h * k + 0.5)); if (nw == pw && nh == ph) return; pw = nw; ph = nh; ANativeWindow_setBuffersGeometry(win, k < 1 ? pw : 0, k < 1 ? ph : 0, 0);
+        const double k = std::min(1.0, std::max(0.2, gameShare())); const int nw = std::max(1, int(w * k + 0.5)), nh = std::max(1, int(h * k + 0.5)); if (nw == pw && nh == ph) return; const bool again = pw != 0; pw = nw; ph = nh;
+        /* (the core draws on a thread of its own: a frame still on its way there was made for the old size, and would lie shifted in a buffer of the new one, for one refresh. So it is finished first, and the window taken again: no buffer of the old size is left) */
+        if (again) sg_native_finish(); ANativeWindow_setBuffersGeometry(win, k < 1 ? pw : 0, k < 1 ? ph : 0, 0); if (again && sg_native_window(win, uint32_t(w), uint32_t(h))) LOG("window: %s", sg_last_error());
         struct { SgRecordHeader r; SgViewport v; } q{ { SG_OP_VIEWPORT, 0, sizeof(SgViewport) }, { 0, 0, 0, uint32_t(pw), uint32_t(ph) } }; sg_tape((const uint8_t*)&q, sizeof q, 1);
     }
     /* Settings > Smooth edges: the window taken again with its four samples, or without (nothing else has to start again) */

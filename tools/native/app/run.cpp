@@ -77,7 +77,7 @@ struct Run {
     WindAlone* wind = nullptr; int blown = 0, calm = 0; /* (calm: frames drawn with nothing still to come, since the flight was there: before the first nothing has been asked for yet) */ double drew[5] = {0, 0, 0, 0, 1}; /* (perfAlone.h Drew) */
     void blow(bool on) { if (wind) { game_waEnd(wind); wind = nullptr; } blown = 0; if (!on) return; wind = game_waOpen(B, int(n("tier"))); if (!wind) { game_rnBid(S, 4, 0, nullptr); tell(T_PUT, 0, 0, 0, "The wind tunnel needs a vehicle to blow at."); } }
     void frame(double now, double aspect, int busy) {
-        frames++; drain(); const int o = game_rnTick(S, now, p_clock()); if (o & SKIP) return; if (F) game_worldIn(W->home); game_pfFrame(B, S, F, o, drew); game_worldIn(nullptr); drain(); if (building) more(); drain(); const double dt = n("dt"); bool heard = false;
+        frames++; drain(); const int o = game_rnTick(S, now, p_clock()); if ((out.skips = (o & SKIP) != 0)) return; if (F) game_worldIn(W->home); game_pfFrame(B, S, F, o, drew); game_worldIn(nullptr); drain(); if (building) more(); drain(); const double dt = n("dt"); bool heard = false;
         if (F) {
             { const double *e = held ? held : out.eye, *h = out.head; const double c[5] = {e ? e[0] : h[at_("xx")], e ? e[1] : h[at_("xy")], e ? e[2] : h[at_("xz")], e ? -2 * (e[3] * e[5] + e[6] * e[4]) : 0, e ? 2 * (e[3] * e[3] + e[4] * e[4]) - 1 : 0}; game_wmNear(W->home, c); } // (what is wanted round it: kern/placeWhole.h)
             game_worldIn(W->home); if (o & FLIES) { heard = game_ogStep(F, dt, aspect) != 0; steps += heard; othersFrame(B, F, fig, W->home, out.weather, dt); n("players") = othersMany(B); game_maFrame(B, F); padNow(F); } out.flying = true; out.t += heard ? dt : 0;
@@ -103,7 +103,7 @@ void runMake(void* border, const char* parts, unsigned bytes) {
 }
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); double *e = const_cast<double*>(R.out.eye), was[7]; if (R.held && e) { memcpy(was, e, sizeof was); memcpy(e, R.held, sizeof was); } /* (a test's camera: the sun's flare as it sees it) */ const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); if (R.held && e) memcpy(e, was, sizeof was); game_worldIn(nullptr); return o; }
-void runDrew(const double* d, double gpuMs) { memcpy(R.drew, d, sizeof R.drew); if (!R.S) return; R.n("drew") = d[4]; R.n("gpuMs") = gpuMs; if (d[4] == 0) game_pzUndrawn(R.P); }
+void runDrew(const double* d, double gpuMs) { if (R.out.skips) return; /* (no frame of the game's: the last one's still stand) */ memcpy(R.drew, d, sizeof R.drew); if (!R.S) return; R.n("drew") = d[4]; R.n("gpuMs") = gpuMs; if (d[4] == 0) game_pzUndrawn(R.P); }
 bool runHangar(bool want, bool other) { return !R.S || game_rnHangar(R.S, want, other) != 0; }
 bool runSmooth() { return R.out.smooth; }
 Figure* runFigure() { return R.fig; }

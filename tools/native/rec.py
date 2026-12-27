@@ -36,7 +36,7 @@ def odd(R, on):
     if len(I) < 5: return out
     def say(k, what): out.setdefault(int(I[k]), []).append(what)
     a, b, c = slice(0, -2), slice(1, -1), slice(2, None); t = R['ms'][I]; share = ((t[b] - t[a]) / np.maximum(1e-6, t[c] - t[a]))[:, None]; near = np.minimum(t[b] - t[a], t[c] - t[b]) < 400
-    for name, cols, least in (('the camera', ('ex', 'ey', 'ez'), 0.5), ('the vehicle', ('vx', 'vy', 'vz'), 0.5)):
+    for name, cols, least in (('the camera', ('ex', 'ey', 'ez'), 3), ('the vehicle', ('vx', 'vy', 'vz'), 3)):
         P = np.stack([R[n][I] for n in cols], 1); off = np.linalg.norm(P[b] - (P[a] + (P[c] - P[a]) * share), axis=1); step = np.linalg.norm(P[c] - P[a], axis=1)
         for k in np.flatnonzero(near & (off > least) & (off > 0.6 * step)): say(k + 1, f'{name} {off[k]:.1f} m off its way')
     E = np.stack([R[n][I] for n in ('ex', 'ey', 'ez')], 1) - np.stack([R[n][I] for n in ('vx', 'vy', 'vz')], 1); off = np.linalg.norm(E[b] - (E[a] + E[c]) / 2, axis=1); step = np.linalg.norm(E[c] - E[a], axis=1)
@@ -57,6 +57,7 @@ def look(d, start):
         I = I[len(I) // 10:]; T = np.diff(R['ms'][I]); m = lambda k, J=I: np.median(R[k][J])
         print(f"\nflight {fl:.0f}: tier {m('tier'):.0f}, picture {m('pw'):.0f} x {m('ph'):.0f}; {1000 * len(T) / T.sum():.1f} frames a second; ms between pictures: half under {np.median(T):.0f}, 95% under {np.percentile(T, 95):.0f}, worst {T.max():.0f}")
         print('  a frame of ours, ms (half under): ' + ', '.join(f"{k} {m(k):.1f}" for k in ('ours', 'cpu', 'border', 'run', 'draw', 'core', 'apply', 'render')) + f"; the GPU {m('latency'):.0f} behind; {m('draws'):.0f} draws, {m('ktris'):.0f}k triangles")
+        same = np.all([np.diff(R[k][I]) == 0 for k in ('ex', 'ey', 'ez', 'qx', 'qy', 'qz', 'vx', 'vy', 'vz')], axis=0); print(f"  of the pictures {1000 * np.count_nonzero(~same) / T.sum():.1f} a second are new ones; {100 * same.mean():.0f}% are the one before again") # (standing still they all are)
         J = np.flatnonzero(fly & (R['flight'] == fl)); print(f"  refreshes on which the GPU wasn't ready: {100 * np.mean(R['ready'][J] == 0):.0f}%; resolution changed {np.count_nonzero(np.diff(R['pw'][I]))} times ({R['pw'][I].min():.0f} to {R['pw'][I].max():.0f})")
         slow = np.flatnonzero(T > max(2 * np.median(T), np.median(T) + 25)); print(f"  slow: {len(slow)} pictures ({60000 * len(slow) / T.sum():.1f} a minute); the worst:")
         for k in slow[np.argsort(-T[slow])][:12]:
@@ -66,6 +67,8 @@ def look(d, start):
     M = np.flatnonzero(R['mark'] > 0); print(f"\n\"I just saw it\": {len(M)}")
     for i in M:
         w = [k for k in range(max(0, i - 400), i + 1) if R['ms'][i] - R['ms'][k] < 4000]; J = [k for k in w if drew[k]]; print(f"   {clock(i)}: the 4 s before: {len(J)} pictures, longest wait {np.diff(R['ms'][J]).max() if len(J) > 1 else 0:.0f} ms, picture sizes {sorted(set(R['pw'][J]))}, errors {R['errors'][w[-1]] - R['errors'][w[0]]:.0f}")
+        for a, b in zip(J, J[1:]):
+            if R['pw'][a] != R['pw'][b]: print(f"      {R['ms'][b] - R['ms'][i]:6.0f} ms  the picture {R['pw'][a]:.0f} -> {R['pw'][b]:.0f} across")
         for k in J:
             if k in O: print(f"      {R['ms'][k] - R['ms'][i]:6.0f} ms  {'; '.join(O[k])}")
 

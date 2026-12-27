@@ -285,6 +285,7 @@ bool gameFrame(const Frame& f) {
 #ifdef SKY_REC
     const double t1 = Rec::wall();
 #endif
+    if (r.skips) return false; /* (the same picture again: the GPU would draw it for nothing) */
     G.mine[0] = r.smooth; G.mine[3] = r.far; G.mine[1] = r.ratio; G.mine[2] = r.share;
     if (!G.home) G.look(f, r.tier); else if (r.eye) { memcpy(G.eye, r.eye, 56); G.fov = r.eye[7] > 0 ? r.eye[7] : 60; G.seen = true; if (holds) { memcpy(G.eye, held, sizeof held); G.fov = f.in[16]; } } /* (none for a frame or two between a flight and the same again: as it last was) */
     const bool goes = G.home || G.goes(f, r, busy); if (goes && f.draw && (!G.home || G.seen)) G.draw(f, r); if (goes && f.draw && G.halls && !G.bare && G.bench && !busy) ALL_THERE = ++G.whole > 2; // (what only feeds the drawing is left out of a frame the core won't draw: src/gfx/coreLoop.js)
