@@ -30,7 +30,7 @@ export class Aboard {
   // a visual frame on (once the pieces they hold are where they should be), ac: whose numbers it flies by -> any of them moving
   pose(ac, dt) {
     if (this.flown || !this.built.vessel.C) return false; const { E, p } = this; if (ac.counts) { let r; seen(ac, noWorld(), (d, n) => { r = E.abPose(p, d, n, ac.crewSteer ?? 0, dt); }); return !!r; }
-    E.areset(); const c = ac.ctl, a = E.aalloc(21 * 8) >>> 0; new Float64Array(E.memory.buffer, a, 21).set([c.pitch || 0, c.roll || 0, c.yaw || 0, c.throttle ?? 0.4, ac.crewSteer || 0, ...this.built.root.matrixWorld.elements]); return !!E.abStand(p, a, a + 40, dt); // (the hangar's control check: standing still)
+    return false; // (one parked in the hangar: kern/parked.h)
   }
   // its people as they sit, roughly (their lightest level): [{ p: 9 numbers a triangle }] in the world, for a shadow on the floor
   *shapes() { this.built.root.updateMatrixWorld(true); for (const c of this.built.crew) if (this.on && c.root.visible) yield { p: c.who.triangles(4, c.root.matrixWorld) }; }

@@ -1,7 +1,7 @@
 // The hangar's and the wind tunnel's rooms set up here (shed.h draws them): their shapes, stored (assets/models/rooms.bin.gz: tools/models/rooms.mjs) or a few of three's (geom.h), what each
 // wears (HANGAR_, TUNNEL_), and a frame: the hangar's light by the hour (hangar.h Daylight), its balance marks and the box round the chosen part from its session, its walls' pictures as
-// they come; the tunnel's lamps, always these, its smoke and what moves in it. What the page still hands over: the picture of the hangar's floor (floor: src/hangarFloor.js), and the ghost
-// of a part being put on (shedPiece: src/shedK.js).
+// they come; the tunnel's lamps, always these, its smoke and what moves in it. What a host still hands over: the picture of the hangar's floor (roomPaint: src/hangarFloor.js, tools/native/app/hall.cpp),
+// and the triangles of a part being put on (roomGhost), which its works made.
 #pragma once
 #include "roam.h"
 #include "plait.h"
@@ -10,8 +10,8 @@
 #include "props.h"
 namespace game {
 using bench::Daylight;
-// what a room is of besides its pieces. hour: the one its light is of; glaze, hills, signs: the pieces that change with it; marks: the first of the balance marks' (com, its ring, col, the arrow's line and head), then the box
-struct Chamber : Room { Stage* S; double hour; Daylight day; i32 glaze, hills, signs, marks; u32 paint, paintWas; i32 pw, ph; struct Wall { i32 piece, small, big; }; Wall walls[12]; i32 nWall; const bench::Hangar::Out* at; };
+// what a room is of besides its pieces. hour: the one its light is of; glaze, hills, signs: the pieces that change with it; marks: the first of the balance marks' (com, its ring, col, the arrow's line and head), then the box; ghost: the piece that's being put on, 1 more
+struct Chamber : Room { Stage* S; double hour; Daylight day; i32 ghost, glaze, hills, signs, marks; u32 paint, paintWas; i32 pw, ph; struct Wall { i32 piece, small, big; }; Wall walls[12]; i32 nWall; const bench::Hangar::Out* at; };
 namespace rooms {
 using namespace bench;
 struct Head { u32 magic; i32 bytes, nArr, arrs, nForm, forms, nFoot, feet, nLamp, lamps; };
@@ -89,10 +89,6 @@ struct Pair { i32 mat, small, big; }; enum { TILE = 100 };
 static const Pair WALLS_[] = {{TILE, pic::hangar_floor_1024, pic::hangar_floor_2048}, {CLAD, pic::hangar_cladding_512, pic::hangar_cladding_1024}, {DOOR_, pic::hangar_door_512, pic::hangar_door_1024}, {PLATE, pic::hangar_plate_256, pic::hangar_plate_512}, {WOOD, pic::hangar_plywood_256, pic::hangar_plywood_512},
   {BLOCK, pic::hangar_block_512, pic::hangar_block_1024}, {APRON, pic::hangar_apron_512, pic::hangar_apron_1024}, {RUBBER, pic::hangar_rubber_256, pic::hangar_rubber_512}};
 static const double MEAN[2][3] = {{0.34128675, 0.29337376, 0.25237429}, {0.34100955, 0.29361058, 0.25239863}}; // (floor_1024, floor_2048, linear: tools/hangar/relief.py says them)
-static void torus(geom::Shape& B, double r, double tube, int rs, int ts) {
-  const int a = B.at(); for (int j = 0; j <= rs; j++) for (int i = 0; i <= ts; i++) { const double u = (double)i / ts * (PI * 2), v = (double)j / rs * PI * 2, x = (r + tube * fcos(v)) * fcos(u), y = (r + tube * fcos(v)) * fsin(u), z = tube * fsin(v); const V3 n = unit(V3{x, y, z} - V3{r * fcos(u), r * fsin(u), 0}); B.corner(x, y, z, n.x, n.y, n.z, (double)i / ts, (double)j / rs); }
-  for (int j = 1; j <= rs; j++) for (int i = 1; i <= ts; i++) { const int m = a + (ts + 1) * j + i - 1, x = a + (ts + 1) * (j - 1) + i - 1; B.tri(m, x, m + 1); B.tri(x, x + 1, m + 1); }
-}
 static const geom::Mat4 HERE = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
 // at: its session (0: none), look: src/hangarFloor.js HANGAR_LOOK
 static void hangar(Chamber& R, const Hangar::Out* H, const double* look) {
@@ -108,7 +104,7 @@ static void hangar(Chamber& R, const Hangar::Out* H, const double* look) {
   // the balance marks: the centre of mass (a ring round it), the centre of lift, the thrust's arrow (a line, its head); the box round the chosen part. Seen through everything, but for the box
   if (!H) return; const auto mark = [&](const geom::Shape& B, u32 c, double clear, int rank, bool lines, int kind) { Laid h; h.kind = kind; h.lines = lines; h.rank = rank; float col[3]; tinted(c, col); const int i = put(R, h, B, HERE); rowOf(R, i, HERE, col, clear).see = 0; return i; };
   const auto ends = [](geom::Shape& B, int n, const double* p) { for (int i = 0; i < n; i++) B.corner(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], 0, 0, 0, 0, 0); };
-  { geom::Shape B; B.sphere(0.28, 20, 14); R.marks = mark(B, 0xffd400, 0.95, 10, false, OVER); geom::Shape O; torus(O, 0.42, 0.05, 8, 24); mark(O, 0x111111, 1, 11, false, OVER); mark(B, 0x3ab0ff, 0.95, 10, false, OVER); }
+  { geom::Shape B; B.sphere(0.28, 20, 14); R.marks = mark(B, 0xffd400, 0.95, 10, false, OVER); geom::Shape O; O.torus(0.42, 0.05, 8, 24); mark(O, 0x111111, 1, 11, false, OVER); mark(B, 0x3ab0ff, 0.95, 10, false, OVER); }
   { geom::Shape L; static const double P[6] = {0, 0, 0, 0, 1, 0}; ends(L, 2, P); L.I.push(0); L.I.push(1); mark(L, 0xff5a36, 1, 10, true, OVER); geom::Shape C; C.cylinder(0, 0.5, 1, 5); C.moved(0, at(0, -0.5, 0)); mark(C, 0xff5a36, 1, 10, false, OVER); }
   { geom::Shape B; double P[24]; for (int i = 0; i < 24; i++) P[i] = (i / 3) >> (i % 3) & 1 ? 0.5 : -0.5; ends(B, 8, P); static const u8 E[24] = {0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 1, 3, 4, 6, 5, 7, 0, 4, 1, 5, 2, 6, 3, 7}; for (const u8 e : E) B.I.push(e); mark(B, 0xffd400, 1, 0, true, FLAT); }
 }
@@ -118,14 +114,20 @@ static void marked(Chamber& R) {
   const Hangar::Out& o = *R.at; Line* r = R.bank() + R.marks; const bool on = o.dots != 0, push = on && o.pushes; static const Qt NONE_ = {0, 0, 0, 1}; const V3 one = {1, 1, 1};
   r[0].see = r[1].see = on; r[2].see = on && o.lifts; r[3].see = r[4].see = push; r[5].see = o.box != 0; if (on) { placed(r[0], o.com, NONE_, one); placed(r[1], o.com, NONE_, one); placed(r[2], o.col, NONE_, one); }
   if (push) { placed(r[3], o.com, o.push, {1, hi(0.0001, o.length - 0.6), 1}); placed(r[4], o.com + rot({0, o.length, 0}, o.push), o.push, {0.35, 0.6, 0.35}); } if (o.box) placed(r[5], o.bMid, NONE_, o.bSize);
+  if (R.ghost) { Line& g = R.bank()[R.ghost - 1]; g.see = o.ghost != 0; if (o.ghost) { placed(g, o.gAt, o.gQ, {o.flip, 1, 1}); g.clear = (float)o.clear; } }
 }
+// what's being put on, see-through where the pointer has it: a part's n triangles (nine numbers each, in its own space); none: no part. (After penBegin)
+static void ghost(Chamber& R, const float* p, int n) {
+  if (R.ghost) R.remove(R.ghost - 1); R.ghost = 0; if (n <= 0) return; u32* ix = anew<u32>(n * 3); for (int i = 0; i < n * 3; i++) ix[i] = i; Laid h; h.kind = FLAT; h.depth = false; float col[3]; tinted(0x4fc3ff, col); const int i = put(R, h, n * 3, p, 0, 0, 0, 0, ix, n * 3, 4, HERE); rowOf(R, i, HERE, col, 0.45).see = 0; R.ghost = i + 1;
+}
+static void keyLamp(Beam& b, const Daylight& L) { lamp(b, {3, EAVES - 1.5, 5}, {0, 0, 0}, paintOf(0xfff4e6), L.keyK, 0.95, 1); }
 // v: the exposure, the hour, the dust's clock, the vehicle's middle (3), the canvas (2), the camera's near and far, where it is (16); o: how many of its pictures are still to come
 static void hangarNow(Chamber& R, bool on, const double* v, const double* P, double* o) {
   Daylight& L = R.day; Line* rows = R.bank(); const Stage& S = *R.S; const bool big = fine(S);
   if (v[1] != R.hour) { R.hour = v[1]; L = *hgHour(v[1]); R.sun(0, (int)L.nBeam, L.beam, L.fade); R.sun(1, (int)L.nMote, L.mote, L.seed); coloured(rows[R.hills], L.hills); coloured(rows[R.glaze], L.glaze); coloured(rows[R.signs], V3{1, 1, 1} * L.lit); }
   int left = 0; for (int k = 0; k < R.nWall; k++) { const Chamber::Wall& w = R.walls[k]; const auto lost = [&](int p) { return S.k[PICTURES + p].state == Stage::LOST; }; int p = big ? w.big : w.small; if (!S.has(p) && !lost(p)) left++; if (!S.has(p)) p = w.small; Line& r = rows[w.piece]; const bool in = S.has(p); r.see = in || lost(p); r.pic = in ? S.pic(p) : 0; r.how = in ? S.read(p) : 0; if (!k && in) for (int e = 0; e < 3; e++) r.col[e] = (float)(1 / MEAN[p == w.big][e]); }
   o[0] = left; if (R.at) marked(R); ShedNow f = {}; const bool up = L.up != 0; const V3 to = L.to; f.on = on; f.exposure = v[0]; memcpy(f.fog, &L.fog, 24); f.fog[3] = 300; f.fog[4] = 1700; memcpy(f.mid, v + 3, 24);
-  lamp(f.key, {3, EAVES - 1.5, 5}, {0, 0, 0}, paintOf(0xfff4e6), L.keyK, 0.95, 1); lamp(f.sun, to * 160, {0, 0, 0}, L.sun, up ? L.sunK : 0); dome(f.dome, L.dome, L.ground, L.domeK); memcpy(f.zenith, &L.zenith, 24); memcpy(f.horizon, &L.horizon, 24); memcpy(f.disc, &L.disc, 24); f.night = L.night; memcpy(f.to, &to, 24);
+  keyLamp(f.key, L); lamp(f.sun, to * 160, {0, 0, 0}, L.sun, up ? L.sunK : 0); dome(f.dome, L.dome, L.ground, L.domeK); memcpy(f.zenith, &L.zenith, 24); memcpy(f.horizon, &L.horizon, 24); memcpy(f.disc, &L.disc, 24); f.night = L.night; memcpy(f.to, &to, 24);
   f.pic = R.paint; f.how = R.paint ? (u32)(MIPS | aniso(S.sharp())) : 0; memcpy(f.tint[0], &L.shaft, 24); memcpy(f.tint[1], &L.dust, 24); f.clock = v[2]; f.sees[0] = big && up && to.y > 0.05; f.sees[1] = f.sees[0] && (int)S.in.tier == quality::ULTRA; f.fine = big; f.wide = v[6]; f.high = v[7]; f.near = v[8]; f.far = v[9]; memcpy(f.cam, v + 10, 128); memcpy(f.proj, P, 128);
   R.frame(f); if (R.paintWas) { R.drop(TEX, R.paintWas); R.paintWas = 0; } // (the floor's picture before, once nothing reads it)
 }
@@ -136,6 +138,10 @@ static u32 paint(Chamber& R, int w, int h) { if (!R.paint || R.pw != w || R.ph !
 // the file, unpacked -> whether it is one
 EX(roomsNew) int roomsNew(const u8* file, u32 n) { return game::rooms::opened(file, n); }
 EX(roomPaint) u32 roomPaint(game::Chamber* R, int w, int h) { return game::rooms::paint(*R, w, h); }
+EX(roomGhost) void roomGhost(game::Chamber* R, const float* p, int n) { game::rooms::ghost(*R, p, n); }
+// the hangar's key lamp's fall-off over the vehicle, for show.h showKey (12): its paint takes the key as a sun, as bright all over as at its middle (mid), but a lamp gives a big vehicle's outer parts much less: laid into its paint. rest: the light there is
+// besides, against the key's (src/hangarFloor.js HANGAR_LOOK keyAsSun, keyRest)
+EX(roomKey) const double* roomKey(double hour, const double* mid, double asSun, double rest) { using namespace game; using namespace game::rooms; const Daylight L = *hgHour(hour); Beam b; keyLamp(b, L); const game::V3 m = get(mid), d = Room::along(b); double* o = anew<double>(12); memcpy(o, b.at, 24); memcpy(o + 3, &d, 24); o[6] = fcos(b.angle); o[7] = fcos(b.angle * (1 - b.soft)); o[8] = b.k; o[9] = asSun; o[10] = rest; o[11] = Room::spot(b, m) * asSun + rest; return o; }
 // where things darken its floor (six numbers each: src/hangarEnv.js), and where its lamps hang (two): how many of each, then where they are
 EX(roomsSay) const int* roomsSay() { using namespace game::rooms; int* o = anew<int>(4); if (!FILE) return o[0] = o[2] = 0, o; const Head& H = head(); o[0] = H.nFoot; o[1] = (int)(uptr)(FILE + H.feet); o[2] = H.nLamp; o[3] = (int)(uptr)(FILE + H.lamps); return o; }
 // what darkens the hangar's floor (six numbers each), or where its lamps hang (two): where they lie, and how many

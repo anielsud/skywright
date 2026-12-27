@@ -6,6 +6,7 @@
 #pragma once
 #include "hangar.h"
 #include "share.h"
+#include "stands.h"
 #include "made.h"
 #include "vessel.h"
 #include "afoot.h"
@@ -39,13 +40,8 @@ struct Body {
   Span box(int part) const { double b[6]; return ask(build::W_BOX, part, b) ? Span{get(b), get(b + 3)} : Span{{1, 1, 1}, {0, 0, 0}}; }
   Qt turned() const { return up ? turnAbout({1, 0, 0}, PI / 2) : Qt{0, 0, 0, 1}; }
   void place(double* m, const double* at) const { const M34 a = times(linear(turned(), {0, y, 0}, {1, 1, 1}), rowsOf(at)); across(a, m); }
-  // how high it is held: a launcher by its stand (what that is sized by: solid.h Stood), a motorbike by one that has its wheels off the floor, a boat by its trailer. NaN: nothing holds it, it stands on its lowest point (what is drawn there: src/launchStand.js, bikeParts.js, boatTrailer.js)
-  double held(const Part* P, int n, const Look& L) const {
-    if (up) { double m[16]; across(linear(turned(), {0, 0, 0}, {1, 1, 1}), m); if (!ask(build::W_STAND, -1, m)) return NIL; const double Rf = m[3], rest = m[4]; return hi(0.7, rest - m[5] + 0.35) + (0.1 + 0.03 * Rf) - rest; }
-    if (!n || L.vertical != 0) return NIL;
-    if (L.bike != 0) { int k = 0; double low = INF; for (int i = 0; i < n; i++) { const Fact* f = factOf(P[i].id); double m[16]; if (!f || !f->gear || f->floats || !ask(build::W_TOP, i, m)) continue; const M34 w = rowsOf(m); const double* a = w.m, s = cbrt(ab(a[0] * (a[5] * a[10] - a[6] * a[9]) - a[1] * (a[4] * a[10] - a[6] * a[8]) + a[2] * (a[4] * a[9] - a[5] * a[8]))); const made::Gist& g = made::GISTS[P[i].id]; low = lo(low, a[7] - (g.len + g.r) * s); k++; } return k < 2 ? NIL : 0.04 - low; }
-    if (L.boat == 0) return NIL; int k = 0; double low = INF; for (int i = 0; i < n; i++) { const Fact* f = factOf(P[i].id); if (!f || !f->boat) continue; const M34 M = placeOf(P[i]); for (int c = 0; c < (int)f->cols; c++) { const Col& q = COLS[(int)f->col + c]; if (q.bottom) { low = lo(low, on(M, {q.x, q.y0, q.z}).y); k++; } } } return k < 4 ? NIL : 0.62 - low;
-  }
+  // how high it is held by what it's shown on (stands.h). NaN: nothing holds it, it stands on its lowest point
+  double held(const Part* P, int n, const Look& L) const { return stands::height(works, V, P, n, L, up != 0); }
   // the first thing a ray meets of it, its people too -> whose part that is, 1 more (0: nothing), where, and which way that faces
   int meets(V3 o, V3 d, V3& p, V3& n) const {
     const Qt q = turned(), back = inv(q); const V3 a = rot(o - V3{0, y, 0}, back), b = rot(d, back); double w[8] = {a.x, a.y, a.z, b.x, b.y, b.z}; int of = ask(build::W_RAY, -1, w); double far = INF; if (of) { p = rot(get(w), q) + V3{0, y, 0}; n = unit(rot(get(w + 3), q)); far = len(p - o); }
@@ -71,7 +67,7 @@ struct Yard {
   void rebuild(bool full, bool drag, bool tap) { const int how = H.build(full, drag, tap, p_clock()); p_yard(BUILD, how); H.last = p_clock(); changed = true; }
   // the vehicle V of works `which` was built of the design as it is now, with these people (n rows: Body::One): stood here. stand: the box round what it is stood on, or 0
   int is(int which, void* V, const double* crew, int n, const double* stand) {
-    body.V = V; body.works = which; people(crew, n); const Look* L = look(B.P.p, B.P.n, B.upright); body.up = L->vertical != 0 && B.P.n > 0; body.y = 0; body.stand = none(); body.own = body.box(-1); const Span all = body.whole(); body.stand = stand ? Span{get(stand), get(stand + 3)} : none();
+    body.V = V; body.works = which; people(crew, n); const Look* L = look(B.P.p, B.P.n, B.upright); body.up = L->vertical != 0 && B.P.n > 0; body.y = 0; body.stand = none(); H.in.flies = V && B.P.n > 0; body.own = body.box(-1); const Span all = body.whole(); body.stand = stand ? Span{get(stand), get(stand + 3)} : none();
     const int r = built(body.own, all, body.stand, body.held(B.P.p, B.P.n, *L), body.up != 0); body.y = H.out.y; return r;
   }
   void people(const double* crew, int n) { AtHome x; body.crew.n = 0; for (int i = 0; i < n; i++) memcpy(&body.crew.add(), crew + i * 18, 144); } // (moved with their parts: told again)

@@ -7,9 +7,9 @@
 #include "bench.h"
 namespace game { namespace made {
 using bench::on; using bench::linear; using bench::placeOf; using bench::along;
-// more of what a part is, all doubles, in src/bench.js GIST's order. drag: which way it meets the air (D_*); hull, points: its hull's points, where in the list and how many
+// more of what a part is, all doubles, in src/bench.js GIST's order. axle: half how wide a wheel's axle is (0: not measured); stand: what a bike's frame is shown on (0: it doesn't say, 1 a box, 2 paddock stands: kern/stands.h). drag: which way it meets the air (D_*); hull, points: its hull's points, where in the list and how many
 struct Gist {
-  double drag, frontal, rider, rcs, camber, delta, ram, electric, idle, most, vmax, push[3], hasRud, rud[3], swivel, turns, rudder, len, r, flen, clen, cr, brake, grip, retract, limit, cp, lat, planing, turn, bank, hull, points;
+  double drag, frontal, rider, rcs, camber, delta, ram, electric, idle, most, vmax, push[3], hasRud, rud[3], swivel, turns, rudder, len, r, flen, clen, cr, brake, grip, retract, limit, cp, lat, planing, turn, bank, hull, points, axle, stand;
 };
 enum { D_OTHER, D_GEAR, D_BODY, D_WING };
 static const Gist* GISTS; static const V3* POINTS;

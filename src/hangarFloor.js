@@ -10,7 +10,6 @@ import { put } from './worksK.js';
 
 const DOOR = { x0: -20, x1: 28, h: 15 }; // (hangarEnv.js DOOR: the open part of the door wall, z = -HD)
 const SKYLIGHTS = [[-34, -30], [-14, -10], [10, 14], [30, 34]]; // (hangarEnv.js buildShell sky1: the roof's glazed strips)
-const enc = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
 
 // ---------------- the look (its reflections on a vehicle: kern/shed.h H_ENV) ----------------
 // (tuned by looking, Classic | New side by side: tools/gfx/hangar_shots.py)
@@ -76,9 +75,7 @@ export function floorComposite(F, E, H) {
   const aoD = grab(ao), lc = F.lc ||= Object.assign(document.createElement('canvas'), { width: LW, height: LH }), lg = lc.getContext('2d'), id = (F.id ||= lg.createImageData(LW, LH));
   id.data.set(F.light.bytes(aoD)); lg.putImageData(id, 0, 0);
   const c = F.canvas ||= document.createElement('canvas'); if (c.width !== dec.width || c.height !== dec.height) { c.width = dec.width; c.height = dec.height; }
-  const g = c.getContext('2d'), base = E.floorColor;
-  g.globalCompositeOperation = 'source-over'; g.fillStyle = `rgb(${Math.round(enc(base.r) * 255)},${Math.round(enc(base.g) * 255)},${Math.round(enc(base.b) * 255)})`; g.fillRect(0, 0, c.width, c.height);
-  g.drawImage(dec, 0, 0); /* (the decal over the concrete by its coverage, as patchFloor mixes it) */
+  const g = c.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.drawImage(dec, 0, 0);
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(lc, 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over';
   F.ms = performance.now() - t0; F.makes = (F.makes || 0) + 1;
   return true;

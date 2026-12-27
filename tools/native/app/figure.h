@@ -43,8 +43,15 @@ Figure* figBench(const double* parts, int n, const std::string& livery, bool qui
 Figure* figPose(const double* parts, int n, const std::string& livery, std::string& why); // one for a picture
 void* figBody(const Figure* f);                                        // the works' vehicle
 std::vector<double> figCrew(const Figure* f);                          // its people, 18 numbers each (kern/yard.h Body::One)
-void figReady(Figure* f);                                              // that one, to be drawn from now on: its cabins lit, its paint, its own tree
+struct FigBlown { double* d; const int32_t *n, *who; };                // (the block it is blown at by in the wind tunnel, how many of each, which part of the design each of its parts is: kern/windAlone.h)
+void figReady(Figure* f, const FigBlown* w = nullptr);                 // that one, to be drawn from now on: its cabins lit, its paint, its own tree. w: it hangs in the wind tunnel
+void figParked(Figure* f, struct Yard* Y, double dt);                  // the control check's: a frame on (kern/parked.h)
+void figBlown(Figure* f, const FigBlown& w, double dt);                // the tunnel's
+void figLamp(Figure* f, double hour, const double* mid);               // the hangar's key lamp laid into its paint, as it falls off from the vehicle's middle; before it is first drawn
+Figure* figStand(const double* rows);                                  // what it stands on (kern/stands.h standRows), where it is in the hangar; null: nothing. Ready to be drawn
+void figSoup(const Figure* f, const double* root, std::vector<float>& to); // its triangles and its people's, there: what throws the shadow on the floor
 void figMoved(Figure* f, const std::map<int, std::vector<double>>& moved); // its parts where a held button has them (yardHost.h YardSays)
 void figStands(Figure* f, const double* root);                         // where it is, 16
 const float* figShape(const Figure* f, int& triangles, const uint8_t** how = nullptr);                // nine numbers each, in its own space: till the next call
+double figPlaces(const Figure* f);                                     // a sum of where all that moves of the bench's is: another when something moved (tests)
 bool figCoarse(const Figure* f);                                       // built quickly, a button being held

@@ -156,6 +156,7 @@ static double* designRows(const game::bench::Part* P, int n, double* q) {
 }
 EX(ogDesign) const double* ogDesign(int bench) { using namespace OG; const game::bench::Part* P = bench ? game::bench::B.P.p : DESIGN.p; const int n = bench ? game::bench::B.P.n : DESIGN.n; areset(); double* o = anew<double>(1 + n * PART_IN); o[0] = n; designRows(P, n, o + 1); return o; }
 // the design whose picture is wanted (yard.h POSE): [its id, how wide, how high, nose up, where its paint scheme's name is, how many parts, those]; once. 0: none is
+EX(hgPosing) int hgPosing() { const auto& Q = game::bench::POSE; return Q.on && Q.whole; } // (whether there is one)
 EX(hgPose) const double* hgPose() { auto& Q = game::bench::POSE; if (!Q.on || !Q.whole) return 0; Q.on = false; areset(); double* o = anew<double>(6 + Q.P.n * OG::PART_IN); const double v[6] = {Q.id, (double)Q.w, (double)Q.h, (double)Q.up, (double)(uptr)Q.scheme.p, (double)Q.P.n}; memcpy(o, v, sizeof v); designRows(Q.P.p, Q.P.n, o + 6); return o; }
 EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace OG; Words w; if (!words(S->cfg, w)) { no("the flight's words are not right"); return 0; } if (!DESIGN.n) { no("nothing to fly"); return 0; } AtHome x; Flying* F = (Flying*)halloc(sizeof(Flying)); memset((void*)F, 0, sizeof *F); goTo(thePlace); if (F->begin(S, read, DESIGN.p, DESIGN.n, UPRIGHT, w)) return F; hfree(F); return 0; }
 EX(ogSettled) int ogSettled(Flying* F) { return F->settled(); } // (its place's files are in, its loading screen is about to go)
