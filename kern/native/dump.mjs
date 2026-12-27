@@ -22,8 +22,8 @@ for(const [far,d] of ['n','f','t','p'].entries()){const L=index[d];for(let k=0;k
 J.inPlace('square')({z:new Uint8Array(40),a:0,c:0,far:0,sea:0,names});shut(); // (and one that is no file)
 
 // ---- New York, on one worker's module
-const {groupsOf,pair}=await import(R+'tools/test/citykern.js'),{worldAt}=await import(R+'tools/test/node/world.mjs'),{reliefList,reliefFlat}=await import(R+'tools/test/ref/cityKern.js'),{FAR_NP}=await import(R+'src/cityBuild.js');
-const {C,js}=await groupsOf(),{world:w}=await worldAt('nyc'),run=new J.Runner(),told=(o)=>{const r=run.run(J.GROUND,o.b,o.ext);if(r.end)throw Error(r.why);};open('jobs_nyc');
+const {worldAt}=await import(R+'tools/test/node/world.mjs'),{newCity,brought}=await import(R+'tools/test/cityLook.js'),{stepping}=await import(R+'src/stepClock.js');
+const {world:w}=await worldAt('nyc'),run=new J.Runner(),told=(o)=>{const r=run.run(J.GROUND,o.b,o.ext);if(r.end)throw Error(r.why);};open('jobs_nyc');
 const U=w.roadGroup.userData,net=w.net,road=J.inPlace('road',run),flora=J.inPlace('flora',run),struct=(k)=>net.roads[k].bridge?.some(Boolean)||net.roads[k].tube?.some(Boolean);
 const S=400,busy=[...U.tiles].sort((a,b)=>b.roads.length-a.roads.length),T0=busy[60],near=[];for(let k=0;k<index.n.length;k+=2)near.push([Math.hypot((index.n[k]+.5)*S-T0.x,(index.n[k+1]+.5)*S-T0.z),index.n[k],index.n[k+1]]);near.sort((p,q)=>p[0]-q[0]);
 const opened=near.slice(0,9).map(([,a,c])=>{const b=J.openSquare(file('n',a,c),a,c,0,!index.water,J.openSquare(file('f',a,c),a,c,1,!index.water));return {a,c,b:b.slice(0,new Uint32Array(b.buffer,b.byteOffset,3)[2])};}),a0=Math.min(...opened.map((q)=>q.a)),c0=Math.min(...opened.map((q)=>q.c)),na=Math.max(...opened.map((q)=>q.a))-a0+1,nc=Math.max(...opened.map((q)=>q.c))-c0+1,is=new Uint8Array(na*nc);for(const q of opened)is[(q.c-c0)*na+q.a-a0]=1;
@@ -40,12 +40,9 @@ const all=J.groundIn(w.ground,chunks,2000,[oneTile(ti,0)],{index:{a0,c0,na,nc,is
 grow();tile(T0);tile(busy[61]);{const RL=w.real?.osm?.rails||[],L=RL.filter((e)=>!e[4]&&e[2].length>=4),P=Float64Array.from(L.flatMap((e)=>Array.from(e[2]))),I=Int32Array.from(L.flatMap((e)=>[e[2].length/2,e[1]?1:0]));for(let i=-1;i<2;i++)road({type:'rail',id:1,A:[Float64Array.of(i,-1,2000),I,P]});}
 // the ground changes under them, and back
 for(const c of laid.slice(0,3)){told(J.chunkOut(c.ix??c.L.ix,c.iz??c.L.iz));}told(J.squareOut(opened[0].a,opened[0].c,0));tile(T0);for(const q of opened.slice(6))told(J.squareIn(q.b));for(const c of chunks.slice(0,2))told(J.chunkIn(c));told(J.tileIn(oneTile(ti,1)));told(J.tileOut(ti,0));tile(T0);grow();told(J.squareIn(opened[0].b));
-// buildings: with the ground, then none
-const P=pair(C,'high',[()=>()=>[{cells:[]}],()=>J.inPlace('city',run)]),far=[],rel=[],tiles=[...C.tiles.values()].filter((t)=>t.nLow>0).sort((a,b)=>b.nLow-a.nLow);await C.lines.prime(tiles.filter((_,i)=>i%24===0&&i<120));
-const tall=(i)=>{const b=P.tall(js[i])[1];if(b.pk?.n)far.push(b);if(b.rd?.length)rel.push([b.M.cx,b.M.cz,b.rd]);},low=(i)=>{const r=P.low(tiles[i]);for(const c of r?.[1].cells||[])if(c.rd?.length&&rel.length<4)rel.push([c.cx,c.cz,c.rd]);};
-tall(0);tall(20);for(let i=0;i<72;i+=24)low(i);
-for(const [gid,r] of far.entries()){const pk=r.pk,per=new Map();for(let q=0;q<pk.n;q++){const ci=pk.prm[q*FAR_NP+1];if(!per.has(ci))per.set(ci,[]);per.get(ci).push(q);}let off=0;const L=[...per].map(([ci,recs])=>{const o={ci,recs,gid,cx:r.M.cx,cz:r.M.cz,off,size:recs.length*12};off+=o.size;return o;});for(const [k,part] of [L.slice(0,2),L.slice(2,9)].entries())if(part.length)P.H[1]({type:'far',id:1,fac:[],groups:[{gid,data:k?null:{prm:pk.prm,rings:pk.rings,pts:pk.pts,str:pk.str,edges:pk.edges,n:pk.n,I:r.A.I},base:r.M.n,drop:k===1}],jobs:part});}
-for(const [x,z,F_] of rel)for(let lv=1;lv<3;lv++){const L=reliefList(F_);P.H[1]({type:'rel',id:1,jobs:[{x,z,fe:true,signs:lv<2,max:2,rd:reliefFlat(L),lvs:Uint8Array.from(L,(_,i)=>1+((i+lv)%2))}]});}
+// buildings: the game's own jobs (kern/cityStream.h), for a city of their own at High, so that there is street relief: tall groups, low tiles and relief by a tall building, far copies
+{const s=await newCity(w,{q:'high',at:[-5825,6292]}),C=s.city,T=C.city.hdr.tiles,H=C.city.hdr,d=(k)=>Math.hypot(H.x0+(T[k][0]+.5)*H.tile+5825,H.z0+(T[k][1]+.5)*H.tile-6292);
+for(const k of [...T.keys()].filter((k)=>T[k][4]).sort((a,b)=>d(a)-d(b)).slice(0,3))await brought(C,k,stepping);stepping(()=>{for(let n=0;n<200;n++){C.update(1/60,{x:-5825,y:60,z:6292});s.draw({x:-5825,y:60,z:6292});}});C.tallFlush();C.farFlush();s.free();}
 told(J.forget());shut();
 for(const k of [J.CHUNK,J.SQUARE,J.TILE,J.RAIL,J.WOODS,J.CELLS,J.TUFTS,J.CITY,J.LOW,J.TALL,J.FAR,J.RELIEF,J.GROUND])if(!kinds.has(k))throw Error('no job of kind '+k);if(!ends[J.ASKS]||!ends[J.CANT]||!ends[J.BAD])throw Error('a way to end that none did: '+ends);
 console.log(`${jobs} jobs written down, ${made} made, ${ends[1]} asked for heights, ${ends[2]} not possible, ${ends[3]} refused`);
