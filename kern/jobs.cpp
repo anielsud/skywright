@@ -88,7 +88,8 @@ static int squareJob() {
   static const char* const P[] = {"", "cut short", "not a file of parts", "it is another square", "a part the index does not name", "its counts are broken"};
   if (!slots("4") || many(0) != 5) return bad("a square's job cut short"); const i32* I = in<i32>(0); const u8* z = ext<u8>(0); u32 n = extN(0), size = 0; const bare::Recipe* R = 0;
   if (n >= 8 && *(const u32*)z == bare::MARK_R) { R = (const bare::Recipe*)z; if (!bare::whole(*R, n) || R->a != I[0] || R->c != I[1] || I[2] < 0 || I[2] > 1) return bad("not what a square of bare ground is made of"); z += R->bytes; n -= R->bytes; if (!n) { const squares::Head* h = bare::make(*R, I[2]); one(h, h->bytes); return JOB_DONE; } }
-   if (n >= 18 && z[0] == 31 && z[1] == 139) memcpy(&size, z + n - 4, 4); if (!size || size >= (u64)n * 1040) return bad("not a whole packed file");
+  if (n >= 8 && *(const u32*)z == points::MARK_P) { if (I[2] < 0 || I[2] > 1) return bad("not what is asked for"); const squares::Head* h = points::open(z, n, I[0], I[1], I[2]); if (!h) return bad(squares::SAID[squares::err]); one(h, h->bytes); return JOB_DONE; }
+  if (n >= 18 && z[0] == 31 && z[1] == 139) memcpy(&size, z + n - 4, 4); if (!size || size >= (u64)n * 1040) return bad("not a whole packed file");
   u8 *c = anew<u8>(n + deflate::SPARE), *u = anew<u8>(size + deflate::SPARE); memcpy(c, z, n); memset(c + n, 0, deflate::SPARE); if (deflate::gzip(c, n, u, size) != (i32)size) return bad("not a whole packed file");
   const u32* h; if (I[2] == 3) { h = (const u32*)partOpen(u, size, I[0], I[1], I[4]); if (!h) return bad(P[partErr()]); }
   else if (I[2] == 2) { h = (const u32*)wayOpen(u, size, I[0], I[1]); if (!h) { const char* at = wayErrAt(); return *at ? why(JOB_BAD, W[wayErr()], " (", -1, at, ")") : bad(W[wayErr()]); } }

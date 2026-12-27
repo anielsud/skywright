@@ -4,6 +4,7 @@
 //   index     assets/real/<id>/squares.json { v, id, water, bed, dir, n, f, m, t, p, lib, names, off, signs } (tools/bake/squares_index.mjs)
 //   made      squares that hold only a place's natural ground are not stored: the index says where they are (m: runs of them, [c, first a, last a ...]; r: those of the rim, bare.js), and a worker makes them of the
 //             heights the game has (bare.js, kern/bare.h; x: which way the place's baked ground split the grid's cells where that matters). Asked for, opened, put in and let go of like the others; only what they come from is another thing (fetch)
+//   points    of those, the ones with finer ground than those heights are stored after all, as their points (g; kern/points.h, dots here)
 //   ways      what drives and walks on them (kern/ways.h: lanes, junctions, signals, walks), a third file of a square, where the index names one
 //             (t): fetched, opened, held and let go of the same way. Whoever is on them (join) is told before any is given back
 //   parts     what stands on them, one by one (kern/parts.h: elevated railways, piers, railings, lamps, signals, trees' places ...), a fourth file of a
@@ -54,6 +55,7 @@ export class Squares {
     for (let i = 0; i < m.length; i += 3) this.is.fill(33, (m[i] - c0) * this.na + m[i + 1] - a0, (m[i] - c0) * this.na + m[i + 2] - a0 + 1); /* (32: made here) */
     this.made = (a, c) => { const i = a - a0, j = c - c0, k = i >= 0 && j >= 0 && i < this.na && j < this.nc ? this.is[j * this.na + i] : 0; return k ? (k & 32) !== 0 : undefined; };
     const R = new Set(), r = index.r || []; for (let i = 0; i < r.length; i += 3) for (let a = r[i + 1]; a <= r[i + 2]; a++) R.add(a + ',' + r[i]); this.rim = (a, c) => R.has(a + ',' + c);
+    this.points = new Set(); { const g = index.g || []; for (let i = 0; i < g.length; i += 3) for (let a = g[i + 1]; a <= g[i + 2]; a++) this.points.add(a + ',' + g[i]); }
     if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
     if (index.bed) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 16; /* (16: no city's) */
     const E = (this.E = noWorld().E), parts = !!index.p?.length, own = w.real?.p && w.real.squares?.index === index; if (!own) { const at = putIn(E, this.is); E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(REACH[w.qName] || REACH.medium)); } /* (own: the place's: read there, kern/placeRest.h sqPlace; else the tests') */
@@ -95,8 +97,14 @@ export class Squares {
 
   // the bytes of one of its files; where there is a bed, what is known of the ground on a square's borders before them; that alone where the square is made here. One beside the old terrain waits till that is built
   async bytes(path) {
-    const [, what, a, c] = /([nftp])\/(-?\d+)_(-?\d+)\.gz/.exec(path.slice(this.dir.length)) || [], [A, C] = [+a, +c], own = what === 'n' || what === 'f', z = own && this.made(A, C) ? null : await this.read(path); if (!this.index.bed || !own) return z;
+    const [, what, a, c] = /([nftp])\/(-?\d+)_(-?\d+)\.gz/.exec(path.slice(this.dir.length)) || [], [A, C] = [+a, +c], own = what === 'n' || what === 'f'; if (own && this.points.has(A + ',' + C)) return this.dots(path, what); const z = own && this.made(A, C) ? null : await this.read(path); if (!this.index.bed || !own) return z;
     if (outer(A, C, this.made, this.rim) && !this.w?.ground?.Hh) { await null; if (!this.gone && !this.w.ground?.Hh) await new Promise((f) => this.late.push(f)); } if (this.gone) return z ?? new Uint8Array(0); return recipe(this.w, A, C, this.made, this.rim, z, (this.creases ||= creasesOf(this.w, this.index.x)), this.lifts());
+  }
+
+  // a square kept as its points (kern/points.h): one file, and for a near one of the finer tiers a second after it. Which tier's it is to be is told in it (File::fine)
+  async dots(path, what) {
+    const fine = cliffLevel(this.w.qName) === 2, of = async (k) => new Uint8Array(await this.read(path.replace(/[nf]\/(-?\d+_-?\d+)\.gz/, k + '/$1.bin'))), L = await Promise.all([of('g'), ...(fine && what === 'n' ? [of('d')] : [])]), b = new Uint8Array(L.reduce((n, z) => n + z.length, 0));
+    b.set(L[0]); if (L[1]) b.set(L[1], L[0].length); if (b.length > 44) new Int32Array(b.buffer, 40, 1)[0] = fine ? 1 : 0; return b;
   }
 
   // are they in the squares (the painted ledges are then fainter: kern/scene.h soilTo)
