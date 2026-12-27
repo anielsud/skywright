@@ -17,7 +17,7 @@ static bool inTunnel(const Net& R, double x, double z) {
   return false;
 }
 static Spot find(const Net& R, double hx, double hz, double lim, int most, const Cut* cut, int nCut, double water) {
-  Spot S = {hx, hz, 0, -1, 0, 0, 1, 1}; if (squares::brings(2, hx, hz)) return S; S.ok = S.squares = 0; double width = 0; Row<P2> P = {}; /* (on the heap: a chunk of the layout may be put in as a height is asked) */ const double turn = fcos(STRAIGHT);
+  Spot S = {hx, hz, 0, -1, 0, 0, 1, 1}; if (squares::brings(2, hx, hz) && !squares::country(hx, hz)) return S; /* (a place that is no city: the spot it always was, straight and level, on the same road) */ S.ok = S.squares = 0; double width = 0; Row<P2> P = {}; /* (on the heap: a chunk of the layout may be put in as a height is asked) */ const double turn = fcos(STRAIGHT);
   for (int k = 0; k < R.n; k++) {
     if (R.flags[k] & (BRIDGE | TUNNEL) || R.cls[k] > most) continue; const float *X = R.x + R.start[k], *Z = R.z + R.start[k]; if (R.y[R.start[k]] == R.y[R.start[k]]) continue;
     P.n = 0; for (int i = 0; i + 1 < R.count[k]; i++) { const double ax = X[i], az = Z[i], bx = X[i + 1], bz = Z[i + 1]; const int n = (int)hi(1, __builtin_ceil(hyp2(bx - ax, bz - az) / STEP)); for (int q = 0; q < n; q++) P.push({ax + (bx - ax) * q / n, az + (bz - az) * q / n}); }
@@ -29,7 +29,7 @@ static Spot find(const Net& R, double hx, double hz, double lim, int most, const
       S = {x, z, (ux + vx) / (l1 + l2), (uz + vz) / (l1 + l2), 0, d, 0, 1}; width = R.width[k] / 4.0;
     }
   }
-  hfree(P.p); if (!S.ok) return S; const double l = hyp2(S.fx, S.fz); S.fx /= l; S.fz /= l; S.lane = lo(3, width / 4); S.x -= S.fz * S.lane; S.z += S.fx * S.lane; if (squares::brings(2, S.x, S.z)) { S.squares = 1; S.lane = 0; } return S;
+  hfree(P.p); if (!S.ok) return S; const double l = hyp2(S.fx, S.fz); S.fx /= l; S.fz /= l; S.lane = lo(3, width / 4); S.x -= S.fz * S.lane; S.z += S.fx * S.lane; if (squares::brings(2, S.x, S.z) && !squares::country(S.x, S.z)) { S.squares = 1; S.lane = 0; } return S;
 }
 } }
 // p: the roads' lists (Net's, in order); a: the hint (x, z), half the ground's side less its margin, the water; n: how many roads, the highest class, stunt cuts. -> 1: at o x, z, the way it faces
