@@ -17,7 +17,7 @@ few dozen requests. A file's pack: its group (a real place's files, each other f
 group, a bucket by a hash of its path, so a release that changes a few files changes only the packs they're in (and a
 pack's name has its bytes' hash: a changed pack is a new file, never a stale cached one).
 
-Later: files that aren't wanted before the hangar opens (LATER: the near ground, the placed parts and the traffic of the new roads' squares): in packs of
+Later: files that aren't wanted before the hangar opens (LATER: the near ground, the placed parts and the traffic of the new roads' squares, and PHOTO: a sharp photograph's tiles): in packs of
 their own, a pack a block of BLOCK x BLOCK squares (tools/bake/SQUARES.md), so that the game can fetch those near the player first; but the
 block the place's own coordinates start in, where the airfield is, comes with the rest.
 
@@ -68,15 +68,19 @@ ZIP_SHARE, ZIP_LEAST = 0.1, 4096  # (less is not worth unzipping; and each zippe
 NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|hi-2k\.jpg|far\.jpg|groundmap\.png)$')
 # asked for by the page before its download starts: index.html (preload), src/partModels.js, hangarEnv.js, plantModels.js, placeModels.js, crew.js, crowd.js, pictures.js (the hangar's), main.js
 EARLY = re.compile(r'assets/(models/(parts|rooms|plants|places)\.bin\.gz|people/((body|helmets|crowd)\.(json|bin)|targets\.bin|gait\.json)|pictures/hangar-(signs|hills)\.webp|boot/(postures|parts)\.json)$')
-ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
+ONLY_PACKED = re.compile(r'assets/real/\w+/(squares|photo)/')
 # packed with the Android app besides the page's own: without these a first start with no network doesn't get to the hangar
 FIRST = re.compile(r'assets/(models|people|hangar|pictures|boot)/')
-LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
+LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[nptd]/(-?\d+)_(-?\d+)\.(?:gz|bin)$'), 400, 10
+PHOTO, TILE = re.compile(r'(assets/real/\w+/photo)/(-?\d+)_(-?\d+)\.avif$'), 3  # (the sharp photo's tiles, each this many squares a side: tools/realworld/phototiles.py)
 
 
 def block_of(rel):
     """the block of a file that comes later: (group, i, j), squares -BLOCK / 2 to BLOCK / 2 - 1 in block 0; None: it doesn't"""
     m = LATER.match(rel)
+    p = None if m else PHOTO.match(rel)
+    if p:
+        m = (p[0], p[1], int(p[2]) * TILE + 1, int(p[3]) * TILE + 1)  # (the square in its middle)
     b = m and (m[1], (int(m[2]) + BLOCK // 2) // BLOCK, (int(m[3]) + BLOCK // 2) // BLOCK)
     return b if b and b[1:] != (0, 0) else None
 

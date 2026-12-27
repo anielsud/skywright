@@ -58,7 +58,10 @@ void Making::lines() {
     float *pos = (float*)halloc(n * 24), *uv = (float*)halloc(n * 16), *nor = (float*)halloc(n * 24), *b = D.box; u32* ix = (u32*)halloc(q * 4); nature::river(P.river.p, c, P.riverEnd.n, pos, uv, nor, ix, D.ball); atrim(); D.nRiver = P.riverEnd.n;
     for (int a = 0; a < 3; a++) { b[a] = __builtin_inff(); b[a + 3] = -b[a]; } for (int i = 0; i < n * 2; i++) for (int a = 0; a < 3; a++) { const float v = pos[i * 3 + a]; if (v < b[a]) b[a] = v; if (v > b[a + 3]) b[a + 3] = v; }
     D.river = {(double)(n * 2), (double)q, narrow(ix, q, n * 2) == 4 ? 1. : 0., (double)(uptr)pos, (double)(uptr)nor, (double)(uptr)uv, 0, (double)(uptr)ix, (double)(uptr)D.box, 0}; }
-  Row<float> o = {}; const nature::Lines& C = P.cables; for (int c = 0, i = 0; c < C.end.n; i = C.end.p[c++]) nature::cable((int)C.d.p[i], C.d.p + i + 1, C.end.p[c] - i - 1, o, gridAt); hfree(D.cable); D.cable = o.p; D.nCable = o.n / 3;
+  // (the towers the place's bridges' file has: x, z, the cables' height)
+  Row<double> T = {}; if (const auto& B = P.more->bridges; B.f.out) { ::Json J(B.f.out + 8, B.len); J.obj([&](::Json::Str k) { if (!k.is("towers")) { J.skip(); return; } J.arr([&] { J.arr([&] { T.push(J.num()); }); }); }); }
+  const auto mast = [&](double x, double z) { for (int k = 0; k + 2 < T.n; k += 3) if (ab(x - T.p[k]) < 1 && ab(z - T.p[k + 1]) < 1) return T.p[k + 2]; return __builtin_nan(""); };
+  Row<float> o = {}; const nature::Lines& C = P.cables; for (int c = 0, i = 0; c < C.end.n; i = C.end.p[c++]) nature::cable((int)C.d.p[i], C.d.p + i + 1, C.end.p[c] - i - 1, o, gridAt, mast); hfree(T.p); hfree(D.cable); D.cable = o.p; D.nCable = o.n / 3;
 }
 void Making::overWater() { ponds(); lines(); }
 }

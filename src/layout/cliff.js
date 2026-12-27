@@ -41,7 +41,7 @@ export function decodeCliff(bytes, size = 500) {
 }
 const CLIFFS = new Map(); // (place id -> decoded asset, or null: none)
 // the places with a cliff.bin.gz (tools/realworld/cliffs.py REGIONS; not in meta.json: that's in the network bake's key)
-export const CLIFF_PLACES = new Set(['canyon', 'lauterbrunnen']); // (#597: Lauterbrunnen's from swissALTI3D 2 m)
+export const CLIFF_PLACES = new Set(['canyon']); // (Lauterbrunnen's, #597, from swissALTI3D 2 m, are in its squares: tools/bake/SQUARES.md)
 export async function loadCliff(id) {
   if (CLIFFS.has(id)) return CLIFFS.get(id); if (!CLIFF_PLACES.has(id)) { CLIFFS.set(id, null); return null; }
   const at = `assets/real/${id}/cliff.bin.gz`; let cl; /* (missing, or not one: the load stops with its name. Not kept: the next try asks again) */

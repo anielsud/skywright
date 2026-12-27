@@ -13,8 +13,8 @@ const GEO = 'skywright-geo-v1';
 // served from them without asking the network again. A request with ?sky-dl=1 is the game's download: straight to the
 // network (a changed file must not come from the cache), stored by the game itself.
 const ASSETS = 'skywright-assets-v1';
-// the new roads' squares (some 19,000 files): a cache for each of their four kinds, as src/packs.js keeps them (one of them all can't be listed)
-const SQUARES = 'skywright-squares-', SQ = /\/assets\/real\/\w+\/squares\/([nftp])\//;
+// the new roads' squares (some 19,000 files): a cache for each of their six kinds, as src/packs.js keeps them (one of them all can't be listed)
+const SQUARES = 'skywright-squares-', SQ = /\/assets\/real\/\w+\/squares\/([nftpgd])\//;
 const MANAGED = /\/(assets|tex)\//;
 const GEO_HOSTS = /^https:\/\/(s3\.amazonaws\.com\/elevation-tiles-prod|tiles\.maps\.eox\.at)\//;
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icon.svg',

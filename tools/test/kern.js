@@ -11,7 +11,7 @@ import { quats } from '../../src/gfx/quats.js';
 import { readRec } from '../../src/cityBuild.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['src/kern.js', ...readdirSync(REPO + 'kern').map((f) => 'kern/' + f), 'vendor/kern/mesh.js', 'vendor/kern/build.js', 'src/occlusion.js', 'src/gfx/quats.js', 'src/cityBuild.js', 'src/*.js', 'src/*/*.js', 'src/*/*/*.js', 'tools/test/kern.js'], headless: true };
+export const nodeSuite = { files: ['src/kern.js', 'tools/native/core.mjs', 'tools/native/app/*', 'gfx/core/*', 'gfx/materials/*', ...readdirSync(REPO + 'kern').map((f) => 'kern/' + f), 'vendor/kern/mesh.js', 'vendor/kern/build.js', 'src/occlusion.js', 'src/gfx/quats.js', 'src/cityBuild.js', 'src/*.js', 'src/*/*.js', 'src/*/*/*.js', 'tools/test/kern.js'], headless: true };
 export function cases() { return [{ id: 'kernels', cost: 2 }]; }
 
 const same = (a, b) => (a === null || b === null ? a === b : typeof a === 'number' ? Object.is(a, b) || (a === 0 && b === 0) : ArrayBuffer.isView(a) || Array.isArray(a) ? a.length === b.length && a.every((x, i) => same(x, b[i])) : Object.keys(a).every((k) => same(a[k], b[k])));
@@ -24,6 +24,7 @@ export async function runCase() {
     const src = H.digest('hex').slice(0, 16), { SRC } = await import(REPO + `vendor/kern/${m}.js`);
     t(`vendor/kern/${m}.js is today's kern/${f}`, src === SRC, src === SRC ? src : `STALE (built from ${SRC}, the source is ${src}): kern/build.sh`);
   }
+  { const { sum, given } = await import('../native/core.mjs'), g = given(), of = sum(); t('the number of the C++ a set of files needs is this C++’s', g.core === g.n && g.of === of, `core.txt says ${g.core}; core.sum: ${g.n} for ${g.of}, the sources are ${of}: git fetch origin main; node tools/native/core.mjs`); } // (an app would take files its C++ can't read: tools/native/core.mjs)
   { const { calls, wrong } = await counted(); t('every call from the page gives a function as many arguments as it takes', !wrong.length && calls > 1000, wrong.join('; ') || `${calls} calls`); }
   // footprints: city.bin's, their boxes and the largest box inside each
   const z = gunzipSync(readFileSync(REPO + 'assets/real/nyc/city.bin.gz')), hl = z.readUInt32LE(4), C = JSON.parse(z.subarray(8, 8 + hl).toString()), ab = z.buffer.slice(z.byteOffset + 8 + hl, z.byteOffset + z.length), U = new Uint16Array(ab), I16 = new Int16Array(ab), R = {};

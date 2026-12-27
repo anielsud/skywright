@@ -3,7 +3,7 @@
 import { worldAt } from './node/world.mjs';
 import { bridgesOf, PLACES } from '../bake/bridges.mjs';
 import { LEVELS, STREAMS, bridgesFile, openBridges } from '../../src/bridges.js';
-export const nodeSuite = { files: ['src/bridges.js', 'src/realLandmarks.js', 'src/realCity.js', 'src/cityBuild.js', 'tools/bake/bridge*.mjs', 'assets/real/*/bridges*.bin.gz', 'assets/real/*/net.bin.gz', 'assets/real/*/osm.json', 'assets/real/*/hi.bin.gz', 'assets/landmarks/liberty.glb'] };
+export const nodeSuite = { files: ['src/bridges.js', 'src/realLandmarks.js', 'src/realCity.js', 'src/cityBuild.js', 'tools/bake/bridge*.mjs', 'kern/squares.h', 'assets/real/*/squares.json', 'assets/real/*/squares/n/*', 'assets/real/*/squares/f/*', 'assets/real/*/bridges*.bin.gz', 'assets/real/*/net.bin.gz', 'assets/real/*/osm.json', 'assets/real/*/hi.bin.gz', 'assets/landmarks/liberty.glb'] };
 export function cases() { return PLACES.flatMap((id) => [true, false].map((low) => ({ id: `${id}${low ? ', Low' : ''}`, place: id, low, world: id, cost: 6 }))); }
 const KIND = { pos: Int16Array, tan: Int16Array, uv: Uint16Array, col: Uint8Array, atl: Uint8Array };
 // a stream's largest step apart (a normal's: either way round is the same turn; its step is one in 127)
@@ -15,7 +15,7 @@ function apart(k, a, b) {
 }
 const near = (a, b, e) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= e);
 export async function runCase({ place, low }) {
-  const { world } = await worldAt(place), now = bridgesOf(world, low), out = [], say = (name, ok, why = '') => out.push({ name, ok, why });
+  const { world } = await worldAt(place), now = await bridgesOf(world, low, place), out = [], say = (name, ok, why = '') => out.push({ name, ok, why });
   const z = await (await fetch(new URL(`../../assets/real/${place}/${bridgesFile(low ? 'low' : 'ultra')}`, import.meta.url))).arrayBuffer(), F = await openBridges(z, low ? 'low' : 'ultra'), H = now.H, G = F.H;
   const at = (T, o, n) => new T(now.body.buffer.slice(now.body.byteOffset + o, now.body.byteOffset + o + n * T.BYTES_PER_ELEMENT));
   say('the same bridges', H.meshes.map((m) => `${m.name} ${m.n} ${m.c}`).join() === G.meshes.map((m) => `${m.name} ${m.n} ${m.c}`).join() && H.pq === G.pq, `${G.meshes.length} meshes`);
@@ -28,6 +28,7 @@ export async function runCase({ place, low }) {
   { let w = H.cables.length === G.cables.length ? '' : 'their number'; if (!w) H.cables.forEach((c, i) => { const g = G.cables[i], v = c.n[1], T = v > 65535 ? Uint32Array : Uint16Array; if (`${c.n} ${c.i}` !== `${g.n} ${g.i}` || !near(at(T, c.ix, c.i[1]), F.view(T, g.ix, c.i[1]), 0)) { w = `${i}: corners`; return; }
     for (const [k, s, e] of [['pos', 3, 0.005], ['nor', 3, 1e-3], ['col', 4, 1e-4]]) if (!near(at(Float32Array, c[k], v * s), F.view(Float32Array, g[k], v * s), e)) w = `${i}: ${k}`; }); say('the cables', !w, w || `${G.cables.length}`); }
   for (const [name, keys] of [['lines', [['at', 0.005]]], ['lights', [['pos', 0.005], ['col', 1e-4]]]]) { const a = H[name], b = G[name]; if (!a && !b) continue; say(`the ${name}`, !!a && !!b && a.n === b.n && keys.every(([k, e]) => near(at(Float32Array, a[k], a.n * 3), F.view(Float32Array, b[k], a.n * 3), e)), `${b?.n}`); }
+  say('the cable car’s towers', JSON.stringify(H.towers) === JSON.stringify(G.towers) && G.towers?.length === 3, JSON.stringify(G.towers));
   say('what is solid', H.boxes.length === G.boxes.length && H.boxes.every((b, i) => near(b, G.boxes[i], 0.005)), `${G.boxes.length} boxes`);
   // each tier's levels: what a bridge draws far off, near and at it, and that every corner it asks for is there
   for (const [q, want] of low ? [['low', [0, 0, 0, 0]]] : [['medium', [0, 0, 0, 0]], ['high', [LEVELS.all, LEVELS.near, LEVELS.high, LEVELS.high]], ['ultra', [LEVELS.all, LEVELS.near, LEVELS.close, LEVELS.closest]]]) {

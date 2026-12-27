@@ -12,8 +12,8 @@ const SETTLING = ['', 'Parking the planes…', 'Laying out the streets…', 'Lay
 const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
 const LANDED = ['Butter! ', 'Nice landing! ', 'Firm landing. ', 'Ouch! '];
 
-// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, shot, onOver, onBegan(flight, touch)
-export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, shot, onOver = () => {}, onBegan = () => {} }) {
+// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, shot, reported(what) -> whether the app has sent it itself (the copy to try), onOver, onBegan(flight, touch)
+export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, shot, reported, onOver = () => {}, onBegan = () => {} }) {
   let flight = null, hudOn = true, onFoot = false, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on');
   const say = (what, ...a) => link.do(`run.${what}`, ...a), now = (what, ...a) => { say(what, ...a); link.frame(); }; // (now: across at once, not with the next frame)
   // what is written over the picture is kept in the black box too
@@ -118,15 +118,15 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     if (shot) return shot(); /* (the app's: it has the picture) */ if (!link.lends) return ''; const W = 960, H = Math.round((W * canvas.height) / Math.max(1, canvas.width)), c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(canvas, 0, 0, W, H); return c.toDataURL('image/jpeg', 0.72);
   }
   link.on('run.shot', (a, b, c, text) => {
-    const shot = grab(), where = JSON.parse(text); audio.silence();
-    const done = (sent) => { m.close(); if (sent) hud.toast(analytics.on ? 'Sent, thank you! 🐞' : 'Not sent: analytics is off (Settings)'); };
+    const shot = grab(), where = JSON.parse(text); where.vehicle ??= where.plane; audio.silence();
+    let kept = false; const done = (sent) => { m.close(); if (sent) hud.toast(kept || analytics.on ? 'Sent, thank you! 🐞' : 'Not sent: analytics is off (Settings)'); };
     const m = ui.modal(`<h2>🐞 Report a problem</h2>
     <img src="${shot}" alt="" style="width:100%;border-radius:8px;margin:4px 0 8px">
     <p style="margin:0 0 6px;opacity:.75">${esc(where.location)} · ${where.pos.map((v) => Math.round(v)).join(', ')}</p>
     <textarea id="bug-note" rows="3" style="width:100%;box-sizing:border-box" placeholder="What's wrong here? (optional)"></textarea>
     <div class="modal-actions"><button id="bug-cancel">Cancel</button><button id="bug-send" class="primary">Send</button></div>`, '', () => now('reported')); // (however it's closed: a tap outside too)
     m.el.querySelector('#bug-cancel').onclick = () => done(false);
-    m.el.querySelector('#bug-send').onclick = (e) => { const note = m.el.querySelector('#bug-note').value.slice(0, 1000); e.target.disabled = true; report().then((box) => { analytics.capture('bug_report', { ...where, note, ...box, screenshot: shot }); analytics.flush(); done(true); }); }; // (box: the black box's last two minutes, from the game)
+    m.el.querySelector('#bug-send').onclick = (e) => { const note = m.el.querySelector('#bug-note').value.slice(0, 1000); e.target.disabled = true; report().then((box) => { const what = { ...where, note, ...box, screenshot: shot }; kept = !!reported?.(what); if (!kept) { analytics.capture('bug_report', what); analytics.flush(); } done(true); }); }; // (box: the black box's last two minutes, from the game)
     setTimeout(() => m.el.querySelector('#bug-note')?.focus(), 50);
   });
   link.on('run.record', (a, b, c, text) => {

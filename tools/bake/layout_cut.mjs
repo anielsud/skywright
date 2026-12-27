@@ -5,9 +5,9 @@
         how many triangles, how many lines, how many streets and tracks; a triangle: x y z of each corner, kind; a line: how many points, yellow or not, its width; x y z of each;
         a street or track that a pavement's slabs or its own ruts follow: how many points, is it a track, half as wide; x z of each       (cm; x and z in the square, y over the sea)
    Which squares: those where the layout is anything but the natural ground (a road, a pavement, a bank, a bridge) are cut, and stored. Those where its natural ground, finer than the terrain's
-   grid, is over UNLIKE m from the terrain (under more than DEEP m of water nobody sees which), and one all round each stored one, are made in the game (kern/bare.h): <folder>/made.json { made, rim (only for that second reason: src/bare.js) }, [a, c] each, and creases (kern/bare.h).
+   grid, is over UNLIKE m from the terrain (under more than DEEP m of water nobody sees which), and one all round each stored one, are made in the game (kern/bare.h): <folder>/made.json { made, rim (only for that second reason: tools/bake/bare.mjs) }, [a, c] each, and creases (kern/bare.h).
    So a stored square never lies beside the terrain. The rest of the place is the terrain's.
-        <a>_<c>.edge: which of its sides are beside a made one (1 x low, 2 x high, 4 z low, 8 z high), which of its corners (1, 2, 4, 8), then what it would be made of (src/bare.js): its border's points */
+        <a>_<c>.edge: which of its sides are beside a made one (1 x low, 2 x high, 4 z low, 8 z high), which of its corners (1, 2, 4, 8), then what it would be made of (tools/bake/bare.mjs): its border's points */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { worldAt } from '../test/node/world.mjs';
 import { indexChunks, KIND } from '../../src/layout/format.js';
@@ -18,7 +18,8 @@ import { TUBE_H } from '../../src/layout/rules.js';
 import { railPieces } from '../../src/layout/rails.js';
 import { regionLook } from '../../src/roadSurface.js';
 import { gunzipSync } from 'node:zlib';
-import { recipe, liftsOf } from '../../src/bare.js';
+import { homedir } from 'node:os';
+import { recipe, liftsOf } from './bare.mjs';
 import { decodeCliff, cliffJob, meshCliff } from '../../src/layout/cliff.js';
 import { railBuffers } from '../../src/layout/draw.js';
 import { Rails, DECK_BED } from './layout_rails.mjs';
@@ -39,7 +40,7 @@ const over = (T, by = 0) => { const a0 = Math.floor((Math.min(T[0], T[3], T[6]) 
 const chunk = (e) => { const c = L.chunkAt(e.ix, e.iz); if (!c) throw new Error(`${id}: chunk ${e.ix},${e.iz} cannot be made`); return c; };
 
 /* the place's fine cliffs: a stored square has them in its ground, as src/layout/cliff.js put them in the chunk's; one with no road that has any is one of those the game makes */
-const cl = existsSync(new URL(`../../assets/real/${id}/cliff.bin.gz`, import.meta.url)) ? decodeCliff(new Uint8Array(gunzipSync(readFileSync(new URL(`../../assets/real/${id}/cliff.bin.gz`, import.meta.url)))), S) : null, lifts = cl && liftsOf(cl, () => cl.K, () => cl.D, FULL), steep = new Map();
+/* (its fine heights: the place's own cliffs, or, where it has them all over, those tools/realworld/cliffs.py left in its cache) */ const fineAt = [`${homedir()}/.cache/skywright-real/${id}/heights.bin.gz`, new URL(`../../assets/real/${id}/cliff.bin.gz`, import.meta.url)].find((f) => existsSync(f)), cl = fineAt ? decodeCliff(new Uint8Array(gunzipSync(readFileSync(fineAt))), S) : null, lifts = cl && liftsOf(cl, () => cl.K, () => cl.D, FULL), steep = new Map();
 const rock = (e) => { const c = chunk(e), k = key(e.ix, e.iz); if (!cl?.chunks.has(k)) return c.m.fine; if (!steep.has(k)) { const { grid, G } = L.lattice(c.L); steep.set(k, meshCliff(c.L, grid, G, 'fine', null, null, cliffJob(cl, e.ix, e.iz, 'fine', FULL))); } return steep.get(k); };
 
 /* ---- what is drawn beside the sheet */
@@ -107,8 +108,9 @@ function wall([ax, az, bx, bz, nx, nz, tA, fA, tB, fB, o0, o1]) {
   const l = Math.hypot(bx - ax, bz - az); if (l < 1e-3) return; const ux = (bx - ax) / l, uz = (bz - az) / l, fwd = nx * -uz + nz * ux > 0, p = (x, z, o, y) => [x + nx * o, y, z + nz * o], V = [p(ax, az, o0, fA), p(ax, az, o0, tA), p(bx, bz, o0, fB), p(bx, bz, o0, tB), p(ax, az, o1, fA), p(ax, az, o1, tA), p(bx, bz, o1, fB), p(bx, bz, o1, tB)];
   const quad = (fl, ...q) => { if (fl) q.reverse(); const [a, b, c, d] = q.map((k) => V[k]); put(STONE, a, b, c); put(STONE, a, c, d); }; quad(!fwd, 4, 6, 7, 5); quad(fwd, 0, 2, 3, 1); quad(fwd, 1, 3, 7, 5); quad(!fwd, 0, 4, 5, 1); quad(!fwd, 6, 2, 3, 7); }
 
-if (cl) for (let c = 0; c < cl.n; c++) { const m = cl.sub * cl.sub; if (cl.D.subarray(c * m, c * m + m).some(Boolean)) for (const k of over([0, 1].flatMap((d) => [cl.x0 + (cl.K[c * 2] + d) * cl.sp, 0, cl.z0 + (cl.K[c * 2 + 1] + d) * cl.sp]).concat([cl.x0 + cl.K[c * 2] * cl.sp, 0, cl.z0 + cl.K[c * 2 + 1] * cl.sp]).map(cm))) squares.add(k); }
-const rim = new Set(); for (const k of built) { const [a, c] = k.split(',').map(Number); for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const q = key(a + i, c + j); if (!squares.has(q) && !built.has(q)) rim.add(q); squares.add(q); } }
+/* those with fine heights in them, or so near that a slope on their border is measured over some (bare.h normalAt: a cell away) */
+const rough = new Set(); if (cl) for (let c = 0; c < cl.n; c++) { const [x, z] = [cl.x0 + cl.K[c * 2] * cl.sp, cl.z0 + cl.K[c * 2 + 1] * cl.sp], e = cl.sp; for (const k of over([x, 0, z, x + e, 0, z + e, x, 0, z + e].map(cm), cm(e) + 2)) { squares.add(k); rough.add(k); } }
+const rim = new Set(); for (const k of [...built, ...rough]) { const [a, c] = k.split(',').map(Number); if (rim.has(k)) continue; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const q = key(a + i, c + j); if (!squares.has(q) && !built.has(q)) rim.add(q); squares.add(q); } }
 const made = (a, c) => { const k = key(a, c); return built.has(k) ? false : squares.has(k) ? true : undefined; };
 
 /* ---- the cut. Every new corner is worked out from its edge's lower end on, x before z: the same whichever triangle, chunk or square asks */
@@ -140,7 +142,9 @@ for (const [k, T] of cuts) {
 /* which way each cell of the natural grid is split, in the squares the game makes: where its two diagonals are over CREASE m apart in the middle, and the layout's ground lies along one of them */
 const creases = []; { const CREASE = 1, G = w.real.hi; for (const k of squares) { if (built.has(k) || rim.has(k)) continue; const [a, c] = k.split(',').map(Number), b = recipe(w, a, c, made, () => false).buffer, [, , , , , i0, j0, ni] = new Int32Array(b, 0, 10), H = new Float32Array(b, 1712, ni * ni);
   for (let j = 0; j + 1 < ni; j++) for (let i = 0; i + 1 < ni; i++) { const x = G.x0 + (i0 + i + .5) * G.sp, z = G.z0 + (j0 + j + .5) * G.sp, o = j * ni + i, d = [(H[o + 1] + H[o + ni]) / 2, (H[o] + H[o + ni + 1]) / 2]; if (lifts?.at(i0 + i, j0 + j) || Math.floor(x * 100 / SIDE) !== a || Math.floor(z * 100 / SIDE) !== c || Math.abs(d[0] - d[1]) < CREASE || Math.max(...d) < wl - DEEP) continue; const y = w.sampleGrid(x, z), t = Math.abs(y - d[0]) < Math.abs(y - d[1]) ? 0 : 1; if (Math.abs(y - d[t]) < .05) creases.push(((j0 + j) * 4096 + i0 + i) * 2 + t); } } creases.sort((p, q) => p - q); }
-const bare = [...squares].filter((k) => !built.has(k)).map((k) => k.split(',').map(Number)); writeFileSync(`${out}/made.json`, JSON.stringify({ made: bare, rim: bare.filter(([a, c]) => rim.has(key(a, c))), creases }));
+const bare = [...squares].filter((k) => !built.has(k)).map((k) => k.split(',').map(Number)); /* those with fine heights, no old terrain beside them: stored as their points (ground.cpp). What each is made of: */ const points = []; mkdirSync(out + '/ground'); /* and those with something built on them that have such ground on them: their borders' own, for the normals there (ground.cpp edges) */ mkdirSync(out + '/lean'); if (lifts) for (const k of built) { const [a, c] = k.split(',').map(Number), b = recipe(w, a, c, made, () => false, null, undefined, lifts); if (new Int32Array(b.buffer, 0, 18)[16]) writeFileSync(`${out}/lean/${a}_${c}`, b); }
+for (const [a, c] of bare) { if (!rough.has(key(a, c))) continue; /* (the rest: none, or only in the margin round them) */ const b = recipe(w, a, c, made, () => false, null, undefined, lifts), n = new Int32Array(b.buffer, 0, 18); if (!n[16]) continue; if (n[4] & 255) throw new Error(`${id}: fine ground beside the old terrain (${a}, ${c})`); points.push([a, c]); writeFileSync(`${out}/ground/${a}_${c}`, b); }
+writeFileSync(`${out}/made.json`, JSON.stringify({ points, made: bare, rim: bare.filter(([a, c]) => rim.has(key(a, c))), creases }));
 { const said = rails.write(out + '/rails'); if (said) console.log(`${id}: ${said}`); }
 for (const k of lines.keys()) if (!built.has(k)) throw new Error(`${id}: paint where there is no square (${k})`);
 console.log(`${id}: ${built.size} squares and ${bare.length} to be made in the game (${rim.size} of them the rim; ${creases.length} cells' creases told), ${nT} triangles, ${marks} strips of paint, ${extra.length} triangles of structures (${decks} of decks' tarmac, ${walls} pieces of wall; ${(tubes / 1000).toFixed(1)} km of tunnels, ${portals} portals); ${none} slivers of nothing left out, ${flips} face down; the highest square ${high / 100} m from its lowest point to its highest, ${tall.size} in steps of 2 cm`);
