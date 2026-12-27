@@ -87,7 +87,12 @@ vertex {
         highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
         vec3 fogT, fogI, la, ls;
         fogVertex(wpU, camU, viewZ, fogT, fogI);
-        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), look.a, la, ls); la += underLight(n);
+        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), look.a, la, ls);
+#if SQ_LAND
+        la += underLight(n) * (kind == 9 ? 0.25 : 1.0); /* (a tunnel's roof looks down too, but on no ground in the sun) */
+#else
+        la += underLight(n);
+#endif
         /* (in a tunnel none of the day's light: its own) */
         float in_ = step(0.01, way.b); la *= 1.0 - in_; ls *= 1.0 - in_;
         /* (the lamps' pools, evened out: what street_low paints one by one) */
@@ -100,6 +105,7 @@ vertex {
         highp float to = getPosition().w, code = floor(to / 256.0), low = to - 256.0 * code;
         if (kind == 2 && code > 0.5) { vec2 d = normalize(code < 128.0 ? vec2(1.0, (code - 64.0) / 63.0) : vec2((code - 192.0) / 63.0, 1.0)); uv = vec2(low * 0.05 - 0.35, dot(wpU.xz, d)); }
         else if (kind == 16 && code > 0.5) { uv = vec2((low - 128.0) * 0.05, code * 0.05); grain += 8.0; }
+        if (kind == 9) grain = 16.0; /* (a tunnel's walls and roof: no grain, and the shadow in there is not on them, only on its road) */
 #endif
         material.vFogA = vec4(fogT, glow);
         material.vFogB = vec4(fogI, uv.x);
@@ -158,8 +164,8 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
 #if SQ_LAND
-        /* (way.r: how much grain, + 2 the gravel's, + 4 the slabs', + 6 those laid one by one, 1.5 m; + 8 a track with ruts) */
-        highp vec2 q = vec2(variable_vFogB.w, variable_vCol.w); vec2 rut = q; float of = floor(variable_vLa.w * 0.5 + 0.001), much = variable_vLa.w - 2.0 * of; bool track = of > 4.5; if (track) { of -= 4.0; q = getUserWorldPosition().xz; } highp vec2 dx = dFdx(q), dy = dFdy(q);
+        /* (way.r: how much grain, + 2 the gravel's, + 4 the slabs', + 6 those laid one by one, 1.5 m; + 8 a track with ruts; 16: a tunnel's) */
+        highp vec2 q = vec2(variable_vFogB.w, variable_vCol.w); vec2 rut = q; bool bore = variable_vLa.w > 15.5; float of = bore ? 0.0 : floor(variable_vLa.w * 0.5 + 0.001), much = bore ? 0.0 : variable_vLa.w - 2.0 * of; bool track = of > 4.5; if (track) { of -= 4.0; q = getUserWorldPosition().xz; } highp vec2 dx = dFdx(q), dy = dFdy(q);
         vec3 diffuse = variable_vCol.rgb; if (variable_vLs.w > 1.5) { /* (open land has none of this: it is all photograph) */
         vec3 g3 = of < 0.5 ? textureGrad(materialParams_tDet, q / 3.0, dx / 3.0, dy / 3.0).rgb : of < 1.5 ? textureGrad(materialParams_tGravel, q / 1.8, dx / 1.8, dy / 1.8).rgb : textureGrad(materialParams_tSlab, q / 2.4, dx / 2.4, dy / 2.4).rgb;
         float grit = dot(g3, vec3(0.333)); diffuse *= mix(1.0, track ? 3.64 * grit : 0.55 + 0.9 * grit, much); /* (a track's all of its gravel's light and dark, as path_low.mat has it) */
@@ -198,7 +204,11 @@ fragment {
 #if SG_SHADOW
         /* (what a face keeps without the sun is its own: one turned from it loses nothing to a shadow) */
         highp vec3 pw = getWorldPosition(), fn = normalize(cross(dFdx(pw), dFdy(pw))); if (dot(fn, getWorldCameraPosition() - pw) < 0.0) fn = -fn;
+#if SQ_LAND
+        SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * (bore ? vec3(1.0) : underKeep(fn)) + em, variable_vFogA.rgb, variable_vFogB.rgb)
+#else
         SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * underKeep(fn) + em, variable_vFogA.rgb, variable_vFogB.rgb)
+#endif
 #else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
 #endif
