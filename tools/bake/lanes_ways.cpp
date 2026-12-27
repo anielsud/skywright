@@ -1,0 +1,197 @@
+/* A place's old lanes made into its squares' ways (kern/ways.h): the same streets, the same way driven, no map data of its own. tools/bake/layout_ways.sh runs it.
+     lanes_ways <tools/bake/lanes_cut.mjs's file> <folder of the place's squares, n/ and f/ in it>      writes <folder>/t, and says what came of it
+   Lanes     each old lane, where the old cars drove: beside its road's middle, a quarter of its width to the driver's right. Its heights are the stored ground's own (squares.h at), a point wherever that
+             bends: LEVEL cm is the most a wheel is off it. Cut at the squares' borders; a piece under SHORT m stays with the one beside it.
+   Junctions where three stretches of road or more meet. A lane ends where the old cars stopped (10 m short of the middle, or two fifths of a short one) and the next begins 6 m past it; a turn goes from
+             one to the other. Turns to one lane, or within 1.9 m of each other, meet: first come, first served, as the old cars did it. Lights where the old roads have them (a city's crossroads), their
+             post on the corner that src/signals.js chose. Nobody has a stop sign: there are none on the old roads.
+   Two       stretches that meet, or one that goes on: lane runs into lane, at the corner of their two lines.
+   Ends      a street's end: a turn round into its other way. A one-way street that leads nowhere: its cars go there, out of sight.
+   Walks     along the pavements there are, and over the road where a crossing is painted (the layout's circles, with a pavement on both sides).
+   The ground must be stored under every road. A square that the game makes (kern/bare.h) has none by definition, since a road changes the ground it is on: one under a road means that squares and
+   lanes are not of the same bake, and stops it. */
+#include "../../kern/ways.h"
+#include "../../kern/fmath.h"
+#define WAYS_TYPED
+#include "waysOut.h"
+#include <dirent.h>
+#include <set>
+#include <sys/stat.h>
+namespace placed { static void forget() {} }
+extern "C" double p_clock() { return 0; }
+using std::pair; using squares::SIDE_M;
+static const double PI = 3.141592653589793, SHORT_M = 4, STOP = 10, OUT_M = 6, STEP_S = .5, FLAT_CM = 1.6, LEVEL = 1.2, CLEAR = 1.9, KERB_M = .1, PAVED = 1.8;
+static void die(const string& s) { fprintf(stderr, "lanes_ways: %s\n", s.c_str()); exit(1); }
+static string slurp(const string& f) { FILE* h = fopen(f.c_str(), "rb"); if (!h) die(f + ": not there"); string o; char b[1 << 16]; size_t n; while ((n = fread(b, 1, sizeof b, h))) o.append(b, n); fclose(h); return o; }
+static string gunzipped(const string& f) { gzFile g = gzopen(f.c_str(), "rb"); if (!g) die(f + ": not there"); string o; char b[1 << 16]; int n; while ((n = gzread(g, b, sizeof b)) > 0) o.append(b, (size_t)n); if (gzclose(g) != Z_OK || n < 0) die(f + ": broken"); return o; }
+typedef pair<int, int> Sq; static Sq sqOf(double x, double z) { return {(int)fl(x / SIDE_M), (int)fl(z / SIDE_M)}; }
+static string at_(Sq q) { return std::to_string(q.first) + ", " + std::to_string(q.second); }
+
+struct P { double x, z, y, s; u8 on; }; typedef vector<P> Line_; /* (s: m along it; on: 1 a bridge's, 2 a tunnel's) */
+static i32 cm(double v) { return (i32)std::lround(v * 100); }
+static double height(double x, double z, double y, int* kind = 0) { squares::Face f; if (!squares::at(x, z, y, f)) { const Sq q = sqOf(x, z); die("a road at " + std::to_string(x) + ", " + std::to_string(z) + " on square " + at_(q) + ", which has no stored ground: the squares and the lanes are not of one bake (tools/bake/layout_squares.sh)"); } if (kind) *kind = f.kind; return f.y; }
+static void measure(Line_& L) { double s = 0; for (size_t i = 0; i < L.size(); i++) { if (i) s += hyp2(L[i].x - L[i - 1].x, L[i].z - L[i - 1].z); L[i].s = s; } }
+static P along(const Line_& L, double s) { size_t i = 0; while (i + 2 < L.size() && L[i + 1].s < s) i++; const P &a = L[i], &b = L[i + 1]; const double t = b.s > a.s ? clampd((s - a.s) / (b.s - a.s), 0, 1) : 0; return {a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, a.y + (b.y - a.y) * t, s, a.on}; }
+/* the stretch from s0 to s1, both ends in it; ground: a point every STEP_S m, on the ground */
+static Line_ stretch(const Line_& L, double s0, double s1) { Line_ o{along(L, s0)}; for (const P& p : L) if (p.s > s0 + 1e-3 && p.s < s1 - 1e-3) o.push_back(p); o.push_back(along(L, s1)); return o; }
+static Line_ ground(const Line_& L) { Line_ o; for (size_t i = 0; i + 1 < L.size(); i++) { const P &a = L[i], &b = L[i + 1]; const int n = (int)hi(1, std::ceil((b.s - a.s) / STEP_S)); for (int k = 0; k < n; k++) { const double t = (double)k / n; o.push_back({a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, a.y + (b.y - a.y) * t, a.s + (b.s - a.s) * t, a.on}); } } o.push_back(L.back()); for (P& p : o) p.y = height(p.x, p.z, p.y); return o; }
+/* the points a line needs, in cm */
+struct C3 { i32 x, z, y; bool operator==(const C3& o) const { return x == o.x && z == o.z && y == o.y; } };
+static vector<C3> thin(const Line_& L) {
+  const int n = (int)L.size(); vector<u8> keep(n, 0); keep[0] = keep[n - 1] = 1; vector<pair<int, int>> J{{0, n - 1}}; while (!J.empty()) { const auto [a, b] = J.back(); J.pop_back(); int at = -1; double most = 1; const double dx = L[b].x - L[a].x, dz = L[b].z - L[a].z, l = hyp2(dx, dz);
+    for (int k = a + 1; k < b; k++) { const double ex = L[k].x - L[a].x, ez = L[k].z - L[a].z, t = l > 0 ? clampd((ex * dx + ez * dz) / (l * l), 0, 1) : 0, off = hyp2(ex - dx * t, ez - dz * t) * 100 / FLAT_CM, up = ab(L[k].y - L[a].y - (L[b].y - L[a].y) * t) * 100 / LEVEL, d = hi(off, up); if (d > most) { most = d; at = k; } } if (at >= 0) { keep[at] = 1; J.push_back({a, at}); J.push_back({at, b}); } }
+  vector<C3> o; for (int k = 0; k < n; k++) if (keep[k]) { const C3 c = {cm(L[k].x), cm(L[k].z), cm(L[k].y)}; if (o.empty() || o.back().x != c.x || o.back().z != c.z) o.push_back(c); } if (o.size() < 2) o.push_back({o[0].x + 1, o[0].z, o[0].y}); return o;
+}
+/* cut where it crosses the squares' borders */
+struct Bit { Line_ L; Sq q; }; static double lengthOf(const Line_& L) { return L.back().s - L.front().s; }
+static vector<Bit> cut(const Line_& L) {
+  vector<Line_> o(1); o[0].push_back(L[0]); for (size_t i = 0; i + 1 < L.size(); i++) { const P &a = L[i], &b = L[i + 1]; vector<double> T; for (int e = 0; e < 2; e++) { const double u = e ? a.z : a.x, v = e ? b.z : b.x; for (double k = fl(lo(u, v) / SIDE_M) + 1; k * SIDE_M < hi(u, v); k++) T.push_back((k * SIDE_M - u) / (v - u)); }
+    std::sort(T.begin(), T.end()); for (double t : T) { P p = {a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, a.y + (b.y - a.y) * t, a.s + (b.s - a.s) * t, a.on}; if (p.s - o.back().back().s > 1e-6) { o.back().push_back(p); } if (o.back().size() > 1) o.push_back({o.back().back()}); } if (b.s - o.back().back().s > 1e-9) o.back().push_back(b); }
+  if (o.back().size() < 2 && o.size() > 1) o.pop_back();
+  while (o.size() > 1) { size_t k = 0; for (size_t i = 1; i < o.size(); i++) if (lengthOf(o[i]) < lengthOf(o[k])) k = i; if (lengthOf(o[k]) >= SHORT_M) break; const size_t to = !k ? 1 : k + 1 == o.size() ? k - 1 : lengthOf(o[k - 1]) > lengthOf(o[k + 1]) ? k - 1 : k + 1, a = lo(k, to), b = a + 1; o[a].insert(o[a].end(), o[b].begin() + 1, o[b].end()); o.erase(o.begin() + b); }
+  vector<Bit> B; for (Line_& l : o) { const P m = along(l, (l.front().s + l.back().s) / 2); B.push_back({l, sqOf(m.x, m.z)}); } return B;
+}
+/* do two lines come within d of each other? (kern/traffic.h nearLines, which the old cars went by) */
+static bool nearby(const vector<C3>& a, const vector<C3>& b, double d) {
+  const double d2 = d * d * 1e4; auto ps = [](const C3& p, const C3& s, const C3& e) { const double ex = e.x - s.x, ez = e.z - s.z, l = ex * ex + ez * ez, t = l != 0 ? clampd(((p.x - s.x) * ex + (p.z - s.z) * ez) / l, 0, 1) : 0, dx = s.x + ex * t - p.x, dz = s.z + ez * t - p.z; return dx * dx + dz * dz; };
+  for (size_t i = 0; i + 1 < a.size(); i++) for (size_t j = 0; j + 1 < b.size(); j++) { const C3 &p = a[i], &q = a[i + 1], &r = b[j], &s = b[j + 1]; const double den = (double)(q.x - p.x) * (s.z - r.z) - (double)(q.z - p.z) * (s.x - r.x);
+    if (den != 0) { const double t = ((double)(r.x - p.x) * (s.z - r.z) - (double)(r.z - p.z) * (s.x - r.x)) / den, u = ((double)(r.x - p.x) * (q.z - p.z) - (double)(r.z - p.z) * (q.x - p.x)) / den; if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return true; } if (ps(p, r, s) < d2 || ps(q, r, s) < d2 || ps(r, p, q) < d2 || ps(s, p, q) < d2) return true; } return false;
+}
+
+/* ---- the old lanes */
+struct In_ { vector<double> meta, start, x, y, z, on, width, oneway, kind, name, road, a, b, fwd, piece, from, to, deg, group, key, at, corner, rings; }; static In_ I; static vector<string> NAMES;
+static void readIn(const string& f) {
+  const string d = slurp(f); const double *p = (const double*)d.data(), *e = p + d.size() / 8; for (vector<double>* v : {&I.meta, &I.start, &I.x, &I.y, &I.z, &I.on, &I.width, &I.oneway, &I.kind, &I.name, &I.road, &I.a, &I.b, &I.fwd, &I.piece, &I.from, &I.to, &I.deg, &I.group, &I.key, &I.at, &I.corner, &I.rings}) { if (p >= e || p + 1 + (size_t)*p > e) die(f + ": cut short"); v->assign(p + 1, p + 1 + (size_t)*p); p += 1 + (size_t)*p; } if (p != e) die(f + ": not as lanes_cut.mjs writes it");
+  const string n = slurp(f + ".names"); for (size_t k = 0, q; (q = n.find('\n', k)) != string::npos; k = q + 1) NAMES.push_back(n.substr(k, q - k)); if (NAMES.empty() || !NAMES[0].empty()) die(f + ".names: its first line is not empty");
+}
+enum { HIGHWAY, MAIN, STREET }; static const double SPEED[4] = {27, 20, 11, 14}; static const int CLASS[4] = {0, 2, 6, 2}; /* (kern/lanes.h laneOf; ways.h l_class) */
+struct Lane_ { int road, piece, from, to, rev, arm0, arm1, group; double w, off, speed, s0, s1; int kind; Line_ L; bool dead; vector<Bit> B; vector<int> id; double ex, ez, sx, sz; }; /* (arm0, arm1: which of its junctions' arms it leaves by and arrives on; ex, ez: the way it goes at its end; sx, sz: at its start; id: each piece's number in its square) */
+static vector<Lane_> L_; static vector<vector<int>> OUT_, IN_;
+static const P* roadPt(int road, int i) { static P p; const int k = (int)I.start[road] + i; p = {I.x[k], I.z[k], I.y[k], 0, (u8)I.on[k]}; return &p; }
+static void lanes() {
+  const int n = (int)I.meta[0]; L_.resize(n); OUT_.resize((size_t)I.meta[2]); IN_.resize((size_t)I.meta[2]);
+  for (int i = 0; i < n; i++) {
+    Lane_& l = L_[i]; l.road = (int)I.road[i]; l.piece = (int)I.piece[i]; l.from = (int)I.from[i]; l.to = (int)I.to[i]; l.kind = (int)I.kind[l.road]; l.speed = SPEED[l.kind]; l.w = I.width[l.road]; l.off = I.oneway[l.road] ? 0 : l.w * .25; l.group = (int)I.group[i]; l.dead = false; l.arm0 = l.arm1 = -1; l.rev = i + 1 < n && I.piece[i + 1] == I.piece[i] ? i + 1 : i && I.piece[i - 1] == I.piece[i] ? i - 1 : -1; OUT_[l.from].push_back(i); IN_[l.to].push_back(i);
+    const int a = (int)I.a[i], b = (int)I.b[i], m = b - a + 1; const bool f = I.fwd[i]; vector<P> C; for (int k = 0; k < m; k++) { const P p = *roadPt(l.road, f ? a + k : b - k); if (C.empty() || hyp2(p.x - C.back().x, p.z - C.back().z) > .02) C.push_back(p); } if (C.size() < 2) die("a lane that is a point");
+    for (int k = 0; k < (int)C.size(); k++) { const P &p = C[k], &u = C[k ? k - 1 : 0], &v = C[k + 1 < (int)C.size() ? k + 1 : k]; double dx = v.x - u.x, dz = v.z - u.z; const double d = hi(1e-9, hyp2(dx, dz)); dx /= d; dz /= d; l.L.push_back({p.x - dz * l.off, p.z + dx * l.off, p.y, 0, p.on}); if (!k) { l.sx = dx; l.sz = dz; } l.ex = dx; l.ez = dz; }
+  }
+}
+static double nodeX(int lane) { return L_[lane].L.back().x + L_[lane].ez * L_[lane].off; } static double nodeZ(int lane) { return L_[lane].L.back().z - L_[lane].ex * L_[lane].off; } /* (its end, on its road's own line) */
+static bool joint(int node) { return I.deg[node] >= 3; }
+static vector<int> after(int i) { vector<int> o; for (int k : OUT_[L_[i].to]) if (k != L_[i].rev) o.push_back(k); return o; }
+/* where a lane runs into the next one, both end in one point: the corner of their two lines */
+static void corners() {
+  for (size_t i = 0; i < L_.size(); i++) if (!joint(L_[i].to)) for (int k : after((int)i)) {
+    Lane_ &a = L_[i], &b = L_[k]; const double c = a.ex * b.sx + a.ez * b.sz, off = (a.off + b.off) / 2, m = off / hi(.6, 1 + c), X = nodeX((int)i), Z = nodeZ((int)i), x = X - (a.ez + b.sz) * m, z = Z + (a.ex + b.sx) * m, by = off * sq(hi(0, (1 - c) / hi(.05, 1 + c))); const bool in = a.ex * b.sz - a.ez * b.sx > 0; /* (a bend to the right: this side is the inside of it) */
+    const auto end = [&](Line_& L, bool last) { P e = last ? L.back() : L.front(); e.x = x; e.z = z; while (L.size() > 2) { const P& q = last ? L[L.size() - 2] : L[1]; if (hyp2(q.x - X, q.z - Z) > (in ? by : 0) + .3 + off) break; if (last) L.erase(L.end() - 2); else L.erase(L.begin() + 1); } if (last) L.back() = e; else L.front() = e; }; end(a.L, true); end(b.L, false); }
+}
+static void trim() {
+  for (Lane_& l : L_) { measure(l.L); const double T = l.L.back().s; if (!(T > .1)) die("a lane of no length"); l.s0 = joint(l.from) ? lo(OUT_M, .4 * T) : 0; l.s1 = joint(l.to) ? T - lo(STOP, .4 * T) : T; }
+  for (bool more = true; more;) { more = false; for (size_t i = 0; i < L_.size(); i++) { if (L_[i].dead) continue; const vector<int> A = after((int)i); bool d = !(A.empty() && L_[i].rev >= 0); for (int k : A) d = d && L_[k].dead; if (d) L_[i].dead = more = true; } }
+}
+
+/* ---- the squares */
+struct Lists {
+#define V_(name, T, g) vector<T> name;
+  WAYS_IN(V_)
+#undef V_
+  struct Wide { vector<C3> l, t, w; vector<C3> j, p; } c; vector<int> names{0}; int name(int k) { for (size_t i = 0; i < names.size(); i++) if (names[i] == k) return (int)i; names.push_back(k); return (int)names.size() - 1; } }; /* (c: points in cm of the world) */
+static std::map<Sq, Lists> S_;
+static int from9(Sq me, Sq to) { const int i = to.first - me.first, j = to.second - me.second; if (ab(i) > 1 || ab(j) > 1) die("square " + at_(me) + " leads into " + at_(to) + ", which is not beside it"); return (j + 1) * 3 + i + 1; }
+struct Arm_ { int piece; bool atB; double ux, uz; int in, out, group, name, cls, road, cross; double w; };
+struct Node_ { int id; double x, z, y; Sq q; int num, signal; vector<Arm_> A; }; static vector<Node_> N_; static vector<int> nodeOf;
+static void nodes() {
+  nodeOf.assign(OUT_.size(), -1); for (size_t s = 0; s < OUT_.size(); s++) { if (!joint((int)s)) continue; Node_ n = {(int)s, 0, 0, 0, {}, 0, -1, {}}; if (IN_[s].empty()) { const Lane_& l = L_[OUT_[s][0]]; n.x = l.L[0].x + l.sz * l.off; n.z = l.L[0].z - l.sx * l.off; n.y = l.L[0].y; } else { n.x = nodeX(IN_[s][0]); n.z = nodeZ(IN_[s][0]); n.y = L_[IN_[s][0]].L.back().y; } n.y = height(n.x, n.z, n.y); n.q = sqOf(n.x, n.z);
+    const auto arm = [&](int i, bool in) { Lane_& l = L_[i]; const bool atB = in == (bool)I.fwd[i]; int k = 0; while (k < (int)n.A.size() && !(n.A[k].piece == l.piece && n.A[k].atB == atB)) k++; if (k == (int)n.A.size()) { const P p = along(l.L, in ? hi(0, l.L.back().s - 6) : lo(6, l.L.back().s)); const double dx = p.x - (in ? -l.ez : -l.sz) * l.off - n.x, dz = p.z - (in ? l.ex : l.sx) * l.off - n.z, d = hi(1e-6, hyp2(dx, dz)); n.A.push_back({l.piece, atB, dx / d, dz / d, 0, 0, 255, (int)I.name[l.road], CLASS[l.kind], l.road, -1, l.w}); } return k; };
+    for (int i : IN_[s]) arm(i, true); for (int i : OUT_[s]) arm(i, false); std::sort(n.A.begin(), n.A.end(), [](const Arm_& a, const Arm_& b) { return jatan2(a.ux, -a.uz) < jatan2(b.ux, -b.uz); }); for (int i : IN_[s]) { const int k = arm(i, true); L_[i].arm1 = k; n.A[k].in++; if (L_[i].group >= 0) n.A[k].group = L_[i].group; } for (int i : OUT_[s]) { const int k = arm(i, false); L_[i].arm0 = k; n.A[k].out++; }
+    for (size_t k = 0; k < I.key.size(); k++) if ((int)I.key[k] == (int)s) n.signal = (int)k; nodeOf[s] = (int)N_.size(); N_.push_back(n); }
+}
+/* its lanes, cut, and numbered in their squares */
+static void number() {
+  for (Lane_& l : L_) l.B = cut(ground(stretch(l.L, l.s0, l.s1)));
+  /* (a street's end and the way back from it are in one square) */
+  for (Lane_& l : L_) if (after((int)(&l - &L_[0])).empty() && l.rev >= 0 && !joint(l.to)) { Bit &a = l.B.back(), &b = L_[l.rev].B.front(); if (a.q != b.q) { Bit& s = lengthOf(a.L) < lengthOf(b.L) ? a : b; s.q = &s == &a ? b.q : a.q; } }
+  for (Lane_& l : L_) for (Bit& b : l.B) { Lists& s = S_[b.q]; l.id.push_back((int)s.l_n.size()); s.l_n.push_back(0); }
+  for (Node_& n : N_) { Lists& s = S_[n.q]; n.num = (int)s.j_kind.size(); s.j_kind.push_back(n.signal >= 0 ? ways::J_SIGNALS : ways::J_FREE); }
+  for (auto& [q, s] : S_) s.l_n.clear();
+}
+static void put(vector<C3>& to, vector<u16>& n, const vector<C3>& P) { to.insert(to.end(), P.begin(), P.end()); n.push_back((u16)P.size()); }
+static u8 u8of(double v) { return (u8)clampd(std::lround(v), 0, 255); }
+static vector<vector<vector<C3>>> PIECE; /* (each lane's pieces' points) */
+static void writeLanes() {
+  PIECE.resize(L_.size()); std::map<Sq, vector<pair<int, int>>> O; for (size_t i = 0; i < L_.size(); i++) for (size_t k = 0; k < L_[i].B.size(); k++) { PIECE[i].push_back(thin(L_[i].B[k].L)); O[L_[i].B[k].q].push_back({(int)i, (int)k}); }
+  for (auto& [q, V] : O) { Lists& s = S_[q]; for (auto [i, k] : V) {
+    const Lane_& l = L_[i]; const Bit& b = l.B[k]; const int last = (int)l.B.size() - 1; if (l.id[k] != (int)s.l_n.size()) die("lanes out of their order"); put(s.c.l, s.l_n, PIECE[i][k]); s.l_width.push_back(u8of(l.off ? l.w * 25 : lo(l.w * 50, 255))); s.l_speed.push_back(u8of(l.speed * 5)); s.l_class.push_back((u8)CLASS[l.kind]); s.l_name.push_back((u16)s.name((int)I.name[l.road])); s.l_merge_dm.push_back(0); s.l_split_dm.push_back(0);
+    int on = 0; for (const P& p : b.L) on |= p.on; int fl_ = (on & 1 ? ways::F_BRIDGE : 0) | (on & 2 ? ways::F_TUNNEL : 0) | (l.off ? 0 : ways::F_ONEWAY) | (l.dead ? ways::F_DEAD : 0) | (!on && lengthOf(b.L) >= 60 ? ways::F_OPEN : 0); int tw = -1; if (l.rev >= 0) { const Lane_& r = L_[l.rev]; double best = 1e9; const double T = l.L.back().s, me = (b.L.front().s + b.L.back().s) / 2; for (size_t e = 0; e < r.B.size(); e++) if (r.B[e].q == q) { const double d = ab(T - (r.B[e].L.front().s + r.B[e].L.back().s) / 2 - me); if (d < best) { best = d; tw = r.id[e]; } } if (k == last && !joint(l.to) && after(i).empty()) tw = r.B[0].q == q ? r.id[0] : -1; }
+    int to = -1, toSq = 4, toLeg = 255, fr = -1, frSq = 4, frLeg = 255, ctl = 0, group = 255, nn = 0; if (k < last) { s.n_sq.push_back((u8)from9(q, l.B[k + 1].q)); s.n_lane.push_back((u16)l.id[k + 1]); nn = 1; } else if (joint(l.to)) { const Node_& n = N_[nodeOf[l.to]]; to = n.num; toSq = from9(q, n.q); toLeg = l.arm1; if (n.signal >= 0) { ctl = ways::C_SIGNAL; group = l.group; } } else { for (int x : after(i)) { s.n_sq.push_back((u8)from9(q, L_[x].B[0].q)); s.n_lane.push_back((u16)L_[x].id[0]); nn++; } if (!nn) fl_ |= (l.rev >= 0 ? ways::STREET_END : ways::SIGNS_END) << 8; }
+    if (!k && joint(l.from)) { const Node_& n = N_[nodeOf[l.from]]; fr = n.num; frSq = from9(q, n.q); frLeg = l.arm0; } else if (!k) { bool any = false; for (int x : IN_[l.from]) any |= x != l.rev; if (!any) fl_ |= (l.rev >= 0 ? ways::STREET_END : ways::SIGNS_END) << 5; }
+    s.l_flags.push_back((u16)fl_); s.l_twin.push_back((i16)tw); s.l_ctl.push_back((u8)ctl); s.l_group.push_back((u8)group); s.l_to.push_back((i16)to); s.l_to_sq.push_back((u8)toSq); s.l_to_leg.push_back((u8)toLeg); s.l_from.push_back((i16)fr); s.l_from_sq.push_back((u8)frSq); s.l_from_leg.push_back((u8)frLeg); s.l_nnext.push_back((u8)nn); } }
+}
+/* ---- the junctions: their turns, arms, lights */
+static int nTurn = 0, nMeet = 0; static vector<vector<C3>> TURNS; static vector<int> MOVED; 
+static Line_ turn(const Lane_& a, const Lane_& b, double& bend) {
+  const P e = a.L.back(), f = b.L.front(); const double Ta = a.L.back().s, c = clampd(a.ex * b.sx + a.ez * b.sz, -1, 1), sn = a.ex * b.sz - a.ez * b.sx; bend = jatan2(sn, c) * 180 / PI; /* (right: over 0) */ const double hasA = Ta - a.s1, hasB = b.s0; double sa = Ta - lo(5, hasA), sb = lo(5, hasB);
+  if (ab(sn) > .34) { const double dx = f.x - e.x, dz = f.z - e.z, ua = (dx * b.sz - dz * b.sx) / sn, ub = (dx * a.ez - dz * a.ex) / sn, T = bend > 0 ? 5 : 6.5; if (ab(ua) < 8 && ab(ub) < 8) { sa = clampd(Ta + ua - T, a.s1, Ta); sb = clampd(ub + T, 0, b.s0); } } /* (round the corner of the two lines) */
+  Line_ o = stretch(a.L, a.s1, sa); if (sa - a.s1 < .01) o.resize(1); const P p = along(a.L, sa), q = along(b.L, sb), p0 = along(a.L, hi(0, sa - .5)), p1 = along(a.L, sa + (sa < .5 ? .5 : 0)), q0 = along(b.L, sb), q1 = along(b.L, lo(b.L.back().s, sb + .5)); const double la = hi(1e-6, hyp2(p1.x - p0.x, p1.z - p0.z)), lb = hi(1e-6, hyp2(q1.x - q0.x, q1.z - q0.z)), D = hyp2(q.x - p.x, q.z - p.z), h = D * (.33 + .06 * lo(1.5, ab(bend) / 90)), ax = p.x + (p1.x - p0.x) / la * h, az = p.z + (p1.z - p0.z) / la * h, bx = q.x - (q1.x - q0.x) / lb * h, bz = q.z - (q1.z - q0.z) / lb * h; const int n = (int)hi(3, std::ceil(D / STEP_S));
+  for (int k = 1; k < n; k++) { const double t = (double)k / n, u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, E = t * t * t; o.push_back({A * p.x + B * ax + C * bx + E * q.x, A * p.z + B * az + C * bz + E * q.z, p.y + (q.y - p.y) * t, 0, (u8)(p.on | q.on)}); }
+  Line_ r = stretch(b.L, sb, b.s0); if (b.s0 - sb < .01) r.erase(r.begin()); o.insert(o.end(), r.begin(), r.end()); Line_ u; for (const P& k : o) if (u.empty() || hyp2(k.x - u.back().x, k.z - u.back().z) > .02) u.push_back(k); else if (&k == &o.back()) u.back() = k; measure(u); return ground(u);
+}
+static void writeNodes() {
+  for (const Node_& n : N_) {
+    Lists& s = S_[n.q]; const int t0 = (int)s.t_n.size(); if (n.num != (int)s.j_x.size()) die("junctions out of their order"); s.c.j.push_back({cm(n.x), cm(n.z), cm(n.y)}); s.j_x.push_back(0); s.j_groups.push_back(n.signal >= 0 ? 2 : 0); double off = n.signal >= 0 ? I.at[n.signal * 4 + 3] : 0; s.j_offset.push_back((u16)std::lround(off * 100)); s.j_turn0.push_back((u16)t0); s.j_nlegs.push_back((u16)n.A.size());
+    for (const Arm_& a : n.A) { s.g_yaw.push_back((i16)std::lround(jatan2(a.ux, -a.uz) * 18000 / PI)); s.g_name.push_back((u16)s.name(a.name)); s.g_class.push_back((u8)a.cls); s.g_in.push_back((u8)a.in); s.g_out.push_back((u8)a.out); s.g_group.push_back((u8)a.group); s.g_ctl.push_back(n.signal >= 0 && a.in ? ways::C_SIGNAL : 0); s.g_cross.push_back(-1); }
+    struct T_ { int a, b; vector<C3> p; }; vector<T_> T; for (int i : IN_[n.id]) { vector<int> A = after(i); if (A.empty() && L_[i].rev >= 0) A.push_back(L_[i].rev); for (int k : A) { const Lane_ &a = L_[i], &b = L_[k]; double bend; vector<C3> p = thin(turn(a, b, bend)); p.front() = PIECE[i].back().back(); p.back() = PIECE[k].front().front(); /* (the very same cm) */
+        const bool apart = hyp2(b.L.front().x - a.L.back().x, b.L.front().z - a.L.back().z) >= .6; /* (the old cars slowed for a turn only where the lanes do not meet) */ put(s.c.t, s.t_n, p); s.t_joint.push_back((u16)n.num); s.t_from_sq.push_back((u8)from9(n.q, a.B.back().q)); s.t_from.push_back((u16)a.id.back()); s.t_to_sq.push_back((u8)from9(n.q, b.B[0].q)); s.t_to.push_back((u16)b.id[0]); s.t_kind.push_back(k == a.rev || ab(bend) > 150 ? 3 : ab(bend) < 35 ? 0 : bend > 0 ? 1 : 2); s.t_speed.push_back(u8of(lo(a.speed, b.speed) * (apart ? .6 : 1) * 5)); T.push_back({i, k, p}); TURNS.push_back(p); nTurn++; } }
+    s.j_nturns.push_back((u16)T.size()); for (size_t i = 0; i < T.size(); i++) { int m = 0; for (size_t k = 0; k < T.size(); k++) if (T[i].a != T[k].a && (T[i].b == T[k].b || nearby(T[i].p, T[k].p, CLEAR))) { s.m_turn.push_back((u16)(t0 + (int)k)); m++; } s.t_nmeet.push_back((u16)m); nMeet += m; }
+    if (n.signal < 0) continue; double x = I.corner[n.signal * 2], z = I.corner[n.signal * 2 + 1]; if (x != x) { const Lane_& l = L_[IN_[n.id][0]]; const double y = jatan2(l.ex, l.ez) + .8; x = n.x - fsin(y) * 9; z = n.z - fcos(y) * 9; }
+    { const double dx = x - n.x, dz = z - n.z, l = hyp2(dx, dz); double e = -1; bool was = false; int k; for (double u = 0; u < l + 12; u += .1) { height(n.x + dx / l * u, n.z + dz / l * u, n.y, &k); if (k == squares::ROAD || k == squares::KERB || k == squares::DECK) was = true; else if (was) { e = u; break; } } if (e > 0 && ab(e + 1.2 - l) > .5) { x = n.x + dx / l * (e + 1.2); z = n.z + dz / l * (e + 1.2); } } /* (movers.h Lights::place: 1.2 m past the kerb) */
+    s.c.p.push_back({cm(x), cm(z), cm(height(x, z, n.y))}); s.p_joint.push_back((u16)n.num); int h = 0; for (int i : IN_[n.id]) { const Lane_& l = L_[i]; s.h_yaw.push_back((i16)std::lround(jatan2(-l.ex, l.ez) * 18000 / PI)); s.h_group.push_back((u8)l.group); s.h_leg.push_back((u8)l.arm1); h++; } s.p_nheads.push_back((u8)h);
+  }
+}
+/* ---- the walks */
+static int nWalk[3] = {}; static double mWalk = 0;
+static void walk(const Line_& L, int kind, Sq q, int joint_, int leg) { Lists& s = S_[q]; put(s.c.w, s.w_n, thin(L)); s.w_width.push_back(u8of(kind == 2 ? 150 : PAVED * 50)); s.w_kind.push_back((u8)kind); s.w_joint.push_back((i16)joint_); s.w_leg.push_back((u8)leg); nWalk[kind]++; mWalk += lengthOf(L); }
+static void walks() {
+  struct End { double x, z; int run; }; vector<End> E; struct Over { int road; double s; int node, arm; }; std::map<int, vector<Over>> O; int run = 0; const int R = (int)I.meta[1]; std::set<int> driven; for (const Lane_& l : L_) driven.insert(l.road);
+  const auto kindAt = [](double x, double z, double y, double* h = 0) { squares::Face f; if (!squares::at(x, z, y, f)) return -1; if (h) *h = f.y; return f.kind; };
+  for (int r : driven) { if (r >= R) die("a road that is not there"); Line_ C; for (int k = 0; k < (int)(I.start[r + 1] - I.start[r]); k++) { const P p = *roadPt(r, k); if (C.empty() || hyp2(p.x - C.back().x, p.z - C.back().z) > .02) C.push_back(p); } if (C.size() < 2) continue; measure(C); const double T = C.back().s, off = I.width[r] / 2 + KERB_M + PAVED / 2;
+    const auto side = [&](double s, int e, double by) { const P p = along(C, s), a = along(C, hi(0, s - .5)), b = along(C, lo(T, s + .5)); const double dx = b.x - a.x, dz = b.z - a.z, l = hi(1e-6, hyp2(dx, dz)); return P{p.x - dz / l * by * e, p.z + dx / l * by * e, p.y, s, 0}; };
+    vector<double> X; for (size_t k = 0; k + 2 < I.rings.size(); k += 3) { const double x = I.rings[k], z = I.rings[k + 1], rr = I.rings[k + 2]; for (const P& p : C) if (hyp2(p.x - x, p.z - z) < .6) { for (int e : {-1, 1}) { const double s = p.s + e * (rr + 2); if (s < 1 || s > T - 1) continue; const P a = side(s, -1, off), b = side(s, 1, off), m = along(C, s); const int km = kindAt(m.x, m.z, m.y); if (kindAt(a.x, a.z, a.y) != squares::WALK || kindAt(b.x, b.z, b.y) != squares::WALK || (km != squares::ROAD && km != squares::DECK)) continue; bool near = false; for (double u : X) near |= ab(u - s) < 3; if (near) continue; X.push_back(s);
+          Line_ W{a, m, b}; measure(W); W = ground(W); int nd = -1, arm = -1; for (size_t j = 0; j < N_.size(); j++) if (hyp2(N_[j].x - x, N_[j].z - z) < 1) { nd = (int)j; const double dx = (m.x - x), dz = (m.z - z), l = hi(1e-6, hyp2(dx, dz)); double best = .7; for (size_t g = 0; g < N_[j].A.size(); g++) { const Arm_& A = N_[j].A[g]; const double c = A.road == r ? (A.ux * dx + A.uz * dz) / l : -1; if (c > best) { best = c; arm = (int)g; } } }
+          const Sq q = nd >= 0 ? N_[nd].q : sqOf(m.x, m.z); if (nd >= 0 && arm < 0) nd = -1; Lists& L = S_[q]; if (nd >= 0) { int g0 = 0; for (int j = 0; j < N_[nd].num; j++) g0 += L.j_nlegs[j]; if (L.g_cross[g0 + arm] < 0) L.g_cross[g0 + arm] = (i16)L.w_n.size(); } walk(W, 2, q, nd >= 0 ? N_[nd].num : -1, nd >= 0 ? arm : 255); } break; } }
+    vector<double> S; for (double s = 0; s < T; s += STEP_S) S.push_back(s); S.push_back(T); S.insert(S.end(), X.begin(), X.end()); std::sort(S.begin(), S.end());
+    for (int e : {-1, 1}) { Line_ W; const auto end = [&] { if (W.size() > 1) { Line_ M = W; measure(M); if (lengthOf(M) >= 3) { E.push_back({M.front().x, M.front().z, run}); E.push_back({M.back().x, M.back().z, run}); run++; for (const Bit& b : cut(M)) walk(b.L, 0, b.q, -1, 255); } } W.clear(); };
+      for (double s : S) { P p = side(s, e, off); double h; if (kindAt(p.x, p.z, p.y, &h) != squares::WALK) { end(); continue; } p.y = h; if (!W.empty() && hyp2(p.x - W.back().x, p.z - W.back().z) < .02) continue; W.push_back(p); if (std::find(X.begin(), X.end(), s) != X.end()) { end(); W.push_back(p); } } end(); } }
+  /* (round a corner: from a walk's end to the nearest other one it can see over nothing but pavement) */
+  { vector<End> L; for (const End& e : E) { int same = 0; for (const End& o : E) same += hyp2(o.x - e.x, o.z - e.z) < .05; if (same == 1) L.push_back(e); } E = L; } /* (where a crossing goes over, two walks meet already) */
+  std::set<pair<int, int>> had; for (size_t i = 0; i < E.size(); i++) { int best = -1; double bd = 16; for (size_t k = 0; k < E.size(); k++) { const double d = hyp2(E[k].x - E[i].x, E[k].z - E[i].z); if (E[k].run == E[i].run || d >= bd || d < .05) continue; bool ok = true; const double y = squares::top(E[i].x, E[i].z); for (double t = 0; t <= 1 && ok; t += .25 / hi(.25, d)) { const int q = kindAt(E[i].x + (E[k].x - E[i].x) * t, E[i].z + (E[k].z - E[i].z) * t, y); ok = q == squares::WALK || q == squares::KERB; } if (ok) { best = (int)k; bd = d; } } if (best < 0 || !had.insert({lo((int)i, best), hi((int)i, best)}).second) continue; const double y = squares::top(E[i].x, E[i].z); Line_ W{{E[i].x, E[i].z, y, 0, 0}, {E[best].x, E[best].z, y, 0, 0}}; measure(W); W = ground(W); walk(W, 1, sqOf((E[i].x + E[best].x) / 2, (E[i].z + E[best].z) / 2), -1, 255); }
+}
+
+/* ---- the files */
+static void steps(Sq q, i32 base, const vector<C3>& P, const vector<u16>* n, vector<i16>& x, vector<i16>& z, vector<i16>& y) {
+  x.clear(); z.clear(); y.clear(); const i32 X = q.first * 40000 + 20000, Z = q.second * 40000 + 20000; size_t left = 0, at = 0; C3 was = {}; for (const C3& p : P) { const C3 r = {p.x - X, p.z - Z, p.y - base}; for (i32 v : {r.x, r.z, r.y}) if (v < -32000 || v > 32000) die("square " + at_(q) + ": something in it lies more than 320 m from its middle, or from the middle of its heights"); if (!left) { was = {}; left = n ? (*n)[at++] : 1; } x.push_back((i16)(r.x - was.x)); z.push_back((i16)(r.z - was.z)); y.push_back((i16)(r.y - was.y)); was = r; left--; }
+}
+int main(int n, char** v) {
+  if (n != 3) { fprintf(stderr, "lanes_ways <lanes> <folder of squares>\n"); return 2; } readIn(v[1]); const string D = v[2]; vector<Sq> Q; DIR* d = opendir((D + "/n").c_str()); if (!d) die(D + "/n: not there"); while (dirent* e = readdir(d)) { int a, c, k = 0; if (sscanf(e->d_name, "%d_%d.gz%n", &a, &c, &k) == 2 && k && !e->d_name[k]) Q.push_back({a, c}); } closedir(d); if (Q.empty()) die(D + "/n: no squares");
+  { int a0 = 1 << 30, a1 = -a0, c0 = a0, c1 = -a0; for (Sq q : Q) { a0 = lo(a0, q.first); a1 = hi(a1, q.first); c0 = lo(c0, q.second); c1 = hi(c1, q.second); } vector<u8> is((a1 - a0 + 1) * (c1 - c0 + 1), 0); for (Sq q : Q) is[(q.second - c0) * (a1 - a0 + 1) + q.first - a0] = 1; squares::index(a0, c0, a1 - a0 + 1, c1 - c0 + 1, is.data());
+    for (Sq q : Q) { const string f = "/" + std::to_string(q.first) + "_" + std::to_string(q.second) + ".gz", F = gunzipped(D + "/f" + f), N = gunzipped(D + "/n" + f); areset(); squares::Head* H = 0; int sea = 0; for (; sea < 3 && !H; sea++) H = squares::open((const u8*)F.data(), (u32)F.size(), q.first, q.second, 1, sea); if (!H) die("f" + f + ": " + squares::SAID[squares::err]); squares::Head* G = squares::open((const u8*)N.data(), (u32)N.size(), q.first, q.second, 0, sea - 1, H); if (!G) die("n" + f + ": " + squares::SAID[squares::err]); squares::Head* K = (squares::Head*)halloc(G->bytes); memcpy((void*)K, G, G->bytes); if (!squares::put(K)) die("n" + f + ": no place for it"); } }
+  lanes(); corners(); trim(); nodes(); number(); writeLanes(); writeNodes(); walks();
+  mkdir((D + "/t").c_str(), 0755); size_t bytes = 0, raw = 0; int nl = 0, nj = 0;
+  double km = 0, wx = 0, wz = 0, most = -1; vector<double> off; int astray = 0, over = 0, all = 0;
+  for (auto& [q, s] : S_) {
+    areset(); Raw R = {}; R.a = q.first; R.c = q.second; i32 y0 = 1 << 30, y1 = -(1 << 30); for (const vector<C3>* L : {&s.c.l, &s.c.t, &s.c.w, &s.c.j, &s.c.p}) for (const C3& p : *L) { y0 = lo(y0, p.y); y1 = hi(y1, p.y); } R.base = y1 < y0 ? 0 : y1 - y0 < 30000 ? y0 : y0 + (y1 - y0) / 2;
+    steps(q, R.base, s.c.l, &s.l_n, s.l_x, s.l_z, s.l_y); steps(q, R.base, s.c.t, &s.t_n, s.t_x, s.t_z, s.t_y); steps(q, R.base, s.c.w, &s.w_n, s.w_x, s.w_z, s.w_y); steps(q, R.base, s.c.j, 0, s.j_x, s.j_z, s.j_y); steps(q, R.base, s.c.p, 0, s.p_x, s.p_z, s.p_y);
+    for (i32& k : R.n) k = -1;
+#define GIVE_(name, T, g) if (R.n[g] >= 0 && R.n[g] != (i32)s.name.size()) die("square " + at_(q) + ": " #name " is of another length than what goes with it"); R.n[g] = (i32)s.name.size(); s.name.push_back(0); R.name = s.name.data();
+    WAYS_IN(GIVE_)
+#undef GIVE_
+    string text; for (int k : s.names) { text += NAMES[k]; text += '\0'; } R.names = (i32)s.names.size(); R.chars = (i32)text.size(); R.text = (u8*)text.data(); Out io; string p, z; try { p = packed(R, io); z = gzip(p); } catch (const Bad& e) { die("square " + at_(q) + ": " + e.why); }
+    const string f = D + "/t/" + std::to_string(q.first) + "_" + std::to_string(q.second) + ".gz"; FILE* h = fopen(f.c_str(), "wb"); if (!h || fwrite(z.data(), 1, z.size(), h) != z.size() || fclose(h)) die(f + ": cannot be written"); bytes += z.size(); raw += p.size();
+    /* opened as the game opens it, and driven along: how far its lanes and turns are off the ground */
+    areset(); const ways::Head* H = ways::open((const u8*)p.data(), (u32)p.size(), q.first, q.second); if (!H) die(f + ": does not open (" + std::to_string(ways::err) + ", " + ways::errAt + ")"); nl += H->nl; nj += H->nj;
+    for (int k = 0; k < H->nl + H->nt; k++) { const ways::Line& l = H->ln(k); const ways::P3* P3_ = H->of<ways::P3>(H->pt) + l.at; if (k < H->nl) km += l.len / 1000; if (l.kind == 3 && l.joint < 0) continue; for (int e = 0; e + 1 < l.n; e++) { const ways::P3 &a = P3_[e], &b = P3_[e + 1]; const int m = (int)hi(1, std::ceil((b.s - a.s) / .3)); for (int i = 0; i < m; i++) { const double t = (double)i / m, y = H->py(a) + (b.y - a.y) * t / 100; squares::Face g; if (!squares::at(H->px(a) + (b.x - a.x) * t / 100, H->pz(a) + (b.z - a.z) * t / 100, y, g, .5)) { astray++; continue; } off.push_back(ab(y - g.y)); all++; if (off.back() > most) { most = off.back(); wx = H->px(a) + (b.x - a.x) * t / 100; wz = H->pz(a) + (b.z - a.z) * t / 100; } over += g.kind != squares::ROAD && g.kind != squares::DECK && g.kind < squares::WHITE; } } }
+  }
+  std::sort(off.begin(), off.end()); double old = 0; for (const Lane_& l : L_) old += l.L.back().s; double inside = 0; for (const auto& t : TURNS) for (size_t k = 1; k < t.size(); k++) inside += hyp2(t[k].x - t[k - 1].x, t[k].z - t[k - 1].z) / 1e5;
+  printf("%zu squares with ways: %d lanes (%zu before they were cut), %.1f km and %.1f km of turns; the old lanes %.1f km\n%d junctions, %zu with lights, %d turns, %d meetings; walks: %d along pavements, %d round corners, %d over roads, %.1f km\n", S_.size(), nl, L_.size(), km, inside, old / 1000, nj, I.key.size(), nTurn, nMeet, nWalk[0], nWalk[1], nWalk[2], mWalk / 1000);
+  if (!off.empty()) printf("off the ground: %.1f cm at most (at %.1f, %.1f), 99 %% under %.1f cm; %.2f %% of the way not on tarmac, %d places off the squares\n", off.back() * 100, wx, wz, off[(size_t)(off.size() * .99)] * 100, 100. * over / all, astray); printf("%.1f KB, %.1f KB unpacked\n", bytes / 1e3, raw / 1e3); return 0;
+}
