@@ -143,7 +143,7 @@ export const skyOf = (w, presets) => ({ F: { world: w.world, env: w.env, paused:
 // the Worlds made of it after, till plain(D): most suites' are on today's ground, without cliffs
 export async function started(location, quality = 'low', at = null) { const start = { at }, D = await loadReal(LOCATIONS[location], quality, null, start); return { D, where: start.where }; }
 async function ofOld(location, quality) { const { E } = noWorld(), had = await loadReal(LOCATIONS[location], quality); if (E.poSide(had.p) || !had.net) had.key = ''; E.ldOld(1); try { return await started(location, quality); } finally { E.ldOld(0); } }
-export function plain(D) { D.squares = D.farCity = D.cliffs = null; D.E.poNearLet(D.p); return D; }
+export function plain(D) { D.squares = D.farCity = D.cliffs = null; D.E.poNearLet(D.p); if (!D.net) D.key = ''; return D; } // (one that has let go of its old roads, kern/roadside.h: not to be had again without them, loaded anew)
 // (a place that a whole start of the game's, in the case before, left with its squares and cliffs: runk)
 // (and one that has let go of its old roads, kern/roadside.h, without them: loaded again)
 async function todays(loc, quality) { let D = await loadReal(loc, quality); if (!D.net && D.E.poSide(D.p)) { D.key = ''; D = await loadReal(loc, quality); } return D.squares || D.cliffs ? plain(D) : D; }

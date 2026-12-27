@@ -11,7 +11,7 @@ const PLACE = 'islands', DIR = fileURLToPath(new URL(`../../assets/real/${PLACE}
 export const cases = () => (existsSync(DIR + 'roadside.bin.gz') ? [{ id: 'file', cost: 2 }, ...['low', 'medium', 'high', 'ultra'].map((id) => ({ id, cost: 8 }))] : []);
 
 export async function runCase(c) {
-  const { nodeWorld, squaresAt } = await import('./node/world.mjs'), { WorldK } = await import('../../src/worldK.js'), { roadStart } = await import('../../src/landStart.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) });
+  const { nodeWorld, squaresAt } = await import('./node/world.mjs'), { WorldK } = await import('../../src/worldK.js'), { roadStart } = await import('../../src/landStart.js'), { realData } = await import('../../src/realworld.js'), { LOCATIONS } = await import('../../src/world.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) });
   if (c.id === 'file') return file(ok, out);
   const asked = [], get = globalThis.fetch; let A, B; globalThis.fetch = (u, o) => { const p = String(u?.url ?? u); if (p.includes(`real/${PLACE}/`)) asked.push(p); return get(u, o); };
   // what stands there, by number; then, the squares round the town in, the trees over them
@@ -22,7 +22,7 @@ export async function runCase(c) {
     return o;
   };
   try {
-    { const { world: w } = await nodeWorld(PLACE, c.id, { squares: true }); try { ok('made without its old roads', w.aside && !w.layout && !w.net.roads.length && !w.roadGroup, [w.aside, !!w.layout, w.net.roads.length]); A = await seen(w);
+    { const had = realData(LOCATIONS[PLACE]); if (had) had.key = ''; /* (whatever the case before left: loaded anew) */ const { world: w } = await nodeWorld(PLACE, c.id, { squares: true }); try { ok('made without its old roads', w.aside && !w.layout && !w.net.roads.length && !w.roadGroup, [w.aside, !!w.layout, w.net.roads.length]); A = await seen(w);
       const old = asked.filter((p) => OLD.test(p)); ok('none of them asked for', asked.some((p) => p.includes('roadside.bin.gz')) && !old.length, old);
       asked.length = 0; const { world: v } = await nodeWorld(PLACE, c.id, { squares: true, old: true }); try { B = await seen(v); ok('and the other of them', !v.aside && v.net.roads.length > 0 && asked.some((p) => OLD.test(p))); } finally { v.dispose(); } } finally { w.dispose(); } }
     const same = (k) => { const a = A[k], b = B[k]; let n = 0, first = -1; if (a.length !== b.length) return ok(`the same ${k}`, false, `${a.length}, not ${b.length}`); for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i]) && JSON.stringify(a[i]) !== JSON.stringify(b[i])) { n++; if (first < 0) first = i; } ok(`the same ${k}`, a.length && !n, `${n} of ${a.length}, the first ${first}: ${a[first]}, not ${b[first]}`); };
