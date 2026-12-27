@@ -243,7 +243,8 @@ EX(faMerge) void faMerge(FarLand* f, int n, const float* pos, const void* nrm, c
 namespace game {
 // what's solid (kern/solids.h, src/solidsK.js)
 EX(soNew) Solids* soNew() { Solids* S = (Solids*)halloc(sizeof(Solids)); memset(S, 0, sizeof *S); return S; }
-EX(soFree) void soFree(Solids* S) { S->free(); hfree(S); }
+static void finerDrop(const Solids* S); // (finer.h)
+EX(soFree) void soFree(Solids* S) { finerDrop(S); S->free(); hfree(S); }
 EX(soAdd) int soAdd(Solids* S, double x, double z, double ux, double uz, double hl, double hw, double y0, double y1, int tile, int dk, int odd) { const double b[6] = {x, z, ux, uz, hl, hw}; return S->add(b, y0, y1, tile, dk, odd, -1, 0); }
 EX(soTake) int soTake(Solids* S, double* a, int tape, const i32* tiles, const u16* wide, const i32* masks, int plain, int nw, int nm, int name) { return S->take(a, tape, tiles, wide, masks, plain, nw, nm, name); }
 EX(soTold) const game::Reply* soTold(const Solids* S, int tape) { return S->told.p + tape; } // (an answer, where it lies)
