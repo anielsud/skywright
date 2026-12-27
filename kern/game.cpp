@@ -452,6 +452,7 @@ namespace roadnet {
 #include "roadFlow.h"
 #include "cityShown.h"
 #include "outing.h"
+#include "parked.h"
 #include "records.h"
 #include "around.h"
 #include "mapAlone.h"

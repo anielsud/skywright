@@ -2,18 +2,15 @@
 //   Vessel   one: made of what the works say of it (built.js), or with nothing to see (physics alone), or for a few of the page's own meshes (a stand); its tree asked after by a node's number
 //   Loose    a piece of it drawn by itself (a flame, a lamp, a prop's disc): its numbers there, read and set as if they were here
 import * as THREE from 'three';
-import { block, blockAt, field, seen } from './flightK.js';
+import { blockAt, seen } from './flightK.js';
 import { noWorld } from './worldK.js';
 import { SOLO } from './solo.js';
 
 const ROW = 40, MAT = 28, SEEN = 1, ACROSS = 256, ONE = 8, WHO = 17; // (a node there: ROW doubles, its matrix's three rows from MAT, whole numbers after the first 13; the renderer's rows to a line of the table; vessel.h One in whole numbers, Who in doubles)
 export const SOLO_N = 21, VIEW = 17, ROOT = 17; // (kern/build/seen.h Seen: the page's numbers of the view, then where it is)
 const spent = new FinalizationRegistry(({ E, p }) => E.vsEnd(p));
-// the hangar's stand-in (controlCheck.js), which has nothing but its strips: a row a part of the design (kern/build/seen.h Flown), and each strip's deflection's place. One that flies: vessel.h flown
-function standIn(ac, n) {
-  const F = new Float64Array(n * 9), S = []; for (let k = 0; k < n; k++) F.set([0, -1, 0, -1, -1, -1, 0, 0, -1], k * 9);
-  for (const p of ac.parts) { const a = p.surfaces.find((s) => s.role === 'aileron'); F.set([1, -1, 0, -1, -1, a ? field(a, 'surf', 'defl') : -1, S.length, p.surfaces.length, -1], p.i * 9); for (const s of p.surfaces) S.push(field(s, 'surf', 'defl')); } return [F, S.length ? Float64Array.from(S) : new Float64Array(1)];
-}
+// what one on the hangar's bench goes by: no numbers of its own, the control check moves it (kern/parked.h); n parts
+export const parked = (n) => ({ parked: true, parts: Array.from({ length: n }, (_, i) => ({ i })) });
 export class Loose {
   constructor(S, k, kind) { this.S = S; this.k = k; Object.assign(this, kind); }
   get o() { return this.k * SOLO_N; }
@@ -28,7 +25,7 @@ export class Vessel {
   constructor(built, ac, parts = 0) {
     const E = (this.E = noWorld().E), who = ac ? ac.parts.map((p) => p.i) : []; this.ac = ac; this.led = true; /* (where it is is the page's to say: until it's next flown) */ this.C = 0; this.map = null; let about = 0, crew = [], n = 1; const I = (A) => { const p = E.aalloc(A.length * 4 + 8) >>> 0; new Int32Array(E.memory.buffer, p, A.length).set(A); return p; }, flies = ac?.counts ? blockAt(ac) : [0, 0]; this.built = built;
     if (built) {
-      const { shop: S, V } = built, W = S.E; if (W.memory !== E.memory) throw new Error('a vehicle made in a memory of its own'); W.areset(); let F = 0, T = 0; E.areset(); if (ac?.counts) [F, T] = new Uint32Array(E.memory.buffer, E.vsFlown(...flies, I(who), parts) >>> 0, 2); else if (ac) { const [f, t] = standIn(ac, parts); F = S.put(f); T = S.put(t); }
+      const { shop: S, V } = built, W = S.E; if (W.memory !== E.memory) throw new Error('a vehicle made in a memory of its own'); W.areset(); let F = 0, T = 0; E.areset(); if (ac?.counts) [F, T] = new Uint32Array(E.memory.buffer, E.vsFlown(...flies, I(who), parts) >>> 0, 2); else if (ac) { const at = E.parkRows(parts) >>> 0; [F, T] = new Uint32Array(E.memory.buffer, at, 2); }
       const nodes = S.nodes(V); about = W.vehicleAbout(V, F, T, ac && !ac.counts ? 1 : 0) >>> 0; const [m, , nRow] = new Int32Array(E.memory.buffer, about, 3); n = nRow * 2; if (m) { this.map = new Int32Array(E.memory.buffer, new Uint32Array(E.memory.buffer, (m >>> 0) + 72, 1)[0], nodes).slice(); n = new Int32Array(E.memory.buffer, m >>> 0, 5)[4]; }
       crew = built.crew.map((c) => c.node); this.across = Math.max(1, Math.min(ACROSS, built.rows.length * 2));
     } else this.across = 1;
@@ -64,10 +61,9 @@ export class Vessel {
   off(part) { return (this.E.vsPart(this.p, part) & 1) !== 0; }
   hurt(part) { return (this.E.vsPart(this.p, part) & 2) !== 0; }
   get nOff() { return this.E.vsMany(this.p, 0); } get dented() { return this.E.vsMany(this.p, 2) !== 0; }
-  // moved on as a flight's, or by a stand-in's numbers, its flames and lamps left as they are
+  // moved on as a flight's, its flames and lamps left as they are
   turn(dt) {
-    const { E, ac, p } = this; if (!this.C) return; if (ac.counts) { seen(ac, noWorld(), (d, n) => E.vsTurn(p, d, n, 0, dt)); return; }
-    block(ac, (_, d, n) => { E.areset(); const g = E.aalloc(48) >>> 0; new Float64Array(E.memory.buffer, g, 6).set([dt, ac.gearT, ac.flaps, 0, 0, ac.crewSteer || 0]); E.vsTurn(p, d, n, g, dt); });
+    const { E, ac, p } = this; if (this.C && ac.counts) seen(ac, noWorld(), (d, n) => E.vsTurn(p, d, n, 0, dt));
   }
   // a mesh of the page's own hung on it: on node (-1: at m), in flame k of its loose pieces, part `of` of those it flies with (-1: the page's to show) -> which it is
   hang(node, m, c, flame = -1, of = 0) { const { E } = this; E.areset(); const q = E.aalloc(160) >>> 0; new Float64Array(E.memory.buffer, q, 20).set([...(m || new THREE.Matrix4()).elements, ...c]); const k = E.vsHang(this.p, node >= 0 ? this.map?.[node] ?? -1 : -1, q, q + 128, flame, of); this.nHung = k + 1; this.at[1] = E.vsAt(this.p, 1) >>> 0; return k; }

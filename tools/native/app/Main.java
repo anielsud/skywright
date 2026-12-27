@@ -18,6 +18,7 @@ public class Main extends Activity {
     static native String cross(String block); // (the border, kern/border.h: a byte a character)
     static native String echo(String block, int bytes);
     static native String drawn(double id); // (pictures.cpp)
+    static native boolean whole(); // (game.cpp gameWhole)
     static native void gone();
     static native void storeOpen(android.content.res.AssetManager files, String dir, boolean online, long limit, String hold); // (store_app.cpp)
     static native String storeNext(); static native void storeFetched(int job, int status, byte[] body);
@@ -132,6 +133,7 @@ public class Main extends Activity {
         @JavascriptInterface public void mine(double[] r) { if (r == null) return; float[] f = new float[Math.min(r.length, 1024)]; for (int i = 0; i < f.length; i++) f[i] = (float) r[i]; root.mine = f; } // (left, top, right, bottom each, in the window's pixels)
         @JavascriptInterface public String cross(String block) { return block == null ? "" : Main.cross(block); } // (src/linkApp.js)
         @JavascriptInterface public String echo(String block, int bytes) { return block == null ? "" : Main.echo(block, bytes); } // (what a crossing of that size costs)
+        @JavascriptInterface public boolean whole() { return Main.whole(); } // (the hangar's drawn: src/linkApp.js painted)
         @JavascriptInterface public String drawn(double id) { return Main.drawn(id); } // (a vehicle's picture: pictures.cpp)
         // what the game shows now, w wide, for the page's report: a JPEG as an address, or "" (the web view's own thread waits for it, a second at most)
         @JavascriptInterface public String shot(int w, int quality) {

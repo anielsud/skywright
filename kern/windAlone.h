@@ -3,16 +3,16 @@
 //   waOpen    opened: tier: how much smoke, and how long a frame may trace it. 0: nothing on the bench
 //   waFrame   a frame: dt s on, aspect: the picture's
 //   waReady   its opening screen may go
-//   waAt      for who draws it: 0 the camera (x, y, z, which way it's turned), 1 where the model hangs (16 numbers), 2 the smoke (kern/setup.h tunnel_set), 3 what of the room moves (shed.h RoomMoves), 4, 5 the block it's blown at by, and how many of each
+//   waAt      for who draws it: 0 the camera (x, y, z, which way it's turned), 1 where the model hangs (16 numbers), 2 the smoke (kern/setup.h tunnel_set), 3 what of the room moves (shed.h RoomMoves), 4, 5 the block it's blown at by, and how many of each, 6 which part of the design each of its parts is
 //   waEnd     shut, all of it given back
 #pragma once
 namespace game {
 struct WindAlone {
   static constexpr double Y0 = 5, BOX[6] = {-8, 8, 0, 10, -11, 17}; // (src/tunnelScene.js: how high the model's middle hangs; the test section, where the rake is and where the smoke ends)
-  border::Border* B; TunRun* R; Flow* flow; double* d; i32* n; double budget, root[16]; int air;
+  border::Border* B; TunRun* R; Flow* flow; double* d; i32 *n, *who; double budget, root[16]; int air;
   bool open(border::Border* b, int tier) {
     using namespace bench; const auto& D = bench::B.P; if (!D.n) return false; B = b; const int k = tier < 0 ? 0 : tier > 3 ? 3 : tier; static const int LINES[4][4] = {{7, 4, 4, 64}, {9, 5, 6, 88}, {11, 6, 8, 104}, {13, 7, 10, 120}}; static const double MS[4] = {2.5, 3.5, 5, 6};
-    AtHome x; budget = MS[k]; R = tunNew(); auto& T = R->d; air = (int)T.air; const made::Made* M = made::made(D.p, D.n, 2 - air); /* (the tunnel's airs: Simulator, Pilot, Arcade; made.h's the other way round) */ const int np = M->n[0], all = 32 + M->rows * 8; char* m = (char*)halloc((u32)all); memcpy(m, M->n, 24); memset(m + 24, 0, 8); memcpy(m + 32, M->d, (u32)M->rows * 8); n = (i32*)m; d = (double*)(m + 32);
+    AtHome x; budget = MS[k]; R = tunNew(); auto& T = R->d; air = (int)T.air; const made::Made* M = made::made(D.p, D.n, 2 - air); /* (the tunnel's airs: Simulator, Pilot, Arcade; made.h's the other way round) */ const int np = M->n[0], all = 32 + M->rows * 8 + np * 4; char* m = (char*)halloc((u32)all); memcpy(m, M->n, 24); memset(m + 24, 0, 8); memcpy(m + 32, M->d, (u32)M->rows * 8); who = (i32*)(m + 32 + M->rows * 8); memcpy(who, M->d + M->rows, np * 4); n = (i32*)m; d = (double*)(m + 32);
     const i32* row = (const i32*)(M->d + M->rows); const bench::Look& L = *look(D.p, D.n, bench::B.upright); Vehicle A = vehicleAt(d, n); Head& h = A.h; h.trim = 0; h.gearDown = h.gearT = 1; T.car = L.car != 0; T.heli = L.heli != 0; T.wingArea = L.wingArea; T.finArea = L.finArea; T.stall = L.stall; T.radius = h.radius; T.span = 0; R->act(TunRun::O_SETUP, 0, 0, 0); R->act(TunRun::O_SAY, 0, 0, 0);
     // the smoke: what it goes round: its strips, everything that lifts nothing and is no wheel as a box, its hull's points (src/tunnelFlow.js setModel)
     flow = flowNew(LINES[k][0], LINES[k][1], LINES[k][2], LINES[k][3], BOX); Vec<double> body = {}, strip = {}; const auto add = [](Vec<double>& V, V3 v) { V.push(v.x); V.push(v.y); V.push(v.z); }; bool flaps = false;
@@ -35,7 +35,7 @@ struct WindAlone {
 EX(waOpen) game::WindAlone* waOpen(border::Border* B, int tier) { AtHome x; areset(); game::WindAlone* W = (game::WindAlone*)halloc(sizeof(game::WindAlone)); memset((void*)W, 0, sizeof *W); if (W->open(B, tier)) return W; hfree(W); return 0; }
 EX(waFrame) void waFrame(game::WindAlone* W, double dt, double aspect) { W->frame(dt, aspect); }
 EX(waReady) void waReady(game::WindAlone* W) { wnReady(W->B); }
-EX(waAt) void* waAt(game::WindAlone* W, int what) { switch (what) { case 0: return W->R->d.camPos; case 1: return W->root; case 2: return W->flow; case 3: return tunMovers(W->R); case 4: return W->d; case 5: return W->n; } return 0; }
+EX(waAt) void* waAt(game::WindAlone* W, int what) { switch (what) { case 0: return W->R->d.camPos; case 1: return W->root; case 2: return W->flow; case 3: return tunMovers(W->R); case 4: return W->d; case 5: return W->n; case 6: return W->who; } return 0; }
 // for the tests: its speed, angle, lift and drag (kg), where it stalls, how many lines of smoke
 EX(waSays) const double* waSays(const game::WindAlone* W) { static double o[6]; const auto& d = W->R->d; o[0] = d.V; o[1] = d.aoa; o[2] = d.L; o[3] = d.D; o[4] = d.stallAt; o[5] = W->flow->active; return o; }
 EX(waEnd) void waEnd(game::WindAlone* W) { W->end(); hfree(W); }

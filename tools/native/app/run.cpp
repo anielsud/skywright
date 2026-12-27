@@ -73,17 +73,17 @@ struct Run {
         }
     }
     // the wind tunnel (kern/windAlone.h): its opening screen stays up until who draws it has had a few frames
-    WindAlone* wind = nullptr; int blown = 0; double drew[5] = {0, 0, 0, 0, 1}; /* (perfAlone.h Drew) */
+    WindAlone* wind = nullptr; int blown = 0, calm = 0; /* (calm: frames drawn with nothing still to come, since the flight was there: before the first nothing has been asked for yet) */ double drew[5] = {0, 0, 0, 0, 1}; /* (perfAlone.h Drew) */
     void blow(bool on) { if (wind) { game_waEnd(wind); wind = nullptr; } blown = 0; if (!on) return; wind = game_waOpen(B, int(n("tier"))); if (!wind) { game_rnBid(S, 4, 0, nullptr); tell(T_PUT, 0, 0, 0, "The wind tunnel needs a vehicle to blow at."); } }
     void frame(double now, double aspect, int busy) {
         frames++; drain(); const int o = game_rnTick(S, now, p_clock()); if (o & SKIP) return; if (F) game_worldIn(W->home); game_pfFrame(B, S, F, o, drew); game_worldIn(nullptr); drain(); if (building) more(); drain(); const double dt = n("dt"); bool heard = false;
         if (F) {
             { const double *e = held ? held : out.eye, *h = out.head; const double c[5] = {e ? e[0] : h[at_("xx")], e ? e[1] : h[at_("xy")], e ? e[2] : h[at_("xz")], e ? -2 * (e[3] * e[5] + e[6] * e[4]) : 0, e ? 2 * (e[3] * e[3] + e[4] * e[4]) - 1 : 0}; game_wmNear(W->home, c); } // (what is wanted round it: kern/placeWhole.h)
             game_worldIn(W->home); if (o & FLIES) { heard = game_ogStep(F, dt, aspect) != 0; steps += heard; othersFrame(B, F, fig, W->home, out.weather, dt); n("players") = othersMany(B); game_maFrame(B, F); } out.flying = true; out.t += heard ? dt : 0;
-            if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { n("warmT") = p_clock(); mark_(3); } else { if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), busy ? 9 : 0, 1, 1, 0, busy != 0)) { mark_(4); game_ogSettled(F); game_rcReady(F, mark, n("warmN"), how == 1); game_pfFlight(F, 1); } } }
+            if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { calm = 0; n("warmT") = p_clock(); mark_(3); } else { calm = busy ? 0 : calm + (drew[4] != 0); const bool more_ = calm < 3; if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), more_ ? 9 : 0, 1, 1, 0, more_)) { mark_(4); game_ogSettled(F); game_rcReady(F, mark, n("warmN"), how == 1); game_pfFlight(F, 1); } } }
             game_worldIn(nullptr);
         } else game_rnStep(S, dt); // (its controls rest)
-        { const bool on = n("state") == 0; Yard* Y = game_hgOf(B); if (on != open) { open = on; game_hgOpen(Y, on); } if (on) { game_hgAspect(Y, aspect); if (game_hgStep(B, dt) & 64) yardWhole(); } } /* (the hangar: kern/yard.h; the vehicle on its bench: yardHost.cpp. 64: hangar.h WHOLE) */
+        { const bool on = n("state") == 0; Yard* Y = game_hgOf(B); if (on != open) { open = on; game_hgOpen(Y, on); } if (on) { game_hgAspect(Y, aspect); const int did = game_hgStep(B, dt); out.stirs = did & 1; yardFrame(did, dt); } } /* (the hangar: kern/yard.h; the vehicle on its bench: yardHost.cpp. 1: hangar.h DRAW) */
         if (wind) { game_waFrame(wind, dt, aspect); if (drew[4] != 0 && !busy && ++blown == 3) game_waReady(wind); } /* (three that were drawn, with all their paint) */
         if (!heard) game_sndNow(M, p_clock() / 1000);
         drain(); if (n("warm") != 0 || n("state") == 1) game_rnPaint(S, share, busy, busy); out.state = int(n("state")); out.tier = int(n("tier")); out.level = int(n("level_")); out.ratio = n("ratio"); out.share = game_rnShare(S); { const int sees = game_rnSees(S); out.smooth = sees & 1; out.far = sees & 2; }
@@ -103,17 +103,18 @@ void runMake(void* border, const char* parts, unsigned bytes) {
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }
 void runDrew(const double* d, double gpuMs) { memcpy(R.drew, d, sizeof R.drew); if (!R.S) return; R.n("drew") = d[4]; R.n("gpuMs") = gpuMs; if (d[4] == 0) game_pzUndrawn(R.P); }
+bool runHangar(bool want, bool other) { return !R.S || game_rnHangar(R.S, want, other) != 0; }
 bool runSmooth() { return R.out.smooth; }
 Figure* runFigure() { return R.fig; }
 Yard* runYard() { return game_hgOf(R.B); }
-const Wind* runWind() { static Wind w; if (!R.wind) return nullptr; const auto at = [](int k) { return game_waAt(R.wind, k); }; w = { (const double*)at(0), (const double*)at(1), at(2), at(3) }; return &w; }
+const Wind* runWind() { static Wind w; if (!R.wind) return nullptr; const auto at = [](int k) { return game_waAt(R.wind, k); }; w = { (const double*)at(0), (const double*)at(1), at(2), at(3), (double*)at(4), (const int32_t*)at(5), (const int32_t*)at(6) }; return &w; }
 Fx* runFx() { return R.F ? game_ogFx(R.F) : nullptr; }
 void runEye(const double* eye) { R.held = eye; }
 void runClear() { R.why.clear(); }
 void runDice(uint32_t seed) { R.gDice = seed; }
 std::string runMore() {
     static const double NOBODY[6] = {}; const double* w = R.F ? game_ogOn(R.F) : nullptr; if (!w) w = NOBODY; char b[400]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; snprintf(b, sizeof b, "\"wrecked\":%g,\"left\":%d,\"vs\":%.1f,\"moves\":%.2f,\"lost\":%g,\"flown\":%.1f,\"foot\":[%.2f,%.2f,%.2f,%.3f,%.2f,%g],\"figure\":", q("wrecked"), R.F ? game_ogLeft(R.F) : 0, q("vy"), hypot(q("vx"), hypot(q("vy"), q("vz"))), q("sLost"), q("sAir"), w[0], w[1], w[2], w[3], w[4], w[5]); std::string o = b + figSays(R.fig) + ",\"others\":" + othersSays(); const YardSays& Y = yardSays(); double mv = 0; for (auto& [k, m] : Y.moved) mv = std::max(mv, sqrt(m[3] * m[3] + m[7] * m[7] + m[11] * m[11])); const double* c = game_hgAt(game_hgOf(R.B), 1); const int32_t* st = game_hgState(game_hgOf(R.B));
-    snprintf(b, sizeof b, ",\"bench\":{\"parts\":%d,\"chosen\":%d,\"built\":%d,\"coarse\":%d,\"moves\":%d,\"moved\":%.3f,\"crew\":%d,\"round\":%.2f,\"why\":\"%s\"}", st[1], st[2], Y.built, Y.quick, Y.moves, mv, Y.crew, c[17], Y.why.c_str()); o += b; if (const double* T = R.wind ? game_waSays(R.wind) : nullptr) { snprintf(b, sizeof b, ",\"wind\":[%.2f,%.2f,%.1f,%.1f,%.2f,%d]", T[0], T[1], T[2], T[3], T[4], int(T[5])); o += b; } return o; // (moved: how far, m, from where it was built)
+    snprintf(b, sizeof b, ",\"bench\":{\"parts\":%d,\"chosen\":%d,\"built\":%d,\"coarse\":%d,\"moves\":%d,\"moved\":%.3f,\"crew\":%d,\"round\":%.2f,\"stood\":%d,\"why\":\"%s\"}", st[1], st[2], Y.built, Y.quick, Y.moves, mv, Y.crew, c[17], Y.stood, Y.why.c_str()); o += b; if (const double* T = R.wind ? game_waSays(R.wind) : nullptr) { snprintf(b, sizeof b, ",\"wind\":[%.2f,%.2f,%.1f,%.1f,%.2f,%d]", T[0], T[1], T[2], T[3], T[4], int(T[5])); o += b; } return o; // (moved: how far, m, from where it was built)
 }
 std::string runSays(bool all) {
     char b[800]; const double* h = R.out.head; const auto q = [&](const char* k) { return h ? h[R.at_(k)] : 0.0; }; const double none[3] = {}, *e = R.out.eye ? R.out.eye : none;

@@ -4,6 +4,8 @@
 // (tools/test/ref/pixel.js): tools/test/pixelk.js.
 #include "mem.h"
 #include "noise.h"
+#include "vec.h"
+#include "floorPaint.h"
 #ifdef __wasm__
 inline void* operator new(__SIZE_TYPE__, void* p) noexcept { return p; }
 #else

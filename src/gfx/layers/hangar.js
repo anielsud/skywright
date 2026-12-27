@@ -1,7 +1,7 @@
 // The hangar (#642 H1). Drawn on demand (main.js hangarFrame): an update runs on drawn frames only, and catches up from the hangar's state. Notes: notes/hangar.md.
 //     env.root            the room, set up and drawn by C++ (kern/rooms.h, shed.h): the building, the view outside, the floor and what it reflects, the sun's shafts and the dust, what is
 //                         drawn over it (the balance marks, the box round the chosen part), and the light everything else there reads. Here: its floor's picture, made on the page
-//                         (src/hangarFloor.js), when it's made again; and the ghost of what is being put on (src/shedK.js)
+//                         (src/hangarFloor.js), when it's made again; and the shape of what is being put on (kern/rooms.h ghost)
 //     hangar.props        what stands about in it set up and drawn by C++ (kern/props.h, things.h); its pictures: src/roomProps.js
 //     hangar.designGroup  the vehicle (vehicleShow.js), the lamp over it laid into its paint
 //     hangar.stand        the launch stand, bike stand or boat trailer
@@ -11,7 +11,9 @@ import { BUILDER, PICTURE, Shown, looseIn, vehicleMats } from './vehicleShow.js'
 import { HANGAR_LOOK, floorComposite } from '../../hangarFloor.js';
 import { noWorld } from '../../worldK.js';
 import { rooms } from '../../rooms.js';
-import { GhostK } from '../../shedK.js';
+import { Built } from '../../built.js';
+import { names } from '../../benchWords.js';
+import { put } from '../../worksK.js';
 import { core } from '../mode.js';
 import { drawn } from '../stageK.js';
 import { propsIn } from '../../roomProps.js';
@@ -27,15 +29,21 @@ const ENV = 'env.root', PROPS = 'hangar.props', VEHICLE = 'hangar.designGroup', 
 const REFLECTED = BITS.ground; // (what the floor's mirrored view sees: the hangar has no ground, so its stats bit is free there)
 
 const L = HANGAR_LOOK;
+// a part (its number, -1: none) is being put on: the works' triangles of it, for the room to draw where the pointer has it
+function ghost(C, id) {
+  if (C.ghost === id) return; C.ghost = id; let B = null, n = 0, p = 0;
+  if (id >= 0) { B = new Built({ parts: [{ id: names[id], pos: [0, 0, 0], quat: [0, 0, 0, 1] }] }, { full: false, crew: false, lit: false, draw: false }); const E = B.shop.E; E.areset(); const at = E.vehicleSoup(B.V, put(E, new Float64Array(3)), -1) >>> 0; [n, p] = new Uint32Array(E.memory.buffer, at, 2); }
+  C.E.areset(); C.E.penBegin(C.p); C.E.roomGhost(C.p, p, n); C.pen.send(); B?.end();
+}
 drawn(ENV, {
   views: ['hangar'], order: ORDER.world, bits: BITS.world, tiers: true, still: (ctx, C) => C.of === (ctx.hangar.K?.o || 0),
   of(ctx) { const H = ctx.hangar; return H?.env.decal ? { E: rooms(noWorld().E), a: [H.K?.o || 0, ...L.fill, L.fillNight, L.floorGain, L.keyAsSun] } : null; }, // (its session's numbers: hangarK.js)
-  made(ctx, C) { const H = ctx.hangar; C.of = H.K?.o || 0; C.ghost = new GhostK(C); C.was = []; C.line.done = (out) => { if (out[0] > 0) H.needsRender = true; }; H.needsRender = true; }, // (pictures of its still to come)
+  made(ctx, C) { const H = ctx.hangar; C.of = H.K?.o || 0; C.ghost = -1; C.was = []; C.line.done = (out) => { if (out[0] > 0) H.needsRender = true; }; H.needsRender = true; }, // (pictures of its still to come)
   feed(ctx, v, { camera }) {
     const H = ctx.hangar, E = H.env, C = ctx.C, W = C.was, c = H.sphere.center, cv = H.renderer.domElement; let k = 0, moved = false; const is = (x) => { if (W[k] !== x) { W[k] = x; moved = true; } k++; };
     is(E.hour); is(E.tier); is(E.ao.version); is(E.light.version); is(E.decal.version); is(!!H.holding); if (!H.holding) { is(H.built); is(H.stand); is(H.design?.parts.length); } /* (the vehicle: its shadow on the floor, not while a part is held) */
     if (moved || !C.floor) { const F = (ctx.floor ||= {}); if (floorComposite(F, E, H) || !C.floor) { const im = F.canvas, g = ctx.gfx; C.E.penBegin(C.p); C.floor = C.E.roomPaint(C.p, im.width, im.height) >>> 0; C.pen.send(); g.flush(); g.uploadImage(C.floor, im); g.generateMipmaps(C.floor); } }
-    C.ghost.now(H.ghost); v = C.line.v; /* (the memory may have grown) */ v[0] = core.renderer?.toneMappingExposure ?? 1; v[1] = E.hour; v[2] = E.t; v[3] = c.x; v[4] = c.y; v[5] = c.z; v[6] = cv.width; v[7] = cv.height; v[8] = camera.near; v[9] = camera.far; v.set(camera.matrixWorld.elements, 10); return ctx.on;
+    if (H.K) ghost(C, H.K.one('placing')); v = C.line.v; /* (the memory may have grown) */ v[0] = core.renderer?.toneMappingExposure ?? 1; v[1] = E.hour; v[2] = E.t; v[3] = c.x; v[4] = c.y; v[5] = c.z; v[6] = cv.width; v[7] = cv.height; v[8] = camera.near; v[9] = camera.far; v.set(camera.matrixWorld.elements, 10); return ctx.on;
   },
 });
 drawn(PROPS, {
@@ -45,14 +53,9 @@ drawn(PROPS, {
 });
 
 // ---------------- the vehicle and its stand ----------------
-// the key spot's fall-off over the vehicle (#642 H1): the vehicle's programs take the key as a directional sun with its
-// irradiance at the vehicle's centre (kern/shed.h light); Classic's spot gives a big vehicle's outer parts much less (the Jumbo's
-// engines a third). Baked into the vertex colour when the vehicle's records are made: no cost in its programs
+// the key lamp's fall-off over the vehicle, laid into its paint when that is made (kern/rooms.h roomKey; kern/build/show.h showKey)
 function keyFalloff(H) {
-  const L = HANGAR_LOOK; if (!(L.keyFall > 0)) return null;
-  const key = H.env.key, kp = key.position, kd = key.target.position.clone().sub(kp).normalize(), outer = Math.cos(key.angle), inner = Math.cos(key.angle * (1 - key.penumbra)), c = H.sphere.center, R = L.keyRest;
-  const lx = kp.x - c.x, ly = kp.y - c.y, lz = kp.z - c.z, d2 = Math.max(lx * lx + ly * ly + lz * lz, 0.01), t = Math.min(1, Math.max(0, (-(lx * kd.x + ly * kd.y + lz * kd.z) / Math.sqrt(d2) - outer) / Math.max(1e-6, inner - outer)));
-  return [...kp.toArray(), ...kd.toArray(), outer, inner, key.intensity, L.keyAsSun, R, ((key.intensity * t * t * (3 - 2 * t)) / d2) * L.keyAsSun + R]; /* (kern/vehicle.cpp ready: at each vertex, over what it is at the vehicle's middle, 1.5 at the most) */
+  if (!(L.keyFall > 0)) return null; const { E } = H.K; E.areset(); const at = E.roomKey(H.env.hour, put(E, Float64Array.from(H.sphere.center.toArray())), L.keyAsSun, L.keyRest) >>> 0; return new Float64Array(E.memory.buffer, at, 12).slice();
 }
 registerLayer({
   id: VEHICLE, views: ['hangar'], order: ORDER.world, bits: BITS.world | REFLECTED,

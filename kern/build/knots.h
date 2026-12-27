@@ -27,3 +27,7 @@ EX(showKnots) int showKnots(build::Show* s, int k) {
   using namespace build; Knots q; if (!knots(*s->V, k, q)) return -1; Coat c = plain(true); memcpy(c.c, KNOT, 24); c.opacity = 0; c.f = (c.f | P_CLEAR) & ~P_WRITES; c.blend = 2; c.kind = KIND_PLAIN; c.relief = -1; uptr L[S_LISTS] = {}; L[S_POS] = (uptr)q.P; L[S_NOR] = (uptr)q.N; const double at[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
   showLoose(s, c.c, &c.type, q.nv, q.ni, 2, L, q.ix, at); return q.up;
 }
+// ---- a piece of what a vehicle stands on (kern/stands.h standRows), drawn by itself where the page has no meshes of its own: finish 3: no paint, so much of a metal and so rough. at: where it is. -> its colour (3)
+EX(showStand) const double* showStand(build::Show* s, double colour, int finish, double metal, double rough, int nv, int ni, const float* P, const float* N, const float* U, const u32* ix, const double* at) {
+  using namespace build; const Coat c = finish == 3 ? Mix(colour, metal, rough) : enamel(colour, finish); uptr L[S_LISTS] = {}; L[S_POS] = (uptr)P; L[S_NOR] = (uptr)N; L[S_UV] = (uptr)U; showLoose(s, c.c, &c.type, nv, ni, 4, L, ix, at); double* o = anew<double>(3); memcpy(o, c.c, 24); return o;
+}
