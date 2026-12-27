@@ -1,11 +1,13 @@
 // Bakes a city's landmark bridges (bridgeDetail.mjs, bridgeLow.mjs) and the Statue of Liberty's pedestal into models the game only
 // loads (src/bridges.js has the file's layout): assets/real/<id>/bridges.bin.gz for Medium and up, bridges-low.bin.gz for Low. They stand
-// on the network's decks and the ground: after a new network bake, or a change to a bridge, run this again (the suite `bridges` fails until then).
+// round the decks of the stored squares (bridgeDeck.mjs; where there are none, on the network's) and on the ground: after new squares or a new
+// network bake, or a change to a bridge, run this again (the suite `bridges` fails until then).
 //   node --import ./tools/test/node/setup.mjs tools/bake/bridges.mjs [place ...]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { pack } from './pieces.mjs';
-import { traced } from './bridgeDetail.mjs';
+import { traced, reaches } from './bridgeDetail.mjs';
+import { deckFits } from './bridgeDeck.mjs';
 import { lowBridge, pedestal } from './bridgeLow.mjs';
 import { quats } from '../../src/gfx/quats.js';
 import { LEVELS, STREAMS } from '../../src/bridges.js';
@@ -31,10 +33,11 @@ function quadsOf(M) {
 const box = (P, step, n) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const x = P[i * step + k]; b[k] = Math.min(b[k], x); b[k + 3] = Math.max(b[k + 3], x); } return b; };
 const same = (a, b) => a.length === b.length && a.every((q, i) => q.equals(b[i]));
 // low: Low's file, else the others'. What it holds: { H: its header, body, cuts }
-export function bridgesOf(world, low) {
+export async function bridgesOf(world, low, id) {
+  const fits = await deckFits(id, world.real.osm.bridges, reaches());
   const LM = world.towns.landmarks, osm = world.real.osm, H = { pq: PQ, meshes: [], cables: [], boxes: [] }, parts = [], cuts = []; let len = 0;
   const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), at = len; parts.push(b, Buffer.alloc((4 - (b.length % 4)) % 4)); len += b.length + ((4 - (b.length % 4)) % 4); cuts.push(at); return at; };
-  const lmAt = (boxes) => ({ w: world, boxes, obox: (cx, cz, ux, uz, hl, hw, y0, y1) => [cx, y0, cz, y1 - y0, Math.hypot(hl, hw), ux, uz, hl, hw], deckAt: (x, z, y) => LM.deckAt(x, z, y) });
+  const lmAt = (boxes) => ({ w: world, boxes, fits, obox: (cx, cz, ux, uz, hl, hw, y0, y1) => [cx, y0, cz, y1 - y0, Math.hypot(hl, hw), ux, uz, hl, hw], deckAt: (x, z, y) => LM.deckAt(x, z, y) });
   // levels: lists of quads, each drawn with those before it. The file has a stream's levels one after another: a tier opens, and sends, the first few of each
   const mesh = (name, c, levels, more = {}) => {
     const n = []; let k = 0; for (const L of levels) n.push((k += L.length)); const all = levels.flat(), at = {}; let o = 0;
@@ -44,7 +47,8 @@ export function bridgesOf(world, low) {
   };
   const r3 = (v) => v.map((x) => Math.round(x * 1000) / 1000), keep = (boxes) => H.boxes.push(...boxes.map((b) => b.map((x) => Math.round(x * 1e6) / 1e6)));
   if (low) {
-    const lp = [], boxes = []; for (const b of osm.bridges) { const q = quadsOf(lowBridge(lmAt(boxes), b, lp)); mesh(b.name, q.c, [q.levels.flat()]); }
+    // (the cantilever's truss is Medium's coarsest: the simple shape would leave it two gates)
+    const lp = [], boxes = []; for (const b of osm.bridges) { const q = quadsOf(b.kind === 'cantilever' ? traced(lmAt(boxes), b, 1, [], []).M : lowBridge(lmAt(boxes), b, lp)); mesh(b.name, q.c, [q.levels.flat()]); }
     keep(boxes); const L = Float32Array.from(lp); H.lines = { n: L.length / 3, at: put(L), box: box(L, 3, L.length / 3) };
   } else {
     const lp = [], lc = [];
@@ -76,7 +80,7 @@ export function fileOf({ H, body, cuts }) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { worldAt } = await import('../test/node/world.mjs');
   for (const id of process.argv.slice(2).length ? process.argv.slice(2) : PLACES) for (const low of [true, false]) {
-    const { world } = await worldAt(id), B = bridgesOf(world, low), z = fileOf(B), f = `assets/real/${id}/bridges${low ? '-low' : ''}.bin.gz`; writeFileSync(REPO + f, z);
+    const { world } = await worldAt(id), B = await bridgesOf(world, low, id), z = fileOf(B), f = `assets/real/${id}/bridges${low ? '-low' : ''}.bin.gz`; writeFileSync(REPO + f, z);
     console.log(`${f}: ${B.H.meshes.length} meshes, ${B.H.meshes.reduce((s, m) => s + m.n.at(-1) * 2, 0)} triangles, ${(B.body.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed`);
   }
 }

@@ -3,7 +3,7 @@
 import { worldAt } from './node/world.mjs';
 import { bridgesOf, PLACES } from '../bake/bridges.mjs';
 import { LEVELS, STREAMS, bridgesFile, openBridges } from '../../src/bridges.js';
-export const nodeSuite = { files: ['src/bridges.js', 'src/realLandmarks.js', 'src/realCity.js', 'src/cityBuild.js', 'tools/bake/bridge*.mjs', 'assets/real/*/bridges*.bin.gz', 'assets/real/*/net.bin.gz', 'assets/real/*/osm.json', 'assets/real/*/hi.bin.gz', 'assets/landmarks/liberty.glb'] };
+export const nodeSuite = { files: ['src/bridges.js', 'src/realLandmarks.js', 'src/realCity.js', 'src/cityBuild.js', 'tools/bake/bridge*.mjs', 'kern/squares.h', 'assets/real/*/squares.json', 'assets/real/*/squares/n/*', 'assets/real/*/squares/f/*', 'assets/real/*/bridges*.bin.gz', 'assets/real/*/net.bin.gz', 'assets/real/*/osm.json', 'assets/real/*/hi.bin.gz', 'assets/landmarks/liberty.glb'] };
 export function cases() { return PLACES.flatMap((id) => [true, false].map((low) => ({ id: `${id}${low ? ', Low' : ''}`, place: id, low, world: id, cost: 6 }))); }
 const KIND = { pos: Int16Array, tan: Int16Array, uv: Uint16Array, col: Uint8Array, atl: Uint8Array };
 // a stream's largest step apart (a normal's: either way round is the same turn; its step is one in 127)
@@ -15,7 +15,7 @@ function apart(k, a, b) {
 }
 const near = (a, b, e) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= e);
 export async function runCase({ place, low }) {
-  const { world } = await worldAt(place), now = bridgesOf(world, low), out = [], say = (name, ok, why = '') => out.push({ name, ok, why });
+  const { world } = await worldAt(place), now = await bridgesOf(world, low, place), out = [], say = (name, ok, why = '') => out.push({ name, ok, why });
   const z = await (await fetch(new URL(`../../assets/real/${place}/${bridgesFile(low ? 'low' : 'ultra')}`, import.meta.url))).arrayBuffer(), F = await openBridges(z, low ? 'low' : 'ultra'), H = now.H, G = F.H;
   const at = (T, o, n) => new T(now.body.buffer.slice(now.body.byteOffset + o, now.body.byteOffset + o + n * T.BYTES_PER_ELEMENT));
   say('the same bridges', H.meshes.map((m) => `${m.name} ${m.n} ${m.c}`).join() === G.meshes.map((m) => `${m.name} ${m.n} ${m.c}`).join() && H.pq === G.pq, `${G.meshes.length} meshes`);
