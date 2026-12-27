@@ -11,7 +11,7 @@ export async function runCase() {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) }), { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc');
   // the builders that take the city's jobs, each with where its heap's next free place was before its first
   const was = new Map(), ends = new Map(), plain = Runner.prototype.run, errors = [], { error } = console;
-  const top = (run) => { plain.call(run, GROUND, forget().b); const { E } = run, p = E.halloc(16) >>> 0; E.hfree(p); return p; };
+  const top = (run) => { plain.call(run, GROUND, forget().b); const { E } = run; return [16, 1 << 26].map((n) => { const p = E.halloc(n) >>> 0; E.hfree(p); return p; }).join(' and '); }; // (a small piece and a big one: the big one only lands where it did when nothing is left above)
   Runner.prototype.run = function (kind, b, ext) { const city = kind >= CITY && kind <= RELIEF; if (city && !was.has(this)) was.set(this, top(this)); const r = plain.call(this, kind, b, ext); if (city) ends.set(r.end, (ends.get(r.end) || 0) + 1); return r; };
   console.error = (...a) => errors.push(a.join(' '));
   let tallMeshes = 0, lowMeshes = 0, verts = 0, halves = 0, bad = 0, solids = 0, tallGroups = 0, lowTiles = 0, odd = [];
@@ -30,6 +30,6 @@ export async function runCase() {
   add('low tiles built', lowTiles > 50 && lowMeshes >= lowTiles && !refused.length && !errors.length, `${lowTiles} tiles brought in by flying to them, ${lowMeshes} meshes on the way; ${ends.get(DONE)} jobs done, ${ends.get(ASKS) || 0} asked for heights`);
   add('every number finite', verts > 1e6 && solids > 1000 && !bad && !halves && !odd.length, `${verts} vertices; ${bad} meshes or drawables with a number that isn't finite, ${halves} half floats past their range, ${odd.length} solid boxes not finite`);
   const after = [...was].filter(([run]) => run.E).map(([run, at]) => [at, top(run)]);
-  add('a city let go of gives back all its memory', after.length && after.every(([a, b]) => a === b), after.map(([a, b]) => `the heap's next free place: ${a} before, ${b} after`).join('; '));
+  add('a city let go of gives back all its memory', after.length && after.every(([a, b]) => a === b), after.map(([a, b]) => `the heap's next free places: ${a} before, ${b} after`).join('; '));
   return out;
 }
