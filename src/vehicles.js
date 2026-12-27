@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { Place } from './place.js';
 import { FIRE } from './airportPlan.js';
-import { roadLanes, lanesIn, lanesOnly } from './roadLanes.js';
+import { roadLanes, noLanes, lanesIn, lanesOnly } from './roadLanes.js';
 import { Signals, signalsOf } from './signals.js';
 import { trafficModels, trafficModelsNow } from './trafficModels.js';
 import { gunzip } from './gunzip.js';
@@ -29,7 +29,7 @@ export class Vehicles {
     this.world = world; this.group = new Place('vehicles'); scene.add(this.group);
     const city = world.loc.id === 'nyc', lay = world.layout, S = world.squares?.driven ? world.squares : null, { E } = WorldK.of(world), base = BASE[world.qBase] ?? 1, tier = TIER[world.qName] ?? base;
     // the old roads as the traffic drives them, a city's crossroads with lights on them (nowhere else: the lanes' working memory given back), only where there are no new ones
-    const L = roadLanes(world.net), lit = city ? signalsOf(L) : (L.K?.done(), null), G = lanesIn(L, lit); if (S) lanesOnly(E, G, L);
+    const own = !!S?.index.bed, L = own ? noLanes() : roadLanes(world.net), lit = city ? signalsOf(L) : (L.K?.done(), null), G = lanesIn(L, lit); if (S && !own) lanesOnly(E, G, L); /* (own: a place that is no city, all its lanes are its squares') */
     this.signals = new Signals(lit, { laid: !!lay, fresh: !!S });
     const T = world.towns?.parkSpots || [], spots = Float64Array.from(T.flatMap((s) => [s.x, s.z, s.yaw])), towns = Float64Array.from(world.net.towns.flatMap((t) => [t.c.x, t.c.z, t.dir.x, t.dir.z, t.size]));
     E.areset(); const d = [Float64Array.of(world.loc.seed + 77, FIRE.x, FIRE.z), Int32Array.of(base, tier, city ? 1 : 0, flocks * 20, flocks, lay ? 1 : 0, S ? (S.index.bed ? 2 : 1) : 0, T.length, world.net.towns.length), spots, towns].map((A) => putIn(E, A)), ask = { L, C: L.C, E, world, asked: StreetK.prototype.asked };
