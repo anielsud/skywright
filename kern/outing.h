@@ -50,6 +50,7 @@ static double facing(const sites::Park& P) { return P.yaw - PI / 2; } // (the wa
 // where it starts, once chosen: what puts it there (starts.h SPAWN_*), the spot, the way it faces; road: on a street, found: by the new roads' own lanes; says: what it's told first; site: the place's own start, by name
 struct Spot { int spawn, slot; double x, z, heading, over, ground; bool road, found; V3 fwd; const char *says, *site; };
 static bool street(const Making& W, Spot& s) {
+  if (W.aside()) { const nature::Roadside& L = W.data->more->side; if (!L.starts) return false; const double* q = L.start; s.x = q[0]; s.z = q[1]; s.fwd = {q[2], 0, q[3]}; s.road = s.found = true; return true; } /* (found when its old roads were let go of: roadside.h) */
   if (!W.data->ways.all()) return false; /* (only its head is unpacked till somebody asks) */
   const nature::Ways& R = W.data->ways; double hint[2]; nature::roadHint(*W.data, hint); nature::Sites S = {}; S.plan(W.data); const onroad::Net N = {R.x, R.z, R.y, R.start, R.count, R.cls, R.width, R.flags, R.ways};
   const onroad::Spot q = onroad::find(N, hint[0], hint[1], W.half - 400, (int)sited(W.data->id, "roadStart", "maxClass", 3), (const onroad::Cut*)S.cut, (int)S.nCuts, WLD.water); if (!q.ok) return false; s.x = q.x; s.z = q.z; s.fwd = {q.fx, 0, q.fz}; s.road = true; s.found = q.squares == 0; return true;

@@ -21,10 +21,13 @@ void Making::stop(const char* a, const char* b, const char* c, const char* d) { 
 // them to, so the decks, tubes and portals the World draws meet the layout's surface. The junctions' shapes from them, once: none for one the layout draws, its chunks round it all baked (today's are seen
 // there only from past the layout's reach, as a far road tile's, and driven only before its chunk arrives; 1.3 s of New York's load, #371)
 void Making::roadsIn() {
-  onMap(); if (why[0] || !(of & OF_STORED)) return; OnePlace *const me = thePlace, *p = nature::poRoads(data); if (!p) { stop("assets/real/", data->id, "/net.bin.gz: ", data->more->why); return; }
+  onMap(); if (why[0]) return; if (aside()) { of |= OF_COLUMNS; return; } if (!(of & OF_STORED)) return; OnePlace *const me = thePlace, *p = nature::poRoads(data); if (!p) { stop("assets/real/", data->id, "/net.bin.gz: ", data->more->why); return; }
   net = p; ours |= ROADS; of |= OF_COLUMNS; const Grid& G = grid_(); goTo(p); if (G.b) { const u32 n = (u32)(G.n * G.m); u8* b = (u8*)halloc(n + 1); memcpy(b, G.b, n); roadnet::laySet(G.S, G.i0, G.j0, G.n, G.m, b); roadnet::layRoads(p->roads.file.lay); }
   nJunctions = roadnet::junctions(of & OF_CITY ? 1 : 0, G.b ? 1 : 0); goTo(me); if (nJunctions < 0) stop(data->id, ": no junctions can be made of assets/real/", data->id, "/net.bin.gz");
 }
+// where 'On the road' starts at a place that has let go of its old roads (roadside.h): x, z, the way it faces (x, z), the lane's distance from the middle, how far from the place's hint; 0: ask roadStart.h. And what the page builds by: is it such a place
+EX(plRoadStart) const double* plRoadStart() { const Making& m = theMaking(); return m.aside() && m.data->more->side.starts ? m.data->more->side.start : 0; }
+EX(plAside) int plAside() { return theMaking().aside(); }
 // ---- the weather: the place's own numbers, where it is on the globe
 struct Sort { char id[16]; int len; double fog, clouds, cover, wind, turb, rain, snow, storm, dark, haze; };
 static bool called(const char* a, const char* b) { while (*a && *a == *b) a++, b++; return *a == *b; }

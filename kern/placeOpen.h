@@ -9,10 +9,11 @@
 //   src/stamps.js     { place: { kind: stamp } } between its marks (tools/bake/stamps.mjs writes it), or that text alone
 #pragma once
 #include "placeExtra.h"
+#include "roadside.h"
 #include "glb.h"
 struct Stored {
-  enum { CITY, SETBACKS, BRIDGES, LAYOUT, NET, STAMPS, SQUARES, FITS, FAR, CLIFF, STATUE, KINDS };
-  SquaresIndex squares; FitsFile fits; FarFile far; CliffFile cliff; NearChunks near; // (placeExtra.h: what a start asks for besides)
+  enum { CITY, SETBACKS, BRIDGES, LAYOUT, NET, STAMPS, SQUARES, FITS, FAR, CLIFF, STATUE, SIDE, KINDS };
+  SquaresIndex squares; FitsFile fits; FarFile far; CliffFile cliff; NearChunks near; Roadside side; // (placeExtra.h, roadside.h: what a start asks for besides)
   struct Tile { i32 i, j, off, tall, low; };
   struct City { Packed f; u32 at; i32 words, n, talls, buildings; double tile, x0, z0, q; Tile* t; u32 text, len; bool on; } city; // (at: where its words start; text, len: its header)
   struct Over { u8* b; u32 n, text, len; i32 recs, kept; double S; u32 col[8]; } over; // (col: where each column starts)
@@ -84,13 +85,14 @@ struct Stored {
 };
 // the roads (placeNet.h, past here.h: each World's are in a place of their own)
 static bool roadsOf(Stored& S, const char* place, u8* z, u32 n); static void roadsEnd(void* place);
-void Stored::free() { city.f.free(); hfree(city.t); hfree(over.b); bridges.f.free(); statue.g.let(); hfree(index.text); hfree(index.chunks.p); if (net.first) roadsEnd(net.first); hfree(net.z); hfree(stamps); squares.free(); fits.free(); far.free(); cliff.free(); near.free(); }
+void Stored::free() { city.f.free(); hfree(city.t); hfree(over.b); bridges.f.free(); statue.g.let(); hfree(index.text); hfree(index.chunks.p); if (net.first) roadsEnd(net.first); hfree(net.z); hfree(stamps); squares.free(); fits.free(); far.free(); cliff.free(); near.free(); side.free(); }
 static Stored* storedNew() { Stored* S = (Stored*)halloc(sizeof(Stored)); memset((void*)S, 0, sizeof *S); return S; }
 static void storedEnd(Stored* S) { if (S) { S->free(); hfree(S); } }
 // file kind k of the place: its n bytes, the place's from now on. false: refused (why, in S)
 static bool openStored(PlaceData* P, int k, u8* z, u32 n) {
   Stored& S = *P->more; switch (k) { case Stored::CITY: return S.cityOf(z, n); case Stored::SETBACKS: return S.overOf(P->id, z, n); case Stored::BRIDGES: return S.bridgesOf(z, n); case Stored::STATUE: return S.statueOf(z, n); case Stored::LAYOUT: return S.indexOf(z, n); case Stored::NET: return roadsOf(S, P->id, z, n);
-    case Stored::SQUARES: return S.squares.open(z, n, {S.why}); case Stored::FITS: return S.fits.open(z, n, S.squares, S.city.n, S.city.buildings, {S.why}); case Stored::CLIFF: return S.cliff.open(z, n, {S.why}); case Stored::FAR: if (!S.far.open(z, n, S.city.buildings, {S.why})) return false; if (S.stamped(P->id, "farcity", S.far.key)) return true; S.far.free(); return false; }
+    case Stored::SQUARES: return S.squares.open(z, n, {S.why}); case Stored::FITS: return S.fits.open(z, n, S.squares, S.city.n, S.city.buildings, {S.why}); case Stored::CLIFF: return S.cliff.open(z, n, {S.why}); case Stored::FAR: if (!S.far.open(z, n, S.city.buildings, {S.why})) return false; if (S.stamped(P->id, "farcity", S.far.key)) return true; S.far.free(); return false;
+    case Stored::SIDE: { Roadside& L = S.side; if (!L.open(z, n, {S.why})) return false; if (!S.stamped(P->id, "roadside", L.key)) { L.free(); return false; } if (!P->ways.f.size) P->ways.given(L.plazas, L.corners, L.count, L.cls, L.surf, L.cx, L.cz); return true; } }
   hfree(S.stamps); S.stamps = z; S.nStamps = n; Json J(z, n); if (J.at() == '{') return true; const char* mark = "/* stamps */"; for (u32 i = 0; i + 12 <= n; i++) { int q = 0; while (q < 12 && z[i + q] == (u8)mark[q]) q++; if (q == 12) return true; } return S.no("no table of stamps");
 }
 
@@ -115,6 +117,8 @@ EX(poEnd) int poEnd(const PlaceData* P, int a) { return P->more->cityEnd(a); }
 // where its squares' folder and the cliffs' cells and heights lie; and the cliffs' numbers: x0, z0, sp, f, q, sub, how many cells (0: it has none)
 EX(poDir) const char* poDir(const PlaceData* P) { return P->more->squares.dir; }
 EX(poCliff) const double* poCliff(const PlaceData* P) { static double o[9]; const CliffFile& C = P->more->cliff; if (!C.on) return 0; const double v[9] = {C.x0, C.z0, C.sp, C.f, C.q, (double)C.sub, (double)C.n, (double)(uptr)C.K, (double)(uptr)C.D}; memcpy(o, v, sizeof o); return o; }
+// is there what its old roads left (roadside.h)?
+EX(poSide) int poSide(const PlaceData* P) { return P->more->side.on; }
 // a chunk's file (its baked points) that came with the place, its taker's from now on (where, how long), 0: not in hand; and all of those let go
 EX(poNear) const double* poNear(PlaceData* P, int ix, int iz, int points) { static double o[2]; NearChunks::One* c = P->more->near.find(ix, iz, points); if (!c) return 0; o[0] = (double)(uptr)c->b; o[1] = c->n; c->b = 0; return o; }
 EX(poNearIn) int poNearIn(PlaceData* P, int ix, int iz) { return P->more->near.find(ix, iz, false) != 0; }
