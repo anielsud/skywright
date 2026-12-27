@@ -19,6 +19,12 @@ export const PLACES = ['nyc'];
 // A cable car whose towers are built: its line in osm.json's 'cables' (the one ending there), and the cables' height over the ground at
 // each inner point of it (the Roosevelt Island Tramway from Manhattan: the York Avenue tower is its tallest, 76 m)
 const TRAMS = { nyc: { from: [-5242.5, 5390.2], heights: [45, 76, 57] } };
+// Main spans osm.json's 'bridges' has in the wrong place (it is the network bake's too, so it stays as it is): from tower to tower as the
+// city's lidar of the bridge decks has them (tools/roads/dsm_fetch.py: the highest points near the deck, two peaks a span apart).
+// Throgs Neck's record is a chord across the curve of its approach, 600 m off; the other two are 12 and 11 m off along the bridge
+const SPANS = { nyc: {
+  'Throgs Neck Bridge': { a: [4480.4, -6136.8], b: [4775.2, -5673.7], ya: 47.5, yb: 47.5, span: 549 },
+  'Robert F. Kennedy Bridge': { a: [-3799.4, 1909.7], b: [-3525.6, 2055.4] }, 'Bronx–Whitestone Bridge': { a: [1678.6, -4617.4], b: [2203.7, -4288.7] } } };
 const CORNER = STREAMS.reduce((s, [, w]) => s + w, 0); // bytes a corner
 // a mesh writer's quads in the order of their level: each one's four corners as the file keeps them (a triangle: its last corner twice)
 function quadsOf(M) {
@@ -37,7 +43,7 @@ const box = (P, step, n) => { const b = [Infinity, Infinity, Infinity, -Infinity
 const same = (a, b) => a.length === b.length && a.every((q, i) => q.equals(b[i]));
 // low: Low's file, else the others'. What it holds: { H: its header, body, cuts }
 export async function bridgesOf(world, low, id) {
-  const fits = await deckFits(id, world.real.osm.bridges, reaches());
+  const bridges = world.real.osm.bridges.map((b) => ({ ...b, ...SPANS[id]?.[b.name] })), fits = await deckFits(id, bridges, reaches());
   const LM = world.towns.landmarks, osm = world.real.osm, H = { pq: PQ, meshes: [], cables: [], boxes: [] }, parts = [], cuts = []; let len = 0;
   const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), at = len; parts.push(b, Buffer.alloc((4 - (b.length % 4)) % 4)); len += b.length + ((4 - (b.length % 4)) % 4); cuts.push(at); return at; };
   const lmAt = (boxes) => ({ w: world, boxes, fits, obox: (cx, cz, ux, uz, hl, hw, y0, y1) => [cx, y0, cz, y1 - y0, Math.hypot(hl, hw), ux, uz, hl, hw], deckAt: (x, z, y) => LM.deckAt(x, z, y) });
@@ -51,11 +57,11 @@ export async function bridgesOf(world, low, id) {
   const r3 = (v) => v.map((x) => Math.round(x * 1000) / 1000), keep = (boxes) => H.boxes.push(...boxes.map((b) => b.map((x) => Math.round(x * 1e6) / 1e6)));
   if (low) {
     // (the cantilever's truss is Medium's coarsest: the simple shape would leave it two gates)
-    const lp = [], boxes = []; for (const b of osm.bridges) { const q = quadsOf(b.kind === 'cantilever' ? traced(lmAt(boxes), b, 1, [], []).M : lowBridge(lmAt(boxes), b, lp)); mesh(b.name, q.c, [q.levels.flat()]); }
+    const lp = [], boxes = []; for (const b of bridges) { const q = quadsOf(b.kind === 'cantilever' ? traced(lmAt(boxes), b, 1, [], []).M : lowBridge(lmAt(boxes), b, lp)); mesh(b.name, q.c, [q.levels.flat()]); }
     keep(boxes); const L = Float32Array.from(lp); H.lines = { n: L.length / 3, at: put(L), box: box(L, 3, L.length / 3) };
   } else {
     const lp = [], lc = [];
-    for (const b of osm.bridges) {
+    for (const b of bridges) {
       const boxes = [], none = [[], []], T = [1, 2, 3].map((tier) => traced(lmAt(tier === 3 ? boxes : []), b, tier, ...(tier === 3 ? [lp, lc] : none))); if (T.includes(null)) throw new Error(`${b.name}: nobody has traced it (bridgeDetail.mjs SPEC)`);
       // every tier's in one mesh: Medium has its first level, High that and two more of its own, Ultra all: what High's second has first in Ultra's
       const [M, G, U] = T.map((t) => quadsOf(t.M)); if (!same(M.levels.flat(), U.levels[0]) || !same(G.levels[0], U.levels[0]) || !same(G.levels[1], U.levels[1]) || G.levels[3].length) throw new Error(`${b.name}: Medium's or High's is not the start of Ultra's`);

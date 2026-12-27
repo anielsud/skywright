@@ -7,8 +7,6 @@ import { C } from '../../src/buildings.js';
 import { SPEC } from './bridgeDetail.mjs';
 import { MeshW } from './cityBake.js';
 
-const STEEL = { 'Manhattan Bridge': 0x7f9cba, 'Williamsburg Bridge': 0xa89a90, 'George Washington Bridge Upper Level': 0xa8acb0, 'Robert F. Kennedy Bridge': 0xb8b0a0 };
-
 // a tapered rod between two points (any direction), seg sides
 export function rod(M, a, b, r0, r1, seg, cell) {
   const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length(); if (L < 1e-3) return;
@@ -35,7 +33,7 @@ function shape(lm, M, b, hang) {
   // (the towers where Medium's stand: SPEC's main span about the record's middle)
   const sp = SPEC[b.name], S2 = sp.span / 2, tOf = (s) => s / L + 0.5;
   const off = F ? F.wide + 2.7 : half + (masonry ? 3 : 2), wire = F ? half + 0.5 : off; /* (the legs' and the cables' distance out) */
-  const col = masonry ? 0xd0c0a4 : STEEL[b.name] ?? 0xa8acb0, cell = masonry ? C.CONCRETE : C.METAL; // (granite: the light atlas cell, tinted)
+  const col = masonry ? 0xd0c0a4 : sp.col, cell = masonry ? C.CONCRETE : C.PLAIN; // (granite: the light atlas cell, tinted; painted steel: Medium's colour and cell)
   M.seed = 40; M.yg = wl;
   for (const t of [tOf(-S2), tOf(S2)]) {
     const [x, z] = at(t, 0), yd = deckY(t);
@@ -66,8 +64,8 @@ function shape(lm, M, b, hang) {
       cabs.push({ pts: cable(st, sa, s * wire, (u) => top + (ye - top) * u - (sp.straightSide ? 0 : (top - ye) * 0.1 * Math.sin(u * Math.PI)), Math.ceil(Math.abs(sa - st) / 25)), hung: sp.sideHang });
     }
   }
-  M.color(masonry ? 0x9a9690 : col);
-  for (const c of cabs) for (let k = 1; k < c.pts.length; k++) rod(M, c.pts[k - 1], c.pts[k], 0.5, 0.5, 4, C.METAL);
+  M.color(sp.cabCol);
+  for (const c of cabs) for (let k = 1; k < c.pts.length; k++) rod(M, c.pts[k - 1], c.pts[k], 0.5, 0.5, 4, C.PLAIN);
   // suspenders (lines)
   for (const c of cabs) {
     if (!c.hung) continue;
