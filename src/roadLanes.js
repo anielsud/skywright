@@ -44,6 +44,8 @@ export function roadLanes(net) {
   for (let c = 0; c < W * H; c++) cs[c + 1] += cs[c]; { const w = cs.slice(); for (let i = 0; i < n; i++) cAt[w[(cz[i] - z0) * W + cx[i] - x0]++] = i; }
   return { n, top, slots, col: { road: cut_(road), a: cut_(a), b: cut_(b), fwd: cut_(fwd), piece: cut_(piece), from: cut_(from), to: cut_(to), len: cut_(len) }, cum: cut_(cum), out: byNode(from), into: byNode(to), deg: D, grid: { x0, z0, W, H, start: cs, at: cAt }, roads, C };
 }
+/* none at all, where the squares have every lane (a place that is no city, once its squares have any: tools/bake/lanes_ways.cpp stops at a road it can't put on one) */
+export const noLanes = () => { const none = new Int32Array(0), two = [new Int32Array(2), none]; return { n: 0, top: 0, slots: 1, col: { road: none, a: none, b: none, fwd: none, piece: none, from: none, to: none, len: none }, cum: none, out: two, into: two, deg: new Uint16Array(1), grid: { x0: 0, z0: 0, W: 0, H: 0, start: new Int32Array(1), at: none }, roads: [], C: { R: 0, start: new Int32Array(1), x: none, y: none, z: none, pf: none } }; };
 const KIND = { highway: 0, main: 1, street: 2 }, kindOf = (p) => [p.width, p.oneway || 0, KIND[p.kind] ?? 3]; /* (kern/lanes.h RoadIs) */
 /* the columns given to the traffic's module (its own from then on: lnEnd, or the street they go to, gives them back), S the signals on them (signals.js; null: none) -> their address there */
 export function lanesIn(L, S = null) {

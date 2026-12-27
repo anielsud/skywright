@@ -48,14 +48,14 @@ EX(plOuter) nature::Outer* plOuter() { if (!thePlace->making) return 0; Making& 
 
 namespace squares {
 // how far a square is near, fetched near, kept near, drawn at all and kept at all, and its ways had (m; squareStream.h Reach: as far as cars are, and 300 m more), by tier
-static constexpr double REACHES[4][6] = {{700, 950, 1250, 3000, 3300, 1250}, {800, 1050, 1350, 3400, 3650, 1450}, {1000, 1250, 1550, 3450, 3700, 1750}, {1200, 1450, 1750, 3450, 3700, 2050}};
+static constexpr double REACHES[4][6] = {{700, 950, 1250, 3000, 3300, 1250}, {800, 1050, 1350, 3400, 3650, 1450}, {1000, 1250, 1550, 3450, 3700, 1750}, {1200, 1450, 1750, 3450, 3700, 2050}}, ABROAD[4] = {1500, 2100, 3300, 3300}; // (ABROAD: the last of them at a place that is no city, src/squares.js)
 }
 // a World's squares begun, by the place's own index (placeExtra.h SquaresIndex). who, q: sqNew's. 0: the place has none
 EX(sqPlace) Going* sqPlace(const nature::PlaceData* P, int tier, int who, game::queue::JobQueue* q) {
   const nature::SquaresIndex& I = P->more->squares; if (!I.on || !I.n) return 0; bool signs = false, parts = false; int sea = squares::LOW_SEA, nNames = 0; game::Row<u8> names = {}, off = {}, id = {}, lib = {}; AtHome h; ::Json J(I.text, I.len);
   const auto list = [&](game::Row<u8>& o, int* n) { if (J.null()) return; J.arr([&] { const ::Json::Str s = J.str(); for (u32 i = 0; i < s.n; i++) o.push(s.p[i]); o.push('\n'); if (n) ++*n; }); o.push(0); };
   J.obj([&](::Json::Str k) { if (k.is("water")) sea = J.yes() ? squares::HAS_WATER : squares::LOW_SEA; else if (k.is("signs")) signs = J.num() > 0; else if (k.is("id") || k.is("lib")) { game::Row<u8>& o = k.is("id") ? id : lib; if (J.at() != '"') { J.skip(); return; } const ::Json::Str s = J.str(); for (u32 i = 0; i < s.n; i++) o.push(s.p[i]); } else if (k.is("names")) list(names, &nNames); else if (k.is("off")) list(off, 0); else if (k.is("p")) { if (!J.null()) J.arr([&] { J.num(); parts = true; }); } else J.skip(); });
-  const int n = I.na * I.nc; u8* is = (u8*)halloc((u32)n + 1); for (int k = 0; k < n; k++) is[k] = I.is[k] ? (u8)(I.is[k] | (signs ? 8 : 0) | (I.bed ? 16 : 0)) : 0; squareIndex(I.a0, I.c0, I.na, I.nc, is); hfree(is); const double* r = squares::REACHES[tier]; squareReach(r[0], r[1], r[2], r[3], r[4], r[5]);
+  const int n = I.na * I.nc; u8* is = (u8*)halloc((u32)n + 1); for (int k = 0; k < n; k++) is[k] = I.is[k] ? (u8)(I.is[k] | (signs ? 8 : 0) | (I.bed ? 16 : 0)) : 0; squareIndex(I.a0, I.c0, I.na, I.nc, is); hfree(is); const double* r = squares::REACHES[tier]; squareReach(r[0], r[1], r[2], r[3], r[4], I.bed ? squares::ABROAD[tier] : r[5]);
   if (!parts) { hfree(names.p); hfree(off.p); names.p = off.p = 0; } game::Row<u8> at = {}; const auto line = [&](const char* t) { while (*t) at.push((u8)*t++); };
   line("assets/real/"); line(P->id); line("/"); line(I.dir); const game::Row<u8>* const two[2] = {&id, &lib}; for (const game::Row<u8>* r : two) { at.push('\n'); for (int k = 0; k < r->n; k++) at.push(r->p[k]); } at.push(0); hfree(id.p); hfree(lib.p); return sqNew(who, q, I.bed ? (int)squares::BED : sea, nNames, (const char*)names.p, (const char*)off.p, (char*)at.p);
 }
