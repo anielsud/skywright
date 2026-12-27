@@ -32,6 +32,7 @@ void Making::tiles() {
 
 // ---- over, with no page to have taken any of it: what it has in the session's memory and in the places' goes back; the rest goes with its place (worldEnd)
 static void makingEnd(Making& M) {
+  M.railwaysEnd();
   if (M.streets_) { crew::There h(&NOWHERE); sqEnd(M.streets_); M.streets_ = 0; squareForget(); }
   models::rest(); // (pieces of the models' file still open, if it was given up half-way)
   if (M.ours & Making::CLOUDS) { AtHome h; cloudsFree(M.sky); M.sky = 0; } if (M.ours & Making::WEATHER) { AtHome h; wxFree(M.wx); M.wx = 0; } if (M.ours & Making::ROADS) { worldEnd(M.net); M.net = 0; } M.ours = 0;

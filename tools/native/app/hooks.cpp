@@ -53,28 +53,11 @@ int m_near(double, double) { stop("m_near: the roads are baked, never in the app
 // ---- 4. not ported yet. what: the number it was asked with, which its list in kern/ names
 #define NOT_YET(T, name, args, who) extern "C" T name args { char b[200]; snprintf(b, sizeof b, "not in the app yet: " #name "(%d), on the website %s", (int)what, who); stop(b); }
 NOT_YET(double, p_door, (int asks, int what, double, double, double, double), "src/squares.js, layout/runtime.js, roadsK.js (kern/door.h: the ground's and the roads' files and jobs)")
-NOT_YET(double, p_hits, (int what, double, double, double, double, double*), "src/hitsK.js (kern/hits.h: a village's chunk nobody has come near, an irregular building's walls)")
-NOT_YET(double, p_living, (int what, double, double, double, double), "src/peopleK.js, flora.js (kern/living.h: the crowd's streets, the trees' colours and jobs)")
+extern "C" void game_arColours(double* q, int n);
+extern "C" double p_living(int what, double a, double b, double, double) { if (what == 1) game_arColours((double*)(uptr)a, (int)b); else if (what == 0) stop("not in the app yet: p_living(0), on the website src/peopleK.js (the crowd's old streets)"); return 0; } // (kern/living.h: the grass's colours, straight; its lanes aren't used: no job is ever sent)
 NOT_YET(double, p_street, (int what, double, double, double, double), "src/trafficK.js (kern/traffic.h: the old roads' points and surface, the walker knocked)")
-NOT_YET(int, p_within, (int what, double, double), "src/towns.js (kern/signs.h: is it in a building's own boxes)")
 NOT_YET(void, p_ask, (int what, double, double, double), "src/flightK.js (kern/flight.h: a world that is not a World's, tests alone)")
 NOT_YET(int, p_chunk, (int what, int), "src/layout/runtime.js (kern/world.h: a layout's chunk stood on)")
 NOT_YET(double, p_outside, (uptr, double what, double), "src/worldK.js (kern/world.h: the ground past the grids of a place not made here)")
 NOT_YET(double, p_raw, (uptr, double what, double), "src/worldK.js (kern/world.h: the natural ground of a place not made here)")
 NOT_YET(double, p_land, (uptr, double what, double), "src/worldK.js (kern/world.h: the survey's height of a place not made here)")
-// a real city's streaming (kern/cityStream.h, on the website src/realCity.js); what: the city's number
-struct Ext;
-#define CITY(T, name, args) NOT_YET(T, name, args, "src/realCity.js (kern/cityStream.h)")
-CITY(int, p_cityWords, (int what, int, int, u16*))
-CITY(int, p_cityJob, (int what, int, int, int, const u8*, u32, const void*, int))
-CITY(int, p_cityBuf, (int what, int, int, u32, u32, void*))
-CITY(void, p_cityDrop, (int what, int))
-CITY(int, p_cityFacades, (int what, int, double*))
-CITY(void, p_cityFacadesIn, (int what, const double*, int, i32*))
-CITY(int, p_citySite, (int what, double*))
-CITY(void, p_cityGround, (int what, const double*, int, int, u8*))
-CITY(void, p_cityChunk, (int what, int))
-CITY(double, p_cityRaw, (int what, double, double))
-CITY(void, p_citySolids, (int what, int, int, int, const i32*, const i32*, const i32*, i32*))
-CITY(void, p_cityUnbox, (int what, int))
-CITY(void, p_cityIdle, (int what))

@@ -16,7 +16,8 @@ void p_place(u32, int, int, double) {}
 #endif
 } namespace game { static bool lateFile(u32 id, int state, u8* b, u32 n); namespace citystream { static void stripCame(u32 id, int state, u8* b, u32 n); } } namespace squares { static void fileIn(u32 id, int state, u8* b, u32 n); } namespace nature {
 struct Loading {
-  enum { DATA = PlaceData::FILES, PHOTO = DATA, PHOTO_FAR, CITY, STATUE, NET, LAYOUT, SETBACKS, BRIDGES, STAMPS, SQUARES, FITS, FARCITY, CLIFF, STREETS, FILES, MODELS = 24, PICTURES, CARS, ATLAS, BLOCKS, READY, WHOLE = 31, NEAR = 64, LOAD = 4096 };
+  enum { DATA = PlaceData::FILES, PHOTO = DATA, PHOTO_FAR, CITY, FREE, NET, LAYOUT, SETBACKS, BRIDGES, STAMPS, SQUARES, FITS, FARCITY, CLIFF, STREETS, STATUE, FILES, MODELS = 24, PICTURES, CARS, ATLAS, BLOCKS, READY, WHOLE = 31, NEAR = 64, LOAD = 4096 };
+  // (FREE: none, never asked for: src/realworld.js, whose text is in the network bake's key, keeps that number's file to itself)
   // (MODELS to READY: the page's own, told and answered as the files it opens: what stands at a place, the vehicle's pictures, the street cars, the walls' pictures; the photographs as the chip holds them (once the rest is in); that the World is being built, on the screen)
   enum { OPEN, SHARE, DONE, FAILED }; // (what the page is told: open file k (WHOLE: the data is whole); x of the files the bar counts are in; everything is; it ended, ldWhy)
   enum { IS_CITY = 1, HAS_STATUE = 2, WANT_NET = 4, WANT_LAYOUT = 8, WANT_SETBACKS = 16, LATE = 32, SERVED = 64, START = 128, WANT_MAP = 256, WANT_BLOCKS = 512, HAVE = 1024, KEPT = 2048, HAS_SQUARES = 4096, HAS_CLIFF = 8192 }; // (what a file is for; LATE: asked for once meta.json has named it; SERVED: there is a server to ask past the browser's store; START: a start of the game's; WANT_MAP: the streets' picture, to be painted into the photograph; WANT_BLOCKS: the photographs as the chip holds them; HAVE: the place's data is in from before; KEPT: and its World)
@@ -25,9 +26,9 @@ struct Loading {
   struct Kind { const char* name; u16 only; bool must, bar, stamped, site; }; // (bar: the loading bar counts it; stamped: once more, straight from the server, if it won't open: a browser may have kept one from before an update; site: named from the site's address)
   static constexpr Kind FILE[FILES] = {
     {"meta.json", 0, true, true}, {"hi.bin.gz", 0, true, true}, {"far.bin.gz", 0, true, true}, {"cover.png", 0, true, true}, {"osm.json", 0, true, true}, {"roads.bin.gz", 0, true, true}, {"geo.bin", 0, false, true}, {"", LATE, true, false},
-    {"hi.jpg", 0, true, true}, {"far.jpg", 0, true, true}, {"city.bin.gz", IS_CITY, true, true}, {"assets/landmarks/liberty.glb", HAS_STATUE, false, true, false, true}, {"net.bin.gz", WANT_NET, true, false, true},
+    {"hi.jpg", 0, true, true}, {"far.jpg", 0, true, true}, {"city.bin.gz", IS_CITY, true, true}, {"", LATE, false, false}, {"net.bin.gz", WANT_NET, true, false, true},
     {"layout/index.json", WANT_LAYOUT, false, false}, {"setbacks.bin.gz", WANT_SETBACKS | IS_CITY, true, false, true}, {"bridges.bin.gz", IS_CITY, false, false}, {"src/stamps.js", 0, true, false, false, true},
-    {"squares.json", START | HAS_SQUARES | WANT_LAYOUT, true, false}, {"buildings.gz", LATE, true, false}, {"farcity.bin.gz", LATE, true, false}, {"cliff.bin.gz", START | HAS_CLIFF, true, false}, {"groundmap.png", START | WANT_MAP | HAS_SQUARES | WANT_LAYOUT, false, false}};
+    {"squares.json", START | HAS_SQUARES | WANT_LAYOUT, true, false}, {"buildings.gz", LATE, true, false}, {"farcity.bin.gz", LATE, true, false}, {"cliff.bin.gz", START | HAS_CLIFF, true, false}, {"groundmap.png", START | WANT_MAP | HAS_SQUARES | WANT_LAYOUT, false, false}, {"assets/landmarks/liberty.glb", HAS_STATUE, false, true, false, true}};
   enum State : u8 { NO, ASKED, CAME, GIVEN, IN, NONE }; // (not of this place; on its way; here; with the page; opened; there is none and it does without)
   Loading* next; PlaceData* P; u32 num; bool over, busy, whole, told; u16 wants; u8 tier; u32 parts; i32 from, nearLeft; double at0[2]; State at[FILES]; u8* b[FILES]; u32 n[FILES]; bool again[FILES]; char dir[64], photo[64], why[400], path[260]; // (told: of READY; parts: which of the page's own are still to come; from: where it starts: 0 nothing asked for, 1 at at0, 2 on the road; -1: asked)
 
@@ -40,7 +41,7 @@ struct Loading {
 
   void begin() {
     const Stored& S = *P->more; const bool held = wants & HAVE; whole = held; if (wants & START) { P->more->near.free(); if (wants & KEPT) from = 0; }
-    for (int k = held ? SQUARES : 0; k < FILES && !over; k++) { const u16 o = FILE[k].only; if ((wants & o) == o && !(k == SQUARES && S.squares.on) && !(k == CLIFF && S.cliff.on)) ask(k); }
+    for (int k = held ? SQUARES : 0; k < FILES && !over; k++) { const u16 o = FILE[k].only; if ((wants & o) == o && !(k == SQUARES && S.squares.on) && !(k == CLIFF && S.cliff.on) && !(k == STATUE && S.statue.g.file)) ask(k); }
     if (wants & START) { parts = 1u << MODELS | 1u << PICTURES | 1u << CARS | 1u << ATLAS; for (int k = MODELS; k <= ATLAS && !over; k++) p_place(num, OPEN, k, 0); } if (held) more();
   }
   // the squares and the layout's index opened as soon as they are here, for what they name; the start's chunks once both are, and where it starts is known
@@ -68,13 +69,13 @@ struct Loading {
     if (at[PHOTO] == CAME) { busy = true; at[PHOTO] = at[PHOTO_FAR] = GIVEN; p_place(num, OPEN, PHOTO, 0); return; } // (the two together)
     if (!whole) { busy = whole = true; p_place(num, OPEN, WHOLE, 0); return; }
     if (at[STAMPS] == CAME) { if (!open(STAMPS)) return; } else if (at[STAMPS] == ASKED) return;
-    for (int k = CITY; k < FILES; k++) { if (at[k] == ASKED) return; if (at[k] != CAME) continue; if (k == STATUE || k == STREETS) { busy = true; at[k] = GIVEN; p_place(num, OPEN, k, 0); return; } if (!open(k)) return; }
+    for (int k = CITY; k < FILES; k++) { if (at[k] == ASKED) return; if (at[k] != CAME) continue; if (k == STREETS) { busy = true; at[k] = GIVEN; p_place(num, OPEN, k, 0); return; } if (!open(k)) return; }
     if (nearLeft || parts) return; if (wants & WANT_BLOCKS) { wants &= (u16)~WANT_BLOCKS; parts = 1u << BLOCKS; p_place(num, OPEN, BLOCKS, 0); return; }
     if ((wants & START) && !told) { told = true; parts = 1u << READY; p_place(num, OPEN, READY, 0); return; } over = true; p_place(num, DONE, 0, 0);
   }
   // one of the rest opened here (placeOpen.h); false: it won't, and the load is over, or its server asked for it once more
   bool open(int k) {
-    static constexpr u8 KIND[FILES - CITY] = {Stored::CITY, 0, Stored::NET, Stored::LAYOUT, Stored::SETBACKS, Stored::BRIDGES, Stored::STAMPS, Stored::SQUARES, Stored::FITS, Stored::FAR, Stored::CLIFF, 0}; u8* z = b[k]; b[k] = 0; if (openStored(P, KIND[k - CITY], z, n[k])) { at[k] = IN; return true; }
+    static constexpr u8 KIND[FILES - CITY] = {Stored::CITY, 0, Stored::NET, Stored::LAYOUT, Stored::SETBACKS, Stored::BRIDGES, Stored::STAMPS, Stored::SQUARES, Stored::FITS, Stored::FAR, Stored::CLIFF, 0, Stored::STATUE}; u8* z = b[k]; b[k] = 0; if (openStored(P, KIND[k - CITY], z, n[k])) { at[k] = IN; return true; }
     if (FILE[k].stamped && (wants & SERVED) && !again[k]) { again[k] = true; put(why, put(why, put(why, 0, 400, pathOf(k)), 400, ": "), 400, P->more->why); ask(k, true); return false; } char t[300]; put(t, put(t, 0, 300, pathOf(k)), 300, k == FARCITY ? " is missing or was not made for this game: " : ": "); fail(t, P->more->why); return false;
   }
   void file(int k, int state, u8* z, u32 m) {

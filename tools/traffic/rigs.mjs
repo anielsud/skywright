@@ -2,7 +2,7 @@
 /* The two that go about in the air, stored as they are drawn (kern/rigs.h reads it, assets/traffic/rigs.bin.gz): the helicopter that shuttles between town and airport, and the plane in the
    circuit, a Kestrel in blue. Of each its pieces near and far (one a material; what spins by itself), what each wears, where it is on it, and its lamps.
      node --import ./tools/test/node/setup.mjs tools/traffic/rigs.mjs      again whenever a Kestrel's parts, paints or lamps change (the suite rigfile says so)
-   Its registration and its scheme's drawing are pictures of its own (assets/pictures/traffic-reg.webp, traffic-livery.webp: tools/bake/pictures/traffic.js). */
+   Its registration and its scheme's drawing are stored pictures too (tools/bake/pictures/liveries.js). */
 import { readFileSync, writeFileSync } from 'node:fs'; import { gzipSync, gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { PARTS } from '../../src/parts.js';
@@ -22,7 +22,7 @@ import { noWorld } from '../../src/worldK.js';
 const FAR = 800; // m: from here on a stand-in of a few hundred triangles, one draw (the Kestrel's 11 m are ~8 px across at 720p, its error well under one; the helicopter's rotor as wide). The lamps stay
 const NEAR_ = 1, FAR_ = 2, ERR = 0.02; // (kern/movers.h; m: the second level's, drawn while that is under half a pixel)
 const LISTS = ['position', 'normal', 'uv', 'uv1', 'color', 'pvRM', 'livMaskA', 'livPos', 'cabinLight', 'cabinSun', 'cabinLamp']; // (kern/vehicle.cpp)
-const PAINTED = new Map(); /* (a picture painted here that is stored for this alone) */ const FACADE = new THREE.MeshBasicMaterial(), group = (...L) => { const g = new THREE.Group(); g.add(...L); return g; };
+const FACADE = new THREE.MeshBasicMaterial(), group = (...L) => { const g = new THREE.Group(); g.add(...L); return g; };
 
 // the helicopter's lamps: position lights on the cabin sides (side: half-width), red beacons on top and underneath, a white tail light and a searchlight under the nose, in its own frame
 const RED = [1, 0.035, 0.02], GREEN = [0.05, 1, 0.32], WHITE = [1, 0.97, 0.92], LAMP = [1, 0.93, 0.8]; // (navLights.js)
@@ -36,7 +36,7 @@ export function heliLamps({ side, top, belly, tail, nose }) {
 export function plane() {
   averages['bubble-colour'] = new THREE.Color().setRGB(60 / 255, 64 / 255, 63 / 255, THREE.SRGBColorSpace); // (the dial panel seen from far off: the mean of assets/pictures/bubble-colour.webp)
   const design = structuredClone(makePresets().find((p) => p.name === 'Kestrel')); for (const p of design.parts) if (p.id === 'fus_light') p.color = 0x1d4e89;
-  const S = scenery(design, { spins: true, far: 0.4, lamps: (B) => lightLayout(B, design.parts.map((p, i) => ({ d: PARTS[p.id], i })), 'plane') });
+  const S = scenery(design, { spins: true, far: 0.4, lamps: (B) => lightLayout(B, 'plane') });
   return { near: S.group, far: group(standInMesh(S.far, FACADE)), spins: S.hubs.slice(0, 1).map((o) => ({ o, axis: 2 })), lamps: S.lamps, phase: 0.5 };
 }
 export function helicopter() {
@@ -70,7 +70,7 @@ export function rigs() {
   const f = new File(), { E } = noWorld(), P = new Paints(E, []), pics = [], coats = [], schemes = [], num = new Map(), HEAD = 64; f.n = HEAD; const picOf = (k) => { if (!k) return 0; if (!num.has(k)) { num.set(k, pics.length + 1); pics.push(P.pics[k]); } return num.get(k); };
   const coat = new Map(), coatOf = (m) => {
     if (coat.has(m)) return coat.get(m); const L = lookOf(m), U = lookU(m), [d, w] = P.record(m); for (let i = 6; i < 14; i++) w[i] = picOf(w[i]); let s = -1; if (L.heat || L.cabin || L.lamp) throw new Error('rigs: a paint for something else');
-    if (L.livery) { const t = U.livData.value; s = schemes.findIndex((x) => x.t === t); if (s < 0) { s = schemes.length; const art = U.livArt.value; schemes.push({ t, n: U.livN.value, at: f.put(t.image.data), art: art.image.data ? 0 : picOf(P.picture(art)) }); if (schemes[s].art) PAINTED.set(art, 'traffic-livery'); } }
+    if (L.livery) { const t = U.livData.value; s = schemes.findIndex((x) => x.t === t); if (s < 0) { s = schemes.length; const art = U.livArt.value; schemes.push({ t, n: U.livN.value, at: f.put(t.image.data), art: art.image?.data ? 0 : picOf(P.picture(art)) }); } }
     const relief = L.finish ? U.uRelK?.value : L.relief ? U.uRelK?.value ?? 0 : -1; coats.push({ d, w, more: Int32Array.of(L.livery ? 16 : 0, L.livery ? U.livMask?.value ?? 0 : 0, relief ?? -1, s) }); coat.set(m, coats.length - 1); return coats.length - 1;
   };
   const made = [helicopter(), plane()].map((R) => {
@@ -86,7 +86,7 @@ export function rigs() {
     const n = R.lamps.length, q = new Float64Array(n * 13); R.lamps.forEach((l, i) => q.set([l.mode, l.part, ...l.pos.toArray(), ...l.dir.toArray(), l.size, l.power, l.phase || 0, 0, 0], i * 13)); const col = Float64Array.from(R.lamps.flatMap((l) => l.color)), lamps = f.put(q), hue = f.put(col), at = f.at(); for (const [I, D, F] of pieces) { f.put(I); f.put(D); f.put(F); }
     return [Int32Array.of(pieces.length, at, n, lamps, hue, 0), Float64Array.of(FAR, R.phase, R.lamps.box ? R.lamps.box.min.z : NaN)];
   });
-  const texel = (t) => (t.image?.data && t.image.width * t.image.height <= 64 ? t.image : null), names = pics.map((t) => t.userData.picture || (texel(t) ? '' : PAINTED.has(t) ? PAINTED.get(t) : t.isCanvasTexture ? 'traffic-reg' : null)); if (names.includes(null)) throw new Error('rigs: a picture of its own');
+  const texel = (t) => (t.image?.data && t.image.width * t.image.height <= 64 ? t.image : null), names = pics.map((t) => t.userData.picture || (texel(t) ? '' : null)); if (names.includes(null)) throw new Error('rigs: a picture of its own');
   const Q = pics.map((t, i) => { const d = texel(t), name = new Uint8Array(24); name.set(new TextEncoder().encode(names[i])); return [Int32Array.of(d ? f.put(d.data) : 0, d?.width || 0, d?.height || 0, t.channel || 0, t.userData.neutral ? 1 : 0, t.colorSpace === THREE.SRGBColorSpace ? 1 : 0, howOf(t), flipped(t) ? 1 : 0, t.flipY ? 1 : 0, 0), name, Float64Array.from(layOf(t))]; });
   const many = (L) => { const at = f.at(); for (const q of L) for (const a of Array.isArray(q) ? q : [q]) f.put(a); return at; }, C = many(coats.map((c) => [c.d, c.w, c.more])), PI = many(Q), S = many(schemes.map((s) => Int32Array.of(s.n, s.at, s.art, 0))), G = many(made);
   const h = Int32Array.of(0x31474952, f.n, pics.length, PI, coats.length, C, schemes.length, S, made.length, G); f.b.set(new Uint8Array(h.buffer), 0); return f.b.subarray(0, f.at());

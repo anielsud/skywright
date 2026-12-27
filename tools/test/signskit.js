@@ -22,7 +22,7 @@ const TIMES_SQ = [40.7580, -73.9855]; // (Times Square: the bowtie between 42nd 
 export class Signs extends Page {
   // meta: the place's (toLocal); q: the tier's name; solids: the city's (solidsK.js), what a board mustn't hang inside
   constructor(world, meta, q, solids) {
-    super(world, typeof document === 'undefined' ? '' : q, 0); this.solids = solids; const T = TIER[q]; if (!this.on) return; this.open(meta, T, { adv: GLYPH_ADV, idx: new Map([...GLYPHS].map((c, i) => [c, i])) });
+    super(q in TIER, 0); this.w = world; this.solids = solids; const T = TIER[q]; if (!this.on) return; this.open(meta, T, { adv: GLYPH_ADV, idx: new Map([...GLYPHS].map((c, i) => [c, i])) });
     if (meta && world.loc?.id && typeof fetch !== 'undefined') this.load(world.loc.id);
   }
   // the module's part (T: a tier, G: the lettering's { adv, idx })

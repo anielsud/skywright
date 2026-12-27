@@ -10,7 +10,6 @@ import { CityScenery } from './realCity.js';
 import { Landmarks } from './realLandmarks.js';
 import { Villages } from './villageK.js';
 import { pinnedMarina } from './sites.js';
-import { RoadJobs } from './roadJobs.js';
 import { TracksK } from './tracksK.js';
 import { WorldK } from './worldK.js';
 
@@ -28,9 +27,9 @@ export class RealScenery {
     if (W.loc.marina && W.marinaSite === undefined) W.marinaSite = pinnedMarina(W.loc.id);
     if (D.city) { const p = WorldK.of(W).E.skOwn() >>> 0; if (p) this.city = new CityScenery(world, D, this.group, p); } // a city: baked footprints, built as tiled meshes
     else { this.buildBuildings(); W.layout?.onActive((b) => this.grid.relayout(b)); }
-    this.landmarks = new Landmarks(world, D, this.group); // bridge structures, the Statue of Liberty, bridge decks to land on
+    this.landmarks = new Landmarks(world, D); // bridge structures, the Statue of Liberty, bridge decks to land on
     this.tall = !!D.city || this.landmarks.boxes.length > 0; // obstacles far above the ground: main.js tests hits at any height
-    (world.later ??= []).push(() => this.buildRails(D.osm.rails)); // (after the start: World.later, #371; update takes them in as they come)
+    (world.later ??= []).push(() => { this.rails = TracksK.of(WorldK.of(world).E); }); // (the railways, after the start: World.later, #371; update takes them in as they come)
     this.drape(world.building);
     this.ms = performance.now() - t0;
   }
@@ -67,20 +66,6 @@ export class RealScenery {
   get stats() { return this.grid.stats; }
   get setbacks() { return { ...this.grid.stats, ms: this.roadsMs }; }
 
-  // ---------------- railways: ballast + rails draped on the ground, bridges straight ----------------
-  // Merged per 2 km square (a city's rail network spans the whole map: one mesh could never be culled): squares off screen are
-  // culled, and drawn (kern/tracks.h) by how far off they are: the thin steel rails only near the camera, the ballast out to a few km, past
-  // 1500 m its coarse copy. A square's three meshes are one job (kern/roads.h railJob: every line laid on the ground 6 m at
-  // a time, its bridges straight between their ends' ground, the rails 0.2 m over the bed), in the roads' workers (roadJobs.js)
-  buildRails(list) {
-    const W = this.w, CELL = 2000, cells = new Map(), rails = (this.rails = new TracksK(WorldK.of(W).E, W.qName, this.view)), jobs = (this.railJobs ||= W.roadGroup?.userData.jobs || new RoadJobs(W));
-    for (const e of list) { const f = e[2]; if (e[4] || f.length < 4) continue; /* (in a tunnel: only the baked road layout draws it, #294) */ const at = new Set(); for (let k = 0; k + 3 < f.length; k += 2) for (let i = Math.floor((Math.min(f[k], f[k + 2]) - 1) / CELL); i <= Math.floor((Math.max(f[k], f[k + 2]) + 1) / CELL); i++) for (let j = Math.floor((Math.min(f[k + 1], f[k + 3]) - 1) / CELL); j <= Math.floor((Math.max(f[k + 1], f[k + 3]) + 1) / CELL); j++) at.add(i + ',' + j);
-      for (const k of at) { let L = cells.get(k); if (!L) cells.set(k, (L = [])); L.push(e); } }
-    const arrays = (k, L) => { let n = 0; for (const e of L) n += e[2].length; const [i, j] = k.split(',').map(Number), I = new Int32Array(L.length * 2), P = new Float64Array(n); let o = 0; L.forEach((e, q) => { I[q * 2] = e[2].length >> 1; I[q * 2 + 1] = e[1] ? 1 : 0; for (let v = 0; v < (e[2].length & ~1); v++) P[o++] = e[2][v]; }); return [Float64Array.of(i, j, CELL), I, P.subarray(0, o).slice()]; };
-    this.railGen = (function* () { for (const [k, L] of cells) { const r = yield* jobs.run('rail', () => arrays(k, L)); if (!r) return; for (const g of r.geos) rails.take(g); yield; } })();
-    if (RoadJobs.inline()) { while (this.railGen && !this.railGen.next().done); this.railGen = null; } // (in place: at once; else update: a step a frame)
-  }
-
   // ---------------- what else of the map lies on the ground, as the World's build made it (kern/placeWaters.h), each drawn from where it lies there ----------------
   // The cable cars', gondolas' and chair lifts' lines, sagging between the stations (kern/sited.h: src/gfx/layers/sites.js LANDMARKS). The lakes above the World's water level, flat, at their own (the valley lakes at the World's
   // level are its water), drawn with the World's water (#600: Central Park's Lake, Pond, Turtle Pond and Harlem Meer were a flat MeshStandardMaterial, a mirror of a blank environment: opaque blue beside the rivers' ripples
@@ -89,7 +74,7 @@ export class RealScenery {
   drape({ laid }) { this.cableLines = laid.cables; this.lakes = laid.lakes; this.river = laid.river && { p: laid.river.p, visible: true }; }
 
   update(dt, t, fx, cam) {
-    if (this.railGen?.next().done) this.railGen = null; // (the railways: a square's meshes as its worker has them)
+    this.rails?.step(); // (a square's meshes as its worker has them)
     updateBuildingLights(this.w, t || 0); // (the windows lit at this hour, the place's habits)
     if (this.w.qName === 'low') useSolid(this.group, this.solidS ||= { ver: -1, n: 0 }); // (#480: walls without discard)
     if (this.city) { this.city.update(dt, cam); return; }

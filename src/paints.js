@@ -2,7 +2,7 @@
 // (kern/build/shop.h). Here: a picture's number into the picture itself, and a material of the page's own (a stand's, the airport's) as such a record.
 import * as THREE from 'three';
 import { put } from './worksK.js';
-import { letters, PLANE_FX } from './planeMaterials.js';
+import { PLANE_FX } from './planeMaterials.js';
 import { drawnTexels, RELIEF_K } from './materialMerge.js';
 import { lookKey, setLook } from './matLook.js';
 import { picture, swatches } from './pictures.js';
@@ -49,11 +49,11 @@ export class Paints {
   }
 }
 // a picture the works' paints wear, as it says it is (shop.h Sheet), or null: one the page draws on (liveGlass.js)
-const FILE = 1, TEXELS = 2, LETTERS = 3, text = (E, p) => { const b = new Uint8Array(E.memory.buffer); let e = p; while (b[e]) e++; return new TextDecoder().decode(b.slice(p, e)); };
+const FILE = 1, TEXELS = 2, text = (E, p) => { const b = new Uint8Array(E.memory.buffer); let e = p; while (b[e]) e++; return new TextDecoder().decode(b.slice(p, e)); };
 const SAME = new Map(); /* (one a picture, whichever works asks: built.js ALIKE) */
 function pictureOf(E, k) {
-  const p = E.pictureSheet(k) >>> 0; if (!p) return null; const [, kind, rep, srgb, fine, dark, word] = new Int32Array(E.memory.buffer, p, 7), [sx, sy, ox, oy] = new Float64Array(E.memory.buffer, p + 48, 4), q = E.pictureTexels(k) >>> 0, [channel, , w, h, , , px] = new Int32Array(E.memory.buffer, q, 7), at = [kind, rep, srgb, fine, dark, kind === LETTERS ? text(E, E.wordAt(word) >>> 0) : kind === FILE ? text(E, p + 28) : word, sx, sy, ox, oy, channel].join(); let t = SAME.get(at); if (t) return t;
-  if (kind === TEXELS) t = swatches(Array.from({ length: w * h }, (_, i) => [...new Uint8Array(E.memory.buffer, (px >>> 0) + i * 4, 3)]), !!srgb); else t = kind === LETTERS ? letters(text(E, E.wordAt(word) >>> 0), !!dark) : picture(text(E, p + 28), { srgb: !!srgb });
+  const p = E.pictureSheet(k) >>> 0; if (!p) return null; const [, kind, rep, srgb, fine] = new Int32Array(E.memory.buffer, p, 5), [sx, sy, ox, oy] = new Float64Array(E.memory.buffer, p + 48, 4), q = E.pictureTexels(k) >>> 0, [channel, , w, h, , , px] = new Int32Array(E.memory.buffer, q, 7), at = [kind, rep, srgb, fine, kind === FILE ? text(E, p + 24) : '', sx, sy, ox, oy, channel].join(); let t = SAME.get(at); if (t) return t;
+  if (kind === TEXELS) t = swatches(Array.from({ length: w * h }, (_, i) => [...new Uint8Array(E.memory.buffer, (px >>> 0) + i * 4, 3)]), !!srgb); else t = picture(text(E, p + 24), { srgb: !!srgb });
   if (kind === FILE) { t.anisotropy = 1 << fine; if (rep & 1) t.wrapS = THREE.RepeatWrapping; if (rep & 2) t.wrapT = THREE.RepeatWrapping; t.repeat.set(sx, sy); t.offset.set(ox, oy); } t.channel = channel; SAME.set(at, t); return t;
 }
 // what a record's look and its other marks were made from, as a material of the page's says them (shop.h's numbers; matLook.js, materialMerge.js)

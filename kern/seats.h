@@ -27,18 +27,18 @@ static void turnOf(V3 X, V3 Y, V3 Z, double* q) {
   else if (m22 > m33) { const double s = 2.0 * sq(1.0 + m22 - m11 - m33); q[3] = (m13 - m31) / s; q[0] = (m12 + m21) / s; q[1] = 0.25 * s; q[2] = (m23 + m32) / s; }
   else { const double s = 2.0 * sq(1.0 + m33 - m11 - m22); q[3] = (m21 - m12) / s; q[0] = (m13 + m31) / s; q[1] = (m23 + m32) / s; q[2] = 0.25 * s; }
 }
-// a seat as it's asked: how (0: its figure or part's matrix and an eye in it, 1: no cockpit at all, a camera on top of the nose of a body whose box stands in place of the matrix)
-struct Asked { double how, m[16], eye[3], tilt; };
+// a seat as it's asked: how (its figure's or part's matrix and an eye in it; AS_NOSE: no cockpit at all, a camera on top of the nose of a body whose box stands in place of the matrix)
+enum { AS_SEATED, AS_NOSE, AS_RIDER, AS_GLASS }; struct Asked { double how, m[16], eye[3]; }; // (a rider looks down the road over the bars; from a glazed nose with no seat, ahead and down)
 // its frame: eye, forward and up (the vehicle's space, mirrors and scale taken out), the turn, the seat's scale, the room to be cleared round the eye
 struct Frame { double eye[3], fwd[3], up[3], q[4], s, clear0; };
 static void seatPut(double* o, V3 v) { o[0] = v.x; o[1] = v.y; o[2] = v.z; }
 static void frame(const Asked& a, Frame& f) {
   const double* m = a.m;
-  if (a.how != 0) { const V3 lo_ = {m[0], m[1], m[2]}, hi_ = {m[3], m[4], m[5]}; seatPut(f.eye, {(lo_.x + hi_.x) / 2, hi_.y + 0.12, lo_.z + (hi_.z - lo_.z) * 0.22}); seatPut(f.fwd, {0, 0, -1}); seatPut(f.up, {0, 1, 0}); f.q[0] = f.q[1] = f.q[2] = 0; f.q[3] = 1; f.s = 1; }
+  if ((int)a.how == AS_NOSE) { const V3 lo_ = {m[0], m[1], m[2]}, hi_ = {m[3], m[4], m[5]}; seatPut(f.eye, {(lo_.x + hi_.x) / 2, hi_.y + 0.12, lo_.z + (hi_.z - lo_.z) * 0.22}); seatPut(f.fwd, {0, 0, -1}); seatPut(f.up, {0, 1, 0}); f.q[0] = f.q[1] = f.q[2] = 0; f.q[3] = 1; f.s = 1; }
   else {
     const double x = a.eye[0], y = a.eye[1], z = a.eye[2], w = 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
     seatPut(f.eye, {(m[0] * x + m[4] * y + m[8] * z + m[12]) * w, (m[1] * x + m[5] * y + m[9] * z + m[13]) * w, (m[2] * x + m[6] * y + m[10] * z + m[14]) * w});
-    V3 fwd = way(m, {0, 0, -1}); const V3 up0 = way(m, {0, 1, 0}), right = unitOf(cross(fwd, up0)); if (a.tilt != 0) fwd = turned(fwd, right, a.tilt);
+    V3 fwd = way(m, {0, 0, -1}); const V3 up0 = way(m, {0, 1, 0}), right = unitOf(cross(fwd, up0)); const double tilt = (int)a.how == AS_RIDER ? -0.36 : (int)a.how == AS_GLASS ? -0.26 : 0; if (tilt != 0) fwd = turned(fwd, right, tilt);
     const V3 up = unitOf(cross(right, fwd)); seatPut(f.fwd, fwd); seatPut(f.up, up); turnOf(right, up, {-fwd.x, -fwd.y, -fwd.z}, f.q);
     const double n11 = m[0], n12 = m[4], n13 = m[8], n21 = m[1], n22 = m[5], n23 = m[9], n31 = m[2], n32 = m[6], n33 = m[10];
     f.s = cubeRoot(ab(m[15] * (-n13 * n22 * n31 - n11 * n23 * n32 + n11 * n22 * n33 + n13 * n21 * n32 - n12 * n21 * n33 + n12 * n23 * n31)));
@@ -50,9 +50,9 @@ static void frame(const Asked& a, Frame& f) {
 enum { CAPTAIN, DRIVER, ASTRONAUT, PILOT, HELM, RIDER, NOSE_CAMERA, MEDIC, PASSENGER, FIRST_OFFICER, CO_PILOT, BOMB_AIMER, TAIL_GUNNER, BELLY_GUNNER, NOSE_GUNNER, TOP_GUNNER, GUNNER, NAMES };
 enum Kind { K_OTHER, K_AIRLINE, K_DRIVER, K_SPACE, K_HELI, K_BOAT }; // (a seat's kind: src/stations.js KINDS)
 enum Role { R_OTHER, R_PILOT, R_CREW };
-// a seat once settled. part: which of the vehicle's parts it's in (-1: none), glass: that's the greenhouse nose; clear: the room round its eye
-struct Seat { double part, role, kind, bike, noSeat, glass, eye[3], fwdZ, upY, clear; };
-struct Named { double name, number, near; }; // (number: 0 when it's the only one by that name)
+// a seat once settled. part: which of the vehicle's parts it's in (-1: none), glass: that's the greenhouse nose; clear: the room round its eye; s: the seat's scale
+struct Seat { double part, role, kind, bike, noSeat, glass, eye[3], fwdZ, upY, clear, s; };
+struct Named { double name, number, near, sway; }; // (number: 0 when it's the only one by that name; sway: how far the g may move its eye: no further than 40% of the room it was settled with (it is drawn from half as far), so the canopy and the panel never clip)
 // -> which of them is the pilot's. z0, z1: how far the vehicle reaches along itself
 static int name(const Seat* S, int n, Named* out, double z0, double z1) {
   if (!n) return -1;
@@ -80,7 +80,7 @@ static int name(const Seat* S, int n, Named* out, double z0, double z1) {
     out[i].name = k;
   }
   int count[NAMES] = {0}, at[NAMES] = {0}; for (int i = 0; i < n; i++) count[(int)out[i].name]++;
-  for (int i = 0; i < n; i++) { const int k = (int)out[i].name; out[i].number = count[k] > 1 ? ++at[k] : 0; out[i].near = lo(hi(S[i].clear * 0.5, 0.02), 0.2); }
+  for (int i = 0; i < n; i++) { const int k = (int)out[i].name; out[i].number = count[k] > 1 ? ++at[k] : 0; out[i].near = lo(hi(S[i].clear * 0.5, 0.02), 0.2); out[i].sway = lo(0.05 * S[i].s, 0.4 * S[i].clear); }
   return lead;
 }
 } }
@@ -88,4 +88,4 @@ static int name(const Seat* S, int n, Named* out, double z0, double z1) {
 // in: seats::Asked[n] -> seats::Frame[n]
 EX(seatFrames) double* seatFrames(const double* in, int n) { using namespace game::seats; Frame* F = anew<Frame>(n + 1); for (int i = 0; i < n; i++) frame(((const Asked*)in)[i], F[i]); return (double*)F; }
 // in: seats::Seat[n] -> [the pilot's, then seats::Named[n]]
-EX(seatNames) double* seatNames(const double* in, int n, double z0, double z1) { using namespace game::seats; double* o = anew<double>(1 + n * 3); o[0] = name((const Seat*)in, n, (Named*)(o + 1), z0, z1); return o; }
+EX(seatNames) double* seatNames(const double* in, int n, double z0, double z1) { using namespace game::seats; double* o = anew<double>(1 + n * 4); o[0] = name((const Seat*)in, n, (Named*)(o + 1), z0, z1); return o; }

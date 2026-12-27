@@ -105,10 +105,22 @@ struct Vessel {
   int repair(Vehicle& A) { if (A.h.dead != 0) return 0; for (int k = 0; k < np; k++) mend(who[k]); dented = 0; const int n = made::mend(A); again(); place(); return n; }
 };
 static Fleet* FLEET; // (the session's module's; the rest reach it by a vessel)
+// ---- what the works must know of the vehicle it goes by, and which of its loose pieces its state lights
+// a row a part of the design (build/seen.h Flown), parts of them, then where each strip's deflection is (`strips`); who: which part of the design each it flies with is
+static build::Flown* flown(double* d, const i32* n, const i32* who, int parts, double*& strips) {
+  const Vehicle A = vehicleAt(d, n); build::Flown* F = anew<build::Flown>(parts + 1); strips = anew<double>(A.ns + 1); int s = 0; const auto at = [&](const double* p) { return (double)(p - d); }; for (int k = 0; k < parts; k++) F[k] = {0, -1, 0, -1, -1, -1, 0, 0, -1};
+  for (int k = 0; k < A.np; k++) { const Part& p = A.P[k]; build::Flown& f = F[who[k]]; f.on = p.alive != 0; const int e = (int)p.eng, w = (int)p.w0; if (e >= 0) { f.engine = at((const double*)&A.En[e]); if (A.En[e].type == E_MARINE) f.motor = f.engine; } if ((int)p.w1 > w) { f.wheel = at((const double*)&A.Wh[w]); f.nth = w; }
+    f.strips = s; f.nstrips = p.s1 - p.s0; for (int i = (int)p.s0; i < (int)p.s1; i++) { const double q = at(&A.S[i].defl); if (A.S[i].ail != 0 && f.aileron < 0) f.aileron = q; strips[s++] = q; } } return F;
+}
+static bool lamped(double x) { return x < -0.5 || x > 0.5; } // (a wingtip's lamp: red on the left, green on the right; one in the middle is white, and flashes)
+static void navColour(double x, double* o) { const V3 c = x < -0.5 ? V3{1, 0.014443843596092545, 0.014443843596092545} : x > 0.5 ? V3{0.014443843596092545, 1, 0.05126945837404324} : V3{1, 1, 1}; /* (0xff2020, 0x20ff40, linear) */ o[0] = c.x * 6; o[1] = c.y * 6; o[2] = c.z * 6; }
+static void lights(const build::About& B, const Vehicle& A, const i32* who, i32* g, int& ng) { // (craft.h Glow's three numbers, then which piece it is)
+  for (int i = 0; i < B.nSolo; i++) { const build::Alone& w = B.solo[i]; if (w.what > craft::GLOW_BULB) continue; int k = 0; while (k < A.np && who[k] != w.part) k++; if (k == A.np || (w.what == craft::GLOW_BULB ? !w.nav : A.P[k].eng < 0)) continue; const i32 q[4] = {w.what, k, w.what == craft::GLOW_BULB && !lamped(A.P[k].cx), i}; memcpy(g + ng++ * 4, q, 16); }
+}
 // ---- the page's calls, but for vsMimic all in the session's module. about: vehicleAbout's (0: nothing of it is seen); who: which part of the design each of the np it flies with is; nTop: how many the design has
-// g: its lamps and flames (craftGlows' four numbers each, the last: which of its loose pieces); crew: the nodes its nc people sit at; across, floats: the table's rows to a line, floats in all
-EX(vsNew) Vessel* vsNew(void* V, int works, const build::About* B, const i32* who, int np, int nTop, const i32* g, int ng, const i32* crew, int nc, int across_, int floats, u32 dice) {
-  if (!FLEET) { AtHome s; FLEET = (Fleet*)halloc(sizeof(Fleet)); FLEET->first = 0; FLEET->ids = 0; } const build::Motion* M = B ? B->M : 0; const int nr = B ? B->nRow : 0, no = B ? B->nSolo : 0, nl = B ? B->nLeg : 0, nk = M ? M->nK : 0, nd = M ? M->nDiscs : 0;
+// d, n: the vehicle it goes by, whose state lights its lamps and flames (0: none does); crew: the nodes its nc people sit at; across, floats: the table's rows to a line, floats in all
+EX(vsNew) Vessel* vsNew(void* V, int works, const build::About* B, const i32* who, int np, int nTop, double* d, const i32* n, const i32* crew, int nc, int across_, int floats, u32 dice) {
+  if (!FLEET) { AtHome s; FLEET = (Fleet*)halloc(sizeof(Fleet)); FLEET->first = 0; FLEET->ids = 0; } const build::Motion* M = B ? B->M : 0; const int nr = B ? B->nRow : 0, no = B ? B->nSolo : 0, nl = B ? B->nLeg : 0, nk = M ? M->nK : 0, nd = M ? M->nDiscs : 0; int ng = 0; i32* g = anew<i32>((d ? no : 0) * 4 + 4); if (d && B) lights(*B, vehicleAt(d, n), who, g, ng);
   const u32 z = sizeof(Vessel) + 16 * 16 + nTop * (sizeof(Vessel::Off) + 4 + 4 + 1) + np * 4 + nr * 4 + nl * (4 + 40) + ng * 4 + nk * 4 + nd * 8 + no * sizeof(Vessel::One) + nc * sizeof(Vessel::Who); Vessel* S = (Vessel*)halloc(z); memset((void*)S, 0, z); u8* at = (u8*)(S + 1);
   const auto room = [&](auto*& p, int n) { at = (u8*)(((uptr)at + 7) & ~(uptr)7); p = (__typeof__(p))at; at += n * sizeof(*p); }; 
   room(S->off, nTop); room(S->one, no); room(S->sits, nc); room(S->fold, nl * 5); room(S->top, nTop); room(S->sore, nTop); room(S->who, np); room(S->row, nr); room(S->leg, nl); room(S->glow, ng); room(S->kids, nk); room(S->discs, nd * 2); room(S->hurt, nTop);
@@ -116,9 +128,11 @@ EX(vsNew) Vessel* vsNew(void* V, int works, const build::About* B, const i32* wh
   const auto to = [&](int k) { return k < 0 || !M ? -1 : M->map[k]; };
   if (M) { craft::Craft* C = S->C = craft::craftNew(M->nN, M->nD, M->nP, M->nL, M->nR); craft::craftNodes(C, M->d, M->n); craft::craftDrives(C, M->K, (const i32*)M->D); craft::craftPins(C, M->PK, M->P); craft::craftLinks(C, M->LK, M->L); S->S.table = craft::craftRows(C, M->R, across_, across_ * 4, floats); memcpy(S->kids, M->kids, nk * 4); memcpy(S->discs, M->discs, nd * 8); i32* q = anew<i32>(ng * 4 + 4); for (int i = 0; i < ng; i++) { memcpy(q + i * 4, g + i * 4, 12); q[i * 4 + 3] = 0; S->glow[i] = g[i * 4 + 3]; } craft::craftGlows(C, q, ng); }
   for (int k = 0; k < nTop; k++) S->top[k] = B && k < B->nTop ? to(B->top[k]) : -1; if (B) { memcpy(S->row, B->row, nr * 4); memcpy(S->leg, B->leg, nl * 4); } for (int i = 0; i < nl; i++) { double* f = S->fold + i * 5; f[0] = S->leg[i]; f[2] = -1; f[4] = 1e6; }
-  S->say = (double*)halloc((no + 1) * build::SOLO_N * 8); memset(S->say, 0, (no + 1) * build::SOLO_N * 8); for (int k = 0; k < no; k++) { const build::Alone& w = B->solo[k]; S->one[k] = {to(w.node), w.what, w.part, w.near, 1, 0, 1}; double* o = S->say + k * build::SOLO_N; memcpy(o, w.at, 128); memcpy(o + 17, w.col, 32); } for (int k = 0; k < nc; k++) { S->sits[k].node = to(crew[k]); S->sits[k].on = 1; }
+  S->say = (double*)halloc((no + 1) * build::SOLO_N * 8); memset(S->say, 0, (no + 1) * build::SOLO_N * 8); for (int k = 0; k < no; k++) { const build::Alone& w = B->solo[k]; S->one[k] = {to(w.node), w.what, w.part, w.near, 1, 0, 1}; double* o = S->say + k * build::SOLO_N; memcpy(o, w.at, 128); memcpy(o + 17, w.col, 32); if (w.nav && d) for (int q = 0; q < np; q++) if (who[q] == w.part) navColour(vehicleAt(d, n).P[q].cx, o + 17); } for (int k = 0; k < nc; k++) { S->sits[k].node = to(crew[k]); S->sits[k].on = 1; }
   S->S.solo = S->say; S->S.nSolo = no; S->S.fold = S->fold; S->S.nFold = nl; S->S.changed = 1; S->S.root[0] = S->S.root[5] = S->S.root[10] = S->S.root[15] = 1; S->all = FLEET; S->next = FLEET->first; FLEET->first = S; S->again(); S->place(); return S;
 }
+// (those rows, for vehicleAbout: where they are, then where the strips' are)
+EX(vsFlown) const uptr* vsFlown(double* d, const i32* n, const i32* who, int parts) { uptr* o = anew<uptr>(2); double* s; o[0] = (uptr)flown(d, n, who, parts, s); o[1] = (uptr)s; return o; }
 EX(vsEnd) void vsEnd(Vessel* S) {
   for (Vessel** q = &FLEET->first; *q; q = &(*q)->next) if (*q == S) { *q = S->next; break; } if (S->C) craft::craftEnd(S->C); else hfree(S->S.table); hfree(S->say); hfree(S->hung); hfree(S);
 }

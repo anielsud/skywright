@@ -17,6 +17,7 @@ public class Main extends Activity {
     static native void swap(double[] in, double[] out);
     static native String cross(String block); // (the border, kern/border.h: a byte a character)
     static native String echo(String block, int bytes);
+    static native String drawn(double id); // (pictures.cpp)
     static native void gone();
     static native void storeOpen(android.content.res.AssetManager files, String dir, boolean online, long limit, String hold); // (store_app.cpp)
     static native String storeNext(); static native void storeFetched(int job, int status, byte[] body);
@@ -83,12 +84,14 @@ public class Main extends Activity {
         if (!has) return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", h, new ByteArrayInputStream(new byte[0]));
         return new WebResourceResponse(type, type.startsWith("text/") || type.endsWith("json") ? "utf-8" : null, 200, "OK", h, new InputStream() { // (read when the web view wants it: one that has to be fetched doesn't hold up the others)
             InputStream in;
-            InputStream in() throws IOException { if (in == null) { byte[] b = storeRead(path); if (b == null) throw new IOException("not had: " + path); in = new ByteArrayInputStream(b); } return in; }
+            InputStream in() throws IOException { if (in == null) { byte[] b = storeRead(path); if (b == null) throw new IOException("not had: " + path); if (Cfg.GAME && path.equals("index.html")) b = unloaded(b); in = new ByteArrayInputStream(b); } return in; }
             @Override public int read() throws IOException { return in().read(); }
             @Override public int read(byte[] b, int at, int n) throws IOException { return in().read(b, at, n); }
             @Override public int available() throws IOException { return in().available(); }
         });
     }
+    // the game's page without the models it would have fetched ahead: the game here has its own, and nothing on the page opens them
+    static byte[] unloaded(byte[] page) { return new String(page, java.nio.charset.StandardCharsets.UTF_8).replaceAll("<link rel=\"preload\" href=\"assets/models/[^>]*>\\s*", "").getBytes(java.nio.charset.StandardCharsets.UTF_8); }
     static String type(String p) {
         String e = p.substring(p.lastIndexOf('.') + 1);
         return switch (e) { case "html" -> "text/html"; case "js", "mjs" -> "text/javascript"; case "css" -> "text/css"; case "json" -> "application/json"; case "webmanifest" -> "application/manifest+json"; case "wasm" -> "application/wasm"; case "svg" -> "image/svg+xml"; case "png" -> "image/png"; case "jpg", "jpeg" -> "image/jpeg"; case "webp" -> "image/webp"; case "ogg" -> "audio/ogg"; case "mp3" -> "audio/mpeg"; default -> "application/octet-stream"; };
@@ -129,6 +132,16 @@ public class Main extends Activity {
         @JavascriptInterface public void mine(double[] r) { if (r == null) return; float[] f = new float[Math.min(r.length, 1024)]; for (int i = 0; i < f.length; i++) f[i] = (float) r[i]; root.mine = f; } // (left, top, right, bottom each, in the window's pixels)
         @JavascriptInterface public String cross(String block) { return block == null ? "" : Main.cross(block); } // (src/linkApp.js)
         @JavascriptInterface public String echo(String block, int bytes) { return block == null ? "" : Main.echo(block, bytes); } // (what a crossing of that size costs)
+        @JavascriptInterface public String drawn(double id) { return Main.drawn(id); } // (a vehicle's picture: pictures.cpp)
+        // what the game shows now, w wide, for the page's report: a JPEG as an address, or "" (the web view's own thread waits for it, a second at most)
+        @JavascriptInterface public String shot(int w, int quality) {
+            if (view == null || view.getWidth() <= 0 || !view.getHolder().getSurface().isValid()) return ""; w = Math.max(16, Math.min(w, 1920)); android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(w, Math.max(1, Math.round((float) w * view.getHeight() / view.getWidth())), android.graphics.Bitmap.Config.ARGB_8888);
+            HandlerThread t = new HandlerThread("shot"); t.start();
+            try {
+                final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1); final int[] got = { -1 }; PixelCopy.request(view, b, r -> { got[0] = r; done.countDown(); }, new Handler(t.getLooper()));
+                if (!done.await(1, java.util.concurrent.TimeUnit.SECONDS) || got[0] != PixelCopy.SUCCESS) return ""; ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, o); return "data:image/jpeg;base64," + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP);
+            } catch (Exception e) { Log.i(TAG, "no picture of it: " + e); return ""; } finally { t.quitSafely(); }
+        }
         @JavascriptInterface public int nothing() { return 0; }
     }
 

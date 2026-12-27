@@ -1,4 +1,4 @@
-// Build assets/landmarks/liberty.glb (realLandmarks.js) from TT3D's photogrammetry scan of the Statue of Liberty
+// Build assets/landmarks/liberty.glb (kern/cityShown.h) from TT3D's photogrammetry scan of the Statue of Liberty
 // (Sketchfab "Statue of Liberty" by TT3D, CC BY 4.0: https://sketchfab.com/3d-models/statue-of-liberty-a66ff5ea231f42e8839d68116dbfec8c).
 //   npm i @gltf-transform/core @gltf-transform/functions @gltf-transform/extensions meshoptimizer   (in any folder)
 //   node statue.mjs statue_of_liberty.glb OUT.glb        (copy this file next to that node_modules)

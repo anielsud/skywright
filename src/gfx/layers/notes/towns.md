@@ -23,7 +23,7 @@ poses [`towns_poses.json`](../../../../tools/test/parity_layers/towns_poses.json
 - **What the build side writes later.** `relayout`: a baked layout chunk arriving moves each building standing in it onto
   its surface. `destruction.js setFlag`: a damaged building's dmg bytes. Both go into the piece while it is still here, else as vertex runs
   with the next frame.
-- **The railways.** `buildRails` (after the start, World.later): per 2 km square a fine ballast ribbon, a coarse one
+- **The railways.** `kern/cityShown.h` Railways (after the start, World.later), a square a job of the stream workers': per 2 km square a fine ballast ribbon, a coarse one
   (every 5th point) and the two steel rails (Lauterbrunnen 243 meshes, 313k triangles; the canyon 51; New
   York's lines too). MeshStandardMaterial (ballast 0x4e463e rough; steel 0x8b9097, metalness 0.8), polygon offset, and
   `layout.clip`: inside a baked layout chunk the layout lays its own rails, so Classic discards these pixels there (a

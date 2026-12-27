@@ -7,7 +7,7 @@
 #include "yard.h"
 namespace game { namespace outing {
 static const char* const KIND_IDS[] = {"plane", "heli", "rocket", "car", "bike", "boat"}, *const CTL_IDS[] = {"plane", "car", "rocket", "walk"}, *const TIER_IDS[] = {"low", "medium", "high", "ultra"};
-static const char* startId(const Flying& F) { return F.start < starts::SITE ? STARTS[F.start] : F.kind == 5 ? "marina" : "helipad"; } // (a place's own, for a boat or a helicopter: placeWhole.h siteOf)
+static const char* startId(const Flying& F) { return F.start < starts::SITE ? STARTS[F.start] : F.at.spawn == starts::SPAWN_AFLOAT ? "marina" : "helipad"; } // (a place's own, for a boat or a helicopter: placeWhole.h siteOf)
 enum { TRACK_ROOM = 4096 }; static char TRACK_[TRACK_ROOM], WHERE_[200], BEGAN_[TRACK_ROOM + 600]; static bool KEPT_;
 // a text of the page's as it was written (its escapes stay as they are)
 static void rawText(Json& j, const char* k, ::Json::Str s) { j.key(k); j.put('"'); for (u32 i = 0; i < s.n; i++) j.put((char)s.p[i]); j.put('"'); }
@@ -16,14 +16,14 @@ static void tracked(const Flying& F) {
   ::Json J(S.cfg, border::Border::len(S.cfg)); J.obj([&](::Json::Str k) {
     ::Json::Str* to = k.is("location") ? &place : k.is("realism") ? &real : k.is("mode") ? &mode : k.is("weather") ? &sky : 0; if (to && J.at() == '"') { *to = J.str(); return; } if (k.is("time") && J.at() != 'n') { hour = J.num(); return; }
     if (k.is("about") && J.at() == '{') { about = J.p; J.obj([&](::Json::Str q) { if (q.is("plane") && J.at() == '"') plane = J.str(); else J.skip(); }); end = J.p; return; } J.skip(); });
-  Json j; j.start(TRACK_, TRACK_ROOM); j.open(); rawText(j, "location", place); rawText(j, "realism", real); rawText(j, "mode", mode); j.s("start", startId(F)); j.f("time_of_day", hour); rawText(j, "weather", sky); j.b("online", false); j.b("engine", h.hasEngine != 0); if (about) j.fields((const char*)about, (int)(end - about)); j.close();
+  Json j; j.start(TRACK_, TRACK_ROOM); j.open(); rawText(j, "location", place); rawText(j, "realism", real); rawText(j, "mode", mode); j.s("start", startId(F)); j.f("time_of_day", hour); rawText(j, "weather", sky); j.b("online", F.together() != 0); j.b("engine", h.hasEngine != 0); if (about) j.fields((const char*)about, (int)(end - about)); j.close();
   if (j.full) { j.start(TRACK_, TRACK_ROOM); j.open(); rawText(j, "location", place); j.close(); } /* (a name past all sense: what matters stays right) */
   Json w; w.start(WHERE_, sizeof WHERE_); for (u32 i = 0; i < place.n; i++) w.put((char)place.p[i]); w.raw(" · "); for (u32 i = 0; i < plane.n; i++) w.put((char)plane.p[i]);
 }
 // a flight is there: its log begun, what it says of itself kept for its records -> what the page is told (run.h Tell::began). kept: its World was here already; credit: some places name their source, a few seconds in
 static const char* begun(Flying& F, bool kept) {
   Sortie& S = *F.S; const Head& h = *(const Head*)F.d; Logbook& L = S.log(); tracked(F); KEPT_ = kept; const int n = border::Border::len(TRACK_), m = border::Border::len(WHERE_); memcpy(L.text, TRACK_, (u32)n); memcpy(L.text + n, WHERE_, (u32)m); L.in[0] = S.Q.level; L.in[1] = 1; L.flight(n, m); spText(F.going, Going::TRACK, TRACK_, n + 1); S.later(p_clock(), 4000, Sortie::T_CREDIT);
-  const Making::Strip& Y = theMaking().strip[F.strip]; Json j; j.start(BEGAN_, sizeof BEGAN_); j.open(); j.s("kind", KIND_IDS[F.kind]); j.key("vehicle"); j.open('['); j.comma(); j.str(CTL_IDS[(int)F.going->ctl]); j.comma(); j.open(); j.b("bike", h.isBike != 0); j.close(); j.close(']'); j.b("running", F.play->out.on != 0); j.s("park", ""); j.s("start", startId(F)); j.s("rwy", Y.name); j.f("stall", F.stall); j.f("no", S.B->flight); j.key("track"); j.raw(TRACK_); j.close(); return BEGAN_;
+  const Making::Strip& Y = theMaking().strip[F.strip]; Json j; j.start(BEGAN_, sizeof BEGAN_); j.open(); j.s("kind", KIND_IDS[F.kind]); j.key("vehicle"); j.open('['); j.comma(); j.str(CTL_IDS[(int)F.going->ctl]); j.comma(); j.open(); j.b("bike", h.isBike != 0); j.close(); j.close(']'); j.b("running", F.play->out.on != 0); j.s("park", F.at.says ? F.at.says : ""); j.s("start", startId(F)); j.s("rwy", Y.name); if (F.at.site) j.s("site", F.at.site); j.f("stall", F.stall); j.f("no", S.B->flight); j.key("track"); j.raw(TRACK_); j.close(); return BEGAN_;
 }
 // its loading screen has gone: flight_ready. ms: from the start asked for to its files in, its World made, it put together, its first frame, and all of it in
 static void ready(const Flying& F, const double* ms, double hidden, bool all) {
@@ -45,4 +45,3 @@ EX(rcBench) int rcBench() { AtHome x; const auto& T = game::bench::B; game::outi
 EX(rcBegan) const char* rcBegan(Flying* F, int kept) { return game::outing::begun(*F, kept != 0); }
 EX(rcReady) void rcReady(Flying* F, const double* ms, double hidden, int all) { game::outing::ready(*F, ms, hidden, all != 0); }
 EX(rcOver) void rcOver(Flying* F, int again) { game::outing::over(*F, again != 0); }
-EX(rcParts) int rcParts(Flying* F) { return F->n[0]; } // (how many parts it was made with)
