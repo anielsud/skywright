@@ -93,7 +93,9 @@ export class Squares {
 
   // ---- streaming
   // the camera (or where it will be, before there is one): a frame's (the layout's own frame has this in it: kern/laying.h)
-  update(x, y, z) { if (this.gone) return; const B = this.w?.building; if (B) this.E.sqHome(this.p, B.E.place); /* (whose ground the bare ones are made of) */ this.E.sqRun(this.p, x, y, z, STEP.on ? 1 : 0, Squares.here() ? 1 : 0); }
+  update(x, y, z) { if (!this.gone) this.E.sqRun(this.p, x, y, z, STEP.on ? 1 : 0, Squares.here() ? 1 : 0); }
+  // whose ground its bare squares are made of, from when that is begun
+  home(place) { this.E.sqHome(this.p, place); }
   static here() { return STEP.on || typeof Worker === 'undefined'; } // (its files opened on the page)
   // whoever drives or walks on the ways: f is called when some are about to go: then to be off them. -> how to leave
   join(f) { this.users.add(f); return () => this.users.delete(f); }
