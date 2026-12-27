@@ -97,7 +97,7 @@ struct Abroad {
     for (int k = 0; k < nT; k++) { const double v[5] = {L[k * 5], L[k * 5 + 1], 1, 0, L[k * 5 + 2]}; memcpy(T + k * 5, v, 40); }
     At P = {(double)W.data->spot.seed, W.data->spot.rwyH, (double)(nT > 0), nT ? T[0] : 0, nT ? T[1] : 0, 0, 0, 0, 1, 0, {}}; if (const sites::Park* q = btPark(2)) { P.wet = 1; P.ox = q->O.x; P.oz = q->O.z; P.cs = q->cs; P.sn = q->sn; memcpy(P.box, q->box, 32); }
     // (the old roads outside the squares are not in the app: none for the traffic to go by, tools/native/APP.md)
-    Graph* G = (Graph*)halloc(sizeof(Graph)); memset((void*)G, 0, sizeof *G); const double d[3] = {P.seed + 77, 190, 236}; /* (airportPlan.js FIRE) */ const i32 n[9] = {W.tier < 2 ? W.tier : 2, W.tier, city, FLOCKS * BIRDS_, FLOCKS, 0, fresh, 0, nT};
+    Graph* G = (Graph*)halloc(sizeof(Graph)); memset((void*)G, 0, sizeof *G); const double d[3] = {P.seed + 77, 190, 236}; /* (airportPlan.js FIRE) */ const i32 n[9] = {W.tier < 2 ? W.tier : 2, W.tier, city, FLOCKS * BIRDS_, FLOCKS, 0, fresh ? (W.data->more->squares.bed ? 2 : 1) : 0, 0, nT};
     street = trPlace_(G, d, n, 0, T, squares::REACHES[W.tier][5] - 300); hfree(T); trMotors(street, F_.cars); areset(); movers = begun(street, id, P); for (int k = 0; k < RIGS; k++) if (movers->R[k].on) lamps(&nav[k], k);
     if (fresh) lights = sgNew(0, 0, 0, (i32*)memset(halloc(4), 0, 4), 0, 0, 0); if ((folk = W.folk)) down = flNew();
   }
