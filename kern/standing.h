@@ -39,7 +39,7 @@ static void open(Roam& T, const One* L, int n) {
     { int v = 0, c = 0; for (int k = 0; k < own.n; k++) { const rigs::Bit& b = *all.p[own.p[k]].b; const int m = b.ni ? b.ni : b.nv; at[k] = {0, v, b.nv, c, m}; const u8* p = rigs::FILE + b.ix; for (int e = 0; e < m; e++) ix[c + e] = (!b.ni ? (u32)e : b.wide == 4 ? ((const u32*)p)[e] : ((const u16*)p)[e]) + (u32)v; v += b.nv; c += m; } }
     double* P = anew<double>(runs.n * 16); float* box = anew<float>(runs.n * 6);
     for (int k = 0; k < runs.n; k++) { const Bits& r = all.p[runs.p[k]]; int q = 0; while (all.p[own.p[q]].b != r.b) q++; R[k] = at[q]; R[k].part = r.of; memcpy(P + k * 16, L[r.of].at, 128); for (int e = 0; e < 3; e++) { box[k * 6 + e] = r.b->box[e] - r.b->box[3 + e]; box[k * 6 + 3 + e] = r.b->box[e] + r.b->box[3 + e]; } }
-    T.items.p[T.vehicle(D.painted(first.coat), A, ix, 4, R, runs.n, P, box, 0, 0, false, UNIT)].form = AS_PARKED;
+    const int item = T.vehicle(D.painted(first.coat), A, ix, 4, R, runs.n, P, box, 0, 0, false, UNIT); T.items.p[item].form = AS_PARKED; /* (one after the other: the list may move as it grows) */
   }
 }
 static bool opened(const u8* f, u32 n) { return rigs::kept(FILE_, f, n); }

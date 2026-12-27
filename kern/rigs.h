@@ -24,7 +24,7 @@ static int named(const char* s) { for (int k = 0; k < pic::COUNT; k++) { const c
 // a number of the module's for a picture (build/coats.h knows them by it), none a layer has already: any alike will do, as a layer has its own pictures by them
 static int numbered(const Picture& p, const i32* had, int n) {
   for (int k = 1; k < PIX.n; k++) { const build::Pic& q = PIX.p[k]; if (q.channel != p.channel || q.neutral != p.neutral || !q.px != !p.px || (p.px && (q.w != p.w || q.h != p.h || q.flip != p.up || q.srgb != p.srgb || differ(q.px, FILE + p.px, p.w * p.h)))) continue; bool taken = false; for (int i = 0; i < n; i++) taken |= had[i] == k; if (!taken) return k; }
-  const int k = build::pictureOf(p.channel, p.neutral); build::Pic& q = PIX.p[k]; if (p.px) { q.px = (u8*)halloc(p.w * p.h * 4); memcpy(q.px, FILE + p.px, p.w * p.h * 4); q.w = p.w; q.h = p.h; q.flip = p.up; q.srgb = p.srgb; } return k;
+  AtHome h; /* (the table of them is the session's: grown in a World's place it would go with it) */ const int k = build::pictureOf(p.channel, p.neutral); build::Pic& q = PIX.p[k]; if (p.px) { q.px = (u8*)halloc(p.w * p.h * 4); memcpy(q.px, FILE + p.px, p.w * p.h * 4); q.w = p.w; q.h = p.h; q.flip = p.up; q.srgb = p.srgb; } return k;
 }
 // the pictures rig k wears, the Stage's numbers -> how many
 static int pictures(int k, int* o, const int* had = 0, int nHad = 0) { // (had: those there already)
