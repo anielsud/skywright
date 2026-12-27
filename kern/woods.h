@@ -60,7 +60,7 @@ static double heightAt(double x, double z) {
 static int surfAt(double x, double z) { if (squares::here(x, z)) { double q; int k; return squares::land(x, z, q, k) ? k : -1; } Chunk* C = chunkAt(x, z); double h; return C && C->tk && physAt(*C, x, z, h) ? C->tk[C->lq] : -1; }
 // is there a bridge or a ramp over a tree standing here, its crown too, lower than one grows? (the new ground's: squares.h)
 static bool decked(double x, double z, double h) {
-  if (!MAP.on) return false; const double T = 20, R = 3.5, D[5][2] = {{0, 0}, {R, 0}, {-R, 0}, {0, R}, {0, -R}}; for (const double* d : D) { const double a = x + d[0], b = z + d[1]; if (squares::top(a, b) > h + 2.5 && squares::roof(a, b, h + 2) < h + T) return true; } return false;
+  if (!MAP.on) return false; const double T = 20, R = 3.5, D[5][2] = {{0, 0}, {R, 0}, {-R, 0}, {0, R}, {0, -R}}; for (const double* d : D) { const double a = x + d[0], b = z + d[1]; if (squares::top(a, b) > h + 2.5 && squares::over(a, b, h + 2) < h + T) return true; } return false;
 }
 static inline bool paved(int k) { return k >= 2 && k != 255; }
 static inline bool roadway(int k) { return k == 2 || k == 3 || k == 8 || k == 9 || k == 10; } // (tarmac, a kerb, an alley, a portal's lip, ballast: not the pavement, where a street tree's pit is)
@@ -70,9 +70,9 @@ static bool nearRoad(double x, double z, double d) { // (ground.js nearRoadIn)
     for (const float *p = P.d + P.start[j * P.ni + a] * 3, *e = P.d + P.start[j * P.ni + b + 1] * 3; p < e; p += 3) { const double u = p[0] - x, v = p[1] - z, r = d + p[2]; if (u * u + v * v < r * r) return true; } }
   return false;
 }
-// within d of a road's tarmac: of the new ground's own where that is, not the old net's points
+// within d of a road's tarmac: of a city's new ground's own where that is, not the old net's points (elsewhere the new ground was made of that net's roads: its tracks and paths too)
 static bool byRoad(double x, double z, double d) {
-  if (!MAP.on || !squares::here(x, z)) return P.ni && P.start[P.ni * P.nj] && nearRoad(x, z, d);
+  if (!MAP.on || !squares::here(x, z) || squares::country(x, z)) return P.ni && P.start[P.ni * P.nj] && nearRoad(x, z, d);
   static const double Q[13][2] = {{0, 0}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}, {.7071, .7071}, {-.7071, .7071}, {.7071, -.7071}, {-.7071, -.7071}, {.5, 0}, {0, .5}, {-.5, 0}, {0, -.5}}; for (const double* q : Q) if (roadway(surfAt(x + q[0] * d, z + q[1] * d))) return true; return false;
 }
 // what covers a mapped place there: 0 bare (a city: paved), 1 no trees, 2.. forest; -1: past the map, or a place without
@@ -201,7 +201,7 @@ static void grass(int ci, int cj, const double* cc) {
     if (u < smooth(0.1, -0.6, cl) * 0.6) continue;
     const double h = heightAt(x, z); if (h < wl + 0.6 || h > WDS.gSnow + 40) continue;
     if (1 - 3 / hyp3(heightAt(x + 3, z) - h, 3, heightAt(x, z + 3) - h) > 0.42) continue;
-    if ((road && !(MAP.on && squares::here(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && pavingAt((float)x, (float)z))) continue;
+    if ((road && (!MAP.on || !squares::here(x, z) || squares::country(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && pavingAt((float)x, (float)z))) continue;
     if (MAP.on && squares::here(x, z) && (paved(surfAt(x, z)) || paved(surfAt(x + SPREAD, z)) || paved(surfAt(x - SPREAD, z)) || paved(surfAt(x, z + SPREAD)) || paved(surfAt(x, z - SPREAD)))) continue; // (the new ground's roads and walks aren't where the old ones are)
     const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.95 + u * 0.35; double c[3];
     for (int q = 0; q < 3; q++) { double a = cc[q], b = cc[6 + q]; a += (cc[3 + q] - a) * fx; b += (cc[9 + q] - b) * fx; a += (b - a) * fz; a *= ms; c[q] = a + (WDS.straw[q] - a) * sa; }

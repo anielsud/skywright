@@ -67,9 +67,9 @@ struct Sea : Aloft {
     L[k] = look(i, ENTS(E), OWN); return i;
   }
   void bind(u32 i, int k) { static const int P[PICS] = {par::water_low::fineTex, par::water_low::nrm, par::water_low::outerTex, par::water_low::farMask}; const u32 t = pic[k] ? pic[k] : k == OUTER ? noneF : none; if (t) tex(i, P[k], t, how(k)); }
-  // a piece of water in world metres: its corners (deep: with the ground's depth under each)
-  u32 piece(int kind, int group, const float* P, const float* deep, int nv, const void* I, int ni, int w, int key = -1, u32 stamp = 0) {
-    static const Attr V[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32, 0, 0, 4}}; const Buf B[2] = {{P, (u32)nv * 12}, {deep, (u32)nv * 4}}; const int k = deep ? 2 : 1;
+  // a piece of water in world metres: its corners (deep: with the ground's depth under each; two: and how much of the open sea's own is taken instead)
+  u32 piece(int kind, int group, const float* P, const float* deep, int nv, const void* I, int ni, int w, int key = -1, u32 stamp = 0, bool two = false) {
+    const u8 dn = two ? 8 : 4; const Attr V[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, (u8)(F32 | (two ? 1 : 0)), 0, 0, dn}}; const Buf B[2] = {{P, (u32)nv * 12}, {deep, (u32)nv * dn}}; const int k = deep ? 2 : 1;
     const u32 m = mesh(nv, V, k, B, k, I, ni, around(P, nv, 0, 0.5), w), d = draw(m, wear(kind)); has_.push({++ids, m, d, group, key, stamp}); seen = -1; return ids;
   }
   // the layout's pieces that came and went, in the frame they did: the sea is left out under a chunk at once, and its water a frame later was a hole till then. A chunk's own from where it lies;
@@ -86,23 +86,37 @@ struct Sea : Aloft {
     }
   }
   void let(u32 id) { for (int i = 0; i < has_.n; i++) if (has_.p[i].id == id) { drop(DRAW, has_.p[i].d); drop(MESH, has_.p[i].mesh); has_.cut(i); return; } }
+  // the water over a square's ground that goes on under it (squares.h BED): what of the ground lies below the water, cut along its line through the very triangles it is drawn with, each
+  // corner knowing its depth (as src/layout/draw.js water has it), and, within SEAM m of a place with no square, how much the open sea's own depth counts: far out that is read from a coarser
+  // picture, and its colour would jump at the border
+  static constexpr double SEAM = 150;
+  void over(const squares::Head& h, const squares::Tris& L, double wl, Vec<float>& P, Vec<float>& D, Vec<u32>& I) {
+    namespace Q_ = squares; const u8* b = (const u8*)&h; const Q_::V* v = (const Q_::V*)(b + h.pos); const int t0 = L.from + L.part[Q_::P_SOFT], t1 = L.from + L.part[Q_::P_SOFT + 1]; const double x0 = h.a * Q_::SIDE_M, z0 = h.c * Q_::SIDE_M;
+    i32* to = anew<i32>(h.nv); memset(to, 0xff, h.nv * 4); int no = 0, none[8][2]; for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) { const Q_::Slot* s = i || j ? Q_::slot(h.a + i, h.c + j) : 0; if ((i || j) && (!s || !s->is)) { none[no][0] = i * Q_::SIDE_CM; none[no++][1] = j * Q_::SIDE_CM; } }
+    auto sea = [&](double x, double z) { double d = 1e18; for (int k = 0; k < no; k++) { const double p = hi(0, hi(none[k][0] - x, x - none[k][0] - Q_::SIDE_CM)), q = hi(0, hi(none[k][1] - z, z - none[k][1] - Q_::SIDE_CM)); d = lo(d, p * p + q * q); } return hi(0, 1 - __builtin_sqrt(d) * .01 / SEAM); }; auto y = [&](u32 i) { return h.cm(v[i].y) * .01; }; auto add = [&](double x, double z, double d) { float* p = P.add(3); p[0] = (float)(x0 + x * .01); p[1] = (float)wl; p[2] = (float)(z0 + z * .01); D.push((float)d); D.push((float)sea(x, z)); return (u32)(D.n / 2 - 1); };
+    for (int t = t0; t < t1; t++) {
+      u32 c[3], poly[4]; int n = 0; for (int e = 0; e < 3; e++) c[e] = h.wide ? ((const u32*)(b + h.ix))[t * 3 + e] : ((const u16*)(b + h.ix))[t * 3 + e]; if (y(c[0]) >= wl && y(c[1]) >= wl && y(c[2]) >= wl) continue;
+      for (int e = 0; e < 3; e++) { const u32 i = c[e], j = c[(e + 1) % 3]; const double yi = y(i), yj = y(j); if (yi < wl) { if (to[i] < 0) to[i] = (i32)add(v[i].x, v[i].z, wl - yi); poly[n++] = (u32)to[i]; } if ((yi < wl) != (yj < wl)) { const double f = (yi - wl) / (yi - yj); poly[n++] = add(v[i].x + ((double)v[j].x - v[i].x) * f, v[i].z + ((double)v[j].z - v[i].z) * f, 0); } }
+      for (int k = 1; k + 1 < n; k++) { I.push(poly[0]); I.push(poly[k]); I.push(poly[k + 1]); }
+    }
+  }
   // the water of the new ground's squares that are drawn (squares.h P_SEA): a piece for each JOIN x JOIN of them, laid again in the frame one of them comes, goes, or turns near or far (a square's is a few dozen
   // triangles). Its bed isn't known: as deep as the open sea's (water_low.mat), but 5 m at the least, enough for no surf. wets: which make of which block each square's is from, 0 none
   static constexpr int JOIN = 4;
   void squares_() {
     namespace Q_ = squares; const Q_::Map& Q = MAP; const int m = Q.na * Q.nc, pa = (Q.na + JOIN - 1) / JOIN, pc = (Q.nc + JOIN - 1) / JOIN;
     if (of != Q.s || nwet != m) { for (int k = 0; k < npool; k++) if (pools[k].id) let(pools[k].id); hfree(wets); hfree(pools); npool = pa * pc; wets = (u32*)halloc(m * 4 + 8); memset(wets, 0, m * 4); pools = (Pool*)halloc(npool * sizeof(Pool) + 8); memset((void*)pools, 0, npool * sizeof(Pool)); of = Q.s; nwet = m; }
-    bool any = false; for (int k = 0; k < m; k++) { const Q_::Drawn D = Q_::drawn(Q.s[k]); const Q_::Head* h = D.h; const Q_::Tris L = h ? Q_::trisOf(*h, D.far) : Q_::Tris(); const u32 uid = h && L.part[Q_::P_SEA] < L.part[Q_::P_SEA + 1] ? h->uid * 2 + (D.far && !h->far) : 0; if (wets[k] != uid) { wets[k] = uid; pools[k / Q.na / JOIN * pa + k % Q.na / JOIN].due = 1; any = true; } }
+    bool any = false; for (int k = 0; k < m; k++) { const Q_::Drawn D = Q_::drawn(Q.s[k]); const Q_::Head* h = D.h; const Q_::Tris L = h ? Q_::trisOf(*h, D.far) : Q_::Tris(); const u32 uid = h && (L.part[Q_::P_SEA] < L.part[Q_::P_SEA + 1] || (h->bed && h->lo < A->w->s.water * 100)) ? h->uid * 2 + (D.far && !h->far) : 0; if (wets[k] != uid) { wets[k] = uid; pools[k / Q.na / JOIN * pa + k % Q.na / JOIN].due = 1; any = true; } }
     if (any) for (int p = 0; p < npool; p++) if (pools[p].due) { pools[p].due = 0; if (pools[p].id) let(pools[p].id); pools[p].id = pool(p % pa * JOIN, p / pa * JOIN); }
   }
   // the water of the squares from (i0, j0) of the index's table on, as one piece; 0: there is none
   u32 pool(int i0, int j0) {
-    namespace Q_ = squares; const Q_::Map& Q = MAP; Vec<float> P, D; Vec<u32> I; for (int j = j0; j < j0 + JOIN && j < Q.nc; j++) for (int i = i0; i < i0 + JOIN && i < Q.na; i++) {
-      if (!wets[j * Q.na + i]) continue; const Q_::Drawn D_ = Q_::drawn(Q.s[j * Q.na + i]); const Q_::Head* h = D_.h; const Q_::Tris L = Q_::trisOf(*h, D_.far);
+    namespace Q_ = squares; const Q_::Map& Q = MAP; const bool bed = Q.has & 16; /* (a place's squares all are, or none) */ Vec<float> P, D; Vec<u32> I; for (int j = j0; j < j0 + JOIN && j < Q.nc; j++) for (int i = i0; i < i0 + JOIN && i < Q.na; i++) {
+      if (!wets[j * Q.na + i]) continue; const Q_::Drawn D_ = Q_::drawn(Q.s[j * Q.na + i]); const Q_::Head* h = D_.h; const Q_::Tris L = Q_::trisOf(*h, D_.far); if (bed) { over(*h, L, A->w->s.water, P, D, I); continue; }
       const int t0 = (L.from + L.part[Q_::P_SEA]) * 3, ni = (L.from + L.part[Q_::P_SEA + 1]) * 3 - t0; const u8* b = (const u8*)h; const Q_::V* v = (const Q_::V*)(b + h->pos); u32* to = anew<u32>(h->nv); memset(to, 0xff, h->nv * 4);
-      for (int q = 0; q < ni; q++) { const u32 c = h->wide ? ((const u32*)(b + h->ix))[t0 + q] : ((const u16*)(b + h->ix))[t0 + q]; if (to[c] == ~0u) { to[c] = (u32)D.n; float* p = P.add(3); p[0] = (float)(h->a * Q_::SIDE_M + v[c].x * .01); p[1] = (float)((v[c].y + h->y0) * .01); p[2] = (float)(h->c * Q_::SIDE_M + v[c].z * .01); D.push(1005); } I.push(to[c]); }
+      for (int q = 0; q < ni; q++) { const u32 c = h->wide ? ((const u32*)(b + h->ix))[t0 + q] : ((const u16*)(b + h->ix))[t0 + q]; if (to[c] == ~0u) { to[c] = (u32)D.n; float* p = P.add(3); p[0] = (float)(h->a * Q_::SIDE_M + v[c].x * .01); p[1] = (float)(h->cm(v[c].y) * .01); p[2] = (float)(h->c * Q_::SIDE_M + v[c].z * .01); D.push(1005); } I.push(to[c]); }
     }
-    if (!I.n) return 0; const int w = narrow(I.p, I.n, D.n); return piece(DEEP, G_SQUARES, P.p, D.p, D.n, I.p, I.n, w);
+    if (!I.n) return 0; const int nv = P.n / 3, w = narrow(I.p, I.n, nv); return piece(DEEP, G_SQUARES, P.p, D.p, nv, I.p, I.n, w, -1, 0, bed);
   }
   // groups: which are shown, a bit each; C: the layout's chunks (null: none, or it has gone: what is drawn of it stays); W: the outer tiles' water
   void frame(int groups, const Chunks* C, const FarWater* W) {

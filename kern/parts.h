@@ -157,7 +157,7 @@ static int trees(double x0, double z0, double x1, double z1, double* o, int most
 // What it stands well over (a kerb, a low wall) is in nobody's way, nor what is over its top
 static bool room(double x, double y, double z, double r, double h) {
   const double low = y + 2.5, high = y + h; bool any = false; double t = -INF; for (int k = 0; k < 9; k++) t = hi(t, squares::top(x + (k % 3 - 1) * r, z + (k / 3 - 1) * r));
-  if (t > low) for (int k = 0; k < 13; k++) { const double a = k * .7853981633974483, e = !k ? 0 : k < 9 ? r : r * .5, b = k < 9 ? a : a * 2; if (squares::roof(x + fcos(b) * e, z + fsin(b) * e, y + 2) < high) return false; }
+  if (t > low) for (int k = 0; k < 13; k++) { const double a = k * .7853981633974483, e = !k ? 0 : k < 9 ? r : r * .5, b = k < 9 ? a : a * 2; if (squares::over(x + fcos(b) * e, z + fsin(b) * e, y + 2) < high) return false; }
   near(x - r, z - r, x + r, z + r, [&](Head&, Place&, const Part& q, const Pose& P) { if (any || !(q.flags & SOLID) || q.flags & TREE) return; const double w[3] = {x, 0, z}; double l[3]; P.in(w, l); const i16* B = store().lib->box() + q.box * 6;
     for (int k = 0; k < q.boxes && !any; k++, B += 6) { const double u = hi(0, hi(B[0] * .001 - l[0], l[0] - B[3] * .001)) * ab(P.sx), v = hi(0, hi(B[2] * .001 - l[2], l[2] - B[5] * .001)) * ab(P.sz), d2 = u * u + v * v, at = P.y + clampd(l[2], B[2] * .001, B[5] * .001) * P.r, y0 = at + B[1] * .001 * P.sy, y1 = at + B[4] * .001 * P.sy; any = (d2 < r * r && y1 > low && y0 < high) || (d2 < .25 && y1 > y + .3 && y0 < high); } });
   return !any;

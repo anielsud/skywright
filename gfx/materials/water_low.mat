@@ -22,6 +22,7 @@
 // VERTEX ATTRIBUTES: position -> POSITION (FLOAT3); aDepth -> CUSTOM0 (FLOAT, WATER_VDEPTH)
 // VARIABLES (1 of 5)
 //   vW  v0  xyz the unmoved user-world position (the game's vW), w the ground's depth (aDepth, WATER_VDEPTH)
+//   vSea v1  x how much of the open sea's own depth is taken instead (WATER_VDEPTH: the attribute's second number, 0 where it has none)
 // PARAMETERS
 //   fineGrid float4 (x, z of vertex (0, 0), 1 / spacing, cells); fineTex sampler (R32F, heights - water level, nearest)
 //   outerTex sampler (R16F, linear), outer float4 (origin xy, size, 0)
@@ -39,7 +40,8 @@ material {
     flipUV : false,
     requires : [ custom0 ],
     variables : [
-        { name : vW, precision : high }
+        { name : vW, precision : high },
+        { name : vSea, precision : high }
     ],
     parameters : [
         { type : float4, name : fineGrid, precision : high },
@@ -75,8 +77,10 @@ vertex {
         highp vec3 wU = (getUserWorldFromWorldMatrix() * vec4(w, 1.0)).xyz;
 #if WATER_VDEPTH
         material.vW = vec4(wU, getCustom0().x);
+        material.vSea = vec4(getCustom0().y);
 #else
         material.vW = vec4(wU, 0.0);
+        material.vSea = vec4(0.0);
 #endif
         material.worldPosition.xyz = w + toCam * (lift / max(toCam.y, 0.01));
     }
@@ -120,11 +124,12 @@ fragment {
         bool core = cf.x >= 0.0 && cf.y >= 0.0 && cf.x <= fineGrid.w && cf.y <= fineGrid.w;
 #if WATER_VDEPTH
         th = -variable_vW.w;
-        if (th < -1000.0) { /* (the water of the new ground's squares: 1000 and its least depth. As deep as the open sea beside it is held to be, so no edge shows between the two) */
+        float seaQ = clamp(variable_vSea.x, 0.0, 1.0), own = th; /* (a square's water turns into the open sea's, whose depths are coarser far out, towards a side with no square: no edge shows there) */
+        if (th < -1000.0 || seaQ > 0.0) { /* (the water of the new ground's squares: 1000 and its least depth. As deep as the open sea beside it is held to be, so no edge shows between the two) */
             float least = th + 1000.0; vec4 outerQ = materialParams.outer; bool wetQ = true; th = -80.0;
             if (core) th = fineH(vW.xz, wetQ);
             else if (outerQ.z > 1.0) { vec2 ouv = (vW.xz - outerQ.xy) / outerQ.z; if (ouv.x >= 0.0 && ouv.y >= 0.0 && ouv.x <= 1.0 && ouv.y <= 1.0) th = texture(materialParams_outerTex, ouv).r; }
-            th = min(th, least);
+            th = own < -1000.0 ? min(th, least) : mix(own, min(th, 0.0), seaQ);
         }
 #else
         if (core) th = fineH(vW.xz, wet);

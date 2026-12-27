@@ -166,7 +166,7 @@ static bool padAt(double x, double z, double y, At& o) {
 // on the new ground: what a face of it is to stand on
 static At squareAt(const squares::Face& f, double x, double z) {
   double n[3]; squares::flatN(*f.h, f.t, n); At o = {f.y, {n[0], n[1], n[2]}, squares::KINDS[f.kind].on, 0, 0}; if (squares::wet(f)) { o.type = T_WATER; o.n = UP; return o; }
-  if (f.kind == squares::GROUND) { if (airfield(x, z)) { o.h = hi(f.y, WLD.rwyH); o.n = UP; o.type = T_RUNWAY; } else if (cityLot(x, z)) o.type = T_RUNWAY; else if (n[1] < 0.8) o.type = T_ROCK; }
+  if (f.kind == squares::GROUND) { if (airfield(x, z)) { o.h = hi(f.y, WLD.rwyH); o.n = UP; o.type = T_RUNWAY; } else if (cityLot(x, z)) o.type = T_RUNWAY; else if (f.h->bed && waterOver(x, z, f.y, true, o)) return o; else if (n[1] < 0.8) o.type = T_ROCK; }
   return o;
 }
 // World.groundAt. y: the height of what asks (a deck is the ground for anything not well below it)
