@@ -130,7 +130,8 @@ def toned(L, x0, z0, n, d, g=None):
     g = np.load(cached(L, 'tone.npy')) if g is None else g; hx, hz, S = L['hi']; f = 512 / S; t = (np.arange(n) + .5) * d; at = np.meshgrid((z0 + t - hz) * f - .5, (x0 + t - hx) * f - .5, indexing='ij'); return np.stack([ndimage.map_coordinates(g[..., c], at, order=1, mode='nearest', output=np.float32) for c in range(3)], -1)
 class Photo:
     def __init__(self, L):
-        self.L = L; self.hi = np.asarray(Image.open(f"{ROOT}/assets/real/{L['id']}/hi.jpg")); self.f = self.hi.shape[0] / L['hi'][2]
+        self.L = L; self.hi = np.load(cached(L, 'hi.npy'), mmap_mode='r') # (one copy, whoever reads it: make)
+        self.f = self.hi.shape[0] / L['hi'][2]
     # the place's own over n x n points d m apart from (x0, z0)
     def own(self, x0, z0, n, d):
         hx, hz, _ = self.L['hi']; f = self.f; i0, j0 = int((x0 - hx) * f) - 2, int((z0 - hz) * f) - 2; m = int(n * d * f) + 6; N = self.hi.shape[0]; J, I = np.clip(np.arange(j0, j0 + m), 0, N - 1), np.clip(np.arange(i0, i0 + m), 0, N - 1); A = self.hi[J][:, I].astype(np.float32)
@@ -142,8 +143,9 @@ class Photo:
         o, h = survey(L, x0, z0, N, d); own = self.own(x0, z0, N, d); g = toned(L, x0, z0, N, d); return np.where(h[..., None], lifted(o) * g, own)[k:-k, k:-k]
 def make(L, box):
     from concurrent.futures import ProcessPoolExecutor
+    np.save(cached(L, 'hi.npy'), np.asarray(Image.open(f"{ROOT}/assets/real/{L['id']}/hi.jpg")))
     fine = choose(L); i0, j0, i1, j1 = tiles(L); out = f"{ROOT}/assets/real/{L['id']}/photo"; os.makedirs(out, exist_ok=True); T = [(i, j, bool(fine[j - j0, i - i0])) for j in range(j0, j1) for i in range(i0, i1) if not box or (box[0] <= i < box[2] and box[1] <= j < box[3])]; n = [0, 0]
-    with ProcessPoolExecutor(8, initializer=begin, initargs=(L,)) as ex:
+    with ProcessPoolExecutor(6, initializer=begin, initargs=(L,)) as ex:
         for k, (f, b) in enumerate(ex.map(one, T, chunksize=4)):
             n[f] += b
             if k % 100 == 99: print(f'  {k + 1}/{len(T)}', flush=True)
@@ -155,7 +157,7 @@ def make(L, box):
     json.dump({'v': 1, 'id': h.hexdigest()[:12], 'tile': TILE, 'is': is_}, open(f"{ROOT}/assets/real/{L['id']}/photo.json", 'w'), separators=(',', ':')); print(f'{len(T)} tiles: {n[1] / 1e6:.1f} MB sharp, {n[0] / 1e6:.1f} MB plain; {len(there)} there')
 def begin(L): global PH; PH = Photo(L); PH.out = f"{ROOT}/assets/real/{L['id']}/photo"
 def one(t):
-    i, j, fine = t; a = PH.tile(i, j, FINE if fine else COARSE, fine); p = f'{PH.out}/{i}_{j}.avif'; Image.fromarray(np.clip(a + .5, 0, 255).astype(np.uint8)).save(p, quality=65, speed=4, max_threads=1); return fine, os.path.getsize(p)
+    i, j, fine = t; a = PH.tile(i, j, FINE if fine else COARSE, fine); p = f'{PH.out}/{i}_{j}.avif'; Image.fromarray(np.clip(a + .5, 0, 255).astype(np.uint8)).save(p, quality=66, speed=6, max_threads=1); return fine, os.path.getsize(p)
 
 if __name__ == '__main__':
     L = {**B.LOCS[sys.argv[1]], 'id': sys.argv[1]}; what = sys.argv[2]
