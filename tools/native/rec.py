@@ -2,6 +2,7 @@
 """The recorder's other end (tools/native/app/rec.h: the app to try, built with REPORT=http://THIS_COMPUTER:PORT).
 
   python3 tools/native/rec.py serve DIR [PORT]   takes what the tablet sends (default port 8081) and keeps it in DIR (a problem reported there: NUMBER-00000.json, its picture inside)
+  python3 tools/native/rec.py path DIR START FROM TO ADDRESS   the camera of that flight, from second FROM to TO, to be flown again: the app at that address asks for it as it starts, and its next flight is seen by it (off: DIR/path.bin taken away)
   python3 tools/native/rec.py look DIR [START]   what was slow, and which single frames were odd (START: one start of the app; else the newest)
 
 Odd: something of a frame is unlike the frame before AND the one after, while those two agree. Marks: the player's "I just saw it"."""
@@ -17,8 +18,17 @@ def serve(d, port):
             b = self.rfile.read(n)
             if len(b) != n: return
             open(os.path.join(d, m[1]), 'wb').write(b); self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()
+        def do_GET(self):
+            q = os.path.join(d, 'path.bin'); b = open(q, 'rb').read() if self.path == '/path' and os.path.exists(q) else b''
+            if not b or open(q + '.for').read().strip() != self.client_address[0]: self.send_error(404); return
+            self.send_response(200); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
         def log_message(self, *a): print(self.client_address[0], *a[1:], flush=True)
     http.server.ThreadingHTTPServer(('0.0.0.0', port), H).serve_forever()
+
+def path(d, start, a, b, who):
+    _, R = load(d, start); t = (R['ms'] - R['ms'][0]) / 1000; I = np.flatnonzero((R['state'] == 2) & (t >= a) & (t <= b)); K = ('ex', 'ey', 'ez', 'qx', 'qy', 'qz', 'qw')
+    I = I[np.r_[True, np.any([np.diff(R[k][I]) != 0 for k in K], axis=0)]] # (a refresh with nothing new in it isn't a step of the way)
+    np.stack([t[I] - t[I[0]]] + [R[k][I] for k in K + ('fov',)], 1).astype('<f4').tofile(os.path.join(d, 'path.bin')); open(os.path.join(d, 'path.bin.for'), 'w').write(who); print(len(I), 'places,', round(t[I[-1]] - t[I[0]], 1), 's')
 
 def load(d, start=None):
     F = sorted(glob.glob(os.path.join(d, '*.rec')))
@@ -78,5 +88,6 @@ def look(d, start):
             if k in O: print(f"      {R['ms'][k] - R['ms'][i]:6.0f} ms  {'; '.join(O[k])}")
 
 if __name__ == '__main__':
-    if len(sys.argv) < 3 or sys.argv[1] not in ('serve', 'look'): sys.exit(__doc__)
+    if len(sys.argv) < 3 or sys.argv[1] not in ('serve', 'look', 'path'): sys.exit(__doc__)
+    if sys.argv[1] == 'path': path(sys.argv[2], sys.argv[3], float(sys.argv[4]), float(sys.argv[5]), sys.argv[6]); sys.exit()
     serve(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 8081) if sys.argv[1] == 'serve' else look(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)

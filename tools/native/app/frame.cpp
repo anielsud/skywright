@@ -14,6 +14,15 @@
 #include "rec.h"
 #include "thumbs.h"
 Rec REC; Thumbs EYES;
+/* a flight's camera flown again (rec.py path): from two seconds after a flight has begun, by the clock, over the page's own numbers for a test's camera (game.cpp held) */
+struct Again { std::mutex lock; std::vector<float> way; double from = 0; size_t k = 0; enum { N = 9 };
+    void step(double* in, double now, bool flies) {
+        std::lock_guard<std::mutex> l(lock); const size_t n = way.size() / N; if (n < 2) return; if (!flies) { from = 0; k = 0; return; } if (!from) from = now + 2000; const double t = (now - from) / 1000; if (t < 0) return;
+        const float* w = way.data(); while (k + 2 < n && w[(k + 1) * N] <= t) k++; const float *a = w + k * N, *b = a + N; if (t > w[(n - 1) * N]) { way.clear(); return; } /* (over: the vehicle's own again) */
+        const double u = std::min(1.0, std::max(0.0, (t - a[0]) / std::max(1e-4, double(b[0] - a[0])))); double dot = 0, len = 0; for (int i = 4; i < 8; i++) dot += double(a[i]) * b[i]; in[8] = 1;
+        for (int i = 1; i < N; i++) in[8 + i] = a[i] * (1 - u) + (i >= 4 && i < 8 && dot < 0 ? -b[i] : b[i]) * u; for (int i = 12; i < 16; i++) len += in[i] * in[i]; len = sqrt(len); for (int i = 12; i < 16; i++) in[i] /= len;
+    }
+} AGAIN;
 #endif
 #include "sg_native.h"
 #include "sg_platform.h"
@@ -95,7 +104,7 @@ struct App {
         std::vector<Touch> now_; { std::lock_guard<std::mutex> l(lock); now_.swap(touches); } for (auto& q : now_) { nTouch[q.what]++; if (q.what < 3) { at[0] = q.x; at[1] = q.y; } }
         Block* b = gBlock; { double v[NUMBERS]; const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->page.load(std::memory_order_acquire); take(v, b->in); std::atomic_thread_fence(std::memory_order_acquire); if (!(c & 1) && b->page.load(std::memory_order_relaxed) == c) memcpy(in, v, sizeof in); else torn++; if (own) gCopy.unlock(); } /* (caught in the middle of being written: last frame's do) */
 #ifdef SKY_REC
-        const double gap = recLast ? ms - recLast : 0, cpu0 = Rec::cpuNow(); recLast = ms;
+        const double gap = recLast ? ms - recLast : 0, cpu0 = Rec::cpuNow(); recLast = ms; AGAIN.step(in, now(), REC.at[Rec::state] == 2);
 #endif
         const double t0 = now(); sized(); const Frame f{ dt, t, now(), w, h, pw, ph, now_.data(), int(now_.size()), in, out, sg_frame_ready() != 0, windows }; { std::lock_guard<std::mutex> l(gCross); game_borderIn(gBorder); } game_borderHear(gBorder); filesDeliver();
 #ifdef SKY_REC
@@ -170,5 +179,6 @@ JNI(void, gone)(JNIEnv*, jclass) { std::lock_guard<std::mutex> l(gCross); if (gB
 #ifdef SKY_REC
 extern "C" JNIEXPORT jbyteArray JNICALL Java_com_skywright_frame_Rec_recTake(JNIEnv* E, jclass) { const std::vector<uint8_t> b = REC.take(); jbyteArray a = E->NewByteArray(jsize(b.size())); if (a) E->SetByteArrayRegion(a, 0, jsize(b.size()), (const jbyte*)b.data()); return a; }
 extern "C" JNIEXPORT void JNICALL Java_com_skywright_frame_Rec_recMark(JNIEnv*, jclass) { REC.saw(); EYES.saw(); }
+extern "C" JNIEXPORT void JNICALL Java_com_skywright_frame_Rec_recPath(JNIEnv* E, jclass, jbyteArray b) { std::vector<float> w(size_t(E->GetArrayLength(b)) / 4); E->GetByteArrayRegion(b, 0, jsize(w.size() * 4), (jbyte*)w.data()); std::lock_guard<std::mutex> l(AGAIN.lock); AGAIN.way.swap(w); }
 extern "C" JNIEXPORT jbyteArray JNICALL Java_com_skywright_frame_Rec_recSeen(JNIEnv* E, jclass) { const std::vector<uint8_t> b = EYES.take(); jbyteArray a = b.empty() ? nullptr : E->NewByteArray(jsize(b.size())); if (a) E->SetByteArrayRegion(a, 0, jsize(b.size()), (const jbyte*)b.data()); return a; }
 #endif
