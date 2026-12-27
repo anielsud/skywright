@@ -55,7 +55,7 @@ int m_near(double, double) { stop("m_near: the roads are baked, never in the app
 NOT_YET(double, p_door, (int asks, int what, double, double, double, double), "src/squares.js, layout/runtime.js, roadsK.js (kern/door.h: the ground's and the roads' files and jobs)")
 extern "C" void game_arColours(double* q, int n);
 extern "C" double p_living(int what, double a, double b, double, double) { if (what == 1) game_arColours((double*)(uptr)a, (int)b); else if (what == 0) stop("not in the app yet: p_living(0), on the website src/peopleK.js (the crowd's old streets)"); return 0; } // (kern/living.h: the grass's colours, straight; its lanes aren't used: no job is ever sent)
-NOT_YET(double, p_street, (int what, double, double, double, double), "src/trafficK.js (kern/traffic.h: the old roads' points and surface, the walker knocked)")
+NOT_YET(double, p_street, (int what, double, double, double, double), "src/trafficK.js (kern/traffic.h: the old roads' points and surface)")
 NOT_YET(void, p_ask, (int what, double, double, double), "src/flightK.js (kern/flight.h: a world that is not a World's, tests alone)")
 NOT_YET(int, p_chunk, (int what, int), "src/layout/runtime.js (kern/world.h: a layout's chunk stood on)")
 NOT_YET(double, p_outside, (uptr, double what, double), "src/worldK.js (kern/world.h: the ground past the grids of a place not made here)")

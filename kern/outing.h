@@ -3,7 +3,7 @@
 //   the parts    what each part is, from a file made of the parts list (tools/native/app/parts.mjs), opened once
 //   the words    a flight's own (run.h Sortie::cfg, JSON), as the page sends them. `stock`: which of the stock designs flies; without it the one on the hangar's bench (records.h)
 //   the World    the place it is in now (here.h): its weather, runways and ground are its making's (place.h)
-// Missing, for others make it: the vehicle's figure and its crew (vessel.h, aboard.h), its lamps, its seats' views and screens, the traffic, what stands about. None is made up: a flight does without.
+// Missing, for others make it: the vehicle's figure and its crew (vessel.h, aboard.h), its lamps, its seats' views and screens, what stands about. None is made up: a flight does without.
 #pragma once
 #include "step.h"
 #include "starts.h"
@@ -57,7 +57,7 @@ static bool lane(Spot& s) { if (!s.road || s.found) return false; double o[6]; i
 static const char* const STARTS[] = {"runway", "air", "water", "approach", "pad", "park", "road", "evel", "marina", "waterpark"}; // (starts.h's, in its order: src/startChoice.js IDS)
 
 struct Flying {
-  OnePlace* home; Sortie* S; i32* n; double* d; Fx* fx; Play* play; Eye* eye; Perch* rig; Whole* round; Afoot* afoot; Sight* sight; Caller* caller; Race* race; Approach* landing; Going* going; Picture* pic; i32* seats; int start, kind, strip; double t, stall; V3 from; Spot at; double wings; bool tail, spins; // (strip, stall: the runway it begins at and its stalling speed, for what the page is told: records.h)
+  OnePlace* home; Sortie* S; i32* n; double* d; Fx* fx; Play* play; Eye* eye; Perch* rig; Whole* round; Afoot* afoot; Sight* sight; Caller* caller; Race* race; Approach* landing; Going* going; Picture* pic; i32* seats; abroad::Abroad out; int start, kind, strip; double t, stall; V3 from; Spot at; double wings; bool tail, spins; // (strip, stall: the runway it begins at and its stalling speed, for what the page is told: records.h)
 
   // P: the design, n of them; upright: it stands on its tail. In the place it is to fly in. false: it can't (why)
   bool begin(Sortie* s, RoState* read, const bench::Part* P, int nP, bool upright, const Words& w) {
@@ -91,9 +91,15 @@ struct Flying {
       G.smokes = smokes; G.spawn = G.rwyH = W.data->spot.rwyH; G.north = W.data->spot.north; static const char* const SPACES[] = {"open", "alpine", "canyon", "islands"}; G.place = among(W.data->id, SPACES, 4, 0); G.ctl = ctl; G.shut = 0; G.fov = 60;
       if (landing) { const char* name = landing->end > 0 ? Y.name : Y.back; spText(&G, Going::RUNWAY, name, border::Border::len(name)); } cannons(P, row, np);
       { AtHome z; char* t = S->names; int left = (int)sizeof S->names - 2; for (int k = 0; k < np; k++) { const char* q = nth(KIT.names, P[row[k]].id); const int m = border::Border::len(q) + 1; if (m > left) break; memcpy(t, q, (u32)m); t += m; left -= m; } *t = t[1] = 0; }
+      goesAbout(R, G);
       h.engineRunning = play->out.on;
     }
     S->made(p_clock(), kind, real); if (at.says) S->later(p_clock(), 3800, Sortie::T_PARK); S->stays = going->shut != 0; return true;
+  }
+  // what goes about there, and what it can do to you and you to it (last: it takes the arena)
+  void goesAbout(void** R, Going& G) {
+    Making& W = theMaking(); if (abroad::F_.on) out.begin(W); play->stunts = W.built ? W.built->stunts : 0; play->water = W.built ? W.built->water : 0; play->street = out.street; R[Whole::STREET] = out.street; R[Whole::MOVERS] = out.movers; if (out.movers) { R[Whole::NAV_HELI] = out.lit(game::HELI); R[Whole::NAV_PLANE] = out.lit(game::PLANE); }
+    rdGoes(afoot, 0, out.down, out.folk, seats); G.with[Going::LAMPS] = out.lights;
   }
   Peers* together() const { return S->B->take<border::Online>().on != 0 ? S->B->its<Peers>(border::Online::NO) : 0; } // (the others, in a session)
   // put where it starts, on the ground or the water
@@ -123,13 +129,13 @@ struct Flying {
   }
   // ---- a frame's step. aspect: the picture's -> whether it was flown (else it's paused)
   bool step(double dt, double aspect) {
-    Whole::In& I = round->in; const Head& h = *(const Head*)d; I.now = p_clock(); I.built = WLD.nsh != 0; I.surf = 0; I.seen = 1; I.deck = __builtin_nan(""); I.boat = h.isBoat; I.clock = t - 4140 * fl(t / 4140); I.fresh = 0; I.at = eye->out.at; 
-    Going& G = *going; G.aspect = aspect; G.t = t; lens(aspect); const bool flown = G.step(dt); if (flown) t += dt; G.fov = eye->out.fov > 0 ? eye->out.fov : 60; return flown;
+    Whole::In& I = round->in; const Head& h = *(const Head*)d; I.now = p_clock(); I.built = WLD.nsh != 0; I.surf = 0; I.seen = 1; I.deck = __builtin_nan(""); I.boat = h.isBoat; I.clock = t - 4140 * fl(t / 4140); I.at = eye->out.at; { Making& W = theMaking(); I.fresh = W.streets_ && !sqReady(W.streets_); if (out.folk) crStep(out.folk, I.at.x, I.at.y, I.at.z, t, 0); }
+    Going& G = *going; G.aspect = aspect; G.t = t; G.crowdT = out.folk ? I.clock : 0; G.carsT = t; lens(aspect); const bool flown = G.step(dt); if (flown) t += dt; G.fov = eye->out.fov > 0 ? eye->out.fov : 60; return flown;
   }
   // how its picture is taken, from its camera: P: the lens (its first and sixth numbers are the lens's own), half: the core's half side, reach: how far the far ground goes
   const double* picture(const double* P, double dt, bool full, double reach) { Picture::In& I = pic->in; const Eye::Out& E = eye->out; I.at = E.at; I.q = E.q; I.wide = P[0]; I.tall = P[5]; I.half = theMaking().half; I.reach = reach; going->picture(*pic, dt, full); return &pic->out.u; }
   void end() {
-    if (going) spEnd(going); if (play) plEnd(play); if (round) rdEnd(round); if (fx) fxEnd(fx); if (eye) rigEnd(eye); if (pic) pcEnd(pic); hfree(sight); hfree(caller); hfree(race); hfree(landing); hfree(afoot); hfree(rig); hfree(seats); hfree(n); memset((void*)this, 0, sizeof *this);
+    out.end(); if (going) spEnd(going); if (play) plEnd(play); if (round) rdEnd(round); if (fx) fxEnd(fx); if (eye) rigEnd(eye); if (pic) pcEnd(pic); hfree(sight); hfree(caller); hfree(race); hfree(landing); hfree(afoot); hfree(rig); hfree(seats); hfree(n); memset((void*)this, 0, sizeof *this);
   }
 };
 enum { PART_IN = 16 }; static Row<bench::Part> DESIGN; static bool UPRIGHT; // (the one that flies next)
@@ -182,9 +188,16 @@ EX(ogLand) const Lent* ogLand() {
 }
 EX(ogLent) void ogLent() { plLet(0); }
 // what is known of it for the choice of what its layers may need warmed (stage.h fact; the rest stays unsaid, and holds either way)
-EX(ogFacts) void ogFacts(i8* f) { const game::Making& m = game::theMaking(); const auto& w = m.wx->s; const bool storm = w.dark > 0 || w.storm != 0; f[fact::city] = m.data->spot.city != 0; f[fact::reef] = m.bed && m.bed->reef != 0; f[fact::shore] = m.bed && m.bed->ni != 0; f[fact::rain] = w.rain > 0; f[fact::snow] = w.snow > 0; f[fact::cover] = w.cover > 0.01; f[fact::lamps] = w.lightsK > 0.29 || storm; f[fact::unlit] = w.lightsK < 0.31 || storm; f[fact::lights] = w.night != 0 || w.dark > 0.5 || storm; }
+EX(ogFacts) void ogFacts(i8* f) { const game::Making& m = game::theMaking(); const auto& w = m.wx->s; const bool storm = w.dark > 0 || w.storm != 0; f[fact::city] = m.data->spot.city != 0; f[fact::crowd] = m.folk != 0; f[fact::reef] = m.bed && m.bed->reef != 0; f[fact::shore] = m.bed && m.bed->ni != 0; f[fact::rain] = w.rain > 0; f[fact::snow] = w.snow > 0; f[fact::cover] = w.cover > 0.01; f[fact::lamps] = w.lightsK > 0.29 || storm; f[fact::unlit] = w.lightsK < 0.31 || storm; f[fact::lights] = w.night != 0 || w.dark > 0.5 || storm; }
 // what its hills shade, by the light as it is now (src/world.js relit): ms more of it, if the light has moved -> 1: all of it is there anew (ogLand's shade), to be sent
 namespace game { struct Shading { V3 at; i32 has, busy; };
 EX(ogShade) int ogShade(Shading* s, double ms) { const V3 d = theMaking().wx->s.lightDir; if (!s->has || len(d - s->at) > 0.01) { s->has = s->busy = 1; s->at = d; plShade(d.x, d.y, d.z); } if (!s->busy || plShadeRows(ms) > 0) return 0; s->busy = 0; return 1; } }
+// what goes about on this flight (abroad.h): the street, its signals, the movers, whether its birds are gulls, how many boats; which lamps the plane in the circuit has lit, the helicopter (0: there is none); the streets' clock
+EX(ogGoes) const double* ogGoes(const Flying* F) { if (!F || !F->out.street) return 0; static double o[8]; const auto p = [](const void* a) { return (double)(uptr)a; }; const game::abroad::Abroad& A = F->out; const auto lit = [&](int k) { return A.movers->R[k].on ? p(A.nav[k].on) : 0; }; const double q[8] = {p(A.street), p(A.lights), p(A.movers), A.street->nF ? A.street->F[0].gull : 0, (double)A.movers->nB, lit(game::PLANE), lit(game::HELI), F->round->in.clock}; memcpy(o, q, sizeof o); return o; }
+EX(ogFallers) game::Fallers* ogFallers(Flying* F) { return F->out.down; } // (those of the crowd knocked over: a figure each is still to be made, afoot.h flFigure. 0: no crowd here)
+// (tests) what of it there is: the new roads' cars that are on a road, how fast all the cars go, together, birds alive, boats, the first one's x and z, the helicopter's place, the plane's, squares with people in them, people drawn, those down, signals near
+EX(ogAbout) const double* ogAbout(const Flying* F) {
+  static double o[18]; memset(o, 0, sizeof o); if (!F || !F->out.street) return o; const game::abroad::Abroad& A = F->out; game::Street& S = *A.street; using game::put; areset(); double* w = anew<double>((S.nc + 1) * 12); o[0] = S.where(w); for (int k = 0; k < S.nc; k++) o[1] += S.C[k].v; for (int k = 0; k < S.nB; k++) o[2] += S.B[k].alive != 0;
+  o[3] = A.movers->nB; if (A.movers->nB) { o[4] = A.movers->B[0].x; o[5] = A.movers->B[0].z; } put(o + 6, A.movers->R[game::HELI].p); put(o + 9, A.movers->R[game::PLANE].p); if (A.folk) { o[12] = A.folk->said.chunks; o[13] = A.folk->said.people; } if (A.down) o[14] = A.down->n; if (A.lights) o[15] = A.lights->nNear; return o; }
 EX(ogEnd) void ogEnd(Flying* F) { F->end(); hfree(F); }
 #undef OG

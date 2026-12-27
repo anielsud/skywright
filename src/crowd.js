@@ -40,11 +40,10 @@ const PEOPLE = await (async () => {
 })();
 
 // ---------- knocked over (#625): a person hit swaps out of the instanced crowd into a figure of their own ----------
-// Their figures are made ahead (while the place loads) in marker colours; a knocked person is one of them in their own
+// Their figures are made ahead (while the place loads: kern/folk.cpp fkStruck) in marker colours; a knocked person is one of them in their own
 // clothes, skin and hair (making one at the moment of the hit would stall the frame). It tumbles, lies a moment, gets up,
 // and goes back into the crowd where it stood up, walking on: kern/afoot.h Fallers, six down at once at most (about half a
 // millisecond a frame each on the tablet).
-const MARK = { head: 'bare', glasses: false, suit: 0xff0000, suit2: 0x00ff00, boot: 0x0000ff, trim: 0x2a2c2e };
 
 // (told before a World is built, which makes its people: kern/placeRest.h crowd; 0: no figures, or nothing to draw them on)
 export const strideOf = () => (PEOPLE && typeof document !== 'undefined' ? PEOPLE.meta.stride : 0);
@@ -59,7 +58,7 @@ export class Crowd {
     this.group = new Place('crowd'); world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
     this.figures = PEOPLE;
     this.furnished = this.level >= 2; // (the street furniture: gfx/layers/furniture.js)
-    this.down = new FallersK(world.group, () => Crew.of('light', 'none', { stand: true, seed: 0, over: MARK }));
+    this.down = new FallersK(world.group, () => Crew.struck());
     this.chunks = new Map(); this.k = null; // (the layout's chunks that are in, by name)
     world.layout.onChunk((c, on) => { if (on) this.come(c); else this.go(c.k); });
     for (const c of world.layout.active?.values?.() || []) this.come(c);

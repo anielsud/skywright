@@ -4,7 +4,7 @@
 #include "placeSkyline.h"
 namespace game {
 static double FOLK_STRIDE = 0; // (the walk's stride, of the people's own file, assets/people/crowd.json; 0: the file isn't here, nobody walks)
-void Making::crowd() { const char* i = data->id; if (!lay || !(FOLK_STRIDE > 0) || !(i[0] == 'n' && i[1] == 'y' && i[2] == 'c' && !i[3])) return; const double d[5] = {data->north, data->lat0, data->lon0, FOLK_STRIDE, 1}; folk = crNew(d, tier, 0); }
+void Making::crowd() { const char* i = data->id; if ((!lay && !streets_) || !(FOLK_STRIDE > 0) || !(i[0] == 'n' && i[1] == 'y' && i[2] == 'c' && !i[3])) return; const double d[5] = {data->north, data->lat0, data->lon0, FOLK_STRIDE, 1}; folk = crNew(d, tier, 0); if (!lay) crRoads(folk, 0); } // (with no layout: on the squares' own pavements, as they come)
 
 // by tier: chunks, shards of glass, mounds of rubble, fires there may be at once; and how thick the dust
 static Wreck* wreckOf(int tier) {

@@ -37,6 +37,7 @@ void figOutline(Figure* f, void* shade);                               // its ou
 int figLeft(const Figure* f);                                          // how many of its parts are still on
 std::string figSays(const Figure* f);
 // whoever gets out of it: a figure for the first aboard, made the first time, who isn't in their seat then (src/roundK.js outs) -> kern/afoot.h's Walker; and back in
+struct Fallers; void figStruck(Figure* f, Fallers* L);                 // figures for those of the crowd it knocks over (kern/afoot.h), made ahead; drawn with it while they are down
 struct Walker; Walker* figOuts(Figure* f); void figBack(Figure* f);
 // the one on the hangar's bench: of a design (rows as designs_stockAll has them), no flight's. quick: its skins coarse, no small fittings, nobody aboard. figEnd(f, nullptr) when done with
 Figure* figBench(const double* parts, int n, const std::string& livery, bool quick, std::string& why);

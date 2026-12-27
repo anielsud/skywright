@@ -15,7 +15,7 @@
 namespace game {
 // what the page is asked: a stretch of an old road's points (POINTS: road, first point, how many, where to: x, y, z and whether it is on a deck or in a tube, 4 each), the baked layout's
 // surface at x, z where it is in (SURF: NaN, not there; KIND: what it is, -1), the walker knocked over (KNOCK: 1, he is) or pushed
-enum { Q_POINTS, Q_SURF, Q_KIND, Q_KNOCK, Q_PUSH };
+enum { Q_POINTS, Q_SURF, Q_KIND };
 #ifdef __wasm__
 IMPORT(street) double p_street(int what, double a, double b, double c, double d);
 #else
@@ -31,6 +31,7 @@ struct Car { CAR(D_) }; // (next: the lane after this one: -2 not chosen, -1 non
 struct Model { MODEL(D_) double more[39]; }; // (only: the smallest kind of new road it drives on, ways.h l_class; lod0..: its shapes' numbers, lod3 the new roads' cars' alone; h, t: its two head and tail lamps; w0..: x, y, z, radius, shape a wheel, up to 8)
 static const char TNAMES[] = CAR(S_) "|" MODEL(S_);
 
+struct Walker; static bool hitBy(Walker* w, double vx, double vz, double y, double sp); static void shovedBy(Walker* w, double x, double z); // (whoever is on foot, by a car: afoot.h)
 struct Lane; struct Graph; struct Tip; struct Move { i32 A, B, T, n; double p[10]; Move* more; }; // (the way from A onto B: its turn curve's lane T (-1 none), its line through the junction)
 struct Lane {
   double *x, *y, *z, *L; u8* fix; i32 n; double total, speed, cx, cz, r, off, last, kin, outRoll; // (L: the length to each point; fix: a point whose height is final)
@@ -291,7 +292,7 @@ struct Street {
   // whether he can be knocked over. O: the hardest shove's closing speed, whether he was knocked over
   // birds within r of a point: struck (their places left in to)
   int strike(V3 p, double r, double* to) { int n = 0; for (int k = 0; k < nF; k++) { Flock& f = F[k]; const V3 e = f.c - p; if (dot(e, e) > (r + 60) * (r + 60)) continue; for (int i = (int)f.i0; i < (int)f.i1; i++) { Bird& b = B[i]; const V3 q = b.p - p; if (b.alive && dot(q, q) < r * r) { b.alive = 0; game::put(to + n++ * 3, b.p); } } } return n; }
-  void contacts(Vehicle* A, double id, double* w) {
+  void contacts(Vehicle* A, double id, double* w, Walker* you) {
     FL.O[0] = FL.O[1] = 0; int n = 0; for (int k = 0; k < nNear; k++) { Lane& L = *lanes[nearL[k]]; for (int j = 0; j < L.nq; j++) { const Car& c = C[L.q[j]]; if (c.at == frame && !c.tow) close[n++] = L.q[j]; } } for (int k = 0; k < nLoose; k++) close[n++] = loose[k]; if (!n) return;
     double cx = 0, cz = 0, pr = 0, ay = 0; if (A) {
       Flight F(*A); double alive = 0; for (int i = 0; i < A->np; i++) alive += A->P[i].alive != 0; if (id != boxId || alive != boxN) { F.makeBox(); memcpy(box, F.box, sizeof box); boxId = id; boxN = alive; }
@@ -308,11 +309,11 @@ struct Street {
         F.v.x += jn * nx - jt * tx; F.v.z += jn * nz - jt * tz; c.vx += dvx; c.vz += dvz; c.w = clampd(c.w + ((rz * dvx - rx * dvz) * 12) / (m.L * m.L + m.W * m.W), -5, 5); FL.O[0] = hi(FL.O[0], -vn);
       }
     }
-    double bump = FL.O[0], down = 0; // (O is anyone's: the page's answers go through it)
+    double bump = FL.O[0], down = 0; // (O is anyone's)
     if (w && w[5]) for (int k = 0; k < n; k++) {
       Car& c = C[close[k]]; const Model& m = mod(c); if (ab(w[1] - c.py) > 1.5) continue; double nx, nz, push; if (!outOf(c.px, c.pz, c.hx, c.hz, m.L * 0.5, m.W * 0.5, w[0], w[2], 0.3, true, nx, nz, push)) continue;
-      const double vx = c.loose ? c.vx : c.hx * c.v, vz = c.loose ? c.vz : c.hz * c.v, sp = hyp2(vx, vz); if (sp > KNOCK_V && m_street(Q_KNOCK, vx, vz, c.py + 0.7, sp) > 0) { down = 1; if (!c.loose) c.v *= 0.6; break; }
-      m_street(Q_PUSH, nx * push, nz * push, 0, 0); w[0] += nx * push; w[2] += nz * push; w[3] = w[0]; w[4] = w[2];
+      const double vx = c.loose ? c.vx : c.hx * c.v, vz = c.loose ? c.vz : c.hz * c.v, sp = hyp2(vx, vz); if (sp > KNOCK_V && hitBy(you, vx, vz, c.py + 0.7, sp)) { down = 1; if (!c.loose) c.v *= 0.6; break; }
+      shovedBy(you, nx * push, nz * push); w[0] += nx * push; w[2] += nz * push; w[3] = w[0]; w[4] = w[2];
     }
     // what is in the way: you, your vehicle, the knocked cars
     double ob[8 + 4 * 32]; int no = 0; auto add = [&](double x, double y, double z, double r) { if (no < 34) { double* o = ob + no++ * 4; o[0] = x; o[1] = y; o[2] = z; o[3] = r; } }; if (w) add(w[3], w[1], w[4], 0.5); if (A) add(cx, ay, cz, lo(6, pr * 0.75)); for (int k = 0; k < nLoose; k++) { const Car& c = C[loose[k]]; add(c.px, c.py, c.pz, hi(mod(c).W * 0.5, mod(c).L * 0.35)); }

@@ -9,11 +9,13 @@
 //   wmEnd    gone, whatever it had come to: its place, its roads', what it had in the session's memory
 // Once READY it can be flown in (after worldIn): the ground, the water, the roads, the trees, the houses and what knocks them down are all where a flight reads them (ground.h, world.h, hits.h); numbers: plSay
 // The models of what stands there (placeModels.h) are to be in before, as the place's files are: the loader sees to it
-// Not made here: the people, without a layout to walk on
+//            WITH_FOLK: the files of what goes about there (abroad.h) are waited for too, and a city has its people
+// Not made here: what goes about, which is a flight's (abroad.h Abroad)
 #pragma once
 #include "placeRest.h"
+#include "abroad.h"
 namespace game { namespace whole {
-enum { MORE = 1, READY = 0, WAITS = -1, FAILED = -2, AT_START = 1, BY_HELI = 2, WITH_ALL = 4 };
+enum { MORE = 1, READY = 0, WAITS = -1, FAILED = -2, AT_START = 1, BY_HELI = 2, WITH_ALL = 4, WITH_FOLK = 8 };
 typedef crew::There Here;
 // the plants' file, which is the session's: asked for by the first World that wants it. How it stands
 static bool asked;
@@ -35,13 +37,13 @@ static void near(Making& M, const double* cam, double ms = 0) {
   else if (M.towns) { Towns& T = *M.towns; if (T.going || T.near(cam[0], cam[2])) T.more(ms > 0 ? ms : 3); finerStep(1, 0x7fffffff); }
 }
 static int more(double ms) {
-  Making& M = theMaking(); const double t = p_clock(); if (M.why[0]) return FAILED; if (const int s = plantsIn()) { if (s == FAILED) M.stop(plants::file().why, ""); return s; }
+  Making& M = theMaking(); const double t = p_clock(); if (M.why[0]) return FAILED; if (const int s = plantsIn()) { if (s == FAILED) M.stop(plants::file().why, ""); return s; } if (M.of & Making::OF_FOLK) if (const int s = abroad::ready()) { if (s > 0) return WAITS; M.stop(abroad::F_.why, ""); return FAILED; }
   const i32 how = TOWN_HOW; if (!M.streets_) TOWN_HOW = SKY_BARE; int k; do k = M.next(); while (k > 0 && (ms <= 0 || p_clock() - t < ms)); TOWN_HOW = how; if (M.streets_) { const double cam[5] = {M.startX, M.data->spot.rwyH + 20, M.startZ, 0, 0}; near(M, cam, ms > 0 ? ms : 100); if (const char* no = sqBroken(M.streets_); *no) { M.stop(no, ""); return FAILED; } } if (k > 0) return MORE; if (k < 0) { if (!M.why[0]) M.stop("a file of the place is not in", ""); return FAILED; } if (M.streets_) { Here h(&NOWHERE); if (!sqReady(M.streets_)) return WAITS; } if (M.sky_ && M.streets_) { citystream::Stream* S = M.sky_->S; if (S->why[0] || S->broken) { M.stop(S->why[0] ? S->why : M.data->more->why, ""); return FAILED; } if (!csReady(S)) return WAITS; if (M.sky_->waits) { M.sky_->waits = 0; csLater(S); } } solid(M); return READY;
 }
 } }
 #define WM game::whole
 EX(wmNew) OnePlace* wmNew(nature::PlaceData* P, int tier, u32 seed, const double* d, int what, game::Laying* lay) {
-  OnePlace* W = worldNew(); if (!W) return 0; squares::Going* sq = 0; if (what & WM::WITH_ALL) { WM::Here h(&NOWHERE); sq = sqPlace(P, tier, 0, game::crew::theirs()); } WM::Here h(W); const double o[6] = {d[0], d[1], d[2], (double)seed, d[3], d[4]}; plOpen(P, lay, o, tier, Making::OF_STORED | (what & WM::AT_START ? Making::OF_START : 0) | (what & WM::BY_HELI ? Making::OF_HELI : 0), sq != 0); game::Making& M = game::theMaking(); M.streets_ = sq; if (sq) { AtHome s; sq->ears.push({&M, WM::planted, 0}); } plHas(Making::FILES); return W;
+  OnePlace* W = worldNew(); if (!W) return 0; squares::Going* sq = 0; if (what & WM::WITH_ALL) { WM::Here h(&NOWHERE); sq = sqPlace(P, tier, 0, game::crew::theirs()); } WM::Here h(W); const double o[6] = {d[0], d[1], d[2], (double)seed, d[3], d[4]}; plOpen(P, lay, o, tier, Making::OF_STORED | (what & WM::AT_START ? Making::OF_START : 0) | (what & WM::BY_HELI ? Making::OF_HELI : 0) | (what & WM::WITH_FOLK ? Making::OF_FOLK : 0), sq != 0); game::Making& M = game::theMaking(); M.streets_ = sq; if (sq) { AtHome s; sq->ears.push({&M, WM::planted, 0}); } plHas(Making::FILES); return W;
 }
 EX(wmMore) int wmMore(OnePlace* W, double ms) { WM::Here h(W); return WM::more(ms); }
 EX(wmNear) void wmNear(OnePlace* W, const double* cam) { WM::Here h(W); WM::near(game::theMaking(), cam); }

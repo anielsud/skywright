@@ -4,7 +4,8 @@
 //   on a flight     the World's sky, clouds, rain and snow, its ground out to the haze, its water, trees and grass, a small place's houses, a city's streets, buildings, signs, bridges and statue, the railways and cables, the airport, the parks, the marina and the launch pad; the vehicle with all that is its (figure.cpp), its shadow, beams and head-up display, its smoke and flashes
 //   in the hangar   the building, what stands in it, its floor (hall.cpp) and the vehicle on the bench (yardHost.cpp)
 //   else            (nothing on the bench: the test page) a sky of its own to look at: a finger off the page looks round, the page's first number is the hour
-// Not drawn yet: roads but a city's new streets, people, traffic, what is knocked down, parked planes, moored boats, the launch stand (tools/native/APP.md). None is made up.
+//                   and round it the traffic, the birds, the boats, the plane in the circuit, the helicopter and a city's people (living.h)
+// Not drawn yet: roads but a city's new streets, what is knocked down, parked planes, moored boats, the launch stand (tools/native/APP.md). None is made up.
 #include "frame.h"
 #include "run.h"
 #include "yardHost.h"
@@ -58,6 +59,7 @@ enum { LEAF, STONE, STONE_N, SUN_SHADE }; // (kern/grove.h, src/groveK.js PIC)
 enum { U_BLOOM = 4, U_THRESHOLD, U_WARMTH, U_SATURATION, U_NEAR, U_FAR, U_CONTRAST }; // (kern/picture.h Out)
 static double num(const void* p) { return double(uintptr_t(p)); }
 
+#include "living.h"
 static void gone(Figure* f);
 static struct Game {
     StageHost host; AAssetManager* files = nullptr; Air* A = nullptr; Stage* S = nullptr; Show* show = nullptr; Cells w, in; Records t; Shown *air = nullptr, *slots = nullptr; bool fresh = true;
@@ -143,13 +145,13 @@ static struct Game {
             const uint32_t id = texture(uint32_t(wide), uint32_t(high), SG_TEX_SRGB8_A8, levels(uint32_t(std::max(wide, high)))); fill(id, 0, uint32_t(wide), uint32_t(high), up.data(), up.size()); t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); paves[k] = id; });
         host.finish();
     }
-    const std::vector<const char*> WORLDS = { "world.sky", "world.clouds.mesh", "world.deck", "world.space.sheet", "world.rain", "world.snow", "world.terrain", "world.patch", "world.detail", "world.water", "world.tiles.group", "farfield", "world.flora.group", "world.flora.cover", "canopy", "world.streams.group", "world.falls.group", "world.towns.chunks", "world.towns.river", "airport.ground", "airport.lights", "airport.nameBoard", "airport.fence", "world.papi", "world.rabbit", "world.airfield.signs", "world.airportLOD", "world.radar", "world.beacon", "world.sock", "stuntPark", "evelJump", "evelJump-chute", "waterPark", "world.pad.group", "world.marina.group", "world.helipads.group", "world.squares", "world.parts", "world.towns.city", "world.towns.signs", "world.towns.bridges", "world.towns.bridgeLights", "world.towns.landmarks", "world.towns.rails", "fx", "fx.flash" }, FLIGHTS = { "F.ac.root", "F.ac.crew", "F.ac.softShadow", "F.nav", "F.hud" };
+    const std::vector<const char*> WORLDS = { "world.sky", "world.clouds.mesh", "world.deck", "world.space.sheet", "world.rain", "world.snow", "world.terrain", "world.patch", "world.detail", "world.water", "world.tiles.group", "farfield", "world.flora.group", "world.flora.cover", "canopy", "world.streams.group", "world.falls.group", "world.towns.chunks", "world.towns.river", "airport.ground", "airport.lights", "airport.nameBoard", "airport.fence", "world.papi", "world.rabbit", "world.airfield.signs", "world.airportLOD", "world.radar", "world.beacon", "world.sock", "stuntPark", "evelJump", "evelJump-chute", "waterPark", "world.pad.group", "world.marina.group", "world.helipads.group", "world.squares", "world.parts", "world.towns.city", "world.towns.signs", "world.towns.bridges", "world.towns.bridgeLights", "world.towns.landmarks", "world.towns.rails", "world.crowd.group", "world.crowd.furn", "fx", "fx.flash" }, FLIGHTS = { "traffic.cars", "traffic.signals", "traffic.birds", "traffic.boats", "traffic.pattern", "traffic.heli", "F.ac.root", "F.ac.crew", "F.ac.softShadow", "F.nav", "F.hud" };
     void open(const Ran& r) {
         close(); home = r.home; W = r.weather; game_worldIn(home); game_penFresh(0); const Lent G = *game_ogLand(); const double* n = game_cuSize(r.tier); near = game_cuNew(int(n[0]), int(n[1]), n[2], G.city != 0); game_worldIn(nullptr); city = G.city; side = uint32_t(G.SR); shading = {}; tier = r.tier; worlds++; if (!paves[0]) paving();
         view(WORLDS, r.tier, r.place->id);
         const auto at = [](double p) { return (const void*)(uintptr_t)p; }; picture(ALB, uint32_t(G.W), SG_TEX_SRGB8_A8, at(G.alb), 4, true, MIPS | aniso()); picture(NOR, uint32_t(G.W), SG_TEX_RGBA8, at(G.nor), 4, true, MIPS | aniso()); picture(SHADE, side, SG_TEX_RGBA8, at(G.shade), 4, false, LINEAR | aniso());
         photo(NEAR_, r.place->photo[0]); photo(FAR_, r.place->photo[1]); const uint8_t bare[1] = { 0 }; if (G.cover) picture(COVER, uint32_t(G.nCover), SG_TEX_R8, at(G.cover), 1, true, MIPS); else picture(COVER, 1, SG_TEX_R8, bare, 1, false, LINEAR); for (int k = 0; k < 3; k++) { pic[PAVES + k][0] = paves[k]; pic[PAVES + k][1] = MIPS | REPEAT | aniso(); }
-        soil = game_soilNew(); tell(1080, 1); const double s = num(soil), a = num(A); layer("world.terrain", { s, G.H, G.N, G.half, G.step }); layer("world.patch", { s, num(near) }); layer("world.detail", { s, num(near) }); game_worldIn(home); memcpy(around, game_arOf(), sizeof around); game_worldIn(nullptr); if (G.bed) { double k[6] = {}; if (around[AR_LAKES]) memcpy(k, at(around[AR_LAKES]), sizeof k); layer("world.water", { a, G.bed, k[0], k[1], k[2], k[3], k[4], k[5] }); } stood(s, a, r); cityUp(s); aloft((Field*)at(G.field), uint32_t(G.seed) + worlds * 7919); flight = 0;
+        soil = game_soilNew(); tell(1080, 1); const double s = num(soil), a = num(A); layer("world.terrain", { s, G.H, G.N, G.half, G.step }); layer("world.patch", { s, num(near) }); layer("world.detail", { s, num(near) }); game_worldIn(home); memcpy(around, game_arOf(), sizeof around); game_worldIn(nullptr); if (G.bed) { double k[6] = {}; if (around[AR_LAKES]) memcpy(k, at(around[AR_LAKES]), sizeof k); layer("world.water", { a, G.bed, k[0], k[1], k[2], k[3], k[4], k[5] }); } stood(s, a, r); cityUp(s); townUp(*this, s); aloft((Field*)at(G.field), uint32_t(G.seed) + worlds * 7919); flight = 0;
         game_worldIn(home); game_ogLent(); game_worldIn(nullptr); /* (copied) */ for (PhotoBlocks& P : r.place->photo) for (auto& l : P.levels) std::vector<uint8_t>().swap(l);
     }
     // what stands and grows there, and the land past the core
@@ -181,7 +183,7 @@ static struct Game {
     void shut() { close(); cityOut(); if (around[AR_HOMES]) { game_worldIn(home); game_hmLeave((void*)(uintptr_t)around[AR_HOMES], 1); give(game_penTape(nullptr)); game_worldIn(nullptr); around[AR_HOMES] = 0; } /* (its houses' meshes, which outlive their layer: src/lastingK.js) */ game_arOver(); if (canopy) { game_worldIn(nullptr); game_cnFree(canopy); } grown = nullptr; canopy = nullptr; around[AR_GROWN] = 0; game_soilEnd(soil); give(game_penTape(nullptr)); soil = nullptr; near = nullptr; home = nullptr; seen = false; for (int k = 0; k < PAVES; k++) { t.rec(SG_OP_TEXTURE_DESTROY, &pic[k][0], 4); pic[k][0] = 0; } t.send(); if (yardFigure()) hall(tier); else idle(tier); }
 
     // ---- a place's streets, a city and its landmarks, the railways (kern/cityShown.h says what each layer is made of; the World itself, wmNear, brings in what is near)
-    double streets = 0, citySigns = 0, told_[4] = {}; /* (told_: how the city stands, cvSay: for tests) */ // (streets: the water's look at them, 0: no new ground here; citySigns: the city's signs)
+    double streets = 0, citySigns = 0, clock = 0, told_[4] = {}; /* (told_: how the city stands, cvSay: for tests) */ // (streets: the water's look at them, 0: no new ground here; citySigns: the city's signs)
     void cityUp(double s) {
         // (own: what a layer draws with is kept in its World's place; the rest's is the session's)
         static const struct { const char* name; bool own; } UP[] = { { "world.squares", false }, { "world.parts", false }, { "world.towns.city", false }, { "world.towns.signs", true }, { "world.towns.bridges", false }, { "world.towns.bridgeLights", false }, { "world.towns.landmarks", false }, { "world.towns.rails", true } };
@@ -192,7 +194,7 @@ static struct Game {
         }
     }
     void city_(const Frame& f) {
-        game_worldIn(home); game_rwFrame(nullptr, 0); streets = num(game_cvWets()); memcpy(told_, game_cvSay(), sizeof told_); game_worldIn(nullptr); if (Shown* l = line("world.squares")) { l->v[0] = num(soil); l->v[1] = num(S); } if (Shown* l = line("world.parts")) l->v[0] = fmod(f.t, 4140); /* (the lights' cycle: src/trafficK.js clockOf) */
+        game_worldIn(home); game_rwFrame(nullptr, 0); streets = num(game_cvWets()); memcpy(told_, game_cvSay(), sizeof told_); game_worldIn(nullptr); if (Shown* l = line("world.squares")) { l->v[0] = num(soil); l->v[1] = num(S); } if (Shown* l = line("world.parts")) l->v[0] = clock; /* (the lights' cycle: living.h) */
         // (from high up the near city isn't drawn, the far one sinks into the ground between 9 and 14 km, and then isn't either: src/world.js highHide)
         if (Shown* l = line("world.towns.city")) { const double k = std::min(1.0, std::max(0.0, (eye[1] - 9000) / 5000)), sink = k * k * (3 - 2 * k); l->v[0] = (high ? 0 : 7) | (high && sink >= 1 ? 0 : 8); l->v[1] = 0; l->v[2] = ::floor(sink * 600 + 0.5); }
         if (Shown* l = line("world.towns.signs")) l->v[4] = citySigns; if (Shown* l = line("world.towns.rails")) l->v[0] = !high;
@@ -202,9 +204,9 @@ static struct Game {
 
     // the smoke's and the flashes' layers go with a flight (its particles are counted from its own start), the rest stay as long as the World
     void smoke(const Ran& r) { const uint32_t now = runFx() ? r.flight : 0; if (now == flight) return; parted(nullptr); if (!(flight = now)) return; Figure* f = runFigure(); if (f) { std::vector<const char*> all = WORLDS; all.insert(all.end(), FLIGHTS.begin(), FLIGHTS.end()); view(all, r.tier, r.place->id, f); figShow(f, S, r.tier); }
-        layer("fx", {}, home); layer("fx.flash", {}, home); if (!f) return; layer("F.ac.softShadow", {}, home); if (figNav(f)) layer("F.nav", {}, home); if (figGlasses(f)) { layer("F.hud", {}); if (Layer* l = up("F.hud")) figHud(f, l->kit); } }
+        layer("fx", {}, home); layer("fx.flash", {}, home); livingUp(*this, num(soil)); if (!f) return; layer("F.ac.softShadow", {}, home); if (figNav(f)) layer("F.nav", {}, home); if (figGlasses(f)) { layer("F.hud", {}); if (Layer* l = up("F.hud")) figHud(f, l->kit); } }
     // the flight's layers, and the vehicle, out of the picture
-    void parted(Figure* f) { for (size_t k = L.size(); k--;) if (std::find(FLIGHTS.begin(), FLIGHTS.end(), L[k].name) != FLIGHTS.end() || L[k].name.compare(0, 2, "fx") == 0) drop(k); /* (by name: what stands on the land has the place's memory too, and stays) */ if (f) { figHide(f, S); flight = 0; } }
+    void parted(Figure* f) { for (size_t k = due.size(); k--;) if (std::find(FLIGHTS.begin(), FLIGHTS.end(), due[k].name) != FLIGHTS.end()) { game_holdLet(S, due[k].hold); host.serve(); due.erase(due.begin() + long(k)); } for (size_t k = L.size(); k--;) if (std::find(FLIGHTS.begin(), FLIGHTS.end(), L[k].name) != FLIGHTS.end() || L[k].name.compare(0, 2, "fx") == 0) drop(k); /* (by name: what stands on the land has the place's memory too, and stays) */ if (f) { figHide(f, S); flight = 0; } }
     Layer* up(const char* name) { for (Layer& l : L) if (l.name == name) return &l; return nullptr; }
     // the vehicle, and what goes with it, a frame
     void body(const Frame& f, const Ran& r, const double* C) {
@@ -238,7 +240,7 @@ static struct Game {
     void world(const Frame& f) {
         game_worldIn(home); game_plTubes(eye[0], eye[2]); game_cuStep(near, eye[0], eye[1], eye[2]); const bool shade = game_ogShade(&shading, 2) != 0; const void* now = shade ? (const void*)(uintptr_t)game_ogLand()->shade : nullptr; game_worldIn(nullptr); Fx* flying = runFx(); if (now) fill(pic[SHADE][0], 0, side, side, now, size_t(side) * side * 4);
         tell(f.ph, mine[1] > 0 ? mine[1] : 1); for (const char* q : { "world.patch", "world.detail" }) if (Shown* l = line(q)) l->v[0] = num(near); if (Shown* l = line("world.water")) { l->v[0] = 1 | 2 | (around[AR_LAKES] ? 16 : 0) | (streets ? 32 : 0); l->v[1] = streets; l->v[2] = around[AR_WATER]; } // (the plane, the core's shore, the lakes: kern/waters.h Sea G_*)
-        land(f); city_(f); high = eye[1] > (high ? 8000 : 9000); { const double *b = wx("windBase"), *g = wx("gust"); for (Layer& l : L) { if (l.windy) { const bool port = l.name[0] == 'a' || l.name.compare(0, 6, "world.") == 0 && !l.low; const double v[5] = { f.t, b[0] + (port ? g[0] : 0), b[1] + (port ? g[1] : 0), b[2] + (port ? g[2] : 0), 0 }; memcpy(l.line->v, v, sizeof v); } } }
+        clock = livingNow(*this, f); put("crowd", clock); land(f); city_(f); high = eye[1] > (high ? 8000 : 9000); { const double *b = wx("windBase"), *g = wx("gust"); for (Layer& l : L) { if (l.windy) { const bool port = l.name[0] == 'a' || l.name.compare(0, 6, "world.") == 0 && !l.low; const double v[5] = { f.t, b[0] + (port ? g[0] : 0), b[1] + (port ? g[1] : 0), b[2] + (port ? g[2] : 0), 0 }; memcpy(l.line->v, v, sizeof v); } } }
         if (Shown* l = line("fx")) { l->v[0] = num(flying); memcpy(l->v + 1, wx("cLit"), 24); memcpy(l->v + 4, wx("cShade"), 24); } if (Shown* l = line("fx.flash")) { l->v[0] = num(flying); l->v[1] = *wx("night"); }
     }
 } G;

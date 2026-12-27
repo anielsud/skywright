@@ -63,6 +63,7 @@ export class Crew {
   ask() { return doubles(E.fkAsk(this.p), N_ASK).slice(); }
   // how far the g has swung the eyes (rig space, from where they rest): the torso's swing about the hips, not the head turning to look
   gEye(out = V()) { return out.fromArray(doubles(E.fkAsk(this.p), N_ASK), SAYS.g); }
+  static struck() { folk(); E.areset(); return new Crew(E.fkStruck()); } // (for somebody knocked over: kern/folk.cpp)
   // where the eyes are now: a rider bends over the tank and leans into turns
   eyeNow(out = V()) { return out.fromArray(doubles(E.fkAsk(this.p), N_ASK), SAYS.now); }
   // first person: the head and torso, and all they wear, aren't there to see: the camera is in the head. Hands, legs and what they hold stay

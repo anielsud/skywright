@@ -10,7 +10,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 // its origin O. World = O + (x cos yaw + z sin yaw, y, -x sin yaw + z cos yaw) (THREE's rotation.y = yaw). at: where a vehicle starts; signs: their style
 export function parkAt(world, k) {
   const { E } = world.building, p = E.btPark(k) >>> 0; if (!p) return null; const d = new Float64Array(E.memory.buffer, p, 24).slice(), [signs, , , , palms, nPalms] = new Uint32Array(E.memory.buffer, p + 192, 6), [, yaw, cs, sn, , ox, oy, oz, sx, sy, sz, x0, x1, z0, z1, nBare] = d;
-  const S = { p, E, O: V(ox, oy, oz), yaw, cs, sn, at: V(sx, sy, sz), signs: textAt(E, signs),
+  const S = { p, E, box: [ox, oz, cs, sn, x0, x1, z0, z1], O: V(ox, oy, oz), yaw, cs, sn, at: V(sx, sy, sz), signs: textAt(E, signs),
     local: (x, z) => { const dx = x - ox, dz = z - oz; return [dx * cs - dz * sn, dx * sn + dz * cs]; }, inside(x, z, m = 0) { const [u, v] = S.local(x, z); return u > x0 - m && u < x1 + m && v > z0 - m && v < z1 + m; },
     heading: (dir = 1) => yaw + (dir > 0 ? -Math.PI / 2 : Math.PI / 2), // (the flight model's: 0 = -z, -pi/2 = +x) of its +x (dir 1) or -x (dir -1)
     line: (of) => (slot = 0) => { const [back, side] = of(slot); return V(sx - cs * back + sn * side, sy, sz + sn * back + cs * side); }, // (online: where the slot-th waits: so far behind the start, so far to its right)

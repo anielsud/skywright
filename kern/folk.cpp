@@ -34,6 +34,8 @@ EX(fkSeat) Folk* fkSeat(const double* d) {
 }
 // or by their kind (its word) and what they hold; over: other colours and headgear than its own, NaN where they're its own
 EX(fkNew) Folk* fkNew(int kind, int ctl, int seed, const double* over, int stands, const double* seat) { if (kind < 0 || kind >= KINDS_OF) kind = N_light; Outfit o = OUTFITS[kind]; if (over) for (int i = 0; i < (int)(sizeof o / 8); i++) if (over[i] == over[i]) ((double*)&o)[i] = over[i]; return folkOf(kind, ctl, seed, o, seat, stands); }
+// one for somebody of a crowd knocked over (game/afoot.h Fallers), made ahead: in marker colours, which their own are put in the place of when they fall (figureDo A_WEARS)
+EX(fkStruck) Folk* fkStruck() { Outfit o = OUTFITS[N_light]; o.head = H_BARE; o.glasses = 0; o.suit = 0xff0000; o.suit2 = 0x00ff00; o.boot = 0x0000ff; o.trim = 0x2a2c2e; return folkOf(N_light, C_NONE, 0, o, 0, 1); }
 EX(fkFree) void fkFree(Folk* f) { if (f) folkEnd(f); }
 EX(fkRefit) void fkRefit(int on) { REFIT = on; }
 // ---- how they are: as they were made (where they look from; the soles' height, or NaN; the top of the head; how far the seat slid; who they are), and now (that swung by the g; where the eyes are)
