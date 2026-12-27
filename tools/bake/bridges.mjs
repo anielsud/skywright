@@ -18,7 +18,7 @@ const REPO = fileURLToPath(new URL('../../', import.meta.url));
 export const PLACES = ['nyc'];
 // A cable car whose towers are built: its line in osm.json's 'cables' (the one ending there), and the cables' height over the ground at
 // each inner point of it (the Roosevelt Island Tramway from Manhattan: the York Avenue tower is its tallest, 76 m)
-const TRAMS = { nyc: { from: [-5242.5, 5390.2], heights: [45, 76, 57] } };
+const TRAMS = { nyc: { from: [-5242.5, 5390.2], heights: [45, 76, 57], feet: [[3.5, 2, 0.5], [3.5, 2.4, 0]] } };
 // Main spans osm.json's 'bridges' has in the wrong place (it is the network bake's too, so it stays as it is): from tower to tower as the
 // city's lidar of the bridge decks has them (tools/roads/dsm_fetch.py: the highest points near the deck, two peaks a span apart).
 // Throgs Neck's record is a chord across the curve of its approach, 600 m off; the other two are 12 and 11 m off along the bridge
@@ -79,7 +79,7 @@ export async function bridgesOf(world, low, id) {
   const tram = TRAMS[id], line = tram && osm.cables?.find(([, f]) => Math.hypot(f[0] - tram.from[0], f[1] - tram.from[1]) < 1)?.[1];
   if (tram) {
     if (!line || line.length !== (tram.heights.length + 2) * 2) throw new Error('the cable car’s line is not the one its towers were built for');
-    const spots = tram.heights.map((h, i) => { const x = line[i * 2 + 2], z = line[i * 2 + 3], dx = line[i * 2 + 4] - line[i * 2], dz = line[i * 2 + 5] - line[i * 2 + 1], l = Math.hypot(dx, dz); return { x, z, g: Math.max(world.sampleGrid(x, z), world.waterLevel), h, ux: dx / l, uz: dz / l }; });
+    const spots = tram.heights.map((h, i) => { const x = line[i * 2 + 2], z = line[i * 2 + 3], dx = line[i * 2 + 4] - line[i * 2], dz = line[i * 2 + 5] - line[i * 2 + 1], l = Math.hypot(dx, dz); return { x, z, g: Math.max(world.sampleGrid(x, z), world.waterLevel), h, ux: dx / l, uz: dz / l, feet: tram.feet[i] }; });
     const boxes = [], q = quadsOf(tramTowers(lmAt(boxes), spots)); mesh('tramway towers', q.c, [q.levels.flat()]); keep(boxes);
     H.towers = spots.map((s) => r3([s.x, s.z, s.g + s.h])); // (where the cables hang from: kern/placeWaters.h)
   }
