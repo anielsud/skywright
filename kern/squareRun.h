@@ -33,7 +33,7 @@ static Row<Going*>& goings() { static Row<Going*> L; return L; } // (those there
 struct Going {
   i32 who, sea, nNames, gen, lib, libTries; u32 libId; bool was, gone, inl; game::queue::JobQueue* q; double libAgain, toldX, toldZ, t0, readyAt; Row<Ask1> out; Row<Held1> done, held; Row<Ear> ears; const char *names, *off, *dir, *id, *libNo; // (who: the page's side, 0 none; lib: 0 none, 1 on its way, 2 in, 3 lost; was: the first view has been in; done: opened, not put in yet; dir: where its files are; id, libNo: which bake's)
   double opened, bytes, ways, parts, putMs;
-  bool hasTold; char broken[300], why[160]; Bare bed; OnePlace* home; bool fine; // (bed: none but where the ground is bare; home: whose ground, 0 not told yet; fine: the cliffs are full)
+  bool hasTold; char broken[300], why[160]; Bare bed; OnePlace* home; bool fine, ledged; // (ledged: its fine ground is in its squares; bed: none but where the ground is bare; home: whose ground, 0 not told yet; fine: the cliffs are full)
   int find(int a, int c, int far) const { for (int k = 0; k < out.n; k++) if (out.p[k].a == a && out.p[k].c == c && out.p[k].far == far) return k; return -1; }
   int ofJob(int job) const { for (int k = 0; k < out.n; k++) if (out.p[k].job == job) return k; return -1; }
   void tell(int what, double a = 0, double b = 0, double c = 0, double d = 0) { if (who) game::door(who, what, a, b, c, d); }

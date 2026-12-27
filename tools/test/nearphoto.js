@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { PLACES, Window, across, PX } from '../../src/nearPhoto.js';
 import { made } from '../../src/nearPhotoWorker.js';
-export const nodeSuite = { files: ['src/nearPhoto.js', 'src/nearPhotoWorker.js', 'kern/photoTile.cpp', 'tools/test/nearphoto.js', 'assets/real/*/photo.json', 'assets/real/*/photo/*'] };
+export const nodeSuite = { files: ['src/nearPhoto.js', 'src/nearPhotoWorker.js', 'kern/photoTile.cpp', 'kern/nearPhoto.h', 'tools/test/nearphoto.js', 'assets/real/*/photo.json', 'assets/real/*/photo/*'] };
 export const cases = () => [{ id: 'window', cost: 1 }, { id: 'blocks', cost: 1 }, ...[...PLACES].map((id) => ({ id: `files ${id}`, place: id, cost: 1 }))];
 const at = (f) => new URL('../../' + f, import.meta.url), ok = (name, bad) => ({ name, ok: !bad.length, why: bad.slice(0, 4).join('; ') });
 export async function runCase(c) { return c.id === 'window' ? flown() : c.id === 'blocks' ? blocks() : files(c.place); }

@@ -26,7 +26,7 @@ std::map<uint32_t, std::shared_ptr<Going>> gLoads; std::mutex gLock; std::vector
 void next(std::function<void()> f) { std::lock_guard<std::mutex> l(gLock); gNext.push_back(std::move(f)); }
 
 // the sizes from what the tier starts at down to 2k, whose file has all the smaller levels too (src/photos.js startsAt)
-std::vector<int> sizes(int which, int tier, const std::string& id, int stored) { int n = stored; if (which || id != "nyc") n = std::min(n, !which && id == "canyon" ? (tier > 1 ? 8 : tier ? 4 : 2) : tier < 2 ? 2 : 4); std::vector<int> L; for (; n >= 2; n /= 2) L.push_back(n); return L; }
+std::vector<int> sizes(int which, int tier, const std::string& id, int stored) { int n = stored; if (which || id != "nyc") n = std::min(n, !which && id == "canyon" ? (tier > 1 ? 8 : 4) : tier < 2 ? 2 : 4); std::vector<int> L; for (; n >= 2; n /= 2) L.push_back(n); return L; }
 std::string openOne(const std::vector<std::vector<uint8_t>>& files, size_t a, size_t b, uint32_t want, PhotoBlocks& to, Pixels& px) {
     uint32_t w = want; to.size = want; for (size_t k = a; k < b; k++) {
         Photo F; if (!F.open(files[k].data(), uint32_t(files[k].size()))) return "a photograph that isn't one"; if (F.width() != w || F.height() != w) return "a photograph of " + std::to_string(F.width()) + " where " + std::to_string(w) + " belongs";
