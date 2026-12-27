@@ -4,8 +4,6 @@ import { WorldK, noWorld } from './worldK.js';
 import { air } from './airK.js';
 import { tex } from './roadSurface.js';
 import { putIn } from './kernMod.js';
-import { floatsOf } from './threeFast.js';
-import { boxOf } from './gfx/layers/threeKit.js';
 import { kitFor, samplerOf, MISSING } from './gfx/layers/groundKit.js';
 import { Pen } from './gfx/pen.js';
 import { canvasOf, pixelRatio } from './gfx/canvasSize.js';
@@ -37,21 +35,14 @@ const OF = new WeakMap(); let last = null;
 export const onSoil = ({ a, there = () => true, from = null, feed = () => {}, made = null, over = null, on = (ctx) => ctx.on }) => ({ life: 'world',
   of(ctx) {
     const W = ctx.flight?.world, is = W?.terrainMat ? there(ctx, W) : false; if (!is) return is === null ? null : false; const q = from ? from(ctx, W) : { E: noWorld().E }; if (!q?.E || W.disposed) return null; ctx.world = W; ctx.from = q; ctx.kit = kitFor(ctx); ctx.soil = SoilK.of(W, ctx.gfx);
-    return { E: q.E, a: (E) => { const L = a ? a(ctx, W, E) : []; return [ctx.soil.tell(ctx), ...L]; } };
+    return { E: q.E, a: (E) => { const p = ctx.soil.tell(ctx); /* (first: it uses the place's arena too) */ return [p, ...(a ? a(ctx, W, E) : [])]; } };
   },
   still: from && ((ctx) => { const q = ctx.world.disposed ? null : from(ctx, ctx.world), o = ctx.from; return !!q && q.p === o.p && q.E?.place === o.E.place; }),
   made(ctx, C) { ctx.kit.acquire(); ctx.soil.users++; made?.(ctx, C, ctx.world); },
   over(ctx, C) { over?.(ctx, C, ctx.world); if (!--ctx.soil.users) ctx.soil.kit = null; /* (the kit has the World, and this may be kept till the next flight) */ ctx.kit.release(); ctx.kit = ctx.soil = ctx.world = ctx.from = null; },
   feed(ctx, v, frame) { ctx.soil.tell(ctx, frame?.n); return feed(ctx, v, ctx.world) === null ? null : on(ctx); } });
-// a three geometry's lists where the C++ reads them (kern/stood.h Given; none: nothing of it): reach: how far it goes from its place
-const put = (E, A) => putIn(E, A, E.aalloc);
-const given = (E, { n, pos, nor, uv, col, ix, box, reach = 0 }) => [n, ix ? ix.length : 0, ix?.BYTES_PER_ELEMENT === 4 ? 1 : 0, ...[pos, nor, uv, col, ix, box].map((A) => (A ? put(E, A) : 0)), reach];
-export function forms(E, G) {
-  const L = G.flatMap(({ geometry: g, reach = 0 }) => { if (!g) return new Array(10).fill(0); const A = g.attributes, b = boxOf(g); return given(E, { n: A.position.count, pos: floatsOf(A.position, 3), nor: A.normal && floatsOf(A.normal, 3), uv: A.uv && floatsOf(A.uv, 2), col: A.color && floatsOf(A.color, 3), ix: g.index?.array, box: Float32Array.of(...b.center, ...b.half), reach }); });
-  return [G.length, put(E, Float64Array.from(L))];
-}
-// lists the host has as they are: { n: corners, pos, nor, uv, col, ix, box }
-export const lists = (E, L) => [L.length, put(E, Float64Array.from(L.flatMap((g) => given(E, g))))];
+// what a layer is made of by its World's own word (kern/cityShown.h cvOf), after the ground; there is none of it: noughts, nothing is drawn
+export const ofPlace = (ctx, W) => { const { E } = WorldK.of(W), p = E.cvOf(ctx.stage.N.layers.get(ctx.def.id)) >>> 0; return p ? new Float64Array(E.memory.buffer, p + 8, 15).slice() : new Float64Array(15); };
 // a layer that draws what its World keeps (src/lastingK.js), of(W): that, or none
 export const kept = (of) => ({ there: (ctx, W) => !!of(W)?.live, from: (ctx, W) => { const K = of(W); return K?.live ? K : null; }, a: (ctx) => [ctx.from.p],
   made(ctx) { const K = ctx.from; K.hold(new Pen({ gfx: ctx.gfx, def: ctx.def }, K.E, K.p, null)); }, over(ctx, C, W) { ctx.from.leave(!!W.disposed); } });

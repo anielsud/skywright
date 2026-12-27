@@ -338,7 +338,7 @@ static void netJob() {
   i32 *seen = anew<i32>(nt + 1), *n0 = azero<i32>(nt + 2); memset(seen, 0xff, nt * 4 + 4); Vec<i32> pr; if (K.n) for (int k = 0; k < nr; k++) for (int i = st[k]; i + 1 < st[k + 1]; i++) { const double *a = X + i * 2, *b = a + 2; for (double x = fl(lo(a[0], b[0]) / CC); x <= fl(hi(a[0], b[0]) / CC); x++) for (double z = fl(lo(a[1], b[1]) / CC); z <= fl(hi(a[1], b[1]) / CC); z++) for (int e = cell.get(pkey(x, z)); e >= 0; e = K[e].next) if (seen[K[e].t] != k) { seen[K[e].t] = k; pr.push(K[e].t); pr.push(k); n0[K[e].t + 1]++; } }
   for (int t = 0; t < nt; t++) n0[t + 1] += n0[t]; i32 *w = anew<i32>(nt + 1), *ids = anew<i32>(pr.n / 2 + 1); memcpy(w, n0, nt * 4 + 4); for (int e = 0; e < pr.n; e += 2) ids[w[pr[e]]++] = pr[e + 1]; out(3, n0, nt + 1); out(4, ids, pr.n / 2); }
 
-// ---- a 2 km square's railways (realBuildings.js buildRails): the ballast, the same coarse for far away, the steel rails
+// ---- a 2 km square's railways (cityShown.h Railways): the ballast, the same coarse for far away, the steel rails
 // 0 { the square's x, z, size }, 1 lines { points, on a bridge }, 2 their points
 static void railJob(const Ground& G, bool g) {
   heightsIn(G, g, 16, 17); for (int q = 0; q < 3; q++) MT[q] = Mat(); const double *C = arr<double>(0), CELL = C[2], *X = arr<double>(2); const i32* I = arr<i32>(1); struct P2 { double x, z; }; Vec<P2> P, O; Vec<double> Y;

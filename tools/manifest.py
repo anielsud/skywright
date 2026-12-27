@@ -70,7 +70,7 @@ NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|hi-2k\.jpg|far\.jpg
 EARLY = re.compile(r'assets/(models/(parts|rooms|plants|places)\.bin\.gz|people/((body|helmets|crowd)\.(json|bin)|targets\.bin|gait\.json)|pictures/hangar-(signs|hills)\.webp|boot/(postures|parts)\.json)$')
 ONLY_PACKED = re.compile(r'assets/real/\w+/squares/')
 # packed with the Android app besides the page's own: without these a first start with no network doesn't get to the hangar
-FIRST = re.compile(r'assets/(models|people|hangar|pictures)/')
+FIRST = re.compile(r'assets/(models|people|hangar|pictures|boot)/')
 LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
 
 
@@ -146,6 +146,9 @@ def main():
     page = [one(n) for n in sorted(os.listdir(ROOT)) if PAGE_TOP.match(n) and os.path.isfile(os.path.join(ROOT, n))] + [f for f in read(PAGE_DIRS) if not f[0].endswith('.md') and f[0] not in BAKE] + alone
     if STAMP:
         commit, built = STAMP.split(',')
+        for f in files:  # (baked here, not by a deploy: the pictures are of this build)
+            if f[0] == 'assets/boot/parts.json' and f[3].startswith(b'{"key":"dev"'):
+                f[3] = f[3].replace(b'"dev"', f'"{commit}"'.encode(), 1); f[1], f[2] = len(f[3]), hashlib.sha1(f[3]).hexdigest()[:12]
         for f in page:
             if f[0] == 'src/version.js':
                 for name, value in (('COMMIT', commit), ('BUILT', built)):

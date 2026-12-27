@@ -2,6 +2,7 @@
 // detail: the same nodes on the same nodes, at the same places, with the same tags; the same shapes, every number; what it says of itself, all of it.
 import * as THREE from 'three';
 import { modelOf, FILE_ } from '../../src/partModels.js';
+import { conesOf } from '../../src/built.js';
 import { REST } from '../../src/liveDisplays.js';
 import { Shop } from '../../src/shop.js';
 import { tableOf, LAYOUT, TAGS, YES } from '../models/table.mjs';
@@ -17,7 +18,7 @@ function said(Q, at, L, v, nodeOf, words, bad, path) {
   const x = Q[at]; if (L === 'n' ? !num(x, v) : L === 'w' ? words[x] !== (v ?? '') : L === 'b' ? !!x !== !!v : L === 'o' ? (v == null ? x !== -1 : nodeOf.get(v) !== x) : v == null ? x !== -1 : x < 0) no(`${x} not ${v?.isObject3D ? 'that node' : v}`); return at + 1;
 }
 export function runCase(c) {
-  const F = FILE_(), { bytes, words } = table(), shop = Shop.of(() => ({ table: bytes, words, bytes: F.bytes, has: (id) => !!F.H.parts[id] })), bad = [], h = new Int32Array(bytes.buffer, 0, 24), Q = new Float64Array(bytes.buffer, h[3 + 5 * 2], h[2 + 5 * 2]), says = new Int32Array(bytes.buffer, h[3 + 4 * 2], h[2 + 4 * 2] * 3); let nodes = 0, panels = 0, shapes = 0, tags = 0;
+  const F = FILE_(), { bytes, words } = table(), shop = Shop.of(() => ({ table: bytes, words, bytes: F.bytes, has: (id) => !!F.H.parts[id], cones: conesOf(F.H) })), bad = [], h = new Int32Array(bytes.buffer, 0, 24), Q = new Float64Array(bytes.buffer, h[3 + 5 * 2], h[2 + 5 * 2]), says = new Int32Array(bytes.buffer, h[3 + 4 * 2], h[2 + 4 * 2] * 3); let nodes = 0, panels = 0, shapes = 0, tags = 0;
   const M = new THREE.Matrix4().compose(new THREE.Vector3(1, -2, 0.5), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 0.2, -0.4)), new THREE.Vector3(-1.1, 1.2, 0.9));
   for (const id of ids.filter((_, i) => i % 8 === c.k)) for (let detail = 0; detail < 3; detail++) {
     const o = modelOf(id, 0x123456, detail), top = new THREE.Group(), list = [], say = (w) => bad.push(`${id} ${detail}: ${w}`); top.matrixAutoUpdate = false; top.matrix.copy(M); top.add(o); top.updateMatrixWorld(true);

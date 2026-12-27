@@ -7,7 +7,7 @@ import { noWorld } from './worldK.js';
 import { PART, names, number, partsAt, partsTo, lookAt, saysOf } from './benchWords.js';
 import * as THREE from 'three';
 
-const ENGINES = { prop: 0, jet: 1, rocket: 2, drive: 3, rotor: 4, tailrotor: 5, marine: 6 }, FITS = { wing: 1, fin: 2, gear: 3 }, KIND = { wing: 1, car: 2, bike: 2, fuselage: 3 }, ROLE = { flap: 1, fixed: 2, ctrl: 3 }, AIR = { gear: 1, fuselage: 2, cockpit: 2 };
+const ENGINES = { prop: 0, jet: 1, rocket: 2, drive: 3, rotor: 4, tailrotor: 5, marine: 6 }, FITS = { wing: 1, fin: 2, gear: 3 }, KIND = { wing: 1, car: 2, bike: 2, fuselage: 3 }, ROLE = { flap: 1, fixed: 2, ctrl: 3, aileron: 4 }, AIR = { gear: 1, fuselage: 2, cockpit: 2 };
 // long round extras are sized as bodies are, and look the same turned about their own axis
 export const ROUND_EXTRAS = new Set(['x_nosecone', 'x_tailcone', 'x_tank']);
 const ROCKET_BODIES = new Set(['fus_rocket']); // (one of these makes the whole build a rocket: it steers like one and, with no main wings, launches standing up)

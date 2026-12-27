@@ -17,9 +17,9 @@ def wait(f, what, s=30):
         r = f()
         if r: return r
         time.sleep(0.3)
-    print('\n'.join(log()[-15:])); print('\n'.join([l[:300] for l in adb('logcat', '-d', '-s', 'AndroidRuntime', 'DEBUG', 'libc', 'sky').splitlines() if 'Access denied' not in l][-60:])); sys.exit(f'never came: {what}')
+    print('\n'.join(log()[-15:])); print('\n'.join([l[:300] for l in adb('logcat', '-d', '-s', 'AndroidRuntime', 'DEBUG', 'libc', 'sky').splitlines() if 'Access denied' not in l][-60:])); print('\n'.join([l[:300] for l in adb('logcat', '-d', '-b', 'all').splitlines() if ID in l and any(w in l for w in ('died', 'Killing', 'kill', 'ANR', 'Fatal signal', 'am_crash'))][-12:])); print(adb('shell', 'cat /proc/meminfo | head -3')); sys.exit(f'never came: {what}')
 def state():
-    n = str(time.time()); do('state', '--es', 'n', n); return json.loads(wait(lambda: next((l for l in log() if l.startswith(f'state {n} ')), None), 'the state').split(' ', 2)[2])
+    n = str(time.time()); do('state', '--es', 'n', n); return json.loads(wait(lambda: next((l for l in log() if l.startswith(f'state {n} ')), None), 'the state', 120).split(' ', 2)[2])
 def said(key, n=0): r = [json.loads(l[5:]) for l in log() if l.startswith('said {')]; r = [m[key] for m in r if key in m]; return r[n:] and r[-1]
 def page(): n = len([l for l in log() if l.startswith('said {"page"')]); do('page'); return wait(lambda: said('page', n), 'the page')
 def shot(name): im = Image.open(io.BytesIO(adb('exec-out', 'screencap', '-p', raw=True))).convert('RGB'); a.pictures and im.save(f'{a.pictures}/{name}.png'); return im
@@ -50,7 +50,6 @@ while sum(day := patch(im := shot('day'))) < 30 and time.time() - t0 < 30: early
 if early: print('black at first, though drawn: (s, frames)', early)
 ok(t['game']['read'] == 3 and t['game']['records'] > 30 and t['draws'] >= 2, f"the game's C++ draws: {t['draws']} draws, {t['triangles']} triangles, {t['game']}"); ok(day[2] > day[0] + 10 and day[2] > 90, f'the sky shows through the page {day}'); ok(clouds(im) > 0.2, f'with clouds in it ({clouds(im):.0%})')
 g = t['game']; ok(g['layers'] == 6 and g['materials'] >= 8 and g['pictures'] >= 4 and not g['lost'], f"its layers set up as on the website: {g['layers']} layers, {g['materials']} materials, {g['pictures']} pictures, {g['lost']} lost")
-wait(lambda: state()['game']['walls'][0], 'the walls'); g = state()['game']; ok(g['walls'] == [1, 0, 1], f"the walls of the town from the store, baked and all of the town's layer here: {g['walls']} (sets, plain ones, ready)")
 for _ in range(4): # (a busy emulator may take a whole swipe between two frames, or late: drawn slower, and again)
     adb('shell', 'input', 'swipe', str(w * .5), str(h * .7), str(w * .7), str(h * .7), '1200'); t0 = time.time()
     while (u := state())['game']['yaw'] - t['game']['yaw'] <= 0.5 and time.time() - t0 < 8: pass

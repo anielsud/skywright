@@ -3,9 +3,13 @@
 // (main.js boot) and before a flight; one asked for sooner, or whose download failed, shows once it is in (its version goes up).
 import * as THREE from 'three';
 
+// registrations, by the body that wears each (tools/models/parts/bodies.mjs reg)
+export const REGS = { fus_light: 'N172SW', fus_sport: 'N360SW', fus_fighter: '04-217', fus_airliner: 'N747SW', fus_cargo: 'N130SW', fus_pod: 'N10SW', fus_glider: 'D-KITE' }, regPicture = (text, dark) => `reg-${text}-${dark ? 'dark' : 'light'}`;
+const SCHEMES = ['kestrel', 'viper', 'tempest', 'twinpod', 'albatross', 'airline', 'centipede', 'firecracker', 'rescue', 'buggy', 'stardust', 'chomper', 'racer', 'rocket', 'dirtbike', 'sportbike', 'blackbird']; /* (those with something drawn: stockLiveries.js) */
 export const PICTURES = ['cab', 'cab-tread', 'cab-brushed', 'cab-carbon', 'jet-colour', 'jet-glow', 'jet-rough', 'bubble-colour', 'bubble-glow', 'bubble-rough', 'deck-colour', 'deck-glow', 'deck-rough',
   'capsule-quilt', 'capsule-screen0', 'capsule-screen1', 'capsule-screen2', 'skin', 'windows-46', 'roundel', 'tyre', 'brushed', 'dial', 'soot', 'walkway', 'wear', 'grime', 'panels', 'puff', 'glow',
-  'jet-ladder', 'jet-tape', 'hangar-signs', 'hangar-hills', 'stunt-dirt', 'stunt-classic', 'stunt-graffiti', 'stunt-alpine', 'stunt-tropical', 'stunt-water-alpine', 'stunt-water-tropical', 'stunt-water-graffiti', 'signs', 'signs-text', 'traffic-reg', 'traffic-livery', 'tunnel-sign'];
+  'jet-ladder', 'jet-tape', 'hangar-signs', 'hangar-hills', 'stunt-dirt', 'stunt-classic', 'stunt-graffiti', 'stunt-alpine', 'stunt-tropical', 'stunt-water-alpine', 'stunt-water-tropical', 'stunt-water-graffiti', 'signs', 'signs-text', 'tunnel-sign',
+  ...SCHEMES.map((id) => 'livery-' + id), ...Object.values(REGS).flatMap((t) => [regPicture(t, true), regPicture(t, false)])];
 const got = new Map(), coming = new Map(), waiting = new Map(); /* (waiting: name -> the textures made without their image) */
 const have = (name, b) => { got.set(name, b); for (const t of waiting.get(name) || []) { t.image = b; t.needsUpdate = true; } waiting.delete(name); return b; };
 const load = (name) => { let p = coming.get(name); if (!p) coming.set(name, (p = fetch1(name).then((b) => have(name, b)).catch((e) => { coming.delete(name); throw e; }))); return p; };
@@ -16,9 +20,9 @@ async function fetch1(name, flip = false) {
     catch (e) { if (k >= 2) throw new Error(`picture ${name}: ${e?.message || e}`); await new Promise((f) => setTimeout(f, 300 + k * 1200)); }
   }
 }
-// the big cockpits' own: in memory only once a vehicle has that cockpit; and what only a place or a room shows (stunt parks, city signs, the hangar, the wind tunnel): once it asks
-const OWN = { bubble: ['ck_bubble'], jet: ['ck_fighter', 'ck_tandem'], deck: ['ck_airliner'], stunt: [], signs: [], traffic: [], hangar: [], tunnel: [] }, ownOf = (n) => OWN[n.split('-')[0]];
-export const picturesOf = (design) => PICTURES.filter((n) => { const o = design && ownOf(n); return !o || design.parts.some((p) => o.includes(p.id)); });
+// the big cockpits' own: in memory only once a vehicle has that cockpit; and what only a place or a room shows (stunt parks, city signs, the hangar, the wind tunnel): once it asks; a registration with the body that wears it, a paint scheme's drawings with the scheme
+const OWN = { bubble: ['ck_bubble'], jet: ['ck_fighter', 'ck_tandem'], deck: ['ck_airliner'], stunt: [], signs: [], hangar: [], tunnel: [], ...Object.fromEntries(Object.entries(REGS).map(([id, t]) => ['reg-' + t, [id]])) }, ownOf = (n) => OWN[n.startsWith('reg-') ? n.replace(/-\w+$/, '') : n.split('-')[0]];
+export const picturesOf = (design) => PICTURES.filter((n) => { if (design && n.startsWith('livery-')) return n === 'livery-' + design.livery; const o = design && ownOf(n); return !o || design.parts.some((p) => o.includes(p.id)); });
 export const picturesIn = (design) => picturesOf(design).every((n) => got.has(n));
 // what a vehicle of `design` shows, in (no design: every one). Never rejects: a picture short is a plain surface
 export const picturesReady = (design) => Promise.all(picturesOf(design).map((n) => load(n).catch((e) => console.warn(e.message))));

@@ -9,13 +9,15 @@
 //   src/stamps.js     { place: { kind: stamp } } between its marks (tools/bake/stamps.mjs writes it), or that text alone
 #pragma once
 #include "placeExtra.h"
+#include "glb.h"
 struct Stored {
-  enum { CITY, SETBACKS, BRIDGES, LAYOUT, NET, STAMPS, SQUARES, FITS, FAR, CLIFF, KINDS };
+  enum { CITY, SETBACKS, BRIDGES, LAYOUT, NET, STAMPS, SQUARES, FITS, FAR, CLIFF, STATUE, KINDS };
   SquaresIndex squares; FitsFile fits; FarFile far; CliffFile cliff; NearChunks near; // (placeExtra.h: what a start asks for besides)
   struct Tile { i32 i, j, off, tall, low; };
   struct City { Packed f; u32 at; i32 words, n, talls, buildings; double tile, x0, z0, q; Tile* t; u32 text, len; bool on; } city; // (at: where its words start; text, len: its header)
   struct Over { u8* b; u32 n, text, len; i32 recs, kept; double S; u32 col[8]; } over; // (col: where each column starts)
   struct Bridges { Packed f; u32 base, len; } bridges;
+  struct Statue { game::glb::Glb g; game::glb::Node form[4]; } statue; // (her three forms, by how far off, and her flame: which mesh of its, -1 none, and where)
   struct Chunk { i32 ix, iz; u32 mg; bool file, points; Json::Str f, pm; }; // (f, pm: its file and its points', in text)
   struct Index { u8* text; u32 len; i32 v; double size; char mk[80]; bool lanes; game::Row<Chunk> chunks; } index; // (chunks: those with a file, then those that are only ground, as src/layout/format.js indexChunks has them)
   struct Roads { u8* z; u32 n; void* first; } net; // (first: opened as the place loaded, for its first World)
@@ -60,6 +62,12 @@ struct Stored {
     if (!J.done()) return bad("damaged"); if (!stamped(place, "setbacks", key)) return bad(0); if (cols != 8 || at != O.n || !whole(recs, 1e7) || !whole(nk, 1e8) || !(O.S >= 0) || O.col[1] - O.col[0] < recs * 2 || O.n - O.col[7] < nk * 19) return bad("damaged"); O.recs = (i32)recs; O.kept = (i32)nk; return true;
   }
   bool bridgesOf(u8* z, u32 n) { Bridges& B = bridges; if (B.f.open(z, n, false) && head(B.f, "SKBR", B.base, B.len)) { Json J(B.f.out + 8, B.len); J.skip(); if (J.done()) return true; } B.f.free(); return no("damaged or cut short"); }
+  // the Statue of Liberty's scan (tools/liberty/statue.mjs)
+  bool statueOf(u8* z, u32 n) {
+    AtHome h; auto& G = statue.g; G.let(); G.file = z; G.bytes = n; u32 m = 0; const u8* t = G.head(m); Vec<game::glb::Node> nodes; for (auto& f : statue.form) f = {{0, 0}, {1, 1, 1}, {0, 0, 0}, -1}; bool ok = t != 0; if (ok) { Json J(t, m); J.obj([&](Json::Str k) { if (!G.table(J, k, nodes)) J.skip(); }); ok = J.done(); }
+    static const char* const NAME[4] = {"lod0", "lod1", "lod2", "flame"}; for (int i = 0; ok && i < nodes.n; i++) for (int k = 0; k < 4; k++) if (nodes[i].name.is(NAME[k]) && nodes[i].mesh >= 0 && nodes[i].mesh < G.mesh.n) statue.form[k] = nodes[i];
+    for (const auto& f : statue.form) ok = ok && f.mesh >= 0; if (ok) return true; G.let(); return no("not the statue's scan, or cut short");
+  }
   bool indexOf(u8* b, u32 n) {
     Index& X = index; X.text = b; X.len = n; X.size = 0; X.mk[0] = 0; X.lanes = false; X.chunks.n = 0; int v = -1; game::Row<i32> g = {}; Json J(b, n);
     J.obj([&](Json::Str k) {
@@ -76,12 +84,12 @@ struct Stored {
 };
 // the roads (placeNet.h, past here.h: each World's are in a place of their own)
 static bool roadsOf(Stored& S, const char* place, u8* z, u32 n); static void roadsEnd(void* place);
-void Stored::free() { city.f.free(); hfree(city.t); hfree(over.b); bridges.f.free(); hfree(index.text); hfree(index.chunks.p); if (net.first) roadsEnd(net.first); hfree(net.z); hfree(stamps); squares.free(); fits.free(); far.free(); cliff.free(); near.free(); }
+void Stored::free() { city.f.free(); hfree(city.t); hfree(over.b); bridges.f.free(); statue.g.let(); hfree(index.text); hfree(index.chunks.p); if (net.first) roadsEnd(net.first); hfree(net.z); hfree(stamps); squares.free(); fits.free(); far.free(); cliff.free(); near.free(); }
 static Stored* storedNew() { Stored* S = (Stored*)halloc(sizeof(Stored)); memset((void*)S, 0, sizeof *S); return S; }
 static void storedEnd(Stored* S) { if (S) { S->free(); hfree(S); } }
 // file kind k of the place: its n bytes, the place's from now on. false: refused (why, in S)
 static bool openStored(PlaceData* P, int k, u8* z, u32 n) {
-  Stored& S = *P->more; switch (k) { case Stored::CITY: return S.cityOf(z, n); case Stored::SETBACKS: return S.overOf(P->id, z, n); case Stored::BRIDGES: return S.bridgesOf(z, n); case Stored::LAYOUT: return S.indexOf(z, n); case Stored::NET: return roadsOf(S, P->id, z, n);
+  Stored& S = *P->more; switch (k) { case Stored::CITY: return S.cityOf(z, n); case Stored::SETBACKS: return S.overOf(P->id, z, n); case Stored::BRIDGES: return S.bridgesOf(z, n); case Stored::STATUE: return S.statueOf(z, n); case Stored::LAYOUT: return S.indexOf(z, n); case Stored::NET: return roadsOf(S, P->id, z, n);
     case Stored::SQUARES: return S.squares.open(z, n, {S.why}); case Stored::FITS: return S.fits.open(z, n, S.squares, S.city.n, S.city.buildings, {S.why}); case Stored::CLIFF: return S.cliff.open(z, n, {S.why}); case Stored::FAR: if (!S.far.open(z, n, S.city.buildings, {S.why})) return false; if (S.stamped(P->id, "farcity", S.far.key)) return true; S.far.free(); return false; }
   hfree(S.stamps); S.stamps = z; S.nStamps = n; Json J(z, n); if (J.at() == '{') return true; const char* mark = "/* stamps */"; for (u32 i = 0; i + 12 <= n; i++) { int q = 0; while (q < 12 && z[i + q] == (u8)mark[q]) q++; if (q == 12) return true; } return S.no("no table of stamps");
 }

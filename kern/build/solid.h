@@ -61,3 +61,13 @@ EX(vehicleOutline) const u8* vehicleOutline(const build::Vehicle* V, const i32* 
   for (int pass = 0; pass < 4; pass++) { float* c = azero<float>(n * n); const int s = pass & 1 ? n : 1; for (int j = 1; j < n - 1; j++) for (int i = 1; i < n - 1; i++) { const int o = j * n + i; c[o] = (a[o - s] + a[o] + a[o + s]) / 3; } a = c; } // (a 3-texel box along each axis, twice)
   u8* out = azero<u8>(n * n * 4); for (int i = 0; i < n * n; i++) out[i * 4 + 3] = (u8)(a[i] * 255 + 0.5f); return out;
 }
+// what the hangar asks of it (kern/yard.h), answered where it was asked from: w. W_RAY: from w along w + 3 -> where it meets it (3), its skin's way there (3), and which part's, 1 more than that (0: nothing met); W_BOX: a part's box, or all of it (-1);
+// W_STAND: what a launch stand is sized by, stood as w has it (Stood; 0: there's nothing to stand); W_TOP: where the node a part begins with is (0: it has none)
+namespace build { static int solidDo(const Vehicle& V, int what, int part, double* w) {
+  switch (what) {
+    case W_RAY: { const Met* m = vehicleRay(&V, w, w + 3); if (m->node < 0) return 0; memcpy(w, m->at, 48); return m->part + 1; }
+    case W_BOX: memcpy(w, vehicleBox(&V, part), 48); return 1;
+    case W_STAND: { const Stood* s = vehicleStand(&V, w); if (!s) return 0; memcpy(w, s, sizeof *s); return 1; }
+    case W_TOP: { const int k = part >= 0 && part < V.P.n ? V.P.p[part].first : -1; if (k < 0) return 0; memcpy(w, V.N.p[k].W, 128); return 1; }
+  } return 0;
+} }

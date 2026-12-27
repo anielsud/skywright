@@ -1,10 +1,11 @@
 #!/bin/bash
-# The frame's test app, or with --real the app itself (../APP.md).   tools/native/app/build.sh [--real | --page] OUT.apk
+# The frame's test app, or with --real the app itself (../APP.md).   tools/native/app/build.sh [--real | --try | --page] OUT.apk
 #   --page: the test app with the game's own page in it, not the test page
+#   --try: the real app to try on a tablet, beside the installed one: another ID and name, so its storage is its own; the C++ runs the game; never updates itself, sends no statistics
 #   --real: VERSION_CODE (must be above the installed app's), NATIVE_GAME=1 once the C++ runs the game; the key: SKYWRIGHT_KEYSTORE* (../apk.sh), else the debug key;
 #     PLAYERS=1: the build players get, and no other: only its statistics are sent
 set -euo pipefail
-REAL=; PAGE=; case "${1:-}" in --real) REAL=1; shift;; --page) PAGE=1; shift;; esac
+REAL=; PAGE=; TRY=; case "${1:-}" in --real) REAL=1; shift;; --try) REAL=1; TRY=1; NATIVE_GAME=1; PLAYERS=; unset SKYWRIGHT_KEYSTORE; shift;; --page) PAGE=1; shift;; esac
 D=$(cd "$(dirname "$0")" && pwd); cd "$D/../../.."; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; source gfx/build/env.sh; J=$SKY_CACHE/android; mkdir -p "$J" "$T/assets"
 # the two libraries it needs, from Google's own store, each checked: webkit (what a web view can do beyond the system's own classes), core (two classes webkit uses)
 get() { local f="$J/$2-$3.jar"; [ -f "$f" ] || { curl -fsSL "https://dl.google.com/dl/android/maven2/androidx/$1/$2/$3/$2-$3.aar" -o "$T/$2.aar"; [ "$(shasum -a 256 "$T/$2.aar" | cut -c1-64)" = "$4" ] || { echo "$2: not the file expected" >&2; exit 1; }; unzip -p "$T/$2.aar" classes.jar > "$f"; }; }
@@ -24,6 +25,8 @@ else
 # the copy of the site packed with the app: the page's own files and the whole manifest (tools/manifest.py), stamped as a deploy is
 python3 tools/manifest.py . --seed "$T/assets/seed" --stamp "$(git rev-parse --short=7 HEAD),$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 sed "s/@GAME@/$([ "${NATIVE_GAME:-}" = 1 ] && echo true || echo false)/; s/@PLAYERS@/$([ "${PLAYERS:-}" = 1 ] && echo true || echo false)/" "$D/real/Cfg.java" > "$T/Cfg.java"; JAVA="$T/Cfg.java"; DEFS="$DEFS -DSKY_REAL"; MANIFEST="$D/real/AndroidManifest.xml"
+if [ -n "$TRY" ]; then sed 's/package="com.anielsud.skywright"/package="com.skywright.trial"/; s/android:label="Skywright"/android:label="Skywright Trial"/' "$MANIFEST" > "$T/AndroidManifest.xml"; MANIFEST="$T/AndroidManifest.xml"
+  sed -i.0 '/String updates(/s/return "[^"]*"/return ""/' "$T/Cfg.java"; rm "$T/Cfg.java.0"; grep -q 'package="com.skywright.trial"' "$MANIFEST" && grep -q 'updates(Main m) { return ""; }' "$T/Cfg.java" || { echo "--try: the manifest or Cfg.java isn't as expected" >&2; exit 1; }; fi
 # (the icon is the web shell's, read where it is)
 mkdir -p "$T/res"; cp -R "$D/real/res/." "$T/res/"; cp -R native/android/app/src/main/res/mipmap-* "$T/res/"; RES="$T/res"
 export VERSION_NAME="${VERSION_NAME:-$(sed -nE "s/^export const VERSION = '(.*)';/\1/p" src/version.js)}" VERSION_CODE="${VERSION_CODE:-2}"
@@ -31,14 +34,20 @@ fi
 for n in $(sed -nE 's/^(IMPORT\([a-zA-Z]+\)|CITY_PAGE\([a-z]+, ([a-zA-Z]+),).*/&/p' kern/*.h | sed -E 's/^CITY_PAGE\([a-z]+, ([a-zA-Z]+),.*/p_\1/; s/^IMPORT\([a-zA-Z]+\)[^(]* ([a-zA-Z_]+)\(.*/\1/' | grep -vxE 'idBlock|lateAsk|crew[A-Z][a-z]+|p_crew[A-Z][a-z]+'); do # (every call out of kern/ is in the app's list; lateAsk, crew.. are calls out on the website alone: placeTrees.h, crew.h)
   grep -qw "$n" "$D/hooks.cpp" || { echo "tools/native/app/hooks.cpp doesn't answer $n" >&2; exit 1; }; done
 mkdir -p "$T/assets/materials"; cp assets/gfx/materials/*.filamat "$T/assets/materials/"
-for f in $(grep '^static const Pic PICT' -A 6 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
+for f in $(grep '^static const Pic PICT' -A 14 kern/stage.h | grep -oE '"[^"]*\.[a-z]+"' | tr -d '"'); do # (the pictures the layers may ask for: under assets/, or tex/ at the site's root. A set of the walls is no file: the store's)
   g="assets/$f"; [ -f "$g" ] || g="$f"; mkdir -p "$T/assets/$(dirname "$f")"; cp "$g" "$T/assets/$f"; done
-mkdir -p "$T/assets/tex/roads"; cp tex/roads/{asphalt,gravel,sidewalk}_d.jpg "$T/assets/tex/roads/" # (the ground's own three: game.cpp paving)
+mkdir -p "$T/assets/tex/roads"; cp tex/roads/{asphalt,gravel,sidewalk}_d.jpg "$T/assets/tex/roads/"; mkdir -p "$T/assets/flora"; cp assets/flora/foliage_*.webp "$T/assets/flora/"; cp tex/{cliff_side,aerial_rocks_02}_{d,n}.jpg "$T/assets/tex/" # (the ground's own three: game.cpp paving)
 node --import ./tools/test/node/setup.mjs "$D/parts.mjs" "$T/assets/parts.bin" > /dev/null # (what each part of a vehicle is: kern/outing.h)
+mkdir -p "$T/assets/hangar"; gunzip -c assets/models/rooms.bin.gz > "$T/assets/rooms.bin"; gunzip -c assets/hangar/props.bin.gz > "$T/assets/props.bin" # (the hangar, what stands in it, and the pictures that wears, one by one: src/roomProps.js pictures)
+python3 -c 'import struct,sys
+for s in ("256","512"):
+    b=open("assets/hangar/props_"+s+".bin","rb").read(); n=struct.unpack_from("<I",b)[0]; at=4+4*n
+    for i,k in enumerate(struct.unpack_from("<%dI"%n,b,4)): open(sys.argv[1]+"/props_%s_%d.webp"%(s,i),"wb").write(b[at:at+k]); at+=k' "$T/assets/hangar"
+mkdir -p "$T/assets/pictures"; for f in $(node --import ./tools/test/node/setup.mjs "$D/vehicles.mjs" "$T/assets"); do cp "assets/pictures/$f.webp" "$T/assets/pictures/"; done # (what vehicles are built of, and the pictures they may wear: figure.cpp)
 cat "$T"/assets/materials/* | shasum -a 256 | cut -c1-16 > "$T/assets/materials.txt" # (others: the kept shaders are begun again)
 # the stored photographs' opener (gfx/photo/photo.h): Basis Universal's reader, as it comes with Filament, built once; which there are (src/photos.js)
 B="$FIL_SRC/third_party/basisu"; CXX=$(ls -d "${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"/ndk/*/toolchains/llvm/prebuilt/*/bin | tail -1)/aarch64-linux-android33-clang
 [ -f "$J/basis-2.1.o" ] || { "$CXX++" -std=c++17 -O3 -w -DNDEBUG -fPIC -fno-exceptions -fno-rtti -DBASISD_SUPPORT_KTX2_ZSTD=1 -I"$B" -c "$B/transcoder/basisu_transcoder.cpp" -o "$T/basis.o"; mv "$T/basis.o" "$J/basis-2.1.o"; }
 [ -f "$J/zstddec.o" ] || { "$CXX" -O3 -w -fPIC -c "$B/zstd/zstddeclib.c" -o "$T/zstd.o"; mv "$T/zstd.o" "$J/zstddec.o"; }
 mkdir -p "$T/inc"; node -e 'const s = require("fs").readFileSync("src/photos.js", "utf8"), m = /export const PHOTOS = (\{.*?\}\s*\});/s.exec(s); for (const [k, v] of Object.entries(Function("return " + m[1])())) console.log(`{ "${k}", ${v.hi}, ${v.far}, ${v.block} },`)' > "$T/inc/photos.inc"
-INCS="${INCS:-} $DEFS -DBASISD_SUPPORT_KTX2_ZSTD=1 -Igfx -I$B -I$T/inc" OBJS="$J/basis-2.1.o $J/zstddec.o" KERN=1 JARS="$J/webkit-1.19.0-alpha04.jar $J/core-1.1.0.jar" bash "$D/../apk.sh" "$D" frame "$1" "$T/assets" "$D/frame.cpp" "$D/game.cpp" "$D/run.cpp" "$D/hooks.cpp" "$D/yardHost.cpp" "$D/stageHost.cpp" "$D/placeHost.cpp" "$D/store.cpp" "$D/store_app.cpp"
+INCS="${INCS:-} $DEFS -DBASISD_SUPPORT_KTX2_ZSTD=1 -Igfx -I$B -I$T/inc" OBJS="$J/basis-2.1.o $J/zstddec.o" KERN=1 JARS="$J/webkit-1.19.0-alpha04.jar $J/core-1.1.0.jar" bash "$D/../apk.sh" "$D" frame "$1" "$T/assets" "$D/frame.cpp" "$D/game.cpp" "$D/run.cpp" "$D/figure.cpp" "$D/others.cpp" "$D/hooks.cpp" "$D/yardHost.cpp" "$D/pictures.cpp" "$D/hall.cpp" "$D/stageHost.cpp" "$D/placeHost.cpp" "$D/store.cpp" "$D/store_app.cpp"

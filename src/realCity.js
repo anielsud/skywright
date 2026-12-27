@@ -48,7 +48,7 @@ export class CityScenery {
     // (rooftop helipads (helipad.js): the tallest flat roof at each point is found while the skyline is built (h.roof: the check of sites.js HELIPAD_ROOFS))
     this.helipads = (cfg.helipads || []).map((h) => { const [x, z] = at(h), L = h.look && at(h.look); return { ...h, x, z, look: L ? { x: L[0], z: L[1] } : null, roof: null }; });
     this.grid = new SolidsK(E, solids);
-    this.core = new CityK(core); this.lowR = E.csTier(tier, 0); this.signs = tier ? new Signs(W, signs ? W.qName : '', signs, noWorld().E) : null; const street = E.csTier(tier, 1); W.awnD2 = street ? (street + 60) ** 2 : 0; // (signs.js: shop signs, billboards, street signs; Medium up. awnD2: the facade program's painted awnings only past the 3D ones' reach, kern/facade.h)
+    this.core = new CityK(core); this.lowR = E.csTier(tier, 0); this.signs = tier ? new Signs(!!signs, signs, noWorld().E) : null; const street = E.csTier(tier, 1); W.awnD2 = street ? (street + 60) ** 2 : 0; // (signs.js: shop signs, billboards, street signs; Medium up. awnD2: the facade program's painted awnings only past the 3D ones' reach, kern/facade.h)
     this.S = S; const q = crewed(); if (q) E.csLanes(S, q); this.a = E.halloc(72) >>> 0; this.far = D.farCity ? new FarCity(this.core) : null; // (its jobs: the stream workers', crewK.js; far: every building past the reach of these)
   }
   // the tall buildings near anywhere the flight may start are made (kern/placeSkyline.h skylineOpen); the rest once it has started, first of World.later
@@ -70,7 +70,7 @@ export class CityScenery {
   roofs() { const q = this.read(16); for (let i = 0; i < q.length;) { const [k, y, g, n, cx, cz, ux, uz, hl, hw, ar] = q.subarray(i, i + 11); i += 11; const P = []; for (let e = 0; e < n; e++, i += 2) P.push([q[i], q[i + 1]]); const h = this.helipads[k]; if (!(h.roof && h.roof.y >= y)) h.roof = { y, box: cx === cx ? { cx, cz, ux, uz, hl, hw, ar } : null, P, g }; } } // (the rooftop helipads the roofs just built came under)
   update(dt, cam) {
     if (!cam || !this.S) return; const { E, S, w } = this, q = w.cam?.quaternion, work = E.csBusy(S), fixed = w.qName === 'low' || w.qName === 'medium' ? 3 : 5, ms = work ? grant('city', fixed + 4) : fixed; // (the frame's share of streaming: frameBudget.js)
-    if (this.signs?.on) this.signs.update(); if (this.far) this.far.group.visible = FAR_ON.on; if (this.held && !E.csView(S, performance.now())) { this.held = false; w.layout.pump(); } /* (the groups in view built: the layout's far meshes go on) */
+    if (this.far) this.far.group.visible = FAR_ON.on; if (this.held && !E.csView(S, performance.now())) { this.held = false; w.layout.pump(); } /* (the groups in view built: the layout's far meshes go on) */
     this.mem(Float64Array, this.a, 9).set([cam.x, cam.y, cam.z, q ? -2 * (q.x * q.z + q.w * q.y) : 0, q ? 2 * (q.x * q.x + q.y * q.y) - 1 : 0, performance.now(), ms, STEP.on ? 1 : 0, FAR_ON.on ? 1 : 0]);
     const r = E.csFrame(S, this.a); if (r & 16) this.says(); if (r & 8) this.roofs();
     if (work) spent('city');

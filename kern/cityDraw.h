@@ -200,7 +200,7 @@ struct City : Walled {
   void heal() { if (hurt.n) healed = 1; hurt.n = told_ = 0; }
   // the layer gone (gone: the city too, its meshes with it): what is drawn is to be made again
   void leave(int gone) {
-    begin(); for (auto& b : bin) if (&b != &bin[MESH]) b.n = 0; made.n = redo.n = 0; undress(); farMi = 0; mask = relief = -1; memset(occ, 0, sizeof occ); told_ = 0; stat[ST_DRAWS] = stat[ST_TWINS] = 0;
+    begin(); dropAll(); for (auto& b : bin) if (&b != &bin[MESH]) b.n = 0; made.n = redo.n = 0; undress(); farMi = 0; mask = relief = -1; memset(occ, 0, sizeof occ); told_ = 0; stat[ST_DRAWS] = stat[ST_TWINS] = 0;
     for (int i = 0; i < near.R.n; i++) { TwRow& r = near.R.p[i]; if (!r.used) continue; r.id = r.tw = 0; near.look = 1; D.p[i].set = 0; D.p[i].dress = {}; D.p[i].placed = 0; made.push(i); }
     if (gone) { for (int q = 0; q < bin[MESH].n; q++) scrap(bin[MESH].p[q]); bin[MESH].n = 0; for (int g = 0; g < M.n; g++) if (M.p[g].id) { scrap(M.p[g].id); M.p[g].id = 0; M.p[g].in = 0; } }
   }

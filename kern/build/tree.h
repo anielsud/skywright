@@ -58,6 +58,14 @@ EX(vehiclePart) int vehiclePart(Vehicle* V, int word, int detail, int colour, co
 #include "build/solid.h"
 #include "build/views.h"
 #include "build/show.h"
+#include "build/knots.h"
 EX(vehicleCount) int vehicleCount(const Vehicle* V, int what) { return what ? V->N.n : V->P.n; }
 EX(vehicleSee) const void* vehicleSee(Vehicle* V, int what, i32* n) { switch (what) { case 0: *n = V->N.n; return V->N.p; case 1: *n = V->S.n; return V->S.p; case 3: *n = V->G.n; return V->G.p; case 4: *n = V->W.n; return V->W.p; case 5: *n = V->E.n; return V->E.p; case 6: *n = V->O.n; return V->O.p; case 7: *n = V->T.n; return V->T.p; default: *n = V->P.n; return V->P.p; } }
+// node k of it: its place in the vehicle; which part of the design's it is; and the node a part begins with (-1: none)
+EX(vehiclePlaced) const double* vehiclePlaced(const Vehicle* V, int k) { return V->N.p[k].W; }
+EX(vehicleWhose) int vehicleWhose(const Vehicle* V, int k) { return V->N.p[k].part; }
+EX(vehicleTop) int vehicleTop(const Vehicle* V, int part) { return V->P.p[part].first; }
+// what node k is, drawn by itself: its points, their corners (0: none), how many of each, how many bytes a corner
+struct Solid { const float* P; const void* ix; i32 nv, ni, w; };
+EX(vehicleSolid) const Solid* vehicleSolid(const Vehicle* V, int k) { const Shp& s = V->S.p[V->N.p[k].shape]; Solid* o = anew<Solid>(1); *o = {(const float*)s.a[S_POS], s.ix, s.nv, s.ni, s.w}; return o; }
 EX(vehicleSizes) int vehicleSizes(int what) { return what == 0 ? sizeof(Nod) : what == 1 ? sizeof(Shp) : what == 3 ? sizeof(Lot) : what == 4 ? sizeof(Row) : what == 5 ? sizeof(Run) : what == 6 ? sizeof(Solo) : what == 7 ? sizeof(double) : sizeof(Prt); }

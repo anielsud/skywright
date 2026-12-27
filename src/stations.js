@@ -33,14 +33,14 @@ const boxOf = (q) => { const b = new THREE.Box3(), v = V(); for (let i = 0; i < 
 // ---------- the sums: kern/seats.h, one call for the frames and one for what each seat is ----------
 const KINDS = ['', 'airline', 'driver', 'space', 'heli', 'boat'], ROLES = ['', 'pilot', 'crew']; // (kern/seats.h K_*, R_*; any other: 0)
 const NAMES = ['Captain', 'Driver', 'Astronaut', 'Pilot', 'Helm', 'Rider', 'Nose camera', 'Medic', 'Passenger', 'First officer', 'Co-pilot', 'Bomb aimer', 'Tail gunner', 'Belly gunner', 'Nose gunner', 'Top gunner', 'Gunner']; // (kern/seats.h CAPTAIN ...)
-const ASKED = 21, FRAME = 15, SEAT = 12; // (numbers each: seats::Asked, Frame, Seat)
+const ASKED = 20, FRAME = 15, SEAT = 13, SEATED = 0, NOSE = 1, RIDER = 2, GLASS_NOSE = 3; // (numbers each: seats::Asked, Frame, Seat)
 const given = (E, A) => { const p = E.aalloc(A.length * 8 + 8) >>> 0; new Float64Array(E.memory.buffer, p, A.length).set(A); return p; };
 const back = (E, p, n) => new Float64Array(E.memory.buffer, p >>> 0, n);
 // each seat's frame (body space) from a figure's or a part's matrix and the eye in it: eye, forward and up, the turn, the seat's scale, the room to clear.
-// ask: [{ m, eye, tilt }] or, with no cockpit at all, [{ box }]: a camera on top of the nose of that body
+// ask: [{ m, eye, how }] or, with no cockpit at all, [{ box }]: a camera on top of the nose of that body
 function framesOf(ask) {
   const E = noWorld().E; E.areset(); const A = new Float64Array(ask.length * ASKED);
-  ask.forEach((q, i) => A.set(q.box ? [1, ...q.box.min.toArray(), ...q.box.max.toArray()] : [0, ...q.m.elements, ...q.eye.toArray(), q.tilt || 0], i * ASKED));
+  ask.forEach((q, i) => A.set(q.box ? [NOSE, ...q.box.min.toArray(), ...q.box.max.toArray()] : [q.how ?? SEATED, ...q.m.elements, ...q.eye.toArray()], i * ASKED));
   const F = back(E, E.seatFrames(given(E, A), ask.length), ask.length * FRAME);
   return ask.map((_, i) => { const k = i * FRAME; return { eye: V().fromArray(F, k), fwd: V().fromArray(F, k + 3), up: V().fromArray(F, k + 6), q: new THREE.Quaternion().fromArray(F, k + 9), s: F[k + 13], clear0: F[k + 14] }; });
 }
@@ -49,9 +49,9 @@ function framesOf(ask) {
 function nameStations(list, ac) {
   if (!list.length) return;
   const E = noWorld().E, box = ac.built.box; E.areset(); const A = new Float64Array(list.length * SEAT);
-  list.forEach((s, i) => A.set([s.part ? ac.parts.indexOf(s.part) : -1, Math.max(0, ROLES.indexOf(s.role)), Math.max(0, KINDS.indexOf(s.kind)), +!!s.bike, +!!s.noSeat, +(s.part?.p.id === 'ck_glassnose'), s.eye.x, s.eye.y, s.eye.z, s.fwd.z, s.up.y, s.clear], i * SEAT));
-  const out = back(E, E.seatNames(given(E, A), list.length, box.min.z, box.max.z), 1 + list.length * 3), P = list[out[0]];
-  list.forEach((s, i) => { const [name, n, near] = out.subarray(1 + i * 3, 4 + i * 3); s.name = n ? `${NAMES[name]} ${n}` : NAMES[name]; s.near = near; }); // (Gunner 1, Gunner 2)
+  list.forEach((s, i) => A.set([s.part ? ac.parts.indexOf(s.part) : -1, Math.max(0, ROLES.indexOf(s.role)), Math.max(0, KINDS.indexOf(s.kind)), +!!s.bike, +!!s.noSeat, +(s.part?.p.id === 'ck_glassnose'), s.eye.x, s.eye.y, s.eye.z, s.fwd.z, s.up.y, s.clear, s.s], i * SEAT));
+  const out = back(E, E.seatNames(given(E, A), list.length, box.min.z, box.max.z), 1 + list.length * 4), P = list[out[0]];
+  list.forEach((s, i) => { const [name, n, near, sway] = out.subarray(1 + i * 4, 5 + i * 4); s.sway = sway; s.name = n ? `${NAMES[name]} ${n}` : NAMES[name]; s.near = near; }); // (Gunner 1, Gunner 2)
   list.sort((a, b) => (a === P ? -1 : b === P ? 1 : 0));
 }
 
@@ -66,10 +66,10 @@ export function buildStations(ac) {
       const live = c.root.matrix.clone(), bike = c.ctl === 'bars';
       // the eye follows the figure's head: a motorbike rider moves on the bike (bends over the tank, tucks, leans into
       // turns); a seated pilot or driver only sways a little with the g (stationEye keeps that close to the seat's eye)
-      list.push({ part: p, crew: c.root, rig: c.who, role: c.role || 'pilot', kind: c.kind || 'light', bike, live }); ask.push({ m: live, eye: c.who.eye, tilt: bike ? -0.36 : 0 }); // (a rider looks down the road over the bars)
+      list.push({ part: p, crew: c.root, rig: c.who, role: c.role || 'pilot', kind: c.kind || 'light', bike, live }); ask.push({ m: live, eye: c.who.eye, how: bike ? RIDER : SEATED });
     }
     if (!crews.length && p.d.cat === 'cockpit' && p.d.eye) { // a cockpit without a seat (a glazed nose): its part's eye, looking ahead and down
-      list.push({ part: p, crew: null, role: 'pilot', kind: 'light', noSeat: true }); ask.push({ m: p.m, eye: V(...p.d.eye), tilt: -0.26 });
+      list.push({ part: p, crew: null, role: 'pilot', kind: 'light', noSeat: true }); ask.push({ m: p.m, eye: V(...p.d.eye), how: GLASS_NOSE });
     }
   }
   if (!list.length) { // no cockpit at all: a camera on top of the nose of the main body
@@ -107,7 +107,7 @@ export function stationEye(st, out = V()) {
   const d = st.rig.gEye(_e); // (rig space)
   const k = d.length(); if (k < 1e-6) return out.copy(st.eye);
   d.transformDirection(st.live).multiplyScalar(k * _sc.setFromMatrixScale(st.live).x); // (into body space)
-  d.clampLength(0, Math.min(0.05 * (st.s || 1), 0.4 * (st.clear ?? st.clear0 ?? 0.05)));
+  d.clampLength(0, st.sway);
   return out.copy(st.eye).add(d);
 }
 

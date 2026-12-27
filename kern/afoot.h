@@ -144,6 +144,7 @@ struct Afoot {
 
 // ---- you. folk: the figure (0: none, tests), its bones; its legs' lengths, its soles' and head's height; tall: how tall it's to be
 EX(afNew) Walker* afNew(double folk, V3* bones, double thigh, double shin, double floorY, double top, double tall) { Walker* w = (Walker*)halloc(sizeof(Walker)); memset((void*)w, 0, sizeof *w); w->down = -1; w->F.onGround = 1; w->fig.folk = folk; w->fig.bones = bones; w->fig.thigh = thigh; w->fig.shin = shin; w->fig.scale = 1; if (folk != 0) w->fig.size(tall, floorY, top); return w; }
+EX(afRoot) void afRoot(const Walker* w, double* m) { w->fig.place(m); } // (where the figure is, 16 numbers)
 EX(afEnd) void afEnd(void* p) { hfree(p); }
 EX(afPlace) void afPlace(Walker* w, double x, double z, double way, double y) { w->place(x, z, way, y); }
 EX(afSync) void afSync(Walker* w, double dt) { w->sync(dt); }
