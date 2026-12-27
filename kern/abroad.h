@@ -1,10 +1,10 @@
 // What goes about in a place on its own, put there for a flight: its birds, its boats, the plane in the circuit and the helicopter between the first town and the airport (gaNew: src/traffic.js for the page, Abroad
 // for the app), the lamps those two carry; and, with no page to do it (Abroad), the street's traffic with its signals and those of the crowd who are knocked over. How they move: traffic.h, movers.h, crowd.h.
-//   the files    the cars' models, the two aircraft, the figures of the people about town: the session's. The app's loader waits for them (placeWhole.h WITH_FOLK), each opened once and kept
+//   the files    the cars' models, the two aircraft, what stands parked and moored (standing.h), the figures of the people about town: the session's. The app's loader waits for them (placeWhole.h WITH_FOLK), each opened once and kept
 #pragma once
 #include "cars.h"
 #include "motors.h"
-#include "rigs.h"
+#include "standing.h"
 #include "nightlamps.h"
 #include "afoot.h"
 #include "crowd.h"
@@ -61,8 +61,8 @@ static bool lamps(Nav* N, int k) {
 }
 
 // ---- the session's files, where there is no page to fetch them
-enum { CARS_, CARS_FAR, RIGS_, PEOPLE, FIGURES, MANY };
-static const char* const PATHS[MANY] = {"assets/traffic/vehicles.glb", "assets/traffic/far.bin.gz", "assets/traffic/rigs.bin.gz", "assets/people/crowd.json", "assets/people/crowd.bin"};
+enum { CARS_, CARS_FAR, RIGS_, STANDS_, PEOPLE, FIGURES, MANY };
+static const char* const PATHS[MANY] = {"assets/traffic/vehicles.glb", "assets/traffic/far.bin.gz", "assets/traffic/rigs.bin.gz", "assets/traffic/stands.bin.gz", "assets/people/crowd.json", "assets/people/crowd.bin"};
 struct File { u8* b; u32 n; i32 how; }; // (how: 0 not asked for, 1 on its way, 2 here, -1 it could not be had)
 struct Files { File f[MANY]; motors::Motors* cars; i32 fig[11]; double walk[4]; bool on; char why[96]; };
 static Files F_;
@@ -78,14 +78,14 @@ static bool figures(const File& j) {
 // a file of them, ours from here on (placeTrees.h lateFile)
 static bool came(int k, int state, u8* b, u32 n) {
   AtHome h; if (k < 0 || k >= MANY || F_.f[k].how == 2) { hfree(b); return true; } File& f = F_.f[k]; if (state) { hfree(b); f.how = -1; return failed(PATHS[k], " could not be fetched"); }
-  if (k == CARS_FAR || k == RIGS_) { Packed p; if (!p.open(b, n, false) || !p.all()) { p.free(); f.how = -1; return failed(PATHS[k], ": cut short"); } f.n = p.size; f.b = p.taken(); } else { f.b = b; f.n = n; } f.how = 2; return true;
+  if (k == CARS_FAR || k == RIGS_ || k == STANDS_) { Packed p; if (!p.open(b, n, false) || !p.all()) { p.free(); f.how = -1; return failed(PATHS[k], ": cut short"); } f.n = p.size; f.b = p.taken(); } else { f.b = b; f.n = n; } f.how = 2; return true;
 }
 // asked for by the first World that wants them -> 0: in; 1: on their way; -1: what is wrong: F_.why
 static int ready() {
   if (F_.on) return 0; int here = 0; for (int k = 0; k < MANY; k++) if (!F_.f[k].how) { F_.f[k].how = 1; lateAsk((u32)(k + 1) * LATE_KINDS + LATE_PLANTS, PATHS[k]); } /* (its own answer may come at once) */
   const auto no = [](const char* path, const char* what) { failed(path, what); AtHome h; for (File& f : F_.f) if (f.how != 1) { hfree(f.b); f = {}; } return -1; }; /* (another try asks for them again) */
   for (const File& f : F_.f) { if (f.how < 0) { AtHome h; for (File& g : F_.f) if (g.how != 1) { hfree(g.b); g = {}; } return -1; } here += f.how == 2; } if (here < MANY) return 1;
-  File* f = F_.f; { AtHome h; F_.cars = motorsNew(f[CARS_].b, f[CARS_].n, f[CARS_FAR].b, f[CARS_FAR].n); } if (!F_.cars) return no(PATHS[CARS_], ": not a file of this game's vehicles"); if (!rigs::opened(f[RIGS_].b, f[RIGS_].n)) return no(PATHS[RIGS_], ": not a file of this game's"); if (!figures(f[PEOPLE])) return no(PATHS[PEOPLE], ": not the figures' file beside it");
+  File* f = F_.f; { AtHome h; F_.cars = motorsNew(f[CARS_].b, f[CARS_].n, f[CARS_FAR].b, f[CARS_FAR].n); } if (!F_.cars) return no(PATHS[CARS_], ": not a file of this game's vehicles"); if (!rigs::opened(f[RIGS_].b, f[RIGS_].n)) return no(PATHS[RIGS_], ": not a file of this game's"); if (!standing::opened(f[STANDS_].b, f[STANDS_].n)) return no(PATHS[STANDS_], ": not a file of this game's"); if (!figures(f[PEOPLE])) return no(PATHS[PEOPLE], ": not the figures' file beside it");
   AtHome h; for (int k = 0; k < FIGURES; k++) { hfree(f[k].b); f[k].b = 0; } crStride(F_.walk[0]); F_.on = true; return 0; // (the figures' own file stays: each World's crowd is drawn from a copy of it)
 }
 

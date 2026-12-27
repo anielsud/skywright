@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { worldAt } from './node/world.mjs';
 import { STANDS, APRON_MASTS } from '../../src/airportPlan.js';
 
-export const nodeSuite = { files: ['kern/airpaint.h', 'kern/ink.h', 'kern/airside.h', 'kern/airport.h', 'vendor/kern/game.js', 'src/sitesK.js', 'src/airportPlan.js', 'src/world.js', 'tools/test/airpaint.js'], headless: true };
+export const nodeSuite = { files: ['kern/airpaint.h', 'kern/ink.h', 'kern/airside.h', 'kern/airport.h', 'vendor/kern/game.js', 'src/airportPlan.js', 'src/world.js', 'tools/test/airpaint.js'], headless: true };
 export const cases = () => ['islands', 'canyon'].map((id) => ({ id: `the airfield's pictures, ${id}`, place: id, world: id, cost: 2 }));
 
 const PICS = ['stripA', 'stripB', 'taxi', 'conn', 'apron', 'glow', 'grain', 'blast', 'chain', 'signs', 'board', 'lit'], hash = (d) => createHash('md5').update(d).digest('hex');

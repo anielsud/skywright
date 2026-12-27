@@ -15,7 +15,6 @@ import { roadPlace } from './roadsK.js';
 import { ROAD_U } from './roadSurface.js';
 import { Flora } from './flora.js';
 import { buildingMaterial, wallPx } from './buildings.js';
-import { batchParked } from './parkedBatch.js';
 import { TerrainTiles } from './tiles.js';
 import { MapTiles } from './maptiles.js';
 import { terrainDetailUniforms } from './terrainTex.js';
@@ -38,7 +37,6 @@ import { LaunchPad } from './launchpad.js';
 import { airportGate } from './airportKit.js';
 import { infieldPaint, paintInfieldImagery } from './airportGround.js';
 import { STANDS } from './airportPlan.js';
-import { parkedFar } from './sitesK.js';
 import { infieldColour } from './photos.js';
 import { helipads } from './helipad.js';
 import { StuntParks, planStunts } from './stuntPark.js';
@@ -399,14 +397,6 @@ export class World {
     this.windowMats = [buildingMaterial({ cellPx: wallPx(this.qName), interiors: this.qName !== 'low', lean: this.qName === 'low' })];
     { const { E } = this.building, at = E.btAir() >>> 0; this.air = { E, p: new Uint32Array(E.memory.buffer, at, 49)[48] }; } // (the airport as it was built: kern/airport.h, drawn by kern/airside.h)
   }
-  addParked(objs) { // place parked aircraft meshes on the apron stands (painted on the apron: kern/airpaint.h)
-    const placed = STANDS.map((s, i) => {
-      const o = objs[i % objs.length].clone(); // (a clone shares its original's geometry and materials; only its pose is new)
-      o.position.x += s[0]; o.position.y += this.loc.rwyH; o.position.z += s[1]; o.rotation.y = s[2]; return o;
-    });
-    this.parked = { ...batchParked(placed), stands: placed.map((o) => o.position) }; // (as few draw calls as their materials allow: scenery.js)
-    if (this.air) parkedFar(this.air, placed.map((o, i) => ({ at: o.position, yaw: STANDS[i][2], far: o.userData.far || [] }))); // (from a distance: traffic.js parkedStatic)
-  }
 
   // ---------------- vegetation ----------------
   nearRoad(x, z, d) { return nearRoadIn(this.roadHash, x, z, d); } // (ground.js: the flora workers' too)
@@ -436,7 +426,6 @@ export class World {
     this.real?.stream.update(cp, this.tiles, this.mapTiles);
     this.tiles?.update(cp);
     this.roadCam = cp; this.roadGroup?.userData.update?.(cp); // (the frame's share of streaming, frameBudget.js)
-    this.marina?.update(cp);
     // the tunnels' tubes near the camera, for the ground to leave out (kern/placeSoil.h): re-picked every 25 m
     if (this.tubes) this.building.E.plTubes(cp.x, cp.z);
     const near = this.near; near.update(cp);
