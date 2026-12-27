@@ -18,7 +18,8 @@ python3 tools/manifest.py . --seed "$T/assets/seed"; echo "${SITE:-}" > "$T/asse
 elif [ -z "$REAL" ]; then
 # the copy of the site's files packed with the app, for a first start with no network (store.h): here the test page. SITE=URL: where the app fetches from (none: nowhere)
 mkdir -p "$T/assets/seed/assets"; mkdir -p "$T/assets/seed/assets/walls"; cp assets/walls/averages.bin assets/walls/low-*.webp "$T/assets/seed/assets/walls/"
-cp "$D"/page/* src/link.js src/linkApp.js tools/test/borderScript.js "$T/assets/seed/"; echo "${SITE:-}" > "$T/assets/site.txt"
+cp "$D"/page/* src/link.js src/linkApp.js tools/test/borderScript.js "$T/assets/seed/"; for f in $(sed -nE "s/^import .* from '\.\/(.*)';.*/\1/p" src/linkApp.js); do cp "src/$f" "$T/assets/seed/"; done; sed -i.0 "s#'\./page/#'./#" "$T/assets/seed/linkApp.js"; rm "$T/assets/seed/linkApp.js.0" # (and what linkApp.js takes: all in one folder here)
+echo "${SITE:-}" > "$T/assets/site.txt"
 python3 -c 'import hashlib,json,os,sys; d=sys.argv[1]; F=[(n,open(d+"/"+n,"rb").read()) for n in sorted(os.path.relpath(r+"/"+f,d) for r,_,fs in os.walk(d) for f in fs)]; json.dump({"v":2,"core":int(sys.argv[2]),"total":sum(len(b) for _,b in F),"files":[[n,len(b),hashlib.sha1(b).hexdigest()[:12],-1,0] for n,b in F],"packs":[]},open(d+"/assets/manifest.json","w"),separators=(",",":"))' "$T/assets/seed" "$CORE"
 JAVA="$D/test/Cfg.java"
 else

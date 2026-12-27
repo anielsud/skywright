@@ -171,6 +171,16 @@ static void buildings(Game& G) {
 }
 // what comes in as it is flown over is let go again behind: from Midtown 7 km off and back, twice. Midtown's own streets and walls gone meanwhile, there again after, and no more kept the second time than the first
 extern "C" { const double* game_cvSay(); double* game_worldUse(const OnePlace*); }
+// the land past the core: put down 12 km off there are squares nothing draws, which are counted, and soon none; flown there at 340 m/s, never one
+extern "C" { const int* game_arLeft(); int game_arTile(void*, double, double); int game_arFar(void*, double, double, double); }
+static void land(Game& G) {
+    if (!G.up("{\"location\":\"lauterbrunnen\",\"start\":\"air\",\"stock\":0}")) { ok(false, "a flight at Lauterbrunnen"); return; } double now = p_clock();
+    const auto frame = [&](double x, double z) { game_worldIn(G.r->home); game_arFar(nullptr, x, z, now += 1000 / 60.0); const int e = game_arLeft()[1]; while (game_arTile(nullptr, x, z)) {} const std::pair<int, int> n(game_arLeft()[0], e); game_worldIn(nullptr); return n; }; /* (the squares: before this frame's tiles, which a Mac makes all of in one) */
+    const double X = 8600, Z = 9400, far = hypot(X, Z); std::pair<int, int> n; const auto settle = [&](double x, double z) { int k = 0; while (k < 20000 && (n = frame(x, z), n.first || n.second)) k++; return k; };
+    game_worldIn(G.r->home); printf("  a tile is %g m, there to %g\n", game_arOf()[2], game_arOf()[3]); game_worldIn(nullptr); const int home = settle(0, 0); const auto first = frame(X, Z); const int there = settle(X, Z), left = n.first + n.second; const int back = settle(0, 0); int most = 0, tiles = 0; for (double d = 0; d < far; d += 340 / 60.0) { n = frame(X * d / far, Z * d / far); most = std::max(most, n.second); tiles = std::max(tiles, n.first); }
+    printf("  the land: %d frames at the airport, %d 12 km off (%d to make after a frame, %d squares empty at first), %d back; flown there: %d to make at most, %d empty\n", home, there, first.first, first.second, back, tiles, most);
+    ok(first.second > 0 && left == 0 && there < 20000, "put down 12 km off: the land not there yet is counted, then all of it is there"); ok(most == 0, "flown there at 340 m/s: no hole on the way");
+}
 static void letsGo(Game& G) {
     const double A[5] = { -6582, 60, 6643, 0, 0 }; struct Kept { double meshes, city, use, blocks; int road, walls; } K[4]; 
     for (int k = 0; k < 4; k++) {
@@ -247,7 +257,7 @@ static void goesAbout(Game& G) {
     G.fly(0.5); const double down = about().down; G.fly(12); ok(hit && down == 1 && about().down == 0, "one of " + std::to_string(n) + " people near knocked over: " + std::to_string(int(down)) + " down, and up again 12 s later"); breaks(G); overlaid(G); G.P.say(END, {}, ""); G.fly(0.2); ok(!G.r->home && game_worldCount() == 1, "and that World goes too");
 }
 static int check(const Bytes& parts) {
-    Game G(parts, 0); if (getenv("ABOUT")) { standsAbout(G); pads(G); goesAbout(G); G.up("{\"location\":\"nyc\",\"start\":\"runway\",\"stock\":0}"); letsGo(G); printf("%d failed\n", bad); return bad != 0; } ok(!G.up("{\"location\":\"islands\",\"start\":\"runway\"}", false) && G.heard("4 "), "nothing on the hangar's bench: no flight, and the page is told why"); runClear(); G.told.clear();
+    Game G(parts, 0); if (getenv("LAND")) { land(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("ABOUT")) { standsAbout(G); pads(G); goesAbout(G); G.up("{\"location\":\"nyc\",\"start\":\"runway\",\"stock\":0}"); letsGo(G); printf("%d failed\n", bad); return bad != 0; } ok(!G.up("{\"location\":\"islands\",\"start\":\"runway\"}", false) && G.heard("4 "), "nothing on the hangar's bench: no flight, and the page is told why"); runClear(); G.told.clear();
     const std::string A = "\"about\":{\"plane\":\"Test \\\"Bird\\\"\",\"kind\":\"plane\"}", W = A + ",\"location\":\"islands\",\"time\":10,\"weather\":\"clear\",\"moon\":\"full\",\"realism\":\"pilot\"";
     G.up(("{" + W + ",\"stock\":0}").c_str()); const double plain = G.num("mass"); G.P.say(END, {}, ""); G.fly(0.1); G.told.clear(); const int np = own(G, parts, 0);
     ok(G.up(("{" + W + ",\"mode\":\"free\",\"start\":\"runway\"}").c_str()), "a flight over the islands is there"); ok(G.num("parts") == np && G.num("mass") > plain + 10, "what flies is the design from the hangar: " + std::to_string(np) + " parts, " + std::to_string(int(G.num("mass"))) + " kg, not the stock one's " + std::to_string(int(plain)));
@@ -263,7 +273,7 @@ static int check(const Bytes& parts) {
     int bads = 0; for (int k = 0; k < 15; k++) for (const char* how : { "runway", "air" }) { char c[300]; snprintf(c, sizeof c, "{%s,\"mode\":\"%s\",\"start\":\"%s\",\"stock\":%d}", W.c_str(), k % 3 == 1 ? "rings" : k % 3 == 2 && k != 14 ? "landing" : "free", how, k); if (!G.up(c)) { bads++; printf("  design %d, %s\n", k, how); } std::string kind; for (auto& t : G.told) if (t.rfind("5 ", 0) == 0) kind = t.substr(2, 13); /* (a car begins on the ground whatever is asked) */ if (how[0] == 'a' && k % 3 != 2 && kind != "{\"kind\":\"car\"") { G.fly(0.5); if (G.num("ground") || G.num("dead") || G.high() < y0 + 60) { bads++; printf("  design %d begun in the air: %.0f m over the runway\n", k, G.high() - y0); } } G.fly(3); if (!(G.num("mass") > 50) || G.num("speed") != G.num("speed") || G.num("steps") < 60 || !(G.high() > -100)) { bads++; printf("  design %d, %s: %s\n", k, how, runSays().c_str()); } G.P.say(END, {}, ""); G.fly(0.1); } ok(!bads, "all fifteen stock designs, on the runway, in the air, through rings and in to land");
     { Game* g = &G; const float t = 4; g->P.set[size_t(g->P.runTakes)] = t; g->fly(0.1); ok(g->up(("{" + W + ",\"stock\":0,\"start\":\"air\"}").c_str()) && g->num("tier") == 3, "at Ultra too"); g->fly(1); }
     for (const char* place : { "islands", "canyon", "lauterbrunnen", "nyc" }) { G.P.say(END, {}, ""); G.fly(0.1); const bool up = G.up((std::string("{\"location\":\"") + place + "\",\"start\":\"runway\"}").c_str()); const int n = up ? holes(*G.r) : -1; G.fly(1); ok(n == 0 && G.num("ground") == 1 && !G.num("dead"), std::string("over ") + place + ": stood on the runway, all of its ground a height (" + std::to_string(n) + " that are none)"); const std::string t = up ? stands(*G.r) : ""; ok(t.find("airport trees") == 0 && (t.find("tiles") != t.npos || !strcmp(place, "nyc")), std::string("there to be seen over ") + place + ": " + t); }
-    streets(G); buildings(G); letsGo(G); standsAbout(G); pads(G); goesAbout(G);
+    streets(G); buildings(G); land(G); letsGo(G); standsAbout(G); pads(G); goesAbout(G);
     starts(G); afoot(G);
     printf("%d failed\n", bad); return bad != 0;
 }

@@ -16,18 +16,21 @@ EX(arOf) const double* arOf() {
   static double o[16]; memset(o, 0, sizeof o); if (!thePlace->making) return o; game::Making& M = game::theMaking(); const auto p = [](const void* a) { return (double)(uptr)a; }; const double* L = plLaid();
   const double v[14] = {p(M.grown), p(M.outer), M.outer ? M.outer->T : 0, M.outer ? (double)M.outer->R : 0, M.outer ? p(nature::ouWater(M.outer)) : 0, L[0], L[1], L[4], L[5], M.towns && !M.sky_ ? p(M.towns->H) : 0, M.towns ? game::Towns::VIEW[M.tier] : 0, (double)M.tier, p(M.bed), 0}; memcpy(o, v, sizeof v); return o;
 }
+// what of the land past the core is still to be made: its tiles, twice (kern/outer.h left), and the squares that nothing draws until then
+EX(arLeft) const int* arLeft() { static int o[2]; o[0] = o[1] = 0; if (thePlace->making) if (const nature::Outer* O = game::theMaking().outer) { o[0] = O->left(); o[1] = O->holes(); } return o; }
+// (L, f: 0, made and not drawn: tests)
 EX(arTile) int arTile(game::Ground* L, double x, double z) {
   using namespace game; Rounds& A = rounds(); Making& M = theMaking(); nature::Outer* O = M.outer; if (!O) return 0; nature::InLand s;
   if (!A.on) { A.on = true; A.at = 0; nature::ouLook(O, x, z); O->budget.set(4, 0); }
-  if (A.at < O->nGone) { const i32* g = O->gone[A.at++]; if (M.grown) { AtHome h; grTile(M.grown->G, g[0], g[1], 0, 0, 1, 1, 0, 0); } soilGone(L, g[0], g[1]); return 1; }
+  if (A.at < O->nGone) { const i32* g = O->gone[A.at++]; if (M.grown) { AtHome h; grTile(M.grown->G, g[0], g[1], 0, 0, 1, 1, 0, 0); } if (L) soilGone(L, g[0], g[1]); return 1; }
   for (int r; (r = O->run(x, z)) != 0;) if (r == 2) { // (3: the sea floor's depths, which the water takes itself)
     const nature::Outer::Tile& t = O->slot(O->job.t.i, O->job.t.j); const double T = O->T, x0 = t.i * T, z0 = t.j * T, h = T / (t.segs * 2) / 2; if (M.grown) { AtHome a; grTile(M.grown->G, t.i, t.j, x0, z0, T / t.segs, t.segs, t.n, t.H); }
-    if (!t.any) { soilGone(L, t.i, t.j); return 1; } const float own[3] = {(float)(x0 - h), (float)(z0 - h), (float)(T + h * 2)}; const double at[3] = {x0, z0, T}; soilTile(L, t.i, t.j, ++A.count, t.n, t.H, O->alb, O->nor, t.segs * 2 + 1, own, at); return 1; }
+    if (!L) return 1; if (!t.any) { soilGone(L, t.i, t.j); return 1; } const float own[3] = {(float)(x0 - h), (float)(z0 - h), (float)(T + h * 2)}; const double at[3] = {x0, z0, T}; soilTile(L, t.i, t.j, ++A.count, t.n, t.H, O->alb, O->nor, t.segs * 2 + 1, own, at); return 1; }
   A.on = false; return 0;
 }
 EX(arFar) int arFar(canopy::FarLand* f, double x, double z, double now) {
   nature::Outer* O = game::theMaking().outer; if (!O) return 0; int r; { nature::InLand s; r = O->farLook(x, z, now); if (r == 1) { O->budget.set(3, 0); r = O->farRun(); } O->remask(); } if (r != 2) return 0; const double T = O->T, h = (O->M - 1) / 2 + 0.5;
-  penBegin((game::Kit*)f); faMerge(f, O->nv, O->pos, O->nrm, O->col, O->cel, O->idx, O->nix, (const canopy::FarLand::Sector*)O->sec, (O->mi + h) * T, (O->mj + h) * T, (O->R + 2) * T); nature::InLand s; nature::ouFarTaken(O); return 1;
+  if (!f) { nature::InLand s; nature::ouFarTaken(O); return 1; } penBegin((game::Kit*)f); faMerge(f, O->nv, O->pos, O->nrm, O->col, O->cel, O->idx, O->nix, (const canopy::FarLand::Sector*)O->sec, (O->mi + h) * T, (O->mj + h) * T, (O->R + 2) * T); nature::InLand s; nature::ouFarTaken(O); return 1;
 }
 // -> how far the grass is drawn (0: none)
 EX(arGrow) double arGrow(double x, double y, double z, double canopy, double ms) {

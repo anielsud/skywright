@@ -225,7 +225,7 @@ struct Land : Kit {
     for (int i = 0; i < g.n; i++) {
       Set& q = g.p[i]; if (!q.used) continue; bool again = all;
       if (q.kind == SET_FINE && s->p[q.k].shown == FINE && s->p[q.k].fstep != q.step) { q.step = s->p[q.k].fstep; again = true; }
-      if (q.core) { if (cut) trim(q); } else if (q.kind == SET_OTHER && s && (cut || q.hide == 2)) q.hide = q.b[2] > q.b[0] && s->covered(q.b[0], q.b[1], q.b[2], q.b[3]);
+      if (q.core) { if (cut) trim(q); } else if (q.kind == SET_OTHER && (cut || q.hide == 2)) q.hide = s && q.b[2] > q.b[0] && s->covered(q.b[0], q.b[1], q.b[2], q.b[3]);
       if (q.geo >= 0) {
         const Geo& a = geos.p[q.geo]; Geo& o = geoWas.p[q.geo]; Bit& t = p.p[q.first]; q.hide = !a.on; if (differ(a.b, o.b, 6)) { memcpy(t.b, a.b, 24); again = true; }
         if (a.from != o.from || a.count != o.count) range(t.id, (u32)a.from, (u32)a.count); o = a;

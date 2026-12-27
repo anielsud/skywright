@@ -9,7 +9,7 @@ REPO = test_store.REPO; ID = 'com.skywright.frame'
 # the app opened over a site of its own that has these places' files -> it, how to close it
 def site_of(apk, g, wanted):
     adb, log, do, wait, said = (g[k] for k in ('adb', 'log', 'do', 'wait', 'said')); site = test_store.Site(apk); data = {}
-    for f in [f for p in {p for p, _ in wanted} for f in glob.glob(f'{REPO}/assets/real/{p}/**', recursive=True)] + glob.glob(f'{REPO}/assets/walls/*') + glob.glob(f'{REPO}/assets/models/*') + [f'{REPO}/assets/landmarks/liberty.glb']:
+    for f in [f for p in {p for p, _ in wanted} for f in glob.glob(f'{REPO}/assets/real/{p}/**', recursive=True)] + glob.glob(f'{REPO}/assets/walls/*') + [f for k in ('models', 'people', 'traffic') for f in glob.glob(f'{REPO}/assets/{k}/*')] + [f'{REPO}/assets/landmarks/liberty.glb']:
         if os.path.isfile(f): data[os.path.relpath(f, REPO)] = open(f, 'rb').read()
     site.publish(data, {**site.page, 'src/stamps.js': open(f'{REPO}/src/stamps.js', 'rb').read()}); adb('reverse', f'tcp:{site.port}', f'tcp:{site.port}')
     try:
