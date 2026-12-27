@@ -21,9 +21,10 @@ export async function runCase(c) {
   const { worldAt, nodeWorld, squaresAt } = await import('./node/world.mjs'), { world: W } = c.world ? await worldAt(c.world) : await nodeWorld('nyc', 'low', { squares: true }), out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
   if (!c.world) { const { pos } = roadStart(W); await squaresAt(W, pos.x, pos.z); } /* (New York on the new ground's squares, as the game has it) */
   for (const [base, tier] of TIERS) {
-    const w = Object.create(W, { qBase: { value: base }, qName: { value: tier } }), V = new Vehicles(new Stage(), w); V.disposed = true;
-    const driving = V.cars.filter((q) => q.path), odd = driving.filter((q) => !Number.isFinite(q.s + q.v + q.want) || !(q.path.total > 0)).length + V.parked.filter((q) => !Number.isFinite(q.p.x + q.p.y + q.p.z + q.s + q.c)).length;
-    add(`${tier}: cars on the roads, and parked`, driving.length > 3 && !odd, `${driving.length} driving, ${V.parked.length} parked, ${odd} with numbers that aren't`); V.dispose();
+    const w = Object.create(W, { qBase: { value: base }, qName: { value: tier } }), V = new Vehicles(new Stage(), w); V.disposed = true; const at = c.world ? null : roadStart(W).pos;
+    if (at) for (let i = 0; i < 100; i++) { w.t += 0.1; V.update(0.1, { x: at.x, y: 20, z: at.z }); } /* (on the squares' own lanes they come in as it goes: kern/driving.h) */
+    const lanes = at ? V.K.driven() : [], old = V.cars.filter((q) => q.path), driving = [...old, ...lanes], odd = lanes.filter((q) => ![q.s, q.v, q.x, q.y, q.z, q.yaw].every(Number.isFinite)).length + old.filter((q) => !Number.isFinite(q.s + q.v + q.want) || !(q.path.total > 0)).length + V.parked.filter((q) => !Number.isFinite(q.p.x + q.p.y + q.p.z + q.s + q.c)).length;
+    add(`${tier}: cars on the roads, and parked`, (at ? lanes : driving).length > 3 && !odd, `${driving.length} driving, ${V.parked.length} parked, ${odd} with numbers that aren't`); V.dispose();
   }
   starts(W, add); for (const q of ['low', 'ultra']) flight(W, q, add); workers(W, add); if (!c.world) { crowds(W, add); W.dispose(); }
   return out;
