@@ -9,10 +9,10 @@ const R=process.cwd()+'/',out=process.argv[2];
 const fs=await import('fs'),{gunzipSync}=await import('zlib');
 const J=await import(R+'src/jobsK.js'),LK=await import(R+'src/layout/layoutK.js'),{chunksOf,jobOf}=await import(R+'tools/test/layoutkern.js'),{hiGrid}=await import(R+'tools/test/layoutcheck.js');
 const list=[],write=(n,b)=>{fs.writeFileSync(out+'/'+n,b);list.push(n);},u32=(...v)=>new Uint8Array(new Uint32Array(v).buffer);
-let fd=0,jobs=0,made=0;const ends=[0,0,0,0],kinds=new Set(),open=(n)=>{fd=fs.openSync(out+'/'+n,'w');list.push(n);},shut=()=>{fs.closeSync(fd);fd=0;};
+let fd=0,jobs=0,made=0,one=null;/* (the one module all jobs go to while a city's are written down, as linked_test.cpp does them) */const ends=[0,0,0,0],kinds=new Set(),open=(n)=>{fd=fs.openSync(out+'/'+n,'w');list.push(n);},shut=()=>{fs.closeSync(fd);fd=0;};
 const bytes=(a)=>(a?new Uint8Array(a.buffer||a,a.byteOffset||0,a.byteLength):new Uint8Array(0)),put=(a)=>{const pad=(16-(a.length%16))%16;fs.writeSync(fd,Buffer.from(a));if(pad)fs.writeSync(fd,Buffer.alloc(pad));};
 {const run=J.Runner.prototype.run;J.Runner.prototype.run=function(kind,b,ext=[]){
-  const i=b.slice(),x=ext.map((e)=>bytes(e).slice()),r=run.call(this,kind,b,ext);if(!fd)return r;const B=r.bufs.map(bytes);
+  const i=b.slice(),x=ext.map((e)=>bytes(e).slice()),r=run.call(one||this,kind,b,ext);if(!fd)return r;const B=r.bufs.map(bytes);
   put(new Uint8Array(Int32Array.of(kind,i.length,x.length,r.end,B.length,kind>=J.CITY?1:0,0,0,...x.map((e)=>e.length),...B.map((e)=>e.length)).buffer));put(i);x.forEach(put);B.forEach(put);jobs++;ends[r.end]++;kinds.add(kind);if(r.end===J.DONE&&kind!==J.GROUND)made++;return r;};}
 
 open('jobs_laid');
@@ -41,8 +41,8 @@ grow();tile(T0);tile(busy[61]);{const RL=w.real?.osm?.rails||[],L=RL.filter((e)=
 // the ground changes under them, and back
 for(const c of laid.slice(0,3)){told(J.chunkOut(c.ix??c.L.ix,c.iz??c.L.iz));}told(J.squareOut(opened[0].a,opened[0].c,0));tile(T0);for(const q of opened.slice(6))told(J.squareIn(q.b));for(const c of chunks.slice(0,2))told(J.chunkIn(c));told(J.tileIn(oneTile(ti,1)));told(J.tileOut(ti,0));tile(T0);grow();told(J.squareIn(opened[0].b));
 // buildings: the game's own jobs (kern/cityStream.h), for a city of their own at High, so that there is street relief: tall groups, low tiles and relief by a tall building, far copies
-{const s=await newCity(w,{q:'high',at:[-5825,6292]}),C=s.city,T=C.city.hdr.tiles,H=C.city.hdr,d=(k)=>Math.hypot(H.x0+(T[k][0]+.5)*H.tile+5825,H.z0+(T[k][1]+.5)*H.tile-6292);
-for(const k of [...T.keys()].filter((k)=>T[k][4]).sort((a,b)=>d(a)-d(b)).slice(0,3))await brought(C,k,stepping);stepping(()=>{for(let n=0;n<200;n++){C.update(1/60,{x:-5825,y:60,z:6292});s.draw({x:-5825,y:60,z:6292});}});C.tallFlush();C.farFlush();s.free();}
+{one=run;const s=await newCity(w,{q:'high',at:[-5825,6292]}),C=s.city,T=C.city.hdr.tiles,H=C.city.hdr,d=(k)=>Math.hypot(H.x0+(T[k][0]+.5)*H.tile+5825,H.z0+(T[k][1]+.5)*H.tile-6292);
+for(const k of [...T.keys()].filter((k)=>T[k][4]).sort((a,b)=>d(a)-d(b)).slice(0,3))await brought(C,k,stepping);stepping(()=>{for(let n=0;n<200;n++){C.update(1/60,{x:-5825,y:60,z:6292});s.draw({x:-5825,y:60,z:6292});}});C.tallFlush();C.farFlush();s.free();one=null;}
 told(J.forget());shut();
 for(const k of [J.CHUNK,J.SQUARE,J.TILE,J.RAIL,J.WOODS,J.CELLS,J.TUFTS,J.CITY,J.LOW,J.TALL,J.FAR,J.RELIEF,J.GROUND])if(!kinds.has(k))throw Error('no job of kind '+k);if(!ends[J.ASKS]||!ends[J.CANT]||!ends[J.BAD])throw Error('a way to end that none did: '+ends);
 console.log(`${jobs} jobs written down, ${made} made, ${ends[1]} asked for heights, ${ends[2]} not possible, ${ends[3]} refused`);
