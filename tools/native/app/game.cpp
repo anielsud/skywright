@@ -8,6 +8,9 @@
 // Not drawn yet: roads but a city's new streets (tools/native/APP.md). None is made up.
 #include "frame.h"
 #include "run.h"
+#ifdef SKY_REC
+#include "rec.h"
+#endif
 #include "yardHost.h"
 #include "pictures.h"
 #include "hall.h"
@@ -274,14 +277,27 @@ void gameEvent(uint32_t op, const uint8_t* p, uint32_t) {
 static std::atomic<bool> ALL_THERE{ false }; // (the page asks on a thread of its own)
 bool gameFrame(const Frame& f) {
     static double held[7]; const bool holds = G.held = f.in[8] == 1; if (holds) memcpy(held, f.in + 9, sizeof held); runEye(holds ? held : nullptr); // (a test's camera: page/index.html eye)
-    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const int busy = int(o[BUSY]) + int(s.compilesPending) + G.host.waiting() + int(G.due.size()); const Ran& r = runFrame(f.now, double(f.w) / f.h, busy); G.mine[0] = r.smooth; G.mine[3] = r.far; G.mine[1] = r.ratio; G.mine[2] = r.share;
+    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const int busy = int(o[BUSY]) + int(s.compilesPending) + G.host.waiting() + int(G.due.size());
+#ifdef SKY_REC
+    const double t0 = Rec::wall();
+#endif
+    const Ran& r = runFrame(f.now, double(f.w) / f.h, busy);
+#ifdef SKY_REC
+    const double t1 = Rec::wall();
+#endif
+    if (r.skips) return false; /* (the same picture again: the GPU would draw it for nothing) */
+    G.mine[0] = r.smooth; G.mine[3] = r.far; G.mine[1] = r.ratio; G.mine[2] = r.share;
     if (!G.home) G.look(f, r.tier); else if (r.eye) { memcpy(G.eye, r.eye, 56); G.fov = r.eye[7] > 0 ? r.eye[7] : 60; G.seen = true; if (holds) { memcpy(G.eye, held, sizeof held); G.fov = f.in[16]; } } /* (none for a frame or two between a flight and the same again: as it last was) */
     const bool goes = G.home || G.goes(f, r, busy); if (goes && f.draw && (!G.home || G.seen)) G.draw(f, r); if (goes && f.draw && G.halls && !G.bare && G.bench && !busy) ALL_THERE = ++G.whole > 2; // (what only feeds the drawing is left out of a frame the core won't draw: src/gfx/coreLoop.js)
+#ifdef SKY_REC
+    { double* q = REC.at; q[Rec::run] = t1 - t0; q[Rec::draw] = Rec::wall() - t1; for (int k = 0; k < 7; k++) q[Rec::ex + k] = G.eye[k]; q[Rec::fov] = G.fov; q[Rec::near] = G.lens[0]; q[Rec::far] = G.lens[1]; const double* v = G.home && runFigure() ? figRoot(runFigure()) : nullptr; for (int k = 0; k < 3; k++) q[Rec::vx + k] = v ? v[12 + k] : 0; q[Rec::state] = r.state; q[Rec::tier] = r.tier; q[Rec::level] = r.level; q[Rec::ratio] = r.ratio; q[Rec::share] = r.share; q[Rec::flight] = r.flight; q[Rec::steps] = r.t;
+      q[Rec::waiting] = G.host.waiting(); q[Rec::due] = double(G.due.size()); q[Rec::layers] = double(G.L.size()); static uint32_t was[2]; q[Rec::records] = G.records - was[0]; q[Rec::bytes] = G.bytes - was[1]; was[0] = G.records; was[1] = G.bytes; /* (this frame's) */ if (G.home) { int left[2]; game_worldIn(G.home); memcpy(left, game_arLeft(), sizeof left); game_worldIn(nullptr); q[Rec::land] = left[0]; q[Rec::undrawn] = left[1]; } }
+#endif
     f.out[0] = f.t; f.out[1] = G.hour; f.out[2] = G.eye[2]; return goes;
 }
 double gameShare() { return G.home || G.halls ? G.mine[2] : 1; }
 bool gameWhole() { return ALL_THERE; }
 uint32_t gameIdle() { return G.home ? 0 : G.rests; }
 std::string gameSays() {
-    int left[2] = {}; if (G.home) { game_worldIn(G.home); memcpy(left, game_arLeft(), sizeof left); game_worldIn(nullptr); } /* (land still to be made, squares nothing draws) */ char b[1000]; const double* h = G.wx("horizon"); Kit* const sq = G.up("world.squares") ? G.up("world.squares")->kit : nullptr; /* (the streets' squares: draws, triangles, how many have a mesh of their own, how many are drawn from a joint) */ snprintf(b, sizeof b, "{\"hour\":%.2f,\"yaw\":%.3f,\"puffs\":%d,\"frames\":%u,\"records\":%u,\"bytes\":%u,\"read\":%u,\"layers\":%zu,\"standing\":%d,\"due\":%zu,\"materials\":%u,\"pictures\":%u,\"walls\":[%u,%u],\"city\":[%g,%g,%g,%g],\"coming\":[%g,%g,%g,%g,%g],\"squares\":[%d,%d,%d,%d],\"land\":[%d,%d],\"lost\":%u,\"horizon\":[%.3f,%.3f,%.3f],\"worlds\":%u,\"lens\":[%.2f,%.0f],\"why\":\"%.200s\",\"run\":", G.hour, G.yaw, game_cloudsCount(G.puffs), G.frames, G.records, G.bytes, G.read, G.L.size(), int(std::count_if(G.L.begin(), G.L.end(), [](const auto& l) { return l.windy; })), G.due.size(), G.host.materials, G.host.pictures, G.host.walls, G.host.plain, G.told_[0], G.told_[1], G.told_[2], G.told_[3], left[0], left[1], G.told_[4], G.told_[5], G.told_[6], G.told_[7], G.told_[8], sq ? game_shDrawn(sq, 0) : -1, sq ? game_shDrawn(sq, 1) : -1, sq ? game_shJoints(sq, 5) : -1, sq ? game_shJoints(sq, 2) : -1, G.host.lost + G.lost, h[0], h[1], h[2], G.worlds, G.lens[0], G.lens[1], G.why.c_str()); __android_log_write(ANDROID_LOG_INFO, "SkyFrame", ("more {" + runMore() + "}").c_str()); /* (.._print cuts a line at 1,024) */ return b + runSays(false) + "}";
+    int left[2] = {}; if (G.home) { game_worldIn(G.home); memcpy(left, game_arLeft(), sizeof left); game_worldIn(nullptr); } /* (land still to be made, squares nothing draws) */ char b[1000]; const double* h = G.wx("horizon"); Kit* const sq = G.up("world.squares") ? G.up("world.squares")->kit : nullptr; /* (the streets' squares: draws, triangles, how many have a mesh of their own, how many are drawn from a joint) */ snprintf(b, sizeof b, "{\"hour\":%.2f,\"yaw\":%.3f,\"puffs\":%d,\"frames\":%u,\"records\":%u,\"bytes\":%u,\"read\":%u,\"layers\":%zu,\"standing\":%d,\"due\":%zu,\"materials\":%u,\"pictures\":%u,\"walls\":[%u,%u],\"city\":[%g,%g,%g,%g],\"coming\":[%g,%g,%g,%g,%g],\"squares\":[%d,%d,%d,%d],\"land\":[%d,%d],\"lost\":%u,\"horizon\":[%.3f,%.3f,%.3f],\"worlds\":%u,\"lens\":[%.2f,%.0f],\"why\":\"%.200s\",\"run\":", G.hour, G.yaw, game_cloudsCount(G.puffs), G.frames, G.records, G.bytes, G.read, G.L.size(), int(std::count_if(G.L.begin(), G.L.end(), [](const auto& l) { return l.windy; })), G.due.size(), G.host.materials, G.host.pictures, G.host.walls, G.host.plain, G.told_[0], G.told_[1], G.told_[2], G.told_[3], G.told_[4], G.told_[5], G.told_[6], G.told_[7], G.told_[8], sq ? game_shDrawn(sq, 0) : -1, sq ? game_shDrawn(sq, 1) : -1, sq ? game_shJoints(sq, 5) : -1, sq ? game_shJoints(sq, 2) : -1, left[0], left[1], G.host.lost + G.lost, h[0], h[1], h[2], G.worlds, G.lens[0], G.lens[1], G.why.c_str()); __android_log_write(ANDROID_LOG_INFO, "SkyFrame", ("more {" + runMore() + "}").c_str()); /* (.._print cuts a line at 1,024) */ return b + runSays(false) + "}";
 }

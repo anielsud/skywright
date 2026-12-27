@@ -114,7 +114,7 @@ export class World {
     this.t = 0;
     // (what is built, in which order, and what the page's part of it is: kern/place.h TABLE)
     this.moonAge = moonAge(); /* (today's real phase: src/moon.js) */ this.time = ((this.time % 24) + 24) % 24; const lay = (this.laid = layoutWanted() || globalThis.SKY_LAYOUT_BAKE || (typeof process !== 'undefined' && process.env?.SKY_LAYOUT_BAKE === '1'));
-    const B = (this.building = new BuildingK(this, { time: this.time, moon: this.moonAge, weather: this.weatherId, start: opts.layoutAt || null, heli: this.startHeli, stored: !!(lay && this.real.net) })), S = B.is;
+    const B = (this.building = new BuildingK(this, { time: this.time, moon: this.moonAge, weather: this.weatherId, start: opts.layoutAt || null, heli: this.startHeli, stored: !!(lay && this.real.net) })), S = B.is; this.squares?.home(B.E.place);
     this.coreK = S.coreK; this.N = S.N; this.step = S.step; this.half = S.half; this.hR = S.R; this.hStep = S.st; /* (grid and bake resolutions scale with the core, so the spacing stays the same) */ this.rnd = () => B.E.plChance();
     try { for (let step; (step = B.next()); ) this[step](opts); } catch (e) { if (!this.kern) { this.wx?.let(); B.end(); } throw e; }
     paintDone(); // (its pictures are painted: their module's memory let go)

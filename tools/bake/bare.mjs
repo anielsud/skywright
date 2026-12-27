@@ -1,5 +1,5 @@
-// What a worker is sent to make a square of bare ground of, instead of a file (kern/bare.h Recipe, whose fields these are): the place's own natural heights over it, and what is beside it.
-import { heightGrid, rawHeight } from './fieldK.js';
+// For the bakes: what the game makes a square of bare ground of (kern/placeRest.h Bed: the same bytes, tools/test/bare.js same), as kern/bare.h Recipe: the place's own natural heights over it, and what is beside it.
+import { heightGrid, rawHeight } from '../../src/fieldK.js';
 
 const MARK = 0x45524142, SIDE = 400, TOLD = 101, HEAD = 80 + 4 * 4 + 4 * TOLD * 4, OUT = 2, STAY = 30, TURN = 100; // (OUT: grid points past the square on each side: a normal on its border reads one step out)
 // (a square of the rim, r: one that is there only so that no stored one lies beside the old terrain. The place's old roads had none there: the terrain is what was seen, a coarser grid of the same
