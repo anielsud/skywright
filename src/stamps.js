@@ -6,7 +6,8 @@
 export const STAMPS = /* stamps */ {
   "islands": {
     "net": "7f79d64f12db322c8a1e7cbd:127ce35d:05a72a12",
-    "layout": "3737646:6d2d2651"
+    "layout": "3737646:6d2d2651",
+    "roadside": "7f79d64f12db322c8a1e7cbd:127ce35d:05a72a12:cba8490f"
   },
   "lauterbrunnen": {
     "net": "29befe2bfe290dacb9597277:127ce35d:388e6b1c",
