@@ -6,8 +6,8 @@
 <div id="b" data-touch>Menu</div><div id="c" data-touch>COST</div><div id="p" data-touch hidden></div><div id="o">-</div><div id="m" data-touch hidden><div>the menu: touch to close</div></div>
 <script type="module">
 import { open, swap, mine, watch, tell, heard } from './app.js';
-import { link } from './link.js';
-import { toText, toBytes } from './linkApp.js';
+import { link } from './src/link.js';
+import { toText, toBytes } from './src/linkApp.js';
 import { play } from './borderScript.js';
 const $ = (id) => document.getElementById(id), n = { downs: 0, most: 0, ups: 0, stray: 0, frames: 0, back: 0 };
 const how = await open(), border = await link.open(); watch(); let playing = false, tape = null;

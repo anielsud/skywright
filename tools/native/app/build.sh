@@ -18,7 +18,16 @@ python3 tools/manifest.py . --seed "$T/assets/seed"; echo "${SITE:-}" > "$T/asse
 elif [ -z "$REAL" ]; then
 # the copy of the site's files packed with the app, for a first start with no network (store.h): here the test page. SITE=URL: where the app fetches from (none: nowhere)
 mkdir -p "$T/assets/seed/assets"; mkdir -p "$T/assets/seed/assets/walls"; cp assets/walls/averages.bin assets/walls/low-*.webp "$T/assets/seed/assets/walls/"
-cp "$D"/page/* src/link.js src/linkApp.js tools/test/borderScript.js "$T/assets/seed/"; echo "${SITE:-}" > "$T/assets/site.txt"
+cp "$D"/page/* tools/test/borderScript.js "$T/assets/seed/"
+python3 - src/link.js src/linkApp.js "$T/assets/seed" <<'END' # (the border's page side, and all it imports, under src/ as on the site)
+import os, re, shutil, sys
+todo, to, had = sys.argv[1:-1], sys.argv[-1], set()
+while todo:
+    f = os.path.normpath(todo.pop())
+    if f in had: continue
+    had.add(f); o = os.path.join(to, f); os.makedirs(os.path.dirname(o), exist_ok=True); shutil.copy(f, o); todo += [os.path.join(os.path.dirname(f), m) for m in re.findall(r"""^(?:import|export)\b[^;'"]*['"](\.[^'"]+)['"]""", open(f).read(), re.M)]
+END
+echo "${SITE:-}" > "$T/assets/site.txt"
 python3 -c 'import hashlib,json,os,sys; d=sys.argv[1]; F=[(n,open(d+"/"+n,"rb").read()) for n in sorted(os.path.relpath(r+"/"+f,d) for r,_,fs in os.walk(d) for f in fs)]; json.dump({"v":2,"core":int(sys.argv[2]),"total":sum(len(b) for _,b in F),"files":[[n,len(b),hashlib.sha1(b).hexdigest()[:12],-1,0] for n,b in F],"packs":[]},open(d+"/assets/manifest.json","w"),separators=(",",":"))' "$T/assets/seed" "$CORE"
 JAVA="$D/test/Cfg.java"
 else
