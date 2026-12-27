@@ -2289,25 +2289,25 @@
    "source": "gfx/materials/sonic_low.mat"
   },
   "squares_land": {
-   "bytes": 22787,
+   "bytes": 23447,
    "defines": {
     "SG_SHADOW": 0,
     "SQ_LAND": 1,
     "SQ_PAVE": 0,
     "SQ_STRIP": 0
    },
-   "hash": "db8f01ee629faf45f1848b1ed358196d588d8faa7def2306ee39946369ce145c",
+   "hash": "167c09758c228d117db25150b4ba2316b29ba9bf00d863fbd44cde4d615ac279",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_land_sh": {
-   "bytes": 36221,
+   "bytes": 37045,
    "defines": {
     "SG_SHADOW": 1,
     "SQ_LAND": 1,
     "SQ_PAVE": 0,
     "SQ_STRIP": 0
    },
-   "hash": "fdc9e6f5d14dd91c8a5ca5e38e40463d42ccd3a4e23ac65f69c95da0cd67f248",
+   "hash": "27e4ccfb50a3a27788fdf34815d8c8f42d929a9016e95f28b04b74381054cca9",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_low": {

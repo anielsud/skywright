@@ -45,8 +45,10 @@ REGIONS = {'canyon': [[-10000, -13800, -2500, -9300], [-9600, -17500, -5200, -13
            # LV95 E0, N0, E1, N1 (m): the valley's walls from Lauterbrunnen to past Stechelberg, the Mürren and Wengen cliffs
            'lauterbrunnen': {'lv95': [2633900, 1153300, 2637600, 1161800]}}
 BLD_IN, BLD_OUT = 20.0, 60.0
-# where all the ground has the survey's heights, not only what is steep; by a river, its bank (BANK, RIV m from the water's edge) made to meet the water there
-WHOLE = {'canyon': [[-4800, -17600, 0, -12800]]}
+# where all that is rugged has the survey's heights (slopes over RUGGED degrees, NEAR m round them, fading to nothing over FADE m), not only what is a cliff; by a river, its bank (BANK, RIV m from the water's
+# edge) made to meet the water there. Worked out PART m at a time, with MORE m round it that aren't kept
+WHOLE = {'canyon': [[-16200, -34200, 22200, 4200]]}
+RUGGED, NEAR, FADE, PART, MORE = 14.0, 60.0, 120.0, 2400, 400
 BANK, RIV = 24.0, 50.0
 DEP = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
 PX = 2e-5  # degrees a pixel (~2.2 m north-south, ~1.8 m east-west at 36 N)
@@ -83,13 +85,14 @@ class Dem:
         self.la0 = math.floor(la0 / (PX * TILE)) * PX * TILE; self.lo0 = math.floor(lo0 / (PX * TILE)) * PX * TILE
         nr, nc = math.ceil((la1 - self.la0) / (PX * TILE)), math.ceil((lo1 - self.lo0) / (PX * TILE))
         jobs = [(r, c, self.la0 + r * PX * TILE, self.lo0 + c * PX * TILE) for r in range(nr) for c in range(nc)]
-        print(f'3DEP: {len(jobs)} tiles of {TILE} px', flush=True)
         with cf.ThreadPoolExecutor(4) as ex: paths = list(ex.map(lambda j: fetch_tile(cache, j[2], j[3]), jobs))
         self.A = np.full((nr * TILE, nc * TILE), np.nan, np.float32)  # row 0 = south
         for (r, c, _, _), p in zip(jobs, paths):
             a = np.array(Image.open(p), np.float32)[::-1]; a[a < -1000] = np.nan  # (the image's first row is north)
             self.A[r * TILE:(r + 1) * TILE, c * TILE:(c + 1) * TILE] = a
 
+    @classmethod
+    def under(cls, place, M, box): return cls(os.path.expanduser(f'~/.cache/skywright-real/{place}/3dep'), *survey(place, M, box))
     def sample(self, la, lo):
         y = (la - self.la0) / PX - 0.5; x = (lo - self.lo0) / PX - 0.5
         return ndimage.map_coordinates(self.A, [y.ravel(), x.ravel()], order=1, mode='nearest', cval=np.nan).reshape(la.shape)
@@ -110,7 +113,7 @@ def smoothstep(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
 
-def bake_region(M, D, base, box, clip=None, blds=None, boxes=(), whole=(), rivers=()):
+def bake_region(M, D, base, box, clip=None, blds=None, boxes=(), whole=(), rivers=(), keep=None):
     g = base['grid']; sp = g['sp']; f = sp / SUB
     # the lattice: whole hi cells over the box, inside the base's window
     ci0 = max(base['i0'], math.floor((box[0] - g['x0']) / sp)); cj0 = max(base['j0'], math.floor((box[1] - g['z0']) / sp))
@@ -135,6 +138,7 @@ def bake_region(M, D, base, box, clip=None, blds=None, boxes=(), whole=(), river
     for rr in base['runs']:
         P = np.asarray(rr['pts'], float).reshape(-1, 2)
         for a, b in zip(P[:-1], P[1:]):
+            if max(a[0], b[0]) < xs[0] or min(a[0], b[0]) > xs[-1] or max(a[1], b[1]) < zs[0] or min(a[1], b[1]) > zs[-1]: continue
             L = np.hypot(*(b - a)); k = max(1, int(L / (f / 2)))
             for t in np.linspace(0, 1, k + 1):
                 x, z = a + (b - a) * t; ii = int(round((x - xs[0]) / f)); jj = int(round((z - zs[0]) / f))
@@ -167,23 +171,72 @@ def bake_region(M, D, base, box, clip=None, blds=None, boxes=(), whole=(), river
         by = (dW > 10) & (dW < 35); v = np.where(by, np.clip((F - wl) / np.maximum(dW, 1), .25, .8), 0); blur = lambda a: ndimage.gaussian_filter(a.astype(np.float32), 24 / f)
         s = np.where(blur(by) > 1e-4, blur(v) / np.maximum(blur(by), 1e-4), .4); even = wl + s * np.maximum(dW, -BANK); up = smoothstep(BANK, RIV, dW)
         r = np.where(dW < -BANK, np.minimum(B, even), np.where(dW < RIV, even * (1 - up) + np.maximum(F, wl + 2) * up, F)) - B
-        w = np.maximum(w, np.maximum.reduce([smoothstep(0, EDGE, inside(b)) for b in whole]))
-    w = w * smoothstep(ROAD_IN, ROAD_OUT, road) * smoothstep(PAD_IN, PAD_OUT, dP) * valid
+        rug = ndimage.gaussian_filter((slope > RUGGED).astype(np.float32), 12 / f) > .35; rug = rug | (dW < RIV + 20); dG = ndimage.distance_transform_edt(~rug) * f if rug.any() else np.full(XX.shape, np.inf)
+        w = np.maximum(w, np.maximum.reduce([smoothstep(0, EDGE, inside(b)) for b in whole]) * (1 - smoothstep(NEAR, NEAR + FADE, dG)))
+    w = w * smoothstep(ROAD_IN, ROAD_OUT, road) * smoothstep(PAD_IN, PAD_OUT, dP) * (1 if valid.all() else smoothstep(4, FADE, ndimage.distance_transform_edt(valid) * f))
     rw = r * w
+    if not (w > 0.5).any(): return {}
     print(f'  box {box}: {nI}x{nJ} points, steep {steep.mean():.3f}, weighted {np.mean(w > 0.01):.3f}, |dh| p50/p99/max over w>0.5: '
           f'{np.percentile(np.abs(r[w > 0.5]), 50):.2f} {np.percentile(np.abs(r[w > 0.5]), 99):.2f} {np.abs(r[w > 0.5]).max():.2f} m', flush=True)
     gy, gx = np.gradient(B, f); s0 = np.degrees(np.arctan(np.hypot(gx, gy))); gy, gx = np.gradient(B + rw, f); s1 = np.degrees(np.arctan(np.hypot(gx, gy)))
     for th in (60, 75): print(f'    >{th} deg where weighted: before {np.mean(s0[w > 0.5] > th):.3f}, after {np.mean(s1[w > 0.5] > th):.3f}')
     qv = np.clip(np.round(rw / Q), -32767, 32767).astype(np.int16)
-    cells = {}
+    cells = {}; keep = keep or box
     for cj in range(cj1 - cj0):
         for ci in range(ci1 - ci0):
             blk = qv[cj * SUB:(cj + 1) * SUB, ci * SUB:(ci + 1) * SUB]
-            if blk.any(): cells[(ci0 + ci, cj0 + cj)] = blk
+            if blk.any() and keep[0] <= xs[ci * SUB] < keep[2] and keep[1] <= zs[cj * SUB] < keep[3]: cells[(ci0 + ci, cj0 + cj)] = blk
     return cells
 
 
+# a whole place's, a part at a time
+def parts(place):
+    out = []
+    for b in WHOLE[place]:
+        for z in np.arange(b[1], b[3], PART):
+            for x in np.arange(b[0], b[2], PART): out.append([float(x), float(z), float(min(x + PART, b[2])), float(min(z + PART, b[3]))])
+    return out
+def survey(place, M, box):
+    cs = [to_latlon(M, x, z) for x in np.linspace(box[0], box[2], 5) for z in np.linspace(box[1], box[3], 5)]
+    return min(c[0] for c in cs) - 1e-4, max(c[0] for c in cs) + 1e-4, min(c[1] for c in cs) - 1e-4, max(c[1] for c in cs) + 1e-4
+def rugged(place, M, box):  # (by the hi grid: is any of it steep enough to be worth the survey?)
+    global HI
+    if not HI: h = M['hi']; n = h['n']; d = np.frombuffer(gzip.open(f'{ROOT}/assets/real/{place}/hi.bin.gz').read(), np.uint16).reshape(-1, n)[:n]; H = np.cumsum(d.astype(np.uint32), 1).astype(np.uint16) / 8; sp = h['size'] / (n - 1); gz, gx = np.gradient(H, sp); HI.append((h, sp, np.hypot(gx, gz) > .2))
+    h, sp, S = HI[0]; a, b, c, d = [int((v - o) / sp) for v, o in zip(box, (h['x0'], h['z0']) * 2)]; return S[b:d + 1, a:c + 1].mean() > .002
+HI = []
+def wanted(place):  # (the survey's tiles under it all)
+    M = json.load(open(f'{ROOT}/assets/real/{place}/meta.json')); want = set(); S = PX * TILE
+    for p in parts(place):
+        if not rugged(place, M, p): continue
+        a, b, c, d = survey(place, M, [p[0] - MORE, p[1] - MORE, p[2] + MORE, p[3] + MORE]); want |= {(r, q) for r in range(math.floor(a / S), math.ceil(b / S)) for q in range(math.floor(c / S), math.ceil(d / S))}
+    return sorted(want)
+def fetch(place):
+    cache = os.path.expanduser(f'~/.cache/skywright-real/{place}/3dep'); os.makedirs(cache, exist_ok=True); want = wanted(place)
+    todo = [w for w in want if not os.path.exists(f'{cache}/{w[0] * PX * TILE:.5f}_{w[1] * PX * TILE:.5f}.tif')]; print(f'{len(want)} tiles, {len(todo)} to fetch', flush=True); bad = []
+    def one(w):
+        try: fetch_tile(cache, w[0] * PX * TILE, w[1] * PX * TILE)
+        except IOError as e: bad.append(w); print(e, flush=True)
+    with cf.ThreadPoolExecutor(6) as ex:
+        for k, _ in enumerate(ex.map(one, todo)):
+            if k % 50 == 49: print(f'  {k + 1}/{len(todo)}, {len(bad)} failed', flush=True)
+    print('done', len(bad), 'failed', flush=True)
+
+
+# a place that has them all over: too many for the game to be sent. They go into the bake's own cache (tools/bake/layout_cut.mjs reads them there), which makes the squares that have such ground of them
+def deep(place): return os.path.expanduser(f'~/.cache/skywright-real/{place}/heights.bin.gz')
+def part(p):
+    import contextlib, io; box, keep = p; D = Dem.under(CTX['place'], CTX['M'], box); return bake_region(CTX['M'], D, CTX['base'], box, None, None, REGIONS[CTX['place']] + WHOLE[CTX['place']], WHOLE[CTX['place']], CTX['rivers'], keep)
+def whole(place, M, base):
+    rivers = [np.asarray(r, float).reshape(-1, 4) for r in json.load(open(f'{ROOT}/assets/real/{place}/osm.json')).get('rivers', [])]; base['G'] = np.asarray(base['G'], np.float32); base['pad'] = np.asarray(base['pad'], np.uint8); CTX.update(place=place, M=M, base=base, rivers=rivers)
+    P = [([p[0] - MORE, p[1] - MORE, p[2] + MORE, p[3] + MORE], p) for p in parts(place) if rugged(place, M, p)]; cells = {}; import multiprocessing as mp; print(len(P), 'parts', flush=True)
+    with mp.get_context('fork').Pool(6) as pool:
+        for c in pool.imap_unordered(part, P): cells.update(c)
+    write(deep(place), cells, base['grid'], WHOLE[place], 1)
+CTX = {}
+
+
 def main():
+    if sys.argv[2:3] == ['fetch']: return fetch(sys.argv[1])
     place = sys.argv[1] if len(sys.argv) > 1 else 'canyon'
     M = json.load(open(f'{ROOT}/assets/real/{place}/meta.json')); boxes = REGIONS[place]; boxes = boxes + WHOLE.get(place, []) if isinstance(boxes, list) else boxes; clip = blds = None
     if isinstance(boxes, dict):  # (an LV95 rectangle: its local box, the rectangle clipped in bake_region)
@@ -198,20 +251,21 @@ def main():
     bp = os.path.expanduser(f'~/.cache/skywright-real/{place}/cliffbase.json')
     subprocess.run(['node', '--import', './tools/test/node/setup.mjs', 'tools/realworld/cliffbase.mjs', place, *map(str, U), bp], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
     base = json.load(open(bp))
+    if WHOLE.get(place): return whole(place, M, base)
     cs = [to_latlon(M, x, z) for x in (U[0], U[2]) for z in (U[1], U[3])]
     D = SwissDem() if clip else Dem(os.path.expanduser(f'~/.cache/skywright-real/{place}/3dep'), min(c[0] for c in cs) - 0.002, max(c[0] for c in cs) + 0.002, min(c[1] for c in cs) - 0.002, max(c[1] for c in cs) + 0.002)
     cells = {}
     rivers = [] if clip else [np.asarray(r, float).reshape(-1, 4) for r in json.load(open(f'{ROOT}/assets/real/{place}/osm.json')).get('rivers', [])]  # (x, z, its height, half as wide)
     for b in boxes: cells.update(bake_region(M, D, base, b, clip, blds, boxes if not clip else (), WHOLE.get(place, ()), rivers))  # (boxes share an edge: the later one's cells win, both weigh 0 there)
+    write(f'{ROOT}/assets/real/{place}/cliff.bin.gz', cells, base['grid'], REGIONS[place], 9)
+def write(p, cells, g, regions, level):
     keys = sorted(cells, key=lambda k: (k[1], k[0]))
-    g = base['grid']
-    hdr = json.dumps({'v': 1, 'sub': SUB, 'sp': g['sp'], 'x0': g['x0'], 'z0': g['z0'], 'q': Q, 'n': len(keys), 'regions': REGIONS[place]}, separators=(',', ':')).encode()
+    hdr = json.dumps({'v': 1, 'sub': SUB, 'sp': g['sp'], 'x0': g['x0'], 'z0': g['z0'], 'q': Q, 'n': len(keys), 'regions': regions}, separators=(',', ':')).encode()
     hl = len(hdr) + (-(8 + len(hdr)) % 4); hdr = hdr + b' ' * (hl - len(hdr))
     V = np.stack([cells[k] for k in keys]).astype(np.int32) if keys else np.zeros((0, SUB, SUB), np.int32)
     Dl = np.concatenate([V[:, :, :1], np.diff(V, axis=2)], axis=2).astype('<i2').view(np.uint8).reshape(-1, 2)  # (each row from its first point: steps)
     out = b'SKC1' + struct.pack('<I', hl) + hdr + np.asarray(keys, np.int32).tobytes() + Dl[:, 0].tobytes() + Dl[:, 1].tobytes()
-    p = f'{ROOT}/assets/real/{place}/cliff.bin.gz'
-    open(p, 'wb').write(gzip.compress(out, 9, mtime=0))
+    open(p, 'wb').write(gzip.compress(out, level, mtime=0))
     print(f'wrote {p}: {len(keys)} cells ({len(keys) * g["sp"] ** 2 / 1e6:.2f} km2), {len(out)} B raw, {os.path.getsize(p)} B gzipped')
 
 

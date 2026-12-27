@@ -64,6 +64,16 @@ static void normals(const Recipe& R, Head& h, bool all) {
   const V* v = (const V*)((const u8*)&h + h.pos); i8* N = (i8*)&h + h.nrm; for (int k = 0; k < h.nv; k++) if (N[k * 4 + 3] == GROUND && (all || v[k].x == 0 || v[k].x == SIDE_CM || v[k].z == 0 || v[k].z == SIDE_CM)) normalAt(R, v[k].x, v[k].z, N + k * 4);
 }
 
+// a stored square's normals along its borders where the ground is finer than what the game has: told in its file's own header (gzip's extra field, 'SN': a side after another, how many, then { t cm, x, z } each, by t;
+// tools/bake/ground.cpp edges), one between two of them being between theirs. false: none there
+struct Lean { u16 t; i8 x, z; };
+static bool leaned(const u8* z, u32 n, Head& h) {
+  if (n < 24 || !(z[3] & 4) || z[12] != 'S' || z[13] != 'N') return false; const u32 l = z[14] | z[15] << 8; if (16 + l > n) return false; const u8 *p = z + 16, *end = p + l; const Lean* L[4]; int m[4]; for (int e = 0; e < 4; e++) { if (p + 2 > end) return false; m[e] = p[0] | p[1] << 8; Lean* o = anew<Lean>(m[e] + 1); p += 2; if (p + m[e] * 4 > end || m[e] < 2) return false; memcpy((void*)o, p, m[e] * 4); p += m[e] * 4; L[e] = o; }
+  const V* v = (const V*)((const u8*)&h + h.pos); i8* N = (i8*)&h + h.nrm; for (int k = 0; k < h.nv; k++) { if (N[k * 4 + 3] != GROUND) continue; const int x = v[k].x, w = v[k].z, e = x == 0 ? 0 : x == SIDE_CM ? 1 : w == 0 ? 2 : w == SIDE_CM ? 3 : -1; if (e < 0) continue; const int t = e < 2 ? w : x; const Lean* q = L[e]; int a = 0, b = m[e] - 1; while (b - a > 1) { const int c = (a + b) / 2; if (q[c].t <= t) a = c; else b = c; }
+    const double f = q[b].t > q[a].t ? clampd((double)(t - q[a].t) / (q[b].t - q[a].t), 0, 1) : 0, X = q[a].x + (q[b].x - q[a].x) * f, Z = q[a].z + (q[b].z - q[a].z) * f, y = __builtin_sqrt(hi(1, 127. * 127 - X * X - Z * Z)); N[k * 4] = (i8)jround(X); N[k * 4 + 1] = (i8)jround(y); N[k * 4 + 2] = (i8)jround(Z); }
+  return true;
+}
+
 // ---- the triangles: every point in cm of the square, its height too (a whole number); n: who is beside the edge from v[k] to v[k + 1], -1 nobody
 struct Pt { i32 x, z; double y; }; struct Tr { i32 v[3], n[3]; };
 static inline i64 side(const Pt& a, const Pt& b, const Pt& c) { return (i64)(b.z - a.z) * (c.x - a.x) - (i64)(b.x - a.x) * (c.z - a.z); } // (> 0: a, b, c go round as a face up does)

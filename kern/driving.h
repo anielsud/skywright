@@ -199,7 +199,7 @@ void WAY stream(double dt, bool fresh) {
   for (int k = 0; k < nRoad; k++) {
     Road& r = road[k]; if (!r.H) continue; const double qx = hi(0, ab(r.H->x - camx) - 200), qz = hi(0, ab(r.H->z - camz) - 200), fx = ab(r.H->x - camx) + 200, fz = ab(r.H->z - camz) + 200; const double near2 = hyp2(qx, qz), far2 = hyp2(fx, fz); if (near2 > R || (!r.raw && !r.edge && far2 < R - moved - 60)) continue; bool raw = false;
     for (int i = 0; i < r.H->nl; i++) {
-      Lane& L = r.L[i]; const double d = hyp2(L.cx - camx, L.cz - camz); if (d - L.r > R) { L.raw = 0; continue; } if (!L.raw && !(L.edge & 2) && d + L.r < R - moved - 45) continue; const int li = r.first + i; const double busy = weight(r.H->ln(i).cls);
+      Lane& L = r.L[i]; const double d = hyp2(L.cx - camx, L.cz - camz); if (d - L.r > R) { L.raw = 0; continue; } if (!L.raw && !(L.edge & 2) && d + L.r < R - moved - 45) continue; const int li = r.first + i; const double busy = even ? 1 : weight(r.H->ln(i).cls);
       bool seed = false; if (L.raw) { seed = fresh || !eyed || unseen({L.cx, L.y0, L.cz}, L.r + 10); if (!seed) { raw = true; continue; } L.raw = 0; }
       bool in0 = false; for (double s = dice() * STEP_M - STEP_M; s < L.total; s += STEP_M) { // (a place every so far: it is in reach now; it was)
         V3 p, u; const double at = hi(0, s); point(li, at, p, u, 0, true); const bool in = hyp2(p.x - camx, p.z - camz) < R * .998, was = !seed && hyp2(p.x - rx, p.z - rz) < R * .998; const bool first = s < 0; double ch = 0;

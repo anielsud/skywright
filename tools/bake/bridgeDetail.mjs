@@ -18,20 +18,22 @@
 import * as THREE from 'three';
 import { C } from '../../src/buildings.js';
 import { MeshW } from './cityBake.js';
+import { piersAt } from './bridgeLow.mjs';
 
 // Traced from photos (Wikimedia Commons) and the bridges' published dimensions. s along the bridge, n across.
 //  span: main span (m); side: side spans to the anchorages; top: tower top above the water; cab: cable planes (n, m
 //  from the centre); cr: cable radius; sag: cable's low point above the deck; hang: suspender spacing; sideHang:
 //  suspenders in the side spans; truss: stiffening truss [top above deck, bottom below deck, panel, planes n]; tower:
-//  the style; col: steel (sRGB)
-const SPEC = {
-  'Brooklyn Bridge': { type: 'suspension', tower: 'gothic', span: 486, side: [283, 283], top: 84, cab: [-12, -2.6, 2.6, 12], cr: 0.24, sag: 3, hang: 4.6, sideHang: true,
+//  the style; col: steel (sRGB); inner: where a second pair of cable and truss planes runs, clear of the roadways, when the
+//  model stands round a measured deck ('gap': along the opening between them)
+export const SPEC = {
+  'Brooklyn Bridge': { type: 'suspension', tower: 'gothic', span: 486, side: [283, 283], top: 84, cab: [-12, -2.6, 2.6, 12], inner: 'gap', cr: 0.24, sag: 3, hang: 4.6, sideHang: true,
     truss: { up: 1.4, down: 4.6, panel: 4.6, n: [-12, -2.6, 2.6, 12] }, stays: 14, col: 0x8a7a64, stone: 0xcbbca2, cabCol: 0x7a7060, lamps: 'centre', lampD: 25 },
-  'Manhattan Bridge': { type: 'suspension', tower: 'manhattan', span: 448, side: [221, 221], top: 102, cab: [-16.5, -12.5, 12.5, 16.5], cr: 0.27, sag: 4, hang: 6.1, sideHang: true,
+  'Manhattan Bridge': { type: 'suspension', tower: 'manhattan', span: 448, side: [221, 221], top: 102, cab: [-16.5, -12.5, 12.5, 16.5], inner: [-7.4, 6.6], cr: 0.27, sag: 4, hang: 6.1, sideHang: true,
     truss: { up: 2.2, down: 5.6, panel: 6.1, n: [-17, -6, 6, 17] }, col: 0x6f8fae, cabCol: 0xd8dad4, lamps: 'edges', lampD: 30 },
-  'Williamsburg Bridge': { type: 'suspension', tower: 'lattice', span: 488, side: [182, 182], top: 102, cab: [-14, -11, 11, 14], cr: 0.25, sag: 9, hang: 6.1, sideHang: false, straightSide: true,
+  'Williamsburg Bridge': { type: 'suspension', tower: 'lattice', span: 488, side: [182, 182], top: 102, cab: [-14, -11, 11, 14], inner: [-3.5, 3.5], cr: 0.25, sag: 9, hang: 6.1, sideHang: false, straightSide: true,
     truss: { up: 9, down: 3.5, panel: 6.1, n: [-12.5, 12.5] }, col: 0x80848a, cabCol: 0x9a9ca0, lamps: 'edges', lampD: 36 },
-  'George Washington Bridge Upper Level': { type: 'suspension', tower: 'gwb', span: 1067, side: [185, 198], top: 184, cab: [-17.5, -14.5, 14.5, 17.5], cr: 0.46, sag: 3, hang: 18.3, sideHang: false,
+  'George Washington Bridge Upper Level': { type: 'suspension', tower: 'gwb', span: 1067, side: [185, 198], top: 184, cab: [-17.5, -14.5, 14.5, 17.5], cr: 0.46, sag: 3, hang: 18.3, sideHang: true,
     truss: { up: 0.6, down: 8.8, panel: 9.15, n: [-16, 16] }, col: 0xb4b8ba, cabCol: 0xc8ccce, lamps: 'edges', lampD: 45, necklace: true },
   'Robert F. Kennedy Bridge': { type: 'suspension', tower: 'plate', span: 421, side: [213, 213], top: 96, cab: [-14, 14], cr: 0.35, sag: 3, hang: 9.1, sideHang: true,
     truss: { up: 1.0, down: 6.4, panel: 9.1, n: [-14, 14] }, col: 0xa9b0a8, cabCol: 0xb0b4b0, lamps: 'edges', lampD: 40, necklace: true },
@@ -50,6 +52,14 @@ const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 // one bridge at a tier (1 Medium, 2 High, 3 Ultra). lm: what it stands in (bridges.mjs: deckAt, boxes, obox, w), b: osm.json's
 // record; lp, lc: the night lights' positions and colours, filled. null: a bridge nobody has traced
 export function traced(lm, b, tier, lp, lc) { const sp = SPEC[b.name]; return sp ? new BridgeBuild(lm, b, sp, tier, lp, lc).finish() : null; }
+// half its main span and half its whole model (m), for bridgeDeck.mjs
+export const reaches = () => Object.fromEntries(Object.entries(SPEC).map(([k, p]) => [k, p.type === 'cantilever' ? [(p.spans[1] + p.spans[2] + p.spans[3]) / 2, p.spans.reduce((a, x) => a + x, 0) / 2] : [p.span / 2, p.span / 2 + Math.max(...p.side)]]));
+// SPEC's cable and truss planes moved to a measured deck's edges: the outer ones just outside them, any inner ones clear of the roadways
+function fitted(sp, F) {
+  if (sp.type === 'cantilever') return { ...sp, n: [-(F.h + 0.65), F.h + 0.65] };
+  const inner = sp.inner === 'gap' ? [F.gap[0] + 0.1, F.gap[1] - 0.1] : sp.inner, planes = (e, two) => (two && inner ? [-e, ...inner, e] : [-e, e]);
+  return { ...sp, cab: planes(F.h + 0.5, sp.cab.length > 2), truss: sp.truss && { ...sp.truss, n: planes(F.h + 0.35, sp.truss.n.length > 2) } };
+}
 
 // the cables' vertices: rods of `seg` sides between points, radius per vertex
 class CableW {
@@ -83,7 +93,9 @@ class BridgeBuild {
     // the main span's centre: the bake's (the middle of the water under it); the deck's centre line across from the
     // decks the game draws (twin carriageways, a promenade: their middle)
     this.cx = (b.a[0] + b.b[0]) / 2; this.cz = (b.a[1] + b.b[1]) / 2;
-    this.centreOnDeck();
+    const F = (this.F = lm.fits?.[b.name] || null);
+    if (F) { this.sp = sp = fitted(sp, F); this.cx += this.nx * F.c0; this.cz += this.nz * F.c0; const l = Math.hypot(this.ux + this.nx * F.c1, this.uz + this.nz * F.c1); this.ux = (this.ux + this.nx * F.c1) / l; this.uz = (this.uz + this.nz * F.c1) / l; this.nx = -this.uz; this.nz = this.ux; }
+    else this.centreOnDeck();
     this.M = new MeshW(this.cx, this.cz, 16384); this.M.seed = 40; this.M.yg = this.wl;
     this.Cw = new CableW();
     if (sp.type === 'cantilever') this.cantilever(); else this.suspension();
@@ -105,8 +117,8 @@ class BridgeBuild {
     const step = 5, n = Math.ceil((s1 - s0) / step) + 1, Y = new Float32Array(n), ok = new Uint8Array(n);
     const half = Math.hypot(this.b.b[0] - this.b.a[0], this.b.b[1] - this.b.a[1]) / 2;
     for (let i = 0; i < n; i++) {
-      const s = s0 + i * step; let best = null;
-      for (const dn of [0, -6, 6]) { const p = this.P(s, dn, 0), y = this.lm.deckAt(p[0], p[2]); if (y !== null && (best === null || y > best)) best = y; }
+      const s = s0 + i * step; let best = this.F ? this.F.y(s) : NaN;
+      if (Number.isNaN(best)) { best = null; for (const dn of [0, -6, 6]) { const p = this.P(s, dn, 0), y = this.lm.deckAt(p[0], p[2]); if (y !== null && (best === null || y > best)) best = y; } }
       if (best !== null) { Y[i] = best; ok[i] = 1; }
     }
     const lin = (s) => { const t = Math.max(0, Math.min(1, (s + half) / (2 * half))); return this.b.ya + (this.b.yb - this.b.ya) * t; };
@@ -161,21 +173,28 @@ class BridgeBuild {
   suspension() {
     const sp = this.sp, M = this.M, S2 = sp.span / 2, sA = -S2 - sp.side[0], sB = S2 + sp.side[1], T = this.wl + sp.top, steel = lin(sp.col), tier = this.tier;
     const deck = (this.deck = this.deckFn(sA - 60, sB + 60)); this.s0 = sA; this.s1 = sB;
-    const hw = Math.max(...sp.cab.map(Math.abs));
+    const F = this.F, hw = F ? F.h : Math.max(...sp.cab.map(Math.abs)), low = F ? F.low : 0, wide = F ? F.wide : hw;
     // towers
     for (const st of [-S2, S2]) this.tower(st, deck(st), T);
     // anchorages: where the cables come down (masonry blocks under the deck)
     M.rel(0); M.color(lin(sp.stone || 0xa49c90));
     for (const sa of [sA, sB]) {
       const g = this.groundTrue(sa, 0), yd = deck(sa), dir = Math.sign(sa);
-      if (yd - g < 4) continue;
+      if (yd - low - g < 4) continue;
       const len = sp.tower === 'gothic' ? 40 : 30;
-      this.box(sa - (dir < 0 ? len : 0) - 4 * dir, sa + (dir > 0 ? len : 0) - 4 * dir, -hw - 4, hw + 4, Math.min(g, this.wl) - 2, yd - 1.2, sp.tower === 'gothic' ? C.LIME : C.CONCRETE);
-      this.collide(sa + dir * (len / 2 - 4), 0, len / 2, hw + 4, Math.min(g, this.wl), yd - 1.2);
+      this.box(sa - (dir < 0 ? len : 0) - 4 * dir, sa + (dir > 0 ? len : 0) - 4 * dir, -wide - 4, wide + 4, Math.min(g, this.wl) - 2, yd - low - 1.2, sp.tower === 'gothic' ? C.LIME : C.CONCRETE);
+      this.collide(sa + dir * (len / 2 - 4), 0, len / 2, wide + 4, Math.min(g, this.wl), yd - low - 1.2);
+    }
+    // a side span that hangs from nothing stands on piers (the model carries its deck itself: the roads put no pillars under it)
+    if (!sp.sideHang) for (const s of piersAt(sp)) {
+      const top = deck(s) - low - (sp.truss?.down ?? 1.6);
+      if (top - this.groundTrue(s, 0) < 2) continue;
+      for (const n of [-0.7 * hw, 0.7 * hw]) { const g = this.ground(s, n) - 2; this.box(s - 1.5, s + 1.5, n - 1.5, n + 1.5, g, top, C.CONCRETE); this.collide(s, n, 1.5, 1.5, g, top); }
+      this.box(s - 1.8, s + 1.8, -hw, hw, top - 1.5, top, C.CONCRETE, { bottom: true });
     }
     // the deck's edge girders (Medium up): a fascia along each edge, the stiffening truss's bottom chord
     M.color(steel);
-    const tr = sp.truss, dS = 6, edge = hw + 0.6;
+    const tr = sp.truss, dS = 6, edge = hw + (F ? 0.15 : 0.6);
     for (let s = sA; s < sB - 0.1; s += dS) {
       const s1 = Math.min(sB, s + dS), y0 = deck(s), y1 = deck(s1);
       for (const e of [-1, 1]) {
@@ -253,19 +272,23 @@ class BridgeBuild {
 
   // ---------------- towers ----------------
   tower(st, yd, T) {
-    const sp = this.sp, M = this.M, base = Math.min(this.groundTrue(st, 0), this.wl) - 4, hw = Math.max(...sp.cab.map(Math.abs)), steel = lin(sp.col);
+    const sp = this.sp, M = this.M, F = this.F, base = Math.min(this.groundTrue(st, 0), this.wl) - 4, hw = F ? F.h : Math.max(...sp.cab.map(Math.abs)), low = F ? F.low : 0, steel = lin(sp.col);
+    // the legs' middles stand so far out that the deck passes between them (leg: half a leg's width across)
+    const out = (leg) => (F ? F.wide + leg + 0.3 : hw + 1.5);
     M.rel(0);
     if (sp.tower === 'gothic') {
       // Brooklyn: granite, 16 m along the bridge, 41 m across; two pointed arches for the roadways (10.4 m wide, their
       // apex 32 m over the deck), a cornice at the top; the caisson's footing below the deck, wider
       M.color(lin(sp.stone));
-      const D = 8.2, Wh = 20.5, aw = 5.2, ac = [-(aw + 3.7), aw + 3.7], spring = yd + 23, apex = yd + 32;
+      // (the openings: round the measured roadways, each [from, to] across)
+      const D = 8.2, Wh = F ? F.wide + 5 : 20.5, ways = F ? [[-hw - 0.1, F.gap[0]], [F.gap[1], hw + 0.1]] : [[-14.1, -3.7], [3.7, 14.1]], spring = yd + 23, apex = yd + 32;
+      const piers = [[-Wh, ways[0][0]], [ways[0][1], ways[1][0]], [ways[1][1], Wh]];
       this.taper(st, 0, D + 1.5, Wh + 1.5, D + 0.6, Wh + 0.6, base, yd - 2, C.LIME);
-      for (const [n0, n1] of [[-Wh, ac[0] - aw], [ac[0] + aw, ac[1] - aw], [ac[1] + aw, Wh]]) this.box(st - D, st + D, n0, n1, yd - 2, T - 3.5, C.LIME, { top: false });
+      for (const [n0, n1] of piers) this.box(st - D, st + D, n0, n1, yd - 2, T - 3.5, C.LIME, { top: false });
       // the spandrels over the arches: front and back faces in strips over the pointed arch, and its soffit
       const K = 10;
-      for (const c of ac) {
-        const arc = []; for (let k = 0; k <= K; k++) { const t = k / K, side = t < 0.5 ? -1 : 1, u = t < 0.5 ? t * 2 : (1 - t) * 2; // (a pointed arch: two arcs of radius 2aw * 0.8)
+      for (const [w0, w1] of ways) {
+        const c = (w0 + w1) / 2, aw = (w1 - w0) / 2, arc = []; for (let k = 0; k <= K; k++) { const t = k / K, side = t < 0.5 ? -1 : 1, u = t < 0.5 ? t * 2 : (1 - t) * 2; // (a pointed arch: two arcs of radius 2aw * 0.8)
           const R = aw * 1.6, cxo = side < 0 ? c - aw + R : c + aw - R, a = u * Math.acos((R - aw) / R);
           const n = side < 0 ? cxo - R * Math.cos(a) : cxo + R * Math.cos(a), y = spring + R * Math.sin(a) * ((apex - spring) / (R * Math.sin(Math.acos((R - aw) / R)))); arc.push([n, y]); }
         for (let k = 0; k < K; k++) {
@@ -279,7 +302,7 @@ class BridgeBuild {
       this.box(st - D, st + D, -Wh, Wh, T - 2.2, T, C.LIME);
       if (this.at(2, 1)) { // (High) the cable saddles' housings on top, a string course at the springing
         M.rel(1); for (const n of this.sp.cab) this.box(st - 3, st + 3, n - 1.4, n + 1.4, T, T + 1.6, C.LIME);
-        for (const [n0, n1] of [[-Wh, ac[0] - aw], [ac[0] + aw, ac[1] - aw], [ac[1] + aw, Wh]]) this.box(st - D - 0.4, st + D + 0.4, n0 - 0.4, n1 + 0.4, spring - 0.6, spring, C.LIME, { bottom: true });
+        for (const [n0, n1] of piers) this.box(st - D - 0.4, st + D + 0.4, n0 - 0.4, n1 + 0.4, spring - 0.6, spring, C.LIME, { bottom: true });
       }
       M.rel(0);
       this.collide(st, 0, D, Wh, base, T);
@@ -289,7 +312,7 @@ class BridgeBuild {
       // GWB: two lattice legs (15 m along, 11 m across) outside the deck; above the deck the space between them is
       // braced all the way up but for the arched portal the roadway passes through; a crown truss on top
       M.color(steel);
-      const hs = 7.5, lw = 5.5, nL = hw + 1 + lw, spring = yd + 18, R = nL - lw, apex = spring + R;
+      const hs = 7.5, lw = 5.5, nL = F ? out(lw + 0.6) : hw + 1 + lw, spring = yd + 18, R = nL - lw, apex = spring + R;
       for (const e of [-1, 1]) { this.taper(st, e * nL, hs + 1, lw + 0.6, hs, lw, base + 4, T, STL); this.collide(st, e * nL, hs + 1, lw + 0.6, base, T); }
       M.color(lin(0xa8a49c)); this.box(st - hs - 3, st + hs + 3, -nL - lw - 3, nL + lw + 3, base, this.wl + 4, C.CONCRETE); M.color(steel);
       // the infill over the portal: front and back panels (strips over the round arch), the arch's soffit
@@ -300,7 +323,7 @@ class BridgeBuild {
         this.quad([st - hs + 1.2, n0, y0], [st + hs - 1.2, n0, y0], [st + hs - 1.2, n1, y1], [st - hs + 1.2, n1, y1], STL, [st, (n0 + n1) / 2, y0 + 20]);
       }
       this.box(st - hs, st + hs, -inner, inner, T - 8, T, STL); // the crown
-      this.box(st - hs, st + hs, -inner, inner, yd - 9, yd - 5, STL, { bottom: true }); // the strut under the deck
+      this.box(st - hs, st + hs, -inner, inner, yd - low - 9, yd - low - 5, STL, { bottom: true }); // the strut under the deck
       if (this.at(2, 1)) { // (High) the lattice: members proud of every face, X panels 11 m high (from the photos)
         M.color(lin(0xc4c8ca));
         const pan = 11;
@@ -315,7 +338,7 @@ class BridgeBuild {
     }
     // steel towers: two legs per side of the deck
     M.color(steel);
-    const nL = hw + 1.5;
+    const nL = out(sp.tower === 'manhattan' ? 3 : sp.tower === 'lattice' ? 2.5 : 2.6);
     if (sp.tower === 'manhattan') {
       // Manhattan: each leg a slender pair of columns tapering up, a curved portal between the legs at the top, the
       // finials; masonry pier below the deck
@@ -334,7 +357,7 @@ class BridgeBuild {
       const K = 10;
       for (let k = 0; k < K; k++) { const t0 = k / K, t1 = (k + 1) / K, n0 = -nL + 2 * nL * t0, n1 = -nL + 2 * nL * t1, y0 = T - 22 + 10 * Math.sin(Math.PI * t0), y1 = T - 22 + 10 * Math.sin(Math.PI * t1); this.beam([st, n0, y0], [st, n1, y1], 3, 2.2, STL); }
       this.box(st - 2, st + 2, -nL, nL, T - 4, T, STL);
-      this.box(st - 2.5, st + 2.5, -nL, nL, yd - 9, yd - 6, STL, { bottom: true });
+      this.box(st - 2.5, st + 2.5, -nL, nL, yd - low - 9, yd - low - 6, STL, { bottom: true });
       return;
     }
     if (sp.tower === 'lattice') {
@@ -345,7 +368,7 @@ class BridgeBuild {
         this.box(st - 6, st + 6, e * nL - 2, e * nL + 2, T, T + 2, STL);
         this.collide(st, e * nL, 6, 2.5, base, T);
       }
-      for (const y of [T - 3, T - 24, yd - 5]) this.box(st - 1.2, st + 1.2, -nL, nL, y - 1.5, y + 1.5, STL, { bottom: true });
+      for (const y of [T - 3, T - 24, yd - low - 5]) this.box(st - 1.2, st + 1.2, -nL, nL, y - 1.5, y + 1.5, STL, { bottom: true });
       if (this.at(1, 0)) { // X bracing between each leg's columns (the open lattice the photos show), Medium up
         for (const e of [-1, 1]) for (let y = this.wl + 6; y < T - 6; y += 12) { this.beam([st - 4.5, e * nL, y], [st + 4.5, e * nL, y + 12], 0.6, 0.6, STL); this.beam([st + 4.5, e * nL, y], [st - 4.5, e * nL, y + 12], 0.6, 0.6, STL); this.beam([st - 4.5, e * nL, y], [st + 4.5, e * nL, y], 0.6, 0.6, STL); }
       }
@@ -357,7 +380,7 @@ class BridgeBuild {
     M.color(lin(0xa49c90)); this.box(st - 8, st + 8, -nL - 5, nL + 5, base, this.wl + 4, C.CONCRETE); M.color(steel);
     for (const e of [-1, 1]) { this.taper(st, e * nL, 3.6, 2.6, 2.4, 2.0, this.wl + 4, T, STL); this.collide(st, e * nL, 3.6, 2.6, base, T); }
     this.box(st - 2.2, st + 2.2, -nL, nL, T - 6, T, STL, { bottom: true });
-    this.box(st - 2.2, st + 2.2, -nL, nL, yd - 6, yd - 3, STL, { bottom: true });
+    this.box(st - 2.2, st + 2.2, -nL, nL, yd - low - 6, yd - low - 3, STL, { bottom: true });
     if (this.at(2, 1)) this.box(st - 1.8, st + 1.8, -nL, nL, (yd + T) / 2 - 2, (yd + T) / 2 + 2, STL, { bottom: true });
     M.rel(0);
   }
@@ -396,7 +419,7 @@ class BridgeBuild {
     // masonry piers (with arched openings: a box each side and a cap) up to the lower deck; anchor piers too
     M.rel(0); M.color(lin(sp.stone));
     for (const s of all) {
-      const g = Math.min(this.groundTrue(s, 0), this.wl) - 3, top = deck(s) - sp.down - 0.5, W = 21, L = 11;
+      const g = Math.min(this.groundTrue(s, 0), this.wl) - 3, top = deck(s) - sp.down - 0.5, W = this.F ? this.F.h + 6.5 : 21, L = 11;
       for (const e of [-1, 1]) this.box(s - L, s + L, e * 6, e * W, g, top, C.STONE);
       this.box(s - L, s + L, -W, W, top - 9, top, C.STONE, { bottom: true });
       this.collide(s, 0, L, W, g, top);
@@ -416,7 +439,7 @@ class BridgeBuild {
     for (const s of piers) {
       const y0 = deck(s), y1 = y0 + sp.peak;
       M.rel(0);
-      for (const n of nT) { this.taper(s, n, 1.4, 1.4, 1.0, 1.0, y0 - sp.down, y1 + 4, STL); this.collide(s, n, 1.6, 1.6, y0 - sp.down, y1 + 4); }
+      for (const n of nT) { this.taper(s, n, 1.4, 0.7, 1.0, 0.6, y0 - sp.down, y1 + 4, STL); this.collide(s, n, 1.6, 0.7, y0 - sp.down, y1 + 4); } /* (slim across: the deck passes between) */
       this.box(s - 1, s + 1, nT[0], nT[1], y1 - 2, y1 + 1, STL, { bottom: true });
       this.box(s - 0.8, s + 0.8, nT[0], nT[1], y0 + 18, y0 + 19.5, STL, { bottom: true });
       if (this.at(1, 0)) for (const n of nT) this.taper(s, n, 0.9, 0.9, 0.05, 0.05, y1 + 4, y1 + 12, STL); // (the finials)
@@ -426,11 +449,11 @@ class BridgeBuild {
     // lateral bracing between the two trusses along the top chord (Ultra)
     if (this.at(3, 2)) for (let s = sA; s < sB - 0.1; s += P * 2) { const s1 = Math.min(sB, s + P * 2); this.beam([s, nT[0], topY(s)], [s1, nT[1], topY(s1)], 0.3, 0.3, STL); this.beam([s, nT[1], topY(s)], [s1, nT[0], topY(s1)], 0.3, 0.3, STL); }
     // railings and lamps
-    if (this.at(2, 2)) { M.color(lin(0x5a5c5e)); for (let s = sA; s < sB - 0.1; s += 12) { const s1 = Math.min(sB, s + 12), y0 = deck(s), y1 = deck(s1); for (const e of [-1, 1]) { const n = e * (Math.abs(nT[0]) - 1.2); this.quad([s, n, y0], [s1, n, y1], [s1, n, y1 + 1.2], [s, n, y0 + 1.2], C.RAIL_IRON, [s, 0, y0], 1.2); this.quad([s, n, y0], [s1, n, y1], [s1, n, y1 + 1.2], [s, n, y0 + 1.2], C.RAIL_IRON, [s, e * 99, y0], 1.2); } } }
-    if (this.at(3, 3)) { M.color(lin(0x3c3e40)); for (let s = sA + 8; s < sB - 8; s += sp.lampD) for (const e of [-1, 1]) { const n = e * (Math.abs(nT[0]) - 2), y = deck(s); this.beam([s, n, y], [s, n, y + 7], 0.22, 0.22, STL); this.box(s - 0.3, s + 0.3, n - 0.3, n + 0.3, y + 7, y + 7.8, STL, { bottom: true }); this.light(s, n, y + 7.3, 0xffc890); } }
+    if (this.at(2, 2)) { M.color(lin(0x5a5c5e)); for (let s = sA; s < sB - 0.1; s += 12) { const s1 = Math.min(sB, s + 12), y0 = deck(s), y1 = deck(s1); for (const e of [-1, 1]) { const n = e * (Math.abs(nT[0]) - (this.F ? 0.6 : 1.2)); this.quad([s, n, y0], [s1, n, y1], [s1, n, y1 + 1.2], [s, n, y0 + 1.2], C.RAIL_IRON, [s, 0, y0], 1.2); this.quad([s, n, y0], [s1, n, y1], [s1, n, y1 + 1.2], [s, n, y0 + 1.2], C.RAIL_IRON, [s, e * 99, y0], 1.2); } } }
+    if (this.at(3, 3)) { M.color(lin(0x3c3e40)); for (let s = sA + 8; s < sB - 8; s += sp.lampD) for (const e of [-1, 1]) { const n = e * (Math.abs(nT[0]) - (this.F ? 1.2 : 2)), y = deck(s); this.beam([s, n, y], [s, n, y + 7], 0.22, 0.22, STL); this.box(s - 0.3, s + 0.3, n - 0.3, n + 0.3, y + 7, y + 7.8, STL, { bottom: true }); this.light(s, n, y + 7.3, 0xffc890); } }
     if (this.tier >= 3) for (let s = sA + 6; s < sB; s += 14) for (const n of nT) this.light(s, n, topY(s) + 1, 0xfff2d8); // (the lights along the top chords)
     this.M.rel(0);
   }
 
-  finish() { return { M: this.M, Cw: this.Cw, p0: this.P(this.s0, 0, this.deck(this.s0)), p1: this.P(this.s1, 0, this.deck(this.s1)), halfW: 30 }; }
+  finish() { return { M: this.M, Cw: this.Cw, p0: this.P(this.s0, 0, this.deck(this.s0)), p1: this.P(this.s1, 0, this.deck(this.s1)), halfW: this.F ? 30 : 0 }; } /* (halfW 0: no deck it was fitted to, so the roads keep their own pillars there) */
 }

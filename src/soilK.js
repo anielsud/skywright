@@ -40,7 +40,7 @@ export const onSoil = ({ a, there = () => true, from = null, feed = () => {}, ma
   still: from && ((ctx) => { const q = ctx.world.disposed ? null : from(ctx, ctx.world), o = ctx.from; return !!q && q.p === o.p && q.E?.place === o.E.place; }),
   made(ctx, C) { ctx.kit.acquire(); ctx.soil.users++; made?.(ctx, C, ctx.world); },
   over(ctx, C) { over?.(ctx, C, ctx.world); if (!--ctx.soil.users) ctx.soil.kit = null; /* (the kit has the World, and this may be kept till the next flight) */ ctx.kit.release(); ctx.kit = ctx.soil = ctx.world = ctx.from = null; },
-  feed(ctx, v, frame) { ctx.soil.tell(ctx, frame?.n); return feed(ctx, v, ctx.world) === null ? null : on(ctx); } });
+  feed(ctx, v, frame) { ctx.soil.tell(ctx, frame?.n); return feed(ctx, v, ctx.world, frame) === null ? null : on(ctx); } });
 // what a layer is made of by its World's own word (kern/cityShown.h cvOf), after the ground; there is none of it: noughts, nothing is drawn
 export const ofPlace = (ctx, W) => { const { E } = WorldK.of(W), p = E.cvOf(ctx.stage.N.layers.get(ctx.def.id)) >>> 0; return p ? new Float64Array(E.memory.buffer, p + 8, 15).slice() : new Float64Array(15); };
 // a layer that draws what its World keeps (src/lastingK.js), of(W): that, or none

@@ -19,7 +19,7 @@ export function gameSide({ audio, hud, net, link, yard, settings }, bridge = glo
   /* (our own share code, asked of the game before it is said to anyone) */ let mine = ''; net.game = new Others({ hud, net, link, yard }); const connect = net.connect.bind(net); net.connect = async (...a) => { mine = await yard().code(yard().design); return connect(...a); };
   return {
     restarts: false, lacks: ['rockRelief', 'cliffDetail', 'threads'], threads: 1, viewer: null, stand: null, before: soon, ready: soon, painted: () => hallUp(bridge), opened: nothing, started: nothing, readyTier: nothing, show: nothing, idle: nothing, booted: nothing, due: nothing, resize: nothing,
-    changed: nothing, restartWanted: () => false, leaving: nothing, perfKept: nothing, picture: pictures(link, bridge), shot: () => bridge.shot?.(960, 72) || '', partDrawer: null, sound: (what) => audio.play(what), code: () => mine, partsOf: manyIn, gpu: () => null,
+    changed: nothing, restartWanted: () => false, leaving: nothing, perfKept: nothing, picture: pictures(link, bridge), shot: () => bridge.shot?.(960, 72) || '', reported: (r) => !!bridge.report?.(JSON.stringify(r)), partDrawer: null, sound: (what) => audio.play(what), code: () => mine, partsOf: manyIn, gpu: () => null,
   };
 }
 

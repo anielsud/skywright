@@ -7,13 +7,13 @@
 //             files names a pack that is the file by itself, for code from before this (tools/manifest.py): passed over here
 //   early     what the page asked for before any of this began (tools/manifest.py EARLY) is a pack that is the file by itself: the copy sw.js has by now is
 //             kept if it is the manifest's (its hash), and only another one is fetched
-//   caches    the ones sw.js reads (same names): the squares' files in a cache a kind (SQUARES + n, f, t or p), the rest of assets/real/ in REAL,
+//   caches    the ones sw.js reads (same names): the squares' files in a cache a kind (SQUARES + n, f, t, p, g or d), the rest of assets/real/ in REAL,
 //             assets/hangar/ in HANGAR, all else in ASSETS. Chrome lists no cache of some 27,000 files ("Operation too large"), which the whole
 //             city's squares and REAL together were; one that can't be listed is taken to hold what was written down
 //   STATE     the hashes downloaded, kept in ASSETS: written as each pack is in, so a download cut short goes on from the next
 //   requests  with ?sky-dl=1: sw.js passes them straight to the network
 export const REAL = 'skywright-real-v1', HANGAR = 'skywright-hangar-v1', ASSETS = 'skywright-assets-v1'; // (sw.js's names)
-export const SQUARES = 'skywright-squares-', STORES = [REAL, HANGAR, ASSETS, ...[...'nftp'].map((k) => SQUARES + k)]; const SQ = /^assets\/real\/\w+\/squares\/([nftp])\//;
+export const SQUARES = 'skywright-squares-', STORES = [REAL, HANGAR, ASSETS, ...[...'nftpgd'].map((k) => SQUARES + k)]; const SQ = /^assets\/real\/\w+\/squares\/([nftpgd])\//;
 export const storeOf = (path) => (SQ.test(path) ? SQUARES + SQ.exec(path)[1] : path.startsWith('assets/real/') ? REAL : path.startsWith('assets/hangar/') ? HANGAR : ASSETS);
 const STATE = 'predownload-state.json', TRIES = 3, AGAIN = 60000; // (ms)
 const TYPES = { json: 'application/json', js: 'text/javascript', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ogg: 'audio/ogg', mp3: 'audio/mpeg', glb: 'model/gltf-binary', svg: 'image/svg+xml', txt: 'text/plain', gz: 'application/gzip' };

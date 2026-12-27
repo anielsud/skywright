@@ -93,7 +93,7 @@ static int squareJob() {
   u8 *c = anew<u8>(n + deflate::SPARE), *u = anew<u8>(size + deflate::SPARE); memcpy(c, z, n); memset(c + n, 0, deflate::SPARE); if (deflate::gzip(c, n, u, size) != (i32)size) return bad("not a whole packed file");
   const u32* h; if (I[2] == 3) { h = (const u32*)partOpen(u, size, I[0], I[1], I[4]); if (!h) return bad(P[partErr()]); }
   else if (I[2] == 2) { h = (const u32*)wayOpen(u, size, I[0], I[1]); if (!h) { const char* at = wayErrAt(); return *at ? why(JOB_BAD, W[wayErr()], " (", -1, at, ")") : bad(W[wayErr()]); } }
-  else { const squares::Head* f = extN(1) >= sizeof(squares::Head) ? ext<squares::Head>(1) : 0; if (f && f->stand > extN(1)) f = 0; h = (const u32*)squareOpen(u, size, I[0], I[1], I[2], I[3], f); if (!h) { const int e = squareErr(); return (e & 255) == squares::BAD_KIND ? why(JOB_BAD, squares::SAID[e & 255], " (", e >> 8, ")") : bad(squares::SAID[e & 255]); } if (R) bare::normals(*R, *(squares::Head*)h, false); }
+  else { const squares::Head* f = extN(1) >= sizeof(squares::Head) ? ext<squares::Head>(1) : 0; if (f && f->stand > extN(1)) f = 0; h = (const u32*)squareOpen(u, size, I[0], I[1], I[2], I[3], f); if (!h) { const int e = squareErr(); return (e & 255) == squares::BAD_KIND ? why(JOB_BAD, squares::SAID[e & 255], " (", e >> 8, ")") : bad(squares::SAID[e & 255]); } if (!bare::leaned(z, n, *(squares::Head*)h) && R) bare::normals(*R, *(squares::Head*)h, false); }
   one(h, h[1]); return JOB_DONE;
 }
 
