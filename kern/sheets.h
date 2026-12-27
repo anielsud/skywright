@@ -17,14 +17,14 @@ struct Sheets : Kit {
   struct Feed { float sun[4], sat[4], cliff[4], wb[4], hiR[4], rock[9][4], farR[4], cover[4], fade[4], light[4]; u32 hi[2], far[2], land[2], grain[2], pave[2], gravel[2], slabs[2], shade[2]; float bands[10][4], hills[4]; }; // (bands: the rock's, by height; shade, hills: the hills' shadow, where it lies and how much of it is drawn. light: the lamps', 1 a place that is no city, 1 a desert, 1 the islands)
   struct Rim { i32 x, z; float h, old; i32 side; float out; }; // (cm in the square; the new ground's height and the old's there, m, and the old's OUT further out)
   static constexpr double OUT = 4;
-  struct One { u32 uid, mesh, strips, d, cast, ds, df, on, rimmed; Rim* bank; i32 nb; }; // (uid: of the block its own mesh is made from, 0 none; rimmed: its bank is asked for, or it has none; bank: the points of it, nb of them; df: a near one's far triangles; on: it is drawn, from its own mesh or its joint's)
+  struct One { u32 uid, mesh, strips, d, cast, ds, df, on; u8 need, rimmed, got; Rim* bank; i32 nb; }; // (uid: of the block its own mesh is made from, 0 none; need: its sides with the old ground beyond them, a bit each (ends); rimmed: those its bank is asked for; got: those it has; bank: the points of it, nb of them; df: a near one's far triangles; on: it is drawn, from its own mesh or its joint's)
   static constexpr int SIDE = 4, ALL = SIDE * SIDE, REST = 15, WORTH = 240, GAP = 1500; // (a joint is laid again once its squares drawn on their own have cost WORTH draws, and none has come for REST frames, or they have cost four times that; GAP: so many triangles out of view are drawn rather than another draw begun)
   // uid: the far block each square was laid from, 0 none; from, count: where its corners are in the mesh; in: a bit each that is drawn from here, as the renderer has it; now: as it is to have it; miss: how many
   // are drawn far from meshes of their own; had, still, since: that a frame ago, for how many frames it has been so, and how many draws they have cost since there were any; live: a square of it is still in; sort: which have the far picture; b: its banks, in, now: whose
-  struct Banks { u32 mesh, d[2], in, now; };
+  struct Banks { u32 mesh, d[2]; u64 in, now; }; // (in, now: which sides of which squares it has, is to have: 4 bits a square)
   struct Joint { u32 mesh, d[2], uid[ALL], from[ALL], count[ALL], in, now, sort; i32 miss, had, still, owed; u8 live; Banks b; };
   enum { NEAR_PIC, FAR_PIC, STRIP, NMI };
-  Feed now, was; One* at; Joint* js; squares::Slot* of; i32 n, ja, jc, jn, jm, laid, first, drawn, tris; u32 kinds, mis[NMI], blank, rock; bool paved; Row<Rim> rims; i32 rimOf;
+  Feed now, was; One* at; Joint* js; squares::Slot* of; i32 n, ja, jc, jn, jm, laid, first, drawn, tris; u32 kinds, mis[NMI], blank, rock; bool paved; Row<Rim> rims; i32 rimOf, seen; // (seen: the count of changes of what is drawn, + 1, that the sides are of)
 
   // a place that is no city: its surfaces as its baked roads had them (streets, scene.h): the colour, and how much of which grain (+ 2 the gravel's, + 4 the slabs', + 6 slabs laid one by one)
   // Its tunnels (TUBE, FLOOR, LAMP) are lit as those roads' were, by the day and not from within as New York's are: glow
@@ -45,7 +45,7 @@ struct Sheets : Kit {
     for (int k = 0; k < NLOOK; k++) { const squares::Kind& q = squares::KINDS[k == LOT ? GROUND : k]; float *a = t + k * 4, *b = a + NLOOK * 4; a[0] = q.rgb[0]; a[1] = q.rgb[1]; a[2] = q.rgb[2]; a[3] = q.rough; b[0] = q.grain; b[1] = k == LOT ? 2 : q.flags & SOFT ? 1 : q.flags & LAID ? 3 : 0; b[2] = q.glow; b[3] = q.under; } if (now.light[1]) landed(t, now.light[2] != 0, now.light[3] != 0); texels(kinds, NLOOK, 2, t, NLOOK * 32);
     for (int k = 0; k < NMI; k++) { mis[k] = mi(k == STRIP ? mat::squares_strip : now.light[1] ? mat::squares_land : paved ? mat::squares_pave : mat::squares_low); tex(mis[k], par::squares_low::kinds, kinds, NEAREST); } offset(mis[STRIP], -1, -4);
   }
-  void clear(One& o, bool all = true) { drop(DRAW, o.df); drop(DRAW, o.ds); drop(DRAW, o.cast); drop(DRAW, o.d); drop(MESH, o.strips); drop(MESH, o.mesh); const One w = o; o = {}; if (all) hfree(w.bank); else { o.bank = w.bank; o.nb = w.nb; o.rimmed = w.rimmed; } }
+  void clear(One& o, bool all = true) { drop(DRAW, o.df); drop(DRAW, o.ds); drop(DRAW, o.cast); drop(DRAW, o.d); drop(MESH, o.strips); drop(MESH, o.mesh); const One w = o; o = {}; if (all) hfree(w.bank); else { o.bank = w.bank; o.nb = w.nb; o.rimmed = w.rimmed; o.got = w.got; o.need = w.need; } }
   // which picture a square has: the near one's place is all round it, or the far one
   bool farPic(i32 a, i32 c) const { const Feed& f = now; const float u = (float)((a + .5) * squares::SIDE_M - f.hiR[0]) * f.hiR[2], v = (float)((c + .5) * squares::SIDE_M - f.hiR[1]) * f.hiR[2]; return !(u > .008f && v > .008f && u < .992f && v < .992f); }
   void make(One& o, const squares::Head& h) {
@@ -63,9 +63,9 @@ struct Sheets : Kit {
   int rim() {
     using namespace squares; const Map& Q = MAP; if (of != Q.s || !live()) return 0;
     for (int k = 0; k < n; k++) {
-      One& o = at[k]; if (!o.on || o.rimmed) continue; o.rimmed = 1; const Slot& s = Q.s[k]; const squares::Head* h = s.n ? s.n : s.f; if (!h) continue; const u8* b = (const u8*)h; const V* v = (const V*)(b + h->pos); rims.n = 0; rimOf = k; areset();
+      One& o = at[k]; if (!o.on || !(o.need & ~o.rimmed)) continue; o.rimmed = o.need; const Slot& s = Q.s[k]; const squares::Head* h = s.n ? s.n : s.f; if (!h) continue; const u8* b = (const u8*)h; const V* v = (const V*)(b + h->pos); rims.n = 0; rimOf = k; areset();
       for (int e = 0; e < 4; e++) {
-        const Slot* by = slot(h->a + (e == 1) - (e == 0), h->c + (e == 3) - (e == 2)); if (by && by->is) continue; u8* got = azero<u8>(h->nv); struct P { i32 t, y; }; P* p = anew<P>(h->nv); int m = 0;
+        if (!(o.need >> e & 1)) continue; u8* got = azero<u8>(h->nv); struct P { i32 t, y; }; P* p = anew<P>(h->nv); int m = 0;
         for (int t = 0; t < h->part[P_SEA + 1]; t++) { if (t >= h->part[P_BUILT] && t < h->part[P_SEA]) continue; for (int q = 0; q < 3; q++) { const u32 i = h->wide ? ((const u32*)(b + h->ix))[t * 3 + q] : ((const u16*)(b + h->ix))[t * 3 + q]; const V& c = v[i]; if (got[i] || (e < 2 ? c.x : c.z) != (e & 1 ? SIDE_CM : 0)) continue; got[i] = 1; const P w = {e < 2 ? c.z : c.x, (i32)h->cm(c.y)}; int j = m++; for (; j && p[j - 1].t > w.t; j--) p[j] = p[j - 1]; p[j] = w; } }
         for (int i = 0; i < m; i++) { const P& A = p[i]; const bool end = i == m - 1; const P& B = p[end ? i : i + 1]; const int cut = end ? 1 : (B.t - A.t + 999) / 1000; for (int q = 0; q < cut; q++) { const double f = (double)q / cut; const i32 t = A.t + (i32)jround((B.t - A.t) * f), w = e & 1 ? SIDE_CM : 0; rims.push({e < 2 ? w : t, e < 2 ? t : w, (float)((A.y + (B.y - A.y) * f) * .01), 0, e, 1e9f}); } }
       }
@@ -73,19 +73,23 @@ struct Sheets : Kit {
     }
     return 0;
   }
-  // the bank, of what the page has answered
+  // the sides of a square beyond which the old ground is drawn: those with no square of the index there; out of a city, where the ground is steep, also those with one that isn't drawn now, at
+  // the edge of what is seen. (There the two grounds are metres apart, and what shows between them is the sky)
+  static u8 ends(int k) { using namespace squares; const Map& Q = MAP; const int a = Q.a0 + k % Q.na, c = Q.c0 + k / Q.na; const bool wide = Q.s[k].is & 16; u8 m = 0; for (int e = 0; e < 4; e++) { const Slot* by = slot(a + (e == 1) - (e == 0), c + (e == 3) - (e == 2)); if (!by || !by->is || (wide && !by->shown)) m |= 1 << e; } return m; }
+  // the bank, of what the page has answered. (Where the two are too far apart there is none: 60 m in a city; elsewhere the coarse grid is that far off a cliff's own height)
   void bank() {
-    if (!rims.n || rimOf >= n) return; One& o = at[rimOf]; const int m = rims.n; const bool wide = MAP.s[rimOf].is & 16; for (int i = 0; i < m; i++) { Rim& r = rims.p[i]; if (!(r.old > r.h - 60 && r.old < r.h + 60)) r.old = r.h; if (!wide || !(r.out > r.old - 60 && r.out < r.old + 60)) r.out = r.old; } hfree(o.bank); o.bank = (Rim*)halloc(m * sizeof(Rim)); memcpy(o.bank, rims.p, m * sizeof(Rim)); o.nb = m; rims.n = 0;
+    if (!rims.n || rimOf >= n) return; One& o = at[rimOf]; const int m = rims.n; const bool wide = MAP.s[rimOf].is & 16; const float most = wide ? 1000 : 60; for (int i = 0; i < m; i++) { Rim& r = rims.p[i]; if (!(r.old > r.h - most && r.old < r.h + most)) r.old = r.h; if (!wide || !(r.out > r.old - 60 && r.out < r.old + 60)) r.out = r.old; } hfree(o.bank); o.bank = (Rim*)halloc(m * sizeof(Rim)); memcpy(o.bank, rims.p, m * sizeof(Rim)); o.nb = m; o.got = o.rimmed; rims.n = 0;
   }
   void unbank(Banks& b) { drop(DRAW, b.d[0]); drop(DRAW, b.d[1]); drop(MESH, b.mesh); b = {}; }
   // the banks of a joint's squares (b.now), as one mesh, those with the near picture first. Seen from both sides. A place that is no city has flat meadows across such a border: from its top the bank
   // goes on under the terrain, OUT wide, so that a pixel right on the border which neither covers (the terrain is cut out pixel by pixel) shows the ground's colour and not the sky's
   void banks(int j) {
-    using namespace squares; Banks& b = js[j].b; const u32 want = b.now; unbank(b); b.in = b.now = want; if (!want) return; const int R = MAP.has & 16 ? 3 : 2; const i32 a = (ja + j % jn) * SIDE, c = (jc + j / jn) * SIDE; int most = 0; const auto one = [&](int e) { const Slot* s = want >> e & 1 ? square(j, e) : 0; return s ? at + (s - MAP.s) : (One*)0; }; for (int e = 0; e < ALL; e++) if (const One* o = one(e)) most += o->nb;
+    using namespace squares; Banks& b = js[j].b; const u64 want = b.now; unbank(b); b.in = b.now = want; if (!want) return; const int R = MAP.has & 16 ? 3 : 2; const i32 a = (ja + j % jn) * SIDE, c = (jc + j / jn) * SIDE; int most = 0; const auto one = [&](int e) { const Slot* s = want >> e * 4 & 15 ? square(j, e) : 0; return s ? at + (s - MAP.s) : (One*)0; }; for (int e = 0; e < ALL; e++) if (const One* o = one(e)) most += o->nb;
     struct P3 { float x, y, z; }; P3* v = anew<P3>(most * R); i8* nn = azero<i8>(most * R * 4); u32* I = anew<u32>(most * (R - 1) * 12); int m = 0, ni = 0, cut = 0; float w[6]; land::nil(w);
-    for (int g = 0; g < 2; g++) { if (g) cut = ni; for (int e = 0; e < ALL; e++) { const One* o = one(e); if (!o || farPic(a + e % SIDE, c + e / SIDE) != (g == 1)) continue; for (int i = 0; i < o->nb; i++, m++) {
-      const Rim& r = o->bank[i]; for (int q = 0; q < R; q++) { const int go = q == 2 ? (int)(OUT * 100) : 0; P3& p_ = v[m * R + q]; p_ = {(float)(e % SIDE * SIDE_CM + r.x + (r.side == 0 ? -go : r.side == 1 ? go : 0)), (float)(q == 2 ? r.out - .03f : q ? hi(r.old, r.h) : lo(r.old, r.h) - 3) * 100, (float)(e / SIDE * SIDE_CM + r.z + (r.side == 2 ? -go : r.side == 3 ? go : 0))}; const float P[3] = {p_.x, p_.y, p_.z}; for (int k = 0; k < 3; k++) { w[k] = P[k] < w[k] ? P[k] : w[k]; w[k + 3] = P[k] > w[k + 3] ? P[k] : w[k + 3]; } nn[(m * R + q) * 4 + 1] = 127; nn[(m * R + q) * 4 + 3] = GROUND; }
-      if (i + 1 < o->nb && o->bank[i + 1].side == r.side) for (int q = 0; q + 1 < R; q++) { const u32 p = (u32)(m * R + q), n = p + (u32)R, T[12] = {p, p + 1, n, p + 1, n + 1, n, p, n, p + 1, p + 1, n, n + 1}; for (const u32 t : T) I[ni++] = t; } } } }
+    for (int g = 0; g < 2; g++) { if (g) cut = ni; for (int e = 0; e < ALL; e++) { const One* o = one(e); if (!o || farPic(a + e % SIDE, c + e / SIDE) != (g == 1)) continue; const int sides = (int)(want >> e * 4 & 15); for (int i = 0; i < o->nb; i++) {
+      const Rim& r = o->bank[i]; if (!(sides >> r.side & 1)) continue; for (int q = 0; q < R; q++) { const int go = q == 2 ? (int)(OUT * 100) : 0; P3& p_ = v[m * R + q]; p_ = {(float)(e % SIDE * SIDE_CM + r.x + (r.side == 0 ? -go : r.side == 1 ? go : 0)), (float)(q == 2 ? r.out - .03f : q ? hi(r.old, r.h) : lo(r.old, r.h) - 3) * 100, (float)(e / SIDE * SIDE_CM + r.z + (r.side == 2 ? -go : r.side == 3 ? go : 0))}; const float P[3] = {p_.x, p_.y, p_.z}; for (int k = 0; k < 3; k++) { w[k] = P[k] < w[k] ? P[k] : w[k]; w[k + 3] = P[k] > w[k + 3] ? P[k] : w[k + 3]; } nn[(m * R + q) * 4 + 1] = 127; nn[(m * R + q) * 4 + 3] = GROUND; }
+      if (i + 1 < o->nb && o->bank[i + 1].side == r.side) for (int q = 0; q + 1 < R; q++) { const u32 p = (u32)(m * R + q), n = p + (u32)R, T[12] = {p, p + 1, n, p + 1, n + 1, n, p, n, p + 1, p + 1, n, n + 1}; for (const u32 t : T) I[ni++] = t; }
+      m++; } } }
     if (!ni) return; bool wide; const void* ix = land::narrow(I, ni, m * R, wide); static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, I8 | 3, 0, 0, 4}}; const Buf B[2] = {{v, (u32)(m * R) * 12}, {nn, (u32)(m * R) * 4}}; Box x = boxOf(w); for (float& h : x.h) h += 1;
     const float M[16] = {.01f, 0, 0, 0, 0, .01f, 0, 0, 0, 0, .01f, 0, (float)(a * SIDE_M), 0, (float)(c * SIDE_M), 1}; How h; h.at = M; b.mesh = mesh(m * R, A, 2, B, 2, ix, ni, x, wide ? 4 : 2); if (cut) { h.count = (u32)cut; b.d[0] = draw(b.mesh, mis[NEAR_PIC], h); } if (ni > cut) { h.from = (u32)cut; h.count = (u32)(ni - cut); b.d[1] = draw(b.mesh, mis[FAR_PIC], h); }
   }
@@ -132,17 +136,17 @@ struct Sheets : Kit {
   // what it keeps of its own, let go of
   void room() { for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
   void frame(bool on) {
-    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = rock = 0; }
-    if (of != Q.s || n != m) { if (!lost) { for (int k = 0; k < n; k++) clear(at[k]); for (int j = 0; j < jn * jm; j++) { part(js[j]); unbank(js[j].b); } } room(); at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m;
+    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = rock = seen = 0; }
+    if (of != Q.s || n != m) { if (!lost) { for (int k = 0; k < n; k++) clear(at[k]); for (int j = 0; j < jn * jm; j++) { part(js[j]); unbank(js[j].b); } } room(); seen = 0; at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m;
       ja = cell(Q.a0); jc = cell(Q.c0); jn = m ? cell(Q.a0 + Q.na - 1) - ja + 1 : 0; jm = m ? cell(Q.c0 + Q.nc - 1) - jc + 1 : 0; js = (Joint*)halloc(jn * jm * sizeof(Joint) + 16); memset((void*)js, 0, jn * jm * sizeof(Joint)); }
     if (now.hi[0] && now.far[0] && now.land[0] && now.grain[0] && (!now.light[1] || (now.gravel[0] && now.slabs[0] && now.shade[0]))) {
       if (!kinds) start(); if (first || differ((const float*)&now, (const float*)&was, sizeof now / 4)) { if (now.light[1]) rocks(); for (int k = 0; k < NMI; k++) look(mis[k], k == STRIP, k == FAR_PIC); was = now; first = 0; }
       join(); for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; J.now = J.b.now = 0; J.miss = 0; J.live = 0; }
-      drawn = tris = 0; for (int k = 0; k < n; k++) {
-        const squares::Slot& s = Q.s[k]; One& o = at[k]; if (!s.f && !s.n && !o.uid && !o.rimmed) continue; const i32 a = Q.a0 + k % Q.na, c = Q.c0 + k / Q.na, A = cell(a), C = cell(c); Joint& J = js[(C - jc) * jn + A - ja]; const int e = (c - C * SIDE) * SIDE + a - A * SIDE; const bool has = s.f && J.uid[e] == s.f->uid; J.live |= has;
+      const bool turned = seen != Q.ver + 1; seen = Q.ver + 1; drawn = tris = 0; for (int k = 0; k < n; k++) {
+        const squares::Slot& s = Q.s[k]; One& o = at[k]; if (!s.f && !s.n && !o.uid && !o.rimmed) continue; if (turned) o.need = ends(k); const i32 a = Q.a0 + k % Q.na, c = Q.c0 + k / Q.na, A = cell(a), C = cell(c); Joint& J = js[(C - jc) * jn + A - ja]; const int e = (c - C * SIDE) * SIDE + a - A * SIDE; const bool has = s.f && J.uid[e] == s.f->uid; J.live |= has;
         const squares::Drawn D = s.shown == 1 && s.n && o.uid == s.n->uid ? squares::Drawn{s.n, true} : squares::drawn(s); const squares::Head* h = D.h; o.on = 0; if (!h) { if (o.uid || o.rimmed) clear(o); continue; }
         const bool in = has && D.far; if (in) { J.now |= 1u << e; if (o.uid && !(s.n && o.uid == s.n->uid)) clear(o, false); } else { if (o.uid != h->uid) { clear(o, false); make(o, *h); } J.miss += D.far && s.f; } // (its near mesh is kept as long as that is in)
-        const int most = in ? s.f->part[squares::P_SEA] : 0; if (!(in ? most > 0 : o.d || o.df)) continue; o.on = 1; if (rims.n && k == rimOf) bank(); if (o.nb) J.b.now |= 1u << e;
+        const int most = in ? s.f->part[squares::P_SEA] : 0; if (!(in ? most > 0 : o.d || o.df)) continue; o.on = 1; if (rims.n && k == rimOf) bank(); if (o.nb) J.b.now |= (u64)(o.need & o.got) << e * 4;
         const bool far = D.far && !h->far; auto put = [&](u32 d, bool now_) { if (d) { show(d, on && now_); drawn += now_; } }; put(o.d, !in && !far); put(o.cast, !in && !far); put(o.ds, !in && !far); put(o.df, !in && far); tris += in ? most : squares::trisOf(*h, D.far).part[squares::P_SEA] + (far ? 0 : (int)h->sni / 3);
       }
       for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; if (J.mesh) pieces(j, on); if (J.b.in != J.b.now) banks(j); for (const u32 d : J.b.d) if (d) { show(d, on); drawn++; } }

@@ -14,7 +14,8 @@
 //            that on it is the ground's, for all of the above: along a border the lattice's crossings are points too, those it takes to stay within EDGE_CM, whatever the level, so that every square goes on
 //            fitting every other; inside, the lattice's points are looked at as the grid's are, to LIFT_CM of the level (Settings, Cliff detail). A cell with any has no crease
 //   heights  whole cm; along borders even ones, so that a square whose heights are told in steps of 2 cm (Head::up: over 655 m from its lowest point to its highest) fits one that isn't
-//   normals  of the heights round a point, not of the triangles: the same on both sides of a border, and near and far
+//   normals  of the heights round a point, not of the triangles: the same on both sides of a border. A far square's, all of its bare ground's, are of the grid without the cliffs' lifts: those are
+//            smaller than a pixel from there, and what is rock and what is grass (by the slope) would come out as specks that sparkle
 #pragma once
 #include "squares.h"
 namespace bare {
@@ -32,9 +33,9 @@ static double liftAt(const Recipe& R, double fi, double fj) { if (!R.nl) return 
 // is the ground there the cliffs' (one of the cells that meet at it has some)?
 static bool lifted(const Recipe& R, double fi, double fj) { if (!R.nl) return false; const u16* C = R.cells(); for (int e = 0; e < 4; e++) { const int i = (int)fl(fi + (e & 1 ? .01 : -.01)), j = (int)fl(fj + (e & 2 ? .01 : -.01)); if (i >= 0 && j >= 0 && i < R.ni && j < R.nj && C[j * R.ni + i]) return true; } return false; }
 // the natural height (m) at a point (cm, of the world): from the whole grid's numbers, so that whoever has the points round it gets the same
-static double heightAt(const Recipe& R, double X, double Z) {
+static double heightAt(const Recipe& R, double X, double Z, bool cliffs = true) {
   const double fx = (X * .01 - R.x0) / R.sp, fz = (Z * .01 - R.z0) / R.sp, i = fl(fx), j = fl(fz), u = fx - i, v = fz - j; const int p = (int)clampd(i - R.i0, 0, R.ni - 2), q = (int)clampd(j - R.j0, 0, R.nj - 2); const float* h = R.h + q * R.ni + p;
-  return (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[R.ni] * (1 - u) + h[R.ni + 1] * u) * v + liftAt(R, fx - R.i0, fz - R.j0);
+  return (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[R.ni] * (1 - u) + h[R.ni + 1] * u) * v + (cliffs ? liftAt(R, fx - R.i0, fz - R.j0) : 0);
 }
 static inline i32 even(double m) { return 2 * (i32)jround(m * 50); }
 struct At { i32 t, y; }; // (along a side, cm in the square; its height)
@@ -56,12 +57,12 @@ static int border(const Recipe& R, int e, At* o) {
       for (int j = 0; j < nj; j++) for (int q = 0; q < R.sub; q++) { const double w = jround((z0 + (j0 + j) * R.sp + q * (R.sp / R.sub)) * 100), t = w - from; if (!q) { if (k < m && g[k].t == (i32)t) o[n++] = g[k++]; continue; } const double at = j + (double)q / R.sub; if (t < CLOSE || t > SIDE_CM - CLOSE || !(ax ? lifted(R, on, at) : lifted(R, at, on))) continue; fine[n] = 1; o[n++] = {(i32)t, even(ax ? heightAt(R, line, w) : heightAt(R, w, line))}; } } }
   o[n++] = {SIDE_CM, tipOf(R, k1)}; return R.what & FULL << e ? fine ? thin(o, n, NEAR_CM, fine, true) : n : thin(o, n, NEAR_CM, fine);
 }
-static void normalAt(const Recipe& R, double x, double z, i8* o) {
-  const double X = R.a * (double)SIDE_CM + x, Z = R.c * (double)SIDE_CM + z, s = (lifted(R, (X * .01 - R.x0) / R.sp - R.i0, (Z * .01 - R.z0) / R.sp - R.j0) ? R.sp / R.sub : R.sp) * 100, nx = heightAt(R, X - s, Z) - heightAt(R, X + s, Z), nz = heightAt(R, X, Z - s) - heightAt(R, X, Z + s), ny = 2 * s * .01, l = 127 / hyp3(nx, ny, nz); o[0] = (i8)jround(nx * l); o[1] = (i8)jround(ny * l); o[2] = (i8)jround(nz * l);
+static void normalAt(const Recipe& R, double x, double z, i8* o, bool far) {
+  const double X = R.a * (double)SIDE_CM + x, Z = R.c * (double)SIDE_CM + z, s = (!far && lifted(R, (X * .01 - R.x0) / R.sp - R.i0, (Z * .01 - R.z0) / R.sp - R.j0) ? R.sp / R.sub : R.sp) * 100, nx = heightAt(R, X - s, Z, !far) - heightAt(R, X + s, Z, !far), nz = heightAt(R, X, Z - s, !far) - heightAt(R, X, Z + s, !far), ny = 2 * s * .01, l = 127 / hyp3(nx, ny, nz); o[0] = (i8)jround(nx * l); o[1] = (i8)jround(ny * l); o[2] = (i8)jround(nz * l);
 }
 // a block's bare ground given those normals: all of it, or what lies on the border
 static void normals(const Recipe& R, Head& h, bool all) {
-  const V* v = (const V*)((const u8*)&h + h.pos); i8* N = (i8*)&h + h.nrm; for (int k = 0; k < h.nv; k++) if (N[k * 4 + 3] == GROUND && (all || v[k].x == 0 || v[k].x == SIDE_CM || v[k].z == 0 || v[k].z == SIDE_CM)) normalAt(R, v[k].x, v[k].z, N + k * 4);
+  const V* v = (const V*)((const u8*)&h + h.pos); i8* N = (i8*)&h + h.nrm; for (int k = 0; k < h.nv; k++) if (N[k * 4 + 3] == GROUND && (all || h.far || v[k].x == 0 || v[k].x == SIDE_CM || v[k].z == 0 || v[k].z == SIDE_CM)) normalAt(R, v[k].x, v[k].z, N + k * 4, h.far);
 }
 
 // ---- the triangles: every point in cm of the square, its height too (a whole number); n: who is beside the edge from v[k] to v[k + 1], -1 nobody
