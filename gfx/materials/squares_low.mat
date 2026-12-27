@@ -160,8 +160,9 @@ fragment {
 #if SQ_LAND
         /* (way.r: how much grain, + 2 the gravel's, + 4 the slabs', + 6 those laid one by one, 1.5 m; + 8 a track with ruts) */
         highp vec2 q = vec2(variable_vFogB.w, variable_vCol.w); vec2 rut = q; float of = floor(variable_vLa.w * 0.5 + 0.001), much = variable_vLa.w - 2.0 * of; bool track = of > 4.5; if (track) { of -= 4.0; q = getUserWorldPosition().xz; } highp vec2 dx = dFdx(q), dy = dFdy(q);
+        vec3 diffuse = variable_vCol.rgb; if (variable_vLs.w > 1.5) { /* (open land has none of this: it is all photograph) */
         vec3 g3 = of < 0.5 ? textureGrad(materialParams_tDet, q / 3.0, dx / 3.0, dy / 3.0).rgb : of < 1.5 ? textureGrad(materialParams_tGravel, q / 1.8, dx / 1.8, dy / 1.8).rgb : textureGrad(materialParams_tSlab, q / 2.4, dx / 2.4, dy / 2.4).rgb;
-        float grit = dot(g3, vec3(0.333)); vec3 diffuse = variable_vCol.rgb * mix(1.0, track ? 3.64 * grit : 0.55 + 0.9 * grit, much); /* (a track's all of its gravel's light and dark, as path_low.mat has it) */
+        float grit = dot(g3, vec3(0.333)); diffuse *= mix(1.0, track ? 3.64 * grit : 0.55 + 0.9 * grit, much); /* (a track's all of its gravel's light and dark, as path_low.mat has it) */
         if (of > 2.5) { vec2 f = abs(fract(q / 1.5) - 0.5) * 1.5, w = vec2(max(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y)))); vec2 j = smoothstep(vec2(0.73) - w, vec2(0.75), f); highp vec2 id = floor(q / 1.5); diffuse *= (0.9 + 0.2 * fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453)) * (1.0 - 0.35 * max(j.x, j.y)); }
         /* (path_low.mat's: two wheel ruts, a grassy crown between them, grass in from its edges) */
         if (track) {
@@ -169,6 +170,7 @@ fragment {
             diffuse *= 1.0 - 0.24 * smoothstep(0.35, 0.1, abs(ax - min(0.8, hw * 0.45)));
             diffuse = mix(diffuse, vec3(0.16, 0.2, 0.08) * (0.8 + 0.4 * n), (1.0 - smoothstep(0.25, 0.5, ax)) * step(hw, 2.23) * (0.2 + 0.4 * wild) * 0.75);
             diffuse = mix(diffuse, vec3(0.17, 0.2, 0.09) * (0.8 + 0.4 * n), smoothstep(hw - 0.9, hw - 0.2, ax) * (0.5 + 0.5 * wild) * 0.6);
+        }
         }
 #else
         float det = 0.55 + 0.9 * dot(texture(materialParams_tDet, vec2(variable_vFogB.w, variable_vCol.w) / 3.0).rgb, vec3(0.333));
