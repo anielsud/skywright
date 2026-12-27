@@ -178,7 +178,7 @@ export function making(G, run) {
     // (Only the starts seated on the ground: a helipad's deck (stand) and the launch pad stand on their own surfaces, which
     // no chunk changes. And only if the ground under it did change: else the vehicle stays as the warm-up's steps settled
     // it, its gear compressed as it rests. Seated again, it's a fresh seat: the gear unloaded, as Aircraft.spawn leaves a new one.)
-    const sx = ac.x.x, sz = ac.x.z, ground0 = env.groundAt(sx, sz).h, reseat = ['park', 'runway'].includes(pick.spawn) && start !== 'air' && start !== 'approach' && world.layout
+    const sx = ac.x.x, sz = ac.x.z, ground0 = env.groundAt(sx, sz).h, reseat = ['park', 'runway'].includes(pick.spawn) && start !== 'air' && start !== 'approach' && (world.layout || world.aside)
       ? () => { if (!park?.look?.() && Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
     if (start === 'air' || start === 'approach') { // (on the runway's line, high enough to clear the hills, or on a glide path that clears the ground)
       const at = putAt(ac, env, world, start, rwy, st, slot); ctl.setThrottle(at.throttle); if (start === 'approach') F_approach = { s: at.s, x: rwy.x, name: at.s > 0 ? rwy.name : rwy.back || rwy.name };
@@ -209,7 +209,7 @@ export function making(G, run) {
     logbook.flight(F, `${cfg.location} · ${cfg.about?.plane}`, run.perf.level, net.count);
     // The loading screen stays up while the core draws once everything the flight's layers can draw (frameBody's 'paint')
     F.startRec = rec; mark(rec, 'setup');
-    if (world.layout) { const all = LS.get('startSpots', {}); all[startKey(cfg, st)] = [Math.round(ac.x.x), Math.round(ac.x.z)]; LS.set('startSpots', all); } /* (the next start like it: startFlight's guess) */
+    if (world.layout || world.aside) { const all = LS.get('startSpots', {}); all[startKey(cfg, st)] = [Math.round(ac.x.x), Math.round(ac.x.z)]; LS.set('startSpots', all); } /* (the next start like it: startFlight's guess) */
     world.layout?.begin(ac.x.x, ac.x.z); // (the baked layout round the start: fetched and meshed from now)
     // (the first frame makes the layers and sends them the world, holding the page: the bar glides across it, painted first: one frame later)
     F.warm.rec = rec;

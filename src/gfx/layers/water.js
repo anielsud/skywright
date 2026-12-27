@@ -22,6 +22,6 @@ drawn(ID, { life: 'world', order: ORDER.water, bits: BITS.world,
   still: (ctx) => ctx.lakes === lakesOf(ctx),
   feed(ctx, v, frame) {
     const W = ctx.flight.world, L = W.layout; inAir(ctx, frame);
-    v[0] = ctx.on && shown(W.group) ? bit(W.water, GROUP.plane) | bit(W.shoreWater, GROUP.shore) | bit(L?.group, GROUP.layout) | bit(L?.cliffGroup, GROUP.cliffs) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) | (W.squares ? 1 << GROUP.squares : 0) : 0;
-    v[1] = L?.ck?.p || 0; v[2] = W.tiles?.water || 0; return true;
+    v[0] = ctx.on && shown(W.group) ? bit(W.water, GROUP.plane) | bit(W.shoreWater, GROUP.shore) | (W.aside ? 1 << GROUP.layout : bit(L?.group, GROUP.layout)) | bit(L?.cliffGroup, GROUP.cliffs) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) | (W.squares ? 1 << GROUP.squares : 0) : 0;
+    v[1] = W.aside ? W.building.E.cvWets() >>> 0 : L?.ck?.p || 0; v[2] = W.tiles?.water || 0; return true;
   } });

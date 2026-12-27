@@ -27,7 +27,7 @@ const BASE = { low: 0, medium: 1, high: 2 }, TIER = { low: 0, medium: 1, high: 2
 export class Vehicles {
   constructor(scene, world, flocks = 0) { /* (flocks: how many of birds there's to be room for, 20 each: traffic.js) */
     this.world = world; this.group = new Place('vehicles'); scene.add(this.group);
-    const city = world.loc.id === 'nyc', lay = world.layout, S = world.squares?.driven ? world.squares : null, { E } = WorldK.of(world), base = BASE[world.qBase] ?? 1, tier = TIER[world.qName] ?? base;
+    const city = world.loc.id === 'nyc', lay = world.layout || world.aside, S = world.squares?.driven ? world.squares : null, { E } = WorldK.of(world), base = BASE[world.qBase] ?? 1, tier = TIER[world.qName] ?? base;
     // the old roads as the traffic drives them, a city's crossroads with lights on them (nowhere else: the lanes' working memory given back), only where there are no new ones
     const own = !!S?.index.bed, L = own ? noLanes() : roadLanes(world.net), lit = city ? signalsOf(L) : (L.K?.done(), null), G = lanesIn(L, lit); if (S && !own) lanesOnly(E, G, L); /* (own: a place that is no city, all its lanes are its squares') */
     this.signals = new Signals(lit, { laid: !!lay, fresh: !!S });
@@ -36,7 +36,7 @@ export class Vehicles {
     const street = StreetK.prototype.call.call(ask, () => E.trPlace_(G, ...d, DRIVEN[world.qName] || DRIVEN.medium)); d.forEach((p) => E.hfree(p));
     this.K = new StreetK(world, street, { L, flocks }); const { ends } = WorldK.of(world); ends.add(this.gone = () => { this.offActive?.(); this.offActive = null; /* (nor told of ground that comes: there is nothing of them left to put on it) */ this.K.end(); this.signals.dispose(); ends.delete(this.gone); }); // (a World that goes first lets go of them: afterwards nothing can be asked of its place in the module)
     // a baked layout chunk's surface arrived (#294): the lanes, turns, parked cars and signals in it onto it
-    this.offActive = lay?.onActive((b) => this.K.laid(b, this.signals.p || 0));
+    this.offActive = world.onGround?.((b) => this.K.laid(b, this.signals.p || 0));
     this.t = 0; this.lanesReady = Promise.resolve(false); this.after(null, 0, false);
     // (ready: the cars' models are in, or failed: main.js holds the loading screen until then: frame)
     const M = trafficModelsNow();
