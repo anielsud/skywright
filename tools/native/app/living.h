@@ -8,7 +8,7 @@ struct Flying; struct Screen;
 extern "C" { const double* game_ogGoes(const Flying*); const double* game_gaPeople(); uint8_t* game_gaFigures(); Flying* runFlying(); const void* game_ogScreen(Flying*, Screen*, int has, int full, const double* cam, double aspect, double* flare); int game_ogLadder(Flying*, double* o, double w, double h, double pw, double ph, const double* P); const void* game_ogRings(const Flying*); }
 enum { GO_STREET, GO_LIGHTS, GO_MOVERS, GO_GULLS, GO_BOATS, GO_PLANE, GO_HELI, GO_CLOCK }; // (kern/outing.h ogGoes)
 template <class G> void townUp(G& g, double soil) {
-    g.layer("world.destruct.group", { soil }, g.home); game_worldIn(g.home); const bool any = game_gaPeople() != nullptr; game_worldIn(nullptr); if (!any) return;
+    g.layer("world.destruct.group", { soil }, g.home, nullptr, nullptr, false, true); game_worldIn(g.home); const bool any = game_gaPeople() != nullptr; game_worldIn(nullptr); if (!any) return;
     g.layer("world.crowd.group", { soil }, g.home, nullptr, [soil] { static double q[16]; memcpy(q, game_gaPeople(), 5 * 8); q[0] = soil; q[3] = double(uintptr_t(game_gaFigures())); return (const double*)q; });
     g.layer("world.crowd.furn", { soil }, g.home); // (High and Ultra)
 }

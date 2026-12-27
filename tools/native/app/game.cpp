@@ -5,7 +5,7 @@
 //   in the hangar   the building, what stands in it, its floor (hall.cpp) and the vehicle on the bench (yardHost.cpp)
 //   else            (nothing on the bench: the test page) a sky of its own to look at: a finger off the page looks round, the page's first number is the hour
 //                   and round it the traffic, the birds, the boats, the plane in the circuit, the helicopter and a city's people (living.h)
-// Not drawn yet: roads but a city's new streets, the launch stand on its pad (tools/native/APP.md). None is made up.
+// Not drawn yet: roads but a city's new streets (tools/native/APP.md). None is made up.
 #include "frame.h"
 #include "run.h"
 #include "yardHost.h"
@@ -187,7 +187,7 @@ static struct Game {
         const bool far_ = mine[3] != 0 && up("canopy"); /* (Settings > Whole city and forests to the horizon) */ game_worldIn(home); const double* parts = game_vgParts(g); const double from = parts[4]; grass = game_arGrow(eye[0], eye[1], eye[2], far_ ? from + 40 : INFINITY, NAN); const double lo = game_gnTier(tier)[4]; const Lent S_ = *game_ogLand(); game_worldIn(nullptr);
         const double d = 2 * S_.half / (S_.SR - 1); game_foShade(trees->kit, -S_.half - d / 2, -S_.half - d / 2, 2 * S_.half + d, 1 - *wx("dark") * 0.8); SgStats q{}; sg_stats(&q);
         const double v[9] = { eye[0], eye[1], eye[2], lo, f.t, grass, grass > 0 ? 1.0 : 0.0, double(q.frame), 8 }; memcpy(trees->line->v, v, sizeof v);
-        if (Shown* l = line("canopy")) { l->on = far_; const double* w = wx("wb"); const double c[9] = { eye[0], eye[2], 0, 4, w[0], w[1], w[2], *wx("wbSat"), 1 }; memcpy(l->v, c, sizeof c); }
+        if (Shown* l = line("canopy")) { const double sink = farSink(); l->on = far_ && !(high && sink >= 1); const double* w = wx("wb"); const double c[9] = { eye[0], eye[2], ::floor(sink * 60 + 0.5), 4, w[0], w[1], w[2], *wx("wbSat"), 1 }; memcpy(l->v, c, sizeof c); }
     }
     void shut() { close(); cityOut(); if (around[AR_HOMES]) { game_worldIn(home); game_hmLeave((void*)(uintptr_t)around[AR_HOMES], 1); give(game_penTape(nullptr)); game_worldIn(nullptr); around[AR_HOMES] = 0; } /* (its houses' meshes, which outlive their layer: src/lastingK.js) */ game_arOver(); if (canopy) { game_worldIn(nullptr); game_cnFree(canopy); } grown = nullptr; canopy = nullptr; around[AR_GROWN] = 0; game_soilEnd(soil); give(game_penTape(nullptr)); soil = nullptr; near = nullptr; home = nullptr; seen = false; for (int k = 0; k < PAVES; k++) { t.rec(SG_OP_TEXTURE_DESTROY, &pic[k][0], 4); pic[k][0] = 0; } t.send(); if (yardFigure()) hall(tier); else idle(tier); }
 
@@ -202,10 +202,11 @@ static struct Game {
             if (Hold* h = game_holdNew(S, no, -1)) due.push_back({ u.name, no, h, { s }, u.own ? home : nullptr, double(L.size() + due.size() + 2), false, strcmp(u.name, "world.squares") && strcmp(u.name, "world.towns.city"), true }); host.serve(); // (none: this quality has none of it)
         }
     }
+    double farSink() const { const double k = std::min(1.0, std::max(0.0, (eye[1] - 9000) / 5000)); return k * k * (3 - 2 * k); } // (how far the far city and the far woods have sunk into the ground, from high up: src/world.js highHide)
     void city_(const Frame& f) {
         game_worldIn(home); game_rwFrame(nullptr, 0); streets = num(game_cvWets()); memcpy(told_, game_cvSay(), sizeof told_); game_worldIn(nullptr); if (Shown* l = line("world.squares")) { l->v[0] = num(soil); l->v[1] = num(S); } if (Shown* l = line("world.parts")) l->v[0] = clock; /* (the lights' cycle: living.h) */
         // (from high up the near city isn't drawn, the far one sinks into the ground between 9 and 14 km, and then isn't either: src/world.js highHide)
-        if (Shown* l = line("world.towns.city")) { const double k = std::min(1.0, std::max(0.0, (eye[1] - 9000) / 5000)), sink = k * k * (3 - 2 * k); l->v[0] = (high ? 0 : 7) | (high && sink >= 1 ? 0 : 8); l->v[1] = 0; l->v[2] = ::floor(sink * 600 + 0.5); }
+        if (Shown* l = line("world.towns.city")) { const double sink = farSink(); l->v[0] = (high ? 0 : 7) | (high && sink >= 1 ? 0 : 8); l->v[1] = 0; l->v[2] = ::floor(sink * 600 + 0.5); }
         if (Shown* l = line("world.towns.signs")) l->v[4] = citySigns; if (Shown* l = line("world.towns.rails")) l->v[0] = !high;
     }
     // the World's own meshes given back, before it goes itself
