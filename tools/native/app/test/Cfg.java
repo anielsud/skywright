@@ -5,6 +5,7 @@ import java.io.*; import java.util.*;
 
 /** The test app's switches (the real app has none of them: real/Cfg.java): where the site and the releases are, limits for the store, and what test.py asks it to do */
 final class Cfg {
+    static final String REPORT = ""; // (no recorder: Rec.java)
     static final boolean GAME = true, PLAYERS = false; // (PLAYERS: a player's app: its statistics are sent)
     /** --es site URL, kept for the starts after; else the APK's assets/site.txt. "": nothing is fetched */
     static String site(Main m) {

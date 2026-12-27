@@ -42,7 +42,7 @@ public class Main extends Activity {
             public void surfaceChanged(SurfaceHolder s, int f, int w, int h) { has = Main.this; window(s.getSurface(), w, h); }
             public void surfaceDestroyed(SurfaceHolder s) { if (has == Main.this) { has = null; window(null, 0, 0); } } // (not when a newer activity's has taken its place)
         }); }
-        openPage(); Cfg.opened(this);
+        openPage(); Cfg.opened(this); Rec.open(this);
     }
     @Override protected void onResume() { super.onResume(); front(true); storeCheck(); if (page != null) page.onResume(); Update.tick(this, Cfg.updates(this)); }
     @Override protected void onPause() { front(false); Saves.copy(this); if (page != null) page.onPause(); root.drop(); super.onPause(); }
@@ -157,6 +157,7 @@ public class Main extends Activity {
             if (!Cfg.GAME) return super.dispatchTouchEvent(e); // (every touch is the page's)
             int a = e.getActionMasked(), k = e.getActionIndex(), id = e.getPointerId(k), n = e.getPointerCount(); if (a == MotionEvent.ACTION_DOWN) its = 0;
             boolean down = a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN, up = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP;
+            if (down && Rec.hit(e.getX(k), e.getY(k))) return true; // (the copy to try alone has it)
             if (down && page != null && pages(e.getX(k), e.getY(k))) { if (its == 0) since = e.getEventTime(); its |= 1 << id; }
             boolean itsOwn = (its >> id & 1) != 0;
             if (a == MotionEvent.ACTION_CANCEL) Main.touch(-1, 3, 0, 0, e.getEventTime());

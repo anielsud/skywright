@@ -10,6 +10,10 @@
 #include "pictures.h"
 #include "placeHost.h"
 #include "run.h"
+#ifdef SKY_REC
+#include "rec.h"
+Rec REC;
+#endif
 #include "sg_native.h"
 #include "sg_platform.h"
 #include "skygfx.h"
@@ -74,11 +78,25 @@ struct App {
         const double dt = last ? std::min(0.1, std::max(0.0, (ms - last) / 1e3)) : 1 / 60.0; last = ms; t += dt; frames++;
         std::vector<Touch> now_; { std::lock_guard<std::mutex> l(lock); now_.swap(touches); } for (auto& q : now_) { nTouch[q.what]++; if (q.what < 3) { at[0] = q.x; at[1] = q.y; } }
         Block* b = gBlock; { double v[NUMBERS]; const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->page.load(std::memory_order_acquire); take(v, b->in); std::atomic_thread_fence(std::memory_order_acquire); if (!(c & 1) && b->page.load(std::memory_order_relaxed) == c) memcpy(in, v, sizeof in); else torn++; if (own) gCopy.unlock(); } /* (caught in the middle of being written: last frame's do) */
-        const double t0 = now(); sized(); const Frame f{ dt, t, now(), w, h, pw, ph, now_.data(), int(now_.size()), in, out, sg_frame_ready() != 0, windows }; { std::lock_guard<std::mutex> l(gCross); game_borderIn(gBorder); } game_borderHear(gBorder); filesDeliver(); const bool goes = gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } if (goes) sg_frame(nullptr, 0); events();
+#ifdef SKY_REC
+        const double gap = recLast ? ms - recLast : 0, cpu0 = Rec::cpuNow(); recLast = ms;
+#endif
+        const double t0 = now(); sized(); const Frame f{ dt, t, now(), w, h, pw, ph, now_.data(), int(now_.size()), in, out, sg_frame_ready() != 0, windows }; { std::lock_guard<std::mutex> l(gCross); game_borderIn(gBorder); } game_borderHear(gBorder); filesDeliver();
+#ifdef SKY_REC
+        REC.at[Rec::border] = now() - t0;
+#endif
+        const bool goes = gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } if (goes) sg_frame(nullptr, 0); events();
         { const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->native.load(std::memory_order_relaxed); b->native.store(c + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); give(b->out, out); b->native.store(c + 2, std::memory_order_release); if (own) gCopy.unlock(); }
         SgStats s; sg_stats(&s); drawn += goes && s.rendered; if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; } const double d[5] = { now() - t0, s.cpuMs, double(s.draws), double(s.triangles), double(!goes || s.rendered != 0) }; runDrew(d, s.gpuMs > 0 ? s.gpuMs : 0); edges(runSmooth());
+#ifdef SKY_REC
+        { double* q = REC.at; const auto set = [q](int k, double v) { q[k] = v; }; static const double from = now(); set(Rec::ms, now() - from); set(Rec::gap, gap); set(Rec::ours, d[0]); set(Rec::cpu, Rec::cpuNow() - cpu0); set(Rec::core, s.cpuMs); set(Rec::apply, s.applyMs); set(Rec::render, s.renderMs); set(Rec::corestats, s.statsMs); set(Rec::ready, f.draw); set(Rec::goes, goes); set(Rec::drew, goes && s.rendered); set(Rec::pending, s.gpuPending); set(Rec::behind, double(s.frame) - s.gpuDoneFrame); set(Rec::latency, s.gpuLatencyMs);
+          set(Rec::draws, s.draws); set(Rec::ktris, s.triangles / 1e3); set(Rec::programs, s.programs); set(Rec::compiles, s.compilesPending); set(Rec::texMB, s.textureBytes / 1048576.0); set(Rec::meshMB, s.meshBytes / 1048576.0); set(Rec::errors, s.errors); set(Rec::pw, pw); set(Rec::ph, ph); set(Rec::w, w); set(Rec::h, h); set(Rec::dt, dt); set(Rec::touches, double(now_.size())); REC.row(); }
+#endif
     }
     void events() { for (uint32_t n; (n = sg_events(ev.data(), uint32_t(ev.size())));) { if (n & SG_EVENTS_TOO_BIG) { ev.resize(n & ~SG_EVENTS_TOO_BIG); continue; } for (uint32_t a = 0; a < n;) { SgRecordHeader h; memcpy(&h, &ev[a], 8); picturesEvent(h.op, &ev[a + 8]); gameEvent(h.op, &ev[a + 8], h.size); a += 8 + h.size; } } }
+#ifdef SKY_REC
+    double recLast = 0;
+#endif
     std::string says() {
         SgStats s{}; if (core) sg_stats(&s); uint32_t sh[7]; sg_native_shader_counts(sh); char b[960]; /* (idle: frames since one was drawn, in the hangar, where nothing moves; at_: the frame drawn last, the last the GPU is done with, whether the picture has its passes on; samples: whether they are asked for, and how many the device's windows can have) */
         snprintf(b, sizeof b, "{\"core\":%d,\"window\":%d,\"front\":%d,\"size\":[%d,%d],\"picture\":[%d,%d],\"frames\":%u,\"drawn\":%u,\"time\":%.3f,\"windows\":%u,\"away\":%u,\"torn\":%u,\"touches\":[%u,%u,%u,%u],\"at\":[%.0f,%.0f],\"in\":[%g,%g,%g],\"shared\":%d,\"made\":%u,\"kept\":%u,\"store\":[%u,%u,%u,%u,%u],\"pending\":%u,\"idle\":%u,\"at_\":[%u,%u,%u],\"samples\":[%d,%u],\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"error\":\"%.200s\",\"game\":",
@@ -123,3 +141,7 @@ JNI(void, place)(JNIEnv* E, jclass, jstring id, jint tier) {
 }
 #endif
 JNI(void, gone)(JNIEnv*, jclass) { std::lock_guard<std::mutex> l(gCross); if (gBorder) game_borderGone(gBorder); }
+#ifdef SKY_REC
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_skywright_frame_Rec_recTake(JNIEnv* E, jclass) { const std::vector<uint8_t> b = REC.take(); jbyteArray a = E->NewByteArray(jsize(b.size())); if (a) E->SetByteArrayRegion(a, 0, jsize(b.size()), (const jbyte*)b.data()); return a; }
+extern "C" JNIEXPORT void JNICALL Java_com_skywright_frame_Rec_recMark(JNIEnv*, jclass) { REC.saw(); }
+#endif
