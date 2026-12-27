@@ -21,16 +21,18 @@ const RUNS = [
   ['Rocket climbs', 'Rocket', 8, full, { air: { pitch: Math.PI / 2 } }, { high: 902, fast: 219, far: 0 }],
   ['Dune Buggy drives', 'Dune Buggy', 10, (t) => ({ throttle: 1, roll: t > 6 ? 0.5 : 0 }), {}, { fast: 39.8, far: 224, turned: -0.55, high: 0 }],
   ['Dirt Bike drives', 'Dirt Bike', 8, () => ({ throttle: 0.6 }), {}, { fast: 30.1, far: 143 }],
+  // parked on the brakes, the wind from the side: it stands where it is (still: far, m, and turned, radians, no more than this)
+  ...['Kestrel', 'Dune Buggy', 'Jumbo'].map((n) => [`${n} parked in the wind`, n, 60, () => ({ brake: 1 }), { wind: [4, 0, 1] }, {}, { far: 0.02, turned: 0.002 }]),
   ['Speedboat planes', 'Speedboat', 15, full, { water: true }, { fast: 20.3, far: 260 }],
 ];
 export const cases = () => RUNS.map(([name]) => ({ id: name, key: name, cost: 1 }));
 
 function fly([, design, secs, ctl, opt = {}], presets) {
-  const ac = new Aircraft(structuredClone(presets.find((p) => p.name === design)), REALISM.pilot), env = ground(opt.water ? 'water' : 'runway');
+  const ac = new Aircraft(structuredClone(presets.find((p) => p.name === design)), REALISM.pilot), env = ground(opt.water ? 'water' : 'runway'); if (opt.wind) { const w = V(...opt.wind); env.windAt = () => w; }
   ac.engineRunning = true; ac.spawn(env, V(), 0, opt.air);
   const x0 = ac.x.clone(), h0 = V(0, 0, -1).applyQuaternion(ac.q), m = { up: null, run: null, high: 0, fast: 0, far: 0, turned: 0, down: null }; let was = Math.atan2(h0.x, h0.z), air = !!opt.air?.air;
   for (let f = 0; f < secs * 60; f++) {
-    const t = f / 60, c = { pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 0, ...ctl(t, ac) }; ac.setControls(c); ac.brake = c.brake || 0; ac.step(1 / 60, env); ac.events.length = 0;
+    const t = f / 60, c = { pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 0, ...ctl(t, ac) }; ac.setControls(c); ac.brake = c.brake || 0; ac.step(1 / 60, env); ac.events.length = 0; if (opt.wind && f === 180) { x0.copy(ac.x); m.turned = 0; } /* (settled on its springs) */
     if (!ac.onGround && ac.x.y - x0.y > 2 && m.up === null) { m.up = t; m.run = Math.hypot(ac.x.x - x0.x, ac.x.z - x0.z); air = true; }
     if (air && ac.onGround && m.down === null) m.down = t;
     m.high = Math.max(m.high, ac.x.y - x0.y); m.fast = Math.max(m.fast, ac.v.length());
@@ -41,6 +43,6 @@ function fly([, design, secs, ctl, opt = {}], presets) {
 }
 export async function runCase(c, { presets }) {
   const run = RUNS.find((r) => r[0] === c.id), rnd = Math.random; let m; Math.random = () => 0.5; try { m = fly(run, presets); } finally { Math.random = rnd; }
-  const off = Object.entries(run[5]).filter(([k, v]) => !near(m[k], v)).map(([k, v]) => `${k} ${m[k]?.toFixed(2)}, recorded ${v}`); if (m.dead || m.lost) off.push(`${m.dead ? 'wrecked' : ''} ${m.lost} parts off`);
+  const off = Object.entries(run[5]).filter(([k, v]) => !near(m[k], v)).map(([k, v]) => `${k} ${m[k]?.toFixed(2)}, recorded ${v}`); for (const [k, most] of Object.entries(run[6] || {})) if (!(Math.abs(m[k]) <= most)) off.push(`${k} ${m[k]?.toFixed(4)}, more than ${most}`); if (m.dead || m.lost) off.push(`${m.dead ? 'wrecked' : ''} ${m.lost} parts off`);
   return [{ name: c.id, ok: !off.length, why: off.join('; ') }];
 }

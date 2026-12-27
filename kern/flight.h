@@ -304,7 +304,7 @@ struct Flight {
   }
   void contacts(double dt) {
     if (x.y - h.radius > envTop(x.x, x.z) + 2) { h.onGround = h.hasStunt = 0; for (int k = 0; k < A.nw; k++) A.Wh[k].contact = A.Wh[k].comp = 0; return; }
-    const V3 down = rot({0, -1, 0}, q); bool anyWheel = false, land = false; double maxPen = 0; int nW = 0, nDrive = 0, nStunt = 0; for (int i = 0; i < A.np; i++) { const Part& p = A.P[i]; if (p.alive && p.gear && (h.gearT > 0.95 || !p.retract)) for (int k = p.w0; k < p.w1; k++) { nW++; nDrive += A.Wh[k].drive != 0; } }
+    const V3 down = rot({0, -1, 0}, q); bool anyWheel = false, land = false; double maxPen = 0; int nW = 0, nDrive = 0, nStunt = 0, nHeld = 0; V3 held = {0, 1, 0}; for (int i = 0; i < A.np; i++) { const Part& p = A.P[i]; if (p.alive && p.gear && (h.gearT > 0.95 || !p.retract)) for (int k = p.w0; k < p.w1; k++) { nW++; nDrive += A.Wh[k].drive != 0; } }
     const double kB = (h.mass * GR) / (0.09 * hi(2, nW)), cB = 2 * sq(kB * h.mass / hi(2, nW)) * 0.6; V3 sN = {0, 0, 0}, push = {0, 0, 0}; double sPen = 0, rollM = 0; const V3 fwdC = rot({0, 0, -1}, q); (void)down;
     for (int i = 0; i < A.np; i++) {
       const Part& p = A.P[i]; if (!p.alive || !p.gear) continue; const bool usable = !p.retract || h.gearT > 0.95;
@@ -320,13 +320,15 @@ struct Flight {
         if (W.flt) { mR = water ? 0.03 + lo(0.12, ab(vf) * 0.004) : 0.35; mL = water ? 0.35 : 0.5; } else if (water) mR = mL = 0.6;
         const double Ff = -cl1(vf / 0.4) * mR * N, Fl = -cl1(vl / 0.25) * mL * N, grip = W.grip ? W.grip : 0.8, Fd = W.drive && nDrive ? clampd(h.driveF / nDrive, -grip * N, grip * N) * (water ? 0.15 : 1) * (1 - (drift ? 0.3 : 1) * hand) : 0; double Fx = Ff + Fd, Fy = Fl; const double cap = hi(hi(mL, mR), W.grip) * N, tot = hyp2(Fx, Fy);
         if (D && h.tc && tot > cap) { const double room = hi(sq(hi(0, cap * cap - Fy * Fy)), cap * 0.35); Fx = clampd(Fx, -room, room); if (hyp2(Fx, Fy) > cap) Fy *= sq(hi(0, cap * cap - Fx * Fx)) / ab(Fy); } else if ((Fd || hand || (D && Ff)) && tot > cap) { Fx *= cap / tot; Fy *= cap / tot; }
-        if (D && h.antiRoll) rollM += dot(cross(rr, f * Fx + l * Fy), fwdC); impulse(rr, (g.n * N + f * Fx + l * Fy) * dt); W.spin += vf / hi(0.1, W.r) * dt; W.vf = vf; W.slip = ab(vl);
+        if (D && h.antiRoll) rollM += dot(cross(rr, f * Fx + l * Fy), fwdC); impulse(rr, (g.n * N + f * Fx + l * Fy) * dt); W.spin += vf / hi(0.1, W.r) * dt; W.vf = vf; W.slip = ab(vl); if (W.brake && !W.flt && !water && hi(h.brake, h.svcBrake) > 0.5) { nHeld++; held = g.n; }
         if (W.drive) { const double want = nDrive ? h.driveF / nDrive * (water ? 0.15 : 1) : 0, used = ab(Fx - Ff) + 1; W.spinX = want * vf >= -0.5 * ab(want) && ab(want) > used * 1.05 ? lo(3, ab(want) / used - 1) * (D && h.tc ? 0.08 : 1) : 0; W.locked = lock || (hand > 0.5 && !drift); }
         int kd = water ? (ab(vf) > 3 && rnd() < 0.3 ? V_SPRAY : -1) : W.locked && ab(vf) > 2 && rnd() < 0.35 ? V_SKID : g.type != T_RUNWAY && ab(vf) > 8 && rnd() < 0.06 ? V_DUST : -1; if (kd >= 0) { Ev& e = ev(kd); put(e.a, pt); e.a[3] = ab(vf); e.a[4] = g.type; }
       }
       for (int k = p.w0; k < p.w1; k++) A.Wh[k].was = A.Wh[k].contact;
     }
     h.landWheels = land; if (rollM) wW = wW + ap(IW, fwdC * (-h.antiRoll * rollM * dt));
+    // (standing on its brakes it stands still: a tyre's grip above grows with its slip, so wind alone turned it, some degrees a minute. Held only while what pushes is less than the brakes hold)
+    if (nHeld > 1 && !h.isBike && hi(h.isCar ? h.throttle : 0, h.rev) < 0.05) { const V3 along = v - held * dot(v, held); const double turn = dot(wW, held); if (len(along) < hi(h.brake, h.svcBrake) * 0.65 * GR * dt && ab(turn) < 0.02) { v = v - along; wW = wW - held * turn; } }
     struct Pt { double impact, thr, slide; V3 pt, n; i32 surf, built; i32 ord, sord; }; Pt* HT = (Pt*)__builtin_alloca(A.np * sizeof(Pt)); for (int i = 0; i < A.np; i++) { HT[i].ord = HT[i].sord = -1; HT[i].slide = 0; } int nHit = 0, nSl = 0; bool inWater = false;
     for (int i = 0; i < A.np; i++) {
       const Part& p = A.P[i]; if (p.alive) for (int k = p.h0; k < p.h1; k++) {
