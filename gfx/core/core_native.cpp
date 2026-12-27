@@ -4,6 +4,7 @@
 #include "sg_platform.h"
 #include "sg_native.h"
 #include <atomic>
+#include <deque>
 #include <string>
 extern "C" void sg_platform_caps(SgPlatformCaps* out) { *out = SgPlatformCaps{ SG_CAP_FLOAT_LINEAR | SG_CAP_COLOR_FLOAT | SG_CAP_ANISOTROPY, 4, 4, 16.0f }; }
 
@@ -48,14 +49,23 @@ extern "C" __attribute__((visibility("hidden"))) void glProgramBinary(GLu p, GLe
 #include <dlfcn.h>
 namespace {
 std::mutex gSizing; struct { ANativeWindow* win = nullptr; int w = 0, h = 0; } gNext; int gLook = 0, gW = 0, gH = 0; std::atomic<uint32_t> gMisfits{ 0 }; /* (gLook: frames whose buffer is still to be looked at) */
-std::atomic<uint32_t> gAsked{ 0 }, gSwapped{ 0 }; uint32_t gLast = 0; /* (frames ended by the core, and shown; the last one of the old size) */
+std::atomic<uint32_t> gAsked{ 0 }, gSwapped{ 0 }; uint32_t gLast = 0; /* (pictures ended by the core, and shown; the last one of the old size) */
+std::deque<uint32_t> gEmpty; uint32_t gEnds = 0, gSwaps = 0; std::atomic<uint32_t> gKept{ 0 }; /* (under gSizing: which of all the frames ended have nothing drawn in them, how many were ended and have come to be swapped; how many were kept from the window) */
 }
-extern "C" void sgNativeSwaps(void) { std::lock_guard<std::mutex> l(gSizing); gSwapped = gAsked.load(); gNext.win = nullptr; gLook = 0; }
-extern "C" void sg_platform_ended(void) { gAsked++; }
+extern "C" void sgNativeSwaps(void) { std::lock_guard<std::mutex> l(gSizing); gSwapped = gAsked.load(); gNext.win = nullptr; gLook = 0; gEmpty.clear(); gEnds = gSwaps = 0; }
+/* (an empty frame is told of before it is ended, a picture after: gEnds is only looked at here, on the thread that ends both) */
+extern "C" void sg_platform_ended(void) { std::lock_guard<std::mutex> l(gSizing); gAsked++; gEnds++; }
+extern "C" void sg_platform_empty(void) { std::lock_guard<std::mutex> l(gSizing); gEmpty.push_back(++gEnds); }
+extern "C" uint32_t sg_native_kept(void) { return gKept; }
 extern "C" void sg_native_resize(void* window, uint32_t w, uint32_t h) { std::lock_guard<std::mutex> l(gSizing); gNext = { (ANativeWindow*)window, int(w), int(h) }; gLast = gAsked + 1; }
 extern "C" uint32_t sg_native_misfits(void) { return gMisfits; }
+extern "C" uint32_t sg_native_ended(void) { return gAsked; }
+static std::atomic<void (*)(void*, void*, uint32_t)> gSwapping{ nullptr };
+extern "C" void sg_native_swapping(void (*f)(void*, void*, uint32_t)) { gSwapping = f; }
 extern "C" __attribute__((visibility("hidden"))) EGLBoolean eglSwapBuffers(EGLDisplay d, EGLSurface s) {
-    static auto f = (EGLBoolean (*)(EGLDisplay, EGLSurface))dlsym(dlopen("libEGL.so", RTLD_NOW), "eglSwapBuffers"); const uint32_t n = ++gSwapped;
+    static auto f = (EGLBoolean (*)(EGLDisplay, EGLSurface))dlsym(dlopen("libEGL.so", RTLD_NOW), "eglSwapBuffers");
+    { std::lock_guard<std::mutex> l(gSizing); gSwaps++; if (!gEmpty.empty() && gEmpty.front() == gSwaps) { gEmpty.pop_front(); gKept++; return EGL_TRUE; } } /* (nothing drawn: the window keeps its picture, and the buffer is the next one's) */
+    const uint32_t n = ++gSwapped; if (auto look = gSwapping.load()) look(d, s, n);
     { std::lock_guard<std::mutex> l(gSizing);
       if (gLook) { EGLint w = 0, h = 0; if (eglQuerySurface(d, s, EGL_WIDTH, &w) && eglQuerySurface(d, s, EGL_HEIGHT, &h) && (w != gW || h != gH)) gMisfits++; gLook--; }
       if (gNext.win && n == gLast) { ANativeWindow_setBuffersGeometry(gNext.win, gNext.w, gNext.h, 0); gW = gNext.w; gH = gNext.h; gLook = 3; gNext.win = nullptr; } }
@@ -79,6 +89,10 @@ extern "C" void sg_native_shader_counts(uint32_t out[7]) { for (int i = 0; i < 7
 extern "C" void sgNativeEngine(void*) {}
 extern "C" void sgNativeSwaps(void) {}
 extern "C" void sg_platform_ended(void) {}
+extern "C" void sg_platform_empty(void) {}
+extern "C" uint32_t sg_native_kept(void) { return 0; }
 extern "C" void sg_native_resize(void*, uint32_t, uint32_t) {}
 extern "C" uint32_t sg_native_misfits(void) { return 0; }
+extern "C" uint32_t sg_native_ended(void) { return 0; }
+extern "C" void sg_native_swapping(void (*)(void*, void*, uint32_t)) {}
 #endif
