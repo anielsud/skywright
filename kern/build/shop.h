@@ -45,6 +45,8 @@ static Mix capsule(double c, double r = 0.85, double m = 0, double env = 0.2) { 
 
 struct Args { const double* a; int n; double num(int i, double d = NAN_) const { return i < n && a[i * 2] == 1 ? a[i * 2 + 1] : d; } const char* word(int i) const { return i < n && a[i * 2] == 2 ? wordOf((int)a[i * 2 + 1]) : ""; } bool is(int i, const char* w) const { return alike(word(i), w); } bool yes(int i) const { return i < n && (a[i * 2] == 5 || a[i * 2] == 1) && a[i * 2 + 1] != 0; } int paint(int i) const { return (int)a[i * 2 + 1]; } static constexpr double NAN_ = __builtin_nan(""); };
 static int grimeT() { return file("grime", false, 1); }
+// the workshop's paint in its finishes: 0 gloss, 1 metal, 2 matte
+static Mix enamel(double c, int finish) { return Mix(c, finish == 1 ? 0.85 : 0.15, finish == 2 ? 0.7 : 0.38).lacquer(finish ? 0.1 : 0.8, 0.15).wears(M_ROUGH, grimeT()).wears(M_BUMP, file("panels", false, 1, 3)).bumpy(1.2); }
 static int brushedT() { return file("brushed", false, 1); }
 static Mix canopyOf(double c) { Mix x(c, 0, 0.03); x.clear(0.16).lacquer(1, 0.02).sides(BOTH); x.env = 1.4; x.blend = 5; x.src = 201; x.dst = 205; x.user = U_GLASS; return x.looks(SAFE_CANOPY, K_CANOPY, SHAREDLOOK, TR_CANOPY); } // (premultiplied: what is mirrored in it is added whole, not faded by how clear it is)
 static Mix lettered(int pic) { return decal(0xffffff, 0, 0.35, -2).wears(M_MAP, pic).looks(SAFE_DECAL, K_DECAL, SHAREDLOOK, TR_DECAL); }
@@ -53,7 +55,7 @@ struct Named { const char* name; Mix (*mix)(const Args&); bool fitting; };
 #define MIX [](const Args& a) -> Mix
 static const u32 CAR_[1] = {0xffbe00}, BLADE_[2] = {0x222326, 0xf2c300};
 static const Named NAMES[] = {
-  {"M.paint", MIX { const bool metal = a.is(1, "metal"), matte = a.is(1, "matte"), gloss = !metal && !matte; return Mix(a.num(0), metal ? 0.85 : 0.15, matte ? 0.7 : 0.38).lacquer(gloss ? 0.8 : 0.1, 0.15).wears(M_ROUGH, grimeT()).wears(M_BUMP, file("panels", false, 1, 3)).bumpy(1.2); }},
+  {"M.paint", MIX { return enamel(a.num(0), a.is(1, "metal") ? 1 : a.is(1, "matte") ? 2 : 0); }},
   {"M.aluminum", MIX { return Mix(0xc9ccd1, 0.9, 0.32).wears(M_ROUGH, grimeT()); }, true}, {"M.darkMetal", MIX { return Mix(0x2b2d31, 0.7, 0.45); }, true}, {"M.steel", MIX { return Mix(0x8b9097, 1, 0.25); }, true}, {"M.chrome", MIX { return Mix(0xffffff, 1, 0.08); }, true}, {"M.rubber", MIX { return Mix(0x1a1a1a, 0, 0.9); }, true}, {"M.black", MIX { return Mix(0x111215, 0.3, 0.6); }, true},
   {"M.intake", MIX { return Mix(0x050506, 0.2, 0.9).sides(BOTH); }}, {"M.prop", MIX { return Mix(0x222326, 0.4, 0.5); }, true}, {"M.propTip", MIX { return Mix(0xf2c300, 0.2, 0.5); }, true}, {"M.burnt", MIX { return Mix(0x1c1a18, 0.4, 0.85); }}, {"M.pilot", MIX { return Mix(0xeaeaea, 0.1, 0.5); }, true}, {"M.visor", MIX { return Mix(0x332200, 0.9, 0.1); }, true},
   {"M.glass", MIX { Mix x = Mix(a.num(0, 0x9fc6e0), 0.1, 0.04).clear(0.38).lacquer(1, 0).sides(BOTH); x.env = 1.6; x.user = U_GLASS; return x; }}, {"M.propDisc", MIX { Mix x = Mix(0x222222).unlit().clear(0.12).sides(BOTH); x.f |= P_ONEPASS; return x; }},

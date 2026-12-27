@@ -5,16 +5,18 @@
 //   in the hangar   the building, what stands in it, its floor (hall.cpp) and the vehicle on the bench (yardHost.cpp)
 //   else            (nothing on the bench: the test page) a sky of its own to look at: a finger off the page looks round, the page's first number is the hour
 //                   and round it the traffic, the birds, the boats, the plane in the circuit, the helicopter and a city's people (living.h)
-// Not drawn yet: roads but a city's new streets, what is knocked down, parked planes, moored boats, the launch stand (tools/native/APP.md). None is made up.
+// Not drawn yet: roads but a city's new streets, the launch stand on its pad (tools/native/APP.md). None is made up.
 #include "frame.h"
 #include "run.h"
 #include "yardHost.h"
+#include "pictures.h"
 #include "hall.h"
 #include "figure.h"
 #include "placeHost.h"
 #include "skygfx.h"
 #include "stageHost.h"
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <android/log.h>
 #include <map>
@@ -38,7 +40,7 @@ Soil* game_soilNew(); void game_soilEnd(Soil*); void game_soilTell(Soil*, const 
 CloseUp* game_cuNew(int P, int D, double DS, int city); const double* game_cuSize(int tier); void game_cuStep(CloseUp*, double x, double y, double z); int game_plTubes(double x, double z);
 const double* game_arOf(); int game_arTile(Kit*, double x, double z); int game_arFar(Kit*, double x, double z, double now); double game_arGrow(double x, double y, double z, double canopy, double ms); void game_arTowns(double x, double z, double ms); void game_arOver();
 const double* game_vgGreens(void* grown, int most); const double* game_vgParts(void* grown); void* game_vgFar(void* grown); void game_cnFree(void* canopy); const double* game_gnTier(int q); void game_foPic(Kit*, int k, uint32_t tex); void game_foShade(Kit*, double x, double z, double span, double on);
-const uintptr_t* game_btAir(); const double* game_btPark(int k); void* game_btParks(int water); const void* game_btPad(); const void* game_btMarina(); const double* game_btQuay(); const void* game_btDecks();
+const uintptr_t* game_btAir(); const double* game_btPark(int k); void* game_btParks(int water); const void* game_btPad(); const void* game_btSlab(); const void* game_btMarina(); const double* game_btQuay(); const void* game_btDecks();
 const double* game_hgAt(Yard*, int o); int game_hgAsk(Yard*, int what, double* d); double game_hgWhen(Yard*); const double* game_hgHour(double h); int game_roomsNew(const uint8_t*, unsigned n); uint32_t game_roomPaint(Kit*, int w, int h); int game_propsNew(const uint8_t*, unsigned n); const uint32_t* game_propsPics(const Kit*); void game_xareset();
 const double* game_cvOf(int layer); int game_cvSigns(); double game_cvAwnings(); const void* game_cvWets(); const void* game_cvWreck(); const double* game_cvSay(); int game_rwFrame(void* q, int here); Kit* game_cvLeave(int which); // (kern/cityShown.h)
 const Lent* game_ogLand(); void game_ogLent(); void game_ogFacts(signed char*); int game_ogShade(Shading*, double ms); double* game_shadeSeen(void*);
@@ -105,29 +107,36 @@ static struct Game {
     }
 
     // ---- the hangar
-    Hall floor; bool halls = false, again = false, seen_ = false; Figure* bench = nullptr; int moves = 0, props = 0; double floorOf[2] = { -1, -1 }, stands[16] = {};
+    Hall floor; bool halls = false, again = false, seen_ = false; Figure* bench = nullptr; int moves = 0, props = 0, putting = -1; bool bare = true; int whole = 0; double floorOf[2] = { -1, -1 }; // (putting: the part being put on that the room has: yardGhost; bare: its floor has no picture yet; whole: frames drawn with everything there)
+    // drawn only when something of it moved, or has come (src/runK.js hangarFrame), and a few frames more, for the GPU to be done with the last that matters
+    static constexpr int LINGER = 3; int owed = LINGER; uint32_t rests = 0; double shown[9] = {}; // (rests: frames since that weren't drawn; shown: what the picture is as big as, and how it is to look)
+    bool goes(const Frame& f, const Ran& r, int busy) {
+        if (!halls) { owed = LINGER; rests = 0; return true; } const double q[9] = { double(f.w), double(f.h), double(f.pw), double(f.ph), double(f.windows), double(r.tier), double(r.smooth), double(r.shadows), r.ratio }; const bool other = memcmp(q, shown, sizeof q) != 0; memcpy(shown, q, sizeof q);
+        const Layer* room = up("env.root"); const bool dust = r.tier == 3 && *(game_hgHour(game_hgWhen(runYard())) + 7) != 0, want = r.stirs || yardFigure() != bench || yardSays().moves != moves || floorOf[0] != game_hgWhen(runYard()) || dust, come = other || busy || floor.ready() || (room && room->line->out[0] > 0) || picturesBusy(); /* (the sun's up: dust in its shafts) */
+        if (want || come) owed = LINGER; if (!runHangar(want, come || owed > 0)) { rests++; return false; } rests = 0; if (f.draw && owed) owed--; return true;
+    }
     std::vector<uint8_t> file(const char* name) { std::vector<uint8_t> b; if (AAsset* a = AAssetManager_open(files, name, AASSET_MODE_BUFFER)) { b.resize(size_t(AAsset_getLength(a))); if (AAsset_read(a, b.data(), b.size()) != int(b.size())) b.clear(); AAsset_close(a); } if (b.empty()) { lost++; why = std::string(name) + " is not in the app"; } return b; }
     void hall(int quality) {
         close(); W = own; if (!props) { props = -1; const auto a = file("rooms.bin"), b = file("props.bin"); if (a.empty() || !game_roomsNew(a.data(), unsigned(a.size()))) why = "rooms.bin is not this app's"; if (b.size() > 20 && game_propsNew(b.data(), unsigned(b.size()))) memcpy(&props, b.data() + 16, 4); /* (kern/props.h Head: how many pictures) */ }
-        view({ "env.root", "hangar.props", "hangar.designGroup", "hangar.crew" }, quality, "", nullptr, 2); halls = true; floorOf[0] = -1; yardGone = gone; layer("env.root", { num(game_hgAt(runYard(), 1)), 0.30, 0.31, 0.32, 0.75, 2.5, 1 }); // (src/hangarFloor.js HANGAR_LOOK)
+        view({ "env.root", "hangar.props", "hangar.designGroup", "hangar.crew" }, quality, "", nullptr, 2); halls = true; floorOf[0] = -1; yardGone = gone; putting = -1; bare = true; owed = LINGER; layer("env.root", { num(game_hgAt(runYard(), 1)), 0.30, 0.31, 0.32, 0.75, 2.5, 1 }); // (src/hangarFloor.js HANGAR_LOOK)
         if (props > 0 && layer("hangar.props", { double(quality >= 2), double(quality == 0) })) { const uint32_t* ids = game_propsPics(L.back().kit); for (int k = 0; k < props; k++) host.read(("hangar/props_" + std::string(quality >= 2 ? "512_" : "256_") + std::to_string(k) + ".webp").c_str(), [this, id = ids[k]](int wide, int high, const uint8_t* px) { if (!px) { lost++; why = "a picture of the hangar's is not there"; return; } fill(id, 0, uint32_t(wide), uint32_t(high), px, size_t(wide) * size_t(high) * 4); t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); }); host.finish(); }
         if (again) yardWhole(); again = false; /* (the one there was gave its materials back) */
     }
-    void hallOut() { if (!halls && !blown) return; halls = blown = false; if (bench) { figHide(bench, S); bench = nullptr; again = true; } }
+    void hallOut() { if (!halls && !blown) return; halls = blown = false; figHide(yardStand(), S); if (bench) { figHide(bench, S); bench = nullptr; again = true; } }
     // ---- the wind tunnel (run.h runWind): its room, arrows and smoke, and the bench's vehicle on its sting
     bool blown = false;
     void blow(int quality, const Wind& w) { close(); W = own; view({ "tunnel-set", "hangar.designGroup", "hangar.crew" }, quality, "", nullptr, 0); blown = true; yardGone = gone; layer("tunnel-set", { num(w.flow) }); if (again) yardWhole(); again = false; }
     void blowNow(const Frame& f, const double* C) {
-        const Wind* w = runWind(); Figure* F = yardFigure(); if (F && F != bench) { figReady(F); figShow(F, S, tier, true); bench = F; } if (F && w) { figStands(F, w->root); figDraw(F, { eye, C + 6, C + 22, fov, double(f.ph), mine[1] > 0 ? mine[1] : 1, f.t, tier, true }, W); }
+        const Wind* w = runWind(); Figure* F = yardFigure(); const FigBlown b{ w ? w->d : nullptr, w ? w->n : nullptr, w ? w->who : nullptr }; if (F && w && F != bench) { figReady(F, &b); figShow(F, S, tier, true); bench = F; } if (F && w) { figBlown(F, b, f.dt); figStands(F, w->root); figDraw(F, { eye, C + 6, C + 22, fov, double(f.ph), mine[1] > 0 ? mine[1] : 1, f.t, tier, true }, W); }
         if (Layer* l = up("tunnel-set")) { double* v = l->line->v; v[0] = 1; v[1] = w ? num(w->flow) : 0; v[2] = w ? num(w->movers) : 0; } // (kern/rooms.h tunnelNow)
     }
     // the hangar's camera; and its vehicle, floor and light, a frame
     void hallLook() { const double* o = game_hgAt(runYard(), 1); memcpy(eye, o, sizeof eye); fov = 45; lens[0] = o[7]; lens[1] = 2000; }
     void hallNow(const Frame& f, const double* C, const double* cam) {
-        Yard* Y = runYard(); const double *o = game_hgAt(Y, 1), h = game_hgWhen(Y); Figure* F = yardFigure(); const YardSays& says = yardSays(); if (F && F != bench) { figReady(F); figShow(F, S, tier, true); bench = F; moves = says.moves; if (!figCoarse(F)) floorOf[0] = -1; }
-        if (F) { if (moves != says.moves) { moves = says.moves; figMoved(F, says.moved); } double how[6] = {}; game_hgAsk(Y, 2, how); const double c = how[1] != 0 ? 0 : 1, s = 1 - c, m[16] = { 1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, how[0], 0, 1 }; memcpy(stands, m, sizeof m); figStands(F, m); figDraw(F, { eye, C + 6, C + 22, fov, double(f.ph), mine[1] > 0 ? mine[1] : 1, f.t, tier, true }, W); }
-        if (floorOf[0] != h || floorOf[1] != tier) { floorOf[0] = h; floorOf[1] = tier; int n = 0; const float* p = F ? figShape(F, n) : nullptr; floor.ask(tier, h, o[64] != 0 ? o + 58 : nullptr, p, n, stands); } Layer* room = up("env.root"); if (!room) return;
-        if (floor.came()) { game_penBegin(room->kit); const uint32_t id = game_roomPaint(room->kit, floor.w, floor.h); give(game_penTape(room->kit)); fill(id, 0, uint32_t(floor.w), uint32_t(floor.h), floor.px.data(), floor.px.size()); t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); }
+        Yard* Y = runYard(); const double *o = game_hgAt(Y, 1), h = game_hgWhen(Y); Figure* F = yardFigure(); const YardSays& says = yardSays(); Figure* U = yardStand(); if (F && F != bench) { figReady(F); figLamp(F, h, o + 14); figShow(F, S, tier, true); if (U) figShow(U, S, tier, true); bench = F; moves = says.moves; if (!figCoarse(F)) floorOf[0] = -1; }
+        if (F) { if (moves != says.moves) { moves = says.moves; figMoved(F, says.moved); } double how[6] = {}; game_hgAsk(Y, 2, how); const double c = how[1] != 0 ? 0 : 1, s = 1 - c, m[16] = { 1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, how[0], 0, 1 }; figStands(F, m); const FigView v{ eye, C + 6, C + 22, fov, double(f.ph), mine[1] > 0 ? mine[1] : 1, f.t, tier, true }; if (U) figDraw(U, v, W); figDraw(F, v, W); }
+        if (floorOf[0] != h || floorOf[1] != tier) { floorOf[0] = h; floorOf[1] = tier; std::vector<float> q; if (F) { figSoup(F, figRoot(F), q); q.insert(q.end(), yardSolid().begin(), yardSolid().end()); } floor.ask(tier, h, o[64] != 0 ? o + 58 : nullptr, std::move(q)); } Layer* room = up("env.root"); if (!room) return; if (const double* t_ = yardGhost(room->kit, putting)) give(t_);
+        if (floor.came() || (bare && !floor.px.empty())) { bare = false; /* (back from a flight: as it was, till the new one is painted) */ game_penBegin(room->kit); const uint32_t id = game_roomPaint(room->kit, floor.w, floor.h); give(game_penTape(room->kit)); fill(id, 0, uint32_t(floor.w), uint32_t(floor.h), floor.px.data(), floor.px.size()); t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); }
         double* v = room->line->v; const double q[10] = { 1, h, f.t, o[14], o[15], o[16], double(f.pw), double(f.ph), lens[0], lens[1] }; memcpy(v, q, sizeof q); memcpy(v + 10, cam, 128); // (kern/rooms.h hangarNow)
     }
 
@@ -240,13 +249,13 @@ static struct Game {
     void world(const Frame& f) {
         game_worldIn(home); game_plTubes(eye[0], eye[2]); game_cuStep(near, eye[0], eye[1], eye[2]); const bool shade = game_ogShade(&shading, 2) != 0; const void* now = shade ? (const void*)(uintptr_t)game_ogLand()->shade : nullptr; game_worldIn(nullptr); Fx* flying = runFx(); if (now) fill(pic[SHADE][0], 0, side, side, now, size_t(side) * side * 4);
         tell(f.ph, mine[1] > 0 ? mine[1] : 1); for (const char* q : { "world.patch", "world.detail" }) if (Shown* l = line(q)) l->v[0] = num(near); if (Shown* l = line("world.water")) { l->v[0] = 1 | 2 | (around[AR_LAKES] ? 16 : 0) | (streets ? 32 : 0); l->v[1] = streets; l->v[2] = around[AR_WATER]; } // (the plane, the core's shore, the lakes: kern/waters.h Sea G_*)
-        clock = livingNow(*this, f); put("crowd", clock); land(f); city_(f); high = eye[1] > (high ? 8000 : 9000); { const double *b = wx("windBase"), *g = wx("gust"); for (Layer& l : L) { if (l.windy) { const bool port = l.name[0] == 'a' || l.name.compare(0, 6, "world.") == 0 && !l.low; const double v[5] = { f.t, b[0] + (port ? g[0] : 0), b[1] + (port ? g[1] : 0), b[2] + (port ? g[2] : 0), 0 }; memcpy(l.line->v, v, sizeof v); } } }
+        game_worldIn(home); const double slab = num(game_btSlab()); game_worldIn(nullptr); clock = livingNow(*this, f); put("crowd", clock); land(f); city_(f); high = eye[1] > (high ? 8000 : 9000); { const double *b = wx("windBase"), *g = wx("gust"); for (Layer& l : L) { if (l.windy) { const bool port = l.name[0] == 'a' || l.name.compare(0, 6, "world.") == 0 && !l.low; const double v[5] = { f.t, b[0] + (port ? g[0] : 0), b[1] + (port ? g[1] : 0), b[2] + (port ? g[2] : 0), l.name == "world.pad.group" ? slab : 0 }; memcpy(l.line->v, v, sizeof v); } } }
         if (Shown* l = line("fx")) { l->v[0] = num(flying); memcpy(l->v + 1, wx("cLit"), 24); memcpy(l->v + 4, wx("cShade"), 24); } if (Shown* l = line("fx.flash")) { l->v[0] = num(flying); l->v[1] = *wx("night"); }
     }
 } G;
 
 static void undraws(Figure* f) { G.parted(f); }
-static void gone(Figure* f) { if (f == G.bench) { figHide(f, G.S); G.bench = nullptr; } }
+static void gone(Figure* f) { figHide(f, G.S); if (f == G.bench) G.bench = nullptr; }
 static void draws(const Ran& r, bool made) { if (made) G.open(r); else G.shut(); game_worldIn(r.home); }
 void gameMake(AAssetManager* files) {
     game_penFresh(0); const SgViewLayers see{ 1, 0xff & ~(64u | 128u) }; G.t.rec(SG_OP_VIEW_LAYERS, &see, sizeof see); G.t.send(); /* (all but the sky's table: src/gfx/coreLoop.js) */ G.files = files; G.mine[0] = 1; G.w = cells(game_wxNames()); G.A = game_airNew(); G.in = cells(game_anames());
@@ -261,14 +270,17 @@ void gameMake(AAssetManager* files) {
 void gameEvent(uint32_t op, const uint8_t* p, uint32_t) {
     if (op != SG_EV_READBACK) return; SgEvReadback h; memcpy(&h, p, sizeof h); if (h.format != SG_TEX_RGBA32F) return; const int n = int(h.width * h.height * 16); float* to = game_stageReadRoom(n); memcpy(to, p + sizeof h, size_t(n)); G.read++; if (Weather* w = game_stageRead(G.S, h.requestId, to)) game_wxLight(w);
 }
-void gameFrame(const Frame& f) {
+static std::atomic<bool> ALL_THERE{ false }; // (the page asks on a thread of its own)
+bool gameFrame(const Frame& f) {
     static double held[7]; const bool holds = f.in[8] == 1; if (holds) memcpy(held, f.in + 9, sizeof held); runEye(holds ? held : nullptr); // (a test's camera: page/index.html eye)
-    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const Ran& r = runFrame(f.now, double(f.w) / f.h, int(o[BUSY]) + int(s.compilesPending) + G.host.waiting() + int(G.due.size())); G.mine[0] = r.smooth; G.mine[3] = r.far; G.mine[1] = r.ratio; G.mine[2] = r.share;
+    G.host.frame(); SgStats s{}; sg_stats(&s); const double* o = game_stageIn(G.S); const int busy = int(o[BUSY]) + int(s.compilesPending) + G.host.waiting() + int(G.due.size()); const Ran& r = runFrame(f.now, double(f.w) / f.h, busy); G.mine[0] = r.smooth; G.mine[3] = r.far; G.mine[1] = r.ratio; G.mine[2] = r.share;
     if (!G.home) G.look(f, r.tier); else if (r.eye) { memcpy(G.eye, r.eye, 56); G.fov = r.eye[7] > 0 ? r.eye[7] : 60; G.seen = true; if (holds) { memcpy(G.eye, held, sizeof held); G.fov = f.in[16]; } } /* (none for a frame or two between a flight and the same again: as it last was) */
-    if (f.draw && (!G.home || G.seen)) G.draw(f, r); // (what only feeds the drawing is left out of a frame the core won't draw: src/gfx/coreLoop.js)
-    f.out[0] = f.t; f.out[1] = G.hour; f.out[2] = G.eye[2];
+    const bool goes = G.home || G.goes(f, r, busy); if (goes && f.draw && (!G.home || G.seen)) G.draw(f, r); if (goes && f.draw && G.halls && !G.bare && G.bench && !busy) ALL_THERE = ++G.whole > 2; // (what only feeds the drawing is left out of a frame the core won't draw: src/gfx/coreLoop.js)
+    f.out[0] = f.t; f.out[1] = G.hour; f.out[2] = G.eye[2]; return goes;
 }
-double gameShare() { return G.home ? G.mine[2] : 1; }
+double gameShare() { return G.home || G.halls ? G.mine[2] : 1; }
+bool gameWhole() { return ALL_THERE; }
+uint32_t gameIdle() { return G.rests; }
 std::string gameSays() {
     char b[800]; const double* h = G.wx("horizon"); snprintf(b, sizeof b, "{\"hour\":%.2f,\"yaw\":%.3f,\"puffs\":%d,\"frames\":%u,\"records\":%u,\"bytes\":%u,\"read\":%u,\"layers\":%zu,\"standing\":%d,\"due\":%zu,\"materials\":%u,\"pictures\":%u,\"walls\":[%u,%u],\"city\":[%g,%g,%g,%g],\"lost\":%u,\"horizon\":[%.3f,%.3f,%.3f],\"worlds\":%u,\"lens\":[%.2f,%.0f],\"why\":\"%.200s\",\"run\":", G.hour, G.yaw, game_cloudsCount(G.puffs), G.frames, G.records, G.bytes, G.read, G.L.size(), int(std::count_if(G.L.begin(), G.L.end(), [](const auto& l) { return l.windy; })), G.due.size(), G.host.materials, G.host.pictures, G.host.walls, G.host.plain, G.told_[0], G.told_[1], G.told_[2], G.told_[3], G.host.lost + G.lost, h[0], h[1], h[2], G.worlds, G.lens[0], G.lens[1], G.why.c_str()); __android_log_write(ANDROID_LOG_INFO, "SkyFrame", ("more {" + runMore() + "}").c_str()); /* (.._print cuts a line at 1,024) */ return b + runSays(false) + "}";
 }

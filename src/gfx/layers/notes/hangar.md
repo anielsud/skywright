@@ -15,7 +15,7 @@ sheets, `--measure`). Browser test: the hangar job's New part (`tools/test/jobs/
   the walls' relief already in their colour (`tools/hangar/relief.py`). In that layer too: the frame-wide light, the
   balance marks and the box round the chosen part (from the session's own numbers, `hangarK.js`), the reflection, the
   shafts and the dust. The page's: the floor's picture, a canvas ([`src/hangarFloor.js`](../../../hangarFloor.js)), and the
-  ghost of a part being put on, whose shape the page builds ([`src/shedK.js`](../../../shedK.js)). Another quality chosen in
+  ghost of a part being put on, whose triangles the works make (`rooms.h` `ghost`). Another quality chosen in
   the hangar: the room is made again (`tiers`), drawn as it was till the new one's pictures are in.
 - **What stands about** ([`kern/props.h`](../../../../kern/props.h), `hangar.props`): `tools/hangar/props.mjs` stores the scans'
   shapes, where each stands and Low's fewer corners in `assets/hangar/props.bin.gz`, their pictures small and big in

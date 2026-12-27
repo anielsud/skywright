@@ -18,10 +18,14 @@ export function gameSide({ audio, hud, net, link, yard, settings }, bridge = glo
   for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => { if (link.P?.run?.state === 0) link.do('hangar.poke', JSON.stringify({ trigger: e.type, quality: settings.quality, res_setting: String(settings.resolution), dpr: +devicePixelRatio.toFixed(2), touch: matchMedia('(pointer: coarse)').matches, cpu_cores: navigator.hardwareConcurrency || null })); }, { capture: true, passive: true }); // (hangar_perf: kern/perfAlone.h)
   /* (our own share code, asked of the game before it is said to anyone) */ let mine = ''; net.game = new Others({ hud, net, link, yard }); const connect = net.connect.bind(net); net.connect = async (...a) => { mine = await yard().code(yard().design); return connect(...a); };
   return {
-    restarts: false, lacks: ['rockRelief', 'cliffDetail', 'threads'], threads: 1, viewer: null, stand: null, before: soon, ready: soon, painted: soon, opened: nothing, started: nothing, readyTier: nothing, show: nothing, idle: nothing, booted: nothing, due: nothing, resize: nothing,
+    restarts: false, lacks: ['rockRelief', 'cliffDetail', 'threads'], threads: 1, viewer: null, stand: null, before: soon, ready: soon, painted: () => hallUp(bridge), opened: nothing, started: nothing, readyTier: nothing, show: nothing, idle: nothing, booted: nothing, due: nothing, resize: nothing,
     changed: nothing, restartWanted: () => false, leaving: nothing, perfKept: nothing, picture: pictures(link, bridge), shot: () => bridge.shot?.(960, 72) || '', partDrawer: null, sound: (what) => audio.play(what), code: () => mine, partsOf: manyIn, gpu: () => null,
   };
 }
+
+// The splash stays till the hangar has been drawn once with all its shaders and pictures, or it can't be waited for any longer (the first start after an install makes every shader)
+const COVERED = 120000;
+async function hallUp(bridge) { for (const t = performance.now(); bridge.whole && !bridge.whole() && performance.now() - t < COVERED;) await new Promise((r) => setTimeout(r, 50)); }
 
 // A vehicle's picture for the Vehicles menu, as ../thumbs.js renderThumb: asked of the game, one at a time, and taken once it has drawn it (tools/native/app/pictures.cpp: it does so while the hangar is seen).
 const EVERY = 60, PATIENCE = 20000, TONES = ['#82abc8', '#d5d9dc', '#c6cbcf']; // (ms; the backdrop: thumbs.js's three, toned as it does)
