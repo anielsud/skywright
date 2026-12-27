@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { C } from '../../src/buildings.js';
 import { MeshW } from './cityBake.js';
+import { piersAt } from './bridgeLow.mjs';
 
 // Traced from photos (Wikimedia Commons) and the bridges' published dimensions. s along the bridge, n across.
 //  span: main span (m); side: side spans to the anchorages; top: tower top above the water; cab: cable planes (n, m
@@ -32,7 +33,7 @@ export const SPEC = {
     truss: { up: 2.2, down: 5.6, panel: 6.1, n: [-17, -6, 6, 17] }, col: 0x6f8fae, cabCol: 0xd8dad4, lamps: 'edges', lampD: 30 },
   'Williamsburg Bridge': { type: 'suspension', tower: 'lattice', span: 488, side: [182, 182], top: 102, cab: [-14, -11, 11, 14], inner: [-3.5, 3.5], cr: 0.25, sag: 9, hang: 6.1, sideHang: false, straightSide: true,
     truss: { up: 9, down: 3.5, panel: 6.1, n: [-12.5, 12.5] }, col: 0x80848a, cabCol: 0x9a9ca0, lamps: 'edges', lampD: 36 },
-  'George Washington Bridge Upper Level': { type: 'suspension', tower: 'gwb', span: 1067, side: [185, 198], top: 184, cab: [-17.5, -14.5, 14.5, 17.5], cr: 0.46, sag: 3, hang: 18.3, sideHang: false,
+  'George Washington Bridge Upper Level': { type: 'suspension', tower: 'gwb', span: 1067, side: [185, 198], top: 184, cab: [-17.5, -14.5, 14.5, 17.5], cr: 0.46, sag: 3, hang: 18.3, sideHang: true,
     truss: { up: 0.6, down: 8.8, panel: 9.15, n: [-16, 16] }, col: 0xb4b8ba, cabCol: 0xc8ccce, lamps: 'edges', lampD: 45, necklace: true },
   'Robert F. Kennedy Bridge': { type: 'suspension', tower: 'plate', span: 421, side: [213, 213], top: 96, cab: [-14, 14], cr: 0.35, sag: 3, hang: 9.1, sideHang: true,
     truss: { up: 1.0, down: 6.4, panel: 9.1, n: [-14, 14] }, col: 0xa9b0a8, cabCol: 0xb0b4b0, lamps: 'edges', lampD: 40, necklace: true },
@@ -183,6 +184,13 @@ class BridgeBuild {
       const len = sp.tower === 'gothic' ? 40 : 30;
       this.box(sa - (dir < 0 ? len : 0) - 4 * dir, sa + (dir > 0 ? len : 0) - 4 * dir, -wide - 4, wide + 4, Math.min(g, this.wl) - 2, yd - low - 1.2, sp.tower === 'gothic' ? C.LIME : C.CONCRETE);
       this.collide(sa + dir * (len / 2 - 4), 0, len / 2, wide + 4, Math.min(g, this.wl), yd - low - 1.2);
+    }
+    // a side span that hangs from nothing stands on piers (the model carries its deck itself: the roads put no pillars under it)
+    if (!sp.sideHang) for (const s of piersAt(sp)) {
+      const top = deck(s) - low - (sp.truss?.down ?? 1.6);
+      if (top - this.groundTrue(s, 0) < 2) continue;
+      for (const n of [-0.7 * hw, 0.7 * hw]) { const g = this.ground(s, n) - 2; this.box(s - 1.5, s + 1.5, n - 1.5, n + 1.5, g, top, C.CONCRETE); this.collide(s, n, 1.5, 1.5, g, top); }
+      this.box(s - 1.8, s + 1.8, -hw, hw, top - 1.5, top, C.CONCRETE, { bottom: true });
     }
     // the deck's edge girders (Medium up): a fascia along each edge, the stiffening truss's bottom chord
     M.color(steel);
@@ -447,5 +455,5 @@ class BridgeBuild {
     this.M.rel(0);
   }
 
-  finish() { return { M: this.M, Cw: this.Cw, p0: this.P(this.s0, 0, this.deck(this.s0)), p1: this.P(this.s1, 0, this.deck(this.s1)), halfW: 30 }; }
+  finish() { return { M: this.M, Cw: this.Cw, p0: this.P(this.s0, 0, this.deck(this.s0)), p1: this.P(this.s1, 0, this.deck(this.s1)), halfW: this.F ? 30 : 0 }; } /* (halfW 0: no deck it was fitted to, so the roads keep their own pillars there) */
 }

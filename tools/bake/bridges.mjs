@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { pack } from './pieces.mjs';
 import { traced, reaches } from './bridgeDetail.mjs';
 import { deckFits } from './bridgeDeck.mjs';
-import { lowBridge, pedestal } from './bridgeLow.mjs';
+import { lowBridge, pedestal, tramTowers } from './bridgeLow.mjs';
 import { quats } from '../../src/gfx/quats.js';
 import { LEVELS, STREAMS } from '../../src/bridges.js';
 import { PQ } from '../../src/cityBuild.js';
@@ -16,6 +16,9 @@ import { scanAt } from '../../src/realLandmarks.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 export const PLACES = ['nyc'];
+// A cable car whose towers are built: its line in osm.json's 'cables' (the one ending there), and the cables' height over the ground at
+// each inner point of it (the Roosevelt Island Tramway from Manhattan: the York Avenue tower is its tallest, 76 m)
+const TRAMS = { nyc: { from: [-5242.5, 5390.2], heights: [45, 76, 57] } };
 const CORNER = STREAMS.reduce((s, [, w]) => s + w, 0); // bytes a corner
 // a mesh writer's quads in the order of their level: each one's four corners as the file keeps them (a triangle: its last corner twice)
 function quadsOf(M) {
@@ -66,6 +69,13 @@ export async function bridgesOf(world, low, id) {
       if (v) H.cables.push({ n: [cm.R.length, v], i: [cm.I.length, cu.I.length], pos: put(Float32Array.from(cu.P)), nor: put(Float32Array.from(cu.N)), col: put(V), ix: put(v > 65535 ? Uint32Array.from(cu.I) : Uint16Array.from(cu.I)), box: box(cu.P, 3, v) });
     }
     H.lights = { n: lp.length / 3, pos: put(Float32Array.from(lp)), col: put(Float32Array.from(lc)) };
+  }
+  const tram = TRAMS[id], line = tram && osm.cables?.find(([, f]) => Math.hypot(f[0] - tram.from[0], f[1] - tram.from[1]) < 1)?.[1];
+  if (tram) {
+    if (!line || line.length !== (tram.heights.length + 2) * 2) throw new Error('the cable car’s line is not the one its towers were built for');
+    const spots = tram.heights.map((h, i) => { const x = line[i * 2 + 2], z = line[i * 2 + 3], dx = line[i * 2 + 4] - line[i * 2], dz = line[i * 2 + 5] - line[i * 2 + 1], l = Math.hypot(dx, dz); return { x, z, g: Math.max(world.sampleGrid(x, z), world.waterLevel), h, ux: dx / l, uz: dz / l }; });
+    const boxes = [], q = quadsOf(tramTowers(lmAt(boxes), spots)); mesh('tramway towers', q.c, [q.levels.flat()]); keep(boxes);
+    H.towers = spots.map((s) => r3([s.x, s.z, s.g + s.h])); // (where the cables hang from: kern/placeWaters.h)
   }
   const statue = world.loc.city?.statue; if (statue) {
     const b = readFileSync(REPO + 'assets/landmarks/liberty.glb'), { cut } = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12))).scenes[0].extras, { x, z, g, fx, fz, y0 } = scanAt(world, statue);

@@ -24,11 +24,12 @@ static void river(const double* pts, const i32* counts, int n, float* pos, float
   for (u32 k = 0; k < o; k++) { double d = 0; for (int c = 0; c < 3; c++) { const double e = ball[c] - pos[k * 3 + c]; d += e * e; } far = hi(far, d); }
   ball[3] = __builtin_sqrt(far);
 }
-// sagging cables between the stations of a line (kind: 2 one cable, else two 3 m either side; flat: x, z of its stations, len numbers) over ground(x, z): their segments (6 numbers each) added to o
-template <class F> static void cable(int kind, const double* flat, int len, game::Row<float>& o, F ground) {
+// sagging cables between the stations of a line (kind: 2 one cable, else two 3 m either side; flat: x, z of its stations, len numbers) over ground(x, z): their segments (6 numbers each) added to o.
+// mast(x, z): the height the cables hang from where a tower stands (tools/bake/bridges.mjs); NaN: none, they are 12 m over the ground there
+template <class F, class M> static void cable(int kind, const double* flat, int len, game::Row<float>& o, F ground, M mast) {
   for (int k = 0; k + 3 < len; k += 2) {
     const double ax = flat[k], az = flat[k + 1], bx = flat[k + 2], bz = flat[k + 3], L = hyp2(bx - ax, bz - az); if (L < 5) continue;
-    const double ha = ground(ax, az) + 12, hb = ground(bx, bz) + 12, segs = hi(4, __builtin_ceil(L / 40));
+    const double ta = mast(ax, az), tb = mast(bx, bz), ha = ta == ta ? ta : ground(ax, az) + 12, hb = tb == tb ? tb : ground(bx, bz) + 12, segs = hi(4, __builtin_ceil(L / 40));
     for (int q = 0; q < (kind == 2 ? 1 : 2); q++) { const double side = kind == 2 ? 0 : q ? 3 : -3, nx = -(bz - az) / L * side, nz = (bx - ax) / L * side; double px = 0, py = 0, pz = 0;
       for (int s = 0; s <= (int)segs; s++) { const double t = s / segs, x = ax + (bx - ax) * t + nx, z = az + (bz - az) * t + nz; double y = ha + (hb - ha) * t - fsin(t * 3.141592653589793) * L * 0.035; /* the sag */ y = hi(y, ground(x, z) + 3);
         if (s) { const double v[6] = {px, py, pz, x, y, z}; for (double a : v) o.push((float)a); } px = x; py = y; pz = z; } } }

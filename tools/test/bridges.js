@@ -28,6 +28,7 @@ export async function runCase({ place, low }) {
   { let w = H.cables.length === G.cables.length ? '' : 'their number'; if (!w) H.cables.forEach((c, i) => { const g = G.cables[i], v = c.n[1], T = v > 65535 ? Uint32Array : Uint16Array; if (`${c.n} ${c.i}` !== `${g.n} ${g.i}` || !near(at(T, c.ix, c.i[1]), F.view(T, g.ix, c.i[1]), 0)) { w = `${i}: corners`; return; }
     for (const [k, s, e] of [['pos', 3, 0.005], ['nor', 3, 1e-3], ['col', 4, 1e-4]]) if (!near(at(Float32Array, c[k], v * s), F.view(Float32Array, g[k], v * s), e)) w = `${i}: ${k}`; }); say('the cables', !w, w || `${G.cables.length}`); }
   for (const [name, keys] of [['lines', [['at', 0.005]]], ['lights', [['pos', 0.005], ['col', 1e-4]]]]) { const a = H[name], b = G[name]; if (!a && !b) continue; say(`the ${name}`, !!a && !!b && a.n === b.n && keys.every(([k, e]) => near(at(Float32Array, a[k], a.n * 3), F.view(Float32Array, b[k], a.n * 3), e)), `${b?.n}`); }
+  say('the cable car’s towers', JSON.stringify(H.towers) === JSON.stringify(G.towers) && G.towers?.length === 3, JSON.stringify(G.towers));
   say('what is solid', H.boxes.length === G.boxes.length && H.boxes.every((b, i) => near(b, G.boxes[i], 0.005)), `${G.boxes.length} boxes`);
   // each tier's levels: what a bridge draws far off, near and at it, and that every corner it asks for is there
   for (const [q, want] of low ? [['low', [0, 0, 0, 0]]] : [['medium', [0, 0, 0, 0]], ['high', [LEVELS.all, LEVELS.near, LEVELS.high, LEVELS.high]], ['ultra', [LEVELS.all, LEVELS.near, LEVELS.close, LEVELS.closest]]]) {
