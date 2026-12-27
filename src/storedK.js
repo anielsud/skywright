@@ -52,7 +52,7 @@ export class FarFile { static of(E, p) { const t = headOf(E, p, 5); return t ? {
 export class CliffFile {
   static of(E, p, size = 500) { const at = E.poCliff(p) >>> 0; return at ? new CliffFile(E, new Float64Array(E.memory.buffer, at, 9), size) : null; }
   constructor(E, [x0, z0, sp, f, q, sub, n, K, D], size) {
-    Object.assign(this, { x0, z0, sp, f, q, sub, n, K, D, size, chunks: new Set() }); const C = new Int32Array(E.memory.buffer, K, n * 2);
+    Object.assign(this, { E, x0, z0, sp, f, q, sub, n, K, D, size, chunks: new Set() }); const C = new Int32Array(E.memory.buffer, K, n * 2);
     for (let c = 0; c < n; c++) { const x = x0 + C[c * 2] * sp, z = z0 + C[c * 2 + 1] * sp; for (let ix = Math.floor((x - f) / size); ix <= Math.floor((x + sp + f) / size); ix++) for (let iz = Math.floor((z - f) / size); iz <= Math.floor((z + sp + f) / size); iz++) this.chunks.add(ix + ',' + iz); }
   }
 }
