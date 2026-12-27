@@ -8,7 +8,7 @@ t(){ echo "== $(date +%T) $*"; }
 near(){ for f in "$W"/near/*.gz; do cp -c "$f" "$S/n/"; done; }; far(){ for f in "$W"/far/*.gz; do cp -c "$f" "$S/f/"; done; }
 # (made into the game's format, each file read back and compared; none where there is no ground)
 ways(){ clang++ -std=c++20 -O2 -ffp-contract=off -Ikern tools/bake/ways.cpp -lz -o "$X/ways"; "$X/ways" "$T" "$S/t" "$W/near"; }
-parts(){ set -- "$O/design_els_r3" "$O/design_rail_c" "$O/design_rail_open" "$W/props" "$@"; clang++ -std=c++17 -O2 tools/bake/parts.cpp -lz -o "$X/parts"; "$X/parts" squares "$S" "$@" --bridges assets/real/nyc/bridges.bin.gz; "$X/parts" library "$S/parts.gz" tools/bake/parts.txt "$@"; }
+parts(){ set -- "$O/design_els_r3" "$O/design_rail_d" "$O/design_rail_open" "$O/design_rail_tall" "$W/props" "$@"; clang++ -std=c++17 -O2 tools/bake/parts.cpp -lz -o "$X/parts"; "$X/parts" squares "$S" "$@" --bridges assets/real/nyc/bridges.bin.gz; "$X/parts" library "$S/parts.gz" tools/bake/parts.txt "$@"; }
 near & a=$!; far & b=$!; ways & c=$!; parts "$@" & d=$!; for p in $a $b $c $d; do wait $p; done; t files
 sh tools/bake/squares.sh "$S"; t squares # (n and f made into the game's format in place, every square opened again and compared)
 node tools/bake/fits.mjs "$W/buildings/setbacks.bin.gz" "$S"; t buildings
