@@ -16,6 +16,12 @@ struct Towns {
     int np = 0; for (int k = 0; k < n.R; k++) np = n.pi[k] >= np ? n.pi[k] + 1 : np; vil::Mark m(vil::T); double* half = vil::mk<double>(vil::T, np + 1); u8* how = vil::mk<u8>(vil::T, np + 1);
     for (int p = 0; p < np; p++) { const roadnet::Prop& q = n.pr[p]; half[p] = q.f() & (roadnet::P_RAIL | roadnet::P_MINOR) ? -1 : q.width / 2 + VERGE; how[p] = (q.f() & roadnet::P_CLOSED) != 0; } vlStreets(n.R, n.start, n.x, n.y, n.z, n.pf, n.any, n.jStart, n.jj, n.pi, half, how, SETBACK);
   }
+  // the same, of a place that has let go of its network: what its roads left (roadside.h)
+  static void streets(const nature::Roadside& S) {
+    VL.STREETS.n = 0; vil::Mark m(vil::T); double *x = vil::mk<double>(vil::T, S.P + 1), *z = vil::mk<double>(vil::T, S.P + 1); { double *X = x, *Z = z; S.points([&](int, double a, double b) { *X++ = a; *Z++ = b; }); }
+    for (int k = 0, at = 0, u = 0; k < S.R; at += S.n[k++]) { const u8 h = S.how[k]; const int n = S.n[k]; while (u < S.up && S.off[u] < (u32)at) u++; if (h & nature::Roadside::FREE || n < 1) continue; int v = u;
+      vil::street(x + at, z + at, n, S.wide[k] / 100.0 / 2 + VERGE, SETBACK, h & nature::Roadside::SHUT, h & nature::Roadside::END0, h & nature::Roadside::END1, [&](int i) { while (v < S.up && S.off[v] < (u32)(at + i)) v++; return v < S.up && S.off[v] == (u32)(at + i); }); }
+  }
   // the marina's ground (src/sites.js marinaPatch): its place, its shore's way, its rectangle in its own frame (x along the shore, z out over the water); false: none here
   static bool marina(const nature::PlaceData* D, double* o) {
     double x = 0, z = 0, side = 0, sx = 0, sz = 1; if (!D->spot.marina || !nature::Sites::pinned("marinas", D->id, [&](::Json& J, ::Json::Str k) { if (k.is("x")) x = J.num(); else if (k.is("z")) z = J.num(); else if (k.is("side")) side = J.num(); else if (k.is("s")) J.obj([&](::Json::Str a) { if (a.is("x")) sx = J.num(); else if (a.is("z")) sz = J.num(); else J.skip(); }); else J.skip(); })) return false;
@@ -79,7 +85,8 @@ static void villageNeed(const Village* v, double x, double z, double r) { Towns:
 
 // the towns of this World's place, those round where it starts built (it starts nowhere: all)
 void Making::houses() {
-  towns = (Towns*)halloc(sizeof(Towns)); const double w0[4] = {vil::WORK.index, vil::WORK.tests, vil::WORK.cells, vil::WORK.verts}; if (net) Towns::streets(net->roads.n); towns->make(data, tier, wl);
+  towns = (Towns*)halloc(sizeof(Towns)); const double w0[4] = {vil::WORK.index, vil::WORK.tests, vil::WORK.cells, vil::WORK.verts}; if (net) Towns::streets(net->roads.n); else if (aside()) Towns::streets(data->more->side); towns->make(data, tier, wl);
+  if (aside()) { const auto& F = data->more->side.feet[tier]; towns->V.foot = F.house; towns->V.feet = F.y; towns->V.nFeet = F.n; }
   if (of & OF_START) towns->step(startX, startZ, Towns::NOW, INF); else towns->step(0, 0, 1e9, INF); const double w1[4] = {vil::WORK.index, vil::WORK.tests, vil::WORK.cells, vil::WORK.verts}; for (int k = 0; k < 4; k++) towns->load[k] = w1[k] - w0[k]; if (vil::facFull) stop("facade programs: table full", "");
 }
 }
@@ -87,6 +94,8 @@ using game::Towns;
 EX(vlHow) void vlHow(int how) { game::TOWN_HOW = how; }
 // the towns of a World whose roads the page has laid (the tools': their streets told first, vlStreets), else those its build made: the village (village.h; its boxes, what draws it: vlParts); 0: none
 EX(vlTowns) Towns* vlTowns(int make) { if (!thePlace->making) return 0; Making& M = *thePlace->making; if (make && !M.towns) M.houses(); return M.towns; }
+// (tools/bake/roadside.mjs: the ground's lowest and highest at the corners of each house, two each; grid: by the height grid alone, without the roads' own surface. -> how many houses)
+EX(vlFeet) int vlFeet(Towns* T, int grid, double* o) { auto* const rs = GND.rs; if (grid) GND.rs = 0; for (int i = 0; i < T->V.nB; i++) { game::vil::Mark m(game::vil::T); T->V.stands(i, T->V.ringOf(i), o[i * 2], o[i * 2 + 1]); } GND.rs = rs; return T->V.nB; }
 EX(vlParts) const double* vlParts(Towns* T) { static double o[10]; const double v[10] = {(double)(uptr)&T->S, (double)(uptr)T->H, (double)T->built.n, (double)(uptr)T->built.p, (double)T->open, T->ms, T->load[0], T->load[1], T->load[2], T->load[3]}; memcpy(o, v, sizeof o); return o; }
 EX(vlStep) int vlStep(Towns* T, double x, double z, double r, double ms) { const int more = T->step(x, z, r, ms); return game::vil::facFull ? -1 : more; } // (-1: no more room for the ways its walls are put together)
 EX(vlNear) int vlNear(Towns* T, double x, double z) { return T->near(x, z); }

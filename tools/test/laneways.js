@@ -13,7 +13,7 @@ export const cases = () => (existsSync(DIR + 't') ? [{ id: 'stored', cost: 6 }, 
 
 export async function runCase(c) {
   const { nodeWorld, squaresAt } = await import('./node/world.mjs'), { roadLanes } = await import('../../src/roadLanes.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) });
-  const tier = c.id === 'stored' ? 'low' : c.id, { world: w } = await nodeWorld('islands', tier, { squares: true }), S = await squaresAt(w, ...TOWN);
+  const tier = c.id === 'stored' ? 'low' : c.id, { world: w } = await nodeWorld('islands', tier, { squares: true, old: c.id === 'stored' }), S = await squaresAt(w, ...TOWN);
   try {
     if (c.id === 'stored') {
       const { read } = await import('./fixtures/ways.js'), W = new Map(readdirSync(DIR + 't').map((f) => { const r = read(readFileSync(DIR + 't/' + f)); return [f.slice(0, -3), r]; })), L = roadLanes(w.net), C = L.C, q = L.col, SPEED = { highway: 27, main: 20, street: 11 };

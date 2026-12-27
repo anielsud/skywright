@@ -49,7 +49,7 @@ import { layoutWanted } from './layout/format.js';
 import { lent } from './netBake.js';
 import { openNet } from './netCols.js';
 import { Ground, nearRoadIn } from './ground.js';
-import { WorldK } from './worldK.js'; // (what everything stands on and runs into, compiled)
+import { WorldK, noWorld } from './worldK.js'; // (what everything stands on and runs into, compiled)
 import { rawHeight } from './fieldK.js';
 import { BuildingK } from './buildingK.js'; // (the build itself, compiled)
 import { poolForget } from './pool.js';
@@ -102,7 +102,8 @@ export class World {
     if (this.loc.real && !this.real) throw new Error('location data not loaded');
     this.startAt = opts.layoutAt || null; this.startHeli = !!opts.heli; // (where the flight starts, about: what's built at load first, the rest after (realCity.js buildTall))
     this.squares = Squares.of(this, this.real?.squares); // (the new ground's squares, squares.js: where there is one, none of the old layout, ground or roads)
-    this.layout = this.real?.layout?.index?.chunks?.length ? new Layout(this, this.real.layout.index, this.real.layout.dir) : null; // the baked road layout (#294): its chunks stream in about the camera
+    this.aside = !!this.squares && !!noWorld().E.poSide(this.real.p); // (a place that has let go of its old roads: its squares, and what those roads left, are all there is of them: kern/roadside.h)
+    this.layout = !this.aside && this.real?.layout?.index?.chunks?.length ? new Layout(this, this.real.layout.index, this.real.layout.dir) : null; // the baked road layout (#294): its chunks stream in about the camera
     if (this.loc.city) this.infieldTint = new THREE.Color().setRGB(0.36, 0.43, 0.24, THREE.LinearSRGBColorSpace); /* (sRGB numbers kept as they are, as infieldTint's: mown grass. airportGround.js infieldTint averages the ground round the field, which in a city is roofs and streets) */
     if (this.real) { this.real.paintHi = (bmp, r, gain) => { if (bmp.stored) { infieldColour(this, r, gain); return null; } const b = groundMapped(bmp, this.real.mapBmp, this.squares, this.real.hi); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the layout's ground map, groundMap.js)
     this.real?.attach(this); // land past its baked squares streams in while flying (src/geostream.js) and rebuilds what it changes
@@ -149,8 +150,8 @@ export class World {
   // the roads, from their stored file or (the tools', the tests') worked out: then on the raw heights, which the page has only for that
   network() {
     this.ground = new Ground({ half: this.half, N: this.N, step: this.step, H: null }, (x, z) => (this.tiles ? this.tiles.sample(x, z) : this.height(x, z))); // (what sampleGrid reads below the layout: ground.js; the grids, city ground and road surface as they're made)
-    const lay = this.laid; if (!lay || !this.real.net) this.rawGrids();
-    if (lay) this.layoutNet(); else this.net = lent('today', this); // (without the layout: the tools' and the tests' Worlds)
+    const lay = this.laid; if (!this.aside && (!lay || !this.real.net)) this.rawGrids();
+    if (this.aside) this.net = { roads: [], cols: null, towns: [], fields: [], rail: null, areas: this.building.plazas(this.real), junctions: [] }; else if (lay) this.layoutNet(); else this.net = lent('today', this); // (without the layout: the tools' and the tests' Worlds)
     const K = this.net.cols?.K; if (K) { if (!this.real.net) this.building.E.plNet(K.E.place); K.JH = K.JI = K.JD = K.shapes = null; }
   }
   rawGrids() { const B = this.building, S = B.is, n = (this.N + 1) ** 2, m = (this.hR + 1) ** 2; this.H = this.ground.H = B.shared(Float32Array, S._H, n); this.Hh0 = B.shared(Float32Array, S._Hh, m); this.hR0 = this.hR; }
@@ -158,14 +159,13 @@ export class World {
   // what the build made of the ground, for the page: its copies, shared with the workers (ground.js), and the textures; then the terrain's materials, the roads' tiles, the close-up ground, the layout
   buildTerrain() {
     const B = this.building, S = B.is, R = this.hR, W = R + 1, half = this.half, G = this.ground; this.Hh0 = null;
-    if (this.net.cols?.K) {
+    if (this.net.cols?.K || this.aside) {
       this.H = B.shared(Float32Array, S._H, (this.N + 1) ** 2); this.Hh = B.shared(Float32Array, S._Hh, W * W); const n = (S.dR + 1) ** 2;
       this.cityD = S._cityL ? { L: B.shared(Float32Array, S._cityL, n), t: B.shared(Float32Array, S._cityT, n), R: S.dR, st: S.dSt } : null; // (a city's open ground at its pavements' level: cityAt)
-      this.roadSurf = surfaceOf({ half, S: S.S, cell: 32, B: S.B, nC: S.nC, seg: B.shared(Float32Array, S._seg, S.segs * 9), start: B.shared(Int32Array, S._segStart, S.nC ** 2 + 1), ids: B.shared(Int32Array, S._ids, S.nIds), cs: B.shared(Uint8Array, S._cs, S.segs), sf: B.shared(Uint8Array, S._sf, S.segs) }, this.net.junctions, this.size);
+      if (!this.aside) this.roadSurf = surfaceOf({ half, S: S.S, cell: 32, B: S.B, nC: S.nC, seg: B.shared(Float32Array, S._seg, S.segs * 9), start: B.shared(Int32Array, S._segStart, S.nC ** 2 + 1), ids: B.shared(Int32Array, S._ids, S.nIds), cs: B.shared(Uint8Array, S._cs, S.segs), sf: B.shared(Uint8Array, S._sf, S.segs) }, this.net.junctions, this.size);
       this.roadHash = { C: 40, i0: S.i0, j0: S.j0, nI: S.nI, nJ: S.nJ, start: B.shared(Int32Array, S._cells, S.nI * S.nJ + 1), d: B.shared(Float64Array, S._points, S.points * 3) }; // (road points by 40 m cell for nearRoad: x, z, half width a point, cell by cell)
     }
     Object.assign(G, { H: this.H, Hh: this.Hh, hR: R, hStep: this.hStep, cityD: this.cityD, lsize: this.layout?.size || 0 }); G.setRoads(this.roadSurf); // from here on sampleGrid/groundAt stand on the roads and bridges
-    this.road = { samples: this.net.roads[0].pts, width: 9 };
     this.tubes = S.tubes || S.walls ? { p: S._walls, n: S.walls } : null; // (tunnels' walls: a thin box along each side of every stretch of tube, for what drives in them: hitsK.js)
     this.albedoTex = this.dataTex(B.view(Uint8Array, S._alb, W * W * 4).slice(), W, true); this.normalTex = this.dataTex(B.view(Uint8Array, S._nor, W * W * 4).slice(), W);
     this.shadowR = S.SR; this.shadowData = B.view(Uint8Array, S._shade, S.SR * S.SR * 4).slice(); // terrain self-shadow map: re-traced when the sun moves
@@ -174,10 +174,16 @@ export class World {
     const mat = terrainMaterial(maps);
     this.terrainMat = mat; this.patchMat = terrainMaterial(maps, true); this.detailMat = terrainMaterial(maps, 'detail');
     this.terrainMaps = maps; this.layout?.clip(mat, this.patchMat, this.detailMat); // (inside a layout chunk the layout draws the ground)
-    this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup);
+    if (!this.aside) { this.roadGroup = roadPlace(this, this.net); this.group.add(this.roadGroup); }
     this.near = new CloseUpK(this, this.building.is._close ? null : [closeSize(this.qName)[0], ...this.detailGrid()], mat.userData.U.skipRect.value, this.patchMat.userData.U.skipRect.value); // (the ground round the camera)
     if (this.layout) { this.layout.start(maps); this.group.add(this.layout.group, this.layout.cliffGroup); } // (cliffGroup: the fine chunks with cliff detail, layout/cliff.js: gpu_bench's own owner)
   }
+  // the squares about the camera, where there is no layout to run them (layout/runtime.js update): theirs and the old ground's cut away under them (kern/cityShown.h cvWindow)
+  onSquares({ x, y, z }) { this.building.E.cvWindow(x, z); this.squares.update(x, y, z); }
+  // how much of the first view of the ground is in, 0 to 1; whether the ground under a box is; f(box) as some comes in (-> how to leave)
+  firstView() { return this.layout ? this.layout.firstView() : this.aside ? this.squares.progress() : 1; }
+  readyIn(...box) { return this.layout ? this.layout.readyIn(...box) : !this.aside || this.squares.readyIn(...box); }
+  onGround(f) { if (this.layout) return this.layout.onActive(f); if (!this.aside) return null; const { subs } = this.squares; subs.push(f); return () => { const i = subs.indexOf(f); if (i >= 0) subs.splice(i, 1); }; }
   layoutEdge(opts) { this.layout.early(...opts.layoutAt, true); } // (its edge heights are today's terrain's, built now)
   buildFlora() { this.flora = new Flora(this); }
   buildWaterways() { Object.assign(this, makeWaterways(this)); } // (falls, streams: a place's big waterfalls, its rivers and streams as ribbons of water: placeLook.js, osm.json)
@@ -419,7 +425,7 @@ export class World {
   wxBefore() { if (this.space.active) this.wx.set({ earth: earthIn() }); return WorldK.of(this); }
   update(dt, camera, camVel) {
     this.t += dt; this.cam = camera; // (the city's build order follows where it looks: realCity.js tallRank)
-    this.layout?.update(camera);
+    this.layout?.update(camera); if (this.aside) this.onSquares(camera.position);
     this.crowd?.update(camera);
     // endless world: stream terrain tiles (and the far terrain), keep the sea and clouds centred on the camera
     const cp = camera.position;
@@ -446,6 +452,7 @@ export class World {
     if (picturesComing()) return 'textures';
     for (const u of Object.values(this.detailU)) if (u?.value?.isTexture && !u.value.image) return 'textures';
     if (this.layout && !this.layout.viewReady()) return 'layout'; // (the baked layout's first view: fine round the start, drawn in reach, layout/runtime.js begin)
+    if (this.aside && !this.squares.ready()) return 'layout';
     if (!this.layout && this.roadCam && this.roadGroup?.userData.update && !this.roadGroup.userData.update(this.roadCam, 0, 2500)) return 'roads'; // (with the layout, it draws the roads round the start: today's tiles stream in after, #371; without it, those round the start built now, behind the loading screen)
     if (this.flora && !this.flora.captured) return 'trees'; if (this.flora && !this.flora.rockCaptured) return 'rocks'; // (the tree impostors too: captured after the warm-up, their textured shader would compile mid-flight)
     return null;

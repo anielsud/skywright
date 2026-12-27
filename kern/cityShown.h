@@ -117,7 +117,7 @@ static Railways* railways(Making& M) {
 void Making::railwaysEnd() { if (rails_) { rails_->end(); hfree(rails_); rails_ = 0; } if (wets) { chFree(wets); wets = 0; } if (window) { stFree(window); window = 0; } }
 
 // ---- the window of a World that has squares and no layout: see the top
-void Making::windowed() { if (window || lay || !streets_) return; static constexpr double D[7] = {500, 0, 0, 0, 0, 0, 0}; const u8 none = 0; window = stNew(D, 1, &none); wets = chNew(window, 0); }
+void Making::windowed() { if (window || lay || !(streets_ || aside())) return; static constexpr double D[7] = {500, 0, 0, 0, 0, 0, 0}; const u8 none = 0; window = stNew(D, 1, &none); wets = chNew(window, 0); }
 } // (game)
 using game::Making;
 // layer `layer` (outputs.h lays) of the World this is
@@ -134,6 +134,8 @@ EX(cvWreck) const game::Wreck* cvWreck() { return game::theMaking().wreck; }
 EX(cvSigns) int cvSigns() { return game::cityshown::lettered(game::theMaking()); }
 // how far off, squared, a city's awnings are painted on its walls (scene.h Soil awnings): past those that stand out from them (cityTables.h)
 EX(cvAwnings) double cvAwnings() { const Making& M = game::theMaking(); if (!M.sky_) return 0; const double s = game::citystream::csTier(M.tier, 1); return s ? (s + 60) * (s + 60) : 0; }
+// what is cut out of the old ground about the camera (x, z), of a World without a layout whose squares the page runs (World.onSquares)
+EX(cvWindow) void cvWindow(double x, double z) { Making& M = game::theMaking(); M.windowed(); if (M.window) M.window->look(x, z, p_clock()); }
 // the layout's chunks as the water looks at them, of a World without a layout (waters.h Sea frame): 0: nothing of it is new ground
 EX(cvWets) const game::Chunks* cvWets() { return game::theMaking().wets; }
 // how it stands (tools, tests): the city's meshes that are in the renderer, the bytes of them, how much is on its way still of what is near this camera (tall groups, low tiles, relief ..., and squares: not sqReady, which stays true once the first view has been in), the railways' squares laid; then what the third is of: low tiles, meshes to be handed over, jobs, tall groups, squares

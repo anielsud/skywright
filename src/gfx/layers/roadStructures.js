@@ -14,10 +14,10 @@ import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.roadGroup.structures': ['struct_low', 'struct_low_inst', 'struct_low_unlit', 'lamp_pts_low'],
+  'world.roadGroup.structures': [{ output: 'struct_low', maps: ['canyon', 'lauterbrunnen', 'nyc'] }, { output: 'struct_low_inst', maps: ['canyon', 'lauterbrunnen', 'nyc'] }, { output: 'struct_low_unlit', maps: ['canyon', 'lauterbrunnen', 'nyc'] }, { output: 'lamp_pts_low', maps: ['canyon', 'lauterbrunnen', 'nyc'] }],
 };
 export const ID = 'world.roadGroup.structures';
 
 drawn(ID, { order: ORDER.world, bits: BITS.world, ...onSoil({
-  there(ctx, W) { if (!W.roadGroup?.userData.structs) throw new Error('no road group structures'); return true; }, a: (ctx, W) => [W.loc.roads?.chunk || 2000],
+  there(ctx, W) { if (W.aside) return false; if (!W.roadGroup?.userData.structs) throw new Error('no road group structures'); return true; }, a: (ctx, W) => [W.loc.roads?.chunk || 2000],
   made(ctx, C, W) { const U = (ctx.R = W.roadGroup.userData); C.line.done = (out) => { if (out[1]) U.took(STRUCTURES); }; }, feed(ctx, v) { v[4] = ctx.R.p; }, on: (ctx) => ctx.on && shown(ctx.world.roadGroup) }) });

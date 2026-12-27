@@ -26,7 +26,7 @@ export class RealScenery {
     // a place's pinned marina site (marina.js, #381), before the towns: they leave its patch clear
     if (W.loc.marina && W.marinaSite === undefined) W.marinaSite = pinnedMarina(W.loc.id);
     if (D.city) { const p = WorldK.of(W).E.skOwn() >>> 0; if (p) this.city = new CityScenery(world, D, this.group, p); } // a city: baked footprints, built as tiled meshes
-    else { this.buildBuildings(); W.layout?.onActive((b) => this.grid.relayout(b)); }
+    else { this.buildBuildings(); W.onGround?.((b) => this.grid.relayout(b)); }
     this.landmarks = new Landmarks(world, D); // bridge structures, the Statue of Liberty, bridge decks to land on
     this.tall = !!D.city || this.landmarks.boxes.length > 0; // obstacles far above the ground: main.js tests hits at any height
     (world.later ??= []).push(() => { this.rails = TracksK.of(WorldK.of(world).E); }); // (the railways, after the start: World.later, #371; update takes them in as they come)
