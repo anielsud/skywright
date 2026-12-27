@@ -30,8 +30,8 @@ template <class G> void laidUp(G& g, double soil, double air) {
 }
 // a frame. C: the camera, its lens and view (show.h Lens: from 6 its lens, from 22 its view); world: where it is; pw, ph: the picture's size, ratio: how many of its pixels to one of the page's; full: the costlier parts of the picture are on
 template <class G> void laidNow(G& g, const double* lens, const double* view, const double* world, double pw, double ph, double ratio, bool full, bool posted) {
-    Flying* F = runFlying(); if (!F) return; double cam[48]; memcpy(cam, world, 128); memcpy(cam + 16, view, 128); memcpy(cam + 32, lens, 128); auto *s = g.up("post.screen"); double flare[8]; const void* hot = game_ogScreen(F, s ? (Screen*)s->kit : nullptr, posted ? int(game_stageIn(g.S)[SCREEN_]) : 0, full, cam, pw / ph, flare);
-    if (s) s->line->v[0] = double(uintptr_t(hot)); if (Shown* l = g.line("post.flare")) { l->v[0] = posted; memcpy(l->v + 1, flare, sizeof flare); } if (Shown* l = g.line("F.ladder")) l->on = game_ogLadder(F, l->v, pw / ratio, ph / ratio, pw, ph, lens);
+    Flying* F = runFlying(); if (!F) return; double cam[48]; memcpy(cam, world, 128); memcpy(cam + 16, view, 128); memcpy(cam + 32, lens, 128); auto *s = g.up("post.screen"); double flare[8]; const int has = posted ? int(game_stageIn(g.S)[SCREEN_]) : 0; game_worldIn(g.home); const void* hot = game_ogScreen(F, s ? (Screen*)s->kit : nullptr, has, full, cam, pw / ph, flare);
+    if (s) s->line->v[0] = double(uintptr_t(hot)); if (Shown* l = g.line("post.flare")) { l->v[0] = posted; memcpy(l->v + 1, flare, sizeof flare); } if (Shown* l = g.line("F.ladder")) l->on = game_ogLadder(F, l->v, pw / ratio, ph / ratio, pw, ph, lens); game_worldIn(nullptr);
 }
 // the other players' lamps: a layer for each who has some, by who carries them
 static std::string beamsOf(const Figure* f) { return "F.nav@" + std::to_string(uintptr_t(f)); }

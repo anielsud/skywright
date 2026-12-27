@@ -123,7 +123,7 @@ int opInstancesCreate(const uint8_t* p, uint32_t size) {
     if (!q || !q->sampler) return fail(SG_E_VALUE, h.id, "INSTANCES_CREATE: param id %u is not a bound sampler", h.samplerParam);
 
     uint32_t w = std::min(rpr, h.capacity) * h.texels, hgt = (h.capacity + rpr - 1) / rpr;
-    s->tex = Texture::Builder().width(w).height(hgt).levels(1).format(Texture::InternalFormat::RGBA32F)
+    s->tex = Texture::Builder().name(utils::StaticString("rows")).width(w).height(hgt).levels(1).format(Texture::InternalFormat::RGBA32F)
         .sampler(Texture::Sampler::SAMPLER_2D).build(*C->engine);
     if (!s->tex) return fail(SG_E_FILAMENT, h.id, "INSTANCES_CREATE: Filament refused the %ux%u RGBA32F texture", w, hgt);
     /* zero-fill so rows never written read as zeros, not undefined memory */

@@ -58,6 +58,8 @@ struct Outer {
     bool any = false; for (Cell*& c : cell) if (c && !(c->i * T > x1 || (c->i + 1) * T < x0 || c->j * T > z1 || (c->j + 1) * T < z0)) { hfree(c); c = 0; any = true; } if (any && !dirty) dirty = now;
   }
   int left() const { return (nq + (job.on ? 1 : 0)) * 2 + (seaJob || moved ? 1 : 0); } // (how many tiles there are to make, twice; and one for the sea floor)
+  // squares nothing draws: too near for the far land to have, their tile not there yet (tiles are asked for from REACH on, so only a camera put down somewhere, or faster than they are made, sees any)
+  int holes() const { if (!centred) return 0; int n = 0; for (int i = (int)fl(cx - 3); i <= (int)fl(cx + 3); i++) for (int j = (int)fl(cz - 3); j <= (int)fl(cz + 3); j++) { const Tile& t = have[(j & (AT - 1)) * AT + (i & (AT - 1))]; n += !inCore(i, j) && hyp2(i + 0.5 - cx, j + 0.5 - cz) < 2.5 && !(t.on && t.i == i && t.j == j); } return n; }
   // slices while the frame's share lasts: stops at a tile finished (2) or the sea floor's map (3) for the page to take, and goes on when called again; 0: the share spent, or nothing left
   int run(double x, double z) { while (budget.more()) { const int r = slice(x, z); if (r != 1) return r; } return 0; }
   int farRun() { int r = 1; while (r == 1 && budget.more()) r = farSlice(); return r; }
