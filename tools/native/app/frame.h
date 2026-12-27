@@ -14,6 +14,7 @@ bool gameWhole();                     // the hangar has been drawn with all its 
 uint32_t gameIdle();                  // frames since that weren't, on end
 void gameEvent(uint32_t op, const uint8_t* p, uint32_t bytes); // what the core tells (skygfx.h SG_EV_*)
 std::string gameSays();               // for the log
+bool gameFlies();                     // a flight is what is on the screen
 double gameShare();                   // how many of the picture's pixels one of the window's is to be (1: as many as it has)
 void* gameBorder();                   // the border to the page (kern/border.h), from the start
 // files of the site (store_app.cpp, store.h)
