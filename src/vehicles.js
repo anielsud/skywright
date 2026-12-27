@@ -27,7 +27,7 @@ const BASE = { low: 0, medium: 1, high: 2 }, TIER = { low: 0, medium: 1, high: 2
 export class Vehicles {
   constructor(scene, world, flocks = 0) { /* (flocks: how many of birds there's to be room for, 20 each: traffic.js) */
     this.world = world; this.group = new Place('vehicles'); scene.add(this.group);
-    const city = world.loc.id === 'nyc', lay = world.layout, S = world.squares, { E } = WorldK.of(world), base = BASE[world.qBase] ?? 1, tier = TIER[world.qName] ?? base;
+    const city = world.loc.id === 'nyc', lay = world.layout, S = world.squares?.driven ? world.squares : null, { E } = WorldK.of(world), base = BASE[world.qBase] ?? 1, tier = TIER[world.qName] ?? base;
     // the old roads as the traffic drives them, a city's crossroads with lights on them (nowhere else: the lanes' working memory given back), only where there are no new ones
     const L = roadLanes(world.net), lit = city ? signalsOf(L) : (L.K?.done(), null), G = lanesIn(L, lit); if (S) lanesOnly(E, G, L);
     this.signals = new Signals(lit, { laid: !!lay, fresh: !!S });

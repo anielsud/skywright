@@ -45,6 +45,7 @@ struct Towns {
     if (V.pack()) { H->take(on.p[cur], V.P); return false; }
     const vil::Block& b = V.blocks.p[cur]; if (H->done(on.p[cur])) built.push(cur); cur = -1; if (!open) { V.M.free(); hfree(V.lvl); V.lvl = 0; } /* (nothing left to build: its room given back) */
     if (Laying* L = theLaying()) { bool in = false; for (int k = 0, n = L->s->n * L->s->n; k < n && !in; k++) in = L->C[k].on; const double r = V.chunk / 2 + 300 + L->s->S; if (in) relay(b.i * V.chunk - r, b.j * V.chunk - r, (b.i + 1) * V.chunk + r, (b.j + 1) * V.chunk + r); } // (chunks of the layout already in under it)
+    if (MAP.on) { const double r = V.chunk / 2 + 300, W = squares::SIDE_M, x0 = b.i * V.chunk - r, z0 = b.j * V.chunk - r, x1 = x0 + V.chunk + 2 * r, z1 = z0 + V.chunk + 2 * r; bool in = false; for (double c = fl(z0 / W); c * W < z1 && !in; c++) for (double a = fl(x0 / W); a * W < x1 && !in; a++) { const squares::Slot* s = squares::slot(a, c); in = s && (s->n || s->f); } if (in) relay(x0, z0, x1, z1); } // (and the new ground's squares)
     return true;
   }
   void finish() { const double t = p_clock(); while (cur >= 0 && !some()) {} ms += p_clock() - t; }

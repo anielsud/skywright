@@ -88,7 +88,7 @@ struct Flora {
   // the ground's own colour at the corners of cells (the picture's, on the page), and on the new roads' ground the grass that is painted there
   void colours(const int* k, int m, double* cc) {
     static double q[GRASS * 4 * 5]; const int n = m * 4; for (int e = 0; e < n; e++) { const grove::Plot& c = L->P[k[e >> 2]]; q[e * 2] = c.ci * CS + (e & 1) * CS; q[e * 2 + 1] = c.cj * CS + (e >> 1 & 1) * CS; } m_living(L_COLOURS, (double)(uptr)q, n, 0, 0);
-    static const double VERGE[3] = {0.07, 0.1, 0.034}; for (int e = 0; e < n; e++) { double* c = q + n * 2 + e * 3; if (squares::here(q[e * 2], q[e * 2 + 1])) { const double l = 0.75 + 0.9 * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]); for (int i = 0; i < 3; i++) c[i] += (VERGE[i] * l - c[i]) * 0.85; } memcpy(cc + e * 3, c, 24); }
+    static const double VERGE[3] = {0.07, 0.1, 0.034}; for (int e = 0; e < n; e++) { double* c = q + n * 2 + e * 3; if (squares::here(q[e * 2], q[e * 2 + 1]) && !squares::country(q[e * 2], q[e * 2 + 1])) { const double l = 0.75 + 0.9 * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]); for (int i = 0; i < 3; i++) c[i] += (VERGE[i] * l - c[i]) * 0.85; } memcpy(cc + e * 3, c, 24); }
   }
   void tufts(int k) {
     double cc[12]; colours(&k, 1, cc); areset(); const grove::Plot& c = L->P[k]; iptr at[9]; woods::grassMake(c.ci, c.cj, cc, at); i32 n[3], m = 0; for (int q = 0; q < 3; q++) m += n[q] = (i32)at[q * 3 + 2]; float *r = anew<float>(m * 12 + 1), *w = r, b[18]; for (int q = 0; q < 3; q++) { memcpy(w, (const void*)at[q * 3], n[q] * 48); w += n[q] * 12; memcpy(b + q * 6, (const void*)at[q * 3 + 1], 24); }

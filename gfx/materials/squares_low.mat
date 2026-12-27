@@ -3,10 +3,11 @@
 // kern/squares.h KINDS (a new kind needs a line there and nothing here).
 //
 // Outputs: squares_low (the mesh; Low, Medium, High), squares_pave (SQ_PAVE: Ultra's lots, as terrain_low_rot_pave has them), squares_strip
-// (SQ_STRIP: the kerbs and the painted lines, strips laid on the road, near only). Each with its shadow twin (_sh).
+// (SQ_STRIP: the kerbs and the painted lines, strips laid on the road, near only), squares_land (SQ_LAND: a place that is no city: its open land is the photograph, by the ground's
+// slope, as terrain_low has it, nothing of it paved or put to grass; gravel and slabs have their own grain). Each with its shadow twin (_sh).
 //
 // VERTEX ATTRIBUTES
-//   position -> POSITION   USHORT4, not normalised (cm in the square; the 4th unused): the drawable's matrix makes metres. Strips: FLOAT3, cm
+//   position -> POSITION   USHORT4, not normalised (cm in the square; the 4th only read by squares_land: kern/squares.h Ways, how a pavement's slabs and a track's ruts lie): the drawable's matrix makes metres. Strips: FLOAT3, cm
 //   custom0  -> CUSTOM0    BYTE4, not normalised. The mesh: the normal * 127, the kind. Strips: x, z which way this edge faces * 50 (longer at a
 //                          corner's mitre), y half the strip's width in cm, the kind
 // kinds: RGBA32F, a column a kind. Row 0 rgb the colour, a the roughness; row 1 r how much of the tarmac's grain shows, g 1: open land,
@@ -71,7 +72,10 @@ vertex {
         float photo = 0.0;
 #else
         highp vec3 n = normalize(c0.xyz);
-#if SQ_PAVE
+#if SQ_LAND
+        float as_ = way.g == 1.0 ? 0.0 : 3.0, photo = max(1.0 - step(0.5, as_), clamp((dist - materialParams.far.x) * materialParams.far.y, 0.0, 1.0) * smoothstep(0.3, 0.7, n.y));
+        if (as_ < 0.5) look.rgb = n; /* (its slope: what it looks like and its light are a pixel's own) */
+#elif SQ_PAVE
         float photo = max(step(0.5, way.g), clamp((dist - materialParams.far.x) * materialParams.far.y, 0.0, 1.0) * smoothstep(0.3, 0.7, n.y)), as_ = way.g > 2.5 ? 2.0 : way.g == 1.0 ? 0.0 : way.g == 2.0 ? 1.0 : 3.0;
 #else
         float photo = max(way.g == 1.0 || way.g == 2.0 ? 1.0 : 0.0, clamp((dist - materialParams.far.x) * materialParams.far.y, 0.0, 1.0) * smoothstep(0.3, 0.7, n.y)), as_ = way.g == 1.0 ? 0.0 : way.g == 2.0 ? 1.0 : 3.0;
@@ -90,9 +94,16 @@ vertex {
         float glow = way.b + (1.0 - in_) * (way.g == 1.0 || way.g == 2.0 ? 0.0 : 1.0) * materialParams.lamp * smoothstep(-0.2, 0.6, n.y) * 0.9;
         vec3 a = abs(n);
         highp vec2 uv = a.y > 0.6 ? wpU.xz : vec2(a.x > a.z ? wpU.z : wpU.x, wpU.y);
+        float grain = way.r;
+#if SQ_LAND
+        /* (slabs along their street, from its kerb on: uv across, along; a track: across, half its width) */
+        highp float to = getPosition().w, code = floor(to / 256.0), low = to - 256.0 * code;
+        if (kind == 2 && code > 0.5) { vec2 d = normalize(code < 128.0 ? vec2(1.0, (code - 64.0) / 63.0) : vec2((code - 192.0) / 63.0, 1.0)); uv = vec2(low * 0.05 - 0.35, dot(wpU.xz, d)); }
+        else if (kind == 16 && code > 0.5) { uv = vec2((low - 128.0) * 0.05, code * 0.05); grain += 8.0; }
+#endif
         material.vFogA = vec4(fogT, glow);
         material.vFogB = vec4(fogI, uv.x);
-        material.vLa = vec4(la, way.r);
+        material.vLa = vec4(la, grain);
         material.vLs = vec4(ls, photo);
         material.vCol = vec4(look.rgb, uv.y);
     }
@@ -102,7 +113,7 @@ fragment {
     precision highp float;
     precision highp int;
 #define SG_GLOBALS 1
-#define GROUND_NO_RB 1
+#define GROUND_NO_RB !SQ_LAND
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
 #if SG_SHADOW
@@ -111,7 +122,7 @@ fragment {
 #endif
 #include "include/ground_real.glsl"
 
-#if !SQ_STRIP
+#if !SQ_STRIP && !SQ_LAND
     float tvh(vec2 p) { return fract(sin(dot(p, vec2(41.37, 289.13))) * 23421.631); }
     /* the open land of a city: paved where the land cover says so and the photograph isn't green (terrain_low.mat cityPaved, cityPave) */
     float bareAt(highp vec2 p) {
@@ -146,16 +157,44 @@ fragment {
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
+#if SQ_LAND
+        /* (way.r: how much grain, + 2 the gravel's, + 4 the slabs', + 6 those laid one by one, 1.5 m; + 8 a track with ruts) */
+        highp vec2 q = vec2(variable_vFogB.w, variable_vCol.w); vec2 rut = q; float of = floor(variable_vLa.w * 0.5 + 0.001), much = variable_vLa.w - 2.0 * of; bool track = of > 4.5; if (track) { of -= 4.0; q = getUserWorldPosition().xz; } highp vec2 dx = dFdx(q), dy = dFdy(q);
+        vec3 diffuse = variable_vCol.rgb; if (variable_vLs.w > 1.5) { /* (open land has none of this: it is all photograph) */
+        vec3 g3 = of < 0.5 ? textureGrad(materialParams_tDet, q / 3.0, dx / 3.0, dy / 3.0).rgb : of < 1.5 ? textureGrad(materialParams_tGravel, q / 1.8, dx / 1.8, dy / 1.8).rgb : textureGrad(materialParams_tSlab, q / 2.4, dx / 2.4, dy / 2.4).rgb;
+        float grit = dot(g3, vec3(0.333)); diffuse *= mix(1.0, track ? 3.64 * grit : 0.55 + 0.9 * grit, much); /* (a track's all of its gravel's light and dark, as path_low.mat has it) */
+        if (of > 2.5) { vec2 f = abs(fract(q / 1.5) - 0.5) * 1.5, w = vec2(max(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y)))); vec2 j = smoothstep(vec2(0.73) - w, vec2(0.75), f); highp vec2 id = floor(q / 1.5); diffuse *= (0.9 + 0.2 * fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453)) * (1.0 - 0.35 * max(j.x, j.y)); }
+        /* (path_low.mat's: two wheel ruts, a grassy crown between them, grass in from its edges) */
+        if (track) {
+            float ax = abs(rut.x), hw = rut.y, n = dot(g3, vec3(0.333)), wild = smoothstep(0.3, 0.7, textureGrad(materialParams_tDet, q / 7.3, dx / 7.3, dy / 7.3).g);
+            diffuse *= 1.0 - 0.24 * smoothstep(0.35, 0.1, abs(ax - min(0.8, hw * 0.45)));
+            diffuse = mix(diffuse, vec3(0.16, 0.2, 0.08) * (0.8 + 0.4 * n), (1.0 - smoothstep(0.25, 0.5, ax)) * step(hw, 2.23) * (0.2 + 0.4 * wild) * 0.75);
+            diffuse = mix(diffuse, vec3(0.17, 0.2, 0.09) * (0.8 + 0.4 * n), smoothstep(hw - 0.9, hw - 0.2, ax) * (0.5 + 0.5 * wild) * 0.6);
+        }
+        }
+#else
         float det = 0.55 + 0.9 * dot(texture(materialParams_tDet, vec2(variable_vFogB.w, variable_vCol.w) / 3.0).rgb, vec3(0.333));
         vec3 diffuse = variable_vCol.rgb * mix(1.0, det, variable_vLa.w);
+#endif
 #if !SQ_STRIP
         highp vec3 wp = getUserWorldPosition();
         vec3 raw = texture(materialParams_satHi, clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0)).rgb;
         float as_ = floor(variable_vLs.w * 0.5 + 0.001), photo = clamp(variable_vLs.w - 2.0 * as_, 0.0, 1.0); /* (whole photograph: 1, 3, 5, 7) */
+#if SQ_LAND
+        bool open = as_ < 0.5; vec3 n = open ? normalize(variable_vCol.xyz) : vec3(0.0, 1.0, 0.0);
+        vec3 c = realGround(raw, n, wp, wp + (getWorldCameraPosition() - getWorldPosition()));
+        /* (open land lit as terrain_low lights it, the hills' shadow on it) */
+        float shaded = materialParams.sTile.w > 0.0 ? mix(1.0, texture(materialParams_shadowTex, (wp.xz - materialParams.sTile.xy) / materialParams.sTile.z).r, materialParams.sTile.w) : 1.0;
+        vec3 sunL = clamp(dot(n, G_SUNDIR), 0.0, 1.0) * G_SUNCOLOR * shaded, irr = lambertIrradiance(n, G_LEANK.w * G_LEANSKY);
+#else
         vec3 c = land(wp.xz, raw, realGround(raw, vec3(0.0, 1.0, 0.0), vec3(0.0), vec3(0.0)), length(getWorldCameraPosition() - getWorldPosition()), as_);
+#endif
         diffuse = mix(diffuse, c, photo);
 #endif
         vec3 em = diffuse * vec3(1.0, 0.86, 0.66) * variable_vFogA.w, lit = diffuse * variable_vLa.rgb + variable_vLs.rgb + em;
+#if SQ_LAND
+        if (open) lit = diffuse * 1.12 * ((sunL + irr) * RECIPROCAL_PI) + 0.012 * RECIPROCAL_PI * sunL + 0.008 * RECIPROCAL_PI * vec3(dot(irr, vec3(0.2126, 0.7152, 0.0722))) + em;
+#endif
 #if SG_SHADOW
         /* (what a face keeps without the sun is its own: one turned from it loses nothing to a shadow) */
         highp vec3 pw = getWorldPosition(), fn = normalize(cross(dFdx(pw), dFdy(pw))); if (dot(fn, getWorldCameraPosition() - pw) < 0.0) fn = -fn;

@@ -45,7 +45,7 @@ export class Net {
   taken(q) { return netOf(NetK.of(heldPlace(q)), this.file); }
 }
 // what a start has besides (kern/placeExtra.h). The new ground's squares: their index, and the folder they are in
-export function squaresOf(E, p, dir) { const t = headOf(E, p, 4); return t ? { index: { p: [], off: [], ...JSON.parse(t) }, dir: dir + textAt(E, E.poDir(p)) } : null; }
+export function squaresOf(E, p, dir) { const t = headOf(E, p, 4), index = t ? { p: [], off: [], ...JSON.parse(t) } : null; return index && !(index.bed && !index.n.length && !index.m?.length) ? { index, dir: dir + textAt(E, E.poDir(p)) } : null; } // (a place whose squares aren't made yet keeps its old ground)
 // the far city: its file's header (its words are read where they lie, kern/cityStream.h)
 export class FarFile { static of(E, p) { const t = headOf(E, p, 5); return t ? { hdr: JSON.parse(t) } : null; } }
 // the cliffs' fine heights: their numbers, where their cells and heights lie, and the chunks (size: m a side) they reach into, by the first cell that does

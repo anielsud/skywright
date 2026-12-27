@@ -62,7 +62,7 @@ export async function worldAt(id, { time = 11, composed = false, own = '' } = {}
   const warn = console.warn, warns = []; console.warn = (...a) => { warns.push(a.map(String).join(' ')); warn(...a); }; // (kept: e.g. '[stunts] no flat, clear site')
   let world; const cut = FACADE_CUT.on; if (composed) FACADE_CUT.on = false;
   try {
-    await loadReal(loc, 'low'); await placesReady(); await picturesReady();
+    await todays(loc, 'low'); await placesReady(); await picturesReady();
     world = new World(renderer, new Stage(), { location: id, quality: 'low', time, weather: 'clear' });
     while (world.later?.length) world.later.shift()(); // (what the game builds once the flight has started, World.later: here at once)
   } finally { globalThis.fetch = net; console.warn = warn; FACADE_CUT.on = cut; }
@@ -143,6 +143,8 @@ export const skyOf = (w, presets) => ({ F: { world: w.world, env: w.env, paused:
 // the Worlds made of it after, till plain(D): most suites' are on today's ground, without cliffs
 export async function started(location, quality = 'low', at = null) { const start = { at }, D = await loadReal(LOCATIONS[location], quality, null, start); return { D, where: start.where }; }
 export function plain(D) { D.squares = D.farCity = D.cliffs = null; D.E.poNearLet(D.p); return D; }
+// (a place that a whole start of the game's, in the case before, left with its squares and cliffs: runk)
+async function todays(loc, quality) { const D = await loadReal(loc, quality); return D.squares || D.cliffs ? plain(D) : D; }
 
 // A World at a given quality, not cached (boatride: the Grand Canyon's river landing is also checked at High). Building
 // one logs what it can't place and three.js's notes: kept in `said`, not printed (quiet), any other error prints.
@@ -154,7 +156,7 @@ export async function nodeWorld(location, quality = 'low', { time = 10, weather 
   if (quiet) { console.log = console.warn = keep; console.error = (...a) => (String(a[0]).startsWith('THREE.') ? keep(...a) : error(...a)); }
   const fetch0 = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : fetch0(u, o));
   try {
-    const D = squares ? (await started(location, quality)).D : await loadReal(loc, quality); await placesReady(); await picturesReady();
+    const D = squares ? (await started(location, quality)).D : await todays(loc, quality); await placesReady(); await picturesReady();
     let world; try { world = new World(renderer, new Stage(), { location, quality, time, weather, ...(squares ? { layoutAt: [0, 0] } : {}) }); } finally { if (squares) plain(D); } while (world.later?.length) world.later.shift()(); lazyLayout(world);
     return { world, env: envOf(world), said };
   } finally { console.log = log; console.warn = warn; console.error = error; globalThis.fetch = fetch0; }

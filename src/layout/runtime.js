@@ -70,10 +70,10 @@ export class Layout {
   constructor(w, index, dir) {
     this.w = w; this.on = false; this.dir = dir; this.size = index.size; this.group = new Place('layout'); /* (everything in it at the world's origin) */
     this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ this.layKey = layKey(index); this.lanesBaked = !!index.lanes; /* (the baked lanes' key for this layout: laneBake.js, vehicles.js bakedLanes) */
-    const Q = (this.sq = w.squares || null), S0 = index.size, cs = indexChunks(index).filter((c) => !Q?.touches(c.ix * S0, c.iz * S0, (c.ix + 1) * S0, (c.iz + 1) * S0)); /* (the new ground's squares: a chunk that touches one is not fetched; what of it no square covers is today's ground) */
+    const Q = (this.sq = w.squares || null), S0 = index.size, cs = Q?.index.bed ? [] : indexChunks(index).filter((c) => !Q?.touches(c.ix * S0, c.iz * S0, (c.ix + 1) * S0, (c.iz + 1) * S0)); /* (bed: squares made of all of this layout, none of it is left. The new ground's squares: a chunk that touches one is not fetched; what of it no square covers is today's ground) */
     // (#565) the cliff detail (cliff.js): its level for this World's tier, and the chunks the place's cliffs reach past the
     // layout's extent, added as ground-only ones (their natural ground the hi grid's, as the extent's own past the core)
-    this.clv = w.loc ? cliffLevel(w.qName) : 0; this.cl = this.clv ? w.real?.cliffs ?? null : null; if (!this.cl) this.clv = 0;
+    this.clv = w.loc ? cliffLevel(w.qName) : 0; this.cl = this.clv && !Q?.index.bed ? w.real?.cliffs ?? null : null; if (!this.cl) this.clv = 0;
     if (this.cl) { const have = new Set(cs.map((c) => c.ix + ',' + c.iz)); for (const k of this.cl.chunks) if (!have.has(k)) { const [ix, iz] = k.split(',').map(Number); cs.push({ ix, iz, file: null, cliff: true }); } }
     this.cliffGroup = new Place('layoutCliff'); /* (the fine chunks with cliff detail: their own gpu_bench owner, #584) */ this.index = new Map(cs.map((c) => [c.ix + ',' + c.iz, c])); this.chunks = new Map(); this.active = new Map(); this.act = new Map(); this.cam = { x: 0, z: 0 }; this.made = new Map(); this.broken = null; /* (made: what physics reads of the meshes that are on their way into the World, each under its number there) */
     // the grid they are in (streamK.js); byNum: a chunk by its number there. The shaders' copy of the ground covered is the window about the camera (WIN)

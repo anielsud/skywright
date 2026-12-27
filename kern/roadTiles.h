@@ -161,7 +161,7 @@ struct RoadTiles {
       const int u = i ? i - 1 : 0, v = i < n - 1 ? i + 1 : n - 1; double dx = X(v) - X(u), dz = Z(v) - Z(u); const double l = sq(dx * dx + dz * dz), g = 1 / (l != 0 ? l : 1), s = (i / every) % 2 ? 1 : -1; dx *= g; dz *= g;
       const bool br = pf[a + i] & 1; const double off = br ? r.w / 2 + 0.6 : r.w / 2 + 1.5; double x = X(i) - dz * off * s, z = Z(i) + dx * off * s;
       if (!br && m_edge(x, z, off + 4) && ab(FL.O[4] - (FL.O[5] + 1.5)) > 0.5) { x = FL.O[0] + FL.O[2] * (FL.O[5] + 1.5); z = FL.O[1] + FL.O[3] * (FL.O[5] + 1.5); } // (on the baked layout: 1.5 m past its kerb)
-      if (squares::here(x, z)) continue; // (the new roads have their own: parts.h)
+      if (squares::brings(4, x, z)) continue; // (the new roads have their own: parts.h)
       const double y = br ? pt(1, a + i) + 1 : gridAt(x, z); const float H[3] = {(float)(x + dz * 1.2 * s), (float)(y + 7), (float)(z - dx * 1.2 * s)}, Q[4] = {(float)x, (float)y, (float)z, (float)jatan2(dz * s, -dx * s)}; for (float f : H) L.h.push(f); for (float f : Q) L.p.push(f);
     }
   }

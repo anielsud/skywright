@@ -18,7 +18,7 @@ const at = (f) => new URL('../../' + f, import.meta.url), read = (f) => readFile
 // what a place's files are made of
 function key(id) {
   const h = createHash('sha256'), d = `assets/real/${id}/`; for (const f of ['hi.jpg', 'far.jpg', ...(GROUND_MAPS.has(id) ? ['groundmap.png'] : [])]) h.update(read(d + f));
-  if (existsSync(at(d + 'squares.json'))) h.update(JSON.stringify(JSON.parse(read(d + 'squares.json')).n));
+  if (GROUND_MAPS.has(id) && existsSync(at(d + 'squares.json'))) h.update(JSON.stringify(JSON.parse(read(d + 'squares.json')).n)); /* (the map is left out over them: a place without one has the same photographs, squares or not) */
   h.update(JSON.stringify([PHOTOS[id], LOCATIONS[id].satGain, LEVEL_PARTS, { x0: PLAN.INX0, x1: PLAN.INX1, z: LEVEL_PARTS[0][3] }]) + groundMapped + String(paintInfieldImagery).replaceAll('PLAN.INX', 'INFIELD.x')); /* (the infield's box by the name it had when the files were made: the same numbers and the same painting) */ h.update(read('gfx/photo/encode.cpp')); return h.digest('hex').slice(0, 16);
 }
 // a .ktx2's head: { w, h, levels, from }
