@@ -54,7 +54,7 @@ static build::Coat gloss(int rough, int bump) {
 }
 // (a picture of a paint has a number, the module's; here the i-th from 1 of those worn by a corner's first place: whose it was makes no difference, a layer has its own pictures by them)
 static int painted(Roam& T, int i, int p) {
-  static const double LIES[9] = {1, 0, 0, 0, -1, 0, 0, 1, 1}; int k = 1; for (; k < PIX.n; k++) if (!PIX.p[k].channel && !PIX.p[k].neutral && !PIX.p[k].px && !--i) break; while (k >= PIX.n && i > 0) { k = build::pictureOf(0); i--; } // (LIES: its rows are the other way up)
+  static const double LIES[9] = {1, 0, 0, 0, -1, 0, 0, 1, 1}; int k = 1; for (; k < PIX.n; k++) if (!PIX.p[k].channel && !PIX.p[k].neutral && !PIX.p[k].px && !--i) break; while (k >= PIX.n && i > 0) { AtHome h; k = build::pictureOf(0); i--; } // (LIES: its rows are the other way up)
   T.picture(k, T.S->pic(p), T.S->read(p), 1, 0, LIES); return k;
 }
 static void hull(geom::Shape& B, u32 cabin, bool mast) {

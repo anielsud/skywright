@@ -60,6 +60,7 @@ struct Movers {
   static constexpr double TURN_ = 6.283185307179586;
 };
 EX(mvNew) Movers* mvNew(const Movers* was, double water) { Movers* M = (Movers*)halloc(sizeof(Movers)); if (was) memcpy(M, was, sizeof *M); else { memset(M, 0, sizeof *M); M->water = water; } M->sails = {}; M->sails.r = 0; M->moved = 1; M->placed++; return M; }
+EX(mvBoats) int mvBoats(const Movers* M) { return M->nB; }
 EX(mvSize) int mvSize() { return sizeof(Movers); }
 EX(mvEnd) void mvEnd(Movers* M) { hfree(M->sails.R); hfree(M); }
 EX(mvBoat) void mvBoat(Movers* M, double x, double z, double r, double a, double sp, int mast) { if (M->nB == BOATS) return; M->B[M->nB++] = {x, z, r, a, sp, x, M->water, z, 0, 0, 0, (double)mast}; M->moved = 1; }
@@ -71,10 +72,10 @@ EX(mvPieces) int mvPieces(const Movers* M, int k) { return M->R[k].n; }
 EX(mvRig) void mvRig(Movers* M, int k, const double* d, const i32* n, int c, double dist) { Rig& R = M->R[k]; R.n = c < PIECES ? c : PIECES; R.dist = dist; for (int i = 0; i < R.n; i++) { Piece34& P = R.P[i]; memcpy(&P.A, d + i * 24, 96); memcpy(&P.B, d + i * 24 + 12, 96); P.axis = n[i * 3]; P.spin = n[i * 3 + 1]; P.when = n[i * 3 + 2]; } }
 // a frame: -> how many puffs of wake (mvAt 0: x, z and the way they go, 4 each)
 EX(mvStep) int mvStep(Movers* M, double dt, double now, int cam, double x, double y, double z) { const V3 c = {x, y, z}; M->boats(dt, now, cam ? &c : 0); M->heli(dt); M->plane(dt); return M->nPuff; }
-// puffs, the boats, and for the tests what is drawn (things.h): the boats' rows, the sails (Out), the helicopter's and the plane's matrices; O: where the helicopter (0..2) and the plane (4..6) are, whether the helicopter's light is on (3)
+// puffs, the boats, and for the tests what is drawn (things.h): the boats' rows, the sails (Out), the helicopter's and the plane's matrices, the circuit; O: where the helicopter (0..2) and the plane (4..6) are, whether the helicopter's light is on (3)
 EX(mvPlace) void mvPlace(Movers* M) { M->place(); }
 EX(mvDraw) int mvDraw(Movers* M, int k, double x, double y, double z, double wide) { M->R[k].draw({x, y, z}, wide); return M->R[k].far; }
-EX(mvAt) uptr mvAt(Movers* M, int q) { switch (q) { case 0: return (uptr)M->puff; case 1: return (uptr)M->B; case 2: return (uptr)M->T; case 3: return (uptr)&M->sails; case 4: return (uptr)M->R[HELI].M; case 5: return (uptr)M->R[PLANE].M; } put(FL.O, M->R[HELI].p); FL.O[3] = M->H.land; put(FL.O + 4, M->R[PLANE].p); return 0; }
+EX(mvAt) uptr mvAt(Movers* M, int q) { switch (q) { case 0: return (uptr)M->puff; case 1: return (uptr)M->B; case 2: return (uptr)M->T; case 3: return (uptr)&M->sails; case 4: return (uptr)M->R[HELI].M; case 5: return (uptr)M->R[PLANE].M; case 6: return (uptr)M->L; } put(FL.O, M->R[HELI].p); FL.O[3] = M->H.land; put(FL.O + 4, M->R[PLANE].p); return 0; }
 
 // ---- a city's traffic lights: a pole on a corner of each crossroads near the camera, over each way in an arm and a head of three lamps
 static const double GO = 18, AMBER = 3, ALL_RED = 2, CYCLE = 2 * (GO + AMBER + ALL_RED), LIGHTS_R = 450, REDEAL = 60;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PARTS } from './parts.js';
 import { picturesReady } from './pictures.js';
+import { unpremultiply } from './page/studio.js';
 
 // Part pictures for the palette, drawn one at a time by the render core (layers/pictures.js; main.js draws them after the
 // hangar is up, a few per frame, and keeps them per build): draw(id) answers a promise of the picture. The hangar's
@@ -24,11 +25,4 @@ export function thumbnailDrawer(size, core) {
     },
     dispose() {},
   };
-}
-// the core's pixels (premultiplied by alpha over a clear of 0) as a canvas's (straight alpha)
-export function unpremultiply(src, out) {
-  for (let i = 0; i < src.length; i += 4) {
-    const a = src[i + 3], k = a ? 255 / a : 0;
-    out[i] = Math.min(255, src[i] * k); out[i + 1] = Math.min(255, src[i + 1] * k); out[i + 2] = Math.min(255, src[i + 2] * k); out[i + 3] = a;
-  }
 }

@@ -110,6 +110,7 @@ const CASES = {
     L.end(); await 0; ok('let go of, its World kept: only the meshes and maps stay', !C.draw.size && !C.mi.size && C.mesh.size === 15, `${C.draw.size} drawables, ${C.mi.size} instances, ${C.mesh.size} meshes`); { const k = 3, t = mk(had[k].t.i, had[k].t.j, 6); had.splice(k, 1); void t; }
     L = await pg.layer('world.tiles.group'); L.frame(); add('and drawn again from them by the next, one built again since from its own', look() || (C.shown().length !== 15 || C.mesh.size !== 15 ? `${C.shown().length} shown, ${C.mesh.size} meshes` : ''));
     L.park(true); L.park(false); L.end(); L = await pg.layer('world.tiles.group'); L.frame(); ok('and once more', C.shown().length === 15, C.shown().length); W.disposed = true; L.end(); await letGo(pg); add('its World gone: nothing refused, nothing left', C.bad[0] || C.left().join()); sk.free();
+    { const T = { size: 1000, tiles: new Map(), key: (i, j) => i + ',' + j, onTile(f) { (this.tileSubs ||= []).push(f); } }, W = soil(D, { tiles: T }), pg = await pages(); for (let i = 1; i < 4; i++) T.tiles.set(T.key(i, 1), tile(i, 1, 5)); pg.world = W; const L = await pg.layer('world.tiles.group'); L.frame(); ok('a place with no streets: its tiles are drawn too', pg.C.shown().length === 3, pg.C.shown().length); W.disposed = true; L.end(); await letGo(pg); }
   },
 
   async ribbons(c, { ok, add, first }) {

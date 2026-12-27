@@ -16,10 +16,14 @@ namespace thinning {
 #include "folk/show.h"
 using namespace fig;
 static double OUT[32];
-// ---- what they're made from, once: the people's mesh and its targets (body.h Files), three helmets (cloth.h Helmets), the walk and the run (rig.h Gait; n frames of each), the works' words as outfit.h's
-EX(fkFiles) void fkFiles(const Files* f) { B0 = (Files*)halloc(sizeof(Files)); *B0 = *f; }
-EX(fkHelmets) void fkHelmets(Helmets* h) { HM = h; }
-EX(fkGait) void fkGait(const double* d, int n) { crew::Gait& g = crew::GT; game::V3* f = (game::V3*)halloc(n * 2 * crew::NK * sizeof(game::V3)); g.stride[0] = d[0]; g.stride[1] = d[1]; memcpy(g.rest, d + 2, sizeof g.rest); memcpy(f, d + 2 + crew::NK * 3, n * 2 * crew::NK * sizeof(game::V3)); g.f[0] = f; g.f[1] = f + n * crew::NK; g.n = n; }
+// ---- what they're made from, once: one file, to stay where it lies (src/peopleFile.js): the people's mesh and its targets (body.h Files), three helmets (cloth.h Helmets), the walk and the run (rig.h Gait; n frames of each)
+EX(fkOpen) int fkOpen(const u8* b) {
+  const i32* h = (const i32*)b; if (h[0] != 0x46594b53) return 0; const auto at = [&](int k) { return h[k] ? (const void*)(b + h[k]) : 0; };
+  if (h[1]) { Files* f = (Files*)halloc(sizeof(Files)); *f = {h[1], h[2], h[3], h[4], h[5], (const float*)at(6), (const float*)at(7), (const u16*)at(8), (const u8*)at(9), (const u8*)at(10), (const u8*)at(11), (const i8*)at(12), (const char*)at(13), (const char*)at(14), (const i32*)at(15), (const i32*)at(16), (const i32*)at(17), (const i32*)at(18), (const i32*)at(19), (const double*)at(20)}; B0 = f; }
+  if (h[21]) { Helmets* m = (Helmets*)halloc(sizeof(Helmets)); *m = {(const float*)at(21), (const u8*)at(22), (const u16*)at(23), (const Part*)at(24), {h[25], h[26], h[27], h[28]}}; memcpy(m->eye, at(29), 13 * 8); HM = m; }
+  const double* d = (const double*)at(30); const int n = h[31]; crew::Gait& g = crew::GT; g.stride[0] = d[0]; g.stride[1] = d[1]; memcpy(g.rest, d + 2, sizeof g.rest); g.f[0] = (const game::V3*)(d + 2 + crew::NK * 3); g.f[1] = g.f[0] + n * crew::NK; g.n = n; return 1;
+}
+// (the works' words as outfit.h's: fkWords)
 EX(fkNames) const char* fkNames(int k) { return k ? OUTFITNAMES : WORDNAMES; }
 EX(fkWords) void fkWords(const i32* m, int n) { hfree(WORDMAP); WORDMAP = (i32*)halloc(n * 4 + 4); memcpy(WORDMAP, m, n * 4); }
 // ---- someone. In the seat of a row of the works' (kern/build/seats.h): their clothes by who drives what, a bike's rider and a car's driver in its colours, a harness where the seat has one
@@ -30,6 +34,8 @@ EX(fkSeat) Folk* fkSeat(const double* d) {
 }
 // or by their kind (its word) and what they hold; over: other colours and headgear than its own, NaN where they're its own
 EX(fkNew) Folk* fkNew(int kind, int ctl, int seed, const double* over, int stands, const double* seat) { if (kind < 0 || kind >= KINDS_OF) kind = N_light; Outfit o = OUTFITS[kind]; if (over) for (int i = 0; i < (int)(sizeof o / 8); i++) if (over[i] == over[i]) ((double*)&o)[i] = over[i]; return folkOf(kind, ctl, seed, o, seat, stands); }
+// one for somebody of a crowd knocked over (game/afoot.h Fallers), made ahead: in marker colours, which their own are put in the place of when they fall (figureDo A_WEARS)
+EX(fkStruck) Folk* fkStruck() { Outfit o = OUTFITS[N_light]; o.head = H_BARE; o.glasses = 0; o.suit = 0xff0000; o.suit2 = 0x00ff00; o.boot = 0x0000ff; o.trim = 0x2a2c2e; return folkOf(N_light, C_NONE, 0, o, 0, 1); }
 EX(fkFree) void fkFree(Folk* f) { if (f) folkEnd(f); }
 EX(fkRefit) void fkRefit(int on) { REFIT = on; }
 // ---- how they are: as they were made (where they look from; the soles' height, or NaN; the top of the head; how far the seat slid; who they are), and now (that swung by the g; where the eyes are)
@@ -51,7 +57,6 @@ EX(fkSit) void fkSit(game::Sitter* s, int n) {
   for (; n--; s++) { Folk* f = (Folk*)(uptr)s->folk; Rig& R = *f->rig; if (s->dt >= 0) { R.coarse = s->coarse != 0; const int r = R.step(s->in, s->dt); if (r & 2) f->poses++; s->did = r; } s->eyes = eyesOf(R); s->swing = swungBy(*f); }
 }
 // one of them out of a seat, moved by the flight's module (kern/afoot.h A_*): a moment of the walk (phase, speed, air, sit); a whole stride's length at a speed; its bones written there; someone else's clothes on
-EX(fkFigure) double fkFigure(int what, Folk* f, const double* d) { switch (what) { case 0: f->rig->walk(d[0], d[1], d[2], 0, d[3], 0); f->poses++; break; case 1: return f->rig->strideAt(d[0]); case 2: f->poses++; break; case 3: { const int c[4] = {(int)d[0], (int)d[1], (int)d[2], (int)d[3]}; wears(*f, c); } } return 0; }
 EX(fkWalk) void fkWalk(Folk* f, double phase, double speed, double air, double lean, double sit, double look) { f->rig->walk(phase, speed, air, lean, sit, look); f->poses++; }
 EX(fkStride) double fkStride(const Folk* f, double speed) { return f->rig->strideAt(speed); }
 EX(fkBlind) void fkBlind(Folk* f, int on) { if (f->headless != (bool)on) { f->headless = on; f->poses++; } }
@@ -69,6 +74,8 @@ EX(fkRay) const double* fkRay(const Folk* f, const double* M, const double* o, c
   for (int i = 0; i < n; i++, T += 9) { const V3 a = at3(T), u = at3(T + 3) - a, v = at3(T + 6) - a, p = cross(D, v); const double det = dot(u, p); if (!(det > 1e-14)) continue; const V3 s = O - a; const double x = dot(s, p) / det; if (x < 0 || x > 1) continue; const V3 q = cross(s, u); const double y = dot(D, q) / det; if (y < 0 || x + y > 1) continue; const double t = dot(v, q) / det; if (t > 0 && t < best) { best = t; N = cross(u, v); } } // (faces towards it only)
   if (best < __builtin_inf()) { N = unit(N); OUT[0] = best; OUT[1] = N.x; OUT[2] = N.y; OUT[3] = N.z; } return OUT;
 }
+// what the game's module asks of one (kern/afoot.h, yard.h), by number: 4: what a ray meets of it (d: its place, 16; from where; which way) -> how far (negative: nothing), which way that faces at d; 5: its place at d -> the box round its joints there
+EX(fkFigure) double fkFigure(int what, Folk* f, const double* d) { switch (what) { case 0: f->rig->walk(d[0], d[1], d[2], 0, d[3], 0); f->poses++; break; case 1: return f->rig->strideAt(d[0]); case 2: f->poses++; break; case 3: { const int c[4] = {(int)d[0], (int)d[1], (int)d[2], (int)d[3]}; wears(*f, c); break; } case 4: { areset(); double* q = (double*)d; const double* r = fkRay(f, d, d + 16, d + 19); const double t = r[0]; memcpy(q, r + 1, 24); return t; } case 5: { double *q = (double*)d, M[16]; memcpy(M, d, 128); const auto* p = f->rig->p; for (int c = 0; c < 3; c++) { q[c] = 1e30; q[3 + c] = -1e30; } for (int i = 0; i < 18; i++) for (int c = 0; c < 3; c++) { const double v = M[c] * p[i].x + M[4 + c] * p[i].y + M[8 + c] * p[i].z + M[12 + c]; q[c] = lo(q[c], v); q[3 + c] = hi(q[3 + c], v); } } } return 0; }
 // ---- in a cabin's light (kern/build/cabinlit.h Worn): what the baker wants of its opaque pieces and its glass, out by where they lie; its bones' places by M (the vehicle from its rig). Then what it answers, a point each: how much sky
 // and glow (4 shares of 65535, the outside's first), how the sun comes in (4 bytes)
 struct Lent { const float *pos, *nrm; const u32* ix; const u16* si; const float* sw; const double* bones; i32 n, ni, nb; };

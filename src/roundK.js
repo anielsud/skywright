@@ -69,8 +69,7 @@ export class RoundK {
   }
   // all it has moved, handed out; the others' vehicles; what streams by the traffic
   stream() {
-    const { f, real, run } = this, { ac, world, effects, traffic: tr, env } = f, { rig, post, logbook, net } = run.G, cam = rig.cam, dt = f.play.look().out[0]; if (!f.steer) rig.take(f.onFoot); tr.moved(this.look().out); tr.vehicles.K.meet = null; if (f.onFoot) f.walker?.look(); world.crowd?.down?.look(); world.pad?.swung(); ac.after();
-    const boom = this.get('boom'), shock = this.get('shock'); if (boom > 0) post.shock(boom); if (shock > 0) post.shock(shock);
+    const { f, real, run } = this, { ac, world, effects, traffic: tr, env } = f, { rig, logbook, net } = run.G, cam = rig.cam, dt = f.play.look().out[0]; if (!f.steer) rig.take(f.onFoot); tr.moved(this.look().out); tr.vehicles.K.meet = null; if (f.onFoot) f.walker?.look(); world.crowd?.down?.look(); world.pad?.swung(); ac.after();
     for (const e of ac.events) if (e.type === 'debris') try { logbook.partLost(f, e); } catch (err) { console.warn('part_lost', err); } /* (by hand; the rest is told by the step itself) */ ac.events.length = 0; net.update(real, f, cam);
     this.timed('f.traffic', () => tr.stream(dt, effects, cam.position, this.get('lanes') !== 0)); // (a long frame's phases, diag.js: own time, the streamers inside not counted)
   }
@@ -93,10 +92,10 @@ export class RoundK {
   // what C++ has for the page to do outside a step (rnDo): what of it needs the vehicle where it is
   next() { const { ac } = this.f; let d; handIn(ac); try { d = this.call((E) => E.rnDo(this.run.p)); } finally { handOut(ac); } if (this.placed) { this.placed = false; this.f.walker.look(); } return d; }
 
-  // the picture's own numbers for a drawn frame, a paused one too (kern/picture.h, step.h) -> [the sun on the screen (u, v), its flare, its shafts, bloom, its threshold, warmth, saturation, near, far, contrast, vignette]
+  // the picture's own numbers for a drawn frame, a paused one too (kern/picture.h, step.h) -> [the sun on the screen (u, v), its flare, its shafts, bloom, its threshold, warmth, saturation, near, far, contrast, vignette, a crash's shock, the hot air's clock]
   picture(dt, full) {
     const { world } = this.f, c = this.rig.cam, p = c.position, q = c.quaternion, m = c.projectionMatrix.elements; this.pc ||= this.E.pcNew() >>> 0; const E = WorldK.of(world).E, d = new Float64Array(E.memory.buffer, E.pcAt(this.pc, 0) >>> 0, 21);
-    d.set([p.x, p.y, p.z, q.x, q.y, q.z, q.w, m[0], m[5]]); d[13] = world.half; d[14] = world.tiles?.far.viewDist() ?? 0; /* (what only the page has: its camera, the ground's reach) */ this.with(WEATHER, world.wx.p); return new Float64Array(E.memory.buffer, E.spPicture(this.g, this.pc, dt, +!!full) >>> 0, 12);
+    d.set([p.x, p.y, p.z, q.x, q.y, q.z, q.w, m[0], m[5]]); d[13] = world.half; d[14] = world.tiles?.far.viewDist() ?? 0; /* (what only the page has: its camera, the ground's reach) */ this.with(WEATHER, world.wx.p); return new Float64Array(E.memory.buffer, E.spPicture(this.g, this.pc, dt, +!!full) >>> 0, 14);
   }
   end() {
     if (this.crew) this.crew.flown = false; this.shown?.end(); this.shown = null; const N = noWorld().E, { ac } = this.f; if (this.g) { for (const k of ['smokeOn', 'boomed']) Object.defineProperty(ac, k, { value: ac[k], writable: true, enumerable: true, configurable: true }); N.spEnd(this.g); this.g = 0; }

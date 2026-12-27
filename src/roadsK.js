@@ -12,7 +12,6 @@ import { budgetAt } from './frameBudget.js';
 import { opened, closed } from './doors.js';
 import { Postbox, landed } from './groundDoor.js';
 import { ASKS, NET } from './jobsK.js';
-import { RoadJobs } from './roadJobs.js';
 import { WorldK } from './worldK.js';
 import { putIn, outOf, blockOut } from './kernMod.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
@@ -38,7 +37,7 @@ const f64 = (a) => Float64Array.from(a), i32 = (a) => Int32Array.from(a);
 export class RoadsK {
   constructor(w, net) {
     this.w = w; this.net = net; this.p = 0; this.f = 0; this.gone = false; const loc = w.loc, q = w.qName;
-    this.jobs = new RoadJobs(w, RW_ON); /* (the railways': realBuildings.js) */ this.off = w.layout?.onActive((b) => { if (this.p) this.E.rgOver(this.p, b.x0, b.z0, b.x1, b.z1, STEP.on ? 1 : 0); }); /* (a baked layout chunk's surface arrived, #294: the lamps over it placed again on it) */
+    this.off = w.layout?.onActive((b) => { if (this.p) this.E.rgOver(this.p, b.x0, b.z0, b.x1, b.z1, STEP.on ? 1 : 0); }); /* (a baked layout chunk's surface arrived, #294: the lamps over it placed again on it) */
     // ---- the materials
     const std = (o) => new THREE.MeshStandardMaterial(o), region = (this.region = REGION[loc.id] || 'ch'), lean = q === 'low', city = !!loc.city, C = colsOf(net);
     const skirt = std({ roughness: w.patchMat.roughness, metalness: 0 }); /* (not clone(): that JSON-copies userData, the terrain textures) */ copyLook(skirt, w.patchMat); Object.assign(skirt, { defines: w.patchMat.defines, userData: w.patchMat.userData, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }); // (embankments, drawn as the terrain is where its grid is too coarse to show them)
@@ -93,7 +92,7 @@ export class RoadsK {
   fresh(who) { const { E, p } = this; if (!p) return []; const n = E.rgFresh(p, who); if (!n) return []; const V = outOf(E, Uint32Array, E.rgTold(p), n * 6); return Array.from({ length: n }, (_, k) => ({ tile: V[k * 6], at: V[k * 6 + 1], bytes: V[k * 6 + 2], poles: V[k * 6 + 3], heads: V[k * 6 + 4], n: V[k * 6 + 5] })); }
   took(who) { if (this.p) this.E.rgTook(this.p, who); }
   // (World.dispose: the jobs with the flight, their lanes given back)
-  dispose() { this.gone = true; this.jobs.dispose(); this.off?.(); this.stop(); }
+  dispose() { this.gone = true; this.off?.(); this.stop(); }
   // (all it has in the module; begun again at the next frame, unless it's gone: the tests', whose World's module was made again)
   stop() { if (this.f) { closed(this.who); this.E.rfEnd(this.f); this.post?.close(); this.f = 0; } if (this.p) { this.K.ends.delete(this.over); this.E.rgFree(this.p); } this.p = 0; this.list = null; }
 

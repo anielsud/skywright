@@ -7,7 +7,9 @@
 //   the border   kern/border.h, whole: the page's thread brings a block and takes the newest packet (cross), under a lock held only for that; the frame hears it at its start and puts out
 //                its own at its end. Neither waits for the other's work
 #include "frame.h"
+#include "pictures.h"
 #include "placeHost.h"
+#include "run.h"
 #include "sg_native.h"
 #include "sg_platform.h"
 #include "skygfx.h"
@@ -26,7 +28,7 @@
 #include <time.h>
 #include <vector>
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyFrame", __VA_ARGS__)
-extern "C" { void* game_borderNew(); void* game_borderAt(void*, int); void game_borderIn(void*); void game_borderHear(void*); void game_borderOut(void*, double, double); void game_borderTakes(void*, uint32_t); uint32_t game_borderGives(void*); void game_borderGone(void*); }
+extern "C" { void game_pfWindow(int samples); void* game_borderNew(); void* game_borderAt(void*, int); void game_borderIn(void*); void game_borderHear(void*); void game_borderOut(void*, double, double); void game_borderTakes(void*, uint32_t); uint32_t game_borderGives(void*); void game_borderGone(void*); }
 namespace {
 void* gBorder = nullptr; std::mutex gCross; const uint32_t ROOM = 1 << 16; /* (border.h BLOCK) */
 double now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec * 1e-6; }
@@ -41,7 +43,7 @@ void give(double* d, const double* s) { for (int i = 0; i < NUMBERS; i++) __atom
 struct App {
     std::mutex lock; std::condition_variable done; std::deque<std::function<void()>> jobs; std::vector<Touch> touches; ALooper* loop = nullptr; bool started = false;
     /* the thread's own */
-    ANativeWindow* win = nullptr; AAssetManager* files = nullptr; bool core = false, front = false, asked = false; int w = 0, h = 0, pw = 0, ph = 0; double last = 0, t = 0, in[NUMBERS]{}, out[NUMBERS]{};
+    ANativeWindow* win = nullptr; AAssetManager* files = nullptr; bool core = false, front = false, asked = false; int w = 0, h = 0, pw = 0, ph = 0; bool smooth = true; uint32_t can = 0; /* (samples a window can have: asked once, for it waits for all that is being drawn) */ double last = 0, t = 0, in[NUMBERS]{}, out[NUMBERS]{};
     uint32_t frames = 0, drawn = 0, windows = 0, torn = 0, errors = 0, nTouch[4] = {}, away = 0; std::string error; float at[2] = {}; std::vector<uint8_t> ev = std::vector<uint8_t>(1 << 16);
 
     void run() { loop = ALooper_prepare(0); { std::lock_guard<std::mutex> l(lock); started = true; } done.notify_all(); for (;;) { ALooper_pollOnce(-1, 0, 0, 0); for (;;) { std::function<void()> j; { std::lock_guard<std::mutex> l(lock); if (jobs.empty()) break; j = std::move(jobs.front()); jobs.pop_front(); } j(); } } }
@@ -51,31 +53,36 @@ struct App {
 
     void window(ANativeWindow* n, int nw, int nh) {
         if (n && core && n == win && nw == w && nh == h) { ANativeWindow_release(n); return; }
-        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; gameMake(files); }
+        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; can = sg_native_samples(); game_pfWindow(int(can)); patient(); gameMake(files); picturesOpen(); }
         else if (core && sg_native_window(n, uint32_t(nw), uint32_t(nh))) LOG("window: %s", sg_last_error());
         if (win) ANativeWindow_release(win); win = n; if (!n) { away++; return; }
         windows++; w = nw; h = nh; pw = ph = 0; sized(); last = 0; ask();
     }
+    /* no frame while two are still with the GPU, however long it takes over them. The core's own rule draws one all the same after a quarter to a whole second, for browsers whose fences may never tell; Android's
+       do, and with a GPU slower than that the frames queued up by the hundred: the web view, which draws with the same GPU, then heard no finger for minutes and showed what was long past */
+    void patient() { struct { SgRecordHeader r; SgFramePolicy v; } q{ { SG_OP_FRAME_POLICY, 0, sizeof(SgFramePolicy) }, { SG_FRAME_PENDING, 2, 10000, 0 } }; sg_tape((const uint8_t*)&q, sizeof q, 1); }
     /* the picture as big as the game wants it, the screen stretching it over the window */
     void sized() {
         const double k = std::min(1.0, std::max(0.2, gameShare())); const int nw = std::max(1, int(w * k + 0.5)), nh = std::max(1, int(h * k + 0.5)); if (nw == pw && nh == ph) return; pw = nw; ph = nh; ANativeWindow_setBuffersGeometry(win, k < 1 ? pw : 0, k < 1 ? ph : 0, 0);
         struct { SgRecordHeader r; SgViewport v; } q{ { SG_OP_VIEWPORT, 0, sizeof(SgViewport) }, { 0, 0, 0, uint32_t(pw), uint32_t(ph) } }; sg_tape((const uint8_t*)&q, sizeof q, 1);
     }
+    /* Settings > Smooth edges: the window taken again with its four samples, or without (nothing else has to start again) */
+    void edges(bool on) { if (on == smooth) return; smooth = on; sg_native_smooth(on); if (sg_native_window(win, uint32_t(w), uint32_t(h))) LOG("window: %s", sg_last_error()); pw = ph = 0; sized(); }
     void ask() { if (asked || !win || !front) return; asked = true; AChoreographer_postFrameCallback64(AChoreographer_getInstance(), [](int64_t ns, void* me) { ((App*)me)->tick(ns * 1e-6); }, this); }
     void tick(double ms) {
         asked = false; if (!win || !front) return; ask(); /* (at once: a frame that runs long doesn't miss the refresh after) */
         const double dt = last ? std::min(0.1, std::max(0.0, (ms - last) / 1e3)) : 1 / 60.0; last = ms; t += dt; frames++;
         std::vector<Touch> now_; { std::lock_guard<std::mutex> l(lock); now_.swap(touches); } for (auto& q : now_) { nTouch[q.what]++; if (q.what < 3) { at[0] = q.x; at[1] = q.y; } }
         Block* b = gBlock; { double v[NUMBERS]; const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->page.load(std::memory_order_acquire); take(v, b->in); std::atomic_thread_fence(std::memory_order_acquire); if (!(c & 1) && b->page.load(std::memory_order_relaxed) == c) memcpy(in, v, sizeof in); else torn++; if (own) gCopy.unlock(); } /* (caught in the middle of being written: last frame's do) */
-        sized(); const Frame f{ dt, t, now(), w, h, pw, ph, now_.data(), int(now_.size()), in, out, sg_frame_ready() != 0 }; { std::lock_guard<std::mutex> l(gCross); game_borderIn(gBorder); } game_borderHear(gBorder); filesDeliver(); gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } sg_frame(nullptr, 0); events();
+        const double t0 = now(); sized(); const Frame f{ dt, t, now(), w, h, pw, ph, now_.data(), int(now_.size()), in, out, sg_frame_ready() != 0, windows }; { std::lock_guard<std::mutex> l(gCross); game_borderIn(gBorder); } game_borderHear(gBorder); filesDeliver(); const bool goes = gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } if (goes) sg_frame(nullptr, 0); events();
         { const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->native.load(std::memory_order_relaxed); b->native.store(c + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); give(b->out, out); b->native.store(c + 2, std::memory_order_release); if (own) gCopy.unlock(); }
-        SgStats s; sg_stats(&s); drawn += s.rendered; if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; }
+        SgStats s; sg_stats(&s); drawn += goes && s.rendered; if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; } const double d[5] = { now() - t0, s.cpuMs, double(s.draws), double(s.triangles), double(!goes || s.rendered != 0) }; runDrew(d, s.gpuMs > 0 ? s.gpuMs : 0); edges(runSmooth());
     }
-    void events() { for (uint32_t n; (n = sg_events(ev.data(), uint32_t(ev.size())));) { if (n & SG_EVENTS_TOO_BIG) { ev.resize(n & ~SG_EVENTS_TOO_BIG); continue; } for (uint32_t a = 0; a < n;) { SgRecordHeader h; memcpy(&h, &ev[a], 8); gameEvent(h.op, &ev[a + 8], h.size); a += 8 + h.size; } } }
+    void events() { for (uint32_t n; (n = sg_events(ev.data(), uint32_t(ev.size())));) { if (n & SG_EVENTS_TOO_BIG) { ev.resize(n & ~SG_EVENTS_TOO_BIG); continue; } for (uint32_t a = 0; a < n;) { SgRecordHeader h; memcpy(&h, &ev[a], 8); picturesEvent(h.op, &ev[a + 8]); gameEvent(h.op, &ev[a + 8], h.size); a += 8 + h.size; } } }
     std::string says() {
-        SgStats s{}; if (core) sg_stats(&s); uint32_t sh[7]; sg_native_shader_counts(sh); char b[900];
-        snprintf(b, sizeof b, "{\"core\":%d,\"window\":%d,\"front\":%d,\"size\":[%d,%d],\"picture\":[%d,%d],\"frames\":%u,\"drawn\":%u,\"time\":%.3f,\"windows\":%u,\"away\":%u,\"torn\":%u,\"touches\":[%u,%u,%u,%u],\"at\":[%.0f,%.0f],\"in\":[%g,%g,%g],\"shared\":%d,\"made\":%u,\"kept\":%u,\"store\":[%u,%u,%u,%u,%u],\"pending\":%u,\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"error\":\"%.200s\",\"game\":%s}",
-            core, win != nullptr, front, w, h, pw, ph, frames, drawn, t, windows, away, torn, nTouch[0], nTouch[1], nTouch[2], nTouch[3], at[0], at[1], in[0], in[1], in[2], gBlock != &gOwn, sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], s.compilesPending, s.draws, s.triangles, errors, error.c_str(), core ? gameSays().c_str() : "null"); return b;
+        SgStats s{}; if (core) sg_stats(&s); uint32_t sh[7]; sg_native_shader_counts(sh); char b[960]; /* (idle: frames since one was drawn, in the hangar, where nothing moves; at_: the frame drawn last, the last the GPU is done with, whether the picture has its passes on; samples: whether they are asked for, and how many the device's windows can have) */
+        snprintf(b, sizeof b, "{\"core\":%d,\"window\":%d,\"front\":%d,\"size\":[%d,%d],\"picture\":[%d,%d],\"frames\":%u,\"drawn\":%u,\"time\":%.3f,\"windows\":%u,\"away\":%u,\"torn\":%u,\"touches\":[%u,%u,%u,%u],\"at\":[%.0f,%.0f],\"in\":[%g,%g,%g],\"shared\":%d,\"made\":%u,\"kept\":%u,\"store\":[%u,%u,%u,%u,%u],\"pending\":%u,\"idle\":%u,\"at_\":[%u,%u,%u],\"samples\":[%d,%u],\"draws\":%u,\"triangles\":%u,\"errors\":%u,\"error\":\"%.200s\",\"game\":",
+            core, win != nullptr, front, w, h, pw, ph, frames, drawn, t, windows, away, torn, nTouch[0], nTouch[1], nTouch[2], nTouch[3], at[0], at[1], in[0], in[1], in[2], gBlock != &gOwn, sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], s.compilesPending, core ? gameIdle() : 0, s.frame, s.gpuDoneFrame, s.postOn, smooth, can, s.draws, s.triangles, errors, error.c_str()); return b + (core ? gameSays() : std::string("null")) + "}";
     }
 } A;
 }
@@ -104,6 +111,9 @@ static jstring crossed(JNIEnv* E, jstring block, uint32_t (*f)(uint8_t* room, ui
 }
 JNI(jstring, cross)(JNIEnv* E, jclass, jstring block) { return crossed(E, block, [](uint8_t*, uint32_t n, int, const uint8_t*& b) { game_borderTakes(gBorder, n); b = (const uint8_t*)game_borderAt(gBorder, 1); return game_borderGives(gBorder); }, 0); }
 /* the same with nothing done: what it costs by size */
+/* a vehicle's picture for the menu, once it is there (pictures.cpp): a byte a character; "": not yet */
+JNI(jboolean, whole)(JNIEnv*, jclass) { return gameWhole(); }
+JNI(jstring, drawn)(JNIEnv* E, jclass, jdouble id) { const std::string s = picturesTake(id); std::vector<jchar> c(s.size()); for (size_t i = 0; i < s.size(); i++) c[i] = uint8_t(s[i]); return E->NewString(c.data(), jsize(c.size())); }
 JNI(jstring, echo)(JNIEnv* E, jclass, jstring block, jint bytes) { return crossed(E, block, [](uint8_t* room, uint32_t, int k, const uint8_t*& b) { b = room; return std::min(uint32_t(k), ROOM); }, std::max(0, int(bytes))); }
 #ifndef SKY_REAL
 /* the test: a place loaded, and let go again */

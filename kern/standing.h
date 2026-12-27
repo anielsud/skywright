@@ -1,0 +1,59 @@
+// What stands about a place that is a vehicle's likeness: the planes parked on the airport's apron, the stock boats moored in its marina. Each is stored finished, like the rigs (rigs.h; assets/traffic/stands.bin.gz,
+// tools/traffic/stands.mjs), and all of one layer's are drawn as one thing a paint, a stretch of it for each that stands there, culled by itself. A plane's stand-in from afar is the airport's (airport.h apParked).
+#pragma once
+#include "rigs.h"
+#include "airside.h"
+namespace game { namespace standing {
+enum { PLANES = 4 }; // (the file's: the planes, the small boats, the big one)
+static const double STANDS[6][3] = {{200, -160, 1.2}, {200, -80, 1.6}, {190, 40, 1.4}, {230, 160, 1.8}, {200, 100, 1.5}, {200, -20, 1.3}}; // (where on the apron, x, z and how it's turned: airside.h paints them, tools/models/airport.mjs services them)
+static const double MOORED[4] = {2500, 4000, 6000, 8000}; // (m: how far off a marina's boats are drawn, by tier: past it, specks)
+struct One { i32 kind; double at[16]; };
+static const u8* FILE_ = 0;
+struct Read { const u8* was; Read() : was(rigs::FILE) { rigs::FILE = FILE_; } ~Read() { rigs::FILE = was; } }; // (its records are the rigs')
+static int kinds() { Read f; return rigs::head().nRig; }
+// one of kind k at (x, y: what it stands or floats on, z), turned by a
+static One stood(int k, double x, double y, double z, double a) { const double c = fcos(a), s = fsin(a); return {k, {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y + rigs::rigOf(k).phase, z, 1}}; }
+static int apron(const airport::Airport& A, One* o) { Read f; for (int i = 0; i < 6; i++) o[i] = stood(i % PLANES, STANDS[i][0], A.y, STANDS[i][1], STANDS[i][2]); return 6; }
+// quay: placeBuilt.h's -> its boats (o: room for them all, or 0)
+static int moored(const double* q, One* o) {
+  if (!q) return 0; Read f; const int small = rigs::head().nRig - PLANES - 1, n = (int)q[9]; q += 10 + n * 3; const int m = (int)*q++; if (o) for (int i = 0; i < m; i++, q += 5) o[i] = stood(PLANES + (q[0] < 0 ? small : (int)fl(q[0] * small)), q[1], q[2], q[3], q[4]); return m;
+}
+// its planes' stand-ins, told to the airport once
+static void afar(airport::Airport& A) {
+  if (A.planes.n) return; One o[6]; const int n = apron(A, o); Read f; int m = 0; for (int i = 0; i < n; i++) m += 5 + rigs::rigOf(o[i].kind).nLamp; double *d = anew<double>(m + 1), *w = d;
+  for (int i = 0; i < n; i++) { const rigs::Rigged& R = rigs::rigOf(o[i].kind); const double* q = rigs::at<double>(R.lamps); int faces = 0; for (int k = 0; k < R.nLamp; k += 2 + (int)q[k + 1] * 3) faces++; *w++ = o[i].at[12]; *w++ = o[i].at[13]; *w++ = o[i].at[14]; *w++ = STANDS[i][2]; *w++ = faces; memcpy(w, q, R.nLamp * 8); w += R.nLamp; }
+  apParked(&A, n, d);
+}
+static int pictures(int from, int to, int* o) { if (!FILE_) return 0; Read f; int n = 0; for (int k = from; k < to; k++) n += rigs::pictures(k, o + n, o, n); return n; }
+// n of them, a thing a paint: every piece that wears it, one after another in one list
+static void open(Roam& T, const One* L, int n) {
+  Read f; rigs::Dresser D(T); if (!n) return; float* M = anew<float>(n * 16); for (int i = 0; i < n * 16; i++) M[i] = (float)L[i / 16].at[i % 16]; T.rowsOf(n, M);
+  struct Bits { const rigs::Bit* b; int of; }; Vec<Bits> all; for (int i = 0; i < n; i++) { const rigs::Rigged& R = rigs::rigOf(L[i].kind); const rigs::Bit* B = rigs::at<rigs::Bit>(R.at); for (int k = 0; k < R.n; k++) all.push({B + k, i}); }
+  bool* done = azero<bool>(all.n + 1); static const int WIDE[5] = {4, 1, 1, 2, 2};
+  const auto alike = [](const rigs::Bit& a, const rigs::Bit& b) { if (a.coat != b.coat) return false; for (int q = 0; q < painting::NA; q++) if (!a.list[q][0] != !b.list[q][0] || (a.list[q][0] && (a.list[q][1] != b.list[q][1] || a.list[q][2] != b.list[q][2] || a.list[q][3] != b.list[q][3]))) return false; return true; };
+  for (int i = 0; i < all.n; i++) {
+    if (done[i]) continue; const rigs::Bit& first = *all.p[i].b; Vec<int> own, runs; int nv = 0, ni = 0; // (own: the first with each shape)
+    for (int k = i; k < all.n; k++) if (!done[k] && alike(first, *all.p[k].b)) { done[k] = true; runs.push(k); bool had = false; for (int q = 0; q < own.n; q++) had |= all.p[own.p[q]].b == all.p[k].b; if (!had) { own.push(k); nv += all.p[k].b->nv; ni += all.p[k].b->ni ? all.p[k].b->ni : all.p[k].b->nv; } }
+    painting::Attr A[painting::NA] = {}; u32* ix = anew<u32>(ni + 1); painting::Range *at = anew<painting::Range>(own.n), *R = anew<painting::Range>(runs.n);
+    for (int q = 0; q < painting::NA; q++) if (first.list[q][0]) { const int w = first.list[q][1] * WIDE[first.list[q][2]]; u8 *p = (u8*)aalloc((u32)(nv * w + 8)), *o = p; for (int k = 0; k < own.n; k++) { const rigs::Bit& b = *all.p[own.p[k]].b; memcpy(o, rigs::FILE + b.list[q][0], b.nv * w); o += b.nv * w; } A[q] = {p, first.list[q][1], first.list[q][2], first.list[q][3]}; }
+    { int v = 0, c = 0; for (int k = 0; k < own.n; k++) { const rigs::Bit& b = *all.p[own.p[k]].b; const int m = b.ni ? b.ni : b.nv; at[k] = {0, v, b.nv, c, m}; const u8* p = rigs::FILE + b.ix; for (int e = 0; e < m; e++) ix[c + e] = (!b.ni ? (u32)e : b.wide == 4 ? ((const u32*)p)[e] : ((const u16*)p)[e]) + (u32)v; v += b.nv; c += m; } }
+    double* P = anew<double>(runs.n * 16); float* box = anew<float>(runs.n * 6);
+    for (int k = 0; k < runs.n; k++) { const Bits& r = all.p[runs.p[k]]; int q = 0; while (all.p[own.p[q]].b != r.b) q++; R[k] = at[q]; R[k].part = r.of; memcpy(P + k * 16, L[r.of].at, 128); for (int e = 0; e < 3; e++) { box[k * 6 + e] = r.b->box[e] - r.b->box[3 + e]; box[k * 6 + 3 + e] = r.b->box[e] + r.b->box[3 + e]; } }
+    const int item = T.vehicle(D.painted(first.coat), A, ix, 4, R, runs.n, P, box, 0, 0, false, UNIT); T.items.p[item].form = AS_PARKED; /* (one after the other: the list may move as it grows) */
+  }
+}
+static bool opened(const u8* f, u32 n) { return rigs::kept(FILE_, f, n); }
+// the parked planes: gone where only the area's far form is drawn, and their stand-ins there from PLANES_FAR on
+static void planes(Roam& T, airport::Airport& A) { if (!FILE_) return; afar(A); One o[6]; open(T, o, apron(A, o)); T.F.area = {{270, A.y + 10, 0}, airside::AREA_FAR, 1, 0}; T.F.park = {{A.park[0], A.park[1], A.park[2]}, airside::PLANES_FAR, 1, 0}; }
+static void boats(Roam& T, const double* quay) { if (!FILE_ || !quay) return; One* o = anew<One>(moored(quay, 0) + 1); open(T, o, moored(quay, o)); T.F.area = {{quay[0], quay[2], quay[1]}, MOORED[roam::tier(T)], 1, 0}; }
+}
+}
+// the file, unpacked -> whether it is one.
+EX(standsNew) int standsNew(const u8* file, u32 n) { return game::standing::opened(file, n); }
+// for a test: how many planes and their triangles, how far the lowest of them is off the apron, then the boats', and how far the lowest is under the water
+EX(standsSay) double* standsSay(game::airport::Airport* A, const double* quay) {
+  using namespace game; using namespace game::standing; double* o = azero<double>(6); if (!FILE_) return o; One* L = anew<One>(moored(quay, 0) + 7);
+  for (int s = 0; s < 2; s++) { const int n = s ? moored(quay, L) : A ? apron(*A, L) : 0; const double on = s ? quay ? quay[2] : 0 : A ? A->y : 0; Read f; double low = INF; o[s * 3] = n;
+    for (int i = 0; i < n; i++) { const rigs::Rigged& R = rigs::rigOf(L[i].kind); const rigs::Bit* B = rigs::at<rigs::Bit>(R.at); for (int k = 0; k < R.n; k++) { o[s * 3 + 1] += (B[k].ni ? B[k].ni : B[k].nv) / 3; low = lo(low, L[i].at[13] + B[k].box[1] - B[k].box[4] - on); } } o[s * 3 + 2] = s ? -low : low; }
+  return o;
+}

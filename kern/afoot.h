@@ -93,6 +93,10 @@ struct Walker {
 };
 
 // ---- the crowd's, knocked over: six at once, at most
+// a car hits whoever is on foot, at sp m/s (thrown at 14 at the most, the faster the higher) -> whether they went down; a slow one shoves them aside
+static bool hitBy(Walker* w, double vx, double vz, double y, double sp) { if (!w) return false; const double k = sp > 14 ? 14 / sp : 1; return w->knock({vx * k, 0, vz * k}, y, 1 + lo(2.5, sp * 0.12)); }
+static void shovedBy(Walker* w, double x, double z) { if (w) w->push(x, z); }
+
 struct Fallers {
   static const int MOST = 6; double n, order[MOST]; // (order: which of `one` are down, as they fell. The page reads these: crowd.js)
   struct One { V3 at; double turn, state; Met who; i32 stamp, car; Figure fig; Doll D; double floorY, top; } one[MOST];
@@ -126,7 +130,7 @@ struct Afoot {
     for (int k = 0; k < (int)P.out.parts; k++) {
       const bool whole = h.dead == 0; if (foot) { you->go(dt, in.sx, in.sy, in.yaw, (in.run != 0 ? 1 : 0) | (in.jump != 0 ? 2 : 0), bodyOf(A, id), whole, crowd, in.t); in.jump = 0; if (you->fixing > 0) you->mend(dt, whole, V(h, v), *P.fx); }
       if (crowd && down->step(crowd, in.t, dt, &A, id, foot ? you : 0)) { Play::sound(S_IMPACT, foot ? 0.15 : 0.3, foot ? you->F.x : x); if (!foot) V(h, v) = V(h, v) * 0.99; }
-      if (!foot || !P.street) continue; const Foot& F = you->F; const bool up = you->down < 0; const V3 p = up ? F.x : you->D.x[PELVIS]; double w[6] = {F.x.x, F.x.y, F.x.z, p.x, p.z, up ? 1.0 : 0.0}; P.street->contacts(whole ? &A : 0, id, w); // (a car that hits you, or shoves you aside, says so to the page: trafficK.js asked)
+      if (!foot || !P.street) continue; const Foot& F = you->F; const bool up = you->down < 0; const V3 p = up ? F.x : you->D.x[PELVIS]; double w[6] = {F.x.x, F.x.y, F.x.z, p.x, p.z, up ? 1.0 : 0.0}; P.street->contacts(whole ? &A : 0, id, w, you);
       const double b = FL.O[0]; const bool hit = FL.O[1] != 0; if (b > 1) { Play::sound(S_IMPACT, lo(0.6, 0.1 + b / 40), x); ev(Q_BUMP).a[0] = b; } if (hit) { Play::sound(S_IMPACT, 0.3, F.x); P.shake(0.3); ev(Q_KNOCKED); }
     }
   }
@@ -144,6 +148,7 @@ struct Afoot {
 
 // ---- you. folk: the figure (0: none, tests), its bones; its legs' lengths, its soles' and head's height; tall: how tall it's to be
 EX(afNew) Walker* afNew(double folk, V3* bones, double thigh, double shin, double floorY, double top, double tall) { Walker* w = (Walker*)halloc(sizeof(Walker)); memset((void*)w, 0, sizeof *w); w->down = -1; w->F.onGround = 1; w->fig.folk = folk; w->fig.bones = bones; w->fig.thigh = thigh; w->fig.shin = shin; w->fig.scale = 1; if (folk != 0) w->fig.size(tall, floorY, top); return w; }
+EX(afRoot) void afRoot(const Walker* w, double* m) { w->fig.place(m); } // (where the figure is, 16 numbers)
 EX(afEnd) void afEnd(void* p) { hfree(p); }
 EX(afPlace) void afPlace(Walker* w, double x, double z, double way, double y) { w->place(x, z, way, y); }
 EX(afSync) void afSync(Walker* w, double dt) { w->sync(dt); }
@@ -162,5 +167,7 @@ EX(flFigure) void flFigure(Fallers* L, int k, double folk, V3* bones, double thi
 EX(flOne) double* flOne(Fallers* L, int k) { return &L->one[k].at.x; }
 EX(flKnock) int flKnock(Fallers* L, Crowd* C, const Met* o, double vx, double vy, double vz, double y, double hop, int car) { return L->knock(C, *o, {vx, vy, vz}, y, hop, car); }
 EX(flStep) int flStep(Fallers* L, Crowd* C, double t, double dt, double* d, const i32* n, const Walker* w) { if (!d) return L->step(C, t, dt, 0, 0, w); const Vehicle A = vehicleAt(d, n); return L->step(C, t, dt, &A, 0, w); }
+// the i-th of those down: its figure, and where that is (16 numbers); 0: no more
+EX(flDown) double flDown(const Fallers* L, int i, double* m) { if (!L || i >= (int)L->n) return 0; const Figure& g = L->one[(int)L->order[i]].fig; g.place(m); return g.folk; }
 EX(flClear) void flClear(Fallers* L, Crowd* C) { L->clear(C); }
 }

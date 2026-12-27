@@ -183,6 +183,10 @@ void screenDropTargets() {
     Engine* e = C->engine; ScreenState& S = gScreen;
     auto gone = [e](auto*& p) { if (p) { e->destroy(p); p = nullptr; } };
     gone(S.rt); for (auto& r : S.trt) gone(r);
+    /* (no pass keeps one of them in a sampler: Filament looks at all of an instance's textures whenever its uniforms move, drawn or not) */
+    const TextureSampler any(TextureSampler::MinFilter::NEAREST, TextureSampler::MagFilter::NEAREST);
+    static const char* const READS[SP_COUNT][3] = { { "depth" }, { "src" }, { "src", "depth" }, { "src" }, { "src", "ao", "rays" } };
+    for (int k = 0; k < SP_COUNT; k++) if (S.mi[k]) for (const char* n : READS[k]) if (n) S.mi[k]->setParameter(n, S.one, any);
     gone(S.color); gone(S.depth); for (auto& t : S.tex) gone(t);
     S.w = S.h = S.bytes = 0; S.bound = 0xFFFFFFFFu;
 }
@@ -225,7 +229,7 @@ bool screenMakePass(int k, uint32_t material) {
 
 Texture* screenTexture(uint32_t w, uint32_t h, Texture::InternalFormat f, bool depth, uint32_t bpp) {
     gScreen.bytes += w * h * bpp;
-    return Texture::Builder().width(w).height(h).levels(1).format(f).sampler(Texture::Sampler::SAMPLER_2D)
+    return Texture::Builder().name(utils::StaticString("screen effects")).width(w).height(h).levels(1).format(f).sampler(Texture::Sampler::SAMPLER_2D)
         .usage((depth ? Texture::Usage::DEPTH_ATTACHMENT : Texture::Usage::COLOR_ATTACHMENT) | Texture::Usage::SAMPLEABLE).build(*C->engine);
 }
 

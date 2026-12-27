@@ -73,7 +73,7 @@ let flown = null, lastPerf = null, dlState = null; // (flown: what flies, for fl
 const about = (design, stats, code) => { flown = designSummary(design, stats, buildStats.base, code); return { plane: planeLabel(design), kind: planeKind(stats), design_hash: flown.design_hash, base: flown.base }; };
 const tellHow = () => fly.tell(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, PACES.indexOf(paceMode())), applyQuality = () => { tellHow(); link.frame(); };
 const leaveTunnel = () => { link.do('run.tunnel', 0); link.frame(); };
-const game = gameSide({ link, LS, settings, canvas, isTouch, flightCfg, analytics, audio, hud, net, onAction, firstTier: () => firstTier, view: () => [window.innerWidth, window.innerHeight], tell: tellHow, pace: paceMode, dl: () => dlState, leaveTunnel,
+const game = gameSide({ yard: () => yard, link, LS, settings, canvas, isTouch, flightCfg, analytics, audio, hud, net, onAction, firstTier: () => firstTier, view: () => [window.innerWidth, window.innerHeight], tell: tellHow, pace: paceMode, dl: () => dlState, leaveTunnel,
   stepped: () => { controls.draw(); fly.draw(); hud.draw(); gvis.draw(link.P.readouts.look); }, label: (d) => planeLabel(d), about, name: () => yard.design.name, look: () => gvis, perf: () => lastPerf });
 
 // ---------- hangar ----------
@@ -110,7 +110,7 @@ const { autoCheckUpdate, maybeShowWhatsNew } = upd;
 const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, changed: game.changed, game, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
   autoTier: () => (opened ? TIERS[link.P.run.autoTier] : firstTier) });
-const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar: new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading')), expected, touch: touchOn, placeName: (l) => LOCATIONS[l]?.name, report: () => blackBox(link), upd, settingsModal, helpModal, canvas,
+const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar: new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading')), expected, touch: touchOn, placeName: (l) => LOCATIONS[l]?.name, report: () => blackBox(link), upd, settingsModal, helpModal, canvas, shot: game.shot,
   onOver: () => gvis.draw(null),
   // a flight has begun: how it's flown is the game's to say (track), what flies and how it was built the page's
   onBegan({ track }, showTouch) { const d = flown; if (d) analytics.capture('flight_start', { ...track, isolated: !!globalThis.crossOriginIsolated, design: d, build: buildStats.take(), parts: d.parts, part_types: Object.keys(d.part_counts), quality: settings.quality, touch: showTouch, control_mode: settings.controlMode }); } });
@@ -119,7 +119,8 @@ flightLog(link, (name, props) => analytics.capture(name, props), perfKept);
 analytics.onLeave = () => { game.leaving(); wind.note('closed'); };
 
 // ---------- wind tunnel ----------
-const wind = tunnelPage({ link, audio, settings, analytics, canvas, leave: leaveTunnel, shown(on) { $('#hangar-ui').style.display = on ? 'none' : ''; audio.music(!on); } });
+const wind = tunnelPage({ link, audio, settings, analytics, canvas, leave: leaveTunnel, shown(on) { $('#hangar-ui').style.display = on ? 'none' : ''; audio.music(!on); },
+  design: { name: () => yard.design.name, async about() { const { design, stats } = yard, a = about(design, stats, await yard.code({ ...design, name: '' })); return { plane: a.plane, kind: a.kind, design_hash: a.design_hash }; } } });
 
 // ---------- main loop ----------
 // one crossing a frame: what the page heard goes over, the game's whole frame happens (runK.js), and what's drawn here is that frame's

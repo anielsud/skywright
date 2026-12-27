@@ -43,8 +43,8 @@ struct Shape {
     for (const Face& f : F) { const int a = at(); for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { double p[3], q[3] = {0, 0, 0}; p[f.u] = (x * S[f.u] - S[f.u] / 2) * f.su; p[f.v] = (y * S[f.v] - S[f.v] / 2) * f.sv; p[f.f] = S[f.f] / 2 * f.sf; q[f.f] = f.sf; corner(p[0], p[1], p[2], q[0], q[1], q[2], x, 1 - y); } tri(a, a + 2, a + 1); tri(a + 2, a + 3, a + 1); }
   }
   // (rt: at the top; 0: a cone, with no lid there; hs: so many steps up its side; open: no lids)
-  void cylinder(double rt, double rb, double h, int seg, int hs = 1, bool open = false) {
-    const double lean = (rb - rt) / h, half = h / 2; const int a = at(); for (int y = 0; y <= hs; y++) { const double w = (double)y / hs, r = w * (rb - rt) + rt; for (int x = 0; x <= seg; x++) { const double u = (double)x / seg, t = u * (PI * 2) + 0, s = fsin(t), c = fcos(t), l = 1 / sq(s * s + lean * lean + c * c); corner(r * s, -w * h + half, r * c, s * l, lean * l, c * l, u, 1 - w); } }
+  void cylinder(double rt, double rb, double h, int seg, int hs = 1, bool open = false, double t0 = 0, double tl = PI * 2) { /* (t0, tl: from where round it, how far: of an open one) */
+    const double lean = (rb - rt) / h, half = h / 2; const int a = at(); for (int y = 0; y <= hs; y++) { const double w = (double)y / hs, r = w * (rb - rt) + rt; for (int x = 0; x <= seg; x++) { const double u = (double)x / seg, t = u * tl + t0, s = fsin(t), c = fcos(t), l = 1 / sq(s * s + lean * lean + c * c); corner(r * s, -w * h + half, r * c, s * l, lean * l, c * l, u, 1 - w); } }
     for (int x = 0; x < seg; x++) for (int y = 0; y < hs; y++) { const int p = a + y * (seg + 1) + x, q = p + seg + 1; if (rt > 0 || y) tri(p, q, p + 1); if (rb > 0 || y != hs - 1) tri(q, q + 1, p + 1); }
     if (open) return;
     for (int e = 0; e < 2; e++) { const double r = e ? rb : rt, g = e ? -1 : 1; if (!(r > 0)) continue; const int m = at(); for (int x = 1; x <= seg; x++) corner(0, half * g, 0, 0, g, 0, 0.5, 0.5); const int o = at(); for (int x = 0; x <= seg; x++) { const double t = (double)x / seg * (PI * 2) + 0, c = fcos(t), s = fsin(t); corner(r * s, half * g, r * c, 0, g, 0, c * 0.5 + 0.5, s * 0.5 * g + 0.5); } for (int x = 0; x < seg; x++) if (e) tri(o + x + 1, o + x, m + x); else tri(o + x, o + x + 1, m + x); }
@@ -52,6 +52,16 @@ struct Shape {
   void sphere(double r, int w, int h, double p0 = 0, double pl = PI * 2, double t0 = 0, double tl = PI) {
     const double te = lo(t0 + tl, PI); const int a0 = at(); for (int y = 0; y <= h; y++) { const double v = (double)y / h, off = !y && t0 == 0 ? 0.5 / w : y == h && te == PI ? -0.5 / w : 0; for (int x = 0; x <= w; x++) { const double u = (double)x / w, s = fsin(t0 + v * tl), X = -r * fcos(p0 + u * pl) * s, Y = r * fcos(t0 + v * tl), Z = r * fsin(p0 + u * pl) * s, l = sq(X * X + Y * Y + Z * Z), k = 1 / (l != 0 ? l : 1); corner(X, Y, Z, X * k, Y * k, Z * k, u + off, 1 - v); } }
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { const int b = a0 + y * (w + 1) + x, a = b + 1, c = b + w + 1, d = c + 1; if (y || t0 > 0) tri(a, b, d); if (y != h - 1 || te < PI) tri(b, c, d); }
+  }
+  // (its profile, outermost first to last, turned round: each stretch's two ends face half way to the next one's)
+  void lathe(const double (*p)[2], int n, int seg) {
+    double* N_ = anew<double>(n * 2); double px = 0, py = 0; for (int j = 0; j < n; j++) { if (j == n - 1) { N_[j * 2] = px; N_[j * 2 + 1] = py; continue; } double x = p[j + 1][1] - p[j][1], y = p[j][0] - p[j + 1][0]; const double cx = x, cy = y; if (j) { x += px; y += py; } double l = sq(x * x + y * y); if (l == 0) l = 1; N_[j * 2] = x / l; N_[j * 2 + 1] = y / l; px = cx; py = cy; }
+    const int a = at(); for (int i = 0; i <= seg; i++) { const double t = i * (1.0 / seg) * PI * 2, s = fsin(t), c = fcos(t); for (int j = 0; j < n; j++) corner(p[j][0] * s, p[j][1], p[j][0] * c, N_[j * 2] * s, N_[j * 2 + 1], N_[j * 2] * c, (double)i / seg, (double)j / (n - 1)); }
+    for (int i = 0; i < seg; i++) for (int j = 0; j < n - 1; j++) { const int b = a + j + i * n; tri(b, b + n, b + 1); tri(b + n + 1, b + 1, b + n); }
+  }
+  void torus(double r, double tube, int rs, int ts) {
+    const int a = at(); for (int j = 0; j <= rs; j++) for (int i = 0; i <= ts; i++) { const double u = (double)i / ts * (PI * 2), v = (double)j / rs * PI * 2, x = (r + tube * fcos(v)) * fcos(u), y = (r + tube * fcos(v)) * fsin(u), z = tube * fsin(v); const V3 n = unit(V3{x, y, z} - V3{r * fcos(u), r * fsin(u), 0}); corner(x, y, z, n.x, n.y, n.z, (double)i / ts, (double)j / rs); }
+    for (int j = 1; j <= rs; j++) for (int i = 1; i <= ts; i++) { const int m = a + (ts + 1) * j + i - 1, x = a + (ts + 1) * (j - 1) + i - 1; tri(m, x, m + 1); tri(x, x + 1, m + 1); }
   }
   void circle(double r, int seg) { const int m = at(); corner(0, 0, 0, 0, 0, 1, 0.5, 0.5); for (int s = 0; s <= seg; s++) { const double t = 0 + (double)s / seg * (PI * 2), x = (float)(r * fcos(t)), y = (float)(r * fsin(t)); corner(x, y, 0, 0, 0, 1, (r * fcos(t) / r + 1) / 2, (r * fsin(t) / r + 1) / 2); } for (int i = 1; i <= seg; i++) tri(m + i, m + i + 1, m); }
   // (each three corners in order a triangle of their own, facing its own way: computeVertexNormals of one with no list of them)

@@ -107,7 +107,7 @@ static double saddleTop(const Loft& L, double z) { Cut s; cutAt(L, clampd(z, L.s
 
 // ---- the gait: a walk's and a run's stride as the body's directions, from motion capture
 enum { K_HIPS, K_HIPAX, K_SHAX, K_SPINE, K_HEAD, K_THIGHR, K_SHINR, K_FOOTR, K_UARMR, K_FARMR, K_THIGHL, K_SHINL, K_FOOTL, K_UARML, K_FARML, NK };
-struct Gait { int n = 0; double stride[2]; V3 *f[2], rest[NK]; }; static Gait GT;
+struct Gait { int n = 0; double stride[2]; const V3* f[2]; V3 rest[NK]; }; static Gait GT;
 static const V3 NIL = {0, 0, 0};
 static const V3 TUCK[NK] = {NIL, NIL, NIL, NIL, NIL, {0.05, -0.55, -0.83}, {0.03, -0.95, 0.3}, {0, -0.5, -0.86}, {0.5, -0.5, -0.4}, {0.3, 0.2, -0.9}, {-0.05, -0.75, -0.6}, {-0.03, -0.9, 0.45}, {0, -0.5, -0.86}, {-0.5, -0.5, -0.4}, {-0.3, 0.2, -0.9}};
 static const V3 SIT[NK] = {NIL, {1, 0, 0}, {1, 0, 0}, {0, 1, 0.12}, {0, 1, -0.05}, {0.06, -0.05, -1}, {0.02, -1, 0.05}, {0, -0.3, -0.95}, {0.12, -0.95, -0.35}, {0.05, -0.25, -1}, {-0.06, -0.05, -1}, {-0.02, -1, 0.05}, {0, -0.3, -0.95}, {-0.12, -0.95, -0.35}, {-0.05, -0.25, -1}};

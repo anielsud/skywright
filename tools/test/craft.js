@@ -3,15 +3,15 @@
 // a frame that drives, places and shows it all from the vehicle's own block of numbers, straight into the renderer's table of places. The page asks after a node of
 // its tree by that node's number (who sits there, a lamp, a flame).
 import * as THREE from 'three';
-import { block, field, nth } from '../../src/flightK.js';
+import { block, field } from '../../src/flightK.js';
 import { SOLO } from '../../src/solo.js';
 
 const ROW = 40, MAT = 28, ON = 2, SEEN = 1; // (a node there: ROW doubles, its matrix's three rows from MAT, whole numbers after the first 13)
 const spent = new FinalizationRegistry(({ E, C, m }) => { E.craftEnd(C); E.hfree(m); });
 // a row a part of the design: where its numbers are in the flight's block (motion.h Flown), and each strip's deflection's place
 function flown(ac, n) {
-  const F = new Float64Array(n * 9), S = []; for (let k = 0; k < n; k++) F.set([0, -1, 0, -1, -1, -1, 0, 0, -1], k * 9);
-  for (const p of ac.parts) { const w = p.gear?.wheels[0], a = p.surfaces.find((s) => s.role === 'aileron'); F.set([p.alive === false ? 0 : 1, p.engine ? p.engine._o : -1, p.engine?.angle || 0, w ? w._o : -1, w ? nth(ac, w) : -1, a ? field(a, 'surf', 'defl') : -1, S.length, p.surfaces.length, -1], p.i * 9); for (const s of p.surfaces) S.push(field(s, 'surf', 'defl')); }
+  const F = new Float64Array(n * 9), S = [], all = ac.parts.flatMap((p) => p.gear?.wheels || []); for (let k = 0; k < n; k++) F.set([0, -1, 0, -1, -1, -1, 0, 0, -1], k * 9);
+  for (const p of ac.parts) { const w = p.gear?.wheels[0], a = p.surfaces.find((s) => s.role === 'aileron'); F.set([p.alive === false ? 0 : 1, p.engine ? p.engine._o : -1, p.engine?.angle || 0, w ? w._o : -1, w ? all.indexOf(w) : -1, a ? field(a, 'surf', 'defl') : -1, S.length, p.surfaces.length, -1], p.i * 9); for (const s of p.surfaces) S.push(field(s, 'surf', 'defl')); }
   for (const m of ac.boat?.motors || []) F[m.part.i * 9 + 8] = m.e._o; return [F, S.length ? Float64Array.from(S) : new Float64Array(1)];
 }
 export class Craft {

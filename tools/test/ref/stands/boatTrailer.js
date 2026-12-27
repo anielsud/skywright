@@ -4,11 +4,11 @@
 // (boat.js hullColumns), so a kid's boat of any shape and size gets a trailer that fits it.
 // Visual only, like launchStand.js uprightStage's launch stand: returns { stand, y } (stand in world space, y for root.position.y).
 import * as THREE from 'three';
-import { PARTS } from './parts.js';
-import { partMatrix } from './design.js';
-import { hullColumns } from './boat.js';
-import { M } from './materials.js';
-import { Bag, bar, V } from './partDetail.js';
+import { PARTS } from '../../../../src/parts.js';
+import { partMatrix } from '../../../../src/design.js';
+import { hullColumns } from '../../../../src/boat.js';
+import { M } from '../../../../src/materials.js';
+import { Bag, bar, V } from '../../../../src/partDetail.js';
 
 const KEEL = 0.62; // the keel's height above the floor
 let _mats = null;

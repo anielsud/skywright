@@ -111,17 +111,17 @@ export class RunK {
   }
   hangarFrame(dt) {
     const { G, fstat } = this, { hangar, core, post, renderer, diag } = G, want = hangar.update(dt); if (!this.E.rnHangar(this.p, +!!want, +!!(core.picturesBusy() || core.warming))) return; this.drain(); // (a picture waiting is drawn in the hangar's frame, #642 H1)
-    post.tick(dt); post.look({ bloom: 0.3, threshold: 3.0, vignette: 0.35, warmth: 0.3 }); post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.rays.uv, 0); // Ultra: contact shadows under the plane
+    post.look({ bloom: 0.3, threshold: 3.0, vignette: 0.35, warmth: 0.3 }); post.ambientOcclusion({ radiusK: 0.03, rMin: 0.12, rMax: 1.2, maxDist: 250, strength: 1.1 }); post.shafts(post.rays.uv, 0); // Ultra: contact shadows under the plane
     setCrewView(renderer.domElement.height, this.tier); const rd0 = performance.now(), { scene } = hangar; // (the crew's detail by size on screen: aboard.js)
     core.frame(hangar.camera, { scene, background: scene.background, fog: scene.fog, view: 'hangar', hangar, tier: this.tier, look: post }); fstat.rd = performance.now() - rd0; fstat.lo = !!this.n.low; diag.afterRender(); this.hangarDrew = true;
   }
   flightFrame(dt) {
     const { G, fstat, n } = this, { diag, core, post, cam, pacer, renderer } = G, tSt = performance.now(); this.subOut = 0; this.step(this.fixedDt ?? dt); const tPr = performance.now(); sub('f.step', tPr - tSt - this.subOut); /* (the step's own: World.update and traffic counted apart; fixedDt: tests only) */ const { F } = this; if (!F) return;
     // sun flare + per-time-of-day grade (kern/picture.h; fx: the occlusion, the shafts and the haze behind hot engines: the first things Auto quality sheds)
-    const fx = this.perf.level < 1, w = F.world, [u, v, flare, shafts, bloom, threshold, warmth, saturation, near, far, contrast, vignette] = F.round.picture(dt, fx); post.haze = fx; this.sun.set(u, v);
-    post.tick(dt); post.flare(this.sun, flare, w.sun.color, cam.aspect); post.shafts(this.sun, shafts, w.sun.color); // (Ultra's shafts: from the open sky round the sun, also when it's just behind a ridge or a cloud)
+    const fx = this.perf.level < 1, w = F.world, [u, v, flare, shafts, bloom, threshold, warmth, saturation, near, far, contrast, vignette, shock, time] = F.round.picture(dt, fx); post.haze = fx; this.sun.set(u, v);
+    post.flare(this.sun, flare, w.sun.color, cam.aspect); post.shafts(this.sun, shafts, w.sun.color); // (Ultra's shafts: from the open sky round the sun, also when it's just behind a ridge or a cloud)
     post.ambientOcclusion({ on: fx, radiusK: 0.04, rMin: 0.25, rMax: 8, maxDist: 1200, strength: 1.5 }); // (a small floor so close-ups get crisp contact shadows, not metre-wide smudges)
-    post.look({ bloom, threshold, warmth, saturation, contrast, vignette });
+    post.look({ bloom, threshold, warmth, saturation, contrast, vignette, shock, time });
     if (near !== cam.near || far !== cam.far) { cam.near = near; cam.far = far; cam.updateProjectionMatrix(); }
     setCrewView(renderer.domElement.height, this.tier); const warm = F.warm; if (warm) n.warmN++; const broke = warm && (F.world.squares?.broken || F.world.layout?.broken); if (broke) { this.text(broke.message, (at) => this.E.rnFailed(this.p, at)); return; } /* (a stored file of the ground that is missing or isn't this game's: back to the hangar, which is told its name) */ // (the crews' detail by size on screen: aboard.js)
     diag.poll(); const rd0 = performance.now(); sub('f.prep', rd0 - tPr); diag.gpuBegin(); core.frame(cam, { scene: F.scene, background: F.scene.background, fog: F.scene.fog, view: 'flight', flight: F, look: post }); /* (look: the grade's numbers: src/gfx/quality.js POST) */ diag.gpuEnd(); fstat.rd = performance.now() - rd0; diag.afterRender(); pacer.submit();

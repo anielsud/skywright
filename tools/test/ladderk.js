@@ -37,11 +37,12 @@ function tell(E, V, scale) {
   return { list: read(new Float64Array(B, O[0], O[1])), verts: O[3], xy: new Float32Array(B, O[2], O[3] * 8).slice(), ix: new Uint16Array(B, O[4], O[5]).slice() };
 }
 
+const room = (E) => new Float64Array(E.memory.buffer, E.halloc(31 * 8) >>> 0, 31); // (where a frame's numbers go)
 export async function runCase(c) {
   const out = [], ok = (name, bad, note = '') => out.push({ name: `${c.id}: ${name}`, ok: !bad, why: String(bad || note) });
   if (c.id === 'when it shows') return shows(ok), out; if (c.id === 'the screen changing') return await changing(ok), out;
   const E = noWorld().E, W = c.w, H = c.h, camera = new THREE.PerspectiveCamera(60, W / H, 0.2, 60000), size = { clientWidth: W, clientHeight: H, width: Math.round(W * c.dpr), height: Math.round(H * c.dpr) };
-  const q = new THREE.Quaternion(), v = new THREE.Vector3(), nose = new THREE.Vector3(), lag = new THREE.Vector3(0, 0, -1), up = new THREE.Vector3(), V = new Float64Array(31), F = { onFoot: false, ac: { isRocket: true, rocketK: 1, dead: false, q, v } };
+  const q = new THREE.Quaternion(), v = new THREE.Vector3(), nose = new THREE.Vector3(), lag = new THREE.Vector3(0, 0, -1), up = new THREE.Vector3(), V = room(E), F = { onFoot: false, ac: { isRocket: true, rocketK: 1, dead: false, q, v } };
   const STEP = 720, saw = {}, see = (k, n = 1) => { saw[k] = (saw[k] || 0) + n; }; let far = '', torn = '';
   for (let i = 0; i < STEP; i++) {
     // upright, over the top, onto its back and round: the pitch goes all the way round twice, the roll and the heading wander
@@ -55,7 +56,7 @@ export async function runCase(c) {
     else if (view === 1) camera.quaternion.copy(q);
     else camera.quaternion.setFromEuler(new THREE.Euler(Math.sin(i / 23) * 1.6, i / 31, Math.sin(i / 29) * 0.8, 'YXZ'));
     camera.fov = 55 + 25 * Math.sin(i / 50); camera.updateProjectionMatrix();
-    if (!ladderNumbers(F, camera, size, false, V)) { torn ||= `frame ${i}: not shown`; continue; }
+    if (!ladderNumbers(E, F, camera, size, false, V)) { torn ||= `frame ${i}: not shown`; continue; }
     const now = tell(E, V, c.dpr);
     for (const e of now.list) { if ('text' in e) see(e.text < 0 ? 'UP' : 'numbers'); else if (e.dash) see('dashed'); else if (e.lines[0]?.circle) see('marker'); else if (e.w === 2.5) see('nose cross'); }
     if (nose.y < -0.5) see('nose down'); if (nose.y > 0.995) see('straight up'); if (up.set(0, 1, 0).applyQuaternion(q).y < -0.5) see('on its back');
@@ -75,11 +76,11 @@ export async function runCase(c) {
 
 // as kern/readouts.h had it, and the page: a rocket in rocket mode, not wrecked, in a view that flies it, the HUD on, not on foot
 function shows(ok) {
-  const camera = new THREE.PerspectiveCamera(), size = { clientWidth: 800, clientHeight: 600, width: 800, height: 600 }, V = new Float64Array(31); let bad = '', n = 0;
+  const camera = new THREE.PerspectiveCamera(), size = { clientWidth: 800, clientHeight: 600, width: 800, height: 600 }, E = noWorld().E, V = room(E); let bad = '', n = 0;
   for (let m = 0; m < 128; m++) {
     const [rocket, lit, dead, hidden, foot, away, seat] = [1, 2, 4, 8, 16, 32, 64].map((b) => !!(m & b));
     camera.userData = { cockpit: seat, ...(away ? { ladder: false } : m % 3 ? { ladder: true } : {}) };
-    const on = ladderNumbers({ onFoot: foot, ac: { isRocket: rocket, rocketK: lit ? 0.8 : 0.3, dead, q: new THREE.Quaternion(), v: new THREE.Vector3(1, 2, 3) } }, camera, size, hidden, V), want = rocket && lit && !dead && !hidden && !foot && !away;
+    const on = ladderNumbers(E, { onFoot: foot, ac: { isRocket: rocket, rocketK: lit ? 0.8 : 0.3, dead, q: new THREE.Quaternion(), v: new THREE.Vector3(1, 2, 3) } }, camera, size, hidden, V), want = rocket && lit && !dead && !hidden && !foot && !away;
     if (want) n++; if (!bad && (on !== want || (on && V[0] !== +seat))) bad = `case ${m}: ${on}, not ${want}`;
   }
   ok('shows only where it did', bad || (n !== 2 ? `${n} cases show` : ''));

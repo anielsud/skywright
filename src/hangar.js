@@ -1,20 +1,19 @@
 // The hangar's room and the vehicle in it, as they're drawn: the page's game side. What is built, what's chosen of it, the camera, the pointer, the marks, when to build and when to draw: the session,
-// in compiled code (kern/yard.h, hangarK.js), which the page works through the link (yard.js). Here it's shown, and what the session asks of the vehicle is done: built, moved, met by a ray (asked).
+// in compiled code (kern/yard.h, hangarK.js), which the page works through the link (yard.js). Here it's shown, and what the session asks for is done: the vehicle built, its parts moved (asked).
 import * as THREE from 'three';
 import { Stage } from './place.js';
 import { PARTS } from './parts.js';
 import { partOver, names, number } from './benchWords.js';
-import { HangarK, BUILD, MOVE, RAY, BOX, BOUNDS, DRAW, WHOLE, FOOT, QUICK, LIT, REFIT, box6 } from './hangarK.js';
+import { HangarK, BUILD, MOVE, DRAW, WHOLE, FOOT, QUICK, LIT, REFIT } from './hangarK.js';
 import { ASK } from './worldK.js';
 import { Built, SOLO } from './built.js';
-import { ControlPreview } from './controlCheck.js';
+import { parked } from './vesselK.js';
 import { HangarEnv } from './hangarEnv.js';
 import { picturesIn, picturesReady } from './pictures.js';
 import { uprightStage } from './launchStand.js';
 import { setRefit } from './crew.js';
 
 const SLICE_MS = 6; // the spread rebuild's work a frame (it runs whole stages: a longer one is one frame's)
-const ghostMat = new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.45, depthWrite: false });
 
 
 export class Hangar {
@@ -23,22 +22,17 @@ export class Hangar {
     this.scene = new Stage();
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000); // (where it is: kern/hangar.h)
     this.sphere = new THREE.Sphere(new THREE.Vector3(0, 1.5, 0), 4); // (round the vehicle)
-    this.ghost = null; this.ghostOf = -1; this.wide = 1;
+    this.wide = 1;
     this.buildEnv();
     this.designGroup = new THREE.Group(); this.scene.add(this.designGroup); this.built = null; // (where the vehicle stands, and it: built.js)
     this.onRebuilt = () => {};
-    this.preview = new ControlPreview(() => this.K); // (the control check, shown)
   }
   // the session, once the link's open (way: link.way): there's a memory for it to live in only then (main.js boot)
   open(way) { this.K = new HangarK(way); ASK.yard = (what, at) => this.asked(what, at); this.K.aspect(this.wide); }
 
   // ---- what the session asks (kern/yard.h Ask). One that fails is said, and the session goes on without
   asked(what, at) {
-    const K = this.K; try {
-      if (what === BUILD) { this.build(at); return 1; } if (what === MOVE) { this.moveParts(at); return 1; } const B = this.built; if (!B) return 0;
-      if (what === RAY) { const h = B.meets(new THREE.Ray(K.to('ray', new THREE.Vector3()), K.to('along', new THREE.Vector3()))); return h ? K.give(at, [h.part, ...h.point.toArray(), ...h.normal.toArray()]) : 0; }
-      if (what === BOX) return K.give(at, box6(B.shop.box(B.V, new Float64Array(K.mem.buffer, at, 1)[0]))); if (what === BOUNDS) return K.give(at, box6(this.bounds()));
-    } catch (e) { globalThis.reportError ? reportError(e) : console.error(e); } return 0;
+    try { if (what === BUILD) { this.build(at); return 1; } if (what === MOVE) { this.moveParts(at); return 1; } } catch (e) { globalThis.reportError ? reportError(e) : console.error(e); } return 0;
   }
 
   // The building, props, lighting and the view outside live in hangarEnv.js; the plane is the only thing you can pick.
@@ -112,17 +106,16 @@ export class Hangar {
     (this.spent ||= []).push(...(this.built ? [{ B: this.built, n: 0 }] : [])); this.designGroup.clear(); this.designGroup.position.set(0, 0, 0); this.designGroup.rotation.set(0, 0, 0); this.designGroup.updateMatrixWorld(true); this.built = B; this.designGroup.add(B.root);
     for (const q of B.solos) if (q.what === SOLO.DISC) q.seen = false; // (nothing turns here)
     // rest on the floor: lowest point at y=0 (gear touching); a vertical launcher stands on its tail on a launch stand
-    const design = this.design; this.preview.attach(design, B);
+    const design = this.design; B.fly(parked(design.parts.length)); // (by the control check: kern/parked.h)
     if (this.stand) { this.scene.remove(this.stand); this.stand.traverse((o) => o.geometry?.dispose()); this.stand = null; }
-    const up = uprightStage(design, this.designGroup, this.stats, { built: B });
+    const up = uprightStage(design, this.designGroup, { built: B });
     if (up) { this.stand = up.stand; this.scene.add(this.stand); }
     this.designGroup.updateMatrixWorld(true); const K = this.K;
-    const did = K.built(B.box, B.bounds(), this.stand && new THREE.Box3().expandByObject(this.stand), up?.y, this.designGroup.rotation.x !== 0); this.designGroup.position.y = K.one('y'); this.designGroup.updateMatrixWorld(true);
+    const did = K.is(B, this.stand && new THREE.Box3().expandByObject(this.stand)); this.designGroup.position.y = K.one('y'); this.designGroup.updateMatrixWorld(true);
     if (did & FOOT) this.env.setPlaneFootprint(K.one('stands') ? [...K.all('foot')] : null);
     this.tops = B.tops.map((k) => { const m = new THREE.Matrix4(); if (k >= 0) B.at(k, m); return m; }); // (moveParts: what each part was built at)
     this.needsRender = true; const end = performance.now(); this.onRebuilt(ms(), kind, J && { slice_max: Math.max(J.max, last()), frames: J.frames, steps: J.steps, wall: end - J.t0 }); // (main.js hangar_perf: the whole rebuild's work; spread over frames: its longest piece, the swap included)
   }
-  bounds() { const b = this.built.bounds(); if (this.stand) b.expandByObject(this.stand); return b; }
   // A held Move / Turn / Size step or a slider drag (#530): when parts were only moved, turned or sized since the vehicle was
   // built, they are moved there as they were built, and the full rebuild waits for the release, as after quick rebuilds: well
   // under a millisecond, nothing uploaded. While held, what the assembly fits round a moved part (fillets, skin blends, gear
@@ -130,18 +123,13 @@ export class Hangar {
   moveParts(at) {
     const B = this.built, t0 = performance.now(), D = new Float64Array(this.K.mem.buffer, at), L = Array.from({ length: D[0] }, (_, i) => [D[1 + i * 13], new THREE.Matrix4().set(...D.subarray(i * 13 + 2, i * 13 + 14), 0, 0, 0, 1)]);
     const M = L.filter(([i]) => B.tops[i] >= 0); for (const [i, m] of M) B.put(i, m.multiply(this.tops[i]));
-    this.cancelSliced(); if (M.length) B.place();
+    this.cancelSliced(); if (M.length) { B.place(); this.K.people(B); }
     this.onRebuilt(performance.now() - t0, 'move');
   }
 
   // ---------- what's worked out, shown (the balance marks and the box round the chosen part: kern/rooms.h) ----------
-  show() { this.placeCamera(); this.K.to('core', this.sphere.center); this.sphere.radius = this.K.one('R'); this.placeGhost(); }
+  show() { this.placeCamera(); this.K.to('core', this.sphere.center); this.sphere.radius = this.K.one('R'); }
   placeCamera() { const K = this.K, c = this.camera, near = K.one('near'), aspect = K.one('aspect'); K.to('at', c.position); K.to('q', c.quaternion); if (c.near !== near || c.aspect !== aspect) { c.near = near; c.aspect = aspect; c.updateProjectionMatrix(); } }
-  // what's being put on, see-through where the pointer has it
-  placeGhost() {
-    const K = this.K, id = K.one('placing'); if (id !== this.ghostOf) { this.ghostOf = id; if (this.ghost) { this.scene.remove(this.ghost); this.ghost = null; } if (id >= 0) { const P = PARTS[names[id]], g = (this.ghost = P.build(P.color)); g.traverse((o) => { if (o.isMesh) { o.material = ghostMat; o.castShadow = false; } }); this.scene.add(g); } }
-    const g = this.ghost; if (!g) return; g.visible = K.one('ghost') !== 0; if (g.visible) { K.to('gAt', g.position); K.to('gQ', g.quaternion); g.scale.set(K.one('flip'), 1, 1); ghostMat.opacity = K.one('clear'); }
-  }
   // looked at from there (tools: tools/gfx/hangar_shots.py)
   look(at, mid = this.K.all('mid')) { this.K.from(at, mid); this.placeCamera(); }
 
@@ -150,8 +138,8 @@ export class Hangar {
     if (this.fade) {
       this.fade = false; this.needsRender = true; const cv = this.renderer.domElement; requestAnimationFrame(() => { cv.style.transition = 'opacity 0.25s'; cv.style.opacity = ''; });
     }
-    const K = this.K, P = this.preview; K.tell('flies', P.flies); const did = K.step(dt); if (did & DRAW) this.needsRender = true; this.show();
-    if (P.flies && P.show(dt)) { K.tell('posed', 1); this.needsRender = true; } // (the control check moves surfaces and crew)
+    const K = this.K; const did = K.step(dt); if (did & DRAW) this.needsRender = true; this.show();
+    if (this.built?.V) K.park(this.built, dt); // (the control check moves surfaces and crew)
     if (did & WHOLE) this.rebuildSliced();
     if (this.spent?.length) this.spent = this.spent.filter((o) => (o.n++ < 2 ? (this.needsRender = true) : (o.B.end(), false))); // (the one before: drawn without since)
     if (this.job) { this.stepSliced(); this.show(); } // (the full rebuild after an edit, a slice a frame: it redraws when swapped in)

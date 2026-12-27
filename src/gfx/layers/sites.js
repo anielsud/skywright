@@ -1,20 +1,21 @@
 // The places built into the World: the stunt parks, the canyon jump, the water parks, the launch complex, the marina, New York's rooftop helipads, the Statue of Liberty, the cable cars' cables and the ring
-// race: set up and drawn by C++ from what the World's module keeps of them (kern/sited.h, setup.h). Handed over here: once, where that lies (the statue's and the cables' shapes: lists); a frame, the clock and the wind.
+// race: set up and drawn by C++ from what the World's module keeps of them (kern/sited.h, setup.h). Handed over here: once, where that lies (the statue's and the cables': the World's own); a frame, the clock and the wind.
 //
 //   stuntPark, evelJump, waterPark   a park: its earth, paint, boards, lamps and (a stunt park's) the night's pools of light; not drawn from beyond `hide` (kern/sitesBuild.h Park)
 //   evelJump-chute                   the canyon jump's parachute, where the jump has it (kern/parks.h Leap)
 //   world.pad.group                  the launch complex, and its slab as it is for the stand on it now
 //   world.pad.stand                  that stand, in vehicles' paint: a flight's (launchpad.js setStand). The page's, till vehicles' paints are read in C++ (src/thingsK.js)
-//   world.marina.group, .boats       the marina; the boats moored at it, vehicles, the page's too, by how near they are
+//   world.marina.group, .boats       the marina; the boats moored at it (kern/standing.h), by how near they are
 //   world.helipads.group             every pad joined, and their windsocks
 //   world.towns.landmarks            the statue's three forms, each drawn from its distance to the next one's, her flame; the cables
 //   F.mission.group                  the ring race's twelve rings, as the race has them (kern/missions.h Race)
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { drawn } from '../stageK.js';
-import { onSoil, forms } from '../../soilK.js';
+import { onSoil, ofPlace } from '../../soilK.js';
 import { kitFor } from './groundKit.js';
 import { noWorld } from '../../worldK.js';
 import { putIn } from '../../kernMod.js';
+import { standing } from './airportArea.js';
 import { ThingsK, matsOf, FIXED, STRUCT, VCOL, BLEND } from '../../thingsK.js';
 import { floatsOf } from '../../threeFast.js';
 import { lookKey } from '../../matLook.js';
@@ -34,9 +35,8 @@ export const OUTPUTS = {
   'F.mission.group': [{ output: 'struct_low', needs: ['rings'] }],
   'world.towns.landmarks': [{ output: 'struct_low', maps: ['nyc'] }, { output: 'struct_low_vcol_em', maps: ['nyc'] }, { output: 'struct_low_line', maps: ['nyc', 'lauterbrunnen'] } /* (the Roosevelt Island tram's cables, the cable cars') */],
 };
-const put = (E, L) => putIn(E, L, E.aalloc), flat = (E, L) => put(E, Float64Array.from(L));
-// a site: what it is of, in its World's module (from; none: in the session's); its clock and the wind that turns the socks, no gusts (kern/show.h D_SITED)
-const site = (id, { of, a, from = null, now = 0, on = () => true, more = null, ...def }) => drawn(id, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx, W) => !!of(W, ctx.flight), from: from && ((ctx, W) => { const s = of(W, ctx.flight); return s ? from(s, W) : null; }), a: (ctx, W, E) => a(of(W, ctx.flight), E, W),
+// a site: what it is of, in its World's module (from; none: in the session's; made: the World says it, kern/cityShown.h); its clock and the wind that turns the socks, no gusts (kern/show.h D_SITED)
+const site = (id, { of, a, made = false, from = null, now = 0, on = () => true, more = null, ...def }) => drawn(id, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx, W) => !!of(W, ctx.flight), from: from && ((ctx, W) => { const s = of(W, ctx.flight); return s ? from(s, W) : null; }), a: made ? ofPlace : (ctx, W, E) => a(of(W, ctx.flight), E, W),
   feed(ctx, v, W) { const w = W.windBase; v[0] = W.t; v[1] = w.x; v[2] = w.y; v[3] = w.z; v[4] = now ? now(of(W, ctx.flight)) : 0; }, on: (ctx) => ctx.on && shown(ctx.world.group) && on(ctx.world) }), more: more && ((ctx) => more(ctx.flight.world)), ...def });
 
 // ---- the parks: { site, board }
@@ -53,11 +53,7 @@ site('world.helipads.group', { of: (W) => W.helipads, on: (W) => !W.high, a: (H)
 
 // ---- the statue and her flame, the cables
 export const LANDMARKS = 'world.towns.landmarks';
-const FORMS = [0, 450, 1600]; // (m: how far off each of the statue's forms is drawn from)
-site(LANDMARKS, { of: (W) => (W.towns?.landmarks?.scan || W.towns?.cableLines ? W.towns : null), on: (W) => W.towns.group.visible !== false, a(T, E) {
-  const { model, at } = T.landmarks.scan || {}, L = model ? FORMS.map((d, i) => [model.getObjectByName('lod' + i), d]).filter(([m]) => m) : [], flame = model?.getObjectByName('flame'), all = [...L.map(([m]) => m), ...(flame ? [flame] : [])], C = T.cableLines;
-  return [L.length, forms(E, all.map((m) => ({ geometry: m.geometry })))[1], put(E, Float32Array.from(all.flatMap((m) => { m.updateMatrix(); return at.clone().multiply(m.matrix).toArray(); }))), flat(E, L.map(([, d]) => d)), flame ? 1 : 0, C ? C.n : 0, C ? C.p : 0];
-} });
+site(LANDMARKS, { of: (W) => (W.loc.city?.statue || W.towns?.cableLines ? W.towns : null), on: (W) => W.towns.group.visible !== false, made: true });
 
 // ---- the rings
 registerFacts((G, add) => add('rings', !!G.flight?.mission?.rings));
@@ -84,4 +80,4 @@ const worn = (id, life, at, of) => registerLayer({
   dispose(ctx) { ctx.T?.end(); ctx.kit?.release(); },
 });
 worn('world.pad.stand', 'flight', (W) => W.pad, (P) => P.stand);
-worn('world.marina.boats', 'world', (W) => W.marina, (M) => M.mooredMesh);
+standing('world.marina.boats', (W) => !!W.marina, (W) => ({ E: W.building.E, p: W.building.E.btQuay() >>> 0 }), (W) => W.marina.group);

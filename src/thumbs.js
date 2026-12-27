@@ -8,22 +8,20 @@
 // is something to draw.
 import * as THREE from 'three';
 import { uprightStage } from './launchStand.js';
-import { unpremultiply } from './partPictures.js';
 import { Built, SOLO } from './built.js';
 import { picturesReady } from './pictures.js';
 import { mod } from './bench.js';
 import { put } from './worksK.js';
 import { SAVED_SIZE } from './page/pictures.js';
+import { SS, encode, onBackdrop, shadowOf } from './page/studio.js';
 export { SAVED_SIZE, STOCK_SIZE, designKey, presetSlug, savedThumbs, storeThumb, stockThumbs } from './page/pictures.js';
-
-const SS = 2; // drawn at twice the size and scaled down: smooth edges on thin wings and struts
 
 // ---------- the studio ----------
 const V = () => new THREE.Vector3();
 // The vehicle comes back from the core over a clear of nothing; the backdrop (a soft sky-to-floor gradient, tone mapped as
 // the game's picture is) and the contact shadow (the vehicle's triangles projected along the key light onto the floor,
 // blurred) are drawn here in 2D, under it.
-const CORE_LOOK = { ambient: 0.35, shadow: 0.27, blur: 3 };
+const CORE_LOOK = { ambient: 0.35 };
 const ACES_IN = [0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777], ACES_OUT = [1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602];
 const m3 = (m, v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
 function toneMapped(hex, ex) { // (an sRGB colour as OutputPass shows it: decoded, ACES filmic, encoded)
@@ -45,7 +43,7 @@ export class Studio {
     const all = new THREE.Group(), root = new THREE.Group(); all.add(root); let built = null, px = null, shadow = null; const tm = (lastTiming = { t0: performance.now() });
     try {
       built = new Built(design, { full: false, crew: false }); root.add(built.root); for (const q of built.solos) if (q.what === SOLO.DISC) q.seen = false; built.place();
-      const up = uprightStage(design, root, undefined, { built });
+      const up = uprightStage(design, root, { built });
       if (up) { all.add(up.stand); root.position.y = up.y; }
       root.updateMatrixWorld(true);
       let box = built.bounds();
@@ -58,13 +56,7 @@ export class Studio {
       tm.core = performance.now(); shadow = contactShadow(shape, up?.stand, cam, kd, W, H); tm.shadow = performance.now();
     } finally { all.traverse((o) => o.geometry?.dispose()); if (built) setTimeout(() => built.end(), 0); } // (once the core has let its picture go)
     if (!px) return null;
-    const big = document.createElement('canvas'); big.width = W; big.height = H;
-    const g = big.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, H);
-    gr.addColorStop(0, toneMapped(0x6f9cc4, ex)); gr.addColorStop(0.58, toneMapped(0xd9e3eb, ex)); gr.addColorStop(1, toneMapped(0xbcc6ce, ex));
-    g.fillStyle = gr; g.fillRect(0, 0, W, H);
-    if (shadow) { g.globalAlpha = CORE_LOOK.shadow; g.filter = `blur(${CORE_LOOK.blur * SS}px)`; g.imageSmoothingEnabled = true; g.drawImage(shadow, 0, 0, W, H); g.filter = 'none'; g.globalAlpha = 1; }
-    const v = document.createElement('canvas'); v.width = W; v.height = H; const vg = v.getContext('2d'), img = vg.createImageData(W, H);
-    unpremultiply(px.data, img.data); vg.putImageData(img, 0, 0); g.drawImage(v, 0, 0); tm.composite = performance.now();
+    const big = onBackdrop(px.data, W, H, shadow, [0x6f9cc4, 0xd9e3eb, 0xbcc6ce].map((c) => toneMapped(c, ex))); tm.composite = performance.now();
     const url = await encode(big, w, h, quality); tm.encoded = performance.now(); return url;
   }
   dispose() {}
@@ -87,24 +79,8 @@ function contactShadow(shape, stand, cam, kd, W, H) {
   };
   const { n, p: P, how } = shape, stride = Math.max(1, Math.ceil(n / 40000)); for (let t = 0; t < n; t += stride) { if (how[t] & 2) continue; /* (seen through) */ for (let k = 0; k < 3; k++) { const q = t * 9 + k * 3; p.set(P[q], P[q + 1], P[q + 2]); at(k); } fill(); }
   stand?.traverseVisible((o) => { if (!o.isMesh || o.material?.transparent) return; const A = o.geometry.attributes.position, I = o.geometry.index, m = I ? I.count : A.count; for (let t = 0; t + 2 < m; t += 3) { for (let k = 0; k < 3; k++) { p.fromBufferAttribute(A, I ? I.getX(t + k) : t + k).applyMatrix4(o.matrixWorld); at(k); } fill(); } });
-  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), img = g.createImageData(w, h);
-  for (let i = 0; i < mask.length; i++) { img.data[i * 4] = 0x1c; img.data[i * 4 + 1] = 0x26; img.data[i * 4 + 2] = 0x30; img.data[i * 4 + 3] = mask[i]; }
-  g.putImageData(img, 0, 0); return c;
+  return shadowOf(mask, w, h);
 }
-// the picture at its size (drawn at SS x and scaled down), as a data URL
-async function encode(big, w, h, quality) {
-  const off = typeof OffscreenCanvas !== 'undefined', out = off ? new OffscreenCanvas(w, h) : document.createElement('canvas');
-  if (!off) { out.width = w; out.height = h; }
-  const g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, w, h);
-  if (off) { // encodes off the main thread
-    let blob = await out.convertToBlob({ type: 'image/webp', quality });
-    if (blob.type !== 'image/webp') blob = await out.convertToBlob({ type: 'image/jpeg', quality }); // no WebP encoder (Safari)
-    return new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(fr.result); fr.onerror = reject; fr.readAsDataURL(blob); });
-  }
-  const url = out.toDataURL('image/webp', quality);
-  return url.startsWith('data:image/webp') ? url : out.toDataURL('image/jpeg', quality);
-}
-
 // ---------- the queue ----------
 let core = null, studio = null, queue = [], busy = false;
 export function initThumbs(c) { core = c; } // (the render core: gfx/mode.js)

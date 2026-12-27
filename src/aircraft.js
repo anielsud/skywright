@@ -39,7 +39,6 @@ class Part extends FK.Part {
     this.surfaces = partInfo(p.id).surfaces.map((s) => Object.assign(new FK.Surf(f, at.s++, s), { part: this })); this.engine = d.engine ? new FK.Engine(f, at.e++, d.engine) : null;
     this.gear = d.gear ? { ...d.gear, wheels: Array.from({ length: d.gear.float ? 3 : 1 }, () => new FK.Wheel(f, at.w++)) } : null;
     if (d.smoke) this.smoke = { pos: new THREE.Vector3(0, 0, this.info.box.max.z).applyMatrix4(this.m), color: new THREE.Color(p.color) };
-    if (d.light) { const x = this.info.center.clone().applyMatrix4(this.m).x; this.light = { type: d.light, color: x < -0.5 ? 0xff2020 : x > 0.5 ? 0x20ff40 : 0xffffff }; }
   }
   get info() { return partInfo(this.p.id); }
   get m() { return (this._m ||= partMatrix(this.p)); }
@@ -53,7 +52,6 @@ export class Aircraft {
     this.bike = this.isBike ? new FK.Bike(this) : null; this.boat = this.isBoat ? new FK.Boat(this) : null;
     // all that is seen of it: its meshes, its people, the light in its cabins, all that moves on it (built.js)
     this.built = HEADLESS.on ? null : new Built(design, { ac: this, heat: true, err: LEAN_ERR }); this.bare = this.built ? null : new Vessel(null, this, design.parts.length); this.root = this.built?.root || new THREE.Group();
-    if (this.built) for (const p of this.parts) if (p.light?.type === 'nav') for (const q of this.built.of(p.i, SOLO.BULB)) q.colour = new THREE.Color(p.light.color).multiplyScalar(6).toArray();
   }
   // what flies, breaks, is mended and drawn of it (kern/vessel.h)
   get vessel() { return this.bare || this.built.vessel; }

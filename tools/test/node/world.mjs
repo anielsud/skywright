@@ -50,8 +50,9 @@ const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () =
 // the World at a location (cached per worker): { world, env, warns (console.warn while it was built), ms }
 // composed: the walls as the builders compose them (one facade program a wall), not cut into the plain pieces the game
 // draws (cityBuild.js FACADE_CUT): for what asks which facade a building was given; a World of its own
-export async function worldAt(id, { time = 11, composed = false } = {}) {
-  const key = composed ? id + ' composed' : id; if (worlds.has(key)) return worlds.get(key);
+// own: a World of its own under that name, for a suite that damages what stands in it (solidsk.js)
+export async function worldAt(id, { time = 11, composed = false, own = '' } = {}) {
+  const key = id + (composed ? ' composed' : '') + (own ? ' ' + own : ''); if (worlds.has(key)) return worlds.get(key);
   const t0 = performance.now(), loc = LOCATIONS[id];
   if (!loc) throw new Error(`no location ${id}`);
   // (offline: the land streamed in past the baked squares (geostream.js) is left out. It only reaches beyond the

@@ -82,6 +82,7 @@ struct Finer {
     using namespace vil; const double ub = ua + b.su, vb = va + b.sv; vil::WORK.verts += R.n * 4; Ring Q = clip(R, b.ux, b.uz, 0, 0, ua); if (Q.n >= 3) Q = clip(Q, -b.ux, -b.uz, 0, 0, -ub); if (Q.n >= 3) Q = clip(Q, -b.uz, b.ux, 0, 0, va); if (Q.n >= 3) Q = clip(Q, b.uz, -b.ux, 0, 0, -vb); if (Q.n < 3 || !(ab(area(Q)) > 0.05)) Q.n = 0; return Q;
   }
   void over(int q) { hfree(big.p[q].p); hfree(big.p[q].n); hfree(big.p[q].out.p); big.cut(q); }
+  void drop(const Solids* S) { for (int q = big.n; q-- > 0;) if (big.p[q].so == S) over(q); } // (those buildings are gone: what was still to be cut of them too)
   static bool stands(const Big& b) { return b.k < b.so->s.n && b.so->s.p[b.k].on && b.so->s.p[b.k].no == b.no; }
   // one square of the first one there is; the last: its boxes instead of those it had, unless it has been hit since
   void some() {
@@ -97,6 +98,7 @@ struct Finer {
 };
 static Finer& theFiner() { Finer*& F = thePlace->finer; if (!F) { F = (Finer*)halloc(sizeof(Finer)); memset((void*)F, 0, sizeof(Finer)); } return *F; } // (the place's own: made when first asked)
 static void finer(Solids* S, int k) { theFiner().know(S, k); }
+static void finerDrop(const Solids* S) { if (Finer* F = thePlace->finer) F->drop(S); }
 static bool finerStep(double ms, int most) { Finer* F = thePlace->finer; if (F && F->big.n && most) F->step(ms, most); return F && F->big.n; }
 }
 // building k's own boxes known, as well as they can be now: how many, and where (6 numbers each); 0: it is its box

@@ -7,9 +7,9 @@
 #include "bench.h"
 namespace game { namespace made {
 using bench::on; using bench::linear; using bench::placeOf; using bench::along;
-// more of what a part is, all doubles, in src/bench.js GIST's order. drag: which way it meets the air (D_*); hull, points: its hull's points, where in the list and how many
+// more of what a part is, all doubles, in src/bench.js GIST's order. axle: half how wide a wheel's axle is (0: not measured); stand: what a bike's frame is shown on (0: it doesn't say, 1 a box, 2 paddock stands: kern/stands.h). drag: which way it meets the air (D_*); hull, points: its hull's points, where in the list and how many
 struct Gist {
-  double drag, frontal, rider, rcs, camber, delta, ram, electric, idle, most, vmax, push[3], hasRud, rud[3], swivel, turns, rudder, len, r, flen, clen, cr, brake, grip, retract, limit, cp, lat, planing, turn, bank, hull, points;
+  double drag, frontal, rider, rcs, camber, delta, ram, electric, idle, most, vmax, push[3], hasRud, rud[3], swivel, turns, rudder, len, r, flen, clen, cr, brake, grip, retract, limit, cp, lat, planing, turn, bank, hull, points, axle, stand;
 };
 enum { D_OTHER, D_GEAR, D_BODY, D_WING };
 static const Gist* GISTS; static const V3* POINTS;
@@ -46,7 +46,7 @@ static Made* made(const bench::Part* D, int nD, int mode) {
     p.alive = 1; p.core = I[k] == 0; p.parent = b.parent >= 0 && b.parent < nD ? row[b.parent] : -1; p.mass = f.mass * grow; p.hp = f.hp * sq(grow); V(p, c) = on(T, get(f.mid)); V(p, s) = {(f.box[3] - f.box[0]) * b.size.x, (f.box[4] - f.box[1]) * b.size.y, (f.box[5] - f.box[2]) * b.size.z};
     for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) (&p.R0)[r * 3 + c] = R.m[r * 4 + c];
     p.gear = f.gear; p.retract = g.retract; p.limit = g.limit; p.wing = f.kind() == CAT_WING; p.flaps = f.flaps; p.rcs = g.rcs; p.liftS = NIL; p.eng = -1; wings |= p.wing != 0; wet |= f.boat != 0; rider = hi(rider, g.rider);
-    p.s0 = s; for (int j = 0; j < (int)f.surfs; j++) { const Face a = sized(FACES[(int)f.surf + j], b.size); game::Surf& o = A.S[s++]; const int role = (int)a.role; V(o, p) = on(T, a.at); V(o, n) = along(T, a.n); V(o, f) = along(T, a.f); V(o, s) = along(T, a.s); o.area = a.area; o.ar = a.ar == a.ar ? a.ar : 0; o.cl0 = g.camber * 9; o.delta = g.delta; o.flap = role == R_FLAP; o.fixed = role == R_FIXED; o.ctrl = role == R_CTRL; } p.s1 = s;
+    p.s0 = s; for (int j = 0; j < (int)f.surfs; j++) { const Face a = sized(FACES[(int)f.surf + j], b.size); game::Surf& o = A.S[s++]; const int role = (int)a.role; V(o, p) = on(T, a.at); V(o, n) = along(T, a.n); V(o, f) = along(T, a.f); V(o, s) = along(T, a.s); o.area = a.area; o.ar = a.ar == a.ar ? a.ar : 0; o.cl0 = g.camber * 9; o.delta = g.delta; o.flap = role == R_FLAP; o.fixed = role == R_FIXED; o.ctrl = role == R_CTRL; o.ail = role == R_AILERON; } p.s1 = s;
     p.w0 = w; if (f.gear) for (int j = 0; j < (f.floats ? 3 : 1); j++) { game::Wheel& o = A.Wh[w++]; V(o, d) = along(T, {0, -1, 0}); if (f.floats) { V(o, t) = on(T, {0, 0, g.flen * (j == 0 ? -0.32 : j == 1 ? 0.32 : 0)}); o.len = g.clen * ls; o.r = g.cr * ls; o.flt = 1; } else { V(o, t) = on(T, {0, 0, 0}); o.len = g.len * ls; o.r = g.r * ls; o.steer = f.steer; o.brake = g.brake; o.drive = f.drive; o.grip = g.grip; } } p.w1 = w;
     p.h0 = q; if (!f.gear) for (int j = 0; j < (int)g.points; j++) A.H[q++] = on(T, POINTS[(int)g.hull + j]); p.h1 = q;
     if (f.eng() >= 0) { // (which way it pushes: a rotor up, the rest forwards)

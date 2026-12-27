@@ -1,4 +1,4 @@
-// The hangar and the wind tunnel as they are drawn, written as the renderer's records (pen.h). Set up by rooms.h, a line each of the frame's list (show.h); the ghost of a part being put on: src/shedK.js. The layers:
+// The hangar and the wind tunnel as they are drawn, written as the renderer's records (pen.h). Set up by rooms.h, a line each of the frame's list (show.h). The layers:
 // src/gfx/layers/hangar.js, tunnel.js (what they are drawn with, and why: src/gfx/layers/notes/hangar.md).
 //   Piece    a mesh of the room's, by its kind: a wall or whatever stands in it, glass, the floor, the sky, the hills, or something plain drawn over it all (the balance markers,
 //            the selection's box, the tunnel's arrows). Its row (Line) says how the page has it now; what differs from what was sent is sent
@@ -110,7 +110,8 @@ struct Room : Kit {
 
   // ---- the floor: its paint and its light in one picture (src/hangarFloor.js), and from High up what it reflects
   u32 lit, litHow, over, overMi, glass[2], aim, eye; i32 gw, gh, nFloor, cFloor; float* floorPos; u32* floorIx;
-  void floorPic(Piece& p, u32 t, u32 how) { if (t && (t != lit || how != litHow)) { lit = t; litHow = how; tex(p.mi, par::hangar_low::lmap, t, how); } }
+  // (till there is one: the bare concrete's own grey, not the plain white of what has no picture)
+  void floorPic(Piece& p, u32 t, u32 how) { if (!t && !lit) { static const u32 GREY = 0xff6f747a; lit = texture(1, 1, SRGBA8); texels(lit, 1, 1, &GREY, 4); tex(p.mi, par::hangar_low::lmap, lit, 0); return; } if (t && (t != lit || how != litHow)) { lit = t; litHow = how; tex(p.mi, par::hangar_low::lmap, t, how); } }
   void keep(int nv, const float* pos, int ni, const void* ix, int w) { nFloor = nv; cFloor = ni; floorPos = (float*)halloc(nv * 12); memcpy(floorPos, pos, nv * 12); floorIx = (u32*)halloc(ni * 4); for (int i = 0; i < ni; i++) floorIx[i] = w == 4 ? ((const u32*)ix)[i] : ((const u16*)ix)[i]; }
   static constexpr double BASE = 0.07, GRAZE = 0.45, LOD = 1.3, STREAK = 0.004, SCALE = 0.5; // (how much it mirrors: seen straight down, at a grazing angle; how soft; how streaked; its picture's size to the canvas's)
   
@@ -163,8 +164,4 @@ struct Room : Kit {
 
   void end_() { hfree(L.p); hfree(spare.p); hfree(rows); hfree(floorPos); hfree(floorIx); for (Rays& r : ray) { hfree(r.pos); hfree(r.own); } Kit::free(); }
 };
-// ---- the page's calls: the ghost's pieces, and where their rows are
-EX(shedPiece) int shedPiece(Room* r, int kind, const i32* n, const float* pos, const float* nor, const float* uv, const float* col, const float* uv1, const void* ix, const float* box, const float* at) { return r->add(kind, n, pos, nor, uv, col, uv1, ix, *(const Box*)box, box[6], box[7], at); }
-EX(shedGone) void shedGone(Room* r, int i) { r->remove(i); }
-EX(shedRows) Line* shedRows(Room* r) { return r->bank(); }
 }

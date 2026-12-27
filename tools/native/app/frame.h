@@ -6,10 +6,12 @@
 #include <string>
 #include <vector>
 struct Touch { int id, what; float x, y; double t; }; // (what: 0 down, 1 moved, 2 up, 3 taken away; in the window's pixels; t: ms, the frames' clock)
-struct Frame { double dt, t, now; int w, h, pw, ph; const Touch* touches; int nTouches; const double* in; double* out; bool draw; }; // (s; now: ms, the clock everything else goes by; w, h: the window's pixels, pw, ph: the picture's, stretched over it; in: the page's numbers, as it last left them, out: the ones it reads, NUMBERS each)
+struct Frame { double dt, t, now; int w, h, pw, ph; const Touch* touches; int nTouches; const double* in; double* out; bool draw; uint32_t windows; }; // (s; now: ms, the clock everything else goes by; w, h: the window's pixels, pw, ph: the picture's, stretched over it; in: the page's numbers, as it last left them, out: the ones it reads, NUMBERS each; windows: how many there have been)
 static const int NUMBERS = 64;
 void gameMake(AAssetManager* files);  // there is a core now, and nothing in it
-void gameFrame(const Frame& f);       // before sg_frame, on its thread. draw: the core will draw this one
+bool gameFrame(const Frame& f);       // before sg_frame, on its thread. draw: the core will draw this one -> false: nothing moved in the hangar, no sg_frame: the picture stays
+bool gameWhole();                     // the hangar has been drawn with all its shaders and pictures: the page's cover may go
+uint32_t gameIdle();                  // frames since that weren't, on end
 void gameEvent(uint32_t op, const uint8_t* p, uint32_t bytes); // what the core tells (skygfx.h SG_EV_*)
 std::string gameSays();               // for the log
 double gameShare();                   // how many of the picture's pixels one of the window's is to be (1: as many as it has)

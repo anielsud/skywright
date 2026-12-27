@@ -32,7 +32,7 @@ EX(modelOpen) int modelOpen(const u8* p) {
   const i32* h = (const i32*)p; if (h[0] != 0x324d4b53 || h[1] != 14) return 0; F.table = p; const auto at = [&](int k, i32& n) { n = h[2 + k * 2]; return p + h[3 + k * 2]; };
   F.P = (const Part*)at(0, F.np); F.T = (const Tree*)at(1, F.nt); F.N = (const Node*)at(2, F.nn); F.H = (const Place*)at(3, F.nh); F.R = (const Says*)at(4, F.nr); F.Q = (const double*)at(5, F.nq);
   F.L = (const i32*)at(6, F.nl); F.S = (const Shape*)at(7, F.ns); F.C = (const Paint*)at(8, F.nc); F.Z = (const Arg*)at(9, F.nz); F.A = (const Packed*)at(10, F.na); F.W = (const Panel*)at(11, F.nw); F.I = (const Piece*)at(12, F.ni); F.V = (const Screen*)at(13, F.nv);
-  F.got = (Got*)halloc(F.ns * sizeof(Got)); memset(F.got, 0, F.ns * sizeof(Got)); F.open = (const void**)halloc((F.na + 1) * 4); memset(F.open, 0, (F.na + 1) * 4); return 1;
+  F.got = (Got*)halloc(F.ns * sizeof(Got)); memset(F.got, 0, F.ns * sizeof(Got)); F.open = (const void**)halloc((F.na + 1) * sizeof(void*)); memset(F.open, 0, (F.na + 1) * sizeof(void*)); return 1;
 }
 struct Want { i32 array, at, bytes; };
 struct Wants { i32 n; const Want* w; };

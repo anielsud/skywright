@@ -6,7 +6,6 @@
 //    the flame lit at night. What the scan stands on is with the bridges' models.
 import { colsOf } from './netCols.js';
 import * as THREE from 'three';
-import { buildingMaterial } from './buildings.js';
 import { toLocal } from './realworld.js';
 import { WorldK } from './worldK.js';
 import { boxesOf } from './hitsK.js';
@@ -17,14 +16,12 @@ export function scanAt(world, cfg) {
   return { x, z, g, fx: E * Math.cos(th) - N * Math.sin(th), fz: -(E * Math.sin(th) + N * Math.cos(th)), y0: g + 46.9 };
 }
 export class Landmarks {
-  constructor(world, D, group) {
-    this.w = world; this.D = D; this.group = group;
+  constructor(world, D) {
+    this.w = world;
     this.boxes = boxesOf(world, WorldK.of(world).E); // (what is solid of them, the bridges' and the statue's: made in C++)
     this.buildDecks();
-    this.bridges = D.bridges || null; // (drawn by gfx/layers/landmarkBridges.js)
-    const statue = world.loc.city?.statue;
-    if (this.bridges || statue) this.mat = buildingMaterial({ cellPx: 128, interiors: false, lean: world.qName === 'low' });
-    if (statue) this.statue(statue);
+    this.bridges = D.bridges || null; // (drawn by gfx/layers/landmarkBridges.js, the statue by sites.js, of what kern/cityShown.h makes of their files)
+    const statue = world.loc.city?.statue; if (statue) { const { x, z, y0 } = scanAt(world, statue); this.statuePos = new THREE.Vector3(x, y0 + 46, z); }
   }
 
   // ---------------- bridge decks as ground ----------------
@@ -54,13 +51,5 @@ export class Landmarks {
       if (h <= y + 4 && (best === null || h > best)) best = h;
     }
     return best;
-  }
-
-  // ---------------- the Statue of Liberty ----------------
-  // the scan on its pedestal (the statue's base 46.9 m up: the real figures)
-  statue(cfg) {
-    const W = this.w, { x, z, fx, fz, y0 } = scanAt(W, cfg), model = this.D.statue;
-    this.statuePos = new THREE.Vector3(x, y0 + 46, z); if (!model) return; /* (it failed to load) */
-    this.scan = { model, at: new THREE.Matrix4().makeRotationY(Math.atan2(-fx, -fz)).setPosition(x, y0, z) }; // (facing -Z in the model; drawn by kern/sited.h: src/gfx/layers/sites.js LANDMARKS)
   }
 }

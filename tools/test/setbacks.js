@@ -1,6 +1,6 @@
 // Building setbacks (Node tier, #228): no building footprint stands on a road. Every real place's buildings as the
 // World built them (RealScenery: each building's footprint, e.fp; New York: every city.bin record through
-// CityScenery.footprint, tall and low, the low ones whether or not a tile near the camera has built them yet) against
+// the footprint the game's builder works out, tall and low, every tile brought in) against
 // every road's clear zone: tarmac + gravel verge (roadgrade.js VERGE), or on a city street tarmac + pavement (roads.js
 // roadMesh). Left out: tunnels' tubes and bridge decks up in the air. Measured here with its own geometry (sampled,
 // not setback.js's), so it checks the rule, not the code against itself.
@@ -27,10 +27,11 @@ import { VERGE } from '../../src/roadgrade.js';
 import { WorldK } from '../../src/worldK.js';
 import { FOOT } from '../../src/setback.js';
 import { finerSay } from '../../src/solidsK.js';
-import { known, lined, oldCity } from './cityLook.js';
+import { brought, feet, known, lined, newCity } from './cityLook.js';
+import { stepping } from '../../src/stepClock.js';
 const FS_MAX = FOOT.max;
 
-export const nodeSuite = { files: ['src/setback.js', 'src/cityBuild.js', 'src/layout/setbacks.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/destruction.js', 'src/world.js', 'tools/test/setbacks.js'] };
+export const nodeSuite = { files: ['src/setback.js', 'src/cityBuild.js', 'src/layout/setbacks.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/destruction.js', 'src/world.js', 'kern/city.cpp', 'kern/cityBuild.h', 'kern/citySetback.h', 'vendor/kern/build.js', 'tools/test/cityLook.js', 'tools/test/citystream.js', 'tools/test/tapecore.js', 'tools/test/setbacks.js'] };
 const PLACES = ['lauterbrunnen', 'canyon', 'islands', 'nyc'];
 const TOL = 0.1, PAVE = { main: 4.5, street: 3.5 }, C = 25, OUT_TOL = 2, OUT_1 = 1, NEAR = 12, OUT_MAX = 0.002, COVER = 0.95; // (OUT_TOL, OUT_1: m a collision box may reach past its walls, out on the open ground within NEAR of a street's pavement; setback.js footBoxes keeps an irregular building's boxes within FOOT.out = 1 m of them. COVER: how much of the footprints the boxes cover)
 
@@ -107,19 +108,12 @@ function depth(Z, P) {
 // the place's footprints: [{ P, x, z }] as built ('after'), or as mapped ('before', what the World starts from)
 export async function footprints(w, which) {
   const out = [], T = w.towns;
-  if (T.city) {
-    const { readRec } = await import('../../src/cityBuild.js'), city = await oldCity(w), H = city.city.hdr, U = city.city.U, S = city.city.S, R = {}, minA = w.qName === 'low' ? 60 : w.qName === 'medium' ? 25 : 0;
+  if (T.city) { // New York: every city.bin record, tall and low. As built: what the builder works out for each (cityLook.js feet: the game's own jobs, for a city of its own with every tile brought in by flying to it)
+    const { readRec } = await import('../../src/cityBuild.js'), D = w.real, H = D.city.hdr, minA = w.qName === 'low' ? 60 : w.qName === 'medium' ? 25 : 0;
     const a2 = (P) => { let a = 0; for (let k = 0; k < P.length; k++) { const p = P[k], c = P[(k + 1) % P.length]; a += p[0] * c[1] - c[0] * p[1]; } return Math.abs(a / 2); };
-    for (const t of city.tiles.values()) {
-      const [cx, cz] = city.tileCentre(t.i, t.j); let o = t.off;
-      for (let r = 0; r < t.nTall + t.nLow; r++) {
-        readRec(U, S, o, city.q, cx, cz, R); o = R.next;
-        const tall = r < t.nTall; if (city.skipped(R)) continue;
-        if (!tall && minA && a2(R.P) < minA) break; // (what the tiles build at this quality: sorted by area)
-        if (which === 'before') { if (R.P.length >= 3 && a2(R.P) >= 6) out.push({ P: R.P }); continue; }
-        const F = city.footprintAsBuilt ? city.footprintAsBuilt(R, tall, t, t.ord0 + r) : city.footprint(R, tall); if (F && a2(F.P) >= 6) out.push({ P: F.P, holes: F.holes, through: F.through, dk: 'c' + R.o, tall });
-      }
-    }
+    if (which === 'before') { const R = {}; for (const [i, j, off, nTall, nLow] of H.tiles) { let o = off; for (let r = 0; r < nTall + nLow; r++) { readRec(D.city.U, D.city.S, o, H.q, H.x0 + (i + 0.5) * H.tile, H.z0 + (j + 0.5) * H.tile, R); o = R.next; if (r >= nTall && minA && a2(R.P) < minA) break; /* (what the tiles build at this quality: sorted by area) */ if (R.P.length >= 3 && a2(R.P) >= 6) out.push({ P: R.P }); } } return out; }
+    const F = await feet(async () => { const s = await newCity(w), C = s.city; C.tallFlush(); for (const [k, t] of H.tiles.entries()) if (t[4]) await brought(C, k, stepping); s.free(); });
+    for (const [o, f] of F) if (a2(f.P) >= 6) out.push({ P: f.P, holes: f.holes, through: f.through, dk: 'c' + o, tall: f.tall });
     return out;
   }
   if (which === 'before') { // RealScenery.buildBuildings's own skips (the airport, the smallest at this quality), without the setbacks

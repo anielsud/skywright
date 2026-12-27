@@ -3,13 +3,16 @@
 #pragma once
 #include "finer.h"
 namespace game {
-// they stand in the World this is (whatever there was of them goes): how many boxes. The statue's feet are 46.9 m over the ground she stands on; CUT: half of what the scan has of her pedestal (liberty.glb's own `cut`)
+// where the statue stands and which way she faces (fx, fz), the ground there; her feet are 46.9 m over it
+struct StatueAt { double x, z, g, fx, fz, y0; };
+static StatueAt statueAt(const nature::PlaceData* P) { double o[2]; nature::localOf(*P, P->spot.stands, o); constexpr double R = 3.141592653589793 / 180; const double g = gridAt(o[0], o[1]), th = P->north * R, br = P->spot.facing * R, E = fsin(br), N = fcos(br); return {o[0], o[1], g, E * fcos(th) - N * fsin(th), -(E * fsin(th) + N * fcos(th)), g + 46.9}; }
+// they stand in the World this is (whatever there was of them goes): how many boxes. CUT: half of what the scan has of her pedestal (liberty.glb's own `cut`)
 static int landmarksStand(const nature::PlaceData* P) {
   static constexpr double CUT = 12.19; Solids& S = HITS.marks; emptied(S); const auto put = [&](const double* b) { const double d[6] = {b[0], b[2], b[5], b[6], b[7], b[8]}; const int e = S.add(d, b[1], b[1] + b[3], 0, S.s.n, false, -1, 0); S.s.p[e].h = b[3]; }; /* (b: x, foot, z, height, round it, ux, uz, hl, hw) */
   if (const auto& B = P->more->bridges; B.f.out) { ::Json J(B.f.out + 8, B.len); J.obj([&](::Json::Str k) { if (!k.is("boxes")) { J.skip(); return; } J.arr([&] { double b[9]; int n = 0; J.arr([&] { const double v = J.num(); if (n < 9) b[n++] = v; }); if (n == 9) put(b); }); }); }
   if (P->spot.statue) {
-    double o[2]; nature::localOf(*P, P->spot.stands, o); constexpr double R = 3.141592653589793 / 180; const double g = gridAt(o[0], o[1]), th = P->north * R, br = P->spot.facing * R, E = fsin(br), N = fcos(br), fx = E * fcos(th) - N * fsin(th), fz = -(E * fsin(th) + N * fcos(th)), y0 = g + 46.9;
-    const auto box = [&](double h, double a, double b) { const double q[9] = {o[0], a, o[1], b - a, hyp2(h, h), fx, fz, h, h}; put(q); }; box(17, g, g + 19.8); box(CUT + 0.35, g + 19.8, y0 - 1); box(6.5, y0, y0 + 47);
+    const StatueAt A = statueAt(P); const double g = A.g, y0 = A.y0;
+    const auto box = [&](double h, double a, double b) { const double q[9] = {A.x, a, A.z, b - a, hyp2(h, h), A.fx, A.fz, h, h}; put(q); }; box(17, g, g + 19.8); box(CUT + 0.35, g + 19.8, y0 - 1); box(6.5, y0, y0 + 47);
   } return S.s.n;
 }
 void Making::cityStands() { if (sky_ && !skylineOpen(*this, sky_, of & OF_START ? &startX : 0, of & OF_HELI)) stop("assets/real/", data->id, "/", data->more->why); landmarksStand(data); }

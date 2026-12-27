@@ -9,14 +9,14 @@ REPO = test_store.REPO; ID = 'com.skywright.frame'
 # the app opened over a site of its own that has these places' files -> it, how to close it
 def site_of(apk, g, wanted):
     adb, log, do, wait, said = (g[k] for k in ('adb', 'log', 'do', 'wait', 'said')); site = test_store.Site(apk); data = {}
-    for f in [f for p in {p for p, _ in wanted} for f in glob.glob(f'{REPO}/assets/real/{p}/**', recursive=True)] + glob.glob(f'{REPO}/assets/walls/*') + glob.glob(f'{REPO}/assets/models/*') + [f'{REPO}/assets/landmarks/liberty.glb']:
+    for f in [f for p in {p for p, _ in wanted} for f in glob.glob(f'{REPO}/assets/real/{p}/**', recursive=True)] + glob.glob(f'{REPO}/assets/walls/*') + [f for k in ('models', 'people', 'traffic') for f in glob.glob(f'{REPO}/assets/{k}/*')] + [f'{REPO}/assets/landmarks/liberty.glb']:
         if os.path.isfile(f): data[os.path.relpath(f, REPO)] = open(f, 'rb').read()
     site.publish(data, {**site.page, 'src/stamps.js': open(f'{REPO}/src/stamps.js', 'rb').read()}); adb('reverse', f'tcp:{site.port}', f'tcp:{site.port}')
     try:
         adb('shell', 'am', 'force-stop', ID); adb('shell', 'pm', 'clear', ID)
         for _ in range(2): # (the set is taken up at the second start)
-            adb('shell', 'am', 'force-stop', ID); adb('logcat', '-c'); adb('shell', 'am', 'start', '-n', f'{ID}/.Main', '--es', 'site', site.url); wait(lambda: said('open'), 'the page', 90)
-            n = len([1 for l in log() if l.startswith('store {')]); do('store'); r = json.loads(wait(lambda: next((l[6:] for l in log()[::-1] if l.startswith('store {')), None), 'the store', 90)); t = time.time()
+            adb('shell', 'am', 'force-stop', ID); adb('logcat', '-c'); adb('shell', 'am', 'start', '-n', f'{ID}/.Main', '--es', 'site', site.url); wait(lambda: said('open'), 'the page', 240)
+            n = len([1 for l in log() if l.startswith('store {')]); do('store'); r = json.loads(wait(lambda: next((l[6:] for l in log()[::-1] if l.startswith('store {')), None), 'the store', 240)); t = time.time()
             while not (r['ready'] or r['set'] == site.version) and time.time() - t < 90: time.sleep(1); do('store'); time.sleep(.5); r = json.loads([l[6:] for l in log() if l.startswith('store {')][-1])
     except BaseException: site.close(); raise
     return site, site.close

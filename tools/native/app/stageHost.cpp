@@ -20,7 +20,7 @@ void StageHost::serve() {
     take(); while (game_stageIn(S)[OUT_ASKED] > 0) {
         const int* q = game_stageWants(S); const std::vector<int> L(q + 1, q + 1 + q[0]);
         for (const int f : L) {
-            const int k = f / nMats; if (k < 3) { if (!material(f, (std::string("materials/") + game_stageName(4, f % nMats) + (k == 1 ? "_sh" : k == 2 ? "_hdr" : "") + ".filamat").c_str())) { game_stageLost(S, f); lost++; } take(); continue; }
+            const int k = f / nMats; if (k < 3) { if (!material(f, (std::string("materials/") + game_stageName(4, f % nMats) + (k == 1 ? "_sh" : k == 2 ? "_hdr" : "") + ".filamat").c_str())) { game_stageLost(S, f); lost++; __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "not in the app: material %s, %d", game_stageName(4, f % nMats), k); } take(); continue; }
             const std::string name = game_stageName(3, f - nMats * 3); if (!name.compare(0, 6, "walls/")) { askWalls(f, name.substr(6)); continue; }
             out++; work([this, f, name] {
                 auto p = std::make_shared<Picture>(); AAsset* a = AAssetManager_open(files, name.c_str(), AASSET_MODE_BUFFER); AImageDecoder* D = nullptr; if (a && AImageDecoder_createFromAAsset(a, &D) == ANDROID_IMAGE_DECODER_SUCCESS) decode(D, *p); if (a) AAsset_close(a);
@@ -34,6 +34,9 @@ void StageHost::read(const char* file, std::function<void(int, int, const uint8_
         auto p = std::make_shared<Picture>(); AAsset* a = AAssetManager_open(files, name.c_str(), AASSET_MODE_BUFFER); AImageDecoder* D = nullptr; if (a && AImageDecoder_createFromAAsset(a, &D) == ANDROID_IMAGE_DECODER_SUCCESS) decode(D, *p); if (a) AAsset_close(a); post([=, this] { out--; done_(p->w, p->h, p->px.empty() ? nullptr : p->px.data()); });
     });
 }
+bool StageHost::now(AAssetManager* files, const char* file, int& w, int& h, std::vector<uint8_t>& px) {
+    Picture p; AAsset* a = AAssetManager_open(files, file, AASSET_MODE_BUFFER); AImageDecoder* D = nullptr; if (a && AImageDecoder_createFromAAsset(a, &D) == ANDROID_IMAGE_DECODER_SUCCESS) decode(D, p); if (a) AAsset_close(a); w = p.w; h = p.h; px.swap(p.px); return !px.empty();
+}
 bool StageHost::material(int f, const char* name) {
     AAsset* a = AAssetManager_open(files, name, AASSET_MODE_STREAMING); if (!a) return false; const int n = int(AAsset_getLength(a)); uint8_t* to = game_stageRoom(S, f, n, 0); int k = 0; while (to && k < n) { const int got = AAsset_read(a, to + k, size_t(n - k)); if (got <= 0) break; k += got; } AAsset_close(a);
     if (!to) return true; /* (nobody wants it now) */ if (k < n) return false; game_stageCame(S, f); materials++; return true;
@@ -42,7 +45,7 @@ bool StageHost::decode(AImageDecoder* D, Picture& p) { // (the decoder is done w
     const AImageDecoderHeaderInfo* h = AImageDecoder_getHeaderInfo(D); p.w = AImageDecoderHeaderInfo_getWidth(h); p.h = AImageDecoderHeaderInfo_getHeight(h); AImageDecoder_setAndroidBitmapFormat(D, ANDROID_BITMAP_FORMAT_RGBA_8888); AImageDecoder_setUnpremultipliedRequired(D, true);
     p.px.resize(size_t(p.w) * 4 * size_t(p.h)); const bool good = AImageDecoder_decodeImage(D, p.px.data(), size_t(p.w) * 4, p.px.size()) == ANDROID_IMAGE_DECODER_SUCCESS; AImageDecoder_delete(D); if (!good) p = {}; return good;
 }
-void StageHost::picture(int f, const Picture& p) { if (p.px.empty()) { game_stageLost(S, f); lost++; } else if (uint8_t* to = game_stageRoom(S, f, p.w, p.h)) { memcpy(to, p.px.data(), p.px.size()); game_stageCame(S, f); pictures++; } serve(); }
+void StageHost::picture(int f, const Picture& p) { if (p.px.empty()) { game_stageLost(S, f); lost++; __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "not in the app: %s", game_stageName(3, f - nMats * 3)); } else if (uint8_t* to = game_stageRoom(S, f, p.w, p.h)) { memcpy(to, p.px.data(), p.px.size()); game_stageCame(S, f); pictures++; } serve(); }
 void StageHost::frame() { for (;;) { Job j; { std::lock_guard<std::mutex> l(lock); if (done.empty()) return; j = std::move(done.front()); done.pop_front(); } j(); } }
 void StageHost::finish() { while (out) { { std::unique_lock<std::mutex> l(lock); told.wait(l, [this] { return !done.empty(); }); } frame(); } }
 
@@ -52,10 +55,10 @@ void StageHost::askWalls(int f, const std::string& quality) {
     std::vector<std::string> names = { "assets/walls/averages.bin" }; for (const char* k : { "colour", "masks", "relief" }) if (quality != "low" || strcmp(k, "relief")) names.push_back("assets/walls/" + quality + "-" + k + ".webp");
     struct All { std::vector<std::vector<uint8_t>> got; size_t left; }; auto A = std::make_shared<All>(); A->got.resize(names.size()); A->left = names.size();
     for (size_t i = 0; i < names.size(); i++) fileGet(names[i].c_str(), 5, [=, this](int state, std::vector<uint8_t>&& b) {
-        if (state == sky::FILE_CAME) A->got[i] = std::move(b); else __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "walls: %s: %.*s", names[i].c_str(), int(b.size()), (const char*)b.data()); if (!--A->left) work([=, this] { bakeWalls(f, quality, A->got); });
+        if (state == sky::FILE_CAME) A->got[i] = std::move(b); else __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "walls: %s: %.*s", names[i].c_str(), int(b.size()), (const char*)b.data()); if (!--A->left) work([=, this] { std::thread([&] { bakeWalls(f, quality, A->got); }).join(); }); /* (a thread of its own: kernThreadEnd is for one that ends, and this host's own go on to the next quality's) */
     });
 }
-// On the host's thread. What is baked lies in the module's memory, this thread's: it is let go once the game's thread has sent it on
+// On a thread that ends with it. What is baked lies in the module's memory, this thread's: it is let go once the game's thread has sent it on
 void StageHost::bakeWalls(int f, const std::string& quality, std::vector<std::vector<uint8_t>>& got) {
     static const struct { const char* name; int px; } SETS[] = { { "low", 128 }, { "medium", 192 }, { "high", 256 }, { "ultra", 384 } }; static const uint8_t PLAIN[3][4] = { { 196, 190, 180, 255 }, { 0, 0, 217, 255 }, { 128, 128, 255, 255 } };
     int at = 0; while (at < 3 && quality != SETS[at].name) at++; const int px = SETS[at].px, w = px * 8; const size_t row = size_t(w) * 4; Picture P[3]; bool all = got[0].size() >= (at + 1) * CELLS * 4 * ROWS;
