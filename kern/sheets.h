@@ -27,11 +27,12 @@ struct Sheets : Kit {
   Feed now, was; One* at; Joint* js; squares::Slot* of; i32 n, ja, jc, jn, jm, laid, first, drawn, tris; u32 kinds, mis[NMI], blank, rock; bool paved; Row<Rim> rims; i32 rimOf;
 
   // a place that is no city: its surfaces as its baked roads had them (streets, scene.h): the colour, and how much of which grain (+ 2 the gravel's, + 4 the slabs', + 6 slabs laid one by one)
-  struct Land { u8 kind; float rgb[3], grain; };
+  // Its tunnels (TUBE, FLOOR, LAMP) are lit as those roads' were, by the day and not from within as New York's are: glow
+  struct Land { u8 kind; float rgb[3], grain, glow = 0; };
   static void landed(float* t, bool desert, bool coral) {
-    using namespace squares; const Land L[] = {{ROAD, {.1022f, .1022f, .1070f}, 1}, {DECK, {.1022f, .1022f, .1070f}, 1}, {WALK, {.277f, .245f, .221f}, 7}, {KERB, {.38f, .37f, .36f}, 0}, {WHITE, {.838f, .838f, .838f}, 0}, {YELLOW, {.775f, .604f, .119f}, 0}, {PAVERS, {.392f, .323f, .246f}, 5}, {BALLAST, {.0762f, .0612f, .0482f}, 3},
-      desert ? Land{SAND, {.332f, .231f, .138f}, 3} : coral ? Land{SAND, {.578f, .456f, .271f}, 3} : Land{SAND, {.352f, .305f, .231f}, 3}, {GRAVEL, {.280f, .245f, .165f}, 3}};
-    for (const Land& l : L) { memcpy(t + l.kind * 4, l.rgb, 12); t[(NLOOK + l.kind) * 4] = l.grain; }
+    namespace q = squares; const Land L[] = {{q::ROAD, {.1022f, .1022f, .1070f}, 1}, {q::DECK, {.1022f, .1022f, .1070f}, 1}, {q::WALK, {.277f, .245f, .221f}, 7}, {q::KERB, {.38f, .37f, .36f}, 0}, {q::WHITE, {.838f, .838f, .838f}, 0}, {q::YELLOW, {.775f, .604f, .119f}, 0}, {q::PAVERS, {.392f, .323f, .246f}, 5}, {q::BALLAST, {.0762f, .0612f, .0482f}, 3}, {q::TUBE, {.156f, .150f, .133f}, 0}, {q::FLOOR, {.1022f, .1022f, .1070f}, 1}, {q::LAMP, {1, 1.16f, 1.5f}, 0, 3},
+      desert ? Land{q::SAND, {.332f, .231f, .138f}, 3} : coral ? Land{q::SAND, {.578f, .456f, .271f}, 3} : Land{q::SAND, {.352f, .305f, .231f}, 3}, {q::GRAVEL, {.280f, .245f, .165f}, 3}, desert || coral ? Land{q::STONE, {.235f, .215f, .185f}, .8f} : Land{q::STONE, {.246f, .205f, .169f}, 5}}; // (q::, each: other headers have a FLOOR and a STONE of their own, which come first. The last: the Alps' walls of light stone, stood.h MASONRY)
+    for (const Land& l : L) { memcpy(t + l.kind * 4, l.rgb, 12); t[(q::NLOOK + l.kind) * 4] = l.grain; t[(q::NLOOK + l.kind) * 4 + 2] = l.glow; }
   }
   void rocks() { if (!rock) rock = texture(24, 3, RGBA32F); float* t = azero<float>(24 * 3 * 4); memcpy(t + 24 * 2 * 4, now.bands, sizeof now.bands); texels(rock, 24, 3, t, 24 * 48); } // (ground_real.glsl gTables: its third row)
   void look(u32 m, bool strip, bool far) {
