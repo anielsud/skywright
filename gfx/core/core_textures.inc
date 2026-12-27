@@ -139,7 +139,7 @@ int opTextureCreate(const uint8_t* p, uint32_t size) {
     if (target && f.cls != FC_DEPTH) usage = usage | U::COLOR_ATTACHMENT | U::BLIT_SRC;
     const bool mipmappable = h.levels > 1 && !f.packed() && f.cls != FC_DEPTH && f.cls != FC_UINT && fmtRenderable(f.cls) && fmtFilterable(f.cls);
     if (mipmappable) usage = usage | U::GEN_MIPMAPPABLE;
-    Texture::Builder b;
+    Texture::Builder b; b.name(utils::StaticString("game's")); /* (what a failed check of Filament's calls it) */
     b.width(h.width).height(h.height).depth(h.depth).levels(h.levels).format(f.fi).sampler(sampler).usage(usage);
     uint32_t glName = 0;
     if (web) {

@@ -102,7 +102,7 @@ void runMake(void* border, const char* parts, unsigned bytes) {
         if (what == SCREENS && R.F) { othersScreens(R.F); return; } if ((what != OUTS && what != BACK) || !R.F) return; game_worldIn(nullptr); Walker* w = nullptr; if (what == OUTS) w = figOuts(R.fig); else figBack(R.fig); game_worldIn(R.W->home); if (w) game_ogOut(R.F, w); });
 }
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
-const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }
+const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); double *e = const_cast<double*>(R.out.eye), was[7]; if (R.held && e) { memcpy(was, e, sizeof was); memcpy(e, R.held, sizeof was); } /* (a test's camera: the sun's flare as it sees it) */ const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); if (R.held && e) memcpy(e, was, sizeof was); game_worldIn(nullptr); return o; }
 void runDrew(const double* d, double gpuMs) { memcpy(R.drew, d, sizeof R.drew); if (!R.S) return; R.n("drew") = d[4]; R.n("gpuMs") = gpuMs; if (d[4] == 0) game_pzUndrawn(R.P); }
 bool runHangar(bool want, bool other) { return !R.S || game_rnHangar(R.S, want, other) != 0; }
 bool runSmooth() { return R.out.smooth; }
