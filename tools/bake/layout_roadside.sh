@@ -1,0 +1,10 @@
+#!/bin/sh
+# tools/bake/layout_roadside.sh PLACE [FOLDER] : what else PLACE's old roads leave it: assets/real/PLACE/roadside.bin.gz (kern/roadside.h) and, on its squares (assets/real/PLACE/squares or FOLDER), their street lamps:
+# FOLDER/p, FOLDER/parts.gz, and the index beside it made again. roadside.mjs reads both off the place made the old way, parts.cpp packs the lamps. Half a minute. The squares and the old files must be there.
+set -e
+P=${1:?a place}; H=$(cd "$(dirname "$0")" && pwd); T=${2:-$H/../../assets/real/$P/squares}; T=${T%/}; B=$(mktemp -d); trap 'rm -r "$B"' EXIT
+index() { cp "$T.json" "$B/was.json"; node "$H/squares_index.mjs" "$T" --country --as "$B/was.json"; }
+rm -rf "$T/p" "$T/parts.gz"; index # (without the lamps of a bake before: the old roads leave out those the squares have)
+clang++ -std=c++17 -O2 "$H/parts.cpp" -lz -o "$B/parts"; (cd "$H/../.." && node --import ./tools/test/node/setup.mjs tools/bake/roadside.mjs "$P" "$B/lamps")
+mkdir -p "$T/p"; "$B/parts" library "$T/parts.gz" "$H/parts.txt" "$B/lamps"; "$B/parts" squares "$T" "$B/lamps"
+index

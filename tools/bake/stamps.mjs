@@ -23,8 +23,11 @@ export const KINDS = { // (d: the place's folder. partly: today's is only the fi
   layout: { file: () => 'layout/index.json', its: (f) => json(f).mk || '', partly: true, today: () => meshCodeKey(texts(MESH_CODE)) + '-' }, // (its fine points: the mesh code, then the ground's grid)
   setbacks: { file: () => 'setbacks.bin.gz', ...headed(setbacksHeader), today: (d) => overlayKey(indexOf(d), hashBytes(idBytes(readFileSync(d + 'city.bin.gz'))), texts(SETBACK_CODE)) },
   lanes: { file: () => 'lanes.bin.gz', its: (f) => { const H = lanesHeader(open(f)); return `${H.key} ${H.lay} ${H.code}`; }, today: (d) => `${KINDS.net.its(d + 'net.bin.gz')} ${layKey(indexOf(d))} ${laneCodeKey(texts(LANE_CODE))}` },
+  roadside: { file: () => 'roadside.bin.gz', ...headed(netHeader), today: (d) => roadsideKey(d) }, // (what the old roads left: tools/bake/roadside.mjs)
   farcity: { file: (d) => farAt(d) + 'farcity.bin.gz', its: (f) => { const b = open(f), n = new DataView(b.buffer).getUint32(4, true); return JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n))).key || ''; }, today: (d) => farCityKey(readFileSync(d + 'city.bin.gz'), farAt(d) ? readFileSync(d + farAt(d) + 'buildings.gz') : null) },
 };
+// what roads left: which network, and which mapped roads (its plazas, its start) it was read off
+export function roadsideKey(d) { return `${KINDS.net.its(d + 'net.bin.gz')}-${hashBytes(readFileSync(d + 'roads.bin.gz'))}`; }
 const dirOf = (id) => `${REPO}assets/real/${id}/`, at = (id, K) => dirOf(id) + K.file(dirOf(id));
 // a file that starts with its header's length and the header (JSON, its key among it, padded with spaces to 4 bytes): the same with another key, everything after the header as it was
 export function rekeyed(u8, key) {

@@ -116,3 +116,7 @@ part tree_young_* tree y
 part tree_mid_* tree m
 part tree_old_* tree o
 part tree_pit thin .8
+# the old roads' street lamps, at a place that is no city (tools/bake/roadside.mjs): seen as far as they were there, and nothing runs into them
+# (the old posts' #8a8e94 with a metalness of .6, which darkened it to 0.4 of that and left its shine alone: here in the colour)
+kind roadlamp #5a5c61 .45 0 0
+part road_lamp lamp 0 7.2 1.2 thin 1.4

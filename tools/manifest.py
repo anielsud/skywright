@@ -56,6 +56,9 @@ ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
 ROOT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(__file__), '..'))
 DIRS = ['assets', 'tex']
 SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')  # assets/gfx/: the render core's compiled materials (#642); not loaded by the game yet, so not in the launch download until the core ships
+# a place that has let go of its old roads (kern/roadside.h): their files are for the bakes and the tests, no game opens them; and what stands on its squares, street lamps only, is seen from afar: with the rest of the place, not when one comes near
+ASIDE = tuple(f'assets/real/{p}/' for p in sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.exists(os.path.join(ROOT, 'assets/real', p, 'roadside.bin.gz'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()
+SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'layout/'))
 PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).+\.(html|js|css|svg|webmanifest)$')  # (sw.js: the app has no service worker)
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bake-only.json')) as f:
     BAKE = set(json.load(f))  # the game never loads these (the bakes and tests do): suite pagefiles
@@ -78,7 +81,7 @@ def block_of(rel):
     """the block of a file that comes later: (group, i, j), squares -BLOCK / 2 to BLOCK / 2 - 1 in block 0; None: it doesn't"""
     m = LATER.match(rel)
     b = m and (m[1], (int(m[2]) + BLOCK // 2) // BLOCK, (int(m[3]) + BLOCK // 2) // BLOCK)
-    return b if b and b[1:] != (0, 0) else None
+    return b if b and b[1:] != (0, 0) and not (rel.startswith(ASIDE) and '/p/' in rel) else None
 
 
 def group_of(rel):
