@@ -129,6 +129,14 @@ fragment {
 #endif
 #include "include/ground_real.glsl"
 
+#if SQ_TOWN
+    /* the air photograph: the close one, and round it, over the last hundredth of its width, into the wide one (terrain_low.mat satColor). in_: how much of it is the close one's */
+    vec3 photoAt(highp vec2 p, out float in_) {
+        highp vec2 u = (p - materialParams.satHiR.xy) * materialParams.satHiR.z, v = clamp((p - materialParams.satFarR.xy) * materialParams.satFarR.z, 0.0, 1.0); highp vec2 dx = dFdx(v), dy = dFdy(v);
+        in_ = smoothstep(0.0, 0.01, min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y))); vec3 hi = texture(materialParams_satHi, clamp(u, 0.0, 1.0)).rgb;
+        return in_ >= 1.0 ? hi : mix(textureGrad(materialParams_satFar, v, dx, dy).rgb, hi, in_);
+    }
+#endif
 #if !SQ_STRIP && (!SQ_LAND || SQ_TOWN)
     float tvh(vec2 p) { return fract(sin(dot(p, vec2(41.37, 289.13))) * 23421.631); }
     /* the open land of a city: paved where the land cover says so and the photograph isn't green (terrain_low.mat cityPaved, cityPave) */
@@ -185,14 +193,23 @@ fragment {
 #endif
 #if !SQ_STRIP
         highp vec3 wp = getUserWorldPosition();
+#if SQ_TOWN
+        float close; vec3 raw = photoAt(wp.xz, close);
+#else
         vec3 raw = texture(materialParams_satHi, clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0)).rgb;
+#endif
         float as_ = floor(variable_vLs.w * 0.5 + 0.001), photo = clamp(variable_vLs.w - 2.0 * as_, 0.0, 1.0); /* (whole photograph: 1, 3, 5, 7) */
 #if SQ_LAND
         bool open = as_ < 0.5; vec3 n = open ? normalize(variable_vCol.xyz) : vec3(0.0, 1.0, 0.0);
         vec3 c = realGround(raw, n, wp, wp + (getWorldCameraPosition() - getWorldPosition()));
 #if SQ_TOWN
 #if SQ_PAVE
-        if (open) c = land(wp.xz, raw, c, length(getWorldCameraPosition() - getWorldPosition()), 1.0);
+        if (open) {
+            /* (the lots' paving and growth go with the close photograph: round it, where that is a blur, the plain paving of terrain_low.mat cityPave) */
+            float dist = length(getWorldCameraPosition() - getWorldPosition()); vec3 plain = c;
+            if (close < 1.0) { float gc = c.g / max(c.r + c.g + c.b, 0.03); plain = mix(c, vec3(0.175, 0.172, 0.165) * (0.92 + 0.16 * tvh(floor(wp.xz / 3.0))), bareAt(wp.xz) * (1.0 - smoothstep(0.36, 0.39, gc)) * (1.0 - smoothstep(500.0, 900.0, dist))); }
+            c = mix(plain, land(wp.xz, raw, c, dist, 1.0), close);
+        }
 #else
         if (open) c = land(wp.xz, c, c, length(getWorldCameraPosition() - getWorldPosition()), 3.0);
 #endif

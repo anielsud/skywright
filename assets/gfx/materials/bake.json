@@ -2297,7 +2297,7 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 0
    },
-   "hash": "ab41522fea4f81b45ea91991942d376a78d2fc2e66a46e80e41e7bba40b3eec9",
+   "hash": "3648c74268b027280e54d8be3e716fbfc4867dc0c53011612bea667be6566f39",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_land_sh": {
@@ -2309,7 +2309,7 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 0
    },
-   "hash": "27ecd67bb4ed5a7ee09011f8da7a349104f225d4ebeb41320cfefced7e801c18",
+   "hash": "8bc23db2943e95c7eb26133448fe79c753367e2f8e050e3b7d39a3808c38c876",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_low": {
@@ -2321,7 +2321,7 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 0
    },
-   "hash": "1469ad8fbbe01f5a18c705bddcc906dd4ca9d76e7d498337dc825be1e09ed73b",
+   "hash": "53b9260cfb3cacba82cd8e9152292636c47344b199f4223e455863c12b37b971",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_low_sh": {
@@ -2333,7 +2333,7 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 0
    },
-   "hash": "cb4a35a50c6bfec57425a06f68878b727567acdcc06467ed2a62dd2028990654",
+   "hash": "cca6fae80f5dc6f67c75aad4e7dc3af35a22da79f64c360497785e3a6e2b841b",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_pave": {
@@ -2345,7 +2345,7 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 0
    },
-   "hash": "68ca032d54d697c73af59459f70fdd29d7e44e9f52222893d7c8b2b1f3321001",
+   "hash": "f03a4089c4ce80ba55ff68b0810b601782b89d70e3c338fe68f630e4cfb1aa45",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_pave_sh": {
@@ -2357,7 +2357,7 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 0
    },
-   "hash": "ebb74c2741fdb6953e8de8c70248ecc2274facd89ce36579e44b956553b2dd6d",
+   "hash": "ad0d0f025734441ca616ecd26916966c1d1ed0e4113e6614fa2b06266903a9b1",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_strip": {
@@ -2369,7 +2369,7 @@
     "SQ_STRIP": 1,
     "SQ_TOWN": 0
    },
-   "hash": "bfe83bac5b6fb2882a07119a73b1d5c3f6add2acc49e84e094b07c59f6c7b8ca",
+   "hash": "b0ad5aba4b509e95f187350a03d0da8bc098034fa744d7f5d9a3452c054b1550",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_strip_sh": {
@@ -2381,11 +2381,11 @@
     "SQ_STRIP": 1,
     "SQ_TOWN": 0
    },
-   "hash": "f08f6be7b27e6bda1b874ae11f74dcfa2714b609a018f1f4e8823b9d387ce98a",
+   "hash": "e4d4421ea2a89361dec07ec9fb7454a9946e5ee0a8468e8084837af491badb99",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_town": {
-   "bytes": 23984,
+   "bytes": 24536,
    "defines": {
     "SG_SHADOW": 0,
     "SQ_LAND": 1,
@@ -2393,11 +2393,11 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 1
    },
-   "hash": "cdbe6a4a9b9f6e47097b249c40920326a59c32f2e5b764be469f1b7ce3cc904a",
+   "hash": "0e242ba6f14d7eca421c94b85a42aa4c36f3e7f10be65df87782239bc9ab49d9",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_town_pave": {
-   "bytes": 24250,
+   "bytes": 25188,
    "defines": {
     "SG_SHADOW": 0,
     "SQ_LAND": 1,
@@ -2405,11 +2405,11 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 1
    },
-   "hash": "8a78ac975136f1c0816078e5aa16f076cd50956dff073afca1a21ee194938e3a",
+   "hash": "b9f51ca30870f828ae677ddf51b97f493a5276c007d4e34f082e57a8fdc2f8d0",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_town_pave_sh": {
-   "bytes": 38195,
+   "bytes": 39438,
    "defines": {
     "SG_SHADOW": 1,
     "SQ_LAND": 1,
@@ -2417,11 +2417,11 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 1
    },
-   "hash": "085eb83c1cf06166fb1a38337f1b41523f13874b4fe7693fd43d03916d8c6449",
+   "hash": "c9ba0b8ed54df26b27f597c4d3fdd364ce46ade6d294a8098e6b0000e0949581",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_town_sh": {
-   "bytes": 37854,
+   "bytes": 38544,
    "defines": {
     "SG_SHADOW": 1,
     "SQ_LAND": 1,
@@ -2429,7 +2429,7 @@
     "SQ_STRIP": 0,
     "SQ_TOWN": 1
    },
-   "hash": "2d6845d4a99a47de7725cd8406c25cd0dc969de347d5a2214fea6b10f3bdb65a",
+   "hash": "1e5301b97b8fd7fdf37e163694b0b4e02c0d32670aaab958881b90709ce1ba0f",
    "source": "gfx/materials/squares_low.mat"
   },
   "stream_low": {
