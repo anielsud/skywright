@@ -104,14 +104,15 @@ export function piersAt(sp) {
 
 // The Roosevelt Island Tramway's towers (from photographs): dark red-brown steel lattice, four legs wide apart across the line at the
 // foot, drawn in to a slim square shaft by half way up; on it a grey cross head with a saddle over each of the two cables (3 m either
-// side: kern/scenery.h cable), which hang from there. spots: { x, z, g: the ground, h: the cables' height over it, ux, uz: along the line }
+// side: kern/scenery.h cable), which hang from there. spots: { x, z, g: the ground, h: the cables' height over it, ux, uz: along the line,
+// feet: how far out they stand along the line and across it, and how far across from the middle, where a road leaves no room for the whole width }
 export function tramTowers(lm, spots) {
   const M = new MeshW(spots[1].x, spots[1].z, 4096); M.seed = 40; M.yg = 0;
-  for (const { x, z, g, h, ux, uz } of spots) {
+  for (const { x, z, g, h, ux, uz, feet = [4.5, 8, 0] } of spots) {
     const P = (s, n, y) => [x + ux * s - uz * n, y, z + uz * s + ux * n], top = g + h - 1;
     // the lattice: rings of four corners (half along, half across), legs from ring to ring, each face crossed
-    const rings = [[g - 2, 4.5, 8], [g + h * 0.25, 3.2, 5], [g + h * 0.5, 2, 2.4]]; const n = Math.ceil((top - rings[2][0]) / 8); for (let k = 1; k <= n; k++) rings.push([rings[2][0] + ((top - rings[2][0]) * k) / n, 2 - (0.5 * k) / n, 2.4 - (0.6 * k) / n]);
-    const corner = ([y, a, b], k) => P(k === 0 || k === 3 ? -a : a, k < 2 ? -b : b, y);
+    const [fa, fb, off] = feet, rings = [[g - 2, fa, fb, off], [g + h * 0.25, Math.min(fa, 3.2), Math.min(fb, 5), off], [g + h * 0.5, 2, 2.4]]; const n = Math.ceil((top - rings[2][0]) / 8); for (let k = 1; k <= n; k++) rings.push([rings[2][0] + ((top - rings[2][0]) * k) / n, 2 - (0.5 * k) / n, 2.4 - (0.6 * k) / n]);
+    const corner = ([y, a, b, o = 0], k) => P(k === 0 || k === 3 ? -a : a, (k < 2 ? -b : b) + o, y);
     M.color(0x4e302a);
     for (let i = 1; i < rings.length; i++) for (let k = 0; k < 4; k++) {
       const a = corner(rings[i - 1], k), b = corner(rings[i], k), c = corner(rings[i - 1], (k + 1) % 4), d = corner(rings[i], (k + 1) % 4);
@@ -122,7 +123,7 @@ export function tramTowers(lm, spots) {
     M.box(x, z, ux, uz, 1.4, 6, top - 1, top + 0.2, C.METAL);
     for (const s of [-3, 3]) { const Y = [[-7, -0.6], [-3.5, 0.6], [0, 1], [3.5, 0.6], [7, -0.6]]; for (let k = 1; k < Y.length; k++) rod(M, P(Y[k - 1][0], s, top + Y[k - 1][1]), P(Y[k][0], s, top + Y[k][1]), 0.45, 0.45, 4, C.METAL); }
     for (const s of [-5.5, 5.5]) { rod(M, P(0, s, top), P(0, s * 0.25, top - 4), 0.2, 0.2, 4, C.METAL); }
-    lm.boxes.push(lm.obox(x, z, ux, uz, 2.4, 3, g, top), lm.obox(x, z, ux, uz, 7, 6, top - 1, top + 1.5));
+    lm.boxes.push(lm.obox(x - uz * off, z + ux * off, ux, uz, 2.4, Math.min(fb, 3), g, top), lm.obox(x, z, ux, uz, 7, 6, top - 1, top + 1.5));
   }
   return M;
 }

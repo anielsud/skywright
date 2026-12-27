@@ -35,6 +35,8 @@ else
 # the copy of the site packed with the app: the page's own files and the whole manifest (tools/manifest.py), stamped as a deploy is
 python3 tools/manifest.py . --seed "$T/assets/seed" --stamp "$(git rev-parse --short=7 HEAD),$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 sed "s/@GAME@/$([ "${NATIVE_GAME:-}" = 1 ] && echo true || echo false)/; s/@PLAYERS@/$([ "${PLAYERS:-}" = 1 ] && echo true || echo false)/" "$D/real/Cfg.java" > "$T/Cfg.java"; JAVA="$T/Cfg.java"; DEFS="$DEFS -DSKY_REAL"; MANIFEST="$D/real/AndroidManifest.xml"
+# (the copy to try: also the stored files the live site hasn't yet, which the app would otherwise stop for)
+if [ -n "$TRY" ]; then git diff --name-only --diff-filter=AM origin/main -- assets | while read -r f; do mkdir -p "$T/assets/seed/$(dirname "$f")"; cp "$f" "$T/assets/seed/$f"; done; fi
 if [ -n "$TRY" ]; then sed 's/package="com.anielsud.skywright"/package="com.skywright.trial"/; s/android:label="Skywright"/android:label="Skywright Trial"/' "$MANIFEST" > "$T/AndroidManifest.xml"; MANIFEST="$T/AndroidManifest.xml"
   sed -i.0 '/String updates(/s/return "[^"]*"/return ""/' "$T/Cfg.java"; rm "$T/Cfg.java.0"
   if [ -n "${REPORT:-}" ]; then sed -i.0 "s|REPORT = \"\"|REPORT = \"$REPORT\"|" "$T/Cfg.java"; rm "$T/Cfg.java.0"; sed -i.0 's/<application /<application android:usesCleartextTraffic="true" /' "$MANIFEST"; rm "$MANIFEST.0"; DEFS="$DEFS -DSKY_REC"; fi

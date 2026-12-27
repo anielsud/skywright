@@ -28,7 +28,7 @@ export async function runCase(c, { presets }) {
   const home = W.crowd?.ts || [0, 0], dice = Math.random;
   const drive = async () => {
     Math.random = mulberry32(4); W.reset(); const { WorldK } = await import('../../src/worldK.js'); WorldK.of(W).E.rdChance(7);
-    const V = new Vehicles(new Stage(), W); V.disposed = true; await V.lanesReady; const cam = new THREE.Vector3(), last = V.cars.map((q) => q.path), r = { n: V.cars.length, turns: 0, stood: 0, seen: 0, bad: '', at: [] };
+    const V = new Vehicles(new Stage(), W); V.disposed = true; await V.lanesReady; const cam = new THREE.Vector3(), last = V.cars.map((q) => q.path), r = { n: V.cars.length, parked: V.K.parked, turns: 0, stood: 0, seen: 0, bad: '', at: [] };
     for (let f = 0; f < 1800 && !r.bad; f++) {
       cam.set(home[0] + 900 * Math.sin(f / 540), 60, home[1] + 900 * Math.sin(f / 780)); V.update(1 / 60, cam); if (f % 6) continue;
       V.cars.forEach((q, i) => { if (q.path !== last[i]) { last[i] = q.path; r.turns++; } r.seen++; if (q.v < 0.3) r.stood++; if (!(Number.isFinite(q.s) && q.v >= 0 && q.v < 45)) r.bad ||= `frame ${f}: car ${i} at ${q.s}, ${q.v} m/s`; });
@@ -38,6 +38,9 @@ export async function runCase(c, { presets }) {
   };
   try {
     const a = await drive(), b = await drive();
+    /* a town's parked cars stand clear of each other: no corner or middle of one inside another */
+    const into = (p, q) => [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0]].some(([i, j]) => { const l = 2.1 * i, w = 0.85 * j, x = p.p.x + p.s * l + p.c * w - q.p.x, z = p.p.z + p.c * l - p.s * w - q.p.z; return Math.abs(x * q.s + z * q.c) < 2.1 && Math.abs(x * q.c - z * q.s) < 0.85; });
+    const town = a.parked.filter((p) => p.type !== 'cart' && p.type !== 'firetruck'), hit = town.filter((p, i) => town.some((q, j) => j !== i && into(p, q))).length; out.push({ name: `${c.id}: no parked car stands in another`, ok: !hit && town.length > 5, why: `${hit} of ${town.length}` });
     out.push({ name: `${c.id}: the cars drive, at believable speeds`, ok: !a.bad && a.n > 5 && a.turns > 10 && a.stood < a.seen * 0.8, why: a.bad || `${a.n} cars, ${a.turns} changes of lane, standing ${(100 * a.stood / a.seen).toFixed()}% of the time` });
     out.push({ name: `${c.id}: the same twice from the same start`, ok: a.at.length > 0 && a.at.length === b.at.length && a.at.every((x, i) => Math.abs(x - b.at[i]) < 1e-6), why: `${a.at.length} numbers, ${b.at.length}` });
   } finally { Math.random = dice; }

@@ -19,8 +19,8 @@ const struct { const char* id; int hi, far, block; } PHOTOS[] = {
 #include "photos.inc"
 }; // (src/photos.js PHOTOS, by build.sh)
 struct Pixels { uint32_t n = 0; std::vector<uint8_t> d; };
-struct Going { // (one load; the photographs' thread has its own share of it, till it says it is done)
-    std::unique_ptr<Place> P; std::function<void(double)> share; std::function<void(std::unique_ptr<Place>)> done; double from = 0; std::vector<std::vector<uint8_t>> files; size_t left = 0, nHi = 0; Pixels px[2]; std::string photoWhy; bool photosIn = false; std::vector<int> asked; // (asked: what waits for the photographs)
+struct Going { // (one load; the photographs' thread has its own share of it, till it says it is done, and never touches P: a load that failed has given it away)
+    std::unique_ptr<Place> P; std::function<void(double)> share; std::function<void(std::unique_ptr<Place>)> done; double from = 0; std::vector<std::vector<uint8_t>> files; size_t left = 0, nHi = 0; Pixels px[2]; PhotoBlocks blocks[2]; double photosMs = 0; std::string photoWhy; bool photosIn = false; std::vector<int> asked; // (asked: what waits for the photographs)
 };
 std::map<uint32_t, std::shared_ptr<Going>> gLoads; std::mutex gLock; std::vector<std::function<void()>> gNext;
 void next(std::function<void()> f) { std::lock_guard<std::mutex> l(gLock); gNext.push_back(std::move(f)); }
@@ -44,12 +44,12 @@ void answer(uint32_t load, int k) { // (the photographs' own, once they are in: 
 void photos(uint32_t load, std::shared_ptr<Going> G) {
     int at = -1; for (int k = 0; k < int(sizeof PHOTOS / sizeof *PHOTOS); k++) if (G->P->id == PHOTOS[k].id) at = k; std::vector<std::string> names; uint32_t want[2] = {};
     for (int i = 0; i < 2 && at >= 0; i++) { const std::vector<int> L = sizes(i, G->P->tier, G->P->id, i ? PHOTOS[at].far : PHOTOS[at].hi); want[i] = uint32_t(L[0]) * 1024; for (int n : L) names.push_back("assets/real/" + G->P->id + (i ? "/far-" : "/hi-") + std::to_string(n) + "k.ktx2"); if (!i) G->nHi = names.size(); }
-    auto in = [load, G] { G->photosIn = true; const std::vector<int> L = std::move(G->asked); G->asked.clear(); for (int k : L) answer(load, k); }; if (names.empty()) { G->photoWhy = "no photographs of " + G->P->id; in(); return; }
+    auto in = [load, G] { G->photosIn = true; if (G->P) { for (int i = 0; i < 2; i++) G->P->photo[i] = std::move(G->blocks[i]); G->P->photosMs = G->photosMs; } const std::vector<int> L = std::move(G->asked); G->asked.clear(); for (int k : L) answer(load, k); }; if (names.empty()) { G->photoWhy = "no photographs of " + G->P->id; in(); return; }
     G->files.resize(names.size()); G->left = names.size(); const uint32_t w0 = want[0], w1 = want[1];
     for (size_t i = 0; i < names.size(); i++) fileGet(names[i].c_str(), 1, [=](int state, std::vector<uint8_t>&& b) {
         if (state == sky::FILE_CAME) G->files[i] = std::move(b); else if (G->photoWhy.empty()) G->photoWhy = names[i] + (state == sky::FILE_GONE ? ": there is none" : ": " + std::string(b.begin(), b.end())); if (--G->left) return; if (!G->photoWhy.empty()) { in(); return; }
         std::thread([=] {
-            const double t = p_clock(); std::string why[2]; std::thread far([&] { why[1] = openOne(G->files, G->nHi, G->files.size(), w1, G->P->photo[1], G->px[1]); }); why[0] = openOne(G->files, 0, G->nHi, w0, G->P->photo[0], G->px[0]); far.join(); G->files.clear(); G->photoWhy = why[0].empty() ? why[1] : why[0]; G->P->photosMs = p_clock() - t; next(in);
+            const double t = p_clock(); std::string why[2]; std::thread far([&] { why[1] = openOne(G->files, G->nHi, G->files.size(), w1, G->blocks[1], G->px[1]); }); why[0] = openOne(G->files, 0, G->nHi, w0, G->blocks[0], G->px[0]); far.join(); G->files.clear(); G->photoWhy = why[0].empty() ? why[1] : why[0]; G->photosMs = p_clock() - t; next(in);
         }).detach();
     });
 }
