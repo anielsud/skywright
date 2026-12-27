@@ -80,9 +80,10 @@ async function wrong(id) {
   for (const f of files) for (const [how, answer] of [['missing', async () => new Response('', { status: 404 })], ['cut short', async (get) => { const b = await (await get()).arrayBuffer(); return new Response(b.slice(0, b.byteLength >> 1)); }]]) { const m = await said((s, get) => (s.endsWith('/' + f) || s.endsWith(`/${f}?sky-dl=1`) ? answer(get) : null)); K.ok(`${f} ${how}: said by its name`, (how === 'missing' ? m === `assets/real/${id}/${f}: 404` : m.startsWith(`assets/real/${id}/${f}: `)) ? '' : m, m); }
   await withFiles(null, () => loadReal(LOCATIONS[id], 'low')); const w = await withFiles(null, async () => make(id, 'low')); K.ok('and with all of them there again it loads', w.Hh?.length ? '' : 'nothing built'); w.dispose(); return K.out;
 }
-const plainly = (D) => { D.squares = D.farCity = D.cliffs = null; D.E.poNearLet(D.p); };
+const plainly = (D) => { D.squares = D.farCity = D.cliffs = null; D.E.poNearLet(D.p); if (!D.net) D.key = ''; }; // (a place that has let go of its old roads, kern/roadside.h: not to be had again without them, loaded anew)
 // A start of the game's (kern/placeFiles.h START): what it loads past the place's own, what is asked for and told, in what order; and the next start here, which asks only for what is about it
 async function starts(id) {
+  { const D = realData(LOCATIONS[id]); if (D) D.key = ''; } /* (whatever the case before on this worker left: loaded anew) */
   const K = checker(), loc = LOCATIONS[id], dir = `assets/real/${id}/`, mem = (E, p, n, T) => new T(E.memory.buffer, p, n), onDisk = async (f) => new Uint8Array(await (await real(f)).arrayBuffer());
   const go = async (at, q = 'low', more = {}) => { const log = [], part = (k) => () => { log.push(k); return new Promise((r) => setTimeout(r, 5)).then(() => { log.push(k + ' done'); }); }, start = { at, ...more, ready: Object.fromEntries(['models', 'pictures', 'cars', 'walls', 'blocks', 'shown'].map((k) => [k, part(k)])) };
     const D = await withFiles((s, get) => { if (OFF.test(s)) return null; log.push(s.split('?')[0]); return get().then((r) => { log.push(s.split('?')[0] + ' done'); return r; }); }, () => loadReal(loc, q, null, start)); return { D, log, where: start.where }; };

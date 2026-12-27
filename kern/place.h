@@ -20,7 +20,7 @@ struct Making {
   struct Grid { double S; i32 i0, j0, n, m; u8* b; };
   nature::PlaceData* data; squares::Going* streets_; struct Growth* grown; struct Towns* towns; struct Skyline* sky_; struct Railways* rails_; Stream* window; struct Chunks* wets; /* (cityShown.h) */ struct crowd::Folk* folk; struct Wreck* wreck; nature::Outer* outer; double startX, startZ; const nature::Here* here; CloseUp* close; bool stands; i32 nPlazas; Laying* lay; Weather* wx; CloudField* sky; Grid laid; double time, moon; u32 dice; i32 kind, nJunctions; bool lit, squared; enum { ROADS = 1, WEATHER = 2, CLOUDS = 4 }; u32 ours; char why[300]; // (what it is made of; the hour, the moon's age and the kind of weather (looks.h WEATHERS) it starts with; dice: the weather's own chance; lit: the hour is known; squared: the new ground's squares are here; streets_: those, where it brings them in itself (placeWhole.h); ours: what it opened or made that no page has taken yet, plTook; why: what stopped it)
   const Grid& grid_(); bool within(double x0, double z0, double x1, double z1); void stop(const char* a, const char* b, const char* c = "", const char* d = "");
-  void railwaysEnd(); void windowed(); /* (cityShown.h) */ void openWeather(); void roadsIn(); void waterways(); void ponds(); void lines(); void overWater(); /* (placeWaters.h) */ void seas(); bool seaIsle() const; /* (waterBed.h) */ void strips(); void onMap(); void ground(const roadnet::JOut& J); /* (placeStand.h) */ void trees(); void wooded(const struct Growth& g); /* (placeTrees.h) */ void houses(); /* (placeTowns.h) */ void buildTowns(); void cityStands(); /* (placeSkyline.h) */ void crowd(); void ruin(); void tiles(); void bared(); /* (placeRest.h) */ void firstWeather(); void weather(int k, double detail); void clouds(double detail); void hour(double t, double moon); // (placeSteps.h)
+  bool aside() const { return squared && !lay && data->more->side.on; } /* (none of the old roads: what they left, roadside.h) */ void beside(); /* (placeStand.h) */ void railwaysEnd(); void windowed(); /* (cityShown.h) */ void openWeather(); void roadsIn(); void waterways(); void ponds(); void lines(); void overWater(); /* (placeWaters.h) */ void seas(); bool seaIsle() const; /* (waterBed.h) */ void strips(); void onMap(); void ground(const roadnet::JOut& J); /* (placeStand.h) */ void trees(); void wooded(const struct Growth& g); /* (placeTrees.h) */ void houses(); /* (placeTowns.h) */ void buildTowns(); void cityStands(); /* (placeSkyline.h) */ void crowd(); void ruin(); void tiles(); void bared(); /* (placeRest.h) */ void firstWeather(); void weather(int k, double detail); void clouds(double detail); void hour(double t, double moon); // (placeSteps.h)
   bool whole(const char* what = 0); void airfield(); void standing(sites::Park& P, models::Text model, V3 O, double yaw, double seen); void stunts(); void waterPark(); void helipads(); void solids(); void launchPad(); void marinaStep(); void finished(); // (placeBuilt.h)
   const nature::Place* land; const u8* cover; i32 nCover; double cx, cz, cSize; // (the land cover: rows of nCover, its corner and side)
   i32 tier, of, at; u32 in; double size, half, coreK, wl, step, st, bake; i32 N, R, W; float *H, *Hh; OnePlace* net; struct Drapes* drapes; struct WaterBed* bed; struct Built* built; i32 wet[3]; struct Strip { double x, len, width, h; char name[4], back[4]; } strip[2]; // (built: placeBuilt.h; bed, wet: waterBed.h; strip: the runways, placeSteps.h;  (drapes: placeWaters.h; N, step: the coarse grid's cells and theirs; R, st, W: the fine one's, and its points a side; bake: the tier's base size)
@@ -46,6 +46,7 @@ struct Making {
     return nature::padded(land->lev, x, z, 1e4) == 1e4; // (a stunt site's pad levels it: not the streets')
   }
   void roads() {
+    if (aside()) { beside(); return; }
     OnePlace* const me = thePlace; roadnet::Held& O = me->roads; goTo(net); roadnet::Held& F = net->roads; hash(F.n, me); tunnels(F.n, me);
     const int n = roadnet::gather(); const iptr* g = F.out; const int p = (int)g[8]; goTo(me);
     roadnet::netSet(n, p, (i32*)g[1], 0, 0, (i32*)g[7], (double*)g[2], (double*)g[3], (double*)g[4], (u8*)g[5], 0, F.n.pr, 0, (u8*)g[6]); roadnet::coreSet(half, size, wl, of & OF_CITY ? 1 : 0); roadnet::boxesSet(F.junc.H.n / 16, F.junc.H.p, F.junc.I.p, F.junc.D.p);
@@ -60,10 +61,13 @@ struct Making {
     ground(F.junc); O = roadnet::Held(); atrim(); goTo(net); roadnet::junctionsFree(); atrim(); goTo(me);
   }
   // the points by cell (nearRoad): the network's, then the railways' on the ground (not their bridges or tunnels: nothing grows on a rail bed): x, z, half width each. (in the network's place; what is kept, in ours)
+  template <class F> void railPoints(F f) const {
+    const nature::Rails& r = land->rails; for (int q = 0, i = 0; q < r.n; i = r.end[q++]) { const int e = r.end[q];
+      for (; i + 1 < e; i++) { const double ax = r.p[i * 2], az = r.p[i * 2 + 1], bx = r.p[i * 2 + 2], bz = r.p[i * 2 + 3]; const int m = (int)hi(1, __builtin_ceil(hyp2(bx - ax, bz - az) / RAIL_STEP)); for (int s = 0; s < m; s++) f(ax + (bx - ax) * s / m, az + (bz - az) * s / m); }
+      f(r.p[(e - 1) * 2], r.p[(e - 1) * 2 + 1]); }
+  }
   void hash(const roadnet::Net& n, OnePlace* me) {
-    areset(); Vec<double> ex = {}, ez = {}; const nature::Rails& r = land->rails; for (int q = 0, i = 0; q < r.n; i = r.end[q++]) { const int e = r.end[q];
-      for (; i + 1 < e; i++) { const double ax = r.p[i * 2], az = r.p[i * 2 + 1], bx = r.p[i * 2 + 2], bz = r.p[i * 2 + 3]; const int m = (int)hi(1, __builtin_ceil(hyp2(bx - ax, bz - az) / RAIL_STEP)); for (int s = 0; s < m; s++) { ex.push(ax + (bx - ax) * s / m); ez.push(az + (bz - az) * s / m); } }
-      ex.push(r.p[(e - 1) * 2]); ez.push(r.p[(e - 1) * 2 + 1]); }
+    areset(); Vec<double> ex = {}, ez = {}; railPoints([&](double x, double z) { ex.push(x); ez.push(z); });
     const int ne = ex.n, all = n.P + ne; i32* pos = (i32*)halloc((all + 1) * 4); const int nc = roadnet::cells(CELL, ex.p, ez.p, ne, pos); const iptr* o = net->roads.out;
     { InHeap s(me->mem); cells.start = kept<i32>((void*)o[0], nc); cells.d = (double*)halloc(all * 24 + 8); } cells.i0 = (i32)o[1]; cells.j0 = (i32)o[2]; cells.nI = (i32)o[3]; cells.nJ = (i32)o[4]; cells.n = all; double* d = cells.d;
     for (int k = 0; k < n.R; k++) { const double hw = n.prop(k).width / 2; for (int i = n.start[k]; i < n.start[k + 1]; i++) { double* q = d + pos[i] * 3; q[0] = n.x[i]; q[1] = n.z[i]; q[2] = hw; } }

@@ -13,7 +13,7 @@ export const cases = () => Object.keys(PLACES).flatMap((place) => (existsSync(di
 
 export async function runCase(c) {
   const { nodeWorld, squaresAt } = await import('./node/world.mjs'), { roadLanes } = await import('../../src/roadLanes.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) });
-  const DIR = dirOf(c.place), { town: TOWN, start: START } = PLACES[c.place], tier = c.tier === 'stored' ? 'low' : c.tier, { world: w } = await nodeWorld(c.place, tier, { squares: true }), S = await squaresAt(w, ...TOWN);
+  const DIR = dirOf(c.place), { town: TOWN, start: START } = PLACES[c.place], tier = c.tier === 'stored' ? 'low' : c.tier, { world: w } = await nodeWorld(c.place, tier, { squares: true, old: c.tier === 'stored' }), S = await squaresAt(w, ...TOWN);
   try {
     if (c.tier === 'stored') {
       const { read } = await import('./fixtures/ways.js'), W = new Map(readdirSync(DIR + 't').map((f) => { const r = read(readFileSync(DIR + 't/' + f)); return [f.slice(0, -3), r]; })), L = roadLanes(w.net), C = L.C, q = L.col, SPEED = { highway: 27, main: 20, street: 11 };

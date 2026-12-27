@@ -2289,25 +2289,25 @@
    "source": "gfx/materials/sonic_low.mat"
   },
   "squares_land": {
-   "bytes": 23447,
+   "bytes": 23585,
    "defines": {
     "SG_SHADOW": 0,
     "SQ_LAND": 1,
     "SQ_PAVE": 0,
     "SQ_STRIP": 0
    },
-   "hash": "167c09758c228d117db25150b4ba2316b29ba9bf00d863fbd44cde4d615ac279",
+   "hash": "976c82f47bd6a0dbc686543398dbf06c770b1dd37a8b108465bf230ff610ecf5",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_land_sh": {
-   "bytes": 37045,
+   "bytes": 37306,
    "defines": {
     "SG_SHADOW": 1,
     "SQ_LAND": 1,
     "SQ_PAVE": 0,
     "SQ_STRIP": 0
    },
-   "hash": "27e4ccfb50a3a27788fdf34815d8c8f42d929a9016e95f28b04b74381054cca9",
+   "hash": "424ec78a876a2a802aa584bf74dc088b82288b22e635db3a7917a2d52c31d05e",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_low": {
@@ -2318,7 +2318,7 @@
     "SQ_PAVE": 0,
     "SQ_STRIP": 0
    },
-   "hash": "fd2cea77fae306e6e37e1046e1a002280719ae04d0caac2266dde9bbbfa91dc8",
+   "hash": "f9da696fcfaf33a220aa698ae54f20ce9f896ec4abeb348093d2b6c30bf3d679",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_low_sh": {
@@ -2329,7 +2329,7 @@
     "SQ_PAVE": 0,
     "SQ_STRIP": 0
    },
-   "hash": "6770fe19fa8367e87a6f54f5d35b2747075a88c3de9328ab88e3e2aca5ffbd0d",
+   "hash": "fa250749e1f19201dad81415e5a92e9708650dc03f78e010a7cc91a1e13b9040",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_pave": {
@@ -2340,7 +2340,7 @@
     "SQ_PAVE": 1,
     "SQ_STRIP": 0
    },
-   "hash": "97cbaf3fae16ff849018a3788b4b9f571bc563ff5ea3744cc3a37bbcc8d46f8c",
+   "hash": "b02b419c937d2c64fc445a62835d3e25d44bd6216e21943d676e9138d906ab9b",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_pave_sh": {
@@ -2351,7 +2351,7 @@
     "SQ_PAVE": 1,
     "SQ_STRIP": 0
    },
-   "hash": "5461aa84d6006f425f357482d90cfcee2ab050cd6f7f58bfa3eddeb91e619c9c",
+   "hash": "4b641f518c88b670253357da2c1fe6d402b150024441709b63c0ee949cedf9b8",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_strip": {
@@ -2362,7 +2362,7 @@
     "SQ_PAVE": 0,
     "SQ_STRIP": 1
    },
-   "hash": "ceab53965ebd0b6d3faa935e40fabf2a604d89c33e743451d7f595a3172adea2",
+   "hash": "3d75aae89269fce6bd9582c88c303fc63df315af8828dc339d9063e222367e49",
    "source": "gfx/materials/squares_low.mat"
   },
   "squares_strip_sh": {
@@ -2373,7 +2373,7 @@
     "SQ_PAVE": 0,
     "SQ_STRIP": 1
    },
-   "hash": "40b08a41f3fb94ae6740151c6162238ae9c91e112e85bbc84ce15f553529d55e",
+   "hash": "e341e35593bd5fec89b866d0ad69a06de5ed5e9f3416390ee902ef9914669d14",
    "source": "gfx/materials/squares_low.mat"
   },
   "stream_low": {
@@ -5331,18 +5331,18 @@
     "WATER_SHORE": 0,
     "WATER_VDEPTH": 0
    },
-   "hash": "09134a78e2be8acf232319ec90179d66c40cf0eafec35ba62b2d45a56af78d82",
+   "hash": "f75d5cffb4b057e7c8f86bd0d7f4fc5b5cbd8483ca8ac9125a1596510b6d99dd",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_reef": {
-   "bytes": 24508,
+   "bytes": 24977,
    "defines": {
     "WATER_CLIP": 1,
     "WATER_REEF": 1,
     "WATER_SHORE": 0,
     "WATER_VDEPTH": 0
    },
-   "hash": "1eb2544cf442c0841858def70188d0925e1b8125f2819ca8249ccd798f9fc1dc",
+   "hash": "84c0e3a37965ecb7952fbc9fa1478487574a8e44a9e53fc8450ef4192aa4a003",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_shore": {
@@ -5353,18 +5353,18 @@
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 0
    },
-   "hash": "8c289aa6ae350018b62708f9a7196cb59616e4910f93bb30ac82853dd7a4c24a",
+   "hash": "760bc8867ec08ac1f2f477343e6e0257db65efcf7080f8699ce213a8376a682c",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_shore_reef": {
-   "bytes": 21049,
+   "bytes": 21518,
    "defines": {
     "WATER_CLIP": 1,
     "WATER_REEF": 1,
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 0
    },
-   "hash": "10e43012bb6d1e7ee2bb9d7226f685443926232773eaf8fc1988892891e3fff2",
+   "hash": "1e0383c04e3a144398dfc5520b41a34d6517c29dd2b6eca2f4117bd8da71f433",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_vdepth": {
@@ -5375,18 +5375,18 @@
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 1
    },
-   "hash": "3991aba384229940c93771f75c2470e5627d92635a868c3800d88101519253ab",
+   "hash": "31aeb968b0fa9ec2016624fe3010b1e39ba67f559041eef9022607d4ee133932",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_vdepth_reef": {
-   "bytes": 17098,
+   "bytes": 17558,
    "defines": {
     "WATER_CLIP": 0,
     "WATER_REEF": 1,
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 1
    },
-   "hash": "220c2da54d8eebe64ea034bcafad183255f34eb17b44540fff9336ccc07e7444",
+   "hash": "2e849e1790310831841bf30cdf27bc777006fd69e039d1de55e80db434f21447",
    "source": "gfx/materials/water_low.mat"
   }
  }

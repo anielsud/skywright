@@ -11,6 +11,17 @@ void Making::onMap() {
   for (int k = 0; k < n; k++, L += 8) { memcpy(box + k * 4, L + 2, 32); start[k + 1] = (i32)(L[6] + L[7]); sand[k] = L[1] == 2; } for (int k = 0; k < data->rings.n; k++) ring[k] = data->rings.p[k];
   const i32 m[3] = {2, seg.n / 8, n}; mapped::mappedSet(d, m, seg.p, box, ring, start, sand); atrim();
 }
+// the ground of a place whose old roads are gone, of what they left (roadside.h): the grids' points they had levelled laid over the natural ones, all of it off the water's level (as roadnet::carve does it); and the points of its
+// streets by cell, with the railways', for what keeps off them (woods.h nearRoad, sitesBuild.h). No road has a surface of its own here: that is the squares'
+void Making::beside() {
+  const nature::Roadside& S = data->more->side; const nature::Roadside::Tier* T = S.of(N, R); if (!T) { stop("assets/real/", data->id, "/roadside.bin.gz: nothing for grids of this size (tools/bake/roadside.mjs)"); return; }
+  for (int q = 0; q < 2; q++) { float* const G = q ? Hh : H; const int n = q ? W * W : (N + 1) * (N + 1); for (int k = 0; k < n; k++) { const double h = G[k]; G[k] = (float)(h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3)); } nature::Roadside::lay(*T, q, G); }
+  areset(); Vec<double> p = {}; const auto put = [&](double x, double z, double hw) { double* o = p.add(3); o[0] = x; o[1] = z; o[2] = hw; }; S.points([&](int k, double x, double z) { put(x, z, S.wide[k] / 100.0 / 2); }); railPoints([&](double x, double z) { put(x, z, RAIL_BED); });
+  const int n = p.n / 3; double b[4] = {INF, INF, -INF, -INF}; for (int k = 0; k < n; k++) for (int e = 0; e < 2; e++) { b[e] = lo(b[e], p[k * 3 + e]); b[e + 2] = hi(b[e + 2], p[k * 3 + e]); } if (!n) b[0] = b[1] = b[2] = b[3] = 0;
+  Cells& C = cells; C.i0 = (i32)fl(b[0] / CELL); C.j0 = (i32)fl(b[1] / CELL); C.nI = (i32)fl(b[2] / CELL) - C.i0 + 1; C.nJ = (i32)fl(b[3] / CELL) - C.j0 + 1; C.n = n; const int m = C.nI * C.nJ; i32 *at = anew<i32>(n + 1), *next = azero<i32>(m + 1); C.start = (i32*)halloc((m + 1) * 4); C.d = (double*)halloc(n * 24 + 8);
+  for (int k = 0; k < n; k++) next[at[k] = ((i32)fl(p[k * 3 + 1] / CELL) - C.j0) * C.nI + (i32)fl(p[k * 3] / CELL) - C.i0]++; for (int k = 0, s = 0; k <= m; k++) { const int c = next[k]; C.start[k] = next[k] = s; s += c; } for (int k = 0; k < n; k++) memcpy(C.d + next[at[k]]++ * 3, &p[k * 3], 24);
+  atrim(); ground(roadnet::JOut());
+}
 // J: the junctions' shapes, as the network has them (netJunc.h): of each what is stood on, its box, its edges' heights, its triangles
 void Making::ground(const roadnet::JOut& J) {
   { const double d[5] = {half, step, st, lay ? lay->s->S : 0, dSt ? dSt : 1}; const i32 n[3] = {N, R, dR}; groundSet(d, n, H, Hh, cityL, cityT); }

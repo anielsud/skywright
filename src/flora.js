@@ -95,7 +95,7 @@ export class Flora {
     this.grove = GroveK.at(grove, this.T.lo); this.tileSet = new Set(); this.tilesDirty = true; this.cover = new GroundCover(this, lawn);
     W.squares?.planted.push((...b) => { if (!this.over) this.E.gnPlant(this.p, ...b); });
     // a baked layout chunk's surface arrived (#294): its cells' trees generated again on it (on its heights, off its paving), the old ones drawn until then
-    W.layout?.onActive((b) => { if (!this.over) this.E.gnRedo(this.p, b.x0, b.z0, b.x1, b.z1); });
+    W.onGround?.((b) => { if (!this.over) this.E.gnRedo(this.p, b.x0, b.z0, b.x1, b.z1); });
   }
   get E() { return WorldK.of(this.w).E; }
   // the street trees' file, unpacked -> whether it was one (tests: the build has asked for it itself)

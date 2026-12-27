@@ -1993,7 +1993,8 @@
     {
      "output": "parts_low",
      "maps": [
-      "nyc"
+      "nyc",
+      "islands"
      ],
      "variants": [
       "plain"
@@ -2002,7 +2003,8 @@
     {
      "output": "lamp_pts_low",
      "maps": [
-      "nyc"
+      "nyc",
+      "islands"
      ],
      "needs": [
       "lamps"
@@ -2707,24 +2709,44 @@
    "outputs": [
     {
      "output": "struct_low",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "variants": [
       "plain"
      ]
     },
     {
      "output": "struct_low_inst",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "variants": [
       "plain"
      ]
     },
     {
      "output": "struct_low_unlit",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "variants": [
       "plain"
      ]
     },
     {
      "output": "lamp_pts_low",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "variants": [
       "plain"
      ]
@@ -2736,6 +2758,11 @@
    "outputs": [
     {
      "output": "street_low_tarmac_vl",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "needs": [
       "unlit"
      ],
@@ -2745,6 +2772,11 @@
     },
     {
      "output": "street_low_tarmac_vl_lamp",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "needs": [
       "lamps"
      ],
@@ -2754,6 +2786,11 @@
     },
     {
      "output": "street_low_walk_lean_cut",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "needs": [
       "city",
       "unlit"
@@ -2764,6 +2801,11 @@
     },
     {
      "output": "street_low_walk_lean_lamp_cut",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "needs": [
       "city",
       "lamps"
@@ -2774,18 +2816,33 @@
     },
     {
      "output": "street_low_shoulder_vl",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "variants": [
       "plain"
      ]
     },
     {
      "output": "path_low_vl",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "variants": [
       "plain"
      ]
     },
     {
      "output": "terrain_low_layout_lean_nc",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "needs": [
       "!city",
       "!rock"
@@ -2796,6 +2853,11 @@
     },
     {
      "output": "terrain_low_layout_lean",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "needs": [
       "!city",
       "!rock"
@@ -2806,6 +2868,11 @@
     },
     {
      "output": "terrain_low_layout_lean_m",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "needs": [
       "!city",
       "!rock"
@@ -2816,6 +2883,11 @@
     },
     {
      "output": "terrain_low_layout_lean_s",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "needs": [
       "!city",
       "!rock"
@@ -2826,6 +2898,11 @@
     },
     {
      "output": "terrain_low_layout_lean_f",
+     "maps": [
+      "canyon",
+      "lauterbrunnen",
+      "nyc"
+     ],
      "needs": [
       "!city",
       "rock"
