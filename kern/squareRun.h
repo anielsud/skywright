@@ -22,15 +22,18 @@ using game::Row;
 enum { DS_NEAR, DS_PUT, DS_OUT, DS_LEAVE, DS_LOST }; // (src/squares.js. NEAR: x, z; PUT: a, c, what, 1: the first of it; OUT: a, c, what; LOST: a, c, what, where the words are)
 enum : u32 { FILES_AT = 1u << 30 }; // (its files' numbers, from here on, 16 apart: none is a load's, placeFiles.h, nor looks like one's photographs')
 static const int TRIES = 3, AT_ONCE = 6, A_FRAME = 2; static const double WAIT = 1500, FIRST_VIEW = 2000;
-struct Ask1 { i32 a, c, far, tries, job; double again; u8* z; u32 n, id; }; // (one on its way; again: when it is asked for once more, 0 not waiting for that; job: 0 not sent, else its number; z: its file, till it is answered; id: the file's)
+struct Ask1 { i32 a, c, far, tries, job; double again; u8* z; u32 n, id; bool bare; }; // (one on its way; again: when it is asked for once more, 0 not waiting for that; job: 0 not sent, else its number; z: its file, till it is answered; id: the file's; bare: it waits for what is known of its ground)
 struct Held1 { i32 a, c, far; u8* b; u32 n; };
 struct Ear { void* self; void (*put)(void* self, int a, int c, int far, bool first); void (*leave)(void* self); }; // (0: not told of that)
 struct Going;
+// a place whose bare ground isn't stored (bare.h): what its squares are made of is found here (placeRest.h Bed), in a frame, once the place's ground is built: of a stored one what goes before its file, of the others
+// all there is. at: 1 it is made here; give: room of its own, the file after it (0: not yet)
+struct Bare { void* self; bool (*made)(void* self, int a, int c); u8* (*give)(void* self, OnePlace* home, int a, int c, const u8* z, u32 n, u32* bytes); void (*end)(void* self); };
 static Row<Going*>& goings() { static Row<Going*> L; return L; } // (those there are, for a file that comes)
 struct Going {
   i32 who, sea, nNames, gen, lib, libTries; u32 libId; bool was, gone, inl; game::queue::JobQueue* q; double libAgain, toldX, toldZ, t0, readyAt; Row<Ask1> out; Row<Held1> done, held; Row<Ear> ears; const char *names, *off, *dir, *id, *libNo; // (who: the page's side, 0 none; lib: 0 none, 1 on its way, 2 in, 3 lost; was: the first view has been in; done: opened, not put in yet; dir: where its files are; id, libNo: which bake's)
   double opened, bytes, ways, parts, putMs;
-  bool hasTold; char broken[300], why[160];
+  bool hasTold; char broken[300], why[160]; Bare bed; OnePlace* home; // (bed: none but where the ground is bare; home: whose ground, 0 not told yet)
   int find(int a, int c, int far) const { for (int k = 0; k < out.n; k++) if (out.p[k].a == a && out.p[k].c == c && out.p[k].far == far) return k; return -1; }
   int ofJob(int job) const { for (int k = 0; k < out.n; k++) if (out.p[k].job == job) return k; return -1; }
   void tell(int what, double a = 0, double b = 0, double c = 0, double d = 0) { if (who) game::door(who, what, a, b, c, d); }
@@ -48,7 +51,7 @@ struct Going {
   // the file numbered i: it came (state 0: b, n bytes, kept from here on), there is none (1), or it failed (2). false: none of its own
   bool file(u32 i, int state, u8* b, u32 n) {
     if (lib == 1 && i == libId) { libId = 0; libraryCame(state, b, n); return true; } int k = 0; while (k < out.n && out.p[k].id != i) k++; if (k == out.n) return false; Ask1& e = out.p[k]; e.id = 0;
-    if (state) { unhad(b, n); if (state == 1 || e.tries >= TRIES) fail(k); else e.again = p_clock() + WAIT * e.tries; return true; } e.z = b; e.n = n; if (e.far) send(k); else { nears(); pump(); } return true;
+    if (state) { unhad(b, n); if (state == 1 || e.tries >= TRIES) fail(k); else e.again = p_clock() + WAIT * e.tries; return true; } e.z = b; e.n = n; if (bed.give && e.far < 2) { e.bare = true; return true; } if (e.far) send(k); else { nears(); pump(); } return true;
   }
 
   // ---- the parts' library, before any of their files
@@ -62,7 +65,11 @@ struct Going {
   }
 
   // ---- the files
-  void pump() { int o[3]; while (!gone && out.n < AT_ONCE && next(o)) { out.push({o[0], o[1], o[2], 1, 0, 0, 0, 0, 0}); const u32 i = ask(o[0], o[1], o[2]); if (const int k = find(o[0], o[1], o[2]); k >= 0) out.p[k].id = i; } }
+  void pump() { int o[3]; while (!gone && out.n < AT_ONCE && next(o)) { out.push({o[0], o[1], o[2], 1, 0, 0, 0, 0, 0, false}); if (bed.give && o[2] < 2 && bed.made(bed.self, o[0], o[1])) { out.p[out.n - 1].bare = true; continue; } const u32 i = ask(o[0], o[1], o[2]); if (const int k = find(o[0], o[1], o[2]); k >= 0) out.p[k].id = i; } }
+  // those that wait for their ground: found, and on they go as if it had come from afar. most: a frame's
+  void grounds(int most) {
+    if (!bed.give || !home) return; for (int k = 0; k < out.n && most > 0;) { Ask1& e = out.p[k]; if (!e.bare) { k++; continue; } u32 n = 0; u8* b = bed.give(bed.self, home, e.a, e.c, e.z, e.n, &n); if (!b) return; hfree(e.z); e.z = b; e.n = n; e.bare = false; most--; if (e.far) send(k); else nears(); pump(); k = 0; }
+  }
   void again(double t) { if (libAgain && t >= libAgain) library(); for (int k = 0; k < out.n; k++) if (out.p[k].again && t >= out.p[k].again) { Ask1& e = out.p[k]; e.again = 0; e.tries++; e.id = ask(e.a, e.c, e.far); } }
   void fail(int k) { const Ask1 e = out.p[k]; out.cut(k); hfree(e.z); came(e.a, e.c, e.far, true); lose(e.a, e.c, e.far); if (e.far == 1) nears(); pump(); }
 
@@ -70,7 +77,7 @@ struct Going {
   bool coming(int a, int c) const { if (find(a, c, 1) >= 0) return true; for (int k = 0; k < done.n; k++) if (done.p[k].a == a && done.p[k].c == c && done.p[k].far == 1) return true; return false; }
   // the near files that are here and not sent: sent where the far one is in now; given up where it is not coming (what is wanted there is asked for again, far first)
   void nears() {
-    for (int k = 0; k < out.n;) { const Ask1 e = out.p[k]; if (e.far || !e.z || e.job) { k++; continue; } const Slot* s = slot(e.a, e.c); if (s && s->f) { send(k); k = 0; continue; } if (coming(e.a, e.c)) { k++; continue; } out.cut(k); hfree(e.z); came(e.a, e.c, 0, false); k = 0; }
+    for (int k = 0; k < out.n;) { const Ask1 e = out.p[k]; if (e.far || !e.z || e.job || e.bare) { k++; continue; } const Slot* s = slot(e.a, e.c); if (s && s->f) { send(k); k = 0; continue; } if (coming(e.a, e.c)) { k++; continue; } out.cut(k); hfree(e.z); came(e.a, e.c, 0, false); k = 0; }
   }
 
   // ---- opened by a worker
@@ -91,7 +98,7 @@ struct Going {
   void stop() { game::crew::leave(gen); q->end(gen); }
   void mode(bool here) {
     if (here == inl) return; inl = here; if (gen) { stop(); gen = 0; } if (!inl) start(); for (int k = 0; k < out.n; k++) out.p[k].job = 0;
-    for (;;) { int k = 0; while (k < out.n && (!out.p[k].far || !out.p[k].z || out.p[k].job)) k++; if (k == out.n) break; send(k); } nears();
+    for (;;) { int k = 0; while (k < out.n && (!out.p[k].far || !out.p[k].z || out.p[k].job || out.p[k].bare)) k++; if (k == out.n) break; send(k); } nears();
   }
 
   // ---- put in, and let go
@@ -111,9 +118,9 @@ struct Going {
   // ---- a frame. here: jobs are done on the page; all: the test stepper's: everything that is there is put in
   void run(double x, double y, double z, bool all, bool here) {
     if (gone) return; const double t = p_clock(); mode(here); if (!hasTold || hyp2(x - toldX, z - toldZ) > 800) { hasTold = true; toldX = x; toldZ = z; tell(DS_NEAR, x, z); } const bool loading = !ready(); again(t);
-    for (int n = 0; done.n && (loading || all || n < A_FRAME); n++) { const Held1 d = done.p[0]; done.cut(0); put1(d); } if (look(x, y, z, t)) dropped(); pump();
+    for (int n = 0; done.n && (loading || all || n < A_FRAME); n++) { const Held1 d = done.p[0]; done.cut(0); put1(d); } if (look(x, y, z, t)) dropped(); pump(); grounds(loading || all ? 1000 : A_FRAME);
   }
-  void end() { if (gone) return; gone = true; if (gen) stop(); for (int k = goings().n; k--;) if (goings().p[k] == this) goings().cut(k); for (int k = 0; k < out.n; k++) hfree(out.p[k].z); for (int k = 0; k < done.n; k++) hfree(done.p[k].b); hfree(out.p); hfree(done.p); hfree(held.p); hfree(ears.p); hfree((void*)names); hfree((void*)off); hfree((void*)dir); hfree(this); }
+  void end() { if (gone) return; gone = true; if (gen) stop(); for (int k = goings().n; k--;) if (goings().p[k] == this) goings().cut(k); for (int k = 0; k < out.n; k++) hfree(out.p[k].z); for (int k = 0; k < done.n; k++) hfree(done.p[k].b); hfree(out.p); hfree(done.p); hfree(held.p); hfree(ears.p); hfree((void*)names); hfree((void*)off); hfree((void*)dir); if (bed.end) bed.end(bed.self); hfree(this); }
 };
 }
 using squares::Going;
@@ -125,6 +132,7 @@ EX(sqNew) Going* sqNew(int who, game::queue::JobQueue* q, int sea, int nNames, c
   AtHome s; Going* G = (Going*)halloc(sizeof(Going)); memset((void*)G, 0, sizeof *G); G->who = who; G->q = q; G->sea = sea; G->nNames = nNames; G->names = names; G->off = off; G->inl = !q; if (q) G->start(); G->t0 = p_clock(); G->readyAt = -1; const char** L[3] = {&G->dir, &G->id, &G->libNo}; char* p = where; for (const char** l : L) { *l = p; while (*p && *p != '\n') p++; if (*p) *p++ = 0; } squares::goings().push(G); if (names) G->library(); return G;
 }
 EX(sqRun) void sqRun(Going* G, double x, double y, double z, int all, int here) { G->run(x, y, z, all, here || !G->q); }
+EX(sqHome) void sqHome(Going* G, OnePlace* p) { G->home = p; } // (whose ground its bare squares are made of, once that is built)
 EX(sqProgress) double sqProgress(Going* G) { return G->progress(); }
 EX(sqReady) int sqReady(Going* G) { return G->ready(); }
 EX(sqAgain) void sqAgain(Going* G) { G->was = false; } // (the first view is another's: tools)

@@ -91,7 +91,9 @@ static int ready() {
 
 // ---- all of it, for one flight of the app's: in the session's memory, in the place it flies in
 struct Abroad {
-  Street* street; Movers* movers; Nav nav[RIGS]; Lights* lights; crowd::Folk* folk; Fallers* down; double t;
+  Street* street; Movers* movers; Nav nav[RIGS]; Lights* lights; crowd::Folk* folk; Fallers* down; double t; squares::Going* streets;
+  // a square's surface came in: the lanes, the parked cars and the signals on it, onto it (told as what grows there is: placeWhole.h planted. The page tells its own: src/vehicles.js)
+  static void onto(void* self, int a, int c, int far, bool first) { Abroad& A = *(Abroad*)self; if (far >= 2 || !(first || !far)) return; crew::There h(A.streets->home); const double S = squares::SIDE_M; trLaid(A.street, A.lights, a * S, c * S, (a + 1) * S, (c + 1) * S); }
   void begin(Making& W) {
     AtHome h; const char* id = W.data->id; const bool city = W.of & Making::OF_CITY, fresh = W.streets_ != 0; int nT; { nature::InLand s; nT = W.data->townsIn(W.half); } double* T = (double*)halloc((u32)nT * 40 + 8); const double* L = W.data->list.p;
     for (int k = 0; k < nT; k++) { const double v[5] = {L[k * 5], L[k * 5 + 1], 1, 0, L[k * 5 + 2]}; memcpy(T + k * 5, v, 40); }
@@ -99,10 +101,11 @@ struct Abroad {
     // (the old roads outside the squares are not in the app: none for the traffic to go by, tools/native/APP.md)
     Graph* G = (Graph*)halloc(sizeof(Graph)); memset((void*)G, 0, sizeof *G); const double d[3] = {P.seed + 77, 190, 236}; /* (airportPlan.js FIRE) */ const i32 n[9] = {W.tier < 2 ? W.tier : 2, W.tier, city, FLOCKS * BIRDS_, FLOCKS, 0, fresh ? (W.data->more->squares.bed ? 2 : 1) : 0, 0, nT};
     street = trPlace_(G, d, n, 0, T, squares::REACHES[W.tier][5] - 300); hfree(T); trMotors(street, F_.cars); areset(); movers = begun(street, id, P); for (int k = 0; k < RIGS; k++) if (movers->R[k].on) lamps(&nav[k], k);
-    if (fresh) lights = sgNew(0, 0, 0, (i32*)memset(halloc(4), 0, 4), 0, 0, 0); if ((folk = W.folk)) down = flNew();
+    if (fresh) lights = sgNew(0, 0, 0, (i32*)memset(halloc(4), 0, 4), 0, 0, 0); if ((folk = W.folk)) down = flNew(); if ((streets = W.streets_)) streets->ears.push({this, onto, 0});
   }
   Nav* lit(int k) { return movers->R[k].on ? nav + k : 0; }
-  void end() { if (down) { flClear(down, folk); hfree(down); } if (lights) sgEnd(lights); if (movers) mvEnd(movers); if (street) trEnd(street); memset((void*)this, 0, sizeof *this); }
+  void deaf() { if (streets) { const auto& L = squares::goings(); for (int i = 0; i < L.n; i++) if (L.p[i] == streets) for (int k = streets->ears.n; k--;) if (streets->ears.p[k].self == this) streets->ears.cut(k); } streets = 0; } // (its World may be gone already)
+  void end() { deaf(); if (down) { flClear(down, folk); hfree(down); } if (lights) sgEnd(lights); if (movers) mvEnd(movers); if (street) trEnd(street); memset((void*)this, 0, sizeof *this); }
 };
 }
 static bool folkFile(int k, int state, u8* b, u32 n) { return abroad::came(k, state, b, n); }

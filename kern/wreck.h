@@ -344,6 +344,7 @@ EX(wrBack) void wrBack(Wreck* K, Solids* S, int tape) { for (int i = 0; i < K->H
 EX(wrHas) int wrHas(const Wreck* K, int dk) { return K->byName(dk) != 0; }
 // the ground under the villages' buildings k has settled by dy: those known here with it
 EX(wrShift) void wrShift(Wreck* K, const i32* ks, const float* dys, int n) {
+  if (!K->H.n) return; /* (none known yet: nor are the towns, while the place is being made) */
   for (int i = 0; i < n; i++) { House* C = K->byName(HITS.town->s.p[ks[i]].dk); if (!C) continue; House& B = *C; const double dy = dys[i]; B.y0 += dy; B.y1 += dy; B.rubble += dy; if (B.cut < 1e8) { B.cut += dy; if (B.slot) { K->D[B.slot * DROW] += (float)dy; } } }
 }
 // how high it stands now (NaN: as it was built); O: its foot, energy to bring it down, cut, slot, whether it is down, falling, how many holes, its top as built

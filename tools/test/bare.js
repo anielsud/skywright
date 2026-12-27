@@ -1,24 +1,25 @@
-// Node suite: squares of bare ground, made in the game of a place's heights instead of being stored (kern/bare.h, src/bare.js).
+// Node suite: squares of bare ground, made in the game of a place's heights instead of being stored (kern/bare.h, kern/placeRest.h Bed).
 //   made up    a 3 x 3 of them over hills written here, gentle and steep (over 655 m in one square), with a hole beside: their borders the same to the cm, near, far and each other's; every
 //              grid point within the thinning's tolerance; no hole, no overlap, nothing face down; the far make's points the near one's; the same bytes each time; the old terrain's heights where
 //              no square is beside; stood on as they are drawn
 //   creased    cells told which way they are split: the middle of each, and of the side two of them share, where it was told to be; the borders as without
 //   broken     what isn't a recipe
 //   outer      past the core map, what a worker is sent is the same whatever terrain tiles have come in
+//   same       what the game sends a worker, of every one of a place's squares: the bytes the bakes have (tools/bake/bare.mjs)
 //   baked      where a place's converted squares are linked in (assets/real/islands/squares: not in git): the border of every stored one is that of the made one beside it. It isn't once the natural
 //              ground has been changed: then the squares are to be baked again (tools/bake/layout_squares.sh)
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-export const nodeSuite = { files: ['kern/bare.h', 'src/bare.js', 'kern/squares.h', 'kern/jobs.cpp', 'src/squares.js', 'kern/field.cpp'], headless: true };
+export const nodeSuite = { files: ['kern/bare.h', 'tools/bake/bare.mjs', 'kern/placeRest.h', 'kern/squareRun.h', 'kern/squares.h', 'kern/jobs.cpp', 'src/squares.js', 'kern/field.cpp'], headless: true };
 const ROOT = fileURLToPath(new URL('../../', import.meta.url)), DIR = ROOT + 'assets/real/islands/squares/';
 export const linked = () => existsSync(DIR + 'n');
-export const cases = () => [{ id: 'gentle' }, { id: 'steep' }, { id: 'creased' }, { id: 'broken' }, { id: 'outer', world: 'islands composed', cost: 5 }, ...(linked() ? [{ id: 'baked', world: 'islands composed', cost: 10 }] : [])];
+export const cases = () => [{ id: 'gentle' }, { id: 'steep' }, { id: 'creased' }, { id: 'broken' }, { id: 'outer', world: 'islands composed', cost: 5 }, ...(linked() ? [{ id: 'same', world: 'islands squares', cost: 3 }, { id: 'baked', world: 'islands composed', cost: 10 }] : [])];
 
 const SIDE = 400, S = 40000, SP = 11.72, X0 = -1210.3, Z0 = -1190.7, HEAD = 1712, TOLD = 101;
 const HILLS = { gentle: (x, z) => 40 + 30 * Math.sin(x / 90) * Math.cos(z / 130) + 4 * Math.sin(x / 17 + z / 23), steep: (x, z) => 900 + 2.1 * x + 60 * Math.sin(x / 60) * Math.sin(z / 45) }, old = (f) => (x, z) => f(x, z) + 3 + Math.sin(x / 9 + z / 7);
-// what src/bare.js writes, of a function: made(a, c) as there
+// what tools/bake/bare.mjs writes, of a function: made(a, c) as there
 export function told(f, a, c, made, split = null) {
   const i0 = Math.floor((a * SIDE - X0) / SP) - 2, j0 = Math.floor((c * SIDE - Z0) / SP) - 2, n = Math.ceil(SIDE / SP) + 5, b = new ArrayBuffer(HEAD + n * n * 4), H = new Float32Array(b, HEAD), E = new Float32Array(b, 96, 4 * TOLD), T = new Float32Array(b, 80, 4), o = old(f), self = made(a, c); let what = 0;
   [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([i, j], e) => { const by = made(a + i, c + j); if (by === undefined) { what |= 1 << e; for (let k = 0; k < TOLD; k++) E[e * TOLD + k] = e < 2 ? o((a + (e & 1)) * SIDE, c * SIDE + k * 4) : o(a * SIDE + k * 4, (c + (e & 1)) * SIDE); } else if (!by || !self) what |= 256 << e; });
@@ -72,12 +73,19 @@ export async function runCase(c) {
     no('cut short', z.subarray(0, 900)); no('a height short', z.subarray(0, z.length - 4)); no('another square', z, 2, 4); no('its size not its own', w(1, z.length + 4)); no('no grid', w(7, 1)); no('then something that is no file', Buffer.concat([z, Buffer.alloc(40, 7)])); ok('and whole, it opens', openSquare(z, 2, 3, 1, 2).length > 1000); return out;
   }
   if (c.id === 'outer') {
-    const { worldAt } = await import('./node/world.mjs'), { recipe } = await import('../../src/bare.js'), { world: w } = await worldAt('islands', 'composed'), was = w.tiles, made = (a, q) => (q < -29 ? undefined : true), of = (t, rim) => { w.tiles = t; try { return recipe(w, 14, -29, made, () => rim); } finally { w.tiles = was; } };
+    const { worldAt } = await import('./node/world.mjs'), { recipe } = await import('../bake/bare.mjs'), { world: w } = await worldAt('islands', 'composed'), was = w.tiles, made = (a, q) => (q < -29 ? undefined : true), of = (t, rim) => { w.tiles = t; try { return recipe(w, 14, -29, made, () => rim); } finally { w.tiles = was; } };
     for (const rim of [true, false]) { const a = of(null, rim), b = of({ sample: () => -99 }, rim), n = new Int32Array(a.buffer, 0, 10), side = new Float32Array(a.buffer, 96 + 2 * TOLD * 4, TOLD); ok(`${rim ? 'the rim' : 'beside no square'}: not the tiles that are there`, !Buffer.compare(a, b)); ok(`${rim ? 'the rim' : 'beside no square'}: past the core`, n[4] & 4 && side.every((y) => y > -400 && Math.abs(y) >= 0.29), [n[4], side[0]]); }
     return out;
   }
+  if (c.id === 'same') {
+    const { nodeWorld } = await import('./node/world.mjs'), { recipe, creasesOf } = await import('../bake/bare.mjs'), { world: w } = await nodeWorld('islands', 'low', { squares: true }), S = w.squares, { E } = S, home = w.building.E.place, X = creasesOf(w, S.index.x), bad = [], n = { made: 0, stored: 0, rim: 0 };
+    for (let q = S.c0; q < S.c0 + S.nc; q++) for (let a = S.a0; a < S.a0 + S.na; a++) {
+      const own = S.made(a, q); if (own === undefined) continue; const z = own ? null : new Uint8Array(readFileSync(`${DIR}n/${a}_${q}.gz`)), J = recipe(w, a, q, S.made, S.rim, z, X), at = z ? E.halloc(z.length) >>> 0 : 0; if (z) new Uint8Array(E.memory.buffer, at, z.length).set(z);
+      const p = E.sqBare(S.p, home, a, q, at, z?.length || 0) >>> 0; if (at) E.hfree(at); if (!p || Buffer.compare(new Uint8Array(E.memory.buffer, p, J.length), J)) bad.push(`${a},${q}`); if (p) E.hfree(p); n[own ? 'made' : 'stored']++; if (S.rim(a, q)) n.rim++; }
+    ok('every square: the same bytes', !bad.length && n.made > 100 && n.stored > 50 && n.rim > 20, `${bad.length}: ${bad.slice(0, 5)} of ${JSON.stringify(n)}`); w.dispose(); return out;
+  }
   // the converted squares of a place
-  const { worldAt } = await import('./node/world.mjs'), { recipe } = await import('../../src/bare.js'), { world: w } = await worldAt('islands', 'composed'), ix = JSON.parse(readFileSync(ROOT + 'assets/real/islands/squares.json')), has = new Map();
+  const { worldAt } = await import('./node/world.mjs'), { recipe } = await import('../bake/bare.mjs'), { world: w } = await worldAt('islands', 'composed'), ix = JSON.parse(readFileSync(ROOT + 'assets/real/islands/squares.json')), has = new Map();
   for (let i = 0; i < ix.n.length; i += 2) has.set(ix.n[i] + ',' + ix.n[i + 1], false); for (let i = 0; i < ix.m.length; i += 3) for (let a = ix.m[i + 1]; a <= ix.m[i + 2]; a++) has.set(a + ',' + ix.m[i], true); const made = (a, q) => has.get(a + ',' + q), bad = [], turned = []; let n = 0, alone = 0; const rims = new Set(); for (let i = 0; i < ix.r.length; i += 3) for (let a = ix.r[i + 1]; a <= ix.r[i + 2]; a++) rims.add(a + ',' + ix.r[i]); const rim = (a, q) => rims.has(a + ',' + q);
   const file = (d, a, q) => readFileSync(`${DIR}${d}/${a}_${q}.gz`);
   for (const [k, m] of has) { if (m) continue; const [a, q] = k.split(',').map(Number), F0 = openSquare(recipe(w, a, q, made, rim, file('f', a, q)), a, q, 1, 2), N = read(openSquare(recipe(w, a, q, made, rim, file('n', a, q)), a, q, 0, 2, F0)), F = read(F0);

@@ -15,7 +15,7 @@ import { MARK, MARK_K, MARK_S, ZEBRA_IN, ZEBRA_OUT, GORE } from '../../src/layou
 import { painted, zebra } from '../../src/layout/rules.js';
 import { SEG_N } from '../../src/layout/walls.js';
 import { regionLook } from '../../src/roadSurface.js';
-import { recipe } from '../../src/bare.js';
+import { recipe } from './bare.mjs';
 
 const [id, out] = process.argv.slice(2); if (!out) { console.error('usage: layout_cut.mjs <place> <folder>'); process.exit(2); }
 const SIDE = 40000, DEEP = 10, UNLIKE = .3, OFF = 2; /* (cm: the layout's ground this near the natural one is the natural one) */

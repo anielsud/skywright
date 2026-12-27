@@ -13,6 +13,7 @@ void sg_native_shaders(const char* path, const char* materials);
 void sg_native_shader_counts(uint32_t out[7]);
 /* The window went away (null) or there's a new one: everything made stays. Returns once the old window isn't used any more.
    Its size is the caller's to tell by SG_OP_VIEWPORT, as on the web. The thread that called sg_create. */
+void sg_native_finish(void); /* returns once all that was asked for is drawn: before the size of the window's buffers is changed (a frame still on its way would be drawn for the old one) */
 void sg_native_smooth(uint32_t on); /* the next window with its edges smoothed (4 samples), or not */
 int32_t sg_native_window(void* window, uint32_t width, uint32_t height);
 /* Samples a pixel the window has, when asked to smooth edges */
