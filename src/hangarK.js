@@ -44,4 +44,6 @@ export class HangarK {
   last(now) { this.E.hgLast(this.p, now); }
   from(at, mid) { const E = this.E; E.hgFrom(this.p, put(E, Float64Array.from([...at, ...mid]))); }
   step(dt) { return this.E.hgStep(this.line, dt); }
+  // B, on the bench, a frame on: the control check's surfaces, its people's hands (kern/parked.h)
+  park(B, dt) { const S = B.vessel; B.root.updateMatrixWorld(true); S.root(B.root.matrixWorld); this.E.areset(); this.E.parkStep(this.p, S.p, B.aboard?.p || 0, dt || 0); B.follow(); }
 }

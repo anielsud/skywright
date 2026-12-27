@@ -18,10 +18,14 @@ export function gameSide({ audio, hud, net, link, yard, settings }, bridge = glo
   for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => { if (link.P?.run?.state === 0) link.do('hangar.poke', JSON.stringify({ trigger: e.type, quality: settings.quality, res_setting: String(settings.resolution), dpr: +devicePixelRatio.toFixed(2), touch: matchMedia('(pointer: coarse)').matches, cpu_cores: navigator.hardwareConcurrency || null })); }, { capture: true, passive: true }); // (hangar_perf: kern/perfAlone.h)
   /* (our own share code, asked of the game before it is said to anyone) */ let mine = ''; net.game = new Others({ hud, net, link, yard }); const connect = net.connect.bind(net); net.connect = async (...a) => { mine = await yard().code(yard().design); return connect(...a); };
   return {
-    restarts: false, lacks: ['rockRelief', 'cliffDetail', 'threads'], threads: 1, viewer: null, stand: null, before: soon, ready: soon, painted: soon, opened: nothing, started: nothing, readyTier: nothing, show: nothing, idle: nothing, booted: nothing, due: nothing, resize: nothing,
+    restarts: false, lacks: ['rockRelief', 'cliffDetail', 'threads'], threads: 1, viewer: null, stand: null, before: soon, ready: soon, painted: () => hallUp(bridge), opened: nothing, started: nothing, readyTier: nothing, show: nothing, idle: nothing, booted: nothing, due: nothing, resize: nothing,
     changed: nothing, restartWanted: () => false, leaving: nothing, perfKept: nothing, picture: pictures(link, bridge), shot: () => bridge.shot?.(960, 72) || '', partDrawer: null, sound: (what) => audio.play(what), code: () => mine, partsOf: manyIn, gpu: () => null,
   };
 }
+
+// The splash stays till the hangar has been drawn once with all its shaders and pictures, or it can't be waited for any longer (the first start after an install makes every shader)
+const COVERED = 120000;
+async function hallUp(bridge) { for (const t = performance.now(); bridge.whole && !bridge.whole() && performance.now() - t < COVERED;) await new Promise((r) => setTimeout(r, 50)); }
 
 // A vehicle's picture for the Vehicles menu, as ../thumbs.js renderThumb: asked of the game, one at a time, and taken once it has drawn it (tools/native/app/pictures.cpp: it does so while the hangar is seen).
 const EVERY = 60, PATIENCE = 20000, TONES = ['#82abc8', '#d5d9dc', '#c6cbcf']; // (ms; the backdrop: thumbs.js's three, toned as it does)
@@ -52,13 +56,13 @@ class Others {
   realism() { return null; }
   // each one's vehicle, once; a tag for each in a flight, none for who has gone
   roster() {
-    for (const p of this.net.players.values()) if (!this.told.has(p)) { this.told.add(p); this.yard().read(String(p.designCode)).then((d) => { if (this.net.players.get(p.id) === p) this.tell(p.id, d); }, () => {}); }
+    for (const p of this.net.players.values()) if (!this.told.has(p)) { this.told.add(p); this.yard().read(String(p.designCode)).then((d) => { if (this.net.players.get(p.id) === p) this.tell(p.id, d, p.name); }, () => {}); }
     for (const [p, e] of this.tags) if (!this.labels || this.net.players.get(p.id) !== p) { e.remove(); this.tags.delete(p); }
     if (this.labels) for (const p of this.net.players.values()) if (!this.tags.has(p)) {
       const e = document.createElement('div'); e.className = 'mp-label'; e.innerHTML = `<b style="color:${p.color}">●</b> <span></span><small></small>`; e.querySelector('span').textContent = p.name; e.dataset.id = p.id; this.labels.append(e); this.tags.set(p, e);
     }
   }
-  tell(id, d) { const L = d.parts.map(partOver), up = d.vertical ? 1 : 0; for (let i = 0; i < L.length || !i; i += PARTS_AT_ONCE) { const more = i + PARTS_AT_ONCE < L.length; this.link.do('online.design', id, more ? 1 : 0, up, ...L.slice(i, i + PARTS_AT_ONCE).flat(), more ? '' : d.livery || ''); } }
+  tell(id, d, name = '') { const L = d.parts.map(partOver), up = d.vertical ? 1 : 0; for (let i = 0; i < L.length || !i; i += PARTS_AT_ONCE) { const more = i + PARTS_AT_ONCE < L.length; this.link.do('online.design', id, more ? 1 : 0, up, ...L.slice(i, i + PARTS_AT_ONCE).flat(), more ? '' : `${d.livery || ''}\n${name}`); } }
   attach() { this.labels = document.createElement('div'); this.labels.id = 'mp-labels'; document.getElementById('flight-ui').append(this.labels); this.roster(); }
   detach() { this.labels?.remove(); this.labels = null; this.tags.clear(); }
   take() { this.roster(); }

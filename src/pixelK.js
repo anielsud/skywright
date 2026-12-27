@@ -26,6 +26,8 @@ export class FloorLight {
   // its bytes (rgba, sRGB) under ao's dark; a view, good until the next call
   bytes(ao) { const E = this.E; E.areset(); const a = inJob(E, ao), o = E.aalloc(this.n * 4) >>> 0; E.light(this.S, a, o); return new Uint8ClampedArray(E.memory.buffer, o, this.n * 4); }
 }
+// the hangar floor's paint, w by h, a band of rows at a time: [its first row, its bytes, a view good until the next]
+export function* floorBands(w, h, rows = 256) { const E = start(); for (let y = 0; y < h; y += rows) { const n = Math.min(rows, h - y); E.areset(); const at = E.floorPaint(w, h, y, n) >>> 0; /* (the memory may grow: read after) */ yield [y, new Uint8ClampedArray(E.memory.buffer, at, w * n * 4)]; } }
 export function grainK(d, r, seed, a, b) { const E = start(), p = inJob(E, d), q = inJob(E, r); E.grain(p, q, d.length / 4, seed, a, b); d.set(new Uint8ClampedArray(E.memory.buffer, p, d.length)); r.set(new Uint8ClampedArray(E.memory.buffer, q, r.length)); }
 // the skin's three paintings (height, roughness, wear: rgba, s x s) as one
 export function skinK(s, H, R, W) {

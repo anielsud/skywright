@@ -82,5 +82,4 @@ EX(abAt) double* abAt(Aboard* A, int what) { return what == 0 ? &A->look.persp :
 EX(abNear) int abNear(Aboard* A, double x, double y, double z) { if (A->look.persp != 0) { A->cam = A->look; A->drawn = 1; } return A->near_({x, y, z}); }
 // a frame on, by a vehicle's own numbers; or, one with none (the hangar's control check), by five and where it is, as three.js has it
 EX(abPose) int abPose(Aboard* A, double* d, const i32* n, double stick, double dt) { areset(); return A->pose(vehicleAt(d, n), stick, dt); }
-EX(abStand) int abStand(Aboard* A, const double* c, const double* m, double dt) { return A->pose(M34{{m[0], m[4], m[8], m[12], m[1], m[5], m[9], m[13], m[2], m[6], m[10], m[14]}}, c, 0, dt); }
 }

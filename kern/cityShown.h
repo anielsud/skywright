@@ -136,9 +136,11 @@ EX(cvSigns) int cvSigns() { return game::cityshown::lettered(game::theMaking());
 EX(cvAwnings) double cvAwnings() { const Making& M = game::theMaking(); if (!M.sky_) return 0; const double s = game::citystream::csTier(M.tier, 1); return s ? (s + 60) * (s + 60) : 0; }
 // the layout's chunks as the water looks at them, of a World without a layout (waters.h Sea frame): 0: nothing of it is new ground
 EX(cvWets) const game::Chunks* cvWets() { return game::theMaking().wets; }
-// how it stands (tools, tests): the city's meshes that are in the renderer, the bytes of them, what is on its way still (tall groups, low tiles, relief ..., and squares), the railways' squares laid
+// how it stands (tools, tests): the city's meshes that are in the renderer, the bytes of them, how much is on its way still of what is near this camera (tall groups, low tiles, relief ..., and squares: not sqReady, which stays true once the first view has been in), the railways' squares laid; then what the third is of: low tiles, meshes to be handed over, jobs, tall groups, squares
 EX(cvSay) const double* cvSay() {
-  using namespace game; static double o[4]; Making& M = theMaking(); o[0] = o[1] = o[2] = o[3] = 0; if (M.sky_) { const City& c = *M.sky_->c; o[0] = c.stat[City::ST_MESHES]; for (const auto& l : c.mem) o[1] += l[3] + l[4]; o[2] = !citystream::csReady(M.sky_->S); } if (M.streets_) { crew::There h(&NOWHERE); o[2] += !sqReady(M.streets_); } if (M.rails_) o[3] = M.rails_->T->Q.n; return o;
+  using namespace game; static double o[9]; Making& M = theMaking(); memset(o, 0, sizeof o);
+  if (M.sky_) { const City& c = *M.sky_->c; const citystream::Stream& S = *M.sky_->S; o[0] = c.stat[City::ST_MESHES]; for (const auto& l : c.mem) o[1] += l[3] + l[4]; o[4] = S.queue.n; o[5] = S.feedQ.n - S.fed; for (int k = 0; k < S.jobs.n; k++) o[6] += S.jobs.p[k].kind != ::JOB_FAR; o[6] += S.arr.on; for (int k = 0; k < S.tallQ.n; k++) o[7] += S.rankOf(S.tallQ.p[k]) < citystream::TALL_VIEW; }
+  if (M.streets_) { crew::There h(&NOWHERE); o[8] = M.streets_->out.n + M.streets_->done.n + (squares::ready(squares::FIRST_VIEW) < 1); } if (M.rails_) o[3] = M.rails_->T->Q.n; for (int k = 4; k < 9; k++) o[2] += o[k]; return o;
 }
 // a frame of the railways being laid. q: the workers' queue, 0 none; here: not by them. 1: there is more to come
 EX(rwFrame) int rwFrame(game::queue::JobQueue* q, int here) { Making& M = game::theMaking(); game::Railways* R = game::railways(M); return R && R->frame(*M.data, q ? q : game::crew::theirs(), here != 0); }

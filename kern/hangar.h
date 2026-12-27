@@ -40,7 +40,7 @@ struct Hangar {
   void far() { O.maxD = hi(30, whole() * 2.5); }
   bool near(bool now) { const double n = clampd((len(O.at - out.core) - out.R) * 0.35, 0.05, 1.5); if (!now && ab(n - out.near) <= out.near * 0.08) return false; out.near = n; return true; }
   void fit(const Span& b) { if (b.none()) return; out.core = b.mid(); out.R = len(b.b - b.a) * 0.5; O.minD = hi(1.2, out.R * 0.55); far(); near(true); }
-  void resize(double aspect) { O.aspect = aspect; far(); stir = 1; say(); }
+  void resize(double aspect) { if (O.aspect == aspect) return; O.aspect = aspect; far(); stir = 1; say(); }
   // how far the camera can go from the vehicle along d: inside the walls, under the trusses, not in the office block
   double room(V3 d, double want) const {
     const V3 c = out.core; const double lim[3] = {HALL_W - 3, EAVES - 3, HALL_D - 3}; double t = INF; for (int k = 0; k < 3; k++) { const double v = part_(d, k); if (ab(v) >= 1e-6) t = lo(t, ((v > 0 ? lim[k] : k == 1 ? 0.5 : -lim[k]) - part_(c, k)) / v); }

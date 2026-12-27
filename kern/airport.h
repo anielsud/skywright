@@ -1,4 +1,4 @@
-// The airport round its stored buildings, made here (src/sitesK.js airport hands over what the page holds) and kept as long as its World: what draws it is airside.h. What stands on the ground goes into one mesh with the buildings:
+// The airport round its stored buildings, made here and kept as long as its World: what draws it is airside.h. What stands on the ground goes into one mesh with the buildings:
 // the perimeter fence's posts and the gate; the light fixtures one sees by day (runway edge, threshold and end, taxiway edge), the approach lights on their stands out over the grass, the PAPI's
 // housings, the instrument landing's arrays and masts, the signs' frames. With it its far stand-in: every face big enough to show from AIRPORT_FAR. Then what lies flat or is seen through, a mesh
 // each: the runways' shoulders and blast pads, the fence's chain-link, the landside road, the signs' faces; and the lamps that glow at night, the footprints of what is solid.

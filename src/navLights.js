@@ -13,7 +13,7 @@
 // are the light coming out of them. The strobe and beacon timing matches theirs (same clock, same rates).
 import * as THREE from 'three';
 import { smoothstep } from './noise.js';
-import { noWorld } from './worldK.js';
+import { WorldK, noWorld } from './worldK.js';
 import { KeptK } from './keptK.js';
 import { blockAt, lent } from './flightK.js';
 import { putIn } from './kernMod.js';
@@ -49,11 +49,12 @@ export function lightLayout(built, kind) {
   return out;
 }
 
-// the lamps of one that is stored finished (kern/rigs.h: k: the helicopter, the plane in the circuit) -> { lights, phase }, or null: its file isn't in
-export function storedLamps(E, k) {
-  E.areset(); const p = E.rigsLamps(k) >>> 0; if (!p) return null; const [n, phase, front] = new Float64Array(E.memory.buffer, p, 3), N = new Float64Array(E.memory.buffer, p + 24, n * 13), C = new Float64Array(E.memory.buffer, p + 24 + n * 104, n * 3);
-  const lights = Array.from({ length: n }, (_, i) => { const o = i * 13, l = { mode: N[o], part: N[o + 1], pos: new THREE.Vector3(N[o + 2], N[o + 3], N[o + 4]), dir: new THREE.Vector3(N[o + 5], N[o + 6], N[o + 7]), size: N[o + 8], power: N[o + 9], phase: N[o + 10], color: [...C.subarray(i * 3, i * 3 + 3)] }; return l; });
-  if (front === front) lights.box = { min: { z: front } }; return { lights, phase };
+// ---------------- the lamps of one that is stored finished (kern/rigs.h: k: the helicopter, the plane in the circuit): as lit as they are in the module, where they are drawn from (kern/abroad.h gaLamps) ----------------
+export class RigLamps {
+  static of(world, k) { const L = new RigLamps(world); if (L.S.E.gaLamps(L.S.p, k)) return L; L.S.end(); return null; } // (null: its file isn't in)
+  constructor(world) { const K = WorldK.of(world); this.S = new KeptK(K, K.E.nvSize()); }
+  get litAt() { return this.S.E.nvOn(this.S.p) >>> 0; }
+  update(dt, { land = NaN, dead = false, night = NAV_U.night.value } = {}) { this.S.E.nvFrame(this.S.p, dt, land, dead ? 1 : 0, night, NAV_U.fogK.value); }
 }
 
 // ---------------- the lamps on one vehicle ----------------

@@ -23,9 +23,9 @@ import { MESH_CODE } from '../../src/layout/meshPack.js';
 import { createHash } from 'node:crypto';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['src/stamps.js', 'tools/bake/stamps.mjs', 'tools/bake/farcityKey.mjs', ...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/stockBoats.js', 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs', 'tools/realworld/ground.json', 'assets/real/nyc/roads.json', 'src/laneGraph.js', 'src/laneBake.js', 'tools/bake/lanes.mjs'], headless: true };
+export const nodeSuite = { files: ['src/stamps.js', 'tools/bake/stamps.mjs', 'tools/bake/farcityKey.mjs', ...NET_CODE, ...SETBACK_CODE, ...MESH_CODE, 'src/design.js', 'src/boat.js', 'src/parts.js', 'tools/test/bakekeys.js', 'tools/bake/groundmap.mjs', 'tools/realworld/ground.json', 'assets/real/nyc/roads.json', 'src/laneGraph.js', 'src/laneBake.js', 'tools/bake/lanes.mjs'], headless: true };
 
-export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'stock boats table', boats: true, cost: 2 }, { id: 'mesh code list', mesh: true, cost: 1 }, { id: 'stamps', stamps: true, cost: 1 }, { id: 'measured-ground switch', ground: true, cost: 1 }]; }
+export function cases() { return [...PLACES.map((id) => ({ id: `bakes keyed to today: ${id}`, place: id, cost: 1 })), { id: 'mesh code list', mesh: true, cost: 1 }, { id: 'stamps', stamps: true, cost: 1 }, { id: 'measured-ground switch', ground: true, cost: 1 }]; }
 
 export async function runCase(c) {
   if (c.ground) { // (the switch, roads.json "measured", off: the files are the base blobs and there's no fine.bin, so the game is today's; on: what the DEM was)
@@ -43,10 +43,6 @@ export async function runCase(c) {
     walk('src/layout/mesh.js'); walk('src/layout/meshPack.js');
     const want = [...seen].sort(), have = [...MESH_CODE].sort(), ok = want.join() === have.join();
     return [{ name: 'MESH_CODE is mesh.js and meshPack.js with everything they import', ok, why: ok ? `${have.length} files` : `MESH_CODE ${have.join(' ')}; imports ${want.join(' ')}` }];
-  }
-  if (c.boats) { // (src/stockBoats.js: every stock hull design's analysis as tools/bake/stockboats.mjs works it out today)
-    const { stockBoatTable } = await import('../bake/stockboats.mjs'), { STOCK_BOATS } = await import('../../src/stockBoats.js'), now = JSON.stringify(stockBoatTable()), kept = JSON.stringify(STOCK_BOATS);
-    return [{ name: 'stock boats table (src/stockBoats.js) as analyze works it out today', ok: now === kept, why: now === kept ? `${Object.keys(STOCK_BOATS).length} designs` : `STALE: run tools/bake/stockboats.mjs (kept ${kept.slice(0, 200)} / today ${now.slice(0, 200)})` }];
   }
   const id = c.place, d = `${REPO}assets/real/${id}/`, out = [], fix = `re-bake: tools/bake/all.mjs ${id}`;
   const { LOCATIONS } = await import('../../src/world.js');

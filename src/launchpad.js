@@ -41,7 +41,7 @@ export class LaunchPad {
     if (!st?.vertical) return null;
     const v = new THREE.Group(), built = fit ? null : new Built(design, { full: false, crew: false, lit: false }); if (built) v.add(built.root);
     const floor = this.floorY - this.top; // the deflector's foot, down in the flame trench
-    const up = uprightStage(design, v, st, { floor, fit, built }); built?.end();
+    const up = uprightStage(design, v, { floor, fit, built }); built?.end();
     if (!up) return null;
     const I = up.info;
     this.vehicleY = up.y; // stand frame: root.position.y for the vehicle

@@ -7,11 +7,11 @@ import { noWorld } from './worldK.js';
 import { PART, names, number, partsAt, partsTo, lookAt, saysOf } from './benchWords.js';
 import * as THREE from 'three';
 
-const ENGINES = { prop: 0, jet: 1, rocket: 2, drive: 3, rotor: 4, tailrotor: 5, marine: 6 }, FITS = { wing: 1, fin: 2, gear: 3 }, KIND = { wing: 1, car: 2, bike: 2, fuselage: 3 }, ROLE = { flap: 1, fixed: 2, ctrl: 3, aileron: 4 }, AIR = { gear: 1, fuselage: 2, cockpit: 2 };
+const ENGINES = { prop: 0, jet: 1, rocket: 2, drive: 3, rotor: 4, tailrotor: 5, marine: 6 }, FITS = { wing: 1, fin: 2, gear: 3 }, KIND = { wing: 1, car: 2, bike: 2, fuselage: 3 }, ROLE = { flap: 1, fixed: 2, ctrl: 3, aileron: 4 }, AIR = { gear: 1, fuselage: 2, cockpit: 2 }, STANDS = { box: 1, paddock: 2 };
 // long round extras are sized as bodies are, and look the same turned about their own axis
 export const ROUND_EXTRAS = new Set(['x_nosecone', 'x_tailcone', 'x_tank']);
 const ROCKET_BODIES = new Set(['fus_rocket']); // (one of these makes the whole build a rocket: it steers like one and, with no main wings, launches standing up)
-const FACT = 43, FACE = 16, COL = 10, GIST = 37; // (numbers each: kern/bench.h Fact, Face, Col; kern/made.h Gist)
+const FACT = 43, FACE = 16, COL = 10, GIST = 39; // (numbers each: kern/bench.h Fact, Face, Col; kern/made.h Gist)
 saysOf((id) => PARTS[id]?.name);
 
 // what each part is, given once (and packed for the app: tools/native/app/parts.mjs)
@@ -24,7 +24,7 @@ export function facts(E) {
       S.length / FACE, I.surfaces.length, C.length / COL, cols.length, Math.max(1, new Set(cols.map((c) => c[0].toFixed(4))).size));
     for (const s of I.surfaces) S.push(...s.pos, ...s.n, ...s.s, ...s.f, s.area, s.chord, s.ar ?? NaN, ROLE[s.role] || 0); for (const c of cols) C.push(...c.slice(0, 6), ...(c.length > 6 ? [c[6], c[7], c[8], 1] : [0, 0, 0, 0]));
     const w = d.wing, b = d.boatHull, at = (v) => v || [0, 0, 0]; G.push(w ? 3 : AIR[d.cat] || 0, d.frontal ?? 1, d.riderDrag || 0, y(d.rcs), w?.camber || 0, y((w?.ar || 9) < 2.6), y(e?.ram), y(e?.sound === 'electric'), e?.idleRpm || 0, e?.maxRpm || 0, e?.vmax || 0, ...at(e?.thrustAt), y(e?.rudderAt), ...at(e?.rudderAt), y(e?.kind === 'swivel'), e?.steer || 0, e?.rudderArea || 0,
-      g?.len || 0, g?.r || 0, g?.flen || 0, g?.clen ?? 1, g?.cr ?? 0.3, y(g?.brake), g?.grip || 0, y(g?.retract), g?.limit || 4, b?.cp || 0, b?.lat || 0, b?.planing || 0, b?.turn || 0, b?.bank || 0, H.length / 3, I.hull.length); for (const h of I.hull) H.push(h.x, h.y, h.z);
+      g?.len || 0, g?.r || 0, g?.flen || 0, g?.clen ?? 1, g?.cr ?? 0.3, y(g?.brake), g?.grip || 0, y(g?.retract), g?.limit || 4, b?.cp || 0, b?.lat || 0, b?.planing || 0, b?.turn || 0, b?.bank || 0, H.length / 3, I.hull.length, measuresOf(id).axleHalf || 0, STANDS[d.stand] || 0); for (const h of I.hull) H.push(h.x, h.y, h.z);
   }
   E.areset(); const z = E.benchFacts(put(E, F), ids.length, put(E, S), S.length / FACE, put(E, C), C.length / COL), want = (FACT * 8) | ((FACE * 8) << 12) | ((COL * 8) << 20); if (z !== want || F.length !== ids.length * FACT) throw new Error(`the workbench's lists differ: ${z} / ${want}, ${F.length / ids.length} numbers a part`);
   if (E.madeGists(put(E, G), ids.length, put(E, H), H.length / 3) !== GIST || G.length !== ids.length * GIST) throw new Error('a part\'s list differs (kern/made.h Gist)');

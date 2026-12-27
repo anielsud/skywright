@@ -4,13 +4,18 @@ import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
 import { Traffic } from '../../src/traffic.js';
 import { HELI, PLANE } from '../../src/moversK.js';
+import { goesAbout } from './ref/abroad.js';
 import { boatsDrawn, rigAll, rigged, signalsDrawn, recordsOf } from './records.js';
-export const nodeSuite = { files: ['kern/movers.h', 'kern/traffic.h', 'kern/game.cpp', 'src/moversK.js', 'src/traffic.js', 'src/signals.js', 'tools/test/records.js', 'tools/test/moversk.js'], headless: true };
+export const nodeSuite = { files: ['kern/movers.h', 'kern/abroad.h', 'kern/traffic.h', 'kern/game.cpp', 'src/moversK.js', 'src/traffic.js', 'src/signals.js', 'tools/test/records.js', 'tools/test/ref/abroad.js', 'tools/test/moversk.js'], headless: true };
 export const cases = () => ['nyc', 'islands', 'canyon'].map((id) => ({ id, world: id, cost: id === 'nyc' ? 3 : 2 }));
 
 export async function runCase(c, { presets }) {
   const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = [], asks = {}, add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) }); W.reset();
   const T = new Traffic(new Stage(), W, presets), K = T.movers, cam = new THREE.Vector3(0, 60, 0), v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), m = new THREE.Matrix4(), camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5);
+  { // (where each starts, and the circuit: as the JavaScript that was had them)
+    const old = goesAbout(W), S = T.vehicles.K, E = K.E, rows = (p, n, w) => { const d = new Float64Array(E.memory.buffer, p >>> 0, n * w); return Array.from({ length: n }, (_, i) => [...d.subarray(i * w, i * w + w)]); }, now = { flocks: rows(S.at[4], 7, 8), birds: rows(S.at[3], 140, 8), boats: rows(E.mvAt(K.p, 1), K.nB, 12), lap: rows(E.mvAt(K.p, 6), 1024, 7) };
+    for (const k of Object.keys(old)) { let far = 0, on = ''; old[k].forEach((o, i) => o.forEach((v, j) => { const d = Math.abs(v - (now[k][i]?.[j] ?? NaN)); if (!(d <= far)) { far = d === d ? d : Infinity; on = `${i}.${j}: ${v}, now ${now[k][i]?.[j]}`; } })); add(`the ${k} start as they did`, now[k].length === old[k].length && far < 1e-7, `${old[k].length}, ${now[k].length} now; ${far} at the most ${on}`); }
+  }
   const obj = new THREE.Object3D(), rotor = new THREE.Object3D(); rotor.position.set(0, 1.7, 0); obj.add(rotor); obj.updateMatrixWorld(true); /* (what stands for a rig: its body, its rotor) */
   if (T.heli) rigged(K, HELI, [{ o: obj, when: 3 }, { o: rotor, when: 1 }], [{ o: rotor, axis: 1 }], 800); if (T.pattern) rigged(K, PLANE, [{ o: obj, when: 3 }], [], 800);
   let puffs = 0, wet = 0, nan = 0, under = 0, boats = 0, first = null, sailed = 0; const rigs = { heli: { at: [], on: !!T.heli, k: HELI }, plane: { at: [], on: !!T.pattern, k: PLANE } };

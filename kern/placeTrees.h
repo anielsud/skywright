@@ -123,8 +123,9 @@ static canopy::Canopy* canopyOf(const u8* b, u32 n, double start, double gain, c
   canopy::Canopy* c = ok ? canopy::cnNew(d, m, L.p, body, (int)bytes) : 0; hfree(L.p); return c;
 }
 // a late file here (id: what was asked for; state: placeFiles.h ldFile's: 0 it came): b is ours. false: it is not such a file
+static bool folkFile(int k, int state, u8* b, u32 n); // (what goes about: abroad.h)
 static bool lateFile(u32 id, int state, u8* b, u32 n) {
-  AtHome h; const int kind = id % LATE_KINDS; if (kind == LATE_PLANTS) { auto& F = plants::file(); if (state) { hfree(b); if (!F.on) { F.why = "assets/models/plants.bin.gz could not be fetched"; F.failed = true; } return true; } F.failed = !F.open(b, n); return !F.failed; } if (kind == LATE_SIGNS) return lateSigns((i32)(id / LATE_KINDS), state, b, n); Growth* g = 0; for (int k = 0; k < growths().n; k++) if (growths().p[k]->id == (i32)(id / LATE_KINDS)) g = growths().p[k]; if (!g || state || (g->far && kind == LATE_CANOPY)) { hfree(b); return true; }
+  AtHome h; const int kind = id % LATE_KINDS; if (kind == LATE_PLANTS) { if (id) return folkFile((int)(id / LATE_KINDS) - 1, state, b, n); auto& F = plants::file(); if (state) { hfree(b); if (!F.on) { F.why = "assets/models/plants.bin.gz could not be fetched"; F.failed = true; } return true; } F.failed = !F.open(b, n); return !F.failed; } if (kind == LATE_SIGNS) return lateSigns((i32)(id / LATE_KINDS), state, b, n); Growth* g = 0; for (int k = 0; k < growths().n; k++) if (growths().p[k]->id == (i32)(id / LATE_KINDS)) g = growths().p[k]; if (!g || state || (g->far && kind == LATE_CANOPY)) { hfree(b); return true; }
   Packed f; if (!f.open(b, n, false) || !f.all()) { f.free(); return false; } bool ok; if (kind == LATE_STREETS) { const u32 m = f.size; u8* t = f.taken(); OnePlace* const was = thePlace; thePlace = g->at; /* (which squares have trees of their own) */ ok = g->F->survey(t, m); thePlace = was; } else { g->far = canopyOf(f.out, f.size, g->from, g->gain, g->canopyTree); ok = g->far != 0; f.free(); } return ok;
 }
 

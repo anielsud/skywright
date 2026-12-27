@@ -29,6 +29,8 @@ export const M = {
       bumpMap: panelTexture(), bumpScale: 1.2,
     }));
   },
+  // nothing but a colour, how much a metal it is and how rough
+  plain: (color, metalness, roughness) => cached(`plain${color} ${metalness} ${roughness}`, () => new THREE.MeshStandardMaterial({ color, metalness, roughness })),
   aluminum: () => cached('alu', () => new THREE.MeshStandardMaterial({ color: 0xc9ccd1, metalness: 0.9, roughness: 0.32, roughnessMap: grimeTexture() })),
   darkMetal: () => cached('dm', () => new THREE.MeshStandardMaterial({ color: 0x2b2d31, metalness: 0.7, roughness: 0.45 })),
   steel: () => cached('steel', () => new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 1, roughness: 0.25 })),

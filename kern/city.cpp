@@ -64,6 +64,8 @@ EX(cityFootTall) int cityFootTall(const double* recs, int n, const double* tapes
   for (int r = 0; r < n; r++, recs += 5) { Item& I = items[nItems]; I = Item(); I.tile = ti(recs[1]); Tile& t = CT.t[I.tile]; if (!t.rec) { lostTile = true; return 2; } const Fit* fits = fitsOf(t); if (fitBad) return 4; const int at = ti(recs[2]) - t.ord; if (at < 0 || at >= t.nTall || !recEnd(t, (u32)recs[0])) { lostTile = true; return 2; } if (fits && fits[at].m) I.ft = fits + at; I.top = recs[4]; I.tp = recs[3] >= 0 && !I.ft ? tapeOf(tapes + (u32)recs[3]) : 0; readRec(J, t, (u32)recs[0], I.R); if (skipped(I.R.P)) continue; I.ck = cellKey(I.R.P, 500, 0); footprint(I); nItems++; if (needRoads) { missOrd = ti(recs[2]); return 1; } }
   points(); return state();
 }
+// (tests, after a first step: the footprints it worked out, as built: { how many numbers; each: its record's first word, through, rings, then each ring: points, x, z each }: tools/test/cityLook.js feet)
+EX(cityFeet) const double* cityFeet() { Vec<double> o(J); o.push(0); for (u32 i = 0; i < nItems; i++) { const Item& I = items[i]; if (!I.F.ok) continue; o.push(I.R.o); o.push(I.F.through); o.push(1 + I.F.nh); for (int h = -1; h < I.F.nh; h++) { const Ring R = h < 0 ? I.F.P : I.F.H[h]; o.push(R.n); for (int k = 0; k < R.n; k++) { o.push(R.p[k].x); o.push(R.p[k].z); } } } o.p[0] = o.n; return o.p; }
 EX(cityLyN) u32 cityLyN() { return nLy; }
 EX(cityWpN) u32 cityWpN() { return nWp; }
 EX(cityLyPts) double* cityLyPts() { return lyP; }
