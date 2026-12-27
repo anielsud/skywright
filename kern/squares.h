@@ -182,7 +182,7 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea, const H
 }
 
 // ---- the squares in, and the ones there are (the index): a table over the squares' numbers
-struct Slot { Head *n, *f; void *w, *p; u8 is, shown, asked, lost; }; // (near, far, what drives and walks there: ways.h, and its placed parts: parts.h; is: 1 the index has it, 2 and its ways, 4 and its parts, 8 its bake has road signs of its own, 16 it is no city's: BED, 32 it is made here: bare.h; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near, 4 its ways, 8 its parts on their way, or broken)
+struct Slot { Head *n, *f; void *w, *p; u8 is, shown, asked, lost; }; // (near, far, what drives and walks there: ways.h, and its placed parts: parts.h; is: 1 the index has it, 2 and its ways, 4 and its parts, 8 its bake has road signs of its own, 16 it is no city's: BED, 32 it is made here: bare.h. In a city's index with land round it, whose files are in a folder of their own: 64 its ground is from there, 128 its ways; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near, 4 its ways, 8 its parts on their way, or broken)
 struct Map { i32 a0, c0, na, nc, on, ver, seen; Slot* s; i32 wayed; void* bye; void* lib; i32 parted, has; }; // (on: how many squares there are; ver: changes of what is drawn; seen: of what is in; wayed: of the ways that are; bye: ways taken out, not yet given back: a list through their first bytes; lib, parted: the parts' library, and another number each time some come, go or fall: parts.h)
 // (one the module keeps itself; a World's module, in the same memory as the session's, reads that one's: share)
 struct Maps { Map OWN; Map* AT = 0; }; OF_PLACE(Maps, theMaps)
@@ -196,7 +196,7 @@ static void let(void* p) { if (!lent) hfree(p); }
 static void unway(Slot& s) { if (!s.w) return; *(void**)s.w = MAP.bye; MAP.bye = s.w; s.w = 0; MAP.wayed++; }
 static void bury() { for (void* p = MAP.bye; p;) { void* q = *(void**)p; hfree(p); p = q; } MAP.bye = 0; }
 static void forget() { if (SQM.AT) { SQM.AT = 0; return; } placed::forget(); for (int k = 0; k < MAP.na * MAP.nc; k++) { let(MAP.s[k].n); let(MAP.s[k].f); let(MAP.s[k].w); } bury(); hfree(MAP.s); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {}; MAP.ver = v + 1; MAP.wayed = w + 1; MAP.parted = p + 1; }
-static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16), w, 0, 0, p, 0}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) { MAP.on += (MAP.s[k].is = is[k] & 1 ? is[k] & 63 : 0) != 0; MAP.has |= MAP.s[k].is; } }
+static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16), w, 0, 0, p, 0}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) { MAP.on += (MAP.s[k].is = is[k] & 1 ? is[k] : 0) != 0; MAP.has |= MAP.s[k].is; } }
 static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) let(p); p = h; const u32 id = (u32)++MAP.seen; if (!lent) h->uid = id; return true; }
 static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { if (far == 2) { unway(*s); return; } Head*& p = far ? s->f : s->n; if (p) MAP.seen++; let(p); p = 0; } }
 // drawn: the old ground there is not
@@ -208,8 +208,8 @@ static void show(Slot& s, int lv) { if (s.shown != lv) { if (!s.shown != !lv) MA
 // is there a new square here? (by the index, in or not yet)
 static bool here(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is; }
 // and does this bake bring its own of these (Slot::is: 2 ways, 4 parts)? With none in it anywhere, the old lanes, street lamps and signals go on over its squares
-static bool brings(int what, double x, double z) { return (!(MAP.has & 16) || MAP.has & what) && here(x, z); }
-static bool country(double x, double z) { return (MAP.has & 16) && here(x, z); }
+static bool brings(int what, double x, double z) { const Slot* s = slotAt(x, z); return s && s->is && (!(s->is & 16) || MAP.has & what); }
+static bool country(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is & 16; }
 static bool ownSigns(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is & 8; }
 // is all of a rectangle new squares'?
 static bool covered(double x0, double z0, double x1, double z1) {

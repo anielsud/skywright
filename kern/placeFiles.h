@@ -54,7 +54,7 @@ struct Loading {
     if (from > 0 && at[LAYOUT] != ASKED && (from == 1 || (wants & HAVE) || at[PlaceData::OSM] == IN)) { if (from == 2) roadHint(*P, at0); from = -1; near(); } give();
   }
   void near() {
-    Stored& S = *P->more; const Stored::Index& X = S.index; if (!X.text || (S.squares.bed && S.squares.n)) return; /* (bed: none of the layout is left) */ NearChunks& N = S.near; const double z = X.size;
+    Stored& S = *P->more; const Stored::Index& X = S.index; if (!X.text || S.squares.all) return; /* (none of the layout is left) */ NearChunks& N = S.near; const double z = X.size;
     for (int q = 0; q < 2; q++) for (int k = 0; k < X.chunks.n && N.l.n < NEAR_MOST; k++) { const Stored::Chunk& c = X.chunks.p[k]; if (!(q ? c.points && X.mk[0] : c.file) || !(hyp2((c.ix + 0.5) * z - at0[0], (c.iz + 0.5) * z - at0[1]) <= NEAR_D) || S.squares.touches(c.ix * z, c.iz * z, (c.ix + 1) * z, (c.iz + 1) * z)) continue; N.l.push({c.ix, c.iz, q == 1, 0, 0}); }
     nearLeft = N.l.n; int i = 0; for (int q = 0; q < 2; q++) for (int k = 0; k < X.chunks.n && i < N.l.n; k++) { const Stored::Chunk& c = X.chunks.p[k]; const NearChunks::One& o = N.l.p[i]; if (o.points != (q == 1) || o.ix != c.ix || o.iz != c.iz) continue; const Json::Str f = q ? c.pm : c.f; int e = put(path, put(path, 0, 260, dir), 260, "layout/"); for (u32 r = 0; r < f.n && e < 259; r++) path[e++] = (char)f.p[r]; path[e] = 0; fileAsk(num * LOAD + NEAR + i++, path, 0); }
   }
