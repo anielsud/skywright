@@ -157,7 +157,7 @@ def make(L, box):
     json.dump({'v': 1, 'id': h.hexdigest()[:12], 'tile': TILE, 'is': is_}, open(f"{ROOT}/assets/real/{L['id']}/photo.json", 'w'), separators=(',', ':')); print(f'{len(T)} tiles: {n[1] / 1e6:.1f} MB sharp, {n[0] / 1e6:.1f} MB plain; {len(there)} there')
 def begin(L): global PH; PH = Photo(L); PH.out = f"{ROOT}/assets/real/{L['id']}/photo"
 def one(t):
-    i, j, fine = t; a = PH.tile(i, j, FINE if fine else COARSE, fine); p = f'{PH.out}/{i}_{j}.avif'; Image.fromarray(np.clip(a + .5, 0, 255).astype(np.uint8)).save(p, quality=66, speed=6, max_threads=1); return fine, os.path.getsize(p)
+    i, j, fine = t; a = PH.tile(i, j, FINE if fine else COARSE, fine); p = f'{PH.out}/{i}_{j}.avif'; Image.fromarray(np.clip(a + .5, 0, 255).astype(np.uint8)).save(p + '.tmp', 'AVIF', quality=66, speed=6, max_threads=1); os.replace(p + '.tmp', p); return fine, os.path.getsize(p)
 
 if __name__ == '__main__':
     L = {**B.LOCS[sys.argv[1]], 'id': sys.argv[1]}; what = sys.argv[2]
