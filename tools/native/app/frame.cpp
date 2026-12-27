@@ -53,11 +53,14 @@ struct App {
 
     void window(ANativeWindow* n, int nw, int nh) {
         if (n && core && n == win && nw == w && nh == h) { ANativeWindow_release(n); return; }
-        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; can = sg_native_samples(); gameMake(files); picturesOpen(); }
+        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; can = sg_native_samples(); patient(); gameMake(files); picturesOpen(); }
         else if (core && sg_native_window(n, uint32_t(nw), uint32_t(nh))) LOG("window: %s", sg_last_error());
         if (win) ANativeWindow_release(win); win = n; if (!n) { away++; return; }
         windows++; w = nw; h = nh; pw = ph = 0; sized(); last = 0; ask();
     }
+    /* no frame while two are still with the GPU, however long it takes over them. The core's own rule draws one all the same after a quarter to a whole second, for browsers whose fences may never tell; Android's
+       do, and with a GPU slower than that the frames queued up by the hundred: the web view, which draws with the same GPU, then heard no finger for minutes and showed what was long past */
+    void patient() { struct { SgRecordHeader r; SgFramePolicy v; } q{ { SG_OP_FRAME_POLICY, 0, sizeof(SgFramePolicy) }, { SG_FRAME_PENDING, 2, 10000, 0 } }; sg_tape((const uint8_t*)&q, sizeof q, 1); }
     /* the picture as big as the game wants it, the screen stretching it over the window */
     void sized() {
         const double k = std::min(1.0, std::max(0.2, gameShare())); const int nw = std::max(1, int(w * k + 0.5)), nh = std::max(1, int(h * k + 0.5)); if (nw == pw && nh == ph) return; pw = nw; ph = nh; ANativeWindow_setBuffersGeometry(win, k < 1 ? pw : 0, k < 1 ? ph : 0, 0);

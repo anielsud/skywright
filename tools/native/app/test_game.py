@@ -55,7 +55,7 @@ def run(apk, g, P_=None):
         for _ in range(4):
             js('window.__hand.length = 0'); adb('shell', 'input', 'tap', *spot(sel, **k))
             if until(lambda: js("window.__hand.some((e) => e.startsWith('click'))"), 8): time.sleep(.5); return
-            print(f"     {sel}: no click came of a tap: {js('window.__hand')}", flush=True)
+            print(f"     {sel}: no click came of a tap: {js('window.__hand')}, frames sent and done {state()['at_'][:2]}, Android's own queue: {[l.strip()[:160] for l in adb('shell', 'dumpsys', 'input').splitlines() if 'Queue' in l and 'length' in l and 'length=0' not in l][:4]}", flush=True)
     def touch(sel): adb('shell', 'input', 'tap', *spot(sel)); time.sleep(1) # (a flight's own buttons: they act as the finger comes down, and no click follows)
     def until(f, s=60):
         t = time.time()
