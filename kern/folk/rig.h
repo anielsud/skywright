@@ -124,7 +124,7 @@ struct Rig {
   double v[NV], gripA[2], score, fwdTuck, floorY, seatY, rideSeatY, evals, gripR[2]; V3 swingAt; Qt swing; V3 gripC[2], gripX[2]; double held[2]; Angles ang[2]; // (and these)
   Set s; int ctl; Person* P; Dim D; State st, last; bool wasLast;
   Obs* O; int nO; bool obsReady; Loft saddle, around[8]; int nAround;
-  Qt spineQ; V3 spineP, base, col, hipAt, neck, sh[2], hip[2]; double legReach; Ell ell[40]; int nEll; bool solving, coarse, hasRestN[2]; V3 restN[2]; ArmAt arm[2]; double near_[2], legRest[2]; bool lost[2];
+  Qt spineQ; V3 spineP, base, col, hipAt, neck, sh[2], hip[2]; double legReach; Ell ell[40]; int nEll; bool solving, coarse, hasRestN[2]; V3 restN[2]; ArmAt arm[2], wide[2]; int wideAt[2] = {}; double near_[2], legRest[2]; bool lost[2];
   double hitLegs, hitTorso, hitArms, hitHead;
 
   double pad() const { return s.vest ? 0.02 : s.light ? 0.004 : 0.01; }
@@ -243,6 +243,7 @@ struct Rig {
       cost += p2(in / 0.01) * 4; if (cost > top) return INF; cost += blocked(E, Wt); if (over || ab(tau) > 1.75 || ab(hum) > 1.6) cost += 1e3;
       if (pole_) *pole_ = pole; if (A) *A = {a1, hum, tau, flex, dev, cost, in}; return cost;
     }
+    enum { WIDE = 3 }; void rowOf(double t0, double p0, double w, int n, int i) { const double th = t0 + w * (i / (double)(n - 1) - 0.5) * 2; for (int j = 0; j < n; j++) { const double ph = p0 + w * (j / (double)(n - 1) - 0.5) * 2, c_ = score(th, ph, best.c); if (c_ < best.c) best = {th, ph, c_, 0, true}; } }
     void grid(double t0, double p0, double w, int n) {
       double ph[49], S[49], C[49]; for (int j = 0; j < n; j++) { ph[j] = p0 + w * (j / (double)(n - 1) - 0.5) * 2; S[j] = fsin(ph[j]); C[j] = fcos(ph[j]); }
       for (int i = 0; i < n; i++) { const double th = t0 + w * (i / (double)(n - 1) - 0.5) * 2; for (int j = 0; j < n; j++) { const double k = scoreAt(th, S[j], C[j], best.c); if (k < best.c) best = {th, ph[j], k, 0, true}; } }
@@ -251,6 +252,13 @@ struct Rig {
     // -> its cost; Yt, Wt and the pole: where hand, wrist and elbow go
     double solve(V3& pole) {
       ArmAt& was = R.arm[k]; const ArmAt prev = was; const double pc = prev.on ? score(prev.th, prev.ph) : INF; const bool local = prev.on && !R.solving && (pc < 500 || (prev.hard > 0 && pc < prev.c + 200)); // (a grip only reachable past a joint's range: searched wide again only every 20 frames)
+      if (!R.solving && prev.on && !local && !(pc < 500)) { // in flight, and the last answer is no good any more: round it and then everywhere, WIDE rows a frame (all at once stood still 170 ms on the tablet), downhill from the last answer meanwhile
+        ArmAt& f = R.wide[k]; int& at = R.wideAt[k]; best = {prev.th, prev.ph, pc, 0, true}; climb(0.03, 3); const ArmAt here = best; if (at) f.c = score(f.th, f.ph); else f = {prev.th, prev.ph, INF, 0, true}; best = f;
+        for (int i = 0; i < WIDE && at < 13 + 25; i++, at++) { if (at < 13) rowOf(prev.th, prev.ph, 0.8, 13, at); else rowOf(0, 0, PI, 25, at - 13); }
+        const bool found = best.c < 500 && at >= 13, done = found || at >= 13 + 25; if (done) { climb(0.06, 4); climb(0.015, 6); at = 0; } else f = best; if (!(best.c < here.c) || !done) best = here;
+        was = {best.th, best.ph, best.c, best.c < 500 || !done ? 0. : 20., true}; return score(best.th, best.ph, INF, &pole, &R.ang[k]);
+      }
+      R.wideAt[k] = 0;
       if (local) { best = {prev.th, prev.ph, pc, 0, true}; if (!R.coarse) { climb(0.03, 6); if (ab(best.th - prev.th) > 0.05 || ab(best.ph - prev.ph) > 0.05) grid(best.th, best.ph, 0.25, 9); climb(0.0075, 6); } } // (frame to frame it moves a little: downhill from the last answer)
       else if (prev.on && pc < 500) { best = {prev.th, prev.ph, pc, 0, true}; grid(prev.th, prev.ph, 0.25, 9); }
       else { if (prev.on) grid(prev.th, prev.ph, 0.8, 13); if (!(best.c < 500)) { const int f0 = from; if (nNear) { from = 1; to = 2; } if (R.solving || !prev.on) grid(0, 0, PI, 49); else { grid(0, 0, PI, 25); grid(best.th, best.ph, 0.3, 7); } if (nNear) { from = f0; to = 3; best.c = score(best.th, best.ph); } } } // (the widest search tries only the elbow against what is round it)
@@ -358,7 +366,7 @@ struct Rig {
 
   // ---- the search: each number stepped both ways while it helps, the steps halving each pass
   struct Var { int i; double lo, hi, step; }; struct Start { double v[NV], c, g[2]; };
-  void letGo() { arm[0].on = arm[1].on = false; }
+  void letGo() { arm[0].on = arm[1].on = false; wideAt[0] = wideAt[1] = 0; }
   double cost(const double* w, bool r) { return r ? tryRide(w) : tryOn(w); }
   double descend(double* w, double best, const Var* V, int n, bool r) {
     for (int pass = 0; pass < 4; pass++) for (int i = 0; i < n; i++) { const double step = V[i].step / (1 << pass); for (int dir = 1; dir >= -1; dir -= 2) for (int k = 0; k < (r ? 5 : 4); k++) { double t[NV]; memcpy(t, w, sizeof t); t[V[i].i] = clampd(w[V[i].i] + dir * step, V[i].lo, V[i].hi); if (t[V[i].i] == w[V[i].i]) break; const double c = cost(t, r); if (c < best - 1e-4) { best = c; memcpy(w, t, sizeof t); } else break; } }

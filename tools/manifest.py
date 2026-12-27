@@ -62,7 +62,7 @@ SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'layo
 PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).+\.(html|js|css|svg|webmanifest)$')  # (sw.js: the app has no service worker)
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bake-only.json')) as f:
     BAKE = set(json.load(f))  # the game never loads these (the bakes and tests do): suite pagefiles
-CORE = int(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'native', 'app', 'core.txt')).read())
+CORE = int(os.environ.get('SKY_CORE') or open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'native', 'app', 'core.txt')).read())
 OUT = os.path.join(SEED or ROOT, 'assets', 'manifest.json')
 PACKS = os.path.join(ROOT, 'assets', 'packs')
 PACK_MB = 8

@@ -6,9 +6,9 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url)), TXT = 'tools/native/app/core.txt', SUM = 'tools/native/app/core.sum', DIRS = ['kern', 'gfx/core', 'gfx/materials', 'gfx/photo', 'tools/native/app'];
-// what the app is compiled from, but for the tests and the recorder, which a player's has not
+// what the app is compiled from (kern/'s folders too), but for the tests and the recorder, which a player's has not
 export function sum() {
-  const H = createHash('sha256'); for (const d of DIRS) for (const f of readdirSync(ROOT + d).filter((x) => /\.(h|cpp|inl|inc|mat|fs|vs)$/.test(x) && !/^(run_test\.cpp|rec\.h)$/.test(x)).sort()) H.update(`${d}/${f}\n`).update(readFileSync(`${ROOT}${d}/${f}`));
+  const H = createHash('sha256'); for (const d of DIRS) for (const f of readdirSync(ROOT + d, { recursive: /^(kern|gfx\/materials)$/.test(d) }).filter((x) => /\.(h|cpp|inl|inc|mat|fs|vs|glsl)$/.test(x) && !/(_test\.cpp|^rec\.h|^thumbs\.h)$/.test(x)).sort()) H.update(`${d}/${f}\n`).update(readFileSync(`${ROOT}${d}/${f}`));
   return H.digest('hex').slice(0, 16);
 }
 export const given = (txt = readFileSync(ROOT + TXT, 'utf8'), s = readFileSync(ROOT + SUM, 'utf8')) => { const [n, of] = s.trim().split(' '); return { core: +txt, n: +n, of }; };

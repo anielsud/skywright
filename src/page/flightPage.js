@@ -29,7 +29,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     loadBar.glide(PHASES[from], PHASES[to], from === 1 ? BUILDING[flight?.place] ?? 'Building the world…' : 'Drawing the first picture…'); loadBar.armed().then(() => now('painted', from)); // (a block that holds the page: the bar glides across it on the compositor, painted first)
   });
   const loaded = () => { loadBar.done(); $('#loading').classList.remove('show'); };
-  link.on('run.ready', loaded); link.on('run.failed', (why) => { flight = null; loaded(); ui.hint('Something went wrong: ' + why); });
+  link.on('run.ready', loaded); link.on('run.failed', (why) => { flight = null; loaded(); ui.hint('Something went wrong: ' + why, 12000); });
 
   // ---- a flight's begun, its loading screen still up; and it's over
   link.on('run.began', (a, b, c, text) => {

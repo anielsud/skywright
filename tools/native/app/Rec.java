@@ -5,7 +5,7 @@ import java.io.*; import java.net.*; import java.util.*;
 
 /** The recorder's way home (rec.h): only in the copy to try, built with an address (build.sh REPORT). What has gathered is written to the app's folder every few seconds and sent when the computer answers; and the button for "something looked wrong just now" */
 final class Rec {
-    static native byte[] recTake(); static native byte[] recSeen(); static native void recMark();
+    static native byte[] recTake(); static native byte[] recSeen(); static native void recMark(); static native void recPath(byte[] b);
     static TextView button; static Thread on;
     static void open(Main m) {
         if (Cfg.REPORT.isEmpty() || !Cfg.GAME) return;
@@ -25,7 +25,7 @@ final class Rec {
         return t.renameTo(new File(d, System.currentTimeMillis() + "-00000.json"));
     }
     static void run(File d) {
-        long start = System.currentTimeMillis(); int n = 0;
+        long start = System.currentTimeMillis(); int n = 0; path();
         for (;;) {
             try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
             try {
@@ -35,6 +35,12 @@ final class Rec {
                 for (File f : all) { if (room > 60 << 20) { room -= f.length(); f.delete(); continue; } if (!send(f)) break; f.delete(); }
             } catch (Exception e) { Log.i(Main.TAG, "rec: " + e); }
         }
+    }
+    /** a flight's camera to be flown again (rec.py path), if the computer has one for this device */
+    static void path() {
+        HttpURLConnection c = null;
+        try { c = (HttpURLConnection) new URL(Cfg.REPORT + "/path").openConnection(); c.setConnectTimeout(2000); c.setReadTimeout(5000); if (c.getResponseCode() == 200) try (InputStream i = c.getInputStream()) { recPath(i.readAllBytes()); } }
+        catch (IOException e) { Log.i(Main.TAG, "path: " + e); } finally { if (c != null) c.disconnect(); }
     }
     static boolean send(File f) {
         HttpURLConnection c = null;
