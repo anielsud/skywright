@@ -142,21 +142,24 @@ export const skyOf = (w, presets) => ({ F: { world: w.world, env: w.env, paused:
 // A place loaded as the game does for a start (kern/placeFiles.h START): with its squares, their buildings and the far city, its cliffs, the layout's chunks about `at` ([x, z], 'road'). It stays so for
 // the Worlds made of it after, till plain(D): most suites' are on today's ground, without cliffs
 export async function started(location, quality = 'low', at = null) { const start = { at }, D = await loadReal(LOCATIONS[location], quality, null, start); return { D, where: start.where }; }
+async function ofOld(location, quality) { const { E } = noWorld(), had = await loadReal(LOCATIONS[location], quality); if (E.poSide(had.p) || !had.net) had.key = ''; E.ldOld(1); try { return await started(location, quality); } finally { E.ldOld(0); } }
 export function plain(D) { D.squares = D.farCity = D.cliffs = null; D.E.poNearLet(D.p); return D; }
 // (a place that a whole start of the game's, in the case before, left with its squares and cliffs: runk)
-async function todays(loc, quality) { const D = await loadReal(loc, quality); return D.squares || D.cliffs ? plain(D) : D; }
+// (and one that has let go of its old roads, kern/roadside.h, without them: loaded again)
+async function todays(loc, quality) { let D = await loadReal(loc, quality); if (!D.net && D.E.poSide(D.p)) { D.key = ''; D = await loadReal(loc, quality); } return D.squares || D.cliffs ? plain(D) : D; }
 
 // A World at a given quality, not cached (boatride: the Grand Canyon's river landing is also checked at High). Building
 // one logs what it can't place and three.js's notes: kept in `said`, not printed (quiet), any other error prints.
 //   const { world, env } = await nodeWorld('islands', 'low');  ...  world.dispose();
+// old: made of its old roads as before, at a place that has let go of them (kern/roadside.h): to compare with, to bake from
 // squares: on the new ground's squares, where the place has them (src/squares.js), as the game is: squaresAt has those round a point in
-export async function nodeWorld(location, quality = 'low', { time = 10, weather = 'clear', quiet = true, squares = false } = {}) {
+export async function nodeWorld(location, quality = 'low', { time = 10, weather = 'clear', quiet = true, squares = false, old = false } = {}) {
   const loc = LOCATIONS[location]; if (!loc) throw new Error(`no location ${location}`);
   const said = [], { log, warn, error } = console, keep = (...a) => said.push(a.map((x) => (typeof x === 'string' ? x : x?.constructor?.name)).join(' '));
   if (quiet) { console.log = console.warn = keep; console.error = (...a) => (String(a[0]).startsWith('THREE.') ? keep(...a) : error(...a)); }
   const fetch0 = globalThis.fetch; globalThis.fetch = (u, o) => (/^https?:/.test(String(u?.url ?? u)) ? Promise.reject(new Error('offline (tests)')) : fetch0(u, o));
   try {
-    const D = squares ? (await started(location, quality)).D : await todays(loc, quality); await placesReady(); await picturesReady();
+    const D = squares ? await (old ? ofOld : started)(location, quality).then((o) => o.D) : await todays(loc, quality); await placesReady(); await picturesReady();
     let world; try { world = new World(renderer, new Stage(), { location, quality, time, weather, ...(squares ? { layoutAt: [0, 0] } : {}) }); } finally { if (squares) plain(D); } while (world.later?.length) world.later.shift()(); lazyLayout(world);
     return { world, env: envOf(world), said };
   } finally { console.log = log; console.warn = warn; console.error = error; globalThis.fetch = fetch0; }
