@@ -75,6 +75,8 @@ static Square read(const string& f, bool lowSea) {
   S.lines.assign(g[2], g[2] + gn[2]); S.any = !S.T.empty(); return S;
 }
 
+static void var(Bytes& b, u32 v) { while (v > 127) { b.push_back((u8)(v | 128)); v >>= 7; } b.push_back((u8)v); }
+static void svar(Bytes& b, i32 v) { var(b, v < 0 ? (u32)(-(i64)v) * 2 - 1 : (u32)v * 2); }
 // ---- a city's square as it is, packed, to which something is added (--own): its triangles, kerbs and painted lines as they were
 static void again(const string& nf, const string& ff, Square* S) {
   using namespace squares; areset(); const Bytes f = unpacked(ff), n = unpacked(nf); vector<V> P; for (const int second : {0, 1}) { const Bytes& b = second ? n : f; const string& name = second ? nf : ff; Packed H; if (b.size() < sizeof H) die(name + ": cut short"); memcpy(&H, b.data(), sizeof H); if (H.mark != PACKED + second || H.had != P.size() || H.low != (u32)HAS_WATER) die(name + ": not a city's square");
@@ -82,16 +84,21 @@ static void again(const string& nf, const string& ff, Square* S) {
     u32 o = 0; for (u32 g = 0; g < H.ng; g++) for (u32 e = o + G[g].n; o < e; o += 3) Q.T.push_back({{place(I[o]), place(I[o + 1]), place(I[o + 2])}, (u8)(G[g].what >> 8), (u8)(G[g].what & 255)}); Bits L[2]; const int k = lists(at[B_KERBS], H.bytes[B_KERBS], L, 2); if (k != 0 && k != 2) die(name + ": its kerbs are broken"); i64 q = 0;
     if (k) while (L[0].more()) { const u32 m = L[0].u() + 2; vector<P3> r; for (u32 j = 0; j < m; j++) { q += L[1].s(); if (q < 0 || q >= (i64)P.size()) die(name + ": its kerbs are broken"); r.push_back(place((u32)q)); } Q.kerbs.push_back(r); } Q.lines.assign(at[B_LINES], at[B_LINES] + H.bytes[B_LINES]); Q.any = true; }
 }
-// (what layout_cut.mjs --round wrote for it: how many triangles near, how many far, then x y z of each corner, cm of the world, and its kind)
+// painted lines after those a square has (squares.h lay reads them: four lists: how many points and is it yellow, its width; x, y, z, each from the one before, from 0 again where the colour changes)
+static void lined(const string& file, Bytes& b, const i32* q, const i32* e, i32 X, i32 Z) {
+  using namespace squares; i32 n = *q++; Bytes o[4]; u32 was = 0; i64 at[3] = {}; if (!b.empty()) { Bits L[4]; if (lists(b.data(), (u32)b.size(), L, 4) != 4) die(file + ": the square's own lines are not a city's"); for (int k = 0; k < 4; k++) o[k].assign(L[k].p, L[k].e); while (L[0].more()) { const u32 u = L[0].u(); L[0].u(); if ((u & 1) != was) { at[0] = at[1] = at[2] = 0; was = u & 1; } for (u32 j = 0; j < (u >> 1) + 2; j++) for (int k = 0; k < 3; k++) at[k] += L[k + 1].s(); } }
+  for (; n > 0; n--) { if (e - q < 3 || q[0] < 2 || e - q < 3 + (i64)q[0] * 3) die(file + ": cut short"); const i32 m = q[0]; const u32 yel = q[1] != 0; var(o[0], (u32)(m - 2) * 2 + yel); var(o[0], (u32)q[2]); q += 3; if (yel != was) { at[0] = at[1] = at[2] = 0; was = yel; } for (i32 j = 0; j < m; j++, q += 3) { const i32 p[3] = {q[0] - X, q[1], q[2] - Z}; for (int k = 0; k < 3; k++) { svar(o[k + 1], (i32)(p[k] - at[k])); at[k] = p[k]; } } } if (q != e) die(file + ": not as it was written");
+  b.clear(); if (o[0].empty()) return; for (const Bytes& l : o) { const u32 z = (u32)l.size(); b.insert(b.end(), (const u8*)&z, (const u8*)&z + 4); b.insert(b.end(), l.begin(), l.end()); }
+}
+// (what layout_cut.mjs --round wrote for it: how many triangles near, how many far, then x y z of each corner, cm of the world, and its kind; how many painted lines, then of each how many points, is it yellow, its width, x y z of each)
 static void addTo(const string& file, int a, int c, Square* S) {
-  using namespace squares; FILE* u = fopen(file.c_str(), "rb"); if (!u) die(file + ": not there"); vector<i32> d; i32 t[4096]; size_t m; while ((m = fread(t, 4, 4096, u)) > 0) d.insert(d.end(), t, t + m); fclose(u); if (d.size() < 2 || d.size() != 2 + ((size_t)d[0] + d[1]) * 10) die(file + ": cut short"); const i32* q = d.data() + 2;
+  using namespace squares; FILE* u = fopen(file.c_str(), "rb"); if (!u) die(file + ": not there"); vector<i32> d; i32 t[4096]; size_t m; while ((m = fread(t, 4, 4096, u)) > 0) d.insert(d.end(), t, t + m); fclose(u); if (d.size() < 3 || d.size() < 3 + ((size_t)d[0] + d[1]) * 10) die(file + ": cut short"); const i32* q = d.data() + 2;
   for (int k = 0; k < 2; k++) for (i32 i = 0; i < d[k]; i++, q += 10) { Face3 F; if (q[9] < 1 || q[9] >= NKIND || q[9] == WATER) die(file + ": a kind that is not added"); for (int e = 0; e < 3; e++) F.p[e] = {q[e * 3] - a * SIDE_CM, q[e * 3 + 1], q[e * 3 + 2] - c * SIDE_CM}; F.look = (u8)q[9]; F.part = (KINDS[q[9]].flags & FLAT) || q[9] == KERB ? P_HARD : P_BUILT; if (F.p[0] == F.p[1] || F.p[1] == F.p[2] || F.p[0] == F.p[2]) continue; S[k].T.push_back(F); }
+  lined(file, S[0].lines, q, d.data() + d.size(), a * SIDE_CM, c * SIDE_CM);
 }
 
 // ---- as the game reads it
 struct Points { std::unordered_map<u64, u32> at; vector<P3> p; };
-static void var(Bytes& b, u32 v) { while (v > 127) { b.push_back((u8)(v | 128)); v >>= 7; } b.push_back((u8)v); }
-static void svar(Bytes& b, i32 v) { var(b, v < 0 ? (u32)(-(i64)v) * 2 - 1 : (u32)v * 2); }
 static u32 hashOf(const Bytes& b) { u64 h = 1469598103934665603ull; for (u8 c : b) h = (h ^ c) * 1099511628211ull; const u32 r = (u32)(h ^ h >> 32); return r ? r : 1; }
 // S's triangles over the points there are (Q: part 1's, or none) and its own, which are added
 static Bytes write(const Square& S, Points& Q, i32 base, i32 up, bool second, u32 id, bool lowSea) {

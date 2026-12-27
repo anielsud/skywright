@@ -6,7 +6,8 @@
      over      what the city has not, of the old roads that come over its border and end there in nothing: cells of CELL m, found by going on along the old road from the border till the city's own begins
      laid      a surface of the old roads laid on the city's open ground there: cut along the city's own triangles, LIFT cm over them (pavements WALK_UP), so that there is no step and no hole
    What comes of over and laid is added to the city's square, in a file of its own (squares.cpp --own): the city's file stays as it is. */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { openSquare } from '../../src/jobsK.js';
 import { noWorld } from '../../src/worldK.js';
 
@@ -79,6 +80,24 @@ export class Round {
   /* the stretches of cells of a square that a triangle's height is told of, row by row: [x0, x1, z0, z1] */
   stretches(k, p) {
     const M = this.cells.get(k), o = []; if (!M) return o; const X = [p[0], p[3], p[6]], Y = [p[1], p[4], p[7]], Z = [p[2], p[5], p[8]], lo = Math.min(...Y) - 800, hi = Math.max(...Y) + 800; for (let j = Math.floor(Math.min(...Z) / CELL); j <= Math.floor(Math.max(...Z) / CELL); j++) { let from = null; const i1 = Math.floor(Math.max(...X) / CELL) + 1; for (let i = Math.floor(Math.min(...X) / CELL); i <= i1; i++) { const on = i < i1 && M.get(i * 1e6 + j)?.some((y) => y > lo && y < hi); if (on && from === null) from = i; if (!on && from !== null) { o.push([from * CELL, i * CELL, j * CELL, (j + 1) * CELL]); from = null; } } } return o;
+  }
+  /* its square k's placed parts (kern/parts.h open), but for those that stand in the way of what is added: the wall round the end of a deck that goes on now. In the way: over it by less than 1.5 m, and INSIDE cm in from its edges.
+     near: what `added` gave. -> { file, gone }: how many are left out; null: it has none */
+  parts(k, near) {
+    const [a, c] = k.split(',').map(Number), u = new URL(`p/${a}_${c}.gz`, this.at), INSIDE = 60; if (!existsSync(u)) return null; const z = readFileSync(u), b = gunzipSync(z), nS = b.readUInt32LE(16), m = b.readUInt32LE(20), nT = b.readUInt32LE(24), base = b.readFloatLE(12), S = []; let o = 28; for (let q = 0; q < nS; q++, o += 8) S.push([b.readUInt16LE(o), b[o + 2], b[o + 3], b.readUInt32LE(o + 4)]);
+    const C = []; for (let q = 0; q < 8; q++) { let v = 0; const L = new Uint16Array(m); for (let i = 0; i < m; i++) { const w = b[o + q * 2 * m + i] | (b[o + q * 2 * m + m + i] << 8); L[i] = v = (v + ((w >>> 1) ^ -(w & 1))) & 65535; } C.push(L); }
+    const T = near.filter((t) => RUN.has(t[9]) && (t[5] - t[2]) * (t[6] - t[0]) - (t[3] - t[0]) * (t[8] - t[2]) > 0), under = (x, y, z) => T.some((t) => { const dd = (t[5] - t[2]) * (t[6] - t[0]) - (t[3] - t[0]) * (t[8] - t[2]), l1 = ((t[5] - t[2]) * (x - t[0]) - (t[3] - t[0]) * (z - t[2])) / dd, l2 = ((t[2] - t[8]) * (x - t[6]) - (t[0] - t[6]) * (z - t[8])) / dd; if (l1 < 0 || l2 < 0 || l1 + l2 > 1) return false; const h = t[1] * (1 - l1 - l2) + t[4] * l2 + t[7] * l1; return y - h > -100 && y - h < 150; });
+    const keep = []; let i = 0, gone = 0; for (const s of S) { let n = 0; for (let j = 0; j < s[3]; j++, i++) { const x = a * SIDE + C[0][i] / 1.6, y = (base + C[1][i] / 160) * 100, h = c * SIDE + C[2][i] / 1.6; if (!s[2] && [[0, 0], [INSIDE, 0], [-INSIDE, 0], [0, INSIDE], [0, -INSIDE]].every(([p, q]) => under(x + p, y, h + q))) { gone++; continue; } keep.push(i); n++; } s[3] = n; }
+    if (!gone) return { file: z, gone }; const Q = S.filter((s) => s[3]), M = keep.length, head = Buffer.alloc(28 + Q.length * 8), col = Buffer.alloc(M * 16); b.copy(head, 0, 0, 16); head.writeUInt32LE(Q.length, 16); head.writeUInt32LE(M, 20); head.writeUInt32LE(nT, 24); Q.forEach((s, q) => { head.writeUInt16LE(s[0], 28 + q * 8); head[30 + q * 8] = s[1]; head[31 + q * 8] = s[2]; head.writeUInt32LE(s[3], 32 + q * 8); });
+    for (let q = 0; q < 8; q++) { let v = 0; keep.forEach((i, e) => { const d = ((C[q][i] - v) << 16) >> 16, w = ((d << 1) ^ (d >> 31)) & 65535; v = C[q][i]; col[q * 2 * M + e] = w & 255; col[q * 2 * M + M + e] = w >> 8; }); } return { file: gzipSync(Buffer.concat([head, col, b.subarray(o + m * 16)]), { level: 9 }), gone };
+  }
+  /* the old roads' painted lines there: [points (cm), yellow, width, off] -> [how many points, yellow, width, x y z ...] each: on a bridge as high as that was laid, on the ground on what was laid there */
+  painted(k, L) {
+    const out = [], M = this.cells.get(k), STEP = 200; if (!M) return out; const has = (x, y, z) => M.get(Math.floor(x / CELL) * 1e6 + Math.floor(z / CELL))?.some((h) => Math.abs(h - y) < 300);
+    for (const [P, yellow, wide, off] of L) { let run = []; const end = () => { if (run.length > 1) out.push([run.length, yellow, wide, ...run.flat()]); run = []; };
+      const at = ([x, y, z]) => { if (!has(x, y, z)) { end(); return; } let h = null; if (off) h = y + this.built(x, y, z) - SUNK; else this.faces(x, z, (v, kind) => { if (kind === GROUND) h = Math.max(h ?? -1e9, v + LIFT); }); if (h === null) { end(); return; } const p = [x, h, z].map(Math.round), q = run.at(-1); if (!q || q[0] !== p[0] || q[2] !== p[2]) run.push(p); };
+      for (let i = 0; i + 1 < P.length; i++) { const n = Math.max(1, Math.ceil(Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][2] - P[i][2]) / STEP)); for (let u = i ? 1 : 0; u <= n; u++) at([0, 1, 2].map((d) => P[i][d] + (P[i + 1][d] - P[i][d]) * u / n)); } end(); }
+    return out;
   }
   /* what is added to its square k of those triangles: { near, far }: [9 numbers, kind] each */
   added(k, T) {

@@ -86,7 +86,7 @@ static void readIn(const string& f) {
   const string n = slurp(f + ".names"); for (size_t k = 0, q; (q = n.find('\n', k)) != string::npos; k = q + 1) NAMES.push_back(n.substr(k, q - k)); if (NAMES.empty() || !NAMES[0].empty()) die(f + ".names: its first line is not empty");
 }
 enum { HIGHWAY, MAIN, STREET }; static const double SPEED[4] = {27, 20, 11, 14}; static const int CLASS[4] = {0, 2, 6, 2}; /* (kern/lanes.h laneOf; ways.h l_class) */
-struct Lane_ { int road, piece, from, to, rev, arm0, arm1, group; double w, off, speed, s0, s1; int kind; Line_ L; bool dead, inner; vector<Bit> B; vector<int> id; double ex, ez, sx, sz; Sq cq = {}; int cityTo = -1, cityFrom = -1; }; /* (cityTo, cityFrom: the city's lane it runs into or comes from, by its number in square cq) (arm0, arm1: which of its junctions' arms it leaves by and arrives on; ex, ez: the way it goes at its end; sx, sz: at its start; id: each piece's number in its square) */
+struct Lane_ { int road, piece, from, to, rev, arm0, arm1, group; double w, off, speed, s0, s1; int kind; Line_ L; bool dead, inner; vector<Bit> B; vector<int> id; double ex, ez, sx, sz; Sq cq = {}; int cityTo = -1, cityFrom = -1; double cy = 0; }; /* (cityTo, cityFrom: the city's lane it runs into or comes from, by its number in square cq; cy: the height it has there) (arm0, arm1: which of its junctions' arms it leaves by and arrives on; ex, ez: the way it goes at its end; sx, sz: at its start; id: each piece's number in its square) */
 static vector<Lane_> L_; static vector<vector<int>> OUT_, IN_;
 static const P* roadPt(int road, int i) { static P p; const int k = (int)I.start[road] + i; p = {I.x[k], I.z[k], I.y[k], 0, (u8)I.on[k]}; return &p; }
 static void lanes() {
@@ -136,7 +136,7 @@ static std::map<Sq, string> CITY;
 static vector<C3> places(const i16* x, const i16* z, const i16* y, int n, const u16* each, i32 X, i32 Z, i32 Y) { vector<C3> o; int left = 0, at = 0; C3 p = {}; for (int k = 0; k < n; k++) { if (!left) { p = {X, Z, Y}; left = each ? each[at++] : 1; } p = {p.x + x[k], p.z + z[k], p.y + y[k]}; o.push_back(p); left--; } return o; }
 static Raw rawOf(Sq q) { const string& b = CITY[q]; Raw R = {}; const char* at = ""; if (const int e = unpack((const u8*)b.data(), (u32)b.size(), R, at)) die("the city's ways of square " + at_(q) + " do not open (" + std::to_string(e) + ", " + at + ")"); return R; }
 static Lists& listsOf(Sq q) {
-  const auto f = S_.find(q); if (f != S_.end()) return f->second; Lists& s = listsOf(q); if (!CITY.count(q)) return s; const Raw R = rawOf(q);
+  const auto f = S_.find(q); if (f != S_.end()) return f->second; Lists& s = S_[q]; if (!CITY.count(q)) return s; const Raw R = rawOf(q);
 #define TAKE_(name, T, g) s.name.assign(R.name, R.name + R.n[g]);
   WAYS_IN(TAKE_)
 #undef TAKE_
@@ -162,7 +162,7 @@ static void joinCity() {
     if (L_[i].rev >= 0) { L_[L_[i].rev].rev = -1; L_[i].rev = -1; }
     for (const Mouth& m : has[k]) { Lane_ c = L_[i]; c.piece = -1 - (int)L_.size(); c.L.clear(); c.group = -1; c.speed = lo(L_[i].speed, (double)m.speed); if (!(c.speed > 1)) c.speed = L_[i].speed; c.cq = m.q; const P p = to ? a : m.p, q = to ? m.p : a; const double px = to ? ux : m.dx, pz = to ? uz : m.dz, qx = to ? m.dx : ux, qz = to ? m.dz : uz, D = hyp2(q.x - p.x, q.z - p.z), h = D / 3; if (D < 1) continue; const int n = (int)hi(3, std::ceil(D / 2));
       for (int e = 0; e <= n; e++) { const double t = (double)e / n, u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, F = t * t * t; c.L.push_back({A * p.x + B * (p.x + px * h) + C * (q.x - qx * h) + F * q.x, A * p.z + B * (p.z + pz * h) + C * (q.z - qz * h) + F * q.z, p.y + (q.y - p.y) * t, 0, a.on}); }
-      c.sx = px; c.sz = pz; c.ex = qx; c.ez = qz; c.cityTo = to ? m.lane : -1; c.cityFrom = to ? -1 : m.lane; const int id = (int)L_.size(), end = slotNew(); c.from = to ? node : end; c.to = to ? end : node; OUT_[c.from].push_back(id); IN_[c.to].push_back(id); L_.push_back(c); (to ? nTo : nFrom)++; } }
+      c.sx = px; c.sz = pz; c.ex = qx; c.ez = qz; c.cityTo = to ? m.lane : -1; c.cityFrom = to ? -1 : m.lane; c.cy = m.p.y; const int id = (int)L_.size(), end = slotNew(); c.from = to ? node : end; c.to = to ? end : node; OUT_[c.from].push_back(id); IN_[c.to].push_back(id); L_.push_back(c); (to ? nTo : nFrom)++; } }
 }
 static int from9(Sq me, Sq to) { const int i = to.first - me.first, j = to.second - me.second; if (ab(i) > 1 || ab(j) > 1) die("square " + at_(me) + " leads into " + at_(to) + ", which is not beside it"); return (j + 1) * 3 + i + 1; }
 struct Arm_ { int piece; bool atB; double ux, uz; int in, out, group, name, cls, road, cross; double w; };
@@ -189,6 +189,7 @@ static u8 u8of(double v) { return (u8)clampd(std::lround(v), 0, 255); }
 static vector<vector<vector<C3>>> PIECE; /* (each lane's pieces' points) */
 static void writeLanes() {
   PIECE.resize(L_.size()); std::map<Sq, vector<pair<int, int>>> O; for (size_t i = 0; i < L_.size(); i++) for (size_t k = 0; k < L_[i].B.size(); k++) { PIECE[i].push_back(thin(L_[i].B[k].L)); O[L_[i].B[k].q].push_back({(int)i, (int)k}); }
+  for (size_t i = 0; i < L_.size(); i++) { if (L_[i].cityTo >= 0) PIECE[i].back().back().y = cm(L_[i].cy); if (L_[i].cityFrom >= 0) PIECE[i].front().front().y = cm(L_[i].cy); } /* (the very point) */
   for (auto& [q, V] : O) { Lists& s = listsOf(q); for (auto [i, k] : V) {
     const Lane_& l = L_[i]; const Bit& b = l.B[k]; const int last = (int)l.B.size() - 1; if (l.id[k] != (int)s.l_n.size()) die("lanes out of their order"); put(s.c.l, s.l_n, PIECE[i][k]); s.l_width.push_back(u8of(l.off ? l.w * 25 : lo(l.w * 50, 255))); s.l_speed.push_back(u8of(l.speed * 5)); s.l_class.push_back((u8)CLASS[l.kind]); s.l_name.push_back((u16)s.name((int)I.name[l.road])); s.l_merge_dm.push_back(0); s.l_split_dm.push_back(0);
     int on = 0; for (const P& p : b.L) on |= p.on; int fl_ = (on & 1 ? ways::F_BRIDGE : 0) | (on & 2 ? ways::F_TUNNEL : 0) | (l.off ? 0 : ways::F_ONEWAY) | (l.dead ? ways::F_DEAD : 0) | (!on && lengthOf(b.L) >= 60 ? ways::F_OPEN : 0); int tw = -1; if (l.rev >= 0) { const Lane_& r = L_[l.rev]; double best = 1e9; const double T = l.L.back().s, me = (b.L.front().s + b.L.back().s) / 2; for (size_t e = 0; e < r.B.size(); e++) if (r.B[e].q == q) { const double d = ab(T - (r.B[e].L.front().s + r.B[e].L.back().s) / 2 - me); if (d < best) { best = d; tw = r.id[e]; } } if (k == last && !joint(l.to) && after(i).empty()) tw = r.B[0].q == q ? r.id[0] : -1; }
