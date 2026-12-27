@@ -1,5 +1,5 @@
-// New York's jobs as the page used to ask for them, in messages (ref/cityKern.js: their bytes made, their answers read): the checks of the builder itself (citykern.js, fits.js) and the old
-// city they are held to (ref/realCity.js). The game's are made and read by kern/cityStream.h
+// New York's jobs as the page used to ask for them, in messages (ref/cityKern.js: their bytes made, their answers read): for fits.js's checks of the builder itself. The game's are made and read by
+// kern/cityStream.h
 import { TALK, Asker, CITY, LOW, TALL, FAR, RELIEF, ASKS, CANT, BAD } from '../../src/jobsK.js';
 import { cityBlock, buildBlock, farJob, reliefBlock, cityRead, cityReply, namesOf } from './ref/cityKern.js';
 const LAID = 3, cat = (a, b) => { const c = new Float64Array(a.length + b.length); c.set(a); c.set(b, a.length); return c; }; // (kern/jobKinds.h ASK_LAID)
