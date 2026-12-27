@@ -28,7 +28,7 @@
 #include <time.h>
 #include <vector>
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "SkyFrame", __VA_ARGS__)
-extern "C" { void* game_borderNew(); void* game_borderAt(void*, int); void game_borderIn(void*); void game_borderHear(void*); void game_borderOut(void*, double, double); void game_borderTakes(void*, uint32_t); uint32_t game_borderGives(void*); void game_borderGone(void*); }
+extern "C" { void game_pfWindow(int samples); void* game_borderNew(); void* game_borderAt(void*, int); void game_borderIn(void*); void game_borderHear(void*); void game_borderOut(void*, double, double); void game_borderTakes(void*, uint32_t); uint32_t game_borderGives(void*); void game_borderGone(void*); }
 namespace {
 void* gBorder = nullptr; std::mutex gCross; const uint32_t ROOM = 1 << 16; /* (border.h BLOCK) */
 double now() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec * 1e-6; }
@@ -53,7 +53,7 @@ struct App {
 
     void window(ANativeWindow* n, int nw, int nh) {
         if (n && core && n == win && nw == w && nh == h) { ANativeWindow_release(n); return; }
-        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; can = sg_native_samples(); patient(); gameMake(files); picturesOpen(); }
+        if (n && !core) { const int rc = sg_create(n, uint32_t(nw), uint32_t(nh), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; can = sg_native_samples(); game_pfWindow(int(can)); patient(); gameMake(files); picturesOpen(); }
         else if (core && sg_native_window(n, uint32_t(nw), uint32_t(nh))) LOG("window: %s", sg_last_error());
         if (win) ANativeWindow_release(win); win = n; if (!n) { away++; return; }
         windows++; w = nw; h = nh; pw = ph = 0; sized(); last = 0; ask();
