@@ -12,7 +12,7 @@ namespace game {
 struct Making {
   // what is in: a file, or made by a step
   enum : u32 { F_LAND = 1, F_ROADS = 2, F_LAYOUT = 4, F_MODELS = 8, GRIDS = 16, NET = 32, GROUND = 64, SKIN = 128, LAND = 256, SEA = 512, AIRPORT = 1024, TREES = 2048, CITY_ = 4096, STANDS = 8192, SKY = 16384, STOOD = 32768, FILES = 15 };
-  enum { DONE, WAITS = -1, FAILED = -2 }; enum { OF_LAYOUT = 1, OF_CITY = 2, OF_STUNTS = 4, OF_START = 8, OF_MEASURED = 16, OF_MARINA = 32, OF_WATERPARK = 64, OF_STORED = 128, OF_COLUMNS = 256, OF_HELI = 512 }; // (what this place, this start has. STORED: its roads are taken from their file; COLUMNS: its network is the stored one, or made as one; HELI: a helicopter's start)
+  enum { DONE, WAITS = -1, FAILED = -2 }; enum { OF_LAYOUT = 1, OF_CITY = 2, OF_STUNTS = 4, OF_START = 8, OF_MEASURED = 16, OF_MARINA = 32, OF_WATERPARK = 64, OF_STORED = 128, OF_COLUMNS = 256, OF_HELI = 512, OF_FOLK = 1024 }; // (what this place, this start has. STORED: its roads are taken from their file; COLUMNS: its network is the stored one, or made as one; HELI: a helicopter's start; FOLK: what goes about there is wanted with it, abroad.h)
   struct Step { const char* page; u32 needs, makes; int only, none; void (Making::*run)(); }; // (page: the page's part of it, by World's method, after run, C++'s; only: of a place that has all of these; none: that has none of these)
   static const Step TABLE[]; static const int STEPS;
 
@@ -190,7 +190,7 @@ using game::Making;
 // squared: the new ground's squares are here
 EX(plOpen) void plOpen(nature::PlaceData* P, game::Laying* lay, const double* d, int tier, int flags, int squared) {
   { nature::Sites S; S.plan(P); S.level(P); } Making* m = (Making*)halloc(sizeof(Making)); memset((void*)m, 0, sizeof *m); thePlace->making = m; m->here = nature::hereNew(&P->land); hereIn(m->here); /* (the land it lies on, levelled for it: what its own ground asks past its grids) */ m->data = P; m->lay = lay; const nature::Place* land = &P->land; const auto& at = P->spot; m->land = land; m->size = at.core; m->wl = at.water; m->cover = P->cover; m->nCover = P->nCover; m->cx = land->hi.x0; m->cz = land->hi.z0; m->cSize = land->hi.size;
-  m->tier = tier; m->of = (flags & (Making::OF_START | Making::OF_STORED | Making::OF_HELI)) | (lay ? Making::OF_LAYOUT : 0) | (at.city ? Making::OF_CITY : 0) | (land->lev.nPads ? Making::OF_STUNTS : 0) | (P->structures ? Making::OF_MEASURED : 0) | (at.marina ? Making::OF_MARINA : 0) | (at.waterPark ? Making::OF_WATERPARK : 0);
+  m->tier = tier; m->of = (flags & (Making::OF_START | Making::OF_STORED | Making::OF_HELI | Making::OF_FOLK)) | (lay ? Making::OF_LAYOUT : 0) | (at.city ? Making::OF_CITY : 0) | (land->lev.nPads ? Making::OF_STUNTS : 0) | (P->structures ? Making::OF_MEASURED : 0) | (at.marina ? Making::OF_MARINA : 0) | (at.waterPark ? Making::OF_WATERPARK : 0);
   m->time = d[0]; m->moon = d[1]; m->kind = (i32)d[2]; m->dice = (u32)d[3]; m->startX = d[4]; m->startZ = d[5]; m->squared = squared; m->chance = {(u32)(i32)(at.seed * 7)}; m->sizes();
 }
 EX(plHas) void plHas(u32 files) { MK.in |= files & Making::FILES; }

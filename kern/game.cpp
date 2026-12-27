@@ -155,7 +155,7 @@ EX(trStep) int trStep(Street* S, double dt, int f, double x, double y, double z,
 EX(trBirds) void trBirds(Street* S, double dt, int cam, double x, double y, double z) { S->cam = cam; S->camx = x; S->camy = y; S->camz = z; S->fly(dt); }
 EX(trDraw) void trDraw(Street* S, const double* planes) { S->draw(planes); }
 EX(trLoosen) void trLoosen(Street* S, int car) { S->loosen(car); }
-EX(trMeet) void trMeet(Street* S, double* d, const i32* n, double id, double* w) { if (d) { Vehicle A = vehicleAt(d, n); S->contacts(&A, id, w); } else S->contacts(0, 0, w); }
+EX(trMeet) void trMeet(Street* S, double* d, const i32* n, double id, double* w, Walker* you) { if (d) { Vehicle A = vehicleAt(d, n); S->contacts(&A, id, w, you); } else S->contacts(0, 0, w, you); }
 // birds within r of a point: struck (their places left in to)
 EX(trStrike) int trStrike(Street* S, double x, double y, double z, double r, double* to) { return S->strike({x, y, z}, r, to); }
 
@@ -454,6 +454,7 @@ namespace roadnet {
 #include "cityShown.h"
 #include "outing.h"
 #include "parked.h"
+#include "padStand.h"
 #include "records.h"
 #include "around.h"
 #include "mapAlone.h"

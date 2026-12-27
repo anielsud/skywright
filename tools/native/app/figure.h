@@ -20,7 +20,7 @@ std::string figOpen(const void* vehicles, size_t nv, const void* models, size_t 
 std::string figScheme(int stock, const char* words);                    // which paint scheme a design wears: a stock one's by number, else what its own words (JSON) say
 Figure* figMake(Flying* F, const double* parts, int n, const std::string& scheme, const Weather* W, std::string& why); // parts: as designs_stockAll has them. The flight has it from then on
 struct Other; Figure* figOther(Other* O, const double* parts, int n, const std::string& scheme, const Weather* W, std::string& why); // another player's (kern/others.h). figEnd(f, nullptr) when done with
-void figWith(Figure* own, Figure* other); void figWithout(Figure* own, Figure* other); // seen along with one's own from now on; no more
+const std::vector<Figure*>& figOthers(const Figure* own); void figWith(Figure* own, Figure* other); void figWithout(Figure* own, Figure* other); // seen along with one's own from now on; no more
 void figEnd(Figure* f, Flying* F);                                     // before the flight ends
 // drawn. stage: whose materials it takes; facts: what of it can be seen, for the Stage's warming (stage.h view)
 void figFacts(const Figure* f, Stage* S, int tier, signed char* facts);
@@ -37,6 +37,7 @@ void figOutline(Figure* f, void* shade);                               // its ou
 int figLeft(const Figure* f);                                          // how many of its parts are still on
 std::string figSays(const Figure* f);
 // whoever gets out of it: a figure for the first aboard, made the first time, who isn't in their seat then (src/roundK.js outs) -> kern/afoot.h's Walker; and back in
+struct Fallers; void figStruck(Figure* f, Fallers* L);                 // figures for those of the crowd it knocks over (kern/afoot.h), made ahead; drawn with it while they are down
 struct Walker; Walker* figOuts(Figure* f); void figBack(Figure* f);
 // the one on the hangar's bench: of a design (rows as designs_stockAll has them), no flight's. quick: its skins coarse, no small fittings, nobody aboard. figEnd(f, nullptr) when done with
 Figure* figBench(const double* parts, int n, const std::string& livery, bool quick, std::string& why);
@@ -51,6 +52,8 @@ void figLamp(Figure* f, double hour, const double* mid);               // the ha
 Figure* figStand(const double* rows);                                  // what it stands on (kern/stands.h standRows), where it is in the hangar; null: nothing. Ready to be drawn
 void figSoup(const Figure* f, const double* root, std::vector<float>& to); // its triangles and its people's, there: what throws the shadow on the floor
 void figMoved(Figure* f, const std::map<int, std::vector<double>>& moved); // its parts where a held button has them (yardHost.h YardSays)
+void figPadStand(Figure* f, const double* root, double turn);           // the same out in the World, on the launch pad: where it is, its swing arm turned (kern/padStand.h)
+const void* figBuilt(const Figure* f);                                 // its vehicle as it was built, in the works' module
 void figStands(Figure* f, const double* root);                         // where it is, 16
 const float* figShape(const Figure* f, int& triangles, const uint8_t** how = nullptr);                // nine numbers each, in its own space: till the next call
 double figPlaces(const Figure* f);                                     // a sum of where all that moves of the bench's is: another when something moved (tests)

@@ -25,7 +25,7 @@ export class CollisionMesh {
     for (const v of [na, nb, nc]) if (v && v.x * nx + v.y * ny + v.z * nz > 0.2) this.raw.push(v.x, v.y, v.z); else this.raw.push(nx, ny, nz);
     this.n++;
   }
-  // (a stored model's triangles stood in its place: sitesK.js placedMesh)
+  // (a stored model's triangles stood in its place: kern/placeBuilt.h)
   build() { this.raw = Float64Array.from(this.raw); return this; } // (done: its grid is made where it is asked about, kern/world.h shapeOf)
 }
 

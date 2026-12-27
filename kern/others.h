@@ -3,9 +3,12 @@
 // its surfaces and engines as its controls have them, its lamps, airshow smoke, shock and boom, its engines heard, its name tag and its mark on the map.
 #pragma once
 #include "outing.h"
+#include "mapAlone.h"
 namespace game {
 struct Other {
   double id; i32 gen, nSmoke; double* d; i32* n; double* number; i8* kinds; Play::Fact* smoke; i32* smokes; Vessel* S; Aboard* B; Nav* N; Sonic* Z; Fx* fx; double len; bool there, first, dead;
+  const char* name() const { const border::Rides::One* o = border::RIDES.at(id, false); return o && o->name[0] ? o->name : "Player"; }
+  static double hueOf(double id) { static const double HUES[6] = {0xff5fa2, 0x4fd1ff, 0x7dff6a, 0xff8a3d, 0xb48cff, 0xffffff}; return HUES[((int)id - 1) % 6]; } // (src/net.js PLAYER_COLORS)
   static int heardAs(double voice) { const int v = (int)voice; return v < 0 || v == EV_ELECTRIC ? -1 : v < EV_ELECTRIC ? v : v < EV_MOTOR ? v - 1 : 0; } // (heard.h Heard's kinds; a car or a boat: the piston recording stands in)
   bool begin(const border::Rides::One& w) {
     using namespace outing; if (!KIT.n || !w.P.n) return false; for (int i = 0; i < w.P.n; i++) if (!bench::factOf(w.P.p[i].id)) return false;
@@ -34,7 +37,6 @@ static void otherBreaks(Other* O, void* border, Flying* F, double i, int seen) {
 // a frame of them all (n), after ours. dt: s
 static void othersFly(Other** L, int n, void* border, Flying* F, double dt) {
   ::border::Border& B = *(::border::Border*)border; Peers& S = *::border::peersOf(B); const double now = p_clock(); Whole& R = *F->round; const Weather& W = *R.its<Weather>(Whole::WEATHER); RoState* Z = (RoState*)F->going->with[Going::READ]; Mixer* M = F->S->M; Heard* H = (Heard*)F->going->with[Going::HEARD]; int tags = 0, marks = 0;
-  static const double HUES[6] = {0xff5fa2, 0x4fd1ff, 0x7dff6a, 0xff8a3d, 0xb48cff, 0xffffff}; // (src/net.js PLAYER_COLORS)
   for (int k = 0; k < n; k++) {
     Other& O = *L[k]; Vehicle A = vehicleAt(O.d, O.n); Head& h = A.h;
     if (S.sample(O.id, now)) {
@@ -46,7 +48,7 @@ static void othersFly(Other** L, int n, void* border, Flying* F, double dt) {
     if (O.Z->out[Sonic::BOOM] != 0) { const V3 x = V(h, x); const double far = len(x - F->eye->out.at); if (far <= 12000) { if (M) M->play(Mixer::PL_BOOM, hi(0.3, 1.5 - far / 6000), &x, false, lo(20, far / 340)); B.tellText(::border::Online::Tell::saw, "", O.id, ::border::SAW_BOOM); } }
     const bool up = O.there && h.dead == 0; if (H) H->other(O.id, up, A, O.kinds); if (!Z) continue; RoIn& I = Z->in;
     if (tags < 5) { double* t = I.tags + tags++ * 6; t[0] = O.id; t[1] = up; t[2] = h.xx; t[3] = h.xy; t[4] = h.xz; t[5] = h.radius; }
-    if (up && marks < 5) { const V3 f = rot({0, 0, -1}, {h.qx, h.qy, h.qz, h.qw}); double* m = I.others + marks++ * 4; m[0] = h.xx; m[1] = h.xz; m[2] = jatan2(f.x, -f.z); m[3] = HUES[((int)O.id - 1) % 6]; }
+    if (up && marks < 5) { const V3 f = rot({0, 0, -1}, {h.qx, h.qy, h.qz, h.qw}); double* m = I.others + marks++ * 4; m[0] = h.xx; m[1] = h.xz; m[2] = jatan2(f.x, -f.z); m[3] = Other::hueOf(O.id); }
   }
   if (Z) { Z->in.nTags = tags; Z->in.nOthers = marks; }
 }
@@ -69,6 +71,13 @@ EX(otWears) void otWears(game::Other* O, game::Vessel* S, game::Aboard* B, game:
 EX(otBreak) void otBreak(game::Other* O, void* border, Flying* F, double i, int seen) { game::otherBreaks(O, border, F, i, seen); }
 EX(otFrame) void otFrame(game::Other** L, int n, void* border, Flying* F, double dt) { game::othersFly(L, n, border, F, dt); }
 EX(otEnd) void otEnd(game::Other* O) { O->end(); AtHome x; hfree(O); }
+// what the cockpit's screens show that has to be said before they are drawn: the map round us, who else is flying. In the middle of a step (step.h SP_SCREENS; src/displays.js shows) -> 1: the map is there; how many others, times 2
+EX(otScreens) int otScreens(Flying* F, game::Other* const* L, int n) {
+  using namespace game; Displays* D = (Displays*)F->round->with[Whole::LIVE]; if (!D) return 0; AtHome h; const Head& A = *(const Head*)F->d;
+  /* (the map: mapAlone.h) */ if (nature::Minimap* M = D->looks & Displays::DOWN ? CHART.M : 0) { nature::mmView(M, A.xx, A.xz); D->in.map = (double)(uptr)M->sheet; D->in.n = M->side; D->in.x0 = M->x0; D->in.z0 = M->z0; D->in.span = M->span; }
+  if (!(D->looks & Displays::ROUND)) return D->in.map != 0; int m = 0, k = 0; const auto letters = [](const char* s) { int l = 0; while (l < 47 && s[l]) l++; return l; }; const auto seen = [&](const Other* O) { return O->there && ((const Head*)O->d)->dead == 0; }; for (int i = 0; i < n; i++) if (seen(L[i])) { m += letters(L[i]->name()); k++; }
+  Seen* o = D->players(k, m); m = 0; for (int i = 0; i < n; i++) if (seen(L[i])) { const Head& q = *(const Head*)L[i]->d; const char* s = L[i]->name(); const int l = letters(s); memcpy(D->names + m, s, (u32)l); *o++ = {q.xx, q.xy, q.xz, 2, (double)(q.isCar != 0 || q.isBoat != 0 || q.onGround != 0), Other::hueOf(L[i]->id), (double)m, (double)l}; m += l; } D->in.many = k; return (D->in.map != 0) | k << 1;
+}
 // what has happened to them since: PR_BREAK, PR_AGAIN or 0 (none); o: who, the part
 EX(otTake) int otTake(void* border, double* o) { game::Peers& S = *border::peersOf(*(border::Border*)border); const int what = S.take(); o[0] = S.taken.id; o[1] = S.taken.v[0]; return what; }
 EX(otOn) int otOn(void* border) { return ((border::Border*)border)->take<border::Online>().on != 0; } // (in a session)

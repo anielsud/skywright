@@ -7,7 +7,7 @@
 #include <vector>
 struct Other; struct OtherOf { double id, gen, n, up, livery; }; // (kern/others.h)
 extern "C" {
-const OtherOf* game_otWho(int k); const double* game_otDesign(double id); Other* game_otNew(double id, Flying*); void game_otEnd(Other*); void game_otBreak(Other*, void* border, Flying*, double i, int seen); void game_otFrame(Other**, int n, void* border, Flying*, double dt); int game_otTake(void* border, double* o); int game_otOn(void* border); int game_otOff(void* border, double id, int k); const double* game_otAt(const Other*); void game_worldIn(OnePlace*);
+const OtherOf* game_otWho(int k); const double* game_otDesign(double id); Other* game_otNew(double id, Flying*); void game_otEnd(Other*); void game_otBreak(Other*, void* border, Flying*, double i, int seen); void game_otFrame(Other**, int n, void* border, Flying*, double dt); int game_otTake(void* border, double* o); int game_otOn(void* border); int game_otOff(void* border, double id, int k); const double* game_otAt(const Other*); int game_otScreens(Flying*, Other* const*, int n); void game_worldIn(OnePlace*);
 }
 namespace {
 struct One { double id, gen; Other* o; Figure* f; bool shown; }; std::vector<One> L; std::vector<std::pair<double, double>> bad; // (bad: designs that can't be built here: once is enough)
@@ -25,5 +25,6 @@ void othersFrame(void* border, Flying* F, Figure* own, OnePlace* home, const Wea
     std::vector<Other*> A; for (One& o : L) A.push_back(o.o); game_otFrame(A.data(), int(A.size()), border, F, dt);
     for (One& o : L) { const double* s = game_otAt(o.o); const bool on = s[4] != 0; if (on != o.shown) { o.shown = on; if (on) figWith(own, o.f); else figWithout(own, o.f); } } game_worldIn(home);
 }
+int othersScreens(Flying* F) { std::vector<Other*> A; for (One& o : L) A.push_back(o.o); return game_otScreens(F, A.data(), int(A.size())); }
 void othersEnd(Figure* own, OnePlace* home) { while (!L.empty()) { game_worldIn(home); drop(L.size() - 1, own); } bad.clear(); game_worldIn(home); }
 std::string othersSays() { std::string o = "["; for (One& q : L) { const double* s = game_otAt(q.o); char b[160]; snprintf(b, sizeof b, "%s[%g,%.1f,%.1f,%.1f,%g,%d,%g]", o.size() > 1 ? "," : "", s[0], s[1], s[2], s[3], s[6], q.shown, s[5]); o += b; } return o + "]"; }

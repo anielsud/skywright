@@ -8,8 +8,10 @@ static bool sunClear(V3 p, V3 d, double half) { for (int i = 1; i <= 36; i++) { 
 struct Picture {
   // at, q, wide, tall: the camera and its lens (three's projection, [0] and [5]); t: the flight's clock; full: the costlier parts of the picture are on; grey: how grey the g makes it; half: the core's half side; reach: how far the far ground goes; ac, radius: the vehicle, whole: it's in one piece; seat: how near its cockpit's view may start (0: not in it)
   struct In { V3 at; Qt q; double wide, tall, dt, t, full, grey, half, reach; V3 ac; double radius, whole, seat; } in;
-  struct Out { double u, v, flare, shafts, bloom, threshold, warmth, saturation, near_, far_, contrast, vignette; } out; // (near_, far_: kept from frame to frame while they hardly change; contrast, vignette: photographic rather than candy)
+  struct Out { double u, v, flare, shafts, bloom, threshold, warmth, saturation, near_, far_, contrast, vignette, shock, clock; } out; // (shock: how far a crash or a boom pulls the colours apart, dying away; clock: what hot air shimmers by, s; near_, far_: kept from frame to frame while they hardly change; contrast, vignette: photographic rather than candy)
   double looked, seen, vis; i32 has;
+  // a drawn frame, dt on; jolt: what shook it since the last
+  void shaken(double jolt) { out.clock += in.dt; if (out.clock >= 100) out.clock -= 100; out.shock = lo(1.5, out.shock + jolt) * hi(0, 1 - in.dt * 3); }
   double clear(const Weather& X) const { // (how much of the sun shows from here: the ground, the clouds and the overcast hide it)
     const V3 d = X.s.sunDir; if (d.y < -0.02 || (X.s.cover != 0 && in.at.y < X.s.cloudBase + 500)) return 0; double v = 1; for (int i = 3; i <= 36 && v > 0; i += 3) v = lo(v, 1 - X.inCloud(in.at + d * (i * i * 9)) * 3);
     return v > 0 && sunClear(in.at, d, in.half) ? v * smooth(-0.02, 0.08, d.y) : 0;

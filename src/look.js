@@ -15,11 +15,8 @@ export class Look {
     this.rays = { uv: new THREE.Vector2(0.5, 0.5), k: 0, tint: new THREE.Color(1, 0.9, 0.75) };
     this.ao = { on: true, radiusK: 0.035, rMin: 0.6, rMax: 14 };
   }
-  // once a drawn frame: the clock the grain and the shimmer move by, and the crash shock dying away
-  tick(dt) { const g = this.grade.uniforms; g.time.value = (g.time.value + dt) % 100; g.shock.value *= Math.max(0, 1 - dt * 3); }
   look(o) { for (const k in o) if (this.grade.uniforms[k]) this.grade.uniforms[k].value = o[k]; if (o.bloom !== undefined) this.bloom.strength = o.bloom; if (o.threshold !== undefined) this.bloom.threshold = o.threshold; }
   flare(uv, vis, tint, aspect) { const g = this.grade.uniforms; g.sunUV.value.copy(uv); g.sunVis.value = vis; g.sunTint.value.copy(tint); g.aspect.value = aspect; }
-  shock(a) { this.grade.uniforms.shock.value = Math.min(1.5, this.grade.uniforms.shock.value + a); }
   // sun shafts: the sun's position in screen UV (may be off screen), strength 0..1, colour
   shafts(uv, k, tint) { this.rays.uv.copy(uv); this.rays.k = k; if (tint) this.rays.tint.copy(tint); }
   // ambient occlusion: the world radius as a share of the distance and its clamp, how far out it reaches (metres)

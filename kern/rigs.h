@@ -17,32 +17,39 @@ static const u32 MAGIC = 0x31474952; static const u8* FILE = 0; // (the session'
 template <class T> static const T* at(i32 b) { return (const T*)(FILE + b); }
 static const Head& head() { return *at<Head>(0); }
 static const Rigged& rigOf(int k) { return at<Rigged>(head().rigs)[k]; }
-static bool opened(const u8* f, u32 n) { if (n < sizeof(Head) || ((const Head*)f)->magic != MAGIC || (u32)((const Head*)f)->bytes != n) return false; AtHome h; u8* q = (u8*)halloc(n); memcpy(q, f, n); hfree((void*)FILE); FILE = q; return true; }
+static bool kept(const u8*& as, const u8* f, u32 n) { if (n < sizeof(Head) || ((const Head*)f)->magic != MAGIC || (u32)((const Head*)f)->bytes != n) return false; AtHome h; u8* q = (u8*)halloc(n); memcpy(q, f, n); hfree((void*)as); as = q; return true; }
+static bool opened(const u8* f, u32 n) { return kept(FILE, f, n); }
 // which of the Stage's pictures is called so
 static int named(const char* s) { for (int k = 0; k < pic::COUNT; k++) { const char* f = PICT[k].file; if (!f) continue; int i = 0; const char* P = "pictures/"; while (P[i] && f[i] == P[i]) i++; if (P[i]) continue; f += i; i = 0; while (s[i] && f[i] == s[i]) i++; if (!s[i] && f[i] == '.') return k; } return -1; }
 // a number of the module's for a picture (build/coats.h knows them by it), none a layer has already: any alike will do, as a layer has its own pictures by them
 static int numbered(const Picture& p, const i32* had, int n) {
   for (int k = 1; k < PIX.n; k++) { const build::Pic& q = PIX.p[k]; if (q.channel != p.channel || q.neutral != p.neutral || !q.px != !p.px || (p.px && (q.w != p.w || q.h != p.h || q.flip != p.up || q.srgb != p.srgb || differ(q.px, FILE + p.px, p.w * p.h)))) continue; bool taken = false; for (int i = 0; i < n; i++) taken |= had[i] == k; if (!taken) return k; }
-  const int k = build::pictureOf(p.channel, p.neutral); build::Pic& q = PIX.p[k]; if (p.px) { q.px = (u8*)halloc(p.w * p.h * 4); memcpy(q.px, FILE + p.px, p.w * p.h * 4); q.w = p.w; q.h = p.h; q.flip = p.up; q.srgb = p.srgb; } return k;
+  AtHome h; /* (the table of them is the session's: grown in a World's place it would go with it) */ const int k = build::pictureOf(p.channel, p.neutral); build::Pic& q = PIX.p[k]; if (p.px) { q.px = (u8*)halloc(p.w * p.h * 4); memcpy(q.px, FILE + p.px, p.w * p.h * 4); q.w = p.w; q.h = p.h; q.flip = p.up; q.srgb = p.srgb; } return k;
 }
 // the pictures rig k wears, the Stage's numbers -> how many
-static int pictures(int k, int* o) {
-  if (!FILE) return 0; int n = 0; const Head& H = head(); const Bit* B = at<Bit>(rigOf(k).at); const auto want = [&](int i) { if (!i) return; const Picture& p = at<Picture>(H.pics)[i - 1]; const int s = p.px ? -1 : named(p.name); for (int q = 0; q < n; q++) if (o[q] == s) return; if (s >= 0) o[n++] = s; };
+static int pictures(int k, int* o, const int* had = 0, int nHad = 0) { // (had: those there already)
+  if (!FILE) return 0; int n = 0; const Head& H = head(); const Bit* B = at<Bit>(rigOf(k).at); const auto want = [&](int i) { if (!i) return; const Picture& p = at<Picture>(H.pics)[i - 1]; const int s = p.px ? -1 : named(p.name); for (int q = 0; q < n; q++) if (o[q] == s) return; for (int q = 0; q < nHad; q++) if (had[q] == s) return; if (s >= 0) o[n++] = s; };
   for (int i = 0; i < rigOf(k).n; i++) if (B[i].skin < 0) { const Paint& c = at<Paint>(H.coats)[B[i].coat]; for (int q = 0; q < build::MAPS; q++) want(c.w[6 + q]); if (c.scheme >= 0) want(at<Scheme>(H.schemes)[c.scheme].art); } return n;
 }
-static void open(Roam& T, Movers& m, int k) {
-  const Head& H = head(); const Rigged& R = rigOf(k); const Bit* B = at<Bit>(R.at); const Paint* C = at<Paint>(H.coats); const Picture* P = at<Picture>(H.pics); const Scheme* S = at<Scheme>(H.schemes);
-  i32 *num = azero<i32>(H.nPic + 1), *had = anew<i32>(H.nPic + 1), *coat = anew<i32>(H.nCoat + 1), *scheme = anew<i32>(H.nScheme + 1); int nh = 0; for (int i = 0; i < H.nCoat; i++) coat[i] = -1; for (int i = 0; i < H.nScheme; i++) scheme[i] = -1; if (!T.white) T.blanks(); T.own = (const float*)FILE; if (!build::LINEAR) { double* t = anew<double>(256); for (u32 i = 0; i < 256; i++) t[i] = geom::linear(i); linearGiven(t); } /* (the page tells it only once it has a vehicle's paint of its own to draw) */
-  const auto picture = [&](int i) { // (from 1)
-    if (!i || num[i]) return num[i]; const Picture& p = P[i - 1]; const int q = numbered(p, had, nh); had[nh++] = num[i] = q; u32 id; if (p.px) { id = T.texture(p.w, p.h, p.srgb ? SRGBA8 : RGBA8); T.texels(id, p.w, p.h, FILE + p.px, (u32)(p.w * p.h) * 4); } else { const int s = named(p.name); id = s < 0 ? T.zero : T.S->pic(s); } T.picture(q, id, p.how, p.flip, p.neutral, p.m); return q; };
-  const auto painted = [&](int i) {
+// the file's paints and pictures as a layer has them, each made the first time it is worn
+struct Dresser {
+  Roam& T; const Paint* C; const Picture* P; const Scheme* S; i32 *num, *had, *coat, *scheme; int nh = 0;
+  Dresser(Roam& t) : T(t) {
+    const Head& H = head(); C = at<Paint>(H.coats); P = at<Picture>(H.pics); S = at<Scheme>(H.schemes); num = azero<i32>(H.nPic + 1); had = anew<i32>(H.nPic + 1); coat = anew<i32>(H.nCoat + 1); scheme = anew<i32>(H.nScheme + 1); for (int i = 0; i < H.nCoat; i++) coat[i] = -1; for (int i = 0; i < H.nScheme; i++) scheme[i] = -1; if (!T.white) T.blanks(); T.own = (const float*)FILE; if (!build::LINEAR) { double* q = anew<double>(256); for (u32 i = 0; i < 256; i++) q[i] = geom::linear(i); linearGiven(q); } /* (the page tells it only once it has a vehicle's paint of its own to draw) */
+  }
+  i32 picture(int i) { // (from 1)
+    if (!i || num[i]) return num[i]; const Picture& p = P[i - 1]; const int q = numbered(p, had, nh); had[nh++] = num[i] = q; u32 id; if (p.px) { id = T.texture(p.w, p.h, p.srgb ? SRGBA8 : RGBA8); T.texels(id, p.w, p.h, FILE + p.px, (u32)(p.w * p.h) * 4); } else { const int s = named(p.name); id = s < 0 ? T.zero : T.S->pic(s); } T.picture(q, id, p.how, p.flip, p.neutral, p.m); return q; }
+  int painted(int i) {
     if (coat[i] >= 0) return coat[i]; const Paint& q = C[i]; build::Coat c; memset(&c, 0, sizeof c); memcpy(&c, q.d, sizeof q.d); memcpy(&c.type, q.w, 20 * 4); for (i32& p : c.map) p = picture(p); c.did = q.did; c.mask = q.mask; if (q.relief >= 0) c.relief = q.relief; c.livery = -1;
     if (q.scheme >= 0) { i32& s = scheme[q.scheme]; if (s < 0) { const Scheme& a = S[q.scheme]; build::Livery L = {}; L.n = a.n; L.lay = (float*)halloc(a.n * 96 + 16); memcpy(L.lay, FILE + a.at, a.n * 96); L.data = T.texture(6, a.n, RGBA32F); T.texels(L.data, 6, a.n, FILE + a.at, (u32)a.n * 96); L.pic = picture(a.art); L.flip = a.art ? P[a.art - 1].flip : 0; T.schemes.push(L); s = T.schemes.n - 1; } c.livery = s; }
-    T.coats.push(c); return coat[i] = T.coats.n - 1; };
+    T.coats.push(c); return coat[i] = T.coats.n - 1; }
+};
+static void open(Roam& T, Movers& m, int k) {
+  Dresser D(T); const Rigged& R = rigOf(k); const Bit* B = at<Bit>(R.at);
   for (int i = 0; i < R.n; i++) {
     const Bit& b = B[i]; const void* ix = b.ix ? FILE + b.ix : 0; const auto list = [&](int q) { return b.list[q][0] ? (const void*)(FILE + b.list[q][0]) : 0; }; Box box; memcpy(&box, b.box, 24); int item;
     if (b.skin < 0) {
-      painting::Attr A[painting::NA] = {}; for (int q = 0; q < painting::NA; q++) if (list(q)) A[q] = {list(q), b.list[q][1], b.list[q][2], b.list[q][3]}; const painting::Range r = {0, 0, b.nv, 0, b.ni ? b.ni : b.nv}; double M[16]; for (int e = 0; e < 16; e++) M[e] = b.at[e]; item = T.vehicle(painted(b.coat), A, ix, b.wide, &r, 1, M, 0, &box, b.err, true, b.at);
+      painting::Attr A[painting::NA] = {}; for (int q = 0; q < painting::NA; q++) if (list(q)) A[q] = {list(q), b.list[q][1], b.list[q][2], b.list[q][3]}; const painting::Range r = {0, 0, b.nv, 0, b.ni ? b.ni : b.nv}; double M[16]; for (int e = 0; e < 16; e++) M[e] = b.at[e]; item = T.vehicle(D.painted(b.coat), A, ix, b.wide, &r, 1, M, 0, &box, b.err, true, b.at);
     } else {
       const Lists L = {b.nv, (const float*)list(painting::POS), b.skin == SK_BLD ? 0 : (const float*)list(painting::NOR), (const float*)list(painting::UV), b.skin == SK_BLD ? 0 : (const float*)list(painting::COL), ix, b.ni, b.wide, box}; int s;
       if (b.skin == SK_BLD) { s = roam::wear(T, roam::TOP_WALLS); item = T.building(s, L, (const i8*)list(painting::NOR), (const u8*)list(painting::COL), (const u8*)list(painting::RM), (const u8*)list(painting::MASK), b.at); }

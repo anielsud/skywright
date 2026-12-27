@@ -12,6 +12,7 @@
 #include "rigs.h"
 #include "rooms.h"
 #include "airside.h"
+#include "standing.h"
 #include "sited.h"
 #include "partsShown.h"
 namespace game {

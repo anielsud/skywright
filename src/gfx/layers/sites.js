@@ -5,7 +5,7 @@
 //   evelJump-chute                   the canyon jump's parachute, where the jump has it (kern/parks.h Leap)
 //   world.pad.group                  the launch complex, and its slab as it is for the stand on it now
 //   world.pad.stand                  that stand, in vehicles' paint: a flight's (launchpad.js setStand). The page's, till vehicles' paints are read in C++ (src/thingsK.js)
-//   world.marina.group, .boats       the marina; the boats moored at it, vehicles, the page's too, by how near they are
+//   world.marina.group, .boats       the marina; the boats moored at it (kern/standing.h), by how near they are
 //   world.helipads.group             every pad joined, and their windsocks
 //   world.towns.landmarks            the statue's three forms, each drawn from its distance to the next one's, her flame; the cables
 //   F.mission.group                  the ring race's twelve rings, as the race has them (kern/missions.h Race)
@@ -15,6 +15,7 @@ import { onSoil, ofPlace } from '../../soilK.js';
 import { kitFor } from './groundKit.js';
 import { noWorld } from '../../worldK.js';
 import { putIn } from '../../kernMod.js';
+import { standing } from './airportArea.js';
 import { ThingsK, matsOf, FIXED, STRUCT, VCOL, BLEND } from '../../thingsK.js';
 import { floatsOf } from '../../threeFast.js';
 import { lookKey } from '../../matLook.js';
@@ -79,4 +80,4 @@ const worn = (id, life, at, of) => registerLayer({
   dispose(ctx) { ctx.T?.end(); ctx.kit?.release(); },
 });
 worn('world.pad.stand', 'flight', (W) => W.pad, (P) => P.stand);
-worn('world.marina.boats', 'world', (W) => W.marina, (M) => M.mooredMesh);
+standing('world.marina.boats', (W) => !!W.marina, (W) => ({ E: W.building.E, p: W.building.E.btQuay() >>> 0 }), (W) => W.marina.group);
