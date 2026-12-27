@@ -17,6 +17,7 @@
             wants them wherever there are squares, so without them only an index of none is written
      far    the far layer of those buildings (farcity.bin.gz there, tools/bake/farcity.mjs nyc <folder>), by a hash of its own; none: the old streets'
      m      (--made <layout_cut.mjs's made.json>) squares with no file: only the place's natural ground, which the game makes of its heights (kern/bare.h). Runs: c, the first a, the last, run together
+            (--as <index>: those of an index there is, with r and x: after only the ways were made again, tools/bake/layout_ways.sh)
      r      those of m that are the rim (tools/bake/bare.mjs), the same way
      x      which way the baked layout split the natural grid's cells in those of m, where that matters (tools/bake/bare.mjs creasesOf)
      n, f   the squares, [a, c] pairs run together: a square covers x from a * 400 and z from c * 400 */
@@ -29,7 +30,7 @@ import { CityFits } from '../../src/cityFits.js';
 import { farCityKey } from './farcityKey.mjs';
 
 const args = process.argv.slice(2), at = args.indexOf('--out'), dir = args[0], to = at > 0 ? args[at + 1] : dir && resolve(dirname(resolve(dir)), basename(dir) + '.json');
-if (!dir) { console.error('usage: node tools/bake/squares_index.mjs <folder> [--water | --country [--made <file>]] [--out <file>]'); process.exit(2); }
+if (!dir) { console.error('usage: node tools/bake/squares_index.mjs <folder> [--water | --country [--made <file> | --as <index>]] [--out <file>]'); process.exit(2); }
 let signs = 0, made = 0; const H = createHash('sha256'), out = { v: 3, id: '', water: args.includes('--water'), ...(args.includes('--country') ? { bed: true } : {}), dir: basename(dir) + '/' }, all = new Set();
 const whose = out.bed ? 2 : out.water ? 0 : 1; /* (kern/squares.h HAS_WATER, LOW_SEA, BED) */ if (out.bed && out.water) { console.error('--water or --country, not both'); process.exit(2); }
 for (const lv of ['n', 'f', 't', 'p']) {
@@ -40,6 +41,7 @@ for (const lv of ['n', 'f', 't', 'p']) {
 }
 const only = (p, q) => { const s = new Set(); for (let i = 0; i < q.length; i += 2) s.add(q[i] + '_' + q[i + 1]); let n = 0; for (let i = 0; i < p.length; i += 2) if (!s.has(p[i] + '_' + p[i + 1])) n++; return n; };
 if (only(out.n, out.f) || only(out.f, out.n)) { console.error(`near and far squares are not the same ones: ${only(out.n, out.f)} near only, ${only(out.f, out.n)} far only`); process.exit(1); }
+const as = args.indexOf('--as'); if (as > 0) { const J = JSON.parse(readFileSync(args[as + 1], 'utf8')); if (!out.bed || !J.bed || !J.m) { console.error('--as is for --country, and an index of one'); process.exit(2); } for (let i = 0; i < J.m.length; i += 3) for (let a = J.m[i + 1]; a <= J.m[i + 2]; a++, made++) if (all.has(a + '_' + J.m[i])) { console.error(`${a}, ${J.m[i]} is stored: not to be made`); process.exit(1); } Object.assign(out, { m: J.m, r: J.r, x: J.x }); H.update(`made ${out.m} ${out.r} ${out.x}`); }
 const mf = args.indexOf('--made'); if (mf > 0) { const J = JSON.parse(readFileSync(args[mf + 1], 'utf8')), runs = (L) => { const m = []; for (const [a, c] of L.sort((p, q) => p[1] - q[1] || p[0] - q[0])) if (m.length && m.at(-3) === c && m.at(-1) === a - 1) m[m.length - 1] = a; else m.push(c, a, a); return m; }; if (!out.bed) { console.error('--made is for --country'); process.exit(2); } for (const [a, c] of J.made) if (all.has(a + '_' + c)) { console.error(`${a}, ${c} is stored: not to be made`); process.exit(1); } out.m = runs(J.made); out.r = runs(J.rim); made = J.made.length; out.x = (J.creases || []).map((v, i, L) => (i ? v - L[i - 1] : v)); H.update(`made ${out.m} ${out.r} ${out.x}`); }
 { const g = new Set(); for (let i = 0; i < out.n.length; i += 2) g.add(out.n[i] + '_' + out.n[i + 1]); const no = out.t.filter((v, i) => i % 2 === 0 && !g.has(v + '_' + out.t[i + 1])).length; if (no) { console.error(`${no} files of ways where there is no ground`); process.exit(1); } }
 if (out.p.length) { out.names = readFileSync(`${dir}/p/names.txt`, 'utf8').split('\n').filter(Boolean); H.update(out.names.join()); out.lib = createHash('sha256').update(readFileSync(`${dir}/parts.gz`)).digest('hex').slice(0, 12); const o = args.indexOf('--off'); out.off = o > 0 ? args[o + 1].split(',').filter(Boolean) : []; if (signs && !out.off.some((s) => ['panel_*', 'panel_green'].includes(s))) out.signs = signs; }
