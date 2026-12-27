@@ -9,6 +9,8 @@
 #include "starts.h"
 #include "placeWhole.h"
 #include "roadStart.h"
+#include "ladder.h"
+#include "screen.h"
 namespace game { namespace outing {
 struct Facts { double voice, blades, smoke, glass, wing, skid, light; V3 tip, dir; double seat; }; // (play.h Play::Fact's, but for the smoke's place and colour, which go by the design; tip, dir: a fireboat's cannon; seat: where someone gets out from beside: 1 a cockpit, 2 a car's body, 3 a fuselage: afoot.h outOf)
 struct Kit_ { const char *ids, *names; const Facts* of; int n; u32 upright; }; static Kit_ KIT; static char why[200];
@@ -167,13 +169,25 @@ EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace 
 EX(ogSettled) int ogSettled(Flying* F) { return F->settled(); } // (its place's files are in, its loading screen is about to go)
 EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, aspect); }
 EX(ogEye) const double* ogEye(Flying* F) { return &F->eye->out.at.x; } // (cameras.h Eye::Out)
+// what is laid over the picture, where there is no page to say it (on the website src/gfx/layers/screen.js, ladder.js and sites.js do), after ogPicture
+//   ogScreen   the effects on the whole of it (screen.h) and the sun's flare; has: those its quality has (stage.h screen); cam: the camera, its view, its lens; flare: 8 numbers (show.h D_FLARE v + 1) -> the hot air (sonic.h)
+//   ogLadder   a rocket's pitch ladder (ladder.h) -> is it to be seen      ogRings   the ring race (missions.h), 0: none
+EX(ogScreen) const void* ogScreen(Flying* F, game::Screen* s, int has, int full, const double* cam, double aspect, double* flare) {
+  using namespace game; const Picture::Out& o = F->pic->out; const Weather& X = *theMaking().wx; const game::V3 c = X.s.sunCol; const double f[8] = {o.u, o.v, o.flare, aspect, c.x, c.y, c.z, 0}; memcpy(flare, f, sizeof f); if (!s) return 0;
+  ScreenNow n = {(double)(has & (full ? ~0 : ~(Screen::SHIMMER | Screen::AO))), o.shock, {o.u, o.v}, o.shafts, {c.x, c.y, c.z}, o.clock, {0.04, 0.25, 8, 1200, 1.5}, {}}; memcpy(n.cam, cam, sizeof n.cam); s->now = n; return F->round->with[Whole::SONIC];
+}
+EX(ogLadder) int ogLadder(Flying* F, game::LadderIn* o, double w, double h, double pw, double ph, const double* P) {
+  using namespace game; const Head& H = *(const Head*)F->d; const Eye::Out& E = F->eye->out; const int mode = (int)F->rig->mode; LadderAsk a = {(double)(F->going->S->foot != 0), H.dead, H.isRocket, H.rocketK, (double)(((int)F->going->due & RoState::HIDDEN) != 0), (double)(mode == Eye::CHASE || mode == Eye::COCKPIT), (double)(mode == Eye::COCKPIT), w, h, pw, ph, {E.q.x, E.q.y, E.q.z, E.q.w}, {}, {H.qx, H.qy, H.qz, H.qw}, {H.vx, H.vy, H.vz}};
+  memcpy(a.proj, P, sizeof a.proj); return ladderFrom(*o, a);
+}
+EX(ogRings) const void* ogRings(const Flying* F) { return F->race; }
 EX(ogPicture) const double* ogPicture(Flying* F, const double* P, double dt, int full, double reach) { return F->picture(P, dt, full != 0, reach); } // (picture.h Out)
 // its body, made and drawn elsewhere (tools/native/app/figure.cpp): what that is made of (its block of numbers, its whole numbers, which part of the design each part is, how many, the design's; how long it is), and once made, given to the flight: how it's
 // drawn, its lamps, its people, its screens and what they show, its seats' views and their names, one after another (step.h Berths; the last three lie where they are till ogEnd). Taken back (all 0) before it goes
 struct Body { double d, n, number, np, parts, len; };
 EX(ogBody) const Body* ogBody(Flying* F) { static Body o; double s[4]; game::sonicSize(F->d, F->n, ((const game::Head*)F->d)->radius, s); const auto p = [](const void* a) { return (double)(uptr)a; }; o = {p(F->d), p(F->n), p(F->going->number), (double)F->n[0], (double)OG::DESIGN.n, s[1]}; return &o; }
 EX(ogWears) void ogWears(Flying* F, game::Vessel* S, game::Nav* N, game::Aboard* A, game::Displays* D, int looks, void* berths, const char* names, int len) {
-  using namespace game; F->play->own = S; void** R = F->round->with; R[Whole::NAV] = N; R[Whole::CREW] = A; R[Whole::LIVE] = D; F->going->with[game::Going::SEATS] = berths; F->going->looks = looks; F->going->sits = -1; if (names) spText(F->going, game::Going::SEAT_NAMES, names, len);
+  using namespace game; F->play->own = S; void** R = F->round->with; if (D) D->north = F->going->north; R[Whole::NAV] = N; R[Whole::CREW] = A; R[Whole::LIVE] = D; F->going->with[game::Going::SEATS] = berths; F->going->looks = looks; F->going->sits = -1; if (names) spText(F->going, game::Going::SEAT_NAMES, names, len);
 }
 EX(ogOut) void ogOut(Flying* F, game::Walker* W) { F->afoot->you = W; } // (whoever gets out of it: step.h SP_OUTS. 0: gone)
 EX(ogOn) const double* ogOn(const Flying* F) { static double o[6]; const game::Walker* W = F->afoot->you; const bool on = W && F->S->foot != 0; if (!on) return 0; o[0] = W->F.x.x; o[1] = W->F.x.y; o[2] = W->F.x.z; o[3] = W->F.head; o[4] = W->walked; o[5] = W->down; return o; } // (someone on foot: where, which way they face, how far they've gone, whether they're down; 0: nobody)

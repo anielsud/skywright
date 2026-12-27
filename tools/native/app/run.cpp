@@ -27,7 +27,7 @@ void game_pfFrame(void* B, Sortie*, const Flying*, int o, const double* d); void
 }
 void (*runDraws)(const Ran&, bool) = nullptr; void (*runUndraws)(Figure*) = nullptr;
 namespace {
-enum { MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, OUTS = 5, BACK = 6, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13 }; enum { SKIP = 2, FLIES = 16 }; // (kern/run.h Job, tick)
+enum { MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, OUTS = 5, BACK = 6, SCREENS = 7, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13 }; enum { SKIP = 2, FLIES = 16 }; // (kern/run.h Job, tick)
 enum { T_LOADING = 1, T_PHASE, T_BEGAN = 5, T_SAY = 11, T_PUT = 12 }; enum { P_LOAD, P_WORLD, P_SETUP, P_COMPILE, P_FRAME, P_EFFECTS, P_SETTLE }; // (border/run.h RUN_TELLS; the page's PHASES)
 enum { AT_START = 1, WITH_ALL = 4, WITH_FOLK = 8, MORE = 1, WAITS = -1, FAILED = -2, WX = 49 }; const double SLICE = 12; // (placeWhole.h; WX: plSay's: its weather; SLICE: ms of a World's making a frame, one step at least)
 struct World { std::unique_ptr<Place> files; OnePlace* home = nullptr; std::string key; double t0 = 0; };
@@ -97,8 +97,8 @@ void runMake(void* border, const char* parts, unsigned bytes) {
     crewStart(2); // (the workers' threads: their jobs are kern/'s own)
     if (const char* bad = game_ogParts((const uint8_t*)parts, bytes); *bad) { R.why = bad; } R.B = border; R.M = game_sndNew(border, R.dice()); R.read = game_roNew(border); R.S = game_rnNew(border, R.M, R.P = game_pzNew()); yardOpen(game_hgOf(border));
     int i = 0; std::string s; for (const char* p = game_rnNames(); *p; p++) if (*p == ' ') { if (!s.empty()) R.at[s] = i++; s.clear(); } else s += *p; if (!s.empty()) R.at[s] = i;
-    hookStep([](int what) { // (step.h SP_*: whoever gets out; the World's streaming and the others' vehicles: nothing here streams yet, nobody else is in the session)
-        if ((what != OUTS && what != BACK) || !R.F) return; game_worldIn(nullptr); Walker* w = nullptr; if (what == OUTS) w = figOuts(R.fig); else figBack(R.fig); game_worldIn(R.W->home); if (w) game_ogOut(R.F, w); });
+    hookStep([](int what) { // (step.h SP_*: whoever gets out, what the screens show. The World's streaming comes with the frame: wmNear, game.cpp land; the others' vehicles after the step: othersFrame)
+        if (what == SCREENS && R.F) { othersScreens(R.F); return; } if ((what != OUTS && what != BACK) || !R.F) return; game_worldIn(nullptr); Walker* w = nullptr; if (what == OUTS) w = figOuts(R.fig); else figBack(R.fig); game_worldIn(R.W->home); if (w) game_ogOut(R.F, w); });
 }
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); game_worldIn(nullptr); return o; }

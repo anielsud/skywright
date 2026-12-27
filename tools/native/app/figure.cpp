@@ -194,6 +194,7 @@ Figure* figMake(Flying* F, const double* p, int n, const std::string& id, const 
 Figure* figOther(Other* O, const double* p, int n, const std::string& id, const Weather* W, std::string& why) {
     game_worldIn(nullptr); const Body B = *game_otBody(O); std::vector<double> P(p, p + size_t(n) * PART); /* (the arena's: what follows takes it) */ Figure* f = made(nullptr, B, P.data(), n, id, W, why); if (f) game_otWears(O, f->S, f->aboard, f->nav); return f;
 }
+const std::vector<Figure*>& figOthers(const Figure* f) { return f->with; }
 void figWith(Figure* f, Figure* o) { f->with.push_back(o); if (f->shown && f->stage) figShow(o, f->stage, f->tier); }
 void figWithout(Figure* f, Figure* o) { if (f) f->with.erase(std::remove(f->with.begin(), f->with.end(), o), f->with.end()); if (o->shown && o->stage) figHide(o, o->stage); }
 void figEnd(Figure* f, Flying* F) {

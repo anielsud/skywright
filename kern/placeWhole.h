@@ -48,6 +48,6 @@ EX(wmNew) OnePlace* wmNew(nature::PlaceData* P, int tier, u32 seed, const double
 EX(wmMore) int wmMore(OnePlace* W, double ms) { WM::Here h(W); return WM::more(ms); }
 EX(wmNear) void wmNear(OnePlace* W, const double* cam) { WM::Here h(W); WM::near(game::theMaking(), cam); }
 EX(wmWhy) const char* wmWhy(OnePlace* W) { WM::Here h(W); return plWhy(); }
-EX(wmAgain) void wmAgain(OnePlace* W, u32 seed) { WM::Here h(W); if (game::Wreck* K = game::theMaking().wreck) { K->fx = 0; K->clear(); } plAgain(seed); }
+EX(wmAgain) void wmAgain(OnePlace* W, u32 seed) { WM::Here h(W); if (game::Wreck* K = game::theMaking().wreck) { K->fx = 0; K->clear(); } if (const game::Built* b = game::theMaking().built) { if (b->stunts) pkReset(b->stunts); if (b->water) pkReset(b->water); } plAgain(seed); }
 EX(wmEnd) void wmEnd(OnePlace* W) { { WM::Here h(W); game::makingEnd(game::theMaking()); } worldEnd(W); }
 #undef WM

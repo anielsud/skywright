@@ -9,6 +9,13 @@
 namespace game {
 // what it is drawn from: in the cockpit; the screen's size in CSS px and in its own; the camera's turn and lens; where the nose points; how the rocket is going
 struct LadderIn { double inside, w, h, pw, ph, q[4], proj[16], fwd[3], vel[3]; };
+// whether it is to be seen, and from what: only in the views that fly the rocket (chase and cockpit), in rocket mode; not on foot, not once it's wrecked, not with the HUD off
+struct LadderAsk { double foot, dead, rocket, k, hidden, flown, inside, w, h, pw, ph, q[4], proj[16], turn[4], vel[3]; }; // (k: how much it is in rocket mode; flown: the view flies it; q: the camera's turn, turn: the rocket's)
+static bool ladderFrom(LadderIn& o, const LadderAsk& a) {
+  if (a.hidden != 0 || a.foot != 0 || a.dead != 0 || a.rocket == 0 || !(a.k > 0.5) || a.flown == 0) return false; memcpy(&o, &a.inside, (5 + 4 + 16) * 8);
+  const double p = a.turn[0], r = a.turn[1], s = a.turn[2], t = a.turn[3]; o.fwd[0] = -2 * (p * s + t * r); o.fwd[1] = -2 * (r * s - t * p); o.fwd[2] = 2 * (p * p + r * r) - 1; memcpy(o.vel, a.vel, 24); return true; // (the nose: (0, 0, -1) turned)
+}
+EX(ladderFor) int ladderFor(LadderIn* o, const LadderAsk* a) { return ladderFrom(*o, *a); }
 // ---- the list. A stroke: 0, halo alpha, halo width, colour, width, dashed, how many lines; a line: its points' number, then x, y each (-1: a circle: x, y, radius).
 // A label: 1, colour, side (-1: it ends at x, 0: centred, 1: begins at x), x, y, what (degrees; -1: UP)
 struct LadderList {

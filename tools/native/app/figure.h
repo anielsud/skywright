@@ -20,7 +20,7 @@ std::string figOpen(const void* vehicles, size_t nv, const void* models, size_t 
 std::string figScheme(int stock, const char* words);                    // which paint scheme a design wears: a stock one's by number, else what its own words (JSON) say
 Figure* figMake(Flying* F, const double* parts, int n, const std::string& scheme, const Weather* W, std::string& why); // parts: as designs_stockAll has them. The flight has it from then on
 struct Other; Figure* figOther(Other* O, const double* parts, int n, const std::string& scheme, const Weather* W, std::string& why); // another player's (kern/others.h). figEnd(f, nullptr) when done with
-void figWith(Figure* own, Figure* other); void figWithout(Figure* own, Figure* other); // seen along with one's own from now on; no more
+const std::vector<Figure*>& figOthers(const Figure* own); void figWith(Figure* own, Figure* other); void figWithout(Figure* own, Figure* other); // seen along with one's own from now on; no more
 void figEnd(Figure* f, Flying* F);                                     // before the flight ends
 // drawn. stage: whose materials it takes; facts: what of it can be seen, for the Stage's warming (stage.h view)
 void figFacts(const Figure* f, Stage* S, int tier, signed char* facts);
