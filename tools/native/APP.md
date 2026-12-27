@@ -124,7 +124,7 @@ The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's a
    file starts again at 1 and nothing would install) `NATIVE_GAME=1` when the loop is in, and `PLAYERS=1` (without it no statistics come from the app); upload beside the APK an `update.json`:
    `python3 -c 'import hashlib,json,sys; b=open("Skywright.apk","rb").read(); json.dump({"code":int(sys.argv[1]),"size":len(b),"sha256":hashlib.sha256(b).hexdigest()},open("update.json","w"))' "$GITHUB_RUN_NUMBER"`.
    The weekly rebuild would then offer a new app every week: build on changes to `kern/`, `gfx/`, `tools/native/` and `core.txt` instead. `apk.sh` and `emulator.sh` look for this Mac's SDK places by default.
-4. **When the C++'s interface changes** (records, materials, the border, the files' formats): add one to `app/core.txt`. Nothing checks that this was done.
+4. **When the C++'s interface changes** (records, materials, the border, the files' formats): `app/core.txt` goes up by one. `node tools/native/core.mjs` does it for any change to the C++ or the materials, and suite `kern` fails until it was done.
 
 ## Worth knowing
 
