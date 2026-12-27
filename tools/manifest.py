@@ -59,6 +59,15 @@ SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')
 # a place that has let go of its old roads (kern/roadside.h): their files are for the bakes and the tests, no game opens them; and what stands on its squares, street lamps only, is seen from afar: with the rest of the place, not when one comes near
 ASIDE = tuple(f'assets/real/{p}/' for p in sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.exists(os.path.join(ROOT, 'assets/real', p, 'roadside.bin.gz'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()
 SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'layout/'))
+
+
+def baked_in(p):
+    """has a place its fine cliffs in its squares (tools/bake/SQUARES.md, rugged ground)? Then its cliff.bin.gz is for the bakes only"""
+    f = os.path.join(ROOT, 'assets/real', p, 'squares.json')
+    return os.path.exists(f) and bool(json.load(open(f)).get('g'))
+
+
+SKIP += tuple(f'assets/real/{p}/cliff.bin.gz' for p in (sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()) if baked_in(p))
 PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).+\.(html|js|css|svg|webmanifest)$')  # (sw.js: the app has no service worker)
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bake-only.json')) as f:
     BAKE = set(json.load(f))  # the game never loads these (the bakes and tests do): suite pagefiles

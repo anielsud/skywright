@@ -63,6 +63,7 @@ struct Bed {
   int at(int a, int c) const { const nature::SquaresIndex& I = P->more->squares; return I.at(a, c) ? I.is[(c - I.c0) * I.na + a - I.a0] & 32 ? 1 : 0 : -1; } // (-1 no square there, 1 made here, 0 a stored one)
   static bool in(const Row<i32>& L, int a, int c) { for (int k = 0; k < L.n; k += 3) if (L.p[k] == c && a >= L.p[k + 1] && a <= L.p[k + 2]) return true; return false; }
   bool rim(int a, int c) const { return in(rims, a, c); }
+  bool calm() const { return dots.n && !P->spot.desert; } // (bare.h normals)
   static const nature::Place* land() { return &((const nature::Here*)game::theNaturals().at)->P; } // (as this World levels it)
   static bool core(double x, double z) { const double h = GND.half; return x >= -h && z >= -h && x < h && z < h; }
   static double shore(double wl, double h) { return h < wl ? lo(h, wl - 0.5) : hi(h, wl + 0.3); } // (field.cpp)
@@ -73,7 +74,7 @@ struct Bed {
     if (self == 1) for (int k = 0; k < x.n; k++) nx += x.p[k].a == a && x.p[k].c == c; const u32 size = bare::HEAD_R + (u32)m * m * 4 + (u32)nx * 8; u8* b; { AtHome h; b = (u8*)halloc(size + n + 8); } bare::Recipe& R = *(bare::Recipe*)b; memset(b, 0, bare::HEAD_R);
     static const i32 BY[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}}; for (int e = 0; e < 4; e++) { const int by = at(a + BY[e][0], c + BY[e][1]); if (by < 0) { R.what |= bare::OPEN << e; for (int k = 0; k < bare::TOLD; k++) { const double t = k * (SIDE / (bare::TOLD - 1)); R.side[e][k] = (float)(e < 2 ? today(wl, X + (e & 1) * SIDE, Z + t) : today(wl, X + t, Z + (e & 1) * SIDE)); } } else if (!by || self != 1) R.what |= bare::FULL << e; }
     for (int k = 0; k < 4; k++) { const int i = k & 1, j = k >> 1; if (at(a + i, c + j) < 0 || at(a + i - 1, c + j) < 0 || at(a + i, c + j - 1) < 0 || at(a + i - 1, c + j - 1) < 0) { R.what |= bare::TIP << k; R.tip[k] = (float)today(wl, X + i * SIDE, Z + j * SIDE); } }
-    R.mark = bare::MARK_R; R.bytes = size; R.a = a; R.c = c; R.i0 = i0; R.j0 = j0; R.ni = R.nj = m; R.nx = nx; R.x0 = G.x0; R.z0 = G.z0; R.sp = G.sp;
+    if (calm()) R.what |= bare::CALM; R.mark = bare::MARK_R; R.bytes = size; R.a = a; R.c = c; R.i0 = i0; R.j0 = j0; R.ni = R.nj = m; R.nx = nx; R.x0 = G.x0; R.z0 = G.z0; R.sp = G.sp;
     { const nature::Place* const L = land(); game::crew::There t(&LANDS); nature::grid(L, G.x0, G.z0, G.sp, G.sp, i0, j0, m, m, 1, wl, 0, 0, R.h); } if (rim(a, c)) turned(R, wl);
     bare::Crease* C = (bare::Crease*)(R.h + m * m); if (nx) for (int k = 0; k < x.n; k++) { const Split& s = x.p[k]; if (s.a != a || s.c != c) continue; const int i = s.i - i0, j = s.j - j0; const float* h = R.h + j * m + i; *C++ = {(u16)i, (u16)j, (float)((s.on ? (double)h[0] + h[m + 1] : (double)h[1] + h[m]) / 2)}; }
     if (n) memcpy(b + size, z, n); *bytes = size + n; return b;
@@ -88,7 +89,7 @@ struct Bed {
   static void begin(Going* G, const nature::PlaceData* P) {
     AtHome s; Bed* B = (Bed*)halloc(sizeof(Bed)); memset((void*)B, 0, sizeof *B); B->P = P; const nature::SquaresIndex& I = P->more->squares; ::Json J(I.text, I.len); const auto& H = P->land.hi; double at = 0;
     J.obj([&](::Json::Str k) { if (k.is("r") && J.at() == '[') J.arr([&] { B->rims.push((i32)J.num()); }); else if (k.is("g") && J.at() == '[') J.arr([&] { B->dots.push((i32)J.num()); }); else if (k.is("x") && J.at() == '[') J.arr([&] { at += J.num(); const i64 v = (i64)at; const i32 i = (i32)((v >> 1) % 4096), j = (i32)((v >> 1) / 4096); B->x.push({(i32)fl((H.x0 + (i + 0.5) * H.sp) / SIDE), (i32)fl((H.z0 + (j + 0.5) * H.sp) / SIDE), i, j, (v & 1) != 0}); }); else J.skip(); });
-    B->rims.n -= B->rims.n % 3; B->dots.n -= B->dots.n % 3; G->bed = {B, [](void* b, int a, int c) { return ((Bed*)b)->at(a, c) == 1 && !in(((Bed*)b)->dots, a, c); }, [](void* b, int a, int c) { return in(((Bed*)b)->dots, a, c); }, [](void* b, OnePlace* home, int a, int c, const u8* z, u32 n, u32* bytes) { game::crew::There t(home); return ((Bed*)b)->give(a, c, z, n, bytes); }, [](void* b) { Bed* B = (Bed*)b; hfree(B->rims.p); hfree(B->dots.p); hfree(B->x.p); hfree(B); }};
+    B->rims.n -= B->rims.n % 3; B->dots.n -= B->dots.n % 3; G->bed = {B, [](void* b, int a, int c) { return ((Bed*)b)->at(a, c) == 1 && !in(((Bed*)b)->dots, a, c); }, [](void* b, int a, int c) { return in(((Bed*)b)->dots, a, c); }, [](void* b, OnePlace* home, int a, int c, const u8* z, u32 n, u32* bytes) { game::crew::There t(home); return ((Bed*)b)->give(a, c, z, n, bytes); }, [](void* b) { Bed* B = (Bed*)b; hfree(B->rims.p); hfree(B->dots.p); hfree(B->x.p); hfree(B); }, B->calm()};
   }
 };
 }

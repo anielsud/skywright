@@ -82,7 +82,7 @@ Once New Jersey has squares too, only New York's own can go: `src/groundMap.js`,
 
 ## A place that is no city (Bora Bora, the Grand Canyon, the Jungfrau)
 
-**None of the old roads is opened there** (Bora Bora; the Jungfrau's still are) (`net.bin.gz`, `roads.bin.gz`, `layout/`). The one scheme for every such place, whoever used to ask the old roads for something:
+**None of the old roads is opened there** (`net.bin.gz`, `roads.bin.gz`, `layout/`), but for the Jungfrau's, which still are. The one scheme for every such place, whoever used to ask the old roads for something:
 
 - *What the squares can say, they say*: the ground and its kind, lanes, crossings, where trees may stand once a square is in. Street lamps are placed parts on them, as New York's are (`p/`, `parts.gz`; one post, `parts.txt` road_lamp).
 - *What is needed before any square is in*, or by what never looks at one, is one small record of what the roads left, `roadside.bin.gz` (`kern/roadside.h` has the format; Bora Bora's is 56 KB): the terrain's points they had levelled, to the bit, for each size of grid (the coarse land, the squares made in the game and everything that stands on either take their heights from it); the streets' lines and widths (what plants, the launch pad and houses keep off); the few houses whose walls were measured on a road's own surface; the plazas; where 'On the road' starts.
@@ -103,8 +103,7 @@ A railway's track is a placed part, 5.2 m of it at a time, laid along the line i
 Once an index has any `t`, no old lane that touches a square is driven, so squares without a road need no file. A road on a square the game makes itself has no stored ground to lie on, and that square's ground would have no road in it either: the converter stops and names the place (bake the ground again: a square with a road is stored).
 How many cars there are, how far out and which (`kern/cars.h` ABOUT, THICK, DRAWN_): as on the old roads, with no taxis or city buses. Nobody walks there: people are New York's (`src/crowd.js`, `kern/placeRest.h` crowd).
 **Its photograph near by** (`photo/<i>_<j>.avif`, `photo.json`; `tools/realworld/phototiles.py`): tiles of 1.2 km, 1024 px where the ground is rugged and 256 where not. The game holds those round the camera in one picture and goes over into the whole photograph at the edges (`src/nearPhoto.js`).
-
-**From far off.** Past the squares that are shown now the place's old ground is drawn, by its coarse grid. Wherever the shown squares end, not only at the index's edge, a bank goes down or up to it (`kern/sheets.h` `ends`, heights in `kern/scene.h` `rims`); without it the sky shows through as white broken lines. A far square's bare ground is shaded without the fine cliffs (`kern/bare.h`, normals): from there they are specks that sparkle.
+**From far off.** Past the squares that are shown now the place's old ground is drawn, by its coarse grid. Wherever the shown squares end, not only at the index's edge, a bank goes down or up to it (`kern/sheets.h` `ends`, heights in `kern/scene.h` `rims`); without it the sky shows through as white broken lines. A far square's bare ground is shaded without the fine cliffs, stored, kept as points or made (`kern/bare.h`, normals, `CALM`): from there they are specks that sparkle. Only at a green place: a desert is rock all over, and keeps them.
 
 **Tunnels.** A road's tube is `TUBE`, its carriageway `FLOOR`, its strips of light `LAMP`; a railway's tube is `TUBE` too, over a bed of `BALLAST`. The faces are turned to the tunnel's middle line, since a square's have one side; portals, and every bridge, are put in from both. These are New York's kinds, but out of a city the game gives them the old roads' look, lit by the day (`kern/sheets.h` landed).
 

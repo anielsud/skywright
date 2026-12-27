@@ -14,13 +14,15 @@
 //            that on it is the ground's, for all of the above: along a border the lattice's crossings are points too, those it takes to stay within EDGE_CM, whatever the level, so that every square goes on
 //            fitting every other; inside, the lattice's points are looked at as the grid's are, to LIFT_CM of the level (Settings, Cliff detail). A cell with any has no crease
 //   heights  whole cm; along borders even ones, so that a square whose heights are told in steps of 2 cm (Head::up: over 655 m from its lowest point to its highest) fits one that isn't
-//   normals  of the heights round a point, not of the triangles: the same on both sides of a border, and near and far
+//   normals  of the heights round a point, not of the triangles: the same on both sides of a border, and near and far. Of a place that is CALM (cliffs finer than the grid, and it is green: no desert), a far
+//            square's, all of its bare ground's, stored or kept as points, are the grid's own: its cliffs' are smaller than a pixel from there, and what is rock and what is grass (by the slope) would come out
+//            as specks that sparkle
 #pragma once
 #include "squares.h"
 namespace bare {
 using namespace squares;
 static const u32 MARK_R = 0x45524142; static const double NEAR_CM = 5, FAR_CM = 40; static const int TOLD = 101, CLOSE = 60; static const double EDGE_CM = 100, LIFT_CM[3][2] = {{0, 0}, {180, 400}, {55, 120}}; static const int LIFT_STEP[3][2] = {{0, 0}, {2, 0}, {1, 2}}; // (LIFT_CM, LIFT_STEP: at level 0 off, 1 low, 2 full, near and far: how far off a point of the lattice may be, and which of them are looked at: each so many. 0: none but the grid's own. TOLD: heights along a side beside no square, 4 m apart; CLOSE: a grid point this near a border, or a crossing this near a corner, is left out, cm)
-enum { OPEN = 1, TIP = 16, FULL = 256, LEVEL = 4096 }; // (LEVEL: * the cliffs' level; a side: << x low, x high, z low, z high; a corner: << low low, high low, low high, high high. OPEN: no square beside it; TIP: one of the four round it is none; FULL: a stored one is beside it, or it is one)
+enum { OPEN = 1, TIP = 16, FULL = 256, LEVEL = 4096, CALM = 16384 }; // (LEVEL: * the cliffs' level; a side: << x low, x high, z low, z high; a corner: << low low, high low, low high, high high. OPEN: no square beside it; TIP: one of the four round it is none; FULL: a stored one is beside it, or it is one)
 struct Crease { u16 i, j; float y; }; // (a cell of this piece of the grid, by its first point; the height of its middle, m)
 struct Recipe { u32 mark, bytes; i32 a, c, what, i0, j0, ni, nj, nx; double x0, z0, sp; i32 nl, sub; double q; float tip[4]; float side[4][TOLD]; float h[1]; const Crease* creases() const { return (const Crease*)(h + ni * nj); }
   const u16* cells() const { return (const u16*)(creases() + nx); } const i16* lifts() const { return (const i16*)cells() + (ni * nj + 1 & ~1); } u32 liftBytes() const { return nl ? (u32)(ni * nj + 1 & ~1) * 2 + (u32)nl * sub * sub * 2 : 0; } int level() const { return what / LEVEL & 3; } }; // (x0, z0, sp: the whole grid's first point and step, m; i0, j0, ni, nj: this piece of it; h: rows of z; then the creases, nx of them; then, with nl cells of cliffs, which of those each cell of this piece is, + 1, and each one's sub x sub steps of q m, rows of z)

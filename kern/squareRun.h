@@ -28,7 +28,7 @@ struct Ear { void* self; void (*put)(void* self, int a, int c, int far, bool fir
 struct Going;
 // a place whose bare ground isn't stored (bare.h): what its squares are made of is found here (placeRest.h Bed), in a frame, once the place's ground is built: of a stored one what goes before its file, of the others
 // all there is. made: it is made here; points: it is one of those that are finer than that ground, kept as its points (points.h: g/, all tiers', and d/, what a near one has more of where the cliffs are full); give: room of its own, the file after it (0: not yet)
-struct Bare { void* self; bool (*made)(void* self, int a, int c); bool (*points)(void* self, int a, int c); u8* (*give)(void* self, OnePlace* home, int a, int c, const u8* z, u32 n, u32* bytes); void (*end)(void* self); };
+struct Bare { void* self; bool (*made)(void* self, int a, int c); bool (*points)(void* self, int a, int c); u8* (*give)(void* self, OnePlace* home, int a, int c, const u8* z, u32 n, u32* bytes); void (*end)(void* self); bool calm; }; // (calm: bare.h CALM)
 static Row<Going*>& goings() { static Row<Going*> L; return L; } // (those there are, for a file that comes)
 struct Going {
   i32 who, sea, nNames, gen, lib, libTries; u32 libId; bool was, gone, inl; game::queue::JobQueue* q; double libAgain, toldX, toldZ, t0, readyAt; Row<Ask1> out; Row<Held1> done, held; Row<Ear> ears; const char *names, *off, *dir, *id, *libNo; // (who: the page's side, 0 none; lib: 0 none, 1 on its way, 2 in, 3 lost; was: the first view has been in; done: opened, not put in yet; dir: where its files are; id, libNo: which bake's)
@@ -56,7 +56,7 @@ struct Going {
     if (state) { unhad(b, n); if (state == 1 || e.tries >= TRIES) fail(k); else e.again = p_clock() + WAIT * e.tries; return true; } if (dots(e.a, e.c, e.far)) {
       if (!e.first && !e.far && fine) { e.first = b; e.nFirst = n; const i32 a = e.a, c = e.c; const u32 id = ask(a, c, 0, true); if (const int q = find(a, c, 0); q >= 0) out.p[q].id = id; return true; }
       if (e.first) { u8* w = (u8*)halloc(e.nFirst + n + 8); memcpy(w, e.first, e.nFirst); memcpy(w + e.nFirst, b, n); hfree(e.first); hfree(b); b = w; n += e.nFirst; e.first = 0; }
-      if (n >= 44) { const i32 f = fine; memcpy(b + 40, &f, 4); } e.z = b; e.n = n; if (e.far) send(k); else { nears(); pump(); } return true; } // (40: points.h File::fine)
+      if (n >= 44) { const i32 f = fine; memcpy(b + 40, &f, 4); } e.z = b; e.n = n; if (e.far && bed.calm) { e.bare = true; return true; } /* (shaded as the place's own heights are) */ if (e.far) send(k); else { nears(); pump(); } return true; } // (40: points.h File::fine)
     e.z = b; e.n = n; if (bed.give && e.far < 2) { e.bare = true; return true; } if (e.far) send(k); else { nears(); pump(); } return true;
   }
 
