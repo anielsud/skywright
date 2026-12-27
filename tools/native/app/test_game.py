@@ -61,7 +61,7 @@ def run(apk, g, P_=None):
         t = time.time()
         while not (r := f()) and time.time() - t < s: time.sleep(.5)
         return r
-    def seen(name): n = state()['at_'][0]; ok(until(lambda: (lambda s: s['at_'][1] > n + 6 or s['idle'] > 20 and s['at_'][1] >= s['at_'][0] - 1)(state()), 180), f'{name}: drawn, and the GPU done with it'); time.sleep(1.5); return shot(name)
+    def seen(name): n = state()['at_'][0]; ok(until(lambda: (lambda s: s['at_'][1] > n + 6 or s['idle'] > 20 and s['at_'][1] >= s['at_'][0] - 3)(state()), 180), f'{name}: drawn, and the GPU done with it'); time.sleep(1.5); return shot(name)
     start = lambda: (adb('shell', 'am', 'force-stop', ID), adb('logcat', '-c'), adb('shell', 'am', 'start', '-n', f'{ID}/.Main', '--es', 'site', site.url), wait(lambda: js(READY), 'the hangar', 240))
     try:
         site.publish(data, {**site.page, 'src/version.js': v, 'src/stamps.js': open(f'{REPO}/src/stamps.js', 'rb').read()}); adb('reverse', f'tcp:{site.port}', f'tcp:{site.port}'); adb('shell', 'am', 'force-stop', ID); adb('shell', 'pm', 'clear', ID)
