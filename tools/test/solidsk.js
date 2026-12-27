@@ -9,7 +9,7 @@ export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 4 }];
 export async function runCase(c) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
   const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), C = W.towns.city, H = WorldK.of(W).hits, D = W.destruct, T = C.city.hdr.tiles;
-  const all = () => { const [L] = C.grid.values(); return L; }, talls = new Set(all()); /* (what stands as the World was made: they stay) */
+  const cached = new Set(Object.keys(C.grid.at)), all = () => { const [L] = C.grid.values(); return L; }, talls = new Set(all()); /* (what stands as the World was made: they stay) */
   const near = [...T.keys()].filter((k) => T[k][4] > 100).sort((a, b) => Math.hypot(T[a][0] - 20, T[a][1] - 20) - Math.hypot(T[b][0] - 20, T[b][1] - 20)).slice(0, 4);
   for (const k of near) bring(C, k, stepping);
   const got = all(), lows = got.filter((e) => !talls.has(e)), p = { x: 0, y: 0, z: 0 };
@@ -30,5 +30,5 @@ export async function runCase(c) {
   const back = cut.filter((e) => { const w = was.get(e.dk), j = C.grid.find(w.x, w.z, e.dk); return j >= 0 && Math.abs(C.grid.entry(j)[3] - tops.get(e.dk)) < 0.05; });
   const others = all().filter((e) => e.tile === tile && e.dk && !was.has(e.dk)), moved = others.filter((e) => e[3] !== stood.get(e.dk + ' ' + e[0] + ' ' + e[2]) || D.has(e.dk));
   add('damage put back on those that had any, and no others', tops.size === cut.length && back.length === cut.length && !above().length && others.length > 50 && !moved.length, `${back.length} of ${cut.length}; ${moved.length} of ${others.length} others changed`);
-  D.reset(); away(C, stepping); return out;
+  D.reset(); away(C, stepping); for (const k of Object.keys(C.grid.at)) if (!cached.has(k)) delete C.grid.at[k]; /* (the page's entries made here forgotten: the World is other suites' too, and hitsk tells a tile's new boxes by those not yet made) */ return out;
 }
