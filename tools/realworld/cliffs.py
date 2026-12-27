@@ -45,6 +45,9 @@ REGIONS = {'canyon': [[-10000, -13800, -2500, -9300], [-9600, -17500, -5200, -13
            # LV95 E0, N0, E1, N1 (m): the valley's walls from Lauterbrunnen to past Stechelberg, the Mürren and Wengen cliffs
            'lauterbrunnen': {'lv95': [2633900, 1153300, 2637600, 1161800]}}
 BLD_IN, BLD_OUT = 20.0, 60.0
+# where all the ground has the survey's heights, not only what is steep; by a river, its bank (BANK, RIV m from the water's edge) made to meet the water there
+WHOLE = {'canyon': [[-4800, -17600, 0, -12800]]}
+BANK, RIV = 24.0, 50.0
 DEP = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
 PX = 2e-5  # degrees a pixel (~2.2 m north-south, ~1.8 m east-west at 36 N)
 TILE = 1000
@@ -107,7 +110,7 @@ def smoothstep(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
 
-def bake_region(M, D, base, box, clip=None, blds=None):
+def bake_region(M, D, base, box, clip=None, blds=None, boxes=(), whole=(), rivers=()):
     g = base['grid']; sp = g['sp']; f = sp / SUB
     # the lattice: whole hi cells over the box, inside the base's window
     ci0 = max(base['i0'], math.floor((box[0] - g['x0']) / sp)); cj0 = max(base['j0'], math.floor((box[1] - g['z0']) / sp))
@@ -141,7 +144,8 @@ def bake_region(M, D, base, box, clip=None, blds=None):
     pad = np.asarray(base['pad'], np.uint8).reshape(base['nj'], base['ni'])
     pf = ndimage.map_coordinates(pad.astype(np.float32), [GJ.ravel(), GI.ravel()], order=0, mode='constant').reshape(GI.shape) > 0.5
     dP = ndimage.distance_transform_edt(~pf) * f if pf.any() else np.full(XX.shape, np.inf)
-    edge = np.minimum.reduce([XX - xs[0], xs[-1] - XX, ZZ - zs[0], zs[-1] - ZZ])
+    inside = lambda b: np.minimum.reduce([XX - b[0], b[2] - XX, ZZ - b[1], b[3] - ZZ])
+    edge = np.maximum.reduce([inside(b) for b in (boxes or [box])])  # (boxes that overlap are one region)
     if clip is not None:  # (a rectangle in LV95: the edge's distance in it, ~metres)
         E, N = D.SH.wgs_to_lv95(la, lo); edge = np.minimum.reduce([E - clip[0], clip[2] - E, N - clip[1], clip[3] - N])
     if blds is not None:  # (the villages' buildings: their outlines' points, rasterised)
@@ -149,7 +153,22 @@ def bake_region(M, D, base, box, clip=None, blds=None):
         k = (ii >= 0) & (jj >= 0) & (ii < nI) & (jj < nJ); bm[jj[k], ii[k]] = True
         dB = ndimage.distance_transform_edt(~bm) * f if bm.any() else np.full(XX.shape, np.inf)
         w = w * smoothstep(BLD_IN, BLD_OUT, dB)
-    w = w * smoothstep(ROAD_IN, ROAD_OUT, road) * smoothstep(PAD_IN, PAD_OUT, dP) * smoothstep(0, EDGE, edge) * valid
+    w = w * smoothstep(0, EDGE, edge)
+    if whole:
+        dW = np.full(XX.shape, np.inf); wl = np.zeros(XX.shape)  # (from the water's edge, m, < 0 in it; the water's height there)
+        for P in rivers:
+            for a, b in zip(P[:-1], P[1:]):
+                m = max(a[3], b[3]) + RIV; i0, i1 = np.searchsorted(xs, [min(a[0], b[0]) - m, max(a[0], b[0]) + m]); j0, j1 = np.searchsorted(zs, [min(a[1], b[1]) - m, max(a[1], b[1]) + m])
+                if i0 >= i1 or j0 >= j1: continue
+                k = np.s_[j0:j1, i0:i1]; e = b - a; t = np.clip(((XX[k] - a[0]) * e[0] + (ZZ[k] - a[1]) * e[1]) / max(1e-9, e[0] ** 2 + e[1] ** 2), 0, 1)
+                d = np.hypot(XX[k] - a[0] - e[0] * t, ZZ[k] - a[1] - e[1] * t) - (a[3] + e[3] * t); near = d < dW[k]; dW[k] = np.where(near, d, dW[k]); wl[k] = np.where(near, a[2] + e[2] * t, wl[k])
+        # the bank: one even slope from BANK m inside the water's edge to as far outside it, about as steep as the survey's there: even across a whole cell of the hi grid, so that the shore is the
+        # river's own line also where only that grid's points are drawn (Low, far off), not steps
+        by = (dW > 10) & (dW < 35); v = np.where(by, np.clip((F - wl) / np.maximum(dW, 1), .25, .8), 0); blur = lambda a: ndimage.gaussian_filter(a.astype(np.float32), 24 / f)
+        s = np.where(blur(by) > 1e-4, blur(v) / np.maximum(blur(by), 1e-4), .4); even = wl + s * np.maximum(dW, -BANK); up = smoothstep(BANK, RIV, dW)
+        r = np.where(dW < -BANK, np.minimum(B, even), np.where(dW < RIV, even * (1 - up) + np.maximum(F, wl + 2) * up, F)) - B
+        w = np.maximum(w, np.maximum.reduce([smoothstep(0, EDGE, inside(b)) for b in whole]))
+    w = w * smoothstep(ROAD_IN, ROAD_OUT, road) * smoothstep(PAD_IN, PAD_OUT, dP) * valid
     rw = r * w
     print(f'  box {box}: {nI}x{nJ} points, steep {steep.mean():.3f}, weighted {np.mean(w > 0.01):.3f}, |dh| p50/p99/max over w>0.5: '
           f'{np.percentile(np.abs(r[w > 0.5]), 50):.2f} {np.percentile(np.abs(r[w > 0.5]), 99):.2f} {np.abs(r[w > 0.5]).max():.2f} m', flush=True)
@@ -166,7 +185,7 @@ def bake_region(M, D, base, box, clip=None, blds=None):
 
 def main():
     place = sys.argv[1] if len(sys.argv) > 1 else 'canyon'
-    M = json.load(open(f'{ROOT}/assets/real/{place}/meta.json')); boxes = REGIONS[place]; clip = blds = None
+    M = json.load(open(f'{ROOT}/assets/real/{place}/meta.json')); boxes = REGIONS[place]; boxes = boxes + WHOLE.get(place, []) if isinstance(boxes, list) else boxes; clip = blds = None
     if isinstance(boxes, dict):  # (an LV95 rectangle: its local box, the rectangle clipped in bake_region)
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import swissheights as SH
         clip = boxes['lv95']; E0, N0, E1, N1 = clip; la, lo = SH.lv95_to_wgs(np.array([E0, E0, E1, E1], float), np.array([N0, N1, N0, N1], float))
@@ -182,7 +201,8 @@ def main():
     cs = [to_latlon(M, x, z) for x in (U[0], U[2]) for z in (U[1], U[3])]
     D = SwissDem() if clip else Dem(os.path.expanduser(f'~/.cache/skywright-real/{place}/3dep'), min(c[0] for c in cs) - 0.002, max(c[0] for c in cs) + 0.002, min(c[1] for c in cs) - 0.002, max(c[1] for c in cs) + 0.002)
     cells = {}
-    for b in boxes: cells.update(bake_region(M, D, base, b, clip, blds))  # (boxes share an edge: the later one's cells win, both weigh 0 there)
+    rivers = [] if clip else [np.asarray(r, float).reshape(-1, 4) for r in json.load(open(f'{ROOT}/assets/real/{place}/osm.json')).get('rivers', [])]  # (x, z, its height, half as wide)
+    for b in boxes: cells.update(bake_region(M, D, base, b, clip, blds, boxes if not clip else (), WHOLE.get(place, ()), rivers))  # (boxes share an edge: the later one's cells win, both weigh 0 there)
     keys = sorted(cells, key=lambda k: (k[1], k[0]))
     g = base['grid']
     hdr = json.dumps({'v': 1, 'sub': SUB, 'sp': g['sp'], 'x0': g['x0'], 'z0': g['z0'], 'q': Q, 'n': len(keys), 'regions': REGIONS[place]}, separators=(',', ':')).encode()

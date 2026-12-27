@@ -83,7 +83,7 @@ export async function runCase(c) {
   };
   try {
     if (c.id === 'flown') {
-      const p = E.shNew() >>> 0; let C, pen; const begin = () => { E.penFresh(1); C = new TapeCore(); pen = new Pen(C.ctx(undefined, true), E, p); pen.mats(TapeCore.mats(NAMES)); const at = E.shFeed(p) >>> 0, f = new Float32Array(E.memory.buffer, at, 72), u = new Uint32Array(E.memory.buffer, at + 288, 10); f.set([-1000, -1000, 1 / 4000, 0], 16); f.set([1200, 1e-3, 490, 1 / 150], 64); for (let k = 0; k < 4; k++) u[k * 2] = C.give('tex', 1e6 + k); };
+      const p = E.shNew() >>> 0; let C, pen; const begin = () => { E.penFresh(1); C = new TapeCore(); pen = new Pen(C.ctx(undefined, true), E, p); pen.mats(TapeCore.mats(NAMES)); const at = E.shFeed(p) >>> 0, f = new Float32Array(E.memory.buffer, at, 72), u = new Uint32Array(E.memory.buffer, at + 288, 10); f.set([-1000, -1000, 1 / 4000, 0], 16); f.set([1200, 1e-3, 490, 1 / 150], 64); for (let k = 0; k < 4; k++) u[k * 2] = C.give('tex', 1e6 + k); /* (and a sharper photograph over 3 x 3 of them) */ new Uint32Array(E.memory.buffer, at + 528, 1)[0] = C.give('tex', 1e6 + 9); new Float32Array(E.memory.buffer, at + 536, 3).set([-400, -400, 1 / 1200]); };
       begin(); const ground = (d) => d.name === 'squares_low', joints = (k) => E.shJoints(p, k); let n = 0, told_ = 0, most = 0, alone = 0, laid = 0, burst = 0, strips = [], rows = 0;
       for (const s of way(E, L)) {
         n++; if (n === 330) begin(); /* (the renderer lost, another made) */ { const r = E.shRim(p), at = E.shRimAt(p) >>> 0; if (r) { const f = new Float32Array(E.memory.buffer, at, r * 6); for (let k = 0; k < r; k++) f[k * 6 + 3] = f[k * 6 + 2] - 2; } }

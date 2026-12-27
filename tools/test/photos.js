@@ -3,6 +3,7 @@
 // chip: gfx/test/c2.html); what each tier asks for; the JPEGs where the device
 // has no format; and an error, never the JPEG, where a stored file is missing, damaged or of another size. `node ... tools/test/photos.js key`:
 // each place's sizes, key and whether its files are stale, for the bake.
+import { CLOSE } from '../../src/closePhoto.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { PHOTOS, filesOf, startsAt, joined, photosOf, SMALL } from '../../src/photos.js';
@@ -37,8 +38,9 @@ const ok = (name, bad, why = '') => ({ name, ok: !bad.length, why: bad.length ? 
 export const cases = () => [...IDS.map((id) => ({ id, cost: 2 })), { id: 'devices', cost: 1 }];
 export async function runCase({ id }) {
   if (id === 'devices') return devices();
-  const d = `assets/real/${id}/`, bad = [], sizes = [], k = key(id), there = readdirSync(at(d)).filter((f) => f.endsWith('.ktx2')).map((f) => d + f), want = all(id);
+  const d = `assets/real/${id}/`, bad = [], sizes = [], k = key(id), there = readdirSync(at(d)).filter((f) => f.endsWith('.ktx2')).map((f) => d + f), close = (CLOSE[id]?.sizes || []).map((n) => [`${d}close-${n}k.ktx2`, n * 1024, n === Math.min(...CLOSE[id].sizes) ? 12 : 1]), want = [...all(id), ...close.map(([f]) => f)];
   for (const f of there) if (!want.includes(f)) bad.push(`${f}: nothing asks for it`);
+  for (const [f, n, levels] of close) { const o = existsSync(at(f)) && head(read(f)); if (!o || o.w !== n || o.h !== n || o.levels !== levels) bad.push(`${f}: not a picture ${n} across, or not its share of the smaller ones`); } /* (the sharper photograph of a part of the place: src/closePhoto.js) */
   for (const w of ['hi', 'far']) {
     const src = jpegSize(read(`${d}${w}.jpg`)); if (src !== PHOTOS[id][w] * 1024) sizes.push(`${w}.jpg is ${src}, PHOTOS says ${PHOTOS[id][w]}k`); const L = filesOf(id, w, 'ultra'); let s = src, n = 0;
     for (const f of L) { if (!there.includes(f)) { bad.push(`${f}: not there`); continue; } const h = head(read(f)), last = f === L.at(-1); if (h?.w !== s || h.h !== s || Math.max(1, h.levels) !== (last ? Math.log2(s) + 1 : 1)) sizes.push(`${f}: ${h?.w} x ${h?.h}, ${h?.levels} levels`); else n += Math.max(1, h.levels); if (h?.from !== k) bad.push(`${f}: of other photos: python3 tools/bake/photos.py ${id}`); s /= 2; }
