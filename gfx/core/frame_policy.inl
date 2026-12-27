@@ -74,7 +74,12 @@ bool framePolicyBegin() {
     if (!ok) s.declined++;
     FrameDecision d = gPolicy.latched >= 0 ? FrameDecision{ gPolicy.latched == 1, gPolicy.latchedEscape } : framePolicyDecide(ok);
     gPolicy.latched = -1;
-    if (!d.draw && ok) C->renderer->endFrame();
+    if (!d.draw && ok) {
+        C->renderer->endFrame();
+#ifndef __EMSCRIPTEN__
+        sg_platform_ended();
+#endif
+    }
     if (d.draw) {
         gPolicy.lastDrawn = Clock::now(); gPolicy.drewOnce = true;
         if (d.escape) { s.escaped++; gPolicy.wait = std::min(gPolicy.wait * 2, gPolicy.escapeMs * 4); }

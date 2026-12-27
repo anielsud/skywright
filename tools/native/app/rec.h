@@ -8,7 +8,7 @@
 #include <vector>
 // (the names go with the rows: rec.py reads them from the head of what it is sent)
 #define REC_COLS(X) X(ms) X(gap) X(ours) X(cpu) X(border) X(run) X(draw) X(core) X(apply) X(render) X(corestats) X(ready) X(goes) X(drew) X(pending) X(behind) X(latency) X(draws) X(ktris) X(programs) X(compiles) X(texMB) X(meshMB) X(errors) \
-  X(pw) X(ph) X(w) X(h) X(ex) X(ey) X(ez) X(qx) X(qy) X(qz) X(qw) X(fov) X(near) X(far) X(vx) X(vy) X(vz) X(state) X(tier) X(level) X(ratio) X(share) X(flight) X(dt) X(steps) X(waiting) X(due) X(layers) X(records) X(bytes) X(land) X(undrawn) X(touches) X(mark)
+  X(pw) X(ph) X(w) X(h) X(ex) X(ey) X(ez) X(qx) X(qy) X(qz) X(qw) X(fov) X(near) X(far) X(vx) X(vy) X(vz) X(state) X(tier) X(level) X(ratio) X(share) X(flight) X(dt) X(steps) X(waiting) X(due) X(layers) X(records) X(bytes) X(land) X(undrawn) X(touches) X(shows) X(done) X(shown) X(since) X(steps_) X(misfits) X(mark)
 struct Rec {
     enum { 
 #define X(n) n,

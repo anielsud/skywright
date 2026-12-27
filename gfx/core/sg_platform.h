@@ -20,6 +20,11 @@ void sg_platform_program_counter(uint32_t (*fn)(void));
    -1 if none yet. The core brackets each frame's GL work (render + execute) with begin/end. */
 void sg_platform_gpu_timer(int (*begin)(void), void (*end)(void), float (*lastMs)(void));
 
+#ifndef __EMSCRIPTEN__
+/* The core has ended a frame of Filament's: one more picture is on its way to the window */
+void sg_platform_ended(void);
+#endif
+
 #ifdef __cplusplus
 }
 #endif
