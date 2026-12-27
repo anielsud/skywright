@@ -25,6 +25,11 @@ uint32_t sg_native_shown(uint32_t after, struct SgShown* out, uint32_t most);
 void sg_native_resize(void* window, uint32_t width, uint32_t height);
 /* How many frames found their buffer another size than that (a driver that is a buffer ahead: then the window has to be taken again instead) */
 uint32_t sg_native_misfits(void);
+/* Called on the thread that draws with a picture that is about to go to the window (its display and surface, and its number: sg_native_ended was that once sg_frame had returned): what looks at pictures. Null: none */
+void sg_native_swapping(void (*look)(void* display, void* surface, uint32_t number));
+uint32_t sg_native_ended(void);
+/* How many frames were ended with nothing drawn, and so kept from the window (sg_platform_empty) */
+uint32_t sg_native_kept(void);
 /* Samples a pixel the window has, when asked to smooth edges */
 uint32_t sg_native_samples(void);
 #ifdef __cplusplus

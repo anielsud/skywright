@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.501.0', items: [
+    "After a slow moment, the picture gets sharp again sooner.",
+  ] },
   { v: '1.500.0', items: [
     "The Hell Gate Bridge in New York has its big arch and towers, and its long approach stands on strong concrete piers.",
     "Two more railway bridges in New York: the lift bridge over the Harlem River and the one at Pelham Bay.",

@@ -65,7 +65,7 @@ int32_t framePolicyReady() {
 /* sg_frame: Filament's beginFrame (always called: its driver tick is what updates every fence), then the decision (the
    one sg_frame_ready kept, else made now). A false from beginFrame may be drawn anyway (Filament's contract). A true
    the decision refuses (only possible when sg_frame_ready was asked and the caller then skipped preparing the frame;
-   with real fences the two agree) is ended with nothing rendered, so the canvas keeps the last picture. Returns
+   with real fences the two agree) is ended with nothing rendered, so the canvas keeps the last picture (a native window too: sg_platform_empty). Returns
    whether to render; framePolicyDrew follows a rendered frame. */
 bool framePolicyBegin() {
     bool const ok = C->renderer->beginFrame(C->swapChain);
@@ -75,10 +75,10 @@ bool framePolicyBegin() {
     FrameDecision d = gPolicy.latched >= 0 ? FrameDecision{ gPolicy.latched == 1, gPolicy.latchedEscape } : framePolicyDecide(ok);
     gPolicy.latched = -1;
     if (!d.draw && ok) {
-        C->renderer->endFrame();
 #ifndef __EMSCRIPTEN__
-        sg_platform_ended();
+        sg_platform_empty(); /* a window has a few buffers in turn: swapped with nothing drawn it shows the one from some pictures ago */
 #endif
+        C->renderer->endFrame();
     }
     if (d.draw) {
         gPolicy.lastDrawn = Clock::now(); gPolicy.drewOnce = true;
