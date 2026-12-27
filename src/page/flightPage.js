@@ -118,7 +118,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     if (shot) return shot(); /* (the app's: it has the picture) */ if (!link.lends) return ''; const W = 960, H = Math.round((W * canvas.height) / Math.max(1, canvas.width)), c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(canvas, 0, 0, W, H); return c.toDataURL('image/jpeg', 0.72);
   }
   link.on('run.shot', (a, b, c, text) => {
-    const shot = grab(), where = JSON.parse(text); audio.silence();
+    const shot = grab(), where = JSON.parse(text); where.vehicle ??= where.plane; audio.silence();
     const done = (sent) => { m.close(); if (sent) hud.toast(analytics.on ? 'Sent, thank you! 🐞' : 'Not sent: analytics is off (Settings)'); };
     const m = ui.modal(`<h2>🐞 Report a problem</h2>
     <img src="${shot}" alt="" style="width:100%;border-radius:8px;margin:4px 0 8px">

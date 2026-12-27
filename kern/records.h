@@ -20,6 +20,13 @@ static void tracked(const Flying& F) {
   if (j.full) { j.start(TRACK_, TRACK_ROOM); j.open(); rawText(j, "location", place); j.close(); } /* (a name past all sense: what matters stays right) */
   Json w; w.start(WHERE_, sizeof WHERE_); for (u32 i = 0; i < place.n; i++) w.put((char)place.p[i]); w.raw(" · "); for (u32 i = 0; i < plane.n; i++) w.put((char)plane.p[i]);
 }
+// where exactly you are, for a report (Tell::shot; src/runK.js where): the flight's facts, the vehicle, the camera and the way it looks
+static char SPOT_[TRACK_ROOM + 700];
+static const char* where(const Flying& F) {
+  const Sortie& S = *F.S; const Head& h = *(const Head*)F.d; const Eye::Out& e = F.eye->out; const V3 look = rot({0, 0, -1}, e.q); Json j; j.start(SPOT_, sizeof SPOT_); j.open(); j.fields(TRACK_, border::Border::len(TRACK_));
+  const auto row = [&](const char* k, const double* v, int n, double to) { j.key(k); j.open('['); for (int i = 0; i < n; i++) { j.comma(); j.num(jround(v[i] * to) / to); } j.close(']'); }; const double at[3] = {h.xx, h.xy, h.xz}, q[4] = {h.qx, h.qy, h.qz, h.qw}, cam[3] = {e.at.x, e.at.y, e.at.z}, l[3] = {look.x, look.y, look.z};
+  row("pos", at, 3, 100); row("quat", q, 4, 1e4); row("cam", cam, 3, 100); row("look", l, 3, 1e4); j.f("fov", e.fov > 0 ? e.fov : 60); j.f("cam_mode", S.cam); j.s("tier", TIER_IDS[(int)S.tier]); j.f("flight_s", jround(F.t)); j.close(); return SPOT_;
+}
 // a flight is there: its log begun, what it says of itself kept for its records -> what the page is told (run.h Tell::began). kept: its World was here already; credit: some places name their source, a few seconds in
 static const char* begun(Flying& F, bool kept) {
   Sortie& S = *F.S; const Head& h = *(const Head*)F.d; Logbook& L = S.log(); tracked(F); KEPT_ = kept; const int n = border::Border::len(TRACK_), m = border::Border::len(WHERE_); memcpy(L.text, TRACK_, (u32)n); memcpy(L.text + n, WHERE_, (u32)m); L.in[0] = S.Q.level; L.in[1] = 1; L.flight(n, m); spText(F.going, Going::TRACK, TRACK_, n + 1); S.later(p_clock(), 4000, Sortie::T_CREDIT);
@@ -45,3 +52,5 @@ EX(rcBench) int rcBench() { AtHome x; const auto& T = game::bench::B; game::outi
 EX(rcBegan) const char* rcBegan(Flying* F, int kept) { return game::outing::begun(*F, kept != 0); }
 EX(rcReady) void rcReady(Flying* F, const double* ms, double hidden, int all) { game::outing::ready(*F, ms, hidden, all != 0); }
 EX(rcOver) void rcOver(Flying* F, int again) { game::outing::over(*F, again != 0); }
+// what a report says of where you are, as JSON
+EX(rcWhere) const char* rcWhere(const Flying* F) { return game::outing::where(*F); }
