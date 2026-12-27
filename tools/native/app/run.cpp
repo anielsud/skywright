@@ -73,14 +73,14 @@ struct Run {
         }
     }
     // the wind tunnel (kern/windAlone.h): its opening screen stays up until who draws it has had a few frames
-    WindAlone* wind = nullptr; int blown = 0; double drew[5] = {0, 0, 0, 0, 1}; /* (perfAlone.h Drew) */
+    WindAlone* wind = nullptr; int blown = 0, calm = 0; /* (calm: frames drawn with nothing still to come, since the flight was there: before the first nothing has been asked for yet) */ double drew[5] = {0, 0, 0, 0, 1}; /* (perfAlone.h Drew) */
     void blow(bool on) { if (wind) { game_waEnd(wind); wind = nullptr; } blown = 0; if (!on) return; wind = game_waOpen(B, int(n("tier"))); if (!wind) { game_rnBid(S, 4, 0, nullptr); tell(T_PUT, 0, 0, 0, "The wind tunnel needs a vehicle to blow at."); } }
     void frame(double now, double aspect, int busy) {
         frames++; drain(); const int o = game_rnTick(S, now, p_clock()); if (o & SKIP) return; if (F) game_worldIn(W->home); game_pfFrame(B, S, F, o, drew); game_worldIn(nullptr); drain(); if (building) more(); drain(); const double dt = n("dt"); bool heard = false;
         if (F) {
             { const double *e = held ? held : out.eye, *h = out.head; const double c[5] = {e ? e[0] : h[at_("xx")], e ? e[1] : h[at_("xy")], e ? e[2] : h[at_("xz")], e ? -2 * (e[3] * e[5] + e[6] * e[4]) : 0, e ? 2 * (e[3] * e[3] + e[4] * e[4]) - 1 : 0}; game_wmNear(W->home, c); } // (what is wanted round it: kern/placeWhole.h)
             game_worldIn(W->home); if (o & FLIES) { heard = game_ogStep(F, dt, aspect) != 0; steps += heard; othersFrame(B, F, fig, W->home, out.weather, dt); n("players") = othersMany(B); game_maFrame(B, F); } out.flying = true; out.t += heard ? dt : 0;
-            if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { n("warmT") = p_clock(); mark_(3); } else { if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), busy ? 9 : 0, 1, 1, 0, busy != 0)) { mark_(4); game_ogSettled(F); game_rcReady(F, mark, n("warmN"), how == 1); game_pfFlight(F, 1); } } }
+            if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { calm = 0; n("warmT") = p_clock(); mark_(3); } else { calm = busy ? 0 : calm + (drew[4] != 0); const bool more_ = calm < 3; if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), more_ ? 9 : 0, 1, 1, 0, more_)) { mark_(4); game_ogSettled(F); game_rcReady(F, mark, n("warmN"), how == 1); game_pfFlight(F, 1); } } }
             game_worldIn(nullptr);
         } else game_rnStep(S, dt); // (its controls rest)
         { const bool on = n("state") == 0; Yard* Y = game_hgOf(B); if (on != open) { open = on; game_hgOpen(Y, on); } if (on) { game_hgAspect(Y, aspect); const int did = game_hgStep(B, dt); out.stirs = did & 1; yardFrame(did, dt); } } /* (the hangar: kern/yard.h; the vehicle on its bench: yardHost.cpp. 1: hangar.h DRAW) */
