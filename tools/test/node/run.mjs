@@ -51,13 +51,14 @@ function sweeper() {
 if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   const sweep = sweeper(); let place = null, grown = false; // (the World it has; whether one was just let go)
   await import(pathToFileURL(here + 'setup.mjs').href);
-  const ctx = await context(), mods = {}, switches = () => ['SKY_LAYOUT', 'SKY_LAYOUT_BAKE', 'SKY_LAYOUT_LAZY', 'SKY_SETBACKS'].filter((k) => globalThis[k] !== undefined).map((k) => `${k} ${globalThis[k]}`).join(', ');
+  const ctx = await context(), stock = JSON.stringify(ctx.presets), mods = {}, switches = () => ['SKY_LAYOUT', 'SKY_LAYOUT_BAKE', 'SKY_LAYOUT_LAZY', 'SKY_SETBACKS'].filter((k) => globalThis[k] !== undefined).map((k) => `${k} ${globalThis[k]}`).join(', ');
   parentPort.on('message', async ({ suite, i, c }) => {
     if (c.world != null && c.world !== place) { (await import(pathToFileURL(here + 'world.mjs').href)).only(c.world); if (place != null) grown = true; place = c.world; } await sweep(grown); grown = false; if (c.world != null) (await import(pathToFileURL(here + 'world.mjs').href)).afresh(); const t = performance.now();
     try {
       if (!mods[suite]) { mods[suite] = await import(modUrl(suite)); }
       const { HEADLESS } = await import(pathToFileURL(REPO + 'src/aircraft.js').href); HEADLESS.on = !!mods[suite].nodeSuite?.headless && !process.env.SKY_VISUALS;
       const checks = await mods[suite].runCase(c, ctx);
+      if (JSON.stringify(ctx.presets) !== stock) { const was = JSON.parse(stock), k = was.findIndex((d, n) => JSON.stringify(d) !== JSON.stringify(ctx.presets[n])); checks.push({ name: `${c.id ?? i}: leaves the stock vehicles the others share as they were`, ok: false, why: `${was[k]?.name}: ${was[k]?.parts.length} parts, now ${ctx.presets[k]?.parts?.length}` }); ctx.presets = was; } /* (a stripped Dirt Bike failed other suites now and then: 2026-12) */
       if (switches()) checks.push({ name: `${c.id ?? i}: leaves the World's switches as they were`, ok: false, why: `${switches()}: every World this worker builds from here on would differ` }); /* (a bake tool that sets one when it's read: "no tunnel", 2026-12) */
       if (c.world != null) { const why = (await import(pathToFileURL(here + 'world.mjs').href)).harmed(); if (why) checks.push({ name: `${c.id ?? i}: leaves the World the others share as it was`, ok: false, why }); }
       if (process.env.TEST_MEM) process.stderr.write(`held after ${suite} ${c.id ?? i}: ${globalThis.heldNow()}\n`); // (TEST_MEM=1: what each worker holds, case by case)
