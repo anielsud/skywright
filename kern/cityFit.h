@@ -7,12 +7,12 @@
 //   walls, whose number it leaves out: cityFitPack (city.cpp, for fits.mjs) puts it in front of them, so that nothing here needs a record.
 // In the middle of cityBuild.h: it needs its Tile, its records and simplify().
 #pragma once
-enum { FB_HERE = 1, FB_G = 2, FB_CUT = 4, FB_OVER = 8, FB_GONE = 16, FB_CAP = 32, FB_FLOOR = 64, FB_WALLS = 128, FB_FAR = 256, FB_DENSE = 512, FB_ROOF = 1024, FB_BASE = 2048, FB_BOX = 4096, FB_WALK = 8192 };
+enum { FB_HERE = 1, FB_G = 2, FB_CUT = 4, FB_OVER = 8, FB_GONE = 16, FB_CAP = 32, FB_FLOOR = 64, FB_WALLS = 128, FB_FAR = 256, FB_DENSE = 512, FB_ROOF = 1024, FB_BASE = 2048, FB_BOX = 4096, FB_WALK = 8192, FB_PLAIN = 16384 }; // (PLAIN: on streets like the old ones, not fitted to them: its street wall goes down into the ground as anyone's, its g is in cm: tools/bake/fits_old.mjs)
 enum { FC_mask, FC_g, FC_cut, FC_over, FC_cap, FC_floor, FC_base, FC_walls, FC_box, FC_walk, FCN };
 static const double SLAB = 1.3, COLUMN = 0.65; // (a platform's thickness; half a column's side)
 SI u32 walkLen(int n);
-// g, cap, floor: quarter metres; base: cm. The rest where it lies in the file
-struct Fit { u32 m; int g0, g1, cap, floor, base, nw; const u8 *cut, *over, *walls, *box, *walk; };
+// g: metres (in the file quarters of one); cap, floor: quarter metres; base: cm. The rest where it lies in the file
+struct Fit { u32 m; double g0, g1; int cap, floor, base, nw; const u8 *cut, *over, *walls, *box, *walk; };
 template <class X> SI X rd_(const u8*& p) { X v; cp_(&v, p, sizeof v); p += sizeof v; return v; }
 struct FitCols { const u8 *p[FCN], *e[FCN]; bool bad;
   // k bytes of column c, taken (0: it has not so many left)
@@ -22,7 +22,7 @@ struct FitCols { const u8 *p[FCN], *e[FCN]; bool bad;
 // the next building's. own: the bake's file, the walls' number not in it: how many it says are its own (city.cpp)
 template <class N> static bool fitNext(FitCols& C, Fit& f, N own) {
   const u8* q = C.take(FC_mask, 2); if (!q) return false; f = Fit(); f.m = rd_<u16>(q); const u32 m = f.m;
-  if (m & FB_G) if ((q = C.take(FC_g, 4))) { f.g0 = rd_<i16>(q); f.g1 = rd_<i16>(q); }
+  if (m & FB_G) if ((q = C.take(FC_g, 4))) { const double k = m & FB_PLAIN ? 100 : 4; f.g0 = rd_<i16>(q) / k; f.g1 = rd_<i16>(q) / k; }
   if (m & FB_CUT) { f.cut = C.p[FC_cut]; f.nw = C.outline(FC_cut); C.outlines(FC_cut); }
   if (m & FB_OVER) { f.over = C.p[FC_over]; C.take(FC_over, 4); C.outlines(FC_over); C.outlines(FC_over); if ((q = C.take(FC_over, 1))) C.take(FC_over, *q * 12); }
   if (m & FB_CAP) if ((q = C.take(FC_cap, 2))) f.cap = rd_<i16>(q);
