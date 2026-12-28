@@ -189,12 +189,12 @@ const CASES = {
     try {
       for (const q of ['low', 'medium', 'high', 'ultra']) {
         const own = { qName: { value: q } }; F = { world: Object.create(W, own) }; hour(); look(P.x, P.y + 20, P.z, P.x + 10, P.y, P.z); const B = await both(ids, F, { caster: casts(q) });
-        const r = await run(B, q === 'low' ? 60 : 30, (i) => { const d = pick([20, 80, 400, 1500]), a = R() * 6.3, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d; look(x, P.y + 4 + R() * R() * 300, z, P.x + jig(60), P.y + 5, P.z + jig(60)); W.t += 0.7; if (i % 3 === 0) hour(); if (i % 4 === 1) { const [h, o] = W.squares.ask(8, (E, q) => E.partHit(P.x + jig(120), P.y + 1 + R() * 4, P.z + jig(120), 8, q)); if (h) down += E.partDown(o[0], o[1], o[2]); } }, { seen });
+        const r = await run(B, q === 'low' ? 60 : 30, (i) => { const d = pick([20, 80, 400, 1500]), a = R() * 6.3, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d; look(x, P.y + 4 + R() * R() * 300, z, P.x + jig(60), P.y + 5, P.z + jig(60)); W.t += 0.7; if (i % 3 === 0) hour(); if (i % 16 === 1) for (let k = 0; k < 400; k++) { const [h, o] = W.squares.ask(8, (E, q) => E.partHit(P.x + jig(120), P.y + 1 + R() * 4, P.z + jig(120), 8, q)); if (h) { down += E.partDown(o[0], o[1], o[2]); break; } } /* (till one is hit: how many blind shots hit goes by the dice. 10 in all, of the 12 in reach) */ }, { seen });
         if (r.bad) bad ||= `${q}, ${r.bad}`; idle += r.idle; frames += q === 'low' ? 60 : 30; B.end(); add(`${q}: nothing refused, nothing left`, await gone(B.N));
       }
       hour(); put('lampsOn', 1); lampMat.opacity = ROAD_U.rLamp.value = 1; look(P.x + 40, P.y + 8, P.z + 40, P.x, P.y + 5, P.z); const B = await both(ids, F, {}); await lives({ ok, add }, B, ids, F);
     } finally { W.W = sky; ROAD_U.rLamp.value = 0; }
-    ok('some were knocked down', down > 3, down); add('drawn, finite', bad, `${frames} frames, ${[...seen].map(([k, v]) => `${k} ${v}`).join(', ')}`); ok('nothing changed, nothing sent', !idle, `${idle}: ${[...noisy]}`); ok('all of it was seen', ['parts_low', 'lamp_pts_low', 'sign_low'].every((k) => [...seen.keys()].some((s) => s.startsWith(k))), [...seen.keys()].join()); W.dispose();
+    ok('some were knocked down', down === 10, down); add('drawn, finite', bad, `${frames} frames, ${[...seen].map(([k, v]) => `${k} ${v}`).join(', ')}`); ok('nothing changed, nothing sent', !idle, `${idle}: ${[...noisy]}`); ok('all of it was seen', ['parts_low', 'lamp_pts_low', 'sign_low'].every((k) => [...seen.keys()].some((s) => s.startsWith(k))), [...seen.keys()].join()); W.dispose();
   },
   // the landing lights: beams and the pool on the ground, over land and sea, low and high, level and steep
   async lamps({ W, ok, add }) {
