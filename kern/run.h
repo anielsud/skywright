@@ -17,13 +17,28 @@ namespace game {
 // quality keeps its content: only the resolution moves. What is slow goes by the frame pacing: Steady 30 holds frames to 33 ms on purpose
 struct Govern {
   static constexpr double HOLD = 1500, SLOW_S = 1.5, FAST_S = 5, FAST_MAX = 120, REGRET = 10000; // (ms between steps; s slow before a step down; s quick before a step up, at first and at most; a step up followed by slow frames within this many ms was a mistake)
+  // where the chip tells how long it took over each picture (the app: tools/native/app/frame.cpp), the size goes down by that and not by the pace: too much for it, it runs flat out, a picture's time goes with its
+  // pixels, and the size that fits is gone to at once. Room it doesn't show: with less to do it runs slower and takes as long (the tablet, 2026-12-27). So up is tried a step at a time, the next try later after one that was too many
+  static constexpr double FULL = 0.92, LATE = 1.05, AIM = 0.9, OVER_S = 0.4, HELD = 1500, ROOM_S = 3, SETTLE = 700, ODD = 1000, WAIT = 30; // (of a picture's due: pictures LATE times that apart, and the chip at more than FULL of it, for OVER_S s is too much (its readings alone jump about, and 30 a second was held at sizes they called too large), AIM is what a smaller size is chosen for; s within it before a step up is tried, at first; ms from a new size until its first pictures are through; no picture takes ODD ms: the app was held up; s between tries at most; ms after a hold-up, as a flight starts, that say nothing)
   double scale, level, ema, fps, slowT, fastT, lastChange, wait, raised; // (raised: when it last went up, NaN: not)
-  void begin() { scale = 1; level = 0; ema = 16.7; fps = 60; slowT = fastT = lastChange = 0; wait = FAST_S; raised = __builtin_nan(""); }
+  double held; // (when a picture last came much later than those before it, NaN: not)
+  double took; // (ms the chip takes over a picture, smoothed; NaN: it doesn't tell)
+  void chip(double ms) { if (ms > 0 && ms < ODD) took = took == took ? took + (lo(100, ms) - took) * 0.15 : lo(100, ms); }
+  bool aim(double dt, double now, bool manual, bool steady) {
+    const double due_ = due(steady), least = manual ? 0.6 : 0.55; if (ema > due_ * LATE) { fastT = 0; if (took > due_ * FULL) slowT += dt; else slowT = 0; } else { slowT = 0; fastT += dt; } if (held == held && now - held < HELD) { slowT = fastT = 0; return false; }
+    if (now - lastChange < SETTLE) return false; double s = scale, l = level;
+    if (slowT > OVER_S) {
+      if (raised == raised && now - raised < REGRET) wait = lo(WAIT, wait * 2); raised = __builtin_nan("");
+      if (s > least + 0.005) s = hi(least, lo(s - 0.04, s * __builtin_sqrt(due_ * AIM / took))); else if (!manual && l < 3 && slowT > SLOW_S) l++; else return false;
+    } else if (fastT > wait && (s < 1 || l > 0)) { if (raised == raised && now - raised >= REGRET) wait = hi(ROOM_S, wait / 2); /* (the last one held) */ if (l > 0) l--; else s = lo(1, s + 0.08); raised = now; } else return false;
+    took *= s * s / (scale * scale); ema = lo(ema, due_); scale = s; level = l; slowT = fastT = 0; lastChange = now; return true;
+  }
+  void begin() { took = held = __builtin_nan(""); scale = 1; level = 0; ema = 16.7; fps = 60; slowT = fastT = lastChange = 0; wait = FAST_S; raised = __builtin_nan(""); }
   static double slow(bool steady) { return steady ? 40 : 22; } static double fast(bool steady) { return steady ? 35 : 17.5; } static double due(bool steady) { return steady ? 33.4 : 16.7; }
   void frame(double ms) { ema += (lo(100, ms) - ema) * 0.05; fps = 1000 / ema; }
   // one step up or down if it's time. tier: 0 Low .. 3 Ultra
   bool step(double ms, double now, bool manual, int tier, bool steady) {
-    if (ms > hi(250, ema * 4)) return false; /* (a hitch, against the recent frames) */ const double dt = lo(0.1, ms / 1000);
+    if (took == took && ms > hi(90, ema * 2.5)) held = now; if (ms > hi(250, ema * 4)) return false; /* (a hitch, against the recent frames) */ const double dt = lo(0.1, ms / 1000); if (took == took) { if (wait == FAST_S) wait = ROOM_S; return aim(dt, now, manual, steady); }
     if (ema > slow(steady)) { slowT += dt; fastT = 0; } else if (ema < fast(steady)) { fastT += dt; slowT = 0; } else slowT = fastT = 0;
     if (now - lastChange < HOLD) return false;
     if (slowT > SLOW_S) {
@@ -319,6 +334,7 @@ EX(rnGovern) double* rnGovern(Sortie* S) { return &S->Q.scale; }
 // (the governor alone, for runk.js and autoquality.js: a frame of ms at `now`; fresh: begun again)
 EX(rnGovernNew) Govern* rnGovernNew() { Govern* Q = (Govern*)halloc(sizeof(Govern)); Q->begin(); return Q; }
 EX(rnGovernStep) int rnGovernStep(Govern* Q, double ms, double now, int manual, int tier, int steady, int fresh) { if (fresh) { Q->begin(); return 0; } Q->frame(ms); return Q->step(ms, now, manual != 0, tier, steady != 0); }
+EX(rnGovernChip) void rnGovernChip(double* scale, double ms) { ((Govern*)scale)->chip(ms); } // (as rnGovern or rnGovernNew has it: scale is its first)
 EX(rnGovernDown) int rnGovernDown(Govern* Q, int steady) { return Q->struggling(steady != 0); }
 EX(rnGovernNext) int rnGovernNext(int tier, double active, double bad, double full, double gpu, int steady) { return Govern::next(tier, active, bad, full, gpu, steady != 0); }
 EX(rnText) char* rnText(Sortie* S, int which) { return which == 0 ? S->cfg : which == 1 ? S->names : which == 2 ? S->title : S->outcome; }

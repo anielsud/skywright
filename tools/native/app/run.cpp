@@ -16,7 +16,7 @@
 struct Sortie; struct Mixer; struct Pace; struct RoState; struct Yard; struct WindAlone;
 extern "C" {
 Sortie* game_rnNew(void* B, Mixer*, Pace*); const char* game_rnNames(); char* game_rnText(Sortie*, int which); int game_rnDo(Sortie*); int game_rnTick(Sortie*, double now, double t); int game_rnStep(Sortie*, double dt); int game_rnSettle(Sortie*, double now, int what, double first, int under, int early, int paint);
-double game_rnShare(const Sortie*); void game_rnFailed(Sortie*, const char* why); void game_rnBetter(Sortie*); void game_rnBid(Sortie*, int what, double a, const char* text); void game_rnTell(Sortie*, int what, double a, double b, double c, const char* text); void game_rnPaint(Sortie*, double load, double left, double all); int game_rnFlight(Sortie*); int game_rnHangar(Sortie*, int want, int other);
+double game_rnShare(const Sortie*); double* game_rnGovern(Sortie*); void game_rnGovernChip(double* scale, double ms); void game_rnFailed(Sortie*, const char* why); void game_rnBetter(Sortie*); void game_rnBid(Sortie*, int what, double a, const char* text); void game_rnTell(Sortie*, int what, double a, double b, double c, const char* text); void game_rnPaint(Sortie*, double load, double left, double all); int game_rnFlight(Sortie*); int game_rnHangar(Sortie*, int want, int other);
 Mixer* game_sndNew(void* B, uint32_t seed); void game_sndBegin(Mixer*, double flight, int running); void game_sndNow(Mixer*, double now); Pace* game_pzNew(); void game_pzUndrawn(Pace*); int game_rnSees(const Sortie*); RoState* game_roNew(void* B); double p_clock();
 void game_worldIn(OnePlace*);
 const double* game_plSay(); OnePlace* game_wmNew(PlaceData*, int tier, uint32_t seed, const double* d, int what, void* lay); int game_wmMore(OnePlace*, double ms); const char* game_wmWhy(OnePlace*); void game_wmAgain(OnePlace*, uint32_t seed); void game_wmEnd(OnePlace*); void game_wmNear(OnePlace*, const double* cam); void crewStart(int n); // (kern/placeWhole.h, kern/native/crew.cpp)
@@ -104,6 +104,7 @@ void runMake(void* border, const char* parts, unsigned bytes) {
 }
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); double *e = const_cast<double*>(R.out.eye), was[7]; if (R.held && e) { memcpy(was, e, sizeof was); memcpy(e, R.held, sizeof was); } /* (a test's camera: the sun's flare as it sees it) */ const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); if (R.held && e) memcpy(e, was, sizeof was); game_worldIn(nullptr); return o; }
+void runChip(double ms) { if (R.S) game_rnGovernChip(game_rnGovern(R.S), ms); }
 void runDrew(const double* d, double gpuMs) { if (R.out.skips) return; /* (no frame of the game's: the last one's still stand) */ memcpy(R.drew, d, sizeof R.drew); if (!R.S) return; R.n("drew") = d[4]; R.n("gpuMs") = gpuMs; if (d[4] == 0) game_pzUndrawn(R.P); }
 bool runHangar(bool want, bool other) { return !R.S || game_rnHangar(R.S, want, other) != 0; }
 bool runSmooth() { return R.out.smooth; }
