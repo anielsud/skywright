@@ -1,6 +1,6 @@
 // The Settings and How to play windows.
 import { CHANGELOG } from '../changelog.js';
-import { ANDROID_APP, androidBrowser } from './updates.js';
+import { ANDROID_APP, androidBrowser } from './appOffer.js';
 import { kindOf, isLand } from './words.js';
 import { ui } from './ui.js';
 
