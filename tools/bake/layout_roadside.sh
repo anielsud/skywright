@@ -10,6 +10,11 @@ if [ -z "$2" ] && [ -d "$H/../../assets/real/$P/round" ]; then
   "$B/parts" add "$T" "$B/lamps"; node "$H/squares_index.mjs" "$H/../../assets/real/$P/squares.json" --round "$T"; exit 0
 fi
 index() { cp "$T.json" "$B/was.json"; node "$H/squares_index.mjs" "$T" --country --as "$B/was.json"; }
+if [ -f "$T/p/names.txt" ] && grep -qxv road_lamp "$T/p/names.txt"; then # (its railways' track is a set of parts too: the lamps come beside it)
+  clang++ -std=c++17 -O2 "$H/parts.cpp" -lz -o "$B/parts"; (cd "$H/../.." && node --import ./tools/test/node/setup.mjs tools/bake/roadside.mjs "$P" "$B/lamps")
+  grep -qx road_lamp "$T/p/names.txt" || { "$B/parts" library "$B/lamps.gz" "$H/parts.txt" "$B/lamps"; "$B/parts" join "$B/all.gz" "$T/parts.gz" "$B/lamps.gz"; cp "$B/all.gz" "$T/parts.gz"; }
+  "$B/parts" add "$T" "$B/lamps"; index; exit 0
+fi
 rm -rf "$T/p" "$T/parts.gz"; index # (without the lamps of a bake before: the old roads leave out those the squares have)
 clang++ -std=c++17 -O2 "$H/parts.cpp" -lz -o "$B/parts"; (cd "$H/../.." && node --import ./tools/test/node/setup.mjs tools/bake/roadside.mjs "$P" "$B/lamps")
 mkdir -p "$T/p"; "$B/parts" library "$T/parts.gz" "$H/parts.txt" "$B/lamps"; "$B/parts" squares "$T" "$B/lamps"

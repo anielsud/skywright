@@ -11,7 +11,8 @@ export const STAMPS = /* stamps */ {
   },
   "lauterbrunnen": {
     "net": "29befe2bfe290dacb9597277:127ce35d:388e6b1c",
-    "layout": "3737646:c5d51b49"
+    "layout": "3737646:c5d51b49",
+    "roadside": "29befe2bfe290dacb9597277:127ce35d:388e6b1c:f313629a"
   },
   "canyon": {
     "net": "c7d61894b48cfa8700a9a925:127ce35d:af41c367",

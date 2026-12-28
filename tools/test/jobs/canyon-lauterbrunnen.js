@@ -109,6 +109,8 @@ export async function run(T) {
     return wiringChecks(T, started.filter((s) => s.location === 'canyon'));
   });
 
+  await T.step('canyon: road worker: ribbons as the page builds them', () => roadWorkerCheck(T)); // (off a city: skirts and overlaps too, #404; the last place with old roads)
+
   // ---------------- Lauterbrunnen ----------------
   let c187 = null;
   await T.step(`${L}: build + Rocket on the pad`, async () => {
@@ -118,7 +120,6 @@ export async function run(T) {
     T.checks(rocketChecks(r));
     return `start ${r.start}, ${r.burn.height.toFixed(0)} m up after ${r.burn.seconds.toFixed(1)} s; ${T.since(c187).programs} programs added`;
   });
-  await T.step(`${L}: road worker: ribbons as the page builds them`, () => roadWorkerCheck(T)); // (off a city: skirts and overlaps too, #404)
   await T.step(`${L}: flora worker: cells as the page makes them`, () => floraWorkerCheck(T)); // (#404 step 5)
 
   await T.step(`${L}: sweep: scene drawn + #187`, async () => {

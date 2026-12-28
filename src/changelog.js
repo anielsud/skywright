@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.508.0', items: [
+    "The Jungfrau is a slightly smaller download, and it looks just the same.",
+  ] },
   { v: '1.507.0', items: [
     "The Grand Canyon has all-new ground: real rock ledges and cliffs you can fly right up to, and much sharper photos of the ground below you.",
     "The canyon's far cliffs are now red and layered, instead of white and brown.",
