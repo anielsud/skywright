@@ -56,7 +56,7 @@ export function damage(S) {
   for (const c of W.flora.cells.values()) {
     if (!c.data || nt >= 25) continue;
     const d = c.data, p = { x: d[0], y: d[1] + 0.5, z: d[2] };
-    if (W.kern.hits.fell(p)) { touched.trees.push({ p }); nt++; }
+    if (W.kern.hits.fell(p)) { touched.trees.push({ p, look: d[4] }); nt++; }
   }
   return { buildings: list.length, trees: nt };
 }
@@ -74,8 +74,9 @@ export function whole(S) {
     if (Math.abs(e[3] - h) > 1e-6) bad.push(`${e.dk} height ${e[3].toFixed(1)} != ${h.toFixed(1)}`);
   }
   // (each at its foot as it is now: the ground under one settles as its finer chunk comes in, the tree with it)
-  const foot = new Map(), key = (x, z) => x + ',' + z; for (const c of W.flora.cells.values()) if (c.data) foot.set(key(c.data[0], c.data[2]), c.data[1]);
-  let up = 0; for (const { p } of touched.trees) { const y = foot.get(key(p.x, p.z)); if (y === undefined) continue; if (W.treeHit({ x: p.x, y: y + 0.5, z: p.z }) === 1) up++; else bad.push(`tree at ${p.x}, ${p.z} still flat`); }
+  /* (and only where the same plant still is: the ground's own kind, come in with it, may have made it another, a rock) */
+  const foot = new Map(), key = (x, z) => x + ',' + z; for (const c of W.flora.cells.values()) if (c.data) foot.set(key(c.data[0], c.data[2]), [c.data[1], c.data[4]]);
+  let up = 0; for (const { p, look } of touched.trees) { const [y, now] = foot.get(key(p.x, p.z)) || []; if (now !== look) continue; if (W.treeHit({ x: p.x, y: y + 0.5, z: p.z }) === 1) up++; else bad.push(`tree at ${p.x}, ${p.z} still flat`); }
   if (up < touched.trees.length / 2) bad.push(`only ${up} of ${touched.trees.length} trees standing there`);
   const d = damaged(S);
   for (const k of ['buildings', 'slots', 'anims', 'proxies', 'fires', 'flattened', 'lowered', 'flagged']) if (d[k]) bad.push(`${k}: ${d[k]}`);
