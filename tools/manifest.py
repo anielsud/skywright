@@ -56,34 +56,10 @@ ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
 ROOT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(__file__), '..'))
 DIRS = ['assets', 'tex']
 SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')  # assets/gfx/: the render core's compiled materials (#642); not loaded by the game yet, so not in the launch download until the core ships
-# a place that has let go of its old roads (kern/roadside.h): their files are for the bakes and the tests, no game opens them; and what stands on its squares, street lamps only, is seen from afar: with the rest of the place, not when one comes near
+# the places on squares (kern/roadside.h): what no game opens is not on the site's list; and what stands on their squares, street lamps only, is seen from afar: with the rest of the place, not when one comes near
 ASIDE = tuple(f'assets/real/{p}/' for p in sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.exists(os.path.join(ROOT, 'assets/real', p, 'roadside.bin.gz'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()
 LAMPS = tuple(d for d in ASIDE if 'bed' in json.load(open(os.path.join(ROOT, d, 'squares.json'))))  # (a city's have all that stands in its streets)
-SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'lanes.bin.gz', 'setbacks.bin.gz', 'layout/'))
-
-
-def left(place):
-    """what is still opened of a place's old layout besides its index: all of it (0); nothing (1): its squares are made of all of it (`bed`); or (2), a city whose index has all the land round it too
-    (tools/bake/squares_index.mjs --round --all), its chunks for their streets' lines, which the buildings no bake has fitted stand back from (kern/cityHost.h stripAsk): not their fine points; and not those
-    either where every building is fitted (`every`)"""
-    f = os.path.join(ROOT, 'assets/real', place, 'squares.json')
-    X = json.load(open(f)) if os.path.exists(f) else {}
-    round_ = X.get('round', {}).get('all') is True
-    return 1 if X.get('bed') and X.get('n') or round_ and X.get('every') else 2 if round_ else 0
-
-
-# (the rest of its old roads' chunks are opened by nobody: the bakes read them; their index is still asked which there were)
-PLACES = sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else []
-CHUNKS = re.compile('assets/real/(?:(?:%s)/layout/(?!index\\.json$)|(?:%s)/layout/.*\\.p[0-9a-f]+\\.bin\\.gz$)' % tuple('|'.join(p for p in PLACES if left(p) == k) or '(?!)' for k in (1, 2)))
-
-
-def baked_in(p):
-    """has a place its fine cliffs in its squares (tools/bake/SQUARES.md, rugged ground)? Then its cliff.bin.gz is for the bakes only"""
-    f = os.path.join(ROOT, 'assets/real', p, 'squares.json')
-    return os.path.exists(f) and bool(json.load(open(f)).get('g'))
-
-
-SKIP += tuple(f'assets/real/{p}/cliff.bin.gz' for p in (sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()) if baked_in(p))
+SKIP += tuple(d + f for d in ASIDE for f in ('roads.bin.gz', 'roads.json', 'cliff.bin.gz'))  # (for tools/realworld/swissheights.py, demground.py and tools/bake/ground.sh)
 PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).+\.(html|js|css|svg|webmanifest)$')  # (sw.js: the app has no service worker)
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bake-only.json')) as f:
     BAKE = set(json.load(f))  # the game never loads these (the bakes and tests do): suite pagefiles
@@ -127,7 +103,7 @@ def read(dirs, skip=()):
             for fn in sorted(fns):
                 p = os.path.join(dp, fn)
                 rel = os.path.relpath(p, ROOT).replace(os.sep, '/')
-                if rel.startswith(skip) or fn.startswith('.') or CHUNKS.match(rel):
+                if rel.startswith(skip) or fn.startswith('.'):
                     continue
                 files.append(one(rel))
     return sorted(files, key=lambda f: f[0])

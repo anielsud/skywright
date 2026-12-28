@@ -19,7 +19,7 @@ function boxOf(e) {
 // every building within r of (x, z): { x, z, ux, uz, hl, hw, y0, y1, e }
 export function buildings(W, x, z, r) {
   const T = W.towns, out = [], seen = new Set();
-  // (an entry's own box first, with room to spare: New York's e.parts are made on first read (setback.js), and reading
+  // (an entry's own box first, with room to spare: New York's e.parts are made on first read (finer.h), and reading
   // them for every building in the city, as this did for the nyc job's crash, cost 7-9 s and made 150,000 of them)
   const add = (e) => { if (seen.has(e) || !(e[3] > 0)) return; seen.add(e); const o = boxOf(e), d = Math.hypot(o.hl, o.hw); if (Math.hypot(o.x - x, o.z - z) >= r + 2 * d + 50) return; for (const b of e.parts || [o]) if (Math.hypot(b.x - x, b.z - z) < r + Math.hypot(b.hl, b.hw)) out.push({ ...b, y0: e[1], y1: e[1] + e[3], e }); }; // (an irregular building: each of its own boxes, e.parts)
   const g = T.city ? T.city.grid : T.grid;
@@ -174,7 +174,7 @@ export const STANDINS = {
   street: { x: 0, z: 0, yaw: 0, hl: 12, hw: 8, y0: 0, h: 20 },
   osm: { x: 400, z: 0, yaw: 0.47, hl: 9, hw: 6, y0: 0, h: 9 },
   tower: { x: 800, z: 0, yaw: 0, hl: 15, hw: 15, y0: 1.5, h: 120 },
-  // an L as setback.js footBoxes makes it: two boxes of one building (e.parts), overlapping; driven into where the
+  // an L as citySetback.h makes it: two boxes of one building (e.parts), overlapping; driven into where the
   // wall they share passes from one box to the other (the seam)
   lshape: { x: 1200, z: 0, yaw: 0.3, hl: 12, hw: 4, y0: 0, h: 15, parts: [[0, 0, 12, 4], [-8, 8, 4, 8]], seam: [-12, 4, -1, 0] },
 };

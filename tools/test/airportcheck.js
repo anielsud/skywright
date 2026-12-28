@@ -1,6 +1,7 @@
 // The airport's furniture (src/airportKit.js, #227): built at every place, nothing solid on a runway, taxiway or the
-// apron, lamps and signs at sensible heights over the real ground, the landside gate where roads.js expects it, and
+// apron, lamps and signs at sensible heights over the real ground, the landside gate where the roads meet it, and
 // a budget on what the airfield adds (triangles). Node tier: builds each place's World (node/world.mjs).
+import * as THREE from 'three';
 import { worldAt } from './node/world.mjs';
 import { LOCATIONS, STANDS, RWY } from '../../src/world.js';
 import { airportOf } from './built.js';
@@ -29,14 +30,14 @@ export async function runCase(c) {
     if (W.isPaved(x, z) || W.groundAt(x, z).type === 'runway') { bad.push(`(${Math.round(s.x)}, ${Math.round(s.z)}) ${s.hx.toFixed(1)} x ${s.hz.toFixed(1)}`); i = j = 9; }
   }
   check('nothing solid on runways, taxiways or apron', !bad.length, bad.slice(0, 6).join('; '));
-  // everything inside the box real places' buildings and the road network keep clear of (realBuildings.js, roads.js)
+  // everything inside the box real places' buildings and the road network keep clear of (realBuildings.js)
   const out_ = K.solids.filter((s) => [[-1, -1], [-1, 1], [1, -1], [1, 1]].some(([a, b]) => !inAirport(s.x + a * s.hx, s.z + b * s.hz))).map((s) => `(${Math.round(s.x)}, ${Math.round(s.z)})`);
   check('inside the airport no-go box', !out_.length, out_.slice(0, 6).join('; '));
   // lamps: above the ground under them, and not on stilts
   const lamps = [];
   for (let i = 0; i < LP.length; i += 3) { const [x, ly, z] = LP.subarray(i, i + 3), red = LC[i + 1] < 0.5, g = Math.max(W.heightAt(x, z), W.waterLevel); if (ly < g + 0.2 || ly > Math.max(g, y) + (red ? 20 : 9)) lamps.push(`(${Math.round(x)}, ${Math.round(z)}) ${(ly - g).toFixed(1)} m`); }
   check('lamps 0.2-9 m over the ground (masts 20)', !lamps.length, lamps.slice(0, 6).join('; '));
-  // landside gate: outside roads.js's airport no-go box edge, at runway height (none on Bora Bora's islet)
+  // landside gate: outside the airport no-go box's edge, at runway height (none on Bora Bora's islet)
   const gate = airportGate(W.loc);
   check('landside gate', c.id === 'islands' ? gate === null : gate && gate.x === KEEP_PARTS[1][1] && gate.h === y, JSON.stringify(gate));
   // the ground (airportGround.js): fence clear of pavement and the approach lights, the road out to the gate on level
@@ -48,7 +49,7 @@ export async function runCase(c) {
     const off = G.roadPts.map(([x, z]) => [x, Math.abs(W.heightAt(x, z) - y)]).filter(([, d]) => d > 0.6);
     check('landside road level to the gate', !off.length, off.slice(0, 4).map(([x, d]) => `x ${x}: ${d.toFixed(1)} m`).join('; '));
   }
-  const t = W.infieldTint;
+  if (!W.infieldTint) W.baseColor(0, 0, 0, 0, new THREE.Color()); const t = W.infieldTint; /* (worked out as it is first wanted) */
   check('infield tint is ground, not sea or concrete', t.g >= t.b * 1.05 && t.r >= t.b, t.getHexString());
   // ground equipment: off the runways and taxiways, clear of the apron vehicles' loop (vehicles.js: x 120 / 250, z +-128)
   const loop = (q) => (Math.abs(q.z) < 128 + q.hz && (Math.abs(q.x - 120) < q.hx + 2.5 || Math.abs(q.x - 250) < q.hx + 2.5)) || (q.x > 120 - q.hx && q.x < 250 + q.hx && Math.abs(Math.abs(q.z) - 128) < q.hz + 2.5);

@@ -5,7 +5,8 @@
 // they are worked out (finer.h), are kept here too, and go with its tile. A city's is in the session's module and read by a World's too (kern/hits.h):
 // only the module that made it may add to it, drop from it or free it.
 #pragma once
-#include "stream.h"
+#include "world.h"
+#include "row.h"
 namespace game {
 struct Block { double x, z, ux, uz, hl, hw; };
 static inline bool inBlock2(const Block& b, double x, double z) { const double dx = x - b.x, dz = z - b.z; return ab(dx * b.ux + dz * b.uz) < b.hl && ab(-dx * b.uz + dz * b.ux) < b.hw; }

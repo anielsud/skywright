@@ -15,8 +15,7 @@ is ready (`kern/setup.h`), out of what C++ has already: `WaterBed` (the ripples,
   its own should take a value in this scheme.
 - **One set of numbers, several programs.** The water's numbers are one set (`Sea::numbers`, from `WaterBed` and `FarWater` as they are that frame), read by an instance for each program (the plane, the shore, water whose corners know their depth), and by one more with a
   city's ponds' own colours. An instance is made for the first piece that needs it.
-- **Meshes that stream.** The layout's chunks know which water is drawn (`kern/chunks.h`: a fine chunk's own, a square's coarse chunks' together) and count what comes and goes (`ver`); the sea (`kern/waters.h`) takes it up from
-  there in that same frame, a lone chunk's from where it lies. Which chunks the sea is left out of, C++ reads from the layout's own window (`kern/stream.h`).
+- **Water that streams** is its squares' (`kern/squares.h`, drawn with the squares' water): the sea is left out where a square is.
 - **The puffs** are laid out, lit, wrapped round the camera and sorted in C++ (`CloudField`, kern/skies.h; the World holds a handle of it), and sent only when the sort is made again (25 m of the camera's way, or new light). The World reads back
   only the clouds' middles, for its thermals.
 - **The drops** are kept and moved in C++. The World says how far they have moved since the last frame drawn, so a step costs it a few sums and the drops move once a frame.

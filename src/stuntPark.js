@@ -28,7 +28,7 @@ export function inStuntCut(plan, x, z) {
 export function planStunts(w) {
   const { E, p } = w.real, d = new Float64Array(E.memory.buffer, E.pdSites(p) >>> 0, 52), [there, x, z, yaw, link, nPads, nCuts] = d, rows = (at, n, of) => Array.from({ length: n }, (_, k) => Object.fromEntries(of.map((f, i) => [f, d[at + k * of.length + i]])));
   if (!there) { console.warn(`[stunts] no site pinned for the stunt park at ${w.loc.id} (kern/looks.h)`); return null; }
-  const pads = rows(7, nPads, ['x', 'z', 'c', 's', 'hx', 'hz', 'h', 'blend', 'fill']).map(({ h, blend, fill, ...P }) => ({ ...P, blend, h, fill })), cut = rows(34, nCuts, ['x', 'z', 'c', 's', 'hx', 'hz']); // (the pads' fields in this order: tools/bake/network.mjs stamps the roads with their text)
+  const pads = rows(7, nPads, ['x', 'z', 'c', 's', 'hx', 'hz', 'h', 'blend', 'fill']).map(({ h, blend, fill, ...P }) => ({ ...P, blend, h, fill })), cut = rows(34, nCuts, ['x', 'z', 'c', 's', 'hx', 'hz']);
   return { park: { x, z, yaw, h: pads[0].h, link }, pads, cut };
 }
 

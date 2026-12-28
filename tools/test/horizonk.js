@@ -5,7 +5,7 @@ import { show } from '../../src/showK.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FAR as NYC } from './farfile.js';
-export const nodeSuite = { files: ['kern/horizon.h', 'kern/cityDraw.h', 'kern/pen.h', 'kern/game.cpp', 'src/farCity.js', 'tools/test/ref/cityDraw.js', 'tools/test/ref/farCityK.js', 'tools/test/tapecore.js', 'tools/test/horizonk.js', 'tools/test/farfile.js', 'assets/real/nyc/farcity.bin.gz'], headless: true };
+export const nodeSuite = { files: ['kern/horizon.h', 'kern/cityDraw.h', 'kern/pen.h', 'kern/game.cpp', 'src/farCity.js', 'tools/test/ref/cityDraw.js', 'tools/test/ref/farCityK.js', 'tools/test/tapecore.js', 'tools/test/horizonk.js', 'tools/test/farfile.js'], headless: true };
 export const cases = () => [{ id: 'low', cost: 4 }, { id: 'late', cost: 2 }];
 export async function runCase(c) {
   const { decodeFarCity, FarCity } = await import('./ref/farCityK.js'), { CityK, KINDS } = await import('./ref/cityDraw.js'), { Pen } = await import('../../src/gfx/pen.js'), { TapeCore } = await import('./tapecore.js'), { mulberry32 } = await import('../../src/noise.js');

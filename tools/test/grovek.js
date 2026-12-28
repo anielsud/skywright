@@ -61,8 +61,8 @@ const shownBad = (C, x, y, z) => { for (const s of kinds(C).models) if (s.shown 
 // one lane between the trees and the grass (a device with one or two workers), answered between frames: they take turns (src/flora.js update). The
 // trees asked first every frame, and the grass came when 10,000 cells were done
 async function turns(add) {
-  const { nodeWorld } = await import('./node/world.mjs'), { STEP } = await import('../../src/stepClock.js'), lazy = globalThis.SKY_LAYOUT_LAZY; globalThis.SKY_LAYOUT_LAZY = false;
-  const { world: W } = await nodeWorld('islands', 'high'); globalThis.SKY_LAYOUT_LAZY = lazy; const F = W.flora, was = STEP.on, got = [], jobs = [];
+  const { nodeWorld } = await import('./node/world.mjs'), { STEP } = await import('../../src/stepClock.js');
+  const { world: W } = await nodeWorld('islands', 'high'); const F = W.flora, was = STEP.on, got = [], jobs = [];
   const { E } = noWorld(), q = E.jqNew(1) >>> 0, lane = { st: { init: true } }; F.fwL = { pool: { q }, lanes: [lane], post: (l, n, m) => { got.push(m.type); jobs.push(m); }, stop() {} }; F.fw = () => F.fwL; F.E.gnLanes(F.p, q, E.jqBegin(q));
   const cam = W.startPos ? W.startPos.clone() : new (await import('three')).Vector3(0, 0, 0); cam.y = W.sampleGrid(cam.x, cam.z) + 3; F.cover.drawn = true; F.reset(); F.cover.lawn.clear();
   STEP.on = false; try { for (let k = 0; k < 12; k++) { F.update(cam, 1000); for (const m of jobs.splice(0)) { E.jqBack(q, m.id, 0); F.fwReply({ id: m.id, bufs: [new ArrayBuffer(640), new ArrayBuffer(72)] }); } } /* (nothing grows in any of them) */ } finally { STEP.on = was; }

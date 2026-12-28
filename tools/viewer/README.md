@@ -33,11 +33,9 @@ and any of the game's own flags (`layout=0`, `laywalls=0`, `setbacks=0`, ...).
   up: forward; a mouse wheel moves forward/back).
 - W/A/S/D or arrows: move (Shift: 4x faster; speed grows with height). Q/E: down/up.
 - `[` / `]`: previous / next item in the list; click an item to jump there.
-- Click the scene: a pin at that surface point (x, z, height, chunk, the layout's surface kind there, the nearest ways)
+- Click the scene: a pin at that surface point (x, z, height, square, the surface's kind there, the nearest ways)
   with a note box; Save sends it to the server.
-- Bottom left: camera x, z, the crosshair's point and height, chunk `ix,iz` (500 m) and whether it has **meshed**: red
-  `NOT MESHED` means the layout's chunk there isn't drawn (you're looking at today's roads), with a count of unmeshed
-  chunks round it. "Copy link to this view" puts a viewer URL for the current pose on the clipboard (the link's `p=`
+- Bottom left: camera x, z, the crosshair's point and height, square `ix,iz` (400 m) and whether it is **in**, with a count of those round it that are not. "Copy link to this view" puts a viewer URL for the current pose on the clipboard (the link's `p=`
   list kept).
 
 ## Pins

@@ -1,4 +1,4 @@
-// The file of the fitted buildings (src/cityFits.js, kern/cityFit.h) taken apart building by building and put together again, for the tools that add to one: fits_old.mjs, fits_keep.mjs.
+// The file of the fitted buildings (src/cityFits.js, kern/cityFit.h) taken apart building by building and put together again, for the tool that adds to one: fits_keep.mjs.
 import { pack } from './pieces.mjs';
 
 export const FCN = 10, PLAIN = 16384, NONE = { m: 1, c: [Buffer.from([1, 0]), ...Array(FCN - 1).fill(Buffer.alloc(0))], bad: 0, none: true }; // (NONE: looked at, nothing to say)

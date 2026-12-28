@@ -1,4 +1,4 @@
-// Node suite: what a place is set up with as a flight starts, in C++: in all four places and on the new roads' squares, at low and
+// Node suite: what a place is set up with as a flight starts, in C++: in all four places, on their squares, at low and
 // ultra, the cars (kern/cars.h), a flight on a road's start (kern/roadStart.h), the trees and the grass (kern/flora.h) over a
 // scripted flight, with and without workers; and New York's crowd (kern/crowd.h).
 import * as THREE from 'three';
@@ -13,20 +13,20 @@ import { Runner, GROUND, WOODS } from '../../src/jobsK.js';
 import { STEP, stepping } from '../../src/stepClock.js';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-export const nodeSuite = { files: ['kern/cars.h', 'kern/flora.h', 'kern/crowd.h', 'src/crowd.js', 'kern/living.h', 'kern/roadStart.h', 'src/flora.js', 'kern/placeTrees.h', 'src/landStart.js', 'kern/lanes.h', 'src/vehicles.js', 'src/roadLanes.js', 'src/trafficK.js', 'tools/test/settingk.js'], headless: true };
-export const cases = () => ['nyc', 'islands', 'canyon', 'lauterbrunnen'].map((world) => ({ id: world, world, cost: world === 'nyc' ? 8 : 3 })).concat({ id: 'new roads', cost: 10 });
+export const nodeSuite = { files: ['kern/cars.h', 'kern/flora.h', 'kern/crowd.h', 'src/crowd.js', 'kern/living.h', 'src/flora.js', 'kern/placeTrees.h', 'src/landStart.js', 'kern/driving.h', 'src/vehicles.js', 'src/trafficK.js', 'tools/test/settingk.js'], headless: true };
+export const cases = () => ['nyc', 'islands', 'canyon', 'lauterbrunnen'].map((world) => ({ id: world, world, cost: world === 'nyc' ? 12 : 4 }));
 
 const TIERS = [['low', 'low'], ['high', 'ultra']];
 export async function runCase(c) {
-  const { worldAt, nodeWorld, squaresAt } = await import('./node/world.mjs'), { world: W } = c.world ? await worldAt(c.world) : await nodeWorld('nyc', 'low', { squares: true }), out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  if (!c.world) { const { pos } = roadStart(W); await squaresAt(W, pos.x, pos.z); } /* (New York on the new ground's squares, as the game has it) */
+  const { worldAt, settle } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
+  const at = roadStart(W).pos; settle(W, at.x, at.z);
   for (const [base, tier] of TIERS) {
-    const w = Object.create(W, { qBase: { value: base }, qName: { value: tier } }), V = new Vehicles(new Stage(), w); V.disposed = true; const at = c.world ? null : roadStart(W).pos;
-    if (at) for (let i = 0; i < 100; i++) { w.t += 0.1; V.update(0.1, { x: at.x, y: 20, z: at.z }); } /* (on the squares' own lanes they come in as it goes: kern/driving.h) */
-    const lanes = at ? V.K.driven() : [], old = V.cars.filter((q) => q.path), driving = [...old, ...lanes], odd = lanes.filter((q) => ![q.s, q.v, q.x, q.y, q.z, q.yaw].every(Number.isFinite)).length + old.filter((q) => !Number.isFinite(q.s + q.v + q.want) || !(q.path.total > 0)).length + V.parked.filter((q) => !Number.isFinite(q.p.x + q.p.y + q.p.z + q.s + q.c)).length;
-    add(`${tier}: cars on the roads, and parked`, (at ? lanes : driving).length > 3 && !odd, `${driving.length} driving, ${V.parked.length} parked, ${odd} with numbers that aren't`); V.dispose();
+    const w = Object.create(W, { qBase: { value: base }, qName: { value: tier } }), V = new Vehicles(new Stage(), w); V.disposed = true;
+    for (let i = 0; i < 100; i++) { w.t += 0.1; V.update(0.1, { x: at.x, y: 20, z: at.z }); } /* (on the squares' own lanes they come in as it goes: kern/driving.h) */
+    const lanes = V.K.driven(), odd = lanes.filter((q) => ![q.s, q.v, q.x, q.y, q.z, q.yaw].every(Number.isFinite)).length + V.parked.filter((q) => !Number.isFinite(q.p.x + q.p.y + q.p.z + q.s + q.c)).length;
+    add(`${tier}: cars on the roads, and parked`, lanes.length > 3 && !odd, `${lanes.length} driving, ${V.parked.length} parked, ${odd} with numbers that aren't`); V.dispose();
   }
-  starts(W, add); for (const q of ['low', 'ultra']) flight(W, q, add); workers(W, add); if (!c.world) { crowds(W, add); W.dispose(); }
+  starts(W, add); for (const q of ['low', 'ultra']) flight(W, q, add); workers(W, add); if (c.id === 'nyc') crowds(W, add);
   return out;
 }
 
@@ -50,10 +50,10 @@ function crowds(W, add) {
 const file = () => new Uint8Array(gunzipSync(readFileSync(new URL('../../assets/real/nyc/trees.bin.gz', import.meta.url))));
 // one of a World at a quality
 function grown(W, q) {
-  const w = Object.create(W, { qName: { value: q }, group: { value: new Stage() }, flora: { value: null, writable: true } }), was = [W.layout?.on, W.squares?.planted?.length], f = new Flora(w, true);
+  const w = Object.create(W, { qName: { value: q }, group: { value: new Stage() }, flora: { value: null, writable: true } }), was = W.squares.planted.length, f = new Flora(w, true);
   f.cover.drawn = true; f.tilesDirty = true;
   const street = () => f.street(file());
-  return { w, f, street, end() { f.over = true; f.dispose(); if (was[1] != null) W.squares.planted.length = was[1]; } };
+  return { w, f, street, end() { f.over = true; f.dispose(); W.squares.planted.length = was; } };
 }
 const placeAt = (W) => { const p = W.loc.id === 'nyc' ? roadStart(W)?.pos : null; return p ? { x: p.x, z: p.z } : { x: W.runway?.x || 0, z: (W.runway?.z || 0) + 400 }; };
 function flight(W, q, add) {

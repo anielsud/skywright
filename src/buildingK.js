@@ -1,4 +1,4 @@
-// A World's build in the game's module (kern/place.h): the steps in their order, the height grids, the roads into them, the ground's surface, the terrain's skin and shadow, the water's picture and shore, the
+// A World's build in the game's module (kern/place.h): the steps in their order, the height grids, what the roads levelled of them, the terrain's skin and shadow, the water's picture and shore, the
 // place's chance. All of it lies in the World's own place there (worldK.js ownPlace), which the World stands on afterwards. Here: which step is the page's, and what it reads of the rest.
 import { WorldK, ownPlace } from './worldK.js';
 import { fieldOf } from './fieldK.js';
@@ -11,23 +11,20 @@ import { townsHow } from './villageK.js';
 import { skyHow } from './realCity.js';
 import { strideOf } from './crowd.js';
 
-const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, STORED, HELI] = [8, 128, 512], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
+const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, HELI] = [8, 512], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
 // (kern/place.h plSay, in its order: _: where something lies)
-const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_cityT', 'dR', 'dSt', '_seg', '_segStart', '_ids', '_cs', '_sf', 'segs', 'nC', 'nIds', 'S', 'B', '_cells', '_points', 'i0', 'j0', 'nI', 'nJ', 'points',
-  '_walls', 'walls', '_tubes', 'tubes', '_near', '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_net', 'junctions', '_wx', '_sky', 'nNear', '_here', '_close', 'stands', 'plazas', '_grown'];
+const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_cityT', 'dR', 'dSt', '_cells', '_points', 'i0', 'j0', 'nI', 'nJ', 'points',
+  '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_wx', '_sky', '_here', '_close', 'stands', 'plazas', '_grown'];
 
 export class BuildingK {
-  // o: { time, moon (its age), weather: what it starts with; start: where, about ([x, z]; null: nowhere), by helicopter (heli); stored: its roads are their file's }
+  // o: { time, moon (its age), weather: what it starts with; start: where, about ([x, z]; null: nowhere), by helicopter (heli) }
   constructor(w, o) {
     this.w = w; const F = fieldOf(w.real), E = (this.E = ownPlace()), at = E.halloc(48) >>> 0; F.place(w); new Float64Array(E.memory.buffer, at, 6).set([o.time, o.moon, KINDS.indexOf(o.weather), dice(), ...(o.start || [0, 0])]); E.vlHow(townsHow() | skyHow(w.real)); E.crStride(strideOf());
-    E.plOpen(w.real.p, w.layout?.p || 0, at, TIERS.indexOf(w.qName), (o.start ? START : 0) | (o.heli ? HELI : 0) | (o.stored ? STORED : 0), w.squares ? 1 : 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
+    E.plOpen(w.real.p, at, TIERS.indexOf(w.qName), (o.start ? START : 0) | (o.heli ? HELI : 0), w.squares ? 1 : 0); E.hfree(at); E.plHas(ALL); // (the place's files are all in before a World is made: realworld.js loadReal)
   }
   // the page's next step, by World's method; null: built
   // (once the World is stood on: stood, worldK.js make; what stands about is given to the module before it goes on: what it makes next asks it)
   next() { const { E, w } = this; if (this.stood) WorldK.of(w); const k = E.plStep(); if (k === WAITS) throw new Error('the World asked for a file that is not in'); if (k === FAILED) throw new Error(textAt(E, E.plWhy())); return k ? textAt(E, E.plName(k)) : null; }
-  // the baked layout's chunks as a grid (the new squares' ground among them): a copy; whether there is one everywhere in a box
-  grid() { const { E } = this, p = E.plGrid() >>> 0, S = new Float64Array(E.memory.buffer, p, 1)[0], [i0, j0, n, m, b] = new Int32Array(E.memory.buffer, p + 8, 5); return { i0, j0, n, m, S, b: new Uint8Array(E.memory.buffer, b >>> 0, n * m).slice() }; }
-  within(x0, z0, x1, z1) { return !!this.E.plWithin(x0, z0, x1, z1); }
   // kind of weather id (kern/looks.h WEATHERS); a flight's start again
   weather(id, detail) { this.E.plWeather(KINDS.indexOf(id), detail); }
   again() { this.E.plAgain(dice()); }

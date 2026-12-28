@@ -1,6 +1,6 @@
 // The stream workers' one way in: a job's bytes in, its answer's bytes out, the same in a browser's worker (src/streamWorker.js) and on a thread of the app.
 //   jobRun(kind, in, n, ext, m) -> how it ended (jobKinds.h JobEnd)
-//     in, n     the job: a block (roads.h packOpen): a pair { where, how many } a slot, then the arrays, each at a multiple of 16. What a kind's slots are: beside its code, below
+//     in, n     the job: a block (pack.h packOpen): a pair { where, how many } a slot, then the arrays, each at a multiple of 16. What a kind's slots are: beside its code, below
 //     ext, m    arrays that lie elsewhere (large ones: a file, a grid every thread shares), an address and a count of bytes each. For a kind that can ask (JOB_ASKS), and is
 //               sent again: the points answered so far (three numbers each, as asked) and their heights
 //   jobAnswer() its answer: buffers, each to be copied together out of its pieces (JobOut). Asked: the points, three numbers each: x, z, which height (ASK_*)
@@ -13,7 +13,7 @@
 #include "jobGround.h"
 #include "deflate.h"
 struct JobBuf { i32 bytes, shared, from, n; }; // (its pieces: from which, how many. shared: every thread will read it: into shared memory where there is some)
-struct JobOut { i32 bufs, pieces; const JobBuf* buf; const Piece1* piece; const char* why; }; // (a piece: roads.h: where, how many bytes, where in the buffer)
+struct JobOut { i32 bufs, pieces; const JobBuf* buf; const Piece1* piece; const char* why; }; // (a piece: pack.h: where, how many bytes, where in the buffer)
 struct JobExt { uptr at, n; };
 static JobOut jOut; static Vec<JobBuf> oB; static Vec<Piece1> oP; static char oWhy[200]; static const u8* jIn; static i32 jN, jM, cityUsed; static JobExt* jX; static bool jKeep, *xKeep, woodsOn, cityOn, cityLean; static float* oF; static i32 oFn, oFc;
 struct FarPack { i32 gid, w; double base; uptr p[6]; }; static game::Row<FarPack> farPacks;
@@ -24,6 +24,7 @@ static void one(const void* p, i32 bytes, bool shared = false) { buf(shared); pi
 static void packed() { buf(); for (int k = 0; k < PK.n; k++) piece((const void*)PK.a[k].at, PK.a[k].bytes, PK.a[k].to); oB[oB.n - 1].bytes = PK.bytes; }
 static int why(int end, const char* a, const char* b = "", int n = -1, const char* c = "", const char* d_ = "") { // (a, b, then the number n if there is one, c, d)
   int k = 0; auto add = [&](const char* s) { while (*s && k < 199) oWhy[k++] = *s++; }; add(a); add(b); if (n >= 0) { char d[12]; int m = 0; do d[m++] = '0' + n % 10; while (n /= 10); while (m && k < 199) oWhy[k++] = d[--m]; } add(c); add(d_); oWhy[k] = 0; return end; }
+static int asksOf(const double* q, int n) { one(q, n * 24); return JOB_ASKS; }
 static int bad(const char* a, const char* b = "") { return why(JOB_BAD, a, b); }
 // the job's slots: size[k]: a digit, an entry's bytes (0: none may be there)
 static bool slotsAre(const char* size, int ns) { if (jN < ns * 8) return false; const i32* h = (const i32*)jIn; for (int s = 0; s < ns; s++) { const i64 at = h[s * 2], n = h[s * 2 + 1]; if (n < 0 || (n && (at < ns * 8 || at & 7 || !(size[s] - '0') || at + n * (size[s] - '0') > jN))) return false; } return true; }
@@ -34,52 +35,26 @@ template <class T> static const T* ext(int k) { return k < jM && jX[k].n ? (cons
 static u32 extN(int k) { return k < jM ? (u32)jX[k].n : 0; }
 
 // ---- JOB_GROUND. 0 { GR_*, then what it is about }, 1 numbers; the rest: beside each
-static void groundOut() { for (int q = JG.chunks.n; q--;) JG.empty(JG.chunks.p[q]); JG.chunks.n = 0; for (int q = 0; q < JG.tiles.n; q++) hfree(JG.tiles.p[q].own); JG.tiles.n = 0; groundDrop(); for (int q = 0; q < JG.own.n; q++) hfree(JG.own.p[q]); JG.own.n = 0; JG.on = false; JG.T = 0; GND.lsize = 0; }
+static void groundOut() { for (int q = 0; q < JG.tiles.n; q++) hfree(JG.tiles.p[q].own); JG.tiles.n = 0; groundDrop(); for (int q = 0; q < JG.own.n; q++) hfree(JG.own.p[q]); JG.own.n = 0; JG.on = false; JG.T = 0; }
 static void woodsOut() { hfree((void*)WDS.keep); hfree(WDS.noise); WDS = {}; woodsOn = false; }
 static void cityGone() { if (cityOn) nyc::cityForget(); cityOn = false; for (int q = 0; q < farPacks.n; q++) for (uptr p : farPacks.p[q].p) hfree((void*)p); farPacks.n = 0; hfree(nyc::taAt); nyc::taAt = 0; nyc::taN = nyc::taC = 0; }
 static void own(void* p) { if (!LENT && p) JG.own.push(p); }
-EX(jobPiece) void jobPiece(i32 i, i32 j, const float* pos, const float* phys, const u32* idx, const u32* start, const u32* list, const u8* tk);
 static int groundJob() {
-  if (!slots("48484144414") || !many(0)) return bad("a ground message cut short"); const i32* I = in<i32>(0); const double* D = in<double>(1); const int ni = many(0), nd = many(1); GND.li = 1e300; GND.last = 0;
+  if (!slots("4841") || !many(0)) return bad("a ground message cut short"); const i32* I = in<i32>(0); const double* D = in<double>(1); const int ni = many(0), nd = many(1);
   switch (I[0]) {
-    // all of it. 1 { half, step, hStep, the layout's chunks' side, the city grid's step, the outer tiles' side; the roads' half, S, cell, B }, 2 { N, hR, the city's cells a side, are there roads, their cells a side, junction
-    // boxes, entries; the squares' a0, c0, na, nc }, 3-8 roadsSet's jd, jn, jo, jt, ck, cl, 9 which squares there are. ext: H, Hh, the city's L and t; the roads' seg, start, ids, cs, sf
-    case GR_ALL: { if (nd != 10 || many(2) != 11) return bad("a ground message cut short"); const i32* n = in<i32>(2); const u32 W = n[0] + 1, V = n[1] + 1, U = n[2] + 1; const i64 cells = (i64)n[9] * n[10];
+    // all of it. 1 { half, step, hStep, the city grid's step, the outer tiles' side }, 2 { N, hR, the city's cells a side; the squares' a0, c0, na, nc }, 3 which squares there are. ext: H, Hh, the city's L and t
+    case GR_ALL: { if (nd != 5 || many(2) != 7) return bad("a ground message cut short"); const i32* n = in<i32>(2); const u32 W = n[0] + 1, V = n[1] + 1, U = n[2] + 1; const i64 cells = (i64)n[5] * n[6];
       if (n[0] < 0 || n[1] < 0 || n[2] < 0 || extN(0) != (n[0] ? W * W * 4 : 0) || (extN(1) && extN(1) != V * V * 4) || (extN(2) && (extN(2) != U * U * 4 || extN(3) != extN(2)))) return bad("a ground whose grids are not the size it says");
-      if (n[3] && (extN(5) < (u32)(n[4] * n[4] + 1) * 4 || extN(8) * 36 > extN(4) || extN(7) < extN(8) || many(4) != n[5] * 4 || many(7) != n[6] || many(8) != n[6])) return bad("a ground whose roads are not the size it says"); if (n[9] < 0 || n[10] < 0 || cells != many(9)) return bad("a ground whose squares are not the number it says");
+      if (n[5] < 0 || n[6] < 0 || cells != many(3)) return bad("a ground whose squares are not the number it says");
       groundOut(); squares::lent = LENT; own((void*)jIn); jKeep = true; for (int k = 0; k < jM; k++) { own((void*)jX[k].at); xKeep[k] = true; }
-      groundSet(D, n, ext<float>(0), ext<float>(1), ext<float>(2), ext<float>(3)); JG.T = D[5]; if (n[3]) roadsSet(D + 6, n + 4, ext<float>(4), ext<i32>(5), ext<i32>(6), ext<u8>(7), ext<u8>(8), in<double>(3), in<i32>(4), in<u8>(5), in<i32>(6), in<i32>(7), (i32*)in<i32>(8)); if (cells) squares::index(n[7], n[8], n[9], n[10], in<u8>(9)); JG.on = true; return JOB_DONE; }
+      groundSet(D, n, ext<float>(0), ext<float>(1), ext<float>(2), ext<float>(3)); JG.T = D[4]; if (cells) squares::index(n[3], n[4], n[5], n[6], in<u8>(3)); JG.on = true; return JOB_DONE; }
     case GR_SQUARE: { if (!JG.on || !MAP.s) return JOB_DONE; squares::Head* h = (squares::Head*)ext<u8>(0); if (extN(0) < sizeof(squares::Head)) return bad("a square cut short"); xKeep[0] = squares::put(h); return JOB_DONE; } // (ext: its block, squares.h)
     case GR_UNSQUARE: if (ni < 4) return bad("a ground message cut short"); if (JG.on && MAP.s) squares::out(I[1], I[2], I[3]); return JOB_DONE; // { , a, c, far }
-    // an outer tile: { , i, j, squares a side, points a side }, 1 { x0, z0, a square's side }, 10 its heights
-    case GR_TILE: if (ni < 5 || nd != 3 || I[3] < 1 || I[4] < 2 || many(10) < I[4] * I[4]) return bad("an outer tile cut short"); if (!JG.on) return JOB_DONE; JG.untile(I[1], I[2]); JG.tiles.push({I[1], I[2], I[4], I[3], D[0], D[1], D[2], in<float>(10), LENT ? 0 : (u8*)jIn}); jKeep = true; return JOB_DONE;
+    // an outer tile: { , i, j, squares a side, points a side }, 1 { x0, z0, a square's side }, 3 its heights
+    case GR_TILE: if (ni < 5 || nd != 3 || I[3] < 1 || I[4] < 2 || many(3) < I[4] * I[4] || inBlock<u8>(jIn, 3) + (i64)many(3) * 4 > jIn + jN) return bad("an outer tile cut short"); if (!JG.on) return JOB_DONE; JG.untile(I[1], I[2]); JG.tiles.push({I[1], I[2], I[4], I[3], D[0], D[1], D[2], in<float>(3), LENT ? 0 : (u8*)jIn}); jKeep = true; return JOB_DONE;
     case GR_UNTILE: if (ni < 3) return bad("a ground message cut short"); JG.untile(I[1], I[2]); return JOB_DONE; // { , i, j }
-    // a chunk of the layout, active now: { , i, j, cells a side }, 1 { x0, z0 }. ext: pos, phys, idx, start, list, tk; none in a browser, where they are asked for when wanted (jobGround.h)
-    case GR_CHUNK: if (ni < 4 || nd != 2 || (LENT && jM < 5)) return bad("a chunk cut short"); if (!JG.on) return JOB_DONE; JG.drop(I[1], I[2]); JG.chunks.push({I[1], I[2], I[3], 0, D[0], D[1], 0}); if (LENT) jobPiece(I[1], I[2], ext<float>(0), ext<float>(1), ext<u32>(2), ext<u32>(3), ext<u32>(4), ext<u8>(5)); return JOB_DONE;
-    case GR_DROP: if (ni < 3) return bad("a ground message cut short"); JG.drop(I[1], I[2]); return JOB_DONE; // { , i, j }
     case GR_FORGET: groundOut(); woodsOut(); cityGone(); return JOB_DONE; // (its World gone: all that was that World's)
   } return bad("not a ground message");
-}
-// a chunk's arrays, for one that was told of (p_piece's answer)
-EX(jobPiece) void jobPiece(i32 i, i32 j, const float* pos, const float* phys, const u32* idx, const u32* start, const u32* list, const u8* tk) {
-  const int q = JG.find(i, j); if (q < 0 || JG.chunks.p[q].c) return; auto& p = JG.chunks.p[q]; Chunk* C = (Chunk*)halloc(sizeof(Chunk)); *C = {p.x0, p.z0, p.nc, 0, -1, 0, pos, phys, idx, start, list, tk}; p.c = C; JG.in++; }
-static double groundOf(double x, double z) { const double y = sampleGrid(GND, x, z); return y == y ? y : JG.outside(x, z); }
-// (the layout's surface, or a new square's: ground.js layoutAt)
-static double laidAt(double x, double z) { double h; int k; if (MAP.on && squares::land(x, z, h, k)) return h; if (GND.lsize == 0) return NONE_H; const double i = fl(x / GND.lsize), j = fl(z / GND.lsize); if (i != GND.li || j != GND.lj) { GND.last = 0; GND.last = jobChunk(i, j); GND.li = i; GND.lj = j; } return GND.last && physAt(*GND.last, x, z, h) ? h : NONE_H; }
-
-// ---- JOB_CHUNK. 0 chunk.h's Job's numbers, then whether all of its answer is wanted; an address is which piece it lies in (1 this block, 2 the chunk's file, 3 its baked points) times 2^40, and how far in; the other slots: what lies in this block.
-// ext: the file, the baked points. Out: its block (chunkBlock.h); then, for a fine one, or all, pos, phys, idx, tk, { numbers in pos, triangles, layout.cpp's st }, the index's start and list, and its normals (all)
-static bool placed_(double& a, double bytes) { const double at = a; a = 0; if (at == 0) return bytes <= 0; const int k = (int)(at / 1099511627776.0); const double o = at - k * 1099511627776.0; if (k < 1 || k > 3 || !(bytes >= 0)) return false; const double n = k == 1 ? jN : extN(k - 2), b = k == 1 ? (double)(uptr)jIn : k - 2 < jM ? (double)jX[k - 2].at : 0; if (o + bytes > n) return false; a = b + o; return true; }
-static int chunkJob() {
-  if (!slots("8") || many(0) != sizeof(laid::Job) / 8 + 1) return bad("a chunk's job cut short"); if (LENT && extN(0)) { u8* f = anew<u8>(extN(0) + 16); f += -(uptr)f & 15; memcpy(f, ext<u8>(0), extN(0)); jX[0].at = (uptr)f; } /* (unpacked where it lies) */ laid::Job& j = *laid::layoutJob(); memcpy(&j, in<double>(0), sizeof j); const bool all = in<double>(0)[sizeof(laid::Job) / 8] != 0; const double R = j.nRuns, J = j.nJ, lat = j.ni * j.nj, el = j.eLen * 4;
-  if (!(R >= 0 && R < 1e6 && J >= 0 && J < 1e6 && j.nP >= 0 && j.nE >= 0 && j.nE0 >= 0 && j.nE0 <= j.nE && lat > 0 && lat < 1e8)) return bad("a chunk whose counts are broken");
-  bool ok = placed_(j.rk, R * 8) && placed_(j.rn, R * 2) && placed_(j.r0, R * 12); double np = 0; if (ok) for (int i = 0; i < (int)R; i++) { const int n = ((const u16*)(uptr)j.rn)[i]; ok &= n > 0; np += n; } if (!ok) return bad("a chunk's file cut short");
-  ok = placed_(j.rd, (np - R) * 4) && placed_(j.rh, 0) && placed_(j.jx, J * 16) && placed_(j.jg, J * 4) && placed_(j.eg, 0) && placed_(j.jp, j.jp != 0 ? J : 0) && placed_(j.su, j.su != 0 ? R * 8 : 0); double* const side[] = {&j.eW, &j.eE, &j.eS, &j.eN}; for (double* p : side) ok = ok && placed_(*p, *p != 0 ? el : 0);
-  ok = ok && placed_(j.G, lat * 4) && placed_(j.trig, 4096) && placed_(j.clR, j.clR != 0 ? j.cln * 4 : 0); if (!ok) return bad("a chunk's file cut short");
-  ok = placed_(j.PX, j.nP * 4) && placed_(j.PZ, j.nP * 4) && placed_(j.kinds, j.nP * 4) && placed_(j.E, j.nE * 12) && placed_(j.ks, j.nKS * 4) && placed_(j.kf, j.nKF * 8) && placed_(j.bis, j.nBis * 8) && placed_(j.walls, j.nW * 4); if (!ok) return bad("a chunk's baked points cut short");
-  { const i32 *E = (const i32*)(uptr)j.E, *k = (const i32*)(uptr)j.ks, *f = (const i32*)(uptr)j.kf, *b = (const i32*)(uptr)j.bis; const u32 n = (u32)j.nP; for (int e = 0; e < (int)j.nE; e++) ok &= (u32)E[e * 3] < n && (u32)E[e * 3 + 1] < n; for (int e = 0; e < (int)j.nKS; e++) ok &= (u32)k[e] < n; for (int e = 0; e < (int)j.nKF; e++) ok &= (u32)f[e * 2] < n; for (int e = 0; e < (int)j.nBis * 2; e++) ok &= (u32)b[e] < n; if (!ok) return bad("a chunk's baked points are broken"); }
-  if (!laid::layoutRun()) return why(JOB_CANT, "nothing to mesh by here"); laid::layoutPack(j.x0, j.z0, j.size); packed(); if (j.fine == 0 && !all) return JOB_DONE;
-  const iptr* O = laid::OUT; auto put = [&](int s, int size, bool sh) { one((const void*)O[s * 2], (i32)O[s * 2 + 1] * size, sh); }; put(0, 4, true); put(1, 4, true); put(3, 4, true); put(4, 1, true); i32* I = anew<i32>(10); I[0] = (i32)O[1]; I[1] = (i32)O[9]; memcpy(I + 2, (const void*)O[14], 32); one(I, 40); put(8, 4, true); put(9, 4, true); if (all) put(2, 4, false); return JOB_DONE;
 }
 
 // ---- JOB_SQUARE. 0 { a, c, what: 0 near, 1 far, 2 its ways, 3 its parts; the bake has no water of its own; how many parts the index names }. ext: its file, packed; a near one's: its far square's block, `stand` bytes of it at least. Out: one block (squares.h, ways.h, parts.h)
@@ -97,23 +72,12 @@ static int squareJob() {
   one(h, h[1]); return JOB_DONE;
 }
 
-// ---- JOB_NET, JOB_TILE, JOB_RAIL: roads.h's arrays, a slot each (roadTiles.h packs the first two). Out: roads.h packAnswer's block; a rail's: 8, 16, 24: ballast, coarse, steel (positions, normals, at + 5 the index, + 6 { box, middle, radius })
-static int asksOf(const double* q, int n) { one(q, n * 24); return JOB_ASKS; }
-// (as many of each as the counts among them say: what the numbers mean beyond that, which point a line leads to, is the page's own work)
-static bool roadCounts(int kind) {
-  if (kind == JOB_RAIL) { i64 n = 0; const i32* I = in<i32>(1); if (many(0) < 3 || many(1) % 2) return false; for (int k = 0; k < many(1); k += 2) { if (I[k] < 1) return false; n += I[k] * 2; } return n <= many(2); }
-  if (kind == JOB_TILE) {
-    const int nr = many(1) / 6; const i32 *I = in<i32>(1), *J = in<i32>(7); i64 p = 0, j = 0, s = 0, d = 0, k = 0; if (many(0) < 7 || many(1) % 6 || many(2) < nr * 5 || many(7) % 2 || many(15) % 2) return false;
-    for (int q = 0; q < nr; q++, I += 6) { const Road r = {I[0], I[1], I[2], I[3], I[4], I[5]}; if (r.n < 0 || r.nj < 0 || r.nsk < 0) return false; p += r.n; j += r.nj; s += r.nsk; } for (int q = 0; q < many(7); q += 2, J += 2) { if (J[0] < 0 || J[1] < 0) return false; d += 4 + J[0] * 2; k += J[1]; }
-    return p * 3 <= many(3) && p <= many(4) && j * (i64)(sizeof(Jn) / 8) <= many(5) && s * 4 <= many(6) && d <= many(8) && k <= many(9); }
-  const int nr = many(1) - 1; if (nr < 0 || many(0) < (many(12) ? 4 : 3) || many(7) != nr + 1 || many(5) < nr || many(6) < nr || many(4) < nr * 3 || many(8) % 2 || many(9) % 2 || many(10) != many(11) * 4 || many(12) != many(13)) return false;
-  const i32 *st = in<i32>(1), *js = in<i32>(7), *jp = in<i32>(8); if (st[0] < 0 || js[0] < 0) return false; for (int k = 0; k < nr; k++) { if (st[k + 1] < st[k] || js[k + 1] < js[k]) return false; } const int np = many(12) ? many(12) : many(2) / 2; if (st[nr] > np || st[nr] > many(3) || js[nr] > many(8) / 2) return false;
-  for (int k = 0; k < nr; k++) for (int q = js[k]; q < js[k + 1]; q++) if (jp[q * 2] < 0 || jp[q * 2] >= st[k + 1] - st[k]) return false; return true;
-}
-static int roadsJob(int kind) {
-  if (!slots(kind == JOB_NET ? "8481814444484400" : kind == JOB_TILE ? "8488188484484484" : "8480000000000000") || !roadCounts(kind)) return bad("a road job cut short"); const int nk = extN(1) / 8; if (extN(0) != (u32)nk * 24) return bad("heights that aren't those asked for");
-  iptr* P = azero<iptr>(20); i32* N = azero<i32>(20); for (int q = 0; q < 16; q++) { P[q] = (iptr)in<u8>(q); N[q] = many(q); } P[16] = (iptr)ext<u8>(0); N[16] = nk * 3; P[17] = (iptr)ext<u8>(1); N[17] = nk; atHome = false;
-  if (roadRun(kind - JOB_NET, P, N, kind != JOB_NET && JG.on)) return asksOf(askNew.p, askNew.n / 3); packAnswer(kind == JOB_NET ? 0 : 1); packed(); return JOB_DONE;
+// ---- JOB_RAIL: railJob.h
+#include "railJob.h"
+static int railsJob() {
+  // (as many points as the lines among them say)
+  if (!slots("848") || many(0) < 3 || many(1) % 2) return bad("a railway job cut short"); i64 n = 0; const i32* I = in<i32>(1); for (int k = 0; k < many(1); k += 2) { if (I[k] < 1) return bad("a railway job cut short"); n += I[k] * 2; } if (n > many(2)) return bad("a railway job cut short");
+  if (extN(0) != extN(1) * 3) return bad("heights that aren't those asked for"); railJob(JG.on); if (askNew.n) return asksOf(askNew.p, askNew.n / 3); packed(); return JOB_DONE;
 }
 
 // ---- JOB_WOODS: the place. 0, 1 woods.h woodsSet's d and n; 2-8 mapped.h mappedSet's
@@ -134,7 +98,7 @@ static int cellsJob(bool grass) {
 }
 
 // ---- New York. An answer: cityOut.h's list, an array's address in it now { which buffer * 65536 + how far in }; four numbers or cityStream.h's counts; the arrays (the small ones many to a buffer)
-static const char* const CITY_WHY[] = {"", "it needs the street lines", "a tile's records weren't sent", "the facade programs' table is full", "a tile's fitted buildings aren't its own (cityFits.js)"};
+static const char* const CITY_WHY[] = {"", "", "a tile's records weren't sent", "the facade programs' table is full", "a tile's fitted buildings aren't its own, or not all of them (tools/bake/fits_keep.mjs)"};
 static int cityBad(const char* s) { return bad("city worker: ", s); }
 static void cityAnswer(const double* I, int ni) {
   static const u8 Z[] = {1, 1, 2, 2, 4, 4, 4, 8}; const int SMALL = 512, SLAB = 16384; double* D = (double*)nyc::cityOut(); const int nT = nyc::taN; i32* L = nyc::taAt; one(D, nyc::cityOutN() * 8); one(I, ni * 8);
@@ -143,27 +107,21 @@ static void cityAnswer(const double* I, int ni) {
   int at = 0; for (int b = 0; b <= slab; b++) { buf(); i32 o = 0; for (; at < s.n && s[at].at == b; at++) { piece(s[at].p, s[at].b, o); o = (o + s[at].b + 7) & ~7; } }
   for (int k = 0; k < big.n; k++) { double* q = D + L[big[k]]; one((const void*)(uptr)q[2], (i32)q[3] * Z[(int)q[1]]); q[2] = (double)(oB.n - 1) * 65536; }
 }
-// JOB_CITY: 0-2 cityTables' lists, 3-7 cityInit's a, tiles (5 each), 100 m cells (3), masts (4), helipads (2), 8 the facade programs (16 numbers each)
+// JOB_CITY: 0-2 cityTables' lists, 3-7 cityInit's a, tiles (5 each), masts (4), helipads (2), 7 the facade programs (16 numbers each)
 static int cityJob_() {
-  if (!slots("448844888") || many(0) < 2 || many(2) != 52 || many(3) != 15 || many(4) % 5 || many(5) % 3 || many(6) % 4 || many(7) % 2 || many(8) % 16) return bad("a city cut short"); const i32* at = in<i32>(0); if (many(0) != nyc::NPAL + 1 || at[nyc::NPAL] != many(1)) return bad("a city's colours cut short");
-  cityGone(); cityOn = true; nyc::cityReset(); nyc::cityTables(at, in<i32>(1), in<double>(2)); nyc::cityInit(in<double>(3), in<i32>(4), many(4) / 5, in<i32>(5), many(5) / 3, in<double>(6), many(6) / 4, in<double>(7), many(7) / 2); cityLean = in<double>(3)[13] != 0; nyc::cityReset(); if (many(8)) nyc::cityPrograms(in<double>(8), many(8) / 16); return JOB_DONE;
+  if (!slots("44884888") || many(0) < 2 || many(2) != 52 || many(3) != 15 || many(4) % 5 || many(5) % 4 || many(6) % 2 || many(7) % 16) return bad("a city cut short"); const i32* at = in<i32>(0); if (many(0) != nyc::NPAL + 1 || at[nyc::NPAL] != many(1)) return bad("a city's colours cut short");
+  cityGone(); cityOn = true; nyc::cityReset(); nyc::cityTables(at, in<i32>(1), in<double>(2)); nyc::cityInit(in<double>(3), in<i32>(4), many(4) / 5, in<double>(5), many(5) / 4, in<double>(6), many(6) / 2); cityLean = in<double>(3)[13] != 0; nyc::cityReset(); if (many(7)) nyc::cityPrograms(in<double>(7), many(7) / 16); return JOB_DONE;
 }
-// JOB_LOW, JOB_TALL: 0 { tile, its low ones' first word, a patch, stand on the layout's surface, street lines are sent }, 1 { the lines' set back; a tall group's middle; the patch's 8 }, 2 the records sent { tile, first word, words, first byte of its fits, bytes }, 3 their
-// words, 4 their fits, 5 facade programs, 6 the street lines (10 numbers each), 7 a tall group's records (5 each), 8 their tapes. Out: cityOut.h k_job; { facade programs there were before }
+// JOB_LOW, JOB_TALL: 0 { tile, its low ones' first word, a patch }, 1 { a tall group's middle; the patch's 8 }, 2 the records sent { tile, first word, words, first byte of its fits, bytes }, 3 their
+// words, 4 their fits, 5 facade programs, 6 a tall group's records (4 each). Out: cityOut.h k_job; { facade programs there were before }
 static int buildJob(bool tall) {
-  if (!slots("484218888") || many(0) != 5 || many(1) != 11 || many(2) % 5 || many(5) % 16 || many(6) % 10 || many(7) % 5) return bad("a city job cut short"); if (!cityOn) return cityBad("no city here"); const i32 *I = in<i32>(0), *R = in<i32>(2); const double* D = in<double>(1); const int nt = nyc::CT.nt; if (!tall && (u32)I[0] >= (u32)nt) return cityBad("no such tile");
-  for (int k = 0; k < many(2); k += 5) if ((u32)R[k] >= (u32)nt || R[k + 1] < 0 || R[k + 2] < 0 || (i64)R[k + 1] + R[k + 2] > many(3) || R[k + 3] < 0 || R[k + 4] < 0 || (i64)R[k + 3] + R[k + 4] > many(4)) return cityBad("records cut short"); const double* Q = in<double>(7); for (int k = 0; k < many(7); k += 5) if (!(Q[k + 1] >= 0 && Q[k + 1] < nt && Q[k + 3] < many(8))) return cityBad("a tall group cut short");
-  cityUsed = 1; for (int k = 0; k < many(2); k += 5) { const i32 *r = R + k; if (nyc::CT.t[r[0]].rec) continue; /* (sent again with its heights: they are in) */ void* p = nyc::cityKeep(r[2] * 2); memcpy(p, in<u16>(3) + r[1], r[2] * 2); if (!nyc::cityRecords(r[0], (const u16*)p, r[2])) return cityBad("a tile's records cut short"); if (r[4]) { p = nyc::cityKeep(r[4]); memcpy(p, in<u8>(4) + r[3], r[4]); nyc::cityFits(r[0], (const u8*)p, r[4]); } }
-  nyc::cityReset(); if (many(5)) nyc::cityPrograms(in<double>(5), many(5) / 16); double* fac = anew<double>(1); fac[0] = nyc::facN; nyc::cityReset(); nyc::cityPatch(D + 3, I[2], I[3]);
-  if (I[4]) { const int n = many(6) / 10; double* s = (double*)nyc::cityStreets(n); if (n) memcpy(s, in<double>(6), n * 80); nyc::cityStreetsIn(s, n, D[0]); } else nyc::cityNoStreets();
-  nyc::cityJobReset(); int s = tall ? nyc::cityFootTall(Q, many(7) / 5, in<double>(8), D[1], D[2]) : nyc::cityFootLow(I[0], I[1]);
-  if (s == 1) return !tall && !I[4] ? cityBad("a tile fitted to the new streets asked for the old") : why(JOB_CANT, "record ", nyc::cityMissed() < 0 ? "-1" : "", nyc::cityMissed(), " (a tape it can't follow)"); if (s) return cityBad(CITY_WHY[s]);
-  // (the layout's surface: none is an answer where there's ground; the World's: none here is asked for)
-  const int nl = nyc::cityLyN(), nw = nyc::cityWpN(), nh = extN(1) / 8; const double *ly = nyc::cityLyPts(), *wp = nyc::cityWpPts(), *h = ext<double>(1); double *hy = (double*)nyc::cityJob(nl * 8), *hw = (double*)nyc::cityJob(nw * 8); Vec<double> ask; int a = 0;
-  auto want = [&](double x, double z, int what) { if (a < nh) return h[a++]; a++; ask.push(x); ask.push(z); ask.push(what); return NONE_H; };
-  for (int k = 0; k < nl; k++) hy[k] = JG.on ? laidAt(ly[k * 2], ly[k * 2 + 1]) : want(ly[k * 2], ly[k * 2 + 1], ASK_LAID); for (int k = 0; k < nw; k++) { hw[k] = JG.on ? groundOf(wp[k * 2], wp[k * 2 + 1]) : NONE_H; if (!(hw[k] == hw[k])) hw[k] = want(wp[k * 2], wp[k * 2 + 1], ASK_WORLD); }
-  if (ask.n) return nh ? cityBad("heights that aren't those asked for") : asksOf(ask.p, ask.n / 3); if (a != nh) return cityBad("heights that aren't those asked for");
-  nyc::taN = 0; s = nyc::cityBuild(hy, hw); if (s == 1) return why(JOB_CANT, "a tape it can't follow"); if (s) return cityBad(CITY_WHY[s]); cityAnswer(fac, 1); return JOB_DONE;
+  if (!slots("4842188") || many(0) != 3 || many(1) != 10 || many(2) % 5 || many(5) % 16 || many(6) % 4) return bad("a city job cut short"); if (!cityOn) return cityBad("no city here"); const i32 *I = in<i32>(0), *R = in<i32>(2); const double* D = in<double>(1); const int nt = nyc::CT.nt; if (!tall && (u32)I[0] >= (u32)nt) return cityBad("no such tile");
+  for (int k = 0; k < many(2); k += 5) if ((u32)R[k] >= (u32)nt || R[k + 1] < 0 || R[k + 2] < 0 || (i64)R[k + 1] + R[k + 2] > many(3) || R[k + 3] < 0 || R[k + 4] < 0 || (i64)R[k + 3] + R[k + 4] > many(4)) return cityBad("records cut short"); const double* Q = in<double>(6); for (int k = 0; k < many(6); k += 4) if (!(Q[k + 1] >= 0 && Q[k + 1] < nt)) return cityBad("a tall group cut short");
+  cityUsed = 1; for (int k = 0; k < many(2); k += 5) { const i32 *r = R + k; if (nyc::CT.t[r[0]].rec) continue; void* p = nyc::cityKeep(r[2] * 2); memcpy(p, in<u16>(3) + r[1], r[2] * 2); if (!nyc::cityRecords(r[0], (const u16*)p, r[2])) return cityBad("a tile's records cut short"); if (r[4]) { p = nyc::cityKeep(r[4]); memcpy(p, in<u8>(4) + r[3], r[4]); nyc::cityFits(r[0], (const u8*)p, r[4]); } }
+  nyc::cityReset(); if (many(5)) nyc::cityPrograms(in<double>(5), many(5) / 16); double* fac = anew<double>(1); fac[0] = nyc::facN; nyc::cityReset(); nyc::cityPatch(D + 2, I[2]);
+  nyc::cityJobReset(); int s = tall ? nyc::cityFootTall(Q, many(6) / 4, D[0], D[1]) : nyc::cityFootLow(I[0], I[1]);
+  if (s) return cityBad(CITY_WHY[s]);
+  nyc::taN = 0; s = nyc::cityBuild(); if (s) return cityBad(CITY_WHY[s]); cityAnswer(fac, 1); return JOB_DONE;
 }
 // JOB_FAR: 0 the groups { its number, its last job is among these, its index's bytes a number (0: its pack was sent before) }, 1 { the first vertex of each group's room }, 2 the jobs { which of the groups, ci, size, off, first record, records }, 3 { cx, cz } each, 4 their records,
 // 5 facade programs. ext: six a group whose pack comes: prm, rings, pts, str, edges, its index. Out: a list of k_far (cityOut.h)
@@ -185,9 +143,9 @@ static int reliefJob() {
 
 // ---- the door
 EX(jobRun) int jobRun(int kind, const u8* in_, u32 n, JobExt* x, int m) {
-  areset(); oB = {}; oP = {}; oWhy[0] = 0; jIn = in_; jN = (i32)n; jX = x; jM = m; jKeep = false; cityUsed = 0; xKeep = m > 0 ? (bool*)halloc((u32)m) : 0; if (xKeep) memset(xKeep, 0, (u32)m); GND.li = 1e300; GND.last = 0; for (int q = 0; q < JG.chunks.n; q++) if (Chunk* c = JG.chunks.p[q].c) c->lk = -1; // (a job's answer doesn't hang on the one before: the triangle found last is forgotten)
+  areset(); oB = {}; oP = {}; oWhy[0] = 0; jIn = in_; jN = (i32)n; jX = x; jM = m; jKeep = false; cityUsed = 0; xKeep = m > 0 ? (bool*)halloc((u32)m) : 0; if (xKeep) memset(xKeep, 0, (u32)m); 
   int r; if (n > 0x7fffffff || m < 0 || (uptr)in_ & 7) r = bad("not a job"); else switch (kind) {
-    case JOB_GROUND: r = groundJob(); break; case JOB_CHUNK: r = chunkJob(); break; case JOB_SQUARE: r = squareJob(); break; case JOB_NET: case JOB_TILE: case JOB_RAIL: r = roadsJob(kind); break; case JOB_WOODS: r = woodsJob(); break; case JOB_CELLS: r = cellsJob(false); break; case JOB_TUFTS: r = cellsJob(true); break;
+    case JOB_GROUND: r = groundJob(); break; case JOB_SQUARE: r = squareJob(); break; case JOB_RAIL: r = railsJob(); break; case JOB_WOODS: r = woodsJob(); break; case JOB_CELLS: r = cellsJob(false); break; case JOB_TUFTS: r = cellsJob(true); break;
     case JOB_CITY: r = cityJob_(); break; case JOB_LOW: r = buildJob(false); break; case JOB_TALL: r = buildJob(true); break; case JOB_FAR: r = farJob_(); break; case JOB_RELIEF: r = reliefJob(); break; default: r = bad("no such kind of job"); }
   if (r == JOB_CANT || r == JOB_BAD) { oB = {}; oP = {}; } return r;
 }
@@ -196,4 +154,3 @@ EX(jobOver) void jobOver() {
   if (cityUsed) nyc::cityDone(cityUsed - 1); cityUsed = 0; if (!LENT) { if (!jKeep) hfree((void*)jIn); for (int k = 0; k < jM; k++) if (!xKeep[k]) hfree((void*)jX[k].at); hfree(jX); } hfree(xKeep); xKeep = 0; jIn = 0; jX = 0; jM = 0; hfree(oF); oF = 0; oFn = oFc = 0; oB = {}; oP = {}; jOut = {}; atrim();
 }
 EX(jobPacks) int jobPacks() { return farPacks.n; } // (tests: far groups held)
-EX(jobChunksIn) int jobChunksIn() { return JG.in; } // (and the layout's chunks this module has copies of)

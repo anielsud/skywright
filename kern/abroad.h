@@ -92,20 +92,19 @@ static int ready() {
 // ---- all of it, for one flight of the app's: in the session's memory, in the place it flies in
 struct Abroad {
   Street* street; Movers* movers; Nav nav[RIGS]; Lights* lights; crowd::Folk* folk; Fallers* down; double t; squares::Going* streets;
-  // a square's surface came in: the lanes, the parked cars and the signals on it, onto it (told as what grows there is: placeWhole.h planted. The page tells its own: src/vehicles.js)
-  static void onto(void* self, int a, int c, int far, bool first) { Abroad& A = *(Abroad*)self; if (far >= 2 || !(first || !far)) return; crew::There h(A.streets->home); const double S = squares::SIDE_M; trLaid(A.street, A.lights, a * S, c * S, (a + 1) * S, (c + 1) * S); }
+  // a square's surface came in: the parked cars on it, onto it (told as what grows there is: placeWhole.h planted. The page tells its own: src/vehicles.js)
+  static void onto(void* self, int a, int c, int far, bool first) { Abroad& A = *(Abroad*)self; if (far >= 2 || !(first || !far)) return; crew::There h(A.streets->home); const double S = squares::SIDE_M; trLaid(A.street, a * S, c * S, (a + 1) * S, (c + 1) * S); }
   // squares are going: the cars and the people let go of theirs now, before they are given back (as src/trafficK.js and src/crowd.js have it: the next step may be long in coming, and what is drawn till then is drawn from them)
   static void gone(void* self) { Abroad& A = *(Abroad*)self; crew::There h(A.streets->home); A.street->ways(false); if (A.folk) A.folk->look(false); }
   // how many squares they hold that are there no more (tests)
   int stale() const { if (!streets) return 0; crew::There h(streets->home); int n = 0; const auto old = [](const ways::Head* H, u32 uid, int a, int c) { const ways::Head* q = ways::at(a, c); return q != H || q->uid != uid; }; for (int k = 0; k < street->nRoad; k++) if (const Road& r = street->road[k]; r.H) n += old(r.H, r.uid, r.a, r.c); if (folk) for (int k = 0; k < folk->nB; k++) if (const auto& p = folk->B[k]; p.on && p.H) n += old(p.H, p.uid, (int)fl(p.x0 / squares::SIDE_M + .5), (int)fl(p.z0 / squares::SIDE_M + .5)); return n; }
   void begin(Making& W) {
-    AtHome h; const char* id = W.data->id; const bool city = W.of & Making::OF_CITY, fresh = W.streets_ != 0; int nT; { nature::InLand s; nT = W.data->townsIn(W.half); } double* T = (double*)halloc((u32)nT * 40 + 8); const double* L = W.data->list.p;
+    AtHome h; const char* id = W.data->id; const bool city = W.of & Making::OF_CITY; int nT; { nature::InLand s; nT = W.data->townsIn(W.half); } double* T = (double*)halloc((u32)nT * 40 + 8); const double* L = W.data->list.p;
     for (int k = 0; k < nT; k++) { const double v[5] = {L[k * 5], L[k * 5 + 1], 1, 0, L[k * 5 + 2]}; memcpy(T + k * 5, v, 40); }
     At P = {(double)W.data->spot.seed, W.data->spot.rwyH, (double)(nT > 0), nT ? T[0] : 0, nT ? T[1] : 0, 0, 0, 0, 1, 0, {}}; if (const sites::Park* q = btPark(2)) { P.wet = 1; P.ox = q->O.x; P.oz = q->O.z; P.cs = q->cs; P.sn = q->sn; memcpy(P.box, q->box, 32); }
-    // (the old roads outside the squares are not in the app: none for the traffic to go by, tools/native/APP.md)
-    Graph* G = (Graph*)halloc(sizeof(Graph)); memset((void*)G, 0, sizeof *G); const double d[3] = {P.seed + 77, 190, 236}; /* (airportPlan.js FIRE) */ const i32 n[9] = {W.tier < 2 ? W.tier : 2, W.tier, city, FLOCKS * BIRDS_, FLOCKS, 0, fresh ? (W.data->more->squares.bed ? 2 : 1) : 0, 0, nT};
-    street = trPlace_(G, d, n, 0, T, squares::REACHES[W.tier][5] - 300); hfree(T); trMotors(street, F_.cars); areset(); movers = begun(street, id, P); for (int k = 0; k < RIGS; k++) if (movers->R[k].on) lamps(&nav[k], k);
-    if (fresh) lights = sgNew(0, 0, 0, (i32*)memset(halloc(4), 0, 4), 0, 0, 0); if ((folk = W.folk)) down = flNew(); if ((streets = W.streets_)) streets->ears.push({this, onto, gone});
+    const double d[3] = {P.seed + 77, 190, 236}; /* (airportPlan.js FIRE) */ const i32 n[8] = {W.tier < 2 ? W.tier : 2, W.tier, city, FLOCKS * BIRDS_, FLOCKS, W.data->more->squares.bed, 0, nT};
+    street = trPlace_(d, n, 0, T, squares::REACHES[W.tier][5] - 300); hfree(T); trMotors(street, F_.cars); areset(); movers = begun(street, id, P); for (int k = 0; k < RIGS; k++) if (movers->R[k].on) lamps(&nav[k], k);
+    lights = sgNew(); if ((folk = W.folk)) down = flNew(); if ((streets = W.streets_)) streets->ears.push({this, onto, gone});
   }
   Nav* lit(int k) { return movers->R[k].on ? nav + k : 0; }
   void deaf() { if (streets) { const auto& L = squares::goings(); for (int i = 0; i < L.n; i++) if (L.p[i] == streets) for (int k = streets->ears.n; k--;) if (streets->ears.p[k].self == this) streets->ears.cut(k); } streets = 0; } // (its World may be gone already)

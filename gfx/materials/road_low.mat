@@ -175,9 +175,6 @@ fragment {
 #include "include/light_lambert.glsl"
 #include "include/light_standard.glsl"
 #include "include/output.glsl"
-#if SG_SHADOW
-#include "include/shadow_out.glsl"
-#endif
 #if GROUND_FADE
 #include "include/ground_real.glsl"
 #endif
@@ -331,10 +328,6 @@ fragment {
 #else
         vec3 lit = standardLight(diffuseColor, materialParams.rough.x, materialParams.rough.y, nGeo, nGeo, V, materialParams.emissive);
 #endif
-#if SG_SHADOW
-        SG_FINISH_E(lit, materialParams.emissive, variable_vFogA.rgb, variable_vFogB.rgb) /* (#642 Medium 3: the emitted light kept in shadow, include/shadow_out.glsl) */
-#else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
-#endif
     }
 }

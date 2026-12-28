@@ -9,7 +9,8 @@
 //           kept here (a descriptor a building). Level 1 for a whole cell, 2 and 3 by its 125 m squares
 #pragma once
 #include "mem.h"
-#include "stream.h"
+#include "world.h"
+#include "row.h"
 #include "grove.h"
 namespace game {
 enum { TK_GROUP = 0, TK_CELL, TK_LOW, TK_FAR, TK_FA, TK_FURN, TK_FARCITY, TK_N }; // (src/realCity.js DRAWN_KINDS)

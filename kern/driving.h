@@ -23,7 +23,7 @@ static const int MOST_ROADS = 512, RUN = 64; static const double CALM = 350, RIM
 #define WAY Street::
 inline const ways::Head& WAY headOf(const Lane& L) const { return *road[L.road].H; }
 inline double WAY dice() { die ^= die << 13; die ^= die >> 17; die ^= die << 5; return die / 4294967296.0; }
-inline bool WAY stuck(int li, Car& c) { V3 p, d; point(li, c.s, p, d, &c, true); return unseen(p, 12); } // (at the end of where it can go, and nobody sees)
+inline bool WAY stuck(int li, Car& c) { V3 p, d; point(li, c.s, p, d, &c); return unseen(p, 12); } // (at the end of where it can go, and nobody sees)
 inline bool WAY unseen(V3 p, double r) const { return eyed && !sees(eye, p, r); }
 inline int WAY lineId(const Road& r, int sq, int i) const { const int q = r.nb[sq]; return q < 0 || i < 0 ? -3 : road[q].first + i; }
 
@@ -41,7 +41,7 @@ void WAY enter(int k, ways::Head* h) {
   i32 seats = 0; for (int i = 0; i < r.n; i++) seats += (i32)(h->ln(i).len / 5) + 3; const u32 z = r.n * sizeof(Lane); r.mem = halloc(z + seats * 4 + 16); memset(r.mem, 0, z); r.L = (Lane*)r.mem; i32* q = (i32*)((char*)r.mem + z);
   for (int i = 0; i < r.n; i++) {
     Lane& L = r.L[i]; const ways::Line& e = h->ln(i); const P3 *p = h->of<P3>(h->pt) + e.at; i32 x0 = 1 << 20, x1 = -x0, z0 = x0, z1 = -x0; for (int j = 0; j < e.n; j++) { x0 = p[j].x < x0 ? p[j].x : x0; x1 = p[j].x > x1 ? p[j].x : x1; z0 = p[j].z < z0 ? p[j].z : z0; z1 = p[j].z > z1 ? p[j].z : z1; }
-    L.pt = p; L.n = e.n; L.total = e.len; L.speed = e.speed; L.cx = h->x + (x0 + x1) / 200.0; L.cz = h->z + (z0 + z1) / 200.0; L.r = hyp2(x1 - x0, z1 - z0) / 200 + 10; L.y0 = h->py(p[0]); for (int j = 1; j < e.n; j++) L.rise = (float)hi(L.rise, ab(h->py(p[j]) - L.y0)); L.last = NONE_H; L.group = L.from = L.to = L.then = L.lastOut = -1; L.transient = i >= h->nl; L.road = k; L.raw = i < h->nl; L.mine = -9; L.fork = -1; L.q = q; L.cq = (i32)(e.len / 5) + 3; q += L.cq; lanes[at + i] = &L;
+    L.pt = p; L.n = e.n; L.total = e.len; L.speed = e.speed; L.cx = h->x + (x0 + x1) / 200.0; L.cz = h->z + (z0 + z1) / 200.0; L.r = hyp2(x1 - x0, z1 - z0) / 200 + 10; L.y0 = h->py(p[0]); for (int j = 1; j < e.n; j++) L.rise = (float)hi(L.rise, ab(h->py(p[j]) - L.y0)); L.last = NONE_H; L.then = -1; L.transient = i >= h->nl; L.road = k; L.raw = i < h->nl; L.mine = -9; L.fork = -1; L.q = q; L.cq = (i32)(e.len / 5) + 3; q += L.cq; lanes[at + i] = &L;
   }
   auto wayless = [&](int sq) { const squares::Slot* s = squares::slot(h->a + sq % 3 - 1, h->c + sq / 3 - 1); return !s || !(s->is & 2); };
   for (int i = 0; i < h->nl; i++) { const ways::Line& e = h->ln(i); const int out = e.flags >> 8 & 7, in = e.flags >> 5 & 7; bool off = out == ways::MAP_END || out == ways::SIGNS_END; if (e.nnext) { off = true; for (int k = 0; k < e.nnext; k++) if (!wayless(h->of<ways::Next>(h->next)[e.next + k].sq)) off = false; } else if (e.to >= 0) off = wayless(e.toSq); r.L[i].edge = (off ? 1 : 0) | (in == ways::MAP_END ? 2 : 0); r.edge |= r.L[i].edge & 2; }
@@ -91,7 +91,7 @@ void WAY leave(int k) {
   int n = 0; for (int i = 0; i < nNear; i++) if (!in(nearL[i])) nearL[n++] = nearL[i]; nNear = n; n = 0; for (int i = 0; i < nFar; i++) if (far[i] >= 0 || !in(~far[i])) far[n++] = far[i]; nFar = n; for (int i = 0; i < r.room; i++) lanes[r.first + i] = 0; hfree(r.mem); r = {};
 }
 // a car off the roads, to be used again
-void WAY retire(int ci) { Car& c = C[ci]; if (c.path >= 0) { Lane& L = *lanes[(int)c.path]; quit((int)c.path, ci); if (L.lastOut == ci) L.lastOut = -1; } c.path = -1; c.next = c.nx1 = c.nx2 = -2; c.from = c.home = -1; c.loose = c.thin = c.jw = c.halt = c.brake = 0; idle[nIdle++] = ci; }
+void WAY retire(int ci) { Car& c = C[ci]; if (c.path >= 0) quit((int)c.path, ci); c.path = -1; c.next = c.nx1 = c.nx2 = -2; c.from = c.home = -1; c.loose = c.thin = c.jw = c.halt = c.brake = 0; idle[nIdle++] = ci; }
 
 // ---- where a line leads. follow: the line after it, chosen (-1: nowhere; -3: into a square that isn't in)
 // is there a way on from here that isn't the end of everything? (1 yes, 2 no)
@@ -152,7 +152,7 @@ void WAY stepWay(int li, double DT) {
   const ways::Joint* tj = L.transient && e.joint >= 0 ? &h.jt(e.joint) : 0; const int exit = tj && e.hold && e.toLeg < tj->nleg ? h.am(tj->leg + e.toLeg).cross : -1; // (and the one a turn leaves by)
   decided += L.nq; for (int i = L.nq - 1; i >= 0; i--) {
     const int ci = L.q[i], ai = i + 1 < L.nq ? L.q[i + 1] : -1; Car& c = C[ci]; const double hc = half(c), v = c.v, front = c.s + hc, D = tot - front, look = v * v / 4 + 30;
-    if (rim) { V3 p, d; point(li, c.s, p, d, &c, true); const double far_ = hyp2(p.x - camx, p.z - camz); c.thin = clampd((far_ / reach - (1 - RIM)) / RIM, 0, 1); if (c.thin >= 1) { gone[nGone++] = ci; continue; } } else c.thin = 0;
+    if (rim) { V3 p, d; point(li, c.s, p, d, &c); const double far_ = hyp2(p.x - camx, p.z - camz); c.thin = clampd((far_ / reach - (1 - RIM)) / RIM, 0, 1); if (c.thin >= 1) { gone[nGone++] = ci; continue; } } else c.thin = 0;
     if (L.edge) { static const double FADE = 25; if (L.edge & 1) c.thin = hi(c.thin, clampd(1 - D / FADE, 0, 1)); if (L.edge & 2) c.thin = hi(c.thin, clampd(1 - (c.s - hc) / FADE, 0, .98)); if ((L.edge & 1) && D < .5) { gone[nGone++] = ci; continue; } } // (off the map)
     double w = lo(limit(L, c.s, &c, li), limit(L, lo(tot, c.s + v * .5), 0, li)) * c.want; auto less = [&](double x) { if (x < w) w = x; };
     if (ai >= 0) less(safe(C[ai].s - half(C[ai]) - front - 2, C[ai].v));
@@ -173,15 +173,15 @@ void WAY stepWay(int li, double DT) {
 void WAY onto(int ci) {
   Car& c = C[ci]; const int li = (int)c.path; Lane& L = *lanes[li]; const int n = way(c, 0); if (n < 0 || lanes[n]->nq >= lanes[n]->cq) { c.s = L.total - .01; c.v = 0; return; }
   if (Lane& N = *lanes[n]; N.nq && C[N.q[0]].s - half(C[N.q[0]]) < half(c) && C[N.q[0]].from != li) { c.s = L.total - .01; c.v = lo(c.v * .5, C[N.q[0]].v); return; } /* (one that came the other way is still there) */
-  const double over = c.s - L.total; quit(li, ci); L.lastOut = ci; L.outRoll = c.roll - over; Lane& N = *lanes[n]; if (!N.nq || !(N.last == N.last)) { N.last = T; N.kin = 0; } if (L.near) nearBy(n); c.s = lo(over, N.total * .99) - c.v * hi(0, T - N.last - N.kin); /* (what the others there have still to be moved on) */ c.fr1 = c.from; c.from = li; c.next = c.nx1; c.nx1 = c.nx2; c.nx2 = -2; if (!L.transient) c.jw = c.halt = 0; onLine(n, ci);
+  const double over = c.s - L.total; quit(li, ci); Lane& N = *lanes[n]; if (!N.nq || !(N.last == N.last)) { N.last = T; N.kin = 0; } if (L.near) nearBy(n); c.s = lo(over, N.total * .99) - c.v * hi(0, T - N.last - N.kin); /* (what the others there have still to be moved on) */ c.fr1 = c.from; c.from = li; c.next = c.nx1; c.nx1 = c.nx2; c.nx2 = -2; if (!L.transient) c.jw = c.halt = 0; onLine(n, ci);
 }
 void WAY onLine(int li, int ci) { Lane& L = *lanes[li]; int k = L.nq++; for (; k > 0 && C[L.q[k - 1]].s > C[ci].s; k--) L.q[k] = L.q[k - 1]; L.q[k] = ci; C[ci].path = li; use(li); }
 // where a car on a line is: its middle between its axles, the way it points along them
 void WAY poseOn(int li, Car& c, V3& p, V3& d) {
   const double a = mod(c).L * .3; V3 f, b, u; auto at = [&](double s, V3& o) { /* (over as many lines' ends as it reaches: a line can be shorter than a bus) */
     int k = li; auto is = [&](double v) { return v >= 0 && lanes[(int)v]; }; const double past[3] = {c.next, c.nx1, c.nx2}, back[2] = {c.from, c.fr1};
-    for (int i = 0; i < 3 && s > lanes[k]->total && is(past[i]); i++) { s -= lanes[k]->total; k = (int)past[i]; } for (int i = 0; i < 2 && s < 0 && is(back[i]); i++) { k = (int)back[i]; s += lanes[k]->total; } point(k, clampd(s, 0, lanes[k]->total), o, u, 0, true); };
-  at(c.s + a, f); at(c.s - a, b); p = (f + b) * .5; d = f - b; const double l = len(d); if (l > .2) d = d * (1 / l); else { point(li, c.s, p, d, &c, true); }
+    for (int i = 0; i < 3 && s > lanes[k]->total && is(past[i]); i++) { s -= lanes[k]->total; k = (int)past[i]; } for (int i = 0; i < 2 && s < 0 && is(back[i]); i++) { k = (int)back[i]; s += lanes[k]->total; } point(k, clampd(s, 0, lanes[k]->total), o, u, 0); };
+  at(c.s + a, f); at(c.s - a, b); p = (f + b) * .5; d = f - b; const double l = len(d); if (l > .2) d = d * (1 / l); else { point(li, c.s, p, d, &c); }
 }
 
 // ---- how many there are, and where they come in
@@ -202,7 +202,7 @@ void WAY stream(double dt, bool fresh) {
       Lane& L = r.L[i]; const double d = hyp2(L.cx - camx, L.cz - camz); if (d - L.r > R) { L.raw = 0; continue; } if (!L.raw && !(L.edge & 2) && d + L.r < R - moved - 45) continue; const int li = r.first + i; const double busy = even ? 1 : weight(r.H->ln(i).cls) * r.busy;
       bool seed = false; if (L.raw) { seed = fresh || !eyed || unseen({L.cx, L.y0, L.cz}, L.r + 10); if (!seed) { raw = true; continue; } L.raw = 0; }
       bool in0 = false; for (double s = dice() * STEP_M - STEP_M; s < L.total; s += STEP_M) { // (a place every so far: it is in reach now; it was)
-        V3 p, u; const double at = hi(0, s); point(li, at, p, u, 0, true); const bool in = hyp2(p.x - camx, p.z - camz) < R * .998, was = !seed && hyp2(p.x - rx, p.z - rz) < R * .998; const bool first = s < 0; double ch = 0;
+        V3 p, u; const double at = hi(0, s); point(li, at, p, u, 0); const bool in = hyp2(p.x - camx, p.z - camz) < R * .998, was = !seed && hyp2(p.x - rx, p.z - rz) < R * .998; const bool first = s < 0; double ch = 0;
         if (first && (L.edge & 2)) { in0 = false; continue; } if (!first && in && !was) ch = per * STEP_M * busy; else if (in && !first && !in0) ch = per * busy * L.speed * .6 * dt * much; in0 = in; if (ch > 0 && dice() < ch) spawn(li, at); }
     }
     r.raw = raw;

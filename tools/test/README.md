@@ -67,7 +67,7 @@ issue). The Node runner reports them as `known` and doesn't count them. A listed
 a fresh worker; if it passes then, it is listed as `FLAKY` at the end, with the first run's failure, and doesn't fail
 the run (a flaky check is still a bug: fix it); if it fails again, it fails. **CI** (`.github/workflows/smoke.yml`, "Tests") runs the whole suite on every PR, as
 parallel jobs: the four browser jobs (one matrix entry each: `jobs.py <job> --quality low --ci`, screenshots attached
-to the run) and the Node tier (3 parts, `run.mjs --shard K/3`), plus today's road code with the baked layout off (`SKY_LAYOUT=0 run.mjs roadcheck --only '"today":true'`: the roadcheck cases of today's ground layers, junction boxes and pavements, until that code is removed, #294). There is no nightly run and no selection by what changed: everything, every time.
+to the run) and the Node tier (3 parts, `run.mjs --shard K/3`). There is no nightly run and no selection by what changed: everything, every time.
 Where a runner's time goes: it has no GPU, so Chrome's software GPU (SwiftShader) builds every shader program a new
 place needs (~100 at Low, ~0.3 s each) and draws a frame in 1-2 s whatever the window size; building a map takes
 22-50 s and swapping a vehicle into it 10-30 s. Hence the jobs' rules below. Anything that reads a canvas back
@@ -202,11 +202,11 @@ The jobs:
   hangar frees the World and a fresh Rocket start builds a new one (same spawn, same scene child count as the
   restart), then runway, air, stunt park, street, marina and water park each swapped into that World, restarted (same
   World, start and spawn) and 4 s stepped on. The start-rule wiring (`wiring.js`) runs at each place while it is up.
-- **ultra** (Lauterbrunnen built at **Ultra** whatever `--quality` says, the baked layout on): the Kestrel from the
+- **ultra** (Lauterbrunnen built at **Ultra** whatever `--quality` says): the Kestrel from the
   runway, the whole scene drawn once, then every compiled program read back from GL (`shadercheck.js programs`): each
   must link and none may have more active samplers than 16 texture units (WebGL 2's minimum, all Mac Chrome and
   SwiftShader give). A program over them doesn't link and three draws nothing with it: no stall, no console error on
-  every GPU, only holes (1.261.0: today's terrain at Ultra, 4 cascades' shadow maps, plus the layout's mask was 17).
+  every GPU, only holes (1.261.0: today's terrain at Ultra, 4 cascades' shadow maps, plus another mask was 17).
   Ultra is the tier with the most samplers; the step's PASS line prints the most any program uses.
 
 ## Run the smoke test (older script)
@@ -722,26 +722,18 @@ their buildings.
 
 ## Building setbacks
 
-`setbacks.js` (Node tier, #228) checks that no building footprint stands on a road, at every real place: each building
-as the World built it (Lauterbrunnen, the Grand Canyon and Bora Bora: the footprints `RealScenery` kept; New York: every
-city.bin record through `CityScenery.footprint`, the low ones too) against every road's clear zone, its tarmac and
-gravel verge (on a city street: tarmac and pavement), measured with the test's own sampled geometry, not `setback.js`'s.
-Tunnels' tubes and bridge decks up in the air are left out. Also: few buildings dropped (most are cut back), few big
-ones left standing over a road that runs right through them (a passage under them), and the setbacks cost little at
-load (their work counted, `setback.js` `WORK`: road points indexed, index entries visited, footprint walls tested
-against a road, per building, under a cap per place). The collision boxes: none on a road; none reaching more than 1 m past the walls near a street (an L, a U, a cross
-or a trapezoid gets a few boxes that hug its walls, `setback.js footBoxes`, worked out when first wanted); together
-they cover the footprints (95% of their area, at most 1% of buildings under 90%); they are cheap (counted: how many
-irregular buildings get theirs at load, the boxes' work at load per building, and the most work any one building's
-boxes take after load; caps from today's counts with margin, the ms shown as information); and an irregular
-building's boxes are still one building to `destruction.js`. Standalone, it prints the counts before and after and the worst spots:
+`setbacks.js` (Node tier, #228) checks that no building footprint and no collision box stands on a road's line
+(`kern/roadside.h` points), at every real place, New York's every tile brought in. How far back from the street they
+stand was worked out when their squares were made. The collision boxes: none reaching more than 1 m past the walls
+near a street (New York has some: held to the numbers of 1.509.0; an L, a U, a cross or a trapezoid gets a few boxes that hug its walls, `kern/finer.h`, worked out when
+first wanted); together they cover the footprints (95% of their area); the most work any one building's boxes take
+after load is capped (counted, not timed); and an irregular building's boxes are still one building to the damage.
 
 ```sh
 node tools/test/node/run.mjs setbacks
-node --import ./tools/test/node/setup.mjs tools/test/setbacks.js lauterbrunnen    # before / after counts
 ```
 
-Run it when you change `setback.js`, road widths, verges or pavements, or how the real places build their buildings.
+Run it when you change `kern/finer.h`, or how the real places build their buildings.
 
 ## Place check (browser)
 

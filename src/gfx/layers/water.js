@@ -1,5 +1,5 @@
-// The water, set up and drawn by C++ (kern/waters.h Sea): the sea about the camera, the core's shores, the baked layout's water, the lakes and the new ground's squares': one program for each way the
-// ground's depth is known. The layout's pieces come and go as its chunks stream and change level: the C++ takes them from the chunks themselves (kern/chunks.h), in the same frame; the fine heights, the
+// The water, set up and drawn by C++ (kern/waters.h Sea): the sea about the camera, the core's shores, the lakes and the squares': one program for each way the
+// ground's depth is known. The fine heights, the
 // ripples and the shore from what the World's making left (WaterBed), the depths and the dry squares past the core from the outer tiles (kern/farWater.h). Its light is the weather's (kern/weather.h).
 // Here: the lakes, handed over once, and which of it is to be seen.
 import { ORDER, BITS } from '../layers.js';
@@ -13,7 +13,7 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.water';
-const GROUP = { plane: 0, shore: 1, layout: 2, cliffs: 3, lakes: 4, squares: 5 }; // (kern/waters.h Sea)
+const GROUP = { plane: 0, shore: 1, lakes: 2, squares: 3 }; // (kern/waters.h Sea)
 const lakesOf = (ctx) => ctx.flight.world.towns?.lakes || null, bit = (o, k) => (o && o.visible && !o.high ? 1 << k : 0);
 // the lakes as Sea::open takes them, where the World's build left them (kern/placeWaters.h Drapes)
 const told = (E, lakes) => (lakes ? new Float64Array(E.memory.buffer, lakes.p, 6) : [0, 0, 0, 0, 0, 0]);
@@ -21,7 +21,7 @@ drawn(ID, { life: 'world', order: ORDER.water, bits: BITS.world,
   of(ctx) { const W = ctx.flight?.world; if (!W?.water) return false; const A = air(), L = (ctx.lakes = lakesOf(ctx)); return { E: A.E, wx: W.wx, a: (E) => [A.p, W.water.p, ...told(E, L)] }; },
   still: (ctx) => ctx.lakes === lakesOf(ctx),
   feed(ctx, v, frame) {
-    const W = ctx.flight.world, L = W.layout; inAir(ctx, frame);
-    v[0] = ctx.on && shown(W.group) ? bit(W.water, GROUP.plane) | bit(W.shoreWater, GROUP.shore) | (W.aside ? 1 << GROUP.layout : bit(L?.group, GROUP.layout)) | bit(L?.cliffGroup, GROUP.cliffs) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) | (W.squares ? 1 << GROUP.squares : 0) : 0;
-    v[1] = W.aside ? W.building.E.cvWets() >>> 0 : L?.ck?.p || 0; v[2] = W.tiles?.water || 0; return true;
+    const W = ctx.flight.world; inAir(ctx, frame);
+    v[0] = ctx.on && shown(W.group) ? bit(W.water, GROUP.plane) | bit(W.shoreWater, GROUP.shore) | (W.towns?.lakes && shown(W.towns.group) ? 1 << GROUP.lakes : 0) | (W.squares ? 1 << GROUP.squares : 0) : 0;
+    v[1] = W.building.E.cvCut() >>> 0; v[2] = W.tiles?.water || 0; return true;
   } });

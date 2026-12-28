@@ -38,7 +38,7 @@ export class WoodsK {
   // (tests) one cell. c: { ci, cj, d (m from the camera), only (its fixed trees only) }; X: its fixed trees (x, z, scale, variant each) or null, far: how many of them the far layer has
   // too (null: all); t: the outer tile it's on (ground.js sampleTile's) or null -> { data, n, nBase, nRest }; null: it needs ground this thread hasn't got
   cell(K, c, dense, X, far, t) {
-    const E = this.on(K), nX = X ? X.length / 4 : 0, x0 = c.ci * CELL, z0 = c.cj * CELL; K.chunksOver(x0 - 16, z0 - 16, x0 + CELL + 16, z0 + CELL + 16); E.areset();
+    const E = this.on(K), nX = X ? X.length / 4 : 0; E.areset();
     const x = nX ? putIn(E, Float64Array.from(X), E.aalloc) : 0, h = t ? putIn(E, t.H, E.aalloc) : 0, q = t ? putIn(E, Float64Array.of(t.x0, t.z0, t.st, t.n, t.segs), E.aalloc) : 0, o = E.aalloc(16) >>> 0;
     const k = E.woodsMake(c.ci, c.cj, c.d ?? 0, (dense ? 1 : 0) | (c.only ? 2 : 0), x, nX, far == null ? nX : Math.min(nX, far), q, h, o); if (k < 0) return null; const [d, nBase, nRest] = new Int32Array(E.memory.buffer, o, 3);
     return { data: k ? outOf(E, Float32Array, d, k * STRIDE) : new Float32Array(0), n: k, nBase, nRest };
@@ -46,7 +46,7 @@ export class WoodsK {
   // a grass cell: cc: the ground's colour at its corners (x0 z0, x1 z0, x0 z1, x1 z1) -> its tufts, flowers and ferns, each as the
   // renderer's records (TUFT numbers: kern/woods.h grass), and their boxes ({ g, e, f, b: 6 a kind }); null: as cell's
   tufts(K, ci, cj, cc) {
-    const E = this.on(K), x0 = ci * CS, z0 = cj * CS; K.chunksOver(x0 - 16, z0 - 16, x0 + CS + 16, z0 + CS + 16); E.areset(); const c = putIn(E, Float64Array.from(cc), E.aalloc), o = E.aalloc(36) >>> 0;
+    const E = this.on(K); E.areset(); const c = putIn(E, Float64Array.from(cc), E.aalloc), o = E.aalloc(36) >>> 0;
     if (!E.grassMake(ci, cj, c, o)) return null; const A = Int32Array.from(new Int32Array(E.memory.buffer, o, 9)), r = { b: new Float32Array(18) };
     ['g', 'e', 'f'].forEach((k, q) => { const n = A[q * 3 + 2]; r[k] = n ? outOf(E, Float32Array, A[q * 3], n * TUFT) : new Float32Array(0); r.b.set(new Float32Array(E.memory.buffer, A[q * 3 + 1] >>> 0, 6), q * 6); }); return r;
   }

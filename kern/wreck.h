@@ -7,7 +7,8 @@
 //  - a damaged building's cut and holes are a row of D, the table its walls are cut by (buildings.js DMG)
 #pragma once
 #include "traffic.h"
-#include "stream.h"
+#include "world.h"
+#include "row.h"
 #include "village.h"
 #include "fx.h"
 #include "homes.h"

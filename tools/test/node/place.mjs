@@ -11,6 +11,6 @@ export function photo(n, seed) { const r = mulberry32(seed), d = new Uint8Array(
 export function putPhoto(D, q, d, n) { const p = D.E.pdPhoto(D.p, q, n) >>> 0; new Uint8Array(D.E.memory.buffer, p, d.length).set(d); }
 // loc's data opened anew: px, the two photographs { hi, far }
 export function openAnew(loc, px, file = fileOf) {
-  const D = new RealData(loc), n = Math.sqrt(px.far.length / 4); for (const [k, f, must] of D.wanted()) if (must) D.take(k, file(loc.id, f)); for (const [k, f] of D.wanted().slice(7)) D.take(k, file(loc.id, f));
+  const D = new RealData(loc), n = Math.sqrt(px.far.length / 4); for (const [k, f, must] of D.wanted()) if (must) D.take(k, file(loc.id, f)); for (const [k, f] of D.wanted().slice(6)) D.take(k, file(loc.id, f));
   D.farBmp = { width: n }; putPhoto(D, 0, px.hi, 2048); putPhoto(D, 1, px.far, n); return D.ready();
 }

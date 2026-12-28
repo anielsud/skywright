@@ -1,6 +1,5 @@
 // Node suite: people in C++ (kern/people.h, kern/throng.h, src/peopleK.js): New York's people and street furniture worked out round a busy corner at Low and at Ultra: there, finite, drawn
 // as the figures they should be, sent only when someone changes, and nothing left behind. (On foot and knocked over: walker.js, crowd.js.)
-import { OLD_STREETS } from './crowd.js';
 import * as THREE from 'three';
 import { pageCore } from './node/pagecore.mjs';
 import { layerDefs } from '../../src/gfx/layers.js';
@@ -28,15 +27,13 @@ async function drawnBy(W, C, rows, add) {
 }
 export async function runCase(c) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), { Crowd } = await import('../../src/crowd.js'); W.reset();
-  const was = W.qName, held = [...W.group.children]; W.qName = c.tier; const b = new Crowd(W, OLD_STREETS); W.qName = was; const [x, z] = b.ts, cam = new THREE.PerspectiveCamera(); cam.position.set(x + 10, W.layout.heightAt(x, z) + 2, z + 10);
-  const some = [...new Set([[0, 0], [-120, 0], [120, 0], [0, 400], [0, -400]].map(([i, k]) => { W.layout.heightAt(x + i, z + k); return W.layout.at(x + i, z + k); }))]; // (the chunks round there, by name: the World is shared, and another suite may have loaded others first)
-  for (const L of some) b.come(L); for (let k = 0; k < 600; k++) b.K().come({ ix: 1e4 + k, iz: 1e4, L: { x0: 1e6 + k, z0: 1e6, size: 500 } }); /* (more chunks than any flight holds: its tables grow) */
-  for (const L of some) { b.K().make(L); b.go(L.k); b.come(L); b.K().make(L); } const only = new Set(some.map((L) => L.k)); for (const k of [...b.chunks.keys()]) if (!only.has(k)) b.go(k);
+  const { worldAt, settle } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), { Crowd } = await import('../../src/crowd.js'); W.reset();
+  const was = W.qName, held = [...W.group.children]; W.qName = c.tier; const b = new Crowd(W); W.qName = was; const [x, z] = b.ts, cam = new THREE.PerspectiveCamera(); cam.position.set(x + 10, settle(W, x, z).height(x, z) + 2, z + 10);
+  while (b.work(cam.position, Infinity));
   b.gather(b.at = cam.position); const R = b.k.runs, near = [[], []]; for (let k = 0; k < R.length / 9; k++) if (R[k * 9 + 1]) near[k & 1].push(...rowsOf(b.k.rows(R[k * 9], R[k * 9 + 1])));
   add('people and street furniture round the corner', b.stats.people > 80 && (c.tier === 'low') === !b.stats.furn && near.every((L) => L.length > 5 && L.flat().every(Number.isFinite)), `${b.stats.people} people, ${b.stats.furn} pieces; ${near[0].length} near and ${near[1].length} far drawn`);
   await drawn(W, b, near, add);
-  if (c.tier === 'ultra') { const F = b.k.furniture, n = [0, 1, 2].map((k) => rowsOf(b.k.rows(F[k * 9], F[k * 9 + 1])).length); add('benches, hydrants and bins', n.every((v) => v > 0), n.join()); }
+  if (c.tier === 'ultra') { const F = b.k.furniture, n = [0, 1, 2].map((k) => rowsOf(b.k.rows(F[k * 9], F[k * 9 + 1])).length); add('hydrants (the benches and bins are parts of their squares)', n[1] > 20 && !n[0] && !n[2], n.join()); }
   const about = b.around(x, z, 60); add('the people about a point are by it', about.length > 3 && about.every((o) => Math.hypot(o.x - x, o.z - z) < 75 && [o.y, o.yaw, o.sp].every(Number.isFinite)), `${about.length}`);
   for (const o of [...W.group.children]) if (!held.includes(o)) W.group.remove(o); /* (the World is shared: another suite looks at all it holds) */ return out;
 }

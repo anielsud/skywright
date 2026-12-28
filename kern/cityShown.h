@@ -4,13 +4,11 @@
 //   bridges   bridges.bin.gz (Low: bridges-low.bin.gz; tools/bake/bridges.mjs): 'SKBR', the header's length, the header (JSON), the arrays at 4 bytes each:
 //               meshes { name, c: its middle (x, z), n: quads up to the end of each level, at: { a stream's name: where }, box: in steps of 1 / pq m, p0, p1, halfW: the line its distance is from }
 //               cables { n: corners, i: indices (each Medium's and High's, then Ultra's), pos, nor, col (colour, radius), ix }; lines (Low) { n, at }: the suspenders; lights (not Low) { n, pos, col }
-//   railways  every line of the map but those in tunnels, laid on the ground by square of 2 km, each a job of the one queue (roads.h railJob), one at a time, once the flight has begun (rwFrame, a frame). With no
+//   railways  every line of the map but those in tunnels, laid on the ground by square of 2 km, each a job of the one queue (railJob.h), one at a time, once the flight has begun (rwFrame, a frame). With no
 //             worker they are made here, one a frame. Drawn by tracks.h
-//   window    where the new streets' squares are drawn the old ground, the water and the railways are cut away (scene.h, waters.h, tracks.h), by the baked layout's window (stream.h). A World without one has an
-//             empty one here
+//   window    where the new streets' squares are drawn the old ground, the water and the railways are cut away (scene.h, waters.h, tracks.h), by this window (window.h)
 #pragma once
 #include "placeWhole.h"
-#include "roadFlow.h"
 namespace game { namespace cityshown {
 static double at(const void* p) { return (double)(uptr)p; }
 struct List { double* a; int n; List() : a(azero<double>(16)), n(1) {} List& add(double v) { a[n++] = v; return *this; } }; // (a[0] is the ground's: the host's to say)
@@ -86,13 +84,13 @@ struct Railways {
     const double* p = P.track.p; for (int k = 0, from = 0; k < P.trackEnd.n; k++) { const int end = P.trackEnd.p[k] >> 1; for (int v = from; v + 1 < end; v++) { const double *A = p + v * 2, *B = A + 2; for (int i = (int)fl((lo(A[0], B[0]) - 1) / CELL); i <= (int)fl((hi(A[0], B[0]) + 1) / CELL); i++) for (int j = (int)fl((lo(A[1], B[1]) - 1) / CELL); j <= (int)fl((hi(A[1], B[1]) + 1) / CELL); j++) put(i, j, k); } from = end; }
   }
   void put(int i, int j, int k) { int c = 0; while (c < cells.n && (cells.p[c].i != i || cells.p[c].j != j)) c++; if (c == cells.n) cells.push({i, j, {}}); Row<i32>& L = cells.p[c].of; if (!L.n || L.p[L.n - 1] != k) L.push(k); }
-  // a square's job (roads.h railJob): { its number, its side }, { points, on a bridge } a line, their places
+  // a square's job (railJob.h): { its number, its side }, { points, on a bridge } a line, their places
   void pack(const nature::PlaceData& P, const Cell& c) {
     int n = 0; const auto from = [&](int k) { return k ? P.trackEnd.p[k - 1] >> 1 : 0; }; for (int e = 0; e < c.of.n; e++) n += (P.trackEnd.p[c.of.p[e]] >> 1) - from(c.of.p[e]); const u32 I = 128 + 32, X = (I + (u32)c.of.n * 8 + 15) & ~15u; nb = X + (u32)n * 16; hfree(b); b = (u8*)halloc(nb); memset(b, 0, nb);
     i32* H = (i32*)b; H[0] = 128; H[1] = 3; H[2] = (i32)I; H[3] = c.of.n * 2; H[4] = (i32)X; H[5] = n * 2; const double C[3] = {(double)c.i, (double)c.j, CELL}; memcpy(b + 128, C, 24); i32* o = (i32*)(b + I); double* x = (double*)(b + X); for (int e = 0; e < c.of.n; e++) { const int k = c.of.p[e], f = from(k), m = (P.trackEnd.p[k] >> 1) - f; *o++ = m; *o++ = P.trackEnd.p[k] & 1; memcpy(x, P.track.p + f * 2, (u32)m * 16); x += m * 2; }
   }
   int send(int n, int worker) { const crew::Sent y[2] = {{(uptr)a.p, (uptr)a.n * 8, 0, 0}, {(uptr)h.p, (uptr)h.n * 8, 0, 0}}; return crew::post({worker, n, ::JOB_RAIL, id, (uptr)b, nb, (uptr)y, 2}); }
-  void heights(int n) { const int m = crew::size(n, 0) / 8, f = a.n; for (int k = 0; k < m; k++) a.push(0); crew::read(n, 0, 0, (u32)m * 8, a.p + f); const int g = h.n; for (int k = 0; k < m / 3; k++) h.push(0); roadHeights(a.p + f, m / 3, h.p + g); crew::drop(n); }
+  void heights(int n) { const int m = crew::size(n, 0) / 8, f = a.n; for (int k = 0; k < m; k++) a.push(0); crew::read(n, 0, 0, (u32)m * 8, a.p + f); for (int k = 0; k < m / 3; k++) h.push(gridAt(a.p[f + k * 3], a.p[f + k * 3 + 1])); crew::drop(n); }
   // job n's answer: a square's bed, the bed's coarse copy, its rails
   void answer(int n, int end) {
     if (end != ::JOB_DONE) { char w[200]; crew::whyOf(n, w, 200); crew::drop(n); lost++; theMaking().stop("[rails] ", w); return; }
@@ -114,10 +112,10 @@ static Railways* railways(Making& M) {
   if (M.rails_ || !M.data->trackEnd.n) return M.rails_; static i32 count = 0; const int t = M.tier; Railways* R = (Railways*)halloc(sizeof(Railways)); memset((void*)R, 0, sizeof *R); R->id = 1 << 20 | (count = count + 1 & 0xffff); /* (past the cities' numbers) */ float look[10]; static constexpr u32 RGB[2] = {0x4e463e, 0x8b9097}; static constexpr float METAL[2] = {0, 0.8f}, ROUGH[2] = {1, 0.4f};
   for (int k = 0; k < 2; k++) { stood::rgb(look + k * 5, RGB[k]); look[k * 5 + 3] = METAL[k]; look[k * 5 + 4] = ROUGH[k]; } { AtHome s; R->T = tracksNew(Railways::STEEL_D[t], Railways::BED_D[t], look); } R->sort(*M.data); return M.rails_ = R;
 }
-void Making::railwaysEnd() { if (rails_) { rails_->end(); hfree(rails_); rails_ = 0; } if (wets) { chFree(wets); wets = 0; } if (window) { stFree(window); window = 0; } }
+void Making::railwaysEnd() { if (rails_) { rails_->end(); hfree(rails_); rails_ = 0; } hfree(window); window = 0; }
 
-// ---- the window of a World that has squares and no layout: see the top
-void Making::windowed() { if (window || lay || !(streets_ || aside())) return; static constexpr double D[7] = {500, 0, 0, 0, 0, 0, 0}; const u8 none = 0; window = stNew(D, 1, &none); wets = chNew(window, 0); }
+// ---- the window of a World that has squares: see the top
+void Making::windowed() { if (window || !(streets_ || squared)) return; window = (Window*)halloc(sizeof(Window)); memset((void*)window, 0, sizeof *window); }
 } // (game)
 using game::Making;
 // layer `layer` (outputs.h lays) of the World this is
@@ -134,10 +132,12 @@ EX(cvWreck) const game::Wreck* cvWreck() { return game::theMaking().wreck; }
 EX(cvSigns) int cvSigns() { return game::cityshown::lettered(game::theMaking()); }
 // how far off, squared, a city's awnings are painted on its walls (scene.h Soil awnings): past those that stand out from them (cityTables.h)
 EX(cvAwnings) double cvAwnings() { const Making& M = game::theMaking(); if (!M.sky_) return 0; const double s = game::citystream::csTier(M.tier, 1); return s ? (s + 60) * (s + 60) : 0; }
-// what is cut out of the old ground about the camera (x, z), of a World without a layout whose squares the page runs (World.onSquares)
-EX(cvWindow) void cvWindow(double x, double z) { Making& M = game::theMaking(); M.windowed(); if (M.window) M.window->look(x, z, p_clock()); }
-// the layout's chunks as the water looks at them, of a World without a layout (waters.h Sea frame): 0: nothing of it is new ground
-EX(cvWets) const game::Chunks* cvWets() { return game::theMaking().wets; }
+// what is cut out of the old ground about the camera (x, z), of a World whose squares the page runs (World.onSquares)
+EX(cvWindow) void cvWindow(double x, double z) { Making& M = game::theMaking(); M.windowed(); if (M.window) M.window->look(x, z); }
+// that window, for the water (waters.h Sea frame); 0: none yet
+EX(cvCut) const game::Window* cvCut() { return game::theMaking().window; }
+// (tests: what the terrain is cut by in a box, as one number: window.h print)
+EX(cvPrint) u32 cvPrint(double x0, double z0, double x1, double z1) { static const game::Window w = {}; return w.print(x0, z0, x1, z1); }
 // whether its real ledges are in its squares (show.h D_SQUARES)
 EX(cvLedged) int cvLedged() { const Making& M = game::theMaking(); return M.streets_ && M.streets_->ledged; }
 // how it stands (tools, tests): the city's meshes that are in the renderer, the bytes of them, how much is on its way still of what is near this camera (tall groups, low tiles, relief ..., and squares: not sqReady, which stays true once the first view has been in), the railways' squares laid; then what the third is of: low tiles, meshes to be handed over, jobs, tall groups, squares

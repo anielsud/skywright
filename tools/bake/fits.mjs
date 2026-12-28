@@ -11,8 +11,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WASM } from '../../vendor/kern/build.js';
 import { instance } from '../../src/kernMod.js';
-import { hashBytes } from '../../src/layout/setbacks.js';
-import { FITS_V, LOW, TALL } from '../../src/cityFits.js';
+import { FITS_V, LOW, TALL, hashBytes } from '../../src/cityFits.js';
 import { pack } from './pieces.mjs';
 
 export const COLS = ['mask', 'g', 'cut', 'over', 'cap', 'floor', 'base', 'walls', 'box', 'walk'], SIDE = 400, IN = 0.1; // (a building is of the square the middle of its box is in, as the bake has it; m: nearer the edge than this, either's)

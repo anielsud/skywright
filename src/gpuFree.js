@@ -1,9 +1,9 @@
 // Memory (the flight's steady footprint at Low): a static geometry's CPU arrays let go once three has them on the GPU.
-// three keeps every attribute's array after uploading it; for a mesh nobody reads again (a road tile's ribbons, the
+// three keeps every attribute's array after uploading it; for a mesh nobody reads again (the
 // moored boats, the rail beds) that is the same bytes twice: once in JS, once in the driver (on the tablet the same RAM).
 // freeOnUpload(g): each attribute's and the index's array replaced by an empty one of its type as three uploads it (as
-// realCity.js / farCity.js already do for the city). First its bounds, from the full arrays (frustum culling, the
-// layout's cover test read them later; three works them out only when they are null). New mode: three never uploads
+// realCity.js / farCity.js already do for the city). First its bounds, from the full arrays (frustum culling reads
+// them later; three works them out only when they are null). New mode: three never uploads
 // these, so nothing is freed there (its layers send the arrays themselves).
 // Not for: a geometry shared with a later flight (a session cache, cloned), written again (needsUpdate), raycast,
 // merged or simplified after it is drawn, or skinned (bounds from its vertices every frame).

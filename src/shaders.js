@@ -63,8 +63,7 @@ export function setRockRelief(mats, level) {
 }
 
 // the photo already has the light and shadow of the moment it was taken (satSun): take some of that out, so the
-// game's own sun does the shading, and lift it to the game's ground brightness (also layout/runtime.js groundFade: the
-// fine layout's streets turned to the ground's look towards its edge)
+// game's own sun does the shading, and lift it to the game's ground brightness
 export const ROCK_N = 10; // (rock layers per place at most: placeLook.js)
 
 // Real-world locations (src/realworld.js): two nested squares of satellite imagery, the detailed one fading into
@@ -73,6 +72,6 @@ export const ROCK_N = 10; // (rock layers per place at most: placeLook.js)
 // at runtime (geostream.js), brightened by the same gain, so that is taken back out. (No smeared edge row: #151.)
 
 // A city's open ground (the lots, plazas, pedestrian streets and gaps between buildings: cover.png 0, at the pavements'
-// level, roads.js cityGround) is paved near the camera: concrete slabs 3 m square, a shade off one to the next, darker
+// level) is paved near the camera: concrete slabs 3 m square, a shade off one to the next, darker
 // joints, a little grime. Not where the photo is green (yards and street trees the land cover doesn't map as parks),
 // and not far off, where the aerial photo (the streets, roofs and plazas as they really look) is the better picture.

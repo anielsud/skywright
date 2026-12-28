@@ -45,11 +45,11 @@ using border::game::Controls;
 struct Cannon { double part; V3 tip, dir; };
 
 struct Going {
-  // from the page. high, arm, spawn: play.h In; crowdT: the crowd's clock; aspect, fov: the camera's; rwyH, north, place: the World's own (sound.h In::place); t: its clock; carsT: the traffic's; led: something of the page's flies it;
+  // from the page. high, arm, spawn: play.h In; crowdT: the crowd's clock; aspect, fov: the camera's; rwyH, north, place: the World's own (sound.h In::place); t: its clock; led: something of the page's flies it;
   // by its weather (air): night, rain (falling: how hard; 0 none), dry, storm, wind. smokes, smoke: it has some, it is on; boomed: it has been through Mach 1; looks: what its screens show (displays.h); shut: nobody can get out of it (there's no figure for them)
-  // for the page: seat: whose view it is (-1: from outside); boom, shock: how hard the picture is shaken; lanes: the lanes' heights are wanted; due: which readouts were written (RoState); pieces: the map's sheet is to be sent, not lent; sees: the g shows on the eyes
-#define SP_NUMS(X) X(high) X(arm) X(spawn) X(crowdT) X(aspect) X(fov) X(rwyH) X(north) X(place) X(t) X(carsT) X(led) X(night) X(rain) X(dry) X(storm) X(wind) X(smokes) X(smoke) X(boomed) X(looks) X(ctl) X(shut) \
-  X(seat) X(boom) X(shock) X(lanes) X(due) X(pieces) X(sees)
+  // for the page: seat: whose view it is (-1: from outside); boom, shock: how hard the picture is shaken; due: which readouts were written (RoState); pieces: the map's sheet is to be sent, not lent; sees: the g shows on the eyes
+#define SP_NUMS(X) X(high) X(arm) X(spawn) X(crowdT) X(aspect) X(fov) X(rwyH) X(north) X(place) X(t) X(led) X(night) X(rain) X(dry) X(storm) X(wind) X(smokes) X(smoke) X(boomed) X(looks) X(ctl) X(shut) \
+  X(seat) X(boom) X(shock) X(due) X(pieces) X(sees)
 #define N_(n) double n;
   SP_NUMS(N_)
 #undef N_
@@ -194,7 +194,7 @@ struct Going {
   // ---- the step. real: s -> whether it was flown (else it's paused)
   bool step(double real) {
     if (!S->step(real)) return false; while (S->nJob && does(S->job[S->atJob & 63])) { S->atJob++; S->nJob--; } clocked(); /* (the mixer's clock: what this step sounds counts from now) */ air();
-    Whole& R = W(); Play& P = *R.its<Play>(Whole::PLAY); Eye& E = *R.its<Eye>(Whole::EYE); const double* c = C().out; const bool foot = S->foot != 0, lead = led != 0; boom = shock = lanes = due = 0;
+    Whole& R = W(); Play& P = *R.its<Play>(Whole::PLAY); Eye& E = *R.its<Eye>(Whole::EYE); const double* c = C().out; const bool foot = S->foot != 0, lead = led != 0; boom = shock = due = 0;
     P.in = {real, (double)foot, c[0], c[1], c[2], c[3], c[5], c[6], c[7], c[4], smoke, high, arm, S->stallWarn, spawn, led, (double)(S->M && S->M->on())}; Afoot& K = *R.its<Afoot>(Whole::AFOOT); K.in = {c[8], c[9], E.out.heading + C().look.yaw, (double)(c[10] != 0), (double)(S->jump != 0), 0, crowdT}; S->jump = 0;
     if (lead) { rnFly(&R, d, n, id, S); sonic(); m_step(SP_LEAD); Vehicle A = vehicleAt(d, n); if (P.own) { P.own->seen(A, d, n, P.out.dt); P.lie(); } } // (nothing breaks then, and nobody is out of it)
     else { before(real, real); rnFrame(&R, d, n, id, S); sonic(); const Head& h = *(Head*)d; if ((int)rig().mode == Eye::COCKPIT && (h.dead != 0 || h.wrecked != 0)) rig().mode = Eye::ORBIT; /* (there's nobody left to see out of it) */ after(real); }
@@ -202,7 +202,7 @@ struct Going {
     if (lead && P.out.shake > 0) rig().shaken = lo(2, rig().shaken + P.out.shake); shock = P.out.shock; jolt += boom + shock;
     for (int i = 0; i < seen; i++) { if (FL.EV[i].kind == (double)V_DETACH) off(FL.EV[i], A); else if (FL.EV[i].kind == (double)V_WRECK) broke(0); } ours(real, A);
     if (smoke != 0 && A.h.dead == 0) { const Cannon* G = its<Cannon>(CANNONS); for (int k = 0; k < nCannon; k++) if (A.P[(int)G[k].part].alive != 0) Wake::jet(*R.its<Fx>(Whole::FX), A, G[k].tip, G[k].dir); } // (a fireboat's monitors squirt water)
-    const V3 at = E.out.at; if (Street* T = R.its<Street>(Whole::STREET)) lanes = trAfter(T, its<Lights>(LAMPS), at.x, at.z, carsT + dt, R.in.clock, R.out.drove != 0);
+    const V3 at = E.out.at; if (R.its<Street>(Whole::STREET)) trAfter(its<Lights>(LAMPS), at.x, at.z, R.in.clock, R.out.drove != 0);
     if (lead) { m_step(SP_STREAM); before(real, dt); R.in.rush = R.in.rush != 0 && ((Head*)d)->rocketK > 0.5; rnSee(&R, d, n, id, S); after(real); m_step(SP_WORLD); } else m_step(SP_STREAM | SP_WORLD);
     air(); sound(real); readouts();
     if (S->debug != 0) { const Head& h = *(Head*)d; const double v[10] = {h.alpha * 57.3, h.g, h.airspeed, h.mass, h.comx, h.comy, h.comz, h.wx, h.wy, h.wz}; float* o = S->B->show<border::Run>().dbg; for (int k = 0; k < 10; k++) o[k] = (float)v[k]; }

@@ -22,12 +22,6 @@ static double jexp(double x) {
   if (k == 0) return 1.0 - ((x * c) / (c - 2.0) - x);
   return (1.0 - ((ll - (x * c) / (2.0 - c)) - hh)) * tw;
 }
-// x to the -8 (x > 0), rounded once: the power of rules.js's paving weights. Worked out in double-double, which is what the
-// browser's own pow comes to but for about one value in a few hundred, a last bit off (a pow of fdlibm's is that in one of ten)
-struct DD { double h, l; };
-static inline DD mul2(double a, double b) { const double p = a * b, A = a * 134217729.0, B = b * 134217729.0, ah = A - (A - a), al = a - ah, bh = B - (B - b), bl = b - bh; return {p, ((ah * bh - p) + ah * bl + al * bh) + al * bl}; }
-static inline DD sqr(DD a) { DD p = mul2(a.h, a.h); p.l += 2 * a.h * a.l; const double s = p.h + p.l; return {s, p.l - (s - p.h)}; }
-static double powm8(double x) { const DD q = sqr(sqr(mul2(x, x))); const double r = 1 / q.h; const DD e = mul2(r, q.h); return r + r * (((1 - e.h) - e.l) - r * q.l); }
 static double jatan(double x) {
   static const double H[] = {4.63647609000806093515e-01, 7.85398163397448278999e-01, 9.82793723247329054082e-01, 1.57079632679489655800e+00}, L[] = {2.26987774529616870924e-17, 3.06161699786838301793e-17, 1.39033110312309984516e-17, 6.12323399573676603587e-17};
   static const double T[] = {3.33333333333329318027e-01, -1.99999999998764832476e-01, 1.42857142725034663711e-01, -1.11111104054623557880e-01, 9.09088713343650656196e-02, -7.69187620504482999495e-02, 6.66107313738753120669e-02, -5.83357013379057348645e-02, 4.97687799461593236017e-02, -3.65315727442169155270e-02, 1.62858201153657823623e-02};

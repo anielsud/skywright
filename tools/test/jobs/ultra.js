@@ -1,4 +1,4 @@
-// Job: a real place at Ultra, on its squares and with none of its old roads (kern/roadside.h). Run by tools/test/jobs.py; see harness.js for T.
+// Job: a real place at Ultra, on its squares (kern/squareRun.h). Run by tools/test/jobs.py; see harness.js for T.
 // Whatever --quality the job is run at (CI: low), this one builds Lauterbrunnen at Ultra: the tier with the most
 // materials and shadow maps, so an output the warm-up misses or the core refuses shows up here.
 //   lauterbrunnen at ultra: build + Kestrel (runway); the whole scene drawn; the core's own checks (harness.js coreChecks)
@@ -11,7 +11,7 @@ export async function run(T) {
     S.settings.quality = 'ultra'; S.applyQuality();
     const s = await T.start('Kestrel', 'lauterbrunnen');
     T.check('built at Ultra', T.F.world.qName === 'ultra', T.F.world.qName);
-    { const w = T.F.world, y = w.squares?.height(T.F.ac.x.x, T.F.ac.x.z); T.check('on its squares, without its old roads', w.aside && !w.layout && Number.isFinite(y), `${w.aside}, ${!!w.layout}, ${y}`); }
+    { const w = T.F.world, y = w.squares?.height(T.F.ac.x.x, T.F.ac.x.z); T.check('on its squares', Number.isFinite(y), `${y}`); }
     return `${s.how} in ${(s.ms / 1000).toFixed(1)} s, start ${s.start}`;
   });
   await T.step('lauterbrunnen at ultra: scene drawn', async () => {

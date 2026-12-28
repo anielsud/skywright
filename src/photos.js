@@ -7,7 +7,6 @@
 //   where        in a worker (photoWorker.js); the page gets finished blocks, which gfx/stored.js sends to the chip
 // What the page itself reads of a photo (colours of far ground, grass, roofs) is 2048 across at every tier (realworld.js hiPx): from the same files, opened in the worker (pixels); hi-2k.jpg and far.jpg only where there are no stored ones.
 // Not in realworld.js on purpose: that file is part of the network bake's key (netBake.js NET_CODE).
-import { layoutWanted } from './layout/format.js';
 import { TEXFMT } from './gfx/gfx.js';
 import { paintInfieldImagery } from './airportGround.js';
 
@@ -47,7 +46,7 @@ const JPEGS = new WeakMap(); // (a place -> its own img, as it was before)
 // have: the place as it is loaded already (realworld.js realData), if this is the tier it's for: nothing fetched again
 export function photosOf(loc, tier, gfx, have = null) {
   if (!loc?.real || !PHOTOS[loc.id]) return null; if (!JPEGS.has(loc)) JPEGS.set(loc, loc.img); if (JPEGS.get(loc)) loc.img = JPEGS.get(loc); else delete loc.img;
-  if (globalThis.SKY_PHOTOS === false || !layoutWanted() || !gfx?.pictureFormat ) return null; /* (SKY_PHOTOS: the bake's and the tests'; without the baked layout its streets aren't in the photo) */
+  if (globalThis.SKY_PHOTOS === false || !gfx?.pictureFormat ) return null; /* (SKY_PHOTOS: the bake's and the tests') */
   const { block } = PHOTOS[loc.id], f = gfx.pictureFormat(block, block); if (!f) return null;
   loc.img = { ultra: SMALL, high: SMALL, medium: SMALL, low: SMALL }; if (have?.hiBmp?.stored && have.key === `${loc.id}:${tier}`) return { pixels: null, into: async (D) => D };
   const want = ['hi', 'far'].map((w) => filesOf(loc.id, w, tier)), files = open(want, { [block]: TEXFMT[f] }).then((P) => P.map((p, i) => { const n = startsAt(loc.id, i ? 'far' : 'hi', tier) * 1024; if (p.width !== n) throw new Error(`${want[i][0]}: ${p.width} across, not ${n}`); return p; }));
@@ -57,7 +56,7 @@ export function photosOf(loc, tier, gfx, have = null) {
   const pixels = files.then((P) => { const [hi, far] = P.map((p) => { const { px } = p; p.px = null; return px; }); return { hi, far }; }); pixels.catch(() => {});
   return { pixels, into: async (D) => {
     if (!D || D.hiBmp.stored) return D; const [hi, far] = await files;
-    D.hiBmp.close?.(); D.farBmp.close?.(); D.hiBmp = hi; D.farBmp = far; D.mapBmp ||= { stored: true }; return D; /* (mapBmp: that the streets are in it: roadsK.js) */
+    D.hiBmp.close?.(); D.farBmp.close?.(); D.hiBmp = hi; D.farBmp = far; D.mapBmp ||= { stored: true }; return D;
   } };
 }
 // the infield is in the stored picture; its colour is wanted by the ground's bake too, found at the same moment as when it is painted here: painted on one texel

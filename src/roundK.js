@@ -15,7 +15,7 @@ import { FB, sub } from './frameBudget.js';
 const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14, LIVE = 15, AFOOT = 16, RACE = 17, APPROACH = 18; // (round.h Whole)
 const RIG = 0, SEATS = 1, READ = 2, HEARD = 3, TOWN = 4, LAMPS = 5, SCREENS_ = 6, IDS = 0, SEAT_NAMES = 1, TRACK = 2, RUNWAY = 3; // (step.h Going: with, text)
 const STREAM = 1, WORLD = 2, LEAD = 4, OUTS = 5, BACK = 6, SCREENS = 7; // (step.h SP_*)
-const IN = 15, OUT = 14, SLOW = 1, HIDDEN = 4, VEHICLES = ['plane', 'car', 'rocket', 'walk']; // (round.h In, what of it is the page's; Out; readouts.h RoState; controls.h Vehicle)
+const IN = 14, OUT = 14, SLOW = 1, HIDDEN = 4, VEHICLES = ['plane', 'car', 'rocket', 'walk']; // (round.h In, what of it is the page's; Out; readouts.h RoState; controls.h Vehicle)
 const enc = new TextEncoder(), listed = (L) => `${L.join('\0')}\0`;
 let NUMS = null;
 
@@ -50,15 +50,15 @@ export class RoundK {
     this.sees(RIG, rig.q); this.sees(SEATS, berthsOf(ac)); this.sees(READ, g.readouts().p); this.sees(HEARD, g.sounds.hears?.S.in(world).p); this.sees(TOWN, world.loc.id === 'nyc' && world.towns?.city?.grid?.p); this.sees(LAMPS, tr.vehicles.signals.p); this.goes();
     if (this.track !== f.track) { this.track = f.track; this.text(TRACK, JSON.stringify(f.track)); }
     if (f.onFoot && walker) { walker.put(); tr.vehicles.K.meet = { walker, env }; } world.wxBefore(); const G = this.G, p = cam.position;
-    this.look().in.set([performance.now(), +!!env.surfRay, tr.vehicles.K.surf(), 0, +ac.root.visible, 0, 0, 0, /* (by the weather: kern/step.h air) */ f.cfgStart === 'pad' ? world.pad.deckY : NaN, +!!f.boatFx, clockOf(world), +!!(world.squares && !world.squares.ready()), p.x, p.y, p.z]);
-    G[NUMS.high] = +!!world.towns.tall; G[NUMS.arm] = +!!world.pad?.armClear; G[NUMS.crowdT] = world.crowd?.on ? world.crowd.t : 0; G[NUMS.aspect] = cam.aspect; G[NUMS.fov] = cam.fov; G[NUMS.t] = world.t; G[NUMS.carsT] = tr.vehicles.t; G[NUMS.led] = +!!f.steer; handIn(ac, env);
+    this.look().in.set([performance.now(), +!!env.surfRay, 0, +ac.root.visible, 0, 0, 0, /* (by the weather: kern/step.h air) */ f.cfgStart === 'pad' ? world.pad.deckY : NaN, +!!f.boatFx, clockOf(world), +!!(world.squares && !world.squares.ready()), p.x, p.y, p.z]);
+    G[NUMS.high] = +!!world.towns.tall; G[NUMS.arm] = +!!world.pad?.armClear; G[NUMS.crowdT] = world.crowd?.on ? world.crowd.t : 0; G[NUMS.aspect] = cam.aspect; G[NUMS.fov] = cam.fov; G[NUMS.t] = world.t; G[NUMS.led] = +!!f.steer; handIn(ac, env);
   }
   // whoever is on foot (kern/afoot.h), those of the crowd knocked over, the crowd
   goes() {
     const { world, walker: w } = this.f, C = world.crowd?.on ? world.crowd : null, k = C?.K(), now = [w?.p || 0, C?.down.p || 0, k?.p || 0], was = this.gone ||= []; if (now[0] === was[0] && now[1] === was[1] && now[2] === was[2]) return; this.gone = now; this.E.rdGoes(this.foot, ...now, this.seats);
   }
   // the vehicle and the module's own questions made ready for f, which has the C++ step it or see to a switch of it
-  call(f) { const { f: F } = this, was = [ASK.env, ASK.play, ASK.street, ASK.step]; ASK.env = F.env; ASK.play = F.play; ASK.street = F.traffic.vehicles.K; ASK.step = (what) => this.asked(what); try { return f(this.E); } finally { [ASK.env, ASK.play, ASK.street, ASK.step] = was; } }
+  call(f) { const { f: F } = this, was = [ASK.env, ASK.play, ASK.step]; ASK.env = F.env; ASK.play = F.play; ASK.step = (what) => this.asked(what); try { return f(this.E); } finally { [ASK.env, ASK.play, ASK.step] = was; } }
   // a step, real s of it
   go(real) { this.real = this.f.dtReal = real; this.hand(); try { this.call((E) => E.spStep(this.g, real)); } finally { handOut(this.f.ac); } this.rig.chose(this.f.ac); this.gvis.shown = this.get('sees') !== 0; this.map(); }
 
@@ -71,7 +71,7 @@ export class RoundK {
   stream() {
     const { f, real, run } = this, { ac, world, effects, traffic: tr, env } = f, { rig, logbook, net } = run.G, cam = rig.cam, dt = f.play.look().out[0]; if (!f.steer) rig.take(f.onFoot); tr.moved(this.look().out); tr.vehicles.K.meet = null; if (f.onFoot) f.walker?.look(); world.crowd?.down?.look(); world.pad?.swung(); ac.after();
     for (const e of ac.events) if (e.type === 'debris') try { logbook.partLost(f, e); } catch (err) { console.warn('part_lost', err); } /* (by hand; the rest is told by the step itself) */ ac.events.length = 0; net.update(real, f, cam);
-    this.timed('f.traffic', () => tr.stream(dt, effects, cam.position, this.get('lanes') !== 0)); // (a long frame's phases, diag.js: own time, the streamers inside not counted)
+    this.timed('f.traffic', () => tr.stream(dt, effects, cam.position)); // (a long frame's phases, diag.js: own time, the streamers inside not counted)
   }
   timed(name, f) { const t = performance.now(), u = FB.used; f(); const d = performance.now() - t; this.run.subOut += d; sub(name, d - (FB.used - u)); }
   // the World round the camera, what it is now, and who else is about

@@ -49,10 +49,10 @@ static void drawLine(Shown& l, const Common& c) {
   switch (l.kind) {
     case D_THINGS: case D_STOOD: case D_ROAM: case D_AIRSIDE: case D_SITED: { // v: its clock, the wind (3), what it is of, a rig's lamps (which are lit, or 0: as they were; 5 numbers), nothing left for later
       Now f; f.on = seen; f.t = v[0]; memcpy(f.eye, c.at, 24); f.wide = c.wide; f.pix = c.pix; memcpy(f.wind, v + 1, 24); memcpy(f.sun, c.sun, 32); f.dark = c.dark; memcpy(f.flash, c.flash, 16); memcpy(f.pv, c.pv, 128); f.cam = c.cam > 1; f.of = v[4]; f.lampOn = v[5]; memcpy(f.lampU, v + 6, 40); f.all = v[11] != 0 || c.all != 0;
-      l.kit->begin(); if (l.kind == D_STOOD) stood::frame(*(Stood*)p, f, l.out); else if (l.kind == D_ROAM) debris::frame(*(Roam*)p, f); else if (l.kind == D_AIRSIDE) airside::frame(*(airside::Airside*)p, f); else if (l.kind == D_SITED) sited::frame(*(sited::Sited*)p, f); else ((Things*)p)->frame(f); l.out[0] = (double)(uptr)((Things*)p)->now; break; }
+      l.kit->begin(); if (l.kind == D_STOOD) stood::frame(*(Stood*)p, f); else if (l.kind == D_ROAM) debris::frame(*(Roam*)p, f); else if (l.kind == D_AIRSIDE) airside::frame(*(airside::Airside*)p, f); else if (l.kind == D_SITED) sited::frame(*(sited::Sited*)p, f); else ((Things*)p)->frame(f); l.out[0] = (double)(uptr)((Things*)p)->now; break; }
     case D_TUNNEL: l.kit->begin(); rooms::tunnelNow(*(Chamber*)p, on, v); break; case D_HANGAR: l.kit->begin(); rooms::hangarNow(*(Chamber*)p, on, v, c.P, l.out); break; // v: rooms.h
     case D_THRONG: ((Throng*)p)->frame(on); l.out[0] = ((Throng*)p)->tiles; break;
-    case D_GROUND: ground::frame(*(Ground*)p, on, v, l.out); break; // v: where what it draws is now (scene.h)
+    case D_GROUND: ground::frame(*(Ground*)p, on, (CloseUp*)(uptr)v[0]); break; // v: the squares round the camera (closeup.h), for the layers that draw one
     case D_SQUARES: { Sheets* H = (Sheets*)p; Soil& s = *(Soil*)(uptr)v[0]; const Stage& S = *(const Stage*)(uptr)v[1]; soilTo(*H, s, H->mat[mat::squares_pave] ? S.pic(pic::lots) : 0, S.read(pic::lots) | aniso(S.sharp()), v[2] != 0, v + 3); rims(*H, s); H->frame(on); break; } // v: the World's ground, the Stage, whether fine cliffs are in the squares; the photograph in tiles round the camera (src/nearPhoto.js): the picture, how it is read, what of it is in, one over its side (0: none)
     case D_AIR: { Air* a = (Air*)p; a->w = (Weather*)(uptr)v[0]; a->w->give(*a); if (a->tables) for (int k = 0; k < a->tables->n; k++) if (a->tables->p[k]->w == a->w) a->tables->p[k]->give(a); a->step(); l.out[0] = a->up; break; }
     case D_SLOTS: { Air* a = (Air*)p; a->t.clear(); if (v[0]) a->told = 0; a->globals(); PEN.t.clear(); join(PEN.t, a->t); break; }
@@ -62,7 +62,7 @@ static void drawLine(Shown& l, const Common& c) {
     case D_CLOUDSEA: ((CloudSea*)p)->frame(on); break;
     case D_DROPS: memcpy(((Drops*)p)->st, v, 16); ((Drops*)p)->frame(on); break; // v: a flake's size, half the picture's height
     case D_FLARE: memcpy(((Flare*)p)->st, v, 72); ((Flare*)p)->frame(on); break; // v: post-processing is on; where the sun is on the screen (2), how much of it is seen, the picture's shape, its colour (3), how much like film
-    case D_SEA: { Sea* s = (Sea*)p; s->begin(); s->frame((int)v[0], (const Chunks*)(uptr)v[1], (const FarWater*)(uptr)v[2]); s->end(); break; } // v: which groups show, the layout's chunks, the outer tiles' water
+    case D_SEA: { Sea* s = (Sea*)p; s->begin(); s->frame((int)v[0], (const Window*)(uptr)v[1], (const FarWater*)(uptr)v[2]); s->end(); break; } // v: which groups show, where the squares are drawn (window.h), the outer tiles' water
     case D_RIBBONS: memcpy(((Ribbons*)p)->st, v, 16); ((Ribbons*)p)->frame(on); break; // v: how many corners of it, the picture's height
     case D_FALLS: ((Falls*)p)->frame(on); break;
     case D_FARLAND: l.kit->begin(); farSoil(*(FarLand*)p); ((FarLand*)p)->frame(seen, c.P, c.V, (const FarWater*)(uptr)v[0]); break; // v: the outer tiles' water, and so their squares (farWater.h; 0: none yet)

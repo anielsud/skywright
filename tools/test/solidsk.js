@@ -8,10 +8,10 @@ export const nodeSuite = { files: ['kern/solids.h', 'kern/cityHost.h', 'kern/cit
 export const cases = () => [{ id: 'nyc', world: 'nyc solidsk', cost: 4 }];
 export async function runCase(c) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc', { own: 'solidsk' }) /* (it knocks buildings about: not the World the other suites share) */, C = W.towns.city, H = WorldK.of(W).hits, D = W.destruct, T = C.city.hdr.tiles;
+  const { settle, worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc', { own: 'solidsk' }) /* (it knocks buildings about: not the World the other suites share) */, C = W.towns.city, H = WorldK.of(W).hits, D = W.destruct, T = C.city.hdr.tiles;
   const all = () => { const [L] = C.grid.values(); return L; }, talls = new Set(all()); /* (what stands as the World was made: they stay) */
   const near = [...T.keys()].filter((k) => T[k][4] > 100).sort((a, b) => Math.hypot(T[a][0] - 20, T[a][1] - 20) - Math.hypot(T[b][0] - 20, T[b][1] - 20)).slice(0, 4);
-  for (const k of near) bring(C, k, stepping);
+  for (const k of near) { settle(W, ...middle(C, k)); bring(C, k, stepping); }
   const got = all(), lows = got.filter((e) => !talls.has(e)), p = { x: 0, y: 0, z: 0 };
   add('every box taken in, finite', got.length > 2000 && lows.length > 500 && got.every((e) => [e[0], e[1], e[2], e[3]].every(Number.isFinite) && e[3] >= 0), `${got.length} boxes, ${lows.length} of them of the low tiles brought in`);
   const at = (e, f) => { Object.assign(p, { x: e[0], y: e[1] + e[3] * f, z: e[2] }); return H.building(p); };

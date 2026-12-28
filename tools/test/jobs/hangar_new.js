@@ -67,7 +67,7 @@ export async function inHangar() {
 }
 
 // The restart test in New mode (restart.js's memory checks, the canyon-lauterbrunnen job's in Classic): n Fly agains in
-// the running flight keep one World, and what listens to it (the layout's subscribers), the scene's children and the
+// the running flight keep one World, and what listens to it (the squares' subscribers), the scene's children and the
 // core's layers stay as many; no layer failed, no core error. Counts only. Also keeps the World's prototype (not the World)
 // for jobs.py's reachability check in the hangar after it (Runtime.queryObjects).
 // #642 keep meshes: the World's layers (layers.js life 'world') are kept over the restarts, not made again: none of them
@@ -81,7 +81,7 @@ export async function inHangar() {
 export async function restarts(n = 2) {
   const s = S(), fails = [], snaps = [], H = await import('/tools/test/jobs/harness.js');
   window.__jobWorldProto = Object.getPrototypeOf(s.F.world);
-  const take = () => { const F = s.F, L = s.gfx.core.layers.report(); return { world: F.world, subs: F.world.layout?.subs.length ?? 0, kids: F.scene.children.length, layers: Object.keys(L).length, failed: Object.entries(L).filter(([, v]) => v.failed).map(([k]) => k) }; };
+  const take = () => { const F = s.F, L = s.gfx.core.layers.report(); return { world: F.world, subs: F.world.squares?.subs.length ?? 0, kids: F.scene.children.length, layers: Object.keys(L).length, failed: Object.entries(L).filter(([, v]) => v.failed).map(([k]) => k) }; };
   const K = ['made', 'resumed', 'drawables', 'meshes', 'textures', 'meshBytes', 'meshWrites', 'texBytes'];
   const world = () => { const r = s.gfx.core.layers.sentReport(), o = { ids: [], by: {} }; for (const k of K) o[k] = 0; for (const [id, v] of Object.entries(r)) if (v.life === 'world') { for (const k of K) o[k] += v[k] || 0; o.ids.push(id); o.by[id] = v; } return o; };
   const delta = (a, b) => { const d = Object.fromEntries(K.map((k) => [k, b[k] - a[k]])); d.by = Object.fromEntries(Object.entries(b.by).map(([id, v]) => [id, Object.fromEntries(K.filter((k) => k !== 'resumed').map((k) => [k, (v[k] || 0) - (a.by[id]?.[k] || 0)]).filter(([, x]) => x))]).filter(([, x]) => Object.keys(x).length)); return d; };

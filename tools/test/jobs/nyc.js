@@ -12,9 +12,8 @@
 //                               stall, nothing waited for its shader (shadercheck.js sceneDrawn / eventsFired); then
 //                               stepped until the effects have died out (not left on screen for the next step)
 //   memory                      after the sweep (everything drawn once): every static mesh set to let go of its arrays
-//                               on upload (gpuFree.js: road tiles, moored boats, rail beds, the traffic and parked
-//                               batches, the stunt park; the land cover's pixels) holds none, some of each drawn; the
-//                               traffic lights' arriving lanes in the compact index (signals.js). Counts, not bytes
+//                               on upload (gpuFree.js: moored boats, rail beds, the traffic and parked
+//                               batches, the stunt park; the land cover's pixels) holds none, some of each drawn. Counts, not bytes
 //   Dragonfly: real loop        drawn: the tour flight (smoke.js tour: full power on the real loop over its 2 cockpit
 //                               views, each drawn once; out of the cockpit and back to chase, 3 s stepped)
 //   city worker                 the tiles nearest the aircraft built on the page and in the city worker: the same
@@ -29,8 +28,8 @@
 //                               (tree canopy from the imagery); the Dune Buggy's kicker jump and loop run from its arch
 //   Dune Buggy: road            the rule's road start (land start 'road': predicted with this World's answers), the
 //                               flight's buggy put there as buildFlight puts it (teleport, no new start): in its lane,
-//                               facing along the road (on the new roads: once they have streamed in there), nothing in a building
-//   a traffic car knocked       one of the old roads' at the stunt park, one of the new roads' at the road start: it slides, drawn, and goes
+//                               facing along the road (once its square has streamed in there), nothing in a building
+//   a traffic car knocked       one in the land round the city, one of the city's at the road start: it slides, drawn, and goes
 //                               back into the traffic
 //   Dune Buggy: buildings       the crash: placecheck's wall runs (walls.js gameRun: the game loop's own runs, stepped)
 //                               into two building faces near the park, nothing of it inside (10 m/s at 35 deg, then

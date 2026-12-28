@@ -1,16 +1,14 @@
 // Developer viewer mode (?viewer; loaded by main.js's bootViewer only then, with no hangar built: start() must call startFlight before its first await): boots straight into a place (13:00, clear, trees off,
 // paused), a free camera to fly round it, a list of locations from the link to jump between, and pins dropped by clicking
-// the surface, saved to the local server (tools/viewer/serve.py POST /pin). For reviewing the road layout (#294/#358):
-// the readout says when the chunk under the camera hasn't meshed (what's drawn there is then today's roads, not the
-// layout's). See tools/viewer/README.md for the link format and keys. Browser only (no Node: nothing here runs in tests).
+// the surface, saved to the local server (tools/viewer/serve.py POST /pin). For reviewing a place's squares:
+// the readout says when the square under the camera isn't in yet. See tools/viewer/README.md for the link format and keys. Browser only (no Node: nothing here runs in tests).
 //   ?viewer&loc=lauterbrunnen&tier=high&at=-3910,8575&heading=108&dist=55&elev=35
 //   &p=x,z,heading,dist,elev,label  (repeatable: the side list; label is the rest, commas and all)
-import { KIND } from './layout/format.js';
 
 const Q = new URLSearchParams(typeof location !== 'undefined' ? location.search : ''); // (browser only; guarded so a Node import (a syntax sweep) doesn't throw)
 const num = (v, d) => (v == null || v === '' || isNaN(+v) ? d : +v);
-const R = Math.PI / 180, CHUNK = 500;
-const KIND_NAME = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [v, k]));
+const R = Math.PI / 180, SIDE = 400;
+const KIND_NAME = ['ground', 'bank', 'tarmac', 'kerb', 'pave', 'verge', 'pavers', 'gravel', 'alley', 'lip', 'ballast']; // (kern/squares.h KINDS)
 const fmt = (v, n = 1) => (v === v && v != null ? (+v).toFixed(n) : '–');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -55,7 +53,7 @@ export async function start(S) {
   S.hangar.load(S.presets.find((p) => p.name === Q.get('vehicle')) || S.presets[0]);
   S.startFlight({ location: loc, online: false, mode: 'free', start: 'runway', time: num(Q.get('time'), 13), weather: Q.get('weather') || 'clear' });
   await until(() => S.F && S.F.t > 0.5 && !S.F.warm, 240000, 'the flight to start');
-  const F = S.F, w = F.world, ac = F.ac, cam = S.rig.cam, T3 = S.THREE, LY = w.layout;
+  const F = S.F, w = F.world, ac = F.ac, cam = S.rig.cam, T3 = S.THREE, Q_ = w.squares;
   F.paused = true; S.audio.silence?.();
   if (!/[?&]trees=1\b/.test(location.search) && w.flora) w.flora.group.visible = false; // (trees off: they hide the ground; &trees=1 keeps them)
   if (ac.root) ac.root.visible = false; // (the vehicle follows the camera's ground spot for streaming: not something to look at)
@@ -78,7 +76,7 @@ export async function start(S) {
   // ---- the camera: a position, heading (deg, goto.py's: 0 looks along -z, 90 along +x) and elevation (deg below level) ----
   const V = { p: new T3.Vector3(), heading: 0, elev: 35, settle: null };
   const dirOf = (h, e) => new T3.Vector3(Math.sin(h * R) * Math.cos(e * R), -Math.sin(e * R), -Math.cos(h * R) * Math.cos(e * R));
-  const surfY = (x, z) => { const h = LY?.heightAt(x, z); return h === h && h != null ? h : w.heightAt(x, z); }; // (the layout's surface where it's in, today's ground elsewhere)
+  const surfY = (x, z) => w.heightAt(x, z);
   const poseY = (x, z) => w.groundAt(x, z, 1e4)?.h ?? w.heightAt(x, z); // (goto.py's: what a pose looks at)
   const applyCam = () => { const l = dirOf(V.heading, V.elev); cam.position.copy(V.p); cam.up.set(0, 1, 0); cam.lookAt(V.p.x + l.x, V.p.y + l.y, V.p.z + l.z); cam.updateMatrixWorld(); };
   const placeAt = (it) => { const y = poseY(it.x, it.z), l = dirOf(it.heading, it.elev); V.heading = it.heading; V.elev = it.elev; V.p.set(it.x - l.x * it.dist, y - l.y * it.dist, it.z - l.z * it.dist); applyCam(); };
@@ -113,26 +111,12 @@ export async function start(S) {
     return g;
   }
   const renderer = () => S.renderer.domElement;
-  // what the layout says about a point: its surface kind, the nearest ways (kind, metres), the chunk's state
+  // what the squares say about a point: its surface kind, the nearest ways (kind, metres), whether its square is in
   function chunkState(x, z) {
-    const ix = Math.floor(x / (LY?.size || CHUNK)), iz = Math.floor(z / (LY?.size || CHUNK)), k = ix + ',' + iz;
-    if (!LY) return { ix, iz, s: 'layout off', cls: 'warn' };
-    if (!LY.index.has(k)) return { ix, iz, s: 'not in the layout (today\'s ground)', cls: 'warn' };
-    const c = LY.chunks.get(k);
-    if (!c) return { ix, iz, s: 'NOT LOADED', cls: 'bad' };
-    if (!c.shown) return { ix, iz, s: 'NOT MESHED (old roads drawn)', cls: 'bad', c };
-    return { ix, iz, s: 'meshed (' + c.shown + ')', cls: 'ok', c, file: LY.index.get(k)?.file }; /* (file: the bake's chunk file, its hash: which bake is drawn) */
+    const ix = Math.floor(x / SIDE), iz = Math.floor(z / SIDE); if (!Q_?.at(ix, iz)) return { ix, iz, s: 'no square here', cls: 'warn' }; const H = Q_.held;
+    return H.has(`0 ${ix} ${iz}`) ? { ix, iz, s: 'near', cls: 'ok' } : H.has(`1 ${ix} ${iz}`) ? { ix, iz, s: 'far', cls: 'ok' } : { ix, iz, s: 'NOT LOADED', cls: 'bad' };
   }
-  function about(x, z) {
-    const kind = LY ? KIND_NAME[LY.kindAt(x, z)] ?? '–' : '–', ways = [], seen = new Set();
-    if (LY?.sq?.here(x, z)) return { kind, ways: LY.sq.lanesNear(x, z) }; /* (the new roads: src/squares.js) */
-    if (LY) for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const c = LY.chunkAt(Math.floor(x / LY.size) + di, Math.floor(z / LY.size) + dj); if (!c?.L?.net) continue;
-      for (const r of c.L.net.runs) { const P = r.pts; let bd = Infinity; if (!P) continue;
-        for (let i = 0; i + 3 < P.length; i += 2) { const ax = P[i], az = P[i + 1], ex = P[i + 2] - ax, ez = P[i + 3] - az, l = ex * ex + ez * ez, t = l ? Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l)) : 0; bd = Math.min(bd, Math.hypot(x - ax - ex * t, z - az - ez * t)); }
-        const key = r.kind + ':' + bd.toFixed(1); if (bd < 200 && !seen.has(key)) { seen.add(key); ways.push({ kind: r.kind + (r.minor ? ' (minor)' : '') + (r.off ? ' ' + r.off : ''), d: +bd.toFixed(1) }); } } }
-    ways.sort((a, b) => a.d - b.d);
-    return { kind, ways: ways.slice(0, 4) };
-  }
+  const about = (x, z) => ({ kind: KIND_NAME[Q_?.kind(x, z)] ?? '–', ways: Q_?.lanesNear(x, z) ?? [] });
   // the current view as a pose: what the crosshair looks at (or 60 m ahead), from where the camera is
   function viewPose() {
     const r = renderer().getBoundingClientRect(), s = surfaceAt(r.left + r.width / 2, r.top + r.height / 2), l = dirOf(V.heading, V.elev), d = s ? s.dist : 60;
@@ -166,7 +150,7 @@ export async function start(S) {
   // ---- the pin panel ----
   function openPin(s) {
     const cs = chunkState(s.x, s.z), ab = about(s.x, s.z), v = viewPose(), it = { x: +s.x.toFixed(2), z: +s.z.toFixed(2), y: +s.y.toFixed(2), heading: v.heading, dist: v.dist, elev: v.elev, src: 'new', note: '' };
-    pinBox.innerHTML = `<b>Pin ${items.length + 1}</b> <span style="float:right;cursor:pointer" data-x>✕</span><br>x ${fmt(s.x, 2)}  z ${fmt(s.z, 2)}  y ${fmt(s.y, 2)}<br>chunk ${cs.ix},${cs.iz} <span class="${cs.cls}">${cs.s}</span>${cs.file ? `<br>bake ${cs.file.split('.')[1] || cs.file}` : ''}<br>surface: ${esc(ab.kind)}${s.on ? ' · clicked: ' + esc(s.on) + ' (' + fmt(s.y - surfY(s.x, s.z), 1) + ' m over the ground)' : ''}<br>ways: ${ab.ways.map((q) => esc(q.kind) + ' ' + q.d + ' m').join(', ') || '–'}<textarea placeholder="Note (what looks wrong)"></textarea><button data-save>Save</button> <button data-x>Cancel</button>`;
+    pinBox.innerHTML = `<b>Pin ${items.length + 1}</b> <span style="float:right;cursor:pointer" data-x>✕</span><br>x ${fmt(s.x, 2)}  z ${fmt(s.z, 2)}  y ${fmt(s.y, 2)}<br>square ${cs.ix},${cs.iz} <span class="${cs.cls}">${cs.s}</span><br>surface: ${esc(ab.kind)}${s.on ? ' · clicked: ' + esc(s.on) + ' (' + fmt(s.y - surfY(s.x, s.z), 1) + ' m over the ground)' : ''}<br>ways: ${ab.ways.map((q) => esc(q.kind) + ' ' + q.d + ' m').join(', ') || '–'}<textarea placeholder="Note (what looks wrong)"></textarea><button data-save>Save</button> <button data-x>Cancel</button>`;
     pinBox.style.display = 'block'; addMark(it); marks.get(it).lab.textContent = items.length + 1;
     const close = () => { pinBox.style.display = 'none'; };
     const drop = () => { const m = marks.get(it); if (m && !items.includes(it)) { m.lab.remove(); F.scene.remove(m.pole); marks.delete(it); } };
@@ -226,13 +210,13 @@ export async function start(S) {
   const rd = read.querySelector('[data-r]');
   function readout() {
     const r = renderer().getBoundingClientRect(), s = surfaceAt(r.left + r.width / 2, r.top + r.height / 2), cs = chunkState(V.p.x, V.p.z);
-    let unm = 0; if (LY) for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const k = (cs.ix + di) + ',' + (cs.iz + dj); if (LY.index.has(k) && !LY.chunks.get(k)?.shown) unm++; }
-    rd.innerHTML = `cam x ${fmt(V.p.x)}  z ${fmt(V.p.z)}  y ${fmt(V.p.y)}<br>hdg ${fmt(((V.heading % 360) + 360) % 360, 0)}°  elev ${fmt(V.elev, 0)}°<br>crosshair ${s ? `${fmt(s.x)}, ${fmt(s.z)}  h ${fmt(s.y, 2)}  (${fmt(s.dist, 0)} m)` : '–'}<br>chunk ${cs.ix},${cs.iz} <span class="${cs.cls}">${cs.s}</span>${cs.file ? `<br>bake ${cs.file.split('.')[1]}` : ''}${unm ? `<br><span class="${cs.cls === 'bad' ? 'bad' : 'warn'}">${unm} of 9 chunks round it not meshed</span>` : ''}`;
+    let unm = 0; for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) if (chunkState(V.p.x + di * SIDE, V.p.z + dj * SIDE).cls === 'bad') unm++;
+    rd.innerHTML = `cam x ${fmt(V.p.x)}  z ${fmt(V.p.z)}  y ${fmt(V.p.y)}<br>hdg ${fmt(((V.heading % 360) + 360) % 360, 0)}°  elev ${fmt(V.elev, 0)}°<br>crosshair ${s ? `${fmt(s.x)}, ${fmt(s.z)}  h ${fmt(s.y, 2)}  (${fmt(s.dist, 0)} m)` : '–'}<br>square ${cs.ix},${cs.iz} <span class="${cs.cls}">${cs.s}</span>${unm ? `<br><span class="${cs.cls === 'bad' ? 'bad' : 'warn'}">${unm} of 9 squares round it not in</span>` : ''}`;
     window.__viewer.state = { x: V.p.x, z: V.p.z, y: V.p.y, chunk: [cs.ix, cs.iz], meshed: cs.cls === 'ok', status: cs.s, unmeshed: unm, cross: s };
   }
 
   // ---- each frame: move, keep the world streaming round the camera (paused, the flight loop doesn't), place the markers ----
-  let last = performance.now(), lastRoads = 0, lastRead = 0;
+  let last = performance.now(), lastRead = 0;
   function tick(now) {
     requestAnimationFrame(tick);
     if (S.F !== F) return; // (the flight was left)
@@ -246,7 +230,6 @@ export async function start(S) {
     if (V.settle) { if (now > V.settle.until) V.settle = null; else placeAt(V.settle.it); }
     follow();
     w.update(1 / 60, cam, new T3.Vector3(), []); w.towns?.update(1 / 60, w.t, null, cam.position);
-    if (now - lastRoads > 500) { lastRoads = now; w.roadGroup?.userData.update?.(cam.position, 0, 1500); } // (the road tiles within 1.5 km built now; the rest as the game builds them, World.update: a few ms a frame, #371. It built every tile in reach at once, ~5 s of New York's load)
     if (now - lastRead > 200) { lastRead = now; readout(); for (const [it, m] of marks) if (it.y == null) m.pole.position.y = poseY(it.x, it.z); } // (a link's location: its ground as it streams in (before, today's: a mountain over a tunnel))
     const r = renderer().getBoundingClientRect(), p = new T3.Vector3();
     for (const [it, m] of marks) { p.set(it.x, m.pole.position.y + 8.5, it.z).project(cam); const vis = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1; m.lab.style.display = vis ? 'block' : 'none';

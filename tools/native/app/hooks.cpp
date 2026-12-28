@@ -2,10 +2,10 @@
 //   1. another C++ module's: called straight
 //   2. the app's own: elsewhere, listed here so that the list is whole
 //        p_clock, p_ids     kern/native/host.cpp          p_less   kern/mem.h (nothing to tell: one memory)        p_now   kern/scene.h (nothing: nobody keeps a place of its own)
-//        fileAsk            store_app.cpp                 p_place  placeHost.cpp        p_piece (job modules)   kern/jobGround.h        p_yard   yardHost.cpp
+//        fileAsk            store_app.cpp                 p_place  placeHost.cpp        p_yard   yardHost.cpp
 //        lateAsk            kern/placeTrees.h (by fileAsk)
 //   3. the page's: none. What the page plays and shows goes over the border as messages (kern/border.h: Sound, Readouts, Run)
-//   4. asked only for what the app never has (the old roads, a World made elsewhere). Each stops the app with its name, for a made-up answer (a flat ground, a wall that isn't there) would only be found much later
+//   4. asked only for what the app never has (a page that listens to the squares, a World made elsewhere). Each stops the app with its name, for a made-up answer (a flat ground, a wall that isn't there) would only be found much later
 // (build.sh compares this file with kern/'s list: one that is missing here would quietly get its weak answer, a nought)
 #include "hooks.h"
 #include <math.h>
@@ -44,20 +44,16 @@ int p_works(int, void* V, int what, int part, const double* w, double amount, u3
 void m_live(const double* dials, double dt) { if (gFlown) { works_xareset(); works_liveStep(gFlown, dials, dt); } }
 void p_step(int what) { if (!gStep) stop("p_step: a flight is stepped with no game (game.cpp)"); gStep(what); }
 
-// ---- 2. the clock of the modules that measure their own work (geo.h); what only the bakes of the roads ask, never a phone (roadTiles.h, net.h)
+// ---- 2. the clock of the modules that measure their own work (geo.h)
 double pageClock() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return double(t.tv_sec) * 1e3 + double(t.tv_nsec) * 1e-6; }
-int m_edge(double, double, double) { stop("m_edge: the roads' tiles are baked, never in the app"); }
 }
-int m_near(double, double) { stop("m_near: the roads are baked, never in the app"); }
 
 // ---- 4. asked only for what the app never has: no flight of today's reaches any of them, and one that did would stop here, by name. what: the number it was asked with, which its list in kern/ names
 #define NEVER(T, name, args, who) extern "C" T name args { char b[200]; snprintf(b, sizeof b, "never asked in the app: " #name "(%d): %s", (int)what, who); stop(b); }
-// the old road system's, which only a World with a layout has (kern/laying.h; run.cpp gives wmNew none): the ground's and the roads' files and jobs, a chunk of it stood on, the old roads' points and surface, the crowd's streets there. A place outside New York would reach them the day it is given its old roads
-NEVER(double, p_door, (int asks, int what, double, double, double, double), "the old roads' files and jobs, on the website src/layout/runtime.js, roadsK.js (kern/door.h)")
-NEVER(int, p_chunk, (int what, int), "a layout's chunk stood on, on the website src/layout/runtime.js (kern/world.h)")
-NEVER(double, p_street, (int what, double, double, double, double), "the old roads' points and surface, on the website src/trafficK.js (kern/traffic.h)")
+// what has come of the squares, told to a page that listens: here nobody does (kern/squareRun.h who: 0)
+NEVER(double, p_door, (int, int what, double, double, double, double), "the squares' listener on the website, src/groundDoor.js (kern/door.h)")
 extern "C" void game_arColours(double* q, int n);
-extern "C" double p_living(int what, double a, double b, double, double) { if (what == 1) game_arColours((double*)(uptr)a, (int)b); else if (what == 0) stop("never asked in the app: p_living(0): the crowd's old streets, on the website src/peopleK.js"); return 0; } // (kern/living.h: the grass's colours, straight; its lanes aren't used: no job is ever sent)
+extern "C" double p_living(int what, double a, double b, double, double) { if (what == 0) game_arColours((double*)(uptr)a, (int)b); return 0; } // (kern/living.h: the grass's colours, straight; its lanes aren't used: no job is ever sent)
 // a World that was not made here (its page made it): every one of the app's is, and answers these itself (kern/world.h Naturals)
 NEVER(double, p_outside, (uptr, double what, double), "the ground past the grids of a place not made here (kern/world.h)")
 NEVER(double, p_raw, (uptr, double what, double), "the natural ground of a place not made here (kern/world.h)")

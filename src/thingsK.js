@@ -1,5 +1,5 @@
 // What stands and goes about in the world, the page's side of kern/things.h: what the layers airport.js, airportArea.js, traffic.js, airWater.js, signs.js, landmarkBridges.js,
-// roadStructures.js, layoutStructures.js, furniture.js, destruct.js and sites.js tell it. A layer
+// furniture.js, destruct.js and sites.js tell it. A layer
 // hands over its meshes once (make), each with the material it wears, and asks for a frame. What is left here: the numbers behind the materials, read once a frame
 // each however many things wear them; the pictures, given to the renderer; the light, the camera, and what of it all the page shows.
 import * as THREE from 'three';
@@ -21,8 +21,8 @@ import { canvasOf, pixelRatio } from './gfx/canvasSize.js';
 import { PTS } from './gfx/quality.js';
 
 // (kern/things.h)
-export const STD = 0, MASK = 1, BLEND = 2, LAMP = 3, BLD = 4, STRUCT = 5, VCOL = 6, GLOWING = 7, UNLIT = 8, TEX = 9, DET = 10, LINE = 11, CABLE = 12, POST = 13, GLOW = 14, HOLLOW = 15;
-export const FIXED = 0, PAPI = 1, RABBIT = 2, RADAR = 3, SOCK = 4, BEACON = 5, AREA = 6, CARS = 7, SIGNALS = 8, BIRDS = 9, BOATS = 10, RIG = 11, SPANS = 12, SIGNS = 13, FURN = 14, DEBRIS = 15, LINED = 16;
+export const STD = 0, MASK = 1, BLEND = 2, LAMP = 3, BLD = 4, STRUCT = 5, VCOL = 6, GLOWING = 7, LINE = 8, CABLE = 9, GLOW = 10, HOLLOW = 11;
+export const FIXED = 0, PAPI = 1, RABBIT = 2, RADAR = 3, SOCK = 4, BEACON = 5, AREA = 6, CARS = 7, SIGNALS = 8, BIRDS = 9, BOATS = 10, RIG = 11, SPANS = 12, SIGNS = 13, FURN = 14, DEBRIS = 15;
 export const NEAR = 1, PARKED = 2, MID = 4, FAR = 8; // (the airport's forms: kern/airfield.h; a rig's: moversK.js)
 const WORDS = 48, STATE = 28, PICS = 36, NEAREST = 0, BANK = 34; // (BANK: a line's first word out: kern/show.h)
 const DID = { LIVERY: 16, CABIN: 2, LAMP: 4 }; // (kern/build/coat.h)
@@ -54,12 +54,11 @@ function struct(F, o, m) {
   const st = !!m.isMeshStandardMaterial, c = m.color, e = m.emissive, k = m.emissiveIntensity ?? 1; F[o] = c ? c.r : 1; F[o + 1] = c ? c.g : 1; F[o + 2] = c ? c.b : 1; F[o + 3] = st ? m.metalness ?? 0 : 0; F[o + 4] = e ? e.r * k : 0; F[o + 5] = e ? e.g * k : 0; F[o + 6] = e ? e.b * k : 0; F[o + 7] = st ? m.roughness ?? 1 : 1; back(F, o, m);
 }
 const back = (F, o, m) => { if (m.polygonOffset) { F[o + STATE + 3] = m.polygonOffsetFactor; F[o + STATE + 4] = m.polygonOffsetUnits; } };
-const seen = (F, o, m) => { const t = m.map; struct(F, o, m); F[o + 8] = t?.repeat.x ?? 1; F[o + 9] = t?.repeat.y ?? 1; F[o + 10] = t?.offset.x ?? 0; F[o + 11] = t?.offset.y ?? 0; }, ground = (F, o, m) => { struct(F, o, m); F[o + 8] = F[o + 9] = 1; };
 // one that is all light: its colour, how much of it covers
 const light = (F, o, m) => { const c = m.color; F[o] = F[o + 1] = F[o + 2] = 1; F[o + 3] = m.opacity ?? 1; F[o + 4] = c.r; F[o + 5] = c.g; F[o + 6] = c.b; F[o + 7] = 1; }, cable = (F, o, m) => { light(F, o, m); F[o + STATE + 2] = 1; };
 const glow = (F, o, m) => { const c = m.color; F[o + 2] = m.opacity ?? 1; F[o + 3] = 1; F[o + 4] = c.r; F[o + 5] = c.g; F[o + 6] = c.b; back(F, o, m); }, plain = (F, o, m) => { const c = m.color; F[o] = c.r; F[o + 1] = c.g; F[o + 2] = c.b; F[o + 3] = 1; };
-const MAP = [(m) => m.map], STDS = [(m) => m.map, (m) => m.roughnessMap || m.metalnessMap, (m) => m.emissiveMap], detail = (m) => lookU(m).tDet?.value || null; // (a road material's: layout/runtime.js)
-const NUMBERS = [std, std, std, lamp, bld, struct, struct, struct, light, seen, ground, light, cable, struct, glow, plain], PICS_OF = [STDS, STDS, STDS, MAP, [(m) => m._A.map, (m) => m._A.data, (m) => m._A.avg], [], [], [], [], MAP, [detail], [], [], [], MAP, []];
+const MAP = [(m) => m.map], STDS = [(m) => m.map, (m) => m.roughnessMap || m.metalnessMap, (m) => m.emissiveMap];
+const NUMBERS = [std, std, std, lamp, bld, struct, struct, struct, light, cable, glow, plain], PICS_OF = [STDS, STDS, STDS, MAP, [(m) => m._A.map, (m) => m._A.data, (m) => m._A.avg], [], [], [], [], [], MAP, []];
 const made = (aniso) => SAMPLER.make({ min: 'linearMipLinear', mag: 'linear', anisotropy: Math.min(8, aniso) }); // (how a picture a layer gave the renderer itself is read: coreId)
 
 // a layer's materials, by its list of OUTPUTS: { name: id }
@@ -159,18 +158,14 @@ export class ThingsK {
   points(o, see, { dim = false, pos = null, col = null, ix = null, white = false, round = null } = {}) {
     const E = this.E, A = o.geometry?.attributes, s = this.skin(LAMP, o.material, dim ? { dim } : undefined); pos ||= floatsOf(A.position, 3); if (!white) col ||= floatsOf(A.color, 3); const i = this.saw(E.thingsPoints(this.p, s, pos.length / 3, put(E, pos), white ? 0 : put(E, col), ix ? put(E, ix) : 0, ix?.length || 0, f32(E, o.matrixWorld?.elements || HERE), round ? f32(E, round) : 0), see); this.glows.push(i); return i;
   }
-  // a structure's mesh. more, how: what more than positions and normals a corner has (1: where in its picture, 2 numbers; 2: its colour and metalness; 3: those as bytes); nor: other ones than its normals; lines: 1-px ones; the rest: kern/things.h Ways;
-  // parts, coarse: its triangles' pieces and their form from `beyond` m on, as they come (kern/roads.h)
-  built(g, kind, m, { at = HERE, nor = null, more = null, how = 0, lines = false, order = -1, rank = -1, pad = 1e-3, round = -1, far = 0, square = 0, parts = null, coarse = null, beyond = 0, see = null } = {}) {
-    const E = this.E, A = g.attributes, ix = g.index, s = this.skin(kind, m), N = nor || (A.normal ? floatsOf(A.normal, 3) : null), P = parts?.length ? E.aalloc(parts.length * 32) >>> 0 : 0;
-    const n = i32(E, A.position.count, ix ? ix.count : 0, ix ? ix.array.BYTES_PER_ELEMENT : 0, how, lines ? 1 : 4), L = [put(E, floatsOf(A.position, 3)), N ? put(E, N) : 0, how ? put(E, more) : 0, ix ? put(E, ix) : 0, f32(E, at)], F = P && coarse ? put(E, narrow(coarse.index, ix.array)) : 0, R = F ? put(E, Int32Array.from(coarse.runs)) : 0;
-    if (P) { const U = new Uint32Array(E.memory.buffer, P, parts.length * 8), V = new Float32Array(E.memory.buffer, P, parts.length * 8); parts.forEach((q, i) => { U[i * 8] = q.offset; U[i * 8 + 1] = q.count; V.set(q.box, i * 8 + 2); }); }
-    return this.saw(E.thingsBuilt(this.p, s, n, ...L, put(E, Float64Array.of(order, rank, pad, round, far, P ? 0 : square, P ? parts.length : 0, P, F ? coarse.index.length : 0, F, R, beyond))), see);
+  // a structure's mesh. more, how: what more than positions and normals a corner has (1: where in its picture, 2 numbers; 2: its colour and metalness; 3: those as bytes); nor: other ones than its normals; lines: 1-px ones; the rest: kern/things.h Ways
+  built(g, kind, m, { at = HERE, nor = null, more = null, how = 0, lines = false, order = -1, rank = -1, pad = 1e-3, round = -1, see = null } = {}) {
+    const E = this.E, A = g.attributes, ix = g.index, s = this.skin(kind, m), N = nor || (A.normal ? floatsOf(A.normal, 3) : null);
+    const n = i32(E, A.position.count, ix ? ix.count : 0, ix ? ix.array.BYTES_PER_ELEMENT : 0, how, lines ? 1 : 4), L = [put(E, floatsOf(A.position, 3)), N ? put(E, N) : 0, how ? put(E, more) : 0, ix ? put(E, ix) : 0, f32(E, at)];
+    return this.saw(E.thingsBuilt(this.p, s, n, ...L, put(E, Float64Array.of(order, rank, pad, round))), see);
   }
-  // a shape many stand of, and where they stand (P: x, y, z, turn), drawn within near m by the block, none past far
+  // a shape many stand of
   shape(g, pad = 1e-3) { const E = this.E, A = g.attributes, b = box6(g); for (let k = 3; k < 6; k++) b[k] += pad - 1e-3; return E.thingsShape(this.p, this.size(g), put(E, floatsOf(A.position, 3)), put(E, floatsOf(A.normal, 3)), g.index ? put(E, g.index) : 0, f32(E, b)) >>> 0; }
-  // a road tile's structures (q: roadsK.js fresh, in the memory of `from`): bridges, tubes and their light, a [kind, material] each; far: how far off they're seen; beyond: a bridge's far form from there on; under: the tubes'
-  // order; square: the pieces'. Then its lamps: posts of a shape in blocks of `block` m, seen from `near`, the tile's from `far`; m: their heads', see: whether those show, to `glow`. Their items' numbers
   hollows(g, m) { const s = this.skin(HOLLOW, m); return this.saw(this.E.thingsHollow(this.p, s, this.shape(g))); }
   // runs of one mesh, each a shape drawn many times: [[a material, from, count], ...]
   runs(g, L, o) { const E = this.E, S = L.map(([m]) => this.skin(STD, m, o)), [n, pos, nor, uv, col, ix, box] = this.lists(g); E.thingsRuns(this.p, i32(E, ...S), L.length, i32(E, ...L.flatMap((q) => q.slice(1))), n, pos, nor, uv, col, ix, box); return L.map(() => this.saw(this.sees.length)); }

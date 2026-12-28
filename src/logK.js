@@ -9,10 +9,10 @@ const enc = new TextEncoder(), TEXT = 1 << 17, NOTE = 160;
 const STEADY_AT = 60;
 // streaming's lateness about the aircraft (#475: what should be there by now and isn't), a sample: the city's low tiles
 // with buildings within LATE_CITY m not built (city: samples with any, city_late_pct; cityN: their count, summed; within lowR, the
-// tiles it wants), the layout's chunks within LATE_BARE m with nothing drawn (bare) or within LATE_FINE m not drawn fine
+// tiles it wants)
 // and the tree cells within LATE_TREES m with no trees drawn (flora: samples with any, flora_late_pct; floraN their count),
 // those inside the trees' dense ring not drawn dense yet (thinN, flora_thin_avg) and Flora's queue (floraQ) (flora.js lateNow)
-const LATE_CITY = 300, LATE_BARE = 900, LATE_FINE = 450, LATE_TREES = 900;
+const LATE_CITY = 300, LATE_TREES = 900;
 
 export class LogK {
   constructor(ctx, link = theLink) { this.ctx = ctx; this.link = link; this.p = 0; }
@@ -89,12 +89,11 @@ export class LogK {
   }
   undrawn() { this.E.lgUndrawn(this.p); }
   late(w, x, z) {
-    const C = w.towns?.city, LY = w.layout, FL = w.flora;
+    const C = w.towns?.city, FL = w.flora;
     const city = C?.lateLow ? { late: !!C.lateLow(x, z, LATE_CITY), n: C.lateLow(x, z, C.lowR) } : null;
-    const bare = !!LY?.lateNow && !!LY.lateNow(x, z, LATE_BARE).bare, coarse = !!LY?.lateNow && !!LY.lateNow(x, z, LATE_FINE).coarse;
     const fl = FL?.lateNow ? FL.lateNow(x, z, LATE_TREES) : null;
-    this.put(city ? 1 : 0, city?.late ? 1 : 0, city?.n || 0, LY?.lateNow ? 1 : 0, bare ? 1 : 0, coarse ? 1 : 0, fl ? 1 : 0, fl?.late || 0, fl?.thin || 0, fl?.q || 0); this.E.lgLate(this.p);
-    this.ctx.diag.poolSample(!!(city?.late || bare || coarse || fl?.late)); // (the pool idle while something's late: dispatch, not the workers' speed; diag.js idle_late_pct)
+    this.put(city ? 1 : 0, city?.late ? 1 : 0, city?.n || 0, fl ? 1 : 0, fl?.late || 0, fl?.thin || 0, fl?.q || 0); this.E.lgLate(this.p);
+    this.ctx.diag.poolSample(!!(city?.late || fl?.late)); // (the pool idle while something's late: dispatch, not the workers' speed; diag.js idle_late_pct)
   }
   perfDone(f, complete) {
     const P = f.perfRec, C = this.ctx; if (!P) return; f.perfRec = null; const D = { ...C.diag.finish(), ...C.pacer.finish() };

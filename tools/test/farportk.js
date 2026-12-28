@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { GeoStream } from '../../src/geostream.js';
 import { TerrainTiles } from '../../src/tiles.js';
 import { MapTiles } from '../../src/maptiles.js';
-import { latticeK, fieldOf, hereGone } from '../../src/fieldK.js';
+import { fieldOf, hereGone } from '../../src/fieldK.js';
 import { cablesOf, lakesOf, riverOf } from './node/laid.mjs';
 import { Place } from '../../src/place.js';
 import { STEP, stepping, stepTick } from '../../src/stepClock.js';
@@ -119,8 +119,6 @@ async function filesCase(W, ok) {
       for (const k of ['lakes', 'river', 'cables']) { const got = made(k), o = k === 'cables' ? { pos: got } : got, off = Object.values(o || {}).some((v) => ArrayBuffer.isView(v) && v.some((x) => !Number.isFinite(x))); ok(`the ${k} made, every number finite`, !o?.pos?.length ? 'none made' : off ? 'not finite' : '', `${(o?.pos?.length || 0) / 3} points`); if (k === 'lakes') ok('some lakes have depth', got?.dep?.some((d) => d > 0) ? '' : 'none'); }
       map({ ...own, lakes: [], rivers: [], cables: [] }); ok('none of them: nothing made', ['lakes', 'river', 'cables'].map(made).some(Boolean) ? 'some' : '');
     } finally { map(own); } }
-  // the layout's lattices, one call
-  if (fieldOf(W.real)) { const rnd = mulberry32(12); let off = ''; for (let k = 0; k < 6 && !off; k++) { const f = k & 1 && W.real.fine ? 4 : 0, grid = { x0: -W.size / 2, z0: -W.size / 2, sp: 20, f }, lat = { i0: Math.floor(rnd() * 400), j0: Math.floor(rnd() * 400), ni: 2 + Math.floor(rnd() * 12), nj: 2 + Math.floor(rnd() * 12) }, A = latticeK(W, grid, lat).slice(); off = A.length < lat.ni * lat.nj || A.some((x) => !Number.isFinite(x)) || apart(A, latticeK(W, grid, lat)) ? `lattice ${k} (f ${f})` : ''; } ok('the layout\'s lattices: whole, finite, the same asked again', off); }
   // out of the stepper a frame's share is the page's clock, passed in: with a clock that goes 1 ms a look, a 4 ms share is a few slices and no more
   { const D = copy(W.real), F = fieldOf(D), o = F.E.ouNew() >>> 0, now = performance.now; let looks = 0; performance.now = () => ++looks;
     try { F.E.ouBudget(o, 4, 0); const r = F.E.ouRun(o, 0, 0); ok('a frame\'s share in ms: by the page\'s clock', r !== 0 || looks < 1 || looks > 6 ? `answered ${r} after ${looks} looks` : '', `${looks} looks`); } finally { performance.now = now; F.E.ouFree(o); D.stream.dispose(); } }

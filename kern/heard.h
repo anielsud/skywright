@@ -42,7 +42,7 @@ struct Heard {
   void once(int clip, V3 p, V3 ear, double gain, double ref, double delay, double rate) { if (nShot >= SHOTS) return; shot[(int)nShot++] = {(double)clip, p.x, p.y, p.z, gain, ref, delay, rate, dullness(hyp3(p.x - ear.x, p.y - ear.y, p.z - ear.z))}; }
 
   // ---- road traffic: the nearest few cars, their tyres and engine as one hum
-  static V3 carAt(Street& S, const Car& c) { if (c.path < 0) return {c.px, c.py, c.pz}; V3 p, d; S.point((int)c.path, c.s, p, d, 0, false); return p; }
+  static V3 carAt(Street& S, const Car& c) { if (c.path < 0) return {c.px, c.py, c.pz}; V3 p, d; S.point((int)c.path, c.s, p, d, 0); return p; }
   void cars(Street* S, V3 ear, bool rank, double agl) {
     if (!S) return;
     if (rank) {

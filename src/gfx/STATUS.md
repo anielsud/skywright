@@ -570,7 +570,7 @@ every one also met them in the all-together shots wherever those passed.
 | `frame.globals` | P1 | ported (no drawables) | n/a |
 | `world.terrain`, `world.patch`, `world.detail`, `world.tiles.group`, `farfield` | P1 | ported | all four |
 | `world.layout.group` | P3 | partly: ground, streets, pavements, cliff chunks (walls and railways: `world.layout.structures`) | all four (Lauterbrunnen after the cliff-group spec fix) |
-| `world.roadGroup.structures`, `world.towns.bridges`, `world.layout.structures` | P3 | road structures (#642, [notes](layers/notes/road-structures.md)): bridges, tubes, portals, street lamps (posts and glow), New York's landmark bridges at Low, the layout's retaining walls and railways (the ribbons: `world.roadGroup.ribbons`) | nyc (quick sweep, noon: MAD 0.003-0.043 alone at cruise, street, harbour); Lauterbrunnen by pictures only |
+| `world.roadGroup.structures`, `world.towns.bridges`, `world.layout.structures` | P3 | road structures (#642, notes until 1.509.0): bridges, tubes, portals, street lamps (posts and glow), New York's landmark bridges at Low, the layout's retaining walls and railways (the ribbons: `world.roadGroup.ribbons`) | nyc (quick sweep, noon: MAD 0.003-0.043 alone at cruise, street, harbour); Lauterbrunnen by pictures only |
 | `world.towns.city`, `.far`, `.sky`, `.furn`, `farCity` | P2, P2b | partly: no relief, signs, destruction, interiors (Medium up anyway) | all four; `world.towns.city` fails only at the NYC cruise pose (open fault 4) |
 | `world.water` | P5b | ported (with shore, layout water, lakes) | all four |
 | `world.clouds.mesh`, `world.deck` | P5b | ported (not the from-space height fog above ~6 km) | all four |

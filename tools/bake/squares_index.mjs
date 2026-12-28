@@ -15,10 +15,10 @@
             own from the old survey on any square
      b      the buildings fitted to these streets (buildings.gz, put there by tools/bake/fits.mjs: run that first), by a hash of its own; the game
             wants them wherever there are squares, so without them only an index of none is written
-     every  true: there is no building it says nothing of, so nobody asks for the old streets' lines (tools/bake/fits_old.mjs, tools/manifest.py)
+     every  true: there is no building it says nothing of, so nobody asks for the old streets' lines (tag old-roads, tools/bake/fits_old.mjs)
      far    the far layer of those buildings (farcity.bin.gz there, tools/bake/farcity.mjs nyc <folder>), by a hash of its own; none: the old streets'
-     m      (--made <layout_cut.mjs's made.json>) squares with no file: only the place's natural ground, which the game makes of its heights (kern/bare.h). Runs: c, the first a, the last, run together
-            (--as <index>: those of an index there is, with r and x: after only the ways were made again, tools/bake/layout_ways.sh)
+     m      (--made <made.json of the tag old-roads's layout_cut.mjs>) squares with no file: only the place's natural ground, which the game makes of its heights (kern/bare.h). Runs: c, the first a, the last, run together
+            (--as <index>: those of an index there is, with r and x: after only the ways were made again)
      r      those of m that are the rim (tools/bake/bare.mjs), the same way
      g      those of m whose ground is finer than the game has: stored after all, as their points alone (kern/points.h: g/ the coarser ones, d/ the finer), the same way
      x      which way the baked layout split the natural grid's cells in those of m, where that matters (tools/bake/bare.mjs creasesOf)

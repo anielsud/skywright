@@ -4,7 +4,6 @@ import { quayOf } from '../test/built.js';
 import { WorldK } from '../../src/worldK.js';
 import { mulberry32 } from '../../src/noise.js';
 import { toLocal } from '../../src/realworld.js';
-import { naturalGround, groundGrid, groundNode } from '../../src/layout/rules.js';
 import { COURSE as C } from '../models/parks/plan.mjs';
 
 const centre = (w, near) => (near?.lat != null ? toLocal(w.real.meta, near.lat, near.lon) : near || [0, 0]);
@@ -13,30 +12,16 @@ const AIRPORT = { x0: -500, x1: 800, z: 1900 };
 export function findWaterSite(w, cfg) {
   const t0 = performance.now(), R = w.real, rnd = mulberry32(cfg.seed ?? 211), M = w.marina, quay = M && quayOf(w), P = new THREE.Vector3();
   const [cx, cz] = centre(w, cfg.near), rad = cfg.r ?? 2500, lim = w.size / 2 - 300, need = cfg.depth ?? C.depth;
-  const why = { edge: 0, airport: 0, land: 0, shallow: 0, bridge: 0, built: 0, marina: 0 };
+  const why = { edge: 0, airport: 0, land: 0, shallow: 0, built: 0, marina: 0 };
   const no = (k) => { why[k]++; return -1; };
-  // the water at (x, z) and the floor under it, or null on land. With the baked layout (#294) its chunks are the ground
-  // the park will sit on, but most aren't meshed yet while the World is built: there, their natural ground away from the
-  // roads (the hi grid's points, shore-snapped: layout/rules.js naturalGround) and the water over it as World.groundAt
-  // has it; paving (a street, a quay, a city's lot: World.groundAt's 'runway') is land in the layout too
-  const nat = w.layout ? naturalGround(w) : null, S = w.layout?.size;
-  // (and there water only where the hi grid's four points round it are all under it: the layout draws the grid's cells as
-  // triangles, not bilinear, so a cell with land and water corners has its shore elsewhere than natural ground's, up to
-  // metres up the bank; a park's corner on such a cell stood on grass, Lauterbrunnen -3,-4 after the shore fix, #358)
-  const grid = w.layout ? groundGrid(w) : null, memo = new Map(), node = (i, j) => { const k = i * 1048576 + j; let v = memo.get(k); if (v === undefined) memo.set(k, (v = groundNode(w, grid, i, j))); return v; };
-  const allWet = (x, z) => { const i = Math.floor((x - grid.x0) / grid.sp), j = Math.floor((z - grid.z0) / grid.sp), wl = w.waterLevel; return node(i, j) < wl && node(i + 1, j) < wl && node(i, j + 1) < wl && node(i + 1, j + 1) < wl; };
-  const water = (x, z) => {
-    const g = w.groundAt(x, z), k = Math.floor(x / S) + ',' + Math.floor(z / S);
-    if (nat && g.type !== 'runway' && w.layout.index.has(k) && !(w.layout.on && w.layout.active.has(k))) { if (!allWet(x, z)) return null; const f = nat(x, z), wt = w.waterOver(x, z, f); return wt ? { h: wt.h, floor: f } : null; }
-    return g.type === 'water' ? { h: g.h, floor: w.heightAt(x, z) } : null;
-  };
+  // the water at (x, z) and the floor under it, or null on land
+  const water = (x, z) => { const g = w.groundAt(x, z); return g.type === 'water' ? { h: g.h, floor: w.heightAt(x, z) } : null; };
   // the water depth at (x, z) if it is open water a boat may use, else -1
   const depth = (x, z) => {
     if (Math.abs(x) > lim || Math.abs(z) > lim || (R && R.inHi(x, z) < 200)) return no('edge');
     if (x > AIRPORT.x0 && x < AIRPORT.x1 && Math.abs(z) < AIRPORT.z) return no('airport');
     const g = water(x, z); if (!g) return no('land');
     const d = g.h - g.floor; if (d < 1) return no('shallow');
-    if (w.roadSurf?.q(x, z, true)) return no('bridge');
     if (WorldK.of(w).hits.built(P.set(x, g.h + 2, z)) || WorldK.of(w).hits.built(P.set(x, g.h + 6, z))) return no('built'); // (overwater bungalows, piers)
     if (M) { const [lx, lz] = quay.L(x, z); if (Math.hypot(x - M.x, z - M.z) < 380 || (lz > -40 && lz < (w.marinaSite.channel ?? 300) + 120 && Math.abs(lx) < 90)) return no('marina'); }
     return d;

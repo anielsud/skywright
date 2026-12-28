@@ -8,8 +8,8 @@ import { bridgesFile, openBridges } from '../../src/bridges.js';
 import { letters } from '../../src/signText.js';
 import { scanAt } from '../../src/realLandmarks.js';
 import { WorldK } from '../../src/worldK.js';
-import { inPlace } from '../../src/jobsK.js';
-export const nodeSuite = { files: ['kern/cityShown.h', 'kern/glb.h', 'kern/placeOpen.h', 'kern/placeFiles.h', 'kern/landmarks.h', 'kern/tracks.h', 'kern/roads.h', 'src/bridges.js', 'src/signText.js', 'src/tracksK.js', 'src/realLandmarks.js', 'assets/landmarks/liberty.glb', 'assets/real/nyc/bridges*.bin.gz'] };
+import { Runner, block, RAIL, ASKS, DONE } from '../../src/jobsK.js';
+export const nodeSuite = { files: ['kern/cityShown.h', 'kern/glb.h', 'kern/placeOpen.h', 'kern/placeFiles.h', 'kern/landmarks.h', 'kern/tracks.h', 'src/bridges.js', 'src/signText.js', 'src/tracksK.js', 'src/realLandmarks.js', 'assets/landmarks/liberty.glb', 'assets/real/nyc/bridges*.bin.gz'] };
 export const cases = () => [...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `nyc ${q}`, place: 'nyc', q, cost: 6 })), { id: 'lauterbrunnen low', place: 'lauterbrunnen', q: 'low', cost: 4 }];
 const file = (f) => { const b = readFileSync(new URL('../../assets/' + f, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
 export async function runCase({ id, place, q }) {
@@ -35,11 +35,12 @@ export async function runCase({ id, place, q }) {
       ok('the statue, as three reads her', !wrong.length, wrong.join('; '));
       const signs = of('world.parts'), R = letters(), [rects, rest] = [R.length - 75, 75]; ok('the letters are where they were painted', signs && E.cvSigns() && !off(signs[0], R.subarray(0, rects), 1e-7) && !off(signs[0] + rects * 4, R.subarray(rects, rects + rest), 1e-4), signs ? off(signs[0], R, 1e-4) : 'no signs');
       ok('the city and its signs', of('world.towns.city')?.[0] > 0 && (q === 'low' || of('world.towns.signs')?.[0] > 0) && of('world.squares'), '');
-    } else ok('no city, no statue, but the cable cars\' lines', !of('world.towns.city') && !of('world.towns.bridges') && !of('world.parts') && of('world.towns.landmarks')?.[0] === 0 && of('world.towns.landmarks')[5] > 10, of('world.towns.landmarks'));
+    } else ok('no city, no statue, but the cable cars\' lines', !of('world.towns.city') && !of('world.towns.bridges') && of('world.parts')?.[0] === 0 && /* (its squares' lamps and signs, none with words on) */ of('world.towns.landmarks')?.[0] === 0 && of('world.towns.landmarks')[5] > 10, of('world.towns.landmarks'));
     // the railways: a square's job as the page makes it of the map's lines, how many meshes come of all (on flat ground: how many corners there are doesn't hang on the heights)
-    const cells = new Map(), CELL = 2000, line = inPlace('road'); for (const e of W.real.osm.rails) { const f = e[2]; if (e[4] || f.length < 4) continue; for (let k = 0; k + 3 < f.length; k += 2) for (let i = Math.floor((Math.min(f[k], f[k + 2]) - 1) / CELL); i <= Math.floor((Math.max(f[k], f[k + 2]) + 1) / CELL); i++) for (let j = Math.floor((Math.min(f[k + 1], f[k + 3]) - 1) / CELL); j <= Math.floor((Math.max(f[k + 1], f[k + 3]) + 1) / CELL); j++) { const K = `${i},${j}`; if (!cells.has(K)) cells.set(K, new Set()); cells.get(K).add(e); } }
+    const cells = new Map(), CELL = 2000, run = new Runner(); for (const e of W.real.osm.rails) { const f = e[2]; if (e[4] || f.length < 4) continue; for (let k = 0; k + 3 < f.length; k += 2) for (let i = Math.floor((Math.min(f[k], f[k + 2]) - 1) / CELL); i <= Math.floor((Math.max(f[k], f[k + 2]) + 1) / CELL); i++) for (let j = Math.floor((Math.min(f[k + 1], f[k + 3]) - 1) / CELL); j <= Math.floor((Math.max(f[k + 1], f[k + 3]) + 1) / CELL); j++) { const K = `${i},${j}`; if (!cells.has(K)) cells.set(K, new Set()); cells.get(K).add(e); } }
     let n = 0, tris = 0;
-    for (const [K, S] of cells) { const L = [...S], I = Int32Array.from(L.flatMap((e) => [e[2].length >> 1, e[1] ? 1 : 0])), P = Float64Array.from(L.flatMap((e) => e[2].slice(0, e[2].length & ~1))); let r = line({ type: 'rail', id: 0, A: [Float64Array.of(...K.split(',').map(Number), CELL), I, P] })[0]; while (r.ask) r = line({ type: 'heights', id: 0, h: new Float64Array(r.ask.length / 3) })[0]; n += r.geos.length; tris += r.geos.reduce((s, g) => s + g.index.length / 3, 0); }
+    for (const [K, S] of cells) { const L = [...S], I = Int32Array.from(L.flatMap((e) => [e[2].length >> 1, e[1] ? 1 : 0])), P = Float64Array.from(L.flatMap((e) => e[2].slice(0, e[2].length & ~1))); const J = block([Float64Array.of(...K.split(',').map(Number), CELL), I, P]); let at = [], r = run.run(RAIL, J); while (r.end === ASKS) { at.push(...new Float64Array(r.bufs[0])); r = run.run(RAIL, J, [Float64Array.from(at), new Float64Array(at.length / 3)]); }
+      if (r.end !== DONE) throw Error(r.why); const H = new Int32Array(r.bufs[0].slice(0, 256)); for (const m of [8, 16, 24]) { const ni = H[(m + 5) * 2 + 1]; if (ni) { n++; tris += ni / 3; } } /* (kern/railJob.h: ballast, coarse, steel) */ }
     const T = W.towns.rails; ok('the railways, every square of them', T && !T.laying && T.count === n && n > 20 && E.rwCorners(T.p) === tris * 3, `${T?.count} meshes of ${n}, ${E.rwCorners(T?.p)} corners of ${tris * 3}, ${cells.size} squares`);
   } finally { W.dispose(); }
   return out;

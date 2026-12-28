@@ -1,15 +1,13 @@
 // Street life (#564, #625): people on New York's pavements, crossings, plazas, park paths and bridge promenades, and the
 // street furniture they use (benches, hydrants, litter bins). At Low, fewer people and no furniture.
 //
-// Where: the baked layout's own streets (layout/format.js runs: half width, pavement width, kind, bridge decks) and
-// plazas, read from each active fine chunk (Layout.onChunk) as it arrives: a pavement's middle line on each side of a
-// street, a footway's centre line (Central Park's paths, the Mall, the Brooklyn Bridge promenade), each kept only where
-// the layout says it's paved for walking (Layout.kindAt) and clear of the junctions (no one walks in the road).
+// Where: the squares' own walks and crossings (kern/ways.h Walk), and what else of them is paved, each kept only where the
+// square's surface is for walking on.
 // How many: people per metre of pavement from a few hand-placed hot spots (Times Square, Midtown, the Financial
 // District...) over a residential base, times the level's density.
 //
-// All of that is compiled (kern/people.h, crowd.h, through peopleK.js): here are the figures' files, the layout's chunks told of as
-// they come and go, and the knocked-over ones' own figures.
+// All of that is compiled (kern/people.h, crowd.h, through peopleK.js): here are the figures' files and the
+// knocked-over ones' own figures.
 //
 // Drawing (gfx/layers/people.js, furniture.js): two figures, near (the crew's human body simplified to about 1400 triangles)
 // and far (about 260), posed from baked motion capture (PEOPLE below). Every person is a straight stretch of pavement walked
@@ -50,7 +48,7 @@ export const strideOf = () => (PEOPLE && typeof document !== 'undefined' ? PEOPL
 export class Crowd {
   constructor(world, busy = null, own = 0) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests'; own: the World's own people, made with it)
     this.w = world; this.busy = busy; this.own = own; this.level = TIER[world.qName] ?? 0;
-    this.on = !!PEOPLE && world.loc?.id === 'nyc' && !!(world.layout || world.aside) && !!world.real?.meta && typeof document !== 'undefined';
+    this.on = !!PEOPLE && world.loc?.id === 'nyc' && !!world.squares && !!world.real?.meta && typeof document !== 'undefined';
     this.down = null; // (those knocked over, FallersK; none where there's no crowd)
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
@@ -59,23 +57,18 @@ export class Crowd {
     this.figures = PEOPLE;
     this.furnished = this.level >= 2; // (the street furniture: gfx/layers/furniture.js)
     this.down = new FallersK(world.group, () => Crew.struck());
-    this.chunks = new Map(); this.k = null; // (the layout's chunks that are in, by name)
-    world.layout?.onChunk((c, on) => { if (on) this.come(c); else this.go(c.k); });
-    for (const c of world.layout?.active?.values?.() || []) this.come(c);
-    world.squares?.join((all) => this.k?.roads(all)); /* (the new roads' squares: their people are worked out from what lies in the module) */
+    this.k = null; world.squares.join((all) => this.k?.roads(all)); /* (the squares' people are worked out from what lies in the module) */
   }
-  come(c) { if (!this.chunks.has(c.k)) { this.chunks.set(c.k, c); this.k?.come(c); } }
-  go(k) { const c = this.chunks.get(k); if (this.chunks.delete(k)) this.k?.go(c); }
   // its people, in the World's module as it is now (made again: all of them again, the same ones)
   K(W = WorldK.of(this.w)) {
-    if (this.k?.of === W) return this.k; this.down.clear(null); this.k = new CrowdK(W, { level: this.level, meta: this.w.real.meta, stride: PEOPLE.meta.stride, busy: this.busy, own: this.own }, (k) => this.chunks.get(k));
-    this.own = 0; for (const c of this.chunks.values()) this.k.come(c); if (this.w.squares) this.k.roads(); return this.k;
+    if (this.k?.of === W) return this.k; this.down.clear(null); this.k = new CrowdK(W, { level: this.level, meta: this.w.real.meta, stride: PEOPLE.meta.stride, busy: this.busy, own: this.own });
+    this.own = 0; this.k.roads(); return this.k;
   }
   // (where it is busiest: x, z)
   get ts() { return this.on ? this.K().busiest : null; }
   told() { const S = this.stats; [S.chunks, S.people, S.furn, S.near, S.far, S.gathers, S.genMax, S.gatherMax, S.ms] = this.k.said; }
   update(cam) { if (!this.on) return; this.t = clockOf(this.w); this.K().step(cam.position, this.w.t, STEP.on); this.told(); sub('crowd', this.stats.ms); } // (a long frame's share: diag.js)
-  // outside a frame (tests): one more chunk in reach worked out (false: none left); who is drawn from here
+  // outside a frame (tests): one more square in reach worked out (false: none left); who is drawn from here
   work(cp, ms) { return this.K().work(cp, ms); }
   gather(cp) { this.K().gather(cp, this.w.t); this.told(); }
   // people knocked over: [{ o (who), w: { root, rig }, rd: { state } }]

@@ -1,11 +1,11 @@
 // Node suite: what is built into the world and what comes down in it as C++ draws them (kern/things.h, kern/nightlamps.h, kern/signs.h, kern/wreck.h; src/thingsK.js), through the page's own
-// layers (src/gfx/layers/signs.js, lights.js, landmarkBridges.js, roadStructures.js, layoutStructures.js, furniture.js, destruct.js, sites.js, parts.js), with a renderer made of maps
+// layers (src/gfx/layers/signs.js, lights.js, landmarkBridges.js, furniture.js, destruct.js, sites.js, parts.js), with a renderer made of maps
 // (node/pagecore.mjs): there, finite, every kind of it seen as the camera goes and things change; nothing refused, nothing sent while nothing changes, nothing left. The bridges are
-// New York's at every level of quality, a World each; the roads' and the layout's meshes made up here (Node's World has none built); the signs those of New York's survey, on another place's ground.
+// New York's at every level of quality, a World each; the signs those of New York's survey, on another place's ground.
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { Place, Stage } from '../../src/place.js';
+import { Place } from '../../src/place.js';
 import { mulberry32 } from '../../src/noise.js';
 import { idsFrom } from '../../src/penIds.js';
 import { WorldK } from '../../src/worldK.js';
@@ -18,47 +18,36 @@ import { Signs } from './signskit.js';
 import { furnitureModels } from '../models/placeModels.mjs';
 import { bridgesFile, openBridges } from '../../src/bridges.js';
 import { updateBuildingLights, DMG } from '../../src/buildings.js';
-import { pieces } from '../../src/gfx/layers/pieces.js';
-import { ChunksK } from '../../src/layout/chunksK.js';
-import { StreamK, COARSE, FINE } from '../../src/streamK.js';
-import { packed } from './node/layoutblock.mjs';
-import { setLook } from '../../src/matLook.js';
 import { RingRace } from '../../src/missions.js';
 import { STOCK_FIT } from '../../src/launchpad.js';
 import { analyze } from '../../src/design.js';
 import { castersOf, shadowCfg } from '../../src/gfx/quality.js';
-import { STRUCT_PIECE } from '../../src/roadsK.js';
 import { noWorld } from '../../src/worldK.js';
-import { putIn } from '../../src/kernMod.js';
 import { roadStart } from '../../src/landStart.js';
 import { glowTexture } from '../../src/materials.js';
-import { ROAD_U } from '../../src/roadSurface.js';
-import { paving } from '../../src/soilK.js';
-import { recOf, lender } from './node/roadblock.mjs';
 import { PAGE, one, finite, beside, cam, look, gone, drawn, noisy } from './node/beside.mjs';
-const FILES = ['signs', 'lights', 'landmarkBridges', 'roadStructures', 'layoutStructures', 'furniture', 'destruct', 'sites', 'parts'];
+const FILES = ['signs', 'lights', 'landmarkBridges', 'furniture', 'destruct', 'sites', 'parts'];
 for (const f of FILES) { await import(`../../src/gfx/layers/${f}.js`); }
-export const nodeSuite = { files: ['kern/stood.h', 'kern/facade.h', 'kern/cells.h', 'src/gfx/walls.js', 'src/gfx/layers/landmarkBridges.js', 'kern/scene.h', 'src/soilK.js', 'kern/things.h', 'kern/lining.h', 'kern/chunks.h', 'kern/chunkBlock.h', 'src/layout/chunksK.js', 'tools/test/node/layoutblock.mjs', 'kern/nightlamps.h', 'kern/signs.h', 'kern/wreck.h', 'kern/debris.h', 'kern/roam.h', 'kern/geom.h', 'kern/skypics.h', 'kern/traffic.h', 'kern/weld.h', 'kern/pen.h', 'kern/world.h', 'kern/game.cpp', 'src/thingsK.js', 'src/signs.js', 'src/destruction.js', 'src/bridges.js', 'src/navLights.js', 'src/worldK.js', 'src/roadsK.js', 'src/gfx/pen.js', 'src/gfx/layers/pieces.js', ...FILES.map((f) => `src/gfx/layers/${f}.js`), 'assets/real/nyc/bridges*.bin.gz', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/tapecore.js', 'tools/test/structk.js', 'kern/partsShown.h', 'kern/partsDraw.h', 'kern/boards.h', 'kern/sited.h', 'kern/sitesBuild.h', 'src/launchpad.js', 'src/marina.js', 'src/helipad.js', 'src/stuntKit.js', 'src/missions.js', 'src/realLandmarks.js'], headless: true };
-export const cases = () => [['roads', 'islands', 2], ['lining', 'islands', 2], ['bridges', 'islands', 10], ['signs', 'islands', 4], ['wreck', 'islands', 4], ['sites', 'canyon', 8], ['sites', 'lauterbrunnen', 8], ['sites', 'islands', 8], ['sites', 'nyc', 12], ['lamps', 'islands', 2], ['parts', 'nyc', 10]].map(([what, place, cost]) => ({ id: `${what} ${place}`, what, place, ...(what === 'parts' ? {} : { world: place }), cost })); // (parts: a World of its own, on the new ground's squares)
+export const nodeSuite = { files: ['kern/stood.h', 'kern/facade.h', 'kern/cells.h', 'src/gfx/walls.js', 'src/gfx/layers/landmarkBridges.js', 'kern/scene.h', 'src/soilK.js', 'kern/things.h', 'kern/nightlamps.h', 'kern/signs.h', 'kern/wreck.h', 'kern/debris.h', 'kern/roam.h', 'kern/geom.h', 'kern/skypics.h', 'kern/traffic.h', 'kern/pen.h', 'kern/world.h', 'kern/game.cpp', 'src/thingsK.js', 'src/signs.js', 'src/destruction.js', 'src/bridges.js', 'src/navLights.js', 'src/worldK.js', 'src/gfx/pen.js', 'src/gfx/layers/pieces.js', ...FILES.map((f) => `src/gfx/layers/${f}.js`), 'assets/real/nyc/bridges*.bin.gz', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/tapecore.js', 'tools/test/structk.js', 'kern/partsShown.h', 'kern/partsDraw.h', 'kern/boards.h', 'kern/sited.h', 'kern/sitesBuild.h', 'src/launchpad.js', 'src/marina.js', 'src/helipad.js', 'src/missions.js', 'src/realLandmarks.js'], headless: true };
+export const cases = () => [['bridges', 'islands', 10], ['signs', 'islands', 4], ['wreck', 'islands', 4], ['sites', 'canyon', 8], ['sites', 'lauterbrunnen', 8], ['sites', 'islands', 8], ['sites', 'nyc', 12], ['lamps', 'islands', 2], ['parts', 'nyc', 10]].map(([what, place, cost]) => ({ id: `${what} ${place}`, what, place, ...(what === 'parts' ? {} : { world: place }), cost })); // (parts: a World of its own, on the new ground's squares)
 
 const SITES = ['stuntPark', 'waterPark', 'evelJump', 'evelJump-chute', 'world.pad.group', 'world.pad.stand', 'world.marina.group', 'world.marina.boats', 'world.helipads.group', 'F.mission.group', 'world.towns.landmarks'];
 // one side of a pair: its layers over their own renderer; apart(): '' or what of it isn't finite
 const both = async (ids, F, o) => { const B = await one(ids, F, o); B.apart = () => finite(drawn(B.N)); return B; };
-let R; const jig = (k = 1) => (R() - 0.5) * k, pick = (L) => L[Math.floor(R() * L.length)], tint = (m) => { m.color.setRGB(R(), R(), R()); m.emissive?.setRGB(R(), R(), R()); if (m.emissive) m.emissiveIntensity = R() * 3; if (m.isMeshStandardMaterial) { m.roughness = R(); m.metalness = R(); } };
-const picture = (n = 4) => { const t = new THREE.DataTexture(Uint8Array.from({ length: n * n * 4 }, () => R() * 255), n, n); t.needsUpdate = true; return t; };
+let R; const jig = (k = 1) => (R() - 0.5) * k, pick = (L) => L[Math.floor(R() * L.length)];
 // n triangles strewn over a square `wide` across, with normals and whatever else is asked: { uv, color, aMR }
 function strewn(n, wide, { more = {}, index = Uint16Array, x = 0, z = 0 } = {}) {
   const g = new THREE.BufferGeometry(), P = [], N = [], v = new THREE.Vector3(); for (let i = 0; i < n; i++) { const a = x + jig(wide), b = z + jig(wide); for (let k = 0; k < 3; k++) { P.push(a + jig(8), R() * 9, b + jig(8)); v.randomDirection(); N.push(v.x, v.y, v.z); } }
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); for (const [k, s] of Object.entries(more)) g.setAttribute(k, new THREE.Float32BufferAttribute(Array.from({ length: n * 3 * s }, () => R()), s));
   if (index) { const I = index.from({ length: n * 3 }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); for (let k = 0; k < 3; k++) [I[i * 3 + k], I[j * 3 + k]] = [I[j * 3 + k], I[i * 3 + k]]; } g.setIndex(new THREE.BufferAttribute(I, 1)); } return g;
 }
-const lampsWas = () => new THREE.PointsMaterial({ size: 3, color: new THREE.Color(3.2, 2.2, 1.1), map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }); // (a lamps' material, as the old roads have: roadsK.js)
+const lampsWas = () => new THREE.PointsMaterial({ size: 3, color: new THREE.Color(3.2, 2.2, 1.1), map: glowTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }); // (a lamps' material, as the World's lamps have)
 let c0 = null; const topOf = (o) => { while (o.parent) o = o.parent; return o; };
 export async function runCase(c, { presets }) {
   c0 = c;
   R = mulberry32(5); let sky = null; const real = performance.now, get = document.getElementById, rnd = Math.random, bmp = globalThis.createImageBitmap; let clock = 0; performance.now = () => (clock += 1e-3); document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id));
   try {
-    const { worldAt, nodeWorld, squaresAt } = await import('./node/world.mjs'), { world: W } = c.world ? await worldAt(c.place) : await nodeWorld(c.place, 'low', { squares: true }), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }); if (c.world) { W.reset(); W.destruct?.reset(); /* (another suite's flight may have left its marks) */ } else { const { pos } = roadStart(W); await squaresAt(W, pos.x, pos.z); W.from = pos; } sky = [W, W.wx.heap.slice()]; Math.random = () => R(); await CASES[c.what]({ W, ok, presets, add: (name, bad, why = '') => ok(name, !bad, bad || why) }); idsFrom(null); return out;
+    const { worldAt, nodeWorld, squaresAt } = await import('./node/world.mjs'), { world: W } = c.world ? await worldAt(c.place) : await nodeWorld(c.place, 'low'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }); if (c.world) { W.reset(); W.destruct?.reset(); /* (another suite's flight may have left its marks) */ } else { const { pos } = roadStart(W); await squaresAt(W, pos.x, pos.z); W.from = pos; } sky = [W, W.wx.heap.slice()]; Math.random = () => R(); await CASES[c.what]({ W, ok, presets, add: (name, bad, why = '') => ok(name, !bad, bad || why) }); idsFrom(null); return out;
   } finally { sky?.[0].wx.heap.set(sky[1]); performance.now = real; document.getElementById = get; Math.random = rnd; globalThis.createImageBitmap = bmp; STEP.on = false; }
 }
 // n frames of a pair: change(i) before each, half of them asked for again with nothing changed; now and then not shown, or put by and taken back -> how they differ, first; what programs were seen
@@ -73,43 +62,6 @@ async function lives({ ok, add }, B, ids, F) {
 }
 
 const CASES = {
-  // road tiles and the baked layout's structures: made, made again, taken away; their pieces, their far forms, the lamps
-  async roads({ W, ok, add }) {
-    const S = { ...W.roadGroup.userData.structs }, burn = (v) => { W.wx.set({ lampsOn: v }); S.lampMat.opacity = v; S.lampMat.visible = v > 0; }; S.lampMat = lampsWas(); /* (as the World's roads have them; the lamps by the hour: world.js relit) */
-    const tile = () => ({ built: false, meshes: [], lampObjs: null, lampPoles: null }), G = new Place('roads'), T = Array.from({ length: 6 }, tile), U = (G.userData = lender(noWorld().E, putIn, S)), KEY = new Map([[S.concrete, 'bridge'], [S.tubeMat, 'tube'], [S.tubeLight, 'light']]); U.tiles = T; /* (one's tiles of meshes, the other's blocks) */
-    const mesh = (m, kind) => { const g = strewn(kind ? 60 + Math.floor(R() * 200) : 9, kind ? 40 + R() * 2000 : 4, { x: 120, z: 120 }); g.computeBoundingBox(); if (kind > 1) { const I = g.index.array, p = pieces(I, g.attributes.position.array, [0, I.length], STRUCT_PIECE)[0], w = g.boundingBox; for (const q of p) q.box ||= [...w.min, ...w.max]; g.userData.parts = p; if (kind > 2) { const runs = [], F = []; p.forEach((q, i) => { const n = i % 3 ? Math.floor(q.count / 6) * 3 : 0; runs.push(F.length, n); for (let k = 0; k < n; k++) F.push(I[q.offset + k]); }); g.userData.far = { index: Uint32Array.from(F), runs: Int32Array.from(runs) }; } } return new THREE.Mesh(g, m); };
-    const lamps = (t) => { const n = 1 + Math.floor(R() * 90), P = Array.from({ length: n }, () => [jig(1500), R() * 20, jig(1500), R() * 6].map(Math.fround)); t.lampPoles = P.flat(); const pts = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(P.flatMap((p) => [p[0], p[1] + 7, p[2]]), 3)), S.lampMat); t.lampObjs = [new THREE.Object3D(), pts]; U.light(T.indexOf(t), t.lampPoles, pts.geometry.attributes.position.array); };
-    const F = { world: Object.create(W, { roadGroup: { value: G } }) }, ids = ['world.roadGroup.structures'], B = await both(ids, F, { caster: true });
-    const r = await run(B, 90, (i) => {
-      look(jig(3000), 5 + R() * 300, jig(3000), 0, 0, 0); const t = pick(T); if (i % 3 === 0) { t.built = true; const m = mesh(pick([S.concrete, S.tubeMat, S.tubeLight]), Math.floor(R() * 4)), u = m.geometry.userData; t.meshes = [...t.meshes, m]; U.give(T.indexOf(t), { structs: [recOf(m.geometry, KEY.get(m.material), { parts: u.parts, far: u.far })] }); } if (i % 5 === 1 && t.built) lamps(t); if (i % 17 === 16) { t.lampObjs = null; U.light(T.indexOf(t), [], []); }
-      burn(i % 9 < 6 && i % 11 !== 10 ? R() : 0); G.visible = i % 13 !== 12; G.high = i % 29 === 28;
-    });
-    add('drawn, finite', r.bad, r.told); ok('nothing changed, nothing sent', !r.idle, `${r.idle}: ${[...noisy]}`); ok('all of it was seen', ['struct_low pieces', 'struct_low levels', 'struct_low', 'struct_low_inst', 'struct_low_unlit', 'lamp_pts_low'].every((k) => r.seen.has(k)), r.told); G.visible = true; G.high = false; burn(1); await lives({ ok, add }, B, ids, F);
-  },
-  // the baked layout's retaining walls and railways: chunks come, are drawn near and far, and go
-  async lining({ W, ok, add }) {
-    const std = (o) => new THREE.MeshStandardMaterial(o), group = new Place('layout'), [, gravel, slabs] = paving().map((u) => { const t = (u.value = picture().clone()); t.needsUpdate = true; return t; }), blunt = (t) => { const c = t.clone(); c.anisotropy = 1; c.needsUpdate = true; return c; }, mats = { wall: std({ map: blunt(slabs), color: 0xffffff, roughness: 0.92 }), ballast: std({ color: 0x4e463e, roughness: 0.92 }), deck: std({ color: 0x9a968e, roughness: 0.9 }), tube: std({ color: 0x6e6c66, emissive: 0x2a2924, roughness: 0.9, side: THREE.DoubleSide }), sleeper: std({ color: 0x5a4a3a, roughness: 0.95 }), steel: std({ color: 0x8b9097, metalness: 0.8, roughness: 0.4 }) };
-    setLook(mats.ballast, 'test-ballast', [{ tDet: { value: blunt(gravel) } }]); const late = mats.wall.map.image; mats.wall.map.image = { width: 0, height: 0 };
-    let eager = false; const ground = (x, z) => Math.sin(x) * 4, SIZE = 250, sk = new StreamK(SIZE, Array.from({ length: 256 }, (_, i) => ({ ix: (i & 15) - 8, iz: (i >> 4) - 8 })), { fine: 900, load: 2500, drop: 4000, ahead: 4 }), ck = new ChunksK({ sampleGrid: ground }, sk, false, () => {}), num = (c) => sk.num(c.ix, c.iz), box = (c) => [c.ix * SIZE, c.iz * SIZE, SIZE]; ck.open(mats, false);
-    // (a chunk's walls and railways, in its fine block; its level, which it may have by its coarse one before that is in)
-    const N = { put(c, d) { const B = packed(d, box(c)); ck.put(num(c), FINE, B, false); ck.works(num(c), B, true); if (!c.far) { c.far = true; ck.put(num(c), COARSE, packed({}, box(c)), false); } }, level(c, lv) { if (!c.far) { c.far = true; ck.put(num(c), COARSE, packed({}, box(c)), false); } ck.show(num(c), lv === 'fine' ? FINE : COARSE, 0, false, false); }, drop(c) { ck.drop(num(c)); c.far = false; } };
-    const F = { world: Object.create(W, { layout: { value: { group, mats, ck, sk, eager: () => eager } } }) }, ids = ['world.layout.structures'], live = new Map();
-    const lists = (c, n, wide, idx) => { const g = strewn(n, wide, { more: { uv: 2 }, index: idx, x: (c.ix + 0.5) * SIZE, z: (c.iz + 0.5) * SIZE }), A = g.attributes; return { pos: A.position.array, nrm: A.normal.array, uv: A.uv.array, idx: g.index.array }; }, tell = (f, ...a) => N[f](...a);
-    const come = (c) => { const what = R(), d = {}; live.set(`${c.ix},${c.iz}`, c); if (what < 0.7) d.wall = lists(c, 12 + Math.floor(R() * 60), 240, pick([Uint16Array, Uint32Array])); if (what > 0.4) { const rb = { pos: {}, nrm: {}, idx: {}, piers: Float32Array.from({ length: 6 * Math.floor(R() * 4) }, (_, i) => [(c.ix + R()) * SIZE, (c.iz + R()) * SIZE, 2 + R() * 9, 0.6, 0.8, 1 + R() * 3][i % 6]) }; for (const k of ['ballast', 'deck', 'tube', 'sleeper', 'steel']) if (R() < 0.75) { const L = lists(c, 10 + Math.floor(R() * 80), 240, Uint32Array); rb.pos[k] = L.pos; rb.nrm[k] = L.nrm; rb.idx[k] = L.idx; } d.rails = rb; } N.put(c, d); };
-    const step = () => { const c = { ix: Math.floor(jig(12)), iz: Math.floor(jig(12)) }, k = `${c.ix},${c.iz}`, had = live.get(k); if (!had) { if (R() < 0.5) tell('level', c, 'coarse'); come(c); } else if (R() < 0.35) { tell('drop', c); live.delete(k); } else { had.level = R() < 0.5 ? 'fine' : 'coarse'; tell('level', c, had.level); } };
-    const B = await both(ids, F, { caster: true }), on = (l, k) => { let n = 0; for (const d of drawn(l)) if (d.mat === k) n += d.count; return n; }; let bad = '', idle = 0; const seen = new Map();
-    for (let i = 0; i < 60; i++) { // (each time, long enough for all that waits to be joined, one square a frame)
-      for (let k = 0; k < 1 + (i % 5) * 2; k++) step(); if (i === 4) mats.wall.map.image = late; look(jig(3000), 5 + R() * 300, jig(3000), 0, 0, 0); group.visible = i % 13 !== 12; eager = i % 3 === 0; for (let k = 0; k < (eager ? 1 : 26); k++) { STEP.skew += 401; B.frame(cam); } const w = B.apart(); if (w) bad ||= `step ${i}${eager ? ' (loading)' : ''}: ${w}`; STEP.skew += 401; idle += B.again(cam); for (const d of drawn(B.N)) seen.set(d.mat + (d.parts ? ' pieces' : ''), 1);
-    }
-    add('settled, drawn, finite', bad, [...seen.keys()].join(', ')); ok('nothing changed, nothing sent', !idle, idle); ok('all of it was seen', ['struct_low pieces', 'struct_low_tex pieces', 'struct_low_vcol pieces', 'struct_low_det pieces'].every((k) => seen.has(k)), [...seen.keys()]);
-    // in flight: no wall is ever missing, one square a frame is joined at most, and none twice within 400 ms
-    group.visible = true; eager = false; let gap = '', many = 0, joins = 0; for (const c of live.values()) tell('level', c, 'fine'); for (let k = 0; k < 40; k++) { STEP.skew += 401; B.frame(cam); } B.frame(cam); const all = on(B.N, 'struct_low_tex'), big = () => new Set([...B.N.C.mesh.values()]);
-    for (const c of live.values()) tell('level', c, 'coarse'); const t0 = performance.now(); let frames = 0; for (let k = 0; k < 60; k++) { const a = big(); STEP.skew += 10; B.frame(cam); const got = [...big()].filter((m) => !a.has(m)).length; if (got) { joins++; frames = k + 1; } many = Math.max(many, got); const n = on(B.N, 'struct_low_tex'); if (n < all) gap ||= `frame ${k}: ${n} corners of ${all}`; }
-    ok('in flight no wall is missing while they are joined', all > 0 && !gap, gap || `${all} corners`); ok('a square a frame', many === 1 && joins > 3 && frames <= 16, /* (a square with one wall has none to join) */ `${many} at once, ${joins} in ${frames} frames`);
-    const c0 = [...live.values()].find((c) => [...live.values()].filter((d) => Math.floor(d.ix / 4) === Math.floor(c.ix / 4) && Math.floor(d.iz / 4) === Math.floor(c.iz / 4)).length > 2), before = big(); STEP.skew += 401; B.frame(cam); N.put(c0, { wall: lists(c0, 9, 200, Uint16Array) }); B.frame(cam); const first = [...big()].filter((m) => !before.has(m)).length, mid = big(); tell('drop', c0); live.delete(`${c0.ix},${c0.iz}`); for (let k = 0; k < 20; k++) { STEP.skew += 10; B.frame(cam); } const soon = [...big()].filter((m) => !mid.has(m)).length; STEP.skew += 401; B.frame(cam); const then = [...big()].filter((m) => !mid.has(m)).length;
-    ok('joined again at most every 400 ms', first > 0 && !soon && then > 0, `${first} at once, ${soon} within 200 ms, ${then} after`); for (let k = 0; k < 9; k++) { STEP.skew += 401; B.frame(cam); } add('and drawn after that', B.apart());
-    await lives({ ok, add }, B, ids, F); ck.free(); sk.free(); ok('nothing to ask for once let go', !ck.lining && !ck.drawn);
-  },
   // New York's bridges at every level of quality, as they are neared and left
   async bridges({ ok, add }) {
     const { nodeWorld } = await import('./node/world.mjs'), old = lampsWas(), all = new Map(); let W, group, bad = '', idle = 0, counts = 0; const lie = (m) => (m.p0 ? m : { p0: [m.c[0], 40, m.c[1]], p1: [m.c[0], 40, m.c[1]], halfW: 30 }); /* (Low has no lines: its bridges are of one level) */ const burn = (v) => { W.wx.heap[W.wx.at('lights', 1)] = v; old.opacity = v; old.visible = true; }; /* (the weather's word for the lamps, and what World.relit makes of it) */
@@ -124,13 +76,14 @@ const CASES = {
   // the signs: relief cells asked for and dropped, the streets' about the camera; as many a frame as there is time for; those there gone and there again
   async signs({ W, ok, add }) {
     const at = Object.create(W, { loc: { value: {} } }), meta = { north: 0, lat0: 40.758, lon0: -73.9855 }, SD = JSON.parse(gunzipSync(readFileSync(new URL('../../assets/real/nyc/signs.json.gz', import.meta.url)))), K = WorldK.of(W), session = noWorld().E, near = new TakenSolids({ E: session }); /* (as in the game: made in the session's heap, drawn from the World's) */
-    const signs = () => { const S = new Signs(at, meta, 'ultra', near); S.w = W; S.survey(SD); return S; }, A = signs(), F = { world: Object.create(W, { towns: { value: { city: { signs: A } } }, qName: { value: 'ultra' } }) }, ids = ['world.towns.signs'], live = [];
+    session.squareForget(); /* (no square there: the survey's signs of the streets stand) */ const signs = () => { const S = new Signs(at, meta, 'ultra', near); S.w = W; S.survey(SD); return S; }, A = signs(), F = { world: Object.create(W, { towns: { value: { city: { signs: A } } }, qName: { value: 'ultra' } }) }, ids = ['world.towns.signs'], live = [];
     const cell = () => { const x = jig(800), z = jig(800), L = [], sb = []; for (let i = 0; i < 9; i++) { const n = 4, bx = x + jig(200), bz = z + jig(200), w = 6 + R() * 20, y = 5, h = 6 + R() * 40, a0 = R() * 6, P = Array.from({ length: n }, (_, j) => [bx + Math.cos(a0 - j / n * 6.2831853) * w, bz + Math.sin(a0 - j / n * 6.2831853) * w]), D = new Float64Array(32 + 3 * n); D[0] = Math.floor(R() * 1e6); D[2] = n; D[4] = 1; D[6] = y; D[7] = y + h; D[8] = y + h + 1; P.forEach((p, j) => { D.set(p, 32 + j * 2); D[32 + 2 * n + j] = 1; }); L.push(...D); sb.push(...P[1], ...P[0], R() * 2, 3 + R() * (w - 2), y + 3, y + 3.5, R()); } const b = R() < 0.8 ? Float64Array.from(sb) : null, D = Float64Array.from(L); live.push(A.cell(x, z, D, b)); };
     const sheet = { width: 64, height: 32, close() {} }; globalThis.createImageBitmap = async () => sheet; STEP.on = true; look(0, 80, 0, 100, 0, 100); const B = await both(ids, F, { caster: true });
     const room = session.snRoom(A.p) >>> 0;
     const r = await run(B, 60, (i) => { if (i % 4 === 0) cell(); if (i % 7 === 6 && live.length) A.drop(live.splice(Math.floor(R() * live.length), 1)[0]); look((i >> 3) * 160 + jig(10), 60, (i >> 4) * 90, 0, 0, 0); W.lightsK = i % 9 > 5 ? R() * 0.2 : 0; });
     ok("what the session's module made, the World's never made longer", room && session.snRoom(A.p) >>> 0 === room, `${room}, then ${session.snRoom(A.p) >>> 0}`);
     add('drawn, finite', r.bad, `${r.told}; ${live.length} cells`); ok('nothing changed, nothing sent', !r.idle, r.idle); ok('all three kinds and the streets\' were seen', Object.values(A.stats).filter((n) => n > 0).length >= 6, JSON.stringify(A.stats));
+    look(1200, 60, 1200, 0, 0, 0); for (let i = 0; i < 40; i++) B.frame(cam); /* (in the middle of them, where the streets' are more than a frame makes: things.h SHARE) */
     const all = drawn(B.N), left = B.N.C.left().length; F.world.towns.city.signs = { on: true, p: 0 }; B.L[0].now.frame({ camera: cam }); F.world.towns.city.signs = A; const none = B.N.C.shown().length; ok('the signs gone, what was drawn of them is gone', !none && B.N.C.left().length < left, `${none} shown`); STEP.on = false; let frames = 0, most = 0; const more = () => { const n = B.N.C.mesh.size; B.L[0].now.frame({ camera: cam }); most = Math.max(most, B.N.C.mesh.size - n); }; more(); const asked = drawn(B.N).length; while (beside(all, drawn(B.N)) && frames++ < 200) more();
     ok('made again: the cells asked for at once, the streets\' a few a frame till all are there', frames > 0 && frames < 200 && asked >= live.length && asked < all.length, `${frames} frames, ${asked} at first, ${most} groups at most`); STEP.on = true; B.end(); add('nothing refused, nothing left', await gone(B.N)); const N = await both(ids, F, { caster: false }); N.L[0].now.frame({ camera: cam }); add('a new renderer: all there', beside(all.map((d) => ({ ...d, cast: false })), drawn(N.N))); N.end(); add('nothing left of that either', await gone(N.N)); A.free(); near.free();
   },
@@ -185,15 +138,15 @@ const CASES = {
   // New York's placed parts and their signs, on its squares: by day and by night, near and far, some knocked down, the squares themselves gone and back
   async parts({ W, ok, add }) {
     const lampMat = lampsWas(), ids = ['world.parts'], put = (k, v) => { W.wx.heap[W.wx.at(k, 1)] = v; }, sky = W.W, P = { ...W.from, x: W.from.x, z: W.from.z, y: W.groundAt(W.from.x, W.from.z, 1e3).h }, { E } = noWorld(), seen = new Map(), casts = (q) => (id) => castersOf(shadowCfg(q) ? q : null).has(id); let bad = '', idle = 0, frames = 0, down = 0, F;
-    const hour = () => { const l = pick([0, 0, R(), 1]), k = pick([0, 0.5, 0.7, 1]); put('lampsOn', l); put('dark', k); W.W = { ...sky, dark: k }; ROAD_U.rLamp.value = l; lampMat.opacity = Math.max(l, k > 0.6 ? 1 : 0); };
+    const hour = () => { const l = pick([0, 0, R(), 1]), k = pick([0, 0.5, 0.7, 1]); put('lampsOn', l); put('dark', k); W.W = { ...sky, dark: k }; lampMat.opacity = Math.max(l, k > 0.6 ? 1 : 0); };
     try {
       for (const q of ['low', 'medium', 'high', 'ultra']) {
         const own = { qName: { value: q } }; F = { world: Object.create(W, own) }; hour(); look(P.x, P.y + 20, P.z, P.x + 10, P.y, P.z); const B = await both(ids, F, { caster: casts(q) });
         const r = await run(B, q === 'low' ? 60 : 30, (i) => { const d = pick([20, 80, 400, 1500]), a = R() * 6.3, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d; look(x, P.y + 4 + R() * R() * 300, z, P.x + jig(60), P.y + 5, P.z + jig(60)); W.t += 0.7; if (i % 3 === 0) hour(); if (i % 16 === 1) for (let k = 0; k < 400; k++) { const [h, o] = W.squares.ask(8, (E, q) => E.partHit(P.x + jig(120), P.y + 1 + R() * 4, P.z + jig(120), 8, q)); if (h) { down += E.partDown(o[0], o[1], o[2]); break; } } /* (till one is hit: how many blind shots hit goes by the dice. 10 in all, of the 12 in reach) */ }, { seen });
         if (r.bad) bad ||= `${q}, ${r.bad}`; idle += r.idle; frames += q === 'low' ? 60 : 30; B.end(); add(`${q}: nothing refused, nothing left`, await gone(B.N));
       }
-      hour(); put('lampsOn', 1); lampMat.opacity = ROAD_U.rLamp.value = 1; look(P.x + 40, P.y + 8, P.z + 40, P.x, P.y + 5, P.z); const B = await both(ids, F, {}); await lives({ ok, add }, B, ids, F);
-    } finally { W.W = sky; ROAD_U.rLamp.value = 0; }
+      hour(); put('lampsOn', 1); lampMat.opacity = 1; look(P.x + 40, P.y + 8, P.z + 40, P.x, P.y + 5, P.z); const B = await both(ids, F, {}); await lives({ ok, add }, B, ids, F);
+    } finally { W.W = sky; }
     ok('some were knocked down', down === 10, down); add('drawn, finite', bad, `${frames} frames, ${[...seen].map(([k, v]) => `${k} ${v}`).join(', ')}`); ok('nothing changed, nothing sent', !idle, `${idle}: ${[...noisy]}`); ok('all of it was seen', ['parts_low', 'lamp_pts_low', 'sign_low'].every((k) => [...seen.keys()].some((s) => s.startsWith(k))), [...seen.keys()].join()); W.dispose();
   },
   // the landing lights: beams and the pool on the ground, over land and sea, low and high, level and steep

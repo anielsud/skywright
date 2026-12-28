@@ -69,7 +69,7 @@ struct Logbook {
   struct { bool on, steady; int tier, n, nGpu; double active, bad, full; double gpu[GPUS]; } au;
   // ---- flight_perf's window
   enum { MS, JS, GAP, RD, ST, SHARE, CALLS, TRIS, ALT, AGL, SPD, LISTS };
-  struct Perf { int n, nAc; double undrawn, gaps, ck, sum, x, z; bool placed, steady; double lateAt, late, city, cityN, cityMax, bare, coarse, flora, floraN, floraMax, thinN, floraQ; } pf;
+  struct Perf { int n, nAc; double undrawn, gaps, ck, sum, x, z; bool placed, steady; double lateAt, late, city, cityN, cityMax, flora, floraN, floraMax, thinN, floraQ; } pf;
   double v[LISTS][SAMPLES], sorted[SAMPLES];
 
   static void copy(char* d, const char* s, int len, int room) { int n = len < room - 1 ? len : room - 1; while (n > 0 && n < len && ((u8)s[n] & 0xc0) == 0x80) n--; /* (not half a letter) */ memcpy(d, s, n); d[n] = 0; }
@@ -176,11 +176,10 @@ struct Logbook {
   void perfBegin(bool steady) { pf = {}; pf.steady = steady; }
   // is a look at what streaming is late with due (4 times a second of window)?
   bool perfDue() { if (!(pf.sum >= pf.lateAt)) return false; pf.lateAt = pf.sum + 250; return true; }
-  // in: city there, late near, how many within reach; layout there, bare, coarse; flora there, late cells, thin
+  // in: city there, late near, how many within reach; flora there, late cells, thin
   void late() {
     pf.late++; if (in[0] != 0) { if (in[1] != 0) pf.city++; pf.cityN += in[2]; pf.cityMax = hi(pf.cityMax, in[2]); }
-    if (in[3] != 0) { if (in[4] != 0) pf.bare++; if (in[5] != 0) pf.coarse++; }
-    if (in[6] != 0) { if (in[7] != 0) pf.flora++; pf.floraN += in[7]; pf.floraMax = hi(pf.floraMax, in[7]); pf.thinN += in[8]; pf.floraQ += in[9]; }
+    if (in[3] != 0) { if (in[4] != 0) pf.flora++; pf.floraN += in[4]; pf.floraMax = hi(pf.floraMax, in[4]); pf.thinN += in[5]; pf.floraQ += in[6]; }
   }
   // a drawn frame -> true: the window's full. in: its ms, the page's JS ms, drawing, streaming, share, calls, triangles, a vehicle, its height, above ground, speed, x, z, from the cockpit
   bool perfFrame() {
@@ -204,7 +203,7 @@ struct Logbook {
     j.f("alt_m", pf.nAc ? jround(med(ALT, pf.nAc)) : nan); j.f("agl_m", pf.nAc ? jround(med(AGL, pf.nAc)) : nan); j.f("speed_kmh", pf.nAc ? jround(med(SPD, pf.nAc) * 3.6) : nan);
     j.f("x", pf.placed ? jround(pf.x) : nan); j.f("z", pf.placed ? jround(pf.z) : nan); j.f("cockpit_share", r1of(pf.ck / n)); j.f("gap_p50", r1of(med(GAP, n)));
     const double L = pf.late; const auto pc = [&](double k) { return L ? jround(100 * k / L) : nan; }; const auto av = [&](double k) { return L ? r1of(k / L) : nan; };
-    j.f("late_n", L); j.f("city_late_pct", pc(pf.city)); j.f("city_backlog_avg", av(pf.cityN)); j.f("city_backlog_max", pf.cityMax); j.f("layout_bare_pct", pc(pf.bare)); j.f("layout_coarse_pct", pc(pf.coarse));
+    j.f("late_n", L); j.f("city_late_pct", pc(pf.city)); j.f("city_backlog_avg", av(pf.cityN)); j.f("city_backlog_max", pf.cityMax); 
     j.f("flora_late_pct", pc(pf.flora)); j.f("flora_backlog_avg", av(pf.floraN)); j.f("flora_backlog_max", pf.floraMax); j.f("flora_thin_avg", av(pf.thinN)); j.f("flora_q_avg", av(pf.floraQ));
     j.fields(text + headLen, tailLen); j.f("drawn_frames", n); j.f("undrawn_frames", pf.undrawn); j.close(); pf.n = 0; return true;
   }

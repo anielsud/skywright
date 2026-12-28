@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # One module of the game's C++ made fit to be linked with the others, between the compiler's two halves (build.sh): its LLVM IR in, the same out, but
-#   names    every function and variable it shows the linker has the module's name in front (game_wxNew, build_layoutRun), its types' own too: two modules that
+#   names    every function and variable it shows the linker has the module's name in front (game_wxNew, build_jobRun), its types' own too: two modules that
 #            include the same file (kern/ground.cpp), or have a type of the same name, each keep their own. What a module asks of whoever runs it
 #            (p_*, m_*: IMPORT in kern/mem.h) keeps its name, one answer for all.
 #   threads  (THREADS 1) every variable that can change is each thread's own: a thread is to a job module what a worker is in a browser. Constants stay one for all.

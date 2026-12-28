@@ -6,7 +6,7 @@
 // Physics (kern/people.h): a vertical capsule (WALK.radius) whose feet are at x. Each step the walk speed is eased towards what the
 // stick asks for, the capsule is moved and pushed out of what's solid at body height (building boxes with their
 // knocked-in holes, tunnel walls, tree trunks, the parked vehicle's parts), and the feet are put on the ground under it:
-// the terrain, the baked layout's streets and decks, and built structures (ramps, docks: collide.js groundUnder). A rise
+// the terrain, the squares' streets and decks, and built structures (ramps, docks: collide.js groundUnder). A rise
 // more than a step high or too steep to climb, and water (no swimming yet), stop the walker like a wall. Off an edge it
 // falls and lands. Everything the walker reads is env (main.js's flight env) and the World, so it runs in Node.
 //

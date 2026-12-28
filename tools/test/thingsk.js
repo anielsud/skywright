@@ -16,8 +16,7 @@ import { mulberry32 } from '../../src/noise.js';
 import { idsFrom } from '../../src/penIds.js';
 import { PAGE, one, cam, look, kept, gone, drawn, noisy, finite } from './node/beside.mjs';
 import { WorldK } from '../../src/worldK.js';
-import { roadLanes } from '../../src/roadLanes.js';
-import { signalsOf } from '../../src/signals.js';
+import { roadStart } from '../../src/landStart.js';
 for (const f of ['airport', 'airportArea', 'traffic', 'airWater']) await import(`../../src/gfx/layers/${f}.js`);
 export const nodeSuite = { files: ['kern/things.h', 'kern/rigs.h', 'kern/standing.h', 'assets/traffic/stands.bin.gz', 'src/trafficModels.js', 'assets/traffic/rigs.bin.gz', 'tools/traffic/rigs.mjs', 'kern/roam.h', 'kern/geom.h', 'kern/motors.h', 'kern/setup.h', 'src/gfx/stageK.js', 'kern/airfield.h', 'kern/movers.h', 'kern/traffic.h', 'kern/pen.h', 'kern/game.cpp', 'kern/build/coat.h', 'kern/build/coats.h', 'kern/vehicle.cpp', 'kern/simplify.cpp', 'src/thingsK.js', 'src/moversK.js', 'src/trafficK.js', 'src/worldK.js', 'src/paints.js', 'src/gfx/pen.js', 'src/gfx/layers/airport.js', 'src/gfx/layers/airportArea.js', 'src/gfx/layers/traffic.js', 'src/gfx/layers/airWater.js', 'src/gfx/layers/threeKit.js', 'src/gfx/layers/vehicleShow.js', 'tools/test/node/pagecore.mjs', 'tools/test/node/beside.mjs', 'tools/test/tapecore.js', 'tools/test/thingsk.js', 'kern/airside.h', 'kern/airport.h', 'kern/stood.h', 'src/soilK.js', ], headless: true };
 export const cases = () => [{ id: 'airport', place: 'islands', cost: 4 }, { id: 'about', place: 'islands', cost: 5 }, { id: 'about', place: 'nyc', cost: 9 }, { id: 'lives', place: 'islands', cost: 3 }, { id: 'tiers', place: 'nyc', cost: 5 }].map((c) => ({ ...c, what: c.id, id: `${c.id} ${c.place}`, world: c.place }));
@@ -28,14 +27,15 @@ const casts = (q) => (id) => id !== 'world.parked' || castersOf(shadowCfg(q) ? q
 let R, clock = 0; const jig = (k = 1) => (R() - 0.5) * k, pick = (L) => L[Math.floor(R() * L.length)], flight = (W, T = null) => ({ world: W, traffic: T });
 const seenIn = (N, into) => { const D = drawn(N); for (const d of D) into?.set(d.mat, (into.get(d.mat) || 0) + 1); return D; };
 const traffic = async (W, presets) => { const T = new Traffic(new Stage(), W, presets); if (!T.vehicles.K.drawn) throw new Error('no car models'); return T; };
+/* on the squares the traffic drives; a crossroads there (a city's), its lights parts of the squares */ const there = (W) => { const { x, z } = roadStart(W).pos; return W.crowd?.ts || [x, z]; }, poleBy = (T) => { const [x, z] = there(T.world); return { x, z }; }, nearest = (T, p) => T.vehicles.cars.filter((q) => q.path && q.px).sort((a, b) => Math.hypot(a.px - p.x, a.pz - p.z) - Math.hypot(b.px - p.x, b.pz - p.z))[0]; /* (one that is laid on its lane) */
 const step = (T, dt) => { updateBuildingLights(T.world, T.world.t); T.vehicles.update(dt, cam.position); T.vehicles.K.fly(dt, cam.position); T.movers.step(dt, cam.position); T.heli?.nav.update(dt, { land: T.movers.land }); T.pattern?.nav.update(dt, { land: 1 }); };
 
 export async function runCase(c, { presets }) {
   R = mulberry32(11); const real = performance.now, get = document.getElementById; clock = 0; performance.now = () => clock; document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id)); try { return await run(c, presets); } finally { performance.now = real; document.getElementById = get; }
 }
 async function run(c, presets) {
-  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.place), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), add = (name, bad, why = '') => ok(name, !bad, bad || why);
-  W.reset(); await trafficModels('low'); await CASES[c.what]({ W, ok, add, presets, c }); idsFrom(null); return out;
+  const { worldAt, settle } = await import('./node/world.mjs'), { world: W } = await worldAt(c.place), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), add = (name, bad, why = '') => ok(name, !bad, bad || why);
+  W.reset(); await trafficModels('low'); if (['about', 'tiers'].includes(c.what)) settle(W, ...there(W)); await CASES[c.what]({ W, ok, add, presets, c }); idsFrom(null); return out;
 }
 const CASES = {
   // the airfield, by day and night, from the ground and the air, near and far, as the wind blows, at every quality
@@ -60,9 +60,9 @@ const CASES = {
   },
   // the street, the lights, the birds, the boats, the plane and the helicopter, for a while, from by each and from far off
   async about({ W, ok, add, presets, c }) {
-    const T = await traffic(W, presets), lit = T.vehicles.signals?.n > 3 && signalsOf(roadLanes(W.net)).p, /* (the signals' places, 4 each: the fourth is looked at) */ B = await one(ABOUT, flight(W, T), { caster: true }), seen = new Map(), v = new THREE.Vector3(); let bad = '', idle = 0, frames = 0, sets = 0, thin = 0; const S = T.vehicles.signals, high = W.high, extra = W.highHideExtra; W.highHideExtra = [T.group, T.vehicles.group]; const mats = [], back = kept(mats, [T.vehicles.group]);
-    const car = () => { const L = T.vehicles.cars; return L.find((q) => q.path) || L[0]; }, by = (p, d, h = 0.4) => look(p.x + d, p.y + d * h, p.z + d * 0.7, p.x, p.y, p.z);
-    const views = [(k) => { const q = car(); by(v.set(q.px, q.py || W.heightAt(q.px, q.pz), q.pz), 12 + k * 3); }, (k) => by(T.movers.at[1], 8 + k * k * 0.6), (k) => by(T.movers.at[0], 8 + k * k * 0.6), (k) => { if (T.movers.nB) { const M = T.movers.places(); by(v.fromArray(M, 12), 10 + k * k * 0.12); } }, (k) => { T.flocks[0].left; by(T.flocks[0].c, 20 + k * 5); }, (k) => { if (lit) look(lit[12] + 20 + k, 40, lit[14] + 30, lit[12], 5, lit[14]); else look(0, 900, 0, 1, 0, 1); }];
+    const T = await traffic(W, presets), lit = poleBy(T), B = await one(ABOUT, flight(W, T), { caster: true }), seen = new Map(), v = new THREE.Vector3(); let bad = '', idle = 0, frames = 0, sets = 0, thin = 0; const S = T.vehicles.signals, high = W.high, extra = W.highHideExtra; W.highHideExtra = [T.group, T.vehicles.group]; const mats = [], back = kept(mats, [T.vehicles.group]);
+    const car = () => { const L = T.vehicles.cars; return nearest(T, lit) || L.find((q) => q.path) || L[0]; }, by = (p, d, h = 0.4) => look(p.x + d, p.y + d * h, p.z + d * 0.7, p.x, p.y, p.z);
+    const views = [(k) => { const q = car(); by(v.set(q.px, q.py || W.heightAt(q.px, q.pz), q.pz), 12 + k * 3); }, (k) => by(T.movers.at[1], 8 + k * k * 0.6), (k) => by(T.movers.at[0], 8 + k * k * 0.6), (k) => { if (T.movers.nB) { const M = T.movers.places(); by(v.fromArray(M, 12), 10 + k * k * 0.12); } }, (k) => { T.flocks[0].left; by(T.flocks[0].c, 20 + k * 5); }, (k) => { if (lit) look(lit.x + 20 + k, 40, lit.z + 30, lit.x, 5, lit.z); else look(0, 900, 0, 1, 0, 1); }];
     try {
       const N = 40; for (let i = 0; i < 60; i++) { views[0](0); step(T, 1 / 30); } for (let i = 0; i < views.length * N; i++) {
         step(T, 1 / 30); views[Math.floor(i / N)](i % N); cam.fov = i % N > 34 ? 20 : 60; PLANE_FX.navTime.value += 0.03; clock += 33; if (i % 16 === 0) { PLANE_FX.navNight.value = R(); CABIN.uCabinNight.value = PLANE_FX.navNight.value; }
@@ -77,8 +77,8 @@ const CASES = {
   // the same at every quality of picture: near, by night, further off
   async tiers({ W, add, ok, presets }) {
     for (const tier of ['medium', 'high', 'ultra', 'low']) {
-      const w2 = Object.create(W, { qName: { value: tier }, qBase: { value: tier === 'ultra' ? 'high' : tier } }), T = await traffic(w2, presets), B = await one(ABOUT, flight(w2, T), { caster: tier === 'high' || tier === 'ultra' }), seen = new Set(), lit = signalsOf(roadLanes(W.net)).p; let bad = '';
-      for (let i = 0; i < 40; i++) { step(T, 1 / 30); clock += 33; const q = T.vehicles.cars.find((q) => q.path), v = T.movers.at[i % 2]; if (i < 12) look(q.px + 14 + i, q.py + 6, q.pz + 9, q.px, q.py, q.pz); else if (i < 24) look(lit[12] + 20 + i, 40, lit[14] + 30, lit[12], 5, lit[14]); else look(v.x + 9 + i * 4, v.y + 3, v.z + 9, v.x, v.y, v.z); B.frame(cam); for (const d of drawn(B.N)) seen.add(d.mat); bad ||= finite(drawn(B.N)); }
+      const w2 = Object.create(W, { qName: { value: tier }, qBase: { value: tier === 'ultra' ? 'high' : tier } }), T = await traffic(w2, presets), B = await one(ABOUT, flight(w2, T), { caster: tier === 'high' || tier === 'ultra' }), seen = new Set(), lit = poleBy(T); let bad = '';
+      for (let i = 0; i < 60; i++) { look(lit.x, 6, lit.z, lit.x + 1, 6, lit.z); step(T, 1 / 30); } for (let i = 0; i < 40; i++) { step(T, 1 / 30); clock += 33; const q = nearest(T, lit) || lit, v = T.movers.at[i % 2]; if (i < 12 && q !== lit) look(q.px + 14 + i, q.py + 6, q.pz + 9, q.px, q.py, q.pz); else if (i < 24) look(lit.x + 20 + i, 40, lit.z + 30, lit.x, 5, lit.z); else look(v.x + 9 + i * 4, v.y + 3, v.z + 9, v.x, v.y, v.z); B.frame(cam); for (const d of drawn(B.N)) seen.add(d.mat); bad ||= finite(drawn(B.N)); }
       add(`${tier}: drawn, finite`, bad, [...seen].join(', ')); ok(`${tier}: the street was seen`, seen.has('inst_std_low_mask') && seen.has('inst_std_low_blend') && seen.has('inst_std_low'), [...seen].join()); B.end(); T.dispose(); add(`${tier}: nothing refused, nothing left`, await gone(B.N));
     }
   },

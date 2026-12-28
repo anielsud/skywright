@@ -21,8 +21,8 @@
 // WHO GETS A WORKER
 //   what      the asker's own word for its kind of work: at most `most` of one `what` of one generation at a time
 //   holds     a job that takes a worker to itself (it may ask for heights halfway, and the worker keeps what the city or the woods sent it before). Only a worker nobody holds, the one with the
-//             fewest of the layout's chunks waiting, the first of those; and never the last one free, where there are two or more: that is kept for the ground under the aircraft
-//   else      a small job of its own (a chunk of the layout, a square): always taken; the least loaded worker, a held one counting as HELD more. queued: counted as waiting there (chunks)
+//             fewest of the ground's jobs waiting, the first of those; and never the last one free, where there are two or more: that is kept for the ground under the aircraft
+//   else      a small job of its own (a square): always taken; the least loaded worker, a held one counting as HELD more. queued: counted as waiting there (chunks)
 //   on        this worker or none (what it needs was sent there before); -1: any
 //   urgency   lower goes first, whatever the kind. Who asks is served as it asks; but one refused is remembered WAITS ms, and while it waits a less urgent one is refused what the
 //             first could have had. The same urgency: in the order they ask, as if this weren't here
@@ -44,7 +44,7 @@ struct Ask { i32 what, holds, most, queued, on; double urgency; };
 struct JobQueue {
   static const int MOST = 8, HELD = 4; static constexpr double WAITS = 250;
   struct One { i32 n, gen, what, on; bool holds, queued, back; }; // (n: its number; on: whose; back: its answer is there, not yet taken in)
-  struct Worker { i32 held, waiting; double sent, did; }; // (held: by which job, 0 none; waiting: the layout's chunks there; messages sent, and done)
+  struct Worker { i32 held, waiting; double sent, did; }; // (held: by which job, 0 none; waiting: the squares there; messages sent, and done)
   struct Wait { i32 gen, what; double urgency, till; }; // (one refused)
   struct Gone { i32 id; double at[MOST]; };
   i32 nW, lastJob, lastGen, waits; Worker w[MOST]; Row<One> jobs; Row<i32> gens, bad; Row<Wait> wait; Row<Gone> leave;

@@ -38,12 +38,10 @@
 //        'later' = a World.later job), up_kb, up_ms, up_n, rep_n, rep_ms,
 //        gc (GC markers collected in it), lf: the long animation frame over it { d, pre, scr, raf, paint, top } }
 //  - jobs (pool.js JOBS): per job kind { n, q, in, w, bk, hd, ho, ap }: mean ms of queue (asked -> sent, the page's
-//    queue; layout only), inbox (sent -> the worker started it), work, back (worker done -> the page's handler),
-//    hand(ler), hold (reply -> applied; layout only), apply; and *_max of the worst; pool_idle_pct / idle_late_pct
+//    queue), inbox (sent -> the worker started it), work, back (worker done -> the page's handler),
+//    hand(ler), hold (reply -> applied), apply; and *_max of the worst; pool_idle_pct / idle_late_pct
 //    (main.js lateSample: of the 4-a-second samples, the pool with no job in flight; and that while something was late).
-//    layout.fine/coarse also: w_pts, w_pre, w_con, w_post, w_draw (the worker's stages, mean ms: layout/layoutWork.js),
-//    and fine n_baked (meshed from the bake's points) / n_no_pm, n_off, n_lost, n_used, n_mg (worked out in full, and
-//    why: layout/runtime.js liveWhy). A field n_* is a count, not a mean.
+//    A field n_* is a count, not a mean.
 // Whole flight (flightBegin when the loading screen lifts / flightTake for flight_end, #469): the flight's 8 slowest
 //    intervals over 100 ms, windows or not (the take-off and the first turn come between flight_perf's two windows):
 //    flight_hitch_n (how many in all), flight_hitches [{ t: s since take-off (negative: before it; null: never left the
@@ -205,7 +203,7 @@ export class Diag {
   }
   finish() {
     const W = this.win; this.win = null; if (!W) return {};
-    const span = performance.now() - W.t0, wb = poolBusy(), wbk = poolBusyBy(), by = new Map(), sum = { layout: 0, city: 0, road: 0, flora: 0 },
+    const span = performance.now() - W.t0, wb = poolBusy(), wbk = poolBusyBy(), by = new Map(), sum = { city: 0, flora: 0 },
       top = (m, n, c) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k}:${Math.round(v)}${c ? '/' + c.get(k) : ''}`).join('|') || null;
     const jobs = new Map(); if (wbk) for (const k in wbk.ms) { const v = wbk.ms[k] - (W.wbk0?.ms[k] || 0); if (v < 0.5) continue; by.set(k, v); jobs.set(k, wbk.n[k] - (W.wbk0?.n[k] || 0)); const s = k.split('.')[0]; if (s in sum) sum[s] += v; }
     return {
@@ -216,7 +214,7 @@ export class Diag {
       probe_n: W.probe.length, probe_us_p10: Math.round(pct(W.probe, 0.1) ?? 0) || null, probe_us_p50: Math.round(pct(W.probe, 0.5) ?? 0) || null, probe_us_p90: Math.round(pct(W.probe, 0.9) ?? 0) || null,
       threads: POOL, worker_busy_ms: wb != null && W.wb0 != null ? Math.round(wb - W.wb0) : null, worker_util: wb != null && W.wb0 != null && span > 0 ? r1((100 * (wb - W.wb0)) / (span * POOL)) : null, window_ms: Math.round(span),
       ...this.safeTimeline(W), diag_err: this.err || null,
-      worker_ms_by: wbk ? top(by, 10, jobs) : null, worker_ms_layout: wbk ? Math.round(sum.layout) : null, worker_ms_city: wbk ? Math.round(sum.city) : null, worker_ms_road: wbk ? Math.round(sum.road) : null, worker_ms_flora: wbk ? Math.round(sum.flora) : null,
+      worker_ms_by: wbk ? top(by, 10, jobs) : null, worker_ms_city: wbk ? Math.round(sum.city) : null, worker_ms_flora: wbk ? Math.round(sum.flora) : null,
     };
   }
 }
@@ -271,8 +269,8 @@ function wrapUploads(gl, U) {
     gl[f] = function (...a) { const t0 = performance.now(); try { return g.apply(this, a); } finally { U.ms += performance.now() - t0; U.n++; try { U.b += sz(a) || 0; } catch { /* odd arguments: not counted */ } } };
   }
 }
-// a request made while a start loads, into its group: where it's from (the place's data, its layout chunks, textures, ...)
-const GROUPS = [[/\/assets\/real\/[^/]+\/layout\//, 'layout'], [/\/assets\/real\//, 'real'], [/\/assets\/(cars|planes|boats|models|people)\/|\.glb(\?|$)/, 'models'], [/\/(tex|assets\/tex)\/|\.(png|jpe?g|webp|ktx2)(\?|$)/, 'tex'], [/\.(js|mjs|css|html)(\?|$)/, 'code'], [/\/assets\//, 'assets']];
+// a request made while a start loads, into its group: where it's from (the place's data, textures, ...)
+const GROUPS = [[/\/assets\/real\//, 'real'], [/\/assets\/(cars|planes|boats|models|people)\/|\.glb(\?|$)/, 'models'], [/\/(tex|assets\/tex)\/|\.(png|jpe?g|webp|ktx2)(\?|$)/, 'tex'], [/\.(js|mjs|css|html)(\?|$)/, 'code'], [/\/assets\//, 'assets']];
 function addRes(L, e) {
   if (e.startTime < L.t0) return; let g = 'other'; const u = e.name || '';
   if (!u.startsWith(location.origin)) g = 'ext'; else for (const [re, k] of GROUPS) if (re.test(u)) { g = k; break; }

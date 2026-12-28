@@ -1,5 +1,5 @@
-// What a World is drawn by, as the C++ has it (kern/scene.h Soil): its ground's photographs, its rock, where the maps lie, the tunnels near, the light on it, filled by the World itself (kern/placeSoil.h), the pictures told once a frame by
-// whichever of the ground's layers comes first (src/gfx/layers/terrain.js, tiles.js, roads.js, layout.js, squares.js). What each layer makes of it is there.
+// What a World is drawn by, as the C++ has it (kern/scene.h Soil): its ground's photographs, its rock, where the maps lie, the light on it, filled by the World itself (kern/placeSoil.h), the pictures told once a frame by
+// whichever of the ground's layers comes first (src/gfx/layers/terrain.js, tiles.js, squares.js). What each layer makes of it is there.
 import { WorldK, noWorld } from './worldK.js';
 import { air } from './airK.js';
 import { tex } from './roadSurface.js';
@@ -8,11 +8,11 @@ import { kitFor, samplerOf, MISSING } from './gfx/layers/groundKit.js';
 import { Pen } from './gfx/pen.js';
 import { canvasOf, pixelRatio } from './gfx/canvasSize.js';
 
-const PICS = 9, SOIL_PICS = 394 * 8; // (kern/scene.h Soil: how many pictures, where they are)
+const PICS = 9, SOIL_PICS = 192 * 8; // (kern/scene.h Soil: how many pictures, where they are)
 let paves = null; export const paving = () => (paves ||= ['asphalt_d', 'gravel_d', 'sidewalk_d'].map((n) => ({ value: tex(n, true) }))); // (the tarmac's, the gravel's, the slabs')
 
 export class SoilK {
-  constructor(W) { this.W = new WeakRef(W); this.E = noWorld().E; this.p = this.E.soilNew() >>> 0; this.q = this.E.halloc(40 + PICS * 8) >>> 0; this.n = undefined; this.users = 0; }
+  constructor(W) { this.W = new WeakRef(W); this.E = noWorld().E; this.p = this.E.soilNew() >>> 0; this.q = this.E.halloc(32 + PICS * 8) >>> 0; this.n = undefined; this.users = 0; }
   // the World's; the one before, once its World is gone, let go of: what its tiles left in the renderer (gfx) with it
   static of(W, gfx) { let s = OF.get(W); if (last && last !== s && (last.W.deref()?.disposed ?? true) && !last.users) last.end(gfx); if (!s) OF.set(W, (s = new SoilK(W))); return (last = s); }
   end(gfx) { const { E, p } = this, rest = E.soilRest(p) >>> 0; if (rest) new Pen({ gfx, def: {} }, E, rest, null).drop(); E.soilEnd(p); E.hfree(this.q); this.p = 0; const W = this.W.deref(); if (W) OF.delete(W); if (last === this) last = null; }
@@ -25,8 +25,8 @@ export class SoilK {
   // the rest of it, by the World itself (kern/placeSoil.h). Of one that is over: what was last told
   fill(W, pics) {
     const { E, p, q } = this, b = E.memory.buffer, U = W.terrainMat.userData.U; if (W.disposed) { new Uint32Array(b, p + SOIL_PICS, PICS * 2).set(pics); E.soilOver(p, W.wx?.p || 0); return; }
-    new Float64Array(b, q, 5).set([W.group.visible ? 1 : 0, U.satHi ? (U.satHi.value ? 1 : 2) : 0, canvasOf()?.height || 2, pixelRatio(), W.awnD2 || 0]); new Uint32Array(b, q + 40, PICS * 2).set(pics);
-    W.building.E.soilTell(p, q, WorldK.of(W).E.place, W.destruct?.p || 0, W.near?.p || 0, air().p, q + 40);
+    new Float64Array(b, q, 4).set([W.group.visible ? 1 : 0, canvasOf()?.height || 2, pixelRatio(), W.awnD2 || 0]); new Uint32Array(b, q + 32, PICS * 2).set(pics);
+    W.building.E.soilTell(p, q, WorldK.of(W).E.place, W.destruct?.p || 0, W.near?.p || 0, air().p, q + 32);
   }
 }
 const OF = new WeakMap(); let last = null;

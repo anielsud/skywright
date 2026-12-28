@@ -26,7 +26,7 @@ const frame = (ac, env, f) => { const was = ASK.env, K = into(env, true); handIn
   // slow motion for s seconds, unless there was some less than `after` ago
   slow(s, after) { this.W.E.plSlow(this.p, s, after); }
   over(is) { this.W.E.plOver(this.p, is ? 1 : 0); }
-  call(f) { const was = [ASK.play, ASK.street]; ASK.play = this; ASK.street = this.traffic; try { return f(); } finally { [ASK.play, ASK.street] = was; } }
+  call(f) { const was = ASK.play; ASK.play = this; try { return f(); } finally { ASK.play = was; } }
   // what fly() needs, put in: the controls and the rest (c, o: as fly takes them)
   hands(dt, c, env, o) {
     const { ac, world } = this, E = this.W.E, P = (k) => k?.K.K().P || 0, a = P(world.stunts), b = P(world.waterParks); for (const e of ac.events) if (e.type === 'debris') this.piece(e.debris); /* (broken off since the last frame, not by it) */ E.plWith(this.p, a, b, this.traffic.S, ac.vessel.p);

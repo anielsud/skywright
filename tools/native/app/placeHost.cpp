@@ -14,7 +14,7 @@ void* game_fileRoom(uint32_t n); const char* game_pmOpen(uint8_t*, uint32_t); vo
 }
 Place::~Place() { if (data) game_pdShut(data); }
 namespace {
-enum { PHOTO = 8, PHOTO_FAR = 9, MODELS = 24, BLOCKS = 28, WHOLE = 31 }; enum { OPEN, SHARE, DONE, FAILED }; enum { WANT_NET = 4, WANT_LAYOUT = 8, WANT_SETBACKS = 16, START = 128, WANT_BLOCKS = 512 }; // (kern/placeFiles.h Loading)
+enum { PHOTO = 7, PHOTO_FAR = 8, MODELS = 24, BLOCKS = 28, WHOLE = 31 }; enum { OPEN, SHARE, DONE, FAILED }; enum { WANT_BLOCKS = 16 }; // (kern/placeFiles.h Loading)
 const struct { const char* id; int hi, far, block; } PHOTOS[] = {
 #include "photos.inc"
 }; // (src/photos.js PHOTOS, by build.sh)
@@ -76,7 +76,7 @@ extern "C" void p_place(uint32_t load, int what, int k, double x) {
 }
 void placeLoad(const std::string& id, int tier, std::function<void(double)> share, std::function<void(std::unique_ptr<Place>)> done) {
     auto G = std::make_shared<Going>(); G->P = std::make_unique<Place>(); G->P->id = id; G->P->tier = tier; G->share = std::move(share); G->done = std::move(done); G->from = p_clock(); G->P->data = game_pdOpen(id.c_str());
-    const uint32_t load = game_ldOpen(G->P->data, ("assets/real/" + id + "/").c_str(), "", tier, WANT_NET | WANT_LAYOUT | WANT_SETBACKS | START | WANT_BLOCKS); gLoads[load] = G; photos(load, G); game_ldGo(load);
+    const uint32_t load = game_ldOpen(G->P->data, ("assets/real/" + id + "/").c_str(), "", tier, WANT_BLOCKS); gLoads[load] = G; photos(load, G); game_ldGo(load);
 }
 bool placeHas(uint32_t id) { const uint32_t k = id % 4096; if (id < 4096 || id >> 30 || (k != PHOTO && k != PHOTO_FAR)) return false; /* (a load's; not a late file's, placeTrees.h, nor a square's, squareRun.h) */ next([id] { game_ldFile(id, sky::FILE_CAME, nullptr, 0); }); return true; } // (LOAD * the load's number + the file's)
 void placeFrame() { for (;;) { std::vector<std::function<void()>> L; { std::lock_guard<std::mutex> l(gLock); L.swap(gNext); } if (L.empty()) return; for (auto& f : L) f(); } }

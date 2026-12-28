@@ -26,14 +26,13 @@ namespace game { namespace citystream {
 using nyc::Tier; using nyc::CITY_TIER;
 using crew::Sent; // (an array sent beside a job's bytes: queue.h)
 struct Stream;
-// what is round it, as it needs it (cityHost.h): a job carried to a worker (-1: done now, in place: how it ended); do buildings stand on a finished surface, the marina's patch; the ground over boxes; a file of the
-// old layout; the natural ground's height; an answer's boxes in the solids; a tile's out of them; a word of what comes back
-static int carry(Stream& S, int n, int worker, int kind, const u8* b, u32 nb, const Sent* x, int nx); static int siteOf(const Stream& S, double* to); static void groundIn(const double* boxes, int n, int first, u8* in); static void stripAsk(const Stream& S, int k); static double rawAt(const Stream& S, double x, double z);
+// what is round it, as it needs it (cityHost.h): a job carried to a worker (-1: done now, in place: how it ended); the ground over boxes; an answer's boxes in the solids; a tile's out of them; a word of what comes back
+static int carry(Stream& S, int n, int worker, int kind, const u8* b, u32 nb, const Sent* x, int nx); static void groundIn(const double* boxes, int n, u8* in);
 static const i32* solidsIn(Stream& S, int n, int tape, int tile, i32 buf, i32 at, i32 len, const i32* masks, int nm, const i32* tiles, int nt); static void unbox(Stream& S, int tile); static void told(void* self, int n, int end);
 
 // ---- an answer: kern/cityOut.h's list, read where it lies; its arrays are the page's till they are asked for
 enum { T_NUM, T_STR, T_YES, T_NO, T_NULL, T_NONE, T_ARR, T_NUMS, T_PAIRS, T_OBJ, T_OBJN, T_CID, T_TA };
-static const u8 WIDTH[30] = {0, 5, 6, 6, 7, 4, 4, 15, 16, 4, 5, 6, 16, 0, 6, 11, 18, 8, 11, 3, 3, 9, 8, 2, 13, 0, 17, 3, 19, 8}, BYTES[8] = {1, 1, 2, 2, 4, 4, 4, 8}; // (how many each key list has, cityOut.h k_*; bytes of each type of array)
+static const u8 WIDTH[30] = {0, 5, 6, 6, 7, 4, 4, 15, 16, 4, 5, 6, 16, 0, 6, 11, 18, 8, 11, 3, 3, 9, 8, 2, 13, 0, 17, 3, 19, 7}, BYTES[8] = {1, 1, 2, 2, 4, 4, 4, 8}; // (how many each key list has, cityOut.h k_*; bytes of each type of array)
 enum { J_M, J_A, J_CELLS, J_FW, J_RD, J_PK, J_TIDX, J_N, J_OPS, J_OCC, J_MASKS, J_TILES, J_STATS, J_FAC, J_DONE, J_NPADS, J_PADS };
 enum { A_ALL, A_MAIN, A_I, A_CHUNKED, A_PARTS, A_MESHES, A_FARQ, A_FARV, A_CUTN, A_MAP, A_FOOT };
 enum { M_N, M_NN, M_ROOM, M_A, M_CUT, M_RANK, M_X, M_LVN, M_FS, M_TOT, M_LV, M_FLV, M_BOX, M_GBOX, M_OCC, M_MAP, M_CIS, M_CELLS };
@@ -66,15 +65,13 @@ struct Far { i32 g, mass, nearN, base, room, lvN, near2, nr; bool wide, mapped; 
 struct Rel { bool used; double x, z; i32 row, fe, sign, n, feN; double re[4]; };
 struct Rec { i32 o, tile, ord; double top; };
 struct Group { i32 gi, gj, r0, n, hz; double key; };
-struct Tile { i32 i, j, off, nTall, nLow, end, lowOff, ord, li, hz, tape, occ, tris; u8 all, low, queued, coming, boxed; double cx, cz, box[4]; Row<i32> mass, roof, rel, near; i32 lineN; double* line; }; // (all: 1 its low ones, 2 its tall ones, are all fitted to the new streets; coming: its answer is being taken in; near: the layout's chunks its street lines are in)
+struct Tile { i32 i, j, off, nTall, nLow, end, lowOff, ord, li, hz, tape, occ, tris; u8 low, queued, coming; double cx, cz; Row<i32> mass, roof, rel; }; // (coming: its answer is being taken in)
 struct Worker { bool open; i32 fac; u8* have; };
 enum { SENT, SEEN_NEXT, BACK };
-struct Job { i32 n, kind, id, on, key, end, state; bool named; Answer* A; u8* b; u32 nb; Row<double>* asked; }; // (id: its tile or group; named: its facade programs have their numbers; b, asked: its bytes and the heights it has had, till it is answered: it may ask for some, and be sent again)
-struct Line { double a[4], w; i32 k[4]; };
-struct Strip { i32 i, j; u8 state; Row<Line> s; }; // (a chunk of the layout's street lines: 0 not asked for, 1 coming, 2 in)
-enum Count { N_TALL, N_TRIS, N_FAR_QUADS, N_FAR_VERTS, N_FAR_IDX, N_CHUNKS, N_NEAR_VERTS, N_ROOM, N_KEPT, N_KEPT_I, N_VERTS, N_GROUP_TRIS, N_GROUP_NEAR, N_OVER, N_HASH, N_BUILT, N_BATCHES, N_REL_MADE, N_REL_TRIS, N_REL_VERTS, N_REL_FE, N_REL_1, N_REL_2, N_REL_3, N_BOXES, N_TANKS, N_WORKER, N_SEEN, N_LINES, N_LINE_CHUNKS, N_FAR_MADE, N_TALL_MS, N_TALL_MOST, N_FAR_MS, N_FAR_MOST, N_REL_MS, COUNTS };
-static constexpr double PQ_ = 16, FAR_D = 1000, FURN_FAR = 400, TALL_NOW = 2000, TALL_SITE = 300, TALL_VIEW = 4000, HERE_IDLE = 10000, LINES_PAD = 64, DECK_LOW = 5, SOON = 1e6;
-static const int FNP_ = 24, NCELL_ = 64, NFAC_ = 256, HERE = queue::JobQueue::MOST, WAITING_ = 6 << 20, FAR_BATCH = 2000, FAR_NOW = 400, FAR_SEND = 4000000, REL_BATCH = 300, REL_VERTS = 60000, NEED = 2; // (HERE: the page's own builder, after the workers')
+struct Job { i32 n, kind, id, on, key, end, state; bool named; Answer* A; }; // (id: its tile or group; named: its facade programs have their numbers)
+enum Count { N_TALL, N_TRIS, N_FAR_QUADS, N_FAR_VERTS, N_FAR_IDX, N_CHUNKS, N_NEAR_VERTS, N_ROOM, N_KEPT, N_KEPT_I, N_VERTS, N_GROUP_TRIS, N_GROUP_NEAR, N_OVER, N_HASH, N_BUILT, N_BATCHES, N_REL_MADE, N_REL_TRIS, N_REL_VERTS, N_REL_FE, N_REL_1, N_REL_2, N_REL_3, N_BOXES, N_TANKS, N_WORKER, N_SEEN, N_FAR_MADE, N_TALL_MS, N_TALL_MOST, N_FAR_MS, N_FAR_MOST, N_REL_MS, COUNTS };
+static constexpr double PQ_ = 16, FAR_D = 1000, FURN_FAR = 400, TALL_NOW = 2000, TALL_SITE = 300, TALL_VIEW = 4000, HERE_IDLE = 10000, SOON = 1e6;
+static const int FNP_ = 24, NCELL_ = 64, NFAC_ = 256, HERE = queue::JobQueue::MOST, WAITING_ = 6 << 20, FAR_BATCH = 2000, FAR_NOW = 400, FAR_SEND = 4000000, REL_BATCH = 300, REL_VERTS = 60000; // (HERE: the page's own builder, after the workers')
 #define DRAW(x) ({ AtHome home_; c->x; }) /* (what is drawn outlasts the place: in the session's memory) */
 
 // a job's bytes: arrays, each at a multiple of 16, after where each is (kern/jobs.cpp slots)
@@ -86,11 +83,11 @@ struct Bytes {
 };
 
 struct Stream {
-  nature::Stored* file; const nature::PlaceData* P; OnePlace* at; char why[300]; bool said, torn, broken, fitted, patched; double patch[8]; static const int HERE_ = HERE; // (the place's files, its data, its World's place; why the last job that was refused was, and whether that has been said; torn: one it can't stand without was; broken: a piece of the buildings' file was: the page is told, csFrame, csOpen; the marina's patch)
-  int id, tier, nt, nMast, nPad, nGroup, nStrip; City* c; Solids* so; Signs* sg; queue::JobQueue *Q, own; int gen, ownGen; const Tier* T; double x0, z0, tile, q, water, hole[2], now, end, cam[3], look[2], hereAt, viewAt, stripM, setS; int lean; bool turned, step, inline_, dead, begun, over, lowCan, tallTurn, farTurn, farMoved, farNew, view, asking;
-  Tile* t; Group* G; Row<Rec> recs; double *mast, *pad; i32* dens; int nDens, nTall, tapes, todo; Worker w[HERE + 1];
+  nature::Stored* file; const nature::PlaceData* P; OnePlace* at; char why[300]; bool said, torn, broken, patched; double patch[8]; static const int HERE_ = HERE; // (the place's files, its data, its World's place; why the last job that was refused was, and whether that has been said; torn: one it can't stand without was; broken: a piece of the buildings' file was: the page is told, csFrame, csOpen; the marina's patch)
+  int id, tier, nt, nMast, nPad, nGroup; City* c; Solids* so; Signs* sg; queue::JobQueue *Q, own; int gen, ownGen; const Tier* T; double x0, z0, tile, q, water, hole[2], now, end, cam[3], look[2], hereAt, viewAt; int lean; bool turned, step, inline_, dead, begun, over, lowCan, tallTurn, farTurn, farMoved, farNew, view, asking;
+  Tile* t; Group* G; Row<Rec> recs; double *mast, *pad; int nTall, tapes, todo; Worker w[HERE + 1];
   Row<Job> jobs; Row<i32> queue, tallQ, tallAll; Row<Item> feedQ; int fed; Row<Tape> tape; Row<More> more; Row<Hurt> hurt; Row<Far*> farQ, farOut, all_; Row<Rel> rel; Row<double> padsOut; int unit[2]; i32 lod[2][4];
-  Strip* strip; u8* ov; u32 col[8]; i32 nOv, nKept; u32* ovAt; double count[COUNTS], st[16], rs[25], cells[64], cutN[19], work[4]; Row<double> miss, passage, crown; Row<i32> cols, tallMass; Row<double> out;
+  double count[COUNTS], st[16], rs[25], cells[64], cutN[19], work[4]; Row<double> miss, crown; Row<i32> cols, tallMass; Row<double> out;
   struct FarDone { Far* f; const double* a; Answer* A; }; Row<FarDone> farDone; struct RelJob { u8* b; Row<i32> j; } rj; struct RelDone { i32 i, job, at; const double* a; Answer* A; }; Row<RelDone> relDone; u8* rjb; // (rjb: the relief being put in: its descriptors)
   struct Arrival { bool on, here, chunked, first; i32 kind, id, st, left, tape, cut0, nearN; Answer* A; const double *f[17], *a[11], *at; double cx, cz; Pack* P; Row<Late> late; struct Cell { double ck; i32 row; }; Row<Cell> cell; Row<i32> mass; double* rd; i32 nRd; } arr;
 
@@ -190,7 +187,7 @@ struct Stream {
     DRAW(near.relRows(i, r.row, r.fe)); return n + r.feN * 24;
   }
 
-  // ---- what a build brought: a low tile's or a tall group's, a step at a time, the first asked for first. One with its street lines wanting is made again here first
+  // ---- what a build brought: a low tile's or a tall group's, a step at a time, the first asked for first
   void hides(const double* list, bool tall_, int tl) {
     const int n = many(list); const double* a = list + 2; Hider* h = anew<Hider>((u32)n + 1); i32* on = anew<i32>((u32)n + 1); int m = 0;
     for (int k = 0; k < n; k++) {
@@ -201,9 +198,9 @@ struct Stream {
   }
   int tileOf(const double* s) const { const int k = (int)s[1] - 6; return (int)arr.f[J_TILES][2 + k]; } // (the names in an answer: six, then its tiles)
   void counted(const double* s) {
-    const double* f[8]; fields(s, f); const double* a = f[0] + 2; for (int k = 0; k < many(f[0]) && k < 16; k++) st[k] = k == 6 ? hi(st[k], a[k]) : st[k] + a[k]; for (int k = 0; k < 25; k++) rs[k] += f[1][2 + k]; for (int k = 0; k < many(f[2]); k += 2) cells[(int)f[2][2 + k]] += f[2][3 + k];
-    for (int k = 0; k < many(f[3]); k++) { const i32 v = (i32)f[3][2 + k]; int e = 0; while (e < cols.n && cols.p[e] != v) e++; if (e == cols.n) cols.push(v); } for (int k = 0; k < many(f[4]) && miss.n < 20; k++) miss.push(f[4][2 + k]); for (int k = 0; k < many(f[5]); k++) passage.push(f[5][2 + k]);
-    if (arr.here) { for (int k = 0; k < many(f[6]); k++) crown.push(f[6][2 + k]); for (int k = 0; k < 4; k++) work[k] += f[7][2 + k]; }
+    const double* f[7]; fields(s, f); const double* a = f[0] + 2; for (int k = 0; k < many(f[0]) && k < 16; k++) st[k] += a[k]; for (int k = 0; k < 25; k++) rs[k] += f[1][2 + k]; for (int k = 0; k < many(f[2]); k += 2) cells[(int)f[2][2 + k]] += f[2][3 + k];
+    for (int k = 0; k < many(f[3]); k++) { const i32 v = (i32)f[3][2 + k]; int e = 0; while (e < cols.n && cols.p[e] != v) e++; if (e == cols.n) cols.push(v); } for (int k = 0; k < many(f[4]) && miss.n < 20; k++) miss.push(f[4][2 + k]);
+    if (arr.here) { for (int k = 0; k < many(f[5]); k++) crown.push(f[5][2 + k]); for (int k = 0; k < 4; k++) work[k] += f[6][2 + k]; }
   }
   void cutCount(const double* a) { if ((int)*a == T_OBJN) for (int k = 0; k < 19; k++) cutN[k] += a[2 + k]; }
   // its boxes into the solids, all at once: their numbers
@@ -297,58 +294,10 @@ struct Stream {
   void spentFar(double t0) { const double ms = p_clock() - t0; count[N_FAR_MS] += ms; count[N_FAR_MOST] = hi(count[N_FAR_MOST], ms); }
   void relDrain(double till, bool all) { int nv = 0, k = 0; while (k < relDone.n) { const RelDone d = relDone.p[k++]; if (DRAW(near.back(d.i, d.job, 1))) { areset(); const i32* h = (const i32*)rjb; const i32* J = (const i32*)(rjb + h[0]) + d.at * 7; nv += relPut(d.i, (const double*)(rjb + h[4]) + J[0], J[1], d.a, d.A); } free(d.A); if (!all && (nv > REL_VERTS || p_clock() >= till)) break; } if (k) { memmove((void*)relDone.p, relDone.p + k, (u32)(relDone.n - k) * sizeof(RelDone)); relDone.n -= k; } if (!relDone.n && rjb) { hfree(rjb); rjb = 0; } }
 
-  // ---- the old streets a building still stands back from: only where a tile's aren't all fitted to the new ones. From the layout's chunks over the tile's box, each piece
-  // once, the chunks in their index's order, then those the overlay keeps where there is no chunk (src/layout/setbacks.js chunkLines, linesIndex: the bakes')
   // its words a up to b, where they lie; 0: the file is broken there
-  // a tile's part of the buildings fitted to the new streets, where the World stands on them: how many bytes (to: put there)
-  int fitIn(int k, u8* to) { if (!fitted) return 0; const u8* p = 0; const int n = nature::fitOf(file, k, t[k].off, t[k].end, p); if (n < 0) { broken = true; return 0; } if (to && n) memcpy(to, p, (u32)n); return n; }
+  // a tile's part of the buildings as they are fitted to their streets: how many bytes (to: put there)
+  int fitIn(int k, u8* to) { const u8* p = 0; const int n = nature::fitOf(file, k, t[k].off, t[k].end, p); if (n < 0) { broken = true; return 0; } if (to && n) memcpy(to, p, (u32)n); return n; }
   const u16* wordsIn(i32 a, i32 b) { const u16* U = nature::wordsOf(file, a, b); if (!U) broken = true; return U; }
-  void boxOf(Tile& t_) {
-    if (t_.boxed) return; t_.boxed = 1; const u16* U = wordsIn(t_.off, t_.end); const i16* S = (const i16*)U; double a0 = INF, a1 = -INF, b0 = INF, b1 = -INF; int o = 0;
-    for (int r = 0; U && r < t_.nTall + t_.nLow; r++) { const int w0 = U[o], m = w0 & 4095, nh = w0 >> 12; int p = o + 10, x = 0, z = 0; for (int k = 0; k < m; k++) { x += S[p++]; z += S[p++]; const double X = t_.cx + x / q, Z = t_.cz + z / q; a0 = lo(a0, X); a1 = hi(a1, X); b0 = lo(b0, Z); b1 = hi(b1, Z); } for (int h = 0; h < nh; h++) p += 2 * U[p] + 1; o = p; }
-    if (a0 == INF) { a0 = a1 = t_.cx; b0 = b1 = t_.cz; } t_.box[0] = a0 - LINES_PAD; t_.box[1] = b0 - LINES_PAD; t_.box[2] = a1 + LINES_PAD; t_.box[3] = b1 + LINES_PAD;
-    for (int k = 0; k < nStrip; k++) if (strip[k].i >= fl(t_.box[0] / stripM) && strip[k].i <= fl(t_.box[2] / stripM) && strip[k].j >= fl(t_.box[1] / stripM) && strip[k].j <= fl(t_.box[3] / stripM)) t_.near.push(k);
-  }
-  // are they all here? (those that aren't are asked for)
-  bool linesIn(int k) { Tile& t_ = t[k]; if (t_.all & 1) return true; return stripsIn(t_); }
-  bool stripsIn(Tile& t_) { boxOf(t_); bool ok = true; for (int k = 0; k < t_.near.n; k++) { Strip& s = strip[t_.near.p[k]]; if (!s.state) { s.state = 1; stripAsk(*this, t_.near.p[k]); } ok = ok && s.state == 2; } return ok; }
-  template <class T_> static T_ rd_(const u8* p, u32 at, int k) { T_ v; memcpy(&v, p + at + (u32)k * sizeof(T_), sizeof(T_)); return v; }
-  // a chunk's file (src/layout/format.js encodeLayout; at: where its columns start; its runs, their points, their stations; its corner). None: nothing there
-  void chunkIn(int k, const u8* b, int at, int runs, int sp, int stn, double X0, double Z0) {
-    Strip& c_ = strip[k]; c_.state = 2; c_.s.n = 0; count[N_LINE_CHUNKS]++; if (!b || !runs) return; auto pad4 = [](u32 n) { return (n + 3) & ~3u; }; const u32 rk = (u32)at, rn = rk + (u32)runs * 8, r0 = rn + pad4((u32)runs * 2), rd = r0 + (u32)runs * 12, rh = rd + (u32)hi(0, sp - runs) * 4; (void)stn; int d = 0, e = 0, bx = 0, bz = 0, by = 0; areset(); Seen seen; seen.init(sp + 8);
-    for (int i = 0; i < runs; i++) {
-      const u8* K = b + rk + i * 8; const int n = rd_<u16>(b, rn, i), fl_ = K[1]; bx += rd_<i32>(b, r0, i * 3); bz += rd_<i32>(b, r0, i * 3 + 1); by += rd_<i32>(b, r0, i * 3 + 2); const bool deck = fl_ & 16, skip = (fl_ & 1) || K[0] == 4 || (!deck && (fl_ & 96)); const double hw = K[2] / 10.0, pave = K[3] / 10.0, w_ = hw + (pave ? pave : K[0] == 0 ? 1.5 : K[0] == 1 ? 1 : 0.6); int x = bx, z = bz, y = by;
-      for (int s = 1; s < n; s++, d++) {
-        const int x1 = x + rd_<i16>(b, rd, d * 2), z1 = z + rd_<i16>(b, rd, d * 2 + 1), m = (int)hi(1, __builtin_ceil(hyp2(x1 - x, z1 - z) / 100 / 24)); double h = y / 100.0; for (int q_ = 0; q_ < m; q_++) { y += rd_<i16>(b, rh, e++); h += y / 100.0; }
-        const double A[4] = {X0 + x / 100.0, Z0 + z / 100.0, X0 + x1 / 100.0, Z0 + z1 / 100.0}; x = x1; z = z1; if (skip || (deck && h / (m + 1) - rawAt(*this, (A[0] + A[2]) / 2, (A[1] + A[3]) / 2) > DECK_LOW)) continue; Line L = {{A[0], A[1], A[2], A[3]}, w_, {}}; keyOf(L); if (seen.had(L.k)) continue; c_.s.push(L);
-      }
-    }
-  }
-  static void keyOf(Line& L) { i32 p[4]; for (int k = 0; k < 4; k++) p[k] = (i32)jround(L.a[k] * 100); const bool as = p[0] < p[2] || (p[0] == p[2] && p[1] <= p[3]); for (int k = 0; k < 4; k++) L.k[k] = p[as ? k : k ^ 2]; }
-  struct Seen { i32* k; u8* on; u32 m; void init(int want) { m = 64; while (m < (u32)want * 2) m *= 2; k = anew<i32>(m * 4); on = azero<u8>(m); } bool had(const i32* p) { u32 h = 0x811c9dc5u; for (int q_ = 0; q_ < 4; q_++) h = (h ^ (u32)p[q_]) * 0x01000193u; h ^= h >> 15; h &= m - 1; while (on[h]) { if (!memcmp_(k + h * 4, p)) return true; h = (h + 1) & (m - 1); } on[h] = 1; memcpy(k + h * 4, p, 16); return false; } static bool memcmp_(const i32* a, const i32* b) { return a[0] != b[0] || a[1] != b[1] || a[2] != b[2] || a[3] != b[3]; } };
-  // a tile's, ten numbers each (setback.js indexSegs): how many; -1: not in yet
-  int linesOf(int k) {
-    Tile& t_ = t[k]; if (t_.line) return t_.lineN; if (!stripsIn(t_)) return -1; areset(); int most = nKept + 1; for (int i = 0; i < t_.near.n; i++) most += strip[t_.near.p[i]].s.n; double* o = anew<double>((u32)most * 10); int n = 0; Seen seen; seen.init(most); const double S = setS;
-    auto add = [&](const double* a, double r, double kind, const i32* key) { const double R = r + S, b[4] = {lo(a[0], a[2]) - R, hi(a[0], a[2]) + R, lo(a[1], a[3]) - R, hi(a[1], a[3]) + R}; if (b[1] < t_.box[0] || b[0] > t_.box[2] || b[3] < t_.box[1] || b[2] > t_.box[3] || (key && seen.had(key))) return; double* p = o + n++ * 10; memcpy(p, a, 32); p[4] = r; p[5] = kind; memcpy(p + 6, b, 32); };
-    for (int i = 0; i < t_.near.n; i++) { const Row<Line>& L = strip[t_.near.p[i]].s; for (int e = 0; e < L.n; e++) add(L.p[e].a, L.p[e].w, 0, L.p[e].k); }
-    int x = 0, z = 0; for (int i = 0; i < nKept; i++) { const u8* p = ov + col[7] + i * 19; const int a = x + rd_<i32>(p, 0, 0), b = z + rd_<i32>(p, 4, 0); x = a + rd_<i32>(p, 8, 0); z = b + rd_<i32>(p, 12, 0); const double A[4] = {a / 100.0, b / 100.0, x / 100.0, z / 100.0}; add(A, rd_<u16>(p, 16, 0) / 100.0, p[18], 0); }
-    t_.line = (double*)halloc((u32)n * 80 + 8); memcpy(t_.line, o, (u32)n * 80); t_.lineN = n; count[N_LINES] += n; return n;
-  }
-
-  // ---- what the baked setbacks say of a tall building (src/setbackTapes.js), as its job takes it (kern/cityBuild.h tapeOf): ord: its place among them. false: it never got there
-  void tapesAt() { // (where every 64th's answers start in each column)
-    ovAt = (u32*)halloc((u32)((nOv + 63) / 64 * 6) * 4 + 8); u32 a[6]; memcpy(a, col + 1, 24); for (int i = 0; i < nOv; i++) { if (i % 64 == 0) memcpy(ovAt + i / 64 * 6, a, 24); const int m = rd_<u16>(ov, col[0], i); step1(m, a, 0); }
-  }
-  void step1(int m, u32* a, Vec<double>* o) const {
-    const auto f = [&](u32 at) { return rd_<double>(ov, at, 0); }; const auto cm = [&](u32 at) { return rd_<i32>(ov, at, 0) / 100.0; }; u32 &g = a[0], &sb = a[1], &bs = a[2], &wl = a[3], &bx = a[4], &bp = a[5]; if (!m) { if (o) o->n = -1; return; }
-    if (m & 2) { if (o) { o->push(1); o->push(rd_<i16>(ov, g, 0)); o->push(rd_<i16>(ov, g, 1)); } g += 4; } else if (o) o->push(0);
-    if (m & 4) { const int k = ov[sb++]; if (k == 1) { if (o) o->push(2); } else if (k == 2) { const int n = ov[sb++]; if (o) { o->push(4); o->push(n); for (int e = 0; e < n * 5; e++) o->push(f(sb + (u32)e * 8)); } sb += (u32)n * 40; } else { const int n = rd_<u16>(ov, sb, 0); sb += 2; if (o) { o->push(3); o->push(n); int x = 0, z = 0; for (int e = 0; e < n; e++) { x += rd_<i32>(ov, sb, e * 2); z += rd_<i32>(ov, sb, e * 2 + 1); o->push(x / 100.0); o->push(z / 100.0); } } sb += (u32)n * 8; } } else if (o) o->push(1);
-    if (m & 8) { if (o) { o->push(1); o->push(cm(bs)); } bs += 4; } else if (o) o->push(0); if (o) { o->push(1); o->push(m >> 4 & 1); o->push(m >> 5 & 1); if (m & 32) o->push(m >> 6 & 1); }
-    if (m & 128) { const int n = ov[wl++]; if (o) o->push(n); for (int e = 0; e < n; e++) { const int l = rd_<u16>(ov, wl, 0); wl += 2; if (o) { o->push(l); for (int k = 0; k < l; k++) o->push(ov[wl + (u32)(k >> 3)] >> (k & 7) & 1); } wl += (u32)(l + 7) >> 3; } } else if (o) o->push(0);
-    if (m & 256) { if (o) { o->push(1); for (u32 k = 0; k < 4; k++) o->push(cm(bx + k * 4)); } bx += 16; } else if (o) o->push(0);
-    if (m & 512) { const int n = ov[bp++]; if (o) { o->push(1); o->push(n); } for (int e = 0; e < n; e++) { const int l = ov[bp++]; if (o) { o->push(l); for (int k = 0; k < l * 6; k++) o->push(f(bp + (u32)k * 8)); } bp += (u32)l * 48; } } else if (o) o->push(0);
-  }
-  int tapeIn(int ord, Vec<double>& o) { if (!nOv || ord < 0 || ord >= nOv) return -1; if (!ovAt) tapesAt(); u32 a[6]; memcpy(a, ovAt + ord / 64 * 6, 24); for (int i = ord / 64 * 64; i < ord; i++) step1(rd_<u16>(ov, col[0], i), a, 0); const int m = rd_<u16>(ov, col[0], ord); if (!m) return -1; const int at = o.n; step1(m, a, &o); return at; }
 
   // ---- the jobs
   int lanes() const { return inline_ ? 1 : Q->nW; }
@@ -358,7 +307,7 @@ struct Stream {
   void release(int on, int n) { if (on == HERE) own.done(n); else { AtHome h; Q->done(n); } }
   void city(int on) { // (its first: the city itself, and the facade programs so far)
     Worker& W = w[on]; if (W.open) return; W.open = true; if (!W.have) W.have = (u8*)halloc((u32)nt + 8); memset(W.have, 0, (u32)nt); Vec<double> F; W.fac = programs(0, F); const double a[15] = {x0, z0, tile, q, water, hole[0], hole[1], T->minA, (double)T->relLv, (double)T->units, (double)T->hatch, T->tanks, (double)T->stair, (double)(lean & 1), (double)(lean >> 1 & 1)}; Vec<i32> L; for (int k = 0; k < nt; k++) { const i32 e[5] = {t[k].i, t[k].j, t[k].off, t[k].nTall, t[k].nLow}; memcpy(L.add(5), e, 20); }
-    Bytes b; b.add(nyc::HUE_AT, 39); b.add(nyc::HUE, 165); b.add(nyc::TURNS, 52); b.add(a, 15); b.add(L.p, L.n); b.add(dens, nDens * 3); b.add(mast, nMast * 4); b.add(pad, nPad * 2); b.add(F.p, F.n); b.make(); carry(*this, 0, on == HERE ? -1 : on, ::JOB_CITY, b.at, b.len, 0, 0); b.free();
+    Bytes b; b.add(nyc::HUE_AT, 39); b.add(nyc::HUE, 165); b.add(nyc::TURNS, 52); b.add(a, 15); b.add(L.p, L.n); b.add(mast, nMast * 4); b.add(pad, nPad * 2); b.add(F.p, F.n); b.make(); carry(*this, 0, on == HERE ? -1 : on, ::JOB_CITY, b.at, b.len, 0, 0); b.free();
   }
   int programs(int from, Vec<double>& o) { vil::firstOnes(); const int n = vil::facN; if (n > from) memcpy(o.add((n - from) * 16), vil::facO[from], (u32)(n - from) * 128); return n; }
   void records(int a0, int a1, int b0, int b1, u8* have, Vec<i32>& R, int& words, int& bytes) { // (those of the tiles in a square that a worker hasn't had, in the square's order)
@@ -366,29 +315,27 @@ struct Stream {
   }
   // a low tile's bytes, or a tall group's
   void bytesOf(int kind, int k, int on, Bytes& b) {
-    Worker& W = w[on]; const bool tall_ = kind == ::JOB_TALL; Vec<i32> R; Vec<double> F, recs_, tapes_; int words = 0, bytes = 0, segs = 0; const double* seg = 0; double D[11] = {}; i32 I[5] = {tall_ ? 0 : k, tall_ ? 0 : t[k].lowOff, 0, 0, 0}; const int s = siteOf(*this, D + 3); I[2] = s >> 1 & 1; I[3] = s & 1; W.fac = programs(W.fac, F);
-    if (!tall_ && !(t[k].all & 1)) { segs = linesOf(k); seg = t[k].line; D[0] = setS; I[4] = 1; }
+    Worker& W = w[on]; const bool tall_ = kind == ::JOB_TALL; Vec<i32> R; Vec<double> F, recs_; int words = 0, bytes = 0; double D[10] = {}; const i32 I[3] = {tall_ ? 0 : k, tall_ ? 0 : t[k].lowOff, patched}; if (patched) memcpy(D + 2, patch, 64); W.fac = programs(W.fac, F);
     if (tall_) {
-      const Group& g = G[k]; bool fitted = true; for (int r = 0; r < g.n; r++) fitted = fitted && (t[recs.p[g.r0 + r].tile].all & 2); const int by = fitted ? 0 : 1; records(g.gi * 2 - by, g.gi * 2 + 1 + by, g.gj * 2 - by, g.gj * 2 + 1 + by, W.have, R, words, bytes); D[1] = x0 + (g.gi + 0.5) * 2 * tile; D[2] = z0 + (g.gj + 0.5) * 2 * tile;
-      for (int r = 0; r < g.n; r++) { const Rec& e = recs.p[g.r0 + r]; const double v[5] = {(double)e.o, (double)e.tile, (double)e.ord, t[e.tile].all & 2 ? -1.0 : (double)tapeIn(e.ord, tapes_), e.top}; memcpy(recs_.add(5), v, 40); }
-    } else if (I[4]) { Tile& t_ = t[k]; boxOf(t_); records((int)fl((t_.box[0] - x0) / tile), (int)fl((t_.box[2] - x0) / tile), (int)fl((t_.box[1] - z0) / tile), (int)fl((t_.box[3] - z0) / tile), W.have, R, words, bytes); } else records(t[k].i, t[k].i, t[k].j, t[k].j, W.have, R, words, bytes);
-    b.add(I, 5); b.add(D, 11); b.add(R.p, R.n); b.add((const u16*)0, words); b.add((const u8*)0, bytes); b.add(F.p, F.n); b.add(seg, segs * 10); b.add(recs_.p, recs_.n); b.add(tapes_.p, tapes_.n); b.make(); for (int e = 0; e < R.n; e += 5) { const Tile& u = t[R[e]]; if (const u16* U = wordsIn(u.off, u.end)) memcpy((u16*)(b.at + b.o[3]) + R[e + 1], U, (u32)(u.end - u.off) * 2); else memset((u16*)(b.at + b.o[3]) + R[e + 1], 0, (u32)(u.end - u.off) * 2); if (R[e + 4]) fitIn(R[e], b.at + b.o[4] + R[e + 3]); }
+      const Group& g = G[k]; records(g.gi * 2, g.gi * 2 + 1, g.gj * 2, g.gj * 2 + 1, W.have, R, words, bytes); D[0] = x0 + (g.gi + 0.5) * 2 * tile; D[1] = z0 + (g.gj + 0.5) * 2 * tile;
+      for (int r = 0; r < g.n; r++) { const Rec& e = recs.p[g.r0 + r]; const double v[4] = {(double)e.o, (double)e.tile, (double)e.ord, e.top}; memcpy(recs_.add(4), v, 32); }
+    } else records(t[k].i, t[k].i, t[k].j, t[k].j, W.have, R, words, bytes);
+    b.add(I, 3); b.add(D, 10); b.add(R.p, R.n); b.add((const u16*)0, words); b.add((const u8*)0, bytes); b.add(F.p, F.n); b.add(recs_.p, recs_.n); b.make(); for (int e = 0; e < R.n; e += 5) { const Tile& u = t[R[e]]; if (const u16* U = wordsIn(u.off, u.end)) memcpy((u16*)(b.at + b.o[3]) + R[e + 1], U, (u32)(u.end - u.off) * 2); else memset((u16*)(b.at + b.o[3]) + R[e + 1], 0, (u32)(u.end - u.off) * 2); if (R[e + 4]) fitIn(R[e], b.at + b.o[4] + R[e + 3]); }
   }
-  void sent(int kind, int k, int on, int n, Bytes& b, const Sent* x, int nx) { const bool in = on == HERE, keep = !in && (kind == ::JOB_LOW || kind == ::JOB_TALL); Job j = {n, kind, k, on, in ? crew::here() : n, 0, SENT, false, 0, keep ? b.at : 0, b.len, 0}; jobs.push(j); if (in) hereAt = now; const int end_ = carry(*this, j.key, in ? -1 : on, kind, b.at, b.len, x, nx); if (!keep) b.free(); if (!in) return; Job& e = jobs.p[jobs.n - 1]; e.end = end_; e.state = SEEN_NEXT; if (end_ > ::JOB_ASKS) { jobs.n--; release(on, n); crew::drop(j.key); if (kind == ::JOB_FAR) farOut.n = 0; else if (kind == ::JOB_RELIEF) rj.j.n = 0; } }
+  void sent(int kind, int k, int on, int n, Bytes& b, const Sent* x, int nx) { const bool in = on == HERE; Job j = {n, kind, k, on, in ? crew::here() : n, 0, SENT, false, 0}; jobs.push(j); if (in) hereAt = now; const int end_ = carry(*this, j.key, in ? -1 : on, kind, b.at, b.len, x, nx); b.free(); if (!in) return; Job& e = jobs.p[jobs.n - 1]; e.end = end_; e.state = SEEN_NEXT; if (end_ > ::JOB_ASKS) { jobs.n--; release(on, n); crew::drop(j.key); if (kind == ::JOB_FAR) farOut.n = 0; else if (kind == ::JOB_RELIEF) rj.j.n = 0; } }
   bool build(int kind, int k, int most) { int on; const int n = claim(kind, most, on); if (!n) return false; areset(); city(on); Bytes b; bytesOf(kind, k, on, b); if (kind == ::JOB_LOW) t[k].queued = 1; sent(kind, k, on, n, b, 0, 0); return true; }
   // one made here and now: its answer (0: it can't be made: why)
   Answer* made(int kind, int k) { areset(); hereAt = now; city(HERE); Bytes b; bytesOf(kind, k, HERE, b); const int key = crew::here(), end_ = carry(*this, key, -1, kind, b.at, b.len, 0, 0); b.free(); if (end_ != ::JOB_DONE) { crew::drop(key); return 0; } Answer* A = open(key); areset(); name(A, fac_(A)); return A; }
   static const double* fac_(Answer* A) { const double* f[17]; fields(A->D, f); return f[J_FAC]; }
-  void now_(int kind, int k) { Job j = {0, kind, k, HERE, 0, 0, BACK, true, 0, 0, 0, 0}; Answer* A = made(kind, k); if (!A) { torn = true; return; } begin(j, A, true); while (!stepIn()); finish(); }
+  void now_(int kind, int k) { Job j = {0, kind, k, HERE, 0, 0, BACK, true, 0}; Answer* A = made(kind, k); if (!A) { torn = true; return; } begin(j, A, true); while (!stepIn()); finish(); }
   // an answer: its worker is free; its facade programs get their numbers once those of all asked for before it have
-  void seen(int k) { Job& j = jobs.p[k]; j.state = BACK; answered(j); release(j.on, j.n); count[N_SEEN]++; if (j.kind == ::JOB_LOW) tallTurn = farTurn = true; else if (j.kind == ::JOB_TALL) { tallTurn = false; farTurn = true; } names(); }
+  void seen(int k) { Job& j = jobs.p[k]; j.state = BACK; release(j.on, j.n); count[N_SEEN]++; if (j.kind == ::JOB_LOW) tallTurn = farTurn = true; else if (j.kind == ::JOB_TALL) { tallTurn = false; farTurn = true; } names(); }
   void names() { for (int k = 0; k < jobs.n; k++) { Job& j = jobs.p[k]; if (j.kind != ::JOB_LOW && j.kind != ::JOB_TALL) continue; if (j.state != BACK) return; if (j.named) continue; j.named = true; if (j.end != ::JOB_DONE) continue; areset(); j.A = open(j.key); name(j.A, fac_(j.A)); } }
-  static void answered(Job& j) { hfree(j.b); j.b = 0; if (j.asked) { hfree(j.asked[0].p); hfree(j.asked[1].p); hfree(j.asked); j.asked = 0; } } // (it isn't sent again)
   void back(int n, int e, double t_) { // (from a worker)
-    now = t_; int k = 0; while (k < jobs.n && (jobs.p[k].on == HERE || jobs.p[k].n != n)) k++; if (k == jobs.n) { crew::drop(n); return; } jobs.p[k].end = e; if (e == ::JOB_BAD) { stop(true); return; } if (e == ::JOB_CANT) { Job j = jobs.p[k]; jobs.cut(k); answered(j); release(j.on, n); crew::drop(n); names(); return; } /* (a stored file that isn't this game's, said which: it stays unbuilt) */ seen(k); if (!inline_ && !going(::JOB_TALL) && tallQ.n && tallMine() && !yields(::JOB_TALL)) tallNext(); // (the next tall group's sent at once, not a frame later)
+    now = t_; int k = 0; while (k < jobs.n && (jobs.p[k].on == HERE || jobs.p[k].n != n)) k++; if (k == jobs.n) { crew::drop(n); return; } jobs.p[k].end = e; if (e == ::JOB_BAD) { stop(true); return; } if (e == ::JOB_CANT) { Job j = jobs.p[k]; jobs.cut(k); release(j.on, n); crew::drop(n); names(); return; } /* (a stored file that isn't this game's, said which: it stays unbuilt) */ seen(k); if (!inline_ && !going(::JOB_TALL) && tallQ.n && tallMine() && !yields(::JOB_TALL)) tallNext(); // (the next tall group's sent at once, not a frame later)
   }
   void giveUp(int k) {
-    Job j = jobs.p[k]; jobs.cut(k); answered(j); if (j.state != BACK) release(j.on, j.n); if (j.A) free(j.A); else if (j.state != SENT) crew::drop(j.key);
+    Job j = jobs.p[k]; jobs.cut(k); if (j.state != BACK) release(j.on, j.n); if (j.A) free(j.A); else if (j.state != SENT) crew::drop(j.key);
     if (j.kind == ::JOB_LOW) t[j.id].queued = 0; else if (j.kind == ::JOB_TALL) { tallQ.push(0); memmove(tallQ.p + 1, tallQ.p, (u32)(tallQ.n - 1) * 4); tallQ.p[0] = j.id; } else if (j.kind == ::JOB_FAR) { Row<Far*> L; for (int e = 0; e < farOut.n; e++) L.push(farOut.p[e]); for (int e = 0; e < farQ.n; e++) L.push(farQ.p[e]); hfree(farQ.p); farQ = L; farOut.n = 0; } else if (j.kind == ::JOB_RELIEF) { for (int e = 0; e < rj.j.n; e += 2) DRAW(near.back(rj.j.p[e], rj.j.p[e + 1], 0)); rj.j.n = 0; hfree(rj.b); rj.b = 0; }
   }
   // the workers no longer asked (dead: ever), what they hadn't answered to be asked for again
@@ -404,13 +351,13 @@ struct Stream {
   int nearest() {
     int b = -1; double r = INF; for (int k = 0; k < tallQ.n; k++) { const double d = rankOf(tallQ.p[k]); if (d < r) { r = d; b = k; } } return b;
   }
-  bool tallNext() { areset(); const int k = nearest(); if (k < 0) return false; const int g = tallQ.p[k]; if (!build(::JOB_TALL, g, 1)) return false; tallQ.cut(k); return true; } // (a group stands on the ground its stored setbacks give it: no chunk of the layout to wait for)
-  // are there any still to come in view? The layout's far meshes wait for them (src/layout/runtime.js yieldFar)
+  bool tallNext() { areset(); const int k = nearest(); if (k < 0) return false; const int g = tallQ.p[k]; if (!build(::JOB_TALL, g, 1)) return false; tallQ.cut(k); return true; }
+  // are there any still to come in view?
   bool inView(double t_) { if (inline_ || !tallQ.n) return false; if (t_ - viewAt >= 200) { viewAt = t_; view = false; for (int k = 0; k < tallQ.n && !view; k++) view = rankOf(tallQ.p[k]) < TALL_VIEW; } return view; }
   void lowNext() {
     int m = 0; for (int k = 0; k < queue.n; k++) { const Tile& t_ = t[queue.p[k]]; if (!t_.low && !t_.coming) queue.p[m++] = queue.p[k]; } queue.n = m; lowCan = false; if (!m) return; areset(); double* B = anew<double>((u32)m * 4); u8* in = azero<u8>((u32)m); int n = 0; i32* of = anew<i32>((u32)m); const double h = tile / 2 + 40;
-    for (int k = 0; k < m; k++) { const Tile& t_ = t[queue.p[k]]; if (t_.queued) { lowCan = true; continue; } double* o = B + n * 4; o[0] = t_.cx - h; o[1] = t_.cz - h; o[2] = t_.cx + h; o[3] = t_.cz + h; of[n++] = queue.p[k]; } if (n) groundIn(B, n, NEED, in); i32* go = anew<i32>((u32)n + 1); int ng = 0; const int most = (int)hi(1, lanes() - 2); int room = most - going(::JOB_LOW);
-    for (int k = 0; k < n && (!lowCan || ng < room); k++) if (in[k] && linesIn(of[k])) { lowCan = true; go[ng++] = of[k]; } if (lanes() == 1 && (going(::JOB_TALL) || (tallQ.n && tallTurn))) return; if (yields(::JOB_LOW)) return; i32 L[8]; if (ng > 8) ng = 8; memcpy(L, go, (u32)ng * 4); for (int k = 0; k < ng && k < room; k++) if (!build(::JOB_LOW, L[k], most)) break; // (in the workers but two, one of them at least: one is the layout's, one a tall group's)
+    for (int k = 0; k < m; k++) { const Tile& t_ = t[queue.p[k]]; if (t_.queued) { lowCan = true; continue; } double* o = B + n * 4; o[0] = t_.cx - h; o[1] = t_.cz - h; o[2] = t_.cx + h; o[3] = t_.cz + h; of[n++] = queue.p[k]; } if (n) groundIn(B, n, in); i32* go = anew<i32>((u32)n + 1); int ng = 0; const int most = (int)hi(1, lanes() - 2); int room = most - going(::JOB_LOW);
+    for (int k = 0; k < n && (!lowCan || ng < room); k++) if (in[k]) { lowCan = true; go[ng++] = of[k]; } if (lanes() == 1 && (going(::JOB_TALL) || (tallQ.n && tallTurn))) return; if (yields(::JOB_LOW)) return; i32 L[8]; if (ng > 8) ng = 8; memcpy(L, go, (u32)ng * 4); for (int k = 0; k < ng && k < room; k++) if (!build(::JOB_LOW, L[k], most)) break; // (in the workers but two, one of them at least: one is the ground's, one a tall group's)
   }
   void farPlan() { for (int k = 0; k < farQ.n; k++) { Far& F = *farQ.p[k]; const double d = hyp2(F.gx - cam[0], F.gz - cam[2]) - tile * 2 * 0.7, l = T->levelD[2]; F.key = d <= l ? SOON + l - d : d; } areset(); msort(farQ.p, farQ.n, [](Far* a, Far* b) { return a->key < b->key; }); farMoved = farNew = false; } // (those that would be drawn now first, nearest first; then those nearest where they would be)
   bool farSend(int most, bool soon) {
@@ -457,12 +404,12 @@ struct Stream {
   // ---- the city, from its file's header: its tiles; its tall buildings by group, tallest first, those near a start made at once (at: where, none: all of them)
   int open(const double* sites, int nSites, bool started) {
     areset(); Vec<i32> by; for (int k = 0; k < nt; k++) { Tile& t_ = t[k]; t_.lowOff = t_.off; t_.li = -1; if (t_.nTall) { const int gi = (int)fl(t_.i / 2.0), gj = (int)fl(t_.j / 2.0); int g = 0; while (g < nGroup && (G[g].gi != gi || G[g].gj != gj)) g++; if (g == nGroup) { G[nGroup++] = {gi, gj, 0, 0, -1, 0}; } by.push(g); } else by.push(-1); }
-    IMap at; at.init(4096); Vec<i32> dn; Row<Rec>* L = (Row<Rec>*)halloc((u32)nGroup * sizeof(Row<Rec>) + 8); memset((void*)L, 0, (u32)nGroup * sizeof(Row<Rec>));
+    Row<Rec>* L = (Row<Rec>*)halloc((u32)nGroup * sizeof(Row<Rec>) + 8); memset((void*)L, 0, (u32)nGroup * sizeof(Row<Rec>));
     for (int k = 0; k < nt; k++) { // (a tile's tall ones are a piece of the file of their own: only those are opened)
       Tile& t_ = t[k]; if (!t_.nTall) continue; const u16* U = wordsIn(t_.off, (i32)lo(t_.end, nature::wordsEnd(file, t_.off))); if (!U) return -1; const i16* S = (const i16*)U; int o = 0;
-      for (int r = 0; r < t_.nTall; r++) { const int w0 = U[o]; L[by[k]].push({t_.off + o, k, t_.ord + r, S[o + 2] / 4.0}); if (!(U[o + 1] & 1)) { const int a = (int)fl((t_.cx + S[o + 10] / q) / 100), b = (int)fl((t_.cz + S[o + 11] / q) / 100); const i64 key = (i64)a * 1000003 + b; int s = at.get(key); if (s < 0) { s = dn.n / 3; at.set(key, s); const i32 v[3] = {a, b, 0}; memcpy(dn.add(3), v, 12); } dn[s * 3 + 2]++; } int p = o + 10 + (w0 & 4095) * 2; for (int h = w0 >> 12; h > 0; h--) p += 1 + U[p] * 2; o = p; } t_.lowOff = t_.off + o;
+      for (int r = 0; r < t_.nTall; r++) { const int w0 = U[o]; L[by[k]].push({t_.off + o, k, t_.ord + r, S[o + 2] / 4.0}); int p = o + 10 + (w0 & 4095) * 2; for (int h = w0 >> 12; h > 0; h--) p += 1 + U[p] * 2; o = p; } t_.lowOff = t_.off + o;
     }
-    nDens = dn.n / 3; dens = (i32*)halloc((u32)dn.n * 4 + 4); memcpy(dens, dn.p, (u32)dn.n * 4); const double hs = tile; // (half a group)
+    const double hs = tile; // (half a group)
     for (int g = 0; g < nGroup; g++) { msort(L[g].p, L[g].n, [](const Rec& a, const Rec& b) { return a.top > b.top; }); G[g].r0 = recs.n; G[g].n = L[g].n; for (int k = 0; k < L[g].n; k++) recs.push(L[g].p[k]); hfree(L[g].p); const double x = x0 + (G[g].gi + 0.5) * 2 * tile, z = z0 + (G[g].gj + 0.5) * 2 * tile; double d = started ? INF : 0; if (started) for (int k = 0; k < nSites; k++) { const double a = sites[k * 2], b = sites[k * 2 + 1]; d = lo(d, k ? hyp2(hi(0, ab(x - a) - hs), hi(0, ab(z - b) - hs)) - TALL_SITE : hyp2(x - a, z - b) - TALL_NOW); } G[g].key = d; } hfree(L);
     i32* o = (i32*)halloc((u32)nGroup * 4 + 4); for (int g = 0; g < nGroup; g++) o[g] = g; const Group* G_ = G; msort(o, nGroup, [G_](int a, int b) { return G_[a].key < G_[b].key; }); Row<i32> wait = {}; for (int k = 0; k < nGroup; k++) if (G[o[k]].key > 0) wait.push(o[k]); else now_(::JOB_TALL, o[k]); hfree(o); todoL = wait; if (torn) return -1;
     int n = 0; for (int k = 0; k < nt; k++) if (t[k].nLow) n++; lowOf = (i32*)halloc((u32)n * 4 + 4); for (int k = 0; k < nt; k++) if (t[k].nLow) { AtHome h; t[k].li = twTile(&c->near, t[k].cx, t[k].cz); lowOf[t[k].li] = k; }
@@ -484,8 +431,6 @@ EX(csBusy) int csBusy(Stream* S) { return S->busy_() || finerStep(0, 0); }
 EX(csReady) int csReady(Stream* S) { return S->ready(); }
 EX(csStop) void csStop(Stream* S) { S->stop(true); }
 EX(csView) int csView(Stream* S, double now) { return S->inView(now); }
-EX(csLines) int csLines(Stream* S, int tile) { return S->linesOf(tile); }
-EX(csLinesAt) const double* csLinesAt(Stream* S, int tile) { return S->t[tile].line; }
 EX(csFlag) int csFlag(Stream* S, int tape, double w, int s, int n, int v) { return S->flag(tape, w, s, n, v); }
 EX(csHurt) int csHurt(Stream* S, int dk, int v) { return S->flagMore(dk, v); }
 EX(csFlush) void csFlush(Stream* S) { S->flush(); }
@@ -493,10 +438,10 @@ EX(csFarFlush) void csFarFlush(Stream* S) { S->farPlan(); S->farFlush(); }
 // the far city there now: each tile's number in it (-1), and three a tall group of its own: its 2 x 2 tiles' place, its number
 EX(csHorizon) void csHorizon(Stream* S, const i32* tiles, const i32* groups, int n) { AtHome h; for (int k = 0; k < S->nt; k++) { S->t[k].hz = tiles[k]; if (tiles[k] >= 0 && S->t[k].low) hzLow(S->c->far, tiles[k], 1); } for (int g = 0; g < S->nGroup; g++) for (int k = 0; k < n; k++) if (groups[k * 3] == S->G[g].gi && groups[k * 3 + 1] == S->G[g].gj) S->G[g].hz = groups[k * 3 + 2]; for (int e = 0; e < S->tallAll.n; e++) { const TwGroup& T = S->c->near.G.p[S->tallAll.p[e]]; for (int g = 0; g < S->nGroup; g++) if (S->G[g].hz >= 0 && ab(S->x0 + (S->G[g].gi + 0.5) * 2 * S->tile - T.x) < 1 && ab(S->z0 + (S->G[g].gj + 0.5) * 2 * S->tile - T.z) < 1) hzOf(S->c, S->tallAll.p[e], S->G[g].hz); } }
 EX(csLate) int csLate(Stream* S, double x, double z, double D) { int n = 0; for (int k = 0; k < S->nt; k++) { const Tile& t = S->t[k]; if (t.nLow && !t.low && hyp2(t.cx - x, t.cz - z) - S->tile * 0.7 < D) n++; } return n; }
-// what the page reads of it (tools, tests, the helipads' roofs): q: 0 the counts, 1 the builds' own, 2 the roofs', 3 their cells, 4 the wall cut's, 5 the work, 6 misses, 7 passages, 8 crowns, 9 the roofs' colours, 10 the tall cells' rows, 11 the tall groups, 12 a tile (k): its meshes, 13 its furniture's rows, 14 its relief, 15 what is waiting { tall groups, low tiles, far copies, relief, what isn't drawn yet }, 16 the roofs over helipads (taken), 17 a tile { low, triangles, hides }, 18 the relief's rows. How many; where: csAt
+// what the page reads of it (tools, tests, the helipads' roofs): q: 0 the counts, 1 the builds' own, 2 the roofs', 3 their cells, 4 the wall cut's, 5 the work, 6 misses, 8 crowns, 9 the roofs' colours, 10 the tall cells' rows, 11 the tall groups, 12 a tile (k): its meshes, 13 its furniture's rows, 14 its relief, 15 what is waiting { tall groups, low tiles, far copies, relief, what isn't drawn yet }, 16 the roofs over helipads (taken), 17 a tile { low, triangles, hides }, 18 the relief's rows. How many; where: csAt
 EX(csRead) int csRead(Stream* S, int q, int k) {
   Row<double>& o = S->out; o.n = 0; auto all = [&](const auto* p, int n) { for (int e = 0; e < n; e++) o.push((double)p[e]); };
-  switch (q) { case 0: all(S->count, COUNTS); break; case 1: all(S->st, 16); break; case 2: all(S->rs, 25); break; case 3: all(S->cells, 64); break; case 4: all(S->cutN, 19); break; case 5: all(S->work, 4); break; case 6: all(S->miss.p, S->miss.n); break; case 7: all(S->passage.p, S->passage.n); break; case 8: all(S->crown.p, S->crown.n); break; case 9: all(S->cols.p, S->cols.n); break; case 10: all(S->tallMass.p, S->tallMass.n); break; case 11: all(S->tallAll.p, S->tallAll.n); break;
+  switch (q) { case 0: all(S->count, COUNTS); break; case 1: all(S->st, 16); break; case 2: all(S->rs, 25); break; case 3: all(S->cells, 64); break; case 4: all(S->cutN, 19); break; case 5: all(S->work, 4); break; case 6: all(S->miss.p, S->miss.n); break; case 8: all(S->crown.p, S->crown.n); break; case 9: all(S->cols.p, S->cols.n); break; case 10: all(S->tallMass.p, S->tallMass.n); break; case 11: all(S->tallAll.p, S->tallAll.n); break;
     case 12: all(S->t[k].mass.p, S->t[k].mass.n); break; case 13: all(S->t[k].roof.p, S->t[k].roof.n); break; case 14: all(S->t[k].rel.p, S->t[k].rel.n); break; case 15: { const auto in = [&](int kind) { double n = S->arr.on && S->arr.kind == kind; for (int e = 0; e < S->jobs.n; e++) n += S->jobs.p[e].kind == kind; return n; }; const double v[5] = {S->todoL.n + S->tallQ.n + in(::JOB_TALL), S->queue.n + in(::JOB_LOW), S->farQ.n + S->farDone.n + in(::JOB_FAR), S->relDone.n + in(::JOB_RELIEF), (double)(S->feedQ.n - S->fed)}; all(v, 5); break; } case 16: all(S->padsOut.p, S->padsOut.n); S->padsOut.n = 0; break; case 17: { const Tile& t = S->t[k]; const double v[3] = {(double)t.low, (double)t.tris, (double)t.occ}; all(v, 3); break; } default: for (int e = 0; e < S->rel.n; e++) if (S->rel.p[e].used && S->rel.p[e].row >= 0) o.push(S->rel.p[e].row); }
   return o.n;
 }

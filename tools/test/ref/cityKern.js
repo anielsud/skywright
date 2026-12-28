@@ -13,7 +13,7 @@ const KEYS = [[], ['b', 'y0', 'y1', 'tile', 'p'], ['cx', 'cz', 'ux', 'uz', 'hl',
   ['all', 'main', 'I', 'chunked', 'parts', 'meshes', 'farQuads', 'farVerts', 'cutN', 'map', 'foot'], ['n', 'nN', 'room', 'a', 'cut', 'rank', 'X', 'lvN', 'fS', 'tot', 'lv', 'fLv', 'box', 'gbox', 'occL', 'map', 'cis', 'cells'],
   TC, [...TC, 'fb', 'fn', 'fparts'], ['n', 'off', 'box'], ['n', 'off', 'box'], ['nL', 'b0', 'h', 'K', 'off', 'oE', 'F', 'runs', 'over'], ['nL', 'b0', 'h', 'J', 'lv', 'F', 'runs', 'over'], ['n', 'a'],
   ['n', 'np', 'a', 'idx', 're', 'sph', 'occL', 'at', 'signs', 'fe', 'n2', 'box', 'cut'], [], ['M', 'A', 'cells', 'fw', 'rd', 'pk', 'tIdx', 'n', 'ops', 'occ', 'masks', 'tiles', 'stats', 'fac', 'done', 'npads', 'pads'], ['cx', 'cz', 'n'], CUTN,
-  ['st', 'rs', 'cells', 'cols', 'miss', 'passages', 'crowns', 'work']];
+  ['st', 'rs', 'cells', 'cols', 'miss', 'crowns', 'work']];
 const TYPES = [Int8Array, Uint8Array, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array];
 const BOX_KEYS = ['parts', 'below', 'through', 'passage', 'fixed', 'dk', 'look', 'type', 'lz', 'lzT', 're', 'rng']; // (a collision box's own: kern/cityBuild.h O_*, a bit each)
 const RS_KEYS = ['flat', 'tanks', 'bulkheads', 'plant', 'units', 'hatches', 'cake', 'screen', 'copper', 'flood', 'crownBox', 'rParapet', 'rCornice', 'rBracket', 'rLedge', 'rSill', 'rSign', 'rAwning', 'rCanopy', 'rBulk', 'rCrown', 'rStoop', 'rEscape', 'rEscBox', 'rTower'];
@@ -26,20 +26,6 @@ export function facRow(o, D, k) {
   D.set([upper, ground, gH, door, door2, every, band, bandCell, OR(bandCol), OR(groundCol), B01(shop), B01(metric), B01(doorUp), top, B01(cornice), B01(flood)], k);
 }
 export const facOpts = (D) => { const out = []; for (let k = 0; k < D.length; k += FN) { const [upper, ground, gH, door, door2, every, band, bandCell, bandCol, groundCol, shop, metric, doorUp, top, cornice, flood] = D.slice(k, k + FN); out.push({ upper, ground, gH, door, door2, every, band, bandCell, bandCol: NU(bandCol), groundCol: NU(groundCol), shop: !!shop, metric: !!metric, doorUp: !!doorUp, top, cornice: !!cornice, flood: !!flood }); } return out; };
-
-// a tall building's baked setbacks (layout/setbacks.js: each answer a list, one asked at most but the walls') as numbers, onto out:
-// kern/cityBuild.h tapeOf reads them back
-export function tapeFlat(T, out) {
-  const g = T.g?.[0], sb = T.sb?.[0], base = T.base?.[0], box = T.box?.[0], bp = T.bp?.[0], roof = T.roof || [], walls = T.walls || [];
-  if (g) out.push(1, g[0], g[1]); else out.push(0);
-  if (!sb) out.push(0); else if (sb.drop) out.push(2); else if (sb.through) { out.push(4, sb.pass.length); for (const s of sb.pass) for (let k = 0; k < 5; k++) out.push(s[k]); } else if (sb.cut) { out.push(3, sb.P.length); for (const p of sb.P) out.push(p[0], p[1]); } else out.push(1);
-  if (base != null) out.push(1, base); else out.push(0);
-  if (T.dense?.length) out.push(1, B01(T.dense[0])); else out.push(0);
-  out.push(roof.length); for (const v of roof) out.push(B01(v));
-  out.push(walls.length); for (const w of walls) { out.push(w.length); for (let k = 0; k < w.length; k++) out.push(B01(w[k])); }
-  if (box) out.push(1, box[0], box[1], box[2], box[3]); else out.push(0);
-  if (bp) { out.push(1, bp.length); for (const Q of bp) { out.push(Q.length); for (const f of Q) out.push(f.x, f.z, f.ux, f.uz, f.hl, f.hw); } } else out.push(0);
-}
 
 // a building's relief descriptor in a flat list of them (kern/cityRelief.h D_*): its header, its corners, which walls face a
 // street, its water towers. What the page asks of one (signs.js, realCity.js relSubs) read where it lies
@@ -70,18 +56,18 @@ function tablesOf() {
   return (tables = [i32(at), i32(all), rt]);
 }
 export const namesOf = (H) => H.tiles.map((t) => t[0] + ',' + t[1]);
-// the city: { hdr, qn, masts, hole, helipads, water, dens, fac, cut, farWalls } (realCity.js cwInit)
+// the city: { hdr, qn, masts, hole, helipads, water, fac, cut, farWalls }
 export function cityBlock(m) {
-  const H = m.hdr, F = FURN[m.qn] ?? FURN.medium, dens = []; for (const [k, n] of m.dens) dens.push(...k.split(',').map(Number), n);
+  const H = m.hdr, F = FURN[m.qn] ?? FURN.medium;
   const a = Float64Array.of(H.x0, H.z0, H.tile, H.q, m.water ?? NaN, m.hole ? m.hole[0] : NaN, m.hole ? m.hole[1] : NaN, m.qn === 'low' ? 60 : m.qn === 'medium' ? 25 : 0, RELIEF_LV[m.qn] ?? 0, F.units, F.hatch, F.tanks ?? 1, B01(F.stair), B01(m.cut), B01(m.farWalls ?? true));
-  return block([...tablesOf(), a, i32(H.tiles.flatMap((t) => t.slice(0, 5))), i32(dens), f64((m.masts || []).flatMap((s) => [s.x, s.z, s.top, B01(s.done)])), f64((m.helipads || []).flatMap((s) => [s.x, s.z])), progs(m.fac)]);
+  return block([...tablesOf(), a, i32(H.tiles.flatMap((t) => t.slice(0, 5))), f64((m.masts || []).flatMap((s) => [s.x, s.z, s.top, B01(s.done)])), f64((m.helipads || []).flatMap((s) => [s.x, s.z])), progs(m.fac)]);
 }
 // a low tile ('foot') or a tall group ('tall'). data: the tiles' records the worker hasn't had, with fit: a tile's part of the buildings fitted to the new streets (cityFits.js), if any;
-// segs: the building lines (setback.js segments, flat, 10 numbers each; null: none here); at: a tile's place by its name
+// at: a tile's place by its name
 export function buildBlock(m, at) {
   const p = m.patch, tall = m.type === 'tall', R = [], words = m.data.reduce((n, r) => n + r.data.length, 0), W = new Uint16Array(words), F = new Uint8Array(m.data.reduce((n, r) => n + (r.fit?.length || 0), 0)); let w = 0, f = 0;
   for (const r of m.data) { const n = r.fit?.length || 0; R.push(at.get(r.key), w, r.data.length, f, n); W.set(r.data, w); w += r.data.length; if (n) { F.set(new Uint8Array(r.fit.buffer, r.fit.byteOffset, n), f); f += n; } }
-  return block([i32([tall ? 0 : at.get(m.t.i + ',' + m.t.j), tall ? 0 : m.t.lowOff, B01(p), B01(m.lyOn), B01(m.segs)]), f64([m.segs ? m.set : 0, tall ? m.cx : 0, tall ? m.cz : 0, ...(p ? [p.x, p.z, p.cs, p.sn, ...p.F] : [0, 0, 0, 0, 0, 0, 0, 0])]), i32(R), W, F, progs(m.fac), m.segs && f64(m.segs), tall ? f64(m.recs) : null, tall ? f64(m.tapes) : null]);
+  return block([i32([tall ? 0 : at.get(m.t.i + ',' + m.t.j), tall ? 0 : m.t.lowOff, B01(p)]), f64([tall ? m.cx : 0, tall ? m.cz : 0, ...(p ? [p.x, p.z, p.cs, p.sn, ...p.F] : [0, 0, 0, 0, 0, 0, 0, 0])]), i32(R), W, F, progs(m.fac), tall ? f64(m.recs) : null]);
 }
 // far copies: { b, ext }
 export function farJob(m) {
@@ -115,7 +101,7 @@ export function cityReply(r, names, fac0) {
   out.ops = { n: r.ops, s, k: [...KEYS.slice(0, 7), ...r.masks.map((m) => BOX_KEYS.filter((_, i) => m & (1 << i)))], m: r.masks }; out.occ = { n: r.occ, s, k: KEYS };
   const cells = {}; for (let i = 0; i < S.cells.length; i += 2) cells[S.cells[i]] = S.cells[i + 1];
   const groups = (L, n) => { const a = []; for (let i = 0; i < L.length; i += n) a.push(L.slice(i, i + n)); return a; };
-  out.stats = { setbacks: { cut: st[0], dropped: st[1], through: st[2], ms: 0 }, footStats: { n: st[3], irr: st[4], boxes: st[5], max: st[6], ms: 0, lazy: 0, load: 0 }, roofStats: { ...Object.fromEntries(RS_KEYS.map((k, i) => [k, S.rs[i]])), cells, cols: S.cols }, gf: { front: st[10], ground: st[11], parts: st[12], miss: groups(S.miss, 4) }, grounded: st[7], nested: st[8], kiosks: st[9], passages: groups(S.passages, 3), ovStats: { used: st[13], miss: st[14], left: st[15] }, crowns: groups(S.crowns, 4).map(([x, z, k, y]) => [x, z, CROWN[k], y]), work: { index: S.work[0], tests: S.work[1], cells: S.work[2], verts: S.work[3] } };
+  out.stats = { fits: { cut: st[0], dropped: st[1], through: st[2] }, n: st[3], roofStats: { ...Object.fromEntries(RS_KEYS.map((k, i) => [k, S.rs[i]])), cells, cols: S.cols }, gf: { front: st[7], ground: st[8], parts: st[9], miss: groups(S.miss, 4) }, grounded: st[4], nested: st[5], kiosks: st[6], crowns: groups(S.crowns, 4).map(([x, z, k, y]) => [x, z, CROWN[k], y]), work: { index: S.work[0], tests: S.work[1], cells: S.work[2], verts: S.work[3] } };
   out.fac = facOpts(r.fac); out.fac0 = fac0; out.done = r.done;
   // (the rooftop helipads this job's roofs came under: which, the eave, the ground, the roof's box and outline)
   out.pads = []; for (let i = 0, q = r.pads; i < q.length;) { const [k, y, g, n, cx, cz, ux, uz, hl, hw, ar] = q.slice(i, i + 11); i += 11; const P = []; for (let e = 0; e < n; e++, i += 2) P.push([q[i], q[i + 1]]); out.pads.push({ k, roof: { y, box: cx === cx ? { cx, cz, ux, uz, hl, hw, ar } : null, P, g } }); }

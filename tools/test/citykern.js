@@ -1,10 +1,10 @@
 // Node suite: New York's builder (kern/city.cpp, jobs.cpp) over the whole city, fed by the game's own jobs (kern/cityStream.h): every tall group and low tiles all over it are built without a refusal,
 // into meshes with vertices in them and every number finite, and a city let go of gives back all the memory it had in the builder.
-import { Runner, forget, GROUND, CITY, RELIEF, ASKS, DONE } from '../../src/jobsK.js';
+import { Runner, forget, GROUND, CITY, RELIEF, DONE } from '../../src/jobsK.js';
 import { stepping } from '../../src/stepClock.js';
 import { brought, meshesOf, newCity } from './cityLook.js';
 
-export const nodeSuite = { files: ['kern/common.h', 'kern/city.cpp', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/cityOut.h', 'kern/citySetback.h', 'kern/cityRelief.h', 'kern/cityTall.h', 'kern/cityFar.h', 'kern/cityBuild.h', 'kern/shapes.h', 'vendor/kern/build.js', 'kern/build.cpp', 'kern/jobs.cpp', 'kern/cityStream.h', 'src/buildK.js', 'src/jobsK.js', 'tools/test/cityLook.js', 'tools/test/citystream.js', 'tools/test/tapecore.js', 'tools/test/citykern.js'], headless: true };
+export const nodeSuite = { files: ['kern/common.h', 'kern/city.cpp', 'kern/cityNum.h', 'kern/cityMesh.h', 'kern/cityOut.h', 'kern/cityRelief.h', 'kern/cityTall.h', 'kern/cityFar.h', 'kern/cityBuild.h', 'kern/shapes.h', 'vendor/kern/build.js', 'kern/build.cpp', 'kern/jobs.cpp', 'kern/cityStream.h', 'src/buildK.js', 'src/jobsK.js', 'tools/test/cityLook.js', 'tools/test/citystream.js', 'tools/test/tapecore.js', 'tools/test/citykern.js'], headless: true };
 export function cases() { return [{ id: 'nyc', world: 'nyc', cost: 10 }]; }
 
 export async function runCase() {
@@ -25,9 +25,9 @@ export async function runCase() {
     if (s.tape.bad.length) errors.push(...s.tape.bad.slice(0, 3));
     s.free();
   } finally { Runner.prototype.run = plain; console.error = error; }
-  const refused = [...ends].filter(([e]) => e !== DONE && e !== ASKS);
+  const refused = [...ends].filter(([e]) => e !== DONE);
   add('tall groups built', tallGroups > 100 && tallMeshes >= tallGroups && !refused.length && !errors.length, `${tallGroups} groups, ${tallMeshes} meshes; refused: ${JSON.stringify(refused)} ${errors.slice(0, 3).join('; ')}`);
-  add('low tiles built', lowTiles > 50 && lowMeshes >= lowTiles && !refused.length && !errors.length, `${lowTiles} tiles brought in by flying to them, ${lowMeshes} meshes on the way; ${ends.get(DONE)} jobs done, ${ends.get(ASKS) || 0} asked for heights`);
+  add('low tiles built', lowTiles > 50 && lowMeshes >= lowTiles && !refused.length && !errors.length, `${lowTiles} tiles brought in by flying to them, ${lowMeshes} meshes on the way; ${ends.get(DONE)} jobs done`);
   add('every number finite', verts > 1e6 && solids > 1000 && !bad && !halves && !odd.length, `${verts} vertices; ${bad} meshes or drawables with a number that isn't finite, ${halves} half floats past their range, ${odd.length} solid boxes not finite`);
   const after = [...was].filter(([run]) => run.E).map(([run, at]) => [at, top(run)]);
   add('a city let go of gives back all its memory', after.length && after.every(([a, b]) => a === b), after.map(([a, b]) => `the heap's next free place: ${a} before, ${b} after`).join('; '));

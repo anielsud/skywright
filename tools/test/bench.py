@@ -47,7 +47,7 @@ SETUP = """(() => { const C = __sky.gfx.core, B = __bench; B.render = 0; B.calls
 
 # per-frame updates timed per call (tag: path from F, the flight): installed once the flight's World is up; World.later's
 # entries (run once each, after the start) are timed as each is taken off the queue, each tagged by the start of its source
-WATCH = {'world': 'world', 'roads': 'world.roadGroup.userData', 'city': 'world.towns.city', 'towns': 'world.towns', 'flora': 'world.flora', 'traffic': 'traffic'}
+WATCH = {'world': 'world', 'city': 'world.towns.city', 'towns': 'world.towns', 'flora': 'world.flora', 'traffic': 'traffic'}
 SPY = """(() => { const F = __sky.F, W = F?.world; if (!W) return null;
   const S = (window.__spy ??= { t: {}, frameMax: 0, frameAt: 0, t0: performance.now(), on: true }), now = () => performance.now();
   const rec = (tag, d) => { if (!S.on) return; const e = (S.t[tag] ??= { ms: 0, n: 0, max: 0, at: 0, over50: 0, last: 0 }); e.ms += d; e.n++; if (d > e.max) { e.max = d; e.at = (now() - S.t0) / 1000; } if (d > 50) e.over50++; if (d > 1) e.last = now(); };

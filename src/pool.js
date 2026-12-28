@@ -6,12 +6,12 @@
 //    applying replies than they saved. Settings > Background threads still picks 2 or 4.
 //  - Made once a session and kept (main.js asks for it when a flight starts, while the place's data downloads: a module
 //    worker made while the main thread is busy can't load its script till it's free, #371).
-//  - The city, the roads and flora hold a worker for a job; the layout's chunks and the new ground's squares go to the least loaded. What a client has sent a worker
+//  - The city and flora hold a worker for a job; the ground's squares go to the least loaded. What a client has sent a worker
 //    before (a city's records, the facade programs) is the client's per worker (lane.st).
 import { isShared } from './ground.js';
 import { noWorld } from './worldK.js';
 import { CREW } from './crewK.js';
-import { TALK, inPlace, groundIn, chunkIn, chunkOut, tileIn, tileOut, squareIn, squareOut, forget, GROUND, ASKS } from './jobsK.js';
+import { TALK, inPlace, groundIn, tileIn, tileOut, squareIn, squareOut, forget, GROUND } from './jobsK.js';
 
 const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 export const AUTO_POOL = COARSE ? 1 : Math.max(1, Math.min(4, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2));
@@ -63,16 +63,16 @@ class Pool {
   // an answer: to be taken in, unless nobody wants it any more; then all of its client's that are there, lowest number first
   back(d, W) {
     const { n, r } = d; if (!n) { console.warn(`[stream pool] ${d.kd}:`, r.why); return; } const s = this.sent.get(n); if (s?.C === CREW) { this.sent.delete(n); CREW.back(this.q, n, r); return; } /* (the C++'s own: kern/crew.h takes it in) */
-    if (!this.E.jqBack(this.q, n, r.end)) { this.sent.delete(n); return; } if (!s) return; if (r.end === ASKS) { s.C.told(s.C.lanes[W.i].talk.in(s.o, r), W.i); return; }
+    if (!this.E.jqBack(this.q, n, r.end)) { this.sent.delete(n); return; } if (!s) return;
     s.r = r; for (let k; (k = this.E.jqNext(this.q, s.C.g));) { const a = this.sent.get(k); this.sent.delete(k); if (a) { const L = a.C.lanes[a.W.i]; a.C.told(L.talk.in(a.o, a.r), a.W.i); } }
   }
-  // the World's ground to worker W, once a worker a World (kern/jobGround.h: every job there stands on it), with the baked layout's active chunks and the outer tiles, then
+  // the World's ground to worker W, once a worker a World (kern/jobGround.h: every job there stands on it), with the outer tiles and the squares, then
   // each as it comes or goes; false: none to share (not cross-origin isolated), the client answers for the heights
   groundTo(W, world) {
     const g = world.ground; if (!g?.Hh || !isShared(g.Hh)) return false; if (W.groundOf === g) return true;
     W.groundOf = g; for (const o of groundJobs(world)) this.tell(W, o);
     if (this.watched !== world) { this.watched = world; const all = (o) => { if (this.watched === world) this.ground(g, o); };
-      world.layout?.onChunk((c, on) => all(on ? chunkIn(world.layout.physData(c)) : chunkOut(c.ix, c.iz))); world.tiles?.onTile((t, on) => all(on ? tileIn(t) : tileOut(t.i, t.j))); }
+      world.tiles?.onTile((t, on) => all(on ? tileIn(t) : tileOut(t.i, t.j))); }
     return true;
   }
   tell(W, o) { this.post(W, 0, { kind: GROUND, ...o }, 'ground'); }
@@ -85,8 +85,8 @@ class Pool {
   forget(world) { if (this.watched === world) this.watched = null; const g = world.ground; if (!g) return; for (const W of this.ws) if (W.groundOf === g) { W.groundOf = null; this.tell(W, forget()); } }
 }
 
-// a World's ground as jobs, in order: its arrays (shared), the outer tiles built, the layout's active chunks, the new ground's squares
-export function groundJobs(world) { const LY = world.layout, TL = world.tiles; return groundIn(world.ground, LY ? [...LY.active.values()].map((c) => LY.physData(c)) : [], TL?.size || 0, TL ? [...TL.tiles.values()] : [], world.squares?.message() || null); }
+// a World's ground as jobs, in order: its arrays (shared), the outer tiles built, the squares
+export function groundJobs(world) { const TL = world.tiles; return groundIn(world.ground, TL?.size || 0, TL ? [...TL.tiles.values()] : [], world.squares?.message() || null); }
 
 let P; // (null: no Worker here (Node))
 // (World.dispose: the pool's hold on that World let go; nothing made if there's no pool yet)
@@ -98,7 +98,7 @@ export function streamPool() { return (P = typeof Worker === 'undefined' ? null 
 // A client of the pool: one streamer of a World (a generation of the queue's), a lane a worker; or (under the test stepper, and in Node) the same jobs done here, one lane: the tests drive
 // the play path, the same way on any machine (#402).
 //  claim(tag, max): a worker to itself for a job, at most max with this tag at once; null: none now, ask again next frame. claimOn(lane, tag): that one or none
-//  send(m): a small job, to the least loaded. waits: it counts as waiting there (a chunk of the layout's)
+//  send(m): a small job, to the least loaded. waits: it counts as waiting there
 //  release(lane): the job done or given up. A reply still on its way is dropped
 //  A lane: postMessage(m) (a message of its talker's, jobsK.js TALK), st (what this client has sent that worker), tag.
 // onReply(data, lane): its reply; data.dead: the worker failed (the client gives up its job there; lost: how many it had there).

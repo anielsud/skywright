@@ -1,7 +1,7 @@
 // Bakes a city's landmark bridges (bridgeDetail.mjs, bridgeLow.mjs) and the Statue of Liberty's pedestal into models the game only
 // loads (src/bridges.js has the file's layout): assets/real/<id>/bridges.bin.gz for Medium and up, bridges-low.bin.gz for Low. They stand
-// round the decks of the stored squares (bridgeDeck.mjs; where there are none, on the network's) and on the ground: after new squares or a new
-// network bake, or a change to a bridge, run this again (the suite `bridges` fails until then).
+// round the decks of the stored squares (bridgeDeck.mjs) and on the ground: after new squares or a change to a bridge, run this again. (What is
+// stored was made at the tag old-roads, where the ground had the old roads' levels: made again now some feet, the tramway's towers most, move by up to 4 m.)
 //   node --import ./tools/test/node/setup.mjs tools/bake/bridges.mjs [place ...]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,8 +19,8 @@ export const PLACES = ['nyc'];
 // A cable car whose towers are built: its line in osm.json's 'cables' (the one ending there), and the cables' height over the ground at
 // each inner point of it (the Roosevelt Island Tramway from Manhattan: the York Avenue tower is its tallest, 76 m)
 const TRAMS = { nyc: { from: [-5242.5, 5390.2], heights: [45, 76, 57], feet: [[3.5, 2, 0.5], [3.5, 2.4, 0]] } };
-// Main spans osm.json's 'bridges' has in the wrong place (it is the network bake's too, so it stays as it is): from tower to tower as the
-// city's lidar of the bridge decks has them (tools/roads/dsm_fetch.py: the highest points near the deck, two peaks a span apart).
+// Main spans osm.json's 'bridges' has in the wrong place (so it stays as it is): from tower to tower as the
+// city's lidar of the bridge decks has them (the highest points near the deck, two peaks a span apart).
 // Throgs Neck's record is a chord across the curve of its approach, 600 m off; the other two are 12 and 11 m off along the bridge
 const SPANS = { nyc: {
   'Throgs Neck Bridge': { a: [4480.4, -6136.8], b: [4775.2, -5673.7], ya: 47.5, yb: 47.5, span: 549 },
@@ -44,9 +44,9 @@ const same = (a, b) => a.length === b.length && a.every((q, i) => q.equals(b[i])
 // low: Low's file, else the others'. What it holds: { H: its header, body, cuts }
 export async function bridgesOf(world, low, id) {
   const bridges = world.real.osm.bridges.map((b) => ({ ...b, ...SPANS[id]?.[b.name] })), fits = await deckFits(id, bridges, reaches());
-  const LM = world.towns.landmarks, osm = world.real.osm, H = { pq: PQ, meshes: [], cables: [], boxes: [] }, parts = [], cuts = []; let len = 0;
+  const osm = world.real.osm, H = { pq: PQ, meshes: [], cables: [], boxes: [] }, parts = [], cuts = []; let len = 0;
   const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), at = len; parts.push(b, Buffer.alloc((4 - (b.length % 4)) % 4)); len += b.length + ((4 - (b.length % 4)) % 4); cuts.push(at); return at; };
-  const lmAt = (boxes) => ({ w: world, boxes, fits, obox: (cx, cz, ux, uz, hl, hw, y0, y1) => [cx, y0, cz, y1 - y0, Math.hypot(hl, hw), ux, uz, hl, hw], deckAt: (x, z, y) => LM.deckAt(x, z, y) });
+  const lmAt = (boxes) => ({ w: world, boxes, fits, obox: (cx, cz, ux, uz, hl, hw, y0, y1) => [cx, y0, cz, y1 - y0, Math.hypot(hl, hw), ux, uz, hl, hw], deckAt: () => null });
   // levels: lists of quads, each drawn with those before it. The file has a stream's levels one after another: a tier opens, and sends, the first few of each
   const mesh = (name, c, levels, more = {}) => {
     const n = []; let k = 0; for (const L of levels) n.push((k += L.length)); const all = levels.flat(), at = {}; let o = 0;

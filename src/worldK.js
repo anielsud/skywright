@@ -1,51 +1,42 @@
 // What the game stands on and runs into, in compiled code (kern/game.cpp, kern/world.h): World.groundAt, maxGround, surfRay and
 // surfPoint. The World's ground is put in once (groundK.js) with the water, the paving, the decks, the launch pad and the
-// built structures; the baked layout's chunks as something first stands on them, taken out as the layout drops them.
+// built structures; the squares lie there already (squares.js).
 // The vehicles fly in the same module (flightK.js), so what they ask of the ground never leaves it.
 import * as THREE from 'three';
 import { WASM } from '../vendor/kern/game.js';
 import { KMOD, putIn } from './kernMod.js';
 import { guest, finish, share } from './lentK.js';
 import { IDS } from './penIds.js';
-import { GroundK, GRID, TODAY } from './groundK.js';
+import { GroundK } from './groundK.js';
 import { HitsK } from './hitsK.js';
 import { mappedIn, mappedOf } from './mapped.js';
 import { hereOf, hereGone } from './fieldK.js';
 import { doIn, homeIs } from './worksK.js';
 import { asked } from './doors.js';
-import { crossing } from './netK.js';
 import { textAt } from './placeK.js';
 import { FACADES } from './facades.js';
 
 export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
-const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), akey = (i, j) => (i + 32768) * 65536 + (j + 32768), NONE = { H: null };
+const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), NONE = { H: null };
 
 export class WorldK extends GroundK {
-  // w's: the place it was built in (kern/place.h), which it keeps. (A test's World, built by the page: made again when its grids or roads are)
+  // w's: the place it was built in (kern/place.h), which it keeps. (A test's World, built by the page: made again when its grids are)
   static of(w) {
     const G = w.ground || NONE; let k = w.kern;
-    if (!k || k.H !== G.H || k.Hh !== G.Hh || k.rs !== G.rs || k.cityD !== G.cityD || k.real !== w.real || k.areas !== w.net?.areas) k = make(w);
+    if (!k || k.H !== G.H || k.Hh !== G.Hh || k.cityD !== G.cityD || k.real !== w.real || k.areas !== w.net?.areas) k = make(w);
     k.hits.look(); return k;
   }
-  // stands: its build has put all of it in (kern/placeStand.h): else (a World of the tools' own roads; the tests', made again) from what the page has
+  // stands: its build has put all of it in (kern/placeStand.h): else (the tests', made again) from what the page has
   constructor(w, E, stands = false) {
     super(w.ground || NONE, E, stands); this.w = w; this.hits = new HitsK(this); /* (what stands about in it) */ this.real = w.real; this.areas = w.net?.areas; this.O = E.answer() >>> 0; this.before = []; /* (its places before, while it was being built) */ this.ends = new Set(); /* (what is drawn out of it, to be let go of first: thingsK.js) */
     const loc = w.loc, C = w.real?.cover, p = (A) => putIn(E, A);
-    this.mapped = true; /* (woodsK.js: not again) */ if (!stands) { E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(loc.desert ? 1 : 0, C?.n || 0)), C ? w.real.coverAt?.() || p(C.d) : 0); mappedIn(E, mappedOf(w)); if (this.rs) E.decksSet(); }
-    const LY = w.layout; if (LY) { LY.kernOf = this; if (LY.p && !stands) E.lyHere(LY.p); if (!LY.kernTold) { LY.kernTold = true; LY.onChunk?.((c, on) => { const k = LY.kernOf, key = akey(c.ix, c.iz), s = k?.at.get(key); if (!on && s) k.out(key, s); if (c.wallSeg) k?.hits.laid(c, on); }); } }
+    this.mapped = true; /* (woodsK.js: not again) */ if (!stands) { E.worldSet(p(F(w.waterLevel, loc.rwyH, loc.snowline ?? NaN, C?.x0 || 0, C?.z0 || 0, C?.size || 1)), p(I(loc.desert ? 1 : 0, C?.n || 0)), C ? w.real.coverAt?.() || p(C.d) : 0); mappedIn(E, mappedOf(w)); }
   }
   in(A) { this.E.areset(); return putIn(this.E, A, this.E.aalloc); }
-  // a layout chunk wanted at once: in, if the layout has its surface
-  chunk(i, j) {
-    const L = this.w.layout, c = L?.on ? L.chunkAt(i, j) : null, m = c?.m.fine; if (!m || !c.phys) return 0; const k = akey(i, j), s = this.at.get(k); if (s) this.out(k, s);
-    this.use++; this.room(); this.slot(k, { L: { x0: c.x0 ?? c.L.x0, z0: c.z0 ?? c.L.z0 }, m, ix: c.phys }); return 1;
-  }
   // the World is gone, or this is made again: nothing of it held
-  gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; if (w.layout?.kernOf === this) w.layout.kernOf = null; w.kern = null; this.hits = this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = this.rs = null; this.at.clear(); this.slots = []; }
-  end() { const { E, w } = this; for (const f of [...this.ends]) f(); this.gone(); finish(E); for (const r of this.before) { const e = r.deref(); if (e) finish(e); } this.before = []; if (w) { hereGone(w); w.net?.cols?.K?.end(); /* (its roads') */ } }
+  gone() { const w = this.w; if (!w) return; if (w.ground?.kern === this) w.ground.kern = null; w.kern = null; this.hits = this.link.k = this.link.w = this.link.E = this.w = this.G = this.real = this.areas = null; }
+  end() { const { E, w } = this; for (const f of [...this.ends]) f(); this.gone(); finish(E); for (const r of this.before) { const e = r.deref(); if (e) finish(e); } this.before = []; if (w) hereGone(w); }
   free() {} // (gone's: the game's module isn't shared)
-  begin() { this.use++; } // (its chunks are the layout's: told of what goes)
-  heights(P, mode) { return super.heights(P, mode === GRID ? TODAY : mode); } // (Ground.many here: the page's Ground has no chunks)
   get o() { const b = this.E.memory.buffer; return this.buf === b ? this.f : ((this.buf = b), (this.f = new Float64Array(b, this.O, 16))); } // (all of it: kern/flight.h O)
   ground(x, z, y) { this.E.at(x, z, y); const r = this.o; return { h: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
   ray(o, d, len) { if (!this.E.ray(o.x, o.y, o.z, d.x, d.y, d.z, len)) return null; const r = this.o; return { t: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; }
@@ -53,8 +44,8 @@ export class WorldK extends GroundK {
 }
 // What the module asks of the page (its imports): through one holder, emptied when the World goes, so that nothing the browser
 // keeps of a module keeps a World. ASK: the vehicles' env while one is stepped (flightK.js): a stand-in's ground (0), top (1)
-// and wind (2). street: the traffic being stepped (trafficK.js asked); play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked); living: the crowd or the trees whose frame it is (peopleK.js, flora.js: kern/living.h); step: the flight being stepped (roundK.js: kern/step.h); squares: their files (squares.js); crew: the workers (crewK.js)
-export const ASK = { env: null, street: null, play: null, folk: null, live: null, yard: null, living: null, step: null, files: null, squares: null, crew: null }; const _p = new THREE.Vector3();
+// and wind (2). play: the flight whose frame it is (hitsK.js); folk: the people's module, once there is one (crew.js); live: a vehicle's needles moved (displays.js); yard: the hangar's vehicle (hangar.js asked); living: the trees whose frame it is (flora.js: kern/living.h); step: the flight being stepped (roundK.js: kern/step.h); squares: their files (squares.js); crew: the workers (crewK.js)
+export const ASK = { env: null, play: null, folk: null, live: null, yard: null, living: null, step: null, files: null, squares: null, crew: null }; const _p = new THREE.Vector3();
 async function late(id, path) {
   let b = null; try { const r = await fetch(path); if (r.ok) b = new Uint8Array(await r.arrayBuffer()); else console.warn(`${path}: ${r.status}`); } catch (e) { console.warn(path, e); }
   const { E } = noWorld(), p = b ? E.fileRoom(b.length) >>> 0 : 0; if (p) new Uint8Array(E.memory.buffer, p, b.length).set(b); if (!E.ldLate(id, p ? 0 : 1, p, b?.length || 0)) console.warn(`${path} is broken`);
@@ -85,24 +76,23 @@ function start() {
   };
   const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */
   try {
-    raw = guest('game', WASM, { ids: IDS.take, now: (p) => { cur = p >>> 0; }, /* (a frame goes from place to place: kern/show.h) */ chunk: back((at, i, j) => (at.k ? at.k.chunk(i, j) : 0)), outside: back((at, h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity)), raw: back((at, h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0)), land: back((at, h, x, z) => at.w?.real?.height(x, z) ?? 0), /* (these three: a stand-in's; a World's own module is asked straight: make) */
+    raw = guest('game', WASM, { ids: IDS.take, now: (p) => { cur = p >>> 0; }, /* (a frame goes from place to place: kern/show.h) */ outside: back((at, h, x, z) => (at.w?.ground ? at.w.ground.outside(x, z) : -Infinity)), raw: back((at, h, x, z) => (at.w ? at.w.rawHeight(x, z) : 0)), land: back((at, h, x, z) => at.w?.real?.height(x, z) ?? 0), /* (these three: a stand-in's; a World's own module is asked straight: make) */
       door: back((at, who, what, a, b, c, d) => asked(who, what, a, b, c, d)), /* (what streams the ground) */
-      clock: () => performance.now(), /* (kern/tunnelRun.h) */ m_tan: Math.tan, m_atan2: Math.atan2, m_near: crossing, /* (kern/netPage.h) */
-      fileAsk: back((at, id, path) => (id >>> 30 ? ASK.squares : ASK.files).ask(id >>> 0, textAt(raw, path))), /* (from 1 << 30 on, a square's, kern/squareRun.h, or an old street's, cityHost.h) */ crewPost: back((at, o) => ASK.crew.post(o >>> 0, at.w)), crewBuf: (n, k, at, bytes, to) => ASK.crew.buf(n, k, at >>> 0, bytes >>> 0, to >>> 0), crewDrop: (n) => ASK.crew.drop(n), crewIdle: (of) => ASK.crew.idle(of), /* (the workers: kern/crew.h, crewK.js) */
+      clock: () => performance.now(), /* (kern/tunnelRun.h) */ m_tan: Math.tan, m_atan2: Math.atan2,
+      fileAsk: back((at, id, path) => (id >>> 30 ? ASK.squares : ASK.files).ask(id >>> 0, textAt(raw, path))), /* (from 1 << 30 on, a square's, kern/squareRun.h) */ crewPost: back((at, o) => ASK.crew.post(o >>> 0, at.w)), crewBuf: (n, k, at, bytes, to) => ASK.crew.buf(n, k, at >>> 0, bytes >>> 0, to >>> 0), crewDrop: (n) => ASK.crew.drop(n), crewIdle: (of) => ASK.crew.idle(of), /* (the workers: kern/crew.h, crewK.js) */
       placeDoes: back((at, n, what, k, x) => ASK.files.does(n >>> 0, what, k, x)), /* (a place's files: kern/placeFiles.h, realworld.js) */
       lateAsk: (id, path) => { if (typeof process === 'undefined') late(id >>> 0, textAt(raw, path)); }, /* (a file asked for once a World stands: kern/placeTrees.h; the Node worlds do without) */
-      ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), living: back((at, what, a, b, c, d) => ASK.living.asked(what, a, b, c, d) ?? 0), step: back((at, what) => ASK.step(what)), street: back((at, what, a, b, c, d) => ASK.street.asked(what, a, b, c, d) ?? 0) });
+      ask: back(ask), works: back((at, k, V, what, part, w, amount, seed) => doIn(k, V >>> 0, what, part, w >>> 0, amount, seed)), folk: (s, n) => ASK.folk.fkSit(s, n), figure: (what, f, d) => ASK.folk.fkFigure(what, f, d), live: back((at, dials, dt) => ASK.live(dials >>> 0, dt)), yard: back((at, what, p) => ASK.yard?.(what, p >>> 0) ?? 0), living: back((at, what, a, b, c, d) => ASK.living.asked(what, a, b, c, d) ?? 0), step: back((at, what) => ASK.step(what)) });
     if (!raw) throw new Error('no WebAssembly here'); FACADES.of(raw); return { E: share(raw, functions(BARE)) };
   } finally { KMOD.on = on; }
 }
 // a World's place (the trees and a city's buildings are the session's, and read from it: kern/hits.h). The one it had before, if this is it made again, goes with it: what moves over still reads it (keptK.js)
 const leaving = (p) => () => { go(0); raw.worldEnd(p); AT.delete(p); };
-// a place with no World in it (yet): the module's functions as of it, till nothing holds them or they're finished with (lentK.js finish). A road network is kept in one of its own (netK.js)
+// a place with no World in it (yet): the module's functions as of it, till nothing holds them or they're finished with (lentK.js finish).
 export function ownPlace() { noWorld(); const p = raw.worldNew() >>> 0; if (!p) throw new Error('too many places'); return heldPlace(p); }
-// the same, of one the C++ has made and given out
 export function heldPlace(p) { const at = { p, k: null, w: null, here: null }, E = functions(at); AT.set(p, new WeakRef(at)); HOLD.set(E, at); return share(raw, E, leaving(p)); }
 function make(w) {
-  const old = w.kern, B = w.building; if (old && B?.E === old.E) throw new Error('a World\'s grids or roads were changed after it was built: what stands in its place would be lost'); const E = B && !B.stood ? B.E : ownPlace(), at = HOLD.get(E); at.w = w; at.here = hereOf(w); if (B) B.stood = true; /* (the place its build was in, once) */
+  const old = w.kern, B = w.building; if (old && B?.E === old.E) throw new Error('a World\'s grids were changed after it was built: what stands in its place would be lost'); const E = B && !B.stood ? B.E : ownPlace(), at = HOLD.get(E); at.w = w; at.here = hereOf(w); if (B) B.stood = true; /* (the place its build was in, once) */
   const stands = E === B?.E && !!B.is.stands; if (at.here && !stands) E.hereIn(at.here.p); old?.gone(); const k = (at.k = w.kern = new WorldK(w, E, stands)); k.link = at; if (old) { k.ends = old.ends; k.before = [...old.before, new WeakRef(old.E)]; }
   if (w.ground) { w.ground.kern?.free(); w.ground.kern = k; if (w.squares) w.ground.sq = w.squares.E; } if (!stands) w.squares?.into(k.E); return k;
 }

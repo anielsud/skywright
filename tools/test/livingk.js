@@ -49,7 +49,7 @@ class Ears {
 }
 
 export async function runCase(c, { presets }) {
-  let W = null; if (c.world) { const { worldAt, nodeWorld } = await import('./node/world.mjs'), lazy = globalThis.SKY_LAYOUT_LAZY; if (c.what !== 'sounds') W = (await worldAt(c.world)).world; else { globalThis.SKY_LAYOUT_LAZY = false; try { W = (await nodeWorld(c.world, 'low')).world; } finally { if (lazy === undefined) delete globalThis.SKY_LAYOUT_LAZY; else globalThis.SKY_LAYOUT_LAZY = lazy; } } } // (the sounds go all over the place: its roads' chunks all made)
+  let W = null; if (c.world) W = (await (await import('./node/world.mjs')).worldAt(c.world)).world;
   const go = async () => { W?.reset(); const K = new Check(), need = await ({ sounds, motors, callouts, race, landing, sight, lamps })[c.what](K, W, presets, c); return { K, need }; };
   const { K, need } = await go(), missing = Object.entries(need).filter(([k, n]) => !((K.seen[k] || 0) >= n)).map(([k, n]) => `${k} ${K.seen[k] || 0} of ${n}`), out = [];
   out.push({ name: `${c.id}: every number finite, nothing out of place`, ok: !K.bad.length && K.n > 0, why: K.bad.join('; ') || ` (${K.n} numbers)` });
@@ -78,9 +78,9 @@ async function sounds(K, W, presets, c) {
   for (const n of pick) { const d = presets.find((p) => p.name.toLowerCase().includes(n.toLowerCase())) || presets[fly.length * 3]; const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot); fly.push({ name: n, remote: { ac } }); }
   const B = new WorldSound(b), H = as(() => SEED, () => new Hears(W, T)), cam = V(), at = V(), g = (x, z) => Math.max(W.heightAt(x, z), W.waterLevel);
   // where it goes: [x, z, metres up or null: a height of its own, y], a second or more at each, moving on slowly
-  const cars = T.vehicles.cars, towns = W.net?.towns || [], falls = c.world === 'lauterbrunnen' ? [[8674, 4540], [11170, 5977], [10807, 7136]] : [], rails = (W.real?.osm?.rails || []).filter((r) => !r[4]).map((r) => r[2]), spots = [];
+  const cars = T.vehicles.cars, towns = (W.real?.osm?.places || []).map((q) => ({ x: q[1], z: q[2] })), falls = c.world === 'lauterbrunnen' ? [[8674, 4540], [11170, 5977], [10807, 7136]] : [], rails = (W.real?.osm?.rails || []).filter((r) => !r[4]).map((r) => r[2]), spots = [];
   const river = (W.real?.rivers || []).flat(); const peaks = []; for (let k = 0; k < 4000; k++) { const x = ((k * 37) % 63 - 31) * 180, z = ((k * 53) % 61 - 30) * 180; peaks.push([W.heightAt(x, z), x, z]); } peaks.sort((p, q) => q[0] - p[0]);
-  spots.push([0, 200, 5], [200, 900, 60]); for (let k = 0; k < 10; k++) spots.push(() => { const q = cars[(k * 7) % cars.length]; T.vehicles.where(q, at); return [at.x + 20, at.z + 10, 12]; }); for (const t of towns.slice(0, 4)) spots.push([t.c.x + 40, t.c.z, 25]);
+  spots.push([0, 200, 5], [200, 900, 60]); for (let k = 0; k < 10; k++) spots.push(() => { const q = cars[(k * 7) % cars.length]; T.vehicles.where(q, at); return [at.x + 20, at.z + 10, 12]; }); for (const t of towns.slice(0, 4)) spots.push([t.x + 40, t.z, 25]);
   for (let k = 0; k < 7; k++) spots.push(() => { const f = T.flocks[k].c; return [f.x + 40, f.z, null, f.y + 10]; }); for (const f of falls) spots.push([f[0] + 260, f[1] + 40, 90], [f[0] + 1300, f[1] + 40, 500]); for (let k = 0; k < 3 && rails.length; k++) { const r = rails[(k * 11) % rails.length]; spots.push([r[0] + 400, r[1] + 100, 40]); }
   for (let k = 0; k < 5 && river.length; k++) { const r = river[(k * 97) % river.length]; spots.push([r.x + 60, r.z + 20, 8]); } spots.push([peaks[0][1] + 150, peaks[0][2], null, peaks[0][0] - 20], [peaks[40][1] + 150, peaks[40][2], null, peaks[40][0] - 20], [500, 500, 2400], [-1500, 900, 1100], [-1095, -1243, 12]);
   spots.push(() => { const p = T.pattern?.pos || at; return [p.x + 90, p.z, null, p.y + 5]; }, () => { const p = T.heli?.pos || at; return [p.x + 60, p.z, null, p.y + 10]; });

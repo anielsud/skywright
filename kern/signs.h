@@ -121,7 +121,7 @@ struct Signs {
   // ---- the streets' (whole numbers as tools/realworld/signs.py has them)
   // a post stands past the kerb along its corner's bisector (as the signals' poles do), or 9 m out where there's no baked street
   static V3 postAt(double x, double z, double bx, double bz, bool* found = 0) { // (found: is there a corner that way?)
-    double d = 9; if (Crowd::kindAt(x, z) >= 0) { bool was = false; for (double s = 0; s < 40; s += 0.25) { const int k = Crowd::kindAt(x + bx * s, z + bz * s); if (k < 0) break; const bool road = /* (tarmac or kerb: layout/format.js KIND) */ k == 2 || k == 3; if (road) was = true; else if (was) { d = s + 0.9; if (found) *found = true; break; } } }
+    double d = 9; if (Crowd::kindAt(x, z) >= 0) { bool was = false; for (double s = 0; s < 40; s += 0.25) { const int k = Crowd::kindAt(x + bx * s, z + bz * s); if (k < 0) break; const bool road = /* (tarmac or kerb: squares.h Kind::old) */ k == 2 || k == 3; if (road) was = true; else if (was) { d = s + 0.9; if (found) *found = true; break; } } }
     x += bx * d; z += bz * d; return {x, gridAt(x, z), z};
   }
   double wide(int name, double gh) const { double w = 0; for (int k = nameAt[name]; k < nameAt[name + 1]; k++) w += adv[text[k]]; return w / 64 * gh; }

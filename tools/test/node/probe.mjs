@@ -11,7 +11,7 @@
 //
 // A probe is an ES module whose default export is called with { worlds, w: first World, at(place), THREE, log }
 // (worlds: place -> { world, env, ms } as worldAt gives), src(name) and may return anything JSON-able, which is
-// printed. `await src('roadgrade.js')` gives the game's module: the SAME instance the Worlds were built with. A served world is
+// printed. `await src('world.js')` gives the game's module: the SAME instance the Worlds were built with. A served world is
 // the code as it was when the server started: after changing src/, restart the server (or use `once`).
 import { readdirSync, readFileSync, writeFileSync, copyFileSync, existsSync, renameSync, mkdirSync } from 'node:fs';
 import { resolve, basename, join } from 'node:path';

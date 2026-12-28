@@ -3,14 +3,14 @@
 //            nothing within a hand of the water), what is beside each of its sides, and the old terrain's heights along those that no square is beside. A stored square of such a place
 //            has one too, before its file: for its normals along its border
 //   border   the points of a side, worked out from what both squares beside it know alike, so that they are the same in both, to the cm, and in each one's near and far make:
-//              beside a stored square   where the grid's lines cross the border, all of them: the stored one's border was made so when it was baked (tools/bake/layout_squares.cpp)
+//              beside a stored square   where the grid's lines cross the border, all of them: the stored one's border was made so when it was baked (tag old-roads)
 //              between two made ones    of those the ones it takes to stay within NEAR_CM
 //              beside no square         the old terrain's heights as they are here now (they are not the same at each quality)
 //   make     the border's points joined (Delaunay), then the grid's point farthest off the triangle it is over put in, till none is over FAR_CM off, nor any edge where it crosses a line of the grid: the far make; and on, to NEAR_CM: the
 //            near one. So the far make's points are the near one's too, and a near square's worker finds the very far make that is in, without being sent it
 //   creases  a cell of the grid is two triangles, split along one diagonal or the other, which on a cliff are metres apart. The place's baked ground had each split some way, no rule to it: where it matters
 //            the index says which (squares_index.mjs x), and the middle of such a cell, on that diagonal, is a point the triangles must be as near to as to the grid's own
-//   lifts    a place's fine cliffs (tools/realworld/cliffs.py: how much higher or lower than the grid the rock is, on a lattice of sub steps a cell, only in the cells that have any). The grid's height with
+//   lifts    a place's fine cliffs (tag old-roads, tools/realworld/cliffs.py: how much higher or lower than the grid the rock is, on a lattice of sub steps a cell, only in the cells that have any). The grid's height with
 //            that on it is the ground's, for all of the above: along a border the lattice's crossings are points too, those it takes to stay within EDGE_CM, whatever the level, so that every square goes on
 //            fitting every other; inside, the lattice's points are looked at as the grid's are, to LIFT_CM of the level (Settings, Cliff detail). A cell with any has no crease
 //   heights  whole cm; along borders even ones, so that a square whose heights are told in steps of 2 cm (Head::up: over 655 m from its lowest point to its highest) fits one that isn't

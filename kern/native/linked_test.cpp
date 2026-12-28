@@ -1,5 +1,5 @@
 // Every module of the game's C++ linked into one program (build.sh), its job modules doing real work: the stream workers' jobs through their one door (kern/jobs.cpp):
-// the ground of New York and the other places, roads, railways, what grows, buildings; packed files opened (kern/inflate.cpp), a picture painted (kern/paint.cpp). dump.mjs wrote the
+// the squares of New York and the other places, railways, what grows, buildings; packed files opened (kern/inflate.cpp), a picture painted (kern/paint.cpp). dump.mjs wrote the
 // jobs down, with what the browser's build answered to each. First one thread does them all, then several at once, every other time each at another kind: every byte the same,
 // every time. What a job stands on is one copy for all of them, in memory nobody can write to (a write there ends the program).
 // Then as the app will: the queue (kern/queue.h) hands the jobs to two threads and says when a piece of ground may be freed, and it is, at once (a read of it after ends the program).
@@ -26,7 +26,7 @@ typedef unsigned int u32; typedef unsigned short u16; typedef unsigned char u8; 
 struct Ext { uptr at, n; }; struct Buf { i32 bytes, shared, from, n; }; struct Piece { uptr at; i32 bytes, to; }; struct Out { i32 bufs, pieces; const Buf* buf; const Piece* piece; const char* why; }; // (kern/jobs.cpp JobExt, JobBuf, JobOut)
 extern "C" {
 void kernThreadBegin(); void kernThreadEnd(); double p_clock();
-int build_jobRun(int, const u8*, u32, Ext*, int); const Out* build_jobAnswer(); void build_jobOver(); double* build_layoutJob();
+int build_jobRun(int, const u8*, u32, Ext*, int); const Out* build_jobAnswer(); void build_jobOver();
 u32 inflate_room(); i32 inflate_gunzip(const u8*, u32, u8*, u32); void* inflate_xhalloc(u32); void inflate_xhfree(void*); void paint_reset(); struct Cx; Cx* paint_waves(int, const double*, int, const Cx*); void paint_normals(int, const Cx*, double, u8*);
 void* game_jqNew(int); void game_jqFree(void*); int game_jqBegin(void*); void game_jqEnd(void*, int); int game_jqAsk(void*, int, int, int, int, int, int, double, double); int game_jqWorker(void*, int); int game_jqBack(void*, int, int); int game_jqNext(void*, int);
 void game_jqDone(void*, int); void game_jqSent(void*, int); void game_jqDid(void*, int); void game_jqLeaving(void*, int); int game_jqGone(void*); int game_jqJobs(void*);
@@ -35,9 +35,8 @@ void* game_wxNew(u32); void game_wxFree(void*); void game_wxHour(void*, double, 
 void game_mappedSet(const double*, const i32*, const double*, const double*, const double*, const i32*, const i32*);
 // what the modules ask of whoever runs them, and no job here does
 }
-int m_near(double, double) { abort(); }
 extern "C" void fileAsk(u32, const char*, double) { abort(); }
-enum { GROUND, CHUNK, SQUARE, NET, TILE, RAIL, WOODS, CELLS, TUFTS, CITY }; enum { ALL, SQ_IN, SQ_OUT, TILE_IN, TILE_OUT, CHUNK_IN, CHUNK_OUT, FORGET }; // (kern/jobKinds.h)
+enum { GROUND, SQUARE, RAIL, WOODS, CELLS, TUFTS, CITY }; enum { ALL, SQ_IN, SQ_OUT, TILE_IN, TILE_OUT, FORGET }; // (kern/jobKinds.h)
 
 struct File { std::string name; std::vector<u8> b; };
 static std::vector<File> PACKED; static std::atomic<int> bad{ 0 };
@@ -87,8 +86,8 @@ static void queued() {
     if (j.kind == GROUND) {
       Ground g = { {}, j }; g.j.in = shut(j.in, j.n); g.own.push_back({ (u8*)g.j.in, pages(j.n) }); for (auto& e : g.j.ext) if (e.first) { e.first = shut(e.first, e.second); g.own.push_back({ (u8*)e.first, pages(e.second) }); } held[++id] = g; const i32* h = (const i32*)g.j.in; const i32* I = (const i32*)(g.j.in + h[0]); const int op = I[0];
       const auto key = [&](int what, int a, int b, int c = 0) { return std::to_string(what) + ":" + std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(c); }; std::vector<int> go; const auto out = [&](const std::string& k) { auto f = at.find(k); if (f != at.end()) { go.push_back(f->second); at.erase(f); } };
-      const u32* H = j.ext.empty() ? 0 : (const u32*)g.j.ext[0].first; if (op == ALL || op == FORGET) { for (auto& e : at) go.push_back(e.second); at.clear(); } if (op == CHUNK_IN || op == CHUNK_OUT) out(key(CHUNK_IN, I[1], I[2])); if (op == TILE_IN || op == TILE_OUT) out(key(TILE_IN, I[1], I[2])); if (op == SQ_OUT) out(key(SQ_IN, I[1], I[2], I[3])); if (op == SQ_IN) out(key(SQ_IN, (int)H[3], (int)H[4], (int)H[5]));
-      if (op == ALL) at["all"] = id; else if (op == CHUNK_IN) at[key(CHUNK_IN, I[1], I[2])] = id; else if (op == TILE_IN) at[key(TILE_IN, I[1], I[2])] = id; else if (op == SQ_IN) at[key(SQ_IN, (int)H[3], (int)H[4], (int)H[5])] = id; else go.push_back(id); // (a message of a drop is only its own bytes)
+      const u32* H = j.ext.empty() ? 0 : (const u32*)g.j.ext[0].first; if (op == ALL || op == FORGET) { for (auto& e : at) go.push_back(e.second); at.clear(); } if (op == TILE_IN || op == TILE_OUT) out(key(TILE_IN, I[1], I[2])); if (op == SQ_OUT) out(key(SQ_IN, I[1], I[2], I[3])); if (op == SQ_IN) out(key(SQ_IN, (int)H[3], (int)H[4], (int)H[5]));
+      if (op == ALL) at["all"] = id; else if (op == TILE_IN) at[key(TILE_IN, I[1], I[2])] = id; else if (op == SQ_IN) at[key(SQ_IN, (int)H[3], (int)H[4], (int)H[5])] = id; else go.push_back(id); // (a message of a drop is only its own bytes)
       for (int w = 0; w < 2; w++) send(w, 0, g.j); for (int i : go) { if (early) free_(i); else game_jqLeaving(q, i); } continue; }
     if (j.kind == WOODS) { for (int w = 0; w < 2; w++) send(w, 0, j); continue; }
     for (int twice = 0; twice < 2; twice++) { const int n = game_jqAsk(q, gen, j.kind, 0, 1000, 1, -1, 0, 0), w = game_jqWorker(q, n); asked[n] = j; if (w == 0) w0++; send(w, n, j); sent++; } if (const int n = sent <= 42 ? game_jqAsk(q, old, j.kind, 0, 1000, 1, -1, 0, 0) : 0) { asked[n] = j; send(game_jqWorker(q, n), n, j); } if (sent > 40) game_jqEnd(q, old); /* (another World's among them, till it has gone: the last asked is still away then) */ look(false); while (sent - took > 8 && !bad) { usleep(100); look(false); } }
@@ -134,9 +133,9 @@ static void places() {
   printf("places: %d left, two at a time, %.1f MB in one at most, the session's %.0f blocks as before: %d differ\n", left + 5, most / 1e6, end.blocks, bad.load());
 }
 
-static int nThreads, rounds; static std::atomic<int> ready{ 0 }; static double* JOB[16];
+static int nThreads, rounds; static std::atomic<int> ready{ 0 }; static const Out* JOB[16];
 static void all(int th, int from) { for (int k = 0; k < 4; k++) switch ((k + from) % 4) { case 0: doors(th, 0); break; case 1: doors(th, 1); break; case 2: packed(th); break; case 3: noise(th); } }
-static void* run(void* p) { const int th = (int)(iptr)p; kernThreadBegin(); JOB[th] = build_layoutJob(); ready++; while (ready < nThreads) {} for (int r = 0; r < rounds; r++) all(th, r & 1 ? th : 0); /* (the same work at once, and other work at once) */ kernThreadEnd(); return 0; }
+static void* run(void* p) { const int th = (int)(iptr)p; kernThreadBegin(); JOB[th] = build_jobAnswer(); ready++; while (ready < nThreads) {} for (int r = 0; r < rounds; r++) all(th, r & 1 ? th : 0); /* (the same work at once, and other work at once) */ kernThreadEnd(); return 0; }
 int main(int argc, char** argv) {
   setvbuf(stdout, 0, _IOLBF, 0); { struct sigaction a = {}; a.sa_sigaction = fell; a.sa_flags = SA_SIGINFO; for (int k : { SIGSEGV, SIGBUS }) sigaction(k, &a, 0); } const std::string dir = argv[1]; nThreads = argc > 2 ? atoi(argv[2]) : 2; rounds = argc > 3 ? atoi(argv[3]) : 2; if (nThreads > 16) return 2;
   { FILE* l = fopen((dir + "/list").c_str(), "r"); if (!l) return 2; char s[300]; while (fscanf(l, "%299s", s) == 1) { FILE* f = fopen((dir + "/" + s).c_str(), "rb"); if (!f) return 2; fseek(f, 0, SEEK_END); std::vector<u8> b((size_t)ftell(f)); rewind(f); if (fread(b.data(), 1, b.size(), f) != b.size()) return 2; fclose(f); if (!strncmp(s, "jobs", 4)) readSet(s, b); else PACKED.push_back({ s, std::move(b) }); } fclose(l); }

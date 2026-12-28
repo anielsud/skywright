@@ -16,7 +16,7 @@ Both fade in by height and fade out by distance from the peaks, so the coast, it
 Deterministic: same input, same bytes. The input is the hi grid before the patch (git: the commit before #567's), e.g.
   git show <rev>:assets/real/islands/hi.bin.gz > /tmp/hi0.bin.gz
   python3 tools/realworld/peaks.py islands /tmp/hi0.bin.gz assets/real/islands/hi.bin.gz
-then re-bake the canopy (canopy.py islands) and the layout (tools/bake/all.mjs islands)."""
+then re-bake the canopy (canopy.py islands) and its squares (tools/bake/SQUARES.md, the tag old-roads)."""
 import os, sys, json
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

@@ -8,7 +8,7 @@ was over 75 degrees. swissALTI3D, box-filtered to the grid (3x3 samples over 10 
 cliffs. Weight per grid point: smoothstep 50-110 m from any road or rail (their grades, the network bake, stay as they
 were), 40-100 m from a lake, 300 m in from the edge of the tiles fetched, 1.5-2 km from the airfield, 0.8-1.2 km from
 the stunt park. Run it on the hi.bin.gz bake.py writes (it is not idempotent), then canopy.py lauterbrunnen and
-tools/bake/all.mjs lauterbrunnen.
+its squares again (tools/bake/SQUARES.md, the tag old-roads).
 
   python3 tools/realworld/swissheights.py            (fetches E 2633-2640 x N 1152-1164 km, LV95: the valley, ~130 MB)
   Needs: numpy, scipy, matplotlib, tifffile + imagecodecs (the tiles are compressed GeoTIFFs). Tiles cached in
