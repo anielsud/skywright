@@ -217,7 +217,7 @@ static int join(const string& out, const string& f0, const string& f1) {
   a.box.resize(a.h[4] * 12); const u32 head[8] = {a.h[0], a.h[1] + b.h[1], a.h[2] + b.h[2], a.h[3] + b.h[3], a.h[4] + b.h[4], a.h[5], a.h[6], a.h[7]}; string o((const char*)head, 32); o += a.kind + b.kind + a.part + b.part + a.vtx + b.vtx + a.box + b.box; while (o.size() & 3) o += '\0'; const size_t z = save(out, o); printf("%u parts in one library, %.1f KB\n", head[2], z / 1e3); return 0;
 }
 // one more set's places put into squares that have parts already (or none): each file as it is, what it has of the set's own parts taken out, theirs after the rest, numbered by where <folder>/p/names.txt has them (or put at its end).
-// For what stands alone and has no tags and no faces: street lamps (tools/bake/roadside.mjs)
+// For what stands alone and has no tags and no faces: street lamps (tag old-roads, tools/bake/roadside.mjs)
 static int add(const string& to, const string& set) {
   vector<string> names; { const string t = gz(to + "/p/names.txt"); for (size_t k = 0, q; (q = t.find('\n', k)) != string::npos; k = q + 1) names.push_back(t.substr(k, q - k)); } vector<string> kinds, order; std::map<string, Part> P; libraryOf(set, kinds, P, order); std::map<string, u16> num; std::set<u16> mine;
   for (auto& n : order) { auto i = std::find(names.begin(), names.end(), n); num[n] = (u16)(i - names.begin()); mine.insert(num[n]); if (i == names.end()) names.push_back(n); }

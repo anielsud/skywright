@@ -20,7 +20,7 @@ export const PLACES = ['nyc'];
 // each inner point of it (the Roosevelt Island Tramway from Manhattan: the York Avenue tower is its tallest, 76 m)
 const TRAMS = { nyc: { from: [-5242.5, 5390.2], heights: [45, 76, 57], feet: [[3.5, 2, 0.5], [3.5, 2.4, 0]] } };
 // Main spans osm.json's 'bridges' has in the wrong place (so it stays as it is): from tower to tower as the
-// city's lidar of the bridge decks has them (tools/roads/dsm_fetch.py: the highest points near the deck, two peaks a span apart).
+// city's lidar of the bridge decks has them (the highest points near the deck, two peaks a span apart).
 // Throgs Neck's record is a chord across the curve of its approach, 600 m off; the other two are 12 and 11 m off along the bridge
 const SPANS = { nyc: {
   'Throgs Neck Bridge': { a: [4480.4, -6136.8], b: [4775.2, -5673.7], ya: 47.5, yb: 47.5, span: 549 },

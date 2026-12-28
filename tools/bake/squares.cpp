@@ -9,7 +9,7 @@
    --low-sea: a bake with no water of its own (its index is written without --water): ground a few cm over the sea is the sea.
    --country: a place that is no city, its water the place's own over ground that goes on under it (squares.h BED): no ground is a lot, none is the sea for being low.
    A square over 655 m from its lowest point to its highest has every height even (the baker sees to that, and says so in its meshes' first number, bit 30: steps of 2 cm): it is stored in steps of 2 cm (squares.h TALL).
-   --own FOLDER: squares of a city, converted already, to each of which something is added: FOLDER/<a>_<c>.own (layout_cut.mjs --round). Written to --to, beside what is there; <folder> itself stays as it is.
+   --own FOLDER: squares of a city, converted already, to each of which something is added: FOLDER/<a>_<c>.own (tag old-roads, layout_cut.mjs --round). Written to --to, beside what is there; <folder> itself stays as it is.
    What is worked out here and not in the game: which open ground is a built block's (lots), the order the triangles are drawn in, which points are straight over another. */
 #include "../../kern/squares.h"
 #include "../../kern/fmath.h"

@@ -12,10 +12,8 @@ clear, from the air) held on its route (tools/gfx/route.js makeRoute / pose), Cl
     renderers' own counters (Classic renderer.info; New the core's stats: triangles (every shown drawable, before
     culling), visibleTriangles (after its frustum test)), and in New each layer hidden in turn (its visible triangles:
     the drop); uploads per call / target / object and how many re-sent unchanged bytes; New, the gfx calls per layer;
-  - Classic: the drawn chunks' carriageways run through src/layout/roadRecords.js at 0, 1 and 2 split rounds (#680):
-    triangles, vertices, the variables-only program's share of the area;
   - the route flown once (pacing off, New's frame policy 'always'): per-frame triangles (both counters), draws per key,
-    uploads, and the stream workers' ms per job kind (src/diag.js worker_ms_by) and the layout's worker stages.
+    uploads, and the stream workers' ms per job kind (src/diag.js worker_ms_by).
 Writes DIR/<mode>.json and prints the tables.
 """
 import argparse, asyncio, json, os, shutil, sys, tempfile, time

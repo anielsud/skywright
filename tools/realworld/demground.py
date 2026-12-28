@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """One measured ground (#603 step 2): a place's ground from the 1 m bare-earth DEM (USGS 3DEP; New York's is the city's
-2017 LiDAR, New Jersey's the state's), behind the place's switch: assets/real/<id>/roads.json "measured" (tools/roads/
-place.mjs; off for every place today). Nothing reads the DEM at runtime: it is baked into
+2017 LiDAR, New Jersey's the state's), behind the place's switch: assets/real/<id>/roads.json "measured" (a missing
+file is off). Nothing reads the DEM at runtime: it is baked into
   hi.bin.gz    the hi grid (13.7 m in New York), every point the smoothed DEM there;
   fine.bin.gz  residuals on a grid 3 times finer (4.6 m), kept in 8 x 8 blocks only where they're over "tol" (the hi
                grid misses the DEM there: slopes, embankments, trench edges), zero at the hi grid's points
                (kern/placeData.h; read where meta.json names it);
-  meta.json    "fine": "fine.bin.gz" (and "structures": "structures.json", the mapped tunnels: tools/roads/structures.py);
-  city.bin.gz  each building's ground (g0, g1: the buildings off the layout, the far city) from the two.
-Every consumer reads that one ground: the World's terrain and rawHeight (realworld.js height), the layout's natural
-ground and lattice (rules.js groundGrid f, latticeHeights, latticeGround, naturalGround: the solve, the fine and coarse
-meshes, which add the fine points where a residual is over mesh.js FINE_MIN), the network grade (netBake: fine.bin in
-its key), the buildings on the layout's surface and so physics.
+  meta.json    "fine": "fine.bin.gz";
+  city.bin.gz  each building's ground (g0, g1: the buildings no bake has fitted, the far city) from the two.
+Every consumer reads that one ground: the World's terrain and rawHeight (realworld.js height), the buildings, and what
+made the squares round the city.
 
 The prefilter (#603: the faceted ground between the Washington Heights ramps): the DEM's mean over each 4.6 m cell (3 x 3
 samples of the 2 m fetch), a 3 x 3 median (pits and spikes the bare earth leaves: removed buildings, holes under
@@ -31,8 +29,8 @@ wl + 0.35 m (no new water from the DEM's low shore).
   python3 tools/realworld/demground.py nyc --on [--areas ix0,ix1,iz0,iz1 ...]   on whatever roads.json says (scoped
                                                         bakes: blended into the base 150 m outside the areas)
 
-Then the bakes that read the ground: tools/bake/all.mjs nyc (layout, network, setbacks; scoped: layout.mjs
-nyc:ix,iz...) and canopy.py, farcity.mjs when the switch goes on for the whole place.
+Then what was made on the ground: the land round the city (tools/bake/SQUARES.md, the tag old-roads), canopy.py and
+farcity.mjs.
 
 Tiles: <repo>/.cache/dem/<id>/tiles/ (git ignores .cache; shared by worktrees: the main checkout's), 0.02 x 0.025 deg
 each at 0.00002 deg (1000 x 1250 pixels: 2.2 m north-south, 1.7 m east-west), from the National Map's 3DEPElevation
@@ -181,7 +179,7 @@ def up(A, f):
     return p
 
 def measured(id_):
-    """the per-place switch: assets/real/<id>/roads.json "measured" (tools/roads/place.mjs; a missing file is off)"""
+    """the per-place switch: assets/real/<id>/roads.json "measured" (a missing file is off)"""
     try: return json.load(open(os.path.join(REPO, 'assets', 'real', id_, 'roads.json'))).get('measured') is True
     except FileNotFoundError: return False
 
@@ -223,7 +221,6 @@ def main():
     R = Hf - up(hq, f); R[::f, ::f] = 0; Rq = np.round(R / Fc['q']).clip(-32767, 32767).astype(np.int16); del Hf, R
     fz, kept, nbk = fine_bytes(Rq, Fc, n); open(os.path.join(dr, 'fine.bin.gz'), 'wb').write(fz)
     meta = json.loads(blob(C, 'metaBase')); meta['fine'] = 'fine.bin.gz'
-    if os.path.exists(os.path.join(dr, 'structures.json')): meta['structures'] = 'structures.json'  # (the mapped structures, #603 step 4: tools/roads/structures.py; the network reads them only when meta names them)
     open(os.path.join(dr, 'meta.json'), 'w').write(json.dumps(meta, indent=1) + '\n')
     if C.get('cityBase'):  # (the ground as the runtime reads it: hi.bin.gz's 0.125 m steps plus the fine residuals kept)
         F = up(hq, f) + kept.astype(np.float32) * Fc['q']; cb, nb = city_ground(L, C, F, f); open(os.path.join(dr, 'city.bin.gz'), 'wb').write(cb); print(f'  city.bin.gz: the ground under {nb} buildings from it (only the detailed square: now city_more.py for the rest of New York, or node --import ./tools/test/node/setup.mjs tools/bake/pieces.mjs {id_})')

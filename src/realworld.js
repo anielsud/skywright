@@ -138,7 +138,7 @@ export class RealData {
   ready(dir = '') {
     const { E, meta } = this, g = E.pdReady(this.p) >>> 0; if (!g) throw new Error(dir + this.why()); const wl = this.loc.water;
     this.stream = new GeoStream(meta, null, null, null, 0, { E, p: g, wl: meta.water ?? wl }); this.stream.matchTint = () => E.pdTint(this.p);
-    this.wl = wl; this.gain = this.loc.satGain ?? 1.35; this.gainS = E.pdGain(this.p); this.structures = !!this.tables[9]; // (gain: imagery brightness, linear; per place: aerial photos come brighter than Sentinel-2. structures: whether the place's ground is the measured one, #603)
+    this.wl = wl; this.gain = this.loc.satGain ?? 1.35; this.gainS = E.pdGain(this.p); // (gain: imagery brightness, linear; per place: aerial photos come brighter than Sentinel-2.)
     const T = this.tables, side = (S) => S.size / (S.n - 1); this.hi = { ...meta.hi, sp: side(meta.hi) }; this.far = { ...meta.far, sp: side(meta.far) }; this.hiPx = { ...meta.hi, n: 2048 }; this.farPx = { ...meta.far, n: Math.min(2048, this.farBmp.width) };
     this.cover = { ...meta.hi, n: T[5] }; if (T[7]) this.fine = { f: T[6], B: T[8], n: T[7], x0: meta.hi.x0, z0: meta.hi.z0, sp: this.hi.sp / T[6] };
     const F32 = Float32Array, U8 = Uint8Array, sq = (G) => G.n * G.n; this.view(this.hi, 'H', F32, 0, sq(this.hi)); this.view(this.far, 'H', F32, 1, sq(this.far));

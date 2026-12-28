@@ -40,7 +40,7 @@ export function look(loc, T = table()) {
     return { id, kind, file: `assets/real/${id}/${K.file(dirOf(id))}`, its, game: T[id]?.[kind] || '', today, ok: !!its && its === T[id]?.[kind] && its === today };
   });
 }
-export const said = (r) => { const now = !!r.its && r.its === r.today; return `${r.file}: ${r.ok ? `stamp ${r.its}` : now ? `its stamp ${r.its} is today's, the game wants ${r.game || 'none'}: stamps.mjs --write` : `its stamp ${r.its || 'none'}, today's data and code ${r.today}, the game wants ${r.game || 'none'} (bake again: all.mjs ${r.id}; or, its contents proved the same, stamp anew: restamp.mjs ${r.id})`}`; };
+export const said = (r) => { const now = !!r.its && r.its === r.today; return `${r.file}: ${r.ok ? `stamp ${r.its}` : now ? `its stamp ${r.its} is today's, the game wants ${r.game || 'none'}: stamps.mjs --write` : `its stamp ${r.its || 'none'}, today's data and code ${r.today}, the game wants ${r.game || 'none'} (bake again: ${r.kind === 'farcity' ? 'farcity.mjs' : 'SQUARES.md, the tag old-roads'})`}`; };
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   if (process.argv.includes('--write')) { keep(); process.exit(0); }

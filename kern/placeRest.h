@@ -54,7 +54,7 @@ namespace squares {
 // what a worker is sent to make a square of bare ground of, or to know a stored one's borders by (bare.h Recipe): the place's own natural heights over it, and what is beside it
 //   rim    (the index's r) a square that is there only so that no stored one lies beside the old terrain. The place's old roads had none there: the terrain is what was seen, a coarser grid of the same heights, with another
 //          shoreline here and there. It has the natural ground for STAY m from any square that isn't of the rim, so that they meet, and is the terrain's TURN m further on
-//   creases (its x) which way the place's baked ground split its cells, where that matters (tools/bake/layout_cut.mjs: numbers going up, each less the one before: (j * 4096 + i) * 2 + which way)
+//   creases (its x) which way the place's baked ground split its cells, where that matters (numbers going up, each less the one before: (j * 4096 + i) * 2 + which way)
 //   the old terrain past the core map is drawn of tiles, finer or coarser as they came in: there the ground they are all made of, or a square would depend on when it was made
 struct Bed {
   static const int AROUND = 2; static constexpr double SIDE = 400, STAY = 30, TURN = 100; // (AROUND: grid points past the square on each side: a normal on its border reads one step out)

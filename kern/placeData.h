@@ -42,7 +42,7 @@ struct PlaceData {
   enum { META, HI, FAR, COVER, OSM, GEO, FINE, FILES, PHOTO_HI = FILES, PHOTO_FAR };
   static constexpr const char* NAME[FILES] = {"meta.json", "hi.bin.gz", "far.bin.gz", "cover.png", "osm.json", "geo.bin", ""}; // (the last: as meta names it)
   static constexpr double EDGE = 1500, BAND = 5000, LIFT = 100; // m: the detailed heights blend into the coarse ones over the last 1.5 km of their square; the coarse square's last 5 km fade into the streamed data; ground under this over a mountain lake's level is lifted off it (field.cpp lifted)
-  char id[32]; Stored* more; Spot spot; char why[200]; u32 has; bool fineToo, structures, riverStart; char fine[64]; // (has: a bit each file that is in; structures: whether the mapped structures' file is named)
+  char id[32]; Stored* more; Spot spot; char why[200]; u32 has; bool fineToo, riverStart; char fine[64]; // (has: a bit each file that is in)
   double lat0, lon0, north, water, metaWater /* (as meta.json says; NaN: it doesn't) */, sun[2], rs[2]; Place land; Photo photos[2]; float *H[2]; u8* px[2]; i16* fineW; i32* fineIx; u8* cover; i32 nCover;
   game::Row<double> river, rail; game::Row<i32> riverEnd, railEnd; game::Row<double> track; game::Row<i32> trackEnd; /* (every railway there is to see, those on bridges too: where each ends, twice over, and 1 more on a bridge) */ Lines streams, lakes, cables; Houses houses; game::Row<Town> towns; game::Row<u8> names; Plazas plazas; game::Row<double> list; game::Row<float> rings; double out[16];
 
@@ -51,13 +51,12 @@ struct PlaceData {
 
   // where in the photographs' and the grids' memory a World's ground reads from (field.cpp Place): the same record for every World here, but for what each levels (level)
   bool meta(const u8* b, u32 n) {
-    double sq2[2][4]; int got = 0, squares = 0; water = spot.water; metaWater = __builtin_nan(""); fineToo = structures = false; fine[0] = 0; north = 0; sun[0] = 150; sun[1] = 55; Json J(b, n);
+    double sq2[2][4]; int got = 0, squares = 0; water = spot.water; metaWater = __builtin_nan(""); fineToo = false; fine[0] = 0; north = 0; sun[0] = 150; sun[1] = 55; Json J(b, n);
     J.obj([&](Json::Str k) {
       if (k.is("lat0")) lat0 = J.num(), got |= 1; else if (k.is("lon0")) lon0 = J.num(), got |= 2; else if (k.is("north")) north = J.num(); else if (k.is("water")) { if (!J.null()) water = metaWater = J.num(); }
       else if (k.is("hi") || k.is("far")) { const int q = k.is("far"); int in = 0; double* s = sq2[q]; J.obj([&](Json::Str a) { if (a.is("x0")) s[0] = J.num(), in |= 1; else if (a.is("z0")) s[1] = J.num(), in |= 2; else if (a.is("size")) s[2] = J.num(), in |= 4; else if (a.is("n")) s[3] = J.num(), in |= 8; else J.skip(); });
         if (in == 15 && s[2] > 0 && s[2] < 1e7 && ab(s[0]) < 1e7 && ab(s[1]) < 1e7 && s[3] >= 2 && s[3] <= 8192 && s[3] == fl(s[3])) squares |= 1 << q; }
       else if (k.is("fine")) { if (J.null()) return; const Json::Str s = J.str(); if (s.n > 60) { J.fail(); return; } for (u32 i = 0; i < s.n; i++) { if (!((s.p[i] | 32) >= 'a' && (s.p[i] | 32) <= 'z') && !(s.p[i] >= '0' && s.p[i] <= '9') && s.p[i] != '.' && s.p[i] != '_' && s.p[i] != '-') { J.fail(); return; } fine[i] = (char)s.p[i]; } fine[s.n] = 0; fineToo = s.n > 0; }
-      else if (k.is("structures")) { if (!J.null()) structures = J.str().n > 0; }
       else if (k.is("sun")) { int i = 0; J.arr([&] { const double a = J.num(); if (i < 2) sun[i++] = a; }); }
       else J.skip(); });
     if (!J.done() || got != 3 || squares != 3 || ab(lat0) > 90 || ab(lon0) > 360) return no(name(META), "not a place's description, or cut short");
@@ -187,9 +186,9 @@ EX(pdGain) double pdGain(const PlaceData* P) { return P->land.gain; } // (the ph
 EX(pdLand) Place* pdLand(PlaceData* P) { return &P->land; }
 EX(pdMeans) void pdMeans(PlaceData* P) { P->means(P->out); } // (into out: a height, a colour)
 EX(pdTint) void pdTint(PlaceData* P) { P->tint(); }
-// where things lie, for the page's views: the heights, the photographs, the land cover (and its side), the residuals' points to a step, points, points a block, step (m), whether there are mapped structures, the rivers' points (4 each) and where each river ends, how many
+// where things lie, for the page's views: the heights, the photographs, the land cover (and its side), the residuals' points to a step, points, points a block, step (m), nothing, the rivers' points (4 each) and where each river ends, how many
 EX(pdTables) const uptr* pdTables(const PlaceData* P) {
-  static uptr o[16]; const uptr v[16] = {(uptr)P->H[0], (uptr)P->H[1], (uptr)P->px[0], (uptr)P->px[1], (uptr)P->cover, (uptr)P->nCover, (uptr)P->per, (uptr)P->land.fine.n, (uptr)P->land.fine.B, (uptr)P->structures, (uptr)P->river.p, (uptr)P->riverEnd.p, (uptr)P->riverEnd.n, (uptr)P->list.p, (uptr)P->rings.p, (uptr)P->names.p}; memcpy(o, v, sizeof o); return o;
+  static uptr o[16]; const uptr v[16] = {(uptr)P->H[0], (uptr)P->H[1], (uptr)P->px[0], (uptr)P->px[1], (uptr)P->cover, (uptr)P->nCover, (uptr)P->per, (uptr)P->land.fine.n, (uptr)P->land.fine.B, 0, (uptr)P->river.p, (uptr)P->riverEnd.p, (uptr)P->riverEnd.n, (uptr)P->list.p, (uptr)P->rings.p, (uptr)P->names.p}; memcpy(o, v, sizeof o); return o;
 }
 EX(pdOut) const double* pdOut(const PlaceData* P) { return P->out; }
 // a point at a time, for what asks so: the ground as it lies, levelled for the World last told of (level), a residual, the coarse square's

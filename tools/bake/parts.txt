@@ -16,7 +16,7 @@ kind steel    #44625b .62 .25 0
 kind tie      #57483b .95 0   0
 kind rail     #8d8a86 .45 .6  0
 kind conc     #aaa497 .9  0   0
-# (the other places' railways, as they were drawn: tools/bake/layout_rails.mjs)
+# (the other places' railways, as they were drawn: tag old-roads)
 kind sleeper  #66584b .95 0   0
 kind steelrail #404346 .4 0   0
 kind plat     #a5a29a .9  0   0
@@ -119,7 +119,7 @@ part tree_young_* tree y
 part tree_mid_* tree m
 part tree_old_* tree o
 part tree_pit thin .8
-# the old roads' street lamps, at a place that is no city (tools/bake/roadside.mjs): seen as far as they were there, and nothing runs into them
+# the old roads' street lamps, at a place that is no city (tag old-roads): seen as far as they were there, and nothing runs into them
 # (the old posts' #8a8e94 with a metalness of .6, which darkened it to 0.4 of that and left its shine alone: here in the colour)
 kind roadlamp #5a5c61 .45 0 0
 part road_lamp lamp 0 7.2 1.2 thin 1.4

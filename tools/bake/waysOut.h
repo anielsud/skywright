@@ -1,5 +1,5 @@
 /* A square's ways written as the game reads them (kern/waysPack.h, version 2): packed() makes the file's bytes of its arrays, opens them again as the game does, and gives them only if they say the very
-   same; gzip() is how they are stored. For tools/bake/ways.cpp (New York's, from the road pipeline) and tools/bake/lanes_ways.cpp (a place's old lanes). Whoever has kern/mem.h in already says so (WAYS_TYPED) */
+   same; gzip() is how they are stored. For tools/bake/ways.cpp (New York's, from the road pipeline; the other places' were made with it of their old lanes: tag old-roads). Whoever has kern/mem.h in already says so (WAYS_TYPED) */
 #pragma once
 #include <zlib.h>
 #include <algorithm>

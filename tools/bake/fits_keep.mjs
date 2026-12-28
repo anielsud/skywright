@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* The buildings round New York on streets like the old ones (tools/bake/fits_old.mjs wrote down once how they stood), carried over into a newly baked file of the fitted ones, which says nothing of them:
+/* The buildings round New York on streets like the old ones (tag old-roads, tools/bake/fits_old.mjs, wrote down once how they stood), carried over into a newly baked file of the fitted ones, which says nothing of them:
      node tools/bake/fits_keep.mjs <new squares' folder> <the folder there was>
    After tools/bake/fits.mjs, before farcity.mjs and the index. One the new file fits is the new file's */
 import { readFileSync, writeFileSync } from 'node:fs';
