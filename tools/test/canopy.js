@@ -7,6 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { decodeCanopy, farCanopy } from './canopyfile.js';
 import { layerDefs } from '../../src/gfx/layers.js';
+import { placeLook } from '../../src/placeLook.js';
 import { STEP } from '../../src/stepClock.js';
 import { pageCore } from './node/pagecore.mjs';
 import '../../src/gfx/layers/flora.js';
@@ -34,6 +35,9 @@ export async function runCase(c) {
     b('late', C.bad[0] || (C.left().length ? `left: ${C.left()}` : '') || (G.held ? 'still held' : '') || (short ? '' : 'never short')); G.dispose(); }
   const F = farCanopy(world, D, R0), { C, L: LAYER, go } = await layer(F);
   const frame = (x, z, on = true, sink = 0, most = 1e9) => { go(x, z, on, sink, most); return C.shown().map((d) => { const q = of.get(`${d.m[12]} ${d.m[14]} ${C.mesh.get(d.mesh).box.center[0]}`); if (!q) b('cover', 'a mesh that is no block'); return { ...d, ...q }; }); };
+  /* (a block's cells the skin covers: the bake's, none steeper than the place's own limit. A block with none has nothing drawn: the Canyon's walls) */
+  const steep = placeLook(id).canopy?.steep ?? 1.2, cellsOf = (d) => { if (d.cells >= 0) return d.cells; const o = d.off + B * B + (d.off + B * B & 1), gr = new Int16Array(D.body.buffer, D.body.byteOffset + o, nv); let n = 0; for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) { const a = j * V + i, g = [gr[a], gr[a + 1], gr[a + V], gr[a + V + 1]]; n += D.body[d.off + j * B + i] && Math.max(...g) - Math.min(...g) <= Math.fround(steep) * H.res[d.lv] * 4 ? 1 : 0; } return d.cells = n; };
+  const bare = [...blocks.values()].filter((q) => !cellsOf(q)).length;
   const seen = new Set(); let tris = 0, top = H.res.length - 1;
   for (const [cx, cz] of cams) {
     const P = frame(cx, cz); for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) if (lap(P[i], P[j])) b('over', `${P[i].lv},${P[i].bi},${P[i].bj} / ${P[j].lv},${P[j].bi},${P[j].bj}`);
@@ -42,13 +46,13 @@ export async function runCase(c) {
       const n = P.filter((A) => A.x0 <= q.x0 && A.z0 <= q.z0 && A.x0 + A.s >= q.x0 + q.s && A.z0 + A.s >= q.z0 + q.s).length;
       // (the level the quadtree should draw it at: down from the top while the ancestor's nearest point is inside SPLIT)
       let lv = top; for (; lv > 0; lv--) { const k = 2 ** lv, s = B * H.res[lv], x0 = H.x0 + Math.floor(q.bi / k) * s, z0 = H.z0 + Math.floor(q.bj / k) * s; if (Math.hypot(Math.max(x0 - cx, 0, cx - x0 - s), Math.max(z0 - cz, 0, cz - z0 - s)) >= SPLIT[lv]) break; }
-      const want = blocks.has(`${lv},${Math.floor(q.bi / 2 ** lv)},${Math.floor(q.bj / 2 ** lv)}`) ? 1 : 0; if (n !== want) b('cover', `${cx},${cz}: ${q.bi},${q.bj} x${n} (want ${want} at level ${lv})`);
+      const by = blocks.get(`${lv},${Math.floor(q.bi / 2 ** lv)},${Math.floor(q.bj / 2 ** lv)}`), want = by && cellsOf(by) ? 1 : 0; if (n !== want) b('cover', `${cx},${cz}: ${q.bi},${q.bj} x${n} (want ${want} at level ${lv})`);
     }
     for (const d of P) {
       if (seen.has(d.mesh)) continue; seen.add(d.mesh); const M = C.mesh.get(d.mesh), pos = new Float32Array(M.bufs[0]), can = new Float32Array(M.bufs[1]), col = new Float32Array(M.bufs[2]), I = M.ix, at = `${d.lv},${d.bi},${d.bj}`, res = H.res[d.lv];
-      let o = d.off; const mask = D.body.subarray(o, o + B * B); o += B * B; o += o & 1; const gr = new Int16Array(D.body.buffer, D.body.byteOffset + o, nv); o += nv * 2; const ch = D.body.subarray(o, o + nv);
+      let o = d.off; o += B * B; o += o & 1; const gr = new Int16Array(D.body.buffer, D.body.byteOffset + o, nv); o += nv * 2; const ch = D.body.subarray(o, o + nv);
       for (let k = 0; k < nv; k++) if (pos[k * 3] !== (k % V) * res || pos[k * 3 + 1] !== gr[k] / 4 || pos[k * 3 + 2] !== Math.floor(k / V) * res || can[k] !== ch[k] / 4 || !(col[k * 3] >= 0 && col[k * 3 + 1] >= 0 && col[k * 3 + 2] <= 1.01)) { b('mesh', `${at}: point ${k}`); break; }
-      let cells = 0; for (let j = 0; j < B; j++) for (let i = 0; i < B; i++) { const a = j * V + i, g = [gr[a], gr[a + 1], gr[a + V], gr[a + V + 1]]; cells += mask[j * B + i] && Math.max(...g) - Math.min(...g) <= 1.2 * res * 4 ? 1 : 0; }
+      const cells = cellsOf(blocks.get(at));
       if (I.length !== cells * 6 || d.count < I.length || I.some((k) => k >= nv)) b('mesh', `${at}: ${I.length / 6} cells, not ${cells}`); tris += I.length / 3;
       for (let k = 0; k < nv; k++) for (let q = 0; q < 3; q++) if (Math.abs(pos[k * 3 + q] - M.box.center[q]) > M.box.half[q] + 0.01 || (q === 1 && pos[k * 3 + 1] + can[k] > M.box.center[1] + M.box.half[1])) b('mesh', `${at}: outside its box`);
       for (let k = 0; k < I.length; k += 3) { const a = I[k] * 3, e = I[k + 1] * 3, q = I[k + 2] * 3; if ((pos[e + 2] - pos[a + 2]) * (pos[q] - pos[a]) - (pos[e] - pos[a]) * (pos[q + 2] - pos[a + 2]) <= 0) { b('up', `${at}: triangle ${k / 3}`); break; } }
@@ -57,6 +61,6 @@ export async function runCase(c) {
   { const s = frame(...cams[1], true, 30); b('sink', s.some((d) => d.m[13] !== -30) ? 'not sunk' : frame(...cams[1], false, 60).length ? 'still shown' : ''); }
   F.dispose(); const held = F.p; LAYER.end(); const L = C.left(); b('left', C.bad[0] || (L.length ? `${L.length} left behind` : '') || (!held || F.p ? 'freed while a layer had it, or never' : ''));
   const add = (k, name, ok) => out.push({ name: `${id}: ${name}`, ok: !bad[k], why: bad[k] || ok || '' });
-  add('mesh', 'every block meshes as its bytes say', `${seen.size} of ${H.blocks.length} blocks, ${tris} triangles`); add('up', 'every face wound up'); add('over', "the blocks a camera picks don't overlap"); add('cover', 'every forest block past the hand-off drawn at one level', `${cams.length} cameras`);
+  add('mesh', 'every block meshes as its bytes say', `${seen.size} of ${H.blocks.length} blocks (${bare} all too steep), ${tris} triangles`); add('up', 'every face wound up'); add('over', "the blocks a camera picks don't overlap"); add('cover', 'every forest block past the hand-off drawn at one level', `${cams.length} cameras`);
   add('late', 'one not made yet keeps what it replaces', `${short} late, ${stay} kept for them`); add('again', 'the next flight in the same World: the same again'); add('sink', 'it sinks, and goes'); add('left', 'nothing refused, nothing left behind'); if (!tris) out.push({ name: `${id}: something drawn`, ok: false, why: 'nothing' }); return out;
 }

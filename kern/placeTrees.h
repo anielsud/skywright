@@ -92,7 +92,7 @@ struct Growth {
   static constexpr struct Look { i32 oct, cs, atlas; } LOOKS_[4] = {{4, 64, 1024}, {6, 48, 1024}, {8, 80, 2048}, {8, 112, 2048}}; // (the trees' pictures: views an axis, pixels a view; the leaves' photograph's side)
   static constexpr double CANOPY_R = 2700; // (m: Low's trees give way to the far canopy here, just past the dense ring; the others' where their trees end)
   plants::Growing of; flora::Flora* F; grove::Grove* G; grove::Lawn* L; canopy::Canopy* far; i32 id, gx, gy; double band, from; bool desert, taken; OnePlace* at; // (id: LATE's; far: the canopy, from: how far off it begins, taken: the page has it, and ends it; at: whose place)
-  double canopyTree[4], gain; float canopySteep;
+  double canopyTree[5], gain;
 };
 static Row<Growth*>& growths() { static Row<Growth*> L; return L; }
 
@@ -108,7 +108,7 @@ static Growth* growthNew(const Making& M, int tier, const char*& why) {
   n[6] = c[1] > 0; if (!c[1]) { c[0] = c[2] = 0; if (const Growing::Of* b = W.kind(BROADLEAF)) for (int k = 0; k < b->n; k++) by[1][c[1]++] = b->first + k; }
   const nature::SquaresIndex& Q = M.data->more->squares; if (M.squared && Q.on) for (int k = 0; k < Q.na * Q.nc && !n[2]; k++) n[2] = Q.is[k] >> 2 & 1; int m = 7; for (int e = 0; e < 3; e++) { n[3 + e] = c[e]; for (int k = 0; k < c[e]; k++) n[m++] = by[e][k]; }
   o->F = gnNew(o->G, o->L, n, size, M.wl); const Growth::Look& P = Growth::LOOKS_[tier]; o->gx = (i32)__builtin_ceil(sq(W.n)); o->gy = (W.n + o->gx - 1) / o->gx; o->band = lo(40, T.lo * 0.15); (void)P; o->from = tier ? T.far : Growth::CANOPY_R; o->gain = S.satGain;
-  ::Json J(nature::LOOKS); J.obj([&](::Json::Str at) { if (!at.is(M.data->id)) { J.skip(); return; } J.obj([&](::Json::Str w) { if (!w.is("canopy")) { J.skip(); return; } J.obj([&](::Json::Str k) { if (k.is("tree")) lightOf(J, o->canopyTree); else if (k.is("mix")) o->canopyTree[3] = J.num(); else if (k.is("steep")) o->canopySteep = (float)J.num(); else J.skip(); }); }); });
+  ::Json J(nature::LOOKS); J.obj([&](::Json::Str at) { if (!at.is(M.data->id)) { J.skip(); return; } J.obj([&](::Json::Str w) { if (!w.is("canopy")) { J.skip(); return; } J.obj([&](::Json::Str k) { if (k.is("tree")) lightOf(J, o->canopyTree); else if (k.is("mix")) o->canopyTree[3] = J.num(); else if (k.is("steep")) o->canopyTree[4] = J.num(); else J.skip(); }); }); });
   static i32 count = 0; count = count % (LATE_MOST - 1) + 1; o->id = count; growths().push(o); return o;
 }
 // what comes late asked for: the far canopy; a city's street trees
@@ -117,7 +117,7 @@ static void growthEnd(Growth* g) { AtHome h; for (int k = 0; k < growths().n; k+
 
 // the far canopy's file, unpacked (b: n bytes): 'SKN1', u32 header length, JSON { x0, z0, res: the levels' cells, block: cells a side, nb: top blocks a side, blocks: [level, i, j, where] }, then the blocks (tools/realworld/canopy.py); 0: not such a file
 static canopy::Canopy* canopyOf(const u8* b, u32 n, double start, double gain, const double* tree) {
-  if (n < 8 || b[0] != 'S' || b[1] != 'K' || b[2] != 'N' || b[3] != '1') return 0; const u32 len = Packed::word(b + 4); if (len > n - 8) return 0; double d[11] = {0, 0, 0, 0, 0, start, gain, tree[0], tree[1], tree[2], tree[3]}; i32 m[4] = {0, 0, 0, 0}; Row<i32> L = {}; const u8* body = b + 8 + len; const i64 bytes = n - 8 - len;
+  if (n < 8 || b[0] != 'S' || b[1] != 'K' || b[2] != 'N' || b[3] != '1') return 0; const u32 len = Packed::word(b + 4); if (len > n - 8) return 0; double d[12] = {0, 0, 0, 0, 0, start, gain, tree[0], tree[1], tree[2], tree[3], tree[4]}; i32 m[4] = {0, 0, 0, 0}; Row<i32> L = {}; const u8* body = b + 8 + len; const i64 bytes = n - 8 - len;
   ::Json J(b + 8, len); J.obj([&](::Json::Str k) { if (k.is("x0")) d[0] = J.num(); else if (k.is("z0")) d[1] = J.num(); else if (k.is("res")) m[3] = some(J, d + 2, 3); else if (k.is("block")) m[1] = (i32)J.num(); else if (k.is("nb")) m[2] = (i32)J.num(); else if (k.is("blocks")) J.arr([&] { double v[4] = {0, 0, 0, 0}; some(J, v, 4); for (double x : v) L.push((i32)x); }); else J.skip(); });
   m[0] = L.n / 4; bool ok = J.done() && m[3] >= 1 && m[3] <= 3 && m[1] > 0 && m[1] < 256 && m[0]; const i64 V = m[1] + 1, most = (i64)m[1] * m[1] + V * V * 5 + 2; for (int k = 0; k < m[0] && ok; k++) ok = L.p[k * 4] >= 0 && L.p[k * 4] < m[3] && L.p[k * 4 + 3] >= 0 && L.p[k * 4 + 3] + most - 2 <= bytes;
   canopy::Canopy* c = ok ? canopy::cnNew(d, m, L.p, body, (int)bytes) : 0; hfree(L.p); return c;
@@ -126,7 +126,7 @@ static canopy::Canopy* canopyOf(const u8* b, u32 n, double start, double gain, c
 static bool folkFile(int k, int state, u8* b, u32 n); // (what goes about: abroad.h)
 static bool lateFile(u32 id, int state, u8* b, u32 n) {
   AtHome h; const int kind = id % LATE_KINDS; if (kind == LATE_PLANTS) { if (id) return folkFile((int)(id / LATE_KINDS) - 1, state, b, n); auto& F = plants::file(); if (state) { hfree(b); if (!F.on) { F.why = "assets/models/plants.bin.gz could not be fetched"; F.failed = true; } return true; } F.failed = !F.open(b, n); return !F.failed; } if (kind == LATE_SIGNS) return lateSigns((i32)(id / LATE_KINDS), state, b, n); Growth* g = 0; for (int k = 0; k < growths().n; k++) if (growths().p[k]->id == (i32)(id / LATE_KINDS)) g = growths().p[k]; if (!g || state || (g->far && kind == LATE_CANOPY)) { hfree(b); return true; }
-  Packed f; if (!f.open(b, n, false) || !f.all()) { f.free(); return false; } bool ok; if (kind == LATE_STREETS) { const u32 m = f.size; u8* t = f.taken(); OnePlace* const was = thePlace; thePlace = g->at; /* (which squares have trees of their own) */ ok = g->F->survey(t, m); thePlace = was; } else { g->far = canopyOf(f.out, f.size, g->from, g->gain, g->canopyTree); if (g->far && g->canopySteep) g->far->steep = g->canopySteep; ok = g->far != 0; f.free(); } return ok;
+  Packed f; if (!f.open(b, n, false) || !f.all()) { f.free(); return false; } bool ok; if (kind == LATE_STREETS) { const u32 m = f.size; u8* t = f.taken(); OnePlace* const was = thePlace; thePlace = g->at; /* (which squares have trees of their own) */ ok = g->F->survey(t, m); thePlace = was; } else { g->far = canopyOf(f.out, f.size, g->from, g->gain, g->canopyTree); ok = g->far != 0; f.free(); } return ok;
 }
 
 // ---- what every cell reads of the place (woods.h), put in once the forests, the towns and the roads are known
