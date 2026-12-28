@@ -115,7 +115,7 @@ static void soilTo(Sheets& H, const Soil& s, u32 lots, u32 howLots, bool ledged,
 static void farSoil(FarLand& F) {
   if (!F.of || !F.rock || !F.coat) return; const Soil& s = *F.of; namespace P = par::farfield_low; float q[15][4]; for (int k = 0; k < 14; k++) ground::row(q[k], s.ground[k]); ground::row(q[14], s.far); if (const Air* A = (const Air*)(uptr)s.air) for (int e = 0; e < 3; e++) q[2][e] = (float)(s.ground[2][e] * A->wb[e]);
   const u32 *hi_ = s.pic[soil::NEAR], *far_ = s.pic[soil::FAR]; if (!hi_[0] || !far_[0]) return; /* (not there yet, or no more: as it was) */
-  if (!F.bands) { F.bands = F.texture(24, 3, RGBA32F); float* t = azero<float>(24 * 3 * 4); for (int k = 0; k < 10; k++) ground::row(t + (48 + k) * 4, s.bands[k]); F.texels(F.bands, 24, 3, t, 24 * 48); Kit::tex(F.coat, P::gTables, F.bands, NEAREST); }
+  if (!F.bands) { F.bands = F.rockTexture(); float* t = azero<float>(24 * 3 * 4); for (int k = 0; k < 10; k++) ground::row(t + (48 + k) * 4, s.bands[k]); F.rockTable(F.bands, t); Kit::tex(F.coat, P::gTables, F.bands, NEAREST); }
   if (!F.fed || differ(F.now[0], q[0], 60)) { memcpy(F.now, q, sizeof q); const u32 m = F.coat; Kit::put3(m, P::satSun, q[0]); Kit::put4(m, P::satCliff, q[1]); Kit::put4(m, P::satWB, q[2]); Kit::put4(m, P::satHiR, q[3]); for (int k = 0; k < 9; k++) Kit::put4(m, P::rockK + k, q[4 + k]); Kit::put4(m, P::sat, q[13]); Kit::put4(m, P::satFarR, q[14]); }
   if (F.pics[0][0] != hi_[0] || F.pics[0][1] != hi_[1]) { memcpy(F.pics[0], hi_, 8); Kit::tex(F.coat, P::satHi, hi_[0], hi_[1]); } if (F.pics[1][0] != far_[0] || F.pics[1][1] != far_[1]) { memcpy(F.pics[1], far_, 8); Kit::tex(F.coat, P::satFar, far_[0], far_[1]); } F.fed = 1;
 }

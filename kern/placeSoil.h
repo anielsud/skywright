@@ -29,7 +29,7 @@ static void rockOf(const char* id, Soil& s) {
       if (a.is("shade")) { some(J, g[G_SHADE], 3); g[G_SHADE][3] = 1; } else if (a.is("lit")) some(J, g[G_SUNLIT], 3); else if (a.is("streak")) g[G_SUNLIT][3] = J.num(); else if (a.is("veg")) { int i = 0; J.arr([&] { if (i++ == 0) lightOf(J, g[G_VEG]); else g[G_VEG][3] = J.num(); }); }
       else if (a.is("beds")) g[G_FACE][0] = J.num(); else if (a.is("rust")) g[G_FACE][1] = J.num(); else if (a.is("irregular")) g[G_FACE][2] = J.num(); else J.skip(); });
     else J.skip(); }); }); });
-  if (J.bad) __builtin_trap(); if (steep) g[G_BENCH][0] = bench;
+  if (J.bad) __builtin_trap(); if (steep) g[G_BENCH][0] = bench; g[G_BENCH][3] = s.bands[LAYERS - 1][3]; g[G_FACE][3] = s.bands[1][3]; // (from what height the last and the second of its layers are: the shader has their colours by height, pen.h rockTable)
 }
 // what of it stays as it is for the World's life
 static void soilFor(const Making& m, Soil& s) {

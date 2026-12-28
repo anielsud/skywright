@@ -1,44 +1,101 @@
-# Builds the Android app (native/) signed with the permanent release key and publishes it as
-# https://github.com/anielsud/skywright/releases/download/android/Skywright.apk
-# The app loads the live site, so game releases need no rebuild; this runs when the app shell changes,
-# weekly (refreshes the bundled offline fallback), or by hand.
+# Builds the Android app (tools/native/APP.md): the game's C++ and the page over it, signed with the permanent release key.
+#   by hand (gh workflow run android.yml --ref BRANCH): builds it and keeps it with the run, for 14 days. With -f publish=true, from main only: also puts it where
+#     players get it, https://github.com/anielsud/skywright/releases/download/android/Skywright.apk, with update.json beside it, by which installed apps update themselves
+#   by itself: only once the repository's variable ANDROID_PUBLISH is 1 (gh variable set ANDROID_PUBLISH --body 1). Then a push to main that changes what is in the
+#     app and not on the site (tools/native/made.sh) is built and published. Everything else an installed app fetches from the site.
+# The version code is this workflow's run number, which only rises: keep this file's name.
 name: Android app
 on:
   push:
     branches: [main]
-    paths: ['native/**', 'tools/native/**', '.github/workflows/android.yml']
-  schedule:
-    - cron: '17 9 * * 1'
   workflow_dispatch:
+    inputs:
+      publish: { description: 'Give it to players (from main only)', type: boolean, default: false }
 permissions:
   contents: write
-concurrency: { group: android, cancel-in-progress: true }
+concurrency: { group: 'android-${{ github.ref }}', cancel-in-progress: true }
 jobs:
-  build:
+  needed:
+    if: github.event_name == 'workflow_dispatch' || vars.ANDROID_PUBLISH == '1'
     runs-on: ubuntu-latest
+    outputs: { build: '${{ steps.ask.outputs.build }}', publish: '${{ steps.ask.outputs.publish }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: 'tools/native', sparse-checkout-cone-mode: false }
+      - id: ask
+        env: { EVENT: '${{ github.event_name }}', ASKED: '${{ inputs.publish }}', REF: '${{ github.ref }}' }
+        run: |
+          build=true; publish=false
+          if [ "$EVENT" = push ]; then
+            publish=true
+            was=$(curl -fsSL https://github.com/anielsud/skywright/releases/download/android/update.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("made",""))' || true)
+            now=$(bash tools/native/made.sh); echo "published: ${was:-none}, here: $now"
+            [ "$was" != "$now" ] || build=false
+          elif [ "$ASKED" = true ]; then
+            [ "$REF" = refs/heads/main ] || { echo "Only main is published" >&2; exit 1; }
+            publish=true
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"; echo "publish=$publish" >> "$GITHUB_OUTPUT"
+  build:
+    needs: needed
+    if: needs.needed.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env: { NDK: 30.0.16248370, SKY_CACHE: '${{ github.workspace }}/../sky', JOBS: '4' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
-      - name: Release key
-        env: { KS: '${{ secrets.ANDROID_KEYSTORE_B64 }}' }
-        run: echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Android SDK (the versions the app is tried with, and no others)
+        run: |
+          M=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1); SDK=$RUNNER_TEMP/sdk; mkdir -p "$SDK"
+          (yes || true) | "$M" --sdk_root="$SDK" --licenses > /dev/null
+          "$M" --sdk_root="$SDK" "ndk;$NDK" "build-tools;35.0.0" "platforms;android-36" > /dev/null
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+      - name: Filament, if it was built before
+        id: filament
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/filament.tgz
+          key: filament-android-${{ hashFiles('gfx/build/env.sh', 'gfx/build/02_filament.sh', 'gfx/build/04_android.sh') }}-ndk30
+      - name: Filament
+        run: |
+          mkdir -p "$SKY_CACHE"; Z=$RUNNER_TEMP/filament.tgz
+          if [ -f "$Z" ]; then tar -xzf "$Z" -C "$SKY_CACHE"; exit 0; fi
+          sudo apt-get update -qq; sudo apt-get install -y -qq ninja-build clang libc++-dev libc++abi-dev libgl1-mesa-dev libx11-dev libxi-dev libxcomposite-dev libxxf86vm-dev > /dev/null
+          CC=clang CXX=clang++ CXXFLAGS=-stdlib=libc++ bash gfx/build/02_filament.sh host
+          bash gfx/build/04_android.sh
+          cd "$SKY_CACHE"; { find filament-1.82.0/out/android -name '*.a'; for d in filament filament/backend libs/utils libs/math libs/filabridge; do echo "filament-1.82.0/src/$d/include"; done; echo filament-1.82.0/src/third_party/basisu; } > "$RUNNER_TEMP/keep"
+          tar -czf "$Z" -T "$RUNNER_TEMP/keep"; ls -lh "$Z"
+      - name: Keep Filament
+        if: steps.filament.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/filament.tgz
+          key: ${{ steps.filament.outputs.cache-primary-key }}
       - name: Build
         env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           SKYWRIGHT_KEYSTORE: ${{ runner.temp }}/release.jks
           SKYWRIGHT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SKYWRIGHT_KEY_ALIAS: skywright
-          SKYWRIGHT_VERSION_CODE: ${{ github.run_number }}
+          VERSION_CODE: ${{ github.run_number }}
+          NATIVE_GAME: '1'
+          PLAYERS: '1'
         run: |
-          export SKYWRIGHT_VERSION_NAME="$(sed -nE "s/^export const VERSION = '(.*)';/\1/p" src/version.js)"
-          bash tools/native/build_android.sh --lite --release
-          cp native/android/app/build/outputs/apk/release/app-release.apk Skywright.apk
-          ls -lh Skywright.apk
+          echo "$KS" | base64 -d > "$SKYWRIGHT_KEYSTORE"; trap 'rm -f "$SKYWRIGHT_KEYSTORE"' EXIT
+          mkdir out; bash tools/native/app/build.sh --real out/Skywright.apk
+          MADE=$(bash tools/native/made.sh) python3 -c 'import hashlib,json,os; b=open("out/Skywright.apk","rb").read(); json.dump({"code":int(os.environ["VERSION_CODE"]),"size":len(b),"sha256":hashlib.sha256(b).hexdigest(),"made":os.environ["MADE"]},open("out/update.json","w"))'
+          cat out/update.json; "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/Skywright.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: Skywright, path: out/, retention-days: 14, compression-level: 0 }
       - name: Publish
+        if: needs.needed.outputs.publish == 'true'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release view android >/dev/null 2>&1 || gh release create android --title "Skywright Android app" \
-            --notes "Install on an Android tablet: download Skywright.apk, open it and allow installing. The app loads the live game, so it updates by itself."
-          gh release upload android Skywright.apk --clobber
+            --notes "Install on an Android 13 (or newer) tablet: download Skywright.apk, open it and allow installing. It updates by itself."
+          gh release upload android out/Skywright.apk --clobber
+          gh release upload android out/update.json --clobber

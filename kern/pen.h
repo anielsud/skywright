@@ -85,6 +85,17 @@ struct Kit {
 #endif
     const u32 id = own(TEX); u32* p = PEN.t.rec(R_TEX, 5); p[0] = id; p[1] = (u32)w; p[2] = (u32)h; p[3] = 1; p[4] = (u32)format | (u32)levels << 16 | (u32)usage << 24; n[N_TEXTURES]++; return id; }
   void texels(u32 tex, int w, int h, const void* d, u32 bytes) { u32* p = PEN.with(R_TEX_DATA, 9, d, bytes); p[0] = tex; p[1] = p[2] = p[3] = p[4] = 0; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = bytes; n[B_TEX] += bytes; }
+  void texelsAt(u32 tex, int x, int y, int w, int h, const void* d, u32 bytes) { u32* p = PEN.with(R_TEX_DATA, 9, d, bytes); p[0] = tex; p[1] = p[4] = 0; p[2] = (u32)x; p[3] = (u32)y; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = bytes; n[B_TEX] += bytes; }
+  // what the ground's shaders read of the tunnels and the rock (ground_real.glsl gTables): in its first 24 columns the tunnels' two rows and the rock's bands (rows: those 72, four numbers each), and under them the
+  // bands' colours by height, STRATA of them STRATUM m apart from 0 m up, each band run into the next over 8 m: a pixel reads two, not all ten bands. all: made anew, or its bands changed; else only the first three rows
+  enum { STRATA = 2048, STRATUM = 2 };
+  u32 rockTexture() { return texture(STRATA, 4, RGBA32F); }
+  void rockTable(u32 tex, const float* rows, bool all = true) {
+    if (!all) { float* d = anew<float>(72 * 4); memcpy(d, rows, 72 * 16); texelsAt(tex, 0, 0, 24, 3, d, 72 * 16); return; }
+    float* t = azero<float>(STRATA * 4 * 4); for (int r = 0; r < 3; r++) memcpy(t + r * STRATA * 4, rows + r * 24 * 4, 24 * 16); const float* b = rows + 48 * 4;
+    for (int i = 0; i < STRATA; i++) { float* c = t + (3 * STRATA + i) * 4; memcpy(c, b, 12); for (int k = 1; k < 10; k++) { const float f = ((float)(i * STRATUM) - b[k * 4 + 3]) * 0.125f + 0.5f, g = f < 0 ? 0 : f > 1 ? 1 : f; for (int q = 0; q < 3; q++) c[q] += (b[k * 4 + q] - c[q]) * g; } }
+    texels(tex, STRATA, 4, t, STRATA * 4 * 16);
+  }
   static void mips(u32 tex) { PEN.t.rec(R_TEX_MIPS, 1)[0] = tex; } // (the smaller levels, made from the first)
   static int levels(int side) { return 32 - __builtin_clz((u32)side); }
   // ---- material instances
