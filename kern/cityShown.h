@@ -138,6 +138,8 @@ EX(cvAwnings) double cvAwnings() { const Making& M = game::theMaking(); if (!M.s
 EX(cvWindow) void cvWindow(double x, double z) { Making& M = game::theMaking(); M.windowed(); if (M.window) M.window->look(x, z, p_clock()); }
 // the layout's chunks as the water looks at them, of a World without a layout (waters.h Sea frame): 0: nothing of it is new ground
 EX(cvWets) const game::Chunks* cvWets() { return game::theMaking().wets; }
+// whether its real ledges are in its squares (show.h D_SQUARES)
+EX(cvLedged) int cvLedged() { const Making& M = game::theMaking(); return M.streets_ && M.streets_->ledged; }
 // how it stands (tools, tests): the city's meshes that are in the renderer, the bytes of them, how much is on its way still of what is near this camera (tall groups, low tiles, relief ..., and squares: not sqReady, which stays true once the first view has been in), the railways' squares laid; then what the third is of: low tiles, meshes to be handed over, jobs, tall groups, squares
 EX(cvSay) const double* cvSay() {
   using namespace game; static double o[9]; Making& M = theMaking(); memset(o, 0, sizeof o);

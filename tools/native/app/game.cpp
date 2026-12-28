@@ -45,7 +45,7 @@ const double* game_arOf(); const int* game_arLeft(); int game_arTile(Kit*, doubl
 const double* game_vgGreens(void* grown, int most); const double* game_vgParts(void* grown); void* game_vgFar(void* grown); void game_cnFree(void* canopy); const double* game_gnTier(int q); void game_foPic(Kit*, int k, uint32_t tex); void game_foShade(Kit*, double x, double z, double span, double on);
 const uintptr_t* game_btAir(); const double* game_btPark(int k); void* game_btParks(int water); const void* game_btPad(); const void* game_btSlab(); const void* game_btMarina(); const double* game_btQuay(); const void* game_btDecks();
 const double* game_hgAt(Yard*, int o); int game_hgAsk(Yard*, int what, double* d); double game_hgWhen(Yard*); const double* game_hgHour(double h); int game_roomsNew(const uint8_t*, unsigned n); uint32_t game_roomPaint(Kit*, int w, int h); int game_propsNew(const uint8_t*, unsigned n); const uint32_t* game_propsPics(const Kit*); void game_xareset();
-const double* game_cvOf(int layer); int game_cvSigns(); double game_cvAwnings(); const void* game_cvWets(); const void* game_cvWreck(); const double* game_cvSay(); int game_rwFrame(void* q, int here); Kit* game_cvLeave(int which); // (kern/cityShown.h)
+const double* game_cvOf(int layer); int game_cvSigns(); int game_cvLedged(); double game_cvAwnings(); const void* game_cvWets(); const void* game_cvWreck(); const double* game_cvSay(); int game_rwFrame(void* q, int here); Kit* game_cvLeave(int which); // (kern/cityShown.h)
 int game_shDrawn(Kit*, int tris); int game_shJoints(Kit*, int what); // (kern/sheets.h)
 const Lent* game_ogLand(); void game_ogLent(); void game_ogFacts(signed char*); int game_ogShade(Shading*, double ms); double* game_shadeSeen(void*);
 }
@@ -207,7 +207,7 @@ static struct Game {
     }
     double farSink() const { const double k = std::min(1.0, std::max(0.0, (eye[1] - 9000) / 5000)); return k * k * (3 - 2 * k); } // (how far the far city and the far woods have sunk into the ground, from high up: src/world.js highHide)
     void city_(const Frame& f) {
-        game_worldIn(home); game_rwFrame(nullptr, 0); streets = num(game_cvWets()); memcpy(told_, game_cvSay(), sizeof told_); game_worldIn(nullptr); if (Shown* l = line("world.squares")) { l->v[0] = num(soil); l->v[1] = num(S); } if (Shown* l = line("world.parts")) l->v[0] = clock; /* (the lights' cycle: living.h) */
+        game_worldIn(home); game_rwFrame(nullptr, 0); streets = num(game_cvWets()); memcpy(told_, game_cvSay(), sizeof told_); game_worldIn(nullptr); if (Shown* l = line("world.squares")) { game_worldIn(home); l->v[2] = game_cvLedged(); game_worldIn(nullptr); l->v[0] = num(soil); l->v[1] = num(S); } if (Shown* l = line("world.parts")) l->v[0] = clock; /* (the lights' cycle: living.h) */
         // (from high up the near city isn't drawn, the far one sinks into the ground between 9 and 14 km, and then isn't either: src/world.js highHide)
         if (Shown* l = line("world.towns.city")) { const double sink = farSink(); l->v[0] = (high ? 0 : 7) | (high && sink >= 1 ? 0 : 8); l->v[1] = 0; l->v[2] = ::floor(sink * 600 + 0.5); }
         if (Shown* l = line("world.towns.signs")) l->v[4] = citySigns; if (Shown* l = line("world.towns.rails")) l->v[0] = !high;
