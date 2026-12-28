@@ -129,8 +129,10 @@ export async function run(T) {
     });
 
     await T.step('a traffic car in the land round the city knocked off its lane, drawn sliding', async () => {
-      const at = T.F.ac.x.clone(), [x, z] = [-11000, -3400]; T.teleport({ pos: [x, T.F.world.heightAt(x, z) + 60, z] }); await T.settle({ quiet: 1 }); // (Fort Lee: few drive by the park)
-      T.stepUntil(() => T.F.traffic.vehicles.near.length > 5, { max: 20, soft: true, what: 'cars in Fort Lee' }); knockedCar(T, 16); T.teleport({ pos: at }); await T.settle({ quiet: 1 });
+      const at = T.F.ac.x.clone(), [x, z] = [-11000, -3400], up = [x, T.F.world.heightAt(x, z) + 60, z]; T.teleport({ pos: up }); await T.settle({ quiet: 1 }); // (Fort Lee: few drive by the park)
+      // held over the car nearest there each step: left to fall it was wrecked, and a wreck's camera stays with it; left to wait, some runs had none drive by
+      const V = T.F.traffic.vehicles, Q = T.F.world.squares, over = () => { let b = null, d = Infinity; for (const o of V.K.driven()) { const c = V.K.list[o.i]; if (!(Q.is[(o.c - Q.c0) * Q.na + o.a - Q.a0] & 16) || !Number.isFinite(c?.px)) continue; const e = Math.hypot(c.px - x, c.pz - z); if (e < d) { d = e; b = c; } } T.teleport({ pos: b ? [b.px, b.py + 25, b.pz] : up }); };
+      T.stepUntil(() => { over(); return V.near.length > 5; }, { max: 20, soft: true, what: 'cars in Fort Lee' }); knockedCar(T, 16); T.teleport({ pos: at }); await T.settle({ quiet: 1 }); T.check('the buggy is whole after it', !T.F.ac.dead);
     });
 
     await T.step('Dune Buggy: road start', () => roadCheck(T, 'Dune Buggy'));
