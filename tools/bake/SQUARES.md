@@ -83,7 +83,7 @@ Once New Jersey has squares too, only New York's own can go: `src/groundMap.js`,
 
 ## A place that is no city (Bora Bora, the Grand Canyon, the Jungfrau)
 
-**None of the old roads is opened there** (`net.bin.gz`, `roads.bin.gz`, `layout/`), but for the Grand Canyon's, which still are. The one scheme for every such place, whoever used to ask the old roads for something:
+**None of the old roads is opened there** (`net.bin.gz`, `roads.bin.gz`, `layout/`), at any place. The one scheme for every such place, whoever used to ask the old roads for something:
 
 - *What the squares can say, they say*: the ground and its kind, lanes, crossings, where trees may stand once a square is in. Street lamps are placed parts on them, as New York's are (`p/`, `parts.gz`; one post, `parts.txt` road_lamp).
 - *What is needed before any square is in*, or by what never looks at one, is one small record of what the roads left, `roadside.bin.gz` (`kern/roadside.h` has the format; Bora Bora's is 56 KB): the terrain's points they had levelled, to the bit, for each size of grid (the coarse land, the squares made in the game and everything that stands on either take their heights from it); the streets' lines and widths (what plants, the launch pad and houses keep off); the few houses whose walls were measured on a road's own surface; the plazas; where 'On the road' starts.

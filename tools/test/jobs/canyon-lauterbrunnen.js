@@ -27,7 +27,6 @@ import { tour, tourChecks, motorVoice, motorChecks } from '../smoke.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { sceneDrawn, crash, phaseChecks } from '../shadercheck.js';
 import { snap, damage, damaged, whole, settled, damageChecks, memoryChecks, freshChecks, startTypeCheck, worldHolds, watchMeshes } from '../restart.js';
-import { roadWorkerCheck } from './roadworker.js';
 import { floraWorkerCheck } from './floraworker.js';
 
 const L = 'lauterbrunnen';
@@ -108,8 +107,6 @@ export async function run(T) {
     const { wiringChecks } = await import('./wiring.js');
     return wiringChecks(T, started.filter((s) => s.location === 'canyon'));
   });
-
-  await T.step('canyon: road worker: ribbons as the page builds them', () => roadWorkerCheck(T)); // (off a city: skirts and overlaps too, #404; the last place with old roads)
 
   // ---------------- Lauterbrunnen ----------------
   let c187 = null;
