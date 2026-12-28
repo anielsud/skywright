@@ -58,7 +58,8 @@ DIRS = ['assets', 'tex']
 SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')  # assets/gfx/: the render core's compiled materials (#642); not loaded by the game yet, so not in the launch download until the core ships
 # a place that has let go of its old roads (kern/roadside.h): their files are for the bakes and the tests, no game opens them; and what stands on its squares, street lamps only, is seen from afar: with the rest of the place, not when one comes near
 ASIDE = tuple(f'assets/real/{p}/' for p in sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.exists(os.path.join(ROOT, 'assets/real', p, 'roadside.bin.gz'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()
-SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'layout/'))
+LAMPS = tuple(d for d in ASIDE if 'bed' in json.load(open(os.path.join(ROOT, d, 'squares.json'))))  # (a city's have all that stands in its streets)
+SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'lanes.bin.gz', 'setbacks.bin.gz', 'layout/'))
 
 
 def left(place):
@@ -109,7 +110,7 @@ def block_of(rel):
     if p:
         m = (p[0], p[1], int(p[2]) * TILE + 1, int(p[3]) * TILE + 1)  # (the square in its middle)
     b = m and (m[1], (int(m[2]) + BLOCK // 2) // BLOCK, (int(m[3]) + BLOCK // 2) // BLOCK)
-    return b if b and b[1:] != (0, 0) and not (rel.startswith(ASIDE) and '/p/' in rel) else None
+    return b if b and b[1:] != (0, 0) and not (rel.startswith(LAMPS) and '/p/' in rel) else None
 
 
 def group_of(rel):
