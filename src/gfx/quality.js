@@ -31,7 +31,7 @@ export const SHADE = { on: false, fill: 0 };
    roads' structures (poles, gantries, bridges), debris and the radar, as Classic's High casts (realBuildings.js,
    realCity.js, roads.js, destruction.js): measured in STATUS.md "Medium and above" */
 const MEDIUM_CASTERS = ['F.ac.root', 'F.ac.crew', 'world.airportLOD', 'world.parked'];
-const HIGH_CASTERS = [...MEDIUM_CASTERS, 'world.towns.city', 'world.towns.chunks', 'world.towns.bridges', 'world.roadGroup.structures', 'world.destruct.group', 'world.radar'];
+const HIGH_CASTERS = [...MEDIUM_CASTERS, 'world.towns.city', 'world.towns.chunks', 'world.towns.bridges', 'world.roadGroup.structures', 'world.squares', 'world.destruct.group', 'world.radar'];
 export const CASTERS_BY_TIER = { low: [], medium: MEDIUM_CASTERS, high: HIGH_CASTERS, ultra: HIGH_CASTERS };
 export const CASTERS = new Set(MEDIUM_CASTERS);
 export const castersOf = (tier) => new Set(CASTERS_BY_TIER[tier] || []);

@@ -4,6 +4,7 @@
 //   index     assets/real/<id>/squares.json { v, id, water, bed, dir, n, f, m, t, p, lib, names, off, signs } (tools/bake/squares_index.mjs)
 //   made      squares that hold only a place's natural ground are not stored: the index says where they are (m: runs of them, [c, first a, last a ...]; r: those of the rim), and a worker makes them of the
 //             heights the game has (kern/bare.h; what it is sent: kern/placeRest.h Bed; x: which way the place's baked ground split the grid's cells where that matters). Asked for, opened, put in and let go of like the others; only what they come from is another thing (fetch)
+//   points    of those, the ones whose ground is finer than the game's heights are stored after all, as their points (g; kern/points.h, kern/squareRun.h POINTS)
 //   ways      what drives and walks on them (kern/ways.h: lanes, junctions, signals, walks), a third file of a square, where the index names one
 //             (t): fetched, opened, held and let go of the same way. Whoever is on them (join) is told before any is given back
 //   parts     what stands on them, one by one (kern/parts.h: elevated railways, piers, railings, lamps, signals, trees' places ...), a fourth file of a
@@ -24,6 +25,7 @@ import { landed } from './groundDoor.js';
 import { textAt } from './placeK.js';
 import { STEP } from './stepClock.js';
 import { siteBytes, nearFirst } from './packs.js';
+import { cliffLevel } from './layout/cliffData.js';
 
 export const SIDE = 400;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
@@ -52,11 +54,13 @@ export class Squares {
     for (let i = 0; i < m.length; i += 3) this.is.fill(33, (m[i] - c0) * this.na + m[i + 1] - a0, (m[i] - c0) * this.na + m[i + 2] - a0 + 1); /* (32: made here) */
     this.made = (a, c) => { const i = a - a0, j = c - c0, k = i >= 0 && j >= 0 && i < this.na && j < this.nc ? this.is[j * this.na + i] : 0; return k ? (k & 32) !== 0 : undefined; };
     const R = new Set(), r = index.r || []; for (let i = 0; i < r.length; i += 3) for (let a = r[i + 1]; a <= r[i + 2]; a++) R.add(a + ',' + r[i]); this.rim = (a, c) => R.has(a + ',' + c);
+    this.points = new Set(); { const g = index.g || []; for (let i = 0; i < g.length; i += 3) for (let a = g[i + 1]; a <= g[i + 2]; a++) this.points.add(a + ',' + g[i]); }
     if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
     if (index.bed) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 16; /* (16: no city's) */
     const E = (this.E = noWorld().E), parts = !!index.p?.length, own = w.real?.p && w.real.squares?.index === index; if (!own) { const at = putIn(E, this.is); E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(REACH[w.qName] || REACH.medium)); } /* (own: the place's: read there, kern/placeRest.h sqPlace; else the tests') */
     const q = crewed(); this.who = opened((...a) => this.door(...a));
     this.p = own ? E.sqPlace(w.real.p, Math.max(0, ['low', 'medium', 'high', 'ultra'].indexOf(w.qName)), this.who, q) >>> 0 : E.sqNew(this.who, q, index.bed ? 2 : index.water ? 0 : 1, /* (kern/squares.h BED, HAS_WATER, LOW_SEA) */ index.names?.length || 0, parts ? text(E, index.names) : 0, parts ? text(E, index.off) : 0, text(E, [dir, index.id, index.lib ?? ''])) >>> 0;
+    if (index.g?.length) E.sqFine(this.p, cliffLevel(w.qName) === 2 ? 1 : 0);
   }
   // is there a square here? is all of a box squares? does it touch one?
   at(a, c) { const i = a - this.a0, j = c - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && this.is[j * this.na + i] !== 0; }
@@ -90,6 +94,9 @@ export class Squares {
       case LOST: { const said = textAt(this.E, x), at = said.indexOf(': '); this.lost.push({ a, c, far, why: said.slice(at + 2) }); console.error('[squares]', said); if (this.p && !this.broken) { const b = textAt(this.E, this.E.sqBroken(this.p)); if (b) this.broken = new Error(b); } }
     }
   }
+
+  // is its ground finer than the game's heights (the painted ledges are then fainter: kern/scene.h soilTo)
+  get ledged() { return !!this.index.g?.length; }
 
   // ---- streaming
   // the camera (or where it will be, before there is one): a frame's (the layout's own frame has this in it: kern/laying.h)

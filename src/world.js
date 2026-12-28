@@ -183,6 +183,8 @@ export class World {
   // how much of the first view of the ground is in, 0 to 1; whether the ground under a box is; f(box) as some comes in (-> how to leave)
   firstView() { return this.layout ? this.layout.firstView() : this.aside ? this.squares.progress() : 1; }
   readyIn(...box) { return this.layout ? this.layout.readyIn(...box) : !this.aside || this.squares.readyIn(...box); }
+  // the ground a start stands on, as it will stay: what is ready there, and of its square the near one (a far one's ground is a few mm to cm off it); one that is lost isn't waited for
+  seatIn(x, z) { if (!this.readyIn(x - 2, z - 2, x + 2, z + 2)) return false; if (!this.squares || this.squares.gone) return true; const s = this.squares.E.squareState(Math.floor(x / 400), Math.floor(z / 400)); return s < 0 || (s & 17) !== 0; } /* (kern/squareStream.h squareState: 1 near in, 16 near lost) */
   onGround(f) { if (this.layout) return this.layout.onActive(f); if (!this.aside) return null; const { subs } = this.squares; subs.push(f); return () => { const i = subs.indexOf(f); if (i >= 0) subs.splice(i, 1); }; }
   layoutEdge(opts) { this.layout.early(...opts.layoutAt, true); } // (its edge heights are today's terrain's, built now)
   buildFlora() { this.flora = new Flora(this); }

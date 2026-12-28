@@ -2,6 +2,7 @@
 #pragma once
 #include "ways.h"
 #include "bare.h"
+#include "points.h"
 #include "parts.h"
 // a packed square opened: its block (the arena's, till the next job); 0: squareErr says why (squares.h SAID). held: a near one's far square, opened
 EX(squareOpen) squares::Head* squareOpen(const u8* b, u32 n, int a, int c, int far, int lowSea, const squares::Head* held) { return squares::open(b, n, a, c, far, lowSea, held); }

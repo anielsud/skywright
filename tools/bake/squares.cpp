@@ -8,6 +8,7 @@
 
    --low-sea: a bake with no water of its own (its index is written without --water): ground a few cm over the sea is the sea.
    --country: a place that is no city, its water the place's own over ground that goes on under it (squares.h BED): no ground is a lot, none is the sea for being low.
+   A square over 655 m from its lowest point to its highest has every height even (the baker sees to that, and says so in its meshes' first number, bit 30: steps of 2 cm): it is stored in steps of 2 cm (squares.h TALL).
    What is worked out here and not in the game: which open ground is a built block's (lots), the order the triangles are drawn in, which points are straight over another. */
 #include "../../kern/squares.h"
 #include "../../kern/fmath.h"
@@ -36,7 +37,7 @@ struct Corner { u16 x, y, z, k; };
 struct P3 { i32 x, y, z; bool operator==(const P3& o) const { return x == o.x && y == o.y && z == o.z; } }; // (cm in the square; y over the sea)
 static u64 keyOf(const P3& p) { return (u64)p.x << 40 | (u64)(u32)(p.y + (1 << 21)) << 17 | (u64)p.z; }
 struct Face3 { P3 p[3]; u8 part, look; };
-struct Square { vector<Face3> T; vector<vector<P3>> kerbs; Bytes lines; bool any = false; };
+struct Square { vector<Face3> T; vector<vector<P3>> kerbs; Bytes lines; bool any = false; i32 up = 1; };
 
 // Which ground is grass and which is a lot: the bake says only `ground`. What is mostly enclosed by sidewalks is a block, and looks as its land cover has it (paved between
 // buildings, green in a park); what lies among roads alone is verge, median or open land: never paved. A bake that draws no sidewalks gives only its shape to go by: a
@@ -60,12 +61,12 @@ static u8* lots(const Corner* v, u32 rv, const u32* ix, u32 nt) {
 static Square read(const string& f, bool lowSea) {
   using namespace squares; const Bytes b = unpacked(f); Square S; const u8* g[4]; u32 gn[4], o = 0; if (b.size() >= 4) { u32 m; memcpy(&m, b.data(), 4); if (m == PACKED || m == PACKED + 1) die(f + ": converted already"); }
   for (int k = 0; k < 4; k++) { if (b.size() - o < 4) die(f + ": cut short"); memcpy(gn + k, b.data() + o, 4); o += 4; if (gn[k] > b.size() - o) die(f + ": cut short"); g[k] = b.data() + o; o += gn[k]; }
-  vector<Corner> v; vector<u32> I; vector<i32> base; size_t first = 0; i32 low = 0;
+  vector<Corner> v; vector<u32> I; vector<i32> base, step; size_t first = 0; i32 low = 0;
   for (const int k : {0, 3}) {
-    if (gn[k] < 20) continue; i32 h[5]; memcpy(h, g[k], 20); if (h[0] <= 0) continue; if ((u64)20 + (u32)h[3] + (u32)h[4] > gn[k]) die(f + ": cut short"); const size_t at = v.size(), t = I.size(); v.resize(at + h[0]); I.resize(t + h[1]);
+    if (gn[k] < 20) continue; i32 h[5]; memcpy(h, g[k], 20); const i32 up = h[0] >> 30 & 1 ? 2 : 1; h[0] &= ~(1 << 30); if (h[0] <= 0) continue; if (up == 2 && !plain) die(f + ": heights in steps of 2 cm are for --country"); S.up = up > S.up ? up : S.up; if ((u64)20 + (u32)h[3] + (u32)h[4] > gn[k]) die(f + ": cut short"); const size_t at = v.size(), t = I.size(); v.resize(at + h[0]); I.resize(t + h[1]);
     if (meshopt_decodeVertexBuffer(v.data() + at, h[0], 8, g[k] + 20, h[3]) || meshopt_decodeIndexBuffer(I.data() + t, h[1], 4, g[k] + 20 + h[3], h[4])) die(f + ": its corners or triangles are broken"); for (size_t q = t; q < I.size(); q++) I[q] += (u32)at;
-    base.resize(v.size(), h[2]); if (!k) { first = v.size(); low = h[2]; } }
-  for (const Corner& c : v) if (c.k >= NKIND) die(f + ": a kind this game has no line for (" + std::to_string(c.k) + ")"); areset(); const u8* lot = lots(v.data(), (u32)v.size(), I.data(), (u32)I.size() / 3); auto place = [&](u32 i) { return P3{v[i].x, v[i].y + base[i], v[i].z}; };
+    base.resize(v.size(), h[2]); step.resize(v.size(), up); if (!k) { first = v.size(); low = h[2]; } }
+  for (const Corner& c : v) if (c.k >= NKIND) die(f + ": a kind this game has no line for (" + std::to_string(c.k) + ")"); areset(); const u8* lot = lots(v.data(), (u32)v.size(), I.data(), (u32)I.size() / 3); auto place = [&](u32 i) { return P3{v[i].x, v[i].y * step[i] + base[i], v[i].z}; };
   for (size_t t = 0; t < I.size(); t += 3) { Face3 F; const int k = v[I[t]].k; bool low_ = true; for (int e = 0; e < 3; e++) { if (v[I[t + e]].k != k) die(f + ": a triangle of two kinds"); F.p[e] = place(I[t + e]); low_ = low_ && F.p[e].y <= SEA_CM; }
     F.part = k == WATER || (k == GROUND && lowSea && low_) ? P_SEA : k == GROUND ? P_SOFT : (KINDS[k].flags & FLAT) || k == KERB ? P_HARD : P_BUILT; F.look = k == GROUND && F.part == P_SOFT && lot[I[t]] ? LOT : (u8)k; S.T.push_back(F); }
   Bits L[2]; const int n = lists(g[1], gn[1], L, 2); if (n != 0 && n != 2) die(f + ": its kerbs are broken"); (void)low;
@@ -79,14 +80,14 @@ static void var(Bytes& b, u32 v) { while (v > 127) { b.push_back((u8)(v | 128));
 static void svar(Bytes& b, i32 v) { var(b, v < 0 ? (u32)(-(i64)v) * 2 - 1 : (u32)v * 2); }
 static u32 hashOf(const Bytes& b) { u64 h = 1469598103934665603ull; for (u8 c : b) h = (h ^ c) * 1099511628211ull; const u32 r = (u32)(h ^ h >> 32); return r ? r : 1; }
 // S's triangles over the points there are (Q: part 1's, or none) and its own, which are added
-static Bytes write(const Square& S, Points& Q, i32 base, bool second, u32 id, bool lowSea) {
+static Bytes write(const Square& S, Points& Q, i32 base, i32 up, bool second, u32 id, bool lowSea) {
   using namespace squares; const u32 had = (u32)Q.p.size(); std::array<vector<u32>, (int)NPART * (int)NLOOK> G; vector<P3>& P = Q.p;
   for (const Face3& F : S.T) for (const P3& p : F.p) { const auto r = Q.at.emplace(keyOf(p), (u32)P.size()); if (r.second) P.push_back(p); G[F.part * NLOOK + F.look].push_back(r.first->second); }
-  Packed H = {}; H.mark = PACKED + second; H.id = id; H.base = base; H.had = had; H.low = (u32)water; vector<u32> I, heads; for (size_t g = 0; g < G.size(); g++) if (!G[g].empty()) { vector<u32> s(G[g].size()); meshopt_optimizeVertexCacheStrip(s.data(), G[g].data(), s.size(), P.size()); I.insert(I.end(), s.begin(), s.end()); heads.push_back((u32)(g / NLOOK) << 8 | (u32)(g % NLOOK)); heads.push_back((u32)s.size()); }
+  Packed H = {}; H.mark = PACKED + second; H.id = id; H.base = base; H.had = had; H.low = (u32)water | (up == 2 ? TALL : 0); vector<u32> I, heads; for (size_t g = 0; g < G.size(); g++) if (!G[g].empty()) { vector<u32> s(G[g].size()); meshopt_optimizeVertexCacheStrip(s.data(), G[g].data(), s.size(), P.size()); I.insert(I.end(), s.begin(), s.end()); heads.push_back((u32)(g / NLOOK) << 8 | (u32)(g % NLOOK)); heads.push_back((u32)s.size()); }
   // its own points in the order they are first used
   vector<u32> to(P.size(), ~0u); vector<P3> own; for (u32& i : I) { if (i < had) continue; if (to[i] == ~0u) { to[i] = had + (u32)own.size(); own.push_back(P[i]); } i = to[i]; } P.resize(had); P.insert(P.end(), own.begin(), own.end()); for (u32 i = had; i < P.size(); i++) Q.at[keyOf(P[i])] = i;
   // those straight over (or under) one before them: which, and how much higher
-  vector<Corner> K; Bytes over((own.size() + 7) / 8), back, step; { std::unordered_map<u64, u32> last; i32 farAt = 0; for (u32 i = 0; i < P.size(); i++) { const u64 k = (u64)P[i].x << 32 | (u32)P[i].z; const auto f = last.find(k); if (i >= had) { const u32 q = i - had; if (P[i].y < base || P[i].y - base > 65535 || (u32)P[i].x > SIDE_CM || (u32)P[i].z > SIDE_CM) die("a point outside its square"); if (f != last.end()) { over[q >> 3] |= 1 << (q & 7); if (f->second >= had) var(back, (i - f->second) * 2); else { const i32 d = (i32)f->second - farAt; farAt = (i32)f->second; var(back, (d < 0 ? (u32)-d * 2 - 1 : (u32)d * 2) * 2 + 1); } svar(step, P[i].y - P[f->second].y); H.nover++; } else K.push_back({(u16)P[i].x, (u16)(P[i].y - base), (u16)P[i].z, 0}); } last[k] = i; } }
+  vector<Corner> K; Bytes over((own.size() + 7) / 8), back, step; { std::unordered_map<u64, u32> last; i32 farAt = 0; for (u32 i = 0; i < P.size(); i++) { const u64 k = (u64)P[i].x << 32 | (u32)P[i].z; const auto f = last.find(k); if (i >= had) { const u32 q = i - had; if (P[i].y < base || P[i].y - base > 65535 * up || (P[i].y - base) % up || (u32)P[i].x > SIDE_CM || (u32)P[i].z > SIDE_CM) die("a point outside its square"); if (f != last.end()) { over[q >> 3] |= 1 << (q & 7); if (f->second >= had) var(back, (i - f->second) * 2); else { const i32 d = (i32)f->second - farAt; farAt = (i32)f->second; var(back, (d < 0 ? (u32)-d * 2 - 1 : (u32)d * 2) * 2 + 1); } svar(step, (P[i].y - P[f->second].y) / up); H.nover++; } else K.push_back({(u16)P[i].x, (u16)((P[i].y - base) / up), (u16)P[i].z, 0}); } last[k] = i; } }
   Bytes vb(meshopt_encodeVertexBufferBound(K.size(), 8)); vb.resize(K.empty() ? 0 : meshopt_encodeVertexBuffer(vb.data(), vb.size(), K.data(), K.size(), 8));
   // the triangles, their points numbered by first use, so that new ones come in a row; and of those the ones that are part 1's, and which
   vector<u32> seq, re(P.size(), ~0u), N(I.size()); for (size_t i = 0; i < I.size(); i++) { if (re[I[i]] == ~0u) { re[I[i]] = (u32)seq.size(); seq.push_back(I[i]); } N[i] = re[I[i]]; } Bytes ib(meshopt_encodeIndexBufferBound(N.size(), seq.size())); ib.resize(N.empty() ? 0 : meshopt_encodeIndexBuffer(ib.data(), ib.size(), N.data(), N.size()));
@@ -102,15 +103,15 @@ typedef std::array<i32, 11> Row11;
 static Row11 rowOf(P3 a, P3 b, P3 c, int part, int look) { while (std::make_tuple(b.x, b.y, b.z) < std::make_tuple(a.x, a.y, a.z) || std::make_tuple(c.x, c.y, c.z) < std::make_tuple(a.x, a.y, a.z)) { const P3 t = a; a = b; b = c; c = t; } return {a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, part, look}; }
 static bool same(const squares::Head& h, bool far, const Square& S) {
   using namespace squares; const Tris L = trisOf(h, far); const u8* b = (const u8*)&h; const V* v = (const V*)(b + h.pos); const i8* n = (const i8*)(b + h.nrm); vector<Row11> A, B; for (const Face3& F : S.T) A.push_back(rowOf(F.p[0], F.p[1], F.p[2], F.part, F.look));
-  for (int p = 0; p < NPART; p++) for (i32 t = L.part[p]; t < L.part[p + 1]; t++) { P3 q[3]; int look = -1; for (int e = 0; e < 3; e++) { const u32 i = h.wide ? ((const u32*)(b + h.ix))[(L.from + t) * 3 + e] : ((const u16*)(b + h.ix))[(L.from + t) * 3 + e]; if (i >= (u32)h.nv) return false; q[e] = {v[i].x, v[i].y + h.y0, v[i].z}; const int l = n[i * 4 + 3]; if ((look >= 0 && l != look) || v[i].k != (l == LOT ? GROUND : l)) return false; look = l; } B.push_back(rowOf(q[0], q[1], q[2], p, look)); }
+  for (int p = 0; p < NPART; p++) for (i32 t = L.part[p]; t < L.part[p + 1]; t++) { P3 q[3]; int look = -1; for (int e = 0; e < 3; e++) { const u32 i = h.wide ? ((const u32*)(b + h.ix))[(L.from + t) * 3 + e] : ((const u16*)(b + h.ix))[(L.from + t) * 3 + e]; if (i >= (u32)h.nv) return false; q[e] = {v[i].x, v[i].y * h.up + h.y0, v[i].z}; const int l = n[i * 4 + 3]; if ((look >= 0 && l != look) || v[i].k != (l == LOT ? GROUND : l)) return false; look = l; } B.push_back(rowOf(q[0], q[1], q[2], p, look)); }
   std::sort(A.begin(), A.end()); std::sort(B.begin(), B.end()); return A == B;
 }
 
-struct Tally { double was[2], now[2], points[2], n, odd; };
+struct Tally { double was[2], now[2], points[2], n, odd, tall; };
 static void one(const string& from, const string& to, const string& name, bool lowSea, Tally& T) {
-  using namespace squares; int a, c; sscanf(name.c_str(), "%d_%d", &a, &c); const string file = "/" + name; Square S[2] = {read(from + "/n" + file, lowSea), read(from + "/f" + file, lowSea)}; i32 base = 1 << 30; for (const Square& s : S) for (const Face3& F : s.T) for (const P3& p : F.p) base = p.y < base ? p.y : base; if (base == 1 << 30) base = 0;
+  using namespace squares; int a, c; sscanf(name.c_str(), "%d_%d", &a, &c); const string file = "/" + name; Square S[2] = {read(from + "/n" + file, lowSea), read(from + "/f" + file, lowSea)}; i32 base = 1 << 30; for (const Square& s : S) for (const Face3& F : s.T) for (const P3& p : F.p) base = p.y < base ? p.y : base; if (base == 1 << 30) base = 0; const i32 up = S[0].up > S[1].up ? S[0].up : S[1].up; T.tall += up == 2;
   { std::unordered_map<u64, char> near; for (const Face3& F : S[0].T) for (const P3& p : F.p) near[keyOf(p)] = 1; std::unordered_map<u64, char> odd; for (const Face3& F : S[1].T) for (const P3& p : F.p) if (!near.count(keyOf(p))) odd[keyOf(p)] = 1; T.odd += (double)odd.size(); }
-  Points Q; Bytes f = write(S[1], Q, base, false, 0, lowSea); const u32 id = hashOf(f); memcpy(f.data() + 4, &id, 4); T.points[1] += (double)Q.p.size(); const Bytes n = write(S[0], Q, base, true, id, lowSea); T.points[0] += (double)Q.p.size();
+  Points Q; Bytes f = write(S[1], Q, base, up, false, 0, lowSea); const u32 id = hashOf(f); memcpy(f.data() + 4, &id, 4); T.points[1] += (double)Q.p.size(); const Bytes n = write(S[0], Q, base, up, true, id, lowSea); T.points[0] += (double)Q.p.size();
   areset(); const Head* F = open(f.data(), (u32)f.size(), a, c, 1, water); if (!F || !same(*F, false, S[1])) die(name + ": the far one does not open as it was"); const Head* N = open(n.data(), (u32)n.size(), a, c, 0, water, F); if (!N || !same(*N, false, S[0]) || !same(*N, true, S[1])) die(name + ": the near one does not open as it was");
   const Bytes* o[2] = {&n, &f}; for (int k = 0; k < 2; k++) { const Bytes z = packedUp(*o[k]); const string p = to + (k ? "/f" : "/n") + file; FILE* u = fopen(p.c_str(), "wb"); if (!u || fwrite(z.data(), 1, z.size(), u) != z.size() || fclose(u)) die(p + ": cannot be written"); struct stat st; stat((from + (k ? "/f" : "/n") + file).c_str(), &st); T.was[k] += (double)st.st_size; T.now[k] += (double)z.size(); } T.n++;
 }
@@ -122,5 +123,5 @@ int main(int n, char** v) {
   meshopt_encodeVertexVersion(0); meshopt_encodeIndexVersion(1); /* (what kern/meshopt.h reads) */ int pipe_[2]; if (pipe(pipe_)) die("no pipe"); for (int j = 0; j < jobs; j++) if (!fork()) { Tally T = {}; for (size_t i = j; i < L.size(); i += jobs) one(from, to, L[i], lowSea, T); _exit(write(pipe_[1], &T, sizeof T) != sizeof T); } /* (a process each: the game's code has one memory a program) */
   bool bad = false; for (int j = 0; j < jobs; j++) { int s; wait(&s); bad |= s != 0; } if (bad) { clearOut(to + "/n"); clearOut(to + "/f"); if (here) rmdir(to.c_str()); die("nothing converted"); } Tally A = {}; for (int j = 0; j < jobs; j++) { Tally T; if (::read(pipe_[0], &T, sizeof T) != sizeof T) die("no tally"); for (size_t k = 0; k < sizeof T / 8; k++) ((double*)&A)[k] += ((double*)&T)[k]; }
   if (here) for (const char* k : {"/n", "/f"}) { clearOut(from + k); if (rename((to + k).c_str(), (from + k).c_str())) die(from + k + ": cannot be put in place (it is in " + to + ")"); } if (here) rmdir(to.c_str());
-  printf("%.0f squares, each opened again and the same: near %.1f -> %.1f MB, far %.1f -> %.1f MB; points a square: far %.0f, near %.0f with them; %.0f far points that no near one is\n", A.n, A.was[0] / 1e6, A.now[0] / 1e6, A.was[1] / 1e6, A.now[1] / 1e6, A.points[1] / A.n, A.points[0] / A.n, A.odd); return 0;
+  printf("%.0f squares, each opened again and the same: near %.1f -> %.1f MB, far %.1f -> %.1f MB; points a square: far %.0f, near %.0f with them; %.0f far points that no near one is; %.0f in steps of 2 cm\n", A.n, A.was[0] / 1e6, A.now[0] / 1e6, A.was[1] / 1e6, A.now[1] / 1e6, A.points[1] / A.n, A.points[0] / A.n, A.odd, A.tall); return 0;
 }

@@ -131,7 +131,7 @@ export class RunK {
   }
   // the loading screen held until the ground photos have arrived (their upload, and the rock impostors' re-capture, would hitch), and the street cars' models (the place's loading has them first, so this is a safety net)
   settle(F, warm) {
-    const { core } = this.G, { n } = this, w = F.world, lp = w.firstView?.() ?? 1, early = this.early(w, warm); if (!n.settling) { n.settling = 1; this.tell('phase', null, 6, 6, 0); } const sp = F.spawn.x, under = !F.reseat || w.readyIn(sp.x - 2, sp.z - 2, sp.x + 2, sp.z + 2); /* (a start on the ground: the layout's chunk under it in, reseat) */
+    const { core } = this.G, { n } = this, w = F.world, lp = w.firstView?.() ?? 1, early = this.early(w, warm); if (!n.settling) { n.settling = 1; this.tell('phase', null, 6, 6, 0); } const sp = F.spawn.x, under = !F.reseat || w.seatIn(sp.x, sp.z); /* (a start on the ground: what is under it in, as it will stay: reseat) */
     this.share = lp * 0.8; const wait = (w.waitingOn ? w.waitingOn() : w.loaded?.() === false ? 'world' : null) || (!F.traffic.vehicles.ready ? 'cars' : !under ? 'under' : early ? 'early' : core.warming ? 'paint' : null);
     if (wait && warm.rec) { (warm.rec.wait ||= {})[wait] = performance.now(); warm.rec.waitNow = wait; warm.rec.lp = lp; }
     const k = WAITS.indexOf(wait), frames = warm.n, done = this.E.rnSettle(this.p, performance.now(), k < 0 ? WAITS.length - 1 : k, lp, +under, +!!early, +!!core.warming); if (!done) return;

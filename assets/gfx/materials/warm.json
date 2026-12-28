@@ -1992,9 +1992,8 @@
    "outputs": [
     {
      "output": "parts_low",
-     "maps": [
-      "nyc",
-      "islands"
+     "needs": [
+      "parts"
      ],
      "variants": [
       "plain"
@@ -2002,11 +2001,8 @@
     },
     {
      "output": "lamp_pts_low",
-     "maps": [
-      "nyc",
-      "islands"
-     ],
      "needs": [
+      "parts",
       "lamps"
      ],
      "variants": [
@@ -2015,10 +2011,8 @@
     },
     {
      "output": "sign_low",
-     "maps": [
-      "nyc"
-     ],
      "needs": [
+      "parts",
       "signs"
      ],
      "variants": [
@@ -3683,8 +3677,9 @@
    "outputs": [
     {
      "output": "squares_low",
-     "maps": [
-      "nyc"
+     "needs": [
+      "squares",
+      "city"
      ],
      "variants": [
       "plain"
@@ -3692,8 +3687,9 @@
     },
     {
      "output": "squares_pave",
-     "maps": [
-      "nyc"
+     "needs": [
+      "squares",
+      "city"
      ],
      "tiers": [
       "medium",
@@ -3706,9 +3702,8 @@
     },
     {
      "output": "squares_strip",
-     "maps": [
-      "nyc",
-      "islands"
+     "needs": [
+      "squares"
      ],
      "variants": [
       "plain"
@@ -3716,8 +3711,9 @@
     },
     {
      "output": "squares_land",
-     "maps": [
-      "islands"
+     "needs": [
+      "squares",
+      "!city"
      ],
      "variants": [
       "plain"

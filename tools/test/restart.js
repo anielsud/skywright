@@ -182,5 +182,5 @@ export function startTypeCheck(loc, label, f, r, e, thr, world) {
   const ok = r.world === f.world && f.world === world && r.start === f.start && sameSpawn(f, r);
   const moved = Math.hypot(...e.pos.map((v, i) => v - r.pos[i])), go = e.alive && e.finite && (!thr || moved > 3);
   return [`${loc}: ${label} (${f.start}): restart as swapped in, then on`, ok && go,
-    `world ${r.world === f.world && f.world === world ? 'kept' : 'NEW'}, start ${f.start}/${r.start}, spawn ${sameSpawn(f, r) ? 'same' : 'MOVED'}, moved ${moved.toFixed(0)} m${e.alive ? '' : ', DEAD'}${e.finite ? '' : ', NOT FINITE'}`];
+    `world ${r.world === f.world && f.world === world ? 'kept' : 'NEW'}, start ${f.start}/${r.start}, spawn ${sameSpawn(f, r) ? 'same' : `MOVED ${f.spawn.map((v, i) => (r.spawn[i] - v).toFixed(4)).join(',')}`}, moved ${moved.toFixed(0)} m${e.alive ? '' : ', DEAD'}${e.finite ? '' : ', NOT FINITE'}`];
 }
