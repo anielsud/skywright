@@ -1,6 +1,7 @@
 // The airport's furniture (src/airportKit.js, #227): built at every place, nothing solid on a runway, taxiway or the
 // apron, lamps and signs at sensible heights over the real ground, the landside gate where the roads meet it, and
 // a budget on what the airfield adds (triangles). Node tier: builds each place's World (node/world.mjs).
+import * as THREE from 'three';
 import { worldAt } from './node/world.mjs';
 import { LOCATIONS, STANDS, RWY } from '../../src/world.js';
 import { airportOf } from './built.js';
@@ -48,7 +49,7 @@ export async function runCase(c) {
     const off = G.roadPts.map(([x, z]) => [x, Math.abs(W.heightAt(x, z) - y)]).filter(([, d]) => d > 0.6);
     check('landside road level to the gate', !off.length, off.slice(0, 4).map(([x, d]) => `x ${x}: ${d.toFixed(1)} m`).join('; '));
   }
-  if (!W.infieldTint) W.baseColor(0, 0, 0, 0, W.waterCol.clone()); const t = W.infieldTint; /* (worked out as it is first wanted) */
+  if (!W.infieldTint) W.baseColor(0, 0, 0, 0, new THREE.Color()); const t = W.infieldTint; /* (worked out as it is first wanted) */
   check('infield tint is ground, not sea or concrete', t.g >= t.b * 1.05 && t.r >= t.b, t.getHexString());
   // ground equipment: off the runways and taxiways, clear of the apron vehicles' loop (vehicles.js: x 120 / 250, z +-128)
   const loop = (q) => (Math.abs(q.z) < 128 + q.hz && (Math.abs(q.x - 120) < q.hx + 2.5 || Math.abs(q.x - 250) < q.hx + 2.5)) || (q.x > 120 - q.hx && q.x < 250 + q.hx && Math.abs(Math.abs(q.z) - 128) < q.hz + 2.5);
