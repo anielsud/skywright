@@ -17,7 +17,7 @@ export const SMALL = 'hi-2k.jpg';
 // the size a tier starts at: as it always was (groundMap.js: New York's is whole at every tier; loc.img: the Grand Canyon's; realworld.js: 2048 on Low and Medium)
 export function startsAt(id, which, tier) {
   const P = PHOTOS[id], n = P[which], low = tier === 'low' || tier === 'medium'; if (which === 'hi' && id === 'nyc') return n;
-  return Math.min(n, which === 'hi' && id === 'canyon' ? { ultra: 8, high: 8, medium: 4, low: 2 }[tier] : low ? 2 : 4);
+  return Math.min(n, which === 'hi' && id === 'canyon' ? { ultra: 8, high: 8, medium: 4, low: 4 }[tier] : low ? 2 : 4);
 }
 export function filesOf(id, which, tier) { const L = []; for (let s = startsAt(id, which, tier); s >= 2; s /= 2) L.push(`assets/real/${id}/${which}-${s}k.ktx2`); return L; }
 

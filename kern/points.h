@@ -1,5 +1,5 @@
 // A square of bare ground kept as its points alone (tools/bake/ground.cpp makes the files; opened in a stream worker): the triangles are worked out again, the one way they can be from the same points put in in the same order.
-//   sets     its points in three sets, each on top of those before it: A within 4 m of the survey, square to the surface, B 1.8 m, C 0.8 m (SET_CM). Low draws A far off and B near, the others B and C. A and B are the far file, C the near one
+//   sets     its points in three sets, each on top of those before it: A within 4 m of the survey, square to the surface, B 1.8 m, C 0.8 m (SET_CM). Low draws A far off and B near, Medium A and C (a far triangle of B is smaller than the blocks of four pixels a chip shades by: each pixel of it was paid for several times over), the others B and C. A and B are the far file, C the near one
 //   places   on the lattice of a place's fine heights (sub steps to a cell of its grid, 2.44 m): a bit a place, told by how many beside it are in
 //   order    of a set: the coarsest places of the lattice first, row by row; so the decoder has a triangle under each, and only how far off that a point is is told, in steps of STEP cm
 //   border   bare.h's (border): the same in both squares beside it, to the cm, in every set; its normals are told too, and those of A and B, whose triangles are too big to shade by (in steps of LEAN); C's are those of the triangles round them
@@ -13,7 +13,7 @@ static const u32 MARK_P = 0x31545051; static const int SETS = 3, STEP = 10, MOST
 #define SETS_CM 400, 180, 80
 #endif
 static const double SET_CM[SETS] = {SETS_CM}; // (MOST: places along a side, at the most)
-struct File { u32 mark, id, bytes; i32 a, c, first, sets, n; i32 o[2], fine, none; double x0, z0, f; }; // (id: the far file's, in both; first, sets: which it has; n: the points of the sets before; o: the lattice's first place over the square, f: its step, m, from x0, z0; fine: put in by the game, src/squares.js: 1 draws sets B and C, 0 A and B)
+struct File { u32 mark, id, bytes; i32 a, c, first, sets, n; i32 o[2], fine, none; double x0, z0, f; }; // (id: the far file's, in both; first, sets: which it has; n: the points of the sets before; o: the lattice's first place over the square, f: its step, m, from x0, z0; fine: put in by the game, src/squares.js: 0 draws sets A and B, 1 A and C, 2 B and C)
 struct Coder { // (a: what is read or written; w: writing)
   Vec<u8>* out = 0; const u8 *p = 0, *e = 0; u32 range = 0xffffffff, code = 0, cache = 0, more = 1; u64 low = 0; bool bad = false;
   void read(const u8* b, const u8* end) { p = b; e = end; next(); for (int k = 0; k < 4; k++) code = code << 8 | next(); } u32 next() { if (p < e) return *p++; if (p++ > e + 8) bad = true; return 0; }
@@ -73,11 +73,11 @@ static Head* blockOf(const Mesh& M, int far, const u32* FI, u32 nf, u32 fp) {
 namespace points {
 // is that one of these files, whole? how long it is
 static u32 fileAt(const u8* b, u32 n, int a, int c, File& F) { if (n < sizeof F) return 0; memcpy(&F, b, sizeof F); return F.mark == MARK_P && F.a == a && F.c == c && F.bytes <= n - sizeof F && F.f > 1.6 && F.f < 100 ? (u32)sizeof F + F.bytes : 0; }
-// b: the far file, and for the fine one the near file after it. fine: draws set B far off, not A. -> the block, or 0
+// b: the far file, and for the fine one the near file after it. File::fine 0: A far off, B near; 1: A far off, all three near; 2: B far off, all three near. -> the block, or 0
 static Head* open(const u8* b, u32 n, int a, int c, int far) {
-  File F, G; const u32 m = fileAt(b, n, a, c, F); if (!m || F.first || F.sets != 2) { err = SHORT; return 0; } const bool fine = F.fine != 0; Mesh* M = anew<Mesh>(1); *M = Mesh{}; M->begin(F); Coder B; B.read(b + sizeof F, b + m); i32 y[4] = {}; const auto bad = [&] { err = BAD_POINTS; return (Head*)0; };
+  File F, G; const u32 m = fileAt(b, n, a, c, F); if (!m || F.first || F.sets != 2) { err = SHORT; return 0; } const bool fine = F.fine == 2, full = F.fine != 0; Mesh* M = anew<Mesh>(1); *M = Mesh{}; M->begin(F); Coder B; B.read(b + sizeof F, b + m); i32 y[4] = {}; const auto bad = [&] { err = BAD_POINTS; return (Head*)0; };
   if (!M->rims(B, y)) return bad(); M->corners(y); M->sides(); if (!M->set(B, 0, 0)) return bad(); const auto told = [&](u32& t) { t = (u32)M->T.t.n; u32* I = anew<u32>(t * 3); for (u32 k = 0; k < t * 3; k++) I[k] = (u32)M->T.t.p[k / 3].v[k % 3]; return I; };
-  if (far && !fine) return blockOf(*M, 1, 0, 0, (u32)M->T.p.n); u32 nf = 0, fp = (u32)M->T.p.n; u32* I = fine ? 0 : told(nf); if (!M->set(B, 1, 0) || M->T.p.n != F.n) return bad(); if (far) return blockOf(*M, 1, 0, 0, (u32)F.n); if (!fine) return blockOf(*M, 0, I, nf, fp);
-  I = told(nf); const u32 k = fileAt(b + m, n - m, a, c, G); if (!k || G.first != 2 || G.id != F.id) { err = OTHER_FAR; return 0; } Coder C; C.read(b + m + sizeof G, b + m + k); if (!M->set(C, 2, 0)) return bad(); return blockOf(*M, 0, I, nf, (u32)F.n);
+  if (far && !fine) return blockOf(*M, 1, 0, 0, (u32)M->T.p.n); u32 nf = 0, fp = (u32)M->T.p.n; u32* I = fine ? 0 : told(nf); if (!M->set(B, 1, 0) || M->T.p.n != F.n) return bad(); if (far) return blockOf(*M, 1, 0, 0, (u32)F.n); if (!full) return blockOf(*M, 0, I, nf, fp);
+  if (fine) { I = told(nf); fp = (u32)F.n; } const u32 k = fileAt(b + m, n - m, a, c, G); if (!k || G.first != 2 || G.id != F.id) { err = OTHER_FAR; return 0; } Coder C; C.read(b + m + sizeof G, b + m + k); if (!M->set(C, 2, 0)) return bad(); return blockOf(*M, 0, I, nf, fp);
 }
 }

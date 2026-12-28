@@ -198,9 +198,9 @@ fragment {
         float close; vec3 raw = photoAt(wp.xz, close);
 #elif SQ_LAND
         /* (near by, the photograph in tiles, src/nearPhoto.js: one picture that goes round and round over the ground; what of it is in is a box, closeR, and it is the place's own towards that box's edges) */
-        highp vec2 su = clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0), sx = dFdx(su), sy = dFdy(su), cu = wp.xz * materialParams.closeK, cx = dFdx(cu), cy = dFdy(cu), in2 = min(wp.xz - materialParams.closeR.xy, materialParams.closeR.zw - wp.xz);
+        highp vec2 su = clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0), cu = wp.xz * materialParams.closeK, in2 = min(wp.xz - materialParams.closeR.xy, materialParams.closeR.zw - wp.xz);
         float close = smoothstep(0.0, 300.0, min(in2.x, in2.y)); vec3 raw = vec3(0.0);
-        if (close < 1.0) raw = textureGrad(materialParams_satHi, su, sx, sy).rgb; if (close > 0.0) raw = mix(raw, textureGrad(materialParams_tClose, cu, cx, cy).rgb, close);
+        /* (plain reads, not textureGrad, which phones' chips are slow at: where a branch's edge spoils the choice of level, what it reads has no weight) */ if (close < 1.0) raw = texture(materialParams_satHi, su).rgb; if (close > 0.0) raw = mix(raw, texture(materialParams_tClose, cu).rgb, close);
 #else
         vec3 raw = texture(materialParams_satHi, clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0)).rgb;
 #endif

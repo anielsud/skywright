@@ -36,10 +36,11 @@ vec3 rockBands(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     if (rockK.w <= 0.0 || p.y < 1.0) return c;
     float st = 1.0 - n.y, lc = dot(c, vec3(0.2126, 0.7152, 0.0722)), top = smoothstep(-30.0, 30.0, y - rockBand(9).w);
     c = mix(c, lc * rockRim.rgb, rockRim.w * top * (1.0 - smoothstep(0.05, 0.2, st)));
+    float a = rockK.w * max(smoothstep(rockOpt.y, rockOpt.z, st), rockOpt.x * (1.0 - top));
+    if (a <= 0.0 && st <= 0.114) return c; /* (no rock in it, and too flat for a wall or a ledge: all below leaves it as it is) */
     highp vec2 q = p.xz + 16.0 * sin(p.zx * vec2(0.0131, 0.0097) + y * vec2(0.0061, -0.0047) + vec2(0.0, 1.9)); float fs = 1.0 - smoothstep(2.0, 8.0, fw);
     float n1 = rkN(q * 0.043), m = rkN((p.xz + y * vec2(0.55, -0.4)) * 0.0085 + 7.3);
     float streak = smoothstep(0.86 - 0.36 * m, 0.98 - 0.36 * m, n1), rust = smoothstep(0.55, 0.85, m) * smoothstep(0.55, 0.3, n1) * (1.0 - streak);
-    float a = rockK.w * max(smoothstep(rockOpt.y, rockOpt.z, st), rockOpt.x * (1.0 - top));
     vec3 b = rockBand(0).rgb;
 #if GROUND_RB_UNROLL
     /* the bands' loop written out (#642 pixel cost candidate: CONVENTIONS.md "Loops"): the same 9 steps in order */

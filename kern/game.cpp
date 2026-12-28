@@ -403,6 +403,7 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 #include "touch.h"
 #include "json.h"
 #include "packed.h"
+#include "nearPhoto.h"
 #include "png.h"
 #include "airportPlan.h"
 #include "simd.h"

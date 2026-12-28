@@ -62,7 +62,7 @@ export class Squares {
     const E = (this.E = noWorld().E), parts = !!index.p?.length, own = w.real?.p && w.real.squares?.index === index; if (!own) { const at = putIn(E, this.is); E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(REACH[w.qName] || REACH.medium)); } /* (own: the place's: read there, kern/placeRest.h sqPlace; else the tests') */
     const q = crewed(); this.who = opened((...a) => this.door(...a));
     this.p = own ? E.sqPlace(w.real.p, Math.max(0, ['low', 'medium', 'high', 'ultra'].indexOf(w.qName)), this.who, q) >>> 0 : E.sqNew(this.who, q, index.bed ? 2 : index.water ? 0 : 1, /* (kern/squares.h BED, HAS_WATER, LOW_SEA) */ (O || index).names?.length || 0, parts ? text(E, (O || index).names) : 0, parts ? text(E, index.off) : 0, text(E, [dir, index.id, (O || index).lib ?? '', ...(O ? [this.round, O.id] : [])])) >>> 0;
-    if (index.g?.length) E.sqFine(this.p, cliffLevel(w.qName) === 2 ? 1 : 0);
+    if (index.g?.length) E.sqFine(this.p, cliffLevel(w.qName) !== 2 ? 0 : w.qName === 'high' || w.qName === 'ultra' ? 2 : 1); /* (kern/points.h File::fine) */
   }
   // is there a square here? is all of a box squares? does it touch one?
   at(a, c) { const i = a - this.a0, j = c - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && this.is[j * this.na + i] !== 0; }
