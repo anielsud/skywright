@@ -5,6 +5,7 @@
 #   2. libfilament and its dependencies with Emscripten (static libraries only; no filament.js bindings,
 #      no gltfio, viewer, camutils, image decoders, samples or tests).
 # About 2.5 minutes from clean on an M1 Pro at 6 jobs; incremental afterwards. Output stays under $FIL_ROOT.
+# `02_filament.sh host`: only the source and the host tools, which is all 04_android.sh needs (no emsdk).
 # FIL_BUILD_TYPE=Debug builds a second wasm tree (out/wasm-debug) with Filament's assertions and leak report.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
@@ -25,6 +26,7 @@ if [ ! -f "$FIL_HOST/build.ninja" ]; then
   cmake -S "$FIL_SRC" -B "$FIL_HOST" "${COMMON[@]}" -DCMAKE_BUILD_TYPE=Release -DFILAMENT_SKIP_SDL2=ON
 fi
 $NICE cmake --build "$FIL_HOST" -j "$JOBS" --target matc resgen glslminifier cmgen
+[ "${1:-}" != host ] || exit 0
 
 # 2. Filament for WebAssembly
 source "$EMSDK/emsdk_env.sh" > /dev/null
