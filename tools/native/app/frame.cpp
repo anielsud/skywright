@@ -112,7 +112,7 @@ struct App {
 #endif
         const bool goes = gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } if (goes) { sg_native_show(int64_t(ms * 1e6), 0); /* (shown as soon as it is done: held back to come at even times, pictures the GPU takes a whole frame's time over kept the window's few buffers, and the next ones waited to be begun: 1.499.0, on the tablet) */ sg_frame(nullptr, 0); shown(); } events();
         { const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->native.load(std::memory_order_relaxed); b->native.store(c + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); give(b->out, out); b->native.store(c + 2, std::memory_order_release); if (own) gCopy.unlock(); }
-        SgStats s; sg_stats(&s); drawn += goes && s.rendered; if (goes && s.rendered) resized(); if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; } const double d[5] = { now() - t0, s.cpuMs, double(s.draws), double(s.triangles), double(!goes || s.rendered != 0) }; runDrew(d, s.gpuMs > 0 ? s.gpuMs : 0); edges(runSmooth());
+        SgStats s; sg_stats(&s); drawn += goes && s.rendered; if (goes && s.rendered) resized(); if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; } const double d[5] = { now() - t0, s.cpuMs, double(s.draws), double(s.triangles), double(!goes || s.rendered != 0) }; runDrew(d, s.gpuMs > 0 ? s.gpuMs : 0); if (goes && s.rendered) handed += (d[0] - handed) * 0.1; edges(runSmooth());
 #ifdef SKY_REC
         { double* q = REC.at; const auto set = [q](int k, double v) { q[k] = v; }; static const double from = now(); set(Rec::ms, now() - from); set(Rec::gap, gap); set(Rec::ours, d[0]); set(Rec::cpu, Rec::cpuNow() - cpu0); set(Rec::core, s.cpuMs); set(Rec::apply, s.applyMs); set(Rec::render, s.renderMs); set(Rec::corestats, s.statsMs); set(Rec::ready, f.draw); set(Rec::goes, goes); set(Rec::drew, goes && s.rendered); set(Rec::pending, s.gpuPending); set(Rec::behind, double(s.frame) - s.gpuDoneFrame); set(Rec::latency, s.gpuLatencyMs);
           set(Rec::draws, s.draws); set(Rec::ktris, s.triangles / 1e3); set(Rec::programs, s.programs); set(Rec::compiles, s.compilesPending); set(Rec::texMB, s.textureBytes / 1048576.0); set(Rec::meshMB, s.meshBytes / 1048576.0); set(Rec::errors, s.errors); set(Rec::pw, pw); set(Rec::ph, ph); set(Rec::w, w); set(Rec::h, h); set(Rec::dt, dt); set(Rec::touches, double(now_.size())); REC.row(); }
@@ -120,11 +120,14 @@ struct App {
     }
     void shown() {
         SgShown v[8]; const uint32_t n = sg_native_shown(seen, v, 8); if (n) seen = v[n - 1].frame;
+        /* (the chip draws one after the other: a picture's own time is from when the one before it was done, or from when it was handed over, whichever was later. Only where Android tells when it was shown, and with that when its refresh was) */
+        for (uint32_t i = 0; i < n; i++) { if (v[i].shown < 0 || v[i].done < 0) { doneAt = 0; continue; } const double begun = v[i].at - v[i].shown, done = begun + v[i].done; if (doneAt > 0 && v[i].frame == doneOf + 1) runChip(took = done - std::max(doneAt, begun + handed)); doneAt = done; doneOf = v[i].frame; }
 #ifdef SKY_REC
         /* (each of them between two rows is in the later one: how many, and of the last when it was done and seen after its refresh, and how long after the one before it) */
         REC.at[Rec::shows] = n; if (n) { REC.at[Rec::done] = v[n - 1].done; REC.at[Rec::shown] = v[n - 1].shown; REC.at[Rec::since] = n > 1 ? v[n - 1].at - v[n - 2].at : v[0].at - lastAt; lastAt = v[n - 1].at; } REC.at[Rec::misfits] = sg_native_misfits(); REC.at[Rec::number] = sg_native_ended() % 1000000; REC.at[Rec::kept] = sg_native_kept();
 #endif
     }
+    double doneAt = 0, handed = 6, took = 0; uint32_t doneOf = 0; /* (handed: ms after its refresh that a picture is with the chip) */
 #ifdef SKY_REC
     double lastAt = 0;
 #endif
