@@ -147,6 +147,7 @@ async function tunnel(T, name) {
     // what the tunnel holds that the hangar doesn't, each given back when it closes: its vehicle's shapes and its smoke (C++'s), its room,
     // its layers in the core. (Not a before/after count of the core's memory: textures the game is still loading in the
     // background can arrive between the two counts and read as a leak on a busy machine.)
+    await T.until(() => S.gfx.core.layers.live.get('tunnel-set')?.ctx?.C, { what: "the tunnel's room to be there" }); // (its files come in their own time)
     const L = S.gfx.core.layers.live, layers = () => [...L.keys()].filter((k) => /^tunnel/.test(k)), B = t.ac.built, room = L.get('tunnel-set')?.ctx, { flow } = t, had = [layers().length > 1, !!B.V, !!flow.p, !!room?.C];
     t.exit();
     await T.until(() => !S.tunnel && !document.getElementById('tunnel-ui'), { what: 'the tunnel to close', timeout: 30 });

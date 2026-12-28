@@ -6,9 +6,9 @@ import { drawn } from '../stageK.js';
 import { onSoil, ofPlace } from '../../soilK.js';
 import { noWorld } from '../../worldK.js';
 import { clockOf } from '../../trafficK.js';
-export const OUTPUTS = { 'world.parts': [{ output: 'parts_low', maps: ['nyc', 'islands'] }, { output: 'lamp_pts_low', maps: ['nyc', 'islands'], needs: ['lamps'] }, { output: 'sign_low', maps: ['nyc'], needs: ['signs'] }] };
+export const OUTPUTS = { 'world.parts': [{ output: 'parts_low', needs: ['parts'] }, { output: 'lamp_pts_low', needs: ['parts', 'lamps'] }, { output: 'sign_low', needs: ['parts', 'signs'] }] };
 export const ID = 'world.parts';
-registerFacts((g, add) => { if (g.flight?.world) add('signs', g.flight.world.squares?.index.signs); });
+registerFacts((g, add) => { if (!g.flight?.world) return; const I = g.flight.world.squares?.index; add('parts', I?.p?.length); add('signs', I?.signs); });
 // (the counts: tools and tests, kern/partsDraw.h pdCount)
 const counts = (p) => (what, m = null) => { const { E } = noWorld(); let q = 0; if (m) { q = E.halloc(128) >>> 0; new Float64Array(E.memory.buffer, q, 16).set(m); } const v = E.pdCount(p, what, q); if (q) E.hfree(q); return v; };
 drawn(ID, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx, W) => !!W.squares?.index.p?.length, a: ofPlace,

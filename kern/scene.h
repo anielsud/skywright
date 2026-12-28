@@ -148,10 +148,10 @@ static void farSoil(FarLand& F) {
   if (!F.fed || differ(F.now[0], q[0], 60)) { memcpy(F.now, q, sizeof q); const u32 m = F.coat; Kit::put3(m, P::satSun, q[0]); Kit::put4(m, P::satCliff, q[1]); Kit::put4(m, P::satWB, q[2]); Kit::put4(m, P::satHiR, q[3]); for (int k = 0; k < 9; k++) Kit::put4(m, P::rockK + k, q[4 + k]); Kit::put4(m, P::sat, q[13]); Kit::put4(m, P::satFarR, q[14]); }
   if (F.pics[0][0] != hi_[0] || F.pics[0][1] != hi_[1]) { memcpy(F.pics[0], hi_, 8); Kit::tex(F.coat, P::satHi, hi_[0], hi_[1]); } if (F.pics[1][0] != far_[0] || F.pics[1][1] != far_[1]) { memcpy(F.pics[1], far_, 8); Kit::tex(F.coat, P::satFar, far_[0], far_[1]); } F.fed = 1;
 }
-// where they end: the old ground's height along the edge, in the World's place, for the bank between the two (a square's a frame)
+// where they end: the old ground's height along the edge, in the World's place, for the bank between the two (a square's a frame). At the edge of what is seen, kilometres off, the old ground is drawn by its coarse grid: that one's
 static void rims(Sheets& H, const Soil& s) {
   const int n = H.rim(); if (!n || !s.home) return; const i32 a = MAP.a0 + H.rimOf % MAP.na, c = MAP.c0 + H.rimOf / MAP.na; OnePlace* const was = placeNow(); turnTo((OnePlace*)(uptr)s.home);
-  for (int k = 0; k < n; k++) { Sheets::Rim& r = H.rims.p[k]; const double x = a * squares::SIDE_M + r.x / 100.0, z = c * squares::SIDE_M + r.z / 100.0; const auto old = [](double x, double z) { const double h = sampleToday(GND, x, z); return (float)(h == h ? h : outside(x, z)); }; r.old = old(x, z); if (MAP.s[H.rimOf].is & 16) r.out = old(x + (r.side == 1 ? Sheets::OUT : r.side == 0 ? -Sheets::OUT : 0), z + (r.side == 3 ? Sheets::OUT : r.side == 2 ? -Sheets::OUT : 0)); } turnTo(was);
+  for (int k = 0; k < n; k++) { Sheets::Rim& r = H.rims.p[k]; const double x = a * squares::SIDE_M + r.x / 100.0, z = c * squares::SIDE_M + r.z / 100.0; const squares::Slot* by = squares::slot(a + (r.side == 1) - (r.side == 0), c + (r.side == 3) - (r.side == 2)); const bool far = by && by->is; const auto old = [far](double x, double z) { const double h = far ? sampleCoarse(GND, x, z) : sampleToday(GND, x, z); return (float)(h == h ? h : outside(x, z)); }; r.old = old(x, z); if (MAP.s[H.rimOf].is & 16) r.out = old(x + (r.side == 1 ? Sheets::OUT : r.side == 0 ? -Sheets::OUT : 0), z + (r.side == 3 ? Sheets::OUT : r.side == 2 ? -Sheets::OUT : 0)); } turnTo(was);
 }
 
 // ---- what the host calls. A World's, as long as it: what is told is written where it lies

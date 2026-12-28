@@ -73,10 +73,11 @@ export async function inHangar() {
 // #642 keep meshes: the World's layers (layers.js life 'world') are kept over the restarts, not made again: none of them
 // is made again (Layers.sentReport made), and from the second flight on, its streaming gone quiet at the start, the
 // World's layers make no drawable and send the core no mesh or texture bytes over the remaining Fly agains (the same
-// start: nothing new to stream). Counts, from the layers' counted view of the core (layers.js gxOf). One thing waits for
+// start: nothing new to stream). Counts, from the layers' counted view of the core (layers.js gxOf). Two things wait for
 // frames drawn, not for the streaming: the far squares are joined, a mesh and at most two draws a joint, once they have cost so
-// many draws on their own (kern/sheets.h WORTH). A slow machine draws few frames, so that can fall into any Fly again: the
-// joints laid in it are counted (joints) and are no remaking; a mesh or a draw of the squares past those is.
+// many draws on their own (kern/sheets.h WORTH), and their banks to the old ground come a square a frame (rim). A slow machine
+// draws few frames, so that can fall into any Fly again: the joints and the banks laid in it are counted (joints, a mesh and at
+// most two draws each) and are no remaking; a mesh or a draw of the squares past those is.
 export async function restarts(n = 2) {
   const s = S(), fails = [], snaps = [], H = await import('/tools/test/jobs/harness.js');
   window.__jobWorldProto = Object.getPrototypeOf(s.F.world);
@@ -84,7 +85,7 @@ export async function restarts(n = 2) {
   const K = ['made', 'resumed', 'drawables', 'meshes', 'textures', 'meshBytes', 'meshWrites', 'texBytes'];
   const world = () => { const r = s.gfx.core.layers.sentReport(), o = { ids: [], by: {} }; for (const k of K) o[k] = 0; for (const [id, v] of Object.entries(r)) if (v.life === 'world') { for (const k of K) o[k] += v[k] || 0; o.ids.push(id); o.by[id] = v; } return o; };
   const delta = (a, b) => { const d = Object.fromEntries(K.map((k) => [k, b[k] - a[k]])); d.by = Object.fromEntries(Object.entries(b.by).map(([id, v]) => [id, Object.fromEntries(K.filter((k) => k !== 'resumed').map((k) => [k, (v[k] || 0) - (a.by[id]?.[k] || 0)]).filter(([, x]) => x))]).filter(([, x]) => Object.keys(x).length)); return d; };
-  const joints = () => { const C = s.gfx.core.layers.live.get('world.squares')?.ctx.C; return C?.p ? C.E.shJoints(C.p, 0) : 0; };
+  const joints = () => { const C = s.gfx.core.layers.live.get('world.squares')?.ctx.C; return C?.p ? C.E.shJoints(C.p, 0) + C.E.shJoints(C.p, -1) : 0; };
   const w0 = world(), win = [];
   snaps.push(take());
   for (let k = 0; k < n; k++) {
@@ -98,7 +99,7 @@ export async function restarts(n = 2) {
   const dAll = delta(w0, world()), made = (d) => { const q = d.by['world.squares'] || {}; return d.drawables - Math.min(q.drawables || 0, 2 * d.joints) + d.meshes - Math.min(q.meshes || 0, d.joints) + d.textures; };
   if (dAll.made) fails.push(`the World's layers were made again over ${n} Fly agains: ${dAll.made} creates (${JSON.stringify(dAll.by)})`);
   if (dAll.resumed !== n * w0.ids.filter((id) => w0.by[id].live).length) fails.push(`the World's layers taken back ${dAll.resumed} times over ${n} Fly agains, not ${n} x ${w0.ids.filter((id) => w0.by[id].live).length}`);
-  win.forEach((d, k) => { if (k > 0 && made(d)) fails.push(`Fly again ${k + 1} (from a streamed start) made ${d.drawables} drawables, ${d.meshes} meshes and ${d.textures} textures in the World's layers (${d.joints} joints of far squares laid): ${JSON.stringify(d.by)}`); });
+  win.forEach((d, k) => { if (k > 0 && made(d)) fails.push(`Fly again ${k + 1} (from a streamed start) made ${d.drawables} drawables, ${d.meshes} meshes and ${d.textures} textures in the World's layers (${d.joints} joints and banks of squares laid): ${JSON.stringify(d.by)}`); });
   const row = (key) => snaps.map((q) => q[key]).join(' ');
   if (!snaps.every((q) => q.world === snaps[0].world)) fails.push('a Fly again built a new World');
   /* (from the first restart on, as restart.js memoryChecks: before it the flight still has what it did, its effects' and
@@ -107,7 +108,7 @@ export async function restarts(n = 2) {
   for (const key of ['subs', 'kids', 'layers']) if (tail.some((q) => q[key] !== tail[0][key])) fails.push(`${key} changed over the restarts: ${row(key)}`);
   const bad = [...new Set(snaps.flatMap((q) => q.failed))]; if (bad.length) fails.push('failed layers: ' + bad.join(', '));
   if (s.gfx.core.errors.length) fails.push('core errors: ' + s.gfx.core.errors.slice(0, 3).map((e) => e.message).join('; '));
-  const kb = (x) => (x / 1e3).toFixed(0), wl = (d) => `${d.drawables} drawables, ${d.meshes} meshes, ${d.textures} textures made (${d.joints ?? 0} joints laid); ${kb(d.meshBytes - d.meshWrites)} KB new mesh data, ${kb(d.meshWrites)} KB mesh and ${kb(d.texBytes)} KB texture writes`;
+  const kb = (x) => (x / 1e3).toFixed(0), wl = (d) => `${d.drawables} drawables, ${d.meshes} meshes, ${d.textures} textures made (${d.joints ?? 0} joints and banks laid); ${kb(d.meshBytes - d.meshWrites)} KB new mesh data, ${kb(d.meshWrites)} KB mesh and ${kb(d.texBytes)} KB texture writes`;
   return { ok: !fails.length, fails, kept: { all: dAll, windows: win, layers: w0.ids.length },
     detail: `${snaps.length - 1} restarts: subs ${row('subs')}, scene children ${row('kids')}, layers ${row('layers')}; the World's ${w0.ids.length} layers made again ${dAll.made}, taken back ${dAll.resumed}; ${win.map((d, k) => `Fly again ${k + 1}: ${wl(d)}`).join('; ')} (Fly again 1 starts from the crash: what streams back at the start; writes: per-frame tables and ranges of meshes already made)` };
 }

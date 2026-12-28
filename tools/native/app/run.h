@@ -13,6 +13,7 @@ struct Ran { // (what there is to draw)
 void runMake(void* border, const char* parts, unsigned bytes);  // the parts' file (parts.mjs). Once
 const Ran& runFrame(double now, double aspect, int busy);       // now: ms. aspect: the window's. busy: how much of the paint isn't ready yet. Before the frame is drawn
 const double* runPicture(const double* P, double reach);        // how the picture is taken through lens P (picture.h Out); 0: no flight
+void runChip(double ms);                                          // how long the graphics chip took over a picture, for the size of the next ones
 void runDrew(const double* d, double gpuMs);                     // the frame just drawn, for its pacing and the statistics: ms of ours in it, of them the core's, draws, triangles, 1: it drew (0: let go, the GPU behind)
 bool runHangar(bool want, bool other);                           // whether the hangar is drawn this frame: something of it moved, something else is to be drawn in it (kern/run.h hangar: at Low fewer pixels while it moves)
 bool runSmooth();                                                // Settings > Smooth edges

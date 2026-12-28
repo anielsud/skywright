@@ -1021,6 +1021,9 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     if (frameStatsCanRender() && framePolicyBegin()) { /* C2h: not while the context is lost; G1: beginFrame, frame_policy.inl */
         c2RenderViews(); /* C2: offscreen views, view 1, screen overlays, readbacks (was: render(C->view)) */
         C->renderer->endFrame();
+#ifndef __EMSCRIPTEN__
+        sg_platform_ended();
+#endif
         C->stats.rendered = 1;
         C->stats.frame++;
     }

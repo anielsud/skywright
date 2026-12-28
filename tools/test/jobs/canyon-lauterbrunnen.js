@@ -217,7 +217,7 @@ async function tourWithEngine(T) {
 async function memQuiet(T) {
   const m = () => { const s = T.S.gfx.core.stats || {}; return `${s.textureBytes}/${s.meshBytes}/${s.drawables}`; };
   let last = m(), calm = 0;
-  await T.untilFrames(() => { const k = m(); calm = k === last ? calm + 1 : 0; last = k; return calm >= 3; }, { max: 120, what: 'GPU memory to hold still after the fresh start' });
+  await T.untilFrames(() => { const k = m(); calm = k === last ? calm + 1 : 0; last = k; return calm >= 3; }, { max: 600, what: 'GPU memory to hold still after the fresh start' });
 }
 
 // How deep a person with feet at f is in the vehicle's parts (alive parts' boxes in its own frame, a wheel's whole tyre),

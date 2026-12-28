@@ -217,8 +217,8 @@ static void smooth(Game& G) {
 }
 // what goes about round a flight (kern/abroad.h, living.h): numbers of ogAbout's; it is there, it moves, and all of it is given back with the flight
 extern "C" { double* game_worldUse(const OnePlace*); const double* game_gaPeople(); double* game_crAround(void* C, double t, double x, double z, double r); int game_flKnock(Fallers*, void* C, const double* o, double vx, double vy, double vz, double y, double hop, int car); const double* game_answer(); Fallers* game_ogFallers(Flying*); Flying* runFlying(); }
-struct About { double cars, speed, birds, boats, boat[2], heli[3], plane[3], chunks, people, down, signals, parked, sunk; };
-static About about() { About a{}; const std::string s = runMore(); const char* p = strstr(s.c_str(), "\"about\":["); if (!p) return a; p += 8; double* o = &a.cars; for (int k = 0; k < 18; k++) { o[k] = strtod(p + 1, (char**)&p); } return a; }
+struct About { double cars, speed, birds, boats, boat[2], heli[3], plane[3], chunks, people, down, signals, parked, sunk, stale; };
+static About about() { About a{}; const std::string s = runMore(); const char* p = strstr(s.c_str(), "\"about\":["); if (!p) return a; p += 8; double* o = &a.cars; for (int k = 0; k < 19; k++) { o[k] = strtod(p + 1, (char**)&p); } return a; }
 static double held() { return game_worldUse(nullptr)[2]; } // (blocks in use in the session's memory)
 // what stands about: the planes on the apron, the boats at the marina, as many as its quay has (kern/standing.h), their shapes and paints really there
 extern "C" { const double* game_btQuay(); const uintptr_t* game_btAir(); double* game_standsSay(void* airport, const double* quay); void game_worldIn(OnePlace*); }
@@ -260,6 +260,12 @@ static void parkedOn(Game& G) {
     G.P.say(END, {}, ""); G.fly(0.2); if (!G.up("{\"location\":\"islands\",\"landStart\":\"road\",\"stock\":10}")) { ok(false, "a road start on the islands, for the cars parked there"); return; }
     G.fly(4); const About a = about(); ok(a.parked >= 5 && a.sunk < 0.1, "the islands: " + std::to_string(int(a.parked)) + " cars parked near the road start, the worst " + std::to_string(a.sunk) + " m off the ground");
 }
+// squares given back while the game stands still, so that no step comes between that and the next picture: the cars and the people on them have let go (abroad.h gone)
+static void squaresGo(Game& G) {
+    const About a = about(); G.P.say(PAUSE, { 1 }, ""); G.fly(0.1); double eye[7] = {}; memcpy(eye, G.r->eye, sizeof eye); eye[0] += 12000; runEye(eye); int stale = 0, k = 0; About b = a; const double t = G.r->t;
+    for (; k < 600; k++) { G.frame(); b = about(); stale = std::max(stale, int(b.stale)); if (!b.cars) break; std::this_thread::sleep_for(std::chrono::milliseconds(2)); } const bool still = G.r->t == t; runEye(nullptr); G.P.say(PAUSE, { 0 }, ""); G.fly(1);
+    ok(a.cars > 200 && still && !b.cars && !stale, "the camera 12 km off, the game paused: of " + std::to_string(int(a.cars)) + " cars " + std::to_string(int(b.cars)) + " are left on their squares, " + std::to_string(stale) + " squares held that are gone");
+}
 static void goesAbout(Game& G) {
     const auto far = [](const double* a, const double* b) { return hypot(a[0] - b[0], hypot(a[1] - b[1], a[2] - b[2])); }; double left[3] = {}; const char* const C = "{\"location\":\"islands\",\"start\":\"air\",\"stock\":0}";
     for (int k = 0; k < 3; k++) { G.P.say(END, {}, ""); G.fly(0.2); left[k] = held(); if (k == 2) break; if (!G.up(C)) { ok(false, "a flight over the islands, for what goes about there"); return; } const About a = about(); G.fly(4); const About b = about(); if (k) continue; G.fly(9); const About c = about();
@@ -268,7 +274,7 @@ static void goesAbout(Game& G) {
     if (!G.up("{\"location\":\"nyc\",\"start\":\"runway\",\"landStart\":\"road\",\"stock\":10}")) { ok(false, "a flight in New York's streets"); return; }
     About a{}; for (int k = 0; k < 40 && (a.cars < 200 || a.people < 50); k++) { G.fly(0.5); a = about(); std::this_thread::sleep_for(std::chrono::milliseconds(20)); } ok(a.cars > 200 && a.speed > 500 && a.people > 50, "New York's streets: " + std::to_string(int(a.cars)) + " cars driving, " + std::to_string(int(a.speed)) + " m/s between them, " + std::to_string(int(a.people)) + " people");
     game_worldIn(G.r->home); void* folk = (void*)(uintptr_t)game_gaPeople()[1]; const double* x = G.r->eye; const double t = fmod(G.r->t, 4140); double* who = game_crAround(folk, t, x[0], x[2], 150); const int n = int(game_answer()[0]); double one[13] = {}; if (n) memcpy(one, who, sizeof one); const int hit = n ? game_flKnock(game_ogFallers(runFlying()), folk, one, 6, 0, 0, one[3] + 1, 2, 0) : 0; game_worldIn(nullptr);
-    G.fly(0.5); const double down = about().down; G.fly(12); ok(hit && down == 1 && about().down == 0, "one of " + std::to_string(n) + " people near knocked over: " + std::to_string(int(down)) + " down, and up again 12 s later"); breaks(G); overlaid(G); G.P.say(END, {}, ""); G.fly(0.2); ok(!G.r->home && game_worldCount() == 1, "and that World goes too");
+    G.fly(0.5); const double down = about().down; G.fly(12); ok(hit && down == 1 && about().down == 0, "one of " + std::to_string(n) + " people near knocked over: " + std::to_string(int(down)) + " down, and up again 12 s later"); squaresGo(G); breaks(G); overlaid(G); G.P.say(END, {}, ""); G.fly(0.2); ok(!G.r->home && game_worldCount() == 1, "and that World goes too");
 }
 static int check(const Bytes& parts) {
     Game G(parts, 0); if (getenv("LAND")) { land(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("ABOUT")) { parkedOn(G); standsAbout(G); pads(G); goesAbout(G); G.up("{\"location\":\"nyc\",\"start\":\"runway\",\"stock\":0}"); letsGo(G); printf("%d failed\n", bad); return bad != 0; } ok(!G.up("{\"location\":\"islands\",\"start\":\"runway\"}", false) && G.heard("4 "), "nothing on the hangar's bench: no flight, and the page is told why"); runClear(); G.told.clear();
