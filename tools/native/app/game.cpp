@@ -295,7 +295,6 @@ bool gameFrame(const Frame& f) {
 #endif
     f.out[0] = f.t; f.out[1] = G.hour; f.out[2] = G.eye[2]; return goes;
 }
-bool gameFlies() { return G.home; }
 double gameShare() { return G.home || G.halls ? G.mine[2] : 1; }
 bool gameWhole() { return ALL_THERE; }
 uint32_t gameIdle() { return G.home ? 0 : G.rests; }
