@@ -8,13 +8,13 @@
 #include "pen.h"
 namespace canopy {
 using namespace game;
-static const double SPLIT[3] = {0, 3500, 6000}, STEEP = 1.2, SIDE = 0.8; static const float RISE = 400; // (SPLIT: 62.5 m cells only for blocks that reach inside 3.5 km, 250 m past 6 km; STEEP: a cell's ground falling more than this x its width is a cliff: no skin; SIDE: the slopes at a forest's edge, crowns in their own shade)
+static const double SPLIT[3] = {0, 3500, 6000}, STEEP = 1.2, SIDE = 0.8; static const float RISE = 400; // (SPLIT: 62.5 m cells only for blocks that reach inside 3.5 km, 250 m past 6 km; STEEP: a cell's ground falling more than this x its width is a cliff: no skin, unless the place says how steep itself, looks.h; SIDE: the slopes at a forest's edge, crowns in their own shade)
 struct Leaf { i32 lv, i, j, off; double x, z, s; u32 d; u8 want, show; i32 tris; }; // (d: its drawable, 0 not made)
 static bool cross(const Leaf& a, const Leaf& b) { return a.x < b.x + b.s && b.x < a.x + a.s && a.z < b.z + b.s && b.z < a.z + a.s; }
 static float lin(int i, int n) { const double x = i / (double)n; if (x <= 0) return 0; double y = x; for (int k = 0; k < 40; k++) y -= (y * y * y * y * y - x) / (5 * y * y * y * y); return (float)(x * x * y); } // (x to the 2.2: the fifth root by Newton)
 
 struct Canopy : Kit {
-  u8* body; Leaf* L; i32 nL, B, nb, top; double x0, z0, res[3], start, sink, ax, az; float gain, tree[4], wb[4], l5[32], l6[64]; i32 looked, dirty; u32 skin; Row<i32> want; // (B: cells a block's side; nb: blocks of the top level a side; ax, az: where want was picked)
+  u8* body; Leaf* L; i32 nL, B, nb, top; double x0, z0, res[3], start, sink, ax, az; float gain, steep, tree[4], wb[4], l5[32], l6[64]; i32 looked, dirty; u32 skin; Row<i32> want; // (B: cells a block's side; nb: blocks of the top level a side; ax, az: where want was picked)
   int find(int lv, int i, int j) const { for (int k = 0; k < nL; k++) if (L[k].lv == lv && L[k].i == i && L[k].j == j) return k; return -1; }
   // the blocks to draw from (x, z), each at the coarsest level its nearest point allows; into want, nearest first
   struct Pick { double d; i32 k; };
@@ -33,7 +33,7 @@ struct Canopy : Kit {
       const float y = gr[k] / 4.f; P[k * 3] = (float)(i * r); P[k * 3 + 1] = y; P[k * 3 + 2] = (float)(j * r); H[k] = ch[k] / 4.f; if (y < b0) b0 = y; if (y > b1) b1 = y;
       const u16 c = cl[k]; const float s = (ch[k] ? 1.f : (float)SIDE) * gain, v[3] = {l5[c >> 11], l6[c >> 5 & 63], l5[c & 31]}; for (int q = 0; q < 3; q++) { float a = v[q] * s; if (ch[k]) a += (tree[q] * s - a) * tree[3]; C[k * 3 + q] = a; } } // (tree: the raised corners' colour taken tree[3] of the way to the trees' own, placeLook.js)
     for (int j = 0; j < B; j++) for (int i = 0; i < B; i++) {
-      if (!mask[j * B + i]) continue; const int a = j * V + i, b = a + 1, c = a + V, d = c + 1; const int g[4] = {gr[a], gr[b], gr[c], gr[d]}; int l = g[0], h = g[0]; for (int q : g) { if (q < l) l = q; if (q > h) h = q; } if (h - l > STEEP * r * 4) continue; // (the skin's flat triangle stood out of a sheer wall as a black spike, Lauterbrunnen's, #566, and no forest grows there)
+      if (!mask[j * B + i]) continue; const int a = j * V + i, b = a + 1, c = a + V, d = c + 1; const int g[4] = {gr[a], gr[b], gr[c], gr[d]}; int l = g[0], h = g[0]; for (int q : g) { if (q < l) l = q; if (q > h) h = q; } if (h - l > steep * r * 4) continue; // (the skin's flat triangle stood out of a sheer wall as a black spike, Lauterbrunnen's, #566, and no forest grows there)
       auto tri = [&](int p, int q, int s) { I[t++] = (u16)p; I[t++] = (u16)q; I[t++] = (u16)s; }; if (ab(H[a] - H[d]) <= ab(H[b] - H[c])) { tri(a, c, d); tri(a, d, b); } else { tri(a, c, b); tri(b, c, d); } } // (split along the diagonal whose ends differ least: the crowns' bumps keep their shape)
     f.tris = t / 3; const Attr A[3] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 0, 0, 0, 4}, {CUSTOM0 + 1, 2, F32 | 2, 0, 0, 12}}; const Buf Q[3] = {{P, (u32)nv * 12}, {H, (u32)nv * 4}, {C, (u32)nv * 12}};
     const float w = (float)(B * r); const Box bx = {{w / 2, (b0 + b1) / 2 - 10, w / 2}, {w / 2, (b1 - b0) / 2 + 50, w / 2}}; // (up to the canopy's height, added in the shader; down to 60 m under: the skin inside the hand-off)
@@ -57,7 +57,7 @@ struct Canopy : Kit {
 };
 // d: x0, z0, the levels' cells, the hand-off radius, the photo's gain, the trees' colour and how much of it; n: blocks, cells a side, top blocks a side, levels; list: level, i, j, where in the body, each
 EX(cnNew) Canopy* cnNew(const double* d, const i32* n, const i32* list, const u8* body, int bytes) {
-  Canopy* c = (Canopy*)halloc(sizeof(Canopy)); memset(c, 0, sizeof(Canopy)); c->x0 = d[0]; c->z0 = d[1]; memcpy(c->res, d + 2, 24); c->start = d[5]; c->gain = (float)d[6]; for (int k = 0; k < 4; k++) { c->tree[k] = (float)d[7 + k]; c->wb[k] = 1; }
+  Canopy* c = (Canopy*)halloc(sizeof(Canopy)); memset(c, 0, sizeof(Canopy)); c->x0 = d[0]; c->z0 = d[1]; memcpy(c->res, d + 2, 24); c->start = d[5]; c->gain = (float)d[6]; c->steep = (float)STEEP; for (int k = 0; k < 4; k++) { c->tree[k] = (float)d[7 + k]; c->wb[k] = 1; }
   c->nL = n[0]; c->B = n[1]; c->nb = n[2]; c->top = n[3] - 1; for (int k = 0; k < 32; k++) c->l5[k] = lin(k, 31); for (int k = 0; k < 64; k++) c->l6[k] = lin(k, 63); c->body = (u8*)halloc(bytes); memcpy(c->body, body, bytes); c->L = (Leaf*)halloc(c->nL * sizeof(Leaf)); memset(c->L, 0, c->nL * sizeof(Leaf));
   for (int k = 0; k < c->nL; k++) { Leaf& f = c->L[k]; f.lv = list[k * 4]; f.i = list[k * 4 + 1]; f.j = list[k * 4 + 2]; f.off = list[k * 4 + 3]; f.s = c->B * c->res[f.lv]; f.x = c->x0 + f.i * f.s; f.z = c->z0 + f.j * f.s; } return c;
 }

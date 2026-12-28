@@ -27,7 +27,7 @@ void Making::tiles() {
   if (!(of & OF_COLUMNS)) return; /* (the tools' own ground: theirs to hand over) */ double tex = jround(bake * coreK / 4); ::Json J(nature::LOOKS); J.obj([&](::Json::Str at) { if (!at.is(data->id)) { J.skip(); return; } J.obj([&](::Json::Str w) { if (!w.is("tiles")) { J.skip(); return; } J.obj([&](::Json::Str k) { if (k.is("texR")) tex = hi(tex, J.num()); else J.skip(); }); }); });
   const int n = (N + 1) * (N + 1); nature::InLand s; float* h = (float*)halloc((u32)n * 4); memcpy(h, H, (u32)n * 4); int m = 0; const auto& R = data->river; const auto& E = data->riverEnd; nature::Outer::River* r = R.n ? (nature::Outer::River*)halloc((u32)(R.n / 4) * sizeof(nature::Outer::River) + 8) : 0;
   for (int q = 0, i = 0; q < E.n; i = E.p[q++]) for (; i + 1 < E.p[q]; i++) { const double *a = R.p + i * 4, *b = a + 4; r[m++] = {a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]}; }
-  const double d[8] = {size / 4, wl, size / coreK / bake, tex, tier ? 22.0 : 16.0, (double)N, half, step}; outer = nature::ouNew(); nature::ouSet(outer, land, d, h, r, m); nature::hereTiles((nature::Here*)here, outer);
+  const double d[9] = {size / 4, wl, size / coreK / bake, tex, tier ? 22.0 : 16.0, (double)N, half, step, data->spot.desert ? 1.0 : 0.0}; outer = nature::ouNew(); nature::ouSet(outer, land, d, h, r, m); nature::hereTiles((nature::Here*)here, outer);
 }
 
 // ---- over, with no page to have taken any of it: what it has in the session's memory and in the places' goes back; the rest goes with its place (worldEnd)

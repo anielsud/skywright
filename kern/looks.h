@@ -22,7 +22,8 @@ static const char LOOKS[] = R"LOOKS({
     /* the far forest canopy (farCanopy.js) past the trees' reach: the photo there is crowns and bright soil together, much */
     /* paler than the dark pines in front of it; its colour taken this much of the way to theirs (#565: the forest seemed */
     /* to stop at 2.5 km) */
-    "canopy": { "tree": "#2a3424", "mix": 0.55 },
+    /* steep: none of it where the ground falls more than this x a cell's width: hung over the walls it hid their red rock behind big flat brown triangles */
+    "canopy": { "tree": "#2a3424", "mix": 0.55, "steep": 0.35 },
     /* the streamed ground past the core's edge (tiles.js), where most of the canyon is: texels per 5.5 km tile at full */
     /* detail (Low's 96: a vertex every 115 m, so its walls were round hills; 192: 57 m, and the walls' light from 29 m) */
     "tiles": { "texR": 192 },
