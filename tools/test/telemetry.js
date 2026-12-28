@@ -2,15 +2,23 @@
 // start-up bake and agents' scripted runs stay out of the players' numbers), and how a long frame is classed for
 // flight_end's flight_long / flight_hitch_cls (diag.js longClass, #469: what held the frame). Plain logic, counts only.
 import { sendable, Analytics } from '../../src/analytics.js';
+import { androidBrowser } from '../../src/page/updates.js';
 import { longClass } from '../../src/diag.js';
 import { Pacer, PACE_N, FRAME_MAX, stepParts } from '../../src/pacer.js';
 
 export const nodeSuite = { files: ['src/analytics.js', 'src/diag.js', 'src/frameBudget.js', 'src/pacer.js', 'tools/test/telemetry.js'] };
 
-export function cases() { return [{ id: 'analytics sendable' }, { id: 'long frame classes' }, { id: 'frame pacing' }]; }
+export function cases() { return [{ id: 'analytics sendable' }, { id: 'long frame classes' }, { id: 'frame pacing' }, { id: 'who is offered the app' }]; }
 
 export async function runCase(c) {
   const out = [], check = (name, ok, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: ok ? '' : why });
+  if (c.id === 'who is offered the app') { // (page/updates.js androidBrowser: the Android app needs Android 13. The number: the version Chrome gives when asked, 0 for none)
+    const chrome = 'Mozilla/5.0 (Linux; Android 10; K) Chrome/140';
+    for (const [what, ua, asked, want] of [['Chrome on Android 16', chrome, 16, true], ['on 13', chrome, 13, true], ['on 12', chrome, 12, false], ['not saying', chrome, 0, true], ['Chrome asking for desktop sites', 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140', 0, true],
+      ['Firefox on 14', 'Mozilla/5.0 (Android 14; Tablet; rv:140.0) Firefox/140.0', 0, true], ['Firefox on 11', 'Mozilla/5.0 (Android 11; Tablet; rv:140.0) Firefox/140.0', 0, false], ['the app itself', 'Mozilla/5.0 (Linux; Android 16; wv) SkywrightApp/android', 16, false], ['a Mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 0, false]])
+      check(`${what}: ${want ? 'offered' : 'not offered'}`, androidBrowser({ userAgent: ua, maxTouchPoints: 5 }, () => true, asked) === want);
+    return out;
+  }
   if (c.id === 'analytics sendable') {
     const site = 'anielsud.github.io';
     check('the live site sends', sendable('9a67a7d', site, false));

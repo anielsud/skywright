@@ -6,9 +6,15 @@ import { $, ui } from './ui.js';
 // The Android app, always the newest one, and whether this is a browser it could be installed from. Chrome on big tablets asks for
 // desktop sites and then calls itself Linux: there a touch screen as the main pointer tells. The app's own web view has SkywrightApp/ in its name.
 export const ANDROID_APP = 'https://github.com/anielsud/skywright/releases/download/android/Skywright.apk';
-export function androidBrowser(nav = navigator, coarse = () => matchMedia('(pointer: coarse)').matches) {
-  const ua = nav.userAgent;
-  return !/SkywrightApp\//.test(ua) && (/Android/.test(ua) || (/X11; Linux/.test(ua) && nav.maxTouchPoints > 0 && coarse()));
+const NEEDS = 13; // (the app's minSdkVersion 33: tools/native/app/real/AndroidManifest.xml)
+let told = 0; // the Android version Chrome gives when asked; its user agent says 10 on every newer one. 0: not said (yet), as on a tablet that asks for desktop sites
+if (globalThis.navigator?.userAgentData?.platform === 'Android') navigator.userAgentData.getHighEntropyValues(['platformVersion']).then((v) => { told = parseInt(v.platformVersion, 10) || 0; }, () => {});
+/** The Android version, 0 when it can't be known */
+export function androidVersion(ua, asked = told) { return asked || (/Android 10; K\)/.test(ua) ? 0 : +(/Android (\d+)/.exec(ua) || [])[1] || 0); }
+// (a device known to be too old isn't offered it; one that doesn't say is, and the offer says what it needs)
+export function androidBrowser(nav = navigator, coarse = () => matchMedia('(pointer: coarse)').matches, asked = told) {
+  const ua = nav.userAgent, v = androidVersion(ua, asked);
+  return !/SkywrightApp\//.test(ua) && (/Android/.test(ua) || (/X11; Linux/.test(ua) && nav.maxTouchPoints > 0 && coarse())) && (!v || v >= NEEDS);
 }
 
 // restartWanted(): a setting that's fixed for the session is another than the game goes by; returningPlayer: had something stored before this launch; state(): 'hangar', 'flight', ...
@@ -104,7 +110,7 @@ export function updates({ hangar, LS, settings, audio, net, restartWanted, retur
     const m = ui.modal(`<img src="icon.svg" alt="" width="88" height="88">
     <h2>Get the Skywright app</h2>
     <p>Skywright is now an Android app: full screen, works offline, and keeps itself up to date.</p>
-    <p class="more">Vehicles you saved in this browser stay here. To take one along, use its share code.</p>
+    <p class="more">Vehicles you saved in this browser stay here. To take one along, use its share code. The app needs Android ${NEEDS} or newer.</p>
     <div class="modal-foot"><button data-never>Don’t ask again</button><button data-close>Not now</button><button data-get class="primary">Download</button></div>`, 'app-offer');
     m.el.querySelector('[data-never]').addEventListener('click', () => { LS.set('noAppOffer', true); m.close(); });
     m.el.querySelector('[data-get]').addEventListener('click', () => {
