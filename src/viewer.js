@@ -113,10 +113,10 @@ export async function start(S) {
   const renderer = () => S.renderer.domElement;
   // what the squares say about a point: its surface kind, the nearest ways (kind, metres), whether its square is in
   function chunkState(x, z) {
-    const ix = Math.floor(x / SIDE), iz = Math.floor(z / SIDE); if (!Q_.at(ix, iz)) return { ix, iz, s: 'no square here', cls: 'warn' }; const H = Q_.held;
+    const ix = Math.floor(x / SIDE), iz = Math.floor(z / SIDE); if (!Q_?.at(ix, iz)) return { ix, iz, s: 'no square here', cls: 'warn' }; const H = Q_.held;
     return H.has(`0 ${ix} ${iz}`) ? { ix, iz, s: 'near', cls: 'ok' } : H.has(`1 ${ix} ${iz}`) ? { ix, iz, s: 'far', cls: 'ok' } : { ix, iz, s: 'NOT LOADED', cls: 'bad' };
   }
-  const about = (x, z) => ({ kind: KIND_NAME[Q_.kind(x, z)] ?? '–', ways: Q_.lanesNear(x, z) });
+  const about = (x, z) => ({ kind: KIND_NAME[Q_?.kind(x, z)] ?? '–', ways: Q_?.lanesNear(x, z) ?? [] });
   // the current view as a pose: what the crosshair looks at (or 60 m ahead), from where the camera is
   function viewPose() {
     const r = renderer().getBoundingClientRect(), s = surfaceAt(r.left + r.width / 2, r.top + r.height / 2), l = dirOf(V.heading, V.elev), d = s ? s.dist : 60;
@@ -210,7 +210,7 @@ export async function start(S) {
   const rd = read.querySelector('[data-r]');
   function readout() {
     const r = renderer().getBoundingClientRect(), s = surfaceAt(r.left + r.width / 2, r.top + r.height / 2), cs = chunkState(V.p.x, V.p.z);
-    let unm = 0; for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) if (chunkState(x + di * SIDE, z + dj * SIDE).cls === 'bad') unm++;
+    let unm = 0; for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) if (chunkState(V.p.x + di * SIDE, V.p.z + dj * SIDE).cls === 'bad') unm++;
     rd.innerHTML = `cam x ${fmt(V.p.x)}  z ${fmt(V.p.z)}  y ${fmt(V.p.y)}<br>hdg ${fmt(((V.heading % 360) + 360) % 360, 0)}°  elev ${fmt(V.elev, 0)}°<br>crosshair ${s ? `${fmt(s.x)}, ${fmt(s.z)}  h ${fmt(s.y, 2)}  (${fmt(s.dist, 0)} m)` : '–'}<br>square ${cs.ix},${cs.iz} <span class="${cs.cls}">${cs.s}</span>${unm ? `<br><span class="${cs.cls === 'bad' ? 'bad' : 'warn'}">${unm} of 9 squares round it not in</span>` : ''}`;
     window.__viewer.state = { x: V.p.x, z: V.p.z, y: V.p.y, chunk: [cs.ix, cs.iz], meshed: cs.cls === 'ok', status: cs.s, unmeshed: unm, cross: s };
   }

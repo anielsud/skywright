@@ -58,7 +58,7 @@ export class RoundK {
     const { world, walker: w } = this.f, C = world.crowd?.on ? world.crowd : null, k = C?.K(), now = [w?.p || 0, C?.down.p || 0, k?.p || 0], was = this.gone ||= []; if (now[0] === was[0] && now[1] === was[1] && now[2] === was[2]) return; this.gone = now; this.E.rdGoes(this.foot, ...now, this.seats);
   }
   // the vehicle and the module's own questions made ready for f, which has the C++ step it or see to a switch of it
-  call(f) { const { f: F } = this, was = [ASK.env, ASK.play, ASK.street, ASK.step]; ASK.env = F.env; ASK.play = F.play; ASK.street = F.traffic.vehicles.K; ASK.step = (what) => this.asked(what); try { return f(this.E); } finally { [ASK.env, ASK.play, ASK.street, ASK.step] = was; } }
+  call(f) { const { f: F } = this, was = [ASK.env, ASK.play, ASK.step]; ASK.env = F.env; ASK.play = F.play; ASK.step = (what) => this.asked(what); try { return f(this.E); } finally { [ASK.env, ASK.play, ASK.step] = was; } }
   // a step, real s of it
   go(real) { this.real = this.f.dtReal = real; this.hand(); try { this.call((E) => E.spStep(this.g, real)); } finally { handOut(this.f.ac); } this.rig.chose(this.f.ac); this.gvis.shown = this.get('sees') !== 0; this.map(); }
 

@@ -60,6 +60,8 @@ export async function runCase() {
   checks.push({ name: `the walk finds the game (${total([...from.keys()])})`, ok: ['src/world.js', 'src/squares.js', 'src/viewer.js', 'vendor/kern/game.js'].every((f) => from.has(f)), why: `${from.size} files` });
   const page = reach(['src/main.js'], HERE), games = [...page.keys()].filter((f) => GAMES.test(f)); checks.push({ name: `the page alone loads nothing of the game (${total([...page.keys()])})`, ok: !games.length && HERE.every((f) => from.has(f)), why: games.map((f) => chain(page, f)).join('; ') });
   const { upToDate } = await import('../page/lists.mjs'); checks.push({ name: "src/page/lists.js is the game's lists", ok: await upToDate(), why: 'node --import ./tools/test/node/setup.mjs tools/page/lists.mjs' });
+  /* a Worker that can't load says so only in a browser, and the game goes on without it: each one's modules linked here */
+  for (const f of ENTRIES.filter((e) => /Worker\.js$/.test(e))) { const had = Object.getOwnPropertyDescriptor(globalThis, 'self'); let why = ''; Object.defineProperty(globalThis, 'self', { value: {}, configurable: true, writable: true }); try { await import('../../' + f); } catch (e) { why = String(e); } finally { if (had) Object.defineProperty(globalThis, 'self', had); else delete globalThis.self; } checks.push({ name: `${f} loads`, ok: !why, why }); }
   return checks;
 }
 
