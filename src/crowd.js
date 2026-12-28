@@ -50,7 +50,7 @@ export const strideOf = () => (PEOPLE && typeof document !== 'undefined' ? PEOPL
 export class Crowd {
   constructor(world, busy = null, own = 0) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests'; own: the World's own people, made with it)
     this.w = world; this.busy = busy; this.own = own; this.level = TIER[world.qName] ?? 0;
-    this.on = !!PEOPLE && world.loc?.id === 'nyc' && !!world.layout && !!world.real?.meta && typeof document !== 'undefined';
+    this.on = !!PEOPLE && world.loc?.id === 'nyc' && !!(world.layout || world.aside) && !!world.real?.meta && typeof document !== 'undefined';
     this.down = null; // (those knocked over, FallersK; none where there's no crowd)
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
@@ -60,8 +60,8 @@ export class Crowd {
     this.furnished = this.level >= 2; // (the street furniture: gfx/layers/furniture.js)
     this.down = new FallersK(world.group, () => Crew.struck());
     this.chunks = new Map(); this.k = null; // (the layout's chunks that are in, by name)
-    world.layout.onChunk((c, on) => { if (on) this.come(c); else this.go(c.k); });
-    for (const c of world.layout.active?.values?.() || []) this.come(c);
+    world.layout?.onChunk((c, on) => { if (on) this.come(c); else this.go(c.k); });
+    for (const c of world.layout?.active?.values?.() || []) this.come(c);
     world.squares?.join((all) => this.k?.roads(all)); /* (the new roads' squares: their people are worked out from what lies in the module) */
   }
   come(c) { if (!this.chunks.has(c.k)) { this.chunks.set(c.k, c); this.k?.come(c); } }

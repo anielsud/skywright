@@ -11,7 +11,7 @@ if [ -n "$ROUND" ]; then
   if [ -d "$D/rails" ]; then clang++ -std=c++17 -O2 "$H/parts.cpp" -lz -o "$B/parts"; "$B/parts" library "$B/rails.gz" "$H/parts.txt" "$D/rails"; "$B/parts" join "$T/parts.gz" "$C/parts.gz" "$B/rails.gz"; node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).names.join("\n"))' "$C.json" > "$B/names"; "$B/parts" squares "$T" "$D/rails" --names "$B/names"; fi
   if [ -d "$D/p" ]; then mkdir -p "$T/p"; cp "$D"/p/*.gz "$T/p/"; fi
   [ -f "$T/parts.gz" ] || { cp "$C/parts.gz" "$T/parts.gz"; mkdir -p "$T/p"; node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).names.join("\n"))' "$C.json" > "$T/p/names.txt"; }
-  sh "$H/layout_ways.sh" "$P" "$T" --round "$D/cells.json"; node "$H/squares_index.mjs" "${INDEX:-$C.json}" --round "$T" --made "$D/made.json" $ALL; exit 0
+  sh "$H/layout_ways.sh" "$P" "$T" --round "$D/cells.json"; node "$H/squares_index.mjs" "${INDEX:-$C.json}" --round "$T" --made "$D/made.json" $ALL; [ -n "$2$ONLY$INDEX" ] || [ ! -f "$H/../../assets/real/$P/roadside.bin.gz" ] || sh "$H/layout_roadside.sh" "$P"; exit 0
 fi
 (cd "$H/../.." && node --import ./tools/test/node/setup.mjs tools/bake/layout_cut.mjs "$P" "$B/cut"); "$B/thin" "$B/cut" "$B/out"
 rm -rf "$T"; mkdir -p "$T"; sh "$H/squares.sh" "$B/out" --country --jobs 3 --to "$T"

@@ -3,6 +3,7 @@
 //   at a time and built by the city's own builder: each stands where the file says, at the heights it says, asking for no old street and no ground;
 //   one the file says nothing of is built as without it, to the byte. And what must not pass: another version, another city, a file cut
 //   short or too long, one of other squares, an index that has squares and no buildings
+//   one that stands on streets like the old ones (tools/bake/fits_old.mjs: its ground in cm, its street wall down into it), and such carried over into another bake's file (fits_keep.mjs)
 //   on a slope, at every quality level: the ground floor in steps, the wall whole, each shop's sign at its own shop's level
 //   the file put beside the baked squares, where they are linked in (not in git): read here by another reader (no code shared with the game's)
 import { existsSync, readFileSync } from 'node:fs';
@@ -17,11 +18,15 @@ import { unpack } from '../../src/numPack.js';
 import { COLS, fitsFile, fnv } from '../bake/fits.mjs';
 import { farFits } from '../bake/farcityFits.mjs';
 import { pack } from '../bake/pieces.mjs';
+import { PLAIN, fitsBytes, joined, split } from '../bake/fitCols.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { C as CELLS } from '../../src/buildings.js';
 
-export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'tools/test/ref/cityKern.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/bake/fits.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
+export const nodeSuite = { files: ['src/cityFits.js', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'tools/test/ref/cityKern.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/bake/fits.mjs', 'tools/bake/fitCols.mjs', 'tools/bake/fits_keep.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), REAL = REPO + 'assets/real/nyc/squares/';
-export function cases() { return [{ id: 'built as the file says' }, { id: 'stoops on a slope' }, { id: 'broken files' }, ...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `on a slope: ${q}` })), ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }, { id: 'the tall ones far off', cost: 6 }] : [])]; }
+export function cases() { return [{ id: 'built as the file says' }, { id: 'stoops on a slope' }, { id: 'broken files' }, { id: 'on streets like the old ones' }, ...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `on a slope: ${q}` })), ...(existsSync(REAL + 'buildings.gz') ? [{ id: 'the baked file', cost: 6 }, { id: 'the tall ones far off', cost: 6 }] : [])]; }
 
 // ---- the plainest city: tile 0,0 of 1000 m from (0, 0), its middle (500, 500); a record: { P: corners in m from the middle, top, g0, g1, flags ... }
 const rect = (x, z, w, d) => [[x, z], [x, z + d], [x + w, z + d], [x + w, z]];
@@ -108,6 +113,14 @@ export async function runCase({ id }) {
       put('shop signs at their shops\' own levels', lv < 2 ? !shops : shops > 12 && !off.length, `${shops} shops; ${off.slice(0, 4).join('; ')}`); }
     else put('no relief at Low', qn === 'low', '');
   }
+  if (id === 'on streets like the old ones') { /* the same building by a fit of the new streets and by one of the old: 1.37 m up in cm (WRITE.g takes quarter metres), its street wall from 3 m under its ground, not from the shop fronts' floor */
+    const one = (f) => build(open([null, null, f, null, null], CITY, []), 'low', { segs: new Float64Array(0) }), foot = (b) => { let y = Infinity; for (const c of b.r.cells) { const P = c.a.position, n = P.length / c.n; for (let k = 0; k < P.length; k += n) if (Math.abs(P[k] / 16 + c.cx - 500 - 110) < 11 && Math.abs(P[k + 2] / 16 + c.cz - 500 - 115) < 16) y = Math.min(y, P[k + 1] / 16); } return y; };
+    const a = one({ g: [1.5, 1.5], walls: [1, 1, 1, 1] }), b = one({ bits: PLAIN, g: [137 / 4, 137 / 4], walls: [1, 1, 1, 1] }), box = (t, y) => t.ops.some((o) => at(o.b, 110, 115, 10, 15) && near(o.y0, y)); put('its ground to the centimetre', box(a, 5.5) && box(b, 5.37), JSON.stringify(b.ops.map((o) => [o.b, o.y0]))); put('its street wall goes down into the ground', near(foot(b), 3.37, 0.04) && foot(a) > 6, `${foot(b)}, one fitted to the new streets ${foot(a)}`);
+    /* the file apart and together, and carried over */
+    const F = open(FITS), L = split(F, 0), same = joined(L).equals(Buffer.from(F.tile(0, head(CITY)[1]))); put('taken apart and put together: the same bytes', same && L.length === 5 && L.every(Boolean));
+    const T = mkdtempSync(tmpdir() + '/fits-'), to = (d, f) => { mkdirSync(`${T}/${d}`); const G = open(f, CITY, []); G.P.need(0, G.P.out.length); writeFileSync(`${T}/${d}/buildings.gz`, fitsBytes(G.hdr, [joined(split(G, 0))], G.hdr.tiles)); }, old = { bits: PLAIN, g: [30, 31], walls: [0, 1, 0, 0] };
+    try { to('new', [FITS[0], null, FITS[2], null, null]); to('was', [old, old, old, FITS[3], old]); execFileSync(process.execPath, [REPO + 'tools/bake/fits_keep.mjs', T + '/new', T + '/was']); const N = split(new CityFits(new Uint8Array(readFileSync(T + '/new/buildings.gz'))), 0), m = N.map((e) => e && (e.m & PLAIN ? 'kept' : 'new')); put('carried over: those the new bake has not, and only ones on such streets', JSON.stringify(m) === '["new","kept","new",null,"kept"]', JSON.stringify(m)); } finally { rmSync(T, { recursive: true }); }
+  }
   if (id === 'broken files') {
     const whole = bake(CITY, FITS), put_ = (raw, s = sq) => fitsFile(raw, CITY, s); const is = (name, f, re) => { const w = fails(f, re); put(name, !w, w); };
     is('another version', () => put_(bake(CITY, FITS, { v: 2 })), /format 2, not 4/); is('another city', () => put_(bake(CITY, FITS, { city: '01234567' })), /made for city.bin 01234567/); is('cut short', () => put_(whole.subarray(0, whole.length - 3)), /bytes, not/); is('not one at all', () => put_(Buffer.from('nothing of the kind here')), /not a file/);
@@ -123,13 +136,13 @@ export async function runCase({ id }) {
       const f = F.tile(i, new Uint16Array(U.subarray(t[2], H.tiles[i + 1]?.[2] ?? U.length))), v = f && new DataView(f.buffer), p = [], e = []; if (f) { let a = 40; for (let c = 0; c < 10; c++) { p.push(a); a += v.getUint32(c * 4, true); e.push(a); } } const mx = H.x0 + (t[0] + 0.5) * H.tile, mz = H.z0 + (t[1] + 0.5) * H.tile; let o = t[2];
       const ring = (c) => { const k = v.getUint16(p[c], true), L = []; p[c] += 2; let x = 0, z = 0; for (let q = 0; q < k; q++) { if (q) { x += v.getInt16(p[c], true); z += v.getInt16(p[c] + 2, true); p[c] += 4; } else { x = v.getInt32(p[c], true); z = v.getInt32(p[c] + 4, true); p[c] += 8; } L.push([mx + x / 100, mz + z / 100]); } return L; }, rings = (c) => Array.from({ length: f[p[c]++] }, () => ring(c));
       for (let r = 0; r < t[3] + t[4]; r++) {
-        const k = U[o] & 4095, nh = U[o] >> 12, P = []; let q = o + 10, x = 0, z = 0; for (let a = 0; a < k; a++) { x += S[q++]; z += S[q++]; P.push([mx + x / H.q, mz + z / H.q]); } for (let h = 0; h < nh; h++) q += 1 + 2 * U[q]; o = q; const R = { P, holes: [], g0: 0, g1: 0 }, kept = far.next(R); if (!f) { if (R.P !== P || !kept) bad ||= `${i}: changed, and nothing there`; continue; }
-        const m = v.getUint16(p[0], true); p[0] += 2; if (m) n++; let g = [0, 0], C = null, cap = Infinity; if (m & 2) { g = [v.getInt16(p[1], true) / 4, v.getInt16(p[1] + 2, true) / 4]; p[1] += 4; } if (m & 4) { C = ring(2); rings(2); cut++; } if (m & 8) { p[3] += 4; rings(3); rings(3); p[3] += 1 + 12 * f[p[3]]; } if (m & 32) { cap = v.getInt16(p[4], true) / 4; p[4] += 2; } if (m & 64) p[5]++; if (m & 2048) p[6] += 4; if (m & 128) { const w = v.getUint16(p[7], true); if (m & 8192) for (let k = 0; k < w; k++) if (f[p[7] + 2 + (k >> 3)] >> (k & 7) & 1) { const n = f[p[9]]; p[9] += n < 2 ? 1 + n : 2 * n - 1; walks++; } if (C && w !== C.length) bad ||= `${i}, ${r}: ${w} walls, ${C.length} corners`; p[7] += 2 + ((w + 7) >> 3); } if (m & 4096) p[8] += 1 + 14 * f[p[8]];
+        const k = U[o] & 4095, nh = U[o] >> 12, P = []; let q = o + 10, x = 0, z = 0; for (let a = 0; a < k; a++) { x += S[q++]; z += S[q++]; P.push([mx + x / H.q, mz + z / H.q]); } for (let h = 0; h < nh; h++) q += 1 + 2 * U[q]; o = q; const R = { P, holes: [], g0: 0, g1: 0 }, kept = far.next(R); if (!f) { bad ||= `${i}: nothing there`; continue; }
+        const m = v.getUint16(p[0], true); p[0] += 2; if (m) n++; if (!m) bad ||= `${i}, ${r}: nothing said of it`; let g = [0, 0], C = null, cap = Infinity; if (m & 2) { g = [0, 2].map((q) => v.getInt16(p[1] + q, true) / (m & PLAIN ? 100 : 4)); p[1] += 4; } if (m & 4) { C = ring(2); rings(2); cut++; } if (m & 8) { p[3] += 4; rings(3); rings(3); p[3] += 1 + 12 * f[p[3]]; } if (m & 32) { cap = v.getInt16(p[4], true) / 4; p[4] += 2; } if (m & 64) p[5]++; if (m & 2048) p[6] += 4; if (m & 128) { const w = v.getUint16(p[7], true); if (m & 8192) for (let k = 0; k < w; k++) if (f[p[7] + 2 + (k >> 3)] >> (k & 7) & 1) { const n = f[p[9]]; p[9] += n < 2 ? 1 + n : 2 * n - 1; walks++; } if (C && w !== C.length) bad ||= `${i}, ${r}: ${w} walls, ${C.length} corners`; p[7] += 2 + ((w + 7) >> 3); } if (m & 4096) p[8] += 1 + 14 * f[p[8]];
         if (kept === !!(m & 16) || R.cap !== cap || Math.abs(R.g0 - g[0]) + Math.abs(R.g1 - g[1]) > 1e-9 || (C ? R.P.length !== C.length || R.P.some((a, b) => Math.hypot(a[0] - C[b][0], a[1] - C[b][1]) > 1e-6) : R.P !== P)) bad ||= `${i}, ${r}`; if (!kept) out_++;
       }
       if (f && p.some((a, c) => a !== e[c])) bad ||= `${i}: ${p} not ${e}`;
     });
-    put('read here and by the game: the same', !bad && n > 0 && walks > 0, bad || `${n} buildings, ${cut} cut or moved, ${out_} left out, ${walks} walls with the ground before them`);
+    put('every building of the city in it, so that no old street is asked for', H.tiles.every((t, i) => F.all(i, LOW) && F.all(i, TALL)) && JSON.parse(readFileSync(REPO + 'assets/real/nyc/squares.json', 'utf8')).every === true); put('read here and by the game: the same', !bad && n > 0 && walks > 0, bad || `${n} buildings, ${cut} cut or moved, ${out_} left out, ${walks} walls with the ground before them`);
   }
   if (id === 'the tall ones far off') { /* York Avenue's group of tiles, its walls in steps, in several meshes: every number in the lists the page draws (near, far, and the far copies' as src/realCity.js farFinish puts them) is a corner of the mesh it's for */
     const raw = gunzipSync(readFileSync(REPO + 'assets/real/nyc/city.bin.gz')), [H, U] = head(raw), F = new CityFits(new Uint8Array(readFileSync(REAL + 'buildings.gz'))).of(H), NP = 24, gi = 5, gj = 10, cx = H.x0 + (gi + 0.5) * 2 * H.tile, cz = H.z0 + (gj + 0.5) * 2 * H.tile;

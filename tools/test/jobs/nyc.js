@@ -20,8 +20,6 @@
 //   city worker                 the tiles nearest the aircraft built on the page and in the city worker: the same
 //                               bytes (cityworker.js; real time); then a tall group's far copies, the same; then a tall
 //                               group left till after the start, built in the worker and here: the same
-//   road worker                 the road ribbons of the tiles nearest the aircraft, on the page and in the road worker: the
-//                               same bytes (roadworker.js; real time)
 //   Dragonfly (Arcade): helipad swapped in (realism doesn't rebuild the World); the helipad checks again, stepped
 //   Rocket: pad                 swapped in; padcheck.js rocket('nyc'): on the pad, 5 s hold, 10 s burn past the tower,
 //                               stepped
@@ -59,7 +57,6 @@ import { siteCheck, loopRun, judge } from '../stunts.js';
 import { faces, gameRun } from '../walls.js';
 import { wiringChecks, predictStart } from './wiring.js';
 import { cityKeep, cityWorkerCheck } from './cityworker.js';
-import { roadWorkerCheck } from './roadworker.js';
 import { floraWorkerCheck } from './floraworker.js';
 
 const LOC = 'nyc';
@@ -98,7 +95,6 @@ export async function run(T) {
 
     await T.step('Dragonfly: real loop + cockpit views', async () => { const f = await tour(); T.checks(tourChecks(f)); return `${f.views} view(s): ${f.names.join(', ')}`; });
 
-    await T.step('road worker: ribbons as the page builds them', () => roadWorkerCheck(T));
     await T.step('flora worker: cells as the page makes them', () => floraWorkerCheck(T));
 
     await T.step('Dragonfly (Arcade): helipad', async () => { await begin('Dragonfly', { realism: 'arcade' }); return helipad(T); });

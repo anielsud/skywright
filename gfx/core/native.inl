@@ -23,7 +23,7 @@ uint32_t sg_native_shown(uint32_t after, SgShown* out, uint32_t most) {
     for (size_t i = h.size(); i-- > 0 && n < most;) {
         auto const& f = h[i]; if (int32_t(f.frameId - after) <= 0) continue;
         if (f.displayPresent == Renderer::FrameInfo::PENDING) break; /* (and none after it either) */
-        const bool told = f.displayPresent > 0; out[n++] = { f.frameId, f.gpuFrameComplete > f.vsync ? float(double(f.gpuFrameComplete - f.vsync) * 1e-6) : -1.f, told ? float(double(f.displayPresent - f.vsync) * 1e-6) : -1.f, told ? double(f.displayPresent) * 1e-6 : 0 };
+        const bool told = f.displayPresent > 0; out[n++] = { f.frameId, i + 1 < h.size() ? h[i + 1].frameId : 0, f.gpuFrameComplete > f.vsync ? float(double(f.gpuFrameComplete - f.vsync) * 1e-6) : -1.f, told ? float(double(f.displayPresent - f.vsync) * 1e-6) : -1.f, told ? double(f.displayPresent) * 1e-6 : 0 };
     }
     return n;
 }

@@ -50,7 +50,7 @@ static double facing(const sites::Park& P) { return P.yaw - PI / 2; } // (the wa
 // where it starts, once chosen: what puts it there (starts.h SPAWN_*), the spot, the way it faces; road: on a street, found: by the new roads' own lanes; says: what it's told first; site: the place's own start, by name
 struct Spot { int spawn, slot; double x, z, heading, over, ground; bool road, found; V3 fwd; const char *says, *site; };
 static bool street(const Making& W, Spot& s) {
-  if (W.aside()) { const nature::Roadside& L = W.data->more->side; if (!L.starts) return false; const double* q = L.start; s.x = q[0]; s.z = q[1]; s.fwd = {q[2], 0, q[3]}; s.road = s.found = true; return true; } /* (found when its old roads were let go of: roadside.h) */
+  if (W.aside()) { const nature::Roadside& L = W.data->more->side; if (!L.starts) return false; const double* q = L.start; s.x = q[0]; s.z = q[1]; s.fwd = {q[2], 0, q[3]}; s.road = true; s.found = !L.city; return true; } /* (found when its old roads were let go of: roadside.h. A city's: about where its own lanes are looked for, once they are in) */
   if (!W.data->ways.all()) return false; /* (only its head is unpacked till somebody asks) */
   const nature::Ways& R = W.data->ways; double hint[2]; nature::roadHint(*W.data, hint); nature::Sites S = {}; S.plan(W.data); const onroad::Net N = {R.x, R.z, R.y, R.start, R.count, R.cls, R.width, R.flags, R.ways};
   const onroad::Spot q = onroad::find(N, hint[0], hint[1], W.half - 400, (int)sited(W.data->id, "roadStart", "maxClass", 3), (const onroad::Cut*)S.cut, (int)S.nCuts, WLD.water); if (!q.ok) return false; s.x = q.x; s.z = q.z; s.fwd = {q.fx, 0, q.fz}; s.road = true; s.found = q.squares == 0; return true;
@@ -110,9 +110,15 @@ struct Flying {
     double x = at.x, z = at.z, way = at.heading; if (at.road) { x -= at.fwd.x * 12 * at.slot; z -= at.fwd.z * 12 * at.slot; way = jatan2(-at.fwd.x, -at.fwd.z); } made::spawn(A, x, z, way, 0, false, 0, 0);
     if (at.spawn == starts::SPAWN_STAND) A.h.xy += at.over - groundAt(x, z, INF).h - 0.031; /* (on a roof: just touching its deck, no first moment in the air to spin a rotor up) */
   }
+  bool seated() const { return at.spawn == starts::SPAWN_PARK || (at.spawn == starts::SPAWN_RUNWAY && start != starts::AIR && start != starts::APPROACH); } // (it starts on the ground)
+  // what is under a start on the ground in, as it will stay (src/world.js seatIn): the street under a wheel that comes in later throws it up
+  bool under() const {
+    if (!seated()) return true; const double x = from.x, z = from.z; const Laying* L = theLaying(); if (!(L ? L->readyIn(x - 2, z - 2, x + 2, z + 2) : !MAP.on || squares::inAll(x - 2, z - 2, x + 2, z + 2))) return false;
+    const squares::Slot* s = MAP.on ? squares::slotAt(x, z) : 0; return !s || !s->is || s->n || s->lost & 2;
+  }
   // the loading screen about to go: a start on the ground put there again, where that has come in since and isn't as it was (src/making.js reseat) -> whether it was
   bool settled() {
-    if (!(at.spawn == starts::SPAWN_PARK || (at.spawn == starts::SPAWN_RUNWAY && start != starts::AIR && start != starts::APPROACH))) return false; Vehicle A = vehicleAt(d, n); const bool found = lane(at); if (!found && ab(groundAt(from.x, from.z, INF).h - at.ground) <= 0.001) return false;
+    if (!seated()) return false; Vehicle A = vehicleAt(d, n); const bool found = lane(at); if (!found && ab(groundAt(from.x, from.z, INF).h - at.ground) <= 0.001) return false;
     FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; if (at.spawn == starts::SPAWN_PARK) stand(A); else { const Making::Strip& Y = theMaking().strip[strip]; starts::seat(A, starts::RUNWAY, Y.x, Y.len, Y.h, spins, tail, wings, at.slot); }
     from = V(A.h, x); at.ground = groundAt(from.x, from.z, INF).h; for (int k = 0; k < A.nw; k++) A.Wh[k].comp = A.Wh[k].contact = 0; return true;
   }
@@ -168,6 +174,7 @@ EX(ogDesign) const double* ogDesign(int bench) { using namespace OG; const game:
 EX(hgPosing) int hgPosing() { const auto& Q = game::bench::POSE; return Q.on && Q.whole; } // (whether there is one)
 EX(hgPose) const double* hgPose() { auto& Q = game::bench::POSE; if (!Q.on || !Q.whole) return 0; Q.on = false; areset(); double* o = anew<double>(6 + Q.P.n * OG::PART_IN); const double v[6] = {Q.id, (double)Q.w, (double)Q.h, (double)Q.up, (double)(uptr)Q.scheme.p, (double)Q.P.n}; memcpy(o, v, sizeof v); designRows(Q.P.p, Q.P.n, o + 6); return o; }
 EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace OG; Words w; if (!words(S->cfg, w)) { no("the flight's words are not right"); return 0; } if (!DESIGN.n) { no("nothing to fly"); return 0; } AtHome x; Flying* F = (Flying*)halloc(sizeof(Flying)); memset((void*)F, 0, sizeof *F); goTo(thePlace); if (F->begin(S, read, DESIGN.p, DESIGN.n, UPRIGHT, w)) return F; hfree(F); return 0; }
+EX(ogUnder) int ogUnder(const Flying* F) { return F->under(); } // (the loading screen waits for it: the app's; the website's asks World.seatIn)
 EX(ogSettled) int ogSettled(Flying* F) { return F->settled(); } // (its place's files are in, its loading screen is about to go)
 EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, aspect); }
 EX(ogEye) const double* ogEye(Flying* F) { return &F->eye->out.at.x; } // (cameras.h Eye::Out)
