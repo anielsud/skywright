@@ -9,7 +9,7 @@ struct Outer {
   static constexpr double REACH = 4.3; // (tiles, from the camera to a tile's middle)
   struct Tile { i32 i, j, lod, segs, n; u8 on, land, any, stale; float* H; }; // (n: points a side; any: some of it above the water; land: all of it well above)
   struct Ask { i32 i, j, lod, again; double d; }; // (again: its ground has got better since it was built)
-  struct Cell { i32 i, j, segs, land; float lo, hi, y[81]; u8 nrm[81][4], col[81][4]; }; // (its points only: where they lie and its skirts are worked out as it goes into the mesh)
+  struct Cell { i32 i, j, segs, land; float lo, hi; float* y; u8 (*nrm)[4]; u8 (*col)[4]; }; // (its points only: where they lie and its skirts are worked out as it goes into the mesh)
   struct Far { i32 i, j, segs, sec; double d; };
   struct Sector { i32 start, count; double b[6]; };
   struct River { double ax, az, ah, aw, bx, bz, bh, bw; };
@@ -26,6 +26,7 @@ struct Outer {
   // the far land
   Cell* cell[FAR]; Far want[WANT]; i32 nWant, at, stage, built, ci, cj, centred; double cx, cz, dirty; u8 *mask, *dry; i32 mi, mj, masked, maskMoved;
   i32 nv, nix; u8* mesh; float* pos; u8 *nrm, *col; i16* cel; u32* idx; Sector sec[SECTORS];
+  i32 walls; // (the far land is a desert's rock: up to four times the points a side where it is nearest, for its walls. Last: tools/test/builtk.js reads what is before it by where it lies)
 
   void init() { memset((void*)this, 0, sizeof *this); centred = 0; }
   void ready() { // (once its numbers are in)
@@ -117,11 +118,11 @@ struct Outer {
     if (row < SEA) return 1; seaJob = false; seaIs = true; sx = ox; sz = oz; memcpy(whole, sea, SEA * SEA * 2); out.x = sx; out.z = sz; out.seaVer++; return 3;
   }
 
-  // ---- the far land: cells a tile's size, 8, 4 or 2 quads a side further out, in one mesh. now: ms. Returns 1 while there's some to do, or 2: its mesh is new
+  // ---- the far land: cells a tile's size, 8 (a desert's 32, then 16), 4 or 2 quads a side further out, in one mesh. now: ms. Returns 1 while there's some to do, or 2: its mesh is new
   int farLook(double x, double z, double now) {
     const int i = (int)fl(x / T), j = (int)fl(z / T); const bool go = !centred || ci != i || cj != j; if (!go && !(dirty && !stage && now - dirty > 1500)) return stage ? 1 : 0; // (better ground: one time for all of it, 1.5 s on at the soonest, never cutting into one in hand)
     if (go) { ci = i; cj = j; centred = 1; } else dirty = 0; cx = x / T; cz = z / T; nWant = at = 0; stage = 1;
-    for (int a = (int)fl(cx - R); a <= (int)__builtin_ceil(cx + R); a++) for (int b = (int)fl(cz - R); b <= (int)__builtin_ceil(cz + R); b++) { if (inCore(a, b)) continue; const double d = hyp2(a + 0.5 - cx, b + 0.5 - cz); if (d > R || d < 2.5) continue; /* (the nearest ring always has its tiles) */ if (nWant < WANT) want[nWant++] = {a, b, d <= 7.5 ? 8 : d <= 13 ? 4 : 2, 0, d}; }
+    for (int a = (int)fl(cx - R); a <= (int)__builtin_ceil(cx + R); a++) for (int b = (int)fl(cz - R); b <= (int)__builtin_ceil(cz + R); b++) { if (inCore(a, b)) continue; const double d = hyp2(a + 0.5 - cx, b + 0.5 - cz); if (d > R || d < 2.5) continue; /* (the nearest ring always has its tiles) */ if (nWant < WANT) want[nWant++] = {a, b, walls && d <= 6.2 ? 32 : d <= 7.5 ? walls ? 16 : 8 : d <= 13 ? 4 : 2, 0, d}; }
     areset(); msort(want, nWant, [](const Far& a, const Far& b) { return a.d < b.d; }); if (!built) while (farSlice() != 2) {} else return 1; return 2; // (the first is part of loading: at once)
   }
   Cell*& cellAt(int i, int j) { return cell[(j & (FAR_AT - 1)) * FAR_AT + (i & (FAR_AT - 1))]; }
@@ -129,8 +130,8 @@ struct Outer {
   int farSlice() { if (!stage) return 0; int n = 0; for (; at < nWant && n < BATCH; at++) if (!has(want[at])) { make(want[at]); n++; } if (at < nWant || n) return 1; merge(); stage = 0; built = 1; return 2; }
   static double linear(double c) { return c < 0.04045 ? c * 0.0773993808 : fpow(c * 0.9478672986 + 0.0521327014, 2.4); }
   void make(const Far& f) {
-    Cell*& c = cellAt(f.i, f.j); if (!c) c = (Cell*)halloc(sizeof(Cell)); Cell& q = *c; const int s = f.segs, n = s + 1, W = n + 2; const double st = T / s, x0 = f.i * T, z0 = f.j * T; q.i = f.i; q.j = f.j; q.segs = s; q.land = 1; q.lo = (float)INF; q.hi = (float)-INF;
-    float H[121]; if (geo) geo->zMax = s >= 4 ? 8 : 6; /* (no finer than it needs, z8 ~420 m, z6 ~1.7 km a pixel: what comes for the ground nearby never has it made again) */ grid(P, x0, z0, st, st, -1, -1, W, W, 0, __builtin_nan(""), 0, 0, H);
+    Cell*& c = cellAt(f.i, f.j); const int s = f.segs, n = s + 1, W = n + 2; if (c && c->segs != s) { hfree(c); c = 0; } if (!c) { c = (Cell*)halloc((u32)sizeof(Cell) + (u32)(n * n) * 12); c->y = (float*)(c + 1); c->nrm = (u8(*)[4])(c->y + n * n); c->col = c->nrm + n * n; } Cell& q = *c; const double st = T / s, x0 = f.i * T, z0 = f.j * T; q.i = f.i; q.j = f.j; q.segs = s; q.land = 1; q.lo = (float)INF; q.hi = (float)-INF;
+    float H[35 * 35]; if (geo) geo->zMax = s >= 4 ? 8 : 6; /* (no finer than it needs, z8 ~420 m, z6 ~1.7 km a pixel: what comes for the ground nearby never has it made again) */ grid(P, x0, z0, st, st, -1, -1, W, W, 0, __builtin_nan(""), 0, 0, H);
     areset(); coloursTo(P, x0, z0, st, n, 0, n, [&q](int k, const double* v) { for (int o = 0; o < 3; o++) q.col[k][o] = (u8)lo(255, jround(linear(v[o]) * 255)); q.col[k][3] = 0; }); if (geo) geo->zMax = 10; // (the tiles' bytes are read as sRGB, a touch brighter, with a shade of ~0.9: it comes to the same)
     for (int b = 0; b < n; b++) for (int a = 0; a < n; a++) { const int k = b * n + a, p = (b + 1) * W + a + 1; const double h = H[p], x = (double)H[p - 1] - H[p + 1], y = 2 * st, z = (double)H[p - W] - H[p + W], l = 1 / sq(x * x + y * y + z * z);
       if (h < wl + 20) q.land = 0; const float v = q.y[k] = (float)(h < wl ? lo(h, wl - 100) : h); /* (under the sea: well under, or the coast would flicker from afar) */ if (v < q.lo) q.lo = v; if (v > q.hi) q.hi = v; i8* N = (i8*)q.nrm[k]; N[0] = (i8)jround(x * l * 127); N[1] = (i8)jround(y * l * 127); N[2] = (i8)jround(z * l * 127); N[3] = 0; }
@@ -162,7 +163,7 @@ struct Outer {
 };
 
 EX(ouNew) Outer* ouNew() { Outer* o = (Outer*)halloc(sizeof(Outer)); o->init(); return o; }
-EX(ouSet) void ouSet(Outer* o, const Place* P, const double* d, const float* core, const Outer::River* riv, int nRiv) { o->P = P; o->geo = P->geo; o->T = d[0]; o->wl = d[1]; o->texel = d[2]; o->texR = (i32)d[3]; o->maxR = (i32)d[4]; o->N = (i32)d[5]; o->half = d[6]; o->step = d[7]; o->core = core; o->riv = riv; o->nRiv = nRiv; o->ready(); }
+EX(ouSet) void ouSet(Outer* o, const Place* P, const double* d, const float* core, const Outer::River* riv, int nRiv) { o->P = P; o->geo = P->geo; o->T = d[0]; o->wl = d[1]; o->texel = d[2]; o->texR = (i32)d[3]; o->maxR = (i32)d[4]; o->N = (i32)d[5]; o->half = d[6]; o->step = d[7]; o->walls = d[8] != 0; o->core = core; o->riv = riv; o->nRiv = nRiv; o->ready(); }
 EX(ouFree) void ouFree(Outer* o) { o->free(); hfree(o); }
 EX(ouLook) int ouLook(Outer* o, double x, double z) { o->look(x, z); return o->nGone; }
 EX(ouGone) const i32* ouGone(const Outer* o) { return o->gone[0]; }

@@ -55,7 +55,7 @@ export async function runCase({ id }) {
   return [ok(`photos ${id}: every file there, of today's photos`, bad), ok(`photos ${id}: each photo's size, every level`, sizes), ok(`photos ${id}: opened as ASTC, BC7 and ETC2`, open), ok(`photos ${id}: its pixels for the page`, px)];
 }
 async function devices() {
-  const bad = [], same = [], broken = []; for (const [id, w, t, n] of [['nyc', 'hi', 'low', 4], ['nyc', 'far', 'low', 2], ['canyon', 'hi', 'ultra', 8], ['canyon', 'hi', 'high', 8], ['canyon', 'hi', 'medium', 4], ['canyon', 'hi', 'low', 2], ['islands', 'hi', 'medium', 2], ['islands', 'far', 'high', 4], ['islands', 'far', 'low', 2], ['lauterbrunnen', 'hi', 'high', 4], ['lauterbrunnen', 'hi', 'low', 2]]) if (startsAt(id, w, t) !== n) bad.push(`${id} ${w} at ${t}: ${startsAt(id, w, t)}k, was ${n}k`);
+  const bad = [], same = [], broken = []; for (const [id, w, t, n] of [['nyc', 'hi', 'low', 4], ['nyc', 'far', 'low', 2], ['canyon', 'hi', 'ultra', 8], ['canyon', 'hi', 'high', 8], ['canyon', 'hi', 'medium', 4], ['canyon', 'hi', 'low', 4], ['islands', 'hi', 'medium', 2], ['islands', 'far', 'high', 4], ['islands', 'far', 'low', 2], ['lauterbrunnen', 'hi', 'high', 4], ['lauterbrunnen', 'hi', 'low', 2]]) if (startsAt(id, w, t) !== n) bad.push(`${id} ${w} at ${t}: ${startsAt(id, w, t)}k, was ${n}k`);
   const W0 = globalThis.Worker, warn = console.warn; const none = { pictureFormat: () => null }, astc = { pictureFormat: () => 'astc8' };
   try {
     globalThis.Worker = class { postMessage() { Promise.resolve().then(() => this.onmessage({ data: { why: 'no network' } })); } terminate() {} }; console.warn = () => {}; (globalThis.document ||= {}).baseURI ||= 'http://127.0.0.1/';

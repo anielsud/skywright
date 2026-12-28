@@ -15,7 +15,11 @@
 //   vN     v2  xyz world normal, w colour b
 //   world position: Filament built-in
 //
+// FAR_ROCK (farfield_rock): a desert's, whose far walls are its rock: every pixel coloured as the ground nearer by is (ground_real.glsl realGround:
+//   the photographs, the rock's layers by height, the place's grade), lit as terrain_low lights it. The colours at the corners only past the photographs.
+//
 // PARAMETERS
+//   FAR_ROCK: ground_real.params, satFar, satFarR (as terrain_low has them)
 //   rough float2 (roughness, metalness); farMask sampler (R8, nearest: > 0.6 = drawn elsewhere), farMaskO float4
 //   (xy origin cell, z size in cells); gGlobals: the frame-wide fog, sun, sky light, exposure and envLite (global slots,
 //   SG_GLOBALS 1, CONVENTIONS.md "Global slots")
@@ -39,6 +43,7 @@ material {
         { type : float2, name : rough, precision : high },
         { type : float4, name : farMaskO, precision : high },
         { type : sampler2d, name : farMask, format : float, precision : high },
+        ${FAR_PARAMS}
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -73,13 +78,27 @@ fragment {
 #include "include/light_lambert.glsl"
 #include "include/light_standard.glsl"
 #include "include/output.glsl"
+#if FAR_ROCK
+#include "include/ground_real.glsl"
+#endif
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         vec3 albedo = vec3(variable_vFogA.w, variable_vFogB.w, variable_vN.w);
         vec3 nGeo = normalize(variable_vN.xyz);
+#if FAR_ROCK
+        highp vec3 wp = getUserWorldPosition();
+        highp vec2 u = (wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, v0 = (wp.xz - materialParams.satFarR.xy) * materialParams.satFarR.z, u1 = clamp(u, 0.0, 1.0), v1 = clamp(v0, 0.0, 1.0);
+        float e = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)), ef = min(min(v0.x, 1.0 - v0.x), min(v0.y, 1.0 - v0.y));
+        vec3 hi = texture(materialParams_satHi, u1).rgb, far = texture(materialParams_satFar, v1).rgb;
+        vec3 raw = mix(mix(albedo / materialParams.sat.x, far, smoothstep(0.0, materialParams.satFarR.w, ef)), hi, smoothstep(0.0, 0.01, e));
+        albedo = realGround(raw, nGeo, wp, wp + (getWorldCameraPosition() - getWorldPosition())) * 1.08; /* (terrain_low's 1.12, by what little its baked shade takes) */
+        vec3 sunL = clamp(dot(nGeo, G_SUNDIR), 0.0, 1.0) * G_SUNCOLOR, irr = lambertIrradiance(nGeo, G_LEANK.w * G_LEANSKY);
+        vec3 lit = albedo * ((sunL + irr) * RECIPROCAL_PI) + 0.012 * RECIPROCAL_PI * sunL + 0.008 * RECIPROCAL_PI * vec3(dot(irr, vec3(0.2126, 0.7152, 0.0722)));
+#else
         vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
         vec3 lit = standardLight(albedo, materialParams.rough.x, materialParams.rough.y, nGeo, nGeo, V, vec3(0.0));
+#endif
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
     }
 }
