@@ -3,20 +3,6 @@ import { VERSION, COMMIT, BUILT } from '../version.js';
 import { changesSince, newer } from '../changelog.js';
 import { $, ui } from './ui.js';
 
-// The Android app, always the newest one, and whether this is a browser it could be installed from. Chrome on big tablets asks for
-// desktop sites and then calls itself Linux: there a touch screen as the main pointer tells. The app's own web view has SkywrightApp/ in its name.
-export const ANDROID_APP = 'https://github.com/anielsud/skywright/releases/download/android/Skywright.apk';
-const NEEDS = 13; // (the app's minSdkVersion 33: tools/native/app/real/AndroidManifest.xml)
-let told = 0; // the Android version Chrome gives when asked; its user agent says 10 on every newer one. 0: not said (yet), as on a tablet that asks for desktop sites
-if (globalThis.navigator?.userAgentData?.platform === 'Android') navigator.userAgentData.getHighEntropyValues(['platformVersion']).then((v) => { told = parseInt(v.platformVersion, 10) || 0; }, () => {});
-/** The Android version, 0 when it can't be known */
-export function androidVersion(ua, asked = told) { return asked || (/Android 10; K\)/.test(ua) ? 0 : +(/Android (\d+)/.exec(ua) || [])[1] || 0); }
-// (a device known to be too old isn't offered it; one that doesn't say is, and the offer says what it needs)
-export function androidBrowser(nav = navigator, coarse = () => matchMedia('(pointer: coarse)').matches, asked = told) {
-  const ua = nav.userAgent, v = androidVersion(ua, asked);
-  return !/SkywrightApp\//.test(ua) && (/Android/.test(ua) || (/X11; Linux/.test(ua) && nav.maxTouchPoints > 0 && coarse())) && (!v || v >= NEEDS);
-}
-
 // restartWanted(): a setting that's fixed for the session is another than the game goes by; returningPlayer: had something stored before this launch; state(): 'hangar', 'flight', ...
 export function updates({ hangar, LS, settings, audio, net, restartWanted, returningPlayer, state }) {
   function buildInfo() {
@@ -54,12 +40,14 @@ export function updates({ hangar, LS, settings, audio, net, restartWanted, retur
   // Not cross-origin isolated, but the service worker now in control would make it so (an update's new sw.js took over
   // after this page had loaded, as on the tablet the first time: the update's reload came before it did): reloaded at
   // the same moments as an update, keeping the caches (index.html; #404)
+  // (once: some never are, whatever the headers, as Android's web view in the app: that one reloaded for ever)
   let isoOnly = false, isoAsked = false;
+  const reloadedForIso = () => { try { return sessionStorage.getItem('coiReload') === '1'; } catch { return true; } }; // (no storage to remember it in: not at all)
   async function isoCheck() {
-    if (globalThis.crossOriginIsolated || isoAsked || !navigator.serviceWorker?.controller) return;
+    if (globalThis.crossOriginIsolated || isoAsked || !navigator.serviceWorker?.controller || reloadedForIso()) return;
     const r = await fetch('sw.js?iso', { cache: 'no-store' }).catch(() => null); // (answered by the service worker: its headers say whether it isolates)
     if (!r?.headers.get('cross-origin-embedder-policy') || globalThis.crossOriginIsolated || isoAsked) return;
-    isoAsked = true; if (!updatePending) isoOnly = true; applyUpdateWhenIdle();
+    isoAsked = true; if (!updatePending) { isoOnly = true; sessionStorage.setItem('coiReload', '1'); /* (index.html's: reloaded for this already) */ } applyUpdateWhenIdle();
   }
   let checking = false;
   async function autoCheckUpdate() {
@@ -88,42 +76,16 @@ export function updates({ hangar, LS, settings, audio, net, restartWanted, retur
   }
   // ---------- what's new ----------
   // After an update brings in a higher VERSION, list what changed since the version this player last saw.
-  function whatsNewModal(entries, title = 'What’s new ✨', onClose = null) {
+  function whatsNewModal(entries, title = 'What’s new ✨') {
     const MAX = 10, shown = entries.slice(0, MAX);
     const m = ui.modal(`<h2>${title}</h2>
     <div class="whats-new">${shown.map((e, i) => `<section${i ? '' : ' class="latest"'}>
         <h4>Version ${e.v}</h4><ul>${e.items.map((t) => `<li>${t}</li>`).join('')}</ul></section>`).join('')}
     ${entries.length > MAX ? `<p class="more">…and ${entries.length - MAX} more updates before that.</p>` : ''}</div>
-    <div class="modal-foot"><button data-close class="primary">Let’s fly!</button></div>`, '', onClose);
+    <div class="modal-foot"><button data-close class="primary">Let’s fly!</button></div>`);
     m.el.querySelector('[data-close]').addEventListener('click', () => audio.play('click'));
   }
-  // What a launch has to say, one window after the other: what's new, then the Android app
-  function launchWindows() {
-    const entries = unseenChanges();
-    // let the splash fade first, and don't cover another modal or a flight
-    setTimeout(() => { if (state() !== 'hangar' || $('#modal-root').style.display === 'block') return; if (entries.length) whatsNewModal(entries, undefined, offerApp); else offerApp(); }, 1200);
-  }
-  // In a browser on Android: the app, once a visit (a reload for an update is the same visit), till the player says not to ask again
-  function offerApp() {
-    if (!androidBrowser() || !navigator.onLine || LS.get('noAppOffer', false) || sessionStorage.getItem('skywright.appOffered')) return;
-    sessionStorage.setItem('skywright.appOffered', '1');
-    const m = ui.modal(`<img src="icon.svg" alt="" width="88" height="88">
-    <h2>Get the Skywright app</h2>
-    <p>Skywright is now an Android app: full screen, works offline, and keeps itself up to date.</p>
-    <p class="more">Vehicles you saved in this browser stay here. To take one along, use its share code. The app needs Android ${NEEDS} or newer.</p>
-    <div class="modal-foot"><button data-never>Don’t ask again</button><button data-close>Not now</button><button data-get class="primary">Download</button></div>`, 'app-offer');
-    m.el.querySelector('[data-never]').addEventListener('click', () => { LS.set('noAppOffer', true); m.close(); });
-    m.el.querySelector('[data-get]').addEventListener('click', () => {
-      location.href = ANDROID_APP; // (sent as an attachment: the page stays)
-      m.el.innerHTML = `<h2>Downloading…</h2>
-    <ol><li>When it’s done, open <b>Skywright.apk</b> from the download message or your Downloads.</li>
-    <li>If Android asks, allow your browser to install apps.</li><li>Tap <b>Install</b>, then open Skywright.</li></ol>
-    <div class="modal-foot"><button data-close class="primary">OK</button></div>`;
-      m.el.querySelector('[data-close]').addEventListener('click', m.close);
-    });
-  }
-  // the changes since the version this player last saw; from now on this one is it
-  function unseenChanges() {
+  function maybeShowWhatsNew() {
     // 1.11.0 is the last release before this popup existed, so a player with saved stuff but no record has seen at least that.
     // A brand-new player starts at the current version with no popup.
     const LEGACY_SEEN = '1.11.0';
@@ -132,8 +94,12 @@ export function updates({ hangar, LS, settings, audio, net, restartWanted, retur
     // helicopters (1.12). Rewind them once so they get the full list.
     if (!LS.get('seenRepair1', false)) { if (newer(seen, LEGACY_SEEN) && !newer(seen, '1.17.0')) seen = LEGACY_SEEN; LS.set('seenRepair1', true); }
     LS.set('seenVersion', VERSION);
-    return newer(VERSION, seen) ? changesSince(seen, VERSION) : [];
+    if (!newer(VERSION, seen)) return;
+    const entries = changesSince(seen, VERSION);
+    if (!entries.length) return;
+    // let the splash fade first, and don't cover another modal or a flight
+    setTimeout(() => { if (state() === 'hangar' && $('#modal-root').style.display !== 'block') whatsNewModal(entries); }, 1200);
   }
-  return { buildInfo, restartWanted, restartForSettings, reloadFresh, autoCheckUpdate, updateNow, whatsNewModal, launchWindows,
+  return { buildInfo, restartWanted, restartForSettings, reloadFresh, autoCheckUpdate, updateNow, whatsNewModal, maybeShowWhatsNew,
     get updatePending() { return updatePending; }, get isoOnly() { return isoOnly; }, get settingsRestart() { return settingsRestart; } };
 }
