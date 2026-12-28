@@ -29,10 +29,13 @@ GeoStream.prototype.here = () => new Promise(() => {});
 Villages.raw = true; // (a village chunk's vertices as they were written, for what reads them back: bldcheck.js)
 
 const worlds = new Map();
+// the table of squares (kern/squares.h Map s) the session has, and the one a World reads: the same, a World's from its making on
+const table = (w) => [noWorld().E, WorldK.of(w).E].map((E) => new Uint32Array(E.memory.buffer, (E.squareMap() >>> 0) + 28, 1)[0]).join();
 // a worker goes on to another place only when no case is left for the one it has (run.mjs pick): that one's World goes
 export const only = (id) => { for (const [k, o] of [...worlds]) if (k !== id) { worlds.delete(k); if (!o.world.disposed) o.world.dispose(); } }; // (its module's memory back at once: it lies in the session's, src/worldK.js make, for the next one's; and its squares, the session's too: one World at a time has any)
 // before each case (run.mjs): the World as it was made, whatever the one before did to it: its sky and clock, the ground streamed in, the map drawn, who's about, and C++'s chance from its start
 export function afresh() {
+  for (const [k, o] of [...worlds]) if (table(o.world) !== o.table) { worlds.delete(k); if (!o.world.disposed) o.world.dispose(); } /* (a case put squares of its own in the session's module, or forgot those there were: this World has none any more, no roads and no ground but the coarse; made anew when it is next asked for) */
   for (const { world: w, was } of worlds.values()) {
     w.setWeather(was.weather); w.windBase.copy(was.wind); /* (each setWeather draws a new wind) */ w.rnd = mulberry32(w.loc.seed * 7 + 1); w.setTime(was.time); w.night = was.night; w.reset(); w.t = was.t; w.gust.set(0, 0, 0); w.gustT.set(0, 0, 0); if (w.crowd && 'on' in w.crowd && w.crowd.on !== was.crowd) w.crowd.on = was.crowd;
     settle.clear(w); const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); WorldK.of(w).E.rdChance(0x9e3779b9);
@@ -64,7 +67,7 @@ export async function worldAt(id, { time = 11, composed = false, own = '' } = {}
   } finally { globalThis.fetch = net; console.warn = warn; FACADE_CUT.on = cut; }
   world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); // (the same wind every run: gusts are random)
   const out = { world, env: envOf(world), warns, ms: Math.round(performance.now() - t0), was: { weather: world.weatherId, time: world.time, night: world.night, t: world.t, crowd: world.crowd?.on, wind: world.windBase.clone() } }; world.rnd = mulberry32(loc.seed * 7 + 1); WorldK.of(world).E.rdChance(0x9e3779b9); // (the draws from here on as after afresh)
-  worlds.set(key, out);
+  out.table = table(world); worlds.set(key, out);
   if (process.env.SKY_WORLD_LOG) console.log(`  [world] ${key} built in ${out.ms} ms`); // (how often, and how long: SKY_WORLD_LOG=1)
   return out;
 }
