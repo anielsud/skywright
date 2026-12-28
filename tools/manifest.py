@@ -61,6 +61,17 @@ ASIDE = tuple(f'assets/real/{p}/' for p in sorted(os.listdir(os.path.join(ROOT, 
 SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'layout/'))
 
 
+def none_left(place):
+    """a place whose squares are made of all of its old layout (`bed`), or a city whose index has all the land round it too (tools/bake/squares_index.mjs --round --all)"""
+    f = os.path.join(ROOT, 'assets/real', place, 'squares.json')
+    X = json.load(open(f)) if os.path.exists(f) else {}
+    return bool(X.get('bed') and X.get('n')) or X.get('round', {}).get('all') is True
+
+
+# (its old roads' chunks are opened by nobody: the bakes read them; their index is still asked which there were)
+CHUNKS = re.compile('assets/real/(%s)/layout/(?!index\\.json$)' % ('|'.join(p for p in (sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()) if none_left(p)) or '(?!)'))
+
+
 def baked_in(p):
     """has a place its fine cliffs in its squares (tools/bake/SQUARES.md, rugged ground)? Then its cliff.bin.gz is for the bakes only"""
     f = os.path.join(ROOT, 'assets/real', p, 'squares.json')
@@ -111,7 +122,7 @@ def read(dirs, skip=()):
             for fn in sorted(fns):
                 p = os.path.join(dp, fn)
                 rel = os.path.relpath(p, ROOT).replace(os.sep, '/')
-                if rel.startswith(skip) or fn.startswith('.'):
+                if rel.startswith(skip) or fn.startswith('.') or CHUNKS.match(rel):
                     continue
                 files.append(one(rel))
     return sorted(files, key=lambda f: f[0])
