@@ -119,17 +119,14 @@ The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's a
 2. **What the real build still needs:**
    - places aren't in the APK: see "The real app";
    - not tried: the real site's manifest and packs (only small ones made by `manifest.py`), how long putting away New York's thousands of files takes on the tablet (a flush each).
-3. **The release** (the owner's: not changed here). `.github/workflows/android.yml` still builds the web shell. For the C++ app it has to: build Filament for Android (`gfx/build/04_android.sh`, long: cache it) with the NDK; run
-   `tools/native/app/build.sh --real Skywright.apk` with `SKYWRIGHT_KEYSTORE`, `SKYWRIGHT_KEYSTORE_PASSWORD`, `SKYWRIGHT_KEY_ALIAS` as now, `VERSION_CODE=${{ github.run_number }}` (**the same workflow**, so the number keeps rising: a new workflow
-   file starts again at 1 and nothing would install) `NATIVE_GAME=1` when the loop is in, and `PLAYERS=1` (without it no statistics come from the app); upload beside the APK an `update.json`:
-   `python3 -c 'import hashlib,json,sys; b=open("Skywright.apk","rb").read(); json.dump({"code":int(sys.argv[1]),"size":len(b),"sha256":hashlib.sha256(b).hexdigest()},open("update.json","w"))' "$GITHUB_RUN_NUMBER"`.
-   The weekly rebuild would then offer a new app every week: build on changes to `kern/`, `gfx/`, `tools/native/` and `core.txt` instead. `apk.sh` and `emulator.sh` look for this Mac's SDK places by default.
+3. **The release.** `.github/workflows/android.yml` builds the C++ app, signs it with the release key and keeps it with the run. **Players get it only** when it is run from main with `-f publish=true`, or once the repository's variable
+   `ANDROID_PUBLISH` is 1: then each push to main that changes what an app can't fetch from the site (`tools/native/made.sh`: `core.txt`, the Java, the manifest, the packing) is built and published, with `update.json` beside it. The owner says when.
+   Its version code is that workflow's run number: a new workflow file would start again at 1, and nothing would install.
 4. **When the C++'s interface changes** (records, materials, the border, the files' formats): `app/core.txt` goes up by one. `node tools/native/core.mjs` does it for any change to the C++ or the materials, and suite `kern` fails until it was done.
 
 ## Worth knowing
 
 - Google's developer verification for apps installed outside the Play Store is due to go worldwide in 2027. The app will then need a registered developer, or an extra step on the tablet.
-- Changes in `tools/native/` on `main` make GitHub rebuild and publish the installed app's APK (`.github/workflows/android.yml`). Nothing here is in that APK.
 - The real app needs Android 13 (the web shell: 7). A tablet on an older one keeps the web shell.
 - If the graphics context itself is lost (rare on Android), the core has to be made again and everything sent again. Not handled yet.
 - Not measured: anything about speed on the tablet.

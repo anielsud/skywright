@@ -1,5 +1,7 @@
 # Skywright apps (Android + iPad)
 
+**The Android app is now the C++ one, [tools/native/APP.md](../tools/native/APP.md)**, which installs over this folder's; the build on GitHub makes that one. The Android shell here is what players have until it is published.
+
 Capacitor shells that turn Skywright into real apps for **our own tablets**: no Play Store, no App Store.
 The web app one folder up stays a no-build site; everything native lives here, with its own `package.json`
 (`node_modules/` and `www/` are git-ignored).
