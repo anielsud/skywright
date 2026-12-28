@@ -332,7 +332,9 @@ export class Layers {
     /* (warmed and not drawn since: load time and memory this session did not need) */
     const mk = this.gfx.warmMarks() || [], never = [];
     for (const [name, bits, id] of L) for (const [b, v] of [[WARM.plain, name], [WARM.skinned, name + ':skinned']]) if (bits & b && !((mk[id] || 0) & (b << 4))) never.push(v);
-    return { outputs: L.length, pending: this.pending, ...w, list: w.list.map((e) => ({ ...e, output: this.stage.whose(e.material) || '#' + e.material })), refused: this.refused.slice(), compat: [...this.compat], neverDrawn: never };
+    /* (drawn, but declared by no layer for this flight: whether the player sees the stall only depends on how fast its layer came) */
+    const said = new Map(L.map(([, bits, id]) => [id, bits])), undeclared = []; for (let id = 0; id < mk.length; id++) for (const [b, v] of [[WARM.plain, ''], [WARM.skinned, ':skinned']]) if (mk[id] & (b << 4) && !((said.get(id) || 0) & b)) { const n = this.stage.whose(id); if (n) undeclared.push(n + v); }
+    return { outputs: L.length, pending: this.pending, ...w, list: w.list.map((e) => ({ ...e, output: this.stage.whose(e.material) || '#' + e.material })), refused: this.refused.slice(), compat: [...this.compat], neverDrawn: never, undeclared };
   }
 
   /* one of the core's test materials */

@@ -338,7 +338,7 @@ export async function coreChecks(T) {
   T.check('render core: no errors', C.errors.length === 0, C.errors.slice(0, 4).map((e) => e.message).join(' | '));
   T.check('render core: every layer drew', !!L && !failed.length, failed.join(' | ').slice(0, 800));
   T.check('render core: every texture a layer asked for exists (or its drawables are never drawn)', !MISSING.size, [...MISSING].join(', '));
-  T.check('render core: every material used was declared for the warm-up', !!w && !w.refused.length, (w?.refused || []).map((r) => `${r.id} ${r.name}`).join(', ').slice(0, 800));
+  T.check('render core: every material used was declared for the warm-up', !!w && !w.refused.length && !w.undeclared.length, [...(w?.refused || []).map((r) => `${r.id} ${r.name}`), ...(w?.undeclared || []).map((n) => `${n} drawn, undeclared`)].join(', ').slice(0, 800)); // (undeclared: also what a fast machine drew behind the loading screen, and a slow one would first draw in play)
 }
 
 // Called by jobs.py (not awaited: it reads the events as they come). opts: { quality, ci }
