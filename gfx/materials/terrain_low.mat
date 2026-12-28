@@ -54,7 +54,7 @@
 //   emissive float3 (the game's diffuse is overwritten by the ground colour, so not a parameter); tTile float4 (tOrig.xy, tSpan, shadowOn); sTile float4 (sOrig.xy, sSpan, tubeN);
 //   skipRect, tubeBox, satFarR, layWin float4; tubeY float2; coverR float3
 //   albedoTex (sRGB), normTex, shadowTex, satFar (sRGB), coverTex (R8) samplers; layBits (float halves, TERRAIN_LAYOUT / LAYOUT_CUT)
-//   gTables  RGBA32F 24x3: row 0 tubeA[0..23], row 1 tubeB[0..23], row 2 rockBand[0..9] (the game's uniform arrays)
+//   gTables  RGBA32F 2048x4 (kern/pen.h rockTable; its last row the rock's colours by height): row 0 tubeA[0..23], row 1 tubeB[0..23], row 2 rockBand[0..9] (the game's uniform arrays)
 //   ground_real parameters: params/ground_real.params
 //   gGlobals: the core's globals texture (bound by the core). The FRAME-WIDE values (fog, sun, sky light, exposure,
 //   the lean sky fill leanSky / leanK) are global slots (SG_GLOBALS 1: include/globals.glsl; CONVENTIONS.md "Global slots"),

@@ -34,7 +34,7 @@ struct Sheets : Kit {
       desert ? Land{q::SAND, {.332f, .231f, .138f}, 3} : coral ? Land{q::SAND, {.578f, .456f, .271f}, 3} : Land{q::SAND, {.352f, .305f, .231f}, 3}, {q::GRAVEL, {.280f, .245f, .165f}, 3}, desert || coral ? Land{q::STONE, {.235f, .215f, .185f}, .8f} : Land{q::STONE, {.246f, .205f, .169f}, 5}}; // (q::, each: other headers have a FLOOR and a STONE of their own, which come first. The last: the Alps' walls of light stone, stood.h MASONRY)
     for (const Land& l : L) { memcpy(t + l.kind * 4, l.rgb, 12); t[(q::NLOOK + l.kind) * 4] = l.grain; t[(q::NLOOK + l.kind) * 4 + 2] = l.glow; }
   }
-  void rocks() { if (!rock) rock = texture(24, 3, RGBA32F); float* t = azero<float>(24 * 3 * 4); memcpy(t + 24 * 2 * 4, now.bands, sizeof now.bands); texels(rock, 24, 3, t, 24 * 48); } // (ground_real.glsl gTables: its third row)
+  void rocks() { const bool made = !rock; if (made) rock = rockTexture(); if (!made && !differ(now.bands[0], was.bands[0], 40)) return; float* t = azero<float>(24 * 3 * 4); memcpy(t + 24 * 2 * 4, now.bands, sizeof now.bands); rockTable(rock, t); }
   void look(u32 m, bool strip, bool far, bool land) {
     namespace P = par::squares_low; const Feed& f = now; const u32* pic = far ? f.far : f.hi;
     put3(m, P::satSun, f.sun); put4(m, P::sat, f.sat); put4(m, P::satCliff, f.cliff); put4(m, P::satWB, f.wb); put4(m, P::satHiR, far ? f.farR : f.hiR); for (int k = 0; k < 9; k++) put4(m, P::rockK + k, f.rock[k]);

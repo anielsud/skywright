@@ -79,15 +79,15 @@ struct Land : Kit {
   template <class T> static int slot(Row<T>& r) { int i = 0; while (i < r.n && r.p[i].used) i++; if (i == r.n) { T z; memset(&z, 0, sizeof z); r.push(z); } else memset(&r.p[i], 0, sizeof(T)); r.p[i].used = 1; return i; }
 
   // ---- what the materials read besides numbers
-  // the tunnels and a place's rock bands (24 x 3), the streets' window (8 x 1): textures, written when what is in them changes
+  // the tunnels and a place's rock bands (pen.h rockTable), the streets' window (8 x 1): textures, written when what is in them changes
   void fill(u32 tex, const float* a, int na, const float* b, int nb, int w, int h) { float* d = anew<float>((na + nb) * 4); memcpy(d, a, na * 16); if (nb) memcpy(d + na * 4, b, nb * 16); texels(tex, w, h, d, (u32)(na + nb) * 16); }
-  void table(const Table& t) { fill(t.tex, now + TUBES_AT * 4, 48, now + t.band * 4, BANDS, 24, 3); }
-  u32 tables(int band) { for (int i = 0; i < tabs.n; i++) if (tabs.p[i].band == band) return tabs.p[i].tex; const Table t = {texture(24, 3, RGBA32F), band}; table(t); tabs.push(t); return t.tex; }
+  void table(const Table& t, bool all = true) { float* d = anew<float>((48 + BANDS) * 4); memcpy(d, now + TUBES_AT * 4, 48 * 16); memcpy(d + 48 * 4, now + t.band * 4, BANDS * 16); rockTable(t.tex, d, all); }
+  u32 tables(int band) { for (int i = 0; i < tabs.n; i++) if (tabs.p[i].band == band) return tabs.p[i].tex; const Table t = {rockTexture(), band}; table(t); tabs.push(t); return t.tex; }
   u32 window() { if (!bits8) { bits8 = texture(BIT_TEX, 1, RGBA32F); fill(bits8, now + BITS_AT * 4, BIT_TEX, 0, 0, BIT_TEX, 1); } return bits8; }
   u32 dot(u32& t, int format, const void* d, u32 bytes) { if (!t) { t = texture(1, 1, format); texels(t, 1, 1, d, bytes); } return t; }
   void written() { // (the bank changed: the tables of what did)
     auto moved = [&](int at, int n) { return differ(now + at * 4, was + at * 4, n * 4); }; const bool tubes = moved(TUBES_AT, 48);
-    for (int i = 0; i < tabs.n; i++) if (tubes || moved(tabs.p[i].band, BANDS)) table(tabs.p[i]);
+    for (int i = 0; i < tabs.n; i++) { const bool rock = moved(tabs.p[i].band, BANDS); if (tubes || rock) table(tabs.p[i], rock); }
     if (bits8 && moved(BITS_AT, BIT_TEX)) fill(bits8, now + BITS_AT * 4, BIT_TEX, 0, 0, BIT_TEX, 1);
   }
 

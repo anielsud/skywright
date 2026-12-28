@@ -19,6 +19,7 @@ export function rockUniforms(loc) {
   const F = r?.face || {}, shd = new THREE.Vector4(...(F.shade || [0.46, 0.4, 0.42]), F.shade ? 1 : 0), lit = new THREE.Vector4(...(F.lit || [1.08, 1.0, 0.94]), F.streak || 0);
   const veg = F.veg ? new THREE.Vector4(...new THREE.Color(F.veg[0]).toArray(), F.veg[1]) : new THREE.Vector4(0, 0, 0, 0), face = new THREE.Vector4(F.beds || 0, F.rust || 0, F.irregular || 0, 0);
   const rel = r?.relief ? new THREE.Vector4(1 / r.relief.tile, r.relief.strength, r.relief.far, r.relief.stone) : new THREE.Vector4(0, 0, 0, 0);
+  opt.w = band[ROCK_N - 1].w; face.w = band[1].w; /* (from what height the last and the second are: kern/placeSoil.h rockOf) */
   return { rockRel: { value: rel }, rockBand: { value: band }, rockK: { value: k }, rockSun: { value: new THREE.Vector4(0, 1, 0, 0) }, rockRim: { value: rim }, rockCliff: { value: cliff }, rockOpt: { value: opt }, rockShd: { value: shd }, rockLit: { value: lit }, rockVeg: { value: veg }, rockFace: { value: face } }; // (rockSun: World.groundWB)
 }
 
