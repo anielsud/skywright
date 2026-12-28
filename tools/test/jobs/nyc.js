@@ -128,11 +128,16 @@ export async function run(T) {
       T.checks(judge({ loop: [loop] }, LOC));
     });
 
-    await T.step('a traffic car of the old roads knocked off its lane, drawn sliding', () => knockedCar(T, false));
+    await T.step('a traffic car in the land round the city knocked off its lane, drawn sliding', async () => {
+      const at = T.F.ac.x.clone(), [x, z] = [-11000, -3400], up = [x, T.F.world.heightAt(x, z) + 60, z]; T.teleport({ pos: up }); await T.settle({ quiet: 1 }); // (Fort Lee: few drive by the park)
+      // held over the car nearest there each step: left to fall it was wrecked, and a wreck's camera stays with it; left to wait, some runs had none drive by
+      const V = T.F.traffic.vehicles, Q = T.F.world.squares, over = () => { let b = null, d = Infinity; for (const o of V.K.driven()) { const c = V.K.list[o.i]; if (!(Q.is[(o.c - Q.c0) * Q.na + o.a - Q.a0] & 16) || !Number.isFinite(c?.px)) continue; const e = Math.hypot(c.px - x, c.pz - z); if (e < d) { d = e; b = c; } } T.teleport({ pos: b ? [b.px, b.py + 25, b.pz] : up }); };
+      T.stepUntil(() => { over(); return V.near.length > 5; }, { max: 20, soft: true, what: 'cars in Fort Lee' }); knockedCar(T, 16); T.teleport({ pos: at }); await T.settle({ quiet: 1 }); T.check('the buggy is whole after it', !T.F.ac.dead);
+    });
 
     await T.step('Dune Buggy: road start', () => roadCheck(T, 'Dune Buggy'));
 
-    await T.step('a traffic car of the new roads knocked off its lane, drawn sliding', () => knockedCar(T, true));
+    await T.step('a traffic car of the city knocked off its lane, drawn sliding', () => knockedCar(T, 0));
 
     await T.step('Dune Buggy: into two buildings (the crash)', () => walls(T, parkAt));
 
@@ -208,24 +213,20 @@ async function roadCheck(T, name) {
 
 // A traffic car knocked off its lane (#625, vehicles.js loosen: as a shove from the player's vehicle leaves it) is drawn
 // where it slides, with the real models in the batch, by the game loop's own frames (the Node suite traffichits has the
-// physics, but no batch to draw into). At the stunt park, in New Jersey, one of the old
-// roads' cars; at the road start (fresh) one of the new roads' (kern/driving.h). One of those is not put
-// back on a lane but goes among the idle ones, to come in again elsewhere, and only once nobody sees it (kern/traffic.h rejoin)
-function knockedCar(T, fresh) {
+// physics, but no batch to draw into). In Fort Lee, in New Jersey, a car
+// of the land round the city (land 16: src/squares.js is); at the road start one of the city's (0). It is not put
+// back on a lane (kern/driving.h) but goes among the idle ones, to come in again elsewhere, and only once nobody sees it (kern/traffic.h rejoin)
+function knockedCar(T, land) {
   const F = T.F, V = F.traffic.vehicles, ac = F.ac; let c = null, best = Infinity;
-  const news = new Set(V.K.driven().map((d) => d.i)), near = V.near; for (const o of near) { if (o.tow || o.loose || news.has(o.i) !== fresh) continue; const d = Math.hypot(o.px - ac.x.x, o.pz - ac.x.z); if (d < best) { best = d; c = o; } }
-  T.check('a traffic car near the buggy', !!c, c ? `${best.toFixed(0)} m off` : `${near.length} near cars, none of the ${fresh ? 'new' : 'old'} roads`); if (!c) return;
+  const Q = F.world.squares, isLand = (a, c) => Q.is[(c - Q.c0) * Q.na + a - Q.a0] & 16, news = new Set(V.K.driven().filter((d) => isLand(d.a, d.c) === land).map((d) => d.i)), near = V.near; for (const o of near) { if (o.tow || o.loose || !news.has(o.i)) continue; const d = Math.hypot(o.px - ac.x.x, o.pz - ac.x.z); if (d < best) { best = d; c = o; } }
+  T.check('a traffic car near the buggy', !!c, c ? `${best.toFixed(0)} m off` : `${near.length} near cars, ${news.size} on ${land ? 'the land\'s' : 'the city\'s'} lanes`); if (!c) return;
   const onNew = () => V.K.driven().some((d) => d.i === c.i), o = V.loosen(c); o.vx += -c.hz * 8; o.vz += c.hx * 8; o.w = 2;
   T.advance(0.5);
   const fine = [c.px, c.py, c.pz].every(Number.isFinite);
   const I = carsDrawn(V.K); let drawn = false; for (let k = 0; k < V.K.nShapes - 1 && fine; k++) { const R = recordsOf(V.K.E, I, k); for (let i = 0; i < R.length; i += 16) if (Math.hypot(R[i + 3] - c.px, R[i + 11] - c.pz) < 0.05) drawn = true; }
   T.check('the knocked car slides, drawn (a record of its shape) where it is', !!c.loose && drawn && fine, `loose ${!!c.loose}, drawn ${drawn}, at ${fine ? `${c.px.toFixed(0)}, ${c.pz.toFixed(0)}` : 'not finite'}`);
-  if (fresh) {
-    const at = ac.x.clone(); T.teleport({ pos: [at.x + 6000, at.y + 300, at.z] }); if (c.loose) c.loose.t = 1e3; T.advance(0.2); // (a long time loose, and nobody near)
-    T.check('and, out of sight, out of the way: among the cars to come in again', !c.loose && !V.loose.includes(c) && !onNew(), c.loose ? 'still loose' : onNew() ? 'on a lane' : 'idle'); T.teleport({ pos: at }); return;
-  }
-  if (c.loose) c.loose.t = 1e3; T.stepUntil(() => !c.loose, { max: 5, soft: true, what: 'the car back on a lane' }); // (a long time loose: back into the traffic wherever it can go: one try a step, at a place by chance, and round the park there are few lanes, with cars on them)
-  T.check('and back into the traffic', !c.loose && V.carsOn(c.path).includes(c), c.loose ? 'still loose' : 'on a lane');
+  const at = ac.x.clone(); T.teleport({ pos: [at.x + 6000, at.y + 300, at.z] }); if (c.loose) c.loose.t = 1e3; T.advance(0.2); // (a long time loose, and nobody near)
+  T.check('and, out of sight, out of the way: among the cars to come in again', !c.loose && !V.loose.includes(c) && !onNew(), c.loose ? 'still loose' : onNew() ? 'on a lane' : 'idle'); T.teleport({ pos: at });
 }
 
 // The game loop's own runs into building faces near the park (placecheck.py's walls part), the second one the crash

@@ -21,6 +21,10 @@
      r      those of m that are the rim (tools/bake/bare.mjs), the same way
      g      those of m whose ground is finer than the game has: stored after all, as their points alone (kern/points.h: g/ the coarser ones, d/ the finer), the same way
      x      which way the baked layout split the natural grid's cells in those of m, where that matters (tools/bake/bare.mjs creasesOf)
+     round  (--round <folder> --made <file> [--all]: put into the index of a city that is there, whose own keys all stay as they are) the land round the city, as squares that are a place's that is no city
+            (kern/squares.h BED), in a folder of their own: { id, dir, n, t, p, m, r, x as above; own: those of the city's squares whose ground is this folder's (what the old roads round the city had there and
+            the city has not is added to it: tools/bake/squares.cpp --own), and its placed parts, if it has any: all of them but those in the way; names: the city's, then the land's, lib: the library of both (parts.gz there); all: it is all the land there was of the old baked
+            layout, of which the game then asks for nothing more }. t may name squares of the city: its own ways, and a lane that runs into them
      n, f   the squares, [a, c] pairs run together: a square covers x from a * 400 and z from c * 400 */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -30,7 +34,19 @@ import { Pieces } from '../../src/gunzip.js';
 import { CityFits } from '../../src/cityFits.js';
 import { farCityKey } from './farcityKey.mjs';
 
-const args = process.argv.slice(2), at = args.indexOf('--out'), dir = args[0], to = at > 0 ? args[at + 1] : dir && resolve(dirname(resolve(dir)), basename(dir) + '.json');
+const args = process.argv.slice(2);
+if (args.includes('--round')) {
+  const arg = (k) => args[args.indexOf(k) + 1], dir = resolve(arg('--round')), to = resolve(args[0]), J = JSON.parse(readFileSync(to, 'utf8')), H = createHash('sha256'), mine = new Set(), run = (L) => { const m = []; for (const [a, c] of L.sort((p, q) => p[1] - q[1] || p[0] - q[0])) if (m.length && m.at(-3) === c && m.at(-1) === a - 1) m[m.length - 1] = a; else m.push(c, a, a); return m; }, no = (s) => { console.error(s); process.exit(1); };
+  if (!J.water || !J.n?.length || J.bed) no(`${to}: not a city's index`); for (let i = 0; i < J.n.length; i += 2) mine.add(J.n[i] + '_' + J.n[i + 1]); const M = JSON.parse(readFileSync(arg('--made'), 'utf8')), L = {}, there = new Set(), O = { id: '', dir: basename(dir) + '/', n: [], own: [], t: [], p: [] };
+  for (const lv of ['n', 'f', 't', 'p']) { L[lv] = (existsSync(`${dir}/${lv}`) ? readdirSync(`${dir}/${lv}`) : []).map((f) => /^(-?\d+)_(-?\d+)\.gz$/.exec(f)).filter(Boolean).map((m) => [+m[1], +m[2]]).sort((p, q) => p[1] - q[1] || p[0] - q[0]);
+    for (const [a, c] of L[lv]) { const k = a + '_' + c, b = readFileSync(`${dir}/${lv}/${k}.gz`), city = mine.has(k); H.update(`${lv} ${k} ${b.length} `); H.update(b.subarray(-8)); if (lv === 'n') there.add(k); else if (!there.has(k) && !(lv === 't' && city)) no(`${lv}/${k}: no ground there`); if (lv === 'n' || lv === 'f') { const m = gunzipSync(b); if (m.readUInt32LE(0) !== (lv === 'f' ? 0x31335153 : 0x31335154) || (m.readUInt32LE(12) & 3) !== (city ? 0 : 2)) no(`${lv}/${k}: not packed as ${city ? "one of the city's" : 'the land round it'} is`); if (lv === 'n') O[city ? 'own' : 'n'].push(a, c); } else O[lv].push(a, c); if (lv === 'p' && city && !(J.p || []).some((v, i) => i % 2 === 0 && v === a && J.p[i + 1] === c)) no(`p/${k}: the city has no parts there`); } }
+  { const mineP = new Set(); for (let i = 0; i < J.p.length; i += 2) mineP.add(J.p[i] + '_' + J.p[i + 1]); for (let i = 0; i < O.own.length; i += 2) { const k = O.own[i] + '_' + O.own[i + 1]; if (mineP.has(k) && !existsSync(`${dir}/p/${k}.gz`)) no(`p/${k}: the city's square has parts, and its copy here none`); } }
+  if (L.n.length !== L.f.length || L.f.some(([a, c], i) => a !== L.n[i][0] || c !== L.n[i][1])) no('near and far squares are not the same ones'); for (const [a, c] of M.made) if (there.has(a + '_' + c) || mine.has(a + '_' + c)) no(`${a}, ${c} is stored: not to be made`);
+  O.m = run(M.made); O.r = run(M.rim); O.x = (M.creases || []).map((v, i, A) => (i ? v - A[i - 1] : v)); H.update(`made ${O.m} ${O.r} ${O.x}`);
+  if (O.p.length) { O.names = readFileSync(`${dir}/p/names.txt`, 'utf8').split('\n').filter(Boolean); if (J.names.some((n, i) => O.names[i] !== n)) no("the parts' names do not begin with the city's"); H.update(O.names.join()); O.lib = createHash('sha256').update(readFileSync(`${dir}/parts.gz`)).digest('hex').slice(0, 12); } if (args.includes('--all')) O.all = true;
+  O.id = H.digest('hex').slice(0, 12); J.round = O; writeFileSync(to, JSON.stringify(J) + '\n'); console.log(`round the city: ${O.n.length / 2} squares, ${M.made.length} made in the game, ${O.own.length / 2} of the city's with more on them, ${O.t.length / 2} with ways, ${O.p.length / 2} with parts, ${O.id}`); process.exit(0);
+}
+const at = args.indexOf('--out'), dir = args[0], to = at > 0 ? args[at + 1] : dir && resolve(dirname(resolve(dir)), basename(dir) + '.json');
 if (!dir) { console.error('usage: node tools/bake/squares_index.mjs <folder> [--water | --country [--made <file> | --as <index>]] [--out <file>]'); process.exit(2); }
 let signs = 0, made = 0; const H = createHash('sha256'), out = { v: 3, id: '', water: args.includes('--water'), ...(args.includes('--country') ? { bed: true } : {}), dir: basename(dir) + '/' }, all = new Set();
 const whose = out.bed ? 2 : out.water ? 0 : 1; /* (kern/squares.h HAS_WATER, LOW_SEA, BED) */ if (out.bed && out.water) { console.error('--water or --country, not both'); process.exit(2); }

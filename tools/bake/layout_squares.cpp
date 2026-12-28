@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <dirent.h>
 #include <map>
+#include <set>
 #include <string>
 #include <sys/stat.h>
 #include <unordered_map>
@@ -57,11 +58,17 @@ static Bytes meshOf(const vector<Spot>& T, bool tall) {
   const i32 up = tall ? 2 : 1;
   Bytes o; if (T.empty()) return o; const Mesh M = weld(T); i32 lo = 1 << 30, hi = -(1 << 30); for (const Spot& s : M.v) { lo = std::min(lo, s.y); hi = std::max(hi, s.y); } if (hi - lo > 65535 * up) die("a square over 1310 m from its lowest point to its highest: its heights cannot say that"); if (tall) for (const Spot& s : M.v) if (s.y & 1) die("an odd height in a square whose heights go by 2 cm"); vector<Corner> C; for (const Spot& s : M.v) C.push_back({(u16)s.x, (u16)((s.y - lo) / up), (u16)s.z, (u16)s.k});
   Bytes vb(meshopt_encodeVertexBufferBound(C.size(), 8)), ib(meshopt_encodeIndexBufferBound(M.I.size(), C.size())); vb.resize(meshopt_encodeVertexBuffer(vb.data(), vb.size(), C.data(), C.size(), 8)); ib.resize(meshopt_encodeIndexBuffer(ib.data(), ib.size(), M.I.data(), M.I.size())); for (u32 h : {(u32)C.size() | (tall ? 1u << 30 : 0u), (u32)M.I.size(), (u32)lo, (u32)vb.size(), (u32)ib.size()}) word(o, h); o.insert(o.end(), vb.begin(), vb.end()); o.insert(o.end(), ib.begin(), ib.end()); return o; }
-/* the kerbs: runs along the pavement's edge where a kerb goes down from it, the pavement on their right (squares.h lay) */
-static Bytes kerbsOf(const vector<Spot>& T) {
+/* does a pavement's edge lie along its street's own (hw from its middle)? */
+static bool along(const Spot& p, const Spot& q, const vector<Way>& Y) {
+  const double NEAR = 6; auto off = [&](const Spot& s, const Way& y, size_t k) { const double ax = y.p[k], az = y.p[k + 1], dx = y.p[k + 2] - ax, dz = y.p[k + 3] - az, l = std::hypot(dx, dz); if (!(l > 0)) return 1e9; const double u = ((s.x - ax) * dx + (s.z - az) * dz) / l; return u < -NEAR || u > l + NEAR ? 1e9 : std::fabs(std::fabs((s.x - ax) * dz - (s.z - az) * dx) / l - y.hw); };
+  for (const Way& y : Y) if (!y.track) { double a = 1e9, b = 1e9; for (size_t k = 0; k + 3 < y.p.size(); k += 2) { a = std::min(a, off(p, y, k)); b = std::min(b, off(q, y, k)); } if (a < NEAR && b < NEAR) return true; } return false; }
+/* the kerbs: runs along the pavement's edge where a kerb goes down from it, the pavement on their right (squares.h lay); and where the carriageway lies right against it, along its street: the old roads have no kerb's own face near a
+   chunk's border and in tight corners, but were drawn with the first 35 cm of every pavement as its kerb */
+static Bytes kerbsOf(const vector<Spot>& T, const vector<Way>& Y) {
   Bytes o, l[2]; if (T.empty()) return o; const Mesh M = weld(T); auto spot = [&](u32 i) { const Spot& s = M.v[i]; return (u64)(u32)s.x << 40 ^ (u64)(u32)s.z << 20 ^ (u64)(u32)(s.y + (1 << 18)); }; auto edge = [&](u32 a, u32 b) { const u64 p = spot(a), q = spot(b); return std::make_pair(std::min(p, q), std::max(p, q)); };
   std::map<std::pair<u64, u64>, int> side; for (size_t t = 0; t < M.I.size(); t += 3) if (M.v[M.I[t]].k == squares::KERB) for (int e = 0; e < 3; e++) side[edge(M.I[t + e], M.I[t + (e + 1) % 3])]++;
-  std::map<u32, vector<u32>> next; std::map<u32, int> in; for (size_t t = 0; t < M.I.size(); t += 3) if (M.v[M.I[t]].k == squares::WALK) for (int e = 0; e < 3; e++) { u32 a = M.I[t + e], b = M.I[t + (e + 1) % 3], c = M.I[t + (e + 2) % 3]; if (!side.count(edge(a, b))) continue;
+  std::set<std::pair<u64, u64>> flush; for (size_t t = 0; t < M.I.size(); t += 3) if (M.v[M.I[t]].k == squares::ROAD) for (int e = 0; e < 3; e++) flush.insert(edge(M.I[t + e], M.I[t + (e + 1) % 3]));
+  std::map<u32, vector<u32>> next; std::map<u32, int> in; for (size_t t = 0; t < M.I.size(); t += 3) if (M.v[M.I[t]].k == squares::WALK) for (int e = 0; e < 3; e++) { u32 a = M.I[t + e], b = M.I[t + (e + 1) % 3], c = M.I[t + (e + 2) % 3]; if (!side.count(edge(a, b)) && !(flush.count(edge(a, b)) && along(M.v[a], M.v[b], Y))) continue;
     const Spot &p = M.v[a], &q = M.v[b], &r = M.v[c]; if ((i64)(r.z - p.z) * (q.x - p.x) - (i64)(r.x - p.x) * (q.z - p.z) > 0) std::swap(a, b); next[a].push_back(b); in[b]++; }
   i32 was = 0; auto run = [&](u32 a) { vector<u32> R{a}; for (auto f = next.find(a); f != next.end() && !f->second.empty(); f = next.find(a)) { a = f->second.back(); f->second.pop_back(); R.push_back(a); } if (R.size() < 2) return; var(l[0], (u32)R.size() - 2); for (u32 i : R) { svar(l[1], (i32)i - was); was = (i32)i; } };
   vector<u32> A; for (const auto& e : next) A.push_back(e.first); for (u32 a : A) if (!in.count(a)) while (!next[a].empty()) run(a); for (u32 a : A) while (!next[a].empty()) run(a);
@@ -77,7 +84,7 @@ int main(int n, char** v) {
     FILE* u = fopen((in + "/" + f).c_str(), "rb"); if (!u) die(f); fseek(u, 0, SEEK_END); vector<i32> w(ftell(u) / 4); rewind(u); if (fread(w.data(), 4, w.size(), u) != w.size()) die(f + ": cut short"); fclose(u); const i32* p = w.data() + 3; const i32 *const end = w.data() + w.size();
     vector<Spot> soft, hard, built; for (i32 t = 0; t < w[0]; t++, p += 10) { const i32 k = p[9]; vector<Spot>& G = k == squares::GROUND ? soft : squares::KINDS[k].flags & squares::FLAT || k == squares::KERB ? hard : built; for (int e = 0; e < 3; e++) G.push_back({p[e * 3], p[e * 3 + 1], p[e * 3 + 2], k}); } vector<Line> L; for (i32 q = 0; q < w[1]; q++) { Line l{(u32)p[1], (u32)p[2], {}}; const i32 m = p[0]; p += 3; for (i32 k = 0; k < m; k++, p += 3) l.p.push_back({p[0], p[1], p[2], 0}); L.push_back(l); } vector<Way> Y; for (i32 q = 0; q < w[2]; q++) { Y.push_back({(u32)p[1], (u32)p[2], vector<i32>(p + 3, p + 3 + p[0] * 2)}); p += 3 + p[0] * 2; } if (p != end) die(f + ": not as it was cut");
     { const string g = in + "/" + f.substr(0, f.size() - 3) + "edge"; FILE* e = fopen(g.c_str(), "rb"); if (!e) die(g + ": not there"); fseek(e, 0, SEEK_END); vector<i32> b(ftell(e) / 4); rewind(e); if (fread(b.data(), 4, b.size(), e) != b.size()) die(g + ": cut short"); fclose(e); fitted(soft, b, f); }
-    vector<Spot> N = thinned(soft, near); N.insert(N.end(), hard.begin(), hard.end()); vector<Spot> A = thinned(N, far); i32 y0 = 1 << 30, y1 = -y0; for (const auto* G : {&N, &built}) for (const Spot& s : *G) { y0 = std::min(y0, s.y); y1 = std::max(y1, s.y); } const bool tall = y1 - y0 > 65535; const Bytes b = meshOf(built, tall), l = linesOf(L, Y), none; const string g = "/" + f.substr(0, f.size() - 3) + "gz"; was += w[0]; had[0] += (double)(N.size() + built.size()) / 3; had[1] += (double)(A.size() + built.size()) / 3; size[0] += (double)put(out + "/n" + g, meshOf(N, tall), kerbsOf(N), l, b); size[1] += (double)put(out + "/f" + g, meshOf(A, tall), {}, none, b);
+    vector<Spot> N = thinned(soft, near); N.insert(N.end(), hard.begin(), hard.end()); vector<Spot> A = thinned(N, far); i32 y0 = 1 << 30, y1 = -y0; for (const auto* G : {&N, &built}) for (const Spot& s : *G) { y0 = std::min(y0, s.y); y1 = std::max(y1, s.y); } const bool tall = y1 - y0 > 65535; const Bytes b = meshOf(built, tall), l = linesOf(L, Y), none; const string g = "/" + f.substr(0, f.size() - 3) + "gz"; was += w[0]; had[0] += (double)(N.size() + built.size()) / 3; had[1] += (double)(A.size() + built.size()) / 3; size[0] += (double)put(out + "/n" + g, meshOf(N, tall), kerbsOf(N, Y), l, b); size[1] += (double)put(out + "/f" + g, meshOf(A, tall), {}, none, b);
   }
   printf("%zu squares: %.0f triangles, near %.0f (%.1f MB), far %.0f (%.1f MB)\n", F.size(), was, had[0], size[0] / 1e6, had[1], size[1] / 1e6); return 0;
 }

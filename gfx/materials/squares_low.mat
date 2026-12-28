@@ -4,7 +4,8 @@
 //
 // Outputs: squares_low (the mesh; Low, Medium, High), squares_pave (SQ_PAVE: Ultra's lots, as terrain_low_rot_pave has them), squares_strip
 // (SQ_STRIP: the kerbs and the painted lines, strips laid on the road, near only), squares_land (SQ_LAND: a place that is no city: its open land is the photograph, by the ground's
-// slope, as terrain_low has it, nothing of it paved or put to grass; gravel and slabs have their own grain). Each with its shadow twin (_sh).
+// slope, as terrain_low has it, nothing of it paved or put to grass; gravel and slabs have their own grain), squares_town and squares_town_pave
+// (SQ_TOWN too, and SQ_PAVE above Low: such a place's land round a city, paved where the land cover says so, as terrain_low and terrain_low_rot_pave pave it). Each with its shadow twin (_sh).
 //
 // VERTEX ATTRIBUTES
 //   position -> POSITION   USHORT4, not normalised (cm in the square; the 4th only read by squares_land: kern/squares.h Ways, how a pavement's slabs and a track's ruts lie): the drawable's matrix makes metres. Strips: FLOAT3, cm
@@ -129,7 +130,15 @@ fragment {
 #endif
 #include "include/ground_real.glsl"
 
-#if !SQ_STRIP && !SQ_LAND
+#if SQ_TOWN
+    /* the air photograph: the close one, and round it, over the last hundredth of its width, into the wide one (terrain_low.mat satColor). in_: how much of it is the close one's */
+    vec3 photoAt(highp vec2 p, out float in_) {
+        highp vec2 u = (p - materialParams.satHiR.xy) * materialParams.satHiR.z, v = clamp((p - materialParams.satFarR.xy) * materialParams.satFarR.z, 0.0, 1.0); highp vec2 dx = dFdx(v), dy = dFdy(v);
+        in_ = smoothstep(0.0, 0.01, min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y))); vec3 hi = texture(materialParams_satHi, clamp(u, 0.0, 1.0)).rgb;
+        return in_ >= 1.0 ? hi : mix(textureGrad(materialParams_satFar, v, dx, dy).rgb, hi, in_);
+    }
+#endif
+#if !SQ_STRIP && (!SQ_LAND || SQ_TOWN)
     float tvh(vec2 p) { return fract(sin(dot(p, vec2(41.37, 289.13))) * 23421.631); }
     /* the open land of a city: paved where the land cover says so and the photograph isn't green (terrain_low.mat cityPaved, cityPave) */
     float bareAt(highp vec2 p) {
@@ -185,7 +194,9 @@ fragment {
 #endif
 #if !SQ_STRIP
         highp vec3 wp = getUserWorldPosition();
-#if SQ_LAND
+#if SQ_TOWN
+        float close; vec3 raw = photoAt(wp.xz, close);
+#elif SQ_LAND
         /* (near by, the photograph in tiles, src/nearPhoto.js: one picture that goes round and round over the ground; what of it is in is a box, closeR, and it is the place's own towards that box's edges) */
         highp vec2 su = clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0), sx = dFdx(su), sy = dFdy(su), cu = wp.xz * materialParams.closeK, cx = dFdx(cu), cy = dFdy(cu), in2 = min(wp.xz - materialParams.closeR.xy, materialParams.closeR.zw - wp.xz);
         float close = smoothstep(0.0, 300.0, min(in2.x, in2.y)); vec3 raw = vec3(0.0);
@@ -197,6 +208,18 @@ fragment {
 #if SQ_LAND
         bool open = as_ < 0.5; vec3 n = open ? normalize(variable_vCol.xyz) : vec3(0.0, 1.0, 0.0);
         vec3 c = realGround(raw, n, wp, wp + (getWorldCameraPosition() - getWorldPosition()));
+#if SQ_TOWN
+#if SQ_PAVE
+        if (open) {
+            /* (the lots' paving and growth go with the close photograph: round it, where that is a blur, the plain paving of terrain_low.mat cityPave) */
+            float dist = length(getWorldCameraPosition() - getWorldPosition()); vec3 plain = c;
+            if (close < 1.0) { float gc = c.g / max(c.r + c.g + c.b, 0.03); plain = mix(c, vec3(0.175, 0.172, 0.165) * (0.92 + 0.16 * tvh(floor(wp.xz / 3.0))), bareAt(wp.xz) * (1.0 - smoothstep(0.36, 0.39, gc)) * (1.0 - smoothstep(500.0, 900.0, dist))); }
+            c = mix(plain, land(wp.xz, raw, c, dist, 1.0), close);
+        }
+#else
+        if (open) c = land(wp.xz, c, c, length(getWorldCameraPosition() - getWorldPosition()), 3.0);
+#endif
+#endif
         /* (open land lit as terrain_low lights it, the hills' shadow on it) */
         float shaded = materialParams.sTile.w > 0.0 ? mix(1.0, texture(materialParams_shadowTex, (wp.xz - materialParams.sTile.xy) / materialParams.sTile.z).r, materialParams.sTile.w) : 1.0;
         vec3 sunL = clamp(dot(n, G_SUNDIR), 0.0, 1.0) * G_SUNCOLOR * shaded, irr = lambertIrradiance(n, G_LEANK.w * G_LEANSKY);

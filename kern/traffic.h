@@ -74,8 +74,8 @@ struct Street {
   Out* out; i32 nOut; float *lp, *lc; i32 nLamp;
   V3 box[8]; double boxId, boxN;
   Bird* B; i32 nB; Flock* F; i32 nF; Out birds;
-  // the new roads (driving.h): their squares; even: a place that is no city, as many cars on a small road as on a big one; the rows of cars that drive there, those not in use; how far they are, how many a metre; the clock (ways.h), the last drawing's planes
-  Road* road; i32 nRoad, roadsAt, even, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;
+  // the new roads (driving.h): their squares; even: a place that is no city, as many cars on a small road as on a big one; the rows of cars that drive there, those not in use; how far they are, how many a metre (land: how much of that in the land round a city); the clock (ways.h), the last drawing's planes
+  Road* road; i32 nRoad, roadsAt, even, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, land, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;
   const void* motors; i32 nShape; // (what the cars look like, motors.h, 0: not here yet; how many shapes)
   double lods[4]; i32 ticks, decided; // (how far off the new roads' cars go to lod1, lod2, lod3, and lose their contact shadow; steps so far; how many times one of those cars has decided: tests)
   // (kinds: which of the types there are (cars.h) each model is) The old roads (lanes.h): their graph (0: none), the one run of chance, whether there is a baked layout; wants: 1 the lanes' baked heights are to be fetched, 2 they have been asked for

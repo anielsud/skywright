@@ -17,7 +17,7 @@
 #include "traffic.h"
 namespace game {
 using ways::P3;
-struct Road { ways::Head* H; u32 uid; i32 a, c, first, n, room; i16 nb[9]; u8 raw, edge; Lane* L; void* mem; }; // (raw: some of its lanes have never had cars put on them; edge: cars come in from beyond the map on some)
+struct Road { ways::Head* H; u32 uid; i32 a, c, first, n, room; i16 nb[9]; u8 raw, edge; Lane* L; void* mem; double busy; }; // (busy: how many of a city's cars there are here: Street's land in the country round it; raw: some of its lanes have never had cars put on them; edge: cars come in from beyond the map on some)
 static const int MOST_ROADS = 512, RUN = 64; static const double CALM = 350, RIM = 0.1, STEP_M = 20, TOWED = 0.02; // (RUN: lanes' numbers are given out so many at a time)
 
 #define WAY Street::
@@ -35,7 +35,7 @@ void WAY ways(bool all) {
   if (!ch) return; for (int k = 0; k < nRoad; k++) if (road[k].H) for (int i = 0; i < road[k].n; i++) road[k].L[i].before = -1; for (int k = 0; k < nRoad; k++) { Road& r = road[k]; if (!r.H) continue; for (int s = 0; s < 9; s++) { r.nb[s] = -1; for (int j = 0; j < nRoad; j++) if (road[j].H && road[j].a == r.a + s % 3 - 1 && road[j].c == r.c + s / 3 - 1) r.nb[s] = (i16)j; } for (int i = 0; i < r.n; i++) { r.L[i].leads = 0; if (i >= r.H->nl) continue; const ways::Line& e = r.H->ln(i); for (int q = 0; q < e.nnext; q++) { const ways::Next& x = r.H->of<ways::Next>(r.H->next)[e.next + q]; const int id = lineId(r, x.sq, x.line); if (id >= 0) lanes[id]->before = r.first + i; } } } metres = -1;
 }
 void WAY enter(int k, ways::Head* h) {
-  Road& r = road[k]; r = {}; r.H = h; r.uid = h->uid; r.a = h->a; r.c = h->c; r.n = h->nl + h->nt; r.room = (r.n + RUN - 1) / RUN * RUN; r.raw = 1;
+  Road& r = road[k]; r = {}; r.H = h; r.uid = h->uid; r.a = h->a; r.c = h->c; r.n = h->nl + h->nt; r.room = (r.n + RUN - 1) / RUN * RUN; r.raw = 1; { const squares::Slot* q = squares::slot(r.a, r.c); r.busy = !even && q && q->is & 16 ? land : 1; }
   int at = 0; for (int run = 0; run < r.room && at < nw; at += RUN) { run = lanes.b[at] ? 0 : run + RUN; if (run == r.room) { at -= r.room - RUN; break; } } // (a stretch of numbers nobody has)
   if (at + r.room > nw) { at = nw; grow(lanes.b, cw, nw + r.room); nw += r.room; memset(lanes.b + at, 0, r.room * sizeof(Lane*)); } at += WAY0; r.first = at;
   i32 seats = 0; for (int i = 0; i < r.n; i++) seats += (i32)(h->ln(i).len / 5) + 3; const u32 z = r.n * sizeof(Lane); r.mem = halloc(z + seats * 4 + 16); memset(r.mem, 0, z); r.L = (Lane*)r.mem; i32* q = (i32*)((char*)r.mem + z);
@@ -194,12 +194,12 @@ bool WAY spawn(int li, double s) {
 void WAY stream(double dt, bool fresh) {
   if (!cam || !nPool) return; const double R = reach, moved = hyp2(camx - rx, camz - rz); if (streamed == 2) { streamed = 1; rx = camx; rz = camz; return; } if (!streamed || moved > R * .4) { for (int c = pool0; c < pool0 + nPool; c++) if (C[c].path >= 0) retire(c); for (int k = 0; k < nRoad; k++) if (road[k].H) { road[k].raw = 1; for (int i = 0; i < road[k].H->nl; i++) road[k].L[i].raw = 1; } streamed = 1; rx = camx; rz = camz; metres = -1; cutAt = T; }
   if (T >= cutAt && T - cutAt < 4) fresh = true; // (just begun, or the camera is suddenly elsewhere: the streets there fill at once, as the ground does)
-  if (metres < 0 || recount-- <= 0) { recount = 10; metres = 0; for (int k = 0; k < nRoad; k++) { const Road& r = road[k]; if (!r.H || hyp2(r.H->x - camx, r.H->z - camz) > R + 283) continue; for (int i = 0; i < r.H->nl; i++) { const Lane& L = r.L[i]; if (hyp2(L.cx - camx, L.cz - camz) < R) metres += L.total; } } } if (metres <= 0) { rx = camx; rz = camz; return; }
+  if (metres < 0 || recount-- <= 0) { recount = 10; metres = 0; for (int k = 0; k < nRoad; k++) { const Road& r = road[k]; if (!r.H || hyp2(r.H->x - camx, r.H->z - camz) > R + 283) continue; for (int i = 0; i < r.H->nl; i++) { const Lane& L = r.L[i]; if (hyp2(L.cx - camx, L.cz - camz) < R) metres += L.total * r.busy; } } } if (metres <= 0) { rx = camx; rz = camz; return; }
   const double per = lo(perM, nPool * .94 / metres), want = per * metres, have = nPool - nIdle, much = clampd(1 + (want - have) / (want * .1 + 1), 0, 3);
   for (int k = 0; k < nRoad; k++) {
     Road& r = road[k]; if (!r.H) continue; const double qx = hi(0, ab(r.H->x - camx) - 200), qz = hi(0, ab(r.H->z - camz) - 200), fx = ab(r.H->x - camx) + 200, fz = ab(r.H->z - camz) + 200; const double near2 = hyp2(qx, qz), far2 = hyp2(fx, fz); if (near2 > R || (!r.raw && !r.edge && far2 < R - moved - 60)) continue; bool raw = false;
     for (int i = 0; i < r.H->nl; i++) {
-      Lane& L = r.L[i]; const double d = hyp2(L.cx - camx, L.cz - camz); if (d - L.r > R) { L.raw = 0; continue; } if (!L.raw && !(L.edge & 2) && d + L.r < R - moved - 45) continue; const int li = r.first + i; const double busy = even ? 1 : weight(r.H->ln(i).cls);
+      Lane& L = r.L[i]; const double d = hyp2(L.cx - camx, L.cz - camz); if (d - L.r > R) { L.raw = 0; continue; } if (!L.raw && !(L.edge & 2) && d + L.r < R - moved - 45) continue; const int li = r.first + i; const double busy = even ? 1 : weight(r.H->ln(i).cls) * r.busy;
       bool seed = false; if (L.raw) { seed = fresh || !eyed || unseen({L.cx, L.y0, L.cz}, L.r + 10); if (!seed) { raw = true; continue; } L.raw = 0; }
       bool in0 = false; for (double s = dice() * STEP_M - STEP_M; s < L.total; s += STEP_M) { // (a place every so far: it is in reach now; it was)
         V3 p, u; const double at = hi(0, s); point(li, at, p, u, 0, true); const bool in = hyp2(p.x - camx, p.z - camz) < R * .998, was = !seed && hyp2(p.x - rx, p.z - rz) < R * .998; const bool first = s < 0; double ch = 0;

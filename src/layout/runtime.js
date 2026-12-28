@@ -70,7 +70,7 @@ export class Layout {
   constructor(w, index, dir) {
     this.w = w; this.on = false; this.dir = dir; this.size = index.size; this.group = new Place('layout'); /* (everything in it at the world's origin) */
     this.mk = index.mk ?? null; /* (the baked fine points' key: bakedOk) */ this.layKey = layKey(index); this.lanesBaked = !!index.lanes; /* (the baked lanes' key for this layout: laneBake.js, vehicles.js bakedLanes) */
-    const Q = (this.sq = w.squares || null), S0 = index.size, cs = Q?.index.bed ? [] : indexChunks(index).filter((c) => !Q?.touches(c.ix * S0, c.iz * S0, (c.ix + 1) * S0, (c.iz + 1) * S0)); /* (bed: squares made of all of this layout, none of it is left. The new ground's squares: a chunk that touches one is not fetched; what of it no square covers is today's ground) */
+    const Q = (this.sq = w.squares || null), S0 = index.size, cs = Q?.index.bed || Q?.index.round?.all ? [] : indexChunks(index).filter((c) => !Q?.touches(c.ix * S0, c.iz * S0, (c.ix + 1) * S0, (c.iz + 1) * S0)); /* (bed, or a city's with all the land round it: squares made of all of this layout, none of it is left. The new ground's squares: a chunk that touches one is not fetched; what of it no square covers is today's ground) */
     // (#565) the cliff detail (cliff.js): its level for this World's tier, and the chunks the place's cliffs reach past the
     // layout's extent, added as ground-only ones (their natural ground the hi grid's, as the extent's own past the core). A place whose squares are
     // made of all of this layout has them in the squares: squares.js lifts

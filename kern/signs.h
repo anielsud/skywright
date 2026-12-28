@@ -187,9 +187,11 @@ struct Signs {
   Out* cell(double x, double z, const double* D, int nD, const double* B, int nB, const Solids* s) { begin(x, z); S = s; for (int a = 0; a < nD; a += RD_H + 3 * (int)D[a + RD_n] + 7 * (int)D[a + RD_tanks]) roof(D + a); for (int k = 0; k < nB; k++) shop(B + k * 9); return done(); }
   // a street cell's
   Out* street(int c, int lv) {
-    Cell& C = cells.p[c]; C.lv = lv; begin(C.i * CELL, C.j * CELL); if (lv >= 2) { for (int k = C.at[0]; k < C.at[1]; k++) if (old(post + list[k] * 10)) corner(post + list[k] * 10); for (int k = C.at[1]; k < C.at[2]; k++) if (old(stop + list[k] * 5)) stopAt(stop + list[k] * 5); } C.late = 0; for (int k = C.at[2]; k < C.at[3]; k++) if (!gantry(gant + list[k] * 7)) C.late = 1; return done();
+    Cell& C = cells.p[c]; C.lv = lv; begin(C.i * CELL, C.j * CELL); C.late = 0; if (lv >= 2) { for (int k = C.at[0]; k < C.at[1]; k++) if (old(post + list[k] * 10, C.late)) corner(post + list[k] * 10); for (int k = C.at[1]; k < C.at[2]; k++) if (old(stop + list[k] * 5, C.late)) stopAt(stop + list[k] * 5); } for (int k = C.at[2]; k < C.at[3]; k++) if (!gantry(gant + list[k] * 7)) C.late = 1; return done();
   }
-  static bool old(const i32* v) { return !squares::here(v[0] / 10.0, v[1] / 10.0); } // (the survey's crossroads are the old streets')
+  // the survey's crossroads are the old streets': none where the city's new roads are, but all in the land round it (Slot 16), once the ground they stand on is in (late: it isn't yet)
+  static bool old(const i32* v, i32& late) { const squares::Slot* s = squares::slotAt(v[0] / 10.0, v[1] / 10.0); if (!s || !s->is) return true; if (!(s->is & 16)) return false; if (in(v)) return true; late = 1; return false; }
+  static bool in(const i32* v) { return grounded((int)fl(v[0] / 10.0 / squares::SIDE_M), (int)fl(v[1] / 10.0 / squares::SIDE_M)); }
 
   // ---- the new roads' (a square's: ways.h)
   // a name as the blades print it, its letters' numbers onto o: types and directions short, ordinals as numbers, 22 letters at most (tools/realworld/signs.py short()), accents off
@@ -243,7 +245,7 @@ struct Signs {
   static double away(int a, int c, double x, double z) { const double X = a * squares::SIDE_M, Z = c * squares::SIDE_M; return hyp2(hi(hi(X - x, 0), x - X - squares::SIDE_M), hi(hi(Z - z, 0), z - Z - squares::SIDE_M)); }
   // is the ground in there and all round, which a corner is looked for on? (a square whose file is broken isn't waited for)
   static bool grounded(int a, int c) { for (int k = 0; k < 9; k++) { const squares::Slot* s = squares::slot(a + k % 3 - 1, c + k / 3 - 1); if (s && s->is && !s->n && !s->f && !(s->lost & 3)) return false; } return true; }
-  bool lanesIn(const Cell& C) const { for (int k = C.at[2]; k < C.at[3]; k++) { const i32* v = gant + list[k] * 7; const double x = v[0] / 10.0, z = v[1] / 10.0; if (squares::here(x, z) && !ways::over(x, z)) return false; } return true; }
+  bool lanesIn(const Cell& C) const { if (C.lv >= 2) for (int k = C.at[0]; k < C.at[2]; k++) if (!in(k < C.at[1] ? post + list[k] * 10 : stop + list[k] * 5)) return false; for (int k = C.at[2]; k < C.at[3]; k++) { const i32* v = gant + list[k] * 7; const double x = v[0] / 10.0, z = v[1] / 10.0; if (squares::here(x, z) && !ways::over(x, z)) return false; } return true; }
   void room(int n) { hfree(want.p); want = {}; want.c = (n + NLAID) * 2; want.p = (i32*)halloc(want.c * 4 + 4); }
   // the camera's at (x, z): which cells go (their level then 0) and which are wanted (want: cell, level each, nearest first), looked at each 40 m
   void step(double x, double z) {

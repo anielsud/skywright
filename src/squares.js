@@ -38,7 +38,7 @@ const [NEAR, PUT, OUT, LEAVE, LOST] = [0, 1, 2, 3, 4]; // (kern/squareRun.h DS_*
 // a square's file the C++ asks for: its bytes straight into the module, or that there is none (1), or why it didn't come (2)
 const LIVE = new Set(); // (those there are: whose folder a file is in says who reads it)
 ASK.squares = { ask(id, path) {
-  const Q = [...LIVE].reverse().find((q) => path.startsWith(q.dir)), said = (state, b) => { const { E } = noWorld(), u = new Uint8Array(b), p = u.length ? E.fileRoom(u.length) >>> 0 : 0; if (p) new Uint8Array(E.memory.buffer, p, u.length).set(u); E.ldFile(id, state, p, p ? u.length : 0); };
+  const Q = [...LIVE].reverse().find((q) => path.startsWith(q.dir) || (q.round && path.startsWith(q.round))), said = (state, b) => { const { E } = noWorld(), u = new Uint8Array(b), p = u.length ? E.fileRoom(u.length) >>> 0 : 0; if (p) new Uint8Array(E.memory.buffer, p, u.length).set(u); E.ldFile(id, state, p, p ? u.length : 0); };
   (Q ? Q.read(path) : siteBytes(path)).then((z) => said(0, z), (e) => said(e?.gone ? 1 : 2, new TextEncoder().encode(String(e?.message || e))));
 } };
 const text = (E, L) => landed(E, new TextEncoder().encode(L.map((k) => k + '\n').join('') + '\0'));
@@ -47,19 +47,21 @@ export class Squares {
   // a World's (none: what the session's module holds of the last World's let go)
   static of(w, D) { if (D?.index.n.length || D?.index.m?.length) return new Squares(w, D); noWorld().E.squareForget(); return null; }
   constructor(w, { index, dir, read = siteBytes }) {
-    this.w = w; this.index = index; this.dir = dir; this.read = read; this.lost = []; this.subs = []; this.planted = []; this.users = new Set(); this.gone = false; this.broken = null; LIVE.add(this);
+    this.w = w; this.index = index; this.dir = dir; this.read = read; this.lost = []; this.subs = []; this.planted = []; this.users = new Set(); this.gone = false; this.broken = null; this.round = index.round ? dir.replace(index.dir || 'squares/', index.round.dir) : ''; LIVE.add(this);
     const n = index.n, m = index.m || []; let a0 = Infinity, c0 = Infinity, a1 = -Infinity, c1 = -Infinity; for (let i = 0; i < n.length; i += 2) { a0 = Math.min(a0, n[i]); a1 = Math.max(a1, n[i]); c0 = Math.min(c0, n[i + 1]); c1 = Math.max(c1, n[i + 1]); }
     for (let i = 0; i < m.length; i += 3) { a0 = Math.min(a0, m[i + 1]); a1 = Math.max(a1, m[i + 2]); c0 = Math.min(c0, m[i]); c1 = Math.max(c1, m[i]); }
+    const O = index.round, on = O?.n || [], om = O?.m || []; for (let i = 0; i < on.length; i += 2) { a0 = Math.min(a0, on[i]); a1 = Math.max(a1, on[i]); c0 = Math.min(c0, on[i + 1]); c1 = Math.max(c1, on[i + 1]); } for (let i = 0; i < om.length; i += 3) { a0 = Math.min(a0, om[i + 1]); a1 = Math.max(a1, om[i + 2]); c0 = Math.min(c0, om[i]); c1 = Math.max(c1, om[i]); }
     Object.assign(this, { a0, c0, na: a1 - a0 + 1, nc: c1 - c0 + 1 }); this.is = new Uint8Array(this.na * this.nc); for (let i = 0; i < n.length; i += 2) this.is[(n[i + 1] - c0) * this.na + n[i] - a0] = 1; for (let i = 0, t = index.t; i < t.length; i += 2) this.is[(t[i + 1] - c0) * this.na + t[i] - a0] = 3; /* (2: ways too, 4: parts) */ for (let i = 0, p = index.p || []; i < p.length; i += 2) this.is[(p[i + 1] - c0) * this.na + p[i] - a0] |= 4;
     for (let i = 0; i < m.length; i += 3) this.is.fill(33, (m[i] - c0) * this.na + m[i + 1] - a0, (m[i] - c0) * this.na + m[i + 2] - a0 + 1); /* (32: made here) */
+    const each = (L, b) => { for (let i = 0; i < (L || []).length; i += 2) this.is[(L[i + 1] - c0) * this.na + L[i] - a0] |= b; }; if (O) { each(on, 1 | 16 | 64); each(O.own, 64); each(O.t, 2 | 128); each(O.p, 4); for (let i = 0; i < om.length; i += 3) this.is.fill(49, (om[i] - c0) * this.na + om[i + 1] - a0, (om[i] - c0) * this.na + om[i + 2] - a0 + 1); } /* (the land round a city: 16: it is no city's, 64: its ground is of the folder of that, 128: its ways) */
     this.made = (a, c) => { const i = a - a0, j = c - c0, k = i >= 0 && j >= 0 && i < this.na && j < this.nc ? this.is[j * this.na + i] : 0; return k ? (k & 32) !== 0 : undefined; };
-    const R = new Set(), r = index.r || []; for (let i = 0; i < r.length; i += 3) for (let a = r[i + 1]; a <= r[i + 2]; a++) R.add(a + ',' + r[i]); this.rim = (a, c) => R.has(a + ',' + c);
+    const R = new Set(), r = (O || index).r || []; for (let i = 0; i < r.length; i += 3) for (let a = r[i + 1]; a <= r[i + 2]; a++) R.add(a + ',' + r[i]); this.rim = (a, c) => R.has(a + ',' + c);
     this.points = new Set(); { const g = index.g || []; for (let i = 0; i < g.length; i += 3) for (let a = g[i + 1]; a <= g[i + 2]; a++) this.points.add(a + ',' + g[i]); }
-    if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 8; /* (8: road signs of this bake's own) */
+    if (index.signs) for (let i = 0; i < this.is.length; i++) if (this.is[i] && !(this.is[i] & 16)) this.is[i] |= 8; /* (8: road signs of this bake's own) */
     if (index.bed) for (let i = 0; i < this.is.length; i++) if (this.is[i]) this.is[i] |= 16; /* (16: no city's) */
     const E = (this.E = noWorld().E), parts = !!index.p?.length, own = w.real?.p && w.real.squares?.index === index; if (!own) { const at = putIn(E, this.is); E.squareIndex(a0, c0, this.na, this.nc, at); E.hfree(at); E.squareReach(...(REACH[w.qName] || REACH.medium)); } /* (own: the place's: read there, kern/placeRest.h sqPlace; else the tests') */
     const q = crewed(); this.who = opened((...a) => this.door(...a));
-    this.p = own ? E.sqPlace(w.real.p, Math.max(0, ['low', 'medium', 'high', 'ultra'].indexOf(w.qName)), this.who, q) >>> 0 : E.sqNew(this.who, q, index.bed ? 2 : index.water ? 0 : 1, /* (kern/squares.h BED, HAS_WATER, LOW_SEA) */ index.names?.length || 0, parts ? text(E, index.names) : 0, parts ? text(E, index.off) : 0, text(E, [dir, index.id, index.lib ?? ''])) >>> 0;
+    this.p = own ? E.sqPlace(w.real.p, Math.max(0, ['low', 'medium', 'high', 'ultra'].indexOf(w.qName)), this.who, q) >>> 0 : E.sqNew(this.who, q, index.bed ? 2 : index.water ? 0 : 1, /* (kern/squares.h BED, HAS_WATER, LOW_SEA) */ (O || index).names?.length || 0, parts ? text(E, (O || index).names) : 0, parts ? text(E, index.off) : 0, text(E, [dir, index.id, (O || index).lib ?? '', ...(O ? [this.round, O.id] : [])])) >>> 0;
     if (index.g?.length) E.sqFine(this.p, cliffLevel(w.qName) === 2 ? 1 : 0);
   }
   // is there a square here? is all of a box squares? does it touch one?
