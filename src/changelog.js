@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.511.0', items: [
+    "On an Android phone or tablet, the website now offers you the Skywright app, one tap to download.",
+  ] },
   { v: '1.510.0', items: [
     "Flying over the Grand Canyon is smoother, especially far out past the gorge. It looks just the same.",
   ] },
