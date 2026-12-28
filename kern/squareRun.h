@@ -24,7 +24,7 @@ enum : u32 { FILES_AT = 1u << 30 }; // (its files' numbers, from here on, 16 apa
 static const int TRIES = 3, AT_ONCE = 6, A_FRAME = 2; static const double WAIT = 1500, FIRST_VIEW = 2000;
 struct Ask1 { i32 a, c, far, tries, job; double again; u8* z; u32 n, id; bool bare; }; // (one on its way; again: when it is asked for once more, 0 not waiting for that; job: 0 not sent, else its number; z: its file, till it is answered; id: the file's; bare: it waits for what is known of its ground)
 struct Held1 { i32 a, c, far; u8* b; u32 n; };
-struct Ear { void* self; void (*put)(void* self, int a, int c, int far, bool first); void (*leave)(void* self); }; // (0: not told of that)
+struct Ear { void* self; void (*put)(void* self, int a, int c, int far, bool first); void (*leave)(void* self); }; // (0: not told of that. leave: squares are going, and are given back right after: whoever keeps a square's own lists must let go of them there)
 struct Going;
 // a place whose bare ground isn't stored (bare.h): what its squares are made of is found here (placeRest.h Bed), in a frame, once the place's ground is built: of a stored one what goes before its file, of the others
 // all there is. at: 1 it is made here; give: room of its own, the file after it (0: not yet)
