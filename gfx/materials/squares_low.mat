@@ -19,7 +19,8 @@
 // variables: vFogA (fog T, lit from within), vFogB (fog I, grain's u), vLa (light times colour, grain), vLs (light added, how much photograph + 2 x: 0 open land, 1 a block's, 2 paving stones, 3 a hard surface, far off the photograph's),
 //   vCol (colour, grain's v)
 //
-// PARAMETERS  far float4: the hard surfaces fade to the photograph from x m on, over 1 / y m; the strips to what is under them from z m on, over 1 / w
+// PARAMETERS  squares_land: tClose, closeR float4 (x0, z0, x1, z1, m: nothing of it is in: 0, 0, 0, 0), closeK float (one over the picture's side): the photograph in tiles round the camera (src/nearPhoto.js)
+//   far float4: the hard surfaces fade to the photograph from x m on, over 1 / y m; the strips to what is under them from z m on, over 1 / w
 //   lamp float: the street lamps' light (0 by day)
 
 material {
@@ -195,6 +196,11 @@ fragment {
         highp vec3 wp = getUserWorldPosition();
 #if SQ_TOWN
         float close; vec3 raw = photoAt(wp.xz, close);
+#elif SQ_LAND
+        /* (near by, the photograph in tiles, src/nearPhoto.js: one picture that goes round and round over the ground; what of it is in is a box, closeR, and it is the place's own towards that box's edges) */
+        highp vec2 su = clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0), sx = dFdx(su), sy = dFdy(su), cu = wp.xz * materialParams.closeK, cx = dFdx(cu), cy = dFdy(cu), in2 = min(wp.xz - materialParams.closeR.xy, materialParams.closeR.zw - wp.xz);
+        float close = smoothstep(0.0, 300.0, min(in2.x, in2.y)); vec3 raw = vec3(0.0);
+        if (close < 1.0) raw = textureGrad(materialParams_satHi, su, sx, sy).rgb; if (close > 0.0) raw = mix(raw, textureGrad(materialParams_tClose, cu, cx, cy).rgb, close);
 #else
         vec3 raw = texture(materialParams_satHi, clamp((wp.xz - materialParams.satHiR.xy) * materialParams.satHiR.z, 0.0, 1.0)).rgb;
 #endif

@@ -17,7 +17,7 @@ few dozen requests. A file's pack: its group (a real place's files, each other f
 group, a bucket by a hash of its path, so a release that changes a few files changes only the packs they're in (and a
 pack's name has its bytes' hash: a changed pack is a new file, never a stale cached one).
 
-Later: files that aren't wanted before the hangar opens (LATER: the near ground, the placed parts and the traffic of the new roads' squares): in packs of
+Later: files that aren't wanted before the hangar opens (LATER: the near ground, the placed parts and the traffic of the new roads' squares, and PHOTO: a sharp photograph's tiles): in packs of
 their own, a pack a block of BLOCK x BLOCK squares (tools/bake/SQUARES.md), so that the game can fetch those near the player first; but the
 block the place's own coordinates start in, where the airfield is, comes with the rest.
 
@@ -59,14 +59,26 @@ SKIP = ('assets/music/', 'assets/manifest.json', 'assets/packs/', 'assets/gfx/')
 # a place that has let go of its old roads (kern/roadside.h): their files are for the bakes and the tests, no game opens them; and what stands on its squares, street lamps only, is seen from afar: with the rest of the place, not when one comes near
 ASIDE = tuple(f'assets/real/{p}/' for p in sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.exists(os.path.join(ROOT, 'assets/real', p, 'roadside.bin.gz'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()
 SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'layout/'))
-def all_round(place):
-    """a city whose index has all the land round it too (tools/bake/squares_index.mjs --round --all)"""
+
+
+def none_left(place):
+    """a place whose squares are made of all of its old layout (`bed`), or a city whose index has all the land round it too (tools/bake/squares_index.mjs --round --all)"""
     f = os.path.join(ROOT, 'assets/real', place, 'squares.json')
-    return os.path.exists(f) and json.load(open(f)).get('round', {}).get('all') is True
+    X = json.load(open(f)) if os.path.exists(f) else {}
+    return bool(X.get('bed') and X.get('n')) or X.get('round', {}).get('all') is True
 
 
 # (its old roads' chunks are opened by nobody: the bakes read them; their index is still asked which there were)
-CHUNKS = re.compile('assets/real/(%s)/layout/(?!index\\.json$)' % ('|'.join(p for p in (sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()) if all_round(p)) or '(?!)'))
+CHUNKS = re.compile('assets/real/(%s)/layout/(?!index\\.json$)' % ('|'.join(p for p in (sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()) if none_left(p)) or '(?!)'))
+
+
+def baked_in(p):
+    """has a place its fine cliffs in its squares (tools/bake/SQUARES.md, rugged ground)? Then its cliff.bin.gz is for the bakes only"""
+    f = os.path.join(ROOT, 'assets/real', p, 'squares.json')
+    return os.path.exists(f) and bool(json.load(open(f)).get('g'))
+
+
+SKIP += tuple(f'assets/real/{p}/cliff.bin.gz' for p in (sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()) if baked_in(p))
 PAGE_DIRS, PAGE_TOP = ['src', 'vendor', 'assets/gfx'], re.compile(r'(?!sw\.js$).+\.(html|js|css|svg|webmanifest)$')  # (sw.js: the app has no service worker)
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bake-only.json')) as f:
     BAKE = set(json.load(f))  # the game never loads these (the bakes and tests do): suite pagefiles
@@ -79,15 +91,19 @@ ZIP_SHARE, ZIP_LEAST = 0.1, 4096  # (less is not worth unzipping; and each zippe
 NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|hi-2k\.jpg|far\.jpg|groundmap\.png)$')
 # asked for by the page before its download starts: index.html (preload), src/partModels.js, hangarEnv.js, plantModels.js, placeModels.js, crew.js, crowd.js, pictures.js (the hangar's), main.js
 EARLY = re.compile(r'assets/(models/(parts|rooms|plants|places)\.bin\.gz|people/((body|helmets|crowd)\.(json|bin)|targets\.bin|gait\.json)|pictures/hangar-(signs|hills)\.webp|boot/(postures|parts)\.json)$')
-ONLY_PACKED = re.compile(r'assets/real/\w+/(squares|round)/')
+ONLY_PACKED = re.compile(r'assets/real/\w+/(squares|round|photo)/')
 # packed with the Android app besides the page's own: without these a first start with no network doesn't get to the hangar
 FIRST = re.compile(r'assets/(models|people|hangar|pictures|boot)/')
-LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/(?:squares|round))/[npt]/(-?\d+)_(-?\d+)\.gz$'), 400, 10
+LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/(?:squares|round))/[nptd]/(-?\d+)_(-?\d+)\.(?:gz|bin)$'), 400, 10
+PHOTO, TILE = re.compile(r'(assets/real/\w+/photo)/(-?\d+)_(-?\d+)\.avif$'), 3  # (the sharp photo's tiles, each this many squares a side: tools/realworld/phototiles.py)
 
 
 def block_of(rel):
     """the block of a file that comes later: (group, i, j), squares -BLOCK / 2 to BLOCK / 2 - 1 in block 0; None: it doesn't"""
     m = LATER.match(rel)
+    p = None if m else PHOTO.match(rel)
+    if p:
+        m = (p[0], p[1], int(p[2]) * TILE + 1, int(p[3]) * TILE + 1)  # (the square in its middle)
     b = m and (m[1], (int(m[2]) + BLOCK // 2) // BLOCK, (int(m[3]) + BLOCK // 2) // BLOCK)
     return b if b and b[1:] != (0, 0) and not (rel.startswith(ASIDE) and '/p/' in rel) else None
 
