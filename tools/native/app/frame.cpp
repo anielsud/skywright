@@ -121,7 +121,7 @@ struct App {
     void shown() {
         SgShown v[8]; const uint32_t n = sg_native_shown(seen, v, 8); if (n) seen = v[n - 1].frame;
         /* (the chip draws one after the other: a picture's own time is from when the one before it was done, or from when it was handed over, whichever was later. Only where Android tells when it was shown, and with that when its refresh was) */
-        for (uint32_t i = 0; i < n; i++) { if (v[i].shown < 0 || v[i].done < 0) { doneAt = 0; continue; } const double begun = v[i].at - v[i].shown, done = begun + v[i].done; if (doneAt > 0 && v[i].frame == doneOf + 1) runChip(took = done - std::max(doneAt, begun + handed)); doneAt = done; doneOf = v[i].frame; }
+        for (uint32_t i = 0; i < n; i++) { if (v[i].shown < 0 || v[i].done < 0) { doneAt = 0; continue; } const double begun = v[i].at - v[i].shown, done = begun + v[i].done; if (doneAt > 0 && v[i].before == doneOf) runChip(took = done - std::max(doneAt, begun + handed)); doneAt = done; doneOf = v[i].frame; }
 #ifdef SKY_REC
         /* (each of them between two rows is in the later one: how many, and of the last when it was done and seen after its refresh, and how long after the one before it) */
         REC.at[Rec::shows] = n; if (n) { REC.at[Rec::done] = v[n - 1].done; REC.at[Rec::shown] = v[n - 1].shown; REC.at[Rec::since] = n > 1 ? v[n - 1].at - v[n - 2].at : v[0].at - lastAt; lastAt = v[n - 1].at; } REC.at[Rec::misfits] = sg_native_misfits(); REC.at[Rec::number] = sg_native_ended() % 1000000; REC.at[Rec::kept] = sg_native_kept();

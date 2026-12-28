@@ -22,8 +22,10 @@ struct Govern {
   static constexpr double FULL = 0.92, LATE = 1.05, AIM = 0.9, OVER_S = 0.4, HELD = 1500, ROOM_S = 3, SETTLE = 700, ODD = 1000, WAIT = 30; // (of a picture's due: pictures LATE times that apart, and the chip at more than FULL of it, for OVER_S s is too much (its readings alone jump about, and 30 a second was held at sizes they called too large), AIM is what a smaller size is chosen for; s within it before a step up is tried, at first; ms from a new size until its first pictures are through; no picture takes ODD ms: the app was held up; s between tries at most; ms after a hold-up, as a flight starts, that say nothing)
   double scale, level, ema, fps, slowT, fastT, lastChange, wait, raised; // (raised: when it last went up, NaN: not)
   double held; // (when a picture last came much later than those before it, NaN: not)
+  double there[2]; // (the size and the effects of where the game is not, hangar or flight: the hangar is after 60 a second, and what it had to give up for that is no measure for a flight)
+  bool tells; bool turn() { if (!tells) return false; const double s = scale, l = level; scale = there[0]; level = there[1]; there[0] = s; there[1] = l; took = raised = __builtin_nan(""); ema = 16.7; slowT = fastT = 0; wait = FAST_S; return scale != s || level != l; } // (from the one to the other; where the chip doesn't tell, one size for both, as it was) -> it is another
   double took; // (ms the chip takes over a picture, smoothed; NaN: it doesn't tell)
-  void chip(double ms) { if (ms > 0 && ms < ODD) took = took == took ? took + (lo(100, ms) - took) * 0.15 : lo(100, ms); }
+  void chip(double ms) { if (ms > 0 && ms < ODD) tells = true, took = took == took ? took + (lo(100, ms) - took) * 0.15 : lo(100, ms); }
   bool aim(double dt, double now, bool manual, bool steady) {
     const double due_ = due(steady), least = manual ? 0.6 : 0.55; if (ema > due_ * LATE) { fastT = 0; if (took > due_ * FULL) slowT += dt; else slowT = 0; } else { slowT = 0; fastT += dt; } if (held == held && now - held < HELD) { slowT = fastT = 0; return false; }
     if (now - lastChange < SETTLE) return false; double s = scale, l = level;
@@ -33,7 +35,7 @@ struct Govern {
     } else if (fastT > wait && (s < 1 || l > 0)) { if (raised == raised && now - raised >= REGRET) wait = hi(ROOM_S, wait / 2); /* (the last one held) */ if (l > 0) l--; else s = lo(1, s + 0.08); raised = now; } else return false;
     took *= s * s / (scale * scale); ema = lo(ema, due_); scale = s; level = l; slowT = fastT = 0; lastChange = now; return true;
   }
-  void begin() { took = held = __builtin_nan(""); scale = 1; level = 0; ema = 16.7; fps = 60; slowT = fastT = lastChange = 0; wait = FAST_S; raised = __builtin_nan(""); }
+  void begin() { tells = false; took = held = __builtin_nan(""); scale = there[0] = 1; level = there[1] = 0; ema = 16.7; fps = 60; slowT = fastT = lastChange = 0; wait = FAST_S; raised = __builtin_nan(""); }
   static double slow(bool steady) { return steady ? 40 : 22; } static double fast(bool steady) { return steady ? 35 : 17.5; } static double due(bool steady) { return steady ? 33.4 : 16.7; }
   void frame(double ms) { ema += (lo(100, ms) - ema) * 0.05; fps = 1000 / ema; }
   // one step up or down if it's time. tier: 0 Low .. 3 Ultra
@@ -99,7 +101,7 @@ struct Sortie {
   // what of the settings and the window has changed since it was last looked at
   void looks() {
     const auto& S = set(); const double now[8] = {S.quality, S.res, S.dpr, S.w, S.h, S.touch, 0, 0}; if (!(S.dpr > 0)) return; /* (the page hasn't said yet) */ const bool first = !(how[2] > 0), q = now[0] != how[0], r = now[1] != how[1], z = now[2] != how[2] || now[3] != how[3] || now[4] != how[4];
-    memcpy(how, now, sizeof how); if (first) { quality(); return; } if (q) { Q.scale = 1; Q.level = 0; } if (r) Q.scale = 1; if (q || r) quality(); else if (z) { ratio = wanted(); todo(SIZE); }
+    memcpy(how, now, sizeof how); if (first) { quality(); return; } if (q) { Q.scale = Q.there[0] = 1; Q.level = Q.there[1] = 0; } if (r) Q.scale = Q.there[0] = 1; if (q || r) quality(); else if (z) { ratio = wanted(); todo(SIZE); }
   }
   // the hangar at Low while its view moves (#530): on a canvas of at most MOVE_PX pixels from the second frame in a row that draws, one at full size once it stops
   int hangar(bool want, bool other) {
@@ -179,7 +181,7 @@ struct Sortie {
     looks(); timers(t); const bool fly = flying() && warm == 0 && why == 0; const int r = P->tick(now, t, pace(), fly, 0); if (r) { P->win.skip(r == Pace::SKIP_QUEUE); P->fl.skip(r == Pace::SKIP_QUEUE); return SKIP; }
     raw = now - last; dt = lo(0.1, raw / 1000); drawnMs = __builtin_nan(""); if (drew != 0) { if (at == at) drawnMs = last - at; at = last; } last = now;
     if (fly) { P->drawn(now); P->win.frame(0, raw, 100); P->fl.frame(0, raw, 100); } else P->reset();
-    govern(t); int o = GO; if (state != was) { o |= state == HANGAR ? CAME : LEFT; if (state != HANGAR && low != 0) { low = 0; ratio = wanted(); todo(RATIO); } if (state != HANGAR) wantHangar = 0; was = state; } if (drawnMs == drawnMs) o |= DRAWN; if (flying() && pending == 0) o |= FLIES; return o;
+    govern(t); int o = GO; if (state != was) { o |= state == HANGAR ? CAME : LEFT; if ((state == HANGAR) != (was == HANGAR) && was == was && !(fixedRes() > 0) && Q.turn()) quality(); if (state != HANGAR && low != 0) { low = 0; ratio = wanted(); todo(RATIO); } if (state != HANGAR) wantHangar = 0; was = state; } if (drawnMs == drawnMs) o |= DRAWN; if (flying() && pending == 0) o |= FLIES; return o;
   }
   void govern(double t) {
     if (drawnMs != drawnMs) return; const double d = lo(0.1, drawnMs / 1000), ms = d * 1000; const bool on = flying(), st = steady() && state == FLIGHT; Q.frame(ms); Logbook& L = log();
@@ -335,6 +337,7 @@ EX(rnGovern) double* rnGovern(Sortie* S) { return &S->Q.scale; }
 EX(rnGovernNew) Govern* rnGovernNew() { Govern* Q = (Govern*)halloc(sizeof(Govern)); Q->begin(); return Q; }
 EX(rnGovernStep) int rnGovernStep(Govern* Q, double ms, double now, int manual, int tier, int steady, int fresh) { if (fresh) { Q->begin(); return 0; } Q->frame(ms); return Q->step(ms, now, manual != 0, tier, steady != 0); }
 EX(rnGovernChip) void rnGovernChip(double* scale, double ms) { ((Govern*)scale)->chip(ms); } // (as rnGovern or rnGovernNew has it: scale is its first)
+EX(rnGovernTurn) int rnGovernTurn(Govern* Q) { return Q->turn(); }
 EX(rnGovernDown) int rnGovernDown(Govern* Q, int steady) { return Q->struggling(steady != 0); }
 EX(rnGovernNext) int rnGovernNext(int tier, double active, double bad, double full, double gpu, int steady) { return Govern::next(tier, active, bad, full, gpu, steady != 0); }
 EX(rnText) char* rnText(Sortie* S, int which) { return which == 0 ? S->cfg : which == 1 ? S->names : which == 2 ? S->title : S->outcome; }
