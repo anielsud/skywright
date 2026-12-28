@@ -375,3 +375,7 @@ body.touch-on #fps-meter { bottom: auto; top: calc(250px + env(safe-area-inset-t
 .gvision { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .gv-ring { position: absolute; left: 50%; top: 50%; visibility: hidden; opacity: 0; will-change: transform, opacity; }
 .gv-haze { position: absolute; inset: 0; visibility: hidden; opacity: 0; will-change: opacity; }
+.app-offer { text-align: center; }
+.app-offer .more { color: var(--dim); font-size: 13px; }
+.app-offer ol { text-align: left; line-height: 1.6; }
+.app-offer .modal-foot { justify-content: center; flex-wrap: wrap; }

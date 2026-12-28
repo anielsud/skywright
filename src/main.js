@@ -106,7 +106,7 @@ async function openLink() {
 const { flightModal } = flightSetup({ hangar: yard, LS, flightCfg, audio, hud, net, online: !game.lacks.includes('online'),
   async startFlight(cfg) { toHangar(); const { design, stats } = yard, code = await yard.code({ ...design, name: '' }); fly.start({ ...flightCfg, ...cfg, about: about(design, stats, code) }, design.name); } });
 const upd = updates({ hangar: yard, LS, settings, audio, net, restartWanted: game.restartWanted, returningPlayer, state });
-const { autoCheckUpdate, maybeShowWhatsNew } = upd;
+const { autoCheckUpdate, launchWindows } = upd;
 const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, changed: game.changed, game, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
   autoTier: () => (opened ? TIERS[link.P.run.autoTier] : firstTier) });
@@ -227,7 +227,7 @@ async function boot() {
   setTimeout(() => $('#splash').remove(), 900);
   setTimeout(drawPartThumbs, 1200); // after the splash has faded
   restLater(); // (New York's near ground and traffic, on a thread of their own: packs.js)
-  maybeShowWhatsNew();
+  launchWindows();
   analytics.open({ isolated: !!globalThis.crossOriginIsolated, quality: settings.quality, units: settings.units, control_mode: settings.controlMode, saved_planes: LS.get('designs', []).length, gpu: game.gpu() });
   if (dl && !dl.none && dl.total) analytics.capture('app_download', { files: dl.files, mb: +(dl.bytes / 1e6).toFixed(1), total_mb: +(dl.total / 1e6).toFixed(1), seconds: +(dl.ms / 1000).toFixed(1), failed: dl.failed, mbps: dl.ms ? +((dl.bytes * 8) / 1e3 / dl.ms).toFixed(1) : null, later: dl.later }); // (what the launch downloaded: src/predownload.js)
   document.addEventListener('pointerdown', () => { audio.init(); if (state() === 'hangar') audio.music(true); }, { once: true });
