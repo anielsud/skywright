@@ -54,7 +54,7 @@ export class CityScenery {
   // the tall buildings near anywhere the flight may start are made (kern/placeSkyline.h skylineOpen); the rest once it has started, first of World.later
   stands() {
     const { E, w: W } = this, LY = W.layout; this.roofs();
-    if (new Float64Array(E.memory.buffer, E.skSay(this.p) >>> 0, 6)[5]) (W.later ??= []).unshift(() => { if (!this.S) return; E.csLater(this.S); LY.yieldFar = () => (this.held = !!this.S && !!E.csView(this.S, performance.now())); });
+    if (new Float64Array(E.memory.buffer, E.skSay(this.p) >>> 0, 6)[5]) (W.later ??= []).unshift(() => { if (!this.S) return; E.csLater(this.S); if (LY) LY.yieldFar = () => (this.held = !!this.S && !!E.csView(this.S, performance.now())); });
     const F = this.footStats, [index, tests, cells, verts] = this.read(5); this.loadWork = { index, tests, cells, verts, irr: F.irr, n: F.n }; /* (kern/citySetback.h WORK at load: tools/test/setbacks.js) */ this.says();
     this.msTall = performance.now() - this.t0;
   }
@@ -63,7 +63,7 @@ export class CityScenery {
   // what went wrong, once each: a job refused (kern/cityHost.h), a piece of its file that was opened in flight
   says() { const { E, S } = this, why = E.csSaid(S); if (why) console.error(textAt(E, why)); if (!this.said && E.csBroken(S)) { this.said = true; console.error(`assets/real/${this.w.loc.id}/${textAt(E, E.poWhy(this.D.p))}`); } }
   // the building lines of tile k (kern/cityStream.h linesOf) as setback.js asks them; null: not in yet
-  linesOf(k) { const L = (this.lined ||= new Map()), I = L.get(k); if (I || !this.S) return I || null; const { E } = this, n = E.csLines(this.S, k); if (n < 0) return null; const A = this.mem(Float64Array, E.csLinesAt(this.S, k), n * 10), J = indexSegs(Array.from({ length: n }, (_, q) => Array.from(A.subarray(q * 10, q * 10 + 10))), this.D.setbacks.S); L.set(k, J); return J; }
+  linesOf(k) { const L = (this.lined ||= new Map()), I = L.get(k); if (I || !this.S) return I || null; const { E } = this, n = E.csLines(this.S, k); if (n < 0) return null; const A = this.mem(Float64Array, E.csLinesAt(this.S, k), n * 10), J = indexSegs(Array.from({ length: n }, (_, q) => Array.from(A.subarray(q * 10, q * 10 + 10))), this.D.setbacks?.S); L.set(k, J); return J; }
   read(q, k = 0) { if (!this.S) return new Float64Array(0); const n = this.E.csRead(this.S, q, k); return this.mem(Float64Array, this.E.csAt(this.S), n).slice(); } // (numbers of it: kern/cityStream.h csRead)
   get waiting() { const [tall = 0, low = 0, far = 0, relief = 0, fed = 0] = this.read(15); return { tall, low, far, relief, fed }; } // (tall groups and low tiles not in yet, far copies, relief, what the drawing hasn't taken yet)
   get footStats() { const s = this.read(1), F = finerSay(this.E); return { n: s[3], irr: F.irr + s[4], boxes: F.boxes + s[5], max: Math.max(F.max, s[6]), lazyWork: F.work }; }

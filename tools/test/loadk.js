@@ -36,7 +36,7 @@ const plain = (A) => (A ? A.constructor.from(A) : null), pic = (t) => plain(t?.i
 // what the build made
 const made = (w) => { const S = w.roadSurf, H = w.roadHash, D = w.cityD; return {
   coarse: plain(w.H), fine: plain(w.Hh), sizes: [w.N, w.step, w.half, w.hR, w.hStep, w.coreK, w.shadowR], city: D ? { L: plain(D.L), t: plain(D.t), R: D.R, st: D.st } : null,
-  surface: { ...Object.fromEntries(['seg', 'start', 'ids', 'cs', 'sf'].map((k) => [k, plain(S[k])])), n: [S.half, S.S, S.cell, S.B, S.nC], jb: S.jb, jcell: S.jcell }, cells: { ...H, start: plain(H.start), d: plain(H.d) },
+  surface: S && { ...Object.fromEntries(['seg', 'start', 'ids', 'cs', 'sf'].map((k) => [k, plain(S[k])])), n: [S.half, S.S, S.cell, S.B, S.nC], jb: S.jb, jcell: S.jcell }, cells: { ...H, start: plain(H.start), d: plain(H.d) },
   occlusion: pic(w.albedoTex), normals: pic(w.normalTex), shadow: plain(w.shadowData), lit: w.shadowLit, cover: pic(w.terrainMaps.city?.tex) }; };
 // what stands on it, asked as the game does. core: only within the core map (past it the ground is the streamed tiles', which a restart keeps: World.reset)
 function stands(w, core = false) {
@@ -54,7 +54,7 @@ export async function runCase(c) {
   await placesReady(); await picturesReady(); if (c.order) return anyOrder(c.order); if (c.late) return late(c.late); if (c.wrong) return wrong(c.wrong); if (c.start) return starts(c.start); if (c.lost) return lost(c.lost);
   const K = checker(), { place: id, q } = c, count = () => noWorld().E.worldCount(); await withFiles(null, () => loadReal(LOCATIONS[id], q, null, c.squares ? { at: null } : null)); /* (as a start has it: the squares, the far city, the cliffs) */
   return withFiles(null, async () => {
-    noWorld(); realData(LOCATIONS[id]).F; const none = count() - (realData(LOCATIONS[id]).net.first ? 1 : 0) /* (the roads opened as the place was loaded: the first World's, which goes with it) */, A = make(id, q), a = made(A), sa = stands(A), core = stands(A, true), n = A.building.is.drawn; K.ok(`${c.id}: one random number drawn while it was built`, n === 1 ? '' : `${n}, not 1`);
+    noWorld(); realData(LOCATIONS[id]).F; const none = count() - (realData(LOCATIONS[id]).net?.first ? 1 : 0) /* (the roads opened as the place was loaded: the first World's, which goes with it) */, A = make(id, q), a = made(A), sa = stands(A), core = stands(A, true), n = A.building.is.drawn; K.ok(`${c.id}: one random number drawn while it was built`, n === 1 ? '' : `${n}, not 1`);
     K.ok(`${c.id}: heights finite`, [a.coarse, a.fine, sa.heights, sa.raw, sa.top].every((L) => L.length && L.every(Number.isFinite)) ? '' : 'not all', `${a.coarse.length} and ${a.fine.length}`); K.ok(`${c.id}: roads and somewhere to start`, a.cells.d.length && sa.runways.length ? '' : `${a.cells.d.length} road points, ${sa.runways.length} runways`);
     A.reset(); const again = make(id, q), sb = stands(again); K.each(`${c.id} made again`, made(again), a); K.each(`${c.id} made again stands`, sb, sa); K.each(`${c.id} after a restart`, made(A), a); { const { sun, wind, weather, thermals, ...r } = stands(A, true), { sun: s1, wind: w1, weather: w2, thermals: t2, ...f } = core; K.each(`${c.id} after a restart stands`, r, f); }
     if (id !== 'nyc' && c.squares) K.ok(`${c.id}: they are there`, A.layout?.clv || A.squares?.ledged ? '' : 'none'); A.dispose(); again.dispose(); if (c.squares) plainly(realData(LOCATIONS[id])); K.ok(`${c.id}: nothing of them left in the module`, count() === none ? '' : `${count()} places, ${none} before`); return K.out;

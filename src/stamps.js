@@ -22,6 +22,7 @@ export const STAMPS = /* stamps */ {
     "layout": "3737646:20968fa3",
     "setbacks": "087df086:bf505f84:9e4b0f27",
     "lanes": "5cc381c53200d8e64279e3d438681089:127ce35d:616a1c77 e7b46902 684506bd",
+    "roadside": "5cc381c53200d8e64279e3d438681089:127ce35d:616a1c77:71297ff7",
     "farcity": "405bedfe"
   }
 } /* end */;

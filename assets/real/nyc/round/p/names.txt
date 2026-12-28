@@ -126,3 +126,4 @@ truss_hanger
 deck_bracket
 rails_0
 rails_1
+road_lamp
