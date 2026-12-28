@@ -16,7 +16,8 @@ export const STAMPS = /* stamps */ {
   },
   "canyon": {
     "net": "c7d61894b48cfa8700a9a925:127ce35d:af41c367",
-    "layout": "3737646:35d16f86"
+    "layout": "3737646:35d16f86",
+    "roadside": "c7d61894b48cfa8700a9a925:127ce35d:af41c367:79d7349a"
   },
   "nyc": {
     "net": "5cc381c53200d8e64279e3d438681089:127ce35d:616a1c77",

@@ -2,6 +2,7 @@
 //   file       a record that is cut short, damaged, of another format or another place's is refused, by name
 //   nyc low .. the same of New York, of whose old roads only the land round the city was left something: its open ground's levels too; its people on foot, with no layout to walk on
 //   lauterbrunnen low .. the same of the Jungfrau, with its railways (at Low its start may be up to 5 m along the same street: the bake keeps the finer qualities')
+//   canyon low .. the same of the Grand Canyon, with the stunt park's track
 //   low ..     at every quality, the World as the game makes it beside one made of the old files: not one of those is asked for; the same terrain grids to the bit, the same houses, launch pad, plazas and
 //              start on the road; on its squares the same trees; and its lamps on their ground (where each stands, the bake takes from the old roads)
 import { existsSync, readFileSync } from 'node:fs';
@@ -9,10 +10,10 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 export const nodeSuite = { files: ['kern/roadside.h', 'kern/placeFiles.h', 'kern/placeOpen.h', 'kern/placeStand.h', 'kern/placeTowns.h', 'kern/village.h', 'src/world.js', 'src/landStart.js', 'tools/bake/roadside.mjs'], headless: true };
-const OLD = /\/(net\.bin\.gz|roads\.bin\.gz|lanes\.bin\.gz|setbacks\.bin\.gz|layout\/)/, OF = { islands: { town: [5699, -3909], squares: 'squares/' }, lauterbrunnen: { town: [260, 1830], squares: 'squares/' }, nyc: { town: [-10200, 7800], squares: 'round/' } }, dirOf = (p) => fileURLToPath(new URL(`../../assets/real/${p}/`, import.meta.url));
+const OLD = /\/(net\.bin\.gz|roads\.bin\.gz|lanes\.bin\.gz|setbacks\.bin\.gz|layout\/)/, OF = { islands: { town: [5699, -3909], squares: 'squares/' }, lauterbrunnen: { town: [260, 1830], squares: 'squares/' }, canyon: { town: [-5600, -10400], squares: 'squares/' }, nyc: { town: [-10200, 7800], squares: 'round/' } }, dirOf = (p) => fileURLToPath(new URL(`../../assets/real/${p}/`, import.meta.url));
 let PLACE = 'islands', DIR = dirOf(PLACE), TOWN = OF[PLACE].town; // (the place in hand)
 const at4 = (f) => ['low', 'medium', 'high', 'ultra'].map(f);
-export const cases = () => [...(existsSync(dirOf('islands') + 'roadside.bin.gz') ? [{ id: 'file', cost: 2 }, ...at4((id) => ({ id, cost: 8 }))] : []), ...['lauterbrunnen', 'nyc'].flatMap((p) => (existsSync(`${dirOf(p)}roadside.bin.gz`) ? at4((q) => ({ id: `${p} ${q}`, cost: 12 })) : []))];
+export const cases = () => [...(existsSync(dirOf('islands') + 'roadside.bin.gz') ? [{ id: 'file', cost: 2 }, ...at4((id) => ({ id, cost: 8 }))] : []), ...['lauterbrunnen', 'canyon', 'nyc'].flatMap((p) => (existsSync(`${dirOf(p)}roadside.bin.gz`) ? at4((q) => ({ id: `${p} ${q}`, cost: 12 })) : []))];
 
 export async function runCase(c) {
   const { nodeWorld, squaresAt } = await import('./node/world.mjs'), { WorldK } = await import('../../src/worldK.js'), { roadStart } = await import('../../src/landStart.js'), { realData } = await import('../../src/realworld.js'), { LOCATIONS } = await import('../../src/world.js'), out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: good ? '' : String(why) });
@@ -31,7 +32,7 @@ export async function runCase(c) {
       const old = asked.filter((p) => OLD.test(p)); ok('none of them asked for', asked.some((p) => p.includes('roadside.bin.gz')) && !old.length, old);
       asked.length = 0; const { world: v } = await nodeWorld(PLACE, Q_, { squares: true, old: true }); try { B = await seen(v); ok('and the other of them', !v.aside && v.net.roads.length > 0 && asked.some((p) => OLD.test(p))); } finally { v.dispose(); } } finally { w.dispose(); } }
     const same = (k) => { const a = A[k], b = B[k]; let n = 0, first = -1; if (a.length !== b.length) return ok(`the same ${k}`, false, `${a.length}, not ${b.length}`); for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i]) && JSON.stringify(a[i]) !== JSON.stringify(b[i])) { n++; if (first < 0) first = i; } ok(`the same ${k}`, a.length && !n, `${n} of ${a.length}, the first ${first}: ${a[first]}, not ${b[first]}`); };
-    for (const k of ['H', 'Hh', ...(city ? ['open', 'street'] : ['houses']), 'start', 'pad', 'plazas', 'trees']) if (k === 'start' && c.id === 'lauterbrunnen low') { const [a, b] = [A, B].map((q) => q.start.flat(9).filter(Number.isFinite)); ok('a start on the same street, within 5 m', Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 5, [a, b]); } else same(k); ok('squares under both', A.held > 0 && (PLACE === 'lauterbrunnen' ? B.held > 0 : A.held === B.held), [A.held, B.held]); /* (there more are on their way as this is asked) */
+    for (const k of ['H', 'Hh', ...(city ? ['open', 'street'] : ['houses']), 'start', 'pad', 'plazas', 'trees']) if (k === 'start' && c.id === 'lauterbrunnen low') { const [a, b] = [A, B].map((q) => q.start.flat(9).filter(Number.isFinite)); ok('a start on the same street, within 5 m', Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 5, [a, b]); } else if (k === 'plazas' && PLACE === 'canyon') ok('no plazas, as before', !A.plazas.length && !B.plazas.length, [A.plazas.length, B.plazas.length]); else same(k); ok('squares under both', A.held > 0 && (PLACE === 'lauterbrunnen' ? B.held > 0 : A.held === B.held), [A.held, B.held]); /* (there more are on their way as this is asked) */
   } finally { globalThis.fetch = get; }
   return out;
 }
