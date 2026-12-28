@@ -61,15 +61,17 @@ ASIDE = tuple(f'assets/real/{p}/' for p in sorted(os.listdir(os.path.join(ROOT, 
 SKIP += tuple(d + f for d in ASIDE for f in ('net.bin.gz', 'roads.bin.gz', 'layout/'))
 
 
-def none_left(place):
-    """a place whose squares are made of all of its old layout (`bed`), or a city whose index has all the land round it too (tools/bake/squares_index.mjs --round --all)"""
+def left(place):
+    """what is still opened of a place's old layout besides its index: all of it (0); nothing (1): its squares are made of all of it (`bed`); or (2), a city whose index has all the land round it too
+    (tools/bake/squares_index.mjs --round --all), its chunks for their streets' lines, which the buildings no bake has fitted stand back from (kern/cityHost.h stripAsk): not their fine points"""
     f = os.path.join(ROOT, 'assets/real', place, 'squares.json')
     X = json.load(open(f)) if os.path.exists(f) else {}
-    return bool(X.get('bed') and X.get('n')) or X.get('round', {}).get('all') is True
+    return 1 if X.get('bed') and X.get('n') else 2 if X.get('round', {}).get('all') is True else 0
 
 
-# (its old roads' chunks are opened by nobody: the bakes read them; their index is still asked which there were)
-CHUNKS = re.compile('assets/real/(%s)/layout/(?!index\\.json$)' % ('|'.join(p for p in (sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else ()) if none_left(p)) or '(?!)'))
+# (the rest of its old roads' chunks are opened by nobody: the bakes read them; their index is still asked which there were)
+PLACES = sorted(os.listdir(os.path.join(ROOT, 'assets/real'))) if os.path.isdir(os.path.join(ROOT, 'assets/real')) else []
+CHUNKS = re.compile('assets/real/(?:(?:%s)/layout/(?!index\\.json$)|(?:%s)/layout/.*\\.p[0-9a-f]+\\.bin\\.gz$)' % tuple('|'.join(p for p in PLACES if left(p) == k) or '(?!)' for k in (1, 2)))
 
 
 def baked_in(p):
