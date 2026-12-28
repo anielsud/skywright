@@ -39,9 +39,13 @@ vec3 rockBands(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     c = mix(c, lc * rockRim.rgb, rockRim.w * top * (1.0 - smoothstep(0.05, 0.2, st)));
     float a = rockK.w * max(smoothstep(rockOpt.y, rockOpt.z, st), rockOpt.x * (1.0 - top));
     if (a <= 0.0 && st <= 0.114) return c; /* (no rock in it, and too flat for a wall or a ledge: all below leaves it as it is) */
-    highp vec2 q = p.xz + 16.0 * sin(p.zx * vec2(0.0131, 0.0097) + y * vec2(0.0061, -0.0047) + vec2(0.0, 1.9)); float fs = 1.0 - smoothstep(2.0, 8.0, fw);
-    float n1 = rkN(q * 0.043), m = rkN((p.xz + y * vec2(0.55, -0.4)) * 0.0085 + 7.3);
-    float streak = smoothstep(0.86 - 0.36 * m, 0.98 - 0.36 * m, n1), rust = smoothstep(0.55, 0.85, m) * smoothstep(0.55, 0.3, n1) * (1.0 - streak);
+    /* (what a place's walls have besides layers and ledges, looks.h rock.face: streaks, rust, growth, crooked beds. A place with none, the Canyon, is spared its noise) */
+    bool face = rockShd.w > 0.0; float n1 = 0.5, m = 0.5, fs = 0.0, streak = 0.0, rust = 0.0;
+    if (face) {
+        highp vec2 q = p.xz + 16.0 * sin(p.zx * vec2(0.0131, 0.0097) + y * vec2(0.0061, -0.0047) + vec2(0.0, 1.9)); fs = 1.0 - smoothstep(2.0, 8.0, fw);
+        n1 = rkN(q * 0.043); m = rkN((p.xz + y * vec2(0.55, -0.4)) * 0.0085 + 7.3);
+        streak = smoothstep(0.86 - 0.36 * m, 0.98 - 0.36 * m, n1); rust = smoothstep(0.55, 0.85, m) * smoothstep(0.55, 0.3, n1) * (1.0 - streak);
+    }
 #if GTABLES_U
     vec3 b = rockBand(0).rgb;
 #if GROUND_RB_UNROLL
@@ -63,17 +67,21 @@ vec3 rockBands(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     float wall = smoothstep(0.2, 0.55, st) * rockSun.w, sl = smoothstep(-0.1, 0.5, dot(n, rockSun.xyz));
     highp float yy = y + 1.5 * sin(p.x * 0.031 + p.z * 0.023), cy = yy / rockCliff.x;
     float f = fract(cy), h = fract(floor(cy) * 0.618034);
-    float lt = 0.35 + 0.5 * h, bench = clamp((f - lt) * 10.0, 0.0, 1.0), u = clamp((0.12 - f) * 10.0, 0.0, 1.0), lip = clamp((f - lt) * 12.5 + 1.0, 0.0, 1.0) - bench;
-    highp float t = mix(p.x, p.z, step(abs(n.z), abs(n.x)));
-    float sk = clamp(sin(t * (0.35 + 0.3 * h) + h * 6.0 + yy * 0.05) * 1.4 - 0.4, 0.0, 1.0);
     float cliff = clamp(st * 3.5 - 0.4, 0.0, 1.0), kL = cliff * clamp(1.52 - 4.35 * fw / rockCliff.x, 0.0, 1.0), kJ = cliff * clamp(1.5 - fw, 0.0, 1.0);
-    float bw = clamp((y - rockFace.w) / 30.0 + 0.5, 0.0, 1.0), bed = kL * bw;
-    float tone = rockCliff.y * bed * (0.3 + 0.7 * h) * (0.25 * lip - 0.47 * u + 0.23 * bench - 0.18)
-        - rockCliff.z * kJ * sk * (0.4 - 0.22 * bw - 0.18 * bench) + rockCliff.w * bed * (0.1 * h - 0.05 + 0.05 * sin(yy * 2.9));
-    c *= (1.0 + tone) * (1.0 + rockCliff.w * bed * (vec3(-0.07, -0.04, 0.03) + h * vec3(0.09, 0.03, -0.08) - bench * vec3(0.12, 0.13, 0.27)));
-    float rk = a / rockK.w, rk2 = rk * rk * cliff, yb = yy + 9.0 * (n1 - 0.5);
-    c *= (1.0 + rockFace.x * rk2 * (0.4 + 0.6 * m) * (0.6 * sin(yb * 0.11) + 0.4 * fs * sin(yb * 0.37 + h * 3.0))) * (1.0 - rockLit.w * rk2 * streak) * (1.0 + rockFace.y * rk2 * rust * vec3(0.06, -0.03, -0.12));
-    c = mix(c, rockVeg.rgb * (0.75 + 0.5 * m), rockVeg.w * cliff * rk * (1.0 - rk) * 3.0 * smoothstep(0.35, 0.6, n1 * 0.6 + m * 0.4));
+    if (kL + kJ > 0.0) { /* (ledges and cracks, as far as a pixel can show one) */
+        float lt = 0.35 + 0.5 * h, bench = clamp((f - lt) * 10.0, 0.0, 1.0), u = clamp((0.12 - f) * 10.0, 0.0, 1.0), lip = clamp((f - lt) * 12.5 + 1.0, 0.0, 1.0) - bench;
+        highp float t = mix(p.x, p.z, step(abs(n.z), abs(n.x)));
+        float sk = clamp(sin(t * (0.35 + 0.3 * h) + h * 6.0 + yy * 0.05) * 1.4 - 0.4, 0.0, 1.0);
+        float bw = clamp((y - rockFace.w) / 30.0 + 0.5, 0.0, 1.0), bed = kL * bw;
+        float tone = rockCliff.y * bed * (0.3 + 0.7 * h) * (0.25 * lip - 0.47 * u + 0.23 * bench - 0.18)
+            - rockCliff.z * kJ * sk * (0.4 - 0.22 * bw - 0.18 * bench) + rockCliff.w * bed * (0.1 * h - 0.05 + 0.05 * sin(yy * 2.9));
+        c *= (1.0 + tone) * (1.0 + rockCliff.w * bed * (vec3(-0.07, -0.04, 0.03) + h * vec3(0.09, 0.03, -0.08) - bench * vec3(0.12, 0.13, 0.27)));
+    }
+    if (face) {
+        float rk = a / rockK.w, rk2 = rk * rk * cliff, yb = yy + 9.0 * (n1 - 0.5);
+        c *= (1.0 + rockFace.x * rk2 * (0.4 + 0.6 * m) * (0.6 * sin(yb * 0.11) + 0.4 * fs * sin(yb * 0.37 + h * 3.0))) * (1.0 - rockLit.w * rk2 * streak) * (1.0 + rockFace.y * rk2 * rust * vec3(0.06, -0.03, -0.12));
+        c = mix(c, rockVeg.rgb * (0.75 + 0.5 * m), rockVeg.w * cliff * rk * (1.0 - rk) * 3.0 * smoothstep(0.35, 0.6, n1 * 0.6 + m * 0.4));
+    }
     return c * mix(vec3(1.0), mix(rockShd.rgb, rockLit.rgb, sl), wall);
 }
 
