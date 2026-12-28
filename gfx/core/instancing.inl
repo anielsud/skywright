@@ -177,7 +177,7 @@ int opInstancesBounds(const uint8_t* p, uint32_t size) {
     if (!s) return fail(SG_E_DEAD, h.id, "INSTANCES_BOUNDS: instances %u not live", h.id);
     for (int k = 0; k < 3; k++)
         if (!(h.aabbHalf[k] >= 0) || !std::isfinite(h.aabbCenter[k]) || !std::isfinite(h.aabbHalf[k]))
-            return fail(SG_E_VALUE, h.id, "INSTANCES_BOUNDS: bad bounds");
+            return fail(SG_E_VALUE, h.id, "INSTANCES_BOUNDS: bad bounds: %u of %u, %g %g %g, half %g %g %g", s->count, s->capacity, h.aabbCenter[0], h.aabbCenter[1], h.aabbCenter[2], h.aabbHalf[0], h.aabbHalf[1], h.aabbHalf[2]);
     s->bounds = Box{ float3(h.aabbCenter[0], h.aabbCenter[1], h.aabbCenter[2]), float3(h.aabbHalf[0], h.aabbHalf[1], h.aabbHalf[2]) };
     auto& rm = C->engine->getRenderableManager();
     rm.setAxisAlignedBoundingBox(rm.getInstance(C->drawables.v[s->drawable].e), s->bounds);
