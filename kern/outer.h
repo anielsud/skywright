@@ -13,7 +13,7 @@ struct Outer {
   struct Far { i32 i, j, segs, sec; double d; };
   struct Sector { i32 start, count; double b[6]; };
   struct River { double ax, az, ah, aw, bx, bz, bh, bw; };
-  const Place* P; Geo* geo; double T, wl, texel; i32 texR, maxR, walls, R, M; // (texel: the core's bake, m; texR: texels a side at full detail; R: the far land's reach, tiles; M: the mask's side; walls: the far land is a desert's rock: up to four times the points a side where it is nearest, for its walls)
+  const Place* P; Geo* geo; double T, wl, texel; i32 texR, maxR, R, M; // (texel: the core's bake, m; texR: texels a side at full detail; R: the far land's reach, tiles; M: the mask's side)
   const float* core; i32 N, nRiv; double half, step; const River* riv;
   // the tiles
   Tile have[HAVE]; Ask q[QUEUE]; i32 nq, nGone, looked; double lx, lz; i32 gone[HAVE][2];
@@ -26,6 +26,7 @@ struct Outer {
   // the far land
   Cell* cell[FAR]; Far want[WANT]; i32 nWant, at, stage, built, ci, cj, centred; double cx, cz, dirty; u8 *mask, *dry; i32 mi, mj, masked, maskMoved;
   i32 nv, nix; u8* mesh; float* pos; u8 *nrm, *col; i16* cel; u32* idx; Sector sec[SECTORS];
+  i32 walls; // (the far land is a desert's rock: up to four times the points a side where it is nearest, for its walls. Last: tools/test/builtk.js reads what is before it by where it lies)
 
   void init() { memset((void*)this, 0, sizeof *this); centred = 0; }
   void ready() { // (once its numbers are in)
