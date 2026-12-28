@@ -1,29 +1,12 @@
 // Three-free maths for the worker builders (#401): the few pieces of three.js (r170, vendored as
-// vendor/three.module.min.js) that cityBuild.js, roadBuild.js, junctions.js and roadgrade.js use, ported so the numbers
-// come out the same, bit for bit: the city and road workers load these modules without loading three.js (workers
-// have no import map; each loaded its own copy of three by path). The page passes the same values through them as the
-// workers do, so page and worker build the very same meshes.
+// vendor/three.module.min.js) that cityBuild.js uses, ported so the numbers
+// come out the same, bit for bit: a bake loads it without three.js.
 //  - triangulateShape: THREE.ShapeUtils.triangulateShape (its earcut, mapbox earcut 2.2.4, copied below unchanged)
 //  - toHalfFloat: THREE.DataUtils.toHalfFloat (the same tables)
-//  - vertexNormals: BufferGeometry.computeVertexNormals for an indexed Float32 position array (the same order of
-//    operations, the normals rounded to Float32 at the same steps)
-//  - V2, V3: plain vectors with the methods these modules call
+//  - V2: a plain vector
 // three.js is MIT licensed (Copyright © 2010-2024 three.js authors); earcut is ISC (Copyright (c) 2016, Mapbox).
 
 export class V2 { constructor(x = 0, y = 0) { this.x = x; this.y = y; } }
-export class V3 {
-  constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
-  set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
-  setY(y) { this.y = y; return this; }
-  copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
-  clone() { return new V3(this.x, this.y, this.z); }
-  subVectors(a, b) { this.x = a.x - b.x; this.y = a.y - b.y; this.z = a.z - b.z; return this; }
-  length() { return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z); }
-  multiplyScalar(s) { this.x *= s; this.y *= s; this.z *= s; return this; }
-  normalize() { return this.multiplyScalar(1 / (this.length() || 1)); }
-  lerp(v, a) { this.x += (v.x - this.x) * a; this.y += (v.y - this.y) * a; this.z += (v.z - this.z) * a; return this; }
-  distanceTo(v) { const dx = this.x - v.x, dy = this.y - v.y, dz = this.z - v.z; return Math.sqrt(dx * dx + dy * dy + dz * dz); }
-}
 
 // THREE.ShapeUtils.triangulateShape: contour and holes as points with x, y (the end point dropped if it repeats the
 // first, in place, as three does) -> [[a, b, c], ...]
@@ -59,35 +42,6 @@ export function toHalfFloat(val) {
   HF.floatView[0] = val;
   const f = HF.uint32View[0], e = (f >> 23) & 0x1ff;
   return HF.baseTable[e] + ((f & 0x007fffff) >> HF.shiftTable[e]);
-}
-
-// BufferGeometry.computeVertexNormals (indexed): pos a Float32Array of x, y, z per vertex, idx the triangles' indices
-// -> Float32Array of normals. Each face's (C - B) x (A - B) added to its corners' normals (each sum stored to Float32,
-// as setXYZ does), then each normal scaled by 1 / its length (normalizeNormals: Vector3.normalize).
-export function vertexNormals(pos, idx) {
-  const N = new Float32Array(pos.length);
-  for (let i = 0, il = idx.length; i < il; i += 3) {
-    const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
-    const bx = pos[b], by = pos[b + 1], bz = pos[b + 2];
-    const cbx = pos[c] - bx, cby = pos[c + 1] - by, cbz = pos[c + 2] - bz, abx = pos[a] - bx, aby = pos[a + 1] - by, abz = pos[a + 2] - bz;
-    const x = cby * abz - cbz * aby, y = cbz * abx - cbx * abz, z = cbx * aby - cby * abx;
-    const ax = N[a] + x, ay = N[a + 1] + y, az = N[a + 2] + z, bx2 = N[b] + x, by2 = N[b + 1] + y, bz2 = N[b + 2] + z, cx = N[c] + x, cy = N[c + 1] + y, cz = N[c + 2] + z; // (all three read before any is written, as three does: a face with a corner twice)
-    N[a] = ax; N[a + 1] = ay; N[a + 2] = az; N[b] = bx2; N[b + 1] = by2; N[b + 2] = bz2; N[c] = cx; N[c + 1] = cy; N[c + 2] = cz;
-  }
-  for (let i = 0; i < N.length; i += 3) { const x = N[i], y = N[i + 1], z = N[i + 2], s = 1 / (Math.sqrt(x * x + y * y + z * z) || 1); N[i] = x * s; N[i + 1] = y * s; N[i + 2] = z * s; }
-  return N;
-}
-
-// A geometry as plain arrays, as BufferGeometry would hold it: { attributes: { name: { array, itemSize, count } } in
-// the order given, normal last (computeVertexNormals adds it last), index: { array, count } } (setIndex's choice of a
-// Uint16 or Uint32 array). The road worker sends these; the page makes a BufferGeometry of one (roads.js plainGeo).
-export function plainGeometry(attrs, idx) {
-  const attributes = {}; let pos = null;
-  for (const [name, a, itemSize] of attrs) { const array = Float32Array.from(a); attributes[name] = { array, itemSize, count: array.length / itemSize }; if (name === 'position') pos = array; }
-  let big = false; for (let i = idx.length - 1; i >= 0; --i) if (idx[i] >= 65535) { big = true; break; } // (three's arrayNeedsUint32)
-  const I = big ? Uint32Array.from(idx) : Uint16Array.from(idx);
-  attributes.normal = { array: vertexNormals(pos, I), itemSize: 3, count: pos.length / 3 };
-  return { attributes, index: { array: I, count: I.length } };
 }
 
 // ---- earcut 2.2.4 as three r170 has it (src/extras/Earcut.js), unchanged

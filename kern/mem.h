@@ -1,4 +1,4 @@
-// The larger modules' memory (kern/ground.cpp, kern/layout.cpp): a heap for what stays between calls (grids, chunks), an
+// The larger modules' memory (kern/game.cpp, kern/build.cpp): a heap for what stays between calls (grids, chunks), an
 // arena for one job's working arrays (reset at the next job: nothing freed one by one), growable arrays and a number-keyed
 // hash over it. No imports: the memory grows itself.
 #pragma once

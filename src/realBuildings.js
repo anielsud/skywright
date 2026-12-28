@@ -50,11 +50,10 @@ export class RealScenery {
   //    and logs above (loc.lodges), the motels two storeys of rooms off an outdoor walkway
   //  - a gable or a hip spans the footprint's oriented rectangle, so it goes only on footprints that nearly fill one; on any other shape a
   //    gable cut to the footprint, nothing hanging over an empty corner
-  //  - set back from the roads (setback.js), or left out where one runs through; a box roof's house trimmed as its rectangle
+  //  - set back from the roads (kern/placeTowns.h), or left out where one runs through; a box roof's house trimmed as its rectangle
   // what stands near where the flight starts (World.startAt) is made with the World (kern/placeTowns.h); the rest as the camera comes near it (update). Without a start (tests, bakes): all
   buildBuildings() {
-    const W = this.w, V = (this.grid = new Villages(W)), { ms, load } = V.parts; this.roadsMs = ms;
-    const [index, tests, cells, verts] = load; this.loadWork = { index, tests, cells, verts, irr: 0, n: V.stats.n }; // (tools/test/setbacks.js)
+    const W = this.w; this.grid = new Villages(W);
     this.mat = buildingMaterial({ cellPx: wallPx(W.qName), interiors: W.qName !== 'low', lean: W.qName === 'low' }); // the towns' atlas
     (W.windowMats ||= []).push(this.mat);
   }
@@ -64,12 +63,11 @@ export class RealScenery {
   get footStats() { return this.grid.footStats; }
   get count() { return this.grid?.stats?.n ?? 0; }
   get stats() { return this.grid.stats; }
-  get setbacks() { return { ...this.grid.stats, ms: this.roadsMs }; }
 
   // ---------------- what else of the map lies on the ground, as the World's build made it (kern/placeWaters.h), each drawn from where it lies there ----------------
   // The cable cars', gondolas' and chair lifts' lines, sagging between the stations (kern/sited.h: src/gfx/layers/sites.js LANDMARKS). The lakes above the World's water level, flat, at their own (the valley lakes at the World's
   // level are its water), drawn with the World's water (#600: Central Park's Lake, Pond, Turtle Pond and Harlem Meer were a flat MeshStandardMaterial, a mirror of a blank environment: opaque blue beside the rivers' ripples
-  // and sky): the baked layout's water's program (water_low_vdepth: the depth under each vertex given, no depth map, so any level works); a city's ponds have colours of their own (kern/waters.h; gfx/layers/water.js). And the river
+  // and sky): the squares' water's program (water_low_vdepth: the depth under each vertex given, no depth map, so any level works); a city's ponds have colours of their own (kern/waters.h; gfx/layers/water.js). And the river
   // far above the World's water (the Colorado): a ribbon on the baked downhill surface (its colour, its ripples and their drift: kern/townFrames.h river)
   drape({ laid }) { this.cableLines = laid.cables; this.lakes = laid.lakes; this.river = laid.river && { p: laid.river.p, visible: true }; }
 

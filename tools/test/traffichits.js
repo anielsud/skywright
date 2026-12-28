@@ -2,7 +2,7 @@
 //   shove     your buggy driven into the back of a waiting traffic car: the car is shoved off its lane as if it weighed
 //             a tenth of the buggy (it moves off faster than the buggy was going; the buggy keeps most of its speed and
 //             takes no damage); the car slides and spins to a stop on the street, never inside a building; once
-//             stopped out of sight it's back in the traffic, on a lane
+//             stopped out of sight it's among the traffic's cars to come in again
 //   brake     a car coming down its lane towards the walker standing in the road stops short of him
 //   knocked   the walker steps out right in front of a car too close to stop: he's knocked over (the car's speed in
 //             him), tumbles, lies a moment and gets back up on his feet, on the ground and out of any building; the car
@@ -16,18 +16,14 @@ export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world:
 const DT = 1 / 60;
 // a lane near Times Square to test on: long and straight for `need` m, on open street (no building within 2.5 m of it),
 // with the ground under it where the lane is. { L, s0 } (the straight run from s0)
+const WAY0 = 1 << 20; /* (the squares' lanes: kern/traffic.h) */
 function testLane(W, V, env, need) {
-  const G = V.K, [x0, z0] = W.crowd.ts, out = [];
-  const C = G.L.col; for (let i = 0; i < G.L.n; i++) {
-    const p = W.net.roads[C.road[i]].pts[C.fwd[i] ? C.a[i] : C.b[i]]; if (Math.hypot(p.x - x0, p.z - z0) > 500) continue;
-    const L = G.laneOf(i); if (L.loop || L.total < need + 10 || L.bridge?.some(Boolean)) continue;
-    out.push(L);
-  }
-  const at = new THREE.Vector3(), d = new THREE.Vector3(), d0 = new THREE.Vector3();
+  const [x0, z0] = W.crowd.ts, out = [...new Set(V.K.driven().filter((q) => Math.hypot(q.x - x0, q.z - z0) < 500).map((q) => V.K.list[q.i].path))].sort((a, b) => a - b);
+  const at = new THREE.Vector3(), d = new THREE.Vector3(), d0 = new THREE.Vector3(), was = new THREE.Vector3();
   for (const L of out) {
     const s0 = 5; let ok = true; V.pathPoint(L, s0, at, d0);
     for (let s = s0; s <= s0 + need && ok; s += 2) {
-      V.pathPoint(L, s, at, d);
+      was.copy(at); V.pathPoint(L, s, at, d); if (s > s0 && was.distanceTo(at) < 1.9) ok = false; /* (past its end) */
       if (d.x * d0.x + d.z * d0.z < 0.995) ok = false; // (within ~6 degrees of straight)
       else if (env.walls(at.x, at.z, 2.5, []).length) ok = false;
       else if (Math.abs(W.groundAt(at.x, at.z, at.y + 2).h - at.y) > 0.4) ok = false;
@@ -36,25 +32,27 @@ function testLane(W, V, env, need) {
   }
   return null;
 }
+// whoever drives there put on another lane
+function off(V, L) { const all = [...new Set(V.cars.map((o) => o.path))].filter((p) => p >= WAY0 && p !== L); for (const o of V.carsOn(L)) if (!all.some((p) => V.place(o, p, 2))) throw new Error('nowhere to put a car'); }
 // a car of V's put down on lane L at s, waiting (want 0) or driving at v; the other cars kept off that lane
 function carOn(V, L, s, v) {
-  for (const o of V.carsOn(L)) V.place(o, V.K.pick());
-  const c = V.cars.find((o) => !o.path.loop && !o.path.transient && o.type === 'sedan') || V.cars.find((o) => !o.path.loop && !o.path.transient);
+  off(V, L); const c = V.cars.find((o) => o.path >= WAY0 && o.type === 'sedan') || V.cars.find((o) => o.path >= WAY0);
   if (!V.place(c, L, s)) return null;
-  c.v = v; c.want = v; return c;
+  c.v = v; c.want = v ? 1 : 0; return c; /* (want: of the street's speed) */
 }
 const inWall = (env, x, z, y) => env.walls(x, z, 0.01, []).some((B) => { const dx = x - B.x, dz = z - B.z, u = dx * B.ux + dz * B.uz, v = -dx * B.uz + dz * B.ux; return Math.abs(u) < B.hl - 0.05 && Math.abs(v) < B.hw - 0.05 && y > B.y0 - 2.5 && y < B.y1; });
 
 export async function runCase(c, ctx) {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) });
-  const { worldAt } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), { Vehicles } = await import('../../src/vehicles.js');
-  W.reset();
-  const V = new Vehicles(new Stage(), W); V.disposed = true; await V.lanesReady; // (the stand-in sizes: the real models never arrive in Node)
+  const { worldAt, settle } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), { Vehicles } = await import('../../src/vehicles.js'), [x0, z0] = W.crowd.ts;
+  W.reset(); settle(W, x0, z0);
+  const V = new Vehicles(new Stage(), W); V.disposed = true; for (let k = 0; k < 100; k++) { W.t += 0.1; V.update(0.1, new THREE.Vector3(x0, 20, z0)); } // (the stand-in sizes: the real models never arrive in Node; the cars come in as it goes)
   const lane = testLane(W, V, env, c.kind === 'shove' ? 40 : 45);
-  add('a straight lane on open street near Times Square', !!lane, lane ? `${lane.L.total.toFixed(0)} m lane` : 'none');
+  add('a straight lane on open street near Times Square', !!lane, lane ? 'found' : 'none');
   if (!lane) return out;
   const { L, s0 } = lane, p = new THREE.Vector3(), d = new THREE.Vector3(), cam = new THREE.Vector3();
   const frame = (pos, opts) => { W.t += DT; V.update(DT, cam.copy(pos)); return V.contacts(DT, opts); };
+  V.pathPoint(L, s0 + 20, p, d); for (let k = 0; k < 100; k++) { W.t += 0.1; V.update(0.1, cam.set(p.x, p.y + 1, p.z)); } // (the camera there: a jump lets go of every car and fills the streets anew)
 
   if (c.kind === 'shove') {
     const { Aircraft, REALISM } = await import('../../src/aircraft.js');
@@ -88,7 +86,7 @@ export async function runCase(c, ctx) {
     // out of sight (the camera 300 m off) and stopped: back on a lane
     const far = new THREE.Vector3(car.px + 300, car.py, car.pz); let back = false;
     for (let k = 0; k < 60 * 8 && !back; k++) { frame(far, {}); back = !car.loose; }
-    add('shove: once out of sight it rejoins the traffic', back && V.carsOn(car.path).includes(car) && !V.loose.includes(car), `${back ? 'on a lane' : 'still loose'}`);
+    add('shove: once out of sight it is among the cars to come in again', back && !V.loose.includes(car) && !V.K.driven().some((o) => o.i === car.i), `${back ? 'let go' : 'still loose'}`);
     return out;
   }
 
@@ -106,7 +104,7 @@ export async function runCase(c, ctx) {
     }
     add('brake: a car stops short of the walker in the road', stopped && !w.down && closest > 1, `stopped ${stopped}, bumper ${closest.toFixed(1)} m from him at the closest, knocked ${!!w.down}`);
     // knocked: the walker right in front of a car at 9 m/s (1.2 m from its bumper: too close to stop)
-    for (const o of V.carsOn(L)) V.place(o, V.K.pick());
+    off(V, L);
     car = carOn(V, L, s0 + 6, 9); V.pathPoint(L, s0 + 6 + V.model(car.type).L / 2 + 1.2 + 0.3, p, d); w.place(env, p.x, p.z, 0, p.y + 1);
     let knockT = null, up = null, carStill = false, t = 0;
     for (; t < 16; t += DT) {

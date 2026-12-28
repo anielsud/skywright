@@ -1,9 +1,9 @@
-// Buildings set back off the streets: src/setback.js's rules (its comments say why each is so; its text is a bake key, so it
-// stays as the bake's path and this one's reference: tools/test/citykern.js), over flat arrays. The same answers, bit for bit.
+// Buildings set back off the streets (a small place's houses, village.h) and the boxes an irregular one is hit by (finer.h).
+// The rules were worked out in JavaScript (src/setback.js, up to 1.509.0: its comments say why each is so).
 #pragma once
 #include "cityNum.h"
 
-static struct { double index, tests, cells, verts; } WORK; // (setback.js WORK: what the setbacks test judges)
+static struct { double index, tests, cells, verts; } WORK; // (what the setbacks test judges)
 static const double SCELL = 32, KEEP = 0.5, MIN_A = 12, MIN_W = 2.2, TOL = 0.3;
 static const double PCLEAR = 5.5, POVER = 4, PRUN = 400, MAJ_A = 800, MAJ_H = 25; // (PASSAGE, MAJOR)
 typedef const double* Seg; // ax az bx bz r ends x0 x1 z0 z1
@@ -77,7 +77,6 @@ NI static double roadRun(Roads& I, Ring P, Vec<Seg>& segs) {
     if (run > 0.05) { segs.push(s); len += run; } }
   return len;
 }
-static double intrusion(Roads& I, Ring P) { if (!I.n) return 0; Mark m(T); double w = 0; Segs S = near(I, P); for (int i = 0; i < S.n; i++) { double d = segDist(S.p[i], P).d; if (S.p[i][4] - d > w) w = S.p[i][4] - d; } return w; }
 NI static Ring clip(Ring P, double nx, double nz, double ox, double oz, double c) {
   Ring o = {mk<Pt>(T, P.n * 2 + 1), 0};
   for (int k = 0; k < P.n; k++) { const Pt &a = P.p[k], &b = P.p[(k + 1) % P.n]; double fa = (a.x - ox) * nx + (a.z - oz) * nz - c, fb = (b.x - ox) * nx + (b.z - oz) * nz - c; if (fa >= 0) o.p[o.n++] = a; if ((fa >= 0) != (fb >= 0)) { double t = fa / (fa - fb); o.p[o.n++] = {a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t}; } }
@@ -185,7 +184,6 @@ NI static SB setBack(Roads& I, Ring P, bool major, double h, bool tagged, bool r
     for (int it = 0; it <= segs.n && Q.n >= 3; it++) { Seg w = 0; double wn = TOL; SD wd = {0, 0, false}; for (int i = 0; i < segs.n; i++) { SD d = segDist(segs.p[i], Q); double need = segs.p[i][4] + S - d.d; if (need > wn) { wn = need; w = segs.p[i]; wd = d; } } if (!w) break; Q = cutAcross(Q, w, wd, w[4] + S); } }
   if (Q.n < 3) return {Q, true, true, false, 0, 0}; double A = ab(area(Q)); return {Q, true, A < KEEP * A0 || A < MIN_A || width(Q) < MIN_W, false, 0, 0};
 }
-static bool holeInside(Ring P, Ring h) { for (int i = 0; i < h.n; i++) if (!inside(P, h.p[i].x, h.p[i].z)) return false; return true; }
 
 NI static bool irregular(Ring P, double A, double x, double z, double ux, double uz, double hl, double hw) {
   if (A < 0.9 * 4 * hl * hw) return true;
@@ -201,8 +199,7 @@ static Box boundBox(const Box* B, int n) {
   double um = (u0 + u1) / 2, vm = (v0 + v1) / 2; return {um * ux - vm * uz, um * uz + vm * ux, ux, uz, (u1 - u0) / 2, (v1 - v0) / 2, 0};
 }
 
-// ---- footBoxes(P, [], ux, uz, true, null, quick): the boxes beside a passage, worked out as the building is built (the others'
-// are asked for later, one at a time, by whatever comes near: finer.h)
+// ---- the boxes that cover a footprint (asked for one building at a time, by whatever comes near: finer.h)
 static const double Q90 = PI / 2, D8 = (8 * PI) / 180, D3 = (3 * PI) / 180;
 struct Fine { double step, edge, crumbs, cover, grow, turn; int max, frames; };
 static const Fine FINE = {0.5, 1, 0.5, 0.99, 0.5, 3, 32, 6};
@@ -310,8 +307,4 @@ NI static bool footPass(Ring P, double ux, double uz, const Fine* fine, bool qui
   int n = nk; if (fine || (A <= 10000 && !quick)) { n = 0; static const double E[4][4] = {{1, 1, -1, 1}, {-1, 1, -1, -1}, {-1, -1, 1, -1}, {1, -1, 1, 1}};
     for (int k = 0; k < nk; k++) { Box b = fit[k]; bool ok = true; for (int e = 0; e < 4 && ok; e++) { const double* q = E[e]; int m = ti(lo(fine ? 24 : 12, hi(1, cei(h2((q[2] - q[0]) * b.hl, (q[3] - q[1]) * b.hw) / (fine ? 0.5 : 1))))); for (int i = 0; i < m && ok; i++) { double a = q[0] + (q[2] - q[0]) * i / m, c = q[1] + (q[3] - q[1]) * i / m, l = b.hl * a, w = b.hw * c, x = b.x + b.ux * l - b.uz * w, z = b.z + b.uz * l + b.ux * w; if (outD(G0, x * ux + z * uz, -x * uz + z * ux) > 1.15) ok = false; } } if (ok) fit[n++] = b; } }
   if (!n) return false; const Box* on = fit; int non = n; if (npre) { Box* b = mk<Box>(T, n + npre); cp_(b, fit, n * sizeof(Box)); cp_(b + n, pre, npre * sizeof(Box)); on = b; non += npre; } R = {fit, n, sampled(G0, on, non, A), nk - n, A}; return true;
-}
-static bool footBoxesQuick(Ring P, double ux, double uz, Boxes& B) {
-  if (!footPass(P, ux, uz, 0, true, B)) return false; if (!(B.cov < 0.93 || B.dropped) || B.area > 10000) return true;
-  Boxes F; if (footPass(P, ux, uz, &FINE, false, F) && F.cov > B.cov + 0.01) B = F; return true;
 }

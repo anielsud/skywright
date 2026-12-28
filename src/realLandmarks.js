@@ -1,10 +1,8 @@
 // Landmarks of real places that OpenStreetMap can't draw by itself:
-//  - the underside of high bridge decks is solid (the decks themselves are ground: roads.js RoadSurface);
 //  - the big bridges' structure (towers, cables, trusses): models (bridges.js), what is solid of them, which of their levels is drawn;
 //  - the Statue of Liberty (loc.city.statue): TT3D's photogrammetry scan of the statue and the top of her pedestal
 //    (Sketchfab, CC BY 4.0; tools/liberty/statue.mjs: assets/landmarks/liberty.glb, three levels of detail), the torch 93 m up,
 //    the flame lit at night. What the scan stands on is with the bridges' models.
-import { colsOf } from './netCols.js';
 import * as THREE from 'three';
 import { toLocal } from './realworld.js';
 import { WorldK } from './worldK.js';
@@ -19,37 +17,8 @@ export class Landmarks {
   constructor(world, D) {
     this.w = world;
     this.boxes = boxesOf(world, WorldK.of(world).E); // (what is solid of them, the bridges' and the statue's: made in C++)
-    this.buildDecks();
     this.bridges = D.bridges || null; // (drawn by gfx/layers/landmarkBridges.js, the statue by sites.js, of what kern/cityShown.h makes of their files)
     const statue = world.loc.city?.statue; if (statue) { const { x, z, y0 } = scanAt(world, statue); this.statuePos = new THREE.Vector3(x, y0 + 46, z); }
   }
 
-  // ---------------- bridge decks as ground ----------------
-  buildDecks() {
-    this.deckSegs = []; /* (two ends and half its width, each; what flies into their undersides: kern/hits.h) */
-    if (!this.w.net?.roads) return; /* (from the network's columns, netCols.js; the ground under every deck's points in one call) */
-    const net = this.w.net, C = colsOf(net), { R, start, any, pf } = C, wl = this.w.waterLevel, at = [], hs = [], P = []; let { x: X, y: Y, z: Z } = C, last = -1; /* (at: a segment's first point; hs: its half width; last: the point P ends with) */
-    for (let k = 0; k < R; k++) {
-      if (!(any[k] & 1) || !net.roads[k].real) continue; const hw = net.roads[k].width / 2 + 1.2;
-      for (let i = start[k] + 1, e = start[k + 1]; i < e; i++) { if (!(pf[i] & pf[i - 1] & 1) || Math.min(Y[i - 1], Y[i]) - wl < 2) continue; if (last !== i - 1) P.push(X[i - 1], Z[i - 1]); at.push(i - 1, P.length / 2 - 1); hs.push(hw); P.push(X[i], Z[i]); last = i; }
-    }
-    const G = this.w.ground, had = G.kern, H = G.many(P); if (!had) G.kern?.free(); /* (its copy of the grids let go: nothing else here asks for many) */
-    ({ x: X, y: Y, z: Z } = C); /* (seen afresh: the call may have grown the memory they lie in, which empties a view) */ hs.forEach((hw, q) => {
-      const a = at[q * 2], b = a + 1, h = at[q * 2 + 1], ax = X[a], az = Z[a], bx = X[b], bz = Z[b]; if (Math.min(Y[a], Y[b]) - Math.max(H[h], H[h + 1], wl) < 2) return; /* at ground level: the ground does */
-      this.deckSegs.push([ax, Y[a], az, bx, Y[b], bz, hw]);
-    });
-  }
-  // the deck height under (x, z) if it is at or below y + 4 (y: the aircraft's height), else null (tools/bake/bridges.mjs)
-  // (none where the new ground is, squares.js: its bridges are in it, and the old roads' aren't there)
-  deckAt(x, z, y = Infinity) {
-    if (this.w.squares?.here(x, z)) return null;
-    let best = null;
-    for (const s of this.deckSegs) {
-      const dx = s[3] - s[0], dz = s[5] - s[2], L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[2]) * dz) / L2));
-      const px = s[0] + dx * t - x, pz = s[2] + dz * t - z; if (px * px + pz * pz > s[6] * s[6]) continue;
-      const h = s[1] + (s[4] - s[1]) * t;
-      if (h <= y + 4 && (best === null || h > best)) best = h;
-    }
-    return best;
-  }
 }

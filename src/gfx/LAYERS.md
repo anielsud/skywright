@@ -179,12 +179,11 @@ registerLayer({
 - **Big draws: give the core pieces, not more drawables** (#642 cull2). A drawable is drawn whole if its box touches the
   frustum: 42% of New's triangles at NYC Low were outside it (`tools/gfx/vertcount.py`). A mesh drawn as one big draw
   (a chunk, a tile, a group) sends its pieces once: `gfx.drawParts(id, parts, 0, { cull: true, gap })` (index ranges
-  with world boxes, `src/gfx/layers/pieces.js`: `pieces()` reorders a range's triangles by ground square in Z order,
-  `runs()` cuts an index whose order means something (draw ranges by class or facing) without moving it). An instanced
+  with world boxes: the mesh's triangles come ordered by ground square, in Z order, from whatever makes it). An instanced
   set sends blocks of its records: `gfx.instanceBlocks(set, blocks, far)` before its `instanceData`. The core culls them
   every frame and joins neighbours (INTERFACE.md "Cull pieces", "Instance blocks"): no per-frame JavaScript. Piece size
   from the counts, at the knee of vertices saved against draws added (about half of the core's frame is per visible
-  draw): 125 m squares a fine layout chunk, 250 m a block or a road tile, 64 m roof furniture.
+  draw): 125 m squares of fine ground, 250 m of coarse, 64 m roof furniture.
 
 ## A layer set up in C++ (`drawn`)
 
@@ -360,9 +359,6 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   skinned figures and their levels, flat values as a slot table, a tiled instanced crowd posed from a half-float
   texture, parity set-ups that pin real-time state (an exit, a crowd worked out mid-stream, crew springs).
 
-- [`layout.md`](layers/notes/layout.md): `world.layout.group` (P3): a build side that streams and merges by itself (the
-  sink), uniforms set in an `onBeforeCompile` hook, fades by instance swap, the road records in the worker, two
-  programs per mesh picked per triangle on the build side (a dormant texel branch costs on the Adreno 619).
 - [`vehicle.md`](layers/notes/vehicle.md): `F.ac.root` and every other vehicle built in the works: drawn by them (`kern/build/show.h`), and why its
   programs, levels and livery rules are what they are.
 
@@ -374,14 +370,10 @@ What each port learned, and what it left undone, is in [`layers/notes/`](layers/
   `traffic.pattern`, `traffic.heli` (P8b), drawn by C++ (`kern/things.h`, `src/thingsK.js`): how a layer says what it is made of, paint baked
   by the vehicles' code, what is drawn from a World's module let go before the module.
 
-- [`road-structures.md`](layers/notes/road-structures.md): `world.roadGroup.structures`, `world.towns.bridges`,
-  `world.layout.structures` (P3, road structures): a streamed build side's pieces uploaded once, draw distances by the
-  core (`DRAW_BOX` far), instanced posts with 1-texel records, lamps as points, the layout's meshes by three's
-  the layout's Place telling it (`src/place.js`), programs worked out per vertex.
-- [`world-rest.md`](layers/notes/world-rest.md): `world.roadGroup.ribbons`, `airport.road`, `stuntPark`, `waterPark`,
+- [`bridges.md`](layers/notes/bridges.md): `world.towns.bridges`, `world.towns.bridgeLights`: stored models, a level by the distance from a bridge's line, programs worked out per vertex.
+- [`world-rest.md`](layers/notes/world-rest.md): `airport.road`, `stuntPark`, `waterPark`,
   `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.helipads.group`, `world.towns.landmarks`, `world.space.sheet` and
-  the planet in `world.sky` (#642 world rest): a streamed build side's ribbons by material, a pavement's two draw
-  distances over one mesh, the sites made in C++ by a table of looks, a LOD at its
+  the planet in `world.sky` (#642 world rest): the sites made in C++ by a table of looks, a LOD at its
   nearest level, an output swapped in only while its state needs it (the space view).
 - [`towns.md`](layers/notes/towns.md): `world.towns.chunks`, `world.towns.rails`, `world.towns.river` (#642 towns): the towns' buildings outside a
   city through the city's lean facade (composed walls cut into plain pieces on the build side, `kern/village.h` Mesh::cut), a

@@ -78,7 +78,7 @@ SI double jround(double x) { double r = cei(x); return r - 0.5 > x ? r - 1 : r; 
 SI int ti(double x) { return (int)x; }
 SI double h2(double x, double z) { x = ab(x); z = ab(z); double m = x > z ? x : z; if (m == 0) return 0; x /= m; z /= m; return sqr(x * x + z * z) * m; } // (common.h hyp of two)
 SI double h3(double x, double y, double z) { double v[3] = {x, y, z}; return hyp(v, 3); }
-SI double hp(double x, double z) { return sqr(x * x + z * z); } // (setback.js hyp)
+SI double hp(double x, double z) { return sqr(x * x + z * z); }
 SI double clamp1(double t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
 SI double cl255(double x) { return hi(0, lo(255, x)); }
 SI double hash(double a, double b) { int h = (int)(long long)(a * 374761393.0 + b * 668265263.0); h = (int)((u32)(h ^ (int)((u32)h >> 13)) * 1274126177u); return (double)((u32)h ^ ((u32)h >> 16)) / 4294967296.0; }
@@ -118,7 +118,6 @@ static double atan2_(double y, double x) {
 // ---- rings
 struct Pt { double x, z; };
 struct Ring { Pt* p; int n; };
-static Ring copyR(Arena& A, Ring R) { Ring Q = {mk<Pt>(A, R.n + 1), R.n}; cp_(Q.p, R.p, R.n * sizeof(Pt)); return Q; }
 static void flip(Ring& R) { for (int i = 0, j = R.n - 1; i < j; i++, j--) { Pt t = R.p[i]; R.p[i] = R.p[j]; R.p[j] = t; } }
 NI static double area(Ring P) { double a = 0; for (int k = 0; k < P.n; k++) { const Pt &p = P.p[k], &c = P.p[k + 1 == P.n ? 0 : k + 1]; a += p.x * c.z - c.x * p.z; } return a / 2; }
 NI static bool inside(const Ring& P, double x, double z) { bool c = false; const Pt* b = P.p + P.n - 1; for (const Pt *a = P.p, *e = P.p + P.n; a < e; b = a++) if ((a->z > z) != (b->z > z) && x < (b->x - a->x) * (z - a->z) / (b->z - a->z) + a->x) c = !c; return c; }

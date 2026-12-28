@@ -33,7 +33,6 @@ static const char PLACES[] = R"PLACES({
     "marina": { "at": [5300, -3900], "r": 2400, "waves": 0.05 }, /* boats: a marina in the lagoon off Vaitape */
     "waterPark": { "theme": "tropical", "near": [4540, 580], "r": 1200, "shallow": 5, "distW": 6 }, /* the water park (waterPark.js): in the turquoise lagoon off the stunt park's shore */
     "padBlend": 160, /* the airport sits on a narrow reef islet: its apron meets the sea within ~160 m */
-    "shore": true, /* the baked road layout (src/layout, #294): roads held above the sea, banks that don't fill into the lagoon */
     /* the stunt park: a palm-lined sand track with a tiki arch on the island's east shore (stuntSite.js), the water park in the lagoon beside it */
     "roadStart": { "place": "Vaitape", "maxClass": 1 }, /* 'On the road': the island's ring road at Vaitape (landStart.js) */
     "stunts": { "theme": "tropical", "layout": "compact", "near": [4540, 580], "r": 400, "distW": 8, "maxForest": 1, "minAbove": 1.0, "forestW": 0, "seed": 117 },
@@ -75,14 +74,12 @@ static const char PLACES[] = R"PLACES({
   },
   "nyc": {
     "id": "nyc", "name": "New York City", "real": true,
-    "shore": true, /* (the baked road layout: roads held above the harbour and the rivers, banks that don't fill into them; a road near a tunnel's mouth goes down to it, layout/bake.js WET_APPROACH, #358) */
     "desc": "Take off from LaGuardia and fly the Hudson: the Statue of Liberty, the skyscrapers, Central Park and the bridges. Stunt park and water park side by side in Liberty State Park.",
     "credit": "Imagery: USGS NAIP (public domain), Sentinel-2 cloudless 2016 by EOX (CC BY 4.0) · Buildings: NYC Open Data, © OpenStreetMap contributors · Heights: AWS Terrain Tiles (3DEP, SRTM, GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1: U.S. NOAA)",
     "seed": 53, "rwyH": 6, "water": 0, "north": 32, "cloudBase": 1800, "trees": "pine", "snowline": 99999, "erosion": false, "boats": true,
     "core": 33000, /* the detailed core reaches from LaGuardia to the Statue of Liberty (16 km) */
     "marina": { "at": [-700, 600], "r": 2600, "waves": 0.1 }, /* boats: a marina on Flushing Bay, beside LaGuardia */
     "waterPark": { "theme": "urban", "near": [-7600, 14300], "r": 1200 }, /* the water park (waterPark.js): between Liberty State Park and Ellis Island, the Statue of Liberty and Lower Manhattan round it */
-    "roads": { "step": 16, "chunk": 2500 }, /* every street (roads.bin: ~58k ways), 16 m between points away from the junctions, meshes per 2.5 km */
     /* deciduous parks and street trees: the alpine palette's valley floor, with no rocks or shrubs on the pavement */
     "flora": { "biome": "alpine", "snowline": 99999, "from": 0, "k": 0.5, "wl": 0, "bare": true },
     "waterColors": { "deep": "#1c3a44", "shallow": "#3a6a6a", "sand": "#5a5a50" }, /* the harbour: green-grey, silty */

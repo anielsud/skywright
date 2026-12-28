@@ -19,7 +19,7 @@ import { flightPage } from '../../src/page/flightPage.js';
 import { ui } from '../../src/page/ui.js';
 import { expected } from '../../src/loadBar.js';
 import { World } from '../../src/world.js';
-import { CLIFF } from '../../src/layout/cliff.js';
+import { CLIFF } from '../../src/cliffData.js';
 import { Stage } from '../../src/place.js';
 import { HEADLESS } from '../../src/aircraft.js';
 import { cloneDesign, analyze } from '../../src/design.js';
@@ -43,7 +43,7 @@ const RUNS = [
   { id: 'the switches, the cameras, the report', car: 'Kestrel', cfg: { start: 'air' }, frames: 300, does: [(i, H) => { if (i === 20) H.tap('g'); if (i === 40) H.tap('v'); if (i === 60) H.tap('v'); if (i === 80) H.tap(' '); if (i % 25 === 5 && i > 90 && i < 220) H.tap('c'); if (i === 225) H.tap('h'); if (i === 240) H.tap('h'); if (i === 250) H.tap('`'); }], need: { said: 6 } },
   { id: 'the quality changed, frames too slow, Auto', car: 'Kestrel', cfg: { start: 'air' }, frames: 700, slow: (i) => i > 150 && i < 420, does: [(i, H) => { if (i === 30) H.set({ resolution: '0.75' }); if (i === 60) H.set({ resolution: 'auto' }); if (i === 90) H.set({ quality: 'auto' }); if (i === 600) { H.tap('p'); H.click('hangar'); } }], need: { ratios: 5, left: 1 } },
   { id: 'a place that will not load, then one that does', car: 'Kestrel', cfg: { start: 'air', location: 'nyc' }, fails: true, frames: 140, does: [(i, H) => { if (i === 10) H.start({ location: 'islands' }); }], need: { failed: 1, starts: 2 } },
-  { id: 'a file of the ground that is not this game\'s, as its loading screen is up', car: 'Kestrel', cfg: { start: 'air' }, warm: 20, frames: 140, does: [(i, H) => { if (i === 10) H.spoil('assets/real/islands/layout/1_2.pm.gz: not made for this game'); if (i === 11) H.spoil(null); if (i === 40) H.start(); }], need: { failed: 1, starts: 2 } },
+  { id: 'a file of the ground that is not this game\'s, as its loading screen is up', car: 'Kestrel', cfg: { start: 'air' }, warm: 20, frames: 140, does: [(i, H) => { if (i === 10) H.spoil('assets/real/islands/squares/n/1_2.gz: not made for this game'); if (i === 11) H.spoil(null); if (i === 40) H.start(); }], need: { failed: 1, starts: 2 } },
   { id: 'the ring race', car: 'Kestrel', cfg: { start: 'air', mode: 'rings' }, frames: 900, does: [hold(2, 40, 'Shift'), (i, H) => { if (i > 300 && i % 40 === 0) H.ring(); if (i === 890) H.click('hangar'); }], need: { ended: 1, said: 12 } },
   { id: 'the landing challenge', car: 'Kestrel', cfg: { start: 'approach', mode: 'landing' }, frames: 1100, does: [(i, H) => { if (i === 30) H.down(); }, hold(5, 500, 'Control'), hold(31, 1000, 'b')], need: { ended: 1, said: 1 } },
 ];
@@ -58,10 +58,10 @@ let real = null; // (what the page has of its own, as this case found it: other 
 // a World as the runs want it, what the page has of its own put aside: sides(side), side(late) one run of r in it
 export async function staged(id, r, presets, sides) {
   const held = new Map(OURS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)])); real = Object.fromEntries(OURS.map((k) => [k, globalThis[k]])); await trafficModels('low'); /* (the street cars' models are the session's: in before either side starts, and before a case has no network) */ const { worldAt, afresh, bare } = await import('./node/world.mjs'), { world } = await worldAt(id);
-  const LY = world.layout, was = [HEADLESS.on, world.dispose, LY.update, LY.begin, LY.firstView]; HEADLESS.on = false; world.dispose = () => {}; LY.update = LY.begin = () => {}; const E = WorldK.of(world).E, cell = E.woodsCell; E.woodsCell = (...a) => { LY.active.off++; try { return cell(...a); } finally { LY.active.off--; } }; /* (trees stand on the chunks that are in, as in the game: they had every one on the map meshed) */
-  /* (the streets round the camera aren't meshed, only what is stood on: node/world.mjs; what's in of them, as the loading screen asks, is told by the count) */ const side = (late = 0) => { let n = 0; LY.firstView = () => Math.min(1, ++n / 12); bare(world); afresh(); return play(r, late, world, presets); };
+  const Q = world.squares, was = [HEADLESS.on, world.dispose]; HEADLESS.on = false; world.dispose = () => {}; Q.update = () => {};
+  /* (no squares come in round the camera: its ground is the one they are seen on from afar; what's in of them, as the loading screen asks, is told by the count) */ const side = (late = 0) => { let n = 0; world.firstView = () => Math.min(1, ++n / 12); bare(world); afresh(); return play(r, late, world, presets); };
   try { return await sides(side, world); }
-  finally { world.testScene?.clear(); /* (left for the hangar, a World goes with its scene; this one stays: the vehicles flown would too) */ E.woodsCell = cell; bare(world); [HEADLESS.on, world.dispose, LY.update, LY.begin, LY.firstView] = was; for (const [k, d] of held) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; performance.now = realNow; Math.random = realRandom; }
+  finally { world.testScene?.clear(); /* (left for the hangar, a World goes with its scene; this one stays: the vehicles flown would too) */ delete world.firstView; delete Q.update; Q.broken = null; bare(world); [HEADLESS.on, world.dispose] = was; for (const [k, d] of held) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; performance.now = realNow; Math.random = realRandom; }
 }
 export async function runCase(c, { presets }) {
   const r = RUNS.find((q) => q.id === c.run), out = [], ok = (is, name, why) => out.push({ name: `${c.id}: ${name}`, ok: !!is, why: is ? '' : why ?? name }), twice = TWICE.includes(r.id) && !c.late;
@@ -111,7 +111,7 @@ export async function play(r, late, world, presets) { // (r.eyes: made(X, L) onc
     // (the place's files come in their own time: no frame meanwhile, or as many as the link is late)
     async loading() { const by = realNow.call(performance) + 60000; for (let i = 0; realNow.call(performance) < by && (X.state === 'loading' || (late && X.state === 'hangar' && i < 40)); i++) { if (late) L.frame(); await rest(1); } await rest(6); for (let i = 0; i < late * 4; i++) { L.frame(); await rest(1); } /* (what is still on its way comes, however long the files took: a key pressed before the page knows its controls are on is nobody's) */ dice(); world.building.again(); world.wx.set({ windBase: [2, 0, -2.5], gust: [0, 0, 0], gustT: [0, 0, 0] }); dice(); }, // (chance from its start again: what drew on it while loading did so in its own time)
     hurt() { X.F.ac.breakPart(X.F.ac.parts[3].i, 'impact'); X.F.ac.events = X.F.ac.events.filter((e) => e.type === 'debris'); } /* (by hand: its words aren't the game's to say) */, ring() { const F = X.F, m = F?.mission; if (!m || m.done) return; const g = m.rings[m.idx]; F.ac.spawn(F.env, g.p.clone().addScaledVector(g.n, -60), Math.atan2(-g.n.x, -g.n.z), { air: true, alt: g.p.y, speed: 90 }); },
-    spoil(why) { world.layout.broken = why && new Error(why); },
+    spoil(why) { world.squares.broken = why && new Error(why); },
     down() { const F = X.F; F.ac.spawn(F.env, new THREE.Vector3(world.runway.x, 0, world.runway.len / 2 - 300), 0, { air: true, alt: 6, speed: 33 }); },
   };
   const net_ = globalThis.fetch; if (r.fails) globalThis.fetch = () => Promise.reject(new Error('offline')); await H.start(); globalThis.fetch = net_; const log = [];

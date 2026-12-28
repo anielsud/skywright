@@ -11,7 +11,7 @@ import { ASK } from '../../src/worldK.js';
 const whole = (ac, env, f) => { const was = ASK.env, K = WorldK.of(env.world); handIn(ac, env); ASK.env = env; try { return f(K.E, ...blockAt(ac), kidOf(ac)); } finally { ASK.env = was; handOut(ac); } };
 
 const PLAY = 0, FX = 1, SONIC = 2, STREET = 3, MOVERS = 4, NAV_HELI = 5, NAV_PLANE = 6, WRECK = 7, PAD = 8, EYE = 9, SIGHT = 10, WEATHER = 11, NAV = 12, CALLER = 13, CREW = 14, LIVE = 15, AFOOT = 16, RACE = 17, APPROACH = 18; // (round.h Round)
-const FLY = 15, IN = 29, OUT = 14; // (how many numbers fly() needs of In; all of In, the last of them kern/run.h's; Out)
+const FLY = 14, IN = 28, OUT = 14; // (how many numbers fly() needs of In; all of In, the last of them kern/run.h's; Out)
 // the seat looked out of (stations.js), for the camera to be where its sitter's eyes are (src/aboard.js from)
 const from = (B, st) => {
   if (B.seat === st) return; B.seat = st; const who = st.live ? B.built.crew.findIndex((c) => c.who === st.rig) : -1, r = st.eyeRest;
@@ -35,7 +35,7 @@ export class RoundK {
   flies(dt, c, o, cam, deck) {
     const f = this.f, { ac, world, effects: fx, traffic: tr, play, sonic, env } = f, W = world.W; play.hands(dt, c, env, o); tr.ready(); const nav = (n) => n && n.nav.S.in(world).p;
     this.with(PLAY, play.p); this.with(FX, fx.p); this.with(SONIC, sonic.live ? sonic.p : 0); this.with(STREET, tr.vehicles.K.S); this.with(MOVERS, tr.movers.p); this.with(NAV_HELI, nav(tr.heli)); this.with(NAV_PLANE, nav(tr.pattern)); this.with(WRECK, world.destruct?.p); this.with(PAD, world.pad?.p); this.with(WEATHER, world.wx.p); this.walk(c, o.foot);
-    const I = this.look().in; I.set([performance.now(), +!!env.surfRay, tr.vehicles.K.surf(), +!!(world.night || W.dark > 0.5), +ac.root.visible, (W.rain || 0) * 0.3 + (W.cover || 0) * 0.15, NAV_U.night.value, NAV_U.fogK.value, deck, +!!f.boatFx, clockOf(world), +!!(world.squares && !world.squares.ready()), cam.x, cam.y, cam.z]);
+    const I = this.look().in; I.set([performance.now(), +!!env.surfRay, +!!(world.night || W.dark > 0.5), +ac.root.visible, (W.rain || 0) * 0.3 + (W.cover || 0) * 0.15, NAV_U.night.value, NAV_U.fogK.value, deck, +!!f.boatFx, clockOf(world), +!!(world.squares && !world.squares.ready()), cam.x, cam.y, cam.z]);
   }
   flown(o) { const { world, traffic: tr, sonic, walker } = this.f; tr.moved(this.look().out); tr.vehicles.K.meet = null; if (o.foot) walker?.look(); world.crowd?.down?.look(); sonic.shown(); world.pad?.swung(); }
   // the rest of the frame. moved: the game's time it took; dt: its real time; focus: what the camera looks at instead of the vehicle; foot: you are out of it; over: the flight's over already; shows: { rate, metric, players }, as Displays.before takes them -> what happened

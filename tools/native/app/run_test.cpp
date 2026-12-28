@@ -59,7 +59,7 @@ struct Game {
     bool said(const std::string& s, const std::string& part) const { for (auto& t : told) if (t.rfind(s, 0) == 0 && t.find(part) != std::string::npos) return true; return false; }
     bool heard(const std::string& s) const { for (auto& t : told) if (t.rfind(s, 0) == 0) return true; return false; }
 };
-extern "C" { const double* game_plSay(); void game_worldIn(OnePlace*); struct CloseUp* game_cuNew(int, int, double, int); void game_cuStep(CloseUp*, double, double, double); const float* game_cuAt(CloseUp*, int, int); int game_cuMany(CloseUp*, int, int); void game_cuFree(CloseUp*); }
+extern "C" { const double* game_plSay(); void game_worldIn(OnePlace*); struct CloseUp* game_cuNew(int, int, double); void game_cuStep(CloseUp*, double, double, double); const float* game_cuAt(CloseUp*, int, int); int game_cuMany(CloseUp*, int, int); void game_cuFree(CloseUp*); }
 // what there is to be drawn of a World, for game.cpp stood() and land(): its airport, what grows, the tiles and the land past the core
 extern "C" { const uintptr_t* game_btAir(); const double* game_arOf(); double game_arGrow(double x, double y, double z, double canopy, double ms); const double* game_vgGreens(void*, int); void game_arColours(double*, int); }
 static std::string stands(const Ran& r) {
@@ -68,7 +68,7 @@ static std::string stands(const Ran& r) {
 // how many of a World's heights are no number: its two grids', and the ground's round the camera made of them
 static int holes(const Ran& r) {
     game_worldIn(r.home); const double* s = game_plSay(); int n = 0; for (int g = 0; g < 2; g++) { const float* H = (const float*)(uintptr_t)s[6 + g]; const int w = int(s[g ? 3 : 0]) + 1; for (int i = 0; i < w * w; i++) n += H[i] != H[i]; }
-    CloseUp* c = game_cuNew(80, 96, 4, 0); game_cuStep(c, 0, s[1] > 0 ? 40 : 0, 840); for (int q = 0; q < 2; q++) { const float* p = game_cuAt(c, q, 0); for (int i = 0; i < game_cuMany(c, q, 0) * 3; i++) n += p[i] != p[i]; } game_cuFree(c); game_worldIn(nullptr); return n;
+    CloseUp* c = game_cuNew(80, 96, 4); game_cuStep(c, 0, s[1] > 0 ? 40 : 0, 840); for (int q = 0; q < 2; q++) { const float* p = game_cuAt(c, q, 0); for (int i = 0; i < game_cuMany(c, q, 0) * 3; i++) n += p[i] != p[i]; } game_cuFree(c); game_worldIn(nullptr); return n;
 }
 // a design of the player's own: stock number k with a smoke generator on its first part, as the page sends one (src/yard.js load)
 extern "C" double* designs_stockAll();
@@ -160,13 +160,13 @@ static void streets(Game& G) {
     game_worldIn(G.r->home); for (double x = -60; x <= 60; x += 4) for (double z = -60; z <= 60; z += 4) { const double p[3] = { cam[0] + x, __builtin_nan(""), cam[2] + z }; o[1] = -1; game_squareAsk(p, 1, o); n += o[1] >= 0; roads += o[1] == 1 || o[1] == 12 || o[1] == 13; walks += o[1] == 2 || o[1] == 3; } game_worldIn(nullptr);
     ok(n == 31 * 31 && roads > 100 && walks > 50, "New York: Midtown's squares are in, all of 120 m of it land (" + std::to_string(n) + "), " + std::to_string(roads) + " of its spots road, " + std::to_string(walks) + " pavement");
 }
-extern "C" { int game_hiAt(double x, double y, double z, int trees); int game_hiWalls(double x, double z, double r, int f); }
+extern "C" { int game_hiAt(double x, double y, double z, int trees); int game_hiWalls(double x, double z, double r); }
 // and its buildings, by the World's own jobs on its own threads: what a point 12 m up over 400 m of Midtown is in, walls by the pavements, a building of several boxes
 static void buildings(Game& G) {
     const double cam[5] = { -6582, 60, 6643, 0, 0 }; int in = 0, was = -1, still = 0; double o[7] = {};
     const auto count = [&] { game_worldIn(G.r->home); int n = 0; for (double x = -200; x <= 200; x += 10) for (double z = -200; z <= 200; z += 10) { const double p[3] = { cam[0] + x, __builtin_nan(""), cam[2] + z }; game_squareAsk(p, 1, o); n += game_hiAt(p[0], o[0] + 12, p[2], 0) == 3; } game_worldIn(nullptr); return n; };
     for (int k = 0; k < 20000 && still < 40; k++) { game_wmNear(G.r->home, cam); G.next1(); if (k % 25 == 24) { in = count(); still = in > 100 && in == was ? still + 1 : 0; was = in; } std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
-    game_worldIn(G.r->home); int walls = 0, own = 0; for (double x = -200; x <= 200; x += 40) for (double z = -200; z <= 200; z += 40) { const int n = game_hiWalls(cam[0] + x, cam[2] + z, 40, 0); walls += n > 0; own += n; } game_worldIn(nullptr);
+    game_worldIn(G.r->home); int walls = 0, own = 0; for (double x = -200; x <= 200; x += 40) for (double z = -200; z <= 200; z += 40) { const int n = game_hiWalls(cam[0] + x, cam[2] + z, 40); walls += n > 0; own += n; } game_worldIn(nullptr);
     ok(in > 500 && in < 1500 && walls > 110, "New York: Midtown's buildings are in: " + std::to_string(in) + " of 1681 points 12 m up are inside one, " + std::to_string(walls) + " of 121 places with a wall within 40 m (" + std::to_string(own) + " in all)");
 }
 extern "C" const double* game_cvSay();
@@ -194,7 +194,7 @@ static void letsGo(Game& G) {
     const double A[5] = { -6582, 60, 6643, 0, 0 }; struct Kept { double meshes, city, use, blocks; int road, walls; } K[4]; 
     for (int k = 0; k < 4; k++) {
         double cam[5]; memcpy(cam, A, sizeof cam); if (k % 2 == 0) cam[2] += 7000; double was = -1; int still = 0; for (int i = 0; i < 20000 && still < 60; i++) { game_wmNear(G.r->home, cam); G.next1(); if (i % 25 == 24) { game_worldIn(G.r->home); const double* s = game_cvSay(); const double n = s[0] + s[1]; const bool done = s[2] == 0; game_worldIn(nullptr); still = done && n == was ? still + 1 : 0; was = n; } std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
-        game_worldIn(G.r->home); const double* s = game_cvSay(); K[k].meshes = s[0]; K[k].city = s[1]; double o[7] = {}; o[1] = -1; const double p[3] = { A[0], __builtin_nan(""), A[2] }; game_squareAsk(p, 1, o); K[k].road = o[1] >= 0; K[k].walls = 0; for (double x = -200; x <= 200; x += 40) for (double z = -200; z <= 200; z += 40) K[k].walls += game_hiWalls(A[0] + x, A[2] + z, 40, 0) > 0; game_worldIn(nullptr); const double* u = game_worldUse(G.r->home); K[k].use = u[3]; K[k].blocks = u[2];
+        game_worldIn(G.r->home); const double* s = game_cvSay(); K[k].meshes = s[0]; K[k].city = s[1]; double o[7] = {}; o[1] = -1; const double p[3] = { A[0], __builtin_nan(""), A[2] }; game_squareAsk(p, 1, o); K[k].road = o[1] >= 0; K[k].walls = 0; for (double x = -200; x <= 200; x += 40) for (double z = -200; z <= 200; z += 40) K[k].walls += game_hiWalls(A[0] + x, A[2] + z, 40) > 0; game_worldIn(nullptr); const double* u = game_worldUse(G.r->home); K[k].use = u[3]; K[k].blocks = u[2];
         printf("  %s: %g meshes, %.1f MB of the city's, World %.1f %.1f %g; Midtown: street %d, walls %d\n", k % 2 ? "Midtown" : "7 km off", K[k].meshes, K[k].city / 1048576, u[1] / 1048576, u[3] / 1048576, u[2], K[k].road, K[k].walls);
     }
     ok(!K[0].road && K[1].road && !K[2].road && K[3].road && K[3].use < K[1].use * 1.01 && K[2].use < K[0].use * 1.01, "New York let go of behind and brought in again: " + std::to_string(int(K[1].use / 1048576)) + " MB of it in Midtown the first time, " + std::to_string(int(K[3].use / 1048576)) + " the second");

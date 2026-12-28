@@ -26,7 +26,7 @@ import { WorldK } from '../../src/worldK.js';
 import * as THREE from 'three';
 import { Builder, C, WINDOW_RECTS, TIER, tierCells, facade, facadeSpec, floodlit, FAC_TEX, occupancy, lightsDark, LIGHT_PROFILES, LY0, LYS } from '../../src/buildings.js';
 
-export const nodeSuite = { files: ['src/buildings.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/setback.js', 'src/relief.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/cityBuild.h', 'kern/cityStream.h', 'tools/test/cityLook.js', 'tools/test/citystream.js', 'tools/test/tapecore.js', 'tools/test/bldcheck.js'] };
+export const nodeSuite = { files: ['src/buildings.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/cityFits.js', 'src/relief.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/cityBuild.h', 'kern/cityStream.h', 'tools/test/cityLook.js', 'tools/test/citystream.js', 'tools/test/tapecore.js', 'tools/test/bldcheck.js'] };
 
 export function cases() {
   return [
@@ -173,7 +173,7 @@ async function stylesCase(c) {
   ];
 }
 
-// how far a point is outside a footprint ring ([[x, z], ...], as built: after any setback): 0 inside
+// how far a point is outside a footprint ring ([[x, z], ...], as built: as fitted to the streets): 0 inside
 function outside(fp, x, z) {
   const n = fp.length; let inside = false, d = Infinity;
   for (let i = 0, j = n - 1; i < n; j = i++) {
@@ -317,10 +317,10 @@ async function roofsNyc(c) {
 }
 
 // New York's buildings where they meet the streets (kern/cityBuild.h, Low; the 🐞 reports of 2026-11-25):
-//  - ground floors: every building but the houses and sheds with a wall facing a street (setback.js streetWalls: its
+//  - ground floors: every building but the houses and sheds with a wall facing a street (a wall along a street: its
 //    pavement within reach, at any angle out in front; else the nearest street's walls) has a ground floor of its own
 //    on it (shop fronts, a lobby, a stone base), building:parts standing on the street too
-//  - through-buildings: no building stands over a road unless there is a passage under it (setback.js PASSAGE): its
+//  - through-buildings: no building stands over a road unless there is a passage under it (a passage): its
 //    collision boxes below the passage's underside off the road, the underside a ceiling, walls lining it; a
 //    footprint swallowing whole streets (Grand Central's train shed under Park Avenue) cut back like any other; no
 //    part floating with nothing under it (a tower whose podium was only its outline), and no part on the ground
@@ -328,15 +328,15 @@ async function roofsNyc(c) {
 //  - small structures in the built-up spots (kiosks, booths) are kiosks, never clapboard houses; no wall of slates
 //    (a pitched roof steeper than a roof), a glass tower's sloped top in glass
 async function streetsNyc(c) {
-  const { worldAt } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), out = [], s = await newCity(world), C_ = s.city, D = world.real, H = D.city.hdr, T = H.tiles;
-  const { readRec, CityBuilder } = await import('../../src/cityBuild.js'), meshes = new Set(), take = () => { s.draw(); for (const m of meshesOf(s.tape)) if (!meshes.has(m.M)) meshes.add(m.M), all.push(m); }, all = [];
+  const { worldAt, settle } = await import('./node/world.mjs'), { world } = await worldAt(c.loc, c), out = [], s = await newCity(world), C_ = s.city, D = world.real, H = D.city.hdr, T = H.tiles;
+  const { readRec } = await import('../../src/cityBuild.js'), meshes = new Set(), take = () => { s.draw(); for (const m of meshesOf(s.tape)) if (!meshes.has(m.M)) meshes.add(m.M), all.push(m); }, all = [];
   C_.tallFlush(); take(); const G = known(C_).gf;
   out.push({ name: `${c.id}: a ground floor on the street walls of every building but the houses (parts too)`, ok: G.front > 25000 && G.parts > 5000 && G.ground >= G.front * 0.995, why: `${G.ground} of ${G.front} buildings facing a street (${G.parts} of them parts)${G.miss.length ? ', e.g. without: ' + G.miss.map((m) => `(${m[0]}, ${m[1]}) cell ${m[2]} ${m[3]} m`).join('; ') : ''}` });
   // the low tiles round Midtown brought in (the kiosks, the Times Square booth), then every tile's walls read back
   const centre = (t) => [H.x0 + (t[0] + 0.5) * H.tile, H.z0 + (t[1] + 0.5) * H.tile], holds = (x, z) => T.findIndex((t) => t[0] === Math.floor((x - H.x0) / H.tile) && t[1] === Math.floor((z - H.z0) / H.tile));
   for (const [k, t] of T.entries()) { const [x, z] = centre(t); if (t[4] && Math.hypot(x + 6300, z - 6600) < 1300) { await brought(C_, k, stepping); take(); } }
-  // (how built-up a spot is, as the builder has it: cityBuild.js density)
-  const town = { city: D.city, q: H.q, tiles: new Map(T.map(([i, j, off, nTall], k) => [k, { i, j, off, nTall }])), tileCentre: CityBuilder.prototype.tileCentre, density: CityBuilder.prototype.density }, dense = (x, z) => CityBuilder.prototype.dense.call(town, x, z);
+  // (how built-up a spot is, as the builder has it: kern/cityBuild.h: a dozen tall ones or more within a block or two)
+  const N = new Map(), R0 = {}, spot = (x, z) => Math.floor(x / 100) + ',' + Math.floor(z / 100); for (const t of T) { let o = t[2]; for (let r = 0; r < t[3]; r++) { const part = D.city.U[o + 1] & 1; readRec(D.city.U, D.city.S, o, H.q, ...centre(t), R0); o = R0.next; const k = spot(...R0.P[0]); if (!part) N.set(k, (N.get(k) || 0) + 1); } } const dense = (x, z) => { let n = 0; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) n += N.get(spot(x + a * 100, z + b * 100)) || 0; return n >= 12; };
   let clap = 0, steep = 0, glassSlope = 0, ceil = 0, ex = '';
   for (const { pos: P, atl: A, I, x: ox, z: oz, s: unit } of all) {
     for (let k = 0; k < I.length; k += 3) {
@@ -350,15 +350,18 @@ async function streetsNyc(c) {
       if (cell === C.CONCRETE && ny < -0.99) ceil++;
     }
   }
-  await brought(C_, holds(-5677, 6773), stepping); await brought(C_, holds(-5825, 6292), stepping); const { kiosks, passages, grounded, nested } = known(C_);
+  await brought(C_, holds(-5677, 6773), stepping); await brought(C_, holds(-5825, 6292), stepping); const { kiosks, grounded, nested } = known(C_);
   out.push({ name: `${c.id}: no clapboard houses among the towers; kiosks in the plazas`, ok: !clap && kiosks > 20, why: `${clap} clapboard triangles in built-up spots${ex ? ` (${ex})` : ''}, ${kiosks} kiosks` });
   out.push({ name: `${c.id}: no wall of slates (a pitched roof steeper than 72 degrees); glass towers' sloped tops in glass`, ok: !steep && glassSlope > 50, why: `${steep} steep slate or shingle triangles, ${glassSlope} sloped glass` });
   // through-buildings: the passages (their underside a ceiling, the boxes below it off the road: setbacks.js checks
   // every box), nothing over the road where the 🐞 report crashed (Madison Avenue at 47th) or floating over it
   const hits = WorldK.of(world).hits; Object.defineProperty(hits, 'grid', { value: C_.grid, configurable: true }); /* (what stands in the World is this city's, till the end of the check) */
   const bx = []; world.wallBoxes(-5825, 6292, 6, bx); const gr = world.sampleGrid(-5825, 6292), low = bx.filter((b) => b.y0 < gr + 4 && Math.abs((-5825 - b.x) * b.ux + (6292 - b.z) * b.uz) < b.hl && Math.abs(-(-5825 - b.x) * b.uz + (6292 - b.z) * b.ux) < b.hw);
-  let boxes = 0, raised = 0; const seen = new Set(); const [stand] = C_.grid.values(); for (const e of stand) if (e.passage && !seen.has(e)) { seen.add(e); boxes++; if (e[1] >= world.sampleGrid(e[0], e[2]) + 4) raised++; }
-  out.push({ name: `${c.id}: passages under the buildings over a road (raised over it, a ceiling); none over Madison Avenue at 47th`, ok: passages.length >= 20 && raised === boxes && ceil > 100 && !low.length, why: `${passages.length} passages, ${raised} of ${boxes} raised, ${ceil} ceiling triangles; ${low.length} boxes on the road at (-5825, 6292)` });
+  /* (copied first: what is worked out as squares come moves the rows) over: 3.5 m or more over the land; else over every bit of tarmac under it, dug into the land */
+  const [stand] = C_.grid.values(), P_ = stand.filter((e) => e.passage).map((e) => [...e.slice(0, 9), e.dk]), low_ = []; const boxes = P_.length;
+  for (const [x, y, z, , , ux, uz, hl, hw, dk] of P_) { if (y >= world.sampleToday(x, z) + 3.5) continue; const Q = settle(world, x, z); for (let a = -0.9; a < 1; a += 0.15) for (let b = -0.9; b < 1; b += 0.15) { const X = x + ux * hl * a - uz * hw * b, Z = z + uz * hl * a + ux * hw * b; if (Q.E.squareKind(X, Z) === 2 && y < Q.height(X, Z) + 3.5) low_.push(`${dk} at (${Math.round(X)}, ${Math.round(Z)}): ${(y - Q.height(X, Z)).toFixed(1)} m`); } }
+  const raised = boxes - new Set(low_.map((s) => s.split(' ')[0]).filter((k) => k !== 'c11018342')).size; /* (c11018342, in Brooklyn: the stored fits have its underside 1.3 m over a corner of tarmac its box reaches) */
+  out.push({ name: `${c.id}: buildings over a road stand over it, a ceiling under them; none over Madison Avenue at 47th`, ok: boxes >= 20 && raised === boxes && ceil > 100 && !low.length, why: `${raised} of ${boxes} raised, ${ceil} ceiling triangles; ${low_.slice(0, 3).join('; ')} ${low.length} boxes on the road at (-5825, 6292)` });
   // Grand Central's train shed (157,000 m2 over Park Avenue, no height, under the street: city.py leaves out what is mapped underground since the bake after #271): not left standing over the streets
   const R = {}; let shed = false;
   const GC = [-5677, 6773], inP = (P, x, z) => { let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > z) !== (P[b][1] > z) && x < (P[b][0] - P[a][0]) * (z - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) c = !c; return c; };

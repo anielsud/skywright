@@ -49,7 +49,7 @@ class Ears {
 }
 
 export async function runCase(c, { presets }) {
-  let W = null; if (c.world) { const { worldAt, nodeWorld } = await import('./node/world.mjs'), lazy = globalThis.SKY_LAYOUT_LAZY; if (c.what !== 'sounds') W = (await worldAt(c.world)).world; else { globalThis.SKY_LAYOUT_LAZY = false; try { W = (await nodeWorld(c.world, 'low')).world; } finally { if (lazy === undefined) delete globalThis.SKY_LAYOUT_LAZY; else globalThis.SKY_LAYOUT_LAZY = lazy; } } } // (the sounds go all over the place: its roads' chunks all made)
+  let W = null; if (c.world) W = (await (await import('./node/world.mjs')).worldAt(c.world)).world;
   const go = async () => { W?.reset(); const K = new Check(), need = await ({ sounds, motors, callouts, race, landing, sight, lamps })[c.what](K, W, presets, c); return { K, need }; };
   const { K, need } = await go(), missing = Object.entries(need).filter(([k, n]) => !((K.seen[k] || 0) >= n)).map(([k, n]) => `${k} ${K.seen[k] || 0} of ${n}`), out = [];
   out.push({ name: `${c.id}: every number finite, nothing out of place`, ok: !K.bad.length && K.n > 0, why: K.bad.join('; ') || ` (${K.n} numbers)` });

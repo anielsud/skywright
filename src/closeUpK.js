@@ -6,9 +6,9 @@ import { outOf } from './kernMod.js';
 // how big they are at a quality: [the patch's cells a side, [the detail's, how far apart its points are]]
 export function closeSize(tier) { const E = noWorld().E, [P, D, DS] = new Float64Array(E.memory.buffer, E.cuSize(['low', 'medium', 'high', 'ultra'].indexOf(tier)) >>> 0, 3); return [P, [D, DS]]; }
 
-// one of the two squares: shown (the camera is where it's wanted), covered (all of it lies under the layout's own ground: runtime.js coverRect)
+// one of the two squares: shown (the camera is where it's wanted)
 class Square {
-  constructor(of, q) { this.of = of; this.q = q; this.covered = false; }
+  constructor(of, q) { this.of = of; this.q = q; }
   get shown() { return this.of.ints[this.q] !== 0; }
   get ver() { return this.of.ints[2 + this.q]; } // (counts up as it's put somewhere else)
   // its corner and its far corner: x0, z0, x1, z1
@@ -23,14 +23,12 @@ export class CloseUpK {
   constructor(w, size, under, inner) { this.w = w; const B = w.building; this.own = size ? 0 : B.is._close; this.size = size || [...B.view(Int32Array, this.own + 148, 2), B.view(Float64Array, this.own + 160, 1)[0]]; this.skips = [under, inner]; this.patch = new Square(this, 0); this.detail = new Square(this, 1); this.K = null; }
   get E() { return this.K.E; }
   // in the module that has this World's ground now
-  open() { const K = WorldK.of(this.w); if (K === this.K) return; this.K = K; this.p = this.own && K.E === this.w.building.E ? this.own : K.E.cuNew(...this.size, this.w.loc.city ? 1 : 0) >>> 0; }
+  open() { const K = WorldK.of(this.w); if (K === this.K) return; this.K = K; this.p = this.own && K.E === this.w.building.E ? this.own : K.E.cuNew(...this.size) >>> 0; }
   get view() { const b = this.E.memory.buffer; if (b !== this.b) { this.b = b; this._n = new Float64Array(b, this.p, 16); this._i = new Int32Array(b, this.p + 128, 5); } return this; }
   get nums() { return this.view._n; }
   get ints() { return this.view._i; }
   get worked() { return this.ints[4]; } // (how many heights the last move of the detail had to work out)
   update(c) { this.open(); this.E.cuStep(this.p, c.x, c.y, c.z); const n = this.nums; this.skips.forEach((s, q) => s.set(n[q * 4], n[q * 4 + 1], n[q * 4 + 2], n[q * 4 + 3])); }
-  // its lattice's own points from I0, J0 on, m a side, DS apart: each one's height before the roads' rule; on: which a road's meshes cover (the checks)
-  raw(DS, I0, J0, m, on) { this.open(); const E = this.E; E.areset(); const h = E.aalloc(m * m * 4) >>> 0, o = E.aalloc(m * m) >>> 0; E.cuRaw(this.p, DS, I0, J0, m, h, o); on.set(new Uint8Array(E.memory.buffer, o, m * m)); return outOf(E, Float32Array, h, m * m); }
   // put again from nothing where the camera is next (tools and tests)
   forget() { this.open(); this.E.cuForget(this.p); }
 }

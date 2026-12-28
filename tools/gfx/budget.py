@@ -2,7 +2,7 @@
 """Triangles, uploads and worker time, Classic against New, on the renderer comparison's route (#642 G1). Deterministic
 counts on this machine (no timings ranked): what each renderer submits and sends at the same camera.
 
-  python3 tools/gfx/budget.py --out DIR [--size 1920x1021] [--settle 10] [--no-route] [--no-roads]
+  python3 tools/gfx/budget.py --out DIR [--size 1920x1021] [--settle 10] [--no-route]
 
 For each mode: the game at Low (resolution 1x, Smooth edges off, pacing Off), the comparison's flight (New York, noon,
 clear, from the air) held on its route (tools/gfx/route.js makeRoute / pose), Classic restricted to New's layers
@@ -89,16 +89,6 @@ MEASURE = r"""(async (o) => {
     return out;
   } finally { D.frameDone = fd0; if (gx) gx.statsConfig({ culled: false }); B.draws = false; B.ups = false; A.on = false; } })"""
 
-# Classic: the drawn chunks' carriageways through roadRecords at 0, 1, 2 rounds
-ROADS = r"""(async () => {
-  const S = window.__sky, F = S.F, L = F.world.layout, R = await import(new URL('src/layout/roadRecords.js', location.href).href), cam = S.rig.cam.position;
-  const out = {}; const t0 = performance.now();
-  for (const c of L.chunks.values()) for (const level of ['fine', 'coarse']) {
-    if (c.shown !== level) continue; const p = c.d?.[level]?.parts?.tarmac; if (!p || !p.attrs?.aM0) continue;
-    const near = Math.hypot(c.cx - cam.x, c.cz - cam.z) < 600 ? 'near' : 'far';
-    for (const rounds of [0, 1, 2]) { const r = R.roadRecords(p, { rounds }), k = `${level} ${near} r${rounds}`, e = (out[k] ||= { chunks: 0, tris_in: 0, tris: 0, v_in: 0, v: 0, area_v: 0, area_d: 0, vlp_tris: 0, d_tris: 0, ms: 0 });
-      e.chunks++; e.tris_in += r.st.tris; e.tris += r.st.trisOut; e.v_in += r.st.vIn; e.v += r.st.vOut; e.area_v += r.st.area.v; e.area_d += r.st.area.d; e.d_tris += r.vAt / 3; e.vlp_tris += (r.idx.length - r.vAt) / 3; e.ms += r.st.ms; } }
-  return { by: out, ms: performance.now() - t0, cam: [cam.x, cam.z] }; })()"""
 
 ROUTE_BEGIN = r"""(async () => {
   const S = window.__sky, F = S.F, B = window.__bg, A = window.__bgApi, isNew = S.gfx.renderer === 'new', D = S.diag, P = await import(new URL('src/pool.js', location.href).href);
@@ -155,7 +145,6 @@ async def run_mode(a, mode, origin, ws_url):
         for p in a.poses.split(','):
             await cdp.js(f'window.__bgPose.t = {POSES[p]}, 1'); await asyncio.sleep(5)
             res['poses'][p] = await cdp.js(f'{MEASURE}({json.dumps({"n": FRAMES, "hide": True})})', timeout=300)
-            if mode == 'classic' and a.roads: res['poses'][p]['roads'] = await cdp.js(ROADS, timeout=600)
             print(f'  pose {p} counted', flush=True)
         if a.route:
             await cdp.js(f'window.__bgPose.t = 0, 1'); await asyncio.sleep(4)
@@ -234,11 +223,6 @@ def report(res):
             for k, e in sorted(m['hide'].items(), key=lambda x: -x[1]['vtris']):
                 if e['vtris'] or e['tris'] or e['vis']: print(f"    {k[:40]:40s} {e['vtris'] / 1000:8.1f} {e['tris'] / 1000:8.1f} {e['vis']:5d}")
         ups_table(m['u'], ctx, m['ms'] / 1000, n); api_table(m.get('api'), n)
-        if m.get('roads'):
-            print(f"  carriageways (drawn chunks) through roadRecords, cam {m['roads']['cam']}, {m['roads']['ms'] / 1000:.1f} s:")
-            print(f"    {'set':20s} {'chunks':>6s} {'k tris in':>9s} {'k tris':>8s} {'x':>5s} {'k verts':>8s} {'vlp area':>8s} {'vlp tris':>8s} {'ms':>7s}")
-            for k, e in sorted(m['roads']['by'].items()):
-                print(f"    {k:20s} {e['chunks']:6d} {e['tris_in'] / 1000:9.1f} {e['tris'] / 1000:8.1f} {e['tris'] / max(1, e['tris_in']):5.2f} {e['v'] / 1000:8.1f} {e['area_v'] / max(1e-9, e['area_v'] + e['area_d']):8.1%} {e['vlp_tris'] / max(1, e['tris']):8.1%} {e['ms']:7.0f}")
     R = res.get('route')
     if R:
         fr = R['fr']; n = len(fr); ctx = R['ctx']['core'] if mode == 'new' else R['ctx']['three']
@@ -249,9 +233,6 @@ def report(res):
         ups_table(R['u'], ctx, R['s'], n); api_table(R.get('api'), n)
         work = {k: f['work'] for k, f in R['jobs'].items() if 'work' in f}
         print(f"  worker work per job kind (pool.js JOBS 'work'), ms per s of route: " + ', '.join(f"{k} {v[1] / R['s']:.1f} ({v[0]} jobs)" for k, v in sorted(work.items(), key=lambda x: -x[1][1])) + f"; all {sum(v[1] for v in work.values()) / R['s']:.1f}")
-        for k in ('layout.fine', 'layout.coarse'):
-            f = R['jobs'].get(k)
-            if f: print(f"    {k} worker stages, ms per job: " + ' '.join(f"{g[2:]} {v[1] / max(1, v[0]):.1f}" for g, v in sorted(f.items()) if g.startswith('w_')))
         for k, f in sorted(R['jobs'].items()):
             print(f"    {k:18s} " + ' '.join(f"{g}:{v[0]}/{v[1]:.0f}ms" for g, v in sorted(f.items())))
 
@@ -279,7 +260,6 @@ if __name__ == '__main__':
     ap.add_argument('--settle', type=float, default=10)
     ap.add_argument('--poses', default='A,B')
     ap.add_argument('--no-route', dest='route', action='store_false')
-    ap.add_argument('--no-roads', dest='roads', action='store_false')
     ap.add_argument('--profile')
     ap.add_argument('--report', help='print the tables of DIR/<mode>.json files already written, no run')
     a = ARGS = ap.parse_args()

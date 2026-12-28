@@ -24,7 +24,7 @@ static void city(City& H, const double* v, const double* eye, bool drawn) {
 }
 // v: shown. Where the baked streets are drawn they have rails of their own: their window, as this frame's chunks left it (none till the first of them is)
 static void rails(Tracks& T, const double* v, const double* eye, bool drawn) {
-  double a[7] = {eye[0], eye[2], v[0], 0, 0, 0, 0}; Stream* s = (Stream*)(uptr)T.of->stream; const bool in = s && s->ver, f = in && s->squared(); if (f) s->fineWindow(); if (in) { const double m = f ? FINE_M : s->S; a[3] = (f ? s->fx : s->wx) * m; a[4] = (f ? s->fz : s->wz) * m; a[5] = m; a[6] = f ? FINE_N : WIN_N; } /* (finer cells where there is new ground, stream.h) */ T.begin(); T.frame(a, in ? f ? s->fine : s->bits : 0, in ? f ? (int)FINE_U : WIN_U : 0, drawn);
+  double a[7] = {eye[0], eye[2], v[0], 0, 0, 0, 0}; Window* s = (Window*)(uptr)T.of->window; if (s) s->made(); const bool in = s && s->ver; if (in) { a[3] = s->fx * FINE_M; a[4] = s->fz * FINE_M; a[5] = FINE_M; a[6] = FINE_N; } T.begin(); T.frame(a, in ? s->fine : 0, in ? FINE_U : 0, drawn);
 }
 // the river, a ribbon of this colour; its ripples drift downstream (drawn upright: v is turned)
 static void river(River& r, Stage* S, Soil* s, const Given& f, u32 rgb) {

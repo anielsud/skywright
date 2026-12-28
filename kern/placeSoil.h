@@ -1,4 +1,4 @@
-// What a World's ground is drawn by (scene.h Soil), filled from the World it is of: the photographs' numbers, the rock's (looks.h), where its maps lie, the tunnels near, the light on it. The host adds only what
+// What a World's ground is drawn by (scene.h Soil), filled from the World it is of: the photographs' numbers, the rock's (looks.h), where its maps lie, the light on it. The host adds only what
 // is its own: the pictures, by the renderer's numbers, and the picture's size (soilTell).
 #pragma once
 #include "placeSteps.h"
@@ -39,14 +39,13 @@ static void soilFor(const Making& m, Soil& s) {
   static const struct { const char* id; int region, folk; } WHERE[] = {{"nyc", soil::AMERICAN, 1}, {"lauterbrunnen", soil::SWISS, 2}, {"canyon", soil::AMERICAN, 0}, {"islands", soil::FRENCH, 3}}; for (const auto& w : WHERE) if (called(P.id, w.id)) { s.region = w.region; s.folk = w.folk; } s.city = at.city; s.desert = at.desert;
 }
 }
-// s, as it is now, of the World whose place this is. told: whether the World is to be seen, whether there are photographs (1; 2: but the near one is no more), the picture's height, how many of its pixels are one of the page's,
+// s, as it is now, of the World whose place this is. told: whether the World is to be seen, the picture's height, how many of its pixels are one of the page's,
 // how far off, squared, a city's awnings are painted; home: the place it stands in (here.h). wreck: what has been knocked down (0: nothing); near: the ground round the camera (closeup.h). pic: Soil's
 EX(soilTell) void soilTell(game::Soil* s, const double* told, OnePlace* home, const void* wreck, const game::CloseUp* near, const void* air, const u32* pic) {
-  const Making& m = game::theMaking(); const game::Laying* lay = game::theLaying(); if (!s->made) { s->made = 1; game::soilFor(m, *s); }
-  { const int n = m.nNear; const double* q = m.near; for (int k = 0; k < 24; k++) { if (k < n) { memcpy(s->a[k], q + k * 8, 32); memcpy(s->b[k], q + k * 8 + 4, 32); } else { memset(s->a[k], 0, 32); memset(s->b[k], 0, 32); } } if (n) { memcpy(s->box, q + 192, 32); s->ys[0] = q[196]; s->ys[1] = q[197]; } else { game::put4(s->box, 1e9, 1e9, -1e9, -1e9); s->ys[0] = 1e9; s->ys[1] = -1e9; } s->shade[3] = n; }
+  const Making& m = game::theMaking(); if (!s->made) { s->made = 1; game::soilFor(m, *s); }
   if (near) { memcpy(s->under, near->skip[0], 32); memcpy(s->inner, near->skip[1], 32); } else { game::put4(s->under, 1e9, 1e9, -1e9, -1e9); game::put4(s->inner, 1e9, 1e9, -1e9, -1e9); }
   if (const game::Weather* w = m.wx) { const auto& n = w->s; game::put4(s->ground[game::G_WHITE], n.wb.x, n.wb.y, n.wb.z, n.wbSat); game::put4(s->ground[game::G_ROCKSUN], n.rockSun.x, n.rockSun.y, n.rockSun.z, n.rockDay); s->lamp = n.lampsOn; s->tile[3] = m.shade.lit ? 0 : 1 - n.dark * 0.8; } s->close = m.shade.lit ? 0 : 1; // (no hill shades anything: the ground skips the read; else the core's and the patch's dimmed at night, the others' full)
-  s->seen = told[0]; s->photo = told[1]; s->high = told[2]; s->ratio = told[3]; s->awnings = told[4]; s->layout = lay ? lay->mats != 0 : m.window != 0; s->stream = (double)(uptr)(lay ? lay->s : m.window); s->air = (double)(uptr)air; s->home = (double)(uptr)home; s->stays = 1; s->weather = (double)(uptr)m.wx; s->wreck = (double)(uptr)wreck; memcpy(s->pic, pic, sizeof s->pic);
+  s->seen = told[0]; s->high = told[1]; s->ratio = told[2]; s->awnings = told[3]; s->window = (double)(uptr)m.window; s->air = (double)(uptr)air; s->home = (double)(uptr)home; s->stays = 1; s->weather = (double)(uptr)m.wx; s->wreck = (double)(uptr)wreck; memcpy(s->pic, pic, sizeof s->pic);
 }
 // its World is over: what is drawn of it still goes by what was last told
 EX(soilOver) void soilOver(game::Soil* s, const void* weather) { s->stays = 0; s->weather = (double)(uptr)weather; }

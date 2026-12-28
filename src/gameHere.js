@@ -22,7 +22,7 @@ import { RunK } from './runK.js';
 import { ControlsK } from './controlsK.js';
 import { CameraRig } from './cameras.js';
 import { ROCK_RELIEF, setRockRelief, reliefLevel } from './shaders.js';
-import { CLIFF } from './layout/cliffData.js';
+import { CLIFF } from './cliffData.js';
 import { Look } from './look.js';
 import { PeersK } from './peersK.js';
 import { stepping, stepTick } from './stepClock.js';
@@ -46,7 +46,7 @@ const nameless = (design) => encodeDesign({ ...design, name: '' }); // (a design
 export function gameSide(pg) {
   const { link, LS, settings, canvas, isTouch, flightCfg, analytics, audio, hud, net } = pg;
   // the settings the game reads where it stands; the rest cross the link (page/flightPage.js tell)
-  CLIFF.level = settings.cliffDetail; // (Settings > Cliff detail: layout/cliff.js, #565; read when a World's layout is made)
+  CLIFF.level = settings.cliffDetail; // (Settings > Cliff detail, #565; read when a World is made)
   ROCK_RELIEF.level = settings.rockRelief; // (Settings > Rock relief: shaders.js rockRelief, #565/#566; read when the ground's materials are made)
   FAR_ON.on = CANOPY_ON.on = settings.farCity !== false; // (Settings > Whole city to the horizon: farCity.js, #493)
   // what the game keeps about a flight, for its statistics and 🐞 reports (kern/logbook.h, logK.js)
@@ -206,7 +206,7 @@ export function gameSide(pg) {
     // one of the settings it reads where it stands is another now
     changed(key) {
       if (key === 'quality') { perf.scale = 1; perf.level = 0; } else if (key === 'resolution') perf.scale = 1; else if (key === 'pacing') pacer.mode = pg.pace(); else if (key === 'farCity') FAR_ON.on = CANOPY_ON.on = settings.farCity;
-      else if (key === 'cliffDetail') CLIFF.level = settings.cliffDetail; // (a World's layout reads it when it's made: the next flight's, worldKey)
+      else if (key === 'cliffDetail') CLIFF.level = settings.cliffDetail; // (a World reads it when it's made: the next flight's, worldKey)
       else if (key === 'rockRelief') { ROCK_RELIEF.level = settings.rockRelief; // (the ground's materials re-made with the new level now: their programs compile once, here in the menu)
         const ms = new Set(); run.F?.scene.traverse((o) => { if (o.material) for (const x of [].concat(o.material)) if (x.userData?.rockRelief) ms.add(x); });
         for (const x of ms) setRockRelief([x], reliefLevel('TERRAIN_LEAN' in x.defines)); }

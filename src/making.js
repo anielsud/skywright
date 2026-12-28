@@ -18,7 +18,7 @@ import { vehicleKind } from './vehicleKind.js';
 import { chooseStart, guessStart, startKey, putAt, findWater } from './startChoice.js';
 import { aircraftLights } from './navLights.js';
 import { STOCK_FIT } from './launchpad.js';
-import { CLIFF } from './layout/cliffData.js';
+import { CLIFF } from './cliffData.js';
 import { prewarmAtlas, wallPx } from './buildings.js';
 import { placesReady } from './placeModels.js';
 import { picturesReady } from './pictures.js';
@@ -52,7 +52,7 @@ function collectGpu(root) {
 
 export function making(G, run) {
   const { LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam: flightCam, ctl, diag, pacer, gsight } = G, qualityTier = () => run.tier, last = { start: null };
-  const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon }) + '|cliff' + CLIFF.level; // (the cliff detail is made with the World's layout: another level, another World)
+  const worldKey = (cfg) => World.key({ location: cfg.location, quality: qualityTier(), time: cfg.time, weather: cfg.weather, moon: cfg.moon }) + '|cliff' + CLIFF.level; // (the cliff detail is made with the World's squares: another level, another World)
   // Hangar idle time after boot: the first flight's share of the world's session caches (moored boats, parked planes,
   // building atlas), a few ms at a time so the hangar never stalls for long. Later flights reuse them anyway.
   // (#409: it used to wait for an idle slot of 40 ms, which never comes while the hangar asks for a frame every vsync:
@@ -99,9 +99,9 @@ export function making(G, run) {
     run.tell('loading', cfg.location, +keptHere);
     // (where the flight starts, about: what stands there comes and is made first: a car's street start near the place's word for it, anything else about the airfield (where Aircraft.spawn puts it))
     const st0 = hangar.stats || analyze(hangar.design), spot = LS.get('startSpots', {})[startKey(cfg, st0)], road = !spot && st0.car && !st0.heli && cfg.landStart === 'road'; /* (spot: where the last start like this one here really was) */
-    streamPool(); // (the stream pool's workers (the layout's meshing, the city's and the roads' jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
+    streamPool(); // (the stream pool's workers (the squares', the city's and the flora's jobs, pool.js) made now, while the data downloads: their scripts load before the World is built, #371)
     diag.loadBegin(); swStats(true); rec.ld = { dl: G.dl?.() ?? null }; // (the load's requests, long frames and the service worker's counts: flight_ready load_*, #469)
-    const tier = qualityTier(), photos = photosOf(loc, tier, G.core?.loop?.gfx, realData(loc)); groundMapLoc(loc); /* (the aerial photos as the chip holds them; null: the JPEGs, with the layout's ground map painted in, #521, its imagery full size) */
+    const tier = qualityTier(), photos = photosOf(loc, tier, G.core?.loop?.gfx, realData(loc)); groundMapLoc(loc); /* (the aerial photos as the chip holds them; null: the JPEGs, with the streets' ground map painted in, #521, its imagery full size) */
     // C++ has the order of it all (kern/placeFiles.h): here is what it asks of the page: a file's bytes (realworld.js), these made ready, and, the last of them, the words that it is being built on the
     // screen, painted before the page is held by it (the bar glides across it on the compositor: the glide and its label can't change till the block ends)
     let t = 0; const start = { at: road ? 'road' : spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len }), kept: keptHere, pixels: photos && photos.pixels, map: !photos && GROUND_MAPS.has(loc.id), ready: {
@@ -170,15 +170,14 @@ export function making(G, run) {
     else if (pick.spawn === 'water') { const w = pick.at; ac.spawn(env, w.pos || w, w.heading || 0); }
     };
     place();
-    // On the baked layout (#294) a start on the ground stands on the surface under it: the layout's once its chunk is in,
-    // today's terrain till then (the Stunt Park's pad is level at 564 m in Lauterbrunnen's chunk; today's grid there reads
-    // 564.4). The chunk round the start is fetched and meshed while the loading screen is up (layout.begin, below), so the
-    // hand-over waits for it and seats the vehicle again on what's there then (reseat): the same spawn as a restart in
-    // this World, which finds the chunk in, gets, whenever the chunk happened to arrive.
+    // A start on the ground stands on the surface under it: its square's once that is in, the terrain's till then (the
+    // Stunt Park's pad is level at 564 m in Lauterbrunnen's square; the grid there reads 564.4). The squares round the start
+    // are fetched and made while the loading screen is up, so the hand-over waits for them and seats the vehicle again on
+    // what's there then (reseat): the same spawn as a restart in this World, which finds them in, gets, whenever they arrived.
     // (Only the starts seated on the ground: a helipad's deck (stand) and the launch pad stand on their own surfaces, which
-    // no chunk changes. And only if the ground under it did change: else the vehicle stays as the warm-up's steps settled
+    // no square changes. And only if the ground under it did change: else the vehicle stays as the warm-up's steps settled
     // it, its gear compressed as it rests. Seated again, it's a fresh seat: the gear unloaded, as Aircraft.spawn leaves a new one.)
-    const sx = ac.x.x, sz = ac.x.z, ground0 = env.groundAt(sx, sz).h, reseat = ['park', 'runway'].includes(pick.spawn) && start !== 'air' && start !== 'approach' && (world.layout || world.aside)
+    const sx = ac.x.x, sz = ac.x.z, ground0 = env.groundAt(sx, sz).h, reseat = ['park', 'runway'].includes(pick.spawn) && start !== 'air' && start !== 'approach'
       ? () => { if (!park?.look?.() && Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
     if (start === 'air' || start === 'approach') { // (on the runway's line, high enough to clear the hills, or on a glide path that clears the ground)
       const at = putAt(ac, env, world, start, rwy, st, slot); ctl.setThrottle(at.throttle); if (start === 'approach') F_approach = { s: at.s, x: rwy.x, name: at.s > 0 ? rwy.name : rwy.back || rwy.name };
@@ -209,8 +208,7 @@ export function making(G, run) {
     logbook.flight(F, `${cfg.location} · ${cfg.about?.plane}`, run.perf.level, net.count);
     // The loading screen stays up while the core draws once everything the flight's layers can draw (frameBody's 'paint')
     F.startRec = rec; mark(rec, 'setup');
-    if (world.layout || world.aside) { const all = LS.get('startSpots', {}); all[startKey(cfg, st)] = [Math.round(ac.x.x), Math.round(ac.x.z)]; LS.set('startSpots', all); } /* (the next start like it: startFlight's guess) */
-    world.layout?.begin(ac.x.x, ac.x.z); // (the baked layout round the start: fetched and meshed from now)
+    { const all = LS.get('startSpots', {}); all[startKey(cfg, st)] = [Math.round(ac.x.x), Math.round(ac.x.z)]; LS.set('startSpots', all); } /* (the next start like it: startFlight's guess) */
     // (the first frame makes the layers and sends them the world, holding the page: the bar glides across it, painted first: one frame later)
     F.warm.rec = rec;
     mark(rec, 'compiled'); run.phase('frame', 'effects').then(() => { if (run.F === F) run.shown(); });

@@ -6,7 +6,8 @@
 #pragma once
 #include "mem.h"
 #include "fmath.h"
-#include "stream.h"
+#include "world.h"
+#include "row.h"
 namespace game {
 enum { HZ_LV = 5, HZ_BW = 10, HZ_BOX_I = 30, HZ_NOT = -1, HZ_NONE = -2, HZ_PIECE = 480 }; // (words and indices a box; a mesh not made, none to make; triangles a cull piece)
 enum { JOB_NONE = 0, JOB_BOXES = 1, JOB_RELIEF = 2, JOB_REST = 3, JOB_BLOCK = 4 };

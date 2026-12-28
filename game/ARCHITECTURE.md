@@ -12,7 +12,7 @@ way, and which approach each subsystem takes.
    JavaScript between them decides what runs.
 3. **The C++ is browser-only.** Vector instructions, memory and 32-bit addresses are WebAssembly's: none of
    `kern/*.cpp` compiles for a phone.
-4. **"What is the ground here?" asks about eight systems in turn** (terrain, road decks, layout, water, pad, ramps, helipads,
+4. **"What is the ground here?" asks about eight systems in turn** (terrain, road decks, squares, water, pad, ramps, helipads,
    marina), making objects as it goes, for every wheel, hull point and debris piece.
 5. **Fixed shapes are built by code at load.** A part's shape depends only on its colour and detail level, yet over a
    megabyte of JavaScript (parts, cockpits, crew, hangar, stunt kits) makes them again on each device.
@@ -65,7 +65,7 @@ way, and which approach each subsystem takes.
 | People, birds | per-object, skinned | Keep the look. Arrays; far ones stepped less often |
 | Vehicle parts, cockpits, crew, hangar, stunt kits | code runs at load | **Change: store them as models.** The builders become a tool that runs before release. Colour stays a material setting. Done: 85 of the 94 vehicle parts (`tools/models/`, `src/partModels.js`). A live instrument panel is stored as data too (`src/liveDisplays.js`). A part can be swapped for one made in Blender (`tools/models/made/README.md`). The hangar building too (`tools/models/hangar.mjs`), and the stunt parks, the canyon jump and the water parks (`tools/models/parks/`): their shapes, the triangles you can drive on and what steers you round them; a stunt park's ground pad is coloured from the real ground, so the game makes it. The airport's buildings and ground equipment, and the launch complex's masts, tanks and blockhouse (`tools/models/airport.mjs`); what follows the ground there (fence, landside road, pipes, spillway) is still made by the game. The marinas' docks (`tools/models/marina.mjs`): one harbour, one river landing; the ramps down from the land are the game's. The nine legs and floats whose struts are routed round the design are made with the joints (`kern/gear.h`) |
 | Joining parts (skin blend, fillets, wells) | depends on the player's design | Done: the whole build, from a design's list of parts to what's drawn, in one memory (`kern/build`, `src/shop.js`): the stored parts, their paint, the skins joined, the fittings, seats, suspension, cabins and their light, the thinning, what moves it, and what a crash does to it. The page gets lists to draw from and three.js objects only for its people, the head-up display and what draws by itself (`src/built.js`). Held to what it was by `tools/test/wholek.js` |
-| Streaming (tiles, layout, trees, city) | several streamers, each with its own queue | Change: one queue, nearest first, one budget |
+| Streaming (tiles, squares, trees, city) | several streamers, each with its own queue | Change: one queue, nearest first, one budget |
 | Draw layers | read the scene graph | Change: write records from the arrays |
 | Sky, clouds, weather, effects | particles as objects | Port with arrays, one particle system (done for the effects: `kern/fx.h`; what an explosion or a splash is made of is there too) |
 | Destruction | objects and proxies | Done (`kern/wreck.h`). All debris is stepped in one pass on the ground in its own memory, what lies still costs nothing, and records are written only when something moved. The page is asked a few things a blow (which building is here, what stands near), never once a frame |
@@ -75,11 +75,11 @@ way, and which approach each subsystem takes.
 
 ## Streaming and drawing, in detail
 
-Today seven streamers (layout, outer tiles, far field, roads, city, trees, real-world data) each keep a camera track, a
+Today six streamers (squares, outer tiles, far field, city, trees, real-world data) each keep a camera track, a
 distance sort, a queue, a "what is due" pass and a share of the frame's milliseconds. All of it moves to one structure in
-the `game` module (`kern/stream.h`); JavaScript keeps only what it alone can do: fetch a file, post to a worker.
+the `game` module; JavaScript keeps only what it alone can do: fetch a file, post to a worker.
 
-- **Items.** A piece of a place (a layout chunk, an outer tile, a city tile, a tree cell) is a row: kind, square, level
+- **Items.** A piece of a place (a square of ground, an outer tile, a city tile, a tree cell) is a row: kind, square, level
   drawn, level wanted, what it waits for. Rows sit in a dense grid per kind, so "what is near" walks cells, not maps
   keyed by text.
 - **One track, one scan.** The camera's smoothed track is worked out once a frame. Every kind's reach, level distances
@@ -94,7 +94,7 @@ the `game` module (`kern/stream.h`); JavaScript keeps only what it alone can do:
 
 Order, each one shipped by itself:
 
-1. The scheduler, with the layout on it (the largest, and the one the others wait for).
+1. The scheduler, with the squares on it (the largest, and the one the others wait for).
 2. Outer tiles and far field: heights and colours a whole grid at a time in C++ (`kern/field.cpp`). A tile then takes about
    a millisecond, so it stays on the page and needs no worker.
 3. City and roads. (Done: every building's boxes, `kern/solids.h`: what a shot, a crash, a blast or a sound asks of them
@@ -110,7 +110,7 @@ Order, each one shipped by itself:
    The airfield's moving things, `kern/airfield.h`. The hangar's room and the wind tunnel's, `kern/shed.h` (its smoke: `kern/flow.h`), the railways
    and the river, `kern/tracks.h`, an explosion's flash, `kern/flash.h`, the flight's effects, `kern/effects.h` (its particles; a boat's wake and a rocket's streaks: `kern/trails.h`; the vapour cone, plasma, booms and heat shimmer: `kern/sonic.h`), a fighter's head-up display, `kern/hud.h`, the effects on the whole picture above Low, `kern/screen.h`, a vehicle's painted shadow at Low and Medium, `kern/softShadow.h`. They write the renderer's finished records (`kern/record.h`), which the
    page appends to its packet as they are. A flight has no three.js scene: `src/place.js` lists what stands in it,
-   and only what moves is looked at in a frame. What stands and goes about in the world (the airport, the signs, the bridges, the roads' and layout's structures, the street's furniture, a wrecked building's debris, the parks and landmarks) is
+   and only what moves is looked at in a frame. What stands and goes about in the world (the airport, the signs, the bridges, the street's furniture, a wrecked building's debris, the parks and landmarks) is
    drawn by `kern/things.h`: a layer file hands each mesh over once and says what it is; which of a vehicle's running lights are lit, and its landing lights' drawing, are `kern/nightlamps.h`. What a flight sounds, scores and shows of itself is worked out in C++ and only played or painted by the page: the living world's sounds, the engine voices and the callouts, `kern/heard.h`; the ring race, the landing challenge and the launch pad, `kern/missions.h`; the cockpit's signals and what heavy g does to sight, `kern/cockpit.h`. The landmark bridges are stored models (`src/bridges.js`, baked by `tools/bake/bridges.mjs`: again after a new network bake).
    The building walls' pictures are stored (`assets/walls/`, painted by `tools/bake/walls.py` when the painter or its photographs change); the game only loads them.
    The runways and their lights stay in JavaScript: a frame of
@@ -188,7 +188,7 @@ writes. The page's loading and worker queues stay as they are: place setup is th
 Foundation, then ground, then vehicles, then traffic and people, then streaming and drawing, then what a vehicle's build works out on the device (its crew, the light in its cabin, its parts joined), then stored parts, then the rest.
 Stored parts come late because they save code, not time: over the 22 stock vehicles the parts' own builders are about 3.5% of a build.
 Done: the foundation, the ground and built structures (`kern/world.h`), the vehicles and their debris (`kern/flight.h`), a flight's frame (`kern/play.h`), the cameras (`kern/cameras.h`), the parks (`kern/parks.h`), buildings knocked about and every particle effect (`kern/wreck.h`, `kern/fx.h`), people (`kern/people.h`: the crowd, whoever is on foot, anyone knocked over; how the figures are posed
-is `kern/folk/rig.h`: seats, controls, riders and the gait; the figures themselves, clothes and helmets and all, and their drawing, the rest of `kern/folk/`; the crowd's drawing `kern/throng.h`), street traffic and birds (`kern/traffic.h`), boats, helicopter, circuit plane and signals (`kern/movers.h`), the ground's drawing (`kern/land.h`, `kern/streets.h`, `kern/farland.h`), the far city (`kern/horizon.h`), the near city's drawing (`kern/town.h`), a frame's light, haze and sky (`kern/air.h`), the sky, clouds, rain and snow (`kern/skies.h`), the water (`kern/waters.h`), the airfield's moving things (`kern/airfield.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), the villages' houses (`kern/village.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
+is `kern/folk/rig.h`: seats, controls, riders and the gait; the figures themselves, clothes and helmets and all, and their drawing, the rest of `kern/folk/`; the crowd's drawing `kern/throng.h`), street traffic and birds (`kern/traffic.h`), boats, helicopter, circuit plane and signals (`kern/movers.h`), the ground's drawing (`kern/land.h`, `kern/sheets.h`, `kern/farland.h`), the far city (`kern/horizon.h`), the near city's drawing (`kern/town.h`), a frame's light, haze and sky (`kern/air.h`), the sky, clouds, rain and snow (`kern/skies.h`), the water (`kern/waters.h`), the airfield's moving things (`kern/airfield.h`), which chunks of the layout are wanted, made and drawn (`kern/stream.h`), the city's boxes (`kern/solids.h`), the villages' houses (`kern/village.h`), trees and grass (`kern/woods.h`, `kern/grove.h`), the outer land's
 grids (`kern/field.cpp`), what of it is streamed and when (`kern/geo.h`), the minimap (`kern/minimap.h`; the road graph stays JavaScript
 and hands over a lane when a car first drives it, until the network moves with streaming).
 Ground is first because everything else stands on it. Each step ships on its own with the game playable.

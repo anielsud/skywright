@@ -48,7 +48,7 @@ const refused = (r) => !!r && (r.status === 429 || r.status >= 500);
 // Asked by a message { sky: 'stats', reset } with a port: the counts back on it ({ up_s: how long this worker has run:
 // a worker the browser stopped and started again has lost its counts }).
 const T_UP = Date.now(); let ST = {};
-const grp = (u) => (u.includes('/assets/real/') ? (u.includes('/layout/') ? 'layout' : 'real') : MANAGED.test(u) ? 'assets' : 'code');
+const grp = (u) => (u.includes('/assets/real/') ? 'real' : MANAGED.test(u) ? 'assets' : 'code');
 const st = (u, k, v = 1) => { const G = (ST[grp(u)] ||= {}); G[k] = (G[k] || 0) + v; };
 self.addEventListener('message', (e) => { const d = e.data; if (d?.sky !== 'stats') return; e.ports[0]?.postMessage({ up_s: Math.round((Date.now() - T_UP) / 1000), by: ST }); if (d.reset) ST = {}; });
 // a fetch from the network, counted (st)

@@ -22,7 +22,6 @@
 // instead of the strip, and the signs system puts a lettered face on it (the hook is signBoard()).
 // No World, no three.js: data in, the writer's arrays out (the city worker runs it too).
 import { C, linHex } from './facades.js';
-import { binBounds } from './occlusion.js';
 
 const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }; // (cityBuild.js hash)
 const pick = (a, h) => a[Math.floor(h * a.length) % a.length];
@@ -291,14 +290,6 @@ function fireEscape(M, p, r, a, z, yF, F2, yfV, flV, eave, h, lv, b, RS) { // (a
   if (ultra) rail(() => { const y = ys[0], lh = Math.min(3.2, y - yF - 0.6), t = t1 - 0.5; for (const s of [-0.22, 0.22]) put(t + s, D - 0.35, y - lh, 0.05, lh, 0.05); for (let k = 1; k < 5; k++) put(t, D - 0.35, y - lh + (lh * k) / 5, 0.44, 0.03, 0.03); }); // the drop ladder
   RS.rEscape++;
 }
-// what relief() needs of a building, kept with its writer till its relief is made (realCity.js relStream; the city
-// worker sends it back with the tile): its outline, heights, style and facades' few numbers
-export function reliefDesc(b) {
-  const { st, F2 } = b;
-  return { ...b, P: b.P.map((p) => [p[0], p[1]]), cut: !!b.cut, raised: !!b.raised, part: !!b.part, street: b.street ? b.street.map(Boolean) : null,
-    st: { cell: st.cell, col: st.col, bay: st.bay, glass: !!st.glass, row: !!st.row, prewar: !!st.prewar },
-    F2: F2 ? { cornice: !!F2.cornice, shop: !!F2.shop, gH: F2.gH, band: F2.band, bandCol: F2.bandCol, endDoor: !!F2.endDoor } : null };
-}
 
 // A wall's storefronts (p -> r: the wall seen from outside, Lw long, nb bays of bw from bay u0: the facade program's
 // shops, three bays each round a door, shop k bays 3k-1 .. 3k+1, buildings.js): a pier at each shop's edges (granite or
@@ -365,8 +356,7 @@ export function reliefJob(j, RS, MeshW, FurnK) {
   for (let i = 0; i < n * 3; i += 3) { const x = pos[i], y = pos[i + 1], z = pos[i + 2]; if (x < x0) x0 = x; if (y < y0) y0 = y; if (z < z0) z0 = z; if (x > x1) x1 = x; if (y > y1) y1 = y; if (z > z1) z1 = z; }
   const cx = n ? (x0 + x1) * 0.5 : 0, cy = n ? (y0 + y1) * 0.5 : 0, cz = n ? (z0 + z1) * 0.5 : 0; let m = 0;
   for (let i = 0; i < n * 3; i += 3) { const dx = cx - pos[i], dy = cy - pos[i + 1], dz = cz - pos[i + 2]; m = Math.max(m, dx * dx + dy * dy + dz * dz); }
-  const ob = { userData: {} }; if (ni) binBounds(ob, pos, I, ni, 4);
-  const out = { n, pos, nor: M.nor.slice(0, n * 3), uv: M.uv.slice(0, n * 2), col: M.col.slice(0, n * 3), atl: M.atl.slice(0, n * 4), idx: I, re, sph: [cx, cy, cz, Math.sqrt(m)], occL: ob.userData.occL || null, at, signs: M.signs || null, fe: null };
+  const out = { n, pos, nor: M.nor.slice(0, n * 3), uv: M.uv.slice(0, n * 2), col: M.col.slice(0, n * 3), atl: M.atl.slice(0, n * 4), idx: I, re, sph: [cx, cy, cz, Math.sqrt(m)], at, signs: M.signs || null, fe: null };
   tr.push(out.pos.buffer, out.nor.buffer, out.uv.buffer, out.col.buffer, out.atl.buffer, I.buffer);
   if (K && K.n + K3.n) { // (the close-up's instances after the street's: n2, what the shadow maps draw)
     const n2 = K.n, k = n2 + K3.n;

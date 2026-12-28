@@ -8,7 +8,7 @@
 // then owned here. One program per blend mode; what three compiled as separate programs (a map or not, lit or not,
 // tone mapped or not, vertex / instance colours or not) is picked by parameters, read once per pixel (coherent
 // branches). The lighting is three's standard at Low with the game's envLite (include/light_standard.glsl), as
-// street_low.mat and path_low.mat have it.
+// street_low.mat has it.
 // Outputs (materials.json):
 //   inst_std_low        opaque (signals; plain standard / basic parts)
 //   inst_std_low_mask   masked: three's alphaTest (the traffic's alphaTest 0.5: maskThreshold, per instance too)

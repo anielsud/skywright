@@ -10,4 +10,4 @@ export const OUTPUTS = { /* (by whether the place has squares, never by its name
 };
 export const ID = 'world.squares';
 registerFacts((g, add) => { if (g.flight?.world) add('squares', g.flight.world.squares); });
-drawn(ID, { order: ORDER.ground, bits: BITS.world | BITS.ground, ...onSoil({ there: (ctx, W) => !!W.squares && !!(W.layout?.mats || W.aside), over(ctx, C, W) { nearPhotoOver(W); }, feed(ctx, v, W, frame) { v[0] = ctx.soil.p; v[1] = ctx.stage.p; v[2] = W.squares.ledged ? 1 : 0; nearPhoto(ctx, v, W, frame?.camera); } }) });
+drawn(ID, { order: ORDER.ground, bits: BITS.world | BITS.ground, ...onSoil({ there: (ctx, W) => !!W.squares, over(ctx, C, W) { nearPhotoOver(W); }, feed(ctx, v, W, frame) { v[0] = ctx.soil.p; v[1] = ctx.stage.p; v[2] = W.squares.ledged ? 1 : 0; nearPhoto(ctx, v, W, frame?.camera); } }) });

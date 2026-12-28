@@ -51,7 +51,7 @@ async def stream(cdp, steps):
         await cdp.js(f"""(async () => {{ const F = {S}.F, cam = {S}.rig.cam, SC = await import(new URL('src/stepClock.js', location.href).href);
             SC.stepping(() => {{ for (let i = 0; i < 20; i++) {{ SC.stepTick(1 / 60); F.world.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); F.world.towns?.update(1 / 60, F.world.t, null, cam.position); F.world.flora?.update?.(cam.position); }} }});
             const t0 = performance.now(), L = F.world.later; while (L?.length && performance.now() - t0 < 400) L.shift()();
-            F.world.roadGroup?.userData.update?.(cam.position, 1e5, 3000); return F.world.later?.length || 0; }})()""", timeout=300)
+            return F.world.later?.length || 0; }})()""", timeout=300)
         await asyncio.sleep(1)
 
 

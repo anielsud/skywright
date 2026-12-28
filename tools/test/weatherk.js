@@ -8,7 +8,7 @@ export const cases = () => [{ id: 'islands low', place: 'islands', tier: 'low', 
 
 export async function runCase({ id, place, tier }) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${id}: ${name}`, ok: !!good, why: String(why) });
-  const lazy = globalThis.SKY_LAYOUT_LAZY; let W; globalThis.SKY_LAYOUT_LAZY = false; try { W = (await nodeWorld(place, tier)).world; } finally { if (lazy === undefined) delete globalThis.SKY_LAYOUT_LAZY; else globalThis.SKY_LAYOUT_LAZY = lazy; }
+  const { world: W } = await nodeWorld(place, tier);
   W.bakeShadows = () => {};
   const cam = new THREE.PerspectiveCamera(), vel = new THREE.Vector3(40, 0, 0); cam.position.set(300, W.loc.cloudBase * 0.3, 200);
   const fly = (weather, hour, secs) => { W.setWeather(weather); W.setTime(hour); const thunder = [], X = W.wx, own = X.frame; /* (a flash is told by the frame, how loud and when it is heard is by it: kern/run.h sounds it) */ X.frame = function (...a) { const told = own.apply(this, a); if (told & BOLT) thunder.push({ delay: this.heap[this.at('boltIn', 1)], power: this.heap[this.at('boltPower', 1)] }); return told; }; try { for (let i = 0; i < secs * 10; i++) W.update(0.1, cam, vel); } finally { delete X.frame; } return { rain: !!W.rain.visible, snow: !!W.snow.visible, thunder, sun: W.sun.intensity }; };

@@ -2,7 +2,7 @@
 // and falling buildings ask. HITS answers
 //   at       what is at a point: a tree, a building, or something else solid
 //   open     whether there's a way through a building there: a hole knocked in it, or it is coming down
-//   walls    the walls near a point, as upright boxes: buildings, landmarks, the baked layout's retaining walls; tunnels: those down in a tunnel
+//   walls    the walls near a point, as upright boxes: buildings, landmarks, what a square has standing in it (parts.h)
 //   stems    the tree trunks near a point, for someone on foot
 //   fell     a tree knocked down; lower: a building's height, when it comes down; reset: all standing again
 // Nothing is copied to ask it: the trees (kern/grove.h) and a city's buildings (kern/solids.h) are the session's, made by its module, and read where they
@@ -21,8 +21,8 @@ struct Trunk { double x, y, z, r, h; };
 struct Fell { i32 i, j, k; }; // (a tree: its cell, its number there; a lamp or a post of the new roads, parts.h: its square, -1 less its number there)
 struct Nest { double x, z, ux, uz, r2, y0, y1; i32 first, n; }; struct Nook { double u0, u1, w0, w1, y0, y1; }; // (a small place with solid things on it, a helipad or the marina: looked at within r2 (squared), y0..y1; its boxes in its own frame)
 enum { H_NONE, H_TREE, H_WALL, H_BUILDING }; // (H_BUILDING: one that can be knocked about; H_WALL: anything else solid)
-struct Found { i32 what, k; Fell tree; }; // (k: which building; -2: a landmark or a bridge's deck; -1: none)
-enum { H_MARK = 1 << 28, H_TUBE = 1 << 29, H_PART = 3 << 28, H_LAID = 1 << 30 }; // (Upright.id: a building's number, or from these up: a landmark's, a tunnel wall's, a placed part's (parts.h: by where it stands), a retaining wall's: its chunk's)
+struct Found { i32 what, k; Fell tree; }; // (k: which building; -2: a landmark; -1: none)
+enum { H_MARK = 1 << 28, H_PART = 3 << 28 }; // (Upright.id: a building's number, or from these up: a landmark's, a placed part's (parts.h: by where it stands))
 // (each in the header of what it asks)
 static int groveHit(const grove::Grove* g, V3 p, int k, i32* cell); static void groveStems(const grove::Grove* g, double x, double z, double r, Vec<double>& V);
 static int villageLacks(const vil::Village* v, double x0, double z0, double x1, double z1); static void villageNeed(const vil::Village* v, double x, double z, double r); static V3 villageMid(const vil::Village* v, int k);
@@ -30,7 +30,7 @@ static bool wreckOpen(const Wreck* w, int dk, V3 p); static bool wreckTop(const 
 
 struct Hits {
   const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; i32 built; // (places: town is a village's, built as something comes near; built: all of it is)
-  Solids marks, decks, tubes, laid; Row<double> deck; Row<Upright> tube; Row<Nest> spot; Row<Nook> nook; // (marks: the landmarks' boxes, dk: whose; decks, tubes: by 30 m and 50 m square, which of deck (7 numbers: two ends and half its width) and tube; laid: the baked layout's retaining walls, dk: whose chunk's)
+  Solids marks; Row<Nest> spot; Row<Nook> nook; // (marks: the landmarks' boxes, dk: whose)
   Row<Fell> felled; Row<i32> lows, ks; Row<Upright> got; Row<Trunk> stem; Row<Wall> mine; // (lows: the buildings lowered; the rest: the last answers)
   struct Met { i32 who, id; double t; } met[64]; i32 nMet, who; // (when a car last ran into a wall)
 
@@ -39,14 +39,8 @@ struct Hits {
   void know(int k) { const Stand& t = town->s.p[k]; if (t.odd && t.known != 1) finer(town, k); } // (its own boxes in, if it has any)
   // the building p is in (-1: none, or a landmark is in the way: which: 1)
   int building(V3 p, bool& other) {
-    other = marks.hit(p.x, p.y, p.z, true) >= 0 || under(p); if (other || !town) return -1; need(p.x, p.z, p.x, p.z);
+    other = marks.hit(p.x, p.y, p.z, true) >= 0; if (other || !town) return -1; need(p.x, p.z, p.x, p.z);
     for (int k = town->hit(p.x, p.y, p.z, true); k >= 0; k = town->hit(p.x, p.y, p.z, false)) if (inOwn(*town, k, p.x, p.z)) return k; return -1;
-  }
-  // the underside of a bridge's deck
-  bool under(V3 p) {
-    if (!deck.n || squares::here(p.x, p.z)) return false; /* (the new ground has its bridges in it: squares.h) */ const Solids::Square* c = decks.square((int)fl(p.x / 30), (int)fl(p.z / 30), false); if (!c) return false; double best = -INF;
-    for (int e = 0; e < c->k.n; e++) { const double* s = deck.p + c->k.p[e] * 7; const double dx = s[3] - s[0], dz = s[5] - s[2], L = dx * dx + dz * dz, t = hi(0, lo(1, ((p.x - s[0]) * dx + (p.z - s[2]) * dz) / (L != 0 ? L : 1))), px = s[0] + dx * t - p.x, pz = s[2] + dz * t - p.z; if (px * px + pz * pz > s[6] * s[6]) continue; best = hi(best, s[1] + (s[4] - s[1]) * t); }
-    return p.y < best - 0.4 && p.y > best - 3;
   }
   bool open(int id, V3 p) const { if (id >= H_MARK || !wreck || !town) return false; const int dk = town->s.p[id].dk; return dk >= 0 && wreckOpen(wreck, dk, p); }
   void lower(int k, double h) { Stand& t = town->s.p[k]; if (!t.low) { t.low = 1; t.was = t.h; lows.push(k); } t.h = h; }
@@ -85,26 +79,19 @@ struct Hits {
       for (int e = 0; e < ks.n; e++) { const Stand& t = marks.s.p[ks.p[e]]; got.push({t.x, t.z, t.ux, t.uz, t.hl, t.hw, t.y, t.y + t.h, H_MARK + t.dk, t.odd, 0}); }
     }
     if (placed::has()) { static double d[128 * 8]; const int n = placed::walls(x, z, r, d, 128); for (int e = 0; e < n; e++) { const double* b = d + e * 8; const u32 h = ((u32)(i32)fl(b[0] * 100) * 73856093u ^ (u32)(i32)fl(b[1] * 100) * 19349663u ^ (u32)(i32)fl(b[6] * 100) * 83492791u) * 2654435761u; got.push({b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], H_PART + (i32)(h >> 4), 0, 0}); } }
-    laid.around(x, z, r, [&](int, Stand& t) { if (!far(x, z, t.x, t.z, r + t.hl + t.hw)) got.push({t.x, t.z, t.ux, t.uz, t.hl, t.hw, t.y, t.y + t.h, H_LAID + t.dk, 0, 0}); });
-    return got;
-  }
-  // and a tunnel's (clear: not after the rest)
-  Row<Upright>& tunnels(double x, double z, double r, bool clear) {
-    if (clear) got.n = 0; if (!tube.n || squares::here(x, z)) return got; /* (the new ground's tunnels: their walls are its faces, world.h squareHit) */ const double R = r + 12;
-    for (int i = (int)fl((x - R) / 50); i <= (int)fl((x + R) / 50); i++) for (int j = (int)fl((z - R) / 50); j <= (int)fl((z + R) / 50); j++) if (const Solids::Square* c = tubes.square(i, j, false)) for (int e = 0; e < c->k.n; e++) { const Upright& b = tube.p[c->k.p[e]]; if ((b.x - x) * (b.x - x) + (b.z - z) * (b.z - z) < (R + b.hl) * (R + b.hl)) got.push(b); }
     return got;
   }
   Row<Trunk>& stems(double x, double z, double r) {
     stem.n = 0; if (placed::has()) { static double d[64 * 5]; const int n = placed::posts(x, z, r, d, 64); for (int e = 0; e < n; e++) stem.push({d[e * 5], d[e * 5 + 1], d[e * 5 + 2], d[e * 5 + 3], d[e * 5 + 4]}); } if (!grove) return stem; Vec<double> V; groveStems(grove, x, z, r, V); for (int e = 0; e < V.n; e += 8) { const double* d = V.p + e; if (felled.n && down({(i32)d[5], (i32)d[6], (i32)d[7]})) continue; stem.push({d[0], d[1], d[2], d[3], d[4]}); } return stem;
   }
 
-  // down in a tunnel: under the ground and what is built on it (the new ground knows its tunnels: a road up on piers is none)
+  // down in a tunnel: under the ground and what is built on it (a square knows its tunnels: a road up on piers is none)
   static bool below(V3 p) { return squares::here(p.x, p.z) ? squares::tunnel(p.x, p.z, p.y) : p.y < envTop(p.x, p.z) - 3; }
-  // ---- a car's: those it could meet in the next dt; down in a tunnel, under them, the tunnel's walls instead (#228). by: which vehicle
+  // ---- a car's: those it could meet in the next dt; down in a tunnel, under them, none (#228: the tunnel's own walls are its faces, world.h squareHit). by: which vehicle
   void carWalls(Vehicle& A, double dt, int by) {
     A.B = 0; A.nWall = 0; const Head& h = A.h; if (h.isCar == 0 || h.dead != 0) return; const double r = h.radius + len(V3{h.vx, h.vy, h.vz}) * dt + 2; who = by;
-    const Row<Upright>& L = below({h.xx, h.xy, h.xz}) ? tunnels(h.xx, h.xz, r, true) : walls(h.xx, h.xz, r); mine.n = 0;
-    for (int e = 0; e < L.n; e++) { const Upright& b = L.p[e]; mine.push({b.x, b.z, b.ux, b.uz, b.hl, b.hw, b.y0, b.y1, (double)b.id, (double)b.own, since(by, b.id)}); } A.B = mine.p; A.nWall = mine.n;
+    const bool down = below({h.xx, h.xy, h.xz}) ; mine.n = 0;
+    if (!down) { const Row<Upright>& L = walls(h.xx, h.xz, r); for (int e = 0; e < L.n; e++) { const Upright& b = L.p[e]; mine.push({b.x, b.z, b.ux, b.uz, b.hl, b.hw, b.y0, b.y1, (double)b.id, (double)b.own, since(by, b.id)}); } } A.B = mine.p; A.nWall = mine.n;
   }
   double since(int by, int id) const { for (const Met& m : met) if (m.who == by && m.id == id) return m.t; return -1; }
   void meet(int id, double t) { for (Met& m : met) if (m.who == who && m.id == id) { m.t = t; return; } met[nMet] = {who, id, t}; nMet = (nMet + 1) & 63; } // (it counts for 0.3 s: far fewer than these)
@@ -119,27 +106,14 @@ EX(hiGive) void hiGive(const grove::Grove* g, Solids* town, const vil::Village* 
 static void emptied(Solids& S) { S.free(); memset((void*)&S, 0, sizeof S); }
 // the landmarks' boxes, instead of those there were: x, z, ux, uz, hl, hw, foot, height, whose, whether that has several
 EX(hiMarks) void hiMarks(const double* d, int n) { emptied(HITS.marks); for (int k = 0; k < n; k++, d += 10) { const int e = HITS.marks.add(d, d[6], d[6] + d[7], 0, (int)d[8], d[9] != 0, -1, 0); HITS.marks.s.p[e].h = d[7]; } }
-EX(hiDecks) void hiDecks(const double* d, int n) {
-  emptied(HITS.decks); HITS.deck.n = 0; for (int k = 0; k < n * 7; k++) HITS.deck.push(d[k]);
-  for (int k = 0; k < n; k++, d += 7) for (int i = (int)fl((lo(d[0], d[3]) - d[6]) / 30); i <= (int)fl((hi(d[0], d[3]) + d[6]) / 30); i++) for (int j = (int)fl((lo(d[2], d[5]) - d[6]) / 30); j <= (int)fl((hi(d[2], d[5]) + d[6]) / 30); j++) HITS.decks.square(i, j, true)->k.push(k);
-}
-EX(hiTubes) void hiTubes(const double* d, int n) { emptied(HITS.tubes); HITS.tube.n = 0; for (int k = 0; k < n; k++, d += 8) { HITS.tube.push({d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], H_TUBE + k, 0, 0}); HITS.tubes.square((int)fl(d[0] / 50), (int)fl(d[1] / 50), true)->k.push(k); } }
 // the small places: s: x, z, ux, uz, r, y0, y1, how many boxes; b: those
 EX(hiSpots) void hiSpots(const double* s, int n, const double* b) { HITS.spot.n = HITS.nook.n = 0; for (int k = 0; k < n; k++, s += 8) { HITS.spot.push({s[0], s[1], s[2], s[3], s[4] * s[4], s[5], s[6], HITS.nook.n, (i32)s[7]}); for (int i = 0; i < (int)s[7]; i++, b += 6) HITS.nook.push({b[0], b[1], b[2], b[3], b[4], b[5]}); } }
-// a layout chunk's retaining walls, instead of those it had (S: n segments of `each` numbers, src/layout/walls.js SEG_N: its ends, its normal, its top and foot at each, how far out its faces are): a box along each, between its faces, foot to top
-EX(hiLaid) void hiLaid(int chunk, const float* S, int n, int each) {
-  HITS.laid.drop(chunk + 1); for (int k = 0; k < n; k++, S += each) {
-    const double ax = S[0], az = S[1], bx = S[2], bz = S[3], l = hyp2(bx - ax, bz - az), mid = ((double)S[10] + S[11]) / 2; if (l < 1e-3) continue;
-    const double b[6] = {(ax + bx) / 2 + S[4] * mid, (az + bz) / 2 + S[5] * mid, (bx - ax) / l, (bz - az) / l, l / 2 + 0.05, ((double)S[11] - S[10]) / 2}; HITS.laid.add(b, lo(S[7], S[9]), hi(S[6], S[8]), chunk + 1, chunk, false, -1, 0);
-  }
-}
-EX(hiLaidAll) int hiLaidAll() { return HITS.laid.count; }
 EX(hiLower) void hiLower(int k, double h) { HITS.lower(k, h); }
 EX(hiReset) void hiReset() { HITS.reset(); }
-// for a look from outside (the launch pad's place, tools and tests): O: what is there (H_*), which; a tree's cell and number. Walls: O: where; f: 1 tunnels too, 2 only those
+// for a look from outside (the launch pad's place, tools and tests): O: what is there (H_*), which; a tree's cell and number. Walls: O: where
 EX(hiAt) int hiAt(double x, double y, double z, int trees) { Found f; HITS.at({x, y, z}, trees, f); FL.O[0] = f.what; FL.O[1] = f.k; FL.O[2] = f.tree.i; FL.O[3] = f.tree.j; FL.O[4] = f.tree.k; return f.what; }
 EX(hiOpen) int hiOpen(int k, double x, double y, double z) { return HITS.open(k, {x, y, z}); }
-EX(hiWalls) int hiWalls(double x, double z, double r, int f) { if (f != 2) HITS.walls(x, z, r); if (f) HITS.tunnels(x, z, r, f == 2); FL.O[0] = (double)(uptr)HITS.got.p; return HITS.got.n; }
+EX(hiWalls) int hiWalls(double x, double z, double r) { HITS.walls(x, z, r); FL.O[0] = (double)(uptr)HITS.got.p; return HITS.got.n; }
 EX(hiStems) int hiStems(double x, double z, double r) { areset(); HITS.stems(x, z, r); FL.O[0] = (double)(uptr)HITS.stem.p; return HITS.stem.n; }
 EX(hiFell) int hiFell(int i, int j, int k) { return HITS.fell({i, j, k}); }
 EX(hiCount) int hiCount(int q) { return q ? HITS.lowered() : HITS.felled.n; }

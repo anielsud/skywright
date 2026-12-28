@@ -48,19 +48,18 @@ function budget(ok) {
 // ---- jobs that are broken
 async function broken(ok) {
   const jobs = [], inTurn = []; { // real ones, as they were handed in
-    const run = J.Runner.prototype.run, { layoutK } = await import('../../src/layout/layoutK.js'), { chunksOf, jobOf } = await import('./layoutkern.js'), { hiGrid } = await import('./layoutcheck.js'), fits = await import('./fits.js'); const got = new Map();
+    const run = J.Runner.prototype.run, fits = await import('./fits.js'); const got = new Map();
     J.Runner.prototype.run = function (kind, b, ext = []) { const L = got.get(kind) || got.set(kind, []).get(kind), j = { kind, b: b.slice(), ext: ext.map((e) => (e ? new Uint8Array(e.buffer || e, e.byteOffset || 0, e.byteLength).slice() : null)) }; if (L.length < 3) L.push(j); if ([J.CITY, J.LOW, J.TALL].includes(kind) && !ext.length) inTurn.push(j); return run.call(this, kind, b, ext); };
     try {
-      const { dir, ix, list } = chunksOf('canyon', 4), H = hiGrid('canyon'); for (const level of ['fine', 'coarse']) layoutK(jobOf('canyon', dir, ix, list.find((e) => e.file && e.pm), level, H));
       { const file = (d) => new Uint8Array(readFileSync(`${REPO}${A}nyc/squares/${d}/-10_-1.gz`)), held = J.openSquare(file('f'), -10, -1, 1, false); for (const [far, d] of ['n', 'f', 't', 'p'].entries()) J.inPlace('square')({ z: file(d), a: -10, c: -1, far, sea: 0, names: 4000, held: far ? null : held }); }
       await fits.runCase({ id: 'built as the file says' }); await fits.runCase({ id: 'on a slope: medium' });
     } finally { J.Runner.prototype.run = run; }
     for (const L of got.values()) jobs.push(...L);
   }
-  const N = 64, half = 640, H = shareable(Float32Array, (N + 1) ** 2); for (let k = 0; k < H.length; k++) H[k] = 5 + Math.sin(k); const cut = { i: 1, j: 0, segs: 4, n: 5, x0: 640, z0: 0, st: 160, H: new Float32Array(25).fill(3) }, G = Object.assign(new Ground({ H, N, half, step: 2 * half / N, Hh: null, hR: 0, hStep: 1, lsize: 0 })); G.rs = null;
-  const told = J.groundIn(G, [], 640, [cut]).map((o) => ({ kind: J.GROUND, b: o.b, ext: o.ext.map((e) => (e ? new Uint8Array(new Uint8Array(e.buffer, e.byteOffset, e.byteLength)) : null)) })); jobs.push(...told);
+  const N = 64, half = 640, H = shareable(Float32Array, (N + 1) ** 2); for (let k = 0; k < H.length; k++) H[k] = 5 + Math.sin(k); const cut = { i: 1, j: 0, segs: 4, n: 5, x0: 640, z0: 0, st: 160, H: new Float32Array(25).fill(3) }, G = Object.assign(new Ground({ H, N, half, step: 2 * half / N, Hh: null, hR: 0, hStep: 1, lsize: 0 }));
+  const told = J.groundIn(G, 640, [cut]).map((o) => ({ kind: J.GROUND, b: o.b, ext: o.ext.map((e) => (e ? new Uint8Array(new Uint8Array(e.buffer, e.byteOffset, e.byteLength)) : null)) })); jobs.push(...told);
   jobs.push({ kind: J.RAIL, b: J.block([Float64Array.of(0, 0, 640), Int32Array.of(4, 0, 3, 1), Float64Array.of(10, 10, 60, 40, 120, 60, 200, 60, 30, 300, 90, 310, 160, 330), ...Array(13).fill(null)]), ext: [] });
-  const kinds = new Set(jobs.map((j) => j.kind)); ok('real jobs to break', [J.GROUND, J.CHUNK, J.SQUARE, J.CITY, J.LOW, J.TALL].every((k) => kinds.has(k)), [...kinds]);
+  const kinds = new Set(jobs.map((j) => j.kind)); ok('real jobs to break', [J.GROUND, J.SQUARE, J.CITY, J.LOW, J.TALL].every((k) => kinds.has(k)), [...kinds]);
   const R = mulberry32(3), int = (k) => Math.floor(R() * k), traps = [], ends = [0, 0, 0, 0], run = new J.Runner(), trap = /unreachable|out of bounds|RuntimeError|indirect call|divide|RangeError/, go = (what, j) => { const E = run.E, r = run.run(j.kind, j.b, j.ext); ends[r.end]++; if (r.end === J.BAD && (trap.test(r.why) || !r.why)) traps.push(`kind ${j.kind}, ${what}: ${r.why.split('\n')[0]}`); if (E && !run.E) run.run(J.GROUND, told[0].b, told[0].ext); return r; };
   const same = (a, b) => a.end === b.end && a.bufs.length === b.bufs.length && a.bufs.every((x, k) => Buffer.compare(Buffer.from(new Uint8Array(x)), Buffer.from(new Uint8Array(b.bufs[k]))) === 0);
   for (const j of jobs) {
@@ -70,7 +69,6 @@ async function broken(ok) {
     j.ext.forEach((e, q) => { if (!e) return; for (let k = 0; k < 12; k++) go(`what lies elsewhere (${q}) cut short`, { ...j, ext: j.ext.map((x, i) => (i === q ? e.slice(0, k ? int(e.length / 8) * 8 : 0) : x)) }); go(`what lies elsewhere (${q}) not there`, { ...j, ext: j.ext.map((x, i) => (i === q ? null : x)) }); });
     if (j.ext.length) go('nothing that lies elsewhere', { ...j, ext: [] });
     if (j.kind === J.SQUARE) for (let k = 0; k < 40; k++) { const e = j.ext[0].slice(); for (let q = 0; q < 3; q++) e[int(e.length)] = int(256); go('its file changed', { ...j, ext: [e] }); }
-    if (j.kind === J.CHUNK) for (let k = 0; k < 120; k++) { const b = j.b.slice(), at = new Int32Array(b.buffer, 0, 1)[0], q = [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 65][int(34)], D = new Float64Array(b.buffer, at, 73); D[q] = [NaN, -1, 1e6 - 1, 1e12, 2 ** 40 * 9, D[q] + 1e7, Infinity, 5e5][int(8)]; go(`its number ${q}: ${D[q]}`, { ...j, b }); }
   }
   for (const kind of [-1, 14, 99]) go('no such kind', { kind, b: new Uint8Array(64), ext: [] }); for (let kind = 0; kind < 14; kind++) { go('nothing in it', { kind, b: new Uint8Array(0), ext: [] }); go('noughts', { kind, b: new Uint8Array(256), ext: [] }); go('ones', { kind, b: new Uint8Array(256).fill(255), ext: [] }); }
   ok('refused, never a trap', !traps.length && ends[J.BAD] > 1000, traps.length ? `${traps.length}: ${[...new Set(traps)].slice(0, 6).join(' | ')}` : `${ends[J.BAD]} refused, ${ends[J.DONE]} done all the same, ${ends[J.ASKS]} asked, ${ends[J.CANT]} not possible`);

@@ -13,9 +13,9 @@
 #include "movers.h"
 #include "craft.h"
 #include "people.h"
-#include "stream.h"
+#include "window.h"
 #include "queue.h"
-#include "streets.h"
+#include "land.h"
 #include "farland.h"
 #include "horizon.h"
 #include "trees.h"
@@ -52,8 +52,6 @@ namespace thinning {
 #pragma pop_macro("EX")
 #include "build/coats.h"
 #include "things.h"
-#include "roadTiles.h"
-#include "chunks.h"
 #include "waters.h"
 #include "spill.h"
 #include "tracks.h"
@@ -81,7 +79,6 @@ namespace thinning {
 #include "hangar.h"
 #include "cars.h"
 #include "crowd.h"
-#include "roadStart.h"
 #include "yard.h"
 #include "thumb.h"
 #include "peers.h"
@@ -98,11 +95,6 @@ static void say(const Hit& h) { FL.O[0] = h.t; FL.O[1] = h.n.x; FL.O[2] = h.n.y;
 EX(worldSet) void worldSet(const double* d, const i32* n, const u8* cover) { WLD.water = d[0]; WLD.rwyH = d[1]; WLD.snow = d[2]; WLD.cx = d[3]; WLD.cz = d[4]; WLD.csize = d[5]; WLD.desert = n[0]; WLD.cn = n[1]; WLD.cover = cover; }
 EX(padSet) void padSet(const double* d, int on) { Pad& P = WLD.pad; P.on = on; if (on) memcpy(&P.x, d, 17 * 8); }
 EX(shapeAdd) void shapeAdd(const double* R, int n, double cell) { if (WLD.nsh < 512) WLD.sh[WLD.nsh++] = shapeOf(R, n, cell); }
-// the decks and tubes of the road cells, once the roads are in (roadsSet)
-EX(decksSet) void decksSet() {
-  Roads* R = GND.rs; if (!R) return; int nc = R->nC * R->nC; WLD.dstart = (i32*)halloc((nc + 1) * 4); int n = 0;
-  for (int pass = 0; pass < 2; pass++) { n = 0; for (int c = 0; c < nc; c++) { WLD.dstart[c] = n; for (int k = R->start[c]; k < R->start[c + 1]; k++) if ((int)R->seg[R->ids[k] * 9 + 7] & 1) { if (pass) WLD.dids[n] = R->ids[k]; n++; } } WLD.dstart[nc] = n; if (!pass) WLD.dids = (i32*)halloc(n * 4 + 4); }
-}
 EX(at) void at(double x, double z, double y) { say(groundAt(x, z, y)); }
 EX(top) double top(double x, double z) { return maxGround(x, z); }
 EX(ray) int ray(double ox, double oy, double oz, double dx, double dy, double dz, double L) { Hit h; if (!surfRay({ox, oy, oz}, {dx, dy, dz}, L, h)) return 0; say(h); return 1; }
@@ -146,12 +138,12 @@ EX(trAt) uptr trAt(Street* S, int q) { switch (q) { case 0: return (uptr)S->C; c
 EX(trShape) void trShape(Street* S, int k, double r) { S->out[k].r = r; }
 EX(trJoin) void trJoin(Street* S, int lane, int car) { S->join(lane, car); }
 EX(trPlace) int trPlace(Street* S, int car, int lane, double s) { return S->place(car, lane, s); }
-EX(trPoint) void trPoint(Street* S, int lane, double s, int rough, int surf) { V3 p, d; const i32 was = S->surf; S->surf = surf; S->point(lane, s, p, d, 0, rough); S->surf = was; put(FL.O, p); put(FL.O + 3, d); }
+EX(trPoint) void trPoint(Street* S, int lane, double s) { V3 p, d; S->point(lane, s, p, d, 0); put(FL.O, p); put(FL.O + 3, d); }
 EX(trCars) int trCars(Street* S, int lane, i32* to) { Lane& L = *S->lanes[lane]; for (int k = 0; k < L.nq; k++) to[k] = L.q[k]; return L.nq; }
 EX(trNear) int trNear(Street* S, i32* to) { int n = 0; for (int k = 0; k < S->nNear; k++) { Lane& L = *S->lanes[S->nearL[k]]; for (int j = 0; j < L.nq; j++) to[n++] = L.q[j]; } return n; }
 EX(trParked) void trParked(Street* S) { S->pDirty = 1; }
-// f: 1 there is a camera (x, y, z), 2 the layout's surface is in, 4 night, 8 nobody is looking yet; clock: ways.h's
-EX(trStep) int trStep(Street* S, double dt, int f, double x, double y, double z, double clock) { S->fresh = f >> 3 & 1; S->clock = clock; S->ways(false); S->cam = f & 1; S->surf = f >> 1 & 1; S->night = f >> 2 & 1; S->camx = x; S->camy = y; S->camz = z; return S->update(dt); }
+// f: 1 there is a camera (x, y, z), 4 night, 8 nobody is looking yet; clock: ways.h's
+EX(trStep) int trStep(Street* S, double dt, int f, double x, double y, double z, double clock) { S->fresh = f >> 3 & 1; S->clock = clock; S->ways(false); S->cam = f & 1; S->night = f >> 2 & 1; S->camx = x; S->camy = y; S->camz = z; return S->update(dt); }
 EX(trBirds) void trBirds(Street* S, double dt, int cam, double x, double y, double z) { S->cam = cam; S->camx = x; S->camy = y; S->camz = z; S->fly(dt); }
 EX(trDraw) void trDraw(Street* S, const double* planes) { S->draw(planes); }
 EX(trLoosen) void trLoosen(Street* S, int car) { S->loosen(car); }
@@ -171,8 +163,9 @@ EX(crHits) Met* crHits(Crowd* C, double t, const Body* B, double r, double x, do
 // someone out of the crowd while they're down (-> their chunk's stamp), and back in it: as they were (up 0), or where they stood up (x, y, z, heading, the time)
 EX(crHide) int crHide(Crowd* C, int plot, int i) { Plot& B = C->B[plot]; B.P[i * 16 + 10] = 0; C->moved(B); return B.stamp; }
 EX(crShow) void crShow(Crowd* C, int plot, int stamp, int i, double h, const double* up) {
-  Plot& B = C->B[plot]; if (!B.done || B.stamp != stamp) return; float* P = B.P + i * 16; P[10] = (float)h; C->moved(B); if (!up) return; if (P[9] < 0) P[7] = P[9] = 0; /* (one who was crossing: stands where it got up) */ const double ux = -fsin(up[3]), uz = -fcos(up[3]), sp = P[7], len = hi(P[3], 0.001);
+  Plot& B = C->B[plot]; if (!B.done || B.stamp != stamp) return; float* P = B.P + i * 16; P[10] = (float)h; C->moved(B); if (!up) return; if (P[9] < 0) P[3] = P[7] = P[8] = P[9] = 0; /* (one who was crossing: stands where it got up) */ const double ux = -fsin(up[3]), uz = -fcos(up[3]), sp = P[7], len = hi(P[3], 0.001);
   P[0] = (float)up[0]; P[1] = (float)up[1]; P[2] = (float)up[2]; P[4] = (float)ux; P[5] = (float)uz; P[6] = 0; P[11] = (float)jatan2(ux, uz); if (sp > 0.001) P[8] = (float)-around1(up[4] * sp, 2 * len); // (walking on, from the start of its stretch)
+  for (int c = 0; c < B.nC; c++) { Cell& q = B.C[c]; if (i < q.p0 || i >= q.p0 + q.n) continue; const double m = sp > 0.001 ? len : 0; q.out = hi(q.out, hi(hi(ab(up[0] - q.x), ab(up[0] + ux * m - q.x)), hi(ab(up[2] - q.z), ab(up[2] + uz * m - q.z)))); break; } // (thrown clear of where its cell's people go: still to be met there)
 }
 // on foot: f: 1 running, 2 a jump; the parked vehicle (0 none), the crowd (0 none) and its time
 EX(wkStep) void wkStep(Foot* F, double dt, double mx, double mz, int f, const Body* B, Crowd* C, double t) { const Round R = roundAt(F->x.x, F->x.z, 1.3 + 7 * dt, B); const int n = (int)hi(1, __builtin_ceil(dt / (1.0 / 60))); for (int k = 0; k < n; k++) walk(*F, dt / n, mx, mz, f & 1, f & 2, R, C, t); }
@@ -189,52 +182,6 @@ EX(dlJoints) void dlJoints(const V3* p, const Qt* q, const double* M, double thi
 EX(dlBones) void dlBones(const Doll* D, const double* M, V3* p, Qt* q) { bonesOf(D->P, M, p, q); }
 // how far its links are off their lengths. O: the largest share, the most in metres (tests)
 EX(dlStretch) void dlStretch(const Doll* D) { FL.O[0] = FL.O[1] = 0; for (int k = 0; k < NL; k++) { const double d = ab(D->gap(LINK[k][0], LINK[k][1]) - D->link[k]); FL.O[0] = hi(FL.O[0], d / D->link[k]); FL.O[1] = hi(FL.O[1], d); } }
-// ---- what of the place is wanted near the camera (src/streamK.js)
-// d: a piece's size, the reaches (Reach), i0, j0; is: which pieces there are, n x n
-EX(stNew) Stream* stNew(const double* d, int n, const u8* is) {
-  Stream* s = (Stream*)halloc(sizeof(Stream)); memset(s, 0, sizeof *s); s->S = d[0]; s->r = {d[1], d[2], d[3], d[4]}; s->i0 = (i32)d[5]; s->j0 = (i32)d[6]; s->n = n; s->p = (Patch*)halloc(n * n * sizeof(Patch)); memset(s->p, 0, n * n * sizeof(Patch)); s->mask = (u8*)halloc(n * n); memset(s->mask, 0, n * n);
-  for (int k = 0; k < n * n; k++) s->p[k].is = is[k]; s->sx = s->sz = s->dx = s->dz = 1e18; s->wx = s->wz = -(1 << 30); s->dirty = 1; return s;
-}
-EX(stFree) void stFree(Stream* s) { s->free(); hfree(s); }
-EX(stLook) int stLook(Stream* s, double x, double z, double t) { s->look(x, z, t); const bool f = s->squared() && s->fineWindow(); return s->window() || f; } // (1: the window moved)
-EX(stStart) void stStart(Stream* s, double x, double z) { s->x = x; s->z = z; s->vx = s->vz = s->vt = 0; s->sx = s->sz = 1e18; s->dirty = 1; s->window(); } // (a flight's start: no speed, everything looked at again)
-EX(stScan) int stScan(Stream* s, int drops) { return s->scan(drops); }
-EX(stOut) i32* stOut(Stream* s) { return s->out.p; }
-EX(stHeld) void stHeld(Stream* s, int k, int in) { if (!s->p[k].held) s->left++; s->p[k].held = in ? 2 : 1; } // (1: its file on the way, 2: in)
-EX(stWait) void stWait(Stream* s, int k, int on) { s->p[k].wait = (u8)on; }
-EX(stNeed) void stNeed(Stream* s, int k, int on) { if (k >= 0) s->p[k].need = (u8)on; else for (int i = 0; i < s->n * s->n; i++) s->p[i].need = 0; }
-EX(stAsk) int stAsk(Stream* s, int k, int lv, double t) { return s->ask(k, lv, t); }
-EX(stNext) int stNext(Stream* s, int sparing) { return s->next(sparing, FL.O); }
-EX(stQueue) int stQueue(Stream* s) { return s->q.n; }
-EX(stHave) void stHave(Stream* s, int k, int lv) { s->p[k].have |= lv; s->dirty = 1; }
-EX(stDue) int stDue(Stream* s, int fades, double t) { return s->due(fades, t); }
-EX(stLater) void stLater(Stream* s) { s->dirty = 1; }
-EX(stShow) void stShow(Stream* s, int k, int lv, int fade) { s->show(k, lv, fade); }
-EX(stFades) int stFades(Stream* s) { return s->fading.n; }
-EX(stFade) void stFade(Stream* s, double t) { s->fadeOn(t); }
-EX(stFading) i32* stFading(Stream* s) { return s->fading.p; }
-EX(stStep) int stStep(Stream* s, int k) { return s->p[k].fstep; }
-EX(stAsked) int stAsked(Stream* s, int k) { return s->p[k].asked; }
-EX(stLate) void stLate(Stream* s, double t) { s->late(t, FL.O); }
-EX(stMark) void stMark(Stream* s, int k, int on) { s->mark(k, on); }
-EX(stMask) u8* stMask(Stream* s) { return s->mask; }
-EX(stBits) u32* stBits(Stream* s) { if (!s->squared()) return s->bits; s->fineWindow(); return s->fine; } // (stCells of them a side, stCell m each)
-EX(stCells) int stCells(Stream* s) { return s->squared() ? FINE_N : WIN_N; }
-EX(stCell) double stCell(Stream* s) { return s->squared() ? FINE_M : s->S; }
-EX(stWin) int stWin(Stream* s, int q) { return q == 0 ? (s->squared() ? s->fx : s->wx) : q == 1 ? (s->squared() ? s->fz : s->wz) : s->ver; }
-EX(stCovered) int stCovered(Stream* s, double x0, double z0, double x1, double z1) { return s->covered(x0, z0, x1, z1); }
-EX(stPrint) u32 stPrint(Stream* s, double x0, double z0, double x1, double z1) { return s->print(x0, z0, x1, z1); } // (tests)
-EX(stPrio) double stPrio(Stream* s, int k, int lv) { return s->prio(k, lv); }
-EX(stDrop) void stDrop(Stream* s, int k) { s->drop(k); }
-}
-namespace land {
-// a road tile's ribbons out of its block (roadTiles.h), in the order the tile was put together. skins: roads.h's slots' (tarmac, shoulder, pavement, -, deck, path, skirt; -1: not drawn)
-static int laRoad(Land* l, const u8* B, const i32* skins) {
-  int at[7], n = 0; for (int q = 0; q < 7; q++) { if (skins[q] < 0 || !countIn(B, 8 + q * 8)) continue; int k = n++; const int o = inBlock<i32>(B, 15 + q * 8)[0]; for (; k && inBlock<i32>(B, 15 + at[k - 1] * 8)[0] > o; k--) at[k] = at[k - 1]; at[k] = q; }
-  for (int k = 0; k < n; k++) { const int s = 8 + at[k] * 8, nv = countIn(B, s) / 3; const float* A[5]; for (int e = 0; e < 5; e++) A[e] = inBlock<float>(B, s + e); const double* d = inBlock<double>(B, s + 6); float b[6]; for (int e = 0; e < 6; e++) b[e] = (float)d[e];
-    l->ribbon(skins[at[k]], nv, A, inBlock<u8>(B, s + 5), countIn(B, s + 5), nv > 65535, b, inBlock<i32>(B, s + 7)[1], true, 0, d); }
-  return n;
-}
 }
 namespace game {
 // the far terrain (farland.h; src/gfx/layers/farfield.js)
@@ -392,7 +339,6 @@ EX(thingsRows) void thingsRows(Things* t, int n, const float* M) { t->rowsOf(n, 
 EX(thingsVehicle) int thingsVehicle(Things* t, int coat, const i32* n, const void* A, const void* ix, const void* R, const double* M, const float* boxes, const float* round, double err, const float* at) { return t->vehicle(coat, (const painting::Attr*)A, ix, n[0], (const painting::Range*)R, n[1], M, boxes, (const Box*)round, err, n[2], at); }
 // a shape's places, where they never change: n matrices; rank: its place among what's seen through
 EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int rank) { t->stands(item, n, M, rank); }
-// the layout's walls and railways (lining.h). rail: 4 bytes each of the sleepers and the steel; what: L_WALL.., the sleepers' L_NEAR, the steel's after it
 
 }
 #include "show.h"
@@ -414,30 +360,11 @@ EX(thingsStand) void thingsStand(Things* t, int item, int n, const float* M, int
 namespace nature {
 #include "field.cpp"
 }
-#include "netPage.h"
-#include "earcut.h"
-namespace roadnet {
-#include "net.cpp"
-}
-#undef N
-#undef OUT
-#undef LG
-#undef LN
-#undef JO
-#undef BX
-#undef CO
-#undef CN
-#undef CV
-#undef cIx
-#undef NF
-#undef netBad
 #include "here.h"
-#include "placeNet.h"
 #include "placeCity.h"
 #include "place.h"
 #include "waterBed.h"
 #include "squareRun.h"
-#include "laying.h"
 #include "placeSteps.h"
 #include "placeSoil.h"
 #include "placeWaters.h"
@@ -451,7 +378,6 @@ namespace roadnet {
 #include "landmarks.h"
 #include "placeRest.h"
 #include "placeWhole.h"
-#include "roadFlow.h"
 #include "cityShown.h"
 #include "outing.h"
 #include "parked.h"

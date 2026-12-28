@@ -54,8 +54,8 @@ export async function runCase(c) {
       const spawn = () => ac.spawn(env, new THREE.Vector3(spots.x, 0, spots.z || 0), 0, air ? { air: true, alt: 900, speed: 90 } : {}); spawn(); ac.engineRunning = true;
       let late = 0;
       const w = { heightAt: (x, z) => world.heightAt(x, z), stunts: { where: () => (late % 7 < 3 ? null : { site: 'park', feature: `ramp ${late % 16}`, loop_progress: (late % 9) / 8, x: late % 11 - 5.5, z: 3 }) },
-        towns: { city: { lowR: 2000, lateLow: (x, z, D) => Math.floor(Math.abs(Math.sin(x * 0.013 + z * 0.007 + late) * (D / 200))) } }, layout: { lateNow: (x, z, D) => ({ bare: (late + D) % 5 === 0 ? 1 : 0, coarse: (late + D) % 3 === 0 ? 2 : 0 }) }, flora: { lateNow: (x) => ({ late: late % 4, thin: (late * 3) % 5, q: Math.abs(x) % 9 }) } };
-      if (flight === 1) delete w.towns.city, delete w.layout, delete w.flora;
+        towns: { city: { lowR: 2000, lateLow: (x, z, D) => Math.floor(Math.abs(Math.sin(x * 0.013 + z * 0.007 + late) * (D / 200))) } }, flora: { lateNow: (x) => ({ late: late % 4, thin: (late * 3) % 5, q: Math.abs(x) % 9 }) } };
+      if (flight === 1) delete w.towns.city, delete w.flora;
       const track = { location: 'islands', realism: 'arcade', mode: 'free', start: 'runway', time_of_day: 11, weather: 'clear', online: false, plane: `${design.name} "é"`, kind: c.kind, engine: true, design_hash: 'a1b2', base: null };
       const fn = { ac, world: w, track: { ...track }, kind: c.kind, t: 0 }; clock.t += 500;
       Object.assign(N.perf, { fps: 60, level: flight, scale: 1, slow: false }), (N.net.count = flight), (N.tier = autoTier);

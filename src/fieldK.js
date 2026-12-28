@@ -1,5 +1,5 @@
-// The natural ground in compiled code (kern/field.cpp, over a place's own data, kern/placeData.h): World.rawHeight and RealData.height a whole grid a call, the
-// layout's lattices, the terrain's bake from them, and all the land past the core map (OuterK: kern/outer.h). All of it lies in the game's
+// The natural ground in compiled code (kern/field.cpp, over a place's own data, kern/placeData.h): World.rawHeight and RealData.height a whole grid a call,
+// the terrain's bake from them, and all the land past the core map (OuterK: kern/outer.h). All of it lies in the game's
 // own memory (worldK.js landE): a place's grids and photographs (realworld.js RealData), what is streamed of both past them (geostream.js), and what is made of them here.
 import { putIn } from './kernMod.js';
 import { landE } from './worldK.js';
@@ -36,13 +36,6 @@ export function heightGrid(w, out, { x0, z0, sx, sz = sx, i0 = 0, j0 = 0, ni, nj
 }
 // World.rawHeight at a point: the place's height with the airport, its landside road and the stunt sites levelled
 export function rawHeight(w, x, z) { const F = fieldOf(w.real); if (F.of !== w || F.plan !== w.stuntPlan) F.place(w); return F.E.pdRaw(F.p, x, z); }
-// layout/rules.js latticeHeights, compiled: the hi grid's points of a chunk's lattice, then the measured ground's residuals between them
-export function latticeK(w, grid, lat) {
-  const F = fieldOf(w.real); if (!F) throw new Error(`${w.loc.id}: no heights from assets/real/${w.loc.id}/`);
-  const f = grid.f || 0, n = lat.ni * lat.nj + (f ? ((lat.ni - 1) * f + 1) * ((lat.nj - 1) * f + 1) : 0), R = f ? w.real.fine : null, p = F.room(n * 4); F.place(w);
-  F.E.latticeGrid(F.p, grid.x0, grid.z0, grid.sp, lat.i0, lat.j0, lat.ni, lat.nj, w.waterLevel, f, R?.x0 || 0, R?.z0 || 0, R?.sp || 0, p);
-  const G = new Float32Array(F.b, p, n).slice(); F.E.hfree(p); return G;
-}
 
 // ---- the land past the core map (kern/outer.h), of World w: a slice at a time, by tiles.js. far: the far land's reach, tiles
 export class OuterK {

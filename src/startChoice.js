@@ -46,8 +46,8 @@ export function chooseStart(st, cfg, w) {
   return { start: s === IDS.length ? site.kind : IDS[s] ?? cfg.start, spawn: SPAWNS[spawn], site: atSite ? site : null, park: atPark ? park : null, wpark: atArch ? wpark : null, at: at === 1 ? site : at === 2 ? water : null };
 }
 
-// Where a flight will start, about ([x, z]), before the place's data is in: the layout's chunks round it are fetched and
-// meshed while the World is built (main.js startFlight). Wrong, that work is wasted and done again behind the loading
+// Where a flight will start, about ([x, z]), before the place's data is in: the squares round it are fetched and
+// made ready while the World is built (main.js startFlight). Wrong, that work is wasted and done again behind the loading
 // screen: a start in the air was guessed at the airfield, 2 km from where it is, ~8 s of the tablet's settle (#642).
 // st: the vehicle's stats; rwy: { x, len }. In the air: the side main.js planAirStart / planApproach try first.
 const OTHER_END = { lauterbrunnen: 1 | 2 }; // the baked places where those planners choose the runway's other end: 1 for a landing, 2 for a helicopter (tools/test/startchoice.js checks)

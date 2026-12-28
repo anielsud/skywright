@@ -5,12 +5,7 @@ import { WorldK } from './worldK.js';
 import { SolidsK, finerSay } from './solidsK.js';
 import { HomesK } from './homesK.js';
 import { FACADE_CUT } from './cityShared.js';
-import { SETBACK } from './setback.js';
-import { VERGE } from './roadgrade.js';
-import { colsOf } from './netCols.js';
-import { across, putIn } from './kernMod.js';
 import { mulberry32 } from './noise.js';
-import { textAt } from './placeK.js';
 
 const REC = 40, [KEEP, WHOLE] = [1, 2]; // (numbers a building's record has; kern/placeTowns.h TOWN_*)
 const GLASS = 1, THROUGH = 2, IRR = 4, WET = 8, CHALET = 16, STONES = 32, TAGGED = 64, PORCH = 128, STEEPLE = 256; // (kern/village.h RF_*)
@@ -18,13 +13,6 @@ const WALL0 = [0.686, 0.631, 0.552], ROOF0 = [0.144, 0.127, 0.117]; // (what one
 // a building's own random sequence, seeded from where its middle is (to half a metre); kern/village.h rngOf
 export const buildingRng = (seed, x, z) => mulberry32((Math.imul(Math.round(x * 2), 73856093) ^ Math.imul(Math.round(z * 2), 19349663) ^ Math.imul(seed, 83492791)) >>> 0);
 
-// the streets the buildings stand back from, worked out in the module from the network's columns (kern/village.h vlStreets): how many pieces
-export function streetsIn(E, net) {
-  if (!net?.roads?.length) return E.vlStreets(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, SETBACK); const C = colsOf(net), sets = C.props || net.roads, { R, P, K } = C, pi = C.pi || Int32Array.from(net.roads, C.props ? (r) => C.props.indexOf(r._p) : (r, k) => k); E.areset();
-  const at = (f, n) => (K ? across(E, K.E, K.at[f], n * C[f].BYTES_PER_ELEMENT) : putIn(E, C[f], E.aalloc)), cols = [['start', R + 1], ['x', P], ['y', P], ['z', P], ['pf', P], ['any', R], ['jStart', R + 1], ['jj', C.jj.length]].map(([f, n]) => at(f, n));
-  const own = K ? at('pi', R) : putIn(E, pi, E.aalloc), half = putIn(E, Float64Array.from(sets, (p) => (p.kind === 'rail' || p.minor ? -1 : p.width / 2 + VERGE)), E.aalloc), how = putIn(E, Uint8Array.from(sets, (p) => (p.closed ? 1 : 0)), E.aalloc);
-  return E.vlStreets(R, ...cols, own, half, how, SETBACK);
-}
 // how the next World's are made (tools, tests): each chunk's vertices kept as they were written too (Villages.raw); no wall cut into plain pieces (cityShared.js FACADE_CUT)
 export const townsHow = () => (Villages.raw ? KEEP : 0) | (FACADE_CUT.on ? 0 : WHOLE);
 // a chunk built: { x, z: its middle, r: round it }
@@ -33,19 +21,18 @@ class Built {
 }
 export class Villages extends SolidsK {
   static raw = false; // (tests: each chunk's vertices as they were written too, as a geometry)
-  // the towns the World's build has made; those of the tools' own roads are made here
+  // the towns the World's build has made
   constructor(W) {
-    const { E } = WorldK.of(W); let v = E.vlTowns(0) >>> 0; if (!v) { streetsIn(E, W.net); v = E.vlTowns(1) >>> 0; if (textAt(E, E.plWhy())) throw new Error(textAt(E, E.plWhy())); } const [S, H] = new Float64Array(E.memory.buffer, E.vlParts(v) >>> 0, 2);
+    const { E } = WorldK.of(W); const v = E.vlTowns() >>> 0, [S, H] = new Float64Array(E.memory.buffer, E.vlParts(v) >>> 0, 2);
     super(E, S); this.v = v; this.W = W; this.homes = HomesK.at(E, H); this.kern = W.kern; this.of = [];
   }
   free() { this.homes.free(); if (this.v) { this.E.vlEnd(this.v); this.v = this.p = 0; } super.free(); }
   get footStats() { const F = finerSay(this.E); return { n: 0, irr: F.irr, boxes: F.boxes, max: F.max, lazyWork: F.work }; } // (the irregular ones' own boxes, worked out as something comes near: kern/finer.h)
-  get parts() { const { E } = this, [, , n, at, open, ms, ...load] = new Float64Array(E.memory.buffer, E.vlParts(this.v) >>> 0, 10); return { built: Array.from(new Int32Array(E.memory.buffer, at, n)), open, ms, load }; }
+  get parts() { const { E } = this, [, , n, at, open, ms] = new Float64Array(E.memory.buffer, E.vlParts(this.v) >>> 0, 6); return { built: Array.from(new Int32Array(E.memory.buffer, at, n)), open, ms }; }
   chunk(id) { let o = this.of[id]; if (!o) { o = this.of[id] = new Built(this, id); this.rawOf(o); } return o; }
   // those built with anything in them, in the order they were (tools, tests); m: as they were written, where that is kept
   get built() { return this.parts.built.map((id) => this.chunk(id)); }
   get stats() { const s = new Int32Array(this.E.memory.buffer, this.E.vlStats(this.v) >>> 0, 16); return { n: s[0], roof: [...s.subarray(1, 7)], tiered: s[7], balcony: s[8], porch: s[9], walk: s[10], steeple: s[11], cut: s[12], dropped: s[13], through: s[14], flat: s[15] }; }
-  get work() { const w = new Float64Array(this.E.memory.buffer, this.E.vlWork() >>> 0, 4); return { index: w[0], tests: w[1], cells: w[2], verts: w[3] }; }
   // ---- building
   // the chunks within r, up to ms of work (nearest first): whether there's more
   step(x, z, r, ms = Infinity) { const more = this.v ? this.E.vlStep(this.v, x, z, r, ms) : 0; if (more < 0) throw new Error('facade programs: table full'); return more > 0; }
@@ -62,7 +49,7 @@ export class Villages extends SolidsK {
     e.look = { cell: n[31], wall: f[25] < 0 ? WALL0 : [f[25], f[26], f[27]], roof: f[28] < 0 ? ROOF0 : [f[28], f[29], f[30]], glass: !!(F & GLASS) };
     Object.assign(e, { wet: !!(F & WET), kind: n[33], roof: n[34], rect: f[35], walls: f[36], chalet: !!(F & CHALET), pitch: f[37], rise: f[38], ridge: [f[11], f[12]], overMax: f[39], stones: !!(F & STONES), tagged: !!(F & TAGGED), porch: !!(F & PORCH), steeple: !!(F & STEEPLE) }); return this.live(e); // (what it was built as: tools/test/bldcheck.js)
   }
-  // a baked layout chunk's surface came in: the buildings on it moved up or down onto it
+  // a square's surface came in: the buildings on it moved up or down onto it
   relayout(b) {
     if (!this.v) return; const { E } = this, n = E.vlRelay(this.v, b.x0, b.z0, b.x1, b.z1); if (!n) return; const ks = new Int32Array(E.memory.buffer, E.vlOut(this.v) >>> 0, n), dy = new Float32Array(E.memory.buffer, E.vlDy(this.v) >>> 0, n), R = new Int32Array(E.memory.buffer, E.vlRecs(this.v) >>> 0, E.vlCount(this.v, 0) * REC), D = this.W.destruct;
     for (let i = 0; i < n; i++) { const k = ks[i], o = k * REC, e = this.at[k], P = this.of[R[o + 23]]?.attributes?.position.array; if (P) for (let v = R[o + 19]; v < R[o + 19] + R[o + 20]; v++) P[v * 3 + 1] += dy[i]; if (e) e[1] += dy[i]; } D?.shift(ks.byteOffset, dy.byteOffset, n);

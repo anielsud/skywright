@@ -4,7 +4,7 @@
 #include "placeSkyline.h"
 namespace game {
 static double FOLK_STRIDE = 0; // (the walk's stride, of the people's own file, assets/people/crowd.json; 0: the file isn't here, nobody walks)
-void Making::crowd() { const char* i = data->id; if ((!lay && !streets_) || !(FOLK_STRIDE > 0) || !(i[0] == 'n' && i[1] == 'y' && i[2] == 'c' && !i[3])) return; const double d[5] = {data->north, data->lat0, data->lon0, FOLK_STRIDE, 1}; folk = crNew(d, tier, 0); if (!lay) crRoads(folk, 0); } // (with no layout: on the squares' own pavements, as they come)
+void Making::crowd() { const char* i = data->id; if (!streets_ || !(FOLK_STRIDE > 0) || !(i[0] == 'n' && i[1] == 'y' && i[2] == 'c' && !i[3])) return; const double d[5] = {data->north, data->lat0, data->lon0, FOLK_STRIDE, 1}; folk = crNew(d, tier, 0); crRoads(folk, 0); } // (on the squares' own pavements, as they come; the page makes its own: src/crowd.js)
 
 // by tier: chunks, shards of glass, mounds of rubble, fires there may be at once; and how thick the dust
 static Wreck* wreckOf(int tier) {
@@ -24,7 +24,7 @@ void Making::bared() {
 
 // the land past the core: tiles of a quarter of it, on the finished heights; the far land's reach, in tiles. In the places' own memory, as all of the ground is
 void Making::tiles() {
-  if (!(of & OF_COLUMNS)) return; /* (the tools' own ground: theirs to hand over) */ double tex = jround(bake * coreK / 4); ::Json J(nature::LOOKS); J.obj([&](::Json::Str at) { if (!at.is(data->id)) { J.skip(); return; } J.obj([&](::Json::Str w) { if (!w.is("tiles")) { J.skip(); return; } J.obj([&](::Json::Str k) { if (k.is("texR")) tex = hi(tex, J.num()); else J.skip(); }); }); });
+  double tex = jround(bake * coreK / 4); ::Json J(nature::LOOKS); J.obj([&](::Json::Str at) { if (!at.is(data->id)) { J.skip(); return; } J.obj([&](::Json::Str w) { if (!w.is("tiles")) { J.skip(); return; } J.obj([&](::Json::Str k) { if (k.is("texR")) tex = hi(tex, J.num()); else J.skip(); }); }); });
   const int n = (N + 1) * (N + 1); nature::InLand s; float* h = (float*)halloc((u32)n * 4); memcpy(h, H, (u32)n * 4); int m = 0; const auto& R = data->river; const auto& E = data->riverEnd; nature::Outer::River* r = R.n ? (nature::Outer::River*)halloc((u32)(R.n / 4) * sizeof(nature::Outer::River) + 8) : 0;
   for (int q = 0, i = 0; q < E.n; i = E.p[q++]) for (; i + 1 < E.p[q]; i++) { const double *a = R.p + i * 4, *b = a + 4; r[m++] = {a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]}; }
   const double d[9] = {size / 4, wl, size / coreK / bake, tex, tier ? 22.0 : 16.0, (double)N, half, step, data->spot.desert ? 1.0 : 0.0}; outer = nature::ouNew(); nature::ouSet(outer, land, d, h, r, m); nature::hereTiles((nature::Here*)here, outer);
@@ -35,7 +35,7 @@ static void makingEnd(Making& M) {
   M.railwaysEnd();
   if (M.streets_) { crew::There h(&NOWHERE); sqEnd(M.streets_); M.streets_ = 0; squareForget(); }
   models::rest(); // (pieces of the models' file still open, if it was given up half-way)
-  if (M.ours & Making::CLOUDS) { AtHome h; cloudsFree(M.sky); M.sky = 0; } if (M.ours & Making::WEATHER) { AtHome h; wxFree(M.wx); M.wx = 0; } if (M.ours & Making::ROADS) { worldEnd(M.net); M.net = 0; } M.ours = 0;
+  if (M.ours & Making::CLOUDS) { AtHome h; cloudsFree(M.sky); M.sky = 0; } if (M.ours & Making::WEATHER) { AtHome h; wxFree(M.wx); M.wx = 0; } M.ours = 0;
   if (M.outer) { nature::hereTiles((nature::Here*)M.here, 0); nature::InLand s; nature::ouFree(M.outer); M.outer = 0; } if (M.sky_) { skylineEnd(M.sky_, true); M.sky_ = 0; } if (M.towns) { AtHome h; if (M.towns->H) hmFree(M.towns->H); M.towns->H = 0; } if (M.grown) { growthEnd(M.grown); M.grown = 0; }
 }
 EX(plGone) void plGone() { if (thePlace->making) makingEnd(theMaking()); }

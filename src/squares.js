@@ -1,6 +1,5 @@
 // The new ground in a World: the squares (400 m, near and far) of the measured ground, roads, walls and decks, by an index that says which there are.
-// Where there is one, nothing of the old terrain, layout or road ribbons is fetched, drawn or stood on (layout/runtime.js, roads.js); round
-// them, and at the places without an index, the old goes on.
+// Past them the terrain goes on (terrain.js, tiles.js). Every mapped place has an index; the place without a map has none, and no roads.
 //   index     assets/real/<id>/squares.json { v, id, water, bed, dir, n, f, m, t, p, lib, names, off, signs } (tools/bake/squares_index.mjs)
 //   made      squares that hold only a place's natural ground are not stored: the index says where they are (m: runs of them, [c, first a, last a ...]; r: those of the rim), and a worker makes them of the
 //             heights the game has (kern/bare.h; what it is sent: kern/placeRest.h Bed; x: which way the place's baked ground split the grid's cells where that matters). Asked for, opened, put in and let go of like the others; only what they come from is another thing (fetch)
@@ -11,11 +10,11 @@
 //             square, where the index names one (p), and one library of what each part looks like (parts.gz), fetched first, by an id of its own (lib):
 //             a better model is a new library. names: what the files number the parts by; off: those that are not there yet (a line may end in *: the
 //             ground under them still has them baked in, or something else draws them). Whoever plants the trees (planted) is told which came. signs: how many
-//             squares have road signs among them (kern/boards.h): on every square then, the old survey's gantries and one-way arrows (kern/signs.h) are not made
+//             squares have road signs among them (kern/boards.h): on every square then, the survey's gantries and one-way arrows (kern/signs.h) are not made
 //   what is wanted, fetched, opened, put in, drawn, let go    compiled code (kern/squareRun.h, squareStream.h), in the session's module, which holds every square that is in and
 //             draws them (src/gfx/layers/squares.js, kern/sheets.h). Here: a file's bytes when it asks for them (packs.js siteBytes: on the site they are in packs only), and what comes and goes
 //             told to whoever on the page listens, and to each worker that has been given the World's ground (pool.js)
-//   a file the index names that is missing or broken is an error, said once and kept in lost: it stops the load (broken: main.js); in flight its square stays bare ground, never old roads
+//   a file the index names that is missing or broken is an error, said once and kept in lost: it stops the load (broken: main.js); in flight its square stays bare ground
 import { ASK, noWorld } from './worldK.js';
 import { putIn } from './kernMod.js';
 import { streamPool } from './pool.js';
@@ -25,7 +24,7 @@ import { landed } from './groundDoor.js';
 import { textAt } from './placeK.js';
 import { STEP } from './stepClock.js';
 import { siteBytes, nearFirst } from './packs.js';
-import { cliffLevel } from './layout/cliffData.js';
+import { cliffLevel } from './cliffData.js';
 
 export const SIDE = 400;
 // how far cars are (m, level), by tier, and how much farther their lanes are had
@@ -67,11 +66,11 @@ export class Squares {
   // is there a square here? is all of a box squares? does it touch one?
   at(a, c) { const i = a - this.a0, j = c - this.c0; return i >= 0 && j >= 0 && i < this.na && j < this.nc && this.is[j * this.na + i] !== 0; }
   here(x, z) { return this.at(Math.floor(x / SIDE), Math.floor(z / SIDE)); }
-  // has this bake its own lanes (none: the cars keep the old ones, on its ground)
+  // has this bake lanes
   get driven() { return this.index.t.length > 0; }
   covers(x0, z0, x1, z1) { for (let c = Math.floor(z0 / SIDE); c * SIDE < z1; c++) for (let a = Math.floor(x0 / SIDE); a * SIDE < x1; a++) if (!this.at(a, c)) return false; return true; }
   touches(x0, z0, x1, z1) { for (let c = Math.floor(z0 / SIDE); c * SIDE < z1; c++) for (let a = Math.floor(x0 / SIDE); a * SIDE < x1; a++) if (this.at(a, c)) return true; return false; }
-  // the land there: its height (NaN: none in) and the old layout's name for its kind (-1)
+  // the land there: its height (NaN: none in) and its kind (-1; kern/squares.h)
   height(x, z) { return this.E.squareLand(x, z); }
   kind(x, z) { return this.E.squareKind(x, z); }
 
@@ -101,7 +100,7 @@ export class Squares {
   get ledged() { return !!this.index.g?.length; }
 
   // ---- streaming
-  // the camera (or where it will be, before there is one): a frame's (the layout's own frame has this in it: kern/laying.h)
+  // the camera (or where it will be, before there is one): a frame's
   update(x, y, z) { if (!this.gone) this.E.sqRun(this.p, x, y, z, STEP.on ? 1 : 0, Squares.here() ? 1 : 0); }
   // whose ground its bare squares are made of, from when that is begun
   home(place) { this.E.sqHome(this.p, place); }

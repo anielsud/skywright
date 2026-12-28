@@ -1152,4 +1152,4 @@ mesh's index buffer form d first, the variables-only triangles from `vAt` on, on
 - Two outputs draw the markings (#642 tablet bench): `road_low_marks_vlp` the triangles whose values fit in variables
   (`vAt` on in a part's index), `road_low_marks` (form d) the rest; `src/gfx/layers/layout.js` makes a drawable for each
   range, both instances given the same parameters and record table.
-- `path_low` (new): the game's `path3` program (gravel tracks and paving), as the layout draws its tracks (`path_low_fade`).
+- `path_low` (gone after 1.509.0, with the old layout; the squares' tracks are in squares_low.mat): the game's `path3` program (gravel tracks and paving), as the layout draws its tracks (`path_low_fade`).

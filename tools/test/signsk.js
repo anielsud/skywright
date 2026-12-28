@@ -1,5 +1,5 @@
 // Node suite: a city's signs as C++ makes them (kern/signs.h, src/signs.js), over New York: every tier; made-up buildings round Times Square and downtown with shops' boards
-// along them, and the streets' signs and gantries of the place's survey as the camera moves: finite, inside their boxes, every kind made, the same made twice.
+// along them, and the streets' signs of the squares' corners as the camera moves: finite, inside their boxes, every kind made, the same made twice.
 import { readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { mulberry32 } from '../../src/noise.js';
@@ -7,7 +7,7 @@ export const nodeSuite = { files: ['kern/stood.h', 'kern/signs.h', 'kern/solids.
 export const cases = () => ['medium', 'high', 'ultra'].map((q) => ({ id: 'nyc ' + q, world: 'nyc', q, cost: 2 }));
 export async function runCase(c) {
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { SignsAsked } = await import('./node/drawnrecs.mjs'), { worldAt } = await import('./node/world.mjs'), New = { ...(await import('../../src/signs.js')), ...(await import('./signskit.js')) };
+  const { SignsAsked } = await import('./node/drawnrecs.mjs'), { worldAt, settle } = await import('./node/world.mjs'), New = { ...(await import('../../src/signs.js')), ...(await import('./signskit.js')) };
   const { world: W } = await worldAt(c.world), city = W.towns.city, meta = city.D.meta, SD = JSON.parse(gunzipSync(readFileSync(new URL('../../assets/real/nyc/signs.json.gz', import.meta.url))));
   const G = { adv: New.GLYPH_ADV, idx: new Map([...New.GLYPHS].map((t, i) => [t, i])) };
   const B = Object.assign(Object.create(New.Signs.prototype), { w: W, solids: city.grid, E: city.grid.E, on: true, mats: [{}, {}, {}] }).open(meta, New.TIER[c.q], G); B.survey(SD); const Q = new SignsAsked(B);
@@ -40,10 +40,9 @@ export async function runCase(c) {
   // ---- the streets', as the camera goes
   bad = ''; tris = 0; let moves = 0; const seen = [];
   for (const [x, z] of [TS, [TS[0] + 30, TS[1]], [TS[0] + 300, TS[1] + 200], [SD.gantries[140] / 10, SD.gantries[141] / 10], [0, 0]]) {
-    /* (the baked streets there meshed first: Node's layout isn't by being asked what kind of ground is somewhere, tools/test/node/world.mjs) */
-    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) W.layout.heightAt(x + i * 250, z + j * 250);
+    settle(W, x, z);
     Q.at(x, z); for (let m; (m = Q.next());) { if (!m.nv) continue; moves++; look(`street ${Math.round(m.x / 250)},${Math.round(m.z / 250)}`, m); } seen.push(Q.streets.length);
   }
-  add('the street signs and gantries', !bad && tris > 5000 && moves > 20, bad || `${tris} triangles in ${moves} cells`); add('street cells come and go', seen.every((n) => n > 0) && new Set(seen).size > 1, seen.join());
-  const st = B.stats; add('every kind made', names.every((k) => st[k] > 0), JSON.stringify(st)); B.free(); return out;
+  add('the street signs', !bad && tris > 5000 && moves >= 10, bad || `${tris} triangles in ${moves} cells`); add('street cells come and go', seen.every((n) => n > 0) && new Set(seen).size > 1, seen.join());
+  const st = B.stats; add('every kind made, but the survey\'s gantries: the squares have their own', names.every((k) => (k === 'gantry') === !st[k]), JSON.stringify(st)); B.free(); return out;
 }

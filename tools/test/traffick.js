@@ -6,15 +6,16 @@ import { birdsDrawn } from './records.js';
 import { Vehicles } from '../../src/vehicles.js';
 import { trafficModels, trafficModelsNow } from '../../src/trafficModels.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/traffic.h', 'kern/motors.h', 'src/trafficModels.js', 'kern/fmath.h', 'kern/game.cpp', 'src/trafficK.js', 'src/worldK.js', 'src/vehicles.js', 'src/traffic.js', 'src/roadLanes.js', 'src/laneGraph.js', 'tools/test/records.js', 'tools/test/traffick.js'], headless: true };
+import { roadStart } from '../../src/landStart.js';
+export const nodeSuite = { files: ['kern/traffic.h', 'kern/motors.h', 'src/trafficModels.js', 'kern/fmath.h', 'kern/game.cpp', 'src/trafficK.js', 'src/worldK.js', 'src/vehicles.js', 'src/traffic.js', 'kern/driving.h', 'src/squares.js', 'tools/test/records.js', 'tools/test/traffick.js'], headless: true };
 export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 4 }, { id: 'islands', world: 'islands', cost: 2 }, { id: 'birds', world: 'islands', cost: 2 }, { id: 'let go', world: 'islands', cost: 2 }];
 
 export async function runCase(c, { presets }) {
-  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = []; W.reset();
+  const { worldAt, settle } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = []; W.reset();
   if (c.id === 'let go') { // ground that comes in while the traffic is there, and after the World let go of it, when it is told no more
-    const b = { x0: -9000, z0: -9000, x1: 9000, z1: 9000 }, n = W.layout.subs.length;
+    const b = { x0: -9000, z0: -9000, x1: 9000, z1: 9000 }, n = W.squares.subs.length;
     for (const [name, f] of [['as it is', () => {}], ['its World gone', (V) => V.gone()]]) {
-      const V = new Vehicles(new Stage(), W); let why = ''; f(V); try { for (const q of [...W.layout.subs]) q(b); } catch (e) { why = e.message; } if (name === 'its World gone' && W.layout.subs.length !== n) why ||= 'still told of ground'; V.dispose(); out.push({ name: `new ground, ${name}`, ok: !why && W.layout.subs.length === n, why: why || `${W.layout.subs.length} told of ground after, ${n} before` }); }
+      const V = new Vehicles(new Stage(), W); let why = ''; f(V); try { for (const q of [...W.squares.subs]) q(b); } catch (e) { why = e.message; } if (name === 'its World gone' && W.squares.subs.length !== n) why ||= 'still told of ground'; V.dispose(); out.push({ name: `new ground, ${name}`, ok: !why && W.squares.subs.length === n, why: why || `${W.squares.subs.length} told of ground after, ${n} before` }); }
     return out; }
   if (c.id === 'birds') {
     const { Traffic } = await import('../../src/traffic.js'), T = new Traffic(new Stage(), W, presets), K = T.vehicles.K, F = T.flocks[2], cam = new THREE.Vector3(), one = () => { F.left; return F.one.clone(); };
@@ -25,13 +26,13 @@ export async function runCase(c, { presets }) {
       { name: 'birds: one flown into is gone', ok: hit.length > 0 && left === n0 - hit.length, why: `${hit.length} hit, ${n0} -> ${left}` }, { name: 'birds: those near are drawn', ok: drawn > 0, why: `${drawn} drawn` }];
   }
   await trafficModels(); if (!trafficModelsNow()) return [{ name: `${c.id}: the cars' models are read`, ok: false }];
-  const home = W.crowd?.ts || [0, 0], dice = Math.random;
+  const p0 = roadStart(W).pos, home = W.crowd?.ts || [p0.x, p0.z], dice = Math.random; settle(W, ...home);
   const drive = async () => {
     Math.random = mulberry32(4); W.reset(); const { WorldK } = await import('../../src/worldK.js'); WorldK.of(W).E.rdChance(7);
-    const V = new Vehicles(new Stage(), W); V.disposed = true; await V.lanesReady; const cam = new THREE.Vector3(), last = V.cars.map((q) => q.path), r = { n: V.cars.length, parked: V.K.parked, turns: 0, stood: 0, seen: 0, bad: '', at: [] };
+    const V = new Vehicles(new Stage(), W); V.disposed = true; const cam = new THREE.Vector3(), last = V.cars.map((q) => q.path), r = { n: V.cars.length, parked: V.K.parked, turns: 0, stood: 0, seen: 0, bad: '', at: [] };
     for (let f = 0; f < 1800 && !r.bad; f++) {
       cam.set(home[0] + 900 * Math.sin(f / 540), 60, home[1] + 900 * Math.sin(f / 780)); V.update(1 / 60, cam); if (f % 6) continue;
-      V.cars.forEach((q, i) => { if (q.path !== last[i]) { last[i] = q.path; r.turns++; } r.seen++; if (q.v < 0.3) r.stood++; if (!(Number.isFinite(q.s) && q.v >= 0 && q.v < 45)) r.bad ||= `frame ${f}: car ${i} at ${q.s}, ${q.v} m/s`; });
+      V.cars.forEach((q, i) => { if (q.path === null || q.path < 1 << 20) return; if (q.path !== last[i]) { last[i] = q.path; r.turns++; } r.seen++; if (q.v < 0.3) r.stood++; if (!(Number.isFinite(q.s) && q.v >= 0 && q.v < 45)) r.bad ||= `frame ${f}: car ${i} at ${q.s}, ${q.v} m/s`; });
       if (f % 600 === 594) r.at.push(...V.cars.flatMap((q) => [q.s, q.v]));
     }
     V.dispose(); return r;

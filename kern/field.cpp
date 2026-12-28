@@ -1,4 +1,4 @@
-// in: game.cpp (its namespace nature: what a place lies on, read by the World's build (place.h), the layout's (laying.h) and what stands past the core, all in the one memory)
+// in: game.cpp (its namespace nature: what a place lies on, read by the World's build (place.h) and what stands past the core, all in the one memory)
 // The natural ground (a place's own heights, and with the airport, its gate road and the stunt pads levelled: World.rawHeight) a
 // whole grid a call, and the terrain's own bake from such grids (world.js bakeMaps: normals and ambient occlusion;
 // bakeShadowsGen). The place's height grids live here (fieldK.js: the page reads them as views of this memory, no second copy).
@@ -108,12 +108,6 @@ template <class F> static void coloursTo(const Place* P, double gx, double gz, d
       put(j * ni + i, c);
     }
   }
-}
-
-// a chunk's lattice (layout/rules.js latticeHeights): the grid's ni x nj points from (i0, j0), sp apart from (gx, gz), snapped off the water at wl, then, with f, the
-// measured ground's residuals f points to a step between them (fsp apart from fx, fz)
-EX(latticeGrid) void latticeGrid(const Place* P, double gx, double gz, double sp, int i0, int j0, int ni, int nj, double wl, int f, double fx, double fz, double fsp, float* out) {
-  grid(P, gx, gz, sp, sp, i0, j0, ni, nj, 1, wl, 0, 0, out); if (f) fineGrid(P, fx, fz, fsp, i0 * f, j0 * f, (ni - 1) * f + 1, (nj - 1) * f + 1, out + ni * nj);
 }
 
 // ---- the terrain's bake

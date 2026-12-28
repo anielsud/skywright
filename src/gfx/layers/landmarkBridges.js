@@ -1,5 +1,5 @@
-// New York's landmark bridges and the Statue of Liberty's pedestal, beside the road network's decks and piers (roadStructures.js), set up and drawn by C++ (kern/stood.h bridges, things.h).
-// Notes: src/gfx/layers/notes/road-structures.md.
+// New York's landmark bridges and the Statue of Liberty's pedestal, set up and drawn by C++ (kern/stood.h bridges, things.h).
+// Notes: src/gfx/layers/notes/bridges.md.
 //   world.towns.bridges  a mesh a bridge in the city's vertex layout but for finer normals -> building_low_ddn; Medium up its detail levels by distance as draw ranges. Low: every bridge's
 //                        suspenders, 1-px lines -> struct_low_line; above it the cables, suspenders and stays, rods with a colour and a radius per vertex -> struct_low_cable: each widened in the
 //                        vertex stage to at least 0.7 px from its axis, blended with the alpha of what it really covers, front faces only, no depth write

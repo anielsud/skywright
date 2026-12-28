@@ -1,5 +1,5 @@
 // Where a flight's things are kept (#642). A Place is a list of things standing in world coordinates, shown or not as one:
-// it has no position of its own. The World is one, and so are its towns, roads, layout, tiles... A thing's world matrix is
+// it has no position of its own. The World is one, and so are its towns, squares, tiles... A thing's world matrix is
 // made once, as it is added; nothing walks a Place to make them again. What moves after that is added with addMoving, and
 // only those are done each frame (update).
 // The things themselves are still three.js meshes: a Place answers as their parent (parent.visible, removeFromParent,

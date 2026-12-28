@@ -3,7 +3,7 @@
 //   a piece   its whole triangles, then those of its cut-out cells (railings, frames): a drawable each (walls.h EITHER, CUT); one with a damaged building
 //             in it, both with the carving program. In parts by 125 m tile: drawn on their own, nearest first, within NEAR m (drawn in the order they were
 //             built, a street's far walls would shade first), and by level: a cut wall's pieces near, its whole quad from `split` m of the tile's box on
-//   written   a building damaged (flag) or moved onto the layout's surface (shift): into the piece while it is here, else as runs
+//   written   a building damaged (flag) or moved onto its square's surface (shift): into the piece while it is here, else as runs
 #pragma once
 #include "walls.h"
 #include "village.h"

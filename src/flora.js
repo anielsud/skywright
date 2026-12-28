@@ -78,7 +78,7 @@ let lastFlora = null;
 export const floraHeld = () => lastFlora != null;
 // (?floraworker=0: every cell made on the page)
 const FW_ON = !(typeof location !== 'undefined' && /[?&]floraworker=0\b/.test(location.search || ''));
-const [COLOURS, READY, SEND] = [1, 2, 3], STEPPED = 1, DRAWN = 2, KINDS = ['', 'conifer', 'broadleaf', 'palm', 'shrub']; // (kern/living.h; flora.h; placeTrees.h NAMES)
+const [COLOURS, READY, SEND] = [0, 1, 2], STEPPED = 1, DRAWN = 2, KINDS = ['', 'conifer', 'broadleaf', 'palm', 'shrub']; // (kern/living.h; flora.h; placeTrees.h NAMES)
 
 export class Flora {
   // another: not the one the World's build has made but one more, at its own quality: the cells' while it lasts (tests)
@@ -94,7 +94,7 @@ export class Flora {
     this.kinds = Object.fromEntries(this.vars.filter((V) => V.kind).map((V) => [V.kind, true])); this.rocky = this.vars.some((V) => V.rock);
     this.grove = GroveK.at(grove, this.T.lo); this.tileSet = new Set(); this.tilesDirty = true; this.cover = new GroundCover(this, lawn);
     W.squares?.planted.push((...b) => { if (!this.over) this.E.gnPlant(this.p, ...b); });
-    // a baked layout chunk's surface arrived (#294): its cells' trees generated again on it (on its heights, off its paving), the old ones drawn until then
+    // a square's surface arrived: its cells' trees generated again on it (on its heights, off its paving), the old ones drawn until then
     W.onGround?.((b) => { if (!this.over) this.E.gnRedo(this.p, b.x0, b.z0, b.x1, b.z1); });
   }
   get E() { return WorldK.of(this.w).E; }

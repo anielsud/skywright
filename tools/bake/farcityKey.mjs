@@ -2,7 +2,7 @@
 // bytes (packed in pieces: its table, src/gunzip.js idBytes), the bake's own code (farcity.mjs, farPack.mjs) and the far city's constants (src/farCity.js FAR_CITY). A change to any of them: re-bake.
 // Of the buildings on the new streets (fitsZ: buildings.gz's bytes, tools/bake/farcityFits.mjs): that file too, and the code that reads it.
 import { readFileSync } from 'node:fs';
-import { hashBytes } from '../../src/layout/setbacks.js';
+import { hashBytes } from '../../src/cityFits.js';
 import { strip } from './farcityFits.mjs';
 import { FAR_CITY } from '../../src/farCity.js';
 import { idBytes } from '../../src/gunzip.js';

@@ -1,6 +1,6 @@
 // The airport and what goes about round it, as they are drawn, written as the renderer's records (pen.h): the paved ground, the airfield's lights, the terminal and its
 // parked planes, the radar, the beacon, the windsock, the signs and the fence; the street traffic and a city's traffic lights; the birds, the boats, the plane in the
-// circuit and the helicopter; the signs, the bridges, the roads' and the layout's structures, the street's furniture, a wrecked building's debris, the parks and landmarks.
+// circuit and the helicopter; the signs, the bridges, the street's furniture, a wrecked building's debris, the parks and landmarks.
 // The page's side: src/thingsK.js, which names the layers.
 //   skin     a material of the page's: its numbers, state and pictures, a row of WORDS read from the page once a frame however many things wear it; what
 //            differs from the last frame's goes to each that does. A vehicle's paint is a Coat instead (build/coats.h): baked, so it never changes
@@ -12,31 +12,27 @@
 #include "build/coats.h"
 #include "airfield.h"
 #include "movers.h"
-#include "lining.h"
 namespace game {
 struct Par { i8 at, n; i16 pid; };
 struct Wears { int m, n; Par par[7]; int pics; i16 pic[6]; int state; bool alone; }; // (a skin's material; its parameters: where in the row, how many numbers; its pictures; its state: 1 all of it, 2 only how far it's pushed back; alone: an instance each, as a set of records is an instance's)
-enum { SK_STD, SK_MASK, SK_BLEND, SK_LAMP, SK_BLD, SK_STRUCT, SK_VCOL, SK_GLOWING, SK_UNLIT, SK_TEX, SK_DET, SK_LINE, SK_CABLE, SK_POST, SK_GLOW, SK_HOLLOW, SKINS }; // (thingsK.js)
+enum { SK_STD, SK_MASK, SK_BLEND, SK_LAMP, SK_BLD, SK_STRUCT, SK_VCOL, SK_GLOWING, SK_LINE, SK_CABLE, SK_GLOW, SK_HOLLOW, SKINS }; // (thingsK.js)
 #define STD_ 7, {{0, 4, par::inst_std_low::diffuse}, {4, 3, par::inst_std_low::emissive}, {8, 4, par::inst_std_low::pbr}, {12, 4, par::inst_std_low::uvT}, {16, 4, par::inst_std_low::fl3}, {20, 4, par::inst_std_low::fl}, {24, 4, par::inst_std_low::fl2}}, 3, {par::inst_std_low::map, par::inst_std_low::rmMap, par::inst_std_low::emMap}, 1, true
 #define STRUCT_ 2, {{0, 4, par::struct_low::albedo}, {4, 4, par::struct_low::emis}}, 0, {}
-#define SEEN_ 3, {{0, 4, par::struct_low::albedo}, {4, 4, par::struct_low::emis}, {8, 4, par::struct_low::uvT}}, 1, {par::struct_low::map}, 0, false
 static const Wears WEARS[SKINS] = {{mat::inst_std_low, STD_}, {mat::inst_std_low_mask, STD_}, {mat::inst_std_low_blend, STD_},
   {mat::lamp_pts_low, 3, {{0, 4, par::lamp_pts_low::pts}, {4, 4, par::lamp_pts_low::pts2}, {8, 3, par::lamp_pts_low::color}}, 1, {par::lamp_pts_low::map}, 0, false},
   {mat::building_low_ddn, 5, {{0, 3, par::building_low::diffuse}, {4, 3, par::building_low::emissive}, {8, 4, par::building_low::bld}, {12, 4, par::building_low::uLit}, {16, 4, par::building_low::uProf}}, 6, {par::building_low::map, par::building_low::tData, par::building_low::tAvg, par::building_low::tFacU, par::building_low::codes, par::building_low::tDmg}, 0, false},
-  {mat::struct_low, STRUCT_, 2, false}, {mat::struct_low_vcol, STRUCT_, 2, false}, {mat::struct_low_vcol_em, STRUCT_, 2, false}, {mat::struct_low_unlit, STRUCT_, 0, false}, {mat::struct_low_tex, SEEN_}, {mat::struct_low_det, SEEN_},
-  {mat::struct_low_line, STRUCT_, 0, false}, {mat::struct_low_cable, STRUCT_, 1, false}, {mat::struct_low_inst, STRUCT_, 0, true}, {mat::glow_quad_low, 2, {{0, 4, par::glow_quad_low::pts}, {4, 3, par::glow_quad_low::color}}, 1, {par::glow_quad_low::map}, 2, false},
+  {mat::struct_low, STRUCT_, 2, false}, {mat::struct_low_vcol, STRUCT_, 2, false}, {mat::struct_low_vcol_em, STRUCT_, 2, false},
+  {mat::struct_low_line, STRUCT_, 0, false}, {mat::struct_low_cable, STRUCT_, 1, false}, {mat::glow_quad_low, 2, {{0, 4, par::glow_quad_low::pts}, {4, 3, par::glow_quad_low::color}}, 1, {par::glow_quad_low::map}, 2, false},
   {mat::cavity_low, 1, {{0, 4, par::cavity_low::diffuse}}, 0, {}, 0, true}};
 #undef STD_
 #undef STRUCT_
-#undef SEEN_
 static const int WORDS = 48, STATE = 28, PICS = 36, REC4 = 4; // (a row: its parameters; the state: its side, whether it writes and tests depth, its slope and steps, how clear a texel may be; its pictures: a texture and how it's read, each)
 static const float HERE[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1}; // (a set of one: a record that leaves it as it is)
 struct Worn { u32 mi; i32 skin; };
 struct Lists { int n; const float *pos, *nor, *uv, *col; const void* ix; int ni, wide; Box box; }; // (numbers a vertex: 3, 3, 2, 3; col: see plainMesh; ix 0: its corners in order)
 enum { ONE, MANY, POINTS_, PAINTED, GONE_ }; // (an item: a mesh; a shape drawn many times; points; a vehicle; a place free for another)
-// how a structure's mesh is drawn (Things::built). order, rank: -1, the layer's, or its place among the see-through; pad: its own box wider by; round: culled by its box in the world wider by this (under 0: by its own), and past far m;
-// square: its triangles in pieces of the ground's squares this wide, unless they come so: P, nP of them, and (nFar corners at farIx, runs: from, count a piece) the form of each drawn from beyond m on
-struct Ways { double order, rank, pad, round, far, square, nP, P, nFar, farIx, runs, beyond; };
+// how a structure's mesh is drawn (Things::built). order, rank: -1, the layer's, or its place among the see-through; pad: its own box wider by; round: culled by its box in the world wider by this (under 0: by its own)
+struct Ways { double order, rank, pad, round; };
 struct Span { i32 item, levels, k, n[5]; double a[3], b[3], half; }; // (a bridge: how many of its corners each level draws, the line its distance is from, k: the level drawn)
 struct Group { i32 id, item[3]; u32 mesh; }; // (a cell's signs)
 struct Fallen { i32 id, item; };
@@ -44,7 +40,7 @@ struct Item { i32 kind, form, ver, want; u32 mesh, d; Many many; i32 own; float 
 // a frame, from the page: whether the layer shows, the clock, the camera (its place, how much nearer its field of view brings things, a pixel's size a metre off, its projection x its view); the wind; the light on a vehicle
 // (build/coats.h light); what it is of (Street, Lights, Movers); a rig's lamps: which are lit (0: as they were), their numbers; all: nothing left for a later frame
 struct Now { double on, t, eye[3], wide, pix, wind[3], sun[4], dark, flash[2], pv[16], cam, of, lampOn, lampU[5], all; };
-enum { FIXED, PAPI, RABBIT, RADAR, SOCK, BEACON, AREA, CARS, SIGNALS, BIRDS, BOATS_, RIG, SPANS, SIGNS_, FURN, DEBRIS, LINED }; // (thingsK.js)
+enum { FIXED, PAPI, RABBIT, RADAR, SOCK, BEACON, AREA, CARS, SIGNALS, BIRDS, BOATS_, RIG, SPANS, SIGNS_, FURN, DEBRIS }; // (thingsK.js)
 
 struct Things : build::Coats {
   i32 what, which, tick, nBank, runs, nLit, rows, across; Row<i32> skins; Row<Worn> worn; Row<Item> items; float *now, *was, *lit; Row<build::Coat> coats; Row<build::Livery> schemes; Row<i32> spare; Row<Span> spans; Row<Group> groups; Row<Fallen> tops; double reach[8]; i32 nReach; Field F; float blink[2][3]; // (blink: the beacon's colours; which: a rig's number; runs: the run of points drawn, or how often the boats had been placed when their table was sent; lit, nLit: the cars' lamps as last sent)
@@ -58,7 +54,7 @@ struct Things : build::Coats {
   // a row's numbers to an instance: those that differ from b's (0: all)
   void give(u32 mi, int kind, const float* a, const float* b) {
     const Wears& W = WEARS[kind]; for (int k = 0; k < W.n; k++) { const Par& q = W.par[k]; if (!b || differ(a + q.at, b + q.at, q.n)) PEN.t.param(mi, q.pid, q.n, a + q.at, q.n); }
-    const u32 *p = (const u32*)a + PICS, *o = b ? (const u32*)b + PICS : 0; for (int k = 0; k < W.pics; k++) if (!o || p[k * 2] != o[k * 2] || p[k * 2 + 1] != o[k * 2 + 1]) { if (p[k * 2]) tex(mi, W.pic[k], p[k * 2], p[k * 2 + 1]); else if (kind != SK_BLD && kind != SK_TEX && kind != SK_DET) tex(mi, W.pic[k], white, LINEAR); } // (a building's on its way: not drawn till it's there)
+    const u32 *p = (const u32*)a + PICS, *o = b ? (const u32*)b + PICS : 0; for (int k = 0; k < W.pics; k++) if (!o || p[k * 2] != o[k * 2] || p[k * 2 + 1] != o[k * 2 + 1]) { if (p[k * 2]) tex(mi, W.pic[k], p[k * 2], p[k * 2 + 1]); else if (kind != SK_BLD) tex(mi, W.pic[k], white, LINEAR); } // (a building's on its way: not drawn till it's there)
     if (W.state == 2 && (b ? differ(a + STATE + 3, b + STATE + 3, 2) : a[STATE + 3] || a[STATE + 4])) offset(mi, a[STATE + 3], a[STATE + 4]);
     if (W.state == 1 && (!b || differ(a + STATE, b + STATE, 6))) { const float* s = a + STATE; state(mi, s[0] == 2 ? 0 : s[0] == 1 ? 2 : 1, s[1] != 0, s[2] != 0, s[3], s[4], kind == SK_MASK ? s[5] : 0); if (b && !s[3] && !s[4] && (b[STATE + 3] || b[STATE + 4])) offset(mi, 0, 0); }
   }
@@ -138,23 +134,11 @@ struct Things : build::Coats {
     static const Attr THIRD[4] = {{}, {UV0, 2, F32 | 1, 0, 0, 8}, {CUSTOM0 + 1, 2, F32 | 3, 0, 0, 16}, {CUSTOM0 + 1, 2, U8 | 3, NORM, 0, 4}}; static const u8 WIDE[4] = {0, 8, 16, 4};
     const u32 n = (u32)s.n; const Attr A[3] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}, THIRD[kind]}; const Buf B[3] = {{s.pos, n * 12}, {s.nor ? s.nor : azero<float>(s.n * 3), n * 12}, {more, n * WIDE[kind]}};
     float b[6] = {(float)INF, (float)INF, (float)INF, -(float)INF, -(float)INF, -(float)INF}; for (u32 i = 0; i < n * 3; i++) { const int e = (int)(i % 3); const float x = s.pos[i]; if (x < b[e]) b[e] = x; if (x > b[e + 3]) b[e + 3] = x; }
-    const void* ix = s.ix; int ni = s.ni, wide = s.wide, np = 0; if (!ix) { ix = corners(s.n, wide); ni = s.n; } Stretch* P = 0;
-    if (w.nP > 0) { const int k = (int)w.nP, nf = (int)w.nFar; const Stretch* q = (const Stretch*)(uptr)w.P; const i32* run = (const i32*)(uptr)w.runs; P = anew<Stretch>(k * 2); memcpy(P, q, k * sizeof(Stretch)); np = k; // (its far form's corners after its own: the same vertices; the drawing's range is all of them, as the core keeps its pieces to that)
-      if (nf) { u8* o = anew<u8>((ni + nf) * wide + 4); memcpy(o, ix, ni * wide); memcpy(o + ni * wide, (const void*)(uptr)w.farIx, nf * wide); ix = o; for (int i = 0; i < k; i++) P[i].count |= 1u << 30; for (int i = 0; i < k; i++) if (run[i * 2 + 1]) { P[np] = q[i]; P[np].from = (u32)(ni + run[i * 2]); P[np++].count = (u32)run[i * 2 + 1] | 2u << 30; } ni += nf; } }
-    else if (w.square > 0 && ni) { u32* I = anew<u32>(ni + 4); for (int i = 0; i < ni; i++) I[i] = wide == 4 ? ((const u32*)ix)[i] : ((const u16*)ix)[i]; Vec<::Piece> L; ::pieces(I, s.pos, 0, ni, w.square, L);
-      if (L.n > 1) { np = L.n; P = anew<Stretch>(np); for (int i = 0; i < np; i++) { P[i].from = (u32)L[i].off; P[i].count = (u32)L[i].n; for (int e = 0; e < 6; e++) P[i].box[e] = (float)L[i].b[e]; } if (wide == 4) ix = I; else { u16* o = anew<u16>(ni + 1); for (int i = 0; i < ni; i++) o[i] = (u16)I[i]; ix = o; } } }
+    const void* ix = s.ix; int ni = s.ni, wide = s.wide; if (!ix) { ix = corners(s.n, wide); ni = s.n; }
     Box own; for (int e = 0; e < 3; e++) { own.c[e] = (b[e] + b[e + 3]) / 2; own.h[e] = (b[e + 3] - b[e]) / 2 + (float)w.pad; } const u32 m = mesh(s.n, A, kind ? 3 : 2, B, kind ? 3 : 2, ix, ni, own, wide, prim);
     How h; h.cast = true; h.cull = skins.p[skin] != SK_GLOW; h.at = at; if (w.order >= 0) h.order = (int)w.order; const u32 d = draw(m, wearing(skin), h); if (w.rank >= 0) rank(d, h.order, (int)w.rank);
-    if (w.round >= 0) { for (int e = 0; e < 3; e++) { b[e] -= (float)w.round; b[e + 3] += (float)w.round; } within(d, b, (float)w.far); } if (np && w.nFar > 0) memcpy(parts(d, np, 0, P_CULL | P_LEVELS, 0, (float)w.beyond), P, np * sizeof(Stretch)); else if (np > 1) memcpy(parts(d, np, 0, P_CULL), P, np * sizeof(Stretch));
+    if (w.round >= 0) { for (int e = 0; e < 3; e++) { b[e] -= (float)w.round; b[e + 3] += (float)w.round; } within(d, b); }
     const int k = add(ONE, m, d, at); items.p[k].own = 1; return k;
-  }
-  // one shape standing at many places (P: x, y, z, its turn about y), 0.2 m into the ground, in blocks of the ground's squares: those in view and within far[0] m drawn; none past far[1]
-  int posts(int skin, u32 m, int n, const float* P, double block, const double* far) {
-    struct At { double z, x; i32 k; }; At* A = anew<At>(n + 1); for (int k = 0; k < n; k++) A[k] = {fl(P[k * 4 + 2] / block), fl(P[k * 4] / block), k}; msort(A, n, [](const At& a, const At& b) { return a.z < b.z || (a.z == b.z && (a.x < b.x || (a.x == b.x && a.k < b.k))); });
-    struct Run { u32 from, n; float b[6]; }; Vec<Run> R; float *rec = anew<float>(n * 4 + 1), all[6]; if (n > MOST) n = MOST; const auto none = [](float* b) { for (int e = 0; e < 3; e++) { b[e] = (float)INF; b[e + 3] = -(float)INF; } }; none(all);
-    for (int j = 0; j < n; j++) { const float* p = P + A[j].k * 4; float* o = rec + j * 4; o[0] = p[0]; o[1] = (float)(p[1] - 0.2); o[2] = p[2]; o[3] = p[3]; if (!j || A[j].x != A[j - 1].x || A[j].z != A[j - 1].z) { Run r = {(u32)j, 0, {}}; none(r.b); R.push(r); } Run& r = R[R.n - 1]; r.n++; float* const both[2] = {r.b, all}; for (float* b : both) for (int e = 0; e < 3; e++) { if (o[e] < b[e]) b[e] = o[e]; if (o[e] > b[e + 3]) b[e + 3] = o[e]; } }
-    static const float MORE[6] = {-1.5f, -0.2f, -1.5f, 1.5f, 7.6f, 1.5f}; for (int e = 0; e < 6; e++) { all[e] += MORE[e]; for (int i = 0; i < R.n; i++) R[i].b[e] += MORE[e]; } // (how far one reaches from its foot)
-    const u32 i = wearing(skin); How h; h.cast = true; const u32 d = draw(m, i, h); const int k = add(MANY, m, d, UNIT); Many& q = items.p[k].many; q.mi = i; q.d = d; q.need(*this, n, 1, par::struct_low::inst, 1, 1); blocks(q.set, R.p, R.n, (float)far[0]); records(q.set, 0, n, 1, rec); q.count(*this, n); bounds(q.set, boxOf(all)); within(d, all, (float)far[1]); return k;
   }
   // a bridge of the city's (building_low.mat), its corners in steps, four a face; B: its places, its turns, where in the pictures, its colours, its atlas's
   int span(int skin, int n, const void* const* B, const float* own, const float* at, const float* round, const Span& s) {
@@ -192,7 +176,7 @@ struct Things : build::Coats {
       const int form = what == AREA ? F.forms(eye, f.wide) : 0; for (int i = 0; i < items.n; i++) { Item& t = items.p[i]; bool v = on && seen(i) && (what != AREA || t.form & form);
         if (v && !i && what == RADAR) F.turn(f.t, eye, f.wide, t.home); if (v && !i && what == SOCK) F.blow({f.wind[0], f.wind[1], f.wind[2]}, eye, f.wide, t.home); if (v && what == PAPI) run(t, F.glide(eye), 4); if (v && what == RABBIT) { const int k = Field::run(f.t, rows); if (k < rows) run(t, k, across); else v = false; } stand(t, v); }
       if (on && (what == SOCK || form & AS_PARKED || (what == FIXED && coats.n))) lights(f); end(); return; }
-    if (what >= SPANS) { if (what == SPANS) levels(on, eye); else if (what == SIGNS_) signs(*(Signs*)(uptr)f.of, on, f); else if (what == FURN) { const Crowd* C = (const Crowd*)(uptr)f.of; for (int k = 0; k < items.n && k < 3; k++) { Out o = {}; if (C) { const Tile& t = C->furn[k]; o.R = (float*)(uptr)t.at; o.n = (i32)t.n; o.ver = (i32)t.ver; memcpy(o.b, t.box, 48); } stock(items.p[k], o, on && C); } } else if (what == DEBRIS) debris((Wreck*)(uptr)f.of, on); else lined((Lining*)(uptr)f.of, on, f); end(); return; }
+    if (what >= SPANS) { if (what == SPANS) levels(on, eye); else if (what == SIGNS_) signs(*(Signs*)(uptr)f.of, on, f); else if (what == FURN) { const Crowd* C = (const Crowd*)(uptr)f.of; for (int k = 0; k < items.n && k < 3; k++) { Out o = {}; if (C) { const Tile& t = C->furn[k]; o.R = (float*)(uptr)t.at; o.n = (i32)t.n; o.ver = (i32)t.ver; memcpy(o.b, t.box, 48); } stock(items.p[k], o, on && C); } } else debris((Wreck*)(uptr)f.of, on); end(); return; }
     if (what == CARS) cars(*(Street*)(uptr)f.of, on, f); else if (what == SIGNALS) { Lights& L = *(Lights*)(uptr)f.of; for (int i = 0; i < items.n; i++) stock(items.p[i], L.o[i], on); }
     else if (what == BIRDS) stock(items.p[0], ((Street*)(uptr)f.of)->birds, on); else if (what == BOATS_) boats(*(Movers*)(uptr)f.of, on, f); else rig(((Movers*)(uptr)f.of)->R[which], on, f);
     end();
@@ -247,31 +231,6 @@ struct Things : build::Coats {
       for (int i = 0; i < 6; i++) { static const u8 Q[6] = {0, 1, 2, 0, 2, 3}; ix[c++] = (u16)(v + Q[i]); } for (int i = 0; i < 4; i++, v++) { const double x = f[i * 3] * s.hl, y = f[i * 3 + 1] * s.hh, z = f[i * 3 + 2] * s.hw; float* o = pos + v * 3; o[0] = (float)(s.x + x * s.cu - z * s.cv); o[1] = (float)(s.y + y); o[2] = (float)(s.z + x * s.cv + z * s.cu); for (int e = 0; e < 3; e++) { if (o[e] < b[e]) b[e] = o[e]; if (o[e] > b[e + 3]) b[e + 3] = o[e]; }
         faces((float)(f[12] * s.cu - f[14] * s.cv), f[13], (float)(f[12] * s.cv + f[14] * s.cu), nor + v * 4); uv[v * 2] = (float)(i == 1 || i == 2 ? u1 : 0); uv[v * 2 + 1] = (float)(i > 1 ? v1 : 0); u8 *g = col + v * 4, *a = atl + v * 4; g[0] = (u8)(int)(C.x * 255); g[1] = (u8)(int)(C.y * 255); g[2] = (u8)(int)(C.z * 255); g[3] = 255; a[0] = (u8)cell; a[1] = 77; a[2] = 200; a[3] = 0; } } }
     Box own = boxOf(b); for (float& h : own.h) h += 1e-3f; const int k = wall(skins.n - 1, n, pos, nor, uv, col, atl, azero<u8>(n * 4), ix, c, 2, own, UNIT); items.p[k].own = 1; return k;
-  }
-  // ---- the layout's retaining walls and railways (lining.h): a skin for each of its parts, in their order. which: the tubes' place in the order (under the ground: after it, so rejected by depth where covered)
-  static constexpr double REMERGE = 400, RAILS_FAR = 400, SQUARE = 125; // (a square's joined again at most this often, ms: chunks come one after another; the rails drawn within this, m: a sleeper is half a pixel there; the ground's squares their triangles are culled by)
-  int lay(int part, const Course& p) {
-    const void* ix = p.ix; int wide = 4; if (p.nv <= 65535) { u16* o = anew<u16>(p.ni + 1); for (int i = 0; i < p.ni; i++) o[i] = (u16)p.ix[i]; ix = o; wide = 2; }
-    return built(part, {p.nv, p.pos, p.nor, 0, 0, ix, p.ni, wide, {}}, p.more, part == L_WALL ? 1 : part == L_NEAR ? 3 : 0, 4, UNIT, {part == L_TUBE ? (double)which : -1, -1, 0.5, 0.5, part == L_NEAR ? RAILS_FAR : 0, SQUARE});
-  }
-  // several chunks' one after another
-  int joined(int part, Course* const* L, int n) {
-    if (n == 1) return lay(part, *L[0]); Course o = {}; for (int i = 0; i < n; i++) { o.nv += L[i]->nv; o.ni += L[i]->ni; } o.pos = anew<float>(o.nv * 3); o.nor = anew<float>(o.nv * 3); o.ix = anew<u32>(o.ni); if (part == L_WALL) o.more = anew<u8>(o.nv * 8); int v = 0, k = 0;
-    for (int i = 0; i < n; i++) { const Course& p = *L[i]; memcpy(o.pos + v * 3, p.pos, p.nv * 12); memcpy(o.nor + v * 3, p.nor, p.nv * 12); if (o.more) memcpy(o.more + v * 8, p.more, p.nv * 8); for (int j = 0; j < p.ni; j++) o.ix[k + j] = p.ix[j] + (u32)v; v += p.nv; k += p.ni; } return lay(part, o);
-  }
-  void join(Lining& G, Joint& q) {
-    Course** L = anew<Course*>(G.c.n + 1); for (int part = L_WALL; part < L_NEAR; part++) { if (!(q.due & (part == L_WALL ? 1 : 2))) continue; if (q.item[part] >= 0) { drop(q.item[part]); q.item[part] = -1; }
-      int n = 0; for (int i = 0; i < G.c.n; i++) { Lined& l = G.c.p[i]; if (l.p[part].nv && G.in(l, q) && (part != L_WALL || l.level == 1)) L[n++] = &l.p[part]; } if (part != L_WALL) { if (n) q.item[part] = joined(part, L, n); continue; }
-      if (n > 1) q.item[part] = joined(part, L, n); for (int i = 0; i < G.c.n; i++) { Lined& l = G.c.p[i]; if (G.in(l, q)) l.own = n < 2 || l.level != 1; } } q.due = 0;
-  }
-  // in flight one square's joined a frame, the longest waiting first
-  void lined(Lining* G, bool on, const Now& f) {
-    if (!G) { for (int i = 0; i < items.n; i++) stand(items.p[i], false); return; } const bool first = runs < 0; if (first) { runs = 0; G->afresh(); } for (int i = 0; i < G->gone.n; i++) drop(G->gone.p[i]); G->gone.n = 0;
-    for (;;) { Joint* q = 0; for (int i = 0; i < G->b.n; i++) { Joint& p = G->b.p[i]; if (p.due && f.t - p.at >= REMERGE && (!q || p.at < q->at)) q = &p; } if (!q) break; join(*G, *q); q->at = f.t; if (!first && !f.all) break; }
-    const auto there = [&](int part) { return on && ((const u32*)(now + part * WORDS))[PICS] != 0; }; const bool stone = there(L_WALL), bed = there(L_BED); // (their pictures are in)
-    for (int i = 0; i < G->c.n; i++) { Lined& l = G->c.p[i]; const Course &w = l.p[L_WALL], &r = l.p[L_NEAR]; const bool mine = w.nv && l.own, rails = r.nv && l.level == 2;
-      if (!mine != (l.wall < 0)) { if (mine) l.wall = lay(L_WALL, w); else { drop(l.wall); l.wall = -1; } } if (!rails != (l.near < 0)) { if (rails) l.near = lay(L_NEAR, r); else { drop(l.near); l.near = -1; } } if (l.wall >= 0) stand(items.p[l.wall], stone); if (l.near >= 0) stand(items.p[l.near], on); }
-    for (int i = 0; i < G->b.n;) { Joint& p = G->b.p[i]; bool any = p.due != 0; for (int k = 0; k < L_NEAR; k++) if (p.item[k] >= 0) { any = true; stand(items.p[p.item[k]], k == L_WALL ? stone : k == L_BED ? bed : on); } if (any) i++; else { p = G->b.p[G->b.n - 1]; G->b.n--; } }
   }
   void end_() { for (int k = 0; k < schemes.n; k++) hfree(schemes.p[k].lay); hfree(skins.p); hfree(worn.p); hfree(items.p); hfree(coats.p); hfree(schemes.p); hfree(spare.p); hfree(spans.p); hfree(groups.p); hfree(tops.p); hfree(now); hfree(was); hfree(lit); S = {}; noCoats(); hfree(this); }
 };

@@ -9,14 +9,9 @@ enum { TOWN_KEEP = 1, TOWN_WHOLE = 2 }; static i32 TOWN_HOW = 0;
 struct Towns {
   static constexpr double CHUNK[4] = {1000, 2000, 2000, 2000}, LEAST[4] = {60, 25, 0, 0}, VIEW[4] = {4500, 8000, 14000, 15000}, VERGE = 1.5, SETBACK = 1; // (by tier: a chunk's side, the smallest footprint built (m2), how far the towns are seen; the gravel beside a road, and how far beyond it a house keeps: src/setback.js)
   static constexpr double NOW = 3500, SIDE = 100; static const int SOME = 16; // (m: chunks this near the start are built with the World; how far from its chunk's square a building may reach; buildings a go, between looks at the clock)
-  Village V; Solids S; Homes* H; Row<i32> on, line, built; Row<vil::Mesh> raw; double load[4], ms, seen[2]; i32 cur, left, open, tier; bool saw, going; // (on: each chunk's number in H, -1 not begun; built: those with something in them, as they were finished; load: what the setbacks took of them (WORK) with the World; cur: the one being made, -1 none; open: how many there are left to begin; seen, saw: where the camera was when what is in its reach was last looked for; going: some of that is still to be made)
+  Village V; Solids S; Homes* H; Row<i32> on, line, built; Row<vil::Mesh> raw; double ms, seen[2]; i32 cur, left, open, tier; bool saw, going; // (on: each chunk's number in H, -1 not begun; built: those with something in them, as they were finished; load: what the setbacks took of them (WORK) with the World; cur: the one being made, -1 none; open: how many there are left to begin; seen, saw: where the camera was when what is in its reach was last looked for; going: some of that is still to be made)
 
-  // the streets the houses stand back from, of the World's network as it lies in its own place
-  static void streets(const roadnet::Net& n) {
-    int np = 0; for (int k = 0; k < n.R; k++) np = n.pi[k] >= np ? n.pi[k] + 1 : np; vil::Mark m(vil::T); double* half = vil::mk<double>(vil::T, np + 1); u8* how = vil::mk<u8>(vil::T, np + 1);
-    for (int p = 0; p < np; p++) { const roadnet::Prop& q = n.pr[p]; half[p] = q.f() & (roadnet::P_RAIL | roadnet::P_MINOR) ? -1 : q.width / 2 + VERGE; how[p] = (q.f() & roadnet::P_CLOSED) != 0; } vlStreets(n.R, n.start, n.x, n.y, n.z, n.pf, n.any, n.jStart, n.jj, n.pi, half, how, SETBACK);
-  }
-  // the same, of a place that has let go of its network: what its roads left (roadside.h)
+  // the streets the houses stand back from (roadside.h)
   static void streets(const nature::Roadside& S) {
     VL.STREETS.n = 0; vil::Mark m(vil::T); double *x = vil::mk<double>(vil::T, S.P + 1), *z = vil::mk<double>(vil::T, S.P + 1); { double *X = x, *Z = z; S.points([&](int, double a, double b) { *X++ = a; *Z++ = b; }); }
     for (int k = 0, at = 0, u = 0; k < S.R; at += S.n[k++]) { const u8 h = S.how[k]; const int n = S.n[k]; while (u < S.up && S.off[u] < (u32)at) u++; if (h & nature::Roadside::FREE || n < 1) continue; int v = u;
@@ -33,7 +28,7 @@ struct Towns {
   }
   static bool field(double x, double z) { for (const ::plan::Rect& r : ::plan::KEEP) if (x > r.x0 - ::plan::KEEP_BUILDING && x < r.x1 + ::plan::KEEP_BUILDING && z > r.z0 - ::plan::KEEP_BUILDING && z < r.z1 + ::plan::KEEP_BUILDING) return true; return false; }
 
-  // (its streets: vlStreets's, its own from here)
+  // (its streets: streets()'s, its own from here)
   void make(const nature::PlaceData* D, int tier_, double wl) {
     const nature::Houses& B = D->houses; const auto& at = D->spot; vil::tables(); memset((void*)this, 0, sizeof *this); cur = -1; tier = tier_; H = hmNew(tier); S.deep = 2; S.homes = &V;
     V.head = B.head.p; V.start = B.start.p; V.pts = B.pts.p; V.nB = B.n(); V.chunk = CHUNK[tier]; V.wl = wl; V.minA = LEAST[tier]; V.seed0 = at.seed * 5 + 3; V.style = at.style; V.low = !tier; V.M.det = tier >= 2; V.M.whole = (TOWN_HOW & TOWN_WHOLE) != 0; V.S = &S; V.ppts = B.ends.p;
@@ -50,8 +45,7 @@ struct Towns {
     if (left) { left = V.run(SOME); if (!left && (TOWN_HOW & TOWN_KEEP)) keep(); return false; }
     if (V.pack()) { H->take(on.p[cur], V.P); return false; }
     const vil::Block& b = V.blocks.p[cur]; if (H->done(on.p[cur])) built.push(cur); cur = -1; if (!open) { V.M.free(); hfree(V.lvl); V.lvl = 0; } /* (nothing left to build: its room given back) */
-    if (Laying* L = theLaying()) { bool in = false; for (int k = 0, n = L->s->n * L->s->n; k < n && !in; k++) in = L->C[k].on; const double r = V.chunk / 2 + 300 + L->s->S; if (in) relay(b.i * V.chunk - r, b.j * V.chunk - r, (b.i + 1) * V.chunk + r, (b.j + 1) * V.chunk + r); } // (chunks of the layout already in under it)
-    if (MAP.on) { const double r = V.chunk / 2 + 300, W = squares::SIDE_M, x0 = b.i * V.chunk - r, z0 = b.j * V.chunk - r, x1 = x0 + V.chunk + 2 * r, z1 = z0 + V.chunk + 2 * r; bool in = false; for (double c = fl(z0 / W); c * W < z1 && !in; c++) for (double a = fl(x0 / W); a * W < x1 && !in; a++) { const squares::Slot* s = squares::slot(a, c); in = s && (s->n || s->f); } if (in) relay(x0, z0, x1, z1); } // (and the new ground's squares)
+    if (MAP.on) { const double r = V.chunk / 2 + 300, W = squares::SIDE_M, x0 = b.i * V.chunk - r, z0 = b.j * V.chunk - r, x1 = x0 + V.chunk + 2 * r, z1 = z0 + V.chunk + 2 * r; bool in = false; for (double c = fl(z0 / W); c * W < z1 && !in; c++) for (double a = fl(x0 / W); a * W < x1 && !in; a++) { const squares::Slot* s = squares::slot(a, c); in = s && (s->n || s->f); } if (in) relay(x0, z0, x1, z1); } // (the squares already in under it)
     return true;
   }
   void finish() { const double t = p_clock(); while (cur >= 0 && !some()) {} ms += p_clock() - t; }
@@ -69,7 +63,7 @@ struct Towns {
     if (!open && cur < 0) return; r += SIDE; const double M = V.chunk; const int i0 = (int)fl((x - r) / M), i1 = (int)fl((x + r) / M), j0 = (int)fl((z - r) / M), j1 = (int)fl((z + r) / M);
     for (int k = 0; k < V.blocks.n; k++) { const vil::Block& b = V.blocks.p[k]; if (on.p[k] < 0 && b.i >= i0 && b.i <= i1 && b.j >= j0 && b.j <= j1) begin(k); } finish();
   }
-  // a baked layout chunk's surface came in: the houses on it moved up or down onto it (V.out: which, V.dy: by how much)
+  // a square of the ground came in: the houses on it moved up or down onto it (V.out: which, V.dy: by how much)
   int relay(double x0, double z0, double x1, double z1) {
     const int n = V.settle(x0, z0, x1, z1); for (int i = 0; i < n; i++) { const vil::Rec& R = V.recs.p[V.out.p[i]]; H->shift(on.p[R.chunk], (int)R.first, (int)R.n, V.dy.p[i]); if (R.chunk < raw.n && raw.p[R.chunk].n) for (u32 v = R.first; v < R.first + R.n; v++) raw.p[R.chunk].pos[v * 3 + 1] += V.dy.p[i]; } return n;
   }
@@ -85,18 +79,16 @@ static void villageNeed(const Village* v, double x, double z, double r) { Towns:
 
 // the towns of this World's place, those round where it starts built (it starts nowhere: all)
 void Making::houses() {
-  towns = (Towns*)halloc(sizeof(Towns)); const double w0[4] = {vil::WORK.index, vil::WORK.tests, vil::WORK.cells, vil::WORK.verts}; if (net) Towns::streets(net->roads.n); else if (aside()) Towns::streets(data->more->side); towns->make(data, tier, wl);
-  if (aside()) { const auto& F = data->more->side.feet[tier]; towns->V.foot = F.house; towns->V.feet = F.y; towns->V.nFeet = F.n; }
-  if (of & OF_START) towns->step(startX, startZ, Towns::NOW, INF); else towns->step(0, 0, 1e9, INF); const double w1[4] = {vil::WORK.index, vil::WORK.tests, vil::WORK.cells, vil::WORK.verts}; for (int k = 0; k < 4; k++) towns->load[k] = w1[k] - w0[k]; if (vil::facFull) stop("facade programs: table full", "");
+  towns = (Towns*)halloc(sizeof(Towns)); Towns::streets(data->more->side); towns->make(data, tier, wl);
+  { const auto& F = data->more->side.feet[tier]; towns->V.foot = F.house; towns->V.feet = F.y; towns->V.nFeet = F.n; }
+  if (of & OF_START) towns->step(startX, startZ, Towns::NOW, INF); else towns->step(0, 0, 1e9, INF); if (vil::facFull) stop("facade programs: table full", "");
 }
 }
 using game::Towns;
 EX(vlHow) void vlHow(int how) { game::TOWN_HOW = how; }
-// the towns of a World whose roads the page has laid (the tools': their streets told first, vlStreets), else those its build made: the village (village.h; its boxes, what draws it: vlParts); 0: none
-EX(vlTowns) Towns* vlTowns(int make) { if (!thePlace->making) return 0; Making& M = *thePlace->making; if (make && !M.towns) M.houses(); return M.towns; }
-// (tools/bake/roadside.mjs: the ground's lowest and highest at the corners of each house, two each; grid: by the height grid alone, without the roads' own surface. -> how many houses)
-EX(vlFeet) int vlFeet(Towns* T, int grid, double* o) { auto* const rs = GND.rs; if (grid) GND.rs = 0; for (int i = 0; i < T->V.nB; i++) { game::vil::Mark m(game::vil::T); T->V.stands(i, T->V.ringOf(i), o[i * 2], o[i * 2 + 1]); } GND.rs = rs; return T->V.nB; }
-EX(vlParts) const double* vlParts(Towns* T) { static double o[10]; const double v[10] = {(double)(uptr)&T->S, (double)(uptr)T->H, (double)T->built.n, (double)(uptr)T->built.p, (double)T->open, T->ms, T->load[0], T->load[1], T->load[2], T->load[3]}; memcpy(o, v, sizeof o); return o; }
+// the towns the World's build made: the village (village.h; its boxes, what draws it: vlParts); 0: none
+EX(vlTowns) Towns* vlTowns() { return thePlace->making ? thePlace->making->towns : 0; }
+EX(vlParts) const double* vlParts(Towns* T) { static double o[6]; const double v[6] = {(double)(uptr)&T->S, (double)(uptr)T->H, (double)T->built.n, (double)(uptr)T->built.p, (double)T->open, T->ms}; memcpy(o, v, sizeof o); return o; }
 EX(vlStep) int vlStep(Towns* T, double x, double z, double r, double ms) { const int more = T->step(x, z, r, ms); return game::vil::facFull ? -1 : more; } // (-1: no more room for the ways its walls are put together)
 EX(vlNear) int vlNear(Towns* T, double x, double z) { return T->near(x, z); }
 EX(vlMore) int vlMore(Towns* T, double ms) { const int more = T->more(ms); return game::vil::facFull ? -1 : more; } // (what vlNear found: some of it, for ms; -1 as vlStep)

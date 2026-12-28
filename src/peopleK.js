@@ -74,29 +74,15 @@ export class FallersK {
 }
 
 // ---- the crowd (kern/crowd.h: how many, where, what they wear, which are worked out next and who is drawn). o: { level, meta (the place's: north, lat0, lon0), stride (the walk's, in heights),
-// busy: a busy spot more, the first: [x, z, radius, people a metre], dens; own: one that is there already }; chunk(k): the layout's chunk of that name, whose streets are asked for
+// busy: a busy spot more, the first: [x, z, radius, people a metre], dens; own: one that is there already }
 const metAt = (a) => ({ plot: a[0], i: a[1], x: a[2], y: a[3], z: a[4], yaw: a[5], sp: a[6], h: a[7], ph: a[8], wears: [a[9], a[10], a[11], a[12]] }); // (people.h Met)
-const RP = { ped: 1, deck: 2, skip: 4, road: 8 }, ROADS = new Set(['highway', 'main', 'street', 'service']), MET = 13;
+const MET = 13;
 export class CrowdK {
-  constructor(K, { level = 0, meta = {}, stride = 1, busy = null, dens = 1, own = 0 }, chunk = null) { const E = (this.E = K.E); this.of = K; this.chunk = chunk; E.areset(); this.p = own || E.crNew(put(E, Float64Array.of(meta.north || 0, meta.lat0 || 0, meta.lon0 || 0, stride, dens, ...(busy || []))), level, busy ? 1 : 0) >>> 0; this.fp = E.crFurn(this.p) >>> 0; this.at = E.crSaid(this.p) >>> 0; }
-  asked(what, ix, iz, plot, seed) { if (what === 0) this.feed(plot, this.chunk(ix + ',' + iz).L, seed); }
-  call(f) { const was = ASK.living; ASK.living = this; try { return f(this.E); } finally { ASK.living = was; } }
-  come(c) { this.E.crCome(this.p, c.ix, c.iz, c.L.x0, c.L.z0, c.L.size); }
-  go(c) { this.E.crWent(this.p, c.ix, c.iz); }
+  constructor(K, { level = 0, meta = {}, stride = 1, busy = null, dens = 1, own = 0 }) { const E = (this.E = K.E); this.of = K; E.areset(); this.p = own || E.crNew(put(E, Float64Array.of(meta.north || 0, meta.lat0 || 0, meta.lon0 || 0, stride, dens, ...(busy || []))), level, busy ? 1 : 0) >>> 0; this.fp = E.crFurn(this.p) >>> 0; this.at = E.crSaid(this.p) >>> 0; }
   roads(all = false) { this.E.crRoads(this.p, all ? 1 : 0); }
-  step(c, t, stepped) { this.call((E) => E.crStep(this.p, c.x, c.y, c.z, t, stepped ? 1 : 0)); }
-  work(c, ms = Infinity) { return this.call((E) => !!E.crMore(this.p, c.x, c.y, c.z, ms)); } // (one more chunk in reach; false: none left)
-  make(c) { this.call((E) => E.crMake(this.p, c.ix, c.iz)); }
+  step(c, t, stepped) { this.E.crStep(this.p, c.x, c.y, c.z, t, stepped ? 1 : 0); }
+  work(c, ms = Infinity) { return !!this.E.crMore(this.p, c.x, c.y, c.z, ms); } // (one more square in reach; false: none left)
   gather(c, t = 0) { this.E.crChoose(this.p, c.x, c.y, c.z, t); }
-  // a chunk's streets and plazas in: its people are worked out from them a street at a time
-  feed(k, L, seed) {
-    const E = this.E, R = L.net.runs, J = L.net.junctions, A = L.areas.filter((a) => a.surf === 1 && a.ring.length >= 3), np = R.reduce((s, r) => s + r.pts.length / 2, 0), nq = A.reduce((s, a) => s + a.ring.length, 0), d = new Float64Array(R.length * 5 + np * 3 + J.length * 3 + nq * 2 + A.length + 1); let at = 0, o = R.length * 5;
-    R.forEach((r, i) => { const ped = r.kind === 'ped' || r.kind === 'track', off = r.off; /* (New York's park paths are its 'track' ways) */
-      d.set([r.hw, r.pave, (ped ? RP.ped : 0) | (off === 'deck' ? RP.deck : 0) | (off === 'tube' || off === 'rails' || r.kind === 'rail' || r.kind === 'highway' || (!ped && !(r.pave > 0.8)) || r.pts.length < 4 ? RP.skip : 0) | (!off && ROADS.has(r.kind) ? RP.road : 0), at, r.pts.length / 2], i * 5); d.set(r.pts, o + at * 2); at += r.pts.length / 2; });
-    o += np * 2; at = 0; for (const r of R) { const n = r.pts.length / 2; for (let i = 0; i < n; i++) d[o + at + i] = r.h?.[i] ?? NaN; at += n; } o += np; for (const j of J) { d[o++] = j.x; d[o++] = j.z; d[o++] = j.r; } at = 0; const s = o + nq * 2;
-    A.forEach((a, i) => { d[s + i] = at; for (const [x, z] of a.ring) { d[o++] = x / 100; d[o++] = z / 100; } at += a.ring.length; }); d[s + A.length] = at;
-    const p = E.halloc(d.byteLength) >>> 0; doubles(E, p, d.length).set(d); E.areset(); E.crFeed(this.p, k, seed, p, put(E, Int32Array.of(R.length, np, J.length, A.length, nq)));
-  }
   get said() { return doubles(this.E, this.at, 9); } get chunks() { return this.E.crCount(this.p); } get people() { return this.said[1]; } get busiest() { return doubles(this.E, this.E.crHot(this.p) >>> 0, 4).slice(); }
   // what to draw: two runs of rows a chunk, near and far, and the furniture's three: [where, how many, which version, box] each
   get runs() { return (this._r = tableOf(this._r, this.E, this.E.crTiles(this.p), this.chunks * 18)); }

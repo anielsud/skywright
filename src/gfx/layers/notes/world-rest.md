@@ -1,14 +1,13 @@
 # The rest of the static world: port notes (#642 world rest)
 
 From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide). What a child flying any of the four maps in New mode
-at Low still found missing after the road structures (#699): the road ribbons outside the baked layout, the airport's
+at Low still found missing after the road structures (#699): the airport's
 landside road, the places built into the world (stunt parks, water park, Evel's jump, the rocket pad, the marina), the
 Statue of Liberty, and the view from space. Their parity needs: [`roads.py`](../../../../tools/test/parity_layers/roads.py),
 [`sites.py`](../../../../tools/test/parity_layers/sites.py).
 
 | Layer | Classic objects | Output |
 |---|---|---|
-| [`world.roadGroup.ribbons`](../roads.js) | part of `world.roadGroup` ([src/roadsK.js](../../../roadsK.js), [kern/roadTiles.h](../../../../kern/roadTiles.h), per road tile): the tarmac with its markings and the junction boxes (`tarmac4-<region>-lean\|layout3`), the decks' and tubes' carriageway on a place with a layout (the same, rLay 1), the gravel shoulders (`shoulder2`), a city's pavements with their kerbs (`sidewalk3`; the kerbs drawn within KERB_D only), the ways off the network and the plazas (`path3`), the embankment skirts off a city (the terrain patch's program) | `street_low_tarmac_vl` / `_vl_lamp`, `street_low_shoulder_vl`, `street_low_walk_lean_cut` / `_lamp_cut`, `path_low_vl`, the skirts `terrain_low_layout`'s lean outputs (kern/land.h outOf); drawn by `kern/land.h ribbon` |
 | [`airport.road`](../roads.js) | airportGround.js's 'landside road' (tarmacMaterial, not lean, not clipped by the layout) | `street_low_tarmac_vl` / `_vl_lamp`, the layout window empty on its instances (no cut) |
 | [`stuntPark`, `waterPark`, `evelJump`, `evelJump-chute`, `world.pad.group`, `world.marina.group`, `world.helipads.group`](../sites.js) | the places built into the World ([kern/sited.h](../../../../kern/sited.h), from what the World's module keeps of them: `kern/sitesBuild.h`, `kern/parks.h`) | per thing, by its look (sited.h `LOOKS`): walls `building_low_ddn`; plain `struct_low`; colours a corner `struct_low_vcol`; the earth, the boards, the deck `inst_std_low`, its net `_mask`; lamps `lamp_pts_low`; the pools of light `glow_quad_low` |
 | [`world.pad.stand`, `world.marina.boats`](../sites.js) | the launch stand with a flight's rocket on it, the moored boats: vehicles' paint, the page's ([src/thingsK.js](../../../thingsK.js)) till that is read in C++ | `vehicle_low_a`, the lean programs, `struct_low` / `_vcol`, `inst_std_low_blend` |
@@ -18,16 +17,8 @@ Statue of Liberty, and the view from space. Their parity needs: [`roads.py`](../
 
 ## How they are drawn
 
-- **The ribbons as the structures** (road-structures.md): roads.js's tiles looked at each drawn frame (a tile built, its
-  meshes meshed again by restGen); a tile mesh uploaded once, matched to its kind by its three material
-  (`group.userData.ribbonMats`, new in roads.js); draw distances by the core (`DRAW_BOX` far: D for the ribbons,
-  WALK_D for a pavement's slabs, KERB_D for its kerbs: two drawables over the one mesh's two index ranges, as roads.js
-  update's `setDrawRange` split); the lamps' state (ROAD_U.rLamp) swaps the tarmac's and pavements' instances
-  (DRAWABLE_SET_MI) between the day output (no lamp pools: STREET_NO_LAMP) and the night one.
-- **Lean**: every ribbon output lights per vertex (light_vertex.glsl: the tarmac's per-pixel roughness, 0.84-0.96, as
-  one 0.93), keeps the patterns per pixel (markings, slabs and kerb, pavers, gravel ruts) and the layout cut (one texel
-  fetch inside the layout window, none outside it). The shoulder is a new pattern in street_low.mat (STREET_SHOULDER:
-  the gravel grain, the shadow line, the outer part dropped as Classic's lean program does with fbm 0.5).
+- **Lean**: the landside road lights per vertex (light_vertex.glsl: the tarmac's per-pixel roughness, 0.84-0.96, as one 0.93) and keeps its markings
+  per pixel; the lamps' state swaps its instance between the day output (no lamp pools: STREET_NO_LAMP) and the night one.
 - **Sites**: `stage` makes one in one call when the place is ready (`kern/setup.h`), out of the World's own module: no mesh,
   material or picture of the page's. Each frame the page hands over the clock, the wind and which slab the pad has now; how lit
   the windows, lamps, boards and pools are is read from the weather (`stood.h sky`), and only what changed goes to the renderer.
@@ -52,13 +43,10 @@ Statue of Liberty, and the view from space. Their parity needs: [`roads.py`](../
 - **From high up at dusk and at night** (#642 looks rest): not reproduced at Low. Started at 22 h or 18.6 h, or set there
   from noon in the same flight, clear or cloudy, New and Classic give the same dark sea and haze at 40 km (Classic at Medium
   too). The sheet that showed Classic bright blue came from poses with no tier or weather (scratchpad poses_space.json); how it was shot is not known (goto.py would take Medium for them), so the cause is not pinned down: unverified.
-- **The ribbons' specular** is per vertex: on a wet-looking low-sun glint along a long ribbon it is a gradient.
-- **Night lamps on the ribbons**: one output swap for all of a kind at once (Classic changes rLamp continuously; the
-  night output takes rLamp's value, so the pools fade the same; only the switch from rLamp 0 is a program change).
+- **The landside road's specular** is per vertex: on a wet-looking low-sun glint along it it is a gradient.
+- **Night lamps on the landside road**: the night output takes rLamp's value, so the pools fade the same; only the switch from rLamp 0 is a program change.
 
 ## Traps
 
-- `group.userData.ribbons` is already roads.js's function for the road worker check (`ribbons(ks)`): the materials are
-  `ribbonMats`.
 - The landside road is not clipped by the layout in Classic: drawn with the cut it vanished inside the layout window
   (the canyon's airport); its instances get an empty window (`noCut`).

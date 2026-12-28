@@ -17,7 +17,7 @@ namespace squares {
 enum { GROUND, ROAD, WALK, KERB, SIDE, STONE, DECK, UNDER, PIER, TUBE, FLOOR, LAMP, WHITE, YELLOW, WATER, SAND, GRAVEL, PAVERS, BALLAST, NKIND, LOT = NKIND, NLOOK }; // (LOT: only a look: ground that a built block encloses. Which is, the converter says: tools/bake/squares.cpp lots)
 enum { FLAT = 1, SOFT = 2, LINE = 4, LAID = 8 }; // (part of the sheet that lies on the land; bare land, coloured from the air photograph; only ever a strip; paving stones, where a tier has them)
 enum { ON_HARD = 0, ON_SAND = 1, ON_ROCK = 2, ON_GRASS = 3, ON_WATER = 5 }; // (world.h T_*)
-struct Kind { u8 flags, on, old; float rgb[3], rough, grain, glow = 0; u8 under = ROAD; }; // (old: the same thing's number in the old baked ground, src/layout/format.js KIND: water has none there, and goes as a tunnel's lip, where nothing is put; grain: how much of the tarmac's texture it shows; glow: lit from within, by none of the day's light; under: what a strip of it lies on, and fades to)
+struct Kind { u8 flags, on, old; float rgb[3], rough, grain, glow = 0; u8 under = ROAD; }; // (old: the same thing's number as whoever asks for the kind of ground has it, ground.h, crowd.h: water has none there, and goes as a tunnel's lip, where nothing is put; grain: how much of the tarmac's texture it shows; glow: lit from within, by none of the day's light; under: what a strip of it lies on, and fades to)
 static const Kind KINDS[NKIND] = {
   /* ground  */ {FLAT | SOFT, ON_GRASS, 0, {.120f, .135f, .070f}, .95f, 1},
   /* road    */ {FLAT, ON_HARD, 2, {.091f, .082f, .070f}, .93f, 1},
@@ -209,17 +209,15 @@ static void bury() { for (void* p = MAP.bye; p;) { void* q = *(void**)p; hfree(p
 static void forget() { if (SQM.AT) { SQM.AT = 0; return; } placed::forget(); for (int k = 0; k < MAP.na * MAP.nc; k++) { let(MAP.s[k].n); let(MAP.s[k].f); let(MAP.s[k].w); } bury(); hfree(MAP.s); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {}; MAP.ver = v + 1; MAP.wayed = w + 1; MAP.parted = p + 1; }
 static void index(int a0, int c0, int na, int nc, const u8* is) { forget(); const i32 v = MAP.ver, w = MAP.wayed, p = MAP.parted; MAP = {a0, c0, na, nc, 0, v, 0, (Slot*)halloc(na * nc * sizeof(Slot) + 16), w, 0, 0, p, 0}; memset(MAP.s, 0, na * nc * sizeof(Slot)); for (int k = 0; k < na * nc; k++) { MAP.on += (MAP.s[k].is = is[k] & 1 ? is[k] : 0) != 0; MAP.has |= MAP.s[k].is; } }
 static bool put(Head* h) { Slot* s = h->mark == MARK ? slot(h->a, h->c) : 0; if (!s || !s->is) return false; Head*& p = h->far ? s->f : s->n; if (p != h) let(p); p = h; const u32 id = (u32)++MAP.seen; if (!lent) h->uid = id; return true; }
-static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { if (far == 2) { unway(*s); return; } Head*& p = far ? s->f : s->n; if (p) MAP.seen++; let(p); p = 0; } }
-// drawn: the old ground there is not
+static void show(Slot& s, int lv) { if (s.shown != lv) { if (!s.shown != !lv) MAP.ver++; s.shown = (u8)lv; } }
+static void out(int a, int c, int far) { if (Slot* s = slot(a, c)) { if (far == 2) { unway(*s); return; } Head*& p = far ? s->f : s->n; if (p) MAP.seen++; let(p); p = 0; if (!s->n && !s->f) show(*s, 0); } }
+// drawn: the place's own ground there is not
 static inline bool shown(double x, double z) { const Slot* s = slotAt(x, z); return s && s->shown; }
 // what is drawn of one: its block, and whether the far triangles of it. One shown far with its near make in may be drawn from either: the same triangles
 struct Drawn { const Head* h; bool far; };
 static Drawn drawn(const Slot& s) { return s.shown == 2 ? Drawn{s.n, false} : s.shown == 1 ? Drawn{s.f ? s.f : s.n, true} : Drawn{0, false}; }
-static void show(Slot& s, int lv) { if (s.shown != lv) { if (!s.shown != !lv) MAP.ver++; s.shown = (u8)lv; } }
 // is there a new square here? (by the index, in or not yet)
 static bool here(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is; }
-// and does this bake bring its own of these (Slot::is: 2 ways, 4 parts)? With none in it anywhere, the old lanes, street lamps and signals go on over its squares
-static bool brings(int what, double x, double z) { const Slot* s = slotAt(x, z); return s && s->is && (!(s->is & 16) || MAP.has & what); }
 static bool country(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is & 16; }
 static bool ownSigns(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is & 8; }
 // is all of a rectangle new squares'?
@@ -229,13 +227,10 @@ static bool covered(double x0, double z0, double x1, double z1) {
 static bool touches(double x0, double z0, double x1, double z1) {
   if (!MAP.on) return false; for (double c = hi(MAP.c0, fl(z0 / SIDE_M)); c * SIDE_M < z1 && c < MAP.c0 + MAP.nc; c++) for (double a = hi(MAP.a0, fl(x0 / SIDE_M)); a * SIDE_M < x1 && a < MAP.a0 + MAP.na; a++) { const Slot* s = slot(a, c); if (s && s->is) return true; } return false;
 }
-// which squares in a box are drawn, folded into h, a number that says so (stream.h print()): true if any is. Drawn near or far is the same: the old ground is gone under both
+// which squares in a box are drawn, folded into h, a number that says so (window.h print()): true if any is. Drawn near or far is the same: the place's own ground is gone under both
 static bool print(double x0, double z0, double x1, double z1, u32& h) {
   if (!MAP.on) return false; bool any = false; for (double c = hi(MAP.c0, fl(z0 / SIDE_M)); c * SIDE_M < z1 && c < MAP.c0 + MAP.nc; c++) for (double a = hi(MAP.a0, fl(x0 / SIDE_M)); a * SIDE_M < x1 && a < MAP.a0 + MAP.na; a++) { const Slot* s = slot(a, c); const u32 on = s && s->shown; any |= on != 0; h = (h ^ on) * 16777619u; } return any;
 }
-// a mesh of the old roads that reaches into new squares loses its triangles there, by their middles (points of three numbers in P). They are made nothing of where
-// they lie, so what counts into the index stays right (squares.js cut). How many are left
-template <class T> static int cut(const float* P, T* I, int n) { int m = 0; for (int i = 0; i + 2 < n; i += 3) { const float *a = P + I[i] * 3, *b = P + I[i + 1] * 3, *c = P + I[i + 2] * 3; if (here(((double)a[0] + b[0] + c[0]) / 3, ((double)a[2] + b[2] + c[2]) / 3)) I[i + 1] = I[i + 2] = I[i]; else m++; } return m; }
 static inline const Head* in(double x, double z) { const Slot* s = slotAt(x, z); return !s ? 0 : s->n ? s->n : s->f; }
 
 // ---- asked. A face: its height here, which way it faces, its kind and number
@@ -304,7 +299,7 @@ static bool inside(const double* p, double deep, Hit& r) {
     if (!side(A, B) || !side(B, C) || !side(C, A)) return; if (s >= 0) { if (s < clear) clear = s; return; } best = -s; any = true; r.t = -s; r.kind = v.k; for (int k = 0; k < 3; k++) r.n[k] = n[k]; });
   return any && best < clear - 1e-6; // (nearer to the front of another face than behind this one: outside. A sheet with both its sides drawn has no inside)
 }
-// the land here for what is placed on it (trees, people, lamps, a shadow): its height and the old name of its kind (Kind::old). Under water: its bed
+// the land here for what is placed on it (trees, people, lamps, a shadow): its height and its kind (Kind::old). Under water: its bed
 static const double DEEP = 3;
 static inline bool wet(const Face& f) { return f.kind == WATER || (i32)f.t >= f.h->part[P_SEA]; }
 static bool land(double x, double z, double& h, int& kind) { Face f; if (!sheet(x, z, f)) return false; const bool w = wet(f); h = w ? f.y - DEEP : f.y; kind = w ? KINDS[WATER].old : KINDS[f.kind].old; return true; }

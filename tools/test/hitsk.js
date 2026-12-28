@@ -5,19 +5,19 @@ import { padOf, deckOf, quayOf, deckSolids, quaySolids } from './built.js';
 import { WorldK } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
 import { rng } from './bench.js';
-import { away, bring, isIn } from './cityLook.js';
+import { away, bring, isIn, middle } from './cityLook.js';
 import { TREE, BUILDING, WALL, NOTHING } from '../../src/hitsK.js';
 export const nodeSuite = { files: ['kern/hits.h', 'kern/solids.h', 'kern/village.h', 'kern/grove.h', 'kern/missions.h', 'kern/wreck.h', 'kern/game.cpp', 'src/hitsK.js', 'src/worldK.js', 'src/solidsK.js', 'src/villageK.js', 'src/realLandmarks.js', 'src/helipad.js', 'src/marina.js', 'src/launchpad.js', 'src/destruction.js', 'src/world.js', 'tools/test/hitsk.js'], headless: true };
 export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 5 }, { id: 'lauterbrunnen', world: 'lauterbrunnen', cost: 4 }, { id: 'islands', world: 'islands', cost: 2 }];
 
 export async function runCase(c) {
   const out = [], add = (name, ok, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
-  const { worldAt } = await import('./node/world.mjs'), { Effects } = await import('../../src/effects.js'), { BuildingK } = await import('../../src/buildingK.js'), { world: W } = await worldAt(c.world), T = W.towns, G = (T.city || T).grid, LM = T.landmarks, R = rng(11), town = !G?.need;
+  const { worldAt, townsOf, settle } = await import('./node/world.mjs'), { Effects } = await import('../../src/effects.js'), { BuildingK } = await import('../../src/buildingK.js'), { world: W } = await worldAt(c.world), T = W.towns, G = (T.city || T).grid, LM = T.landmarks, R = rng(11), town = !G?.need;
   const H = WorldK.of(W).hits; W.reset();
   const D = W.destruct, box = (e) => D.box(e), some = (L, n) => Array.from({ length: Math.min(n, L.length) }, () => L[Math.floor(R() * L.length)]);
   // a village's chunks nobody has come near: the asking builds them, and only them
   if (!town) { /* (a village of its own, only what is near the middle built: this World's has all) */
-    const { RealScenery } = await import('../../src/realBuildings.js'), own = (value) => ({ value, writable: true }), kern = W.ground.kern, W2 = Object.create(W, { layout: own(null), kern: own(null), windowMats: own([]), startAt: own([0, 0]), later: own([]), building: own(null) }), S = { w: W2, view: 4500, chunkM: T.chunkM }; W2.building = new BuildingK(W2, { time: 10, moon: 5, weather: 'clear', start: [0, 0] }); /* (begun, no step of it taken: its towns' place) */ RealScenery.prototype.buildBuildings.call(S, W.real.osm.buildings); W.ground.kern = kern;
+    const { RealScenery } = await import('../../src/realBuildings.js'), own = (value) => ({ value, writable: true }), kern = W.ground.kern, W2 = Object.create(W, { kern: own(null), windowMats: own([]), startAt: own([0, 0]), later: own([]), building: own(null) }), S = { w: W2, view: 4500, chunkM: T.chunkM }; W2.building = new BuildingK(W2, { time: 10, moon: 5, weather: 'clear', start: [0, 0] }); townsOf(W2.building); RealScenery.prototype.buildBuildings.call(S, W.real.osm.buildings); W.ground.kern = kern;
     const V = S.grid, L = W.real.osm.buildings, n0 = V.parts.open; Object.defineProperty(H, 'grid', { value: V, configurable: true }); let hit = 0, walls = 0;
     for (let k = 0; k < 80; k++) { const f = L[Math.floor(R() * L.length)][6]; let x = 0, z = 0; for (let i = 0; i < f.length; i += 2) { x += f[i] * 2 / f.length; z += f[i + 1] * 2 / f.length; } const p = { x, y: W.heightAt(x, z) + 2, z }; walls += +(H.walls(x, z, 12).length > 0); hit += +(H.at(p, false) !== NOTHING); }
     add('chunks built because something came near, and only those', V.parts.open < n0 && V.parts.open > 0 && walls > 55 && hit > 30, `${n0} to do, now ${V.parts.open}; ${walls} of 80 with a wall by them, ${hit} inside something`); delete H.grid; H.look(); H.at({ x: 0, y: 1e4, z: 0 }, false); /* (told of its own again before the other goes) */ V.free(); W2.building.end();
@@ -28,12 +28,6 @@ export async function runCase(c) {
     const n = picked.length; add('solid inside, nothing well over them, walls round them', n > 100 && in_ > n * 0.9 && over > n * 0.9 && walls > n * 0.95, `of ${n}: ${in_} solid, ${over} clear above, ${walls} with walls`); }
   if (W.loc.city) add('the bridges\' towers and the Statue of Liberty stand', LM.boxes.length === W.real.bridges.boxes.length + 3 && LM.boxes.length > 20, `${LM.boxes.length} boxes`); // (kern/landmarks.h)
   if (LM?.boxes.length) { let k = 0; const L = some(LM.boxes, 100); for (const b of L) k += +(H.at({ x: b[0], y: b[1] + b[3] / 2, z: b[2] }, false) !== NOTHING); add('landmarks are solid', k > L.length * 0.9, `${k} of ${L.length}`); }
-  // a few of the baked layout's retaining walls: a chunk dropped, and back
-  const LY = W.layout, spot = { nyc: [-11250, 9750] /* (New Jersey: the old roads left at New York) */, lauterbrunnen: [7227, 2860] }[c.id]; if (LY?.lazy && spot) {
-    const S = LY.size, near = () => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) W.groundAt(spot[0] + i * S, spot[1] + j * S); return [...LY.chunks.values()].filter((q) => q.wallSeg && Math.abs(q.cx - spot[0]) < 2 * S && Math.abs(q.cz - spot[1]) < 2 * S); }, L = near(), P = [];
-    for (const q of L) for (let k = 0; k < 60; k++) { const o = Math.floor(R() * q.wallSeg.length / 13) * 13; P.push([q.wallSeg[o], q.wallSeg[o + 1]]); }
-    const count = () => P.reduce((n, [x, z]) => n + H.walls(x, z, 30).filter((b) => b.e?.layoutWall).length, 0), n0 = count(); LY.unload([...L].sort((a, b) => b.wallSeg.length - a.wallSeg.length)[0]); const n1 = count(); near(); add('retaining walls stand, go with their chunk and come back', n0 > 500 && n1 < n0 && count() === n0, `${n0}, ${n1}, ${count()}`);
-  }
   // the pad (and a rocket's stand on it), helipads, marina
   const P = W.pad, A = W.helipads, M = W.marina, solid = (x, y, z) => +(H.at({ x, y, z }, false) !== NOTHING);
   const unmap = (f, u, w) => { const [ou, ow] = f(0, 0), [xu, xw] = f(1, 0), [zu, zw] = f(0, 1), a = xu - ou, b = zu - ou, c2 = xw - ow, d = zw - ow, det = a * d - b * c2; return [((u - ou) * d - (w - ow) * b) / det, ((w - ow) * a - (u - ou) * c2) / det]; };
@@ -56,7 +50,7 @@ export async function runCase(c) {
   add('...their ruins still have walls', hit.filter((e) => H.walls(box(e).x, box(e).z, 25).length).length > hit.length * 0.9, `${hit.length}`);
   // a tile dropped with a ruin in it, and back
   const tile = town && W.towns.city; if (tile) {
-    const HT = tile.city.hdr.tiles, t = [...HT.keys()].filter((k) => !isIn(tile, k) && HT[k][4] > 100).sort((a, b) => Math.hypot(HT[a][0] - 20, HT[a][1] - 20) - Math.hypot(HT[b][0] - 20, HT[b][1] - 20))[0], before = new Set(G.at.filter(Boolean).map((e) => e.k)), size = G.size; bring(tile, t, stepping); const mine = [...G.values()].flat().filter((e) => !before.has(e.k) && e.tile && e.dk && !e.fixed && e[3] > 7), e = mine[Math.floor(mine.length / 2)], b = e && box(e), key = e?.dk, full = e?.[3];
+    const HT = tile.city.hdr.tiles, t = [...HT.keys()].filter((k) => !isIn(tile, k) && HT[k][4] > 100).sort((a, b) => Math.hypot(HT[a][0] - 20, HT[a][1] - 20) - Math.hypot(HT[b][0] - 20, HT[b][1] - 20))[0], before = new Set(G.at.filter(Boolean).map((e) => e.k)), size = G.size; settle(W, ...middle(tile, t)); bring(tile, t, stepping); const mine = [...G.values()].flat().filter((e) => !before.has(e.k) && e.tile && e.dk && !e.fixed && e[3] > 7), e = mine[Math.floor(mine.length / 2)], b = e && box(e), key = e?.dk, full = e?.[3];
     add('a tile come in', G.size > size && mine.length > 20, `${G.size - size} boxes, ${mine.length} new ones to choose from`); if (e) {
       const B = D.get(e); D.damage(B, D.state(B).hp * 3, { x: b.x + b.ux * b.hl * 0.98, y: e[1] + e[3] * 0.4, z: b.z + b.uz * b.hl * 0.98 }, { x: -b.ux, y: 0, z: -b.uz }); for (let f = 0; f < 400; f++) { ev.length = 0; D.update(1 / 60, D.fx, { x: b.x, y: 100, z: b.z }, ev); } const cut = e[3], m = H.lowered; away(tile, stepping); add('...gone, its ruin forgotten with it', H.lowered < m, `${m} lowered, now ${H.lowered}`);
       bring(tile, t, stepping); const again = G.find(b.x, b.z, key), h = again >= 0 ? G.entry(again)[3] : NaN; add('...back, the ruin still one', cut < full - 1 && Math.abs(h - cut) <= 0.01, `${h} high, ${cut} before it went, ${full} whole`);

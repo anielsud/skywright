@@ -5,12 +5,12 @@ import { Stage } from '../../src/place.js';
 import { Traffic } from '../../src/traffic.js';
 import { HELI, PLANE } from '../../src/moversK.js';
 import { goesAbout } from './ref/abroad.js';
-import { boatsDrawn, rigAll, rigged, signalsDrawn, recordsOf } from './records.js';
+import { boatsDrawn, rigAll, rigged } from './records.js';
 export const nodeSuite = { files: ['kern/movers.h', 'kern/abroad.h', 'kern/traffic.h', 'kern/game.cpp', 'src/moversK.js', 'src/traffic.js', 'src/signals.js', 'tools/test/records.js', 'tools/test/ref/abroad.js', 'tools/test/moversk.js'], headless: true };
 export const cases = () => ['nyc', 'islands', 'canyon'].map((id) => ({ id, world: id, cost: id === 'nyc' ? 3 : 2 }));
 
 export async function runCase(c, { presets }) {
-  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = [], asks = {}, add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) }); W.reset();
+  const { worldAt, settle } = await import('./node/world.mjs'), { world: W } = await worldAt(c.world), out = [], asks = {}, add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) }); W.reset();
   const T = new Traffic(new Stage(), W, presets), K = T.movers, cam = new THREE.Vector3(0, 60, 0), v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), m = new THREE.Matrix4(), camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 1e5);
   { // (where each starts, and the circuit: as the JavaScript that was had them)
     const old = goesAbout(W), S = T.vehicles.K, E = K.E, rows = (p, n, w) => { const d = new Float64Array(E.memory.buffer, p >>> 0, n * w); return Array.from({ length: n }, (_, i) => [...d.subarray(i * w, i * w + w)]); }, now = { flocks: rows(S.at[4], 7, 8), birds: rows(S.at[3], 140, 8), boats: rows(E.mvAt(K.p, 1), K.nB, 12), lap: rows(E.mvAt(K.p, 6), 1024, 7) };
@@ -28,9 +28,5 @@ export async function runCase(c, { presets }) {
   add('nothing anywhere but somewhere', !nan && !under, `${nan} not numbers, ${under} under the ground`);
   if (boats) add('the boats sail, on water, leaving a wake', sailed > 20 && !wet && puffs > 50, `${boats} boats, ${sailed.toFixed()} m, ${puffs} puffs, ${wet} aground`);
   for (const [name, R] of Object.entries(rigs)) if (R.on) { const moved = Math.max(...R.at.map((p) => p.distanceTo(R.at[0]))), step = Math.max(...R.at.slice(1).map((p, i) => p.distanceTo(R.at[i]))); add(`the ${name === 'heli' ? 'helicopter flies its round' : 'plane flies its circuit'}`, moved > 100 && step < 90, `${moved.toFixed()} m from its start, ${step.toFixed()} m a second at most`); }
-  const S = T.vehicles.signals; if (S.n) { // (the lights: under the camera as it goes about, red and green by turns)
-    const E = S.E, at = new THREE.Vector3(), show = (t) => T.vehicles.K.call(() => E.sgShow(S.p, at.x, at.z, t, 0)); let poles = 0, lit = 0, changed = 0, was = '';
-    for (let f = 0; f < 240; f++) { if (f % 80 === 0) at.set((f / 80 - 1) * 150, 0, (f / 80 - 1) * 100); show(f / 4); const I = signalsDrawn(S), P = recordsOf(E, I, 3); poles = Math.max(poles, I[1]); let now = ''; for (let i = 0; i < I[3 * 9 + 1]; i++) for (let j = 0; j < 3; j++) { const x = P[i * 16 + 12 + j]; if (!Number.isFinite(x)) now = 'bad'; if (x > 1) { lit++; now += `${i}.${j};`; } } if (was && now !== was) changed++; was = now; }
-    add('poles at the crossroads, their lamps lit and changing', poles > 0 && lit > 100 && changed > 0 && !was.startsWith('bad'), `${S.n} crossroads, ${poles} poles, ${lit} lit, ${changed} changes`); }
   T.dispose(); return out;
 }

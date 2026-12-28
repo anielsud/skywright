@@ -121,7 +121,6 @@ struct Hangar {
   void from(V3 at, V3 mid) { O.at = at; O.mid = mid; O.turn(); near(true); stir = 1; say(); }
   void open(bool on) { in.on = on; stir = 1; if (!on) { due = -1; held = 0; } }
 };
-static Span spanAt(const double* p) { return {get(p), get(p + 3)}; }
 // where the chosen part is and how it's turned (degrees), as it's shown
 static const double* hgRead(const Hangar* H) { double* o = azero<double>(6); if (B.has(B.chosen)) { *(V3*)o = rot(B.P.p[B.chosen].at, H->G); *(V3*)(o + 3) = *(const V3*)benchAngles(); } return o; }
 

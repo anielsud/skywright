@@ -11,7 +11,7 @@ namespace plan {
 struct Rect { double x0, x1, z0, z1; };
 static constexpr double INX0 = -285, INX1 = 450, INZ = 930, CORNER_X = 130, CORNER_Z = 300, FENCE_OUT = 25, KEEP_ROAD = 10, KEEP_BUILDING = 5; // (INX0..INZ: the levelled ground without the lights; KEEP_*: m a real place's roads, its buildings keep outside the fence and the lights)
 static constexpr double FX0 = INX0 - FENCE_OUT, FX1 = INX1 + FENCE_OUT, FZ = INZ + FENCE_OUT, GATE_HALF = 12; // the fence, and half the width of the landside road's opening, on its east side
-static constexpr double GATE_X = 475, GATE_Z = 120, ROAD_X0 = 331, ROAD_W = 8; // where the landside road leaves (roads.js routes the rest of the way), and it from the terminal's kerb
+static constexpr double GATE_X = 475, GATE_Z = 120, ROAD_X0 = 331, ROAD_W = 8; // where the landside road leaves (the squares have the rest of the way), and it from the terminal's kerb
 static constexpr double ALS_START = 15, ALS_STEP = 30, ALS_HALF = 15, LOC_Z = 200; static constexpr int ALS_ROWS = 10, ALS_WIDE = 9; // the approach lights: rows at the runway's end + start + k * step, clear of the 30 m overrun; the localizer's array this far past the far end
 static constexpr double TAXI_X0 = 62, TAXI_X1 = 98, CONNECT[3] = {880, 0, -880}; // the parallel taxiway (A), its connectors (B, C, D)
 static constexpr Rect LIGHT_S = {-230, 30, INZ, 1235}, LIGHT_N = {-230, 30, -1120, -INZ};

@@ -36,13 +36,13 @@ struct Drapes {
     dry(k); wet[k] = {kept(R.pos), kept(R.st), kept(e), kept(R.idx), R.pos.n / 3, e.n, R.idx.n, R.nRiver}; has[k] = true; if (k) { at = (double*)halloc(R.at.n * 8 + 8); nAt = R.at.n; for (int i = 0; i < nAt; i++) at[i] = R.at.p[i]; }
   }
 };
-// streams and falls: over the baked layout's cliffs, where it draws them
+// streams and falls: over the place's cliffs, where it draws them
 void Making::waterways() {
   if (!drapes) { drapes = (Drapes*)halloc(sizeof(Drapes)); memset((void*)drapes, 0, sizeof *drapes); } const nature::PlaceData& P = *data; double fall[8 * 5]; int nf = 0; bool on = false; const double D = 3.141592653589793 / 180, ER = 6371008.8, th = P.north * D;
   ::Json J(nature::LOOKS); J.obj([&](::Json::Str id) { if (!id.is(P.id)) { J.skip(); return; } J.obj([&](::Json::Str what) { if (what.is("streams")) on = true; if (!what.is("falls")) { J.skip(); return; }
     J.arr([&] { double lat = 0, lon = 0, w = 6, most = 1e4, r = 200; J.obj([&](::Json::Str k) { double* v = k.is("lat") ? &lat : k.is("lon") ? &lon : k.is("w") ? &w : k.is("max") ? &most : k.is("r") ? &r : 0; if (v) *v = J.num(); else J.skip(); });
       const double E = (lon - P.lon0) * D * ER * fcos(P.lat0 * D), N = (lat - P.lat0) * D * ER; if (nf < 8) { const double v[5] = {E * fcos(th) - N * fsin(th), -(E * fsin(th) + N * fcos(th)), r, most, w}; memcpy(fall + nf++ * 5, v, 40); } }); }); }); if (J.bad) __builtin_trap();
-  areset(); spill::L = {}; if (lay && lay->cl.lv) { const auto& c = lay->cl; const double d[4] = {c.x0, c.z0, c.f, c.q}; spill::spillLift(d, c.n, c.sub, c.K, c.D); }
+  areset();
   if (nf) { spill::falls(fall, nf); drapes->spilt(Drapes::FALLS); } if (on && P.streams.end.n) { spill::streams(P.streams.d.p, P.streams.end.p, P.streams.end.n); drapes->spilt(Drapes::STREAMS); } atrim();
 }
 // the lakes above the World's water level (the valley lakes at its level are its water): flat, at their own level, a little over it, the depth under each point by the ground as it lies, the roads' and the layout's

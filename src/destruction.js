@@ -68,7 +68,7 @@ export class Destruction {
   // all of them, by name
   get states() { const n = this.info().buildings, M = new Map(); for (let id = 0; id < n; id++) { const B = this.known(id); M.set(B.dk, B); } return M; }
   // a collision entry's box: { x, z, ux, uz, hl, hw } (towns/OSM: e.ob; New York: the box in the entry; else a square).
-  // An irregular building's is the box round its own boxes (e.parts, setback.js footBoxes: what's solid, World.wallBoxes)
+  // An irregular building's is the box round its own boxes (e.parts: what's solid, World.wallBoxes)
   box(e) {
     if (e.ob) return e.ob;
     if (e.length >= 9) return { x: e[0], z: e[2], ux: e[5], uz: e[6], hl: e[7], hw: e[8] };

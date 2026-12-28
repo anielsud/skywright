@@ -9,8 +9,6 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const ENTRIES = ['src/main.js', 'src/streamWorker.js', 'src/photoWorker.js', 'src/packWorker.js', 'sw.js', 'vendor/gfx/skygfx.js'];
 // only the bake tools and the tests may import these
 export const BAKE_ONLY = JSON.parse(readFileSync(ROOT + 'tools/bake-only.json', 'utf8')); // (tools/manifest.py leaves them out of the page's list too)
-// src/layout/shared.js's copies, and the files they are copied from
-const COPIES = { physAt: 'mesh', physIndex: 'mesh', latticeOf: 'mesh', EDGE_STEP: 'mesh', groundGrid: 'rules', setbacksHeader: 'setbacks', hashBytes: 'setbacks', SEG_N: 'walls', TARMAC_LIFT: '../junctions' };
 // import() of a name made at run time: each is allowed here with what it loads named in ENTRIES
 const MADE_NAMES = { 'src/gfx/gfx.js': 'vendor/gfx/skygfx.js' };
 
@@ -51,28 +49,18 @@ export function reach(entries = ENTRIES, but = []) {
   return from;
 }
 // what the page loads where the game is an app of its own (src/linkApp.js): all but what holds the game in a browser. Nothing of the game may be among it: no compiled module, no three, no render core
-const HERE = ['src/gameHere.js', 'src/linkWasm.js'], GAMES = /^vendor\/(kern|gfx|three)|^src\/(gfx|layout)\/|K\.js$/;
-// each copy in shared.js is its original still (a function's whole text, a value's)
-async function copies() {
-  const S = await import(ROOT + 'src/layout/shared.js'), said = (v) => (typeof v === 'function' ? String(v) : JSON.stringify(v)), out = [];
-  for (const [name, file] of Object.entries(COPIES)) { const was = (await import(`${ROOT}src/layout/${file}.js`))[name]; out.push({ name: `shared.js ${name} is ${posix.normalize('src/layout/' + file + '.js')}'s`, ok: was !== undefined && said(S[name]) === said(was), why: 'change both, or neither' }); }
-  // (what physAt and physIndex call or read that neither file exports)
-  const text = (f) => readFileSync(ROOT + f, 'utf8'), mine = text('src/layout/shared.js'), mesh = text('src/layout/mesh.js'), tri = (t) => t.match(/\nfunction physTri\([^]*?\n\}\n/)?.[0];
-  out.push({ name: 'shared.js physTri is src/layout/mesh.js\'s', ok: !!tri(mine) && tri(mine) === tri(mesh), why: 'change both, or neither' });
-  for (const k of ['CELL', 'LAT_PAD']) { const [a, b] = [mine, mesh].map((t) => t.match(new RegExp(`\\b${k} = (\\d+)`))?.[1]); out.push({ name: `shared.js ${k} is src/layout/mesh.js's`, ok: !!a && a === b, why: `${a} and ${b}` }); }
-  return out;
-}
+const HERE = ['src/gameHere.js', 'src/linkWasm.js'], GAMES = /^vendor\/(kern|gfx|three)|^src\/gfx\/|K\.js$/;
 const chain = (from, f) => { const c = [f]; while (from.get(c[0])) c.unshift(from.get(c[0])); return c.join(' -> '); };
 const size = (f) => statSync(ROOT + f).size, total = (fs) => `${fs.length} files, ${(fs.reduce((a, f) => a + size(f), 0) / 1024).toFixed(0)} KB`;
 
-export const nodeSuite = { files: ['src/main.js', 'src/gameHere.js', 'src/linkApp.js', 'src/page/lists.js', 'tools/page/lists.mjs', 'src/streamWorker.js', 'src/layout/shared.js'], headless: true };
+export const nodeSuite = { files: ['src/main.js', 'src/gameHere.js', 'src/linkApp.js', 'src/page/lists.js', 'tools/page/lists.mjs', 'src/streamWorker.js'], headless: true };
 export function cases() { return [{ id: 'bake-only files', cost: 1 }]; }
 export async function runCase() {
   const from = reach(), checks = BAKE_ONLY.map((f) => ({ name: `the game does not load ${f}`, ok: existsSync(ROOT + f) && !from.has(f), why: existsSync(ROOT + f) ? from.has(f) && chain(from, f) : 'no such file: the list is out of date' }));
-  checks.push({ name: `the walk finds the game (${total([...from.keys()])})`, ok: ['src/world.js', 'src/layout/runtime.js', 'src/layout/layoutK.js', 'src/viewer.js', 'vendor/kern/game.js'].every((f) => from.has(f)), why: `${from.size} files` });
+  checks.push({ name: `the walk finds the game (${total([...from.keys()])})`, ok: ['src/world.js', 'src/squares.js', 'src/viewer.js', 'vendor/kern/game.js'].every((f) => from.has(f)), why: `${from.size} files` });
   const page = reach(['src/main.js'], HERE), games = [...page.keys()].filter((f) => GAMES.test(f)); checks.push({ name: `the page alone loads nothing of the game (${total([...page.keys()])})`, ok: !games.length && HERE.every((f) => from.has(f)), why: games.map((f) => chain(page, f)).join('; ') });
   const { upToDate } = await import('../page/lists.mjs'); checks.push({ name: "src/page/lists.js is the game's lists", ok: await upToDate(), why: 'node --import ./tools/test/node/setup.mjs tools/page/lists.mjs' });
-  return [...checks, ...await copies()];
+  return checks;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -6,7 +6,7 @@ import { nodeWorld } from './node/world.mjs';
 import { pageCore } from './node/pagecore.mjs';
 import { paramsOf } from '../../src/gfx/matNames.js';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/spill.h', 'src/waterways.js', 'kern/skies.h', 'kern/waters.h', 'kern/air.h', 'kern/pen.h', 'kern/record.h', 'kern/stream.h', 'kern/stage.h', 'kern/setup.h', 'kern/skypics.h', 'kern/outputs.h', 'src/skyK.js', 'src/airK.js', 'src/gfx/stageK.js', 'src/gfx/layers.js', 'tools/test/node/stage.mjs', 'tools/test/node/pagecore.mjs', 'src/globe.js', 'src/weatherK.js', 'kern/weather.h', 'kern/clouds.h', 'src/world.js', 'src/shaders.js', 'src/gfx/pen.js', ...['sky', 'clouds', 'space', 'precip', 'flare', 'water', 'falls', 'groundKit'].map((k) => `src/gfx/layers/${k}.js`), 'tools/test/tapecore.js', 'tools/test/airdraw.js'], headless: true };
+export const nodeSuite = { files: ['kern/spill.h', 'src/waterways.js', 'kern/skies.h', 'kern/waters.h', 'kern/air.h', 'kern/pen.h', 'kern/record.h', 'kern/stage.h', 'kern/setup.h', 'kern/skypics.h', 'kern/outputs.h', 'src/airK.js', 'src/gfx/stageK.js', 'src/gfx/layers.js', 'tools/test/node/stage.mjs', 'tools/test/node/pagecore.mjs', 'src/globe.js', 'src/weatherK.js', 'kern/weather.h', 'kern/clouds.h', 'src/world.js', 'src/shaders.js', 'src/gfx/pen.js', ...['sky', 'clouds', 'space', 'precip', 'flare', 'water', 'falls', 'groundKit'].map((k) => `src/gfx/layers/${k}.js`), 'tools/test/tapecore.js', 'tools/test/airdraw.js'], headless: true };
 export const cases = () => [{ id: 'islands high', place: 'islands', tier: 'high', cost: 6 }, { id: 'lauterbrunnen low', place: 'lauterbrunnen', tier: 'low', cost: 6 }];
 
 const LAYERS = ['world.sky', 'world.water', 'world.streams.group', 'world.rain', 'world.snow', 'world.clouds.mesh', 'world.deck', 'world.space.sheet', 'world.falls.group', 'post.flare'];
@@ -20,14 +20,12 @@ export async function runCase({ place, tier }) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${place} ${tier}: ${name}`, ok: !!good, why: String(why).slice(0, 600) });
   const Q = await import('../../src/gfx/quality.js'), { MOON } = await import('../../src/moon.js'), { EARTH } = await import('../../src/globe.js'), { layerDefs } = await import('../../src/gfx/layers.js');
   for (const m of ['sky', 'water', 'falls', 'precip', 'clouds', 'space', 'flare']) await import(`../../src/gfx/layers/${m}.js`);
-  const lazy = globalThis.SKY_LAYOUT_LAZY, rnd = Math.random, moon0 = MOON.face, earth0 = [EARTH.day, EARTH.lights]; MOON.face = EARTH.day = EARTH.lights = null; Math.random = mulberry32(3);
-  if (tier !== 'low') globalThis.SKY_LAYOUT_LAZY = false;
-  let W; try { W = (await nodeWorld(place, tier)).world; } finally { if (lazy === undefined) delete globalThis.SKY_LAYOUT_LAZY; else globalThis.SKY_LAYOUT_LAZY = lazy; }
+  const rnd = Math.random, moon0 = MOON.face, earth0 = [EARTH.day, EARTH.lights]; MOON.face = EARTH.day = EARTH.lights = null; Math.random = mulberry32(3);
+  const { world: W } = await nodeWorld(place, tier);
   try {
     W.renderer = { domElement: { width: 1280, height: 720 }, getDrawingBufferSize: (v) => v.set(1280, 720), setClearColor() {} }; W.snow.map = { image: { key: 'glow', width: 64, height: 64 } };
     const P = await pageCore({ 'pictures/glow.webp': { key: 'glow', width: 64, height: 64 } }); readback(P.gfx, P.C);
     const C = P.C, cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.5, 4e5), vel = new THREE.Vector3(), layers = [], seen = new Set(); W.setWeather('clear');
-    if (W.layout) W.layout.update = () => {};
     const now = new Map(layerDefs().map((d) => [d.id, d]));
     for (const id of LAYERS) layers.push(await P.layer(now.get(id), { world: W, scene: W.scene }));
     const look = { grade: { uniforms: { sunUV: { value: new THREE.Vector2(0.4, 0.6) }, sunVis: { value: 0.7 }, sunTint: { value: new THREE.Color(1, 0.8, 0.5) }, aspect: { value: 1.78 }, film: { value: 0.2 } } } };

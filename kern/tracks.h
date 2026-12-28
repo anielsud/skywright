@@ -1,7 +1,7 @@
 // A mapped place's railways and its river above the World's water, as they are drawn (gfx/materials struct_low, river_low), written as the renderer's records (pen.h). The page's
 // side: src/tracksK.js; the layers: src/gfx/layers/towns.js.
-//   railways   a 2 km square's rails, its bed and the bed's coarse copy, each a mesh (roads.h railJob made them in a worker). Sent once within a square's view and REACH more, and the
-//              numbers let go; drawn by how far off the square is, looked at again when the camera has moved 20 m. Where the layout's own chunks are on, it lays its own: triangles
+//   railways   a 2 km square's rails, its bed and the bed's coarse copy, each a mesh (railJob.h made them in a worker). Sent once within a square's view and REACH more, and the
+//              numbers let go; drawn by how far off the square is, looked at again when the camera has moved 20 m. Where the squares are drawn, theirs are: triangles
 //              whose middle is in one are left out, the corners written again when that changes
 //   river      one ribbon, its ripples drifting downstream
 #pragma once
@@ -13,7 +13,7 @@ struct Tracks : Kit {
   Soil* of; // (its World's ground: scene.h)
   enum { BED, STEEL, COARSE }; static constexpr double REACH = 1000, FAR_BED = 1500; // (FAR_BED: the coarse bed from here on)
   struct Square { i32 kind, nv, ni, wide, n, ver, vis; double x, z, r; float box[6]; u32 mesh, d; float *pos, *nor, *mid; u8* ix; }; // (n: corners left in; mid: each triangle's middle, x z; ver: the window it was last cut for)
-  Row<Square> Q; Row<void*> spent; u32 mis[2], *bits; i32 nBits, ver, shown, fresh, near_, seen_; double view[2], at[2], sentAt[2], win[4]; float look[2][5]; // (bits, win: the layout's chunks that are on: runtime.js U)
+  Row<Square> Q; Row<void*> spent; u32 mis[2], *bits; i32 nBits, ver, shown, fresh, near_, seen_; double view[2], at[2], sentAt[2], win[4]; float look[2][5]; // (bits, win: where the squares are drawn: window.h)
 
   // a square's mesh, from where its worker left it: b: its box (low, high), its middle (x, y, z), how far it reaches
   void take(int kind, int nv, int ni, int wide, const float* pos, const float* nor, const void* ix, const double* b) {
@@ -33,7 +33,7 @@ struct Tracks : Kit {
     q.ver = ver; const int w = q.wide * 3; u8* o = anew<u8>(q.ni * q.wide + 4); int n = 0; for (int t = 0; t < q.ni / 3; t++) if (!laid(q.mid[t * 2], q.mid[t * 2 + 1])) { memcpy(o + n * w, q.ix + t * w, w); n++; } n *= 3; if (n == q.n && n == q.ni) return;
     if (n) fill(q.mesh, INDEX, 0, o, (u32)(n * q.wide)); if (q.d) range(q.d, 0, (u32)n); q.n = n; fresh = 1;
   }
-  // a page frame. a: the camera's x and z, whether they show, the layout's window (x, z, a chunk's side, chunks a side); B: its bits (0: no layout); drawn: this one is
+  // a page frame. a: the camera's x and z, whether they show, the squares' window (x, z, a cell's side, cells a side); B: its bits (0: none drawn); drawn: this one is
   void frame(const double* a, const u32* B, int nB, bool drawn) {
     for (int i = 0; i < spent.n; i++) hfree(spent.p[i]); spent.n = 0; const double x = a[0], z = a[1]; const auto off = [&](const Square& q) { return hyp2(q.x - x, q.z - z) - q.r; }; const auto far = [&](const double* p, double d) { return (x - p[0]) * (x - p[0]) + (z - p[1]) * (z - p[1]) >= d * d; };
     if (!mis[0]) { for (int k = 0; k < 2; k++) { const float* c = look[k]; mis[k] = mi(mat::struct_low); put(mis[k], par::struct_low::albedo, c[0], c[1], c[2], c[3]); put(mis[k], par::struct_low::emis, 0, 0, 0, c[4]); offset(mis[k], -1, k ? -6 : -4); } near_ = seen_ = 0; }

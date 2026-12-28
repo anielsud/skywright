@@ -37,11 +37,6 @@ template <class T> static void parts(const i16* P, const T* I, const u32* R, u32
   double b[6]; for (u32 k = 0; k < nb; k++, R += 4, o += 6) { boxI(P, I + R[0], R[1], o); boxI(P, I + R[2], R[3], b); for (int a = 0; a < 3; a++) { o[a] = lo(o[a], b[a]); o[a + 3] = hi(o[a + 3], b[a + 3]); } }
 }
 static void part_boxes(const i16* P, const void* I, int w, u32 s, const u32* R, u32 nb, double* o) { if (w == 2) parts(P, (const u16*)I + s, R, nb, o); else parts(P, (const u32*)I + s, R, nb, o); }
-// each building's lowest and highest vertex over two runs (R as above): o 2 a building (none: 0xffffffff, 0)
-template <class T> static void span(const T* I, const u32* R, u32 nb, u32* o) {
-  for (u32 k = 0; k < nb; k++, R += 4, o += 2) { u32 a = 0xffffffffu, b = 0; for (int q = 0; q < 4; q += 2) { const T* p = I + R[q]; for (u32 i = 0; i < R[q + 1]; i++) { u32 v = p[i]; a = v < a ? v : a; b = v > b ? v : b; } } o[0] = a; o[1] = b; }
-}
-static void spans_of(const void* I, int w, const u32* R, u32 nb, u32* o) { if (w == 2) span((const u16*)I, R, nb, o); else span((const u32*)I, R, nb, o); }
 
 // ---- src/gfx/quats.js, int8 to int8: the tangent quaternion of each normal (neighbours mostly share theirs)
 static inline i8 rnd(double x) { return (i8)(int)__builtin_floor(x + 0.5); }

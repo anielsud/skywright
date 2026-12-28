@@ -12,7 +12,6 @@
 #include "shapes.h"
 #include "simd.h"
 namespace game {
-typedef Chunk LayChunk; // (ground.h's: cityNum.h has a Chunk of its own)
 namespace vil {
 #include "cityMesh.h"
 #include "citySetback.h"
@@ -28,7 +27,7 @@ static int darker(int h, double k) { int o = 0; for (int s = 16; s >= 0; s -= 8)
 // (the first of the facade programs, always the same numbers: V_CHALET, a chalet's masonry ground floor under its timber; V_LODGE, a lodge's stone base under its logs)
 static void firstOnes() { if (facN) return; double o[FN]; facPlain(o, V_WOODW); o[F_ground] = V_MASONW; o[F_gH] = 2.8; facade(o); facPlain(o, V_LOGW); o[F_ground] = V_STONEW; o[F_gH] = 3; facade(o); }
 static void tables() { firstOnes(); if (LIN[255]) return; halfInit(); for (int i = 0; i < 256; i++) { LINF[i] = toLin(i / 255.0); LIN[i] = ti(jround(lo(1, LINF[i]) * 255)); } }
-static double ground(double x, double z) { return todayAt(x, z); } // (never the baked layout's, which is in or not as the camera has moved: a house would be on stilts one day and a villa the next. Moved onto it after: settle)
+static double ground(double x, double z) { return todayAt(x, z); } // (never a square's, which is in or not as the camera has moved: a house would be on stilts one day and a villa the next. Moved onto it after: settle)
 
 struct Trim { int cell, col; double th; bool gutter; };
 // ---- a chunk's vertices (src/buildings.js Builder): positions by a frame (its place and how it's turned)
@@ -350,7 +349,7 @@ struct Village {
     for (u32 v = 0; v < nv; v++) { for (int k = 0; k < 3; k++) P.pos[v * 4 + k] = ti(jround(((double)X[v * 3 + k] - P.c[k]) * PQ)); P.pos[v * 4 + 3] = 1; P.uv[v * 2] = half(M.uv[(vs + v) * 2]); P.uv[v * 2 + 1] = half(M.uv[(vs + v) * 2 + 1]); const u8* c = M.col + (vs + v) * 3; u8* q = P.col + v * 4; q[0] = c[0]; q[1] = c[1]; q[2] = c[2]; q[3] = 255; }
     for (int k = 0; k < M.sh.n; k += 3) { const u32 *s = M.sh.p + k, a = s[0] > vs ? s[0] : vs, e = s[0] + s[1] < vs + nv ? s[0] + s[1] : vs + nv; for (u32 v = a; v < e; v++) P.col[(v - vs) * 4 + 3] = s[2]; } return 1;
   }
-  // a baked layout chunk's surface came in (x0..x1, z0..z1): the buildings wholly on such surfaces that stand off it, moved onto it (out: which; their heights moved in recs and solids already; by how much: dy)
+  // a square's surface came in (x0..x1, z0..z1): the buildings wholly on squares that stand off it, moved onto it (out: which; their heights moved in recs and solids already; by how much: dy)
   Row<float> dy;
   int settle(double x0, double z0, double x1, double z1) {
     out.n = dy.n = 0; for (int k = 0; k < recs.n; k++) { Rec& R = recs.p[k]; if (R.flags & RF_WET || !R.n || R.x < x0 - 300 || R.x > x1 + 300 || R.z < z0 - 300 || R.z > z1 + 300) continue; const double* p = fps.p + R.fp; bool on = false; for (u32 i = 0; i < R.nfp && !on; i++) on = p[i * 2] >= x0 - 1 && p[i * 2] <= x1 + 1 && p[i * 2 + 1] >= z0 - 1 && p[i * 2 + 1] <= z1 + 1; if (!on) continue;
@@ -366,7 +365,7 @@ static int villageLacks(const Village* V, double x0, double z0, double x1, doubl
   const int i0 = (int)fl((x0 - REACH) / V->chunk), i1 = (int)fl((x1 + REACH) / V->chunk), j0 = (int)fl((z0 - REACH) / V->chunk), j1 = (int)fl((z1 + REACH) / V->chunk); int q = -1; for (int k = 0; k < V->blocks.n; k++) { const vil::Block& b = V->blocks.p[k]; if (b.built) continue; if (b.i >= i0 && b.i <= i1 && b.j >= j0 && b.j <= j1) return 1; q = 0; } return q;
 }
 static V3 villageMid(const Village* V, int k) { return {V->recs.p[k].x, 0, V->recs.p[k].z}; }
-// one street's pieces (vlStreets): its n points, half its clear width, how far beyond that a house keeps; a ring, dead ends; off(i): the stretch from point i is up in the air or in a tube
+// one street's pieces (placeTowns.h): its n points, half its clear width, how far beyond that a house keeps; a ring, dead ends; off(i): the stretch from point i is up in the air or in a tube
 namespace vil { template <class F> static void street(const double* X, const double* Z, int n, double r, double set, bool closed, bool end0, bool end1, F off) {
   Row<double>& O = VL.STREETS; const double R = r + set; const int last = closed ? n : n - 1; WORK.index += n;
   // does the run from i0 carry on straight to i1 (the next point off the line through i0 and i1 - 1 by 3 cm at most)?
@@ -378,23 +377,8 @@ namespace vil { template <class F> static void street(const double* X, const dou
     const int j = (i + 1) % n; const double s[10] = {X[a], Z[a], X[j], Z[j], r, (double)((a == 0 && end0 ? 1 : 0) | (j == n - 1 && end1 ? 2 : 0)), lo(X[a], X[j]) - R, hi(X[a], X[j]) + R, lo(Z[a], Z[j]) - R, hi(Z[a], Z[j]) + R}; for (double q : s) O.push(q); a = -1;
   }
 } }
-// the clear zones of a place's streets (src/setback.js roadIndex, which the bake keeps): 10 numbers a piece in citySetback.h's order. Tubes and decks up in the
-// air left out, straight runs merged. The network's columns (src/netCols.js); half, how: a distinct set of a road's plain values each (half its clear width, or
-// < 0: moves no building; 1 closed); pi: each road's set
-EX(vlStreets) int vlStreets(int nR, const i32* start, const double* x, const double* y, const double* z, const u8* pf, const u8* any, const i32* jStart, const i32* jj, const i32* pi, const double* half, const u8* how, double set) {
-  VL.STREETS.n = 0;
-  for (int k = 0; k < nR; k++) {
-    const double r = half[pi[k]]; const int a0 = start[k], n = start[k + 1] - a0; if (r < 0 || n < 1) continue; const bool closed = how[pi[k]];
-    bool end0 = !closed, end1 = !closed; for (int q = jStart[k]; q < jStart[k + 1]; q++) { if (jj[q * 2] == 0) end0 = false; if (jj[q * 2] == n - 1) end1 = false; } // (dead ends)
-    const double *X = x + a0, *Y = y + a0, *Z = z + a0; const u8* F = pf + a0; const bool up = any[k] & 5;
-    vil::street(X, Z, n, r, set, closed, end0, end1, [&](int i) { if (!up) return false; const int j = (i + 1) % n, f = F[i] & F[j]; return (f & 4) || ((f & 1) && (Y[i] + Y[j]) / 2 - m_raw((X[i] + X[j]) / 2, (Z[i] + Z[j]) / 2) > 5); });
-  }
-  return VL.STREETS.n / 10;
-}
-EX(vlStreetAt) double* vlStreetAt() { return VL.STREETS.p; }
 EX(vlRecs) vil::Rec* vlRecs(Village* V) { return V->recs.p; }
 EX(vlCount) int vlCount(Village* V, int q) { switch (q) { case 0: return V->recs.n; case 1: return V->rec0; case 2: return V->blocks.n; case 3: return V->M.n; case 4: return sizeof(vil::Rec); default: return 0; } }
-EX(vlWork) double* vlWork() { return &vil::WORK.index; }
 EX(vlStats) i32* vlStats(Village* V) { return V->st; }
 EX(vlRing) double* vlRing(Village* V, int k) { return V->fps.p + V->recs.p[k].fp; } // (its outline; its axis after it: as they were worked out, its boxes hang on the last bit)
 }

@@ -2,7 +2,7 @@
 // keeps clear of it or lights it.
 import { PLAN } from './placeK.js';
 
-// where the airport's landside road leaves its no-go box (roads.js routes the rest of the way to the road network;
+// where the airport's landside road leaves its no-go box (the squares' roads go on from there;
 // the ground along the road is held at runway height out to here). Bora Bora's field is on a reef islet: no road.
 export function airportGate(loc) {
   if (!loc || loc.id === 'islands') return null;

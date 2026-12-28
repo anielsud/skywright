@@ -8,7 +8,6 @@
 #include "step.h"
 #include "starts.h"
 #include "placeWhole.h"
-#include "roadStart.h"
 #include "ladder.h"
 #include "screen.h"
 namespace game { namespace outing {
@@ -50,10 +49,7 @@ static double facing(const sites::Park& P) { return P.yaw - PI / 2; } // (the wa
 // where it starts, once chosen: what puts it there (starts.h SPAWN_*), the spot, the way it faces; road: on a street, found: by the new roads' own lanes; says: what it's told first; site: the place's own start, by name
 struct Spot { int spawn, slot; double x, z, heading, over, ground; bool road, found; V3 fwd; const char *says, *site; };
 static bool street(const Making& W, Spot& s) {
-  if (W.aside()) { const nature::Roadside& L = W.data->more->side; if (!L.starts) return false; const double* q = L.start; s.x = q[0]; s.z = q[1]; s.fwd = {q[2], 0, q[3]}; s.road = true; s.found = !L.city; return true; } /* (found when its old roads were let go of: roadside.h. A city's: about where its own lanes are looked for, once they are in) */
-  if (!W.data->ways.all()) return false; /* (only its head is unpacked till somebody asks) */
-  const nature::Ways& R = W.data->ways; double hint[2]; nature::roadHint(*W.data, hint); nature::Sites S = {}; S.plan(W.data); const onroad::Net N = {R.x, R.z, R.y, R.start, R.count, R.cls, R.width, R.flags, R.ways};
-  const onroad::Spot q = onroad::find(N, hint[0], hint[1], W.half - 400, (int)sited(W.data->id, "roadStart", "maxClass", 3), (const onroad::Cut*)S.cut, (int)S.nCuts, WLD.water); if (!q.ok) return false; s.x = q.x; s.z = q.z; s.fwd = {q.fx, 0, q.fz}; s.road = true; s.found = q.squares == 0; return true;
+  const nature::Roadside& L = W.data->more->side; if (!L.starts) return false; const double* q = L.start; s.x = q[0]; s.z = q[1]; s.fwd = {q[2], 0, q[3]}; s.road = true; s.found = !L.city; return true; /* (as roadside.h has it. A city's: about where its own lanes are looked for, once they are in) */
 }
 // a street's start in the new roads: their own lane there, once it's in -> whether it is now, and wasn't
 static bool lane(Spot& s) { if (!s.road || s.found) return false; double o[6]; if (!ways::start(s.x, s.z, o)) return false; s.found = true; s.x = o[0]; s.z = o[2]; s.fwd = {o[3], 0, o[4]}; return true; }
@@ -113,7 +109,7 @@ struct Flying {
   bool seated() const { return at.spawn == starts::SPAWN_PARK || (at.spawn == starts::SPAWN_RUNWAY && start != starts::AIR && start != starts::APPROACH); } // (it starts on the ground)
   // what is under a start on the ground in, as it will stay (src/world.js seatIn): the street under a wheel that comes in later throws it up
   bool under() const {
-    if (!seated()) return true; const double x = from.x, z = from.z; const Laying* L = theLaying(); if (!(L ? L->readyIn(x - 2, z - 2, x + 2, z + 2) : !MAP.on || squares::inAll(x - 2, z - 2, x + 2, z + 2))) return false;
+    if (!seated()) return true; const double x = from.x, z = from.z; if (MAP.on && !squares::inAll(x - 2, z - 2, x + 2, z + 2)) return false;
     const squares::Slot* s = MAP.on ? squares::slotAt(x, z) : 0; return !s || !s->is || s->n || s->lost & 2;
   }
   // the loading screen about to go: a start on the ground put there again, where that has come in since and isn't as it was (src/making.js reseat) -> whether it was
@@ -138,8 +134,8 @@ struct Flying {
   }
   // ---- a frame's step. aspect: the picture's -> whether it was flown (else it's paused)
   bool step(double dt, double aspect) {
-    Whole::In& I = round->in; const Head& h = *(const Head*)d; I.now = p_clock(); I.built = WLD.nsh != 0; I.surf = 0; I.seen = 1; I.deck = deck; I.boat = h.isBoat; I.clock = t - 4140 * fl(t / 4140); I.at = eye->out.at; { Making& W = theMaking(); I.fresh = W.streets_ && !sqReady(W.streets_); if (out.folk) crStep(out.folk, I.at.x, I.at.y, I.at.z, t, 0); }
-    Going& G = *going; { const Launch* L = (const Launch*)round->with[Whole::PAD]; G.arm = L && (!L->stands || L->armT > 0.8); } G.aspect = aspect; G.t = t; G.crowdT = out.folk ? I.clock : 0; G.carsT = t; lens(aspect); const bool flown = G.step(dt); if (flown) t += dt; G.fov = eye->out.fov > 0 ? eye->out.fov : 60; return flown;
+    Whole::In& I = round->in; const Head& h = *(const Head*)d; I.now = p_clock(); I.built = WLD.nsh != 0; I.seen = 1; I.deck = deck; I.boat = h.isBoat; I.clock = t - 4140 * fl(t / 4140); I.at = eye->out.at; { Making& W = theMaking(); I.fresh = W.streets_ && !sqReady(W.streets_); if (out.folk) crStep(out.folk, I.at.x, I.at.y, I.at.z, t, 0); }
+    Going& G = *going; { const Launch* L = (const Launch*)round->with[Whole::PAD]; G.arm = L && (!L->stands || L->armT > 0.8); } G.aspect = aspect; G.t = t; G.crowdT = out.folk ? I.clock : 0; lens(aspect); const bool flown = G.step(dt); if (flown) t += dt; G.fov = eye->out.fov > 0 ? eye->out.fov : 60; return flown;
   }
   // how its picture is taken, from its camera: P: the lens (its first and sixth numbers are the lens's own), half: the core's half side, reach: how far the far ground goes
   const double* picture(const double* P, double dt, bool full, double reach) { Picture::In& I = pic->in; const Eye::Out& E = eye->out; I.at = E.at; I.q = E.q; I.wide = P[0]; I.tall = P[5]; I.half = theMaking().half; I.reach = reach; going->picture(*pic, dt, full); return &pic->out.u; }

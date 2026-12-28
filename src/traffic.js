@@ -62,7 +62,6 @@ export class Traffic {
   // it moves in the flight's one call (kern/round.h, roundK.js): before it, all of it in the module the World has now; after it, what the page keeps of it (O: Out); then what is built round the camera
   ready() { this.vehicles.K.ready(); this.movers.here(); }
   moved(O) { this.movers.put(O.subarray(2, 5), O[5], O.subarray(6, 9)); this.did = O[1] !== 0; }
-  // (lanes: their baked heights are wanted: vehicles.js)
-  stream(dt, fx, cam, lanes) { this.vehicles.drove(dt, lanes); this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
+  stream(dt, fx, cam) { this.vehicles.drove(dt); this.world.flora.update(cam); this.world.towns.update(dt, this.world.t, fx, cam); }
   dispose() { this.scene.remove(this.group); this.vehicles.dispose(); this.movers.end(); }
 }

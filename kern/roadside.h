@@ -1,5 +1,4 @@
-// What a place's old roads left behind them, for a place that has the new ground's squares and none of the old roads left (placeOpen.h SIDE; tools/bake/roadside.mjs makes it, tools/bake/SQUARES.md says why): the game
-// opens this instead of the network (net.bin.gz), the mapped roads (roads.bin.gz) and the baked layout.
+// What else than its squares says of a place's roads (placeOpen.h SIDE; tools/bake/SQUARES.md says what it was made from): the ground they level, their streets' lines, the plazas, where a start on the road is.
 //   roadside.bin.gz  u32 header length, JSON { v, key, tiers: [[N, R, points of the coarse grid, of the fine one] ...], houses: [how many at each quality], roads, points, up, plazas, corners, start: [x, z, facing x, z, lane, distance] or null }, then one after another,
 //                    each made up to 4 bytes:
 //     ground    for each of `tiers` (by the grids' sizes: two qualities with the same grids share one), the coarse grid's points the roads had levelled, then the fine one's: how many more than the last one's (u32 each), their heights (f32 each).

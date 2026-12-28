@@ -10,7 +10,6 @@
 // and, for the canyon-lauterbrunnen job (which drives the flights itself), restart.py's measuring steps (settled, upload)
 // and verdicts as [[name, ok, detail]] lists (damageChecks, memoryChecks, freshChecks, startTypeCheck): see the end.
 
-import { ribbonStats } from '../../src/gfx/layers/roads.js';
 const ids = new WeakMap(); let nextId = 1;
 const worldId = (w) => { if (!ids.has(w)) ids.set(w, nextId++); return ids.get(w); };
 
@@ -26,7 +25,7 @@ const layerMeshes = () => { const n = {}; for (const w of MADE.values()) n[w] = 
 const grew = (a, b) => Object.keys(b || {}).filter((k) => b[k] !== (a?.[k] || 0)).map((k) => `${k} ${a?.[k] || 0} -> ${b[k]}`).join(', ');
 export function snap(S) {
   const F = S.F, i = S.gfx.core.stats?.filament || {}, w = S.gfx.core.loop?.gfx.warmInfo?.(), x = F.spawn.x, q = F.spawn.q;
-  return { world: worldId(F.world), geometries: i.vertexBuffers - (ribbonStats(S.gfx.core.layers)?.meshes || 0), /* (less the road tiles' the layer holds: a tile the layout covered gets its last pieces when the camera leaves it, once each, on some runs only; one the core kept after the layer let it go still counts) */ meshes: layerMeshes(), textures: i.textures, programs: w?.pairs, subs: F.world.layout?.subs.length ?? 0,
+  return { world: worldId(F.world), geometries: i.vertexBuffers, meshes: layerMeshes(), textures: i.textures, programs: w?.pairs, subs: F.world.squares?.subs.length ?? 0,
     kids: F.scene.children.length, spawn: [x.x, x.y, x.z, q.x, q.y, q.z, q.w], start: F.cfgStart, alive: !!F.ac && !F.ac.dead,
     pos: [F.ac.x.x, F.ac.x.y, F.ac.x.z].map((v) => +v.toFixed(2)), finite: [F.ac.x.x, F.ac.x.y, F.ac.x.z, F.ac.v.x, F.ac.v.y, F.ac.v.z].every(Number.isFinite) };
 }
@@ -95,18 +94,16 @@ export function whole(S) {
 // What snap() measures must all be in the core: a few frames drawn (its layers send what the build sides made in them, and
 // its stats are the last frame's)
 export async function upload() { for (let k = 0; k < 6; k++) await new Promise((res) => requestAnimationFrame(res)); }
-// The streaming round the camera finished: the baked layout's chunks (nothing queued, meshing in its workers, loading or
-// waiting to be added), the outer terrain tiles and the land streamed for them, and the trees (no cells queued, no
+// The streaming round the camera finished: the squares (every one in reach in), the outer terrain tiles and the land streamed for them, and the trees (no cells queued, no
 // impostor chunks to rebuild: a cell waits for its terrain tile). A memory snapshot taken while any were still landing
 // counted 1-4 more geometries one restart than the last, more often on a slower machine: the memory checks failed on
 // some runs only (#377). So stepped (stepClock.js: the same streaming work a step on any machine; a short wait between
-// steps lets the layout's workers answer) until three rounds running have nothing busy and no new geometry in the scene.
+// steps lets the workers answer) until three rounds running have nothing busy and no new geometry in the scene.
 const busyNow = (W) => {
-  const L = W.layout, F = W.flora, T = W.tiles, G = W.real?.stream;
-  return !!(L && (L.queue.size || L.busy || L.loading || L.done.length)) // (the baked layout's chunks)
+  const Q = W.squares, F = W.flora, T = W.tiles, G = W.real?.stream;
+  return !!(Q && (Q.state(0) || Q.state(1) || !Q.ready())) // (the squares: asked for, come and not yet put in)
     || !!F?.busy // (the trees)
     || !!T?.busy // (the outer terrain tiles: queued, or one being built)
-    || !!W.roadGroup?.userData.busy?.() // (the road tiles, built in a worker: one landing late was a geometry more than the restart before, 721 721 722)
     || !!G?.busy; // (streamed land: fetched, then the ground built from it rebuilt)
 };
 const sceneGeometries = (S) => { const g = new Set(); S.F.scene.traverse((o) => { if (o.geometry) g.add(o.geometry); }); return g.size; };
@@ -122,7 +119,7 @@ export async function streamingQuiet(S, rounds = 240) {
 // after a start or a restart, as restart.py's running(): one game second stepped, (for a memory snapshot) the frame and
 // the uploads, then the snapshot
 export async function settled(S, { mem = false } = {}) {
-  S.F?.world?.finishLater?.(); // (World.later and today's road tiles done: counts as a few seconds into a flight)
+  S.F?.world?.finishLater?.(); // (World.later done: counts as a few seconds into a flight)
   S.advance(1);
   if (mem) { await streamingQuiet(S); await upload(); await upload(); }
   return snap(S);
@@ -143,7 +140,7 @@ export function damageChecks(loc, d, dd, s0, s1, bad) {
 export function memoryChecks(loc, snaps, world) {
   const tail = snaps.length > 1 ? snaps.slice(1) : snaps; // (the first restart may still compile a shader the first flight hadn't drawn)
   const out = [];
-  // (subs: what listens to the kept World's layout, layout/runtime.js onActive: a flight's street traffic stops listening at its
+  // (subs: what listens to the kept World's squares, World.onGround: a flight's street traffic stops listening at its
   // end, or every restart's stayed alive, ~55 MB each at New York)
   for (const [key, tol] of [['geometries', 0], ['textures', 1], ['programs', 2], ['kids', 0], ['subs', 0]]) { // (geometries: 0 since the streaming is waited for, streamingQuiet; at 3 a leak of one a restart passed)
     const vals = tail.map((s) => s[key]);

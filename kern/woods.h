@@ -37,10 +37,8 @@ static bool missing; // (something was asked of ground this module hasn't got: t
 // ---- what it reads
 static double tileAt(double x, double z) { return tileHeight(T.H, T.x0, T.z0, T.st, T.segs, T.n, x, z); }
 #ifdef IN_GAME
-static inline Chunk* chunkAt(double x, double z) { return game::chunkOf(x, z); }
 static double past(double x, double z) { return game::m_outside(x, z); }
 #else
-static inline Chunk* chunkAt(double x, double z) { if (GND.lsize == 0) return 0; const double i = fl(x / GND.lsize), j = fl(z / GND.lsize); if (i != GND.li || j != GND.lj) sampleGrid(GND, x, z); return i == GND.li && j == GND.lj ? GND.last : 0; }
 static double past(double, double) { missing = true; return 0; }
 #endif
 static __attribute__((noinline)) double offCore(double x, double z) {
@@ -50,14 +48,14 @@ static __attribute__((noinline)) double offCore(double x, double z) {
 }
 static double heightAt(double x, double z) {
 #ifdef IN_GAME
-  double q; int kind; if (MAP.on && squares::land(x, z, q, kind)) return q; Chunk* C = chunkAt(x, z); double h; if (C && physAt(*C, x, z, h)) return h; h = sampleToday(GND, x, z);
+  double q; int kind; if (MAP.on && squares::land(x, z, q, kind)) return q; double h = sampleToday(GND, x, z);
 #else
   double h = sampleGrid(GND, x, z);
 #endif
   return h == h ? h : offCore(x, z);
 }
-// the baked layout's surface there (layout/format.js KIND); -1: none
-static int surfAt(double x, double z) { if (squares::here(x, z)) { double q; int k; return squares::land(x, z, q, k) ? k : -1; } Chunk* C = chunkAt(x, z); double h; return C && C->tk && physAt(*C, x, z, h) ? C->tk[C->lq] : -1; }
+// the squares' surface there (squares.h); -1: none
+static int surfAt(double x, double z) { double q; int k; return squares::here(x, z) && squares::land(x, z, q, k) ? k : -1; }
 // is there a bridge or a ramp over a tree standing here, its crown too, lower than one grows? (the new ground's: squares.h)
 static bool decked(double x, double z, double h) {
   if (!MAP.on) return false; const double T = 20, R = 3.5, D[5][2] = {{0, 0}, {R, 0}, {-R, 0}, {0, R}, {0, -R}}; for (const double* d : D) { const double a = x + d[0], b = z + d[1]; if (squares::top(a, b) > h + 2.5 && squares::over(a, b, h + 2) < h + T) return true; } return false;

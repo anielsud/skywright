@@ -6,12 +6,7 @@
 #pragma once
 #include "world.h"
 namespace spill { using namespace game;
-// the layout's cliff detail over today's ground (src/layout/cliff.js: cells of sub x sub steps f m apart, each q m), where a level has it: the falls and streams sit on the walls drawn
-struct Lift { double x0, z0, f, q; i32 n, sub; const i32* K; const i16* D; IMap at;
-  double one(double I, double J) const { const double a = fl(I / sub), b = fl(J / sub); const int c = at.get((i64)a * 100000 + (i64)b); return c < 0 ? 0 : D[c * sub * sub + (int)(J - b * sub) * sub + (int)(I - a * sub)] * q; }
-  double operator()(double x, double z) const { const double fi = (x - x0) / f, fj = (z - z0) / f, I = fl(fi), J = fl(fj), u = fi - I, v = fj - J; return (one(I, J) * (1 - u) + one(I + 1, J) * u) * (1 - v) + (one(I, J + 1) * (1 - u) + one(I + 1, J + 1) * u) * v; }
-} static L;
-static double h(double x, double z) { return L.n ? todayAt(x, z) + L(x, z) : gridAt(x, z); }
+static double h(double x, double z) { return gridAt(x, z); }
 struct Made { Vec<float> pos, st, dir, puff, at; Vec<u32> idx; int nRiver; } static R; // (st: which edge, m along, the slope, half the width; or which edge, lip to foot, a number of its own, the drop)
 
 static bool openAt(double x, double z) { double t = 0; for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { const int v = coverAt(x + a * 12, z + b * 12); t += v <= 1 ? 0 : (v - 1) / 254.0; } return t / 9 <= 0.5; }
@@ -28,7 +23,7 @@ static void stream(double hw, const double* p, int n) {
   }
 }
 
-// the lip, foot and outward direction of the cliff nearest (x, z) within r m. base: half the run the walks' slope is taken over: wider on the 2 m cliff detail, whose ledges stopped a 3 m walk part way
+// the lip, foot and outward direction of the cliff nearest (x, z) within r m. base: half the run the walks' slope is taken over
 struct Fall { double tx, ty, tz, bx, by, bz, dx, dz; };
 static bool snap(double x, double z, double r, double most, double base, Fall& o) {
   const double e = hi(4, base); double best = 0, X = 0, Z = 0, GX = 0, GZ = 0;
@@ -50,7 +45,7 @@ static bool snap(double x, double z, double r, double most, double base, Fall& o
 // the face 4 m off it (the 20 m ground's walls are 55-70 degree slopes: a free fall there floated 100 m in front of them); wider as it breaks up into spray
 static const int SEG = 24;
 static void fall(const double* f, int k) { // f: x, z, search radius, the drop shown at most, width at the lip
-  Fall s; if (!snap(f[0], f[1], f[2], f[3], L.n ? 10 : 3, s)) return;
+  Fall s; if (!snap(f[0], f[1], f[2], f[3], 3, s)) return;
   const int m = R.at.n / 10, base = R.pos.n / 3; const double seed = m * 0.37 + 0.11, drop = s.ty - s.by, sx = -s.dz, sz = s.dx;
   for (int j = 0; j <= SEG; j++) {
     const double t = (double)j / SEG, o = 2 + 6 * sq(t), cx = s.tx + (s.bx - s.tx) * t + s.dx * o, cz = s.tz + (s.bz - s.tz) * t + s.dz * o, cy = hi(s.ty + (s.by - s.ty) * t, h(cx, cz) + 4 * lo(1, t * 8)) + (j ? 0 : 1), wd = f[4] * (0.6 + 1.8 * fpow(t, 0.8));
@@ -61,8 +56,6 @@ static void fall(const double* f, int k) { // f: x, z, search radius, the drop s
   for (int e = 0; e < 3; e++) { const double a = m * 2.1 + e * 2.09, o = r * 0.35; float* q = R.puff.add(4); q[0] = s.bx + fcos(a) * o + s.dx * r * 0.2; q[1] = s.by + r * (0.35 + 0.2 * e); q[2] = s.bz + fsin(a) * o + s.dz * r * 0.2; q[3] = r * (1 - 0.15 * e) + e * 0.001; }
   float* q = R.at.add(10); const double v[10] = {(double)k, s.tx, s.ty, s.tz, s.bx, s.by, s.bz, s.dx, s.dz, drop}; for (int e = 0; e < 10; e++) q[e] = v[e];
 }
-// the cliff detail (n 0: none). d: x0, z0, step, metres a unit; K: its cells; D: their steps
-static void spillLift(const double* d, int n, int sub, const i32* K, const i16* D) { L = {d[0], d[1], d[2], d[3], n, sub, K, D, {}}; for (int c = 0; c < n; c++) L.at.set((i64)K[c * 2] * 100000 + K[c * 2 + 1], c); }
 // streams: n of them, each half its width then its points (x, z), up to end[k]: rivers first (what is drawn first at a lower level); falls: n of them, 5 numbers each. What they come to is in R
 static void streams(const double* A, const i32* end, int n) { R = {}; for (int big = 1; big >= 0; big--) { for (int k = 0; k < n; k++) { const int from = k ? end[k - 1] : 0, m = (end[k] - from - 1) / 2; const double* p = A + from; if (m > 1 && (p[0] >= 5) == (big == 1)) stream(p[0], p + 1, m); } if (big) R.nRiver = R.idx.n; } }
 static void falls(const double* A, int n) { R = {}; for (int k = 0; k < n; k++) fall(A + k * 5, k); }

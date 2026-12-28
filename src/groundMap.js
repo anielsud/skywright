@@ -1,13 +1,7 @@
-// The layout's ground map (#521): every baked layout chunk's carriageways, alleys, pavements, pavers and railway beds as
-// the fine layout mesh draws them near the camera, seen from above and baked into a picture the size of the place's
-// detailed imagery (tools/bake/groundmap.mjs, assets/real/<id>/groundmap.png). Drawn over the imagery once at load (the
-// canvas the airport's infield is painted on, World: airportGround.js paintInfieldImagery), so past the fine mesh's reach
-// (layout/runtime.js FINE_D, 900 m) the ground shows the streets in the near ground's own colours instead of a blurred
-// photo of them: no ring where the fine mesh stops, and the streets read into the haze. No texture read, no shader
-// change; on Low the road tiles then leave the streets the map shows to it (roads.js covered).
-// Not in realworld.js on purpose: that file is part of the network bake's key (netBake.js NET_CODE).
-import { layoutWanted } from './layout/format.js';
-
+// A city's ground map (#521): its streets, alleys, pavements and railway beds seen from above, a picture the size of the
+// place's detailed imagery (assets/real/<id>/groundmap.png), drawn over the imagery (the canvas the airport's infield is
+// painted on, World: airportGround.js paintInfieldImagery), so far off the streets have the near ground's own colours.
+// Made of the city layout there was until 1.509.0 (the tag old-roads: tools/bake/groundmap.mjs).
 // the places with a ground map baked
 export const GROUND_MAPS = new Set(['nyc']);
 
@@ -15,7 +9,7 @@ export const GROUND_MAPS = new Set(['nyc']);
 // which the network bake's key leaves out: netBake.js locJSON). At 2048 a street is under a texel and the map's lines
 // blur back into the photo. +67 MB of GPU memory with mipmaps on Low and Medium, no texture read added.
 export function groundMapLoc(loc) {
-  if (!loc?.real || !GROUND_MAPS.has(loc.id) || !layoutWanted() || loc.img) return;
+  if (!loc?.real || !GROUND_MAPS.has(loc.id) || loc.img) return;
   loc.img = { ultra: 'hi.jpg', high: 'hi.jpg', medium: 'hi.jpg', low: 'hi.jpg' };
 }
 

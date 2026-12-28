@@ -12,7 +12,7 @@
      export const OUTPUTS = {
        'world.sky': ['sky_lut', 'sky_low'],                                  (an output: drawn unskinned)
        'F.ac.crew': [{ output: 'crew_low', variants: ['plain', 'skinned'] }], (skinned drawables too)
-       'world.layout.group': [{ output: 'road_low', maps: ['nyc'] }],        (only on these maps; tiers: [...] likewise)
+       'world.towns.landmarks': [{ output: 'struct_low', maps: ['nyc'] }],  (only on these maps; tiers: [...] likewise)
        'world.water': [{ output: 'water_low_reef', needs: ['reef'] }],       (only when these facts of the flight hold:
                                                                              src/gfx/layers.js warmFacts, '!x' for not x)
        'world.terrain': [{ output: 'terrain_low', warm: false }],            (obtained but never warmed: a diagnostic's only)
