@@ -19,7 +19,7 @@ int32_t sg_native_window(void* window, uint32_t width, uint32_t height);
 /* The frame drawn next: when the refresh it was begun at was, and when it is to be on the screen at the earliest (0: as soon as it is done), ns of CLOCK_MONOTONIC */
 void sg_native_show(int64_t refresh, int64_t show);
 /* Frames that have reached the screen (or the GPU is done with: where Android tells no more) since the one called `after`, oldest first -> how many. ms after their own refresh; shown -1: not told */
-struct SgShown { uint32_t frame; float done, shown; double at; }; /* (at: ms, when it was shown) */
+struct SgShown { uint32_t frame, before; float done, shown; double at; }; /* (before: the picture drawn before it, which needn't be the number before: a turn the renderer passes over, being behind, takes a number too. 0: not known. at: ms, when it was shown) */
 uint32_t sg_native_shown(uint32_t after, struct SgShown* out, uint32_t most);
 /* The next frame drawn is the last of the window's buffers as big as they are: the ones after it are drawn in buffers of this size. Nothing waits. The viewport is the caller's to change, after that frame */
 void sg_native_resize(void* window, uint32_t width, uint32_t height);
