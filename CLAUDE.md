@@ -24,13 +24,15 @@ it) are in `tools/test/node/scenes.mjs`. **When you make a new one, add it there
    |---|---|---|
    | physics, damage, cameras, controls, scoring, where things are | a probe in Node | 2 to 5 s |
    | how something looks | `tools/test/goto.py`: one start, a list of many poses | 8 s, then 9 s a picture |
-   | the app's own C++ (not drawing) | `tools/native/app/run_test.sh OUT_DIR check` | no phone needed |
+   | the app's own C++ (not drawing) | `bash tools/native/app/run_test.sh OUT_DIR check` | no phone needed |
    | speed, sound, touch, how it feels | the tablet | one session for all the open questions |
 
    Look for a suite that already sets the scene up (`ls tools/test/*.js`; `camerask`, `drivecheck`, `roadcheck`, `stunts`).
 2. **Reproduce before fixing**, for about 5 minutes. If it won't show, ship the rest of the batch and say so.
 3. **Batch by place and tool, not by issue.** Write the probes for every fault in the batch, run them together, fix them
    all, run them together again. Look for the one that failed only if one fails.
+   When something has many instances (tunnels, bridges, vehicles), measure all of them in one probe, not the longest or
+   the first: the camera was right in the longest tunnel and wrong in the low ones.
 4. **Each probe becomes the permanent test**, in the suite that covers the file. Check that it fails without the fix.
 5. **Pay the slow ends once**: one release build, one push, one CI run, one release for 3 or 4 small fixes. If one of
    them gets stuck, take it out rather than hold the others.

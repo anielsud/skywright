@@ -133,7 +133,7 @@ export const spawn = (ac, env, x, z, heading, pitch, air, y, speed) => { ac._f[H
 // at the runway's start, in the air on its line, or on its way in to land (kern/starts.h seat; start: stSeat's) -> [which end of the runway, the throttle it starts with]
 export const seat = (ac, env, start, rwy, h, flags, stall, slot) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; let o; run(ac, env, false, (K, p, c) => { const at = K.E.stSeat(p, c, start, rwy.x, rwy.len, h, flags, stall, slot) >>> 0; o = [...new Float64Array(K.E.memory.buffer, at, 2)]; }); return o; };
 export const rest = (ac, env) => { run(ac, env, false, (K, p, c) => K.E.rest(p, c)); };
-export const repair = (ac) => run(ac, null, false, (K, p, c) => K.E.vsRepair(ac.vessel.p, p, c))[1];
+export const repair = (ac, env = null) => run(ac, env, false, (K, p, c) => K.E.vsRepair(ac.vessel.p, p, c, env ? 1 : 0))[1];
 // a key or a button's (kern/acts.h): the gear asked up or down -> 0 none that folds, 1 not on the ground, 2 down, 3 up; the next flap setting; anything to fix
 export const gear = (ac) => run(ac, null, false, (K, p, c) => K.E.acGear(p, c))[1], flaps = (ac) => run(ac, null, false, (K, p, c) => K.E.acFlaps(p, c))[1];
 export const damaged = (ac) => seen(ac, noWorld(), (p, c) => noWorld().E.acDamaged(p, c) !== 0);
