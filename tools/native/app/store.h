@@ -31,10 +31,12 @@ struct StoreSetup {
     std::string dir;
     uint64_t limit = 1500000000;                                          // the most the files may take (bytes)
     double pause = 500; int tries = 4, atOnce = 3;                        // (ms: after the first failed try, doubled each time)
+    size_t held = 64000000;                                               // (bytes come and not yet put away, at which nothing more is fetched)
     double every = 600000;                                                // (ms: no new look for a new set sooner than this)
     bool online = true;                                                   // false: there is no site to fetch from
     int core = 0;                                                         // the C++'s interface version: what a set must ask for to be used
-    std::function<bool(const std::string& path, Bytes& out)> seed;        // a file of the copy packed with the app ("assets/manifest.json": its set)
+    std::function<bool(const std::string& path, Bytes& out)> seed;        // a file of the copy packed with the app ("assets/manifest.json": its set, which names all of the site's files, not only those in the copy)
+    std::function<bool(const std::string& path)> seedHas;                 // whether the copy has it, without reading it (none: seed is asked)
     std::function<void(const std::string& path)> midWrite;                // (tests: called with half of a file written)
 };
 struct Fetch { int job = 0; std::string path; uint64_t most = 0; };       // path: from the site's address, already fit for a URL
@@ -64,6 +66,7 @@ private:
     SetP inUse() { std::lock_guard<std::mutex> l(lock); return set; }
     void use(SetP s) { std::lock_guard<std::mutex> l(lock); set = std::move(s); }
     std::string objectPath(const std::string& key) const { return cfg.dir + "/o/" + key.substr(0, 2) + "/" + key; }
+    bool packed(const std::string& path) const;
     bool here(const std::string& path, const Entry& e) const;
     bool allOfPageHere(const Set& s) const;
     bool read(const std::string& path, const Entry& e, Bytes& out);
@@ -83,6 +86,7 @@ private:
 
     StoreSetup cfg; SetP set, next, seedSet;                              // (next: a newer set, not yet taken up)
     std::unordered_map<std::string, uint64_t> objects; uint64_t used = 0; // what's in o/
+    mutable std::unordered_map<std::string, bool> inCopy;                 // (packed's answers)
     std::map<int, Job> jobs; int ids = 0, temps = 0; uint32_t fetches = 0; double looked = -1e18; bool fresh = false;
     std::vector<Wait> noSet;                                              // asks that came before there was any set
     std::mutex lock; std::condition_variable told, fetchTold;             // what other threads bring, and what they take

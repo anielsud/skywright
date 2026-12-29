@@ -103,8 +103,12 @@ void Store::sweep() {
     if (!set) return; std::unordered_set<std::string> keep; for (const SetP& s : { set, next }) if (s) for (auto& f : s->files) keep.insert(f.second.key());
     for (auto it = objects.begin(); it != objects.end();) if (keep.count(it->first)) ++it; else { unlink(objectPath(it->first).c_str()); used -= it->second; it = objects.erase(it); }
 }
+// (the copy's own set names every file there is: that says nothing of what is in it. Taken for that, a pack's files were passed over as here already, and it was fetched again for each: 1.8 GB for a first flight)
+bool Store::packed(const std::string& path) const {
+    const auto q = inCopy.find(path); if (q != inCopy.end()) return q->second; Bytes b; return inCopy[path] = cfg.seedHas ? cfg.seedHas(path) : cfg.seed && cfg.seed(path, b);
+}
 bool Store::here(const std::string& path, const Entry& e) const {
-    if (objects.count(e.key())) return true; if (!seedSet) return false; const auto s = seedSet->files.find(path); return s != seedSet->files.end() && s->second.key() == e.key();
+    if (objects.count(e.key())) return true; if (!seedSet) return false; const auto s = seedSet->files.find(path); return s != seedSet->files.end() && s->second.key() == e.key() && packed(path);
 }
 bool Store::allOfPageHere(const Set& s) const { for (auto& f : s.files) if (pagesOwn(f.first) && !here(f.first, f.second)) return false; return true; }
 bool Store::read(const std::string& path, const Entry& e, Bytes& out_) {
@@ -216,8 +220,8 @@ void Store::putOne(int id, double now) {
 }
 void Store::start(double now) {
     for (;;) {
-        int busy = 0; Job* best = nullptr; for (auto& q : jobs) { Job& j = q.second; if (j.at != Job::QUEUED) busy++; else if (j.due <= now && (!best || j.urgency > best->urgency)) best = &j; }
-        if (!best || busy >= cfg.atOnce) return;
+        int busy = 0; size_t held = 0; Job* best = nullptr; for (auto& q : jobs) { Job& j = q.second; if (j.at == Job::OUT) busy++; else if (j.at == Job::PUTTING) held += j.bytes.size(); else if (j.due <= now && (!best || j.urgency > best->urgency)) best = &j; }
+        if (!best || busy >= cfg.atOnce || held >= cfg.held) return; // (what has come and is being put away keeps nothing from being fetched, till it is much)
         Fetch f; f.job = best->id; if (best->manifest) f.path = MANIFEST, f.most = MANIFEST_MOST;
         else if (best->pack >= 0 && set && size_t(best->pack) < set->packs.size()) f.path = forUrl(set->packs[best->pack].path), f.most = set->packs[best->pack].size;
         else { const std::string& p = best->path; f.path = forUrl(p); for (const SetP& s : { set, next }) if (s) { const auto e = s->files.find(p); if (e != s->files.end()) f.most = std::max(f.most, e->second.size); } best->pack = -1; }
@@ -228,7 +232,10 @@ double Store::step(double now) {
     std::function<void(double)> m; bool look = false; { std::lock_guard<std::mutex> l(lock); if (!inbox.empty()) { m = std::move(inbox.front()); inbox.pop_front(); } look = tellCheck; tellCheck = false; }
     if (look && cfg.online && now - looked >= cfg.every) { looked = now; jobFor(-1, MANIFEST, true); }
     if (m) m(now); // (asks before putting away: one that is here doesn't wait for a whole pack)
-    else { int id = 0; double u = 0; for (auto& q : jobs) if (q.second.at == Job::PUTTING && (!id || q.second.urgency > u)) id = q.first, u = q.second.urgency; if (id) putOne(id, now); }
+    else { // (a file somebody waits for, the most urgent; else the rest of a pack, which has hundreds that nobody does)
+        int id = 0; bool waited = false; double u = 0; for (auto& q : jobs) if (const Job& j = q.second; j.at == Job::PUTTING) { const bool w = !j.waits.empty(); double v = j.urgency; if (w) { v = j.waits[0].urgency; for (auto& x : j.waits) v = std::max(v, x.urgency); } if (!id || (w != waited ? w : v > u)) id = q.first, waited = w, u = v; }
+        if (id) putOne(id, now);
+    }
     start(now);
     double due = -1; for (auto& q : jobs) { if (q.second.at == Job::PUTTING) return 0; if (q.second.at == Job::QUEUED && q.second.due > now && (due < 0 || q.second.due - now < due)) due = q.second.due - now; }
     std::lock_guard<std::mutex> l(lock); return inbox.empty() && !tellCheck ? due : 0;
