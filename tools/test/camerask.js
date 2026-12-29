@@ -7,9 +7,16 @@ import { rng } from './bench.js';
 
 export const nodeSuite = { files: ['kern/cameras.h', 'kern/game.cpp', 'src/cameras.js', 'src/peopleK.js', 'src/flightK.js', 'src/stations.js', 'tools/test/eye.js', 'tools/test/camerask.js'] };
 const KINDS = ['Kestrel', 'Rocket', 'Dune Buggy', 'Speedboat'], DT = [1 / 60, 1 / 60, 0.022, 0.056, 0.1, 1 / 120];
-export const cases = () => [...KINDS.map((id) => ({ id, world: 'islands', cost: 1 })), { id: 'on foot', foot: true, world: 'islands', cost: 1 }, { id: 'shaken', shake: true, world: 'islands', cost: 1 }, { id: 'under a deck', deck: true, world: 'islands', cost: 1 }];
-const camera = () => new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 6e4);
+export const cases = () => [...KINDS.map((id) => ({ id, world: 'islands', cost: 1 })), { id: 'on foot', foot: true, world: 'islands', cost: 1 }, { id: 'shaken', shake: true, world: 'islands', cost: 1 }, { id: 'under a deck', deck: true, world: 'islands', cost: 1 },
+  ...[['lauterbrunnen', 0], ['lauterbrunnen', 60], ['nyc', 0]].map(([world, leave]) => ({ id: `${world}: ${leave ? 'out of' : 'into'} a tunnel`, tunnel: true, leave, world, cost: world === 'nyc' ? 20 : 5 }))];
+const INF = Infinity, camera = () => new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 6e4);
 export async function runCase(c, { presets }) {
+  if (c.tunnel) { // the camera goes in with the car, between the floor and the roof, not over the land above (#869)
+    const { worldAt } = await import('./node/world.mjs'), S = await import('./node/scenes.mjs'), { world } = await worldAt(c.world), out = [];
+    for (const way of c.world === 'nyc' ? ['chase'] : ['chase', 'orbit']) { let n = 0, hi = -INF, lo = INF, jump = 0, was = null; const r = await S.tunnel(world, c.world, { T: 11, way, out: c.leave, each: ({ ac, cam, floor, inside }) => { const d = was ? cam.distanceTo(was) : 0; was = cam.clone(); if (way === 'chase') jump = Math.max(jump, d); hi = Math.max(hi, cam.y - ac.x.y); if (inside) { n++; lo = Math.min(lo, cam.y - floor); } } }); r.ac.end();
+      out.push({ name: `${c.id}: ${way}: the camera stays with the car`, ok: n > 60 && hi < 9 && lo > 0.8 && jump < 2.5, why: `${n} steps inside; at most ${hi.toFixed(1)} m over the car, at least ${lo.toFixed(1)} over the floor; ${jump.toFixed(2)} m in a frame` }); }
+    return out;
+  }
   const { worldAt } = await import('./node/world.mjs'), { world, env } = await worldAt('islands'), R = rng(5), out = [], add = (name, why, what = '') => out.push({ name: `${c.id}: ${name}`, ok: !why, why: why || what });
   if (c.shake) { // (its jitter is chance's: how big, how it dies down, and that it does)
     const ac = new Aircraft(structuredClone(presets[0]), REALISM.pilot), b = new Eye(camera()); ac.spawn(env, new THREE.Vector3(0, 0, 0), 0, { air: true, alt: 900, speed: 60 }); b.set('orbit'); b.update(1 / 60, ac, world); const at = b.cam.position.clone(); b.shake(1.5); b.shake(1.5); let far = 0, late = 0;
