@@ -4,7 +4,7 @@
 // Converted from the game's farCityMaterial (three r170 MeshLambertMaterial, vertexColors, flatShading, with the
 // game's fog per vertex at Low, shaders.js installFog, and its patches: a face looking up takes the roof colour; the
 // lean sky fill added to the irradiance). Program: three's MeshLambertMaterial with customProgramCacheKey 'farCity2'.
-// No variants.
+// Variants: LEAN_ENV (_r: above Low), FAR_NIGHT (_n: with lit windows).
 //
 // FLAT SHADING: three's flatShading takes the face normal from the screen derivatives of the view position. Filament's
 // material-wide `interpolation : flat` would also make the per-vertex fog flat (one corner's fog over a whole quad, and
@@ -25,6 +25,12 @@
 //
 // PARAMETERS
 //   diffuse float3 (three's material colour, 1)
+//   lean, uLit, uProf  the hour's numbers, as the near walls have them (facade_lean.mat; kern/walls.h hours): the lit windows
+//
+// AT NIGHT its walls have lit windows (#498): no picture, a grid of bays and floors on the world's own axes, the same on every
+// frame, and the near walls' shares, lamps and far blend (facade_lean.mat LEAN_NIGHT), so that where the one hands over to
+// the other neither is brighter. An output of its own (FAR_NIGHT), which only a flight with the lamps on loads (kern/setup.h):
+// by day the program is what it was, since on the tablet a path no pixel takes still costs.
 //   gGlobals: the core's globals texture (bound by the core). The FRAME-WIDE values (fog, sun, sky light, exposure, the
 //   lean sky fill G_LEANSKY / G_LEANK) are global slots (SG_GLOBALS 1: include/globals.glsl; CONVENTIONS.md "Global slots")
 
@@ -45,7 +51,7 @@ material {
         { name : vFogT, precision : high }
     ],
     parameters : [
-        { type : float3, name : diffuse, precision : high },
+        ${FAR_PARAMS}
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -79,11 +85,29 @@ fragment {
 #include "include/lean_fill.glsl"
 #endif
 
+#if FAR_NIGHT
+    float fcHash(highp vec2 v) { highp vec3 q = fract(v.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    /* what a wall's windows give off at p; px: how many metres a pixel spans there */
+    vec3 litWindows(highp vec3 p, vec3 N, float px) {
+        const float BAY = 3.4;
+        /* (along x or z, whichever the wall runs nearer to: never along the wall itself, whose direction is only as steady as a derivative) */
+        highp vec2 c = vec2(abs(N.x) > abs(N.z) ? p.z : p.x, p.y) / BAY; float fp = px / BAY;
+        highp vec2 b = floor(p.xz / 31.0 + 0.37); float bS = fcHash(b), off = step(fcHash(b + 71.0), p.y > 60.0 ? materialParams.uProf.x * 0.5 : 0.1);
+        float occ = clamp(mix(materialParams.uLit.x, materialParams.uLit.y, off) * (0.55 + 0.9 * bS), 0.0, 1.0) * (0.7 + 0.24 * off) * clamp((materialParams.lean.y - 0.08) / 0.85, 0.0, 1.0);
+        highp vec2 cell = floor(c), unit = vec2(floor(cell.x / (2.0 + 3.0 * off)), cell.y); float hu = fcHash(unit + b * 3.0), h3 = fract(hu * 13.7);
+        float mean = smoothstep(0.4, 1.6, fp), on = mix(step(hu, occ), occ, mean);
+        vec2 f = abs(fract(c) - 0.5); float pane = mix(step(f.x, 0.3) * step(f.y, 0.275), 0.33, smoothstep(0.12, 0.4, fp));
+        float pl = off * 0.3 + 0.3 * (1.0 - materialParams.uProf.y) * (step(0.55, h3) + step(0.85, h3));
+        vec3 lamp = vec3(1.0, 0.62, 0.34) + vec3(0.0, 0.3, 0.38) * clamp(pl * 1.6667, 0.0, 1.0) + vec3(-0.12, 0.02, 0.28) * clamp(pl * 2.5 - 1.5, 0.0, 1.0);
+        return lamp * (pane * on * materialParams.lean.z * (0.22 + 0.08 * off) * 0.85 * (1.0 + 0.6 * mean) * (1.0 - smoothstep(0.3, 0.7, N.y)));
+    }
+#endif
+
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         /* the face normal from the screen derivatives (three's flatShading), world space */
         highp vec3 p = getWorldPosition();
-        vec3 N = normalize(cross(dFdx(p), dFdy(p)));
+        highp vec3 px = dFdx(p), py = dFdy(p); vec3 N = normalize(cross(px, py));
         /* a face looking up takes the roof's colour */
         vec3 diffuse = materialParams.diffuse * (N.y > 0.5 ? variable_vRoof.rgb : variable_vWall.rgb);
 #if LEAN_ENV
@@ -92,6 +116,9 @@ fragment {
 #else
         vec3 lit = lambertDirect(diffuse, N, 1.0)
                  + lambertIrradiance(N, leanFillLow(N)) * (RECIPROCAL_PI * diffuse);
+#endif
+#if FAR_NIGHT
+        lit += litWindows(p, N, max(length(px), length(py)));
 #endif
         material.baseColor = finishColor(lit, variable_vFogT.rgb, vec3(variable_vWall.w, variable_vRoof.w, variable_vFogT.w));
     }

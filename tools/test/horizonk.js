@@ -12,7 +12,7 @@ export async function runCase(c) {
   const D = await decodeFarCity(readFileSync(NYC)), H = D.hdr, R = mulberry32(9), out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, detail: String(detail) }), S = H.tile, X0 = H.x0, Z0 = H.z0, W = H.nx * S, L = H.nz * S;
   /* (the near city: tall groups with nothing of their own, what they'd draw by how far they are: 1 all within 1.8 km, fewer farther out) */
   const tiles = new Map(H.tiles.map((t) => [t[0] + ',' + t[1], { i: t[0], j: t[1], low: null }])), k = new CityK({ levelD: [9000, 5000, 1800], tier: 'low', grid: [S, X0, Z0] }), C = new TapeCore(), pen = new Pen(C.ctx(), k.E, k.p); k.hold(pen);
-  pen.mats(TapeCore.mats(['building_low_dd', 'building_low_fdd', 'far_city_low', 'furn_lean', 'furn_lean_cut', 'facade_lean', 'facade_lean_p', 'facade_lean_gf', 'facade_lean_cut', 'facade_lean_fu'])); for (let q = 0; q < 9; q++) k.pic(q, C.give('tex', 900 + q));
+  pen.mats(TapeCore.mats(['building_low_dd', 'building_low_fdd', 'far_city_low', 'far_city_low_n', 'furn_lean', 'furn_lean_cut', 'facade_lean', 'facade_lean_p', 'facade_lean_gf', 'facade_lean_cut', 'facade_lean_fu'])); for (let q = 0; q < 9; q++) k.pic(q, C.give('tex', 900 + q));
   const K = new FarCity({ tiles, tallGroups: [], core: k }, D, 'low'), from = new Map(), dot = k.geo(3, { position: new Int16Array(12), normal: new Int8Array(12), uv: new Uint16Array(6), color: new Uint8Array(12), atl: new Uint8Array(12), dmg: new Uint8Array(12) }, new Uint16Array(3), [1, 0, 0], [0, 0, 0, 1, 1, 1]);
   const tall = new Map(); for (const t of H.tiles) { const i = t[0] >> 1, j = t[1] >> 1; tall.set(i + ',' + j, [X0 + (i * 2 + 1) * S, Z0 + (j * 2 + 1) * S]); } let ver = 0;
   /* (about the camera: low tiles built within 1.6 km; the tall groups not in at first) */
@@ -20,7 +20,7 @@ export async function runCase(c) {
     let ch = false; for (const t of H.tiles) { const T = tiles.get(t[0] + ',' + t[1]), d = Math.hypot(X0 + (t[0] + 0.5) * S - cam.x, Z0 + (t[1] + 0.5) * S - cam.z), w = T.low ? d < wide + 600 : d < wide && R() < 0.8; if (w !== !!T.low) { T.low = w || null; K.low(T, w); ch = true; } }
     for (const [key, [x, z]] of tall) if (!from.has(key) && R() < 0.7) { const row = k.draw(dot, 'group', 0, 3, [x, 0, z, x, 1, z]), g = { k: key, tw: k.group(x, z, [0, 0, 0], row.i) }; K.link(g); from.set(key, g); g.f = 5; }
     k.step(cam, 1000, false); for (const g of from.values()) { const f = k.E.twGroup(k.near, g.tw, 0); if (f !== g.f) { g.f = f; ch = true; } } if (ch) ver++; };
-  const frame = (budget = 1e12, sink = 0) => { k.frame([0, 0, 0, 0, 15, 3, 250, sink, budget, 0, 0, 0, 0, 0, ...new Array(11).fill(0.5)], true); show().frame(pen.ctx.gfx); }, far = () => [...C.draw.values()].filter((d) => C.mi.get(d.mi)?.name === 'far_city_low');
+  const frame = (budget = 1e12, sink = 0) => { k.frame([0, 0, 0, 0, 15, 3, 250, sink, budget, 0, 0, 0, 0, 0, ...new Array(11).fill(0.5)], true); show().frame(pen.ctx.gfx); }, far = () => [...C.draw.values()].filter((d) => C.mi.get(d.mi)?.name.startsWith('far_city_low'));
   if (c.id !== 'late') {
     let most = 0; const path = []; for (let i = 0; i <= 40; i++) { const u = i / 40; path.push([X0 + W * (0.1 + 0.8 * u), Z0 + L * (0.5 + 0.35 * Math.sin(u * 7))]); } path.push([X0 - 9000, Z0 + L / 2], [X0 + W / 2, Z0 + L / 2], [X0 + W / 2 + 900, Z0 + L / 2 + 300], [X0 + W + 20000, Z0]);
     let idx = 0, half = 0;
@@ -30,7 +30,7 @@ export async function runCase(c) {
       most = Math.max(most, far().filter((d) => d.visible !== false).length);
     }
     /* (its cull pieces, in the world: each holds its triangles, all of them; a mesh shown is all in) */
-    for (const d of C.shown()) { if (d.name !== 'far_city_low') continue; const M = C.mesh.get(d.mesh), I = M.ix, P = new Int16Array(M.bufs[0]); if (!C.whole(d.mesh)) half++; let e = 0; if (!d.parts?.cull || !d.within?.inView || d.within.nearFirst) idx++; for (const r of d.parts?.list || []) { if (r.from !== e) idx++; e += r.count; for (let q = r.from; q < e; q++) for (let a = 0; a < 3; a++) { const v = P[I[q] * 4 + a] * d.m[0] + d.m[12 + a]; if (v < r.box[a] || v > r.box[a + 3]) idx++; } } if (e !== I.length || P[3] !== 1) idx++; }
+    for (const d of C.shown()) { if (!d.name.startsWith('far_city_low')) continue; const M = C.mesh.get(d.mesh), I = M.ix, P = new Int16Array(M.bufs[0]); if (!C.whole(d.mesh)) half++; let e = 0; if (!d.parts?.cull || !d.within?.inView || d.within.nearFirst) idx++; for (const r of d.parts?.list || []) { if (r.from !== e) idx++; e += r.count; for (let q = r.from; q < e; q++) for (let a = 0; a < 3; a++) { const v = P[I[q] * 4 + a] * d.m[0] + d.m[12 + a]; if (v < r.box[a] || v > r.box[a + 3]) idx++; } } if (e !== I.length || P[3] !== 1) idx++; }
     ok('the far city is drawn all along the flight', most > 40, `up to ${most} meshes`); ok('its cull pieces: each holds its triangles, all of them; and all of a mesh is in before it shows', !idx && !half, `${idx}, ${half}`);
     ok('meshes let go far behind', far().length < most, `${far().length} held, ${most} at most`);
     const y0 = far()[0].m[13], N = C.records; frame(); const still = C.records - N; frame(1e12, 40); ok('a second frame sends nothing; from high up all of it sinks', still === 0 && y0 === 0 && far().every((d) => d.m[13] === -40), `${still} records, ${y0}`);
@@ -40,7 +40,7 @@ export async function runCase(c) {
     for (let f = 0; f < 1500; f++) {
       const cam = { x: X0 + W * (0.15 + 0.7 * (f / 1500)), y: 300, z: Z0 + L * 0.5 }; if (f % 20 === 0) near(cam); K.update(cam, 1); frame(R() < 0.4 ? 3e5 : 0); wait += k.stats.up > 0;
       const cov = new Map(), put = (i, j) => { const q = i + ',' + j; cov.set(q, (cov.get(q) || 0) + 1); };
-      for (const d of C.shown()) { if (d.name !== 'far_city_low') continue; const M = C.mesh.get(d.mesh), boxes = M.nix * 8 === M.verts * 30, t = tileOf.get(at(d.m[12], d.m[14])); if (M.ok === undefined) { M.ok = C.whole(d.mesh); if (!M.ok) half++; } if (boxes) { if (t && d.from === 0) put(t[0], t[1]); continue; }
+      for (const d of C.shown()) { if (!d.name.startsWith('far_city_low')) continue; const M = C.mesh.get(d.mesh), boxes = M.nix * 8 === M.verts * 30, t = tileOf.get(at(d.m[12], d.m[14])); if (M.ok === undefined) { M.ok = C.whole(d.mesh); if (!M.ok) half++; } if (boxes) { if (t && d.from === 0) put(t[0], t[1]); continue; }
         const cx = (d.m[12] - X0) / G, cz = (d.m[14] - Z0) / G, one = Math.abs(cx - Math.floor(cx) - 0.5) < 1e-3; if (one) for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) put(Math.floor(cx) * 2 + a, Math.floor(cz) * 2 + b); else for (const t of H.tiles) if (Math.floor(t[0] / 8) * 4 + 2 === Math.round(cx) && Math.floor(t[1] / 8) * 4 + 2 === Math.round(cz) && (cov.get(t[0] + ',' + t[1]) || 0) === 0) put(t[0], t[1]); }
       for (const t of H.tiles) { const q = t[0] + ',' + t[1], n = cov.get(q) || 0; if (!t[3] || tiles.get(q).low) { was.delete(q); continue; } if (n) { was.add(q); seen++; } else if (was.has(q)) holes++; if (n > 1) twice++; }
     }
