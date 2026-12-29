@@ -1,7 +1,7 @@
 // The app's sound: kern/speaker.cpp makes the samples, AAudio takes them. What is played: the game tells it straight (run.cpp, kern/sound.h ears), the page what is its own (menus, the hangar, the volumes: src/audio.js Native).
 //   the messages   a ring of numbers: whoever tells writes under a lock, the player reads with none. While nothing plays there is no reader: whoever tells hands them on, but for the one-shots, which would all go off at once later
 //   the player     called by the system for samples, on a thread that must never wait. Made a little ahead (AHEAD): a processor that is busy isn't heard
-//   the keeper     one thread for all that is slow: it makes the mixer, opens the recordings (Android's own Opus reader), opens the output, and again when that goes (headphones out). It never ends: the mixer's memory is its (kern/mem.h)
+//   the keeper     one thread for all that is slow: it makes the mixer, opens the recordings (Android's own Opus decoder), opens the output, and again when that goes (headphones out). It never ends: the mixer's memory is its (kern/mem.h)
 #include "speakerHost.h"
 #include "frame.h"
 #include "store.h"
@@ -14,8 +14,6 @@
 #include <ctime>
 #include <map>
 #include <media/NdkMediaCodec.h>
-#include <media/NdkMediaDataSource.h>
-#include <media/NdkMediaExtractor.h>
 #include <mutex>
 #include <sys/resource.h>
 #include <thread>
@@ -57,24 +55,23 @@ bool open() {
     LOG("sound: open, %d ahead of %d, %d at a time", AAudioStream_getBufferSizeInFrames(s), AAudioStream_getBufferCapacityInFrames(s), AAudioStream_getFramesPerBurst(s)); if (r != AAUDIO_OK) { shut(); return false; } return true;
 }
 
-// ---- a recording (Ogg Opus) as samples: one channel, 16 bits, exactly as long as the file says (its last page's count less what the reader needs to start: a loop with the codec's own end on it would click)
+// ---- a recording (Ogg Opus) as samples: one channel, 16 bits, exactly as long as the file says (its last page's count less what the decoder needs to start: a loop with anything more or less on its end would click).
+// Its packets are read here: Android's own reader of such files left out up to ten of the last. After them the last goes in a few times more (EXTRA), so that whatever the decoder keeps back at the end is none of the sound's
 bool samples(const sky::Bytes& file, std::vector<int16_t>& out) {
-    const auto find = [&](const char* w, bool last) { const size_t n = strlen(w); size_t at = file.size(); for (size_t i = 0; i + n <= file.size(); i++) if (!memcmp(&file[i], w, n)) { at = i; if (!last) break; } return at; };
-    const size_t head = find("OpusHead", false), page = find("OggS", true); if (head + 12 > file.size() || page + 14 > file.size()) return false; int64_t count; memcpy(&count, &file[page + 6], 8); const size_t want = size_t(std::max<int64_t>(0, count - (file[head + 10] | file[head + 11] << 8))); if (!want || want > size_t(RATE) * 120) return false;
-    AMediaDataSource* d = AMediaDataSource_new(); AMediaDataSource_setUserdata(d, (void*)&file); AMediaDataSource_setGetSize(d, [](void* f) { return ssize_t(((sky::Bytes*)f)->size()); }); AMediaDataSource_setClose(d, [](void*) {});
-    AMediaDataSource_setReadAt(d, [](void* f, off64_t at, void* to, size_t n) -> ssize_t { const auto& b = *(sky::Bytes*)f; if (at < 0 || size_t(at) >= b.size()) return -1; n = std::min(n, b.size() - size_t(at)); memcpy(to, &b[size_t(at)], n); return ssize_t(n); });
-    AMediaExtractor* x = AMediaExtractor_new(); AMediaCodec* c = nullptr; out.clear(); out.reserve(want); int wide = 1; bool ok = false;
-    if (AMediaExtractor_setDataSourceCustom(x, d) == AMEDIA_OK && AMediaExtractor_getTrackCount(x) > 0) {
-        AMediaFormat* f = AMediaExtractor_getTrackFormat(x, 0); const char* mime = nullptr; AMediaFormat_getString(f, AMEDIAFORMAT_KEY_MIME, &mime); AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &wide); if (mime) c = AMediaCodec_createDecoderByType(mime);
-        if (c && AMediaCodec_configure(c, f, nullptr, nullptr, 0) == AMEDIA_OK && AMediaCodec_start(c) == AMEDIA_OK) {
-            AMediaExtractor_selectTrack(x, 0); bool fed = false; for (int idle = 0; idle < 400;) {
-                if (!fed) { const ssize_t i = AMediaCodec_dequeueInputBuffer(c, 0); if (i >= 0) { size_t room; uint8_t* b = AMediaCodec_getInputBuffer(c, size_t(i), &room); const ssize_t n = AMediaExtractor_readSampleData(x, b, room); fed = n < 0; AMediaCodec_queueInputBuffer(c, size_t(i), 0, size_t(std::max<ssize_t>(n, 0)), uint64_t(std::max<int64_t>(0, AMediaExtractor_getSampleTime(x))), fed ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0); if (!fed) AMediaExtractor_advance(x); } }
-                AMediaCodecBufferInfo q; const ssize_t o = AMediaCodec_dequeueOutputBuffer(c, &q, 5000); if (o == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) { AMediaFormat* g = AMediaCodec_getOutputFormat(c); AMediaFormat_getInt32(g, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &wide); AMediaFormat_delete(g); continue; } if (o < 0) { idle++; continue; } idle = 0;
-                size_t room; const int16_t* p = (const int16_t*)(AMediaCodec_getOutputBuffer(c, size_t(o), &room) + q.offset); const size_t n = size_t(q.size) / 2 / size_t(std::max(1, wide)); for (size_t i = 0; i < n && out.size() < want; i++) { int v = 0; for (int k = 0; k < wide; k++) v += p[i * size_t(wide) + size_t(k)]; out.push_back(int16_t(v / wide)); }
-                AMediaCodec_releaseOutputBuffer(c, size_t(o), false); if (q.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) break; }
-            ok = out.size() + 1200 >= want; } /* (its last packet's end may be short) */
-        AMediaFormat_delete(f); }
-    if (c) { AMediaCodec_stop(c); AMediaCodec_delete(c); } AMediaExtractor_delete(x); AMediaDataSource_delete(d); if (!ok) LOG("sound: %zu samples of %zu", out.size(), want); return ok;
+    std::vector<sky::Bytes> packets; int64_t count = 0; bool part = false;
+    for (size_t at = 0; at + 27 <= file.size();) {
+        if (memcmp(&file[at], "OggS", 4)) return false; const size_t n = file[at + 26]; if (at + 27 + n > file.size()) return false; int64_t c; memcpy(&c, &file[at + 6], 8); if (c > 0) count = c; const uint8_t* lace = &file[at + 27]; size_t p = at + 27 + n;
+        for (size_t k = 0; k < n; k++) { if (p + lace[k] > file.size()) return false; if (!part) packets.emplace_back(); packets.back().insert(packets.back().end(), file.begin() + long(p), file.begin() + long(p + lace[k])); p += lace[k]; part = lace[k] == 255; } at = p; }
+    if (packets.size() < 3 || packets[0].size() < 19 || memcmp(packets[0].data(), "OpusHead", 8)) return false; const sky::Bytes& head = packets[0]; const int64_t skip = head[10] | head[11] << 8; if (count <= skip || count - skip > int64_t(RATE) * 120) return false; const size_t want = size_t(count - skip), EXTRA = 12, all = packets.size() - 2 + EXTRA;
+    const int64_t delay = skip * 1000000000 / RATE, roll = 80000000; AMediaFormat* f = AMediaFormat_new(); AMediaFormat_setString(f, AMEDIAFORMAT_KEY_MIME, "audio/opus"); AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_SAMPLE_RATE, RATE); int wide = head[9]; AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_CHANNEL_COUNT, wide);
+    AMediaFormat_setBuffer(f, "csd-0", head.data(), head.size()); AMediaFormat_setBuffer(f, "csd-1", &delay, 8); AMediaFormat_setBuffer(f, "csd-2", &roll, 8); AMediaCodec* c = AMediaCodec_createDecoderByType("audio/opus"); out.clear(); out.reserve(want); size_t made = 0;
+    if (c && AMediaCodec_configure(c, f, nullptr, nullptr, 0) == AMEDIA_OK && AMediaCodec_start(c) == AMEDIA_OK) {
+        size_t fed = 0; for (int idle = 0; idle < 400 && out.size() < want;) {
+            if (fed <= all) if (const ssize_t i = AMediaCodec_dequeueInputBuffer(c, 0); i >= 0) { size_t room, n = 0; uint8_t* b = AMediaCodec_getInputBuffer(c, size_t(i), &room); if (fed < all) { const sky::Bytes& q = packets[std::min(fed + 2, packets.size() - 1)]; n = std::min(room, q.size()); memcpy(b, q.data(), n); } AMediaCodec_queueInputBuffer(c, size_t(i), 0, n, fed * 20000, fed == all ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0); fed++; }
+            AMediaCodecBufferInfo q; const ssize_t o = AMediaCodec_dequeueOutputBuffer(c, &q, 5000); if (o == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) { AMediaFormat* g = AMediaCodec_getOutputFormat(c); AMediaFormat_getInt32(g, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &wide); AMediaFormat_delete(g); continue; } if (o < 0) { idle++; continue; } idle = 0;
+            size_t room; const int16_t* p = (const int16_t*)(AMediaCodec_getOutputBuffer(c, size_t(o), &room) + q.offset); const size_t w = size_t(std::max(1, wide)), n = size_t(q.size) / 2 / w; made += n; for (size_t i = 0; i < n && out.size() < want; i++) { int v = 0; for (size_t k = 0; k < w; k++) v += p[i * w + k]; out.push_back(int16_t(v / int(w))); }
+            AMediaCodec_releaseOutputBuffer(c, size_t(o), false); if (q.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) break; } }
+    if (c) { AMediaCodec_stop(c); AMediaCodec_delete(c); } AMediaFormat_delete(f); if (out.size() < want) LOG("sound: %zu samples of %zu", made, want); return out.size() == want;
 }
 // the output as it should be: open in front, shut behind, opened again when it went
 void settle() { if (gLost) shut(); const bool want = gFront; if (want && !gStream) open(); else if (!want && gStream) shut(); }
@@ -84,11 +81,11 @@ void record(std::map<std::string, std::vector<int>>& left) {
     for (auto it = left.begin(); it != left.end();) {
         if (!settled()) settle();
         sky::Bytes b; std::vector<int16_t> x; if (!storeWait("assets/sfx/" + it->first + ".ogg", b) || !samples(b, x)) { LOG("sound: %s not opened", it->first.c_str()); ++it; continue; }
-        const auto& at = it->second; const int n = int(x.size()); int16_t* to = speaker_skRoom(S, at[0], n); if (!to) { ++it; continue; } memcpy(to, x.data(), size_t(n) * 2); speaker_skClip(S, at[0], n); for (size_t k = 1; k < at.size(); k++) speaker_skSame(S, at[k], at[0]); gClips++; it = left.erase(it);
+        const auto& at = it->second; const int n = int(x.size()); int16_t* to = speaker_skRoom(S, at[0], n); if (!to) { ++it; continue; } memcpy(to, x.data(), size_t(n) * 2); speaker_skClip(S, at[0], n); for (size_t k = 1; k < at.size(); k++) speaker_skSame(S, at[k], at[0]); gClips++; gLeft--; it = left.erase(it);
     }
 }
 void keep(std::vector<std::string> names) {
-    setpriority(PRIO_PROCESS, 0, 10); /* (opening the recordings gives way to the game; the player's thread is the system's) */ kernThreadBegin(); S = speaker_skNew(RATE, uint32_t(time(nullptr)) | 1); gMade = true; std::map<std::string, std::vector<int>> left; for (size_t k = 0; k < names.size(); k++) if (!names[k].empty()) left[names[k]].push_back(int(k));
+    setpriority(PRIO_PROCESS, 0, 10); /* (opening the recordings gives way to the game; the player's thread is the system's) */ kernThreadBegin(); S = speaker_skNew(RATE, uint32_t(time(nullptr)) | 1); gMade = true; std::map<std::string, std::vector<int>> left; for (size_t k = 0; k < names.size(); k++) if (!names[k].empty()) left[names[k]].push_back(int(k)); gLeft = int(left.size());
     for (;;) {
         settle(); if (!left.empty()) { record(left); gLeft = int(left.size()); } if (!gReady) { LOG("sound: %d recordings, %d not had", gClips.load(), gLeft.load()); gReady = true; }
         std::unique_lock<std::mutex> l(gKeep); const auto odd = [] { return !settled(); }; if (odd()) gWoken.wait_for(l, std::chrono::seconds(2)); /* (it couldn't be opened: again) */ else if (left.empty()) gWoken.wait(l, odd); else gWoken.wait_for(l, std::chrono::seconds(30), odd);

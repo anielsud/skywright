@@ -147,7 +147,7 @@ The rules (#278), which keep CI fast and free of timing flakes:
 - **no wall-clock waits**: every wait is on a game state (`T.until`, `T.untilFrames`, `T.stepUntil`) or a frame count.
   Their limits are safety nets: generous, and they fail loudly naming what was awaited (a step's own safety timeout
   skips the rest of the job: the page is in an unknown state). A sound's level is judged by what the game set it to
-  (`audio.js` `set()` keeps each parameter's target as `param.goal`; `smoke.js` `motorVoice`), not by waiting for the
+  (its row of numbers as it came over the border: `smoke.js` `motorVoice`), not by waiting for the
   audio clock to ramp it there (that clock is neither frames nor game time, and stalls with no output device, #180);
 - **no timing verdicts** (Node tier too): no pass/fail may depend on wall-clock time measured on the machine running
   the test (CI is 1.5–6× slower than a dev Mac, and a busy one slower still). Prove a cost claim by counting the work
