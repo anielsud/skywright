@@ -12,7 +12,8 @@ export async function runCase() {
   for (const f of readdirSync(REPO + 'kern').filter((x) => x.endsWith('.cpp') && !/^\/\/ in: /m.test(readFileSync(REPO + 'kern/' + x, 'utf8')))) { /* (the rest are part of one: kern/build.cpp) */
     const m = f.replace('.cpp', ''), H = createHash('sha256'), seen = new Set();
     const add = (g) => { if (seen.has(g)) return; seen.add(g); const b = readFileSync(REPO + 'kern/' + g); for (const [, h] of b.toString().matchAll(/^#include "(.*)"/gm)) add(h); H.update(b); }; add(f); // (kern/build.sh SRC: every header it includes, each once, before what includes it)
-    const src = H.digest('hex').slice(0, 16), { SRC } = await import(REPO + `vendor/kern/${m}.js`);
+    const src = H.digest('hex').slice(0, 16), { SRC, FAST } = await import(REPO + `vendor/kern/${m}.js`);
+    t(`vendor/kern/${m}.js is built for release`, !FAST, FAST ? `built ${FAST}, for working only: kern/build.sh --changed` : 'yes');
     t(`vendor/kern/${m}.js is today's kern/${f}`, src === SRC, src === SRC ? src : `STALE (built from ${SRC}, the source is ${src}): kern/build.sh`);
   }
   { const { sum, given } = await import('../native/core.mjs'), g = given(), of = sum(); t('the number of the C++ a set of files needs is this C++’s', g.core === g.n && g.of === of, `core.txt says ${g.core}; core.sum: ${g.n} for ${g.of}, the sources are ${of}: git fetch origin main; node tools/native/core.mjs`); } // (an app would take files its C++ can't read: tools/native/core.mjs)

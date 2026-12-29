@@ -1,0 +1,45 @@
+// Situations a bug needs, made without the app, a page or a picture: a probe (probe.mjs) or a suite takes one and steps it. Setting these up is what takes the time, so when you make a new one, ADD IT HERE.
+//   make('Dune Buggy')                      a stock vehicle (the second argument: 'arcade', 'pilot' or 'sim')
+//   flat(h), sea(h)                         where it is, with no map: level ground; water. With a map: worldAt(place).env (world.mjs)
+//   stand(ac, env)                          put there and settled on its wheels, floats or hull
+//   steps(ac, env, T, { controls, each })   T seconds at 60 a second; controls(t, ac): what is held; each(t, ac): looked at after every step (true: stop)
+//   wreck(ac, env, how)                     how, of WRECKS: 'wheels off', 'on its roof', 'on its side'; then let lie
+//   tunnel(world, place, { T, way, each })  the Dune Buggy driven from the open through the place's longest tunnel, a camera behind it; each({ t, ac, cam, floor, inside })
+//   Eye                                     the flight's camera worked by hand (../eye.js)
+import * as THREE from 'three';
+import { Aircraft, REALISM } from '../../../src/aircraft.js';
+import { makePresets } from '../../../src/design.js';
+import { Eye } from '../eye.js';
+export { Eye };
+
+const DT = 1 / 60, still = () => new THREE.Vector3(), NONE = { pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 0 };
+const level = (type) => (h = 0) => ({ groundAt: () => ({ h, n: new THREE.Vector3(0, 1, 0), type }), maxGround: () => h, windAt: still, night: false, groundHeightAtSpawn: h, waveAmp: 0 });
+export const flat = level('runway'), sea = level('water');
+let stock = null;
+export function make(name, mode = 'pilot') { stock ||= makePresets(); const d = stock.find((p) => p.name === name); if (!d) throw new Error(`no ${name}: ${stock.map((p) => p.name).join(', ')}`); return new Aircraft(structuredClone(d), REALISM[mode]); }
+export function steps(ac, env, T, { controls = () => NONE, each = () => false } = {}) {
+  for (let i = 0, n = Math.round(T / DT); i < n; i++) { ac.setControls({ ...NONE, ...controls(i * DT, ac) }); ac.step(DT, env); ac.events.length = 0; if (each((i + 1) * DT, ac)) break; }
+  return ac;
+}
+export function stand(ac, env, at = still(), heading = 0) { ac.spawn(env, at, heading); ac.brake = 1; return steps(ac, env, 1); }
+export const WRECKS = ['wheels off', 'on its roof', 'on its side'];
+export function wreck(ac, env, how, at = still()) {
+  stand(ac, env, at);
+  if (how === 'wheels off') { for (const p of ac.parts.filter((q) => q.gear)) if (p.alive) ac.breakPart(p.i, 'impact'); }
+  else { ac.q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), how === 'on its roof' ? Math.PI : Math.PI / 2)); ac.x.y += 1; }
+  ac.brake = 1; return steps(ac, env, 4);
+}
+export async function tunnel(world, place, { T = 25, way = 'chase', speed = 14, each = () => false } = {}) {
+  const { settle, envOf } = await import('./world.mjs'), { longest } = await import('../roadcheck.js'), env = envOf(world), best = await longest(place, world, settle); if (!best) throw new Error(`no tunnel at ${place}`);
+  const P = []; for (let k = 0; k + 1 < best.L.length; k++) { const p = best.L[k], q = best.L[k + 1], l = Math.hypot(q[0] - p[0], q[2] - p[2]); for (let s = 0; s < l; s++) P.push({ x: p[0] + (q[0] - p[0]) * s / l, y: p[1] + (q[1] - p[1]) * s / l, z: p[2] + (q[2] - p[2]) * s / l, inside: k >= best.a && k < best.b }); }
+  settle(world, P[0].x, P[0].z); const ac = make('Dune Buggy'), cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 6e4), eye = new Eye(cam); eye.set(way);
+  ac.spawn(env, new THREE.Vector3(P[0].x, P[0].y + 1, P[0].z), Math.atan2(P[0].x - P[3].x, P[0].z - P[3].z)); let bi = 0; const at = { x: P[0].x, z: P[0].z };
+  steps(ac, env, T, {
+    controls: () => { const t = P[Math.min(P.length - 1, bi + 8)], f = ac.forward, e = Math.atan2(ac.x.x - t.x, ac.x.z - t.z) - Math.atan2(-f.x, -f.z); return { throttle: ac.v.length() < speed ? 0.5 : 0, roll: Math.max(-1, Math.min(1, -Math.atan2(Math.sin(e), Math.cos(e)) * 2)) }; },
+    each: (t) => {
+      if (Math.hypot(ac.x.x - at.x, ac.x.z - at.z) > 250) { at.x = ac.x.x; at.z = ac.x.z; settle(world, at.x, at.z); }
+      let bd = 1e9; for (let i = Math.max(0, bi - 20); i < Math.min(P.length, bi + 40); i++) { const d = (P[i].x - ac.x.x) ** 2 + (P[i].z - ac.x.z) ** 2; if (d < bd) { bd = d; bi = i; } }
+      eye.update(DT, ac, world); return each({ t, ac, cam: cam.position, floor: P[bi].y, inside: P[bi].inside }) || bi >= P.length - 8;
+    } });
+  eye.free(); return { ac, metres: best.m };
+}
