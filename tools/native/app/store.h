@@ -31,6 +31,7 @@ struct StoreSetup {
     std::string dir;
     uint64_t limit = 1500000000;                                          // the most the files may take (bytes)
     double pause = 500; int tries = 4, atOnce = 3;                        // (ms: after the first failed try, doubled each time)
+    size_t held = 64000000;                                               // (bytes come and not yet put away, at which nothing more is fetched)
     double every = 600000;                                                // (ms: no new look for a new set sooner than this)
     bool online = true;                                                   // false: there is no site to fetch from
     int core = 0;                                                         // the C++'s interface version: what a set must ask for to be used
