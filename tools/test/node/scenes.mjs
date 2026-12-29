@@ -5,6 +5,7 @@
 //   steps(ac, env, T, { controls, each })   T seconds at 60 a second; controls(t, ac): what is held; each(t, ac): looked at after every step (true: stop)
 //   wreck(ac, env, how)                     how, of WRECKS: 'wheels off', 'on its roof', 'on its side'; then let lie
 //   tunnel(world, place, { T, way, out, each })  the Dune Buggy driven from the open through the place's longest tunnel, a camera behind it (out: from so many m before its far end, and out of it); each({ t, ac, cam, floor, inside })
+//   follow(world, path, way, { dt, each })  a vehicle carried along a path of points ([x, y, z], on the floor) at 14 m/s with a camera behind it, no physics: many tunnels in the time of one drive; each({ ac, cam, p, i })
 //   Eye                                     the flight's camera worked by hand (../eye.js)
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../../src/aircraft.js';
@@ -45,4 +46,9 @@ export async function tunnel(world, place, { T = 25, way = 'chase', speed = 14, 
       eye.update(DT, ac, world); return each({ t, ac, cam: cam.position, floor: P[bi].y, inside: P[bi].inside }) || bi >= P.length - 8;
     } });
   eye.free(); return { ac, metres: best.m };
+}
+export function follow(world, path, way, { dt = 1 / 28, name = 'Dune Buggy', each }) {
+  const L = [], ac = make(name), cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 6e4), eye = new Eye(cam); eye.set(way); for (let k = 0; k + 1 < path.length; k++) { const p = path[k], q = path[k + 1], l = Math.hypot(q[0] - p[0], q[2] - p[2]); for (let u = 0; u < l; u += 14 * dt) L.push([0, 1, 2].map((e) => p[e] + (q[e] - p[e]) * u / l)); }
+  for (let i = 0; i + 4 < L.length; i++) { const p = L[i], q = L[i + 4], l = Math.hypot(q[0] - p[0], q[2] - p[2]) || 1; ac.x.set(p[0], p[1] + 0.75, p[2]); ac.v.set((q[0] - p[0]) / l * 14, (q[1] - p[1]) / l * 14, (q[2] - p[2]) / l * 14); ac.q.setFromEuler(new THREE.Euler(Math.atan2(q[1] - p[1], l), Math.atan2(p[0] - q[0], p[2] - q[2]), 0, 'YXZ')); eye.update(dt, ac, world); if (each({ ac, cam: cam.position, p, i })) break; }
+  eye.free(); ac.end();
 }
