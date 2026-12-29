@@ -1,10 +1,11 @@
 // The log: what the game keeps about a flight (../logbook.h), and the records it makes of it for the page to send. Its part of the border (../border.h; how to fill it in: src/link.js)
 // Each event is one record, as JSON text: the page sends it under the event's name (src/page/flightLog.js). None is about "the flight that's on": a flight's last record is read after it's over.
 //   note "kind<tab>detail": a line of the black box from the page (a script's error, a warning)
+//   flightDraft: flight_end as it would be now, every 20 s: the page keeps the last, and sends it at the next start if no flightEnd came (the app was closed in the middle)
 //   report: a question, answered with the black box's last two minutes {"path":[..],"events":[..]}
 #include "logbook.h"
 #define LOG_SHOWS(X, R)
-#define LOG_TELLS(X, F) X(flightEnd) X(partLost) X(onFoot) X(missionDone) X(space) X(autoQuality) X(flightPerf)
+#define LOG_TELLS(X, F) X(flightEnd) X(partLost) X(onFoot) X(missionDone) X(space) X(autoQuality) X(flightPerf) X(flightDraft)
 #define LOG_TAKES(X, R)
 #define LOG_HEARS(X, F) X(report) X(note)
 SECTION(Log, LOG, 5, 0)

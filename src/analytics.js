@@ -79,13 +79,13 @@ export class Analytics {
     this.enabled = on;
     if (!on) { this.queue = []; ls.del(LS_Q); }
   }
-  capture(event, props = {}) {
+  capture(event, props = {}, at = 0) { // (at: when it happened, if not now)
     if (!this.on) return;
     const now = Date.now();
     if (now - this.lastActive > SESSION_IDLE) this.session = uuid7(); // back after a long break: new session
     this.lastActive = now;
     this.queue.push({
-      event, distinct_id: this.id, timestamp: new Date(now).toISOString(), uuid: uuid7(),
+      event, distinct_id: this.id, timestamp: new Date(at || now).toISOString(), uuid: uuid7(),
       properties: { ...this.device, ...props, app_version: this.version, commit: this.commit, $session_id: this.session, $lib: 'skywright', $geoip_disable: true, $current_url: location.origin + location.pathname },
     });
     if (this.queue.length > MAX_Q) this.queue.splice(0, this.queue.length - MAX_Q);

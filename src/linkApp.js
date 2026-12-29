@@ -18,7 +18,7 @@ export function gameSide({ audio, hud, net, link, yard, settings }, bridge = glo
   for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, (e) => { if (link.P?.run?.state === 0) link.do('hangar.poke', JSON.stringify({ trigger: e.type, quality: settings.quality, res_setting: String(settings.resolution), dpr: +devicePixelRatio.toFixed(2), touch: matchMedia('(pointer: coarse)').matches, cpu_cores: navigator.hardwareConcurrency || null })); }, { capture: true, passive: true }); // (hangar_perf: kern/perfAlone.h)
   /* (our own share code, asked of the game before it is said to anyone) */ let mine = ''; net.game = new Others({ hud, net, link, yard }); const connect = net.connect.bind(net); net.connect = async (...a) => { mine = await yard().code(yard().design); return connect(...a); };
   return {
-    restarts: false, lacks: ['rockRelief', 'cliffDetail', 'threads'], threads: 1, viewer: null, stand: null, before: soon, ready: soon, painted: () => hallUp(bridge), opened: nothing, started: nothing, readyTier: nothing, show: nothing, idle: nothing, booted: nothing, due: nothing, resize: nothing,
+    restarts: false, lacks: ['rockRelief', 'threads'], threads: 1, viewer: null, stand: null, before: soon, ready: soon, painted: () => hallUp(bridge), opened: nothing, started: nothing, readyTier: nothing, show: nothing, idle: nothing, booted: nothing, due: nothing, resize: nothing,
     changed: nothing, restartWanted: () => false, leaving: nothing, perfKept: nothing, picture: pictures(link, bridge), shot: () => bridge.shot?.(960, 72) || '', reported: (r) => !!bridge.report?.(JSON.stringify(r)), partDrawer: null, sound: (what) => audio.play(what), code: () => mine, partsOf: manyIn, gpu: () => null,
   };
 }
