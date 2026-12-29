@@ -23,7 +23,7 @@ export async function runCase(c) {
     add('chunks built because something came near, and only those', V.parts.open < n0 && V.parts.open > 0 && walls > 55 && hit > 30, `${n0} to do, now ${V.parts.open}; ${walls} of 80 with a wall by them, ${hit} inside something`); delete H.grid; H.look(); H.at({ x: 0, y: 1e4, z: 0 }, false); /* (told of its own again before the other goes) */ V.free(); W2.building.end();
   }
   // buildings
-  const E = [...G.values()].flat(), picked = some(E.filter((e) => e[3] > 4), 500);
+  const E = [...G.values()].flat(), high = E.filter((e) => e[3] > 4), picked = high.filter((_, i) => i % Math.ceil(high.length / 4000) === 0); /* (evenly spread, not drawn: of New York's 38,000, 7.5% have nothing at the middle of their box (L- and U-shaped); 500 drawn came near a tenth by chance) */
   { let in_ = 0, over = 0, walls = 0; for (const e of picked) { const b = box(e), top = e[1] + e[3]; in_ += +(H.at({ x: b.x, y: e[1] + e[3] / 2, z: b.z }, false) >= WALL); over += +(H.at({ x: b.x, y: top + 60, z: b.z }, false) === NOTHING); walls += +H.walls(b.x, b.z, Math.hypot(b.hl, b.hw)).length > 0 ? 1 : 0; }
     const n = picked.length; add('solid inside, nothing well over them, walls round them', n > 100 && in_ > n * 0.9 && over > n * 0.9 && walls > n * 0.95, `of ${n}: ${in_} solid, ${over} clear above, ${walls} with walls`); }
   if (W.loc.city) add('the bridges\' towers and the Statue of Liberty stand', LM.boxes.length === W.real.bridges.boxes.length + 3 && LM.boxes.length > 20, `${LM.boxes.length} boxes`); // (kern/landmarks.h)

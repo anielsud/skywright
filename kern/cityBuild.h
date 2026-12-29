@@ -162,30 +162,31 @@ static void partOut(const Box& b) { if (b.fit) { OP->head(OBJ, k_partFit); const
 static struct { Vec<float>* prm; Vec<int>*rings, *edges, *t, *fix; Vec<i16>* pts; Vec<u8>* str; int n; } PK; static int curCell;
 NI static void building(Bld& B) {
   Item& I = *B.I; Rec& R = I.R; Foot& F = I.F; W& M = *B.M; const Fit* ft = I.ft; const bool tall = jobTall; B.curRel = -1; B.hasBase = false; R.g0 += ft->g0; R.g1 += ft->g1;
-  if (!F.ok) return; const Ring P = F.P; const double A = footArea(F); if (A < 6) return; Mark mk_(T); const bool part = R.flags & 1; const double o = R.o, hseed = hash(jround(F.p0.x * 4), jround(F.p0.z * 4)), hb = hash(o, 7), h3_ = hash(o, 13);
+  if (!F.ok) return; const Ring P = F.P; const double A = footArea(F); if (A < 6) return; Mark mk_(T); const bool part = R.flags & 1; const double o = R.o, hseed = ft->look ? hash(wholeOf(ft->look).o, 19) : hash(jround(F.p0.x * 4), jround(F.p0.z * 4));
   const double gWalk = R.g0; if (CT.water == CT.water) { if (R.g0 < CT.water) R.g0 = CT.water; if (R.g1 < CT.water) R.g1 = CT.water; }
   const double gm = (R.g0 + R.g1) / 2; double mx = 0, mz = 0; for (int k = 0; k < P.n; k++) { mx += P.p[k].x; mz += P.p[k].z; } mx /= P.n; mz /= P.n;
   double mh = R.mh; if (part) { const double b = ft->m & FB_BASE ? ft->base / 100.0 : mh; B.lastBase = b; B.hasBase = true; if (b != mh) { if (b < mh) ST.grounded++; else ST.nested++; mh = b; } }
   const bool dense = ft->m & FB_DENSE; const int kind = R.kind; const bool tagged = R.top > 0 || R.lv > 0, kiosk = !part && dense && A < 120 && kind != 0 && kind != 1 && kind != 3 && (!tagged || R.top < 7);
   double top = R.top > 0 ? R.top : R.lv > 0 ? R.lv * 3.2 + 1 : kiosk ? (A < 40 ? 3.2 : 4.5) : kind == 0 ? 8 : kind == 2 ? 3.5 : A > 400 ? 12 : 9.5; top = hi(top, mh + 2.5); const bool capped = ft->m & FB_CAP; if (capped) top = lo(top, ft->cap / 4.0); // (a bridge over it: nothing on its roof either)
   const bool raised = part && mh > 0.5; const double yTop = gm + top, yBase = raised ? gm + mh : R.g0 - 3, lift = !raised ? ft->floor / 4.0 : 0, yFloor = raised ? gm + mh : R.g0 + lift, H = top - (part ? mh : 0);
-  // ---- style
-  const int date = (R.flags >> 8) & 7; const bool gT = R.flags & 4, bT = R.flags & 8, sT = R.flags & 16, cT = R.flags & 32, mT = R.flags & 64; St& st = B.st; st = St(); st.rcell = -1; const int c5 = ((((R.col >> 11) & 31) * 255 / 31) << 16) | ((((R.col >> 5) & 63) * 255 / 63) << 8) | ((R.col & 31) * 255 / 31);
+  // ---- style (sty: the whole building it is a piece of, cityFit.h, or itself)
+  const Whole sty = ft->look ? wholeOf(ft->look) : Whole{o, top, A, R.flags, R.col, kind}; const bool sTall = ft->look ? sty.flags & 1 : tall, sDense = ft->look ? sty.flags & 2 : dense; const double hb = hash(sty.o, 7), h3_ = hash(sty.o, 13);
+  const int date = (sty.flags >> 8) & 7; const bool gT = sty.flags & 4, bT = sty.flags & 8, sT = sty.flags & 16, cT = sty.flags & 32, mT = sty.flags & 64; St& st = B.st; st = St(); st.rcell = -1; const int c5 = ((((sty.col >> 11) & 31) * 255 / 31) << 16) | ((((sty.col >> 5) & 63) * 255 / 63) << 8) | ((sty.col & 31) * 255 / 31);
   auto set = [&](int cell, int col, double bay, double fl) { st.cell = cell; st.col = col; st.bay = bay; st.fl = fl; };
   if (kiosk) { set(C_SHOPFRONT, pick(P_kiosk, hseed), 3, top - 0.4); st.kiosk = true; ST.kiosks++; }
-  else if (kind == 3) set(C_LIME_WIN, pick(P_lime, hseed), 3, 4.5);
-  else if (top >= 25 || tall) {
-    double pg = date >= 6 ? 0.88 : date == 5 ? 0.6 : date == 4 ? 0.4 : date >= 1 ? 0.02 : top > 150 ? 0.72 : top > 70 ? 0.48 : 0.22; if (gT) pg = 1; else if (bT || sT) pg = 0;
-    if (hb < pg || mT) { set(C_GLASS, R.flags & 128 ? c5 : pick(P_glass, hseed), 6, 4); st.glass = true; }
+  else if (sty.kind == 3) set(C_LIME_WIN, pick(P_lime, hseed), 3, 4.5);
+  else if (sty.top >= 25 || sTall) {
+    double pg = date >= 6 ? 0.88 : date == 5 ? 0.6 : date == 4 ? 0.4 : date >= 1 ? 0.02 : sty.top > 150 ? 0.72 : sty.top > 70 ? 0.48 : 0.22; if (gT) pg = 1; else if (bT || sT) pg = 0;
+    if (hb < pg || mT) { set(C_GLASS, sty.flags & 128 ? c5 : pick(P_glass, hseed), 6, 4); st.glass = true; }
     else if ((date >= 1 && date <= 3) || (date == 0 && h3_ < 0.62) || bT || sT) { if (sT || (!bT && h3_ < 0.5)) set(C_LIME_WIN, pick(P_lime, hseed), 2.6, 3.5); else set(C_BRICK_WIN, pick(P_brick, hseed), 2.8, 3.3); st.prewar = true; }
     else set(cT || h3_ < 0.8 ? C_APT : C_WIN_TALL, pick(P_concrete, hseed), 3, 3.4);
-    if (top < 120 && !st.glass && kind != 6 && hash(o, 3) < 0.6) st.ground = true; else if (st.glass) st.ground = true;
-  } else if (kind == 4) { if (hb < 0.45) set(C_BRICK, pick(P_brick, hseed), 3, 4); else if (hb < 0.8) set(C_CONCRETE, pick(P_concrete, hseed), 3, 4); else set(C_METAL, 0xc8ccd0, 3, 4); }
-  else if (kind == 2) set(C_GARAGE, pick(P_concrete, hseed), 3, 3);
-  else if ((kind == 0 || kind == 7) && !dense && A < 200 && top < 11.5 && hb < 0.55 && !bT) { set(C_CLAP_WIN, pick(P_siding, hseed), 3, 3); st.roof = h3_ < 0.65 ? RF_gable : RF_hip; st.rcell = h3_ < 0.3 ? C_SHINGLE : C_SLATE; st.rcol = pick(P_roofs, h3_); }
-  else if (A < 220 && top < 20) { if (hb < 0.35) set(C_BROWN_WIN, pick(P_brown, hseed), 2.4, 3.4); else set(C_BRICK_WIN, pick(P_brick, hseed), 2.6, 3.1); st.cornice = st.row = true; }
-  else { if (hb < 0.62) set(C_BRICK_WIN, pick(P_brick, hseed), 2.8, 3.2); else if (hb < 0.82) set(C_LIME_WIN, pick(P_lime, hseed), 2.6, 3.4); else set(C_APT, pick(P_concrete, hseed), 3, 3.1); if (kind == 5 || (kind == 7 && h3_ < 0.45)) st.ground = true; st.cornice = true; }
-  if ((R.flags & 128) && !st.glass) st.col = c5;
+    if (sty.top < 120 && !st.glass && sty.kind != 6 && hash(sty.o, 3) < 0.6) st.ground = true; else if (st.glass) st.ground = true;
+  } else if (sty.kind == 4) { if (hb < 0.45) set(C_BRICK, pick(P_brick, hseed), 3, 4); else if (hb < 0.8) set(C_CONCRETE, pick(P_concrete, hseed), 3, 4); else set(C_METAL, 0xc8ccd0, 3, 4); }
+  else if (sty.kind == 2) set(C_GARAGE, pick(P_concrete, hseed), 3, 3);
+  else if ((sty.kind == 0 || sty.kind == 7) && !sDense && sty.A < 200 && sty.top < 11.5 && hb < 0.55 && !bT) { set(C_CLAP_WIN, pick(P_siding, hseed), 3, 3); st.roof = h3_ < 0.65 ? RF_gable : RF_hip; st.rcell = h3_ < 0.3 ? C_SHINGLE : C_SLATE; st.rcol = pick(P_roofs, h3_); }
+  else if (sty.A < 220 && sty.top < 20) { if (hb < 0.35) set(C_BROWN_WIN, pick(P_brown, hseed), 2.4, 3.4); else set(C_BRICK_WIN, pick(P_brick, hseed), 2.6, 3.1); st.cornice = st.row = true; }
+  else { if (hb < 0.62) set(C_BRICK_WIN, pick(P_brick, hseed), 2.8, 3.2); else if (hb < 0.82) set(C_LIME_WIN, pick(P_lime, hseed), 2.6, 3.4); else set(C_APT, pick(P_concrete, hseed), 3, 3.1); if (sty.kind == 5 || (sty.kind == 7 && h3_ < 0.45)) st.ground = true; st.cornice = true; }
+  if ((sty.flags & 128) && !st.glass) st.col = c5;
   // ---- roof shape
   int roof = st.roof; double rise = 0; const int rc = R.roof; if (rc == 6) roof = RF_skillion; else if (rc == 1 || rc == 8 || rc == 7) roof = RF_gable; else if (rc == 2 || rc == 9) roof = RF_hip; else if (rc == 3 || rc == 10) roof = RF_pyramid; else if (rc == 4 || rc == 5) roof = RF_dome; else if (rc == 11) roof = RF_flat; if (st.kiosk || capped) roof = RF_flat;
   const Obb b0 = obbOf(P); // (the one box round it: its roof, its crown, its collisions)
