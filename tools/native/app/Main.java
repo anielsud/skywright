@@ -42,13 +42,14 @@ public class Main extends Activity {
             public void surfaceChanged(SurfaceHolder s, int f, int w, int h) { has = Main.this; window(s.getSurface(), w, h); }
             public void surfaceDestroyed(SurfaceHolder s) { if (has == Main.this) { has = null; window(null, 0, 0); } } // (not when a newer activity's has taken its place)
         }); }
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         openPage(); Cfg.opened(this); Rec.open(this);
     }
     @Override protected void onResume() { super.onResume(); front(true); storeCheck(); if (page != null) page.onResume(); Update.tick(this, Cfg.updates(this)); }
     @Override protected void onPause() { front(false); Saves.copy(this); if (page != null) page.onPause(); root.drop(); super.onPause(); }
     @Override protected void onDestroy() { Cfg.closed(this); closePage(); super.onDestroy(); }
     @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on) { WindowInsetsController c = getWindow().getInsetsController(); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); c.hide(WindowInsets.Type.systemBars()); } }
-    @Override public void onBackPressed() { // (the game decides what it means)
+    void back() { // (the game decides what it means. By a callback: from Android 16 onBackPressed is never called, and an app without one is closed)
         if (reply != null) say("{\"back\":1}"); else if (page != null) page.evaluateJavascript("window.skywrightBack && window.skywrightBack()", null);
     }
     String asset(String name) { try (InputStream in = getAssets().open(name)) { return new String(in.readAllBytes()).trim(); } catch (IOException e) { return ""; } }
