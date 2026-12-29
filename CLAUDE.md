@@ -61,6 +61,7 @@ Measured on 2026-12-29 (M1 Pro, busy with other sessions). Correct them when the
 
 - `tools/loop.sh done ...` has passed. It makes the release build and updates `tools/native/app/core.txt` and `core.sum`:
   commit them with `vendor/kern/`. A fast build can't be merged; the suite `kern` fails on it.
+- The form of a stored file changed: `python3 tools/test/update.py` too (4 min): a device with the last release opens the new one.
 - Rebase on `origin/main` first. If `vendor/kern/` conflicts, take either side and build again; never merge it by hand.
 - Work in your own worktree and leave other sessions' alone. Remove it when the pull request merges.
 - A pull request that changes only `.md` files runs no tests. Every push to main deploys the site.

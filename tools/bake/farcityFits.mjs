@@ -18,7 +18,7 @@ export function farFits(dir, H, U) {
   // the next building of city.bin (R: its record, changed to what it is on the new streets; R.was: its own outline, R.cap: its highest top); false: left out
   const next = (R) => {
     while (!left) { const t = H.tiles[++i]; left = t[3] + t[4]; const words = new Uint16Array(U.subarray(t[2], H.tiles[i + 1]?.[2] ?? U.length)), f = F.tile(i, words); D = null; if (!f) continue; E.cityReset(); E.cityFits(i, put(f), f.length); if (!E.cityFitRead(i)) throw new Error(`tile ${i}: not its own`); D = new Float64Array(E.memory.buffer, E.cityOut(), E.cityOutN()).slice(); k = 0; }
-    left--; R.was = R.P; R.cap = Infinity; if (!D) return true; const m = D[k++]; R.g0 += D[k++]; R.g1 += D[k++]; const cap = D[k++]; if (m & 32) { R.cap = cap; nums.lowered++; }
+    left--; R.was = R.P; R.cap = Infinity; R.whole = null; if (!D) return true; const m = D[k++]; R.g0 += D[k++]; R.g1 += D[k++]; const cap = D[k++]; if (m & 32) { R.cap = cap; nums.lowered++; } if (m & 32768) { const [o, top, A, flags, col, kind] = D.subarray(k, (k += 6)); R.whole = { o, top, A, flags, col, kind }; }
     const P = ring(); if (P.length) { nums.cut++; R.P = P; R.holes = Array.from({ length: D[k++] }, ring); } if (m & 16) nums.gone++; return !(m & 16);
   };
   return { z, at, next, nums };
