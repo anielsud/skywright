@@ -14,7 +14,7 @@ static const char PLACES[] = R"PLACES({
     "flora": { "biome": "alpine", "snowline": 1250, "from": 540, "k": 0.68, "wl": 25 },
     /* the stunt park: wooden ramps, hay bales and cowbell flags in a meadow at the west tip of Lake Brienz (stuntSite.js), the */
     /* water park just offshore: an amphibious build can drive from one to the other */
-    "sights": [["Staubbach Falls", 8443, 3988, 8719, 4746], ["Interlaken", -1636, -6, -1879, 734], ["Lake Brienz", -349, -1540, 25, -4043], ["The Eiger", 10080, -3899, 14634, -279], ["Lake Thun", -4134, 8679, -3800, 8500], ["The long tunnel", -2831, 7002, -2700, 7300]], /* streets with something to see, for a start there: [name, x, z, what it faces: x, z]. x, z: about, the nearest lane that leads at it is taken (ways.h start). The suite sights starts at each */
+    "sights": [["Staubbach Falls", 8443, 3988, 8719, 4746], ["Interlaken", -1636, -6, -1879, 734], ["Lake Thun", -4134, 8679, -3800, 8500], ["The long tunnel", -2831, 7002, -2700, 7300]], /* streets with something to see, for a start there: [name, x, z, what it faces: x, z]. x, z: about, the nearest lane that leads at it is taken (ways.h start). The suite sights starts at each */
     "roadStart": { "place": "Wilderswil", "maxClass": 3 }, /* 'On the road': the village street of Wilderswil, by the airfield (landStart.js) */
     "stunts": { "theme": "alpine", "layout": "compact", "near": [-1095, -1243], "r": 400, "distW": 8, "maxForest": 0.15, "seed": 117 },
     "waterColors": { "deep": "#0d4a52", "shallow": "#2f8f8a", "sand": "#6b6a55" }, /* glacial-milk turquoise lakes */
@@ -35,7 +35,7 @@ static const char PLACES[] = R"PLACES({
     "waterPark": { "theme": "tropical", "near": [4540, 580], "r": 1200, "shallow": 5, "distW": 6 }, /* the water park (waterPark.js): in the turquoise lagoon off the stunt park's shore */
     "padBlend": 160, /* the airport sits on a narrow reef islet: its apron meets the sea within ~160 m */
     /* the stunt park: a palm-lined sand track with a tiki arch on the island's east shore (stuntSite.js), the water park in the lagoon beside it */
-    "sights": [["Vaitape harbour", 5322, -4087, 5594, -3763], ["Mount Otemanu", 6144, -6506, 4927, -5376], ["Matira Beach", 8137, -7692, 7921, -7635]],
+    "sights": [["Mount Otemanu", 6144, -6506, 4927, -5376], ["Matira Beach", 8137, -7692, 7921, -7635]],
     "roadStart": { "place": "Vaitape", "maxClass": 1 }, /* 'On the road': the island's ring road at Vaitape (landStart.js) */
     "stunts": { "theme": "tropical", "layout": "compact", "near": [4540, 580], "r": 400, "distW": 8, "maxForest": 1, "minAbove": 1.0, "forestW": 0, "seed": 117 },
     "townScale": 0.45, /* small villages strung along the coast road: keep the palms between the houses */
