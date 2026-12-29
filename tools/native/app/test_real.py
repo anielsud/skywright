@@ -31,14 +31,14 @@ def start(component, *x): adb('shell', 'am', 'force-stop', component.split('/')[
 
 
 # ---- the page of a running app, through the web view's debugging socket
-def js(app, expr, s=60):
+def js(app, expr, s=60, site=SITE):
     def page():
         pid = adb('shell', 'pidof', app).strip()
         if not pid: return None
         adb('forward', 'tcp:9333', f'localabstract:webview_devtools_remote_{pid}')
         try: L = json.load(urllib.request.urlopen('http://127.0.0.1:9333/json', timeout=10))
         except OSError: return None
-        return next((q['webSocketDebuggerUrl'] for q in L if q['type'] == 'page' and q['url'].startswith(SITE) and '__app-boot' not in q['url']), None)
+        return next((q['webSocketDebuggerUrl'] for q in L if q['type'] == 'page' and q['url'].startswith(site) and '__app-boot' not in q['url']), None)
     url = wait(page, f'the page of {app}', s)
     with websockets.sync.client.connect(url, max_size=None, open_timeout=30) as w:
         w.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': expr, 'awaitPromise': True, 'returnByValue': True}}))
@@ -103,7 +103,7 @@ def stand_in():
 for k in ('mine', 'other'):
     sh(f'{JAVA}/bin/keytool', '-genkeypair', '-keystore', f'{T}/{k}.jks', '-storepass', 'throwaway', '-keypass', 'throwaway', '-alias', 'skywright', '-dname', f'CN={k}', '-keyalg', 'RSA', '-validity', '30')
 print('building', flush=True)
-old = stand_in(); real = build('real', '--real', VERSION_CODE='2'); frame = build('frame'); frame2 = build('frame2', VERSION_CODE='2'); forged = build('forged', VERSION_CODE='2', key='other')
+old = stand_in(); real = build('real', '--real', VERSION_CODE='2'); frame = build('frame'); frame2 = build('frame2', VERSION_CODE='2'); frame3 = build('frame3', VERSION_CODE='3'); forged = build('forged', VERSION_CODE='2', key='other')
 
 adb('root'); adb('wait-for-device'); time.sleep(2)
 adb('shell', 'svc', 'wifi', 'disable'); adb('shell', 'svc', 'data', 'disable'); adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
@@ -184,6 +184,11 @@ def button():
     return m and [(int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2]
 x, y = wait(button, "Android's question", 60); shot('update'); adb('shell', 'input', 'tap', str(x), str(y)); wait(lambda: version() == 2, 'the update installed', 90); ok(True, "the next start hands it to Android, one tap, and it is installed")
 update(); wait(lambda: not left(), 'the file gone'); ok(True, 'and the file is deleted after')
+# (what the page calls: src/page/appUpdate.js) Now the app is its own installer: left, it is replaced without a question; on the screen, or in the middle of coming back, never
+J = lambda e: js(FRAME, e, site='https://appassets.androidplatform.net/')
+time.sleep(5); R.publish(frame3, 3); J('copied.update(true)'); wait(lambda: J('copied.update(false)') == 'ready', 'the next one, fetched while the app is open', 90); ok(version() == 2, 'one published while the app is open is found and fetched')
+J('copied.left(), 1'); time.sleep(12); ok(version() == 2 and adb('shell', 'pidof', FRAME).strip() and not any('put in' in l for l in log()), 'on the screen it is not replaced')
+J('copied.left(), 1'); adb('shell', 'input', 'keyevent', 'HOME'); x = said('put in, unasked', 60); wait(lambda: version() == 3 or any('wants it asked' in l or 'installer says' in l for l in log()), 'the end of it', 90); ok(version() == 3 and not button(), f'left, it is replaced with no question: version {version()}'); update(); wait(lambda: not left(), 'the file gone')
 
 # ---- a set that needs newer C++ is kept back
 with zipfile.ZipFile(frame2) as z: core = json.loads(z.read('assets/seed/assets/manifest.json'))['core']
