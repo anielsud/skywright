@@ -19,7 +19,7 @@ const engSound = (e) => (e.type === 'rotor' ? 'rotor' : e.sound);
 export const engineKinds = (ac) => [...new Set(ac.parts.filter((p) => p.alive && p.engine && engSound(p.engine)).map((p) => engSound(p.engine)))];
 // a sound: which, how loud, where (none: anywhere), and a footstep's softness (kern/afoot.h)
 export const soundOf = (a) => { const at = a[2] === a[2] ? new THREE.Vector3(a[2], a[3], a[4]) : null; if (SOUNDS[a[0]] === 'step') at.soft = a[5] !== 0; return [SOUNDS[a[0]], a[1], at]; };
-const STALLWARN = 1, METRIC = 2, ALL = 148, SOUND_IN = 25, SLOW = 1, MID = 2, HIDDEN = 4, OUT = 18;
+const STALLWARN = 1, METRIC = 2, ALL = 208, SOUND_IN = 25, SLOW = 1, MID = 2, HIDDEN = 4, OUT = 18;
 
 // a whole frame of the flight: f(E, its block, its counts, a number of its own) -> what happened
 const frame = (ac, env, f) => { const was = ASK.env, K = into(env, true); handIn(ac, env); let n; try { n = f(K.E, ...blockAt(ac), kidOf(ac)); } finally { ASK.env = was; handOut(ac); } return happenings(K, n); };export class PlayPart extends PlayK {

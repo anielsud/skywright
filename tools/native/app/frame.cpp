@@ -7,6 +7,7 @@
 //   the border   kern/border.h, whole: the page's thread brings a block and takes the newest packet (cross), under a lock held only for that; the frame hears it at its start and puts out
 //                its own at its end. Neither waits for the other's work
 #include "frame.h"
+#include "speakerHost.h"
 #include "pictures.h"
 #include "placeHost.h"
 #include "run.h"
@@ -149,7 +150,7 @@ JNI(void, start)(JNIEnv* E, jclass, jobject assets, jstring dir, jstring materia
     A.files = AAssetManager_fromJava(E, E->NewGlobalRef(assets)); A.start(); /* (the process's own assets: they outlive any activity) */
 }
 JNI(void, window)(JNIEnv* E, jclass, jobject surface, jint w, jint h) { ANativeWindow* n = surface ? ANativeWindow_fromSurface(E, surface) : nullptr; A.call([=] { A.window(n, w, h); }); }
-JNI(void, front)(JNIEnv*, jclass, jboolean on) { A.call([=] { A.front = on; A.last = 0; if (on) A.ask(); }); }
+JNI(void, front)(JNIEnv*, jclass, jboolean on) { soundFront(on); A.call([=] { A.front = on; A.last = 0; if (on) A.ask(); }); }
 JNI(void, touch)(JNIEnv*, jclass, jint id, jint what, jfloat x, jfloat y, jlong ms) { std::lock_guard<std::mutex> l(A.lock); if (A.touches.size() < 4096) A.touches.push_back({ id, what, x, y, double(ms) }); }
 JNI(jstring, state)(JNIEnv* E, jclass) { std::string s; A.call([&] { s = A.says(); }); return E->NewStringUTF(s.c_str()); }
 /* the numbers' block: the shared one from now on (null: our own again, copied). It must stay mapped till the next call */
@@ -168,6 +169,10 @@ static jstring crossed(JNIEnv* E, jstring block, uint32_t (*f)(uint8_t* room, ui
 JNI(jstring, cross)(JNIEnv* E, jclass, jstring block) { return crossed(E, block, [](uint8_t*, uint32_t n, int, const uint8_t*& b) { game_borderTakes(gBorder, n); b = (const uint8_t*)game_borderAt(gBorder, 1); return game_borderGives(gBorder); }, 0); }
 /* the same with nothing done: what it costs by size */
 /* a vehicle's picture for the menu, once it is there (pictures.cpp): a byte a character; "": not yet */
+JNI(void, soundOpen)(JNIEnv* E, jclass, jstring names) { const char* c = E->GetStringUTFChars(names, 0); soundOpen(c); E->ReleaseStringUTFChars(names, c); }
+JNI(void, sound)(JNIEnv* E, jclass, jdoubleArray m) { double d[64]; float f[64]; const jsize n = std::min<jsize>(64, E->GetArrayLength(m)); E->GetDoubleArrayRegion(m, 0, n, d); for (int i = 0; i < n; i++) f[i] = float(d[i]); soundTell(f, n); }
+JNI(jboolean, soundReady)(JNIEnv*, jclass) { return soundReady(); }
+JNI(jstring, soundSays)(JNIEnv* E, jclass) { return E->NewStringUTF(soundSays().c_str()); }
 JNI(jboolean, whole)(JNIEnv*, jclass) { return gameWhole(); }
 JNI(jstring, drawn)(JNIEnv* E, jclass, jdouble id) { const std::string s = picturesTake(id); std::vector<jchar> c(s.size()); for (size_t i = 0; i < s.size(); i++) c[i] = uint8_t(s[i]); return E->NewString(c.data(), jsize(c.size())); }
 JNI(jstring, echo)(JNIEnv* E, jclass, jstring block, jint bytes) { return crossed(E, block, [](uint8_t* room, uint32_t, int k, const uint8_t*& b) { b = room; return std::min(uint32_t(k), ROOM); }, std::max(0, int(bytes))); }

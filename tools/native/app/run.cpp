@@ -4,6 +4,7 @@
 #include "others.h"
 #include "yardHost.h"
 #include "placeHost.h"
+#include "speakerHost.h"
 #include <map>
 #include <math.h>
 #include <memory>
@@ -17,7 +18,7 @@ struct Sortie; struct Mixer; struct Pace; struct RoState; struct Yard; struct Wi
 extern "C" {
 Sortie* game_rnNew(void* B, Mixer*, Pace*); const char* game_rnNames(); char* game_rnText(Sortie*, int which); int game_rnDo(Sortie*); int game_rnTick(Sortie*, double now, double t); int game_rnStep(Sortie*, double dt); int game_rnSettle(Sortie*, double now, int what, double first, int under, int early, int paint);
 double game_rnShare(const Sortie*); double* game_rnGovern(Sortie*); void game_rnGovernChip(double* scale, double ms); void game_rnFailed(Sortie*, const char* why); void game_rnBetter(Sortie*); void game_rnBid(Sortie*, int what, double a, const char* text); void game_rnTell(Sortie*, int what, double a, double b, double c, const char* text); void game_rnPaint(Sortie*, double load, double left, double all); int game_rnFlight(Sortie*); int game_rnHangar(Sortie*, int want, int other);
-Mixer* game_sndNew(void* B, uint32_t seed); void game_sndBegin(Mixer*, double flight, int running); void game_sndNow(Mixer*, double now); Pace* game_pzNew(); void game_pzUndrawn(Pace*); int game_rnSees(const Sortie*); RoState* game_roNew(void* B); double p_clock();
+Mixer* game_sndNew(void* B, uint32_t seed); void game_sndBegin(Mixer*, double flight, int running); void game_sndNow(Mixer*, double now); void game_sndEars(Mixer*, void (*f)(const float*, int)); Pace* game_pzNew(); void game_pzUndrawn(Pace*); int game_rnSees(const Sortie*); RoState* game_roNew(void* B); double p_clock();
 void game_worldIn(OnePlace*);
 const double* game_plSay(); OnePlace* game_wmNew(PlaceData*, int tier, uint32_t seed, const double* d, int what); int game_wmMore(OnePlace*, double ms); const char* game_wmWhy(OnePlace*); void game_wmAgain(OnePlace*, uint32_t seed); void game_wmEnd(OnePlace*); void game_wmNear(OnePlace*, const double* cam); void crewStart(int n); // (kern/placeWhole.h, kern/native/crew.cpp)
 const char* game_ogParts(const uint8_t* b, uint32_t n); const char* game_ogWhy(); int game_ogStock(const double* all, int k); const char* game_ogWords(Sortie*, double* o); double game_moonAge(double ms); const char* game_rcBegan(Flying*, int kept); const char* game_rcWhere(const Flying*); int game_rcBench(); void game_rcReady(Flying*, const double* ms, double hidden, int all); void game_rcOver(Flying*, int again); void game_rcDraft(Flying*); Flying* game_ogNew(Sortie*, RoState*); int game_ogStep(Flying*, double dt, double aspect); int game_ogSettled(Flying*); int game_ogUnder(const Flying*); void game_ogOut(Flying*, Walker*); const double* game_ogOn(const Flying*);
@@ -33,7 +34,7 @@ enum { T_LOADING = 1, T_PHASE, T_BEGAN = 5, T_SHOT = 10, T_SAY = 11, T_PUT = 12 
 enum { AT_START = 1, WITH_ALL = 4, WITH_FOLK = 8, CLIFFS_FULL = 16, MORE = 1, WAITS = -1, FAILED = -2, WX = 32 }; const double SLICE = 12; // (placeWhole.h; WX: plSay's: its weather; SLICE: ms of a World's making a frame, one step at least)
 struct World { std::unique_ptr<Place> files; OnePlace* home = nullptr; std::string key; double t0 = 0; };
 struct Run {
-    void* B = nullptr; Pace* P = nullptr; Sortie* S = nullptr; Mixer* M = nullptr; RoState* read = nullptr; std::map<std::string, int> at; Ran out; Flying* F = nullptr; Figure* fig = nullptr; std::unique_ptr<World> W; bool building = false, stood = false, open = false, kept = false; double share = 0, draftAt = 0, words[4] = {}; std::string place, key, wanted; uint32_t load = 0, frames = 0, steps = 0, flights = 0; double ms = 0, asked = 0, mark[5] = {}; /* (asked: when the place was; mark: ms from then, records.h ready) */ std::string why, last;
+    void* B = nullptr; Pace* P = nullptr; Sortie* S = nullptr; Mixer* M = nullptr; RoState* read = nullptr; std::map<std::string, int> at; Ran out; Flying* F = nullptr; Figure* fig = nullptr; std::unique_ptr<World> W; bool building = false, stood = false, open = false, kept = false; int still = 3; double share = 0, draftAt = 0, words[4] = {}; std::string place, key, wanted; uint32_t load = 0, frames = 0, steps = 0, flights = 0; double ms = 0, asked = 0, mark[5] = {}; /* (asked: when the place was; mark: ms from then, records.h ready) */ std::string why, last;
     const double* held = nullptr; // (runEye)
     double& n(const char* k) { return ((double*)S)[at.at(k)]; }
     void tell(int what, double a = 0, double b = 0, double c = 0, const char* s = nullptr) { game_rnTell(S, what, a, b, c, s); }
@@ -88,6 +89,7 @@ struct Run {
         { const bool on = n("state") == 0; Yard* Y = game_hgOf(B); if (on != open) { open = on; game_hgOpen(Y, on); } if (on) { game_hgAspect(Y, aspect); const int did = game_hgStep(B, dt); out.stirs = did & 1; yardFrame(did, dt); } } /* (the hangar: kern/yard.h; the vehicle on its bench: yardHost.cpp. 1: hangar.h DRAW) */
         if (wind) { game_waFrame(wind, dt, aspect); if (drew[4] != 0 && !busy && ++blown == 3) game_waReady(wind); } /* (three that were drawn, with all their paint) */
         if (!heard) game_sndNow(M, p_clock() / 1000);
+        if (heard) still = 0; else if (still < 3 && ++still == 3) { const float quiet = 21; soundTell(&quiet, 1); } /* (paused, or over: its loops stop. speaker.cpp QUIET) */
         if (F && n("shot") != 0) { n("shot") = 0; game_worldIn(W->home); const std::string at = game_rcWhere(F); game_worldIn(nullptr); tell(T_SHOT, 0, 0, 0, at.c_str()); } /* (the report's form: the page has the picture taken, Main.java shot) */
         drain(); if (n("warm") != 0 || n("state") == 1) game_rnPaint(S, share, busy, busy); out.state = int(n("state")); out.tier = int(n("tier")); out.level = int(n("level_")); out.ratio = n("ratio"); out.share = game_rnShare(S); { const int sees = game_rnSees(S); out.smooth = sees & 1; out.far = sees & 2; out.cliffs = sees & 4; }
     }
@@ -98,7 +100,7 @@ int Run::at_(const char* k) { static std::map<std::string, int> m; if (m.empty()
 }
 void runMake(void* border, const char* parts, unsigned bytes) {
     crewStart(2); // (the workers' threads: their jobs are kern/'s own)
-    if (const char* bad = game_ogParts((const uint8_t*)parts, bytes); *bad) { R.why = bad; } R.B = border; R.M = game_sndNew(border, R.dice()); R.read = game_roNew(border); R.S = game_rnNew(border, R.M, R.P = game_pzNew()); yardOpen(game_hgOf(border));
+    if (const char* bad = game_ogParts((const uint8_t*)parts, bytes); *bad) { R.why = bad; } R.B = border; R.M = game_sndNew(border, R.dice()); game_sndEars(R.M, soundTell); R.read = game_roNew(border); R.S = game_rnNew(border, R.M, R.P = game_pzNew()); yardOpen(game_hgOf(border));
     int i = 0; std::string s; for (const char* p = game_rnNames(); *p; p++) if (*p == ' ') { if (!s.empty()) R.at[s] = i++; s.clear(); } else s += *p; if (!s.empty()) R.at[s] = i;
     hookStep([](int what) { // (step.h SP_*: whoever gets out, what the screens show. The World's streaming comes with the frame: wmNear, game.cpp land; the others' vehicles after the step: othersFrame)
         if (what == SCREENS && R.F) { othersScreens(R.F); return; } if ((what != OUTS && what != BACK) || !R.F) return; game_worldIn(nullptr); Walker* w = nullptr; if (what == OUTS) w = figOuts(R.fig); else figBack(R.fig); game_worldIn(R.W->home); if (w) game_ogOut(R.F, w); });

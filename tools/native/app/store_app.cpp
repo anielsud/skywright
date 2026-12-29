@@ -31,6 +31,14 @@ void placeFile(uint32_t id, int state, const uint8_t* p, uint32_t n) {
     memcpy(to, p, n); game_ldFile(id, state, to, n);
 }
 
+// a file, waited for (never on the game's thread, nor the store's). false: not had, said in the log
+bool storeWait(const std::string& p, sky::Bytes& out) {
+    struct W { std::mutex m; std::condition_variable c; bool done = false; int state; sky::Bytes b; }; auto w = std::make_shared<W>(); if (!gStore) return false;
+    gStore->ask(p, 1e9, [w](int state, sky::Bytes&& b) { std::lock_guard<std::mutex> l(w->m); w->state = state; w->b = std::move(b); w->done = true; w->c.notify_one(); });
+    std::unique_lock<std::mutex> l(w->m); w->c.wait(l, [&] { return w->done; }); if (w->state != sky::FILE_CAME) { LOG("page: %s not had: %.*s", p.c_str(), int(w->b.size()), (const char*)w->b.data()); return false; }
+    out = std::move(w->b); return true;
+}
+
 #define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
 JNI(void, storeOpen)(JNIEnv* E, jclass, jobject assets, jstring dir, jboolean online, jlong limit, jstring hold) {
     if (gStore) return; gAssets = AAssetManager_fromJava(E, E->NewGlobalRef(assets)); sky::StoreSetup c; c.dir = str(E, dir); c.online = online; if (limit > 0) c.limit = uint64_t(limit); c.seed = seedRead; c.core = SKY_CORE;
@@ -41,11 +49,8 @@ JNI(void, storeOpen)(JNIEnv* E, jclass, jobject assets, jstring dir, jboolean on
 }
 JNI(jstring, storeNext)(JNIEnv* E, jclass) { sky::Fetch f; gStore->waitFetch(f); return E->NewStringUTF((std::to_string(f.job) + "\t" + std::to_string(f.most) + "\t" + f.path).c_str()); }
 JNI(void, storeFetched)(JNIEnv* E, jclass, jint job, jint status, jbyteArray body) { sky::Bytes b(size_t(E->GetArrayLength(body))); E->GetByteArrayRegion(body, 0, jsize(b.size()), (jbyte*)b.data()); gStore->fetched(job, status, std::move(b)); }
-JNI(jbyteArray, storeRead)(JNIEnv* E, jclass, jstring path) { /* for the page, on a thread of the web view's: waits */
-    struct W { std::mutex m; std::condition_variable c; bool done = false; int state; sky::Bytes b; }; auto w = std::make_shared<W>(); const std::string p = str(E, path);
-    gStore->ask(p, 1e9, [w](int state, sky::Bytes&& b) { std::lock_guard<std::mutex> l(w->m); w->state = state; w->b = std::move(b); w->done = true; w->c.notify_one(); });
-    std::unique_lock<std::mutex> l(w->m); w->c.wait(l, [&] { return w->done; }); if (w->state != sky::FILE_CAME) { LOG("page: %s not had: %.*s", p.c_str(), int(w->b.size()), (const char*)w->b.data()); return nullptr; }
-    jbyteArray r = E->NewByteArray(jsize(w->b.size())); E->SetByteArrayRegion(r, 0, jsize(w->b.size()), (const jbyte*)w->b.data()); return r;
+JNI(jbyteArray, storeRead)(JNIEnv* E, jclass, jstring path) { /* for the page, on a thread of the web view's */
+    sky::Bytes b; if (!storeWait(str(E, path), b)) return nullptr; jbyteArray r = E->NewByteArray(jsize(b.size())); E->SetByteArrayRegion(r, 0, jsize(b.size()), (const jbyte*)b.data()); return r;
 }
 JNI(jboolean, storeHas)(JNIEnv* E, jclass, jstring path) { return gStore->has(str(E, path)); }
 JNI(void, storeAsk)(JNIEnv* E, jclass, jint id, jstring path, jdouble urgency) { fileAsk(uint32_t(id) | TEST, str(E, path).c_str(), urgency); }

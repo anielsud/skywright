@@ -49,7 +49,7 @@ export function reach(entries = ENTRIES, but = []) {
   return from;
 }
 // what the page loads where the game is an app of its own (src/linkApp.js): all but what holds the game in a browser. Nothing of the game may be among it: no compiled module, no three, no render core
-const HERE = ['src/gameHere.js', 'src/linkWasm.js'], GAMES = /^vendor\/(kern|gfx|three)|^src\/gfx\/|K\.js$/;
+const HERE = ['src/gameHere.js', 'src/linkWasm.js'], GAMES = /^vendor\/(kern\/(?!speaker)|gfx|three)|^src\/gfx\/|K\.js$/; // (the speaker is the page's own: src/audio.js)
 const chain = (from, f) => { const c = [f]; while (from.get(c[0])) c.unshift(from.get(c[0])); return c.join(' -> '); };
 const size = (f) => statSync(ROOT + f).size, total = (fs) => `${fs.length} files, ${(fs.reduce((a, f) => a + size(f), 0) / 1024).toFixed(0)} KB`;
 
