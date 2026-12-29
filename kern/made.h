@@ -102,6 +102,28 @@ static void spawn(Vehicle& A, double x, double z, double heading, double pitch, 
 }
 // stood just so (its place and turn already given): lifted or let down until its lowest point only touches
 static void rest(Vehicle& A) { Flight F(A); double up = -INF; feet(A, [&](V3 p) { const V3 w = F.at(p); up = hi(up, envGround(w.x, w.z, w.y).h - w.y); }); if (up > -INF) F.x.y += up - 0.001; }
+// what is under (x, z) for something about y: the ground, a deck, a tunnel's floor, a ramp or a roof (its height, its slope, water or not)
+static At under(double x, double z, double y) { At g = envGround(x, z, y); Hit t; if (FL.EN.shapes && WLD.nsh && y > g.h && surfRay({x, y, z}, {0, -1, 0}, y - g.h, t) && t.n.y > .35) { g.h = y - t.t; g.n = t.n; g.type = t.type; g.built = 1; } return g; }
+// set down where it lies, whole and still: the right way up, facing as it did, along the slope, its lowest point only touching (a part put back under the ground would throw it into the air); a boat at its waterline.
+// solid(p): something stands there. With no room for it, the nearest spot that has, within 16 m; with none, where it is
+template <class F_> static void setDown(Vehicle& A, F_ solid) {
+  Head& h = A.h; Flight F(A); const V3 nose = rot({0, 0, -1}, F.q), top = rot({0, 1, 0}, F.q); V3 f = {nose.x, 0, nose.z}; if (dot(f, f) < .05) { const double s = nose.y > 0 ? -1 : 1; f = {top.x * s, 0, top.z * s}; } // (on its nose or its tail: the way its top says)
+  F.v = F.w = F.wW = {0, 0, 0}; f = dot(f, f) > 1e-9 ? unit(f) : V3{0, 0, -1}; const Qt level = turnAbout({0, 1, 0}, jatan2(-f.x, -f.z)), was = F.q; const V3 x0 = F.x; const double y = x0.y + .5; const At g = under(x0.x, x0.z, y);
+  if (g.type == T_WATER) { F.q = level; if (h.isBoat != 0 && F.settle()) return; } // (what doesn't float: at the top of the water, to sink from there)
+  h.gearDown = h.gearT = 1; bool set = false; V3 x1 = x0; Qt q1 = was;
+  for (int k = 0; k < 33; k++) {
+    const double a = (k - 1) % 8 * (PI / 4), r = k ? 4. * ((k - 1) / 8 + 1) : 0, x = x0.x + fcos(a) * r, z = x0.z + fsin(a) * r; F.q = level; F.x = {x, y, z}; const At c = under(x, z, y); if (k && (ab(c.h - g.h) > r * .5 + .5 || (c.type == T_WATER) != (g.type == T_WATER))) continue;
+    // the slope, over its own length and width: what is under its wheels (its hull's points, with none)
+    if (c.type != T_WATER) {
+      double fr = 0, si = 0; feet(A, [&](V3 p) { const V3 d = p - F.com; if (A.nw && A.Wh[0].flt) return; fr = hi(fr, ab(d.z)); si = hi(si, ab(d.x)); }); double lz = 0, lx = 0; for (int i = 0; i < A.nw; i++) { const V3 d = V(A.Wh[i], t) - F.com; lz = hi(lz, ab(d.z)); lx = hi(lx, ab(d.x)); } if (A.nw) { fr = lz; si = lx; }
+      fr = clampd(fr, .5, 6); si = clampd(si, .5, 4); const V3 s = {-f.z, 0, f.x}; const auto up = [&](V3 d) { return under(x + d.x, z + d.z, y + 1).h; };
+      const double pitch = jatan2(up(f * fr) - up(f * -fr), fr * 2), roll = jatan2(up(s * si) - up(s * -si), si * 2); F.q = mul(level, mul(turnAbout({1, 0, 0}, clampd(pitch, -.6, .6)), turnAbout({0, 0, 1}, clampd(roll, -.6, .6))));
+    }
+    double lift = -INF; feet(A, [&](V3 p) { const V3 w = F.at(p); lift = hi(lift, under(w.x, w.z, hi(w.y, y)).h - w.y); }); if (!(lift > -INF)) break; F.x.y += lift - .001;
+    bool clear = true; for (int i = 0; i < A.nh && clear; i++) { const V3 p = F.at(A.H[i]); clear = !solid(p + V3{0, .05, 0}); } if (!set || clear) { x1 = F.x; q1 = F.q; set = true; } if (clear) break;
+  }
+  F.x = x1; F.q = q1; for (int i = 0; i < A.nw; i++) A.Wh[i].comp = A.Wh[i].contact = 0;
+}
 // as good as new, every part back -> how many came back
 static int mend(Vehicle& A) {
   int n = 0; for (int i = 0; i < A.np; i++) { Part& p = A.P[i]; if (!p.alive) { n++; p.alive = 1; for (int k = p.w0; k < p.w1; k++) A.Wh[k].comp = A.Wh[k].contact = 0; } p.dmg = p.scorched = 0; } A.h.wrecked = 0; Flight F(A); F.able(); F.balance(false); return n;

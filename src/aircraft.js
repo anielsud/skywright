@@ -132,8 +132,8 @@ export class Aircraft {
   // p: a part; amount: against its hp (past it, it breaks off with all it carries)
   damage(p, amount) { if (p.alive) this.happened(FK.damage(this, this.parts.indexOf(p), amount)); }
   // Fixed as new: every broken-off part back where it was (from wherever it lies), the dents knocked out, the scorch cleaned off, the damage gone. Not once it's a wreck
-  // (dead: the flight's over). Returns how many parts came back. (In a flight: kern/play.h repair, which clears away what's left of their pieces)
-  repair() { const n = FK.repair(this); this.after(); return n; }
+  // (dead: the flight's over). Returns how many parts came back. (In a flight: kern/play.h repair, which clears away what's left of their pieces.) env: set down on what is under it there
+  repair(env = null) { const n = FK.repair(this, env); this.after(); return n; }
   // anything to fix: a part off, damaged or dented
   get damaged() { return FK.damaged(this) || (!this.dead && this.dented); }
 

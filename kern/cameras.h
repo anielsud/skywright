@@ -21,6 +21,15 @@ struct Eye {
   static double deg(double r) { return r * (180 / PI); }
   static V3 round(V3 v, double a) { const double s = fsin(a), c = fcos(a); return {v.x * c + v.z * s, v.y, v.z * c - v.x * s}; } // (about +y)
   static double ground(double x, double z) { return hi(gridAt(x, z), WLD.water); }
+  // the lowest and the highest the eye may be at p, following what is at `to`: over the land or the water; in a tunnel, at that level, between its floor and its roof (the land there is what is overhead); its foot m over what it stands on
+  struct Room { double low, high; };
+  static Room room(V3 p, V3 to, double foot) {
+    squares::Face f; const auto in = [&](V3 q) { return squares::tunnel(q.x, q.z, to.y) && squares::at(q.x, q.z, to.y, f); };
+    if (MAP.on && in(p)) { const double r = squares::roof(p.x, p.z, hi(f.y, to.y) + .5) - .4; return {lo(f.y + foot, (f.y + r) / 2), r}; }
+    if (MAP.on && in(to)) return {f.y + foot, INF}; // (beside its floor: the wall's thickness, a niche. The way there is kept clear)
+    return {ground(p.x, p.z) + foot, INF};
+  }
+  static double within(V3 p, V3 to, double foot) { const Room r = room(p, to, foot); return lo(hi(p.y, r.low), r.high); }
   // from p, looking at t
   Qt facing(V3 p, V3 t) const { V3 z = p - t; if (!(dot(z, z) > 0)) z = {0, 0, 1}; z = unit(z); V3 x = cross(up, z); if (!(dot(x, x) > 0)) { if (ab(up.z) == 1) z.x += 1e-4; else z.z += 1e-4; z = unit(z); x = cross(up, z); } x = unit(x); return turnOf(x, cross(z, x), z); }
   // is the way from a to b, and MARGIN m on, free of the new roads' decks and walls and what stands on them? else how much of it is
@@ -71,7 +80,7 @@ struct Eye {
       if (!(has & FLY) || len(fly - to) > 400 + R * 10) { const V3 go = dot(v, v) > 4 ? v : nose_ * 5; fly = to + go * 3.5 + unit(V3{-go.z, 0, go.x}) * (R * 3 + 12); fly.y = hi(fly.y + 4 + R * 0.6, ground(fly.x, fly.z) + 3); has |= FLY; }
       pos = fly; look = to; up = {0, 1, 0}; fov = clampd(deg(2 * jatan(R * 4 / len(pos - to))), 15, 65);
     }
-    pos.y = hi(pos.y, ground(pos.x, pos.z) + 1.2); out.at = pos; out.q = facing(pos, look); out.fov = in.fov + (fov - in.fov) * k; out.near_ = 0; finish(false); if (mode == CHASE || mode == ORBIT) { held_.y = hi(held_.y, ground(held_.x, held_.z) + 1.2); pos = held_; } /* (the lag goes by where it wants to be) */
+    pos.y = within(pos, to, 1.2); out.at = pos; out.q = facing(pos, look); out.fov = in.fov + (fov - in.fov) * k; out.near_ = 0; finish(false); if (mode == CHASE || mode == ORBIT) { held_.y = hi(held_.y, room(held_, to, 1.2).low); pos = held_; } /* (the lag goes by where it wants to be) */
   }
 
   // on foot at `at`, facing `way`, going at `speed`. It swings round behind them only as far as the stick is held to the side: walking on goes where the camera looks and nothing turns; following
@@ -87,7 +96,7 @@ struct Eye {
       for (int k = 0; k < W.n && !hit; k++) { const Upright& b = W.p[k]; if (P.y < b.y0 - 2.5 || P.y > b.y1 + M) continue; const double dx = P.x - b.x, dz = P.z - b.z; hit = ab(dx * b.ux + dz * b.uz) < b.hl + M && ab(dz * b.ux - dx * b.uz) < b.hw + M && !(b.open && HITS.open(b.id, P)); }
       if (hit) { t = hi(0.12, s - 0.08); break; }
     }
-    V3 e = head + (pos - head) * t; e.y = hi(e.y, ground(e.x, e.z) + 0.4); look = head + V3{0, -0.15, 0}; up = {0, 1, 0}; out.at = e; out.q = facing(e, look); out.fov = in.fov + (60 - in.fov) * (1 - fexp(-in.dt * 6)); out.near_ = 0; finish(false);
+    V3 e = head + (pos - head) * t; e.y = within(e, head, 0.4); look = head + V3{0, -0.15, 0}; up = {0, 1, 0}; out.at = e; out.q = facing(e, look); out.fov = in.fov + (60 - in.fov) * (1 - fexp(-in.dt * 6)); out.near_ = 0; finish(false);
   }
 
   void finish(bool cockpit) {

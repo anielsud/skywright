@@ -144,7 +144,8 @@ struct Play {
   }
   // your vehicle as new again: the pieces whose every part went back on, gone -> how many parts came back
   int repair(Vehicle& A) {
-    if (!own) return made::mend(A); bool was[MOST]; for (int k = 0; k < bits.n; k++) was[k] = own->holds(bits.p[k].id); const int n = own->repair(A); for (int k = bits.n; k-- > 0;) if (was[k] && !own->holds(bits.p[k].id)) drop(k); return n;
+    const auto down = [&] { Found f; made::setDown(A, [&](V3 p) { const int w = HITS.at(p, true, f); if (w == H_BUILDING) return !HITS.open(f.k, p); if (w) return true; Hit t; return FL.EN.shapes && WLD.nsh && surfPoint(p, t) && t.t > .1; }); };
+    if (!own) { const int n = made::mend(A); down(); return n; } bool was[MOST]; for (int k = 0; k < bits.n; k++) was[k] = own->holds(bits.p[k].id); const int n = own->repair(A); down(); own->place(); for (int k = bits.n; k-- > 0;) if (was[k] && !own->holds(bits.p[k].id)) drop(k); return n;
   }
   // the biggest of them, for the camera when nothing else is left (-1: none)
   int biggest() const { int b = -1; for (int k = 0; k < bits.n; k++) if (b < 0 || bits.p[k].P.mass > bits.p[b].P.mass) b = k; return b; }

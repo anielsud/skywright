@@ -171,7 +171,7 @@ EX(vsMoved) void vsMoved(Vessel* S, u32 piece, const double* p) { for (int k = 0
 EX(vsLaid) void vsLaid(Vessel* S, int k, u32 piece, const double* p) { Vessel::Off& o = S->off[k]; if (!o.piece) S->nOff++; o.piece = piece; o.x = get(p); o.q = {p[3], p[4], p[5], p[6]}; if (S->C && S->top[k] >= 0) o.m = times(undone(craft::linear(o.q, o.x, {1, 1, 1})), times(rowsOf(S->S.root), S->C->N[S->top[k]].W)); }
 EX(vsLost) void vsLost(Vessel* S, u32 piece) { S->lost(piece); }
 EX(vsMend) void vsMend(Vessel* S, int part) { S->mend(part); }
-EX(vsRepair) int vsRepair(Vessel* S, double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return S->repair(A); }
+EX(vsRepair) int vsRepair(Vessel* S, double* d, const i32* n, int down) { Vehicle A = vehicleAt(d, n); const int k = S->repair(A); if (down && A.h.dead == 0) { made::setDown(A, [](V3 p) { Hit t; return FL.EN.shapes && WLD.nsh && surfPoint(p, t) && t.t > .1; }); S->place(); } return k; } // (down: set down on what the env has under it, as in a flight: play.h repair)
 // what the page itself asked before all this was here (tests hold it to that: tools/test/ref/vessel): a piece of wreckage a step on; every part whole again
 EX(piece) int piece(Piece* P, const V3* H, int n, double dt, double* hits, int room) { return pieceStep(*P, H, n, dt, hits, room); }
 EX(mend) int mend(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); return made::mend(A); }

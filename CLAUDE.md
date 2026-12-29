@@ -24,7 +24,7 @@ it) are in `tools/test/node/scenes.mjs`. **When you make a new one, add it there
    |---|---|---|
    | physics, damage, cameras, controls, scoring, where things are | a probe in Node | 2 to 5 s |
    | how something looks | `tools/test/goto.py`: one start, a list of many poses | 8 s, then 9 s a picture |
-   | the app's own C++ (not drawing) | `tools/native/app/run_test.sh OUT_DIR check` | no phone needed |
+   | the app's own C++ (not drawing) | `bash tools/native/app/run_test.sh OUT_DIR check` | no phone needed |
    | speed, sound, touch, how it feels | the tablet | one session for all the open questions |
 
    Look for a suite that already sets the scene up (`ls tools/test/*.js`; `camerask`, `drivecheck`, `roadcheck`, `stunts`).
