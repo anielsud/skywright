@@ -81,12 +81,12 @@ const yard = game.stand || new Yard(canvas); // (the page's hold on the hangar's
 const toHangar = () => { yard.hour(LS.get('flight', {})?.time); link.frame(); }; // (the light it's come back to in: the time of day last flown at)
 // Part pictures for the palette: drawn by the deploy (tools/bake/boot.py -> assets/boot/parts.json, for this build
 // only, as a new build may have changed how parts look). Any it lacks are drawn here after the hangar is up
-// (drawPartThumbs) and kept per build in localStorage.
+// (drawPartThumbs) and kept per build in localStorage. The app draws none: it takes another build's, as it is often a release behind the site.
 const THUMB_KEY = `parts1:${COMMIT}`;
 let thumbs = COMMIT !== 'dev' && LS.get('partThumbs', null)?.key === THUMB_KEY ? LS.get('partThumbs').pics : {};
 const showThumbs = () => document.querySelectorAll('#part-list .part-card').forEach((b) => { const img = b.querySelector('img'), u = thumbs[b.dataset.id]; if (u && img.getAttribute('src') !== u) img.src = u; });
 const bakedThumbs = (COMMIT === 'dev' ? Promise.resolve(null) : fetch('assets/boot/parts.json').then((r) => (r.ok ? r.json() : null)).catch(() => null))
-  .then((b) => { if (b?.key === COMMIT) { baked = b.pics; thumbs = { ...b.pics, ...thumbs }; showThumbs(); } });
+  .then((b) => { if (b && (b.key === COMMIT || !game.partDrawer)) { baked = b.pics; thumbs = { ...b.pics, ...thumbs }; showThumbs(); } });
 let baked = {};
 // the hangar screen (page/hangarPage.js); the functions further down it is given are wrapped, as they don't exist yet
 const page = hangarPage({ hangar: yard, LS, settings, isTouch, audio, analytics, thumbs: () => thumbs, picture: game.picture, state,
