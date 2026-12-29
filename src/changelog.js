@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.521.0', items: [
+    "Far-off trees now match the ones close by, without dark edges.",
+  ] },
   { v: '1.520.0', items: [
     "You can now pick where your car or bike starts: on a big New York bridge, at the edge of the Grand Canyon, by a Swiss lake and lots more. And at night, New York's windows are lit up on both sides of the rivers.",
   ] },

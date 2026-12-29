@@ -79,7 +79,7 @@ vertex {
         /* LEAN_VERT_GLSL */
         float N = materialParams.views; int Ni = int(N + 0.5);
         vec4 vr = texelFetch(materialParams_impVar, ivec2(int(iData.x + 0.5), 0), 0);
-        float sc = abs(iPos.w), R = vr.z * sc;
+        float sc = abs(iPos.w), R = abs(vr.z) * sc; /* (vr.z below 0: a stone, which no light comes through) */
         highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc, 0.0);
         highp vec3 toCam = cam - C; highp float cDist = length(toCam); vec3 vw = toCam / max(cDist, 1e-3);
         bool impOut = cDist < P.z || cDist >= P.w; /* (the alpha-tested near form: P.z 0; High and Ultra's far chunks are that form too, from MID_D) */
@@ -115,7 +115,7 @@ vertex {
         highp vec3 wpF = wp - getUserWorldFromWorldMatrix()[3].xyz;
         vec3 fT, fI;
         fogVertex(wp, cam, -(getViewFromWorldMatrix() * vec4(wpF, 1.0)).z, fT, fI);
-        material.vFogA = vec4(fT, vFadeT);
+        material.vFogA = vec4(fT, vFadeT + (vr.z < 0.0 ? 2.0 : 0.0));
         material.vFogB = vec4(fI, vYaw.x);
         material.vTint = vec4(vTint, vYaw.y);
         material.uv0 = vL0; material.uv1 = vB0;
@@ -136,7 +136,7 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
 #if !IMP_SOLID
-        if (ign(gl_FragCoord.xy) >= variable_vFogA.w) discard;
+        if (ign(gl_FragCoord.xy) >= variable_vFogA.w - 2.0 * step(1.5, variable_vFogA.w)) discard;
 #endif
         highp vec3 wp = getUserWorldPosition();
         highp vec3 cam = wp + (getWorldCameraPosition() - getWorldPosition());
@@ -150,17 +150,16 @@ fragment {
 #else
         impA.rgb /= max(impA.a, 0.15);
 #endif
-        vec3 albedo = impA.rgb * variable_vTint.rgb * 0.8;
+        vec3 albedo = impA.rgb * variable_vTint.rgb; /* (as bright as the model it is a picture of, veg_low.mat: #878) */
         float alpha = impA.a;
 #if !IMP_SOLID
         { vec2 mt = u0 * vec2(textureSize(materialParams_map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
           alpha *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28; }
-        vec3 impN = texture(materialParams_tImpN, u0).xyz * 2.0 - 1.0;
 #else
         alpha = 1.0;
-        vec4 impNa = texture(materialParams_tImpN, u0);
-        vec3 impN = mix(vec3(0.0, 1.0, 0.0), impNa.xyz / max(impNa.a, 0.02) * 2.0 - 1.0, smoothstep(0.02, 0.1, impNa.a));
 #endif
+        vec4 impNa = texture(materialParams_tImpN, u0); /* (its clear parts taken out as the colours' are: else a crown's rim faces away from every light, a black outline) */
+        vec3 impN = mix(vec3(0.0, 1.0, 0.0), impNa.xyz / max(impNa.a, 0.02) * 2.0 - 1.0, smoothstep(0.02, 0.1, impNa.a));
         vec3 impNO = normalize(impN);
         vec3 N = normalize(vec3(vYaw.x * impNO.x + vYaw.y * impNO.z, impNO.y, -vYaw.y * impNO.x + vYaw.x * impNO.z));
         /* the terrain's sun shadow on the direct light */
@@ -200,7 +199,7 @@ fragment {
         indirectDiffuse += diffuseC * (1.0 - max(max(totalScattering.r, totalScattering.g), totalScattering.b)) * cosineWeighted;
         { float back = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0);
           float wrap = clamp(dot(-N, L), 0.0, 1.0);
-          directDiffuse += albedo * vec3(0.9, 1.0, 0.45) * sunC * (back * 1.2 + wrap * 0.3) * materialParams.transl; }
+          directDiffuse += albedo * vec3(0.9, 1.0, 0.45) * sunC * (back * 1.2 + wrap * 0.3) * (materialParams.transl * step(variable_vFogA.w, 1.5)); }
         vec3 outgoing = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular;
         material.baseColor = vec4(srgbEncode(acesFilmic(outgoing)) * variable_vFogA.rgb + variable_vFogB.rgb, alpha);
     }
