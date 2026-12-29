@@ -55,6 +55,7 @@ def main():
     ap.add_argument('--quality', help='graphics setting for the jobs (default: jobs.py\'s; --ci: low)')
     ap.add_argument('--jobs', type=int, help='Node workers (default: cores - 2)')
     a = ap.parse_args()
+    if not (a.suites or a.changed or a.ci or a.list or a.plan or os.environ.get('CI')): print('This is everything, and CI runs it on the pull request. Here, name the suites that cover your change; while working, tools/loop.sh (CLAUDE.md).', file=sys.stderr)
     node = node_suites()
     allsuites = {**{k: ('node', v) for k, v in node.items()}, **{k: ('browser', v) for k, v in JOBS.items() if k not in node}}
     if a.list:
