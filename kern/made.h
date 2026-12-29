@@ -94,11 +94,12 @@ static void boxOf(const Vehicle& A, int k, bool tyres, V3& a, V3& b) {
 }
 // every point it could rest on: its hull's, and its wheels' feet
 template <class F> static void feet(const Vehicle& A, F f) { for (int i = 0; i < A.nh; i++) f(A.H[i]); for (int i = 0; i < A.nw; i++) { const Wheel& W = A.Wh[i]; f(V(W, t) + V(W, d) * (W.len + W.r)); } }
+// on: about how high what it is to stand on is (a lane on a deck under others, on a bridge under its towers); else the highest there
 // put in the world: heading (0: -z) and pitch; on the ground at (x, z), or a deck over it, or in the air at y, flying at `speed`. A boat: afloat at its waterline
-static void spawn(Vehicle& A, double x, double z, double heading, double pitch, bool air, double y, double speed) {
+static void spawn(Vehicle& A, double x, double z, double heading, double pitch, bool air, double y, double speed, double on = INF) {
   Head& h = A.h; Flight F(A); F.q = mul(turnAbout({0, 1, 0}, heading), turnAbout({1, 0, 0}, pitch)); F.w = F.wW = {0, 0, 0}; F.v = rot({0, 0, -1}, F.q) * speed; h.gearDown = h.gearT = 1;
   if (air) { F.x = {x, y, z}; if (h.hasRetract) h.gearDown = h.gearT = 0; return; }
-  double low = INF; feet(A, [&](V3 p) { low = lo(low, rot(p - F.com, F.q).y); }); double g = envGround(x, z, INF).h; Hit t; if (FL.EN.shapes && WLD.nsh && surfRay({x, g + 40, z}, {0, -1, 0}, 40, t)) g += 40 - t.t; F.x = {x, g - low + 0.03, z}; if (h.isBoat) F.settle();
+  double low = INF; feet(A, [&](V3 p) { low = lo(low, rot(p - F.com, F.q).y); }); double g = envGround(x, z, on).h; const double up = on < INF ? 2 : 40; Hit t; if (FL.EN.shapes && WLD.nsh && surfRay({x, g + up, z}, {0, -1, 0}, up, t)) g += up - t.t; F.x = {x, g - low + 0.03, z}; if (h.isBoat) F.settle();
 }
 // stood just so (its place and turn already given): lifted or let down until its lowest point only touches
 static void rest(Vehicle& A) { Flight F(A); double up = -INF; feet(A, [&](V3 p) { const V3 w = F.at(p); up = hi(up, envGround(w.x, w.z, w.y).h - w.y); }); if (up > -INF) F.x.y += up - 0.001; }

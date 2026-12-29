@@ -69,7 +69,7 @@ export class Aircraft {
   get diag() { return FK.diag(this); }
 
   // Place on ground (or in the air) at world pos with heading (rad, 0 = -Z)
-  spawn(env, pos, heading, { air = false, speed = 0, alt = 0, pitch = 0 } = {}) { FK.spawn(this, env, pos.x, pos.z, heading, pitch, air, alt, speed); this.syncVisual(); }
+  spawn(env, pos, heading, { air = false, speed = 0, alt = 0, pitch = 0, on } = {}) { FK.spawn(this, env, pos.x, pos.z, heading, pitch, air, alt, speed, on); this.syncVisual(); }
   // resting where it stands (in contact), not dropped onto it
   rest(env) { FK.rest(this, env); this.syncVisual(); }
 

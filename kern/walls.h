@@ -18,6 +18,7 @@ struct Walled : Kit {
     static const int M[3][WALLS] = {{mat::building_low_dd, mat::facade_lean, mat::facade_lean_p, mat::facade_lean_gf, mat::facade_lean_cut, mat::facade_lean_fu}, {mat::building_low_dd, mat::facade_lean_m, mat::facade_lean_p_m, mat::facade_lean_gf_m, mat::facade_lean_cut_m, mat::facade_lean_fu_m},
       {mat::building_low_dd, mat::facade_lean_r, mat::facade_lean_p_r, mat::facade_lean_gf_r, mat::facade_lean_cut_r, mat::facade_lean_fu_r}}; return M[tier < 2 ? tier : 2][w];
   }
+  static int farMat(int tier, bool night) { return night ? (tier ? mat::far_city_low_r_n : mat::far_city_low_n) : tier ? mat::far_city_low_r : mat::far_city_low; } // (night: its windows lit)
   void blanks() { static const float Z[4] = {0, 0, 0, 0}; blank = texture(1, 1, RGBA32F); texels(blank, 1, 1, Z, 16); blank8 = texture(1, 1, RGBA8); texels(blank8, 1, 1, Z, 4); }
   void dressWall(int w) {
     Dress& d = wall[w]; d = {}; d.mi = mi(wallMat(tier, w)); if (w == CARVED) { full(d.mi, true); d.cut = 0.5f; return; } namespace p = par::facade_lean; d.lean = true;
@@ -39,6 +40,8 @@ struct Walled : Kit {
     if (d.lean) { namespace p = par::facade_lean; if (due(NIGHT)) put4(d.mi, p::lean, num[NIGHT]); if (due(LIT)) put4(d.mi, p::uLit, num[LIT]); if (due(SHARE)) put4(d.mi, p::uProf, num[SHARE]); return; }
     namespace p = par::building_low; if (first) put3(d.mi, p::diffuse, 1, 1, 1); if (due(GLOW)) put3(d.mi, p::emissive, num[GLOW][0], num[GLOW][1], num[GLOW][2]); if (due(DAY)) put(d.mi, p::bld, num[DAY][0], num[DAY][1], d.cut, 1); if (due(LIT)) put4(d.mi, p::uLit, num[LIT]); if (due(SHARE)) put4(d.mi, p::uProf, num[SHARE]);
   }
+  // the far city's windows, lit, have the same hour (seen: what of it that instance has had)
+  void keepFar(u32 m, u32* seen) { namespace p = par::far_city_low; const u32 at[3] = {p::lean, p::uLit, p::uProf}; static const int K[3] = {NIGHT, LIT, SHARE}; for (int k = 0; k < 3; k++) if (seen[k] != ver[K[k]]) { seen[k] = ver[K[k]]; put4(m, at[k], num[K[k]]); } }
   void undress() { memset(wall, 0, sizeof wall); blank = blank8 = 0; memset(ver, 0, sizeof ver); } // (none of it made)
 };
 // the city's vertex (cityDraw.h LAY), a buffer each: position i16 x 4 (16 a metre), its frame i8 x 4, uv half x 2, colour, atlas, damage u8 x 4. uv1

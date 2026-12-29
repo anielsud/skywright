@@ -23,7 +23,7 @@ class Hand {
 export class Side {
   constructor(make, W, D, group, q, { Pen }) {
     this.w = W; this.city = make(W); this.C = new TapeCore(); const K = (this.K = this.city.core), leanTier = (q) => (q === 'low' ? '' : '_r'), wallTier = (q) => (q === 'medium' ? '_m' : leanTier(q)), lr = leanTier(q), wr = wallTier(q), light = q === 'low' || q === 'medium';
-    const names = ['building_low_dd', 'building_low_fdd', 'far_city_low' + lr, ...(light ? ['furn_lean' + lr, 'furn_lean_cut' + lr] : ['building_low_f']), ...['', '_p', '_gf', '_cut', '_fu'].map((k) => 'facade_lean' + k + wr)];
+    const names = ['building_low_dd', 'building_low_fdd', 'far_city_low' + lr, 'far_city_low' + lr + '_n', ...(light ? ['furn_lean' + lr, 'furn_lean_cut' + lr] : ['building_low_f']), ...['', '_p', '_gf', '_cut', '_fu'].map((k) => 'facade_lean' + k + wr)];
     if (!K.frame) keptLine(K, 'city'); K.casts(q === 'high' || q === 'ultra'); this.pen = new Pen(this.C.ctx({ order: 5, bits: 1 }, true), K.E, K.p); K.hold(this.pen); this.pen.mats(TapeCore.mats(names)); for (let k = 0; k < 9; k++) K.pic(k, this.C.give('tex', 900 + k)); this.kept = new WeakMap(); this.hit = new Set(); /* (the buildings damaged: destruction.js ents) */
   }
   frame(show, cam, drawn = true) { this.K.frame([cam.x, cam.y, cam.z, 0, 15, 3, 250, 0, 1e12, 1, 900, 32, 3, 400, ...HOUR], drawn); show().frame(this.pen.ctx.gfx); }

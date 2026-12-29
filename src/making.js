@@ -104,7 +104,7 @@ export function making(G, run) {
     const tier = qualityTier(), photos = photosOf(loc, tier, G.core?.loop?.gfx, realData(loc)); groundMapLoc(loc); /* (the aerial photos as the chip holds them; null: the JPEGs, with the streets' ground map painted in, #521, its imagery full size) */
     // C++ has the order of it all (kern/placeFiles.h): here is what it asks of the page: a file's bytes (realworld.js), these made ready, and, the last of them, the words that it is being built on the
     // screen, painted before the page is held by it (the bar glides across it on the compositor: the glide and its label can't change till the block ends)
-    let t = 0; const start = { at: road ? 'road' : spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len }), kept: keptHere, pixels: photos && photos.pixels, map: !photos && GROUND_MAPS.has(loc.id), ready: {
+    let t = 0; const start = { at: road ? loc.sights?.[cfg.sight]?.slice(1, 3) ?? 'road' : spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len }), kept: keptHere, pixels: photos && photos.pixels, map: !photos && GROUND_MAPS.has(loc.id), ready: {
       models: placesReady, pictures: () => picturesReady(hangar.design), walls: () => prewarmAtlas(wallPx(tier)), blocks: photos && photos.into,
       cars: () => trafficModels(baseTier(tier)).then(() => { rec.ld.cars = performance.now(); }), // (so the World is built with them: trafficModelsNow; never rejects)
       shown: () => { rec.ld.place = t = performance.now(); return run.phase('world', 'setup'); } } };
@@ -154,7 +154,7 @@ export function making(G, run) {
     // the launch pad's stand is fitted to a rocket that is about to fly (anything else: to the stock Rocket, so it's never bare)
     const padStand = world.pad?.setStand(...(st.vertical ? [design] : [stockRocket(), STOCK_FIT]));
     const pick = chooseStart(st, cfg, { gearOK, hasEngine: ac.hasEngine, water: () => findWater(world), site: (s) => world.startSite(s), siteBusy: (s) => siteBusy(s.pos.x, s.pos.z, s.y, s.r),
-      padOK: () => padStand && !padBusy(world.pad), landStart: (s) => world.landStart(s), waterPark: () => world.waterParks?.start ?? null });
+      padOK: () => padStand && !padBusy(world.pad), landStart: (s, k) => world.landStart(s, k), waterPark: () => world.waterParks?.start ?? null });
     let start = pick.start, F_approach = null; const { site, park, wpark } = pick;
     const slot = cfg.mpSlot || 0; // multiplayer: its place among those who start together
     const rwy = world.runways[net.active ? net.freeRunway(world) : cfg.rwy || 0] || world.runway; // online: a runway nobody is on
@@ -164,7 +164,7 @@ export function making(G, run) {
     else if (pick.spawn === 'stand') { // standing on it (just touching: no first airborne frame to spin a rotor up), engines off
       ac.spawn(env, site.pos, site.heading); ac.x.y += site.y - env.groundAt(site.pos.x, site.pos.z).h - 0.031; ac.syncVisual();
     } else if (pick.spawn === 'park') { // facing the way to go; online, the others line up behind
-      ac.spawn(env, park.at(slot), park.heading); if (park.msg) parkMsg = park.msg;
+      ac.spawn(env, park.at(slot), park.heading, park.on != null ? { on: park.on } : {}); if (park.msg) parkMsg = park.msg;
     } else if (pick.spawn === 'runway') { putAt(ac, env, world, 'runway', rwy, st, slot); }
     else if (pick.spawn === 'pad') padSpawn(ac, world.pad, env);
     else if (pick.spawn === 'water') { const w = pick.at; ac.spawn(env, w.pos || w, w.heading || 0); }
@@ -178,7 +178,7 @@ export function making(G, run) {
     // no square changes. And only if the ground under it did change: else the vehicle stays as the warm-up's steps settled
     // it, its gear compressed as it rests. Seated again, it's a fresh seat: the gear unloaded, as Aircraft.spawn leaves a new one.)
     const sx = ac.x.x, sz = ac.x.z, ground0 = env.groundAt(sx, sz).h, reseat = ['park', 'runway'].includes(pick.spawn) && start !== 'air' && start !== 'approach'
-      ? () => { if (!park?.look?.() && Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
+      ? () => { if (!park?.look?.() && Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); rig.fresh(); /* (the camera too: a bridge's deck is tens of metres over the land it stood on till now) */ for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
     if (start === 'air' || start === 'approach') { // (on the runway's line, high enough to clear the hills, or on a glide path that clears the ground)
       const at = putAt(ac, env, world, start, rwy, st, slot); ctl.setThrottle(at.throttle); if (start === 'approach') F_approach = { s: at.s, x: rwy.x, name: at.s > 0 ? rwy.name : rwy.back || rwy.name };
     } else ctl.setThrottle(0);

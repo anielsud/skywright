@@ -38,7 +38,7 @@ export function findWater(world) {
 //   park), 'runway', 'pad', 'water' (at `at`, the water spot) or null (start 'air' / 'approach': placed after this).
 export function chooseStart(st, cfg, w) {
   // (what the rule may ask of the place, asked: cheap answers, and the water only where it can matter)
-  const site = w.site(st), park = st.car && !st.heli ? w.landStart(LAND_STARTS.includes(cfg.landStart) ? cfg.landStart : 'park') : null;
+  const site = w.site(st), park = st.car && !st.heli ? w.landStart(LAND_STARTS.includes(cfg.landStart) ? cfg.landStart : 'park', cfg.sight) : null;
   const water = st.boat || st.floats || cfg.start === 'water' ? w.water() : null, wpark = w.waterPark();
   const E = noWorld().E, bits = stBits(st, cfg.mode === 'landing') | (w.gearOK ? 32 : 0) | (w.hasEngine ? 64 : 0);
   const has = (site ? 1 : 0) | (site?.afloat ? 2 : 0) | (site && !site.afloat && w.siteBusy(site) ? 4 : 0) | (st.vertical && w.padOK() ? 8 : 0) | (park ? 16 : 0) | (wpark ? 32 : 0) | (water ? 64 : 0);
@@ -55,7 +55,7 @@ export function guessStart(cfg, st, rwy) {
   const E = noWorld().E; return Array.from(answer(E, E.stGuess(stBits(st, cfg.mode === 'landing'), num(cfg.start), OTHER_END[cfg.location] || 0, rwy.x, rwy.len), 2));
 }
 // which start it is, for the spot a last one like it really took (LS 'startSpots': the marina, a helipad, the stunt park, the other end of the runway)
-export const startKey = (cfg, st) => [cfg.location, cfg.mode === 'landing' ? 'landing' : 'free', cfg.start, cfg.rwy || 0, st.heli ? 'heli' : st.car ? 'car ' + cfg.landStart : st.boat ? 'boat ' + cfg.boatStart : st.vertical ? 'rocket' : 'plane'].join('|');
+export const startKey = (cfg, st) => [cfg.location, cfg.mode === 'landing' ? 'landing' : 'free', cfg.start, cfg.rwy || 0, st.heli ? 'heli' : st.car ? 'car ' + cfg.landStart + (cfg.landStart === 'road' ? cfg.sight ?? '' : '') : st.boat ? 'boat ' + cfg.boatStart : st.vertical ? 'rocket' : 'plane'].join('|');
 
 // ---------- spawn planning ----------
 // Starts in the air used to be fixed offsets from the runway, which put planes inside hillsides wherever there is high

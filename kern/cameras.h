@@ -110,6 +110,8 @@ struct Eye {
     V3 e = head + (pos - head) * t; { V3 from = head; Way w; if (within({at.x, at.y + .5, at.z}, from, e, w)) { const V3 r = e - from; const double s = hyp2(r.x, r.z) * w.t; e = {from.x + r.x * w.t, from.y + (s < .01 ? 0 : clampd(r.y * w.t, w.low * s, w.cap * s)), from.z + r.z * w.t}; } else e.y = hi(e.y, ground(e.x, e.z) + 0.4); } look = head + V3{0, -0.15, 0}; up = {0, 1, 0}; out.at = e; out.q = facing(e, look); out.fov = in.fov + (60 - in.fov) * (1 - fexp(-in.dt * 6)); out.near_ = 0; finish(false);
   }
 
+  // what it has is let go of; its place too (LIVE): straight to the next one, and how what was over or beside it held it in is nothing to do with that
+  void forget(int what) { has &= ~what; if (what & LIVE) { near_ = 1; low = dip = 0; } }
   void finish(bool cockpit) {
     if (out.shake > 0.001) { const double s = out.shake * (cockpit ? 0.02 : 0.15); const V3 j = {(rnd() - 0.5) * s, (rnd() - 0.5) * s, (rnd() - 0.5) * s}; out.at = out.at + j; out.q = mul(out.q, turnAbout({0, 0, 1}, (rnd() - 0.5) * out.shake * 0.01)); out.shake *= hi(0, 1 - in.dt * 4); }
     out.vel = (out.at - prev) * (1 / hi(in.dt, 1e-3)); if (len(out.vel) > 2000) out.vel = {0, 0, 0}; prev = out.at; out.yaw = in.yaw; out.pitch = in.pitch;
@@ -118,7 +120,7 @@ struct Eye {
 EX(rigNew) Eye* rigNew() { Eye* r = (Eye*)halloc(sizeof(Eye)); memset((void*)r, 0, sizeof *r); r->chased = -9; r->near_ = 1; r->up = {0, 1, 0}; r->out.q = {0, 0, 0, 1}; return r; }
 EX(rigEnd) void rigEnd(Eye* r) { hfree(r); }
 // what it has is let go of (forget: Eye::LIVE...); shaken by so much more
-EX(rigForget) void rigForget(Eye* r, int forget) { r->has &= ~forget; }
+EX(rigForget) void rigForget(Eye* r, int forget) { r->forget(forget); }
 EX(rigShake) void rigShake(Eye* r, double a) { r->out.shake = lo(2, r->out.shake + a); }
 EX(rigIn) double* rigIn(Eye* r) { return &r->in.dt; }
 EX(rigOut) double* rigOut(Eye* r) { return &r->out.at.x; }

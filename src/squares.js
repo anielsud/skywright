@@ -116,7 +116,7 @@ export class Squares {
   ready() { return this.gone || !!this.E.sqReady(this.p); }
   readyIn(x0, z0, x1, z1) { return !!this.E.squareInAll(x0, z0, x1, z1); }
   // where a car can start on the new roads near (x, z): { x, y, z, fx, fz, d }, or null: none in there (kern/ways.h start)
-  startNear(x, z) { const E = this.E; E.areset(); const p = E.aalloc(48) >>> 0; if (!E.wayStart(x, z, p)) return null; const [X, y, Z, fx, fz, d] = new Float64Array(E.memory.buffer, p, 6); return { x: X, y, z: Z, fx, fz, d }; }
+  startNear(x, z, to = null) { const E = this.E; E.areset(); const p = E.aalloc(48) >>> 0; if (!E.wayStart(x, z, p, to ? 1 : 0, to?.[0] ?? 0, to?.[1] ?? 0)) return null; const [X, y, Z, fx, fz, d] = new Float64Array(E.memory.buffer, p, 6); return { x: X, y, z: Z, fx, fz, d }; }
   // the lanes nearest (x, z), of each class the nearest: [{ kind, d }] (the viewer's readout: kern/ways.h near)
   lanesNear(x, z, most = 4) { const E = this.E, N = 64; E.areset(); const p = E.aalloc(N * 24) >>> 0, n = E.wayNear(x, z, p, N), o = new Float64Array(E.memory.buffer, p, n * 3), out = new Map(); for (let i = 0; i < n * 3; i += 3) { const kind = (CLASSES[o[i + 1]] ?? 'other') + (o[i + 2] & 2 ? ' (tunnel)' : o[i + 2] & 1 ? ' (bridge)' : ''); if (!out.has(kind)) out.set(kind, { kind, d: +o[i].toFixed(1) }); } return [...out.values()].slice(0, most); }
   // ---- what stands on them (kern/parts.h). part: is there a square with parts here (its trees are then the only street trees)

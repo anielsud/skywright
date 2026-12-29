@@ -47,7 +47,7 @@ struct City : Walled {
   enum Stat { ST_MESHES, ST_DRAWS, ST_TWINS, ST_UPLOADS, ST_BYTES, ST_RUNS, ST_RUN_BYTES, STATS }; enum { FEW = 300, FEW_FAR = 1200, CELLS = 7, FAR_LATE = 7 }; // (FEW: parts this many triangles apart or less are joined in one draw; more on a far list, whose runs are shorter; CELLS: x 4 numbers a roof furniture record)
   static constexpr double BLOCK = 64;
   Town near; Horizon* far; Row<Mass> M; Row<Form> D; Row<Put> puts; Row<i32> up, made, redo, turned, farRow, hurt, live; Row<u32> bin[KINDS]; Nums nums;
-  double grid[3], sink, split, occ[5], stat[STATS], mem[LAYS][5]; u32 waiting, farMi; i32 mask, relief, ranked, blocks, caster, told_, healed; void (*feeder)(void*); void* feeds; // (feeder: what hands over the built meshes' data, a frame's worth: kern/cityStream.h; grid: the city's tiles, for what hides; waiting: bytes handed over and not sent; caster: its walls cast shadows on this tier; told_: how many of the hurt the renderer knows)
+  double grid[3], sink, split, occ[5], stat[STATS], mem[LAYS][5]; u32 waiting, farMi, farMis[2], farSeen[3]; i32 mask, relief, ranked, blocks, caster, told_, healed; void (*feeder)(void*); void* feeds; // (feeder: what hands over the built meshes' data, a frame's worth: kern/cityStream.h; grid: the city's tiles, for what hides; waiting: bytes handed over and not sent; caster: its walls cast shadows on this tier; told_: how many of the hurt the renderer knows)
 
   // ---- meshes: made with no data yet; room: where the page puts it, buffer after buffer as LAY has them, the indices last
   int mass(int lay, int n, int ni, bool wide, bool cut, const float* b, double s, double x, double z) {
@@ -163,15 +163,20 @@ struct City : Walled {
   void frame(const double* a_, int drawn) {
     double a[A_N]; memcpy(a, a_, sizeof a); if (feeds) feeder(feeds); /* (feeds, not feeder: the first function whose address is taken is number 0 here) */ begin(); for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); spent.n = 0;
     static const int USERS[3] = {SET, DRAW, MI}; for (const int k : USERS) { for (int q = 0; q < bin[k].n; q++) drop(k, bin[k].p[q]); bin[k].n = 0; } for (int q = 0; q < bin[MESH].n; q++) scrap(bin[MESH].p[q]); bin[MESH].n = 0;
-    if (!farMi) { blanks(); for (int w = 0; w < WALLS; w++) dressWall(w); farMi = mi(tier ? mat::far_city_low_r : mat::far_city_low); put3(farMi, par::far_city_low::diffuse, 1, 1, 1); }
+    if (!farMi) { blanks(); for (int w = 0; w < WALLS; w++) dressWall(w); } farCity(a[A_HOUR + 2] > .3);
     upload(a[A_BUDGET]); int k = 0; for (int q = 0; q < made.n; q++) { const int i = made.p[q]; if (M.p[D.p[i].mass].in && D.p[i].given) make(i); else made.p[k++] = i; } made.n = k;
     k = 0; for (int q = 0; q < puts.n; q++) { const Put p = puts.p[q]; if (!M.p[p.mass].in) { puts.p[k++] = p; continue; } fill(M.p[p.mass].id, p.buf, p.at, p.d, p.bytes); spent.push(p.d); stat[ST_RUNS]++; stat[ST_RUN_BYTES] += p.bytes; } puts.n = k;
     for (int q = 0; q < turned.n; q++) { Mass& m = M.p[turned.p[q]]; m.turned = 0; for (int i = 0; i < near.R.n; i++) { const TwRow& r = near.R.p[i]; Form& d = D.p[i]; if (!r.used || !r.id || d.mass != turned.p[q] || r.kind == TK_FURN || r.kind == TK_FARCITY) continue; const int w = program(r, d, m, plain(r, d)); if (w != d.prog) wear(r.id, wall[d.prog = w].mi); if (r.tw) { const int v = program(r, d, m, true); if (v != d.prog2) wear(r.tw, wall[d.prog2 = v].mi); } } } turned.n = 0; // (damage changed its program)
     for (int q = 0; q < redo.n; q++) { const int i = redo.p[q]; if (!near.R.p[i].id) continue; if (D.p[i].placed) place(i); tested(i); } redo.n = 0; // (a far set of other cells; what hides, come after its cell was made)
     if (drawn) look(a); end();
   }
+  // the far city's program: with its windows lit while the lamps are on (setup.h: which of the two is there)
+  void farCity(bool night) {
+    u32& m = farMis[night]; if (farMi && farMi == m) return; if (!m) { m = mi(farMat(tier, night)); put3(m, par::far_city_low::diffuse, 1, 1, 1); } farMi = m;
+    for (int i = 0; i < near.R.n; i++) { const TwRow& r = near.R.p[i]; if (!r.used || r.kind != TK_FARCITY) continue; if (r.id) wear(r.id, m); if (r.tw) wear(r.tw, m); }
+  }
   void look(const double* a) {
-    const bool hour = hours(a + A_HOUR); for (Dress& d : wall) keep(d);
+    const bool hour = hours(a + A_HOUR); for (Dress& d : wall) keep(d); if (farMis[1]) keepFar(farMis[1], farSeen);
     const bool sunk = a[A_SINK] != sink, how = split != a[A_SPLIT] || ranked != ((int)a[A_HOW] >> 1 & 1); sink = a[A_SINK]; split = a[A_SPLIT]; ranked = (int)a[A_HOW] >> 1 & 1;
     if (sunk || how) for (int i = 0; i < near.R.n; i++) { const TwRow& r = near.R.p[i]; if (!r.used || !r.id) continue; const bool city = r.kind == TK_FARCITY; if (city && sunk) { float t[16]; at_(t, r, M.p[D.p[i].mass]); Kit::place(r.id, t); } if ((how || city) && D.p[i].placed) place(i); } // (World.highHide; a switch of the diagnostics)
     hiding(a); const int s = (int)a[A_SHOWN], m = (s & S_CITY ? 1 << TK_GROUP | 1 << TK_CELL | 1 << TK_LOW : 0) | (s & S_FAR ? 1 << TK_FAR | 1 << TK_FA : 0) | (s & S_FURN ? 1 << TK_FURN : 0) | (s & S_FARCITY ? 1 << TK_FARCITY : 0), rel = (int)a[A_HOW] & RELIEF;
@@ -200,7 +205,7 @@ struct City : Walled {
   void heal() { if (hurt.n) healed = 1; hurt.n = told_ = 0; }
   // the layer gone (gone: the city too, its meshes with it): what is drawn is to be made again
   void leave(int gone) {
-    begin(); dropAll(); for (auto& b : bin) if (&b != &bin[MESH]) b.n = 0; made.n = redo.n = 0; undress(); farMi = 0; mask = relief = -1; memset(occ, 0, sizeof occ); told_ = 0; stat[ST_DRAWS] = stat[ST_TWINS] = 0;
+    begin(); dropAll(); for (auto& b : bin) if (&b != &bin[MESH]) b.n = 0; made.n = redo.n = 0; undress(); farMi = 0; memset(farMis, 0, sizeof farMis); memset(farSeen, 0, sizeof farSeen); mask = relief = -1; memset(occ, 0, sizeof occ); told_ = 0; stat[ST_DRAWS] = stat[ST_TWINS] = 0;
     for (int i = 0; i < near.R.n; i++) { TwRow& r = near.R.p[i]; if (!r.used) continue; r.id = r.tw = 0; near.look = 1; D.p[i].set = 0; D.p[i].dress = {}; D.p[i].placed = 0; made.push(i); }
     if (gone) { for (int q = 0; q < bin[MESH].n; q++) scrap(bin[MESH].p[q]); bin[MESH].n = 0; for (int g = 0; g < M.n; g++) if (M.p[g].id) { scrap(M.p[g].id); M.p[g].id = 0; M.p[g].in = 0; } }
   }

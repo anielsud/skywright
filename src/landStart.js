@@ -5,10 +5,12 @@ import * as THREE from 'three';
 import { WorldK } from './worldK.js';
 
 // look (a start in the new roads' squares only): asked again as their lanes come in (the hand-over from the loading screen: main.js reseat); true: found, pos and heading are the lane's
-export function roadStart(w) {
+// k: which of the place's streets with something to see (places.h sights), its lane leading at it; none: the place's own
+export function roadStart(w, k = null) {
+  const s = w.loc.sights?.[k]; if (s) { const [name, x, z, tx, tz] = s, l = Math.hypot(tx - x, tz - z); return found(w, [x, z, (tx - x) / l, (tz - z) / l, 0, 0], [tx, tz], name); }
   const { E } = WorldK.of(w), p = E.plRoadStart() >>> 0; return p ? found(w, [...new Float64Array(E.memory.buffer, p, 6)]) : null;
 }
-function found(w, [x, z, fx, fz, lane, d]) {
-  const f = new THREE.Vector3(fx, 0, fz), S = { id: 'road', pos: new THREE.Vector3(x, 0, z), heading: Math.atan2(-fx, -fz), lane, at: (slot) => S.pos.clone().addScaledVector(f, -12 * slot), dist: Math.round(d) };
-  S.found = false; S.look = () => { if (S.found || !w.squares || w.squares.gone) return false; const q = w.squares.startNear(x, z); if (!q) return false; S.found = true; S.pos.set(q.x, 0, q.z); f.set(q.fx, 0, q.fz); S.heading = Math.atan2(-q.fx, -q.fz); return true; }; S.look(); return S;
+function found(w, [x, z, fx, fz, lane, d], to = null, msg = '') {
+  const f = new THREE.Vector3(fx, 0, fz), S = { id: 'road', pos: new THREE.Vector3(x, 0, z), heading: Math.atan2(-fx, -fz), lane, msg, at: (slot) => S.pos.clone().addScaledVector(f, -12 * slot), dist: Math.round(d) };
+  S.found = false; S.look = () => { if (S.found || !w.squares || w.squares.gone) return false; const q = w.squares.startNear(x, z, to); if (!q) return false; S.found = true; S.pos.set(q.x, 0, q.z); if (to) S.on = q.y + 0.5; f.set(q.fx, 0, q.fz); S.heading = Math.atan2(-q.fx, -q.fz); return true; }; S.look(); return S;
 }
