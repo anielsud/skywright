@@ -4,7 +4,7 @@
 // triangle, as tall and as wide as that diamond (so the same area on the screen), its colour, light and fog worked out at the
 // corners and nothing left to the pixels. Nearer, the diamond's picture shows (its dark edge makes the crown look round).
 //
-// INSTANCE RECORD: octimp_low's (2 texels)     VERTEX ATTRIBUTES  position.xy the corner: -1, 0 or 1 across and up
+// INSTANCE RECORD: octimp_low's (2 texels), seen its too     VERTEX ATTRIBUTES  position.xy the corner: -1, 0 or 1 across and up
 // VARIABLES  vCol rgb the finished colour
 // PARAMETERS octimp_low's: map, tSup, impVar, tShadow + tsh, imp (x, y: the hand-off; z, w the form's distances), dims, views, transl
 
@@ -31,6 +31,7 @@ material {
         { type : float, name : transl, precision : high },
         { type : float, name : views, precision : high },
         { type : float4, name : tsh, precision : high },
+        { type : float2, name : seen, precision : high },
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -49,12 +50,14 @@ vertex {
         highp vec3 cam = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
         int nv = int(iData.x + 0.5); vec2 k = getPosition().xy;
         vec4 vr = texelFetch(materialParams_impVar, ivec2(nv, 0), 0);
-        float sc = abs(iPos.w), R = abs(vr.z) * sc, N = materialParams.views;
+        /* how much of it there is: nothing past the distance it is seen from, all of it nearer than 0.87 of that (kern/grove.h far) */
+        highp vec2 S_ = materialParams.seen; highp float sR = iData.z > 0.0 ? min(iData.z * S_.x, S_.y) : S_.y; if (iData.w > 0.0) sR = min(sR, iData.w);
+        highp float sD = distance(cam, iPos.xyz); float sc = abs(iPos.w) * (1.0 - smoothstep(0.87 * sR, sR, sD)), R = abs(vr.z) * sc, N = materialParams.views;
         highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc, 0.0), toCam = cam - C;
         highp float d = max(length(toCam), 1e-3);
         vec3 vw = toCam / d, col = vec3(0.0);
         highp vec3 wp = C;
-        if (d >= P.z && !(iPos.w < 0.0 && d > 2500.0)) {
+        if (sD < sR && d >= P.z && !(iPos.w < 0.0 && d > 2500.0)) {
             /* the captured view nearest the way it is seen (octimp_low), and how far the tree reaches in it: up, down and to a side */
             float cy = cos(iData.y), sy = sin(iData.y);
             vec3 vo = vec3(cy * vw.x - sy * vw.z, max(vw.y, 0.0), sy * vw.x + cy * vw.z);

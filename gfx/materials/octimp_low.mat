@@ -13,7 +13,7 @@
 // views: the atlas and the support table are laid out by it. IMP_K 8, SMALL_FAR 2500 m: written in as numbers.
 //
 // INSTANCE RECORD (2 texels, sgInstances): t0 = iPos (x, y, z, scale; negative: a small variant), t1 = iData (variant,
-//   yaw, 0, 0), as Flora's impostor buffers hold them
+//   yaw, how far it is seen from: x seen.x (0: to seen.y), and at most, m (0: no limit)), as Flora's impostor buffers hold them
 // VERTEX ATTRIBUTES: position -> POSITION (FLOAT3: x the vertex number k, 0..IMP_K; y the spokes' lengthening)
 // VARIABLES (3 of 5)
 //   vFogA  v0  rgb fog transmittance, w vFadeT
@@ -25,7 +25,8 @@
 //   map, tImpN samplers: the atlas's albedo (sRGB) and normals, mipmapped; tSup sampler: the support table (RGBA8,
 //   IMP_K x variants x N x N, texelFetch); impVar sampler: per variant (cell x, cell y, bounding radius, centre height),
 //   RGBA32F; imp float4 (uLoCut, uBand, uSolid.x, uSolid.y); dims float2 (uDims: the atlas in cells); transl float; views float (N);
-//   tShadow + tsh (the terrain's sun shadow, as veg_low); rough float2; gGlobals (the frame-wide values: SG_GLOBALS 1)
+//   tShadow + tsh (the terrain's sun shadow, as veg_low); rough float2; seen float2 (every tree is there
+//   within the first, m, none past the second: kern/grove.h far); gGlobals (the frame-wide values: SG_GLOBALS 1)
 
 material {
     name : octimp_low,
@@ -55,6 +56,7 @@ material {
         { type : float, name : views, precision : high },
         { type : float4, name : tsh, precision : high },
         { type : float2, name : rough, precision : high },
+        { type : float2, name : seen, precision : high },
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -79,11 +81,13 @@ vertex {
         /* LEAN_VERT_GLSL */
         float N = materialParams.views; int Ni = int(N + 0.5);
         vec4 vr = texelFetch(materialParams_impVar, ivec2(int(iData.x + 0.5), 0), 0);
-        float sc = abs(iPos.w), R = abs(vr.z) * sc; /* (vr.z below 0: a stone, which no light comes through) */
+        /* how much of it there is: nothing past the distance it is seen from, all of it nearer than 0.87 of that (kern/grove.h far) */
+        highp vec2 S_ = materialParams.seen; highp float sR = iData.z > 0.0 ? min(iData.z * S_.x, S_.y) : S_.y; if (iData.w > 0.0) sR = min(sR, iData.w);
+        highp float sD = distance(cam, iPos.xyz); float sc = abs(iPos.w) * (1.0 - smoothstep(0.87 * sR, sR, sD)), R = abs(vr.z) * sc; /* (vr.z below 0: a stone, which no light comes through) */
         highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc, 0.0);
         highp vec3 toCam = cam - C; highp float cDist = length(toCam); vec3 vw = toCam / max(cDist, 1e-3);
         bool impOut = cDist < P.z || cDist >= P.w; /* (the alpha-tested near form: P.z 0; High and Ultra's far chunks are that form too, from MID_D) */
-        impOut = impOut || cDist < P.x - P.y || (iPos.w < 0.0 && cDist > 2500.0);
+        impOut = impOut || sD >= sR || cDist < P.x - P.y || (iPos.w < 0.0 && cDist > 2500.0);
         vec3 bx = vec3(0.0), by = vec3(0.0); vec2 impS = vec2(0.0), vL0 = vec2(0.0), vB0 = vec2(0.0), vYaw = vec2(1.0, 0.0);
         if (!impOut) {
             float cy = cos(iData.y), sy = sin(iData.y); vYaw = vec2(cy, sy);

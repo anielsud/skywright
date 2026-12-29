@@ -6,7 +6,7 @@
 //    through backlit leaves, trunk sway plus branch-tip flutter in the wind.
 //  - Placement is streamed in 275 m cells around the camera from a deterministic candidate sequence:
 //    cells near the camera evaluate all candidates (dense forest), far cells only the first few (a sparse
-//    subset of the same trees), so nothing pops when a cell goes dense. Works on the endless outer tiles too.
+//    subset of the same trees), and each tree between grows up at a distance of its own (kern/grove.h far), so nothing pops. Works on the endless outer tiles too.
 //    Forest structure: clumps and clearings, smaller trees and shrubs at the edges, species zoned by altitude,
 //    riparian trees along water, hedgerows around fields, lone field trees, palms along beaches, fallen logs.
 //  - All of that is compiled (kern/flora.h: which cells are wanted and who makes the next; woods.h: what grows in one; grove.h: the cells kept, and drawn: gfx/layers/flora.js), and made with the
@@ -159,7 +159,7 @@ export class Flora {
     if (this.tilesDirty) { this.tilesDirty = false; if (this.w.tiles) { this.tilesChanged(this.w.tiles.tiles); this.E.gnAgain(this.p, -1); } }
     if (STEP.on) { if (this.fwL) this.fwStop(); this.fwL = undefined; } else this.fw(); // (what's in a worker given up; looked at again once the stepper's off)
     const { E } = this, C = this.cover, was = ASK.living; ASK.living = this;
-    try { const R = E.gnFrame(this.p, cam.x, cam.y, cam.z, this.canopy?.on ? this.canopy.startR + CELL / 2 : Infinity, budgetMs ?? NaN, (STEP.on ? STEPPED : 0) | (C.drawn ? DRAWN : 0), budgetAt()); if (C.P && C.drawn) { C.on = R > 0; if (C.on) C.R = R; } } finally { ASK.living = was; }
+    try { const R = E.gnFrame(this.p, cam.x, cam.y, cam.z, this.canopy?.on ? this.canopy.startR : Infinity, budgetMs ?? NaN, (STEP.on ? STEPPED : 0) | (C.drawn ? DRAWN : 0), budgetAt()); if (C.P && C.drawn) { C.on = R > 0; if (C.on) C.R = R; } } finally { ASK.living = was; }
   }
   // flight_perf's lateness (logK.js late): of the cells within D m of (x, z), those with no trees drawn yet (late),
   // and those nearer than the dense radius not drawn dense yet (thin); the cells still to make

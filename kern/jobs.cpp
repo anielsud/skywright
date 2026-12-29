@@ -92,7 +92,7 @@ static int cellsJob(bool grass) {
     const int s = 1 + k * 5; const i32 *n = in<i32>(s), *st = in<i32>(s + 1); i32* t = T_ + k * 5; if (many(s) != (grass ? 10 : 13) || n[2] < 0 || n[3] < 0 || (n[2] && n[3] && (many(s + 1) != n[2] * n[3] + 1 || st[n[2] * n[3]] * 3 > many(s + 2))) || (i64)n[6] * n[7] > many(s + 3) || many(s + 4) != (grass ? 12 : n[11] * 4) || (!grass && many(1 + m * 5) != m)) return bad("a cell cut short");
     areset(); iptr* at = azero<iptr>(9); const float* rd = in<float>(s + 2); const u8* cov = in<u8>(s + 3); const double* X = in<double>(s + 4);
     if (grass) { t[0] = woods::grassCell(n, X, st, rd, cov, at) ? 1 : -1; t[4] = oFn; if (t[0] > 0) { for (int q = 0; q < 3; q++) { t[1 + q] = (i32)at[q * 3 + 2]; keepF((const float*)at[q * 3], t[1 + q] * 12); } for (int q = 0; q < 3; q++) keepF((const float*)at[q * 3 + 1], 6); } else t[1] = t[2] = t[3] = 0; continue; }
-    const auto* o = JG.tile((n[8] + 0.5) * 275, (n[9] + 0.5) * 275); double q[5]; if (o) { q[0] = o->x0; q[1] = o->z0; q[2] = o->st; q[3] = o->n; q[4] = o->segs; } t[0] = woods::woodsCell(n, far[k], X, st, rd, cov, q, o ? o->H : 0, at); t[1] = (i32)at[1]; t[2] = (i32)at[2]; t[3] = t[0] > 0 ? keepF((const float*)at[0], t[0] * 6) : oFn; t[4] = 0;
+    const auto* o = JG.tile((n[8] + 0.5) * 275, (n[9] + 0.5) * 275); double q[5]; if (o) { q[0] = o->x0; q[1] = o->z0; q[2] = o->st; q[3] = o->n; q[4] = o->segs; } t[0] = woods::woodsCell(n, far[k], X, st, rd, cov, q, o ? o->H : 0, at); t[1] = (i32)at[1]; t[2] = (i32)at[2]; t[3] = t[0] > 0 ? keepF((const float*)at[0], t[0] * woods::STRIDE) : oFn; t[4] = 0;
   }
   areset(); i32* o = anew<i32>(m * 5 + 1); memcpy(o, T_, m * 20); oB = {}; oP = {}; one(o, m * 20); one(oF, oFn * 4); return JOB_DONE;
 }

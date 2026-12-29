@@ -9,9 +9,9 @@ import { layerDefs } from '../../src/gfx/layers.js';
 import '../../src/gfx/layers/flora.js';
 import { pageCore, inUse } from './node/pagecore.mjs';
 import { CELL, STRIDE, TUFT } from '../../src/woodsK.js';
-const MOST = 32767;
+const MOST = 32767, AHEAD = CELL * 0.7072 + 150, NEAR_ONLY = 800 + AHEAD; // (kern/grove.h AHEAD_M, STREET_NEAR)
 export const nodeSuite = { files: ['kern/grove.h', 'kern/flora.h', 'kern/trees.h', 'kern/pen.h', 'kern/setup.h', 'src/groveK.js', 'src/gfx/stageK.js', 'src/gfx/layers/flora.js', 'tools/test/node/pagecore.mjs', 'src/gfx/pen.js', 'tools/test/tapecore.js', 'src/flora.js', 'tools/test/grovek.js'], headless: true };
-export const cases = () => [{ id: 'low' }, { id: 'ultra' }, { id: 'late' }, { id: 'grass' }, { id: 'turns' }, { id: 'made' }];
+export const cases = () => [{ id: 'low' }, { id: 'ultra' }, { id: 'late' }, { id: 'grass' }, { id: 'turns' }, { id: 'made' }, { id: 'comes', tier: 'low' }, { id: 'comes', tier: 'medium' }, { id: 'comes', tier: 'ultra' }];
 const rnd = (s) => () => { s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0; return ((s ^ (s >>> 13)) >>> 0) / 4294967296; };
 const LOOKS = [{ R: 4, H: 18, bR: 10, bY: 9, hit: true, small: false }, { R: 3, H: 12, bR: 7, bY: 6, hit: true, small: false }, { R: 1, H: 1.5, bR: 1.5, bY: 0.7, hit: false, small: true }, { R: 1.4, H: 0.9, bR: 1.6, bY: 0.4, hit: false, small: true }];
 const high = (x, z) => 40 * Math.sin(x / 900) * Math.cos(z / 700);
@@ -20,7 +20,7 @@ function plants(c, dense, K) { // a cell's: K of them dense, a tenth sparse, the
   for (let k = 0; k < n; k++) { const x = (c.ci + r() * 0.998 + 0.001) * CELL, z = (c.cj + r() * 0.998 + 0.001) * CELL; data.set([x, c.only ? -500 : high(x, z), z, 0.6 + r() * 0.8, Math.floor(r() * 4), r() * 6.28], k * STRIDE); }
   return { data, n, nBase, nRest };
 }
-const drawn = (c) => (c.dense ? c.n - (c.d < 700 ? 0 : c.nRest) : c.nBase), all = (c) => (c.dense ? c.n : c.nBase);
+const drawn = (c) => (c.dense ? c.n - (c.d < NEAR_ONLY ? 0 : c.nRest) : c.nBase), all = (c) => (c.dense ? c.n : c.nBase);
 const name = (x, y, z, s) => `${x.toFixed(2)} ${y.toFixed(1)} ${z.toFixed(2)} ${Math.abs(s).toFixed(4)}`;
 const sameList = (A, B) => { if (A.length !== B.length) return `${A.length}, not ${B.length}`; A.sort(); B.sort(); const k = A.findIndex((a, i) => a !== B[i]); return k < 0 ? '' : `${A[k]}, not ${B[k]}`; };
 // a set's first n records in its blocks, in order, none left out, each inside its block's box and the set's
@@ -70,8 +70,20 @@ async function turns(add) {
   add('there are trees waiting all along', left > 1000 ? '' : `${left} cells left`, `${left} cells left`);
   add('the trees and the grass take turns with one worker', n('tufts') >= 4 && n('cells') >= 4 ? '' : `12 frames went to ${got.join(' ')}`, got.join(' '));
 }
+// towards a forest, 100 m at a time (the cells wanted are looked at every 150): no tree may come, or go, where it would be seen: each is there before it is within the distance it is seen from
+// (a whole 275 m square used to come at once, #878). And there are never fewer trees than their share says
+async function comes(tier, add) {
+  const { nodeWorld } = await import('./node/world.mjs'), { STEP } = await import('../../src/stepClock.js'), { world: W } = await nodeWorld('lauterbrunnen', tier), F = W.flora, T = F.T, was = STEP.on; F.canopy = null;
+  const low = T.far + 400, reach = T.dense * 1.75 + 400, steps = tier === 'ultra' ? 6 : 12, seen = (o) => Math.min(o[6] > 0 ? T.dense * o[6] ** -0.1875 : low, low, o[6] < 0 ? 800 : Infinity), size = (d, r) => { const t = Math.min(1, Math.max(0, (d / r - 0.87) / 0.13)); return 1 - t * t * (3 - 2 * t); };
+  const look = (x, y, z) => { const M = new Map(); for (const q of F.grove.cells()) if (q.data && q.d < reach) for (let k = 0, n = q.dense ? q.n : q.nBase; k < n; k++) { const o = q.data.subarray(k * STRIDE, k * STRIDE + STRIDE); if (F.vars[o[4]].model?.H < 3) continue; const s = size(Math.hypot(o[0] - x, o[1] - y, o[2] - z), seen(o)); if (s > 0) M.set(`${o[0]} ${o[2]}`, [s, o[6]]); } return M; };
+  let w = '', most = 0, n = 0, prev = null; const lv = new Set(); STEP.on = true; try { for (let k = 0; k < steps; k++) { const x = -900 + k * 55, y = 1250, z = 3400 - k * 83.5; for (let i = 0; i < 400 && (i < 2 || F.grove.left(reach + 500) > 0); i++) F.update({ x, y, z }, 400); if (F.grove.left(reach + 500)) w ||= 'the cells are not all made'; const now = look(x, y, z);
+    for (const q of F.grove.cells()) if (q.data && q.d < reach) lv.add(q.n > q.nBase);
+    if (prev) for (const [A, B] of [[now, prev], [prev, now]]) for (const [key, [s, share]] of A) if (!B.has(key) && share > 0) { n++; if (s > most) most = s; } prev = now; } } finally { STEP.on = was; } W.dispose?.();
+  add(`${tier}: a tree comes when it is still too small to see`, w || (most > 0.35 ? `one came at ${(most * 100).toFixed(0)}% of its size` : lv.size < 2 || n < 100 ? `${n} came` : ''), `${n} came or went, the biggest at ${(most * 100).toFixed(1)}% of its size`);
+}
 export async function runCase(c) {
   const out = [], add = (n, why, ok) => out.push({ name: `${c.id}: ${n}`, ok: !why, why: String(why || ok || '') });
+  if (c.id === 'comes') return comes(c.tier, add).then(() => out);
   if (c.id === 'turns') return turns(add).then(() => out);
   if (c.id === 'low' || c.id === 'ultra') {
     const U = c.id === 'ultra', T = U ? { reach: 9000, lo: 700, near: 220, models: 1200, tile: 5500 } : { reach: 5000, lo: 150, near: 0, tile: 5500 }, K = U ? 60 : 40, Rd = U ? 3000 : 2500, G = new GroveK(LOOKS, T), bad = {}, b = (k, w) => { if (w) bad[k] ||= w; };

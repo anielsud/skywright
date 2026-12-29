@@ -22,8 +22,8 @@ enum Pic { LEAF, STONE, STONE_N, SHADE, BLANK, PICS }; // (the page's textures: 
 enum Dress { LEAFY, STONY, STAR, TRIANGLE };
 static const u32 LEAF_S = MIPS | aniso(1), STONE_S = LEAF_S | REPEAT; // (aniso: src/aniso.js LOW_ANISO)
 struct Plant { float x, y, z, R, sway; i32 stone, cast; u32 far, near; }; // (its ball; its meshes)
-struct Stand { i32 a, b, c, used; float box[6]; Many form[2]; float cut[2]; };
-struct Sub { Many m; u32 other; i32 has, tri; float cut; }; // (other: its material instance in its other form, once it has been)
+struct Stand { i32 a, b, c, used; float box[6]; Many form[2]; float cut[2], full[2], end[2]; };
+struct Sub { Many m; u32 other; i32 has, tri; float cut, full, end; }; // (other: its material instance in its other form, once it has been)
 struct Clump { Row<Sub> subs; i32 on, block; float box[6]; };
 struct Patch { u32 mesh; Row<Many> subs; Row<i32> nb; i32 n; };
 static float farOf(const float* b, const double* e) { double f = 0; for (int q = 0; q < 3; q++) { const double a = hi(ab(e[q] - b[q]), ab(e[q] - b[q + 3])); f += a * a; } return (float)f; }
@@ -32,7 +32,7 @@ struct Trees : Kit {
   Grove* g; Lawn* l; Plant* P; i32 nP, rich, detail, gx, gy, oct, cell, w, h; float band; u32 coverMat; // (detail: the near models drawn; gx, gy variants, oct views, cell px in the atlas)
   u32 pic[PICS]; float shade[4], look[4]; i32 dressed[PICS + 1]; double eye[3], time; bool on;
   Many* model; Row<Stand> near, pool; Clump clump[L1 * L1 + L2 * L2]; Patch patch[3]; double px, py, pz; i32 placed, nModels, nGrass;
-  u32 star, diamond, far, table, colour, normal, reachOf; float cutNow;
+  u32 star, diamond, far, table, colour, normal, reachOf; float cutNow, fullNow, endNow;
   i32 step, from, captured, stones, had; u32 cv[3], ct[3], cdepth, cquad; Row<u32> cd, cs, cm; // (the capture's own things)
 
   struct Both { Row<Stand>* r[2]; Row<Stand>** begin() { return r; } Row<Stand>** end() { return r + 2; } };
@@ -79,7 +79,7 @@ struct Trees : Kit {
       const Draw& d = V[k]; nModels += d.n; if (d.b && !detail) continue; const Plant& p = P[d.a]; Many& m = model[d.a * 2 + d.b]; if (!d.n) { if (m.set) m.count(*this, 0); continue; }
       if (!m.mi) { m.mi = dress(mi(p.stone ? mat::veg_low_rock : mat::veg_low), p.stone ? STONY : LEAFY); How w; w.cast = d.b && p.cast; m.d = draw(d.b ? p.near : p.far, m.mi, w); }
       m.fill(*this, d.rec, d.n, d.blk, d.nb, boxOf(d.box), VT, par::veg_low::sgInstances); } }
-    cutNow = (float)g->cut; for (int k = 0; k < nP * 2; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0); if (m.n && on) put(m.mi, par::veg_low::wind, (float)time, P[k >> 1].sway, cutNow, band); }
+    cutNow = (float)g->cut; fullNow = g->full ? (float)g->full : 1e9f; endNow = g->full ? (float)g->end : 1e9f; for (int k = 0; k < nP * 2; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0); if (m.n && on) put(m.mi, par::veg_low::wind, (float)time, P[k >> 1].sway, cutNow, band); }
   }
 
   // ---- the pictures within MID_D: a drawable a square and form, shown while its band of distances reaches the square
@@ -93,7 +93,7 @@ struct Trees : Kit {
       }
     }
     for (int k = 0; k < near.n; k++) { Stand& s = near.p[k]; const double gap = boxGap(s.box, eye[0], eye[1], eye[2]), a2 = gap * gap, b2 = farOf(s.box, eye);
-      for (int f = 0; f < 2; f++) if (s.form[f].mi) { const double a = f ? SOLID_D : 0, b = rich || f ? MID_D : SOLID_D; show(s.form[f].d, on && a2 < b * b && b2 >= a * a); if (s.cut[f] != cutNow) { s.cut[f] = cutNow; put(s.form[f].mi, par::octimp_low::imp, cutNow, band, (float)a, (float)b); } } }
+      for (int f = 0; f < 2; f++) if (s.form[f].mi) { const double a = f ? SOLID_D : 0, b = rich || f ? MID_D : SOLID_D; show(s.form[f].d, on && a2 < b * b && b2 >= a * a); if (s.full[f] != fullNow || s.end[f] != endNow || s.cut[f] < 0) { s.full[f] = fullNow; s.end[f] = endNow; put(s.form[f].mi, par::octimp_low::seen, fullNow, endNow); } if (s.cut[f] != cutNow) { s.cut[f] = cutNow; put(s.form[f].mi, par::octimp_low::imp, cutNow, band, (float)a, (float)b); } } }
     for (int k = 0; k < pool.n; k++) for (const Many& m : pool.p[k].form) if (m.d) show(m.d, false);
   }
 
@@ -114,7 +114,7 @@ struct Trees : Kit {
     for (Clump& c : clump) { if (!c.subs.n) continue;
       if (c.block) { const int was = c.subs.p[0].tri, tri = boxGap(c.box, eye[0], eye[1], eye[2]) > TRI_D + (was ? -100 : 100); // (triangles once all of it is past TRI_D, 100 m either way)
         for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; if (u.tri == tri || !u.m.set) continue; const u32 m = u.other ? u.other : dress(mi(tri ? mat::tree_far : mat::octimp_low_solid), tri ? TRIANGLE : STAR); u.other = u.m.mi; u.m.mi = m; u.tri = tri; wear(u.m.d, m); range(u.m.d, tri ? 12 : 0, tri ? 3 : 12); u.cut = -1; } }
-      for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; show(u.m.d, on && c.on && u.m.n > 0); if (u.cut != cutNow) { u.cut = cutNow; put(u.m.mi, u.tri ? par::tree_far::imp : par::octimp_low::imp, cutNow, band, (float)MID_D, 1e9f); } } }
+      for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; show(u.m.d, on && c.on && u.m.n > 0); if (u.full != fullNow || u.end != endNow || u.cut < 0) { u.full = fullNow; u.end = endNow; put(u.m.mi, u.tri ? par::tree_far::seen : par::octimp_low::seen, fullNow, endNow); } if (u.cut != cutNow) { u.cut = cutNow; put(u.m.mi, u.tri ? par::tree_far::imp : par::octimp_low::imp, cutNow, band, (float)MID_D, 1e9f); } } }
   }
   void noPictures() { for (Row<Stand>* R : rows()) for (int k = 0; k < R->n; k++) for (const Many& m : R->p[k].form) if (m.d) show(m.d, false); for (Clump& c : clump) for (int s = 0; s < c.subs.n; s++) show(c.subs.p[s].m.d, false); }
 

@@ -69,12 +69,12 @@ static const unsigned long long HAS[] = {0,
   0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull,
   0x7ull, 0x7ull, 0x7ull, 0x3ull, 0x3ull, 0xffull, 0xffull, 0xffull, 0xffull, 0xfull, 0x7ffull, 0x7ffull, 0x7ffull, 0x3ull, 0x3ull, 0x3ull,
   0x3ull, 0xfull, 0x3ull, 0x1full, 0x1full, 0x3ull, 0x3ull, 0x3ull, 0x3ull, 0x1full, 0x1full, 0x3fffull, 0x1ull, 0x1ull, 0xfull, 0x7ull,
-  0xffull, 0x1full, 0x20ull, 0x7ull, 0x5ull, 0x3ull, 0x7ull, 0xffull, 0xffull, 0xfffull, 0x3ffull, 0xfffull, 0x7ull, 0x3ull, 0x3ull, 0x7full,
+  0xffull, 0x1full, 0x20ull, 0x7ull, 0x5ull, 0x3ull, 0x7ull, 0xffull, 0xffull, 0x1fffull, 0x7ffull, 0x1fffull, 0x7ull, 0x3ull, 0x3ull, 0x7full,
   0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full,
   0x7full, 0x7full, 0x3ull, 0x3ull, 0x3ull, 0x3ull, 0x7full, 0x7full, 0x1ull};
 static const short PAR_AT[] = {
   0, 15, 19, 51, 54, 58, 90, 111, 137, 160, 162, 204, 214, 245, 267, 280, 296, 312, 328, 364, 366, 378, 390, 393, 395, 403, 407, 418, 420, 424, 429, 431, 433, 438, 452, 453, 457, 460, 468, 474,
-  477, 479, 482, 490, 502, 512, 515, 517, 519, 526, 528, 529};
+  477, 479, 482, 490, 503, 514, 517, 519, 521, 528, 530, 531};
 static const char* const PAR[] = {
   "diffuse", "emissive", "bld", "uLit", "uProf", "mapTransform", "map", "tAvg", "tFacU", "codes", "tData", "tDmg", "inst", "codesU",
   "nTex", "diffuse", "lean", "uLit", "uProf", "emissive", "tTile", "sTile", "skipRect", "tubeBox", "tubeY", "satFarR", "coverR", "layWin",
@@ -111,9 +111,9 @@ static const char* const PAR[] = {
   "bh2", "lad", "tape", "dyn", "trail", "pts", "pts2", "color", "map", "sun", "tint", "film", "src", "ao",
   "rays", "on", "tint", "clk", "seg", "par", "depth", "lin", "ctr", "ao", "k", "src", "src", "depth",
   "sun", "k", "map", "pts", "color", "map", "sgInstances", "map", "normalMap", "tShadow", "wind", "transl", "tsh", "rough",
-  "sgInstances", "map", "tImpN", "tSup", "impVar", "tShadow", "imp", "dims", "transl", "views", "tsh", "rough", "sgInstances", "map",
-  "tSup", "impVar", "tShadow", "imp", "dims", "transl", "views", "tsh", "sgInstances", "map", "capt", "tA", "sup", "canR",
-  "satWB", "lean", "uLit", "uProf", "atlasA", "atlas2", "lcodes", "tFacU", "atlasA", "inst", "map"};
+  "sgInstances", "map", "tImpN", "tSup", "impVar", "tShadow", "imp", "dims", "transl", "views", "tsh", "rough", "seen", "sgInstances",
+  "map", "tSup", "impVar", "tShadow", "imp", "dims", "transl", "views", "tsh", "seen", "sgInstances", "map", "capt", "tA",
+  "sup", "canR", "satWB", "lean", "uLit", "uProf", "atlasA", "atlas2", "lcodes", "tFacU", "atlasA", "inst", "map"};
 // variants: 1 plain, 2 skinned; tiers, maps: a bit each; need: a fact by number, or not it (-), 0 none
 enum { COLD = 1, OWN = 2, NEAR = 4 }; // (never warmed; drawn as itself, no twin; its near ones cast)
 struct Out { short mat; unsigned char twin, variants, tiers, maps, how; short need[2]; };
