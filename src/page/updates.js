@@ -2,6 +2,7 @@
 import { VERSION, COMMIT, BUILT } from '../version.js';
 import { changesSince, newer } from '../changelog.js';
 import { $, ui } from './ui.js';
+import { appUpdate } from './appUpdate.js';
 
 // restartWanted(): a setting that's fixed for the session is another than the game goes by; returningPlayer: had something stored before this launch; state(): 'hangar', 'flight', ...
 export function updates({ hangar, LS, settings, audio, net, restartWanted, returningPlayer, state }) {
@@ -29,11 +30,12 @@ export function updates({ hangar, LS, settings, audio, net, restartWanted, retur
     if (window.caches) for (const k of await caches.keys()) await caches.delete(k); // scripts then come from the network
     location.reload();
   }
+  const busy = () => $('#modal-root').style.display === 'block' || performance.now() - lastInput < 4000 || hangar.placing || net.active; // don't drop a multiplayer room either
+  const theApp = appUpdate({ state, busy });
   // Called when the hangar is idle: no modal open and no touches for a few seconds, so nobody gets yanked mid-drag.
   function applyUpdateWhenIdle() {
     if (state() !== 'hangar') { updatePending = true; return; } // flights reload when they end
-    const busy = $('#modal-root').style.display === 'block' || performance.now() - lastInput < 4000 || hangar.placing || net.active; // don't drop a multiplayer room either
-    if (busy) { setTimeout(applyUpdateWhenIdle, 2000); return; }
+    if (busy()) { setTimeout(applyUpdateWhenIdle, 2000); return; }
     if (isoOnly) { setTimeout(() => location.reload(), 300); return; } // (only for cross-origin isolation: the same version, the caches kept)
     ui.hint('Updating to the latest version…'); setTimeout(reloadFresh, 800);
   }
@@ -51,6 +53,7 @@ export function updates({ hangar, LS, settings, audio, net, restartWanted, retur
   }
   let checking = false;
   async function autoCheckUpdate() {
+    if (document.hidden) theApp.left(!hangar.placing && !net.active); else theApp.poll();
     isoCheck();
     if (checking || COMMIT === 'dev' || document.hidden || !navigator.onLine) return;
     checking = true;
@@ -69,7 +72,7 @@ export function updates({ hangar, LS, settings, audio, net, restartWanted, retur
     status.textContent = 'Checking…';
     try {
       const live = await liveCommit();
-      if (live && live === COMMIT && COMMIT !== 'dev') { status.textContent = 'You have the latest version ✓'; return; }
+      if (live && live === COMMIT && COMMIT !== 'dev') { status.textContent = (await theApp.now()) ?? 'You have the latest version ✓'; return; }
       status.textContent = live && live !== 'dev' ? `Updating to build ${live}…` : 'Reloading…';
       setTimeout(reloadFresh, 400);
     } catch (e) { status.textContent = 'Couldn’t reach the server. Are you online?'; }
