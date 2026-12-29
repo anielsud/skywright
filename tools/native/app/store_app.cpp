@@ -49,6 +49,9 @@ JNI(void, storeOpen)(JNIEnv* E, jclass, jobject assets, jstring dir, jboolean on
     gStore = new sky::Store; gStore->open(std::move(c)); std::thread([] { for (;;) { const double d = gStore->step(now()); if (d != 0) gStore->wait(d); } }).detach();
 }
 JNI(jstring, storeNext)(JNIEnv* E, jclass) { sky::Fetch f; gStore->waitFetch(f); return E->NewStringUTF((std::to_string(f.job) + "\t" + std::to_string(f.most) + "\t" + f.path).c_str()); }
+JNI(void, storeGot)(JNIEnv*, jclass, jint job, jint n) { gStore->got(job, uint64_t(n)); }
+void filesAfresh() { gStore->afresh(); }
+void filesComing(double& in, double& all) { if (gStore) gStore->coming(in, all); else in = all = 0; }
 JNI(void, storeFetched)(JNIEnv* E, jclass, jint job, jint status, jbyteArray body) { sky::Bytes b(size_t(E->GetArrayLength(body))); E->GetByteArrayRegion(body, 0, jsize(b.size()), (jbyte*)b.data()); gStore->fetched(job, status, std::move(b)); }
 JNI(jbyteArray, storeRead)(JNIEnv* E, jclass, jstring path) { /* for the page, on a thread of the web view's */
     sky::Bytes b; if (!storeWait(str(E, path), b)) return nullptr; jbyteArray r = E->NewByteArray(jsize(b.size())); E->SetByteArrayRegion(r, 0, jsize(b.size()), (const jbyte*)b.data()); return r;

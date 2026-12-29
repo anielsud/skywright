@@ -11,6 +11,7 @@
 //                                  dir/tmp/ (being written: emptied at every start). Only whole files get a name in o/
 // One thread drives it: step() does one piece of work. ask(), check(), fetched(), takeFetch(), has() and call() may be used from any thread.
 #pragma once
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -48,6 +49,9 @@ public:
     void check();                                                         // look for a new set
     bool takeFetch(Fetch& f);                                             // false: nothing to get now
     bool waitFetch(Fetch& f);                                             // the same, waiting for one
+    void got(int job, uint64_t bytes);                                    // so many of its bytes have come so far
+    void afresh();                                                        // coming counts from here on
+    void coming(double& in, double& all);                                 // (bytes) of the fetches the game waits for
     void fetched(int job, int status, Bytes&& bytes);                     // status: HTTP's; 0: no answer, or cut off
     bool has(const std::string& path);                                    // the set in use names it
     void call(std::function<void()> f);                                   // f on the store's thread, at its next step
@@ -82,12 +86,14 @@ private:
     void again(int id, const std::string& why, double now);
     void give(int id, const std::string& why);
     void start(double now);
+    void counted(const Job& j); void tally();
     void putOne(int id, double now);
 
     StoreSetup cfg; SetP set, next, seedSet;                              // (next: a newer set, not yet taken up)
     std::unordered_map<std::string, uint64_t> objects; uint64_t used = 0; // what's in o/
     mutable std::unordered_map<std::string, bool> inCopy;                 // (packed's answers)
     std::map<int, Job> jobs; int ids = 0, temps = 0; uint32_t fetches = 0; double looked = -1e18; bool fresh = false;
+    struct Part { uint64_t in = 0, all = 0; }; std::map<int, Part> parts; std::atomic<uint64_t> partsIn{ 0 }, partsAll{ 0 }; // (coming, a fetch each: kept once it is done, till afresh)
     std::vector<Wait> noSet;                                              // asks that came before there was any set
     std::mutex lock; std::condition_variable told, fetchTold;             // what other threads bring, and what they take
     std::deque<std::function<void(double)>> inbox; std::deque<Fetch> out; bool tellCheck = false;

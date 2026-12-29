@@ -45,6 +45,8 @@ static int more(double ms) {
 EX(wmNew) OnePlace* wmNew(nature::PlaceData* P, int tier, u32 seed, const double* d, int what) {
   OnePlace* W = worldNew(); if (!W) return 0; squares::Going* sq = 0; if (what & WM::WITH_ALL) { WM::Here h(&NOWHERE); sq = sqPlace(P, tier, 0, game::crew::theirs()); if (sq) sqFine(sq, !(what & WM::CLIFFS_FULL) ? 0 : tier > 1 ? 2 : 1); } WM::Here h(W); const double o[6] = {d[0], d[1], d[2], (double)seed, d[3], d[4]}; plOpen(P, o, tier, (what & WM::AT_START ? Making::OF_START : 0) | (what & WM::BY_HELI ? Making::OF_HELI : 0) | (what & WM::WITH_FOLK ? Making::OF_FOLK : 0), sq != 0); game::Making& M = game::theMaking(); M.streets_ = sq; if (sq) { AtHome s; sq->ears.push({&M, WM::planted, 0}); } plHas(Making::FILES); return W;
 }
+// how far it is made, 0 to 1: its steps, its streets' squares, its buildings
+EX(wmFar) double wmFar(OnePlace* W) { WM::Here h(W); const game::Making& M = game::theMaking(); const double a = (double)M.at / game::Making::STEPS; if (!M.streets_) return a; double b; { WM::Here n(&NOWHERE); b = sqProgress(M.streets_); } if (!M.sky_) return .5 * a + .5 * b; return .45 * a + .45 * b + (a >= 1 && csReady(M.sky_->S) ? .1 : 0); }
 EX(wmMore) int wmMore(OnePlace* W, double ms) { WM::Here h(W); return WM::more(ms); }
 EX(wmNear) void wmNear(OnePlace* W, const double* cam) { WM::Here h(W); WM::near(game::theMaking(), cam); }
 EX(wmWhy) const char* wmWhy(OnePlace* W) { WM::Here h(W); return plWhy(); }

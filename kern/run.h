@@ -353,7 +353,8 @@ EX(rnSees) int rnSees(const Sortie* S) { const auto& T = S->set(); return !(T.dp
 EX(rnFlight) int rnFlight(Sortie* S) { return S->B->flight; }
 EX(rnBetter) void rnBetter(Sortie* S) { S->better(); }
 // how far the place has come (0..1), and the paint being got ready: left, of all; the debug line's numbers
-EX(rnPaint) void rnPaint(Sortie* S, double load, double left, double all) { auto& O_ = S->B->show<border::Run>(); O_.load = load; O_.left = left; O_.all = all; }
+// what: the wait it is (border/run.h), 0: as settle says
+EX(rnPaint) void rnPaint(Sortie* S, double load, double left, double all, int what) { auto& O_ = S->B->show<border::Run>(); O_.load = load; O_.left = left; O_.all = all; if (what) O_.wait = what; }
 EX(rnDebug) float* rnDebug(Sortie* S) { return S->B->show<border::Run>().dbg; }
 EX(rnFailed) void rnFailed(Sortie* S, const char* why) { S->failed(why); }
 EX(rnActed) void rnActed(Sortie* S, int a, int r) { S->acted(a, r); }

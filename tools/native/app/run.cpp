@@ -3,8 +3,10 @@
 #include "hooks.h"
 #include "others.h"
 #include "yardHost.h"
+#include "frame.h"
 #include "placeHost.h"
 #include "speakerHost.h"
+#include <algorithm>
 #include <map>
 #include <math.h>
 #include <memory>
@@ -17,7 +19,7 @@
 struct Sortie; struct Mixer; struct Pace; struct RoState; struct Yard; struct WindAlone;
 extern "C" {
 Sortie* game_rnNew(void* B, Mixer*, Pace*); const char* game_rnNames(); char* game_rnText(Sortie*, int which); int game_rnDo(Sortie*); int game_rnTick(Sortie*, double now, double t); int game_rnStep(Sortie*, double dt); int game_rnSettle(Sortie*, double now, int what, double first, int under, int early, int paint);
-double game_rnShare(const Sortie*); double* game_rnGovern(Sortie*); void game_rnGovernChip(double* scale, double ms); void game_rnFailed(Sortie*, const char* why); void game_rnBetter(Sortie*); void game_rnBid(Sortie*, int what, double a, const char* text); void game_rnTell(Sortie*, int what, double a, double b, double c, const char* text); void game_rnPaint(Sortie*, double load, double left, double all); int game_rnFlight(Sortie*); int game_rnHangar(Sortie*, int want, int other);
+double game_rnShare(const Sortie*); double* game_rnGovern(Sortie*); void game_rnGovernChip(double* scale, double ms); void game_rnFailed(Sortie*, const char* why); void game_rnBetter(Sortie*); void game_rnBid(Sortie*, int what, double a, const char* text); void game_rnTell(Sortie*, int what, double a, double b, double c, const char* text); void game_rnPaint(Sortie*, double load, double left, double all, int what); double game_wmFar(OnePlace*); int game_rnFlight(Sortie*); int game_rnHangar(Sortie*, int want, int other);
 Mixer* game_sndNew(void* B, uint32_t seed); void game_sndBegin(Mixer*, double flight, int running); void game_sndNow(Mixer*, double now); void game_sndEars(Mixer*, void (*f)(const float*, int)); Pace* game_pzNew(); void game_pzUndrawn(Pace*); int game_rnSees(const Sortie*); RoState* game_roNew(void* B); double p_clock();
 void game_worldIn(OnePlace*);
 const double* game_plSay(); OnePlace* game_wmNew(PlaceData*, int tier, uint32_t seed, const double* d, int what); int game_wmMore(OnePlace*, double ms); const char* game_wmWhy(OnePlace*); void game_wmAgain(OnePlace*, uint32_t seed); void game_wmEnd(OnePlace*); void game_wmNear(OnePlace*, const double* cam); void crewStart(int n); // (kern/placeWhole.h, kern/native/crew.cpp)
@@ -46,7 +48,7 @@ struct Run {
     // the place asked for: its files, unless it is here already
     void mark_(int k) { for (; k < 5; k++) mark[k] = p_clock() - asked; }
     void make() {
-        asked = p_clock(); mark_(0);
+        asked = p_clock(); mark_(0); filesAfresh(); programs = 0;
         double o[4]; const char* p = game_ogWords(S, o); if (!p) { fail("the flight's words are not right"); return; } memcpy(words, o, sizeof words); if (words[2] != words[2]) words[2] = game_moonAge(double(time(nullptr)) * 1e3);
         char b[120]; snprintf(b, sizeof b, "%s %g %g %.1f %d %d", p, words[0], words[1], words[2], int(n("tier")), game_rnSees(S) & 4 ? 1 : 0); place = p; kept = W && W->home && stood && W->key == b; key = b; share = 0; tell(T_LOADING, kept, 0, 0, p); if (kept) { game_wmAgain(W->home, dice()); begin(); return; }
         drop(); const uint32_t mine = ++load; placeLoad(place, int(n("tier")), [=, this](double x) { if (mine == load) share = x; }, [=, this](std::unique_ptr<Place> P) { if (mine != load) return; if (!P->why.empty()) { fail("couldn’t load " + place + ": " + P->why); return; } mark_(0); raise(std::move(P)); });
@@ -54,6 +56,14 @@ struct Run {
     void raise(std::unique_ptr<Place> P) {
         tell(P_LOAD == 0 ? T_PHASE : 0, P_WORLD, P_SETUP); W = std::make_unique<World>(); W->files = std::move(P); W->key = key; W->t0 = p_clock();
         const double d[5] = {words[0], words[2], words[1]}; W->home = game_wmNew(W->files->data, int(n("tier")), dice(), d, AT_START | WITH_ALL | WITH_FOLK | (game_rnSees(S) & 4 ? CLIFFS_FULL : 0)); if (!W->home) { fail("no room for another World"); return; } building = true;
+    }
+    // the loading screen's bar and its line: only what has been counted (border/run.h load, wait)
+    uint32_t programs = 0; /* (how many drawing programs there were when the flight began; + 1) */ static constexpr double NEW_ONES = 62; /* (how many more a flight needs: New York at Low; the bar goes by it, the line says only how many there are) */
+    void paint() {
+        const bool warm = n("warm") != 0; if (!warm && n("state") != 1) return; double in, all; filesComing(in, all); const bool comes = all - in > 2e5; double load, left = 0, of = 0; int what;
+        if (warm) { const uint32_t p = gameShaders(); if (!programs) programs = p + 1; const uint32_t made = p + 1 - programs; load = std::min(1.0, made / NEW_ONES); what = n("waits") == 9 ? 13 : 0; of = made; }
+        else if (building) { load = game_wmFar(W->home); what = 12; } else { load = all > 1e6 ? 0.9 * in / all + 0.1 * share : share; what = 14; }
+        if (comes && !warm) { what = 11; of = ceil(all / 1e6); left = of - floor(in / 1e6); } game_rnPaint(S, load, left, of, what);
     }
     // more of the World made (kern/placeWhole.h, which says what is not made yet)
     void more() {
@@ -91,7 +101,7 @@ struct Run {
         if (!heard) game_sndNow(M, p_clock() / 1000);
         if (heard) still = 0; else if (still < 3 && ++still == 3) { const float quiet = 21; soundTell(&quiet, 1); } /* (paused, or over: its loops stop. speaker.cpp QUIET) */
         if (F && n("shot") != 0) { n("shot") = 0; game_worldIn(W->home); const std::string at = game_rcWhere(F); game_worldIn(nullptr); tell(T_SHOT, 0, 0, 0, at.c_str()); } /* (the report's form: the page has the picture taken, Main.java shot) */
-        drain(); if (n("warm") != 0 || n("state") == 1) game_rnPaint(S, share, busy, busy); out.state = int(n("state")); out.tier = int(n("tier")); out.level = int(n("level_")); out.ratio = n("ratio"); out.share = game_rnShare(S); { const int sees = game_rnSees(S); out.smooth = sees & 1; out.far = sees & 2; out.cliffs = sees & 4; }
+        drain(); paint(); out.state = int(n("state")); out.tier = int(n("tier")); out.level = int(n("level_")); out.ratio = n("ratio"); out.share = game_rnShare(S); { const int sees = game_rnSees(S); out.smooth = sees & 1; out.far = sees & 2; out.cliffs = sees & 4; }
     }
 } R;
 // flight.h HEAD's names, in their order: the block's own list

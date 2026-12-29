@@ -173,6 +173,8 @@ JNI(void, soundOpen)(JNIEnv* E, jclass, jstring names) { const char* c = E->GetS
 JNI(void, sound)(JNIEnv* E, jclass, jdoubleArray m) { double d[64]; float f[64]; const jsize n = std::min<jsize>(64, E->GetArrayLength(m)); E->GetDoubleArrayRegion(m, 0, n, d); for (int i = 0; i < n; i++) f[i] = float(d[i]); soundTell(f, n); }
 JNI(jboolean, soundReady)(JNIEnv*, jclass) { return soundReady(); }
 JNI(jstring, soundSays)(JNIEnv* E, jclass) { return E->NewStringUTF(soundSays().c_str()); }
+uint32_t gameShaders() { uint32_t n[7]; sg_native_shader_counts(n); return n[0] + n[1]; }
+JNI(jint, shaders)(JNIEnv*, jclass) { return jint(gameShaders()); }
 JNI(jboolean, whole)(JNIEnv*, jclass) { return gameWhole(); }
 JNI(jstring, drawn)(JNIEnv* E, jclass, jdouble id) { const std::string s = picturesTake(id); std::vector<jchar> c(s.size()); for (size_t i = 0; i < s.size(); i++) c[i] = uint8_t(s[i]); return E->NewString(c.data(), jsize(c.size())); }
 JNI(jstring, echo)(JNIEnv* E, jclass, jstring block, jint bytes) { return crossed(E, block, [](uint8_t* room, uint32_t, int k, const uint8_t*& b) { b = room; return std::min(uint32_t(k), ROOM); }, std::max(0, int(bytes))); }
