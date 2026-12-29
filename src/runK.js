@@ -96,7 +96,7 @@ export class RunK {
   // ---- the crossing's middle: what was asked for is done, then the page's frame, if this is one
   hook() {
     const { due } = this; this.due = null; this.inside = true; try { this.drain(); if (this.stepBy) { const dt = this.stepBy; this.stepBy = 0; this.step(dt); } if (due != null) this.frame(due); this.drain(); } catch (e) { globalThis.reportError ? reportError(e) : console.error(e); } finally { this.inside = false; } /* (one that fails doesn't stop the crossing) */
-    if (this.n.warm || this.n.state === 1) { const w = this.G.core.warmInfo; this.E.rnPaint(this.p, this.share || 0, w?.queued ?? 0, w ? w.drawn + w.skipped + w.queued : 0); }
+    if (this.n.warm || this.n.state === 1) { const w = this.G.core.warmInfo; this.E.rnPaint(this.p, this.share || 0, w?.queued ?? 0, w ? w.drawn + w.skipped + w.queued : 0, 0); }
   }
   frame(now) {
     const { E, p, n, G, fstat } = this, { core, diag, hperf, pacer, logbook, sounds, net } = G; n.gpuMs = core.stats?.gpuMs ?? 0; n.players = net.count; n.drew = +this.drew;
