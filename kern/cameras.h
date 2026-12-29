@@ -16,20 +16,30 @@ struct Eye {
   // the page writes these, then reads what comes after
   struct In { double dt, moved, held, yaw, pitch, dist, focus, fov, aspect, side, seat[7], near_, rwyH; V3 at; } in; // (held: 2 a finger's on it, 1 one was in the last 2.5 s; focus: looking at `at`, not the vehicle; side: how far the stick is held to the side)
   struct Out { V3 at; Qt q; double fov, near_, yaw, pitch; V3 vel; double shake, heading; } out;
-  i32 has; double n, chased, low, near_; // (low: how far the view has come down under a deck, 0 to 1; near_: how much of its distance it keeps)
+  i32 has; double n, chased, low, near_, dip; // (dip: how far it is held down under a roof, m; low: how far the view has come down under a deck, 0 to 1; near_: how much of its distance it keeps)
   V3 pos, held_, prev, wantPrev, fly, nose, flat, spot, look, up;
   static double deg(double r) { return r * (180 / PI); }
   static V3 round(V3 v, double a) { const double s = fsin(a), c = fcos(a); return {v.x * c + v.z * s, v.y, v.z * c - v.x * s}; } // (about +y)
   static double ground(double x, double z) { return hi(gridAt(x, z), WLD.water); }
-  // the lowest and the highest the eye may be at p, following what is at `to`: over the land or the water; in a tunnel, at that level, between its floor and its roof (the land there is what is overhead); its foot m over what it stands on
-  struct Room { double low, high; };
-  static Room room(V3 p, V3 to, double foot) {
-    squares::Face f; const auto in = [&](V3 q) { return squares::tunnel(q.x, q.z, to.y) && squares::at(q.x, q.z, to.y, f); };
-    if (MAP.on && in(p)) { const double r = squares::roof(p.x, p.z, hi(f.y, to.y) + .5) - .4; return {lo(f.y + foot, (f.y + r) / 2), r}; }
-    if (MAP.on && in(to)) return {f.y + foot, INF}; // (beside its floor: the wall's thickness, a niche. The way there is kept clear)
-    return {ground(p.x, p.z) + foot, INF};
+  // the lowest thing over a head at y but for lamps; INF: the sky
+  static double roof(double x, double z, double y) { const squares::Head* h = squares::in(x, z); double r = INF; if (h) squares::faces(h, x, z, [&](const squares::Face& f) { if (f.y > y && f.y < r && f.kind != squares::LAMP) r = f.y; }); return r; }
+  static bool covered(double x, double z, double y) { squares::Face f; return squares::tunnel(x, z, y) || (squares::at(x, z, y, f) && ab(y - f.y) < 3 && roof(x, z, hi(f.y, y) + .3) - f.y < 8); }
+  // in a tunnel (or an underpass, or under a low deck) with what it follows, always: is `to`, or the eye, or anywhere between them in one? Then the way from `from` to the eye is gone along in steps, over that tunnel's own floor and under
+  // its roof, or out in the open past its mouth, as far as it goes: t, how much of it; and how steeply it may climb there without a roof (cap) or the floor (low) in between
+  struct Way { double t, low, cap; };
+  static bool within(const V3& to, V3& from, const V3& eye, Way& o) {
+    if (!MAP.on) return false; const double dx = eye.x - from.x, dz = eye.z - from.z, D = hyp2(dx, dz); bool in = covered(to.x, to.z, to.y); for (int k = 1; k <= 8 && !in; k++) in = covered(from.x + dx * k / 8, from.z + dz * k / 8, to.y);
+    squares::Face f; if (!in || !squares::at(to.x, to.z, to.y, f) || ab(to.y - f.y) > 12) return false; double y = f.y; from.y = hi(y + .4, lo(from.y, roof(to.x, to.z, hi(f.y, to.y) + .3) - .5)); o = {1, -INF, INF}; if (D < .01) return true;
+    for (double s = .5;; s += .5) {
+      const double q = lo(s, D), x = from.x + dx * q / D, z = from.z + dz * q / D; const bool any = squares::at(x, z, y + .3, f) && ab(f.y - y) < 1; double l = o.low, c = o.cap; if (any) { l = hi(l, (f.y + .5 - from.y) / q); c = lo(c, (roof(x, z, f.y + 1) - .4 - from.y) / q); }
+      if (!any || l > c) { o.t = hi(0, q - .5 - .7) / D; return true; } y = f.y; o.low = l; o.cap = c; if (q >= D) return true;
+    }
   }
-  static double within(V3 p, V3 to, double foot) { const Room r = room(p, to, foot); return lo(hi(p.y, r.low), r.high); }
+  // the eye kept so: nearer at once, out again slowly
+  bool inside(const V3& to, V3 from) {
+    Way w; if (!within(to, from, pos, w)) return false; const V3 r = pos - from; near_ += (w.t - near_) * (w.t < near_ ? 1 : 1 - fexp(-in.dt * 1.8)); const double t = lo(near_, w.t), s = hyp2(r.x, r.z) * t, y = from.y + r.y * hi(t, .3), d = y - lo(y, from.y + w.cap * s); dip += (d - dip) * (d > dip ? 1 : 1 - fexp(-in.dt * 1.8));
+    pos = {from.x + r.x * t, s < .01 ? from.y : hi(y - dip, from.y + w.low * s), from.z + r.z * t}; return true;
+  }
   // from p, looking at t
   Qt facing(V3 p, V3 t) const { V3 z = p - t; if (!(dot(z, z) > 0)) z = {0, 0, 1}; z = unit(z); V3 x = cross(up, z); if (!(dot(x, x) > 0)) { if (ab(up.z) == 1) z.x += 1e-4; else z.z += 1e-4; z = unit(z); x = cross(up, z); } x = unit(x); return turnOf(x, cross(z, x), z); }
   // is the way from a to b, and MARGIN m on, free of the new roads' decks and walls and what stands on them? else how much of it is
@@ -40,15 +50,16 @@ struct Eye {
   }
   // the eye seen from the vehicle (from: its own middle, over what it stands on): lower where only a deck is between them, nearer where that doesn't do. In at once,
   // out slowly: a gap between two decks is no reason to go up and down
-  void clear(const V3& to, double R) {
-    if (!MAP.on && !placed::has()) return; const V3 from = {to.x, to.y + lo(1.2, R * .3), to.z}, r = pos - from; const double base = lo(r.y, 1.2); auto at = [&](double k) { return V3{from.x + r.x, from.y + r.y + (base - r.y) * k, from.z + r.z}; };
+  // -> whether it is in a tunnel
+  bool clear(const V3& to, double R) {
+    if (!MAP.on && !placed::has()) return false; const V3 from = {to.x, to.y + lo(1.2, R * .3), to.z}; if (inside(to, from)) return true; if (dip > 0) { dip = dip < .01 ? 0 : dip * fexp(-in.dt * 1.8); pos.y -= dip; } const V3 r = pos - from; const double base = lo(r.y, 1.2); auto at = [&](double k) { return V3{from.x + r.x, from.y + r.y + (base - r.y) * k, from.z + r.z}; };
     double k = 0, t = freeWay(from, pos); if (t < 1) { double best = t; for (double q = .25; q <= 1; q += .25) { const double u = freeWay(from, at(q)); if (u > best + .02) { best = u; k = q; } if (u >= 1) break; } t = best; }
-    const double in_ = 1 - fexp(-in.dt * 14), out_ = 1 - fexp(-in.dt * 1.8); low += (k - low) * (k > low ? in_ : out_); near_ += (t - near_) * (t < near_ ? 1 : out_); const V3 e = at(low), w = e - from; pos = from + w * hi(.15, lo(near_, freeWay(from, e)));
+    const double in_ = 1 - fexp(-in.dt * 14), out_ = 1 - fexp(-in.dt * 1.8); low += (k - low) * (k > low ? in_ : out_); near_ += (t - near_) * (t < near_ ? 1 : out_); const V3 e = at(low), w = e - from; pos = from + w * hi(.15, lo(near_, freeWay(from, e))); return false;
   }
   void drift() { if (in.held == 0) { const double k = 1 - lo(1, in.dt * 1.5); in.yaw *= k; in.pitch *= k; } }
 
   void vehicle(int mode, const Vehicle& A) {
-    const Head& h = A.h; const V3 x = V(h, x), v = V(h, v); const Qt q = {h.qx, h.qy, h.qz, h.qw}; const V3 to = in.focus != 0 ? in.at : x, nose_ = rot({0, 0, -1}, q), top = rot({0, 1, 0}, q); const double R = hi(4, h.radius), k = 1 - fexp(-in.dt * 6); double fov = 60; n++;
+    const Head& h = A.h; const V3 x = V(h, x), v = V(h, v); const Qt q = {h.qx, h.qy, h.qz, h.qw}; const V3 to = in.focus != 0 ? in.at : x, nose_ = rot({0, 0, -1}, q), top = rot({0, 1, 0}, q); const double R = hi(4, h.radius), k = 1 - fexp(-in.dt * 6); double fov = 60; bool tube = false; n++;
     if (mode == CHASE || mode == COCKPIT) drift(); if (in.focus != 0 && mode == COCKPIT) mode = ORBIT;
     if (mode == CHASE) {
       const V3 go = dot(v, v) > 25 ? unit(v) : nose_; V3 dir = unit(nose_ + (go - nose_) * 0.35); const double rk = h.isRocket ? h.rocketK : 0; if (rk <= 0.01) has &= ~(NOSE | FLAT);
@@ -65,13 +76,13 @@ struct Eye {
       if (!(has & LIVE)) { pos = want; has |= LIVE; } if (chased != n - 1) wantPrev = want;
       // behind the wanted spot by a lag worked out whole over the step, for a spot moving steadily: it doesn't hang on the frame's length (a plain blend's shrinks on a long frame and grows back on the next: the plane twitches against the camera)
       const double E = fexp(-in.moved * 5); const V3 mv = want - wantPrev, off = pos - wantPrev; pos = want + off * E + mv * (in.moved > 1e-4 ? -(1 - E) / (5 * in.moved) : -1); wantPrev = want; chased = n;
-      const V3 r = pos - to; const double l = len(r); pos = to + r * (clampd(l, d * 0.8, d * 1.25) / (l == 0 ? 1 : l)); look = to + dir * (R * 0.6); up = V3{0, 1, 0} + (top - V3{0, 1, 0}) * (0.15 * (1 - rk)); up = unit(up); fov = 60 + clampd((len(v) - 60) / 6, 0, 18); held_ = pos; clear(to, R);
+      const V3 r = pos - to; const double l = len(r); pos = to + r * (clampd(l, d * 0.8, d * 1.25) / (l == 0 ? 1 : l)); look = to + dir * (R * 0.6); up = V3{0, 1, 0} + (top - V3{0, 1, 0}) * (0.15 * (1 - rk)); up = unit(up); fov = 60 + clampd((len(v) - 60) / 6, 0, 18); held_ = pos; tube = clear(to, R);
     } else if (mode == COCKPIT) {
       const V3 e = Flight(const_cast<Vehicle&>(A)).at(get(in.seat)); const Qt s = {in.seat[3], in.seat[4], in.seat[5], in.seat[6]}, head = mul(turnAbout({0, 1, 0}, in.yaw), turnAbout({1, 0, 0}, -in.pitch * 0.8)), t = mul(mul(q, s), head);
       // about 90 degrees across, whatever the screen's shape (a tall one keeps a sensible height)
       const double wide = deg(2 * jatan(1 / hi(0.5, in.aspect))); pos = e; look = e + rot({0, 0, -1}, t) * 10; out.at = e; out.q = t; out.fov = clampd(clampd(wide, 55, 78) * clampd(in.dist, 0.4, 1.25), 22, 80); out.near_ = in.near_; finish(true); return;
     } else if (mode == ORBIT) {
-      if (in.held < 2 && in.focus != 0) in.yaw += in.dt * 0.15; const double c = fcos(in.pitch); pos = to + unit(V3{fsin(in.yaw) * c, fsin(in.pitch) * 0.9 + 0.25, fcos(in.yaw) * c}) * ((R * 2.6 + 10) * in.dist); look = to; up = {0, 1, 0}; held_ = pos; clear(to, R);
+      if (in.held < 2 && in.focus != 0) in.yaw += in.dt * 0.15; const double c = fcos(in.pitch); pos = to + unit(V3{fsin(in.yaw) * c, fsin(in.pitch) * 0.9 + 0.25, fcos(in.yaw) * c}) * ((R * 2.6 + 10) * in.dist); look = to; up = {0, 1, 0}; held_ = pos; tube = clear(to, R);
     } else if (mode == TOWER) {
       V3 t = {260, in.rwyH + 34, 210};
       if (len(t - to) > 3500) { if (!(has & SPOT) || len(spot - to) > 3500) { V3 f = {v.x, 0, v.z}; const double l = len(f); f = f * (lo(1200, l * 15 + 200) / (l == 0 ? 1 : l)); spot = to + f + V3{120, 0, 60}; spot.y = ground(spot.x, spot.z) + 6; has |= SPOT; } t = spot; }
@@ -80,7 +91,7 @@ struct Eye {
       if (!(has & FLY) || len(fly - to) > 400 + R * 10) { const V3 go = dot(v, v) > 4 ? v : nose_ * 5; fly = to + go * 3.5 + unit(V3{-go.z, 0, go.x}) * (R * 3 + 12); fly.y = hi(fly.y + 4 + R * 0.6, ground(fly.x, fly.z) + 3); has |= FLY; }
       pos = fly; look = to; up = {0, 1, 0}; fov = clampd(deg(2 * jatan(R * 4 / len(pos - to))), 15, 65);
     }
-    pos.y = within(pos, to, 1.2); out.at = pos; out.q = facing(pos, look); out.fov = in.fov + (fov - in.fov) * k; out.near_ = 0; finish(false); if (mode == CHASE || mode == ORBIT) { held_.y = hi(held_.y, room(held_, to, 1.2).low); pos = held_; } /* (the lag goes by where it wants to be) */
+    if (!tube) pos.y = hi(pos.y, ground(pos.x, pos.z) + 1.2); out.at = pos; out.q = facing(pos, look); out.fov = in.fov + (fov - in.fov) * k; out.near_ = 0; finish(false); if (mode == CHASE || mode == ORBIT) { if (!tube) held_.y = hi(held_.y, ground(held_.x, held_.z) + 1.2); pos = held_; } /* (the lag goes by where it wants to be) */
   }
 
   // on foot at `at`, facing `way`, going at `speed`. It swings round behind them only as far as the stick is held to the side: walking on goes where the camera looks and nothing turns; following
@@ -96,9 +107,11 @@ struct Eye {
       for (int k = 0; k < W.n && !hit; k++) { const Upright& b = W.p[k]; if (P.y < b.y0 - 2.5 || P.y > b.y1 + M) continue; const double dx = P.x - b.x, dz = P.z - b.z; hit = ab(dx * b.ux + dz * b.uz) < b.hl + M && ab(dz * b.ux - dx * b.uz) < b.hw + M && !(b.open && HITS.open(b.id, P)); }
       if (hit) { t = hi(0.12, s - 0.08); break; }
     }
-    V3 e = head + (pos - head) * t; e.y = within(e, head, 0.4); look = head + V3{0, -0.15, 0}; up = {0, 1, 0}; out.at = e; out.q = facing(e, look); out.fov = in.fov + (60 - in.fov) * (1 - fexp(-in.dt * 6)); out.near_ = 0; finish(false);
+    V3 e = head + (pos - head) * t; { V3 from = head; Way w; if (within({at.x, at.y + .5, at.z}, from, e, w)) { const V3 r = e - from; const double s = hyp2(r.x, r.z) * w.t; e = {from.x + r.x * w.t, from.y + (s < .01 ? 0 : clampd(r.y * w.t, w.low * s, w.cap * s)), from.z + r.z * w.t}; } else e.y = hi(e.y, ground(e.x, e.z) + 0.4); } look = head + V3{0, -0.15, 0}; up = {0, 1, 0}; out.at = e; out.q = facing(e, look); out.fov = in.fov + (60 - in.fov) * (1 - fexp(-in.dt * 6)); out.near_ = 0; finish(false);
   }
 
+  // what it has is let go of; its place too (LIVE): straight to the next one, and how what was over or beside it held it in is nothing to do with that
+  void forget(int what) { has &= ~what; if (what & LIVE) { near_ = 1; low = dip = 0; } }
   void finish(bool cockpit) {
     if (out.shake > 0.001) { const double s = out.shake * (cockpit ? 0.02 : 0.15); const V3 j = {(rnd() - 0.5) * s, (rnd() - 0.5) * s, (rnd() - 0.5) * s}; out.at = out.at + j; out.q = mul(out.q, turnAbout({0, 0, 1}, (rnd() - 0.5) * out.shake * 0.01)); out.shake *= hi(0, 1 - in.dt * 4); }
     out.vel = (out.at - prev) * (1 / hi(in.dt, 1e-3)); if (len(out.vel) > 2000) out.vel = {0, 0, 0}; prev = out.at; out.yaw = in.yaw; out.pitch = in.pitch;
@@ -107,7 +120,7 @@ struct Eye {
 EX(rigNew) Eye* rigNew() { Eye* r = (Eye*)halloc(sizeof(Eye)); memset((void*)r, 0, sizeof *r); r->chased = -9; r->near_ = 1; r->up = {0, 1, 0}; r->out.q = {0, 0, 0, 1}; return r; }
 EX(rigEnd) void rigEnd(Eye* r) { hfree(r); }
 // what it has is let go of (forget: Eye::LIVE...); shaken by so much more
-EX(rigForget) void rigForget(Eye* r, int forget) { r->has &= ~forget; }
+EX(rigForget) void rigForget(Eye* r, int forget) { r->forget(forget); }
 EX(rigShake) void rigShake(Eye* r, double a) { r->out.shake = lo(2, r->out.shake + a); }
 EX(rigIn) double* rigIn(Eye* r) { return &r->in.dt; }
 EX(rigOut) double* rigOut(Eye* r) { return &r->out.at.x; }

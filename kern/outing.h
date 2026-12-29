@@ -59,7 +59,7 @@ static bool street(const Making& W, Spot& s, double k) {
   const nature::Roadside& L = W.data->more->side; if (!L.starts) return false; const double* q = L.start; s.x = q[0]; s.z = q[1]; s.fwd = {q[2], 0, q[3]}; s.road = true; s.found = !L.city; return true; /* (as roadside.h has it. A city's: about where its own lanes are looked for, once they are in) */
 }
 // a street's start in the new roads: their own lane there, once it's in -> whether it is now, and wasn't
-static bool lane(Spot& s) { if (!s.road || s.found) return false; double o[6]; if (!ways::start(s.x, s.z, o, s.sees ? s.to : 0)) return false; s.found = true; s.x = o[0]; s.z = o[2]; s.fwd = {o[3], 0, o[4]}; return true; }
+static bool lane(Spot& s) { if (!s.road || s.found) return false; double o[6]; if (!ways::start(s.x, s.z, o, s.sees ? s.to : 0)) return false; s.found = true; s.x = o[0]; s.over = o[1]; s.z = o[2]; s.fwd = {o[3], 0, o[4]}; return true; }
 static const char* const STARTS[] = {"runway", "air", "water", "approach", "pad", "park", "road", "evel", "marina", "waterpark"}; // (starts.h's, in its order: src/startChoice.js IDS)
 
 struct Flying {
@@ -110,7 +110,7 @@ struct Flying {
   Peers* together() const { return S->B->take<border::Online>().on != 0 ? S->B->its<Peers>(border::Online::NO) : 0; } // (the others, in a session)
   // put where it starts, on the ground or the water
   void stand(Vehicle& A) const {
-    double x = at.x, z = at.z, way = at.heading; if (at.road) { x -= at.fwd.x * 12 * at.slot; z -= at.fwd.z * 12 * at.slot; way = jatan2(-at.fwd.x, -at.fwd.z); } made::spawn(A, x, z, way, 0, false, 0, 0);
+    double x = at.x, z = at.z, way = at.heading; if (at.road) { x -= at.fwd.x * 12 * at.slot; z -= at.fwd.z * 12 * at.slot; way = jatan2(-at.fwd.x, -at.fwd.z); } made::spawn(A, x, z, way, 0, false, 0, 0, at.sees && at.found ? at.over + .5 : INF);
     if (at.spawn == starts::SPAWN_STAND) A.h.xy += at.over - groundAt(x, z, INF).h - 0.031; /* (on a roof: just touching its deck, no first moment in the air to spin a rotor up) */
   }
   bool seated() const { return at.spawn == starts::SPAWN_PARK || (at.spawn == starts::SPAWN_RUNWAY && start != starts::AIR && start != starts::APPROACH); } // (it starts on the ground)
@@ -123,7 +123,7 @@ struct Flying {
   bool settled() {
     if (!seated()) return false; Vehicle A = vehicleAt(d, n); const bool found = lane(at); if (!found && ab(groundAt(from.x, from.z, INF).h - at.ground) <= 0.001) return false;
     FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; if (at.spawn == starts::SPAWN_PARK) stand(A); else { const Making::Strip& Y = theMaking().strip[strip]; starts::seat(A, starts::RUNWAY, Y.x, Y.len, Y.h, spins, tail, wings, at.slot); }
-    from = V(A.h, x); at.ground = groundAt(from.x, from.z, INF).h; for (int k = 0; k < A.nw; k++) A.Wh[k].comp = A.Wh[k].contact = 0; return true;
+    from = V(A.h, x); at.ground = groundAt(from.x, from.z, INF).h; for (int k = 0; k < A.nw; k++) A.Wh[k].comp = A.Wh[k].contact = 0; eye->forget(Eye::LIVE); return true;
   }
   // what the frame knows of each part (play.h) -> whether any of them smokes
   bool facts(const bench::Part* P, const i32* row, int np, bool running) {

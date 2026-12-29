@@ -12,5 +12,5 @@ export function roadStart(w, k = null) {
 }
 function found(w, [x, z, fx, fz, lane, d], to = null, msg = '') {
   const f = new THREE.Vector3(fx, 0, fz), S = { id: 'road', pos: new THREE.Vector3(x, 0, z), heading: Math.atan2(-fx, -fz), lane, msg, at: (slot) => S.pos.clone().addScaledVector(f, -12 * slot), dist: Math.round(d) };
-  S.found = false; S.look = () => { if (S.found || !w.squares || w.squares.gone) return false; const q = w.squares.startNear(x, z, to); if (!q) return false; S.found = true; S.pos.set(q.x, 0, q.z); f.set(q.fx, 0, q.fz); S.heading = Math.atan2(-q.fx, -q.fz); return true; }; S.look(); return S;
+  S.found = false; S.look = () => { if (S.found || !w.squares || w.squares.gone) return false; const q = w.squares.startNear(x, z, to); if (!q) return false; S.found = true; S.pos.set(q.x, 0, q.z); if (to) S.on = q.y + 0.5; f.set(q.fx, 0, q.fz); S.heading = Math.atan2(-q.fx, -q.fz); return true; }; S.look(); return S;
 }

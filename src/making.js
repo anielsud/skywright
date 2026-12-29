@@ -164,7 +164,7 @@ export function making(G, run) {
     else if (pick.spawn === 'stand') { // standing on it (just touching: no first airborne frame to spin a rotor up), engines off
       ac.spawn(env, site.pos, site.heading); ac.x.y += site.y - env.groundAt(site.pos.x, site.pos.z).h - 0.031; ac.syncVisual();
     } else if (pick.spawn === 'park') { // facing the way to go; online, the others line up behind
-      ac.spawn(env, park.at(slot), park.heading); if (park.msg) parkMsg = park.msg;
+      ac.spawn(env, park.at(slot), park.heading, park.on != null ? { on: park.on } : {}); if (park.msg) parkMsg = park.msg;
     } else if (pick.spawn === 'runway') { putAt(ac, env, world, 'runway', rwy, st, slot); }
     else if (pick.spawn === 'pad') padSpawn(ac, world.pad, env);
     else if (pick.spawn === 'water') { const w = pick.at; ac.spawn(env, w.pos || w, w.heading || 0); }
@@ -178,7 +178,7 @@ export function making(G, run) {
     // no square changes. And only if the ground under it did change: else the vehicle stays as the warm-up's steps settled
     // it, its gear compressed as it rests. Seated again, it's a fresh seat: the gear unloaded, as Aircraft.spawn leaves a new one.)
     const sx = ac.x.x, sz = ac.x.z, ground0 = env.groundAt(sx, sz).h, reseat = ['park', 'runway'].includes(pick.spawn) && start !== 'air' && start !== 'approach'
-      ? () => { if (!park?.look?.() && Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
+      ? () => { if (!park?.look?.() && Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); rig.fresh(); /* (the camera too: a bridge's deck is tens of metres over the land it stood on till now) */ for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
     if (start === 'air' || start === 'approach') { // (on the runway's line, high enough to clear the hills, or on a glide path that clears the ground)
       const at = putAt(ac, env, world, start, rwy, st, slot); ctl.setThrottle(at.throttle); if (start === 'approach') F_approach = { s: at.s, x: rwy.x, name: at.s > 0 ? rwy.name : rwy.back || rwy.name };
     } else ctl.setThrottle(0);

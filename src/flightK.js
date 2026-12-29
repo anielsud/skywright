@@ -129,7 +129,7 @@ export const substep = (ac, dt, env) => told(ac, run(ac, env, true, (K, p, c) =>
 export const damage = (ac, part, amount) => told(ac, run(ac, null, false, (K, p, c) => K.E.damage(p, c, part, amount)));
 export const breakOff = (ac, part, why) => told(ac, run(ac, null, false, (K, p, c) => K.E.breakPart(p, c, part, Math.max(0, WHY.indexOf(why)))));
 export const real = (ac, R) => { run(ac, null, false, (K, p, c) => K.E.real(p, c, modeOf(R))); };
-export const spawn = (ac, env, x, z, heading, pitch, air, y, speed) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; run(ac, env, false, (K, p, c) => K.E.spawn(p, c, x, z, heading, pitch, air ? 1 : 0, y, speed)); };
+export const spawn = (ac, env, x, z, heading, pitch, air, y, speed, on = Infinity) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; run(ac, env, false, (K, p, c) => K.E.spawn(p, c, x, z, heading, pitch, air ? 1 : 0, y, speed, on)); };
 // at the runway's start, in the air on its line, or on its way in to land (kern/starts.h seat; start: stSeat's) -> [which end of the runway, the throttle it starts with]
 export const seat = (ac, env, start, rwy, h, flags, stall, slot) => { ac._f[H.oWave] = env.waveAmp ?? 0.08; let o; run(ac, env, false, (K, p, c) => { const at = K.E.stSeat(p, c, start, rwy.x, rwy.len, h, flags, stall, slot) >>> 0; o = [...new Float64Array(K.E.memory.buffer, at, 2)]; }); return o; };
 export const rest = (ac, env) => { run(ac, env, false, (K, p, c) => K.E.rest(p, c)); };

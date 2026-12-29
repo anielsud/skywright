@@ -114,7 +114,7 @@ EX(bits) V3* bits() { return FL.BITS; }
 EX(madeGists) int madeGists(const double* g, int n, const double* p, int np) { AtHome s; double* a = (double*)halloc(n * sizeof(made::Gist)), *b = (double*)halloc(np * 24 + 8); memcpy(a, g, n * sizeof(made::Gist)); memcpy(b, p, np * 24); made::GISTS = (const made::Gist*)a; made::POINTS = (const V3*)b; return sizeof(made::Gist) / 8; }
 EX(made) made::Made* madeOf(const bench::Part* p, int n, int mode) { return made::made(p, n, mode); }
 EX(real) void real(double* d, const i32* n, int mode) { made::real(vehicleAt(d, n).h, mode); }
-EX(spawn) void spawn(double* d, const i32* n, double x, double z, double heading, double pitch, int air, double y, double speed) { Vehicle A = vehicleAt(d, n); made::spawn(A, x, z, heading, pitch, air, y, speed); }
+EX(spawn) void spawn(double* d, const i32* n, double x, double z, double heading, double pitch, int air, double y, double speed, double on) { Vehicle A = vehicleAt(d, n); made::spawn(A, x, z, heading, pitch, air, y, speed, on); }
 EX(rest) void rest(double* d, const i32* n) { Vehicle A = vehicleAt(d, n); made::rest(A); }
 // the box of each part (none: infinite), six numbers; tyres: its wheels too
 EX(partBoxes) V3* partBoxes(double* d, const i32* n, int tyres) { /* (no areset: a body falling on it may be asking, its own numbers in there) */ Vehicle A = vehicleAt(d, n); V3* o = anew<V3>(A.np * 2 + 1); for (int k = 0; k < A.np; k++) made::boxOf(A, k, tyres, o[k * 2], o[k * 2 + 1]); return o; }
