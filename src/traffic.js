@@ -46,7 +46,7 @@ export const mergeByMaterial = (root, skip) => runGen(mergeByMaterialGen(root, s
 
 
 const FLOCKS = 7; // (kern/abroad.h)
-// a flock, for what listens to it (worldsound.js): its middle, how many are left of it, and where one of those is
+// a flock, for what listens to it (kern/heard.h): its middle, how many are left of it, and where one of those is
 class Flock {
   constructor(T, k) { this.T = T; this.k = k; this.seagull = T.vehicles.K.gulls(k); this.at = new THREE.Vector3(); this.one = new THREE.Vector3(); }
   get c() { return this.T.vehicles.K.flockAt(this.k, this.at); }

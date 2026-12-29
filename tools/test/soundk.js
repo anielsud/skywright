@@ -1,6 +1,7 @@
-// Node suite: what a flight sounds like (kern/sound.h, src/soundK.js, over the border, src/audio.js), into a stand-in audio context that writes down every call: scripted flights of each kind of vehicle
-// and one on foot, each heard to do what it is for, every number finite. Then with the border late: the same calls that many frames later, none lost or doubled however they come. Then what goes
-// wrong in a page (no audio yet, hidden, a flight ended with its loops on), the engines' catch times against their recordings' real lengths, and the lists the two sides name sounds by.
+// Node suite: what a flight sounds like. The rules (kern/sound.h, src/soundK.js), over the border, through the page (src/audio.js), to the speaker that makes the samples (kern/speaker.cpp): scripted flights of
+// each kind of vehicle and one on foot, each told to do what it is for and made into sound that is whole. With the border late: the same messages that many frames later, none lost or doubled however they come.
+// What goes wrong in a page (no audio yet, hidden, a flight ended with its loops on). The speaker alone: what is far or hidden by what is louder isn't made, how loud things are by how far, no clicks.
+// The engines' catch times against their recordings' real lengths, and the lists the two sides name sounds by.
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -13,11 +14,12 @@ import { linkWasm } from '../../src/linkWasm.js';
 import { late } from '../../src/linkLate.js';
 import { PlayPart as PlayK, SoundsPart, soundOf, engineKinds } from './pieces.js';
 import { WorldK, noWorld } from '../../src/worldK.js';
-import { Audio } from '../../src/audio.js';
-import { CLIPS, VOICES } from '../../src/soundClips.js';
+import { Audio, NAMES } from '../../src/audio.js';
+import { CLIPS, OWN_CLIPS, VOICES } from '../../src/soundClips.js';
+import { WASM } from '../../vendor/kern/speaker.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['kern/sound.h', 'kern/engines.h', 'kern/border/sound.h', 'kern/heard.h', 'src/audio.js', 'src/soundK.js', 'src/soundClips.js', 'src/worldsound.js', 'src/motorSound.js', 'src/playK.js', 'tools/test/pieces.js', 'tools/test/soundk.js'] };
+export const nodeSuite = { files: ['kern/speaker.cpp', 'kern/soundRow.h', 'vendor/kern/speaker.js', 'src/speakerWorklet.js', 'kern/sound.h', 'kern/engines.h', 'kern/border/sound.h', 'kern/heard.h', 'src/audio.js', 'src/soundK.js', 'src/soundClips.js', 'src/motorSound.js', 'src/playK.js', 'tools/test/pieces.js', 'tools/test/soundk.js'] };
 
 // ---- the recordings: how long each is (Ogg Opus: the last page's sample count less the pre-skip, at 48 kHz)
 const lengths = new Map();
@@ -26,97 +28,53 @@ function seconds(name) {
   const s = (Number(b.readBigUInt64LE(last + 6)) - b.readUInt16LE(head + 10)) / 48000; lengths.set(name, s); return s;
 }
 
-// ---- an audio context that plays nothing and writes down every call
-const CLOCK = { now: 0 }; let LOG = null, BAD = ''; // (this frame's: { calls: Set of params and nodes called, sources: started })
-class Param {
-  constructor(v = 0) { this.v = v; this.calls = []; this.stamp = null; }
-  get value() { return this.v; } set value(v) { this.v = v; this.note('value', v); }
-  note(...c) { if (!BAD && c.some((x) => typeof x === 'number' && !Number.isFinite(x))) BAD = c.join(' '); if (!LOG) return; if (this.stamp !== LOG) { this.stamp = LOG; this.calls = []; LOG.params.push(this); } const was = this.calls.at(-1); if (!(c[0] === 'value' && was?.[0] === 'value' && was[1] === c[1])) this.calls.push(c); }
-  setTargetAtTime(v, t, tc) { this.v = v; this.note('to', v, t - CLOCK.now, tc); } setValueAtTime(v, t) { this.v = v; this.note('at', v, t - CLOCK.now); }
-  linearRampToValueAtTime(v, t) { this.note('line', v, t - CLOCK.now); } exponentialRampToValueAtTime(v, t) { this.note('exp', v, t - CLOCK.now); } cancelScheduledValues(t) { this.note('cancel', t - CLOCK.now); }
-}
-const PARAMS = { gain: ['gain'], biquad: ['frequency', 'Q', 'gain', 'detune'], convolver: [], compressor: ['threshold', 'knee', 'ratio', 'attack', 'release'], analyser: [], source: ['playbackRate', 'detune'], osc: ['frequency', 'detune'], shaper: [], delay: ['delayTime'], listener: [], end: [],
-  panner: ['positionX', 'positionY', 'positionZ'] };
-class Node {
-  constructor(kind) { this.kind = kind; this.to = null; for (const p of PARAMS[kind]) this[p] = new Param(p === 'playbackRate' ? 1 : 0); }
-  connect(to) { this.to ||= to; return to; } disconnect() { this.off = true; }
-  start(t = 0) { if (LOG) { this.t0 = t ? t - CLOCK.now : 0; LOG.sources.push(this); } } stop(t) { if (t === undefined) { if (LOG) LOG.stops.push(this); } else this.t1 = t - CLOCK.now; }
-  setPeriodicWave() { this.type = 'periodic'; } getFloatTimeDomainData() {}
-}
-class Ctx {
+// ---- a speaker, with recordings of its own (each a hiss, or for a loop a hum: Node can't open the real ones), and what was said to it written down
+const RATE = 48000, TO = { row: 0, shot: 1, burst: 2, tone: 3, sweep: 4, start: 10, stop: 11, bird: 12, boom: 13, far: 14, mix: 20, quiet: 21, flight: 22, over: 23 };
+const AT = { lp: 9, air: 12, beds: 44, eng: 74, shore: 704, world: 709 }, ROW = 45, BEDS = ['wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop'];
+let MODULE = null;
+export class Speaker {
   constructor() {
-    this.state = 'running'; this.sampleRate = 100; this.destination = new Node('end'); const L = (this.listener = new Node('listener')); for (const a of ['position', 'forward', 'up']) for (const c of 'XYZ') L[a + c] = new Param();
+    const E = (this.E = new WebAssembly.Instance((MODULE ||= new WebAssembly.Module(Buffer.from(WASM, 'base64'))), { env: { clock: () => 0 } }).exports); this.p = E.skNew(RATE, 7); this.m = E.halloc(8192); this.o = E.halloc(8 * 4800); this.log = []; let s = 1;
+    const n = RATE >> 1, hum = (k) => Int16Array.from({ length: n }, (_, i) => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return 3000 * Math.sin((i / n) * 2 * Math.PI * (200 + 10 * k)) + ((s >>> 16) - 32768) * 0.05; }); this.ids = [];
+    NAMES.forEach((name, k) => { if (!name) return; const at = E.skRoom(this.p, k, n); new Int16Array(E.memory.buffer, at, n).set(hum(k % 7)); E.skClip(this.p, k, n); this.ids.push(k); });
   }
-  get currentTime() { return CLOCK.now; } resume() { this.state = 'running'; }
-  createGain() { return new Node('gain'); } createBiquadFilter() { return new Node('biquad'); } createConvolver() { return new Node('convolver'); } createDynamicsCompressor() { return new Node('compressor'); }
-  createAnalyser() { return new Node('analyser'); } createBufferSource() { return new Node('source'); } createOscillator() { return new Node('osc'); } createWaveShaper() { return new Node('shaper'); }
-  createDelay() { return new Node('delay'); } createPanner() { return new Node('panner'); } createPeriodicWave() { return {}; }
-  createMediaElementSource() { return new Node('source'); }
-  createBuffer(channels, n, sampleRate) { const d = Array.from({ length: channels }, () => new Float32Array(n)); return { duration: n / sampleRate, getChannelData: (c) => d[c] }; }
+  tell(...m) { this.log?.push(m); new Float32Array(this.E.memory.buffer, this.m, m.length).set(m); this.E.skTold(this.p, this.m, m.length); }
+  row(a) { this.tell(TO.row, ...a); }
+  run(s) { const all = []; for (let n = Math.round(s * RATE); n > 0; n -= 4800) { const k = Math.min(n, 4800); this.E.skRender(this.p, this.o, k); all.push(...new Float32Array(this.E.memory.buffer, this.o, k * 2)); } return all; }
+  voices() { return this.E.skAsk(this.p, 2); }
 }
-// an audio with every clip `clips` loaded, its nodes made
-function started(audio, clips = CLIPS) {
-  audio.init(); for (const n of clips) if (n) audio.buffers[n] = { name: n, duration: seconds(n) }; audio.samplesLoading = false;
-  audio.trk = Object.fromEntries(['hangar', 'cruise', 'mission'].map((k) => [k, { el: { play: async () => {}, pause() {} }, g: audio.gain(0), on: false, level: 0 }])); return audio;
+const rms = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length), dB = (x) => 20 * Math.log10(rms(x) + 1e-9);
+// what a message is about, by name
+function namesOf(m) {
+  if (m[0] === TO.shot || m[0] === TO.far) return [NAMES[m[1]]]; if (m[0] !== TO.row) return [Object.keys(TO).find((k) => TO[k] === m[0]) || `kind ${m[0]}`];
+  const x = m.slice(1), out = BEDS.filter((_, i) => x[AT.beds + 2 * i] > 0); VOICES.forEach((v, k) => { const r = x.slice(AT.eng + k * ROW, AT.eng + (k + 1) * ROW); if (r[0] && r[21] > 0) out.push(v); }); for (let k = 0; k < 12; k++) if (x[AT.world + k * 15 + 1]) out.push(CLIPS[x[AT.world + k * 15 + 2]]); return out;
 }
+const Q = (m) => m.map((x) => (Number.isNaN(x) ? 'n' : Math.round(x * 1e5) / 1e5)).join();
+// the page's audio with that for its speaker, allowed to play
+function started(audio) { const p = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, cancelScheduledValues() {} }), gain = () => ({ gain: p(), connect() {} }); audio.ctx = { state: 'running', currentTime: 0, createGain: gain }; audio.musBus = gain(); audio.musDuck = gain(); audio.out = new Speaker(); audio.setTrack = () => true; audio.applyMix(0); for (const n of NAMES) if (n) audio.buffers[n] = true; if (audio.flight) audio.out.tell(TO.flight, audio.running ? 1 : 0); return audio; }
 
-// ---- what a frame's calls were, so that two can be held against each other: every node an audio holds on to by its name there, and what starts and stops
-function named(audio) {
-  const names = new Map(), seen = new Set(), walk = (v, path) => {
-    if (!v || typeof v !== 'object' || seen.has(v)) return; seen.add(v);
-    if (v instanceof Node) { if (!names.has(v)) { names.set(v, path); for (const p in v) if (v[p] instanceof Param) names.set(v[p], `${path}.${p}`); } return; }
-    if (![Object, Array].includes(v.constructor) && !['Audio', 'Spot'].includes(v.constructor.name)) return;
-    for (const k in v) if (!['ctx', 'buffers', 'link', 'here', 'waiting', 'A', 'traffic', 'S', 'others'].includes(k)) walk(v[k], path ? `${path}.${k}` : k);
-  };
-  walk(audio, ''); return names;
-}
-const num = (x) => (typeof x === 'number' ? Math.round(x * 1e6) / 1e6 : x);
-function frameLog(audio, log) {
-  const names = named(audio), params = {}, loose = [], sources = [];
-  const chain = (n) => {
-    const out = []; for (let q = n.to; q; q = q.to) {
-      if (q instanceof Param) { out.push('into a param'); break; } if (names.has(q)) { out.push(names.get(q)); break; } if (q.kind === 'end') break;
-      const d = [q.kind]; if (q.type) d.push(q.type); for (const p of PARAMS[q.kind]) { d.push(q[p].v); if (q[p].stamp === log) d.push(q[p].calls); } if (q.kind === 'panner') d.push(q.refDistance, q.rolloffFactor); out.push(d);
-    }
-    return out;
-  };
-  for (const s of log.sources) sources.push([s.kind === 'osc' ? s.type : s.buffer?.name || (s.buffer === audio.brown ? 'brown' : s.buffer === audio.crackle ? 'crackle' : 'white'), !!s.loop, s.kind === 'osc' ? '' : s.playbackRate.v, s.loop ? 0 : s.t0, s.t1 ?? null,
-    PARAMS[s.kind].map((p) => (s[p].stamp === log ? s[p].calls.filter((c) => c[0] !== 'value') : null)), chain(s)]);
-  const used = new Set(); for (const s of log.sources) for (let q = s; q && !(q instanceof Param) && !names.has(q); q = q.to) for (const p of PARAMS[q.kind]) used.add(q[p]);
-  for (const p of log.params) { const n = names.get(p); if (n) params[n] = p.calls; else if (!used.has(p)) { const c = p.calls.filter((x) => x[0] !== 'value'); if (c.length) loose.push(c); } }
-  const set = {}; for (const [q, n] of names) if (q instanceof Node && q.kind === 'panner') set[n] = [q.refDistance, q.rolloffFactor]; // (what isn't a param, on the nodes it holds)
-  return { params, set, sources: sorted(sources), loose: sorted(loose), stops: sorted(log.stops.map((s) => [s.kind, s.buffer?.name || s.type || ''])) };
-}
-const key = (x) => JSON.stringify(x, (k, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)), sorted = (L) => L.map((x) => [key(x), x]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map((x) => x[1]);
-// -> where they differ (numbers to float32's worth), or ''
-function differ(a, b, at) {
-  if (typeof a === 'number' && typeof b === 'number') return a === b || (a !== a && b !== b) || Math.abs(a - b) <= 1e-5 + 1e-6 * Math.abs(a) ? '' : `${at}: ${b}, not ${a}`;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b ? '' : `${at}: ${JSON.stringify(b)}, not ${JSON.stringify(a)}`;
-  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = differ(a[k], b[k], `${at}.${k}`); if (d) return d.slice(0, 400); }
-  return '';
-}
-
+const CLOCK = { now: 0 };
 // ---- the flights: each its vehicle, how it starts, what the pilot does in frame i; must: what has to have been heard (or it tested nothing)
 const DT = [1 / 60, 1 / 60, 0.022, 0.07, 0.1, 1 / 120], on = (o) => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0, gas: 0, rev: 0, hand: 0, brake: 0, ...o }), wave = (i, a, b) => Math.sin(i / a) * b;
 // started from the runway, opened up, flown, throttled shut and parked till the engines stop, and started again
 const propeller = (i) => on({ throttle: i < 30 ? 0 : i < 700 ? (i % 260 < 200 ? 1 : 0.2) : 0, pitch: i > 260 && i < 420 ? 0.35 : wave(i, 40, 0.1), roll: i > 420 && i < 640 ? wave(i, 50, 0.6) : 0, brake: i >= 700 ? 1 : 0 });
 const parked = { at: 800, again: 1150 };
 const RUNS = [
-  { id: 'a piston plane', car: 'Kestrel', world: 'islands', n: 1300, c: (i) => (i < 800 ? propeller(i) : on({ throttle: i > 1150 ? 1 : 0, brake: 1 })), stopAt: parked, must: ['eng_start_piston', 'eng_stop_piston', 'eng_piston_idle', 'bump', 'wind_ext'] },
-  { id: 'a radial plane', car: 'Tempest', world: 'lauterbrunnen', n: 1100, c: propeller, stopAt: parked, must: ['eng_start_piston', 'eng_radial_high'] },
-  { id: 'a turboprop with jets', car: 'Centipede', world: 'canyon', n: 900, c: propeller, must: ['eng_spool', 'eng_turboprop_ext'] },
-  { id: 'an airliner', car: 'Jumbo', world: 'islands', n: 900, air: true, c: (i) => on({ throttle: i < 450 ? 1 : 0.1, pitch: wave(i, 60, 0.3), roll: wave(i, 90, 0.4) }), must: ['eng_fan_idle', 'eng_jet_high'] },
-  { id: 'a fighter', car: 'Viper', world: 'canyon', n: 900, c: (i) => on({ throttle: i < 20 ? 0 : 1, pitch: i > 500 ? wave(i, 25, 0.9) : i > 380 ? 0.3 : 0 }), must: ['eng_start_jet', 'eng_jet_ab'] },
-  { id: 'a helicopter', car: 'Dragonfly', world: 'islands', n: 900, c: (i) => on({ throttle: i > 30 ? 0.8 : 0, pitch: i > 400 ? -0.2 : 0, roll: i > 400 ? wave(i, 60, 0.3) : 0, yaw: wave(i, 80, 0.3) }), must: ['eng_rotor_idle', 'periodic'] },
-  { id: 'a rocket', car: 'Rocket', world: 'islands', n: 700, pad: true, c: (i) => on({ throttle: i > 60 ? 1 : 0, pitch: i > 500 ? 0.2 : 0 }), must: ['eng_rocket'] },
-  { id: 'a car', car: 'Dune Buggy', world: 'nyc', n: 900, c: (i) => on({ gas: i < 30 || i % 300 > 240 ? 0 : 1, rev: i % 300 > 260 ? 1 : 0, roll: wave(i, 50, 0.9), hand: i % 200 > 185 ? 1 : 0 }), must: ['periodic', 'roll_runway'] },
-  { id: 'a bike', car: 'Dirt Bike', world: 'canyon', n: 700, c: (i) => on({ gas: i < 20 ? 0 : i % 250 < 200 ? 1 : 0, roll: wave(i, 60, 0.3) }), must: ['periodic', 'roll_'] },
-  { id: 'a boat', car: 'Speedboat', world: 'islands', n: 700, water: true, c: (i) => on({ gas: i < 20 ? 0 : i % 300 < 240 ? 1 : 0, roll: wave(i, 70, 0.5) }), must: ['periodic', 'wind_ext'] },
-  { id: 'on foot', car: 'Kestrel', world: 'lauterbrunnen', n: 700, foot: true, c: () => on({}), must: ['amb_', 'brown'] },
+  { id: 'a piston plane', car: 'Kestrel', world: 'islands', n: 1300, c: (i) => (i < 800 ? propeller(i) : on({ throttle: i > 1150 ? 1 : 0, brake: 1 })), stopAt: parked, must: ['eng_start_piston', 'eng_stop_piston', 'piston', 'bump', 'wind_ext'] },
+  { id: 'a radial plane', car: 'Tempest', world: 'lauterbrunnen', n: 1100, c: propeller, stopAt: parked, must: ['eng_start_piston', 'radial'] },
+  { id: 'a turboprop with jets', car: 'Centipede', world: 'canyon', n: 900, c: propeller, must: ['eng_spool', 'turboprop'] },
+  { id: 'an airliner', car: 'Jumbo', world: 'islands', n: 900, air: true, c: (i) => on({ throttle: i < 450 ? 1 : 0.1, pitch: wave(i, 60, 0.3), roll: wave(i, 90, 0.4) }), must: ['fan', 'wind_ext'] },
+  { id: 'a fighter', car: 'Viper', world: 'canyon', n: 900, c: (i) => on({ throttle: i < 20 ? 0 : 1, pitch: i > 500 ? wave(i, 25, 0.9) : i > 380 ? 0.3 : 0 }), must: ['eng_start_jet', 'jet'] },
+  { id: 'a helicopter', car: 'Dragonfly', world: 'islands', n: 900, c: (i) => on({ throttle: i > 30 ? 0.8 : 0, pitch: i > 400 ? -0.2 : 0, roll: i > 400 ? wave(i, 60, 0.3) : 0, yaw: wave(i, 80, 0.3) }), must: ['rotor'] },
+  { id: 'a rocket', car: 'Rocket', world: 'islands', n: 700, pad: true, c: (i) => on({ throttle: i > 60 ? 1 : 0, pitch: i > 500 ? 0.2 : 0 }), must: ['rocket'] },
+  { id: 'a car', car: 'Dune Buggy', world: 'nyc', n: 900, c: (i) => on({ gas: i < 30 || i % 300 > 240 ? 0 : 1, rev: i % 300 > 260 ? 1 : 0, roll: wave(i, 50, 0.9), hand: i % 200 > 185 ? 1 : 0 }), must: ['v8', 'roll_runway'] },
+  { id: 'a bike', car: 'Dirt Bike', world: 'canyon', n: 700, c: (i) => on({ gas: i < 20 ? 0 : i % 250 < 200 ? 1 : 0, roll: wave(i, 60, 0.3) }), must: ['dirtbike', 'roll_'] },
+  { id: 'a boat', car: 'Speedboat', world: 'islands', n: 700, water: true, c: (i) => on({ gas: i < 20 ? 0 : i % 300 < 240 ? 1 : 0, roll: wave(i, 70, 0.5) }), must: ['outboard', 'wind_ext'] },
+  { id: 'on foot', car: 'Kestrel', world: 'lauterbrunnen', n: 700, foot: true, c: () => on({}), must: ['amb_', 'burst'] },
 ];
 const LATE = ['a piston plane', 'a car', 'a helicopter'];
 export const cases = () => [...RUNS.map((r) => ({ id: r.id, run: r.id, world: r.world, cost: 4 })), ...RUNS.filter((r) => LATE.includes(r.id)).map((r) => ({ id: `${r.id}, the border late`, run: r.id, late: true, world: r.world, cost: 6 })),
-  { id: 'lists and catch times', what: 'lists', cost: 1 }, { id: 'a page that goes wrong', what: 'traps', world: 'islands', cost: 4 }];
+  { id: 'lists and catch times', what: 'lists', cost: 1 }, { id: 'the speaker', what: 'speaker', cost: 2 }, { id: 'a page that goes wrong', what: 'traps', world: 'islands', cost: 4 }];
 
 // what happens besides the flying, at these frames (the same told to both): [frame, what, ..]
 const SCRIPT = [[60, 'play', 'warn'], [90, 'play', 'gear'], [110, 'play', 'flaps'], [130, 'thunder', 0.8, 1.5], [150, 'strain'], [170, 'hit', { power: 0.9, material: 'metal' }], [180, 'hit', { power: 0.3, material: 'wood', glass: true }], [200, 'hit', { power: 0.7, material: 'glass' }], [210, 'hit', { power: 0.6 }],
@@ -156,11 +114,10 @@ async function fly(r, design, o) {
   } finally { Math.random = was; }
 }
 
-// ---- the tape, heard one way. how: the frames the border is late; o.noInit, o.at(i, T): a page's troubles -> a log a frame
+// ---- the tape, heard one way. how: the frames the border is late; o.noInit, o.at(i, T): a page's troubles -> each frame's messages; o.sounds: made into samples too
 async function hear(tape, how, o = {}) {
-  const { r, world, T, design, frames } = tape, timers = [], real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, random: Math.random, now: performance.now, window: globalThis.window, fetch: globalThis.fetch }, W = world.W;
-  CLOCK.now = 10; performance.now = () => CLOCK.now * 1000; Math.random = () => 0.5; globalThis.window = { AudioContext: Ctx }; globalThis.fetch = (u, ...a) => (String(u).startsWith('assets/sfx') ? Promise.reject(new Error('no clips to fetch here')) : real.fetch(u, ...a)); globalThis.dice = seeded(SEED);
-  globalThis.motorSeed = (k) => ((((SEED * 4294967296) >>> 0) ^ Math.imul(VOICES.indexOf('dirtbike') + k + 1, 2654435761)) >>> 0); // (as kern/sound.h motorVoice)
+  const { r, world, T, design, frames } = tape, timers = [], real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, random: Math.random, now: performance.now,  }, W = world.W;
+  CLOCK.now = 10; performance.now = () => CLOCK.now * 1000; Math.random = () => 0.5;
   const out = []; let K, effects, ac, sounds, audio; for (const M of [WorldK.of(world), noWorld()]) M.E.rdChance(77);
   try {
     ac = new Aircraft(structuredClone(design), REALISM.arcade); ac.spawn({ ...(await import('./node/world.mjs').then((m) => m.worldAt(r.world))).env }, tape.start, 0); effects = new Effects({ flash: false, world }); K = new PlayK({ world, ac, effects, traffic: T, running: !!r.air });
@@ -168,12 +125,12 @@ async function hear(tape, how, o = {}) {
     const link = makeLink(), straight = linkWasm(), way = how ? late(straight, how, o.rnd || (() => 0.99)) : straight; await link.open(way); sounds = new SoundsPart(); sounds.open(way, (SEED * 4294967296) >>> 0); audio.attach(link);
     if (!o.noInit) started(audio);
     const frame = () => { audio.tell(); link.frame(); audio.frame(); }; for (let k = 0; k < 12; k++) frame(); // (as main.js has a frame) (the menus: the game hears what's loaded)
-    const begin = () => { const flight = audio.newFlight(!!r.air); sounds.begin(flight, !!r.air, world, T); audio.worldVoices(); /* (made now; the page's own are made at their first frame) */ };
+    const begin = () => { const flight = audio.newFlight(!!r.air); sounds.begin(flight, !!r.air, world, T); };
     globalThis.setTimeout = (f, ms) => { const t = { at: CLOCK.now + ms / 1000, f }; timers.push(t); return t; }; globalThis.clearTimeout = (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); };
     begin();
     const T_ = { audio, ac, sounds, link, begin, cam };
     for (let i = 0; i < frames.length + (o.tail || 0); i++) {
-      const F = frames[i], dt = F ? F.dt : 1 / 30; CLOCK.now += dt; const log = (LOG = { params: [], sources: [], stops: [] });
+      const F = frames[i], dt = F ? F.dt : 1 / 30; CLOCK.now += dt; if (audio.out) audio.out.log = [];
       for (let k = 0; k < timers.length; k++) if (timers[k].at <= CLOCK.now) timers.splice(k--, 1)[0].f();
       sounds.now();
       o.at?.(i, T_);
@@ -199,41 +156,78 @@ async function hear(tape, how, o = {}) {
         sounds.frame(K, cam, { cockpit, dt, airspeed, stall, rain, loc: world.loc.id, night, day, g, at: F.at, fwd: F.fwd, gone: dead, mission, players: [] });
       }
       frame();
-      LOG = null; out.push(o.light ? { calls: log.params.length + log.sources.length, sources: log.sources.map((q) => [q.kind === 'osc' ? q.type : q.buffer?.name || (q.buffer === audio.brown ? 'brown' : q.buffer === audio.crackle ? 'crackle' : 'white')]) } : frameLog(audio, log));
+      const said = audio.out?.log || []; out.push(said); if (o.sounds && audio.out) { const x = audio.out.run(dt); for (const v of x) if (!(Math.abs(v) <= 1)) o.sounds.bad = `frame ${i}: ${v}`; o.sounds.loud = Math.max(o.sounds.loud || 0, rms(x)); }
     }
     sounds.end(); audio.endFlight();
-  } finally { world.W = W; Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout, window: real.window, fetch: real.fetch }); performance.now = real.now; Math.random = real.random; LOG = null; K?.end(); effects?.dispose(); ac?.end(); }
+  } finally { world.W = W; Object.assign(globalThis, { setTimeout: real.setTimeout, clearTimeout: real.clearTimeout }); performance.now = real.now; Math.random = real.random; K?.end(); effects?.dispose(); ac?.end(); }
   return out;
 }
-// every name of a thing heard in a flight
-const heardIn = (L) => { const s = new Set(); for (const f of L) for (const x of f.sources) s.add(String(x[0])); return [...s]; };
-// all that started in a flight, in any order (when it was: aside)
-const all = (L) => sorted(L.flatMap((f) => f.sources.filter((s) => !s[1]).map((s) => [s[0], s[2], s[3], s[4]])));
+const bare = (L) => L.map((f) => f.map(Q)); // (a frame's messages, to hold against another's)
+const oneShots = (f) => f.filter((m) => m[0] !== TO.row);
 
 export async function runCase(c, { presets }) {
   const out = [], ok = (name, v, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!v, why: String(why) });
-  if (c.what === 'lists') { lists(ok); return out; }
+  if (c.what === 'lists') { lists(ok); return out; } if (c.what === 'speaker') { speaker(ok); return out; }
   const r = c.what === 'traps' ? RUNS[0] : RUNS.find((q) => q.id === c.run), design = presets.find((p) => p.name === r.car);
   if (c.what === 'traps') { await traps(r, design, presets, ok); return out; }
   if (c.late) {
-    const tape = await fly(r, design, { presets, even: true }); // (even frames: the page's own timers land the same number of frames on)
+    const tape = await fly(r, design, { presets, even: true });
     try {
-      const A = await hear(tape, 0, { tail: 40 }), B = await hear(tape, 3, { tail: 40 }); let bad = '';
-      for (let i = 3; i < A.length && !bad; i++) bad = differ(A[i - 3], B[i], `frame ${i}`);
-      ok('three frames late: the same calls three frames later', !bad && A.length === B.length, bad || `${B.length} frames`);
-      const J = await hear(tape, 3, { tail: 40, rnd: seeded(0.77) }), a = all(A), j = all(J);
-      ok('however late each way: the same started, none lost, none twice', !differ(a, j, 'started') && a.length > 30, differ(a, j, 'started') || `${a.length}`);
+      const A = bare(await hear(tape, 0, { tail: 40 })), B = bare(await hear(tape, 3, { tail: 40 })); let bad = '';
+      for (let i = 8; i < A.length - 40 && !bad; i++) if (A[i - 3].join('|') !== B[i].join('|')) bad = `frame ${i}: ${A[i - 3].map((s) => s.slice(0, 60))} | ${B[i].map((s) => s.slice(0, 60))}`;
+      ok('three frames late: the same said three frames later', !bad && A.length === B.length, bad || `${B.length} frames`);
+      const once = async (how, rnd) => oneShots((await hear(tape, how, { tail: 40, rnd })).flat()).map(Q).sort(), a = await once(0), j = await once(3, seeded(0.77));
+      ok('however late each way: the same one-shots, none lost, none twice', a.length > 30 && a.join('|') === j.join('|'), `${a.length}, ${j.length}: ${a.find((x) => !j.includes(x)) || j.find((x) => !a.includes(x)) || ''}`);
     } finally { tape.T.dispose(); }
     return out;
   }
   const tape = await fly(r, design, { presets });
   try {
-    BAD = ''; const A = await hear(tape, 0, { light: true }), calls = A.reduce((n, f) => n + f.calls, 0);
-    ok('every number to the sound card is finite', !BAD && calls > 5000, BAD || `${A.length} frames, ${calls} calls`);
-    const heard = heardIn(A).join(' '), missing = r.must.filter((m) => !heard.includes(m));
+    const sounds = {}, A = await hear(tape, 0, { sounds }), said = A.flat(); ok('what it is made into is whole, and heard', !sounds.bad && sounds.loud > 0.003, sounds.bad || `the loudest frame ${sounds.loud?.toFixed(4)}, ${said.length} messages`);
+    const heard = [...new Set(said.flatMap(namesOf))].join(' '), missing = r.must.filter((m) => !heard.includes(m));
     ok('it was heard to do what it is for', !missing.length, missing.length ? `not heard: ${missing.join(', ')}; heard ${heard}` : '');
+    ok('its one-shots are finite', oneShots(said).every((m) => m[0] === TO.boom || m[0] === TO.far || m.every(Number.isFinite)), oneShots(said).find((m) => m[0] !== TO.boom && !m.every(Number.isFinite)));
   } finally { tape.T.dispose(); }
   return out;
+}
+
+// ---- the speaker alone
+function speaker(ok) {
+  const row = () => { const x = Array(917).fill(0); x[5] = -1; x[7] = 1; x[AT.lp] = 20000; x[AT.air + 5] = 8; x[AT.air + 22] = NaN; for (let i = 0; i < 15; i++) x[AT.beds + 2 * i + 1] = NaN; x[AT.shore + 3] = 20000; x[AT.shore + 4] = 1; return x; };
+  const put = (x, at, v) => { v.forEach((q, i) => { x[at + i] = q; }); return x; }, engine = (x, out = 3.6) => put(x, AT.eng, [1, 2, 1, 1, 0.03, 0, 0, 8, 12, 8 / 343, 20000, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, out, 0.1]), car = (x, d, side = 0, gen = 1) => put(x, AT.world, [gen, 1, CLIPS.indexOf('veh_road'), -1, side, 0, -d, d / 343, 20000, 1.5, 0.08, 1, 1, 1, 1]);
+  const play = (x, s = 1) => { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(x); S.run(1.5); return { S, x: S.run(s) }; };
+  ok('its row is as long as the border’s', new Speaker().E.skRow() === 917, new Speaker().E.skRow()); ok('its own clips are numbered as the page has them', new Speaker().E.skOwn() === OWN_CLIPS.at, OWN_CLIPS.at);
+  ok('with nothing to play it is silent', rms(play(row()).x) < 1e-6);
+  const near = dB(play(car(row(), 10)).x), far = dB(play(car(row(), 100)).x); ok('ten times as far: some 20 dB quieter', near - far > 17 && near - far < 23, `${near.toFixed(1)}, ${far.toFixed(1)}`);
+  const alone = play(car(row(), 200)).S.voices(), beside = play(engine(car(row(), 200))).S.voices(), close = play(engine(car(row(), 10), 0.5)).S.voices(); ok('a far car is heard when it is quiet, and not made at all beside a running engine', alone === 1 && beside === 0 && close === 1, `${alone}, ${beside}, ${close}`);
+  { const { x } = play(car(row(), 1, 10)), l = rms(x.filter((_, i) => i % 2 === 0)), r = rms(x.filter((_, i) => i % 2)); ok('what is on the right is in the right ear', r > 3 * l && l > 0, `${l.toFixed(4)}, ${r.toFixed(4)}`); }
+  { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(engine(row())); S.run(1); const on = rms(S.run(0.3)); S.tell(TO.quiet); S.run(0.6); S.run(3); const off = rms(S.run(0.3)); ok('hushed: it falls silent, its echo too', on > 0.01 && off < on / 1000, `${on.toFixed(4)}, ${off.toExponential(1)}`); }
+  { // passing by at 60 m/s, and the volumes, the loudness and the place changing: no step from a sample to the next that the sound itself hasn't
+    const S = new Speaker(), steps = (x) => { let m = 0; for (let i = 4; i < x.length; i += 2) m = Math.max(m, Math.abs(x[i] - 2 * x[i - 2] + x[i - 4])); return m; }; S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(engine(car(row(), 3), 0.3)); S.run(1); const still = steps(S.run(0.5)); let moving = 0;
+    for (let i = 0; i < 60; i++) { S.row(engine(car(row(), 3, -60 + i * 2), i % 20 < 10 ? 0.3 : 0.1)); if (i % 15 === 0) S.tell(TO.mix, 1, i % 2 ? 1 : 0.5, 1, 1); moving = Math.max(moving, steps(S.run(1 / 30))); } ok('nothing clicks as it moves and changes', moving < still * 2.5, `${still.toFixed(4)}, ${moving.toFixed(4)}`); }
+  { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 2.5); S.tell(TO.flight, 1); for (let i = 0; i < 90; i++) S.tell(TO.shot, i % 20 + 60, 3, 1, 0.01 * i, 0); const x = S.run(2); ok('ninety crashes at once: it holds', x.every((v) => Math.abs(v) <= 1) && rms(x) > 0.05, rms(x).toFixed(3)); }
+}
+
+// ---- a page that goes wrong
+async function traps(r, design, presets, ok) {
+  const tape = await fly({ ...r, n: 320 }, design, { presets }), shots = (F) => F.flatMap((f) => f.filter((m) => m[0] >= 1 && m[0] < 20));
+  // sound asked for before the browser allows it: nothing, then all of it, nothing piled up
+  const quiet = await hear(tape, 3, { noInit: true, at: (i, T) => { if (i === 120) started(T.audio); } });
+  ok('before the audio is allowed, nothing is said', !quiet.slice(0, 120).flat().length); ok('once it is, the loops come, and nothing of what was missed goes off', quiet.slice(121, 140).flat().some((m) => m[0] === TO.row) && shots(quiet.slice(120, 124)).length < 12, shots(quiet.slice(120, 124)).length);
+  // the page hidden: one-shots are dropped, not saved up; the engines' gates are still worked
+  const hidden = await hear(tape, 0, { at: (i, T) => { if (i === 55) T.audio.ctx.state = 'suspended'; if (i === 200) T.audio.ctx.state = 'running'; } }), gate = [TO.start, TO.stop];
+  ok('hidden: nothing is started', !shots(hidden.slice(56, 200)).filter((m) => !gate.includes(m[0])).length, shots(hidden.slice(56, 200)).slice(0, 3).map((m) => m[0])); ok('shown again: it goes on, with no heap of what was missed', shots([hidden[200]]).length < 6 && hidden[205].some((m) => m[0] === TO.row), hidden[200].length);
+  // a flight ended with its loops on, the border late: all fall silent and nothing of it is said again
+  for (const n of [0, 3]) {
+    const L = await hear(tape, n, { tail: 60, at: (i, T) => { if (i === 319) { T.audio.endFlight(); T.sounds.end(); } } }); ok(`${n} late: a flight ended with its loops on: it is over`, L[319].some((m) => m[0] === TO.over), L[319].map((m) => m[0]));
+    ok(`${n} late: and nothing of it is said after`, !L.slice(320).flat().length, L.slice(320).flat().slice(0, 3).map((m) => m[0]));
+  }
+  // in no flight (the hangar): what the game asks for by name is still heard
+  const off = await hear(tape, 0, { tail: 20, at: (i, T) => { if (i === 319) { T.audio.endFlight(); T.sounds.end(); } if (i === 325) T.sounds.play('click'); } }); ok('in no flight, what is asked for by name is heard', off[325].length > 0, off[325].length);
+  // one flight after another, the first one's sounds still on their way
+  const next = await hear(tape, 3, { at: (i, T) => { if (i === 100) { T.sounds.play('explosion', 1, V()); T.sounds.boom(1.5, V(), false); T.sounds.mission('record', 1, 12, 0.5); } if (i === 101) T.begin(); } }), stray = shots(next.slice(101, 150)).filter((m) => m[0] === TO.boom || /explosion|boom|record|sonic|debris_big/.test(namesOf(m)[0]));
+  ok('another flight’s sounds are not heard in this one', !stray.length, stray.map((m) => namesOf(m)[0]).join());
+  tape.T.dispose();
 }
 
 // ---- the two sides' lists, and the catch times against the recordings
@@ -257,37 +251,3 @@ function lists(ok) {
   });
 }
 
-// ---- a page that goes wrong
-async function traps(r, design, presets, ok) {
-  const tape = await fly({ ...r, n: 320 }, design, { presets }), loopsDown = (audio) => ['piston', 'wind', 'whistle', 'buffet', 'roll', 'stall', 'rain'].filter((k) => audio.voices[k] && audio.voices[k].out.gain.goal);
-  // sound asked for before the browser allows it: nothing, then all of it, nothing piled up
-  const quiet = await hear(tape, 3, { noInit: true, at: (i, T) => { if (i === 120) { started(T.audio); } } });
-  const before = quiet.slice(0, 120).reduce((s, f) => s + f.sources.length, 0), at = quiet[120].sources.filter((s) => !s[1]).length, after = quiet.slice(121, 140).reduce((s, f) => s + Object.keys(f.params).length, 0);
-  ok('before the audio is allowed, nothing sounds', before === 0, before);
-  ok('once it is, the loops come, and nothing of what was missed goes off', after > 100 && quiet.slice(120, 132).every((f) => f.sources.filter((s) => !s[1] && s[3] === 0).length < 12), `${at} at once, ${after} calls`);
-  // the page hidden: one-shots are dropped, not saved up; the engines' gates are still worked
-  const hidden = await hear(tape, 0, { at: (i, T) => { if (i === 55) T.audio.ctx.state = 'suspended'; if (i === 200) T.audio.ctx.state = 'running'; } });
-  const during = hidden.slice(56, 200).flatMap((f) => f.sources.filter((s) => !s[1]));
-  ok('hidden: nothing is started', during.length === 0, `${during.length}: ${during.slice(0, 3).map((s) => s[0]).join()}`);
-  ok('shown again: it goes on, with no heap of what was missed', hidden[200].sources.filter((s) => !s[1]).length < 6 && Object.keys(hidden[205].params).length > 20, hidden[200].sources.length);
-  // a flight ended with its loops on, the border late: all fall silent and nothing of it is heard again (its last frames shake, said here: the flight's own shaking comes and goes about then)
-  const shaking = { ...tape, frames: tape.frames.map((f, i) => (i < 280 ? f : { ...f, hear: f.hear.map((v, k) => (k === 5 ? 0.3 : v)) })) };
-  for (const n of [0, 3]) {
-    let audio = null, on = 0, end = 0;
-    const L = await hear(shaking, n, { tail: 60, at: (i, T) => { if (i === 319) { audio = T.audio; on = loopsDown(T.audio).length; T.audio.endFlight(); T.sounds.end(); end = i; } } });
-    ok(`${n} late: a flight ended with its loops on: they're off`, on > 1 && !loopsDown(audio).length, `${on} on, then ${loopsDown(audio).join()}`);
-    const later = L.slice(end + 1); ok(`${n} late: and nothing of it is heard after`, later.every((f) => !f.sources.length && !Object.keys(f.params).length), JSON.stringify(later.find((f) => f.sources.length || Object.keys(f.params).length)?.params || '').slice(0, 200));
-  }
-  // in no flight (the hangar): what the game asks for by name is still heard
-  let asked = 0; const off = await hear(tape, 0, { tail: 20, at: (i, T) => { if (i === 319) { T.audio.endFlight(); T.sounds.end(); } if (i === 325) { T.sounds.play('click'); asked = i; } } });
-  ok('in no flight, what is asked for by name is heard', off[asked].sources.length > 0, off[asked].sources.length);
-  // one flight after another, the first one's sounds still on their way
-  const next = await hear(tape, 3, { at: (i, T) => { if (i === 100) { T.sounds.play('explosion', 1, V()); T.sounds.boom(1.5, V(), false); T.sounds.mission('record', 1, 12, 0.5); } if (i === 101) T.begin(); } });
-  const stray = next.slice(101, 150).flatMap((f) => f.sources).filter((s) => /explosion|boom|record|sonic|debris_big/.test(s[0]));
-  ok('another flight’s sounds are not heard in this one', !stray.length, stray.map((s) => s[0]).join());
-  // the engine's numbers late but its stop early: once told to stop, its gate only closes
-  const stop = await hear(tape, 3, { rnd: seeded(0.2), at: (i, T) => { if (i === 200) T.sounds.stop(['piston']); } });
-  const gate = stop.slice(200).flatMap((f) => f.params['voices.piston.seq.gain'] || []), k = gate.findIndex((c) => c[0] === 'line' && c[1] === 0), up = gate.slice(k + 1).filter((c) => (c[0] === 'to' || c[0] === 'at' || c[0] === 'line') && c[1] > 0.001);
-  ok('an engine told to stop is not opened again by numbers on their way', k >= 0 && !up.length, `${k}; ${JSON.stringify(up.slice(0, 2))}`);
-  tape.T.dispose();
-}

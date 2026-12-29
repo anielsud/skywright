@@ -30,7 +30,7 @@ FETCHED = "performance.getEntriesByType('resource').map((r) => new URL(r.name).p
 def run(apk, g, P_=None):
     adb, log, do, ok, wait, state, shot = (g[k] for k in ('adb', 'log', 'do', 'ok', 'wait', 'state', 'shot')); site = test_store.Site(apk); data = {}; run_ = lambda: state()['game']['run']
     with zipfile.ZipFile(apk) as z: data = {n[len('assets/seed/'):]: z.read(n) for n in z.namelist() if n.startswith('assets/seed/assets/') and n != 'assets/seed/assets/manifest.json'}
-    for f in glob.glob(f'{REPO}/assets/real/islands/**', recursive=True) + glob.glob(f'{REPO}/assets/walls/*') + glob.glob(f'{REPO}/assets/traffic/*') + glob.glob(f'{REPO}/assets/thumbs/*') + [f'{REPO}/assets/landmarks/liberty.glb']:
+    for f in glob.glob(f'{REPO}/assets/real/islands/**', recursive=True) + glob.glob(f'{REPO}/assets/walls/*') + glob.glob(f'{REPO}/assets/traffic/*') + glob.glob(f'{REPO}/assets/thumbs/*') + glob.glob(f'{REPO}/assets/sfx/*.ogg') + [f'{REPO}/assets/landmarks/liberty.glb']:
         if os.path.isfile(f): data[os.path.relpath(f, REPO)] = open(f, 'rb').read()
     boot = f'{REPO}/assets/boot/parts.json' # (the parts' pictures, which a deploy bakes: tools/bake/boot.py. Without them the list's pictures are blank here, as in any build that isn't stamped)
     if os.path.isfile(boot): data['assets/boot/parts.json'] = json.dumps({**json.load(open(boot)), 'key': 'another'}).encode() # (another build's: the app is often a release behind)
@@ -78,7 +78,7 @@ def run(apk, g, P_=None):
         K = "JSON.parse(localStorage.getItem('skywright.thumbs') || '{}')"; ok(until(lambda: js(f"Object.values({K}).length") == 1, 60), 'the saved vehicle has its picture'); u = js(f"Object.values({K})[0]") or ','
         if P_: open(f'{P_}/saved.webp', 'wb').write(base64.b64decode(u.split(',')[1]))
         n = js(f"(async () => {{ const i = new Image(); i.src = Object.values({K})[0]; await i.decode(); const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = i.width; c.height = i.height; g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let r = 0; for (let k = 0; k < d.length; k += 4) r += d[k] > d[k + 2] + 60; return [c.width, c.height, r / d.length * 4]; }})()"); ok(n[:2] == [320, 240] and n[2] > .01, f'320 by 240, its red on it: {n}')
-        PART = os.environ.get('PART') # (one of the slow parts by itself: build, tunnel, online, settings, flight)
+        PART = os.environ.get('PART') # (one of the slow parts by itself: build, tunnel, online, settings, flight; sound: only whether the recordings open)
         if PART in (None, 'build'):
             B = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]['bench']; b = B(); ok(b['parts'] == n0 + 1 and b['built'] > 0 and b['crew'] > 0 and 1 < b['round'] < 30 and not b['why'], f'it is built on the bench, somebody in it: {b}')
             mid = lambda: js("(() => { for (const [x, y] of [[.5, .5], [.5, .55], [.45, .5], [.55, .5], [.5, .45]]) { const e = document.elementFromPoint(innerWidth * x, innerHeight * y); if (e?.tagName === 'CANVAS' || e?.id === 'hangar-ui' || e === document.body) return [innerWidth * x * devicePixelRatio, innerHeight * y * devicePixelRatio]; } return null; })()")
@@ -129,6 +129,8 @@ def run(apk, g, P_=None):
             adb('shell', 'input', 'keyevent', 'BACK'); press('[data-a="hangar"]'); until(lambda: run_()['state'] == 0, 20)
         if PART == 'settings':
             m = js("performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => p.includes('/assets/models/'))"); ok(not m, f'no model file fetched by the page: {m[:4]}'); settings('low'); at('high'); time.sleep(12); settings('high'); return
+        H = lambda: json.loads(js('copied.soundSays()')); h = until(lambda: (lambda h: h['clips'] > 100 and not h['left'] and h)(H()), 90); ok(h, f'every recording is opened: {h or H()}'); h or print('\n'.join([l for l in log() if l.startswith('sound:') or 'sfx' in l][:12]))
+        if PART == 'sound': return
         # a flight, by the page's buttons
         press('#btn-fly'); press('[data-loc="islands"]'); seen('setup'); press('#go'); until(lambda: run_()['state'] == 1 or run_()['state'] == 2, 20); shot('loading'); r = until(lambda: (lambda r: (r['state'] == 2 and r['warm'] == 0 or r['failed']) and r)(run_()), 300)
         ok(r and not r['failed'] and r['place'] == 'islands' and r['parts'] == n0 + 1 and r['ground'] == 1, f"it flies that design: {r and r['parts']} parts (the stock one has {n0}), on the runway: {r and r['failed']}")
@@ -151,14 +153,16 @@ def run(apk, g, P_=None):
             adb('shell', 'input', 'swipe', x, y, x, str(int(y) + 130), '1500')
             if (r := run_())['at'][1] > y0 + 12 or r['dead']: break
         ok(r['at'][1] > y0 + 5 and not r['dead'], f"a pull on the stick: {r['at'][1] - y0:.1f} m up"); seen('climb')
+        h = until(lambda: (lambda h: h['peak'] > .003 and h)(H()), 15); ok(h and h['on'], f'it is heard: {h or H()}') # (speakerHost.cpp)
         # the report's picture
         u = js("copied.shot(960, 72)"); b = base64.b64decode(u.split(',')[1]) if ',' in u else b''; ok(b[:2] == b'\xff\xd8' and len(b) > 15000, f'a picture for a report: {len(b)} bytes'); P_ and open(f'{P_}/report.jpg', 'wb').write(b)
         # paused by the back button, and on again; by leaving the app
-        adb('shell', 'input', 'keyevent', 'BACK'); m = "document.querySelector('#modal-root h2')?.textContent"; ok(until(lambda: run_()['why'] == 1, 15) and js(m) == 'Paused', 'the back button pauses, the menu is up'); a = run_(); time.sleep(2); ok(run_()['steps'] == a['steps'], 'and nothing moves'); seen('paused')
+        adb('shell', 'input', 'keyevent', 'BACK'); m = "document.querySelector('#modal-root h2')?.textContent"; ok(until(lambda: run_()['why'] == 1, 15) and js(m) == 'Paused', 'the back button pauses, the menu is up'); a = run_(); time.sleep(2); ok(run_()['steps'] == a['steps'], 'and nothing moves'); ok(until(lambda: H()['peak'] < .001, 15), f"nor is anything heard: {H()['peak']}"); seen('paused')
         adb('shell', 'input', 'keyevent', 'BACK'); ok(until(lambda: run_()['steps'] > a['steps'] and run_()['why'] == 0, 15) and not js(m), 'back again: on with it')
         # (and what the page says of being left to who would replace the app then: src/page/appUpdate.js)
         js("(() => { const c = globalThis.copied; window.__leaves = 0; globalThis.copied = new Proxy({}, { get: (_, k) => k === 'left' ? () => { window.__leaves++; } : typeof c[k] === 'function' ? (...a) => c[k](...a) : c[k] }); return 1; })()")
         adb('shell', 'input', 'keyevent', 'HOME'); time.sleep(4); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); time.sleep(3); ok(js('window.__leaves') == 0, 'left in a flight: the app may not be replaced'); b = run_(); ok(until(lambda: run_()['why'] == 1, 15) and js(m) == 'Paused' and b['flights'] == 1, 'the app left and come back to: paused, the same flight')
+        h = H(); time.sleep(1); ok(h['opened'] == 2 and H()['played'] > h['played'], f'its sound stopped meanwhile and plays again: {h}')
         press('[data-a="hangar"]'); ok(until(lambda: run_()['state'] == 0, 20) and until(lambda: run_()['hangar'] == 1, 5) and js("document.querySelector('#hangar-ui').style.display") == '' and js("document.querySelector('#plane-name').value") == 'Test Bird', 'and back in the hangar, the same vehicle there'); seen('back')
         adb('shell', 'input', 'keyevent', 'HOME'); time.sleep(4); adb('shell', 'am', 'start', '-n', f'{ID}/.Main'); time.sleep(3); x = js('[window.__leaves, document.hidden]'); ok(x[0] >= 1, f'left from the hangar: it may {x}')
         e = until(lambda: told('flight_end'), 10) or [[0, {}]]; d = e[0][1]; ok(len(e) == 1 and d.get('exit') == 'hangar' and d['plane'] == 'custom' and d['design_hash'] == told('flight_start')[0][1]['design_hash'] and d['max_speed_kmh'] > 100 and d['renderer'] == 'native' and d['fps_avg'], f'flight_end is put together: {json.dumps(d)[:400]}')

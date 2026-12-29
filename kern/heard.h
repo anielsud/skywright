@@ -1,11 +1,12 @@
-// What is heard, a frame at a time (src/worldsound.js, src/motorSound.js, src/callouts.js play it): the living world's sounds round the
+// What is heard, a frame at a time (speaker.cpp makes the sound, src/callouts.js says the calls): the living world's sounds round the
 // camera, the revs and the mix of a car's, bike's or boat's engine voice, and what the voice in the cockpit says when. All of it reads the
-// ground, the traffic and the vehicle where they lie; what comes out is numbers for the page's audio nodes and lists of clips to play.
+// ground, the traffic and the vehicle where they lie; what comes out is numbers for the speaker (soundRow.h) and lists of clips to play.
 #pragma once
 #include "movers.h"
 #include "solids.h"
 #include "made.h"
 #include "engines.h"
+#include "soundRow.h"
 namespace game {
 struct Dice { u32 s; double roll() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s / 4294967296.0; } }; // (a sound's own chance: nothing else's hangs on it)
 
@@ -14,7 +15,7 @@ struct Heard {
   enum { AIRPORT, TOWN, CITY, HIGH, STORM, COWS, CANOPY, ROAD, FALLING, WATER, FLAPS, GULL, CROW, SIREN, SIREN2, HORN, ENGINES }; // (the clips: soundClips.js CLIPS; then an idle and a high one a kind of engine)
   enum { PISTON, RADIAL, TURBOPROP, JET, FAN, ROCKET, ROTOR, KINDS }; enum { VALLEY = 1, ALPS, NYC }; // (engines.h; soundK.js PLACES)
   enum { COCKPIT = 1, NIGHT = 2, STORMY = 4 };
-  static constexpr int CARS = 3, PLANES = 3, FALL = CARS + PLANES, RIVER = FALL + 1, VOICES = RIVER + 1, BEDS = ROAD, SHOTS = 24, OTHERS = 24;
+  static constexpr int CARS = SoundRow::CARS, PLANES = SoundRow::PLANES, FALL = CARS + PLANES, RIVER = FALL + 1, VOICES = RIVER + 1, BEDS = ROAD, SHOTS = 24, OTHERS = 24;
   // Linear trims (clips are normalised to about -26 dB weighted, then the master's -12 dB headroom applies). Weighted dBFS at the reference distance,
   // sliders at 100%: car -32 @10 m, truck -30, flock flaps -36 @20 m, calls -37 @25 m; another plane at full power -33 @15 m (a few dB under your own
   // engine in the chase view). Beds (at full amount, over 7 s): airport -40 (under an idling engine), town -39 (bells to -31), high wind -38 (gusts to
@@ -30,7 +31,7 @@ struct Heard {
   struct Other { double key, seen, kind, n, count, running; V3 p; }; // (another's plane: its loudest kind of engine, how hard it works)
   struct Fall { double x, z, h, foot; }; struct Town { double x, z, size; };
 
-  Voice v[VOICES]; Bed bed[BEDS]; double nShot; Shot shot[SHOTS]; // (what the page plays: sound.h world; worldsound.js)
+  Voice v[VOICES]; Bed bed[BEDS]; double nShot; Shot shot[SHOTS]; // (what is played: sound.h world; speaker.cpp)
   Kind K[KINDS]; i32 place, real, have, nTown, nRail, nFall, nOther, car[CARS], heard; u8 heavy[64]; Dice dice; const Town* town; double* rail; Fall fall[3]; Other who[OTHERS], own[PLANES];
   double t, rankT, flockT[16], ambT, gustT, gustTo, gust, sirenT, hornT, riverT, riverOff; i32 located, hit; double airport, townly, high, cows, city; V3 riverHit, riverP;
 
@@ -192,7 +193,7 @@ struct Motor {
     {650, 4800, 8, 0, {}, 0, 0.8, 0.6, 0.82, {260, 1900}, {150, 550}, 0.2, 0.8, 0.6, 0.4, 0, 0, {0, 0}, 1, 0},
     {1300, 7800, 3, 0, {}, 0, 1.6, 1.2, 0.62, {600, 4200}, {700, 2200}, 0.3, 0.2, 0.3, 0.72, 0, 0, {0.55, 0.035}, 0.4, 0.5}};
   struct Pop { double hz, peak, dur, delay; };
-  struct Mix { double fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg, gain, fade; } m; double rpm, shift, nPop; Pop pop[8]; // (what the page's nodes are set to: motorSound.js setMotor)
+  struct Mix { double fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg, gain, fade; } m; double rpm, shift, nPop; Pop pop[8]; // (what its parts are set to: speaker.cpp)
   i32 kind, gear; double rpmS, clock, airT, shiftT, lastThr; Dice dice;
   void begin(int k, u32 seed) { *this = {}; kind = k; rpmS = KIND[k].idle; clock = NONE_H; shiftT = -INF; dice.s = seed ? seed : 1; }
 

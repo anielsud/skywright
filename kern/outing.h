@@ -63,7 +63,7 @@ static bool lane(Spot& s) { if (!s.road || s.found) return false; double o[6]; i
 static const char* const STARTS[] = {"runway", "air", "water", "approach", "pad", "park", "road", "evel", "marina", "waterpark"}; // (starts.h's, in its order: src/startChoice.js IDS)
 
 struct Flying {
-  OnePlace* home; Sortie* S; i32* n; double* d; Fx* fx; Play* play; Eye* eye; Perch* rig; Whole* round; Afoot* afoot; Sight* sight; Caller* caller; Race* race; Approach* landing; Going* going; Picture* pic; i32* seats; abroad::Abroad out; int start, kind, strip; double t, stall; V3 from; Spot at; double wings, deck; bool tail, spins; /* (deck: the launch pad's, NaN: it doesn't start there) */ // (strip, stall: the runway it begins at and its stalling speed, for what the page is told: records.h)
+  OnePlace* home; Sortie* S; i32* n; double* d; Fx* fx; Play* play; Eye* eye; Perch* rig; Whole* round; Afoot* afoot; Sight* sight; Caller* caller; Heard* hears; Race* race; Approach* landing; Going* going; Picture* pic; i32* seats; abroad::Abroad out; int start, kind, strip; double t, stall; V3 from; Spot at; double wings, deck; bool tail, spins; /* (deck: the launch pad's, NaN: it doesn't start there) */ // (strip, stall: the runway it begins at and its stalling speed, for what the page is told: records.h)
 
   // P: the design, n of them; upright: it stands on its tail. In the place it is to fly in. false: it can't (why)
   bool begin(Sortie* s, RoState* read, const bench::Part* P, int nP, bool upright, const Words& w) {
@@ -105,7 +105,15 @@ struct Flying {
   // what goes about there, and what it can do to you and you to it (last: it takes the arena)
   void goesAbout(void** R, Going& G) {
     Making& W = theMaking(); if (abroad::F_.on) out.begin(W); play->stunts = W.built ? W.built->stunts : 0; play->water = W.built ? W.built->water : 0; play->street = out.street; R[Whole::STREET] = out.street; R[Whole::MOVERS] = out.movers; if (out.movers) { R[Whole::NAV_HELI] = out.lit(game::HELI); R[Whole::NAV_PLANE] = out.lit(game::PLANE); }
-    rdGoes(afoot, 0, out.down, out.folk, seats); G.with[Going::LAMPS] = out.lights;
+    rdGoes(afoot, 0, out.down, out.folk, seats); G.with[Going::LAMPS] = out.lights; listens(W, G);
+  }
+  // what of the place there is to hear (heard.h): the traffic, planes and birds, its towns and railways, a city's streets (as src/soundK.js Hears has it)
+  void listens(Making& W, Going& G) {
+    static const char* const LOUD[] = {"", "lauterbrunnen", "alpine", "nyc"}; const nature::PlaceData& P = *W.data; AtHome h; u8 big[cars::TYPES] = {}; static const int HEAVY[] = {cars::tanker, cars::garbage, cars::citybus, cars::schoolbus, cars::firetruck, cars::towtruck}; for (int t : HEAVY) big[t] = 1;
+    hears = (Heard*)halloc(sizeof(Heard)); memset((void*)hears, 0, sizeof *hears); hears->begin(among(P.id, LOUD, 4, 0), (u32)(W.dice ^ 0x5bd1e995), big, cars::TYPES);
+    int nT; { nature::InLand s; nT = W.data->townsIn(W.half); } double* T = anew<double>(nT * 3 + 1); for (int k = 0; k < nT; k++) { const double* t = P.list.p + k * 5; T[k * 3] = t[0]; T[k * 3 + 1] = t[1]; T[k * 3 + 2] = t[2]; }
+    const int n = P.track.n / 2; i32* of = anew<i32>(n + 1); for (int k = 0, v = 0; k < P.trackEnd.n; k++) for (const int end = P.trackEnd.p[k] >> 1; v < end; v++) of[v] = k; /* (trackEnd: placeData.h) */
+    hears->real = 1; hears->about(T, nT, P.track.p, of, n); G.with[Going::HEARD] = hears; G.with[Going::TOWN] = W.of & Making::OF_CITY ? HITS.town : 0;
   }
   Peers* together() const { return S->B->take<border::Online>().on != 0 ? S->B->its<Peers>(border::Online::NO) : 0; } // (the others, in a session)
   // put where it starts, on the ground or the water
@@ -147,7 +155,7 @@ struct Flying {
   // how its picture is taken, from its camera: P: the lens (its first and sixth numbers are the lens's own), half: the core's half side, reach: how far the far ground goes
   const double* picture(const double* P, double dt, bool full, double reach) { Picture::In& I = pic->in; const Eye::Out& E = eye->out; I.at = E.at; I.q = E.q; I.wide = P[0]; I.tall = P[5]; I.half = theMaking().half; I.reach = reach; going->picture(*pic, dt, full); return &pic->out.u; }
   void end() {
-    out.end(); if (going) spEnd(going); if (play) plEnd(play); if (round) rdEnd(round); if (fx) fxEnd(fx); if (eye) rigEnd(eye); if (pic) pcEnd(pic); hfree(sight); hfree(caller); hfree(race); hfree(landing); hfree(afoot); hfree(rig); hfree(seats); hfree(n); memset((void*)this, 0, sizeof *this);
+    out.end(); if (going) spEnd(going); if (play) plEnd(play); if (round) rdEnd(round); if (fx) fxEnd(fx); if (eye) rigEnd(eye); if (pic) pcEnd(pic); hfree(sight); hfree(caller); if (hears) hsEnd(hears); hfree(hears); hfree(race); hfree(landing); hfree(afoot); hfree(rig); hfree(seats); hfree(n); memset((void*)this, 0, sizeof *this);
   }
 };
 enum { PART_IN = 16 }; static Row<bench::Part> DESIGN; static bool UPRIGHT; // (the one that flies next)

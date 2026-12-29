@@ -86,7 +86,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 - HDR bloom, lens flare, colour grading and a camera shake on crashes.
 
 **Audio**
-- All sound is synthesized with the Web Audio API, with no sound files.
+- All sound is made by the game's own mixer (`kern/speaker.cpp`), from recordings (`assets/sfx/`) and made-up engines, on a thread of its own. Loudness, dullness, delay and Doppler go by distance; what something louder hides isn't made at all.
 - Engines are positioned in 3D, and reverb changes by location (hangar, mountain echoes, canyon walls).
 - Ambient sound: birdsong, gulls, surf and crickets at night.
 - Engines: piston, radial, turboprop, electric, jet, turbofan and rocket. Engine sound has Doppler on fly-bys.
@@ -137,7 +137,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 | `src/photos.js`, `gfx/photo/` | The real places' aerial photos, stored as the graphics chip holds them. After a new photo, ground map or New York squares: `python3 tools/bake/photos.py`, look at the place, commit the files |
 | `src/shaders.js`, `src/look.js` | Height fog and terrain/water/foliage shaders; the picture's look (grade, bloom, shock, shimmer) as the render core reads it |
 | `kern/skies.h`, `kern/air.h`, `kern/skypics.h` | Physically based sky (atmosphere LUT, aerial perspective, stars, cirrus) and lit cumulus / overcast cloud layers |
-| `src/audio.js` | Synthesized sound |
+| `src/audio.js`, `src/speakerWorklet.js`, `kern/speaker.cpp` | Sound: the page's side, the audio thread, the mixer |
 | `src/controls.js`, `src/cameras.js`, `src/hud.js` | Input, cameras, HUD |
 | `src/missions.js` | Ring Race and Landing Challenge (worked out in `kern/missions.h`) |
 | `src/hangar.js` | The builder |

@@ -47,9 +47,8 @@ export async function fly(secs = 2, more = 3) {
   await sleep(secs * 1000);
   for (let i = 0; i < 300 && S.F === F && F.t === t0; i++) await sleep(100); // (software WebGL on a CI runner can take seconds per frame: wait up to 30 s for the first one)
   const ran = F.t - t0, wall = (performance.now() - w0) / 1000;
-  // cars, bikes and boats have their own synthesized engine voice (src/motorSound.js): it must be running and audible
-  const e = F.ac.parts.find((p) => p.alive && p.engine && S.audio.voices[p.engine.sound]?.motor);
-  const motor = e ? { kind: e.engine.sound, gain: S.audio.voices[e.engine.sound].out.gain.value } : null;
+  // cars, bikes and boats have an engine voice of their own (src/motorSound.js): it must be running and audible
+  const m = motorVoice(F.ac), motor = m.kind ? { kind: m.kind, gain: m.goal } : null;
   // a stalled audio clock (no output device, e.g. a Mac whose speakers went away) freezes every ramped gain (#180)
   const stalled = (S.audio.ctx?.currentTime ?? 0) - a0 < wall * 0.25;
   if (more) S.advance(more);
@@ -77,6 +76,8 @@ export function quick(secs = 2) {
 // to the chase view, and `more` game seconds stepped (advance). Judge it with tourChecks. Nothing else is drawn: a
 // drawn frame costs 1-2 s of software WebGL at New York on CI, and these frames are the only ones the claims need.
 import { frames as drawFrames, advance } from './jobs/harness.js';
+import { isMotor } from '../../src/motorSound.js';
+import { VOICES } from '../../src/soundClips.js';
 export async function tour({ frames: n = 2, more = 3 } = {}) {
   const F = S.F; if (!F) throw new Error('no flight');
   const ac = F.ac, views = ac.stations.length, names = [], t0 = F.t;
@@ -94,21 +95,17 @@ export async function tour({ frames: n = 2, more = 3 } = {}) {
   go(false);
   return { name: ac.design.name, kind: F.kind, bike: !!ac.isBike, ran, frames, ride, views, names, leftCockpit, end: S.F === F ? state() : null };
 }
-// The engine voice of a car, bike or boat (synthesized: src/motorSound.js), as the game drives it: the level it set the
-// voice's output to (audio.js set() keeps each parameter's target, `goal`) and the engine's start/stop state. Read right
-// after a tour at full power (tour() lets go of the gas just before it returns; audio.update runs every game step, drawn
-// or stepped), so it is judged the same on any machine: no audio clock is waited for or measured (a stalled clock, #180,
-// or a fast GPU drawing the tour in a fraction of a second, only holds back the value heading for the target).
+// The engine voice of a car, bike or boat (made up: src/motorSound.js), as the game's mixer drives it (kern/sound.h): the level in the newest numbers that came over the border (kern/soundRow.h eng), which don't wait for
+// any audio clock: judged the same on any machine (a clock can stall, #180).
 export function motorVoice(ac = S.F?.ac) {
-  const A = S.audio, e = ac?.parts.find((p) => p.alive && p.engine && A.voices[p.engine.sound]?.motor);
-  if (!e) return { kind: null, engines: ac ? ac.parts.filter((p) => p.engine).map((p) => p.engine.sound).join(', ') : '' };
-  const kind = e.engine.sound, out = A.voices[kind].out.gain;
-  return { kind, goal: out.goal ?? 0, state: A.engState(kind) };
+  const N = S.audio.link?.P.sound, e = ac?.parts.find((p) => p.alive && p.engine && isMotor(p.engine.sound));
+  if (!e || !N) return { kind: null, engines: ac ? ac.parts.filter((p) => p.engine).map((p) => p.engine.sound).join(', ') : '' };
+  const kind = e.engine.sound, r = N.eng.subarray(VOICES.indexOf(kind) * 45); return { kind, goal: r[0] ? r[21] : 0, state: r[0] ? 'on' : 'off' };
 }
 // [[name, ok, detail]]: audible at full power (smoke.py's 0.01 floor), its engine running (not 'off' or stopping)
 export function motorChecks(m) {
-  return [['its engine voice plays, audible at full power', !!m.kind && m.goal >= 0.01 && (m.state === 'on' || m.state === 'start'),
-    m.kind ? `${m.kind} voice set to gain ${m.goal.toFixed(3)}, engine ${m.state}` : `no engine voice running (audio.voices; engines: ${m.engines || 'none'})`]];
+  return [['its engine voice plays, audible at full power', !!m.kind && m.goal >= 0.01 && m.state === 'on',
+    m.kind ? `${m.kind} voice set to gain ${m.goal.toFixed(3)}, engine ${m.state}` : `no engine voice running (engines: ${m.engines || 'none'})`]];
 }
 // [[name, ok, detail]] for T.checks (smoke.py's verdicts on a tour flight; its audio check lives in the hangar job)
 export function tourChecks(f) {
