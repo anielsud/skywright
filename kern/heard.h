@@ -6,6 +6,7 @@
 #include "solids.h"
 #include "made.h"
 #include "engines.h"
+#include "soundRow.h"
 namespace game {
 struct Dice { u32 s; double roll() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s / 4294967296.0; } }; // (a sound's own chance: nothing else's hangs on it)
 
@@ -14,7 +15,7 @@ struct Heard {
   enum { AIRPORT, TOWN, CITY, HIGH, STORM, COWS, CANOPY, ROAD, FALLING, WATER, FLAPS, GULL, CROW, SIREN, SIREN2, HORN, ENGINES }; // (the clips: soundClips.js CLIPS; then an idle and a high one a kind of engine)
   enum { PISTON, RADIAL, TURBOPROP, JET, FAN, ROCKET, ROTOR, KINDS }; enum { VALLEY = 1, ALPS, NYC }; // (engines.h; soundK.js PLACES)
   enum { COCKPIT = 1, NIGHT = 2, STORMY = 4 };
-  static constexpr int CARS = 3, PLANES = 3, FALL = CARS + PLANES, RIVER = FALL + 1, VOICES = RIVER + 1, BEDS = ROAD, SHOTS = 24, OTHERS = 24;
+  static constexpr int CARS = SoundRow::CARS, PLANES = SoundRow::PLANES, FALL = CARS + PLANES, RIVER = FALL + 1, VOICES = RIVER + 1, BEDS = ROAD, SHOTS = 24, OTHERS = 24;
   // Linear trims (clips are normalised to about -26 dB weighted, then the master's -12 dB headroom applies). Weighted dBFS at the reference distance,
   // sliders at 100%: car -32 @10 m, truck -30, flock flaps -36 @20 m, calls -37 @25 m; another plane at full power -33 @15 m (a few dB under your own
   // engine in the chase view). Beds (at full amount, over 7 s): airport -40 (under an idling engine), town -39 (bells to -31), high wind -38 (gusts to

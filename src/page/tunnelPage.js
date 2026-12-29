@@ -158,7 +158,7 @@ export function tunnelPage({ link, audio, settings, analytics, canvas, shown = (
   });
   const key = (e) => { if (e.key === 'Escape') out('hangar'); }, out = (why) => { if (!visit) return; note(why); leave(); };
   link.on('wind.gone', () => {
-    if (!ui) return; note('hangar'); removeEventListener('keydown', key); stop(); ui.remove(); ui = el = visit = null; sounding = false; if (audio.ctx && audio.bedGain) audio.bedGain('wind_ext', audio.airBus, 0, 0.2); shown(false);
+    if (!ui) return; note('hangar'); removeEventListener('keydown', key); stop(); ui.remove(); ui = el = visit = null; sounding = false; if (audio.ctx && audio.bedGain) audio.bedGain('wind_ext', 0, 0.2); shown(false);
   });
 
   // ---- what the controls say
@@ -222,7 +222,7 @@ export function tunnelPage({ link, audio, settings, analytics, canvas, shown = (
     if (!ui) return; const S = W(); if (!S.open) return; if (S.ready && !sounding) { ui.querySelector('.wt-load')?.remove(); sounding = true; }
     const text = [`Lift: ${kg(S.kg[0])}${['', ' — enough to fly!', ' — pushing down!'][S.labelSays]}`, `Drag: ${kg(S.kg[1])}`, `Side push: ${kg(S.kg[2])}`, `Weight: ${kg(S.kg[3])}`];
     ARROWS.forEach((k, i) => { const e = el.lab[k], B = S.label; if (!B[i * 3]) { e.style.display = 'none'; return; } e.style.display = ''; e.textContent = text[i]; e.style.left = `${B[i * 3 + 1]}px`; e.style.top = `${B[i * 3 + 2]}px`; });
-    if (sounding && audio.ctx && audio.bedGain) audio.bedGain('wind_ext', audio.airBus, S.gain, 0.25, S.rate);
+    if (sounding && audio.ctx && audio.bedGain) audio.bedGain('wind_ext', S.gain, 0.25, S.rate);
   }
   return { tell, draw, note, out, get open() { return !!ui; } };
 }

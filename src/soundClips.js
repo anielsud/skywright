@@ -16,3 +16,5 @@ export const PLAYS = ['impact', 'crack', 'glass', 'explosion', 'step', 'chirp', 
   'click', 'clank', 'pop', 'place', 'remove', 'paint', 'select', 'rotate', 'move', 'flip', 'undo', 'redo', 'load', 'save'];
 export const MISSIONS = ['checkpoint', 'count', 'go', 'win', 'ok', 'fail', 'record'];
 export const SPACES = ['open', 'alpine', 'canyon', 'islands'];
+// the page's own recordings (the hangar's tools and its room), numbered after the game's and the noises made at the start (kern/speaker.cpp OWN)
+export const OWN_CLIPS = { at: CLIPS.length + 4, names: ['ws_place_1', 'ws_place_2', 'ws_place_3', 'ws_clunk_1', 'ws_clunk_2', 'ws_clunk_3', 'ws_ratchet_1', 'ws_ratchet_2', 'ws_tick_1', 'ws_tick_2', 'ws_spray_1', 'ws_spray_2', 'ws_select_1', 'ws_select_2', 'ws_toolbox', 'ws_button', 'amb_hangar'] };

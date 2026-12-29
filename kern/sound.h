@@ -32,7 +32,10 @@ struct Mixer {
   int mode(int k) const { return v[k].seq != UNSET ? v[k].seq : def; }
 
   // ---- the primitives a one-shot is made of
-  template <class... D> void tell(T what, D... d) { B->tell(what, of, d...); }
+  // (ears: where what sounds is made in this program, the app: told at once, not by way of the page, which still hears of what it does itself: its music dips, its own sounds)
+  void (*ears)(const float* m, int n);
+  template <class... D> void tell(T what, D... d) { if (ears && what != T::ui && what != T::duck) { const float m[] = {(float)((i32)what & 255), (float)d..., 0}; ears(m, 1 + sizeof...(d)); if (what != T::say) return; } B->tell(what, of, d...); }
+  void sent() { if (!ears) return; float m[1 + sizeof(SoundRow) / 4]; m[0] = 0; memcpy(m + 1, show().ear, sizeof(SoundRow)); ears(m, 1 + sizeof(SoundRow) / 4); }
   // -> false: that clip isn't loaded (the caller makes something of its own)
   bool shot(int clip, double gain, double rate = 1, double delay = 0, int to = FX) { if (!has(clip)) return false; tell(T::shot, clip, gain, rate, delay, to); return true; }
   void burst(int noise, int filter, double f, double Q, double peak, double dur, int to = FX, double delay = 0, double fEnd = 0) { tell(T::burst, noise, filter, f, Q, peak, dur, delay, fEnd, to); }
@@ -50,7 +53,7 @@ struct Mixer {
     }
   }
   // a new flight (or none: of -1): nothing put off outlives the one before. on: its engines run already
-  void begin(double flight, bool running) { of = flight; nLater = 0; def = running ? ON : OFF; for (Voice& q : v) q.seq = UNSET; }
+  void begin(double flight, bool running) { if (ears) { const float m[2] = {flight < 0 ? 23.f : 22.f, running ? 1.f : 0.f}; ears(m, 2); } /* (speaker.cpp OVER, FLIGHT) */ of = flight; nLater = 0; def = running ? ON : OFF; for (Voice& q : v) q.seq = UNSET; }
 
   // ---- one-shots by name. at: where (none: in the page's ears); soft: a footstep on soft ground; in: s from now
   void crunch(double P, int d, double len = 0.35) { for (int i = 0; i < 10; i++) { const double f = 300 + a.roll() * 3200, Q = 6 + a.roll() * 20, dur = 0.08 + a.roll() * 0.3, t = a.roll() * len; burst(WHITE, BAND, f, Q, 0.35 * P, dur, d, t); } } // (metal: many short resonant grains)
@@ -303,7 +306,7 @@ struct Mixer {
     }
     S.air[15] = (float)(in.stall != 0 ? 0.18 : 0); S.air[16] = (float)(in.stall != 0 ? 0.03 : 0.1); // (continuous while stalled, like the real reed)
     bed(8, in.rain * 2 * (cockpit ? 1.4 : 1)); S.air[17] = (float)(has(SC_rain) ? 0 : in.rain * 0.13 * (cockpit ? 1.6 : 1));
-    ambience(in, h.agl, h.water);
+    ambience(in, h);
     airframe(in, h);
     S.space = (float)in.place; S.music = (float)(dead ? 0 : in.mission != 0 ? 2 : h.high != 0 ? 1 : 0); // (the heroic one during a mission, a quiet one cruising high, nothing near the ground or after a crash)
     S.of = (float)of; S.step = (float)++step; S.hush = B->take<border::Sound>().hush;
@@ -324,10 +327,10 @@ struct Mixer {
     return ok;
   }
   // where you are: the sea or a lake near by, night, the meadow's day, birds round you
-  void ambience(const In& in, double agl, double near) {
-    Shows& S = show(); const double low = hi(0, 1 - agl / 250); const bool sea = (int)in.place == 3, night = in.night != 0, day = in.day != 0; // (3: the islands, soundClips.js SPACES)
-    bed(9, sea ? near * near * 1.38 : 0); bed(10, sea ? 0 : near * near * 1.46); S.air[18] = (float)(has(SC_amb_sea) && has(SC_amb_lake) ? 0 : near * near * (sea ? 0.45 : 0.14));
-    bed(11, night ? low * 0.52 : 0); S.air[19] = (float)(night && !has(SC_amb_night) ? low * 0.025 : 0); bed(12, day ? low * 0.73 : 0);
+  void ambience(const In& in, const Play::Heard& h) {
+    Shows& S = show(); const double agl = h.agl, near = h.water, low = agl < 200 ? fexp(-hi(0, agl - 2) / 28) : 0; const bool sea = (int)in.place == 3, night = in.night != 0, day = in.day != 0; // (3: the islands, soundClips.js SPACES)
+    bed(9, sea ? near * 1.38 : 0); bed(10, sea ? 0 : near * 1.1); S.air[18] = S.air[19] = 0; { const float e[5] = {(float)h.shx, (float)h.shy, (float)h.shz, (float)hi(700, 21000 * fexp(-h.shd / 160)), (float)h.wide}; for (int i = 0; i < 5; i++) S.shore[i] = e[i]; }
+    bed(11, night ? low * 0.52 : 0); bed(12, day ? low * 0.73 : 0); // (insects and grass: at your feet, gone from a few tens of metres up)
     if (day && low > 0.2 && a.roll() < 0.02 * low) bird(sea);
   }
   // birdsong, made: a few notes from somewhere round you (a gull's by the sea)
@@ -337,7 +340,7 @@ struct Mixer {
     for (int i = 0; i < notes; i++) {
       double* q = n + 6 + i * 4; q[0] = i * (gull ? 0.38 : 0.09 + a.roll() * 0.05); q[1] = gull ? 0.32 : 0.05 + a.roll() * 0.05; q[2] = base * (gull ? 1.2 : 1 + a.roll() * 0.3); q[3] = base * (gull ? 0.7 : 1.2 + a.roll() * 0.5);
     }
-    B->send((i32)T::bird, 0, B->flight, n, 6 + notes * 4, 0, 0, false);
+    if (ears) { float m[40]; m[0] = (float)((i32)T::bird & 255); for (int i = 1; i < 6 + notes * 4; i++) m[i] = (float)n[i]; ears(m, 6 + notes * 4); return; } B->send((i32)T::bird, 0, B->flight, n, 6 + notes * 4, 0, 0, false);
   }
   // fire at a burning engine, the airframe creaking under g, a damaged part's rattle and flutter
   void airframe(const In& in, const Play::Heard& h) {
@@ -356,14 +359,16 @@ struct Mixer {
   }
   // the living world's numbers (heard.h: its voices and beds; its single sounds are told)
   void world(const Heard& H) {
-    Shows& S = show(); const double* p = &H.v[0].gen; for (int i = 0; i < 148; i++) S.world[i] = (float)p[i];
+    Shows& S = show(); const double* p = &H.v[0].gen; for (int i = 0; i < SoundRow::WORLD; i++) S.world[i] = (float)p[i];
     for (int k = 0; k < (int)H.nShot; k++) { const Heard::Shot& s = H.shot[k]; tell(T::far, s.clip, s.x, s.y, s.z, s.gain, s.ref, s.delay, s.rate, s.air); }
   }
 };
-static_assert(sizeof(Heard::Voice) * Heard::VOICES + sizeof(Heard::Bed) * Heard::BEDS == 148 * 8);
+static_assert(sizeof(Heard::Voice) * Heard::VOICES + sizeof(Heard::Bed) * Heard::BEDS == SoundRow::WORLD * 8);
+static_assert(sizeof(SoundRow) == sizeof(border::Sound::Shows) - __builtin_offsetof(border::Sound::Shows, ear)); // (what is in the border from `ear` on is a row of the speaker's)
 EX(sndSize) int sndSize() { return sizeof(Mixer); }
 EX(sndNew) Mixer* sndNew(border::Border* B, u32 seed) { Mixer* M = (Mixer*)halloc(sizeof(Mixer)); M->make(B, seed); return M; }
 // room for the frame's numbers (Mixer::In)
+EX(sndEars) void sndEars(Mixer* M, void (*f)(const float*, int)) { M->ears = f; }
 EX(sndIn) double* sndIn(Mixer* M) { return M->frameIn; }
 EX(sndNow) void sndNow(Mixer* M, double now) { M->now = now; M->tick(); }
 EX(sndBegin) void sndBegin(Mixer* M, double flight, int running) { M->begin(flight, running != 0); }

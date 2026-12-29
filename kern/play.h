@@ -25,7 +25,7 @@ struct Play {
   // for the page: the frame's own time, slowed; a part's; how many; the clock; how much it's slowed; the throttle as the engines have it; how hard the camera's shaken; the crash's shock; since take-off: when, and how far it has turned
   struct Out { double dt, h, parts, t, scale, thr, shake, shock, tOff, turn, on, hold, held; } out;
   // what there is to hear. scrape, slip, wheelV, buffet: as audio.js update takes them (NaN: none); fire: how bad and where; gear: 0 a wheel, 1 a skid, 2 a float; over: the flight is (1 in pieces, 2 crashed, 3 crash landing, 4 under water)
-  struct Heard { double doppler, speed, slip, wheelV, scrape, buffet, rolling, gear, rattle, fire, fireAmt, firex, firey, firez, high, over, surf, agl, water; } heard; // (high: high enough for the cruising music; surf: what's under the vehicle, agl: how high the camera is; water: 0..1, how near it is to open water)
+  struct Heard { double doppler, speed, slip, wheelV, scrape, buffet, rolling, gear, rattle, fire, fireAmt, firex, firey, firez, high, over, surf, agl, water, shx, shy, shz, shd, wide; } heard; // (high: high enough for the cruising music; surf: what's under the vehicle, agl: how high the camera is; water: 0..1, how near it is to open water)
   struct Voice { double n, rpm, spool, idle, top, bite, vmax, ab, burning, dmg, blades, load, tail, x, y, z; } voice[KINDS];
   // what a part is, beside flight.h's: its engine's voice (engines.h EV_*; -1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip; light: a wing, a tail, a wheel...: it hits with its own weight, not the vehicle's (wreck.h impact)
   struct Fact { double sound, blades, smoke, glass, wing, skid, light, sx, sy, sz, r, g, b; }; Row<Fact> fact; i32 anyEngine;
@@ -202,11 +202,16 @@ struct Play {
     const double g = gridAt(x.x, x.z); H.agl = ear.at.y - hi(gridAt(ear.at.x, ear.at.z), WLD.water); H.water = shore(); H.surf = groundAt(x.x, x.z, INF).type; const double up = x.y - hi(g, WLD.water); musicHigh = up > (musicHigh ? 120 : 250); H.high = musicHigh && h.onGround == 0; // (two heights, so that it doesn't flicker round one)
     if (!dead) heightsPassed(h); H.over = ended(h, s, dt);
   }
-  // how near the camera is to open water: looked for in rings, twice a second. (Its height above it counts as distance too)
+  // the water's edge nearest the camera, looked for in rings twice a second: where it is, how loud its waves are there (1 at the edge). A shore is a line of sound: it fades slowly near it and, with the air,
+  // quickly from a few hundred metres (at 150 m a sixteenth). Out over open water there is only its chop, gone a few tens of metres up
+  V3 edge; double edgeD = 0, chop = 0;
   double shore() {
-    if (out.t - waterT < 0.5 && out.t >= waterT) return waterNear; waterT = out.t; static const double R[7] = {0, 30, 70, 130, 220, 340, 500}; double best = -1;
-    for (int i = 0; i < 7 && best < 0; i++) for (int k = 0; k < (i ? 12 : 1); k++) { const double a = k / 12.0 * PI * 2; if (gridAt(ear.at.x + fcos(a) * R[i], ear.at.z + fsin(a) * R[i]) < WLD.water) { best = R[i]; break; } }
-    return waterNear = best < 0 ? 0 : hi(0, 1 - hyp2(best, hi(0, ear.at.y - WLD.water)) / 450);
+    const V3 e = ear.at; if (out.t - waterT >= 0.5 || out.t < waterT) {
+      waterT = out.t; static const double R[9] = {0, 12, 25, 45, 75, 120, 190, 290, 420}; const auto wet = [&](double x, double z) { return gridAt(x, z) < WLD.water; }; const bool in_ = wet(e.x, e.z); edgeD = -1; chop = in_;
+      for (int i = 1; i < 9 && edgeD < 0; i++) for (int k = 0; k < 12; k++) { const double a = k / 12.0 * PI * 2, x = e.x + fcos(a) * R[i], z = e.z + fsin(a) * R[i]; if (wet(x, z) != in_) { const double r = (R[i] + R[i - 1]) / 2; edge = {e.x + fcos(a) * r, WLD.water, e.z + fsin(a) * r}; edgeD = r; break; } }
+    }
+    Heard& H = heard; const double up = hi(0, e.y - WLD.water), d = edgeD < 0 ? INF : hyp3(edge.x - e.x, up, edge.z - e.z), surf = edgeD < 0 ? 0 : fpow(12 / (12 + d), 0.8) * fexp(-d / 260), open = chop != 0 ? 0.16 * fexp(-up / 22) : 0;
+    H.shx = edge.x; H.shy = edge.y; H.shz = edge.z; H.shd = surf > open ? d : up; H.wide = surf > open ? hi(0.2, 1 - d / 120) : 1; return hi(surf, open);
   }
   // flying high: each height told the first time it's passed; and coming down through the air so fast that it glows
   void heightsPassed(const Head& h) {

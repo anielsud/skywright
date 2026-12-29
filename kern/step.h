@@ -167,8 +167,8 @@ struct Going {
     const V3 p = E.out.at, f = rot({0, 0, -1}, {h.qx, h.qy, h.qz, h.qw}); const double qx = E.out.q.x, qy = E.out.q.y, qz = E.out.q.z, qw = E.out.q.w; Mixer::In& I = *(Mixer::In*)M->frameIn;
     I = {p.x, p.y, p.z, -2 * (qx * qz + qw * qy), -2 * (qy * qz - qw * qx), 2 * (qx * qx + qy * qy) - 1, 2 * (qx * qy - qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz + qw * qx), /* (its way and up: the quaternion's -z and y) */
       (double)in, dead ? 0 : h.airspeed, (double)(h.stalled != 0 && !dead && S->stallWarn != 0), rain, place, night, (double)(night == 0 && dry != 0), dead ? 0 : h.g, h.xx, h.xy, h.xz, (double)(dead || h.wrecked != 0), (double)((C && C->done == 0) || (L && L->done == 0)), f.x, f.y, f.z};
-    M->frame(M->frameIn, *R.its<Play>(Whole::PLAY)); Heard* H = its<Heard>(HEARD); if (!H) return; int built = -1; if (Solids* T = its<Solids>(TOWN); T && H->looks(dt)) { const double agl = p.y - hi(gridAt(p.x, p.z), WLD.water), r = agl < Heard::CITY_TOP ? Heard::cityR(agl) : 0; if (r != 0) built = soAround(T, p.x, p.z, r); }
-    int clips = 0; for (int c = 0; c < 30; c++) clips |= M->has(c) << c; H->frame(dt, p, (in ? Heard::COCKPIT : 0) | (night != 0 ? Heard::NIGHT : 0) | (storm != 0 ? Heard::STORMY : 0), wind, rain, clips, built, R.its<Street>(Whole::STREET), R.its<Movers>(Whole::MOVERS)); M->world(*H);
+    M->frame(M->frameIn, *R.its<Play>(Whole::PLAY)); Heard* H = its<Heard>(HEARD); if (!H) { M->sent(); return; } int built = -1; if (Solids* T = its<Solids>(TOWN); T && H->looks(dt)) { const double agl = p.y - hi(gridAt(p.x, p.z), WLD.water), r = agl < Heard::CITY_TOP ? Heard::cityR(agl) : 0; if (r != 0) built = soAround(T, p.x, p.z, r); }
+    int clips = 0; for (int c = 0; c < 30; c++) clips |= M->has(c) << c; H->frame(dt, p, (in ? Heard::COCKPIT : 0) | (night != 0 ? Heard::NIGHT : 0) | (storm != 0 ? Heard::STORMY : 0), wind, rain, clips, built, R.its<Street>(Whole::STREET), R.its<Movers>(Whole::MOVERS)); M->world(*H); M->sent();
   }
 
   // ---- the readouts (readouts.h). The others, their name tags and the camera's lens are the page's, put in by it (WORLD)
