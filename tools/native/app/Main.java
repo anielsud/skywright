@@ -47,6 +47,8 @@ public class Main extends Activity {
     }
     @Override protected void onResume() { super.onResume(); front(true); storeCheck(); if (page != null) page.onResume(); Update.tick(this, Cfg.updates(this)); }
     @Override protected void onPause() { front(false); Saves.copy(this); if (page != null) page.onPause(); root.drop(); super.onPause(); }
+    @Override protected void onStart() { super.onStart(); Update.shown = true; }
+    @Override protected void onStop() { Update.shown = false; super.onStop(); }
     @Override protected void onDestroy() { Cfg.closed(this); closePage(); super.onDestroy(); }
     @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on) { WindowInsetsController c = getWindow().getInsetsController(); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); c.hide(WindowInsets.Type.systemBars()); } }
     void back() { // (the game decides what it means. By a callback: from Android 16 onBackPressed is never called, and an app without one is closed)
@@ -146,6 +148,10 @@ public class Main extends Activity {
             } catch (Exception e) { Log.i(TAG, "no picture of it: " + e); return ""; } finally { t.quitSafely(); }
         }
         @JavascriptInterface public boolean report(String s) { return s != null && Rec.report(Main.this, s); } // (a problem reported, kept for the recorder's computer; false in the real app: the page sends it itself)
+        // a newer app (Update.java; src/page/appUpdate.js). update: "", "looking", "fetching", "ready", or "later" (they said no a while ago); must: look now, whenever the last look was
+        @JavascriptInterface public String update(boolean must) { Context c = getApplicationContext(); Update.look(c, Cfg.updates(Main.this), must); return !must && Update.now.equals("ready") && !Update.may() ? "later" : Update.now; }
+        @JavascriptInterface public boolean install() { return Update.ask(getApplicationContext()); }
+        @JavascriptInterface public void left() { Update.left(getApplicationContext()); }
         @JavascriptInterface public int nothing() { return 0; }
     }
 
