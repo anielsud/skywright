@@ -86,7 +86,9 @@ jobs:
           PLAYERS: '1'
         run: |
           echo "$KS" | base64 -d > "$SKYWRIGHT_KEYSTORE"; trap 'rm -f "$SKYWRIGHT_KEYSTORE"' EXIT
-          mkdir out; bash tools/native/app/build.sh --real out/Skywright.apk
+          mkdir -p out assets/boot; curl -fsS --retry 3 -o assets/boot/parts.json https://anielsud.github.io/skywright/assets/boot/parts.json # (the parts' pictures, which only a deploy draws: for a tablet with no network)
+          python3 -c 'import json; assert len(json.load(open("assets/boot/parts.json"))["pics"]) > 20'
+          bash tools/native/app/build.sh --real out/Skywright.apk
           MADE=$(bash tools/native/made.sh) python3 -c 'import hashlib,json,os; b=open("out/Skywright.apk","rb").read(); json.dump({"code":int(os.environ["VERSION_CODE"]),"size":len(b),"sha256":hashlib.sha256(b).hexdigest(),"made":os.environ["MADE"]},open("out/update.json","w"))'
           cat out/update.json; "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs out/Skywright.apk
       - uses: actions/upload-artifact@v4
