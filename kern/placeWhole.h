@@ -15,7 +15,7 @@
 #include "placeRest.h"
 #include "abroad.h"
 namespace game { namespace whole {
-enum { MORE = 1, READY = 0, WAITS = -1, FAILED = -2, AT_START = 1, BY_HELI = 2, WITH_ALL = 4, WITH_FOLK = 8 };
+enum { MORE = 1, READY = 0, WAITS = -1, FAILED = -2, AT_START = 1, BY_HELI = 2, WITH_ALL = 4, WITH_FOLK = 8, CLIFFS_FULL = 16 };
 typedef crew::There Here;
 // the plants' file, which is the session's: asked for by the first World that wants it. How it stands
 static bool asked;
@@ -43,7 +43,7 @@ static int more(double ms) {
 } }
 #define WM game::whole
 EX(wmNew) OnePlace* wmNew(nature::PlaceData* P, int tier, u32 seed, const double* d, int what) {
-  OnePlace* W = worldNew(); if (!W) return 0; squares::Going* sq = 0; if (what & WM::WITH_ALL) { WM::Here h(&NOWHERE); sq = sqPlace(P, tier, 0, game::crew::theirs()); } WM::Here h(W); const double o[6] = {d[0], d[1], d[2], (double)seed, d[3], d[4]}; plOpen(P, o, tier, (what & WM::AT_START ? Making::OF_START : 0) | (what & WM::BY_HELI ? Making::OF_HELI : 0) | (what & WM::WITH_FOLK ? Making::OF_FOLK : 0), sq != 0); game::Making& M = game::theMaking(); M.streets_ = sq; if (sq) { AtHome s; sq->ears.push({&M, WM::planted, 0}); } plHas(Making::FILES); return W;
+  OnePlace* W = worldNew(); if (!W) return 0; squares::Going* sq = 0; if (what & WM::WITH_ALL) { WM::Here h(&NOWHERE); sq = sqPlace(P, tier, 0, game::crew::theirs()); if (sq) sqFine(sq, !(what & WM::CLIFFS_FULL) ? 0 : tier > 1 ? 2 : 1); } WM::Here h(W); const double o[6] = {d[0], d[1], d[2], (double)seed, d[3], d[4]}; plOpen(P, o, tier, (what & WM::AT_START ? Making::OF_START : 0) | (what & WM::BY_HELI ? Making::OF_HELI : 0) | (what & WM::WITH_FOLK ? Making::OF_FOLK : 0), sq != 0); game::Making& M = game::theMaking(); M.streets_ = sq; if (sq) { AtHome s; sq->ears.push({&M, WM::planted, 0}); } plHas(Making::FILES); return W;
 }
 EX(wmMore) int wmMore(OnePlace* W, double ms) { WM::Here h(W); return WM::more(ms); }
 EX(wmNear) void wmNear(OnePlace* W, const double* cam) { WM::Here h(W); WM::near(game::theMaking(), cam); }

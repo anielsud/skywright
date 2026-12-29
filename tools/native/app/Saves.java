@@ -11,7 +11,7 @@ final class Saves {
     static final String BOOT = "__app-boot.html";
     static final int KEEP = 5, MOST = 8 << 20; // (copies kept; characters in one: a web view's storage holds about 5 million)
     // the entries, as the page reads them (not those the game makes again by itself, nor what says files were downloaded)
-    static final String ENTRIES = "() => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('skywright.') && !/^skywright\\.(thumbs|analyticsQueue|downloaded)$/.test(k)) o[k] = localStorage.getItem(k); } return o; }";
+    static final String ENTRIES = "() => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('skywright.') && !/^skywright\\.(thumbs|analyticsQueue|flightOpen|downloaded)$/.test(k)) o[k] = localStorage.getItem(k); } return o; }";
 
     static void listen(Main m, WebView w) {
         WebViewCompat.addWebMessageListener(w, "boot", Set.of(Main.ORIGIN), (v, msg, from, main, back) -> { String s = msg.getData(); if (main && v == m.page && s != null) back.postMessage(answer(m, s)); });

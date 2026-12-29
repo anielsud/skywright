@@ -12,7 +12,7 @@ import { Analytics } from './analytics.js';
 import { designSummary } from './buildStats.js';
 import { GVision } from './gvision.js';
 import { LoadBar, expected } from './loadBar.js';
-import { flightLog, blackBox } from './page/flightLog.js';
+import { flightLog, flightLeft, blackBox } from './page/flightLog.js';
 import { tunnelPage } from './page/tunnelPage.js';
 import { PARTS, PRESETS as presets, LOCATIONS } from './page/lists.js';
 import { planeKind } from './page/words.js';
@@ -115,7 +115,7 @@ const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, ne
   // a flight has begun: how it's flown is the game's to say (track), what flies and how it was built the page's
   onBegan({ track }, showTouch) { const d = flown; if (d) analytics.capture('flight_start', { ...track, isolated: !!globalThis.crossOriginIsolated, design: d, build: buildStats.take(), parts: d.parts, part_types: Object.keys(d.part_counts), quality: settings.quality, touch: showTouch, control_mode: settings.controlMode }); } });
 function perfKept({ renderer: _, location, kind, world, quality_tier, gpu, cliff_detail, ...stats }) { game.perfKept(stats); lastPerf = stats; } // (the next start's record keeps the start's, and the tests read them)
-flightLog(link, (name, props) => analytics.capture(name, props), perfKept);
+flightLog(link, (name, props) => analytics.capture(name, props), perfKept, () => analytics.on);
 analytics.onLeave = () => { game.leaving(); wind.note('closed'); };
 
 // ---------- wind tunnel ----------
@@ -229,6 +229,7 @@ async function boot() {
   restLater(); // (New York's near ground and traffic, on a thread of their own: packs.js)
   maybeShowWhatsNew();
   analytics.open({ isolated: !!globalThis.crossOriginIsolated, quality: settings.quality, units: settings.units, control_mode: settings.controlMode, saved_planes: LS.get('designs', []).length, gpu: game.gpu() });
+  flightLeft((name, props, at) => analytics.capture(name, props, at), analytics.on);
   if (dl && !dl.none && dl.total) analytics.capture('app_download', { files: dl.files, mb: +(dl.bytes / 1e6).toFixed(1), total_mb: +(dl.total / 1e6).toFixed(1), seconds: +(dl.ms / 1000).toFixed(1), failed: dl.failed, mbps: dl.ms ? +((dl.bytes * 8) / 1e3 / dl.ms).toFixed(1) : null, later: dl.later }); // (what the launch downloaded: src/predownload.js)
   document.addEventListener('pointerdown', () => { audio.init(); if (state() === 'hangar') audio.music(true); }, { once: true });
   if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.hostname.match(/^(localhost|127\.)/)) {

@@ -39,12 +39,12 @@ static void ready(const Flying& F, const double* ms, double hidden, bool all) {
   j.s("ready_via", all ? "loaded" : "giveup"); j.f("frames_hidden", hidden); j.s("quality", T.quality > 0 ? TIER_IDS[(int)lo(3, T.quality - 1)] : "auto"); j.s("quality_tier", TIER_IDS[(int)S.tier]); j.f("perf_level", S.Q.level); j.f("res_scale", decimal::places(S.Q.scale, 2)); j.b("touch", T.touch != 0); j.f("dpr", decimal::places(T.dpr, 2)); j.f("canvas_w", jround(T.w * S.ratio)); j.f("canvas_h", jround(T.h * S.ratio)); j.s("renderer", "native"); j.close();
   S.B->tellText(border::Run::Tell::record, s, 0, 0, 0); S.P->fl.open(S.pace());
 }
-// it is over: flight_end, once. again: another from the same start
-static void over(const Flying& F, bool again) {
-  Sortie& S = *F.S; Logbook& L = S.log(); const Head& h = *(const Head*)F.d; const char* exit = again ? "restart" : "hangar"; Json j; j.start(L.text, Logbook::TEXT); j.open(); j.s("renderer", "native"); j.s("outcome", S.outcome[0] ? S.outcome : exit); j.s("exit", exit);
+// it is over: flight_end, once. again: another from the same start. draft: it goes on; what it would be if the app were closed now
+static void over(const Flying& F, bool again, bool draft = false) {
+  Sortie& S = *F.S; Logbook& L = S.log(); const Head& h = *(const Head*)F.d; const char* exit = draft ? "closed" : again ? "restart" : "hangar"; Json j; j.start(L.text, Logbook::TEXT); j.open(); j.s("renderer", "native"); j.s("outcome", S.outcome[0] ? S.outcome : exit); j.s("exit", exit);
   if (!S.title[0]) j.null("end_title"); else { char t[44]; int n = 0; for (const char* c = S.title; *c && n < 40; c++) { const char q = *c; if ((q >= 'a' && q <= 'z') || (q >= 'A' && q <= 'Z') || (q >= '0' && q <= '9') || q == '_' || q == ' ' || q == '!' || q == ':' || q == '.' || q == '-') t[n++] = q; } while (n && t[n - 1] == ' ') n--; t[n] = 0; j.s("end_title", t); }
-  j.close(); const int head = j.n; Json k; k.start(L.text + head, Logbook::TEXT - head); k.open(); if (S.P->fl.on) S.P->fl.take(k, S.pace(), "flight_"); k.close();
-  const double v[17] = {h.sAir, h.sSpeed, h.sAlt, h.sMach, h.sG, h.sDist, h.sLandings, h.sBest, h.sLost, h.nanResets, h.spinClamps, h.deepPens, h.maxPen, h.recovers, h.gearCollapses, S.Q.scale, (p_clock() - S.t0) / 1000}; memcpy(L.in, v, sizeof v); L.end(head, k.n); S.B->tellText(border::Log::Tell::flightEnd, L.out);
+  j.close(); const int head = j.n; Json k; k.start(L.text + head, Logbook::TEXT - head); k.open(); if (S.P->fl.on) S.P->fl.take(k, S.pace(), "flight_", draft); k.close();
+  const double v[17] = {h.sAir, h.sSpeed, h.sAlt, h.sMach, h.sG, h.sDist, h.sLandings, h.sBest, h.sLost, h.nanResets, h.spinClamps, h.deepPens, h.maxPen, h.recovers, h.gearCollapses, S.Q.scale, (p_clock() - S.t0) / 1000}; memcpy(L.in, v, sizeof v); L.end(head, k.n); S.B->tellText(draft ? border::Log::Tell::flightDraft : border::Log::Tell::flightEnd, L.out);
 }
 } }
 // the design on the hangar's bench is the one to fly -> how many parts it has
@@ -52,5 +52,6 @@ EX(rcBench) int rcBench() { AtHome x; const auto& T = game::bench::B; game::outi
 EX(rcBegan) const char* rcBegan(Flying* F, int kept) { return game::outing::begun(*F, kept != 0); }
 EX(rcReady) void rcReady(Flying* F, const double* ms, double hidden, int all) { game::outing::ready(*F, ms, hidden, all != 0); }
 EX(rcOver) void rcOver(Flying* F, int again) { game::outing::over(*F, again != 0); }
+EX(rcDraft) void rcDraft(Flying* F) { game::outing::over(*F, false, true); }
 // what a report says of where you are, as JSON
 EX(rcWhere) const char* rcWhere(const Flying* F) { return game::outing::where(*F); }

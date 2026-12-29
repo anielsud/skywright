@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { makeLink } from '../../src/link.js';
 import { LogK } from '../../src/logK.js';
-import { flightLog } from '../../src/page/flightLog.js';
+import { flightLog, flightLeft } from '../../src/page/flightLog.js';
 import { Pacer, PACE_MODES } from '../../src/pacer.js';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { mulberry32 } from '../../src/noise.js';
@@ -12,7 +12,7 @@ import { mulberry32 } from '../../src/noise.js';
 export const nodeSuite = { files: ['kern/logbook.h', 'kern/border/log.h', 'kern/border.h', 'kern/pacer.h', 'src/logK.js', 'src/page/flightLog.js', 'src/pacer.js', 'src/link.js', 'tools/test/logk.js'], headless: true };
 const KINDS = { plane: 'Kestrel', car: 'Dune Buggy' };
 const TIERS = ['low', 'medium', 'high', 'ultra'], nextTier = (f) => TIERS[Math.max(0, TIERS.indexOf(f.tier) - 1)]; /* (what the record is told comes next: any change) */
-export const cases = () => [['plane', 3], ['car', 0]].map(([kind, late]) => ({ id: `${kind}, ${late} frames late`, kind, late, world: 'islands', cost: 4 }));
+export const cases = () => [['plane', 3], ['car', 0]].map(([kind, late]) => ({ id: `${kind}, ${late} frames late`, kind, late, world: 'islands', cost: 4 })).concat({ id: 'left', cost: 1 });
 
 const clean = (x) => JSON.parse(JSON.stringify(x)); // (as analytics sends it)
 const WORDS = ['Gear down', 'Nice landing! 1.3 m/s', 'Bird strike! Left "wing" damaged', 'Smoke on!', 'a\\b\tc\nd', 'é ß 中 — ★☆', 'x'.repeat(150) + 'é'.repeat(30), '3', ''];
@@ -29,7 +29,23 @@ function side(clock, gl) {
 }
 const fakeGL = () => ({ done: new Set(), k: 0, SYNC_STATUS: 1, SIGNALED: 2, SYNC_GPU_COMMANDS_COMPLETE: 3, fenceSync() { return { n: this.k++ }; }, getSyncParameter(s) { return this.done.has(s.n) ? 2 : 0; }, deleteSync() {} });
 
+// a flight the app was closed in the middle of: the last flight_end the game told is kept, and sent at the next start, once
+function left() {
+  const out = [], ok = (name, v, why = '') => out.push({ name: `left: ${name}`, ok: !!v, why: v ? '' : String(why) }), was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), kept = new Map();
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) }, configurable: true, writable: true });
+  try {
+    let on = true; const say = {}, sent = [], cap = (n, p, at) => sent.push([n, p, at]); flightLog({ on: (k, f) => (say[k] = say[k] ? ((a, b) => (t) => { a(t); b(t); })(say[k], f) : f) }, cap, null, () => on);
+    const t0 = Date.now(); say['log.flightDraft']('{"exit":"closed","seconds":5}'); say['log.flightDraft']('{"exit":"closed","seconds":25}'); ok('nothing is sent while it flies', !sent.length && kept.size === 1, JSON.stringify(sent));
+    flightLeft(cap, true); flightLeft(cap, true); const [e] = sent; ok('the last one is sent at the next start, once, with its own time', sent.length === 1 && e[0] === 'flight_end' && e[1].seconds === 25 && e[1].recovered === true && e[2] >= t0 && e[2] <= Date.now(), JSON.stringify(sent));
+    sent.length = 0; say['log.flightDraft']('{"seconds":5}'); say['log.flightEnd']('{"exit":"hangar"}'); flightLeft(cap, true); ok('a flight that ended is sent once', sent.length === 1 && sent[0][1].exit === 'hangar', JSON.stringify(sent));
+    sent.length = 0; on = false; say['log.flightDraft']('{"seconds":5}'); ok('statistics off: nothing is kept', !kept.size); on = true; say['log.flightDraft']('{"seconds":5}'); flightLeft(cap, false); ok('switched off since: dropped, not sent', !sent.length && !kept.size, JSON.stringify(sent));
+    kept.set('skywright.flightOpen', '{"at":12,"pro'); flightLeft(cap, true); ok('one cut short is dropped', !sent.length && !kept.size, JSON.stringify(sent));
+  } finally { if (was) Object.defineProperty(globalThis, 'localStorage', was); else delete globalThis.localStorage; }
+  return out;
+}
+
 export async function runCase(c) {
+  if (c.id === 'left') return left();
   const out = [], ok = (name, v, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!v, why: v ? '' : String(why) });
   const { worldAt } = await import('./node/world.mjs'), { makePresets } = await import('../../src/design.js'), { world, env } = await worldAt(c.world), was = Math.random;
   world.reset(); Math.random = mulberry32(5);

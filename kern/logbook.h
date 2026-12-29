@@ -43,8 +43,8 @@ struct PaceTally {
   void skip(bool queue) { if (on) (queue ? skipQ : skipH)++; }
   void late(double ms) { if (on && nLat < MOST) lat[nLat++] = ms; }
   // its fields, their names after `pre`
-  void take(Json& j, int now, const char* pre) {
-    static const char* MODES[] = {"off", "smooth", "steady"}; on = false; sortUp(lat, nLat);
+  void take(Json& j, int now, const char* pre, bool goesOn = false) {
+    static const char* MODES[] = {"off", "smooth", "steady"}; on = goesOn; sortUp(lat, nLat);
     const auto key = [&](const char* k) { j.comma(); j.put('"'); j.raw(pre); j.raw(k); j.put('"'); j.put(':'); };
     const auto f = [&](const char* k, double v) { key(k); j.num(v); };
     const auto pct = [&](double p) { return nLat ? r1of(lat[(int)lo(nLat - 1, fl(p * nLat))]) : __builtin_nan(""); };
