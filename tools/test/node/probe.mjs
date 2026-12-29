@@ -9,7 +9,10 @@
 //   ask:    node tools/test/node/probe.mjs ask DIR a.mjs [b.mjs ...]
 //           hands probes to a running server and prints their output (waits for it).
 //
-// A probe is an ES module whose default export is called with { worlds, w: first World, at(place), THREE, log }
+// PLACES may be none: no map, for what needs only a vehicle (up in a second).
+// scenes (scenes.mjs): situations made for you: a vehicle on flat ground, wrecked, in the water, driven through a tunnel, with a camera behind it.
+//
+// A probe is an ES module whose default export is called with { worlds, w: first World, at(place), THREE, log, presets, scenes }
 // (worlds: place -> { world, env, ms } as worldAt gives), src(name) and may return anything JSON-able, which is
 // printed. `await src('world.js')` gives the game's module: the SAME instance the Worlds were built with. A served world is
 // the code as it was when the server started: after changing src/, restart the server (or use `once`).
@@ -38,9 +41,9 @@ async function run(file, ctx) {
 async function build(places) {
   const THREE = await import('three');
   const { worldAt } = await import('./world.mjs');
-  const worlds = {};
-  for (const p of places) { worlds[p] = await worldAt(p); console.error(`[probe] ${p} built in ${worlds[p].ms} ms`); }
-  return { worlds, w: worlds[places[0]].world, at: (p) => worlds[p].world, THREE, src };
+  const worlds = {}, presets = (await src('design.js')).makePresets();
+  for (const p of places.filter((q) => q !== 'none')) { worlds[p] = await worldAt(p); console.error(`[probe] ${p} built in ${worlds[p].ms} ms`); }
+  return { worlds, w: worlds[places[0]]?.world, at: (p) => worlds[p].world, THREE, src, presets, scenes: await import('./scenes.mjs') };
 }
 
 if (mode === 'once') {

@@ -1,5 +1,7 @@
 # Tests
 
+To find or fix a fault, start with [CLAUDE.md](../../CLAUDE.md): a probe answers in seconds. This file is about the suites.
+
 `python3 tools/test/run.py` runs everything: the Node tier, then the browser jobs (`jobs.py`, below). CI runs the
 same on every pull request. The sections after those two describe each suite and the older one-suite-one-browser
 scripts, which still run on their own while their checks move into the jobs (#278).
@@ -66,8 +68,8 @@ issue). The Node runner reports them as `known` and doesn't count them. A listed
 `fixed` (take it off the list). **Retry net:** a case with a failed check (not a known one) runs once more, alone, in
 a fresh worker; if it passes then, it is listed as `FLAKY` at the end, with the first run's failure, and doesn't fail
 the run (a flaky check is still a bug: fix it); if it fails again, it fails. **CI** (`.github/workflows/smoke.yml`, "Tests") runs the whole suite on every PR, as
-parallel jobs: the four browser jobs (one matrix entry each: `jobs.py <job> --quality low --ci`, screenshots attached
-to the run) and the Node tier (3 parts, `run.mjs --shard K/3`). There is no nightly run and no selection by what changed: everything, every time.
+parallel jobs: the five browser jobs (one matrix entry each: `jobs.py <job> --quality low --ci`, screenshots attached
+to the run) and the Node tier (5 parts, `run.mjs --shard K/5`). There is no nightly run and no selection by what changed: everything, every time.
 Where a runner's time goes: it has no GPU, so Chrome's software GPU (SwiftShader) builds every shader program a new
 place needs (~100 at Low, ~0.3 s each) and draws a frame in 1-2 s whatever the window size; building a map takes
 22-50 s and swapping a vehicle into it 10-30 s. Hence the jobs' rules below. Anything that reads a canvas back
@@ -239,12 +241,12 @@ CI's draw counts, compiles and stalls on this machine (its frame times are this 
 
 ## When
 
-**Before every merge to main.** Several sessions and agents merge all day, so run the tests (`run.py`) on your branch
-after rebasing on origin/main, right before `gh pr merge`. A FAIL means don't merge: fix it, or if the bug is someone else's, file an issue.
-
-CI (`.github/workflows/smoke.yml`, not a required check) runs the browser jobs on every pull request instead of
-smoke.py, at `--quality low --ci` on a runner with no GPU (software WebGL: a frame takes 1-2 s, so the jobs step game
-time and draw only fixed frame counts). A green CI run is not a substitute for running the tests locally.
+**While working**: `tools/loop.sh` (CLAUDE.md): a fast build, then your probes in Node, in seconds. **When the batch is
+finished**: `tools/loop.sh done SUITE ...`, the release build and only the suites that cover the change. **On the pull
+request**: CI (`.github/workflows/smoke.yml`) runs everything, once, so don't run everything here as well. A FAIL there
+means don't merge: fix it, or if the fault is someone else's, file an issue. CI has no GPU (software WebGL, a frame takes
+1-2 s), so its browser jobs step game time and draw only fixed frame counts, at `--quality low --ci`; how something
+looks or how fast it is has to be seen on a real one.
 
 When you add a preset or a sound clip, the test picks it up automatically (the Node suite builds and drives every
 preset); a new kind of vehicle wants a tour flight (`TOUR` in smoke.py).

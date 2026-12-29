@@ -80,7 +80,7 @@ async function postsCheck(w, settle) {
 }
 
 // the longest way under the ground that lanes lead through, from 25 m before it, those in the open (a car set down under a bridge's slab right before a mouth is none's drive: the Jungfrau at -3901, 8565): lines (fixtures/ways.js) joined where they meet, their points more than 5 m under the land seen from afar
-async function longest(loc, w, settle) {
+export async function longest(loc, w, settle) {
   const { read } = await import('./fixtures/ways.js'), dir = DIR(loc), at = new Map(), under = (p) => w.groundAt(p[0], p[2], 1e4).h - p[1] > 5, key = (p) => `${Math.round(p[0] * 10)} ${Math.round(p[2] * 10)}`, all = [], ways = [];
   for (const f of readdirSync(dir)) { const r = read(readFileSync(dir + f)); for (const p of [...r.lanes, ...r.turns]) { if (p.length < 2) continue; all.push(p); at.set(key(p[0]), p); } }
   const long = (P, i, j) => { let s = 0; for (; i < j; i++) s += Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][2] - P[i][2]); return s; };
