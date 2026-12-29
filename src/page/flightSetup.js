@@ -26,6 +26,13 @@ export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFligh
     return chip('park', 'At the stunt park') + chip('road', 'On the road') + chip('runway', 'On the runway') + chip('evel', 'Daredevil canyon jump', ` data-evel${LOCATIONS[flightCfg.location]?.evel ? '' : ' hidden'}`)
       + (amphib ? chip('marina', 'At the marina') + chip('water', 'Out on the water') : '');
   }
+  // a street start: which of the place's streets with something to see (flightCfg.sight: its name; none: another one each time)
+  const sightsOf = () => LOCATIONS[flightCfg.location]?.sights || [], sightChips = () => { const L = sightsOf(), cur = L.includes(flightCfg.sight) ? flightCfg.sight : ''; return ['', ...L].map((n) => `<button data-sight="${esc(n)}" class="${cur === n ? 'on' : ''}">${esc(n || 'Surprise me')}</button>`).join(''); };
+  // its number, for the flight; those who fly together start at the same one
+  function sightNo(session = null) {
+    const L = sightsOf(), k = L.indexOf(flightCfg.sight); if (k >= 0 || !L.length) return k; if (session != null) return session % L.length;
+    const last = LS.get('lastSight', {}), was = last[flightCfg.location] ?? -1, n = was < 0 || L.length < 2 ? Math.floor(Math.random() * L.length) : (was + 1 + Math.floor(Math.random() * (L.length - 1))) % L.length; LS.set('lastSight', { ...last, [flightCfg.location]: n }); return n;
+  }
   function flightModal() {
     const s = hangar.stats, kind = kindOf(s), W = words(kind);
     const m = ui.modal(`
@@ -50,10 +57,13 @@ export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFligh
     <label class="lbl">Start</label>
     <div class="start-row"><div class="chips">${s.car && !s.heli ? landChips(!!s.boat) : s.boat ? boatChips() : `<button data-s="runway" class="${flightCfg.start === 'runway' ? 'on' : ''}">${groundStartLabel(s, flightCfg.location)}</button><button data-s="air" class="${flightCfg.start === 'air' ? 'on' : ''}">In the air</button>${s.floats ? `<button data-s="water" class="${flightCfg.start === 'water' ? 'on' : ''}">On the water</button>` : ''}`}</div>
     <div class="start-go"><button data-close>Back</button><button class="primary big" id="go">${W.go} ▶</button></div></div>`, 'wide');
-    const el = m.el;
+    const el = m.el, sights = document.createElement('div'); sights.className = 'chips sights'; sights.style.margin = '8px 0'; if (s.car && !s.heli) el.querySelector('.start-row').before(sights);
+    const showSights = () => { sights.hidden = flightCfg.landStart !== 'road' || !sightsOf().length; sights.innerHTML = sightChips(); };
+    sights.addEventListener('click', (e) => { const b = e.target.closest('[data-sight]'); if (!b) return; flightCfg.sight = b.dataset.sight; showSights(); audio.play('click'); });
     const pick = (attr, key) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { flightCfg[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); audio.play('click'); }));
     el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const e = el.querySelector('[data-evel]'); if (e) e.hidden = !LOCATIONS[b.dataset.loc]?.evel; const p = el.querySelector('[data-wpark]'); if (p) p.hidden = !LOCATIONS[b.dataset.loc]?.waterPark; })); // the canyon jump and the water park: only where there is one
     pick('loc', 'location'); pick('w', 'weather'); pick('r', 'realism'); pick('m', 'mode'); pick('s', 'start'); pick('ls', 'landStart'); pick('bs', 'boatStart'); pick('moon', 'moon');
+    showSights(); el.querySelectorAll('[data-ls], [data-loc]').forEach((b) => b.addEventListener('click', showSights)); // (after pick's own: what was chosen is known)
     el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const r = el.querySelector('[data-s="runway"]'); if (r) r.textContent = groundStartLabel(s, flightCfg.location); })); // (a helicopter in New York: the rooftop helipad)
     el.querySelector('#time').addEventListener('input', (e) => { flightCfg.time = +e.target.value; el.querySelector('#tlab').textContent = timeLabel(flightCfg.time); });
     // ----- online sessions: everyone at a location flies together unless they pick "Alone" -----
@@ -88,12 +98,12 @@ export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFligh
     scan();
     const fly = async (choice) => {
       LS.set('flight', flightCfg); m.close(); clearInterval(rescan);
-      if (!choice) { startFlight(); return; }
+      if (!choice) { startFlight({ sight: sightNo() }); return; }
       const load = $('#loading'), txt = load.querySelector('p'); load.classList.add('show'); txt.textContent = 'Finding other pilots…';
       let o = null, err = null;
       try { o = await net.connect(flightCfg, choice); } catch (e) { console.warn(e); err = e; net.leave(); }
       txt.textContent = 'Generating world…';
-      startFlight(o || {});
+      startFlight({ ...o, sight: sightNo(o ? net.room?.n ?? null : null) });
       if (err) setTimeout(() => hud.toast(choice.auto ? `Couldn’t go online, so you’re ${W.ing} alone.` : `${err.message} ${W.ing[0].toUpperCase() + W.ing.slice(1)} alone.`, 'bad'), 1500);
     };
     el.querySelector('#go').addEventListener('click', () => fly(online && flightCfg.online !== false ? { auto: true } : null));

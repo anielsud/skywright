@@ -268,8 +268,9 @@ export class World {
   startSite(st) { return this.sites.find((s) => s.fits(st)) || null; }
   // where a car or bike starts (the flight setup's land choices): 'park' the stunt park's arch, 'evel' the canyon jump's
   // run-up, 'road' a street among the buildings (landStart.js); null: the runway
-  landStart(start) {
-    if (start === 'road') return this.roadStartAt === undefined ? (this.roadStartAt = roadStart(this)) : this.roadStartAt;
+  // (sight: which of the place's streets with something to see)
+  landStart(start, sight = null) {
+    if (start === 'road') { const all = (this.roadStarts ||= new Map()), k = this.loc.sights?.[sight] ? sight : null; if (!all.has(k)) all.set(k, roadStart(this, k)); return all.get(k); }
     if (start === 'park' || start === 'evel') return this.stunts?.startFor(start) || null;
     return null;
   }

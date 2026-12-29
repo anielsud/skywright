@@ -26,11 +26,11 @@ static const char* parts(const u8* b, u32 n) {
 }
 
 // ---- the flight's words
-struct Words { char place[24], start[12], land[12], boat[12], mode[12], real[12], sky[16], moon[12]; double hour, stock, rwy, slot; };
+struct Words { char place[24], start[12], land[12], boat[12], mode[12], real[12], sky[16], moon[12]; double hour, stock, rwy, slot, sight; };
 static int among(const char* s, const char* const* L, int n, int none) { for (int k = 0; k < n; k++) if (called(s, L[k])) return k; return none; }
 static bool words(const char* cfg, Words& w) {
-  w = {}; w.hour = 10; w.stock = __builtin_nan(""); ::Json J(cfg, border::Border::len(cfg)); J.obj([&](::Json::Str k) {
-    char* to = 0; int room = 12; double* v = 0; if (k.is("location")) { to = w.place; room = 24; } else if (k.is("start")) to = w.start; else if (k.is("landStart")) to = w.land; else if (k.is("boatStart")) to = w.boat; else if (k.is("mode")) to = w.mode; else if (k.is("realism")) to = w.real; else if (k.is("weather")) { to = w.sky; room = 16; } else if (k.is("moon")) to = w.moon; else if (k.is("time")) v = &w.hour; else if (k.is("stock")) v = &w.stock; else if (k.is("rwy")) v = &w.rwy; else if (k.is("mpSlot")) v = &w.slot;
+  w = {}; w.hour = 10; w.stock = w.sight = __builtin_nan(""); ::Json J(cfg, border::Border::len(cfg)); J.obj([&](::Json::Str k) {
+    char* to = 0; int room = 12; double* v = 0; if (k.is("location")) { to = w.place; room = 24; } else if (k.is("start")) to = w.start; else if (k.is("landStart")) to = w.land; else if (k.is("boatStart")) to = w.boat; else if (k.is("mode")) to = w.mode; else if (k.is("realism")) to = w.real; else if (k.is("weather")) { to = w.sky; room = 16; } else if (k.is("moon")) to = w.moon; else if (k.is("time")) v = &w.hour; else if (k.is("stock")) v = &w.stock; else if (k.is("rwy")) v = &w.rwy; else if (k.is("mpSlot")) v = &w.slot; else if (k.is("sight")) v = &w.sight;
     if (to && J.at() == '"') { const ::Json::Str s = J.str(); if ((int)s.n < room) { memcpy(to, s.p, s.n); to[s.n] = 0; } } else if (v && J.at() != 'n') *v = J.num(); else J.skip(); });
   return J.done() && w.place[0];
 }
@@ -47,12 +47,19 @@ static Behind behind(int start, int slot) { const bool odd = slot % 2 != 0; retu
 static V3 waits(const sites::Park& P, int start, int slot) { const Behind b = behind(start, slot); return P.start + P.way({-b.back, 0, b.side}); }
 static double facing(const sites::Park& P) { return P.yaw - PI / 2; } // (the way its lanes go: along its own x)
 // where it starts, once chosen: what puts it there (starts.h SPAWN_*), the spot, the way it faces; road: on a street, found: by the new roads' own lanes; says: what it's told first; site: the place's own start, by name
-struct Spot { int spawn, slot; double x, z, heading, over, ground; bool road, found; V3 fwd; const char *says, *site; };
-static bool street(const Making& W, Spot& s) {
+struct Spot { int spawn, slot; double x, z, heading, over, ground; bool road, found, sees; V3 fwd; const char *says, *site; double to[2]; char name[32]; };
+// the place's k-th street with something to see (places.h sights): where it is, about, what it faces, its name. No such one: false
+static bool sight(const char* id, double k, Spot& s) {
+  if (!(k >= 0)) return false; bool got = false; ::Json J(nature::PLACES); J.obj([&](::Json::Str p) { if (!p.is(id)) { J.skip(); return; } J.obj([&](::Json::Str a) { if (!a.is("sights")) { J.skip(); return; }
+    int n = 0; J.arr([&] { if (n++ != (int)k) { J.skip(); return; } int i = 0; double v[4] = {}; J.arr([&] { if (i == 0) { const ::Json::Str t = J.str(); const u32 m = t.n < 31 ? t.n : 31; memcpy(s.name, t.p, m); s.name[m] = 0; } else { const double q = J.num(); if (i < 5) v[i - 1] = q; } i++; });
+      s.x = v[0]; s.z = v[1]; s.to[0] = v[2]; s.to[1] = v[3]; s.fwd = unit(V3{v[2] - v[0], 0, v[3] - v[1]}); s.road = s.sees = got = true; s.found = false; }); }); }); return got;
+}
+static bool street(const Making& W, Spot& s, double k) {
+  if (sight(W.data->id, k, s)) return true;
   const nature::Roadside& L = W.data->more->side; if (!L.starts) return false; const double* q = L.start; s.x = q[0]; s.z = q[1]; s.fwd = {q[2], 0, q[3]}; s.road = true; s.found = !L.city; return true; /* (as roadside.h has it. A city's: about where its own lanes are looked for, once they are in) */
 }
 // a street's start in the new roads: their own lane there, once it's in -> whether it is now, and wasn't
-static bool lane(Spot& s) { if (!s.road || s.found) return false; double o[6]; if (!ways::start(s.x, s.z, o)) return false; s.found = true; s.x = o[0]; s.z = o[2]; s.fwd = {o[3], 0, o[4]}; return true; }
+static bool lane(Spot& s) { if (!s.road || s.found) return false; double o[6]; if (!ways::start(s.x, s.z, o, s.sees ? s.to : 0)) return false; s.found = true; s.x = o[0]; s.z = o[2]; s.fwd = {o[3], 0, o[4]}; return true; }
 static const char* const STARTS[] = {"runway", "air", "water", "approach", "pad", "park", "road", "evel", "marina", "waterpark"}; // (starts.h's, in its order: src/startChoice.js IDS)
 
 struct Flying {
@@ -69,13 +76,13 @@ struct Flying {
       const bool car = L.car != 0 && L.heli == 0, afloat = L.boat != 0 || L.floats != 0 || called(w.start, "water"); at = {}; at.slot = (int)clampd(w.slot, 0, 15); starts::Place here = {}; double sea[3] = {}, river[3] = {}; int wet = 0; const Built* B = W.built;
       if (afloat) { double own[2] = {}; const bool named = lagoon(W.data->id, own), flows = W.data->start(river); wet = water(named, own[0], own[1], flows, sea[0], sea[1]); if (wet == 2) memcpy(sea, river, 24); } here.water = wet != 0;
       whole::Site site = {}; here.site = whole::siteOf(W, L.heli != 0, L.boat != 0, site); here.afloat = site.afloat; Peers* others = together(); here.busy = others && here.site && others->near(site.x, site.z, site.r + 10, site.y, 40, false); /* (src/making.js siteBusy) */ if (B && B->launch) { const Launch& L = *B->launch; here.padOK = !(others && others->near(L.x, L.z, 30, L.top + 3, 40, true)); } /* (someone on it, or just over it: src/making.js padBusy) */ deck = __builtin_nan(""); const sites::Park* wetPark = B && B->park[2].there ? &B->park[2] : 0; here.wpark = wetPark != 0;
-      const int land = among(w.land, STARTS, 10, PARK); const sites::Park* lot = 0; Spot on = {}; if (car) { if (land == ROAD) here.park = street(W, on); else { lot = B && land == EVEL && B->park[1].there ? &B->park[1] : B && B->park[0].there ? &B->park[0] : 0; here.park = lot != 0; } }
+      const int land = among(w.land, STARTS, 10, PARK); const sites::Park* lot = 0; Spot on = {}; if (car) { if (land == ROAD) here.park = street(W, on, w.sight); else { lot = B && land == EVEL && B->park[1].there ? &B->park[1] : B && B->park[0].there ? &B->park[0] : 0; here.park = lot != 0; } }
       const Choice c = choose({L.car != 0, L.boat != 0, L.heli != 0, L.vertical != 0, L.floats != 0, L.wingArea, stands, h.hasEngine != 0}, {among(w.start, STARTS, 10, RUNWAY), land, among(w.boat, STARTS, 10, MARINA), called(w.mode, "landing")}, here);
       strip = (int)w.rwy == 1 ? 1 : 0; if (others) { for (int k = 0; k < 2; k++) others->rwy[k] = W.strip[k].x; strip = others->runway(2, W.strip[0].len / 2 + 300, W.data->spot.rwyH + 25); } /* (in a session: the one with the fewest pilots on it) */ stall = L.stall; const Making::Strip& Y = W.strip[strip]; FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; Seated put_ = {}; start = c.start; const int slot = at.slot; at.spawn = c.spawn; at.site = c.site ? site.name : 0;
       if (c.spawn == SPAWN_WATERPARK) { const V3 q = waits(*wetPark, WATERPARK, slot); at.x = q.x; at.z = q.z; at.heading = facing(*wetPark); }
       else if (c.spawn == SPAWN_AFLOAT || c.spawn == SPAWN_STAND) { at.x = site.x; at.z = site.z; at.heading = site.heading; at.over = site.y; if (site.afloat) { const V3 q = site.beside(slot); at.x = q.x; at.z = q.z; } }
       else if (c.spawn == SPAWN_WATER) { at.x = sea[0]; at.z = sea[1]; at.heading = sea[2]; }
-      else if (c.spawn == SPAWN_PARK) { if (lot) { const V3 q = waits(*lot, lot == &B->park[1] ? EVEL : PARK, slot); at.x = q.x; at.z = q.z; at.heading = facing(*lot); if (lot == &B->park[1]) at.says = "DAREDEVIL CANYON JUMP! Full gas, hit the rocket strip!"; } else { on.spawn = at.spawn; on.slot = slot; at = on; lane(at); } }
+      else if (c.spawn == SPAWN_PARK) { if (lot) { const V3 q = waits(*lot, lot == &B->park[1] ? EVEL : PARK, slot); at.x = q.x; at.z = q.z; at.heading = facing(*lot); if (lot == &B->park[1]) at.says = "DAREDEVIL CANYON JUMP! Full gas, hit the rocket strip!"; } else { on.spawn = at.spawn; on.slot = slot; at = on; lane(at); if (at.sees) at.says = at.name; } }
       if (c.spawn == SPAWN_NONE || c.spawn == SPAWN_RUNWAY || c.spawn == SPAWN_PAD) put_ = seat(A, c.start == AIR || c.start == APPROACH ? c.start : RUNWAY, Y.x, Y.len, Y.h, L.heli != 0, L.vertical != 0, L.stall, slot); else stand(A); at.ground = groundAt(h.xx, h.xz, INF).h; wings = L.stall; tail = L.vertical != 0; spins = L.heli != 0;
       border::game::Controls& C = *border::controlsOf(*S->B); const int ctl = (L.car != 0 || L.boat != 0) && L.heli == 0 ? 1 : L.rocket != 0 ? 2 : 0; C.setVehicle(ctl); C.setThrottle(put_.throttle); C.look.yaw = C.look.pitch = 0; C.look.dist = 1; from = V(h, x);
 

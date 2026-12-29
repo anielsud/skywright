@@ -104,7 +104,7 @@ export function making(G, run) {
     const tier = qualityTier(), photos = photosOf(loc, tier, G.core?.loop?.gfx, realData(loc)); groundMapLoc(loc); /* (the aerial photos as the chip holds them; null: the JPEGs, with the streets' ground map painted in, #521, its imagery full size) */
     // C++ has the order of it all (kern/placeFiles.h): here is what it asks of the page: a file's bytes (realworld.js), these made ready, and, the last of them, the words that it is being built on the
     // screen, painted before the page is held by it (the bar glides across it on the compositor: the glide and its label can't change till the block ends)
-    let t = 0; const start = { at: road ? 'road' : spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len }), kept: keptHere, pixels: photos && photos.pixels, map: !photos && GROUND_MAPS.has(loc.id), ready: {
+    let t = 0; const start = { at: road ? loc.sights?.[cfg.sight]?.slice(1, 3) ?? 'road' : spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len }), kept: keptHere, pixels: photos && photos.pixels, map: !photos && GROUND_MAPS.has(loc.id), ready: {
       models: placesReady, pictures: () => picturesReady(hangar.design), walls: () => prewarmAtlas(wallPx(tier)), blocks: photos && photos.into,
       cars: () => trafficModels(baseTier(tier)).then(() => { rec.ld.cars = performance.now(); }), // (so the World is built with them: trafficModelsNow; never rejects)
       shown: () => { rec.ld.place = t = performance.now(); return run.phase('world', 'setup'); } } };
@@ -154,7 +154,7 @@ export function making(G, run) {
     // the launch pad's stand is fitted to a rocket that is about to fly (anything else: to the stock Rocket, so it's never bare)
     const padStand = world.pad?.setStand(...(st.vertical ? [design] : [stockRocket(), STOCK_FIT]));
     const pick = chooseStart(st, cfg, { gearOK, hasEngine: ac.hasEngine, water: () => findWater(world), site: (s) => world.startSite(s), siteBusy: (s) => siteBusy(s.pos.x, s.pos.z, s.y, s.r),
-      padOK: () => padStand && !padBusy(world.pad), landStart: (s) => world.landStart(s), waterPark: () => world.waterParks?.start ?? null });
+      padOK: () => padStand && !padBusy(world.pad), landStart: (s, k) => world.landStart(s, k), waterPark: () => world.waterParks?.start ?? null });
     let start = pick.start, F_approach = null; const { site, park, wpark } = pick;
     const slot = cfg.mpSlot || 0; // multiplayer: its place among those who start together
     const rwy = world.runways[net.active ? net.freeRunway(world) : cfg.rwy || 0] || world.runway; // online: a runway nobody is on

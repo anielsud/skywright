@@ -14,6 +14,7 @@ static const char PLACES[] = R"PLACES({
     "flora": { "biome": "alpine", "snowline": 1250, "from": 540, "k": 0.68, "wl": 25 },
     /* the stunt park: wooden ramps, hay bales and cowbell flags in a meadow at the west tip of Lake Brienz (stuntSite.js), the */
     /* water park just offshore: an amphibious build can drive from one to the other */
+    "sights": [["Staubbach Falls", 8443, 3988, 8719, 4746], ["Interlaken", -1636, -6, -1879, 734], ["Lake Brienz", -349, -1540, 25, -4043], ["The Eiger", 10080, -3899, 14634, -279]], /* streets with something to see, for a start there: [name, x, z, what it faces: x, z]. x, z: about, the nearest lane that leads at it is taken (ways.h start). The suite sights starts at each */
     "roadStart": { "place": "Wilderswil", "maxClass": 3 }, /* 'On the road': the village street of Wilderswil, by the airfield (landStart.js) */
     "stunts": { "theme": "alpine", "layout": "compact", "near": [-1095, -1243], "r": 400, "distW": 8, "maxForest": 0.15, "seed": 117 },
     "waterColors": { "deep": "#0d4a52", "shallow": "#2f8f8a", "sand": "#6b6a55" }, /* glacial-milk turquoise lakes */
@@ -34,6 +35,7 @@ static const char PLACES[] = R"PLACES({
     "waterPark": { "theme": "tropical", "near": [4540, 580], "r": 1200, "shallow": 5, "distW": 6 }, /* the water park (waterPark.js): in the turquoise lagoon off the stunt park's shore */
     "padBlend": 160, /* the airport sits on a narrow reef islet: its apron meets the sea within ~160 m */
     /* the stunt park: a palm-lined sand track with a tiki arch on the island's east shore (stuntSite.js), the water park in the lagoon beside it */
+    "sights": [["Vaitape harbour", 5322, -4087, 5594, -3763], ["Mount Otemanu", 5895, -5141, 4927, -5376], ["Matira Beach", 8137, -7692, 7921, -7635]],
     "roadStart": { "place": "Vaitape", "maxClass": 1 }, /* 'On the road': the island's ring road at Vaitape (landStart.js) */
     "stunts": { "theme": "tropical", "layout": "compact", "near": [4540, 580], "r": 400, "distW": 8, "maxForest": 1, "minAbove": 1.0, "forestW": 0, "seed": 117 },
     "townScale": 0.45, /* small villages strung along the coast road: keep the palms between the houses */
@@ -56,6 +58,7 @@ static const char PLACES[] = R"PLACES({
     /* rim), and the stunt park (src/stuntPark.js) right behind its run-up, its track feeding the jump (on the rim ground */
     /* between the canyon's edge and the Village, levelled as the compact layout's own; the street it crosses is closed */
     /* there, planStunts cut) */
+    "sights": [["The canyon rim", -8666, -9809, -6668, -12240], ["Grand Canyon Village", -6563, -9331, -7224, -9426]],
     "roadStart": { "place": "Tusayan", "maxClass": 1 }, /* cars and bikes 'On the road': the main road through Tusayan, by the airport (landStart.js) */
     "stunts": { "atJump": true, "layout": "compact", "evel": { "near": [-6350, -10130], "heading": 278, "span": 10, "turn": 2, "dip": 140, "rise": 25, "level": 25, "edge": 250 } },
     "satGain": 1.05, /* NAIP is brighter than Sentinel-2 */
@@ -86,6 +89,7 @@ static const char PLACES[] = R"PLACES({
     "colors": { "grass": ["#4f6b35", "#5d7a3c", "#46612f"], "rock": "#6a6866", "snow": "#f4f6f8", "sand": "#8a8270", "dirt": "#6a5a48" },
     /* the stunt park: concrete, containers and graffiti on the open lawns of Liberty State Park, Jersey City (no buildings, */
     /* roads, water or tree canopy: stuntSite.js findSite), beside the water park; about lat 40.7044, lon -74.0452 */
+    "sights": [["Brooklyn Bridge", -4930, 11929, -4564, 12017], ["Queens-Midtown Tunnel", -5146, 7380, -4824, 7184], ["Lincoln Tunnel", -7081, 7163, -7777, 7194], ["George Washington Bridge", -8561, -3889, -9761, -3656], ["Times Square", -6605, 6314, -6536, 6877], ["Central Park South", -6216, 5491, -6920, 5530], ["Empire State Building", -5976, 6930, -6031, 7558], ["Wall Street", -5496, 12348, -5443, 12566], ["Coney Island", 4341, 23507, 4695, 23657]],
     "roadStart": { "near": { "lat": 40.7587, "lon": -73.9787 }, "maxClass": 1 }, /* 'On the road': a Midtown Manhattan avenue (landStart.js) */
     "stunts": { "theme": "urban", "layout": "compact", "near": [-7650, 14350], "r": 500, "distW": 8, "canopy": true, "maxCanopy": 0.2, "maxForest": 0.2, "seed": 117, "x": -7685.4, "z": 14364.7, "yaw": 1.1870929182497219 }, /* (x, z, yaw: where the search puts it in the browser, pinned: its tree-canopy rule reads the imagery, which Node can't, and the baked road layout (#294) is made in Node) */
     "satGain": 1.0, "sat": { "deshade": 0.2, "detail": 0.3 }, /* aerial photos (NAIP): little photo grass on top of them, less de-shading */
