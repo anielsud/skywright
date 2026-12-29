@@ -17,6 +17,7 @@ double now() { return std::chrono::duration<double, std::milli>(std::chrono::ste
 bool seedRead(const std::string& path, sky::Bytes& out) {
     AAsset* a = AAssetManager_open(gAssets, ("seed/" + path).c_str(), AASSET_MODE_STREAMING); if (!a) return false; out.resize(size_t(AAsset_getLength64(a))); size_t n = 0; while (n < out.size()) { const int r = AAsset_read(a, out.data() + n, out.size() - n); if (r <= 0) break; n += size_t(r); } AAsset_close(a); return n == out.size();
 }
+bool seedHas(const std::string& path) { AAsset* a = AAssetManager_open(gAssets, ("seed/" + path).c_str(), AASSET_MODE_UNKNOWN); if (a) AAsset_close(a); return a != nullptr; }
 std::string str(JNIEnv* E, jstring s) { if (!s) return ""; const char* c = E->GetStringUTFChars(s, 0); std::string r = c; E->ReleaseStringUTFChars(s, c); return r; }
 }
 constexpr uint32_t TEST = 3u << 30; static bool tests(uint32_t id) { return id >> 30 == 3; } // (an id with both is Java's, storeAsk: said in the log, for the test. The game's own have 0, 1 or 2 there: kern/placeFiles.h ldFile)
@@ -41,7 +42,7 @@ bool storeWait(const std::string& p, sky::Bytes& out) {
 
 #define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
 JNI(void, storeOpen)(JNIEnv* E, jclass, jobject assets, jstring dir, jboolean online, jlong limit, jstring hold) {
-    if (gStore) return; gAssets = AAssetManager_fromJava(E, E->NewGlobalRef(assets)); sky::StoreSetup c; c.dir = str(E, dir); c.online = online; if (limit > 0) c.limit = uint64_t(limit); c.seed = seedRead; c.core = SKY_CORE;
+    if (gStore) return; gAssets = AAssetManager_fromJava(E, E->NewGlobalRef(assets)); sky::StoreSetup c; c.dir = str(E, dir); c.online = online; if (limit > 0) c.limit = uint64_t(limit); c.seed = seedRead; c.seedHas = seedHas; c.core = SKY_CORE;
 #ifndef SKY_REAL
     const std::string h = str(E, hold); if (!h.empty()) c.midWrite = [h](const std::string& p) { if (p == h) { LOG("held in the middle of writing %s", p.c_str()); for (;;) pause(); } }; /* (the test kills the app here) */
 #endif

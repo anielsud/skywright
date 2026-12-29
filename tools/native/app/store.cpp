@@ -103,8 +103,12 @@ void Store::sweep() {
     if (!set) return; std::unordered_set<std::string> keep; for (const SetP& s : { set, next }) if (s) for (auto& f : s->files) keep.insert(f.second.key());
     for (auto it = objects.begin(); it != objects.end();) if (keep.count(it->first)) ++it; else { unlink(objectPath(it->first).c_str()); used -= it->second; it = objects.erase(it); }
 }
+// (the copy's own set names every file there is: that says nothing of what is in it. Taken for that, a pack's files were passed over as here already, and it was fetched again for each: 1.8 GB for a first flight)
+bool Store::packed(const std::string& path) const {
+    const auto q = inCopy.find(path); if (q != inCopy.end()) return q->second; Bytes b; return inCopy[path] = cfg.seedHas ? cfg.seedHas(path) : cfg.seed && cfg.seed(path, b);
+}
 bool Store::here(const std::string& path, const Entry& e) const {
-    if (objects.count(e.key())) return true; if (!seedSet) return false; const auto s = seedSet->files.find(path); return s != seedSet->files.end() && s->second.key() == e.key();
+    if (objects.count(e.key())) return true; if (!seedSet) return false; const auto s = seedSet->files.find(path); return s != seedSet->files.end() && s->second.key() == e.key() && packed(path);
 }
 bool Store::allOfPageHere(const Set& s) const { for (auto& f : s.files) if (pagesOwn(f.first) && !here(f.first, f.second)) return false; return true; }
 bool Store::read(const std::string& path, const Entry& e, Bytes& out_) {
