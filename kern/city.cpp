@@ -127,10 +127,10 @@ EX(cityRelief) void cityRelief(double x, double z, const double* rd, const u8* l
 }
 
 // ---- for the far layer's bake (tools/bake/farcity.mjs), not the game: tile i's buildings as numbers (cityOut): its mask, what's added to its lowest and
-// highest ground, its top over its ground (0: its own), its outline's corners (0: its own) and x, z of each, its courtyards likewise after their number
+// highest ground, its top over its ground (0: its own), the whole building it is a piece of where its mask says so (cityFit.h Whole), its outline's corners (0: its own) and x, z of each, its courtyards likewise after their number
 EX(cityFitRead) u32 cityFitRead(int i) {
   fitJob++; fitBad = false; J.reset(); Tile& t = CT.t[i]; const Fit* F = fitsOf(t); if (!F) return 0; const Pt o = tileMid(t); Out O(X); auto ring = [&](Ring R) { O.push(R.n); for (int k = 0; k < R.n; k++) { O.push(R.p[k].x); O.push(R.p[k].z); } };
-  for (int r = 0; r < t.nTall + t.nLow; r++) { const Fit& f = F[r]; O.push(f.m); O.push(f.g0); O.push(f.g1); O.push(f.cap / 4.0); if (!f.cut) { O.push(0); continue; } const u8* c = f.cut; ring(fitRing(J, c, o)); const int nh = *c++; O.push(nh); for (int h = 0; h < nh; h++) ring(fitRing(J, c, o)); }
+  for (int r = 0; r < t.nTall + t.nLow; r++) { const Fit& f = F[r]; O.push(f.m); O.push(f.g0); O.push(f.g1); O.push(f.cap / 4.0); if (f.look) { const Whole w = wholeOf(f.look); const double q[6] = {w.o, w.top, w.A, (double)w.flags, (double)w.col, (double)w.kind}; for (double x : q) O.push(x); } if (!f.cut) { O.push(0); continue; } const u8* c = f.cut; ring(fitRing(J, c, o)); const int nh = *c++; O.push(nh); for (int h = 0; h < nh; h++) ring(fitRing(J, c, o)); }
   done(O); return O.n;
 }
 // ---- for the tool that puts the fitted buildings in place (tools/bake/fits.mjs), not the game: tile i's part of the bake's file, whose columns

@@ -56,7 +56,8 @@ const to565 = ([r, g, b]) => (Math.round(Math.min(1, r) * 31) << 11) | (Math.rou
 // the walls' tint: cityBuild.js building()'s style rules, without what needs the streets or the neighbours (kiosks,
 // detached houses among towers); the same hashes, so the same pick as the building drawn near
 function wallTint(R, top, tall, A) {
-  const p0 = R.P[0], hseed = hash(Math.round(p0[0] * 4), Math.round(p0[1] * 4)), h2 = hash(R.o, 7), h3 = hash(R.o, 13), kind = R.kind;
+  const p0 = R.P[0], w = R.whole, hseed = w ? hash(w.o, 19) : hash(Math.round(p0[0] * 4), Math.round(p0[1] * 4)); if (w) { R = { ...R, ...w }; ({ top, A } = w); tall = w.flags & 1; } /* (a piece of a building: as the whole of it, kern/cityFit.h Whole) */
+  const h2 = hash(R.o, 7), h3 = hash(R.o, 13), kind = R.kind;
   const date = (R.flags >> 8) & 7, glassTag = R.flags & 4, brickTag = R.flags & 8, stoneTag = R.flags & 16, concTag = R.flags & 32, metalTag = R.flags & 64;
   let col;
   if (kind === 3) col = pick(PAL.lime, hseed);
