@@ -48,7 +48,7 @@ struct Trees : Kit {
   static int levels(int a, int b) { int m = a > b ? a : b, n = 1; while (m >>= 1) n++; return n; }
   void make() {
     star = fan(1, 1, false); if (rich) { diamond = far = 0; } else { diamond = fan(MID_K, 2, false); far = fan(MID_K, 2, true); }
-    float* v = anew<float>(nP * 4); for (int k = 0; k < nP; k++) { v[k * 4] = (float)(k % gx); v[k * 4 + 1] = (float)(k / gx); v[k * 4 + 2] = P[k].R; v[k * 4 + 3] = P[k].y; } // (where in the atlas, how big, how high its middle)
+    float* v = anew<float>(nP * 4); for (int k = 0; k < nP; k++) { v[k * 4] = (float)(k % gx); v[k * 4 + 1] = (float)(k / gx); v[k * 4 + 2] = P[k].stone ? -P[k].R : P[k].R; v[k * 4 + 3] = P[k].y; } // (where in the atlas, how big (less than 0: a stone), how high its middle)
     table = texture(nP, 1, RGBA32F); texels(table, nP, 1, v, (u32)nP * 16);
     const int lv = levels(w, h); colour = texture(w, h, SRGBA8, lv, ON_TARGET); normal = texture(w, h, RGBA8, lv, ON_TARGET); reachOf = texture(SPOKES, nP * oct * oct, RGBA8, 1, ON_TARGET); had = 1;
   }
@@ -57,8 +57,8 @@ struct Trees : Kit {
   // to all there are (each)
   u32 dress(u32 m, int as) {
     if (as == LEAFY || as == STONY) { namespace p = par::veg_low; put(m, p::transl, as == LEAFY ? 1.f : 0.f); put(m, p::rough, as == LEAFY ? 0.78f : 0.95f, 0); }
-    else if (as == STAR) { namespace p = par::octimp_low; tex(m, p::map, colour, MIPS); tex(m, p::tImpN, normal, MIPS); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 0.7f); put(m, p::views, (float)oct); put(m, p::rough, 0.85f, 0); }
-    else { namespace p = par::tree_far; tex(m, p::map, colour, MIPS); tex(m, p::sgInstances, pic[BLANK], LINEAR); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 0.7f); put(m, p::views, (float)oct); } // (its set's slot known to the renderer before a drawable with trees is given it)
+    else if (as == STAR) { namespace p = par::octimp_low; tex(m, p::map, colour, MIPS); tex(m, p::tImpN, normal, MIPS); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct); put(m, p::rough, 0.78f, 0); }
+    else { namespace p = par::tree_far; tex(m, p::map, colour, MIPS); tex(m, p::sgInstances, pic[BLANK], LINEAR); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct); } // (its set's slot known to the renderer before a drawable with trees is given it)
     for (int k = LEAF; k <= SHADE; k++) wearPic(m, as, k); wearShade(m, as); return m;
   }
   void wearPic(u32 m, int as, int k) const {
