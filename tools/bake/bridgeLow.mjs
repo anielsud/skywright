@@ -48,8 +48,10 @@ function shape(lm, M, b, hang) {
       lm.boxes.push(lm.obox(x, z, ux, uz, 9, half + 6, base, T));
     } else {
       // two steel legs, portal struts
-      for (const s of [-1, 1]) { M.box(x + nx * s * off, z + nz * s * off, ux, uz, 3.2, 2.4, base, T, cell); lm.boxes.push(lm.obox(x + nx * s * off, z + nz * s * off, ux, uz, 3.2, 2.4, base, T)); }
-      for (const y of [yd - 3 - (F ? F.low : 0), (yd + T) / 2, T - 6]) M.box(x, z, ux, uz, 1.6, off, y - 2, y + 2, cell);
+      const [hs, hn] = sp.legs || [3.2, 2.4], tall = sp.tower === 'narrows';
+      for (const s of [-1, 1]) { for (const [y0, y1] of tall ? [[base, T / 2], [T / 2, T]] : [[base, T]]) M.box(x + nx * s * off, z + nz * s * off, ux, uz, hs, hn, y0, y1, cell); lm.boxes.push(lm.obox(x + nx * s * off, z + nz * s * off, ux, uz, hs, hn, base, T)); }
+      if (tall) M.box(x, z, ux, uz, hs - 0.7, off, T - 30, T - 1, cell); /* (the wall over its opening) */
+      for (const y of tall ? [yd - 9 - (F ? F.low : 0)] : [yd - 3 - (F ? F.low : 0), (yd + T) / 2, T - 6]) M.box(x, z, ux, uz, 1.6, off, y - 2, y + 2, cell);
       M.box(x, z, ux, uz, 5, off + 3, base, wl + 3, C.CONCRETE); // pier
     }
   }
