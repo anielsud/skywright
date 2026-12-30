@@ -111,6 +111,10 @@ int main() {
     // a pack gone from the site (a newer deploy): the file by itself
     { const std::string k = dir(); { Store s; s.open(setup(k)); Got i; ask(s, "index.html", i); run(s, net); } Site s3 = site; for (auto it = s3.files.begin(); it != s3.files.end();) it = it->first.find("pack") != std::string::npos ? s3.files.erase(it) : std::next(it);
       Net n3{ &s3 }; Store s; s.open(setup(k)); Got a; ask(s, "assets/real/a", a); run(s, n3); ok(a.state == FILE_CAME && n3.count("assets/real/a") == 1, "its pack gone: the file by itself"); }
+    // ... and other bytes under its name there: a newer release has changed it. Failed in words a player can act on, and at the next start it is got (#928)
+    { const std::string k = dir(); { Store s; s.open(setup(k)); Got i; ask(s, "index.html", i); run(s, net); } Site s7; const std::map<std::string, std::string> q{ { "assets/real/a", body("a, changed") }, { "assets/real/b", p0.at("assets/real/b") } }; s7.publish(page, { q, p1 }); Net n7{ &s7 };
+      { Store s; s.open(setup(k)); Got a, b; ask(s, "assets/real/a", a); ask(s, "assets/real/b", b); run(s, n7); ok(a.state == FILE_FAILED && in(a.text, "open it again to update"), "a file the next release changed: says to update"); ok(b.state == FILE_CAME, "one it didn't change comes all the same"); }
+      { Store s; s.open(setup(k)); Got a; ask(s, "assets/real/a", a); run(s, n7); ok(a.state == FILE_CAME && a.text == q.at("assets/real/a"), "opened again: the new one"); } }
     // most urgent first, a few at once
     { std::vector<std::map<std::string, std::string>> many; for (int k = 0; k < 8; k++) many.push_back({ { "assets/real/m" + std::to_string(k), body("m" + std::to_string(k)) } }); Site s4; s4.publish({}, many); Net n4{ &s4 };
       Store s; s.open(setup(dir())); run(s, n4); Got g[8]; const int u[8] = { 2, 7, 1, 8, 3, 6, 4, 5 }; n4.log.clear(); n4.most = 0; for (int k = 0; k < 8; k++) ask(s, "assets/real/m" + std::to_string(k), g[k], u[k]); run(s, n4); ok(n4.most <= 3, "no more than three at a time");

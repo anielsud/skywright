@@ -28,7 +28,7 @@
 //   diffuse float3 (three's material colour, 1)
 //   satHi, satFar, satHiR, satFarR  the place's photographs and where they lie, as the ground has them (squares_low.mat); photo: what they are
 //           multiplied by (white balance, gain), and how much of their colour stays (0: they aren't there yet);
-//           walls: x how much wall stands on a square metre of the relief, facing the look, y how bright it is
+//           walls: x how much wall stands on a square metre of the relief, facing the look, y how bright it is, z its streets' lamps (0 by day)
 //   lean, uLit, uProf  the hour's numbers, as the near walls have them (facade_lean.mat; kern/walls.h hours): the lit windows
 //
 // AT NIGHT its walls have lit windows (#498): no picture, a grid of bays and floors on the world's own axes, the same on every
@@ -146,6 +146,8 @@ fragment {
         }
 #if FAR_NIGHT
         lit += litWindows(p, N, max(length(px), length(py)));
+        /* (the relief's streets under their lamps: what is grey and light in the photograph, as squares_low.mat lights a street) */
+        if (relief) { float l = dot(photo, vec3(0.2126, 0.7152, 0.0722)), grey = 1.0 - smoothstep(0.1, 0.3, (max(max(photo.r, photo.g), photo.b) - min(min(photo.r, photo.g), photo.b)) / max(l, 0.02)); lit += vec3(1.0, 0.86, 0.66) * (materialParams.walls.z * smoothstep(0.1, 0.3, l) * grey); }
 #endif
         material.baseColor = finishColor(lit, variable_vFogT.rgb, vec3(variable_vWall.w, variable_vRoof.w, variable_vFogT.w));
     }
