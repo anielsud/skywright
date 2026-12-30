@@ -154,8 +154,18 @@ export function paintAtlas(CELL, matImgs) {
   at(C.APT); base(MAT.plaster, 1); P(0, 122, 128, 6, '#c9c6c0', { tint: 0.5, z: 150 }); window_(28, 24, 72, 70, { frame: '#e2e0da', cross: false }); P(62, 24, 4, 70, '#e2e0da', { z: 114 }); done();
   at(C.BALCONY); base(MAT.plaster, 1); window_(26, 14, 76, 90, { frame: '#ececea', cross: false, sill: null }); P(62, 14, 4, 90, '#ececea', { z: 114 }); P(0, 110, 128, 18, '#d8d6d0', { tint: 0.4, z: 150 }); done();
   at(C.GLASS); P(0, 0, 128, 128, '#5a6068', { rough: 0.3, z: 140 }); grad(0, 16, 128, 112, '#3e5466', '#1c2a36', { win: 1, rough: 0.04, z: 120 }); P(0, 0, 128, 16, '#8a9096', { tint: 0.3, z: 140 }); for (let k = 0; k < 128; k += 32) P(k, 0, 3, 128, '#9aa0a6', { z: 136, rough: 0.3 }); P(0, 70, 128, 3, '#9aa0a6', { z: 136, rough: 0.3 }); done();
-  at(C.BRICK); base(MAT.brick, 0.25); done();
-  at(C.BRICK_WIN); base(MAT.brick, 0.25); window_(36, 28, 56, 62, { frame: '#efece4' }); P(32, 20, 64, 6, '#d0c8bc', { z: 165 }); done();
+  // brick: the photograph over its own mean colour, so a building's tint is its brick's colour (red, brown, buff, white), and what's left is how one brick differs from the next and the mortar
+  const BRICK_MEAN = [0.268, 0.164, 0.118], BRICK_SHADE = 0.45, inv = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+  const brick = () => {
+    base(MAT.brick, 1); const ox = (cellNo % COLS) * CELL + pad, oy = Math.floor(cellNo / COLS) * CELL + pad, im = g.getImageData(ox, oy, cc, cc), a = im.data;
+    for (let i = 0; i < a.length; i += 4) {
+      const v = [0, 1, 2].map((c) => SRGB_LIN[a[i + c]] / BRICK_MEAN[c]), m = (v[0] + v[1] + v[2]) / 3;
+      for (let c = 0; c < 3; c++) a[i + c] = inv(Math.min(1, BRICK_SHADE * (m + (v[c] - m) * 0.4)));
+    }
+    g.putImageData(im, ox, oy);
+  };
+  at(C.BRICK); brick(); done();
+  at(C.BRICK_WIN); brick(); window_(36, 28, 56, 62, { frame: '#b9b2a6', sill: null }); P(30, 93, 68, 5, '#d8d0c4', { tint: 0.5, z: 168, rough: 0.6 }); Z(30, 97, 68, 1, 140); P(32, 20, 64, 6, '#d0c8bc', { tint: 0.5, z: 165 }); done(); // (its trim partly in the brick's colour: white, it washed the wall out from afar)
   // clapboard (islands, ranch houses): painted boards, white trim, louvred shutters
   at(C.CLAP); base(MAT.clap, 1); done();
   at(C.CLAP_WIN); base(MAT.clap, 1); P(40, 22, 48, 70, '#f6f6f2', { z: 150 }); window_(46, 28, 36, 58, { frame: '#ffffff', sill: '#f0f0ea' }); shutters(46, 28, 36, 58, '#2f7f86'); done();

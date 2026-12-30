@@ -187,7 +187,8 @@ NI static void building(Bld& B) {
   else if ((sty.kind == 0 || sty.kind == 7) && !sDense && sty.A < 200 && sty.top < 11.5 && hb < 0.55 && !bT) { set(C_CLAP_WIN, pick(P_siding, hseed), 3, 3); st.roof = h3_ < 0.65 ? RF_gable : RF_hip; st.rcell = h3_ < 0.3 ? C_SHINGLE : C_SLATE; st.rcol = pick(P_roofs, h3_); }
   else if (sty.A < 220 && sty.top < 20) { if (hb < 0.35) set(C_BROWN_WIN, pick(P_brown, hseed), 2.4, 3.4); else set(C_BRICK_WIN, pick(P_brick, hseed), 2.6, 3.1); st.cornice = st.row = true; }
   else { if (hb < 0.62) set(C_BRICK_WIN, pick(P_brick, hseed), 2.8, 3.2); else if (hb < 0.82) set(C_LIME_WIN, pick(P_lime, hseed), 2.6, 3.4); else set(C_APT, pick(P_concrete, hseed), 3, 3.1); if (sty.kind == 5 || (sty.kind == 7 && h3_ < 0.45)) st.ground = true; st.cornice = true; }
-  if ((sty.flags & 128) && !st.glass) st.col = c5;
+  if ((sty.flags & 128) && !st.glass) { st.col = c5;
+    if (st.cell == C_BRICK_WIN || st.cell == C_BRICK) { int q = 0; for (int s = 16; s >= 0; s -= 8) { const int v = (c5 >> s) & 255; q |= (int)lo(255, v * v / 140) << s; } st.col = q; } } // (a brick wall is all tint: the map's colour is a screen's, the tint is light; tools/bake/farcity.mjs brickOf)
   // ---- roof shape
   int roof = st.roof; double rise = 0; const int rc = R.roof; if (rc == 6) roof = RF_skillion; else if (rc == 1 || rc == 8 || rc == 7) roof = RF_gable; else if (rc == 2 || rc == 9) roof = RF_hip; else if (rc == 3 || rc == 10) roof = RF_pyramid; else if (rc == 4 || rc == 5) roof = RF_dome; else if (rc == 11) roof = RF_flat; if (st.kiosk || capped) roof = RF_flat;
   const Obb b0 = obbOf(P); // (the one box round it: its roof, its crown, its collisions)
