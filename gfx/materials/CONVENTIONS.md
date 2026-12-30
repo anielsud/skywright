@@ -185,7 +185,7 @@ colour conversion). They are the same values, from the same game state, that Cla
 | 7 | x the crowd's clock (crowd.js `uCrT`: the World's time mod 4096). It changes every frame, so nothing writes slot 7 itself: it travels in slot 1's w and `sgGlobal(7)` reads it there | crowd.js `U.uCrT`, sent by `frameGlobals.js` |
 | 8, 9 | reserved (weather, camera origin: INTERFACE.md section 7) | |
 | 10 | fogLin: rgb fog colour, a fogNear (< 0: the lite fog) | scene.fog color / near (`fogColor`, `fogNear`) |
-| 11 | fogMode: x fogFar, y fogLite, z 0 (fogLE0 is slot 2 w; `G_FOGMODE` puts it back in z) | scene.fog far; shaders.js FOG.fogLite |
+| 11 | fogMode: x fogFar, y fogLite, z 0 (fogLE0 is slot 2 w; `G_FOGMODE` puts it back in z), w the metres the haze builds over (0: at full strength from the eye) | scene.fog far; shaders.js FOG.fogLite |
 | 12 | fogSun: xyz sun direction (world) | FOG.fogSunDir |
 | 13-19 | fogLA, fogLB, fogLC, fogLP, fogLZ, fogLExt, fogLGlow (xyz) | FOG.* (setLiteFog's per-frame sums) |
 | 20 | fogLSF: xy fogLSunH, zw fogLF | FOG.fogLSunH, FOG.fogLF |
