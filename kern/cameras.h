@@ -17,7 +17,7 @@ struct Eye {
   struct In { double dt, moved, held, yaw, pitch, dist, focus, fov, aspect, side, seat[7], near_, rwyH; V3 at; } in; // (held: 2 a finger's on it, 1 one was in the last 2.5 s; focus: looking at `at`, not the vehicle; side: how far the stick is held to the side)
   struct Out { V3 at; Qt q; double fov, near_, yaw, pitch; V3 vel; double shake, heading; } out;
   i32 has; double n, chased, low, near_, dip; // (dip: how far it is held down under a roof, m; low: how far the view has come down under a deck, 0 to 1; near_: how much of its distance it keeps)
-  V3 pos, held_, prev, wantPrev, fly, nose, flat, spot, look, up;
+  V3 pos, held_, prev, wantPrev, fly, nose, flat, spot, look, up, whom; double back, lift; // (whom: where who it follows on foot was; back, lift: how many times further back it is, and how much higher it looks, behind someone in the air: afoot.h)
   static double deg(double r) { return r * (180 / PI); }
   static V3 round(V3 v, double a) { const double s = fsin(a), c = fcos(a); return {v.x * c + v.z * s, v.y, v.z * c - v.x * s}; } // (about +y)
   static double ground(double x, double z) { return hi(gridAt(x, z), WLD.water); }
@@ -100,7 +100,7 @@ struct Eye {
     const Row<Upright>& W = HITS.walls(at.x, at.z, r);
     if (!(has & WALKING)) { out.heading = way; in.yaw = in.pitch = 0; in.dist = 1; } drift();
     if (speed > 0.3 && in.side > 0) { const double a = way - out.heading; out.heading += jatan2(fsin(a), fcos(a)) * (1 - fexp(-in.dt * 2.2 * in.side)); }
-    const double yaw = out.heading + in.yaw, p = clampd(0.3 + in.pitch * 0.7, -0.25, 1.25), d = 4.2 * clampd(in.dist, 0.5, 3), M = 0.35, c = fcos(p); const V3 head = {at.x, at.y + 1.55, at.z}, want = head + V3{fsin(yaw) * c, fsin(p), fcos(yaw) * c} * d;
+    const double yaw = out.heading + in.yaw, p = clampd(0.3 + in.pitch * 0.7, -0.25, 1.25), d = 4.2 * clampd(in.dist, 0.5, 3) * back, M = 0.35, c = fcos(p); const V3 head = {at.x, at.y + 1.55, at.z}, want = head + V3{fsin(yaw) * c, fsin(p), fcos(yaw) * c} * d;
     if (!(has & WALKING)) { pos = want; has |= WALKING; } pos = pos + (want - pos) * (1 - fexp(-in.dt * 10));
     double t = 1; for (double s = 0.08; s <= 1.0001; s += 0.08) {
       const V3 P = head + (pos - head) * s; bool hit = B && reach(*B, {P.x, P.y - 1, P.z}) < 0.15;
@@ -117,7 +117,7 @@ struct Eye {
     out.vel = (out.at - prev) * (1 / hi(in.dt, 1e-3)); if (len(out.vel) > 2000) out.vel = {0, 0, 0}; prev = out.at; out.yaw = in.yaw; out.pitch = in.pitch;
   }
 };
-EX(rigNew) Eye* rigNew() { Eye* r = (Eye*)halloc(sizeof(Eye)); memset((void*)r, 0, sizeof *r); r->chased = -9; r->near_ = 1; r->up = {0, 1, 0}; r->out.q = {0, 0, 0, 1}; return r; }
+EX(rigNew) Eye* rigNew() { Eye* r = (Eye*)halloc(sizeof(Eye)); memset((void*)r, 0, sizeof *r); r->chased = -9; r->near_ = r->back = 1; r->up = {0, 1, 0}; r->out.q = {0, 0, 0, 1}; return r; }
 EX(rigEnd) void rigEnd(Eye* r) { hfree(r); }
 // what it has is let go of (forget: Eye::LIVE...); shaken by so much more
 EX(rigForget) void rigForget(Eye* r, int forget) { r->forget(forget); }

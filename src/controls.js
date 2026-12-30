@@ -111,11 +111,15 @@ export class Controls {
   }
   showTouch(on) { this.el.style.display = on ? '' : 'none'; if (on) this.measure(); else { for (const s of this.fingers) s.clear(); this.send('lift'); } }
   // the GET OUT / GET IN button: shown when there's somewhere to go ('out': stopped in the vehicle; 'in': on foot,
-  // next to it), hidden otherwise
-  setExit(state) {
+  // next to it; 'leap': up in the air in it; 'bring': on foot and it's far off or in pieces: `mine`, what it is called), hidden otherwise
+  setExit(state, mine = 'PLANE') {
     if (state === this.exitState) return; this.exitState = state;
     this.el.classList.toggle('can-exit', !!state);
-    this.el.querySelector('[data-act="exit"]').textContent = state === 'in' ? 'GET IN' : 'GET OUT';
+    this.el.querySelector('[data-act="exit"]').textContent = { in: 'GET IN', leap: 'JUMP OUT', bring: `BRING MY ${mine}` }[state] || 'GET OUT';
+  }
+  // in the air with no vehicle (kern/sky.h: 1 falling, 2 under a parachute, 3 afloat; 0: on foot): what the JUMP button does then
+  setSky(how) {
+    if (how === (this.sky || 0)) return; this.sky = how; this.el.classList.toggle('chute', how === 1); this.el.classList.toggle('no-jump', how > 1); this.el.querySelector('[data-act="jump"]').textContent = how === 1 ? 'PARACHUTE' : 'JUMP';
   }
   // the REPAIR button: on foot, facing the vehicle while it's damaged (main.js canRepair)
   setRepair(on) { if (!!on === !!this.repairOn) return; this.repairOn = !!on; this.el.classList.toggle('can-repair', !!on); }

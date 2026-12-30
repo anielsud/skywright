@@ -13,7 +13,7 @@ export const OUTPUTS = {
 };
 
 export const ID = 'world.water';
-const GROUP = { plane: 0, shore: 1, lakes: 2, squares: 3 }; // (kern/waters.h Sea)
+const GROUP = { plane: 0, shore: 1, lakes: 2, squares: 3 }; // (which bit each is: kern/farWater.h SeaPart)
 const lakesOf = (ctx) => ctx.flight.world.towns?.lakes || null, bit = (o, k) => (o && o.visible && !o.high ? 1 << k : 0);
 // the lakes as Sea::open takes them, where the World's build left them (kern/placeWaters.h Drapes)
 const told = (E, lakes) => (lakes ? new Float64Array(E.memory.buffer, lakes.p, 6) : [0, 0, 0, 0, 0, 0]);

@@ -31,11 +31,13 @@ struct Play {
   struct Fact { double sound, blades, smoke, glass, wing, skid, light, sx, sy, sz, r, g, b; }; Row<Fact> fact; i32 anyEngine;
   struct Bit { Piece P; V3* hull; i32 n; u32 id; double burning, smoking, age, mass; }; static_assert(sizeof(void*) > 4 || (sizeof(Bit) == 176 && __builtin_offsetof(Bit, age) == 160)); /* (src/playK.js pieces reads them; id: which one it is to the vehicle it came off: vessel.h) */ Row<Bit> bits; static constexpr int MOST = 40;
   // ---- the flight's own
-  double slow, lastSlow, lastHit, scrapeT, scrape, idleT, pens, endT, hdg, wasG; i32 heights, glowed, musicHigh, clamp, begun, over; V3 cx; Qt cq; double spin[64];
+  double slow, lastSlow, lastHit, scrapeT, scrape, idleT, pens, endT, hdg, wasG; i32 heights, glowed, musicHigh, clamp, begun, over; double mended; /* (parts lost by the last repair: whole again) */ V3 cx; Qt cq; double spin[64];
+  // alone: s since whoever flew it jumped out in the air (0: they didn't, or it has come down); kept: the throttle they left it at; away: 0..1, how far off from you it is, on foot (what happens to it there shakes nothing); bring: it is to be put somewhere (1; 2: there again), whole: x, z, heading, on its tail
+  double alone, kept, away; struct Bring { double on, x, z, way, tail; } bring;
   Fx* fx; Parks *stunts, *water; Street* street; Vessel* own; double id, waterT, waterNear;
-  void begin(bool running, double t) { out.t = t; out.scale = 1; out.on = running; lastSlow = lastHit = waterT = -1e9; endT = 0; out.tOff = __builtin_nan(""); over = 0; }
-  void slowed(double s, double after) { if (out.t - lastSlow > after) { slow = s; lastSlow = out.t; } }
-  void shake(double p) { out.shake = lo(2, out.shake + p); }
+  void begin(bool running, double t) { out.t = t; out.scale = 1; out.on = running; lastSlow = lastHit = waterT = -1e9; endT = mended = bring.on = 0; out.tOff = __builtin_nan(""); over = 0; }
+  void slowed(double s, double after) { if (away < 0.5 && out.t - lastSlow > after) { slow = s; lastSlow = out.t; } }
+  void shake(double p) { out.shake = lo(2, out.shake + p * (1 - away)); }
   static void sound(int s, double p, V3 at) { Ev& e = ev(Q_SOUND); e.a[0] = s; e.a[1] = p; put(e.a + 2, at); }
 
   // ---- the engines' switch. On a ground start they are off: the first throttle-up starts them, and the throttle waits till they catch. Parked with it closed for a few seconds they shut down. An air start is never one: they're running already
@@ -50,7 +52,9 @@ struct Play {
   }
   void hands(Head& h) {
     const double dt = in.dt, v = len(V(h, v)); const bool down = h.onGround != 0;
-    if (in.foot != 0) { engines(h, 0, dt); out.thr = 0; h.pitch = h.roll = h.yaw = h.throttle = h.rev = 0; h.hand = h.brake = 1; } // (parked: a boat drifts as boats do)
+    if (in.foot != 0 && alone > 0 && (down || h.dead != 0)) alone = 0;
+    if (in.foot != 0 && alone > 0) { const double t = kept * (alone < 20 ? 1 : fexp((20 - alone) / 25)); alone += dt; out.thr = engines(h, t, dt); h.pitch = h.roll = h.yaw = h.rev = h.hand = h.brake = 0; h.throttle = h.isCar != 0 || h.isBoat != 0 ? 0 : out.thr; } // (nobody at the controls: on as it was, then its power dies away)
+    else if (in.foot != 0) { engines(h, 0, dt); out.thr = 0; h.pitch = h.roll = h.yaw = h.throttle = h.rev = 0; h.hand = h.brake = 1; } // (parked: a boat drifts as boats do)
     else if (h.isCar != 0 || h.isBoat != 0) { // (pedals: the first press of either starts it: it drives you backwards too)
       const double want = hi(in.gas, in.rev), go = want > 0 ? engines(h, want, dt) / want : (engines(h, 0, dt), 1); h.pitch = h.yaw = 0; h.roll = in.roll; h.throttle = in.gas * go; h.rev = in.rev * (go != 0 ? go : h.groundSpeed > 0.6 ? 1 : 0); h.hand = in.hand;
       h.brake = want < 0.03 && down && v < 1.5; // (parked: held still, on a slope too)
@@ -102,7 +106,7 @@ struct Play {
         case V_SCRAPE: if (surf != T_WATER) { fx->sparks(p, v, 4); fx->dust(p, v, dusty(surf), 2); } scrapeT = 0.2; scrape = s; break;
         case V_IMPACT: {
           const double q = lo(2, s / 18); if (surf == T_WATER || surf == T_SLICK) fx->splash(p, s); else { fx->sparks(p, v, 12); fx->dust(p, v, dusty(surf), 4); } // (slick: a wet water-park ramp)
-          if (out.t - lastHit > 0.15) { sound(surf == T_WATER ? S_SPLASH : S_IMPACT, q, p); lastHit = out.t; } shake(q); if (q > 0.6) out.shock += q * 0.6; break;
+          if (out.t - lastHit > 0.15) { sound(surf == T_WATER ? S_SPLASH : S_IMPACT, q, p); lastHit = out.t; } shake(q); if (q > 0.6) out.shock += q * 0.6 * (1 - away); break;
         }
         case V_WALL: { // a car or bike into a building: sparks, a dent, and the blow shared with the building
           const V3 w = get(e.a + 1), n = get(e.a + 5); const double sp = e.a[4], q = lo(2, sp / 18); fx->sparks(w, v, 6 + (int)jround(q * 6)); fx->dust(w, v, 3, 3); if (out.t - lastHit > 0.15) { sound(S_IMPACT, q, w); lastHit = out.t; } shake(q * 0.7);
@@ -114,7 +118,7 @@ struct Play {
           sound(S_CRACK, 1, c); if (glass) sound(S_GLASS, 1, c); shake(1.2); fx->sparks(c, v, 25); fx->smoke.add(c.x, c.y, c.z, 0, 1, 0, 3, 2, 10, 0.3, 0.3, 0.3, 0.6, 0.6, -0.3); if (len(u) > 12) slowed(2.2, 8);
           const double P[16] = {c.x, c.y, c.z, u.x, u.y, u.z, 0, 0, 0, 1, e.a[30], e.a[31], e.a[32], hi(5, e.a[33]), e.a[37], 0}; piece(P, FL.BITS + (int)e.a[35], (int)e.a[36], e.a[34], bit); break;
         }
-        case V_WRECK: out.shock += 1.2; if (s > 25 || anyEngine) { fx->explode(p, lo(2, 0.6 + s / 50)); sound(S_BOOM, 1, p); } else sound(S_IMPACT, 2, p); shake(2); slow = 2.5; lastSlow = out.t; break;
+        case V_WRECK: out.shock += 1.2 * (1 - away); if (s > 25 || anyEngine) { fx->explode(p, lo(2, 0.6 + s / 50)); sound(S_BOOM, 1, p); } else sound(S_IMPACT, 2, p); shake(2); if (away < 0.5) { slow = 2.5; lastSlow = out.t; } break;
         case P_OVER: slowed(1.8, 4); break; case P_MEGA: slowed(1.3, 4); break;
         case P_DOWN: fx->splash(p, s); break;
         case P_FALLS: fx->splash(p, 9); for (int j = 0; j < 3; j++) fx->splash(get(e.a + 6 + j * 3 - 3), 6); break;
@@ -143,9 +147,14 @@ struct Play {
     if (own) for (Vessel* S = own->all->first; S; S = S->next) { if (!S->nOff) continue; for (int k = 0; k < S->nTop; k++) { Vessel::Off& o = S->off[k]; if (!o.piece) continue; for (int i = 0; i < bits.n; i++) if (const Piece& P = bits.p[i].P; bits.p[i].id == o.piece) { o.x = {P.x, P.y, P.z}; o.q = {P.qx, P.qy, P.qz, P.qw}; break; } } S->lie(); }
   }
   // your vehicle as new again: the pieces whose every part went back on, gone -> how many parts came back
-  int repair(Vehicle& A) {
+  int repair(Vehicle& A) { mended = A.h.sLost;
     const auto down = [&] { Found f; made::setDown(A, [&](V3 p) { const int w = HITS.at(p, true, f); if (w == H_BUILDING) return !HITS.open(f.k, p); if (w) return true; Hit t; return FL.EN.shapes && WLD.nsh && surfPoint(p, t) && t.t > .1; }); };
     if (!own) { const int n = made::mend(A); down(); return n; } bool was[MOST]; for (int k = 0; k < bits.n; k++) was[k] = own->holds(bits.p[k].id); const int n = own->repair(A); down(); own->place(); for (int k = bits.n; k-- > 0;) if (was[k] && !own->holds(bits.p[k].id)) drop(k); return n;
+  }
+  // brought to you, whatever became of it: whole, on the ground at bring's place, its engines off
+  void brought(Vehicle& A) {
+    Head& h = A.h; if (bring.on == 1) { h.dead = h.wrecked = 0; repair(A); while (bits.n && !own) drop(bits.n - 1); out.on = out.hold = alone = clamp = 0; slow = 0; out.scale = 1; ev(Q_ENGINEOFF); }
+    made::spawn(A, bring.x, bring.z, bring.way, bring.tail, false, 0, 0); h.throttle = h.rev = h.airTimeNow = 0; for (int k = 0; k < A.nw; k++) A.Wh[k].comp = A.Wh[k].contact = 0; bring.on = bring.on == 2 ? 0 : 3; /* (1: asked for; 3: held there, put down anew each frame, till the ground round it is in; 2: let go: step.h SET_) */
   }
   // the biggest of them, for the camera when nothing else is left (-1: none)
   int biggest() const { int b = -1; for (int k = 0; k < bits.n; k++) if (b < 0 || bits.p[k].P.mass > bits.p[b].P.mass) b = k; return b; }
@@ -219,7 +228,7 @@ struct Play {
   }
   // (on foot you've walked away from it)
   double ended(const Head& h, double s, double dt) {
-    if (over || in.foot != 0) return 0; const bool still = s < 0.6; const int how = h.dead != 0 ? 1 : h.wrecked != 0 && still ? 2 : h.onGround != 0 && still && h.sLost > 0 && h.sAir > 3 ? 3 : h.xy < WLD.water - 2 ? 4 : 0; if (!how) { endT = 0; return 0; } endT += dt; if (endT <= (how == 4 ? 3 : 4)) return 0; return how;
+    if (over || in.foot != 0) return 0; const bool still = s < 0.6; const int how = h.dead != 0 ? 1 : h.wrecked != 0 && still ? 2 : h.onGround != 0 && still && h.sLost > mended && h.sAir > 3 ? 3 : h.xy < WLD.water - 2 ? 4 : 0; if (!how) { endT = 0; return 0; } endT += dt; if (endT <= (how == 4 ? 3 : 4)) return 0; return how;
   }
 };
 EX(plNew) Play* plNew(const double* facts, int np, Fx* fx, int running) {

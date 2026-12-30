@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.528.0', items: [
+    "Jump out! You always wear a parachute now: leave any vehicle in the air (X, or the JUMP OUT button), dive and turn as you fall, open your parachute, steer it down, then get your vehicle back with one button. Rivers and lakes are back in the Android app, and planes with a tail wheel no longer break it at the start.",
+  ] },
   { v: '1.527.0', items: [
     "Forests now fill in tree by tree as you fly towards them, instead of whole squares of trees popping up at once.",
   ] },

@@ -28,7 +28,7 @@ struct Whole {
 
   int fly(double* d, const i32* n, double id) {
     Play& P = *its<Play>(PLAY); Fx& F = *its<Fx>(FX); Weather& X = *its<Weather>(WEATHER); const V3 eye = in.at; FL.EN = {}; FL.EN.shapes = in.built != 0; put(FL.EN.base, X.s.windBase); put(FL.EN.gust, X.s.gust); FL.EN.th = (double*)X.th.p; FL.EN.nTh = X.th.n;
-    Vehicle A = fresh(d, n); HITS.carWalls(A, P.in.dt, (int)id); P.id = id; P.anyEngine = A.ne > 0; if (const Wreck* K = its<Wreck>(WRECK); K && K->nTop) P.in.high = 1; /* (a tower's falling top can be met well over the ground) */ P.fly(A); const double real = P.in.dt, dt = P.out.dt; const Head& h = A.h;
+    Vehicle A = fresh(d, n); HITS.carWalls(A, P.in.dt, (int)id); P.id = id; P.anyEngine = A.ne > 0; if (P.bring.on != 0) P.brought(A); if (const Wreck* K = its<Wreck>(WRECK); K && K->nTop) P.in.high = 1; /* (a tower's falling top can be met well over the ground) */ P.fly(A); const double real = P.in.dt, dt = P.out.dt; const Head& h = A.h;
     if (Launch* L = its<Launch>(PAD); L && L->stands && in.deck == in.deck) {
       L->frame(real, P.out.on != 0 && h.dead == 0 ? P.out.thr : 0, h.xy - in.deck, P.out.hold > 0 || P.out.on != 0);
       for (int k = 0; k < L->nPuff; k++) { const Launch::Puff& q = L->puff[k]; F.smoke.add(q.at.x, q.at.y, q.at.z, q.v.x, q.v.y, q.v.z, q.life, q.s0, q.s1, q.col[0], q.col[1], q.col[2], q.a, q.drag, q.grav); }
@@ -45,7 +45,7 @@ struct Whole {
     if (Wreck* K = its<Wreck>(WRECK)) K->fx = &F;
     if (Afoot* K = its<Afoot>(AFOOT)) K->frame(P, A, id, P.in.foot != 0);
     if (P.own && P.in.led == 0) { P.own->seen(A, d, n, dt); const int m = FL.nEv; for (int i = 0; i < m; i++) if (FL.EV[i].kind == (double)Q_FIXED) FL.EV[i].a[0] = P.repair(A); P.lie(); } // (led: something of the page's flies it, and says when)
-    for (int i = 0; i < FL.nEv && nDown < 4; i++) if (FL.EV[i].kind == (double)V_LANDING) down[nDown++] = FL.EV[i].a[0]; // (touch-downs: the landing challenge and the voice go by them)
+    if (P.in.foot == 0) for (int i = 0; i < FL.nEv && nDown < 4; i++) if (FL.EV[i].kind == (double)V_LANDING) down[nDown++] = FL.EV[i].a[0]; // (touch-downs: the landing challenge and the voice go by them)
     return FL.nEv;
   }
   // the two as one, with what comes between them: the blow shakes the camera (what shakes it later, the next frame's), which looks at the biggest piece of what was a vehicle, from outside, once there's nobody left to see out of it

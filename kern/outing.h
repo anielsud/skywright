@@ -191,7 +191,7 @@ EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, 
 EX(ogEye) const double* ogEye(Flying* F) { return &F->eye->out.at.x; } // (cameras.h Eye::Out)
 // what is laid over the picture, where there is no page to say it (on the website src/gfx/layers/screen.js, ladder.js and sites.js do), after ogPicture
 //   ogScreen   the effects on the whole of it (screen.h) and the sun's flare; has: those its quality has (stage.h screen); cam: the camera, its view, its lens; flare: 8 numbers (show.h D_FLARE v + 1) -> the hot air (sonic.h)
-//   ogLadder   a rocket's pitch ladder (ladder.h) -> is it to be seen      ogRings   the ring race (missions.h), 0: none
+//   ogLadder   a rocket's pitch ladder (ladder.h) -> is it to be seen      ogRings   the ring race (missions.h), 0: none      ogChute   your parachute (afoot.h Chute)
 EX(ogScreen) const void* ogScreen(Flying* F, game::Screen* s, int has, int full, const double* cam, double aspect, double* flare) {
   using namespace game; const Picture::Out& o = F->pic->out; const Weather& X = *theMaking().wx; const game::V3 c = X.s.sunCol; const double f[8] = {o.u, o.v, o.flare, aspect, c.x, c.y, c.z, 0}; memcpy(flare, f, sizeof f); if (!s) return 0;
   ScreenNow n = {(double)(has & (full ? ~0 : ~(Screen::SHIMMER | Screen::AO))), o.shock, {o.u, o.v}, o.shafts, {c.x, c.y, c.z}, o.clock, {0.04, 0.25, 8, 1200, 1.5}, {}}; memcpy(n.cam, cam, sizeof n.cam); s->now = n; return F->round->with[Whole::SONIC];
@@ -201,6 +201,7 @@ EX(ogLadder) int ogLadder(Flying* F, game::LadderIn* o, double w, double h, doub
   memcpy(a.proj, P, sizeof a.proj); return ladderFrom(*o, a);
 }
 EX(ogRings) const void* ogRings(const Flying* F) { return F->race; }
+EX(ogChute) const void* ogChute(const Flying* F) { return &F->afoot->chute; }
 EX(ogPicture) const double* ogPicture(Flying* F, const double* P, double dt, int full, double reach) { return F->picture(P, dt, full != 0, reach); } // (picture.h Out)
 // its body, made and drawn elsewhere (tools/native/app/figure.cpp): what that is made of (its block of numbers, its whole numbers, which part of the design each part is, how many, the design's; how long it is), and once made, given to the flight: how it's
 // drawn, its lamps, its people, its screens and what they show, its seats' views and their names, one after another (step.h Berths; the last three lie where they are till ogEnd). Taken back (all 0) before it goes

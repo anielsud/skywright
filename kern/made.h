@@ -99,7 +99,12 @@ template <class F> static void feet(const Vehicle& A, F f) { for (int i = 0; i <
 static void spawn(Vehicle& A, double x, double z, double heading, double pitch, bool air, double y, double speed, double on = INF) {
   Head& h = A.h; Flight F(A); F.q = mul(turnAbout({0, 1, 0}, heading), turnAbout({1, 0, 0}, pitch)); F.w = F.wW = {0, 0, 0}; F.v = rot({0, 0, -1}, F.q) * speed; h.gearDown = h.gearT = 1;
   if (air) { F.x = {x, y, z}; if (h.hasRetract) h.gearDown = h.gearT = 0; return; }
-  double low = INF; feet(A, [&](V3 p) { low = lo(low, rot(p - F.com, F.q).y); }); double g = envGround(x, z, on).h; const double up = on < INF ? 2 : 40; Hit t; if (FL.EN.shapes && WLD.nsh && surfRay({x, g + up, z}, {0, -1, 0}, up, t)) g += up - t.t; F.x = {x, g - low + 0.03, z}; if (h.isBoat) F.settle();
+  double low = INF; V3 on1 = {}; feet(A, [&](V3 p) { const double y_ = rot(p - F.com, F.q).y; if (y_ < low) { low = y_; on1 = p - F.com; } });
+  if (pitch == 0 && !h.isBoat) { // (one that would tip onto its tail, or its nose, stands so from the start: let go level, its tail would come down hard enough to break)
+    const double back = on1.z < 0 ? 1 : -1; double tip = INF; feet(A, [&](V3 p) { const V3 r = p - F.com, d = r - on1; if (r.z * back > 0 && d.z * back > .3) tip = lo(tip, jatan2(d.y, d.z * back)); });
+    if (tip > .025 && tip < .5) { F.q = mul(F.q, turnAbout({1, 0, 0}, tip * back)); low = INF; feet(A, [&](V3 p) { low = lo(low, rot(p - F.com, F.q).y); }); }
+  }
+  double g = envGround(x, z, on).h; const double up = on < INF ? 2 : 40; Hit t; if (FL.EN.shapes && WLD.nsh && surfRay({x, g + up, z}, {0, -1, 0}, up, t)) g += up - t.t; F.x = {x, g - low + 0.03, z}; if (h.isBoat) F.settle();
 }
 // stood just so (its place and turn already given): lifted or let down until its lowest point only touches
 static void rest(Vehicle& A) { Flight F(A); double up = -INF; feet(A, [&](V3 p) { const V3 w = F.at(p); up = hi(up, envGround(w.x, w.z, w.y).h - w.y); }); if (up > -INF) F.x.y += up - 0.001; }

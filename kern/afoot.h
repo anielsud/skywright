@@ -1,10 +1,12 @@
 // Whoever is on foot, run: you out of your vehicle, and the people of the crowd who have been knocked over (src/walker.js, src/crowd.js; src/roundK.js for a flight's frame).
 //   Walker   your feet (people.h walk), the figure over them and its gait, a body knocked over and up again, footsteps, a repair with its sparks, whether the vehicle is in reach
+//            In the air: sky.h's (jumped out of something, stepped off something high, come down in water)
 //   Fallers  people hit by your vehicle, or run into: out of the crowd as a figure of their own, tumbling, lying, getting up, and back into the crowd where they stand
 // How a body falls, what stands in the way and who is about are people.h's; the figures are the people's own module's (folk.cpp fkFigure), lent by the page.
 #pragma once
 #include "play.h"
 #include "people.h"
+#include "sky.h"
 #include "cameras.h"
 #include "made.h"
 namespace game {
@@ -15,7 +17,7 @@ extern "C" double m_figure(int, double, const double*);
 __attribute__((weak)) double m_figure(int, double, const double*) { return 0; }
 #endif
 enum { A_WALK, A_STRIDE, A_MOVED, A_WEARS }; // (what's asked of a figure: folk.cpp)
-enum { Q_FIXED = Q_ENGINEON + 1, Q_KNOCKED }; enum { S_ROTATE = S_BOOM + 1, S_MOVE, S_STEP }; // (after play.h's: flightK.js EV, playK.js SOUNDS)
+enum { Q_FIXED = Q_ENGINEON + 1, Q_KNOCKED, Q_SKY }; enum { S_ROTATE = S_BOOM + 1, S_MOVE, S_STEP }; // (after play.h's: flightK.js EV, playK.js SOUNDS)
 extern "C" { // (game.cpp's, by people.h)
   Met* crHits(Crowd* C, double t, const Body* B, double r, double x, double y, double z); int crHide(Crowd* C, int plot, int i); void crShow(Crowd* C, int plot, int stamp, int i, double h, const double* up);
   void wkStep(Foot* F, double dt, double mx, double mz, int f, const Body* B, Crowd* C, double t); int dlStep(Doll* D, double dt, const Body* B); void dlJoints(const V3* p, const Qt* q, const double* M, double thigh, double shin, V3* J); void dlBones(const Doll* D, const double* M, V3* p, Qt* q);
@@ -55,7 +57,7 @@ struct Figure {
 // ---- you, on foot. The page reads and writes the numbers up to `down` (walker.js)
 struct Walker {
   Foot F; double phase, speed; V3 at; double turn, down, walked, fixing, side; // (at, turn: the figure's; down: -1, or how the body is: Doll's state; fixing: how much longer it takes; side: 0..1, how far the stick is held to the side)
-  double tick, was, fell; Figure fig; Doll D; // (was: the phase at the last footstep looked for; fell: in the air long enough to land with a thud)
+  double tick, was, fell; Figure fig; Doll D; Sky sky; // (was: the phase at the last footstep looked for; fell: in the air long enough to land with a thud)
   void show() { fig.at = at; fig.turn = turn; }
   // the figure over the feet, its gait from how far they've gone
   void sync(double dt) {
@@ -63,15 +65,27 @@ struct Walker {
     if (F.onGround != 0 && sp > 0.05 && stride > 1e-3) phase = turnOnce(phase + (sp * dt) / stride); else if (sp <= 0.05) { const double to = phase < 0.25 ? 0 : phase < 0.75 ? 0.5 : 1; phase = turnOnce(phase + (to - phase) * lo(1, dt * 6)); } // (coming to a stop: feet together)
     at = F.x; turn = F.head; show(); if (fig.folk != 0) fig.walk(phase, sp, F.air, 0);
   }
-  void place(double x, double z, double way, double y) { const At g = below(x, z, y); F.x = {x, g.h, z}; F.v = {0, 0, 0}; F.head = way; F.onGround = 1; F.air = 0; F.gh = g.h; F.gn = g.n; F.gt = g.type; down = -1; speed = fixing = fell = 0; sync(0); was = phase; }
+  void place(double x, double z, double way, double y) { const At g = below(x, z, y); F.x = {x, g.h, z}; F.v = {0, 0, 0}; F.head = way; F.onGround = 1; F.air = 0; F.gh = g.h; F.gn = g.n; F.gt = g.type; down = -1; speed = fixing = fell = 0; sky.begin(Sky::ON_FOOT); sky.fold = sky.wide = 0; sync(0); was = phase; }
+  bool aloft() const { return down < 0 && sky.up(); } bool afloat() const { return down < 0 && sky.how == Sky::AFLOAT; }
   // (mx, mz): where to go, its length how fast; f: 1 running, 2 a jump; B: the vehicle, whole: still something to fall on
   void step(double dt, double mx, double mz, int f, const Body* B, bool whole, Crowd* C, double t) {
     if (down < 0) { wkStep(&F, dt, mx, mz, f, B, C, t); sync(dt); return; }
     show(); const bool falls = fig.fall(D, dt, whole ? B : 0); at = fig.at; turn = fig.turn; down = D.state;
+    if (D.state == 0 && D.t > 0.25) { const V3 p = D.x[PELVIS], v = (p - D.prev[PELVIS]) * 120; if (v.y < -6 && p.y - Sky::under(p, 60).h > Sky::HIGH) { leap(p - V3{0, 0.9, 0}, v, turn); ev(Q_SKY).a[0] = Sky::NOTHING; return; } } // (tumbling off something high: the same as stepping off it)
     if (!falls) { down = -1; F.x = at; F.head = turn; F.v = {0, 0, 0}; F.onGround = 1; F.air = phase = speed = 0; return; }
     const V3 to = D.state == 2 ? at : D.x[PELVIS] - V3{0, 0.9, 0}; F.x = F.x + (to - F.x) * (1 - fexp(-dt * 8)); // (the feet, which the camera follows, go along with the hips; getting up, to where it stands)
   }
   bool knock(V3 v, double y, double hop) { if (down >= 0 || fig.folk == 0) return false; show(); fig.hit(D, v, y, hop); down = 0; F.v = {0, 0, 0}; speed = 0; return true; }
+  // ---- in the air (sky.h), or afloat. Off, at x going at v, facing way
+  void leap(V3 x, V3 v, double way) { F.x = x; F.v = v; F.head = way; F.onGround = 0; F.air = 1; F.gh = -INF; F.gt = T_RUNWAY; down = -1; fixing = fell = 0; sky.begin(Sky::FALLING); stands(); pose(0); }
+  // the body's own lengths, from how it stands
+  void stands() { if (fig.folk == 0) return; at = F.x; turn = F.head; show(); fig.walk(0, 0, 0, 0); V3 J[NJ]; fig.joints(J); sky.body(J, turn); for (double& m : sky.mix) m = 0; }
+  void pose(double dt) { at = F.x; turn = F.head; speed = 0; show(); if (fig.folk == 0 || sky.had == 0) return; sky.posed(D.P, F.x, F.head, dt); fig.lie(D); }
+  // a part of a frame of it -> what came of it (Sky::LANDED...). A rough landing is a tumble
+  int flies(double dt, double sx, double sy, bool button, const Body* B, Crowd* C, double t) {
+    const V3 v = F.v; const int did = sky.step(F, dt, sx, sy, button, B, C, t); side = ab(sx); if (sky.how != Sky::ON_FOOT) { pose(dt); return did; }
+    sync(0); was = phase; if (did == Sky::ROUGH) { const double k = lo(1, 9 / hi(hyp2(v.x, v.z), 1e-6)); knock({v.x * k, 0, v.z * k}, __builtin_nan(""), 1); } return did;
+  }
   // shoved out of something, that way
   void push(double x, double z) { F.x.x += x; F.x.z += z; const double l = hyp2(x, z); if (l < 1e-6) return; const double nx = x / l, nz = z / l, d = F.v.x * nx + F.v.z * nz; if (d < 0) { F.v.x -= d * nx; F.v.z -= d * nz; } F.blocked++; }
   V3 ahead() const { return {-fsin(F.head), 0, -fcos(F.head)}; }
@@ -80,10 +94,18 @@ struct Walker {
 
   // a part of a flight's frame. sx, sy: the stick, turned by yaw, the camera's heading (it looks along -z at 0)
   void go(double dt, double sx, double sy, double yaw, int f, const Body* B, bool whole, Crowd* C, double t) {
-    if (fixing > 0) sx = sy = f = 0; const double l = hyp2(sx, sy), ax = -fsin(yaw), az = -fcos(yaw); side = l > 0.05 ? ab(sx) / l : 0; const V3 x0 = F.x; step(dt, ax * sy - az * sx, az * sy + ax * sx, f, B, whole, C, t); walked += hyp2(F.x.x - x0.x, F.x.z - x0.z);
+    if (sky.fold > 0 && !aloft()) sky.folds(dt, F.x);
+    if (down < 0 && sky.how != Sky::ON_FOOT) { const int did = flies(dt, sx, sy, f & 2, 0, C, t); const auto heard = [&](int what, double loud) { Ev& e = ev(Q_SOUND); e.a[0] = what; e.a[1] = loud; put(e.a + 2, F.x); e.a[5] = 0; }; if (did == Sky::LANDED || did == Sky::STANDS) heard(S_STEP, 1.6); else if (did == Sky::ROUGH) heard(S_IMPACT, 0.4); else if (did == Sky::SPLASH) heard(S_SPLASH, 1); if (did != Sky::NOTHING) ev(Q_SKY).a[0] = did; return; }
+    if (fixing > 0) sx = sy = f = 0; const double l = hyp2(sx, sy), ax = -fsin(yaw), az = -fcos(yaw); side = l > 0.05 ? ab(sx) / l : 0; const V3 x0 = F.x; const double vy = F.v.y; step(dt, ax * sy - az * sx, az * sy + ax * sx, f, B, whole, C, t); walked += hyp2(F.x.x - x0.x, F.x.z - x0.z); if (down < 0 && off(vy)) return;
     // a footstep each time a foot is planted (the phase passing 0 and 0.5), and on landing
     const double b = was; was = phase; const bool on = F.onGround != 0; if (on && (fell != 0 || (speed > 0.4 && ((b < 0.5 && phase >= 0.5) || phase < b)))) { const int g = (int)F.gt; Ev& e = ev(Q_SOUND); e.a[0] = S_STEP; e.a[1] = fell != 0 ? 1.4 : 0.5 + speed / 6; put(e.a + 2, F.x); e.a[5] = g == T_SAND || g == T_GRASS || g == T_SNOW; } // (soft underfoot)
     fell = !on && F.air > 0.3;
+  }
+  // off an edge: into the air if it's a long way down, into the water, or down hard (vy: how fast it was falling)
+  bool off(double vy) {
+    if (F.onGround != 0) { if (vy < -9.5) knock({F.v.x * 0.6, 0, F.v.z * 0.6}, __builtin_nan(""), 0.5); return down >= 0; }
+    if (F.gt == T_WATER && F.x.y <= F.gh + 0.01) { const V3 v = F.v; Ev& e = ev(Q_SOUND); e.a[0] = S_SPLASH; e.a[1] = 0.6; put(e.a + 2, F.x); stands(); F.x.y -= Sky::DEEP; F.v = {v.x * 0.3, 0, v.z * 0.3}; sky.begin(Sky::AFLOAT); pose(0); ev(Q_SKY).a[0] = Sky::SPLASH; return true; }
+    if (F.v.y > -4 || F.x.y - Sky::under(F.x, 60).h < Sky::HIGH) return false; const V3 v = F.v; leap(F.x, v, F.head); ev(Q_SKY).a[0] = Sky::NOTHING; return true;
   }
   // mending the vehicle, going at v: sparks and a ratchet, then the page puts it right
   void mend(double dt, bool whole, V3 v, Fx& fx) {
@@ -124,8 +146,11 @@ struct Afoot {
   // the page's: the stick, the camera's heading, whether to run and to jump; dents: the vehicle has some; t: the crowd's time
   struct In { double sx, sy, yaw, run, jump, dents, t; } in;
   // for the page: near enough the vehicle to get in, to mend it; somewhere to get out
-  struct Out { double near_, mend, spot; } out;
-  void frame(Play& P, Vehicle& A, double id, bool foot) {
+  struct Out { double near_, mend, spot, how, far; } out; // (how: Sky's; far: too far from it to walk back, or it's in pieces, or you're in the water: it can be brought)
+  // the parachute, for whoever draws it (sited.h): whether it's there, where its lines meet, how it is turned, how much of its width and its height is there
+  struct Chute { double on; V3 at; Qt q; double wide, tall; } chute;
+  void frame(Play& P, Vehicle& A, double id, bool foot) { flown(P, A, id, foot); chute.on = 0; if (foot && you && you->sky.wide > 0) { const Sky& s = you->sky; chute = {1, s.at, s.q, s.wide, s.tall}; } }
+  void flown(Play& P, Vehicle& A, double id, bool foot) {
     foot = foot && you; if (!foot && !crowd) return; areset(); Head& h = A.h; const double dt = P.out.h; const V3 x = V(h, x);
     for (int k = 0; k < (int)P.out.parts; k++) {
       const bool whole = h.dead == 0; if (foot) { you->go(dt, in.sx, in.sy, in.yaw, (in.run != 0 ? 1 : 0) | (in.jump != 0 ? 2 : 0), bodyOf(A, id), whole, crowd, in.t); in.jump = 0; if (you->fixing > 0) you->mend(dt, whole, V(h, v), *P.fx); }
@@ -135,11 +160,15 @@ struct Afoot {
     }
   }
   // the camera over your shoulder
-  void look(Eye& E, const Vehicle& A, double id) const { E.in.side = you->side; E.walk(you->F.x, you->F.head, you->speed, 4.2 * clampd(E.in.dist, 0.5, 3) + 2, A.h.dead != 0 ? 0 : bodyOf(A, id)); }
+  void look(Eye& E, const Vehicle& A, double id) const {
+    const Walker& w = *you; const bool up = w.aloft(); E.in.side = up ? 1 : w.side; const V3 on = w.F.x - E.whom; if (up && (E.has & Eye::WALKING) && len(on) < 30) E.pos = E.pos + on; E.whom = w.F.x; /* (it falls with you, by as much as you have: a flight paused holds it still) */ /* (under the parachute all of it shows) */ const bool chute_ = up && w.sky.how == Sky::OPEN, fresh = !(E.has & Eye::WALKING); const double want = !up ? 1 : chute_ ? 3.4 : 1.5, high = chute_ ? 2.6 : 0, k = fresh ? 1 : 1 - fexp(-E.in.dt * 2); E.back += (want - E.back) * k; E.lift += (high - E.lift) * k;
+    E.walk(w.F.x + V3{0, E.lift, 0}, w.F.head, up ? 1 : w.speed, 4.2 * clampd(E.in.dist, 0.5, 3) * E.back + 2, A.h.dead != 0 ? 0 : bodyOf(A, id));
+  }
   // what can be done from here. While it's stopped, somewhere to get out is looked for four times a second, so that it's only offered when there's somewhere to step
   void offers(const Vehicle& A, double id, double dt, bool foot) {
-    const Head& h = A.h; out.near_ = out.mend = 0; if (foot) {
-      if (h.dead != 0 || you->down >= 0) return; const double d = reach(*bodyOf(A, id), you->F.x); out.near_ = d < AT_HAND; if (d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;
+    const Head& h = A.h; out.near_ = out.mend = out.how = out.far = 0; if (foot) {
+      out.how = you->down < 0 ? you->sky.how : 0; if (you->aloft()) return; out.far = h.dead != 0 || you->afloat() || !(len(V(h, x) - you->F.x) < 60);
+      if (h.dead != 0 || you->down >= 0 || you->afloat()) return; const double d = reach(*bodyOf(A, id), you->F.x); out.near_ = d < AT_HAND; if (d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;
       bool hurt = in.dents != 0; for (int k = 0; k < A.np && !hurt; k++) hurt = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; out.mend = hurt; return;
     }
     if (h.dead != 0 || !(len(V(h, v)) < 1.5) || (h.onGround == 0 && h.isBoat == 0)) { out.spot = spotT = 0; return; } if ((spotT -= dt) <= 0) { spotT = 0.25; out.spot = outOf(A, id, seats); }
@@ -156,6 +185,11 @@ EX(afStep) void afStep(Walker* w, double dt, double mx, double mz, int f, double
 EX(afKnock) int afKnock(Walker* w, double vx, double vy, double vz, double y, double hop) { return w->knock({vx, vy, vz}, y, hop); }
 EX(afPush) void afPush(Walker* w, double x, double z) { w->push(x, z); }
 EX(afFix) void afFix(Walker* w) { w->fixing = FIXING; w->tick = 0; }
+// in the air: let go of there; a step of it with the stick as it is held (button: the parachute's) -> what came of it; how it is (Sky's numbers, from `how`)
+EX(afLeap) void afLeap(Walker* w, double x, double y, double z, double vx, double vy, double vz, double way) { w->leap({x, y, z}, {vx, vy, vz}, way); }
+EX(afGo) int afGo(Walker* w, double dt, double sx, double sy, double yaw, int f, Crowd* C, double t) { FL.nEv = 0; w->go(dt, sx, sy, yaw, f, 0, false, C, t); for (int i = 0; i < FL.nEv; i++) if (FL.EV[i].kind == (double)Q_SKY) return 1 + (int)FL.EV[i].a[0]; return 0; }
+EX(afChute) double* afChute(Afoot* K) { return &K->chute.on; }
+EX(afSky) double* afSky(Walker* w) { return &w->sky.how; }
 EX(afDoll) Doll* afDoll(Walker* w) { return &w->D; }
 // ---- the vehicle, by someone on foot: how far off it is; where to get out of it (O: x, y, z, heading); the camera behind them
 EX(afReach) double afReach(double* d, const i32* n, double x, double y, double z) { return reach(*bodyOf(vehicleAt(d, n), 0), {x, y, z}); }

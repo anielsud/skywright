@@ -225,6 +225,10 @@ struct Foot { V3 x, v; double head, onGround, air, blocked, shoved, gh; V3 gn; d
 struct Round { const Upright* S; i32 nS; const Trunk* T; i32 nT; const Body* V; }; // (what is solid round someone)
 // the walls and tunnels within r, the trees' trunks, and vehicle V
 static Round roundAt(double x, double z, double r, const Body* V) { const Row<Upright>& S = HITS.walls(x, z, r); const Row<Trunk>& T = HITS.stems(x, z, r); return {S.p, S.n, T.p, T.n, V}; }
+// a roof under (x, z) that y is over, or on: the top of a wall's box well above what else is there (never a kerb's or a railing's: those are walked round)
+static void roofed(At& g, double x, double z, double y, const Round& R) {
+  for (int k = 0; k < R.nS; k++) { const Upright& B = R.S[k]; if (B.y1 > y + STEP_UP || B.y1 < g.h + 2.5) continue; const double dx = x - B.x, dz = z - B.z; if (ab(dx * B.ux + dz * B.uz) > B.hl || ab(-dx * B.uz + dz * B.ux) > B.hw || (B.open && HITS.open(B.id, {x, B.y1 - 0.5, z}))) continue; g.h = B.y1; g.n = {0, 1, 0}; g.type = T_RUNWAY; g.built = 1; g.d = y + 0.75 - g.h; }
+}
 static bool outOfBox(const Round& R, int k, V3 f, double r, V3& out) { // (f: the feet)
   const Upright& B = R.S[k]; if (B.y1 < f.y + STEP_UP || B.y0 > f.y + TALL + 2.5) return false; // (stepped onto, or high overhead: New York's boxes start at the footprint's base, up to a few metres over the street)
   const double dx = f.x - B.x, dz = f.z - B.z, u = dx * B.ux + dz * B.uz, v = -dx * B.uz + dz * B.ux; double nu = u - hi(-B.hl, lo(B.hl, u)), nv = v - hi(-B.hw, lo(B.hw, v)), push; const double d = hyp2(nu, nv); if (d > r) return false;
@@ -250,6 +254,7 @@ static void collide(Foot& F, const Round& R, Crowd* C, double t) {
       const double nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0, e = w - d + 0.02; P[0] = (float)(P[0] - nx * e); P[2] = (float)(P[2] - nz * e); C->moved(B); F.shoved++; });
     if (!m) break; }
 }
+static const double DROP = 6; // (m: over water that far down it's an edge to step off, not a shore)
 static void walk(Foot& F, double dt, double mx, double mz, bool run, bool jump, const Round& R, Crowd* C, double t) {
   V3 &x = F.x, &v = F.v; const double m = hyp2(mx, mz); if (m > 1) { mx /= m; mz /= m; } const double top = run ? 4.8 : 1.6, wx = mx * top, wz = mz * top; bool on = F.onGround != 0;
   const double a = (on ? 9 : 2) * dt, ex = wx - v.x, ez = wz - v.z, el = hyp2(ex, ez); if (el > a) { v.x += (ex / el) * a; v.z += (ez / el) * a; } else { v.x = wx; v.z = wz; } // (eased towards the speed wanted: less grip in the air)
@@ -257,10 +262,11 @@ static void walk(Foot& F, double dt, double mx, double mz, bool run, bool jump, 
   if (jump && on) { v.y = 4.2; on = false; }
   const double ox = x.x, oz = x.z; x.x += v.x * dt; x.z += v.z * dt; collide(F, R, C, t);
   // the ground there: too high a step, too steep, or water, and it's a wall: slid along, if either way alone is allowed
-  At g = below(x.x, x.z, x.y); const double rise = g.h - x.y;
-  if (g.type == T_WATER || (on && rise > STEP_UP) || (!on && rise > 0.05 + hi(0, v.y) * dt) || (rise > 0.05 && g.n.y < SLOPE)) {
-    auto ok = [&](double px, double pz) { const At q = below(px, pz, x.y); const double r = q.h - x.y; return q.type != T_WATER && r <= (on ? STEP_UP : 0.05) && !(r > 0.05 && q.n.y < SLOPE); };
-    if (ok(x.x, oz)) { x.z = oz; v.z = 0; } else if (ok(ox, x.z)) { x.x = ox; v.x = 0; } else { x.x = ox; x.z = oz; v.x = v.z = 0; } g = below(x.x, x.z, x.y); F.blocked++;
+  const auto foot = [&](double px, double pz) { At q = below(px, pz, x.y); roofed(q, px, pz, x.y, R); return q; }; const auto wet = [&](const At& q) { return q.type == T_WATER && on && q.h > x.y - DROP; };
+  At g = foot(x.x, x.z); const double rise = g.h - x.y;
+  if (wet(g) || (on && rise > STEP_UP) || (!on && rise > 0.05 + hi(0, v.y) * dt) || (rise > 0.05 && g.n.y < SLOPE)) {
+    auto ok = [&](double px, double pz) { const At q = foot(px, pz); const double r = q.h - x.y; return !wet(q) && r <= (on ? STEP_UP : 0.05) && !(r > 0.05 && q.n.y < SLOPE); };
+    if (ok(x.x, oz)) { x.z = oz; v.z = 0; } else if (ok(ox, x.z)) { x.x = ox; v.x = 0; } else { x.x = ox; x.z = oz; v.x = v.z = 0; } g = foot(x.x, x.z); F.blocked++;
   }
   if (on && v.y <= 0 && g.h >= x.y - STEP_DOWN) { x.y = g.h; v.y = 0; } else { on = false; v.y -= 9.81 * dt; x.y += v.y * dt; if (x.y <= g.h) { x.y = g.h; v.y = 0; on = g.type != T_WATER; } } // (on the ground it follows it; off it, it falls)
   F.onGround = on; F.gh = g.h; F.gn = g.n; F.gt = g.type; F.air = on ? hi(0, F.air - dt * 6) : lo(1, F.air + dt * 4);
@@ -297,7 +303,7 @@ struct Doll {
   double substep(double h, const Round& R) {
     u64 by[NJ]; for (int i = 0; i < NJ; i++) { const V3 v = (x[i] - prev[i]) * 0.998; prev[i] = x[i]; x[i] = x[i] + v; x[i].y -= 9.81 * h * h; }
     // the ground under each joint and the walls near it, once a step: the passes below use them again
-    for (int i = 0; i < NJ; i++) { const At g = below(x[i].x, x[i].z, x[i].y + 0.5); floor[i] = (float)((g.type == T_WATER ? g.h - 0.3 : g.h) + JR[i]); by[i] = 0; for (int k = 0; k < R.nS && k < 64; k++) { const Upright& B = R.S[k]; const double dx = x[i].x - B.x, dz = x[i].z - B.z; if (ab(dx * B.ux + dz * B.uz) < B.hl + 1 && ab(-dx * B.uz + dz * B.ux) < B.hw + 1) by[i] |= 1ull << k; } }
+    for (int i = 0; i < NJ; i++) { At g = below(x[i].x, x[i].z, x[i].y + 0.5); roofed(g, x[i].x, x[i].z, x[i].y + 0.5, R); floor[i] = (float)((g.type == T_WATER ? g.h - 0.3 : g.h) + JR[i]); by[i] = 0; for (int k = 0; k < R.nS && k < 64; k++) { const Upright& B = R.S[k]; const double dx = x[i].x - B.x, dz = x[i].z - B.z; if (ab(dx * B.ux + dz * B.uz) < B.hl + 1 && ab(-dx * B.uz + dz * B.ux) < B.hw + 1) by[i] |= 1ull << k; } }
     for (int it = 0; it < 10; it++) {
       for (int k = 0; k < NL; k++) hold(LINK[k][0], LINK[k][1], link[k], 1); for (int k = 0; k < NBE; k++) if (gap(BEND[k][0], BEND[k][2]) < bend[k]) hold(BEND[k][0], BEND[k][2], bend[k], 1); for (int k = 0; k < NT; k++) hold(TONE[k][0], TONE[k][1], tone[k], 0.035);
       for (int i = 0; i < NJ; i++) solid(i, by[i], R);
@@ -321,7 +327,7 @@ struct Doll {
     for (int i = 0; i < NJ; i++) { V3 p = pose[0][i]; p = p + (pose[1][i] - p) * a; P[i] = p + (pose[2][i] - p) * b; } if (u >= 1) { state = 3; return 3; } return 1;
   }
   // up where the pelvis lies, facing from it towards the head, as people get up. O: x, y, z, heading (turn: the figure's now, for a body lying head up)
-  void rise(double turn) { const V3 p = x[PELVIS], d = x[HEAD_] - p; memcpy(pose[0], x, sizeof x); const double h = below(p.x, p.z, p.y + 1).h; FL.O[0] = p.x; FL.O[1] = h; FL.O[2] = p.z; FL.O[3] = d.x * d.x + d.z * d.z > 1e-4 ? jatan2(-d.x, -d.z) : turn; state = 2; t = 0; }
+  void rise(double turn) { const V3 p = x[PELVIS], d = x[HEAD_] - p; memcpy(pose[0], x, sizeof x); At g = below(p.x, p.z, p.y + 1); roofed(g, p.x, p.z, p.y + 1, roundAt(p.x, p.z, 1, 0)); const double h = g.h; FL.O[0] = p.x; FL.O[1] = h; FL.O[2] = p.z; FL.O[3] = d.x * d.x + d.z * d.z > 1e-4 ? jatan2(-d.x, -d.z) : turn; state = 2; t = 0; }
 };
 static V3 by4(const double* M, V3 p) { return {M[0] * p.x + M[4] * p.y + M[8] * p.z + M[12], M[1] * p.x + M[5] * p.y + M[9] * p.z + M[13], M[2] * p.x + M[6] * p.y + M[10] * p.z + M[14]}; }
 static void jointsOf(const V3* p, const Qt* q, const double* M, double thigh, double shin, V3* J) {
