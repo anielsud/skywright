@@ -98,7 +98,8 @@ struct Hits {
 };
 OF_PLACE(Hits, theHits)
 #define HITS ::game::theHits()
-static bool wallOpen(double id, V3 p) { return HITS.open((int)id, p); }
+// (or the place on the wall is down in a tunnel already: what stands over a mouth reaches down past the road there, and a car's nose met it before its middle was in)
+static bool wallOpen(double id, V3 p) { return HITS.open((int)id, p) || Hits::below(p); }
 
 // ---- the page's side
 // what is the session's or the World's, each 0 when there's none
