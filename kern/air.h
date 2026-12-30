@@ -61,7 +61,7 @@ struct Air {
   // the film grade (#874) of the hour: contrast, saturation, warmth (warm lights, cool shade), most of it by day and in the low sun, less under cloud. The materials do it to their own colours
   // (gfx/materials/include/output.glsl filmGrade: the same sums), the haze has it done here: k 1 for its colours, 0 for what is added to one
   void film() {
-    const AirIn& a = in; for (double& v : grade) v = 0; if (!a.film[0]) return;
+    const AirIn& a = in; for (double& v : grade) v = 0; if (!(a.film[0] > 0)) return; /* (what isn't a number is no) */
     const double day = ramp(-0.1, 0.2, a.sunElev[0]), sun = day * lo(1, a.sunI[0] / 2.5), low = hi(0, 1 - ab(a.sunElev[0] - 0.08) / 0.3) * sun; grade[0] = 0.05 + 0.09 * day; grade[1] = 0.04 + 0.06 * sun; grade[2] = 0.02 + 0.05 * sun + 0.03 * low;
   }
   void graded(double* c, double k) const {
