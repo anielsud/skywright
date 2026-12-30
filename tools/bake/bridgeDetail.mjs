@@ -386,7 +386,7 @@ class BridgeBuild {
       // the Verrazzano: two plain plate legs, deep along the bridge; over the road one tall opening with a round top, the wall over it as deep as the legs; a strut under the lower deck
       const [hs, lw] = sp.legs, n0 = out(lw), inner = n0 - lw * 0.8, spring = T - 23 - inner, K = 14, d = hs - 0.7;
       M.color(lin(0xa49c90)); this.box(st - 20, st + 20, -n0 - 12, n0 + 12, base, this.wl + 3, C.CONCRETE); this.box(st - hs - 3, st + hs + 3, -n0 - 6, n0 + 6, this.wl + 3, this.wl + 8, C.CONCRETE); M.color(steel);
-      for (const e of [-1, 1]) { this.taper(st, e * n0, hs, lw, hs - 0.5, lw * 0.8, this.wl + 8, T, STL); this.collide(st, e * n0, hs, lw, base, T); }
+      for (const e of [-1, 1]) { const mid = (this.wl + 8 + T) / 2; this.taper(st, e * n0, hs, lw, hs - 0.25, lw * 0.9, this.wl + 8, mid, STL, false); this.taper(st, e * n0, hs - 0.25, lw * 0.9, hs - 0.5, lw * 0.8, mid, T, STL); this.collide(st, e * n0, hs, lw, base, T); }
       for (let k = 0; k < K; k++) {
         const a0 = Math.PI * (k / K), a1 = Math.PI * ((k + 1) / K), m0 = -Math.cos(a0) * inner, m1 = -Math.cos(a1) * inner, y0 = spring + Math.sin(a0) * inner, y1 = spring + Math.sin(a1) * inner;
         for (const sf of [-d, d]) this.quad([st + sf, m0, y0], [st + sf, m1, y1], [st + sf, m1, T - 1], [st + sf, m0, T - 1], STL, [st, (m0 + m1) / 2, y0 + 10]);
@@ -394,7 +394,7 @@ class BridgeBuild {
       }
       this.quad([st - d, -inner, T - 1], [st + d, -inner, T - 1], [st + d, inner, T - 1], [st - d, inner, T - 1], STL, [st, 0, T - 20]); this.collide(st, 0, d, inner, T - 23, T - 1);
       this.box(st - d, st + d, -inner, inner, yd - low - 15, yd - low - 7, STL, { bottom: true });
-      if (this.at(2, 1)) for (const e of [-1, 1]) { M.color(lin(0x9aa2a8)); for (const m of [-0.33, 0.33]) this.box(st + m * hs * 2 - 0.2, st + m * hs * 2 + 0.2, e * n0 - lw - 0.12, e * n0 + lw + 0.12, this.wl + 8, T - 2, STL); M.color(steel); this.box(st - 3, st + 3, e * n0 - 1.6, e * n0 + 1.6, T, T + 2.2, STL); } // (the plates' seams, the saddles' housings)
+      if (this.at(2, 1)) for (const e of [-1, 1]) { M.color(lin(0x9aa2a8)); for (const m of [-0.33, 0.33]) for (const [y0, y1] of [[this.wl + 8, T / 2], [T / 2, T - 2]]) this.box(st + m * hs * 2 - 0.2, st + m * hs * 2 + 0.2, e * n0 - lw - 0.12, e * n0 + lw + 0.12, y0, y1, STL); M.color(steel); this.box(st - 3, st + 3, e * n0 - 1.6, e * n0 + 1.6, T, T + 2.2, STL); } // (the plates' seams, the saddles' housings)
       M.rel(0);
       return;
     }
