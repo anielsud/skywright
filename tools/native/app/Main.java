@@ -19,12 +19,13 @@ public class Main extends Activity {
     static native String echo(String block, int bytes);
     static native String drawn(double id); // (pictures.cpp)
     static native boolean whole(); // (game.cpp gameWhole)
+    static native int shaders(); // (frame.cpp gameShaders)
     static native void soundOpen(String names); static native void sound(double[] m); static native boolean soundReady(); static native String soundSays(); // (speakerHost.cpp)
     static native void gone();
     static native void storeOpen(android.content.res.AssetManager files, String dir, boolean online, long limit, String hold); // (store_app.cpp)
     static native String storeNext(); static native void storeFetched(int job, int status, byte[] body);
     static native byte[] storeRead(String path); static native boolean storeHas(String path);
-    static native void storeAsk(int id, String path, double urgency); static native void storeCheck(); static native void storeReport();
+    static native void storeAsk(int id, String path, double urgency); static native void storeCheck(); static native void storeGot(int job, int n); static native void storeReport();
     static native void place(String id, int tier); // (the test's)
 
     static final String TAG = "SkyFrame";
@@ -71,7 +72,7 @@ public class Main extends Activity {
             String[] f = storeNext().split("\t", 3); int job = Integer.parseInt(f[0]), status = 0; long most = Long.parseLong(f[1]); byte[] body = new byte[0]; HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(SITE + f[2]).openConnection(); c.setUseCaches(false); c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(30000); c.setRequestProperty("Cache-Control", "no-cache"); status = c.getResponseCode();
-                if (status == 200) try (InputStream in = c.getInputStream()) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[1 << 16]; for (int n; o.size() <= most && (n = in.read(b)) > 0;) o.write(b, 0, n); if (o.size() <= most) body = o.toByteArray(); else status = 0; }
+                if (status == 200) try (InputStream in = c.getInputStream()) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[1 << 16]; for (int n, told = 0; o.size() <= most && (n = in.read(b)) > 0;) { o.write(b, 0, n); if (o.size() - told > 1 << 18) storeGot(job, told = o.size()); } if (o.size() <= most) body = o.toByteArray(); else status = 0; }
             } catch (Exception | OutOfMemoryError e) { status = 0; Log.i(TAG, "fetch " + f[2] + ": " + e); }
             if (c != null) c.disconnect(); storeFetched(job, status, body);
         }
@@ -143,6 +144,7 @@ public class Main extends Activity {
         @JavascriptInterface public boolean soundReady() { return Main.soundReady(); }
         @JavascriptInterface public String soundSays() { return Main.soundSays(); }
         @JavascriptInterface public boolean whole() { return Main.whole(); } // (the hangar's drawn: src/linkApp.js painted)
+        @JavascriptInterface public int shaders() { return Main.shaders(); } // (how many drawing programs there are: the splash's bar, src/linkApp.js hallUp)
         @JavascriptInterface public String drawn(double id) { return Main.drawn(id); } // (a vehicle's picture: pictures.cpp)
         // what the game shows now, w wide, for the page's report: a JPEG as an address, or "" (the web view's own thread waits for it, a second at most)
         @JavascriptInterface public String shot(int w, int quality) {

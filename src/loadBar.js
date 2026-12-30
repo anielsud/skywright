@@ -10,7 +10,12 @@
 // A phase that blocks the page (the World build with the setup after it, the first frame with the effects' compile)
 // can't update the bar while it runs: glide() starts a compositor transition across it instead, sized by the expected
 // time, which keeps moving while the main thread is busy (it has to be painted once before the block starts: armed()).
+// The app counts all of its start (kern/border/run.h load): there the bar follows the counts and nothing else (counted), and where
+// they stand still for SLOW ms the line says so. stillest: the longest it stood still in this start, and in which phase (flight_ready bar_still_*).
 // Never backwards; at most 99% until done().
+const SLOW = 10000;
+// the app on the same tablet, the first flight in New York after an install on 1.523.0: its phases, ms
+export const APP_MS = { load: 3700, world: 3500, setup: 200, compile: 0, frame: 0, effects: 0, settle: 9300 };
 
 export const PHASES = ['load', 'world', 'setup', 'compile', 'frame', 'effects', 'settle'];
 // the tablet (Adreno, 1 worker thread, Low) starting New York on 1.317.0: flight_ready's phase times, ms
@@ -25,15 +30,16 @@ export function plan(ms) {
   return out;
 }
 // how far through a phase to show (0..0.98): what it counted (0..1), or the time against the time expected
-export function within(elapsed, expected, count = 0) {
+export function within(elapsed, expected, count = 0, counted = false) {
+  if (counted) return 0.98 * Math.min(1, Math.max(0, count || 0));
   const t = elapsed / Math.max(expected, 1), byTime = t <= 1 ? 0.85 * t : 0.85 + 0.13 * (1 - Math.exp(-(t - 1)));
   return Math.min(0.98, Math.max(byTime, Math.min(1, count || 0) * 0.98));
 }
 // the expected phase times for a start: this device's last start of this place with a World like this one, else its last
 // new-World start there with the World build taken out (a kept World isn't built again), else the tablet's
-export function expected(store, location, world) {
+export function expected(store, location, world, first = TABLET_MS) {
   const own = store?.[`${location}|${world}`]; if (own && PHASES.every((p) => Number.isFinite(own[p]))) return own;
-  const base = store?.[`${location}|new`]; const b = base && PHASES.every((p) => Number.isFinite(base[p])) ? base : TABLET_MS;
+  const base = store?.[`${location}|new`]; const b = base && PHASES.every((p) => Number.isFinite(base[p])) ? base : first;
   return world === 'kept' ? { ...b, world: 50 } : b;
 }
 
@@ -43,7 +49,8 @@ export class LoadBar {
   // el: the bar's fill (scaled along x from the left), label: the line saying what's happening
   constructor(el, label, root = el?.parentElement) { this.el = el; this.label = label; this.root = root; this.shown = 0; this.timer = 0; this.on = false; }
   // a new start: ms per phase expected (expected())
-  begin(ms) {
+  begin(ms, counted = false) {
+    this.counted = counted; this.movedAt = performance.now(); this.slow = false; this.line = ''; this.stillest = { ms: 0, phase: '' };
     this.ms = ms; this.parts = plan(ms); this.shown = 0; this.on = true; this.cur = null; this.root?.classList.add('on');
     this.set(0, 0);
   }
@@ -53,11 +60,13 @@ export class LoadBar {
     this.cur = { name, t0: performance.now(), count }; if (text != null) this.text(text);
     this.tick(); clearInterval(this.timer); this.timer = setInterval(() => this.tick(), 150);
   }
-  text(s) { if (this.label && this.label.textContent !== s) this.label.textContent = s; }
+  text(s) { this.line = s; if (this.slow) s = `${s.replace(/…$/, '')} (this is taking longer than usual)`; if (this.label && this.label.textContent !== s) this.label.textContent = s; }
   tick() {
     const c = this.cur; if (!c || !this.on) return;
     const [a, b] = this.parts[c.name]; let n = 0; try { n = c.count ? c.count() : 0; } catch { n = 0; }
-    this.set(a + (b - a) * within(performance.now() - c.t0, this.ms[c.name], n), 160);
+    this.set(a + (b - a) * within(performance.now() - c.t0, this.ms[c.name], n, this.counted), 160);
+    if (!this.counted) return; const still = performance.now() - this.movedAt; if (still > this.stillest.ms) this.stillest = { ms: Math.round(still), phase: c.name };
+    if (this.slow !== still > SLOW) { this.slow = !this.slow; this.text(this.line); }
   }
   // a block that holds the page: the phases from..to (inclusive) glide on the compositor across their share, ~80% of
   // it at the time they're expected to take, then slowing, 97% at twice that (call armed() and wait for it before
@@ -75,7 +84,7 @@ export class LoadBar {
   done() { clearInterval(this.timer); this.cur = null; if (!this.on) return; this.on = false; this.set(1, 0); this.root?.classList.remove('on'); }
   set(v, ms, ease = 'linear') {
     v = Math.min(this.on ? 0.99 : 1, v); if (v < this.shown) return; // (never back)
-    this.shown = v; if (!this.el) return;
+    if (v > this.shown) this.movedAt = performance.now(); this.shown = v; if (!this.el) return;
     this.el.style.transition = ms ? `transform ${Math.round(ms)}ms ${ease}` : 'none';
     this.el.style.transform = `scaleX(${v.toFixed(4)})`;
   }
