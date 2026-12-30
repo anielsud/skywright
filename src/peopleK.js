@@ -15,6 +15,7 @@ function asking(env, f) { const K = into(env, false), E = K.E; E.areset(); try {
 export const groundBelow = (env, x, z, y) => asking(env, (E, K) => { E.wkBelow(x, z, y); const r = answer(E); return { h: r[0], n: new THREE.Vector3(r[1], r[2], r[3]), type: SURF[r[4]] }; });
 const answer = (E) => doubles(E, E.answer() >>> 0, 8);
 // ---- whoever is on foot (kern/afoot.h Walker): w, the page's Walker (walker.js). It lies in the session's module, so it outlives a World's; what steps it is the World's
+const WENT = ['falls', 'landed', 'rough', 'splash', 'stands', 'opened']; // (kern/sky.h)
 const RUN = 1, JUMP = 2, HEAD = 26, DOWN = ['fly', 'lie', 'rise', 'done'];
 const gone = new FinalizationRegistry((p) => noWorld().E.afEnd(p)), boned = (R) => [R?.p || 0, R ? R.bonesAt : 0, ...(R ? R.legs : [0, 0]), R?.floorY || 0, R?.top || 1];
 export class FootK {
@@ -33,6 +34,10 @@ export class FootK {
   knock(hit) { return !!noWorld().E.afKnock(this.p, hit.v.x, hit.v.y, hit.v.z, hit.y ?? NaN, hit.hop ?? 2.5); } /* (the traffic may be asking, its own numbers in there: nothing put in) */
   push(x, z) { noWorld().E.afPush(this.p, x, z); }
   fix() { noWorld().E.afFix(this.p); }
+  // in the air (kern/sky.h): let go of at x, going at v; a frame's part of whatever it is doing, the stick at (sx, sy): what came of it (WENT; '': nothing); how it is
+  leap(x, v, heading) { noWorld().E.afLeap(this.p, x.x, x.y, x.z, v.x, v.y, v.z, heading); }
+  go(dt, { sx = 0, sy = 0, yaw = 0, run, jump } = {}, env) { let r; asking(env, (E) => { r = E.afGo(this.p, dt, sx, sy, yaw, (run ? RUN : 0) | (jump ? JUMP : 0), 0, 0); }); return r ? WENT[r - 1] : ''; }
+  get sky() { const E = noWorld().E, d = new Float64Array(E.memory.buffer, E.afSky(this.p) >>> 0, 24); return { how: ['foot', 'falling', 'open', 'afloat'][d[0]], open: d[2], flare: d[5], over: d[7], hard: d[8] !== 0, fold: d[9], at: d.slice(13, 16), q: d.slice(16, 20), wide: d[20], tall: d[21] }; }
   free() { if (!this.p) return; gone.unregister(this); noWorld().E.afEnd(this.p); this.p = 0; }
 }
 // a body knocked over (people.h Doll), to look at

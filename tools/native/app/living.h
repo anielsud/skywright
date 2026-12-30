@@ -5,7 +5,7 @@
 // G: game.cpp's Game. The people are the World's (townUp, with its other layers), the rest the flight's: put up as it begins, gone with it (Game::parted, by name)
 #pragma once
 struct Flying; struct Screen;
-extern "C" { const double* game_ogGoes(const Flying*); const double* game_gaPeople(); uint8_t* game_gaFigures(); Flying* runFlying(); const void* game_ogScreen(Flying*, Screen*, int has, int full, const double* cam, double aspect, double* flare); int game_ogLadder(Flying*, double* o, double w, double h, double pw, double ph, const double* P); const void* game_ogRings(const Flying*); }
+extern "C" { const double* game_ogGoes(const Flying*); const double* game_gaPeople(); uint8_t* game_gaFigures(); Flying* runFlying(); const void* game_ogScreen(Flying*, Screen*, int has, int full, const double* cam, double aspect, double* flare); int game_ogLadder(Flying*, double* o, double w, double h, double pw, double ph, const double* P); const void* game_ogRings(const Flying*); const void* game_ogChute(const Flying*); }
 enum { GO_STREET, GO_LIGHTS, GO_MOVERS, GO_GULLS, GO_BOATS, GO_PLANE, GO_HELI, GO_CLOCK }; // (kern/outing.h ogGoes)
 template <class G> void townUp(G& g, double soil) {
     g.layer("world.destruct.group", { soil }, g.home, nullptr, nullptr, false, true); game_worldIn(g.home); const bool any = game_gaPeople() != nullptr; game_worldIn(nullptr); if (!any) return;
@@ -26,6 +26,7 @@ template <class G> double livingNow(G& g, const Frame& f) {
 
 // ---- the flight's own, over the picture and in the air: put up with it, gone with it. air: the sky's numbers (Game::A)
 template <class G> void laidUp(G& g, double soil, double air) {
+    if (const void* q = game_ogChute(runFlying())) g.layer("F.chute", { soil, double(uintptr_t(q)) }, g.home, nullptr, nullptr, true);
     g.layer("post.flare", { air, double(uintptr_t(g.W)) }); g.layer("post.screen", {}, g.home); g.layer("F.ladder", {}, g.home); if (const void* q = game_ogRings(runFlying())) g.layer("F.mission.group", { soil, double(uintptr_t(q)) }, g.home, nullptr, nullptr, true); // (none at a quality that hasn't them)
 }
 // a frame. C: the camera, its lens and view (show.h Lens: from 6 its lens, from 22 its view); world: where it is; pw, ph: the picture's size, ratio: how many of its pixels to one of the page's; full: the costlier parts of the picture are on

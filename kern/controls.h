@@ -43,6 +43,7 @@ struct Controls {
 
   void show() { if (!shows) return; const double v[] = {thr, thr > 0.95 ? -1 : jround(thr * 100) /* (rounded here: as a 32-bit float 31.5% would read 31) */, tYaw, rudX, (double)(owner[STICK] >= 0), sx, sy, kx, ky, (double)(gas + 2 * brake + 4 * hand)}; for (int i = 0; i < 10; i++) shows[i] = (float)v[i]; }
   void setThrottle(double t) { thr = clampd(t, 0, 1); show(); }
+  void shut() { setThrottle(0); out[3] = 0; } // (the throttle, closed)
   void setVehicle(int kind) { vehicle = kind; gas = brake = 0; look.since = 1e9; /* (a new flight: what was dragged in the hangar is over) */ show(); }
   bool has(int key) const { return held >> key & 1; }
   void hold(int key, bool down) { if (key < 0 || key >= KEYS) return; if (down) held |= 1ull << key; else held &= ~(1ull << key); }

@@ -6,6 +6,7 @@
 //   <place>    a real place's World: its real building faces, the same; then a long wander from the start in random
 //              directions (into whatever is there: buildings, trees, slopes, water), checking it never stands in
 //              water, inside a building or below the ground, and never climbs more than a step at once
+//   sky        jumped out high, low, fast and diving: how fast it falls, where the parachute opens by itself, how softly it opens and lands
 //   vehicles   every stock vehicle and random builds parked on the canyon's runway: there is a clear, dry spot to get
 //              out (boats afloat excepted), the walker walking into the vehicle from every side never gets inside it,
 //              and ends up within reach of getting back in
@@ -33,6 +34,7 @@ export function cases() {
     { id: 'gait', kind: 'gait', cost: 3 },
     { id: 'stand-in buildings', kind: 'standin', cost: 1 },
     ...PLACES.map((loc) => ({ id: `${loc} on foot`, kind: 'place', loc, world: loc, cost: 4 })),
+    { id: 'in the air', kind: 'sky', world: 'canyon', cost: 2 },
     { id: 'vehicles: stock', kind: 'vehicles', set: 'stock', world: 'canyon', cost: 6 },
     { id: 'repair', kind: 'repair', world: 'canyon', cost: 4 },
     { id: 'vehicles: random builds', kind: 'vehicles', set: 'random', world: 'canyon', cost: 6 },
@@ -194,6 +196,18 @@ export async function runCase(c, { presets }) {
     add(`${c.loc}: a 40 s wander never stands in water, in a building, under the ground or climbs a wall`, !bad.water && !bad.inside && !bad.under && !bad.climb, `${JSON.stringify(bad)} frames; ${path.toFixed(0)} m walked`);
     add(`${c.loc}: the wander gets somewhere`, path > 40, `${path.toFixed(0)} m walked, ${w.blocked} blocked steps`);
     return out;
+  }
+
+  if (c.kind === 'sky') {
+    const H = W.heightAt(0, 0), dt = 1 / 60, jump = (h, v, stick = () => ({})) => { // -> the fastest it fell, how high up the parachute opened, the hardest pull (m/s2), how fast it came down at the end
+      const w = new Walker({ outfit: 'light', seed: 1 }); w.place(env, 0, 0, 0); w.K.leap(new THREE.Vector3(0, H + h, 0), v, 0); const o = { fast: 0, open: null, pull: 0, sink: 0, how: '', bad: 0 };
+      for (let t = 0; t < 400; t += dt) { const s = w.K.sky, was = s.how, over = s.over, v0 = w.v.clone(); w.K.go(dt, stick(t, s), env); w.look(); if (![...w.rig.bones].every(Number.isFinite)) o.bad++; const now = w.K.sky.how; if (now === 'falling') o.fast = Math.max(o.fast, -w.v.y); if (now === 'open') { if (was !== 'open') o.open = over; o.pull = Math.max(o.pull, w.v.clone().sub(v0).length() / dt); } if (now === 'foot') { o.sink = -v0.y; o.how = w.down ? 'tumbled' : 'stood'; break; } }
+      return o;
+    }, V = (x, y, z) => new THREE.Vector3(x, y, z), say = (o) => `fell at ${o.fast.toFixed(0)} m/s, open ${o.open?.toFixed(0)} m up, pulled ${o.pull.toFixed(0)} m/s2, down at ${o.sink.toFixed(1)} m/s, ${o.how}`;
+    const flat = jump(1500, V(0, 0, -60)), dive = jump(2500, V(0, 0, -60), (t, s) => ({ sy: s.how === 'falling' ? 1 : 0 })), low = jump(40, V(0, 0, -50)), fast = jump(800, V(0, 0, -300)), soon = jump(600, V(0, 0, -60), (t) => ({ jump: t > 1 && t < 1.1 })), soft = jump(600, V(0, 0, -60), (t, s) => ({ jump: t > 1 && t < 1.1, sy: s.how === 'open' && s.over < 4 ? -1 : 0 }));
+    add('hands off: 55 m/s, and it opens by itself about 60 m up', Math.abs(flat.fast - 55) < 3 && flat.open > 50 && flat.open < 80 && flat.how === 'stood', say(flat)); add('diving: faster, and it opens higher', dive.fast > 70 && dive.fast < 90 && dive.open > flat.open + 20 && dive.how === 'stood', say(dive));
+    add('from 40 m: opens at once', low.open > 20 && low.how !== '', say(low)); add('out of a jet at 300 m/s: all right', fast.open > 45 && fast.how === 'stood', say(fast)); add('the button opens it high up', soon.open > 500 && soon.how === 'stood', say(soon)); add('pulled back just before the ground: softer', soft.sink < soon.sink - 1 && soft.how === 'stood', `${soft.sink.toFixed(1)} against ${soon.sink.toFixed(1)} m/s`);
+    const all = [flat, dive, low, fast, soon, soft]; add('never a pull of more than about 3 g (4 with your own weight)', all.every((o) => o.pull < 42), all.map((o) => o.pull.toFixed(0)).join(', ')); add('every bone finite', all.every((o) => !o.bad)); return out;
   }
 
   if (c.kind === 'repair') {

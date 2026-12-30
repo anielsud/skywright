@@ -3146,6 +3146,17 @@
     }
    ]
   },
+  "F.chute": {
+   "file": "src/gfx/layers/sites.js",
+   "outputs": [
+    {
+     "output": "struct_low_vcol",
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
   "F.mission.group": {
    "file": "src/gfx/layers/sites.js",
    "outputs": [

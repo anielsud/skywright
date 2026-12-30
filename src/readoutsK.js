@@ -21,7 +21,7 @@ export class ReadoutsK {
     n = 0; for (const o of markers || []) if (n < 5) I.set([o.x, o.z, o.hdg, parseInt(o.color.slice(1), 16)], A.others + n++ * 4); I[A.nOthers] = n;
   }
   // a little more of the map round it built (maptiles.js)
-  near({ ac, world }) { this.map = world.mapTiles; this.V = this.map.update(ac.x.x, ac.x.z, ac.v.x, ac.v.z); }
+  near({ ac, world, onFoot, walker }) { const a = onFoot && walker ? walker : ac; this.map = world.mapTiles; this.V = this.map.update(a.x.x, a.x.z, a.v.x, a.v.z); }
   // what's new of the map's sheet: lent, right as it was built; sent (pieces), a piece a frame till it's all over
   sheet(due, pieces) {
     const M = this.map; if (!M?.p || due & HIDDEN || !(pieces || due & SLOW)) return;

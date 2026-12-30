@@ -15,7 +15,7 @@ const LANDED = ['Butter! ', 'Nice landing! ', 'Firm landing. ', 'Ouch! '];
 
 // o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, shot, reported(what) -> whether the app has sent it itself (the copy to try), counts (whether the game counts all of a start: the app), onOver, onBegan(flight, touch)
 export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, shot, reported, counts = false, onOver = () => {}, onBegan = () => {} }) {
-  let flight = null, hudOn = true, onFoot = false, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on');
+  let flight = null, hudOn = true, onFoot = false, sky = 0, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on');
   const say = (what, ...a) => link.do(`run.${what}`, ...a), now = (what, ...a) => { say(what, ...a); link.frame(); }; // (now: across at once, not with the next frame)
   // what is written over the picture is kept in the black box too
   hud.onMessage = (kind, text) => { if (link.P.run) say('note', kind === 'center' ? 1 : 0, String(text).slice(0, 400)); };
@@ -44,11 +44,12 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   link.on('run.over', (again) => {
     if (upd.updatePending) { if (upd.isoOnly) location.reload(); else upd.reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
     if (upd.settingsRestart && upd.restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
-    flight = null; close(); loaded(); audio.endFlight(); document.body.classList.remove('onfoot'); controls.setExit(null); controls.setRepair(false); $('#blink')?.classList.remove('on'); $('#debug').style.display = 'none'; onFoot = dark = false;
+    flight = null; close(); loaded(); audio.endFlight(); document.body.classList.remove('onfoot', 'insky'); controls.setExit(null); controls.setSky(0); controls.setRepair(false); $('#blink')?.classList.remove('on'); $('#debug').style.display = 'none'; onFoot = dark = false; sky = 0;
     $('#flight-ui').style.display = 'none'; $('#hangar-ui').style.display = ''; controls.enabled = false; controls.showTouch(false); audio.music(true); audio.setSpace('hangar'); onOver(!!again);
   });
 
   // ---- what's written over the picture: said by name, or whole
+  const mine = () => ({ plane: 'PLANE', heli: 'HELI', rocket: 'ROCKET', car: 'CAR', bike: 'BIKE', boat: 'BOAT' })[flight?.kind] || 'RIDE', bringIt = () => `BRING MY ${mine()}`;
   const HINTS = {
     'hint.bike': () => [touchOn() ? 'Bike: GAS to go, BRAKE to stop, stick to lean into turns. Full GAS for a wheelie! Hold SKID and steer to slide the back wheel.' : 'Bike: W go · S brake · A D lean and turn · full W for a wheelie, hard S for a stoppie · Space + steer to skid', 6000],
     'hint.boat': () => [touchOn() ? 'Boat: GAS to go, BRAKE to slow down (keep holding it to reverse), stick to steer.' : 'Boat: W go · S slow down, hold to reverse · A D steer', 6000],
@@ -56,6 +57,9 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     'hint.rocket': () => [touchOn() ? 'Rocket: full throttle to launch · the stick points the nose left/right/up/down on screen · the slider rolls' : 'Rocket: full throttle to launch · arrows / WASD point the nose left/right/up/down on screen · Q E roll', 6000],
     'hint.heli': (real) => [real === 2 ? 'Helicopter: throttle is the collective. Good luck!' : 'Helicopter: throttle to the middle to hover, more to climb'],
     onFoot: () => [touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000],
+    falling: () => [touchOn() ? 'You jumped! Stick forward to dive, sideways to turn. Tap PARACHUTE any time: it opens by itself near the ground.' : 'You jumped! W dives, A D turn. Space opens your parachute: it opens by itself near the ground.', 6000],
+    chute: () => [touchOn() ? 'Stick sideways to steer, forward to go down faster. Pull back just before you land!' : 'A D steer, W goes down faster. Hold S just before you land!', 5000],
+    splashed: () => [touchOn() ? `Splash! Tap ${bringIt()} to fly again, or swim to the shore.` : 'Splash! Press X to get your vehicle back, or swim to the shore with W A D.', 6000],
     canGetOut: () => [touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500],
     canMend: () => [touchOn() ? 'Your vehicle is damaged: tap REPAIR to fix it!' : 'Your vehicle is damaged: press R to fix it!', 4500],
   };
@@ -65,6 +69,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     gearStays: () => toast('Can’t raise gear on the ground!'), gearDown: () => toast('Gear down'), gearUp: () => toast('Gear up'), flaps: (n) => toast(['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps full'][n]),
     smokeNone: () => toast('Add a Smoke Generator in the hangar for airshow smoke'), smokeOn: () => toast('Smoke on!'), smokeOff: () => toast('Smoke off'),
     stopFirst: () => toast('Stop first to get out'), landFirst: () => toast('Land first to get out!'), noShore: () => bad('Nowhere to step out here: get next to dry land!'), noRoom: () => bad('No room to get out here'), walkUp: () => toast('Walk up to it to get in'),
+    landed: () => good(touchOn() ? `Down safely! ${bringIt()} brings it to you` : 'Down safely! Press X to get your vehicle back'), roughLanding: () => bad('Ouch! Rough landing'), brought: () => good('Good as new!'),
     faceIt: () => toast('Walk up to it and face it to repair'), nothingToFix: () => toast('Nothing to fix!'),
     fixed: (n) => { const h = $('#hint'); if (/REPAIR|press R/.test(h?.textContent || '')) h.classList.remove('show'); /* (the repair hint, done with) */ good(n ? `All fixed! ${n} part${n > 1 ? 's' : ''} back on` : 'All fixed!'); },
     birdHurt: (a, b, of) => bad(`Bird strike! ${of} damaged`), bird: () => bad('Bird strike!'), reentry: () => bad('Re-entry! The air is squeezed so hard it glows'),
@@ -149,7 +154,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     if (R.state === FLIGHT && flight) {
       if (R.warm && R.wait) loadBar.text(COUNTS[R.wait] ? COUNTS[R.wait](R) : R.wait === 9 ? `${SETTLING[9]} ${R.all ? `(${R.all - R.left} of ${R.all})` : ''}` : SETTLING[R.wait]);
       if (hudOn !== !!R.hud) { hudOn = !!R.hud; hud.show(hudOn); controls.showTouch(hudOn && touchOn()); } if (onFoot !== !!R.foot) { onFoot = !!R.foot; controls.setVehicle(...(onFoot ? ['walk'] : flight.vehicle)); document.body.classList.toggle('onfoot', onFoot); }
-      controls.setExit([null, 'out', 'in'][R.exit]); controls.setRepair(!!R.mend);
+      controls.setExit([null, 'out', 'in', 'leap', 'bring'][R.exit], mine()); if (sky !== R.sky) { sky = R.sky; controls.setSky(sky); document.body.classList.toggle('insky', sky === 1 || sky === 2); } controls.setRepair(!!R.mend);
       if (dark !== !!R.black) { dark = !!R.black; let el = $('#blink'); if (!el) { el = document.createElement('div'); el.id = 'blink'; document.body.appendChild(el); } el.classList.toggle('on', dark); } // (a quick fade to black and back)
       const D = $('#debug'), d = R.dbg; if (R.debug) D.textContent = `α ${d[0].toFixed(1)}° g ${d[1].toFixed(2)} V ${d[2].toFixed(1)} m=${Math.round(d[3])} com=${[...d.slice(4, 7)].map((v) => v.toFixed(2))} w=${[...d.slice(7, 10)].map((v) => v.toFixed(2))}`; D.style.display = R.debug ? '' : 'none';
     }

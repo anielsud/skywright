@@ -8,6 +8,7 @@
 //   world.marina.group, .boats       the marina; the boats moored at it (kern/standing.h), by how near they are
 //   world.helipads.group             every pad joined, and their windsocks
 //   world.towns.landmarks            the statue's three forms, each drawn from its distance to the next one's, her flame; the cables
+//   F.chute                          your parachute, once you have jumped (kern/afoot.h Chute)
 //   F.mission.group                  the ring race's twelve rings, as the race has them (kern/missions.h Race)
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { drawn } from '../stageK.js';
@@ -32,6 +33,7 @@ export const OUTPUTS = {
   'world.marina.group': ['building_low_ddn', 'lamp_pts_low'],
   'world.marina.boats': ['struct_low', 'struct_low_vcol', 'inst_std_low_blend', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
   'world.helipads.group': [{ output: 'inst_std_low', maps: ['nyc'] }, { output: 'inst_std_low_mask', maps: ['nyc'] }, { output: 'struct_low_vcol', maps: ['nyc'] }, { output: 'struct_low_vcol_em', maps: ['nyc'] }, { output: 'lamp_pts_low', maps: ['nyc'] }, { output: 'glow_quad_low', maps: ['nyc'] }],
+  'F.chute': ['struct_low_vcol'],
   'F.mission.group': [{ output: 'struct_low', needs: ['rings'] }],
   'world.towns.landmarks': [{ output: 'struct_low', maps: ['nyc'] }, { output: 'struct_low_vcol_em', maps: ['nyc'] }, { output: 'struct_low_line', maps: ['nyc', 'lauterbrunnen'] } /* (the Roosevelt Island tram's cables, the cable cars') */],
 };
@@ -57,6 +59,7 @@ site(LANDMARKS, { of: (W) => (W.loc.city?.statue || W.towns?.cableLines ? W.town
 
 // ---- the rings
 registerFacts((G, add) => add('rings', !!G.flight?.mission?.rings));
+site('F.chute', { life: 'flight', of: (W, F) => (F?.round?.foot ? F.round : null), a: (R) => [noWorld().E.afChute(R.foot)] });
 site('F.mission.group', { life: 'flight', of: (W, F) => (F?.mission?.rings && F.mission.S.p ? F.mission : null), from: (m, W) => m.S.in(W), a: (m, E, W) => [m.S.in(W).p] });
 
 // ---- what wears vehicles' paint: the launch stand, the moored boats. at(W): where it is, if there is one; of(that): its three.js group, or none now: made again when it is another
