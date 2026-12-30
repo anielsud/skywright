@@ -33,6 +33,8 @@ const KEPT = 'origin/main';
 const MORE = { nyc: [
   { name: 'Verrazzano-Narrows Bridge', kind: 'suspension', tower: 211, width: 31, deck: 79, span: 1296, a: [-1557.5, 23115.5], b: [-2298.5, 24177.5], ya: 72, yb: 72, ends: [[-1328, 22788, 50], [-2520, 24496, 50]] },
   { name: 'Bayonne Bridge', kind: 'arch', tower: 99, width: 24, deck: 68, span: 504, a: [-11006.8, 24373.3], b: [-10878.2, 24860.7], ya: 66, yb: 66, ends: [[-11014, 24344, 64], [-10871, 24890, 64]] }] };
+// with --add, a stored bridge made again in its own place: only where it comes out as large as it was, piece for piece (the Brooklyn Bridge: its inner cables went through the walkway)
+const AGAIN = { nyc: ['Brooklyn Bridge'] };
 const CORNER = STREAMS.reduce((s, [, w]) => s + w, 0); // bytes a corner
 // a mesh writer's quads in the order of their level: each one's four corners as the file keeps them (a triangle: its last corner twice)
 function quadsOf(M) {
@@ -86,7 +88,18 @@ export async function bridgesOf(world, low, id, onto) {
     }
     H.lights = { n: lp.length / 3, pos: put(Float32Array.from(lp)), col: put(Float32Array.from(lc)) };
   }
-  if (onto) return { H, body: Buffer.concat(parts), cuts };
+  if (onto) {
+    const names = low ? [] : AGAIN[id] || [], body = Buffer.concat(parts); if (names.length) {
+      const all = osm.bridges; osm.bridges = all.filter((b) => names.includes(b.name)); const N = await bridgesOf(world, low, id); osm.bridges = all;
+      names.forEach((name) => {
+        const i = H.meshes.findIndex((m) => m.name === name), j = N.H.meshes.findIndex((m) => m.name === name), a = H.meshes[i], b = N.H.meshes[j], c = H.cables[i], d = N.H.cables[j];
+        if (String([a.c, a.n, a.p0, a.p1, c.n, c.i]) !== String([b.c, b.n, b.p0, b.p1, d.n, d.i])) throw new Error(`${name}: not as it was: not to be put in its own place`);
+        for (const [s, w] of STREAMS) N.body.copy(body, a.at[s], b.at[s], b.at[s] + b.n.at(-1) * 4 * w); a.box = b.box; c.box = d.box;
+        for (const [k, z] of [['pos', c.n[1] * 12], ['nor', c.n[1] * 12], ['col', c.n[1] * 16], ['ix', c.i[1] * (c.n[1] > 65535 ? 4 : 2)]]) N.body.copy(body, c[k], d[k], d[k] + z);
+      });
+    }
+    return { H, body, cuts };
+  }
   const tram = TRAMS[id], line = tram && osm.cables?.find(([, f]) => Math.hypot(f[0] - tram.from[0], f[1] - tram.from[1]) < 1)?.[1];
   if (tram) {
     if (!line || line.length !== (tram.heights.length + 2) * 2) throw new Error('the cable car’s line is not the one its towers were built for');

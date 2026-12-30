@@ -25,9 +25,9 @@ import { piersAt } from './bridgeLow.mjs';
 //  from the centre); cr: cable radius; sag: cable's low point above the deck; hang: suspender spacing; sideHang:
 //  suspenders in the side spans; truss: stiffening truss [top above deck, bottom below deck, panel, planes n]; tower:
 //  the style; col: steel (sRGB); inner: where a second pair of cable and truss planes runs, clear of the roadways, when the
-//  model stands round a measured deck ('gap': along the opening between them)
+//  model stands round a measured deck (the Brooklyn Bridge's: just outside its raised walkway, which is 4.6 m to one side of the middle and 1.1 to the other)
 export const SPEC = {
-  'Brooklyn Bridge': { type: 'suspension', tower: 'gothic', span: 486, side: [283, 283], top: 84, cab: [-12, -2.6, 2.6, 12], inner: 'gap', cr: 0.24, sag: 3, hang: 4.6, sideHang: true,
+  'Brooklyn Bridge': { type: 'suspension', tower: 'gothic', span: 486, side: [283, 283], top: 84, cab: [-12, -2.6, 2.6, 12], inner: [-5, 1.5], cr: 0.24, sag: 3, hang: 4.6, sideHang: true,
     truss: { up: 1.4, down: 4.6, panel: 4.6, n: [-12, -2.6, 2.6, 12] }, stays: 14, col: 0x8a7a64, stone: 0xcbbca2, cabCol: 0x7a7060, lamps: 'centre', lampD: 25 },
   'Manhattan Bridge': { type: 'suspension', tower: 'manhattan', span: 448, side: [221, 221], top: 102, cab: [-16.5, -12.5, 12.5, 16.5], inner: [-7.4, 6.6], cr: 0.27, sag: 4, hang: 6.1, sideHang: true,
     truss: { up: 2.2, down: 5.6, panel: 6.1, n: [-17, -6, 6, 17] }, col: 0x6f8fae, cabCol: 0xd8dad4, lamps: 'edges', lampD: 30 },
@@ -63,7 +63,7 @@ export const reaches = () => Object.fromEntries(Object.entries(SPEC).map(([k, p]
 function fitted(sp, F) {
   if (sp.type === 'cantilever') return { ...sp, n: [-(F.h + 0.65), F.h + 0.65] };
   if (sp.type === 'arch') return { ...sp, n: [-(F.wide + 1.4), F.wide + 1.4] };
-  const inner = sp.inner === 'gap' ? [F.gap[0] + 0.1, F.gap[1] - 0.1] : sp.inner, planes = (e, two) => (two && inner ? [-e, ...inner, e] : [-e, e]);
+  const inner = sp.inner, planes = (e, two) => (two && inner ? [-e, ...inner, e] : [-e, e]);
   return { ...sp, cab: planes(F.h + 0.5, sp.cab.length > 2), truss: sp.truss && { ...sp.truss, n: planes(F.h + 0.35, sp.truss.n.length > 2) } };
 }
 
