@@ -40,7 +40,7 @@ it) are in `tools/test/node/scenes.mjs`. **When you make a new one, add it there
 6. **Locally run only the suites that cover the change.** CI runs everything on the pull request. Don't run the whole of
    `run.py` here, and don't push to find out whether it works.
 7. **Don't wait idle.** While CI runs, start on the next batch. Don't poll it: one `gh run watch`.
-8. **Bakes**: only if roads, ground or stored models change; a sample area while working, the whole place once at the end.
+8. **Bakes**: only if roads, ground or stored models change; a sample area while working, the whole place once at the end. New York's photos: `tools/bake/far_tone.py` (seconds; look at the photo it writes first), then `tools/bake/photos.py nyc` (4 minutes; its browser part is the first half minute, build beside the rest).
 9. **The Mac is shared with other sessions.** Look at `uptime` before anything heavy, and don't trust timings when it's
    loaded. One New York in Node at a time (it grows to 5 GB or more), and no more than three browsers across all sessions.
 10. **Checks count or compare; they don't time.** A check that depends on how busy the machine is will fail for no reason.
