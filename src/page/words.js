@@ -72,3 +72,7 @@ export function startMessage(k, start, c) {
   const m = M[k] || M.plane;
   return m[start] || m['*'] || M.plane[start] || M.plane.runway;
 }
+// the hour a place looks its best at, which a flight starts at until the player moves the slider: early golden hour, warm light with the streets not yet dark. The Alps' valley is in the mountains' shadow by then: earlier
+export const BEST_HOUR = { islands: 17.25, canyon: 17.25, nyc: 17.25, lauterbrunnen: 16.5 };
+// flightCfg's hour, by its place, unless the player has chosen one (hourSet). A flight saved before this knew only its hour: 10 was what nobody had chosen
+export function bestHour(cfg) { cfg.hourSet ??= cfg.time !== 10; if (!cfg.hourSet) cfg.time = BEST_HOUR[cfg.location] ?? 17.25; return cfg.time; }
