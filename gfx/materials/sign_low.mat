@@ -7,7 +7,8 @@
 // VERTEX ATTRIBUTES
 //   position -> POSITION   FLOAT3, from the draw's own place
 //   uv       -> UV0        USHORT2 normalised: in the picture (src/signText.js)
-//   custom0                BYTE4: the normal * 127; w which layer it is of its sign: 0 the ground, 1 what is on it, 2 a shield's number
+//   custom0                BYTE4: the normal * 127; w which layer it is of its sign: 0 the ground, 1 what is on it, 2 a shield's number;
+//                          3: no sign but a subway entrance's opening (boards.h well), its normal the way out up the stairs, its uv across and along it, custom1 its width * 80 and length * 40
 //   custom1                UBYTE4: its three colours, columns of `kinds`; its panel's own shade, as parts_low.mat gives it from the same number
 // kinds: the parts' own table (parts_low.mat): the colours, and how much a sign shines at night (in the light of the cars' lamps), are the panels', so far and near match
 //
@@ -17,6 +18,9 @@
 //
 // Depth: a layer is drawn nearer the eye than the panel by a share of its distance (toward the eye, so it stays where it is on the screen): 0.6 mm a metre each, which
 // at any distance is more than the depth buffer's steps and the panel's own thickness hides.
+//
+// An opening: vC1 where on it (m; w its width), vC2 where the eye is from there (w its length), and the steps, the tiled walls and the dark at the bottom are found along the eye's ray, a piece at a time:
+// real stairs under a pavement that has no hole in it.
 //
 // PARAMETERS  now float4: -, the street lamps' light (0 by day), -, -
 
@@ -56,14 +60,23 @@ vertex {
         highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
         vec3 fogT, fogI, la, ls, n = normalize(N.xyz);
         fogVertex(wpU, camU, viewZ, fogT, fogI);
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+        if (N.w > 2.5) {
+            highp vec2 z = normalize(N.xz), size = C.xy / vec2(80.0, 40.0), at = (material.uv0 - 0.5) * size;
+            standardFactors(vec3(0.0, 1.0, 0.0), normalize(to), 0.9, la, ls);
+            material.vFogA.w = 1.0;
+            material.vC0 = vec4(la, 0.0);
+            material.vC1 = vec4(at.x, 0.0, at.y, size.x);
+            material.vC2 = vec4(at.x + to.x * z.y - to.z * z.x, to.y, at.y + to.x * z.x + to.z * z.y, size.y);
+            return;
+        }
         ivec3 k = ivec3(C.xyz + 0.5);
         vec4 a = texelFetch(materialParams_kinds, ivec2(k.x, 0), 0);
         vec3 b = texelFetch(materialParams_kinds, ivec2(k.y, 0), 0).rgb, c = texelFetch(materialParams_kinds, ivec2(k.z, 0), 0).rgb;
         standardFactors(n, normalize(to), a.a, la, ls);
         float shade = 0.92 + 0.16 * C.w / 255.0;
         vec3 own = materialParams.now.y * (texelFetch(materialParams_kinds, ivec2(k.x, 1), 0).r + 0.1 + 0.25 * smoothstep(-0.2, 0.6, n.y)) * vec3(1.0, 0.88, 0.7), all = (la + own) * shade;
-        material.vFogA = vec4(fogT, 0.0);
-        material.vFogB = vec4(fogI, 0.0);
         material.vC0 = vec4(a.rgb * all + ls, own.g / max(la.g + own.g, 1e-6));
         material.vC1 = vec4(b * all + ls, 0.0);
         material.vC2 = vec4(c * all + ls, 0.0);
@@ -81,8 +94,34 @@ fragment {
 #include "include/under_keep.glsl"
 #endif
 
+    // what is seen down the stairs. The steps fall from the opening's front (z +) to its back; the nearest of them, a side wall and the back's lintel
+    vec3 stairs(highp vec3 p, highp vec3 eye, float w, float l, vec3 light) {
+        const float RUN = 0.28, RISE = 0.175, LINTEL = 0.55;
+        highp vec3 d = p - eye; d.y = min(d.y, -1e-4); d /= length(d);
+        highp float tx = abs(d.x) < 1e-5 ? 1e6 : ((d.x > 0.0 ? w : -w) * 0.5 - p.x) / d.x;
+        /* down the line of the steps' edges: u from the top one, u * RISE / RUN under the opening */
+        highp float k = RISE / RUN, u0 = l * 0.5 - p.z, fall = -d.y + d.z * k, ts = fall > 1e-4 ? u0 * k / fall : 1e6;
+        highp vec3 q = p + d * ts; highp float n = floor((l * 0.5 - q.z) / RUN), tread = (p.y + (n + 1.0) * RISE) / -d.y, riser = d.z > 1e-5 ? (l * 0.5 - n * RUN - p.z) / d.z : 1e6;
+        bool front = riser < tread && riser >= ts - 1e-3; ts = min(ts + 0.6, front ? riser : tread);
+        highp float te = d.z < -1e-5 ? (-l * 0.5 - p.z) / d.z : 1e6, t = min(tx, ts); vec3 c;
+        if (te < t && p.y + d.y * te > -LINTEL) { t = te; c = vec3(0.42, 0.42, 0.38); }
+        else if (tx < ts) { q = p + d * tx; vec2 e = abs(fract(vec2(q.z, q.y) / vec2(0.15, 0.075)) - 0.5); float px = clamp(t * 0.12, 0.0, 1.0); c = vec3(0.60, 0.60, 0.55) * mix(max(step(e.x, 0.47) * step(e.y, 0.45), 0.72), 0.95, px); if (abs(q.y + (l * 0.5 - q.z) * k - 0.9) < 0.03) c = vec3(0.08, 0.16, 0.12); }
+        else { q = p + d * ts; float edge = l * 0.5 - q.z - n * RUN; c = front ? vec3(0.13, 0.126, 0.118) : mix(vec3(0.30, 0.29, 0.27), vec3(0.46, 0.36, 0.06), step(edge, 0.05)); }
+        q = p + d * t; float deep = -q.y, under = max(-l * 0.5 - q.z, 0.0);
+        return c * (light * 0.62 * exp(-deep * 0.85 - under * 1.6) + vec3(0.16, 0.14, 0.10) * smoothstep(0.3, 2.4, deep));
+    }
+
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
+        if (variable_vFogA.w > 0.5) {
+            vec3 seen = stairs(variable_vC1.xyz, variable_vC2.xyz, variable_vC1.w, variable_vC2.w, variable_vC0.rgb);
+#if SG_SHADOW
+            SG_FINISH_S(seen, seen, variable_vFogA.rgb, variable_vFogB.rgb) /* (no shadow falls on it: it is dark by itself) */
+#else
+            material.baseColor = finishColor(seen, variable_vFogA.rgb, variable_vFogB.rgb);
+#endif
+            return;
+        }
         vec2 t = texture(materialParams_map, getUV0(), -0.8).rg; /* (a finer level than is smooth: letters are read before they are smooth) */
         vec3 lit = mix(mix(variable_vC0.rgb, variable_vC1.rgb, t.r), variable_vC2.rgb, t.g);
 #if SG_SHADOW

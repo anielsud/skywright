@@ -124,3 +124,7 @@ truss_bay
 truss_end
 truss_hanger
 deck_bracket
+subway_stair
+subway_exit
+subway_canopy
+subway_lift
