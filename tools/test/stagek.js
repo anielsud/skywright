@@ -1,12 +1,13 @@
 // Node suite: setting the layers up (kern/stage.h, setup.h, src/gfx/stageK.js): the pictures the C++ paints and turns, the
 // materials' parameters, what is let go of is gone, and a file that doesn't come. (The thirteen layers made in C++, at every
 // quality: onecall.js.)
-import { FILES, stageOf } from '../../src/gfx/stageK.js';
+import { FILES, stageOf, O } from '../../src/gfx/stageK.js';
+import { GROUND_LOOK } from '../../src/gfx/quality.js';
 import { paramsOf } from '../../src/gfx/matNames.js';
 import { pageCore } from './node/pagecore.mjs';
 import { PAGE } from './node/beside.mjs';
 export const nodeSuite = { files: ['kern/stage.h', 'kern/setup.h', 'kern/skypics.h', 'kern/outputs.h', 'kern/pen.h', 'gfx/build/tables.mjs', 'src/gfx/stageK.js', 'src/gfx/matNames.js', 'tools/test/node/stage.mjs', 'tools/test/stagek.js'], headless: true };
-export const cases = () => [{ id: 'pictures', what: 'pictures', cost: 1 }, { id: 'a file lost', what: 'lost', cost: 1 }];
+export const cases = () => [{ id: 'pictures', what: 'pictures', cost: 1 }, { id: 'a file lost', what: 'lost', cost: 1 }, { id: 'numbers', what: 'numbers', cost: 1 }];
 const soon = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((f) => setImmediate(f)); };
 const bytesOf = (name) => new TextEncoder().encode(name.padEnd(8 + (name.length % 5), '.')), nameIn = (b) => new TextDecoder().decode(b).replace(/\.+$/, '');
 let refuse = new Set();
@@ -32,7 +33,15 @@ async function lost(c, { ok }) {
   const a = S.hold('world.rain'), b = S.hold('world.snow'); let why = ''; await a.ready.catch((e) => { why = e.message; }); await b.ready; ok('told why', why === 'HTTP 404', why); ok('the others are up', S.E.stageReady(S.p, b.p) === 1 && S.E.stageReady(S.p, a.p) === -1); S.let(a); refuse = new Set(); const d = S.hold('world.rain'); await d.ready; ok('asked for again, and there', S.E.stageReady(S.p, d.p) === 1);
   const e = S.hold('world.clouds.mesh'); S.let(e); S.let(b); S.let(d); await soon(); B.gfx.flush(); ok('one let go of while it is coming: not kept', !B.C.materials.size && !B.C.tex.size, `${alive(B.C)}, ${B.C.tex.size}`); ok('nothing refused', !B.C.bad.length, B.C.bad[0]);
 }
+// what the page reads back, at every quality: all of it there; and the picture graded once: by its materials, or in the pass over the whole of it
+async function numbers(c, { ok }) {
+  const B = await page(), S = stageOf(B.gfx);
+  for (const tier of ['low', 'medium', 'high', 'ultra']) {
+    S.view({ view: 'flight', tier, map: null, sun: 1, shadows: true, post: true, smooth: true, pace: -1, facts: new Map() }, ['world.sky']); const none = Object.keys(O).filter((k) => !Number.isFinite(S.out(k)));
+    ok(`${tier}: every number is there`, !none.length, none.join()); ok(`${tier}: graded once`, GROUND_LOOK.film === (S.out('posted') ? 0 : 1) && S.out('posted') === +(tier === 'high' || tier === 'ultra'), `materials ${GROUND_LOOK.film}, the pass ${S.out('posted')}`);
+  }
+}
 export async function runCase(c) {
   const get = document.getElementById, real = performance.now, had = globalThis.fetch, keep = { ...FILES }, out = [], ok = (name, good, why = '') => out.push({ name, ok: !!good, why: String(why) }), add = (name, bad, why = '') => ok(name, !bad, bad || why); let clock = 0; document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id)); performance.now = () => (clock += 1); refuse = new Set();
-  try { await { pictures, lost }[c.what](c, { ok, add }); } finally { Object.assign(FILES, keep); globalThis.fetch = had; document.getElementById = get; performance.now = real; } return out;
+  try { await { pictures, lost, numbers }[c.what](c, { ok, add }); } finally { Object.assign(FILES, keep); globalThis.fetch = had; document.getElementById = get; performance.now = real; } return out;
 }

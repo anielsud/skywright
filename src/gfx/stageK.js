@@ -31,9 +31,10 @@ const fetched = async (file) => { const r = await fetch(file); if (!r.ok) throw 
 const ONCE = { has: (file) => /^pictures\/(signs|stunt-|tunnel-sign|hangar-)/.test(file), flip: (file) => !file.includes('signs-text') }; // (big, and only the renderer's: decoded the way up it wants, and let go of)
 export const FILES = { material: materialFile, picture: (file) => { if (file.startsWith('assets/hangar/')) return roomPicture(file); if (!file.startsWith('pictures/')) return fetched(file); const n = file.replace(/^pictures\/|\.webp$/g, ''); return ONCE.has(file) ? pictureOnce(n, { flip: ONCE.flip(file) }) : pictureIn(n); }, late: (file) => LATE[file](), turned, pixels, walls: wallsOf }; // (tests give their own)
 
-const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, READ = new Set(['pictures/jet-ladder.webp', 'pictures/jet-tape.webp', 'tex/lots_d.webp']), DAY = 'earth/', WALLS = 'walls/'; // (Stage's In, Out, Kept; those the C++ makes its texture of itself; stored top row first, read the other way up)
+const IN = 15, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, READ = new Set(['pictures/jet-ladder.webp', 'pictures/jet-tape.webp', 'tex/lots_d.webp']), DAY = 'earth/', WALLS = 'walls/'; // (Stage's In, Kept; those the C++ makes its texture of itself; stored top row first, read the other way up)
 const VIEW = { flight: 1, hangar: 2 }, TIER = ['low', 'medium', 'high', 'ultra'];
-export const O = Object.fromEntries('shadowed shadows posted post screen shadeOn fill lookOn env glass pave hemi envK hdrOn gain threshold pts outputs programs asked busy film'.split(' ').map((k, i) => [k, IN + i]));
+const OUTS = 'shadowed shadows posted post screen shadeOn fill lookOn env glass pave hemi envK hdrOn gain threshold pts outputs programs asked busy film'.split(' '); // (Stage's Out, all of it: one left out of the count was read as undefined, and the grade came twice at High)
+export const O = Object.fromEntries(OUTS.map((k, i) => [k, IN + i]));
 let NAMES = null; // (outputs.h's names, by their numbers)
 function names(E) {
   if (NAMES) return NAMES; const all = (what) => { const L = []; for (let i = 0; ; i++) { const a = E.stageName(what, i) >>> 0; if (!a) break; const b = new Uint8Array(E.memory.buffer); let e = a; while (b[e]) e++; L.push(new TextDecoder().decode(b.slice(a, e))); } return L; }, no = (L) => new Map(L.map((n, i) => [n, i]));
@@ -45,7 +46,7 @@ export class StageK {
     const E = (this.E = noWorld().E); this.gfx = gfx; this.N = names(E); this.p = E.stageNew() >>> 0; this.at = E.stageIn(this.p) >>> 0; this.kept = E.stageKept(this.p) >>> 0; this.said = E.stageFacts(this.p) >>> 0; this.pen = new Pen({ def: { order: 0, bits: 1 }, casts: false, gfx }, E, this.p);
     this.nm = this.N.mats.length; this.waits = new Map(); this.holds = new Set(); this.late = new Map(); this.sky = new Map(); this.chain = Promise.resolve(); this.last = null; gfx.onRead = (r) => this.read(r); // (waits: a file -> who asked; late: pictures looked for; sky: a World's weather -> it)
   }
-  get v() { const b = this.E.memory.buffer; if (b !== this.buf) { this.buf = b; this.f = new Float64Array(b, this.at, IN + OUT); this.k = new Uint32Array(b, this.kept, (KEPT / 4) * (this.nm * 3 + this.N.pics.length)); this.kb = new Uint8Array(b, this.kept, KEPT * (this.nm * 3 + this.N.pics.length)); } return this.f; }
+  get v() { const b = this.E.memory.buffer; if (b !== this.buf) { this.buf = b; this.f = new Float64Array(b, this.at, IN + OUTS.length); this.k = new Uint32Array(b, this.kept, (KEPT / 4) * (this.nm * 3 + this.N.pics.length)); this.kb = new Uint8Array(b, this.kept, KEPT * (this.nm * 3 + this.N.pics.length)); } return this.f; }
   out(name) { return this.v[O[name]]; }
   // ---- files
   // a material's number by its file's name, and back
