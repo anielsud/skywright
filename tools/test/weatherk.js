@@ -22,6 +22,7 @@ export async function runCase({ id, place, tier }) {
   ok('snow snows', snow.snow && !snow.rain);
   ok('the night is darker than the day', night.sun < clear.sun * 0.5, `${night.sun.toFixed(2)} by night, ${clear.sun.toFixed(2)} by day`);
   fly('clear', 13, 1); const T = W.wx.thermals.slice(); let lift = 0; for (let i = 0; i < T.length; i += 5) { const y = (W.sampleGrid(T[i], T[i + 1]) + T[i + 3]) / 2; if (W.windAt(new THREE.Vector3(T[i], y, T[i + 1])).y > 1) lift++; }
+  { const wet = (w) => { fly(w, 12, 1); return W.wx.E.wxWet(W.wx.p); }; const L = ['clear', 'rain', 'storm', 'snow', 'overcast'].map(wet); ok('the roads are wet in rain and storms only', L.join() === '0,1,1,0,0', L.join()); }
   ok('the thermals lift', T.length >= 25 && lift > T.length / 10 && [...T].every(Number.isFinite), `${lift} of ${T.length / 5}`);
   /* the film grade (#874): the materials grade their own colours (output.glsl filmGrade), the haze put over them is graded in kern/air.h: the same sums, taken from the shader's own text */
   const [, P, body] = readFileSync(new URL('../../gfx/materials/include/output.glsl', import.meta.url), 'utf8').match(/FILM_P = ([\d.]+);\s*vec3 filmGrade\(vec3 c\) \{([^}]*)\}/), [lum, tint, add] = [...body.matchAll(/vec3\(([^)]*)\)/g)].map((m) => m[1].split(',').map(Number)).filter((v) => v.length === 3);
