@@ -615,7 +615,7 @@
  "crash_small_1": {"id": 675470, "start": 0, "end": 0.95, "out": 0.25},
  "crash_small_2": {"id": 675470, "start": 1.13, "end": 2.1, "out": 0.2},
  "crash_small_3": {"id": 859154, "start": 0, "end": 1.2, "out": 0.5},
- "crash_big_2": {"id": 464512, "start": 1.85, "end": 6.6, "out": 1.5},
+ "crash_big_2": {"id": 237375, "start": 0.335, "end": 3.65, "out": 0.6},
  "crash_big_3": {"id": 675475, "start": 3.3, "end": 6.6, "out": 0.9},
  "explosion_2": {"id": 560510, "start": 2.92, "end": 6.8, "out": 1},
  "explosion_3": {"id": 560510, "start": 7.97, "end": 12.4, "out": 1.2},
