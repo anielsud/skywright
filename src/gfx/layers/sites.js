@@ -24,10 +24,10 @@ import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'stuntPark': ['inst_std_low', 'struct_low', 'struct_low_vcol', { output: 'glow_quad_low', needs: ['lights'] }],
-  'waterPark': ['inst_std_low', 'struct_low', 'struct_low_vcol'],
-  'evelJump': ['inst_std_low', 'struct_low', 'struct_low_vcol', { output: 'glow_quad_low', needs: ['lights'] }],
-  'evelJump-chute': ['struct_low_vcol'],
+  'stuntPark': ['inst_std_low', 'struct_low', 'struct_low_vcol_em', { output: 'glow_quad_low', needs: ['lights'] }],
+  'waterPark': ['inst_std_low', 'struct_low', 'struct_low_vcol_em'],
+  'evelJump': ['inst_std_low', 'struct_low', 'struct_low_vcol_em', { output: 'glow_quad_low', needs: ['lights'] }],
+  'evelJump-chute': ['struct_low_vcol_em'],
   'world.pad.group': ['building_low_ddn', 'lamp_pts_low'],
   'world.pad.stand': ['struct_low', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
   'world.marina.group': ['building_low_ddn', 'lamp_pts_low'],

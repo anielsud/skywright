@@ -64,15 +64,15 @@ async def run(cdp, parts, add, warns):
             await at_nyc(car, {'landStart': where})
             st = await car_start(cdp, where)
             if where == 'park':
-                add(f'stunts: {loc}: {car} starts at the start arch, facing the first kicker', st['car'] and st['d'] < 3 and st['fx'] > 0.95 and st['cfgStart'] == 'park', f"{st['d']:.1f} m from the arch, heading {st['fx']:.2f}{' (bike)' if st['bike'] else ''}")
+                add(f'stunts: {loc}: {car} starts at the start tower, facing down it', st['car'] and st['d'] < 3 and st['fx'] > 0.95 and st['cfgStart'] == 'park', f"{st['d']:.1f} m from the arch, heading {st['fx']:.2f}{' (bike)' if st['bike'] else ''}")
             else:
                 add(f'stunts: {loc}: {car} starts on the road, in its lane, facing along it', st['d'] < 3 and st['fx'] > 0.95 and st['hit'] == 0 and st['cfgStart'] == 'road', f"{st['d']:.1f} m from the spot {st['road']}, heading {st['fx']:.2f}, ground {st['ground']}, on a drawn road {st['onRoad']}, {st['hit']} parts in a building")
-        # the real site (tree canopy from the imagery) and the loop run from its arch
+        # the real site (tree canopy from the imagery) and a lap of its course
         r = await cdp.js(f"""import('/tools/test/stunts.js').then((m) => {{ const S = {S}; S.F.paused = true; S.F.world.gust.set(0, 0, 0); S.F.world.gustT.set(0, 0, 0);
-            const site = m.siteCheck(S), loop = [m.loopRun(S, 'Dune Buggy', 'pilot')]; return {{ site: {{ ok: site.ok, why: site.why }}, judged: m.judge({{ loop }}, {json.dumps(loc)}) }}; }})""", timeout=120)
+            const site = m.siteCheck(S), lap = m.lapRun(S, 'Dune Buggy', 'arcade'); return {{ site: {{ ok: site.ok, why: site.why }}, judged: m.judge.lap(lap) }}; }})""", timeout=120)
         add(f'stunts: {loc}: site: dry, flat and clear', r['site']['ok'], r['site']['why'])
         for n, ok, why in r['judged']:
-            add(f'stunts: {n}', ok, why)
+            add(f'stunts: {loc}: {n}', ok, why)
     if 'waterpark' in parts:  # main.js's start path for a boat that picks the water park (every boat's pose at every place: Node)
         boats = await cdp.js(f'{S}.presets.filter((d) => {S}.analyze(d).boat).map((d) => d.name)')
         for i, boat in enumerate(boats[:2]):

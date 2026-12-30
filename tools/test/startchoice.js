@@ -43,6 +43,7 @@ export async function runCase(c, ctx) {
     'on a helipad only if it is a helicopter': (r) => r.start !== 'helipad' || !!st.heli,
     'a helicopter on a free helipad from a runway start': (r, f, cfg) => !(st.heli && f.helipad && !f.busy && cfg.start === 'runway' && cfg.mode !== 'landing') || r.start === 'helipad',
     'a plane on the runway from a runway start': (r, f, cfg) => !(plane && cfg.start === 'runway' && cfg.mode !== 'landing' && hasEngine && gearOK) || r.start === 'runway',
+    'a car on the runway when that is where it is to start': (r, f, cfg) => !(st.car && !st.heli && !st.vertical && cfg.landStart === 'runway' && cfg.mode !== 'landing' && hasEngine) || r.start === 'runway' || r.start === r.site?.kind,
     'a car without wings never in the air': (r) => !(st.car && st.wingArea < 0.5) || (r.start !== 'air' && r.start !== 'approach'),
     'a boat only afloat or on the runway': (r) => !(st.boat && !st.heli && !st.car) || ['marina', 'waterpark', 'water', 'runway', 'air'].includes(r.start),
   };

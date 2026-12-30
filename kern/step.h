@@ -99,7 +99,7 @@ struct Going {
     }
   }
   // which of the stunt park's features it is at, o: x, z in the park, how far round the loop; 0: none
-  static const char* where(const Play& P, V3 x, double* o) { static const char* AT[] = {"loop", "loop_entry", "mesa_jump", "bowl", "ramp", "track"}; if (!P.stunts || !P.stunts->stunt) return 0; P.stunts->stunt->where(x, o); return o[0] != 0 ? AT[(int)o[0] - 1] : 0; }
+  static const char* where(const Play& P, V3 x, double* o) { static const char* AT[] = {"loop", "loop_entry", "bus_jump", "wall_ride", "ramp", "track"}; if (!P.stunts || !P.stunts->stunt) return 0; P.stunts->stunt->where(x, o); return o[0] != 0 ? AT[(int)o[0] - 1] : 0; }
 
   // ---- the World's weather, as what flies and what is heard have it: read where it lies, before the frame and again once the World has moved on. lamps, fog: as the vehicle's lamps have them (nightlamps.h)
   void air() {
@@ -150,6 +150,8 @@ struct Going {
       case P_PUSHED: put(1, "Pushed back into the water!"); break;
       case P_HOOP: put(0, a[0] != 0 ? "HOOP JUMP!" : "THROUGH THE HOOP!", 1200); break;
       case P_FALLS: put(0, "SPLASH!", 1200); break;
+      case P_TRICK: { const int n = (int)a[0]; if (n) { if (n == 2) j.raw("DOUBLE "); else if (n == 3) j.raw("TRIPLE "); else if (n > 3) { j.num(n); j.raw("x "); } j.raw(a[1] != 0 ? "BACKFLIP" : "FRONT FLIP"); } if (a[2] != 0) { if (n) j.raw(" + "); j.num(a[2]); if (!n) j.raw(" SPIN"); } j.raw("!"); put(0, s, 1600); break; }
+      case P_FIRE: put(0, "RING OF FIRE!", 1200); break;
       case P_SLALOM: if (a[0] == a[1]) { put(0, "PERFECT SLALOM!", 1200); j.raw("Slalom: all "); j.num(a[0]); j.raw(" gates!"); good(); } else { j.raw("Slalom: "); j.num(a[0]); j.raw(" of "); j.num(a[1]); j.raw(" gates"); put(1, s); } break;
     }
   }

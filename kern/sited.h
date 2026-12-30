@@ -16,8 +16,8 @@ enum : int { EARTH, PAINT, BOARDS_, LAMPS_, POOL, DECK, STEEL, NET, EDGE, LIGHT,
 // rgb: its own colour; glow: the light it gives, k[0] times by day, k[1] by night (a glowing or a clear one: how much of it there is); own: colours a corner of its own
 struct Look { i32 skin; u32 rgb; float metal, rough; u32 glow; float k[2], slope, steps; bool own; };
 static const Look LOOKS[] = {
-  {SK_STD, 0xffffff, 0, 0.97f, 0, {0, 0}, 0, 0, true}, {SK_VCOL, 0xffffff, 0.15f, 0.5f, 0, {0, 0}, 0, 0, true}, {SK_STD, 0xffffff, 0, 0.55f, 0xffffff, {0.25f, 0.9f}, -2, -4, false},
-  {SK_STRUCT, 0xfff8e8, 0, 0.3f, 0xfff2d0, {0.4f, 7}, 0, 0, false}, {SK_GLOW, 0, 0, 0, 0, {0, 0.4f}, -4, -8, false},
+  {SK_STD, 0xffffff, 0, 0.97f, 0xffffff, {0, 0.42f}, 0, 0, true}, {SK_GLOWING, 0xffffff, 0.15f, 0.5f, 0xffffff, {0, 0.48f}, 0, 0, true}, {SK_STD, 0xffffff, 0, 0.55f, 0xffffff, {0.25f, 0.9f}, -2, -4, false},
+  {SK_GLOWING, 0xfff8e8, 0, 0.3f, 0xfff2d0, {1.1f, 4}, 0, 0, true}, {SK_GLOW, 0, 0, 0, 0, {0, 0.4f}, -4, -8, false},
   {SK_STD, 0xffffff, 0.05f, 0.85f, 0, {0, 0}, 0, 0, false}, {SK_VCOL, 0xffffff, 0.3f, 0.6f, 0, {0, 0}, 0, 0, true}, {SK_MASK, 0x2a2c2e, 0, 0.9f, 0, {0, 0}, 0, 0, false},
   {SK_GLOWING, 0xffffff, 0, 0.3f, 0xffffff, {0.2f, 0.8f}, 0, 0, true}, {SK_GLOW, 1, 0, 0, 0, {0, 0.5f}, -4, -8, false}, {SK_VCOL, 0xffffff, 0, 0.8f, 0, {0, 0}, 0, 0, true},
   {SK_GLOWING, 0xffffff, 0.06f, 0.66f, 0xffffff, {0, 0.9f}, 0, 0, true}, {SK_STRUCT, 0xd8a640, 0.85f, 0.28f, 0xffb040, {0.15f, 3}, 0, 0, false}, {SK_LINE, 0x1a1a1a, 0, 0.8f, 0, {0, 0}, 0, 0, false},
@@ -31,13 +31,13 @@ static bool night(const Sited& T) { const WeatherNums* w = stood::sky(T); return
 static double floodlit(const Sited& T) { const WeatherNums* w = stood::sky(T); return w ? hi(0, lo(1, (w->lightsK - 0.3) / 0.35)) : 0; } // (in the last of the dusk, with the towers' crowns)
 static void row(const Sited& T, int look, float* q) {
   memset(q, 0, WORDS * 4); const Race::Ring* r = 0; if (look > RINGS_) { r = ((const Race*)T.from)->ring + (look - RINGS_ - 1); look = RINGS_; } const Look& L = LOOKS[look]; const Soil& s = *T.of;
-  if (L.skin == SK_BLD) { stood::walls(T, 1, stood::tier(T), q); return; } const bool dark = night(T); const double lit = look == STATUE || look == FLAME || (look >= SHOWN_ && look <= NEON) ? L.k[0] + (L.k[1] - L.k[0]) * floodlit(T) : r ? r->glow : L.k[dark];
+  if (L.skin == SK_BLD) { stood::walls(T, 1, stood::tier(T), q); return; } const bool dark = night(T); const double lit = look <= PAINT || look == STATUE || look == FLAME || (look >= SHOWN_ && look <= NEON) ? L.k[0] + (L.k[1] - L.k[0]) * floodlit(T) : r ? r->glow : L.k[dark];
   if (L.skin == SK_LAMP) { const WeatherNums* w = stood::sky(T); q[0] = (float)(LAMP_M * T.S->out.pts / (L.rgb ? 3 : 1)); q[1] = 1; q[2] = w ? (float)w->lights : 0; q[4] = (float)(s.high / 2); q[5] = (float)s.ratio; q[8] = q[9] = q[10] = 3; stood::picture(q, 0, T.S->pic(pic::glow), T.S->read(pic::glow)); return; }
   if (L.skin == SK_GLOW) { q[2] = (float)lit; q[3] = 1; memcpy(q + 4, POOLS[L.rgb], 12); q[STATE + 3] = L.slope; q[STATE + 4] = L.steps; stood::picture(q, 0, T.S->pic(pic::glow), T.S->read(pic::glow)); return; }
   if (L.skin == SK_LINE) { q[0] = q[1] = q[2] = 1; q[3] = L.rough; stood::rgb(q + 4, L.rgb); q[7] = 1; return; }
   stood::rgb(q, r && r->passed ? PASSED[0] : L.rgb); if (L.glow) { float e[3]; stood::rgb(e, r && r->passed ? PASSED[1] : L.glow); for (int c = 0; c < 3; c++) q[4 + c] = (float)(e[c] * lit); }
   if (L.skin != SK_STD && L.skin != SK_MASK) { q[3] = L.metal; q[7] = L.rough; return; }
-  q[3] = 1; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[16] = look == BOARDS_; q[20] = q[21] = q[24] = q[25] = 1; q[26] = L.own;  float* z = q + STATE; z[1] = z[2] = 1; z[3] = L.slope; z[4] = L.steps; z[5] = look == NET ? 0.5f : 0;
+  q[3] = 1; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[16] = look == BOARDS_ ? 1.f : look == EARTH ? 2.f : 0.f; q[20] = q[21] = q[24] = q[25] = 1; q[26] = L.own;  float* z = q + STATE; z[1] = z[2] = 1; z[3] = L.slope; z[4] = L.steps; z[5] = look == NET ? 0.5f : 0;
   const u32 how = MIPS | aniso(lo(3, T.S->sharp())); if (look == DECK) stood::picture(q, 0, T.deck, how); else if (look == NET) stood::picture(q, 0, T.net, MIPS | REPEAT); else { const int p = look == EARTH ? (int)pic::dirt : T.which; const u32 id = T.S->pic(p), h = T.S->read(p); stood::picture(q, 0, id, h); if (look == BOARDS_) stood::picture(q, 2, id, h); }
 }
 static int wear(Sited& T, int look) { for (int k = 0; k < T.looks.n; k++) if (T.looks.p[k] == look) return k; T.looks.push(look); T.skins.push(LOOKS[look > RINGS_ ? (int)RINGS_ : look].skin); row(T, look, T.bank() + (T.skins.n - 1) * WORDS); return T.skins.n - 1; }

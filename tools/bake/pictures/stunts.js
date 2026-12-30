@@ -1,5 +1,5 @@
 // Painters of the game's stored pictures (tools/bake/pictures.py): the stunt parks' ground and their signs, a picture a style (tools/models/parks/plan.mjs has where each sign is), and the water park's.
-import { ATLAS, THEME_SIGNS } from '../../models/parks/plan.mjs';
+import { ADS, ATLAS, TALL, THEME_SIGNS } from '../../models/parks/plan.mjs';
 import { mulberry32 } from '../../../src/noise.js';
 import { waveSum } from '../../../src/waves.js';
 
@@ -25,11 +25,11 @@ const STYLE = {
   tropical: { font: '"Arial Black", Impact, sans-serif', name: ['#6a4424', '#ffd23a', '#22c7b8'], start: ['#22c7b8', '#ffffff'], loop: ['#12a5c8', '#ffd23a'], jump: ['#3a3533', '#ff6f61', '#ffd23a'], wall: ['#ff6f61', '#ffffff'], banked: ['#3fbf5a', '#ffffff'], tabletop: ['#ff9f1c', '#ffffff'], whoops: ['#22c7b8', '#ffffff'], wood: true },
 };
 function board(signs) {
-  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  const S = 1024, H = S * TALL, c = document.createElement('canvas'); c.width = S; c.height = H; const g = c.getContext('2d');
   const st = STYLE[signs.style] || STYLE.classic, words = { name: signs.name, start: 'START', loop: 'LOOP', jump: signs.jump, wall: signs.wall, banked: 'BANKED TURN', tabletop: 'TABLETOP', whoops: 'WHOOPS!', ...signs.words }; // (signs.words: a park's own boards, e.g. the water park's)
   const rnd = mulberry32(17);
   const box = (r, bg, fg, text, size, edge = '#ffffff') => {
-    const x = r[0] * S, y = (1 - r[3]) * S, w = (r[2] - r[0]) * S, h = (r[3] - r[1]) * S;
+    const x = r[0] * S, y = Math.round((1 - r[3]) * H), w = (r[2] - r[0]) * S, h = Math.round((r[3] - r[1]) * H);
     g.fillStyle = bg; g.fillRect(x, y, w, h);
     if (st.wood) for (let k = 0; k < h; k += 14) { g.fillStyle = `rgba(0,0,0,${0.06 + rnd() * 0.08})`; g.fillRect(x, y + k, w, 2); } // planks
     if (st.graffiti) for (let k = 0; k < 30; k++) { g.fillStyle = `rgba(255,255,255,${0.03 + rnd() * 0.05})`; g.fillRect(x + rnd() * w, y + rnd() * h, 6 + rnd() * 40, 3 + rnd() * 10); } // a scuffed wall
@@ -50,7 +50,12 @@ function board(signs) {
   };
   const sizes = { name: 170, start: 92, loop: 100, jump: 96, wall: 74, banked: 62, tabletop: 76, whoops: 80 };
   for (const k of Object.keys(sizes)) box(ATLAS[k], st[k][0], st[k][1], words[k], sizes[k], st[k][2]);
-  const R = (k) => { const r = ATLAS[k]; return [r[0] * S, (1 - r[3]) * S, (r[2] - r[0]) * S, (r[3] - r[1]) * S]; };
+  const R = (k) => { const r = ATLAS[k]; return [r[0] * S, Math.round((1 - r[3]) * H), (r[2] - r[0]) * S, Math.round((r[3] - r[1]) * H)]; };
+  // the lanes' names, and the sponsors: a colour of their own each, slanted, with a flash behind
+  for (const [k, t] of [['crush', 'CAR CRUSH'], ['bus', 'BUS JUMP'], ['finish', 'FINISH'], ['yard', 'FREESTYLE']]) box(ATLAS[k], st.start[0], st.start[1], t, 76, st.start[2]);
+  ADS.forEach((t, i) => { const [x, y, w, h] = R(`ad${i}`), [bg, fg, hot] = [['#0b1f5c', '#ffffff', '#ffd21e'], ['#1a1a1a', '#ff7a1a', '#ffffff'], ['#d81e24', '#ffffff', '#ffd21e'], ['#ffd21e', '#d81e24', '#ffffff'], ['#14803c', '#ffffff', '#c6ff1a'], ['#f4f4f4', '#12357a', '#e0262a']][i];
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = bg; g.fillRect(x, y, w, h); g.fillStyle = hot; for (const u of [0.02, 0.9]) { g.beginPath(); g.moveTo(x + w * u + 26, y); g.lineTo(x + w * u + 52, y); g.lineTo(x + w * u + 26, y + h); g.lineTo(x + w * u, y + h); g.fill(); }
+    let z = 66; g.font = `italic 900 ${z}px "Arial Black", Impact, sans-serif`; z = Math.min(z, (z * (w - 130)) / g.measureText(t).width); g.font = `italic 900 ${z}px "Arial Black", Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = z * 0.14; g.strokeStyle = 'rgba(0,0,0,0.45)'; if (i < 5 && i !== 3) g.strokeText(t, x + w / 2 + 3, y + h / 2 + 5); g.fillStyle = fg; g.fillText(t, x + w / 2, y + h / 2 + 2); g.restore(); });
   // chevrons (boost pads) and a chequered start line
   { const [x, y, w, h] = R('chev'); g.fillStyle = '#1a1a1a'; g.fillRect(x, y, w, h); g.fillStyle = '#ffb000';
     for (let k = 0; k < 2; k++) { const y0 = y + h * (0.9 - k * 0.5); g.beginPath(); g.moveTo(x + w * 0.1, y0); g.lineTo(x + w * 0.5, y0 - h * 0.32); g.lineTo(x + w * 0.9, y0); g.lineTo(x + w * 0.9, y0 - h * 0.12); g.lineTo(x + w * 0.5, y0 - h * 0.44); g.lineTo(x + w * 0.1, y0 - h * 0.12); g.closePath(); g.fill(); } }
@@ -70,5 +75,5 @@ function board(signs) {
   return c;
 }
 function star(g, x, y, r) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.42 : r; g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } g.closePath(); g.fill(); }
-export const from = { ATLAS, THEME_SIGNS };
+export const from = { ADS, ATLAS, THEME_SIGNS };
 export const paint = () => ({ 'stunt-dirt': dirtCanvas(), ...Object.fromEntries(Object.entries(THEME_SIGNS).map(([k, s]) => [`stunt-${k}`, board(s)])) });

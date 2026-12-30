@@ -239,9 +239,9 @@ function bodyOverlap(ac, f, r) {
 async function onFoot(T) {
   const S = T.S, F = T.F, ac = F.ac, { reach, groundBelow, WALK } = await import('/src/walker.js');
   const btn = () => document.querySelector('[data-act="exit"]'), shown = () => document.querySelector('.touch').classList.contains('can-exit');
-  // (from the stunt park's start arch, on the flat: the tour before leaves the buggy wherever its 3 s ended, which on CI's
-  // slower frames was up on a stunt structure, where the walk away stepped off the deck's edge)
-  const s0 = F.world.landStart('park'); ac.spawn(F.env, (s0.at ? s0.at(0) : s0.pos).clone(), s0.heading);
+  // (on the stunt park's third lane, on the flat, not up on the start tower between its railings: the tour before leaves the
+  // buggy wherever its 3 s ended, which on CI's slower frames was up on a structure, where the walk away stepped off its edge)
+  const P = F.world.stunts.park, lx = -40, lz = -20; ac.spawn(F.env, new ac.x.constructor(P.O.x + lx * P.cs + lz * P.sn, P.O.y, P.O.z - lx * P.sn + lz * P.cs), Math.atan2(-P.cs, P.sn));
   T.stepUntil(() => ac.v.length() < 0.5 && shown(), { max: 20, what: 'stopped, with GET OUT showing' });
   T.check('stopped: GET OUT shows', shown() && btn().textContent === 'GET OUT', btn().textContent);
   S.onAction('exit'); await T.until(() => F.onFoot && !F.blink, { what: 'getting out', timeout: 10 });

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { CollisionMesh } from '../../../src/collide.js';
 import { mulberry32, clamp, smoothstep } from '../../../src/noise.js';
-import { V, Y, PAINT, DIRT, ROCK, col, ATLAS, THEMES as LOOKS } from './plan.mjs';
+import { V, Y, PAINT, DIRT, ROCK, col, ATLAS, TALL, THEMES as LOOKS } from './plan.mjs';
 import { weld } from '../weld.mjs';
 export { V, Y, PAINT, DIRT, ROCK, col, ATLAS };
 export { kicker } from './plan.mjs';
@@ -24,6 +24,7 @@ export const THEMES = {
     barrier: 'tyres', tyres: [0xe0262a, 0xf2f2f2, 0x1a1a1a, 0x1a1a1a],
     flags: [0xe0262a, 0xffd21e, 0x2a86f0, 0x22b04a, 0xff7a1a, 0xffffff], flag: 'pennant',
     arch: 'inflatable', archC: [0xe0262a, 0xf4f4f4], seats: [0x3c6fb4, 0x4a7cc4], canopy: [0xf4f4f4, 0xe0262a],
+    crush: [0xc8281e, 0xe8b81c, 0x6a3a9a, 0x2a6ab8, 0xd8d4c8, 0x3a8a4a], bus: [0xf2b01e, 0xf2b01e, 0xe8a512], ads: [0xe0262a, 0x12357a, 0xffd21e, 0x101418, 0xf4f4f4],
     ...LOOKS.canyon,
     rocks: 0xa85a3a,
   },
@@ -36,6 +37,7 @@ export const THEMES = {
     barrier: 'tyres', tyres: [0xff2d95, 0x18e0e0, 0xc6ff1a, 0x1a1a1a],
     flags: [0xff2d95, 0x18e0e0, 0xc6ff1a, 0x7a2cff, 0xff7a1a, 0xffffff], flag: 'pennant',
     arch: 'scaffold', archC: [0x2a2d33, 0xff2d95], seats: [0x5a5e66, 0x6a6e76], canopy: [0x1a1a1a, 0xff2d95],
+    crush: [0xff2d95, 0xc6ff1a, 0x7a2cff, 0xf2c21e, 0x18b8c8, 0xd8d8d4], bus: [0xf2b01e, 0xf2b01e, 0xe8a512], ads: [0x101418, 0xff2d95, 0x18e0e0, 0x101418, 0xc6ff1a],
     ...LOOKS.urban,
     rocks: 0x6a6866, containers: true,
   },
@@ -48,6 +50,7 @@ export const THEMES = {
     barrier: 'hay', tyres: [0xd8b45a, 0xcaa44c, 0xe0be66, 0xd0ac54],
     flags: [0xd52b1e, 0xf4f4f4], flag: 'cowbell',
     arch: 'wood', archC: [0x7a4e2a, 0xb03a2e], seats: [0x8a5a30, 0x9a6a3a], canopy: [0xf4f4f4, 0xd52b1e],
+    crush: [0xd52b1e, 0xe8c030, 0x3a6ab0, 0xe8e4da, 0x4a8a4a, 0xc86a20], bus: [0xf2c21e, 0xf2c21e, 0xe8b414], ads: [0xd52b1e, 0xf4f4f4, 0x12357a, 0xd52b1e, 0xffd21e],
     ...LOOKS.alpine,
     rocks: 0x8a8680,
   },
@@ -60,6 +63,7 @@ export const THEMES = {
     barrier: 'tyres', tyres: [0xff6f61, 0x22c7b8, 0xffd23a, 0x1a1a1a],
     flags: [0xff6f61, 0x22c7b8, 0xffd23a, 0x3fbf5a, 0xff9f1c, 0xffffff], flag: 'pennant',
     arch: 'tiki', archC: [0x6a4424, 0xd8b45a], seats: [0x22a7b8, 0x2ab7c8], canopy: [0xffd23a, 0xff6f61],
+    crush: [0xff6f61, 0x22c7b8, 0xffd23a, 0xf4f4f0, 0x8a4ad8, 0x3fbf5a], bus: [0xff6f61, 0x22c7b8, 0xffd23a], ads: [0x0a5a78, 0xff6f61, 0xffd23a, 0x22c7b8, 0xf4f4f4],
     ...LOOKS.tropical,
     rocks: 0x3a3533, palms: true,
   },
@@ -193,7 +197,7 @@ export class Site {
     for (let e = 0; e < E; e++) {
       const [a0, h0] = poly[e], [a1, h1] = poly[(e + 1) % E], l = Math.hypot(a1 - a0, h1 - h0), oa = (h1 - h0) / l, oh = -(a1 - a0) / l;
       for (let i = 0; i < frames.length - 1; i++) {
-        const F0 = frames[i], F1 = frames[i + 1], P = (F, a, h) => F.p.clone().addScaledVector(F.b, a).addScaledVector(F.n, h);
+        const F0 = frames[i], F1 = frames[i + 1], P = (F, a, h) => F.p.clone().addScaledVector(F.b, a).addScaledVector(F.n, h + (F.curl ? F.curl(a) : 0)); /* (curl: how much higher than its middle it is, a across) */
         const o0 = F0.b.clone().multiplyScalar(oa).addScaledVector(F0.n, oh), o1 = F1.b.clone().multiplyScalar(oa).addScaledVector(F1.n, oh);
         this.quad(geo, P(F0, a0, h0), P(F0, a1, h1), P(F1, a1, h1), P(F1, a0, h0), colorOf(i, e), type == null ? null : [type(e), depth(e)], o0.clone().add(o1), [o0, o0, o1, o1]);
       }
@@ -251,7 +255,7 @@ export class Site {
   }
   // a signboard on two posts facing `face` (or the track centre); key: an atlas entry
   sign(p, key, w, side = 0, hang = false, face = null) {
-    const Pn = this.G.paint, rect = ATLAS[key], h = (w * (rect[3] - rect[1])) / (rect[2] - rect[0]);
+    const Pn = this.G.paint, rect = ATLAS[key], h = (w * TALL * (rect[3] - rect[1])) / (rect[2] - rect[0]);
     const dir = face ? face.clone().negate().setY(0).normalize() : side ? V(0, 0, side) : V(-1, 0, 0); // the way the board faces
     const along = V(dir.z, 0, -dir.x), y0 = hang ? p.y : p.y + 2.2;
     const c = p.clone().setY(y0);

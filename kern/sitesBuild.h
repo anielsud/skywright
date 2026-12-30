@@ -200,12 +200,12 @@ EX(sbRoofs) void sbRoofs(const double* d, int n, double net, double* o) {
 // ground's colour creeping in at the rim. d: its half sizes, the straights' half length, the turns' radius, the dirt's colour and the worn (linear); real: the ground's
 // colour (linear) at every grid point, or none. Kept as the site's lot, to be drawn with the park's own earth
 EX(sbStuntPad) sites::Site* sbStuntPad(u32 seed, const double* d, const double* real) {
-  areset(); sites::begin(0); const double PX = d[0], PZ = d[1], XS = d[2], RT_ = d[3], *dirt = d + 4, *dirtD = d + 7; const Noise nz2(seed); Rnd r{911}; const double step = 6;
+  areset(); sites::begin(0); const double PX = d[0], PZ = d[1], *dirt = d + 4, *dirtD = d + 7; const Noise nz2(seed); Rnd r{911}; const double step = 6;
   const int nx = (int)jround((PX * 2) / step) + 1, nz = (int)jround((PZ * 2) / step) + 1, n = nx * nz; i32* at = anew<i32>(n); float *pos = anew<float>(n * 3), *color = anew<float>(n * 3), *uv = anew<float>(n * 2); u32* idx = anew<u32>(n * 6); int nv = 0, ni = 0;
   const auto rim = [&](double x, double z) { const double a = ab(x) / PX, b = ab(z) / PZ, a2 = a * a, b2 = b * b; return a2 * a2 * a + b2 * b2 * b - 0.12 * nz2.fbm(x / 40 + 3, z / 40, 3); };
   for (int j = 0, k = 0; j < nz; j++) for (int i = 0; i < nx; i++, k++) {
     at[k] = -1; const double x = -PX + i * step, z = -PZ + j * step, q = rim(x, z), grit = r(); if (q >= 1) continue;
-    const double f = nz2.fbm(x / 70, z / 70 + 11, 4), worn = hi(1 - ab(ab(z) - RT_) / 16, 0) * (ab(x) < XS + 10 ? 1 : 0), m = 0.9 + 0.22 * f + 0.05 * grit, t = smooth(1, 0.55, q);
+    const double f = nz2.fbm(x / 70, z / 70 + 11, 4), worn = hi(1 - ab(ab(ab(z) - 39) - 19) / 16, 0) * (ab(x) < 125 ? 1 : 0), m = 0.9 + 0.22 * f + 0.05 * grit, t = smooth(1, 0.55, q);
     double cc[3]; for (int c = 0; c < 3; c++) { cc[c] = real ? real[k * 3 + c] : dirtD[c]; double v = dirt[c] * m; v += (dirtD[c] - v) * (0.35 * worn); cc[c] += (v - cc[c]) * t; }
     at[k] = nv; pos[nv * 3] = x; pos[nv * 3 + 1] = 0.03; pos[nv * 3 + 2] = z; for (int c = 0; c < 3; c++) color[nv * 3 + c] = cc[c]; uv[nv * 2] = x * 0.11; uv[nv * 2 + 1] = z * 0.11; nv++;
   }

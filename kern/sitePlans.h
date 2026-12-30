@@ -6,10 +6,14 @@
 //   a water park's: the main lane at z = 0
 #pragma once
 namespace parkPlan {
-// RT: the turns' radius; TW: half the track's width; LANE: a lane's middle from the track's; BANK, how steeply the east turn is banked (degrees); LINK: the lane from the end of straight 1 to the canyon jump's run-up
-static constexpr double RT = 30, TW = 7, LANE = 3.5, BANK = 26, LINK = 70, BOWL_R = 9, BOWL_DEG = 78; // (BOWL: the wall ride's radius, how far round it goes)
-// the compact layout, which every park has: half a straight, the dirt pad's half sizes, the ground levelled past it, then blended; never raised more than about FILL; where a car starts along straight 1
-static constexpr double XS = 95, PAD[2] = {146, 76}, FLAT = 30, BLEND = 60, FILL = 8, START = 30;
+// The stunt park's course (tools/models/parks/stunt.mjs builds it): four lanes along x, one after the other, joined by turns; TW: half the track's width
+//   A (z = LANES[0], heading +x) -> the first berm (at x = XE, RE round) -> B (-x) -> the wall ride (at XW, RW round) -> C (+x) -> the second berm -> D (-x) -> the sweeper (at XS, RS round) -> A
+// The start: a tower beside A (START: x, how high, z), its ramp running down to it, in line with the loop's way in. JUMP: where the canyon jump's run-up begins, seen from the pad's middle (x, z): a lane bends out to it between the two berms
+static constexpr double TW = 7, LANES[4] = {58, 20, -20, -58}, XE = 104, RE = 19, XW = -66, RW = 20, XS = -76, RS = 58, START[3] = {-94, 10, 69.5}, JUMP[2] = {165, 30}, BOWL_R = 9, BOWL_DEG = 78; // (BOWL: the wall ride's curve, how far round it goes)
+// what every park has: the dirt pad's half sizes; the ground levelled for it (LEVEL and FLAT past that, then blended; never raised more than about FILL).
+// The levelled ground is in what is stored of a place (its squares: tools/bake/SQUARES.md), so LEVEL, FLAT and BLEND stay as they are: the pad has to lie on it
+static constexpr double PAD[2] = {150, 85}, LEVEL[2] = {146, 76}, FLAT = 30, BLEND = 60, FILL = 8;
+static_assert(PAD[0] <= LEVEL[0] + FLAT && PAD[1] <= LEVEL[1] + FLAT);
 // the canyon jump: its launch ramp (how high, how steep at the lip, where that is), the landing ramp's radius; the rocket strip's length, and the start's distance before it
 static constexpr double HK = 16, STEEP = 25, THETA = (25 * 3.141592653589793) / 180, LIP = -8, RL = 260, STRIP = 170, SPAWN = 30;
 // the water parks' course: its footprint, where boats start, the main lane

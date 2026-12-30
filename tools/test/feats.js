@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { staged } from './runk.js';
 import { waterOf } from './parks.js';
+import { parkOf } from './built.js';
+import { parkAt } from '../../src/parksK.js';
+import { COURSE_LINE as WAY } from '../models/parks/plan.mjs';
 import { WorldK } from '../../src/worldK.js';
 import { count, FEATS, SECTIONS, featsPage, putAway, isOwn, dayOf } from '../../src/page/feats.js';
 import { PRESETS } from '../../src/page/lists.js';
@@ -18,6 +21,8 @@ const inn = async (X, x, z) => { const { settle } = await import('./node/world.m
 // a way through some points, half a metre at a time; and the vehicle taken along it, a point a frame (null: a jump to where the next stretch starts)
 const through = (P) => P.slice(1).flatMap((q, k) => { const p = P[k], n = Math.max(1, Math.ceil(Math.hypot(...q.map((v, e) => v - p[e])) / 0.8)); return Array.from({ length: n }, (_, i) => p.map((v, e) => v + (q[e] - v) * (i + 1) / n)); });
 const carry = (X, L, i, W) => { const p = L[i], q = L[i + 1] ?? p; if (!p) return; const a = W(p), b = W(q), ac = X.F.ac, d = b.clone().sub(a); ac.x.copy(a); if (d.length() > 0.01) { ac.q.setFromAxisAngle(V(0, 1, 0), Math.atan2(-d.x, -d.z)); ac.v.copy(d.multiplyScalar(18 / d.length())); } };
+// how far to turn towards the stunt park's middle line, a little ahead of p on the wall ride (l: which way it looks)
+const steers = (p, l) => { let b = 1e9, s = 0; for (let q = WAY.wall.s0 - 14; q < WAY.wall.s0 + WAY.wall.L + 20; q += 0.5) { const f = WAY.at(q).p, d = Math.hypot(f.x - p.x, f.z - p.z); if (d < b) { b = d; s = q; } } const g = WAY.at(s + 12).p, e = Math.atan2(g.z - p.z, g.x - p.x) - Math.atan2(l.z, l.x); return Math.atan2(Math.sin(e), Math.cos(e)); };
 // into the longest tunnel under the Jungfrau (tools/test/roadcheck.js longest): 40 m of open road, then 280 m of it
 const TUNNEL = [[-2873.4, 582.3, 6891.8], [-2870, 582.3, 6905.5], [-2862.9, 579.7, 6927.3], [-2858.5, 579.7, 6938], [-2817.5, 579.1, 7031.9], [-2802.6, 578.9, 7072], [-2800, 578.9, 7081.1], [-2793.2, 578.8, 7104.6], [-2786.2, 578.6, 7136], [-2778.2, 578.3, 7187.7], [-2777.2, 578.3, 7200]];
 const RUNS = [
@@ -31,7 +36,8 @@ const RUNS = [
   { id: 'soft as butter', car: 'Kestrel', cfg: { start: 'air' }, frames: 500, does: [at(5, (H, X) => up(X, 0, 60, 300, 40)), hold(6, 500, 'Control'), (i, H, X) => { const ac = X.F?.ac; if (i > 130 && ac && !ac.onGround && ac.x.y - X.F.world.groundAt(ac.x.x, ac.x.z).h < 400) { const h = ac.x.y - X.F.world.groundAt(ac.x.x, ac.x.z).h, v = ac.v; v.y = Math.max(-12, -Math.max(0.5, (h - 2) * 0.8)); ac.v.copy(v); } }], want: ['butter'] },
   { id: 'the ring race, twice', car: 'Kestrel', cfg: { start: 'air', mode: 'rings' }, frames: 1700, does: [hold(2, 40, 'Shift'), (i, H) => { if ((i > 300 && i < 860 && i % 40 === 0) || (i > 1130 && i % 40 === 0)) H.ring(); if (i === 900) H.click('restart'); }], want: ['rings', 'best'] },
   { id: 'the landing challenge', car: 'Kestrel', cfg: { start: 'approach', mode: 'landing' }, frames: 1100, does: [at(30, (H) => H.down()), hold(5, 500, 'Control'), hold(31, 1000, 'b')], want: ['stars'] },
-  { id: 'the stunt park', car: 'Dune Buggy', cfg: { start: 'runway', landStart: 'park', realism: 'arcade' }, frames: 1500, does: [hold(10, 1500, 'w')], want: ['loop', 'air', 'bowl'] },
+  { id: 'the stunt park', car: 'Dune Buggy', cfg: { start: 'runway', landStart: 'park', realism: 'arcade' }, frames: 1560, does: [hold(10, 1560, 'w'), (i, H, X) => { /* (down the tower, round the loop and on; then into the wall ride, steered) */ if (i < 1200) return; const F = X.F, P = parkAt(F.world, 0), O = parkOf(P); if (i === 1200) { const f = WAY.at(WAY.wall.s0 - 12), d = O.Wd(f.t.clone()); F.ac.spawn(F.env, O.W(f.p.clone()), Math.atan2(-d.x, -d.z)); F.ac.v.copy(d.multiplyScalar(17)); }
+    const a = steers(O.Lp(F.ac.x), O.Ld(V(0, 0, -1).applyQuaternion(F.ac.q))); H.key('d', a > 0.06); H.key('a', a < -0.06); }], want: ['loop', 'air', 'bowl'] },
   { id: 'the water park', car: 'Speedboat', cfg: { start: 'runway', boatStart: 'waterpark', realism: 'arcade' }, frames: 1200, does: [hold(10, 1200, 'w')], want: ['mega'] },
   { id: 'the hoop and the slalom', car: 'Jet Ski', cfg: { start: 'runway', boatStart: 'waterpark' }, frames: 420, does: [(i, H, X) => {
     if (i < 5) return; const P = waterOf(X.F.world), G = P.gates, L = H.way ||= [...through([[P.hoops[0].x - 25, P.hoops[0].yc, P.hoops[0].z], [P.hoops[0].x + 25, P.hoops[0].yc, P.hoops[0].z]]), null, ...through([[G[0].x - 20, 0.4, G[0].zc], ...G.map((g) => [g.x, 0.4, g.zc]), [G.at(-1).x + 20, 0.4, G.at(-1).zc]])]; carry(X, L, i - 5, (p) => P.W(V(...p)), 1);
@@ -41,7 +47,7 @@ const RUNS = [
   }], want: ['tunnel'] },
   { id: 'the canyon', world: 'canyon', car: 'Dirt Bike', cfg: { start: 'runway', landStart: 'evel', realism: 'arcade' }, frames: 900, does: [hold(10, 330, 'w')], want: ['evel', 'stop'] },
   { id: 'at night, in a storm', car: 'Kestrel', cfg: { start: 'air' }, frames: 700, sky: true, does: [at(5, (H, X) => { up(X, 0, 3000, 0, 60); X.F.world.setTime(23); X.F.world.setWeather('storm'); })], want: ['night', 'storm'] },
-  { id: 'out, walked, mended', car: 'Dune Buggy', cfg: { start: 'runway' }, frames: 1500, does: [at(40, (H) => H.hurt()), at(60, (H) => H.tap('x')), at(120, (H) => H.tap('r')), hold(250, 1500, 's'), hold(250, 1500, 'Shift')], want: ['mend', 'walk 100'] },
+  { id: 'out, walked, mended', car: 'Dune Buggy', cfg: { start: 'runway', landStart: 'road' }, frames: 1500, does: [at(40, (H) => H.hurt()), at(60, (H) => H.tap('x')), at(120, (H) => H.tap('r')), hold(250, 1500, 's'), hold(250, 1500, 'Shift')], want: ['mend', 'walk 100'] },
   { id: 'by parachute', car: 'Kestrel', cfg: { start: 'air' }, frames: 900, does: [at(8, (H, X) => up(X, 0, 90, 0, 50)), at(12, (H) => H.tap('x'))], want: ['jump'] },
   { id: 'by parachute, over the sea', car: 'Kestrel', cfg: { start: 'air' }, frames: 900, does: [at(8, (H) => H.up(70)), at(12, (H) => H.tap('x'))], want: ['splash'], not: ['jump'] },
   { id: 'under and onto the bridges', world: 'nyc', car: 'Dragonfly', cfg: { start: 'air' }, frames: 700, does: [at(5, async (H, X) => { await inn(X, -4338, 12046); up(X, -4270, 15, 11969, 30, 2.42); }), (i, H, X) => { if (i > 5 && i < 110) X.F.ac.v.set(-19.8, 0, 22.5); }, at(160, (H, X) => up(X, -4270, 300, 11969, 1)), letDown(360, _(-4358), _(12046), (H, X) => X.F.world.groundAt(-4358, 12046, 60).h + 1.7)], want: ['under 0', 'bridge'], not: ['roof', 'under 1'] },
