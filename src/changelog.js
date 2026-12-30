@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.531.0', items: [
+    "Far-away trees now turn smoothly as you fly past them.",
+  ] },
   { v: '1.530.0', items: [
     "Starting a flight no longer gets stuck for so long on \"Finding other pilots\".",
   ] },

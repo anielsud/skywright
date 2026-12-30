@@ -1780,19 +1780,19 @@
    "source": "gfx/materials/mark_low.mat"
   },
   "octimp_low": {
-   "bytes": 24182,
+   "bytes": 27189,
    "defines": {
     "IMP_SOLID": 0
    },
-   "hash": "b0052b6fc3e281483605b48d858062a6e48513a32615730e0d97befb0767ec60",
+   "hash": "1f934f5428554b870080ad044b126949a41d9c4454a508347e2fc289829f7bad",
    "source": "gfx/materials/octimp_low.mat"
   },
   "octimp_low_solid": {
-   "bytes": 19249,
+   "bytes": 21751,
    "defines": {
     "IMP_SOLID": 1
    },
-   "hash": "7df4b61a3774b8492248615a6695b21abf651cf2864af2189f2ac8e55ac057e9",
+   "hash": "32fc630f7f802ad30b4fc156a0d1f6d5023258552092c73d354589de3923b21d",
    "source": "gfx/materials/octimp_low.mat"
   },
   "parts_low": {
