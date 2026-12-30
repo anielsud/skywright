@@ -19,7 +19,7 @@ static const int SCREEN[TIERS] = {0, 0, 12, 14};
 struct Looks { int on; double env, glass; };
 static const Looks LOOKS[TIERS] = {{}, {1, 1.0, 1.0}, {1, 1.0, 1.0}, {1, 1.0, 1.0}};
 struct Grounds { double pave, hemi, env; };
-static const Grounds GROUNDS[TIERS] = {{0.0, 1.0, 1.0}, {1.0, 0.4, 0.5}, {1.0, 0.4, 0.5}, {1.0, 0.4, 0.5}};
+static const Grounds GROUNDS[TIERS] = {{0.0, 0.4, 0.5}, {1.0, 0.4, 0.5}, {1.0, 0.4, 0.5}, {1.0, 0.4, 0.5}};
 static constexpr double NIGHT_SUN = 0.05, BLOOM_K = 1.0, HDR_GAIN = 0.25, PTS_FXAA = 1.5, LOOK_K = 1.8, LOOK_SHEEN = 0.05;
 static const unsigned char CASTS[] = {0, // (by layer, a bit a quality: all of it throws a shadow)
   14, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,

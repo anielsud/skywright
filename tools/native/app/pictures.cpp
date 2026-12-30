@@ -43,7 +43,7 @@ void begin(Stage* S, int tier) {
 void frame(Stage* S, int tier, const Weather* W) {
     if (J.f && (J.tier != tier || J.S != S)) { give(J.id, "none"); end(); } if (J.f && ++J.frames > MOST_FRAMES) { give(J.id, "none"); end(); } if (!J.f) { begin(S, tier); if (!J.f) return; }
     if (J.read) return; if (J.under) figDraw(J.under, { J.eye, J.P, J.V, FOV, double(J.h), 1, 0, tier, true }, W); figDraw(J.f, { J.eye, J.P, J.V, FOV, double(J.h), 1, 0, tier, true }, W); SgStats s{}; sg_stats(&s); if (J.frames < 3 || s.compilesPending) return;
-    const double l = sqrt(0.45 * 0.45 + 1 + 0.3 * 0.3); struct { uint32_t n; SgGlobal g[3]; } g{ 3, { { 0, { float(-0.45 / l), float(1 / l), float(-0.3 / l), 1 } }, { 1, { float(SUN[0]), float(SUN[1]), float(SUN[2]), 0 } }, { 2, { float(AMBIENT), float(AMBIENT), float(AMBIENT), 0 } } } }; t.rec(SG_OP_GLOBALS, &g, sizeof g, nullptr, 0, J.view);
+    const double l = sqrt(0.45 * 0.45 + 1 + 0.3 * 0.3); struct { uint32_t n; SgGlobal g[4]; } g{ 4, { { 0, { float(-0.45 / l), float(1 / l), float(-0.3 / l), 1 } }, { 1, { float(SUN[0]), float(SUN[1]), float(SUN[2]), 0 } }, { 2, { 0, 0, 0, 0 } }, { 3, { 0, float(AMBIENT), 0, 0 } } } }; t.rec(SG_OP_GLOBALS, &g, sizeof g, nullptr, 0, J.view);
     const SgViewRender r{ J.view, SG_VIEW_ONCE }; t.rec(SG_OP_VIEW_RENDER, &r, sizeof r); const SgReadback b{ J.view, J.target, 0, 0, uint32_t(J.w), uint32_t(J.h) }; t.rec(SG_OP_READBACK, &b, sizeof b); t.send(); J.read = true;
 }
 }

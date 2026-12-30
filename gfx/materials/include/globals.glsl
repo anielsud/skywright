@@ -43,6 +43,9 @@
 #define SG_GLOBALS_TEX 0
 #endif
 
+/* the film grade (#874: kern/air.h film): x contrast, y saturation, z warmth; 0: none. Per view, so every material has it, whatever its SG_GLOBALS */
+#define G_FILM       (getMaterialGlobal2().xyz)
+
 #if SG_GLOBALS
 /* Slot 7 x (the crowd's clock) changes every frame: the game sends it per view, in slot 1's w (frameGlobals.js), so that
    it never makes the core give every instance new values; sgGlobal(7) reads it from there (k is a constant at every
@@ -55,7 +58,7 @@ highp vec4 sgGlobal(int k) { return k == 7 ? vec4(getMaterialGlobal1().w, 0.0, 0
 #define G_SUNDIR     (getMaterialGlobal0().xyz)
 #define G_EXPOSURE   (getMaterialGlobal0().w)
 #define G_SUNCOLOR   (getMaterialGlobal1().xyz)
-#define G_AMBIENT    (getMaterialGlobal2().xyz)
+#define G_AMBIENT    (vec3(getMaterialGlobal3().y)) /* (a picture's own: kept per view) */
 #define G_HEMIDIR    (sgGlobal(4).xyz)
 #define G_HEMISKY    (sgGlobal(5).xyz)
 #define G_HEMIGROUND (sgGlobal(6).xyz)

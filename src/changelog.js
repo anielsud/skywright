@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.537.0', items: [
+    "The world looks more like a film: deeper colours in the daytime, warmer light when the sun is low, and calmer nights.",
+  ] },
   { v: '1.536.0', items: [
     "The stunt park is a whole new course: a start tower, a loop, a wall ride, banked turns, whoops and a bus jump through a ring of fire, with floodlights and full stands. The canyon jump has no rails, and cars can start on the runway again.",
   ] },

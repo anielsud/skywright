@@ -19,7 +19,7 @@ class AirK {
   // this frame's (n: its number), asked for by the first layer that needs it; made at the frame's start (kern/show.h)
   step(flight, scene, camera, n) {
     if (n === this.n && this.flight?.deref() === flight) return; this.n = n; if (this.flight?.deref() !== flight) this.flight = flight ? new WeakRef(flight) : null; /* (weak: this outlives every flight, and one holds its World) */ const W = flight?.world, I = this.heap.I; if (!W?.wx?.p) return;
-    let k = this.ins.get('exposure')[0]; for (const v of [W.renderer?.toneMappingExposure ?? 1, HDR.on, HDR.gain, HDR.threshold, LOOK.on, LOOK.env, LOOK.k, LOOK.glass, LOOK.sheen, SHADE.on, SHADE.fill, GROUND_LOOK.hemi, GROUND_LOOK.env]) I[k++] = +v;
+    let k = this.ins.get('exposure')[0]; for (const v of [W.renderer?.toneMappingExposure ?? 1, HDR.on, HDR.gain, HDR.threshold, LOOK.on, LOOK.env, LOOK.k, LOOK.glass, LOOK.sheen, SHADE.on, SHADE.fill, GROUND_LOOK.hemi, GROUND_LOOK.env, GROUND_LOOK.film]) I[k++] = +v;
     const e = camera.position; k = this.ins.get('eye')[0]; I[k] = e.x; I[k + 1] = e.y; I[k + 2] = e.z; I.set(camera.projectionMatrix.elements, k + 3); I.set(camera.matrixWorldInverse.elements, k + 19); I[k + 35] = W.crowd?.on ? W.crowd.t : 0;
     this.line.v[0] = W.wx.p; this.line.go(true);
   }

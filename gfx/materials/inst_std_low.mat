@@ -148,7 +148,7 @@ fragment {
                shadow) loses the sun as the ground does; one that is not (lamps, glows) keeps its colour) */
             vec3 k = (fl.x > 0.5 || fl2.x > 0.5) ? sgShadeKeep() : vec3(1.0); vec3 cS = c * k;
             vec3 eS = fl2.x > 0.5 ? srgbEncode(acesFilmic(cS)) : srgbEncode(max(cS, vec3(0.0)));
-            material.baseColor = vec4((eS - e) * variable_vFogA.rgb, dc.a); material.emissive = vec4(o, 0.0); }
+            material.baseColor = vec4((eS - e) * variable_vFogA.rgb, dc.a); material.emissive = vec4(max(o, vec3(0.0)), 0.0); }
 #else
         material.baseColor = vec4(o, dc.a);
 #endif

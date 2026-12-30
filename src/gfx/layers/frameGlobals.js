@@ -14,7 +14,7 @@ import { air } from '../../airK.js';
 
 export const ID = 'frame.globals';
 // the slots (CONVENTIONS.md "Global slots"); 3 is the core's per-view pass slot, 7-9 reserved there (time, weather, camera origin)
-export const SLOT = { sunDir: 0, sunColor: 1, ambient: 2, hemiDir: 4, hemiSky: 5, hemiGround: 6,
+export const SLOT = { sunDir: 0, sunColor: 1, film: 2, hemiDir: 4, hemiSky: 5, hemiGround: 6,
   fogLin: 10, fogMode: 11, fogSun: 12, fogLA: 13, fogLB: 14, fogLC: 15, fogLP: 16, fogLZ: 17, fogLExt: 18, fogLGlow: 19, fogLSF: 20, fogLH: 21,
   envLite: 22, envZen: 23, envGnd: 24, leanSky: 25, leanK: 26, hdr: 27, shFill: 28, look: 29 };
 

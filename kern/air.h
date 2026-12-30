@@ -9,11 +9,11 @@
 #include "fmath.h"
 namespace game {
 // (in: ring*: the sky's colour near the horizon by direction, skies.h SkyTable.rows; sp*: the haze over the ground from high up, down;
-// lean, look, shade, hdr, tone*: quality.js; after `eye`: what changes with the camera or the clock)
+// lean, look, shade, hdr, tone*, film: quality.js; after `eye`: what changes with the camera or the clock)
 #define AIR_IN(X) X(fogCol, 3) X(fogNear, 1) X(fogFar, 1) X(fogOn, 1) X(lite, 1) X(liteOn, 1) X(skyMix, 1) X(ext, 3) X(fogEnd, 1) X(glow, 3) X(fogSunDir, 3) X(falloff, 1) X(base, 1) X(dens, 1) X(high, 1) \
   X(ringA, 3) X(ringB, 3) X(ringK, 3) X(ringP, 3) X(ringZ, 3) X(spA, 3) X(spB, 3) X(spK, 3) X(spP, 3) X(spTau, 1) X(spAlt, 1) \
   X(sunOn, 1) X(sunCol, 3) X(sunI, 1) X(light, 3) X(sunY, 1) X(sunElev, 1) X(hemiOn, 1) X(hemiCol, 3) X(hemiGnd, 3) X(hemiI, 1) X(hemiPos, 3) \
-  X(envHz, 3) X(envZen, 3) X(envGnd, 3) X(envK, 1) X(leanSky, 3) X(leanK, 4) X(exposure, 1) X(hdrOn, 1) X(hdrGain, 1) X(hdrThr, 1) X(lookOn, 1) X(lookEnv, 1) X(lookK, 1) X(lookGlass, 1) X(lookSheen, 1) X(shadeOn, 1) X(shadeFill, 1) X(toneHemi, 1) X(toneEnv, 1) \
+  X(envHz, 3) X(envZen, 3) X(envGnd, 3) X(envK, 1) X(leanSky, 3) X(leanK, 4) X(exposure, 1) X(hdrOn, 1) X(hdrGain, 1) X(hdrThr, 1) X(lookOn, 1) X(lookEnv, 1) X(lookK, 1) X(lookGlass, 1) X(lookSheen, 1) X(shadeOn, 1) X(shadeFill, 1) X(toneHemi, 1) X(toneEnv, 1) X(film, 1) \
   X(skySun, 3) X(disc, 3) X(stars, 1) X(grey, 1) X(greyCol, 3) X(space, 1) X(moonDir, 3) X(moonLit, 3) X(moonCol, 3) X(moonGlow, 3) X(moonSky, 3) X(moonR, 1) \
   X(ecef, 9) X(cloudCov, 1) X(sunLight, 3) X(planetAmb, 3) \
   X(eye, 3) X(P, 16) X(V, 16) X(crowd, 1) X(clock, 1) X(seaClock, 1) X(planetCam, 3) X(planetC, 1) X(cloudOff, 2)
@@ -25,7 +25,7 @@ namespace game {
 #define A_NAME(k, n) #k ":" #n " "
 struct AirIn { AIR_IN(A_IN) }; struct AirOut { AIR_OUT(A_OUT) };
 static const char ANAMES[] = AIR_IN(A_NAME) "|" AIR_OUT(A_NAME);
-enum { G_sunDir = 0, G_sunColor, G_ambient, G_hemiDir = 4, G_hemiSky, G_hemiGround, G_fogLin = 10, G_fogMode, G_fogSun, G_fogLA, G_fogLB, G_fogLC, G_fogLP, G_fogLZ, G_fogLExt, G_fogLGlow, G_fogLSF, G_fogLH, G_envLite, G_envZen, G_envGnd, G_leanSky, G_leanK, G_hdr, G_shFill, G_look };
+enum { G_sunDir = 0, G_sunColor, G_film, G_hemiDir = 4, G_hemiSky, G_hemiGround, G_fogLin = 10, G_fogMode, G_fogSun, G_fogLA, G_fogLB, G_fogLC, G_fogLP, G_fogLZ, G_fogLExt, G_fogLGlow, G_fogLSF, G_fogLH, G_envLite, G_envZen, G_envGnd, G_leanSky, G_leanK, G_hdr, G_shFill, G_look };
 static const double LOG2E = 1.4426950408889634;
 static double ramp(double a, double b, double x) { const double t = lo(1, hi(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 static double lumOf(const double* v) { return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
@@ -35,7 +35,7 @@ struct Weather; struct SkyTable;
 struct Air {
   Weather* w; // (the World's it is made from: weather.h)
   const Row<SkyTable*>* tables; // (the sky's, a World each: skies.h)
-  AirIn in, was; AirOut o; double wb[3], fall, foot; float sent[120]; u32 has, told; i32 up; Tape t; // (wb: airK.js wbK; fall, foot: the haze's falloff and base; has, told: the slots there are, and sent)
+  AirIn in, was; AirOut o; double wb[3], fall, foot, grade[3]; float sent[120]; u32 has, told; i32 up; Tape t; // (wb: airK.js wbK; fall, foot: the haze's falloff and base; has, told: the slots there are, and sent)
   static void put(float* o, const double* v, int n = 3) { for (int i = 0; i < n; i++) o[i] = (float)v[i]; }
   void slot(int k, double x, double y, double z, double w) { float* s = o.slots + k * 4; s[0] = (float)x; s[1] = (float)y; s[2] = (float)z; s[3] = (float)w; has |= 1u << k; }
   void slot(int k, const float* v, int n = 3) { float* s = o.slots + k * 4; for (int i = 0; i < 4; i++) s[i] = i < n ? v[i] : 0; has |= 1u << k; }
@@ -50,10 +50,20 @@ struct Air {
       A[i] = a.fogCol[i] * u + a.ringA[i] * sm; B[i] = a.ringB[i] * sm; C[i] = a.ringK[i] * sm; P[i] = a.ringP[i] * sm; Z[i] = a.fogCol[i] * u + a.ringZ[i] * sm; E[i] = (1 + (a.ext[i] - 1) * sm) * LOG2E; G[i] = a.glow[i] * (1 - sm * 0.6);
       if (k > 0) { A[i] = A[i] * j + a.spA[i] * k; B[i] = B[i] * j + a.spB[i] * k; C[i] = C[i] * j + a.spK[i] * k; P[i] = P[i] * j + a.spP[i] * k; E[i] += (SP[i] - E[i]) * k; G[i] *= j; }
     }
+    film(); graded(A, 1); graded(Z, 1); graded(B, 0); graded(C, 0); graded(P, 0); graded(G, 0); double flat[3] = {a.fogCol[0], a.fogCol[1], a.fogCol[2]}; graded(flat, 1);
     put(o.fogLA, A); put(o.fogLB, B); put(o.fogLC, C); put(o.fogLP, P); put(o.fogLZ, Z); put(o.fogLExt, E); put(o.fogLGlow, G);
     const double hl = hyp2(a.fogSunDir[0], a.fogSunDir[2]), sf[4] = {hl > 1e-4 ? a.fogSunDir[0] / hl : 1, hl > 1e-4 ? a.fogSunDir[2] / hl : 0, 1 / (fend * 0.55) * j, 0.45 / 0.55 * j + k}; put(o.fogLSF, sf, 4); put(o.skyLSF, sf, 2);
     fall = a.falloff[0] * j + k / 8000; foot = a.base[0] * j; const double lh[4] = {fall, foot, a.dens[0] * j + a.spTau[0] / 8000 * k, 0.3 * j}; put(o.fogLH, lh, 4); put(o.fogSun, a.fogSunDir);
-    put(o.fogLin, a.fogCol); o.fogLin[3] = a.fogOn[0] && !a.lite[0] ? (float)a.fogNear[0] : -1; o.fogMode[0] = (float)a.fogFar[0]; o.fogMode[1] = (float)a.liteOn[0];
+    put(o.fogLin, flat); o.fogLin[3] = a.fogOn[0] && !a.lite[0] ? (float)a.fogNear[0] : -1; o.fogMode[0] = (float)a.fogFar[0]; o.fogMode[1] = (float)a.liteOn[0];
+  }
+  // the film grade (#874) of the hour: contrast, saturation, warmth (warm lights, cool shade), most of it by day and in the low sun, less under cloud. The materials do it to their own colours
+  // (gfx/materials/include/output.glsl filmGrade: the same sums), the haze has it done here: k 1 for its colours, 0 for what is added to one
+  void film() {
+    const AirIn& a = in; for (double& v : grade) v = 0; if (!a.film[0]) return;
+    const double day = ramp(-0.1, 0.2, a.sunElev[0]), sun = day * lo(1, a.sunI[0] / 2.5), low = hi(0, 1 - ab(a.sunElev[0] - 0.08) / 0.3) * sun; grade[0] = 0.05 + 0.09 * day; grade[1] = 0.04 + 0.06 * sun; grade[2] = 0.02 + 0.05 * sun + 0.03 * low;
+  }
+  void graded(double* c, double k) const {
+    static const double T[3] = {1, 0.25, -1}, P = 0.4; const double y = lumOf(c); for (int i = 0; i < 3; i++) { const double v = c[i] + (c[i] - y) * grade[1]; c[i] = v + (v - P * k) * (grade[0] + grade[2] * T[i]) + 0.04 * k * grade[2] * T[i]; }
   }
   // the ground photo's white balance (World.groundWB: the game's own light divided back out of the photo) by the light as it is
   // drawn, the sky's toned, over the same by the World's (src/airK.js wbK)
@@ -67,9 +77,9 @@ struct Air {
   // the frame-wide slots but the camera's and the crowd's numbers in two of them
   void lights() {
     const AirIn& a = in; const V3 s = unit(a.light), h = unit(a.hemiPos); const double si = a.sunOn[0] ? a.sunI[0] : 0, hi_ = a.hemiOn[0] ? a.hemiI[0] : 0; double v[3]; has = 0;
-    slot(G_sunDir, s.x, s.y, s.z, a.exposure[0]); slot(G_sunColor, a.sunCol[0] * si, a.sunCol[1] * si, a.sunCol[2] * si, 0); slot(G_ambient, 0, 0, 0, 0); slot(G_hemiDir, h.x, h.y, h.z, 0);
+    slot(G_sunDir, s.x, s.y, s.z, a.exposure[0]); slot(G_sunColor, a.sunCol[0] * si, a.sunCol[1] * si, a.sunCol[2] * si, 0); slot(G_film, grade[0], grade[1], grade[2], 0); slot(G_hemiDir, h.x, h.y, h.z, 0);
     for (int i = 0; i < 3; i++) v[i] = a.hemiCol[i] * hi_; toned(v, a.toneHemi[0]); slot(G_hemiSky, v[0], v[1], v[2], 0); slot(G_hemiGround, a.hemiGnd[0] * hi_, a.hemiGnd[1] * hi_, a.hemiGnd[2] * hi_, 0);
-    if (a.fogOn[0]) slot(G_fogLin, a.fogCol[0], a.fogCol[1], a.fogCol[2], a.fogNear[0]); else slot(G_fogLin, 0, 0, 0, -1); slot(G_fogMode, a.fogOn[0] ? a.fogFar[0] : 1, a.fogOn[0] ? a.liteOn[0] : 0, 0, 0); // (its z: in ambient's w)
+    if (a.fogOn[0]) slot(G_fogLin, o.fogLin[0], o.fogLin[1], o.fogLin[2], a.fogNear[0]); else slot(G_fogLin, 0, 0, 0, -1); slot(G_fogMode, a.fogOn[0] ? a.fogFar[0] : 1, a.fogOn[0] ? a.liteOn[0] : 0, 0, 0); // (its z: in ambient's w)
     slot(G_fogSun, o.fogSun); slot(G_fogLA, o.fogLA); slot(G_fogLB, o.fogLB); slot(G_fogLC, o.fogLC); slot(G_fogLP, o.fogLP); slot(G_fogLZ, o.fogLZ); slot(G_fogLExt, o.fogLExt); slot(G_fogLGlow, o.fogLGlow); slot(G_fogLSF, o.fogLSF, 4); slot(G_fogLH, o.fogLH, 4);
     memcpy(v, a.envHz, 24); toned(v, a.toneEnv[0]); slot(G_envLite, v[0], v[1], v[2], a.envK[0]); memcpy(v, a.envZen, 24); toned(v, a.toneEnv[0]); slot(G_envZen, v[0], v[1], v[2], 0); slot(G_envGnd, a.envGnd[0], a.envGnd[1], a.envGnd[2], 0);
     memcpy(v, a.leanSky, 24); toned(v, a.toneHemi[0]); slot(G_leanSky, v[0], v[1], v[2], 0); slot(G_leanK, a.leanK[0], a.leanK[1], a.leanK[2], a.leanK[3]);
@@ -89,7 +99,7 @@ struct Air {
   }
   void step() {
     if (differ(&in, &was, __builtin_offsetof(AirIn, eye) / 4)) { haze(); balance(); lights(); sky(); }
-    const double y = in.eye[1], e0 = fexp(-fall * hi(y - foot, -200)); o.fogMode[2] = o.slots[G_ambient * 4 + 3] = (float)e0; o.slots[G_sunColor * 4 + 3] = (float)in.crowd[0]; put(o.sea, in.seaClock, 1);
+    const double y = in.eye[1], e0 = fexp(-fall * hi(y - foot, -200)); o.fogMode[2] = o.slots[G_film * 4 + 3] = (float)e0; o.slots[G_sunColor * 4 + 3] = (float)in.crowd[0]; put(o.sea, in.seaClock, 1);
     if (in.stars[0] > 0.002) put(o.uTime, in.clock, 1); // (the stars' twinkle: sky_low.mat reads the clock for nothing else)
     double m[16]; if (differ(in.P, was.P, 64)) { clipOf(m, false); put(o.clip, m, 16); }
     up = in.space[0] > 0.001 ? 1 : 0;
