@@ -128,7 +128,7 @@ function fitH(sp, m0, ...ms) {
 // ---------------------------------------------------------------- the middle form
 // A tree from about 100 m off to where its picture takes over (kern/flora.h TIERS mid, lo): some of its own leaf cards, spread evenly over the crown, each larger by as much as there are fewer, so that
 // the crown is as full and as bright; drawn in towards the middle until it is as wide and as tall as it was; the trunk and what else is large, no limbs. null: nothing to gain
-const MID = { from: 120, quads: 2.8, strips: 1.8, fill: 0.95, solid: 0.35, least: 26, tip: 2, core: 0.75 }; // (tip: the last strips, a spruce's leader, kept as they are; core: a spruce's dark inside, narrower: fewer branches hide it; from: triangles worth it; one card kept of so many; fill: the area kept; solid: of the tree's size; least: cards)
+const MID = { from: 120, quads: 2, strips: 1.8, fill: 0.95, solid: 0.35, least: 26, tip: 2, core: 0.75 }; // (tip: the last strips, a spruce's leader, kept as they are; core: a spruce's dark inside, narrower: fewer branches hide it; from: triangles worth it; one card kept of so many; fill: the area kept; solid: of the tree's size; least: cards)
 export function midOf(g) {
   const parts = g.userData.parts, A = g.attributes, I = g.index.array; if (!parts || I.length / 3 < MID.from) return null;
   const P = A.position.array, all = parts.map(([t, v, i], k) => ({ t, v, i, vn: (parts[k + 1]?.[1] ?? A.position.count) - v, in: (parts[k + 1]?.[2] ?? I.length) - i })), b = new GB(), box = new THREE.Box3(), at = (v) => new V3(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
