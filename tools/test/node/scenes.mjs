@@ -1,6 +1,6 @@
 // Situations a bug needs, made without the app, a page or a picture: a probe (probe.mjs) or a suite takes one and steps it. Setting these up is what takes the time, so when you make a new one, ADD IT HERE.
 //   make('Dune Buggy')                      a stock vehicle (the second argument: 'arcade', 'pilot' or 'sim')
-//   flat(h), sea(h), slope(g)               where it is, with no map: level ground; water; ground rising g m a metre to the east. With a map: worldAt(place).env (world.mjs)
+//   flat(h), sea(h), slope(g)               where it is, with no map: level ground; water (30 m deep; bedAt: () => y another bottom); ground rising g m a metre to the east. With a map: worldAt(place).env (world.mjs)
 //   stand(ac, env)                          put there and settled on its wheels, floats or hull
 //   steps(ac, env, T, { controls, each })   T seconds at 60 a second; controls(t, ac): what is held; each(t, ac): looked at after every step (true: stop)
 //   wreck(ac, env, how)                     how, of WRECKS: 'wheels off', 'on its roof', 'on its side'; then let lie

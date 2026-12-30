@@ -7,7 +7,7 @@ import { facts } from '../../../src/bench.js';
 import { names } from '../../../src/benchWords.js';
 import { partFacts } from '../../../src/playK.js';
 
-const FACT = 43, FACE = 16, COL = 10, GIST = 39, buffer = new ArrayBuffer(1 << 24), got = {}; let at = 8;
+const FACT = 43, FACE = 16, COL = 10, GIST = 40, buffer = new ArrayBuffer(1 << 24), got = {}; let at = 8;
 const take = (p, n) => new Float64Array(buffer, p, n).slice();
 facts({ // (what it would hand to the module, kept)
   memory: { buffer }, areset() {}, aalloc(n) { const p = at; at += (n + 7) & ~7; return p; },

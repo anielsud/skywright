@@ -24,7 +24,7 @@ struct Play {
   struct Ear { V3 at, v; double inside, dt; } ear;
   // for the page: the frame's own time, slowed; a part's; how many; the clock; how much it's slowed; the throttle as the engines have it; how hard the camera's shaken; the crash's shock; since take-off: when, and how far it has turned
   struct Out { double dt, h, parts, t, scale, thr, shake, shock, tOff, turn, on, hold, held; } out;
-  // what there is to hear. scrape, slip, wheelV, buffet: as audio.js update takes them (NaN: none); fire: how bad and where; gear: 0 a wheel, 1 a skid, 2 a float; over: the flight is (1 in pieces, 2 crashed, 3 crash landing, 4 under water)
+  // what there is to hear. scrape, slip, wheelV, buffet: as audio.js update takes them (NaN: none); fire: how bad and where; gear: 0 a wheel, 1 a skid, 2 a float; over: the flight is (1 in pieces, 2 crashed, 3 crash landing)
   struct Heard { double doppler, speed, slip, wheelV, scrape, buffet, rolling, gear, rattle, fire, fireAmt, firex, firey, firez, high, over, surf, agl, water, shx, shy, shz, shd, wide; } heard; // (high: high enough for the cruising music; surf: what's under the vehicle, agl: how high the camera is; water: 0..1, how near it is to open water)
   struct Voice { double n, rpm, spool, idle, top, bite, vmax, ab, burning, dmg, blades, load, tail, x, y, z; } voice[KINDS];
   // what a part is, beside flight.h's: its engine's voice (engines.h EV_*; -1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip; light: a wing, a tail, a wheel...: it hits with its own weight, not the vehicle's (wreck.h impact)
@@ -211,7 +211,7 @@ struct Play {
       const Wheel& w = A.Wh[k]; if (w.contact != 0 && first) { first = false; H.rolling = h.onGround != 0; H.gear = fact.p[i].skid != 0 ? 1 : w.flt != 0 ? 2 : 0; } if (w.drive == 0 || k >= 64) continue; spin[k] += ((w.contact != 0 ? w.spinX : 0) - spin[k]) * lo(1, dt * 7); if (w.contact != 0) { nd++; sum += w.locked != 0 ? 0 : ab(w.vf) + 14 * lo(1, spin[k]); }
     } }
     if (h.isCar != 0 && !dead) { double sp = 0; if (nd > 0) { H.wheelV = sum / nd; sp = ab(H.wheelV - s); } H.slip = hyp2(dot(v, rot({1, 0, 0}, {h.qx, h.qy, h.qz, h.qw})), sp); }
-    const double g = gridAt(x.x, x.z); H.agl = ear.at.y - hi(gridAt(ear.at.x, ear.at.z), WLD.water); H.water = shore(); H.surf = groundAt(x.x, x.z, INF).type; if (!dead && h.isBoat != 0 && h.oWet > 0.05 && h.landWheels == 0 && H.surf == T_WATER) { H.rolling = 1; H.gear = 2; } /* (a hull in the water: it has no wheel or float to say so) */ const double up = x.y - hi(g, WLD.water); musicHigh = up > (musicHigh ? 120 : 250); H.high = musicHigh && h.onGround == 0; // (two heights, so that it doesn't flicker round one)
+    const double g = gridAt(x.x, x.z); H.agl = ear.at.y - hi(gridAt(ear.at.x, ear.at.z), WLD.water); H.water = shore(); H.surf = groundAt(x.x, x.z, INF).type; if (!dead && (h.isBoat != 0 ? h.oWet > 0.05 && h.landWheels == 0 : h.sWet > 0.05 && h.drowned == 0) && H.surf == T_WATER) { H.rolling = 1; H.gear = 2; } /* (a hull in the water: it has no wheel or float to say so) */ const double up = x.y - hi(g, WLD.water); musicHigh = up > (musicHigh ? 120 : 250); H.high = musicHigh && h.onGround == 0; // (two heights, so that it doesn't flicker round one)
     if (!dead) heightsPassed(h); H.over = ended(h, s, dt);
   }
   // the water's edge nearest the camera, looked for in rings twice a second: where it is, how loud its waves are there (1 at the edge). A shore is a line of sound: it fades slowly near it and, with the air,
@@ -229,9 +229,9 @@ struct Play {
   void heightsPassed(const Head& h) {
     static const double UP[6] = {15000, 20000, 30000, 50000, 80000, 100000}; if (heights < 6 && h.xy > UP[heights]) ev(Q_HEIGHT).a[0] = heights++; if (h.xy > 25000 && h.vy < -300 && h.skinC > 400 && !glowed) { glowed = 1; ev(Q_REENTRY); }
   }
-  // (on foot you've walked away from it)
+  // (on foot you've walked away from it. Afloat or sunk isn't the end: you get out and swim)
   double ended(const Head& h, double s, double dt) {
-    if (over || in.foot != 0) return 0; const bool still = s < 0.6; const int how = h.dead != 0 ? 1 : h.wrecked != 0 && still ? 2 : h.onGround != 0 && still && h.sLost > mended && h.sAir > 3 ? 3 : h.xy < WLD.water - 2 ? 4 : 0; if (!how) { endT = 0; return 0; } endT += dt; if (endT <= (how == 4 ? 3 : 4)) return 0; return how;
+    if (over || in.foot != 0) return 0; const bool still = s < 0.6; const int how = h.dead != 0 ? 1 : h.wrecked != 0 && still ? 2 : h.onGround != 0 && h.sWet == 0 && still && h.sLost > mended && h.sAir > 3 ? 3 : 0; if (!how) { endT = 0; return 0; } endT += dt; if (endT <= 4) return 0; return how;
   }
 };
 EX(plNew) Play* plNew(const double* facts, int np, Fx* fx, int running) {

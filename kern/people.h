@@ -262,30 +262,29 @@ static void collide(Foot& F, const Round& R, Crowd* C, double t) {
       const double nx = d > 1e-4 ? dx / d : 1, nz = d > 1e-4 ? dz / d : 0, e = w - d + 0.02; P[0] = (float)(P[0] - nx * e); P[2] = (float)(P[2] - nz * e); C->moved(B); F.shoved++; });
     if (!m) break; }
 }
-static const double DROP = 6; // (m: over water that far down it's an edge to step off, not a shore)
 static void walk(Foot& F, double dt, double mx, double mz, bool run, bool jump, const Round& R, Crowd* C, double t) {
   V3 &x = F.x, &v = F.v; const double m = hyp2(mx, mz); if (m > 1) { mx /= m; mz /= m; } const double top = run ? 4.8 : 1.6, wx = mx * top, wz = mz * top; bool on = F.onGround != 0;
   const double a = (on ? 9 : 2) * dt, ex = wx - v.x, ez = wz - v.z, el = hyp2(ex, ez); if (el > a) { v.x += (ex / el) * a; v.z += (ez / el) * a; } else { v.x = wx; v.z = wz; } // (eased towards the speed wanted: less grip in the air)
   if (hyp2(v.x, v.z) > 0.15) { const double w = jatan2(-v.x, -v.z) - F.head, d = jatan2(fsin(w), fcos(w)); F.head += (d < 0 ? -1 : d > 0 ? 1 : 0) * lo(ab(d), 9 * dt); } // (turning to face where it's going)
   if (jump && on) { v.y = 4.2; on = false; }
   const double ox = x.x, oz = x.z; x.x += v.x * dt; x.z += v.z * dt; collide(F, R, C, t);
-  // the ground there: too high a step, too steep, or water, and it's a wall: slid along, if either way alone is allowed
-  const auto foot = [&](double px, double pz) { At q = below(px, pz, x.y); roofed(q, px, pz, x.y, R); return q; }; const auto wet = [&](const At& q) { return q.type == T_WATER && on && q.h > x.y - DROP; };
+  // the ground there: too high a step or too steep, and it's a wall: slid along, if either way alone is allowed
+  const auto foot = [&](double px, double pz) { At q = below(px, pz, x.y); roofed(q, px, pz, x.y, R); return q; };
   At g = foot(x.x, x.z); const double rise = g.h - x.y;
-  if (wet(g) || (on && rise > STEP_UP) || (!on && rise > 0.05 + hi(0, v.y) * dt) || (rise > 0.05 && g.n.y < SLOPE)) {
-    auto ok = [&](double px, double pz) { const At q = foot(px, pz); const double r = q.h - x.y; return !wet(q) && r <= (on ? STEP_UP : 0.05) && !(r > 0.05 && q.n.y < SLOPE); };
+  if ((on && rise > STEP_UP) || (!on && rise > 0.05 + hi(0, v.y) * dt) || (rise > 0.05 && g.n.y < SLOPE)) {
+    auto ok = [&](double px, double pz) { const At q = foot(px, pz); const double r = q.h - x.y; return r <= (on ? STEP_UP : 0.05) && !(r > 0.05 && q.n.y < SLOPE); };
     if (ok(x.x, oz)) { x.z = oz; v.z = 0; } else if (ok(ox, x.z)) { x.x = ox; v.x = 0; } else { x.x = ox; x.z = oz; v.x = v.z = 0; } g = foot(x.x, x.z); F.blocked++;
   }
   if (on && v.y <= 0 && g.h >= x.y - STEP_DOWN) { x.y = g.h; v.y = 0; } else { on = false; v.y -= 9.81 * dt; x.y += v.y * dt; if (x.y <= g.h) { x.y = g.h; v.y = 0; on = g.type != T_WATER; } } // (on the ground it follows it; off it, it falls)
   F.onGround = on; F.gh = g.h; F.gn = g.n; F.gt = g.type; F.air = on ? hi(0, F.air - dt * 6) : lo(1, F.air + dt * 4);
 }
 // where to get out of vehicle B, from beside its seat: out to its left, right, back and front, the first spot clear of it and of
-// anything solid, on dry ground that can be walked on, near the vehicle's own level. O: x, y, z, heading
-static bool exitSpot(const Body& B, V3 seat, const Round& R) {
+// anything solid, on dry ground that can be walked on, near the vehicle's own level; with none, into the water (from under it: up to its top). O: x, y, z, heading
+static bool exitSpot(const Body& B, V3 seat, const Round& R, double top = -INF) { // (top: the water's, if it's in it)
   V3 f = rot({0, 0, -1}, B.q); f.y = 0; if (dot(f, f) < 1e-4) f = {0, 0, -1}; f = unit(f); const V3 r = {-f.z, 0, f.x}, dirs[4] = {r * -1, r, f * -1, f}; double span = 0; for (int k = 0; k < (int)B.n; k++) { const double* b = B.b[k]; span = hi(span, hi(len({b[0], b[1], b[2]}), len({b[3], b[4], b[5]}))); }
   const double base = below(B.x.x, B.x.z, B.x.y).h; const Round S = {R.S, R.nS, R.T, R.nT, 0};
-  for (const V3& d : dirs) for (double s = 0.6; s <= span + 2; s += 0.25) {
-    const double px = seat.x + d.x * s, pz = seat.z + d.z * s; const At g = below(px, pz, hi(base, seat.y)); if (g.type == T_WATER || g.n.y < SLOPE || ab(g.h - base) > 1.5) continue; const V3 at = {px, g.h, pz}; if (reach(B, at) < WIDE + 0.1) continue;
+  for (int wet = 0; wet < 2; wet++) for (const V3& d : dirs) for (double s = 0.6; s <= span + 2; s += 0.25) {
+    const double px = seat.x + d.x * s, pz = seat.z + d.z * s; const At g = below(px, pz, wet ? hi(top, seat.y) : hi(base, seat.y)); if (wet ? g.type != T_WATER : g.type == T_WATER || g.n.y < SLOPE || ab(g.h - base) > 1.5) continue; const V3 at = {px, g.h, pz}; if (reach(B, at) < WIDE + 0.1) continue;
     Foot w = {}; w.x = at; collide(w, S, 0, 0); if (len(w.x - at) > 1e-3) continue; FL.O[0] = px; FL.O[1] = g.h; FL.O[2] = pz; FL.O[3] = jatan2(d.x, d.z); return true; // (facing back towards the seat: the camera behind sees both)
   }
   return false;
