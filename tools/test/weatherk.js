@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { air } from '../../src/airK.js';
 import { show } from '../../src/showK.js';
 import { GROUND_LOOK } from '../../src/gfx/quality.js';
-export const nodeSuite = { files: ['kern/weather.h', 'kern/clouds.h', 'kern/air.h', 'kern/skies.h', 'kern/game.cpp', 'src/weatherK.js', 'src/airK.js', 'src/world.js', 'gfx/materials/include/output.glsl', 'tools/test/weatherk.js'], headless: true };
+export const nodeSuite = { files: ['kern/weather.h', 'kern/clouds.h', 'kern/air.h', 'kern/skies.h', 'kern/game.cpp', 'src/weatherK.js', 'src/airK.js', 'src/world.js', 'gfx/materials/include/output.glsl', 'gfx/materials/include/fog_vertex.glsl', 'tools/test/weatherk.js'], headless: true };
 export const cases = () => [{ id: 'islands low', place: 'islands', tier: 'low', cost: 5 }];
 
 export async function runCase({ id, place, tier }) {
@@ -29,6 +29,12 @@ export async function runCase({ id, place, tier }) {
   const cam2 = new THREE.PerspectiveCamera(), was = GROUND_LOOK.film, F = { world: W }; let frame = 1e6; const seen = (film) => { GROUND_LOOK.film = film; air().step(F, null, cam2, frame++); show().frame({ bytes() {}, tape() {} }); return ['fogLA', 'fogLB', 'fogLZ'].map((n) => [...air().cell(n)]).concat([[...air().cell('slots')].slice(8, 11)]); };
   const film = []; for (const [w, h] of [['clear', 13], ['clear', 18], ['storm', 13], ['clear', 1]]) { fly(w, h, 1); const [a0, b0, z0, g0] = seen(0), [a1, b1, z1, g] = seen(1), off = Math.max(...grade(a0, g).map((v, i) => Math.abs(v - a1[i])), ...grade(z0, g).map((v, i) => Math.abs(v - z1[i])), ...grade(a0.map((v, i) => v + b0[i]), g).map((v, i) => Math.abs(v - a1[i] - b1[i]))); film.push({ g, off, none: g0.every((v) => v === 0) }); }
   GROUND_LOOK.film = was; ok('the haze is graded as the materials grade what is under it; none without the film look', film.every((f) => f.none && f.g[0] > 0 && f.off < 1e-5), JSON.stringify(film)); ok('by day the film look is stronger than by night', film[0].g[0] > film[3].g[0] && film[0].g[2] > film[3].g[2], JSON.stringify(film));
+  /* the haze (#874): it builds with distance in clear air (fogMode w: off where the murk starts at the eye), each kind of weather thicker than the one before it, and by the sun it goes to a bright sky's colour, never past it */
+  const hazeOf = (w, h) => { fly(w, h, 1); seen(0); const c = (n) => [...air().cell(n)], [A, B, C, P, G] = ['fogLA', 'fogLB', 'fogLC', 'fogLP', 'fogLGlow'].map(c), dens = c('fogLH')[2], over = c('fogMode')[3]; return { over, slot: c('slots')[47], near: dens * 200 * (200 / (200 + over)), far: dens * 10000 * (10000 / (10000 + over)), glow: G, sunward: A.map((v, i) => v + B[i] + C[i] + P[i] + G[i]) }; };
+  const [noon, cumulus, grey, murk, low, dark] = [['clear', 13], ['cloudy', 13], ['overcast', 13], ['fog', 13], ['clear', 17.5], ['clear', 1]].map((q) => hazeOf(...q)), Z = JSON.stringify({ noon, cumulus, grey, murk, low, dark });
+  ok('the haze builds with distance in clear air, and starts at the eye in cloud and fog; the shaders are told', noon.over > 0 && cumulus.over > 0 && grey.over === 0 && murk.over === 0 && noon.slot === noon.over && /dist \/ \(dist \+ G_FOGMODE\.w\)/.test(readFileSync(new URL('../../gfx/materials/include/fog_vertex.glsl', import.meta.url), 'utf8')), Z);
+  ok('clear air is clear close by and hazy far off', noon.near < 0.01 && noon.far > 0.6, Z); ok('clearer under a clear sky than under cumulus, clearest close by; fog is the thickest', noon.far < cumulus.far && cumulus.near < grey.near && grey.near < murk.near, Z);
+  ok("the glow is strongest in the low sun, none at night, and never takes the haze past white", Math.max(...low.glow) > Math.max(...noon.glow) && Math.max(...dark.glow) < 0.02 && [noon, low].every((q) => q.sunward.every((v) => v <= 1.0001)), Z);
   W.dispose(); ok("the weather's memory given back with the World", W.wx.p === 0 && Number.isFinite(W.sun.intensity) && W.wx.thermals.length === 0);
   return out;
 }
