@@ -96,21 +96,23 @@ struct Speaker {
   }
 
   // ---- the engines (sound.h's rows; what each is made of: its recordings, or, for what drives and sails and an electric motor, made up)
-  struct Engine { Glide out, gate, g[5], rate[5], x[22]; Loop l[5], n[4]; Filt q[6]; double ph[5]; f wob, wobTo; Chain c; bool here, ran; i32 sched; double t, from, to; f was; f into[N]; bool fed; };
+  struct Engine { Glide out, gate, dull, g[ENG_LAYERS], rate[ENG_LAYERS], x[22]; Loop l[ENG_LAYERS], n[4]; Filt q[7]; double ph[5]; f wob, wobTo; Chain c; bool here, ran; i32 sched; double t, from, to; f was; f into[N]; bool fed; };
   Engine eng[SoundRow::KINDS]; double now;
   void drawn(int k, const f* R) {
     Engine& e = eng[k]; const EngRec& S = ENG_REC[k]; e.here = R[0] != 0; if (!e.here) { e.out.set(0, cof(0.15f)); return; }
-    if (is(R[3])) { e.sched = 0; e.gate.set(R[3], cof(mx(0.005f, R[4]))); } place(e.c, R + 5, R[9], R[10], R[8], 1.1f, 2.7f); if (!e.ran) { e.ran = true; for (int i = 0; i < 5; i++) { e.l[i] = {S.layer[i].clip, 0}; if (has(e.l[i].clip)) e.l[i].pos = roll() * clip[e.l[i].clip].n; if (is(R[16 + i])) e.rate[i].at(R[16 + i]); } }
-    for (int i = 0; i < 5; i++) { e.g[i].set(R[11 + i], cof(i == 4 ? 0.12f : 0.08f)); e.rate[i].set(R[16 + i], cof(0.05f)); } e.out.set(R[21], cof(mx(0.01f, R[22]))); const f ease = k >= EV_MOTOR && is(R[24]) ? R[24] : 0.05f; for (int i = 0; i < 22; i++) e.x[i].set(R[23 + i], cof(k >= EV_MOTOR ? (i == 0 ? ease : 0.06f) : 0.1f));
+    if (is(R[3])) { e.sched = 0; e.gate.set(R[3], cof(mx(0.005f, R[4]))); } place(e.c, R + 5, R[9], R[10], R[8], 1.1f, 2.7f); if (is(R[29])) e.dull.set(R[29], cof(0.08f)); // (in step: all its pieces start at their start, and stay with each other from there on)
+    if (!e.ran) { e.ran = true; e.dull.at(is(R[29]) ? R[29] : 20000); for (int i = 0; i < ENG_LAYERS; i++) { const EngLayer& L = i < ENG_OUT ? S.out[i] : i < ENG_OUT + ENG_IN ? S.in[i - ENG_OUT] : S.ab; e.l[i] = {S.level ? L.clip : -1, 0}; if (!S.step && has(e.l[i].clip)) e.l[i].pos = roll() * clip[e.l[i].clip].n; if (is(R[19 + i])) e.rate[i].at(R[19 + i]); } }
+    if (S.step) { bool all = true; for (const Loop& l : e.l) if (l.clip >= 0 && !has(l.clip)) all = false; if (!all) for (Loop& l : e.l) l.pos = 0; } // (still being opened: none runs ahead)
+    const f ease = k >= EV_MOTOR && is(R[31]) ? R[31] : 0.05f; for (int i = 0; i < ENG_LAYERS; i++) { e.g[i].set(R[11 + i], cof(i == ENG_LAYERS - 1 ? 0.12f : k >= EV_MOTOR ? 0.03f : 0.08f)); e.rate[i].set(R[19 + i], cof(ease)); } e.out.set(R[27], cof(mx(0.01f, R[28]))); for (int i = 0; i < 22; i++) e.x[i].set(R[30 + i], cof(k >= EV_MOTOR ? (i == 0 ? ease : 0.06f) : 0.1f));
   }
   static f clip3(f x) { x = cl(x * 2.5f, -3, 3); return x * (27 + x * x) / (27 + 9 * x * x); } // (tanh, near enough)
   void wobble(Engine& e, f cents, f hz) { if (e.wob * (e.wobTo > 0 ? 1 : -1) >= mag(e.wobTo) || roll() < block * hz) e.wobTo = (roll() * 2 - 1); e.wob += (e.wobTo - e.wob) * mn(1, block * hz * 3); bend = 1 + e.wob * cents * 0.000578f; } f bend;
   void motor(Engine& e, int k, f* o) { // (Motor::Mix in its order: fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg)
     static const struct { int wave; f Q, cents, hz; } KIND[6] = {{0, 3, 30, 9}, {1, 2, 14, 6}, {2, 1.6f, 14, 6}, {1, 2, 14, 6}, {2, 1.5f, 14, 6}, {1, 2.2f, 14, 6}}; const auto& M = KIND[k - EV_MOTOR]; f v0[17], v[17]; for (int i = 0; i < 17; i++) { v0[i] = e.x[i].v; v[i] = e.x[i].step(); }
-    wobble(e, M.cents, M.hz); f a[N] = {}, b[N], r[N] = {}, m[N] = {}; const f hz = mx(1, v[0]) * bend; table(wave[M.wave].t[hz > 320], e.ph[0], hz, v0[3], v[3], a); osc(TRIANGLE, e.ph[1], v[0] / 2, v[0] / 2, v0[2] * v0[3], v[2] * v[3], a); for (f& s : a) s = clip3(s);
+    if (v0[3] + v[3] > 1e-3f) { wobble(e, M.cents, M.hz); f a[N] = {}, b[N], r[N] = {}, m[N] = {}; const f hz = mx(1, v[0]) * bend; table(wave[M.wave].t[hz > 320], e.ph[0], hz, v0[3], v[3], a); osc(TRIANGLE, e.ph[1], v[0] / 2, v[0] / 2, v0[2] * v0[3], v[2] * v[3], a); for (f& s : a) s = clip3(s);
     memcpy(b, a, sizeof b); tune(e.q[0], v[4], 0.9f, true); run(e.q[0], LOW, a); tune(e.q[1], v[5], M.Q); run(e.q[1], BAND, b); for (int i = 0; i < N; i++) o[i] += a[i] * 0.7f + b[i] * 0.9f;
     noise(WHITE, e.n[0], r); tune(e.q[2], v[6], 0.9f); run(e.q[2], BAND, r); table(sine, e.ph[2], v[0], v0[8], v[8], m); for (int i = 0; i < N; i++) o[i] += r[i] * (v[7] + m[i]);
-    f h[N] = {}; noise(BROWN, e.n[1], h); tune(e.q[3], v[9], 0.8f); run(e.q[3], BAND, h); for (int i = 0; i < N; i++) o[i] += h[i] * v[10];
+    f h[N] = {}; noise(BROWN, e.n[1], h); tune(e.q[3], v[9], 0.8f); run(e.q[3], BAND, h); for (int i = 0; i < N; i++) o[i] += h[i] * v[10]; }
     if (v[12] > 1e-4f) table(sine, e.ph[3], v[11], v0[12], v[12], o);
     if (v[13] > 1e-4f) { f w[N] = {}, u[N] = {}; noise(BROWN, e.n[2], w); tune(e.q[4], 300, 1.5f, true); run(e.q[4], LOW, w); table(sine, e.ph[4], v[14], v0[15], v[15], u); for (int i = 0; i < N; i++) o[i] += w[i] * (v[13] + u[i]); }
     if (v[16] > 1e-4f) { f w[N] = {}; noise(WHITE, e.n[3], w); tune(e.q[5], 1500, 0.7f, true); run(e.q[5], HIGHPASS, w); for (int i = 0; i < N; i++) o[i] += w[i] * v[16]; }
@@ -129,7 +131,9 @@ struct Speaker {
       Engine& e = eng[k]; if (!e.ran && !e.fed) continue; const f o0 = e.out.v, o1 = e.out.step(); if (!e.here && o1 < 1e-4f && !e.fed) { e.ran = false; e.c.on = false; continue; }
       f g0 = e.gate.v, g1; if (e.sched) { const double t = now - e.t; const f u = (f)clampd((t - e.from) / hi(0.01, e.to - e.from), 0, 1); g1 = e.sched == 1 ? u : e.was * (1 - u); e.gate.at(g1); } else g1 = e.gate.step();
       f a[N] = {}; if ((o0 + o1) * (g0 + g1) > 1e-7f) {
-        for (int i = 0; i < 5; i++) { const f q0 = e.g[i].v, q1 = e.g[i].step(), r = e.rate[i].step(); if (e.l[i].clip < 0) continue; if (q0 + q1 < 1e-4f) skip(e.l[i], r); else loop(e.l[i], r, q0, q1, a); }
+        const bool step = ENG_REC[k].step; if (step) wobble(e, 7, 5); const f live = step ? bend : 1; // (never quite steady, as no engine is)
+        for (int i = 0; i < ENG_LAYERS; i++) { const f q0 = e.g[i].v, q1 = e.g[i].step(), r = e.rate[i].step() * live; if (e.l[i].clip < 0) continue; if (q0 + q1 < 1e-4f) skip(e.l[i], r); else loop(e.l[i], r, q0, q1, a); }
+        const f hz = e.dull.step(); if (hz < 18500) { tune(e.q[6], hz, 0.6f, true); run(e.q[6], LOW, a); }
         if (k >= EV_MOTOR) motor(e, k, a); else if (k == EV_ROTOR) rotor(e, a); else if (k == EV_ELECTRIC) electric(e, a);
         const f p0 = o0 * g0, dp = (o1 * g1 - p0) / N; for (int i = 0; i < N; i++) a[i] *= p0 + dp * i; }
       if (e.fed) { for (int i = 0; i < N; i++) { a[i] += e.into[i]; e.into[i] = 0; } e.fed = false; } send(e.c, a, B_ENG);
@@ -153,7 +157,7 @@ struct Speaker {
   void worldRow(const f* W) {
     for (int k = 0; k < SoundRow::VOICES; k++) {
       Voice& v = wv[k]; const f* R = W + k * SoundRow::VOICE; if (R[1] == 0) { v.lvl.set(0, cof(0.12f)); if (v.on) v.gen = -1; continue; }
-      if (!v.on || v.gen != R[0]) { v.gen = R[0]; v.on = true; v.c.on = false; v.lvl.at(0); v.seen.at(1); for (int i = 0; i < 2; i++) { const int c = (int)R[2 + i]; v.l[i] = {has(c) ? c : -1, has(c) ? roll() * clip[c].n : 0.0}; v.m[i].at(R[11 + i]); v.rate[i].at(R[13 + i]); } }
+      if (!v.on || v.gen != R[0]) { v.gen = R[0]; v.on = true; v.c.on = false; v.lvl.at(0); v.seen.at(1); for (int i = 0; i < 2; i++) { const int c = (int)R[2 + i]; v.l[i] = {has(c) ? c : -1, has(c) && (k < SoundRow::CARS || k >= SoundRow::CARS + SoundRow::PLANES) ? roll() * clip[c].n : 0.0}; v.m[i].at(R[11 + i]); v.rate[i].at(R[13 + i]); } }
       static const f REF[4] = {10, 14, 100, 50}; const int kind = k < SoundRow::CARS ? 0 : k < SoundRow::CARS + SoundRow::PLANES ? 1 : 2 + (k - SoundRow::CARS - SoundRow::PLANES); place(v.c, R + 4, R[7], R[8], REF[kind], kind == 3 ? 0.7f : 1, 2.7f);
       v.lvl.set(R[9], cof(mx(0.01f, R[10]))); for (int i = 0; i < 2; i++) { v.m[i].set(R[11 + i], cof(0.1f)); v.rate[i].set(R[13 + i], cof(0.1f)); }
     }

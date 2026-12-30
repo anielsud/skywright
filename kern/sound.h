@@ -18,8 +18,8 @@ struct Mixer {
   enum { PL_IMPACT, PL_CRACK, PL_GLASS, PL_EXPLOSION, PL_STEP, PL_CHIRP, PL_SPLASH, PL_GEAR, PL_FLAPS, PL_THUNDER, PL_BIRD, PL_RING, PL_ROCKET, PL_WARN, PL_BOOM, PL_UI }; // (soundClips.js PLAYS)
   enum { M_CHECKPOINT, M_COUNT, M_GO, M_WIN, M_OK, M_FAIL, M_RECORD };
   enum { LATER_SAY, LATER_MISSION, LATER_PLAY };
-  static constexpr int ENG_ROW = 45, E_HERE = 0, E_MODE = 1, E_OPEN = 2, E_GATE = 3, E_GATETC = 4, E_POS = 5, E_REF = 8, E_DELAY = 9, E_AIR = 10, E_GAIN = 11, E_RATE = 16, E_OUT = 21, E_OUTTC = 22, E_SYN = 23;
-  static_assert(EV_KINDS * ENG_ROW == 630);
+  static constexpr int ENG_ROW = 52, E_HERE = 0, E_MODE = 1, E_OPEN = 2, E_GATE = 3, E_GATETC = 4, E_POS = 5, E_REF = 8, E_DELAY = 9, E_AIR = 10, E_GAIN = 11, E_RATE = 19, E_OUT = 27, E_OUTTC = 28, E_DULL = 29, E_SYN = 30;
+  static_assert(EV_KINDS * ENG_ROW == 728);
   struct Voice { int made, seq, mis, motor; double t0, lastThr, dmgT, end, g, r, rate, gate, level; };
   struct Later { double at; int what; double a, b, c; };
   struct In { double cx, cy, cz, fx, fy, fz, ux, uy, uz, cockpit, airspeed, stall, rain, place, night, day, g, ax, ay, az, gone, mission, vx, vy, vz; }; // gone: dead or in bits; v: the vehicle's forward
@@ -218,7 +218,14 @@ struct Mixer {
     q.rate = 1 - (d.prop ? 0.55 : 0.6) * lo(1, t / d.fade); e.rpm = hi(e.rpm, rec.rpm1 != 0 ? rec.rpm0 : k >= EV_MOTOR ? (e.idle != 0 ? e.idle : 60) : 0); e.spool = 0; e.ab = 0; return e;
   }
   static double revs(const EngRec& r, const Play::Voice& e) { return r.rpm1 != 0 ? clampd((e.rpm - r.rpm0) / (r.rpm1 - r.rpm0), 0, 1) : e.spool; }
-  bool sampled(int k) const { const EngRec& r = ENG_REC[k]; if (r.level == 0) return false; for (const auto& l : r.layer) if (l.clip >= 0 && !has(l.clip)) return false; return true; }
+  bool sampled(int k) const { const EngRec& r = ENG_REC[k]; if (r.level == 0) return false; for (const auto& l : r.out) if (l.clip >= 0 && !has(l.clip)) return false; for (const auto& l : r.in) if (l.clip >= 0 && !has(l.clip)) return false; return r.ab.clip < 0 || has(r.ab.clip); }
+  // the pieces of a recorded engine at n: the two next to it, faded by where between them it is; `all`: how loud together, `front` and `rear`: how much of the slow ones and of the fast ones comes this way
+  static void pieces(const EngLayer* L, int most, int step, double n, double all, double front, double rear, double rate, float* gain, float* rates) {
+    const int m = layersOf(L, most); int i = 0; while (i < m - 1 && n >= L[i + 1].at) i++;
+    const double u = i < m - 1 ? smooth(0, 1, clampd((n - L[i].at) / (L[i + 1].at - L[i].at), 0, 1)) : 0;
+    for (int k = 0; k < m; k++) { const double w = k == i ? fcos(u * PI / 2) : k == i + 1 ? fsin(u * PI / 2) : 0; gain[k] = (float)((step ? fpow(w, STEP_FADE) : w) * all * (front + (rear - front) * clampd(L[k].at, 0, 1))); rates[k] = (float)((L[k].a + (L[k].b - L[k].a) * n) * rate); }
+  }
+  static constexpr double STEP_FADE = 1.35; // (pieces in step partly add up as they are, not as noise does)
   // c: from the engine towards the listener against the vehicle's nose (+1 in front, -1 behind)
   void engine(int k, Play::Voice e, const In& in, double doppler, float* R) {
     Voice& q = v[k]; const bool cockpit = in.cockpit != 0; q.made = 1; misfire(q, k, e); e = through(q, k, e, R);
@@ -230,48 +237,42 @@ struct Mixer {
     double lvl = 1;
     if (k == EV_ROTOR) { // the recordings follow rotor speed; on top, made: the blades' slap, the turbine's whine, the tail rotor's buzz
       const double sp = clampd(e.spool, 0, 1), turning = smooth(0.03, 0.45, sp), load = clampd((e.load - 0.25) / 0.45, 0, 1), n = revs(S, e);
-      if (e.blades > 2) q.rate *= 1.25; const auto& hr = S.layer[1]; const double bp = hi(0.5, 17.2 * (hr.a + (hr.b - hr.a) * n) * q.rate * sp); // (the hover recording is a 4-blade UH-60: 17.2 Hz at its own speed)
+      const double bp = hi(0.5, (S.out[0].a + (S.out[0].b - S.out[0].a) * n) * HOVER_HZ * q.rate * sp); // (the blades passing: with the recordings')
       double side = 0; if (!cockpit && !near) { const double c = dot(fwd, to); side = sq(hi(0, 1 - c * c)) * (1 - ab(to.y) * 0.5); } // (blade slap carries most side-on)
       q.level = (0.15 + 0.85 * turning * (0.75 + 0.5 * load)) * (cockpit ? 0.6 : 1); // (the cabin recording is close-miked: trimmed to match)
       const double m = rec ? 1 / hi(0.05, S.level * (0.32 + 0.68 * n) * q.level) : 1; if (!rec) out(1, 0.1); // (the made parts share the voice's level with the recordings: undone)
       x[0] = (float)bp; x[1] = (float)(turning * (0.15 + 0.85 * load * load) * (0.45 + 0.55 * side) * (cockpit ? 0.35 : 1) * 0.6 * m); x[2] = (float)(300 + 500 * load); x[3] = (float)(4200 + 1800 * sp); x[4] = (float)((4200 + 1800 * sp) * 1.51);
       x[5] = (float)(0.012 * (0.35 + 0.65 * sp) * m); x[6] = (float)hi(15, e.rpm / 60 * sp * 2); x[7] = (float)(e.tail != 0 ? 0.05 * turning * (0.5 + 0.5 * load) * m : 0); lvl = q.level;
     }
+    if (k >= EV_MOTOR) { motorVoice(q, k, e, R, x, rec, out); return; }
     if (rec) {
-      const double n = revs(S, e), k1 = smooth(0.2, 0.8, n); const bool running = k == EV_ROCKET ? e.burning != 0 : S.rpm1 != 0 ? e.rpm > 50 : true, inside = cockpit && S.layer[3].clip >= 0;
+      const double n = revs(S, e); const bool running = k == EV_ROCKET ? e.burning != 0 : S.rpm1 != 0 ? e.rpm > 50 : true, inside = cockpit && S.in[0].clip >= 0;
       // turbines are directional: the compressor's whine radiates forwards, the exhaust's roar backwards
       const double c = !near && !cockpit ? dot(fwd, to) : 0; const bool turb = (k == EV_JET || k == EV_FAN || k == EV_ROCKET) && !cockpit;
-      const double front = turb ? 0.7 + 0.6 * hi(0, c) : 1, rear = turb ? 0.65 + 0.35 * hi(0, -c) - 0.25 * hi(0, c) : 1, out1 = 1 - (inside ? 1 : 0), in1 = inside ? 1 : 0;
-      for (int i = 0; i < 5; i++) {
-        const auto& l = S.layer[i]; if (l.clip < 0) continue; const double g = i == 0 ? fcos(k1 * PI / 2) * out1 * front : i == 1 ? (k == EV_ROCKET ? 1 : fsin(k1 * PI / 2)) * out1 * rear : i == 3 ? in1 * (S.layer[2].clip >= 0 ? fsin(k1 * PI / 2) : 1) : i == 2 ? in1 * fcos(k1 * PI / 2) : (e.ab != 0 ? 1.1 * rear : 0);
-        R[E_GAIN + i] = (float)g; R[E_RATE + i] = (float)((l.a + (l.b - l.a) * n) * q.rate);
-      }
-      out(running ? S.level * (0.32 + 0.68 * n) * multi * lvl : 0, k == EV_ROCKET ? 0.05 : 0.1); // (grows with power; balanced by measurement: about -24 dB props, -26 jets at full)
-      if (k == EV_PISTON || k == EV_RADIAL) pops(q, e);
+      const double front = turb ? 0.7 + 0.6 * hi(0, c) : 1, rear = turb ? 0.65 + 0.35 * hi(0, -c) - 0.25 * hi(0, c) : 1;
+      voiced(S, n, inside, front, rear, q.rate, e.ab != 0 ? 1.1 * rear : 0, R); shut(S, n, S.rpm1 != 0 ? thr : 1, R);
+      out(running ? S.level * (0.32 + 0.68 * n) * (1 - 0.35 * S.shut * (S.rpm1 != 0 ? 1 - thr : 0)) * multi * lvl : 0, k == EV_ROCKET ? 0.05 : 0.1); // (grows with power; balanced by measurement: about -24 dB props, -26 jets at full)
+      if (k == EV_PISTON || k == EV_RADIAL) pops(q, e); return;
     }
-    if (k >= EV_MOTOR) motorVoice(q, k, e, x, out);
-    if (rec || k >= EV_MOTOR) return;
-    if (k == EV_PISTON || k == EV_RADIAL) {
-      const bool rad = k == EV_RADIAL; const double rps = hi(1, e.rpm) / 60, bp = rps * e.blades * dop;
-      x[0] = (float)(rps * 0.5 * dop * (rad ? 1 : 2)); x[1] = (float)(220 + thr * 1500); x[2] = (float)(0.6 + thr * 1.2); x[3] = (float)(110 + thr * 420); // (two revolutions a cycle)
-      x[4] = (float)bp; x[5] = (float)(bp * 3); x[6] = (float)(0.05 + thr * 0.2); x[7] = (float)bp; x[8] = (float)(0.25 * thr); x[9] = (float)(400 + thr * 900); x[10] = (float)(0.1 + thr * 0.3);
-      out(e.rpm > 50 ? (0.2 + thr * 0.28) * multi * (rad ? 0.84 : 0.85) : 0, 0.06); pops(q, e);
-    } else if (k == EV_TURBOPROP || k == EV_ELECTRIC) {
-      const bool el = k == EV_ELECTRIC; x[0] = (float)((el ? 400 + thr * 2600 : 2600 + thr * 2400) * dop); x[1] = (float)((el ? 200 + thr * 1300 : 1300 + thr * 800) * dop);
-      x[2] = (float)(e.rpm / 60 * e.blades * dop); x[3] = (float)(e.rpm / 60 * e.blades * 0.25 * dop); x[4] = (float)(500 + thr * 900); out((0.14 + thr * 0.32) * multi * (el ? 1.6 : 1.4), 0.06);
-    } else if (k == EV_JET || k == EV_FAN) {
-      const bool fan = k == EV_FAN; const double saw = fan ? 60 + thr * 170 : 150 + thr * 300;
-      x[0] = (float)((300 + thr * 1500) * dop); x[1] = (float)((fan ? 900 + thr * 2400 : 1500 + thr * 5500) * dop); x[2] = (float)((fan ? 905 + thr * 2420 : 1507 + thr * 5530) * dop); x[3] = (float)(saw * dop); x[4] = (float)(saw * 3 * dop);
-      x[5] = (float)(fan ? hi(0, thr - 0.55) * 0.9 : 0.03); x[6] = (float)(0.1 + thr * 0.3); x[7] = (float)(0.3 + thr * 0.9); x[8] = (float)(e.ab != 0 ? 1.8 : 0); x[9] = (float)(e.ab != 0 ? 1.6 : 0); out((0.1 + thr * 0.45) * multi, 0.06);
-    } else if (k == EV_ROCKET) { const double lit = e.burning != 0 ? 1 : 0; x[0] = (float)(lit * (0.8 + a.roll() * 0.5)); out(lit * 0.75 * multi, 0.05); }
+    if (k == EV_ELECTRIC) {
+      x[0] = (float)((400 + thr * 2600) * dop); x[1] = (float)((200 + thr * 1300) * dop); x[2] = (float)(e.rpm / 60 * e.blades * dop); x[3] = (float)(e.rpm / 60 * e.blades * 0.25 * dop); x[4] = (float)(500 + thr * 900); out((0.14 + thr * 0.32) * multi * 1.6, 0.06);
+    } else out(0, 0.1); // (its recordings aren't here yet)
   }
+  void voiced(const EngRec& S, double n, bool inside, double front, double rear, double rate, double ab, float* R) {
+    pieces(S.out, ENG_OUT, S.step, n, inside ? 0 : 1, front, rear, rate, R + E_GAIN, R + E_RATE); pieces(S.in, ENG_IN, S.step, n, inside ? S.cabin : 0, 1, 1, rate, R + E_GAIN + ENG_OUT, R + E_RATE + ENG_OUT);
+    if (S.ab.clip >= 0) { R[E_GAIN + ENG_LAYERS - 1] = (float)ab; R[E_RATE + ENG_LAYERS - 1] = (float)((S.ab.a + (S.ab.b - S.ab.a) * n) * rate); }
+  }
+  // the throttle closed at these revs: less burns, so it's softer and duller than the recording, which was pulling
+  static void shut(const EngRec& S, double n, double thr, float* R) { const double c = S.shut * sq(1 - clampd(thr, 0, 1)); R[E_DULL] = (float)(c > 0.01 ? 20000 * fpow((500 + 1500 * n) / 20000, c) : 20000); }
   // a car's, bike's or boat's (heard.h Motor: its revs, gearbox and mix); the revs are smoothed there already, so the oscillators follow closely
   double groundSpeed, wheelV; bool onGround, afloat;
-  template <class Out> void motorVoice(Voice& q, int k, const Play::Voice& e, float* x, Out out) {
+  template <class Out> void motorVoice(Voice& q, int k, const Play::Voice& e, float* R, float* x, bool rec, Out out) {
     Motor& M = motor[k - EV_MOTOR]; if (!q.motor) { q.motor = 1; M.begin(k - EV_MOTOR, seed ^ (u32)(k + 1) * 2654435761u); }
     M.sound(now, e.rpm, e.spool, e.vmax, e.bite < 0 ? 1 : e.bite, groundSpeed, wheelV, onGround, afloat, q.rate, sq(e.n));
     const double* m = &M.m.fire; for (int i = 0; i < 17; i++) x[i] = (float)m[i]; // (fire .. jg, the second its ease)
-    out(M.m.gain, M.m.fade);
+    if (rec) { // recorded: what is made up of it falls silent, but for what is round the engine (a boat's water, a gearbox's whine)
+      const EngRec& S = ENG_REC[k]; const double n = clampd((M.rpm - S.rpm0) / (S.rpm1 - S.rpm0), 0, 1.1); voiced(S, n, false, 1, 1, q.rate, 0, R); shut(S, n, e.spool, R); static const u8 OFF_[5] = {2, 3, 7, 8, 10}; for (int i : OFF_) x[i] = 0; out(M.m.gain * S.level * (0.5 + 0.5 * lo(1, n)), M.m.fade);
+    } else out(M.m.gain, M.m.fade);
     for (int i = 0; i < (int)M.nPop; i++) burst(CRACKLE, BAND, M.pop[i].hz, 1, M.pop[i].peak, M.pop[i].dur, ENG, M.pop[i].delay);
   }
 
@@ -282,7 +283,7 @@ struct Mixer {
     for (float& x : S.air) x = none; for (float& x : S.beds) x = none; for (float& x : S.eng) x = none; ear = {in.cx, in.cy, in.cz};
     const double e9[9] = {in.cx, in.cy, in.cz, in.fx, in.fy, in.fz, in.ux, in.uy, in.uz}; for (int i = 0; i < 9; i++) S.ear[i] = (float)e9[i];
     const bool cockpit = in.cockpit != 0, dead = in.gone != 0; const double sp = in.airspeed, ck = cockpit ? 0.65 : 1;
-    bool cabin = false; for (int k = 0; k < EV_KINDS; k++) if (P.voice[k].n > 0 && v[k].made && sampled(k) && ENG_REC[k].layer[3].clip >= 0) cabin = true;
+    bool cabin = false; for (int k = 0; k < EV_KINDS; k++) if (P.voice[k].n > 0 && v[k].made && sampled(k) && ENG_REC[k].in[0].clip >= 0) cabin = true;
     S.lp = (float)(cockpit ? (cabin ? 5000 : 1600) : 20000);
     groundSpeed = h.speed; wheelV = h.wheelV; onGround = h.rolling != 0; afloat = (int)h.surf == T_WATER;
     for (int k = 0; k < EV_KINDS; k++) {
