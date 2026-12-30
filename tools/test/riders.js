@@ -87,6 +87,7 @@ export const CHECKS = {
     const bad = []; common(r, bad);
     if (r.far > 1.5) bad.push(`a bone ${r.far.toFixed(2)} m from the hips`);
     if (r.letGo) bad.push(`a hand let go of an intact control (${r.letGo} hand-frames)`);
+    if (r.hitsRest > 0.012) bad.push(`the rider sits ${(r.hitsRest * 100).toFixed(1)} cm into the bike at rest`); // (0.8 cm on the Sport Bike, a leg against the tank: not to be seen, #186)
     return { ...r, check: 'ride', ok: !bad.length, why: bad.join('; ') };
   },
   // (every bike) the fork breaks off mid-ride: the rider lets go and stays in one piece
@@ -173,13 +174,20 @@ export function plan(presets) {
   return out;
 }
 
+// two seats in one spot (#186: a bike's saddle fitted into a Jet Ski, its rider inside the other): one of them is left empty; far enough apart, both are taken
+function sharedSeat(presets) {
+  const by = (n) => structuredClone(presets.find((d) => d.name === n)), frame = by('Dirt Bike').parts[0], bad = [], said = [];
+  for (const [z, want] of [[0, 1], [0.2, 1], [0.6, 2]]) { const d = by('Jet Ski'); d.parts.push({ ...frame, pos: [0, 0.5, z], parent: 0 }); const ac = new Aircraft(d, REALISM.pilot), n = ac.built.crew.length; said.push(`${z} m: ${n}`); if (n !== want) bad.push(`a saddle ${z} m behind the rider's: ${n} people, not ${want}`); ac.dispose?.(); }
+  return [{ name: 'two seats in one spot: one person', ok: !bad.length, why: bad.join('; '), info: said.join(', ') }];
+}
 // Node tier (tools/test/node/run.mjs): the crew rigs are the subject, so not headless. One case per vehicle: its ride,
 // and for a bike every bike check too (building a vehicle's crew is most of the cost, and a repeat build of the same
 // design is much cheaper, so a bike's checks share one worker). Each row carries the posing cost (msBefore / msAfter:
 // ms per frame, on Node's clock) as information.
 export const nodeSuite = { files: ['src/crew.js', 'src/aboard.js', 'kern/aboard.h', 'kern/sitter.h', 'kern/folk/*', 'vendor/kern/folk.js', 'kern/folk.cpp', 'src/bikeParts.js', 'src/built.js', 'src/shop.js', 'kern/build/*', 'vendor/kern/works.js', 'kern/works.cpp', 'src/worksK.js', 'src/aircraft.js', 'tools/test/riders.js'], headless: false };
-export function cases({ presets }) { return presets.map((d) => ({ id: d.name, name: d.name, bike: isBike(d), key: 'crew:' + d.name, cost: 2 })); } // (key: gvision builds the same crews)
+export function cases({ presets }) { return [{ id: 'two seats in one spot', cost: 1 }, ...presets.map((d) => ({ id: d.name, name: d.name, bike: isBike(d), key: 'crew:' + d.name, cost: 2 }))]; } // (key: gvision builds the same crews)
 export function runCase(c, { presets }) {
+  if (c.id === 'two seats in one spot') return sharedSeat(presets);
   const d = presets.find((x) => x.name === c.name);
   return ['ride', 'dented', ...(c.bike ? BIKE_ONLY : [])].map((k) => CHECKS[k](d)).filter(Boolean).map((r) => {
     const pose = r.msBefore ? `pose ${r.msBefore.mean} ms (p95 ${r.msBefore.p95})${r.msAfter ? `, after ${r.msAfter.mean}` : ''}, work ${r.workBefore?.mean}${r.workAfter ? ` -> ${r.workAfter.mean}` : ''} a frame` : '';

@@ -1040,6 +1040,15 @@
      "variants": [
       "plain"
      ]
+    },
+    {
+     "output": "farfield_rock",
+     "needs": [
+      "city"
+     ],
+     "variants": [
+      "plain"
+     ]
     }
    ]
   },
