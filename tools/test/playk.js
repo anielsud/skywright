@@ -14,6 +14,7 @@ const RUNS = [
   { id: 'take-off and aerobatics', car: 'Kestrel', world: 'islands', n: 1500, c: (i) => on({ throttle: i < 40 ? 0 : 1, pitch: i > 500 ? 0.5 + wave(i, 40, 0.5) : i > 380 ? 0.25 : 0, roll: i > 600 ? wave(i, 70, 1) : 0 }), must: ['started', 'flew'] },
   { id: 'parked till the engines stop', car: 'Kestrel', world: 'islands', n: 700, c: (i) => on({ throttle: i > 20 && i < 60 ? 0.05 : 0, brake: 1 }), must: ['started', 'stopped'] },
   { id: 'a dive into the ground', car: 'Kestrel', world: 'islands', n: 700, from: (ac, env) => ac.spawn(env, new THREE.Vector3(900, 0, 600), 0.6, { air: true, alt: 260, speed: 230, pitch: -1.45 }), air: true, c: () => on({ throttle: 1 }), must: ['crack'] },
+  { id: 'a wreck slides to a stop', only: 'sim', car: 'Kestrel', world: 'islands', n: 1500, lies: 900, from: (ac, env) => ac.spawn(env, new THREE.Vector3(900, 0, 600), 0.6, { air: true, alt: 150, speed: 150, pitch: -0.7 }), air: true, c: () => on({ throttle: 1 }), must: ['slid', 'still'] }, // (its speed is its biggest piece's: #941)
   { id: 'a jumbo straight down', only: 'sim', car: 'Jumbo', world: 'islands', n: 500, from: (ac, env) => ac.spawn(env, new THREE.Vector3(900, 0, 600), 0.6, { air: true, alt: 500, speed: 260, pitch: -1.5 }), air: true, c: () => on({ throttle: 1 }), must: ['explosion', 'over'] },
   { id: 'a heavy landing', car: 'Jumbo', world: 'islands', n: 900, from: (ac, env) => ac.spawn(env, new THREE.Vector3(0, 0, 900), 0, { air: true, alt: 30, speed: 80, pitch: -0.2 }), air: true, c: (i) => on({ throttle: 0, pitch: -0.1 + wave(i, 25, 0.1) }), must: ['impact'] },
   { id: 'low through the trees', car: 'Kestrel', world: 'islands', n: 500, trees: true, air: true, c: (i) => on({ throttle: 0.7, pitch: wave(i, 30, 0.08) }), must: ['tree'] },
@@ -46,17 +47,18 @@ export async function runCase(c, { presets }) {
   const ac = new Aircraft(structuredClone(design), REALISM[c.R]); place(ac); const T = page(), effects = new Effects({ flash: false, world }), traffic = { vehicles: { K: { S: 0 }, contacts: () => ({ bump: 0, knocked: false }) }, birdStrikes: () => [] };
   ac.engineRunning = !!r.air; const K = new PlayPart({ world, ac, effects, traffic, running: !!r.air }); if (r.clamp) world.pad.N[1] = 1; if (r.pad || r.clamp) K.clamp();
   const played = (L) => { T.shake += K.look().out[6]; for (const { kind, a } of L) if (kind === 'sound') T.sounds.push(soundOf(a)[0]); else if (kind === 'engineoff') T.stop++; else if (kind === 'engineon') T.start++; else if (kind === 'struck') T.said.push(a[0] ? 'into a building' : 'into a tree'); else if (kind === 'height') { T.said.push(['stratosphere', '', '', '', '', 'SPACE!'][a[0]]); } };
-  let bad = '', flew = false, held = false, heldLast = false, hit = false, after = 0, n = 0;
-  for (let i = 0; i < r.n && after < 20; i++, n++) {
+  let bad = '', flew = false, held = false, heldLast = false, hit = false, after = 0, n = 0, slid = false;
+  for (let i = 0; i < r.n && after < (r.lies || 20); i++, n++) {
     const dt = DT[(i * 7 + (i >> 3)) % 6], L = K.fly(dt, r.c(i), env, { high: world.towns.tall || world.destruct.tops, arm: world.pad?.armClear, warns: true, sound: true }), o = K.look().out, [dts, h, parts] = o; ac.happened(L); played(L);
     for (const e of ac.events) { if (e.type === 'msg') T.said.push(e.text); if (e.type === 'wreck') T.said.push('CRASH!'); } ac.events.length = 0; for (const m of (world.stunts || world.waterParks)?.K.said(L, ac) || []) T.said.push(m.center || '', m.toast || '');
     cam.copy(ac.x).add(new THREE.Vector3(12, 5, 30)); effects.update(dts, world.windBase); if (world.destruct.info().buildings) for (let k = 0; k < parts; k++) world.destruct.update(h, effects, cam, null);
     K.over(T.over !== null); played(K.listen(dt, cam, new THREE.Vector3(3, 1, -40), false)); if (K.ended) T.over ??= ENDS[K.ended]; if (T.over !== null) after++;
     const S = K.sounds; if (![...ac.x.toArray(), ...ac.v.toArray(), ...ac.q.toArray(), K.t, K.scale, S.doppler, S.groundSpeed, K.agl, ...K.pieces().flatMap((d) => d.x.toArray())].every(Number.isFinite)) bad ||= `frame ${i}: not a number`;
+    if (ac.dead) { const P = K.pieces(), b = P.reduce((q, p) => (!q || p.mass > q.mass ? p : q), null), s = b && b.sleep <= 2 ? b.v.length() : 0; slid ||= s > 5; if (Math.abs(ac.airspeed - (s < 0.5 ? 0 : s)) > 1e-6 || Math.abs(ac.v.length() - ac.airspeed) > 1e-6) bad ||= `frame ${i}: a wreck at ${s.toFixed(1)} m/s said to go ${ac.airspeed.toFixed(1)}`; }
     if (!ac.dead && !(ac.x.y > world.heightAt(ac.x.x, ac.x.z) - 3)) bad ||= `frame ${i}: under the ground`;
     flew ||= !ac.onGround && ac.v.length() > (r.car === 'Dragonfly' ? 3 : 30); held ||= K.held; heldLast = K.held; hit ||= T.shake > 0;
   }
-  const said = [...T.said, ...T.sounds].join(' '), did = { started: T.start > 0, stopped: T.stop > 0, flew, over: T.over !== null, held: held && !heldLast, wall: hit };
+  const said = [...T.said, ...T.sounds].join(' '), did = { started: T.start > 0, stopped: T.stop > 0, flew, over: T.over !== null, held: held && !heldLast, wall: hit, slid, still: ac.dead && ac.airspeed === 0 };
   const p = K.p; K.end(); effects.dispose(); ac.end();
   return [{ name: `${c.id}: finite, over the ground, ended cleanly`, ok: !bad && !!p && !K.p, why: bad || `${n} frames` }, { name: `${c.id}: it did what it was to`, ok: r.must.every((k) => did[k] ?? said.includes(k)), why: r.must.map((k) => `${k} ${!!(did[k] ?? said.includes(k))}`).join(', ') + ` (${[...new Set(T.said)].slice(0, 8).join('; ')})` }];
 }

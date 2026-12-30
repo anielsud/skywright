@@ -249,11 +249,12 @@ template <class F> static void faces(const Head* h, double x, double z, F f) {
 }
 // what something at height y stands on: the highest face up not over y + step, unless the underside of what it is on is over y too (then y is under
 // that deck, not sunk into it); with none, the lowest over it. False: nothing here. (A sheet with both its sides drawn, a slab over a tunnel's mouth, is top and underside at one height: more than half a metre
-// over y it is a ceiling. The Jungfrau's lake road threw every car up into one, its roof being less than a step under it)
+// over y it is a ceiling. The Jungfrau's lake road threw every car up into one, its roof being less than a step under it. And whatever is over a tunnel's floor is
+// its ceiling, drawn from below or not: at a mouth the land begins some metres before the tunnel's own roof, and a car's roof was put up on it)
 static bool at(double x, double z, double y, Face& o, double step = 2, bool seam = true) {
-  const Head* h = in(x, z); if (!h) return false; bool any = false, under = false; double lid = INF;
-  if (y < h->hi / 100.0) faces(h, x, z, [&](const Face& f) { if (!f.up && f.y > y && f.y < lid && f.kind != LAMP) lid = f.y; });
-  faces(h, x, z, [&](const Face& f) { if (!f.up || f.kind == LAMP) return; const bool u = f.y <= y + step && f.y <= lid && !(f.y > y + .5 && f.y > lid - .05); if (!any || (u ? !under || f.y > o.y : !under && f.y < o.y)) { o = f; any = true; under = u; } });
+  const Head* h = in(x, z); if (!h) return false; bool any = false, under = false, tube = false; double lid = INF;
+  if (y < h->hi / 100.0) faces(h, x, z, [&](const Face& f) { if (!f.up && f.y > y && f.y < lid && f.kind != LAMP) lid = f.y; tube |= f.up && f.kind == FLOOR && f.y <= y + .5; });
+  faces(h, x, z, [&](const Face& f) { if (!f.up || f.kind == LAMP) return; const bool u = f.y <= y + step && f.y <= lid && !(f.y > y + .5 && (tube || f.y > lid - .05)); if (!any || (u ? !under || f.y > o.y : !under && f.y < o.y)) { o = f; any = true; under = u; } });
   if (any && !under && seam) { Face g; for (int k = 0; k < 4; k++) if (at(x + ((k & 1) * 2 - 1) * .02, z + ((k >> 1) * 2 - 1) * .02, y, g, step, false) && g.y <= y + step) { o = g; break; } } // (nothing under it: in a tunnel, the seam of two triangles whose points are rounded to a cm)
   return any;
 }

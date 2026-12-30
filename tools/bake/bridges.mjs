@@ -69,7 +69,7 @@ export async function bridgesOf(world, low, id, onto) {
   const r3 = (v) => v.map((x) => Math.round(x * 1000) / 1000), keep = (boxes) => H.boxes.push(...boxes.map((b) => b.map((x) => Math.round(x * 1e6) / 1e6)));
   if (low) {
     // (the cantilever's truss is Medium's coarsest: the simple shape would leave it two gates)
-    const lp = had ? floats(had.lines.at, had.lines.n * 3) : [], boxes = []; for (const b of bridges) { const q = quadsOf(b.kind === 'cantilever' || b.kind === 'arch' ? traced(lmAt(boxes), b, 1, [], []).M : lowBridge(lmAt(boxes), b, lp)); mesh(b.name, q.c, [q.levels.flat()]); }
+    const lp = had ? floats(had.lines.at, had.lines.n * 3) : [], boxes = []; for (const b of bridges) { const q = quadsOf(b.kind === 'cantilever' || b.kind === 'arch' ? traced(lmAt(boxes), b, 1, [], []).M : lowBridge(lmAt(boxes), b, lp)); const T = traced(lmAt([]), b, 1, [], []); mesh(b.name, q.c, [q.levels.flat()], { p0: r3(T.p0), p1: r3(T.p1), halfW: T.halfW }); }
     keep(boxes); const L = Float32Array.from(lp); H.lines = { n: L.length / 3, at: put(L), box: box(L, 3, L.length / 3) };
   } else {
     const lp = had ? floats(had.lights.pos, had.lights.n * 3) : [], lc = had ? floats(had.lights.col, had.lights.n * 3) : [];

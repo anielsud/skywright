@@ -108,8 +108,12 @@ export async function runCase(c, ctx) {
       const t = P[Math.min(P.length - 1, bi + 8)], f = ac.forward, e = Math.atan2(-(t.x - ac.x.x), -(t.z - ac.x.z)) - Math.atan2(-f.x, -f.z), turn = Math.atan2(Math.sin(e), Math.cos(e));
       ac.setControls({ throttle: ac.v.length() < 14 ? 0.5 : 0, roll: Math.max(-1, Math.min(1, -turn * 2)), pitch: 0, yaw: 0, rev: 0, hand: 0 }); ac.step(1 / 60, env); off = Math.max(off, Math.sqrt(bd)); if (P[bi].tube) { inTube++; roofed += E.squareTunnel(ac.x.x, ac.x.z, ac.x.y) ? 1 : 0; above = Math.max(above, ac.x.y - P[bi].y); }
     }
+    const more = []; if (c.loc === 'nyc') { /* (and in under a building whose walls reach down past the mouth: the bus station by the George Washington Bridge) */
+      const p = [-8661, 54.6, -3982.5], q = new THREE.Vector3(.966, 0, -.26), b = new Aircraft(ctx.presets.find((x) => x.name === 'Dune Buggy'), REALISM.pilot); settle(w, p[0], p[2]); b.spawn(env, new THREE.Vector3(p[0], p[1] + 1, p[2]), Math.atan2(-q.x, -q.z)); let bump = 0;
+      for (let k = 0; k < 420; k++) { const v = b.v.length(); b.setControls({ throttle: v < 10 ? 0.5 : 0, roll: 0, pitch: 0, yaw: 0, rev: 0, hand: 0 }); b.step(1 / 60, env); if (k > 20) bump = Math.max(bump, v - b.v.length()); }
+      more.push({ name: 'nyc: a car drives in under a building that stands over a mouth', ok: b.x.x > -8630 && bump < 2 && E.squareTunnel(b.x.x, b.x.z, b.x.y) > 0, why: `got to ${b.x.x.toFixed()}, ${b.x.z.toFixed()}, the hardest bump ${bump.toFixed(1)} m/s` }); }
     const alive = ac.parts.filter((q) => q.alive).length;
-    return [{ name, ok: (inTube > 300 || (out && inTube > 60)) && roofed > inTube * 0.6 && off < 5 && above < 2.5 && alive === ac.parts.length, why: `${best.m.toFixed()} m of tunnel, ${inTube} steps in it, ${roofed} under its roof${out ? ', and out at its far end' : ''}, at most ${above.toFixed(2)} m over its floor, ${alive}/${ac.parts.length} parts, ${off.toFixed(1)} m off the line` }];
+    return [{ name, ok: (inTube > 300 || (out && inTube > 60)) && roofed > inTube * 0.6 && off < 5 && above < 2.5 && alive === ac.parts.length, why: `${best.m.toFixed()} m of tunnel, ${inTube} steps in it, ${roofed} under its roof${out ? ', and out at its far end' : ''}, at most ${above.toFixed(2)} m over its floor, ${alive}/${ac.parts.length} parts, ${off.toFixed(1)} m off the line` }, ...more];
   }
   if (c.posts) { const o = await postsCheck(w, settle); return [{ name: `${c.loc}: traffic light poles stand off the roads`, ok: o.n > 50 && o.on <= 0.01 * o.n, why: `${o.on} of ${o.n} on a carriageway (at most 1%)${o.ex.length ? ', e.g. ' + o.ex.join(' ') : ''}` }]; }
   const o = await safetyCheck(w, settle), lamps = o.groups / Math.max(1, o.samples);
