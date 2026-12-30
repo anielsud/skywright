@@ -18,6 +18,7 @@
 #include "world.h"
 #endif
 namespace woods {
+enum { STRIDE = 7 }; // (a plant: x, y, z, scale, variant, yaw, and its share: 0 seen as far as there are any, more: its place among the cell's candidates, 0 to 1, less than 0: only near. grove.h far())
 static const double CELL = 275, OPEN_C = 450, FINE_R = 3000; // (src/floraGen.js)
 enum { CITY, ALPINE, ISLANDS, RIM, DESERT };
 enum { G_DENSE = 1, G_ROCK = 2, G_ALIGN = 4, G_UNDER = 8 }; // (only in a dense cell; stones; turned along the forest's edge; a bush or sapling)
@@ -144,12 +145,14 @@ static const i32 NGROW[5] = {10, 12, 8, 8, 7}; // (floraBiome.js checks its list
 static bool trueShare(double F) { const int v = (int)jround(F * 254) + 1; if (v == 254) return true; for (int k = 1; k < 16; k++) if ((int)fl(1.5 + k / 16.0 * 254) + 1 == v) return true; return false; }
 static u32 hash2(int i, int j, u32 s) { return (u32)i * 73856093u ^ (u32)j * 19349663u ^ s * 83492791u; }
 static double wrap(double a) { const double b = 6.283, bh = 6.28299999237060546875, q = __builtin_trunc(a / b), r = (a - bh * q) - (b - bh) * q; return ab(r) >= b ? 0 : r; } // (a % 6.283)
-struct Out { Vec<float> d; int n, nBase, nRest; } static O;
-static inline void put(double x, double y, double z, double sc, int var, double yaw) { float* p = O.d.add(6); p[0] = x; p[1] = y; p[2] = z; p[3] = sc; p[4] = var; p[5] = yaw; O.n++; }
+struct Out { Vec<float> d; int n, nBase, nRest; float share; } static O;
+static inline void put(double x, double y, double z, double sc, int var, double yaw) { float* p = O.d.add(STRIDE); p[6] = O.share; p[0] = x; p[1] = y; p[2] = z; p[3] = sc; p[4] = var; p[5] = yaw; O.n++; }
 // its fixed trees (x, z, scale, variant each): anywhere but on a road's surface or under a bridge
 static void fixedOnes(const double* X, int a, int b) { for (const double *p = X + a * 4, *e = X + b * 4; p < e; p += 4) if (!roadway(surfAt(p[0], p[1]))) if (const double h = heightAt(p[0], p[1]); !decked(p[0], p[1], h)) put(p[0], h - 0.2, p[1], p[2], (int)p[3], wrap(p[0] * 1.7 + p[1])); }
-static void cell(int ci, int cj, bool dense, bool only, double dist, const double* X, int nX, int nFar) {
-  const double x0 = ci * CELL, z0 = cj * CELL, wl = WDS.wl; const int nC = only ? 0 : dense ? WDS.cand : WDS.base, nK = WDS.nKind; const u32 seed = hash2(ci, cj, WDS.seed); const Noise& N = *WDS.noise;
+// how many candidates a cell of a level has: its far ones, twice as many a level, all of them
+static int upTo_(int level) { const i64 n = (i64)WDS.base << level; return n < WDS.cand ? (int)n : WDS.cand; }
+static void cell(int ci, int cj, int level, bool only, double dist, const double* X, int nX, int nFar) {
+  const double x0 = ci * CELL, z0 = cj * CELL, wl = WDS.wl; const bool dense = level > 0; const int nC = only ? 0 : upTo_(level), nK = WDS.nKind; const u32 seed = hash2(ci, cj, WDS.seed); const Noise& N = *WDS.noise;
   O = {}; fixedOnes(X, 0, nFar); const int nFixed = O.n; int nBase = 0;
   if (nC) {
     double town[64 * 3]; int nT = 0; for (int t = 0; t < WDS.nTown && nT < 64; t++) { const double *w = WDS.town + t * 3, r = CELL / 2 + 360 * w[2] + 400; if (ab(w[0] - x0 - CELL / 2) < r && ab(w[1] - z0 - CELL / 2) < r) { town[nT * 3] = w[0]; town[nT * 3 + 1] = w[1]; town[nT * 3 + 2] = (360 * w[2]) * (360 * w[2]); nT++; } }
@@ -160,6 +163,7 @@ static void cell(int ci, int cj, bool dense, bool only, double dist, const doubl
     const Grow grow = GROWS[WDS.biome]; double all[16], dens[16]; Env e;
     for (int i = 0; i < nC; i++) {
       if (i == WDS.base) nBase = O.n;
+      O.share = i < WDS.base ? 0 : (float)((i + 1.0) / WDS.cand);
       const u32 at = i * 7; const double fx = rndAt(seed, at), fz = rndAt(seed, at + 1), x = x0 + fx * CELL, z = z0 + fz * CELL, gx = fx * gn, gz = fz * gn; const int ix = gx >= gn - 1 ? gn - 1 : (int)gx, iz = gz >= gn - 1 ? gn - 1 : (int)gz, k0 = iz * M + ix; const double tx = gx - ix, tz = gz - iz;
       auto mix = [&](const float* A) { return (A[k0] * (1 - tx) + A[k0 + 1] * tx) * (1 - tz) + (A[k0 + M] * (1 - tx) + A[k0 + M + 1] * tx) * tz; };
       const double hg = mix(gh); if (hg < wl + 0.5) continue;
@@ -185,7 +189,7 @@ static void cell(int ci, int cj, bool dense, bool only, double dist, const doubl
       }
     }
   }
-  if (nC <= WDS.base) nBase = O.n; O.nBase = nBase > nFixed ? nBase : nFixed; const int b = O.n; if (dense) fixedOnes(X, nFar, nX); O.nRest = O.n - b; // (the near-only fixed trees, last)
+  if (nC <= WDS.base) nBase = O.n; O.nBase = nBase > nFixed ? nBase : nFixed; const int b = O.n; O.share = -1; if (dense) fixedOnes(X, nFar, nX); O.nRest = O.n - b; // (the near-only fixed trees, last)
 }
 
 // ---- 16 m of grass: tufts, flowers (or scrub, in a desert) and ferns, each as the renderer's record (place, height, its turn's cos and sin by its width, colour), and a box a kind. cc: the ground's colour at its
@@ -228,15 +232,15 @@ EX(woodsTables) void woodsTables(const i32* n, const i32* start, const float* d,
 }
 EX(woodsKinds) int woodsKinds(int biome) { return NGROW[biome]; }
 static void begin(const i32* n, const i32* start, const float* rd, const u8* cover, const double* t, const float* H) { memcpy(&P, n, 32); P.start = start; P.d = rd; P.cover = cover; T = {}; if (H) T = {t[0], t[1], t[2], (i32)t[3], (i32)t[4], H}; missing = false; }
-// a cell's trees. n: its part of the tables (Part), i, j, 1 dense | 2 only its fixed ones, how many fixed ones, of them in the far layer too; X: those; t, H: the outer
-// tile it's on (x0, z0, step, points and squares a side), or none. The instances (x, y, z, scale, variant, yaw), -1: it needs ground that isn't here. at: where they
+// a cell's trees. n: its part of the tables (Part), i, j, 1 dense | 2 only its fixed ones | 4 x its level, how many fixed ones, of them in the far layer too; X: those; t, H: the outer
+// tile it's on (x0, z0, step, points and squares a side), or none. The instances (x, y, z, scale, variant, yaw, share), -1: it needs ground that isn't here. at: where they
 // are, how many are in the far layer, how many near-only
 EX(woodsCell) int woodsCell(const i32* n, double dist, const double* X, const i32* start, const float* rd, const u8* cover, const double* t, const float* H, iptr* at) {
-  begin(n, start, rd, cover, t, H); n += 8; cell(n[0], n[1], n[2] & 1, n[2] & 2, dist, X, n[3], n[4]); at[0] = (iptr)O.d.p; at[1] = O.nBase; at[2] = O.nRest; return missing ? -1 : O.n; }
+  begin(n, start, rd, cover, t, H); n += 8; cell(n[0], n[1], n[2] & 1 ? 30 : n[2] >> 2, n[2] & 2, dist, X, n[3], n[4]); at[0] = (iptr)O.d.p; at[1] = O.nBase; at[2] = O.nRest; return missing ? -1 : O.n; }
 // a grass cell: at: where each kind's records and box are, and how many. 0: it needs ground that isn't here
 EX(grassCell) int grassCell(const i32* n, const double* cc, const i32* start, const float* rd, const u8* cover, iptr* at) { begin(n, start, rd, cover, 0, 0); grass(n[8], n[9], cc); for (int k = 0; k < 3; k++) { at[k * 3] = (iptr)B[k].r.p; at[k * 3 + 1] = (iptr)B[k].box; at[k * 3 + 2] = B[k].r.n / 12; } return !missing; }
-// the same over the place's own tables (woodsTables): how: 1 dense | 2 only its fixed ones
+// the same over the place's own tables (woodsTables): how: 1 dense | 2 only its fixed ones | 4 x its level (upTo_)
 EX(woodsMake) int woodsMake(int ci, int cj, double dist, int how, const double* X, int nX, int nFar, const double* t, const float* H, iptr* at) {
-  P = WDS.all; T = {}; if (H) T = {t[0], t[1], t[2], (i32)t[3], (i32)t[4], H}; missing = false; cell(ci, cj, how & 1, how & 2, dist, X, nX, nFar); P = {}; at[0] = (iptr)O.d.p; at[1] = O.nBase; at[2] = O.nRest; return missing ? -1 : O.n; } // (P: nothing here points into a place once it is done)
+  P = WDS.all; T = {}; if (H) T = {t[0], t[1], t[2], (i32)t[3], (i32)t[4], H}; missing = false; cell(ci, cj, how & 1 ? 30 : how >> 2, how & 2, dist, X, nX, nFar); P = {}; at[0] = (iptr)O.d.p; at[1] = O.nBase; at[2] = O.nRest; return missing ? -1 : O.n; } // (P: nothing here points into a place once it is done)
 EX(grassMake) int grassMake(int ci, int cj, const double* cc, iptr* at) { P = WDS.all; T = {}; missing = false; grass(ci, cj, cc); P = {}; for (int k = 0; k < 3; k++) { at[k * 3] = (iptr)B[k].r.p; at[k * 3 + 1] = (iptr)B[k].box; at[k * 3 + 2] = B[k].r.n / 12; } return !missing; }
 }

@@ -1,14 +1,16 @@
 // What makes the trees and the grass round the camera come: which cells are wanted, who makes the next (here, in what is left of the frame's share, or a stream worker, through the one queue:
 // queue.h), and their fixed trees. The cells and how they are drawn: grove.h; what grows in one: woods.h. src/flora.js is the page's side: it hands over the plants' models, the street trees' file
 // and the outer tiles, and does what living.h asks. A Flora is the session's, like its cells; its frame is run in the World's place, whose ground it stands on.
-//  - a cell near the camera has all its candidates (dense), a far one the first few of the same: nothing jumps when one goes dense
+//  - a cell near the camera has all its candidates (dense), a far one the first few of the same, those between them twice as many a level. Each tree has a distance of its own that it is seen from,
+//    and grows out of the ground there (grove.h far(), octimp_low.mat): a cell is at its level before any of the trees that level adds can be seen, so that no square of forest comes at once
 //  - fixed trees: a city's street trees (its survey: assets/real/<id>/trees.bin.gz), where the new roads' squares have their own planted trees those instead, and what is added by hand (palms).
 //    They come after the World is built, and their cells are made again with them
-//  - past the trees' own reach (Low: where the far canopy begins) cells have their street trees only
+//  - past the trees' own reach (where the far canopy has risen out of the ground) cells have their street trees only
 //  - a cell a worker can't make comes back, and is made here
 #pragma once
 #include "living.h"
 #include "grove.h"
+#include "canopy.h"
 #include "woods.h"
 #include "queue.h"
 #include "jobKinds.h"
@@ -34,7 +36,7 @@ struct Slots { Vec<const void*> p; Vec<i32> n, bytes; void add(const void* a, in
   u8* pack(int& len) { int o = (p.n * 8 + 15) & ~15; const int h = o; for (int k = 0; k < p.n; k++) if (n[k]) o = (o + n[k] * bytes[k] + 15) & ~15; u8* b = azero<u8>(o); i32* H = (i32*)b; int at = h; for (int k = 0; k < p.n; k++) if (n[k]) { H[k * 2] = at; H[k * 2 + 1] = n[k]; memcpy(b + at, p[k], n[k] * bytes[k]); at = (at + n[k] * bytes[k] + 15) & ~15; } len = o; return b; } };
 
 struct Flora {
-  Grove* G; Lawn* L; Tier T; double wl; i32 perf, planned, begun, missed, on, planted, far; double ax, ay, az, cellMs, R;
+  Grove* G; Lawn* L; Tier T; double wl; i32 perf, planned, begun, missed, on, planted, far; double ax, ay, az, cellMs, R, k, kAt;
   i32 nV, aged; float* size; double* tall; Row<i32> kinds[3]; // (size: a variant's crown and height for who stands too close, 0 a stone; tall: its height; kinds: the street species' variants: young, grown, old; aged 0: one list for all, in the second)
   Street S; Row<Fixed> fixed; i32 head[1024];
   queue::JobQueue* Q; i32 gen; Row<Job> jobs; Row<Back> backs;
@@ -78,12 +80,12 @@ struct Flora {
   // ---- cells made, here or by a worker
   // a cell's trees as they were made (D: n of them, its far ones first, those only seen near last), less those with no room among the decks and piers of the new roads
   void take(int k, int job, float* D, int n, int nBase, int nRest, int dense, int only) {
-    if (n && partRoom(D, n, size)) { int m = 0, a = 0, b = 0; for (int q = 0; q < n; q++) if (D[q * 6 + 3] != 0) { if (m != q) memcpy(D + m * 6, D + q * 6, 24); m++; a += q < nBase; b += q >= n - nRest; } n = m; nBase = a; nRest = b; }
+    if (n && partRoom(D, n, size)) { int m = 0, a = 0, b = 0; for (int q = 0; q < n; q++) if (D[q * woods::STRIDE + 3] != 0) { if (m != q) memcpy(D + m * woods::STRIDE, D + q * woods::STRIDE, woods::STRIDE * 4); m++; a += q < nBase; b += q >= n - nRest; } n = m; nBase = a; nRest = b; }
     AtHome a; G->put(k, job, D, n, nBase, nRest, dense, only);
   }
   void make(int k) {
     areset(); const grove::Cell c = G->C[k]; const Fixed& X = fixedOf(c.ci, c.cj); const int t = G->tileOf(c); double q[5]; const float* H = 0; if (t > 0) { const grove::Land& l = G->land.p[t - 1]; q[0] = l.x0; q[1] = l.z0; q[2] = l.st; q[3] = l.n; q[4] = l.segs; H = l.H; }
-    iptr at[3]; const int n = woods::woodsMake(c.ci, c.cj, c.dist, (c.want ? 1 : 0) | (c.only ? 2 : 0), X.d, X.n, X.far < 0 ? X.n : X.far, q, H, at); take(k, 0, (float*)at[0], (int)hi(n, 0), (int)at[1], (int)at[2], c.want, c.only);
+    iptr at[3]; const int n = woods::woodsMake(c.ci, c.cj, c.dist, c.want << 2 | (c.only ? 2 : 0), X.d, X.n, X.far < 0 ? X.n : X.far, q, H, at); take(k, 0, (float*)at[0], (int)hi(n, 0), (int)at[1], (int)at[2], c.want, c.only);
   }
   // the ground's own colour at the corners of cells (the picture's, on the page), and on the new roads' ground the grass that is painted there
   void colours(const int* k, int m, double* cc) {
@@ -109,7 +111,7 @@ struct Flora {
   }
   u8* treesJob(const int* k, int m, int& len) {
     Slots V; i32* c1 = anew<i32>(1); *c1 = m; V.add(c1, 1, 4); double* far = anew<double>(m);
-    for (int q = 0; q < m; q++) { const grove::Cell& c = G->C[k[q]]; i32* n = azero<i32>(13); V.add(n, 13, 4); rows(V, n, c.ci * CELL, c.cj * CELL, CELL, !c.only); const Fixed& X = fixedOf(c.ci, c.cj); n[8] = c.ci; n[9] = c.cj; n[10] = (c.want ? 1 : 0) | (c.only ? 2 : 0); n[11] = X.n; n[12] = X.far < 0 ? X.n : X.far; V.add(X.d, X.n * 4, 8); far[q] = c.dist; }
+    for (int q = 0; q < m; q++) { const grove::Cell& c = G->C[k[q]]; i32* n = azero<i32>(13); V.add(n, 13, 4); rows(V, n, c.ci * CELL, c.cj * CELL, CELL, !c.only); const Fixed& X = fixedOf(c.ci, c.cj); n[8] = c.ci; n[9] = c.cj; n[10] = c.want << 2 | (c.only ? 2 : 0); n[11] = X.n; n[12] = X.far < 0 ? X.n : X.far; V.add(X.d, X.n * 4, 8); far[q] = c.dist; }
     V.add(far, m, 8); return V.pack(len);
   }
   u8* grassJob(const int* k, int m, const double* cc, int& len) {
@@ -136,9 +138,10 @@ struct Flora {
     missed = 0; if (!L || !(how & DRAWN)) return; on = perf < 2 && y - hi(woods::heightAt(x, z), wl) < T.agl; if (!on) return; R = T.grass * (perf >= 1 ? 0.7 : 1); queue::Slice s = {p_clock(), GRASS_MS, AHEAD, (how & STEPPED) != 0}; if (s.step) for (grove::Plot& c : L->P) c.job = 0;
     int k[GRASS], m = 0, n; { AtHome a; n = L->look(x, z, R); } for (int q = 0; q < n; q++) { const int e = L->out.p[q]; if (Q && !s.step && !L->P[e].no && near(L->P[e])) { if (m < GRASS) k[m++] = e; continue; } if (!s.more(p_clock())) break; tufts(e); } if (m && !send(k, m, true)) missed = 1;
   }
-  // the camera there; canopy: how far off the far canopy begins; ms: this frame's share, NaN: as the budget has it
+  // the camera there; canopy: how far off the far canopy begins (INF: there is none); ms: this frame's share, NaN: as the budget has it
   void frame(double x, double y, double z, double canopy, double ms, int how, queue::Budget* B) {
-    const double k = perf >= 2 ? 0.6 : 1; if ((canopy < INF) != far) { far = canopy < INF; planned = 0; } if (!planned || (x - ax) * (x - ax) + (y - ay) * (y - ay) + (z - az) * (z - az) > MOVED * MOVED) { planned = 1; ax = x; ay = y; az = z; const double Rf = lo(T.far * k, canopy); AtHome a; G->plan(x, z, T.dense * k, Rf, S.file ? hi(Rf, STREET_R * k) : Rf); }
+    const double to = perf >= 2 ? 0.6 : 1; if (!k || !begun) k = kAt = to; k += clampd(to - k, -0.004, 0.004); if (ab(k - kAt) > 0.03 || (k == to && kAt != to)) planned = 0; // (less far where the frames are slow: over a hundred frames, not at once)
+    G->full = T.dense * k; G->end = lo((T.far + canopy::RISE) * k, canopy + canopy::RISE); if ((canopy < INF) != far) { far = canopy < INF; planned = 0; } if (!planned || (x - ax) * (x - ax) + (y - ay) * (y - ay) + (z - az) * (z - az) > MOVED * MOVED) { planned = 1; kAt = k; ax = x; ay = y; az = z; const double Rf = G->end + grove::AHEAD_M; AtHome a; G->plan(x, z, T.dense * k, Rf, S.file ? hi(Rf, STREET_R * k) : Rf); }
     // (the grass found every worker taken last frame: it asks before the trees, so the two take turns. With one worker to share, the trees asking first every frame, no grass came till every
     // tree was made: 10,000 cells, 16 a frame)
     const bool first = missed, stepped = how & STEPPED; if (first) grassFrame(x, y, z, how); const double t1 = p_clock();
@@ -156,7 +159,7 @@ struct Flora {
 EX(gnTier) const double* gnTier(int q) { return (const double*)&game::flora::TIERS[q]; }
 // n: the picture's detail, variants, whether the squares have trees of their own, street species: how many young, grown, old, whether by age, then their variants; v: a variant's crown, its height, 1 a stone
 EX(gnNew) game::flora::Flora* gnNew(grove::Grove* G, grove::Lawn* L, const i32* n, const double* v, double water) {
-  using namespace game; AtHome a; flora::Flora* F = (flora::Flora*)halloc(sizeof(flora::Flora)); memset((void*)F, 0, sizeof *F); F->G = G; F->L = L; F->T = flora::TIERS[n[0]]; F->nV = n[1]; F->planted = n[2]; F->aged = n[6]; F->wl = water; F->cellMs = 1; F->R = F->T.grass; memset(F->head, 255, sizeof F->head);
+  using namespace game; AtHome a; flora::Flora* F = (flora::Flora*)halloc(sizeof(flora::Flora)); memset((void*)F, 0, sizeof *F); F->G = G; F->L = L; F->T = flora::TIERS[n[0]]; G->base = F->T.base; G->cand = F->T.cand; for (G->top = 1; G->base * (1 << G->top) < G->cand;) G->top++; F->nV = n[1]; F->planted = n[2]; F->aged = n[6]; F->wl = water; F->cellMs = 1; F->R = F->T.grass; memset(F->head, 255, sizeof F->head);
   F->size = (float*)halloc(F->nV * 8 + 8); F->tall = (double*)halloc(F->nV * 8 + 8); for (int k = 0; k < F->nV; k++, v += 3) { F->tall[k] = v[1]; F->size[k * 2] = v[2] ? 0 : (float)v[0]; F->size[k * 2 + 1] = v[2] ? 0 : (float)v[1]; } const i32* s = n + 7; for (int q = 0; q < 3; q++) for (int k = 0; k < n[3 + q]; k++) F->kinds[q].push(*s++); return F;
 }
 EX(gnEnd) void gnEnd(game::flora::Flora* F) { F->end(); }

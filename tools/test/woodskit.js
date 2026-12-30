@@ -35,12 +35,12 @@ export class WoodsK {
     const E = K.E; if (TOLD.get(E) === this) return E; TOLD.set(E, this); const m = this.m, R = m.roads, C = m.cover, own = C && K.w?.real?.cover === C.of; E.areset(); E.woodsSet(...placeOf(m).map((A) => putIn(E, A, E.aalloc))); if (!K.mapped) mappedIn(E, m.mapped); /* (the World's own has them: worldK.js) */
     const keep = (A) => putIn(E, A, E.halloc); E.woodsTables(putIn(E, Int32Array.of(R.i0, R.j0, R.nI, R.nJ), E.aalloc), keep(R.start), keep(R.d instanceof Float32Array ? R.d : Float32Array.from(R.d)), C && !own ? keep(C.d) : 0); return E;
   }
-  // (tests) one cell. c: { ci, cj, d (m from the camera), only (its fixed trees only) }; X: its fixed trees (x, z, scale, variant each) or null, far: how many of them the far layer has
+  // (tests) one cell, dense (all of it), not, or a number: at that level (kern/woods.h upTo_). c: { ci, cj, d (m from the camera), only (its fixed trees only) }; X: its fixed trees (x, z, scale, variant each) or null, far: how many of them the far layer has
   // too (null: all); t: the outer tile it's on (ground.js sampleTile's) or null -> { data, n, nBase, nRest }; null: it needs ground this thread hasn't got
   cell(K, c, dense, X, far, t) {
     const E = this.on(K), nX = X ? X.length / 4 : 0; E.areset();
     const x = nX ? putIn(E, Float64Array.from(X), E.aalloc) : 0, h = t ? putIn(E, t.H, E.aalloc) : 0, q = t ? putIn(E, Float64Array.of(t.x0, t.z0, t.st, t.n, t.segs), E.aalloc) : 0, o = E.aalloc(16) >>> 0;
-    const k = E.woodsMake(c.ci, c.cj, c.d ?? 0, (dense ? 1 : 0) | (c.only ? 2 : 0), x, nX, far == null ? nX : Math.min(nX, far), q, h, o); if (k < 0) return null; const [d, nBase, nRest] = new Int32Array(E.memory.buffer, o, 3);
+    const k = E.woodsMake(c.ci, c.cj, c.d ?? 0, (typeof dense === 'number' ? dense << 2 : dense ? 1 : 0) | (c.only ? 2 : 0), x, nX, far == null ? nX : Math.min(nX, far), q, h, o); if (k < 0) return null; const [d, nBase, nRest] = new Int32Array(E.memory.buffer, o, 3);
     return { data: k ? outOf(E, Float32Array, d, k * STRIDE) : new Float32Array(0), n: k, nBase, nRest };
   }
   // a grass cell: cc: the ground's colour at its corners (x0 z0, x1 z0, x0 z1, x1 z1) -> its tufts, flowers and ferns, each as the
