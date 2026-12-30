@@ -36,7 +36,7 @@ enum { T_LOADING = 1, T_PHASE, T_BEGAN = 5, T_SHOT = 10, T_SAY = 11, T_PUT = 12 
 enum { AT_START = 1, WITH_ALL = 4, WITH_FOLK = 8, CLIFFS_FULL = 16, MORE = 1, WAITS = -1, FAILED = -2, WX = 32 }; const double SLICE = 12; // (placeWhole.h; WX: plSay's: its weather; SLICE: ms of a World's making a frame, one step at least)
 struct World { std::unique_ptr<Place> files; OnePlace* home = nullptr; std::string key; double t0 = 0; };
 struct Run {
-    void* B = nullptr; Pace* P = nullptr; Sortie* S = nullptr; Mixer* M = nullptr; RoState* read = nullptr; std::map<std::string, int> at; Ran out; Flying* F = nullptr; Figure* fig = nullptr; std::unique_ptr<World> W; bool building = false, stood = false, open = false, kept = false; int still = 3; double share = 0, draftAt = 0, words[4] = {}; std::string place, key, wanted; uint32_t load = 0, frames = 0, steps = 0, flights = 0; double ms = 0, asked = 0, mark[5] = {}; /* (asked: when the place was; mark: ms from then, records.h ready) */ std::string why, last;
+    void* B = nullptr; Pace* P = nullptr; Sortie* S = nullptr; Mixer* M = nullptr; RoState* read = nullptr; std::map<std::string, int> at; Ran out; Flying* F = nullptr; Figure* fig = nullptr; std::unique_ptr<World> W; bool building = false, made = false, stood = false, open = false, kept = false; int still = 3; double share = 0, draftAt = 0, words[4] = {}; std::string place, key, wanted; uint32_t load = 0, frames = 0, steps = 0, flights = 0; double ms = 0, asked = 0, mark[5] = {}; /* (asked: when the place was; mark: ms from then, records.h ready) */ std::string why, last;
     const double* held = nullptr; // (runEye)
     double& n(const char* k) { return ((double*)S)[at.at(k)]; }
     void tell(int what, double a = 0, double b = 0, double c = 0, const char* s = nullptr) { game_rnTell(S, what, a, b, c, s); }
@@ -55,19 +55,19 @@ struct Run {
     }
     void raise(std::unique_ptr<Place> P) {
         tell(P_LOAD == 0 ? T_PHASE : 0, P_WORLD, P_SETUP); W = std::make_unique<World>(); W->files = std::move(P); W->key = key; W->t0 = p_clock();
-        const double d[5] = {words[0], words[2], words[1]}; W->home = game_wmNew(W->files->data, int(n("tier")), dice(), d, AT_START | WITH_ALL | WITH_FOLK | (game_rnSees(S) & 4 ? CLIFFS_FULL : 0)); if (!W->home) { fail("no room for another World"); return; } building = true;
+        const double d[5] = {words[0], words[2], words[1]}; W->home = game_wmNew(W->files->data, int(n("tier")), dice(), d, AT_START | WITH_ALL | WITH_FOLK | (game_rnSees(S) & 4 ? CLIFFS_FULL : 0)); if (!W->home) { fail("no room for another World"); return; } building = true; made = false;
     }
     // the loading screen's bar and its line: only what has been counted (border/run.h load, wait)
     uint32_t programs = 0; /* (how many drawing programs there were when the flight began; + 1) */ static constexpr double NEW_ONES = 62; /* (how many more a flight needs: New York at Low; the bar goes by it, the line says only how many there are) */
     void paint() {
         const bool warm = n("warm") != 0; if (!warm && n("state") != 1) return; double in, all; filesComing(in, all); const bool comes = all - in > 2e5; double load, left = 0, of = 0; int what;
         if (warm) { const uint32_t p = gameShaders(); if (!programs) programs = p + 1; const uint32_t made = p + 1 - programs; load = std::min(1.0, made / NEW_ONES); what = n("waits") == 9 ? 13 : 0; of = made; }
-        else if (building) { load = game_wmFar(W->home); what = 12; } else { load = all > 1e6 ? 0.9 * in / all + 0.1 * share : share; what = 14; }
+        else if (building) { load = game_wmFar(W->home); what = made ? 13 : 12; } else { load = all > 1e6 ? 0.9 * in / all + 0.1 * share : share; what = 14; }
         if (comes && !warm) { what = 11; of = ceil(all / 1e6); left = of - floor(in / 1e6); } game_rnPaint(S, load, left, of, what);
     }
     // more of the World made (kern/placeWhole.h, which says what is not made yet)
     void more() {
-        const int k = game_wmMore(W->home, SLICE); if (k == FAILED) { fail(game_wmWhy(W->home)); return; } if (k == MORE || k == WAITS) return;
+        if (!made) { const int k = game_wmMore(W->home, SLICE); if (k == FAILED) { fail(game_wmWhy(W->home)); return; } made = k != MORE && k != WAITS; return; } /* (what follows holds this thread while the driver takes it all: the page is told a frame before) */
         game_worldIn(W->home); building = false; stood = true; ms = p_clock() - W->t0; const double* s = game_plSay(); out.home = W->home; out.place = W->files.get(); out.made_ = s; out.weather = (Weather*)uintptr_t(s[WX]); if (runDraws) runDraws(out, true); game_worldIn(nullptr); begin();
     }
     /* what flies: the design on the hangar's bench, or a stock one by number, where the flight's words say so (the tests) */
