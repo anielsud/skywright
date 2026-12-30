@@ -2,9 +2,11 @@
 // loads (src/bridges.js has the file's layout): assets/real/<id>/bridges.bin.gz for Medium and up, bridges-low.bin.gz for Low. They stand
 // round the decks of the stored squares (bridgeDeck.mjs) and on the ground: after new squares or a change to a bridge, run this again. (What is
 // stored was made at the tag old-roads, where the ground had the old roads' levels: made again now some feet, the tramway's towers most, move by up to 4 m.)
-//   node --import ./tools/test/node/setup.mjs tools/bake/bridges.mjs [place ...]
+//   node --import ./tools/test/node/setup.mjs tools/bake/bridges.mjs [--add] [place ...]      (--add: only MORE's bridges, onto the stored files)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { gunzipSync } from 'node:zlib';
 import { pack } from './pieces.mjs';
 import { traced, reaches } from './bridgeDetail.mjs';
 import { deckFits } from './bridgeDeck.mjs';
@@ -25,6 +27,12 @@ const TRAMS = { nyc: { from: [-5242.5, 5390.2], heights: [45, 76, 57], feet: [[3
 const SPANS = { nyc: {
   'Throgs Neck Bridge': { a: [4480.4, -6136.8], b: [4775.2, -5673.7], ya: 47.5, yb: 47.5, span: 549 },
   'Robert F. Kennedy Bridge': { a: [-3799.4, 1909.7], b: [-3525.6, 2055.4] }, 'Bronx–Whitestone Bridge': { a: [1678.6, -4617.4], b: [2203.7, -4288.7] } } };
+// Bridges osm.json's 'bridges' hasn't: tower to tower (the Bayonne's: foot to foot) by their piers on OpenStreetMap. They are added to the files as those were at the commit KEPT, whose own
+// models stay to the byte (made again on today's roads some of them move by up to 11 m): --add
+const KEPT = 'origin/main';
+const MORE = { nyc: [
+  { name: 'Verrazzano-Narrows Bridge', kind: 'suspension', tower: 211, width: 31, deck: 79, span: 1296, a: [-1557.5, 23115.5], b: [-2298.5, 24177.5], ya: 72, yb: 72, ends: [[-1328, 22788, 50], [-2520, 24496, 50]] },
+  { name: 'Bayonne Bridge', kind: 'arch', tower: 99, width: 24, deck: 68, span: 504, a: [-11006.8, 24373.3], b: [-10878.2, 24860.7], ya: 66, yb: 66, ends: [[-11014, 24344, 64], [-10871, 24890, 64]] }] };
 const CORNER = STREAMS.reduce((s, [, w]) => s + w, 0); // bytes a corner
 // a mesh writer's quads in the order of their level: each one's four corners as the file keeps them (a triangle: its last corner twice)
 function quadsOf(M) {
@@ -42,9 +50,11 @@ function quadsOf(M) {
 const box = (P, step, n) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const x = P[i * step + k]; b[k] = Math.min(b[k], x); b[k + 3] = Math.max(b[k + 3], x); } return b; };
 const same = (a, b) => a.length === b.length && a.every((q, i) => q.equals(b[i]));
 // low: Low's file, else the others'. What it holds: { H: its header, body, cuts }
-export async function bridgesOf(world, low, id) {
-  const bridges = world.real.osm.bridges.map((b) => ({ ...b, ...SPANS[id]?.[b.name] })), fits = await deckFits(id, bridges, reaches());
-  const osm = world.real.osm, H = { pq: PQ, meshes: [], cables: [], boxes: [] }, parts = [], cuts = []; let len = 0;
+// onto: a file to add MORE to (its bytes, unpacked), with nothing of its own made again
+export async function bridgesOf(world, low, id, onto) {
+  const bridges = onto ? MORE[id] : world.real.osm.bridges.map((b) => ({ ...b, ...SPANS[id]?.[b.name] })), fits = await deckFits(id, bridges, reaches());
+  const osm = world.real.osm, { H, parts, cuts } = onto ? kept(onto) : { H: { pq: PQ, meshes: [], cables: [], boxes: [] }, parts: [], cuts: [] }, had = onto && { lines: H.lines, lights: H.lights }; let len = onto ? parts[0].length : 0;
+  const floats = (at, n) => { const b = parts[0].subarray(at, at + n * 4); return Array.from(new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + n * 4))); };
   const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), at = len; parts.push(b, Buffer.alloc((4 - (b.length % 4)) % 4)); len += b.length + ((4 - (b.length % 4)) % 4); cuts.push(at); return at; };
   const lmAt = (boxes) => ({ w: world, boxes, fits, obox: (cx, cz, ux, uz, hl, hw, y0, y1) => [cx, y0, cz, y1 - y0, Math.hypot(hl, hw), ux, uz, hl, hw], deckAt: () => null });
   // levels: lists of quads, each drawn with those before it. The file has a stream's levels one after another: a tier opens, and sends, the first few of each
@@ -57,10 +67,10 @@ export async function bridgesOf(world, low, id) {
   const r3 = (v) => v.map((x) => Math.round(x * 1000) / 1000), keep = (boxes) => H.boxes.push(...boxes.map((b) => b.map((x) => Math.round(x * 1e6) / 1e6)));
   if (low) {
     // (the cantilever's truss is Medium's coarsest: the simple shape would leave it two gates)
-    const lp = [], boxes = []; for (const b of bridges) { const q = quadsOf(b.kind === 'cantilever' ? traced(lmAt(boxes), b, 1, [], []).M : lowBridge(lmAt(boxes), b, lp)); mesh(b.name, q.c, [q.levels.flat()]); }
+    const lp = had ? floats(had.lines.at, had.lines.n * 3) : [], boxes = []; for (const b of bridges) { const q = quadsOf(b.kind === 'cantilever' || b.kind === 'arch' ? traced(lmAt(boxes), b, 1, [], []).M : lowBridge(lmAt(boxes), b, lp)); mesh(b.name, q.c, [q.levels.flat()]); }
     keep(boxes); const L = Float32Array.from(lp); H.lines = { n: L.length / 3, at: put(L), box: box(L, 3, L.length / 3) };
   } else {
-    const lp = [], lc = [];
+    const lp = had ? floats(had.lights.pos, had.lights.n * 3) : [], lc = had ? floats(had.lights.col, had.lights.n * 3) : [];
     for (const b of bridges) {
       const boxes = [], none = [[], []], T = [1, 2, 3].map((tier) => traced(lmAt(tier === 3 ? boxes : []), b, tier, ...(tier === 3 ? [lp, lc] : none))); if (T.includes(null)) throw new Error(`${b.name}: nobody has traced it (bridgeDetail.mjs SPEC)`);
       // every tier's in one mesh: Medium has its first level, High that and two more of its own, Ultra all: what High's second has first in Ultra's
@@ -76,6 +86,7 @@ export async function bridgesOf(world, low, id) {
     }
     H.lights = { n: lp.length / 3, pos: put(Float32Array.from(lp)), col: put(Float32Array.from(lc)) };
   }
+  if (onto) return { H, body: Buffer.concat(parts), cuts };
   const tram = TRAMS[id], line = tram && osm.cables?.find(([, f]) => Math.hypot(f[0] - tram.from[0], f[1] - tram.from[1]) < 1)?.[1];
   if (tram) {
     if (!line || line.length !== (tram.heights.length + 2) * 2) throw new Error('the cable car’s line is not the one its towers were built for');
@@ -89,14 +100,20 @@ export async function bridgesOf(world, low, id) {
   }
   return { H, body: Buffer.concat(parts), cuts };
 }
+function kept(raw) {
+  const o = 8 + raw.readUInt32LE(4), H = JSON.parse(raw.subarray(8, o)), cuts = [];
+  for (const m of H.meshes) for (const [s, w] of STREAMS) cuts.push(m.at[s], ...m.n.map((e) => m.at[s] + e * 4 * w)); for (const c of H.cables) cuts.push(c.pos, c.nor, c.col, c.ix);
+  return { H, parts: [raw.subarray(o)], cuts };
+}
 export function fileOf({ H, body, cuts }) {
   let head = JSON.stringify(H); while (Buffer.byteLength(head) % 4) head += ' '; const h = Buffer.from(head), top = Buffer.alloc(8); top.write('SKBR'); top.writeUInt32LE(h.length, 4);
   return pack(Buffer.concat([top, h, body]), [8 + h.length, ...cuts.map((c) => c + 8 + h.length)]);
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { worldAt } = await import('../test/node/world.mjs');
-  for (const id of process.argv.slice(2).length ? process.argv.slice(2) : PLACES) for (const low of [true, false]) {
-    const { world } = await worldAt(id), B = await bridgesOf(world, low, id), z = fileOf(B), f = `assets/real/${id}/bridges${low ? '-low' : ''}.bin.gz`; writeFileSync(REPO + f, z);
+  const add = process.argv.includes('--add'), named = process.argv.slice(2).filter((a) => a !== '--add');
+  for (const id of named.length ? named : add ? Object.keys(MORE) : PLACES) for (const low of [true, false]) {
+    const f = `assets/real/${id}/bridges${low ? '-low' : ''}.bin.gz`, onto = add && gunzipSync(execFileSync('git', ['show', `${KEPT}:${f}`], { cwd: REPO, maxBuffer: 1 << 28 })), { world } = await worldAt(id), B = await bridgesOf(world, low, id, onto || undefined), z = fileOf(B); writeFileSync(REPO + f, z);
     console.log(`${f}: ${B.H.meshes.length} meshes, ${B.H.meshes.reduce((s, m) => s + m.n.at(-1) * 2, 0)} triangles, ${(B.body.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed`);
   }
 }
