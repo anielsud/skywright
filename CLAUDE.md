@@ -24,6 +24,7 @@ it) are in `tools/test/node/scenes.mjs`. **When you make a new one, add it there
    |---|---|---|
    | physics, damage, cameras, controls, scoring, where things are | a probe in Node | 2 to 5 s |
    | how something looks | `tools/test/goto.py`: one start, a list of many poses | 8 s, then 9 s a picture |
+   | what is far not looking like what is near | `tools/test/nearfar.py`: the same view by both sets of rules, side by side, and their mean colours | 2 to 4 min for four places |
    | the app's own C++ (not drawing) | `bash tools/native/app/run_test.sh OUT_DIR check` | no phone needed |
    | speed, sound, touch, how it feels | the tablet | one session for all the open questions |
 
