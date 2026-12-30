@@ -119,7 +119,8 @@ vertex {
             if (v3.z > v2.z) { vt = v2; v2 = v3; v3 = vt; }
             if (v2.z > v1.z) { vt = v1; v1 = v2; v2 = vt; }
             if (v3.z > v2.z) { vt = v2; v2 = v3; v3 = vt; }
-            float s = (v2.z - v3.z) / max(v1.z + v2.z - 2.0 * v3.z, 1e-4);
+            /* (only for a tree big enough on the screen for the snap to show, about 8 to 14 pixels: the second view is work for every corner of thousands of trees, 6 fps on the tablet if all have it) */
+            float s = (v2.z - v3.z) / max(v1.z + v2.z - 2.0 * v3.z, 1e-4) * smoothstep(0.005, 0.009, R / cDist);
             frameBasis(vw, bx, by);
             vec3 bxo = vec3(cy * bx.x - sy * bx.z, bx.y, sy * bx.x + cy * bx.z), byo = vec3(cy * by.x - sy * by.z, by.y, sy * by.x + cy * by.z);
             mat2 L1 = toView(v1.xy, N, bxo, byo);
@@ -128,7 +129,7 @@ vertex {
             if (s > 0.02) {
                 mat2 L2 = toView(v2.xy, N, bxo, byo);
                 /* its spoke that points the same way: seen from above, neighbouring views are turned a quarter or a half from each other */
-                int k2 = impK > 7 ? 8 : (impK + int(floor((atan(L2[0].y, L2[0].x) - atan(L1[0].y, L1[0].x)) / 0.785398 + 0.5)) + 16) % 8;
+                int k2 = impK > 7 ? 8 : (impK + int(floor(atan(L1[0].x * L2[0].y - L1[0].y * L2[0].x, dot(L1[0], L2[0])) / 0.785398 + 0.5)) + 8) % 8;
                 impS = mix(impS, spokeEnd(k2, row0 + int(v2.x + 0.5) * Ni + int(v2.y + 0.5), L2, cDist, position.y), s);
                 vec2 cell = vr.xy * N + v2.xy; vAlt = vec4((L2 * impS) * 0.5 + 0.5, cell.x + cell.y * materialParams.dims.x, s);
             }
