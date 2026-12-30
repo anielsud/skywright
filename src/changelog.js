@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.542.0', items: [
+    "Flights now start in the early golden hour, when each place looks its best. Move the time slider to choose your own.",
+  ] },
   { v: '1.541.0', items: [
     "Fixed streets and buildings turning yellow and red at High and Ultra quality, mostly in dull weather.",
   ] },

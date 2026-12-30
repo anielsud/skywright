@@ -1,6 +1,6 @@
 // The flight setup: place, who to fly with, time, moon, weather, how it flies, mode and start; FLY.
 import { LOCATIONS, WEATHER, REALISM, MODES } from './lists.js';
-import { kindOf, isLand, words, modeChoice, BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS } from './words.js';
+import { kindOf, isLand, words, modeChoice, BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS, bestHour } from './words.js';
 import { $, esc, ui } from './ui.js';
 
 // Moon phase choices for the flight: [id, label, moon age in days (null = today's real phase)]
@@ -9,7 +9,7 @@ export const MOONS = [['real', 'Tonight’s real moon', null], ['full', 'Full', 
 // flightCfg: the choices, changed here and read by the flight
 // online: whether others can be flown with here
 export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFlight, online = true }) {
-  function timeLabel(t) { const h = Math.floor(t), mm = Math.round((t - h) * 60); const lab = t < 5 || t > 20.5 ? 'Night' : t < 7.5 ? 'Dawn' : t < 11 ? 'Morning' : t < 15 ? 'Midday' : t < 18 ? 'Afternoon' : 'Sunset'; return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${lab}`; }
+  function timeLabel(t) { const h = Math.floor(t), mm = Math.round((t - h) * 60); const lab = t < 5 || t > 20.5 ? 'Night' : t < 7.5 ? 'Dawn' : t < 11 ? 'Morning' : t < 15 ? 'Midday' : t < 17 ? 'Afternoon' : t < 17.75 ? 'Golden hour' : 'Sunset'; return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${lab}`; }
   if (LOCATIONS[flightCfg.location]?.hidden || !LOCATIONS[flightCfg.location]) flightCfg.location = 'islands'; // hidden/removed places move to Bora Bora
   // the ground start's name in the flight setup: where this vehicle will really start (see buildFlight)
   function groundStartLabel(s, loc) { return s.vertical ? 'On the launch pad' : s.heli && LOCATIONS[loc]?.rooftop ? 'On the rooftop helipad' : 'On the runway'; }
@@ -34,6 +34,7 @@ export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFligh
     const last = LS.get('lastSight', {}), was = last[flightCfg.location] ?? -1, n = was < 0 || L.length < 2 ? Math.floor(Math.random() * L.length) : (was + 1 + Math.floor(Math.random() * (L.length - 1))) % L.length; LS.set('lastSight', { ...last, [flightCfg.location]: n }); return n;
   }
   function flightModal() {
+    bestHour(flightCfg);
     const s = hangar.stats, kind = kindOf(s), W = words(kind);
     const m = ui.modal(`
     <h2>${W.ready}: ${hangar.design.name}</h2>
@@ -65,7 +66,8 @@ export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFligh
     pick('loc', 'location'); pick('w', 'weather'); pick('r', 'realism'); pick('m', 'mode'); pick('s', 'start'); pick('ls', 'landStart'); pick('bs', 'boatStart'); pick('moon', 'moon');
     showSights(); el.querySelectorAll('[data-ls], [data-loc]').forEach((b) => b.addEventListener('click', showSights)); // (after pick's own: what was chosen is known)
     el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const r = el.querySelector('[data-s="runway"]'); if (r) r.textContent = groundStartLabel(s, flightCfg.location); })); // (a helicopter in New York: the rooftop helipad)
-    el.querySelector('#time').addEventListener('input', (e) => { flightCfg.time = +e.target.value; el.querySelector('#tlab').textContent = timeLabel(flightCfg.time); });
+    el.querySelector('#time').addEventListener('input', (e) => { flightCfg.time = +e.target.value; flightCfg.hourSet = true; el.querySelector('#tlab').textContent = timeLabel(flightCfg.time); });
+    el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { el.querySelector('#time').value = bestHour(flightCfg); el.querySelector('#tlab').textContent = timeLabel(flightCfg.time); })); // (each place at its best, till an hour is chosen)
     // ----- online sessions: everyone at a location flies together unless they pick "Alone" -----
     const list = el.querySelector('#mp-list');
     const renderOnline = () => {
