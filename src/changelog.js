@@ -2,6 +2,14 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.548.0', items: [
+    "The stunt park's loop has a stronger boost and guard rails, so you can make it all the way round.",
+    "Hit a barrier and you bump off it, instead of leaping into the air.",
+    "Steering is calmer in the air on small jumps, and nobody strolls through the stunt park any more.",
+  ] },
+  { v: '1.547.0', items: [
+    "Forests stay thick when you see them from far away, instead of thinning out to scattered trees.",
+  ] },
   { v: '1.546.0', items: [
     "New York's far blocks have the colours they have close up: they no longer turn lighter as you fly towards them.",
   ] },

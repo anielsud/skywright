@@ -13,7 +13,7 @@ import { putIn } from '../../src/kernMod.js';
 import { blockAt, handIn, handOut, happenings, into, kidOf, lent, handsOf } from '../../src/flightK.js';
 import { SPACES, VOICES } from '../../src/soundClips.js';
 
-export const SURFS = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow'], GEARS = ['wheel', 'skid', 'float']; const OVER = ['', 'pieces', 'crashed', 'landing', 'under'];
+export const SURFS = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow', 'rail'], GEARS = ['wheel', 'skid', 'float']; const OVER = ['', 'pieces', 'crashed', 'landing', 'under'];
 const SOUNDS = ['splash', 'impact', 'chirp', 'crack', 'glass', 'bird', 'explosion', 'rotate', 'move', 'step']; // (S_*)
 const engSound = (e) => (e.type === 'rotor' ? 'rotor' : e.sound);
 export const engineKinds = (ac) => [...new Set(ac.parts.filter((p) => p.alive && p.engine && engSound(p.engine)).map((p) => engSound(p.engine)))];

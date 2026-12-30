@@ -194,11 +194,14 @@ export class Site {
   // a polygon cross-section [[a, h], ...] (counter-clockwise) swept along frames [{ p, b, n }] (b: across, n: up)
   extrude(geo, frames, poly, colorOf, type, depth) {
     const E = poly.length;
+    // which way a face looks at a frame: square to the way the deck runs there (which needn't be square to b), curl and all. (Off by the deck's slant, it would push whatever leans on it back, or along)
+    const up = (F, a, h) => (h > 0 ? h * (F.rise ?? 1) : h) + (F.curl ? F.curl(a) : 0);
+    const out = (F, a0, h0, a1, h1) => { const k = (a, h) => up(F, a, h), across = F.b.clone().multiplyScalar(a1 - a0).addScaledVector(F.n, k(a1, h1) - k(a0, h0)), o = across.cross(F.t).normalize(), flat = F.b.clone().multiplyScalar(h1 - h0).addScaledVector(F.n, a0 - a1); const s = (o.dot(flat) < 0 ? -1 : 1) * 1024; return V(Math.round(o.x * s), Math.round(o.y * s), Math.round(o.z * s)).multiplyScalar(1 / 1024); }; // (rounded: it packs)
     for (let e = 0; e < E; e++) {
-      const [a0, h0] = poly[e], [a1, h1] = poly[(e + 1) % E], l = Math.hypot(a1 - a0, h1 - h0), oa = (h1 - h0) / l, oh = -(a1 - a0) / l;
+      const [a0, h0] = poly[e], [a1, h1] = poly[(e + 1) % E];
       for (let i = 0; i < frames.length - 1; i++) {
-        const F0 = frames[i], F1 = frames[i + 1], P = (F, a, h) => F.p.clone().addScaledVector(F.b, a).addScaledVector(F.n, h + (F.curl ? F.curl(a) : 0)); /* (curl: how much higher than its middle it is, a across) */
-        const o0 = F0.b.clone().multiplyScalar(oa).addScaledVector(F0.n, oh), o1 = F1.b.clone().multiplyScalar(oa).addScaledVector(F1.n, oh);
+        const F0 = frames[i], F1 = frames[i + 1], P = (F, a, h) => F.p.clone().addScaledVector(F.b, a).addScaledVector(F.n, up(F, a, h)); /* (curl: how much higher than its middle it is, a across; rise: how much of its rails is up yet) */
+        const o0 = out(F0, a0, h0, a1, h1), o1 = out(F1, a0, h0, a1, h1);
         this.quad(geo, P(F0, a0, h0), P(F0, a1, h1), P(F1, a1, h1), P(F1, a0, h0), colorOf(i, e), type == null ? null : [type(e), depth(e)], o0.clone().add(o1), [o0, o0, o1, o1]);
       }
     }

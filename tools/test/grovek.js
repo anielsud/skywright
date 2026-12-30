@@ -2,6 +2,7 @@
 // loops over every cell say: which cells there are; the models, the nearer pictures and the chunks as a renderer ends up with them (tapecore.js: every
 // tree drawn once, in blocks whose boxes hold it, nothing the renderer would refuse, nothing left behind); what is hit; the ground moved under them;
 // cells that come back from a worker late; the grass. Made-up trees: no place needed.
+import { readFileSync } from 'node:fs';
 import { GroveK, LawnK } from '../../src/groveK.js';
 import { noWorld } from '../../src/worldK.js';
 import { putIn } from '../../src/kernMod.js';
@@ -10,7 +11,7 @@ import '../../src/gfx/layers/flora.js';
 import { pageCore, inUse } from './node/pagecore.mjs';
 import { CELL, STRIDE, TUFT } from '../../src/woodsK.js';
 const MOST = 32767, AHEAD = CELL * 0.7072 + 150, NEAR_ONLY = 800 + AHEAD; // (kern/grove.h AHEAD_M, STREET_NEAR)
-export const nodeSuite = { files: ['kern/grove.h', 'kern/flora.h', 'kern/trees.h', 'kern/pen.h', 'kern/setup.h', 'src/groveK.js', 'src/gfx/stageK.js', 'src/gfx/layers/flora.js', 'tools/test/node/pagecore.mjs', 'src/gfx/pen.js', 'tools/test/tapecore.js', 'src/flora.js', 'tools/test/grovek.js'], headless: true };
+export const nodeSuite = { files: ['kern/grove.h', 'gfx/materials/include/wood_far.glsl', 'kern/flora.h', 'kern/trees.h', 'kern/pen.h', 'kern/setup.h', 'src/groveK.js', 'src/gfx/stageK.js', 'src/gfx/layers/flora.js', 'tools/test/node/pagecore.mjs', 'src/gfx/pen.js', 'tools/test/tapecore.js', 'src/flora.js', 'tools/test/grovek.js'], headless: true };
 export const cases = () => [{ id: 'low' }, { id: 'ultra' }, { id: 'late' }, { id: 'grass' }, { id: 'turns' }, { id: 'made' }, { id: 'comes', tier: 'low' }, { id: 'comes', tier: 'medium' }, { id: 'comes', tier: 'ultra' }];
 const rnd = (s) => () => { s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0; return ((s ^ (s >>> 13)) >>> 0) / 4294967296; };
 const LOOKS = [{ R: 4, H: 18, bR: 10, bY: 9, hit: true, small: false }, { R: 3, H: 12, bR: 7, bY: 6, hit: true, small: false }, { R: 1, H: 1.5, bR: 1.5, bY: 0.7, hit: false, small: true }, { R: 1.4, H: 0.9, bR: 1.6, bY: 0.4, hit: false, small: true }];
@@ -84,6 +85,9 @@ async function comes(tier, add) {
 export async function runCase(c) {
   const out = [], add = (n, why, ok) => out.push({ name: `${c.id}: ${n}`, ok: !why, why: String(why || ok || '') });
   if (c.id === 'comes') return comes(c.tier, add).then(() => out);
+  /* (as fewer trees are drawn the rest widen (wood_far.glsl), by the share there is where a tree of that share goes (falls): a wood covers as much from afar, till they are as wide as they may be) */
+  if (c.id === 'low') { const t = readFileSync(new URL('../../gfx/materials/include/wood_far.glsl', import.meta.url), 'utf8'), power = +/pow\(max\(D \/ full, 1\.0\), ([\d.]+)\)/.exec(t)[1], most = +/WOOD_WIDE = ([\d.]+)/.exec(t)[1]; let w = '';
+    for (const share of [0.9, 0.6, 0.4, 0.25]) { const wide = Math.min(share ** (-3 / 16 * power), most), covers = share * wide * wide; if (Math.abs(covers - 1) > 0.01 && wide < most) w = `where ${share} of the trees are drawn they cover ${covers.toFixed(2)}`; } add('a wood covers as much where fewer of its trees are drawn', w || (most < 1.9 ? `${most} times as wide at most` : '')); }
   if (c.id === 'turns') return turns(add).then(() => out);
   if (c.id === 'low' || c.id === 'ultra') {
     const U = c.id === 'ultra', T = U ? { reach: 9000, lo: 700, near: 220, models: 1200, tile: 5500 } : { reach: 5000, lo: 150, near: 0, tile: 5500 }, K = U ? 60 : 40, Rd = U ? 3000 : 2500, G = new GroveK(LOOKS, T), MID = U ? 300 : 70, bad = {}, b = (k, w) => { if (w) bad[k] ||= w; }; G.mid(MID);

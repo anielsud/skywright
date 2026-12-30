@@ -16,7 +16,7 @@ import { asked } from './doors.js';
 import { textAt } from './placeK.js';
 import { FACADES } from './facades.js';
 
-export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow']; // (kern/world.h T_*; the first five collide.js SURFACES)
+export const SURF = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow', 'rail']; // (kern/world.h T_*)
 const F = (...v) => Float64Array.from(v), I = (...v) => Int32Array.from(v), NONE = { H: null };
 
 export class WorldK extends GroundK {

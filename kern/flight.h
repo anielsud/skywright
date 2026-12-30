@@ -159,7 +159,8 @@ struct Flight {
   double steerAngle(int k = -1) const {
     const Wheel* W = k >= 0 ? A.Wh + k : 0; if (!h.isCar) return -(W && W->tz > com.z ? -1 : 1) * h.yaw * 0.55 * clampd(1 - h.airspeed / 45, 0.15, 1); if (h.isBike) return h.bSteer;
     const double s = h.hasStunt ? len(v) : hyp2(v.x, v.z), L = h.wheelbase, turn = h.hasD ? (h.antiRoll >= 1 ? h.turnG * GR : lo(h.turnG * GR, h.rollG / (1 - h.antiRoll) * 0.8)) : h.cornerG;
-    const double cg = turn + (h.hasStunt ? GR * ftan(lo(1.3, facos(cl1(h.stunty)))) : 0), th = -cmd() * lo(0.6, jatan(L * cg / hi(1, s * s))); if (!W || !W->hasL) return th; const double sn = fsin(th); return jatan((W->L * sn) / (L * fcos(th) + W->xo * sn));
+    /* (on a banked turn or a wall it can turn tighter than its tyres alone would let it: by how far it leans to one side. Over the top of a loop it leans to neither) */
+    const double cg = turn + (h.hasStunt ? GR * ftan(lo(1.3, fasin(ab(cl1(rot({1, 0, 0}, q).y))))) : 0), th = -cmd() * lo(0.6, jatan(L * cg / hi(1, s * s))); if (!W || !W->hasL) return th; const double sn = fsin(th); return jatan((W->L * sn) / (L * fcos(th) + W->xo * sn));
   }
   void carAssist(V3& T) {
     if (h.yawHelp == 0) return; int n = 0; for (int i = 0; i < A.np; i++) if (A.P[i].alive) for (int k = A.P[i].w0; k < A.P[i].w1; k++) n += A.Wh[k].contact != 0; if (n < 2) return;
@@ -308,16 +309,19 @@ struct Flight {
   }
   void contacts(double dt) {
     if (x.y - h.radius > envTop(x.x, x.z) + 2) { h.onGround = h.hasStunt = 0; for (int k = 0; k < A.nw; k++) A.Wh[k].contact = A.Wh[k].comp = 0; return; }
-    const V3 down = rot({0, -1, 0}, q); bool anyWheel = false, land = false; double maxPen = 0; int nW = 0, nDrive = 0, nStunt = 0, nHeld = 0; V3 held = {0, 1, 0}; for (int i = 0; i < A.np; i++) { const Part& p = A.P[i]; if (p.alive && p.gear && (h.gearT > 0.95 || !p.retract)) for (int k = p.w0; k < p.w1; k++) { nW++; nDrive += A.Wh[k].drive != 0; } }
+    const V3 down = rot({0, -1, 0}, q), v0 = v, w0 = wW; bool anyWheel = false, land = false; double maxPen = 0; int nW = 0, nDrive = 0, nStunt = 0, nHeld = 0; V3 held = {0, 1, 0}; for (int i = 0; i < A.np; i++) { const Part& p = A.P[i]; if (p.alive && p.gear && (h.gearT > 0.95 || !p.retract)) for (int k = p.w0; k < p.w1; k++) { nW++; nDrive += A.Wh[k].drive != 0; } }
     const double kB = (h.mass * GR) / (0.09 * hi(2, nW)), cB = 2 * sq(kB * h.mass / hi(2, nW)) * 0.6; V3 sN = {0, 0, 0}, push = {0, 0, 0}; double sPen = 0, rollM = 0; const V3 fwdC = rot({0, 0, -1}, q); (void)down;
     for (int i = 0; i < A.np; i++) {
       const Part& p = A.P[i]; if (!p.alive || !p.gear) continue; const bool usable = !p.retract || h.gearT > 0.95;
       for (int k = p.w0; k < p.w1; k++) {
-        Wheel& W = A.Wh[k]; W.contact = 0; if (!usable) continue; const V3 top = at(V(W, t)), dn = rot(V(W, d), q); const double L = W.len + W.r; const At g = envUnder(top, dn, L); const bool water = g.type == T_WATER; if (water && h.isBoat && !W.flt) continue; const double comp = L - g.d; W.comp = clampd(comp, 0, W.len * 0.6); if (comp <= 0) continue;
+        Wheel& W = A.Wh[k]; W.contact = 0; if (!usable) continue; const V3 top = at(V(W, t)), dn = rot(V(W, d), q); const double L = W.len + W.r; At g = envUnder(top, dn, L); const bool water = g.type == T_WATER; if (water && h.isBoat && !W.flt) continue;
+        /* (what it would stand on is over the strut's own top: it has gone into a wall or a rail from the side, and is stopped by it there) */
+        if (g.built && g.d < 0) if (const At s = envHull(x, top); s.built && top.y < s.h && -dot(dn, s.n) < 0.7) { contact(top, s, 0, s.type == T_RAIL ? 0.04 : 0.3); if (s.h - top.y > sPen) { sPen = s.h - top.y; push = s.n; } g = envUnder(top + s.n * (s.h - top.y + 0.02), dn, L); if (g.built && g.d < 0) continue; } // (and it stands on what is beside it)
+        const double comp = L - g.d; W.comp = clampd(comp, 0, W.len * 0.6); if (comp <= 0) continue;
         W.contact = 1; anyWheel = true; if (!water) land = true; if (g.built) { sN = sN + g.n; nStunt++; } const V3 pt = top + dn * g.d, rr = pt - x, vp = velAt(rr); const double vn = dot(vp, g.n), limit = p.limit * h.gearMult * (water && !W.flt ? 0.5 : 1);
         if (-vn > limit && !W.flt) { h.gearCollapses++; FL.CAUSE = {C_HARD, -vn, limit, (double)g.type, (double)g.built}; ev(V_COLLAPSE, i); Ev& e = ev(V_IMPACT, i); put(e.a, pt); e.a[3] = -vn; e.a[4] = g.type; breakPart(i, Y_GEAR); FL.CAUSE = {}; break; }
         if (-vn > 1.2 && !W.was) { Ev& e = ev(V_TOUCH, i); put(e.a, pt); e.a[3] = -vn; e.a[4] = water; e.a[5] = W.flt; }
-        double N = kB * lo(comp, W.len * 0.7) - cB * vn; if (comp > W.len * 0.7) N += kB * 20 * (comp - W.len * 0.7); N = hi(0, N);
+        double N = kB * lo(comp, W.len * 0.7) - cB * vn; if (comp > W.len * 0.7) N += hi(0, lo(kB * 20 * (comp - W.len * 0.7), (0.5 - dot(v0 + cross(w0, rr), g.n)) / (eff(rr, g.n) * dt) - N)); N = hi(0, N); /* (its bump stop: it stops the wheel and lets it out at a walking pace, never throws it. By how they all moved before any was seen to: the first no more than the last) */
         V3 f = {0, 0, -1}; if (W.steer) { const double a = steerAngle(k); f = {-fsin(a), 0, -fcos(a)}; } f = rot(f, q); f = unit(f + g.n * -dot(f, g.n)); const V3 l = unit(cross(g.n, f)); const double vf = dot(vp, f), vl = dot(vp, l); double mR = g.type == T_GRASS ? 0.05 : 0.025, mL = 0.9;
         if (W.brake) mR += hi(h.brake, h.svcBrake) * (h.isBike ? 0.95 : 0.65); const double hand = h.isCar && h.hand > 0 && W.tz > com.z ? h.hand : 0; const bool D = h.hasD; const double drift = D && hand && h.drift > 0 && ab(vf) > 5 ? h.drift : 0; if (D && !W.flt && !water) mL = h.latMu * (g.type == T_GRASS || g.type == T_SAND ? 0.85 : 1);
         if (drift) { mR += hand * 0.1; mL *= 1 - 0.7 * hand * drift; } else if (hand) { mR += hand * 0.6; mL *= 1 - 0.5 * hand; } const bool lock = D && !h.abs && W.brake && hi(h.brake, h.svcBrake) > 0.75 && ab(vf) > 2; if (lock) mL *= 0.35;
@@ -326,7 +330,7 @@ struct Flight {
         if (D && h.tc && tot > cap) { const double room = hi(sq(hi(0, cap * cap - Fy * Fy)), cap * 0.35); Fx = clampd(Fx, -room, room); if (hyp2(Fx, Fy) > cap) Fy *= sq(hi(0, cap * cap - Fx * Fx)) / ab(Fy); } else if ((Fd || hand || (D && Ff)) && tot > cap) { Fx *= cap / tot; Fy *= cap / tot; }
         if (D && h.antiRoll) rollM += dot(cross(rr, f * Fx + l * Fy), fwdC); impulse(rr, (g.n * N + f * Fx + l * Fy) * dt); W.spin += vf / hi(0.1, W.r) * dt; W.vf = vf; W.slip = ab(vl); if (W.brake && !W.flt && !water && hi(h.brake, h.svcBrake) > 0.5) { nHeld++; held = g.n; }
         if (W.drive) { const double want = nDrive ? h.driveF / nDrive * (water ? 0.15 : 1) : 0, used = ab(Fx - Ff) + 1; W.spinX = want * vf >= -0.5 * ab(want) && ab(want) > used * 1.05 ? lo(3, ab(want) / used - 1) * (D && h.tc ? 0.08 : 1) : 0; W.locked = lock || (hand > 0.5 && !drift); }
-        int kd = water ? (ab(vf) > 3 && rnd() < 0.3 ? V_SPRAY : -1) : W.locked && ab(vf) > 2 && rnd() < 0.35 ? V_SKID : g.type != T_RUNWAY && ab(vf) > 8 && rnd() < 0.06 ? V_DUST : -1; if (kd >= 0) { Ev& e = ev(kd); put(e.a, pt); e.a[3] = ab(vf); e.a[4] = g.type; }
+        int kd = water ? (ab(vf) > 3 && rnd() < 0.3 ? V_SPRAY : -1) : W.locked && ab(vf) > 2 && rnd() < 0.35 ? V_SKID : g.type != T_RUNWAY && g.type != T_RAIL && ab(vf) > 8 && rnd() < 0.06 ? V_DUST : -1; if (kd >= 0) { Ev& e = ev(kd); put(e.a, pt); e.a[3] = ab(vf); e.a[4] = g.type; }
       }
       for (int k = p.w0; k < p.w1; k++) A.Wh[k].was = A.Wh[k].contact;
     }
@@ -336,10 +340,10 @@ struct Flight {
     struct Pt { double impact, thr, slide; V3 pt, n; i32 surf, built; i32 ord, sord; }; Pt* HT = (Pt*)__builtin_alloca(A.np * sizeof(Pt)); for (int i = 0; i < A.np; i++) { HT[i].ord = HT[i].sord = -1; HT[i].slide = 0; } int nHit = 0, nSl = 0; bool inWater = false;
     for (int i = 0; i < A.np; i++) {
       const Part& p = A.P[i]; if (p.alive) for (int k = p.h0; k < p.h1; k++) {
-        const V3 pt = at(A.H[k]); if (pt.y > x.y + 50) continue; const At g = envHull(x, pt); if (pt.y > g.h) continue; const bool water = g.type == T_WATER, slick = g.type == T_SLICK; if (water && h.isBoat) continue; const Touch t = contact(pt, g, water ? 0 : 0.12, water ? 0.12 : slick ? 0.04 : g.type == T_RUNWAY ? 0.4 : 0.55); if (!t.hit) continue;
+        const V3 pt = at(A.H[k]); if (pt.y > x.y + 50) continue; const At g = envHull(x, pt); if (pt.y > g.h) continue; const bool water = g.type == T_WATER, slick = g.type == T_SLICK, rail = g.type == T_RAIL; if (water && h.isBoat) continue; const Touch t = contact(pt, g, water || rail ? 0 : 0.12, water ? 0.12 : slick || rail ? 0.04 : g.type == T_RUNWAY ? 0.4 : 0.55); if (!t.hit) continue;
         if (g.built) { if (t.pen > sPen) { sPen = t.pen; push = g.n; } } else maxPen = hi(maxPen, t.pen); const double im = -t.vn, thr = (water ? 9 : 4.5) * h.crashMult; Pt& o = HT[i];
         if (im > thr * 0.6 && (o.ord < 0 || o.impact < im)) { if (o.ord < 0) o.ord = nHit++; o.impact = im; o.thr = thr; o.pt = pt; o.n = g.n; o.surf = g.type; o.built = g.built; }
-        if (t.vt > 4 && !water && !slick) { if (o.sord < 0) o.sord = nSl++; o.slide = hi(o.slide, t.vt); if (rnd() < 0.08) { Ev& e = ev(V_SCRAPE); put(e.a, pt); e.a[3] = t.vt; e.a[4] = g.type; } }
+        if (t.vt > 4 && !water && !slick) { if (o.sord < 0) o.sord = nSl++; if (!rail) o.slide = hi(o.slide, t.vt); if (rnd() < 0.08) { Ev& e = ev(V_SCRAPE); put(e.a, pt); e.a[3] = t.vt; e.a[4] = g.type; } }
         if ((water || slick) && (t.vt > 3 || im > 2) && rnd() < 0.15) { Ev& e = ev(V_SPRAY); put(e.a, pt); e.a[3] = hi(t.vt, im); } if (water) inWater = true;
       }
     }

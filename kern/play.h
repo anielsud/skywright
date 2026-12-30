@@ -101,7 +101,7 @@ struct Play {
       switch (kind) {
         case V_TOUCH: if (e.a[4] != 0 || e.a[5] != 0) { fx->splash(p, s * 3); sound(S_SPLASH, 0.4, p); } else { fx->tire(p); sound(S_CHIRP, lo(1.5, s / 2), p); } break;
         case V_SPRAY: fx->spray(p, s); break;
-        case V_SKID: if (surf == T_RUNWAY) fx->tire(p); else fx->dust(p, v, dusty(surf), 2); break;
+        case V_SKID: if (surf == T_RUNWAY || surf == T_RAIL) fx->tire(p); else fx->dust(p, v, dusty(surf), 2); break;
         case V_DUST: fx->dust(p, v, dusty(surf), 1); break;
         case V_SCRAPE: if (surf != T_WATER) { fx->sparks(p, v, 4); fx->dust(p, v, dusty(surf), 2); } scrapeT = 0.2; scrape = s; break;
         case V_IMPACT: {

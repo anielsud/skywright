@@ -11,7 +11,7 @@
 #include "ground.h"
 #include "vec.h"
 namespace game { /* (its own names: the ground's module holds the road builder's too) */
-enum { T_RUNWAY, T_SAND, T_ROCK, T_GRASS, T_SLICK, T_WATER, T_SNOW }; // (the first five: collide.js SURFACES)
+enum { T_RUNWAY, T_SAND, T_ROCK, T_GRASS, T_SLICK, T_WATER, T_SNOW, T_RAIL }; // (collide.js SURFACES; a rail: smooth steel a body slides along, unhurt)
 static const V3 UP = {0, 1, 0};
 
 // Calls out to the page. It can call back in for work of its own, which starts the arena
@@ -167,6 +167,8 @@ static bool squareHit(V3 a, V3 b, Hit& h) {
   if (!MAP.on) return false; const V3 e = b - a; const double L = len(e); if (L < 1e-6) return false; const V3 d = e * (1 / L); squares::Hit s; const bool any = squares::ray(&a.x, &d.x, L, true, s); if (placed::Hit p; placed::ray(&a.x, &d.x, any ? s.t : L, p)) { h.n = {p.n[0], p.n[1], p.n[2]}; h.t = -dot(b - (a + d * p.t), h.n); h.type = T_RUNWAY; return h.t > 0; } if (!any) return false;
   h.n = {s.n[0], s.n[1], s.n[2]}; h.t = -dot(b - (a + d * s.t), h.n); h.type = squares::KINDS[s.kind].on; return h.t > 0;
 }
+// the stunt park's own grounds, where nobody of the city's walks: its middle, its turn, how far it reaches either way
+struct Offlimits { i32 on; double x, z, cs, sn, hx, hz; bool has(double px, double pz) const { const double dx = px - x, dz = pz - z; return on && ab(dx * cs - dz * sn) < hx && ab(dx * sn + dz * cs) < hz; } }; static Offlimits OFFLIMITS;
 static bool surfPoint(V3 p, Hit& h) { for (int k = 0; k < WLD.nsh; k++) if (shapePoint(*WLD.sh[k], p, h)) return true; return false; }
 // what a wheel strut from top along down (unit) stands on within reach: the ground, or a structure's face where that is nearer (not a
 // face nearly side-on to the strut, a step's riser: the hull's points meet those). d: along the strut to it

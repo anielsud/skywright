@@ -302,7 +302,7 @@ struct Mixer {
   // -> whether the recording for this surface is loaded. A bed starts only once it's first heard (the page's part)
   bool ground(int surf, bool water, double gs, double amt, int gear) {
     static const int BED[4] = {SC_roll_runway, SC_roll_grass, SC_roll_dirt, SC_roll_snow}; static const double LEVEL[4] = {2, 1.9, 2, 2.1}, ROUGH[7] = {0.03, 0.4, 1.2, 0.5, 0.4, 0.4, 0.25}; // (kern/world.h T_*)
-    const int want = water ? -1 : surf == T_RUNWAY ? 0 : surf == T_SAND || surf == T_ROCK ? 2 : surf == T_SNOW ? 3 : 1; const double rate = (surf == T_SAND ? 0.85 : surf == T_ROCK ? 1.1 : surf == T_SNOW ? 0.9 : 1) * (0.6 + lo(gs, 60) / 100);
+    const int want = water ? -1 : surf == T_RUNWAY || surf == T_RAIL ? 0 : surf == T_SAND || surf == T_ROCK ? 2 : surf == T_SNOW ? 3 : 1; const double rate = (surf == T_SAND ? 0.85 : surf == T_ROCK ? 1.1 : surf == T_SNOW ? 0.9 : 1) * (0.6 + lo(gs, 60) / 100);
     bool ok = true; for (int i = 0; i < 4; i++) { bed(2 + i, i == want ? amt * LEVEL[i] : 0, i == want ? rate : __builtin_nan("")); if (i == want && !has(BED[i])) ok = false; }
     // on the water: the hull's or floats' swish grows with speed; small waves slap the floats even when stopped
     const double wet = onGround && water ? lo(1, gs / 18) : 0, slap = onGround && water ? 0.45 + 0.55 * lo(1, gs / 6) - 0.5 * clampd((gs - 12) / 20, 0, 1) : 0;
