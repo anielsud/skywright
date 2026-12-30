@@ -78,7 +78,7 @@ The website's page, unchanged, runs over the C++ game. There is one page (`src/m
 - **On disk**, `files/site/`: `o/<2>/<hash>-<size>` (so an unchanged file is kept by itself), `set.json` the set in use, `next.json` a newer one. A newer set is looked for at a start and on coming back (at most every 10 minutes), and **taken up at a later start**, once every file of it outside `assets/` and `tex/` (the page) is here. Then what neither names is deleted. A running app never changes sets.
 - **Room**: at most 1.5 GB (`StoreSetup::limit`); over it, or with the disk full, the answer is failed. Nothing is evicted to make room, and a newer set's files take room beside the old until it is taken up.
 - **The page** is shown at the site's own address and answered from the store (`shouldInterceptRequest`); a file the set doesn't name goes to the network (music). `sw.js` and `assets/manifest.json` are answered "not found": no service worker, and `src/predownload.js` downloads nothing a second time. Any other address opens in the browser.
-- **In the APK**, `assets/seed/`: a copy of the site's files with its own `assets/manifest.json`, for a first start with no network. What it has is not fetched.
+- **In the APK**, `assets/seed/`: a copy of the site's files with its own `assets/manifest.json`, for a first start with no network. What it has is not fetched. That manifest names every file of the site, in the copy or not: `Store::packed` says which are.
 - **The test app only**: `assets/site.txt` or `--es site URL` says where the site is (none: nothing is fetched); `--es updates URL` where the releases are (none: no updates); `--el limit`, `--es hold PATH` (stops in the middle of writing it).
 
 ### The border between the page and the game
