@@ -20,12 +20,12 @@ struct Mixer {
   enum { LATER_SAY, LATER_MISSION, LATER_PLAY };
   static constexpr int ENG_ROW = 52, E_HERE = 0, E_MODE = 1, E_OPEN = 2, E_GATE = 3, E_GATETC = 4, E_POS = 5, E_REF = 8, E_DELAY = 9, E_AIR = 10, E_GAIN = 11, E_RATE = 19, E_OUT = 27, E_OUTTC = 28, E_DULL = 29, E_SYN = 30;
   static_assert(EV_KINDS * ENG_ROW == 728);
-  struct Voice { int made, seq, mis, motor; double t0, lastThr, dmgT, end, g, r, rate, gate, level; };
+  struct Voice { int made, seq, mis, motor; double t0, lastThr, dmgT, end, g, r, rate, gate, level, blade, bladeT; };
   struct Later { double at; int what; double a, b, c; };
   struct In { double cx, cy, cz, fx, fy, fz, ux, uy, uz, cockpit, airspeed, stall, rain, place, night, day, g, ax, ay, az, gone, mission, vx, vy, vz; }; // gone: dead or in bits; v: the vehicle's forward
   border::Border* B; Dice a; u32 seed; double now, of, step; V3 ear; int def, skid, flutter, nLater; double creakT, bumpT, hitT, fall[8]; int nFall; Voice v[EV_KINDS]; Later later[16]; Motor motor[EV_KINDS - EV_MOTOR]; double frameIn[25];
 
-  void make(border::Border* b, u32 s) { memset((void*)this, 0, sizeof *this); B = b; seed = s ? s : 1; a.s = seed; of = -1; def = ON; bumpT = NONE_H; for (Voice& q : v) { q.seq = UNSET; q.lastThr = 0; q.dmgT = NONE_H; q.rate = q.gate = q.level = 1; } }
+  void make(border::Border* b, u32 s) { memset((void*)this, 0, sizeof *this); B = b; seed = s ? s : 1; a.s = seed; of = -1; def = ON; bumpT = NONE_H; for (Voice& q : v) { q.seq = UNSET; q.lastThr = 0; q.dmgT = q.bladeT = NONE_H; q.rate = q.gate = q.level = 1; } }
   Shows& show() { return B->show<border::Sound>(); }
   bool on() const { return B->take<border::Sound>().on != 0; }
   bool has(int c) const { return c >= 0 && ((u32)B->take<border::Sound>().has[c / 24] >> (c % 24) & 1); }
@@ -236,10 +236,12 @@ struct Mixer {
     auto out = [&](double g, double tc) { R[E_OUT] = (float)g; R[E_OUTTC] = (float)tc; };
     double lvl = 1;
     if (k == EV_ROTOR) { // the recordings follow rotor speed; on top, made: the blades' slap, the turbine's whine, the tail rotor's buzz
-      const double sp = clampd(e.spool, 0, 1), turning = hi(e.rpm > 50 ? 0.55 : 0, smooth(0.03, 0.45, sp)), load = clampd((e.load - 0.25) / 0.45, 0, 1), n = revs(S, e);
+      // one recording, sped up as the blades are: they wind up and down slowly (nothing steps from idle to flying)
+      const double want = hi(e.rpm > 50 && mode(k) != OFF ? 0.5 : 0, clampd(e.spool, 0, 1)), dt = q.bladeT == q.bladeT ? clampd(now - q.bladeT, 0, 0.1) : 0; if (q.bladeT != q.bladeT) q.blade = mode(k) == STARTING ? 0 : want; q.bladeT = now; q.blade += (want - q.blade) * (1 - fexp(-dt / 1.1));
+      const double sp = q.blade, turning = smooth(0, 0.95, sp), load = clampd((e.load - 0.25) / 0.45, 0, 1), n = sp * (0.75 + 0.25 * clampd(e.load, 0, 1)); e.rpm = S.rpm0 + (S.rpm1 - S.rpm0) * n;
       const double bp = hi(0.5, (S.out[0].a + (S.out[0].b - S.out[0].a) * n) * HOVER_HZ * q.rate * sp); // (the blades passing: with the recordings')
       double side = 0; if (!cockpit && !near) { const double c = dot(fwd, to); side = sq(hi(0, 1 - c * c)) * (1 - ab(to.y) * 0.5); } // (blade slap carries most side-on)
-      q.level = (0.15 + 0.85 * turning * (0.75 + 0.5 * load)) * (cockpit ? 0.6 : 1); // (the cabin recording is close-miked: trimmed to match)
+      q.level = turning * (0.8 + 0.4 * load) * (cockpit ? 0.6 : 1); // (the cabin recording is close-miked: trimmed to match)
       const double m = rec ? 1 / hi(0.05, S.level * (0.32 + 0.68 * n) * q.level) : 1; if (!rec) out(1, 0.1); // (the made parts share the voice's level with the recordings: undone)
       x[0] = (float)bp; x[1] = (float)(turning * (0.15 + 0.85 * load * load) * (0.45 + 0.55 * side) * (cockpit ? 0.35 : 1) * 0.6 * m); x[2] = (float)(300 + 500 * load); x[3] = (float)(4200 + 1800 * sp); x[4] = (float)((4200 + 1800 * sp) * 1.51);
       x[5] = (float)(rec ? 0 : 0.012 * (0.35 + 0.65 * sp) * m); x[6] = (float)hi(15, e.rpm / 60 * sp * 2); x[7] = (float)(e.tail != 0 ? 0.05 * turning * (0.5 + 0.5 * load) * m : 0); lvl = q.level;

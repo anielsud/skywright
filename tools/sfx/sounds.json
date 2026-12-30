@@ -299,6 +299,7 @@
   "end": 0.95
  },
  "eng_start_piston": {
+  "out": 0.7,
   "id": 141519,
   "start": 0.0,
   "end": 3.8,
@@ -311,12 +312,14 @@
   "loop": false
  },
  "eng_start_jet": {
+  "out": 1.0,
   "id": 704945,
   "start": 7.0,
   "end": 12.4,
   "loop": false
  },
  "eng_spool": {
+  "out": 1.6,
   "id": 704945,
   "start": 6.0,
   "end": 10.0,

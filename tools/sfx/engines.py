@@ -37,13 +37,14 @@ def path(c):
 def straight(c):
     """-> samples at a steady rate, that rate (Hz of the engine's cycle), and what it was"""
     pad = 0.5; s = max(c['look'][0], c['from'] - pad); x = pitch.load(CACHE / f"{c['id']}.ogg", s, min(c['look'][1], c['to'] + pad), SR); t, f = path(c); F = np.interp(np.arange(len(x)) / SR + s, t, f) / c['pulses']
-    i0, i1 = int((c['from'] - s) * SR), min(len(x) - 1, int((c['to'] - s) * SR)); hz = float(np.median(F[i0:i1])); x = x / np.sqrt(ease(x ** 2, int(0.35 * SR)) + 1e-12); y = warp(x, F, 0, len(x) - 1, hz); lead = float(np.cumsum(F[:i0 + 1])[-1] / hz); long = float(F[i0:i1].sum() / hz)
-    for _ in range(3): # what still wavers, now that a longer look at it is sharp
+    i0, i1 = int((c['from'] - s) * SR), min(len(x) - 1, int((c['to'] - s) * SR)); hz = float(np.median(F[i0:i1])); x = x / np.sqrt(ease(x ** 2, int((1.5 if c.get('live') else 0.35) * SR)) + 1e-12); y = warp(x, F, 0, len(x) - 1, hz); lead = float(np.cumsum(F[:i0 + 1])[-1] / hz); long = float(F[i0:i1].sum() / hz)
+    for _ in range(0 if c.get('live') else 3): # (live: its own small unevenness left in, in pitch and loudness)
+        # what still wavers, now that a longer look at it is sharp
         t2 = np.arange(0.15, len(y) / SR - 0.15, 0.02); f2 = refine(y, SR, t2, np.full(len(t2), hz * c['pulses']), c.get('harm', 8)); G = np.interp(np.arange(len(y)) / SR, t2, ease(f2, 7)) / c['pulses']; y = warp(y, G, 0, len(y) - 1, hz)
     a = int(lead); return y[a:a + int(long)], hz, (float(F[i0:i1].min()), float(F[i0:i1].max()))
-def closed(y, hz):
+def closed(y, hz, fade=0.35):
     """a loop of whole cycles out of it, its end faded into its start"""
-    per = SR / hz; xf = int(min(0.35 * SR, len(y) * 0.25)); xf = int(max(1, round(xf / per)) * per); n = int((len(y) - xf) / per - 0.5)
+    per = SR / hz; xf = int(min(fade * SR, len(y) * 0.25)); xf = int(max(1, round(xf / per)) * per); n = int((len(y) - xf) / per - 0.5)
     best = (-9, 0, 0); q = y[:xf] - y[:xf].mean()
     for m in range(n, max(0, n - max(4, n // 4)), -1):
         c0 = int(m * per); r = int(per * 0.12)
@@ -65,7 +66,7 @@ def make(v):
         c = {**{k: x for k, x in spec.items() if k != 'pieces'}, **c}; 
         if c.get('loose'):
             x = pitch.load(CACHE / f"{c['id']}.ogg", c['from'], c['to'] + 0.6, SR); n = int(0.6 * SR); L = (len(x) - n) // 160 * 160; t = np.linspace(0, np.pi / 2, n); y = x[:L].copy(); y[:n] = x[:n] * np.sin(t) + x[L:L + n] * np.cos(t); out.append(dict(name=c['name'], y=y, hz=0, cycles=0, fit=0, same=0, rng=(0, 0), id=c['id'])); continue
-        y, hz, rng = straight(c); y, m, fit = closed(y, hz); Z = cycle(y, m); turn = 0
+        y, hz, rng = straight(c); y, m, fit = closed(y, hz, c.get('fade', 0.35)); Z = cycle(y, m); turn = 0
         if ref is not None: r = np.fft.irfft(ref * np.conj(Z), 512); turn = int(r.argmax()); y = np.roll(y, int(round(turn / 512 * len(y) / m))); Z = cycle(y, m); same = float((ref * np.conj(Z)).real[1:].sum() / np.sqrt((abs(ref) ** 2).sum() * (abs(Z) ** 2).sum()))
         else: same = 1.0
         ref = Z; out.append(dict(name=c['name'], y=y, hz=m * SR / len(y), cycles=m, fit=fit, same=same, rng=rng, id=c['id'], air=c.get('air')))

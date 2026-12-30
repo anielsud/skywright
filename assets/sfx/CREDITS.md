@@ -2,7 +2,6 @@
 
 Recordings from [Freesound](https://freesound.org), trimmed, looped and level-matched for the game.
 
-- "jetski.wav" by moxobna (CC0): https://freesound.org/people/moxobna/sounds/36169/
 - "tires_snow_ice_slow.wav" by dunebuggy (CC0): https://freesound.org/people/dunebuggy/sounds/71099/
 - "Afterburner sound.wav" by StoneyJ (CC0): https://freesound.org/people/StoneyJ/sounds/104883/
 - "Plane Cessna start stop.wav" by Cheeseheadburger (CC BY 4.0): https://freesound.org/people/Cheeseheadburger/sounds/141519/
@@ -17,6 +16,7 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Jetski.wav" by wjauch (CC0): https://freesound.org/people/wjauch/sounds/212441/
 - "Body_Hit_Coat_Against_Wall.wav" by jcdecha (CC0): https://freesound.org/people/jcdecha/sounds/235451/
 - "Tires on Gravel Road 2" by OBXJohn (CC0): https://freesound.org/people/OBXJohn/sounds/251662/
+- "Speedboat Outboard Motors, Tidore, Indonesia" by RTB45 (CC BY 4.0): https://freesound.org/people/RTB45/sounds/257730/
 - "Deep thunder clap 03.wav" by klankbeeld (CC BY 4.0): https://freesound.org/people/klankbeeld/sounds/322210/
 - "Air Impact Wrench" by sevenbsb (CC0): https://freesound.org/people/sevenbsb/sounds/349398/
 - "Camera Slider Wheel Clicks" by PotatokingXII (CC0): https://freesound.org/people/PotatokingXII/sounds/352875/
@@ -24,6 +24,7 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Glockenspiel - C5 (glock_medium_C5.wav)" by sgossner (CC0): https://freesound.org/people/sgossner/sounds/373364/
 - "Chevrolet Caprice (motor at different speeds & driving away)" by romanholtwick (CC0): https://freesound.org/people/romanholtwick/sounds/391671/
 - "Bombardier Dash 8-300 Runway Takeoff Cruise.wav" by Pack489 (CC0): https://freesound.org/people/Pack489/sounds/399371/
+- "MZ ETZ250 motorcycle two-stroke engine" by Silbad (CC BY 4.0): https://freesound.org/people/Silbad/sounds/414263/
 - "Metal_Rattling_Small.wav" by GiocoSound (CC0): https://freesound.org/people/GiocoSound/sounds/421154/
 - "Landing Gear" by 77Pacer (CC0): https://freesound.org/people/77Pacer/sounds/425273/
 - "Aluminium pipe dropped on concrete, indoor, 4 impacts.wav" by Bibow (CC0): https://freesound.org/people/Bibow/sounds/426846/
@@ -33,7 +34,6 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Commercial aircraft In-flight sounds" by Filmscore (CC0): https://freesound.org/people/Filmscore/sounds/436942/
 - "G16-01-Small Airport Ambience.wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/438124/
 - "G36-10-Helicopter Constant Interior..wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/438593/
-- "G36-21-Helicopter-Slow Idle.wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/438604/
 - "G56-21-Winter Wind.wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/438876/
 - "Thunder sound effect 2" by humanoide9000 (CC BY 4.0): https://freesound.org/people/humanoide9000/sounds/441836/
 - "PLANE_CESSNA152_TAKEOFF_FLIGHT.wav" by keng-wai-chane-chick-te (CC0): https://freesound.org/people/keng-wai-chane-chick-te/sounds/444354/
@@ -73,7 +73,6 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "You've succeeded (game jingle)" by Rolly-SFX (CC0): https://freesound.org/people/Rolly-SFX/sounds/626259/
 - "boat outboard motor real modern throaty start false starts take off ride various speeds accelerate decelerate slow and stop engine shut off.flac" by kyles (CC0): https://freesound.org/people/kyles/sounds/637202/
 - "boat knocks fiberglass water laps on hull.flac" by kyles (CC0): https://freesound.org/people/kyles/sounds/637206/
-- "outboard motor boat onboard high speed.flac" by kyles (CC0): https://freesound.org/people/kyles/sounds/637744/
 - "water movements big splashes and waves.flac" by kyles (CC0): https://freesound.org/people/kyles/sounds/637952/
 - "wind draft loop 1" by nsstudios (CC BY 4.0): https://freesound.org/people/nsstudios/sounds/651541/
 - "Jet Engine-Close.wav" by Cell31_Sound_Productions (CC BY 4.0): https://freesound.org/people/Cell31_Sound_Productions/sounds/661160/
@@ -83,7 +82,6 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "S37-15 Wooden building collapses quickly.wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/675900/
 - "Game Success Fanfare Short" by el_boss (CC0): https://freesound.org/people/el_boss/sounds/677858/
 - "Fire close 1.wav" by Poulpy2.0 (CC0): https://freesound.org/people/Poulpy2.0/sounds/679405/
-- "Helicopter Landing and Idle" by Fission9 (CC0): https://freesound.org/people/Fission9/sounds/693866/
 - "Big falling debris (crash)" by xkeril (CC0): https://freesound.org/people/xkeril/sounds/703247/
 - "Fall debris (crash)" by xkeril (CC0): https://freesound.org/people/xkeril/sounds/703248/
 - "Jet Engine Start Cart.wav" by C-V (CC0): https://freesound.org/people/C-V/sounds/704945/

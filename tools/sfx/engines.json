@@ -18,9 +18,7 @@
   {"name": "eng_turboprop_in1", "id": 399371, "look": [50, 158], "lo": 50, "hi": 90, "from": 138, "to": 143},
   {"name": "eng_turboprop_in2", "id": 399371, "look": [50, 158], "lo": 50, "hi": 90, "from": 85, "to": 90}]},
 "rotor": {"pulses": 1, "harm": 14, "win": 0.5, "smooth": 200, "pieces": [
-  {"name": "eng_rotor_1", "id": 438604, "look": [3, 33], "lo": 40, "hi": 50, "pulses": 4, "harm": 8, "from": 5, "to": 11},
-  {"name": "eng_rotor_2", "id": 693866, "look": [89, 110], "lo": 11, "hi": 15, "from": 97, "to": 103},
-  {"name": "eng_rotor_3", "id": 187681, "look": [0, 6.3], "lo": 15, "hi": 21, "from": 0.4, "to": 5.8}]},
+  {"name": "eng_rotor_1", "id": 187681, "look": [0, 6.3], "lo": 15, "hi": 21, "from": 0.2, "to": 6.1, "fade": 1.4}]},
 "rotor_in": {"pulses": 1, "harm": 18, "smooth": 200, "pieces": [
   {"name": "eng_rotor_cabin", "id": 438593, "look": [18, 34], "lo": 11, "hi": 13, "from": 20, "to": 29}]},
 "jet": {"loose": true, "pieces": [
@@ -32,31 +30,33 @@
   {"name": "eng_fan_1", "id": 817123, "from": 64, "to": 72},
   {"name": "eng_fan_2", "id": 661160, "from": 3, "to": 11}]},
 "dirtbike": {"pulses": 1, "harm": 8, "pieces": [
-  {"name": "eng_dirtbike_1", "id": 148855, "look": [15.2, 21.2], "lo": 30, "hi": 175, "from": 18.2, "to": 20.8},
-  {"name": "eng_dirtbike_2", "id": 148855, "look": [15.2, 21.2], "lo": 30, "hi": 175, "from": 16.2, "to": 17.9},
-  {"name": "eng_dirtbike_3", "id": 148854, "look": [6, 11.8], "lo": 75, "hi": 160, "from": 6.6, "to": 9.1},
-  {"name": "eng_dirtbike_4", "id": 148854, "look": [6, 11.8], "lo": 75, "hi": 160, "from": 9.7, "to": 11.6}]},
-"sportbike": {"pulses": 1, "harm": 14, "win": 0.3, "smooth": 80, "pieces": [
-  {"name": "eng_sportbike_1", "id": 734120, "look": [352, 366], "lo": 35, "hi": 46, "pulses": 4, "harm": 8, "from": 355.5, "to": 360},
-  {"name": "eng_sportbike_2", "id": 734120, "look": [180, 270], "lo": 9, "hi": 65, "from": 213, "to": 218.5},
-  {"name": "eng_sportbike_3", "id": 734120, "look": [180, 270], "lo": 9, "hi": 65, "from": 240, "to": 245},
-  {"name": "eng_sportbike_4", "id": 734120, "look": [180, 270], "lo": 9, "hi": 65, "from": 199.8, "to": 202.4}]},
+  {"name": "eng_dirtbike_1", "id": 414263, "look": [0, 8], "lo": 15, "hi": 40, "from": 1, "to": 7.3, "live": true},
+  {"name": "eng_dirtbike_2", "id": 148855, "look": [15.2, 21.2], "lo": 30, "hi": 175, "from": 19.4, "to": 20.8},
+  {"name": "eng_dirtbike_3", "id": 148855, "look": [15.2, 21.2], "lo": 30, "hi": 175, "from": 17.9, "to": 19.3},
+  {"name": "eng_dirtbike_4", "id": 148854, "look": [6, 11.8], "lo": 75, "hi": 160, "from": 6.6, "to": 9.1},
+  {"name": "eng_dirtbike_5", "id": 148854, "look": [6, 11.8], "lo": 75, "hi": 160, "from": 9.7, "to": 11.6}]},
+"sportbike": {"pulses": 4, "harm": 6, "smooth": 80, "pieces": [
+  {"name": "eng_sportbike_1", "id": 734120, "look": [352, 366], "lo": 35, "hi": 46, "harm": 8, "from": 355.5, "to": 360},
+  {"name": "eng_sportbike_2", "id": 734120, "look": [312, 323], "lo": 55, "hi": 90, "from": 317.4, "to": 322.2},
+  {"name": "eng_sportbike_3", "id": 734120, "look": [298, 305], "lo": 95, "hi": 140, "from": 299.5, "to": 303.6},
+  {"name": "eng_sportbike_4", "id": 734120, "look": [180, 270], "lo": 9, "hi": 65, "pulses": 1, "harm": 14, "win": 0.3, "from": 240, "to": 245},
+  {"name": "eng_sportbike_5", "id": 734120, "look": [180, 270], "lo": 9, "hi": 65, "pulses": 1, "harm": 14, "win": 0.3, "from": 199.8, "to": 202.4}]},
 "v8": {"pulses": 1, "harm": 16, "win": 0.35, "smooth": 80, "pieces": [
   {"name": "eng_v8_1", "id": 512703, "look": [4, 11.6], "lo": 40, "hi": 54, "pulses": 8, "harm": 5, "from": 5, "to": 11},
   {"name": "eng_v8_2", "id": 391671, "look": [59.5, 67], "lo": 80, "hi": 115, "pulses": 8, "harm": 5, "from": 61, "to": 65},
   {"name": "eng_v8_3", "id": 512703, "look": [13, 19], "lo": 18, "hi": 25, "from": 14.5, "to": 18.3},
   {"name": "eng_v8_4", "id": 512703, "look": [25, 31], "lo": 25, "hi": 33, "from": 27, "to": 30.4}]},
-"outboard": {"pulses": 1, "harm": 12, "smooth": 200, "pieces": [
+"outboard": {"pulses": 1, "harm": 12, "smooth": 200, "live": true, "pieces": [
   {"name": "eng_outboard_1", "id": 637202, "look": [8, 89], "lo": 20, "hi": 40, "from": 85.2, "to": 87.6},
-  {"name": "eng_outboard_2", "id": 637202, "look": [8, 89], "lo": 20, "hi": 40, "from": 13, "to": 17.5},
-  {"name": "eng_outboard_3", "id": 637202, "look": [8, 89], "lo": 20, "hi": 40, "from": 57, "to": 61.5},
-  {"name": "eng_outboard_4", "id": 637744, "look": [0, 60], "lo": 40, "hi": 60, "from": 20, "to": 24.5}]},
+  {"name": "eng_outboard_2", "id": 637202, "look": [8, 89], "lo": 20, "hi": 40, "from": 12, "to": 18},
+  {"name": "eng_outboard_3", "id": 257730, "look": [2, 60], "lo": 60, "hi": 85, "pulses": 2, "harm": 8, "from": 20, "to": 28}]},
 "inboard": {"pulses": 2, "harm": 8, "smooth": 100, "pieces": [
   {"name": "eng_inboard_1", "id": 454195, "look": [12, 38], "lo": 7, "hi": 11, "pulses": 1, "harm": 14, "smooth": 200, "from": 14, "to": 19},
   {"name": "eng_inboard_2", "id": 435436, "look": [17, 59], "lo": 40, "hi": 95, "from": 21, "to": 25.5},
   {"name": "eng_inboard_3", "id": 435436, "look": [17, 59], "lo": 40, "hi": 95, "from": 50, "to": 55}]},
-"jetski": {"pulses": 1, "harm": 8, "pieces": [
-  {"name": "eng_jetski_1", "id": 212441, "look": [20, 23], "lo": 35, "hi": 60, "smooth": 150, "from": 20.6, "to": 22.7},
-  {"name": "eng_jetski_2", "id": 36169, "look": [0, 25], "lo": 45, "hi": 65, "smooth": 200, "from": 5, "to": 11},
-  {"name": "eng_jetski_3", "id": 212441, "look": [7, 12.4], "lo": 50, "hi": 80, "from": 8.8, "to": 11.9}]}
+"jetski": {"pulses": 1, "harm": 8, "live": true, "pieces": [
+  {"name": "eng_jetski_1", "id": 212441, "look": [0.4, 3.1], "lo": 22, "hi": 36, "from": 0.8, "to": 2.9},
+  {"name": "eng_jetski_2", "id": 212441, "look": [14.6, 16.6], "lo": 38, "hi": 60, "from": 14.9, "to": 16.4},
+  {"name": "eng_jetski_3", "id": 212441, "look": [6, 12.4], "lo": 50, "hi": 80, "from": 6.5, "to": 8.8},
+  {"name": "eng_jetski_4", "id": 212441, "look": [6, 12.4], "lo": 50, "hi": 80, "from": 9, "to": 11.1}]}
 }
