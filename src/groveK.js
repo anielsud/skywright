@@ -20,6 +20,8 @@ export class GroveK {
     this.p = E.grNew(tmp(Int32Array.of(N, looks.length, models, Math.round(tile / CELL))), tmp(new Uint8Array(L)), lo, near) >>> 0; this.cut = lo; this.nModels = 0;
   }
   free() { if (this.p) M.E.grFree(this.p); this.p = 0; }
+  // from how far the middle models are drawn (tests; in a flight kern/flora.h TIERS)
+  mid(m) { M.E.grMid(this.p, m); }
   // ---- the cells (in a flight kern/flora.h does all this but tile, by itself: the rest is for the tests)
   // at: 'i,j' of every cell with street trees
   street(at) { const K = [...at].map((k) => k.split(',').map(Number)); if (!K.length) return; let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity; for (const [i, j] of K) { i0 = Math.min(i0, i); j0 = Math.min(j0, j); i1 = Math.max(i1, i); j1 = Math.max(j1, j); }

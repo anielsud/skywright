@@ -21,7 +21,7 @@ enum { SPOKES = 8, VT = 3, IT = 2 }; static const float MID_K = 1.2f; static con
 enum Pic { LEAF, STONE, STONE_N, SHADE, BLANK, PICS }; // (the page's textures: the leaves, the stones and their normals, the ground's sun shadow, a white one)
 enum Dress { LEAFY, STONY, STAR, TRIANGLE };
 static const u32 LEAF_S = MIPS | aniso(1), STONE_S = LEAF_S | REPEAT; // (aniso: src/aniso.js LOW_ANISO)
-struct Plant { float x, y, z, R, sway; i32 stone, cast; u32 far, near; }; // (its ball; its meshes)
+struct Plant { float x, y, z, R, sway; i32 stone, cast; u32 far, near, mid; }; // (its ball; its meshes; mid: 0 none)
 struct Stand { i32 a, b, c, used; float box[6]; Many form[2]; float cut[2], full[2], end[2]; };
 struct Sub { Many m; u32 other; i32 has, tri; float cut, full, end; }; // (other: its material instance in its other form, once it has been)
 struct Clump { Row<Sub> subs; i32 on, block; float box[6]; };
@@ -67,19 +67,20 @@ struct Trees : Kit {
   }
   void wearShade(u32 m, int as) const { put4(m, as <= STONY ? par::veg_low::tsh : as == STAR ? par::octimp_low::tsh : par::tree_far::tsh, shade); }
   template <class F> void each(F f) {
-    for (int k = 0; k < nP * 2; k++) if (model[k].mi) f(model[k].mi, P[k >> 1].stone ? STONY : LEAFY);
+    for (int k = 0; k < nP * 3; k++) if (model[k].mi) f(model[k].mi, P[of(k)].stone ? STONY : LEAFY);
     for (Row<Stand>* R : rows()) for (int k = 0; k < R->n; k++) for (const Many& m : R->p[k].form) if (m.mi) f(m.mi, STAR);
     for (Clump& c : clump) for (int k = 0; k < c.subs.n; k++) { const Sub& u = c.subs.p[k]; f(u.m.mi, u.tri ? TRIANGLE : STAR); if (u.other) f(u.other, u.tri ? STAR : TRIANGLE); }
     for (Patch& q : patch) for (int k = 0; k < q.subs.n; k++) f(q.subs.p[k].mi, LEAFY);
   }
 
-  // ---- the models
+  // ---- the models (in model[]: a variant's plain and detailed one, then every variant's middle one)
+  int of(int k) const { return k < nP * 2 ? k >> 1 : k - nP * 2; }
   void models() {
     Vec<Draw> V; if (g->models(V, g->lo) >= 0) { nModels = 0; for (int k = 0; k < V.n; k++) {
-      const Draw& d = V[k]; nModels += d.n; if (d.b && !detail) continue; const Plant& p = P[d.a]; Many& m = model[d.a * 2 + d.b]; if (!d.n) { if (m.set) m.count(*this, 0); continue; }
-      if (!m.mi) { m.mi = dress(mi(p.stone ? mat::veg_low_rock : mat::veg_low), p.stone ? STONY : LEAFY); How w; w.cast = d.b && p.cast; m.d = draw(d.b ? p.near : p.far, m.mi, w); }
+      const Draw& d = V[k]; nModels += d.n; if (d.b == 1 && !detail) continue; const Plant& p = P[d.a]; Many& m = model[d.b == 2 ? nP * 2 + d.a : d.a * 2 + d.b]; if (!d.n) { if (m.set) m.count(*this, 0); continue; }
+      if (!m.mi) { m.mi = dress(mi(p.stone ? mat::veg_low_rock : mat::veg_low), p.stone ? STONY : LEAFY); How w; w.cast = d.b == 1 && p.cast; m.d = draw(d.b == 2 ? p.mid : d.b ? p.near : p.far, m.mi, w); }
       m.fill(*this, d.rec, d.n, d.blk, d.nb, boxOf(d.box), VT, par::veg_low::sgInstances); } }
-    cutNow = (float)g->cut; fullNow = g->full ? (float)g->full : 1e9f; endNow = g->full ? (float)g->end : 1e9f; for (int k = 0; k < nP * 2; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0); if (m.n && on) put(m.mi, par::veg_low::wind, (float)time, P[k >> 1].sway, cutNow, band); }
+    cutNow = (float)g->cut; fullNow = g->full ? (float)g->full : 1e9f; endNow = g->full ? (float)g->end : 1e9f; for (int k = 0; k < nP * 3; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0); if (!m.n || !on) continue; const int v = of(k); const bool swaps = k < nP * 2 && g->swap && g->mids >> v & 1; const float s = g->look[v].small ? (float)SMALL_CUT : 1; put(m.mi, par::veg_low::wind, (float)time, P[v].sway, swaps ? (float)g->swap : cutNow * s, swaps ? (float)(g->swap * MID_BAND) : band); }
   }
 
   // ---- the pictures within MID_D: a drawable a square and form, shown while its band of distances reaches the square
@@ -176,7 +177,7 @@ struct Trees : Kit {
 // n: variants, rich, detail, the atlas's gx, gy, oct, cell; P: the variants; l: no grass 0
 static Trees* treesNew(Grove* g, Lawn* l, const i32* n, const Plant* P, double band) {
   Trees* t = fresh<Trees>(); t->g = g; t->l = l; t->nP = n[0]; t->rich = n[1]; t->detail = n[2]; t->gx = n[3]; t->gy = n[4]; t->oct = n[5]; t->cell = n[6]; t->w = t->gx * t->oct * t->cell; t->h = t->gy * t->oct * t->cell; t->band = (float)band; t->shade[2] = 1;
-  t->P = (Plant*)halloc(t->nP * sizeof(Plant)); memcpy(t->P, P, t->nP * sizeof(Plant)); t->model = (Many*)halloc(t->nP * 2 * sizeof(Many)); memset(t->model, 0, t->nP * 2 * sizeof(Many)); g->fresh(); if (l) for (Plot& c : l->P) if (c.on) l->drop(c); if (l) l->unsent(); return t;
+  t->P = (Plant*)halloc(t->nP * sizeof(Plant)); memcpy(t->P, P, t->nP * sizeof(Plant)); t->model = (Many*)halloc(t->nP * 3 * sizeof(Many)); memset(t->model, 0, t->nP * 3 * sizeof(Many)); g->mids = 0; for (int k = 0; k < t->nP; k++) if (P[k].mid) g->mids |= (u64)1 << k; g->fresh(); if (l) for (Plot& c : l->P) if (c.on) l->drop(c); if (l) l->unsent(); return t;
 }
 // ---- what the page calls: a picture has come; the ground's shadow lies elsewhere
 EX(foPic) void foPic(Trees* t, int k, u32 tex) { t->pic[k] = tex; t->dressed[k] = 1; }
