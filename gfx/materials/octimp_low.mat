@@ -70,6 +70,7 @@ vertex {
 #define SG_GLOBALS 1
     /* this instance's record (2 texels: texel k of record i at ((i % 256) * 2 + k, i / 256)) */
     highp vec4 sgInstanceTexel(int k) { highp int i = getInstanceIndex(); return texelFetch(materialParams_sgInstances, ivec2((i % 256) * 2 + k, i / 256), 0); }
+#include "include/wood_far.glsl"
 #include "include/fog_vertex.glsl"
 
     /* hemi-octahedral view directions (flora.js OCT_GLSL): the square [-1,1]^2 covers the upper hemisphere */
@@ -103,7 +104,7 @@ vertex {
         highp vec2 S_ = materialParams.seen; highp float sR = iData.z > 0.0 ? min(iData.z * S_.x, S_.y) : S_.y; if (iData.w > 0.0) sR = min(sR, iData.w);
         highp float cut = P.x * (iPos.w < 0.0 ? 0.55 : 1.0); /* (the small things' pictures begin nearer: kern/grove.h SMALL_CUT) */
         highp float sD = distance(cam, iPos.xyz); float sc = abs(iPos.w) * (1.0 - smoothstep(0.87 * sR, sR, sD)), R = abs(vr.z) * sc; /* (vr.z below 0: a stone, which no light comes through) */
-        highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc, 0.0);
+        vec2 wood = woodFar(sD, S_.x); highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc * wood.y, 0.0);
         highp vec3 toCam = cam - C; highp float cDist = length(toCam); vec3 vw = toCam / max(cDist, 1e-3);
         bool impOut = cDist < P.z || cDist >= P.w; /* (the alpha-tested near form: P.z 0; High and Ultra's far chunks are that form too, from MID_D) */
         impOut = impOut || sD >= sR || cDist < cut - P.y || (iPos.w < 0.0 && cDist > 2500.0);
@@ -139,7 +140,7 @@ vertex {
         float tq = fract(iData.y * 7.31), tw = fract(iData.y * 3.17) - 0.5;
         vec3 vTint = (0.82 + 0.36 * tq) * vec3(1.0 + tw * 0.22, 1.0, 1.0 - tw * 0.22);
         float vFadeT = smoothstep(cut - P.y, cut, cDist);
-        highp vec3 wp = impOut ? C : C + (bx * impS.x + by * impS.y) * R;
+        highp vec3 wp = impOut ? C : C + (bx * (impS.x * wood.x) + by * (impS.y * wood.y)) * R;
         highp vec3 wpF = wp - getUserWorldFromWorldMatrix()[3].xyz;
         vec3 fT, fI;
         fogVertex(wp, cam, -(getViewFromWorldMatrix() * vec4(wpF, 1.0)).z, fT, fI);

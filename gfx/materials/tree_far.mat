@@ -43,6 +43,8 @@ vertex {
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
 
+#include "include/wood_far.glsl"
+
     highp vec4 rec(int k) { highp int i = getInstanceIndex(); return texelFetch(materialParams_sgInstances, ivec2((i % 256) * 2 + k, i / 256), 0); }
 
     void materialVertex(inout MaterialVertexInputs material) {
@@ -53,7 +55,8 @@ vertex {
         /* how much of it there is: nothing past the distance it is seen from, all of it nearer than 0.87 of that (kern/grove.h far) */
         highp vec2 S_ = materialParams.seen; highp float sR = iData.z > 0.0 ? min(iData.z * S_.x, S_.y) : S_.y; if (iData.w > 0.0) sR = min(sR, iData.w);
         highp float sD = distance(cam, iPos.xyz); float sc = abs(iPos.w) * (1.0 - smoothstep(0.87 * sR, sR, sD)), R = abs(vr.z) * sc, N = materialParams.views;
-        highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc, 0.0), toCam = cam - C;
+        vec2 wood = woodFar(sD, S_.x);
+        highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc * wood.y, 0.0), toCam = cam - C;
         highp float d = max(length(toCam), 1e-3);
         vec3 vw = toCam / d, col = vec3(0.0);
         highp vec3 wp = C;
@@ -67,7 +70,7 @@ vertex {
             vec2 q = k * vec2(texelFetch(materialParams_tSup, ivec2(k.x < 0.0 ? 4 : 0, row), 0).b, texelFetch(materialParams_tSup, ivec2(k.y < 0.0 ? 6 : 2, row), 0).b);
             q = clamp(q * 1.8, -1.0, 1.0);   /* (octimp_low's 1.5 x the chunks' 1.2: flora.js MID_K) */
             vec3 bx = normalize(vec3(vw.z, 0.0, -vw.x) + vec3(1e-5, 0.0, 0.0)), by = cross(vw, bx);
-            wp = C + (bx * q.x + by * q.y) * R;
+            wp = C + (bx * (q.x * wood.x) + by * (q.y * wood.y)) * R;
             /* its colour there: the picture's, averaged over a quarter of the view, the clear parts out of it (octimp_low IMP_SOLID) */
             vec2 u = (vr.xy * N + fa + 0.5 + clamp(q * 0.3, -0.25, 0.25)) / materialParams.dims;
             vec4 a = textureLod(materialParams_map, u, log2(float(textureSize(materialParams_map, 0).x) / materialParams.dims.x) - 2.0);
