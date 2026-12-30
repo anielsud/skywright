@@ -148,12 +148,16 @@ struct App {
 void* gameBorder() { return gBorder; }
 #ifdef SKY_LOSE
 #include <GLES3/gl31.h>
+#include <signal.h>
+#include <unistd.h>
 /* a few triangles over the whole picture, each point of them a loop of a set length: some seconds' work, never without an end */
 static std::atomic<int> gMuch{ 60000 };
 static void tooMuch() {
-    const char* v = "#version 310 es\nvoid main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }", *q = "#version 310 es\nprecision highp float; uniform int n; out vec4 o; void main(){ float x = gl_FragCoord.x; for (int i = 0; i < n; i++) x = sin(x * 1.01 + float(i)); o = vec4(x); }";
-    const GLuint P = glCreateProgram(); for (int k = 0; k < 2; k++) { const GLuint s = glCreateShader(k ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER); glShaderSource(s, 1, k ? &q : &v, nullptr); glCompileShader(s); glAttachShader(P, s); } glLinkProgram(P); glUseProgram(P); glUniform1i(glGetUniformLocation(P, "n"), gMuch);
-    glBindVertexArray(0); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST); for (int k = 0; k < 3; k++) glDrawArrays(GL_TRIANGLES, 0, 3); glFlush(); LOG("too much for the chip: sent, %x", glGetError());
+    const char* v = "#version 310 es\nvoid main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }", *q = "#version 310 es\nprecision highp float; precision highp int; out vec4 o; void main(){ float x = gl_FragCoord.x; for (int i = 0; i < N; i++) x = sin(x * 1.01 + float(i)); o = vec4(x * 0.25 + 0.5); }"; std::string Q = q; Q.replace(Q.find("< N") + 2, 1, std::to_string(gMuch.load())); q = Q.c_str();
+    const GLuint P = glCreateProgram(); for (int k = 0; k < 2; k++) { const GLuint s = glCreateShader(k ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER); glShaderSource(s, 1, k ? &q : &v, nullptr); glCompileShader(s); glAttachShader(P, s); } glLinkProgram(P); glUseProgram(P);
+    /* (a picture of its own, waited for: what is drawn over the screen's, the next frame clears, and the chip skips it) */
+    GLuint T, F; glGenTextures(1, &T); glBindTexture(GL_TEXTURE_2D, T); glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 1920, 1200); glGenFramebuffers(1, &F); glBindFramebuffer(GL_FRAMEBUFFER, F); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, T, 0); glViewport(0, 0, 1920, 1200); glColorMask(1, 1, 1, 1);
+    glBindVertexArray(0); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_BLEND); glDisable(GL_RASTERIZER_DISCARD); for (int k = 0; k < 3; k++) glDrawArrays(GL_TRIANGLES, 0, 3); LOG("too much for the chip: sent, %x", glGetError()); const double t0 = now(); uint8_t c[4] = {}; GLint ok = 0; glGetProgramiv(P, GL_LINK_STATUS, &ok); glBindBuffer(GL_PIXEL_PACK_BUFFER, 0); glReadPixels(960, 600, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, c); LOG("too much for the chip: %d ms, %x (made: %d, picture %x, drawn %d)", int(now() - t0), glGetError(), ok, glCheckFramebufferStatus(GL_FRAMEBUFFER), c[0]);
 }
 #endif
 #define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
@@ -166,10 +170,10 @@ JNI(void, front)(JNIEnv*, jclass, jboolean on) { soundFront(on); A.call([=] { A.
 JNI(void, touch)(JNIEnv*, jclass, jint id, jint what, jfloat x, jfloat y, jlong ms) { std::lock_guard<std::mutex> l(A.lock); if (A.touches.size() < 4096) A.touches.push_back({ id, what, x, y, double(ms) }); }
 /* waits till the graphics are gone -> why */
 JNI(jint, lost)(JNIEnv*, jclass) { std::unique_lock<std::mutex> l(A.lock); A.done.wait(l, [] { return A.lost != 0; }); return jint(A.lost); }
-/* for a test, and in no player's app: they go. 1: as if; 2: the chip is given a picture that takes it seconds, for its driver to reset it (more: a loop of that length; the tablet's chip gets through 60000) */
+/* for a test, and in no player's app: they go. 0: the whole process, as Adreno's driver ends it after a real reset; 1: as if; 2: the chip is given a picture that takes it seconds, for its driver to reset it (more: a loop of that length; the tablet's chip gets through 60000) */
 JNI(jboolean, lose)(JNIEnv*, jclass, jint how) {
 #ifdef SKY_LOSE
-    if (how == 1) sg_native_lose(); else { gMuch = how == 2 ? 60000 : how; sg_native_swapping([](void*, void*, uint32_t) { sg_native_swapping(nullptr); tooMuch(); }); } return true;
+    if (how == 0) kill(getpid(), SIGKILL); else if (how == 1) sg_native_lose(); else { gMuch = how == 2 ? 60000 : how; sg_native_swapping([](void*, void*, uint32_t) { sg_native_swapping(nullptr); tooMuch(); }); } return true;
 #else
     return false;
 #endif

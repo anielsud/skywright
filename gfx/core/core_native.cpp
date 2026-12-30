@@ -71,8 +71,10 @@ extern "C" __attribute__((visibility("hidden"))) EGLBoolean eglSwapBuffers(EGLDi
     { std::lock_guard<std::mutex> l(gSizing);
       if (gLook) { EGLint w = 0, h = 0; if (eglQuerySurface(d, s, EGL_WIDTH, &w) && eglQuerySurface(d, s, EGL_HEIGHT, &h) && (w != gW || h != gH)) gMisfits++; gLook--; }
       if (gNext.win && n == gLast) { ANativeWindow_setBuffersGeometry(gNext.win, gNext.w, gNext.h, 0); gW = gNext.w; gH = gNext.h; gLook = 3; gNext.win = nullptr; } }
+    /* (asked before the picture is shown as well: after a real reset, Adreno's driver ends the whole process at the next thing it is given) */
+    static auto status = gl<GLe (*)()>("glGetGraphicsResetStatusEXT"); if (gTells && status && status()) { gLost = 2; return EGL_FALSE; }
     const EGLBoolean shown = f(d, s); if (!shown && eglGetError() == EGL_CONTEXT_LOST) gLost = 1; /* (Filament asks neither) */
-    if (gTells) { static auto status = gl<GLe (*)()>("glGetGraphicsResetStatusEXT"); if (status && status()) gLost = 2; } if (gLose.exchange(0)) gLost = 3; return shown;
+    if (gTells && status && status()) gLost = 2; if (gLose.exchange(0)) gLost = 3; return shown;
 }
 /* the contexts are made so that the driver tells when the graphics chip was reset (EGL_EXT_create_context_robustness, as browsers ask): without it, what a lost one does is the driver's own business. All of them the same, or they can't share */
 extern "C" __attribute__((visibility("hidden"))) EGLContext eglCreateContext(EGLDisplay d, EGLConfig c, EGLContext share, const EGLint* a) {

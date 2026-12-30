@@ -140,6 +140,7 @@ def run(apk, g, P_=None):
                     time.sleep(6); ok(pid() == was, 'the third time it waits'); t_ = js("window.__told.filter((e) => e[0] === 'graphics_reset').map((e) => [e[1].why, e[1].n, e[1].stopped, e[1].view])"); ok(t_ == [[3, 3, True, 'hangar']], f'the statistics would know: {t_}'); shot('asks'); adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); x = adb('shell', 'cat', '/sdcard/ui.xml'); b = re.search(r'text="Try again"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x, re.I); ok('keep stopping' in x and b, 'and asks')
                     if b: b = [int(v) for v in b.groups()]; adb('shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2))
                 ok(until(lambda: pid() not in ('', was) and ' ' not in pid(), 60), f'started again by itself: {was} -> {pid()}'); wait(lambda: js(READY), 'the hangar', 240); n = state()['drawn']; ok(until(lambda: state()['drawn'] > n + 3, 60) or state()['idle'] > 20, 'and draws'); ok(run_()['state'] == 0 and js(KEPT) == had_, "in the hangar, the player's vehicles and settings as they were"); js(CATCH)
+            was = pid(); js('setTimeout(() => copied.lose(0), 300)'); ok(until(lambda: pid() not in ('', was) and ' ' not in pid(), 60), f'ended by the driver, as after a real reset: Android opens it again: {was} -> {pid()}'); wait(lambda: js(READY), 'the hangar', 240); ok(js(KEPT) == had_, 'with everything of the player\'s'); js(CATCH)
             shot('after_lost')
             if PART == 'lost': return
             js(NOBODY % '[]')
