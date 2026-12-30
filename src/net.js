@@ -23,6 +23,7 @@ import { link as pageLink } from './link.js';
 export const PLAYER_COLORS = ['#ff5fa2', '#4fd1ff', '#7dff6a', '#ff8a3d', '#b48cff', '#ffffff'];
 const PREFIX = 'skywright-v2-';
 export const ROOMS = 4; // sessions per location
+const SCAN_WAIT = 4000, joinable = (r) => !!r && r.count >= 1 && r.count < (r.max || MAX_PLAYERS); // (ms a start waits for who is about; a session with room)
 export const MAX_PLAYERS = 6;
 const TIMEOUT = 15000; // ms without hearing from someone before we give up on them
 const LOAD_TIMEOUT = 45000; // ...or one who just joined and is still loading
@@ -93,6 +94,7 @@ export class Net {
   scan(locs, onUpdate) {
     if (this.scanning) return this.scanning;
     const pending = new Map(); // peer id -> resolve(false) when the broker says nobody holds it
+    const asked = this.sweep = { at: performance.now(), known: {}, open: {}, found: {}, wake: new Set() }; // (this scan's answers so far, per place: enough() goes by them)
     this.scanning = (async () => {
       let peer;
       try { peer = await this.openPeer(null, (e) => { if (e.type === 'peer-unavailable') pending.get(unavailableIn(e))?.(false); }); }
@@ -100,9 +102,9 @@ export class Net {
       this.scanError = null;
       const found = {};
       await Promise.all(locs.flatMap((loc) => { found[loc] = []; return Array.from({ length: ROOMS }, (_, i) => this.peek(peer, loc, i + 1, pending).then((r) => {
-        if (r === false) return;
+        asked.known[loc] = (asked.known[loc] || 0) + 1; if (r === false) { for (const f of asked.wake) f(); return; }
         found[loc].push(r || { n: i + 1, count: -1 }); found[loc].sort((a, b) => a.n - b.n);
-        this.rooms[loc] = found[loc]; onUpdate?.();
+        this.rooms[loc] = found[loc]; asked.found[loc] = found[loc]; if (joinable(r)) asked.open[loc] = true; for (const f of asked.wake) f(); onUpdate?.();
       })); }));
       for (const loc of locs) this.rooms[loc] = found[loc];
       this.scanned = performance.now();
@@ -126,6 +128,15 @@ export class Net {
       conn.on('error', () => {});
     });
   }
+  // the scan that is on, as far as a start at this place needs it: a session there with room has answered, or all of them there are known, or 4 s have gone by (one whose game was killed is still
+  // held by the broker and never answers: it was waited for 8 s, #884. Not joined, hostFree passes over it)
+  enough(loc) {
+    const a = this.sweep, all = this.scanning; if (!all) return Promise.resolve();
+    return new Promise((resolve) => {
+      let timer = 0; const look = (late) => { if (late !== true && !a.open[loc] && (a.known[loc] || 0) < ROOMS) return; clearTimeout(timer); a.wake.delete(look); resolve(); };
+      a.wake.add(look); timer = setTimeout(() => look(true), Math.max(0, SCAN_WAIT - (performance.now() - a.at))); all.finally(() => look(true)); look();
+    });
+  }
   sessionsAt(loc) { return this.rooms[loc] || []; }
 
   // ---------- joining / hosting ----------
@@ -133,10 +144,10 @@ export class Net {
   async connect(cfg, choice = { auto: true }) {
     const loc = cfg.location;
     if (choice.auto) {
-      if (this.scanning) await Promise.race([this.scanning, sleep(9000)]);
-      else if (!this.scanned || performance.now() - this.scanned > 20000) await Promise.race([this.scan([loc]), sleep(9000)]);
-      for (const r of this.sessionsAt(loc)) {
-        if (r.count < 1 || r.count >= (r.max || MAX_PLAYERS)) continue;
+      if (!this.scanning && (!this.scanned || performance.now() - this.scanned > 20000)) this.scan([loc]);
+      await this.enough(loc);
+      for (const r of (this.scanning ? this.sweep.found[loc] : this.sessionsAt(loc)) || []) { // (still looking: only those that have answered this time)
+        if (!joinable(r)) continue;
         try { return await this.join(loc, r.n); } catch (e) { console.warn('join failed', r.n, e); }
       }
       return this.hostFree(cfg);
