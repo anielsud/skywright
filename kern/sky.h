@@ -83,6 +83,6 @@ struct Sky {
     if (how == OPEN) { q = mul(face, mul(turnAbout({0, 0, 1}, -0.5 * turn), turnAbout({1, 0, 0}, 0.12 * brake - 0.1 * hi(0, dive)))); at = (P[SHR] + P[SHL]) * 0.5; wide = 0.12 + 0.88 * smooth(open); tall = 0.35 + 0.65 * smooth(lo(1, open * 1.6)); }
   }
   // the parachute once you are down: it falls ahead of you (behind, it would be right before the camera) and lies there a moment
-  void folds(double dt) { if (!(fold > 0)) return; fold -= dt; if (fold <= 0) { fold = wide = 0; return; } const double u = 1 - fold / FOLD; q = mul(q, turnAbout({1, 0, 0}, dt * -0.95)); wide = lo(1, 1.15 - u); tall = 1 - 0.55 * u; at.y -= dt * 1.1; }
+  void folds(double dt, V3 feet) { if (!(fold > 0)) return; fold -= dt; if (fold <= 0) { fold = wide = 0; return; } const double u = 1 - fold / FOLD; q = mul(q, turnAbout({1, 0, 0}, dt * -0.95)); wide = lo(1, 1.15 - u); tall = 1 - 0.55 * u; at = {feet.x, at.y - dt * 1.1, feet.z}; /* (its lines are still on you: you run on a few steps) */ }
 };
 }

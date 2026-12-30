@@ -94,7 +94,7 @@ struct Walker {
 
   // a part of a flight's frame. sx, sy: the stick, turned by yaw, the camera's heading (it looks along -z at 0)
   void go(double dt, double sx, double sy, double yaw, int f, const Body* B, bool whole, Crowd* C, double t) {
-    if (sky.fold > 0 && !aloft()) sky.folds(dt);
+    if (sky.fold > 0 && !aloft()) sky.folds(dt, F.x);
     if (down < 0 && sky.how != Sky::ON_FOOT) { const int did = flies(dt, sx, sy, f & 2, 0, C, t); const auto heard = [&](int what, double loud) { Ev& e = ev(Q_SOUND); e.a[0] = what; e.a[1] = loud; put(e.a + 2, F.x); e.a[5] = 0; }; if (did == Sky::LANDED || did == Sky::STANDS) heard(S_STEP, 1.6); else if (did == Sky::ROUGH) heard(S_IMPACT, 0.4); else if (did == Sky::SPLASH) heard(S_SPLASH, 1); if (did != Sky::NOTHING) ev(Q_SKY).a[0] = did; return; }
     if (fixing > 0) sx = sy = f = 0; const double l = hyp2(sx, sy), ax = -fsin(yaw), az = -fcos(yaw); side = l > 0.05 ? ab(sx) / l : 0; const V3 x0 = F.x; const double vy = F.v.y; step(dt, ax * sy - az * sx, az * sy + ax * sx, f, B, whole, C, t); walked += hyp2(F.x.x - x0.x, F.x.z - x0.z); if (down < 0 && off(vy)) return;
     // a footstep each time a foot is planted (the phase passing 0 and 0.5), and on landing

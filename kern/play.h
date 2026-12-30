@@ -35,7 +35,7 @@ struct Play {
   // alone: s since whoever flew it jumped out in the air (0: they didn't, or it has come down); kept: the throttle they left it at; away: 0..1, how far off from you it is, on foot (what happens to it there shakes nothing); bring: it is to be put somewhere (1; 2: there again), whole: x, z, heading, on its tail
   double alone, kept, away; struct Bring { double on, x, z, way, tail; } bring;
   Fx* fx; Parks *stunts, *water; Street* street; Vessel* own; double id, waterT, waterNear;
-  void begin(bool running, double t) { out.t = t; out.scale = 1; out.on = running; lastSlow = lastHit = waterT = -1e9; endT = mended = 0; out.tOff = __builtin_nan(""); over = 0; }
+  void begin(bool running, double t) { out.t = t; out.scale = 1; out.on = running; lastSlow = lastHit = waterT = -1e9; endT = mended = bring.on = 0; out.tOff = __builtin_nan(""); over = 0; }
   void slowed(double s, double after) { if (away < 0.5 && out.t - lastSlow > after) { slow = s; lastSlow = out.t; } }
   void shake(double p) { out.shake = lo(2, out.shake + p * (1 - away)); }
   static void sound(int s, double p, V3 at) { Ev& e = ev(Q_SOUND); e.a[0] = s; e.a[1] = p; put(e.a + 2, at); }
@@ -153,8 +153,8 @@ struct Play {
   }
   // brought to you, whatever became of it: whole, on the ground at bring's place, its engines off
   void brought(Vehicle& A) {
-    Head& h = A.h; if (bring.on < 2) { h.dead = h.wrecked = 0; repair(A); while (bits.n && !own) drop(bits.n - 1); out.on = out.hold = alone = clamp = 0; slow = 0; out.scale = 1; ev(Q_ENGINEOFF); }
-    made::spawn(A, bring.x, bring.z, bring.way, bring.tail, false, 0, 0); h.throttle = h.rev = h.airTimeNow = 0; for (int k = 0; k < A.nw; k++) A.Wh[k].comp = A.Wh[k].contact = 0; bring.on = 0;
+    Head& h = A.h; if (bring.on == 1) { h.dead = h.wrecked = 0; repair(A); while (bits.n && !own) drop(bits.n - 1); out.on = out.hold = alone = clamp = 0; slow = 0; out.scale = 1; ev(Q_ENGINEOFF); }
+    made::spawn(A, bring.x, bring.z, bring.way, bring.tail, false, 0, 0); h.throttle = h.rev = h.airTimeNow = 0; for (int k = 0; k < A.nw; k++) A.Wh[k].comp = A.Wh[k].contact = 0; bring.on = bring.on == 2 ? 0 : 3; /* (1: asked for; 3: held there, put down anew each frame, till the ground round it is in; 2: let go: step.h SET_) */
   }
   // the biggest of them, for the camera when nothing else is left (-1: none)
   int biggest() const { int b = -1; for (int k = 0; k < bits.n; k++) if (b < 0 || bits.p[k].P.mass > bits.p[b].P.mass) b = k; return b; }
