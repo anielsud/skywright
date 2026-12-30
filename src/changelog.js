@@ -2,6 +2,18 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.541.0', items: [
+    "Fixed streets and buildings turning yellow and red at High and Ultra quality, mostly in dull weather.",
+  ] },
+  { v: '1.540.0', items: [
+    "Buildings now cast shadows on the streets and the ground at Low and Medium.",
+  ] },
+  { v: '1.539.0', items: [
+    "Yonkers, Mount Vernon, New Rochelle and the west of Nassau have their buildings, at their measured heights.",
+  ] },
+  { v: '1.538.0', items: [
+    "Far-away hills and towers now fade softly into the haze, and the haze glows when the sun is low.",
+  ] },
   { v: '1.537.0', items: [
     "The world looks more like a film: deeper colours in the daytime, warmer light when the sun is low, and calmer nights.",
   ] },

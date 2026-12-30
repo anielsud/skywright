@@ -125,6 +125,23 @@ static void rims(Sheets& H, const Soil& s) {
   for (int k = 0; k < n; k++) { Sheets::Rim& r = H.rims.p[k]; const double x = a * squares::SIDE_M + r.x / 100.0, z = c * squares::SIDE_M + r.z / 100.0; const squares::Slot* by = squares::slot(a + (r.side == 1) - (r.side == 0), c + (r.side == 3) - (r.side == 2)); const bool far = by && by->is; const auto old = [far](double x, double z) { const double h = far ? sampleCoarse(GND, x, z) : sampleToday(GND, x, z); return (float)(h == h ? h : m_outside(x, z)); }; r.old = old(x, z); if (MAP.s[H.rimOf].is & 16) r.out = old(x + (r.side == 1 ? Sheets::OUT : r.side == 0 ? -Sheets::OUT : 0), z + (r.side == 3 ? Sheets::OUT : r.side == 2 ? -Sheets::OUT : 0)); } turnTo(was);
 }
 
+// the buildings' shade on the ground (groundShade.h), where no shadows are cast: what of it is drawn this frame, from the World's own buildings
+static void shades(Sheets& H, const Soil& s, const double* eye) {
+  const Air* A = (const Air*)(uptr)s.air; if (H.casts || !s.home || !A) return; OnePlace* const was = placeNow(); turnTo((OnePlace*)(uptr)s.home);
+  if (Solids* S = HITS.town) { if (!H.gs) { H.gs = (GroundShade*)halloc(sizeof(GroundShade)); memset((void*)H.gs, 0, sizeof(GroundShade)); H.gs->next = -1; } H.gs->light(A->in.light); H.gs->frame(*S, eye[0], eye[2], [&](int k) { finer(S, k); }); }
+  turnTo(was);
+}
+
+// (the suite groundshade: a shade over boxes of its own; gsFrame: how many tiles were drawn; gsTile: where one of them is: which, and its texels)
+struct ShadeTry { Solids s; GroundShade g; };
+EX(gsNew) ShadeTry* gsNew() { ShadeTry* t = (ShadeTry*)halloc(sizeof(ShadeTry)); memset((void*)t, 0, sizeof *t); t->g.next = -1; return t; }
+EX(gsBox) void gsBox(ShadeTry* t, double x, double z, double ux, double uz, double hl, double hw, double h, int tile) { const double b[6] = {x, z, ux, uz, hl, hw}; t->s.add(b, 0, h, tile, -1, false, -1, 0); }
+EX(gsGone) void gsGone(ShadeTry* t, int tile) { t->s.drop(tile); }
+EX(gsFrame) int gsFrame(ShadeTry* t, double x, double z, double lx, double ly, double lz) { const double l[3] = {lx, ly, lz}; t->g.light(l); t->g.frame(t->s, x, z, [](int) {}); return t->g.nTo; }
+EX(gsTile) const void* gsTile(const ShadeTry* t, int k) { return &t->g.to[k]; }
+EX(gsK) double gsK(const ShadeTry* t, int k) { return t->g.K[k]; }
+EX(gsEnd) void gsEnd(ShadeTry* t) { t->s.free(); hfree(t); }
+
 // ---- what the host calls. A World's, as long as it: what is told is written where it lies
 EX(soilNew) Soil* soilNew() { AtHome a; Soil* s = (Soil*)halloc(sizeof(Soil)); memset((void*)s, 0, sizeof *s); return s; }
 EX(soilEnd) void soilEnd(Soil* s) { AtHome a; PEN.t.clear(); if (s->rest) { s->rest->begin(); s->rest->dropAll(); ground::end(s->rest); } hfree(s->tiles.p); hfree(s); } // (what its tiles left in the renderer goes: its records are on the pen)

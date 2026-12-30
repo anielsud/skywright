@@ -97,11 +97,12 @@ struct Weather {
     V3 hz = s.horizon; const V3 zen = s.zenith; const double top = most(hz); if (top > 0.95) hz = hz * (0.95 / top);
     V3 fog = mixed(hz, hexOf(0x9aa1aa) * (0.25 + 0.75 * day), dark * 0.9); if (s.desert) fog = mixed(fog, hexOf(0xe8c9a6) * (0.2 + 0.8 * day), 0.2 * day);
     const V3 moonSky = s.moonSky = V3{0.006, 0.011, 0.024} * (moonK * (1 - day)); fog = fog + moonSky * 1.3; s.fogC = fog;
-    const bool own = !s.foggy; s.fogBase = s.murk * (s.clear ? 1 : 1.5) * (s.coarse ? 1.3 : 1); s.densNow = s.fogBase; s.fogNow = fog;
-    s.falloff = own && s.hazeH ? 1 / s.hazeH : s.foggy ? 1.0 / 220 : s.cover ? 1.0 / 1400 : 1.0 / 750; s.floor = own && s.hazeFloor == s.hazeFloor ? s.hazeFloor : s.fogFloor == s.fogFloor ? s.fogFloor : s.water;
-    s.glow = sun * ((0.25 + golden * 0.9) * day * (1 - dark * 0.9));
-    s.mix = s.mixNow = (1 - s.cover * 0.85) * (1 - smooth(0.2, 0.8, dark)) * (s.foggy ? 0.4 : 1); // (how much the haze takes the sky's colour; ext: how much bluer it scatters)
-    { const double b = clearSky * day * (own ? s.hazeBlue : 1); s.ext = {1 - 0.28 * b, 1 - 0.06 * b, 1 + 0.32 * b}; }
+    // (a clear day's is thick enough that each ridge stands off from the one behind it, more in the low sun, and always clearer than under cumulus: #874)
+    const bool own = !s.foggy; s.fogBase = s.murk * (s.clear ? 1 + 1.8 * day + 0.4 * golden : s.cover || s.foggy ? 1.5 : 1.5 + 1.2 * day) * (s.coarse ? 1.3 : 1); s.densNow = s.fogBase; s.fogNow = fog;
+    s.falloff = own && s.hazeH ? 1 / s.hazeH : s.foggy ? 1.0 / 220 : s.cover ? 1.0 / 1400 : 1.0 / 1200; s.floor = own && s.hazeFloor == s.hazeFloor ? s.hazeFloor : s.fogFloor == s.fogFloor ? s.fogFloor : s.water;
+    s.glow = sun * ((0.4 + golden * 1.1) * day * (1 - dark * 0.9));
+    s.mix = s.mixNow = (1 - s.cover * 0.85) * (1 - smooth(0.2, 0.8, dark)) * (s.foggy ? 0.4 : 1); // (how much the haze takes the sky's colour; ext: how much bluer it scatters, less in the low sun: yellow light in it came out green)
+    { const double b = clearSky * day * (own ? s.hazeBlue : 1) * (1 - 0.85 * golden); s.ext = {1 - 0.28 * b, 1 - 0.06 * b, 1 + 0.32 * b}; }
     s.seaSun = s.sunCol * (s.sunI / 3.2); s.seaZen = mixed(zen * 1.3, skyC * (0.55 + 0.45 * day), 0.35 + dark * 0.6); s.seaHor = mixed(fog, {1, 0.75, 0.5}, golden * 0.3); s.seaAmb = 0.25 + 0.75 * day; s.seaRough = s.turb * 0.5;
     // the dome: the sun's disc, the stars (a bright moon washes out the faint ones), the moon lit from the sun's side by its phase, reddened low down as the sun is, pale by day
     const V3 sunLit = sun * (1.1 * smooth(-0.1, 0.05, el) * (1 - dark * 0.7) + 0.03), high = zen * 0.7 + hz * 0.35;
@@ -165,7 +166,7 @@ struct Weather {
   // ---- into the frame's air
   void give(Air& A) const {
     AirIn& a = A.in; auto p3 = [](double* o, V3 v) { o[0] = v.x; o[1] = v.y; o[2] = v.z; }; static const V3 TOP_SUN = {1.06 * 2.2, 1.15 * 2.2, 1.3 * 2.2}, NIGHT_SIDE = {0.12, 0.17, 0.26};
-    p3(a.fogCol, s.fogNow); a.fogNear[0] = -1; a.fogFar[0] = 1; a.fogOn[0] = a.lite[0] = a.liteOn[0] = 1; a.skyMix[0] = s.mixNow; p3(a.ext, s.ext); a.fogEnd[0] = s.fogEnd; p3(a.glow, s.glow); p3(a.fogSunDir, s.sunDir); a.falloff[0] = s.falloff; a.base[0] = s.floor; a.dens[0] = s.densNow; a.high[0] = s.up;
+    p3(a.fogCol, s.fogNow); a.fogNear[0] = -1; a.fogFar[0] = 1; a.fogOn[0] = a.lite[0] = a.liteOn[0] = 1; a.skyMix[0] = s.mixNow; p3(a.ext, s.ext); a.fogEnd[0] = s.fogEnd; p3(a.glow, s.glow); p3(a.fogSunDir, s.sunDir); a.falloff[0] = s.falloff; a.base[0] = s.floor; a.dens[0] = s.densNow; a.high[0] = s.up; a.build[0] = s.cover || s.foggy ? 0 : 1500 * s.fogBase / s.densNow; /* (none inside a cloud: it starts at the eye) */
     a.sunOn[0] = a.hemiOn[0] = 1; p3(a.sunCol, s.sunCol); a.sunI[0] = s.sunI; p3(a.light, s.lightDir); a.sunY[0] = s.sunDir.y; a.sunElev[0] = s.sunElev; p3(a.hemiCol, s.hemiCol); p3(a.hemiGnd, s.hemiGnd); a.hemiI[0] = s.hemiI; p3(a.hemiPos, {0, 1, 0});
     p3(a.envHz, s.horizon); p3(a.envZen, s.zenith); p3(a.envGnd, s.envGnd); a.envK[0] = s.envK; p3(a.leanSky, s.hemiCol * s.hemiI); memcpy(a.leanK, LEAN_K, sizeof LEAN_K);
     p3(a.skySun, s.sunDir); p3(a.disc, s.discNow); a.stars[0] = s.starsNow; a.grey[0] = s.grey; p3(a.greyCol, s.fogC); a.space[0] = s.space; p3(a.moonDir, s.moonDir); p3(a.moonLit, s.moonLit); p3(a.moonCol, s.moonNow); p3(a.moonGlow, s.moonGlow); p3(a.moonSky, s.moonSky); a.moonR[0] = 0.019;

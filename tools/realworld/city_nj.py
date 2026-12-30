@@ -1,10 +1,10 @@
-"""New Jersey's buildings, added to assets/real/nyc/city.bin.gz after all it has (city.py, city_more.py), whose records keep their words and their places.
+"""The buildings outside the city line, added to assets/real/nyc/city.bin.gz after all it has (city.py, city_more.py), whose records keep their words and their places.
 
-  <python with numpy, shapely> tools/realworld/city_nj.py [--ground ground.bin] [--heights hts/] [--dry]     (then the buildings' bake, fits.mjs, farcity.mjs, the index)
+  <python with numpy, shapely> tools/realworld/city_nj.py [west|east] [--ground ground.bin] [--heights hts/] [--dry]     (then the buildings' bake, fits.mjs, farcity.mjs, the index)
 
-Outlines: Microsoft's US Building Footprints (ODbL), NewJersey.geojson.zip in ~/.cache/skywright-real/nyc/njbuildings: those on the drawn squares. Left out: under 20 m2, and one that stands where the file has a building already. Heights: the 2014 scan's points over each outline (its bare ground
-below), or by its size where the scan has too few. They stand in tiles of their own at the end of the list: a tile's square may be in it twice.
-Safe to run on its own answer (header "west": how many tiles there were before these).
+Two sets, in this order: west is New Jersey, east the strip of Westchester and Nassau. (west again takes east away: run both.) Outlines: Microsoft's US Building Footprints (ODbL), NewJersey.geojson.zip and ny/NewYork.geojson.zip in ~/.cache/skywright-real/nyc/njbuildings: those on the drawn squares, and outside the five boroughs and their water. Left out: under 20 m2, and one that stands where the file has a building already. Heights: the 2014 scan's points over each outline (its bare ground
+below), or by its size where the scan has too few. They stand in tiles of their own at the end of the list: a tile's square may be in it more than once.
+Safe to run on its own answer (header "west", "east": how many tiles there were before the set).
 """
 import argparse,glob,gzip,json,math,os,re,struct,subprocess,sys,time,zipfile
 import numpy as np,shapely
@@ -19,29 +19,36 @@ class Ground:      # (the road pipeline's: 1.25 m, cm, tiles of 1600 squares)
             if k in s.at: m=(a==k[0])&(b==k[1]); v=s.h[s.at[k]+(z[m]-k[1]*1600)*1600+x[m]-k[0]*1600].astype(float); v[v==-32768]=np.nan; o[m]=v/100
         return o
     def __call__(s,x,z): c,r=x/1.25-.5,z/1.25-.5; a,b=np.floor(c).astype(np.int64),np.floor(r).astype(np.int64); u,v=c-a,r-b; return (s.cell(a,b)*(1-u)+s.cell(a+1,b)*u)*(1-v)+(s.cell(a,b+1)*(1-u)+s.cell(a+1,b+1)*u)*v
-def outlines(squares):
+SETS={'west':('NewJersey','hts'),'east':('ny/NewYork','htsny')}
+def city_line():
+    f=json.loads(gzip.open(f'{CACHE}/planimetric/city/raw/borough_water/p0000000.geojson.gz').read())['features']; g=shapely.make_valid(np.array([shapely.from_geojson(json.dumps(q['geometry'])) for q in f],object)); return shapely.union_all(shapely.transform(g,lambda c:np.stack(game(*c.T),1)))
+def outlines(squares,which):
     rx=re.compile(r'"coordinates":(\[.*\])\},"prop'); o=[]
-    for l in zipfile.ZipFile(f'{CACHE}/njbuildings/NewJersey.geojson.zip').open('NewJersey.geojson'):
+    n=SETS[which][0]
+    for l in zipfile.ZipFile(f'{CACHE}/njbuildings/{n}.geojson.zip').open(n.split('/')[-1]+'.geojson'):
         i=l.find(b'[[[')
         if i<0: continue
         a,b=l[i+3:i+60].split(b',')[:2]; x,z=game(float(a),float(b.rstrip(b']')))
         if (int(x//400),int(z//400)) in squares: o.append([np.stack(game(*np.array(r).T),1)[:-1] for r in json.loads(rx.search(l.decode())[1])])
     return o
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('--ground',default=f'{CACHE}/outside/w/in/ground.bin'); ap.add_argument('--heights',default=f'{CACHE}/outside/hts'); ap.add_argument('--dry',action='store_true'); a=ap.parse_args(); t0=time.time(); say=lambda *q:print(f'{time.time()-t0:4.0f}s',*q,flush=True)
+    ap=argparse.ArgumentParser(); ap.add_argument('set',nargs='?',default='west',choices=list(SETS)); ap.add_argument('--ground',default=f'{CACHE}/outside/w/in/ground.bin'); ap.add_argument('--heights'); ap.add_argument('--dry',action='store_true'); a=ap.parse_args(); a.heights=a.heights or f'{CACHE}/outside/{SETS[a.set][1]}'; t0=time.time(); say=lambda *q:print(f'{time.time()-t0:4.0f}s',*q,flush=True)
     f=f'{REPO}/assets/real/nyc/city.bin.gz'; z=gzip.open(f).read(); hl,=struct.unpack('<I',z[4:8]); H=json.loads(z[8:8+hl]); U=np.frombuffer(z,'<u2',offset=8+hl); T,x0,z0,q=H['tile'],H['x0'],H['z0'],H['q']
-    if 'west' in H: U=U[:H['tiles'][H['west']][2]]; H['tiles']=H['tiles'][:H['west']]
+    if a.set in H: U=U[:H['tiles'][H[a.set]][2]]; H['tiles']=H['tiles'][:H[a.set]]
+    if a.set=='west': H.pop('east',None)
     I=U.astype(np.int16) if U.dtype!=np.int16 else U; I=U.view('<i2'); old=[]; n=0
-    for i,j,o,na,nl in H['tiles']:      # (what stands there already, west of the Hudson)
-        cx,cz=x0+(i+.5)*T,z0+(j+.5)*T; west=cx<-3000
+    for i,j,o,na,nl in H['tiles']:      # (what stands there already; for New Jersey west of the Hudson)
+        cx,cz=x0+(i+.5)*T,z0+(j+.5)*T; west=a.set=='east' or cx<-3000
         for _ in range(na+nl):
             m=int(U[o])&4095; e=o+10+2*m
             if west: old.append(np.cumsum(I[o+10:e].reshape(-1,2).astype(float),0)/q+[cx,cz])
             for _ in range(int(U[o])>>12): e+=1+2*int(U[e])
             o=e; n+=1
     old=shapely.make_valid(np.array([shapely.Polygon(p) if len(p)>2 else shapely.Point(p[0]) for p in old],object)); tree=shapely.STRtree(old); say(n,'buildings in the file,',len(old),'to compare with')
-    sq={tuple(map(int,k[:-3].split('_'))) for k in os.listdir(f'{REPO}/assets/real/nyc/squares/n')}; B=outlines(sq); say(len(B),'outlines on the squares')
-    P=np.array([shapely.Polygon(b[0],b[1:]) for b in B],object); P=np.where(shapely.is_valid(P),P,shapely.buffer(P,0)); P=np.array([max(shapely.get_parts(p),key=lambda g:g.area) if p.geom_type!='Polygon' else p for p in P],object); A=shapely.area(P); b=shapely.bounds(P); mid=np.floor(np.c_[b[:,0]+b[:,2],b[:,1]+b[:,3]]/800).astype(int).tolist(); small=(A<20)|np.array([tuple(k) not in sq for k in mid])      # (the squares of the middle of its box: fits.mjs)
+    sq={tuple(map(int,k[:-3].split('_'))) for k in os.listdir(f'{REPO}/assets/real/nyc/squares/n')}; B=outlines(sq,a.set); say(len(B),'outlines on the squares')
+    P=np.array([shapely.Polygon(b[0],b[1:]) for b in B],object); P=np.where(shapely.is_valid(P),P,shapely.buffer(P,0)); P=np.array([max(shapely.get_parts(p),key=lambda g:g.area) if p.geom_type!='Polygon' else p for p in P],object)
+    if a.set=='east': g=city_line(); shapely.prepare(g); P=P[~shapely.intersects(g,shapely.centroid(P))]; say(len(P),'outside the city line')
+    A=shapely.area(P); b=shapely.bounds(P); mid=np.floor(np.c_[b[:,0]+b[:,2],b[:,1]+b[:,3]]/800).astype(int).tolist(); small=(A<20)|np.array([tuple(k) not in sq for k in mid])      # (the squares of the middle of its box: fits.mjs)
     i,k=tree.query(P,'intersects'); ov=shapely.area(shapely.intersection(P[i],old[k])); m=np.bincount(i,ov,len(P)); dup=m>.25*A; keep=~small&~dup; say('left out:',int(small.sum()),'under 20 m2 or past the edge,',int((dup&~small).sum()),'where one stands'); P,A=P[keep],A[keep]
     G=Ground(a.ground); C2=shapely.get_coordinates(shapely.get_exterior_ring(P)); ix=np.repeat(np.arange(len(P)),shapely.get_num_coordinates(shapely.get_exterior_ring(P))); g=G(*C2.T); lo=np.full(len(P),np.inf); hi=-lo; ok=np.isfinite(g); np.minimum.at(lo,ix[ok],g[ok]); np.maximum.at(hi,ix[ok],g[ok]); bad=~np.isfinite(lo); say('no ground under',int(bad.sum())); P,A,lo,hi=(v[~bad] for v in(P,A,lo,hi))
     parts=[]
@@ -78,7 +85,7 @@ def main():
     if a.dry: np.savez('/tmp/nj.npz' if 0 else f'{CACHE}/njbuildings/last.npz',h=h,A=A,x=shapely.centroid(P).__array__()); return
     c=shapely.get_coordinates(shapely.centroid(P)); ti,tj=np.floor((c[:,0]-x0)/T).astype(int),np.floor((c[:,1]-z0)/T).astype(int); by={}
     for b,k in enumerate(zip(ti.tolist(),tj.tolist())): by.setdefault(k,[]).append(b)
-    tall=(h>=20)|((A>=2500)&(h>=10)); W=[U.astype(np.uint16).tobytes()]; off=len(U); H['west']=len(H['tiles'])
+    tall=(h>=20)|((A>=2500)&(h>=10)); W=[U.astype(np.uint16).tobytes()]; off=len(U); H[a.set]=len(H['tiles'])
     def ring(R,cx,cz): Q=np.round((np.asarray(R.coords)[:-1]-[cx,cz])*q).astype(np.int64); Q=Q[np.r_[True,(np.diff(Q,axis=0)!=0).any(1)]]; d=Q.copy(); d[1:]=Q[1:]-Q[:-1]; assert abs(d).max()<32768; return d
     for (i,j),L in sorted(by.items()):
         cx,cz=x0+(i+.5)*T,z0+(j+.5)*T; L.sort(key=lambda b:(not tall[b],-h[b] if tall[b] else -A[b])); w=[]

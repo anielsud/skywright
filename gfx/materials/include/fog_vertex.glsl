@@ -9,7 +9,7 @@
    SG_GLOBALS the global slots 10-21 of the same layout, CONVENTIONS.md "Global slots"):
      fogLin   float4  rgb = linear-fog colour, a = fogNear. fogNear < 0 selects the "lite" fog below; fogNear >= 0
                       selects linear fog by view depth between fogNear and fogFar (the game's fallback mode).
-     fogMode  float4  x = fogFar, y = fogLite (> 0.5: lite fog on), z = fogLE0, w unused
+     fogMode  float4  x = fogFar, y = fogLite (> 0.5: lite fog on), z = fogLE0, w = the distance the haze builds over (0: none)
      fogSun   float4  xyz = sun direction (world), w unused
      fogLA, fogLB, fogLC, fogLP, fogLZ, fogLExt, fogLGlow   float3  sky-colour polynomial, zenith, extinction, glow
      fogLSF   float4  xy = fogLSunH (sun heading, xz), zw = fogLF (far fade: dist * z - w)
@@ -29,7 +29,7 @@ void fogLiteV(highp vec3 wp, highp vec3 cam, out vec3 T, out vec3 I) {
     highp float d2 = max(dot(rd, rd), 1e-6), ir = inversesqrt(d2), dist = d2 * ir;
     highp float k = max(G_FOGLH.x, 1e-7), dh = rd.y;
     highp float integ = abs(dh) > 1.0 ? (G_FOGMODE.z - exp(-k * max(wp.y - G_FOGLH.y, -200.0))) / (k * dh) : G_FOGMODE.z;
-    highp float od = G_FOGLH.z * dist * clamp(integ, G_FOGLH.w, 4.0);
+    highp float od = G_FOGLH.z * dist * clamp(integ, G_FOGLH.w, 4.0) * (dist / (dist + G_FOGMODE.w));
     highp float fe = clamp(dist * G_FOGLSF.z - G_FOGLSF.w, 0.0, 1.0);
     od += fe * fe * 8.0;
     vec3 vd = rd * ir;
