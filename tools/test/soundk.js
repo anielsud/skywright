@@ -60,7 +60,7 @@ const DT = [1 / 60, 1 / 60, 0.022, 0.07, 0.1, 1 / 120], on = (o) => ({ pitch: 0,
 const propeller = (i) => on({ throttle: i < 30 ? 0 : i < 700 ? (i % 260 < 200 ? 1 : 0.2) : 0, pitch: i > 260 && i < 420 ? 0.35 : wave(i, 40, 0.1), roll: i > 420 && i < 640 ? wave(i, 50, 0.6) : 0, brake: i >= 700 ? 1 : 0 });
 const parked = { at: 800, again: 1150 };
 const RUNS = [
-  { id: 'a piston plane', car: 'Kestrel', world: 'islands', n: 1300, c: (i) => (i < 800 ? propeller(i) : on({ throttle: i > 1150 ? 1 : 0, brake: 1 })), stopAt: parked, must: ['eng_start_piston', 'eng_stop_piston', 'piston', 'bump', 'wind_ext'] },
+  { id: 'a piston plane', car: 'Kestrel', world: 'islands', n: 1300, rough: [900, 1000], c: (i) => (i < 800 ? propeller(i) : on({ throttle: i > 1150 ? 1 : 0, brake: 1 })), stopAt: parked, must: ['eng_start_piston', 'eng_stop_piston', 'piston', 'bump', 'wind_ext'] },
   { id: 'a radial plane', car: 'Tempest', world: 'lauterbrunnen', n: 1100, c: propeller, stopAt: parked, must: ['eng_start_piston', 'radial'] },
   { id: 'a turboprop with jets', car: 'Centipede', world: 'canyon', n: 900, c: propeller, must: ['eng_spool', 'turboprop'] },
   { id: 'an airliner', car: 'Jumbo', world: 'islands', n: 900, air: true, c: (i) => on({ throttle: i < 450 ? 1 : 0.1, pitch: wave(i, 60, 0.3), roll: wave(i, 90, 0.4) }), must: ['fan', 'wind_ext'] },
@@ -152,7 +152,7 @@ async function hear(tape, how, o = {}) {
         cam.position.copy(F.pos); cam.quaternion.copy(F.q); F.events.slice(F.before).forEach(happen);
         const M = K.look(); M.hear.set(F.hear); M.voices.set(F.voices);
         const cockpit = !F.outside && !F.dead && !r.foot, rain = i > 420 && i < 640 ? 0.8 : 0, night = i > 640, mission = i > 270 && i < 390, dead = F.dead, stall = F.stalled && !dead, g = i > 380 && i < 440 ? 6.5 : dead ? 0 : F.g, airspeed = dead ? 0 : F.airspeed;
-        world.W = { ...W, rain }; const day = !night && rain === 0, scrape = i > 100 && i < 180 ? 5 + (i % 40) : 0; M.hear[4] = scrape; // (which contact is heard is the game's chance: scripted here)
+        world.W = { ...W, rain }; const day = !night && rain === 0, scrape = i > 100 && i < 180 ? 5 + (i % 40) : 0; M.hear[4] = scrape; if (r.rough && i >= r.rough[0] && i < r.rough[1]) { M.hear[1] = 20; M.hear[6] = 1; M.hear[16] = 2; } // (which contact is heard is the game's chance: scripted here, and so is rolling at 20 m/s over rock (Heard: speed, rolling, surf), some twelve knocks: on the flight's own grass there may be none)
         sounds.frame(K, cam, { cockpit, dt, airspeed, stall, rain, loc: world.loc.id, night, day, g, at: F.at, fwd: F.fwd, gone: dead, mission, players: [] });
       }
       frame();
@@ -217,10 +217,10 @@ async function traps(r, design, presets, ok) {
   // the page hidden: one-shots are dropped, not saved up; the engines' gates are still worked
   const hidden = await hear(tape, 0, { at: (i, T) => { if (i === 55) T.audio.ctx.state = 'suspended'; if (i === 200) T.audio.ctx.state = 'running'; } }), gate = [TO.start, TO.stop];
   ok('hidden: nothing is started', !shots(hidden.slice(56, 200)).filter((m) => !gate.includes(m[0])).length, shots(hidden.slice(56, 200)).slice(0, 3).map((m) => m[0])); ok('shown again: it goes on, with no heap of what was missed', shots([hidden[200]]).length < 6 && hidden[205].some((m) => m[0] === TO.row), hidden[200].length);
-  // a flight ended with its loops on, the border late: all fall silent and nothing of it is said again
+  // a flight ended with its loops on, the border late: all fall silent and nothing of it is said again (ended after its last frame: what a frame says after the end is of no flight, and heard)
   for (const n of [0, 3]) {
-    const L = await hear(tape, n, { tail: 60, at: (i, T) => { if (i === 319) { T.audio.endFlight(); T.sounds.end(); } } }); ok(`${n} late: a flight ended with its loops on: it is over`, L[319].some((m) => m[0] === TO.over), L[319].map((m) => m[0]));
-    ok(`${n} late: and nothing of it is said after`, !L.slice(320).flat().length, L.slice(320).flat().slice(0, 3).map((m) => m[0]));
+    const L = await hear(tape, n, { tail: 60, at: (i, T) => { if (i === 320) { T.audio.endFlight(); T.sounds.end(); } } }); ok(`${n} late: a flight ended with its loops on: it is over`, L[320].some((m) => m[0] === TO.over), L[320].map((m) => m[0]));
+    ok(`${n} late: and nothing of it is said after`, !L.slice(321).flat().length, L.slice(321).flat().slice(0, 3).map((m) => m[0]));
   }
   // in no flight (the hangar): what the game asks for by name is still heard
   const off = await hear(tape, 0, { tail: 20, at: (i, T) => { if (i === 319) { T.audio.endFlight(); T.sounds.end(); } if (i === 325) T.sounds.play('click'); } }); ok('in no flight, what is asked for by name is heard', off[325].length > 0, off[325].length);

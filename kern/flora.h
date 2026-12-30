@@ -21,7 +21,7 @@ using grove::Grove; using grove::Lawn; using woods::CELL;
 // (with shadows a shadow-casting one; Low has none); ms a frame; most models at once; then the grass: how far, tufts a m2, from how high up there is any; last, from where it is the middle model (0: none), half the leaf cards: with it the models reach further (#878; Low and Medium by what the tablet stands inside a forest: 270 and 310 m cost it 8 frames a second, all of it cards over cards)
 struct Tier { double cand, base, dense, far, lo, near, budget, models, grass, per, agl, mid; };
 static const Tier TIERS[4] = {
-  {woods::OPEN_C, 40, 2500, 12000, 200, 0, 2, 0, 0, 0, 0, 140}, {1000, 60, 2000, 13000, 220, 50, 3, 0, 45, 1 / 1.2, 120, 150}, {2000, 150, 3200, 16000, 900, 160, 5, 14000, 110, 1 / 0.55, 200, 320}, {2800, 240, 4200, 19000, 1200, 220, 7, 24000, 150, 1 / 0.4, 260, 450}};
+  {woods::OPEN_C, 40, 2500, 12000, 200, 0, 2, 0, 0, 0, 0, 140}, {1000, 60, 2000, 13000, 220, 50, 3, 0, 45, 1 / 1.2, 120, 150}, {2000, 150, 3200, 16000, 700, 160, 5, 14000, 110, 1 / 0.55, 200, 320}, {2800, 240, 4200, 19000, 1200, 220, 7, 24000, 150, 1 / 0.4, 260, 450}};
 // (m) a city's street trees reach this far at every quality: to the detailed ground's edge (fine 0.9 km, loaded 2.5 km); the far canopy past it has the parks and woods, not the streets
 static const double STREET_R = 2500, MOVED = 150, FIRST_MS = 40, GRASS_MS = 2.5, CS = 16;
 static const int BATCH = 16, JOBS = 2, GRASS = 32, AHEAD = 48; // (cells a job, jobs at once; cells of grass a job; new ones of those a step under the test stepper)
