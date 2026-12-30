@@ -62,10 +62,11 @@ export async function bakePlaces() {
   const down = (v, k = '', on = null) => (v === null || typeof v !== 'object' ? v : ArrayBuffer.isView(v) ? { $: put(v, row(v, k, on), k) } : Array.isArray(v) ? v.map((x) => down(x, k)) : Object.fromEntries(Object.entries(v).map(([q, x]) => [q, down(x, q, v)])));
   F.start(); H.airport = down(airport()); H.launch = down(launchPieces()); H.marinas = down((await import('./marina.mjs')).marinas()); H.helipads = down((await import('./helipad.mjs')).helipads()); H.furniture = (await import('./furniture.mjs')).furniture().map(shape);
   H.landmarks = {}; for (const [name, make] of Object.entries((await import('./landmarks/index.mjs')).LANDMARKS)) { F.start(); H.landmarks[name] = down(make()); }
+  { F.start(); const { levels, ...rest } = (await import('../people/fans.mjs')).bakeFans(); H.fans = { ...rest, levels: levels.map((L) => ({ ...L, index: put(L.index, 3, 'idx'), mat: put(L.mat, 1, 'mat'), pos: put(L.pos, 1, 'fanpos'), nor: put(L.nor, 1, 'fannor') })) }; }
   for (const [id, make] of Object.entries(PARKS)) {
     F.start(); const { mesh, coll, ...rest } = make().model(), d = { mesh: {}, coll: put(coll, 20, 'coll'), arrays: {} };
     for (const [k, g] of Object.entries(mesh)) d.mesh[k] = shape(g);
-    for (const [k, v] of Object.entries(rest)) if (ArrayBuffer.isView(v)) d.arrays[k] = put(v, 1, k); else d[k] = v;
+    for (const [k, v] of Object.entries(rest)) if (ArrayBuffer.isView(v)) d.arrays[k] = put(v, k === 'fans' ? 11 : 1, k); else d[k] = v;
     H.parks[id] = d;
   }
   return F.done();

@@ -27,7 +27,7 @@ const P = {
   hangar_fx: ['fx', 'tint', 'refl'],
   tunnel_low: ['u0', 'u1'],
   crew_low: ['kinds', 'matA', 'emissive', 'cabinSun', 'heatA', 'heatB', 'heatC', 'irid'],
-  crowd_low: ['sgInstances', 'vat', 'vatK', 'reach'],
+  crowd_low: ['sgInstances', 'vat', 'vatK', 'reach', 'lit'],
   inst_std_low: ['inst', 'map', 'rmMap', 'emMap', 'uvT', 'fl3', 'diffuse', 'emissive', 'pbr', 'fl', 'fl2'],
   struct_low: ['albedo', 'emis'],
   river_low: ['map', 'uvT', 'albedo', 'emis'],

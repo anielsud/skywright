@@ -42,13 +42,13 @@ export class EvelJump extends Site {
     this.gantry(P.ramp0 - STRIP + 30);
     for (let x = P.runStart + 10; x < P.ramp0 - 4; x += 26) for (const sd of [-1, 1]) this.usFlag(V(x + (sd > 0 ? 13 : 0), 0, sd * 12.5));
     for (let x = landEnd + 6; x < outEnd - 10; x += 26) for (const sd of [-1, 1]) this.usFlag(V(x + (sd > 0 ? 13 : 0), P.yB, sd * (W + 1.6)));
-    this.stand(P.ramp0 - 45, 19, 40, 1); this.stand(P.ramp0 - 105, -19, 40, -1);
+    this.stand(P.ramp0 - 45, 19, 40, 1, false); this.stand(P.ramp0 - 105, -19, 40, -1, false); /* (open bleachers, as in 1974) */
     this.standAt(landEnd + 40, P.yB, W + 4, 40, 1);
     this.tvTower(LIP - 30, -26, 0, 15); this.tvTower(P.gap + 50, 30, P.yB, 9);
     for (const [x, z] of [[P.ramp0 - 30, -24], [P.ramp0 - 140, 24]]) this.tower(x, z, V(x + 40, 0, 0));
   }
   // a grandstand standing on a deck at height y
-  standAt(x, y, z, len, f) { const O = this.O.y, Pn = this.G.paint, i0 = Pn.p.length; this.O.y += y; this.stand(x, z, len, f); this.O.y = O; for (let i = i0 + 1; i < Pn.p.length; i += 3) Pn.p[i] += y; }
+  standAt(x, y, z, len, f) { const O = this.O.y, Pn = this.G.paint, i0 = Pn.p.length; this.O.y += y; this.stand(x, z, len, f, false); this.O.y = O; for (let i = i0 + 1; i < Pn.p.length; i += 3) Pn.p[i] += y; }
   // a flag with red and white stripes and a blue corner of stars, on a pole
   usFlag(p) {
     const Pn = this.G.paint, h = 7, fw = 2.4, fh = 1.4, y = p.y + h - fh;

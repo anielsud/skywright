@@ -15,7 +15,7 @@ static const char NAME[] = "assets/models/places.bin.gz";
 struct Text { const u8* p; u32 n; }; // (a value of the header's, as it is written there)
 enum Kind : i32 { F32, U16, U32_, F64, I8, U8_ };
 struct Array { i32 at, n, kind, bytes; }; struct Piece { i32 k; u32 use; u8* p; };
-struct Store { static constexpr int KEEP = 2; Packed z; u8* head; u32 nHead, base, use; Row<Array> arrays; Row<Text> geos; Text parks, airport, launch, marinas, helipads, furniture, landmarks; Piece got[KEEP]; const char* bad; };
+struct Store { static constexpr int KEEP = 2; Packed z; u8* head; u32 nHead, base, use; Row<Array> arrays; Row<Text> geos; Text parks, airport, launch, marinas, helipads, furniture, landmarks, fans; Piece got[KEEP]; const char* bad; };
 static Store* STORE = 0; // (the session's)
 
 // ---- the header
@@ -67,8 +67,8 @@ static const char* opened(Store& S, u8* f, u32 n) {
   each({S.head, S.nHead}, [&](::Json::Str k, Text v) {
     if (k.is("arrays")) list(v, [&](int, Text a) { double d[4] = {-1, -1, -1, -1}; list(a, [&](int i, Text x) { if (i < 4) d[i] = num(x, -1); }); sound &= d[0] >= 0 && d[1] >= 0 && d[1] < (1 << 28) && d[2] >= 0 && d[2] < 6 && d[3] >= 0 && d[0] + d[3] <= room; S.arrays.push({(i32)d[0], (i32)d[1], (i32)d[2], (i32)d[3]}); });
     else if (k.is("geos")) list(v, [&](int, Text g) { S.geos.push(g); });
-    else { Text* o = k.is("parks") ? &S.parks : k.is("airport") ? &S.airport : k.is("launch") ? &S.launch : k.is("marinas") ? &S.marinas : k.is("helipads") ? &S.helipads : k.is("furniture") ? &S.furniture : k.is("landmarks") ? &S.landmarks : 0; if (o) { *o = v; most++; } } });
-  return !sound ? "its header is broken" : most < 7 || !S.arrays.n ? "it isn't all there" : 0;
+    else { Text* o = k.is("parks") ? &S.parks : k.is("airport") ? &S.airport : k.is("launch") ? &S.launch : k.is("marinas") ? &S.marinas : k.is("helipads") ? &S.helipads : k.is("furniture") ? &S.furniture : k.is("landmarks") ? &S.landmarks : k.is("fans") ? &S.fans : 0; if (o) { *o = v; most++; } } });
+  return !sound ? "its header is broken" : most < 8 || !S.arrays.n ? "it isn't all there" : 0;
 }
 static bool here() { return STORE != 0; }
 } }
