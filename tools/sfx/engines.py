@@ -10,7 +10,7 @@ So the speaker (kern/speaker.cpp) can run them all from the same moment, each at
 Lengths are multiples of 160 samples: whole at 44.1 kHz too, or they would drift apart there."""
 import sys, json, argparse, pathlib, subprocess, numpy as np
 from concurrent.futures import ProcessPoolExecutor
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import pitch; from level import match_loudness
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import pitch; from level import match_loudness, ff, WEIGHT
 ROOT = pathlib.Path(__file__).resolve().parents[2]; CACHE = pathlib.Path.home() / '.cache/skywright/sfx'; SR = 48000
 def ease(v, n): k = np.hanning(n | 1); k /= k.sum(); return np.convolve(np.pad(v, n // 2 if n % 2 else (n | 1) // 2, mode='edge'), k, 'valid')[:len(v)]
 def refine(x, sr, t, f, harm=6):
@@ -45,11 +45,11 @@ def straight(c):
 def closed(y, hz, fade=0.35):
     """a loop of whole cycles out of it, its end faded into its start"""
     per = SR / hz; xf = int(min(fade * SR, len(y) * 0.25)); xf = int(max(1, round(xf / per)) * per); n = int((len(y) - xf) / per - 0.5)
-    best = (-9, 0, 0); q = y[:xf] - y[:xf].mean()
+    best = (-9, 0, 0); q = (y[:xf] - y[:xf].mean())[::4]
     for m in range(n, max(0, n - max(4, n // 4)), -1):
         c0 = int(m * per); r = int(per * 0.12)
         for o in range(max(0, c0 - r), min(len(y) - xf, c0 + r), max(1, r // 60)):
-            z = y[o:o + xf]; v = float((q * z).sum() / np.sqrt((q ** 2).sum() * (z ** 2).sum() + 1e-9))
+            z = y[o:o + xf:4]; v = float((q * z).sum() / np.sqrt((q ** 2).sum() * (z ** 2).sum() + 1e-9))
             if v > best[0] + 0.01: best = (v, o, m)
     v, L, m = best; u = np.linspace(0, 1, xf); a, b = u, 1 - u; g = 1 / np.sqrt(a * a + b * b + 2 * a * b * max(0, v)); out = y[:L].copy(); out[:xf] = (y[:xf] * a + y[L:L + xf] * b) * g
     N = int(round(L / 160)) * 160; at = np.arange(N) * L / N; w = np.append(out, out[:4]); k = at.astype(int); u = at - k; return w[k] * (1 - u) + w[k + 1] * u if N != L else out, m, v
@@ -60,6 +60,20 @@ def lighter(y, dB):
     # a recording that is nearly all one low hum: its bass (under about 130 Hz) turned by dB. Done round the loop, with no shift in time: it still closes and is still in step
     if not dB: return y
     Y = np.fft.rfft(y); h = np.fft.rfftfreq(len(y), 1 / SR); return np.fft.irfft(Y * 10 ** (dB / 20 / (1 + (h / 130) ** 4)), len(y))
+def balanced(y, m, most, lines, steady):
+    """no one harmonic more than `most` of all that's heard, nor all of them together more than `lines`: a tone that sticks out sounds made up, and drowns the rest of the engine. (m whole cycles long, a harmonic is
+    one frequency of the loop's and the little around it: turned down there, round the loop, all is still in step.) steady: what beats within a harmonic (two engines, an echo) made one even tone"""
+    Y = np.fft.rfft(y); w = np.abs(np.fft.rfft(np.asarray(ff(y, WEIGHT))[:len(y)])) ** 2; r = max(1, min(int(3 * len(y) / SR), (m - 1) // 2 - 1)); B = [slice(max(1, k * m - r), k * m + r + 1) for k in range(1, 80) if k * m + r < len(Y) and 2 * r < m]
+    if steady:
+        for b in B: c = b.start + (b.stop - b.start) // 2; p = np.sqrt((np.abs(Y[b]) ** 2).sum()); q = np.sqrt(w[b].sum()); a = np.angle(Y[c]); Y[b] = 0; Y[c] = p * np.exp(1j * a); w[b] = 0; w[c] = q ** 2
+    rest = w.sum() - sum(w[b].sum() for b in B); e = np.array([w[b].sum() for b in B]); g = np.ones(len(B))
+    for _ in range(60):
+        T = rest + (e * g).sum(); g = np.minimum(g, most * T / (e + 1e-12)); L = (e * g).sum(); T = rest + L
+        if L > lines * T: g *= lines * rest / (1 - lines) / L
+    for b, k in zip(B, g): Y[b] *= np.sqrt(k)
+    if steady: # (and what is heard of it as loud all through)
+        z = np.fft.irfft(Y, len(y)); h = np.fft.rfftfreq(len(y), 1 / SR); v = np.asarray(ff(np.tile(z, 2), WEIGHT))[len(y):2 * len(y)]; env = np.sqrt(np.maximum(1e-12, np.fft.irfft(np.fft.rfft(v * v) * np.exp(-(h / 3.5) ** 2), len(y)))); Y = np.fft.rfft(z * env.mean() / np.maximum(env, env.mean() * 0.3))
+    return np.fft.irfft(Y, len(y)), float((e * g).max() / (rest + (e * g).sum()))
 def make(v):
     name, spec = v; out = []; ref = None
     for c in spec['pieces']:
@@ -70,13 +84,16 @@ def make(v):
         if ref is not None: r = np.fft.irfft(ref * np.conj(Z), 512); turn = int(r.argmax()); y = np.roll(y, int(round(turn / 512 * len(y) / m))); Z = cycle(y, m); same = float((ref * np.conj(Z)).real[1:].sum() / np.sqrt((abs(ref) ** 2).sum() * (abs(Z) ** 2).sum()))
         else: same = 1.0
         ref = Z; out.append(dict(name=c['name'], y=y, hz=m * SR / len(y), cycles=m, fit=fit, same=same, rng=rng, id=c['id'], air=c.get('air')))
-    for c, q in zip(spec['pieces'], out): q['y'] = lighter(q['y'], c.get('bass', spec.get('bass', 0)))
+    for c, q in zip(spec['pieces'], out):
+        o = {**spec, **c}
+        q['y'] = lighter(q['y'], c.get('bass', spec.get('bass', 0)))
+        if q['cycles'] and not o.get('loose'): q['y'], q['top'] = balanced(q['y'], q['cycles'], o.get('most', 0.08), o.get('lines', 0.35), o.get('steady'))
     return name, out
 if __name__ == '__main__':
     p = argparse.ArgumentParser(); p.add_argument('voice', nargs='*'); p.add_argument('--wav'); p.add_argument('--spec', default=str(ROOT / 'tools/sfx/engines.json')); o = p.parse_args()
     man = {k: v for k, v in json.loads(pathlib.Path(o.spec).read_text()).items() if k[0] != '_' and (not o.voice or k in o.voice)}
     out = ROOT / 'assets/sfx'; index = json.loads((out / 'index.json').read_text())
-    with ProcessPoolExecutor(5) as pool:
+    with ProcessPoolExecutor(8) as pool:
         for name, pieces in pool.map(make, man.items()):
             for q in pieces:
                 print(f"{q['name']:20} {len(q['y'])/SR:5.2f}s  {q['hz']:7.3f} cycles/s ({q['rng'][0]:.1f}..{q['rng'][1]:.1f}) x{q['cycles']:<4} its ends fit {q['fit']:.2f}  the piece before {q['same']:.2f}")

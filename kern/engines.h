@@ -5,7 +5,7 @@ enum { EV_PISTON, EV_RADIAL, EV_TURBOPROP, EV_ELECTRIC, EV_JET, EV_FAN, EV_ROCKE
 // every clip the game's sounds name (src/soundClips.js CLIPS: the same list in the same order). The first thirty are the living world's (heard.h Heard::AIRPORT ...)
 #define CLIPS_(X) X(amb_airport) X(amb_town) X(amb_city) X(wind_high) X(wind_storm) X(amb_cowbells) X(rain_canopy) X(veh_road) X(amb_waterfall) X(amb_river) X(bird_flock) X(bird_gull) X(bird_crow) X(siren_1) X(siren_2) X(train_horn) \
   X(w_piston_idle) X(w_piston_high) X(w_radial_idle) X(w_radial_high) X(w_turbo_idle) X(w_turbo_high) X(w_jet_idle) X(w_jet_high) X(w_fan_idle) X(w_fan_high) X(w_rocket_idle) X(w_rocket_high) X(w_rotor_idle) X(w_rotor_high) \
-  X(eng_piston_1) X(eng_piston_2) X(eng_piston_3) X(eng_piston_4) X(eng_piston_in) X(eng_radial_1) X(eng_radial_2) X(eng_radial_3) X(eng_radial_4) X(eng_turboprop_1) X(eng_turboprop_2) X(eng_turboprop_in1) X(eng_turboprop_in2) X(eng_jet_1) X(eng_jet_2) X(eng_jet_3) X(eng_jet_ab) X(eng_fan_1) X(eng_fan_2) X(eng_fan_cabin) X(eng_rocket) X(eng_rotor_1) X(eng_rotor_cabin) \
+  X(eng_piston_1) X(eng_piston_2) X(eng_piston_3) X(eng_piston_in) X(eng_radial_1) X(eng_radial_2) X(eng_radial_3) X(eng_radial_4) X(eng_turboprop_1) X(eng_turboprop_2) X(eng_turboprop_in1) X(eng_turboprop_in2) X(eng_jet_1) X(eng_jet_2) X(eng_jet_3) X(eng_jet_ab) X(eng_fan_1) X(eng_fan_2) X(eng_fan_cabin) X(eng_rocket) X(eng_rotor_1) X(eng_rotor_cabin) \
   X(eng_dirtbike_1) X(eng_dirtbike_2) X(eng_dirtbike_3) X(eng_dirtbike_4) X(eng_dirtbike_5) X(eng_sportbike_1) X(eng_sportbike_2) X(eng_sportbike_3) X(eng_sportbike_4) X(eng_sportbike_5) X(eng_v8_1) X(eng_v8_2) X(eng_v8_3) X(eng_v8_4) X(eng_outboard_1) X(eng_outboard_2) X(eng_outboard_3) X(eng_inboard_1) X(eng_inboard_2) X(eng_inboard_3) X(eng_jetski_1) X(eng_jetski_2) X(eng_jetski_3) X(eng_jetski_4) \
   X(eng_start_piston) X(eng_spool) X(eng_start_jet) X(eng_stop_piston) X(eng_stop_jet) \
   X(wind_ext) X(wind_cockpit) X(roll_runway) X(roll_grass) X(roll_dirt) X(roll_snow) X(water_taxi) X(float_slap) X(rain) X(amb_sea) X(amb_lake) X(amb_night) X(amb_day) X(fire_loop) X(rattle_loop) \
@@ -47,7 +47,7 @@ enum { ENG_OUT = 5, ENG_IN = 2, ENG_LAYERS = 8 };
 static constexpr EngLayer PIECE(int clip, double hz, double h0, double h1) { return {clip, (hz - h0) / (h1 - h0), h0 / hz, h1 / hz}; }
 #define NO_LAY {SC_NONE, 0, 0, 0}
 static constexpr EngRec ENG_REC[EV_KINDS] = { // (hz as in assets/sfx/index.json: tools/test/soundk.js)
-  {3.6, 1.1, 700, 2700, 0.35, 1, 1, {PIECE(SC_eng_piston_1, 18.2532, 14, 48), PIECE(SC_eng_piston_2, 32.3882, 14, 48), PIECE(SC_eng_piston_3, 39.0093, 14, 48), PIECE(SC_eng_piston_4, 50.6329, 14, 48), NO_LAY}, {PIECE(SC_eng_piston_in, 42.0629, 14, 48), NO_LAY}, NO_LAY},
+  {3.6, 1.1, 700, 2700, 0.35, 1, 1, {PIECE(SC_eng_piston_1, 18.2532, 14, 48), PIECE(SC_eng_piston_2, 32.3882, 14, 48), PIECE(SC_eng_piston_3, 50.4202, 14, 48), NO_LAY, NO_LAY}, {PIECE(SC_eng_piston_in, 42.0629, 14, 48), NO_LAY}, NO_LAY},
   {3.6, 1, 600, 2600, 0.35, 1.5, 1, {PIECE(SC_eng_radial_1, 9.3536, 6.4, 17.2), PIECE(SC_eng_radial_2, 13.058, 6.4, 17.2), PIECE(SC_eng_radial_3, 14.4454, 6.4, 17.2), PIECE(SC_eng_radial_4, 16.9916, 6.4, 17.2), NO_LAY}, {NO_LAY, NO_LAY}, NO_LAY},
   {6, 1.1, 1000, 2000, 0.8, 0.3, 1, {PIECE(SC_eng_turboprop_1, 16.3431, 15.8, 28), PIECE(SC_eng_turboprop_2, 26.7658, 15.8, 28), NO_LAY, NO_LAY, NO_LAY}, {PIECE(SC_eng_turboprop_in1, 15.411, 13, 20.6), PIECE(SC_eng_turboprop_in2, 20.0514, 13, 20.6)}, NO_LAY},
   {0, 1, 0, 0, 0, 0, 0, {NO_LAY, NO_LAY, NO_LAY, NO_LAY, NO_LAY}, {NO_LAY, NO_LAY}, NO_LAY},
@@ -57,10 +57,10 @@ static constexpr EngRec ENG_REC[EV_KINDS] = { // (hz as in assets/sfx/index.json
   {4.5, 1, 1000, 2000, 0, 0.4, 1, {PIECE(SC_eng_rotor_1, 17.8868, 8.6, 17.6), NO_LAY, NO_LAY, NO_LAY, NO_LAY}, {{SC_eng_rotor_cabin, 0, 0.7, 1.05}, NO_LAY}, NO_LAY},
   {13, 1, 1700, 11500, 0.7, 2, 1, {PIECE(SC_eng_dirtbike_1, 22.8995, 28, 155), PIECE(SC_eng_dirtbike_2, 39.9317, 28, 155), PIECE(SC_eng_dirtbike_3, 58.3072, 28, 155), PIECE(SC_eng_dirtbike_4, 93.7792, 28, 155), PIECE(SC_eng_dirtbike_5, 109.9751, 28, 155)}, {NO_LAY, NO_LAY}, NO_LAY},
   {12, 1, 1500, 14000, 0.7, 1, 1, {PIECE(SC_eng_sportbike_1, 10.1852, 11.5, 98), PIECE(SC_eng_sportbike_2, 18.7317, 11.5, 98), PIECE(SC_eng_sportbike_3, 30.993, 11.5, 98), PIECE(SC_eng_sportbike_4, 41.25, 11.5, 98), PIECE(SC_eng_sportbike_5, 59.7902, 11.5, 98)}, {NO_LAY, NO_LAY}, NO_LAY},
-  {19, 1, 800, 6800, 0.7, 2, 1, {PIECE(SC_eng_v8_1, 5.69, 6.67, 45), PIECE(SC_eng_v8_2, 12.0224, 6.67, 45), PIECE(SC_eng_v8_3, 21.6949, 6.67, 45), PIECE(SC_eng_v8_4, 29.7945, 6.67, 45), NO_LAY}, {NO_LAY, NO_LAY}, NO_LAY},
-  {13.5, 1, 750, 6000, 0.45, 1.4, 1, {PIECE(SC_eng_outboard_1, 25.4132, 17, 46), PIECE(SC_eng_outboard_2, 29.7847, 17, 46), PIECE(SC_eng_outboard_3, 35.7784, 17, 46), NO_LAY, NO_LAY}, {NO_LAY, NO_LAY}, NO_LAY},
+  {19, 1, 800, 6800, 0.7, 2, 1, {PIECE(SC_eng_v8_1, 5.69, 6.67, 45), PIECE(SC_eng_v8_2, 12.0224, 6.67, 45), PIECE(SC_eng_v8_3, 21.6949, 6.67, 45), PIECE(SC_eng_v8_4, 29.7632, 6.67, 45), NO_LAY}, {NO_LAY, NO_LAY}, NO_LAY},
+  {13.5, 1, 750, 6000, 0.45, 1.4, 1, {PIECE(SC_eng_outboard_1, 25.4032, 17, 46), PIECE(SC_eng_outboard_2, 29.7847, 17, 46), PIECE(SC_eng_outboard_3, 35.7784, 17, 46), NO_LAY, NO_LAY}, {NO_LAY, NO_LAY}, NO_LAY},
   {14, 1, 650, 4800, 0.45, 1, 1, {PIECE(SC_eng_inboard_1, 8.5582, 7, 43), PIECE(SC_eng_v8_2, 12.0224, 7, 43), PIECE(SC_eng_inboard_2, 27.2021, 7, 43), PIECE(SC_eng_inboard_3, 40.7884, 7, 43), NO_LAY}, {NO_LAY, NO_LAY}, NO_LAY},
-  {10.5, 1, 1300, 7800, 0.45, 1.4, 1, {PIECE(SC_eng_jetski_1, 27.8195, 27, 84), PIECE(SC_eng_jetski_2, 49.6154, 27, 84), PIECE(SC_eng_jetski_3, 62.3701, 27, 84), PIECE(SC_eng_jetski_4, 70.0873, 27, 84), NO_LAY}, {NO_LAY, NO_LAY}, NO_LAY}
+  {10.5, 1, 1300, 7800, 0.45, 1.4, 1, {PIECE(SC_eng_jetski_1, 27.8195, 27, 84), PIECE(SC_eng_jetski_2, 49.6154, 27, 84), PIECE(SC_eng_jetski_3, 62.3701, 27, 84), PIECE(SC_eng_jetski_4, 70.1389, 27, 84), NO_LAY}, {NO_LAY, NO_LAY}, NO_LAY}
 };
 static constexpr double HOVER_HZ = 17.8868; // (the blades passing in the rotor's first piece)
 static constexpr int layersOf(const EngLayer* L, int most) { int n = 0; while (n < most && L[n].clip >= 0) n++; return n; }

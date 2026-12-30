@@ -109,7 +109,7 @@ struct Speaker {
   void wobble(Engine& e, f cents, f hz) { if (e.wob * (e.wobTo > 0 ? 1 : -1) >= mag(e.wobTo) || roll() < block * hz) e.wobTo = (roll() * 2 - 1); e.wob += (e.wobTo - e.wob) * mn(1, block * hz * 3); bend = 1 + e.wob * cents * 0.000578f; } f bend;
   // a recorded engine's own unevenness, the same for all its pieces (they stay in step): its revs hunt slowly and shiver quickly, some strokes stronger than others; more of it at idle
   void uneven(Engine& e, f rough, f& a0, f& a1) {
-    const f idle = cl(2.4f - e.rate[0].v * 1.2f, 0.6f, 1.6f) * rough; auto walk = [&](f& v, f& to, f hz) { if (mag(to - v) < 0.05f || roll() < block * hz) to = roll() * 2 - 1; v += (to - v) * mn(1, block * hz * 3); };
+    const f idle = cl(2.4f - e.rate[0].v * 1.2f, 0.25f, 1.6f) * rough; auto walk = [&](f& v, f& to, f hz) { if (mag(to - v) < 0.05f || roll() < block * hz) to = roll() * 2 - 1; v += (to - v) * mn(1, block * hz * 3); };
     a0 = 1 + 0.09f * idle * e.amp; walk(e.wob, e.wobTo, 11); walk(e.slow, e.slowTo, 1.3f); walk(e.amp, e.ampTo, 14); a1 = 1 + 0.09f * idle * e.amp; bend = 1 + (e.wob * 7 + e.slow * 12) * idle * 0.000578f;
   }
   void motor(Engine& e, int k, f* o) { // (Motor::Mix in its order: fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg)
