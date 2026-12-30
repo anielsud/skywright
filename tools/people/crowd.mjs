@@ -19,21 +19,13 @@ import { Crew } from '../../src/crew.js';
 import { simplifyGeometry } from '../../src/meshSimplify.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), report = process.argv.includes('--report');
-// the bake: { meta (crowd.json's), bin (crowd.bin's bytes) } (tools/test/crowd.js checks the committed files are this)
-export function bakeCrowd() {
-const WALK_FRAMES = 32, WALK_SPEED = 1.35; // (the clip's own pace: m/s for a 1.78 m person)
-const LODS = [{ name: 'near', tris: 1400 }, { name: 'far', tris: 260 }];
+// the crew's body, standing, thinned to so many triangles each of LODS: { who, posed, H (how tall), toModel (a point of a pose, in the model frame), levels: { name, verts (which of the body's), index, err }, mat (what each of the body's wears), rest }
+export function figures(LODS, thin = null) {
 
 const who = Crew.of('light', 'none', { stand: true, seed: 0, over: { head: 'bare', glasses: false } }), HEAD = 2; // (the head's bone)
 const PARTS = ['hips', '', 'spine', '', 'head', '', 'uArmR', 'uArmL', 'fArmR', 'fArmL', 'handR', 'handL', 'thighR', 'thighL', 'shinR', 'shinL', 'footR', 'footL']; // (kern/folk/body.h S_)
 const ANKLE = -who.floorY - (who.legs[0] + who.legs[1]) * 0.995; // (how high the ankle is over the sole: kern/folk/rig.h standUp)
-const posed = (s) => { who.walk(s); return who.bare(); };
-// the poses: the walk's frames, standing, sitting
-const poses = [];
-for (let k = 0; k < WALK_FRAMES; k++) poses.push(posed({ phase: k / WALK_FRAMES, speed: WALK_SPEED }));
-poses.push(posed({ phase: 0, speed: 0 }));
-poses.push(posed({ phase: 0, speed: 0, sit: 1 }));
-const rest = poses[WALK_FRAMES], n = rest.pos.length / 3;
+const posed = (s) => { who.walk(s); return who.bare(); }, rest = posed({ phase: 0, speed: 0 }), n = rest.pos.length / 3;
 // the model frame: feet on y = 0 (the floor in rig space), 1 tall, facing +z (the rig faces -z)
 let top = -Infinity; for (let i = 0; i < n; i++) top = Math.max(top, rest.pos[i * 3 + 1]);
 const floor = who.floorY, H = top - floor;
@@ -56,6 +48,7 @@ for (let i = 0; i < n; i++) {
   mat[i] = m;
 }
 
+if (thin) return { who, posed, rest, H, toModel, mat, levels: thin(rest, toModel, mat) }; // (thinned another way: fans.mjs)
 // simplified levels (on the standing pose): the most error that keeps the triangle budget
 const restGeo = new THREE.BufferGeometry(), RP = new Float32Array(n * 3); for (let i = 0; i < n; i++) toModel(rest.pos, i, v).toArray(RP, i * 3);
 restGeo.setAttribute('position', new THREE.BufferAttribute(RP, 3)); restGeo.setIndex(new THREE.BufferAttribute(Uint32Array.from(rest.index), 1)); restGeo.computeVertexNormals();
@@ -68,6 +61,17 @@ const levels = LODS.map((L) => {
   return { name: L.name, verts, index, err: hi };
 });
 
+return { who, posed, rest, H, toModel, levels, mat };
+}
+// the bake: { meta (crowd.json's), bin (crowd.bin's bytes) } (tools/test/crowd.js checks the committed files are this)
+export function bakeCrowd() {
+const WALK_FRAMES = 32, WALK_SPEED = 1.35; // (the clip's own pace: m/s for a 1.78 m person)
+const { who, posed, rest, H, toModel, levels, mat } = figures([{ name: 'near', tris: 1400 }, { name: 'far', tris: 260 }]), n = rest.pos.length / 3, v = new THREE.Vector3();
+// the poses: the walk's frames, standing, sitting
+const poses = [];
+for (let k = 0; k < WALK_FRAMES; k++) poses.push(posed({ phase: k / WALK_FRAMES, speed: WALK_SPEED }));
+poses.push(posed({ phase: 0, speed: 0 }));
+poses.push(posed({ phase: 0, speed: 0, sit: 1 }));
 // frames: per level, per pose, position + normal per vertex
 const half = (x) => THREE.DataUtils.toHalfFloat(x);
 const out = [], meta = { about: 'People about town (crowd.js): the MakeHuman body (CC0) simplified, with baked poses: the walk is motion capture from the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu). Made by tools/people/crowd.mjs.', frames: { walk: [0, WALK_FRAMES], stand: WALK_FRAMES, sit: WALK_FRAMES + 1, count: poses.length }, stride: +(who.stride(WALK_SPEED) / H).toFixed(4), speed: +(WALK_SPEED / (WALK_SPEED ? 1.78 : 1)).toFixed(4), levels: [] };

@@ -28,7 +28,7 @@ namespace hangar_low { static constexpr int map = 0, lmap = 1, tint = 2, uvT = 3
 namespace hangar_fx { static constexpr int fx = 0, tint = 1, refl = 2; }
 namespace tunnel_low { static constexpr int u0 = 0, u1 = 1; }
 namespace crew_low { static constexpr int kinds = 0, matA = 1, emissive = 2, cabinSun = 3, heatA = 4, heatB = 5, heatC = 6, irid = 7; }
-namespace crowd_low { static constexpr int sgInstances = 0, vat = 1, vatK = 2, reach = 3; }
+namespace crowd_low { static constexpr int sgInstances = 0, vat = 1, vatK = 2, reach = 3, lit = 4; }
 namespace inst_std_low { static constexpr int inst = 0, map = 1, rmMap = 2, emMap = 3, uvT = 4, fl3 = 5, diffuse = 6, emissive = 7, pbr = 8, fl = 9, fl2 = 10; }
 namespace struct_low { static constexpr int albedo = 0, emis = 1; }
 namespace river_low { static constexpr int map = 0, uvT = 1, albedo = 2, emis = 3; }

@@ -58,6 +58,7 @@ EX(fkSit) void fkSit(game::Sitter* s, int n) {
 }
 // one of them out of a seat, moved by the flight's module (kern/afoot.h A_*): a moment of the walk (phase, speed, air, sit); a whole stride's length at a speed; its bones written there; someone else's clothes on
 EX(fkWalk) void fkWalk(Folk* f, double phase, double speed, double air, double lean, double sit, double look) { f->rig->walk(phase, speed, air, lean, sit, look); f->poses++; }
+EX(fkCheer) void fkCheer(Folk* f, double sit, const double* arms) { f->rig->reach_ = arms; f->rig->walk(0, 0, 0, 0, sit, 0); f->rig->reach_ = 0; f->poses++; } // (standing or sat, its arms as given: rig.h reach_)
 EX(fkStride) double fkStride(const Folk* f, double speed) { return f->rig->strideAt(speed); }
 EX(fkBlind) void fkBlind(Folk* f, int on) { if (f->headless != (bool)on) { f->headless = on; f->poses++; } }
 EX(fkWears) void fkWears(Folk* f, int shirt, int trousers, int skin, int hair) { const int c[4] = {shirt, trousers, skin, hair}; wears(*f, c); }
