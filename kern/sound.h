@@ -20,12 +20,12 @@ struct Mixer {
   enum { LATER_SAY, LATER_MISSION, LATER_PLAY };
   static constexpr int ENG_ROW = 52, E_HERE = 0, E_MODE = 1, E_OPEN = 2, E_GATE = 3, E_GATETC = 4, E_POS = 5, E_REF = 8, E_DELAY = 9, E_AIR = 10, E_GAIN = 11, E_RATE = 19, E_OUT = 27, E_OUTTC = 28, E_DULL = 29, E_SYN = 30;
   static_assert(EV_KINDS * ENG_ROW == 728);
-  struct Voice { int made, seq, mis, motor; double t0, lastThr, dmgT, end, g, r, rate, gate, level, blade, bladeT; };
+  struct Voice { int made, seq, mis, motor; double t0, lastThr, dmgT, end, g, r, rate, gate, level, blade, bladeT, popT, popped; };
   struct Later { double at; int what; double a, b, c; };
   struct In { double cx, cy, cz, fx, fy, fz, ux, uy, uz, cockpit, airspeed, stall, rain, place, night, day, g, ax, ay, az, gone, mission, vx, vy, vz; }; // gone: dead or in bits; v: the vehicle's forward
-  border::Border* B; Dice a; u32 seed; double now, of, step; V3 ear; int def, skid, flutter, nLater; double creakT, bumpT, hitT, fall[8]; int nFall; Voice v[EV_KINDS]; Later later[16]; Motor motor[EV_KINDS - EV_MOTOR]; double frameIn[25];
+  border::Border* B; Dice a; u32 seed; double now, of, step; V3 ear; int def, took, nLater; double creakT, bumpT, hitT, fall[8]; int nFall; Voice v[EV_KINDS]; Later later[16]; Motor motor[EV_KINDS - EV_MOTOR]; double frameIn[25];
 
-  void make(border::Border* b, u32 s) { memset((void*)this, 0, sizeof *this); B = b; seed = s ? s : 1; a.s = seed; of = -1; def = ON; bumpT = NONE_H; for (Voice& q : v) { q.seq = UNSET; q.lastThr = 0; q.dmgT = q.bladeT = NONE_H; q.rate = q.gate = q.level = 1; } }
+  void make(border::Border* b, u32 s) { memset((void*)this, 0, sizeof *this); B = b; seed = s ? s : 1; a.s = seed; of = -1; def = ON; bumpT = NONE_H; for (Voice& q : v) { q.seq = UNSET; q.lastThr = 0; q.popped = -9; q.dmgT = q.bladeT = q.popT = NONE_H; q.rate = q.gate = q.level = 1; } }
   Shows& show() { return B->show<border::Sound>(); }
   bool on() const { return B->take<border::Sound>().on != 0; }
   bool has(int c) const { return c >= 0 && ((u32)B->take<border::Sound>().has[c / 24] >> (c % 24) & 1); }
@@ -56,46 +56,33 @@ struct Mixer {
   void begin(double flight, bool running) { if (ears) { const float m[2] = {flight < 0 ? 23.f : 22.f, running ? 1.f : 0.f}; ears(m, 2); } /* (speaker.cpp OVER, FLIGHT) */ of = flight; nLater = 0; def = running ? ON : OFF; for (Voice& q : v) q.seq = UNSET; }
 
   // ---- one-shots by name. at: where (none: in the page's ears); soft: a footstep on soft ground; in: s from now
-  void crunch(double P, int d, double len = 0.35) { for (int i = 0; i < 10; i++) { const double f = 300 + a.roll() * 3200, Q = 6 + a.roll() * 20, dur = 0.08 + a.roll() * 0.3, t = a.roll() * len; burst(WHITE, BAND, f, Q, 0.35 * P, dur, d, t); } } // (metal: many short resonant grains)
-  void clatter(double P, int d, int n = 12, double len = 1.4) { for (int i = 0; i < n; i++) { const double t = fpow(a.roll(), 0.7) * len, f = 1500 + a.roll() * 4000; burst(WHITE, BAND, f, 8, 0.18 * P * (1 - t / len), 0.05, d, t); const double g = 900 + a.roll() * 2500; tone(TRIANGLE, g, 700, 0.04 * P, 0.12, t, d); } } // (debris bouncing)
+  // one of several recordings of the same thing, never the same twice running
+  template <class... I> int one(I... c) { const int list[] = {c...}, n = sizeof...(c); int k = (int)fl(a.roll() * n); if (list[k] == took) k = (k + 1) % n; return took = list[k]; }
+  int footfall(int g) { return g == 0 ? one(SC_step_hard_1, SC_step_hard_2, SC_step_hard_3) : g == 1 ? one(SC_step_grass_1, SC_step_grass_2, SC_step_grass_3) : g == 2 ? one(SC_step_grit_1, SC_step_grit_2, SC_step_grit_3) : one(SC_step_snow_1, SC_step_snow_2, SC_step_snow_3); }
   double lever(int clip, double gain, double after) { const double rate = 0.95 + a.roll() * 0.1; return shot(clip, gain, rate) ? after : 0; } // (a cockpit switch before a motor: how long to give it)
-  void play(int name, double p, const V3* where, bool soft, double in) {
+  void play(int name, double p, const V3* where, int ground, double in) {
     if (in > 0) { wait(in, LATER_PLAY, name, p); return; }
     if (name >= PL_UI) { tell(T::ui, name, p); return; }
     if (name == PL_EXPLOSION || (name == PL_IMPACT && p >= 1.5)) duck(6, name == PL_EXPLOSION ? 2.5 : 1.2); // (let the crash land, then the music comes back)
     const double P = lo(2, p); const int d = where ? at(*where) : FX;
     switch (name) {
-      // recorded where we have it (varied in pitch so repeats don't sound identical); made up as the fallback
-      case PL_IMPACT: {
-        tone(SINE, 90, 35, 0.6 * P, 0.4, 0, d); const double r = 0.8 + a.roll() * 0.4;
-        if (shot(SC_crash_metal, 0.4 * P, r, 0, d)) { if (P > 0.6) { const double q = 0.9 + a.roll() * 0.25; shot(SC_debris_small, 0.2 * P, q, 0.12, d); } break; }
-        burst(BROWN, LOW, 400, 0.7, 0.9 * P, 0.4 + P * 0.3, d); crunch(P, d); if (P > 0.6) clatter(P, d, 8); break; }
-      case PL_CRACK: { burst(WHITE, HIGHPASS, 2000, 0.7, (has(SC_debris_small) ? 0.25 : 0.8) * P, 0.12, d); const double r = 1 + a.roll() * 0.3;
-        if (shot(SC_debris_small, 0.2 * P, r, 0, d)) break; crunch(P * 0.8, d, 0.15); tone(TRIANGLE, 900, 120, 0.2 * P, 0.4, 0, d); clatter(P, d, 10, 1.8); break; }
-      case PL_GLASS: { const double r = 0.9 + a.roll() * 0.25; if (shot(SC_glass, 0.35, r, 0, d)) break;
-        for (int i = 0; i < 18; i++) { const double f = 4000 + a.roll() * 6000, dur = 0.05 + a.roll() * 0.25, t = a.roll() * 0.4; burst(WHITE, BAND, f, 12, 0.25, dur, d, t); const double g = 3000 + a.roll() * 5000, u = a.roll() * 0.5; tone(SINE, g, 2500, 0.03, 0.3, u, d); } break; }
-      case PL_EXPLOSION: {
-        const double r = 0.85 + a.roll() * 0.2; if (shot(SC_explosion, 0.4, r, 0, d)) { const double q = 0.8 + a.roll() * 0.2; shot(SC_boom, 0.4, q, 0, d); shot(SC_debris_big, 0.2, 1, 0.35, d); break; }
-        tone(SINE, 70, 22, 1.6, 2.2, 0, d); burst(BROWN, LOW, 260, 0.5, 2.0, 4.0, d, 0, 60); burst(WHITE, LOW, 2400, 0.5, 1.0, 1.4, d, 0, 300);
-        for (int i = 0; i < 10; i++) burst(CRACKLE, HIGHPASS, 500, 0.7, 0.8, 0.5, d, 0.1 + a.roll() * 2); clatter(1.4, d, 20, 3.5); break; }
-      case PL_STEP: { // a footstep: p is how hard (running ~1); soft ground (grass, sand, snow) duller and quieter
-        const double s = soft ? 0.55 : 1, k = 0.9 + a.roll() * 0.2; burst(BROWN, LOW, (soft ? 260 : 420) * k, 0.8, 0.16 * P * s, 0.07, d); burst(WHITE, BAND, (soft ? 900 : 2200) * k, 1.4, 0.035 * P * s, 0.04, d, 0.005); break; }
-      case PL_CHIRP: { burst(BROWN, LOW, 180, 1, 0.6 * P, 0.25); const double r = 0.95 + a.roll() * 0.2; if (shot(SC_tyre_chirp, 0.38 * P, r)) break;
-        burst(WHITE, BAND, 2600, 4, 0.22 * P, 0.12, FX, 0, 1700); burst(WHITE, BAND, 2300, 4, 0.18 * P, 0.1, FX, 0.07, 1600); break; }
-      case PL_SPLASH: { const double r = 0.85 + a.roll() * 0.3; if (shot(SC_splash, 0.32 * P, r, 0, d)) break;
-        burst(WHITE, LOW, 3000, 0.5, 0.7 * P, 1.3, d, 0, 500); burst(BROWN, LOW, 300, 1, 0.7 * P, 0.9, d); for (int i = 0; i < 8; i++) { const double f = 1500 + a.roll() * 3000, t = 0.2 + a.roll() * 0.8; burst(WHITE, BAND, f, 4, 0.15 * P, 0.1, d, t); } break; }
-      case PL_GEAR: { // lever click in the cockpit, motor whine, then a clunk into the locks
-        const double lv = lever(SC_sw_gear, 0.24, 0.18); const bool rec = shot(SC_gear_motor, 0.32, 1, lv); const double lock = (rec ? 3.6 : 2.7) + lv;
-        if (!rec) { tone(SAWTOOTH, 140, 210, 0.04, 2.6, lv); burst(WHITE, BAND, 900, 3, 0.05, 2.6, FX, lv); }
-        tone(SINE, 70, 40, 0.5, 0.25, lock); burst(BROWN, LOW, 500, 1, 0.5, 0.3, FX, lock); burst(WHITE, BAND, 2500, 8, 0.15, 0.08, FX, lock + 0.02); break; }
-      case PL_FLAPS: { const double lv = lever(SC_sw_flaps, 0.24 * 1.27, 0.12); tone(SAWTOOTH, 220, 260, 0.025, 1.2, lv); burst(WHITE, BAND, 1200, 4, 0.03, 1.2, FX, lv); tone(SINE, 120, 80, 0.12, 0.12, 1.2 + lv); break; }
+      // recordings, several of each, varied in pitch so that no two sound the same
+      case PL_IMPACT: { const double r = 0.8 + a.roll() * 0.4; if (P <= 0.6) { shot(one(SC_crash_small_1, SC_crash_small_2, SC_crash_small_3), 0.9 * P, r, 0, d); break; }
+        shot(one(SC_crash_metal, SC_crash_big_2, SC_crash_big_3), 0.55 * P, r, 0, d); shot(SC_boom, 0.25 * P, 1.1 + 0.3 * a.roll(), 0, d); const double q = 0.9 + a.roll() * 0.25; shot(SC_debris_small, 0.2 * P, q, 0.12, d); break; }
+      case PL_CRACK: { const double r = 1 + a.roll() * 0.3, q = 1.1 + a.roll() * 0.3; shot(SC_debris_small, 0.2 * P, r, 0, d); shot(one(SC_crash_small_1, SC_crash_small_2, SC_crash_small_3), 0.25 * P, q, 0, d); break; }
+      case PL_GLASS: { const double r = 0.9 + a.roll() * 0.25; shot(one(SC_glass, SC_bld_glass_1, SC_bld_glass_2), 0.35, r, 0, d); break; }
+      case PL_EXPLOSION: { const double r = 0.85 + a.roll() * 0.2, q = 0.8 + a.roll() * 0.2; shot(one(SC_explosion, SC_explosion_2, SC_explosion_3), 0.55, r, 0, d); shot(SC_boom, 0.5, q, 0, d); shot(SC_debris_big, 0.2, 1, 0.35, d); break; }
+      case PL_STEP: { const double r = 0.92 + a.roll() * 0.16; shot(footfall(ground), 0.16 * P, r, 0, d); break; } // (p: how hard, running ~1)
+      case PL_CHIRP: { const double r = 0.95 + a.roll() * 0.2; shot(one(SC_tyre_chirp, SC_tyre_chirp_2, SC_tyre_chirp_3), 0.38 * P, r); break; }
+      case PL_SPLASH: { const double r = 0.85 + a.roll() * 0.3; shot(P < 0.5 ? one(SC_splash_small_1, SC_splash_small_2) : one(SC_splash, SC_splash_2, SC_splash_3), 0.85 * hi(P, 0.35), r, 0, d); break; }
+      case PL_GEAR: { const double lv = lever(SC_sw_gear, 0.24, 0.18); shot(SC_gear_motor, 0.32, 1, lv); shot(SC_bump_2, 0.6, 0.7, 3.6 + lv); shot(SC_bump_3, 0.35, 0.9, 3.66 + lv); break; } // (the lever, the motor, the locks)
+      case PL_FLAPS: { const double lv = lever(SC_sw_flaps, 0.24 * 1.27, 0.12); shot(SC_gear_motor, 0.14, 2, lv); shot(SC_bump_1, 0.2, 0.8, 1.9 + lv); break; }
       case PL_THUNDER: {
         const int c = SC_thunder_1 + (int)fl(a.roll() * 3); const double r = 0.85 + a.roll() * 0.25; if (shot(c, 0.3 * (0.5 + P * 0.5), r)) break;
         burst(WHITE, HIGHPASS, 1500, 0.5, 0.5 * P, 0.25); burst(WHITE, LOW, 3000, 0.5, 0.6 * P, 0.7, FX, 0.02, 400);
         for (int i = 0; i < 4; i++) { const double pk = (0.9 + a.roll() * 0.6) * (0.5 + P), dur = 3 + a.roll() * 4, t = i * (0.3 + a.roll() * 0.8); burst(BROWN, LOW, 500, 0.5, pk, dur, FX, t, 60); } break; }
       case PL_BIRD: { // bird strike: a thwack, then the rest of the flock scattering
-        const double r = 0.9 + a.roll() * 0.2; if (shot(SC_bird_strike, 0.6, r, 0, d)) { shot(SC_bird_flock, 0.6 * 0.35, 1.05, 0.05, d); break; }
-        tone(SINE, 2400, 3800, 0.08, 0.12, 0, d); tone(SINE, 2800, 4200, 0.06, 0.1, 0.15, d); burst(WHITE, BAND, 600, 2, 0.6, 0.3, d); break; }
+        const double r = 0.9 + a.roll() * 0.2; shot(SC_bird_strike, 0.6, r, 0, d); shot(SC_bird_flock, 0.6 * 0.35, 1.05, 0.05, d); break; }
       case PL_RING: { static const double F[3] = {880, 1320, 1760}; for (int i = 0; i < 3; i++) tone(SINE, F[i], F[i], 0.12, 0.6, i * 0.06); break; }
       case PL_ROCKET: burst(WHITE, LOW, 3000, 0.5, 1, 0.8, d); tone(SINE, 60, 40, 0.8, 0.8, 0, d); break;
       case PL_WARN: tone(SQUARE, 800, 800, 0.05, 0.12); tone(SQUARE, 600, 600, 0.05, 0.12, 0.15); break;
@@ -195,13 +182,14 @@ struct Mixer {
     const bool prop = k != EV_JET && k != EV_FAN && k != EV_ROTOR;
     q.mis = 1; q.end = now + 0.06 + a.roll() * (0.1 + 0.25 * f); const double g1 = a.roll(); q.g = 1 - (0.3 + 0.5 * f) * (0.5 + 0.5 * g1); const double r1 = a.roll(); q.r = 1 - (prop ? 0.03 + 0.07 * f : 0.04 * f) * r1; q.gate = q.g; q.rate = q.r;
     if (a.roll() < 0.35 + 0.5 * f) {
-      if (prop) { const int n = 1 + (int)fl(a.roll() * 3); for (int i = 0; i < n; i++) { const double hz = 500 + a.roll() * 600, t = 0.03 + i * (0.05 + a.roll() * 0.07); burst(WHITE, BAND, hz, 0.8, 0.35, 0.05, AIRS + k, t); } }
-      else burst(BROWN, LOW, 400, 0.7, 0.35 * 2.5, 0.25, AIRS + k, 0.02);
+      if (prop) { const int n = 1 + (int)fl(a.roll() * 3); for (int i = 0; i < n; i++) { const double t = 0.03 + i * (0.05 + a.roll() * 0.07), r = 0.9 + a.roll() * 0.4; shot(SC_exhaust_pop, 0.35, r, t, AIRS + k); } }
+      else { const double r = 1.2 + a.roll() * 0.3; shot(SC_boom, 0.5, r, 0.02, AIRS + k); }
     }
   }
   void pops(Voice& q, const Play::Voice& e) { // a throttle chop at speed: exhaust pops
-    if (q.lastThr - e.spool > 0.25 && e.rpm > 1500) for (int i = 0; i < 4; i++) burst(CRACKLE, BAND, 600, 1, 0.5, 0.15, ENG, i * 0.12 + a.roll() * 0.1);
-    q.lastThr = e.spool;
+    const double dt = q.popT == q.popT ? clampd(now - q.popT, 0, 0.1) : 0; q.popT = now;
+    if (q.lastThr - e.spool > 0.25 && e.rpm > 1500 && now - q.popped > 1) { q.popped = now; const double r = 0.8 + a.roll() * 0.15; shot(one(SC_exhaust_1, SC_exhaust_2, SC_exhaust_3), 0.35, r, 0.08, ENG); }
+    q.lastThr = e.spool > q.lastThr ? e.spool : q.lastThr + (e.spool - q.lastThr) * lo(1, dt * 2.5); // (as Motor::sound)
   }
   // the gate, and the pitch through a start or a stop -> what there is to voice (winding down, it's kept at idle)
   Play::Voice through(Voice& q, int k, Play::Voice e, float* R) {
@@ -272,10 +260,10 @@ struct Mixer {
     Motor& M = motor[k - EV_MOTOR]; if (!q.motor) { q.motor = 1; M.begin(k - EV_MOTOR, seed ^ (u32)(k + 1) * 2654435761u); }
     M.sound(now, e.rpm, e.spool, e.vmax, e.bite < 0 ? 1 : e.bite, groundSpeed, wheelV, onGround, afloat, q.rate, sq(e.n));
     const double* m = &M.m.fire; for (int i = 0; i < 17; i++) x[i] = (float)m[i]; // (fire .. jg, the second its ease)
-    if (rec) { // recorded: what is made up of it falls silent, but for a boat's water
-      const EngRec& S = ENG_REC[k]; const double n = clampd((M.rpm - S.rpm0) / (S.rpm1 - S.rpm0), 0, 1.1); voiced(S, n, false, 1, 1, q.rate, 0, R); shut(S, n, e.spool, R); static const u8 OFF_[7] = {2, 3, 7, 8, 10, 12, 16}; for (int i : OFF_) x[i] = 0; out(M.m.gain * S.level * (0.5 + 0.5 * lo(1, n)), M.m.fade);
+    if (rec) { // recorded: what is made up of it falls silent (a boat's water: ground())
+      const EngRec& S = ENG_REC[k]; const double n = clampd((M.rpm - S.rpm0) / (S.rpm1 - S.rpm0), 0, 1.1); voiced(S, n, false, 1, 1, q.rate, 0, R); shut(S, n, e.spool, R); static const u8 OFF_[9] = {2, 3, 7, 8, 10, 12, 13, 15, 16}; for (int i : OFF_) x[i] = 0; out(M.m.gain * S.level * (0.5 + 0.5 * lo(1, n)), M.m.fade);
     } else out(M.m.gain, M.m.fade);
-    for (int i = 0; i < (int)M.nPop; i++) burst(CRACKLE, BAND, M.pop[i].hz, 1, M.pop[i].peak, M.pop[i].dur, ENG, M.pop[i].delay);
+    if (M.nPop > 0) { const double r = 0.92 + a.roll() * 0.16; shot(M.nPop > 1 ? one(SC_exhaust_1, SC_exhaust_2, SC_exhaust_3) : (int)SC_exhaust_pop, 1.6 * M.pop[0].peak, r, M.pop[0].delay, ENG); } // (letting off: a string of crackles; a change up: one pop)
   }
 
   // ---- the frame
@@ -293,20 +281,17 @@ struct Mixer {
       if (here) engine(k, P.voice[k], in, h.doppler, R);
       R[E_MODE] = (float)mode(k); R[E_OPEN] = (float)(mode(k) != OFF);
     }
-    // ---- the air over it: wind (quieter than the engine, even at jet speeds), a whistle, buffeting
+    // ---- the air over it: wind (quieter than the engine, even at jet speeds), and its thumping when the wing buffets
     const double wind = lo(0.4, (sp / 90) * (sp / 90) * 0.3), wrate = 0.8 + lo(sp, 200) / 400; const bool recWind = has(SC_wind_ext) && has(SC_wind_cockpit);
     bed(0, wind * (cockpit ? 0 : 1) * 2.66, wrate); bed(1, wind * (cockpit ? 1 : 0) * 4.6, wrate);
-    S.air[0] = (float)(250 + lo(sp, 130) * 9); S.air[1] = (float)(recWind ? 0 : wind * ck); S.air[2] = (float)(900 + sp * 14); { const double w = hi(0, (sp - 60) / 200); S.air[3] = (float)(w * w * 0.1 * ck); }
-    S.air[4] = (float)(lo(1.2, h.buffet * 3) * (cockpit ? 1.5 : 0.7)); S.air[5] = (float)(6 + a.roll() * 6);
+    S.air[0] = (float)(250 + lo(sp, 130) * 9); S.air[1] = (float)(recWind ? 0 : wind * ck);
+    bed(18, lo(1.2, h.buffet * 3) * (cockpit ? 2.4 : 1.2) * (0.75 + 0.45 * fsin(now * 41) * fsin(now * 17)), 0.9 + lo(sp, 150) / 300);
     // ---- rolling: a recording a surface (the made rumble stands in where one is missing)
     const int surf = (int)h.surf; const bool water = surf == T_WATER; const double gs = h.speed, roll = onGround ? lo(1, gs / 30) : 0;
     const bool recRoll = ground(surf, water, gs, roll, (int)h.gear);
-    S.air[6] = (float)(recRoll || water ? 0 : roll * (surf == T_RUNWAY ? 0.45 : 1.0)); S.air[7] = (float)(surf == T_RUNWAY ? 120 : 260); S.air[8] = (float)(surf == T_RUNWAY ? 0.4 : 2.2); S.air[9] = (float)(h.scrape != 0 ? lo(0.5, h.scrape / 40) : 0);
-    // ---- tyres sliding sideways (cars and bikes on their wheels): a squeal on hard ground, gravel spray on loose
-    if (h.slip == h.slip || skid) {
-      skid = 1; const double slip = h.slip == h.slip ? h.slip : 0, slide = onGround ? smooth(1.2, 5, slip) * lo(1, gs / 4) : 0; const bool hard = surf == T_RUNWAY;
-      S.air[10] = (float)(hard ? 0.5 : 0); S.air[11] = (float)(hard ? 0 : 0.6); S.air[12] = (float)(hard ? 0 : 0.5); S.air[13] = (float)(950 + 250 * lo(1, slip / 10)); S.air[14] = (float)(slide * (hard ? 0.22 : 0.3) * (cockpit ? 0.7 : 1));
-    }
+    S.air[6] = (float)(recRoll || water ? 0 : roll * (surf == T_RUNWAY ? 0.45 : 1.0)); S.air[7] = (float)(surf == T_RUNWAY ? 120 : 260); S.air[8] = (float)(surf == T_RUNWAY ? 0.4 : 2.2); bed(17, h.scrape != 0 ? lo(1, 0.2 + h.scrape / 25) * 1.7 : 0, 0.65 + 0.35 * lo(1, h.scrape / 40));
+    // ---- tyres sliding sideways (cars and bikes on their wheels): a squeal on hard ground, gravel thrown on loose
+    { const double slip = h.slip == h.slip ? h.slip : 0, slide = onGround && !water ? smooth(1.2, 5, slip) * lo(1, gs / 4) * (cockpit ? 0.7 : 1) : 0; const bool hard = surf == T_RUNWAY; bed(15, hard ? slide * 1.7 : 0, 0.9 + 0.2 * lo(1, slip / 10)); bed(16, hard ? 0 : slide * 1.9, 0.95 + 0.25 * lo(1, slip / 12)); }
     S.air[15] = (float)(in.stall != 0 ? 0.18 : 0); S.air[16] = (float)(in.stall != 0 ? 0.03 : 0.1); // (continuous while stalled, like the real reed)
     bed(8, in.rain * 2 * (cockpit ? 1.4 : 1)); S.air[17] = (float)(has(SC_rain) ? 0 : in.rain * 0.13 * (cockpit ? 1.6 : 1));
     ambience(in, h);
@@ -321,7 +306,8 @@ struct Mixer {
     bool ok = true; for (int i = 0; i < 4; i++) { bed(2 + i, i == want ? amt * LEVEL[i] : 0, i == want ? rate : __builtin_nan("")); if (i == want && !has(BED[i])) ok = false; }
     // on the water: the hull's or floats' swish grows with speed; small waves slap the floats even when stopped
     const double wet = onGround && water ? lo(1, gs / 18) : 0, slap = onGround && water ? 0.45 + 0.55 * lo(1, gs / 6) - 0.5 * clampd((gs - 12) / 20, 0, 1) : 0;
-    bed(6, wet * 2.2, 0.75 + lo(gs, 40) / 80); bed(7, slap * 0.8, 0.9 + lo(gs, 20) / 100); if (water) ok = has(SC_water_taxi) && has(SC_float_slap);
+    const double fast = onGround && water ? smooth(4, 15, gs) : 0; bed(20, fast * (1.6 + 1.4 * lo(1, gs / 25)), 0.85 + lo(gs, 50) / 200); // (at speed: white water streaming off the hull)
+    bed(6, wet * 2.2 * (1 - fast), 0.75 + lo(gs, 40) / 80); bed(7, slap * 0.8 * (1 - 0.7 * fast), 0.9 + lo(gs, 20) / 100); if (water) ok = has(SC_water_taxi) && has(SC_float_slap);
     // bumps: knocks through the gear on rough ground, more often the faster you go
     const double dt = bumpT == bumpT ? lo(0.1, now - bumpT) : 0; bumpT = now; const double rough = onGround && !water ? ROUGH[surf] : 0;
     if (rough != 0 && gs > 2 && a.roll() < rough * lo(1, gs / 15) * 3.5 * dt) {
@@ -336,14 +322,9 @@ struct Mixer {
     bed(11, night ? low * 0.52 : 0); bed(12, day ? low * 0.73 : 0); // (insects and grass: at your feet, gone from a few tens of metres up)
     if (day && low > 0.2 && a.roll() < 0.02 * low) bird(sea);
   }
-  // birdsong, made: a few notes from somewhere round you (a gull's by the sea)
+  // a bird singing somewhere round you (a gull by the sea)
   void bird(bool gull) {
-    double n[6 + 8 * 4]; const double ang = a.roll() * PI * 2, d = 30 + a.roll() * 80; const int notes = gull ? 2 + (int)fl(a.roll() * 3) : 3 + (int)fl(a.roll() * 6); const double base = gull ? 900 + a.roll() * 300 : 2600 + a.roll() * 2400;
-    n[0] = of; n[1] = gull; n[2] = ear.x + fcos(ang) * d; n[3] = ear.y + 10; n[4] = ear.z + fsin(ang) * d; n[5] = notes;
-    for (int i = 0; i < notes; i++) {
-      double* q = n + 6 + i * 4; q[0] = i * (gull ? 0.38 : 0.09 + a.roll() * 0.05); q[1] = gull ? 0.32 : 0.05 + a.roll() * 0.05; q[2] = base * (gull ? 1.2 : 1 + a.roll() * 0.3); q[3] = base * (gull ? 0.7 : 1.2 + a.roll() * 0.5);
-    }
-    if (ears) { float m[40]; m[0] = (float)((i32)T::bird & 255); for (int i = 1; i < 6 + notes * 4; i++) m[i] = (float)n[i]; ears(m, 6 + notes * 4); return; } B->send((i32)T::bird, 0, B->flight, n, 6 + notes * 4, 0, 0, false);
+    const double ang = a.roll() * PI * 2, dist = 25 + a.roll() * 45, r = 0.94 + a.roll() * 0.12; const int d = at({ear.x + fcos(ang) * dist, ear.y + 6, ear.z + fsin(ang) * dist}); shot(gull ? (int)SC_bird_gull : one(SC_bird_song_1, SC_bird_song_2, SC_bird_song_3, SC_bird_song_4), 0.35, r, 0, d);
   }
   // fire at a burning engine, the airframe creaking under g, a damaged part's rattle and flutter
   void airframe(const In& in, const Play::Heard& h) {
@@ -358,12 +339,12 @@ struct Mixer {
       creakT = now + 1.5 + a.roll() * 2.5;
     }
     const double r = clampd((h.rattle - 0.25) / 0.5, 0, 1) * smooth(20, 90, as); bed(14, r * 0.28 * (ck ? 1 : 0.6), 0.8 + lo(as, 200) / 300);
-    if (r > 0) flutter = 1; if (flutter) { S.air[20] = (float)(r * 0.34 * (ck ? 1 : 0.6)); S.air[21] = (float)(8 + lo(as, 200) / 8); }
+    bed(19, r * 0.55 * (ck ? 1 : 0.6), 0.8 + lo(as, 200) / 250); // (loose skin flapping)
   }
   // the living world's numbers (heard.h: its voices and beds; its single sounds are told)
   void world(const Heard& H) {
     Shows& S = show(); const double* p = &H.v[0].gen; for (int i = 0; i < SoundRow::WORLD; i++) S.world[i] = (float)p[i];
-    for (int k = 0; k < (int)H.nShot; k++) { const Heard::Shot& s = H.shot[k]; tell(T::far, s.clip, s.x, s.y, s.z, s.gain, s.ref, s.delay, s.rate, s.air); }
+    bed(21, H.over); for (int k = 0; k < (int)H.nShot; k++) { const Heard::Shot& s = H.shot[k]; tell(T::far, s.clip, s.x, s.y, s.z, s.gain, s.ref, s.delay, s.rate, s.air); }
   }
 };
 static_assert(sizeof(Heard::Voice) * Heard::VOICES + sizeof(Heard::Bed) * Heard::BEDS == SoundRow::WORLD * 8);
@@ -376,7 +357,7 @@ EX(sndIn) double* sndIn(Mixer* M) { return M->frameIn; }
 EX(sndNow) void sndNow(Mixer* M, double now) { M->now = now; M->tick(); }
 EX(sndBegin) void sndBegin(Mixer* M, double flight, int running) { M->begin(flight, running != 0); }
 EX(sndFrame) void sndFrame(Mixer* M, const Play* P) { M->frame(M->frameIn, *P); }
-EX(sndPlay) void sndPlay(Mixer* M, int name, double p, int placed, double x, double y, double z, int soft, double in) { const V3 at = {x, y, z}; M->play(name, p, placed ? &at : nullptr, soft != 0, in); }
+EX(sndPlay) void sndPlay(Mixer* M, int name, double p, int placed, double x, double y, double z, int ground, double in) { const V3 at = {x, y, z}; M->play(name, p, placed ? &at : nullptr, ground, in); }
 EX(sndBoom) void sndBoom(Mixer* M, double P, double x, double y, double z, int cockpit) { M->ours(P, {x, y, z}, cockpit != 0); }
 EX(sndStrain) void sndStrain(Mixer* M, double x, double y, double z, int cockpit) { M->strain({x, y, z}, cockpit != 0); }
 EX(sndHit) void sndHit(Mixer* M, double x, double y, double z, double power, int glass, int material) { M->hit({x, y, z}, power, glass != 0, material); }

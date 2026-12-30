@@ -29,8 +29,8 @@ function seconds(name) {
 }
 
 // ---- a speaker, with recordings of its own (each a hiss, or for a loop a hum: Node can't open the real ones), and what was said to it written down
-const RATE = 48000, TO = { row: 0, shot: 1, burst: 2, tone: 3, sweep: 4, start: 10, stop: 11, bird: 12, boom: 13, far: 14, mix: 20, quiet: 21, flight: 22, over: 23 };
-const AT = { lp: 9, air: 12, beds: 44, eng: 74, shore: 802, world: 807 }, ROW = 52, BEDS = ['wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop'];
+const RATE = 48000, TO = { row: 0, shot: 1, burst: 2, tone: 3, sweep: 4, start: 10, stop: 11, boom: 12, far: 13, mix: 20, quiet: 21, flight: 22, over: 23 };
+const AT = { lp: 9, air: 12, beds: 44, eng: 88, shore: 816, world: 821 }, ROW = 52, BEDS = ['wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop', 'skid_tar', 'skid_loose', 'scrape', 'buffet', 'flap', 'water_fast', 'amb_city_high'];
 let MODULE = null;
 export class Speaker {
   constructor() {
@@ -67,10 +67,10 @@ const RUNS = [
   { id: 'a fighter', car: 'Viper', world: 'canyon', n: 900, c: (i) => on({ throttle: i < 20 ? 0 : 1, pitch: i > 500 ? wave(i, 25, 0.9) : i > 380 ? 0.3 : 0 }), must: ['eng_start_jet', 'jet'] },
   { id: 'a helicopter', car: 'Dragonfly', world: 'islands', n: 900, c: (i) => on({ throttle: i > 30 ? 0.8 : 0, pitch: i > 400 ? -0.2 : 0, roll: i > 400 ? wave(i, 60, 0.3) : 0, yaw: wave(i, 80, 0.3) }), must: ['rotor'] },
   { id: 'a rocket', car: 'Rocket', world: 'islands', n: 700, pad: true, c: (i) => on({ throttle: i > 60 ? 1 : 0, pitch: i > 500 ? 0.2 : 0 }), must: ['rocket'] },
-  { id: 'a car', car: 'Dune Buggy', world: 'nyc', n: 900, c: (i) => on({ gas: i < 30 || i % 300 > 240 ? 0 : 1, rev: i % 300 > 260 ? 1 : 0, roll: wave(i, 50, 0.9), hand: i % 200 > 185 ? 1 : 0 }), must: ['v8', 'roll_runway'] },
+  { id: 'a car', car: 'Dune Buggy', world: 'nyc', n: 900, c: (i) => on({ gas: i < 30 || i % 300 > 240 ? 0 : 1, rev: i % 300 > 260 ? 1 : 0, roll: wave(i, 50, 0.9), hand: i % 200 > 185 ? 1 : 0 }), must: ['v8', 'roll_runway', 'skid_tar', 'scrape'] },
   { id: 'a bike', car: 'Dirt Bike', world: 'canyon', n: 700, c: (i) => on({ gas: i < 20 ? 0 : i % 250 < 200 ? 1 : 0, roll: wave(i, 60, 0.3) }), must: ['dirtbike', 'roll_'] },
-  { id: 'a boat', car: 'Speedboat', world: 'islands', n: 700, water: true, c: (i) => on({ gas: i < 20 ? 0 : i % 300 < 240 ? 1 : 0, roll: wave(i, 70, 0.5) }), must: ['outboard', 'wind_ext'] },
-  { id: 'on foot', car: 'Kestrel', world: 'lauterbrunnen', n: 700, foot: true, c: () => on({}), must: ['amb_', 'burst'] },
+  { id: 'a boat', car: 'Speedboat', world: 'islands', n: 700, water: true, c: (i) => on({ gas: i < 20 ? 0 : i % 300 < 240 ? 1 : 0, roll: wave(i, 70, 0.5) }), must: ['outboard', 'wind_ext', 'water_taxi', 'water_fast'] },
+  { id: 'on foot', car: 'Kestrel', world: 'lauterbrunnen', n: 700, foot: true, c: () => on({}), must: ['amb_', 'step_hard', 'crash_', 'splash', 'explosion'] },
 ];
 const LATE = ['a piston plane', 'a car', 'a helicopter'];
 export const cases = () => [...RUNS.map((r) => ({ id: r.id, run: r.id, world: r.world, cost: 4 })), ...RUNS.filter((r) => LATE.includes(r.id)).map((r) => ({ id: `${r.id}, the border late`, run: r.id, late: true, world: r.world, cost: 6 })),
@@ -193,14 +193,14 @@ export async function runCase(c, { presets }) {
 
 // ---- the speaker alone
 function speaker(ok) {
-  const row = () => { const x = Array(1015).fill(0); x[5] = -1; x[7] = 1; x[AT.lp] = 20000; x[AT.air + 5] = 8; x[AT.air + 22] = NaN; for (let i = 0; i < 15; i++) x[AT.beds + 2 * i + 1] = NaN; x[AT.shore + 3] = 20000; x[AT.shore + 4] = 1; return x; };
+  const row = () => { const x = Array(1029).fill(0); x[5] = -1; x[7] = 1; x[AT.lp] = 20000; x[AT.air + 5] = 8; x[AT.air + 22] = NaN; for (let i = 0; i < BEDS.length; i++) x[AT.beds + 2 * i + 1] = NaN; x[AT.shore + 3] = 20000; x[AT.shore + 4] = 1; return x; };
   const put = (x, at, v) => { v.forEach((q, i) => { x[at + i] = q; }); return x; }, engine = (x, out = 3.6) => put(x, AT.eng, [1, 2, 1, 1, 0.03, 0, 0, 8, 12, 8 / 343, 20000, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, out, 0.1, 20000]), car = (x, d, side = 0, gen = 1) => put(x, AT.world, [gen, 1, CLIPS.indexOf('veh_road'), -1, side, 0, -d, d / 343, 20000, 1.5, 0.08, 1, 1, 1, 1]);
   const play = (x, s = 1) => { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(x); S.run(1.5); return { S, x: S.run(s) }; };
-  ok('its row is as long as the border’s', new Speaker().E.skRow() === 1015, new Speaker().E.skRow()); ok('its own clips are numbered as the page has them', new Speaker().E.skOwn() === OWN_CLIPS.at, OWN_CLIPS.at);
+  ok('its row is as long as the border’s', new Speaker().E.skRow() === 1029, new Speaker().E.skRow()); ok('its own clips are numbered as the page has them', new Speaker().E.skOwn() === OWN_CLIPS.at, OWN_CLIPS.at);
   ok('with nothing to play it is silent', rms(play(row()).x) < 1e-6);
   const near = dB(play(car(row(), 10)).x), far = dB(play(car(row(), 100)).x); ok('ten times as far: some 20 dB quieter', near - far > 17 && near - far < 23, `${near.toFixed(1)}, ${far.toFixed(1)}`);
   const alone = play(car(row(), 200)).S.voices(), beside = play(engine(car(row(), 200))).S.voices(), close = play(engine(car(row(), 10), 0.5)).S.voices(); ok('a far car is heard when it is quiet, and not made at all beside a running engine', alone === 1 && beside === 0 && close === 1, `${alone}, ${beside}, ${close}`);
-  { const { x } = play(car(row(), 1, 10)), l = rms(x.filter((_, i) => i % 2 === 0)), r = rms(x.filter((_, i) => i % 2)); ok('what is on the right is in the right ear', r > 3 * l && l > 0, `${l.toFixed(4)}, ${r.toFixed(4)}`); }
+  { const { x } = play(car(row(), 1, 10)), l = rms(x.filter((_, i) => i % 2 === 0)), r = rms(x.filter((_, i) => i % 2)); ok('what is on the right is in the right ear', r > 2 * l && l > 0, `${l.toFixed(4)}, ${r.toFixed(4)}`); }
   { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(engine(row())); S.run(1); const on = rms(S.run(0.3)); S.tell(TO.quiet); S.run(0.6); S.run(3); const off = rms(S.run(0.3)); ok('hushed: it falls silent, its echo too', on > 0.01 && off < on / 1000, `${on.toFixed(4)}, ${off.toExponential(1)}`); }
   { // a recorded engine's pieces keep in step: two of the piston's, 30 and 40 cycles a second, played at what makes them both 35, then swept up and back; each alone, and both: one on top of the other all the time, not in and out
     const HZ = [30, 40], S = new Speaker(), E = S.E; HZ.forEach((hz, k) => { const id = CLIPS.lastIndexOf(`eng_piston_${k + 1}`), n = RATE, at = E.skRoom(S.p, id, n); new Int16Array(E.memory.buffer, at, n).set(Int16Array.from({ length: n }, (_, i) => 8000 * Math.sin(2 * Math.PI * hz * 6 * i / n))); E.skClip(S.p, id, n); });

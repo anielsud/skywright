@@ -46,8 +46,8 @@ export class Sounds {
   // the flight numbered `flight` (audio.newFlight) starts, its engines running or not
   begin(flight, running, world, traffic) { this.end(); if (this.now()) { this.E.sndBegin(this.M, flight, running ? 1 : 0); this.hears = new Hears(world, traffic); } }
   end() { this.hears?.end(); this.hears = null; if (this.now()) this.E.sndBegin(this.M, -1, 1); } // (nothing put off outlives its flight)
-  // by name (soundClips.js PLAYS), at pos (soft: its ground is), `after` s from now
-  play(name, p = 1, pos = null, after = 0) { const i = PLAYS.indexOf(name); if (i >= 0 && this.now()) this.E.sndPlay(this.M, i, p, pos ? 1 : 0, pos?.x || 0, pos?.y || 0, pos?.z || 0, pos?.soft ? 1 : 0, after); }
+  // by name (soundClips.js PLAYS), at pos (ground: what is underfoot, sound.h footfall), `after` s from now
+  play(name, p = 1, pos = null, after = 0) { const i = PLAYS.indexOf(name); if (i >= 0 && this.now()) this.E.sndPlay(this.M, i, p, pos ? 1 : 0, pos?.x || 0, pos?.y || 0, pos?.z || 0, pos?.ground || 0, after); }
   boom(P, pos, cockpit) { if (this.now()) this.E.sndBoom(this.M, P, pos.x, pos.y, pos.z, cockpit ? 1 : 0); }
   strain(pos, cockpit) { if (this.now()) this.E.sndStrain(this.M, pos.x, pos.y, pos.z, cockpit ? 1 : 0); }
   mission(kind, n = 1, total = 12, after = 0) { if (this.now()) this.E.sndMission(this.M, MISSIONS.indexOf(kind), n, total, after); }

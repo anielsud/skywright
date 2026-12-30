@@ -33,7 +33,7 @@ struct Heard {
 
   Voice v[VOICES]; Bed bed[BEDS]; double nShot; Shot shot[SHOTS]; // (what is played: sound.h world; speaker.cpp)
   Kind K[KINDS]; i32 place, real, have, nTown, nRail, nFall, nOther, car[CARS], heard; u8 heavy[64]; Dice dice; const Town* town; double* rail; Fall fall[3]; Other who[OTHERS], own[PLANES];
-  double t, rankT, flockT[16], ambT, gustT, gustTo, gust, sirenT, hornT, riverT, riverOff; i32 located, hit; double airport, townly, high, cows, city; V3 riverHit, riverP;
+  double t, rankT, flockT[16], ambT, gustT, gustTo, gust, sirenT, hornT, riverT, riverOff; i32 located, hit; double airport, townly, high, cows, city, roofs, over; V3 riverHit, riverP;
 
   bool has(int clip) const { return have >> clip & 1; }
   static double up(double a, double b, double x) { return smooth(a, b, x); }
@@ -115,7 +115,7 @@ struct Heard {
     cows = 0; if ((place == VALLEY || place == ALPS) && agl < 300) { // (open grass round you, no wood, no village, low enough to hear the herd)
       double open = 0; for (int k = 0; k < 5; k++) { const double a = k / 4.0 * TURN, r = k ? 120 : 0, x = e.x + fcos(a) * r, z = e.z + fsin(a) * r; if (groundAt(x, z, INF).type != T_GRASS) continue; const int c = coverAt(x, z); open += 1 - lo(1, (c > 1 ? (c - 1) / 254.0 : 0) * 1.5); }
       cows = open / 5 * (1 - up(30, 300, agl)) * (1 - townly) * (1 - airport); }
-    city = place == NYC && built >= 0 && agl < CITY_TOP ? up(1, 6, built) * (1 - up(200, 1500, agl) * 0.75) : 0;
+    city = place == NYC && built >= 0 && agl < CITY_TOP ? up(1, 6, built) * (1 - up(200, 1500, agl) * 0.75) : 0; roofs = up(40, 260, agl);
   }
   void lay(int k, double amount, double rate = 0) {
     Bed& b = bed[k]; const bool loud = amount > 0.002; if (loud && b.on == 0) { if (!has(k)) return; b.gen++; b.on = 1; quiet[k] = 0; } if (b.on == 0) return;
@@ -126,7 +126,7 @@ struct Heard {
     ambT += dt; if (ambT > 0.5) { ambT = 0; locate(ear, agl, built); }
     gustT -= dt; if (gustT < 0) { gustT = 0.8 + dice.roll() * 2.2; gustTo = fpow(dice.roll(), 1.5); } gust += (gustTo - gust) * lo(1, dt * 1.2); // (a slow random walk the high wind follows)
     const double night = f & NIGHT ? 0.6 : 1, storm = f & STORMY ? lo(1, (wind != 0 ? wind : 15) / 15) : 0;
-    lay(AIRPORT, airport * night * L_AIRPORT); lay(TOWN, place == NYC ? 0 : townly * night * L_TOWN); lay(CITY, city * (f & NIGHT ? 0.7 : 1) * L_CITY); lay(HIGH, high * (0.45 + 0.75 * gust) * L_HIGH * (1 - 0.5 * storm), 0.8 + 0.25 * gust); lay(STORM, storm * L_STORM * (0.7 + 0.5 * gust));
+    lay(AIRPORT, airport * night * L_AIRPORT); lay(TOWN, place == NYC ? 0 : townly * night * L_TOWN); { const double c = city * (f & NIGHT ? 0.7 : 1) * L_CITY; lay(CITY, c * sq(1 - roofs)); over = c * sq(roofs); } /* (the street's cars and horns, then the hum of it all from over the roofs) */ lay(HIGH, high * (0.45 + 0.75 * gust) * L_HIGH * (1 - 0.5 * storm), 0.8 + 0.25 * gust); lay(STORM, storm * L_STORM * (0.7 + 0.5 * gust));
     lay(COWS, cows * (f & NIGHT ? 0.25 : 1) * (1 - 0.8 * storm) * L_COWS); lay(CANOPY, f & COCKPIT ? lo(1.6, rain) * L_CANOPY : 0); // (the rain drums on the glass right next to you: not muffled)
   }
 
@@ -194,8 +194,8 @@ struct Motor {
     {1300, 7800, 3, 0, {}, 0, 1.6, 1.2, 0.62, {600, 4200}, {700, 2200}, 0.3, 0.2, 0.3, 0.72, 0, 0, {0.55, 0.035}, 0.4, 0.5}};
   struct Pop { double hz, peak, dur, delay; };
   struct Mix { double fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg, gain, fade; } m; double rpm, shift, nPop; Pop pop[8]; // (what its parts are set to: speaker.cpp)
-  i32 kind, gear; double rpmS, clock, airT, shiftT, lastThr; Dice dice;
-  void begin(int k, u32 seed) { *this = {}; kind = k; rpmS = KIND[k].idle; clock = NONE_H; shiftT = -INF; dice.s = seed ? seed : 1; }
+  i32 kind, gear; double rpmS, clock, airT, shiftT, lastThr, popped; Dice dice;
+  void begin(int k, u32 seed) { *this = {}; kind = k; rpmS = KIND[k].idle; clock = NONE_H; shiftT = popped = -INF; dice.s = seed ? seed : 1; }
 
   // The revs as a driver would hear them. Wheels: through the gearbox from the driven wheels' speed (wheelV: faster than the road while they spin, 0 locked, NaN none),
   // the clutch slipping when pulling away; with no driven wheel on the ground (a jump) it revs freely to the throttle, up to the rev limiter. Boats: the propeller holds
@@ -230,9 +230,9 @@ struct Motor {
     const double wet = water ? 1 : 0.3; m.wg = M.water * 0.5 * wet * (1 - 0.6 * n); m.wl = 3 + 6 * n; m.wlg = M.water * 0.35 * wet; m.jg = M.rush * 0.12 * thr * (0.4 + n); m.gain = running ? (0.18 + 0.22 * load + 0.12 * n) * M.gain * many * dip : 0; m.fade = up_ ? 0.02 : 0.06;
     // lifting off at high revs: pops and crackles in the exhaust; a change up on a bike: a little pop
     nPop = 0; if (M.pops != 0 && running) {
-      if (lastThr - thr > 0.3 && n > 0.35) for (int k = 0; k < 3 + (int)(dice.roll() * 3); k++) { const double hz = 500 + dice.roll() * 500; pop[(int)nPop++] = {hz, 0.55 * M.pops, 0.12, k * 0.09 + dice.roll() * 0.08}; }
+      if (lastThr - thr > 0.3 && n > 0.35 && !(now - popped < 1)) { popped = now; for (int k = 0; k < 3 + (int)(dice.roll() * 3); k++) { const double hz = 500 + dice.roll() * 500; pop[(int)nPop++] = {hz, 0.55 * M.pops, 0.12, k * 0.09 + dice.roll() * 0.08}; } }
       if (up_ && thr > 0.5 && M.cyl <= 4) pop[(int)nPop++] = {700, 0.35 * M.pops, 0.08, 0.02}; }
-    lastThr = thr;
+    lastThr = thr > lastThr ? thr : lastThr + (thr - lastThr) * lo(1, dt * 2.5); // (where the gas was a moment ago: the engine itself falls over several frames)
   }
 };
 EX(moNew) Motor* moNew(int kind, u32 seed) { Motor* M = (Motor*)halloc(sizeof(Motor)); M->begin(kind, seed); return M; }

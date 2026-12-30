@@ -6,6 +6,7 @@
 #include "speakerHost.h"
 #include "frame.h"
 #include "store.h"
+#include "../../../kern/soundRow.h"
 #include <aaudio/AAudio.h>
 #include <android/log.h>
 #include <algorithm>
@@ -27,10 +28,11 @@ struct Speaker;
 extern "C" { Speaker* speaker_skNew(float rate, uint32_t seed); int16_t* speaker_skRoom(Speaker*, int k, int n); void speaker_skClip(Speaker*, int k, int n); void speaker_skSame(Speaker*, int k, int of); void speaker_skTold(Speaker*, const float* m, int n); void speaker_skRender(Speaker*, float* o, int n); double speaker_skAsk(const Speaker*, int k); void kernThreadBegin(); }
 bool storeWait(const std::string& path, sky::Bytes& out); // (store_app.cpp)
 namespace {
-constexpr int RATE = 48000, AHEAD = RATE * 6 / 100; constexpr uint32_t ROOM = 1 << 16, MOST = 1024; enum { SHOTS = 9, BIRD = 12, FAR = 14 }; // (AHEAD: samples; a message is a row at most, about 920; speaker.cpp Post: up to SHOTS and from BIRD to FAR they are one-shots)
+constexpr int RATE = 48000, AHEAD = RATE * 6 / 100; constexpr uint32_t ROOM = 1 << 16, MOST = 2048; enum { SHOTS = 9, BIRD = 12, FAR = 14 }; // (AHEAD: samples; a message is a row at most; speaker.cpp Post: up to SHOTS and from BIRD to FAR they are one-shots)
 Speaker* S = nullptr; std::atomic<bool> gMade{false}, gReady{false}, gFront{true}, gLost{false}; std::atomic<uint32_t> gIn{0}, gOut{0}; float gRing[ROOM]; std::mutex gTell, gKeep; std::condition_variable gWoken; bool gPlaying = false; /* (under gTell) */
 AAudioStream* gStream = nullptr; std::atomic<uint32_t> gFrames{0}, gDropped{0}; std::atomic<float> gPeak{0}; std::atomic<int> gGaps{0}; std::atomic<int> gClips{0}, gOpened{0}, gLeft{0};
 
+static_assert(sizeof(SoundRow) / 4 + 1 <= MOST); // (one longer would never be heard: no engine, no wind)
 // all that has been told, into the mixer: by the player, or by who tells while there is none
 void hear() {
     float m[MOST]; uint32_t at = gOut.load(std::memory_order_relaxed); const uint32_t end = gIn.load(std::memory_order_acquire);
@@ -101,7 +103,7 @@ void keep(std::vector<std::string> names) {
 }
 }
 void soundTell(const float* m, int n) {
-    if (n <= 0 || n > int(MOST)) return; const int k = int(m[0]); std::lock_guard<std::mutex> l(gTell); if (!gPlaying && ((k > 0 && k <= SHOTS) || (k >= BIRD && k <= FAR))) return;
+    if (n <= 0) return; if (n > int(MOST)) { gDropped++; return; } const int k = int(m[0]); std::lock_guard<std::mutex> l(gTell); if (!gPlaying && ((k > 0 && k <= SHOTS) || (k >= BIRD && k <= FAR))) return;
     const uint32_t at = gIn.load(std::memory_order_relaxed), used = at - gOut.load(std::memory_order_acquire); if (used + uint32_t(n) + 1 > (k == 0 ? ROOM / 2 : ROOM)) { gDropped++; return; } /* (a frame's numbers can be missed, the next has them all; what starts and stops keeps its room) */
     gRing[at & (ROOM - 1)] = float(n); for (int i = 0; i < n; i++) gRing[(at + 1 + uint32_t(i)) & (ROOM - 1)] = m[i]; gIn.store(at + 1 + uint32_t(n), std::memory_order_release); if (!gPlaying && gMade) hear();
 } // (told before there is a mixer: kept for it, the volumes come first of all)
@@ -110,4 +112,4 @@ void soundOpen(const std::string& names) {
 }
 void soundFront(bool on) { gFront = on; wake(); }
 bool soundReady() { return gReady; }
-std::string soundSays() { char b[200]; snprintf(b, sizeof b, "{\"on\":%d,\"clips\":%d,\"left\":%d,\"played\":%u,\"peak\":%.4f,\"gaps\":%d,\"dropped\":%u,\"opened\":%d,\"voices\":%.0f}", gPlaying, gClips.load(), gLeft.load(), gFrames.load(), gPeak.load(), gGaps.load(), gDropped.load(), gOpened.load(), gMade ? speaker_skAsk(S, 2) : 0.0); return b; }
+std::string soundSays() { char b[240]; snprintf(b, sizeof b, "{\"on\":%d,\"clips\":%d,\"left\":%d,\"played\":%u,\"peak\":%.4f,\"gaps\":%d,\"dropped\":%u,\"opened\":%d,\"voices\":%.0f,\"loud\":%.4f}", gPlaying, gClips.load(), gLeft.load(), gFrames.load(), gPeak.load(), gGaps.load(), gDropped.load(), gOpened.load(), gMade ? speaker_skAsk(S, 2) : 0, gMade ? speaker_skAsk(S, 0) : 0.0); return b; }

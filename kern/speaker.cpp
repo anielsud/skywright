@@ -12,12 +12,12 @@
 #include "soundRow.h"
 namespace {
 using namespace game;
-typedef float f; static constexpr int N = 64, DL = 1 << 17, ECHO = 1 << 17, WAVE = 2048, MAXCLIP = 200, NSHOT = 64; struct V3 { double x, y, z; };
+typedef float f; static constexpr int N = 64, DL = 1 << 17, ECHO = 1 << 17, WAVE = 2048, MAXCLIP = 280, NSHOT = 64; struct V3 { double x, y, z; };
 const f PI2 = 6.28318530718f;
 static inline f mn(f a, f b) { return a < b ? a : b; } static inline f mx(f a, f b) { return a > b ? a : b; } static inline f cl(f x, f a, f b) { return x < a ? a : x > b ? b : x; }
 static inline bool is(f x) { return x == x; } static inline f root(f x) { return __builtin_sqrtf(x); } static inline f mag(f x) { return __builtin_fabsf(x); }
 
-enum Post { FRAME, SHOT, BURST, TONE, SWEEP, PLACE, BUILDING, DUCK, SAY, UI, START, STOP, BIRD, BOOM, FAR, /* (border/sound.h SOUND_TELLS, in its order, each without its flight) */
+enum Post { FRAME, SHOT, BURST, TONE, SWEEP, PLACE, BUILDING, DUCK, SAY, UI, START, STOP, BOOM, FAR, /* (border/sound.h SOUND_TELLS, in its order, each without its flight) */
   MIX = 20, QUIET, FLIGHT, OVER, BED, SPACE, HOLD };
 enum { D_FX, D_ENG, D_HERE, D_FIRE, D_ROLL, D_PLAIN, D_AMB, D_WORLD, D_AIRS = 10 };  // where a one-shot goes (sound.h FX ..; D_PLAIN: in your ears; AIRS + kind: into that engine's chain)
 enum { B_ENG, B_AIR, B_WORLD, B_ROLL, B_FX, B_AMB, BUSES };
@@ -74,7 +74,7 @@ struct Speaker {
   struct Heard { f l, r, late, near; };
   Heard from(f x, f y, f z, f ref, f rolloff) const {
     const f dx = x - (f)ear.x, dy = y - (f)ear.y, dz = z - (f)ear.z, d = root(dx * dx + dy * dy + dz * dz), g = ref / (ref + rolloff * (mx(d, ref) - ref));
-    if (d < 0.01f) return {g * 0.7071f, g * 0.7071f, 0, g}; const f s = (dx * right[0] + dy * right[1] + dz * right[2]) / d, b = s * mn(1, d / 2), c = (b * 0.82f + 1) * 0.785398f;
+    if (d < 0.01f) return {g * 0.7071f, g * 0.7071f, 0, g}; const f s = (dx * right[0] + dy * right[1] + dz * right[2]) / d, b = s * mn(1, d / 2), c = (b * 0.5f + 1) * 0.785398f;
     return {g * (f)fcos(c), g * (f)fsin(c), b * 0.0003f * SR, g};
   }
   // next to what is loud now: 1 heard, 0 hidden (from 14 dB under it on it fades, 26 under it's gone). e: its rms here
@@ -205,21 +205,14 @@ struct Speaker {
     }
   }
 
-  // ---- made up, always there while they're loud enough: the whistle and the buffet of the air, tyres sliding, metal scraping, the stall's reed, a loose part's flutter
+  // ---- made up, always there while they're loud enough: the stall's reed (a reed is a plain buzz: nothing to record)
   struct Made { Glide x[32]; Loop n[10]; Filt q[12]; double ph[8]; } md;
   void add(int b, const f* x, f g = 1) { f *L = bus[b][0], *R = bus[b][1]; for (int i = 0; i < N; i++) { L[i] += x[i] * g; R[i] += x[i] * g; } }
   void airs() {
     Made& m = md; f v0[32], v[32]; for (int i = 0; i < 22; i++) { v0[i] = m.x[i].v; v[i] = m.x[i].step(); } const auto fade = [&](f* x, int k) { const f d = (v[k] - v0[k]) / N; for (int i = 0; i < N; i++) x[i] *= v0[k] + d * i; }; const f LEAST = 2e-4f;
-    if (v[3] > LEAST) { f x[N] = {}; noise(WHITE, m.n[0], x); tune(m.q[0], v[2], 9); run(m.q[0], BAND, x); fade(x, 3); add(B_AIR, x); }
-    if (v[4] > LEAST) { f x[N] = {}, s[N] = {}; noise(BROWN, m.n[1], x); tune(m.q[1], 90, 1, true); run(m.q[1], LOW, x); osc(SQUARE, m.ph[0], v[5], v[5], 0.5f, 0.5f, s); for (int i = 0; i < N; i++) x[i] *= 0.5f + s[i]; fade(x, 4); add(B_AIR, x); }
-    if (v[9] > LEAST) { f x[N] = {}; noise(WHITE, m.n[2], x); tune(m.q[2], 1200, 1); run(m.q[2], BAND, x); fade(x, 9); add(B_FX, x); }
-    if (v[14] > LEAST) {
-      f a[N] = {}, h[N] = {}, g[N] = {}, w[N] = {}; const f u = 1 + 0.05f * (f)fsin(now * 53) + 0.03f * (f)fsin(now * 31.7); osc(TRIANGLE, m.ph[1], 820 * u, 820 * u, 1, 1, a); osc(TRIANGLE, m.ph[2], 1190 / u, 1190 / u, 1, 1, a); tune(m.q[3], v[13], 3); run(m.q[3], BAND, a); noise(WHITE, m.n[3], h); tune(m.q[4], 1600, 2.5f); run(m.q[4], BAND, h);
-      noise(WHITE, m.n[4], g); tune(m.q[5], 2600, 0.8f); run(m.q[5], BAND, g); noise(WHITE, m.n[5], w); tune(m.q[6], 25, 0.5f, true); run(m.q[6], LOW, w); for (int i = 0; i < N; i++) a[i] = (a[i] + h[i]) * v[10] + g[i] * (v[11] + w[i] * v[12] * 6); fade(a, 14); add(B_AIR, a); }
     if (v[15] > LEAST) {
       f a[N] = {}, b[N] = {}; const f u = 1 + 0.004f * (f)fsin(now * 31); osc(SAW, m.ph[3], 660 * u, 660 * u, 0.5f, 0.5f, a); osc(SAW, m.ph[4], 664.5f / u, 664.5f / u, 0.5f, 0.5f, a); tune(m.q[7], 1900, 0.8f); run(m.q[7], BAND, a); tune(m.q[8], 4500, 0.7f, true); run(m.q[8], LOW, a); noise(WHITE, m.n[6], b); tune(m.q[9], 1320, 5); run(m.q[9], BAND, b);
       const f k = 1 + 0.2f * (f)fsin(now * 40.8); for (int i = 0; i < N; i++) a[i] = (a[i] + b[i] * 0.5f) * k; fade(a, 15); add(B_FX, a); }
-    if (v[20] > LEAST) { f x[N] = {}, s[N] = {}; noise(BROWN, m.n[7], x); tune(m.q[10], 220, 1.2f); run(m.q[10], BAND, x); osc(SQUARE, m.ph[5], v[21], v[21], 0.5f, 0.5f, s); for (int i = 0; i < N; i++) x[i] *= 0.5f + s[i]; fade(x, 20); add(B_FX, x); }
   }
 
   // ---- the place's echo: eight delay lines feeding one another, and a few clear repeats off cliffs. Its loudness is worked out, not tried: `power`: of all that comes back of one click
@@ -241,10 +234,10 @@ struct Speaker {
   f weighed(const f* L, const f* R) { const f k = mn(1, PI2 * 250 / SR); f s = 0; f a = hpOwn[0], b = hpOwn[1]; for (int i = 0; i < N; i++) { a += (L[i] - a) * k; b += (R[i] - b) * k; const f x = L[i] - a, y = R[i] - b; s += x * x + y * y; } hpOwn[0] = a; hpOwn[1] = b; return s / (2 * N); } // (as a tablet's speaker gives it: no bass)
   void make() {
     memset(bus, 0, sizeof bus); made = 0; now += N / (double)SR; gMaster.step(); const f e0 = gEng.v, e1 = gEng.step(), w0 = gWorld.v, w1 = gWorld.step(), x0 = gFx.v, x1 = gFx.step();
-    if (!holds) { engines(); airs(); static const struct { u8 bus, wide; } B[SoundRow::BEDS] = {{B_AIR, 1}, {B_AIR, 1}, {B_ROLL, 0}, {B_ROLL, 0}, {B_ROLL, 0}, {B_ROLL, 0}, {B_ROLL, 0}, {B_ROLL, 0}, {B_AMB, 1}, {B_AMB, 1}, {B_AMB, 1}, {B_AMB, 1}, {B_AMB, 1}, {B_FX, 0}, {B_FX, 0}};
-      shots(); for (int k = 0; k < 9; k++) bedOut(bed[k], B[k].bus, B[k].wide, false, 1); bedOut(bed[13], B_FX, false, false, 1); bedOut(bed[14], B_FX, false, false, 1);
+    if (!holds) { engines(); airs(); static const struct { u8 bus, wide; } B[SoundRow::BEDS] = {{B_AIR, 1}, {B_AIR, 1}, {B_ROLL, 0}, {B_ROLL, 0}, {B_ROLL, 0}, {B_ROLL, 0}, {B_ROLL, 0}, {B_ROLL, 0}, {B_AMB, 1}, {B_AMB, 1}, {B_AMB, 1}, {B_AMB, 1}, {B_AMB, 1}, {B_FX, 0}, {B_FX, 0}, {B_ROLL, 0}, {B_ROLL, 0}, {B_FX, 0}, {B_AIR, 1}, {B_FX, 0}, {B_ROLL, 1}, {B_AMB, 1}};
+      shots(); for (int k = 0; k < 9; k++) bedOut(bed[k], B[k].bus, B[k].wide, false, 1); for (int k = 13; k < 21; k++) bedOut(bed[k], B[k].bus, B[k].wide, false, 1);
       { f a[2][N]; for (int i = 0; i < N; i++) for (int c = 0; c < 2; c++) a[c][i] = bus[B_ENG][c][i] * e1 + (bus[B_AIR][c][i] + bus[B_ROLL][c][i]) * w1 + bus[B_FX][c][i] * x1; const f e = root(weighed(a[0], a[1])); loud += (e - loud) * cof(e > loud ? 0.05f : 0.7f); const f to = 1 + 0.4f * cl((0.02f - loud) / 0.015f, 0, 1); open += (to - open) * cof(to > open ? 2.5f : 0.4f); }
-      worldVoices(); for (int k = 0; k < SoundRow::WBEDS; k++) bedOut(wbed[k], k == 6 ? B_AMB : B_WORLD, true, k != 6, w1); for (int k = 9; k < 13; k++) bedOut(bed[k], B_AMB, true, true, w1); }
+      worldVoices(); for (int k = 0; k < SoundRow::WBEDS; k++) bedOut(wbed[k], k == 6 ? B_AMB : B_WORLD, true, k != 6, w1); for (int k = 9; k < 13; k++) bedOut(bed[k], B_AMB, true, true, w1); bedOut(bed[21], B_AMB, true, true, w1); }
     bedOut(own[0], B_AMB, true, false, 1); bedOut(own[1], B_AIR, true, false, 1);
     static const f HZ[4] = {140, 160, 160, 150}, DB[4] = {-6, -8, -9, -10}; static const u8 WHICH[4] = {B_ENG, B_WORLD, B_ROLL, B_FX}; for (int q = 0; q < 4; q++) for (int c = 0; c < 2; c++) shelve(shelf[q][c], HZ[q], DB[q], bus[WHICH[q]][c]);
     f o[2][N], s[N]; cab.step(); const f k = 1.0f / N; for (int c = 0; c < 2; c++) { for (int i = 0; i < N; i++) { const f u = i * k, w = w0 + (w1 - w0) * u; o[c][i] = bus[B_ENG][c][i] * (e0 + (e1 - e0) * u) + (bus[B_AIR][c][i] + bus[B_ROLL][c][i] + bus[B_WORLD][c][i] * open) * w; } if (cab.v < 18000) { tune(cabF[c][0], cab.v, 0.7f, true); run(cabF[c][0], LOW, o[c]); } }
@@ -257,16 +250,16 @@ struct Speaker {
   void render(f* o, int n) { while (n > 0) { if (!left) { make(); left = N; } const int k = left < n ? left : n; for (int i = 0; i < k; i++) { o[2 * i] = ready[0][N - left + i]; o[2 * i + 1] = ready[1][N - left + i]; } o += 2 * k; left -= k; n -= k; } }
 
   // ---- what it is told
-  static constexpr int CLIPS[SoundRow::BEDS] = {SC_wind_ext, SC_wind_cockpit, SC_roll_runway, SC_roll_grass, SC_roll_dirt, SC_roll_snow, SC_water_taxi, SC_float_slap, SC_rain, SC_amb_sea, SC_amb_lake, SC_amb_night, SC_amb_day, SC_fire_loop, SC_rattle_loop};
+  static constexpr int CLIPS[SoundRow::BEDS] = {SC_wind_ext, SC_wind_cockpit, SC_roll_runway, SC_roll_grass, SC_roll_dirt, SC_roll_snow, SC_water_taxi, SC_float_slap, SC_rain, SC_amb_sea, SC_amb_lake, SC_amb_night, SC_amb_day, SC_fire_loop, SC_rattle_loop, SC_skid_tar, SC_skid_loose, SC_scrape, SC_buffet, SC_flap, SC_water_fast, SC_amb_city_high};
   void frame() {
     if (!flying) return; const f* e = in.ear; ear = {e[0], e[1], e[2]}; for (int i = 0; i < 3; i++) { fwd[i] = e[3 + i]; up[i] = e[6 + i]; } right[0] = fwd[1] * up[2] - fwd[2] * up[1]; right[1] = fwd[2] * up[0] - fwd[0] * up[2]; right[2] = fwd[0] * up[1] - fwd[1] * up[0];
     cab.set(in.lp, cof(0.1f)); for (int k = 0; k < SoundRow::KINDS; k++) drawn(k, in.eng + k * SoundRow::ENG);
-    static const f TC[SoundRow::BEDS] = {0.15f, 0.15f, 0.06f, 0.06f, 0.06f, 0.06f, 0.1f, 0.3f, 0.4f, 0.8f, 0.8f, 1, 1, 0.4f, 0.2f}; for (int k = 0; k < SoundRow::BEDS; k++) setBed(bed[k], CLIPS[k], in.beds[2 * k], TC[k], in.beds[2 * k + 1]);
+    static const f TC[SoundRow::BEDS] = {0.15f, 0.15f, 0.06f, 0.06f, 0.06f, 0.06f, 0.1f, 0.3f, 0.4f, 0.8f, 0.8f, 1, 1, 0.4f, 0.2f, 0.06f, 0.06f, 0.06f, 0.03f, 0.2f, 0.25f, 1}; for (int k = 0; k < SoundRow::BEDS; k++) setBed(bed[k], CLIPS[k], in.beds[2 * k], TC[k], in.beds[2 * k + 1]);
     for (int i = 0; i < 32; i++) md.x[i].set(in.air[i], cof(i == 21 ? 0.2f : 0.06f)); if (is(in.air[22])) { fire = {in.air[22], in.air[23], in.air[24], 15, 1.1f, 20000, 0, true}; const Heard h = from(fire.x, fire.y, fire.z, 15, 1.1f); bed[13].l.set(h.l, cof(0.05f)); bed[13].r.set(h.r, cof(0.05f)); }
     if (is(in.shore[3])) { const Heard h = from(in.shore[0], in.shore[1], in.shore[2], 1e9f, 0); const f w = in.shore[4]; for (int k = 9; k < 11; k++) { bed[k].l.set(w + (1 - w) * h.l * 1.414f, cof(0.3f)); bed[k].r.set(w + (1 - w) * h.r * 1.414f, cof(0.3f)); bed[k].hz.set(in.shore[3], cof(0.3f)); } } // (its side only: how loud the game has said)
     room((int)in.space); worldRow(in.world);
   }
-  void hush(f tc) { for (Engine& e : eng) e.out.set(0, cof(tc)); for (Bed& b : bed) b.g.set(0, cof(tc)); for (Bed& b : wbed) b.g.set(0, cof(tc)); for (Voice& v : wv) v.lvl.set(0, cof(tc)); static const u8 LEVELS[6] = {3, 4, 9, 14, 15, 20}; for (int i : LEVELS) md.x[i].set(0, cof(tc)); }
+  void hush(f tc) { for (Engine& e : eng) e.out.set(0, cof(tc)); for (Bed& b : bed) b.g.set(0, cof(tc)); for (Bed& b : wbed) b.g.set(0, cof(tc)); for (Voice& v : wv) v.lvl.set(0, cof(tc)); static const u8 LEVELS[1] = {15}; for (int i : LEVELS) md.x[i].set(0, cof(tc)); }
   void gates(bool on) { for (Engine& e : eng) { e.sched = 0; e.gate.at(on); } }
   // m: a message, n floats of it. What is odd is left alone
   void told(const f* m, int n) {
@@ -282,7 +275,6 @@ struct Speaker {
       case SAY: record((int)a[0], 1.8f, 1, 0, D_FX); break;
       case START: { Engine& e = eng[(int)a[0] % SoundRow::KINDS]; e.sched = 1; e.t = now; e.from = a[1]; e.to = a[2]; e.gate.at(0); break; }
       case STOP: { Engine& e = eng[(int)a[0] % SoundRow::KINDS]; e.sched = 2; e.t = now; e.from = 0; e.to = a[1]; e.was = e.gate.v; break; }
-      case BIRD: { const Spot at = {a[1], a[2], a[3], 20, 1.1f, 20000, 0, true}; for (int i = 0; i < (int)a[4] && i < 8; i++) { const f* q = a + 5 + i * 4; Shot1& s = tone(a[0] != 0 ? SAW : SINE, q[2], q[3], a[0] != 0 ? 0.05f : 0.04f, q[1], q[0], D_AMB); s.rise = 0.01f; s.at = at; if (a[0] != 0) { s.nf = 1; s.type[0] = BAND; s.cut0 = s.cut1 = 1400; s.Q = 3; } } break; }
       case BOOM: { // (P, x, y, z, delay, in the cockpit, the rumble's rate or NaN): two sharp cracks, and a rumble after. In the cockpit a thump through the airframe
         const bool in_ = a[5] != 0; here = {a[1], a[2], a[3], 400, 0.8f, 20000, 0, is(a[1]) && !in_}; if (in_) here.on = false; record(NWAVE, 0.2f * a[0], 1, a[4], D_HERE); { Shot1* s = last(NWAVE); if (s) { s->nf = 2; s->type[0] = HIGHPASS; s->type[1] = in_ ? LOW : HIGHPASS; s->cut0 = s->cut1 = in_ ? 200 : 280; s->Q = 0.7f; } }
         if (is(a[6]) && a[6] > 0) { record(SC_sonic_rumble, 0.22f * a[0], a[6], a[4], D_HERE, RUMBLE); Shot1* s = last(SC_sonic_rumble); if (s) { s->nf = 1; s->type[0] = in_ ? LOW : HIGHPASS; s->cut0 = s->cut1 = in_ ? 220 : 110; s->Q = 0.7f; } } break; }

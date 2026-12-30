@@ -16,7 +16,7 @@ const WS_FALLBACK = { place: 'clank', remove: 'clank', paint: 'pop', select: 'cl
 const DUCK = 6; // how far the music dips under a voice (dB; under a crash: the game says)
 const TRACKS = [null, 'cruise', 'mission'];
 const FILTERS = ['lowpass', 'highpass', 'bandpass'], NOISES = ['white', 'brown', 'crackle'], WAVES = ['sine', 'triangle', 'square', 'sawtooth'];
-const TELLS = ['shot', 'burst', 'tone', 'sweep', 'place', 'building', 'duck', 'say', 'ui', 'start', 'stop', 'bird', 'boom', 'far']; // (border/sound.h SOUND_TELLS: a message's kind is its place there, from 1)
+const TELLS = ['shot', 'burst', 'tone', 'sweep', 'place', 'building', 'duck', 'say', 'ui', 'start', 'stop', 'boom', 'far']; // (border/sound.h SOUND_TELLS: a message's kind is its place there, from 1)
 const FRAME = 0, SHOT = 1, BURST = 2, TONE = 3, MIX = 20, QUIET = 21, FLIGHT = 22, OVER = 23, BED = 24, SPACE = 25; // (kern/speaker.cpp Post)
 export const NAMES = [...CLIPS, ...Array(OWN_CLIPS.at - CLIPS.length).fill(''), ...OWN_CLIPS.names]; // (every recording by its number there)
 const NO = new Map(); NAMES.forEach((n, i) => { if (n && !NO.has(n)) NO.set(n, i); });

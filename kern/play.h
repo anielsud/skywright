@@ -208,7 +208,7 @@ struct Play {
       const Wheel& w = A.Wh[k]; if (w.contact != 0 && first) { first = false; H.rolling = h.onGround != 0; H.gear = fact.p[i].skid != 0 ? 1 : w.flt != 0 ? 2 : 0; } if (w.drive == 0 || k >= 64) continue; spin[k] += ((w.contact != 0 ? w.spinX : 0) - spin[k]) * lo(1, dt * 7); if (w.contact != 0) { nd++; sum += w.locked != 0 ? 0 : ab(w.vf) + 14 * lo(1, spin[k]); }
     } }
     if (h.isCar != 0 && !dead) { double sp = 0; if (nd > 0) { H.wheelV = sum / nd; sp = ab(H.wheelV - s); } H.slip = hyp2(dot(v, rot({1, 0, 0}, {h.qx, h.qy, h.qz, h.qw})), sp); }
-    const double g = gridAt(x.x, x.z); H.agl = ear.at.y - hi(gridAt(ear.at.x, ear.at.z), WLD.water); H.water = shore(); H.surf = groundAt(x.x, x.z, INF).type; const double up = x.y - hi(g, WLD.water); musicHigh = up > (musicHigh ? 120 : 250); H.high = musicHigh && h.onGround == 0; // (two heights, so that it doesn't flicker round one)
+    const double g = gridAt(x.x, x.z); H.agl = ear.at.y - hi(gridAt(ear.at.x, ear.at.z), WLD.water); H.water = shore(); H.surf = groundAt(x.x, x.z, INF).type; if (!dead && h.isBoat != 0 && h.oWet > 0.05 && h.landWheels == 0 && H.surf == T_WATER) { H.rolling = 1; H.gear = 2; } /* (a hull in the water: it has no wheel or float to say so) */ const double up = x.y - hi(g, WLD.water); musicHigh = up > (musicHigh ? 120 : 250); H.high = musicHigh && h.onGround == 0; // (two heights, so that it doesn't flicker round one)
     if (!dead) heightsPassed(h); H.over = ended(h, s, dt);
   }
   // the water's edge nearest the camera, looked for in rings twice a second: where it is, how loud its waves are there (1 at the edge). A shore is a line of sound: it fades slowly near it and, with the air,
