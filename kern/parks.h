@@ -9,7 +9,7 @@
 #include "flight.h"
 namespace game {
 // what is said of a drive through them: these follow the vehicle's own events (V_*, flight.h)
-enum { P_BOOST = V_PLANESTEER + 1, P_AIR, P_LOOP, P_TRY, P_OVER, P_JUMPED, P_CHUTE, P_STOPPED, P_MEGA, P_DOWN, P_PUSHED, P_HOOP, P_FALLS, P_SLALOM, P_TRICK, P_FIRE };
+enum { P_BOOST = V_DROWNED + 1, P_AIR, P_LOOP, P_TRY, P_OVER, P_JUMPED, P_CHUTE, P_STOPPED, P_MEGA, P_DOWN, P_PUSHED, P_HOOP, P_FALLS, P_SLALOM, P_TRICK, P_FIRE };
 static const V3 UPW = {0, 1, 0};
 static inline Qt evened(Qt q) { const double l = sq(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w), k = l > 0 ? 1 / l : 0; return l > 0 ? Qt{q.x * k, q.y * k, q.z * k, q.w * k} : Qt{0, 0, 0, 1}; }
 // from a towards b, t of the way round

@@ -10,7 +10,7 @@ import { madeOf } from './bench.js';
 
 const T = ['head', 'part', 'surf', 'wheel', 'engine', 'col', 'wall'], AT = {}, SIZE = {}; // (AT[table][field]: its place in a row; kern/flight.h's own list)
 export const ENGINES = { prop: 0, jet: 1, rocket: 2, drive: 3, rotor: 4, tailrotor: 5, marine: 6 };
-export const EV = ['touch', 'spray', 'skid', 'dust', 'scrape', 'impact', 'landing', 'wall', 'collapse', 'ignition', 'burnout', 'flameout', 'strain', 'overg', 'deform', 'scorch', 'detach', 'wreck', 'upright', 'afloat', 'rocketsteer', 'planesteer', // (V_*)
+export const EV = ['touch', 'spray', 'skid', 'dust', 'scrape', 'impact', 'landing', 'wall', 'collapse', 'ignition', 'burnout', 'flameout', 'strain', 'overg', 'deform', 'scorch', 'detach', 'wreck', 'upright', 'afloat', 'rocketsteer', 'planesteer', 'drowned', // (V_*)
   'boost', 'bigair', 'loop', 'loopgo', 'overtop', 'jumped', 'chute', 'stopped', 'mega', 'splashdown', 'pushed', 'hoop', 'falls', 'slalom', 'trick', 'fire', // (kern/play.h Q_*)
   'sound', 'engineoff', 'struck', 'bird', 'height', 'reentry', 'bump', 'pens', 'engineon', // (kern/parks.h P_*, then kern/play.h Q_*)
   'fixed', 'knocked']; // (kern/afoot.h Q_*)
@@ -65,7 +65,7 @@ function init() {
 // the vehicle's own (its head), on its class: once, before the first is made
 export function fly(C) {
   init(); if (Object.hasOwn(C.prototype, 'airspeed')) return;
-  Object.defineProperty(C.prototype, '_f', { get() { return this._b.f; }, configurable: true }); fields(C, 'head', same('mass initialMass hArea radius gearT gearDown? flaps brake trim engineRunning? time airTimeNow motorCount wheelbase cornerG rollG onGround? airspeed mach rho airFx skinK skinC alpha stalled? liftRatio collective tailOK? driveF svcBrake reversing? groundSpeed landWheels? flipT rcsFire g dead? wrecked? rocketK rocketMode? rocketBurn? hasRCS? hasEngine? hasRetract? hasAB? isHeli? isCar? isRocket? rocketPure? isBike? isBoat? assist stallSharp crashMult aeroTorque thrustTorque propTorque gLimit'));
+  Object.defineProperty(C.prototype, '_f', { get() { return this._b.f; }, configurable: true }); fields(C, 'head', same('mass initialMass hArea radius gearT gearDown? flaps brake trim engineRunning? time airTimeNow motorCount wheelbase cornerG rollG onGround? airspeed mach rho airFx skinK skinC alpha stalled? liftRatio collective tailOK? driveF svcBrake reversing? groundSpeed landWheels? flipT rcsFire g dead? wrecked? rocketK rocketMode? rocketBurn? hasRCS? hasEngine? hasRetract? hasAB? isHeli? isCar? isRocket? rocketPure? isBike? isBoat? assist stallSharp crashMult aeroTorque thrustTorque propTorque gLimit drowned? sWet'));
 }
 const MODES = ['arcade', 'pilot', 'sim'], modeOf = (R) => { const k = MODES.indexOf(R.id); return k < 0 ? 1 : k; };
 // a design's block, on ac: made whole in the module (kern/made.h) -> which part of the design each of its is

@@ -7,8 +7,8 @@
 // stick asks for, the capsule is moved and pushed out of what's solid at body height (building boxes with their
 // knocked-in holes, tunnel walls, tree trunks, the parked vehicle's parts), and the feet are put on the ground under it:
 // the terrain, the squares' streets and decks, and built structures (ramps, docks: collide.js groundUnder). A rise
-// more than a step high or too steep to climb, and water (no swimming yet), stop the walker like a wall. Off an edge it
-// falls and lands. Everything the walker reads is env (main.js's flight env) and the World, so it runs in Node.
+// more than a step high or too steep to climb stops the walker like a wall. Off an edge it falls and lands; into water it
+// swims (kern/sky.h), and climbs out where the shore is low enough. Everything the walker reads is env (main.js's flight env) and the World, so it runs in Node.
 //
 // Knocked over (#625; a car, or by hand: knock): 17 points at the body's joints (pelvis, neck, head, shoulders, elbows, wrists,
 // hips, knees, ankles, toes), moved by Verlet integration under gravity, held at their distances along the bones and across the
@@ -18,7 +18,7 @@
 //
 // Getting out (exitSpot): from beside the crewed part (the cockpit, a car's body), outward to the left, then the right,
 // behind and in front, the first spot clear of every part of the vehicle at body height, on dry ground near the
-// vehicle's own level and out of any building or tree. None: no getting out there. Getting in (reach): within
+// vehicle's own level and out of any building or tree; with none, into the water. None: no getting out there. Getting in (reach): within
 // WALK.reach of the vehicle's parts.
 import * as THREE from 'three';
 import { Crew } from './crew.js';
@@ -44,7 +44,7 @@ export class Walker {
     this.x = new THREE.Vector3(); this.v = new THREE.Vector3(); this.heading = 0; // feet; velocity; facing (0 = -z, as Aircraft.spawn)
     this.onGround = true; this.air = 0; this.phase = 0; this.speed = 0; this.ground = null;
     this.vehicle = null; // the parked vehicle (an Aircraft) it bumps into, if any
-    this.blocked = 0; this.shoved = 0; // (how many steps a wall, rise or water held it back: tests)
+    this.blocked = 0; this.shoved = 0; // (how many steps a wall or a rise held it back: tests)
     this.down = null; // (while knocked over by a car: { state: fly, lie or rise, pelvis })
     this.walked = 0; this.fixing = 0; // m gone on foot; s of mending the vehicle left
     this.root = new THREE.Group(); this.root.name = 'walker'; this.rig = null;
