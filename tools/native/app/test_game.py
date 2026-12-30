@@ -129,13 +129,13 @@ def run(apk, g, P_=None):
             adb('shell', 'input', 'keyevent', 'BACK'); press('[data-a="hangar"]'); until(lambda: run_()['state'] == 0, 20)
         if PART == 'settings':
             m = js("performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => p.includes('/assets/models/'))"); ok(not m, f'no model file fetched by the page: {m[:4]}'); settings('low'); at('high'); time.sleep(12); settings('high'); return
-        # the graphics lost (Graphics.java): in the hangar with a vehicle saved a moment before, in a flight, and a third time soon after, when it asks first. Each time a new process, in the hangar, with nothing of the player's changed
+        # the graphics lost (Graphics.java): in the hangar with a vehicle saved a moment before, in a flight, and a third time soon after, when it asks first. (A still hangar draws nothing, so nothing is noticed till something moves: hence the swipe.) Each time a new process, in the hangar, with nothing of the player's changed
         if PART in (None, 'lost'):
             js(CATCH); js("(() => { const L = JSON.parse(localStorage.getItem('skywright.designs')); L.push({ ...L[0], name: 'Late Bird' }); localStorage.setItem('skywright.designs', JSON.stringify(L)); })()")
             KEPT = "[localStorage.getItem('skywright.designs'), JSON.parse(localStorage.getItem('skywright.settings')).quality]"; had_ = js(KEPT); pid = lambda: adb('shell', 'pidof', ID).strip(); again = lambda: any('graphics: gone' in l for l in log())
             for k, where in enumerate(('the hangar', 'a flight', 'the hangar, once more')):
                 if k == 1: js(NOBODY % '[]'); press('#btn-fly'); press('[data-loc="islands"]'); press('#go'); ok(until(lambda: run_()['state'] == 2 and run_()['warm'] == 0, 300), 'a flight goes')
-                was = pid(); adb('logcat', '-c'); ok(js('copied.lose(1)'), f'in {where} the graphics go'); ok(until(again, 90), f"noticed: {[l for l in log() if 'graphics' in l]}")
+                was = pid(); adb('logcat', '-c'); ok(js('copied.lose(1)'), f'in {where} the graphics go'); adb('shell', 'input', 'swipe', '960', '900', '1060', '900', '400'); ok(until(again, 90), f"noticed: {[l for l in log() if 'graphics' in l]}")
                 if k == 2:
                     time.sleep(6); ok(pid() == was, 'the third time it waits'); t_ = js("window.__told.filter((e) => e[0] === 'graphics_reset').map((e) => [e[1].why, e[1].n, e[1].stopped, e[1].view])"); ok(t_ == [[3, 3, True, 'hangar']], f'the statistics would know: {t_}'); shot('asks'); adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); x = adb('shell', 'cat', '/sdcard/ui.xml'); b = re.search(r'text="Try again"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x, re.I); ok('keep stopping' in x and b, 'and asks')
                     if b: b = [int(v) for v in b.groups()]; adb('shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2))
