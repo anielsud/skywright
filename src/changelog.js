@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.558.0', items: [
+    "Water is real now: cars and planes float, fill up and sink, and the engine only stops when it's all the way under.",
+    "Climb out and swim! You can swim back to the shore and walk out of the water.",
+  ] },
   { v: '1.557.0', items: [
     "Drive through New York's tunnels! They have both their walls now, go all the way under the rivers, and you can drive in at every one.",
     "Roads and cables no longer vanish in front of you on the big high bridges.",

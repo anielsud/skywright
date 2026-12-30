@@ -4,7 +4,7 @@
 //   stand-in   flat ground and the walls suite's stand-in buildings: walked and run into head on and at angles, the
 //              walker never gets inside one, comes up against the face, and slides along it at an angle
 //   <place>    a real place's World: its real building faces, the same; then a long wander from the start in random
-//              directions (into whatever is there: buildings, trees, slopes, water), checking it never stands in
+//              directions (into whatever is there: buildings, trees, slopes, water: it swims), checking it never stands on
 //              water, inside a building or below the ground, and never climbs more than a step at once
 //   sky        jumped out high, low, fast and diving: how fast it falls, where the parachute opens by itself, how softly it opens and lands
 //   vehicles   every stock vehicle and random builds parked on the canyon's runway: there is a clear, dry spot to get
@@ -164,10 +164,11 @@ export async function runCase(c, { presets }) {
       }
       add(`${c.loc}: a shore found near the start`, !!shore, shore ? `${shore.d.toFixed(0)} m away` : 'none');
       if (shore) {
-        const dir = new THREE.Vector3(Math.sin(shore.a), 0, Math.cos(shore.a)), w = new Walker({ figure: false }).place(env, start.x + dir.x * (shore.d - 15), start.z + dir.z * (shore.d - 15), 0);
-        let wet = 0; walkFor(w, env, W, dir, 8, { each: (ww) => { if (groundBelow(env, ww.x.x, ww.x.z, ww.x.y).type === 'water') wet++; } });
-        const left = (shore.d - 15) + 15 - ((w.x.x - start.x) * dir.x + (w.x.z - start.z) * dir.z);
-        add(`${c.loc}: running at the water stops at the shore`, !wet && w.blocked > 0, `${wet} frames in water; stopped ${left.toFixed(1)} m short of the first water found, ${w.blocked} blocked steps`);
+        const yaw = Math.atan2(-Math.sin(shore.a), -Math.cos(shore.a)), w = new Walker({ figure: false }).place(env, start.x + Math.sin(shore.a) * (shore.d - 15), start.z + Math.cos(shore.a) * (shore.d - 15), 0), how = () => w.K.sky.how; let t = 0, in_ = 0, out_ = 0, stood = 0;
+        for (; t < 12 && !in_; t += DT) { w.K.go(DT, { sy: 1, yaw, run: true }, env); w.look(); if (how() === 'afloat') in_ = t; else if (w.onGround && w.ground.type === 'water') stood++; }
+        for (t = 0; in_ && t < 4; t += DT) { w.K.go(DT, { sy: 1 }, env); w.look(); } const off = w.x.clone(), wl = W.groundAt(off.x, off.z).h; /* (out a little, then round and back) */
+        for (t = 0; in_ && t < 60 && !out_; t += DT) { const want = yaw + Math.PI, e = Math.atan2(Math.sin(want - w.heading), Math.cos(want - w.heading)); w.K.go(DT, { sx: Math.max(-1, Math.min(1, -e * 2)), sy: Math.abs(e) < 0.5 ? 1 : 0, run: true }, env); w.look(); if (how() === 'foot') out_ = t; }
+        add(`${c.loc}: running at the water, it swims, and climbs out where it went in`, in_ && out_ && !stood && off.y < wl - 0.5 && off.y > wl - 2, `in after ${in_.toFixed(1)} s, ${(wl - off.y).toFixed(2)} m down in it, out after ${out_.toFixed(1)} s, ${stood} frames standing on it`);
       }
     }
     // trees: grown round the start (as stunts.js startAt does), then walked into, trunk by trunk, from 6 m

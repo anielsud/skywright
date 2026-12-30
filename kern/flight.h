@@ -19,8 +19,9 @@ namespace game {
   X(hasD) X(turnG) X(latMu) X(antiRoll) X(level) X(yawHelp) X(top) X(tc) X(abs) X(drift) X(driftMax) \
   X(bFront) X(bRear) X(bL) X(bCdA) X(bLeanMax) X(bBal) X(bLeanK) X(bTricks) X(bAir) X(bYaw) X(bLean) X(bLeanT) X(bSteer) X(bPitch) X(bTuck) X(bWheelie) X(bStoppie) X(bWheelieT) X(bStoppieT) X(bTrick) X(bSkid) X(bShift) X(bDec) X(bAcc) X(bVg) \
   X(oT) X(oWave) X(oL) X(oAwp) X(oPlaning) X(oTurn) X(oBank) X(oCH) X(oSteer) X(oWet) X(oFlipT) X(oFn) X(oSpeed) X(oTrim) \
-  X(flaps) X(gearDown) X(hasEngine) X(hasRetract) X(hasAB) X(skinK) X(skinC) X(airFx) X(sSpeed) X(sAlt) X(sG) X(sMach) X(sTime) X(sAir) X(sLandings) X(sBest) X(sLost) X(sDist)
-#define PART(X) X(alive) X(core) X(parent) X(mass) X(hp) X(dmg) X(scorched) F3(X, c) F3(X, s) X(R0) X(R1) X(R2) X(R3) X(R4) X(R5) X(R6) X(R7) X(R8) X(s0) X(s1) X(h0) X(h1) X(w0) X(w1) X(eng) X(hasDrag) F3(X, a) X(gear) X(retract) X(limit) X(wing) X(flaps) X(rcs) X(lift) X(liftS) X(overT) X(strain)
+  X(flaps) X(gearDown) X(hasEngine) X(hasRetract) X(hasAB) X(skinK) X(skinC) X(airFx) X(sSpeed) X(sAlt) X(sG) X(sMach) X(sTime) X(sAir) X(sLandings) X(sBest) X(sLost) X(sDist) \
+  X(sWet) X(drowned) X(sNear) X(sTop)
+#define PART(X) X(alive) X(core) X(parent) X(mass) X(hp) X(dmg) X(scorched) F3(X, c) F3(X, s) X(R0) X(R1) X(R2) X(R3) X(R4) X(R5) X(R6) X(R7) X(R8) X(s0) X(s1) X(h0) X(h1) X(w0) X(w1) X(eng) X(hasDrag) F3(X, a) X(gear) X(retract) X(limit) X(wing) X(flaps) X(rcs) X(lift) X(liftS) X(overT) X(strain) X(flt) X(air) X(open) X(leak) X(soak) X(wl) X(sub) F3(X, lo) F3(X, hi)
 #define SURF(X) F3(X, p) F3(X, n) F3(X, f) F3(X, s) X(area) X(ar) X(cl0) X(delta) X(flap) X(fixed) X(ctrl) X(ail) X(mixPitch) X(mixRoll) X(mixYaw) X(defl) X(load)
 #define WHEEL(X) F3(X, t) F3(X, d) X(len) X(r) X(steer) X(brake) X(drive) X(flt) X(grip) X(hasL) X(L) X(xo) X(comp) X(contact) X(was) X(spin) X(vf) X(slip) X(spinX) X(locked)
 #define ENGINE(X) X(type) X(part) X(thrust) X(ab) F3(X, p) F3(X, d) X(ram) X(electric) X(spinDir) X(idleRpm) X(maxRpm) X(vmax) F3(X, pa) F3(X, ta) F3(X, ra) X(hasRud) F3(X, fw) X(steerMax) X(swivel) X(rudderArea) X(spoolT) X(rpm) X(thrustNow) X(burn) X(burning) X(abOn) X(flamed) X(health) X(bite) X(steer) X(flame) X(core) X(flare)
@@ -34,7 +35,7 @@ struct Vehicle { Head& h; i32 np, ns, nw, ne, nc, nh; Part* P; Surf* S; Wheel* W
 static Vehicle vehicleAt(double* d, const i32* n) { Head* h = (Head*)d; Part* P = (Part*)(h + 1); Surf* S = (Surf*)(P + n[0]); Wheel* W = (Wheel*)(S + n[1]); Eng* E = (Eng*)(W + n[2]); Col* C = (Col*)(E + n[3]); return {*h, n[0], n[1], n[2], n[3], n[4], n[5], P, S, W, E, C, (V3*)(C + n[4]), 0, 0}; }
 
 // ---- events: kind, part and up to 38 numbers; a detach's parts in a list of their own, and its hull's points in another
-enum { V_TOUCH, V_SPRAY, V_SKID, V_DUST, V_SCRAPE, V_IMPACT, V_LANDING, V_WALL, V_COLLAPSE, V_IGNITION, V_BURNOUT, V_FLAMEOUT, V_STRAIN, V_OVERG, V_DEFORM, V_SCORCH, V_DETACH, V_WRECK, V_UPRIGHT, V_AFLOAT, V_ROCKETSTEER, V_PLANESTEER };
+enum { V_TOUCH, V_SPRAY, V_SKID, V_DUST, V_SCRAPE, V_IMPACT, V_LANDING, V_WALL, V_COLLAPSE, V_IGNITION, V_BURNOUT, V_FLAMEOUT, V_STRAIN, V_OVERG, V_DEFORM, V_SCORCH, V_DETACH, V_WRECK, V_UPRIGHT, V_AFLOAT, V_ROCKETSTEER, V_PLANESTEER, V_DROWNED };
 enum { C_NONE, C_HARD, C_SCRAPE, C_HIT, C_OVERLOAD }; enum { Y_IMPACT, Y_GEAR, Y_OVERLOAD, Y_WRECK };
 struct Ev { double kind, part, a[38]; };
 struct Cause { double why, impact, thr, surf, built; }; struct Env { i32 ground, wind, shapes; double base[3], gust[3], *th; i32 nTh; };
@@ -55,6 +56,11 @@ __attribute__((weak)) void p_ask(int, double, double, double) {}
 #endif
 PAGE_ASK(void, ask, (int what, double x, double y, double z), (what, x, y, z))
 static At envGround(double x, double z, double y) { if (!FL.EN.ground) return groundAt(x, z, y); m_ask(0, x, y, z); return {FL.O[0], {FL.O[1], FL.O[2], FL.O[3]}, (i32)FL.O[4], 0, 0}; }
+// the bottom under water whose top is at wl. (A stream's is hardly under it: at least knee deep)
+static At envBed(double x, double z, double wl) {
+  if (FL.EN.ground) { m_ask(3, x, 0, z); return {lo(FL.O[0], wl - 0.4), UP, T_SAND, 0, 0}; }
+  const double h = todayAt(x, z), a = h - todayAt(x + 1.5, z), b = h - todayAt(x, z + 1.5); return {lo(h, wl - (MAP.on ? 0.8 : 0.4)), /* (the old ground's: its rivers and sea are carved as deep as they are; the squares only say that there is water) */ ab(a) < 1.5 && ab(b) < 1.5 ? unit({a, 1.5, b}) : UP, T_SAND, 0, 0};
+}
 static double envTop(double x, double z) { if (!FL.EN.ground) return maxGround(x, z); m_ask(1, x, 0, z); return FL.O[0]; }
 }
 #include "hits.h"
@@ -301,6 +307,47 @@ struct Flight {
     x.y = (a + z) / 2; v = w = wW = {0, 0, 0}; for (int k = 0; k < A.nc; k++) A.C[k].wl = NONE_H; boatFrame(0); return true;
   }
 
+  // ---- in the water: whatever has no boat's hull (made.h: what each part holds of air, and how long it takes to fill)
+  //  - each part is pushed up by what of it is under: its air, less what has run in, and its own metal. So it floats by its parts: tyres and tanks last, an open frame goes at once
+  //  - it is slowed by its faces, the way each meets the water; that is what lets a flat belly come down on it and a nose dig in
+  //  - its engines stop once all of it is under
+  // whether it lets water in: badly hurt somewhere, or something has come off it. (Whole, a plane's body and wings are tight, and it floats for good; a car's doors aren't)
+  bool holed() const { for (int i = 0; i < A.np; i++) if (!A.P[i].alive || A.P[i].dmg > A.P[i].hp * 0.15) return true; return false; }
+  bool slow() const { return len(v) < (h.sWet > 0.05 ? 3 : 1.5); } // (slow enough to get out of)
+  bool hulled() const { if (!h.isBoat) return false; for (int k = 0; k < A.nc; k++) if (A.P[(int)A.C[k].part].alive) return true; return false; }
+  // a frame's: how high the water is at each part (once in it, by its top: under it there may be a tunnel), and whether it's all under
+  void sound() {
+    h.sNear = !hulled() && x.y - h.radius < envTop(x.x, x.z) + 1; double top = -INF, wl = -INF; if (!h.sNear) { for (int i = 0; i < A.np; i++) A.P[i].wl = NONE_H; h.sWet = 0; return; }
+    for (int i = 0; i < A.np; i++) {
+      Part& p = A.P[i]; if (!p.alive) { p.wl = NONE_H; continue; } const V3 c = at(V(p, c)); const At g = envGround(c.x, c.z, p.wl == p.wl ? hi(c.y, p.wl + 0.3) : c.y); p.wl = g.type == T_WATER ? g.h : NONE_H; if (p.wl == p.wl) wl = hi(wl, p.wl);
+      const V3 e = V(p, hi) - V(p, lo), r = {rot({1, 0, 0}, q).y, rot({0, 1, 0}, q).y, rot({0, 0, 1}, q).y}; top = hi(top, at((V(p, lo) + V(p, hi)) * 0.5).y + (ab(r.x) * e.x + ab(r.y) * e.y + ab(r.z) * e.z) * 0.5);
+    }
+    h.sTop = wl; if (wl > -INF && top < wl && !h.drowned) { h.drowned = 1; ev(V_DROWNED); }
+  }
+  void swim(double dt) {
+    h.sWet = 0; if (!h.sNear) return; double under = 0, all = 0; const bool torn = h.isCar || holed(); const V3 ax[3] = {rot({1, 0, 0}, q), rot({0, 1, 0}, q), rot({0, 0, 1}, q)};
+    for (int i = 0; i < A.np; i++) {
+      Part& p = A.P[i]; p.sub = 0; if (!p.alive) continue; all += p.mass; if (p.wl != p.wl) continue; if (p.flt) { bool on = false; for (int k = p.w0; k < p.w1; k++) on |= A.Wh[k].contact != 0; if (on) continue; }
+      const V3 a = V(p, lo), s = V(p, hi) - a; const int nx = s.x < 0.6 ? 1 : (int)clampd(__builtin_ceil(s.x / 2), 2, 4), nz = s.z < 0.6 ? 1 : (int)clampd(__builtin_ceil(s.z / 2), 2, 6); const V3 c = {s.x / nx, s.y, s.z / nz}; const double share = 1. / (nx * nz), up = (ab(ax[0].y) * c.x + ab(ax[1].y) * c.y + ab(ax[2].y) * c.z) / 2;
+      const double room = p.mass / 3000 + p.air * (1 - p.soak), full = lo(1, (p.mass / 3000 + p.air) / hi(1e-6, s.x * s.y * s.z)), face[3] = {c.y * c.z, c.x * c.z, c.x * c.y}, C[3] = {0.6, 1, p.wing ? 0.03 : p.gear ? 0.3 : 0.12};
+      for (int u = 0; u < nx; u++) for (int w_ = 0; w_ < nz; w_++) {
+        V3 at_ = at(a + V3{(u + 0.5) * c.x, c.y / 2, (w_ + 0.5) * c.z}); const double f = clampd((p.wl - at_.y + up) / (2 * up), 0, 1); if (f <= 0) continue; p.sub += f * share; at_.y -= up * (1 - f); const V3 r = at_ - x; impulse(r, {0, RHO_W * GR * room * share * f * dt, 0});
+        for (int k = 0; k < 3; k++) { const double vn = dot(velAt(r), ax[k]), solid = p.wing && k == 1 ? 0.6 : k == 1 ? 0.7 : hi(0.25, full); impulse(r, ax[k] * -(vn * lo(0.5 * RHO_W * C[k] * face[k] * solid * f * (ab(vn) + 0.8) * dt, 0.4 / eff(r, ax[k])))); }
+      }
+      under += p.sub * p.mass; if (p.leak > 0 && (p.open || torn)) p.soak = lo(1, p.soak + dt * p.sub / p.leak * (p.dmg > p.hp * 0.55 ? 3 : 1));
+    }
+    if (h.isCar && ab(h.driveF) > 1) { // (its driven wheels, off the bottom, paddle it along, no faster than 2.5 m/s, the way they point)
+      int nD = 0; for (int i = 0; i < A.np; i++) if (A.P[i].alive && A.P[i].gear) for (int k = A.P[i].w0; k < A.P[i].w1; k++) nD += A.Wh[k].drive != 0;
+      for (int i = 0; i < A.np; i++) { const Part& p = A.P[i]; if (p.alive && p.gear && p.sub > 0.1) for (int k = p.w0; k < p.w1; k++) { const Wheel& W = A.Wh[k]; if (W.contact || (!W.drive && !W.steer)) continue; const double a = W.steer ? steerAngle(k) * 1.6 : 0; V3 f = rot({-fsin(a), 0, -fcos(a)}, q); const V3 r = at(V(W, t) + V(W, d) * W.len) - x; const double u = dot(v, f) * sgn(h.driveF), push = clampd(h.driveF / hi(1, nD), -h.mass, h.mass) * 0.35 * hi(0, 1 - u / 2.5) * lo(1, p.sub * 2); if (u < 2.5) impulse(r, f * (push * dt)); } }
+    }
+    h.sWet = all > 0 ? under / all : 0; if (h.sWet > 0) wW = wW * (1 - 0.8 * h.sWet * dt);
+  }
+  // what stands under p, its water aside: the bottom, or the shore beside it. (steep: a quay or a bank it has come up against, not onto)
+  At floor(At g, V3 p, double wl) const {
+    if (g.built || !h.sNear) return g; if (wl != wl && h.sWet > 0.02) wl = h.sTop;
+    if (wl == wl) { if (p.y < wl) g = envGround(p.x, p.z, wl + 0.3); if (g.type != T_WATER && g.h - p.y > 1) { V3 n = {x.x - p.x, 0, x.z - p.z}; const double l = len(n); if (l > 0.05) return {p.y + 0.05, n * (1 / l), g.type, 1, 0}; } } return g.type == T_WATER ? envBed(p.x, p.z, g.h) : g;
+  }
+
   // ---- contacts
   struct Touch { bool hit; double pen, vn, vt; };
   Touch contact(V3 p, const At& g, double e, double mu) {
@@ -314,22 +361,22 @@ struct Flight {
     for (int i = 0; i < A.np; i++) {
       const Part& p = A.P[i]; if (!p.alive || !p.gear) continue; const bool usable = !p.retract || h.gearT > 0.95;
       for (int k = p.w0; k < p.w1; k++) {
-        Wheel& W = A.Wh[k]; W.contact = 0; if (!usable) continue; const V3 top = at(V(W, t)), dn = rot(V(W, d), q); const double L = W.len + W.r; At g = envUnder(top, dn, L); const bool water = g.type == T_WATER; if (water && h.isBoat && !W.flt) continue;
+        Wheel& W = A.Wh[k]; W.contact = 0; if (!usable) continue; const V3 top = at(V(W, t)), dn = rot(V(W, d), q); const double L = W.len + W.r; At g = envUnder(top, dn, L); if (!W.flt && h.sNear && !g.built) { g = floor(g, top, p.wl); g.d = (top.y - g.h) / hi(0.35, -dot(dn, g.n)); if (g.n.y < 0.2) continue; } const bool water = g.type == T_WATER; if (water && !W.flt) continue;
         /* (what it would stand on is over the strut's own top: it has gone into a wall or a rail from the side, and is stopped by it there) */
         if (g.built && g.d < 0) if (const At s = envHull(x, top); s.built && top.y < s.h && -dot(dn, s.n) < 0.7) { contact(top, s, 0, s.type == T_RAIL ? 0.04 : 0.3); if (s.h - top.y > sPen) { sPen = s.h - top.y; push = s.n; } g = envUnder(top + s.n * (s.h - top.y + 0.02), dn, L); if (g.built && g.d < 0) continue; } // (and it stands on what is beside it)
         const double comp = L - g.d; W.comp = clampd(comp, 0, W.len * 0.6); if (comp <= 0) continue;
-        W.contact = 1; anyWheel = true; if (!water) land = true; if (g.built) { sN = sN + g.n; nStunt++; } const V3 pt = top + dn * g.d, rr = pt - x, vp = velAt(rr); const double vn = dot(vp, g.n), limit = p.limit * h.gearMult * (water && !W.flt ? 0.5 : 1);
+        W.contact = 1; anyWheel = true; if (!water) land = true; if (g.built) { sN = sN + g.n; nStunt++; } const V3 pt = top + dn * g.d, rr = pt - x, vp = velAt(rr); const double vn = dot(vp, g.n), limit = p.limit * h.gearMult * 1;
         if (-vn > limit && !W.flt) { h.gearCollapses++; FL.CAUSE = {C_HARD, -vn, limit, (double)g.type, (double)g.built}; ev(V_COLLAPSE, i); Ev& e = ev(V_IMPACT, i); put(e.a, pt); e.a[3] = -vn; e.a[4] = g.type; breakPart(i, Y_GEAR); FL.CAUSE = {}; break; }
         if (-vn > 1.2 && !W.was) { Ev& e = ev(V_TOUCH, i); put(e.a, pt); e.a[3] = -vn; e.a[4] = water; e.a[5] = W.flt; }
         double N = kB * lo(comp, W.len * 0.7) - cB * vn; if (comp > W.len * 0.7) N += hi(0, lo(kB * 20 * (comp - W.len * 0.7), (0.5 - dot(v0 + cross(w0, rr), g.n)) / (eff(rr, g.n) * dt) - N)); N = hi(0, N); /* (its bump stop: it stops the wheel and lets it out at a walking pace, never throws it. By how they all moved before any was seen to: the first no more than the last) */
         V3 f = {0, 0, -1}; if (W.steer) { const double a = steerAngle(k); f = {-fsin(a), 0, -fcos(a)}; } f = rot(f, q); f = unit(f + g.n * -dot(f, g.n)); const V3 l = unit(cross(g.n, f)); const double vf = dot(vp, f), vl = dot(vp, l); double mR = g.type == T_GRASS ? 0.05 : 0.025, mL = 0.9;
         if (W.brake) mR += hi(h.brake, h.svcBrake) * (h.isBike ? 0.95 : 0.65); const double hand = h.isCar && h.hand > 0 && W.tz > com.z ? h.hand : 0; const bool D = h.hasD; const double drift = D && hand && h.drift > 0 && ab(vf) > 5 ? h.drift : 0; if (D && !W.flt && !water) mL = h.latMu * (g.type == T_GRASS || g.type == T_SAND ? 0.85 : 1);
         if (drift) { mR += hand * 0.1; mL *= 1 - 0.7 * hand * drift; } else if (hand) { mR += hand * 0.6; mL *= 1 - 0.5 * hand; } const bool lock = D && !h.abs && W.brake && hi(h.brake, h.svcBrake) > 0.75 && ab(vf) > 2; if (lock) mL *= 0.35;
-        if (W.flt) { mR = water ? 0.03 + lo(0.12, ab(vf) * 0.004) : 0.35; mL = water ? 0.35 : 0.5; } else if (water) mR = mL = 0.6;
-        const double Ff = -cl1(vf / 0.4) * mR * N, Fl = -cl1(vl / 0.25) * mL * N, grip = W.grip ? W.grip : 0.8, Fd = W.drive && nDrive ? clampd(h.driveF / nDrive, -grip * N, grip * N) * (water ? 0.15 : 1) * (1 - (drift ? 0.3 : 1) * hand) : 0; double Fx = Ff + Fd, Fy = Fl; const double cap = hi(hi(mL, mR), W.grip) * N, tot = hyp2(Fx, Fy);
+        if (W.flt) { mR = water ? 0.03 + lo(0.12, ab(vf) * 0.004) : 0.35; mL = water ? 0.35 : 0.5; }
+        const double Ff = -cl1(vf / 0.4) * mR * N, Fl = -cl1(vl / 0.25) * mL * N, grip = W.grip ? W.grip : 0.8, Fd = W.drive && nDrive ? clampd(h.driveF / nDrive, -grip * N, grip * N) * (1 - (drift ? 0.3 : 1) * hand) : 0; double Fx = Ff + Fd, Fy = Fl; const double cap = hi(hi(mL, mR), W.grip) * N, tot = hyp2(Fx, Fy);
         if (D && h.tc && tot > cap) { const double room = hi(sq(hi(0, cap * cap - Fy * Fy)), cap * 0.35); Fx = clampd(Fx, -room, room); if (hyp2(Fx, Fy) > cap) Fy *= sq(hi(0, cap * cap - Fx * Fx)) / ab(Fy); } else if ((Fd || hand || (D && Ff)) && tot > cap) { Fx *= cap / tot; Fy *= cap / tot; }
         if (D && h.antiRoll) rollM += dot(cross(rr, f * Fx + l * Fy), fwdC); impulse(rr, (g.n * N + f * Fx + l * Fy) * dt); W.spin += vf / hi(0.1, W.r) * dt; W.vf = vf; W.slip = ab(vl); if (W.brake && !W.flt && !water && hi(h.brake, h.svcBrake) > 0.5) { nHeld++; held = g.n; }
-        if (W.drive) { const double want = nDrive ? h.driveF / nDrive * (water ? 0.15 : 1) : 0, used = ab(Fx - Ff) + 1; W.spinX = want * vf >= -0.5 * ab(want) && ab(want) > used * 1.05 ? lo(3, ab(want) / used - 1) * (D && h.tc ? 0.08 : 1) : 0; W.locked = lock || (hand > 0.5 && !drift); }
+        if (W.drive) { const double want = nDrive ? h.driveF / nDrive : 0, used = ab(Fx - Ff) + 1; W.spinX = want * vf >= -0.5 * ab(want) && ab(want) > used * 1.05 ? lo(3, ab(want) / used - 1) * (D && h.tc ? 0.08 : 1) : 0; W.locked = lock || (hand > 0.5 && !drift); }
         int kd = water ? (ab(vf) > 3 && rnd() < 0.3 ? V_SPRAY : -1) : W.locked && ab(vf) > 2 && rnd() < 0.35 ? V_SKID : g.type != T_RUNWAY && g.type != T_RAIL && ab(vf) > 8 && rnd() < 0.06 ? V_DUST : -1; if (kd >= 0) { Ev& e = ev(kd); put(e.a, pt); e.a[3] = ab(vf); e.a[4] = g.type; }
       }
       for (int k = p.w0; k < p.w1; k++) A.Wh[k].was = A.Wh[k].contact;
@@ -337,18 +384,20 @@ struct Flight {
     h.landWheels = land; if (rollM) wW = wW + ap(IW, fwdC * (-h.antiRoll * rollM * dt));
     // (standing on its brakes it stands still: a tyre's grip above grows with its slip, so wind alone turned it, some degrees a minute. Held only while what pushes is less than the brakes hold)
     if (nHeld > 1 && !h.isBike && hi(h.isCar ? h.throttle : 0, h.rev) < 0.05) { const V3 along = v - held * dot(v, held); const double turn = dot(wW, held); if (len(along) < hi(h.brake, h.svcBrake) * 0.65 * GR * dt && ab(turn) < 0.02) { v = v - along; wW = wW - held * turn; } }
-    struct Pt { double impact, thr, slide; V3 pt, n; i32 surf, built; i32 ord, sord; }; Pt* HT = (Pt*)__builtin_alloca(A.np * sizeof(Pt)); for (int i = 0; i < A.np; i++) { HT[i].ord = HT[i].sord = -1; HT[i].slide = 0; } int nHit = 0, nSl = 0; bool inWater = false;
+    struct Pt { double impact, thr, slide; V3 pt, n; i32 surf, built; i32 ord, sord; }; Pt* HT = (Pt*)__builtin_alloca(A.np * sizeof(Pt)); for (int i = 0; i < A.np; i++) { HT[i].ord = HT[i].sord = -1; HT[i].slide = 0; } int nHit = 0, nSl = 0;
     for (int i = 0; i < A.np; i++) {
       const Part& p = A.P[i]; if (p.alive) for (int k = p.h0; k < p.h1; k++) {
-        const V3 pt = at(A.H[k]); if (pt.y > x.y + 50) continue; const At g = envHull(x, pt); if (pt.y > g.h) continue; const bool water = g.type == T_WATER, slick = g.type == T_SLICK, rail = g.type == T_RAIL; if (water && h.isBoat) continue; const Touch t = contact(pt, g, water || rail ? 0 : 0.12, water ? 0.12 : slick || rail ? 0.04 : g.type == T_RUNWAY ? 0.4 : 0.55); if (!t.hit) continue;
-        if (g.built) { if (t.pen > sPen) { sPen = t.pen; push = g.n; } } else maxPen = hi(maxPen, t.pen); const double im = -t.vn, thr = (water ? 9 : 4.5) * h.crashMult; Pt& o = HT[i];
+        const V3 pt = at(A.H[k]); if (pt.y > x.y + 50) continue; At g = envHull(x, pt); if (h.sNear) {
+          if (p.wl == p.wl && pt.y < p.wl) { const double vy = velAt(pt - x).y, thr = 9 * h.crashMult; if (vy < -2 && pt.y - vy * dt >= p.wl) { /* (it has just gone in) */ Pt& o = HT[i]; const double im = -vy; if (im > thr * 0.6 && (o.ord < 0 || o.impact < im)) { if (o.ord < 0) o.ord = nHit++; o.impact = im; o.thr = thr; o.pt = pt; o.n = UP; o.surf = T_WATER; o.built = 0; } } if (rnd() < 0.02 && len(v) > 3) { Ev& e = ev(V_SPRAY); put(e.a, V3{pt.x, p.wl, pt.z}); e.a[3] = len(v); e.a[4] = T_WATER; } }
+          g = floor(g, pt, p.wl); } if (pt.y > g.h) continue; const bool water = g.type == T_WATER, slick = g.type == T_SLICK, rail = g.type == T_RAIL; if (water) continue; const Touch t = contact(pt, g, rail ? 0 : 0.12, slick || rail ? 0.04 : g.type == T_RUNWAY ? 0.4 : 0.55); if (!t.hit) continue;
+        if (g.built) { if (t.pen > sPen) { sPen = t.pen; push = g.n; } } else maxPen = hi(maxPen, t.pen); const double im = -t.vn, thr = 4.5 * h.crashMult; Pt& o = HT[i];
         if (im > thr * 0.6 && (o.ord < 0 || o.impact < im)) { if (o.ord < 0) o.ord = nHit++; o.impact = im; o.thr = thr; o.pt = pt; o.n = g.n; o.surf = g.type; o.built = g.built; }
-        if (t.vt > 4 && !water && !slick) { if (o.sord < 0) o.sord = nSl++; if (!rail) o.slide = hi(o.slide, t.vt); if (rnd() < 0.08) { Ev& e = ev(V_SCRAPE); put(e.a, pt); e.a[3] = t.vt; e.a[4] = g.type; } }
-        if ((water || slick) && (t.vt > 3 || im > 2) && rnd() < 0.15) { Ev& e = ev(V_SPRAY); put(e.a, pt); e.a[3] = hi(t.vt, im); } if (water) inWater = true;
+        if (t.vt > 4 && !slick) { if (o.sord < 0) o.sord = nSl++; if (!rail) o.slide = hi(o.slide, t.vt); if (rnd() < 0.08) { Ev& e = ev(V_SCRAPE); put(e.a, pt); e.a[3] = t.vt; e.a[4] = g.type; } }
+        if (slick && (t.vt > 3 || im > 2) && rnd() < 0.15) { Ev& e = ev(V_SPRAY); put(e.a, pt); e.a[3] = hi(t.vt, im); }
       }
     }
     // (a part's scrape and its hardest hit once a step, parts in the order they are listed)
-    if (nSl) for (int i = 0; i < A.np; i++) if (HT[i].sord >= 0) { FL.CAUSE = {C_SCRAPE, HT[i].slide, 0, 0, 0}; damage(i, HT[i].slide * dt * 2.5 / h.crashMult / (A.P[i].core ? 3 : 1)); } FL.CAUSE = {}; if (inWater) { v = v * (1 - 0.9 * dt); wW = wW * (1 - 1.5 * dt); }
+    if (nSl) for (int i = 0; i < A.np; i++) if (HT[i].sord >= 0) { FL.CAUSE = {C_SCRAPE, HT[i].slide, 0, 0, 0}; damage(i, HT[i].slide * dt * 2.5 / h.crashMult / (A.P[i].core ? 3 : 1)); } FL.CAUSE = {};
     if (nHit) for (int i = 0; i < A.np; i++) if (HT[i].ord >= 0) { const Pt& o = HT[i]; Ev& d = ev(V_DEFORM, i); put(d.a, rot(o.pt - x, inv(q)) + com); put(d.a + 3, rot(o.n, inv(q))); d.a[6] = lo(0.5, (o.impact - o.thr * 0.4) * 0.025); if (o.impact > o.thr) { const double k = o.impact - o.thr; FL.CAUSE = {C_HIT, o.impact, o.thr, (double)o.surf, (double)o.built}; damage(i, k * k * 22 / (A.P[i].core ? 3 : 1)); Ev& e = ev(V_IMPACT, i); put(e.a, o.pt); e.a[3] = o.impact; e.a[4] = o.surf; } } FL.CAUSE = {};
     if (sPen > 0.3) h.deepPens++; h.maxPen = hi(h.maxPen, hi(sPen, maxPen)); if (maxPen > 0) x.y += lo(maxPen, 0.5) * 0.3; if (sPen > 0) x = x + push * (lo(sPen, 0.5) * 0.3); h.hasStunt = nStunt > 0; if (nStunt) V(h, stunt) = unit(sN);
     const bool was = h.onGround; h.onGround = anyWheel || maxPen > 0 || sPen > 0; if (anyWheel && !was && h.airTimeNow > 3) { ev(V_LANDING).a[0] = -v.y; h.sLandings++; if (!(h.sBest <= -v.y)) h.sBest = -v.y; } if (h.onGround) h.airTimeNow = 0;
@@ -388,6 +437,7 @@ struct Flight {
     for (int i = 0; i < A.ne; i++) {
       Eng& e = A.En[i]; const int pi = e.part, ty = e.type; const Part& p = A.P[pi]; if (!p.alive || ty == E_ROTOR || ty == E_TAIL || ty == E_MARINE) continue;
       if (ty == E_DRIVE) {
+        if (h.drowned) { e.spoolT = 0; continue; }
         const double rev = h.reversing ? h.rev : 0, gas = rev > 0 ? 0 : h.throttle, vg = h.groundSpeed; e.spoolT += (hi(gas, rev) - e.spoolT) * lo(1, dt / 0.25); const double d = (1 - clampd(p.dmg / p.hp, 0, 1) * 0.7) * (p.dmg > p.hp * 0.75 ? 0.2 : 1), a = hi(0, -vg) / 10, b = hi(0, vg) / (e.vmax * (h.hasD ? h.top : 1));
         h.driveF += rev > 0 ? -e.thrust * 0.5 * e.spoolT * hi(0, 1 - a * a) * d : e.thrust * e.spoolT * hi(0, 1 - b * b) * d; if (gas < 0.05 && rev < 0.05) h.driveF -= cl1(vg / 1.5) * m * GR * 0.14 * (1 - hi(gas, rev) * 20) / hi(1, h.motorCount); e.thrustNow = 0; e.rpm = mix(e.idleRpm, e.maxRpm, hi(e.spoolT * 0.6, clampd(ab(fs) / e.vmax, 0, 1))); continue;
       }
@@ -412,7 +462,7 @@ struct Flight {
     if (h.isRocket && h.rocketK > 0.001 && !h.onGround) rocketAssist(F, T, Vt, air, vA, Ta);
     const double rcs = (h.hasRCS || h.spaceRCS) && !h.onGround && !h.isCar ? 1 - air : 0; h.rcsFire = 0; if (rcs > 0.001) { V3 d = {h.cePitch * 0.9, -h.ceYaw * 0.6, -h.ceRoll * 1.4}; if (h.autoLevel > 0 && ab(h.ceRoll) < 0.1 && rot(UP, q).y > 0) d.z += -fasin(cl1(rot({1, 0, 0}, q).y)) * 1.2 * h.autoLevel; d = d - w; h.rcsFire = lo(1, len(d) * rcs); T = T + ap(I, d * (3 * rcs)); }
     { const V3 Fw = rot(F, q); V(h, acc) = Fw * (1 / m); v = v + Fw * (dt / m); } w = w + ap(Iinv, T - cross(w, ap(I, w))) * dt; if (dot(w, w) > 400) { w = unit(w) * 20; h.spinClamps++; }
-    wW = rot(w, q); IW = worldOf(Iinv, q); invMass = 1 / m; contacts(dt); if (h.isBoat && h.oWet > 0.01) h.onGround = 1; if (A.nWall) wallContacts(); w = rot(wW, inv(q));
+    wW = rot(w, q); IW = worldOf(Iinv, q); invMass = 1 / m; swim(dt); contacts(dt); if ((h.isBoat && h.oWet > 0.01) || h.sWet > 0.05) h.onGround = 1; if (A.nWall) wallContacts(); w = rot(wW, inv(q));
     x = x + v * dt; const Qt d = mul(q, {w.x * dt * 0.5, w.y * dt * 0.5, w.z * dt * 0.5, 0}); q = unit(Qt{q.x + d.x, q.y + d.y, q.z + d.z, q.w + d.w});
     if (h.gLimit < INF && !h.onGround) for (int i = 0; i < A.np; i++) { // the wings' strength
       Part& p = A.P[i]; if (!p.alive || !p.wing || p.s1 <= p.s0) continue; double a = 0; for (int k = p.s0; k < p.s1; k++) a += A.S[k].area * ab(A.S[k].ny); const double str = h.initialMass * GR * (a / hi(0.5, h.hArea)) * h.gLimit * 1.1 + p.hp * 2; if (p.liftS != p.liftS) p.liftS = p.lift; p.liftS += (p.lift - p.liftS) * lo(1, dt / 0.12);
@@ -437,9 +487,10 @@ struct Flight {
   }
   void step(double dtF) {
     const double qd = 0.5 * airDensity(x.y) * dot(v, v), hz = 240 * clampd(sq(qd / 150000), 1, 4); const int n = hi(1, __builtin_ceil(dtF * hz)); const double dt = dtF / n; const V3 v0 = v, x0 = x; const Qt q0 = q; h.cePitch = h.pitch; h.ceRoll = h.roll; h.ceYaw = h.yaw;
-    if (h.isRocket) rocketControls(dtF); if (h.isBoat) boatFrame(dtF); for (int i = 0; i < n && !h.dead; i++) substep(dt);
+    if (h.isRocket) rocketControls(dtF); if (h.isBoat) boatFrame(dtF); sound(); if (h.drowned) h.throttle = h.rev = 0; const double wet0 = h.sWet, v1 = len(v); for (int i = 0; i < n && !h.dead; i++) substep(dt);
+    if (h.sWet > 0 && wet0 == 0 && v1 > 1.5) { Ev& e = ev(V_TOUCH); put(e.a, x); e.a[3] = v1; e.a[4] = 1; } if (h.drowned) for (int i = 0; i < A.ne; i++) if (Eng& e = A.En[i]; e.type != E_ROCKET) e.rpm = e.spoolT = e.thrustNow = e.abOn = 0;
     const double s = x.x + x.y + x.z + v.x + v.y + v.z + q.x + q.y + q.z + q.w + w.x + w.y + w.z; if (!(ab(s) < INF)) { h.nanResets++; x = x0; v = v0 * 0.9; q = q0; w = wW = {0, 0, 0}; }
-    if (h.isCar) { const bool b = h.isBike, st = (h.assist > 0 || b) && h.onGround && rot(UP, q).y < (b ? 0.5 : 0.3) && len(v) < (b ? 3 : 2) && !h.hasStunt; h.flipT = st ? h.flipT + dtF : 0; if (h.flipT >= (b ? 1.5 : 2)) { upright(); x.y += 1.5; h.flipT = 0; h.recovers++; ev(V_UPRIGHT); } }
+    if (h.isCar) { const bool b = h.isBike, st = h.sWet < 0.05 && (h.assist > 0 || b) && h.onGround && rot(UP, q).y < (b ? 0.5 : 0.3) && len(v) < (b ? 3 : 2) && !h.hasStunt; h.flipT = st ? h.flipT + dtF : 0; if (h.flipT >= (b ? 1.5 : 2)) { upright(); x.y += 1.5; h.flipT = 0; h.recovers++; ev(V_UPRIGHT); } }
     if (h.isBoat) { h.oFlipT = h.assist > 0 && h.oWet > 0.02 && rot(UP, q).y < 0.3 && len(v) < 4 ? h.oFlipT + dtF : 0; if (h.oFlipT >= 2) { upright(); h.oFlipT = 0; settle(); ev(V_AFLOAT); } }
     if (dtF > 0) { const V3 up = rot(UP, q); const double a = (dot((v - v0) * (1 / dtF), up) + GR * up.y) / GR; if (h.g != h.g) h.g = 1; h.g = mix(h.g, a, lo(1, dtF * 8)); } h.time += dtF;
   }

@@ -10,9 +10,9 @@
 namespace game {
 struct Sky {
   enum { ON_FOOT, FALLING, OPEN, AFLOAT }; enum { NOTHING, LANDED, ROUGH, SPLASH, STANDS, OPENED }; // (how you are; what a step came to)
-  static constexpr double FLAT = 55, DIVE = 80, SLOW = 48, AUTO = 60, PULL = 22, HARD = 30, FILL = 0.18, HIGH = 25, DEEP = 1.15, FOLD = 1.8;
+  static constexpr double FLAT = 55, DIVE = 80, SLOW = 48, AUTO = 60, PULL = 22, HARD = 30, FILL = 0.18, HIGH = 25, DEEP = 1.15, CLIMB = 1.6, FOLD = 1.8;
   double how, t, open, turn, dive, flare, brake, over; // (t: s in this state; open: how full the parachute is; turn: -1..1, to the right; dive: -1..1; flare: what's left of it, 1 to 0; brake; over: how high it is over what's below)
-  double hard, fold, pitch, roll, sway; // (hard: it opened by itself; fold: s till the parachute on the ground is gone; pitch, roll: the body's)
+  double hard, fold, pitch, roll, sway, fast; // (hard: it opened by itself; fast: swimming hard; fold: s till the parachute on the ground is gone; pitch, roll: the body's)
   V3 at; Qt q; double wide, tall; // (the parachute as it is drawn: where its lines meet, how it is turned, how much of its width and height is there. wide 0: none)
   double mix[4]; V3 J0[NJ]; double had; // (how much of each pose; the body as it stands, about its hips and facing -z; had: worked out)
 
@@ -53,8 +53,8 @@ struct Sky {
   }
   static double smooth(double q) { return q * q * (3 - 2 * q); }
   int swim(Foot& F, double dt, double sx, double sy, const Body* B, Crowd* C, double ct) {
-    F.head -= turn * 1.6 * dt; const V3 f = {-fsin(F.head), 0, -fcos(F.head)}, to = f * (dive > 0 ? dive * 1.3 : dive * 0.5); const double e = 1 - fexp(-dt * 1.5); F.v.x += (to.x - F.v.x) * e; F.v.z += (to.z - F.v.z) * e; F.v.y = 0; const V3 x0 = F.x; F.x.x += F.v.x * dt; F.x.z += F.v.z * dt; collide(F, roundAt(F.x.x, F.x.z, 1.3, B), C, ct);
-    const double top = x0.y + DEEP; const At g = below(F.x.x, F.x.z, top); if (g.type != T_WATER) { if (g.h < top + 1.2 && g.n.y >= SLOPE) { F.x.y = g.h; F.v = {0, 0, 0}; F.gh = g.h; F.gn = g.n; F.gt = g.type; F.onGround = 1; F.air = 0; how = ON_FOOT; t = 0; return STANDS; } F.x = x0; F.v = {0, 0, 0}; F.blocked++; return NOTHING; }
+    F.head -= turn * 1.6 * dt; const V3 f = {-fsin(F.head), 0, -fcos(F.head)}, to = f * (dive > 0 ? dive * (fast != 0 ? 3 : 1.8) : dive * 0.6); const double e = 1 - fexp(-dt * 1.5); F.v.x += (to.x - F.v.x) * e; F.v.z += (to.z - F.v.z) * e; F.v.y = 0; const V3 x0 = F.x; F.x.x += F.v.x * dt; F.x.z += F.v.z * dt; collide(F, roundAt(F.x.x, F.x.z, 1.3, B), C, ct);
+    const double top = x0.y + DEEP; const At g = below(F.x.x, F.x.z, top); if (g.type != T_WATER) { if (g.h < top + CLIMB && g.n.y >= SLOPE) { F.x.y = g.h; F.v = {0, 0, 0}; F.gh = g.h; F.gn = g.n; F.gt = g.type; F.onGround = 1; F.air = 0; how = ON_FOOT; t = 0; return STANDS; } F.x = x0; F.v = {0, 0, 0}; F.blocked++; return NOTHING; }
     F.gh = g.h; F.gt = g.type; F.onGround = 0; F.x.y += (g.h - DEEP + 0.05 * fsin(t * 1.7) - F.x.y) * (1 - fexp(-dt * 3)); return NOTHING;
   }
 

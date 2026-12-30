@@ -68,7 +68,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   const SAID = {
     gearStays: () => toast('Can’t raise gear on the ground!'), gearDown: () => toast('Gear down'), gearUp: () => toast('Gear up'), flaps: (n) => toast(['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps full'][n]),
     smokeNone: () => toast('Add a Smoke Generator in the hangar for airshow smoke'), smokeOn: () => toast('Smoke on!'), smokeOff: () => toast('Smoke off'),
-    stopFirst: () => toast('Stop first to get out'), landFirst: () => toast('Land first to get out!'), noShore: () => bad('Nowhere to step out here: get next to dry land!'), noRoom: () => bad('No room to get out here'), walkUp: () => toast('Walk up to it to get in'),
+    stopFirst: () => toast('Stop first to get out'), landFirst: () => toast('Land first to get out!'), noRoom: () => bad('No room to get out here'), walkUp: () => toast('Walk up to it to get in'),
     landed: () => good(touchOn() ? `Down safely! ${bringIt()} brings it to you` : 'Down safely! Press X to get your vehicle back'), roughLanding: () => bad('Ouch! Rough landing'), brought: () => good('Good as new!'),
     faceIt: () => toast('Walk up to it and face it to repair'), nothingToFix: () => toast('Nothing to fix!'),
     fixed: (n) => { const h = $('#hint'); if (/REPAIR|press R/.test(h?.textContent || '')) h.classList.remove('show'); /* (the repair hint, done with) */ good(n ? `All fixed! ${n} part${n > 1 ? 's' : ''} back on` : 'All fixed!'); },
@@ -76,7 +76,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     height: (k) => { if (k < 5) { toast(HEIGHTS[k], k === 4 ? 'good' : ''); return; } hud.center('SPACE!', 3500); good('You flew into space! Above the Kármán line, 100 km up'); },
     landing: (tenths, how) => toast(`${LANDED[how]}${(tenths / 10).toFixed(1)} m/s`, how < 2 ? 'good' : ''),
     collapse: (a, b, of) => bad(`Hard landing! ${of} collapsed`), ignition: () => toast('Rocket ignition!'), burnout: () => toast('Rocket burnt out'), flameout: () => bad('Flameout! The air is too thin for jet engines'), strain: (a, b, of) => bad(`${of} is straining! Ease off!`),
-    overg: (a, b, of) => bad(`Over-G! ${of} snapped!`), scorch: (a, b, of) => bad(`${of} damaged!`), off: (gear, b, of) => bad(`${of} ${gear ? 'snapped' : 'broke'} off!`), wreck: () => hud.center('CRASH!', 2500), upright: () => toast('Back on your wheels!'), afloat: () => toast('Back the right way up!'),
+    overg: (a, b, of) => bad(`Over-G! ${of} snapped!`), scorch: (a, b, of) => bad(`${of} damaged!`), off: (gear, b, of) => bad(`${of} ${gear ? 'snapped' : 'broke'} off!`), wreck: () => hud.center('CRASH!', 2500), upright: () => toast('Back on your wheels!'), afloat: () => toast('Back the right way up!'), drowned: () => bad('Glub glub! The engine is under water. Get out and swim!'),
     rocketSteer: () => toast('Rocket steering: stick points the nose'), planeSteer: () => toast('Plane steering: stick banks'),
     mach1: (first) => { hud.center('MACH 1!', 2200); if (first) good('You broke the sound barrier!'); }, mach: (n) => hud.center(`MACH ${n}!`, 1800), glider: () => toast('Glider: look for rising air under clouds and over sunny ridges.'),
     count: (n) => hud.center(n ? `${n}` : 'GO!', 800), ring: (n, of) => hud.center(`${n} / ${of}`, 900), credit: () => { const c = LOCATIONS[flight?.place]?.credit; if (c) toast(c); }, park: () => { if (flight?.park) hud.center(flight.park, 3500); }, // (real places: data attribution)

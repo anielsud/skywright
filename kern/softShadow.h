@@ -20,7 +20,7 @@ struct SoftShadow : Kit {
   }
   // -> whether it wants another outline first (then asked again)
   bool frame() {
-    const V3 x = get(in.x); const double h = in.on != 0 ? x.y - hi(groundAt(x.x, x.z, x.y).h, -1e3) : 0, near = in.on != 0 && h > -5 ? 1 - smooth(FULL, GONE, h) : 0; const bool on = near > 0.01; if (on && in.whole != has) { has = in.whole; return true; }
+    const V3 x = get(in.x); const double h = in.on != 0 ? x.y - hi(groundAt(x.x, x.z, x.y).h, -1e3) : 0, near = in.on != 0 && h > -5 ? (1 - smooth(FULL, GONE, h)) * lo(1, 1 + h / 5) : 0; /* (sinking, it goes with what throws it) */ const bool on = near > 0.01; if (on && in.whole != has) { has = in.whole; return true; }
     const bool lies = on && in.box[2] > 0; if (lies) lie(x, h, near); if (d) show(d, lies); end(); return false;
   }
   void lie(V3 x, double h, double near) {

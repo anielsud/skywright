@@ -161,7 +161,7 @@ struct Sortie {
   void out() {
     if (foot != 0 || black != 0 || dead != 0) return; if (!(still != 0 && (ground != 0 || boat != 0))) { say(ground != 0 ? "stopFirst" : "landFirst"); return; } todo(SPOT);
   }
-  void spotted(double now, bool any) { if (!any) { say(boat != 0 ? "noShore" : "noRoom"); return; } black = 1; later(now, 200, T_BLACK, (int)OUT); }
+  void spotted(double now, bool any) { if (!any) { say("noRoom"); return; } black = 1; later(now, 200, T_BLACK, (int)OUT); }
   // out of it in the air, at once: from 15 m up, as high as there's air to fall through. (A parachute is always worn: sky.h)
   void leapt(bool any) { if (!any) { say("noRoom"); return; } hinted = true; sky = Sky::FALLING; foot = 1; say("falling"); noted("foot", "jumped"); aboutFoot("jump", -1, -1); }
   // it's too far off, or in pieces: brought to the nearest road or runway, whole, with you in it
@@ -176,7 +176,7 @@ struct Sortie {
   // what counts for the achievements, to the page
   void counted() { for (int i = 0; i < feats.n; i++) B->tellText(Tell::feat, FEAT_NAMES[feats.say[i].what], feats.say[i].n, 0, 0); feats.n = 0; }
 
-  // ---- the end of a flight: said once. kind: 1 in pieces, 2 crashed, 3 a crash landing, 4 under water, 5 the course flown, 6 the challenge's landing, 7 crashed in it
+  // ---- the end of a flight: said once. kind: 1 in pieces, 2 crashed, 3 a crash landing, 4 none now, 5 the course flown, 6 the challenge's landing, 7 crashed in it
   void end(int k, double a, double b, double c) {
     static const char* T[] = {"", "Kaboom! It’s in pieces.", "Crashed!", "Crash landing!", "Splashdown! Glub glub.", "Course complete: ", "Landing score: ", "Crashed on landing"}; static const char* O_[] = {"", "destroyed", "crashed", "crashed", "splashdown", "race_done", "landing_done", "crashed"};
     char s[96]; Json j; j.start(s, sizeof s); j.raw(T[k]); if (k == 5) { tenths(j, a); j.raw(" s"); } if (k == 6) j.num(a); noted("end", s); if (!flying() || over != 0) return; over = 1; u32 n = 0; do title[n] = s[n]; while (s[n++]); n = 0; do outcome[n] = O_[k][n]; while (O_[k][n++]);
@@ -224,7 +224,7 @@ struct Sortie {
     for (int i = a; i < b; i++) { happened(R, A, FL.EV[i], inside); feats.event(FL.EV[i], (int)kind, foot != 0); } if (first) feats.step(R, A, Pl, time, (int)kind, foot != 0); counted();
     if (first) {
       Logbook& L = log(); int parts = 0; for (int k = 0; k < A.np; k++) parts += A.P[k].alive != 0; const double v[] = {time, x.x, x.y, x.z, len(V(h, v)), x.y - gridAt(x.x, x.z), (double)(h.onGround != 0), (double)parts, (double)(h.dead != 0), Q.level, dt}; memcpy(L.in, v, sizeof v); L.step();
-      dead = h.dead != 0; still = len(V(h, v)) < 1.5; ground = h.onGround != 0; { const double up = x.y - hi(gridAt(x.x, x.z), WLD.water); leaps = foot == 0 && !stays && dead == 0 && ground == 0 && up > 15 && up < 12000 && Pl.in.led == 0; } const double s[STATS] = {h.sTime, h.sSpeed, h.sAlt, h.sG, h.sLandings, h.sBest, h.sDist, h.sLost, h.sMach}; memcpy(stat, s, sizeof s);
+      dead = h.dead != 0; still = Flight(const_cast<Vehicle&>(A)).slow(); ground = h.onGround != 0; { const double up = x.y - hi(gridAt(x.x, x.z), WLD.water); leaps = foot == 0 && !stays && dead == 0 && ground == 0 && up > 15 && up < 12000 && Pl.in.led == 0; } const double s[STATS] = {h.sTime, h.sSpeed, h.sAlt, h.sG, h.sLandings, h.sBest, h.sDist, h.sLost, h.sMach}; memcpy(stat, s, sizeof s);
       damaged = 0; for (int k = 0; k < A.np && damaged == 0; k++) damaged = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; if (dead == 0 && Pl.own && Pl.own->dented != 0) damaged = 1; return;
     }
     if (Race* C = R.its<Race>(Whole::RACE)) race(*C); if (Approach* C = R.its<Approach>(Whole::APPROACH)) approach(*C, h);
@@ -260,6 +260,7 @@ struct Sortie {
       case V_WRECK: say("wreck"); break;
       case V_UPRIGHT: say("upright"); break;
       case V_AFLOAT: say("afloat"); break;
+      case V_DROWNED: if (foot == 0) { say("drowned"); play(Mixer::PL_WARN); } break;
       case V_ROCKETSTEER: say("rocketSteer"); break;
       case V_PLANESTEER: say("planeSteer"); break;
     }
