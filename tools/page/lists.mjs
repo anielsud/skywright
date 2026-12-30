@@ -9,7 +9,7 @@ export async function lists() {
   const { LOCATIONS, WEATHER } = await import('../../src/world.js'), { REALISM } = await import('../../src/aircraft.js'), { MODES } = await import('../../src/missions.js');
   const some = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== false)), map = (o, f) => Object.fromEntries(Object.entries(o).filter(([, v]) => v).map(([k, v]) => [k, f(v, k)]));
   const L = {
-    PARTS: map(PARTS, (p, id) => some({ id, cat: p.cat, name: p.name, desc: p.desc, mass: p.mass, attach: p.attach, wing: !!p.wing, round: ROUND_EXTRAS.has(id), engine: p.engine && some({ type: p.engine.type, thrust: p.engine.thrust, ab: p.engine.ab, burn: p.engine.burn }) })),
+    PARTS: map(PARTS, (p, id) => some({ id, cat: p.cat, street: p.street, name: p.name, desc: p.desc, mass: p.mass, attach: p.attach, wing: !!p.wing, round: ROUND_EXTRAS.has(id), engine: p.engine && some({ type: p.engine.type, thrust: p.engine.thrust, ab: p.engine.ab, burn: p.engine.burn }) })),
     CATEGORIES, PAINTS, PRESETS: makePresets(), LIVERIES: Object.keys(LIVERIES),
     LOCATIONS: map(LOCATIONS, (l) => some({ id: l.id, name: l.name, desc: l.desc, hidden: !!l.hidden, credit: l.credit, waterPark: !!l.waterPark, evel: !!l.stunts?.evel, sights: l.sights?.map((s) => s[0]), rooftop: !!l.city?.helipads?.some((h) => h.start) })),
     WEATHER: map(WEATHER, (w) => ({ name: w.name })), REALISM, MODES,

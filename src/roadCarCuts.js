@@ -1,0 +1,2 @@
+// Made by tools/traffic/roadcars.mjs: which bits of the traffic's pictures (assets/traffic/atlas.webp, 4096 wide; data.webp, half that) each car someone can drive wears: [from x, y, w, h, to x, y] in a picture of its own
+export const CUTS = {"sedan":{"size":[1264,464],"cuts":[[4,1361,515,451,0,0],[850,903,184,312,515,0],[1322,2339,261,260,699,0],[526,1006,199,78,960,0],[623,1117,101,65,1159,0]]}};

@@ -14,6 +14,7 @@
 #include "pictures.h"
 #include "hall.h"
 #include "figure.h"
+#include "carPicture.h"
 #include "placeHost.h"
 #include "skygfx.h"
 #include "../../../kern/farWater.h"
@@ -160,7 +161,7 @@ static struct Game {
             const uint32_t id = texture(uint32_t(wide), uint32_t(high), SG_TEX_SRGB8_A8, levels(uint32_t(std::max(wide, high)))); fill(id, 0, uint32_t(wide), uint32_t(high), up.data(), up.size()); t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); paves[k] = id; });
         host.finish();
     }
-    const std::vector<const char*> WORLDS = { "world.sky", "world.clouds.mesh", "world.deck", "world.space.sheet", "world.rain", "world.snow", "world.terrain", "world.patch", "world.detail", "world.water", "world.tiles.group", "farfield", "world.flora.group", "world.flora.cover", "canopy", "world.streams.group", "world.falls.group", "world.towns.chunks", "world.towns.river", "airport.ground", "airport.lights", "airport.nameBoard", "airport.fence", "world.papi", "world.rabbit", "world.airfield.signs", "world.airportLOD", "world.parked", "world.radar", "world.beacon", "world.sock", "stuntPark", "evelJump", "evelJump-chute", "waterPark", "world.pad.group", "world.marina.group", "world.marina.boats", "world.helipads.group", "world.squares", "world.parts", "world.towns.city", "world.towns.signs", "world.towns.bridges", "world.towns.bridgeLights", "world.towns.landmarks", "world.towns.rails", "world.destruct.group", "world.crowd.group", "world.crowd.furn", "fx", "fx.flash" }, FLIGHTS = { "traffic.cars", "traffic.signals", "traffic.birds", "traffic.boats", "traffic.pattern", "traffic.heli", "F.ac.root", "F.ac.crew", "F.ac.softShadow", "F.nav", "F.hud", "F.ladder", "F.mission.group", "post.flare", "post.screen" };
+    const std::vector<const char*> WORLDS = { "world.sky", "world.clouds.mesh", "world.deck", "world.space.sheet", "world.rain", "world.snow", "world.terrain", "world.patch", "world.detail", "world.water", "world.tiles.group", "farfield", "world.flora.group", "world.flora.cover", "canopy", "world.streams.group", "world.falls.group", "world.towns.chunks", "world.towns.river", "airport.ground", "airport.lights", "airport.nameBoard", "airport.fence", "world.papi", "world.rabbit", "world.airfield.signs", "world.airportLOD", "world.parked", "world.radar", "world.beacon", "world.sock", "stuntPark", "evelJump", "evelJump-chute", "waterPark", "world.pad.group", "world.marina.group", "world.marina.boats", "world.helipads.group", "world.squares", "world.parts", "world.towns.city", "world.towns.signs", "world.towns.bridges", "world.towns.bridgeLights", "world.towns.landmarks", "world.towns.rails", "world.destruct.group", "world.crowd.group", "world.crowd.furn", "fx", "fx.flash" }, FLIGHTS = { "traffic.cars", "traffic.signals", "traffic.birds", "traffic.boats", "traffic.pattern", "traffic.heli", "F.ac.root", "F.ac.crew", "F.ac.softShadow", "F.nav", "F.hud", "F.ladder", "F.mission.group", "F.chute", "post.flare", "post.screen" };
     void open(const Ran& r) {
         close(); home = r.home; W = r.weather; game_worldIn(home); game_penFresh(0); const Lent G = *game_ogLand(); const double* n = game_cuSize(r.tier); near = game_cuNew(int(n[0]), int(n[1]), n[2]); game_worldIn(nullptr); city = G.city; side = uint32_t(G.SR); shading = {}; tier = r.tier; worlds++; if (!paves[0]) paving();
         view(WORLDS, r.tier, r.place->id);
@@ -261,13 +262,14 @@ static struct Game {
 } G;
 
 static void undraws(Figure* f) { G.parted(f); }
+static void turns() { G.parted(nullptr); G.flight = 0; } // (Game::smoke makes them again)
 static void gone(Figure* f) { figHide(f, G.S); if (f == G.bench) G.bench = nullptr; }
 static void draws(const Ran& r, bool made) { if (made) G.open(r); else G.shut(); game_worldIn(r.home); }
 void gameMake(AAssetManager* files) {
     game_penFresh(0); const SgViewLayers see{ 1, 0xff & ~(64u | 128u) }; G.t.rec(SG_OP_VIEW_LAYERS, &see, sizeof see); G.t.send(); /* (all but the sky's table: src/gfx/coreLoop.js) */ G.files = files; G.mine[0] = 1; G.w = cells(game_wxNames()); G.A = game_airNew(); G.in = cells(game_anames());
     G.S = game_stageNew(); G.host.open(G.S, files); G.show = game_showNew(); G.air = game_showPut(G.show, D_AIR, G.A, nullptr, -1, 0); G.slots = game_showPut(G.show, D_SLOTS, G.A, nullptr, 0, 1); G.idle(0);
-    AAsset* a = AAssetManager_open(files, "parts.bin", AASSET_MODE_BUFFER); runDraws = draws; runUndraws = undraws;
-    figHost.picture = [](const char* n, Pixels& p) { return StageHost::now(G.files, (std::string("pictures/") + n + ".webp").c_str(), p.w, p.h, p.px); }; figHost.tape = [](const double* t) { G.give(t); }; figHost.serve = [] { G.host.serve(); };
+    AAsset* a = AAssetManager_open(files, "parts.bin", AASSET_MODE_BUFFER); runDraws = draws; runUndraws = undraws; runTurns = turns;
+    figHost.picture = [](const char* n, Pixels& p) { if (carPicture(n, p, [](const char* f, Pixels& q) { return StageHost::now(G.files, f, q.w, q.h, q.px); })) return true; return StageHost::now(G.files, (std::string("pictures/") + n + ".webp").c_str(), p.w, p.h, p.px); }; figHost.tape = [](const double* t) { G.give(t); }; figHost.serve = [] { G.host.serve(); };
     figHost.texels = [](uint32_t id, int y, int w, int h, const void* d) { const SgTextureData q{ id, 0, 0, uint32_t(y), 0, uint32_t(w), uint32_t(h), 1, uint32_t(w * h * 4) }; G.t.rec(SG_OP_TEXTURE_DATA, &q, sizeof q, d, size_t(w) * size_t(h) * 4); G.t.send(); }; figHost.mips = [](uint32_t id) { G.t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); G.t.send(); };
     { size_t n[2]; const void* p[2]; const char* const N[2] = { "vehicles.bin", "models.bin" }; for (int k = 0; k < 2; k++) { AAsset* b = AAssetManager_open(files, N[k], AASSET_MODE_BUFFER); p[k] = b ? AAsset_getBuffer(b) : nullptr; n[k] = b ? size_t(AAsset_getLength(b)) : 0; } /* (never closed: read where they lie) */ G.why = p[0] && p[1] ? figOpen(p[0], n[0], p[1], n[1]) : "the vehicles' files are not in the app"; }
     runMake(gameBorder(), a ? (const char*)AAsset_getBuffer(a) : "", a ? unsigned(AAsset_getLength(a)) : 0); if (a) AAsset_close(a);

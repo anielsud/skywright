@@ -4,6 +4,7 @@
 //             takes no damage); the car slides and spins to a stop on the street, never inside a building; once
 //             stopped out of sight it's among the traffic's cars to come in again
 //   brake     a car coming down its lane towards the walker standing in the road stops short of him
+//   parked    a car parked at the islands driven into: shoved, it comes to rest, none of them lost
 //   knocked   the walker steps out right in front of a car too close to stop: he's knocked over (the car's speed in
 //             him), tumbles, lies a moment and gets back up on his feet, on the ground and out of any building; the car
 //             stops for him while he's down
@@ -11,7 +12,7 @@ import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
 
 export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'src/walker.js', 'kern/afoot.h', 'tools/test/traffichits.js'], headless: true };
-export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }]; }
+export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }, { id: 'islands shove a parked car', kind: 'parked', world: 'islands', cost: 3 }]; }
 
 const DT = 1 / 60;
 // a lane near Times Square to test on: long and straight for `need` m, on open street (no building within 2.5 m of it),
@@ -42,8 +43,21 @@ function carOn(V, L, s, v) {
 }
 const inWall = (env, x, z, y) => env.walls(x, z, 0.01, []).some((B) => { const dx = x - B.x, dz = z - B.z, u = dx * B.ux + dz * B.uz, v = -dx * B.uz + dz * B.ux; return Math.abs(u) < B.hl - 0.05 && Math.abs(v) < B.hw - 0.05 && y > B.y0 - 2.5 && y < B.y1; });
 
+// a parked car is as solid, and as light, as one on the road; it comes to rest and is still one of them (#875)
+async function parked(add, ctx) {
+  const { worldAt } = await import('./node/world.mjs'), { world: W, env } = await worldAt('islands'), { Vehicles } = await import('../../src/vehicles.js'), { Aircraft, REALISM } = await import('../../src/aircraft.js'); W.reset();
+  const V = new Vehicles(new Stage(), W); V.disposed = true; const many = V.K.nParked, all = V.parked, frame = (x, opts) => { W.t += DT; V.update(DT, x); return V.contacts(DT, opts); };
+  let at = null; for (const q of all) { const fx = -q.s, fz = -q.c, from = new THREE.Vector3(q.p.x - fx * 9, q.p.y + 0.05, q.p.z - fz * 9); if (Math.abs(W.groundAt(from.x, from.z, from.y + 2).h - q.p.y) < 0.2 && !env.walls(from.x, from.z, 3, []).length && !all.some((o) => o !== q && Math.hypot(o.p.x - from.x, o.p.z - from.z) < 5)) { at = { q, fx, fz, from }; break; } }
+  add('parked: one with room behind it', !!at, `of ${many}`); if (!at) return;
+  const { q, fx, fz, from } = at, b = new Aircraft(JSON.parse(JSON.stringify(ctx.presets.find((p) => p.name === 'Dune Buggy'))), REALISM.pilot), off = from.clone().add(new THREE.Vector3(80, 5, 80)); b.spawn(env, from, Math.atan2(-fx, -fz)); b.v.set(fx, 0, fz).multiplyScalar(12);
+  const where = () => JSON.stringify(V.parked.map((o) => [o.p.x, o.p.z]).filter(([x, z]) => Math.hypot(x - q.p.x, z - q.p.z) < 40)), was = where(); let hit = 0; for (let k = 0; k < 180; k++) { b.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 1 }); b.step(DT, env); hit = Math.max(hit, frame(b.x, { ac: b, env }).bump); }
+  const then = where(); for (let k = 0; k < 600; k++) frame(off, { ac: b, env }); const rest = where(); for (let k = 0; k < 60; k++) frame(off, { ac: b, env });
+  add('parked: driven into, it is shoved off its place', hit > 0 && then !== was, `bump ${hit.toFixed(2)}`); add('parked: it comes to rest, none lost', where() === rest && V.K.nParked === many, `${V.K.nParked} of ${many}`); add('parked: the buggy takes no damage', b.parts.reduce((t, p) => t + p.dmg, 0) === 0);
+}
+
 export async function runCase(c, ctx) {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) });
+  if (c.kind === 'parked') { await parked(add, ctx); return out; }
   const { worldAt, settle } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), { Vehicles } = await import('../../src/vehicles.js'), [x0, z0] = W.crowd.ts;
   W.reset(); settle(W, x0, z0);
   const V = new Vehicles(new Stage(), W); V.disposed = true; for (let k = 0; k < 100; k++) { W.t += 0.1; V.update(0.1, new THREE.Vector3(x0, 20, z0)); } // (the stand-in sizes: the real models never arrive in Node; the cars come in as it goes)

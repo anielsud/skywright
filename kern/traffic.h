@@ -31,6 +31,7 @@ struct Lane {
 struct Bird { V3 p, v; double phase, alive; }; struct Flock { V3 c; double heading, t, gull, i0, i1; };
 struct Out { float* R; i32 n, cap, was, dirty, ver, pad; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour; b: a box round their places; ver: another number each time they change)
 struct Parked { double x, y, z, s, c, type, r, g, b; };
+static const u32 DRIVEN = 1; // (which of cars.h's types someone can get into while they are parked, a bit each: roadcar.h has their designs)
 struct Bump { void* p; Bump* more; }; struct Road;
 
 static const double SIM = 10, FAR = 4, MASS = 0.1, BOUNCE = 0.25, ROLL_DECEL = 4, SLIDE_DECEL = 8, SPIN_DECEL = 2.5, KNOCK_V = 2.5, PARK_MOVE = 10, BIRD_FAR = 2000;
@@ -48,6 +49,7 @@ struct Street {
   Parked* P; i32 nP, *sel, *sLod, nSel, capSel, pDirty, pAny; double pax, pay, paz;
   Out* out; i32 nOut; float *lp, *lc; i32 nLamp;
   V3 box[8]; double boxId, boxN;
+  struct Shoved { Car c; int i; } shoved[12]; i32 nShoved; // (parked cars someone has driven into, while they slide)
   Bird* B; i32 nB; Flock* F; i32 nF; Out birds;
   // the new roads (driving.h): their squares; even: a place that is no city, as many cars on a small road as on a big one; the rows of cars that drive there, those not in use; how far they are, how many a metre (land: how much of that in the land round a city); the clock (ways.h), the last drawing's planes
   Road* road; i32 nRoad, roadsAt, even, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, land, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;
@@ -135,7 +137,7 @@ struct Street {
       const double d = cam ? (c.px - camx) * (c.px - camx) + (c.pz - camz) * (c.pz - camz) : 0; if (((c.still > 3 && d > 3600) || c.t > 45) && rejoin(ci)) { for (int j = k; j + 1 < nLoose; j++) loose[j] = loose[j + 1]; nLoose--; continue; }
       const V3 p = {c.px, c.py, c.pz}; if (show(c, p)) { pose(c, p, {c.hx, 0, c.hz}); near_[nNr++] = ci; }
     }
-    if (cam && nP && (pDirty || (camx - pax) * (camx - pax) + (camy - pay) * (camy - pay) + (camz - paz) * (camz - paz) > PARK_MOVE * PARK_MOVE)) deal(); return tick;
+    if (nShoved) slides(dt); if (cam && nP && (pDirty || (camx - pax) * (camx - pax) + (camy - pay) * (camy - pay) + (camz - paz) * (camz - paz) > PARK_MOVE * PARK_MOVE)) deal(); return tick;
   }
   // the parked cars within the draw distance, at most capSel, the nearest: again once the camera has moved
   void deal() {
@@ -212,21 +214,24 @@ struct Street {
   // birds within r of a point: struck (their places left in to)
   int strike(V3 p, double r, double* to) { int n = 0; for (int k = 0; k < nF; k++) { Flock& f = F[k]; const V3 e = f.c - p; if (dot(e, e) > (r + 60) * (r + 60)) continue; for (int i = (int)f.i0; i < (int)f.i1; i++) { Bird& b = B[i]; const V3 q = b.p - p; if (b.alive && dot(q, q) < r * r) { b.alive = 0; game::put(to + n++ * 3, b.p); } } } return n; }
   void contacts(Vehicle* A, double id, double* w, Walker* you) {
-    FL.O[0] = FL.O[1] = 0; int n = 0; for (int k = 0; k < nNear; k++) { Lane& L = *lanes[nearL[k]]; for (int j = 0; j < L.nq; j++) { const Car& c = C[L.q[j]]; if (c.at == frame && !c.tow) close[n++] = L.q[j]; } } for (int k = 0; k < nLoose; k++) close[n++] = loose[k]; if (!n) return;
+    FL.O[0] = FL.O[1] = 0; int n = 0; for (int k = 0; k < nNear; k++) { Lane& L = *lanes[nearL[k]]; for (int j = 0; j < L.nq; j++) { const Car& c = C[L.q[j]]; if (c.at == frame && !c.tow) close[n++] = L.q[j]; } } for (int k = 0; k < nLoose; k++) close[n++] = loose[k]; int by[24], nBy = 0;
+    if (A) { const double R = A->h.radius + 4; for (int i = 0; i < nP && nBy < 24; i++) if (ab(P[i].x - A->h.xx) < R && ab(P[i].z - A->h.xz) < R) by[nBy++] = i; } if (!n && !nBy) return;
     double cx = 0, cz = 0, pr = 0, ay = 0; if (A) {
       Flight F(*A); double alive = 0; for (int i = 0; i < A->np; i++) alive += A->P[i].alive != 0; if (id != boxId || alive != boxN) { F.makeBox(); memcpy(box, F.box, sizeof box); boxId = id; boxN = alive; }
       V3 K[8]; double y0 = INF, y1 = -INF; for (int i = 0; i < 8; i++) { K[i] = F.at(box[i]); y0 = lo(y0, K[i].y); y1 = hi(y1, K[i].y); cx += K[i].x / 8; cz += K[i].z / 8; } for (int i = 0; i < 8; i++) pr = hi(pr, hyp2(K[i].x - cx, K[i].z - cz)); ay = F.x.y;
       V3 f = rot({0, 0, -1}, F.q); f.y = 0; if (dot(f, f) < 1e-4) { f = rot({1, 0, 0}, F.q); f.y = 0; } f = unit(f);
-      for (int k = 0; k < n; k++) {
-        Car& c = C[close[k]]; const Model& m = mod(c); const double hl = m.L * 0.5, hw = m.W * 0.5; if (c.py > y1 || c.py + m.tall < y0 + 0.1 || hyp2(c.px - cx, c.pz - cz) > pr + hyp2(hl, hw)) continue; // (over it, under it, too far)
+      auto meets = [&](Car& c, int ci) { // (ci: which of the traffic's it is, -1: a parked one. -> whether you ran into it)
+        const Model& m = mod(c); const double hl = m.L * 0.5, hw = m.W * 0.5; if (c.py > y1 || c.py + m.tall < y0 + 0.1 || hyp2(c.px - cx, c.pz - cz) > pr + hyp2(hl, hw)) return false; // (over it, under it, too far)
         const double ax[4][2] = {{c.hx, c.hz}, {-c.hz, c.hx}, {f.x, f.z}, {-f.z, f.x}}; double best = INF, nx = 0, nz = 0; // (n: from the car towards you)
         for (int a = 0; a < 4; a++) { const double X = ax[a][0], Z = ax[a][1]; double l = INF, u = -INF; for (int i = 0; i < 8; i++) { const double d = K[i].x * X + K[i].z * Z; l = lo(l, d); u = hi(u, d); } const double bc = c.px * X + c.pz * Z, be = hl * ab(X * c.hx + Z * c.hz) + hw * ab(-X * c.hz + Z * c.hx), o = lo(u - (bc - be), bc + be - l); if (o <= 0) { best = -1; break; } if (o < best) { best = o; const double s = cx * X + cz * Z > bc ? 1 : -1; nx = X * s; nz = Z * s; } }
-        if (best <= 0) continue; loosen(close[k]); double dm = INF, kx = 0, kz = 0; int q = 0; for (int i = 0; i < 8; i++) dm = lo(dm, K[i].x * nx + K[i].z * nz); for (int i = 0; i < 8; i++) if (K[i].x * nx + K[i].z * nz < dm + 0.15) { kx += K[i].x; kz += K[i].z; q++; }
+        if (best <= 0) return false; if (ci >= 0) loosen(ci); double dm = INF, kx = 0, kz = 0; int q = 0; for (int i = 0; i < 8; i++) dm = lo(dm, K[i].x * nx + K[i].z * nz); for (int i = 0; i < 8; i++) if (K[i].x * nx + K[i].z * nz < dm + 0.15) { kx += K[i].x; kz += K[i].z; q++; }
         // the car out of you (all the way: it is the light one), then the blow: a mass of 1 (you) against MASS, some bounce, a little friction along the faces
-        const double rx = kx / q - c.px, rz = kz / q - c.pz; c.px -= nx * best; c.pz -= nz * best; const double rvx = F.v.x - c.vx, rvz = F.v.z - c.vz, vn = rvx * nx + rvz * nz, iv = 1 + 1 / MASS; if (vn >= 0) continue;
+        const double rx = kx / q - c.px, rz = kz / q - c.pz; c.px -= nx * best; c.pz -= nz * best; const double rvx = F.v.x - c.vx, rvz = F.v.z - c.vz, vn = rvx * nx + rvz * nz, iv = 1 + 1 / MASS; if (vn >= 0) return true;
         const double jn = (-(1 + BOUNCE) * vn) / iv, tx = rvx - vn * nx, tz = rvz - vn * nz, tl = hyp2(tx, tz), jt = tl > 1e-3 ? lo(tl / iv, 0.4 * jn) / tl : 0, dvx = (-jn * nx + jt * tx) / MASS, dvz = (-jn * nz + jt * tz) / MASS;
-        F.v.x += jn * nx - jt * tx; F.v.z += jn * nz - jt * tz; c.vx += dvx; c.vz += dvz; c.w = clampd(c.w + ((rz * dvx - rx * dvz) * 12) / (m.L * m.L + m.W * m.W), -5, 5); FL.O[0] = hi(FL.O[0], -vn);
-      }
+        F.v.x += jn * nx - jt * tx; F.v.z += jn * nz - jt * tz; c.vx += dvx; c.vz += dvz; c.w = clampd(c.w + ((rz * dvx - rx * dvz) * 12) / (m.L * m.L + m.W * m.W), -5, 5); FL.O[0] = hi(FL.O[0], -vn); return true;
+      };
+      for (int k = 0; k < n; k++) meets(C[close[k]], close[k]);
+      for (int k = 0; k < nBy; k++) { int j = 0; while (j < nShoved && shoved[j].i != by[k]) j++; if (j < nShoved) { if (meets(shoved[j].c, -1)) shoved[j].c.still = 0; continue; } if (j == 12) break; Shoved& q = shoved[j]; q = {}; q.i = by[k]; const Parked& p = P[q.i]; Car& c = q.c; c.type = p.type; c.px = p.x; c.py = p.y; c.pz = p.z; c.hx = -p.s; c.hz = -p.c; c.yaw = jatan2(p.s, p.c); if (meets(c, -1)) nShoved++; }
     }
     double bump = FL.O[0], down = 0; // (O is anyone's)
     if (w && w[5]) for (int k = 0; k < n; k++) {
@@ -239,6 +244,17 @@ struct Street {
     if (no) for (int k = 0; k < n; k++) { Car& c = C[close[k]]; if (c.loose) continue; const double hw = mod(c).W * 0.5, hl = mod(c).L * 0.5; double g = INF; for (int i = 0; i < no; i++) { const double* o = ob + i * 4; if (ab(o[1] - c.py) > 4) continue; const double dx = o[0] - c.px, dz = o[2] - c.pz, al = dx * c.hx + dz * c.hz; if (al <= 0 || al > 40) continue; if (ab(dx * c.hz - dz * c.hx) < hw + o[3] + 0.3) g = lo(g, al - hl - o[3]); } if (g < INF) { c.stopFor = g; c.stopAt = frame; } }
     FL.O[0] = bump; FL.O[1] = down;
   }
+
+  // ---- the parked cars, to someone on foot (feet at f): how far off one's body is; kept out of them; the nearest that can be got into, within r (-1: none; what is ahead goes before what is behind)
+  double off(const Parked& q, V3 f) const { const Model& m = M[(int)q.type]; const double dx = f.x - q.x, dz = f.z - q.z; return ab(f.y - q.y) > 1.6 ? INF : hyp2(hi(0, ab(dx * q.s + dz * q.c) - m.L * 0.5), hi(0, ab(dx * q.c - dz * q.s) - m.W * 0.5)); }
+  void bars(V3 f, Walker* you) const { for (int i = 0; i < nP; i++) { const Parked& q = P[i]; if (ab(q.x - f.x) > 8 || ab(q.z - f.z) > 8 || !(off(q, f) < 0.3)) continue; const Model& m = M[(int)q.type]; double nx, nz, push; if (outOf(q.x, q.z, q.s, q.c, m.L * 0.5, m.W * 0.5, f.x, f.z, 0.3, true, nx, nz, push)) { shovedBy(you, nx * push, nz * push); f.x += nx * push; f.z += nz * push; } } }
+  int parkedBy(V3 f, V3 ahead, double r, double& d) const {
+    int at = -1; double best = INF; for (int i = 0; i < nP; i++) { const Parked& q = P[i]; if (ab(q.x - f.x) > 8 || ab(q.z - f.z) > 8 || !(DRIVEN >> kinds[(int)q.type] & 1)) continue; const double k = off(q, f), l = k + (ahead.x * (q.x - f.x) + ahead.z * (q.z - f.z) < 0 ? 1.5 : 0); if (k < r && l < best) { best = l; d = k; at = i; } } return at;
+  }
+  // those that were driven into, on their way
+  void slides(double dt) { for (int k = nShoved; k--;) { Shoved& q = shoved[k]; Car& c = q.c; slide(c, dt); Parked& p = P[q.i]; p.x = c.px; p.y = c.py + 0.01; p.z = c.pz; p.s = -c.hx; p.c = -c.hz; pDirty = 1; c.still = hyp2(c.vx, c.vz) < 0.05 && ab(c.w) < 0.05 ? c.still + dt : 0; if (c.still > 0.3) shoved[k] = shoved[--nShoved]; } }
+  // one of them taken away; one put there
+  void unpark(int i) { if (i < 0 || i >= nP) return; for (int k = nShoved; k--;) if (shoved[k].i == i) shoved[k] = shoved[--nShoved]; else if (shoved[k].i == nP - 1) shoved[k].i = i; P[i] = P[--nP]; pDirty = 1; } void park(const Parked& q) { P[nP++] = q; pDirty = 1; } // (never more than there were: one is only put back after it was taken)
 
   // ---- birds: flocks that wander, each bird steering for its flock's middle; past BIRD_FAR a flock drifts along as it is, not drawn
   void fly(double dt) {

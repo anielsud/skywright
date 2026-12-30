@@ -4,11 +4,16 @@ import * as THREE from 'three';
 import { PM } from './planeMaterials.js';
 import { named } from './named.js';
 import { copyLook, setLook } from './matLook.js';
+import { carData, carPicture } from './roadCar.js';
 import { picture } from './pictures.js';
 
 const kind = (k, m) => { m.userData.cabKind = k; return m; }; // (cabKit.js surfaceKind)
 export const knobby = named('car.knobby', () => new THREE.MeshStandardMaterial({ color: 0x1c1c1e, metalness: 0, roughness: 0.93 }));
 export const rimPaint = named('car.rimPaint', (c) => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.75, roughness: 0.28, clearcoat: 0.6, clearcoatRoughness: 0.1 }));
+// a street car's windows: tinted from outside; whoever drives sees out through them clear
+export const roadCarGlass = named('roadcar.glass', () => { const c = PM.canopy(0x1c2a36), m = c.clone(); copyLook(m, c); return Object.assign(m, { side: THREE.FrontSide, opacity: 0.5, envMapIntensity: 0.55, color: new THREE.Color(0x0f171e) }); });
+// a street car's outside, in its own colour (roadCar.js)
+export const roadCarBody = named('roadcar.body', (color, car) => { const how = picture(carData(car), { anisotropy: 4 }); return new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 1, map: picture(carPicture(car, color), { srgb: true, anisotropy: 4 }), roughnessMap: how, metalnessMap: how }); });
 export const cabinLining = named('car.cabinLining', (color, metalness, roughness) => new THREE.MeshStandardMaterial({ color, roughness, metalness, side: THREE.BackSide })); // (a body's inside, seen through its windows)
 export const tubePaint = named('car.tubePaint', (c) => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.35, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.12 }));
 export const heliShellM = named('car.heliShell', () => kind('gel', new THREE.MeshStandardMaterial({ color: 0x6a6e76, metalness: 0.05, roughness: 0.45 }))); // the seat backs' moulded shells

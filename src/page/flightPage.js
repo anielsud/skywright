@@ -36,11 +36,13 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
 
   // ---- a flight's begun, its loading screen still up; and it's over
   link.on('run.began', (a, b, c, text) => {
-    flight = { place: flight?.place, ...JSON.parse(text) }; const on = touch(), metric = settings.units === 'metric'; onBegan(flight, on);
+    flight = { place: flight?.place, ...JSON.parse(text) }; flight.own = { kind: flight.kind, vehicle: flight.vehicle }; const on = touch(), metric = settings.units === 'metric'; onBegan(flight, on);
     hud.center(startMessage(flight.kind, flight.start, { loc: placeName(flight.place), rwy: flight.rwy, site: flight.site, touch: on, stall: `${Math.round((flight.stall ?? Infinity) * (metric ? 3.6 : 1.944))} ${metric ? 'km/h' : 'kt'}` }), 3500); // (what to do first)
     audio.newFlight(flight.running, flight.no); audio.music(false); controls.setVehicle(...flight.vehicle); onFoot = false; hudOn = true;
     $('#flight-ui').style.display = ''; $('#hangar-ui').style.display = 'none'; controls.showTouch(on); controls.enabled = true; document.body.classList.toggle('touch-on', on); hud.show(true); hud.setTouch(on);
   });
+  // in another vehicle: a car that was parked, or your own again (#875)
+  link.on('run.ride', (kind, own, c, code) => { if (!flight) return; Object.assign(flight, own ? flight.own : { kind: KINDS[kind], vehicle: ['car', { bike: false }] }); if (!onFoot) controls.setVehicle(...flight.vehicle); net.rides(code); });
   link.on('run.over', (again) => {
     if (upd.updatePending) { if (upd.isoOnly) location.reload(); else upd.reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
     if (upd.settingsRestart && upd.restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
@@ -49,7 +51,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   });
 
   // ---- what's written over the picture: said by name, or whole
-  const mine = () => ({ plane: 'PLANE', heli: 'HELI', rocket: 'ROCKET', car: 'CAR', bike: 'BIKE', boat: 'BOAT' })[flight?.kind] || 'RIDE', bringIt = () => `BRING MY ${mine()}`;
+  const mine = () => ({ plane: 'PLANE', heli: 'HELI', rocket: 'ROCKET', car: 'CAR', bike: 'BIKE', boat: 'BOAT' })[flight?.own.kind] || 'RIDE', bringIt = () => `BRING MY ${mine()}`;
   const HINTS = {
     'hint.bike': () => [touchOn() ? 'Bike: GAS to go, BRAKE to stop, stick to lean into turns. Full GAS for a wheelie! Hold SKID and steer to slide the back wheel.' : 'Bike: W go · S brake · A D lean and turn · full W for a wheelie, hard S for a stoppie · Space + steer to skid', 6000],
     'hint.boat': () => [touchOn() ? 'Boat: GAS to go, BRAKE to slow down (keep holding it to reverse), stick to steer.' : 'Boat: W go · S slow down, hold to reverse · A D steer', 6000],

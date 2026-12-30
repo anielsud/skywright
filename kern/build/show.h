@@ -112,6 +112,7 @@ EX(showAsks) const i32* showAsks(const build::Show* s) { i32* o = anew<i32>(s->a
 EX(showSize) int showSize(int what) { return what ? (int)build::SOLO_N : (int)sizeof(build::Seen); }
 // how much there is: its triangles, on the lean programs, not on them, vertices, things, left to bake, rows
 EX(showCounts) const i32* showCounts(const build::Show* s) { i32* o = azero<i32>(8); o[0] = s->tris; o[1] = s->leanTris; o[2] = s->fallTris; o[3] = s->verts; o[4] = s->T.n; for (int k = 0; k < s->T.n; k++) o[5] += s->T.p[k].todo != 0; o[6] = s->nRow; o[7] = s->sent; return o; }
+EX(showFine) void showFine(build::Show* s, int fine) { s->fine = fine; } // (the app's, which makes a vehicle before it knows the quality it is shown at)
 EX(showFree) void showFree(build::Show* s) { s->end_(); }
 // every material a vehicle can be drawn with (the warm-up): how many, then their numbers
 EX(showMats) const i32* showMats(build::Vehicle* V, int hot, int fine, int layers) {
