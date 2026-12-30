@@ -159,6 +159,9 @@ struct Play {
   // the biggest of them, for the camera when nothing else is left (-1: none)
   int biggest() const { int b = -1; for (int k = 0; k < bits.n; k++) if (b < 0 || bits.p[k].P.mass > bits.p[b].P.mass) b = k; return b; }
 
+  // how fast what is left of it goes, once nothing flies it: the biggest piece's speed, none once that lies still or only settles
+  void wreckage(Head& h) { const int k = biggest(); const Piece* P = k < 0 ? 0 : &bits.p[k].P; V3 v = P && P->sleep <= 2 ? V3{P->vx, P->vy, P->vz} : V3{0, 0, 0}; if (len(v) < 0.5) v = {0, 0, 0}; put(&h.vx, v); h.airspeed = h.groundSpeed = len(v); h.mach = 0; }
+
   // ---- what it trails: a hurt engine's smoke and flames, the airshow smoke, the wingtips' vapour when pulling hard, its attitude jets
   void trails(Vehicle& A) {
     Head& h = A.h; if (h.dead != 0) return; Flight F(A); const V3 v = V(h, v);
@@ -181,7 +184,7 @@ struct Play {
       if (h.dead == 0) { Flight F(A); F.step(s); h.sTime += s; if (h.dead == 0) F.age(s, in.spawn); } if (clamp) hold(A); if (stunts) stunts->drive(A, s, 1, id); if (water) water->drive(A, s, 2, id); if (h.deepPens != pens) { pens = h.deepPens; ev(Q_PENS); } // (pushed out from deep inside a ramp: which, for the page's notes)
       things(A); birds(A); if (k < parts) meet(A); // (the last part's: once the traffic has moved: met())
     }
-    heardAndSeen(A); pieces(parts, s); trails(A); out.held = clamp;
+    heardAndSeen(A); pieces(parts, s); if (h.dead != 0) wreckage(h); trails(A); out.held = clamp;
   }
   void met(Vehicle& A) { meet(A); } // (in the traffic's new places)
   // how far it has turned since it took off (flight_end's hitches: diag.js)

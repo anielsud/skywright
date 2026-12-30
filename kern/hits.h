@@ -30,7 +30,7 @@ static bool wreckOpen(const Wreck* w, int dk, V3 p); static bool wreckTop(const 
 
 struct Hits {
   const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; i32 built; // (places: town is a village's, built as something comes near; built: all of it is)
-  Solids marks; Row<Nest> spot; Row<Nook> nook; // (marks: the landmarks' boxes, dk: whose)
+  Solids marks; Row<Upright> strung; Row<Nest> spot; Row<Nook> nook; // (marks: the landmarks' boxes, dk: whose; strung: the big bridges, each whole with its cables: solid to nobody, but there to be seen)
   Row<Fell> felled; Row<i32> lows, ks; Row<Upright> got; Row<Trunk> stem; Row<Wall> mine; // (lows: the buildings lowered; the rest: the last answers)
   struct Met { i32 who, id; double t; } met[64]; i32 nMet, who; // (when a car last ran into a wall)
 
