@@ -6,6 +6,7 @@
 #include <atomic>
 #include <deque>
 #include <string>
+#include <vector>
 extern "C" void sg_platform_caps(SgPlatformCaps* out) { *out = SgPlatformCaps{ SG_CAP_FLOAT_LINEAR | SG_CAP_COLOR_FLOAT | SG_CAP_ANISOTROPY, 4, 4, 16.0f }; }
 
 #ifdef __ANDROID__
@@ -52,6 +53,7 @@ std::mutex gSizing; struct { ANativeWindow* win = nullptr; int w = 0, h = 0; } g
 std::atomic<uint32_t> gAsked{ 0 }, gSwapped{ 0 }; uint32_t gLast = 0; /* (pictures ended by the core, and shown; the last one of the old size) */
 std::deque<uint32_t> gEmpty; uint32_t gEnds = 0, gSwaps = 0; std::atomic<uint32_t> gKept{ 0 }; /* (under gSizing: which of all the frames ended have nothing drawn in them, how many were ended and have come to be swapped; how many were kept from the window) */
 }
+static std::atomic<uint32_t> gLost{ 0 }, gLose{ 0 }; static std::atomic<bool> gTells{ false }; /* (the graphics are gone: 1 the window said so, 2 the driver, 3 a test; gLose: a test asks for it; gTells: the driver was asked to tell) */
 extern "C" void sgNativeSwaps(void) { std::lock_guard<std::mutex> l(gSizing); gSwapped = gAsked.load(); gNext.win = nullptr; gLook = 0; gEmpty.clear(); gEnds = gSwaps = 0; }
 /* (an empty frame is told of before it is ended, a picture after: gEnds is only looked at here, on the thread that ends both) */
 extern "C" void sg_platform_ended(void) { std::lock_guard<std::mutex> l(gSizing); gAsked++; gEnds++; }
@@ -69,8 +71,18 @@ extern "C" __attribute__((visibility("hidden"))) EGLBoolean eglSwapBuffers(EGLDi
     { std::lock_guard<std::mutex> l(gSizing);
       if (gLook) { EGLint w = 0, h = 0; if (eglQuerySurface(d, s, EGL_WIDTH, &w) && eglQuerySurface(d, s, EGL_HEIGHT, &h) && (w != gW || h != gH)) gMisfits++; gLook--; }
       if (gNext.win && n == gLast) { ANativeWindow_setBuffersGeometry(gNext.win, gNext.w, gNext.h, 0); gW = gNext.w; gH = gNext.h; gLook = 3; gNext.win = nullptr; } }
-    return f(d, s);
+    const EGLBoolean shown = f(d, s); if (!shown && eglGetError() == EGL_CONTEXT_LOST) gLost = 1; /* (Filament asks neither) */
+    if (gTells) { static auto status = gl<GLe (*)()>("glGetGraphicsResetStatusEXT"); if (status && status()) gLost = 2; } if (gLose.exchange(0)) gLost = 3; return shown;
 }
+/* the contexts are made so that the driver tells when the graphics chip was reset (EGL_EXT_create_context_robustness, as browsers ask): without it, what a lost one does is the driver's own business. All of them the same, or they can't share */
+extern "C" __attribute__((visibility("hidden"))) EGLContext eglCreateContext(EGLDisplay d, EGLConfig c, EGLContext share, const EGLint* a) {
+    static auto f = (EGLContext (*)(EGLDisplay, EGLConfig, EGLContext, const EGLint*))dlsym(dlopen("libEGL.so", RTLD_NOW), "eglCreateContext");
+    const char* has = eglQueryString(d, EGL_EXTENSIONS); std::vector<EGLint> b; for (; a && *a != EGL_NONE; a += 2) { b.push_back(a[0]); b.push_back(a[1]); } const std::vector<EGLint> own = [&] { auto o = b; o.push_back(EGL_NONE); return o; }();
+    if (has && strstr(has, "EGL_EXT_create_context_robustness") && (share == EGL_NO_CONTEXT || gTells)) { b.insert(b.end(), { 0x3138 /* EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT */, 0x31BF /* EGL_LOSE_CONTEXT_ON_RESET_EXT */, EGL_NONE }); const EGLContext x = f(d, c, share, b.data()); if (x != EGL_NO_CONTEXT) { gTells = true; return x; } eglGetError(); if (share != EGL_NO_CONTEXT) return x; }
+    if (share == EGL_NO_CONTEXT) gTells = false; return f(d, c, share, own.data());
+}
+extern "C" uint32_t sg_native_lost(void) { return gLost; }
+extern "C" void sg_native_lose(void) { gLose = 1; }
 
 extern "C" void sg_native_shaders(const char* path, const char* materials) { gPath = path ? path : ""; gMaterials = materials ? materials : ""; }
 extern "C" void sg_native_shader_counts(uint32_t out[7]) {
@@ -95,4 +107,6 @@ extern "C" void sg_native_resize(void*, uint32_t, uint32_t) {}
 extern "C" uint32_t sg_native_misfits(void) { return 0; }
 extern "C" uint32_t sg_native_ended(void) { return 0; }
 extern "C" void sg_native_swapping(void (*)(void*, void*, uint32_t)) {}
+extern "C" uint32_t sg_native_lost(void) { return 0; }
+extern "C" void sg_native_lose(void) {}
 #endif

@@ -99,5 +99,7 @@ jobs:
         run: |
           gh release view android >/dev/null 2>&1 || gh release create android --title "Skywright Android app" \
             --notes "Install on an Android 13 (or newer) tablet: download Skywright.apk, open it and allow installing. It updates by itself."
-          gh release upload android out/Skywright.apk --clobber
-          gh release upload android out/update.json --clobber
+          # (again if GitHub stumbles: --clobber takes the old file away first, and a 500 after that left no app to download, 2026-12-30)
+          up() { for k in 1 2 3 4 5; do gh release upload android "$1" --clobber && return 0; sleep $((k * 10)); done; return 1; }
+          up out/Skywright.apk
+          up out/update.json

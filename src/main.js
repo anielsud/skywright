@@ -152,6 +152,9 @@ window.skywrightBack = () => {
   if (!m) dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 };
 
+// Android app: the graphics were lost and it is about to start again (tools/native/app/Graphics.java, which also says so). why: 1 the window's, 2 the driver's, 3 a test's; n: how many times lately; stopped: it asks first
+window.skywrightReset = (why, n, stopped) => { analytics.capture('graphics_reset', { why, n, stopped, view: state() }); analytics.flush(true); };
+
 // Draw the palette's missing part pictures a few at a time while the hangar is open (the shown category first), then
 // keep them for the next visit. On a tablet each picture is a few tens of ms, so they appear over a few seconds.
 async function drawPartThumbs() {

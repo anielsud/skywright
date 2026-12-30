@@ -59,7 +59,7 @@ struct App {
     std::mutex lock; std::condition_variable done; std::deque<std::function<void()>> jobs; std::vector<Touch> touches; ALooper* loop = nullptr; bool started = false;
     /* the thread's own */
     ANativeWindow* win = nullptr; AAssetManager* files = nullptr; bool core = false, front = false, asked = false; int w = 0, h = 0, pw = 0, ph = 0; bool smooth = true; uint32_t can = 0; /* (samples a window can have: asked once, for it waits for all that is being drawn) */ double last = 0, t = 0, in[NUMBERS]{}, out[NUMBERS]{};
-    uint32_t frames = 0, drawn = 0, windows = 0, torn = 0, errors = 0, nTouch[4] = {}, away = 0; std::string error; float at[2] = {}; int nw = 0, nh = 0, sizings = 0; uint32_t seen = 0; /* (nw, nh: the size after the next picture, 0: this one; seen: the last frame known to have been on the screen) */ std::vector<uint8_t> ev = std::vector<uint8_t>(1 << 16);
+    uint32_t frames = 0, drawn = 0, windows = 0, torn = 0, errors = 0, nTouch[4] = {}, away = 0; std::string error; float at[2] = {}; uint32_t lost = 0; /* (the graphics are gone: sg_native.h) */ int nw = 0, nh = 0, sizings = 0; uint32_t seen = 0; /* (nw, nh: the size after the next picture, 0: this one; seen: the last frame known to have been on the screen) */ std::vector<uint8_t> ev = std::vector<uint8_t>(1 << 16);
 
     void run() { loop = ALooper_prepare(0); { std::lock_guard<std::mutex> l(lock); started = true; } done.notify_all(); for (;;) { ALooper_pollOnce(-1, 0, 0, 0); for (;;) { std::function<void()> j; { std::lock_guard<std::mutex> l(lock); if (jobs.empty()) break; j = std::move(jobs.front()); jobs.pop_front(); } j(); } } }
     void start() { std::unique_lock<std::mutex> l(lock); if (loop) return; std::thread([this] { { std::lock_guard<std::mutex> c(gCross); gBorder = game_borderNew(); } run(); }).detach(); /* (the game's memory is its thread's alone) */ done.wait(l, [this] { return started; }); }
@@ -67,6 +67,7 @@ struct App {
     void call(std::function<void()> j) { bool did = false; post([&] { j(); { std::lock_guard<std::mutex> l(lock); did = true; } done.notify_all(); }); std::unique_lock<std::mutex> l(lock); done.wait(l, [&] { return did; }); }
 
     void window(ANativeWindow* n, int width, int height) {
+        if (lost) { if (n) ANativeWindow_release(n); return; }
         if (n && core && n == win && width == w && height == h) { ANativeWindow_release(n); return; }
         if (n && !core) { const int rc = sg_create(n, uint32_t(width), uint32_t(height), 1); if (rc) { LOG("no core: %s", sg_last_error()); ANativeWindow_release(n); return; } core = true; can = sg_native_samples(); game_pfWindow(int(can)); patient(); gameMake(files); picturesOpen();
 #ifdef SKY_REC
@@ -100,7 +101,7 @@ struct App {
     void edges(bool on) { if (on == smooth) return; smooth = on; sg_native_smooth(on); if (sg_native_window(win, uint32_t(w), uint32_t(h))) LOG("window: %s", sg_last_error()); pw = ph = nw = nh = 0; sized(); }
     void ask() { if (asked || !win || !front) return; asked = true; AChoreographer_postFrameCallback64(AChoreographer_getInstance(), [](int64_t ns, void* me) { ((App*)me)->tick(ns * 1e-6); }, this); }
     void tick(double ms) {
-        asked = false; if (!win || !front) return; ask(); /* (at once: a frame that runs long doesn't miss the refresh after) */
+        asked = false; if (!win || !front || lost) return; ask(); /* (at once: a frame that runs long doesn't miss the refresh after) */
         const double dt = last ? std::min(0.1, std::max(0.0, (ms - last) / 1e3)) : 1 / 60.0; last = ms; t += dt; frames++;
         std::vector<Touch> now_; { std::lock_guard<std::mutex> l(lock); now_.swap(touches); } for (auto& q : now_) { nTouch[q.what]++; if (q.what < 3) { at[0] = q.x; at[1] = q.y; } }
         Block* b = gBlock; { double v[NUMBERS]; const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->page.load(std::memory_order_acquire); take(v, b->in); std::atomic_thread_fence(std::memory_order_acquire); if (!(c & 1) && b->page.load(std::memory_order_relaxed) == c) memcpy(in, v, sizeof in); else torn++; if (own) gCopy.unlock(); } /* (caught in the middle of being written: last frame's do) */
@@ -113,6 +114,7 @@ struct App {
 #endif
         const bool goes = gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } if (goes) { sg_native_show(int64_t(ms * 1e6), 0); /* (shown as soon as it is done: held back to come at even times, pictures the GPU takes a whole frame's time over kept the window's few buffers, and the next ones waited to be begun: 1.499.0, on the tablet) */ sg_frame(nullptr, 0); shown(); } events();
         { const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->native.load(std::memory_order_relaxed); b->native.store(c + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); give(b->out, out); b->native.store(c + 2, std::memory_order_release); if (own) gCopy.unlock(); }
+        if (const uint32_t why = sg_native_lost()) { LOG("graphics lost: %u", why); sg_platform_context(1); { std::lock_guard<std::mutex> l(lock); lost = why; } done.notify_all(); return; } /* (Graphics.java) */
         SgStats s; sg_stats(&s); drawn += goes && s.rendered; if (goes && s.rendered) resized(); if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; } const double d[5] = { now() - t0, s.cpuMs, double(s.draws), double(s.triangles), double(!goes || s.rendered != 0) }; runDrew(d, s.gpuMs > 0 ? s.gpuMs : 0); if (goes && s.rendered) handed += (d[0] - handed) * 0.1; edges(runSmooth());
 #ifdef SKY_REC
         { double* q = REC.at; const auto set = [q](int k, double v) { q[k] = v; }; static const double from = now(); set(Rec::ms, now() - from); set(Rec::gap, gap); set(Rec::ours, d[0]); set(Rec::cpu, Rec::cpuNow() - cpu0); set(Rec::core, s.cpuMs); set(Rec::apply, s.applyMs); set(Rec::render, s.renderMs); set(Rec::corestats, s.statsMs); set(Rec::ready, f.draw); set(Rec::goes, goes); set(Rec::drew, goes && s.rendered); set(Rec::pending, s.gpuPending); set(Rec::behind, double(s.frame) - s.gpuDoneFrame); set(Rec::latency, s.gpuLatencyMs);
@@ -144,6 +146,15 @@ struct App {
 } A;
 }
 void* gameBorder() { return gBorder; }
+#ifdef SKY_LOSE
+#include <GLES3/gl31.h>
+/* a few triangles over the whole picture, each point of them a loop of a set length: some seconds' work, never without an end */
+static void tooMuch() {
+    const char* v = "#version 310 es\nvoid main(){ gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }", *q = "#version 310 es\nprecision highp float; uniform int n; out vec4 o; void main(){ float x = gl_FragCoord.x; for (int i = 0; i < n; i++) x = sin(x * 1.01 + float(i)); o = vec4(x); }";
+    const GLuint P = glCreateProgram(); for (int k = 0; k < 2; k++) { const GLuint s = glCreateShader(k ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER); glShaderSource(s, 1, k ? &q : &v, nullptr); glCompileShader(s); glAttachShader(P, s); } glLinkProgram(P); glUseProgram(P); glUniform1i(glGetUniformLocation(P, "n"), 60000);
+    glBindVertexArray(0); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST); for (int k = 0; k < 3; k++) glDrawArrays(GL_TRIANGLES, 0, 3); glFlush(); LOG("too much for the chip: sent, %x", glGetError());
+}
+#endif
 #define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
 JNI(void, start)(JNIEnv* E, jclass, jobject assets, jstring dir, jstring materials) {
     if (A.loop) return; const char *d = E->GetStringUTFChars(dir, 0), *m = E->GetStringUTFChars(materials, 0); sg_native_shaders((std::string(d) + "/shaders").c_str(), m); E->ReleaseStringUTFChars(dir, d); E->ReleaseStringUTFChars(materials, m);
@@ -152,6 +163,16 @@ JNI(void, start)(JNIEnv* E, jclass, jobject assets, jstring dir, jstring materia
 JNI(void, window)(JNIEnv* E, jclass, jobject surface, jint w, jint h) { ANativeWindow* n = surface ? ANativeWindow_fromSurface(E, surface) : nullptr; A.call([=] { A.window(n, w, h); }); }
 JNI(void, front)(JNIEnv*, jclass, jboolean on) { soundFront(on); A.call([=] { A.front = on; A.last = 0; if (on) A.ask(); }); }
 JNI(void, touch)(JNIEnv*, jclass, jint id, jint what, jfloat x, jfloat y, jlong ms) { std::lock_guard<std::mutex> l(A.lock); if (A.touches.size() < 4096) A.touches.push_back({ id, what, x, y, double(ms) }); }
+/* waits till the graphics are gone -> why */
+JNI(jint, lost)(JNIEnv*, jclass) { std::unique_lock<std::mutex> l(A.lock); A.done.wait(l, [] { return A.lost != 0; }); return jint(A.lost); }
+/* for a test, and in no player's app: they go. 1: as if; 2: the chip is given a picture that takes it seconds, for its driver to reset it */
+JNI(jboolean, lose)(JNIEnv*, jclass, jint how) {
+#ifdef SKY_LOSE
+    if (how == 1) sg_native_lose(); else sg_native_swapping([](void*, void*, uint32_t) { sg_native_swapping(nullptr); tooMuch(); }); return true;
+#else
+    return false;
+#endif
+}
 JNI(jstring, state)(JNIEnv* E, jclass) { std::string s; A.call([&] { s = A.says(); }); return E->NewStringUTF(s.c_str()); }
 /* the numbers' block: the shared one from now on (null: our own again, copied). It must stay mapped till the next call */
 JNI(void, share)(JNIEnv* E, jclass, jobject buffer) { Block* b = buffer && E->GetDirectBufferCapacity(buffer) >= jlong(sizeof(Block)) ? (Block*)E->GetDirectBufferAddress(buffer) : nullptr; A.call([=] { gBlock = b ? b : &gOwn; }); }
