@@ -63,6 +63,7 @@ struct Whole {
     Afoot* K = its<Afoot>(AFOOT); const bool foot = (int)in.mode == Eye::WALK; FL.EN = {}; FL.EN.shapes = in.built != 0; if (foot) K->look(E, A, id); else E.vehicle((int)in.mode, A); cam = E.out.at; vel = E.out.vel;
     if (Sight* S = its<Sight>(SIGHT)) { const double g = B && B->felt && !dead ? dot(B->f, unit(rot(in.up, {h.qx, h.qy, h.qz, h.qw}))) : 1; S->step(dead ? 0 : in.moved, g, in.suit != 0, in.shows != 0 && !dead); }
     if (F.rush) F.rush->step(in.dt, cam, V(h, v), h.airFx, in.rush != 0 && !dead);
+    { const bool in_ = h.sWet > 0.05 && cam.y < h.sTop - 0.1 && len(cam - V(h, x)) < 40; its<Weather>(WEATHER)->under = in_ ? h.sTop - cam.y : 0; }
     out.told = its<Weather>(WEATHER)->frame(in.dt, in.t, cam, vel); out.own = 0; if (Nav* N = its<Nav>(NAV)) out.own = N->fly(A, in.dt, in.lamps, in.fog);
     plOver(&P, in.over != 0 || (R && R->done != 0) || (L && L->done != 0)); P.ear = {cam, vel, in.inside, in.dt}; P.listen(A); if (Caller* C = its<Caller>(CALLER)) { C->nSaid = 0; C->can = (int)in.can; for (int i = 0; i < nDown && !dead; i++) C->landing(down[i]); C->frame(h, in.dt); } nDown = 0;
     if (Displays* L = its<Displays>(LIVE); L && in.inside != 0 && !dead) L->frame(A, in.dt, B && B->felt ? &B->f : 0, P.heard.wheelV, its<Movers>(MOVERS));
