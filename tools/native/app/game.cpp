@@ -16,6 +16,7 @@
 #include "figure.h"
 #include "placeHost.h"
 #include "skygfx.h"
+#include "../../../kern/farWater.h"
 #include "stageHost.h"
 #include <algorithm>
 #include <atomic>
@@ -253,7 +254,7 @@ static struct Game {
     }
     void world(const Frame& f) {
         game_worldIn(home); game_cuStep(near, eye[0], eye[1], eye[2]); const bool shade = game_ogShade(&shading, 2) != 0; const void* now = shade ? (const void*)(uintptr_t)game_ogLand()->shade : nullptr; game_worldIn(nullptr); Fx* flying = runFx(); if (now) fill(pic[SHADE][0], 0, side, side, now, size_t(side) * side * 4);
-        tell(f.ph, mine[1] > 0 ? mine[1] : 1); for (const char* q : { "world.patch", "world.detail" }) if (Shown* l = line(q)) l->v[0] = num(near); if (Shown* l = line("world.water")) { l->v[0] = 1 | 2 | (around[AR_LAKES] ? 16 : 0) | (streets ? 32 : 0); l->v[1] = streets; l->v[2] = around[AR_WATER]; } // (the plane, the core's shore, the lakes: kern/waters.h Sea G_*)
+        tell(f.ph, mine[1] > 0 ? mine[1] : 1); for (const char* q : { "world.patch", "world.detail" }) if (Shown* l = line(q)) l->v[0] = num(near); if (Shown* l = line("world.water")) { l->v[0] = SEA_PLANE | SEA_SHORE | (around[AR_LAKES] ? SEA_LAKES : 0) | (streets ? SEA_SQUARES : 0); l->v[1] = streets; l->v[2] = around[AR_WATER]; } // (the plane, the core's shore, the lakes: kern/farWater.h SeaPart)
         game_worldIn(home); const double slab = num(game_btSlab()); game_worldIn(nullptr); come(); /* (before they are told of this frame: one that has just come is drawn in it) */ clock = livingNow(*this, f); put("crowd", clock); land(f); city_(f); high = eye[1] > (high ? 8000 : 9000); { const double *b = wx("windBase"), *g = wx("gust"); for (Layer& l : L) { if (l.windy) { const bool port = l.name[0] == 'a' || l.name.compare(0, 6, "world.") == 0 && !l.low; const double v[5] = { f.t, b[0] + (port ? g[0] : 0), b[1] + (port ? g[1] : 0), b[2] + (port ? g[2] : 0), l.name == "world.pad.group" ? slab : 0 }; memcpy(l.line->v, v, sizeof v); } } }
         if (Shown* l = line("fx")) { l->v[0] = num(flying); memcpy(l->v + 1, wx("cLit"), 24); memcpy(l->v + 4, wx("cShade"), 24); } if (Shown* l = line("fx.flash")) { l->v[0] = num(flying); l->v[1] = *wx("night"); }
     }
