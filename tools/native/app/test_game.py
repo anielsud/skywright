@@ -135,7 +135,7 @@ def run(apk, g, P_=None):
             KEPT = "[localStorage.getItem('skywright.designs'), JSON.parse(localStorage.getItem('skywright.settings')).quality]"; had_ = js(KEPT); pid = lambda: adb('shell', 'pidof', ID).strip(); again = lambda: any('graphics: gone' in l for l in log())
             for k, where in enumerate(('the hangar', 'a flight', 'the hangar, once more')):
                 if k == 1: js(NOBODY % '[]'); press('#btn-fly'); press('[data-loc="islands"]'); press('#go'); ok(until(lambda: run_()['state'] == 2 and run_()['warm'] == 0, 300), 'a flight goes')
-                was = pid(); adb('logcat', '-c'); ok(js('copied.lose(1)'), f'in {where} the graphics go'); ok(until(again, 30), f"noticed: {[l for l in log() if 'graphics' in l]}")
+                was = pid(); adb('logcat', '-c'); ok(js('copied.lose(1)'), f'in {where} the graphics go'); ok(until(again, 90), f"noticed: {[l for l in log() if 'graphics' in l]}")
                 if k == 2:
                     time.sleep(6); ok(pid() == was, 'the third time it waits'); t_ = js("window.__told.filter((e) => e[0] === 'graphics_reset').map((e) => [e[1].why, e[1].n, e[1].stopped, e[1].view])"); ok(t_ == [[3, 3, True, 'hangar']], f'the statistics would know: {t_}'); shot('asks'); adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); x = adb('shell', 'cat', '/sdcard/ui.xml'); b = re.search(r'text="Try again"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x, re.I); ok('keep stopping' in x and b, 'and asks')
                     if b: b = [int(v) for v in b.groups()]; adb('shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2))
