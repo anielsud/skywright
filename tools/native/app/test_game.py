@@ -153,7 +153,7 @@ def run(apk, g, P_=None):
             adb('shell', 'input', 'swipe', x, y, x, str(int(y) + 130), '1500')
             if (r := run_())['at'][1] > y0 + 12 or r['dead']: break
         ok(r['at'][1] > y0 + 5 and not r['dead'], f"a pull on the stick: {r['at'][1] - y0:.1f} m up"); seen('climb')
-        h = until(lambda: (lambda h: h['peak'] > .003 and h)(H()), 15); ok(h and h['on'], f'it is heard: {h or H()}') # (speakerHost.cpp)
+        h = until(lambda: (lambda h: h['peak'] > .003 and h)(H()), 15); ok(h and h['on'] and h['loud'] > .001 and not h['dropped'], f'it is heard, its engine too, nothing told is lost: {h or H()}') # (speakerHost.cpp)
         # the report's picture
         u = js("copied.shot(960, 72)"); b = base64.b64decode(u.split(',')[1]) if ',' in u else b''; ok(b[:2] == b'\xff\xd8' and len(b) > 15000, f'a picture for a report: {len(b)} bytes'); P_ and open(f'{P_}/report.jpg', 'wb').write(b)
         # paused by the back button, and on again; by leaving the app
