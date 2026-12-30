@@ -61,7 +61,7 @@ const audio = new Audio(); audio.setMix(settings.mix); audio.callouts = settings
 // what's over the picture in a flight, and the controls
 const hud = new HUD($('#hud')), gvis = new GVision($('#flight-ui')); // (gvis: the haze of heavy g in the cockpit view: gvision.js)
 const onAction = (a) => { audio.init(); fly.act([...ACTS, 'report'].indexOf(a)); }; // (a button's press; a key's the game has already: it's told so sound can start)
-const controls = new Controls($('#touch-root'), onAction, { wake: () => audio.init(), pressed: () => audio.init() });
+const controls = new Controls($('#touch-root'), onAction, { wake: () => audio.init(), pressed: () => audio.init(), settings });
 controls.invert = settings.invert; controls.setMode(settings.controlMode); controls.view(canvas);
 const net = new Net({ hud, audio: { play: (what) => game.sound(what) }, LS, design: () => game.code(yard.design), partsOf: (code) => game.partsOf(code), placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
 

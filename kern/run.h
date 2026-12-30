@@ -208,7 +208,7 @@ struct Sortie {
   double land[6]; // (the challenge's landing: crashed, score, sink m/s, off the centreline, from the aim, on the runway)
 
   // ---- a step of the flight. dt: s -> whether it's flown (else it's paused)
-  bool step(double d) { Controls& C = *border::controlsOf(*B); if (!flying() || why != 0) { C.idle(d); return false; } dt = d; C.step(d); const int n = (int)C.out[12]; for (int i = 0; i < n; i++) border::pressed(*B, (int)C.out[13 + i]); return true; }
+  bool step(double d) { Controls& C = *border::controlsOf(*B); if (!flying() || why != 0) { if (C.idle(d) && flying()) border::pressed(*B, Controls::PAUSE); return false; } dt = d; C.step(d); const int n = (int)C.out[12]; for (int i = 0; i < n; i++) border::pressed(*B, (int)C.out[13 + i]); return true; }
   // what a step came to, right after it (the events from a to b of the World's), in its module. first: the vehicle's and the traffic's, else the camera's and what's heard
   void saw(Whole& R, const Vehicle& A, int a, int b, bool first) {
     const Head& h = A.h; Play& Pl = *R.its<Play>(Whole::PLAY); const bool inside = R.in.inside != 0; const V3 x = V(h, x); time = Pl.out.t;
