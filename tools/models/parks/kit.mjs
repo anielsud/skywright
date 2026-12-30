@@ -269,12 +269,12 @@ export class Site {
     this.quad(Pn, back[1], back[0], back[3], back[2], col(0x2c2c2c), null, dir.clone().negate());
     if (!hang) for (const s of [-1, 1]) this.box(Pn, p.x + along.x * s * w * 0.4, p.y, p.z + along.z * s * w * 0.4, 0.15, y0 + h * 0.5 - p.y, 0.15, 0, col(0x55585e));
   }
-  // a flag on a pole (the theme's: a pennant, or a Swiss flag with a cowbell under it), flying: a ripple runs down it, deeper towards its end
+  // a flag on a pole (the theme's: a pennant, or a Swiss flag with a cowbell under it), flying: a ripple runs down it, deeper towards its end (U, R: where the cloth is cut: at the cross's edges)
   flag(p, c) {
     const Pn = this.G.paint, h = 5.5, y = p.y || 0, a0 = this.rnd() * 6; this.cyl(Pn, p.x, y, p.z, 0.05, 0.035, h, 6, col(0xdddddd), false); this.cyl(Pn, p.x, y + h, p.z, 0.07, 0.02, 0.12, 6, col(0xd8b45a));
-    const cow = this.T.flag === 'cowbell', w = cow ? 1.4 : 1.9, H = cow ? 1.4 : 1.05, n = cow ? 10 : 7, at = (u, v) => V(p.x + 0.04 + u * w * 0.97, y + h - 0.08 - (cow ? v * H : H * (0.5 * u * 0.9 + v * (1 - u * 0.94))) - 0.1 * u * u, p.z + 0.13 * u * Math.sin(a0 + u * 5.2 + v * 0.7));
-    const red = col(0xd52b1e), wht = col(0xf4f4f4), m = cow ? 10 : 2, cross = (i, k) => { const u = Math.abs((i + 0.5) / n - 0.5), v = Math.abs((k + 0.5) / m - 0.5); return Math.min(u, v) < 0.1 && Math.max(u, v) < 0.35; };
-    for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) { const u0 = i / n, u1 = (i + 1) / n, v0 = k / m, v1 = (k + 1) / m, q = [at(u0, v1), at(u1, v1), at(u1, v0), at(u0, v0)], k0 = cow ? (cross(i, k) ? wht : red) : c, f = faceN(q[0], q[1], q[2]); this.quad(Pn, ...q, k0, null, f); this.quad(Pn, ...q, k0, null, f.clone().negate()); }
+    const cow = this.T.flag === 'cowbell', w = cow ? 1.4 : 1.9, H = cow ? 1.4 : 1.05, U = cow ? [0, 0.15, 0.275, 0.4, 0.6, 0.725, 0.85, 1] : Array.from({ length: 8 }, (_, i) => i / 7), R = cow ? [0, 0.15, 0.4, 0.6, 0.85, 1] : [0, 0.5, 1], at = (u, v) => V(p.x + 0.04 + u * w * 0.97, y + h - 0.08 - (cow ? v * H : H * (0.5 * u * 0.9 + v * (1 - u * 0.94))) - 0.1 * u * u, p.z + 0.13 * u * Math.sin(a0 + u * 5.2 + v * 0.7));
+    const red = col(0xd52b1e), wht = col(0xf4f4f4), cross = (i, k) => { const u = Math.abs((U[i] + U[i + 1]) / 2 - 0.5), v = Math.abs((R[k] + R[k + 1]) / 2 - 0.5); return Math.min(u, v) < 0.1 && Math.max(u, v) < 0.35; };
+    for (let i = 0; i < U.length - 1; i++) for (let k = 0; k < R.length - 1; k++) { const u0 = U[i], u1 = U[i + 1], v0 = R[k], v1 = R[k + 1], q = [at(u0, v1), at(u1, v1), at(u1, v0), at(u0, v0)], k0 = cow ? (cross(i, k) ? wht : red) : c, f = faceN(q[0], q[1], q[2]); this.quad(Pn, ...q, k0, null, f); this.quad(Pn, ...q, k0, null, f.clone().negate()); }
     // the cowbell on its strap, hanging from the pole's crossbar
     if (cow) { this.box(Pn, p.x + 0.35, y + h - H - 0.75, p.z, 0.06, 0.75, 0.06, 0, col(0x6a3a1a)); this.cyl(Pn, p.x + 0.35, y + h - H - 1.25, p.z, 0.2, 0.12, 0.5, 8, col(0xb08a3a)); }
   }
