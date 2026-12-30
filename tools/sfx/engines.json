@@ -1,0 +1,61 @@
+{
+"_doc": "Engine loops played in step (tools/sfx/engines.py). id: Freesound; look: the stretch its pulse is followed through, between lo and hi Hz; from, to: the piece used; pulses: how many of the pulses followed make one cycle (what the pieces of a voice are lined up by). loose: no beat to keep (turbines).",
+"piston": {"pulses": 2, "harm": 6, "steady": true, "most": 0.05, "pieces": [
+  {"name": "eng_piston_1", "id": 141519, "look": [5, 25], "lo": 30, "hi": 45, "harm": 12, "from": 8.5, "to": 13},
+  {"name": "eng_piston_2", "id": 614788, "look": [0, 60], "lo": 45, "hi": 110, "from": 4.5, "to": 8.5},
+  {"name": "eng_piston_3", "id": 614788, "look": [0, 60], "lo": 45, "hi": 110, "from": 19.4, "to": 23.4}]},
+"piston_in": {"pulses": 2, "harm": 6, "pieces": [{"name": "eng_piston_in", "id": 444354, "look": [60, 100], "lo": 60, "hi": 100, "from": 72, "to": 77}]},
+"radial": {"pulses": 1, "harm": 18, "win": 0.4, "smooth": 150, "pieces": [
+  {"name": "eng_radial_1", "id": 143556, "look": [8.5, 17], "lo": 22, "hi": 33, "pulses": 3, "harm": 10, "from": 10.5, "to": 15.5},
+  {"name": "eng_radial_2", "id": 142898, "look": [21, 30], "lo": 10, "hi": 15, "from": 23.5, "to": 27.5},
+  {"name": "eng_radial_3", "id": 142898, "look": [35, 74], "lo": 13, "hi": 19, "from": 63, "to": 68},
+  {"name": "eng_radial_4", "id": 142898, "look": [35, 74], "lo": 13, "hi": 19, "from": 49, "to": 53}]},
+"turboprop": {"pulses": 4, "harm": 6, "pieces": [
+  {"name": "eng_turboprop_1", "id": 478218, "look": [2, 23], "lo": 55, "hi": 78, "smooth": 200, "from": 8, "to": 14},
+  {"name": "eng_turboprop_2", "id": 502670, "look": [3, 11], "lo": 85, "hi": 145, "from": 6.1, "to": 9.6, "bass": -9}]},
+"turboprop_in": {"bass": -18, "pulses": 4, "harm": 6, "pieces": [
+  {"name": "eng_turboprop_in1", "id": 399371, "look": [50, 158], "lo": 50, "hi": 90, "from": 138, "to": 143},
+  {"name": "eng_turboprop_in2", "id": 399371, "look": [50, 158], "lo": 50, "hi": 90, "from": 85, "to": 90}]},
+"rotor": {"pulses": 1, "harm": 14, "win": 0.5, "smooth": 200, "pieces": [
+  {"name": "eng_rotor_1", "id": 187681, "look": [0, 6.3], "lo": 15, "hi": 21, "from": 0.2, "to": 6.1, "fade": 1.4}]},
+"rotor_in": {"pulses": 1, "harm": 18, "smooth": 200, "pieces": [
+  {"name": "eng_rotor_cabin", "id": 438593, "look": [18, 34], "lo": 11, "hi": 13, "from": 20, "to": 29}]},
+"jet": {"loose": true, "pieces": [
+  {"name": "eng_jet_1", "id": 104883, "from": 0.4, "to": 5.8},
+  {"name": "eng_jet_2", "id": 104883, "from": 7.6, "to": 11.4},
+  {"name": "eng_jet_3", "id": 104883, "from": 12.2, "to": 18.6},
+  {"name": "eng_jet_ab", "id": 104883, "from": 20.5, "to": 27.5}]},
+"fan": {"loose": true, "pieces": [
+  {"name": "eng_fan_1", "id": 817123, "from": 64, "to": 72},
+  {"name": "eng_fan_2", "id": 661160, "from": 3, "to": 11}]},
+"dirtbike": {"pulses": 1, "harm": 8, "pieces": [
+  {"name": "eng_dirtbike_1", "id": 414263, "look": [0, 8], "lo": 15, "hi": 40, "from": 1, "to": 7.3, "live": true},
+  {"name": "eng_dirtbike_2", "id": 148855, "look": [15.2, 21.2], "lo": 30, "hi": 175, "from": 19.4, "to": 20.8},
+  {"name": "eng_dirtbike_3", "id": 148855, "look": [15.2, 21.2], "lo": 30, "hi": 175, "from": 17.9, "to": 19.3},
+  {"name": "eng_dirtbike_4", "id": 148854, "look": [6, 11.8], "lo": 75, "hi": 160, "from": 6.6, "to": 9.1},
+  {"name": "eng_dirtbike_5", "most": 0.2, "lines": 0.55, "id": 148854, "look": [6, 11.8], "lo": 75, "hi": 160, "from": 9.7, "to": 11.6}]},
+"sportbike": {"pulses": 4, "harm": 6, "smooth": 80, "pieces": [
+  {"name": "eng_sportbike_1", "id": 734120, "look": [352, 366], "lo": 35, "hi": 46, "harm": 8, "from": 355.5, "to": 360},
+  {"name": "eng_sportbike_2", "id": 734120, "look": [312, 323], "lo": 55, "hi": 90, "from": 317.4, "to": 322.2},
+  {"name": "eng_sportbike_3", "id": 734120, "look": [298, 305], "lo": 95, "hi": 140, "from": 299.5, "to": 303.6},
+  {"name": "eng_sportbike_4", "id": 734120, "look": [180, 270], "lo": 9, "hi": 65, "pulses": 1, "harm": 14, "win": 0.3, "from": 240, "to": 245},
+  {"name": "eng_sportbike_5", "most": 0.2, "lines": 0.55, "id": 734120, "look": [180, 270], "lo": 9, "hi": 65, "pulses": 1, "harm": 14, "win": 0.3, "from": 199.8, "to": 202.4}]},
+"v8": {"pulses": 1, "harm": 16, "win": 0.35, "smooth": 80, "pieces": [
+  {"name": "eng_v8_1", "id": 512703, "look": [4, 11.6], "lo": 40, "hi": 54, "pulses": 8, "harm": 5, "from": 5, "to": 11},
+  {"name": "eng_v8_2", "id": 391671, "look": [59.5, 67], "lo": 80, "hi": 115, "pulses": 8, "harm": 5, "from": 61, "to": 65},
+  {"name": "eng_v8_3", "id": 512703, "look": [13, 19], "lo": 18, "hi": 25, "from": 14.5, "to": 18.3},
+  {"name": "eng_v8_4", "most": 0.2, "lines": 0.55, "id": 512703, "look": [25, 31], "lo": 25, "hi": 33, "from": 27, "to": 30.4}]},
+"outboard": {"pulses": 1, "harm": 12, "smooth": 200, "live": true, "pieces": [
+  {"name": "eng_outboard_1", "id": 637202, "look": [8, 89], "lo": 20, "hi": 40, "from": 85.2, "to": 87.6},
+  {"name": "eng_outboard_2", "id": 637202, "look": [8, 89], "lo": 20, "hi": 40, "from": 12, "to": 18},
+  {"name": "eng_outboard_3", "id": 257730, "look": [2, 60], "lo": 60, "hi": 85, "pulses": 2, "harm": 8, "from": 20, "to": 28}]},
+"inboard": {"pulses": 2, "harm": 8, "smooth": 100, "pieces": [
+  {"name": "eng_inboard_1", "id": 454195, "look": [12, 38], "lo": 7, "hi": 11, "pulses": 1, "harm": 14, "smooth": 200, "from": 14, "to": 19},
+  {"name": "eng_inboard_2", "id": 435436, "look": [17, 59], "lo": 40, "hi": 95, "from": 21, "to": 25.5},
+  {"name": "eng_inboard_3", "id": 435436, "look": [17, 59], "lo": 40, "hi": 95, "from": 50, "to": 55}]},
+"jetski": {"pulses": 1, "harm": 8, "live": true, "pieces": [
+  {"name": "eng_jetski_1", "id": 212441, "look": [0.4, 3.1], "lo": 22, "hi": 36, "from": 0.8, "to": 2.9},
+  {"name": "eng_jetski_2", "id": 212441, "look": [14.6, 16.6], "lo": 38, "hi": 60, "from": 14.9, "to": 16.4},
+  {"name": "eng_jetski_3", "id": 212441, "look": [6, 12.4], "lo": 50, "hi": 80, "from": 6.5, "to": 8.8},
+  {"name": "eng_jetski_4", "most": 0.2, "lines": 0.55, "id": 212441, "look": [6, 12.4], "lo": 50, "hi": 80, "from": 9, "to": 11.1}]}
+}

@@ -30,7 +30,7 @@ function seconds(name) {
 
 // ---- a speaker, with recordings of its own (each a hiss, or for a loop a hum: Node can't open the real ones), and what was said to it written down
 const RATE = 48000, TO = { row: 0, shot: 1, burst: 2, tone: 3, sweep: 4, start: 10, stop: 11, bird: 12, boom: 13, far: 14, mix: 20, quiet: 21, flight: 22, over: 23 };
-const AT = { lp: 9, air: 12, beds: 44, eng: 74, shore: 704, world: 709 }, ROW = 45, BEDS = ['wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop'];
+const AT = { lp: 9, air: 12, beds: 44, eng: 74, shore: 802, world: 807 }, ROW = 52, BEDS = ['wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop'];
 let MODULE = null;
 export class Speaker {
   constructor() {
@@ -47,7 +47,7 @@ const rms = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length), dB = 
 // what a message is about, by name
 function namesOf(m) {
   if (m[0] === TO.shot || m[0] === TO.far) return [NAMES[m[1]]]; if (m[0] !== TO.row) return [Object.keys(TO).find((k) => TO[k] === m[0]) || `kind ${m[0]}`];
-  const x = m.slice(1), out = BEDS.filter((_, i) => x[AT.beds + 2 * i] > 0); VOICES.forEach((v, k) => { const r = x.slice(AT.eng + k * ROW, AT.eng + (k + 1) * ROW); if (r[0] && r[21] > 0) out.push(v); }); for (let k = 0; k < 12; k++) if (x[AT.world + k * 15 + 1]) out.push(CLIPS[x[AT.world + k * 15 + 2]]); return out;
+  const x = m.slice(1), out = BEDS.filter((_, i) => x[AT.beds + 2 * i] > 0); VOICES.forEach((v, k) => { const r = x.slice(AT.eng + k * ROW, AT.eng + (k + 1) * ROW); if (r[0] && r[27] > 0) out.push(v); }); for (let k = 0; k < 12; k++) if (x[AT.world + k * 15 + 1]) out.push(CLIPS[x[AT.world + k * 15 + 2]]); return out;
 }
 const Q = (m) => m.map((x) => (Number.isNaN(x) ? 'n' : Math.round(x * 1e5) / 1e5)).join();
 // the page's audio with that for its speaker, allowed to play
@@ -126,7 +126,7 @@ async function hear(tape, how, o = {}) {
     if (!o.noInit) started(audio);
     const frame = () => { audio.tell(); link.frame(); audio.frame(); }; for (let k = 0; k < 12; k++) frame(); // (as main.js has a frame) (the menus: the game hears what's loaded)
     const begin = () => { const flight = audio.newFlight(!!r.air); sounds.begin(flight, !!r.air, world, T); };
-    globalThis.setTimeout = (f, ms) => { const t = { at: CLOCK.now + ms / 1000, f }; timers.push(t); return t; }; globalThis.clearTimeout = (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); };
+    globalThis.setTimeout = (f, ms) => { const t = { at: CLOCK.now + ms / 1000, f, ref: () => t, unref: () => t }; /* (Node's own code may be given one: it asks for unref) */ timers.push(t); return t; }; globalThis.clearTimeout = (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); };
     begin();
     const T_ = { audio, ac, sounds, link, begin, cam };
     for (let i = 0; i < frames.length + (o.tail || 0); i++) {
@@ -193,15 +193,20 @@ export async function runCase(c, { presets }) {
 
 // ---- the speaker alone
 function speaker(ok) {
-  const row = () => { const x = Array(917).fill(0); x[5] = -1; x[7] = 1; x[AT.lp] = 20000; x[AT.air + 5] = 8; x[AT.air + 22] = NaN; for (let i = 0; i < 15; i++) x[AT.beds + 2 * i + 1] = NaN; x[AT.shore + 3] = 20000; x[AT.shore + 4] = 1; return x; };
-  const put = (x, at, v) => { v.forEach((q, i) => { x[at + i] = q; }); return x; }, engine = (x, out = 3.6) => put(x, AT.eng, [1, 2, 1, 1, 0.03, 0, 0, 8, 12, 8 / 343, 20000, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, out, 0.1]), car = (x, d, side = 0, gen = 1) => put(x, AT.world, [gen, 1, CLIPS.indexOf('veh_road'), -1, side, 0, -d, d / 343, 20000, 1.5, 0.08, 1, 1, 1, 1]);
+  const row = () => { const x = Array(1015).fill(0); x[5] = -1; x[7] = 1; x[AT.lp] = 20000; x[AT.air + 5] = 8; x[AT.air + 22] = NaN; for (let i = 0; i < 15; i++) x[AT.beds + 2 * i + 1] = NaN; x[AT.shore + 3] = 20000; x[AT.shore + 4] = 1; return x; };
+  const put = (x, at, v) => { v.forEach((q, i) => { x[at + i] = q; }); return x; }, engine = (x, out = 3.6) => put(x, AT.eng, [1, 2, 1, 1, 0.03, 0, 0, 8, 12, 8 / 343, 20000, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, out, 0.1, 20000]), car = (x, d, side = 0, gen = 1) => put(x, AT.world, [gen, 1, CLIPS.indexOf('veh_road'), -1, side, 0, -d, d / 343, 20000, 1.5, 0.08, 1, 1, 1, 1]);
   const play = (x, s = 1) => { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(x); S.run(1.5); return { S, x: S.run(s) }; };
-  ok('its row is as long as the border’s', new Speaker().E.skRow() === 917, new Speaker().E.skRow()); ok('its own clips are numbered as the page has them', new Speaker().E.skOwn() === OWN_CLIPS.at, OWN_CLIPS.at);
+  ok('its row is as long as the border’s', new Speaker().E.skRow() === 1015, new Speaker().E.skRow()); ok('its own clips are numbered as the page has them', new Speaker().E.skOwn() === OWN_CLIPS.at, OWN_CLIPS.at);
   ok('with nothing to play it is silent', rms(play(row()).x) < 1e-6);
   const near = dB(play(car(row(), 10)).x), far = dB(play(car(row(), 100)).x); ok('ten times as far: some 20 dB quieter', near - far > 17 && near - far < 23, `${near.toFixed(1)}, ${far.toFixed(1)}`);
   const alone = play(car(row(), 200)).S.voices(), beside = play(engine(car(row(), 200))).S.voices(), close = play(engine(car(row(), 10), 0.5)).S.voices(); ok('a far car is heard when it is quiet, and not made at all beside a running engine', alone === 1 && beside === 0 && close === 1, `${alone}, ${beside}, ${close}`);
   { const { x } = play(car(row(), 1, 10)), l = rms(x.filter((_, i) => i % 2 === 0)), r = rms(x.filter((_, i) => i % 2)); ok('what is on the right is in the right ear', r > 3 * l && l > 0, `${l.toFixed(4)}, ${r.toFixed(4)}`); }
   { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(engine(row())); S.run(1); const on = rms(S.run(0.3)); S.tell(TO.quiet); S.run(0.6); S.run(3); const off = rms(S.run(0.3)); ok('hushed: it falls silent, its echo too', on > 0.01 && off < on / 1000, `${on.toFixed(4)}, ${off.toExponential(1)}`); }
+  { // a recorded engine's pieces keep in step: two of the piston's, 30 and 40 cycles a second, played at what makes them both 35, then swept up and back; each alone, and both: one on top of the other all the time, not in and out
+    const HZ = [30, 40], S = new Speaker(), E = S.E; HZ.forEach((hz, k) => { const id = CLIPS.lastIndexOf(`eng_piston_${k + 1}`), n = RATE, at = E.skRoom(S.p, id, n); new Int16Array(E.memory.buffer, at, n).set(Int16Array.from({ length: n }, (_, i) => 8000 * Math.sin(2 * Math.PI * hz * 6 * i / n))); E.skClip(S.p, id, n); });
+    const at = (hz, both, off = 1) => { const x = engine(row(), 1); for (let i = 0; i < 8; i++) { x[AT.eng + 11 + i] = i < both ? 1 : 0; x[AT.eng + 19 + i] = i < 2 ? hz / HZ[i] * (i ? off : 1) : 1; } return x; };
+    const swept = (off) => { S.row(at(35, 1)); S.run(4); const one = rms(S.run(0.2)); let least = 9; for (let i = 0; i < 80; i++) { S.row(at(35 + 12 * Math.sin(i / 12), 2, off)); const l = rms(S.run(0.1)); if (i > 4) least = Math.min(least, l / one); } return least; };
+    S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); const good = swept(1), bad = swept(1.01); ok('an engine’s pieces stay in step as its revs change', good > 1.6, good.toFixed(2)); ok('(and out of step it would be heard)', bad < 1, bad.toFixed(2)); }
   { // passing by at 60 m/s, and the volumes, the loudness and the place changing: no step from a sample to the next that the sound itself hasn't
     const S = new Speaker(), steps = (x) => { let m = 0; for (let i = 4; i < x.length; i += 2) m = Math.max(m, Math.abs(x[i] - 2 * x[i - 2] + x[i - 4])); return m; }; S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(engine(car(row(), 3), 0.3)); S.run(1); const still = steps(S.run(0.5)); let moving = 0;
     for (let i = 0; i < 60; i++) { S.row(engine(car(row(), 3, -60 + i * 2), i % 20 < 10 ? 0.3 : 0.1)); if (i % 15 === 0) S.tell(TO.mix, 1, i % 2 ? 1 : 0.5, 1, 1); moving = Math.max(moving, steps(S.run(1 / 30))); } ok('nothing clicks as it moves and changes', moving < still * 2.5, `${still.toFixed(4)}, ${moving.toFixed(4)}`); }
@@ -239,6 +244,10 @@ function lists(ok) {
   ok('the engine voices are the same', voices.join() === VOICES.join(), voices.join());
   for (const n of CLIPS.filter(Boolean)) seconds(n);
   ok('every clip named is there', true);
+  { // the recorded engines (kern/engines.h): each piece's cycles a second are its recording's, which is whole cycles long
+    const src = readFileSync(`${REPO}kern/engines.h`, 'utf8'), index = JSON.parse(readFileSync(`${REPO}assets/sfx/index.json`, 'utf8')), all = [...src.matchAll(/PIECE\(SC_(\w+), ([\d.]+),/g)], wrong = all.filter(([, n, hz]) => index[n]?.hz !== Number(hz)).map((m) => m[1]);
+    const cut = all.filter(([, n, hz]) => { const c = index[n].dur * Number(hz); return Math.abs(c - Math.round(c)) > 0.02 || Math.abs(seconds(n) - index[n].dur) > 0.001; }).map((m) => m[1]);
+    ok('the engines’ pieces turn as fast as is written', all.length > 30 && !wrong.length, wrong.join() || all.length); ok('and are whole cycles long', !cut.length, cut.join()); }
   const table = h.slice(h.indexOf('ENG_SEQ[EV_KINDS] = {') + 21, h.indexOf('// Each kind')).match(/\{[^{}]*\}/g).map((row) => row.slice(1, -1).split(',').map((s) => s.trim()));
   ok('a row a voice', table.length === VOICES.length, table.length);
   table.forEach((row, k) => {

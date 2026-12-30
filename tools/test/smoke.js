@@ -100,7 +100,7 @@ export async function tour({ frames: n = 2, more = 3 } = {}) {
 export function motorVoice(ac = S.F?.ac) {
   const N = S.audio.link?.P.sound, e = ac?.parts.find((p) => p.alive && p.engine && isMotor(p.engine.sound));
   if (!e || !N) return { kind: null, engines: ac ? ac.parts.filter((p) => p.engine).map((p) => p.engine.sound).join(', ') : '' };
-  const kind = e.engine.sound, r = N.eng.subarray(VOICES.indexOf(kind) * 45); return { kind, goal: r[0] ? r[21] : 0, state: r[0] ? 'on' : 'off' };
+  const kind = e.engine.sound, r = N.eng.subarray(VOICES.indexOf(kind) * (N.eng.length / VOICES.length)); return { kind, goal: r[0] ? r[27] : 0 /* (kern/sound.h E_OUT) */, state: r[0] ? 'on' : 'off' };
 }
 // [[name, ok, detail]]: audible at full power (smoke.py's 0.01 floor), its engine running (not 'off' or stopping)
 export function motorChecks(m) {
