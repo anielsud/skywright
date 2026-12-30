@@ -6,7 +6,7 @@
 #define INPUT_SHOWS(X, R) X(thr) X(pct) X(rud) X(rudX) X(live) X(sx) X(sy) X(kx) X(ky) X(held)
 #define INPUT_TELLS(X, F) F(act)
 #define INPUT_TAKES(X, R)
-#define INPUT_HEARS(X, F) X(key) X(blur) X(lift) X(area) X(finger) X(wheel) X(pad) X(bind) X(padHow) X(tilt) X(how) X(calibrate)
+#define INPUT_HEARS(X, F) X(key) X(blur) X(lift) X(area) X(finger) X(wheel) X(pad) X(tilt) X(how) X(calibrate) X(bind) X(padHow)
 SECTION(Input, INPUT, 1, 0)
 static_assert(Input::SHOWS == 10); // (game::Controls::show writes them in this order)
 // the controls there are: made the first time they're asked for, and kept as long as the game is
