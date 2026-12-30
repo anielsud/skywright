@@ -23,7 +23,7 @@ struct Choice { int start, spawn; bool site, park, wpark; int at; };
 static Choice choose(const Veh& v, const Cfg& c, const Place& w) {
   // cars and bikes have their own start choices, the stunt park by default; an amphibian may pick a boat's start instead, and then starts as a boat does
   const bool afloatStart = v.car && v.boat && !v.heli && (c.landStart == MARINA || c.landStart == WATER), land = v.car && !v.heli && !afloatStart;
-  int start = land ? (isLandStart(c.landStart) ? c.landStart : PARK) : afloatStart ? c.landStart : v.boat ? (c.boatStart == MARINA || c.boatStart == WATERPARK || c.boatStart == WATER || c.boatStart == RUNWAY ? c.boatStart : MARINA) : c.start;
+  int start = land ? (isLandStart(c.landStart) || c.landStart == RUNWAY ? c.landStart : PARK) : afloatStart ? c.landStart : v.boat ? (c.boatStart == MARINA || c.boatStart == WATERPARK || c.boatStart == WATER || c.boatStart == RUNWAY ? c.boatStart : MARINA) : c.start;
   if (c.landing && !v.boat) start = APPROACH;
   else if (start == WATER || (start == RUNWAY && v.floats && !v.gearOK)) start = WATER;
   if (start == RUNWAY && !v.hasEngine && !v.boat) start = AIR;

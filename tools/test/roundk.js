@@ -29,9 +29,9 @@ const RUNS = [
   { id: 'a car down the street', twice: true, car: 'Dune Buggy', world: 'nyc', n: 500, c: (i) => on({ gas: 1, roll: wave(i, 50, 0.6) }), need: { moved: 200 } },
   { id: 'a bike ridden hard', car: 'Sport Bike', world: 'islands', n: 500, c: (i) => on({ gas: i % 170 < 110 ? 1 : 0, brake: i % 170 < 110 ? 0 : 1, roll: wave(i, 30, 1) }), need: { moved: 200 } },
   // on foot. does: what is done before a frame (f: the flight; D: out, in_, fix, off (a part of it)); then the stick's: walkX, walkY (from the camera's heading), run
-  { id: 'out, about, mended and off again', car: 'Dune Buggy', world: 'islands', n: 1000, at: arch,
+  { id: 'out, about, mended and off again', car: 'Dune Buggy', world: 'islands', n: 1000, at: (w) => [V(w.runway.x, 0, 0), 0],
     does: (i, f, D) => { if (i === 40) D.out(4); if (i === 420) D.off(2); if (i === 720) D.fix(); if (i === 850) D.in_(); if (f.onFoot && [90, 200, 260, 300].includes(i)) f.jump = true; }, c: (i, f) => (i < 420 ? { walkX: wave(i, 25, 0.7), walkY: i % 90 < 70 ? 1 : 0, run: i % 200 > 90 } : i < 850 ? { ...to(f, f.ac.x, 1), run: i < 600 } : on({ gas: 1, roll: 0.3 })), need: { steps: 15, walked: 200, fixed: 1, ratchet: 4, near: 40, mends: 5, spot: 20, moved: 100 } },
-  { id: 'over ramps and off them', car: 'Dune Buggy', world: 'islands', n: 1200, at: arch, does: (i, f, D) => { if (i === 10) D.ahead(8); if (f.onFoot && i % 77 === 0) f.jump = true; }, c: (i, f) => ({ ...to(f, f.ac.x.clone().addScaledVector(f.ac.forward, 600), 1), run: true }), need: { steps: 60, walked: 600, rose: 3 } },
+  { id: 'over ramps and off them', car: 'Dune Buggy', world: 'islands', n: 1200, at: lane, does: (i, f, D) => { if (i === 10) D.ahead(8); if (f.onFoot && i % 77 === 0) f.jump = true; }, c: (i, f) => ({ ...to(f, f.ac.x.clone().addScaledVector(f.ac.forward, 600), 1), run: true }), need: { steps: 60, walked: 600, rose: 3 } },
   { id: 'driven through a crowd', car: 'Dune Buggy', world: 'nyc', n: 600, crowd: true, at: (w) => street(w), c: (i, f) => on({ gas: f.ac.v.length() < 11 ? 0.8 : 0, roll: at_(f) }), need: { hit: 2, fell: 100, upAgain: 1, moved: 200 } },
   { id: 'on foot into a crowd', car: 'Dune Buggy', world: 'nyc', n: 700, crowd: true, at: (w) => street(w), does: (i, f, D) => { if (i === 5) D.out(7); }, c: (i, f) => ({ ...to(f, someone(f), 1), run: i % 500 < 420 }), need: { hit: 1, fell: 100, upAgain: 1, steps: 30, walked: 200 } },
   { id: 'in front of a car', car: 'Dune Buggy', world: 'nyc', n: 520, at: (w) => street(w), does: (i, f, D) => { if (i === 5) D.out(); if (i === 30) D.car(); }, c: (i) => ({ walkX: 0, walkY: i > 400 ? 1 : 0 }), need: { knocked: 1, fell: 100 } },
@@ -42,7 +42,8 @@ const RUNS = [
   { id: 'into the ground', twice: true, car: 'Kestrel', world: 'islands', n: 420, from: (ac, env) => ac.spawn(env, V(900, 0, 600), 0.6, { air: true, alt: 260, speed: 200, pitch: -1.2 }), c: () => on({ throttle: 1 }), need: { shaken: 1, over: 1 } },
 ];
 // the stick towards a place, from the way the camera faces; the nearest of the crowd to who's on foot; the start of a street by Times Square, with the crowd's people there; and along it, at whoever is in front
-function arch(w) { const s = w.landStart('park'); return [(s.at ? s.at(0) : s.pos).clone(), s.heading]; }
+/* (on the stunt park's third lane, before its jumps, along it) */
+function lane(w) { const P = w.stunts.park, x = -40, z = -20; return [V(P.O.x + x * P.cs + z * P.sn, P.O.y, P.O.z - x * P.sn + z * P.cs), Math.atan2(-P.cs, P.sn)]; }
 function to(f, p, k) { const w = f.walker; if (!w || !p) return {}; const a = Math.atan2(-(p.x - w.x.x), -(p.z - w.x.z)) - f.rig.walkYawNow(); return { walkX: -Math.sin(a) * k, walkY: Math.cos(a) * k }; }
 const nearest = (f, x, ok = () => true) => f.world.crowd.around(x.x, x.z, 60).filter(ok).sort((a, b) => Math.hypot(a.x - x.x, a.z - x.z) - Math.hypot(b.x - x.x, b.z - x.z))[0];
 const someone = (f) => (f.walker ? nearest(f, f.walker.x) : null);
