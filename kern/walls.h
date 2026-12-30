@@ -46,7 +46,7 @@ struct Walled : Kit {
   struct Photo { float q[4][4]; u32 pic[4]; };
   void photoFar(u32 m, Photo& had, const Photo& p) {
     namespace P = par::far_city_low; bool pics = false; for (int k = 0; k < 4; k++) pics = pics || had.pic[k] != p.pic[k]; if (!pics && !differ(had.q[0], p.q[0], 16)) return; had = p;
-    if (pics) { tex(m, P::satHi, p.pic[0], p.pic[1]); tex(m, P::satFar, p.pic[2], p.pic[3]); } put3(m, P::satHiR, p.q[0][0], p.q[0][1], p.q[0][2]); put3(m, P::satFarR, p.q[1][0], p.q[1][1], p.q[1][2]); put4(m, P::photo, p.q[2]); put(m, P::walls, p.q[3][0], p.q[3][1]);
+    if (pics) { tex(m, P::satHi, p.pic[0], p.pic[1]); tex(m, P::satFar, p.pic[2], p.pic[3]); } put3(m, P::satHiR, p.q[0][0], p.q[0][1], p.q[0][2]); put3(m, P::satFarR, p.q[1][0], p.q[1][1], p.q[1][2]); put4(m, P::photo, p.q[2]); put3(m, P::walls, p.q[3][0], p.q[3][1], p.q[3][2]);
   }
   void undress() { memset(wall, 0, sizeof wall); blank = blank8 = 0; memset(ver, 0, sizeof ver); } // (none of it made)
 };

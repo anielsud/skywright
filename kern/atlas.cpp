@@ -54,7 +54,7 @@ static int base(Atlas* Sp, int L, int kind, int c, int cut) {
       o[3] = glass && m > 0.01 ? (m > 0.5 ? 0 : 128) : (u8)al; if (cut) o[3] = ca < 128 ? 0 : (u8)hi(128, al);
       S.M[p] = (float)m; S.T[p] = (float)t; S.A[p] = (float)(o[3] / 255.0); any |= S.M[p] > 0.01; tw += t; wm += m;
     } }
-  if (!kind) { float* l = S.lc + c * 4; l[0] = (float)cz; l[1] = (float)cw; l[2] = (float)(tw / NN); l[3] = (float)(wm / NN); l += S.cells * 4; for (int j = 0; j < 3; j++) l[j] = (float)(mean[j] / NN); l[3] = 0; }
+  if (!kind) { float* l = S.lc + c * 4; l[0] = (float)cz; l[1] = (float)cw; l[2] = (float)(cz > 3.5 ? tw / NN : tw / hi(1, NN - wm)); /* (the wall's own: far off the colour is the wall's without its windows. Coated glass: of all of it) */ l[3] = (float)(wm / NN); l += S.cells * 4; for (int j = 0; j < 3; j++) l[j] = (float)(mean[j] / NN); l[3] = 0; }
   else if (kind == 3) S.lc[(S.cells + c) * 4 + 3] = L;
   return any;
 }

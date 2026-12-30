@@ -58,10 +58,11 @@ const to565 = ([r, g, b]) => (Math.round(Math.min(1, r) * 31) << 11) | (Math.rou
 // detached houses among towers); the same hashes, so the same pick as the building drawn near
 // what a wall near by looks like from afar (facade_lean.mat's far blend): the mean colour of its cell that is the same on every building, and of what takes the building's tint
 // (tools/bake/wallmeans.mjs prints them). In shares of WALL_K (horizon.h K)
-const WALL_K = 0.5, MEANS = { APT: [0.128, 0.127, 0.123, 0.379, 0.365, 0.352], GLASS: [0.117, 0.122, 0.127, 0.009, 0.01, 0.011], METAL: [0.011, 0.011, 0.011, 0.103, 0.103, 0.103], BRICK: [0.185, 0.111, 0.078, 0.063, 0.038, 0.027],
-  CONCRETE: [0.272, 0.272, 0.272, 0.184, 0.184, 0.184], GARAGE: [0.347, 0.34, 0.318, 0.3, 0.291, 0.279], BRICK_WIN: [0.241, 0.181, 0.151, 0.045, 0.027, 0.019], CLAP_WIN: [0.08, 0.106, 0.109, 0.383, 0.349, 0.227],
+const WALL_K = 0.5, /* of assets/walls, key: */ MEANS_OF = '98710623e92f5573', MEANS = { APT: [0.128, 0.127, 0.123, 0.379, 0.365, 0.352], GLASS: [0.117, 0.122, 0.127, 0.009, 0.01, 0.011], METAL: [0.011, 0.011, 0.011, 0.103, 0.103, 0.103], BRICK: [0, 0, 0, 0.412, 0.408, 0.405],
+  CONCRETE: [0.272, 0.272, 0.272, 0.184, 0.184, 0.184], GARAGE: [0.347, 0.34, 0.318, 0.3, 0.291, 0.279], BRICK_WIN: [0.089, 0.082, 0.076, 0.302, 0.298, 0.295], CLAP_WIN: [0.08, 0.106, 0.109, 0.383, 0.349, 0.227],
   WIN_TALL: [0.096, 0.118, 0.128, 0.365, 0.352, 0.341], LIME_WIN: [0.062, 0.064, 0.055, 0.391, 0.376, 0.363], BROWN_WIN: [0.049, 0.047, 0.045, 0.398, 0.381, 0.367] };
 const seen = (cell, tint) => hex3(tint).map((t, c) => (MEANS[cell][c] + MEANS[cell][3 + c] * t) / WALL_K);
+const brickOf = (c) => [16, 8, 0].reduce((q, s) => q | (Math.min(255, Math.trunc((((c >> s) & 255) ** 2) / 140)) << s), 0); // (kern/cityBuild.h building(): a mapped colour as a brick wall's tint)
 function wallTint(R, top, tall, A) {
   const p0 = R.P[0], w = R.whole, hseed = w ? hash(w.o, 19) : hash(Math.round(p0[0] * 4), Math.round(p0[1] * 4)); if (w) { R = { ...R, ...w }; ({ top, A } = w); tall = w.flags & 1; } /* (a piece of a building: as the whole of it, kern/cityFit.h Whole) */
   const h2 = hash(R.o, 7), h3 = hash(R.o, 13), kind = R.kind;
@@ -79,7 +80,7 @@ function wallTint(R, top, tall, A) {
   else if ((kind === 0 || kind === 7) && A < 200 && top < 11.5 && h2 < 0.55 && !brickTag) [cell, col] = ['CLAP_WIN', pick(PAL.siding, hseed)];
   else if (A < 220 && top < 20) [cell, col] = h2 < 0.35 ? ['BROWN_WIN', pick(PAL.brown, hseed)] : ['BRICK_WIN', pick(PAL.brick, hseed)];
   else [cell, col] = h2 < 0.62 ? ['BRICK_WIN', pick(PAL.brick, hseed)] : h2 < 0.82 ? ['LIME_WIN', pick(PAL.lime, hseed)] : ['APT', pick(PAL.concrete, hseed)];
-  return seen(cell, R.flags & 128 ? c565(R.col) : col);
+  return seen(cell, R.flags & 128 ? (cell === 'BRICK' || cell === 'BRICK_WIN' ? brickOf(c565(R.col)) : c565(R.col)) : col);
 }
 const cls = (rTop, tall) => (!tall ? 0 : rTop >= LEVELS[0] ? 4 : rTop >= LEVELS[1] ? 3 : rTop >= LEVELS[2] ? 2 : 1); // (the tall groups' levels go by city.bin's top, realCity.js buildTall)
 

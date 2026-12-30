@@ -18,10 +18,10 @@ static void homes(Homes& H, const double* v, const double* eye, bool drawn) {
   double a[Homes::A_N] = {eye[0], eye[2], v[0], (double)!((int)v[1] & UNRANKED), v[2], LEVELS, UPLOAD}; const WeatherNums* w = skyOf(H.of); hour(H, w ? 3.5 * w->windows : 0, a + Homes::A_HOUR); H.frame(a, drawn); if (drawn) tables(H);
 }
 // the photograph from above, on the far city's relief: once both pictures are there. Its light: against the same blocks near by (tools/test/nearfar.py)
-static constexpr float FAR_PHOTO[3] = {0.76f, 0.76f, 0.76f}, FAR_COLOUR = 1, FAR_WALLS[2] = {0.35f, 0.95f};
+static constexpr float FAR_PHOTO[3] = {0.76f, 0.76f, 0.76f}, FAR_COLOUR = 1, FAR_WALLS[2] = {0.35f, 0.95f}, FAR_LAMPS = 0.06f;
 static void photograph(City& H) {
   const Soil& s = *H.of; const u32 *hi_ = s.pic[soil::NEAR], *far_ = s.pic[soil::FAR]; if (!hi_[0] || !far_[0]) return; const Air* A = (const Air*)(uptr)s.air; Walled::Photo p; memset(&p, 0, sizeof p);
-  for (int k = 0; k < 3; k++) { p.q[0][k] = (float)s.ground[ground::G_HIR][k]; p.q[1][k] = (float)s.far[k]; p.q[2][k] = (float)(s.ground[ground::G_WB][k] * (A ? A->wb[k] : 1) * s.ground[ground::G_LOOK][0]) * FAR_PHOTO[k]; } p.q[2][3] = (float)s.ground[ground::G_WB][3] * FAR_COLOUR; p.q[3][0] = FAR_WALLS[0]; p.q[3][1] = FAR_WALLS[1];
+  for (int k = 0; k < 3; k++) { p.q[0][k] = (float)s.ground[ground::G_HIR][k]; p.q[1][k] = (float)s.far[k]; p.q[2][k] = (float)(s.ground[ground::G_WB][k] * (A ? A->wb[k] : 1) * s.ground[ground::G_LOOK][0]) * FAR_PHOTO[k]; } p.q[2][3] = (float)s.ground[ground::G_WB][3] * FAR_COLOUR; p.q[3][0] = FAR_WALLS[0]; p.q[3][1] = FAR_WALLS[1]; p.q[3][2] = (float)s.lamp * FAR_LAMPS;
   memcpy(p.pic, hi_, 8); memcpy(p.pic + 2, far_, 8); H.photo = p;
 }
 // v: which of it is shown (cityDraw.h S_CITY ..); the switches; how far the far city has sunk. What stands behind tall buildings isn't drawn while the camera is within 150 m of the ground: looked for within 1 km, by 64 of them, 40,000 corners

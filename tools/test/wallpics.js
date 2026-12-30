@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { WALLS, WINDOW_RECTS, COLS, ROWS, PAD, AVG_ROWS } from '../../src/buildings.js';
 import { C, NCELL } from '../../src/facades.js';
-export const nodeSuite = { files: ['src/buildings.js', 'src/facades.js', 'tools/bake/walls/*', 'tools/bake/walls.py', 'assets/walls/*', 'tools/test/wallpics.js'] };
+export const nodeSuite = { files: ['src/buildings.js', 'src/facades.js', 'tools/bake/walls/*', 'tools/bake/walls.py', 'tools/bake/farcity.mjs', 'assets/walls/*', 'tools/test/wallpics.js'] };
 const ROOT = new URL('../../', import.meta.url), at = (f) => new URL(f, ROOT), DIR = 'assets/walls/';
 const key = () => { const h = createHash('sha256'); for (const f of ['paint.js', 'mat_color.jpg', 'mat_normal.jpg', 'mat_rough.jpg']) h.update(readFileSync(at('tools/bake/walls/' + f))); h.update(JSON.stringify([WALLS, WINDOW_RECTS, C, NCELL, COLS, ROWS, PAD, AVG_ROWS])); return h.digest('hex').slice(0, 16); };
 // a lossless WebP's size: 14 bits each after its signature (VP8L, maybe behind a VP8X header)
@@ -12,6 +12,7 @@ function size(b) { if (b.toString('latin1', 0, 4) !== 'RIFF' || b.toString('lati
 export const cases = () => [{ id: 'the walls\' pictures', cost: 1 }];
 export function runCase() {
   const out = [], was = existsSync(at(DIR + 'key.txt')) ? readFileSync(at(DIR + 'key.txt'), 'utf8').trim() : 'none', now = key(); out.push({ name: 'the walls: painted from what is there now', ok: was === now, why: was === now ? now : `${was}, not ${now}: python3 tools/bake/walls.py` });
+  const of = /MEANS_OF = '(\w+)'/.exec(readFileSync(at('tools/bake/farcity.mjs'), 'utf8'))?.[1]; out.push({ name: 'the walls: the far city has their mean colours', ok: of === was, why: of === was ? '' : `farcity.mjs MEANS are of ${of}, not ${was}: tools/bake/wallmeans.mjs, then bake farcity.bin.gz` });
   const bad = []; for (const [px, q] of WALLS) for (const k of q === 'low' ? ['colour', 'masks'] : ['colour', 'masks', 'relief']) { const f = `${DIR}${q}-${k}.webp`; if (!existsSync(at(f))) { bad.push(`${f}: not there`); continue; } const s = size(readFileSync(at(f))); if (`${s}` !== `${px * COLS},${px * ROWS}`) bad.push(`${f}: ${s}`); }
   const n = readFileSync(at(DIR + 'averages.bin')).length; if (n !== WALLS.length * NCELL * 4 * AVG_ROWS) bad.push(`averages.bin: ${n} bytes`); out.push({ name: 'the walls: every picture there, lossless, its quality\'s size', ok: !bad.length, why: bad.join('; ') || `${WALLS.length} qualities` }); return out;
 }
