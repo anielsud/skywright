@@ -1,11 +1,13 @@
 // What a place's landmarks are to what flies into them (hits.h marks): the big bridges' towers and trusses, whose boxes are in the bridges' file (tools/bake/bridges.mjs), and the Statue of Liberty: the wide base,
-// the pedestal her scan stands on, the statue and her torch. The undersides of the old roads' bridges go with those roads (src/realLandmarks.js deckSegs); the new streets' are in their squares.
+// the pedestal her scan stands on, the statue and her torch; and those that are models of their own. The undersides of the old roads' bridges go with those roads (src/realLandmarks.js deckSegs); the new streets' are in their squares.
 #pragma once
 #include "finer.h"
 namespace game {
 // where the statue stands and which way she faces (fx, fz), the ground there; her feet are 46.9 m over it
 struct StatueAt { double x, z, g, fx, fz, y0; };
 static StatueAt statueAt(const nature::PlaceData* P) { double o[2]; nature::localOf(*P, P->spot.stands, o); constexpr double R = 3.141592653589793 / 180; const double g = gridAt(o[0], o[1]), th = P->north * R, br = P->spot.facing * R, E = fsin(br), N = fcos(br); return {o[0], o[1], g, E * fcos(th) - N * fsin(th), -(E * fsin(th) + N * fcos(th)), g + 46.9}; }
+// a landmark that is a model of its own (tools/models/landmarks/): it, and where its middle is on the ground
+static models::Text markOf(const nature::PlaceData* P, int k, double* o) { const auto& m = P->spot.mark[k]; double q[2]; nature::localOf(*P, m.at, q); o[0] = q[0]; o[1] = m.y; o[2] = q[1]; return models::in(models::STORE->landmarks, m.name); }
 // they stand in the World this is (whatever there was of them goes): how many boxes. CUT: half of what the scan has of her pedestal (liberty.glb's own `cut`)
 static int landmarksStand(const nature::PlaceData* P) {
   static constexpr double CUT = 12.19; Solids& S = HITS.marks; emptied(S); const auto put = [&](const double* b) { const double d[6] = {b[0], b[2], b[5], b[6], b[7], b[8]}; const int e = S.add(d, b[1], b[1] + b[3], 0, S.s.n, false, -1, 0); S.s.p[e].h = b[3]; }; /* (b: x, foot, z, height, round it, ux, uz, hl, hw) */
@@ -13,7 +15,9 @@ static int landmarksStand(const nature::PlaceData* P) {
   if (P->spot.statue) {
     const StatueAt A = statueAt(P); const double g = A.g, y0 = A.y0;
     const auto box = [&](double h, double a, double b) { const double q[9] = {A.x, a, A.z, b - a, hyp2(h, h), A.fx, A.fz, h, h}; put(q); }; box(17, g, g + 19.8); box(CUT + 0.35, g + 19.8, y0 - 1); box(6.5, y0, y0 + 47);
-  } return S.s.n;
+  }
+  if (models::here()) for (int k = 0; k < P->spot.marks; k++) { double o[3]; const models::Text m = markOf(P, k, o); models::list(models::in(m, "solids"), [&](int, models::Text t) { Vec<double> v = {}; models::fields(t, "x z ux uz hl hw y0 y1", v); const double q[9] = {o[0] + v.p[0], o[1] + v.p[6], o[2] + v.p[1], v.p[7] - v.p[6], hyp2(v.p[4], v.p[5]), v.p[2], v.p[3], v.p[4], v.p[5]}; put(q); }); }
+  return S.s.n;
 }
 void Making::cityStands() { if (sky_ && !skylineOpen(*this, sky_, of & OF_START ? &startX : 0, of & OF_HELI)) stop("assets/real/", data->id, "/", data->more->why); landmarksStand(data); }
 }

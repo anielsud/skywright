@@ -27,9 +27,9 @@ EX(cityForget) void cityForget() { Arena* const all[] = {&J, &T, &K, &X}; for (A
 // ---- what the page tells it
 // n lists of colours (at: where each starts, one more: the end), the sines and cosines
 EX(cityTables) void cityTables(const int* at, const int* c, const double* rt) { for (int i = 0; i <= NPAL; i++) palAt[i] = at[i]; for (int i = 0; i < at[NPAL]; i++) palC[i] = c[i]; for (int i = 0; i < 52; i++) RT[i] = rt[i]; halfInit(); }
-// a: x0 z0 tile q water holeX holeZ minA relLv units hatch tanks stair cut farWalls; t: a tile's i, j, first word, tall and low records
-EX(cityInit) void cityInit(const double* a, const int* t, int nt, const double* m, int nm, const double* p, int np) {
-  CT.x0 = a[0]; CT.z0 = a[1]; CT.T = a[2]; CT.q = a[3]; CT.water = a[4]; CT.hx = a[5]; CT.hz = a[6]; CT.minA = a[7]; CT.relLv = ti(a[8]); CT.units = ti(a[9]); CT.hatch = ti(a[10]); CT.tanks = a[11]; CT.stair = a[12]; CT.cut = a[13]; CT.farW = a[14];
+// a: x0 z0 tile q water minA relLv units hatch tanks stair cut farWalls, then what is left clear for a landmark, five numbers each (cityBuild.h skipped); t: a tile's i, j, first word, tall and low records
+EX(cityInit) void cityInit(const double* a, int na, const int* t, int nt, const double* m, int nm, const double* p, int np) {
+  CT.x0 = a[0]; CT.z0 = a[1]; CT.T = a[2]; CT.q = a[3]; CT.water = a[4]; CT.minA = a[5]; CT.relLv = ti(a[6]); CT.units = ti(a[7]); CT.hatch = ti(a[8]); CT.tanks = a[9]; CT.stair = a[10]; CT.cut = a[11]; CT.farW = a[12]; CT.nHole = (na - 13) / 5; CT.hole = mk<double>(K, CT.nHole * 5 + 1); for (int k = 0; k < CT.nHole * 5; k++) CT.hole[k] = a[13 + k];
   CT.nt = nt; CT.t = mk0<Tile>(K, nt); int ord = 0; for (int k = 0; k < nt; k++, t += 5) { Tile& q = CT.t[k]; q.fitJob = -1; q.ord = ord; ord += t[3]; q.i = t[0]; q.j = t[1]; q.off = t[2]; q.nTall = t[3]; q.nLow = t[4]; }
   CT.nm = nm; CT.m = mk<Mast>(K, nm + 1); for (int k = 0; k < nm; k++) CT.m[k] = {m[k * 4], m[k * 4 + 1], m[k * 4 + 2], m[k * 4 + 3] != 0}; CT.np = np; CT.p = mk<Pad>(K, np + 1); for (int k = 0; k < np; k++) CT.p[k] = {p[k * 2], p[k * 2 + 1]};
 }

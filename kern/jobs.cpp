@@ -109,8 +109,8 @@ static void cityAnswer(const double* I, int ni) {
 }
 // JOB_CITY: 0-2 cityTables' lists, 3-7 cityInit's a, tiles (5 each), masts (4), helipads (2), 7 the facade programs (16 numbers each)
 static int cityJob_() {
-  if (!slots("44884888") || many(0) < 2 || many(2) != 52 || many(3) != 15 || many(4) % 5 || many(5) % 4 || many(6) % 2 || many(7) % 16) return bad("a city cut short"); const i32* at = in<i32>(0); if (many(0) != nyc::NPAL + 1 || at[nyc::NPAL] != many(1)) return bad("a city's colours cut short");
-  cityGone(); cityOn = true; nyc::cityReset(); nyc::cityTables(at, in<i32>(1), in<double>(2)); nyc::cityInit(in<double>(3), in<i32>(4), many(4) / 5, in<double>(5), many(5) / 4, in<double>(6), many(6) / 2); cityLean = in<double>(3)[13] != 0; nyc::cityReset(); if (many(7)) nyc::cityPrograms(in<double>(7), many(7) / 16); return JOB_DONE;
+  if (!slots("44884888") || many(0) < 2 || many(2) != 52 || many(3) < 13 || (many(3) - 13) % 5 || many(4) % 5 || many(5) % 4 || many(6) % 2 || many(7) % 16) return bad("a city cut short"); const i32* at = in<i32>(0); if (many(0) != nyc::NPAL + 1 || at[nyc::NPAL] != many(1)) return bad("a city's colours cut short");
+  cityGone(); cityOn = true; nyc::cityReset(); nyc::cityTables(at, in<i32>(1), in<double>(2)); nyc::cityInit(in<double>(3), many(3), in<i32>(4), many(4) / 5, in<double>(5), many(5) / 4, in<double>(6), many(6) / 2); cityLean = in<double>(3)[11] != 0; nyc::cityReset(); if (many(7)) nyc::cityPrograms(in<double>(7), many(7) / 16); return JOB_DONE;
 }
 // JOB_LOW, JOB_TALL: 0 { tile, its low ones' first word, a patch }, 1 { a tall group's middle; the patch's 8 }, 2 the records sent { tile, first word, words, first byte of its fits, bytes }, 3 their
 // words, 4 their fits, 5 facade programs, 6 a tall group's records (4 each). Out: cityOut.h k_job; { facade programs there were before }

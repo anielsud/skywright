@@ -13,7 +13,7 @@ export function farFits(dir, H, U) {
   if (!dir) return null; const at = dir.replace(/\/*$/, '/'); if (!existsSync(at + 'buildings.gz')) throw new Error(`no ${at}buildings.gz (tools/bake/fits.mjs)`);
   const z = readFileSync(at + 'buildings.gz'), F = new CityFits(new Uint8Array(z), at + 'buildings.gz').of(H), E = instance('build', WASM), nums = { gone: 0, cut: 0, lowered: 0 };
   const put = (A) => { const p = E.cityKeep(A.byteLength); new A.constructor(E.memory.buffer, p, A.length).set(A); return p; }, none = put(new Float64Array(4));
-  E.cityInit(put(Float64Array.of(H.x0, H.z0, H.tile, H.q, NaN, NaN, NaN, 0, 0, 0, 0, 0, 0, 0, 0)), put(Int32Array.from(H.tiles.flatMap((t) => t.slice(0, 5)))), H.tiles.length, none, 0, none, 0, none, 0);
+  E.cityInit(put(Float64Array.of(H.x0, H.z0, H.tile, H.q, NaN, 0, 0, 0, 0, 0, 0, 0, 0)), 13, put(Int32Array.from(H.tiles.flatMap((t) => t.slice(0, 5)))), H.tiles.length, none, 0, none, 0, none, 0);
   let i = -1, left = 0, D = null, k = 0; const ring = () => { const n = D[k++], P = []; for (let q = 0; q < n; q++, k += 2) P.push([D[k], D[k + 1]]); return P; };
   // the next building of city.bin (R: its record, changed to what it is on the new streets; R.was: its own outline, R.cap: its highest top); false: left out
   const next = (R) => {

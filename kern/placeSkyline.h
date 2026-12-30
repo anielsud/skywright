@@ -47,12 +47,13 @@ static bool signsSurvey(Signs* S, u8* b, u32 n) {
 struct FarNumbers {
   Row<i32> at; int n() const { return at.n / 2; } int of(i32 x, i32 z) const { for (int k = 0; k < at.n; k += 2) if (at.p[k] == x && at.p[k + 1] == z) return k / 2; return -1; } int num(i32 x, i32 z) { int k = of(x, z); if (k < 0) { k = n(); at.push(x); at.push(z); } return k; }
 };
-static void farCity(citystream::Stream* S, const nature::FarFile& F, int tier) {
+static void farCity(citystream::Stream* S, nature::FarFile& F, int tier) {
   static constexpr double RELIEF_D[4] = {1600, 1900, 3200, 3600}, MID_D[4] = {3000, 3300, 5000, 5500}; static constexpr double SB = 4; constexpr double Gn = nature::FarFile::G; // (m: relief past this from a group's square, else boxes; its coarser levels past MID; relief groups a block a side)
   AtHome h; const double *T = F.tiles.p, *R = F.reliefs.p; const int nT = F.tiles.n / 8, nR = F.reliefs.n / 6; const double gs = Gn * F.tile, x0 = S->x0, z0 = S->z0; FarNumbers rel = {}, tall = {}, block = {}; const auto dn = [](double v, double n) { return (i32)fl(v / n); };
   for (int k = 0; k < nR; k++) { const double* r = R + k * 6; rel.num((i32)r[1], (i32)r[2]); block.num(dn(r[1], SB), dn(r[2], SB)); } const int baked = rel.n(); for (int k = 0; k < nT; k++) { const double* t = T + k * 8; rel.num(dn(t[0], Gn), dn(t[1], Gn)); tall.num(dn(t[0], 2), dn(t[1], 2)); }
   Horizon* H = hzNew(S->c, nT, rel.n(), block.n(), tall.n(), F.tile, gs, RELIEF_D[tier], MID_D[tier]); for (int k = 0; k < block.n(); k++) hzBlock(H, k, x0 + block.at.p[k * 2] * SB * gs, z0 + block.at.p[k * 2 + 1] * SB * gs);
   for (int k = 0; k < rel.n(); k++) { const i32 x = rel.at.p[k * 2], z = rel.at.p[k * 2 + 1]; hzGroup(H, k, x0 + x * gs, z0 + z * gs, k < baked ? block.of(dn(x, SB), dn(z, SB)) : -1); } for (int k = 0; k < nR; k++) { const double* r = R + k * 6; hzLevel(H, rel.of((i32)r[1], (i32)r[2]), (int)r[0], (int)r[3], (int)r[4], (int)r[5]); }
+  { F.clear.n = 0; const auto* h = S->hole; for (int k = 0; k < S->nHole; k++) { const double v[5] = {h[k][0] - x0, h[k][1] - z0, h[k][2] - x0, h[k][3] - z0, h[k][4]}; for (const double e : v) F.clear.push(e); } }
   FarNumbers tiles = {}; for (int k = 0; k < nT; k++) { const double* t = T + k * 8; tiles.at.push((i32)t[0]); tiles.at.push((i32)t[1]); hzTile(H, k, (int)t[2], (int)t[3], (int)t[4], (int)t[5], (int)t[6], (int)t[7], tall.of(dn(t[0], 2), dn(t[1], 2)), rel.of(dn(t[0], Gn), dn(t[1], Gn)), x0 + (t[0] + 0.5) * F.tile, z0 + (t[1] + 0.5) * F.tile); }
   // (which of its tiles and groups are the city's: what they draw is left out here, cityDraw.h tellFar)
   Row<i32> a = {}, g = {}; for (int k = 0; k < S->nt; k++) a.push(tiles.of(S->t[k].i, S->t[k].j)); for (int k = 0; k < tall.n(); k++) { g.push(tall.at.p[k * 2]); g.push(tall.at.p[k * 2 + 1]); g.push(k); } citystream::csHorizon(S, a.p, g.p, tall.n()); i32* const own[6] = {a.p, g.p, rel.at.p, tall.at.p, block.at.p, tiles.at.p}; for (i32* p : own) hfree(p);

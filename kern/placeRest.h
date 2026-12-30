@@ -22,6 +22,11 @@ void Making::bared() {
   const auto& T = built->park[0].palms; if (grown->of.kind(plants::PALM)) for (int k = 0; k + 2 < T.n; k += 3) vgAdd(grown, T.p[k], T.p[k + 1], plants::PALM, T.p[k + 2] / 12); // (a palm as it is stored: 12 m)
 }
 
+void Making::parted() {
+  if (!grown) return; double H[citystream::Stream::CLEARED][5], r[citystream::Stream::CLEARED * 8]; const int n = nature::clearOf(*data, H, citystream::Stream::CLEARED); int m = 0; if (!data->spot.marks) return;
+  for (int k = data->spot.statue ? 1 : 0; k < n; k++) { const double *h = H[k], x = h[2] - h[0], z = h[3] - h[1], l = hyp2(x, z), cs = l > 0 ? x / l : 1, sn = l > 0 ? -z / l : 0; const double v[8] = {h[0], h[1], cs, sn, -h[4], l + h[4], -h[4], h[4]}; memcpy(r + m++ * 8, v, 64); } vgBare(grown, r, m);
+}
+
 // the land past the core: tiles of a quarter of it, on the finished heights; the far land's reach, in tiles. In the places' own memory, as all of the ground is
 void Making::tiles() {
   double tex = jround(bake * coreK / 4); ::Json J(nature::LOOKS); J.obj([&](::Json::Str at) { if (!at.is(data->id)) { J.skip(); return; } J.obj([&](::Json::Str w) { if (!w.is("tiles")) { J.skip(); return; } J.obj([&](::Json::Str k) { if (k.is("texR")) tex = hi(tex, J.num()); else J.skip(); }); }); });

@@ -1,6 +1,7 @@
 // The city's buildings from their records, each as it is fitted to its streets (cityFit.h: tools/bake/fits.mjs worked it out). The module holds the
 // records and the fits of the tiles it was sent, and the facade programs; a job (a low tile, a tall group) goes in two steps: foot (every footprint) and build (all of it).
 #pragma once
+#include "clear.h"
 #include "cityRelief.h"
 #include "cityTall.h"
 
@@ -8,7 +9,7 @@
 static const double LOW_A = 300; // (OCC.lowA)
 struct Tile { int i, j; u32 off, len; const u16* rec; int nTall, nLow; const u8* fit; u32 fitN; int ord, fitJob; struct Fit* fits; };
 struct Mast { double x, z, top; bool done; }; struct Pad { double x, z; };
-static struct { double x0, z0, T, q, water, hx, hz, minA; int nt, relLv, units, hatch, nm, np; double tanks; bool cut, farW, stair; Tile* t; Mast* m; Pad* p; } CT;
+static struct { double x0, z0, T, q, water, minA, *hole; int nHole, nt, relLv, units, hatch, nm, np; double tanks; bool cut, farW, stair; Tile* t; Mast* m; Pad* p; } CT;
 static struct { bool on; double x, z, cs, sn, F[4]; } PT; // (the marina's patch)
 SI Pt tileMid(const Tile& t) { return {CT.x0 + (t.i + 0.5) * CT.T, CT.z0 + (t.j + 0.5) * CT.T}; }
 
@@ -28,7 +29,7 @@ static double cellKey(Ring P, double e, const Tile* t) {
 SI Pt cellMid(double k, double e) { const double i = flo(k / 65536); return {CT.x0 + (i - 32768 + 0.5) * e, CT.z0 + ((k - i * 65536) - 32768 + 0.5) * e}; }
 static bool skipped(Ring P) {
   if (PT.on) { auto in = [](double x, double z) { const double dx = x - PT.x, dz = z - PT.z, lx = dx * PT.cs - dz * PT.sn, lz = dx * PT.sn + dz * PT.cs; return lx > PT.F[0] - 3 && lx < PT.F[1] + 3 && lz > PT.F[2] - 3 && lz < PT.F[3] + 3; }; double cx = 0, cz = 0; for (int k = 0; k < P.n; k++) { if (in(P.p[k].x, P.p[k].z)) return true; cx += P.p[k].x; cz += P.p[k].z; } if (P.n > 0 && in(cx / P.n, cz / P.n)) return true; }
-  return CT.hx == CT.hx && h2(P.p[0].x - CT.hx, P.p[0].z - CT.hz) < 60;
+  return inClear(CT.hole, CT.nHole, P.p[0].x, P.p[0].z); // (a landmark's own model is there)
 }
 NI static Ring simplify(Arena& A, Ring P, double tol) {
   Ring Q = {mk<Pt>(A, P.n + 1), 0}; for (int i = 0; i < P.n; i++) { const Pt &p = P.p[i], &a = P.p[i ? i - 1 : P.n - 1]; if (h2(p.x - a.x, p.z - a.z) > 0.25) Q.p[Q.n++] = p; }
