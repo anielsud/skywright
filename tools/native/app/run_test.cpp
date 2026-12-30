@@ -28,6 +28,7 @@ static void had(const std::string& p, std::function<void(int, Bytes&&)> done) { 
 void fileAsk(uint32_t id, const char* path, double) { if (placeHas(id)) return; had(std::string(path, strcspn(path, "?")), [id](int state, Bytes&& b) { uint8_t* to = (uint8_t*)game_fileRoom(uint32_t(b.size())); if (!b.empty()) memcpy(to, b.data(), b.size()); game_ldFile(id, state, to, uint32_t(b.size())); }); }
 void fileGet(const char* path, double, std::function<void(int, Bytes&&)> done) { had(path, std::move(done)); }
 uint32_t sg_picture_format(uint32_t w, uint32_t h) { return w == 6 && h == 6 ? SG_TEX_SRGB_ASTC_6X6 : w == 8 && h == 8 ? SG_TEX_SRGB_ASTC_8X8 : 0; }
+void filesAfresh() {} void filesComing(double& in, double& all) { in = all = 0; } uint32_t gameShaders() { return 0; }   /* (nothing is fetched here, and nothing drawn) */
 
 // the page: its numbers and commands in a block, as kern/border.h reads one
 struct Page {
