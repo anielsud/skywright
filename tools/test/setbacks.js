@@ -29,16 +29,17 @@ export function cases() { return PLACES.map((loc) => ({ id: loc, loc, world: loc
 // the lanes' middles, a point every 4 m at most (their squares' files, read by another reader: fixtures/ways.js), each as wide as its lane, in a 25 m hash. Left out: tunnels, and decks up in the air (over 3 m off the land)
 function zones(w) {
   const cells = new Map(), S = w.squares, dirs = [new URL(`../../${S.dir}t/`, import.meta.url)].filter((d) => existsSync(d)); let n = 0;
-  const at = (x, y, z, r) => { if (Math.abs(y - w.sampleToday(x, z)) > 3) return; n++; const q = Math.floor(x / C) + ',' + Math.floor(z / C); let c = cells.get(q); if (!c) cells.set(q, (c = [])); c.push({ x, z, r }); };
+  const at = (x, y, z, r) => { if (Math.abs(y - w.sampleToday(x, z)) > 3) return; n++; const q = Math.floor(x / C) + ',' + Math.floor(z / C); let c = cells.get(q); if (!c) cells.set(q, (c = [])); c.push({ x, y, z, r }); };
   for (const d of dirs) for (const f of readdirSync(d)) { const { v, lanes } = read(readFileSync(new URL(f, d))); lanes.forEach((P, i) => { for (let k = 0; k + 1 < P.length; k++) { const [a, b] = [P[k], P[k + 1]], m = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 4)); for (let e = 0; e < m; e++) at(...a.map((q, j) => q + (b[j] - q) * e / m), v.l_width[i] / 100); } }); }
   return { cells, n };
 }
 const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const ptSeg = (px, pz, s) => { const dx = s.bx - s.ax, dz = s.bz - s.az, L2 = dx * dx + dz * dz || 1e-9; let t = ((px - s.ax) * dx + (pz - s.az) * dz) / L2; t = Math.max(0, Math.min(1, t)); return Math.hypot(s.ax + dx * t - px, s.az + dz * t - pz); };
 // a road's middle that lies in a shape, more than TOL within its walls: the deepest, or null
-function over(Z, P) {
+// (foot: the shape's underside: one 4 m and more over the lane is a building across the street)
+function over(Z, P, foot = -Infinity) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, worst = TOL, at = null; for (const p of P) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
-  for (let ci = Math.floor(x0 / C); ci <= Math.floor(x1 / C); ci++) for (let cj = Math.floor(z0 / C); cj <= Math.floor(z1 / C); cj++) for (const s of Z.cells.get(ci + ',' + cj) || []) if (inPoly(P, s.x, s.z)) { let d = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) d = Math.min(d, ptSeg(s.x, s.z, { ax: P[j][0], az: P[j][1], bx: P[i][0], bz: P[i][1] })); if (d > worst) { worst = d; at = { x: Math.round(s.x), z: Math.round(s.z), d }; } }
+  for (let ci = Math.floor(x0 / C); ci <= Math.floor(x1 / C); ci++) for (let cj = Math.floor(z0 / C); cj <= Math.floor(z1 / C); cj++) for (const s of Z.cells.get(ci + ',' + cj) || []) if (foot < s.y + 4 && inPoly(P, s.x, s.z)) { let d = Infinity; for (let i = 0, j = P.length - 1; i < P.length; j = i++) d = Math.min(d, ptSeg(s.x, s.z, { ax: P[j][0], az: P[j][1], bx: P[i][0], bz: P[i][1] })); if (d > worst) { worst = d; at = { x: Math.round(s.x), z: Math.round(s.z), d }; } }
   return at;
 }
 
@@ -69,7 +70,7 @@ export async function measure(w) {
     if (e.through) continue; // (a big building over a road through it: counted above; its passage's boxes either side are not through)
     for (const b of e.parts || [w.destruct.box(e)]) { // (an irregular building: each of its own boxes, kern/finer.h)
       const C4 = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([a, c]) => [b.x + b.ux * b.hl * a - b.uz * b.hw * c, b.z + b.uz * b.hl * a + b.ux * b.hw * c]);
-      const d = over(Z, C4); if (d) boxes.push(d);
+      const d = over(Z, C4, e[1]); if (d) boxes.push({ ...d, dk: e.dk, foot: +e[1].toFixed(1) });
     }
   }
   const nBoxes = [...seen].reduce((n, e) => n + (e.parts?.length || 1), 0);
@@ -143,7 +144,8 @@ export async function runCase(c) {
 // loosen the limits). The footprint and box checks honour it.
 // New York's as its stored fits to the new streets have it (1.509.0): so many of each and no more (footprints and boxes over a lane, boxes 1 m and 2 m past their walls, buildings the boxes don't cover)
 // (until 2026-12-30 the buildings' bake stored boxes of its own, slices one way across: 1,662 reached over 1 m past their walls, 878 over 2 m, up to 18 m, and 67 buildings had gaps. Now it stores only those of what stands under a building over a road)
-const HAS = { nyc: { on: 16, box: 22, out1: 22, out2: 0, low: 0 } }, NONE = { on: 0, box: 0, out1: 0, out2: 0, low: 0 };
+// (on: two of them New Jersey's, bridging a street, as most of the others do)
+const HAS = { nyc: { on: 18, box: 15, out1: 31, out2: 0, low: 0 } }, NONE = { on: 0, box: 0, out1: 0, out2: 0, low: 0 };
 const EXEMPT = { nyc: {
   // on the baked layout (#294): a low deck (an elevated drive, beside the street under it) ends half a metre inside its west
   // wall, so setBack leaves it whole as a building over a road through it (a passage); whole, its wall stands 3.8 m over

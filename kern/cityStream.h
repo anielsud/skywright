@@ -196,6 +196,8 @@ struct Stream {
     }
     for (int k = 0; k < m; k++) { if (on[k] < 0) continue; Hider* L = anew<Hider>((u32)(m - k)); int e = 0; const int r = on[k]; for (int j = k; j < m; j++) if (on[j] == r) { L[e++] = h[j]; on[j] = -1; } DRAW(hides(r, L, e)); }
   }
+  // the far city's square h: its low buildings are drawn here once every tile of it is in (the square may have two: tools/realworld/city_nj.py)
+  void farLow(int h) { if (h < 0 || !c->far) return; u8 in = 1; for (int k = 0; k < nt; k++) if (t[k].hz == h && t[k].nLow && !t[k].low) in = 0; AtHome a; hzLow(c->far, h, in); }
   int tileOf(const double* s) const { const int k = (int)s[1] - 6; return (int)arr.f[J_TILES][2 + k]; } // (the names in an answer: six, then its tiles)
   void counted(const double* s) {
     const double* f[7]; fields(s, f); const double* a = f[0] + 2; for (int k = 0; k < many(f[0]) && k < 16; k++) st[k] += a[k]; for (int k = 0; k < 25; k++) rs[k] += f[1][2 + k]; for (int k = 0; k < many(f[2]); k += 2) cells[(int)f[2][2 + k]] += f[2][3 + k];
@@ -252,7 +254,7 @@ struct Stream {
       const double* ft = f[L_FOOT] + 2; const int nf = many(f[L_FOOT]); const int g = mesh(a.A, n, f[L_A], ref(f[L_I]), {0, 0, 0, 0}, yes(f[L_CUT]), b, cx, cz), r = row(TK_LOW, g, 0, ni, whole(f[L_NP]), false, w_); bounds(a.A, r, f[L_OCC]); DRAW(near.vis(r, 1)); T_.r.push({ck, 0, 0x7fffffff, 0, g}); t_.mass.push(g); a.cell.push({ck, r}); t_.tris += ni / 3;
       if (nf) { DRAW(near.footOf(r, ck, whole(f[L_PB]), whole(f[L_CB]))); for (int q_ = 0; q_ < nf; q_ += 6) copyOf((i32)ft[q_ + 2], g, (int)ft[q_ + 3], (int)ft[q_ + 4]); } const Ref rd = ref(f[L_RD]); if (rd.n && T->nRel) { const double* D = load<double>(a.A, rd); t_.rel.push(relCell(cx, cz, w_, D, rd.n)); }
     }
-    tape.push(T_); furniture(a.A, a.f[J_FW], -1, &t_.roof); t_.low = 1; if (t_.hz >= 0 && c->far) { AtHome h; hzLow(c->far, t_.hz, 1); }
+    tape.push(T_); furniture(a.A, a.f[J_FW], -1, &t_.roof); t_.low = 1; farLow(t_.hz);
   }
   // all its meshes there: what hides, whose vertices are where, and what was done to them while it came
   void ends() {
@@ -275,7 +277,7 @@ struct Stream {
   }
   void drop(int k) {
     Tile& t_ = t[k]; if (arr.on && arr.kind == ::JOB_LOW && arr.id == k) { while (!stepIn()); finish(); } for (int e = jobs.n; e--;) if (jobs.p[e].kind == ::JOB_LOW && jobs.p[e].id == k) giveUp(e); if (!t_.low) { DRAW(near.T.p[t_.li].in = 0); return; }
-    for (int e = 0; e < t_.mass.n; e++) massOff(t_.mass.p[e]); for (int e = 0; e < t_.rel.n; e++) relForget(t_.rel.p[e]); for (int e = 0; e < t_.roof.n; e++) rowOff(t_.roof.p[e]); t_.mass.n = t_.rel.n = t_.roof.n = 0; tapeOff(t_.tape); t_.low = 0; t_.tris = 0; DRAW(near.T.p[t_.li].in = 0); if (t_.hz >= 0 && c->far) { AtHome h; hzLow(c->far, t_.hz, 0); } unbox(*this, k);
+    for (int e = 0; e < t_.mass.n; e++) massOff(t_.mass.p[e]); for (int e = 0; e < t_.rel.n; e++) relForget(t_.rel.p[e]); for (int e = 0; e < t_.roof.n; e++) rowOff(t_.roof.p[e]); t_.mass.n = t_.rel.n = t_.roof.n = 0; tapeOff(t_.tape); t_.low = 0; t_.tris = 0; DRAW(near.T.p[t_.li].in = 0); farLow(t_.hz); unbox(*this, k);
   }
 
   // ---- far copies: a group's own, into the room after its vertices; its far list written over with one of them
@@ -436,7 +438,7 @@ EX(csHurt) int csHurt(Stream* S, int dk, int v) { return S->flagMore(dk, v); }
 EX(csFlush) void csFlush(Stream* S) { S->flush(); }
 EX(csFarFlush) void csFarFlush(Stream* S) { S->farPlan(); S->farFlush(); }
 // the far city there now: each tile's number in it (-1), and three a tall group of its own: its 2 x 2 tiles' place, its number
-EX(csHorizon) void csHorizon(Stream* S, const i32* tiles, const i32* groups, int n) { AtHome h; for (int k = 0; k < S->nt; k++) { S->t[k].hz = tiles[k]; if (tiles[k] >= 0 && S->t[k].low) hzLow(S->c->far, tiles[k], 1); } for (int g = 0; g < S->nGroup; g++) for (int k = 0; k < n; k++) if (groups[k * 3] == S->G[g].gi && groups[k * 3 + 1] == S->G[g].gj) S->G[g].hz = groups[k * 3 + 2]; for (int e = 0; e < S->tallAll.n; e++) { const TwGroup& T = S->c->near.G.p[S->tallAll.p[e]]; for (int g = 0; g < S->nGroup; g++) if (S->G[g].hz >= 0 && ab(S->x0 + (S->G[g].gi + 0.5) * 2 * S->tile - T.x) < 1 && ab(S->z0 + (S->G[g].gj + 0.5) * 2 * S->tile - T.z) < 1) hzOf(S->c, S->tallAll.p[e], S->G[g].hz); } }
+EX(csHorizon) void csHorizon(Stream* S, const i32* tiles, const i32* groups, int n) { AtHome h; for (int k = 0; k < S->nt; k++) S->t[k].hz = tiles[k]; for (int k = 0; k < S->nt; k++) if (S->t[k].low) S->farLow(tiles[k]); for (int g = 0; g < S->nGroup; g++) for (int k = 0; k < n; k++) if (groups[k * 3] == S->G[g].gi && groups[k * 3 + 1] == S->G[g].gj) S->G[g].hz = groups[k * 3 + 2]; for (int e = 0; e < S->tallAll.n; e++) { const TwGroup& T = S->c->near.G.p[S->tallAll.p[e]]; for (int g = 0; g < S->nGroup; g++) if (S->G[g].hz >= 0 && ab(S->x0 + (S->G[g].gi + 0.5) * 2 * S->tile - T.x) < 1 && ab(S->z0 + (S->G[g].gj + 0.5) * 2 * S->tile - T.z) < 1) hzOf(S->c, S->tallAll.p[e], S->G[g].hz); } }
 EX(csLate) int csLate(Stream* S, double x, double z, double D) { int n = 0; for (int k = 0; k < S->nt; k++) { const Tile& t = S->t[k]; if (t.nLow && !t.low && hyp2(t.cx - x, t.cz - z) - S->tile * 0.7 < D) n++; } return n; }
 // what the page reads of it (tools, tests, the helipads' roofs): q: 0 the counts, 1 the builds' own, 2 the roofs', 3 their cells, 4 the wall cut's, 5 the work, 6 misses, 8 crowns, 9 the roofs' colours, 10 the tall cells' rows, 11 the tall groups, 12 a tile (k): its meshes, 13 its furniture's rows, 14 its relief, 15 what is waiting { tall groups, low tiles, far copies, relief, what isn't drawn yet }, 16 the roofs over helipads (taken), 17 a tile { low, triangles, hides }, 18 the relief's rows. How many; where: csAt
 EX(csRead) int csRead(Stream* S, int q, int k) {

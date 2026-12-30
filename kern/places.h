@@ -78,7 +78,7 @@ static const char PLACES[] = R"PLACES({
   "nyc": {
     "id": "nyc", "name": "New York City", "real": true,
     "desc": "Take off from LaGuardia and fly the Hudson: the Statue of Liberty, the skyscrapers, Central Park and the bridges. Stunt park and water park side by side in Liberty State Park.",
-    "credit": "Imagery: USGS NAIP (public domain), Sentinel-2 cloudless 2016 by EOX (CC BY 4.0) · Buildings: NYC Open Data, © OpenStreetMap contributors · Heights: AWS Terrain Tiles (3DEP, SRTM, GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1: U.S. NOAA)",
+    "credit": "Imagery: USGS NAIP (public domain), Sentinel-2 cloudless 2016 by EOX (CC BY 4.0) · Buildings: NYC Open Data, Microsoft (ODbL), © OpenStreetMap contributors · Heights: AWS Terrain Tiles (3DEP, SRTM, GMTED2010 courtesy of the U.S. Geological Survey; ETOPO1: U.S. NOAA)",
     "seed": 53, "rwyH": 6, "water": 0, "north": 32, "cloudBase": 1800, "trees": "pine", "snowline": 99999, "erosion": false, "boats": true,
     "core": 33000, /* the detailed core reaches from LaGuardia to the Statue of Liberty (16 km) */
     "marina": { "at": [-700, 600], "r": 2600, "waves": 0.1 }, /* boats: a marina on Flushing Bay, beside LaGuardia */
