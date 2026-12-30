@@ -49,6 +49,11 @@ export async function runCase({ place, tier }) {
     ok('all of it was seen', !need.length, `${need.join()} not among ${[...seen].join()}`);
     ok('every number it is drawn with finite', !odd, odd); ok('nothing changed: nothing sent', !idle, idle);
     W.setWeather('rain'); await scene('rain, before a break'); for (const l of layers) l.park(true); ok('parked: nothing shown', !shown().length, shown().length); await draw(); ok('nor drawn while parked', !shown().length, shown().length); for (const l of layers) l.park(false); await scene('back from a break'); ok('shown again after it', shown().length > 3, shown().length);
+    { /* (#955: it stayed white: a rainy night's sky was nearly white over a black city) */
+      const id = paramsOf('deck_low').find(([k]) => k === 'fogColor')[1], wx = W.wx; let off = 0, n = 0; const tops = [];
+      for (const t of [12, 23]) { W.setTime(t); at(900, base - 700, 0); await scene('rain at ' + t); const own = [0, 1, 2].map((k) => wx.heap[wx.at('fogNow', 3) + k]); tops.push(Math.max(...own)); for (const d of shown()) if (d.name === 'deck_low') { n++; [...C.mi.get(d.mi).par[id]].forEach((v, k) => { off = Math.max(off, Math.abs(v - own[k])); }); } }
+      ok('the overcast fades into the hour\u2019s own haze', n >= 2 && off < 1e-5 && tops[1] < tops[0], `${n} decks, ${off} off, noon ${tops[0]}, night ${tops[1]}`);
+    }
     ok('nothing refused', !C.bad.length, C.bad.join('; '));
     for (const l of layers) l.end(); await new Promise((r) => setTimeout(r, 5)); P.gfx.flush(); ok('dropped: nothing left', !C.left().filter((k) => k !== 'view 0').length && !C.bad.length, C.left().slice(0, 9).join() + ' ' + C.bad.join('; '));
     W.dispose();
