@@ -7,18 +7,21 @@
 //                     dithered fade in over the hand-off band, alpha test 0.5 after the mip-level alpha boost
 //   octimp_low_solid  IMP_SOLID: the solid forms, no alpha test (Adreno's early depth kept): the 8-spoke star to MID_D
 //                     (700 m) and the chunks' 4-spoke diamond past it (the mesh's position.y lengthens its spokes, MID_K)
-// Each instance is one tree: the one captured view nearest the actual view (in the tree's own frame) picked in the vertex
-// stage, the star's spokes as long as the tree reaches that way in that view (the support table, tSup), lit with the
-// captured normals like the models. N (views per axis) is the tier's (src/flora.js TIER oct: Low 4, Medium 6, High and Ultra 8), the parameter
+// Each instance is one tree: the two captured views nearest the actual view (in the tree's own frame) picked in the vertex
+// stage and blended, so a tree turns as it is passed and never snaps from one picture to the next (#878). The second's
+// share, s, is 0 where the second and third nearest tie and 0.5 where the first and second do: nothing jumps where they
+// swap. The star's spokes are as long as the tree reaches that way in those views (the support table, tSup), the corners
+// blended as the pictures are; lit with the captured normals like the models. N (views per axis) is the tier's (src/flora.js TIER oct: Low 4, Medium 6, High and Ultra 8), the parameter
 // views: the atlas and the support table are laid out by it. IMP_K 8, SMALL_FAR 2500 m: written in as numbers.
 //
 // INSTANCE RECORD (2 texels, sgInstances): t0 = iPos (x, y, z, scale; negative: a small variant), t1 = iData (variant,
 //   yaw, how far it is seen from: x seen.x (0: to seen.y), and at most, m (0: no limit)), as Flora's impostor buffers hold them
 // VERTEX ATTRIBUTES: position -> POSITION (FLOAT3: x the vertex number k, 0..IMP_K; y the spokes' lengthening)
-// VARIABLES (3 of 5)
+// VARIABLES (4 of 5)
 //   vFogA  v0  rgb fog transmittance, w vFadeT
 //   vFogB  v1  rgb fog in-scatter, w vYaw.x
 //   vTint  v2  rgb the tree's tint, w vYaw.y
+//   vAlt   v3  the second view: xy the vertex in its cell, z its cell (x + y * dims.x), w its share (0: not read)
 //   uv0 = vL0 (the vertex in the captured view's cell, 0..1), uv1 = vB0 (the cell's origin in cells); world position:
 //   built-ins
 // PARAMETERS
@@ -41,7 +44,8 @@ material {
     variables : [
         { name : vFogA, precision : high },
         { name : vFogB, precision : high },
-        { name : vTint, precision : high }
+        { name : vTint, precision : high },
+        { name : vAlt, precision : high }
     ],
     parameters : [
         { type : sampler2d, name : sgInstances, format : float, precision : high },
@@ -73,6 +77,20 @@ vertex {
     vec3 hemiOctDec(vec2 e) { vec2 p = vec2(e.x + e.y, e.x - e.y) * 0.5; return normalize(vec3(p.x, 1.0 - abs(p.x) - abs(p.y), p.y)); }
     void frameBasis(vec3 d, out vec3 fx, out vec3 fy) { vec3 up = abs(d.y) > 0.999 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0); fx = normalize(cross(up, d)); fy = cross(d, fx); }
 
+    /* the billboard's plane (bxo, byo: in the tree's frame) to captured view fa's */
+    mat2 toView(vec2 fa, float N, vec3 bxo, vec3 byo) { vec3 fx, fy; frameBasis(hemiOctDec(fa / (N - 1.0) * 2.0 - 1.0), fx, fy); return mat2(dot(bxo, fx), dot(bxo, fy), dot(byo, fx), dot(byo, fy)); }
+    /* the end of spoke k (8: the middle) of a view's star, on the billboard */
+    vec2 spokeEnd(int k, int row, mat2 L, float cDist, float longer) {
+        if (k > 7) return vec2(0.0);
+        vec4 sp = texelFetch(materialParams_tSup, ivec2(k, row), 0);
+#if IMP_SOLID
+        float h = mix(sp.g, sp.b, smoothstep(800.0, 2500.0, cDist)) * 1.5 * longer;
+#else
+        float h = sp.r * 1.5;
+#endif
+        float a = float(k) * 0.785398; return clamp(inverse(L) * (h * vec2(cos(a), sin(a))), -1.0, 1.0);
+    }
+
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec4 iPos = sgInstanceTexel(0), iData = sgInstanceTexel(1);
         highp vec3 position = getPosition().xyz;
@@ -88,29 +106,33 @@ vertex {
         highp vec3 toCam = cam - C; highp float cDist = length(toCam); vec3 vw = toCam / max(cDist, 1e-3);
         bool impOut = cDist < P.z || cDist >= P.w; /* (the alpha-tested near form: P.z 0; High and Ultra's far chunks are that form too, from MID_D) */
         impOut = impOut || sD >= sR || cDist < P.x - P.y || (iPos.w < 0.0 && cDist > 2500.0);
-        vec3 bx = vec3(0.0), by = vec3(0.0); vec2 impS = vec2(0.0), vL0 = vec2(0.0), vB0 = vec2(0.0), vYaw = vec2(1.0, 0.0);
+        vec3 bx = vec3(0.0), by = vec3(0.0); vec2 impS = vec2(0.0), vL0 = vec2(0.0), vB0 = vec2(0.0), vYaw = vec2(1.0, 0.0); highp vec4 vAlt = vec4(0.0);
         if (!impOut) {
             float cy = cos(iData.y), sy = sin(iData.y); vYaw = vec2(cy, sy);
             vec3 vo = vec3(cy * vw.x - sy * vw.z, vw.y, sy * vw.x + cy * vw.z);
             vec2 g = (hemiOctEnc(vo) * 0.5 + 0.5) * (N - 1.0);
-            vec2 f0 = min(floor(g), vec2(N - 2.0)), fr = g - f0, fa;
-            if (fr.x + fr.y < 1.0) { float w0 = 1.0 - fr.x - fr.y; fa = w0 >= max(fr.x, fr.y) ? f0 : fr.x >= fr.y ? f0 + vec2(1.0, 0.0) : f0 + vec2(0.0, 1.0); }
-            else { float w0 = fr.x + fr.y - 1.0, w1 = 1.0 - fr.y, w2 = 1.0 - fr.x; fa = w0 >= max(w1, w2) ? f0 + vec2(1.0) : w1 >= w2 ? f0 + vec2(1.0, 0.0) : f0 + vec2(0.0, 1.0); }
+            vec2 f0 = min(floor(g), vec2(N - 2.0)), fr = g - f0;
+            /* the triangle of views round it, sorted: x, y the view, z its weight */
+            bool lower = fr.x + fr.y < 1.0;
+            vec3 v1 = lower ? vec3(f0, 1.0 - fr.x - fr.y) : vec3(f0 + 1.0, fr.x + fr.y - 1.0);
+            vec3 v2 = vec3(f0 + vec2(1.0, 0.0), lower ? fr.x : 1.0 - fr.y), v3 = vec3(f0 + vec2(0.0, 1.0), lower ? fr.y : 1.0 - fr.x), vt;
+            if (v3.z > v2.z) { vt = v2; v2 = v3; v3 = vt; }
+            if (v2.z > v1.z) { vt = v1; v1 = v2; v2 = vt; }
+            if (v3.z > v2.z) { vt = v2; v2 = v3; v3 = vt; }
+            float s = (v2.z - v3.z) / max(v1.z + v2.z - 2.0 * v3.z, 1e-4);
             frameBasis(vw, bx, by);
-            vec3 fx, fy; frameBasis(hemiOctDec(fa / (N - 1.0) * 2.0 - 1.0), fx, fy);
             vec3 bxo = vec3(cy * bx.x - sy * bx.z, bx.y, sy * bx.x + cy * bx.z), byo = vec3(cy * by.x - sy * by.z, by.y, sy * by.x + cy * by.z);
-            mat2 impL = mat2(dot(bxo, fx), dot(bxo, fy), dot(byo, fx), dot(byo, fy));
-            int impK = int(position.x + 0.5), impRow = (int(iData.x + 0.5) * Ni + int(fa.x + 0.5)) * Ni + int(fa.y + 0.5);
-            vec4 sp = texelFetch(materialParams_tSup, ivec2(min(impK, 7), impRow), 0);
-#if IMP_SOLID
-            float h = mix(sp.g, sp.b, smoothstep(800.0, 2500.0, cDist)) * 1.5 * position.y;
-#else
-            float h = sp.r * 1.5;
-#endif
-            float a0 = float(impK) * 0.785398;
-            vec2 pc = impK < 8 ? h * vec2(cos(a0), sin(a0)) : vec2(0.0);
-            impS = clamp(inverse(impL) * pc, -1.0, 1.0);
-            vL0 = (impL * impS) * 0.5 + 0.5; vB0 = vr.xy * N + fa;
+            mat2 L1 = toView(v1.xy, N, bxo, byo);
+            int impK = int(position.x + 0.5), row0 = int(iData.x + 0.5) * Ni * Ni;
+            impS = spokeEnd(impK, row0 + int(v1.x + 0.5) * Ni + int(v1.y + 0.5), L1, cDist, position.y);
+            if (s > 0.02) {
+                mat2 L2 = toView(v2.xy, N, bxo, byo);
+                /* its spoke that points the same way: seen from above, neighbouring views are turned a quarter or a half from each other */
+                int k2 = impK > 7 ? 8 : (impK + int(floor((atan(L2[0].y, L2[0].x) - atan(L1[0].y, L1[0].x)) / 0.785398 + 0.5)) + 16) % 8;
+                impS = mix(impS, spokeEnd(k2, row0 + int(v2.x + 0.5) * Ni + int(v2.y + 0.5), L2, cDist, position.y), s);
+                vec2 cell = vr.xy * N + v2.xy; vAlt = vec4((L2 * impS) * 0.5 + 0.5, cell.x + cell.y * materialParams.dims.x, s);
+            }
+            vL0 = (L1 * impS) * 0.5 + 0.5; vB0 = vr.xy * N + v1.xy;
         }
         float tq = fract(iData.y * 7.31), tw = fract(iData.y * 3.17) - 0.5;
         vec3 vTint = (0.82 + 0.36 * tq) * vec3(1.0 + tw * 0.22, 1.0, 1.0 - tw * 0.22);
@@ -122,6 +144,7 @@ vertex {
         material.vFogA = vec4(fT, vFadeT + (vr.z < 0.0 ? 2.0 : 0.0));
         material.vFogB = vec4(fI, vYaw.x);
         material.vTint = vec4(vTint, vYaw.y);
+        material.vAlt = vAlt;
         material.uv0 = vL0; material.uv1 = vB0;
         material.worldPosition = vec4(wpF, 1.0);
     }
@@ -147,7 +170,11 @@ fragment {
         vec3 V = normalize(cam - wp);
         vec2 vYaw = vec2(variable_vFogB.w, variable_vTint.w);
         vec2 u0 = (getUV1() + clamp(getUV0(), 0.004, 0.996)) / materialParams.dims;
-        vec4 impA = texture(materialParams_map, u0);
+        vec4 impA = texture(materialParams_map, u0), impNa = texture(materialParams_tImpN, u0);
+        float s = variable_vAlt.w; /* (the same all over a tree) */
+        if (s > 0.0) { float c = floor(variable_vAlt.z + 0.5), w = materialParams.dims.x, cy = floor((c + 0.5) / w);
+          vec2 u1 = (vec2(c - cy * w, cy) + clamp(variable_vAlt.xy, 0.004, 0.996)) / materialParams.dims;
+          impA = mix(impA, texture(materialParams_map, u1), s); impNa = mix(impNa, texture(materialParams_tImpN, u1), s); }
 #if IMP_SOLID
         { vec3 leaf = impA.rgb / max(impA.a, 0.15); /* (the picture's clear parts are black: what is averaged in of them taken out) */
           impA.rgb = mix(vec3(0.0175, 0.0252, 0.0050), leaf, smoothstep(0.02, 0.25, impA.a)) * 0.9; }
@@ -158,11 +185,13 @@ fragment {
         float alpha = impA.a;
 #if !IMP_SOLID
         { vec2 mt = u0 * vec2(textureSize(materialParams_map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
-          alpha *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28; }
+          alpha *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28;
+          /* where only one of the two views has the tree: dots, as many as its share (a plain cut would show the nearest's outline alone, and that snaps) */
+          alpha += (0.5 - ign(gl_FragCoord.xy + 17.0)) * min(1.0, 4.0 * s); }
 #else
         alpha = 1.0;
 #endif
-        vec4 impNa = texture(materialParams_tImpN, u0); /* (its clear parts taken out as the colours' are: else a crown's rim faces away from every light, a black outline) */
+        /* (the normals' clear parts taken out as the colours' are: else a crown's rim faces away from every light, a black outline) */
         vec3 impN = mix(vec3(0.0, 1.0, 0.0), impNa.xyz / max(impNa.a, 0.02) * 2.0 - 1.0, smoothstep(0.02, 0.1, impNa.a));
         vec3 impNO = normalize(impN);
         vec3 N = normalize(vec3(vYaw.x * impNO.x + vYaw.y * impNO.z, impNO.y, -vYaw.y * impNO.x + vYaw.x * impNO.z));
