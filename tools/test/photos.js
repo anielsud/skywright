@@ -5,6 +5,7 @@
 // each place's sizes, key and whether its files are stale, for the bake.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { PHOTOS, filesOf, startsAt, joined, photosOf, SMALL } from '../../src/photos.js';
 import { made } from '../../src/photoWorker.js';
 import { storedTexture } from '../../src/gfx/stored.js';
@@ -13,7 +14,7 @@ import { GROUND_MAPS, groundMapped } from '../../src/groundMap.js';
 import { paintInfieldImagery, LEVEL_PARTS } from '../../src/airportGround.js';
 import { PLAN } from '../../src/placeK.js';
 import { LOCATIONS } from '../../src/world.js';
-export const nodeSuite = { files: ['src/photos.js', 'src/photoWorker.js', 'src/gfx/stored.js', 'src/groundMap.js', 'src/airportGround.js', 'src/squares.js', 'gfx/photo/*', 'vendor/gfx/photo.wasm', 'tools/bake/photos.py', 'tools/test/photos.js', 'assets/real/*/*.jpg', 'assets/real/*/*.ktx2', 'assets/real/nyc/groundmap.png', 'assets/real/nyc/squares.json'] };
+export const nodeSuite = { files: ['src/photos.js', 'src/photoWorker.js', 'src/gfx/stored.js', 'src/groundMap.js', 'src/airportGround.js', 'src/squares.js', 'gfx/photo/*', 'vendor/gfx/photo.wasm', 'tools/bake/photos.py', 'tools/test/photos.js', 'assets/real/*/*.jpg', 'assets/real/*/*.ktx2', 'assets/real/nyc/groundmap.png', 'assets/real/nyc/far.bin.gz', 'assets/real/nyc/squares.json'] };
 const at = (f) => new URL('../../' + f, import.meta.url), read = (f) => readFileSync(at(f)), IDS = Object.keys(PHOTOS), TIERS = ['low', 'medium', 'high', 'ultra'];
 // what a place's files are made of
 function key(id) {
@@ -52,7 +53,20 @@ export async function runCase({ id }) {
   } catch (e) { open.push(`${w} ${f}: ${e.message}`); }
   const px = []; for (const w of ['hi', 'far']) { const f = filesOf(id, w, 'low').at(-1), b = read(f), as = { [block]: TEXFMT['astc' + block] }, { d } = made(E, b, as, TEXFMT.srgba8); let far = 0; /* (what the page reads: 2048 across, solid, and a picture: more than one colour) */
     if (d.length !== 2048 * 2048 * 4) { px.push(`${w}: ${d.length} bytes`); continue; } for (let i = 0; i < d.length; i += 4) { if (d[i + 3] !== 255) { px.push(`${w}: see-through at ${i / 4}`); break; } far = Math.max(far, Math.abs(d[i] - d[0])); } if (far < 32) px.push(`${w}: one colour`); if (made(E, b, as).d) px.push(`${w}: pixels nobody asked for`); }
-  return [ok(`photos ${id}: every file there, of today's photos`, bad), ok(`photos ${id}: each photo's size, every level`, sizes), ok(`photos ${id}: opened as ASTC, BC7 and ETC2`, open), ok(`photos ${id}: its pixels for the page`, px)];
+  const edge = id === 'nyc' ? borders(id, E, block) : [];
+  return [...edge, ok(`photos ${id}: every file there, of today's photos`, bad), ok(`photos ${id}: each photo's size, every level`, sizes), ok(`photos ${id}: opened as ASTC, BC7 and ETC2`, open), ok(`photos ${id}: its pixels for the page`, px)];
+}
+// where the detailed photograph ends and the coarse one goes on, both show the same land as light (#539: a pale square from high up; tools/bake/far_tone.py): a strip 1.5 km wide inside each border, by eighths of it, what is dry by the game's heights
+function borders(id, E, block) {
+  const M = JSON.parse(read(`assets/real/${id}/meta.json`)), get = (w) => made(E, read(filesOf(id, w, 'low').at(-1)), { [block]: TEXFMT['astc' + block] }, TEXFMT.srgba8).d.slice(), hi = get('hi'), far = get('far'), N = 2048, bad = [], said = [];
+  const q = gunzipSync(read(`assets/real/${id}/far.bin.gz`)), k = Math.sqrt(q.length / 2), tall = new Float32Array(k * k); for (let j = 0, i = 0; j < k; j++) for (let c = 0, v = 0; c < k; c++, i++) { v = (v + q.readUInt16LE(i * 2)) & 0xffff; tall[i] = v / 8 - 200; }
+  const lin = Float32Array.from({ length: 256 }, (_, v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)), spot = (R, n, x, z) => Math.floor(((z - R.z0) / R.size) * n) * n + Math.floor(((x - R.x0) / R.size) * n), at = (d, R, x, z) => { const i = spot(R, N, x, z) * 4; return lin[d[i]] * 0.2126 + lin[d[i + 1]] * 0.7152 + lin[d[i + 2]] * 0.0722; };
+  const H = M.hi, W = 1500, sides = { north: (u, v) => [H.x0 + u, H.z0 + v], south: (u, v) => [H.x0 + u, H.z0 + H.size - v], west: (u, v) => [H.x0 + v, H.z0 + u], east: (u, v) => [H.x0 + H.size - v, H.z0 + u] };
+  for (const [name, p] of Object.entries(sides)) for (let e = 0; e < 8; e++) {
+    let a = 0, b = 0, n = 0, all = 0; for (let u = (H.size / 8) * e + 10; u < (H.size / 8) * (e + 1); u += 20) for (let v = 20; v < W; v += 20) { const [x, z] = p(u, v); all++; if (tall[spot(M.far, k, x, z)] < 0.7) continue; n++; a += at(far, M.far, x, z); b += at(hi, H, x, z); }
+    if (n < all / 5) continue; const r = a / b; said.push(r); if (!(r > 0.82 && r < 1.22)) bad.push(`${name}, eighth ${e + 1}: the coarse one ${r.toFixed(2)} times as light`);
+  }
+  return [ok(`photos ${id}: the coarse photograph as light as the detailed one where they meet`, said.length < 20 ? [`only ${said.length} pieces of border on land`] : bad, `${said.length} pieces, ${Math.min(...said).toFixed(2)} to ${Math.max(...said).toFixed(2)}`)];
 }
 async function devices() {
   const bad = [], same = [], broken = []; for (const [id, w, t, n] of [['nyc', 'hi', 'low', 4], ['nyc', 'far', 'low', 2], ['canyon', 'hi', 'ultra', 8], ['canyon', 'hi', 'high', 8], ['canyon', 'hi', 'medium', 4], ['canyon', 'hi', 'low', 4], ['islands', 'hi', 'medium', 2], ['islands', 'far', 'high', 4], ['islands', 'far', 'low', 2], ['lauterbrunnen', 'hi', 'high', 4], ['lauterbrunnen', 'hi', 'low', 2]]) if (startsAt(id, w, t) !== n) bad.push(`${id} ${w} at ${t}: ${startsAt(id, w, t)}k, was ${n}k`);

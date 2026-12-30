@@ -10,7 +10,7 @@ import { onSoil } from '../../soilK.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'farfield': ['farfield_low', { output: 'farfield_rock', needs: ['rock'] }], /* (rock: a desert's, coloured as the ground nearer by: kern/scene.h farSoil) */
+  'farfield': ['farfield_low', { output: 'farfield_rock', needs: ['rock'] }, { output: 'farfield_rock', needs: ['city'] }], /* (rock: a desert's, coloured as the ground nearer by: kern/scene.h farSoil) */
 };
 
 export const ID = 'farfield';

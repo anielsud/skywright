@@ -29,7 +29,7 @@ static int takes(const Stage& S, int layer, int* f) {
     case lays::post_screen: if (!fx) return -1; M(mat::post_screen); if (fx & quality::AO) { M(mat::post_ao); M(mat::post_ao_blur); } if (fx & quality::SHAFTS) { M(mat::post_shafts); M(mat::post_shafts2); } break;
     case lays::F_ac_softShadow: if (S.sh) return -1; M(mat::soft_shadow); break; // (High, Ultra: the real one)
     case lays::F_hud: M(mat::hud_low); P(pic::ladder); P(pic::tape); break; case lays::F_ladder: M(mat::mark_low); break; case lays::F_nav: M(mat::landing_beam_low); M(mat::landing_pool_low); break;
-    case lays::farfield: M(mat::farfield_low); if (told(fact::rock)) M(mat::farfield_rock); break; case lays::canopy: M(mat::canopy_low); break;
+    case lays::farfield: M(mat::farfield_low); if (told(fact::rock) || told(fact::city)) M(mat::farfield_rock); break; case lays::canopy: M(mat::canopy_low); break;
     case lays::world_flora_group: M(mat::veg_low); M(mat::veg_low_rock); M(mat::octimp_low); M(mat::octimp_low_solid); M(mat::impcap_low); M(mat::impsup_low); if (t <= quality::MEDIUM) M(mat::tree_far); if (t == quality::MEDIUM) f[n++] = mat::veg_low; break; // (the grass at Medium: no shadow falls on it)
     case lays::world_terrain: case lays::world_patch: case lays::world_tiles_group: ladder(land::L_CORE); break; case lays::world_detail: ladder(land::L_DETAIL); break;
     case lays::airport_road: M(mat::street_low_tarmac_vl); M(mat::street_low_tarmac_vl_lamp); break;
@@ -100,7 +100,7 @@ EX(layerNew) Kit* layerNew(Stage* S, const Hold* h, const double* a) {
     case lays::F_hud: { Hud* u = blank<Hud>(); u->pic[0] = S->pic(pic::ladder); u->pic[1] = S->pic(pic::tape); K = u; break; }
     case lays::F_nav: K = blank<Beams>(); break;
     case lays::F_ladder: K = blank<Ladder>(); break;
-    case lays::farfield: { FarLand* f = blank<FarLand>(); f->of = (Soil*)A; f->rock = f->of && f->of->desert != 0; K = f; break; }
+    case lays::farfield: { FarLand* f = blank<FarLand>(); f->of = (Soil*)A; f->rock = f->of && (f->of->desert != 0 || f->of->city != 0); K = f; break; }
     case lays::world_terrain: { Ground* g = ground::open(S, (Soil*)A, h->layer, true); dressed(S, *h, g); ground::core(*g, (const float*)(uptr)a[1], (int)a[2], a[3], a[4]); K = g; break; }
     case lays::world_patch: case lays::world_detail: { Ground* g = ground::open(S, (Soil*)A, h->layer, false); dressed(S, *h, g); ground::close(*g, (CloseUp*)(uptr)a[1], h->layer == lays::world_detail); K = g; break; }
     case lays::world_tiles_group: { Soil* s = (Soil*)A; Ground* g = s->rest; s->rest = 0; if (g && !g->live()) { ground::end(g); g = 0; s->tiles.n = 0; } if (g) { g->S = S; dressed(S, *h, g); ground::feed(*g); g->wake(); } else { g = ground::outer(S, s); dressed(S, *h, g); } K = g; break; } // (the last one's tiles, left in the renderer, are this one's)

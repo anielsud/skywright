@@ -12,6 +12,7 @@
 #include "noise.h"
 #include "flight.h"
 #include "ways.h"
+#include "parts.h"
 namespace game {
 template <class T> struct List { // (stays between calls: on the heap)
   T* p; i32 n, c;
@@ -71,15 +72,21 @@ struct Crowd {
       const double *s = g.seg.p + e * 5, ex = s[2] - s[0], ez = s[3] - s[1], l = ex * ex + ez * ez, t = l != 0 ? hi(0, lo(1, ((x - s[0]) * ex + (z - s[1]) * ez) / l)) : 0; return hyp2(s[0] + ex * t - x, s[1] + ez * t - z) < s[4] + 0.4; })) return true;
     return false; }
   int cellOf(double x, double z, double y) { const int i = (int)fl(x / CELL), j = (int)fl(z / CELL); int at = -1; g.cells.any(i, j, [&](int e) { at = e; return true; }); if (at >= 0) return at; g.cells.put(i, j); Cell& c = g.C.add(); memset(&c, 0, sizeof c); c.x = (i + 0.5) * CELL; c.z = (j + 0.5) * CELL; c.y = y; return g.C.n - 1; }
+  // does something solid that was placed there (a subway entrance, a column) stand in the way of who goes from a to b, a shoulder's width each side?
+  static bool stands(double ax, double ay, double az, double bx, double by, double bz) {
+    if (!placed::has()) return false; const double l = hyp3(bx - ax, by - ay, bz - az), ux = l > .02 ? (bx - ax) / l : 1, uy = l > .02 ? (by - ay) / l : 0, uz = l > .02 ? (bz - az) / l : 0; placed::Hit h;
+    for (int s = -1; s < 2; s += 2) { const double c[3] = {ax - uz * WIDE * s, ay + .9, az + ux * WIDE * s}, d[3] = {ux, uy, uz}; if (placed::inside(c, 0, h) || (l > .02 && placed::ray(c, d, l, h))) return true; } return false;
+  }
   void person(double ax, double ay, double az, double len, double dx, double dz, double rise, double speed, double at, double sit, double yaw) {
     for (int k = 0, n = (int)(len / 4) + 1; OFFLIMITS.on && k <= n; k++) if (OFFLIMITS.has(ax + dx * len * k / n, az + dz * len * k / n)) return; // (not through the stunt park)
+    if (stands(ax, ay, az, ax + dx * len, ay + rise, az + dz * len)) return;
     const int c = cellOf(ax + dx * len * 0.5, az + dz * len * 0.5, ay); { Cell& q = g.C.p[c]; q.out = hi(q.out, hi(hi(ab(ax - q.x), ab(ax + dx * len - q.x)), hi(ab(az - q.z), ab(az + dz * len - q.z)))); } const bool child = g.R() < 0.06; const double r = g.R(), h = child ? 1.1 + r * 0.3 : 1.55 + r * 0.32; const double v[12] = {ax, ay, az, len, dx, dz, rise, speed, at, sit, h, yaw};
     for (double q : v) g.P.add() = (float)q; dress(); g.Pc.add() = c;
   }
   // shirt, trousers, skin, hair: the trousers another colour than the shirt (all one dark or plain colour, a figure without folds or seams looks undressed)
   static bool alike(int a, int b) { int s = 0; for (int k = 0; k < 24; k += 8) { const int d = (a >> k & 255) - (b >> k & 255); s += d * d; } return s < 3600; }
   void dress() { int at[4]; for (int k = 0; k < 4; k++) at[k] = (int)(g.R() * nCloth[k]); for (int n = 0; n < nCloth[1] && alike((int)cloth[0][at[0]], (int)cloth[1][at[1]]); n++) at[1] = (at[1] + 1) % nCloth[1]; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][at[k]]; }
-  void thing(int kind, double x, double y, double z, double yaw) { const int k = kindAt(x, z); const double h = heightAt(x, z); if (k < 0 || k == 2 || k == 3 || !(ab(h - y) < 1)) return; y = h; /* (on the ground there, never on the tarmac or over a kerb) */ const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, 0, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; }
+  void thing(int kind, double x, double y, double z, double yaw) { const int k = kindAt(x, z); const double h = heightAt(x, z); if (k < 0 || k == 2 || k == 3 || !(ab(h - y) < 1)) return; { const double c[3] = {x, h + .5, z}; placed::Hit t; if (placed::inside(c, .3, t)) return; } y = h; /* (on the ground there, never on the tarmac or over a kerb) */ const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, 0, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; }
 
   void begin(int plot, u32 seed) {
     g.plot = plot; g.unit = 0; g.R.a = seed; g.cells.clear(); g.segs.clear(); g.C.n = g.P.n = g.Pc.n = g.seg.n = 0; for (int k = 0; k < 3; k++) g.F[k].n = g.Fc[k].n = 0;
@@ -107,8 +114,8 @@ struct Crowd {
     const double len = hyp2(b.x - a.x, b.z - a.z); if (len < 3) return; const double sd = side, ux = (b.x - a.x) / len, uz = (b.z - a.z) / len, nx = -uz * sd, nz = ux * sd; // (n: away from the street's middle)
     const double width = pave * 0.55, rise = b.y - a.y, want = len * densAt(mx, mz, false); const int cnt = (int)fl(want + R());
     for (int k = 0; k < cnt; k++) {
-      const double o = (R() - 0.5) * width; const bool walk = L.walk != 0 && R() < 0.85; const double sp = walk ? 1.05 + R() * 0.55 : 0, at = R() * (walk ? 2 * len : len), turn = R() < 0.5 ? 3.141592653589793 : 0, yaw = jatan2(ux, uz) + turn + (R() - 0.5) * 1.4; double y0 = a.y, up = rise, e = o;
-      { bool good = false; for (int t = 0; t < 2 && !good; t++, e *= .3) { double h[3]; good = true; for (int q = 0; q < 3 && good; q++) { const double f = q / 2.0 * len; const int kind = Crowd::foot(a.x + ux * f + nx * e, a.z + uz * f + nz * e, a.y + rise * q / 2, h[q]); good = kind >= 0 && walkedOn(kind) && ab(h[q] - a.y - rise * q / 2) < .3; } if (good) { y0 = h[0]; up = h[2] - h[0]; break; } } if (!good) continue; } // (on the walk's own surface, where this one goes; none of it the road's)
+      const double o = (R() - 0.5) * width; const bool walk = L.walk != 0 && R() < 0.85; const double sp = walk ? 1.05 + R() * 0.55 : 0, at = R() * (walk ? 2 * len : len), turn = R() < 0.5 ? 3.141592653589793 : 0, yaw = jatan2(ux, uz) + turn + (R() - 0.5) * 1.4; double y0 = a.y, up = rise, e = o; const double tries[5] = {o, o * .3, pave * .3, pave * .4, -pave * .4}; // (then beside what stands in the way: by the houses, by the kerb)
+      { bool good = false; for (int t = 0; t < 5 && !good; t++) { double h[3]; e = tries[t]; good = true; for (int q = 0; q < 3 && good; q++) { const double f = q / 2.0 * len; const int kind = Crowd::foot(a.x + ux * f + nx * e, a.z + uz * f + nz * e, a.y + rise * q / 2, h[q]); good = kind >= 0 && walkedOn(kind) && ab(h[q] - a.y - rise * q / 2) < .3; } good = good && !stands(a.x + nx * e, h[0], a.z + nz * e, b.x + nx * e, h[2], b.z + nz * e); if (good) { y0 = h[0]; up = h[2] - h[0]; } } if (!good) continue; } // (on the walk's own surface, where this one goes; none of it the road's)
       person(a.x + nx * e, y0, a.z + nz * e, len, ux, uz, up, sp, at, 0, yaw);
     }
     const Stop* E[2] = {&a, &b}; const bool J[2] = {ja, jb}; const double sg[2] = {-1, 1};
@@ -203,7 +210,7 @@ struct Crowd {
   }
   void moved(Plot& C) { C.stale = 1; dirty = 1; }
   // the next chunk in reach to work out (-1: none)
-  int wanted(V3 c) const { const double gy = heightAt(c.x, c.z), up = gy == gy ? c.y - gy : 0; for (int k = 0; k < nB; k++) { const Plot& C = B[k]; if (!C.on || C.done || (C.H && !squares::slot(C.H->a, C.H->c)->n)) continue; const double hs = C.size / 2, dx = hi(ab(c.x - (C.x0 + hs)) - hs, 0), dz = hi(ab(c.z - (C.z0 + hs)) - hs, 0); if (sq(dx * dx + dz * dz + up * up) < L.reach + 60) return k; } return -1; }
+  int wanted(V3 c) const { const double gy = heightAt(c.x, c.z), up = gy == gy ? c.y - gy : 0; for (int k = 0; k < nB; k++) { const Plot& C = B[k]; if (!C.on || C.done || (C.H && (!squares::slot(C.H->a, C.H->c)->n || (placed::here(C.H->a, C.H->c) && !placed::at(C.H->a, C.H->c))))) continue; /* (nor before what stands on it is in) */ const double hs = C.size / 2, dx = hi(ab(c.x - (C.x0 + hs)) - hs, 0), dz = hi(ab(c.z - (C.z0 + hs)) - hs, 0); if (sq(dx * dx + dz * dz + up * up) < L.reach + 60) return k; } return -1; }
   // who is drawn from here, and as which figure
   void gather(V3 p) {
     near = far = 0; bool things = false; int fn[3] = {0, 0, 0}; dirty = 0;

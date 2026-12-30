@@ -79,6 +79,7 @@ export async function runCase(c, { presets }) {
     const up = new THREE.Vector3(0, 1, 0), env = { groundAt: () => ({ h: 0, n: up.clone(), type: 'runway' }) };
     const boneAt = (r, b, y) => { const B = r.bones, q = 54 + b * 4; return r.root.localToWorld(new THREE.Vector3(0, y, 0).applyQuaternion(new THREE.Quaternion(B[q], B[q + 1], B[q + 2], B[q + 3])).add(new THREE.Vector3(B[b * 3], B[b * 3 + 1], B[b * 3 + 2]))); }; // (a point y along a bone, in the world)
     const w = new Walker({ seed: 2 }).place(env, 0, 0, 0), fig = w.figure;
+    { const toe = (b) => { const q = w.rig.bones.slice(54 + b * 4, 58 + b * 4), v = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(...q)); return Math.atan2(v.x, -v.z) * 57.3; }, r = toe(13), l = -toe(14); add('standing: the toes point out a little', r > 5 && r < 15 && l > 5 && l < 15, `right ${r.toFixed(1)}, left ${l.toFixed(1)} degrees`); } // (dead parallel they looked turned in, #186)
     let low = 0, high = 0, n = 0, hipLo = Infinity, runN = 0, runDown = 0;
     const [thigh, shin] = w.rig.legs, k = w.scale, ankle = -w.rig.floorY - (thigh + shin) * 0.995; // (the rig's own proportions and units; the walker scales the figure to a person's height)
     for (let i = 0; i < 360; i++) {

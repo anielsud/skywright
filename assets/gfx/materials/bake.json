@@ -2037,19 +2037,19 @@
    "source": "gfx/materials/road_low.mat"
   },
   "sign_low": {
-   "bytes": 14474,
+   "bytes": 18488,
    "defines": {
     "SG_SHADOW": 0
    },
-   "hash": "d3ff67ed6215f9aaa616281407a04ed7ec64fff03aaa0f689fe5e570f09db2af",
+   "hash": "feb7a0a8f907052083fcaac3a00ca6b95a0757b47486e6e91e9a4db3b2809687",
    "source": "gfx/materials/sign_low.mat"
   },
   "sign_low_sh": {
-   "bytes": 26148,
+   "bytes": 31356,
    "defines": {
     "SG_SHADOW": 1
    },
-   "hash": "52db870effa3a7a34db118bb6eea3d9058d23895a836a37ac43be72cb28db3f0",
+   "hash": "6e48436a0646d46a08dc0b3d244c3d1f3bf368d7bf77e750f952939e6b216e02",
    "source": "gfx/materials/sign_low.mat"
   },
   "sky_low": {

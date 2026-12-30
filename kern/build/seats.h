@@ -19,12 +19,17 @@ static int roundSeat(const Vehicle& V, int k, const Seat& s, Vec<double>& D) {
   if (tub) { D.push(3); D.push(63); D.push(NONE); c++; const int n = (p.tubs + 1) / 2; double y0 = 1e9, y1 = -1e9, cx = 0, cz = 0; const int at = D.n; D.add(6); for (int r = 0; r < 3; r++) for (int i = 0; i < p.tubs; i += 2) { const double* q = p.tub + (r * p.tubs + i) * 3; const double v[3] = {r4(q[0]), r4(q[1]), r4(q[2])}; all(v, 3); if (!r) { y1 = hi(y1, v[1]); cx += v[0]; cz += v[2]; } if (r == 2) y0 = lo(y0, v[1]); } const double a[6] = {3, (double)n, y0, y1, cx / n, cz / n}; memcpy(D.p + at, a, 48); }
   return c;
 }
+// whether somebody of another part sits there already (#186: a boat's helmsman and the rider of a saddle fitted over the wheel, one inside the other): that seat is left empty.
+// o: the part's top node, at: the seat in it, z: its sitter's size
+static bool taken(const Vehicle& V, int k, int o, V3 at, double z) {
+  const V3 here = go(frameOf(V.N.p[o].W), at); for (int i = 0; i < V.Q.n; i++) { const SitR& r = V.Q.p[i]; if (r.part == k) continue; const double* W = V.N.p[r.node].W; if (len(V3{W[12], W[13], W[14]} - here) < 0.4 * z) return true; } return false;
+}
 static void seatedIn(Vehicle& V) {
   V.C.end(); V.Q.n = 0; const double NONE = __builtin_nan("");
   for (int k = 0; k < V.P.n; k++) { const int o = partTop(V, k); if (o < 0) continue; const Prt& p = V.P.p[k]; const Vec<Seat> L = seatsOf(V, k); if (!L.n) continue; const int kind = crewKind(V, p.word);
     for (int i = 0; i < L.n; i++) { const Seat& s = L.p[i]; const double z = s.s == s.s && s.s ? s.s : 1; const bool crew = s.role == W_CREW; int ctl = s.ctl ? s.ctl : kind == W_AIRLINE ? W_YOKE : kind == W_HELI ? W_CYCLIC : kind == W_DRIVER || kind == W_BOAT ? W_WHEEL : W_STICK; if (crew) ctl = W_NONE_; const bool bars = ctl == W_BARS;
       Vec<double> D; const auto n1 = [&](double x) { D.push(x); }; const auto v3 = [&](const double* v, double by) { for (int c = 0; c < 3; c++) D.push(v && said(v) ? v[c] / by : NONE); };
-      V3 fit = {z, z, z}, ps = {p.scale[0], p.scale[1], p.scale[2]}; double sc = z; const V3 at = {s.p[0], s.p[1], s.p[2]}; if (bars) { sc = z * fit::cbrt_(ps.x * ps.y * ps.z); fit = {sc / ps.x, sc / ps.y, sc / ps.z}; } // (a rider keeps its own proportions, however unevenly the frame was resized)
+      V3 fit = {z, z, z}, ps = {p.scale[0], p.scale[1], p.scale[2]}; double sc = z; const V3 at = {s.p[0], s.p[1], s.p[2]}; if (taken(V, k, o, at, z)) continue; if (bars) { sc = z * fit::cbrt_(ps.x * ps.y * ps.z); fit = {sc / ps.x, sc / ps.y, sc / ps.z}; } // (a rider keeps its own proportions, however unevenly the frame was resized)
       const auto mine = [&](V3 v) { return V3{(v.x - at.x) * ps.x / sc, (v.y - at.y) * ps.y / sc, (v.z - at.z) * ps.z / sc}; };
       const int g = groupOn(V, o); Nod& a = V.N.p[g]; memcpy(a.p, s.p, 24); a.s[0] = fit.x; a.s[1] = fit.y; a.s[2] = fit.z; placeAll(V, g); SitR& R = V.Q.add(); R.node = g; R.part = k; R.seat = i; R.bars = -1; R.from = V.C.n;
       n1(k); n1(i); n1(kind); n1(ctl); n1(s.rider); n1(crew ? W_CREW : W_PILOT); n1(s.harness); n1(p.colour); n1(g);

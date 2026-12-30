@@ -12,6 +12,8 @@
 #     thin F       how far off it is drawn, times F
 #     face         a road sign's panel, 1 x 1 m: its places say what is written on them (kern/boards.h). Only its front and what is behind it are kept: nothing lies close
 #                  behind the front, to flicker through it
+#     well W L H   an opening in the pavement, stairs going down in it from its front (z +) to its back, W wide and L long (kern/boards.h well); H: how high its piece lies
+#     box X0 X1 Y0 Y1 Z0 Z1    with solid: run into as this one box (m), not by its far shape
 kind steel    #44625b .62 .25 0
 kind tie      #57483b .95 0   0
 kind rail     #8d8a86 .45 .6  0
@@ -45,6 +47,22 @@ kind sign_yellow #f5b81c .5 0 .3
 kind sign_black #151515 .5 0  .3
 kind sign_red  #b3202a .5 0   .3
 kind sign_blue #1d3f8f .5 0   .3
+# (the subway's lines, as their discs are on its signs: kern/boards.h NAME)
+kind route_red    #ee352e .5 0 .3
+kind route_green  #00933c .5 0 .3
+kind route_purple #b933ad .5 0 .3
+kind route_blue   #0039a6 .5 0 .3
+kind route_orange #ff6319 .5 0 .3
+kind route_lime   #6cbe45 .5 0 .3
+kind route_brown  #996633 .5 0 .3
+kind route_grey   #a7a9ac .5 0 .3
+kind route_yellow #fccc0a .5 0 .3
+kind route_dark   #808183 .5 0 .3
+# (its street entrances: railings, the lamps' globes)
+kind sub_green #1d4a35 .5 0 0
+kind globe_green #1f9d57 .3 0 3
+kind globe_red #c0261c .3 0 3
+kind globe_white #fff6e0 .3 0 3
 kind hydrant  #30343a .5  .2  0
 kind cap      #b9bcc0 .4  .5  0
 kind wood     #7a5b3c .85 0   0
@@ -123,3 +141,8 @@ part tree_pit thin .8
 # (the old posts' #8a8e94 with a metalness of .6, which darkened it to 0.4 of that and left its shine alone: here in the colour)
 kind roadlamp #5a5c61 .45 0 0
 part road_lamp lamp 0 7.2 1.2 thin 1.4
+# the subway's street entrances (tools/bake/subway.py): nobody gets over the railings, or down the stairs
+part subway_stair solid well 1.54 4.72 .03 box -.95 .95 -.3 1.2 -2.45 2.45 thin 1.3
+part subway_exit solid well 1.54 4.72 .03 box -.95 .95 -.3 1.2 -2.45 2.45 thin 1.3
+part subway_canopy thin 1.2
+part subway_lift solid box -1.05 1.05 -.3 3.1 -1.05 1.05

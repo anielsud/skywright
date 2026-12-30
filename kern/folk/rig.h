@@ -407,6 +407,7 @@ struct Rig {
   void standUp() { for (double& x : v) x = 0; v[FLEX] = 0.08; base = NIL; spineQ = NOTURN; spineP = {0, 0.03, 0}; legReach = (D.thigh + D.shin) * 0.995; floorY = -legReach - D.ankleH; gripR[0] = gripR[1] = 0.06; }
   // a moment of the gait: the walk's and the run's directions at this phase mixed by speed, eased into standing, tucked in the air, or sat on a bench; then rebuilt with this body's own lengths, the lower foot on the floor
   const double* reach_ = 0; // (right upper arm, fore-arm, left upper arm, fore-arm; 0: as the gait swings them)
+  static constexpr double TOES = 0.16; // (standing, the toes point out a little, rad: feet dead parallel look turned in, #186)
   void walk(double phase, double speed, double air, double lean, double sit, double look) {
     if (!GT.n) return; const int n = GT.n; const double L = D.thigh + D.shin, sp = hi(0, speed), go = clampd(sp / 0.9, 0, 1), run = clampd((sp - 2.2) / 1.6, 0, 1), f = (phase - fl(phase)) * n; air = clampd(air, 0, 1); sit = clampd(sit, 0, 1); lean = clampd(lean, -0.4, 0.4);
     const int i0 = (int)fl(f) % n, i1 = (i0 + 1) % n; const double u = f - fl(f); const Qt roll = turnAbout({0, 0, -1}, lean * 0.6); V3 d[NK]; const V3 *W = GT.f[0], *R = GT.f[1];
@@ -419,7 +420,7 @@ struct Rig {
     p[B_SPINE] = spineP; q[B_SPINE] = spineQ; p[B_HEAD] = neck; q[B_HEAD] = basis(d[K_HEAD], d[K_SHAX]); if (look) q[B_HEAD] = mul(turnAbout({0, 1, 0}, look), q[B_HEAD]);
     auto pole = [](V3 S, V3 M, V3 T, V3 way) { const V3 e = M - lerp(S, T, 0.5); return dot(e, e) > 1e-6 ? e + way * 0.002 : way; }; // (towards the limb's middle joint)
     for (int k = 0; k < 2; k++) {
-      const int o = k * 5; limb(J[k][0], J[k][2], D.thigh, D.shin, pole(J[k][0], J[k][1], J[k][2], {0, 0, -1}), IT[k], IS[k], 1); p[IP[k]] = rot({0, D.shin, 0}, q[IS[k]]) + p[IS[k]]; { const V3 Y = unit(d[K_FOOTR + o]), Z = unit(V3{0, 1, 0} + Y * -Y.y); q[IP[k]] = turnOf(cross(Y, Z), Y, Z); }
+      const int o = k * 5; limb(J[k][0], J[k][2], D.thigh, D.shin, pole(J[k][0], J[k][1], J[k][2], {0, 0, -1}), IT[k], IS[k], 1); p[IP[k]] = rot({0, D.shin, 0}, q[IS[k]]) + p[IS[k]]; { const V3 Y = rot(unit(d[K_FOOTR + o]), turnAbout({0, 1, 0}, -SX[k] * TOES * (1 - go) * (1 - air) * (1 - sit))), Z = unit(V3{0, 1, 0} + Y * -Y.y); q[IP[k]] = turnOf(cross(Y, Z), Y, Z); }
       const V3 el = sh[k] + d[K_UARMR + o] * D.upper, wr = el + d[K_FARMR + o] * D.fore; limb(sh[k], wr, D.upper, D.fore, pole(sh[k], el, wr, {SX[k] * 0.2, 0, 1}), IU[k], IF[k], -1); const Qt fq = q[IF[k]]; const V3 Y = rot({0, 1, 0}, fq); V3 Z = {SX[k], 0, 0}; Z = unit(Z + Y * -dot(Z, Y)); const V3 X = cross(Y, Z); handOn(k); q[IH[k]] = turnOf(X, Y, Z);
       const V3 xf = rot({1, 0, 0}, fq); q[IF[k]] = mul(turnAbout(Y, jatan2(dot(cross(xf, X), Y), dot(xf, X)) / 2), fq);
     }

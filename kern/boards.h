@@ -16,7 +16,7 @@ struct Boards {
   struct See { double x, y, z, read, see; float lamps; u32 text; bool on; };
   struct Vtx { float p[3]; u16 uv[2]; i8 n[4]; u8 c[4]; }; // (n: its normal, then which layer; c: its three colours, by the library's kinds, then its panel's own shade)
   static constexpr double STEP = 30; enum { MOST_V = 65532 };
-  Letters L; u32 mi, d, m, text; u64 sig; double at[3]; i32 shown, quads, made; float lit; u8 colour[7];
+  Letters L; u32 mi, d, m, text; u64 sig; double at[3]; i32 shown, quads, made, wells; float lit; u8 colour[17];
 
   void none() { mi = d = m = text = 0; sig = 0; shown = quads = 0; }
   void clear(Kit& K) { K.drop(DRAW, d); K.drop(MESH, m); K.drop(MI, mi); }
@@ -46,25 +46,33 @@ struct Boards {
     if (b.colour == 6) { const Rect& r = L.cell[DIAMOND]; const float u = (r.u0 + r.u1) / 2, v = (r.v0 + r.v1) / 2; const double p[4][2] = {{0, t / 2}, {w / 2, 0}, {0, -t / 2}, {-w / 2, 0}}; const float q[4][2] = {{u, r.v0}, {r.u1, v}, {u, r.v1}, {r.u0, v}}; piece(p, q, 0, c, ink, ink); }
     else if (b.colour != BLUE) ground(w, t, c, ink); // (blue: a shield by itself, its panel's own shape)
     for (int k = 0; k < b.n; k++) { const placed::Mark& m = M[k]; const double x = m.x, y = m.y, z = m.size, wd = m.width; const char* s = h.text() + m.text;
-      if (m.kind == 't') words(s, m.len, x, y, z, wd, 1, c, ink); else if (m.kind == 'r') rect(x - wd / 2, y - z / 2, x + wd / 2, y + z / 2, L.cell[SOLID], 1, c, ink, ink);
+      if (m.kind == 'c') { const int k = 7 + (m.a < 0 || m.a > 9 ? 9 : m.a), on = m.a == 8 ? BLACK : WHITE; rect(x - z / 2, y - z / 2, x + z / 2, y + z / 2, L.cell[NO_ENTRY], 1, c, k, k); words(s, m.len, x, y, z * .62, z * .62, 2, k, on); } // (a subway line's: a disc is the no entry's, its bar in the same colour)
+      else if (m.kind == 't') words(s, m.len, x, y, z, wd, 1, c, ink); else if (m.kind == 'r') rect(x - wd / 2, y - z / 2, x + wd / 2, y + z / 2, L.cell[SOLID], 1, c, ink, ink);
       else if (m.kind == 'a') { const double a = m.a * PI / 180, C = fcos(a), S = fsin(a), hw = z * .36, hh = z * .56; double p[4][2]; static const i8 E[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}}; for (int e = 0; e < 4; e++) { const double u = E[e][0] * hw, v = E[e][1] * hh; p[e][0] = x + u * C + v * S; p[e][1] = y - u * S + v * C; } const Rect& r = L.cell[ARROW]; const float q[4][2] = {{r.u0, r.v0}, {r.u1, r.v0}, {r.u1, r.v1}, {r.u0, r.v1}}; piece(p, q, 1, c, ink, ink); }
       else if (m.kind == 'n') rect(x - wd / 2, y - z / 2, x + wd / 2, y + z / 2, L.cell[NO_ENTRY], 1, c, RED, WHITE); else if (m.kind == 'o') rect(x - wd / 2, y - z / 2, x + wd / 2, y + z / 2, L.cell[m.a < 0 ? LEFT : RIGHT], 1, c, WHITE, BLACK);
       else if (m.kind == 's') { const double hw = wd * .52, hh = z * .52; if (m.a == 'I') { Rect r = L.cell[IS]; const float cut = r.v0 + (r.v1 - r.v0) * .26f; const double yc = y + hh - 2 * hh * .26; rect(x - hw, yc, x + hw, y + hh, {r.u0, r.v0, r.u1, cut}, 1, c, WHITE, RED); rect(x - hw, y - hh, x + hw, yc, {r.u0, cut, r.u1, r.v1}, 1, c, WHITE, BLUE); words(s, m.len, x, y - z * .04, z * .37, wd * .58, 2, BLUE, WHITE); }
         else { rect(x - hw, y - hh, x + hw, y + hh, L.cell[m.a == 'N' ? NY : m.a == 'J' ? NJ : US], 1, c, WHITE, WHITE); words(s, m.len, x, y, z * .46, lo(wd * .72, z * .32 * m.len), 2, WHITE, BLACK); } } }
   }
+  // ---- an entrance's stairs, seen through the pavement: one piece over its opening, in which the material finds the steps and walls the eye looks at (sign_low.mat). w, l: the opening's; n: up the stairs
+  static constexpr double DOWN = 90; // (m: farther off the part's own dark floor is all there is to see)
+  void well(const placed::Pose& P, const float* size) {
+    if (V.n + 4 > MOST_V) return; const double w = size[0] * P.sx, l = size[1] * P.sz; const u16 k = (u16)V.n; static const i8 E[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    for (int i = 0; i < 4; i++) { const double p[3] = {E[i][0] * size[0] / 2, size[2], E[i][1] * size[1] / 2}; double q[3]; P.out(p, q); V.push({{(float)(q[0] - ox), (float)(q[1] - oy), (float)(q[2] - oz)}, {(u16)(E[i][0] > 0 ? 65535 : 0), (u16)(E[i][1] > 0 ? 65535 : 0)}, {(i8)jround(P.s * 127), 0, (i8)jround(P.c * 127), 3}, {(u8)clampd(jround(w * 80), 0, 255), (u8)clampd(jround(l * 40), 0, 255), 0, 0}}); }
+    static const u8 C[6] = {0, 2, 1, 0, 3, 2}; for (int i = 0; i < 6; i++) I.push((u16)(k + C[i])); wells++;
+  }
   // ---- every face in reach
   void build(const See& S, squares::Slot* of, int n) {
     using placed::store, placed::CELL_M, placed::BAND, placed::poseOf; const placed::Lib& B = *store().lib; for (int k = 0; k < n; k++) if (const placed::Head* h = (const placed::Head*)of[k].p; h && h->boards) for (int c = 0; c < placed::CELLS; c++) {
       if (h->at[c] == h->at[c + 1]) continue; int cx = 0, cz = 0; for (int e = 0; e < 3; e++) { cx |= (c >> (e * 2) & 1) << e; cz |= (c >> (e * 2 + 1) & 1) << e; } const double X = h->a * squares::SIDE_M + cx * CELL_M, Z = h->c * squares::SIDE_M + cz * CELL_M; if (hyp2(hi(0, hi(X - S.x, S.x - X - CELL_M)), hi(0, hi(Z - S.z, S.z - Z - CELL_M))) > S.read + STEP) continue;
-      for (int i = h->at[c]; i < h->at[c + 1]; i++) { const placed::Place& p = h->pl()[i]; if (placed::gone(p) || p.down || !p.tag || !(B.part()[p.part].flags & placed::FACE) || p.tag > (u32)h->boards) continue; const placed::Pose P = poseOf(*h, p); const double dx = S.x - P.x, dy = S.y - P.y, dz = S.z - P.z; if (dx * P.s + dz * P.c < -STEP || hyp3(dx, dy, dz) > lo(S.read, BAND[p.to] * S.see) + STEP) continue;
+      for (int i = h->at[c]; i < h->at[c + 1]; i++) { const placed::Place& p = h->pl()[i]; if (placed::gone(p) || p.down) continue; if (B.part()[p.part].age == 'w') { const placed::Pose P = poseOf(*h, p); if (hyp3(S.x - P.x, S.y - P.y, S.z - P.z) < DOWN + STEP) well(P, B.part()[p.part].lamp); continue; } if (!p.tag || !(B.part()[p.part].flags & placed::FACE) || p.tag > (u32)h->boards) continue; const placed::Pose P = poseOf(*h, p); const double dx = S.x - P.x, dy = S.y - P.y, dz = S.z - P.z; if (dx * P.s + dz * P.c < -STEP || hyp3(dx, dy, dz) > lo(S.read, BAND[p.to] * S.see) + STEP) continue;
         const placed::Board& b = h->board()[p.tag - 1]; if (!b.n) continue; const double f = .033 * P.sz; F = {{P.x + P.s * f, P.y, P.z + P.c * f}, {P.c, 0, -P.s}, {P.s, 0, P.c}, (u8)(placed::hashOf(*h, p) >> 8 & 255)}; face(*h, b); shown++; } }
   }
   void frame(Kit& K, squares::Slot* of, int n, u32 kinds, const See& S) {
     if (!S.on || !S.text || !(S.read > 0) || !(L.cap > 0)) { if (d) K.show(d, false); return; }
     u64 g = 7; for (int k = 0; k < n; k++) if (const placed::Head* h = (const placed::Head*)of[k].p; h && h->boards) { const double X = h->a * squares::SIDE_M, Z = h->c * squares::SIDE_M; if (hyp2(hi(0, hi(X - S.x, S.x - X - 400)), hi(0, hi(Z - S.z, S.z - Z - 400))) < S.read + 2 * STEP) g = (g ^ ((u64)h->uid << 20) ^ (u64)(u32)h->stir) * 1099511628211ull; }
     if (g != sig || hyp3(S.x - at[0], S.y - at[1], S.z - at[2]) > STEP) {
-      sig = g; at[0] = S.x; at[1] = S.y; at[2] = S.z; ox = fl(S.x); oy = fl(S.y); oz = fl(S.z); V = {}; I = {}; shown = quads = 0;
-      if (!mi) { static const char* const NAME[7] = {"sign_green", "sign_white", "sign_yellow", "sign_black", "sign_red", "sign_blue", "sign_yellow"}; const placed::Lib& B = *placed::store().lib; for (int c = 0; c < 7; c++) { colour[c] = 0; for (u32 k = 0; k < B.kinds; k++) { int e = 0; while (NAME[c][e] && NAME[c][e] == B.kind()[k].name[e]) e++; if (NAME[c][e] == B.kind()[k].name[e]) colour[c] = (u8)k; } } }
+      sig = g; at[0] = S.x; at[1] = S.y; at[2] = S.z; ox = fl(S.x); oy = fl(S.y); oz = fl(S.z); V = {}; I = {}; shown = quads = wells = 0;
+      if (!mi) { static const char* const NAME[17] = {"sign_green", "sign_white", "sign_yellow", "sign_black", "sign_red", "sign_blue", "sign_yellow", "route_red", "route_green", "route_purple", "route_blue", "route_orange", "route_lime", "route_brown", "route_grey", "route_yellow", "route_dark"}; const placed::Lib& B = *placed::store().lib; for (int c = 0; c < 17; c++) { colour[c] = 0; for (u32 k = 0; k < B.kinds; k++) { int e = 0; while (NAME[c][e] && NAME[c][e] == B.kind()[k].name[e]) e++; if (NAME[c][e] == B.kind()[k].name[e]) colour[c] = (u8)k; } } }
       build(S, of, n); K.drop(DRAW, d); K.drop(MESH, m); d = m = 0; made++;
       if (V.n) {
         if (!mi) { lit = -1; mi = K.mi(mat::sign_low); K.tex(mi, par::sign_low::kinds, kinds, NEAREST); } if (text != S.text) { text = S.text; K.tex(mi, par::sign_low::map, text, MIPS | aniso(2)); }

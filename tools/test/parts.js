@@ -7,7 +7,7 @@
 //   drawn              through a renderer made of maps (tapecore.js): what is drawn where, near and far, by tier; lights as the cars have them (TRAFFIC_FORMAT.md);
 //                      a frame that changes nothing writes nothing; what goes leaves nothing behind
 //   signs              what is written on the new road signs (kern/boards.h): once each, where its panel is, by tier near the camera, gone with its square or its post and
-//                      back again; none from behind; a frame that changes nothing makes nothing; broken faces refused; a square without any as it was
+//                      back again; none from behind; a subway entrance's stairs and its lines' discs; a frame that changes nothing makes nothing; broken faces refused; a square without any as it was
 //   packed             the real ones, where they are linked in (assets/real/nyc/squares: not in git): every one opened, and a run as long as what it stands for
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
@@ -154,6 +154,15 @@ export async function runCase(c) {
       E.squareOut(0, 0, 3); n = frame(200, 5, 240); ok(`${q}: its square gone, nothing left of it`, n[0] === 0 && !drawn().length && E.pdCount(G.p, 0, 0) === bare, [...n, E.pdCount(G.p, 0, 0)]); put(0, 0, good, names.length); n = frame(200, 5, 240); ok(`${q}: and back, once`, n[0] === 2 && n[1] === PIECES + 11 && drawn().length === 1, n);
       ok(`${q}: not shown, or its picture not in: none`, (frame(200, 5, 240, { on: 0 }), !drawn().length)); frame(200, 5, 240); ok(`${q}: nothing the renderer would refuse`, !C.bad.length && drawn().length === 1, C.bad.slice(0, 3)); G.pen.drop(); ok(`${q}: dropped, nothing left`, !C.left().length && !C.bad.length, [...C.left(), ...C.bad].slice(0, 4)); E.pdFree(G.p); E.squareForget();
     }
+    { /* (a subway entrance: its stairs are one piece over the opening, near only and from any side; its lines' discs a round piece and a letter each) */
+      const N2 = [...names, 'stairs'], B2 = library([...PARTS, ['gone', SOLID, [-9, 0, -9, 9, 9, 9], [1, 1, 1], 60, 200], ['panel', HANGS | FACE, [-0.5, -0.5, -0.02, 0.5, 0.5, 0.02], [1, 1, 1], 60, 200, { kind: 6 }], ['signpost', BREAKS, [-0.05, 0, -0.05, 0.05, 3, 0.05], [1, 1, 1], 60, 200], ['stairs', SOLID, [-0.95, 0, -2.45, 0.95, 1.2, 2.45], [1, 1, 1], 60, 200, { age: 'w'.charCodeAt(0), lamp: [1.5, 4.7, 0.03] }]]);
+      const F2 = [{ w: 160, h: 56, colour: 3, marks: [word('14 St', 8, 12), ...[['L', 7], ['N', 8]].map(([text, a], i) => ({ k: 'c', text, a, x: i * 24, y: -14, size: 20, width: 20 }))] }], L2 = [{ p: 'stairs', x: 200, y: 1, z: 200, t: 0.5, s: [0.8, 1, 1] }, { p: 'panel', x: 200, y: 2, z: 203, s: [1.6, 0.56, 1], tag: 0 }];
+      for (const q of ['low', 'medium', 'high', 'ultra']) {
+        index(0, 0, 1, 1); lib(B2, N2); ok(`subway, ${q}: its square opens`, put(0, 0, signed(0, 0, L2, F2, { names: N2 }), N2.length)); const G = run(q), layers = () => { const D = G.drawn()[0]; if (!D) return []; const b = new Int8Array(G.C.mesh.get(D.mesh).bufs[0]), o = []; for (let k = 0; k < b.length; k += 96) o.push(b[k + 19]); return o; };
+        const n = G.frame(200, 5, 212), y = layers(); ok(`${q}: the name, two discs with their letters, and the stairs`, n[0] === 1 && n[1] === 9 + 4 + 4 && y.length === n[1] + 1 && y.filter((l) => l === 3).length === 1 && y.filter((l) => l === 2).length === 2, [...n, y.join('')]);
+        const D = G.drawn()[0], v = new Float32Array(G.C.mesh.get(D.mesh).bufs[0]), k = y.indexOf(3) * 24, P = [0, 1, 2, 3].map((i) => [v[k + i * 6], v[k + i * 6 + 1], v[k + i * 6 + 2]]), side = (i, j) => Math.hypot(P[i][0] - P[j][0], P[i][2] - P[j][2]); ok(`${q}: over the opening, as wide and long as it is there, and level`, Math.abs(side(0, 1) - 1.2) < 1e-3 && Math.abs(side(1, 2) - 4.7) < 1e-3 && P.every((c) => Math.abs(c[1] - (1.03 - 5)) < 1e-3), P);
+        G.frame(200, 5, 150); ok(`${q}: from behind the stairs alone`, layers().join('') === '3', layers()); G.frame(200, 5, 330); ok(`${q}: far off no stairs`, !layers().includes(3), layers()); ok(`${q}: nothing the renderer would refuse`, !G.C.bad.length, G.C.bad.slice(0, 3)); G.pen.drop(); E.pdFree(G.p); E.squareForget();
+      } }
     index(0, 0, 1, 1); lib(B, names); put(0, 0, square(0, 0, L.map(({ tag, ...p }) => (void tag, p)), { names }), names.length); const G = run('low'); ok('a file from before the signs: its panels, no lettering, nothing asked of the renderer for it', G.frame(200, 5, 240)[0] === 0 && !G.drawn().length && E.pdCount(G.p, 0, 0) === 4 && !G.C.bad.length, [E.pdCount(G.p, 0, 0), G.C.bad.slice(0, 2)]); G.pen.drop(); E.pdFree(G.p); E.squareForget();
     const R = letters(); ok('the kernel’s letters: every number there', R.length === Object.keys(CELLS).length * 4 + 72 * 5 + 3 && R.every((v) => v >= 0) && R.at(-3) === 64 && Math.abs(R[2] * TW - CELLS.frame[0] - CELLS.frame[2]) < 0.01, R.length);
   }
