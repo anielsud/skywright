@@ -43,7 +43,14 @@ for name, c in man.items():
         meta = json.loads((CACHE / f"{c['id']}.json").read_text())
     credits[c['id']] = meta
     if only and name not in only: continue
-    x = load(CACHE / f"{c['id']}.ogg", c['start'], c['end'] + (XF if c.get('loop') else 0))
+    if 'parts' in c:  # several stretches of one recording run together, each fading into the next (its pauses cut out)
+        P, n = [load(CACHE / f"{c['id']}.ogg", s, e) for s, e in c['parts']], int(0.15 * SR); g = np.linspace(0, np.pi / 2, n); x = P[0]
+        for y in P[1:]: y = y * np.sqrt((x ** 2).mean() / (y ** 2).mean()); x = np.concatenate([x[:-n], x[-n:] * np.cos(g) + y[:n] * np.sin(g), y[n:]])
+    else: x = load(CACHE / f"{c['id']}.ogg", c['start'], c['end'] + (XF if c.get('loop') else 0))
+    if 'cut' in c:  # a tone that is not the thing itself (a television's 15.6 kHz near the microphone): taken out
+        X, f = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / SR)
+        for hz in c['cut']: X *= 1 - np.exp(-(((f - hz) / 90) ** 4))
+        x = np.fft.irfft(X, len(x))
     if c.get('loop'):
         n = int(XF * SR); L = len(x) - n
         t = np.linspace(0, np.pi / 2, n); fin, fout = np.sin(t), np.cos(t)

@@ -236,7 +236,7 @@ struct Sortie {
   void happened(Whole& R, const Vehicle& A, const Ev& e, bool inside) {
     static const int HEARD_[] = {Mixer::PL_SPLASH, Mixer::PL_IMPACT, Mixer::PL_CHIRP, Mixer::PL_CRACK, Mixer::PL_GLASS, Mixer::PL_BIRD, Mixer::PL_EXPLOSION, -1, -1, Mixer::PL_STEP}; const int part = (int)e.part; const V3 x = V(A.h, x); Json j; char s[80]; j.start(s, sizeof s);
     switch ((int)e.kind) {
-      case Q_SOUND: { const V3 p = get(e.a + 2); const int n = (int)e.a[0], c = n < 0 || n > 9 ? -1 : n == S_ROTATE ? PL_ROTATE : n == S_MOVE ? PL_MOVE : HEARD_[n]; if (M && c >= 0) M->play(c, e.a[1], p.x == p.x ? &p : nullptr, n == S_STEP && e.a[5] != 0, 0); break; }
+      case Q_SOUND: { const V3 p = get(e.a + 2); const int n = (int)e.a[0], c = n < 0 || n > 9 ? -1 : n == S_ROTATE ? PL_ROTATE : n == S_MOVE ? PL_MOVE : HEARD_[n]; if (M && c >= 0) M->play(c, e.a[1], p.x == p.x ? &p : nullptr, n == S_STEP ? (int)e.a[5] : 0, 0); break; }
       case Q_ENGINEOFF: if (M) M->stop(engines(R, A)); break;
       case Q_ENGINEON: if (M) M->start(engines(R, A)); break;
       case Q_STRUCK: j.raw(e.a[0] != 0 ? "building at " : "tree at "); tenths(j, e.a[1]); j.raw(" m/s"); noted("hit", s); break;

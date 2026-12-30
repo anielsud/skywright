@@ -9,6 +9,7 @@ export const CLIPS = [
   'wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop',
   'bump_1', 'bump_2', 'bump_3', 'groan', 'creak_1', 'creak_2', 'creak_3', 'bld_wood', 'crash_metal', 'bld_crumble', 'debris_big', 'bld_glass_1', 'bld_glass_2', 'debris_small', 'bld_settle', 'bld_collapse', 'bld_collapse_big', 'sonic_rumble',
   'tyre_chirp', 'splash', 'glass', 'explosion', 'boom', 'thunder_1', 'thunder_2', 'thunder_3', 'bird_strike', 'sw_gear', 'gear_motor', 'sw_flaps',
+  'skid_tar', 'skid_loose', 'scrape', 'buffet', 'flap', 'water_fast', 'amb_city_high', 'tyre_chirp_2', 'tyre_chirp_3', 'crash_small_1', 'crash_small_2', 'crash_small_3', 'crash_big_2', 'crash_big_3', 'explosion_2', 'explosion_3', 'splash_2', 'splash_3', 'splash_small_1', 'splash_small_2', 'exhaust_1', 'exhaust_2', 'exhaust_3', 'bird_song_1', 'bird_song_2', 'bird_song_3', 'bird_song_4', 'step_hard_1', 'step_hard_2', 'step_hard_3', 'step_grass_1', 'step_grass_2', 'step_grass_3', 'step_grit_1', 'step_grit_2', 'step_grit_3', 'step_snow_1', 'step_snow_2', 'step_snow_3',
   'ms_chime', 'ms_beep', 'ms_go', 'ms_fanfare', 'ms_fail', 'ms_record', 'vo_checkpoint', 'vo_three', 'vo_two', 'vo_one', 'vo_go', 'vo_complete', 'vo_aww', 'vo_record',
   'vo_pullup', 'vo_stall', 'vo_sinkrate', 'vo_gear', 'vo_bank', 'vo_rotate', 'vo_posrate', 'vo_smooth', 'vo_firm', 'vo_100', 'vo_50', 'vo_40', 'vo_30', 'vo_20', 'vo_10', // (the voice in the cockpit)
 ];

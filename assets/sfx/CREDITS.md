@@ -3,7 +3,10 @@
 Recordings from [Freesound](https://freesound.org), trimmed, looped and level-matched for the game.
 
 - "tires_snow_ice_slow.wav" by dunebuggy (CC0): https://freesound.org/people/dunebuggy/sounds/71099/
+- "Chrysler LHS tire squeal 03 (04-25-2009).wav" by audible-edge (CC0): https://freesound.org/people/audible-edge/sounds/71738/
+- "Chrysler LHS tire squeal 04 (04-25-2009).wav" by audible-edge (CC0): https://freesound.org/people/audible-edge/sounds/71739/
 - "Afterburner sound.wav" by StoneyJ (CC0): https://freesound.org/people/StoneyJ/sounds/104883/
+- "tarp flapping.wav" by Huggy13ear (CC BY 4.0): https://freesound.org/people/Huggy13ear/sounds/138981/
 - "Plane Cessna start stop.wav" by Cheeseheadburger (CC BY 4.0): https://freesound.org/people/Cheeseheadburger/sounds/141519/
 - "Bf-109 - Daimler-Benz Run-Up" by Fight2FlyPhoto (CC BY 3.0): https://freesound.org/people/Fight2FlyPhoto/sounds/142898/
 - "Fw-190 Taxiing" by Fight2FlyPhoto (CC BY 3.0): https://freesound.org/people/Fight2FlyPhoto/sounds/143556/
@@ -18,6 +21,7 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Tires on Gravel Road 2" by OBXJohn (CC0): https://freesound.org/people/OBXJohn/sounds/251662/
 - "Speedboat Outboard Motors, Tidore, Indonesia" by RTB45 (CC BY 4.0): https://freesound.org/people/RTB45/sounds/257730/
 - "Deep thunder clap 03.wav" by klankbeeld (CC BY 4.0): https://freesound.org/people/klankbeeld/sounds/322210/
+- "City Ambiance (New York)" by knufds (CC BY 4.0): https://freesound.org/people/knufds/sounds/345948/
 - "Air Impact Wrench" by sevenbsb (CC0): https://freesound.org/people/sevenbsb/sounds/349398/
 - "Camera Slider Wheel Clicks" by PotatokingXII (CC0): https://freesound.org/people/PotatokingXII/sounds/352875/
 - "horn_fail_wahwah_2.wav" by TaranP (CC0): https://freesound.org/people/TaranP/sounds/362205/
@@ -36,12 +40,17 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "G36-10-Helicopter Constant Interior..wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/438593/
 - "G56-21-Winter Wind.wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/438876/
 - "Thunder sound effect 2" by humanoide9000 (CC BY 4.0): https://freesound.org/people/humanoide9000/sounds/441836/
+- "Big Water Splash" by qubodup (CC0): https://freesound.org/people/qubodup/sounds/442773/
 - "PLANE_CESSNA152_TAKEOFF_FLIGHT.wav" by keng-wai-chane-chick-te (CC0): https://freesound.org/people/keng-wai-chane-chick-te/sounds/444354/
 - "Auto Shop Soundscape.mp3" by I5AAC (CC0): https://freesound.org/people/I5AAC/sounds/449591/
 - "traffic heavy dense nice short police siren woop NY MS.wav" by kyles (CC0): https://freesound.org/people/kyles/sounds/451080/
 - "City Ambience with distant church bells" by florianreichelt (CC0): https://freesound.org/people/florianreichelt/sounds/451731/
+- "crowbar metal drag on concrete scrape and handling.wav" by kyles (CC0): https://freesound.org/people/kyles/sounds/452587/
 - "window break with axe glass shatter in trailer.wav" by kyles (CC0): https://freesound.org/people/kyles/sounds/452667/
 - "speed boat outboard motor low gear bubbling gurgling bassy3 close.flac" by kyles (CC0): https://freesound.org/people/kyles/sounds/454195/
+- "Bird Whistling, Robin, Single, 13.wav" by InspectorJ (CC BY 4.0): https://freesound.org/people/InspectorJ/sounds/456440/
+- "FilingCrash13.wav" by ahill86 (CC BY 4.0): https://freesound.org/people/ahill86/sounds/464512/
+- "A Red-eyed Vireo bird vocalizing" by JPBILLINGSLEYJR (CC BY 4.0): https://freesound.org/people/JPBILLINGSLEYJR/sounds/475042/
 - "Brean Sands Beach" by richwise (CC0): https://freesound.org/people/richwise/sounds/475350/
 - "spray can" by richwise (CC0): https://freesound.org/people/richwise/sounds/476839/
 - "dash turboprop plane turning off motor.wav" by papedo (CC0): https://freesound.org/people/papedo/sounds/478218/
@@ -57,20 +66,26 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Foley_Object_Toolbox_Drops_&_Movements_&_Searching_Stereo_H5.wav" by Nox_Sound (CC0): https://freesound.org/people/Nox_Sound/sounds/550341/
 - "BGSaSc Beach Light Waves Close Water Greece 14" by Profispiesser (CC0): https://freesound.org/people/Profispiesser/sounds/550926/
 - "Foley_Mechanism_Camera_Button_Mono_H5.wav" by Nox_Sound (CC0): https://freesound.org/people/Nox_Sound/sounds/553077/
+- "Explosion_Debris_Short_Stereo.wav" by Nox_Sound (CC0): https://freesound.org/people/Nox_Sound/sounds/560510/
+- "WATRSpls_Big Ice Piece Drop On Water In The Woods_Jaku5.wav" by jakubp.jp (CC0): https://freesound.org/people/jakubp.jp/sounds/560886/
+- "Footsteps Walking On Gravel Stones Slow Pace.wav" by ralph.whitehead (CC0): https://freesound.org/people/ralph.whitehead/sounds/565717/
 - "180521 Police siren distant good reflections roof fireworks ms.flac" by TRP (CC0): https://freesound.org/people/TRP/sounds/572365/
 - "Siren distant comes to a stop city Saint John 191003.flac" by TRP (CC0): https://freesound.org/people/TRP/sounds/574394/
 - "Quiet summer night tone with steady close crickets and other animal calls 1" by leonelmail (CC0): https://freesound.org/people/leonelmail/sounds/579572/
+- "Rock Splash" by Fission9 (CC0): https://freesound.org/people/Fission9/sounds/583348/
 - "Mountain River 001.wav" by Auxide_Audio (CC0): https://freesound.org/people/Auxide_Audio/sounds/588179/
 - "Car rolling on asphalt .wav" by orlandorizo (CC0): https://freesound.org/people/orlandorizo/sounds/591079/
 - "Ratchet Wrench Avg Speed Multiple" by Rudmer_Rotteveel (CC0): https://freesound.org/people/Rudmer_Rotteveel/sounds/591524/
 - "Canoe moving through water" by TheFlyFishingFilmmaker (CC BY 4.0): https://freesound.org/people/TheFlyFishingFilmmaker/sounds/592836/
 - "Rockslide_1.wav" by NinjaSharkStudios (CC0): https://freesound.org/people/NinjaSharkStudios/sounds/608957/
 - "Windowcrash.wav" by eZZin (CC0): https://freesound.org/people/eZZin/sounds/613311/
+- "Footsteps_Mountain_Boots_Snow_Walk_Mono.wav" by Nox_Sound (CC0): https://freesound.org/people/Nox_Sound/sounds/613849/
 - "Airplane - Piper - Engine Test.wav" by stereostereo (CC BY 4.0): https://freesound.org/people/stereostereo/sounds/614788/
 - "120612 Rain, heavy car windshield, window, Ontario.wav" by TRP (CC0): https://freesound.org/people/TRP/sounds/616585/
 - "121003 Pigeon flock fly away, wing flaps, Toronto.wav" by TRP (CC0): https://freesound.org/people/TRP/sounds/616623/
 - "switching_a_rattling_lever_with_room_ambience.wav" by mediatheksuche (CC0): https://freesound.org/people/mediatheksuche/sounds/623712/
 - "You've succeeded (game jingle)" by Rolly-SFX (CC0): https://freesound.org/people/Rolly-SFX/sounds/626259/
+- "Slow Walk Footsteps on Grass" by sillygrizzlies (CC0): https://freesound.org/people/sillygrizzlies/sounds/635050/
 - "boat outboard motor real modern throaty start false starts take off ride various speeds accelerate decelerate slow and stop engine shut off.flac" by kyles (CC0): https://freesound.org/people/kyles/sounds/637202/
 - "boat knocks fiberglass water laps on hull.flac" by kyles (CC0): https://freesound.org/people/kyles/sounds/637206/
 - "water movements big splashes and waves.flac" by kyles (CC0): https://freesound.org/people/kyles/sounds/637952/
@@ -79,26 +94,38 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Sonic boom from Falcon 9 rocket landing" by g0ggs (CC0): https://freesound.org/people/g0ggs/sounds/668561/
 - "forest heavy rain loop.wav" by Victormaa (CC0): https://freesound.org/people/Victormaa/sounds/671409/
 - "S37-14 Two cars crash foley; good metallic bump.wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/675466/
+- "S36-07 Car crash sweetener; sideswiping fender.wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/675470/
+- "S36-09 Metal foley for car crash; much crunching.wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/675475/
 - "S37-15 Wooden building collapses quickly.wav" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/675900/
 - "Game Success Fanfare Short" by el_boss (CC0): https://freesound.org/people/el_boss/sounds/677858/
 - "Fire close 1.wav" by Poulpy2.0 (CC0): https://freesound.org/people/Poulpy2.0/sounds/679405/
+- "Car driving in highway with muffled wind on front window open, recorded from the inside in 29 Palms" by felix.blume (CC0): https://freesound.org/people/felix.blume/sounds/685078/
+- "Car driving on a gravel dirt road, close recording of front wheel from outside" by felix.blume (CC0): https://freesound.org/people/felix.blume/sounds/685231/
 - "Big falling debris (crash)" by xkeril (CC0): https://freesound.org/people/xkeril/sounds/703247/
 - "Fall debris (crash)" by xkeril (CC0): https://freesound.org/people/xkeril/sounds/703248/
 - "Jet Engine Start Cart.wav" by C-V (CC0): https://freesound.org/people/C-V/sounds/704945/
 - "building collapse / demolition" by greyfeather (CC0): https://freesound.org/people/greyfeather/sounds/712918/
 - "Bakers house collapse" by DasWaff (CC0): https://freesound.org/people/DasWaff/sounds/721600/
+- "Robin Song, Paiolive Forest" by Sacha.Julien (CC0): https://freesound.org/people/Sacha.Julien/sounds/725327/
 - "Bandit650s Leovince Motorbike" by Sadiquecat (CC0): https://freesound.org/people/Sadiquecat/sounds/734120/
+- "Cruise ship wake" by kirkrcarter (CC BY 4.0): https://freesound.org/people/kirkrcarter/sounds/744957/
 - "Rushing Waterfall" by Colonnades (CC0): https://freesound.org/people/Colonnades/sounds/760050/
 - "Rocket Launch Boost and Burning (Version A)" by TheLittleCrow (CC0): https://freesound.org/people/TheLittleCrow/sounds/774245/
 - "truck driving sound" by joni_ompong (CC0): https://freesound.org/people/joni_ompong/sounds/785698/
 - "metal groans and squeaks" by sup_dude (CC0): https://freesound.org/people/sup_dude/sounds/794554/
+- "Car Antilag (No cleanup, 32float)" by modusmogulus (CC0): https://freesound.org/people/modusmogulus/sounds/797835/
+- "Songbirds - Northern Cardinal" by TheKingOfGeeks360 (CC0): https://freesound.org/people/TheKingOfGeeks360/sounds/799265/
 - "Locomotive Train Horn" by thet00nedl00n (CC0): https://freesound.org/people/thet00nedl00n/sounds/799291/
+- "WATRSplsh_Water Splash, Big, Dive Into Water, Person or Animal_Nicholas Judy_TDC" by designerschoice (CC BY 4.0): https://freesound.org/people/designerschoice/sounds/811439/
 - "Countdown for race, game start" by Pastew (CC0): https://freesound.org/people/Pastew/sounds/813525/
+- "Footsteps - Stone, Rock, Concrete, Cement" by SecureSubset (CC0): https://freesound.org/people/SecureSubset/sounds/813622/
 - "Airport Jet Idle" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/817123/
 - "lever1.wav" by Mihacappy (CC0): https://freesound.org/people/Mihacappy/sounds/827344/
 - "UIMvmt_Equip Item, Weapon or Armor, Metallic Selection x4" by harrisonlace (CC0): https://freesound.org/people/harrisonlace/sounds/829499/
 - "Illegal Explosion" by qubodup (CC0): https://freesound.org/people/qubodup/sounds/840508/
 - "Building Collapse" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/845932/
 - "Glass Smash" by dwswords (CC0): https://freesound.org/people/dwswords/sounds/848312/
+- "Loud Bang Crashing Metal Chunk Dropped in Metal Dumpster" by qubodup (CC0): https://freesound.org/people/qubodup/sounds/859154/
+- "car pass by - afterfire crackle-tune crackle map anti-lag street - Chr. Huygensweg ‘s-Hertogenbosch -Netherlands 1025 am 261002_00036" by klankbeeld (CC BY 4.0): https://freesound.org/people/klankbeeld/sounds/873008/
 
 Voice callouts: synthesized with [Piper](https://github.com/rhasspy/piper) using the "joe" voice (trained on CC0 data, OHF-Voice/voice-datasets).
