@@ -10,7 +10,7 @@
 // walker: the terrain (env.groundAt), and a structure's surface where one is nearer.
 import * as THREE from 'three';
 
-export const SURFACES = ['runway', 'sand', 'rock', 'grass', 'slick']; // surface types a triangle can have (ids index this; 'slick': a wet ramp a hull slides up (waterPark.js))
+export const SURFACES = ['runway', 'sand', 'rock', 'grass', 'slick', 'water', 'snow', 'rail']; // surface types a triangle can have (ids index this; 'slick': a wet ramp a hull slides up (waterPark.js); 'rail': smooth steel beside a stunt's deck; 'water', 'snow': never a triangle's)
 
 export class CollisionMesh {
   constructor(cell = 4) { this.cell = cell; this.raw = []; this.n = 0; }

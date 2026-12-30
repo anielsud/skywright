@@ -48,7 +48,8 @@ struct Stunt : Place {
   struct Rail { V3 p, t, b, n; };
   // padx, padz: how far its ground reaches; the wall ride (its turn's middle bx, bz, how round: bR, its wall's reach: rimA); the bus jump: from its lip jx0 to the end of its landing jx1, at z = jz, the ring's middle (rx, ry), how round: rR
   double padx, padz, bx, bz, bR, rimA, jx0, jx1, jz, rx, ry, rR; i32 nR, top; Rail* R; // (R: the loop's deck, along its middle; top: which is its highest)
-  double air, flip, spin; V3 was; i32 upside, bowlIn, at, high; // (air: how long it's been up; flip, spin: how far it has turned over and round since; was: where it was; at: which of the loop's places it's at, or -1; high: fell off something high, not off a jump)
+  double air, flip, spin; V3 was; double rose; i32 upside, bowlIn, at, high; // (rose: how fast it was going up as it left the ground)
+  // (air: how long it's been up; flip, spin: how far it has turned over and round since; was: where it was; at: which of the loop's places it's at, or -1; high: fell off something high, not off a jump)
   struct { i32 on, maxI; double t, entry, top, least, g, off, offT, lost, pen; } go; // (a go at the loop)
   void reset() { air = flip = spin = 0; upside = bowlIn = 0; at = -1; go.on = 0; cool(1e3); }
   bool inside(V3 l, double m) const { return ab(l.x) < padx + m && ab(l.z) < padz + m; }
@@ -60,7 +61,7 @@ struct Stunt : Place {
       { const double x = here.x - bx, z = here.z - bz, r = hyp2(x, z); bowlIn = x < 2 && r > bR - 9 && r < bR + rimA + 2; }
       if (up.y < -0.6 && A.h.hasStunt != 0) upside = 1; if (upside && up.y > 0.8) { upside = 0; ev(P_LOOP); } // (on the wheels, upside down: in the loop)
     } else {
-      if (air == 0) was = here; air += dt; if (air > 3) upside = 0; const double f = A.w.x * dt, y = A.w.y * dt; flip += f; spin += y; airborne(A, dt);
+      if (air == 0) { was = here; rose = A.v.y; } air += dt; if (air > 3) upside = 0; const double f = A.w.x * dt, y = A.w.y * dt; flip += f; spin += y; airborne(A, dt);
       if (was.x > rx && here.x <= rx && ab(here.z - jz) < rR && hyp2(here.z - jz, here.y - ry) < rR) ev(P_FIRE); // (through the ring of fire)
       was = here;
     }
@@ -73,9 +74,11 @@ struct Stunt : Place {
     if (n || m > 0) { Ev& e = ev(P_TRICK); e.a[0] = n; e.a[1] = flip > 0; e.a[2] = m * 180; e.a[3] = air; }
   }
   // In the air: the stick turns it over, back (pulled) or forward (pushed), and round. Let go, in Arcade and Pilot, it comes level with its flight, the nose a touch up: down on its wheels. A turn begun is finished first
+  // The wheel, on an ordinary jump, only straightens it for the landing; on one of a second and a half and more it spins it, as fast as it is held over
+  static constexpr double LONG = 7;
   void airborne(Ride& A, double dt) {
     if (air < 0.12) return; Head& h = A.h; const double p = h.pitch, r = h.roll; const bool held = ab(p) > 0.25 || ab(r) > 0.25;
-    if (held) { const double k = lo(1, 7 * dt); A.w.x += (p * 6.2 - A.w.x) * k; A.w.y += (-r * 5 - A.w.y) * k; A.w.z *= 1 - lo(1, 5 * dt); return; }
+    if (held) { const double k = lo(1, 7 * dt); A.w.x += (p * 6.2 - A.w.x) * k; const double turn = r * (rose > LONG ? 0.5 + 4.5 * ab(r) : 0.5); A.w.y += (-turn - A.w.y) * k; A.w.z *= 1 - lo(1, 5 * dt); return; }
     if (h.assist <= 0) return; const double s = sq(A.v.x * A.v.x + A.v.z * A.v.z); if (s < 4) return; const V3 up = A.up(), f = A.fwd();
     if (up.y < 0.35 && ab(A.w.x) > 1) { A.w.x += (sgn(A.w.x) * 6.2 - A.w.x) * lo(1, 7 * dt); return; } // (over on its back: it goes on round)
     const double a = clampd(jatan2(A.v.y, s) * 0.5, -0.5, 0.5) + 0.05; V3 to = {f.x, 0, f.z}; const double l = len(to); if (l < 0.1) return; to = to * (1 / l); const double c = dot(to, V3{A.v.x, 0, A.v.z}) / s, way = c > 0 ? 1 : -1; // (level the way it points: straightening it is the driver's)
@@ -189,11 +192,11 @@ template <class T> static T* placed(const double* O, const double* b, int nb) { 
 template <class T> static T* rows(const double*& d, int n) { T* p = (T*)halloc(n * sizeof(T) + 8); memcpy((void*)p, d, n * sizeof(T)); d += n * sizeof(T) / 8; return p; }
 EX(pkNew) Parks* pkNew() { Parks* P = (Parks*)halloc(sizeof(Parks)); memset((void*)P, 0, sizeof(Parks)); return P; }
 // O: its origin's place and its turn (cos, sin); b: its boost pads, 18 numbers each; d: its own numbers, as they stand in its struct
-EX(pkStunt) void pkStunt(Parks* P, const double* O, const double* b, int nb, const double* d, int nR, int top) { Stunt* s = P->stunt = placed<Stunt>(O, b, nb); memcpy(&s->padx, d, 12 * 8); d += 12; s->nR = nR; s->top = top; s->R = rows<Stunt::Rail>(d, nR); s->reset(); }
+EX(pkStunt) void pkStunt(Parks* P, const double* O, const double* b, int nb, const double* d, int nR, int top) { Stunt* s = P->stunt = placed<Stunt>(O, b, nb); memcpy(&s->padx, d, 12 * 8); d += 12; s->nR = nR; s->top = top; s->R = rows<Stunt::Rail>(d, nR); s->reset(); OFFLIMITS = {1, s->O.x, s->O.z, s->cs, s->sn, s->padx + 4, s->padz + 4}; }
 EX(pkLeap) void pkLeap(Parks* P, const double* O, const double* b, int nb, const double* d) { Leap* l = P->leap = placed<Leap>(O, b, nb); memcpy(&l->runStart, d, 12 * 8); l->reset(); }
 EX(pkWater) void pkWater(Parks* P, const double* O, const double* d, const i32* n) { Water* w = P->water = placed<Water>(O, 0, 0); memcpy(&w->x0, d, 32); memcpy(&w->nr, n, 20); d += 4; w->R = rows<Water::Ramp>(d, w->nr); w->S = rows<Water::Strip>(d, w->ns); w->G_ = rows<Water::Gate>(d, w->ng); w->H = rows<Water::Hoop>(d, w->nh); w->F = rows<Water::Fall>(d, w->nf); }
 EX(pkSays) const char* pkSays(const game::Parks* P, int k) { const char* s = P->says.p; while (k--) while (*s++) asm volatile(""); return s; } // (what boost pad k says; the asm: or it becomes a call to strlen, which there is none of)
-EX(pkEnd) void pkEnd(Parks* P) { if (P->stunt) { hfree(P->stunt->B); hfree(P->stunt->R); hfree(P->stunt); } if (P->leap) { hfree(P->leap->B); hfree(P->leap); } if (Water* w = P->water) { hfree(w->B); hfree(w->R); hfree(w->S); hfree(w->G_); hfree(w->H); hfree(w->F); hfree(w); } hfree(P->says.p); hfree(P); }
+EX(pkEnd) void pkEnd(Parks* P) { if (P->stunt) { OFFLIMITS.on = 0; hfree(P->stunt->B); hfree(P->stunt->R); hfree(P->stunt); } if (P->leap) { hfree(P->leap->B); hfree(P->leap); } if (Water* w = P->water) { hfree(w->B); hfree(w->R); hfree(w->S); hfree(w->G_); hfree(w->H); hfree(w->F); hfree(w); } hfree(P->says.p); hfree(P); }
 EX(pkWhere) void pkWhere(const Parks* P, double x, double y, double z) { if (P->stunt) P->stunt->where({x, y, z}, FL.O); else FL.O[0] = 0; }
 EX(pkPhase) void pkPhase(Parks* P, int phase) { if (P->leap) P->leap->phase = phase; }
 EX(pkReset) void pkReset(Parks* P) { P->reset(); }
