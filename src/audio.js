@@ -119,6 +119,8 @@ export class Audio {
     switch (name) {
       case 'click': this.tone('triangle', 1700, 1100, 0.07, 0.05); this.burst('white', 'highpass', 4000, 1, 0.05, 0.02); break;
       case 'clank': this.tone('triangle', 620 + Math.random() * 80, 600, 0.12, 0.6); this.tone('sine', 1500, 1450, 0.05, 0.7); this.tone('sine', 2310, 2300, 0.025, 0.5); this.burst('white', 'bandpass', 3000, 2, 0.12, 0.05); this.tone('sine', 90, 60, 0.25, 0.15); break;
+      case 'feat': [523, 659, 784, 1047].forEach((f, k) => { this.tone('triangle', f, f, 0.16, k === 3 ? 0.9 : 0.22, k * 0.11); this.tone('sine', f * 2, f * 2, 0.05, k === 3 ? 0.7 : 0.18, k * 0.11); }); break; // (something achieved: page/feats.js)
+      case 'step': this.tone('triangle', 659, 659, 0.13, 0.2); this.tone('triangle', 784, 784, 0.13, 0.35, 0.12); break; // (one more of a set)
       case 'pop': this.tone('sine', 400, 900, 0.1, 0.08); break;
     }
   }
