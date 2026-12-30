@@ -174,8 +174,17 @@ void Store::want(Wait w) {
     // (which job: the one that has it already, however it is being got; else its pack's, or its own)
     Job* j = nullptr; for (auto& q : jobs) if (!q.second.manifest && q.second.pack < 0 && q.second.path == w.path) j = &q.second;
     if (!j) j = jobFor(f->second.pack, f->first, false);
-    j->urgency = std::max(j->urgency, w.urgency); if (j->at == Job::PUTTING) j->todo.push_front(w.path); j->waits.push_back(std::move(w));
+    j->urgency = std::max(j->urgency, w.urgency); if (j->at == Job::PUTTING) j->todo.push_front(w.path); j->waits.push_back(std::move(w)); counted(*j);
 }
+// (the page's own asks, whose urgency is above any of the game's, are not what a loading screen waits for)
+void Store::counted(const Job& j) {
+    if (j.manifest || !set || std::none_of(j.waits.begin(), j.waits.end(), [](const Wait& w) { return w.urgency < 1e8; })) return; Part& p = parts[j.id]; if (p.all) return;
+    if (j.pack >= 0 && size_t(j.pack) < set->packs.size()) p.all = set->packs[j.pack].size; else { const auto f = set->files.find(j.path); if (f != set->files.end()) p.all = f->second.size; } if (j.at == Job::PUTTING) p.in = p.all; tally();
+}
+void Store::tally() { uint64_t in = 0, all = 0; for (auto& q : parts) in += std::min(q.second.in, q.second.all), all += q.second.all; partsIn = in; partsAll = all; }
+void Store::got(int job, uint64_t n) { call([this, job, n] { const auto q = parts.find(job); if (q != parts.end()) q->second.in = n, tally(); }); }
+void Store::afresh() { call([this] { parts.clear(); tally(); for (auto& q : jobs) counted(q.second); }); }
+void Store::coming(double& in, double& all) { all = double(partsAll); in = std::min(all, double(partsIn)); }
 void Store::give(int id, const std::string& why) {
     Job& j = jobs[id]; std::vector<Wait> w; w.swap(j.waits); if (j.manifest && !set) { for (auto& q : noSet) w.push_back(std::move(q)); noSet.clear(); }
     jobs.erase(id); for (auto& q : w) q.done(FILE_FAILED, Bytes(why.begin(), why.end()));
@@ -194,7 +203,7 @@ void Store::arrived(int id, int status, Bytes&& b, double now) {
     }
     if (status != 200) { again(id, status ? "the site answered " + std::to_string(status) : "no answer from the site", now); return; }
     if (j.manifest) { Bytes t = std::move(b); if (!parse(t.data(), t.size())) { again(id, "the manifest can't be read", now); return; } std::vector<Wait> w; w.swap(j.waits); jobs.erase(it); newSet(std::move(t)); return; }
-    j.bytes = std::move(b); j.at = Job::PUTTING;
+    j.bytes = std::move(b); j.at = Job::PUTTING; if (const auto q = parts.find(id); q != parts.end()) q->second.in = q->second.all, tally();
     // what to put away: the files waited for, most urgent first, then the rest of the pack
     std::stable_sort(j.waits.begin(), j.waits.end(), [](const Wait& a, const Wait& c) { return a.urgency > c.urgency; });
     std::deque<std::string> t; t.swap(j.todo); for (auto& w : j.waits) j.todo.push_back(w.path); for (auto& p : t) j.todo.push_back(p);

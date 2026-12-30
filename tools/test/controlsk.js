@@ -2,14 +2,14 @@
 // settings changed in flight, the view turned and pinched, the app's way in, and the link three frames late.
 import { makeLink } from '../../src/link.js';
 import { ControlsPart } from './pieces.js';
-export const nodeSuite = { files: ['kern/controls.h', 'kern/border/input.h', 'kern/border.h', 'src/controls.js', 'src/controlsK.js', 'src/link.js', 'tools/test/pieces.js', 'tools/test/controlsk.js'], headless: true };
-export const cases = () => [{ id: 'traps' }, { id: 'looking round' }, { id: "the app's way in" }, { id: 'three frames late' }].map((c) => ({ cost: 1, ...c }));
+export const nodeSuite = { files: ['kern/controls.h', 'kern/border/input.h', 'kern/border.h', 'src/controls.js', 'src/controlsK.js', 'src/padMap.js', 'src/link.js', 'tools/test/pieces.js', 'tools/test/controlsk.js'], headless: true };
+export const cases = () => [{ id: 'traps' }, { id: 'looking round' }, { id: 'a controller' }, { id: "the app's way in" }, { id: 'three frames late' }].map((c) => ({ cost: 1, ...c }));
 
 const dice = (q) => () => (q = (q * 16807) % 2147483647) / 2147483647;
 // ---- a page of two control sets: a window both hear, and elements of each one's own where the old one looks for them
 let Controls, ControlsK, connected = null; // (both modules listen for gamepads once, as they're read: on a window of ours that every case's passes on to)
 async function modules() {
-  if (Controls) return; const bus = listeners(), had = globalThis.window; globalThis.window = { addEventListener: bus.add };
+  if (Controls) return; const bus = listeners(), had = globalThis.window; globalThis.window = { addEventListener: bus.add }; const { pads } = await import('../../src/padMap.js'); pads.count = 0; pads.listen(globalThis.window);
   try { ({ Controls } = await import('../../src/controls.js?heard')); /* (one of our own: another suite in this worker may have read it already, on a window without a pad) */ ({ ControlsK } = await import('../../src/controlsK.js')); } finally { globalThis.window = had; }
   connected = bus;
 }
@@ -59,7 +59,7 @@ async function traps(ok) {
   // pause: not stepped, the link still going
   S.pads.list = [{ axes: [0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) }]; S.win.fire('gamepadconnected', {}); const B = S.pads.list[0].buttons; frame(); na.length = 0;
   B[1] = { value: 1, pressed: true }; frame(1 / 60, true); B[1] = { value: 0, pressed: false }; frame(1 / 60, true); frame(); ok('a pad button tapped while paused does nothing after', na.length === 0, na);
-  B[2] = { value: 1, pressed: true }; frame(1 / 60, true); frame(); ok('one still held as play goes on is a press then', na.join() === 'flaps', na); B[2] = { value: 0, pressed: false }; frame(); na.length = 0;
+  B[2] = { value: 1, pressed: true }; frame(1 / 60, true); frame(); ok('one still held as play goes on is a press then', na.join() === 'smoke', na); B[2] = { value: 0, pressed: false }; frame(); na.length = 0;
   stick(6, 0, 70); frame(1 / 60, true); at(0, 'pointerup', 6); frame(1 / 60, true); ok('a finger lifted while paused is up when play goes on', zero());
   stick(6, 0, 70); frame(1 / 60, true); ok('a finger put down while paused flies when it goes on', frame().pitch > 0.8);
   // restart with a finger down: the controls put away and brought out again
@@ -91,15 +91,37 @@ async function looking(ok) {
   } finally { performance.now = real; S.restore(); }
 }
 
+// a game controller: what each button does in each kind of vehicle, looked round with, set otherwise, and two of them
+async function controller(ok) {
+  const S = await both(), { n, k, na, frame } = S, gp = (id, index, extra = {}) => ({ id, index, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })), ...extra });
+  const A = gp('one', 0), B = gp('two', 1), set = (g, i, v) => { g.buttons[i] = { value: v, pressed: v > 0.1 }; }, run = (t) => { let c; for (let i = 0; i < t * 60; i++) c = frame(); return c; }, L = k.look(), near = (a, b, d = 0.03) => Math.abs(a - b) < d;
+  n.settings = {}; S.pads.list = [A, B]; S.win.fire('gamepadconnected', {}); S.win.fire('gamepadconnected', {}); frame(); k.setVehicle('plane'); k.setThrottle(0.5); na.length = 0;
+  A.axes[0] = 0.1; let c = run(0.1); ok('a stick barely off its middle does nothing', c.roll === 0, c.roll); A.axes[0] = 0.2; c = run(0.1); ok('a little more does a little', c.roll > 0.02 && c.roll < 0.15, c.roll); A.axes = [1, -1, 0, 0]; c = run(0.1); ok('all the way is all', c.roll === 1 && c.pitch === -1, `${c.roll} ${c.pitch}`); A.axes = [0, 0, 0, 0];
+  set(A, 7, 1); c = run(0.5); ok('the right trigger: more power', near(c.throttle, 0.9), c.throttle); set(A, 7, 0); set(A, 6, 0.5); c = run(0.5); ok('the left one, half squeezed: less, half as fast', near(c.throttle, 0.7), c.throttle); set(A, 6, 0);
+  set(A, 5, 1); c = run(0.05); const soon = c.yaw; c = run(0.5); ok('the rudder on a bumper comes on smoothly', soon > 0 && soon < 0.5 && c.yaw === 1, `${soon} ${c.yaw}`); set(A, 5, 0); c = run(0.5); ok('and goes', c.yaw === 0, c.yaw);
+  na.length = 0; for (const i of [1, 2, 3, 8, 12, 13, 14, 15]) { set(A, i, 1); frame(); frame(); set(A, i, 0); frame(); } ok('its buttons, once each', na.join() === 'gear,smoke,exit,camera,lights,flaps,map,hud', na); na.length = 0; set(A, 0, 1); c = frame(); ok('A brakes, and no jump is asked for', c.brake === 1 && !na.length, `${c.brake} ${na}`); set(A, 0, 0);
+  A.axes[2] = 1; run(0.5); const y = L.yaw; ok('looking right: as a drag of the picture to the right does', y < -1 && L.held === 2, `${y} ${L.held}`); A.axes[2] = 0; run(1); ok('it stays there a while', L.yaw === y && L.held === 1, `${L.yaw} ${L.held}`); run(2); ok('and is then the camera\'s again', L.held === 0, L.held);
+  A.axes[3] = -1; run(0.3); const up = L.pitch; A.axes[3] = 0; n.settings.pads = { one: { over: true, by: {} } }; n.layout(); A.axes[3] = -1; run(0.3); ok('up looks up; the other way if asked', up < -0.3 && near(L.pitch, 0), `${up} ${L.pitch}`); A.axes[3] = 0; set(A, 11, 1); frame(); ok('pressed: straight ahead', L.yaw === 0 && L.pitch === 0, `${L.yaw}`); set(A, 11, 0); frame();
+  k.setVehicle('car'); A.axes = [0.7, -1, 0, 0]; set(A, 7, 0.6); c = run(0.1); ok('a car: the trigger is the gas, the stick only steers', near(c.gas, 0.6) && c.roll > 0.5 && c.rev === 0, `${c.gas} ${c.roll} ${c.rev}`); A.axes = [0.7, 1, 0, 0]; set(A, 7, 0); set(A, 0, 1); c = run(0.1); ok('pulled back it doesn\'t brake; A is the handbrake', c.rev === 0 && c.gas === 0 && c.hand === 1, `${c.rev} ${c.hand}`); set(A, 0, 0);
+  k.setVehicle('walk'); A.axes = [0, -0.6, 0, 0]; c = run(0.1); ok('on foot: a walk', c.walkY > 0.4 && c.walkY < 0.7 && !c.run, `${c.walkY} ${c.run}`); set(A, 10, 1); ok('the stick pressed: a run', frame().run); set(A, 10, 0); A.axes = [0, -1, 0, 0]; ok('or pushed all the way', run(0.1).run); A.axes = [0, 0, 0, 0]; na.length = 0; const was = c.throttle; set(A, 7, 1); for (const i of [0, 2, 3, 12]) { set(A, i, 1); frame(); set(A, i, 0); frame(); } ok('jump, repair, get in; no lights, and the vehicle\'s power is left alone', na.join() === 'jump,smoke,repair,exit' && frame().throttle === was, na); set(A, 7, 0);
+  // set otherwise: kept for that controller alone
+  k.setVehicle('plane'); frame(); na.length = 0; n.settings.pads = { one: { by: { gear: 6, more: 201 + 8 }, dead: 0.3 } }; A.axes = [0.25, 0, 0, 0, 0]; k.setThrottle(0.5); n.layout(); c = run(0.5); ok('a trigger that is an axis is let go until it is first touched; a wider dead zone', c.throttle === 0.5 && c.roll === 0, `${c.throttle} ${c.roll}`); A.axes[4] = 1; ok('and squeezed then', run(0.25).throttle > 0.65); A.axes[4] = -1; const T = frame().throttle; ok('and let go', run(0.2).throttle === T, T);
+  set(A, 5, 1); frame(); set(A, 5, 0); frame(); set(A, 1, 1); frame(); set(A, 1, 0); frame(); ok('gear on another button, and no longer on its first', na.join() === 'gear', na); na.length = 0; A.axes[0] = 0;
+  set(B, 1, 1); frame(); frame(); set(B, 1, 0); frame(); ok('the other controller picked up: its own layout', na.join() === 'gear' && n.padIs === 'two', `${na} ${n.padIs}`); na.length = 0; n.choosing = true; frame(); set(B, 2, 1); frame(); set(B, 2, 0); frame(); n.choosing = false; frame(); ok('while Settings asks for a button the game hears none', na.length === 0, na);
+  const { chosen, readPad, HALF, WHOLE, DOES, named, table } = await import('../../src/padMap.js'), rest = readPad(gp('x', 0, { axes: [0, 0, -1, 0] })), now = (f) => { const g = gp('x', 0, { axes: [0, 0, -1, 0] }); f(g); return chosen(rest, readPad(g)); };
+  ok('what was pressed', now((g) => set(g, 9, 1)) === 10 && now((g) => { g.axes[1] = -0.9; }) === HALF + 3 && now((g) => { g.axes[2] = 0.4; }) === WHOLE + 4 && now((g) => { g.axes[0] = 0.4; }) === null); ok('every one has a name', table({ by: {} }).every((b) => /^[A-Z]/.test(named(b))) && named(HALF + 7) === 'Right stick up', table({ by: {} }).map((b) => named(b)).join());
+  ok('as many as the game knows', DOES.length === 26, DOES.length); S.pads.list = []; S.win.fire('gamepaddisconnected', { gamepad: A }); S.win.fire('gamepaddisconnected', { gamepad: B }); c = run(0.2); ok('unplugged: all let go', c.roll === 0 && c.brake === 0, JSON.stringify(c)); S.restore();
+}
+
 // a native app: no page between, the same answers
 async function app(ok) {
-  const S = await both(), { E } = S.link.way, c = E.ctlNew() >>> 0, out = (dt) => Array.from(new Float64Array(E.memory.buffer, E.ctlStep(c, dt) >>> 0, 19));
+  const S = await both(), { E } = S.link.way, c = E.ctlNew() >>> 0, held = E.halloc(30 * 8) >>> 0, { readPad, table } = await import('../../src/padMap.js'); table({ by: {} }).forEach((by, i) => E.ctlBind(c, i, by)); const out = (dt) => Array.from(new Float64Array(E.memory.buffer, E.ctlStep(c, dt) >>> 0, 19));
   const all = () => { const p = out(1 / 60), q = S.frame(1 / 60); return [outputs({ pitch: p[0], roll: p[1], yaw: p[2], throttle: p[3], brake: p[4], gas: p[5], rev: p[6], hand: p[7], walkX: p[8], walkY: p[9], run: p[10] }).join(), outputs(q).join()]; };
   RECTS.forEach((r, i) => E.ctlArea(c, i, ...r, i ? 0 : 100)); const R = dice(7); let bad = null, moved = new Set();
   for (let i = 0; i < 600 && !bad; i++) {
     const role = Math.floor(R() * 6), what = Math.floor(R() * 3), x = RECTS[role][0] + R() * RECTS[role][2], y = RECTS[role][1] + R() * RECTS[role][3], el = S.n.el.areas[role];
     E.ctlFinger(c, role, what, role, x, y); el.fire(['pointerdown', 'pointermove', 'pointerup'][what], { pointerId: role, clientX: x, clientY: y });
-    const a = R() * 2 - 1, pressed = R() < 0.2 ? 2 : 0; if (i % 50 === 0) { S.win.fire('gamepadconnected', {}); } const pad = { axes: [a, 0, 0], buttons: Array.from({ length: 17 }, (_, b) => ({ value: pressed >> b & 1, pressed: !!(pressed >> b & 1) })) }; S.pads.list = [pad]; E.ctlPad(c, 1, a, 0, 0, 0, 0, 0, pressed);
+    const a = R() * 2 - 1, pressed = R() < 0.2 ? 2 : 0; if (i % 50 === 0) { S.win.fire('gamepadconnected', {}); } const pad = { axes: [a, 0, 0], buttons: Array.from({ length: 17 }, (_, b) => ({ value: pressed >> b & 1, pressed: !!(pressed >> b & 1) })) }; S.pads.list = [pad]; new Float64Array(E.memory.buffer, held, 30).set(readPad(pad)); E.ctlPad(c, 1, held);
     const [p, q] = all(); moved.add(q); if (p !== q) bad = `${i}: ${p} / ${q}`;
   }
   ok('fingers and pad straight into the C++ give what the page does', !bad && moved.size > 300, bad || moved.size); S.restore();
@@ -123,6 +145,6 @@ async function late(ok) {
 
 export async function runCase(c) {
   const out = [], ok = (name, v, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!v, why: String(why) });
-  await { traps, 'looking round': looking, "the app's way in": app, 'three frames late': late }[c.id](ok);
+  await { traps, 'looking round': looking, 'a controller': controller, "the app's way in": app, 'three frames late': late }[c.id](ok);
   return out;
 }

@@ -61,7 +61,7 @@ const audio = new Audio(); audio.setMix(settings.mix); audio.callouts = settings
 // what's over the picture in a flight, and the controls
 const hud = new HUD($('#hud')), gvis = new GVision($('#flight-ui')); // (gvis: the haze of heavy g in the cockpit view: gvision.js)
 const onAction = (a) => { audio.init(); fly.act([...ACTS, 'report'].indexOf(a)); }; // (a button's press; a key's the game has already: it's told so sound can start)
-const controls = new Controls($('#touch-root'), onAction, { wake: () => audio.init(), pressed: () => audio.init() });
+const controls = new Controls($('#touch-root'), onAction, { wake: () => audio.init(), pressed: () => audio.init(), settings });
 controls.invert = settings.invert; controls.setMode(settings.controlMode); controls.view(canvas);
 const net = new Net({ hud, audio: { play: (what) => game.sound(what) }, LS, design: () => game.code(yard.design), partsOf: (code) => game.partsOf(code), placeName: (l) => LOCATIONS[l]?.name, getCfg: () => flightCfg });
 
@@ -110,7 +110,7 @@ const { autoCheckUpdate, maybeShowWhatsNew } = upd;
 const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, changed: game.changed, game, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
   autoTier: () => (opened ? TIERS[link.P.run.autoTier] : firstTier) });
-const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar: new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading')), expected, touch: touchOn, placeName: (l) => LOCATIONS[l]?.name, report: () => blackBox(link), upd, settingsModal, helpModal, canvas, shot: game.shot, reported: game.reported,
+const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, net, counts: !!game.counts, loadBar: new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading')), expected, touch: touchOn, placeName: (l) => LOCATIONS[l]?.name, report: () => blackBox(link), upd, settingsModal, helpModal, canvas, shot: game.shot, reported: game.reported,
   onOver: () => gvis.draw(null),
   // a flight has begun: how it's flown is the game's to say (track), what flies and how it was built the page's
   onBegan({ track }, showTouch) { const d = flown; if (d) analytics.capture('flight_start', { ...track, isolated: !!globalThis.crossOriginIsolated, design: d, build: buildStats.take(), parts: d.parts, part_types: Object.keys(d.part_counts), quality: settings.quality, touch: showTouch, control_mode: settings.controlMode }); } });
@@ -203,24 +203,30 @@ async function downloadStep() {
   if (r.failed && b.msg) { b.msg.textContent = `${r.failed} file${r.failed > 1 ? 's' : ''} didn't download: they'll load when needed`; await new Promise((res) => setTimeout(res, 1500)); }
   return r;
 }
+const HALL = 47; // (how many drawing programs the app's hangar takes: the bar's guess)
 async function boot() {
   onResize();
   if (game.viewer) return bootViewer();
   const saved = LS.get('current', null);
   const dl = await downloadStep().catch((e) => { console.warn('predownload', e); return null; });
   dlState = !dl ? 'error' : dl.none ? 'none' : dl.failed ? 'failed:' + dl.failed : dl.total ? 'downloaded' : 'current'; // (flight_ready load_dl, #469)
-  await bootStep('vehicle', 'Building your vehicle…', 0.85, 3000);
+  const counts = !!game.counts; // (the app: the hangar's drawing programs are most of its start, and are counted)
+  await bootStep('vehicle', 'Building your vehicle…', counts ? 0.4 : 0.85, 3000);
   await game.before(saved && saved.parts?.length ? saved : presets[0]);
   await openLink(); // (the page's door to the game, kern/border.h: the controls and online play go through it)
   game.readyTier();
   yard.load(saved && saved.parts?.length ? saved : presets[0]); link.frame(); while (!yard.settled) { await new Promise((r) => setTimeout(r, 5)); link.frame(); }
   const ready = game.ready(); // (lit and compiled while the menus are built)
-  await bootStep('hangar', 'Opening the hangar…', 1, 800);
+  await bootStep('hangar', 'Opening the hangar…', counts ? 0.45 : 0.92, 800);
   buildPalette(); renderInspector();
   await ready;
   game.show();
   requestAnimationFrame(frame);
-  await bootStep('paint', 'Getting the paint ready…', 1, 1500); await game.painted();
+  if (!counts) { await bootStep('paint', 'Getting the paint ready…', 0.99, 1500); await game.painted(); }
+  else { // (100% means it is ready: how many there will be isn't known, so the line says only how many there are)
+    await bootStep('paint', 'Preparing the graphics…', 0.46, 200); let was = 0;
+    await game.painted((n) => { if (n === was || !bootBar.el) return; was = n; bootBar.el.style.transition = 'transform 160ms linear'; bootBar.el.style.transform = `scaleX(${0.46 + 0.53 * Math.min(1, n / HALL)})`; bootBar.msg.textContent = `Preparing the graphics… ${n} done`; });
+  }
   bootBar.times[bootBar.step] = Math.round(performance.now() - bootBar.t); LS.set('bootTimes', bootBar.times);
   $('#splash').classList.add('hide');
   game.idle();

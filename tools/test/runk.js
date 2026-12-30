@@ -49,7 +49,7 @@ const RUNS = [
 ];
 // each run once; three of them with the link late as well, and two done twice over
 const LATE = ['started, flown into the ground, flown again', 'paused by key, by menu, by a hidden tab', 'out, about, broken, mended and off again'], TWICE = ['paused by key, by menu, by a hidden tab', 'the switches, the cameras, the report'];
-export const cases = () => RUNS.flatMap((r) => [0, ...(LATE.includes(r.id) ? [3] : [])].map((late) => ({ id: `${r.id}${late ? ', three frames late' : ''}`, run: r.id, late, world: 'islands', cost: TWICE.includes(r.id) && !late ? 20 : 10 })));
+export const cases = () => RUNS.flatMap((r) => [0, ...(LATE.includes(r.id) ? [3] : [])].map((late) => ({ id: `${r.id}${late ? ', three frames late' : ''}`, run: r.id, late, world: 'islands', ...(r.fails ? { alone: true } : {}) /* (its New York must not be in memory from a suite before it) */, cost: TWICE.includes(r.id) && !late ? 20 : 10 })));
 
 const OURS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'document', 'window', 'fetch', 'SKY_LINK_LATE', 'innerWidth', 'innerHeight', 'devicePixelRatio', 'reportError'], realNow = performance.now, realRandom = Math.random, soon = globalThis.setImmediate;
 const rest = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise((f) => soon(f)); };

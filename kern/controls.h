@@ -15,7 +15,7 @@ struct Controls {
   struct Area { double l, t, w, h, r; }; // where a control lies, in the page's pixels; r: the stick's radius
   // The view, turned by a finger or the mouse and brought nearer by two, or the wheel: read by the flight's cameras (cameras.h Eye::In), which ease it back once it's been left alone a while
   struct Look {
-    double yaw, pitch, dist, since; /* (seconds since it was last dragged) */ struct F { i32 id; double x, y; } at[10]; i32 n; double lx, ly, apart; /* (the last of them moved; how far apart two were, 0: not yet) */
+    double yaw, pitch, dist, since; /* (seconds since it was last dragged) */ i32 turning; /* (a controller's stick is turning it) */ struct F { i32 id; double x, y; } at[10]; i32 n; double lx, ly, apart; /* (the last of them moved; how far apart two were, 0: not yet) */
     void finger(int what, int id, double x, double y) {
       int k = 0; while (k < n && at[k].id != id) k++;
       if (what == DOWN_) { if (k == n) { if (n == 10) return; n++; } at[k] = {id, x, y}; lx = x; ly = y; since = 0; return; }
@@ -26,14 +26,17 @@ struct Controls {
       yaw -= (x - lx) * 0.006; pitch = clampd(pitch + (y - ly) * 0.005, -1.3, 1.3); lx = x; ly = y; since = 0;
     }
     void wheel(double d) { dist = clampd(dist * (1 + d * 0.001), 0.35, 6); }
-    int held() const { return n ? 2 : since <= 2.5; }
+    int held() const { return n || turning ? 2 : since <= 2.5; }
   };
-  struct Pad { i32 on; double ax[3], b0, b6, b7; u32 pressed, tapped; }; // (pressed, tapped: a bit a button; tapped: newly down since the last step, however briefly)
+  // What a controller can do (src/padMap.js DOES, in this order): the first by degrees, 0 to 1, the ones from PRESSES on once each time they go down. Two may be on the same button: a jump and the brakes
+  enum Does { P_LEFT, P_RIGHT, P_AHEAD, P_BACK, P_SEE_LEFT, P_SEE_RIGHT, P_SEE_UP, P_SEE_DOWN, P_YAW_LEFT, P_YAW_RIGHT, P_MORE, P_LESS, P_STOP, P_RUN, P_JUMP, P_GEAR, P_FLAPS, P_SMOKE, P_CAMERA, P_LIGHTS, P_EXIT, P_REPAIR, P_MAP, P_HUD, P_PAUSE, P_STRAIGHT, DOES, PRESSES = P_JUMP };
+  static constexpr int AXES = 10, BUTTONS = 20, HALF = 101, WHOLE = 201; // (what does it: 1 + a button; HALF + 2 * an axis, + 1 for its other way: pushed that way from the middle; WHOLE + the same: from one end to the other, as some triggers are)
+  struct Pad { i32 on; double ax[AXES], b[BUTTONS]; i32 by[DOES]; double dead, over; u32 pressed, tapped; }; // (by: what does each, 0: nothing; dead: how far a stick moves before it counts; over: 1, or -1 for looking up and down the other way; pressed, tapped: a bit a Does; tapped: newly down since the last step, however briefly)
 
   u64 held; i32 vehicle, invert, tilting, flip; double k[3], thr;        // k: pitch, roll, yaw as the keys have eased them
   double tPitch, tRoll, tYaw; i32 active, gas, brake, hand, owner[3];    // the fingers'
   double ox, oy, sx, sy, kx, ky, rudX; Area area[ROLES];                 // what the page draws of them
-  double gpGas, gpRev; u32 gpPrev; Pad pad; double tx, ty, cx, cy; i32 tiltOk, calibrated;
+  double gpGas, gpRev, gpYaw; u32 gpPrev; Pad pad; double tx, ty, cx, cy; i32 tiltOk, calibrated;
   Look look;
   double out[19]; // pitch roll yaw throttle brake gas rev hand walkX walkY run | the throttle moved | how many presses the pad made, and which
   float* shows;   // (kern/border/input.h Input::Shows, in this order)
@@ -70,16 +73,26 @@ struct Controls {
   void release(int role) { owner[role] = -1; if (role == STICK) { tRoll = tPitch = 0; active = 0; kx = ky = sx = sy = 0; } if (role == RUDDER) tYaw = rudX = 0; }
   void lift() { for (int i = 0; i < 3; i++) release(i); gas = brake = hand = 0; show(); } // all fingers off (the controls put away, the window left)
   void blur() { held = 0; lift(); }
-  // the pad as it is now: three axes, the buttons that are squeezed by degrees (0 brake, 6, 7 triggers), and which are down
-  void padIs(bool on, double a0, double a1, double a2, double b0, double b6, double b7, u32 pressed) {
-    const u32 was = pad.on ? pad.pressed : 0; pad = {on, {a0, a1, a2}, b0, b6, b7, pressed, on ? pad.tapped | (pressed & ~was) : 0};
+  // the controller as it is now: its axes, its buttons (0 to 1: some are squeezed by degrees)
+  void padIs(bool on, const double* v) {
+    pad.on = on; for (int i = 0; i < AXES; i++) pad.ax[i] = on ? clampd(v[i], -1, 1) : 0; for (int i = 0; i < BUTTONS; i++) pad.b[i] = on ? clampd(v[AXES + i], 0, 1) : 0;
+    const u32 was = pad.pressed; pad.pressed = 0; for (int i = 0; i < DOES; i++) if (does(i) > 0.5) pad.pressed |= 1u << i; pad.tapped = on ? pad.tapped | (pad.pressed & ~was) : 0; if (!on) gpGas = gpRev = 0;
   }
+  void bind(int what, int by) { if (what >= 0 && what < DOES) pad.by[what] = by; }
+  // how far a thing is asked for, 0 to 1
+  double does(int what) const {
+    const int by = pad.by[what]; if (by >= 1 && by <= BUTTONS) return pad.b[by - 1];
+    const int k = by >= WHOLE ? by - WHOLE : by - HALF; if (by < HALF || k >= 2 * AXES) return 0; const double v = pad.ax[k >> 1] * (k & 1 ? -1 : 1), d = by >= WHOLE ? 0.05 : pad.dead, t = by >= WHOLE ? (v + 1) / 2 : v;
+    return t <= d ? 0 : clampd((t - d) / (0.97 - d), 0, 1); /* (few sticks reach their very end) */
+  }
+  double does(int less, int more) const { return does(more) - does(less); }
   // gravity along the screen's own axes, as held at `angle` degrees
   void tilt(double x, double y, double angle) {
     const double a = angle * 3.141592653589793 / 180, c = fcos(a), s = fsin(a); tx = x * c + y * s; ty = -x * s + y * c; tiltOk = 1; if (!calibrated) calibrate();
   }
   void calibrate() { cx = tx; cy = ty; calibrated = 1; }
-  void idle(double dt) { pad.tapped = 0; look.since += dt; } // (a frame the game doesn't step: what was tapped meanwhile is not saved up)
+  // a frame the game doesn't step: what was tapped meanwhile is not saved up. -> whether pause was: the controller's button that stopped the game sets it going again
+  bool idle(double dt) { const bool go = pad.tapped >> P_PAUSE & 1; if (go) gpPrev |= 1u << P_PAUSE; pad.tapped = 0; look.since += dt; look.turning = 0; return go; }
 
   static double dz(double v, double d) { return ab(v) < d ? 0 : v - (v > 0 ? d : -d); }
   static double ramp(double cur, double to, double dt) { const double r = to == 0 ? 5 : 3; return cur + clampd(to - cur, -r * dt, r * dt); }
@@ -90,7 +103,7 @@ struct Controls {
     k[0] = ramp(k[0], kb(DOWN, S) - kb(UP, W), dt); k[1] = ramp(k[1], kb(RIGHT, D) - kb(LEFT, A), dt); k[2] = ramp(k[2], (has(E_) ? 1.0 : 0.0) - (has(Q) ? 1.0 : 0.0), dt);
     if (has(SHIFT) || has(R) || has(EQUALS) || has(PLUS)) setThrottle(thr + dt * 0.6);
     if (has(CONTROL) || has(F) || has(MINUS)) setThrottle(thr - dt * 0.6);
-    const bool car = vehicle == CAR;
+    const bool car = vehicle == CAR, walk = vehicle == WALK; bool run = false;
     double pitch = k[0], roll = k[1], yaw = k[2], stop = has(B) || (car && has(SPACE)) ? 1 : 0;
     if (active) { pitch += tPitch; roll += tRoll; }
     yaw += tYaw;
@@ -101,20 +114,22 @@ struct Controls {
     }
     bool pushed = false;
     if (pad.on) {
-      auto ax = [&](int i) { return ab(pad.ax[i]) > 0.12 ? pad.ax[i] : 0.0; };
-      roll += ax(0); pitch += ax(1); yaw += ax(2); pushed = ab(pad.ax[0]) > 0.12 || ab(pad.ax[1]) > 0.12;
-      if (car) { gpGas = pad.b7; gpRev = pad.b6; } else setThrottle(thr + (pad.b7 - pad.b6) * dt * 0.8);
-      if (pad.b0 > 0.5) stop = 1;
-      const u32 fresh = (pad.pressed | pad.tapped) & ~gpPrev;
-      const int of[][2] = {{1, GEAR}, {2, FLAPS}, {3, CAMERA}, {4, SMOKE}, {9, PAUSE}, {5, FLAPS}};
-      for (auto& p : of) if (fresh >> p[0] & 1) out[13 + acts++] = p[1];
+      const double x = does(P_LEFT, P_RIGHT), y = car ? 0 : does(P_AHEAD, P_BACK) /* (a car's stick only steers: its triggers go and stop) */, to = car || walk ? 0 : does(P_YAW_LEFT, P_YAW_RIGHT);
+      roll += x; pitch += y; gpYaw += clampd(to - gpYaw, -5 * dt, 5 * dt); yaw += gpYaw; pushed = x != 0 || y != 0; /* (the rudder is on two buttons: eased, as a key's is) */
+      if (car) { gpGas = does(P_MORE); gpRev = does(P_LESS); } else if (!walk) setThrottle(thr + does(P_LESS, P_MORE) * dt * 0.8);
+      if (does(P_STOP) > 0.5) stop = 1; run = does(P_RUN) > 0.5;
+      const double sx = does(P_SEE_LEFT, P_SEE_RIGHT), sy = does(P_SEE_UP, P_SEE_DOWN) * pad.over; look.turning = sx != 0 || sy != 0;
+      if (look.turning) { look.yaw -= sx * ab(sx) * 2.6 * dt; look.pitch = clampd(look.pitch + sy * ab(sy) * 1.6 * dt, -1.3, 1.3); look.since = 0; }
+      const u32 fresh = (pad.pressed | pad.tapped) & ~gpPrev; static const signed char ACT[] = {JUMP, GEAR, FLAPS, SMOKE, CAMERA, LIGHTS, EXIT, REPAIR, MAP_, HUD_, PAUSE};
+      for (int i = PRESSES; i < P_STRAIGHT; i++) if (fresh >> i & 1 && acts < 6 && !(i == P_LIGHTS && walk) && !(i == P_REPAIR && !walk) && !(i == P_JUMP && !walk)) out[13 + acts++] = ACT[i - PRESSES];
+      if (fresh >> P_STRAIGHT & 1) { look.yaw = look.pitch = 0; look.dist = 1; look.since = 1e9; }
       gpPrev = pad.pressed; pad.tapped = 0;
-    }
+    } else look.turning = 0;
     out[11] = thr != was; out[12] = acts;
     if (vehicle == WALK) { // on foot: the stick (or WASD) is where to go, relative to the camera (main.js turns it into the world)
       double x = clampd(roll + yaw, -1, 1), y = clampd(-pitch, -1, 1); const double m = hyp2(x, y); if (m > 1) { x /= m; y /= m; }
       const bool analog = active || pushed; // (a stick pushed right out runs; on keys, Shift runs)
-      out[8] = x; out[9] = y; out[10] = has(SHIFT) || (analog && hyp2(x, y) > 0.9);
+      out[8] = x; out[9] = y; out[10] = has(SHIFT) || run || (analog && hyp2(x, y) > 0.9);
       out[5] = out[6] = out[7] = out[0] = out[1] = out[2] = 0; out[3] = 0; out[4] = 1; return;
     }
     if (car) { // W / up / stick forward / GAS = go; S / down / stick back / BRAKE = brake, then reverse once stopped
@@ -129,14 +144,15 @@ struct Controls {
 };
 }
 
-EX(ctlNew) game::Controls* ctlNew() { auto* c = (game::Controls*)halloc(sizeof(game::Controls)); memset(c, 0, sizeof *c); for (int& o : c->owner) o = -1; c->look.dist = 1; c->look.since = 1e9; return c; }
+EX(ctlNew) game::Controls* ctlNew() { auto* c = (game::Controls*)halloc(sizeof(game::Controls)); memset(c, 0, sizeof *c); for (int& o : c->owner) o = -1; c->look.dist = 1; c->look.since = 1e9; c->pad.dead = 0.12; c->pad.over = 1; return c; }
 EX(ctlKey) void ctlKey(game::Controls* c, int key, int down) { c->hold(key, down); } // (held only, no press: the tools)
 EX(ctlThrottle) void ctlThrottle(game::Controls* c, double t) { c->setThrottle(t); }
 EX(ctlVehicle) void ctlVehicle(game::Controls* c, int kind) { c->setVehicle(kind); }
 EX(ctlPedal) void ctlPedal(game::Controls* c, int which, int on) { (which ? c->brake : c->gas) = on; c->show(); }
 EX(ctlFinger) void ctlFinger(game::Controls* c, int role, int what, int id, double x, double y) { c->finger(role, what, id, x, y); }
 EX(ctlArea) void ctlArea(game::Controls* c, int role, double l, double t, double w, double h, double r) { if (role >= 0 && role < game::Controls::ROLES) c->area[role] = {l, t, w, h, r}; }
-EX(ctlPad) void ctlPad(game::Controls* c, int on, double a0, double a1, double a2, double b0, double b6, double b7, u32 pressed) { c->padIs(on, a0, a1, a2, b0, b6, b7, pressed); }
+EX(ctlPad) void ctlPad(game::Controls* c, int on, const double* v) { c->padIs(on, v); } // (v: its axes, then its buttons)
+EX(ctlBind) void ctlBind(game::Controls* c, int what, int by) { c->bind(what, by); } // (Does; by: see HALF)
 EX(ctlTilt) void ctlTilt(game::Controls* c, double x, double y, double angle) { c->tilt(x, y, angle); }
 EX(ctlStep) double* ctlStep(game::Controls* c, double dt) { c->step(dt); return c->out; }
 EX(ctlOut) double* ctlOut(game::Controls* c) { return c->out; } // (as the last step left them)

@@ -3,6 +3,7 @@
 import { words, startMessage, KINDS } from './words.js';
 import { $, esc, ui } from './ui.js';
 import { LOCATIONS } from './lists.js';
+import { APP_MS } from '../loadBar.js';
 
 const HANGAR = 0, LOADING = 1, FLIGHT = 2, MENU = 1; // (kern/run.h Sortie)
 const PHASES = ['load', 'world', 'setup', 'compile', 'frame', 'effects', 'settle'], TIERS = ['low', 'medium', 'high', 'ultra'];
@@ -12,17 +13,19 @@ const SETTLING = ['', 'Parking the planes…', 'Laying out the streets…', 'Lay
 const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
 const LANDED = ['Butter! ', 'Nice landing! ', 'Firm landing. ', 'Ouch! '];
 
-// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, shot, reported(what) -> whether the app has sent it itself (the copy to try), onOver, onBegan(flight, touch)
-export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, shot, reported, onOver = () => {}, onBegan = () => {} }) {
+// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, shot, reported(what) -> whether the app has sent it itself (the copy to try), counts (whether the game counts all of a start: the app), onOver, onBegan(flight, touch)
+export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, shot, reported, counts = false, onOver = () => {}, onBegan = () => {} }) {
   let flight = null, hudOn = true, onFoot = false, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on');
   const say = (what, ...a) => link.do(`run.${what}`, ...a), now = (what, ...a) => { say(what, ...a); link.frame(); }; // (now: across at once, not with the next frame)
   // what is written over the picture is kept in the black box too
   hud.onMessage = (kind, text) => { if (link.P.run) say('note', kind === 'center' ? 1 : 0, String(text).slice(0, 400)); };
 
   // ---- the loading screen
+  const app = counts, mb = (R) => `${Math.max(0, R.all - R.left)} of ${R.all} MB`; // (app: it counts all of its start: loadBar.js)
+  const COUNTS = { 11: (R) => `Downloading ${placeName(flight?.place) ?? 'the world'}… ${mb(R)}`, 12: (R) => `${BUILDING[flight?.place] ?? 'Building the world…'} ${Math.round(R.load * 100)}%`, 13: (R) => (R.all ? `Preparing the graphics… ${R.all} done` : SETTLING[9]), 14: () => `Unfolding the map of ${placeName(flight?.place) ?? 'the world'}…` }; // (kern/border/run.h wait)
   link.on('run.loading', (kept, b, c, place) => {
-    $('#loading').classList.add('show'); flight = { place }; loadBar.begin(expected(LS.get('startMs', {}), place, kept ? 'kept' : 'new'));
-    loadBar.phase('load', `Unfolding the map of ${placeName(place) ?? 'the world'}…`, () => (S().state === LOADING ? S().load * 0.5 : 0.5)); // (the files are in well before they're unpacked: half the phase by count, the rest on time)
+    $('#loading').classList.add('show'); flight = { place }; loadBar.begin(expected(LS.get('startMs', {}), place, kept ? 'kept' : 'new', app ? APP_MS : undefined), app);
+    loadBar.phase('load', `Unfolding the map of ${placeName(place) ?? 'the world'}…`, () => (S().state === LOADING ? S().load * (app ? 1 : 0.5) : 0.5)); // (the files are in well before they're unpacked: half the phase by count, the rest on time)
   });
   link.on('run.phase', (from, to, painted) => {
     if (!painted) { loadBar.phase(PHASES[from], null, () => S().load); return; } /* (the layout's chunks round the start; the textures and cars after it on time) */
@@ -130,7 +133,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     setTimeout(() => m.el.querySelector('#bug-note')?.focus(), 50);
   });
   link.on('run.record', (a, b, c, text) => {
-    const i = text.indexOf('\n'), name = text.slice(0, i), o = JSON.parse(text.slice(i + 1)); analytics.capture(name, o); if (name !== 'flight_ready') return;
+    const i = text.indexOf('\n'), name = text.slice(0, i), o = JSON.parse(text.slice(i + 1)); if (name === 'flight_ready' && loadBar.stillest?.ms) { o.bar_still_ms = loadBar.stillest.ms; o.bar_still_at = loadBar.stillest.phase; } analytics.capture(name, o); if (name !== 'flight_ready') return;
     const ms = { load: o.load_ms, world: o.world_ms, setup: o.setup_ms, compile: o.compile_ms, frame: o.first_frame_ms, effects: o.effects_ms, settle: o.settle_ms }; if (Object.values(ms).every(Number.isFinite)) { const all = LS.get('startMs', {}); all[`${o.location}|${o.world}`] = ms; LS.set('startMs', all); } // (the next start's loading bar: loadBar.js)
   });
   link.on('run.tier', (n) => LS.set('autoQuality', { v: AUTO, tier: TIERS[n] }));
@@ -142,8 +145,9 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   }
   // after it: what follows the numbers
   function draw() {
-    const R = S(); if (!R) return; if (R.state === FLIGHT && flight) {
-      if (R.warm && R.wait) loadBar.text(R.wait === 9 ? `${SETTLING[9]} ${R.all ? `(${R.all - R.left} of ${R.all})` : ''}` : SETTLING[R.wait]);
+    const R = S(); if (!R) return; if (R.state === LOADING && flight && COUNTS[R.wait]) loadBar.text(COUNTS[R.wait](R));
+    if (R.state === FLIGHT && flight) {
+      if (R.warm && R.wait) loadBar.text(COUNTS[R.wait] ? COUNTS[R.wait](R) : R.wait === 9 ? `${SETTLING[9]} ${R.all ? `(${R.all - R.left} of ${R.all})` : ''}` : SETTLING[R.wait]);
       if (hudOn !== !!R.hud) { hudOn = !!R.hud; hud.show(hudOn); controls.showTouch(hudOn && touchOn()); } if (onFoot !== !!R.foot) { onFoot = !!R.foot; controls.setVehicle(...(onFoot ? ['walk'] : flight.vehicle)); document.body.classList.toggle('onfoot', onFoot); }
       controls.setExit([null, 'out', 'in'][R.exit]); controls.setRepair(!!R.mend);
       if (dark !== !!R.black) { dark = !!R.black; let el = $('#blink'); if (!el) { el = document.createElement('div'); el.id = 'blink'; document.body.appendChild(el); } el.classList.toggle('on', dark); } // (a quick fade to black and back)
