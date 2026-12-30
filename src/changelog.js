@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.533.0', items: [
+    "Trees stay real 3D trees for longer: they turn into flat pictures farther away from your plane than before.",
+  ] },
   { v: '1.532.0', items: [
     "New: achievements! Tap the 🏆 in the hangar or the pause menu to see 41 things to do, from flying under the Brooklyn Bridge to landing from space, and what you have done so far.",
   ] },
