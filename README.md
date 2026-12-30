@@ -86,7 +86,7 @@ On a tablet, host it over HTTPS (for example GitHub Pages). Tilt steering and of
 - HDR bloom, lens flare, colour grading and a camera shake on crashes.
 
 **Audio**
-- All sound is made by the game's own mixer (`kern/speaker.cpp`), from recordings (`assets/sfx/`) and made-up engines, on a thread of its own. Loudness, dullness, delay and Doppler go by distance; what something louder hides isn't made at all.
+- All sound is made by the game's own mixer (`kern/speaker.cpp`), from recordings (`assets/sfx/`; an engine is several, cut by `tools/sfx/engines.py` so that they stay in step as its revs change), on a thread of its own. Loudness, dullness, delay and Doppler go by distance; what something louder hides isn't made at all.
 - Engines are positioned in 3D, and reverb changes by location (hangar, mountain echoes, canyon walls).
 - Ambient sound: birdsong, gulls, surf and crickets at night.
 - Engines: piston, radial, turboprop, electric, jet, turbofan and rocket. Engine sound has Doppler on fly-bys.
