@@ -47,7 +47,7 @@ struct City : Walled {
   enum Stat { ST_MESHES, ST_DRAWS, ST_TWINS, ST_UPLOADS, ST_BYTES, ST_RUNS, ST_RUN_BYTES, STATS }; enum { FEW = 300, FEW_FAR = 1200, CELLS = 7, FAR_LATE = 7 }; // (FEW: parts this many triangles apart or less are joined in one draw; more on a far list, whose runs are shorter; CELLS: x 4 numbers a roof furniture record)
   static constexpr double BLOCK = 64;
   Town near; Horizon* far; Row<Mass> M; Row<Form> D; Row<Put> puts; Row<i32> up, made, redo, turned, farRow, hurt, live; Row<u32> bin[KINDS]; Nums nums;
-  double grid[3], sink, split, occ[5], stat[STATS], mem[LAYS][5]; u32 waiting, farMi, farMis[2], farSeen[3]; i32 mask, relief, ranked, blocks, caster, told_, healed; void (*feeder)(void*); void* feeds; // (feeder: what hands over the built meshes' data, a frame's worth: kern/cityStream.h; grid: the city's tiles, for what hides; waiting: bytes handed over and not sent; caster: its walls cast shadows on this tier; told_: how many of the hurt the renderer knows)
+  double grid[3], sink, split, occ[5], stat[STATS], mem[LAYS][5]; Photo photo, photoed[2]; u32 waiting, farMi, farMis[2], farSeen[3]; i32 mask, relief, ranked, blocks, caster, told_, healed; void (*feeder)(void*); void* feeds; // (feeder: what hands over the built meshes' data, a frame's worth: kern/cityStream.h; grid: the city's tiles, for what hides; waiting: bytes handed over and not sent; caster: its walls cast shadows on this tier; told_: how many of the hurt the renderer knows)
 
   // ---- meshes: made with no data yet; room: where the page puts it, buffer after buffer as LAY has them, the indices last
   int mass(int lay, int n, int ni, bool wide, bool cut, const float* b, double s, double x, double z) {
@@ -172,11 +172,11 @@ struct City : Walled {
   }
   // the far city's program: with its windows lit while the lamps are on (setup.h: which of the two is there)
   void farCity(bool night) {
-    u32& m = farMis[night]; if (farMi && farMi == m) return; if (!m) { m = mi(farMat(tier, night)); put3(m, par::far_city_low::diffuse, 1, 1, 1); } farMi = m;
+    u32& m = farMis[night]; if (farMi && farMi == m) return; if (!m) { m = mi(farMat(tier, night)); put3(m, par::far_city_low::diffuse, 1, 1, 1); Photo none; memset(&none, 0, sizeof none); none.pic[0] = none.pic[2] = blank8; none.pic[1] = none.pic[3] = NEAREST; photoFar(m, photoed[night], none); } farMi = m;
     for (int i = 0; i < near.R.n; i++) { const TwRow& r = near.R.p[i]; if (!r.used || r.kind != TK_FARCITY) continue; if (r.id) wear(r.id, m); if (r.tw) wear(r.tw, m); }
   }
   void look(const double* a) {
-    const bool hour = hours(a + A_HOUR); for (Dress& d : wall) keep(d); if (farMis[1]) keepFar(farMis[1], farSeen);
+    const bool hour = hours(a + A_HOUR); for (Dress& d : wall) keep(d); if (farMis[1]) keepFar(farMis[1], farSeen); if (photo.pic[0]) for (int k = 0; k < 2; k++) if (farMis[k]) photoFar(farMis[k], photoed[k], photo);
     const bool sunk = a[A_SINK] != sink, how = split != a[A_SPLIT] || ranked != ((int)a[A_HOW] >> 1 & 1); sink = a[A_SINK]; split = a[A_SPLIT]; ranked = (int)a[A_HOW] >> 1 & 1;
     if (sunk || how) for (int i = 0; i < near.R.n; i++) { const TwRow& r = near.R.p[i]; if (!r.used || !r.id) continue; const bool city = r.kind == TK_FARCITY; if (city && sunk) { float t[16]; at_(t, r, M.p[D.p[i].mass]); Kit::place(r.id, t); } if ((how || city) && D.p[i].placed) place(i); } // (World.highHide; a switch of the diagnostics)
     hiding(a); const int s = (int)a[A_SHOWN], m = (s & S_CITY ? 1 << TK_GROUP | 1 << TK_CELL | 1 << TK_LOW : 0) | (s & S_FAR ? 1 << TK_FAR | 1 << TK_FA : 0) | (s & S_FURN ? 1 << TK_FURN : 0) | (s & S_FARCITY ? 1 << TK_FARCITY : 0), rel = (int)a[A_HOW] & RELIEF;
@@ -205,7 +205,7 @@ struct City : Walled {
   void heal() { if (hurt.n) healed = 1; hurt.n = told_ = 0; }
   // the layer gone (gone: the city too, its meshes with it): what is drawn is to be made again
   void leave(int gone) {
-    begin(); dropAll(); for (auto& b : bin) if (&b != &bin[MESH]) b.n = 0; made.n = redo.n = 0; undress(); farMi = 0; memset(farMis, 0, sizeof farMis); memset(farSeen, 0, sizeof farSeen); mask = relief = -1; memset(occ, 0, sizeof occ); told_ = 0; stat[ST_DRAWS] = stat[ST_TWINS] = 0;
+    begin(); dropAll(); for (auto& b : bin) if (&b != &bin[MESH]) b.n = 0; made.n = redo.n = 0; undress(); farMi = 0; memset(farMis, 0, sizeof farMis); memset(farSeen, 0, sizeof farSeen); memset(&photo, 0, sizeof photo); memset(photoed, 0, sizeof photoed); mask = relief = -1; memset(occ, 0, sizeof occ); told_ = 0; stat[ST_DRAWS] = stat[ST_TWINS] = 0;
     for (int i = 0; i < near.R.n; i++) { TwRow& r = near.R.p[i]; if (!r.used) continue; r.id = r.tw = 0; near.look = 1; D.p[i].set = 0; D.p[i].dress = {}; D.p[i].placed = 0; made.push(i); }
     if (gone) { for (int q = 0; q < bin[MESH].n; q++) scrap(bin[MESH].p[q]); bin[MESH].n = 0; for (int g = 0; g < M.n; g++) if (M.p[g].id) { scrap(M.p[g].id); M.p[g].id = 0; M.p[g].in = 0; } }
   }
