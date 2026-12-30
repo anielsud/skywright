@@ -74,7 +74,7 @@ struct Speaker {
   struct Heard { f l, r, late, near; };
   Heard from(f x, f y, f z, f ref, f rolloff) const {
     const f dx = x - (f)ear.x, dy = y - (f)ear.y, dz = z - (f)ear.z, d = root(dx * dx + dy * dy + dz * dz), g = ref / (ref + rolloff * (mx(d, ref) - ref));
-    if (d < 0.01f) return {g * 0.7071f, g * 0.7071f, 0, g}; const f s = (dx * right[0] + dy * right[1] + dz * right[2]) / d, b = s * mn(1, d / 2), c = (b * 0.82f + 1) * 0.785398f;
+    if (d < 0.01f) return {g * 0.7071f, g * 0.7071f, 0, g}; const f s = (dx * right[0] + dy * right[1] + dz * right[2]) / d, b = s * mn(1, d / 2), c = (b * 0.5f + 1) * 0.785398f;
     return {g * (f)fcos(c), g * (f)fsin(c), b * 0.0003f * SR, g};
   }
   // next to what is loud now: 1 heard, 0 hidden (from 14 dB under it on it fades, 26 under it's gone). e: its rms here

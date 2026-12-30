@@ -49,6 +49,7 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "window break with axe glass shatter in trailer.wav" by kyles (CC0): https://freesound.org/people/kyles/sounds/452667/
 - "speed boat outboard motor low gear bubbling gurgling bassy3 close.flac" by kyles (CC0): https://freesound.org/people/kyles/sounds/454195/
 - "Bird Whistling, Robin, Single, 13.wav" by InspectorJ (CC BY 4.0): https://freesound.org/people/InspectorJ/sounds/456440/
+- "Audi R8 Idling Reving Backfire.wav" by Jonas_Jocys (CC BY 4.0): https://freesound.org/people/Jonas_Jocys/sounds/457733/
 - "FilingCrash13.wav" by ahill86 (CC BY 4.0): https://freesound.org/people/ahill86/sounds/464512/
 - "A Red-eyed Vireo bird vocalizing" by JPBILLINGSLEYJR (CC BY 4.0): https://freesound.org/people/JPBILLINGSLEYJR/sounds/475042/
 - "Brean Sands Beach" by richwise (CC0): https://freesound.org/people/richwise/sounds/475350/
@@ -108,12 +109,10 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Bakers house collapse" by DasWaff (CC0): https://freesound.org/people/DasWaff/sounds/721600/
 - "Robin Song, Paiolive Forest" by Sacha.Julien (CC0): https://freesound.org/people/Sacha.Julien/sounds/725327/
 - "Bandit650s Leovince Motorbike" by Sadiquecat (CC0): https://freesound.org/people/Sadiquecat/sounds/734120/
-- "Cruise ship wake" by kirkrcarter (CC BY 4.0): https://freesound.org/people/kirkrcarter/sounds/744957/
 - "Rushing Waterfall" by Colonnades (CC0): https://freesound.org/people/Colonnades/sounds/760050/
 - "Rocket Launch Boost and Burning (Version A)" by TheLittleCrow (CC0): https://freesound.org/people/TheLittleCrow/sounds/774245/
 - "truck driving sound" by joni_ompong (CC0): https://freesound.org/people/joni_ompong/sounds/785698/
 - "metal groans and squeaks" by sup_dude (CC0): https://freesound.org/people/sup_dude/sounds/794554/
-- "Car Antilag (No cleanup, 32float)" by modusmogulus (CC0): https://freesound.org/people/modusmogulus/sounds/797835/
 - "Songbirds - Northern Cardinal" by TheKingOfGeeks360 (CC0): https://freesound.org/people/TheKingOfGeeks360/sounds/799265/
 - "Locomotive Train Horn" by thet00nedl00n (CC0): https://freesound.org/people/thet00nedl00n/sounds/799291/
 - "WATRSplsh_Water Splash, Big, Dive Into Water, Person or Animal_Nicholas Judy_TDC" by designerschoice (CC BY 4.0): https://freesound.org/people/designerschoice/sounds/811439/
@@ -126,6 +125,5 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Building Collapse" by craigsmith (CC0): https://freesound.org/people/craigsmith/sounds/845932/
 - "Glass Smash" by dwswords (CC0): https://freesound.org/people/dwswords/sounds/848312/
 - "Loud Bang Crashing Metal Chunk Dropped in Metal Dumpster" by qubodup (CC0): https://freesound.org/people/qubodup/sounds/859154/
-- "car pass by - afterfire crackle-tune crackle map anti-lag street - Chr. Huygensweg ‘s-Hertogenbosch -Netherlands 1025 am 261002_00036" by klankbeeld (CC BY 4.0): https://freesound.org/people/klankbeeld/sounds/873008/
 
 Voice callouts: synthesized with [Piper](https://github.com/rhasspy/piper) using the "joe" voice (trained on CC0 data, OHF-Voice/voice-datasets).

@@ -425,16 +425,19 @@
  },
  "bump_1": {
   "id": 675466,
+  "high": 450,
   "start": 1.38,
   "end": 1.7
  },
  "bump_2": {
   "id": 675466,
+  "high": 450,
   "start": 1.92,
   "end": 2.22
  },
  "bump_3": {
   "id": 675466,
+  "high": 450,
   "start": 2.58,
   "end": 2.95
  },
@@ -605,7 +608,7 @@
  "scrape": {"id": 452587, "parts": [[17, 20.3], [22.2, 24.4], [25.5, 26.6], [28, 29.8]], "loop": true},
  "buffet": {"id": 685078, "start": 10, "end": 18, "loop": true},
  "flap": {"id": 138981, "start": 14, "end": 22, "loop": true},
- "water_fast": {"id": 744957, "start": 20, "end": 30, "loop": true},
+ "water_fast": {"id": 435436, "start": 102.3, "end": 113.3, "loop": true, "low": 350},
  "amb_city_high": {"id": 345948, "start": 20.2, "end": 32.6, "loop": true},
  "tyre_chirp_2": {"id": 71738, "start": 4.55, "end": 4.98, "out": 0.1},
  "tyre_chirp_3": {"id": 71738, "start": 6.0, "end": 6.75, "out": 0.15},
@@ -620,9 +623,10 @@
  "splash_3": {"id": 811439, "start": 0, "end": 3, "out": 0.8},
  "splash_small_1": {"id": 583348, "start": 0.12, "end": 2.3, "out": 0.6},
  "splash_small_2": {"id": 560886, "start": 0.93, "end": 2.1, "out": 0.5},
- "exhaust_1": {"id": 873008, "start": 5.13, "end": 5.6, "out": 0.25},
- "exhaust_2": {"id": 873008, "start": 4.12, "end": 4.72, "out": 0.2},
- "exhaust_3": {"id": 797835, "start": 5.24, "end": 5.5, "out": 0.12},
+ "exhaust_1": {"id": 457733, "start": 66.22, "end": 66.8, "out": 0.12},
+ "exhaust_2": {"id": 457733, "start": 67.9, "end": 68.62, "out": 0.12},
+ "exhaust_3": {"id": 457733, "start": 79.12, "end": 79.74, "out": 0.12},
+ "exhaust_pop": {"id": 457733, "start": 75.42, "end": 75.68, "out": 0.08},
  "bird_song_1": {"id": 456440, "start": 0, "end": 2.6, "out": 0.4},
  "bird_song_2": {"id": 475042, "start": 3.3, "end": 5.4, "out": 0.2},
  "bird_song_3": {"id": 799265, "start": 0.5, "end": 5.2, "out": 0.15},

@@ -194,8 +194,8 @@ struct Motor {
     {1300, 7800, 3, 0, {}, 0, 1.6, 1.2, 0.62, {600, 4200}, {700, 2200}, 0.3, 0.2, 0.3, 0.72, 0, 0, {0.55, 0.035}, 0.4, 0.5}};
   struct Pop { double hz, peak, dur, delay; };
   struct Mix { double fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg, gain, fade; } m; double rpm, shift, nPop; Pop pop[8]; // (what its parts are set to: speaker.cpp)
-  i32 kind, gear; double rpmS, clock, airT, shiftT, lastThr; Dice dice;
-  void begin(int k, u32 seed) { *this = {}; kind = k; rpmS = KIND[k].idle; clock = NONE_H; shiftT = -INF; dice.s = seed ? seed : 1; }
+  i32 kind, gear; double rpmS, clock, airT, shiftT, lastThr, popped; Dice dice;
+  void begin(int k, u32 seed) { *this = {}; kind = k; rpmS = KIND[k].idle; clock = NONE_H; shiftT = popped = -INF; dice.s = seed ? seed : 1; }
 
   // The revs as a driver would hear them. Wheels: through the gearbox from the driven wheels' speed (wheelV: faster than the road while they spin, 0 locked, NaN none),
   // the clutch slipping when pulling away; with no driven wheel on the ground (a jump) it revs freely to the throttle, up to the rev limiter. Boats: the propeller holds
@@ -230,7 +230,7 @@ struct Motor {
     const double wet = water ? 1 : 0.3; m.wg = M.water * 0.5 * wet * (1 - 0.6 * n); m.wl = 3 + 6 * n; m.wlg = M.water * 0.35 * wet; m.jg = M.rush * 0.12 * thr * (0.4 + n); m.gain = running ? (0.18 + 0.22 * load + 0.12 * n) * M.gain * many * dip : 0; m.fade = up_ ? 0.02 : 0.06;
     // lifting off at high revs: pops and crackles in the exhaust; a change up on a bike: a little pop
     nPop = 0; if (M.pops != 0 && running) {
-      if (lastThr - thr > 0.3 && n > 0.35) { lastThr = thr; for (int k = 0; k < 3 + (int)(dice.roll() * 3); k++) { const double hz = 500 + dice.roll() * 500; pop[(int)nPop++] = {hz, 0.55 * M.pops, 0.12, k * 0.09 + dice.roll() * 0.08}; } }
+      if (lastThr - thr > 0.3 && n > 0.35 && !(now - popped < 1)) { popped = now; for (int k = 0; k < 3 + (int)(dice.roll() * 3); k++) { const double hz = 500 + dice.roll() * 500; pop[(int)nPop++] = {hz, 0.55 * M.pops, 0.12, k * 0.09 + dice.roll() * 0.08}; } }
       if (up_ && thr > 0.5 && M.cyl <= 4) pop[(int)nPop++] = {700, 0.35 * M.pops, 0.08, 0.02}; }
     lastThr = thr > lastThr ? thr : lastThr + (thr - lastThr) * lo(1, dt * 2.5); // (where the gas was a moment ago: the engine itself falls over several frames)
   }

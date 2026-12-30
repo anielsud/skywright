@@ -20,12 +20,12 @@ struct Mixer {
   enum { LATER_SAY, LATER_MISSION, LATER_PLAY };
   static constexpr int ENG_ROW = 52, E_HERE = 0, E_MODE = 1, E_OPEN = 2, E_GATE = 3, E_GATETC = 4, E_POS = 5, E_REF = 8, E_DELAY = 9, E_AIR = 10, E_GAIN = 11, E_RATE = 19, E_OUT = 27, E_OUTTC = 28, E_DULL = 29, E_SYN = 30;
   static_assert(EV_KINDS * ENG_ROW == 728);
-  struct Voice { int made, seq, mis, motor; double t0, lastThr, dmgT, end, g, r, rate, gate, level, blade, bladeT, popT; };
+  struct Voice { int made, seq, mis, motor; double t0, lastThr, dmgT, end, g, r, rate, gate, level, blade, bladeT, popT, popped; };
   struct Later { double at; int what; double a, b, c; };
   struct In { double cx, cy, cz, fx, fy, fz, ux, uy, uz, cockpit, airspeed, stall, rain, place, night, day, g, ax, ay, az, gone, mission, vx, vy, vz; }; // gone: dead or in bits; v: the vehicle's forward
   border::Border* B; Dice a; u32 seed; double now, of, step; V3 ear; int def, took, nLater; double creakT, bumpT, hitT, fall[8]; int nFall; Voice v[EV_KINDS]; Later later[16]; Motor motor[EV_KINDS - EV_MOTOR]; double frameIn[25];
 
-  void make(border::Border* b, u32 s) { memset((void*)this, 0, sizeof *this); B = b; seed = s ? s : 1; a.s = seed; of = -1; def = ON; bumpT = NONE_H; for (Voice& q : v) { q.seq = UNSET; q.lastThr = 0; q.dmgT = q.bladeT = q.popT = NONE_H; q.rate = q.gate = q.level = 1; } }
+  void make(border::Border* b, u32 s) { memset((void*)this, 0, sizeof *this); B = b; seed = s ? s : 1; a.s = seed; of = -1; def = ON; bumpT = NONE_H; for (Voice& q : v) { q.seq = UNSET; q.lastThr = 0; q.popped = -9; q.dmgT = q.bladeT = q.popT = NONE_H; q.rate = q.gate = q.level = 1; } }
   Shows& show() { return B->show<border::Sound>(); }
   bool on() const { return B->take<border::Sound>().on != 0; }
   bool has(int c) const { return c >= 0 && ((u32)B->take<border::Sound>().has[c / 24] >> (c % 24) & 1); }
@@ -73,8 +73,8 @@ struct Mixer {
       case PL_GLASS: { const double r = 0.9 + a.roll() * 0.25; shot(one(SC_glass, SC_bld_glass_1, SC_bld_glass_2), 0.35, r, 0, d); break; }
       case PL_EXPLOSION: { const double r = 0.85 + a.roll() * 0.2, q = 0.8 + a.roll() * 0.2; shot(one(SC_explosion, SC_explosion_2, SC_explosion_3), 0.55, r, 0, d); shot(SC_boom, 0.5, q, 0, d); shot(SC_debris_big, 0.2, 1, 0.35, d); break; }
       case PL_STEP: { const double r = 0.92 + a.roll() * 0.16; shot(footfall(ground), 0.16 * P, r, 0, d); break; } // (p: how hard, running ~1)
-      case PL_CHIRP: { const double r = 0.95 + a.roll() * 0.2, q = 0.7 + a.roll() * 0.1; shot(one(SC_tyre_chirp, SC_tyre_chirp_2, SC_tyre_chirp_3), 0.38 * P, r); shot(one(SC_bump_1, SC_bump_2, SC_bump_3), 0.5 * P, q); break; }
-      case PL_SPLASH: { const double r = 0.85 + a.roll() * 0.3; shot(P < 0.5 ? one(SC_splash_small_1, SC_splash_small_2) : one(SC_splash, SC_splash_2, SC_splash_3), 0.32 * hi(P, 0.3), r, 0, d); break; }
+      case PL_CHIRP: { const double r = 0.95 + a.roll() * 0.2; shot(one(SC_tyre_chirp, SC_tyre_chirp_2, SC_tyre_chirp_3), 0.38 * P, r); break; }
+      case PL_SPLASH: { const double r = 0.85 + a.roll() * 0.3; shot(P < 0.5 ? one(SC_splash_small_1, SC_splash_small_2) : one(SC_splash, SC_splash_2, SC_splash_3), 0.85 * hi(P, 0.35), r, 0, d); break; }
       case PL_GEAR: { const double lv = lever(SC_sw_gear, 0.24, 0.18); shot(SC_gear_motor, 0.32, 1, lv); shot(SC_bump_2, 0.6, 0.7, 3.6 + lv); shot(SC_bump_3, 0.35, 0.9, 3.66 + lv); break; } // (the lever, the motor, the locks)
       case PL_FLAPS: { const double lv = lever(SC_sw_flaps, 0.24 * 1.27, 0.12); shot(SC_gear_motor, 0.14, 2, lv); shot(SC_bump_1, 0.2, 0.8, 1.9 + lv); break; }
       case PL_THUNDER: {
@@ -182,13 +182,13 @@ struct Mixer {
     const bool prop = k != EV_JET && k != EV_FAN && k != EV_ROTOR;
     q.mis = 1; q.end = now + 0.06 + a.roll() * (0.1 + 0.25 * f); const double g1 = a.roll(); q.g = 1 - (0.3 + 0.5 * f) * (0.5 + 0.5 * g1); const double r1 = a.roll(); q.r = 1 - (prop ? 0.03 + 0.07 * f : 0.04 * f) * r1; q.gate = q.g; q.rate = q.r;
     if (a.roll() < 0.35 + 0.5 * f) {
-      if (prop) { const int n = 1 + (int)fl(a.roll() * 3); for (int i = 0; i < n; i++) { const double t = 0.03 + i * (0.05 + a.roll() * 0.07), r = 0.9 + a.roll() * 0.4; shot(one(SC_exhaust_1, SC_exhaust_2, SC_exhaust_3), 0.3, r, t, AIRS + k); } }
+      if (prop) { const int n = 1 + (int)fl(a.roll() * 3); for (int i = 0; i < n; i++) { const double t = 0.03 + i * (0.05 + a.roll() * 0.07), r = 0.9 + a.roll() * 0.4; shot(SC_exhaust_pop, 0.35, r, t, AIRS + k); } }
       else { const double r = 1.2 + a.roll() * 0.3; shot(SC_boom, 0.5, r, 0.02, AIRS + k); }
     }
   }
   void pops(Voice& q, const Play::Voice& e) { // a throttle chop at speed: exhaust pops
     const double dt = q.popT == q.popT ? clampd(now - q.popT, 0, 0.1) : 0; q.popT = now;
-    if (q.lastThr - e.spool > 0.25 && e.rpm > 1500) { q.lastThr = e.spool; for (int i = 0; i < 3; i++) { const double t = i * 0.16 + a.roll() * 0.12, r = 0.9 + a.roll() * 0.4; shot(one(SC_exhaust_1, SC_exhaust_2, SC_exhaust_3), 0.25 - 0.05 * i, r, t, ENG); } }
+    if (q.lastThr - e.spool > 0.25 && e.rpm > 1500 && now - q.popped > 1) { q.popped = now; const double r = 0.8 + a.roll() * 0.15; shot(one(SC_exhaust_1, SC_exhaust_2, SC_exhaust_3), 0.35, r, 0.08, ENG); }
     q.lastThr = e.spool > q.lastThr ? e.spool : q.lastThr + (e.spool - q.lastThr) * lo(1, dt * 2.5); // (as Motor::sound)
   }
   // the gate, and the pitch through a start or a stop -> what there is to voice (winding down, it's kept at idle)
@@ -263,7 +263,7 @@ struct Mixer {
     if (rec) { // recorded: what is made up of it falls silent (a boat's water: ground())
       const EngRec& S = ENG_REC[k]; const double n = clampd((M.rpm - S.rpm0) / (S.rpm1 - S.rpm0), 0, 1.1); voiced(S, n, false, 1, 1, q.rate, 0, R); shut(S, n, e.spool, R); static const u8 OFF_[9] = {2, 3, 7, 8, 10, 12, 13, 15, 16}; for (int i : OFF_) x[i] = 0; out(M.m.gain * S.level * (0.5 + 0.5 * lo(1, n)), M.m.fade);
     } else out(M.m.gain, M.m.fade);
-    for (int i = 0; i < (int)M.nPop; i++) shot(one(SC_exhaust_1, SC_exhaust_2, SC_exhaust_3), 0.95 * M.pop[i].peak, clampd(M.pop[i].hz / 600, 0.7, 1.5), M.pop[i].delay, ENG);
+    if (M.nPop > 0) { const double r = 0.92 + a.roll() * 0.16; shot(M.nPop > 1 ? one(SC_exhaust_1, SC_exhaust_2, SC_exhaust_3) : (int)SC_exhaust_pop, 1.6 * M.pop[0].peak, r, M.pop[0].delay, ENG); } // (letting off: a string of crackles; a change up: one pop)
   }
 
   // ---- the frame
@@ -306,8 +306,8 @@ struct Mixer {
     bool ok = true; for (int i = 0; i < 4; i++) { bed(2 + i, i == want ? amt * LEVEL[i] : 0, i == want ? rate : __builtin_nan("")); if (i == want && !has(BED[i])) ok = false; }
     // on the water: the hull's or floats' swish grows with speed; small waves slap the floats even when stopped
     const double wet = onGround && water ? lo(1, gs / 18) : 0, slap = onGround && water ? 0.45 + 0.55 * lo(1, gs / 6) - 0.5 * clampd((gs - 12) / 20, 0, 1) : 0;
-    const double fast = onGround && water ? smooth(9, 26, gs) : 0; bed(20, fast * 1.9, 0.85 + lo(gs, 50) / 140); // (at speed: white water streaming off the hull)
-    bed(6, wet * 2.2 * (1 - 0.4 * fast), 0.75 + lo(gs, 40) / 80); bed(7, slap * 0.8, 0.9 + lo(gs, 20) / 100); if (water) ok = has(SC_water_taxi) && has(SC_float_slap);
+    const double fast = onGround && water ? smooth(4, 15, gs) : 0; bed(20, fast * (1.6 + 1.4 * lo(1, gs / 25)), 0.85 + lo(gs, 50) / 200); // (at speed: white water streaming off the hull)
+    bed(6, wet * 2.2 * (1 - fast), 0.75 + lo(gs, 40) / 80); bed(7, slap * 0.8 * (1 - 0.7 * fast), 0.9 + lo(gs, 20) / 100); if (water) ok = has(SC_water_taxi) && has(SC_float_slap);
     // bumps: knocks through the gear on rough ground, more often the faster you go
     const double dt = bumpT == bumpT ? lo(0.1, now - bumpT) : 0; bumpT = now; const double rough = onGround && !water ? ROUGH[surf] : 0;
     if (rough != 0 && gs > 2 && a.roll() < rough * lo(1, gs / 15) * 3.5 * dt) {

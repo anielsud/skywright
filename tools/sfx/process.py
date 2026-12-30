@@ -47,6 +47,10 @@ for name, c in man.items():
         P, n = [load(CACHE / f"{c['id']}.ogg", s, e) for s, e in c['parts']], int(0.15 * SR); g = np.linspace(0, np.pi / 2, n); x = P[0]
         for y in P[1:]: y = y * np.sqrt((x ** 2).mean() / (y ** 2).mean()); x = np.concatenate([x[:-n], x[-n:] * np.cos(g) + y[:n] * np.sin(g), y[n:]])
     else: x = load(CACHE / f"{c['id']}.ogg", c['start'], c['end'] + (XF if c.get('loop') else 0))
+    if 'low' in c:  # what is under this many Hz is something else (a boat's engine under its water): faded out below it
+        X, f = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / SR); x = np.fft.irfft(X / np.sqrt(1 + (c['low'] / np.maximum(f, 1)) ** 8), len(x))
+    if 'high' in c:  # only the thud of it: faded out above this many Hz
+        X, f = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / SR); x = np.fft.irfft(X / np.sqrt(1 + (f / c['high']) ** 4), len(x))
     if 'cut' in c:  # a tone that is not the thing itself (a television's 15.6 kHz near the microphone): taken out
         X, f = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / SR)
         for hz in c['cut']: X *= 1 - np.exp(-(((f - hz) / 90) ** 4))
