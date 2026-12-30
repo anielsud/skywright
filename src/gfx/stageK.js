@@ -33,7 +33,7 @@ export const FILES = { material: materialFile, picture: (file) => { if (file.sta
 
 const IN = 15, OUT = 21, KEPT = 16, NOT = 0, ASKED = 1, HERE = 2, READ = new Set(['pictures/jet-ladder.webp', 'pictures/jet-tape.webp', 'tex/lots_d.webp']), DAY = 'earth/', WALLS = 'walls/'; // (Stage's In, Out, Kept; those the C++ makes its texture of itself; stored top row first, read the other way up)
 const VIEW = { flight: 1, hangar: 2 }, TIER = ['low', 'medium', 'high', 'ultra'];
-export const O = Object.fromEntries('shadowed shadows posted post screen shadeOn fill lookOn env glass pave hemi envK hdrOn gain threshold pts outputs programs asked busy'.split(' ').map((k, i) => [k, IN + i]));
+export const O = Object.fromEntries('shadowed shadows posted post screen shadeOn fill lookOn env glass pave hemi envK hdrOn gain threshold pts outputs programs asked busy film'.split(' ').map((k, i) => [k, IN + i]));
 let NAMES = null; // (outputs.h's names, by their numbers)
 function names(E) {
   if (NAMES) return NAMES; const all = (what) => { const L = []; for (let i = 0; ; i++) { const a = E.stageName(what, i) >>> 0; if (!a) break; const b = new Uint8Array(E.memory.buffer); let e = a; while (b[e]) e++; L.push(new TextDecoder().decode(b.slice(a, e))); } return L; }, no = (L) => new Map(L.map((n, i) => [n, i]));
@@ -96,7 +96,7 @@ export class StageK {
     const v = this.v, u = o.grade, b = o.bloom; const now = [VIEW[o.view] || 0, TIER.indexOf(o.tier), o.map == null ? -2 : this.N.maps.get(o.map) ?? -1, o.sun, +o.shadows, +o.post, +o.smooth, u ? 1 : 0, u?.saturation.value || 0, u?.contrast.value || 0, u?.warmth.value || 0, b?.strength ?? 0.5, b?.threshold ?? 4, o.pace, Math.log2(this.gfx.caps.maxAnisotropy || 16)];
     let same = true; for (let i = 0; i < IN; i++) if (v[i] !== now[i]) { v[i] = now[i]; same = false; } return !same;
   }
-  view(o, ids) { this.tell(o); const E = this.E, F = this.N.facts.map((n) => (o.facts.has(n) ? +!!o.facts.get(n) : 2)); new Uint8Array(E.memory.buffer, this.said, F.length).set(F); E.areset(); const L = ids.map((i) => this.N.layers.get(i) || 0), a = E.aalloc(L.length * 4) >>> 0; new Int32Array(E.memory.buffer, a, L.length).set(L); E.stageView(this.p, a, L.length); this.serve(); this.told(); if (this.out('shadeOn')) Object.assign(SHADE, { on: true, fill: this.out('fill') }); if (this.out('lookOn')) Object.assign(LOOK, { on: true, env: this.out('env'), glass: this.out('glass') }); Object.assign(GROUND_LOOK, { pave: this.out('pave'), hemi: this.out('hemi'), env: this.out('envK') }); }
+  view(o, ids) { this.tell(o); const E = this.E, F = this.N.facts.map((n) => (o.facts.has(n) ? +!!o.facts.get(n) : 2)); new Uint8Array(E.memory.buffer, this.said, F.length).set(F); E.areset(); const L = ids.map((i) => this.N.layers.get(i) || 0), a = E.aalloc(L.length * 4) >>> 0; new Int32Array(E.memory.buffer, a, L.length).set(L); E.stageView(this.p, a, L.length); this.serve(); this.told(); if (this.out('shadeOn')) Object.assign(SHADE, { on: true, fill: this.out('fill') }); if (this.out('lookOn')) Object.assign(LOOK, { on: true, env: this.out('env'), glass: this.out('glass') }); Object.assign(GROUND_LOOK, { pave: this.out('pave'), hemi: this.out('hemi'), env: this.out('envK'), film: this.out('film') }); }
   now(o) { if (!this.tell(o)) return; this.E.stageNow(this.p); this.serve(); this.told(); }
   told() { PTS.k = this.out('pts'); HDR.gain = this.out('gain'); if (this.out('hdrOn')) { HDR.on = true; HDR.threshold = this.out('threshold'); } }
   // what is warmed: [a file's name, its variants, its material's number]

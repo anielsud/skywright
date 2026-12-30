@@ -57,7 +57,7 @@ struct Stage : Kit {
   // as the host writes it. what: which view; tier (-1 none), map (outputs.h MAP; -1 another, -2 none); sun: what its light gives level ground; the switches; the game's own numbers for the grade (graded: there are some) and the bloom; pace: how many are warmed a frame (-1: none is); slant: the renderer's sharpest, a power of 2
   struct In { double what, tier, map, sun, shadows, post, smooth, graded, saturation, contrast, warmth, bloom, threshold, pace, slant; } in;
   // as it reads it. Whether there are shadows here at all, and now; the same of the passes; which effects on the whole picture; the numbers quality.js keeps (SHADE, LOOK, GROUND_LOOK, HDR, PTS); what is being warmed; asked: how many files are in the list; busy: warmed ones still to come
-  struct Out { double shadowed, shadows, posted, post, screen, shadeOn, fill, lookOn, env, glass, pave, hemi, envK, hdrOn, gain, threshold, pts, outputs, programs, asked, busy; } out;
+  struct Out { double shadowed, shadows, posted, post, screen, shadeOn, fill, lookOn, env, glass, pave, hemi, envK, hdrOn, gain, threshold, pts, outputs, programs, asked, busy, film; } out;
   i8 fact[fact::COUNT]; // (0, 1; 2: nobody said, which holds either way)
   Kept k[FILES]; Row<i32> want, seen, given; const quality::Shadows* sh; const quality::Post* pp; bool sunUp, posting; i32 tier; u32 posted[12]; Row<SkyTable*> tables; facade::Sheet wall[quality::TIERS];
   u8* px; i32 pw, ph;
@@ -147,7 +147,7 @@ struct Stage : Kit {
   void view(const i32* L, int m) {
     using namespace quality; const int t = tier = (int)in.tier; const bool flight = (int)in.what == FLIGHT, any = t >= 0; seen.n = 0; for (int i = 0; i < m; i++) if (L[i] > 0) seen.push(L[i]);
     sh = flight && any && SHADOWS[t].on ? SHADOWS + t : 0; out.shadowed = sh != 0; if (sh) sunUp = in.sun >= NIGHT_SUN; if (sh) { out.shadeOn = 1; out.fill = sh->fillKeep; } else out.fill = 0; shadows(); // (a night's start draws no shadows)
-    const quality::Looks l = flight && any ? LOOKS[t] : quality::Looks{}; if (l.on) out.lookOn = 1; out.env = l.env; out.glass = l.glass; const Grounds g = GROUNDS[flight && any ? t : LOW]; out.pave = g.pave; out.hemi = g.hemi; out.envK = g.env; out.screen = flight && any ? SCREEN[t] : 0;
+    const quality::Looks l = flight && any ? LOOKS[t] : quality::Looks{}; if (l.on) out.lookOn = 1; out.env = l.env; out.glass = l.glass; const Grounds g = flight && any ? GROUNDS[t] : Grounds{0, 1, 1}; out.film = flight && any && !POST[t].on; out.pave = g.pave; out.hemi = g.hemi; out.envK = g.env; out.screen = flight && any ? SCREEN[t] : 0;
     pp = (flight || (int)in.what == HANGAR) && any && POST[t].on ? POST + t : 0; out.posted = pp != 0; post(); warmAll((int)in.pace);
   }
   // the switches, the sun or the grade are others: what follows from it, at once

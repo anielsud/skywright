@@ -57,7 +57,7 @@ registerLayer({
       const B = J.built, L = looseIn(J.root, B); ctx.veh.is(B || null, () => ({ built: B })); ctx.veh.frame(true, cam); ctx.loose.is(L.length ? J.root : null, () => ({ root: J.root, loose: L })); ctx.loose.frame(true, cam);
       g.camera(cam.matrixWorld.elements, cam.projectionMatrix.elements, cam.near, cam.far, T.view);
       g.clear([0, 0, 0, 0], T.view);
-      g.globals({ 0: [...(s.dir || [0, 1, 0]), J.exposure ?? 1], 1: [...(s.color || [0, 0, 0]), 0], 2: [a, a, a, 0] }, T.view);
+      g.globals({ 0: [...(s.dir || [0, 1, 0]), J.exposure ?? 1], 1: [...(s.color || [0, 0, 0]), 0], 2: [0, 0, 0, 0], 3: [0, a, 0, 0] }, T.view);
       g.renderView(T.view, 'once');
       J.sent = ctx.n;
       g.readback(T.target, 0, 0, J.width, J.height).then((r) => { J.pixels = r ? { width: r.width, height: r.height, data: r.data } : null; });

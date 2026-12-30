@@ -107,8 +107,8 @@ export const lookCfg = (tier) => (tier && LOOKS[tier]) || null;
    luminance): hemi, the hemisphere's sky and the lean fill made of it; env, the environment's horizon and zenith (the walls'
    fill, the pavement's). The ground photo's white balance follows, so flat sunlit ground keeps its colour (kern/air.h, src/airK.js wbK).
    A tier takes a part by its entry here (and its name in layout.js OUTPUTS `tiers` for pave); run-time values: GROUND_LOOK */
-export const GROUNDS = { low: null, medium: { pave: 1, hemi: 0.4, env: 0.5 }, high: { pave: 1, hemi: 0.4, env: 0.5 }, ultra: { pave: 1, hemi: 0.4, env: 0.5 } };
-export const GROUND_LOOK = { pave: 0, hemi: 1, env: 1 };
+export const GROUNDS = { low: { pave: 0, hemi: 0.4, env: 0.5 }, /* (#874: Low's shaded walls and white fronts came out lilac all day) */ medium: { pave: 1, hemi: 0.4, env: 0.5 }, high: { pave: 1, hemi: 0.4, env: 0.5 }, ultra: { pave: 1, hemi: 0.4, env: 0.5 } };
+export const GROUND_LOOK = { pave: 0, hemi: 1, env: 1, film: 0 }; /* (film: the materials grade their own colours, kern/air.h film: the tiers with no pass over the whole picture to do it) */
 export const groundCfg = (tier) => (tier && GROUNDS[tier]) || null;
 /* the run-time state (a developer or a future quality governor may flip it; the tier's table says what it starts as) */
 export const QUALITY = { shadows: true, post: true, screen: { ao: true, shafts: true, shock: true, shimmer: true } };

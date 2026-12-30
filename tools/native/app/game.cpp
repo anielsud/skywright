@@ -55,7 +55,7 @@ static Cells cells(const char* s) {
     while (*s && *s != '|') { const char* c = strchr(s, ':'); const int n = atoi(c + 1); m[std::string(s, c)] = { k, n }; k += n; s = c + 1; while (*s && *s != ' ' && *s != '|') s++; if (*s == ' ') s++; }
     return m;
 }
-enum { IN = 15, SHADOWED = IN, POSTED = IN + 2, SCREEN_ = IN + 4, FILLED = IN + 6, ENV = IN + 8, GLASS, HEMI = IN + 11, ENVK, HDR, GAIN, THRESHOLD, BUSY = IN + 20 }; // (kern/stage.h Stage::In, Out: where the numbers a host reads are)
+enum { IN = 15, SHADOWED = IN, POSTED = IN + 2, SCREEN_ = IN + 4, FILLED = IN + 6, ENV = IN + 8, GLASS, HEMI = IN + 11, ENVK, HDR, GAIN, THRESHOLD, BUSY = IN + 20, FILM }; // (kern/stage.h Stage::In, Out: where the numbers a host reads are)
 enum { NOW = 63, TAPE = 66, WORDS, COUNT }; // (kern/show.h Show, after its Common)
 enum { D_AIR = 3, D_SLOTS = 4 }; // (its Drawn)
 enum { TEX = 1 }; enum { LINEAR = 1 | 8, MIPS = 5 | 8, REPEAT = 1 << 4 | 1 << 6 }; // (kern/pen.h: a texture's kind; samplers)
@@ -91,7 +91,7 @@ static struct Game {
         signed char* f = game_stageFacts(S); for (int k = 0; game_stageName(1, k); k++) f[k] = 2; if (home) { game_worldIn(home); game_ogFacts(f); game_worldIn(nullptr); if (fig) { figFacts(fig, S, quality, f); const double* s = wx("lights"); f[host.named(1, "navnight")] = *s != 0; f[host.named(1, "beams")] = f[host.named(1, "spot")] = figNav(fig) != nullptr; } } else for (const char* k : { "rain", "snow" }) f[host.named(1, k)] = 0; if (home) { game_worldIn(home); f[host.named(1, "signs")] = game_cvSigns() != 0; game_worldIn(nullptr); }
         std::vector<int> no; for (const char* k : names) no.push_back(host.named(0, k)); game_stageView(S, no.data(), int(no.size())); host.serve(); looks();
     }
-    void looks() { const double* o = game_stageIn(S); const std::pair<const char*, double> L_[] = { { "exposure", 1 }, { "hdrOn", o[HDR] }, { "hdrGain", o[GAIN] }, { "hdrThr", o[THRESHOLD] }, { "lookOn", o[ENV - 1] }, { "lookEnv", o[ENV] }, { "lookGlass", o[GLASS] }, { "lookK", 1.8 }, { "lookSheen", 0.05 }, { "shadeOn", o[FILLED - 1] }, { "shadeFill", o[FILLED] }, { "toneHemi", o[HEMI] }, { "toneEnv", o[ENVK] } }; for (auto& q : L_) put(q.first, q.second); }
+    void looks() { const double* o = game_stageIn(S); const std::pair<const char*, double> L_[] = { { "exposure", 1 }, { "hdrOn", o[HDR] }, { "hdrGain", o[GAIN] }, { "hdrThr", o[THRESHOLD] }, { "lookOn", o[ENV - 1] }, { "lookEnv", o[ENV] }, { "lookGlass", o[GLASS] }, { "lookK", 1.8 }, { "lookSheen", 0.05 }, { "shadeOn", o[FILLED - 1] }, { "shadeFill", o[FILLED] }, { "toneHemi", o[HEMI] }, { "toneEnv", o[ENVK] }, { "film", o[FILM] } }; for (auto& q : L_) put(q.first, q.second); }
     // a layer, of what it is of: made if this quality has it and its files are here. at: the place what it draws is kept in (null: the session's). after: where among the rest
     struct Due { std::string name; int no; Hold* hold; double of[16]; OnePlace* at; double after; bool windy, low, city = false; }; std::vector<Due> due; // (those whose files are still being made, the walls' pictures for the most part: they come when those have; city: made of what the World says as it comes, cityUp)
     bool layer(const char* name, std::initializer_list<double> of, OnePlace* at = nullptr, const char* more = nullptr, std::function<const double*()> late = nullptr, bool windy = false, bool low = false) { // (more: a picture it takes besides; late: what it is of, asked for when all it takes is here)

@@ -3,7 +3,11 @@
 import { BOLT } from '../../src/weatherK.js';
 import * as THREE from 'three';
 import { nodeWorld } from './node/world.mjs';
-export const nodeSuite = { files: ['kern/weather.h', 'kern/clouds.h', 'kern/air.h', 'kern/skies.h', 'kern/game.cpp', 'src/weatherK.js', 'src/world.js', 'tools/test/weatherk.js'], headless: true };
+import { readFileSync } from 'node:fs';
+import { air } from '../../src/airK.js';
+import { show } from '../../src/showK.js';
+import { GROUND_LOOK } from '../../src/gfx/quality.js';
+export const nodeSuite = { files: ['kern/weather.h', 'kern/clouds.h', 'kern/air.h', 'kern/skies.h', 'kern/game.cpp', 'src/weatherK.js', 'src/airK.js', 'src/world.js', 'gfx/materials/include/output.glsl', 'tools/test/weatherk.js'], headless: true };
 export const cases = () => [{ id: 'islands low', place: 'islands', tier: 'low', cost: 5 }];
 
 export async function runCase({ id, place, tier }) {
@@ -19,6 +23,12 @@ export async function runCase({ id, place, tier }) {
   ok('the night is darker than the day', night.sun < clear.sun * 0.5, `${night.sun.toFixed(2)} by night, ${clear.sun.toFixed(2)} by day`);
   fly('clear', 13, 1); const T = W.wx.thermals.slice(); let lift = 0; for (let i = 0; i < T.length; i += 5) { const y = (W.sampleGrid(T[i], T[i + 1]) + T[i + 3]) / 2; if (W.windAt(new THREE.Vector3(T[i], y, T[i + 1])).y > 1) lift++; }
   ok('the thermals lift', T.length >= 25 && lift > T.length / 10 && [...T].every(Number.isFinite), `${lift} of ${T.length / 5}`);
+  /* the film grade (#874): the materials grade their own colours (output.glsl filmGrade), the haze put over them is graded in kern/air.h: the same sums, taken from the shader's own text */
+  const [, P, body] = readFileSync(new URL('../../gfx/materials/include/output.glsl', import.meta.url), 'utf8').match(/FILM_P = ([\d.]+);\s*vec3 filmGrade\(vec3 c\) \{([^}]*)\}/), [lum, tint, add] = [...body.matchAll(/vec3\(([^)]*)\)/g)].map((m) => m[1].split(',').map(Number)).filter((v) => v.length === 3);
+  const grade = (c, g) => { const y = c[0] * lum[0] + c[1] * lum[1] + c[2] * lum[2]; return c.map((v, i) => { const q = v + (v - y) * g[1]; return q + (q - P) * (g[0] + g[2] * tint[i]) + g[2] * add[i]; }); };
+  const cam2 = new THREE.PerspectiveCamera(), was = GROUND_LOOK.film, F = { world: W }; let frame = 1e6; const seen = (film) => { GROUND_LOOK.film = film; air().step(F, null, cam2, frame++); show().frame({ bytes() {}, tape() {} }); return ['fogLA', 'fogLB', 'fogLZ'].map((n) => [...air().cell(n)]).concat([[...air().cell('slots')].slice(8, 11)]); };
+  const film = []; for (const [w, h] of [['clear', 13], ['clear', 18], ['storm', 13], ['clear', 1]]) { fly(w, h, 1); const [a0, b0, z0, g0] = seen(0), [a1, b1, z1, g] = seen(1), off = Math.max(...grade(a0, g).map((v, i) => Math.abs(v - a1[i])), ...grade(z0, g).map((v, i) => Math.abs(v - z1[i])), ...grade(a0.map((v, i) => v + b0[i]), g).map((v, i) => Math.abs(v - a1[i] - b1[i]))); film.push({ g, off, none: g0.every((v) => v === 0) }); }
+  GROUND_LOOK.film = was; ok('the haze is graded as the materials grade what is under it; none without the film look', film.every((f) => f.none && f.g[0] > 0 && f.off < 1e-5), JSON.stringify(film)); ok('by day the film look is stronger than by night', film[0].g[0] > film[3].g[0] && film[0].g[2] > film[3].g[2], JSON.stringify(film));
   W.dispose(); ok("the weather's memory given back with the World", W.wx.p === 0 && Number.isFinite(W.sun.intensity) && W.wx.thermals.length === 0);
   return out;
 }

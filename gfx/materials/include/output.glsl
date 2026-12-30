@@ -26,8 +26,18 @@ vec3 acesFilmic(vec3 color) {
     return clamp(color, 0.0, 1.0);
 }
 
+/* the film grade, on the display colour (#874): saturation round the luminance, then contrast round FILM_P, more of it in red and
+   less in blue: warm lights, cool shade. High and Ultra have it done over the whole picture (post.inl) and leave G_FILM 0. It is
+   straight-line sums, so the haze added after it is graded on its own to the same result (kern/air.h film, the same numbers) */
+const float FILM_P = 0.4;
+vec3 filmGrade(vec3 c) {
+    vec3 g = G_FILM;
+    c += (c - dot(c, vec3(0.2126, 0.7152, 0.0722))) * g.y;
+    return c + (c - FILM_P) * (g.x + g.z * vec3(1.0, 0.25, -1.0)) + g.z * vec3(0.04, 0.01, -0.04);
+}
+
 vec3 srgbEncode(vec3 c) {
-    return mix(pow(c, vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308))));
+    return filmGrade(mix(pow(c, vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308)))));
 }
 
 /* #642 Medium 3, the glow twins (`<name>_hdr`, SG_HDR 1, materials.json "hdrTwin"): what the few glowing outputs add to

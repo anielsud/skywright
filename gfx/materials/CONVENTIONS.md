@@ -177,8 +177,8 @@ colour conversion). They are the same values, from the same game state, that Cla
 |---|---|---|
 | 0 | xyz sun direction (world, towards the sun), w exposure | World.sun: light position - target position (`directionalLights[0].direction`); `renderer.toneMappingExposure` |
 | 1 | rgb sun colour x intensity, w the crowd's clock (per view: slot 7 x travels here, every frame) | World.sun.color x intensity (`directionalLights[0].color`), 0 when the light is hidden; crowd.js `U.uCrT` (frameGlobals.js) |
-| 2 | rgb ambient, w fogLE0 (per view: the camera's height term, every frame in flight) | the scene's AmbientLights, colour x intensity (`ambientLightColor`; none today); shaders.js FOG.fogLE0 |
-| 3 | per view: x pass index (the core's: impostor capture), yzw spare | not written by the ground |
+| 2 | the film grade at the tiers without post-processing (#874, `include/output.glsl filmGrade`): x contrast, y saturation, z warmth, 0 none; w fogLE0 (per view: the camera's height term, every frame in flight) | kern/air.h film; shaders.js FOG.fogLE0 |
+| 3 | per view: x pass index (impostor capture), y a stock picture's ambient light (`G_AMBIENT`), zw spare; never written for all views | trees.h; pictures.js |
 | 4 | xyz hemisphere direction (world) | World.hemi position, normalized (`hemisphereLights[0].direction`) |
 | 5 | rgb hemisphere sky colour x intensity | World.hemi.color (`hemisphereLights[0].skyColor`) |
 | 6 | rgb hemisphere ground colour x intensity | World.hemi.groundColor (`hemisphereLights[0].groundColor`) |
