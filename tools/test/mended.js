@@ -10,7 +10,7 @@ export async function runCase({ where, name }) {
     const ac = S.wreck(S.make(name), env, how); if (ac.dead) { ac.end(); return []; }
     const f = ac.forward, way = Math.hypot(f.x, f.z) > 0.5 ? Math.atan2(f.x, f.z) : null, x = ac.x.x, z = ac.x.z; ac.repair(env); const y = ac.x.y, g = ac.forward, turned = way === null ? 0 : Math.abs(Math.atan2(Math.sin(Math.atan2(g.x, g.z) - way), Math.cos(Math.atan2(g.x, g.z) - way))), moved = Math.hypot(ac.x.x - x, ac.x.z - z);
     let up = 0, late = 0; S.steps(ac, env, 3, { controls: () => ({ hand: 1 }), each: (t) => { up = Math.max(up, ac.x.y - y); if (t > 2) late = Math.max(late, ac.v.length()); } });
-    const calm = where === 'slope' && name === 'Albatross' ? 1.5 : 0.3, ok = up < 0.1 && late < calm && ac.up.y > 0.75 && !ac.damaged && turned < 0.05 && moved < 0.3; /* (moved: its middle, as its parts come back; the Albatross on its one row of wheels leans over to a float on a slope, as it does whole) */
+    const calm = where === 'slope' && name === 'Albatross' ? 1.5 : where === 'sea' ? 4 : 0.3, ok = up < 0.1 && late < calm && (ac.up.y > 0.75 || ac.drowned) && !ac.damaged && turned < 0.05 && moved < 0.3; /* (moved: its middle, as its parts come back; the Albatross on its one row of wheels leans over to a float on a slope, as it does whole. On the sea it bobs, or goes down: water.js) */
     const why = `rises ${up.toFixed(2)} m, ${late.toFixed(2)} m/s after 2 s, up ${ac.up.y.toFixed(2)}, turned ${turned.toFixed(2)}, moved ${moved.toFixed(2)}${ac.damaged ? ', damaged' : ''}`; ac.end();
     return [{ name: `${where}: ${name}, ${how}, repaired`, ok, why }];
   });

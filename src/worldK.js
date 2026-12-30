@@ -72,6 +72,7 @@ const functions = (at) => { const E = { memory: raw.memory, place: at.p }; for (
 function start() {
   const ask = (at, what, x, y, z) => {
     if (what === 0) { const g = ASK.env.groundAt(x, z, y === Infinity ? undefined : y), o = answer(at); o[0] = g.h; o[1] = g.n.x; o[2] = g.n.y; o[3] = g.n.z; o[4] = Math.max(0, SURF.indexOf(g.type)); }
+    else if (what === 3) answer(at)[0] = ASK.env.bedAt?.(x, z) ?? -30; /* (a stand-in's sea is 30 m deep, unless it says) */
     else if (what === 1) { const h = ASK.env.maxGround(x, z); answer(at)[0] = h; } else { const w = ASK.env.windAt(_p.set(x, y, z)), o = answer(at); o[0] = w.x; o[1] = w.y; o[2] = w.z; }
   };
   const on = KMOD.on; KMOD.on = true; /* (no JavaScript of its own to fall back on) */

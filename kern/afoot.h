@@ -33,7 +33,7 @@ static const Body* bodyOf(const Vehicle& A, double id) {
 // where to get out of it (people.h exitSpot): from beside its cockpit, a car's body, else its fuselage, else its first part. seats: 1, 2, 3 for those, a part each
 static bool outOf(const Vehicle& A, double id, const i32* seats) {
   int from = -1, best = 9; for (int k = 0; k < A.np; k++) { const int s = seats[k] ? seats[k] : 8; if (s >= best || A.P[k].alive == 0) continue; V3 a, b; made::boxOf(A, k, true, a, b); if (a.x < INF) { best = s; from = k; } } if (from < 0) return false;
-  const Body* B = bodyOf(A, id); double span = 0; for (int k = 0; k < (int)B->n; k++) { const double* b = B->b[0] + k * 6; span = hi(span, hi(len(get(b)), len(get(b + 3)))); } const V3 s = Flight(const_cast<Vehicle&>(A)).at(V(A.P[from], c)); return exitSpot(*B, s, roundAt(s.x, s.z, span + 3.5, 0));
+  const Body* B = bodyOf(A, id); double span = 0; for (int k = 0; k < (int)B->n; k++) { const double* b = B->b[0] + k * 6; span = hi(span, hi(len(get(b)), len(get(b + 3)))); } const V3 s = Flight(const_cast<Vehicle&>(A)).at(V(A.P[from], c)); double top = -INF; for (int k = 0; k < A.np; k++) if (A.P[k].alive != 0 && A.P[k].wl > top) top = A.P[k].wl; return exitSpot(*B, s, roundAt(s.x, s.z, span + 3.5, 0), top);
 }
 
 // ---- someone's figure (crew.js Crew): its bones where they lie, how big it is, how high its hips' rest is over its feet; and where its feet are, which way it faces. All as the page's root has them
@@ -95,7 +95,7 @@ struct Walker {
   // a part of a flight's frame. sx, sy: the stick, turned by yaw, the camera's heading (it looks along -z at 0)
   void go(double dt, double sx, double sy, double yaw, int f, const Body* B, bool whole, Crowd* C, double t) {
     if (sky.fold > 0 && !aloft()) sky.folds(dt, F.x);
-    if (down < 0 && sky.how != Sky::ON_FOOT) { const int did = flies(dt, sx, sy, f & 2, 0, C, t); const auto heard = [&](int what, double loud) { Ev& e = ev(Q_SOUND); e.a[0] = what; e.a[1] = loud; put(e.a + 2, F.x); e.a[5] = 0; }; if (did == Sky::LANDED || did == Sky::STANDS) heard(S_STEP, 1.6); else if (did == Sky::ROUGH) heard(S_IMPACT, 0.4); else if (did == Sky::SPLASH) heard(S_SPLASH, 1); if (did != Sky::NOTHING) ev(Q_SKY).a[0] = did; return; }
+    if (down < 0 && sky.how != Sky::ON_FOOT) { sky.fast = f & 1; const int did = flies(dt, sx, sy, f & 2, sky.how == Sky::AFLOAT && whole ? B : 0, C, t); const auto heard = [&](int what, double loud) { Ev& e = ev(Q_SOUND); e.a[0] = what; e.a[1] = loud; put(e.a + 2, F.x); e.a[5] = 0; }; if (did == Sky::LANDED || did == Sky::STANDS) heard(S_STEP, 1.6); else if (did == Sky::ROUGH) heard(S_IMPACT, 0.4); else if (did == Sky::SPLASH) heard(S_SPLASH, 1); if (did != Sky::NOTHING) ev(Q_SKY).a[0] = did; return; }
     if (fixing > 0) sx = sy = f = 0; const double l = hyp2(sx, sy), ax = -fsin(yaw), az = -fcos(yaw); side = l > 0.05 ? ab(sx) / l : 0; const V3 x0 = F.x; const double vy = F.v.y; step(dt, ax * sy - az * sx, az * sy + ax * sx, f, B, whole, C, t); walked += hyp2(F.x.x - x0.x, F.x.z - x0.z); if (down < 0 && off(vy)) return;
     // a footstep each time a foot is planted (the phase passing 0 and 0.5), and on landing
     const double b = was; was = phase; const bool on = F.onGround != 0; if (on && (fell != 0 || (speed > 0.4 && ((b < 0.5 && phase >= 0.5) || phase < b)))) { const int g = (int)F.gt; Ev& e = ev(Q_SOUND); e.a[0] = S_STEP; e.a[1] = fell != 0 ? 1.4 : 0.5 + speed / 6; put(e.a + 2, F.x); e.a[5] = g == T_GRASS ? 1 : g == T_SAND ? 2 : g == T_SNOW ? 3 : 0; } // (what is underfoot: sound.h footfall)
@@ -103,7 +103,7 @@ struct Walker {
   }
   // off an edge: into the air if it's a long way down, into the water, or down hard (vy: how fast it was falling)
   bool off(double vy) {
-    if (F.onGround != 0) { if (vy < -9.5) knock({F.v.x * 0.6, 0, F.v.z * 0.6}, __builtin_nan(""), 0.5); return down >= 0; }
+    if (F.onGround != 0 && F.gt != T_WATER) { if (vy < -9.5) knock({F.v.x * 0.6, 0, F.v.z * 0.6}, __builtin_nan(""), 0.5); return down >= 0; }
     if (F.gt == T_WATER && F.x.y <= F.gh + 0.01) { const V3 v = F.v; Ev& e = ev(Q_SOUND); e.a[0] = S_SPLASH; e.a[1] = 0.6; put(e.a + 2, F.x); stands(); F.x.y -= Sky::DEEP; F.v = {v.x * 0.3, 0, v.z * 0.3}; sky.begin(Sky::AFLOAT); pose(0); ev(Q_SKY).a[0] = Sky::SPLASH; return true; }
     if (F.v.y > -4 || F.x.y - Sky::under(F.x, 60).h < Sky::HIGH) return false; const V3 v = F.v; leap(F.x, v, F.head); ev(Q_SKY).a[0] = Sky::NOTHING; return true;
   }
@@ -168,10 +168,10 @@ struct Afoot {
   void offers(const Vehicle& A, double id, double dt, bool foot) {
     const Head& h = A.h; out.near_ = out.mend = out.how = out.far = 0; if (foot) {
       out.how = you->down < 0 ? you->sky.how : 0; if (you->aloft()) return; out.far = h.dead != 0 || you->afloat() || !(len(V(h, x) - you->F.x) < 60);
-      if (h.dead != 0 || you->down >= 0 || you->afloat()) return; const double d = reach(*bodyOf(A, id), you->F.x); out.near_ = d < AT_HAND; if (d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;
+      if (h.dead != 0 || you->down >= 0) return; const double d = reach(*bodyOf(A, id), you->F.x); out.near_ = d < AT_HAND && h.drowned == 0; if (you->afloat() || d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;
       bool hurt = in.dents != 0; for (int k = 0; k < A.np && !hurt; k++) hurt = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; out.mend = hurt; return;
     }
-    if (h.dead != 0 || !(len(V(h, v)) < 1.5) || (h.onGround == 0 && h.isBoat == 0)) { out.spot = spotT = 0; return; } if ((spotT -= dt) <= 0) { spotT = 0.25; out.spot = outOf(A, id, seats); }
+    if (h.dead != 0 || !Flight(const_cast<Vehicle&>(A)).slow() || (h.onGround == 0 && h.isBoat == 0)) { out.spot = spotT = 0; return; } if ((spotT -= dt) <= 0) { spotT = 0.25; out.spot = outOf(A, id, seats); }
   }
 };
 

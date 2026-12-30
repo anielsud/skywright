@@ -23,7 +23,7 @@ export const nodeSuite = { files: ['kern/round.h', 'kern/aboard.h', 'kern/displa
 const on = (o) => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0, gas: 0, rev: 0, hand: 0, brake: 0, ...o }), wave = (i, a, b) => Math.sin(i / a) * b, DT = [1 / 60, 1 / 60, 0.022, 0.07, 0.1, 1 / 120], V = (...a) => new THREE.Vector3(...a);
 // need: what has to have come of it, and in how many frames (or it tested nothing)
 const RUNS = [
-  { id: 'aerobatics by night', twice: true, car: 'Kestrel', world: 'islands', n: 900, night: 1, from: (ac, env) => ac.spawn(env, V(300, 0, 300), 0.6, { air: true, alt: 300, speed: 90 }), c: (i) => on({ throttle: 1, pitch: 0.4 + wave(i, 40, 0.6), roll: wave(i, 70, 1) }), need: { screens: 40, eyes: 20, lamps: 5, moved: 600, said: 1 } },
+  { id: 'aerobatics by night', twice: true, car: 'Kestrel', world: 'islands', n: 900, night: 1, from: (ac, env) => ac.spawn(env, V(300, 0, 300), 0.6, { air: true, alt: 300, speed: 90 }), c: (i) => on({ throttle: 1, pitch: 0.4 + wave(i, 40, 0.6), roll: wave(i, 70, 1) }), need: { screens: 30, eyes: 20, lamps: 5, moved: 500, said: 1 } }, /* (it ends in the sea, and lies there) */
   { id: 'a rocket off its pad', car: 'Rocket', world: 'islands', n: 700, pad: true, c: (i) => on({ throttle: i > 60 ? 1 : 0 }), need: { arm: 10, steam: 10, moved: 200, air: 5 } },
   { id: 'a boat out to sea', car: 'Speedboat', world: 'islands', n: 500, water: true, c: (i) => on({ gas: 1, roll: wave(i, 50, 0.3) }), need: { moved: 300, spawns: 300 } },
   { id: 'a car down the street', twice: true, car: 'Dune Buggy', world: 'nyc', n: 500, c: (i) => on({ gas: 1, roll: wave(i, 50, 0.6) }), need: { moved: 200 } },
