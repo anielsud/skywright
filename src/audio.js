@@ -107,7 +107,7 @@ export class Audio {
   frame() {
     const N = this.link?.P.sound; if (!N || !this.ctx || !this.flight || N.of !== this.flight || N.hush !== this.hushes || N.step === this.step) return; this.step = N.step;
     this.setTrack(TRACKS[N.music], TRACKS[N.music] ? MUSIC[TRACKS[N.music]] : 0, TRACKS[N.music] ? 4 : 2.5); if (this.bridge || this.ctx.state === 'suspended') return;
-    const e = N.ear, w = N.world; this.out.row(new Float32Array(e.buffer, e.byteOffset, (w.byteOffset - e.byteOffset) / 4 + w.length));
+    const e = N.ear, z = N.near; /* (a row's first and last: kern/soundRow.h) */ this.out.row(new Float32Array(e.buffer, e.byteOffset, (z.byteOffset - e.byteOffset) / 4 + z.length));
   }
   // all the loops fall silent (a pause, a report's picture). What the game worked out before it heard of it is not taken (hush)
   silence() { this.hushes++; if (this.link) this.link.set.sound.hush = this.hushes; this.out?.tell(QUIET); }

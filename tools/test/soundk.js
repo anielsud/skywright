@@ -30,7 +30,7 @@ function seconds(name) {
 
 // ---- a speaker, with recordings of its own (each a hiss, or for a loop a hum: Node can't open the real ones), and what was said to it written down
 const RATE = 48000, TO = { row: 0, shot: 1, burst: 2, tone: 3, sweep: 4, start: 10, stop: 11, boom: 12, far: 13, mix: 20, quiet: 21, flight: 22, over: 23 };
-const AT = { lp: 9, air: 12, beds: 44, eng: 88, shore: 816, world: 821 }, ROW = 52, BEDS = ['wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop', 'skid_tar', 'skid_loose', 'scrape', 'buffet', 'flap', 'water_fast', 'amb_city_high'];
+const AT = { lp: 9, air: 12, beds: 44, eng: 88, shore: 816, world: 821, near: 1029 }, ROW = 52, BEDS = ['wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop', 'skid_tar', 'skid_loose', 'scrape', 'buffet', 'flap', 'water_fast', 'amb_city_high'];
 let MODULE = null;
 export class Speaker {
   constructor() {
@@ -186,6 +186,7 @@ export async function runCase(c, { presets }) {
     const sounds = {}, A = await hear(tape, 0, { sounds }), said = A.flat(); ok('what it is made into is whole, and heard', !sounds.bad && sounds.loud > 0.003, sounds.bad || `the loudest frame ${sounds.loud?.toFixed(4)}, ${said.length} messages`);
     const heard = [...new Set(said.flatMap(namesOf))].join(' '), missing = r.must.filter((m) => !heard.includes(m));
     ok('it was heard to do what it is for', !missing.length, missing.length ? `not heard: ${missing.join(', ')}; heard ${heard}` : '');
+    const rows = said.filter((m) => m[0] === TO.row), odd = rows.filter((m) => m.length !== 1034); ok('every frame’s row is as long as the speaker’s (it takes no other)', rows.length > 20 && !odd.length, `${rows.length} rows, ${odd.length} odd, ${odd[0]?.length}`);
     ok('its one-shots are finite', oneShots(said).every((m) => m[0] === TO.boom || m[0] === TO.far || m.every(Number.isFinite)), oneShots(said).find((m) => m[0] !== TO.boom && !m.every(Number.isFinite)));
   } finally { tape.T.dispose(); }
   return out;
@@ -193,10 +194,10 @@ export async function runCase(c, { presets }) {
 
 // ---- the speaker alone
 function speaker(ok) {
-  const row = () => { const x = Array(1029).fill(0); x[5] = -1; x[7] = 1; x[AT.lp] = 20000; x[AT.air + 5] = 8; x[AT.air + 22] = NaN; for (let i = 0; i < BEDS.length; i++) x[AT.beds + 2 * i + 1] = NaN; x[AT.shore + 3] = 20000; x[AT.shore + 4] = 1; return x; };
+  const row = () => { const x = Array(1033).fill(0); x[5] = -1; x[7] = 1; x[AT.lp] = 20000; x[AT.air + 5] = 8; x[AT.air + 22] = NaN; for (let i = 0; i < BEDS.length; i++) x[AT.beds + 2 * i + 1] = NaN; x[AT.shore + 3] = 20000; x[AT.shore + 4] = 1; return x; };
   const put = (x, at, v) => { v.forEach((q, i) => { x[at + i] = q; }); return x; }, engine = (x, out = 3.6) => put(x, AT.eng, [1, 2, 1, 1, 0.03, 0, 0, 8, 12, 8 / 343, 20000, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, out, 0.1, 20000]), car = (x, d, side = 0, gen = 1) => put(x, AT.world, [gen, 1, CLIPS.indexOf('veh_road'), -1, side, 0, -d, d / 343, 20000, 1.5, 0.08, 1, 1, 1, 1]);
   const play = (x, s = 1) => { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(x); S.run(1.5); return { S, x: S.run(s) }; };
-  ok('its row is as long as the border’s', new Speaker().E.skRow() === 1029, new Speaker().E.skRow()); ok('its own clips are numbered as the page has them', new Speaker().E.skOwn() === OWN_CLIPS.at, OWN_CLIPS.at);
+  ok('its row is as long as the border’s', new Speaker().E.skRow() === 1033, new Speaker().E.skRow()); ok('its own clips are numbered as the page has them', new Speaker().E.skOwn() === OWN_CLIPS.at, OWN_CLIPS.at);
   ok('with nothing to play it is silent', rms(play(row()).x) < 1e-6);
   const near = dB(play(car(row(), 10)).x), far = dB(play(car(row(), 100)).x); ok('ten times as far: some 20 dB quieter', near - far > 17 && near - far < 23, `${near.toFixed(1)}, ${far.toFixed(1)}`);
   const alone = play(car(row(), 200)).S.voices(), beside = play(engine(car(row(), 200))).S.voices(), close = play(engine(car(row(), 10), 0.5)).S.voices(); ok('a far car is heard when it is quiet, and not made at all beside a running engine', alone === 1 && beside === 0 && close === 1, `${alone}, ${beside}, ${close}`);
@@ -210,6 +211,13 @@ function speaker(ok) {
   { // passing by at 60 m/s, and the volumes, the loudness and the place changing: no step from a sample to the next that the sound itself hasn't
     const S = new Speaker(), steps = (x) => { let m = 0; for (let i = 4; i < x.length; i += 2) m = Math.max(m, Math.abs(x[i] - 2 * x[i - 2] + x[i - 4])); return m; }; S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(engine(car(row(), 3), 0.3)); S.run(1); const still = steps(S.run(0.5)); let moving = 0;
     for (let i = 0; i < 60; i++) { S.row(engine(car(row(), 3, -60 + i * 2), i % 20 < 10 ? 0.3 : 0.1)); if (i % 15 === 0) S.tell(TO.mix, 1, i % 2 ? 1 : 0.5, 1, 1); moving = Math.max(moving, steps(S.run(1 / 30))); } ok('nothing clicks as it moves and changes', moving < still * 2.5, `${still.toFixed(4)}, ${moving.toFixed(4)}`); }
+  { // the echo of what is close round it: a bang (a crash's recording), and what is left of it later
+    const bang = (near) => { const S = new Speaker(), x = put(row(), AT.near, near); S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); for (let i = 0; i < 40; i++) { S.row(x); S.run(1 / 30); } S.tell(TO.shot, CLIPS.indexOf('step_hard_1'), 3, 1, 0, 0); return S.run(3); };
+    const part = (x, a, b, ear) => rms(x.slice(Math.round(a * RATE) * 2, Math.round(b * RATE) * 2).filter((_, i) => ear === undefined || i % 2 === ear)), out = bang([0, 0, 0, 0]), roof = bang([1, 0, 0, 0]), wall = bang([0, 1, 30, 0]), street = bang([0, 1, 12, 12]);
+    const late = (x) => part(x, 1, 1.5) / part(x, 0, 0.3); ok('in a tunnel it rings on, out in the open it does not', late(roof) > 0.03 && late(roof) > 8 * late(out), `${late(out).toFixed(4)}, ${late(roof).toFixed(4)}`); ok('a street rings more than the open, less than a tunnel', late(street) > 1.3 * late(out) && late(street) < late(roof) / 2, late(street).toFixed(4));
+    const none = bang([0, 1, 0, 0]), d = none.map((v, i) => wall[i] - v), l = part(d, 0.17, 0.3, 0), r = part(d, 0.17, 0.3, 1); ok('a wall 30 m to the left gives it back from there', l > 1.5 * r && l > 2 * part(d, 0, 0.17, 0), `${l.toFixed(4)}, ${r.toFixed(4)}, sooner ${part(d, 0, 0.17, 0).toFixed(4)}`);
+    const S = new Speaker(), steps = (x) => { let m = 0; for (let i = 4; i < x.length; i += 2) m = Math.max(m, Math.abs(x[i] - 2 * x[i - 2] + x[i - 4])); return m; }; S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(engine(row(), 0.3)); S.run(1); const still = steps(S.run(0.5)); let moving = 0; for (let i = 0; i < 90; i++) { const k = i / 6 | 0; S.row(put(engine(row(), 0.3), AT.near, [k % 4 === 1 ? 1 : 0, k % 3 / 2, k % 2 ? 5 + k * 3 : 0, k % 5 ? 40 - k : 0])); moving = Math.max(moving, steps(S.run(1 / 30))); }
+    ok('in and out of tunnels and streets: nothing clicks', moving < still * 2.5, `${still.toFixed(4)}, ${moving.toFixed(4)}`); }
   { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 2.5); S.tell(TO.flight, 1); for (let i = 0; i < 90; i++) S.tell(TO.shot, i % 20 + 60, 3, 1, 0.01 * i, 0); const x = S.run(2); ok('ninety crashes at once: it holds', x.every((v) => Math.abs(v) <= 1) && rms(x) > 0.05, rms(x).toFixed(3)); }
 }
 

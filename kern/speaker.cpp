@@ -218,9 +218,24 @@ struct Speaker {
   // ---- the place's echo: eight delay lines feeding one another, and a few clear repeats off cliffs. Its loudness is worked out, not tried: `power`: of all that comes back of one click
   struct Space { f t60, wet, power, tap[4], amp[4]; }; i32 space; f* ring; i32 ringAt; f* pre; i32 preAt; f damp[8], gain[8], wet; i32 len[8], off[8];
   static const Space& kind(int k) { static const Space S[5] = {{0.82f, 0.3f, 0.076f}, {1.8f, 0.6f, 0.151f, {0.42f, 0.95f, 1.6f}, {0.35f, 0.22f, 0.12f}}, {2.47f, 0.7f, 0.189f, {0.28f, 0.61f, 1.05f, 1.7f}, {0.45f, 0.32f, 0.2f, 0.12f}}, {0.63f, 0.25f, 0.063f}, {2.3f, 0.9f, 0.164f}}; return S[k]; } // (open, alpine, canyon, islands, the hangar)
-  void room(int k) { if (k == space || k < 0 || k > 4) return; space = k; const Space& S = kind(k); f loss = 0; for (int i = 0; i < 8; i++) { gain[i] = (f)fexp(-6.9077553 * len[i] / (S.t60 * SR)); loss += 1 - gain[i] * gain[i]; } wet = S.wet * 0.9f * root(S.power * (loss / 8) / 8); }
+  // and what is close round it (enclosed.h): under a roof it rings long and loud and the open air's own sounds are far off; between buildings it rings a little, and each side's wall gives everything back once, as late as it is far
+  static constexpr int WALL = 1 << 14; Glide roof_, street_, wallT[2], wallA[2]; f t60, sR, sS; f* dry; i32 dryAt;
+  void room(int k) { if (k == space || k < 0 || k > 4) return; space = k; rings(); }
+  void rings() {
+    const Space& S = kind(space); sR = roof_.v; sS = street_.v; t60 = S.t60 + (1.1f - S.t60) * sS * (S.t60 < 1.1f); t60 += (2.4f - t60) * sR; f a = S.wet * root(S.power); a += (0.2f - a) * sS * (a < 0.2f); a += (0.45f - a) * sR;
+    f loss = 0; for (int i = 0; i < 8; i++) { gain[i] = (f)fexp(-6.9077553 * len[i] / (t60 * SR)); loss += 1 - gain[i] * gain[i]; } wet = 0.9f * a * root((loss / 8) / 8);
+  }
+  void close(const f* n) { // (n: a row's near)
+    roof_.set(n[0], cof(0.25f)); street_.set(n[1] * (1 - n[0]), cof(0.5f)); for (int c = 0; c < 2; c++) { const f d = n[2 + c]; const bool on = d > 0 && n[0] < 1; if (on) { if (wallA[c].v < 1e-3f) wallT[c].at(2 * d / 343); wallT[c].set(2 * d / 343, cof(0.3f)); } wallA[c].set(on ? (0.2f + 0.5f * n[1]) / (1 + d / 20) : 0, cof(0.3f)); }
+  }
+  void walls(const f* x, f* L, f* R) { // (each side's wall: a fifth of it is heard on the other side, and its top is gone)
+    f *const o[2] = {L, R}; const int at0 = dryAt; for (int i = 0; i < N; i++) { dry[dryAt] = x[i]; dryAt = (dryAt + 1) & (WALL - 1); }
+    for (int c = 0; c < 2; c++) { const f t0 = wallT[c].v, a0 = wallA[c].v, t1 = wallT[c].step(), a1 = wallA[c].step(); if (a0 < 1e-4f && a1 < 1e-4f) { wallLp[c] = 0; continue; }
+      for (int i = 0; i < N; i++) { const f u = i / (f)N, back = mn((t0 + (t1 - t0) * u) * SR, (f)(WALL - N - 4)); const int b = (int)back; const f w = back - b; const int p = at0 + i - b; const f y = dry[p & (WALL - 1)] * (1 - w) + dry[(p - 1) & (WALL - 1)] * w; wallLp[c] += (y - wallLp[c]) * wallK; const f z = wallLp[c] * (a0 + (a1 - a0) * u); o[c][i] += z; o[c ^ 1][i] += z * 0.2f; } }
+  }
+  f wallLp[2], wallK;
   void echo(const f* x, f* L, f* R) {
-    const Space& S = kind(space); const f tail = S.wet * root(S.power) * 0.35f; const f was = quietT; f e = 0; for (int i = 0; i < N; i++) e = mx(e, mag(x[i])); quietT = e > 1e-5f ? 0 : was + N / SR; if (quietT > S.t60 + 2) return; // (nothing to come back any more)
+    const Space& S = kind(space); if (mag(roof_.v - sR) + mag(street_.v - sS) > 1e-3f) rings(); const f tail = S.wet * root(S.power) * 0.35f * (1 - roof_.v); const f was = quietT; f e = 0; for (int i = 0; i < N; i++) e = mx(e, mag(x[i])); quietT = e > 1e-5f ? 0 : was + N / SR; if (quietT > t60 + 2) return; // (nothing to come back any more)
     for (int i = 0; i < N; i++) {
       pre[preAt] = x[i]; f d = pre[(preAt - (int)(0.012f * SR)) & (ECHO - 1)], o[8], sum = 0; for (int j = 0; j < 8; j++) { f* q = ring + off[j]; const f y = q[fed_[j]]; damp[j] += (y - damp[j]) * 0.6f; o[j] = damp[j] * gain[j]; sum += o[j]; } sum *= 0.25f;
       for (int j = 0; j < 8; j++) { ring[off[j] + fed_[j]] = o[j] - sum + d + 1e-18f; if (++fed_[j] >= len[j]) fed_[j] = 0; } f l = (o[0] - o[1] + o[2] - o[3] + o[4] - o[5] + o[6] - o[7]) * wet * 1.6f, r = (o[0] + o[1] - o[2] - o[3] + o[4] + o[5] - o[6] - o[7]) * wet * 1.6f;
@@ -240,8 +255,8 @@ struct Speaker {
       worldVoices(); for (int k = 0; k < SoundRow::WBEDS; k++) bedOut(wbed[k], k == 6 ? B_AMB : B_WORLD, true, k != 6, w1); for (int k = 9; k < 13; k++) bedOut(bed[k], B_AMB, true, true, w1); bedOut(bed[21], B_AMB, true, true, w1); }
     bedOut(own[0], B_AMB, true, false, 1); bedOut(own[1], B_AIR, true, false, 1);
     static const f HZ[4] = {140, 160, 160, 150}, DB[4] = {-6, -8, -9, -10}; static const u8 WHICH[4] = {B_ENG, B_WORLD, B_ROLL, B_FX}; for (int q = 0; q < 4; q++) for (int c = 0; c < 2; c++) shelve(shelf[q][c], HZ[q], DB[q], bus[WHICH[q]][c]);
-    f o[2][N], s[N]; cab.step(); const f k = 1.0f / N; for (int c = 0; c < 2; c++) { for (int i = 0; i < N; i++) { const f u = i * k, w = w0 + (w1 - w0) * u; o[c][i] = bus[B_ENG][c][i] * (e0 + (e1 - e0) * u) + (bus[B_AIR][c][i] + bus[B_ROLL][c][i] + bus[B_WORLD][c][i] * open) * w; } if (cab.v < 18000) { tune(cabF[c][0], cab.v, 0.7f, true); run(cabF[c][0], LOW, o[c]); } }
-    for (int i = 0; i < N; i++) { const f u = i * k, x = x0 + (x1 - x0) * u; const f a = bus[B_FX][0][i] * x, b = bus[B_FX][1][i] * x; s[i] = (o[0][i] + o[1][i]) * 0.06f + (a + b) * 0.2f; const f w = (w0 + (w1 - w0) * u) * open; o[0][i] += a + bus[B_AMB][0][i] * w; o[1][i] += b + bus[B_AMB][1][i] * w; } echo(s, o[0], o[1]);
+    f o[2][N], s[N], dr[N]; cab.step(); const f k = 1.0f / N, rf = roof_.step(), sends = rf * 2.2f + street_.step() * 0.7f, out = 1 - 0.85f * rf; for (int c = 0; c < 2; c++) { for (int i = 0; i < N; i++) { const f u = i * k, w = w0 + (w1 - w0) * u; o[c][i] = bus[B_ENG][c][i] * (e0 + (e1 - e0) * u) + (bus[B_AIR][c][i] + bus[B_ROLL][c][i] + bus[B_WORLD][c][i] * open) * w; } if (cab.v < 18000) { tune(cabF[c][0], cab.v, 0.7f, true); run(cabF[c][0], LOW, o[c]); } }
+    for (int i = 0; i < N; i++) { const f u = i * k, x = x0 + (x1 - x0) * u; const f a = bus[B_FX][0][i] * x, b = bus[B_FX][1][i] * x; dr[i] = (o[0][i] + o[1][i] + a + b) * 0.5f; s[i] = (o[0][i] + o[1][i]) * 0.06f + (a + b) * 0.2f + dr[i] * sends; const f w = (w0 + (w1 - w0) * u) * open * out; o[0][i] += a + bus[B_AMB][0][i] * w; o[1][i] += b + bus[B_AMB][1][i] * w; } walls(dr, o[0], o[1]); echo(s, o[0], o[1]);
     f peak = 0; for (int c = 0; c < 2; c++) { tune(sub[c], 40, 0.7f, true); run(sub[c], HIGHPASS, o[c]); for (int i = 0; i < N; i++) peak = mx(peak, mag(o[c][i])); }
     // the limiter: a block late, so that it is down before a peak comes
     const f most = 0.708f, need = mn(1, most / mx(most, mx(peak, peakPrev))), g0 = limit, g1 = need < limit ? need : limit + (need - limit) * cof(0.15f), dg = (g1 - g0) * k; peakPrev = peak; limit = g1;
@@ -257,7 +272,7 @@ struct Speaker {
     static const f TC[SoundRow::BEDS] = {0.15f, 0.15f, 0.06f, 0.06f, 0.06f, 0.06f, 0.1f, 0.3f, 0.4f, 0.8f, 0.8f, 1, 1, 0.4f, 0.2f, 0.06f, 0.06f, 0.06f, 0.03f, 0.2f, 0.25f, 1}; for (int k = 0; k < SoundRow::BEDS; k++) setBed(bed[k], CLIPS[k], in.beds[2 * k], TC[k], in.beds[2 * k + 1]);
     for (int i = 0; i < 32; i++) md.x[i].set(in.air[i], cof(i == 21 ? 0.2f : 0.06f)); if (is(in.air[22])) { fire = {in.air[22], in.air[23], in.air[24], 15, 1.1f, 20000, 0, true}; const Heard h = from(fire.x, fire.y, fire.z, 15, 1.1f); bed[13].l.set(h.l, cof(0.05f)); bed[13].r.set(h.r, cof(0.05f)); }
     if (is(in.shore[3])) { const Heard h = from(in.shore[0], in.shore[1], in.shore[2], 1e9f, 0); const f w = in.shore[4]; for (int k = 9; k < 11; k++) { bed[k].l.set(w + (1 - w) * h.l * 1.414f, cof(0.3f)); bed[k].r.set(w + (1 - w) * h.r * 1.414f, cof(0.3f)); bed[k].hz.set(in.shore[3], cof(0.3f)); } } // (its side only: how loud the game has said)
-    room((int)in.space); worldRow(in.world);
+    room((int)in.space); close(in.near); worldRow(in.world);
   }
   void hush(f tc) { for (Engine& e : eng) e.out.set(0, cof(tc)); for (Bed& b : bed) b.g.set(0, cof(tc)); for (Bed& b : wbed) b.g.set(0, cof(tc)); for (Voice& v : wv) v.lvl.set(0, cof(tc)); static const u8 LEVELS[1] = {15}; for (int i : LEVELS) md.x[i].set(0, cof(tc)); }
   void gates(bool on) { for (Engine& e : eng) { e.sched = 0; e.gate.at(on); } }
@@ -282,7 +297,7 @@ struct Speaker {
       case MIX: { const f q = cof(0.05f); gMaster.set(a[0], q); gEng.set(a[1], q); gWorld.set(a[2], q); gFx.set(a[3], q); break; }
       case QUIET: hush(0.05f); break;
       case FLIGHT: flying = true; gates(a[0] != 0); break;
-      case OVER: flying = false; hush(0.05f); for (Shot1& s : shot) if (s.wait > 0.02f) s.on = false; cab.set(20000, cof(0.1f)); break;
+      case OVER: { static const f OPEN[4] = {}; close(OPEN); } flying = false; hush(0.05f); for (Shot1& s : shot) if (s.wait > 0.02f) s.on = false; cab.set(20000, cof(0.1f)); break;
       case BED: { const int c = (int)a[0], w = (int)a[4] & 1; Bed& b = own[w]; if (a[1] > 0 || b.on) setBed(b, c, a[1], a[2], a[3]); break; }
       case SPACE: room((int)a[0]); break;
       case HOLD: holds = a[0] != 0; break;
@@ -303,7 +318,7 @@ struct Speaker {
     const int n = (int)(SR * 2); i16* w = room(WHITE, n); for (int i = 0; i < n; i++) w[i] = (i16)((roll() * 2 - 1) * 32000); full(WHITE, n); i16* b = room(BROWN, n); clip[BROWN].scale = 1.5f; f v = 0; for (int i = 0; i < n; i++) { v = (v + 0.02f * (roll() * 2 - 1)) / 1.02f; b[i] = (i16)(cl(v * 3.5f / 1.5f, -1, 1) * 32000); } full(BROWN, n);
     i16* c = room(CRACKLE, n); clip[CRACKLE].scale = 3; memset(c, 0, n * 2); for (int i = 0; i < n; i++) if (roll() < 0.0016f) { const f A = roll() * 2 - 1; const int m = 20 + (int)(roll() * 120); f d = 1; const f q = (f)fexp(-1 / (m * 0.3)); for (int j = 0; j < m && i + j < n; j++, d *= q) c[i + j] = (i16)cl(c[i + j] + A * d * (roll() * 2 - 1) * 10900, -32000, 32000); } full(CRACKLE, n);
     const int m = (int)(SR * 0.19f); i16* s = room(NWAVE, m); for (int i = 0; i < m; i++) { const f t = i / SR; f x = t < 0.14f ? 1 - 2 * t / 0.14f : -(f)fexp(-(t - 0.14) * 900); if (t < 0.0006f) x *= t / 0.0006f; s[i] = (i16)(x * 32000); } full(NWAVE, m);
-    static const int LEN[8] = {1433, 1601, 1867, 2053, 2251, 2399, 2617, 2903}; int at = 0; for (int i = 0; i < 8; i++) { len[i] = (int)(LEN[i] * SR / 48000); off[i] = at; at += len[i]; } ring = (f*)halloc(at * 4); memset(ring, 0, at * 4); pre = (f*)halloc(ECHO * 4); memset(pre, 0, ECHO * 4); space = -1; room(4);
+    static const int LEN[8] = {1433, 1601, 1867, 2053, 2251, 2399, 2617, 2903}; int at = 0; for (int i = 0; i < 8; i++) { len[i] = (int)(LEN[i] * SR / 48000); off[i] = at; at += len[i]; } ring = (f*)halloc(at * 4); memset(ring, 0, at * 4); pre = (f*)halloc(ECHO * 4); memset(pre, 0, ECHO * 4); dry = (f*)halloc(WALL * 4); memset(dry, 0, WALL * 4); wallK = mn(1, PI2 * 3500 / SR); for (int c = 0; c < 2; c++) { wallT[c].at(0.05f); wallA[c].at(0); } roof_.at(0); street_.at(0); space = -1; room(4);
     limit = 1; open = 1; cab.at(20000); for (Bed& q : bed) q.on = false; fwd[2] = -1; up[1] = 1; right[0] = 1; quietT = 99; gates(true); for (Glide& q : md.x) q.at(0);
   }
 };
