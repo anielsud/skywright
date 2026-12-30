@@ -8,6 +8,7 @@ import { smoothstep } from '../../../src/noise.js';
 import { TW, N, COURSE_LINE as WAY, ON, THETA } from './plan.mjs';
 import { Site, THEMES, V, Y, PAINT, DIRT, col, kicker, descent, loopCurve, ATLAS } from './kit.mjs';
 
+const RAIL = 7; // collide.js SURFACES: 'rail'
 const lerp = (a, b, t) => a + (b - a) * t, shade = (c, k) => c.clone().multiplyScalar(k);
 // a height that goes through [[s, h], ...], straight from each to the next
 const profile = (P) => (s) => { if (s <= P[0][0]) return P[0][1]; for (let i = 1; i < P.length; i++) if (s <= P[i][0]) return lerp(P[i - 1][1], P[i][1], (s - P[i - 1][0]) / (P[i][0] - P[i - 1][0])); return P.at(-1)[1]; };
@@ -67,7 +68,7 @@ export class StuntPark extends Site {
 
   // ---- lane A: a boost, the loop, room to brake
   laneA() {
-    const w = WAY.A; this.loop(w, ON.loop); const x0 = this.loopInfo.inZ - N.LA; this.boost((s) => { const f = w.at(s); f.p.addScaledVector(f.r, x0); return f; }, ON.boostA, 18, 26, 0, false, 5, false, { cap: false });
+    const w = WAY.A; this.loop(w, ON.loop); const x0 = this.loopInfo.inZ - N.LA; this.boost((s) => { const f = w.at(s); f.p.addScaledVector(f.r, x0); return f; }, ON.boostA, 18, 31, 0, false, 5, false, { cap: false });
   }
   // A loop-the-loop: a teardrop (7 m round at the top, 13 m at the bottom) on a slant. Its deck is a strip, flat in the middle with its sides curled up, wound round at a steady angle, the way a wheel left alone rolls round the inside of a drum: go in straight and
   // you come out going the same way, beside where you went in, without steering. Needs about 22 m/s at the bottom
@@ -81,22 +82,22 @@ export class StuntPark extends Site {
       const round = fwd.clone().multiplyScalar(tx).addScaledVector(Y, ty), nn = fwd.clone().multiplyScalar(-ty).addScaledVector(Y, tx), t = round.clone().multiplyScalar(c).addScaledVector(side, sn);
       return { p, t, b: side.clone().multiplyScalar(1 / c), n: nn }; // (across: along the drum's own axis, so that the deck is a strip of it and nowhere tilted; 1 / c: as wide as it's meant to be, across the way it goes)
     });
-    const th = 0.3, rh = 0.5, rt = 0.18, D = 14, POW = 4, DISH = 1.6, wi = w - rt, poly = []; for (let j = 0; j <= D; j++) poly.push([-w + (2 * w * j) / D, -th]); poly.push([w, rh], [wi, rh]); for (let j = 0; j <= D; j++) poly.push([wi - (2 * wi * j) / D, 0]); poly.push([-wi, rh], [-w, rh]);
-    frames.forEach((f, i) => { const u = cum[i] / len, k = DISH * smoothstep(0.08, 0.2, u) * (1 - smoothstep(0.88, 0.98, u)); f.curl = (a) => k * Math.abs(a / w) ** POW; }); // (like a bobsleigh run: flat in its middle, its sides curl up and turn you back; flat right across at both ends)
+    const th = 0.3, rh = 1.1, rt = 0.18, D = 14, POW = 4, DISH = 1.6, wi = w - rt, poly = []; for (let j = 0; j <= D; j++) poly.push([-w + (2 * w * j) / D, -th]); poly.push([w, rh], [wi, rh]); for (let j = 0; j <= D; j++) poly.push([wi - (2 * wi * j) / D, 0]); poly.push([-wi, rh], [-w, rh]);
+    frames.forEach((f, i) => { const u = cum[i] / len, k = DISH * smoothstep(0.08, 0.2, u) * (1 - smoothstep(0.88, 0.98, u)); f.curl = (a) => k * Math.abs(a / w) ** POW; f.rise = smoothstep(0, 0.06, u) * (1 - smoothstep(0.94, 1, u)); }); // (like a bobsleigh run: flat in its middle, its sides curl up and turn you back; flat right across at both ends)
     const kind = (e) => (e < D ? 0 : e < D + 3 ? e - D + 1 : e < 2 * D + 3 ? 4 : e - 2 * D + 2); // (0 its underside, 1 a kerb's outside, 2 its top, 3 its inside, 4 the deck, 5 to 7 the other kerb)
     const blue = col(T.loop[0]), blue2 = col(T.loop[1]), yel = col(T.loop[2]), steel = col(0x5d636b), wht = col(T.loop[3]);
-    this.extrude(Pn, frames, poly, (i, e) => ((e = kind(e)), e === 0 ? steel : e === 4 ? (i % 6 < 3 ? blue : blue2) : e === 2 || e === 6 ? wht : yel), () => PAINT, (e) => (kind(e) === 4 ? 0.45 : 0.3));
+    this.extrude(Pn, frames, poly, (i, e) => ((e = kind(e)), e === 0 ? steel : e === 4 ? (i % 6 < 3 ? blue : blue2) : e === 2 || e === 6 ? wht : yel), (e) => (kind(e) ? RAIL : PAINT), (e) => (kind(e) === 4 ? 0.45 : 0.3));
     const top = Math.max(...pts.map((p) => p.y)), mid = pts.reduce((a, p, i) => (p.y > pts[a].y ? i : a), 0), inX = base.p.x, out = frames.at(-1).p;
     this.loopInfo = { s0, len, top, topI: mid, lead: 0, entryX: inX, exitXpark: out.x, inZ: frames[0].p.z, outZ: out.z, half: w, frames };
     // the frame: a lattice tower either side, a beam over the top
     const cx = frames[mid].p.x, cz = frames[mid].p.z, dir = Math.atan2(fwd.z, fwd.x);
     for (const sd of [-1, 1]) {
-      const P = (u, v) => V(cx, 0, cz).addScaledVector(fwd, u).addScaledVector(side, v), z = sd * (w + 5.4);
+      const P = (u, v) => V(cx, 0, cz).addScaledVector(fwd, u).addScaledVector(side, v), z = sd * (w + 8.2); /* (clear of the deck, which goes by either side of its top on its slant: the way in's edge is 5.8 m out from here) */
       for (const dx of [-1.6, 1.6]) { const q = P(dx, z); this.box(Pn, q.x, 0, q.z, 0.4, top + 2, 0.4, -dir, steel, [PAINT, 0.4]); }
       for (let y = 1.5; y < top; y += 2.4) { const q = P(0, z); this.box(Pn, q.x, y, q.z, 3.4, 0.2, 0.2, -dir, steel); this.tube(Pn, P(-1.6, z).setY(y), P(1.6, z).setY(y + 2.4), 0.08, 0.08, 4, steel, false); }
       const q = P(0, z); this.box(Pn, q.x, 0, q.z, 4.2, 0.5, 1.4, -dir, col(0x8a8a86));
     }
-    this.box(Pn, cx, top + 1.4, cz, 3.2, 0.6, (w + 5.6) * 2, -dir, col(T.loop[4])); this.box(Pn, cx, top + 0.3, cz, 0.24, 1.2, 0.24, 0, steel);
+    this.box(Pn, cx, top + 1.4, cz, 3.2, 0.6, (w + 8.4) * 2, -dir, col(T.loop[4])); this.box(Pn, cx, top + 0.3, cz, 0.24, 1.2, 0.24, 0, steel);
     this.sign(V(cx, top + 2.4, cz), 'loop', 7, 0, true);
   }
 

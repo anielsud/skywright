@@ -20,7 +20,7 @@ const RUNS = [
   { id: 'into a tower', car: 'Kestrel', world: 'nyc', n: 260, tower: true, air: true, c: () => on({ throttle: 1 }), must: ['building'] },
   { id: 'a car into walls', car: 'Dune Buggy', world: 'nyc', n: 900, walls: true, c: (i) => on(i % 220 < 150 ? { gas: 1, roll: wave(i, 60, 0.4) } : { rev: 1, roll: 0.5 }), must: ['wall'] },
   { id: 'a car driven about', car: 'Dune Buggy', world: 'islands', n: 1200, c: (i) => on({ gas: i < 30 || i % 300 > 240 ? 0 : 1, rev: i % 300 > 260 ? 1 : 0, roll: wave(i, 50, 0.9), hand: i % 200 > 185 ? 1 : 0 }), must: ['started'] },
-  { id: 'a car among trees standing in one another', car: 'Dune Buggy', world: 'islands', n: 200, grown: true, from: (ac, env) => ac.spawn(env, new THREE.Vector3(566, 0, 843), -1.667, { air: true, alt: 1.2, speed: 30 }), c: () => on({ gas: 1 }), must: ['tree'] }, // (a part that meets one already down meets the next: where wood() grows these two)
+  { id: 'a car among trees standing in one another', car: 'Dune Buggy', world: 'islands', n: 200, grown: true, from: (ac, env) => ac.spawn(env, new THREE.Vector3(566, 0, 843), -1.667, { air: true, alt: 6.3, speed: 30 }), c: () => on({ gas: 1 }), must: ['tree'] }, // (a part that meets one already down meets the next: where wood() grows these two)
   { id: 'a bike on the stunt park', car: 'Dirt Bike', world: 'canyon', n: 1100, park: true, c: () => on({ gas: 1 }), must: ['BOOST'] },
   { id: 'a boat on the water park', car: 'Speedboat', world: 'islands', n: 1100, water: true, c: () => on({ gas: 1 }), must: ['MEGA'] },
   { id: 'a rocket off its pad', car: 'Rocket', world: 'islands', n: 900, pad: true, c: (i) => on({ throttle: i > 60 ? 1 : 0, pitch: i > 700 ? 0.2 : 0 }), must: ['started', 'held', 'flew'] },

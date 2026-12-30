@@ -3,6 +3,9 @@
 //   lap      a whole lap from the start tower, over everything, and nothing broken
 //   hands    hands off in the loop: over the top on its wheels and out again; hands off at a berm: off the course, as there is nobody to steer but you
 //   leap     the canyon jump, leaving the lip at so much of the speed it is made for: up to a quarter too slow still makes it, slower comes down in the canyon by parachute
+//   round    into the loop as people drive it (#942): at each speed, off the middle, not quite straight, the wheel held a little over: round it, whole
+//   walls    into the park's walls at a crawl, in town and flat out, square on and at a slant, coasting (#935): never thrown up, never faster for it
+//   air      the wheel held over in the air (#937): an ordinary jump lands about the way it was going, a long one can be spun right round
 //   place    at each place: the site, and where cars and bikes start; a lap on its own ground
 import { stuntOf, leapOf } from './parks.js';
 import { stepping } from '../../src/stepClock.js';
@@ -19,7 +22,7 @@ function step(S, ac, roll, gas, brake, msgs) {
 }
 const alive = (ac) => ac.parts.filter((p) => p.alive).length, round = (s) => ((s % WAY.L) + WAY.L) % WAY.L, TURNS = ['berm1', 'wall', 'berm2', 'sweep'];
 // how each rides it: the speed in the turns (m/s; the sweeper is taken faster: so many times), and how much of the sweeper is done before the gas opens. A road bike goes carefully
-export const RIDE = { 'Dune Buggy': [19, 1.45, 0.8], Chomper: [19, 1.45, 0.8], 'Dirt Bike': [14, 1.45, 0.8], 'Sport Bike': [12, 1.3, 0.95] }, FULL = 29; // (FULL: into the loop and out of the sweeper, m/s)
+export const RIDE = { 'Dune Buggy': [19, 1.45, 0.8], Chomper: [19, 1.45, 0.8], 'Dirt Bike': [14, 1.45, 0.8], 'Sport Bike': [12, 1.3, 0.95] }, FULL = 31; // (FULL: into the loop and out of the sweeper, m/s)
 // the driver: on(ac): one step's steering, gas and brake; s: how far round it is
 export function driver(S, name, site, s0) {
   const [vt, sw, open] = RIDE[name], fwd = new S.THREE.Vector3(); let s = s0;
@@ -50,6 +53,32 @@ export function loopHands(S, name, realism) {
 export function bermHands(S, name, realism) {
   const P = park(S), w = WAY.berm1, f = WAY.at(w.s0 - 8), ac = place(S, name, realism, f.p.x, f.p.z, f.t.x, f.t.z, RIDE[name][0], P); let off = 0; for (let t = 0; t < 8; t += DT) { step(S, ac, 0, 0.6, 0, []); const p = P.Lp(ac.x); let b = 1e9; for (let q = 0; q < WAY.L; q += 2) { const g = WAY.at(q).p; b = Math.min(b, Math.hypot(g.x - p.x, g.z - p.z)); } off = Math.max(off, b); }
   return { name, realism, off: r2(off) };
+}
+// into the loop at v m/s from 14 m before it, dz off the middle, yaw off straight, the wheel held at `steer`
+export const WAYS_IN = [...[-1, 0, 1].flatMap((dz) => [-0.1, 0, 0.1].map((yaw) => [dz, yaw, 0])), [-2, 0, 0], [2, 0, 0], [0, 0, -0.2], [0, 0, 0.2]];
+export function roundRun(S, name, realism, v) {
+  const P = park(S), L = P.loopInfo, bad = [];
+  for (const [dz, yaw, steer] of WAYS_IN) {
+    const ac = place(S, name, realism, L.entryX - 14, N.START_Z + dz, Math.cos(yaw), Math.sin(yaw), v, P), parts = ac.parts.length; let up = 1, out = false, t = 0;
+    for (; t < 8 && !ac.dead && !out; t += DT) { step(S, ac, steer, 1, 0, []); up = Math.min(up, ac.up.y); const p = P.Lp(ac.x); out = up < -0.9 && ac.up.y > 0.8 && p.y < 4.5 && p.x > L.exitXpark - 4; }
+    if (!out || alive(ac) < parts) bad.push(`${dz} m off, ${yaw} rad off straight, wheel ${steer}: ${ac.dead ? 'wrecked' : out ? 'something broken' : 'not round'} at ${P.Lp(ac.x).toArray().map(r2)}`);
+  }
+  return { name, realism, v, n: WAYS_IN.length, bad };
+}
+// coasting into two of the park's walls (where the owner hit them) -> how far up it went, and the most it gained in a step (J a kg)
+export function wallRun(S, name) {
+  const P = park(S), out = [];
+  for (const [x, z, tx, tz] of [[57.9, 73, 0.96, -0.3], [85.5, 69.9, 0.8, -0.6]]) for (const v of [3, 10, 25]) for (const yaw of [0, 0.7]) {
+    const a = Math.atan2(tz, tx) + yaw, c = Math.cos(a), s = Math.sin(a), b = Math.max(3, v * 0.25), ac = place(S, name, 'pilot', x - c * b, z - s * b, c, s, 0, P); for (let i = 0; i < 20; i++) step(S, ac, 0, 0, 1, []);
+    ac.v.copy(P.Wd(new S.THREE.Vector3(c, 0, s))).multiplyScalar(v); const y0 = ac.x.y, E = () => ac.v.lengthSq() / 2 + 9.81 * (ac.x.y - y0); let gain = 0, rise = 0, low = v; for (let t = 0; t < 2.5; t += DT) { const e = E(); step(S, ac, 0, 0, 0, []); gain = Math.max(gain, E() - e); rise = Math.max(rise, ac.x.y - y0); low = Math.min(low, ac.v.length()); }
+    out.push({ v, yaw, gain, rise, hit: low < v * 0.6 });
+  }
+  return { name, out };
+}
+// thrown up at vy m/s off the flat, the wheel held at `steer`: how far round it turned, degrees
+export function airRun(S, name, vy, steer) {
+  const P = park(S), ac = place(S, name, 'pilot', -60, -20, 1, 0, 0, P); for (let i = 0; i < 20; i++) step(S, ac, 0, 0, 0, []); ac.v.copy(P.Wd(new S.THREE.Vector3(14, 0, 0))); ac.v.y = vy; let yaw = 0, t = 0;
+  do { step(S, ac, steer, 0.5, 0, []); yaw += ac.w.y * DT; t += DT; } while (t < 0.1 || (!ac.onGround && t < 4)); return { name, vy, steer, t: r2(t), turned: Math.abs(yaw * 57.2958) };
 }
 // over the canyon: it leaves the lip at k times the speed the jump is made for, straight, hands off
 export function leapRun(S, name, realism, k) {
@@ -102,21 +131,27 @@ export const judge = {
     return [[`${n}: round the whole course`, l.end === 'round', why], [`${n}: nothing broken`, l.alive === l.parts, why], [`${n}: over the top of the loop`, l.upside < -0.9 && l.says.includes('LOOP THE LOOP!'), why], [`${n}: through the ring of fire`, l.says.includes('RING OF FIRE!'), why], [`${n}: into the air`, l.says.some((m) => /AIR/.test(m)), why]]; },
   loop: (l) => [[`${l.name} (${l.realism}): hands off in the loop, over the top on its wheels and out`, l.out && l.alive === l.parts, `out ${l.out}, up ${l.upside}, at ${l.x}, ${l.alive}/${l.parts} parts`]],
   berm: (b) => [[`${b.name} (${b.realism}): hands off at a berm, off the course`, b.off > 10, `never more than ${b.off} m from its middle line`]],
+  round: (r) => [[`${r.name} (${r.realism}): round the loop at ${r.v} m/s, straight or not quite`, !r.bad.length, `${r.n - r.bad.length} of ${r.n}; ${r.bad.join('; ')}`]],
+  walls: (w) => { const n = w.out.filter((o) => o.hit).length, up = Math.max(...w.out.map((o) => o.rise)), g = Math.max(...w.out.map((o) => o.gain)); return [[`${w.name}: into the park's walls, never thrown up`, n >= 4 && up < 1.6 && g < 16, `${n} of ${w.out.length} hit something; at most ${r2(up)} m up, ${r2(g)} J a kg gained in a step`]]; },
+  air: (a) => [[`${a.name}: ${a.t} s in the air, the wheel ${a.steer} over: ${a.vy < 7 ? 'about the way it was going' : 'spun right round'}`, a.vy < 7 ? a.turned > 4 && a.turned < 30 : a.turned > 330, `turned ${a.turned.toFixed(0)} degrees`]],
   leap: (l) => { const made = l.k > 0.75; return [[`${l.name} (${l.realism}): the canyon at ${l.k} of the speed: ${made ? 'across' : 'short, and down by parachute'}`, !l.dead && l.alive === l.parts && (l.up > 0.5 || !made) && l.far === made && (made || l.says.includes('PARACHUTE!')), `down at ${l.down} (gap ${l.gap}), ended at ${l.end}, up ${l.up}, ${l.alive}/${l.parts} parts; ${l.says.join(', ')}`]]; },
   evel: (e) => [[`${e.name} (${e.realism}): the canyon jump from its start, full gas`, e.far && !e.dead && e.alive === e.parts && e.up > 0.8 && e.end[0] < e.runEnd && e.says.includes('YOU MADE IT!'), `${e.lip} m/s at the lip (made for ${e.v0}), ended at ${e.end} (the run-out ends at ${e.runEnd}), up ${e.up}, ${e.alive}/${e.parts} parts; ${e.says.join(', ')}`]],
 };
 
 // ---- the suite, on real Worlds built in Node (node/world.mjs). New York's site needs its imagery (tree canopy), which Node can't read: placecheck.py looks at that in the page.
 export const LOCS = ['canyon', 'nyc', 'lauterbrunnen', 'islands'], CARS = Object.keys(RIDE);
-export const nodeSuite = { files: ['kern/made.h', 'kern/flight.h', 'kern/parks.h', 'kern/sitePlans.h', 'kern/placeSites.h', 'tools/models/parks/*.mjs', 'src/stuntPark.js', 'src/parksK.js', 'tools/test/parks.js', 'src/aircraft.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/landStart.js', 'tools/test/stunts.js', 'tools/test/node/world.mjs'], headless: true };
+export const nodeSuite = { files: ['kern/made.h', 'kern/people.h', 'kern/flight.h', 'kern/parks.h', 'kern/sitePlans.h', 'kern/placeSites.h', 'tools/models/parks/*.mjs', 'src/stuntPark.js', 'src/parksK.js', 'tools/test/parks.js', 'src/aircraft.js', 'src/collide.js', 'src/world.js', 'src/realworld.js', 'src/landStart.js', 'tools/test/stunts.js', 'tools/test/node/world.mjs'], headless: true };
 export const cases = () => [
   ...CARS.map((car) => ({ id: `lap ${car}`, car, loc: 'islands', world: 'islands' })), ...CARS.map((car) => ({ id: `canyon jump ${car}`, leap: true, car, loc: 'canyon', world: 'canyon' })), { id: 'hands off', hands: true, loc: 'islands', world: 'islands' },
+  ...[['Dune Buggy', 'pilot'], ['Dune Buggy', 'arcade'], ['Chomper', 'pilot']].map(([car, how]) => ({ id: `into the loop ${car} ${how}`, round: how, car, loc: 'islands', world: 'islands' })), { id: 'walls and air', walls: true, loc: 'islands', world: 'islands' },
   ...LOCS.map((loc) => ({ id: `${loc} site, starts, a lap`, place: true, loc, world: loc }))];
 export async function runCase(c, { presets }) {
   const { worldAt, skyOf } = await import('./node/world.mjs'), w = await worldAt(c.loc), S = skyOf(w, presets), W = w.world, out = [], say = (rows) => { for (const [name, ok, why] of rows) out.push({ name: `${c.loc}: ${name}`, ok: !!ok, why }); };
   W.reset(); W.gust.set(0, 0, 0); W.gustT.set(0, 0, 0);
   if (c.leap) { say(judge.evel(evelRun(S, c.car, 'pilot'))); for (const k of [0.6, 0.76, 1, 1.15]) say(judge.leap(leapRun(S, c.car, 'arcade', k))); return out; }
   if (c.hands) { for (const car of CARS) { if (!/Bike/.test(car)) say(judge.loop(loopHands(S, car, 'arcade'))); say(judge.berm(bermHands(S, car, 'arcade'))); } return out; } /* (a bike's rider has to hold it straight) */
+  if (c.round) { for (const v of [24, 31]) say(judge.round(roundRun(S, c.car, c.round, v))); return out; }
+  if (c.walls) { for (const car of CARS) say(judge.walls(wallRun(S, car))); for (const [vy, st] of [[5.4, 0.5], [5.4, 1], [9, 1]]) say(judge.air(airRun(S, 'Dune Buggy', vy, st))); return out; }
   if (!c.place) { for (const how of c.car === 'Sport Bike' ? ['arcade'] : ['arcade', 'pilot']) say(judge.lap(lapRun(S, c.car, how))); return out; }
   if (c.loc === 'nyc') out.push({ name: 'nyc: site: dry, flat and clear', ok: true, skip: true, why: 'needs the imagery (tree canopy): looked at in the page (placecheck.py)' }); else { const s = siteCheck(S); say([['site: dry, flat and clear', s.ok, s.why]]); }
   const told = w.warns.filter((m) => m.includes('[stunts]')), n = stuntOf(W).stats.collTris; say([['no stunt site warnings', !told.length, told.join('; ')], ['park built', W.stunts.park && n > 0, `${n} collision triangles`]]);
@@ -126,5 +161,9 @@ export async function runCase(c, { presets }) {
     if (e) say([[`${car} picks the canyon jump: at its run-up, facing the ramp`, e.d < 3 && e.fx > 0.95 && e.evel, `${e.d.toFixed(1)} m from it, heading ${e.fx.toFixed(2)}`]]);
   }
   if (W.stunts.evel) { const { gapFor } = await import('../sites/find.mjs'), E = (await import('../../src/sites.js')).JUMP_GAPS[W.loc.id], G = gapFor(W), d = G ? Math.max(...['x', 'z', 'gap', 'hA', 'hB'].map((k) => Math.abs(G[k] - E[k]))) : NaN; say([['the canyon jump crosses the gap that is there (src/sites.js, found again by tools/sites/find.mjs)', d < 0.002, `pinned gap ${E.gap}, rims ${E.hA}, ${E.hB}; found ${JSON.stringify(G)}`]]); }
+  if (c.loc === 'nyc') { // (the city's people keep off its grounds, #939)
+    const { settle } = await import('./node/world.mjs'), { Crowd } = await import('../../src/crowd.js'), P = stuntOf(W); settle(W, P.O.x, P.O.z); const C = new Crowd(W), at = { x: P.O.x, y: 5, z: P.O.z }; for (let i = 0; i < 400 && C.work(at, Infinity); i++);
+    const all = C.around(P.O.x, P.O.z, 600), into = all.filter((o) => { const l = P.Lp(new S.THREE.Vector3(o.x, 0, o.z)); return Math.abs(l.x) < P.L.pad[0] && Math.abs(l.z) < P.L.pad[1]; }); say([['nobody strolls through the park', all.length > 5 && !into.length, `${into.length} of the ${all.length} people within 600 m are on its grounds`]]);
+  }
   if (c.loc !== 'islands') say(judge.lap(lapRun(S, 'Dune Buggy', 'arcade'))); return out;
 }
