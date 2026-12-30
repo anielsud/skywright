@@ -8,6 +8,7 @@ import { CollisionMesh } from '../../../src/collide.js';
 import { mulberry32, clamp, smoothstep } from '../../../src/noise.js';
 import { V, Y, PAINT, DIRT, ROCK, col, ATLAS, TALL, THEMES as LOOKS } from './plan.mjs';
 import { weld } from '../weld.mjs';
+import { stock } from './pitstock.mjs';
 export { V, Y, PAINT, DIRT, ROCK, col, ATLAS };
 export { kicker } from './plan.mjs';
 
@@ -110,8 +111,8 @@ export const faceN = (a, b, c) => _a.subVectors(b, a).cross(_b.subVectors(c, a))
 export class Site {
   constructor(theme, seed) {
     this.T = theme; this.O = V(); this.cm = new CollisionMesh();
-    this.G = { earth: new Geo(0.11), paint: new Geo(), sign: new Geo(), lamp: new Geo(), pool: new Geo() };
-    this.boosts = []; this.rnd = mulberry32(seed);
+    this.G = { earth: new Geo(0.11), paint: new Geo(), sign: new Geo(), lamp: new Geo(), pool: new Geo(), near: new Geo(), far: new Geo() }; /* (near: painted things drawn from close by only; far: what stands for them from further off, kern/sited.h PIT) */
+    this.fans = []; this.boosts = []; this.rnd = mulberry32(seed);
   }
   W(p) { return p.clone().add(this.O); } // (O: moved up while something is built on a deck, evel.mjs standAt)
   Wd(d) { return d.clone(); }
@@ -268,42 +269,50 @@ export class Site {
     this.quad(Pn, back[1], back[0], back[3], back[2], col(0x2c2c2c), null, dir.clone().negate());
     if (!hang) for (const s of [-1, 1]) this.box(Pn, p.x + along.x * s * w * 0.4, p.y, p.z + along.z * s * w * 0.4, 0.15, y0 + h * 0.5 - p.y, 0.15, 0, col(0x55585e));
   }
-  // a flag on a pole (the theme's: a pennant, or a Swiss flag with a cowbell under it)
+  // a flag on a pole (the theme's: a pennant, or a Swiss flag with a cowbell under it), flying: a ripple runs down it, deeper towards its end (U, R: where the cloth is cut: at the cross's edges)
   flag(p, c) {
-    const Pn = this.G.paint, h = 5.5, y = p.y || 0;
-    this.cyl(Pn, p.x, y, p.z, 0.05, 0.04, h, 4, col(0xdddddd), false);
-    if (this.T.flag === 'cowbell') {
-      const red = col(0xd52b1e), wht = col(0xf4f4f4), s = 1.3, x0 = p.x + 0.05, two = (a, b, cc, d, k) => { this.quad(Pn, a, b, cc, d, k, null, V(0, 0, 1)); this.quad(Pn, a, b, cc, d, k, null, V(0, 0, -1)); };
-      const Q = (u0, v0, u1, v1, k) => two(V(x0 + u0, y + h - s + v0, p.z), V(x0 + u1, y + h - s + v0, p.z), V(x0 + u1, y + h - s + v1, p.z), V(x0 + u0, y + h - s + v1, p.z), k);
-      Q(0, 0, s, s, red); Q(s * 0.42, s * 0.18, s * 0.58, s * 0.82, wht); Q(s * 0.18, s * 0.42, s * 0.82, s * 0.58, wht); // (the cross: drawn twice over the red, nudged by polygon order)
-      // the cowbell on its strap, hanging from the pole's crossbar
-      this.box(Pn, p.x + 0.35, y + h - s - 0.75, p.z, 0.06, 0.75, 0.06, 0, col(0x6a3a1a));
-      this.cyl(Pn, p.x + 0.35, y + h - s - 1.25, p.z, 0.2, 0.12, 0.5, 8, col(0xb08a3a));
-      return;
-    }
-    const a = V(p.x, y + h, p.z), b = V(p.x, y + h - 1.0, p.z), t = V(p.x + 1.6, y + h - 0.45, p.z + (this.rnd() - 0.5) * 0.6);
-    this.tri(Pn, a, b, t, c); this.tri(Pn, a, t, b, c);
+    const Pn = this.G.paint, h = 5.5, y = p.y || 0, a0 = this.rnd() * 6; this.cyl(Pn, p.x, y, p.z, 0.05, 0.035, h, 6, col(0xdddddd), false); this.cyl(Pn, p.x, y + h, p.z, 0.07, 0.02, 0.12, 6, col(0xd8b45a));
+    const cow = this.T.flag === 'cowbell', w = cow ? 1.4 : 1.9, H = cow ? 1.4 : 1.05, U = cow ? [0, 0.15, 0.275, 0.4, 0.6, 0.725, 0.85, 1] : Array.from({ length: 8 }, (_, i) => i / 7), R = cow ? [0, 0.15, 0.4, 0.6, 0.85, 1] : [0, 0.5, 1], at = (u, v) => V(p.x + 0.04 + u * w * 0.97, y + h - 0.08 - (cow ? v * H : H * (0.5 * u * 0.9 + v * (1 - u * 0.94))) - 0.1 * u * u, p.z + 0.13 * u * Math.sin(a0 + u * 5.2 + v * 0.7));
+    const red = col(0xd52b1e), wht = col(0xf4f4f4), cross = (i, k) => { const u = Math.abs((U[i] + U[i + 1]) / 2 - 0.5), v = Math.abs((R[k] + R[k + 1]) / 2 - 0.5); return Math.min(u, v) < 0.1 && Math.max(u, v) < 0.35; };
+    for (let i = 0; i < U.length - 1; i++) for (let k = 0; k < R.length - 1; k++) { const u0 = U[i], u1 = U[i + 1], v0 = R[k], v1 = R[k + 1], q = [at(u0, v1), at(u1, v1), at(u1, v0), at(u0, v0)], k0 = cow ? (cross(i, k) ? wht : red) : c, f = faceN(q[0], q[1], q[2]); this.quad(Pn, ...q, k0, null, f); this.quad(Pn, ...q, k0, null, f.clone().negate()); }
+    // the cowbell on its strap, hanging from the pole's crossbar
+    if (cow) { this.box(Pn, p.x + 0.35, y + h - H - 0.75, p.z, 0.06, 0.75, 0.06, 0, col(0x6a3a1a)); this.cyl(Pn, p.x + 0.35, y + h - H - 1.25, p.z, 0.2, 0.12, 0.5, 8, col(0xb08a3a)); }
   }
-  // a grandstand with a crowd at (x, z), len long; f: +1 the stand is south of the track (faces -z), -1 north
-  stand(x, z, len, f) {
-    const Pn = this.G.paint, T = this.T, tiers = 6, r = this.rnd, shirt = [0xe0262a, 0x2a86f0, 0xffd21e, 0x22b04a, 0xff7a1a, 0xf4f4f4, 0x8a4ad8, 0x1a1a1a].map(col), skin = [0xf1c8a0, 0xd8a070, 0x9a6a44, 0x6a4428].map(col);
-    for (let t = 0; t < tiers; t++) { const zz = z + f * (t * 1.0 + 0.5); this.box(Pn, x, 0, zz, len, 0.5 + t * 0.55, 1.0, 0, col(0x9aa0a8), null, col(T.seats[t % 2 ? 0 : 1])); }
-    this.box(Pn, x, 0, z + f * (tiers + 0.1), len, tiers * 0.55 + 2.4, 0.3, 0, col(0x6a7078));
-    // a striped canopy on posts, and bunting along its front edge
-    const ry = tiers * 0.55 + 3.4, rz = z + f * (tiers / 2 + 0.2);
-    for (let k = 0; k < len / 4; k++) this.box(Pn, x - len / 2 + 2 + k * 4, ry, rz, 4, 0.18, tiers + 1.6, 0, k % 2 ? col(T.canopy[0]) : col(T.canopy[1]));
-    for (let k = 0; k <= len / 11; k++) this.box(Pn, x - len / 2 + 0.5 + k * ((len - 1) / Math.ceil(len / 11)), 0, z + f * (tiers + 0.4), 0.2, ry, 0.2, 0, col(0x55585e));
-    const flagC = T.flags.slice(0, 5).map(col), fz = z - f * 0.5, nf = flagC.length;
-    for (let k = 0; k < len / 1.2; k++) { const px = x - len / 2 + 0.6 + k * 1.2, sag = 0.5 * Math.sin((k * 1.2 / len) * Math.PI); const a = V(px - 0.4, ry - sag, fz), b = V(px + 0.4, ry - sag, fz), c = V(px, ry - sag - 0.7, fz); this.tri(Pn, a, b, c, flagC[k % nf]); this.tri(Pn, a, c, b, flagC[k % nf]); }
-    // one solid block for the collision mesh
-    this.solid(x - len / 2, x + len / 2, z + f * tiers / 2 - tiers / 2, z + f * tiers / 2 + tiers / 2, tiers * 0.55);
-    for (let t = 0; t < tiers; t++) for (let i = 0; i < len * 0.75; i++) {
-      if (r() < 0.25) continue;
-      const px = x - len / 2 + 0.6 + r() * (len - 1.2), pz = z + f * (t * 1.0 + 0.55), py = 0.5 + t * 0.55, c = shirt[Math.floor(r() * shirt.length)], sk = skin[Math.floor(r() * skin.length)];
-      const stand = r() < 0.2 ? 0.25 : 0; // some are on their feet
-      this.box(Pn, px, py, pz, 0.46, 0.62 + stand, 0.3, 0, c);
-      this.box(Pn, px, py + 0.66 + stand, pz, 0.24, 0.26, 0.24, 0, sk, null, r() < 0.4 ? shirt[Math.floor(r() * 3)] : col(0x3a2a1c));
+  // one of pitstock.json's pieces, its paint in colour c, turned yaw about y (its nose, -z ahead, then points along (-sin yaw, -cos yaw))
+  put(geo, name, p, yaw, c) {
+    const S = stock(name), C = S.pal.map((h) => (h < 0 ? c : col(h))), cs = Math.cos(yaw), sn = Math.sin(yaw), at = (A, i, k) => V(A[i * 3] * k * cs + A[i * 3 + 2] * k * sn, A[i * 3 + 1] * k, -A[i * 3] * k * sn + A[i * 3 + 2] * k * cs);
+    for (let t = 0; t < S.i.length; t += 3) for (let q = 0; q < 3; q++) { const i = S.i[t + q]; geo.vert(at(S.v, i, 0.001).add(p), at(S.n, i, 1 / 127).normalize(), C[S.c[i]]); }
+  }
+  // a grandstand and its crowd at (x, z), len long; f: +1 the stand is south of the track (faces -z), -1 north. Six rows of benches with aisles between them, on scaffolding; rails round it; roof: a curved one, held from behind
+  stand(x, z, len, f, roof = true) {
+    const Pn = this.G.paint, T = this.T, tiers = 6, RISE = 0.55, steel = col(0x9aa2ab), dark = col(0x3c4148), tread = col(0x8d949c), at = (u, y, v) => V(x + u, y, z + f * v), beam = (a, b, r, c = steel, n = 5) => this.tube(Pn, a, b, r, r, n, c, false), floor = (t) => 0.5 + t * RISE;
+    const nA = Math.max(1, Math.round(len / 18)), aisles = Array.from({ length: nA }, (_, i) => -len / 2 + ((i + 0.5) * len) / nA), clear = (u, w = 0.62) => aisles.every((a) => Math.abs(u - a) > w), e = len / 2;
+    for (let t = 0; t < tiers; t++) {
+      this.box(Pn, x, 0, z + f * (t + 0.5), len, floor(t), 1, 0, dark, null, tread); let from = -e + 0.15; for (const a of [...aisles, null]) { const to = a === null ? e - 0.15 : a - 0.62, m = (from + to) / 2; const c = col(T.seats[t % 2]); this.box(Pn, x + m, floor(t) + 0.4, z + f * (t + 0.62), to - from, 0.06, 0.36, 0, c); for (let u = from + 0.5; u < to; u += 2.4) this.box(Pn, x + u, floor(t), z + f * (t + 0.62), 0.07, 0.4, 0.26, 0, steel); if (a !== null) from = a + 0.62; }
+      for (const a of aisles) { this.box(Pn, x + a, floor(t), z + f * (t + 0.86), 1.1, RISE / 2, 0.28, 0, tread); this.box(Pn, x + a, floor(t) + 0.002, z + f * (t + 0.05), 1.1, 0.03, 0.08, 0, col(0xf2c21e)); }
     }
+    // rails: along the front, up both sides, round the back
+    const rail = (a, b) => { const L = Math.max(1, Math.round(a.distanceTo(b) / 2)); for (const h of [0.55, 1.05]) beam(a.clone().setY(a.y + h), b.clone().setY(b.y + h), 0.03); for (let i = 0; i <= L; i++) { const p = a.clone().lerp(b, i / L); beam(p, p.clone().setY(p.y + 1.05), 0.03); } }, top = floor(tiers - 1);
+    { let from = -e; for (const a of [...aisles, null]) { const to = a === null ? e : a - 0.62; rail(at(from, 0.5, 0.05), at(to, 0.5, 0.05)); if (a !== null) from = a + 0.62; } } for (const s of [-e, e]) rail(at(s, 0.5, 0.05), at(s, top, tiers - 0.95)); 
+    this.box(Pn, x, 0, z + f * (tiers + 0.1), len, top + 1.75, 0.16, 0, col(0x6a7078)); // (its back wall, which the banners hang on)
+    for (const s of [-e, e]) for (let t = 1; t < tiers; t += 2) { beam(at(s, 0, t + 0.5), at(s, floor(t), t + 0.5), 0.05); if (t + 2 < tiers) beam(at(s * 1.001, 0.1, t + 0.5), at(s * 1.001, floor(t + 2), t + 2.5), 0.035); }
+    if (roof) { // ribs from behind it, out over the front; the sheets between them, striped, with a lip along the edge
+      const n = Math.max(2, Math.round(len / 9)), R = 9, P = (k) => { const w = k / R; return [tiers + 0.9 - w * (tiers + 2.1), top + 3.1 + 1.5 * Math.sin(w * 1.9)]; };
+      for (let i = 0; i <= n; i++) { const u = -e + 0.2 + (i * (len - 0.4)) / n, [v0, y0] = P(0); beam(at(u, 0, tiers + 0.55), at(u, y0, v0), 0.11, steel, 6); beam(at(u, 0, tiers + 2.2), at(u, y0 - 0.3, v0 + 0.05), 0.07); beam(at(u, top + 1, tiers + 0.62), at(u, P(4)[1] - 0.08, P(4)[0]), 0.06); for (let k = 0; k < R; k++) beam(at(u, P(k)[1] - 0.1, P(k)[0]), at(u, P(k + 1)[1] - 0.1, P(k + 1)[0]), 0.07); }
+      const m = Math.round(len / 3), C = T.canopy.map(col); for (let i = 0; i < m; i++) { const a = -e + (i * len) / m, b = -e + ((i + 1) * len) / m, c = C[Math.floor(i / 2) % 2], und = c.clone().multiplyScalar(0.55); for (let k = 0; k < R; k++) { const [v0, y0] = P(k), [v1, y1] = P(k + 1), o = V(0, v0 - v1, f * (y1 - y0) * 1).normalize(); if (o.y < 0) o.negate(); this.quad(Pn, at(a, y0, v0), at(b, y0, v0), at(b, y1, v1), at(a, y1, v1), c, null, o); this.quad(Pn, at(a, y0 - 0.06, v0), at(b, y0 - 0.06, v0), at(b, y1 - 0.06, v1), at(a, y1 - 0.06, v1), und, null, o.clone().negate()); } }
+      { const [v, y] = P(R); this.box(Pn, x, y - 0.32, z + f * v, len, 0.36, 0.07, 0, C[1]); }
+    }
+    // pennants on a line along the front
+    const flagC = T.flags.slice(0, 5).map(col), nf = flagC.length, step = 0.62, hy = roof ? top + 3.7 : 2.6, n = Math.floor(len / step), hang = (u) => hy - 0.55 * Math.sin((((u + e) / 9) % 1) * Math.PI);
+    if (!roof) for (let u = -e; u <= e + 0.01; u += 9) beam(at(u, 0, -0.4), at(u, hy + 0.05, -0.4), 0.04);
+    for (let k = 0; k < n; k++) { const u = -e + k * step, a = at(u, hang(u), roof ? -1.24 : -0.4), b = at(u + step, hang(u + step), roof ? -1.24 : -0.4), l = a.clone().lerp(b, 0.08), r = a.clone().lerp(b, 0.92), c = l.clone().lerp(r, 0.5).add(V(0, -0.5, 0.06 * Math.sin(k * 1.7))); this.tri(Pn, l, r, c, flagC[k % nf]); this.tri(Pn, l, c, r, flagC[k % nf]); }
+    this.solid(x - len / 2, x + len / 2, z + f * tiers / 2 - tiers / 2, z + f * tiers / 2 + tiers / 2, tiers * RISE); // (one solid block)
+    this.seated(x, z, len, f, tiers, floor, (u) => clear(u, 0.85));
+  }
+  // who sits there: a row of numbers each (kern/sited.h fans): where their feet are, which way they face, how tall (m), where they are in the movement and how fast they go through it, what they wear: shirt, trousers, skin, hair
+  seated(x, z, len, f, tiers, floor, clear) {
+    const r = this.rnd, of = (L) => L[Math.floor(r() * L.length)], T = this.T, team = [...T.flags, 0xf4f4f4, 0x1a1a1e], plain = [0xe9e7e2, 0x1d2a44, 0x7d8188, 0x2f5c9a, 0xa3262a, 0x9fb4c9, 0x3c5a3a, 0xdfe3ea, 0x111214, 0x41657e], legs = [0x23314d, 0x1a1b1e, 0x3b3e45, 0x2e3a5a, 0x5d6268, 0x3a5070], skin = [0xf1c8a8, 0xe0ac86, 0xc68a62, 0xa36a45, 0x7d4c2e, 0x5a3520], hair = [0x16110e, 0x2c1d14, 0x4a3020, 0x8c6a3e, 0xb89a68, 0x9a9a9a];
+    const n = Math.max(1, Math.round(len / 22)); for (let b = 0; b < n; b++) { const L = []; for (let t = 0; t < tiers; t++) for (let u = -len / 2 + 0.6; u < len / 2 - 0.5; u += 0.62) { if (Math.min(n - 1, Math.floor(((u + len / 2) / len) * n)) !== b || !clear(u) || r() < 0.24) continue; const p = this.W(V(x + u + (r() - 0.5) * 0.16, floor(t), z + f * (t + 0.6))); L.push(p.x, p.y, p.z, (f > 0 ? Math.PI : 0) + (r() - 0.5) * 0.5, 1.55 + r() * 0.32, r() * 40, 0.8 + r() * 0.45, r() < 0.55 ? of(team) : of(plain), of(legs), of(skin), r() < 0.3 ? of(team) : of(hair)); } this.fans.push(L); } // (hair in a team's colour: a cap)
   }
   // a floodlight tower at (x, z) aimed at `at` (park frame, default the centre), and its pool of light on the ground
   tower(x, z, f, at = V(0, 0, 0)) {
@@ -339,5 +348,5 @@ export class Site {
   }
 
   // the park as it is kept: { mesh: { material: shape }, coll: every triangle you can drive on (CollisionMesh.raw's 20 numbers each), boosts }
-  model() { const mesh = {}; for (const k in this.G) if (this.G[k].tris) { const g = this.G[k].geometry(); if (!['earth', 'sign', 'pool'].includes(k)) g.deleteAttribute('uv'); /* (paint has no picture) */ mesh[k] = weld(g); } return { mesh, coll: Float32Array.from(this.cm.raw), boosts: this.boosts }; }
+  model() { const mesh = {}; for (const k in this.G) if (this.G[k].tris) { const g = this.G[k].geometry(); if (!['earth', 'sign', 'pool'].includes(k)) g.deleteAttribute('uv'); /* (paint has no picture) */ mesh[k] = weld(g); } return { mesh, coll: Float32Array.from(this.cm.raw), boosts: this.boosts, ...(this.fans.length ? { fans: Float32Array.from(this.fans.flat()), blocks: this.fans.map((L) => L.length / 11) } : {}) }; }
 }

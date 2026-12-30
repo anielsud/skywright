@@ -23,7 +23,7 @@ struct Throng : Kit {
     for (int k = 0; k < R.n; k++) {
       Gang& g = R.p[k]; const Tile* t = k < n ? c->T + k : 0; const int m = t ? (int)t->n : 0; if (!m) { if (g.m.d) show(g.m.d, false); g.ver = 0; continue; } tiles++;
       if (g.ver != t->ver) {
-        g.ver = t->ver; if (!g.m.d) { const u32 i = g.m.mi = mi(mat::crowd_low); tex(i, cl::vat, tx[k & 1], NEAREST); put4(i, cl::vatK, walk); put(i, cl::reach, (float)c->L.reach); How h; h.cast = true; g.m.d = draw(ms[k & 1], i, h); }
+        g.ver = t->ver; if (!g.m.d) { const u32 i = g.m.mi = mi(mat::crowd_low); tex(i, cl::vat, tx[k & 1], NEAREST); put4(i, cl::vatK, walk); put(i, cl::reach, (float)c->L.reach); put(i, cl::lit, 0); How h; h.cast = true; g.m.d = draw(ms[k & 1], i, h); }
         Box b; for (int a = 0; a < 3; a++) { b.c[a] = (float)((t->box[a] + t->box[a + 3]) / 2) + (a == 1); b.h[a] = (float)((t->box[a + 3] - t->box[a]) / 2) + (a == 1 ? 1.5f : 1); } g.m.fill(*this, (const float*)(uptr)t->at, m, 0, 0, b, 4, cl::sgInstances);
       }
       show(g.m.d, on);

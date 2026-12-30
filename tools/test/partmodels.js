@@ -5,8 +5,8 @@ import * as THREE from 'three';
 import { describe, listen } from '../models/encode.mjs';
 listen(); /* (hears what each material is called: before any part is built) */
 const { M } = await import('../../src/materials.js'), { PARTS, PAINTS } = await import('../../src/parts.js'), { MODELS } = await import('../models/parts/index.mjs'), { modelIds } = await import('../../src/partModels.js');
-export const nodeSuite = { files: ['src/partModels.js', 'src/modelPack.js', 'kern/unpack.h', 'kern/inflate.cpp', 'src/*arts.js', 'src/partDetail.js', 'src/capsule.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/*.bin.gz', 'src/hangarEnv.js', 'tools/models/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/parks/*.mjs', 'src/placeModels.js', 'src/stuntPark.js', 'src/waterPark.js', 'src/collide.js', 'src/plantModels.js', 'src/floraBiome.js', 'src/world.js', 'src/realworld.js', 'tools/test/partmodels.js'], headless: true };
-export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'the capsule cabin', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'a failed download', cost: 1 }, { id: 'the packing', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, { id: 'the plants', cost: 2 }, { id: 'the airport', cost: 1 }, { id: 'the marinas', cost: 4, world: 'canyon' }, { id: 'the helipads', cost: 6, world: 'nyc' }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
+export const nodeSuite = { files: ['src/partModels.js', 'src/modelPack.js', 'kern/unpack.h', 'kern/inflate.cpp', 'src/*arts.js', 'src/partDetail.js', 'src/capsule.js', 'src/shapes.js', 'src/tubeFast.js', 'src/planeMaterials.js', 'src/materials.js', 'src/partMaterials.js', 'src/named.js', 'src/gunzip.js', 'assets/models/*.bin.gz', 'src/hangarEnv.js', 'tools/models/*.mjs', 'tools/people/*.mjs', 'tools/models/parts/*.mjs', 'tools/models/parks/*.mjs', 'src/placeModels.js', 'src/stuntPark.js', 'src/waterPark.js', 'src/collide.js', 'src/plantModels.js', 'src/floraBiome.js', 'src/world.js', 'src/realworld.js', 'tools/test/partmodels.js'], headless: true };
+export function cases() { return [{ id: 'the list', cost: 1 }, { id: 'the capsule cabin', cost: 1 }, { id: 'a 3D tool', cost: 1 }, { id: 'a failed download', cost: 1 }, { id: 'the packing', cost: 1 }, { id: 'the hangar', cost: 2 }, { id: 'the parks', cost: 2 }, { id: 'the spectators', cost: 3 }, { id: 'the plants', cost: 2 }, { id: 'the airport', cost: 1 }, { id: 'the marinas', cost: 4, world: 'canyon' }, { id: 'the helipads', cost: 6, world: 'nyc' }, ...Object.keys(MODELS).map((id) => ({ id, cost: 1 }))]; }
 const COLORS = [PAINTS[0] - 1, PAINTS[1] - 1, PAINTS[8] - 1]; // (a shade off the hangar's: in just the colour of its own trim a builder would join the two in one mesh)
 // two descriptions, the same but for rounding: where they part, or ''
 function apart(a, b, at = '') {
@@ -36,6 +36,27 @@ async function parksCase() {
     const { mesh, ...A } = PARKS[id]().model(), { meshes, coll, ...B } = parkModel(id), M = { ...meshes(), ...meshes('chute') }; B.coll = coll(); let w = apart(Object.keys(mesh).sort(), Object.keys(M).sort(), 'meshes');
     for (const k of Object.keys(A)) w ||= apart(ArrayBuffer.isView(A[k]) ? A[k] : JSON.parse(JSON.stringify(A[k])), B[k], k); for (const k in mesh) w ||= apart(all(mesh[k]), all(M[k]), k);
     out.push({ name: `${id}: the model is what tools/models/parks makes`, ok: !w, why: w || `${Object.keys(mesh).length} meshes, ${B.coll.length / 20} triangles to drive on` });
+  }
+  return out;
+}
+// the spectators in the parks' stands: the stored figures are what tools/people/fans.mjs makes, and move as a person can; everybody has a tier under their feet, room of their own, a bench's height of air where they sit, and is in just one block
+async function fansCase() {
+  const { bakeFans } = await import('../people/fans.mjs'), { fansModel, parkIds, parkModel } = await import('../models/placeModels.mjs'), out = [], add = (name, why, what) => out.push({ name, ok: !why, why: why || what }), i16 = (a) => new Int16Array(a.buffer, a.byteOffset, a.length);
+  const A = bakeFans(), B = fansModel(); let w = A.frames !== B.frames || A.levels.length !== B.levels.length ? `${A.frames} frames of ${A.levels.length} / ${B.frames} of ${B.levels.length}` : '', wild = '';
+  for (const [l, L] of A.levels.entries()) { const M = B.levels[l]; if (w) break; w = ['index', 'mat'].map((k) => apart(L[k], M[k], `figure ${l}, ${k}`)).find(Boolean) || ''; for (const k of ['pos', 'nor']) { const x = k === 'pos' ? i16(L[k]) : L[k], y = k === 'pos' ? i16(M[k]) : M[k]; if (x.length !== y.length) w ||= `figure ${l}, ${k}: ${x.length} long / ${y.length}`; for (let i = 0; i < x.length && !w; i++) if (Math.abs(x[i] - y[i]) > 1) w = `figure ${l}, ${k}[${i}] ${x[i]} / ${y[i]}`; }
+    const P = i16(M.pos), F = B.frames; for (let i = 0; i < P.length; i++) { const f = i % F, v = P[i] / 16384, d = Math.abs(P[i - f + ((f + 1) % F)] / 16384 - v), y = Math.floor(i / F) % 3 === 1; if (!(d < 0.5) || (y ? v < -0.06 || v > 1.45 : Math.abs(v) > 0.8)) wild ||= `figure ${l}: number ${i}: ${v}, ${d} on in a frame`; } }
+  add('the spectators: the figures are what tools/people/fans.mjs makes', w, A.levels.map((L) => L.tris).join(', ') + ' triangles'); add('the spectators: nobody flies apart, and the last frame runs into the first', wild, `${A.frames} frames`);
+  for (const id of parkIds()) {
+    const { fans, blocks, meshes } = parkModel(id); if (!fans) continue; const n = fans.length / 11, G = [], M = meshes(), cells = new Map(), at = (x, z) => `${Math.floor(x)},${Math.floor(z)}`; let bad = blocks.reduce((a, b) => a + b, 0) === n && n > 100 ? '' : `${n} people, ${blocks} in the blocks`;
+    for (const k of ['paint', 'near', 'far']) { const g = M[k]; if (!g) continue; const p = g.attributes.position.array, I = g.index.array; for (let i = 0; i < I.length; i += 3) { const [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3], y = p[a + 1]; if (Math.abs(p[b + 1] - y) > 0.01 || Math.abs(p[c + 1] - y) > 0.01) continue; const t = [p[a], p[a + 2], p[b], p[b + 2], p[c], p[c + 2], y]; G.push(t);
+      for (let x = Math.floor(Math.min(t[0], t[2], t[4])); x <= Math.max(t[0], t[2], t[4]); x++) for (let z = Math.floor(Math.min(t[1], t[3], t[5])); z <= Math.max(t[1], t[3], t[5]); z++) { const q = `${x},${z}`; if (!cells.has(q)) cells.set(q, []); cells.get(q).push(t); } } }
+    const over = (x, z) => (cells.get(at(x, z)) || []).filter(([ax, az, bx, bz, cx, cz]) => { const s = (x0, z0, x1, z1) => (x1 - x0) * (z - z0) - (z1 - z0) * (x - x0), a = s(ax, az, bx, bz), b = s(bx, bz, cx, cz), c = s(cx, cz, ax, az); return (a >= -1e-6 && b >= -1e-6 && c >= -1e-6) || (a <= 1e-6 && b <= 1e-6 && c <= 1e-6); }).map((t) => t[6]);
+    const seats = new Map(); for (let i = 0; i < n && !bad; i++) {
+      const r = fans.subarray(i * 11, i * 11 + 11), [x, y, z, yaw, h] = r, who = `person ${i} at ${[x, y, z].map((v) => v.toFixed(2))}`, Y = over(x + Math.sin(yaw) * 0.32, z + Math.cos(yaw) * 0.32); if (!r.every(Number.isFinite) || h < 1.4 || h > 2 || r[6] <= 0 || r.subarray(7).some((c) => c < 0 || c > 0xffffff || c % 1)) bad = `${who}: ${[...r]}`;
+      if (!Y.some((v) => Math.abs(v - y) < 0.03)) bad = `${who}: nothing under their feet (${Y.map((v) => v.toFixed(2))})`; else if (Y.some((v) => v > y + 0.03 && v < y + 1.45 * h)) bad = `${who}: something over their head`; if (!over(x, z).some((v) => v > y + 0.3 && v < y + 0.6)) bad ||= `${who}: no bench`;
+      const q = `${Math.round(z * 2)},${Math.round(y * 4)}`, S = seats.get(q) || seats.set(q, []).get(q); if (S.some((v) => Math.abs(v - x) < 0.4)) bad ||= `${who}: in somebody's lap`; S.push(x);
+    }
+    add(`${id}: everybody has a place in the stands`, bad, `${n} people in ${blocks.length} blocks`);
   }
   return out;
 }
@@ -146,7 +167,7 @@ async function packingCase() {
 export async function runCase(c) {
   if (c.id === 'a failed download') return failedCase(); if (c.id === 'the packing') return packingCase(); if (c.id === 'the capsule cabin') return cabinCase();
   if (c.id === 'the list') { const a = modelIds().sort().join(), b = Object.keys(MODELS).sort().join(), no = Object.keys(PARTS).filter((id) => !PARTS[id].build); return [{ name: 'every builder has its model, every model its builder', ok: a === b && !no.length, why: a === b ? no.join() : `${a} / ${b}` }]; }
-  if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase(); if (c.id === 'the parks') return parksCase(); if (c.id === 'the plants') return plantsCase(); if (c.id === 'the airport') return airportCase(); if (c.id === 'the marinas') return marinaCase(); if (c.id === 'the helipads') return helipadCase();
+  if (c.id === 'a 3D tool') return madeCase(); if (c.id === 'the hangar') return hangarCase(); if (c.id === 'the parks') return parksCase(); if (c.id === 'the spectators') return fansCase(); if (c.id === 'the plants') return plantsCase(); if (c.id === 'the airport') return airportCase(); if (c.id === 'the marinas') return marinaCase(); if (c.id === 'the helipads') return helipadCase();
   const bad = []; let n = 0;
   for (const color of COLORS) for (const detail of [0, 1, 2]) {
     const A = describe(PARTS[c.id].build(color, { detail }), color, (v) => v), B = describe(MODELS[c.id](color, detail), color, (v) => v), w = apart(turned(A.nodes), turned(B.nodes), 'node') || apart(A.geos, B.geos, 'shape'); n += A.nodes.length;

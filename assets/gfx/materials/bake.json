@@ -748,9 +748,9 @@
    "source": "gfx/materials/crew_low.mat"
   },
   "crowd_low": {
-   "bytes": 16714,
+   "bytes": 16788,
    "defines": {},
-   "hash": "e45e802ffca9af8129cbaf1e9d33846d946c47734e652760dc6ae384b4641a07",
+   "hash": "ee29b76ce87e75f7797908cec69f34b3a3808fc2fec0e36cc4edb28c3ab4f6cb",
    "source": "gfx/materials/crowd_low.mat"
   },
   "deck_low": {
