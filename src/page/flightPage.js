@@ -15,7 +15,9 @@ const LANDED = ['Butter! ', 'Nice landing! ', 'Firm landing. ', 'Ouch! '];
 
 // o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, featsModal, canvas, shot, reported(what) -> whether the app has sent it itself (the copy to try), counts (whether the game counts all of a start: the app), onOver, onBegan(flight, touch)
 export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, featsModal, canvas, shot, reported, counts = false, onOver = () => {}, onBegan = () => {} }) {
-  let flight = null, went = null, hudOn = true, onFoot = false, sky = 0, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on');
+  let flight = null, went = null, hudOn = true, onFoot = false, sky = 0, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on'), padOn = () => document.body.classList.contains('pad-on');
+  // what is told to do something, for the hands it is told to: fingers, a keyboard, or a controller by its own buttons' names
+  const by = (fingers, keys, pad) => (touchOn() ? fingers : padOn() ? pad((k) => controls.padName(k)) : keys);
   const say = (what, ...a) => link.do(`run.${what}`, ...a), now = (what, ...a) => { say(what, ...a); link.frame(); }; // (now: across at once, not with the next frame)
   // what is written over the picture is kept in the black box too
   hud.onMessage = (kind, text) => { if (link.P.run) say('note', kind === 'center' ? 1 : 0, String(text).slice(0, 400)); };
@@ -36,11 +38,13 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
 
   // ---- a flight's begun, its loading screen still up; and it's over
   link.on('run.began', (a, b, c, text) => {
-    flight = { place: flight?.place, ...JSON.parse(text) }; const on = touch(), metric = settings.units === 'metric'; onBegan(flight, on);
-    hud.center(startMessage(flight.kind, flight.start, { loc: placeName(flight.place), rwy: flight.rwy, site: flight.site, touch: on, stall: `${Math.round((flight.stall ?? Infinity) * (metric ? 3.6 : 1.944))} ${metric ? 'km/h' : 'kt'}` }), 3500); // (what to do first)
+    flight = { place: flight?.place, ...JSON.parse(text) }; const on = touch() && !padOn(), metric = settings.units === 'metric'; onBegan(flight, on);
+    hud.center(startMessage(flight.kind, flight.start, { loc: placeName(flight.place), rwy: flight.rwy, site: flight.site, touch: on, pad: padOn() && controls.padName('more'), stall: `${Math.round((flight.stall ?? Infinity) * (metric ? 3.6 : 1.944))} ${metric ? 'km/h' : 'kt'}` }), 3500); // (what to do first)
     audio.newFlight(flight.running, flight.no); audio.music(false); controls.setVehicle(...flight.vehicle); onFoot = false; hudOn = true;
     $('#flight-ui').style.display = ''; $('#hangar-ui').style.display = 'none'; controls.showTouch(on); controls.enabled = true; document.body.classList.toggle('touch-on', on); hud.show(true); hud.setTouch(on);
   });
+  // the controller taken up, or put down for a finger or a key: the touch controls make way for it, and come back
+  const hands = () => { if (!flight || !controls.enabled) return; const on = touch() && !padOn(); if (on === touchOn()) return; document.body.classList.toggle('touch-on', on); controls.showTouch(hudOn && on); hud.setTouch(on); };
   link.on('run.over', (again) => {
     if (upd.updatePending) { if (upd.isoOnly) location.reload(); else upd.reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
     if (upd.settingsRestart && upd.restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
@@ -51,17 +55,18 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   // ---- what's written over the picture: said by name, or whole
   const mine = () => ({ plane: 'PLANE', heli: 'HELI', rocket: 'ROCKET', car: 'CAR', bike: 'BIKE', boat: 'BOAT' })[flight?.kind] || 'RIDE', bringIt = () => `BRING MY ${mine()}`;
   const HINTS = {
-    'hint.bike': () => [touchOn() ? 'Bike: GAS to go, BRAKE to stop, stick to lean into turns. Full GAS for a wheelie! Hold SKID and steer to slide the back wheel.' : 'Bike: W go · S brake · A D lean and turn · full W for a wheelie, hard S for a stoppie · Space + steer to skid', 6000],
-    'hint.boat': () => [touchOn() ? 'Boat: GAS to go, BRAKE to slow down (keep holding it to reverse), stick to steer.' : 'Boat: W go · S slow down, hold to reverse · A D steer', 6000],
-    'hint.car': (real) => [(touchOn() ? 'Car: GAS to go, BRAKE to stop (keep holding it to reverse), stick to steer' : 'Car: W go · S brake, hold to reverse · A D steer · Space handbrake') + (real === 1 ? (touchOn() ? ' · HANDBRAKE + steer to drift!' : ' · Space + steer to drift!') : ''), 6000],
-    'hint.rocket': () => [touchOn() ? 'Rocket: full throttle to launch · the stick points the nose left/right/up/down on screen · the slider rolls' : 'Rocket: full throttle to launch · arrows / WASD point the nose left/right/up/down on screen · Q E roll', 6000],
+    'hint.bike': () => [by('Bike: GAS to go, BRAKE to stop, stick to lean into turns. Full GAS for a wheelie! Hold SKID and steer to slide the back wheel.', 'Bike: W go · S brake · A D lean and turn · full W for a wheelie, hard S for a stoppie · Space + steer to skid', (k) => `Bike: ${k('more')} to go, ${k('less')} to stop, left stick to lean into turns. Full ${k('more')} for a wheelie! Hold ${k('stop')} and steer to slide the back wheel.`), 6000],
+    'hint.boat': () => [by('Boat: GAS to go, BRAKE to slow down (keep holding it to reverse), stick to steer.', 'Boat: W go · S slow down, hold to reverse · A D steer', (k) => `Boat: ${k('more')} to go, ${k('less')} to slow down (keep holding it to reverse), left stick to steer.`), 6000],
+    'hint.car': (real) => [by('Car: GAS to go, BRAKE to stop (keep holding it to reverse), stick to steer', 'Car: W go · S brake, hold to reverse · A D steer · Space handbrake', (k) => `Car: ${k('more')} to go, ${k('less')} to stop (keep holding it to reverse), left stick to steer · ${k('stop')} handbrake`)
+      + (real === 1 ? by(' · HANDBRAKE + steer to drift!', ' · Space + steer to drift!', (k) => ` · ${k('stop')} + steer to drift!`) : ''), 6000],
+    'hint.rocket': () => [by('Rocket: full throttle to launch · the stick points the nose left/right/up/down on screen · the slider rolls', 'Rocket: full throttle to launch · arrows / WASD point the nose left/right/up/down on screen · Q E roll', (k) => `Rocket: hold ${k('more')} for full throttle · the left stick points the nose left/right/up/down on screen · ${k('yawLeft')} ${k('yawRight')} roll`), 6000],
     'hint.heli': (real) => [real === 2 ? 'Helicopter: throttle is the collective. Good luck!' : 'Helicopter: throttle to the middle to hover, more to climb'],
-    onFoot: () => [touchOn() ? 'On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.' : 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', 6000],
-    falling: () => [touchOn() ? 'You jumped! Stick forward to dive, sideways to turn. Tap PARACHUTE any time: it opens by itself near the ground.' : 'You jumped! W dives, A D turn. Space opens your parachute: it opens by itself near the ground.', 6000],
-    chute: () => [touchOn() ? 'Stick sideways to steer, forward to go down faster. Pull back just before you land!' : 'A D steer, W goes down faster. Hold S just before you land!', 5000],
-    splashed: () => [touchOn() ? `Splash! Tap ${bringIt()} to fly again, or swim to the shore.` : 'Splash! Press X to get your vehicle back, or swim to the shore with W A D.', 6000],
-    canGetOut: () => [touchOn() ? 'Tap GET OUT to climb out and walk around!' : 'Press X to climb out and walk around!', 4500],
-    canMend: () => [touchOn() ? 'Your vehicle is damaged: tap REPAIR to fix it!' : 'Your vehicle is damaged: press R to fix it!', 4500],
+    onFoot: () => [by('On foot! Stick to walk, push it all the way to run, JUMP to jump. GET IN next to your vehicle.', 'On foot! W A S D to walk, Shift to run, Space to jump, X next to your vehicle to get back in.', (k) => `On foot! Left stick to walk, ${k('run')} to run, ${k('jump')} to jump. ${k('exit')} next to your vehicle to get back in.`), 6000],
+    falling: () => [by('You jumped! Stick forward to dive, sideways to turn. Tap PARACHUTE any time: it opens by itself near the ground.', 'You jumped! W dives, A D turn. Space opens your parachute: it opens by itself near the ground.', (k) => `You jumped! Left stick forward to dive, sideways to turn. ${k('jump')} opens your parachute: it opens by itself near the ground.`), 6000],
+    chute: () => [by('Stick sideways to steer, forward to go down faster. Pull back just before you land!', 'A D steer, W goes down faster. Hold S just before you land!', () => 'Left stick sideways to steer, forward to go down faster. Pull back just before you land!'), 5000],
+    splashed: () => [by(`Splash! Tap ${bringIt()} to fly again, or swim to the shore.`, 'Splash! Press X to get your vehicle back, or swim to the shore with W A D.', (k) => `Splash! Press ${k('exit')} to get your vehicle back, or swim to the shore.`), 6000],
+    canGetOut: () => [by('Tap GET OUT to climb out and walk around!', 'Press X to climb out and walk around!', (k) => `Press ${k('exit')} to climb out and walk around!`), 4500],
+    canMend: () => [by('Your vehicle is damaged: tap REPAIR to fix it!', 'Your vehicle is damaged: press R to fix it!', (k) => `Your vehicle is damaged: press ${k('repair')} to fix it!`), 4500],
   };
   const toast = (t, kind = '') => hud.toast(t, kind), bad = (t) => toast(t, 'bad'), good = (t) => toast(t, 'good');
   // (a, b: its numbers; of: the part it's about)
@@ -69,9 +74,9 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     gearStays: () => toast('Can’t raise gear on the ground!'), gearDown: () => toast('Gear down'), gearUp: () => toast('Gear up'), flaps: (n) => toast(['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps full'][n]),
     smokeNone: () => toast('Add a Smoke Generator in the hangar for airshow smoke'), smokeOn: () => toast('Smoke on!'), smokeOff: () => toast('Smoke off'),
     stopFirst: () => toast('Stop first to get out'), landFirst: () => toast('Land first to get out!'), noRoom: () => bad('No room to get out here'), walkUp: () => toast('Walk up to it to get in'),
-    landed: () => good(touchOn() ? `Down safely! ${bringIt()} brings it to you` : 'Down safely! Press X to get your vehicle back'), roughLanding: () => bad('Ouch! Rough landing'), brought: () => good('Good as new!'),
+    landed: () => good(by(`Down safely! ${bringIt()} brings it to you`, 'Down safely! Press X to get your vehicle back', (k) => `Down safely! Press ${k('exit')} to get your vehicle back`)), roughLanding: () => bad('Ouch! Rough landing'), brought: () => good('Good as new!'),
     faceIt: () => toast('Walk up to it and face it to repair'), nothingToFix: () => toast('Nothing to fix!'),
-    fixed: (n) => { const h = $('#hint'); if (/REPAIR|press R/.test(h?.textContent || '')) h.classList.remove('show'); /* (the repair hint, done with) */ good(n ? `All fixed! ${n} part${n > 1 ? 's' : ''} back on` : 'All fixed!'); },
+    fixed: (n) => { const h = $('#hint'); if (/REPAIR|to fix it!/.test(h?.textContent || '')) h.classList.remove('show'); /* (the repair hint, done with) */ good(n ? `All fixed! ${n} part${n > 1 ? 's' : ''} back on` : 'All fixed!'); },
     birdHurt: (a, b, of) => bad(`Bird strike! ${of} damaged`), bird: () => bad('Bird strike!'), reentry: () => bad('Re-entry! The air is squeezed so hard it glows'),
     height: (k) => { if (k < 5) { toast(HEIGHTS[k], k === 4 ? 'good' : ''); return; } hud.center('SPACE!', 3500); good('You flew into space! Above the Kármán line, 100 km up'); },
     landing: (tenths, how) => toast(`${LANDED[how]}${(tenths / 10).toFixed(1)} m/s`, how < 2 ? 'good' : ''),
@@ -160,7 +165,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     }
     const el = document.getElementById('fps-meter'); if (el) { el.style.display = settings.showFps && R.state === FLIGHT ? '' : 'none'; if (settings.showFps) el.textContent = `${R.fps} fps · ${R.res}% res${R.lite ? ' · lite ' + R.lite : ''}`; }
   }
-  return { tell, draw, get flight() { return flight; }, get went() { return went; }, /* (went: what the flight was asked for with, { cfg, name: the vehicle's }) */ act: (n) => say('act', n), away: () => { if (S()?.state === FLIGHT && !S().why) { audio.silence(); now('away'); } }, pause: (on) => now('pause', +on),
+  return { tell, draw, hands, get flight() { return flight; }, get went() { return went; }, /* (went: what the flight was asked for with, { cfg, name: the vehicle's }) */ act: (n) => say('act', n), away: () => { if (S()?.state === FLIGHT && !S().why) { audio.silence(); now('away'); } }, pause: (on) => now('pause', +on),
     // a flight's words, as the player set it up; name: the vehicle's
     start(cfg, name) { went = { cfg, name }; course = `${cfg.location}:${name}`; now('start', LS.get('best', {})[course] ?? 0, JSON.stringify(cfg)); } };
 }
