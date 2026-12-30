@@ -12,7 +12,7 @@ import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 
 const NOTHING = 0, MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13; // (kern/run.h Sortie: what there is to do)
 const SKIP = 2, CAME = 4, LEFT = 8, FLIES = 16, DRAWN = 32; // (tick's bits)
-const TELLS = ['', 'loading', 'phase', 'ready', 'failed', 'began', 'over', 'menu', 'unmenu', 'ended', 'shot', 'say', 'put', 'station', 'best', 'tier', 'record', 'tunnel']; // (border/run.h RUN_TELLS)
+const TELLS = ['', 'loading', 'phase', 'ready', 'failed', 'began', 'over', 'menu', 'unmenu', 'ended', 'shot', 'say', 'put', 'station', 'best', 'tier', 'record', 'tunnel', 'feat']; // (border/run.h RUN_TELLS)
 const PHASES = ['load', 'world', 'setup', 'compile', 'frame', 'effects', 'settle'], KINDS = ['plane', 'heli', 'rocket', 'car', 'bike', 'boat'], REAL = ['arcade', 'pilot', 'sim'];
 export const TIERS = ['low', 'medium', 'high', 'ultra'];
 const WAITS = [null, 'early', 'layout', 'under', 'roads', 'trees', 'rocks', 'textures', 'cars', 'paint', 'world']; // (what a loading screen waits for: page/flightPage.js SETTLING)

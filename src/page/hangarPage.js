@@ -8,7 +8,7 @@ import { designKey, presetSlug, savedThumbs, storeThumb, stockThumbs, STOCK_SIZE
 import { $, clamp, cloneDesign, esc, ui } from './ui.js';
 
 // hangar: the page's hold on it (yard.js); thumbs(): the part pictures there are so far; state(): 'hangar', 'flight', ...; picture(design, opts): a vehicle's, drawn -> its address, or null (../thumbs.js renderThumb)
-export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, thumbs, picture, state, flightModal, settingsModal, helpModal, openTunnel }) {
+export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, thumbs, picture, state, flightModal, settingsModal, helpModal, featsModal, openTunnel }) {
   let activeCat = 'fuselage';
 
   function buildPalette() {
@@ -196,6 +196,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, th
   $('#btn-planes').addEventListener('click', () => { audio.init(); hangar.then(planesModal); });
   $('#btn-settings').addEventListener('click', () => settingsModal());
   $('#btn-help').addEventListener('click', () => helpModal());
+  $('#btn-feats').addEventListener('click', () => { audio.init(); featsModal(); });
   $('#btn-fly').addEventListener('click', () => { audio.init(); hangar.then(flightModal); });
   $('#btn-tunnel').addEventListener('click', () => hangar.then(openTunnel));
   $('#btn-toggle-left').addEventListener('click', () => document.body.classList.toggle('hide-left'));
