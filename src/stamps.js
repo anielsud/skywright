@@ -15,7 +15,7 @@ export const STAMPS = /* stamps */ {
   },
   "nyc": {
     "roadside": "5cc381c53200d8e64279e3d438681089:127ce35d:616a1c77:71297ff7",
-    "farcity": "466ef3ea"
+    "farcity": "537355b2"
   }
 } /* end */;
 export const wanted = (place, kind) => STAMPS[place]?.[kind]?.replaceAll(':', '-');
