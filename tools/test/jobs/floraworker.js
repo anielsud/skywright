@@ -24,7 +24,7 @@ export async function floraWorkerCheck(T, n = 12) {
     w.tell({ type: 'init', b: F.woods() }); // (the ground: the worker's one, as the game's workers get it, outer tiles too)
     for (const dense of [true, false]) {
       // (the page's cells and the worker's ground in the same task: a chunk going active between them would differ)
-      const cells = near(dense); if (!cells.length) continue; const page = cells.map((c) => { const { X, far } = fixedOf(F, c); return OWN.cell(WorldK.of(W), c, dense, X, far, tileOf(F, c)); }); w.ground(W);
+      const cells = near(dense); if (!cells.length) continue; const page = cells.map((c) => { const { X, far } = fixedOf(F, c); return OWN.cell(WorldK.of(W), c, c.level, X, far, tileOf(F, c)); }); w.ground(W);
       const r = await w.send(jobOf(F, cells.map((c) => c.k))); if (r.err) { T.check('the flora worker ran', false, r.err); return; } const outs = cellsOf(cells.length, r.bufs);
       let same = 0, back = 0; const bad = [];
       outs.forEach((o, i) => {

@@ -29,7 +29,7 @@ export class GroveK {
   plan(x, z, dense, far, street) { M.E.grPlan(this.p, x, z, dense, far, street); }
   redo(x0, z0, x1, z1) { M.E.grRedo(this.p, x0, z0, x1, z1); }
   clear() { M.E.grClear(this.p); }
-  cellAt(k) { const o = O(); return { k, ci: o[0], cj: o[1], key: o[0] + ',' + o[1], d: o[2], dense: !!o[3], only: !!o[4], no: !!o[5] }; }
+  cellAt(k) { const o = O(); return { k, ci: o[0], cj: o[1], key: o[0] + ',' + o[1], d: o[2], level: o[3], dense: !!o[3], only: !!o[4], no: !!o[5] }; }
   // the next to make; null: none; undefined: again (some only moved with their ground)
   next() { const k = M.E.grNext(this.p); return k >= 0 ? this.cellAt(k) : k === -1 ? null : undefined; }
   sent(k, job) { M.E.grSent(this.p, k, job); }
