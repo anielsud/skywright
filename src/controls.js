@@ -1,21 +1,19 @@
 // The on-screen controls as they look (stick, throttle, rudder, pedals, buttons), and what only the page can hear: keys, fingers on them, the gamepad, the device's tilt. All of it goes to the game
 // (link.js, `input`), where it's made into the flight's controls (kern/controls.h); what comes back is where the knobs are, and the presses a key made.
 import { link as theLink } from './link.js';
+import { layoutOf, pads, table, told } from './padMap.js';
 
 export const KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 's', 'a', 'd', 'q', 'e', 'Shift', 'r', '=', '+', 'Control', 'f', '-', 'b', ' ', 'g', 'v', 'c', 'p', 'Escape', 'h', 'm', 'l', '`', 'x', 'Enter', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']; // (kern/controls.h Key)
 export const ACTS = ['gear', 'flaps', 'camera', 'smoke', 'pause', 'hud', 'map', 'lights', 'debug', 'jump', 'exit', 'repair']; // (Act)
 export const ROLES = ['stick', 'throttle', 'rudder', 'gas', 'brake', 'handbrake']; // (Role: an element's data-touch)
 const DOWN = 0, MOVE = 1, UP = 2, CANCEL = 3, OWN = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'g', 'v', 'c', 'p', 'Escape', 'h', 'm', 'l', '`', 'x', 'Enter']); // (keys the browser mustn't also act on)
 
-// gamepads: the browser reports one only after its first button press (gamepadconnected), so there's nothing to poll before
-let PADS = 0;
-if (typeof window !== 'undefined') { window.addEventListener('gamepadconnected', () => PADS++); window.addEventListener('gamepaddisconnected', () => { PADS = Math.max(0, PADS - 1); }); }
 export class Controls {
   // onAction: a press (a button here, or a key, as the game reads it); wake: called inside a key's own event (sound can only start there); pressed: a key's press, which the game has done already
-  constructor(root, onAction, { link = theLink, wake = null, pressed = null } = {}) {
-    this.root = root; this.onAction = onAction; this.link = link; this.wake = wake;
+  constructor(root, onAction, { link = theLink, wake = null, pressed = null, settings = null } = {}) {
+    this.root = root; this.onAction = onAction; this.link = link; this.wake = wake; this.settings = settings;
     this.vehicle = 'plane'; this.mode = 'stick'; this.inverted = false; // mode: stick | tilt
-    this.enabled = false; this.up = false; this.fingers = ROLES.map(() => new Set()); this.looking = new Set(); this.lying = []; this.drawn = ''; this.padSent = '0';
+    this.enabled = false; this.up = false; this.fingers = ROLES.map(() => new Set()); this.looking = new Set(); this.lying = []; this.drawn = ''; this.padSent = '0'; this.padIs = null; this.by = []; this.choosing = false; // (choosing: Settings is asking which button does something: the game hears none of them)
     link.on('input.act', (n) => (pressed || this.onAction)(ACTS[n]));
     window.addEventListener('keydown', (e) => this.key(e, true));
     window.addEventListener('keyup', (e) => this.key(e, false));
@@ -88,12 +86,16 @@ export class Controls {
       if (s !== this.lying[role]) { this.lying[role] = s; this.send('area', role, ...v); }
     });
   }
-  // once a frame of the page's, before the link's: the gamepad, if anything on it has changed
+  // once a frame of the page's, before the link's: the controller, if anything on it has changed
   poll() {
-    if (!this.enabled || !(PADS > 0 || this.padSent !== '0')) return; // (polled only once one has connected: the call costs every frame, #469)
-    let gp = null; for (const g of (PADS > 0 && navigator.getGamepads ? navigator.getGamepads() : [])) if (g) { gp = g; break; }
-    const v = gp ? [1, gp.axes[0] || 0, gp.axes[1] || 0, gp.axes[2] || 0, gp.buttons[0]?.value || 0, gp.buttons[6]?.value || 0, gp.buttons[7]?.value || 0, gp.buttons.reduce((m, b, i) => (b.pressed && i < 32 ? m + 2 ** i : m), 0)] : [0, 0, 0, 0, 0, 0, 0, 0], s = gp ? v.join() : '0';
-    if (s !== this.padSent) { this.padSent = s; this.send('pad', ...v); }
+    if (!this.enabled || !(pads.count > 0 || this.padSent !== '0')) return;
+    const q = this.choosing ? null : pads.read(); if (q && q.id !== this.padIs) this.layout(q.id);
+    const v = q ? told(q, this.by) : null, s = v ? v.join() : '0'; if (s !== this.padSent) { this.padSent = s; v ? this.send('pad', 1, ...v) : this.send('pad', 0); }
+  }
+  // what each of its buttons does: when another controller is picked up, and when Settings has changed it
+  layout(id = this.padIs) {
+    if (id == null || !this.up) return; const L = layoutOf(this.settings, id); this.padIs = id; this.by = table(L);
+    this.by.forEach((by, what) => this.send('bind', what, by)); this.send('padHow', L.dead, +L.over);
   }
   // and after it: the knobs where the game says they are
   draw() {

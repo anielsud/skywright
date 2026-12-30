@@ -3,6 +3,7 @@ import { CHANGELOG } from '../changelog.js';
 import { ANDROID_APP, androidBrowser } from './appOffer.js';
 import { kindOf, isLand } from './words.js';
 import { ui } from './ui.js';
+import { padHtml, padPage } from './padPage.js';
 
 
 // autoTier(): as it is now. changed(key): the game's told that one of its settings is another; game: what it has of them ({ lacks: those that do nothing here, threads: how many Auto takes }: ../gameHere.js, ../linkApp.js)
@@ -29,6 +30,7 @@ export function settingsPage({ hangar, LS, settings, analytics, audio, changed, 
     <label class="lbl">Touch steering</label><div class="chips"><button data-cm="stick" class="${settings.controlMode === 'stick' ? 'on' : ''}">On-screen stick</button><button data-cm="tilt" class="${settings.controlMode === 'tilt' ? 'on' : ''}">Tilt the tablet</button></div>
     <label class="lbl">On-screen controls</label><div class="chips">${['auto', 'on', 'off'].map((t) => `<button data-t="${t}" class="${settings.touch === t ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
     <label class="check"><input type="checkbox" id="inv" ${settings.invert ? 'checked' : ''}> Invert pitch (push stick forward / up-arrow to climb)</label>
+    ${padHtml()}
     <label class="lbl">Sound</label>
     <label class="check"><input type="checkbox" id="callouts" ${settings.callouts ? 'checked' : ''}> Voice callouts (altitude on landing, stall, pull up)</label>
     <div class="mixer">${[['master', 'Volume'], ['engines', 'Engines'], ['world', 'Wind & world'], ['fx', 'Effects'], ['music', 'Music']].map(([k, n]) =>
@@ -39,7 +41,7 @@ export function settingsPage({ hangar, LS, settings, analytics, audio, changed, 
     <div class="update-row"><button id="upd">Check for updates</button><button id="wn">What’s new</button><span id="upd-status"></span></div>
     ${androidBrowser() ? `<p class="version" style="text-align:left"><a href="${ANDROID_APP}">Get the Skywright app for Android</a> (Android 13 or newer; full screen, works offline, updates itself)</p>` : ''}
     <div class="modal-foot"><button data-close class="primary">Done</button></div>`, '', onClose);
-    const el = m.el;
+    const el = m.el; padPage(el, { settings, controls, save: () => LS.set('settings', settings) });
     const pick = (attr, key, after) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { settings[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); LS.set('settings', settings); analytics.capture('setting_changed', { setting: key, value: settings[key] }); after?.(); }));
     pick('q', 'quality', () => { changed('quality'); applyQuality(); });
     el.querySelector('#upd').addEventListener('click', () => updateNow(el.querySelector('#upd-status')));
@@ -75,7 +77,7 @@ ${isLand(kindOf(hangar.stats)) ? `<h4>Drive — keyboard</h4>
   <tr><td>Shift / Ctrl, R / F, 1–0</td><td>Throttle</td></tr><tr><td>B</td><td>Brakes</td></tr><tr><td>G</td><td>Gear up/down</td></tr><tr><td>V</td><td>Flaps</td></tr><tr><td>Space</td><td>Airshow smoke</td></tr><tr><td>C</td><td>Change camera</td></tr><tr><td>H</td><td>Hide HUD (photo mode)</td></tr><tr><td>Esc / P</td><td>Pause</td></tr></table>
   <p><b>Cars:</b> W / ↑ gas, S / ↓ brake (keep holding to reverse), A D steer, Space handbrake. On a tablet: the GAS and BRAKE pedals, and the stick steers.<br><b>Rockets:</b> the stick points the nose left, right, up or down on the screen; Q E (or the slider) roll.</p>
   <h4>Fly — tablet</h4><p>Left thumb: throttle lever and rudder slider. Right thumb: the stick (pull down to climb). Or switch on <b>Tilt the tablet</b> in Settings. Drag the sky to look around; pinch to zoom.</p>
-  <h4>Gamepad</h4><p>Left stick flies, right stick X is rudder, triggers set throttle, A brakes, B gear, X flaps, Y camera, LB smoke.</p>
+  <h4>Game controller</h4><p>Left stick: fly, steer or walk. Right stick: look around (press it to look straight ahead). Right trigger: gas or more power; left trigger: brake, reverse or less power. LB RB: rudder. A: brakes, handbrake, or jump on foot. B: gear. X: smoke, or repair on foot. Y: get in or out. View: camera. Menu: pause. D-pad: lights (up), flaps (down), map (left), instruments (right). Settings has the list, and changes any of them.</p>
   <h4>Tips</h4><p>Take off around the stall speed shown in the hangar. In Simulator mode, land gently (under ~3 m/s sink) or your gear will snap! Sailplanes can ride rising air under cumulus clouds and along sunny ridges.</p>
   <h4>Credits</h4><p>Voice callouts use the open-source Piper voice "joe". Engines, wind, tyres, weather, nature and crash sounds are real recordings from <a href="https://freesound.org" target="_blank" rel="noopener">Freesound</a>: <a href="assets/sfx/CREDITS.md" target="_blank" rel="noopener">sound credits</a>. Music: “Easy Lemon”, “Floating Cities” and “Heroic Age” by Kevin MacLeod (incompetech.com), licensed under <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Walking and running are motion capture from the <a href="http://mocap.cs.cmu.edu" target="_blank" rel="noopener">CMU Graphics Lab Motion Capture Database</a> (created with funding from NSF EIA-0196217).</p>
   <p>Crew helmets: “space helmet” by J4747 and “Fox X Supreme Helmet” by Muhammad Seno Aji (Sketchfab, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>); “Motorcycle helmet - racing helmet” by ramyouny (Sketchfab). Simplified and recoloured.</p>
