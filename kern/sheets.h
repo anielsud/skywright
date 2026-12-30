@@ -10,6 +10,7 @@
 #pragma once
 #include "pen.h"
 #include "squares.h"
+#include "groundShade.h"
 namespace game {
 struct Sheets : Kit {
   // what the page fills in each frame (src/gfx/layers/squares.js, in this order): the photograph's numbers, the near picture's place and the far
@@ -24,7 +25,7 @@ struct Sheets : Kit {
   enum { NEAR_PIC, FAR_PIC, LAND, STRIP = 4, LAND_STRIP, NMI, GROUPS = STRIP }; // (LAND: + these two: the land round a city, in a city's index (squares.h Slot 16): it looks as a place that is no city does, but paved where the land cover says so. What is one mesh is a draw for each of the GROUPS it has)
   struct Banks { u32 mesh, d[GROUPS]; u64 in, now; }; // (in, now: which sides of which squares it has, is to have: 4 bits a square)
   struct Joint { u32 mesh, d[GROUPS], uid[ALL], from[ALL], count[ALL], in, now; u8 sort[ALL]; i32 miss, had, still, owed; u8 live; Banks b; };
-  Feed now, was; One* at; Joint* js; squares::Slot* of; i32 n, ja, jc, jn, jm, laid, first, drawn, tris; u32 kinds, landKinds, mis[NMI], blank, rock; bool paved, mixed; Row<Rim> rims; i32 rimOf, seen, banked; // (banked: how many times a joint's banks have been laid; seen: the count of changes of what is drawn, + 1, that the sides are of)
+  Feed now, was; One* at; Joint* js; squares::Slot* of; i32 n, ja, jc, jn, jm, laid, first, drawn, tris; u32 kinds, landKinds, mis[NMI], blank, rock; bool paved, mixed; Row<Rim> rims; GroundShade* gs; i32 rimOf, seen, banked; // (banked: how many times a joint's banks have been laid; seen: the count of changes of what is drawn, + 1, that the sides are of)
 
   // a place that is no city: its surfaces as its baked roads had them (streets, scene.h): the colour, and how much of which grain (+ 2 the gravel's, + 4 the slabs', + 6 slabs laid one by one)
   // Its tunnels (TUBE, FLOOR, LAMP) are lit as those roads' were, by the day and not from within as New York's are: glow
@@ -39,6 +40,13 @@ struct Sheets : Kit {
     namespace P = par::squares_low; const Feed& f = now; const u32* pic = far ? f.far : f.hi;
     put3(m, P::satSun, f.sun); put4(m, P::sat, f.sat); put4(m, P::satCliff, f.cliff); put4(m, P::satWB, f.wb); put4(m, P::satHiR, far ? f.farR : f.hiR); for (int k = 0; k < 9; k++) put4(m, P::rockK + k, f.rock[k]);
     put4(m, P::far, f.fade); put(m, P::lamp, f.light[0]); put3(m, P::coverR, f.cover); tex(m, P::tDet, f.grain[0], f.grain[1]); tex(m, P::satHi, pic[0], pic[1]); tex(m, P::coverTex, f.land[0], f.land[1]); if (strip) return; if (land && mixed) { tex(m, P::satFar, f.far[0], f.far[1]); put4(m, P::satFarR, f.farR); } if (land) { tex(m, P::tGravel, f.gravel[0], f.gravel[1]); tex(m, P::tSlab, f.slabs[0], f.slabs[1]); tex(m, P::gTables, rock, NEAREST); put4(m, P::sTile, f.hills); tex(m, P::shadowTex, f.shade[0], f.shade[1]); if (!mixed) { const bool c = f.close[0] != 0; static const float NIL[4] = {}; tex(m, P::tClose, c ? f.close[0] : f.hi[0], c ? f.close[1] : f.hi[1]); put4(m, P::closeR, c ? f.closeR : NIL); put(m, P::closeK, f.closeK); } } if (paved && !f.light[1]) tex(m, P::paveA, f.pave[0], f.pave[1]);
+  }
+  // the buildings' shade: what was drawn of it (scene.h shades), to the renderer; and where it lies. None where shadows are cast
+  void shades(bool lost) {
+    if (!gs) return; GroundShade& g = *gs; if (lost) g.tex = 0; if (!kinds) return;
+    if (!g.tex) { g.tex = texture(GroundShade::PX, GroundShade::PX, RG8); u8* z = azero<u8>(GroundShade::PX * GroundShade::PX * 2); texels(g.tex, GroundShade::PX, GroundShade::PX, z, GroundShade::PX * GroundShade::PX * 2); for (int k = 0; k < NMI; k++) if (mis[k]) tex(mis[k], par::squares_low::shadeTex, g.tex, LINEAR | REPEAT); g.was[0] = -1; if (g.ready) { g.ready = false; memset(g.t, 0, sizeof g.t); g.full = false; g.nTo = 0; } g.ready = true; }
+    for (int k = 0; k < g.nTo; k++) { const auto& r = g.to[k]; texelsAt(g.tex, r.k % GroundShade::N * GroundShade::T, r.k / GroundShade::N * GroundShade::T, GroundShade::T, GroundShade::T, r.px, sizeof r.px); } g.nTo = 0;
+    if (differ(g.K, g.was, 4)) { memcpy(g.was, g.K, 16); for (int k = 0; k < NMI; k++) if (mis[k]) put4(mis[k], par::squares_low::shadeK, g.K); }
   }
   void start() {
     using namespace squares; first = 1; paved = now.pave[0] != 0; kinds = texture(NLOOK, 2, RGBA32F); float* t = anew<float>(NLOOK * 8);
@@ -137,14 +145,14 @@ struct Sheets : Kit {
     }
   }
   // what it keeps of its own, let go of
-  void room() { for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
+  void room() { hfree(gs); gs = 0; for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
   void frame(bool on) {
     const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; }
     if (of != Q.s || n != m) { if (!lost) { for (int k = 0; k < n; k++) clear(at[k]); for (int j = 0; j < jn * jm; j++) { part(js[j]); unbank(js[j].b); } } room(); seen = 0; at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m;
       ja = cell(Q.a0); jc = cell(Q.c0); jn = m ? cell(Q.a0 + Q.na - 1) - ja + 1 : 0; jm = m ? cell(Q.c0 + Q.nc - 1) - jc + 1 : 0; js = (Joint*)halloc(jn * jm * sizeof(Joint) + 16); memset((void*)js, 0, jn * jm * sizeof(Joint)); }
     if (now.hi[0] && now.far[0] && now.land[0] && now.grain[0] && (!(now.light[1] || MAP.has & 16) || (now.gravel[0] && now.slabs[0] && now.shade[0]))) {
       if (!kinds) start(); if (first || differ((const float*)&now, (const float*)&was, sizeof now / 4)) { if (now.light[1] || mixed) rocks(); for (int k = 0; k < NMI; k++) if (mis[k]) look(mis[k], k >= STRIP, k < STRIP && k & 1, now.light[1] || ofLand(k)); was = now; first = 0; }
-      join(); for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; J.now = J.b.now = 0; J.miss = 0; J.live = 0; }
+      shades(lost); join(); for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; J.now = J.b.now = 0; J.miss = 0; J.live = 0; }
       const bool turned = seen != Q.ver + 1; seen = Q.ver + 1; drawn = tris = 0; for (int k = 0; k < n; k++) {
         const squares::Slot& s = Q.s[k]; One& o = at[k]; if (!s.f && !s.n && !o.uid && !o.rimmed) continue; if (turned) o.need = ends(k); const i32 a = Q.a0 + k % Q.na, c = Q.c0 + k / Q.na, A = cell(a), C = cell(c); Joint& J = js[(C - jc) * jn + A - ja]; const int e = (c - C * SIDE) * SIDE + a - A * SIDE; const bool has = s.f && J.uid[e] == s.f->uid; J.live |= has;
         const squares::Drawn D = s.shown == 1 && s.n && o.uid == s.n->uid ? squares::Drawn{s.n, true} : squares::drawn(s); const squares::Head* h = D.h; o.on = 0; if (!h) { if (o.uid || o.rimmed) clear(o); continue; }
