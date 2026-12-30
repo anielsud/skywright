@@ -69,11 +69,11 @@ struct Mixer {
     switch (name) {
       // recordings, several of each, varied in pitch so that no two sound the same
       case PL_IMPACT: { const double r = 0.8 + a.roll() * 0.4; if (P <= 0.6) { shot(one(SC_crash_small_1, SC_crash_small_2, SC_crash_small_3), 0.9 * P, r, 0, d); break; }
-        shot(one(SC_crash_metal, SC_crash_big_2, SC_crash_big_3), 0.55 * P, r, 0, d); shot(SC_boom, 0.25 * P, 1.1 + 0.3 * a.roll(), 0, d); const double q = 0.9 + a.roll() * 0.25; shot(SC_debris_small, 0.2 * P, q, 0.12, d); break; }
+        shot(one(SC_crash_metal, SC_crash_big_2, SC_crash_big_3), 0.95 * P, r, 0, d); shot(SC_boom, 0.35 * P, 1.1 + 0.3 * a.roll(), 0, d); const double q = 0.9 + a.roll() * 0.25; shot(SC_debris_small, 0.2 * P, q, 0.12, d); break; }
       case PL_CRACK: { const double r = 1 + a.roll() * 0.3, q = 1.1 + a.roll() * 0.3; shot(SC_debris_small, 0.2 * P, r, 0, d); shot(one(SC_crash_small_1, SC_crash_small_2, SC_crash_small_3), 0.25 * P, q, 0, d); break; }
-      case PL_GLASS: { const double r = 0.9 + a.roll() * 0.25; shot(one(SC_glass, SC_bld_glass_1, SC_bld_glass_2), 0.35, r, 0, d); break; }
-      case PL_EXPLOSION: { const double r = 0.85 + a.roll() * 0.2, q = 0.8 + a.roll() * 0.2; shot(one(SC_explosion, SC_explosion_2, SC_explosion_3), 0.55, r, 0, d); shot(SC_boom, 0.5, q, 0, d); shot(SC_debris_big, 0.2, 1, 0.35, d); break; }
-      case PL_STEP: { const double r = 0.92 + a.roll() * 0.16; shot(footfall(ground), 0.16 * P, r, 0, d); break; } // (p: how hard, running ~1)
+      case PL_GLASS: { const double r = 0.9 + a.roll() * 0.25; shot(one(SC_glass, SC_bld_glass_1, SC_bld_glass_2), 0.7, r, 0, d); break; }
+      case PL_EXPLOSION: { const double r = 0.85 + a.roll() * 0.2, q = 0.8 + a.roll() * 0.2; shot(one(SC_explosion, SC_explosion_2, SC_explosion_3), 1.4, r, 0, d); shot(SC_boom, 0.8, q, 0, d); shot(SC_debris_big, 0.2, 1, 0.35, d); break; }
+      case PL_STEP: { const double r = 0.92 + a.roll() * 0.16; shot(footfall(ground), 0.42 * P, r, 0, d); break; } // (p: how hard, running ~1)
       case PL_CHIRP: { const double r = 0.95 + a.roll() * 0.2; shot(one(SC_tyre_chirp, SC_tyre_chirp_2, SC_tyre_chirp_3), 0.38 * P, r); break; }
       case PL_SPLASH: { const double r = 0.85 + a.roll() * 0.3; shot(P < 0.5 ? one(SC_splash_small_1, SC_splash_small_2) : one(SC_splash, SC_splash_2, SC_splash_3), 0.85 * hi(P, 0.35), r, 0, d); break; }
       case PL_GEAR: { const double lv = lever(SC_sw_gear, 0.24, 0.18); shot(SC_gear_motor, 0.32, 1, lv); shot(SC_bump_2, 0.6, 0.7, 3.6 + lv); shot(SC_bump_3, 0.35, 0.9, 3.66 + lv); break; } // (the lever, the motor, the locks)
