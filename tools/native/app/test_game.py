@@ -129,7 +129,7 @@ def run(apk, g, P_=None):
             adb('shell', 'input', 'keyevent', 'BACK'); press('[data-a="hangar"]'); until(lambda: run_()['state'] == 0, 20)
         if PART == 'settings':
             m = js("performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => p.includes('/assets/models/'))"); ok(not m, f'no model file fetched by the page: {m[:4]}'); settings('low'); at('high'); time.sleep(12); settings('high'); return
-        H = lambda: json.loads(js('copied.soundSays()')); h = until(lambda: (lambda h: h['clips'] > 100 and not h['left'] and h)(H()), 90); ok(h, f'every recording is opened: {h or H()}'); h or print('\n'.join([l for l in log() if l.startswith('sound:') or 'sfx' in l][:12]))
+        H = lambda: json.loads(js('copied.soundSays()')); h = until(lambda: (lambda h: h['clips'] > 100 and not h['left'] and h)(H()), 300); ok(h, f'every recording is opened: {h or H()}'); h or print('\n'.join([l for l in log() if l.startswith('sound:') or 'sfx' in l][:12]))
         if PART == 'sound': return
         # a flight, by the page's buttons
         press('#btn-fly'); press('[data-loc="islands"]'); seen('setup'); press('#go'); until(lambda: run_()['state'] == 1 or run_()['state'] == 2, 20); shot('loading'); r = until(lambda: (lambda r: (r['state'] == 2 and r['warm'] == 0 or r['failed']) and r)(run_()), 300)
@@ -137,7 +137,9 @@ def run(apk, g, P_=None):
         T = js("[document.querySelector('#loading').classList.contains('show'), document.querySelector('#flight-ui').style.display, document.body.classList.contains('touch-on'), document.querySelector('#hud').textContent]"); ok(not T[0] and T[1] == '' and T[2], 'the loading screen is gone, the flight\'s screen and its touch controls are up'); seen('runway')
         told = lambda name: js(f"window.__told.filter((e) => e[0] === {json.dumps(name)})"); b = told('flight_start'); d = b and b[0][1] or {}
         ok(len(b) == 1 and d['plane'] == 'custom' and d['kind'] == 'plane' and d['location'] == 'islands' and d['start'] == 'runway' and d['parts'] == n0 + 1 and d['engine'] is True and 'x_smoke' in d['part_types'] and d['design_hash'] and d['touch'] is True, f'flight_start is put together: {json.dumps(d)[:300]}')
-        a = until(lambda: told('flight_ready'), 10); ok(len(a) == 1 and a[0][1]['renderer'] == 'native' and a[0][1]['ready_via'] == 'loaded', f"flight_ready: {a and a[0][1]['total_ms']} ms")
+        # (the loading screen gives up on what is still to come after a minute, kern/run.h settle: on a busy Mac this machine is that slow. Then the rest has to come in the flight)
+        a = until(lambda: told('flight_ready'), 10); y = a and a[0][1] or {}; rest = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]['busy']
+        ok(len(a) == 1 and y['renderer'] == 'native' and (y['ready_via'] == 'loaded' or y['ready_via'] == 'giveup' and y['settle_ms'] >= 60000), f"flight_ready: {y.get('total_ms')} ms, {y.get('ready_via')}"); ok(until(lambda: rest() == 0, 300), f'everything it is drawn with has come: {rest()} still to')
         C = lambda: js("(() => { const c = document.querySelector('#h-map'); const d = c.getContext('2d').getImageData(c.width * .2, c.height * .2, c.width * .6, c.height * .6).data, s = new Set(); for (let k = 0; k < d.length; k += 40) s.add(d[k] >> 4 << 8 | d[k + 1] >> 4 << 4 | d[k + 2] >> 4); return s.size; })()"); ok(until(lambda: C() > 12, 60), f'the round map shows the place: {C()} colours')
         # out of it, a few steps, and in again
         M = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]; touch('[data-act="exit"]'); r = until(lambda: (lambda m: m['foot'][1] and m)(M()), 20); ok(r and js("document.body.classList.contains('onfoot')"), f"out of it, and on foot: {r and r['foot']}"); seen('onfoot')

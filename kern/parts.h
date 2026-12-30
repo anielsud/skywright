@@ -19,13 +19,13 @@ namespace placed {
 enum { SOLID = 1, BREAKS = 2, HANGS = 4, LAMP = 8, SIGNAL = 16, TREE = 32, FLOOR = 64, FACE = 128 }; // (FLOOR: stood on, and no wall to who drives or walks; FACE: a sign's panel, 1 x 1 m before its stretch)
 static const int QUADS = 3, CELLS = 64; static const double CELL_M = 50, UNIT_M = 1 / 160.0;
 struct Kind { char name[16]; float rgb[3], rough, metal, lit; };
-struct Part { char name[24]; i16 lo[3], hi[3]; float face[3], thin, near, mid, lamp[3]; u16 at[3], n[3], box, boxes; u8 flags, age, more, run; i32 with; }; // (tools/bake/parts.cpp Out)
+struct Part { char name[24]; i16 lo[3], hi[3]; float face[3], thin, near, mid, lamp[3]; u16 at[3], n[3], box, boxes; u8 flags, age, more, run; i32 with; }; // (tools/bake/parts.cpp Out; age 'w': an opening in the pavement with stairs in it, lamp how wide and long it is and how high its edge: boards.h well)
 struct Vtx { i16 x, y, z, kind; i8 n[4]; };
 struct Lib { u32 mark, kinds, parts, clusters, boxes, quads, kindZ, partZ;
   const Kind* kind() const { return (const Kind*)(this + 1); } const Part* part() const { return (const Part*)(kind() + kinds); } const Vtx* vtx() const { return (const Vtx*)(part() + parts); } const i16* box() const { return (const i16*)(vtx() + clusters * QUADS * 4); }
   u32 bytes() const { return (u32)sizeof(Lib) + kinds * (u32)sizeof(Kind) + parts * (u32)sizeof(Part) + clusters * QUADS * 4 * (u32)sizeof(Vtx) + ((boxes * 12 + 3) & ~3u); } };
 struct Place { u16 q[8]; u16 part; u8 run, down; u32 tag; u8 from, to, near, mid; }; // (q: x, y, z in 1/160 m from the square's corner and base; turn; stretch across, up, along in 1/1000; rise. run: 0 alone, 1 one of a run, 2 a whole run in one. tag: a signal's head and square, + 1. from, to: the bands it is drawn in, near before band `near`, far before `mid`)
-// a sign's face: its panel w x h cm, its colour (0 green, white, yellow, black, red, blue, 6 a yellow diamond), n marks from at on; a mark: kind (t text, s shield, a arrow, r bar, n no entry, o one way), its middle from the panel's (cm, y up), how high (or long) and wide,
+// a sign's face: its panel w x h cm, its colour (0 green, white, yellow, black, red, blue, 6 a yellow diamond), n marks from at on; a mark: kind (t text, s shield, a arrow, r bar, n no entry, o one way, c a subway line's disc: a which colour), its middle from the panel's (cm, y up), how high (or long) and wide,
 // a: an arrow's degrees from up, which way a one way goes, whose shield; its text: len letters from text on
 struct Board { u16 w, h; u8 colour, pad; u16 n; u32 at; };
 struct Mark { i16 x, y; u16 size, width, text; i16 a; u8 kind, len; u16 pad; };
