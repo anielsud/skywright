@@ -31,7 +31,7 @@ const disk = new Map(), read = (u) => { const f = String(u).split('?')[0]; let b
 // the page round it: files that come when told to, workers that answer when told to; said: all that was asked, in order. gone(file): 404, or false
 function around(said, gone = () => false) {
   const files = [], mail = [], hands = [], before = globalThis.fetch; let i = 0;
-  globalThis.fetch = (u, o) => { if (!/assets\/real\/nyc\/(squares|round)\//.test(String(u))) return before(u, o); /* (a layer's picture, or the like) */ said.push(`file ${String(u).split('?')[0]}`); return new Promise((yes) => { files.push(() => { const no = gone(String(u)); yes(no ? { ok: false, status: 404, url: u } : { ok: true, status: 200, url: u, arrayBuffer: async () => { const b = read(u); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }, text: async () => read(u).toString(), json: async () => JSON.parse(read(u)) }); }); }); };
+  globalThis.fetch = (u, o) => { if (!/assets\/real\/nyc\/squares\//.test(String(u))) return before(u, o); /* (a layer's picture, or the like) */ said.push(`file ${String(u).split('?')[0]}`); return new Promise((yes) => { files.push(() => { const no = gone(String(u)); yes(no ? { ok: false, status: 404, url: u } : { ok: true, status: 200, url: u, arrayBuffer: async () => { const b = read(u); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }, text: async () => read(u).toString(), json: async () => JSON.parse(read(u)) }); }); }); };
   globalThis.Worker = class { constructor() { this.i = i++; this.run = new Runner(); hands.push(this); } terminate() {}
     postMessage(m, tr = []) { const big = (a) => (a ? `${a.byteLength}${a.byteLength < 4e6 ? ':' + hash(a) : ''}` : '-'); said.push(`worker ${this.i} ${KINDS[m.kind]} ${big(m.b)} ${m.ext.map((a) => big(unnamed(a))).join(' ')}`); const o = structuredClone(m, { transfer: tr }); if (m.kind === GROUND) { const r = this.run.run(GROUND, o.b, o.ext); if (r.end) throw new Error(r.why); return; } mail.push([this, o]); }
     take(m) { const r = this.run.run(m.kind, m.b, m.ext); this.onmessage({ data: { n: m.n, r: { ...r, ms: 0 }, kd: m.kd, tq: 0, ts: 0, te: 0, wb: 0, wbk: {}, wbn: {}, wn: 0 } }); } };
@@ -41,7 +41,7 @@ function around(said, gone = () => false) {
 function unnamed(a) { if (!a || a.byteLength < 128 || new Uint32Array(a.buffer || a, a.byteOffset || 0, 1)[0] !== 0x32515357) return a; const b = new Uint8Array(a.buffer || a, a.byteOffset || 0, a.byteLength).slice(); new Uint32Array(b.buffer)[30] = 0; return b; }
 // the squares of a World made anew
 function placed(world, start) {
-  const index = JSON.parse(read('assets/real/nyc/squares.json')); delete index.round.m; /* (m: what the game makes itself, no file: suite bare) */ world.squares = null; const Q = (world.squares = Squares.of(world, { index, dir: 'assets/real/nyc/squares/' })); Q.into(WorldK.of(world).E); Q.update(start[0], 20, start[1]); return Q;
+  const index = JSON.parse(read('assets/real/nyc/squares.json')); world.squares = null; const Q = (world.squares = Squares.of(world, { index, dir: 'assets/real/nyc/squares/' })); Q.into(WorldK.of(world).E); Q.update(start[0], 20, start[1]); return Q;
 }
 // the way: over the squares nearest that place, out over it, and back
 function wayOf(world) {
@@ -59,10 +59,10 @@ async function lost(world, ok) {
     const r = { why: Q.broken?.message || '', at, ready, lost: Q.lost.length, told: told.slice(), tries }; Q.dispose(); delete globalThis.Worker; streamPool(); globalThis.fetch = page.before; page.end(); return r;
   };
   const all = await run({}); ok('all of them there: the first view comes, nothing said', all.ready > 0 && !all.why && !all.told.length, `${all.ready}; ${all.why}; ${all.told[0]}`);
-  const first = (d) => [...all.tries.keys()].find((k) => k.includes(d)), near = first('/squares/n/'), land = first('/round/n/'), named = (r, f) => r.why.includes(f) && r.ready < 0;
+  const first = (d) => [...all.tries.keys()].find((k) => k.includes(d)), near = first('/squares/n/'), outside = JSON.parse(read('assets/real/nyc/squares.json')).land, land = (() => { const L = new Set(); for (let i = 0; i < outside.length; i += 2) L.add(`/squares/n/${outside[i]}_${outside[i + 1]}.gz`); return [...all.tries.keys()].find((k) => [...L].some((e) => k.endsWith(e))); })(), named = (r, f) => r.why.includes(f) && r.ready < 0;
   for (const [what, f] of [['a square\'s', near], ['one\'s of the land round the city', land]]) { if (!f) { ok(what, false, 'none was asked for'); continue; } let r = await run({ gone: (u) => u.includes(f) }); ok(`${what} missing: the load is stopped, the file named`, named(r, f), `${f}: ${r.why || 'not stopped'}, ready ${r.ready}`);
     r = await run({ down: (k) => (k === f ? 2 : 0) }); ok(`${what} not come twice: it is asked for again, and the load goes on`, !r.why && r.ready > 0 && r.tries.get(f) === 3, `${r.why}; ready ${r.ready}, asked ${r.tries.get(f)} times`);
     r = await run({ down: (k) => (k === f ? 99 : 0) }); ok(`${what} never: stopped after three`, named(r, f) && r.tries.get(f) === 3, `${r.why}; asked ${r.tries.get(f)} times`); }
-  { const r = await run({ gone: (u) => /(squares|round)\/[nf]/.test(u), late: all.ready + 1, frames: all.ready + 40 }); ok('missing in flight: said, not stopped', !r.why && r.ready > 0 && r.told.length > 0, `${r.why}; ${r.told.length} said`); }
+  { const r = await run({ gone: (u) => /squares\/[nf]/.test(u), late: all.ready + 1, frames: all.ready + 40 }); ok('missing in flight: said, not stopped', !r.why && r.ready > 0 && r.told.length > 0, `${r.why}; ${r.told.length} said`); }
   console.error = said;
 }

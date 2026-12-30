@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.529.0', items: [
+    "New Jersey and the towns around New York City have much better roads: real junctions, bridges, tunnels, road signs and railways.",
+    "You no longer bump into invisible walls beside New York's buildings.",
+  ] },
   { v: '1.528.0', items: [
     "Jump out! You always wear a parachute now: leave any vehicle in the air (X, or the JUMP OUT button), dive and turn as you fall, open your parachute, steer it down, then get your vehicle back with one button. Rivers and lakes are back in the Android app, and planes with a tail wheel no longer break it at the start.",
   ] },

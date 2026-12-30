@@ -71,7 +71,7 @@ static bool nearRoad(double x, double z, double d) { // (ground.js nearRoadIn)
 }
 // within d of a road's tarmac: of a city's new ground's own where that is, not the old net's points (elsewhere the new ground was made of that net's roads: its tracks and paths too)
 static bool byRoad(double x, double z, double d) {
-  if (!MAP.on || !squares::here(x, z) || squares::country(x, z)) return P.ni && P.start[P.ni * P.nj] && nearRoad(x, z, d);
+  if (!MAP.on || squares::oldNet(x, z)) return P.ni && P.start[P.ni * P.nj] && nearRoad(x, z, d);
   static const double Q[13][2] = {{0, 0}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}, {.7071, .7071}, {-.7071, .7071}, {.7071, -.7071}, {-.7071, -.7071}, {.5, 0}, {0, .5}, {-.5, 0}, {0, -.5}}; for (const double* q : Q) if (roadway(surfAt(x + q[0] * d, z + q[1] * d))) return true; return false;
 }
 // what covers a mapped place there: 0 bare (a city: paved), 1 no trees, 2.. forest; -1: past the map, or a place without
@@ -203,7 +203,7 @@ static void grass(int ci, int cj, const double* cc) {
     if (u < smooth(0.1, -0.6, cl) * 0.6) continue;
     const double h = heightAt(x, z); if (h < wl + 0.6 || h > WDS.gSnow + 40) continue;
     if (1 - 3 / hyp3(heightAt(x + 3, z) - h, 3, heightAt(x, z + 3) - h) > 0.42) continue;
-    if ((road && (!MAP.on || !squares::here(x, z) || squares::country(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && pavingAt((float)x, (float)z))) continue;
+    if ((road && (!MAP.on || squares::oldNet(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && pavingAt((float)x, (float)z))) continue;
     if (MAP.on && squares::here(x, z) && (paved(surfAt(x, z)) || paved(surfAt(x + SPREAD, z)) || paved(surfAt(x - SPREAD, z)) || paved(surfAt(x, z + SPREAD)) || paved(surfAt(x, z - SPREAD)))) continue; // (the new ground's roads and walks aren't where the old ones are)
     const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.95 + u * 0.35; double c[3];
     for (int q = 0; q < 3; q++) { double a = cc[q], b = cc[6 + q]; a += (cc[3 + q] - a) * fx; b += (cc[9 + q] - b) * fx; a += (b - a) * fz; a *= ms; c[q] = a + (WDS.straw[q] - a) * sa; }

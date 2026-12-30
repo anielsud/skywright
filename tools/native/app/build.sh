@@ -36,8 +36,16 @@ else
 # the copy of the site packed with the app: the page's own files and the whole manifest (tools/manifest.py), stamped as a deploy is
 python3 tools/manifest.py . --seed "$T/assets/seed" --stamp "$(git rev-parse --short=7 HEAD),$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 sed "s/@GAME@/$([ "${NATIVE_GAME:-}" = 1 ] && echo true || echo false)/; s/@PLAYERS@/$([ "${PLAYERS:-}" = 1 ] && echo true || echo false)/" "$D/real/Cfg.java" > "$T/Cfg.java"; JAVA="$T/Cfg.java"; DEFS="$DEFS -DSKY_REAL"; MANIFEST="$D/real/AndroidManifest.xml"
-# (the copy to try: also the stored files the live site hasn't yet, which the app would otherwise stop for)
-if [ -n "$TRY" ]; then git diff --name-only --diff-filter=AM origin/main -- assets | while read -r f; do mkdir -p "$T/assets/seed/$(dirname "$f")"; cp "$f" "$T/assets/seed/$f"; done; fi
+# (the copy to try: also what the live site can't give it, which the app would otherwise stop for: the stored files it hasn't yet, and the old ones that are now in a pack it hasn't)
+if [ -n "$TRY" ]; then git diff --name-only --diff-filter=AM origin/main -- assets | while read -r f; do mkdir -p "$T/assets/seed/$(dirname "$f")"; cp "$f" "$T/assets/seed/$f"; done
+  curl -fsSL https://anielsud.github.io/skywright/assets/manifest.json -o "$T/live.json"; python3 - "$T/live.json" "$T/assets/seed" <<'END'
+import json, os, shutil, sys
+live, to = {p[0] for p in json.load(open(sys.argv[1]))['packs']}, sys.argv[2]; now = json.load(open(to + '/assets/manifest.json'))
+for f in now['files']:
+    o = os.path.join(to, f[0])
+    if f[3] >= 0 and now['packs'][f[3]][0] not in live and os.path.exists(f[0]) and not os.path.exists(o): os.makedirs(os.path.dirname(o), exist_ok=True); shutil.copy(f[0], o)
+END
+fi
 if [ -n "$TRY" ]; then sed 's/package="com.anielsud.skywright"/package="com.skywright.trial"/; s/android:label="Skywright"/android:label="Skywright Trial"/' "$MANIFEST" > "$T/AndroidManifest.xml"; MANIFEST="$T/AndroidManifest.xml"
   sed -i.0 '/String updates(/s/return "[^"]*"/return ""/' "$T/Cfg.java"; rm "$T/Cfg.java.0"
   if [ -n "${REPORT:-}" ]; then sed -i.0 "s|REPORT = \"\"|REPORT = \"$REPORT\"|" "$T/Cfg.java"; rm "$T/Cfg.java.0"; sed -i.0 's/<application /<application android:usesCleartextTraffic="true" /' "$MANIFEST"; rm "$MANIFEST.0"; DEFS="$DEFS -DSKY_REC"; fi

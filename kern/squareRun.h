@@ -31,7 +31,7 @@ struct Going;
 struct Bare { void* self; bool (*made)(void* self, int a, int c); bool (*points)(void* self, int a, int c); u8* (*give)(void* self, OnePlace* home, int a, int c, const u8* z, u32 n, u32* bytes); void (*end)(void* self); bool calm; }; // (calm: bare.h CALM)
 static Row<Going*>& goings() { static Row<Going*> L; return L; } // (those there are, for a file that comes)
 struct Going {
-  i32 who, sea, nNames, gen, lib, libTries; u32 libId; bool was, gone, inl; game::queue::JobQueue* q; double libAgain, toldX, toldZ, t0, readyAt; Row<Ask1> out; Row<Held1> done, held; Row<Ear> ears; const char *names, *off, *dir, *id, *libNo, *rdir, *rid; // (who: the page's side, 0 none; lib: 0 none, 1 on its way, 2 in, 3 lost; was: the first view has been in; done: opened, not put in yet; dir: where its files are; id, libNo: which bake's; rdir, rid: the same of the land round a city, whose library of parts is the one for both; empty: there is none)
+  i32 who, sea, nNames, gen, lib, libTries; u32 libId; bool was, gone, inl; game::queue::JobQueue* q; double libAgain, toldX, toldZ, t0, readyAt; Row<Ask1> out; Row<Held1> done, held; Row<Ear> ears; const char *names, *off, *dir, *id, *libNo; // (who: the page's side, 0 none; lib: 0 none, 1 on its way, 2 in, 3 lost; was: the first view has been in; done: opened, not put in yet; dir: where its files are; id, libNo: which bake's)
   double opened, bytes, ways, parts, putMs;
   bool hasTold; char broken[300], why[160]; Bare bed; OnePlace* home; bool ledged; i32 fine; // (ledged: its fine ground is in its squares; bed: none but where the ground is bare; home: whose ground, 0 not told yet; fine: the cliffs are full, 2: far off too, points.h File::fine)
   int find(int a, int c, int far) const { for (int k = 0; k < out.n; k++) if (out.p[k].a == a && out.p[k].c == c && out.p[k].far == far) return k; return -1; }
@@ -43,8 +43,8 @@ struct Going {
   static int num(char* o, int k, int v, int most) { char d[12]; int m = 0; u32 u = v < 0 ? 0u - (u32)v : (u32)v; do d[m++] = (char)('0' + u % 10); while (u /= 10); if (v < 0) d[m++] = '-'; while (m && k < most - 1) o[k++] = d[--m]; o[k] = 0; return k; }
   bool dots(int a, int c, int far) const { return bed.points && (far == 0 || far == 1) && bed.points(bed.self, a, c); }
   int path(char* o, int most, int a, int c, int far, bool rest = false) const {
-    const bool pt = dots(a, c, far); const Slot* s = far < 0 ? 0 : slot(a, c); const bool round = rdir && *rdir && (far < 0 || (s && s->is & (far == 2 ? 128 : 64)));
-    int k = add(o, 0, round ? rdir : dir, most); if (far < 0) k = add(o, k, "parts", most); else { const char lv[3] = {pt ? rest ? 'd' : 'g' : "nftp"[far], '/', 0}; k = num(o, add(o, num(o, add(o, k, lv, most), a, most), "_", most), c, most); } return add(o, add(o, k, pt ? ".bin?v=" : ".gz?v=", most), far < 0 ? libNo : round ? rid : id, most);
+    const bool pt = dots(a, c, far);
+    int k = add(o, 0, dir, most); if (far < 0) k = add(o, k, "parts", most); else { const char lv[3] = {pt ? rest ? 'd' : 'g' : "nftp"[far], '/', 0}; k = num(o, add(o, num(o, add(o, k, lv, most), a, most), "_", most), c, most); } return add(o, add(o, k, pt ? ".bin?v=" : ".gz?v=", most), far < 0 ? libNo : id, most);
   }
   u32 ask(int a, int c, int far, bool rest = false) { static u32 n = 0; const u32 i = FILES_AT | (n = (n + 1) & 0xffffff) << 4; char p[200]; path(p, 200, a, c, far, rest); game::Aside s; fileAsk(i, p, far < 0 || far == 1 ? 1 : 0.5); return i; }
   void lose(int a, int c, int far) { char s[300]; add(s, add(s, path(s, 300, a, c, far), ": ", 300), why, 300); if (readyAt < 0 && !broken[0]) memcpy(broken, s, sizeof s); tell(DS_LOST, a, c, far < 0 ? 3 : far, (double)(uptr)s); }
@@ -57,7 +57,7 @@ struct Going {
       if (!e.first && !e.far && fine) { e.first = b; e.nFirst = n; const i32 a = e.a, c = e.c; const u32 id = ask(a, c, 0, true); if (const int q = find(a, c, 0); q >= 0) out.p[q].id = id; return true; }
       if (e.first) { u8* w = (u8*)halloc(e.nFirst + n + 8); memcpy(w, e.first, e.nFirst); memcpy(w + e.nFirst, b, n); hfree(e.first); hfree(b); b = w; n += e.nFirst; e.first = 0; }
       if (n >= 44) { const i32 f = fine; memcpy(b + 40, &f, 4); } e.z = b; e.n = n; if (e.far && bed.calm) { e.bare = true; return true; } /* (shaded as the place's own heights are) */ if (e.far) send(k); else { nears(); pump(); } return true; } // (40: points.h File::fine)
-    e.z = b; e.n = n; if (bed.give && e.far < 2) if (const Slot* s = slot(e.a, e.c); s && s->is & 16) { e.bare = true; return true; } if (e.far) send(k); else { nears(); pump(); } return true;
+    e.z = b; e.n = n; if (bed.give && e.far < 2) { e.bare = true; return true; } if (e.far) send(k); else { nears(); pump(); } return true;
   }
 
   // ---- the parts' library, before any of their files
@@ -88,7 +88,7 @@ struct Going {
 
   // ---- opened by a worker
   void send(int k) {
-    Ask1& e = out.p[k]; areset(); game::Parcel P; P.open(1, 32); const Slot* s = slot(e.a, e.c); const i32 I[5] = {e.a, e.c, e.far, s && s->is & 16 ? (i32)BED : sea, nNames}; P.put(0, I, 5); game::crew::Sent* x = anew<game::crew::Sent>(2); x[0] = {(uptr)e.z, e.n, 0, 0}; const bool over = !e.far && s && s->f; if (over) x[1] = {(uptr)s->f, s->f->stand, 0, 0};
+    Ask1& e = out.p[k]; areset(); game::Parcel P; P.open(1, 32); const Slot* s = slot(e.a, e.c); const i32 I[5] = {e.a, e.c, e.far, sea, nNames}; P.put(0, I, 5); game::crew::Sent* x = anew<game::crew::Sent>(2); x[0] = {(uptr)e.z, e.n, 0, 0}; const bool over = !e.far && s && s->f; if (over) x[1] = {(uptr)s->f, s->f->stand, 0, 0};
     int job = inl ? 0 : q->ask(gen, {1, 0, 1000000, 0, -1, 0}, p_clock()); const bool here = !job; if (here) job = game::crew::here(); e.job = job; const game::crew::Post o = {here ? -1 : q->worker(job), job, JOB_SQUARE, 0, (uptr)P.b, (uptr)P.at, (uptr)x, over ? 2u : 1u}; const int end = game::crew::post(o); if (here) answered(job, end);
   }
   // its answer: the square, kept from here on, or why it can't be opened
@@ -133,9 +133,9 @@ using squares::Going;
 // a file of theirs has come, or hasn't (placeFiles.h ldFile); one nobody waits for any more is let go of
 static void squares::fileIn(u32 id, int state, u8* b, u32 n) { AtHome h; game::crew::There t(&NOWHERE); auto& L = squares::goings(); for (int k = L.n; k--;) if (L.p[k]->file(id, state, b, n)) return; hfree(b); }
 // a World's squares begun, the index in (squareIndex, squareReach). who: the page's side (doors.js), 0 none; q: the workers' queue, 0: none. names, off: texts of the parts' names (partLibrary), none: no parts; where: a line each: the folder its
-// files are in, the bake's name, the library's, the folder of the land round a city, its bake's name (none: empty): all kept from here on
+// files are in, the bake's name, the library's: all kept from here on
 EX(sqNew) Going* sqNew(int who, game::queue::JobQueue* q, int sea, int nNames, const char* names, const char* off, char* where) {
-  AtHome s; Going* G = (Going*)halloc(sizeof(Going)); memset((void*)G, 0, sizeof *G); G->who = who; G->q = q; G->sea = sea; G->nNames = nNames; G->names = names; G->off = off; G->inl = !q; if (q) G->start(); G->t0 = p_clock(); G->readyAt = -1; const char** L[5] = {&G->dir, &G->id, &G->libNo, &G->rdir, &G->rid}; char* p = where; for (const char** l : L) { *l = p; while (*p && *p != '\n') p++; if (*p) *p++ = 0; } squares::goings().push(G); if (names) G->library(); return G;
+  AtHome s; Going* G = (Going*)halloc(sizeof(Going)); memset((void*)G, 0, sizeof *G); G->who = who; G->q = q; G->sea = sea; G->nNames = nNames; G->names = names; G->off = off; G->inl = !q; if (q) G->start(); G->t0 = p_clock(); G->readyAt = -1; const char** L[3] = {&G->dir, &G->id, &G->libNo}; char* p = where; for (const char** l : L) { *l = p; while (*p && *p != '\n') p++; if (*p) *p++ = 0; } squares::goings().push(G); if (names) G->library(); return G;
 }
 EX(sqRun) void sqRun(Going* G, double x, double y, double z, int all, int here) { G->run(x, y, z, all, here || !G->q); }
 EX(sqHome) void sqHome(Going* G, OnePlace* p) { G->home = p; } // (whose ground its bare squares are made of, once that is built)

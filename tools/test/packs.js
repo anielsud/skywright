@@ -5,7 +5,7 @@
 // Files gzipped in their packs: which are, that what is kept is the file, a broken one, a device that already has all, and the code from before (fixtures/packs_before_zip.js) against the same site.
 import { execFileSync } from 'node:child_process'; import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join, dirname } from 'node:path'; import { fileURLToPath } from 'node:url'; import { gzipSync, gunzipSync } from 'node:zlib'; import { createHash } from 'node:crypto';
 export const nodeSuite = { files: ['src/packs.js', 'src/packWorker.js', 'src/predownload.js', 'tools/manifest.py', 'tools/test/packs.js', 'tools/test/fixtures/packs_before_zip.js'], headless: true };
-export const cases = () => [{ id: 'the site' }, { id: 'launch and after' }, { id: 'no network' }, { id: 'a square asked for' }, { id: 'the land round a city' }, { id: 'zipped' }, { id: 'the code from before' }, { id: 'early' }];
+export const cases = () => [{ id: 'the site' }, { id: 'launch and after' }, { id: 'no network' }, { id: 'a square asked for' }, { id: 'what only a tool reads' }, { id: 'zipped' }, { id: 'the code from before' }, { id: 'early' }];
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), SQ = 'assets/real/nyc/squares/';
 const text = (p, more = '') => `${p}${more} `.repeat(40);
 const hash = (b) => createHash('sha1').update(b).digest('hex').slice(0, 12), noise = (n) => Buffer.concat(Array.from({ length: Math.ceil(n / 20) }, (_, i) => createHash('sha1').update(`${i}`).digest())).subarray(0, n); // (what gzip can't make smaller)
@@ -30,9 +30,9 @@ export async function runCase(c) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(why) }), S = site(), was = { fetch: globalThis.fetch, caches: globalThis.caches };
   const { Packs, Later, storeOf, siteBytes } = await import('../../src/packs.js');
   try {
-    if (c.id === 'the land round a city') { /* tools/bake/squares_index.mjs --round: its squares are packed as the city's are, far ones after the launch; what only a tool reads of a place on squares (tools/realworld, tools/bake/ground.sh) is not on the site's list */
-      const R = 'assets/real/nyc/round/', own = [R + 'n/30_0.gz', R + 'f/30_0.gz', R + 't/0_0.gz', R + 'parts.gz'], tools = ['roads.bin.gz', 'roads.json', 'cliff.bin.gz'].map((f) => 'assets/real/nyc/' + f); for (const p of [...own, ...tools, 'assets/real/nyc/roadside.bin.gz']) S.put(p); S.put('assets/real/nyc/squares.json', JSON.stringify({ v: 3, every: true, round: { all: true } }));
-      S.run('--site'); const M = S.man(), F = new Map(M.files.map((q) => [q[0], q])), later = (p) => JSON.stringify(M.packs[F.get(p)?.[3]] ?? null); ok('its squares are on the site, in packs only', own.every((p) => F.has(p) && !existsSync(join(S.dir, p)))); ok('what only a tool reads is not in the list, the rest of the place is', !tools.some((p) => F.has(p)) && F.has('assets/real/nyc/roadside.bin.gz') && F.has('assets/real/nyc/osm.json'), tools.filter((p) => F.has(p))); ok("a far block's ground comes apart from the launch's", later(own[0]) !== later(own[3]), [later(own[0]), later(own[3])]);
+    if (c.id === 'what only a tool reads') { /* what only a tool reads of a place on squares (tools/realworld, tools/bake/ground.sh) is not on the site's list */
+      const tools = ['roads.bin.gz', 'roads.json', 'cliff.bin.gz'].map((f) => 'assets/real/nyc/' + f); for (const p of [...tools, 'assets/real/nyc/roadside.bin.gz']) S.put(p); S.put('assets/real/nyc/squares.json', JSON.stringify({ v: 3, every: true }));
+      S.run('--site'); const M = S.man(), F = new Map(M.files.map((q) => [q[0], q])); ok('what only a tool reads is not in the list, the rest of the place is', !tools.some((p) => F.has(p)) && F.has('assets/real/nyc/roadside.bin.gz') && F.has('assets/real/nyc/osm.json'), tools.filter((p) => F.has(p)));
       return out;
     }
     if (c.id === 'the site') {
