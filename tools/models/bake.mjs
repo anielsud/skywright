@@ -76,7 +76,7 @@ export async function bakePlants() {
   F.start(); for (const [k, g] of Object.entries(cover())) H.cover[k] = kept(g);
   for (const id of PLACES) {
     const L = plantsOf(id); H.plants[id] = L.map((P) => ({ ...P, forms: {} }));
-    for (const form of ['plain', 'lean', '1', '2', '3']) { F.start(); L.forEach((P, i) => { if (P.forms[form]) H.plants[id][i].forms[form] = kept(P.forms[form]); }); }
+    for (const form of ['plain', 'lean', 'mid', '1', '2', '3']) { F.start(); L.forEach((P, i) => { if (P.forms[form]) H.plants[id][i].forms[form] = kept(P.forms[form]); }); }
   }
   return F.done();
 }

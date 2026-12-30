@@ -79,7 +79,7 @@ static grove::Trees* greens(Stage* S, const Greens& g) {
     const PlantForm& f = ((const PlantForm*)(uptr)g.form)[k]; const bool w = f.wide != 0; const u32 c = (u32)f.corners; auto at = [](double p) { return (const void*)(uptr)p; }; const Buf B[5] = {{at(f.pos), c * 12}, {at(f.uv), c * (w ? 8 : 4)}, {at(f.nor), c * 4}, {at(f.col), c * 8}, {at(f.wind), c * 4}};
     Box b; for (int q = 0; q < 3; q++) { b.c[q] = (float)((f.box[q] + f.box[q + 3]) / 2); b.h[q] = (float)((f.box[q + 3] - f.box[q]) / 2); } id[k] = t->mesh((int)c, A[w], 5, B, 5, at(f.idx), (int)f.indices, b);
   }
-  for (int k = 0; k < t->nP; k++) { t->P[k].far = id[t->P[k].far]; t->P[k].near = t->detail ? id[t->P[k].near] : 0; } for (int k = 0; k < 3; k++) t->patch[k].mesh = g.grass[k] < 0 ? 0 : id[(int)g.grass[k]];
+  for (int k = 0; k < t->nP; k++) { t->P[k].far = id[t->P[k].far]; t->P[k].near = t->detail ? id[t->P[k].near] : 0; if (t->P[k].mid) t->P[k].mid = id[t->P[k].mid - 1]; } for (int k = 0; k < 3; k++) t->patch[k].mesh = g.grass[k] < 0 ? 0 : id[(int)g.grass[k]];
   u8* w = anew<u8>(4); memset(w, 255, 4); t->texels(t->pic[grove::BLANK] = t->texture(1, 1, RGBA8), 1, 1, w, 4); t->coverMat = S->k[(int)S->in.tier == quality::MEDIUM ? (int)mat::veg_low : S->twin(mat::veg_low)].id; return t;
 }
 

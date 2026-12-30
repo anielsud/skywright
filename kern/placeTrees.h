@@ -1,7 +1,7 @@
 // What grows at a World's place, made with its build (place.h): the plants of the place (the stored models' file, opened once: PlantFile), the trees round the camera and the grass for the quality
 // (grove.h, flora.h), what each cell reads of the place (woods.h: the species, the towns, the mapped forests, the road points, where nothing grows), a city's street trees and the far canopy once their files
 // are in (lateAsk). src/flora.js holds it for the page; its drawing takes it as it is (vgGreens: setup.h greens).
-//   assets/models/plants.bin.gz  (tools/models/bake.mjs) in pieces: 'SKP2', u32 header length, JSON { plants: { place: [{ at: its group in GROUPS, v: which of it, age, H, R, sway, rock, small, hit, forms: { plain, lean, 1, 2, 3 } }] },
+//   assets/models/plants.bin.gz  (tools/models/bake.mjs) in pieces: 'SKP2', u32 header length, JSON { plants: { place: [{ at: its group in GROUPS, v: which of it, age, H, R, sway, rock, small, hit, forms: { plain, lean, 1, 2, 3, mid } }] },
 //                                cover: { grass, flower, scrub, fern }, arrays: [byte offset, numbers, kind, bytes] }; a form (Shoot): { n: corners, tris, idx, pos, uv, nor, col, wind: arrays by number, wide, box, ball }. Arrays as unpack.h has them
 #pragma once
 #include "placeStand.h"
@@ -24,9 +24,9 @@ static void lateOf(u32 id, const nature::PlaceData& P, const char* f) { char p[6
 static bool lateSigns(i32 id, int state, u8* b, u32 n); // (a city's: placeSkyline.h)
 
 namespace plants {
-enum { IDX, POS, UV, NOR, COL, WIND, ARRAYS, PLAIN = 0, LEAN = 1 };
+enum { IDX, POS, UV, NOR, COL, WIND, ARRAYS, PLAIN = 0, LEAN = 1, HALFWAY = 5 };
 struct Shoot { i32 n, tris, a[ARRAYS]; bool wide, on; double box[6], ball[4]; }; // (its ball: middle, radius)
-struct Plant { char place[16]; i32 at, v; double H, R, sway; char age; bool rock, small, hit; Shoot form[5]; }; // (its forms: the plain one, a leaner one for far off, then what stands by the camera at Medium, High, Ultra)
+struct Plant { char place[16]; i32 at, v; double H, R, sway; char age; bool rock, small, hit; Shoot form[6]; }; // (its forms: the plain one, a leaner one for far off, what stands by the camera at Medium, High, Ultra, then the middle one, on past the plain)
 struct Arr { u32 at; i32 n, kind, len; };
 struct PlantFile {
   Packed f; u32 base = 0; bool on = false, failed = false; Row<Plant> P = {}; Row<Arr> A = {}; Shoot cover[4] = {}; const char* why = "assets/models/plants.bin.gz is not here yet"; // (cover: grass, flower, scrub, fern)
@@ -49,7 +49,7 @@ struct PlantFile {
         J.obj([&](::Json::Str a) {
           if (a.is("at")) p.at = (i32)J.num(); else if (a.is("v")) p.v = (i32)J.num(); else if (a.is("H")) p.H = J.num(); else if (a.is("R")) p.R = J.num(); else if (a.is("sway")) p.sway = J.num(); else if (a.is("rock")) p.rock = truth(J); else if (a.is("small")) p.small = truth(J); else if (a.is("hit")) p.hit = truth(J);
           else if (a.is("age") && J.at() == '"') { const ::Json::Str s = J.str(); if (s.n) p.age = (char)s.p[0]; }
-          else if (a.is("forms")) J.obj([&](::Json::Str g) { const int q = g.is("plain") ? PLAIN : g.is("lean") ? LEAN : g.is("1") ? 2 : g.is("2") ? 3 : g.is("3") ? 4 : -1; if (q < 0) J.skip(); else formOf(J, p.form[q]); }); else J.skip(); });
+          else if (a.is("forms")) J.obj([&](::Json::Str g) { const int q = g.is("plain") ? PLAIN : g.is("lean") ? LEAN : g.is("1") ? 2 : g.is("2") ? 3 : g.is("3") ? 4 : g.is("mid") ? HALFWAY : -1; if (q < 0) J.skip(); else formOf(J, p.form[q]); }); else J.skip(); });
         P.push(p); }); });
       else J.skip(); });
     bool ok = J.done() && grows == 15 && P.n; for (int k = 0; k < A.n && ok; k++) ok = A.p[k].len >= 0 && A.p[k].n >= 0 && A.p[k].kind >= 0 && A.p[k].kind <= 5 && (u64)base + A.p[k].at + (u32)A.p[k].len <= f.size; for (int k = 0; k < P.n && ok; k++) { ok = P.p[k].form[PLAIN].on; for (const Shoot& o : P.p[k].form) ok = ok && whole(o); } for (const Shoot& o : cover) ok = ok && whole(o);
@@ -101,7 +101,7 @@ static Growth* growthNew(const Making& M, int tier, const char*& why) {
   using namespace plants; AtHome h; Growth* o = (Growth*)halloc(sizeof(Growth)); memset((void*)o, 0, sizeof *o); const nature::Spot& S = M.data->spot; const flora::Tier& T = flora::TIERS[tier]; o->desert = S.desert; o->at = thePlace;
   if (!file().on) { why = file().why; hfree(o); return 0; } if (!o->of.of(M.data->id, S, tier)) { why = "assets/models/plants.bin.gz has not all of the place's plants (tools/models/bake.mjs)"; hfree(o); return 0; }
   const Growing& W = o->of; grove::Look look[48]; double size[48 * 3]; for (int k = 0; k < W.n; k++) { const Plant& p = *W.P[k]; const Shoot& f = W.near(k); look[k] = {(float)p.R, (float)p.H, (float)(f.ball[3] * 1.02), (float)f.ball[1], p.hit, p.small || p.rock}; size[k * 3] = p.R; size[k * 3 + 1] = p.H; size[k * 3 + 2] = p.rock; }
-  int side = 64; while (side < 2 * (T.far + canopy::RISE + grove::AHEAD_M) * 1.05 / woods::CELL + 4) side *= 2; const i32 gn[4] = {side, W.n, (i32)T.models, (i32)jround(M.size / 4 / woods::CELL)}; o->G = grove::grNew(gn, look, T.lo, T.near); /* (a quarter of the core: an outer tile's side) */
+  int side = 64; while (side < 2 * (T.far + canopy::RISE + grove::AHEAD_M) * 1.05 / woods::CELL + 4) side *= 2; const i32 gn[4] = {side, W.n, (i32)T.models, (i32)jround(M.size / 4 / woods::CELL)}; o->G = grove::grNew(gn, look, T.lo, T.near); o->G->mid = T.mid; /* (a quarter of the core: an outer tile's side) */
   if (T.grass) { static const i32 PAGE[3] = {128, 32, 32}; i32 subs[3]; for (int k = 0; k < 3; k++) subs[k] = (i32)lo(fl(32767.0 / PAGE[k]), tier == 1 ? 255 : 1023); o->L = grove::lwNew(PAGE, subs); }
   // a street's trees by age: young, grown, old; at a place without such, any broadleaf
   i32 n[7 + 48] = {tier, W.n, 0}, by[3][48], c[3] = {0, 0, 0}; for (int q = 0; q < W.nG; q++) if (W.g[q].is->how & STREET) for (int k = W.g[q].first; k < W.g[q].first + W.g[q].n; k++) { const char a = W.P[k]->age; const int e = a == 'o' ? 2 : a == 'y' ? 0 : 1; by[e][c[e]++] = k; }
@@ -153,8 +153,8 @@ EX(vgEnd) void vgEnd(game::Growth* g) { using namespace game; if (thePlace == g-
 // what it is drawn by (setup.h greens' numbers: where they are, in the arena); most: the widest picture the renderer takes. 0: the plants' file is broken
 EX(vgGreens) const double* vgGreens(game::Growth* g, int most) {
   using namespace game; using namespace plants; const Growing& W = g->of; const auto& P = Growth::LOOKS_[W.tier]; const int across = g->gx > g->gy ? g->gx : g->gy, side = most < 8192 ? most : 8192; int cs = P.cs; while (across * P.oct * cs > side && cs > 32) cs /= 2;
-  const Shoot* L[100]; int n = 0; const auto no = [&](const Shoot& f) { for (int k = 0; k < n; k++) if (L[k] == &f) return k; L[n] = &f; return n++; }; const bool detail = flora::TIERS[W.tier].near != 0; grove::Plant* p = anew<grove::Plant>(W.n);
-  for (int k = 0; k < W.n; k++) { const Plant& q = *W.P[k]; const double* b = W.near(k).ball; p[k] = {(float)b[0], (float)b[1], (float)b[2], (float)(b[3] * 1.02), (float)q.sway, q.rock, !q.rock && !q.small, (u32)no(W.far(k)), detail ? (u32)no(W.near(k)) : 0}; }
+  const Shoot* L[150]; int n = 0; const auto no = [&](const Shoot& f) { for (int k = 0; k < n; k++) if (L[k] == &f) return k; L[n] = &f; return n++; }; const bool detail = flora::TIERS[W.tier].near != 0; grove::Plant* p = anew<grove::Plant>(W.n);
+  for (int k = 0; k < W.n; k++) { const Plant& q = *W.P[k]; const double* b = W.near(k).ball; p[k] = {(float)b[0], (float)b[1], (float)b[2], (float)(b[3] * 1.02), (float)q.sway, q.rock, !q.rock && !q.small, (u32)no(W.far(k)), detail ? (u32)no(W.near(k)) : 0, q.form[HALFWAY].on ? (u32)no(q.form[HALFWAY]) + 1 : 0}; }
   Greens* o = anew<Greens>(1); const Shoot* const cover[3] = {file().cover, file().cover + (g->desert ? 2 : 1), file().cover + 3}; for (int k = 0; k < 3; k++) o->grass[k] = g->L ? no(*cover[k]) : -1;
   PlantForm* F = anew<PlantForm>(n); for (int k = 0; k < n; k++) if (!file().lie(*L[k], F[k])) return 0;
   const double v[13] = {(double)(uptr)g->G, (double)(uptr)g->L, (double)W.n, W.tier >= 2 ? 1.0 : 0.0, detail ? 1.0 : 0.0, (double)g->gx, (double)g->gy, (double)P.oct, (double)cs, g->band, (double)n, (double)(uptr)F, (double)(uptr)p}; memcpy((void*)o, v, sizeof v); return (const double*)o;

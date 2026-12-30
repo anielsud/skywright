@@ -36,7 +36,7 @@ import { isShared, canShare } from './ground.js';
 import { FarCanopy } from './farCanopy.js';
 
 const QUALITY = ['low', 'medium', 'high', 'ultra'];
-const NUMBERS = ['cand', 'base', 'dense', 'far', 'lo', 'near', 'budget', 'models', 'R', 'per', 'agl'];
+const NUMBERS = ['cand', 'base', 'dense', 'far', 'lo', 'near', 'budget', 'models', 'R', 'per', 'agl', 'mid'];
 const tierOf = (name) => { const { E } = noWorld(), at = E.gnTier(QUALITY.indexOf(name)) >>> 0, T = {}; new Float64Array(E.memory.buffer, at, NUMBERS.length).forEach((v, k) => { T[NUMBERS[k]] = v; }); return T; };
 
 // ---------------------------------------------------------------- photographic foliage atlas

@@ -1,7 +1,8 @@
 // The plants (assets/models/plants.bin.gz, src/plantModels.js): trees, bushes, logs and stones of each real place, and the grass round the camera.
 // They are made here, not in the game; bake.mjs writes them as the renderer takes them (pack below), so the game does nothing but send them on.
 //   Which plants a place has: src/floraBiome.js (its groups: sp a builder in SPECIES, opts what it's asked with, variants). Seeds: the place's own.
-//   A plant's forms: plain (Low's, and the far one), lean (a far one with less, LEAN_SP), 1-3 (near the camera at Medium, High, Ultra: the same tree with more on it)
+//   A plant's forms: plain (Low's, and the far one), lean (a far one with less, LEAN_SP), 1-3 (near the camera at Medium, High, Ultra: the same tree with more on it), mid (between those and the
+//   pictures, #878: a third of its cards, made larger: midOf)
 //   One made in a 3D tool stands in for its builder's: ./made/README.md "Plants".
 import * as THREE from 'three';
 import { existsSync, readFileSync } from 'node:fs';
@@ -16,11 +17,12 @@ const LEAN_SP = new Set(['pine']); // (species with a lean far-ring form from Me
 
 // ---------------------------------------------------------------- geometry building
 class GB {
-  constructor() { this.p = []; this.n = []; this.t = []; this.c = []; this.w = []; this.i = []; }
+  constructor() { this.p = []; this.n = []; this.t = []; this.c = []; this.w = []; this.i = []; this.parts = []; } // (parts: what each piece is, its first corner and index)
+  part(t) { this.parts.push([t, this.p.length / 3, this.i.length]); }
   v(p, n, u, v, c, w = 0) { this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.t.push(u, v); this.c.push(c.r, c.g, c.b); this.w.push(w); return this.p.length / 3 - 1; }
   // a three.js geometry, vertex coloured; uv: a REG name to map its own uvs into (bark), or the solid white texel
   geo(g, colFn, uv = null, vRep = 1, wind = 0) {
-    const base = this.p.length / 3, P = g.attributes.position, N = g.attributes.normal, T = g.attributes.uv, c = new THREE.Color();
+    this.part('solid'); const base = this.p.length / 3, P = g.attributes.position, N = g.attributes.normal, T = g.attributes.uv, c = new THREE.Color();
     for (let k = 0; k < P.count; k++) {
       this.p.push(P.getX(k), P.getY(k), P.getZ(k)); this.n.push(N.getX(k), N.getY(k), N.getZ(k));
       if (uv && T) { const R = UV[uv]; this.t.push(R[0] + (R[2] - R[0]) * T.getX(k), R[1] + (R[3] - R[1]) * ((T.getY(k) * vRep) % 1.0001)); } else this.t.push(UV.whiteP[0], UV.whiteP[1]);
@@ -30,7 +32,7 @@ class GB {
   }
   // a strip card along a spine: u runs along the spine, v across (left -> right)
   card(pts, side, widths, uv, colFn, nrmFn, windFn) {
-    const c = new THREE.Color(), q = new V3(); let prev = null;
+    this.part('strip'); const c = new THREE.Color(), q = new V3(); let prev = null;
     pts.forEach((p, k) => {
       const t = k / (pts.length - 1), u = uv[0] + (uv[2] - uv[0]) * t, w = widths[k] / 2, wd = windFn ? windFn(t) : t;
       const L = q.copy(p).addScaledVector(side, -w), a = this.v(L, nrmFn(L), u, uv[1], colFn(c, L, t), wd);
@@ -41,7 +43,7 @@ class GB {
   }
   // a free quad centred at p with axes ax/ay (half extents included)
   quad(p, ax, ay, uv, col, nrmFn, wind = 0.5) { // -ay edge maps to the bottom of the atlas region
-    const q = new V3();
+    this.part('quad'); const q = new V3();
     const k = [[-1, -1, uv[0], uv[3]], [1, -1, uv[2], uv[3]], [1, 1, uv[2], uv[1]], [-1, 1, uv[0], uv[1]]]
       .map(([sx, sy, u, v]) => { q.copy(p).addScaledVector(ax, sx).addScaledVector(ay, sy); return this.v(q, nrmFn(q), u, v, col, wind * (0.6 + 0.4 * (sy + 1) / 2)); });
     this.i.push(k[0], k[1], k[2], k[0], k[2], k[3]);
@@ -51,7 +53,7 @@ class GB {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.t, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     g.setAttribute('wind', new THREE.Float32BufferAttribute(this.w, 1));
-    g.setIndex(this.i); g.computeBoundingBox(); g.computeBoundingSphere(); return g;
+    g.setIndex(this.i); g.computeBoundingBox(); g.computeBoundingSphere(); g.userData.parts = this.parts; return g;
   }
 }
 function limb(a, b, r0, r1, seg = 5) {
@@ -121,6 +123,29 @@ function fitH(sp, m0, ...ms) {
   const f = m0.H / top;
   for (const m of new Set([m0, ...ms])) { m.geo.scale(f, f, f); m.R *= f; }
   return f;
+}
+
+// ---------------------------------------------------------------- the middle form
+// A tree from about 100 m off to where its picture takes over (kern/flora.h TIERS mid, lo): some of its own leaf cards, spread evenly over the crown, each larger by as much as there are fewer, so that
+// the crown is as full and as bright; drawn in towards the middle until it is as wide and as tall as it was; the trunk and what else is large, no limbs. null: nothing to gain
+const MID = { from: 120, quads: 2.8, strips: 1.8, fill: 0.95, solid: 0.35, least: 26, tip: 2, core: 0.75 }; // (tip: the last strips, a spruce's leader, kept as they are; core: a spruce's dark inside, narrower: fewer branches hide it; from: triangles worth it; one card kept of so many; fill: the area kept; solid: of the tree's size; least: cards)
+export function midOf(g) {
+  const parts = g.userData.parts, A = g.attributes, I = g.index.array; if (!parts || I.length / 3 < MID.from) return null;
+  const P = A.position.array, all = parts.map(([t, v, i], k) => ({ t, v, i, vn: (parts[k + 1]?.[1] ?? A.position.count) - v, in: (parts[k + 1]?.[2] ?? I.length) - i })), b = new GB(), box = new THREE.Box3(), at = (v) => new V3(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
+  g.computeBoundingBox(); const big = g.boundingBox.getSize(new V3()).length() * MID.solid;
+  const corner = (v, p) => { b.p.push(p.x, p.y, p.z); for (const [to, a, z] of [[b.n, A.normal, 3], [b.t, A.uv, 2], [b.c, A.color, 3], [b.w, A.wind, 1]]) for (let q = 0; q < z; q++) to.push(a.array[v * z + q]); return b.p.length / 3 - 1; };
+  for (const q of all) if (q.t === 'solid') { box.makeEmpty(); for (let k = 0; k < q.vn; k++) box.expandByPoint(at(q.v + k)); if (box.getSize(new V3()).length() < big) continue; const to = b.p.length / 3; const core = q.i > 0 && all.some((e) => e.t === 'strip') ? MID.core : 1; for (let k = 0; k < q.vn; k++) { const p = at(q.v + k); p.x *= core; p.z *= core; corner(q.v + k, p); } for (let k = 0; k < q.in; k++) b.i.push(to + I[q.i + k] - q.v); }
+  const pick = mulberry32(parts.length), /* (any one of its share: evenly spaced ones wound up one side of a spruce) */ cards = []; for (const [t, of] of [['quad', MID.quads], ['strip', MID.strips]]) {
+    const S = all.filter((q) => q.t === t), L = t === 'strip' ? S.slice(0, -MID.tip) : S, tip = S.slice(L.length), n = Math.min(L.length, Math.max(MID.least, Math.round(L.length / of))), k = L.length ? L.length / n * MID.fill : 1, [long, wide] = t === 'quad' ? [Math.sqrt(k), Math.sqrt(k)] : [Math.min(k, 1.12), Math.max(1, k / 1.12)];
+    for (let i = 0; i < n + tip.length; i++) { const kept = i >= n, q = kept ? tip[i - n] : L[Math.floor((i + (t === 'strip' ? pick() : 0.5)) * L.length / n)], v = t === 'quad' ? [0, 1, 2, 3] : [0, 1, q.vn - 1, q.vn - 2], c = v.map((e) => at(q.v + e)), m = c.reduce((a, e) => a.add(e), new V3()).multiplyScalar(0.25); // (a strip: its ends, across then back)
+      const along = c[2].clone().add(c[3]).sub(c[0]).sub(c[1]).multiplyScalar(0.25), across = [c[0].clone().sub(c[1]).multiplyScalar(0.5), c[3].clone().sub(c[2]).multiplyScalar(0.5)];
+      cards.push({ kept, strip: t === 'strip', v: v.map((e) => q.v + e), m, c: [[-1, 0, 1], [-1, 0, -1], [1, 1, -1], [1, 1, 1]].map(([u, e, w]) => along.clone().multiplyScalar(u * (kept ? 1 : long)).addScaledVector(across[e], w * (kept ? 1 : wide))) }); }
+  }
+  // as wide and as tall as its leaves were: the middles of the cards drawn in, each way on its own
+  const was = new THREE.Box3(), now = new THREE.Box3(); for (const q of all) if (q.t !== 'solid') for (let k = 0; k < q.vn; k++) was.expandByPoint(at(q.v + k)); if (!cards.length) return null;
+  for (let turn = 0; turn < 12; turn++) { now.makeEmpty(); for (const q of cards) for (const e of q.c) now.expandByPoint(e.clone().add(q.m)); for (const a of ['x', 'y', 'z']) { const m = (was.min[a] + was.max[a]) / 2, to = was.max[a] - was.min[a], is = now.max[a] - now.min[a], off = m - (now.min[a] + now.max[a]) / 2, k = Math.max(0.5, 1 + (to - is) / to * 0.7); for (const q of cards) if (!q.kept && !(q.strip && a !== 'y')) q.m[a] = m + (q.m[a] + off - m) * k; } }
+  for (const q of cards) { const [a, c, d, e] = q.v.map((v, k) => corner(v, q.c[k].clone().add(q.m))); b.i.push(a, c, d, a, d, e); }
+  return b.i.length < I.length * 0.6 ? b.build() : null;
 }
 
 const SPECIES = {
@@ -302,20 +327,20 @@ const SPECIES = {
   palm(r, o = {}, q = 0) {
     // ringed trunk (leaf scars every ~35 cm, a flared base, slightly curved), 18 drooping fronds with a darker rachis,
     // frond boots and a coconut cluster where they meet
-    const b = new GB(), H = 8 + r() * 9, bend = (r() - 0.5) * 4, segs = Math.round(H / 0.36);
+    const b = new GB(), H = 8 + r() * 9, bend = (r() - 0.5) * 4, segs = o.mid ? 5 : Math.round(H / 0.36); // (o.mid: the middle form: a plain trunk, fronds of three pieces, no coconuts)
     let prev = new V3();
     const trunkCol = (c, x, y) => c.setRGB(0.92, 0.85, 0.74).multiplyScalar(0.72 + 0.22 * Math.sin(y * 5.3) ** 2 + 0.12 * Math.min(1, y / 2));
     for (let k = 1; k <= segs; k++) {
       const t = k / segs, p = new V3(bend * t * t, H * t, bend * 0.3 * t * t), rad = 0.3 - 0.09 * t + 0.18 * Math.max(0, 1 - t * 9) ** 2;
-      b.geo(limb(prev, p, rad + 0.025, rad - 0.01, 10), trunkCol, 'bark', 1, t * 0.3); prev = p; // each segment wider at its foot: a ring
+      b.geo(limb(prev, p, rad + 0.025, rad - 0.01, o.mid ? 5 : 10), trunkCol, 'bark', 1, t * 0.3); prev = p; // each segment wider at its foot: a ring
     }
     const crown = prev, tint = lin(0.66, 0.74, 0.46), col = new THREE.Color(), up = new V3(0, 1, 0);
-    for (let k = 0; k < 6; k++) { const a = k * 1.05; b.geo(new THREE.SphereGeometry(0.17, 7, 5).scale(0.8, 1.7, 0.8).translate(crown.x + Math.cos(a) * 0.2, crown.y - 0.35 - k * 0.05, crown.z + Math.sin(a) * 0.2), (c) => c.setRGB(0.24, 0.2, 0.12)); } // frond boots (dark, tucked under the crown)
+    if (!o.mid) for (let k = 0; k < 6; k++) { const a = k * 1.05; b.geo(new THREE.SphereGeometry(0.17, 7, 5).scale(0.8, 1.7, 0.8).translate(crown.x + Math.cos(a) * 0.2, crown.y - 0.35 - k * 0.05, crown.z + Math.sin(a) * 0.2), (c) => c.setRGB(0.24, 0.2, 0.12)); } // frond boots (dark, tucked under the crown)
     const nF = 18 + (q >= 2 ? 6 : 0), r0 = r, rx = mulberry32(seedOf(r));
     for (let f = 0; f < nF; f++) {
       r = f < 18 ? r0 : rx; // (detail: more fronds, the first 18 as at Low)
       const old = f >= 15, a = (f / nF) * Math.PI * 2 * 1.618 + r() * 0.3, len = (old ? 3.8 : 4.8) + r() * 2.2, dk = old ? 1.3 + r() * 0.5 : 0.4 + r() * 0.5, rise = old ? 0 : 0.35 + r() * 0.35;
-      const dir = new V3(Math.cos(a), 0, Math.sin(a)), side = new V3(-dir.z, 0, dir.x), uv = UV.frond, n = 10, twist = (r() - 0.5) * 0.5;
+      const dir = new V3(Math.cos(a), 0, Math.sin(a)), side = new V3(-dir.z, 0, dir.x), uv = UV.frond, n = o.mid ? 3 : 10, twist = (r() - 0.5) * 0.5;
       let row = null;
       for (let k = 0; k <= n; k++) {
         const t = k / n, c = crown.clone().addScaledVector(dir, len * t).addScaledVector(up, len * (rise * t - dk * t * t)), w = 1.45 * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.95)) + 0.1;
@@ -329,7 +354,7 @@ const SPECIES = {
       }
     }
     r = r0;
-    for (let k = 0; k < 6; k++) b.geo(new THREE.SphereGeometry(0.17, 8, 6).translate(crown.x + (r() - 0.5) * 0.55, crown.y - 0.42 - r() * 0.2, crown.z + (r() - 0.5) * 0.55), (c) => c.setRGB(0.3 + r() * 0.15, 0.24, 0.08)); // coconuts
+    if (!o.mid) for (let k = 0; k < 6; k++) b.geo(new THREE.SphereGeometry(0.17, 8, 6).translate(crown.x + (r() - 0.5) * 0.55, crown.y - 0.42 - r() * 0.2, crown.z + (r() - 0.5) * 0.55), (c) => c.setRGB(0.3 + r() * 0.15, 0.24, 0.08)); // coconuts
     return { geo: b.build(), H: H + 1.5, R: 4.8, sway: 0.5 };
   },
   saguaro(r) {
@@ -415,9 +440,9 @@ export function plantsOf(id, only = null) {
   for (const gr of biome({ ...loc, id: bid, snowline: loc.flora ? loc.flora.snowline : loc.snowline, q: 3 })) for (let v = 0; v < gr.variants; v++) {
     const seed = seedOf(r), opts = gr.ages ? { ...gr.opts, age: gr.ages[v % gr.ages.length] } : gr.opts || {}, kind = kindOf(gr), name = `${id}_${kind}_${(seen[kind] = (seen[kind] || 0) + 1)}`;
     if (only && name !== only) continue;
-    const make = (o, q) => SPECIES[gr.sp](mulberry32(seed), o, q), plain = make(opts, 0), more = plain.rock ? [] : [1, 2, 3].map((q) => make(opts, q)), lean = LEAN_SP.has(gr.sp) ? make({ ...opts, lean: true }, 0) : null;
-    fitH(gr.sp, plain, ...more, ...(lean ? [lean] : []));
-    const P = { at: gr.at, v, name, sp: gr.sp, age: opts.age || 'm', ...flat(plain), forms: { plain: plain.geo, ...(lean ? { lean: lean.geo } : {}), ...Object.fromEntries(more.map((m, k) => [k + 1, m.geo])) } };
+    const make = (o, q) => SPECIES[gr.sp](mulberry32(seed), o, q), plain = make(opts, 0), more = plain.rock ? [] : [1, 2, 3].map((q) => make(opts, q)), lean = LEAN_SP.has(gr.sp) ? make({ ...opts, lean: true }, 0) : null, palm = gr.sp === 'palm' ? make({ ...opts, mid: true }, 0) : null;
+    fitH(gr.sp, plain, ...more, ...(lean ? [lean] : []), ...(palm ? [palm] : [])); const mid = plain.rock ? null : palm ? palm.geo : midOf((lean || plain).geo);
+    const P = { at: gr.at, v, name, sp: gr.sp, age: opts.age || 'm', ...flat(plain), forms: { plain: plain.geo, ...(lean ? { lean: lean.geo } : {}), ...(mid ? { mid } : {}), ...Object.fromEntries(more.map((m, k) => [k + 1, m.geo])) } };
     out.push(swapped(P));
   }
   return out;

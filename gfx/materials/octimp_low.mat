@@ -101,11 +101,12 @@ vertex {
         vec4 vr = texelFetch(materialParams_impVar, ivec2(int(iData.x + 0.5), 0), 0);
         /* how much of it there is: nothing past the distance it is seen from, all of it nearer than 0.87 of that (kern/grove.h far) */
         highp vec2 S_ = materialParams.seen; highp float sR = iData.z > 0.0 ? min(iData.z * S_.x, S_.y) : S_.y; if (iData.w > 0.0) sR = min(sR, iData.w);
+        highp float cut = P.x * (iPos.w < 0.0 ? 0.55 : 1.0); /* (the small things' pictures begin nearer: kern/grove.h SMALL_CUT) */
         highp float sD = distance(cam, iPos.xyz); float sc = abs(iPos.w) * (1.0 - smoothstep(0.87 * sR, sR, sD)), R = abs(vr.z) * sc; /* (vr.z below 0: a stone, which no light comes through) */
         highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc, 0.0);
         highp vec3 toCam = cam - C; highp float cDist = length(toCam); vec3 vw = toCam / max(cDist, 1e-3);
         bool impOut = cDist < P.z || cDist >= P.w; /* (the alpha-tested near form: P.z 0; High and Ultra's far chunks are that form too, from MID_D) */
-        impOut = impOut || sD >= sR || cDist < P.x - P.y || (iPos.w < 0.0 && cDist > 2500.0);
+        impOut = impOut || sD >= sR || cDist < cut - P.y || (iPos.w < 0.0 && cDist > 2500.0);
         vec3 bx = vec3(0.0), by = vec3(0.0); vec2 impS = vec2(0.0), vL0 = vec2(0.0), vB0 = vec2(0.0), vYaw = vec2(1.0, 0.0); highp vec4 vAlt = vec4(0.0);
         if (!impOut) {
             float cy = cos(iData.y), sy = sin(iData.y); vYaw = vec2(cy, sy);
@@ -137,7 +138,7 @@ vertex {
         }
         float tq = fract(iData.y * 7.31), tw = fract(iData.y * 3.17) - 0.5;
         vec3 vTint = (0.82 + 0.36 * tq) * vec3(1.0 + tw * 0.22, 1.0, 1.0 - tw * 0.22);
-        float vFadeT = smoothstep(P.x - P.y, P.x, cDist);
+        float vFadeT = smoothstep(cut - P.y, cut, cDist);
         highp vec3 wp = impOut ? C : C + (bx * impS.x + by * impS.y) * R;
         highp vec3 wpF = wp - getUserWorldFromWorldMatrix()[3].xyz;
         vec3 fT, fI;
