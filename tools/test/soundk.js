@@ -126,7 +126,7 @@ async function hear(tape, how, o = {}) {
     if (!o.noInit) started(audio);
     const frame = () => { audio.tell(); link.frame(); audio.frame(); }; for (let k = 0; k < 12; k++) frame(); // (as main.js has a frame) (the menus: the game hears what's loaded)
     const begin = () => { const flight = audio.newFlight(!!r.air); sounds.begin(flight, !!r.air, world, T); };
-    globalThis.setTimeout = (f, ms) => { const t = { at: CLOCK.now + ms / 1000, f }; timers.push(t); return t; }; globalThis.clearTimeout = (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); };
+    globalThis.setTimeout = (f, ms) => { const t = { at: CLOCK.now + ms / 1000, f, ref: () => t, unref: () => t }; /* (Node's own code may be given one: it asks for unref) */ timers.push(t); return t; }; globalThis.clearTimeout = (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); };
     begin();
     const T_ = { audio, ac, sounds, link, begin, cam };
     for (let i = 0; i < frames.length + (o.tail || 0); i++) {
