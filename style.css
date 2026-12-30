@@ -169,6 +169,21 @@ input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; }
 .import-preview small { display: block; opacity: .8; }
 .col-buttons { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .pause-stats { margin-top: 8px; }
+/* ---------- achievements (src/page/feats.js) ---------- */
+#btn-feats { position: relative; }
+#btn-feats i { position: absolute; top: -5px; right: -5px; min-width: 18px; padding: 1px 4px; border-radius: 10px; background: var(--accent); color: #1a1200; font-size: 11px; font-weight: 700; font-style: normal; }
+#btn-feats i[hidden] { display: none; }
+.feat-n { font-size: 14px; font-weight: 400; color: var(--dim); margin-left: 6px; }
+.feat-h { margin: 18px 0 8px; color: var(--accent); font-size: 16px; } .feat-h small { color: var(--dim); font-weight: 400; margin-left: 4px; }
+.feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px; }
+.feat { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .05); border: 1px solid transparent; }
+.feat-say { flex: 1; min-width: 0; } .feat b { display: block; } .feat small { display: block; color: #cfd6dd; line-height: 1.35; font-size: 13px; }
+.feat-pic { flex: none; width: 48px; height: 48px; display: grid; place-items: center; font-size: 28px; border-radius: 12px; background: rgba(255, 255, 255, .07); filter: grayscale(1); opacity: .65; }
+.feat.got { border-color: rgba(255, 176, 32, .55); background: rgba(255, 176, 32, .1); } .feat.got .feat-pic { filter: none; opacity: 1; background: rgba(255, 176, 32, .25); }
+.feat .feat-got { color: var(--accent); margin-top: 2px; }
+.feat button { flex: none; min-height: 44px; }
+.feat-bar { height: 6px; margin: 6px 0 3px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; } .feat-bar i { display: block; height: 100%; background: var(--accent); }
+.feat-foot { position: sticky; bottom: -20px; margin-bottom: -20px; padding: 10px 0 20px; background: var(--panel-solid); }
 .help h4 { margin: 14px 0 4px; color: var(--accent); }
 .help p { margin: 0; color: #cfd6dd; line-height: 1.45; font-size: 14px; }
 .help table { border-collapse: collapse; font-size: 14px; }
@@ -210,6 +225,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; }
 #h-station:empty { display: none; }
 .toast { background: rgba(0, 0, 0, .55); padding: 6px 14px; border-radius: 16px; font-size: 15px; transition: opacity .6s; }
 .toast.bad { background: rgba(170, 30, 20, .75); } .toast.good { background: rgba(20, 130, 70, .75); }
+.toast.feat { background: linear-gradient(90deg, #b8860b, #e0a81c); color: #1a1200; font-weight: 700; font-size: 17px; text-shadow: none; padding: 8px 18px; }
 .toast.fade { opacity: 0; }
 .hud-tr { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .hud-btns { display: flex; gap: 6px; }

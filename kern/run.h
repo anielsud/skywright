@@ -8,6 +8,7 @@
 #include "border.h"
 #include "sound.h"
 #include "round.h"
+#include "feats.h"
 #include "pacer.h"
 #include "logbook.h"
 #include "missions.h"
@@ -78,7 +79,7 @@ struct Sortie {
   RN_NUMS(N_)
 #undef N_
   border::Border* B; Mixer* M; Pace* P; Govern Q; Job job[64]; int nJob, atJob; Timer timer[32]; int nTimer; double last, at, was, best, stat[STATS], how[8]; bool stays, armed, seen, hinted, mendHinted, reasonsTold; char cfg[TEXT], names[TEXT / 2], title[96], outcome[24];
-  double dead, still, ground, boat, damaged; void* going; // (of the vehicle, as the last frame left it; going: what steps the flight there is: step.h)
+  Feats feats; double dead, still, ground, boat, damaged; void* going; // (of the vehicle, as the last frame left it; going: what steps the flight there is: step.h)
 
   // ---- small things
   void begin(border::Border* b, Mixer* m, Pace* p) { memset((void*)this, 0, sizeof *this); B = b; M = m; P = p; Q.begin(); hud = drew = seen = 1; at = __builtin_nan(""); ratio = 1; tier = autoTier = 2; still = 1; }
@@ -115,7 +116,7 @@ struct Sortie {
   // the place is there, and what flies in it: begun, the loading screen still up. kind: vehicleKind.js KINDS; real: 0 Arcade, 1 Pilot, 2 Simulator; stands: it stands on wheels, skids or water; hint: what its kind is told first (T_HINT's words)
   void made(double now, double k, double r) {
     B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = sky = leaps = far_ = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; stays = false; /* (stays: whoever flies it can't get out, step.h shut: not offered) */ near_ = mends = spot = 0; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0; bolt = __builtin_nan("");
-    for (double& s : stat) s = 0; stat[7] = __builtin_nan(""); title[0] = outcome[0] = 0; if (k == 4 || k == 5 || k == 3 || k == 2) later(now, 1500, T_HINT, k, r); else if (k == 1) later(now, 1500, T_HINT, k, r);
+    for (double& s : stat) s = 0; stat[7] = __builtin_nan(""); title[0] = outcome[0] = 0; if (k == 4 || k == 5 || k == 3 || k == 2) later(now, 1500, T_HINT, k, r); else if (k == 1) later(now, 1500, T_HINT, k, r); feats.begin();
   }
   void failed(const char* s) { leave(false); /* (its loading screen up: a file of the ground that can't be used) */ state = HANGAR; begun = 0; B->tellText(Tell::failed, s); }
   void leave(bool again) {
@@ -172,6 +173,9 @@ struct Sortie {
   void mend() { if (!canMend()) { say(damaged != 0 ? "faceIt" : "nothingToFix"); return; } todo(FIX); play_("rotate"); noted("foot", "repair"); }
   void play_(const char* s) { if (M) M->play(*s == 'r' ? PL_ROTATE : PL_PLACE, 1, nullptr, false, 0); }
 
+  // what counts for the achievements, to the page
+  void counted() { for (int i = 0; i < feats.n; i++) B->tellText(Tell::feat, FEAT_NAMES[feats.say[i].what], feats.say[i].n, 0, 0); feats.n = 0; }
+
   // ---- the end of a flight: said once. kind: 1 in pieces, 2 crashed, 3 a crash landing, 4 under water, 5 the course flown, 6 the challenge's landing, 7 crashed in it
   void end(int k, double a, double b, double c) {
     static const char* T[] = {"", "Kaboom! It’s in pieces.", "Crashed!", "Crash landing!", "Splashdown! Glub glub.", "Course complete: ", "Landing score: ", "Crashed on landing"}; static const char* O_[] = {"", "destroyed", "crashed", "crashed", "splashdown", "race_done", "landing_done", "crashed"};
@@ -217,14 +221,14 @@ struct Sortie {
   // what a step came to, right after it (the events from a to b of the World's), in its module. first: the vehicle's and the traffic's, else the camera's and what's heard
   void saw(Whole& R, const Vehicle& A, int a, int b, bool first) {
     const Head& h = A.h; Play& Pl = *R.its<Play>(Whole::PLAY); const bool inside = R.in.inside != 0; const V3 x = V(h, x); time = Pl.out.t;
-    for (int i = a; i < b; i++) happened(R, A, FL.EV[i], inside);
+    for (int i = a; i < b; i++) { happened(R, A, FL.EV[i], inside); feats.event(FL.EV[i], (int)kind, foot != 0); } if (first) feats.step(R, A, Pl, time, (int)kind, foot != 0); counted();
     if (first) {
       Logbook& L = log(); int parts = 0; for (int k = 0; k < A.np; k++) parts += A.P[k].alive != 0; const double v[] = {time, x.x, x.y, x.z, len(V(h, v)), x.y - gridAt(x.x, x.z), (double)(h.onGround != 0), (double)parts, (double)(h.dead != 0), Q.level, dt}; memcpy(L.in, v, sizeof v); L.step();
       dead = h.dead != 0; still = len(V(h, v)) < 1.5; ground = h.onGround != 0; { const double up = x.y - hi(gridAt(x.x, x.z), WLD.water); leaps = foot == 0 && !stays && dead == 0 && ground == 0 && up > 15 && up < 12000 && Pl.in.led == 0; } const double s[STATS] = {h.sTime, h.sSpeed, h.sAlt, h.sG, h.sLandings, h.sBest, h.sDist, h.sLost, h.sMach}; memcpy(stat, s, sizeof s);
       damaged = 0; for (int k = 0; k < A.np && damaged == 0; k++) damaged = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; if (dead == 0 && Pl.own && Pl.own->dented != 0) damaged = 1; return;
     }
     if (Race* C = R.its<Race>(Whole::RACE)) race(*C); if (Approach* C = R.its<Approach>(Whole::APPROACH)) approach(*C, h);
-    if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_ != 0; mends = K->out.mend != 0; spot = K->out.spot != 0 && !stays; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; sky = foot != 0 ? K->out.how : 0; far_ = foot != 0 && K->out.far != 0; }
+    if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_ != 0; mends = K->out.mend != 0; spot = K->out.spot != 0 && !stays; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; if (foot != 0) feats.walks(walked); sky = foot != 0 ? K->out.how : 0; far_ = foot != 0 && K->out.far != 0; }
     if (foot == 0 && spot != 0 && black == 0 && !hinted && time > 12) { hinted = true; say("canGetOut"); } if (canMend() && !mendHinted) { mendHinted = true; say("canMend"); } // (once a session: the first stop with somewhere to step, the first damage faced)
     if (const Caller* C = R.its<Caller>(Whole::CALLER)) for (int i = 0; M && i < (int)C->nSaid; i++) M->say(call((int)C->said[i]));
     if (Pl.heard.over > 0) end((int)Pl.heard.over, 0, 0, 0);
@@ -289,10 +293,11 @@ struct Sortie {
     if (C.count >= 0) { if (M) M->mission(C.count > 0 ? Mixer::M_COUNT : Mixer::M_GO, (int)C.count, 12, 0); say("count", C.count); }
     if (C.through != 0) { if (M) M->mission(Mixer::M_CHECKPOINT, (int)C.idx, Race::RINGS, 0); say("ring", C.idx, Race::RINGS); }
     if (C.over == 0) return; if (M) M->mission(Mixer::M_WIN, 1, 12, 0); Logbook& L = log(); L.in[0] = 0; L.in[1] = C.time; L.mission(); B->tellText(border::Log::Tell::missionDone, L.out);
+    feats.done(Feats::rings); if (best > 0 && C.time < best) feats.done(Feats::best);
     const bool pb = !(best > 0) || C.time < best; if (pb) { best = C.time; B->tell(Tell::best, C.time); if (M) M->mission(Mixer::M_RECORD, 1, 12, 2.6); } later(p_clock(), 1500, T_RACE, C.time, pb);
   }
   void approach(const Approach& C, const Head&) {
-    if (C.over == 0) return; const bool bad = C.crashed != 0; Logbook& L = log(); L.in[0] = 1; L.in[1] = bad; L.in[2] = C.score; L.in[3] = bad ? __builtin_nan("") : C.vs; L.in[4] = !bad && C.on != 0; L.mission(); B->tellText(border::Log::Tell::missionDone, L.out);
+    if (C.over == 0) return; const bool bad = C.crashed != 0; if (!bad) feats.done(Feats::stars, jround(C.score / 200)); Logbook& L = log(); L.in[0] = 1; L.in[1] = bad; L.in[2] = C.score; L.in[3] = bad ? __builtin_nan("") : C.vs; L.in[4] = !bad && C.on != 0; L.mission(); B->tellText(border::Log::Tell::missionDone, L.out);
     if (M) M->mission(bad || C.score < 300 ? Mixer::M_FAIL : C.score > 500 ? Mixer::M_WIN : Mixer::M_OK, 1, 12, 0); const double v[6] = {(double)bad, C.score, C.vs, C.x, C.z - C.aim, (double)(C.on != 0)}; memcpy(land, v, sizeof v); later(p_clock(), 800, T_LANDED);
   }
 

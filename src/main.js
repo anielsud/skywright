@@ -14,12 +14,13 @@ import { GVision } from './gvision.js';
 import { LoadBar, expected } from './loadBar.js';
 import { flightLog, flightLeft, blackBox } from './page/flightLog.js';
 import { tunnelPage } from './page/tunnelPage.js';
-import { PARTS, PRESETS as presets, LOCATIONS } from './page/lists.js';
-import { planeKind } from './page/words.js';
+import { PARTS, PRESETS as presets, LOCATIONS, REALISM } from './page/lists.js';
+import { planeKind, kindOf } from './page/words.js';
 import { $, ui } from './page/ui.js';
 import { hangarPage } from './page/hangarPage.js';
 import { flightSetup } from './page/flightSetup.js';
 import { updates } from './page/updates.js';
+import { featsPage, isOwn, modeName, putAway } from './page/feats.js';
 import { settingsPage } from './page/settingsPage.js';
 import { flightPage, remembered } from './page/flightPage.js';
 import { touchAndScroll } from './page/scroll.js';
@@ -67,10 +68,10 @@ const net = new Net({ hud, audio: { play: (what) => game.sound(what) }, LS, desi
 
 // ---------- the game's side, and the page's hold on it ----------
 const STATES = ['hangar', 'loading', 'flight', 'tunnel'], TIERS = ['low', 'medium', 'high', 'ultra'], state = () => STATES[link.P.run?.state ?? 0];
-let flown = null, lastPerf = null, dlState = null; // (flown: what flies, for flight_start; lastPerf: flight_perf's numbers, as they were sent; dlState: the launch's download (predownload.js), as a flight start found it: 'current' (nothing to fetch), 'downloaded', 'failed:N'
+let flown = null, flownOwn = false, lastPerf = null, dlState = null; // (flown: what flies, for flight_start; lastPerf: flight_perf's numbers, as they were sent; dlState: the launch's download (predownload.js), as a flight start found it: 'current' (nothing to fetch), 'downloaded', 'failed:N'
 // (files it couldn't get: fetched as the game wants them), 'none' (no manifest: a local server), 'error', null (still running))
 // what every record of a flight says of its vehicle. code: its share code, nameless
-const about = (design, stats, code) => { flown = designSummary(design, stats, buildStats.base, code); return { plane: planeLabel(design), kind: planeKind(stats), design_hash: flown.design_hash, base: flown.base }; };
+const about = (design, stats, code) => { flownOwn = isOwn(design); flown = designSummary(design, stats, buildStats.base, code); return { plane: planeLabel(design), kind: planeKind(stats), design_hash: flown.design_hash, base: flown.base }; };
 const tellHow = () => fly.tell(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, PACES.indexOf(paceMode())), applyQuality = () => { tellHow(); link.frame(); };
 const leaveTunnel = () => { link.do('run.tunnel', 0); link.frame(); };
 const game = gameSide({ yard: () => yard, link, LS, settings, canvas, isTouch, flightCfg, analytics, audio, hud, net, onAction, firstTier: () => firstTier, view: () => [window.innerWidth, window.innerHeight], tell: tellHow, pace: paceMode, dl: () => dlState, leaveTunnel,
@@ -90,7 +91,7 @@ const bakedThumbs = (COMMIT === 'dev' ? Promise.resolve(null) : fetch('assets/bo
 let baked = {};
 // the hangar screen (page/hangarPage.js); the functions further down it is given are wrapped, as they don't exist yet
 const page = hangarPage({ hangar: yard, LS, settings, isTouch, audio, analytics, thumbs: () => thumbs, picture: game.picture, state,
-  flightModal: () => flightModal(), settingsModal: () => settingsModal(), helpModal: () => helpModal(), openTunnel: () => { toHangar(); audio.init(); link.do('run.tunnel', 1); link.frame(); } });
+  flightModal: () => flightModal(), settingsModal: () => settingsModal(), helpModal: () => helpModal(), featsModal: () => feats.open(), openTunnel: () => { toHangar(); audio.init(); link.do('run.tunnel', 1); link.frame(); } });
 const { buildPalette, renderInspector, buildStats, planeLabel } = page; if (game.lacks.includes('tunnel')) $('#btn-tunnel').hidden = true;
 
 // ---------- flight ----------
@@ -110,10 +111,19 @@ const { autoCheckUpdate, maybeShowWhatsNew } = upd;
 const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, changed: game.changed, game, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
   autoTier: () => (opened ? TIERS[link.P.run.autoTier] : firstTier) });
-const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, net, counts: !!game.counts, loadBar: new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading')), expected, touch: touchOn, placeName: (l) => LOCATIONS[l]?.name, report: () => blackBox(link), upd, settingsModal, helpModal, canvas, shot: game.shot, reported: game.reported,
+const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, net, counts: !!game.counts, loadBar: new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading')), expected, touch: touchOn, placeName: (l) => LOCATIONS[l]?.name, report: () => blackBox(link), upd, settingsModal, helpModal, featsModal: (back) => feats.open(back), canvas, shot: game.shot, reported: game.reported,
   onOver: () => gvis.draw(null),
   // a flight has begun: how it's flown is the game's to say (track), what flies and how it was built the page's
   onBegan({ track }, showTouch) { const d = flown; if (d) analytics.capture('flight_start', { ...track, isolated: !!globalThis.crossOriginIsolated, design: d, build: buildStats.take(), parts: d.parts, part_types: Object.keys(d.part_counts), quality: settings.quality, touch: showTouch, control_mode: settings.controlMode }); } });
+// the achievements (page/feats.js). A tap on one: something to do it with, if the hangar has nothing that will, then the flight's setup, as it wants it
+const feats = featsPage({ link, LS, hud, audio, capture: (n, p) => analytics.capture(n, p), flight() { const F = fly.flight, W = fly.went; return F && { place: F.place, vehicle: W?.name ?? yard.design.name, kind: F.kind, own: flownOwn, mode: modeName(F.kind, REALISM[(W?.cfg ?? flightCfg).realism]) }; },
+  begin({ kinds, take, must, cfg, build, kind }) {
+    const fits = build ? kindOf(yard.stats) === kind : kinds.includes(kindOf(yard.stats)) && !(must && yard.stats.engines), brought = !fits || !yard.design.parts.length, kept = brought ? putAway(LS, yard.design) : null; if (brought) yard.load(presets.find((p) => p.name === (build ?? take)));
+    yard.then(() => {
+      const safe = kept ? ` ${kept} is safe in Vehicles.` : ''; buildPalette(); if (build) { ui.hint(`${brought ? `Here’s the ${build}. ` : ''}Change it any way you like, then take it out!${safe}`, 5000); return; }
+      Object.assign(flightCfg, cfg); flightModal(); if (brought) ui.hint(`The ${take} will do it.${safe}`, 5000);
+    });
+  } });
 function perfKept({ renderer: _, location, kind, world, quality_tier, gpu, cliff_detail, ...stats }) { game.perfKept(stats); lastPerf = stats; } // (the next start's record keeps the start's, and the tests read them)
 flightLog(link, (name, props) => analytics.capture(name, props), perfKept, () => analytics.on);
 analytics.onLeave = () => { game.leaving(); wind.note('closed'); };

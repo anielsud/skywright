@@ -13,9 +13,9 @@ const SETTLING = ['', 'Parking the planes…', 'Laying out the streets…', 'Lay
 const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
 const LANDED = ['Butter! ', 'Nice landing! ', 'Firm landing. ', 'Ouch! '];
 
-// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, canvas, shot, reported(what) -> whether the app has sent it itself (the copy to try), counts (whether the game counts all of a start: the app), onOver, onBegan(flight, touch)
-export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, canvas, shot, reported, counts = false, onOver = () => {}, onBegan = () => {} }) {
-  let flight = null, hudOn = true, onFoot = false, sky = 0, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on');
+// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, featsModal, canvas, shot, reported(what) -> whether the app has sent it itself (the copy to try), counts (whether the game counts all of a start: the app), onOver, onBegan(flight, touch)
+export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, featsModal, canvas, shot, reported, counts = false, onOver = () => {}, onBegan = () => {} }) {
+  let flight = null, went = null, hudOn = true, onFoot = false, sky = 0, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on');
   const say = (what, ...a) => link.do(`run.${what}`, ...a), now = (what, ...a) => { say(what, ...a); link.frame(); }; // (now: across at once, not with the next frame)
   // what is written over the picture is kept in the black box too
   hud.onMessage = (kind, text) => { if (link.P.run) say('note', kind === 'center' ? 1 : 0, String(text).slice(0, 400)); };
@@ -103,10 +103,10 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   link.on('run.menu', (kind, b, c, ...t) => {
     audio.silence(); const m = menu = ui.modal(`<h2>Paused</h2>${net.pauseHTML()}
       <div class="pause-stats">${statsHTML(kind, t)}</div>
-      <div class="col-buttons"><button class="primary big" data-a="resume">Resume</button><button data-a="restart">${net.active ? 'Respawn' : words(KINDS[kind]).restart}</button><button data-a="calib" ${settings.controlMode !== 'tilt' ? 'hidden' : ''}>Re-centre tilt</button><button data-a="settings">Settings</button><button data-a="help">Controls help</button><button data-a="hangar" class="danger">Back to hangar${net.active ? ' (leave game)' : ''}</button></div>`, 'sticky');
+      <div class="col-buttons"><button class="primary big" data-a="resume">Resume</button><button data-a="restart">${net.active ? 'Respawn' : words(KINDS[kind]).restart}</button><button data-a="calib" ${settings.controlMode !== 'tilt' ? 'hidden' : ''}>Re-centre tilt</button><button data-a="settings">Settings</button><button data-a="feats">🏆 Achievements</button><button data-a="help">Controls help</button><button data-a="hangar" class="danger">Back to hangar${net.active ? ' (leave game)' : ''}</button></div>`, 'sticky');
     m.el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.a; m.close(); if (a === 'calib') controls.calibrate(); if (a === 'resume' || a === 'calib') now('pause', 0); if (a === 'restart') now('restart'); if (a === 'hangar') now('end');
-      const back = () => { if (flight && S().state === FLIGHT && !$('#modal-root').children.length) now('pause', 0); }; if (a === 'settings') settingsModal(back); if (a === 'help') helpModal(back); // (closing Settings or Help flies on)
+      const back = () => { if (flight && S().state === FLIGHT && !$('#modal-root').children.length) now('pause', 0); }; if (a === 'settings') settingsModal(back); if (a === 'help') helpModal(back); if (a === 'feats') featsModal(back); // (closing Settings or Help flies on)
     }));
   });
   link.on('run.unmenu', close);
@@ -160,9 +160,9 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     }
     const el = document.getElementById('fps-meter'); if (el) { el.style.display = settings.showFps && R.state === FLIGHT ? '' : 'none'; if (settings.showFps) el.textContent = `${R.fps} fps · ${R.res}% res${R.lite ? ' · lite ' + R.lite : ''}`; }
   }
-  return { tell, draw, get flight() { return flight; }, act: (n) => say('act', n), away: () => { if (S()?.state === FLIGHT && !S().why) { audio.silence(); now('away'); } }, pause: (on) => now('pause', +on),
+  return { tell, draw, get flight() { return flight; }, get went() { return went; }, /* (went: what the flight was asked for with, { cfg, name: the vehicle's }) */ act: (n) => say('act', n), away: () => { if (S()?.state === FLIGHT && !S().why) { audio.silence(); now('away'); } }, pause: (on) => now('pause', +on),
     // a flight's words, as the player set it up; name: the vehicle's
-    start(cfg, name) { course = `${cfg.location}:${name}`; now('start', LS.get('best', {})[course] ?? 0, JSON.stringify(cfg)); } };
+    start(cfg, name) { went = { cfg, name }; course = `${cfg.location}:${name}`; now('start', LS.get('best', {})[course] ?? 0, JSON.stringify(cfg)); } };
 }
 export const AUTO = 1; // (what the device remembers of Auto's quality, { v, tier }: goes up when the qualities themselves change)
 export const remembered = (r, first) => (r && r.v === AUTO && TIERS.includes(r.tier) ? r.tier : first);
