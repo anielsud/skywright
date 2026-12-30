@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.530.0', items: [
+    "Starting a flight no longer gets stuck for so long on \"Finding other pilots\".",
+  ] },
   { v: '1.529.0', items: [
     "New Jersey and the towns around New York City have much better roads: real junctions, bridges, tunnels, road signs and railways.",
     "You no longer bump into invisible walls beside New York's buildings.",
