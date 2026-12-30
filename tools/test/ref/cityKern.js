@@ -59,7 +59,7 @@ export const namesOf = (H) => H.tiles.map((t) => t[0] + ',' + t[1]);
 // the city: { hdr, qn, masts, hole, helipads, water, fac, cut, farWalls }
 export function cityBlock(m) {
   const H = m.hdr, F = FURN[m.qn] ?? FURN.medium;
-  const a = Float64Array.of(H.x0, H.z0, H.tile, H.q, m.water ?? NaN, m.hole ? m.hole[0] : NaN, m.hole ? m.hole[1] : NaN, m.qn === 'low' ? 60 : m.qn === 'medium' ? 25 : 0, RELIEF_LV[m.qn] ?? 0, F.units, F.hatch, F.tanks ?? 1, B01(F.stair), B01(m.cut), B01(m.farWalls ?? true));
+  const a = Float64Array.of(H.x0, H.z0, H.tile, H.q, m.water ?? NaN, m.qn === 'low' ? 60 : m.qn === 'medium' ? 25 : 0, RELIEF_LV[m.qn] ?? 0, F.units, F.hatch, F.tanks ?? 1, B01(F.stair), B01(m.cut), B01(m.farWalls ?? true), ...(m.hole ? [m.hole[0], m.hole[1], m.hole[0], m.hole[1], 60] : []));
   return block([...tablesOf(), a, i32(H.tiles.flatMap((t) => t.slice(0, 5))), f64((m.masts || []).flatMap((s) => [s.x, s.z, s.top, B01(s.done)])), f64((m.helipads || []).flatMap((s) => [s.x, s.z])), progs(m.fac)]);
 }
 // a low tile ('foot') or a tall group ('tall'). data: the tiles' records the worker hasn't had, with fit: a tile's part of the buildings fitted to the new streets (cityFits.js), if any;

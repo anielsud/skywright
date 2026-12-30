@@ -1,5 +1,6 @@
 // assets/models/places.bin.gz read as JavaScript has it, for the tests and the references that look at a model themselves: the game reads the same bytes in C++ (kern/placeModels.h).
 //   airport, launch: airport.mjs airport() and launchPieces(), marinas: marina.mjs marinas(), their arrays by number ({ $: array })
+//   landmarks: { name: landmarks/index.mjs's }
 //   parks: { id: { mesh: { material: shape }, coll: array, boosts, arrays: { name: array }, and what drives the park says of it (parks/) } }
 import { geometry, loadModels } from '../../src/partModels.js';
 
@@ -14,4 +15,4 @@ export function parkModel(id) {
 }
 const whole = (v) => (v === null || typeof v !== 'object' ? v : Array.isArray(v) ? v.map(whole) : v.$ !== undefined ? FILE.array(v.$) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, whole(x)])));
 const open = (what, one) => whole(one ? FILE.H[what][one] : FILE.H[what]);
-export const airportModel = () => open('airport'), launchPieces = () => open('launch'), marinaModel = (kind) => open('marinas', kind), helipadModels = () => open('helipads'), furnitureModels = () => open('furniture').map((g) => geometry(FILE, g));
+export const airportModel = () => open('airport'), launchPieces = () => open('launch'), marinaModel = (kind) => open('marinas', kind), helipadModels = () => open('helipads'), landmarkModels = () => open('landmarks'), furnitureModels = () => open('furniture').map((g) => geometry(FILE, g));

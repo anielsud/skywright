@@ -49,6 +49,9 @@ export const SECTIONS = [
     { id: 'storm', pic: '⛈️', name: 'Storm flyer', what: 'Fly through a thunderstorm.', on: 'storm', go: { kinds: AIR, take: 'Kestrel', cfg: { ...fly, weather: 'storm' } } },
     { id: 'brooklyn', pic: '🌁', name: 'Under the Brooklyn Bridge', what: 'Fly under the Brooklyn Bridge in New York.', on: 'under', n: 0, at: 'nyc', go: { kinds: AIR, take: 'Dragonfly', cfg: { location: 'nyc', ...fly } } },
     { id: 'bridges', pic: '🚁', name: 'Under every big bridge', what: 'Fly under all nine big bridges of New York.', on: 'under', at: 'nyc', set: BRIDGES.map((_, k) => k), of: BRIDGES, go: { kinds: AIR, take: 'Dragonfly', cfg: { location: 'nyc', ...fly } } },
+    { id: 'coney', pic: '🎡', name: 'All the fun of the fair', what: 'New York has a giant wheel and a wooden roller coaster right by the beach. Find them.', on: 'sight', n: 0, at: 'nyc', go: { kinds: AIR, take: 'Dragonfly', cfg: { location: 'nyc', ...fly } } },
+    { id: 'globe', pic: '🌐', name: 'The whole world', what: 'A steel globe as tall as a twelve-storey building stands in a park near LaGuardia. Fly right up to it.', on: 'sight', n: 1, at: 'nyc', go: { kinds: AIR, take: 'Dragonfly', cfg: { location: 'nyc', ...fly } } },
+    { id: 'spiral', pic: '🌀', name: 'Round and round', what: 'Find the white museum shaped like a spiral. It looks out over Central Park.', on: 'sight', n: 2, at: 'nyc', go: { kinds: AIR, take: 'Dragonfly', cfg: { location: 'nyc', ...fly } } },
     { id: 'tunnel', pic: '🚇', name: 'Light at the end', what: 'Drive through a long tunnel, in one side and out of the other.', on: 'tunnel', go: { kinds: LAND, take: 'Sport Bike', cfg: { location: 'lauterbrunnen', landStart: 'road', sight: 'The long tunnel', mode: 'free' } } },
   ]],
   ['On foot', [

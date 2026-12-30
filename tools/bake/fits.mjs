@@ -26,7 +26,7 @@ export function openFits(raw, city) {
 export function fitsFile(raw, city, squares) {
   const H = openFits(raw, city), hl = city.readUInt32LE(4), C = JSON.parse(city.subarray(8, 8 + hl)), n = C.tiles.reduce((s, t) => s + t[3] + t[4], 0); if (H.n !== n) throw new Error(`of ${H.n} buildings, the city has ${n}`);
   const E = instance('build', WASM), put = (A) => { const p = E.cityKeep(A.byteLength); new Uint8Array(E.memory.buffer, p, A.byteLength).set(new Uint8Array(A.buffer, A.byteOffset, A.byteLength)); return p; };
-  const init = Float64Array.of(C.x0, C.z0, C.tile, C.q, NaN, NaN, NaN, 0, 0, 0, 0, 0, 0, 0, 0), none = put(new Float64Array(4)); E.cityInit(put(init), put(Int32Array.from(C.tiles.flatMap((t) => t.slice(0, 5)))), C.tiles.length, none, 0, none, 0, none, 0);
+  const init = Float64Array.of(C.x0, C.z0, C.tile, C.q, NaN, 0, 0, 0, 0, 0, 0, 0, 0), none = put(new Float64Array(4)); E.cityInit(put(init), 13, put(Int32Array.from(C.tiles.flatMap((t) => t.slice(0, 5)))), C.tiles.length, none, 0, none, 0, none, 0);
   const col = put(Uint32Array.from(H.col, ([a, m]) => put(raw.subarray(a, a + m)))), size = put(Uint32Array.from(H.col, (c) => c[1])), at = put(new Uint32Array(COLS.length)), S = new Set(); for (let i = 0; i < squares.length; i += 2) S.add(squares[i] + ',' + squares[i + 1]);
   const parts = [], tiles = []; let seen = 0, out = 0, eg = '', off = 0; const words = (city.length - 8 - hl) >> 1;
   C.tiles.forEach((t, i) => {

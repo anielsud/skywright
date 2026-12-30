@@ -4,6 +4,7 @@
 //   <dir>/buildings.gz    (tools/bake/fits.mjs) in pieces: 'SKBF', u32 header length, JSON { v, city, n: buildings, sq: the squares it is of, tiles: [bytes, 1: all its low ones are in it | 2: its tall ones, its records' hash] }, a tile's part each
 //   farcity.bin.gz        (tools/bake/farcity.mjs) in pieces: 'SKF2', u32 header length, JSON { v, city: buildings, key, tile, wall, tiles, relief, ... }, then a tile's low boxes, its tall ones, a relief group, each as columns, made into 16-bit words when first wanted (farPack.h). Beside the squares: of the buildings on their streets
 #pragma once
+#include "clear.h"
 #include "farPack.h"
 struct Why { char* why; int put(int i, const char* s) { while (*s && i < 299) why[i++] = *s++; why[i] = 0; return i; } int num(int i, double v) { char t[24]; int n = 0; if (v < 0) { i = put(i, "-"); v = -v; } do { t[n++] = (char)('0' + (int)(v - fl(v / 10) * 10)); v = fl(v / 10); } while (v >= 1 && n < 20); while (n && i < 299) why[i++] = t[--n]; why[i] = 0; return i; } bool no(const char* a) { put(0, a); return false; } };
 static bool tagged(const u8* p, const char* t) { return p[0] == (u8)t[0] && p[1] == (u8)t[1] && p[2] == (u8)t[2] && p[3] == (u8)t[3]; }
@@ -73,8 +74,9 @@ struct FarFile {
   static const int FORMAT = 2; static constexpr double G = 2, HQ[canopy::HZ_LV] = {3, 6, 6, 3, 6}; // (src/farCity.js FAR_CITY; the relief's cells: horizon.h)
   struct Piece { i32 at, n, of[4], kind; i16* w; }; // (words at up to at + n of the whole; kind: how many classes of boxes, or, of a relief, 0 and of: its level, tops, walls; w: once opened)
   // (tiles: 8 numbers each: its column and row, where its words start, its low boxes, its tall ones by class; reliefs: 6: level, column and row, where its words start, tops, walls)
+  game::Row<double> clear; // (room for landmarks' own models, x and z from the first tile's corner: no boxes there; clear.h)
   Packed f; u32 len; i32 words, left; double tile; game::Row<Piece> P; game::Row<u16> wall; game::Row<double> tiles, reliefs; bool on; char key[200];
-  void free() { f.free(); for (int k = 0; k < P.n; k++) hfree(P.p[k].w); hfree(P.p); hfree(wall.p); hfree(tiles.p); hfree(reliefs.p); P = {}; wall = {}; tiles = reliefs = {}; words = left = 0; on = false; }
+  void free() { f.free(); for (int k = 0; k < P.n; k++) hfree(P.p[k].w); hfree(P.p); hfree(wall.p); hfree(tiles.p); hfree(reliefs.p); hfree(clear.p); clear = {}; P = {}; wall = {}; tiles = reliefs = {}; words = left = 0; on = false; }
   // its pieces in turn, as its header tells of them: a tile's low boxes, its tall ones; a relief group
   bool boxes(const double* n, int classes) { Piece p = {words, 0, {}, classes, 0}; for (int k = 0; k < classes; k++) { if (!(n[k] >= 0 && n[k] < 1e7)) return false; p.of[k] = (i32)n[k]; p.n += p.of[k] * 10; } if (p.n) { P.push(p); words += p.n; } return true; }
   bool relief(const double* r) { if (!(r[0] >= 0 && r[0] < (double)canopy::HZ_LV && r[4] >= 0 && r[4] < 1e6 && r[5] >= 0 && r[5] < 1e6)) return false; const Piece p = {words, (i32)r[4] * 6 + (i32)r[5] * 7, {(i32)r[0], (i32)r[4], (i32)r[5], 0}, 0, 0}; P.push(p); words += p.n; return true; }
@@ -91,11 +93,13 @@ struct FarFile {
     if (count != buildings) { S.num(S.put(S.num(S.put(0, "of "), count), " buildings, this city has "), buildings); return bad(0); }
     bool same = P.n == f.n - 1; for (int k = 0; same && k < P.n; k++) same = f.at[k + 2] - f.at[k + 1] == size(P.p[k]); if (!same) return bad("its pieces are not those its header tells of"); left = P.n; on = true; return true;
   }
+  // (the boxes where a landmark's own model stands: nothing left of them)
+  void bared(const Piece& p, i16* w) const { const double* t = tiles.p; for (int k = 8; k < tiles.n && tiles.p[k + 2] <= p.at; k += 8) t = tiles.p + k; const double x = (t[0] + 0.5) * tile, z = (t[1] + 0.5) * tile; for (int k = 0; k < p.n; k += 10) if (inClear(clear.p, clear.n / 5, x + w[k] / 8.0, z + w[k + 1] / 8.0)) { w[k + 2] = w[k + 3] = 0; w[k + 7] = w[k + 6]; } }
   // piece k made into words (farPack.h), once; false: broken
   bool in(int k) {
     Piece& p = P.p[k]; if (p.w) return true; const u32 n = size(p); u8* t = (u8*)halloc(n + Packed::ROOM); i16* w = (i16*)halloc((u32)p.n * 2 + 2); bool ok = f.piece(k + 1, t);
     if (ok) ok = p.kind ? farPack::boxes(t, p.of, p.kind, wall.p, wall.n, w) : farPack::relief(t, p.of[1], p.of[2], (int)jround(G * tile / canopy::HZ_RES[p.of[0]]), (int)HQ[p.of[0]] * 4, wall.p, wall.n, w);
-    hfree(t); if (!ok) { hfree(w); return false; } p.w = w; if (!--left) { hfree(f.z); f.z = 0; } return true; // (every one in: the packed file isn't needed any more)
+    hfree(t); if (!ok) { hfree(w); return false; } if (p.kind && clear.n) bared(p, w); p.w = w; if (!--left) { hfree(f.z); f.z = 0; } return true; // (every one in: the packed file isn't needed any more)
   }
   // m words from a on, put at `to`; false: past its end, or broken there
   bool give(i32 a, i32 m, u16* to) {

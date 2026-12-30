@@ -89,7 +89,7 @@ static const char PLACES[] = R"PLACES({
     "colors": { "grass": ["#4f6b35", "#5d7a3c", "#46612f"], "rock": "#6a6866", "snow": "#f4f6f8", "sand": "#8a8270", "dirt": "#6a5a48" },
     /* the stunt park: concrete, containers and graffiti on the open lawns of Liberty State Park, Jersey City (no buildings, */
     /* roads, water or tree canopy: stuntSite.js findSite), beside the water park; about lat 40.7044, lon -74.0452 */
-    "sights": [["Brooklyn Bridge", -4466, 12002, -6000, 11500], ["Manhattan Bridge", -3811, 11744, -6000, 11300], ["Queensboro Bridge", -4070, 5356, -6500, 5600], ["George Washington Bridge", -9582, -3715, -11000, -3200], ["Verrazzano Bridge", -1826, 23460, -2800, 25000], ["Lincoln Tunnel", -7592, 7189, -7777, 7194], ["Times Square", -6605, 6314, -6536, 6877], ["Central Park South", -6216, 5491, -6920, 5530], ["Empire State Building", -5976, 6930, -6031, 7558], ["Wall Street", -5496, 12348, -5443, 12566], ["Coney Island", 4341, 23507, 4695, 23657]],
+    "sights": [["Brooklyn Bridge", -4466, 12002, -6000, 11500], ["Manhattan Bridge", -3811, 11744, -6000, 11300], ["Queensboro Bridge", -4070, 5356, -6500, 5600], ["George Washington Bridge", -9582, -3715, -11000, -3200], ["Verrazzano Bridge", -1826, 23460, -2800, 25000], ["Lincoln Tunnel", -7592, 7189, -7777, 7194], ["Times Square", -6605, 6314, -6536, 6877], ["Central Park South", -6216, 5491, -6920, 5530], ["Empire State Building", -5976, 6930, -6031, 7558], ["Wall Street", -5496, 12348, -5443, 12566], ["Coney Island", 4341, 23507, 4711, 23707], ["Guggenheim Museum", -6182, 2960, -6172, 3110]],
     "roadStart": { "near": { "lat": 40.7587, "lon": -73.9787 }, "maxClass": 1 }, /* 'On the road': a Midtown Manhattan avenue (landStart.js) */
     "stunts": { "theme": "urban", "layout": "compact", "near": [-7650, 14350], "r": 500, "distW": 8, "canopy": true, "maxCanopy": 0.2, "maxForest": 0.2, "seed": 117, "x": -7685.4, "z": 14364.7, "yaw": 1.1870929182497219 }, /* (x, z, yaw: where the search puts it in the browser, pinned: its tree-canopy rule reads the imagery, which Node can't, and the baked road layout (#294) is made in Node) */
     "satGain": 1.0, "sat": { "deshade": 0.2, "detail": 0.3 }, /* aerial photos (NAIP): little photo grass on top of them, less de-shading */
@@ -98,6 +98,14 @@ static const char PLACES[] = R"PLACES({
       "masts": [{ "name": "Empire State Building", "lat": 40.748440, "lon": -73.985664, "top": 443 }, { "name": "One World Trade Center", "lat": 40.712742, "lon": -74.013382, "top": 541 }],
       /* the Statue of Liberty: a model (realLandmarks.js) instead of the footprints there; facing: compass bearing */
       "statue": { "lat": 40.689247, "lon": -74.044502, "facing": 125 },
+      /* the landmarks that are models of their own (tools/models/landmarks/, by these names): their middles, how high the ground is there (as the streets' squares have it, which aren't in yet when these are stood); clear: the footprints that aren't built and the trees that don't grow, */
+      /* those with their first corner within r m of a line from (x0, z0) to (x1, z1), m from the middle: x0, z0, x1, z1, r */
+      "landmarks": [
+        { "name": "Wonder Wheel", "lat": 40.574041, "lon": -73.979145, "y": 2.33, "clear": [-11, 5.5, 11, -5.5, 10] },
+        { "name": "Cyclone", "lat": 40.574602, "lon": -73.977709, "y": 2.26, "clear": [-28, -56, 27, 50, 15] },
+        { "name": "Unisphere", "lat": 40.746395, "lon": -73.845075, "y": 7.05, "clear": [0, 0, 0, 0, 48] },
+        { "name": "Guggenheim Museum", "lat": 40.782913, "lon": -73.958949, "y": 32.85, "clear": [-9, -34, 0, 0, 24] }
+      ],
       /* rooftop helipads (src/helipad.js) on the tallest building at each point, picked from the footprint data for a */
       /* big flat roof with nothing taller within 250 m. The first is where helicopters start: 55 Water Street (209 m, */
       /* a 51 x 99 m roof by the harbour), facing the Statue of Liberty. Their buildings can't be knocked down. */
@@ -109,9 +117,9 @@ static const char PLACES[] = R"PLACES({
     }
   }
 })PLACES";
-// what the C++ here goes by of a place's entry. A city's: its masts (lat, lon, metres above the ground), its rooftop helipads (lat, lon, where they look), its statue (lat, lon, its bearing)
+// what the C++ here goes by of a place's entry. A city's: its masts (lat, lon, metres above the ground), its rooftop helipads (lat, lon, where they look), its statue (lat, lon, its bearing), its landmarks (lat, lon, what is cleared for them)
 struct Spot {
-  double rwyH = 0, water = 0, satGain = 1.35, townScale = 1; bool there = false, city = false, statue = false; struct Mast { double at[2], top; bool done; } mast[8] = {}; struct Pad { double at[2], look[2]; bool looks, start; char name[32]; } pad[8] = {}; int masts = 0, pads = 0; double stands[2] = {0, 0}, facing = 0;
+  double rwyH = 0, water = 0, satGain = 1.35, townScale = 1; bool there = false, city = false, statue = false; struct Mast { double at[2], top; bool done; } mast[8] = {}; struct Pad { double at[2], look[2]; bool looks, start; char name[32]; } pad[8] = {}; struct Mark { double at[2], y, clear[5]; char name[32]; } mark[8] = {}; int masts = 0, pads = 0, marks = 0; double stands[2] = {0, 0}, facing = 0;
   // (NaN: the place hasn't one). x, z, yaw: a stunt park placed by hand; flat, blend, fill: its own levelling (placeSites.h)
   double north = 0, snowline = __builtin_nan(""), sunLat = __builtin_nan(""), cloudBase = 0, fogBase = __builtin_nan(""), seed = 0, core = 22000, padBlend = 700; bool desert = false, marina = false, waterPark = false; i32 style = 0, nLodge = 0; double lodge[8][3] = {}; /* (how its houses look: 1 tropical, 2 rustic; that one's lodges: lat, lon, radius) */ struct Stunts { bool there = false, evel = false, atJump = false; double x = __builtin_nan(""), z = 0, yaw = 0, flat = 30, blend = 60, fill = 8; char theme[12] = "canyon"; } stunts;
   struct Flora { bool there = false, bare = false; char biome[12] = {}; double snowline = 0, from = 0, k = 1, wl = 0; } flora; // (its plants: whose biome's, and its own heights as that has them; bare: they grow on the map's green only)
@@ -129,6 +137,7 @@ struct Spot {
       if (a.is("statue")) { statue = true; J.obj([&](Json::Str k) { if (k.is("facing")) facing = J.num(); else latLon(J, k, stands); }); }
       else if (a.is("masts")) J.arr([&] { Mast m = {}; J.obj([&](Json::Str k) { if (k.is("top")) m.top = J.num(); else if (k.is("done")) m.done = J.yes(); else latLon(J, k, m.at); }); if (masts < 8) mast[masts++] = m; else J.fail(); });
       else if (a.is("helipads")) J.arr([&] { Pad p = {}; J.obj([&](Json::Str k) { if (k.is("look")) { p.looks = true; J.obj([&](Json::Str q) { latLon(J, q, p.look); }); } else if (k.is("start")) p.start = J.yes(); else if (k.is("name")) Spot::copy(J, p.name, 32); else latLon(J, k, p.at); }); if (pads < 8) pad[pads++] = p; else J.fail(); });
+      else if (a.is("landmarks")) J.arr([&] { Mark m = {}; J.obj([&](Json::Str k) { if (k.is("name")) Spot::copy(J, m.name, 32); else if (k.is("y")) m.y = J.num(); else if (k.is("clear")) { int i = 0; J.arr([&] { const double v = J.num(); if (i < 5) m.clear[i++] = v; }); } else latLon(J, k, m.at); }); if (marks < 8) mark[marks++] = m; else J.fail(); });
       else J.skip(); });
   }
 };

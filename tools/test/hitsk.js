@@ -1,6 +1,7 @@
 // Node suite: what stands about in a World for whatever runs into it (kern/hits.h, src/hitsK.js): inside a building, a landmark, the pad, a helipad, the marina there is something solid, well over it there
 // is nothing; its walls are found round it; trees are hit, felled and up again after a restart; blows knock holes and bring buildings down, a restart puts them back; a city's tile dropped and
 // brought back keeps its ruin; a village's chunks nobody has come near are built when first asked about. A city, a village place, a forest.
+import { landmarkModels } from '../models/placeModels.mjs';
 import { padOf, deckOf, quayOf, deckSolids, quaySolids } from './built.js';
 import { WorldK } from '../../src/worldK.js';
 import { stepping } from '../../src/stepClock.js';
@@ -26,7 +27,7 @@ export async function runCase(c) {
   const E = [...G.values()].flat(), high = E.filter((e) => e[3] > 4), picked = high.filter((_, i) => i % Math.ceil(high.length / 4000) === 0); /* (evenly spread, not drawn: of New York's 38,000, 7.5% have nothing at the middle of their box (L- and U-shaped); 500 drawn came near a tenth by chance) */
   { let in_ = 0, over = 0, walls = 0; for (const e of picked) { const b = box(e), top = e[1] + e[3]; in_ += +(H.at({ x: b.x, y: e[1] + e[3] / 2, z: b.z }, false) >= WALL); over += +(H.at({ x: b.x, y: top + 60, z: b.z }, false) === NOTHING); walls += +H.walls(b.x, b.z, Math.hypot(b.hl, b.hw)).length > 0 ? 1 : 0; }
     const n = picked.length; add('solid inside, nothing well over them, walls round them', n > 100 && in_ > n * 0.9 && over > n * 0.9 && walls > n * 0.95, `of ${n}: ${in_} solid, ${over} clear above, ${walls} with walls`); }
-  if (W.loc.city) add('the bridges\' towers and the Statue of Liberty stand', LM.boxes.length === W.real.bridges.boxes.length + 3 && LM.boxes.length > 20, `${LM.boxes.length} boxes`); // (kern/landmarks.h)
+  if (W.loc.city) add('the bridges\' towers, the Statue of Liberty and the landmarks with models of their own stand', LM.boxes.length === W.real.bridges.boxes.length + 3 + Object.values(landmarkModels()).reduce((n, m) => n + m.solids.length, 0) && LM.boxes.length > 20, `${LM.boxes.length} boxes`); // (kern/landmarks.h)
   if (LM?.boxes.length) { let k = 0; const L = some(LM.boxes, 100); for (const b of L) k += +(H.at({ x: b[0], y: b[1] + b[3] / 2, z: b[2] }, false) !== NOTHING); add('landmarks are solid', k > L.length * 0.9, `${k} of ${L.length}`); }
   // the pad (and a rocket's stand on it), helipads, marina
   const P = W.pad, A = W.helipads, M = W.marina, solid = (x, y, z) => +(H.at({ x, y, z }, false) !== NOTHING);

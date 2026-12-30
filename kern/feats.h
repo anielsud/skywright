@@ -5,10 +5,11 @@
 //   stars n: the landing challenge      rings, best: the ring race flown, and quicker than ever      loop, air, bowl, evel, stop, mega, hoop, slalom: the parks'
 //   under n: flown under a big bridge of New York's, BRIDGES' number      tunnel: driven through one      flown kind: a kilometre and more gone in one of a kind (vehicleKind.js KINDS)      night, storm: in the air in one
 //   walk m: so many more metres on foot      mend: something repaired      jump: down by parachute on land      splash: in the water      bird: hit one
+//   sight n: come right up to one of New York's landmarks, SIGHTS' number
 #pragma once
 #include "round.h"
 namespace game {
-#define FEATS(X) X(mach) X(high) X(home) X(glow) X(butter) X(glider) X(hurt) X(roof) X(bridge) X(stars) X(rings) X(best) X(loop) X(air) X(bowl) X(evel) X(stop) X(mega) X(hoop) X(slalom) X(under) X(tunnel) X(flown) X(night) X(storm) X(walk) X(mend) X(jump) X(splash) X(bird)
+#define FEATS(X) X(mach) X(high) X(home) X(glow) X(butter) X(glider) X(hurt) X(roof) X(bridge) X(stars) X(rings) X(best) X(loop) X(air) X(bowl) X(evel) X(stop) X(mega) X(hoop) X(slalom) X(under) X(tunnel) X(flown) X(night) X(storm) X(walk) X(mend) X(jump) X(splash) X(bird) X(sight)
 struct Feats {
 #define F_(n) n,
   enum { FEATS(F_) COUNT };
@@ -16,6 +17,8 @@ struct Feats {
   // the middles of New York's big bridges, in its frame: Brooklyn, Manhattan, Williamsburg, Queensboro, Triborough, Whitestone, Throgs Neck, George Washington, Verrazzano. (The page asks whether it is New York at all)
   static constexpr int BIG = 9; static constexpr double LONG_ = 150, STEP = 100, GONE = 1000, WING = 1000, ROOF = 10; // (LONG_: a tunnel worth the name, m; STEP: of a walk; GONE: far enough to have flown it; WING: how far from its middle a bridge still is that bridge; ROOF: so high over the ground it stands, m)
   static constexpr double BRIDGES[BIG][2] = {{-4338, 12046}, {-3985, 11642}, {-3030, 10246}, {-4285, 5378}, {-3719, 2009}, {2009, -4428}, {4634, -5964}, {-9761, -3656}, {-1888, 23562}};
+  // where Coney Island's big wheel is, the Unisphere, the Guggenheim (places.h landmarks); how near is right up to it, m
+  static constexpr double SIGHTS[3][2] = {{4711, 23707}, {4129, 1472}, {-6154, 3110}}, NEAR_ = 120;
   u32 said[COUNT]; i32 aloft, gliding, space, bowlIn, seen; double since, touched, long_, missing, stillT, was, in, out, bowlZ, bowlY, walked;
   struct Say { i32 what; double n; } say[16]; i32 n;
   void begin() { *this = {}; touched = -1; }
@@ -53,6 +56,7 @@ struct Feats {
     // up, and down again: it counts once it has come to rest. What was missing of it, it was missing in the air
     if (!down) { if (!aloft) { aloft = 1; since = t; } long_ = hi(long_, t - since); stillT = 0; if (t - since > 3) { int gone = 0; for (int k = 0; k < A.np; k++) gone += A.P[k].alive == 0; missing = gone; } }
     else { aloft = 0; stillT = v < 1.5 ? stillT + dt : 0; if (stillT > 0.7 && long_ > 0) { if (long_ > 5) rested(x, kind, sea); long_ = missing = 0; } }
+    for (int k = 0; k < 3; k++) if (hyp2(x.x - SIGHTS[k][0], x.z - SIGHTS[k][1]) < NEAR_ && x.y - floor < NEAR_) done(sight, k);
     // under one of the big bridges: over water, with a deck of the streets' above
     if (kind < 2 && !down && sea && x.y < WLD.water + 90) for (int k = 0; k < BIG; k++) { const double d = hyp2(x.x - BRIDGES[k][0], x.z - BRIDGES[k][1]); if (d < WING && k == nearest(x) && squares::roof(x.x, x.z, x.y) < INF) done(under, k); }
     if (kind == 3 || kind == 4) { // through a tunnel: so far in it, and out again

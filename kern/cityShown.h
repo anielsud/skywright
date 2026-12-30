@@ -60,7 +60,7 @@ static const double* lights(Making& M) {
 
 // ---- the statue (her forms, each from its distance to the next one's: m; her flame), the cables
 static const double* landmarks(Making& M) {
-  const auto& S = M.data->more->statue; const bool her = M.data->spot.statue && S.g.file; const float* wire = M.drapes ? M.drapes->cable : 0; const int nWire = wire ? M.drapes->nCable : 0; if (!her && !nWire) return 0; List L; static constexpr double FORMS[3] = {0, 450, 1600};
+  const auto& S = M.data->more->statue; const bool her = M.data->spot.statue && S.g.file; const float* wire = M.drapes ? M.drapes->cable : 0; const int nWire = wire ? M.drapes->nCable : 0; const int nMark = models::here() ? M.data->spot.marks : 0; if (!her && !nWire && !nMark) return 0; List L; static constexpr double FORMS[3] = {0, 450, 1600};
   if (her) {
     Given* G = azero<Given>(4); float* T = azero<float>(64); glb::Open O(S.g); const StatueAt A = statueAt(M.data); const double c = -A.fz, s = -A.fx; /* (she faces -Z in the model) */
     for (int k = 0; k < 4; k++) {
@@ -71,7 +71,8 @@ static const double* landmarks(Making& M) {
     }
     double* D = anew<double>(3); memcpy(D, FORMS, 24); L.add(3).add(at(G)).add(at(T)).add(at(D)).add(1);
   } else L.add(0).add(0).add(0).add(0).add(0);
-  return L.add(nWire).add(at(wire)).a;
+  double* K = anew<double>(nMark * 4 + 1); for (int k = 0; k < nMark; k++) { markOf(M.data, k, K + k * 4); K[k * 4 + 3] = at(M.data->spot.mark[k].name); }
+  return L.add(nWire).add(at(wire)).add(nMark).add(at(K)).a; // (the landmarks that are models of their own: where each is, its name)
 }
 } // (cityshown)
 

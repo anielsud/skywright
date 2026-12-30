@@ -157,6 +157,11 @@ int PlaceData::plazasIn(double half, double wl, const double* cut, int nCut) {
 
 // a lat, lon in the game's frame: metres, x, z (as tools/realworld/bake.py to_local has it)
 static void localOf(const PlaceData& P, const double* at, double* o) { constexpr double d = 3.141592653589793 / 180, R = 6371008.8; const double th = P.north * d, E = (at[1] - P.lon0) * d * R * fcos(P.lat0 * d), N = (at[0] - P.lat0) * d * R; o[0] = E * fcos(th) - N * fsin(th); o[1] = -(E * fsin(th) + N * fcos(th)); }
+// the room its landmarks' own models need (clear.h), at most so many: how many (the statue's: all there is within 60 m of her)
+static int clearOf(const PlaceData& P, double (*o)[5], int most) {
+  int n = 0; const auto add = [&](const double* where, const double* c) { double q[2]; localOf(P, where, q); const double v[5] = {q[0] + c[0], q[1] + c[1], q[0] + c[2], q[1] + c[3], c[4]}; if (n < most) memcpy(o[n++], v, 40); };
+  if (P.spot.statue) { static constexpr double ROUND[5] = {0, 0, 0, 0, 60}; add(P.spot.stands, ROUND); } for (int k = 0; k < P.spot.marks; k++) if (P.spot.mark[k].clear[4] > 0) add(P.spot.mark[k].at, P.spot.mark[k].clear); return n;
+}
 // where a start on the road is, about: by the place's own word for it (places.h roadStart: a town of the map's, or a lat, lon), else the middle
 static void roadHint(const PlaceData& P, double* o) {
   const Spot& S = P.spot; o[0] = o[1] = 0; if (S.roadBy[0]) { for (int k = 0; k < P.towns.n; k++) { const Town& t = P.towns.p[k]; int i = 0; while (i < t.len && S.roadBy[i] && (u8)S.roadBy[i] == P.names.p[t.name + i]) i++; if (i == t.len && !S.roadBy[i]) { o[0] = t.x; o[1] = t.z; return; } } } else if (S.roadNear) localOf(P, S.roadAt, o);
