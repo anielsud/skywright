@@ -8,7 +8,7 @@ import { stepping } from '../../src/stepClock.js';
 import { rng } from './bench.js';
 import { away, bring, isIn, middle } from './cityLook.js';
 import { TREE, BUILDING, WALL, NOTHING } from '../../src/hitsK.js';
-export const nodeSuite = { files: ['kern/hits.h', 'kern/solids.h', 'kern/village.h', 'kern/grove.h', 'kern/missions.h', 'kern/wreck.h', 'kern/game.cpp', 'src/hitsK.js', 'src/worldK.js', 'src/solidsK.js', 'src/villageK.js', 'src/realLandmarks.js', 'src/helipad.js', 'src/marina.js', 'src/launchpad.js', 'src/destruction.js', 'src/world.js', 'tools/test/hitsk.js'], headless: true };
+export const nodeSuite = { files: ['kern/hits.h', 'kern/solids.h', 'kern/enclosed.h', 'kern/village.h', 'kern/grove.h', 'kern/missions.h', 'kern/wreck.h', 'kern/game.cpp', 'src/hitsK.js', 'src/worldK.js', 'src/solidsK.js', 'src/villageK.js', 'src/realLandmarks.js', 'src/helipad.js', 'src/marina.js', 'src/launchpad.js', 'src/destruction.js', 'src/world.js', 'tools/test/hitsk.js'], headless: true };
 export const cases = () => [{ id: 'nyc', world: 'nyc', cost: 5 }, { id: 'lauterbrunnen', world: 'lauterbrunnen', cost: 4 }, { id: 'islands', world: 'islands', cost: 2 }];
 
 export async function runCase(c) {
@@ -27,6 +27,10 @@ export async function runCase(c) {
   const E = [...G.values()].flat(), high = E.filter((e) => e[3] > 4), picked = high.filter((_, i) => i % Math.ceil(high.length / 4000) === 0); /* (evenly spread, not drawn: of New York's 38,000, 7.5% have nothing at the middle of their box (L- and U-shaped); 500 drawn came near a tenth by chance) */
   { let in_ = 0, over = 0, walls = 0; for (const e of picked) { const b = box(e), top = e[1] + e[3]; in_ += +(H.at({ x: b.x, y: e[1] + e[3] / 2, z: b.z }, false) >= WALL); over += +(H.at({ x: b.x, y: top + 60, z: b.z }, false) === NOTHING); walls += +H.walls(b.x, b.z, Math.hypot(b.hl, b.hw)).length > 0 ? 1 : 0; }
     const n = picked.length; add('solid inside, nothing well over them, walls round them', n > 100 && in_ > n * 0.9 && over > n * 0.9 && walls > n * 0.95, `of ${n}: ${in_} solid, ${over} clear above, ${walls} with walls`); }
+  { // what the echo is told of the walls (kern/enclosed.h): 8 m out from a building's side, that side to the right, there is a wall no farther than that; turned round it is to the left; high over it, nothing
+    const E1 = W.ground.kern.E, round = (x, y, z, rx, rz) => [...new Float64Array(E1.memory.buffer, E1.sndRound(x, y, z, rx, rz), 4)]; let n = 0, right = 0, left = 0, above = 0, shut = 0, just = 0;
+    for (const e of picked) { if (e[3] < 8) continue; const b = box(e), x = b.x + b.ux * (b.hl + 8), z = b.z + b.uz * (b.hl + 8), y = e[1] + 3; if (H.at({ x, y, z }, false) !== NOTHING) continue; n++; const r = round(x, y, z, -b.ux, -b.uz), l = round(x, y, z, b.ux, b.uz), up = round(x, e[1] + 900, z, b.ux, b.uz); right += +(r[3] > 0 && r[3] < 8.1); left += +(l[2] > 0 && l[2] < 8.1); just += +(Math.abs(r[3] - 8) < 0.1); above += +(!up[1] && !up[2] && !up[3]); shut += r[1]; }
+    add('the echo knows how far the walls are, on which side', n > 100 && right === n && left === n && just > n * 0.2 && above === n, `of ${n}: ${right} to the right, ${left} to the left (${just} just 8 m), ${above} with nothing high over them; shut in ${(shut / n).toFixed(2)} on average`); }
   if (W.loc.city) add('the bridges\' towers, the Statue of Liberty and the landmarks with models of their own stand', LM.boxes.length === W.real.bridges.boxes.length + 3 + Object.values(landmarkModels()).reduce((n, m) => n + m.solids.length, 0) && LM.boxes.length > 20, `${LM.boxes.length} boxes`); // (kern/landmarks.h)
   if (LM?.boxes.length) { let k = 0; const L = some(LM.boxes, 100); for (const b of L) k += +(H.at({ x: b[0], y: b[1] + b[3] / 2, z: b[2] }, false) !== NOTHING); add('landmarks are solid', k > L.length * 0.9, `${k} of ${L.length}`); }
   // the pad (and a rocket's stand on it), helipads, marina

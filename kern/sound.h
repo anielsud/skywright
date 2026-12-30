@@ -9,6 +9,7 @@
 #include "engines.h"
 #include "heard.h"
 #include "play.h"
+#include "enclosed.h"
 namespace game {
 struct Mixer {
   using T = border::Sound::Tell; using Shows = border::Sound::Shows;
@@ -23,7 +24,7 @@ struct Mixer {
   struct Voice { int made, seq, mis, motor; double t0, lastThr, dmgT, end, g, r, rate, gate, level, blade, bladeT, popT, popped; };
   struct Later { double at; int what; double a, b, c; };
   struct In { double cx, cy, cz, fx, fy, fz, ux, uy, uz, cockpit, airspeed, stall, rain, place, night, day, g, ax, ay, az, gone, mission, vx, vy, vz; }; // gone: dead or in bits; v: the vehicle's forward
-  border::Border* B; Dice a; u32 seed; double now, of, step; V3 ear; int def, took, nLater; double creakT, bumpT, hitT, fall[8]; int nFall; Voice v[EV_KINDS]; Later later[16]; Motor motor[EV_KINDS - EV_MOTOR]; double frameIn[25];
+  border::Border* B; Dice a; u32 seed; double now, of, step; V3 ear; int def, took, nLater; double creakT, bumpT, hitT, fall[8]; int nFall; Voice v[EV_KINDS]; Later later[16]; Motor motor[EV_KINDS - EV_MOTOR]; double frameIn[25]; Enclosed round;
 
   void make(border::Border* b, u32 s) { memset((void*)this, 0, sizeof *this); B = b; seed = s ? s : 1; a.s = seed; of = -1; def = ON; bumpT = NONE_H; for (Voice& q : v) { q.seq = UNSET; q.lastThr = 0; q.popped = -9; q.dmgT = q.bladeT = q.popT = NONE_H; q.rate = q.gate = q.level = 1; } }
   Shows& show() { return B->show<border::Sound>(); }
@@ -296,6 +297,7 @@ struct Mixer {
     bed(8, in.rain * 2 * (cockpit ? 1.4 : 1)); S.air[17] = (float)(has(SC_rain) ? 0 : in.rain * 0.13 * (cockpit ? 1.6 : 1));
     ambience(in, h);
     airframe(in, h);
+    round.look(ear, in.fy * in.uz - in.fz * in.uy, in.fx * in.uy - in.fy * in.ux, now); S.near[0] = round.in; S.near[1] = round.street; S.near[2] = round.left; S.near[3] = round.right;
     S.space = (float)in.place; S.music = (float)(dead ? 0 : in.mission != 0 ? 2 : h.high != 0 ? 1 : 0); // (the heroic one during a mission, a quiet one cruising high, nothing near the ground or after a crash)
     S.of = (float)of; S.step = (float)++step; S.hush = B->take<border::Sound>().hush;
   }
@@ -369,4 +371,6 @@ EX(sndWorld) void sndWorld(Mixer* M, const Heard* H) { M->world(*H); }
 // which clips the living world may use, a bit each (its first thirty); and whether there's sound at all
 EX(sndClips) int sndClips(const Mixer* M) { int m = 0; for (int c = 0; c < 30; c++) m |= M->has(c) << c; return m; }
 EX(sndOn) int sndOn(const Mixer* M) { return M->on(); }
+// what the echo is told of what is round (x, y, z), its right (rx, rz): for a look at it alone (tools/test/hitsk.js)
+EX(sndRound) const double* sndRound(double x, double y, double z, double rx, double rz) { static double o[4]; Enclosed e = {}; e.look({x, y, z}, rx, rz, 1); o[0] = e.in; o[1] = e.street; o[2] = e.left; o[3] = e.right; return o; }
 }
