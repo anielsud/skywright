@@ -7,6 +7,7 @@ import { PLANE_FX } from './planeMaterials.js';
 import { STEP } from './stepClock.js';
 import { canvasOf } from './gfx/canvasSize.js';
 
+export const LOD_EYE = { at: null }; // (tests: what is near and far is chosen as from here, and drawn from the camera: tools/test/goto.py `eye`)
 export const DRAWN = Object.fromEntries(['things', 'ground', 'squares', 'air', 'slots', 'dome', 'cumulus', 'decks', 'cloudSea', 'drops', 'flare', 'sea', 'ribbons', 'falls', 'farLand', 'trees', 'canopy', 'effects', 'flash', 'screen', 'shade', 'hud', 'beams', 'city', 'homes', 'tracks', 'river', 'ladder', 'stood', 'roam', 'throng', 'tunnel', 'hangar', 'airside', 'sited', 'parts'].map((k, i) => [k, i])); // (kern/show.h Drawn)
 const V = 2, OUT = 34, WORDS = 40, COMMON = 63, SHOW = 70, ACCOUNT = 13; // (its Shown, Common, Show, Account)
 const zoomOf = (c) => (c.isPerspectiveCamera ? c.fov / 60 / (c.zoom || 1) : 1);
@@ -29,7 +30,7 @@ class ShowK {
   asked(l) { this.any = true; if (l.done) this.then.push(l); }
   get heap() { const b = this.E.memory.buffer; if (b !== this.buf) { this.buf = b; this.c = new Float64Array(b, this.p, SHOW); } return this.c; }
   common(camera) {
-    const c = this.heap, S = CABIN.uCabinSunDir.value; c[0] = camera ? 1 : 0; if (camera) { const e = camera.position, h = canvasOf()?.height || 0; c[1] = e.x; c[2] = e.y; c[3] = e.z; c[4] = zoomOf(camera); c[5] = camera.isPerspectiveCamera && h ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom || 1) / h : 0; if (camera.isCamera) { c[0] = 2; c.set(camera.projectionMatrix.elements, 6); c.set(camera.matrixWorldInverse.elements, 22); /* (one by the other: kern/show.h) */ } }
+    const c = this.heap, S = CABIN.uCabinSunDir.value; c[0] = camera ? 1 : 0; if (camera) { const e = LOD_EYE.at || camera.position, h = canvasOf()?.height || 0; c[1] = e.x; c[2] = e.y; c[3] = e.z; c[4] = LOD_EYE.at ? 1 : zoomOf(camera); c[5] = camera.isPerspectiveCamera && h ? (2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom || 1) / h : 0; if (camera.isCamera) { c[0] = 2; c.set(camera.projectionMatrix.elements, 6); c.set(camera.matrixWorldInverse.elements, 22); /* (one by the other: kern/show.h) */ } }
     c[54] = S.x; c[55] = S.y; c[56] = S.z; c[57] = CABIN.uCabinSunBake.value; c[58] = CABIN.uCabinNight.value; c[59] = PLANE_FX.navTime.value; c[60] = PLANE_FX.navNight.value; c[61] = STEP.on ? 1 : 0; c[62] = this.air;
   }
   // the frame: all that said it is up, to the renderer g. failed(a layer's id, what it threw): what throws isn't drawn, the rest is

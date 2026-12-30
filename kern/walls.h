@@ -42,6 +42,12 @@ struct Walled : Kit {
   }
   // the far city's windows, lit, have the same hour (seen: what of it that instance has had)
   void keepFar(u32 m, u32* seen) { namespace p = par::far_city_low; const u32 at[3] = {p::lean, p::uLit, p::uProf}; static const int K[3] = {NIGHT, LIT, SHARE}; for (int k = 0; k < 3; k++) if (seen[k] != ver[K[k]]) { seen[k] = ver[K[k]]; put4(m, at[k], num[K[k]]); } }
+  // the photograph on the far city's relief: q: where the two pictures lie (a corner, 1 / the side), then what they are multiplied by and how much of their colour stays; how much wall is seen, and how bright
+  struct Photo { float q[4][4]; u32 pic[4]; };
+  void photoFar(u32 m, Photo& had, const Photo& p) {
+    namespace P = par::far_city_low; bool pics = false; for (int k = 0; k < 4; k++) pics = pics || had.pic[k] != p.pic[k]; if (!pics && !differ(had.q[0], p.q[0], 16)) return; had = p;
+    if (pics) { tex(m, P::satHi, p.pic[0], p.pic[1]); tex(m, P::satFar, p.pic[2], p.pic[3]); } put3(m, P::satHiR, p.q[0][0], p.q[0][1], p.q[0][2]); put3(m, P::satFarR, p.q[1][0], p.q[1][1], p.q[1][2]); put4(m, P::photo, p.q[2]); put(m, P::walls, p.q[3][0], p.q[3][1]);
+  }
   void undress() { memset(wall, 0, sizeof wall); blank = blank8 = 0; memset(ver, 0, sizeof ver); } // (none of it made)
 };
 // the city's vertex (cityDraw.h LAY), a buffer each: position i16 x 4 (16 a metre), its frame i8 x 4, uv half x 2, colour, atlas, damage u8 x 4. uv1

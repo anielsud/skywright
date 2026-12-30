@@ -90,7 +90,7 @@ struct Horizon {
 
   // ---- the meshes: positions int16 (Q a metre) x 4, the wall's and the roof's colours a byte x 4
   i16* P; u8 *Cl, *Rf; int nv, ni; u8 c5[2][32], c6[2][64]; // (c5, c6: a 5 or 6 bit colour as a wall's, a roof's)
-  void colours() { static const double K[2] = {0.25, 0.45}; for (int k = 0; k < 2; k++) for (int c = 0; c < 64; c++) { c6[k][c] = (u8)lo(255, jround(c / 63.0 * K[k] * 255)); if (c < 32) c5[k][c] = (u8)lo(255, jround(c / 31.0 * K[k] * 255)); } } // (K: against the facade photos' mean and the aerial image's: the near buildings' colours)
+  void colours() { static const double K[2] = {0.5, 0.45}; for (int k = 0; k < 2; k++) for (int c = 0; c < 64; c++) { c6[k][c] = (u8)lo(255, jround(c / 63.0 * K[k] * 255)); if (c < 32) c5[k][c] = (u8)lo(255, jround(c / 31.0 * K[k] * 255)); } } // (K: farcity.mjs WALL_K; the roofs' against the aerial image's: the near buildings' colours)
   u32 tint(int c, int k) const { return c5[k][(c >> 11) & 31] | (u32)c6[k][(c >> 5) & 63] << 8 | (u32)c5[k][c & 31] << 16 | 0xff000000u; }
   void put(int v, double x, double y, double z, u32 a, u32 b) { i16* p = P + v * 4; p[0] = (i16)(int)x; p[1] = (i16)(int)y; p[2] = (i16)(int)z; p[3] = 1; ((u32*)Cl)[v] = a; if (Rf != Cl) ((u32*)Rf)[v] = b; }
   // n boxes from w, their positions about (tx, tz), the mesh's about (0, 0)
@@ -105,7 +105,7 @@ struct Horizon {
   // a group's tops and walls from w, its corner at (ox, oz); at: where each index block goes on (-x is 1, -z 3, tops 4, +x 0, +z 2)
   template <class X> void relief(const i16* w, int nT, int nW, double r, double ox, double oz, X* I, i32* at) {
     auto quad = [&](int f, const double (*v)[3], u32 c) { for (int k = 0; k < 4; k++) put(nv + k, jround((v[k][0] + ox) * HZ_Q), jround(v[k][1] * HZ_Q), jround((v[k][2] + oz) * HZ_Q), c, c); X* i = I + at[f]; at[f] += 6; i[0] = i[3] = (X)nv; i[1] = (X)(nv + 1); i[2] = i[4] = (X)(nv + 2); i[5] = (X)(nv + 3); nv += 4; };
-    for (; nT--; w += 6) { const double xa = w[0] * r, za = w[1] * r, xb = xa + w[2] * r, zb = za + w[3] * r, y = w[4] / 4.0, v[4][3] = {{xa, y, za}, {xa, y, zb}, {xb, y, zb}, {xb, y, za}}; quad(4, v, tint(w[5], 1)); }
+    for (; nT--; w += 6) { const double xa = w[0] * r, za = w[1] * r, xb = xa + w[2] * r, zb = za + w[3] * r, y = w[4] / 4.0, v[4][3] = {{xa, y, za}, {xa, y, zb}, {xb, y, zb}, {xb, y, za}}; quad(4, v, tint(w[5], 0)); }
     for (; nW--; w += 7) {
       const int f = w[0], i = w[1], j = w[2], L = w[3]; const double y0 = w[4] / 4.0, y1 = w[5] / 4.0; const u32 c = tint(w[6], 0);
       if (f < 2) { const double x = (f ? i : i + 1) * r, a = j * r, b = (j + L) * r, p = f ? a : b, q = f ? b : a, v[4][3] = {{x, y0, p}, {x, y0, q}, {x, y1, q}, {x, y1, p}}; quad(f, v, c); }

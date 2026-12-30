@@ -65,6 +65,7 @@ async def place_pose(cdp, r):
         }}
         window.__gotoT = r.at ? [c[0] + l[0] * (r.dist ?? 60), c[1] + l[1] * (r.dist ?? 60), c[2] + l[2] * (r.dist ?? 60)] : [p[0], p[1], p[2]]; // (what the shot is of: the spot, or the vehicle)
         ac.x.set(p[0], p[1], p[2]); ac.q.set(q[0], q[1], q[2], q[3]); ac.v?.set(0, 0, 0); ac.w?.set?.(0, 0, 0); ac.syncVisual?.();
+        window.__gotoEye = r.eye ? cam.position.clone().set(r.eye[0], F.world.heightAt(r.eye[0], r.eye[1]) + (r.eye[2] ?? 300), r.eye[1]) : null; /* (eye: [x, z, height]: near and far are chosen as from there) */ import(new URL('src/showK.js', location.href).href).then((m) => {{ m.LOD_EYE.at = window.__gotoEye; }});
         cam.position.set(c[0], c[1], c[2]); if (r.fov) cam.fov = r.fov; cam.updateProjectionMatrix();
         cam.up.set(0, 1, 0); /* (level: the rig camera keeps the vehicle roll in its up) */ cam.lookAt(c[0] + l[0], c[1] + l[1], c[2] + l[2]); document.querySelectorAll('#modal-root').forEach((e) => (e.style.display = 'none')); return 1; }})()""")
 
@@ -77,7 +78,7 @@ async def stream_round(cdp, r, near, wait, later):
     if r.get('noTrees'): await cdp.js(f"(() => {{ const w = {S}.F.world; if (w.flora?.group) w.flora.group.visible = false; return 1; }})()")  # (a debugging shot: the trees hidden, what's under them seen)
     sc = "await import(new URL('src/stepClock.js', location.href).href)" if later else 'null'
     for _ in range(1 if near else max(1, int(wait))):  # (near the last pose: it's streamed in already)
-        await cdp.js(f"""(async () => {{ const F = {S}.F, cam = {S}.rig.cam, SC = {sc}; const go = (fn) => SC ? SC.stepping(() => {{ for (let i = 0; i < 20; i++) {{ SC.stepTick(1 / 60); fn(); }} }}) : fn(); /* (--later: as __sky.advance steps it, a fixed amount of work a step, so paused streaming isn't starved of the frame's time budget) */
+        await cdp.js(f"""(async () => {{ const F = {S}.F, cam = {S}.rig.cam.clone(); if (window.__gotoEye) cam.position.copy(window.__gotoEye); const SC = {sc}; const go = (fn) => SC ? SC.stepping(() => {{ for (let i = 0; i < 20; i++) {{ SC.stepTick(1 / 60); fn(); }} }}) : fn(); /* (--later: as __sky.advance steps it, a fixed amount of work a step, so paused streaming isn't starved of the frame's time budget) */
             go(() => {{ for (let i = 0; i < (SC ? 1 : 20); i++) {{ F.world.update(1 / 60, cam, cam.position.clone().set(0, 0, 0), []); F.world.towns?.update(1 / 60, F.world.t, null, cam.position); F.world.flora?.update?.(cam.position); }} }});
             if ({'true' if later else 'false'}) {{ const t0 = performance.now(), L = F.world.later; while (L?.length && performance.now() - t0 < 400) L.shift()(); }} /* (--later: the builds the game defers to after the start, e.g. tall groups far from it) */
             return 1; }})()""", timeout=300)
@@ -122,7 +123,7 @@ async def main(a):
                 prev = None  # (the last pose's spot: a pose near it needs no streaming wait)
                 for r in rs:
                     await place_pose(cdp, r)
-                    here = r.get('at') or (r.get('pos') or [0, 0, 0])[::2]
+                    here = r.get('eye') or r.get('at') or (r.get('pos') or [0, 0, 0])[::2]
                     near = prev is not None and ((here[0] - prev[0]) ** 2 + (here[1] - prev[1]) ** 2) ** 0.5 < 150; prev = here
                     await stream_round(cdp, r, near, a.wait, a.later)
                     await lift_view(cdp, r)

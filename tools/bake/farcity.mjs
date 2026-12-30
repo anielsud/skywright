@@ -13,7 +13,8 @@
 // - relief: levels 0 (fine) and 1 (coarse) the low buildings, 2 (coarse) all below 150 m, 3 (fine) below 35 m, 4 (coarse) below
 //   70 m (FAR_CITY.C: the classes below what a tall group draws at each distance; the rest: the skyline's, or boxes over the relief, farCity.js) rasterised into cells of RES m
 //   (the highest building's top in each, a building smaller than a cell still raising its cell), tops of equal height
-//   merged into rectangles and the walls between cells of different heights into runs, per group of G x G tiles.
+//   merged into rectangles and the walls between cells of different heights into runs, per group of G x G tiles. A top's
+//   colour is the mean of its buildings' walls.
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
@@ -55,24 +56,30 @@ const hex3 = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) 
 const to565 = ([r, g, b]) => (Math.round(Math.min(1, r) * 31) << 11) | (Math.round(Math.min(1, g) * 63) << 5) | Math.round(Math.min(1, b) * 31);
 // the walls' tint: cityBuild.js building()'s style rules, without what needs the streets or the neighbours (kiosks,
 // detached houses among towers); the same hashes, so the same pick as the building drawn near
+// what a wall near by looks like from afar (facade_lean.mat's far blend): the mean colour of its cell that is the same on every building, and of what takes the building's tint
+// (tools/bake/wallmeans.mjs prints them). In shares of WALL_K (horizon.h K)
+const WALL_K = 0.5, MEANS = { APT: [0.128, 0.127, 0.123, 0.379, 0.365, 0.352], GLASS: [0.117, 0.122, 0.127, 0.009, 0.01, 0.011], METAL: [0.011, 0.011, 0.011, 0.103, 0.103, 0.103], BRICK: [0.185, 0.111, 0.078, 0.063, 0.038, 0.027],
+  CONCRETE: [0.272, 0.272, 0.272, 0.184, 0.184, 0.184], GARAGE: [0.347, 0.34, 0.318, 0.3, 0.291, 0.279], BRICK_WIN: [0.241, 0.181, 0.151, 0.045, 0.027, 0.019], CLAP_WIN: [0.08, 0.106, 0.109, 0.383, 0.349, 0.227],
+  WIN_TALL: [0.096, 0.118, 0.128, 0.365, 0.352, 0.341], LIME_WIN: [0.062, 0.064, 0.055, 0.391, 0.376, 0.363], BROWN_WIN: [0.049, 0.047, 0.045, 0.398, 0.381, 0.367] };
+const seen = (cell, tint) => hex3(tint).map((t, c) => (MEANS[cell][c] + MEANS[cell][3 + c] * t) / WALL_K);
 function wallTint(R, top, tall, A) {
   const p0 = R.P[0], w = R.whole, hseed = w ? hash(w.o, 19) : hash(Math.round(p0[0] * 4), Math.round(p0[1] * 4)); if (w) { R = { ...R, ...w }; ({ top, A } = w); tall = w.flags & 1; } /* (a piece of a building: as the whole of it, kern/cityFit.h Whole) */
   const h2 = hash(R.o, 7), h3 = hash(R.o, 13), kind = R.kind;
   const date = (R.flags >> 8) & 7, glassTag = R.flags & 4, brickTag = R.flags & 8, stoneTag = R.flags & 16, concTag = R.flags & 32, metalTag = R.flags & 64;
-  let col;
-  if (kind === 3) col = pick(PAL.lime, hseed);
+  let col, cell = 'APT';
+  if (kind === 3) [cell, col] = ['LIME_WIN', pick(PAL.lime, hseed)];
   else if (top >= 25 || tall) {
     let pg = date >= 6 ? 0.88 : date === 5 ? 0.6 : date === 4 ? 0.4 : date >= 1 ? 0.02 : top > 150 ? 0.72 : top > 70 ? 0.48 : 0.22;
     if (glassTag) pg = 1; else if (brickTag || stoneTag) pg = 0;
-    if (h2 < pg || metalTag) return R.flags & 128 ? c565(R.col) : pick(PAL.glass, hseed);
-    if ((date >= 1 && date <= 3) || (date === 0 && h3 < 0.62) || brickTag || stoneTag) col = stoneTag || (!brickTag && h3 < 0.5) ? pick(PAL.lime, hseed) : pick(PAL.brick, hseed);
-    else col = pick(PAL.concrete, hseed);
-  } else if (kind === 4) col = h2 < 0.45 ? pick(PAL.brick, hseed) : h2 < 0.8 ? pick(PAL.concrete, hseed) : 0xc8ccd0;
-  else if (kind === 2) col = pick(PAL.concrete, hseed);
-  else if ((kind === 0 || kind === 7) && A < 200 && top < 11.5 && h2 < 0.55 && !brickTag) col = pick(PAL.siding, hseed);
-  else if (A < 220 && top < 20) col = h2 < 0.35 ? pick(PAL.brown, hseed) : pick(PAL.brick, hseed);
-  else col = h2 < 0.62 ? pick(PAL.brick, hseed) : h2 < 0.82 ? pick(PAL.lime, hseed) : pick(PAL.concrete, hseed);
-  return R.flags & 128 ? c565(R.col) : col;
+    if (h2 < pg || metalTag) return seen('GLASS', R.flags & 128 ? c565(R.col) : pick(PAL.glass, hseed));
+    if ((date >= 1 && date <= 3) || (date === 0 && h3 < 0.62) || brickTag || stoneTag) [cell, col] = stoneTag || (!brickTag && h3 < 0.5) ? ['LIME_WIN', pick(PAL.lime, hseed)] : ['BRICK_WIN', pick(PAL.brick, hseed)];
+    else [cell, col] = [concTag || h3 < 0.8 ? 'APT' : 'WIN_TALL', pick(PAL.concrete, hseed)];
+  } else if (kind === 4) [cell, col] = h2 < 0.45 ? ['BRICK', pick(PAL.brick, hseed)] : h2 < 0.8 ? ['CONCRETE', pick(PAL.concrete, hseed)] : ['METAL', 0xc8ccd0];
+  else if (kind === 2) [cell, col] = ['GARAGE', pick(PAL.concrete, hseed)];
+  else if ((kind === 0 || kind === 7) && A < 200 && top < 11.5 && h2 < 0.55 && !brickTag) [cell, col] = ['CLAP_WIN', pick(PAL.siding, hseed)];
+  else if (A < 220 && top < 20) [cell, col] = h2 < 0.35 ? ['BROWN_WIN', pick(PAL.brown, hseed)] : ['BRICK_WIN', pick(PAL.brick, hseed)];
+  else [cell, col] = h2 < 0.62 ? ['BRICK_WIN', pick(PAL.brick, hseed)] : h2 < 0.82 ? ['LIME_WIN', pick(PAL.lime, hseed)] : ['APT', pick(PAL.concrete, hseed)];
+  return seen(cell, R.flags & 128 ? c565(R.col) : col);
 }
 const cls = (rTop, tall) => (!tall ? 0 : rTop >= LEVELS[0] ? 4 : rTop >= LEVELS[1] ? 3 : rTop >= LEVELS[2] ? 2 : 1); // (the tall groups' levels go by city.bin's top, realCity.js buildTall)
 
@@ -97,7 +104,7 @@ for (const t of H.tiles) {
     const bx = mx + best.cu * best.ux - best.cv * best.uz, bz = mz + best.cu * best.uz + best.cv * best.ux, fill = A / Math.max(best.ar, 1e-6);
     const top = R.top > 0 ? R.top : R.lv > 0 ? R.lv * 3.2 + 1 : R.kind === 0 ? 8 : R.kind === 2 ? 3.5 : A > 400 ? 12 : 9.5, part = R.flags & 1;
     const g = (R.g0 + R.g1) / 2, base = part && R.mh > 0.5 ? R.mh : -3 - (R.g1 - R.g0) / 2; // (a raised part from its own bottom; else into the ground)
-    const one = { i, j, c: cls(R.top, tall), ux: best.ux, uz: best.uz, g, base, top: /*fits:*/Math.min(fits ? R.cap : Infinity, /*:fits*/Math.max(top, base + 2.5)/*fits:*/)/*:fits*/, wall: to565(hex3(wallTint(/*fits:*/fits ? { ...R, P: R.was } : /*:fits*/R, top, tall, A))) };
+    const one = { i, j, c: cls(R.top, tall), ux: best.ux, uz: best.uz, g, base, top: /*fits:*/Math.min(fits ? R.cap : Infinity, /*:fits*/Math.max(top, base + 2.5)/*fits:*/)/*:fits*/, wall: to565(wallTint(/*fits:*/fits ? { ...R, P: R.was } : /*:fits*/R, top, tall, A)) };
     const push = (x, z, hw, hl2) => blds.push({ ...one, x, z, hw: Math.max(hw, 0.5), hl: Math.max(hl2, 0.5), roof: to565(roofColour(x, z, best.ux, best.uz, Math.max(hw, 0.5), Math.max(hl2, 0.5))) });
     // a big footprint that fills its rectangle badly (an L, a U, a courtyard block, a complex): the rectangles a grid
     // over it (in its rectangle's frame, ~SPLIT cells a side) merges into, each a box; else the one box (a small L or T
@@ -148,7 +155,7 @@ for (let lv = 0; lv < RES.length; lv++) {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const px = X0 + (i + 0.5) * r - b.x, pz = Z0 + (j + 0.5) * r - b.z, u = px * b.ux + pz * b.uz, v = -px * b.uz + pz * b.ux; if (Math.abs(u) <= b.hw && Math.abs(v) <= b.hl) put(j * nx + i); }
     if (!hit) { const i = Math.floor((b.x - X0) / r), j = Math.floor((b.z - Z0) / r); if (i >= 0 && j >= 0 && i < nx && j < nz) put(j * nx + i); } // (smaller than a cell: never dropped)
   });
-  const col = (k, roof) => { const b = blds[who[k]]; return roof ? b.roof : b.wall; };
+  const col = (k) => blds[who[k]].wall; // (a top's too: what its roofs look like is the photograph's to say, its walls are what is seen of it from the side: far_city_low.mat)
   const un = (c) => [((c >> 11) & 31) / 31, ((c >> 5) & 63) / 63, (c & 31) / 31];
   for (let gj = 0; gj * gn < nz; gj++) for (let gi = 0; gi * gn < nx; gi++) {
     const I0 = gi * gn, J0 = gj * gn, I1 = Math.min(nx, I0 + gn), J1 = Math.min(nz, J0 + gn), off = W.length, used = new Uint8Array(gn * gn);
@@ -158,7 +165,7 @@ for (let lv = 0; lv < RES.length; lv++) {
       const h = top[k], same = (ii, jj) => who[jj * nx + ii] >= 0 && top[jj * nx + ii] === h && !used[(jj - J0) * gn + ii - I0];
       let w = 1; while (i + w < I1 && same(i + w, j)) w++;
       let d = 1; grow: while (j + d < J1) { for (let q = 0; q < w; q++) if (!same(i + q, j + d)) break grow; d++; }
-      const c = [0, 0, 0]; for (let y = 0; y < d; y++) for (let q = 0; q < w; q++) { used[(j + y - J0) * gn + i + q - I0] = 1; const u = un(col((j + y) * nx + i + q, true)); c[0] += u[0]; c[1] += u[1]; c[2] += u[2]; }
+      const c = [0, 0, 0]; for (let y = 0; y < d; y++) for (let q = 0; q < w; q++) { used[(j + y - J0) * gn + i + q - I0] = 1; const u = un(col((j + y) * nx + i + q)); c[0] += u[0]; c[1] += u[1]; c[2] += u[2]; }
       W.push(i - I0, j - J0, w, d, h * hq * 4, to565(c.map((v) => v / (w * d))) << 16 >> 16); nTop++;
     }
     // walls: each cell edge where this side is higher than the other (outside the group: as if empty), facing the lower
@@ -176,7 +183,7 @@ for (let lv = 0; lv < RES.length; lv++) {
           const o = hAt(i + di, j + dj), k = j * nx + i, y0 = o !== NONE ? o : base[k];
           if (o !== NONE && o >= h) { flush(); continue; }
           if (run && run.y0 === y0 && run.y1 === h) { run.n++; continue; }
-          flush(); run = { i, j, n: 1, y0, y1: h, c: col(k, false) };
+          flush(); run = { i, j, n: 1, y0, y1: h, c: col(k) };
         }
         flush();
       }
