@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.540.0', items: [
+    "Buildings now cast shadows on the streets and the ground at Low and Medium.",
+  ] },
   { v: '1.539.0', items: [
     "Yonkers, Mount Vernon, New Rochelle and the west of Nassau have their buildings, at their measured heights.",
   ] },
