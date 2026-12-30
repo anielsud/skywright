@@ -72,10 +72,10 @@ ZIP_SHARE, ZIP_LEAST = 0.1, 4096  # (less is not worth unzipping; and each zippe
 NOT_AHEAD = re.compile(r'assets/real/\w+/(hi\.jpg|hi-4k\.jpg|hi-2k\.jpg|far\.jpg|groundmap\.png)$')
 # asked for by the page before its download starts: index.html (preload), src/partModels.js, hangarEnv.js, plantModels.js, placeModels.js, crew.js, crowd.js, pictures.js (the hangar's), main.js
 EARLY = re.compile(r'assets/(models/(parts|rooms|plants|places)\.bin\.gz|people/((body|helmets|crowd)\.(json|bin)|targets\.bin|gait\.json)|pictures/hangar-(signs|hills)\.webp|boot/(postures|parts)\.json)$')
-ONLY_PACKED = re.compile(r'assets/real/\w+/(squares|round|photo)/')
+ONLY_PACKED = re.compile(r'assets/real/\w+/(squares|photo)/')
 # packed with the Android app besides the page's own: without these a first start with no network doesn't get to the hangar
 FIRST = re.compile(r'assets/(models|people|hangar|pictures|boot)/')
-LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/(?:squares|round))/[nptd]/(-?\d+)_(-?\d+)\.(?:gz|bin)$'), 400, 10
+LATER, SIDE, BLOCK = re.compile(r'(assets/real/\w+/squares)/[nptd]/(-?\d+)_(-?\d+)\.(?:gz|bin)$'), 400, 10
 PHOTO, TILE = re.compile(r'(assets/real/\w+/photo)/(-?\d+)_(-?\d+)\.avif$'), 3  # (the sharp photo's tiles, each this many squares a side: tools/realworld/phototiles.py)
 
 

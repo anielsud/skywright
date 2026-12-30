@@ -28,7 +28,7 @@ export function cases() { return PLACES.map((loc) => ({ id: loc, loc, world: loc
 
 // the lanes' middles, a point every 4 m at most (their squares' files, read by another reader: fixtures/ways.js), each as wide as its lane, in a 25 m hash. Left out: tunnels, and decks up in the air (over 3 m off the land)
 function zones(w) {
-  const cells = new Map(), S = w.squares, dirs = [S.dir, S.round].filter(Boolean).map((d) => new URL(`../../${d}t/`, import.meta.url)).filter((d) => existsSync(d)); let n = 0;
+  const cells = new Map(), S = w.squares, dirs = [new URL(`../../${S.dir}t/`, import.meta.url)].filter((d) => existsSync(d)); let n = 0;
   const at = (x, y, z, r) => { if (Math.abs(y - w.sampleToday(x, z)) > 3) return; n++; const q = Math.floor(x / C) + ',' + Math.floor(z / C); let c = cells.get(q); if (!c) cells.set(q, (c = [])); c.push({ x, z, r }); };
   for (const d of dirs) for (const f of readdirSync(d)) { const { v, lanes } = read(readFileSync(new URL(f, d))); lanes.forEach((P, i) => { for (let k = 0; k + 1 < P.length; k++) { const [a, b] = [P[k], P[k + 1]], m = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 4)); for (let e = 0; e < m; e++) at(...a.map((q, j) => q + (b[j] - q) * e / m), v.l_width[i] / 100); } }); }
   return { cells, n };
@@ -142,7 +142,8 @@ export async function runCase(c) {
 // Buildings the checks above leave out, by damage key, each with why (a footprint no boxes can fit: say so here, don't
 // loosen the limits). The footprint and box checks honour it.
 // New York's as its stored fits to the new streets have it (1.509.0): so many of each and no more (footprints and boxes over a lane, boxes 1 m and 2 m past their walls, buildings the boxes don't cover)
-const HAS = { nyc: { on: 14, box: 24, out1: 1546, out2: 827, low: 67 } }, NONE = { on: 0, box: 0, out1: 0, out2: 0, low: 0 };
+// (until 2026-12-30 the buildings' bake stored boxes of its own, slices one way across: 1,662 reached over 1 m past their walls, 878 over 2 m, up to 18 m, and 67 buildings had gaps. Now it stores only those of what stands under a building over a road)
+const HAS = { nyc: { on: 16, box: 22, out1: 22, out2: 0, low: 0 } }, NONE = { on: 0, box: 0, out1: 0, out2: 0, low: 0 };
 const EXEMPT = { nyc: {
   // on the baked layout (#294): a low deck (an elevated drive, beside the street under it) ends half a metre inside its west
   // wall, so setBack leaves it whole as a building over a road through it (a passage); whole, its wall stands 3.8 m over

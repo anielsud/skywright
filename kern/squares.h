@@ -193,7 +193,7 @@ static Head* open(const u8* b, u32 n, int a, int c, int far, int lowSea, const H
 }
 
 // ---- the squares in, and the ones there are (the index): a table over the squares' numbers
-struct Slot { Head *n, *f; void *w, *p; u8 is, shown, asked, lost; }; // (near, far, what drives and walks there: ways.h, and its placed parts: parts.h; is: 1 the index has it, 2 and its ways, 4 and its parts, 8 its bake has road signs of its own, 16 it is no city's: BED, 32 it is made here: bare.h. In a city's index with land round it, whose files are in a folder of their own: 64 its ground is from there, 128 its ways; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near, 4 its ways, 8 its parts on their way, or broken)
+struct Slot { Head *n, *f; void *w, *p; u8 is, shown, asked, lost; }; // (near, far, what drives and walks there: ways.h, and its placed parts: parts.h; is: 1 the index has it, 2 and its ways, 4 and its parts, 8 its bake has road signs of its own, 16 it is no city's, or lies round one, 64 (with 16) its roads are its own, not those the place's old net has, 32 it is made here: bare.h; shown: 1 far, 2 near is drawn; asked, lost: 1 far, 2 near, 4 its ways, 8 its parts on their way, or broken)
 struct Map { i32 a0, c0, na, nc, on, ver, seen; Slot* s; i32 wayed; void* bye; void* lib; i32 parted, has; }; // (on: how many squares there are; ver: changes of what is drawn; seen: of what is in; wayed: of the ways that are; bye: ways taken out, not yet given back: a list through their first bytes; lib, parted: the parts' library, and another number each time some come, go or fall: parts.h)
 // (one the module keeps itself; a World's module, in the same memory as the session's, reads that one's: share)
 struct Maps { Map OWN; Map* AT = 0; }; OF_PLACE(Maps, theMaps)
@@ -219,6 +219,7 @@ static Drawn drawn(const Slot& s) { return s.shown == 2 ? Drawn{s.n, false} : s.
 // is there a new square here? (by the index, in or not yet)
 static bool here(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is; }
 static bool country(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is & 16; }
+static bool oldNet(double x, double z) { const Slot* s = slotAt(x, z); return !s || !(s->is & 1) || (s->is & 80) == 16; } // (its roads are where the place's old net has them: roadside.h; so they are where there is no square)
 static bool ownSigns(double x, double z) { const Slot* s = slotAt(x, z); return s && s->is & 8; }
 // is all of a rectangle new squares'?
 static bool covered(double x0, double z0, double x1, double z1) {

@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt as edt
 FIRST='4a9beba3a'; FADE=2600; GREEN=np.array([.065,.088,.040]); D='assets/real/nyc/'; R=Path(__file__).resolve().parents[2]
-q=json.loads((R/D/'squares.json').read_text()); S,ALL=({tuple(q[k][i:i+2]) for i in range(0,len(q[k]),2)} for k in 'tn')      # (measured from the squares with streets: open water has no edge to hide. Inside any square the photograph stays: an airport's concrete is its own)
+q=json.loads((R/D/'squares.json').read_text()); land={tuple(q['land'][i:i+2]) for i in range(0,len(q.get('land',[])),2)}; S,ALL=({tuple(q[k][i:i+2]) for i in range(0,len(q[k]),2)}-land for k in 'tn')      # (measured from the city's own squares with streets, not the land round it, which shows the photograph as it is: open water has no edge to hide. Inside any square the photograph stays: an airport's concrete is its own)
 for f,x0,z0,size in(('hi',-17000,-8500,28000),('far',-60000,-60000,120000)):
     im=Image.open(io.BytesIO(subprocess.run(['git','show',f'{FIRST}:{D}{f}.jpg'],cwd=R,capture_output=True,check=True).stdout)).convert('RGB'); a=np.asarray(im,float)/255; n=len(a); m=size/n
     c=(np.arange(n)+.5)*m; sx=np.floor((x0+c)/400).astype(int); sz=np.floor((z0+c)/400).astype(int); at=np.ix_(sz+200,sx+200)

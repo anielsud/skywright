@@ -71,7 +71,7 @@ export async function runCase({ id }) {
     /* the tower over the road: its ground 11 and 12, so its top at 11.5 + 60 */
     put('over a road: from its underside up', T.some((o) => at(o.b, -77.5, -80, 17.5, 20) && near(o.y0, 18.5) && near(o.y1, 71.5)), say(T)); put('over a road: what stands on the ground, up to the underside', T.some((o) => o.p.below && at(o.b, -90, -80, 5, 20) && near(o.y0, 10) && near(o.y1, 18.5)), say(T));
     put('over a road: its platform and its column', T.some((o) => at(o.b, -59, -78, 1, 2) && near(o.y0, 18.5) && near(o.y1, 19.8)) && T.some((o) => at(o.b, -59, -78, 0.65, 0.65) && near(o.y0, 8.5) && near(o.y1, 18.5)), say(T));
-    put('its own box, where the file has one', T.some((o) => at(o.b, -185, 15, 15, 14) && near(o.y1, 50)), say(T));
+    put('the box round it, whatever the file says (only what stands under one over a road has boxes in the file)', T.some((o) => at(o.b, -185, 15, 15, 15) && near(o.y1, 50)), say(T));
     put('moved, on the ground it was given', L.some((o) => at(o.b, 113, 115, 10, 15) && near(o.y0, 4.5) && near(o.y1, 17.75)), say(L)); put('left out', !L.some((o) => at(o.b, 210, 210, 10, 10)), say(L)); put('under a bridge: no higher than it may be', L.some((o) => at(o.b, 10, 210, 10, 10) && near(o.y1, 14)), say(L));
     /* the drawing: every corner inside what the file says of the ground below the underside */
     { const c = l.r.cells[0], P = c.a.position; let low = Infinity, x0 = Infinity; const n = P.length / c.n; for (let k = 0; k < P.length; k += n) { const x = P[k] / 16 + c.cx - 500, y = P[k + 1] / 16; if (x > 90 && x < 130) { x0 = Math.min(x0, x); low = Math.min(low, y); } } put('drawn where it was moved to', near(x0, 103, 0.7) && x0 > 102, `from ${x0}, ${low}`); }
