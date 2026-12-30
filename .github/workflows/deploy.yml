@@ -9,6 +9,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read # (to see the uploaded site listed, below)
 
 concurrency:
   group: pages
@@ -17,6 +18,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      SITE: github-pages-${{ github.run_attempt }} # the upload's name: its own for each attempt, so a rerun never finds two
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -63,5 +66,21 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
+          name: ${{ env.SITE }}
+      # GitHub sometimes doesn't list an upload straight away, and the deploy then fails with "No artifacts named ...":
+      # wait until it is listed (up to 2 minutes; then let the deploy try anyway),
+      # and 5 s more, as the deploy looks it up through another service
+      - name: Wait for the upload to be listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 24); do
+            N="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=${SITE}" --jq .total_count || echo 0)"
+            if [ "$N" = 1 ]; then echo "${SITE} is listed (look ${i})"; sleep 5; exit 0; fi
+            sleep 5
+          done
+          echo "::warning::${SITE} is still not listed after 2 minutes; deploying anyway"
       - id: deploy
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.SITE }}
