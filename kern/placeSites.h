@@ -4,7 +4,7 @@
 #include "looks.h"
 #include "sitePlans.h"
 struct Sites {
-  static constexpr double RT = parkPlan::RT, LINK = parkPlan::LINK, XS = parkPlan::XS; static constexpr const double* PAD = parkPlan::PAD;
+  static constexpr const double *PAD = parkPlan::LEVEL, *JUMP = parkPlan::JUMP; static constexpr double LINK = 70; // (LINK: how much of the way out to the jump is kept clear past the ground)
   struct Gap { bool there; double x, z, dx, dz, yaw, gap, hA, hB; }; struct Cut { double x, z, c, s, hx, hz; };
   double there, x, z, yaw, link, nPads, nCuts; Pad pad[3]; Cut cut[3];
 
@@ -20,7 +20,7 @@ struct Sites {
   static Pad evelPad(const Gap& g, double x0, double x1, double h) { return {g.x + g.dx * (x0 + x1) / 2, g.z + g.dz * (x0 + x1) / 2, fcos(g.yaw), fsin(g.yaw), (x1 - x0) / 2, 60, h, 50, 12}; } // (wide and long: flat under the decks at every terrain resolution)
   void plan(const PlaceData* P) {
     const Spot::Stunts& S = P->spot.stunts; const Gap g = S.evel ? gapOf(P->id) : Gap{}; there = nPads = nCuts = link = 0; if (!S.there) return; double at[5] = {S.x, S.z, S.yaw, 2, 2};
-    if (g.there && S.atJump) { const double xe = runStart() - LINK - XS; x = g.x + xe * g.dx + RT * g.dz; z = g.z + xe * g.dz - RT * g.dx; yaw = g.yaw; link = LINK; } // (one daredevil area: the park right behind the jump's run-up, its straight 1 in line with it, so the track runs on through a fork at the east turn, down a link lane, onto the run-up)
+    if (g.there && S.atJump) { const double xe = runStart() - JUMP[0]; x = g.x + xe * g.dx + JUMP[1] * g.dz; z = g.z + xe * g.dz - JUMP[1] * g.dx; yaw = g.yaw; link = LINK; } // (one daredevil area: the park right behind the jump's run-up, a lane out to it)
     else { if (S.x != S.x) { if (!pinned("stunts", P->id, [&](Json& J, Json::Str k) { if (k.is("x")) at[0] = J.num(); else if (k.is("z")) at[1] = J.num(); else if (k.is("yaw")) at[2] = J.num(); else if (k.is("c")) at[3] = J.num(); else if (k.is("s")) at[4] = J.num(); else J.skip(); })) return; } x = at[0]; z = at[1]; yaw = at[2]; }
     there = 1; const double c = at[3] < 2 ? at[3] : fcos(yaw), s = at[4] < 2 ? at[4] : fsin(yaw); double sum = 0; int n = 0; for (double a = -PAD[0]; a <= PAD[0]; a += 24) for (double b = -PAD[1]; b <= PAD[1]; b += 24) { sum += heightAt(&P->land, x + (a * c + b * s), z + (-a * s + b * c)); n++; }
     pad[0] = {x, z, c, s, PAD[0] + S.flat, PAD[1] + S.flat, jround((link ? g.hA : sum / n) * 10) / 10, S.blend, S.fill}; nPads = 1; // (at the jump: level with its launch rim, so the link lane onto the run-up is flat)

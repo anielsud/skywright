@@ -15,8 +15,9 @@ export class EvelJump extends Site {
     const deckX = (y) => [[-9, y], [-8.4, y], [-6.6, y], [6.6, y], [8.4, y], [9, y]];
     const deckC = (s, k) => (k === 0 || k === 4 ? wht : k === 1 || k === 3 ? (Math.floor(s / 4) % 2 ? red : wht) : asph);
     this.sweep(Pn, { s0: P.runStart, s1: P.ramp0, n: Math.ceil((P.ramp0 - P.runStart) / 6), path, cross: () => deckX(0.05), color: deckC, type: () => PAINT, depth: 1, wallColor: () => steel, wallType: PAINT, floor: -3, flat: true });
+    const W = 15; // (half the width of the far side: with nobody steering you, room to come down askew; a low wall along it, as along the ramps)
     const outEnd = P.runEnd, { y: yl, end: landEnd } = landing(P);
-    this.sweep(Pn, { s0: landEnd, s1: outEnd, n: Math.ceil((outEnd - landEnd) / 6), path, cross: () => deckX(P.yB), color: deckC, type: () => PAINT, depth: 1, wallColor: () => steel, wallType: PAINT, floor: P.yB - 3, flat: true });
+    this.sweep(Pn, { s0: landEnd, s1: outEnd, n: Math.ceil((outEnd - landEnd) / 6), path, cross: () => [[-W, P.yB + 1.3], [-W + 1.2, P.yB + 0.05], [-W + 1.6, P.yB], [-W + 3.2, P.yB], [W - 3.2, P.yB], [W - 1.6, P.yB], [W - 1.2, P.yB + 0.05], [W, P.yB + 1.3]], color: (s, k) => (k === 0 || k === 6 ? blue : k === 1 || k === 5 ? wht : k === 2 || k === 4 ? (Math.floor(s / 4) % 2 ? red : wht) : asph), type: () => PAINT, depth: 1, wallColor: () => steel, wallType: PAINT, floor: P.yB - 3, flat: true });
     // stars down the middle of the run-up, the rocket strip, the start line
     for (let s = P.runStart + 4; s < P.ramp0 - STRIP - 8; s += 6) this.signQuad([V(s, 0.07, -2.5), V(s, 0.07, 2.5), V(s + 5, 0.07, 2.5), V(s + 5, 0.07, -2.5)].map((v) => V(v.x, v.y, -v.z)), ATLAS.stars);
     this.boost(path, P.ramp0 - STRIP - 3, STRIP, P.v0 * OVER, 0.05, false, SW, false, { tex: 'rocket', tile: 6, add: P.add, msg: 'ROCKET BOOST!' }); // (on top of your speed: come in faster, jump further)
@@ -30,19 +31,19 @@ export class EvelJump extends Site {
     // the landing ramp: its top follows the flight path (just under it) from 3 m past the far rim to the touchdown
     // point, then curves down to the run-out; parapets either side, the front face down into the canyon
     const xc0 = P.gap + 3;
-    const ldeck = (h) => [[-10.2, h + 1.4], [-9, h + 0.05], [-8.6, h], [-6, h], [-3, h], [0, h], [3, h], [6, h], [8.6, h], [9, h + 0.05], [10.2, h + 1.4]];
+    const ldeck = (h) => [[-W, h + 1.4], [-W + 1.2, h + 0.05], [-W + 1.6, h], [-9, h], [-4.5, h], [0, h], [4.5, h], [9, h], [W - 1.6, h], [W - 1.2, h + 0.05], [W, h + 1.4]];
     const lstripes = (s, kk) => (kk === 0 || kk === 9 ? blue : kk === 1 || kk === 8 ? wht : kk % 2 ? red : wht);
     this.sweep(Pn, { s0: xc0, s1: landEnd, n: 70, path, cross: (s) => ldeck(yl(s)), color: lstripes, type: () => PAINT, depth: 2, wallColor: () => blue, wallType: PAINT, floor: P.yB - 16 });
-    for (const sd of [-1, 1]) for (let x = xc0 + 4; x < landEnd - 8; x += 7) { const h = yl(x + 3) - 3.2; if (h < P.yB + 0.6) continue; const z = sd * 10.23, q = [V(x, h, z), V(x + 5, h, z), V(x + 5, h + 2.4, z), V(x, h + 2.4, z)]; this.signQuad(sd > 0 ? q : [q[1], q[0], q[3], q[2]], ATLAS.stars); }
+    for (const sd of [-1, 1]) for (let x = xc0 + 4; x < landEnd - 8; x += 7) { const h = yl(x + 3) - 3.2; if (h < P.yB + 0.6) continue; const z = sd * (W + 0.03), q = [V(x, h, z), V(x + 5, h, z), V(x + 5, h + 2.4, z), V(x, h + 2.4, z)]; this.signQuad(sd > 0 ? q : [q[1], q[0], q[3], q[2]], ATLAS.stars); }
     // the end of the run-out: a sand trap and a wall of tyres
-    for (let z = -9; z <= 9; z += 0.9) this.tyres(V(outEnd + 3, P.yB, z), 3);
-    { const wl = (s) => ({ p: V(outEnd + 3, P.yB, s), t: V(0, 0, 1), r: V(-1, 0, 0) }); this.wallLine(wl, -10, 10, 0.4, 1.4, P.yB); }
+    for (let z = 1 - W; z <= W - 1; z += 0.9) this.tyres(V(outEnd + 3, P.yB, z), 3);
+    { const wl = (s) => ({ p: V(outEnd + 3, P.yB, s), t: V(0, 0, 1), r: V(-1, 0, 0) }); this.wallLine(wl, -W, W, 0.4, 1.4, P.yB); }
     // a sign gantry over the run-up (facing the cars), flags along both decks, grandstands, the TV towers, floodlights
     this.gantry(P.ramp0 - STRIP + 30);
     for (let x = P.runStart + 10; x < P.ramp0 - 4; x += 26) for (const sd of [-1, 1]) this.usFlag(V(x + (sd > 0 ? 13 : 0), 0, sd * 12.5));
-    for (let x = landEnd + 6; x < outEnd - 10; x += 26) for (const sd of [-1, 1]) this.usFlag(V(x + (sd > 0 ? 13 : 0), P.yB, sd * 12.5));
+    for (let x = landEnd + 6; x < outEnd - 10; x += 26) for (const sd of [-1, 1]) this.usFlag(V(x + (sd > 0 ? 13 : 0), P.yB, sd * (W + 1.6)));
     this.stand(P.ramp0 - 45, 19, 40, 1); this.stand(P.ramp0 - 105, -19, 40, -1);
-    this.standAt(landEnd + 40, P.yB, 21, 40, 1);
+    this.standAt(landEnd + 40, P.yB, W + 4, 40, 1);
     this.tvTower(LIP - 30, -26, 0, 15); this.tvTower(P.gap + 50, 30, P.yB, 9);
     for (const [x, z] of [[P.ramp0 - 30, -24], [P.ramp0 - 140, 24]]) this.tower(x, z, V(x + 40, 0, 0));
   }

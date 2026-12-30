@@ -359,37 +359,14 @@ python3 tools/test/run.py startchoice      # or: node tools/test/node/run.mjs st
 
 ## Stunt park check
 
-`stunts.py` checks every location's stunt park (`src/stuntPark.js`; sites pinned in `src/sites.js`) and the Grand
-Canyon's daredevil canyon jump (`tools/models/parks/evel.mjs`, driven by `kern/parks.h`), driving the stock Dune Buggy, Chomper, Dirt Bike and Sport Bike
-through them on the real flight model (stepped at a fixed 60 Hz from `stunts.js`, scripted inputs: gas plus a simple
-lane-keeping steer; gusts zeroed so every run is the same), in Pilot and Arcade.
+`stunts.py` drives the stock Dune Buggy, Chomper, Dirt Bike and Sport Bike round every place's stunt park and over the Grand Canyon's daredevil jump, on the real flight model at a fixed 60 Hz with no gusts, so
+every run is the same. Nothing steers a vehicle there (#870), so the suite (`stunts.js`) has a driver of its own: it looks a little ahead along the course's middle line, and works steering, gas and brake.
 
-Every place uses the same layout ('compact'), so the track, ramps, loop and bowl are the same mesh in the park's own
-frame everywhere. What a place changes is its site, the ground levelled under it, the pad's height (the Grand Canyon's
-is at 2,113 m: thinner air), the ground under the track (sand at the Grand Canyon), the wind, the theme (the mesa
-jump's surfaces), the road start, and at the Grand Canyon the link lane and fork to the canyon jump. So the full set of
-runs is driven once, and per place only what depends on the place. It is a Node suite (real Worlds built in Node:
-`node/world.mjs`) plus a short browser check (`placecheck.py`):
-
-- **reference park** (the compact layout on a flat lot), every car and bike, Pilot and Arcade: the loop run (kickers,
-  boost, loop) gets air off the last kicker and lands upright, goes over the top upside down with its wheels on the
-  deck, and comes out upright in the exit lane, all parts intact; coasting into the loop at the boost pad's speed
-  still makes it round, and far too slow it rolls back down; the mesa jump clears the gap and lands upright; the bowl
-  at 14, 20, 26 and 34 m/s, up the wall and back out upright on its wheels; from the start arch at full gas, hands off
-  after the loop, round the banked east turn, never over the barrier on its berm, and out upright onto straight 2;
-- **every place**: the site is dry, flat and clear (no water, buildings, roads, woods, or tree canopy where the place
-  asks for that); every car and bike starts at the arch ('At the stunt park') and on a street ('On the road'), facing
-  the right way, nothing of it in a building or a tree; the loop run from the arch (the run-up on the place's own
-  ground, out into the exit lane) and the mesa jump (its theme's surfaces), in Pilot; no stunt site warnings;
-- **the Grand Canyon**, Pilot and Arcade: the loop run and the mesa jump; hands off after the loop it takes the banked
-  turn, not the link lane, and steered right at the fork it goes down the link lane onto the canyon jump's run-up; every
-  car picks the canyon jump start at its run-up; the canyon jump (full gas, no steering) clears the real gap, lands
-  upright on the far ramp and is stopped by the parachute; the long run-up from the park through the fork does too
-  (and beside the rocket strip it is too slow: the rescue parachute); a car too slow for it is lowered into the canyon by
-  the rescue parachute;
-- **in the browser, at New York** (`placecheck.py`): New York's site with its tree canopy (the imagery, which doesn't
-  decode in Node) and the loop run from its real arch; main.js starts a car and a bike at the arch and on the road;
-  nothing compiles a shader mid-flight there (the other places: the shader check, `shadercheck.py` / `smoke.py`); no page errors.
+- **laps**: from the start tower round the whole course, over the loop's top on its wheels, through the ring of fire, nothing broken: every vehicle in Arcade, all but the road bike in Pilot; the buggy at every place;
+- **hands off**: a car goes round the loop by itself; anything let go of at a berm leaves the course;
+- **the canyon jump**: from its start at full gas; and leaving the lip at 0.76, 1 and 1.15 of the speed it is made for it lands upright on the far side and stops, at 0.6 it comes down in the canyon by parachute;
+- **every place**: the site is dry, flat and clear; every vehicle starts on the start tower and on a street facing the right way, nothing of it in a building or a tree;
+- **in the browser, at New York** (`placecheck.py`): the site with its tree canopy (the imagery, which doesn't decode in Node), a lap there, and the page starting a car and a bike at the tower and on the road.
 
 New York's park in Node stands where the site search puts it without the canopy rule (a few tens of metres from the
 game's): the park-frame runs there are the same, and the real site is checked in the browser.
@@ -398,7 +375,6 @@ game's): the park-frame runs there are the same, and the real site is checked in
 python3 tools/test/stunts.py                         # Node tier + the browser check, ~30 s
 python3 tools/test/stunts.py --node-only --only canyon
 node tools/test/node/run.mjs stunts --only "Dirt Bike"
-python3 tools/test/stunts.py --shots DIR --shots-only # screenshots of each park, the jump, cars mid-stunt
 ```
 
 Run it when you change ground contact (`collide.js`, the contact code in `aircraft.js`), car or bike physics, the

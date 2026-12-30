@@ -228,11 +228,15 @@ struct Flight {
   Pivot pivot(int k, V3 fwd) const { const Wheel& W = A.Wh[k]; V3 p = at(V(W, t)) + rot({0, -1, 0}, q) * (W.len - W.comp); p.y -= W.r; const V3 a = x - p; return {I.m[0] + h.mass * dot(a, a), h.mass * GR * dot(a, unit(V3{fwd.x, 0, fwd.z}))}; }
   void bikeAssist(V3& F, V3& T, double dt) {
     const double LOCK = 0.55, WHEELIE = 0.42, STOPPIE = -0.28, LOOP = 0.62, m = h.mass; const V3 fwd = rot({0, 0, -1}, q), right = rot({1, 0, 0}, q), su = V(h, stunt); const bool st = h.hasStunt; const Wheel &fw = A.Wh[(int)h.bFront], &rw = A.Wh[(int)h.bRear]; const Qt qi = inv(q);
-    const double lean = -fasin(cl1(st ? dot(right, su) : right.y)), leanRate = -w.z, vg = h.groundSpeed, spd = ab(vg), s = cl1(cmd()); const bool fc = fw.contact, rc = rw.contact, ground = fc || rc; h.bLean = lean;
-    const double roll = smooth(1.2, 7, spd) * (vg > 0 ? 1 : 0), skid = h.bSkid = ground && rc && h.hand > 0.5 && vg > 2 ? smooth(2, 5, vg) : 0; h.bLeanT += clampd(s * h.bLeanMax * h.bLeanK * roll * (1 - 0.5 * skid) - h.bLeanT, -2.6 * dt, 2.6 * dt); const bool fallen = ab(lean) > 1.15; double dg;
+    const double lean = -fasin(cl1(st ? dot(right, su) : right.y)), tip = -w.z, vg = h.groundSpeed, spd = ab(vg), s = cl1(cmd()); const bool fc = fw.contact, rc = rw.contact, ground = fc || rc;
+    const double leanRate = st && ground && ab(lean - h.bLean) < 0.05 ? clampd((lean - h.bLean) / hi(dt, 1e-4), tip - 1.5, tip + 1.5) : tip; h.bLean = lean; // (how fast it leans over, against what it stands on: round a slanted loop it rolls all the time and never leans)
+    const double roll = smooth(1.2, 7, spd) * (vg > 0 ? 1 : 0), skid = h.bSkid = ground && rc && h.hand > 0.5 && vg > 2 ? smooth(2, 5, vg) : 0; 
+    const double press = st ? clampd(ab(h.g), 0.5, 3) : 1, down = st ? unit(right + su * -dot(right, su)).y : 0; // (on a built surface: how hard it is pressed on it, in weights; how much of gravity pulls it to its right)
+    const double trim = jatan(down / press) * hi(0, 1 - 3 * ab(s)); // (hands off, its rider leans against a slope across: it goes straight on)
+    h.bLeanT += clampd((s * h.bLeanMax * h.bLeanK * (1 - 0.5 * skid) + trim) * roll - h.bLeanT, -2.6 * dt, 2.6 * dt); const bool fallen = ab(lean) > 1.15; double dg;
     if (!ground || fallen) dg = s * LOCK * 0.3;
     else {
-      const double v2 = hi(1, vg * vg), L = h.bL, hold = jatan((L * GR * ftan(clampd(lean, -1.2, 1.2))) / v2), fix = (L * (14 * (lean - h.bLeanT) + 4 * leanRate)) / v2; dg = clampd(roll * (hold + fix) + (1 - roll) * s * LOCK, -LOCK, LOCK);
+      const double v2 = hi(1, vg * vg), L = h.bL, hold = jatan(L * (GR * ftan(clampd(lean, -1.2, 1.2)) * press - GR * down) / v2) /* (on a wall: pressed harder on it than its weight, its tyres turn it so much harder, and what is left of gravity along it turns it too) */, fix = (L * (14 * (lean - h.bLeanT) + 4 * leanRate)) / v2; dg = clampd(roll * (hold + fix) + (1 - roll) * s * LOCK, -LOCK, LOCK);
       const V3 t = cross(w, V(rw, t) - com) + rot(v, qi); const double slide = sgn(t.x) * hi(0, ab(t.x) - 0.2); if (vg > 3) dg = clampd(dg + 0.8 * (1 - 0.75 * skid) * jatan2(slide, hi(1, -t.z)), -LOCK, LOCK); if (skid) dg += (s * 0.12 - dg) * skid * lo(1, ab(s) * 3);
     }
     h.bSteer += (-jatan(ftan(dg) / hi(0.35, fcos(lean))) - h.bSteer) * lo(1, dt * 30); const double bal = hi(h.bBal, 1 - smooth(1.5, 3, spd)), Ix = I.m[0], Iz = I.m[8]; const At g0 = envGround(x.x, x.z, INF); const double hh = clampd(x.y - g0.h, 0.3, 2);

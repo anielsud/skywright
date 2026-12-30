@@ -52,7 +52,7 @@ import { heliRun, heliChecks } from '../helipadcheck.js';
 import { rocket, rocketChecks } from '../padcheck.js';
 import { tour, tourChecks } from '../smoke.js';
 import { sceneDrawn, eventsFired, phaseChecks } from '../shadercheck.js';
-import { siteCheck, loopRun, judge } from '../stunts.js';
+import { siteCheck, lapRun, judge } from '../stunts.js';
 import { faces, gameRun } from '../walls.js';
 import { wiringChecks, predictStart } from './wiring.js';
 import { cityKeep, cityWorkerCheck } from './cityworker.js';
@@ -119,8 +119,8 @@ export async function run(T) {
       const F = T.F; F.world.gust.set(0, 0, 0); F.world.gustT.set(0, 0, 0);
       const site = siteCheck(S);
       T.check('the site is dry, flat and clear (tree canopy included)', site.ok, site.why);
-      const loop = loopRun(S, 'Dune Buggy', 'pilot');
-      T.checks(judge({ loop: [loop] }, LOC));
+      const lap = lapRun(S, 'Dune Buggy', 'arcade');
+      T.checks(judge.lap(lap).map(([n, ok, why]) => [`${LOC}: ${n}`, ok, why]));
     });
 
     await T.step('a traffic car in the land round the city knocked off its lane, drawn sliding', async () => {

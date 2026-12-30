@@ -30,7 +30,7 @@
 //              roughness, B metalness, as three's roughnessMap / metalnessMap on one texture); w paint mask: the colours
 //              tint only where rmMap's R says (trafficModels.js), else they multiply)
 //   fl2 float4 (x tone mapped (three's toneMapped); y fog (three's fog); z vertex colours; w instance colours)
-//   fl3 float4 (x emissive map (emMap, at the raw uv: an identity transform), -, -, -)
+//   fl3 float4 (x emissive map: 1 emMap, at the raw uv (an identity transform), 2 its own colour (floodlit); -, -, -)
 //   uvT float4 (the map's and rmMap's uv transform: x, y scale (three's repeat), z, w offset; no rotation)
 //   map, rmMap, emMap samplers (a 1x1 white where unused); inst (the instance table, bound by the core); gGlobals (the core's
 //   globals texture: the frame-wide fog, sun, sky light, exposure and envLite values, SG_GLOBALS 1)
@@ -125,9 +125,10 @@ fragment {
         vec4 rm = fl.z > 0.5 ? texture(materialParams_rmMap, uv) : vec4(1.0);
         if (fl.y > 0.5) dc *= texture(materialParams_map, uv);
         vec3 emissive = materialParams.emissive;
-        if (materialParams.fl3.x > 0.5) emissive *= texture(materialParams_emMap, uv0).rgb;
+        if (materialParams.fl3.x > 0.5 && materialParams.fl3.x < 1.5) emissive *= texture(materialParams_emMap, uv0).rgb;
         if (fl.w > 0.5) dc.rgb *= mix(vec3(1.0), variable_vCol.rgb, rm.r); /* (trafficModels.js: paint only where the mask says) */
         else dc.rgb *= variable_vCol.rgb;
+        if (materialParams.fl3.x > 1.5) emissive *= dc.rgb; /* (floodlit: it gives back its own colours) */
         vec3 c;
         if (fl.x > 0.5) {
             vec3 N = normalize(variable_vN.xyz);

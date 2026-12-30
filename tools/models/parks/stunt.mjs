@@ -1,248 +1,273 @@
-// The stunt parks (src/stuntPark.js): what stands on each one's pad, for its layout and theme: kickers, the loop, the
-// banked turn, the bowl, the mesa jump, whoops, berms, the start arch, barriers, flags, grandstands, floodlights.
-// (The pad itself, whose colours are the real ground's, is made in the game.)
+// The stunt parks (src/stuntPark.js): one course, a lap of about 1.1 km, for its place's look (kit.mjs THEMES):
+//   the start tower: down its ramp onto lane A       A: a boost, the loop, room to brake        the first dirt berm
+//   B: doubles, a triple, a tabletop                 the wall ride                               C: the car crush, a step-up, whoops
+//   the second berm                                  D: a boost, the jump over the buses, through the ring of fire             the sweeper, back round to A
+// and inside it a freestyle yard: two quarter pipes with a spine between them. Nothing steers a vehicle or holds it on: the turns are banked for their speeds, the loop leads you across by its own shape (loop()),
+// and off the track is open ground. (The pad itself, whose colours are the real ground's, is made in the game.)
 import { smoothstep } from '../../../src/noise.js';
-import { LAYOUTS, RT, TW, LANE, LINK, bankOf, bowlOf } from './plan.mjs';
+import { TW, N, COURSE_LINE as WAY, ON, THETA } from './plan.mjs';
 import { Site, THEMES, V, Y, PAINT, DIRT, col, kicker, descent, loopCurve, ATLAS } from './kit.mjs';
 
-// theme: its look; layout: where everything goes (LAYOUTS); link: how far up the lane to the canyon jump goes (null: there is none)
-export class StuntPark extends Site {
-  constructor(theme, layout = 'compact', link = null) {
-    super(THEMES[theme], 911); this.L = LAYOUTS[layout]; this.XS = this.L.XS; this.link = link !== null; this.linkDy = link ?? 0; this.trees = [];
-    for (let n = (Math.round((this.L.pad[0] * 2) / 6) + 1) * (Math.round((this.L.pad[1] * 2) / 6) + 1); n--;) this.rnd(); /* (the pad's grit takes the first of these: stuntPark.js pad) */
-    const E = this.G.earth, T = this.T, XS = this.XS, dirtD = col(T.pad[1]), chalk = col(T.pad[2]);
-    // the track: groomed darker ground with chalk edges (on the pad: the terrain is the collision surface)
-    const straight = (x0, z, dir) => (s) => ({ p: V(x0 + dir * s, 0, z), t: V(dir, 0, 0), r: V(0, 0, dir) });
-    const arc = (cx, psi0) => (s) => { const ps = psi0 - s / RT; return { p: V(cx + RT * Math.cos(ps), 0, RT * Math.sin(ps)), t: V(Math.sin(ps), 0, -Math.cos(ps)), r: V(Math.cos(ps), 0, Math.sin(ps)) }; };
-    this.path1 = straight(-XS, RT, 1); this.path2 = straight(XS, -RT, -1);
-    const trackX = [[-TW, 0.06], [-TW + 0.4, 0.06], [TW - 0.4, 0.06], [TW, 0.06]];
-    const trackC = (s, k) => (k === 1 ? dirtD.clone().multiplyScalar(0.94 + 0.12 * Math.sin(s * 1.7) ** 2) : chalk);
-    for (const pth of [this.path1, this.path2]) this.sweep(E, { s0: 0, s1: XS * 2, n: Math.round((34 * XS) / 170), path: pth, cross: () => trackX, color: trackC, walls: false, flat: true });
+const lerp = (a, b, t) => a + (b - a) * t, shade = (c, k) => c.clone().multiplyScalar(k);
+// a height that goes through [[s, h], ...], straight from each to the next
+const profile = (P) => (s) => { if (s <= P[0][0]) return P[0][1]; for (let i = 1; i < P.length; i++) if (s <= P[i][0]) return lerp(P[i - 1][1], P[i][1], (s - P[i - 1][0]) / (P[i][0] - P[i - 1][0])); return P.at(-1)[1]; };
 
-    this.straight1(); this.straight2();
-    this.bankedTurn(arc(XS, Math.PI / 2));
-    this.bowl(arc(-XS, -Math.PI / 2));
-    this.dressing();
+// theme: its look; link: how far up the lane to the canyon jump goes (null: there is none)
+export class StuntPark extends Site {
+  constructor(theme, link = null) {
+    super(THEMES[theme], 911); this.link = link !== null; this.linkDy = link ?? 0; this.trees = [];
+    this.ground(); this.tower0(); this.laneA(); this.laneB(); this.laneC(); this.laneD(); this.turns(); this.yard(); if (this.link) this.strip(); this.dressing();
   }
   model() {
-    const { frames, guide, ...loop } = this.loopInfo, g = new Float64Array(guide.length * 12); guide.forEach((f, i) => { ['p', 't', 'b', 'n'].forEach((k, j) => f[k].toArray(g, i * 12 + j * 3)); });
-    return { ...super.model(), loop, guide: g, gapAt: this.gapAt, jumpAim: this.jumpAim, trees: this.trees };
+    const { frames, ...loop } = this.loopInfo, g = new Float64Array(frames.length * 12); frames.forEach((f, i) => { ['p', 't', 'b', 'n'].forEach((k, j) => f[k].toArray(g, i * 12 + j * 3)); });
+    return { ...super.model(), loop, guide: g, bus: this.busInfo, ring: this.ringAt, trees: this.trees };
   }
 
-  straight1() {
-    const E = this.G.earth, Pn = this.G.paint, L = this.L, T = this.T, p1 = this.path1, lane = (pth, dl) => (s) => { const f = pth(s); f.p.addScaledVector(f.r, dl); return f; };
-    const ka = col(T.kicker[0]), kb = col(T.kicker[1]), steel = col(T.kicker[2]);
-    // kickers: painted steel or planks, striped (small, medium; the track's full width: half on a kicker would flip you)
-    for (const [s0, H, deg, w] of L.kickers) {
-      const k = kicker(H, deg);
-      this.sweep(Pn, { s0, s1: s0 + k.L, n: 10, path: p1, cross: (s) => [[-w, k.h(s - s0)], [0, k.h(s - s0)], [w, k.h(s - s0)]], color: (s, kk) => ((Math.floor((s - s0) * 1.4) + kk) % 2 ? ka : kb), type: () => PAINT, depth: 1.0, wallColor: () => steel, wallType: PAINT });
-    }
-    // the tabletop: up a big kicker, across a dirt table, down a landing
-    if (L.tabletop != null) { const s0 = L.tabletop, k = kicker(2.4, 14), Tt = 6, d = descent(2.4, 12, 1.5, 4), Lt = k.L + Tt + d.L, w = 6.5;
-      const h = (s) => { const u = s - s0; return u < k.L ? k.h(u) : u < k.L + Tt ? k.H : d.h(u - k.L - Tt); };
-      this.sweep(E, { s0, s1: s0 + Lt, n: 40, path: p1, cross: (s) => [[-w, h(s)], [-w + 0.5, h(s)], [w - 0.5, h(s)], [w, h(s)]], color: (s, kk) => (kk !== 1 ? col(0xeeeeee) : col(0xa87850)), type: () => DIRT, depth: 1.5, wallColor: (y) => col(y > 1.2 ? 0x9a6d47 : 0x8a5f3c), wallType: DIRT });
-      this.sign(p1(s0 - 6).p.add(V(0, 0, w + 6)), 'tabletop', 3.5, -1);
-    }
-    // the boost pad and the loop
-    this.boost(lane(p1, LANE), L.boost, 16, 26.5, 0, false, 5.5, false, { cap: false }); // (wide: you can't miss it; enough for a coasting bike in thick air too. It never holds you back: a long run-up keeps its speed)
-    this.loop(lane(p1, 0), L.loop);
-    // a rumble strip after it: out of the loop flat out, it slows you to a speed the banked turn can take
-    this.boost(p1, L.rumble, 14, 20, 0, true, TW, true, { cap: !this.link }); // (with the fork to the canyon jump it only rumbles: flat out to the jump; the banked turn's guide still slows you for the bend)
+  // the track: groomed darker ground with chalk edges (on the pad: the terrain is what you drive on)
+  ground() {
+    const T = this.T, dirt = col(T.pad[1]), chalk = col(T.pad[2]), X = [[-TW, 0.06], [-TW + 0.4, 0.06], [TW - 0.4, 0.06], [TW, 0.06]];
+    const color = (s, k) => (k === 1 ? shade(dirt, 0.94 + 0.12 * Math.sin(s * 1.7) ** 2) : chalk);
+    for (const k in WAY) { const w = WAY[k]; if (!w.at || !w.L || k === 'at') continue; this.sweep(this.G.earth, { s0: 0, s1: w.L, n: Math.ceil(w.L / (w.side ? 2.5 : 5)), path: w.at, cross: () => X, color, walls: false, flat: true }); }
+  }
+  // a mound of dirt across a lane: h(s) its height at s; its sides slope down to the ground; paint: colours for its painted top, a stripe each
+  dirt(way, s0, s1, h, { w = 6.2, step = 0.8, paint = null, edge = true } = {}) {
+    const T = this.T, a = col(T.bank[2]), b = col(T.bank[3]), P = paint?.map(col);
+    this.sweep(this.G.earth, { s0, s1, n: Math.max(4, Math.round((s1 - s0) / step)), path: way.at, cross: (s) => { const y = Math.max(0.01, h(s)), o = y * 0.75 + 0.1; return [[-w - o, 0], [-w, y], [-w + 0.6, y], [0, y], [w - 0.6, y], [w, y], [w + o, 0]]; },
+      color: (s, k) => (k === 0 || k === 5 ? b : k === 1 || k === 4 ? (P ? P[1 % P.length] : edge ? col(T.pad[2]) : b) : P ? P[Math.floor((s - s0) / 1.6) % P.length] : shade(a, 0.93 + 0.1 * Math.sin(s * 2.3) ** 2)), type: () => DIRT, depth: 1.2, walls: false });
+  }
+  // up a ramp of so many degrees, along a flat top, down a landing: how long it is, and its height s metres along
+  table(H, up, flat, down) { const k = kicker(H, up), d = descent(H, down, 2, 5); return { L: k.L + flat + d.L, lip: k.L, h: (s) => (s < k.L ? k.h(s) : s < k.L + flat ? H : d.h(s - k.L - flat)) }; }
+  // a take-off mound: up to a lip, then down its back
+  peak(H, up) { const k = kicker(H, up); return { L: k.L + H * 1.1, lip: k.L, h: (s) => (s < k.L ? k.h(s) : Math.max(0, H - (s - k.L) / 1.1)) }; }
+
+  // a jump over a gap: up to a lip, over `gap` metres of lower ground (humps in it, `n` of them), down a landing. The ground between is filled to `fill` of its height: too slow, and you roll through it
+  gapped(H, up, gap, fill, down, n = 0) {
+    const k = kicker(H, up), d = descent(H, down, 3, 6), low = H * fill, L = k.L + gap + 1 + d.L, b = k.L + gap;
+    return { L, lip: k.L, h: (s) => {
+      if (s < k.L) return k.h(s); if (s >= b) return s < b + 1 ? H : d.h(s - b - 1); const u = s - k.L, back = Math.max(low, H - u / 1.5), up2 = low + (H - low) * smoothstep(gap - 6, gap, u);
+      return Math.max(back, up2, n ? low + (H - low) * 0.55 * Math.max(0, -Math.cos((2 * Math.PI * n * u) / gap)) * (u > 2 && u < gap - 2 ? 1 : 0) : 0); } };
   }
 
-  straight2() {
-    const p2 = this.path2, L = this.L, T = this.T, J = T.jump, j = L.jump, G = J.kind === 'strata' ? this.G.earth : this.G.paint;
-    // a boost to get up the mesa, the mesa ramp with a parapet each side, a boost on top, the lip
-    this.boost(p2, j.boost, 14, 15, 0, true);
-    const H = 6, climb = descent(H, 14, 14, 6), A0 = j.mesa, up = climb.L, top = 10, lip = kicker(1.0, 20), AL = up + top + lip.L, gap = 12;
-    const hA = (s) => { const u = s - A0; return u < up ? climb.h(up - u) : u < up + top ? H : H + lip.h(u - up - top); }; // (a long round crest: you don't take off before the lip)
-    const d = descent(H, 15, 1.2, 6), B0 = A0 + AL + gap;
-    const hB = (s) => d.h(s - B0);
-    const mesa = (h0, rim) => (s) => { const h = h0(s), hr = Math.max(h + rim, rim); return [[-9.5, hr * 0.92], [-8, hr], [-6.4, h + 0.05], [-6, h], [6, h], [6.4, h + 0.05], [8, hr], [9.5, hr * 0.92]]; };
-    // the mesas' walls: bands of rock strata, stacked shipping containers, timber or black lava rock
-    const rockC = (y) => col(J.bands[Math.floor(y / J.band) % J.bands.length]).multiplyScalar(0.9 + 0.2 * this.rnd());
-    const ty = (s, k) => (k === 3 ? J.topType : J.type), cc = (s, k, y) => (k === 3 ? col(J.top) : rockC(y));
-    this.sweep(G, { s0: A0, s1: A0 + AL, n: 46, path: p2, cross: mesa(hA, 1.6), color: cc, type: ty, depth: 2, wallColor: rockC, band: J.band, flat: false });
-    this.sweep(G, { s0: B0, s1: B0 + d.L, n: 30, path: p2, cross: mesa(hB, 1.6), color: cc, type: ty, depth: 2, wallColor: rockC, band: J.band });
-    if (J.kind === 'containers') for (const [s0, s1, hf] of [[A0, A0 + AL, hA], [B0, B0 + d.L, hB]]) this.containerSeams(p2, s0, s1, (s) => Math.max(hf(s) + 1.6, 1.6) * 0.92);
-    this.boost(p2, A0 + up + 1, top - 1 + lip.L, 17, H, true); // (right to the lip: a quick bike can't speed up again before it)
-    this.gapAt = { s0: A0 + AL, s1: B0, h: H + lip.H };
-    const st = B0 + d.L * 0.4; this.jumpAim = { x0: this.XS - (A0 + AL) + 3, x1: this.XS - (B0 + d.L), x: this.XS - st, y: hB(st) + 0.9 }; // (the landing helper's aim: the middle of the landing ramp)
-    // boulders in the gap, and a sign
-    for (let i = 0; i < 9; i++) { const f = p2(A0 + AL + 1.5 + this.rnd() * (gap - 3)); this.rock(f.p.addScaledVector(f.r, (this.rnd() - 0.5) * 16), 0.5 + this.rnd() * 1.2); }
-    this.sign(p2(A0 - 4).p.add(V(0, 0, -TW - 3)), 'jump', 5, 1);
-    // whoops: rolling bumps
-    const W0 = j.whoops, nb = j.n, wl = 9, wc = col(T.whoops);
-    this.sweep(this.G.earth, { s0: W0, s1: W0 + nb * wl, n: nb * 8, path: p2, cross: (s) => { const h = 0.75 * Math.sin((Math.PI * (s - W0)) / wl) ** 2; return [[-TW, h * 0.6], [-TW + 1, h], [TW - 1, h], [TW, h * 0.6]]; }, color: (s, k, y) => wc.clone().multiplyScalar(0.85 + y * 0.3), type: () => DIRT, depth: 1, wallColor: () => wc.clone().multiplyScalar(0.87), wallType: DIRT });
-    this.sign(p2(W0 - 5).p.add(V(0, 0, -TW - 3)), 'whoops', 3.5, 1);
-    // berms along the outside of both straights
-    const bc = [col(T.berm[0]), col(T.berm[1])];
-    const berm = (pth, s0, s1, side) => this.sweep(this.G.earth, { s0, s1, n: Math.ceil((s1 - s0) / 4), path: pth, cross: () => [[side * 8.5, 0], [side * 9.6, 0.9], [side * 10.4, 0.9], [side * 11.5, 0]].sort((a, b) => a[0] - b[0]), color: (s, k) => (k === 1 ? bc[0] : bc[1]), type: () => DIRT, depth: 1, walls: false });
-    for (const [which, s0, s1] of L.berms) berm(which === 1 ? this.path1 : p2, s0, s1, 1);
-  }
-  // shipping containers: dark seams where one 6 m box ends and the next begins, up the outer walls of a stack
-  containerSeams(pth, s0, s1, top) {
-    const Pn = this.G.paint, dark = col(0x1c1c1e);
-    for (let s = s0 + 6.1; s < s1 - 1; s += 6.1) for (const side of [-1, 1]) {
-      const f = pth(s), p = f.p.clone().addScaledVector(f.r, side * 9.52), h = top(s), out = f.r.clone().multiplyScalar(side);
-      this.quad(Pn, p.clone().addScaledVector(f.t, -0.1), p.clone().addScaledVector(f.t, 0.1), p.clone().addScaledVector(f.t, 0.1).add(V(0, h, 0)), p.clone().addScaledVector(f.t, -0.1).add(V(0, h, 0)), dark, null, out);
-    }
+  // ---- the start: a deck on scaffolding beside lane A, its ramp down onto it
+  tower0() {
+    const Pn = this.G.paint, T = this.T, H = N.START_Y, z = N.START_Z + 4, w = 6, x0 = N.START_X - 30, x1 = N.START_X + 8, d = descent(H, 25, 16, 14), path = (s) => ({ p: V(x0 + s, 0, z), t: V(1, 0, 0), r: V(0, 0, 1) }), top = x1 - x0;
+    const h = (s) => (s < top ? H : d.h(s - top)), a = col(T.kicker[0]), b = col(T.kicker[1]), deck = col(0x4a4e55), kerb = col(T.loop[2]);
+    this.sweep(Pn, { s0: 0, s1: top + d.L, n: 60, path, cross: (s) => { const y = h(s), up = y + (y > 0.6 ? 0.45 : y * 0.7); return [[-w - 0.4, up], [-w - 0.1, up], [-w, y], [-2, y], [2, y], [w, y], [w + 0.1, up], [w + 0.4, up]]; }, color: (s, k) => (k < 2 || k > 4 ? kerb : s < top ? deck : k === 3 ? (Math.floor(s / 2) % 2 ? a : b) : deck), type: () => PAINT, depth: 1.5, walls: false });
+    this.startRamp = { x0, x1, end: x1 + d.L };
+    const steel = col(0x9aa2ab), foot = (x, zz) => { const y = h(x - x0) - 0.1; if (y > 0.8) this.box(Pn, x, 0, zz, 0.22, y, 0.22, 0, steel); return y; };
+    for (let x = x0 + 0.3; x < x1 + d.L - 5; x += 5) for (const sd of [-1, 1]) { const zz = z + sd * (w + 0.1), y = foot(x, zz), y2 = Math.max(0, h(x + 5 - x0) - 0.1); if (y > 1.5 && y2 > 1.5) { this.tube(Pn, V(x, 0.2, zz), V(x + 5, y2, zz), 0.07, 0.07, 4, steel, false); this.tube(Pn, V(x, y, zz), V(x + 5, 0.2, zz), 0.07, 0.07, 4, steel, false); for (let q = 2.4; q < Math.min(y, y2) - 0.6; q += 2.4) this.box(Pn, x + 2.5, q, zz, 5, 0.12, 0.12, 0, steel); } }
+    for (const sd of [-1, 1]) this.solid(x0, x1 + 8, z + sd * (w + 0.1) - 0.2, z + sd * (w + 0.1) + 0.2, H - 1.5); // (its sides: scaffolding stops you)
+    this.solid(x0 - 0.2, x0 + 0.2, z - w, z + w, H + 1.15);
+    // railings round its flat top: nobody who gets out steps off the edge
+    for (const sd of [-1, 1]) this.solid(x0, x1 - 1, z + sd * (w + 0.3) - 0.1, z + sd * (w + 0.3) + 0.1, H + 1.15);
+    { const R = (A, B) => { const n = Math.round(A.distanceTo(B) / 2.5), Yh = (p, y) => p.clone().setY(y); for (const y of [H + 0.6, H + 1.12]) this.tube(Pn, Yh(A, y), Yh(B, y), 0.05, 0.05, 4, steel, false); for (let i = 0; i <= n; i++) { const p = A.clone().lerp(B, i / n); this.cyl(Pn, p.x, H, p.z, 0.05, 0.05, 1.12, 4, steel, false); } }, e = w + 0.3;
+      R(V(x0, 0, z - e), V(x1 - 1, 0, z - e)); R(V(x0, 0, z + e), V(x1 - 1, 0, z + e)); R(V(x0, 0, z - e), V(x0, 0, z + e)); }
+    this.box(Pn, x0 + 0.1, H, z, 0.3, 1.3, w * 2 + 0.6, 0, col(T.kicker[1]), [PAINT, 0.6]); // a wall behind the grid
   }
 
-  // a loop-the-loop: a teardrop (radius 7 m at the top, 13 m at the bottom) that also steps one lane across, so you
-  // come out beside where you went in; a painted steel deck with side rails, held by two towers and a top beam.
-  // Needs about 24 m/s (54 mph) at the bottom: the boost pad before it gives you that.
-  loop(pth, s0) {
-    const Pn = this.G.paint, T = this.T, pts = loopCurve(7, 13, 0.42), n = pts.length, base = pth(s0);
-    let len = 0; const cum = [0]; for (let i = 1; i < n; i++) { len += pts[i].distanceTo(pts[i - 1]); cum.push(len); }
+  // ---- lane A: a boost, the loop, room to brake
+  laneA() {
+    const w = WAY.A; this.loop(w, ON.loop); const x0 = this.loopInfo.inZ - N.LA; this.boost((s) => { const f = w.at(s); f.p.addScaledVector(f.r, x0); return f; }, ON.boostA, 18, 26, 0, false, 5, false, { cap: false });
+  }
+  // A loop-the-loop: a teardrop (7 m round at the top, 13 m at the bottom) on a slant. Its deck is a strip, flat in the middle with its sides curled up, wound round at a steady angle, the way a wheel left alone rolls round the inside of a drum: go in straight and
+  // you come out going the same way, beside where you went in, without steering. Needs about 22 m/s at the bottom
+  loop(way, s0) {
+    const Pn = this.G.paint, T = this.T, pts = loopCurve(7, 13, 0.42), n = pts.length, base = way.at(s0), cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+    const len = cum[n - 1], SIDE = 18.6, psi = Math.atan2(SIDE, len), end = pts[n - 1].x, lat = SIDE * Math.cos(psi) - end * Math.sin(psi), w = 4.7, x0 = N.START_Z - N.LA; // (lat: how far beside the way in the way out is; it goes in x0 to the right of the lane's middle, in line with the start: gas on and the wheel straight, and you're round it)
+    // the drum's own ways: fwd round it, side along it: together, at the start, the lane's
+    const c = Math.cos(psi), sn = Math.sin(psi), fwd = base.t.clone().multiplyScalar(c).addScaledVector(base.r, sn), side = base.r.clone().multiplyScalar(-c).addScaledVector(base.t, sn);
     const frames = pts.map((q, i) => {
-      const u = cum[i] / len, lat = LANE - 2 * LANE * smoothstep(0.22, 0.78, u);
-      return base.p.clone().addScaledVector(base.t, q.x).addScaledVector(Y, q.y).addScaledVector(base.r, lat);
-    }).map((p, i, P) => {
-      const t = P[Math.min(n - 1, i + 1)].clone().sub(P[Math.max(0, i - 1)]).normalize();
-      const b = base.r.clone().addScaledVector(t, -t.dot(base.r)).normalize();
-      return { p, t, b, n: b.clone().cross(t).normalize() };
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y), tx = (b.x - a.x) / l, ty = (b.y - a.y) / l, p = base.p.clone().addScaledVector(base.r, x0).addScaledVector(fwd, q.x).addScaledVector(Y, q.y).addScaledVector(side, (SIDE * cum[i]) / len);
+      const round = fwd.clone().multiplyScalar(tx).addScaledVector(Y, ty), nn = fwd.clone().multiplyScalar(-ty).addScaledVector(Y, tx), t = round.clone().multiplyScalar(c).addScaledVector(side, sn);
+      return { p, t, b: side.clone().multiplyScalar(1 / c), n: nn }; // (across: along the drum's own axis, so that the deck is a strip of it and nowhere tilted; 1 / c: as wide as it's meant to be, across the way it goes)
     });
-    const w = 3.15, th = 0.3, rh = 0.55, rt = 0.18;
-    const poly = [[-w, -th], [w, -th], [w, rh], [w - rt, rh], [w - rt, 0], [-w + rt, 0], [-w + rt, rh], [-w, rh]];
+    const th = 0.3, rh = 0.5, rt = 0.18, D = 14, POW = 4, DISH = 1.6, wi = w - rt, poly = []; for (let j = 0; j <= D; j++) poly.push([-w + (2 * w * j) / D, -th]); poly.push([w, rh], [wi, rh]); for (let j = 0; j <= D; j++) poly.push([wi - (2 * wi * j) / D, 0]); poly.push([-wi, rh], [-w, rh]);
+    frames.forEach((f, i) => { const u = cum[i] / len, k = DISH * smoothstep(0.08, 0.2, u) * (1 - smoothstep(0.88, 0.98, u)); f.curl = (a) => k * Math.abs(a / w) ** POW; }); // (like a bobsleigh run: flat in its middle, its sides curl up and turn you back; flat right across at both ends)
+    const kind = (e) => (e < D ? 0 : e < D + 3 ? e - D + 1 : e < 2 * D + 3 ? 4 : e - 2 * D + 2); // (0 its underside, 1 a kerb's outside, 2 its top, 3 its inside, 4 the deck, 5 to 7 the other kerb)
     const blue = col(T.loop[0]), blue2 = col(T.loop[1]), yel = col(T.loop[2]), steel = col(0x5d636b), wht = col(T.loop[3]);
-    const colorOf = (i, e) => (e === 0 ? steel : e === 4 ? (i % 6 < 3 ? blue : blue2) : e === 2 || e === 6 ? wht : yel);
-    this.extrude(Pn, frames, poly, colorOf, (e) => (e === 0 ? PAINT : PAINT), (e) => (e === 4 ? 0.45 : 0.3));
-    // the guide's frames: 40 m of lane before it (it pulls you into line), then the deck's
-    const lead = []; for (let d = 40; d > 0; d -= 1) lead.push({ p: base.p.clone().addScaledVector(base.t, -d).addScaledVector(base.r, LANE), t: base.t.clone(), b: base.r.clone(), n: Y.clone() });
-    this.loopInfo = { s0, len, top: Math.max(...pts.map((p) => p.y)), exitX: pts[n - 1].x, frames, guide: [...lead, ...frames], lead: lead.length, i: null, entryX: -this.XS + s0 };
-    this.loopInfo.exitXpark = this.loopInfo.entryX + this.loopInfo.exitX;
-    // the frame: two lattice towers either side and a beam over the top
-    const tp = this.loopInfo.top, mid = pts.reduce((a, p) => (p.y > a.y ? p : a), pts[0]);
-    this.loopInfo.topI = this.loopInfo.lead + pts.indexOf(mid); // (the guide frame at the top: loop_attempt's top speed)
-    const cx = base.p.x + mid.x;
-    for (const side of [-1, 1]) {
-      const z = base.p.z + side * (LANE + w + 2.2);
-      for (const dx of [-1.2, 1.2]) this.box(Pn, cx + dx, 0, z, 0.35, tp + 1.6, 0.35, 0, steel, [PAINT, 0.4]);
-      for (let y = 1.5; y < tp; y += 2.2) { this.box(Pn, cx, y, z, 2.8, 0.18, 0.18, 0, steel); this.box(Pn, cx, y, z, 0.12, 0.12, 0.6, 0, steel); }
-      this.box(Pn, cx, 0, z, 3.4, 0.4, 1.2, 0, col(0x8a8a86));
+    this.extrude(Pn, frames, poly, (i, e) => ((e = kind(e)), e === 0 ? steel : e === 4 ? (i % 6 < 3 ? blue : blue2) : e === 2 || e === 6 ? wht : yel), () => PAINT, (e) => (kind(e) === 4 ? 0.45 : 0.3));
+    const top = Math.max(...pts.map((p) => p.y)), mid = pts.reduce((a, p, i) => (p.y > pts[a].y ? i : a), 0), inX = base.p.x, out = frames.at(-1).p;
+    this.loopInfo = { s0, len, top, topI: mid, lead: 0, entryX: inX, exitXpark: out.x, inZ: frames[0].p.z, outZ: out.z, half: w, frames };
+    // the frame: a lattice tower either side, a beam over the top
+    const cx = frames[mid].p.x, cz = frames[mid].p.z, dir = Math.atan2(fwd.z, fwd.x);
+    for (const sd of [-1, 1]) {
+      const P = (u, v) => V(cx, 0, cz).addScaledVector(fwd, u).addScaledVector(side, v), z = sd * (w + 5.4);
+      for (const dx of [-1.6, 1.6]) { const q = P(dx, z); this.box(Pn, q.x, 0, q.z, 0.4, top + 2, 0.4, -dir, steel, [PAINT, 0.4]); }
+      for (let y = 1.5; y < top; y += 2.4) { const q = P(0, z); this.box(Pn, q.x, y, q.z, 3.4, 0.2, 0.2, -dir, steel); this.tube(Pn, P(-1.6, z).setY(y), P(1.6, z).setY(y + 2.4), 0.08, 0.08, 4, steel, false); }
+      const q = P(0, z); this.box(Pn, q.x, 0, q.z, 4.2, 0.5, 1.4, -dir, col(0x8a8a86));
     }
-    this.box(Pn, cx, tp + 1.3, base.p.z, 2.8, 0.5, (LANE + w + 2.5) * 2, 0, col(T.loop[4]));
-    this.box(Pn, cx, tp + 0.3, base.p.z - 0.4, 0.2, 1.0, 0.2, 0, steel);
-    this.sign(V(cx, tp + 2.2, base.p.z), 'loop', 4, 0, true);
+    this.box(Pn, cx, top + 1.4, cz, 3.2, 0.6, (w + 5.6) * 2, -dir, col(T.loop[4])); this.box(Pn, cx, top + 0.3, cz, 0.24, 1.2, 0.24, 0, steel);
+    this.sign(V(cx, top + 2.4, cz), 'loop', 7, 0, true);
   }
 
-  // the east turn: a dirt berm banked at up to 26 degrees, red and white kerbs, tyres and a barrier along its top (on the
-  // berm, not at its foot: a car that rides up the bank meets them there, not 5 m below as it flies over). Arcade and
-  // Pilot steer you round it (bankGuide: kids come off the loop flat out and hardly steer); bankCatch keeps everything in.
-  bankedTurn(pth) {
-    const E = this.G.earth, T = this.T, B = T.bank.map(col), { L, f0, top } = bankOf(this.link);
-    const y = (s, a) => (a / TW + 1) * top(s) / 2;
-    this.sweep(E, { s0: 0, s1: L, n: 60, path: pth, cross: (s) => [[-TW, 0], [-TW + 0.6, y(s, -TW + 0.6)], [TW - 0.6, y(s, TW - 0.6)], [TW, y(s, TW)], [TW + 1.5, y(s, TW)]], color: (s, k) => (k === 0 || k === 2 ? (Math.floor(s / 2.5) % 2 ? B[0] : B[1]) : k === 3 ? B[3] : B[2]), type: (s, k) => (k === 0 || k === 2 ? PAINT : DIRT), depth: 1.5, wallColor: () => B[4], wallType: DIRT });
-    for (let s = f0 + 2; s < L; s += 1.6) { const f = pth(s); this.tyres(f.p.clone().addScaledVector(f.r, TW + 0.9).setY(top(s)), 2); }
-    this.wallLine(pth, f0, L, TW + 0.6, 1.2, top);
-    if (this.link) this.fork();
-    this.sign(pth(L / 2).p.addScaledVector(pth(L / 2).r, TW + 6), 'banked', 4, 0, false, pth(L / 2).r);
+  // ---- lane B, motocross: two doubles, a triple, a tabletop
+  laneB() {
+    const w = WAY.B, T = this.T, put = (s, m, o) => this.dirt(w, s, s + m.L, (q) => m.h(q - s), o);
+    put(ON.doubles, this.gapped(1.5, 18, 10, 0.6, 14)); put(ON.triple, this.gapped(2.4, 22, 18, 0.65, 15, 1), { paint: [T.kicker[0], T.kicker[1]] });
+    const t = this.table(1.3, 15, 4, 13); put(ON.stepB, t);
   }
 
-  // the fork to the canyon jump: straight on at the east turn, a link lane (a deck, so it's smooth at any terrain
-  // resolution) to the jump's run-up, red and white kerbs, a sign
-  fork() {
-    const Pn = this.G.paint, XS = this.XS, x1 = XS + LINK + 2, red = col(0xc8102e), wht = col(0xf4f4f4), asph = col(0x3a3e46);
-    const path = (s) => ({ p: V(s, 0, RT), t: V(1, 0, 0), r: V(0, 0, 1) });
-    const dy = this.linkDy, y = (s) => 0.05 + dy * smoothstep(XS + 4, x1 - 4, s); // (up or down to the jump's rim level, gently)
-    this.sweep(Pn, { s0: XS - 2, s1: x1, n: Math.ceil((x1 - XS + 2) / 3), path, cross: (s) => [[-TW, y(s)], [-TW + 0.6, y(s)], [TW - 0.6, y(s)], [TW, y(s)]], color: (s, k) => (k === 1 ? asph : Math.floor(s / 3) % 2 ? red : wht), type: () => PAINT, depth: 1, wallColor: () => col(0x6c7178), wallType: PAINT, floor: Math.min(0, dy) - 6, flat: true });
-    for (let x = XS + 6; x < x1 - 4; x += 8) this.signQuad([V(x, y(x) + 0.02, RT - 2), V(x, y(x) + 0.02, RT + 2), V(x + 4, y(x + 4) + 0.02, RT + 2), V(x + 4, y(x + 4) + 0.02, RT - 2)], ATLAS.chev);
-    this.sign(V(XS + 14, 0, RT + TW + 4), 'daredevil', 8, -1);
+  // ---- lane C, monster trucks: over a row of old cars, a step up and off, whoops
+  laneC() {
+    const w = WAY.C, T = this.T, E = [], cars = 7, wide = 2.15, up = 7, s0 = ON.crush, at = s0 + up, end = at + cars * wide;
+    this.dirt(w, s0, at, (s) => kicker(1.1, 16).h(((s - s0) / up) * kicker(1.1, 16).L)); this.dirt(w, end, end + 9, (s) => 1.1 * (1 - smoothstep(end, end + 9, s)));
+    // what you drive on over them: their bonnets and roofs, a bump each
+    for (let k = 0; k < cars; k++) for (const [a, h] of [[0, 1.05], [0.35, 1.32], [1.8, 1.32]]) E.push([at + k * wide + a, h]); E.push([end, 1.05]);
+    this.over(w, at, end, profile(E), 5.6); for (let k = 0; k < cars; k++) for (const sd of [-1, 1]) this.wreck(w.at(at + (k + 0.5) * wide), sd * 2.65, sd);
+    const t = this.table(3.2, 21, 8, 19); this.dirt(w, ON.table, ON.table + t.L, (s) => t.h(s - ON.table), { paint: [T.kicker[0], T.kicker[1]] });
+    const W0 = ON.whoops, nb = 4, wl = 8; this.dirt(w, W0, W0 + nb * wl, (s) => 0.6 * Math.sin((Math.PI * (s - W0)) / wl) ** 2, { step: 1, edge: false });
+  }
+  // something you can drive over, not drawn: h(s) high, w either side
+  over(way, s0, s1, h, w) { const G = this.G.paint, keep = {}; for (const k of ['p', 'n', 'c', 'u']) keep[k] = G[k].length; this.sweep(G, { s0, s1, n: Math.round((s1 - s0) / 0.36), path: way.at, cross: (s) => [[-w, h(s)], [0, h(s)], [w, h(s)]], color: () => Y, type: () => PAINT, depth: 1, wallType: PAINT }); for (const k in keep) G[k].length = keep[k]; }
+  // an old car, painted, dented, side on to the lane: at a point of its middle line, so far to the right of it; way: which way its bonnet is
+  wreck(f, a, way) {
+    const Pn = this.G.paint, r = this.rnd, T = this.T, c = col(T.crush[Math.floor(r() * T.crush.length)]), dark = shade(c, 0.6), glass = col(0x23282e), rub = col(0x17181a), at = f.p.clone().addScaledVector(f.r, a), yaw = Math.atan2(-f.t.z, f.t.x), B = (u, y0, v, su, sy, sv, k, t = k) => { const p = at.clone().addScaledVector(f.t, u).addScaledVector(f.r, v * way); this.box(Pn, p.x, y0, p.z, su, sy, sv, yaw, k, null, t); };
+    const sag = r() * 0.12; B(0, 0.3, 0, 1.85, 0.62, 4.9, c, shade(c, 1.1)); B(0, 0.9, -0.35, 1.6, 0.38 - sag, 2.3, glass, shade(c, 0.95)); B(0, 0.42, 2.5, 1.7, 0.2, 0.12, col(0xb8bcc0)); B(0, 0.42, -2.5, 1.7, 0.2, 0.12, col(0xb8bcc0)); B(0, 0.94, 1.65, 1.3, 0.06, 1.1, dark);
+    for (const u of [-0.8, 0.8]) { for (const v of [-1.5, 1.5]) B(u, 0, v, 0.26, 0.6, 0.62, rub); B(u * 0.85, 0.62, 2.47, 0.3, 0.16, 0.06, col(0xf4f0d8)); }
   }
 
-  // the west turn: a concrete bowl, flat inside and curving up to a wall at 78 degrees: the faster you go, the higher
-  // you ride (the wall ride; New York's is a half pipe with a steel coping)
-  bowl(pth) {
-    const Pn = this.G.paint, T = this.T, { L, Rw, env, rimA, rimY } = bowlOf(), K = 12;
-    const cross = (s) => {
-      const amax = (78 * Math.PI) / 180, e = env(s), out = [[-TW, 0], [1, 0]]; // (at its ends the wall is lowered, not narrowed: you ride down off it)
-      for (let k = 1; k <= K; k++) { const a = (amax * k) / K; out.push([1 + Rw * Math.sin(a), e * Rw * (1 - Math.cos(a))]); }
-      const last = out[out.length - 1]; out.push([last[0] + 1.4, last[1]]);
-      return out;
-    };
-    const conc = col(T.bowl[0]), stripe = T.stripes.map(col);
-    this.sweep(Pn, { s0: 0, s1: L, n: 64, path: pth, cross, color: (s, k, yy) => (k === 0 ? col(T.bowl[1]) : k >= 2 && k <= K && k % 4 === 0 ? stripe[(k / 4 - 1) % 3] : k === K + 1 ? col(T.bowl[2]) : conc.clone().multiplyScalar(0.95 + 0.05 * Math.sin(s))), type: () => PAINT, depth: 1.6, wallColor: () => col(T.bowl[3]), wallType: PAINT });
-    let s0 = null, s1 = 0;
-    for (let s = 6; s < L - 6; s += 1.6) { const f = pth(s); if (env(s) > 0.995) { this.tyres(f.p.clone().addScaledVector(f.r, rimA + 0.9).add(V(0, rimY, 0)), 2); s0 ??= s; s1 = s; } }
-    this.wallLine(pth, s0, s1, rimA + 0.5, 1.5, rimY); // the barrier along the rim stops you riding over the top
-    if (T.coping) for (let s = 0; s < L - 2; s += 2.4) { // a half pipe's steel coping along the lip
-      const f0 = pth(s), f1 = pth(s + 2.4), h0 = env(s) * rimY, h1 = env(s + 2.4) * rimY;
-      this.tube(Pn, f0.p.clone().addScaledVector(f0.r, rimA).add(V(0, h0 + 0.06, 0)), f1.p.clone().addScaledVector(f1.r, rimA).add(V(0, h1 + 0.06, 0)), 0.09, 0.09, 6, col(0xc8ccd2), false);
+  // ---- lane D: a boost, a steel ramp, over the buses and through the ring of fire, down a long landing
+  laneD() {
+    const w = WAY.D, T = this.T, Pn = this.G.paint, a = col(T.kicker[0]), b = col(T.kicker[1]), steel = col(T.kicker[2]), H = 4.4, k = kicker(H, 24), s0 = ON.bus, lip = s0 + k.L, gap = 26, land = lip + gap, d = descent(H, 19, 5, 9);
+    this.boost(w.at, ON.boostD, 20, 23, 0, false, TW, false, { cap: false });
+    this.sweep(Pn, { s0, s1: lip, n: 24, path: w.at, cross: (s) => { const y = k.h(s - s0); return [[-6.3, y], [-3, y], [3, y], [6.3, y]]; }, color: (s, q) => (q === 1 ? (Math.floor((s - s0) / 2) % 2 ? a : b) : shade(a, 0.9)), type: () => PAINT, depth: 1.5, wallColor: () => steel, wallType: PAINT });
+    const n = 9, pitch = (gap - 3) / n; for (let i = 0; i < n; i++) this.coach(w.at(lip + 1.5 + (i + 0.5) * pitch), pitch - 0.35, i);
+    this.dirt(w, land, land + d.L, (s) => d.h(s - land), { w: 7.5, paint: [T.pad[1], T.pad[1], T.kicker[0]] });
+    { const f = w.at(land), y = H - 0.02, A = f.p.clone().addScaledVector(f.r, -7.5), B = f.p.clone().addScaledVector(f.r, 7.5), out = f.t.clone().negate(); this.quad(Pn, A, B, B.clone().setY(y), A.clone().setY(y), steel, [PAINT, 1.2], out); } // (the landing's front)
+    this.ring(w.at(lip + gap * 0.46), 8.6, 5.4);
+    const p0 = w.at(lip).p, p1 = w.at(land + d.L).p; this.busInfo = { lip: p0.x, land: w.at(land).p.x, end: p1.x, H, z: p0.z, n };
+  }
+  // a bus parked across the lane, wide metres of it along the lane: solid
+  coach(f, wide, i) {
+    const Pn = this.G.paint, T = this.T, c = col(T.bus[i % T.bus.length]), yaw = Math.atan2(-f.t.z, f.t.x), w = Math.min(2.4, wide), B = (u, y0, v, su, sy, sv, k, coll = null, t = k) => { const p = f.p.clone().addScaledVector(f.t, u).addScaledVector(f.r, v); this.box(Pn, p.x, y0, p.z, su, sy, sv, yaw, k, coll, t); };
+    B(0, 0.45, 0, w, 2.45, 11, c, null, col(0xe8e8e4)); B(0, 1.55, 0.2, w + 0.04, 0.75, 9.6, col(0x1c2228)); B(0, 1.4, 5.5, w - 0.3, 1.1, 0.06, col(0x1c2228)); B(0, 0.5, 5.6, w - 0.1, 0.3, 0.12, col(0x2a2c30)); B(0, 1.02, 0, w + 0.05, 0.12, 10.9, col(0x1a1a1a));
+    for (let v = -4.2; v < 5; v += 1.2) B(0, 1.55, v, w + 0.08, 0.75, 0.14, c); for (const v of [-3.6, 3.4]) B(0, 0, v, w - 0.06, 0.95, 0.95, col(0x141516));
+    const x0 = f.p.x - wide / 2, x1 = f.p.x + wide / 2; this.solid(x0, x1, f.p.z - 5.5, f.p.z + 5.5, 2.9, 1.2);
+  }
+  // a hoop in flames across the lane, its middle at height y, R round
+  ring(f, y, R) {
+    const Pn = this.G.paint, L = this.G.lamp, dark = col(0x2a2c30), n = 28, P = (a, r, u = 0) => f.p.clone().addScaledVector(f.r, Math.cos(a) * r).add(V(0, y + Math.sin(a) * r, 0)).addScaledVector(f.t, u), hot = [0xff5a12, 0xff8a1c, 0xffc02e, 0xff3a0a].map(col);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, b = ((i + 1) / n) * Math.PI * 2; this.tube(Pn, P(a, R), P(b, R), 0.16, 0.16, 6, dark, false);
+      for (let q = 0; q < 3; q++) { const m = lerp(a, b, (q + this.rnd()) / 3), l = 0.6 + this.rnd() * 1.1, up = V(0, l * 0.75, 0), o = P(m, R + l * 0.35).add(up), wd = 0.05, c = hot[Math.floor(this.rnd() * 4)]; for (const u of [-0.14, 0.14]) { const A = P(m - wd, R, u), B = P(m + wd, R, u); this.tri(L, A, B, o, c); this.tri(L, B, A, o, c); } }
     }
-    this.sign(pth(L / 2).p.addScaledVector(pth(L / 2).r, rimA + 0.9).add(V(0, rimY, 0)), 'wall', 4.5, 0, false, pth(L / 2).r);
-    // a catch fence all along the lip, the lowered ends too (rimCatch() is what it does): posts and three cables
-    const post = col(0x50565e), cable = col(0xd8dce2), FH = 4, fp = (s, yy) => { const f = pth(s); return f.p.addScaledVector(f.r, rimA + 1.6).add(V(0, env(s) * rimY + yy, 0)); };
-    for (let s = 2; s <= L - 2; s += 4) this.tube(Pn, fp(s, 0), fp(s, FH), 0.08, 0.07, 5, post, false);
-    for (let s = 2; s < L - 2; s += 4) for (const yy of [1.6, 2.8, FH]) this.tube(Pn, fp(s, yy), fp(Math.min(L - 2, s + 4), yy), 0.025, 0.025, 4, cable, false);
+    for (const sd of [-1, 1]) { const q = f.p.clone().addScaledVector(f.r, sd * (R + 2.6)); this.box(Pn, q.x, 0, q.z, 0.5, y + 1, 0.5, 0, dark, [PAINT, 0.5]); this.box(Pn, q.x, 0, q.z, 1.8, 0.6, 1.8, 0, col(0x8a8a86)); this.tube(Pn, V(q.x, y, q.z), P(sd > 0 ? 0 : Math.PI, R), 0.12, 0.12, 6, dark, false); this.tube(Pn, V(q.x, y - 4, q.z), P(sd > 0 ? -0.7 : Math.PI + 0.7, R), 0.1, 0.1, 6, dark, false); }
+    this.ringAt = { x: f.p.x, y, z: f.p.z, R };
   }
 
-  // ---- the start arch, flags, stands, lights ----
+  // ---- the turns: flat inside, curving up to a wall: the faster you go, the higher you ride
+  // a: the way out from the lane's middle where the curve starts; Rw: its radius; deg: how far round it goes; e(s): how much of its height it has
+  curved(w, { a0, Rw, deg, ease, geo, color, type, back, n, lipW = 1.2 }) {
+    const K = 12, D = (deg * Math.PI) / 180, L = w.L, e = (s) => smoothstep(0, ease, s) * (1 - smoothstep(L - ease, L, s)), lip = [a0 + Rw * Math.sin(D), Rw * (1 - Math.cos(D))];
+    const cross = (s) => { const q = e(s), o = [[-TW, 0.02], [a0, 0.02]]; for (let k = 1; k <= K; k++) { const a = (D * k) / K; o.push([a0 + Rw * Math.sin(a), 0.02 + q * Rw * (1 - Math.cos(a))]); } o.push([lip[0] + lipW, 0.02 + q * lip[1]]); if (back) o.push([lip[0] + lipW + q * lip[1] * back + 0.1, 0]); return w.side > 0 ? o : o.map(([a, y]) => [-a, y]).reverse(); };
+    const m = K + 2 + (back ? 1 : 0), side = (k) => (w.side > 0 ? k : m - 1 - k); // (k: 0 the flat, 1 to K the wall, K + 1 its top, K + 2 its back)
+    this.sweep(geo, { s0: 0, s1: L, n, path: w.at, cross, color: (s, k, y) => color(s, side(k), y), type: () => type, depth: 1.5, walls: !back, wallColor: () => col(0x8a8c90), wallType: PAINT }); return { e, lip };
+  }
+  turns() {
+    const T = this.T, E = this.G.earth, B = T.bank.map(col), dirt = (s, k) => (k === 0 ? shade(B[2], 0.95) : k === 13 ? B[3] : k > 13 ? B[4] : k % 6 === 5 ? shade(B[2], 1.18) : shade(B[2], 0.94 + 0.08 * Math.sin(s * 0.9 + k)));
+    for (const w of [WAY.berm1, WAY.berm2]) this.edge(w, this.curved(w, { a0: 0, Rw: 12, deg: 56, ease: 13, geo: E, color: dirt, type: DIRT, back: 0.8, n: 34 }), 2);
+    const conc = T.bowl.map(col), str = T.stripes.map(col), wall = this.curved(WAY.wall, { a0: 1, Rw: N.BOWL_R, deg: N.BOWL_DEG, ease: 16, geo: this.G.paint, color: (s, k) => (k === 0 ? conc[1] : k === 13 ? conc[2] : k % 4 === 3 ? str[Math.floor(k / 4) % 3] : shade(conc[0], 0.95 + 0.05 * Math.sin(s))), type: PAINT, n: 40 }); this.bowl = wall;
+    this.edge(WAY.wall, wall, 1.6);
+    const sw = this.curved(WAY.sweep, { a0: -4, Rw: 22, deg: 42, ease: 34, geo: E, color: (s, k) => (k >= 13 ? (k === 13 ? (Math.floor(s / 3) % 2 ? B[0] : B[1]) : B[4]) : k > 0 && k % 5 === 0 ? shade(B[2], 1.15) : shade(B[2], 0.94 + 0.07 * Math.sin(s * 0.5 + k))), type: DIRT, back: 0.8, n: 70 }); this.edge(WAY.sweep, sw, 1.5);
+  }
+  // a wall along a turn's lip, there to be seen and hit: tyres or bales, boards behind them
+  edge(w, { e, lip }, step) {
+    const T = this.T, ads = T.ads.map(col); let s0 = null, s1 = 0; for (let s = 3; s < w.L - 3; s += step) { if (e(s) < 0.75) continue; const f = w.at(s); this.tyres(f.p.clone().addScaledVector(f.r, w.side * (lip[0] + 0.6)).setY(e(s) * lip[1]), 2); s0 ??= s; s1 = s; }
+    const P = (s, a, y) => { const f = w.at(s); return f.p.addScaledVector(f.r, w.side * (lip[0] + a)).setY(e(s) * lip[1] + y); };
+    for (let s = s0, i = 0; s < s1 - 0.1; s += 3, i++) { const b = Math.min(s1, s + 3), o = w.at(s).r.multiplyScalar(-w.side), q = [P(s, 1.15, 0), P(b, 1.15, 0), P(b, 1.15, 1.25), P(s, 1.15, 1.25)]; this.quad(this.G.paint, ...q, ads[Math.floor(i / 3) % ads.length], [PAINT, 0.6], o); const k = [P(s, 1.25, 0), P(b, 1.25, 0), P(b, 1.25, 1.25), P(s, 1.25, 1.25)]; this.quad(this.G.paint, ...k, col(0x2a2c30), [PAINT, 0.4], o.clone().negate()); }
+  }
+
+  // ---- the freestyle yard inside the course: a quarter pipe at each end, a spine between them
+  yard() {
+    const Pn = this.G.paint, T = this.T, R = 6.5, D = (70 * Math.PI) / 180, w = 9, L = R * Math.sin(D), top = R * (1 - Math.cos(D)), c = T.bowl.map(col), str = T.stripes.map(col);
+    const face = (x, dir) => { const path = (s) => ({ p: V(x + dir * s, 0, 0), t: V(dir, 0, 0), r: V(0, 0, dir) }), h = (s) => (s >= L ? top : R - Math.sqrt(R * R - s * s)); return { path, h }; };
+    for (const [x, dir] of [[this.link ? 66 : 78, 1], [-30, -1]]) { const { path, h } = face(x, dir); this.sweep(Pn, { s0: 0, s1: L + 4, n: 26, path, cross: (s) => [[-w, h(s)], [-w + 1, h(s)], [w - 1, h(s)], [w, h(s)]], color: (s, k) => (s > L ? c[2] : k !== 1 ? str[0] : Math.floor(s / 1.6) % 2 ? c[0] : c[1]), type: () => PAINT, depth: 1.4, wallColor: () => str[1], wallType: PAINT }); }
+    const { path } = face(24 - L, 1), sp = (s) => { const u = s < L ? s : 2 * L - s; return R - Math.sqrt(Math.max(0, R * R - u * u)); }; this.sweep(Pn, { s0: 0, s1: 2 * L, n: 40, path, cross: (s) => [[-w, sp(s)], [-w + 1, sp(s)], [w - 1, sp(s)], [w, sp(s)]], color: (s, k) => (k !== 1 ? str[0] : Math.floor(s / 1.6) % 2 ? c[0] : c[1]), type: () => PAINT, depth: 1.4, wallColor: () => str[2 % str.length], wallType: PAINT });
+  }
+
+  // ---- at the canyon: a lane out between the two berms, bending over to the jump's run-up (a deck: smooth at any terrain resolution), red and white kerbs
+  strip() {
+    const Pn = this.G.paint, X0 = 88, X1 = N.JUMP_X + 4, L = X1 - X0, zAt = (x) => N.JUMP_Z * smoothstep(X0 + 8, N.JUMP_X - 4, x), dz = (x) => (zAt(x + 0.5) - zAt(x - 0.5)), red = col(0xc8102e), wht = col(0xf4f4f4), asph = col(0x3a3e46), dy = this.linkDy, w = 6;
+    const path = (s) => { const x = X0 + s, k = Math.hypot(1, dz(x)); return { p: V(x, 0, zAt(x)), t: V(1 / k, 0, dz(x) / k), r: V(-dz(x) / k, 0, 1 / k) }; }, y = (s) => 0.05 + dy * smoothstep(30, L - 6, s);
+    this.sweep(Pn, { s0: 0, s1: L, n: Math.ceil(L / 2.5), path, cross: (s) => [[-w, y(s)], [-w + 0.6, y(s)], [w - 0.6, y(s)], [w, y(s)]], color: (s, k) => (k === 1 ? asph : Math.floor(s / 5) % 2 ? red : wht), type: () => PAINT, depth: 1, wallColor: () => col(0x6c7178), wallType: PAINT, floor: Math.min(0, dy) - 6, flat: true });
+    for (let s = 6; s < L - 6; s += 8) { const a = path(s), b = path(s + 4), q = (f, v, t) => f.p.clone().addScaledVector(f.r, v).setY(y(t) + 0.02); this.signQuad([q(a, -2, s), q(a, 2, s), q(b, 2, s + 4), q(b, -2, s + 4)], ATLAS.chev); }
+    this.arch(path(3), 'daredevil');
+  }
+
+  // ---- a show round it: arches, crowds behind their boards, screens, flags, the teams' trucks, floodlights
   dressing() {
-    const L = this.L, T = this.T, r = this.rnd, flagC = T.flags.map(col), XS = this.XS;
-    this.arch(-XS + L.arch, RT);
-    // flags along both straights, on the berms
-    const [F0, F1, Fs] = L.flags;
-    for (let x = F0; x <= F1; x += Fs) { this.flag(V(x, 0, RT + 12.2), flagC[Math.floor(r() * flagC.length)]); this.flag(V(x + Fs / 2, 0, -RT - 12.2), flagC[Math.floor(r() * flagC.length)]); }
-    // grandstands with a crowd along the straights (the kickers, the loop, the jump), barriers in front of them
-    for (const [x, f, len] of L.stands) this.stand(x, f * (RT + 21), len, f);
-    const st = this.barrierStep();
-    for (const [x, f, len] of L.stands) for (let xx = x - len / 2 - 1; xx <= x + len / 2 + 1; xx += st) this.tyres(V(xx, 0, f * (RT + 15.5)), 3);
-    // floodlight towers
-    for (const [x, z] of L.towers) this.tower(x, z);
-    if (T.palms) this.palms();
+    const T = this.T, D = [WAY.A, WAY.B, WAY.C, WAY.D], fly = [T.flags.find((c) => c !== 0xffffff && c !== 0xf4f4f4) ?? 0xe0262a, 0xffc61a, 0x1f6fe0, 0xff6a13, 0x1fa84a];
+    this.arch(WAY.A.at(7), 'finish'); this.arch(WAY.B.at(5), 'tabletop'); this.arch(WAY.C.at(6), 'crush'); this.arch(WAY.D.at(5), 'bus'); this.sign(V(24, 0, -12.5), 'yard', 11, 1);
+    // the crowd: boards you can hit in front of them
+    for (const [x, z, len, f, z1] of [[64, 78, 66, 1, 71], [26, -78, 74, -1, -70.5], [22, -38, 56, 1, -46.5]]) { this.stand(x, z, len, f); this.behind(x, z + f * 6.27, len, f); this.boards(x - len / 2 - 2, x + len / 2 + 2, z1, f); }
+    // screens, at the ends of the infield and between the two dirt berms
+    this.screen(V(-34, 0, 39), V(1, 0, 0.35), 0); if (!this.link) this.screen(V(139, 0, 0), V(-1, 0, 0), 2); this.screen(V(-34, 0, -39), V(1, 0, -0.35), 4);
+    this.sign(V(N.XW - N.RW - 9.8, 9.2, 0), 'wall', 12, 0, true, V(-1, 0, 0)); this.sign(V(N.XW - N.RW - 10.1, 9.2, 0), 'wall', 12, 0, true, V(1, 0, 0));
+    // the paddock, between the loop's lane and the motocross one
+    for (let i = 0; i < 4; i++) this.team(2 + i * 24, 39.5, i);
+    // feather flags along the lanes, pennants round the outside
+    D.forEach((w, k) => { for (let s = 16, i = 0; s < w.L - 8; s += 15, i++) for (const sd of [-1, 1]) { const f = w.at(s), p = f.p.addScaledVector(f.r, sd * (TW + 2.4)); if (this.taken(p)) continue; this.feather(p, f.t, col(fly[(i + k) % fly.length])); } });
+    for (let s = 14; s < WAY.sweep.L - 12; s += 9) { const f = WAY.sweep.at(s); this.feather(f.p.addScaledVector(f.r, -WAY.sweep.side * (TW + 2)), f.t, col(fly[Math.floor(s / 9) % fly.length])); }
+    // pots of flame either side of the big jumps' lips and of the ring
+    const B = this.busInfo, d = WAY.D, q = N.XE - B.lip; for (const s of [q - 5, q + 1, q + 12]) for (const sd of [-1, 1]) { const f = d.at(s); this.flames(f.p.addScaledVector(f.r, sd * 9)); }
+    { const w = WAY.B; for (const sd of [-1, 1]) { const f = w.at(ON.triple + 10); this.flames(f.p.addScaledVector(f.r, sd * 8.6)); } }
+    for (const [x, z] of [[-128, 74], [-20, 80], [108, 80], [-128, -74], [-26, -80], [84, -80], [-8, 32], [102, -32]]) this.tower(x, z, 1);
+    this.corners();
   }
-  // the start arch over the track at x = ax: the park's name facing the cars coming in, START on the back, a chequered line
-  arch(ax, az) {
-    const Pn = this.G.paint, T = this.T, A = T.arch, c0 = col(T.archC[0]), c1 = col(T.archC[1]), AR = this.L.archR || 13, PZ = AR - 1, BW = AR * 2 + 1;
-    if (A === 'inflatable') { // an inflatable red and white arch
-      const R = AR, tube = 1.0, segA = 26, segT = 8;
-      for (let i = 0; i < segA; i++) for (let j = 0; j < segT; j++) {
-        const P = (ii, jj) => { const a = (ii / segA) * Math.PI, b = (jj / segT) * Math.PI * 2, rr = R + tube * Math.cos(b); return V(ax + tube * Math.sin(b), rr * Math.sin(a), az + rr * Math.cos(a)); };
-        const Nn = (ii, jj) => { const a = (ii / segA) * Math.PI, b = (jj / segT) * Math.PI * 2; return V(Math.sin(b), Math.cos(b) * Math.sin(a), Math.cos(b) * Math.cos(a)); };
-        this.quad(Pn, P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1), i % 4 < 2 ? c0 : c1, null, Nn(i + 0.5, j + 0.5), [Nn(i, j), Nn(i + 1, j), Nn(i + 1, j + 1), Nn(i, j + 1)]);
-      }
-      for (const s of [-1, 1]) this.box(Pn, ax, 0, az + s * R, 1.8, 1.0, 1.8, 0, col(0x333333), [PAINT, 0.8]);
-    } else if (A === 'scaffold') { // a steel truss gantry, a graffiti panel on its beam
-      for (const s of [-1, 1]) {
-        const z = az + s * PZ;
-        for (const [dx, dz] of [[-0.6, -0.6], [0.6, -0.6], [0.6, 0.6], [-0.6, 0.6]]) this.box(Pn, ax + dx, 0, z + dz, 0.16, 12.4, 0.16, 0, c0);
-        for (let y = 1; y < 12; y += 1.6) { this.box(Pn, ax, y, z - 0.6, 1.36, 0.1, 0.1, 0, c0); this.box(Pn, ax, y, z + 0.6, 1.36, 0.1, 0.1, 0, c0); this.box(Pn, ax - 0.6, y + 0.8, z, 0.1, 0.1, 1.36, 0, c0); this.box(Pn, ax + 0.6, y + 0.8, z, 0.1, 0.1, 1.36, 0, c0); }
-        this.box(Pn, ax, 0, z, 2.2, 0.5, 2.2, 0, col(0x9a9894), [PAINT, 0.8]); // concrete foot
-      }
-      this.box(Pn, ax, 9.1, az, 1.4, 3.2, BW - 0.4, 0, c0); this.box(Pn, ax, 12.3, az, 1.5, 0.3, BW, 0, c1);
-    } else if (A === 'wood') { // log posts, a timber beam and a little shingle roof, a big cowbell in the middle
-      for (const s of [-1, 1]) { this.cyl(Pn, ax, 0, az + s * PZ, 0.5, 0.42, 12.4, 8, c0); this.box(Pn, ax, 0, az + s * PZ, 1.6, 0.6, 1.6, 0, col(0x8a8680), [PAINT, 0.8]); }
-      this.box(Pn, ax, 9.1, az, 1.2, 3.2, BW, 0, c0);
-      for (const s of [-1, 1]) this.quad(Pn, V(ax + s * 1.6, 12.2, az - PZ - 1.5), V(ax, 13.6, az - PZ - 1.5), V(ax, 13.6, az + PZ + 1.5), V(ax + s * 1.6, 12.2, az + PZ + 1.5), c1, null, V(s, 1, 0));
-      this.box(Pn, ax, 8.3, az, 0.12, 0.8, 0.12, 0, col(0x5a3a1a)); this.cyl(Pn, ax, 7.3, az, 0.55, 0.35, 1.0, 10, col(0xb08a3a));
-    } else if (A === 'tiki') { // two carved tiki poles, a bamboo beam, a thatched roof
-      const wood = c0, dark = col(0x2a1a10), wht = col(0xf4efe0), straw = col(0xc8a45a), bam = col(0xd8c07a);
-      for (const s of [-1, 1]) {
-        const z = az + s * PZ;
-        this.cyl(Pn, ax, 0, z, 1.0, 0.9, 12.6, 10, wood);
-        for (const y0 of [2.2, 6.4]) for (const fx of [-1, 1]) { // two faces up each pole, front and back: eyes, brows, a big mouth
-          const x = ax + fx * 0.95;
-          for (const ez of [-0.38, 0.38]) { this.box(Pn, x, y0 + 1.7, z + ez, 0.12, 0.42, 0.42, 0, wht); this.box(Pn, x + fx * 0.04, y0 + 1.8, z + ez, 0.1, 0.2, 0.2, 0, dark); }
-          this.box(Pn, x, y0 + 2.25, z, 0.14, 0.18, 1.2, 0, dark); this.box(Pn, x, y0 + 0.5, z, 0.12, 0.7, 1.1, 0, dark); this.box(Pn, x + fx * 0.02, y0 + 0.75, z, 0.1, 0.22, 0.8, 0, wht);
-        }
-        this.box(Pn, ax, 0, z, 2.4, 0.6, 2.4, 0, col(0x3a3533), [PAINT, 0.8]);
-      }
-      this.box(Pn, ax, 9.1, az, 1.2, 3.2, BW, 0, bam);
-      for (const s of [-1, 1]) this.quad(Pn, V(ax + s * 2.2, 12.1, az - PZ - 2.5), V(ax, 14.4, az - PZ - 2.5), V(ax, 14.4, az + PZ + 2.5), V(ax + s * 2.2, 12.1, az + PZ + 2.5), straw, null, V(s, 1, 0));
-    }
-    const bq = (x, f) => [V(x, 9.4, az - 7 * f), V(x, 9.4, az + 7 * f), V(x, 12, az + 7 * f), V(x, 12, az - 7 * f)];
-    this.signQuad(bq(ax - 0.9, 1), ATLAS.name); // faces the cars coming in (and the start camera)
-    this.signQuad(bq(ax + 0.9, -1), ATLAS.start);
-    { const q = [V(ax - 1.5, 0.09, az - TW), V(ax - 1.5, 0.09, az + TW), V(ax + 1.5, 0.09, az + TW), V(ax + 1.5, 0.09, az - TW)]; this.signQuad(q, ATLAS.check); }
+  // nothing to be stood here: the loop and what holds it, the start ramp, the crushed cars, the buses
+  taken(p) { const L = this.loopInfo, B = this.busInfo; return (p.z > 47 && ((p.x > L.entryX - 4 && p.x < L.exitXpark + 2) || p.x < this.startRamp.end + 3)) || (p.z < -45 && p.x < B.lip + 14 && p.x > B.end) || (Math.abs(p.z + 20) < 12 && p.x > -45 && p.x < -14); }
+  // an inflated arch over the lane, a board across its top
+  arch(f, key) {
+    const Pn = this.G.paint, T = this.T, C = T.archC.map(col), R = 0.95, W = TW + 1.7, H = 7.2, rows = 26, k = 9, P = (u) => { const a = Math.PI * u, c = Math.cos(a), n = Math.sin(a), e = (v) => Math.sign(v) * Math.abs(v) ** 0.55; return f.p.clone().addScaledVector(f.r, W * e(c)).add(V(0, H * e(n), 0)); };
+    const ring = (i) => { const u = i / rows, p = P(u), t = P(Math.min(1, u + 0.01)).sub(P(Math.max(0, u - 0.01))).normalize(), s = f.t, n = t.clone().cross(s); return Array.from({ length: k + 1 }, (_, j) => { const a = (j / k) * Math.PI * 2, o = s.clone().multiplyScalar(Math.cos(a)).addScaledVector(n, Math.sin(a)); return { p: p.clone().addScaledVector(o, R), n: o }; }); };
+    let a = ring(0); for (let i = 0; i < rows; i++) { const b = ring(i + 1), c = C[Math.floor(i / 2) % C.length]; for (let j = 0; j < k; j++) this.quad(Pn, a[j].p, a[j + 1].p, b[j + 1].p, b[j].p, c, null, a[j].n.clone().add(b[j + 1].n), [a[j].n, a[j + 1].n, b[j + 1].n, b[j].n]); a = b; }
+    for (const sd of [1, -1]) this.sign(f.p.clone().addScaledVector(f.t, -sd * 1.05).setY(H - 1.05), key, 9.5, 0, true, f.t.clone().multiplyScalar(sd));
   }
-  // palms along the outside of both straights and round the pad (tropical parks), clear of the stands and lights
-  palms() {
-    const L = this.L, XS = this.XS, [PX, PZ] = L.pad, r = this.rnd;
-    const busy = (x, z) => L.stands.some(([sx, f, len]) => Math.sign(z) === f && Math.abs(x - sx) < len / 2 + 4) || L.towers.some(([tx, tz]) => Math.hypot(x - tx, z - tz) < 8);
-    // (planted in the game as the island's own palms, flora.js: they match the forest behind)
-    const put = (x, z, h) => this.trees.push([x, z, h]);
-    for (let x = -XS; x <= XS; x += 15) for (const z of [RT + 17, -RT - 17]) { const px = x + (r() - 0.5) * 5; if (!busy(px, z)) put(px, z + (r() - 0.5) * 3, 8 + r() * 4); }
-    for (let k = 0; k < 26; k++) { const a = r() * Math.PI * 2, x = Math.cos(a) * (PX - 6), z = Math.sin(a) * (PZ - 6); if (!busy(x, z) && Math.abs(Math.abs(z) - RT) > 16) put(x, z, 8 + r() * 5); }
+  // sponsors' boards along x0..x1 at z, facing the track (f: which way the crowd is): a low wall, there to be hit
+  boards(x0, x1, z, f) {
+    const Pn = this.G.paint, n = Math.round((x1 - x0) / 6), w = (x1 - x0) / n, h = 1.15; this.box(Pn, (x0 + x1) / 2, 0, z + f * 0.2, x1 - x0, h, 0.3, 0, col(0x24272c), [PAINT, 0.3]);
+    for (let i = 0; i < n; i++) { const a = V(x0 + i * w + 0.05, 0.04, z + f * 0.04), b = V(x0 + (i + 1) * w - 0.05, 0.04, z + f * 0.04), up = V(0, h - 0.06, 0), q = f > 0 ? [b, a] : [a, b]; this.signQuad([q[0], q[1], q[1].clone().add(up), q[0].clone().add(up)], ATLAS[`ad${(i * 5 + (f > 0 ? 0 : 2)) % 6}`]); }
+  }
+  // banners along a stand's back wall
+  behind(x, z, len, f) { const n = Math.floor(len / 13); for (let i = 0; i < n; i++) { const c = x + (i - (n - 1) / 2) * 13, a = V(c - 6, 2.2, z), b = V(c + 6, 2.2, z), q = f > 0 ? [a, b] : [b, a], up = V(0, 2.4, 0); this.signQuad([q[0], q[1], q[1].clone().add(up), q[0].clone().add(up)], ATLAS[`ad${(i * 5 + (f > 0 ? 3 : 1)) % 6}`]); } }
+  // a big screen on its truss, facing `to`: the park's name, and who pays for it
+  screen(p, to, k) {
+    const Pn = this.G.paint, d = to.clone().setY(0).normalize(), a = V(d.z, 0, -d.x), w = 13, h = 7.6, y0 = 4.6, st = col(0x8a9096), at = (u, y, o = 0) => p.clone().addScaledVector(a, u).addScaledVector(d, o).setY(y), yaw = Math.atan2(-a.z, a.x);
+    { const c = at(0, 0, -0.35); this.box(Pn, c.x, y0 - 0.3, c.z, w + 0.6, h + 0.6, 0.5, yaw, col(0x14161a)); }
+    for (const u of [-w / 2 - 0.7, w / 2 + 0.7]) { for (const [du, o] of [[-0.35, -0.7], [0.35, -0.7], [0, 0]]) { const c = at(u + du, 0, o - 0.2); this.box(Pn, c.x, 0, c.z, 0.12, y0 + h + 1.2, 0.12, yaw, st); } for (let y = 0.6; y < y0 + h; y += 1.5) this.tube(Pn, at(u - 0.35, y, -0.9), at(u + 0.35, y + 1.5, -0.9), 0.04, 0.04, 3, st, false); }
+    this.tube(Pn, at(-w / 2 - 0.7, y0 + h + 0.9, -0.5), at(w / 2 + 0.7, y0 + h + 0.9, -0.5), 0.16, 0.16, 5, st);
+    const Q = (u0, u1, v0, v1, key) => this.signQuad([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], ATLAS[key]); Q(-w / 2, w / 2, y0 + h - 3.3, y0 + h, 'name'); Q(-w / 2, 0, y0 + 2.1, y0 + h - 3.3, `ad${k}`); Q(0, w / 2, y0 + 2.1, y0 + h - 3.3, `ad${k + 1}`); Q(-w / 2, w / 2 - 2.2, y0, y0 + 2.1, 'daredevil'); Q(w / 2 - 2.2, w / 2, y0, y0 + 2.1, 'tv');
+    const back = (v0, v1, key) => this.signQuad([at(w / 2, v0, -0.68), at(-w / 2, v0, -0.68), at(-w / 2, v1, -0.68), at(w / 2, v1, -0.68)], ATLAS[key]); back(y0 + h - 3.3, y0 + h, 'name'); back(y0 + 1.1, y0 + 3.6, `ad${(k + 3) % 6}`);
+  }
+  // a feather flag, as tall as a truck, along the lane
+  feather(p, t, c) {
+    const Pn = this.G.paint, h = 4.6, r = this.rnd, w = 0.95, dir = t.clone().multiplyScalar(-1), top = (y) => 0.5 * Math.max(0, (y - 3.2) / 1.4) ** 2, c2 = shade(c, 0.8); this.cyl(Pn, p.x, p.y, p.z, 0.04, 0.03, h, 3, col(0x9a9ea4), false);
+    const at = (u, y, k) => p.clone().addScaledVector(dir, u).add(V(0, y, 0)).add(V(0, 0, 0.1 * Math.sin(y * 1.8 + p.x) * u)), ys = [0.7, 1.9, 3.2, 4.1, h]; for (let i = 0; i < 4; i++) { const y0 = ys[i], y1 = ys[i + 1], w0 = i === 0 ? w * 0.8 : w, w1 = i === 3 ? 0.35 : w, k = i === 1 ? col(0xf4f4f4) : i % 2 ? c2 : c, q = [at(top(y0) * 0, y0), at(w0, y0 + (i === 0 ? -0.2 : 0)), at(w1, y1 - (i === 3 ? 0.05 : 0)), at(0, y1)]; const n = V(-dir.z, 0, dir.x); this.quad(Pn, ...q, k, null, n); this.quad(Pn, ...q, k, null, n.clone().negate()); }
+  }
+  // a team: its transporter, the awning along its side, what stands under it
+  team(x, z, i) {
+    const Pn = this.G.paint, T = this.T, c = col(T.crush[i % T.crush.length]), wht = col(0xf2f2ee), dark = col(0x17181a), glass = col(0x1c2228), B = (u, y, v, su, sy, sv, k, t = k) => this.box(Pn, x + u, y, z + v, su, sy, sv, 0, k, null, t);
+    B(-1.6, 1.05, 4, 12.6, 2.95, 2.55, c, wht); B(6.4, 0.6, 4, 2.3, 2.5, 2.4, c); B(6.85, 1.8, 4, 1.6, 0.95, 2.44, glass); B(6.2, 3.1, 4, 1.8, 0.7, 2.2, shade(c, 0.85)); B(0.6, 0.5, 4, 14.2, 0.45, 1.1, dark); for (const u of [-6.6, -5.4, 4.6, 7]) for (const v of [2.95, 5.05]) B(u, 0, v, 0.95, 0.95, 0.4, dark);
+    for (const sd of [-1, 1]) { const v = z + 4 + sd * 1.3, q = [V(x - 7.4, 1.7, v), V(x + 4, 1.7, v), V(x + 4, 3.75, v), V(x - 7.4, 3.75, v)]; this.signQuad(sd > 0 ? q : [q[1], q[0], q[3], q[2]], ATLAS[`ad${i % 6}`]); }
+    this.solid(x - 7.9, x + 7.6, z + 2.7, z + 5.3, 4, 1.2);
+    for (let k = 0; k < 6; k++) this.quad(Pn, V(x - 6.6 + k * 2, 3.3, z + 2.7), V(x - 4.6 + k * 2, 3.3, z + 2.7), V(x - 4.6 + k * 2, 2.7, z - 2.6), V(x - 6.6 + k * 2, 2.7, z - 2.6), k % 2 ? wht : c, null, Y); for (const u of [-6.5, -0.6, 5.3]) B(u, 0, -2.5, 0.08, 2.7, 0.08, col(0xb8bcc0));
+    for (let k = 0; k < 6; k++) this.quad(Pn, V(x - 6.6 + k * 2, 3.26, z + 2.7), V(x - 4.6 + k * 2, 3.26, z + 2.7), V(x - 4.6 + k * 2, 2.66, z - 2.6), V(x - 6.6 + k * 2, 2.66, z - 2.6), shade(k % 2 ? wht : c, 0.55), null, V(0, -1, 0));
+    this.box(Pn, x - 1, 0.02, z, 12, 0.05, 5, 0, col(0x54585e)); B(-5.4, 0, 1.6, 1.4, 1, 0.7, col(0xd02a22)); B(3.8, 0, 1.7, 2, 0.85, 0.7, col(0x3a3e44), col(0xb8bcc0)); for (const [u, v] of [[-3.6, 1.9], [-3.1, 1.2], [4.9, -1.2]]) this.cyl(Pn, x + u, 0, z + v, 0.5, 0.5, 1.15, 9, dark);
+    // a race bike or a racing buggy up on its stand
+    if (i % 2) { for (const u of [-0.75, 0.75]) { this.cyl(Pn, x + u, 0.42, z - 0.08, 0.02, 0.02, 0.01, 3, dark); this.tube(Pn, V(x + u, 0.72, z - 0.09), V(x + u, 0.72, z + 0.09), 0.36, 0.36, 10, dark); } B(0, 0.75, 0, 0.8, 0.4, 0.22, col(0x3a3e44)); B(0.1, 1.12, 0, 1, 0.2, 0.26, c); B(-0.5, 1.25, 0, 0.6, 0.12, 0.24, dark); B(0.62, 1.4, 0, 0.1, 0.1, 0.75, dark); B(0, 0, 0, 0.5, 0.45, 0.4, col(0xb8bcc0)); }
+    else { for (const u of [-1.2, 1.2]) for (const v of [-0.85, 0.85]) this.tube(Pn, V(x + u, 0.45, z + v - 0.16), V(x + u, 0.45, z + v + 0.16), 0.45, 0.45, 10, dark); B(0, 0.5, 0, 3, 0.4, 1.1, c); B(-0.3, 0.9, 0, 1.2, 0.3, 0.9, dark); for (const u of [-0.9, 0.5]) for (const v of [-0.5, 0.5]) B(u, 0.9, v, 0.07, 0.8, 0.07, col(0xb8bcc0)); B(-0.2, 1.7, 0, 1.5, 0.07, 1.1, c); }
+  }
+  // a steel pot with a tongue of flame
+  flames(p) {
+    const L = this.G.lamp, r = this.rnd, hot = [0xffd25a, 0xff9a1c, 0xff5a12].map(col); this.box(this.G.paint, p.x, 0, p.z, 0.9, 0.9, 0.9, 0, col(0x2a2c30));
+    for (let k = 0; k < 3; k++) { const n = 6, R = 0.42 - k * 0.09, h = 2.9 - k * 0.7 + r() * 0.5, tip = V(p.x + (r() - 0.5) * 0.5, 0.9 + h, p.z + (r() - 0.5) * 0.5); for (let j = 0; j < n; j++) { const a = (j / n) * Math.PI * 2, b = ((j + 1) / n) * Math.PI * 2, A = V(p.x + Math.cos(a) * R, 1.3, p.z + Math.sin(a) * R), B = V(p.x + Math.cos(b) * R, 1.3, p.z + Math.sin(b) * R), foot = V(p.x, 0.85, p.z); this.tri(L, B, A, tip, hot[2 - k]); this.tri(L, A, B, foot, hot[0]); } }
+  }
+  // what fills the pad's corners: the place's own
+  corners() {
+    const T = this.T, r = this.rnd, spots = [[-138, 60], [-140, -62], [142, 74], [142, -74]];
+    if (T.containers) { const C = [0xc0392b, 0x1f5fa8, 0x2e8b57, 0xe67e22, 0xf1c40f, 0x8e44ad].map(col); for (const [x, z] of spots) for (let k = 0; k < 5; k++) { const c = C[Math.floor(r() * 6)], lev = k < 3 ? 0 : 1, X = x + (r() - 0.5) * 2, Z = z + ((k % 3) - 1) * 2.7; this.box(this.G.paint, X, lev * 2.6, Z, 12.2, 2.6, 2.44, 0, c, null, shade(c, 0.85)); for (let u = -5.4; u < 6; u += 1.2) for (const sd of [-1, 1]) this.box(this.G.paint, X + u, lev * 2.6 + 0.2, Z + sd * 1.23, 0.5, 2.2, 0.06, 0, shade(c, 0.8)); if (!lev) this.solid(X - 6.1, X + 6.1, Z - 1.22, Z + 1.22, 2.6, 1.2); } }
+    else if (T.flag === 'cowbell') for (const [x, z] of spots) for (let k = 0; k < 9; k++) { const a = k * 2.4, d = 1.6 + (k % 4) * 1.5; this.cyl(this.G.paint, x + Math.cos(a) * d, k > 6 ? 1.25 : 0, z + Math.sin(a) * d, 0.75, 0.75, 1.25, 10, col([0xd8b45a, 0xcaa44c, 0xe0be66][k % 3])); }
+    else if (T.palms ?? T.arch === 'tiki') for (const [x, z] of spots) for (let k = 0; k < 6; k++) this.palm(V(x + (r() - 0.5) * 14, 0, z + (r() - 0.5) * 12), 7 + r() * 4);
+    else for (const [x, z] of spots) for (let k = 0; k < 6; k++) this.rock(V(x + (r() - 0.5) * 13, 0, z + (r() - 0.5) * 11), 0.9 + r() * 2.2);
   }
 }

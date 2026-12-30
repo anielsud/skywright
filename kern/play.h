@@ -12,7 +12,7 @@
 #include "engines.h"
 #include "vessel.h"
 namespace game {
-enum { Q_SOUND = P_SLALOM + 1, Q_ENGINEOFF, Q_STRUCK, Q_BIRD, Q_HEIGHT, Q_REENTRY, Q_BUMP, Q_PENS, Q_ENGINEON };
+enum { Q_SOUND = P_FIRE + 1, Q_ENGINEOFF, Q_STRUCK, Q_BIRD, Q_HEIGHT, Q_REENTRY, Q_BUMP, Q_PENS, Q_ENGINEON };
 enum { S_SPLASH, S_IMPACT, S_CHIRP, S_CRACK, S_GLASS, S_BIRD, S_BOOM }; // (the sounds: playK.js SOUNDS)
 enum { C_WALL = C_OVERLOAD + 1, C_BUILDING, C_TREE, C_BIRD }; // (why a part broke, after flight.h's own)
 

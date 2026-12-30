@@ -2601,7 +2601,7 @@
      ]
     },
     {
-     "output": "struct_low_vcol",
+     "output": "struct_low_vcol_em",
      "variants": [
       "plain"
      ]
@@ -2633,7 +2633,7 @@
      ]
     },
     {
-     "output": "struct_low_vcol",
+     "output": "struct_low_vcol_em",
      "variants": [
       "plain"
      ]
@@ -2656,7 +2656,7 @@
      ]
     },
     {
-     "output": "struct_low_vcol",
+     "output": "struct_low_vcol_em",
      "variants": [
       "plain"
      ]
@@ -2676,7 +2676,7 @@
    "file": "src/gfx/layers/sites.js",
    "outputs": [
     {
-     "output": "struct_low_vcol",
+     "output": "struct_low_vcol_em",
      "variants": [
       "plain"
      ]

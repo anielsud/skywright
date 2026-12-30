@@ -1,23 +1,19 @@
 // The plan of the stunt parks, the canyon jump and the water parks, for what builds them (stunt.mjs, evel.mjs, water.mjs, kit.mjs), looks for a place for them (tools/sites) and paints their signs
 // (tools/bake/pictures/stunts.js). The numbers the game goes by too are C++'s (kern/sitePlans.h), read here; the rest is what only a builder asks.
 //
-// The stunt park's frame: metres from the pad's centre, x along the park, z across it, y up from the pad; turned by the placement's yaw:
-//   straight 1 (z = +RT, heading +x): start arch, kickers, (tabletop), boost, loop, rumble strip
-//   east turn: banked (20 degrees)            straight 2 (z = -RT, heading -x): boost, mesa ramp, gap, landing, whoops
-//   west turn: the bowl (wall ride)
+// The stunt park's frame: metres from the pad's centre, x along the park, z across it, y up from the pad; turned by the placement's yaw. Its course: kern/sitePlans.h.
 // The canyon jump's: x along the jump from the launch rim's edge (x = 0), z across it, y up from the launch rim's level; the far rim's edge at x = gap.
 // The water park's: from its origin on the water, x along the course, z across it: z = 0 the main lane, z = +38 the kickers, z = -38 the slalom and the waterfall
 import * as THREE from 'three';
 import { WASM } from '../../../vendor/kern/places.js';
 import { always } from '../../../src/kernMod.js';
 import { textAt } from '../../../src/placeK.js';
-import { smoothstep } from '../../../src/noise.js';
 
 const E = always('places', WASM, { env: { clock: () => 0 } }), nums = (p, n) => Array.from(new Float64Array(E.memory.buffer, p >>> 0, n));
 // (kern/places.cpp pdParks, in its order)
-const NAMES = ['RT', 'TW', 'LANE', 'BANK', 'LINK', 'BOWL_R', 'BOWL_DEG', 'XS', 'PAD0', 'PAD1', 'FLAT', 'BLEND', 'FILL', 'START', 'HK', 'STEEP', 'THETA', 'LIP', 'RL', 'STRIP', 'SPAWN', 'WET0', 'WET1', 'WET2', 'WET3', 'WET_START', 'WET_Z', 'SEEN', 'WET_SEEN', 'HALF', 'RAISE', 'SPILL', 'SITE', 'RAMP', 'RAMP_W'];
+const NAMES = ['TW', 'LA', 'LB', 'LC', 'LD', 'XE', 'RE', 'XW', 'RW', 'XS', 'RS', 'START_X', 'START_Y', 'START_Z', 'JUMP_X', 'JUMP_Z', 'BOWL_R', 'BOWL_DEG', 'PAD0', 'PAD1', 'FLAT', 'BLEND', 'FILL', 'HK', 'STEEP', 'THETA', 'LIP', 'RL', 'STRIP', 'SPAWN', 'WET0', 'WET1', 'WET2', 'WET3', 'WET_START', 'WET_Z', 'SEEN', 'WET_SEEN', 'HALF', 'RAISE', 'SPILL', 'SITE', 'RAMP', 'RAMP_W'];
 export const N = (() => { const d = nums(E.pdParks(), NAMES.length); return Object.fromEntries(NAMES.map((k, i) => [k, d[i]])); })();
-export const { RT, TW, LANE, LINK, HK, THETA, LIP, RL, STRIP, SPAWN } = N; const { BANK } = N; // (turn radius, track half width, lane offset; the link lane's length from the end of straight 1 to the run-up; the jump's ramp: height, lip angle, lip x, landing curve radius, the rocket strip's length and the start's distance before it)
+export const { TW, HK, THETA, LIP, RL, STRIP, SPAWN } = N; // (the track's half width; the jump's ramp: height, lip angle, lip x, landing curve radius, the rocket strip's length and the start's distance before it)
 const LOOK = Object.fromEntries([0, 1, 2, 3].map((k) => [textAt(E, E.pdLook(k, 0)), k])), signs = (id) => textAt(E, E.pdLook(LOOK[id], 1)), paints = (id, chalk) => [E.pdPaint(LOOK[id], 0) >>> 0, E.pdPaint(LOOK[id], 1) >>> 0, chalk]; // (a look's signs' style; its ground's colour, the worn track's, the chalk lines')
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -26,33 +22,21 @@ export const PAINT = 0, DIRT = 1, ROCK = 2; // collide.js SURFACES ids: 'runway'
 export const col = (h) => new THREE.Color(h);
 
 // ---- the stunt park
-// s: metres along a straight from its start. pad: the dirt pad's half size; flat: ground levelled this far beyond it,
-// then blended back into the real terrain over `blend` (fill: never raised more than about this: no filling hollows)
-export const LAYOUTS = {
-  compact: { // fits an open lawn or a field: 190 m straights, four whoops
-    XS: N.XS, pad: [N.PAD0, N.PAD1], flat: N.FLAT, blend: N.BLEND, fill: N.FILL, start: N.START, arch: 26, archR: 17, // (the arch well clear of the bowl's exit, and wide: you come out of the bowl wide)
-    kickers: [[40, 0.6, 16, 6.5], [58, 1.1, 19, 6.5]], tabletop: null, boost: 96, loop: 124, rumble: 172,
-    jump: { boost: 6, mesa: 24, whoops: 122, n: 4 }, berms: [[1, 40, 120], [1, 174, 186], [2, 2, 22], [2, 112, 186]],
-    flags: [-80, 80, 20], stands: [[-40, 1, 34], [62, 1, 30], [20, -1, 34]],
-    towers: [[-80, 62], [85, 62], [-75, -62], [70, -62], [-140, 0], [140, 0]], // (the end ones well outside the bowl's fence and the banked turn's barrier: 45 m from the bends' centres)
-  },
-};
+// a placement's layout, with its own levelling
+export const LAYOUT = { pad: [N.PAD0, N.PAD1], flat: N.FLAT, blend: N.BLEND, fill: N.FILL };
+export const layoutOf = (cfg) => ({ ...LAYOUT, ...(cfg.flat != null ? { flat: cfg.flat, blend: cfg.blend } : {}), ...(cfg.fill != null ? { fill: cfg.fill } : {}) });
 
-// a placement's layout: the named one, with the placement's own levelling
-export const layoutOf = (cfg) => ({ ...LAYOUTS[cfg.layout || 'compact'], ...(cfg.flat != null ? { flat: cfg.flat, blend: cfg.blend } : {}), ...(cfg.fill != null ? { fill: cfg.fill } : {}) });
-
-// Where the ground turns, the same for the model (tools/models/parks/stunt.mjs) and for what keeps a car on it below:
-// the east turn, s metres round it: how steeply it is banked, and how high the top of its berm is (fork: the lane to the canyon jump leaves there)
-export function bankOf(fork) {
-  const L = Math.PI * RT, f0 = fork ? 30 : 0; // (a fork: the banking starts after it)
-  const bank = (s) => (BANK * Math.PI / 180) * smoothstep(f0, f0 + 32, s) * (1 - smoothstep(L - 40, L, s)); // (banked up and down gently: a quick twist is a kicker, or drops away under you)
-  return { L, f0, bank, top: (s) => 2 * TW * Math.tan(bank(s)) };
-}
-// the bowl: its wall's radius, how much of its height it has s metres round (lowered at its ends), and its lip, out from the lane's middle and up
-export function bowlOf() {
-  const L = Math.PI * RT, Rw = N.BOWL_R, a = (N.BOWL_DEG * Math.PI) / 180;
-  return { L, Rw, env: (s) => smoothstep(0, 24, s) * (1 - smoothstep(L - 24, L, s)), rimA: 1 + Rw * Math.sin(a), rimY: Rw * (1 - Math.cos(a)) };
-}
+// The course's middle line, a piece after another, on the ground: at(s) -> { p, t (forward), r (right) }, s metres along the piece; L: how long. A turn to the left goes out to the right (a > 0), side 1; to the right, side -1
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const straight = (x0, x1, z) => { const d = Math.sign(x1 - x0); return { L: Math.abs(x1 - x0), side: 0, at: (s) => ({ p: V3(x0 + d * s, 0, z), t: V3(d, 0, 0), r: V3(0, 0, d) }) }; };
+const turn = (cx, cz, R, a0, side) => ({ L: Math.PI * R, side, R, at: (s) => { const a = a0 - (side * s) / R, c = Math.cos(a), n = Math.sin(a); return { p: V3(cx + R * c, 0, cz + R * n), t: V3(side * n, 0, -side * c), r: V3(side * c, 0, side * n) }; } });
+export const COURSE_LINE = (() => {
+  const { LA, LB, LC, LD, XE, RE, XW, RW, XS, RS } = N, P = { A: straight(XS, XE, LA), berm1: turn(XE, (LA + LB) / 2, RE, Math.PI / 2, 1), B: straight(XE, XW, LB), wall: turn(XW, 0, RW, Math.PI / 2, -1), C: straight(XW, XE, LC), berm2: turn(XE, (LC + LD) / 2, RE, Math.PI / 2, 1), D: straight(XE, XS, LD), sweep: turn(XS, 0, RS, -Math.PI / 2, 1) };
+  let s0 = 0; for (const k in P) { P[k].s0 = s0; s0 += P[k].L; } const L = s0, all = Object.values(P);
+  return { ...P, L, at: (s) => { s = ((s % L) + L) % L; const q = all.find((k) => s < k.s0 + k.L) || all.at(-1); return q.at(s - q.s0); } };
+})();
+// what is on it, metres along its lane (where each begins)
+export const ON = { boostA: 30, loop: 62, boostD: 24, bus: 56, crush: 26, table: 66, whoops: 122, doubles: 18, triple: 76, stepB: 136 };
 
 
 // ---- the looks: a park's ground and signs (the rest: kit.mjs)
@@ -83,12 +67,18 @@ export const THEME_SIGNS = Object.fromEntries([...Object.values(THEMES).map((t) 
 export const kicker = (H, deg) => { const a = (deg * Math.PI) / 180, R = H / (1 - Math.cos(a)), L = R * Math.sin(a); return { L, H, R, h: (s) => (s <= 0 ? 0 : s >= L ? H : R - Math.sqrt(R * R - s * s)) }; };
 
 // the sign atlas: [u0, v0, u1, v1] per entry (v up)
-export const ATLAS = {
+export const TALL = 1.5; // (the picture: so many times as tall as wide)
+const UPPER = {
   name: [0, 0.75, 1, 1], start: [0, 0.625, 0.5, 0.75], loop: [0.5, 0.625, 1, 0.75], jump: [0, 0.5, 1, 0.625],
   wall: [0, 0.375, 0.5, 0.5], banked: [0.5, 0.375, 1, 0.5], tabletop: [0, 0.25, 0.5, 0.375], whoops: [0.5, 0.25, 1, 0.375],
   chev: [0, 0, 0.25, 0.25], check: [0.25, 0, 0.5, 0.25],
   daredevil: [0.5, 0.125, 1, 0.25], stars: [0.5, 0, 0.625, 0.125], rocket: [0.625, 0, 0.75, 0.125], tv: [0.75, 0, 0.875, 0.125], stripes: [0.875, 0, 1, 0.125],
 };
+// under them, in two columns: the park's own sponsors (made up, all of them) and what each lane is called
+export const ADS = ['VOLTFIZZ', 'MUDHOUND TYRES', 'BOING SPRINGS', 'KABLOOEY COLA', 'TURBO TURTLE', 'WHOOSH OIL'];
+const LOWER = [...ADS.map((_, i) => `ad${i}`), 'crush', 'bus', 'finish', 'yard'];
+export const ATLAS = { ...Object.fromEntries(Object.entries(UPPER).map(([k, [u0, v0, u1, v1]]) => [k, [u0, (v0 + TALL - 1) / TALL, u1, (v1 + TALL - 1) / TALL]])),
+  ...Object.fromEntries(LOWER.map((k, i) => { const u = (i % 2) / 2, v = (1 - 1 / TALL) * (1 - Math.floor(i / 2) / 5); return [k, [u, v - (1 - 1 / TALL) / 5, u + 0.5, v]]; })) };
 
 // ---- the canyon jump
 export const SW = 2.8, OVER = 1.25; // the rocket strip's half-width (down the middle: ride beside it to go without), and how much faster than the plan it can send you (on top of your own speed: a long run-up's speed is kept)

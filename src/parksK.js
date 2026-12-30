@@ -21,6 +21,8 @@ export function parkAt(world, k) {
 
 const PHASES = ['idle', 'run', 'air', 'landed', 'done', 'rescue'], ENDS = ['destroyed', 'made', 'fell_off', 'rolled_back', 'left_deck', 'timeout'], at = (a, i = 0) => new THREE.Vector3(a[i], a[i + 1], a[i + 2]);
 const kmh = (v) => (v !== v ? null : Math.round(v * 3.6));
+// what a trick is called: n times over (back: backwards), so many degrees round
+export const trickName = (n, back, deg) => [n ? `${['', '', 'DOUBLE ', 'TRIPLE '][n] ?? `${n}x `}${back ? 'BACKFLIP' : 'FRONT FLIP'}` : '', deg ? `${deg}` : ''].filter(Boolean).join(' + ') + (n ? '' : ' SPIN');
 export class ParksK {
   // water: 1 the water park, 0 the stunt park and the canyon jump
   constructor(world, water) { this.w = world; this.water = water; this.k = null; }
@@ -44,6 +46,8 @@ export class ParksK {
       case 'pushed': out.push({ toast: 'Pushed back into the water!' }); break;
       case 'hoop': out.push({ center: a[0] ? 'HOOP JUMP!' : 'THROUGH THE HOOP!' }); break;
       case 'falls': out.push({ center: 'SPLASH!', splash: at(a), power: 9 }, ...[3, 6, 9].map((i) => ({ splash: at(a, i), power: 6 }))); break;
+      case 'trick': { const [n, back, deg, t] = a, w = trickName(n, back, deg); out.push({ center: `${w}!`, slowmo: n > 1 ? 1.2 : 0 }, { toast: `${w} · ${t.toFixed(1)} s in the air`, good: true }); break; }
+      case 'fire': out.push({ center: 'RING OF FIRE!' }); break;
       case 'slalom': out.push(a[0] === a[1] ? { center: 'PERFECT SLALOM!', toast: `Slalom: all ${a[0]} gates!`, good: true } : { toast: `Slalom: ${a[0]} of ${a[1]} gates` }); break;
     } return out.length ? out : null;
   }

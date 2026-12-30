@@ -74,15 +74,16 @@ template <class F> static void shapeTris(Shape& S, const double* a, const double
 static inline bool shapeNear(const Shape& S, const double* a, const double* b) { return b[0] >= S.lo[0] && a[0] <= S.hi[0] && b[1] >= S.lo[1] && a[1] <= S.hi[1] && b[2] >= S.lo[2] && a[2] <= S.hi[2]; }
 static inline double d3(const float* f, V3 v) { return v.x * f[0] + v.y * f[1] + v.z * f[2]; }
 struct Hit { double t; V3 n; i32 type; }; // (t: along the ray; or how far to push a point out along n)
-// the nearest face the segment o + d t, t in [0, len], meets from its front
+// the nearest face the segment o + d t, t in [0, len], meets from its front (SEAM: how far over a face's edge still counts, so that nothing falls between two that share it)
+static const double SEAM = 1e-4;
 static bool shapeRay(Shape& S, V3 o, V3 d, double L, Hit& out) {
   if (!S.n) return false; V3 e = o + d * L; double a[3] = {lo(o.x, e.x), lo(o.y, e.y), lo(o.z, e.z)}, b[3] = {hi(o.x, e.x), hi(o.y, e.y), hi(o.z, e.z)}; if (!shapeNear(S, a, b)) return false;
   double best = L, hu = 0, hv = 0; const Tri* h = 0;
   shapeTris(S, a, b, [&](Tri& T) {
     if (d.x * T.n[0] + d.y * T.n[1] + d.z * T.n[2] >= 0) return false;
     double e1x = T.e1[0], e1y = T.e1[1], e1z = T.e1[2], e2x = T.e2[0], e2y = T.e2[1], e2z = T.e2[2], px = d.y * e2z - d.z * e2y, py = d.z * e2x - d.x * e2z, pz = d.x * e2y - d.y * e2x, det = e1x * px + e1y * py + e1z * pz; if (ab(det) < 1e-12) return false;
-    double inv = 1 / det, tx = o.x - T.a[0], ty = o.y - T.a[1], tz = o.z - T.a[2], u = (tx * px + ty * py + tz * pz) * inv; if (u < 0 || u > 1) return false;
-    double qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, v = (d.x * qx + d.y * qy + d.z * qz) * inv; if (v < 0 || u + v > 1) return false;
+    double inv = 1 / det, tx = o.x - T.a[0], ty = o.y - T.a[1], tz = o.z - T.a[2], u = (tx * px + ty * py + tz * pz) * inv; if (u < -SEAM || u > 1 + SEAM) return false;
+    double qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, v = (d.x * qx + d.y * qy + d.z * qz) * inv; if (v < -SEAM || u + v > 1 + SEAM) return false;
     double t = (e2x * qx + e2y * qy + e2z * qz) * inv; if (t >= 0 && t < best) { best = t; h = &T; hu = u; hv = v; } return false; });
   if (!h) return false; const float* N = h->vn; double w = 1 - hu - hv; out.t = best; out.type = h->type;
   out.n = unit({w * N[0] + hu * N[3] + hv * N[6], w * N[1] + hu * N[4] + hv * N[7], w * N[2] + hu * N[5] + hv * N[8]}); return true;

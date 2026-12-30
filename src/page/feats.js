@@ -35,8 +35,8 @@ export const SECTIONS = [
   ]],
   ['Stunts', [
     { id: 'loop', pic: '🔄', name: 'Loop the loop', what: 'Drive round the loop at the stunt park.', on: 'loop', go: { kinds: LAND, take: 'Dune Buggy', cfg: { landStart: 'park', mode: 'free' } } },
-    { id: 'air', pic: '🦘', name: 'Big air', what: 'Jump the mesa at the stunt park: more than a second in the air.', on: 'air', go: { kinds: LAND, take: 'Dune Buggy', cfg: { landStart: 'park', mode: 'free' } } },
-    { id: 'bowl', pic: '🥣', name: 'Round the bowl', what: 'Ride up the wall of the bowl at the stunt park, all the way round.', on: 'bowl', go: { kinds: LAND, take: 'Dune Buggy', cfg: { landStart: 'park', mode: 'free' } } },
+    { id: 'air', pic: '🦘', name: 'Big air', what: 'Jump the buses at the stunt park: more than a second in the air.', on: 'air', go: { kinds: LAND, take: 'Dune Buggy', cfg: { landStart: 'park', mode: 'free' } } },
+    { id: 'bowl', pic: '🥣', name: 'The wall ride', what: 'Go right round the wall ride at the stunt park, up on its wall.', on: 'bowl', go: { kinds: LAND, take: 'Dune Buggy', cfg: { landStart: 'park', mode: 'free' } } },
     { id: 'evel', pic: '🏍️', name: 'Daredevil', what: 'Jump the canyon at the Grand Canyon.', on: 'evel', go: { kinds: LAND, take: 'Dirt Bike', cfg: { location: 'canyon', landStart: 'evel', mode: 'free' } } },
     { id: 'stop', pic: '🛑', name: 'Stopped in time', what: 'Jump the canyon and stop before the end of the road.', on: 'stop', go: { kinds: LAND, take: 'Dirt Bike', cfg: { location: 'canyon', landStart: 'evel', mode: 'free' } } },
     { id: 'mega', pic: '🚤', name: 'Mega jump', what: 'Take a boat over the biggest ramp at the water park.', on: 'mega', go: { kinds: ['boat'], take: 'Speedboat', cfg: { location: 'islands', boatStart: 'waterpark', mode: 'free' } } },
