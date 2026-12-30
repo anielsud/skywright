@@ -24,12 +24,12 @@ export async function runCase() {
   // irregular footprint split into several boxes: at least as many, never fewer)
   const z = gunzipSync(cityZ), hl = z.readUInt32LE(4), C = JSON.parse(z.subarray(8, 8 + hl).toString()), ab = z.buffer.slice(z.byteOffset + 8 + hl, z.byteOffset + z.length), U = new Uint16Array(ab), S = new Int16Array(ab), R = {};
   const fits = farFits(FITS && FITS.slice(0, FITS.lastIndexOf('/')), C, U); /* (a building the new streets leave no room for is in neither) */
-  const rows = new Map(H.tiles.map((t) => [t[0] + ',' + t[1], t])); let bad = [];
+  const rows = new Map(H.tiles.map((t) => [t[0] + ',' + t[1], t])); let bad = rows.size === H.tiles.length ? [] : ['a square twice in the far city']; const here = new Map(); // (a square may have two tiles in city.bin)
   for (const t of C.tiles) {
-    const f = rows.get(t[0] + ',' + t[1]), n = [0, 0, 0, 0, 0]; let o = t[2];
+    const at = t[0] + ',' + t[1], n = here.get(at) || [0, 0, 0, 0, 0]; here.set(at, n); let o = t[2];
     for (let r = 0; r < t[3] + t[4]; r++) { readRec(U, S, o, C.q, 0, 0, R); o = R.next; const top = R.top; if (fits && !fits.next(R)) continue; n[r >= t[3] ? 0 : top >= LEVELS[0] ? 4 : top >= LEVELS[1] ? 3 : top >= LEVELS[2] ? 2 : 1]++; }
-    if (!f || n.some((v, c) => f[3 + c] < v || (v === 0) !== (f[3 + c] === 0))) bad.push(`${t[0]},${t[1]}: city ${n} far ${f?.slice(3)}`);
   }
+  for (const [at, n] of here) { const f = rows.get(at); if (!f || n.some((v, c) => f[3 + c] < v || (v === 0) !== (f[3 + c] === 0))) bad.push(`${at}: city ${n} far ${f?.slice(3)}`); }
   out.push({ name: 'every building in the far city, in its tall group\'s height class', ok: !bad.length && H.city === C.tiles.reduce((s, t) => s + t[3] + t[4], 0), why: bad.length ? bad.slice(0, 5).join('; ') : `${H.tiles.length} tiles, ${H.city} buildings` });
   // the boxes as the file has them (tools/bake/farPack.mjs farRounded): places and sizes to 25 cm, none thinner than a metre, within a quarter turn, the angle in 256 steps of it, or finer for a long one (0.2: its own size was rounded too)
   { const w = F.W, end = H.relief[0][3]; let off = 0, long = 0, thin = Infinity; for (let o = 0; o < end; o += 10) { let s = 64; const r = Math.hypot(w[o + 2], w[o + 3]) / 8; if (r > 90) long++; while (s > 1 && ((r + 0.2) * s) / 2 / 10430 > 0.05) s /= 2; thin = Math.min(thin, w[o + 2], w[o + 3]); if ((w[o] | w[o + 1] | w[o + 2] | w[o + 3]) & 1 || w[o + 4] < 0 || w[o + 4] >= 16384 || w[o + 4] % s) off++; }

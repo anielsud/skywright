@@ -127,7 +127,7 @@ for (const t of H.tiles) {
 const W = []; const tiles = [];
 const byTile = new Map(); for (const b of blds) { const k = b.i + ',' + b.j; if (!byTile.has(k)) byTile.set(k, []); byTile.get(k).push(b); }
 for (const t of H.tiles) {
-  const k = t[0] + ',' + t[1], L = byTile.get(k) || [], cx = H.x0 + (t[0] + 0.5) * H.tile, cz = H.z0 + (t[1] + 0.5) * H.tile;
+  const k = t[0] + ',' + t[1]; if (tiles.some((q) => q[0] === t[0] && q[1] === t[1])) continue; /* (a square may have two tiles there: one here) */ const L = byTile.get(k) || [], cx = H.x0 + (t[0] + 0.5) * H.tile, cz = H.z0 + (t[1] + 0.5) * H.tile;
   const n = [0, 0, 0, 0, 0]; for (const b of L) n[b.c]++;
   tiles.push([t[0], t[1], W.length, ...n]);
   const S = L.map((b) => { const r = farRounded(b.x - cx, b.z - cz, b.hw, b.hl, Math.atan2(b.uz, b.ux)); return { b, r, d: along(r[0] / 2, r[1] / 2) }; }).sort((p, q) => p.b.c - q.b.c || p.d - q.d);
