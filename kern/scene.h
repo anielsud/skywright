@@ -36,7 +36,7 @@ namespace ground {
 using namespace land; namespace so = soil;
 // the bank's rows: land.h's first, then what is told, then rows made of that, then constants
 enum : int { ROCKS = FREE_AT, NO_ROCKS = ROCKS + BANDS, PHOTO = NO_ROCKS + BANDS, FARS = PHOTO + 14, COVERS, TILE, SHADE, UNDER, INNER, TILE_CLOSE, NO_SHADE, WINDOW, OWN_ROAD, OWN };
-enum { G_LEDGE = 7, G_LOOK = 13, G_WB = 2, G_ROCK = 4, OWNS = 48 }; // (which of the photograph's rows)
+enum { G_LEDGE = 7, G_LOOK = 13, G_WB = 2, G_HIR = 3, G_ROCK = 4, OWNS = 48 }; // (which of the photograph's rows)
 static constexpr float PAINTED = 0.4f; // (#565: the painted ledges' and the rock relief's share on squares with cliff detail, whose real ledges are in the mesh)
 static void row(float* q, const double* d) { for (int k = 0; k < 4; k++) q[k] = (float)d[k]; }
 // a region's asphalt (tint, linear), how worn (cracks, faded paint), its lines' width, dash and gap (country, town), yellow centre lines, from the photos (#228)

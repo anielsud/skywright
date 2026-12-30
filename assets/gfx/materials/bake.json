@@ -1458,39 +1458,39 @@
    "source": "gfx/materials/fall_low.mat"
   },
   "far_city_low": {
-   "bytes": 10338,
+   "bytes": 12571,
    "defines": {
     "FAR_NIGHT": 0,
     "LEAN_ENV": 0
    },
-   "hash": "f82892c74f5c67d3138477e0cabd4f0c59e94a2655c669caf0c762e95a7c5da5",
+   "hash": "e4bb66573cdc9c074380968dd1f7a7a0140423423a259a1b026c6085324cfd82",
    "source": "gfx/materials/far_city_low.mat"
   },
   "far_city_low_n": {
-   "bytes": 12080,
+   "bytes": 14335,
    "defines": {
     "FAR_NIGHT": 1,
     "LEAN_ENV": 0
    },
-   "hash": "5ba4d98a18f79c25cc6b54aff38a3baa31550fd1f0a1b559dc0fccd45a7fe76a",
+   "hash": "841c8d49abd5e4b295993cc40ba65208e60bcfb2b173592d85e010c8af5767ff",
    "source": "gfx/materials/far_city_low.mat"
   },
   "far_city_low_r": {
-   "bytes": 10588,
+   "bytes": 12853,
    "defines": {
     "FAR_NIGHT": 0,
     "LEAN_ENV": 1
    },
-   "hash": "4c11beda069d65654431fcdcf7b6ea6302025a41ad19f28bb3028576a14865ee",
+   "hash": "308d5ef88813326691da48af6d0c3b99ebf1ac68e2d59267e9cdeb5a4fbc5556",
    "source": "gfx/materials/far_city_low.mat"
   },
   "far_city_low_r_n": {
-   "bytes": 12321,
+   "bytes": 14612,
    "defines": {
     "FAR_NIGHT": 1,
     "LEAN_ENV": 1
    },
-   "hash": "22bfb63d036d3d7efb0869ac34d50c5bcf4688254f0d50997d26271aea7af48b",
+   "hash": "a9a8c08663e5e9b8c1adbbd245360427ca2d7edc5091a9d9453cc602e5ad7669",
    "source": "gfx/materials/far_city_low.mat"
   },
   "farfield_low": {

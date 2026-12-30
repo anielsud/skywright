@@ -18,13 +18,17 @@
 //   color    -> CUSTOM0    wall colour (UBYTE3 normalised, padded to u8x4)
 //   farRoof  -> CUSTOM1    roof colour (UBYTE3 normalised, padded; the relief's: its colour again)
 //
-// VARIABLES (3 of 5)
+// VARIABLES (4 of 5)
 //   vWall   v0   rgb wall colour (vColor), w fog in-scatter I.r
 //   vRoof   v1   rgb roof colour (vRoof), w fog in-scatter I.g
 //   vFogT   v2   rgb fog transmittance T, w fog in-scatter I.b
+//   vAt     v3   xy where on the map, z whether it is the relief (its tops are the photograph's)
 //
 // PARAMETERS
 //   diffuse float3 (three's material colour, 1)
+//   satHi, satFar, satHiR, satFarR  the place's photographs and where they lie, as the ground has them (squares_low.mat); photo: what they are
+//           multiplied by (white balance, gain), and how much of their colour stays (0: they aren't there yet);
+//           walls: x how much wall stands on a square metre of the relief, facing the look, y how bright it is
 //   lean, uLit, uProf  the hour's numbers, as the near walls have them (facade_lean.mat; kern/walls.h hours): the lit windows
 //
 // AT NIGHT its walls have lit windows (#498): no picture, a grid of bays and floors on the world's own axes, the same on every
@@ -48,7 +52,8 @@ material {
     variables : [
         { name : vWall, precision : high },
         { name : vRoof, precision : high },
-        { name : vFogT, precision : high }
+        { name : vFogT, precision : high },
+        { name : vAt, precision : high }
     ],
     parameters : [
         ${FAR_PARAMS}
@@ -70,6 +75,8 @@ vertex {
         material.vWall = vec4(getCustom0().rgb, fogI.r);
         material.vRoof = vec4(getCustom1().rgb, fogI.g);
         material.vFogT = vec4(fogT, fogI.b);
+        /* (the relief: the vertices whose two colours are the same) */
+        material.vAt = vec4(wpU.xz, all(equal(getCustom0().rgb, getCustom1().rgb)) && materialParams.photo.w > 0.0 ? 1.0 : 0.0, 0.0);
     }
 }
 
@@ -103,20 +110,40 @@ fragment {
     }
 #endif
 
+    /* the photograph from above, as the ground has it (squares_low.mat photoAt, ground_real.glsl) */
+    vec3 photograph(highp vec2 p) {
+        highp vec2 u = (p - materialParams.satHiR.xy) * materialParams.satHiR.z, v = clamp((p - materialParams.satFarR.xy) * materialParams.satFarR.z, 0.0, 1.0);
+        float in_ = smoothstep(0.0, 0.01, min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y)));
+        vec3 c = mix(texture(materialParams_satFar, v).rgb, texture(materialParams_satHi, clamp(u, 0.0, 1.0)).rgb, in_);
+        return min(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, materialParams.photo.w) * materialParams.photo.rgb, vec3(0.92));
+    }
+
+    /* light on a surface facing N; sun: how squarely the sun meets it */
+    vec3 lightOn(vec3 diffuse, vec3 N, float sun) {
+        vec3 direct = sun * G_SUNCOLOR * (RECIPROCAL_PI * diffuse);
+#if LEAN_ENV
+        /* (#642 low sun: far_city_low_r, above Low: the environment's sky light, as the near walls' (facade_lean.mat LEAN_ENV)) */
+        return direct + diffuse * (lambertIrradiance(N, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(N), G_LOOK.x));
+#else
+        return direct + lambertIrradiance(N, leanFillLow(N)) * (RECIPROCAL_PI * diffuse);
+#endif
+    }
+
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         /* the face normal from the screen derivatives (three's flatShading), world space */
         highp vec3 p = getWorldPosition();
         highp vec3 px = dFdx(p), py = dFdy(p); vec3 N = normalize(cross(px, py));
-        /* a face looking up takes the roof's colour */
-        vec3 diffuse = materialParams.diffuse * (N.y > 0.5 ? variable_vRoof.rgb : variable_vWall.rgb);
-#if LEAN_ENV
-        /* (#642 low sun: far_city_low_r, above Low: the environment's sky light, as the near walls' (facade_lean.mat LEAN_ENV)) */
-        vec3 lit = lambertDirect(diffuse, N, 1.0) + diffuse * (lambertIrradiance(N, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(N), G_LOOK.x));
-#else
-        vec3 lit = lambertDirect(diffuse, N, 1.0)
-                 + lambertIrradiance(N, leanFillLow(N)) * (RECIPROCAL_PI * diffuse);
-#endif
+        /* a face looking up takes the roof's colour; the relief's: the photograph, and of its small buildings' walls (its colour) as much as stands in the way of the look, turned to the camera */
+        bool up = N.y > 0.5, relief = up && variable_vAt.z > 0.5; vec3 photo = photograph(variable_vAt.xy);
+        vec3 diffuse = materialParams.diffuse * (relief ? photo : up ? variable_vRoof.rgb : variable_vWall.rgb);
+        vec3 lit = lightOn(diffuse, N, clamp(dot(N, G_SUNDIR), 0.0, 1.0));
+        if (relief) {
+            vec3 V = getWorldViewVector(); float h = max(length(V.xz), 1e-3);
+            /* (of a house two walls are seen, one to either side: as far as the sun goes, each by itself) */
+            vec2 v = V.xz / h, s = G_SUNDIR.xz * 0.7071; float a = dot(v, s), b = v.x * s.y - v.y * s.x;
+            lit = mix(lit, lightOn(variable_vWall.rgb * materialParams.walls.y, vec3(v.x, 0.0, v.y), 0.5 * (max(a + b, 0.0) + max(a - b, 0.0))), 1.0 - exp(-materialParams.walls.x * h / max(V.y, 0.02)));
+        }
 #if FAR_NIGHT
         lit += litWindows(p, N, max(length(px), length(py)));
 #endif

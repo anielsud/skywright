@@ -17,9 +17,17 @@ static void tables(Walled& H) { H.S->wall[(int)H.S->in.tier < 0 ? 0 : (int)H.S->
 static void homes(Homes& H, const double* v, const double* eye, bool drawn) {
   double a[Homes::A_N] = {eye[0], eye[2], v[0], (double)!((int)v[1] & UNRANKED), v[2], LEVELS, UPLOAD}; const WeatherNums* w = skyOf(H.of); hour(H, w ? 3.5 * w->windows : 0, a + Homes::A_HOUR); H.frame(a, drawn); if (drawn) tables(H);
 }
+// the photograph from above, on the far city's relief: once both pictures are there. Its light: against the same blocks near by (tools/test/nearfar.py)
+static constexpr float FAR_PHOTO[3] = {0.76f, 0.76f, 0.76f}, FAR_COLOUR = 1, FAR_WALLS[2] = {0.35f, 0.95f};
+static void photograph(City& H) {
+  const Soil& s = *H.of; const u32 *hi_ = s.pic[soil::NEAR], *far_ = s.pic[soil::FAR]; if (!hi_[0] || !far_[0]) return; const Air* A = (const Air*)(uptr)s.air; Walled::Photo p; memset(&p, 0, sizeof p);
+  for (int k = 0; k < 3; k++) { p.q[0][k] = (float)s.ground[ground::G_HIR][k]; p.q[1][k] = (float)s.far[k]; p.q[2][k] = (float)(s.ground[ground::G_WB][k] * (A ? A->wb[k] : 1) * s.ground[ground::G_LOOK][0]) * FAR_PHOTO[k]; } p.q[2][3] = (float)s.ground[ground::G_WB][3] * FAR_COLOUR; p.q[3][0] = FAR_WALLS[0]; p.q[3][1] = FAR_WALLS[1];
+  memcpy(p.pic, hi_, 8); memcpy(p.pic + 2, far_, 8); H.photo = p;
+}
 // v: which of it is shown (cityDraw.h S_CITY ..); the switches; how far the far city has sunk. What stands behind tall buildings isn't drawn while the camera is within 150 m of the ground: looked for within 1 km, by 64 of them, 40,000 corners
 static void city(City& H, const double* v, const double* eye, bool drawn) {
   const int no = (int)v[1]; double y = 0; if (drawn && !(no & NO_HIDING) && H.of->home) { OnePlace* const was = placeNow(); turnTo((OnePlace*)(uptr)H.of->home); y = sampleGrid(GND, eye[0], eye[2]); turnTo(was); }
+  if (drawn) photograph(H);
   double a[City::A_N] = {eye[0], eye[1], eye[2], y, v[0], (double)(!(no & NO_RELIEF) | !(no & UNRANKED) << 1), PIECES, v[2], UPLOAD, (double)!(no & NO_HIDING), 1000, 64, 40000, 150}; hour(H, 1.6 * facade::lit(skyOf(H.of)), a + City::A_HOUR); H.frame(a, drawn); if (drawn) tables(H);
 }
 // v: shown. Where the baked streets are drawn they have rails of their own: their window, as this frame's chunks left it (none till the first of them is)
