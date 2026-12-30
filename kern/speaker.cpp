@@ -96,7 +96,7 @@ struct Speaker {
   }
 
   // ---- the engines (sound.h's rows; what each is made of: its recordings, or, for what drives and sails and an electric motor, made up)
-  struct Engine { Glide out, gate, dull, g[ENG_LAYERS], rate[ENG_LAYERS], x[22]; Loop l[ENG_LAYERS], n[4]; Filt q[7]; double ph[5]; f wob, wobTo; Chain c; bool here, ran; i32 sched; double t, from, to; f was; f into[N]; bool fed; };
+  struct Engine { Glide out, gate, dull, g[ENG_LAYERS], rate[ENG_LAYERS], x[22]; Loop l[ENG_LAYERS], n[4]; Filt q[7]; double ph[5]; f wob, wobTo, slow, slowTo, amp, ampTo; Chain c; bool here, ran; i32 sched; double t, from, to; f was; f into[N]; bool fed; };
   Engine eng[SoundRow::KINDS]; double now;
   void drawn(int k, const f* R) {
     Engine& e = eng[k]; const EngRec& S = ENG_REC[k]; e.here = R[0] != 0; if (!e.here) { e.out.set(0, cof(0.15f)); return; }
@@ -107,6 +107,11 @@ struct Speaker {
   }
   static f clip3(f x) { x = cl(x * 2.5f, -3, 3); return x * (27 + x * x) / (27 + 9 * x * x); } // (tanh, near enough)
   void wobble(Engine& e, f cents, f hz) { if (e.wob * (e.wobTo > 0 ? 1 : -1) >= mag(e.wobTo) || roll() < block * hz) e.wobTo = (roll() * 2 - 1); e.wob += (e.wobTo - e.wob) * mn(1, block * hz * 3); bend = 1 + e.wob * cents * 0.000578f; } f bend;
+  // a recorded engine's own unevenness, the same for all its pieces (they stay in step): its revs hunt slowly and shiver quickly, some strokes stronger than others; more of it at idle
+  void uneven(Engine& e, f rough, f& a0, f& a1) {
+    const f idle = cl(2.4f - e.rate[0].v * 1.2f, 0.6f, 1.6f) * rough; auto walk = [&](f& v, f& to, f hz) { if (mag(to - v) < 0.05f || roll() < block * hz) to = roll() * 2 - 1; v += (to - v) * mn(1, block * hz * 3); };
+    a0 = 1 + 0.09f * idle * e.amp; walk(e.wob, e.wobTo, 11); walk(e.slow, e.slowTo, 1.3f); walk(e.amp, e.ampTo, 14); a1 = 1 + 0.09f * idle * e.amp; bend = 1 + (e.wob * 7 + e.slow * 12) * idle * 0.000578f;
+  }
   void motor(Engine& e, int k, f* o) { // (Motor::Mix in its order: fire, ease, log, pre, lp, form, rf, rg, ram, bf, bg, wh, whg, wg, wl, wlg, jg)
     static const struct { int wave; f Q, cents, hz; } KIND[6] = {{0, 3, 30, 9}, {1, 2, 14, 6}, {2, 1.6f, 14, 6}, {1, 2, 14, 6}, {2, 1.5f, 14, 6}, {1, 2.2f, 14, 6}}; const auto& M = KIND[k - EV_MOTOR]; f v0[17], v[17]; for (int i = 0; i < 17; i++) { v0[i] = e.x[i].v; v[i] = e.x[i].step(); }
     if (v0[3] + v[3] > 1e-3f) { wobble(e, M.cents, M.hz); f a[N] = {}, b[N], r[N] = {}, m[N] = {}; const f hz = mx(1, v[0]) * bend; table(wave[M.wave].t[hz > 320], e.ph[0], hz, v0[3], v[3], a); osc(TRIANGLE, e.ph[1], v[0] / 2, v[0] / 2, v0[2] * v0[3], v[2] * v[3], a); for (f& s : a) s = clip3(s);
@@ -131,8 +136,8 @@ struct Speaker {
       Engine& e = eng[k]; if (!e.ran && !e.fed) continue; const f o0 = e.out.v, o1 = e.out.step(); if (!e.here && o1 < 1e-4f && !e.fed) { e.ran = false; e.c.on = false; continue; }
       f g0 = e.gate.v, g1; if (e.sched) { const double t = now - e.t; const f u = (f)clampd((t - e.from) / hi(0.01, e.to - e.from), 0, 1); g1 = e.sched == 1 ? u : e.was * (1 - u); e.gate.at(g1); } else g1 = e.gate.step();
       f a[N] = {}; if ((o0 + o1) * (g0 + g1) > 1e-7f) {
-        const bool step = ENG_REC[k].step; if (step) wobble(e, 7, 5); const f live = step ? bend : 1; // (never quite steady, as no engine is)
-        for (int i = 0; i < ENG_LAYERS; i++) { const f q0 = e.g[i].v, q1 = e.g[i].step(), r = e.rate[i].step() * live; if (e.l[i].clip < 0) continue; if (q0 + q1 < 1e-4f) skip(e.l[i], r); else loop(e.l[i], r, q0, q1, a); }
+        const bool step = ENG_REC[k].step; f amp0 = 1, amp1 = 1; if (step) uneven(e, ENG_REC[k].rough, amp0, amp1); const f live = step ? bend : 1; // (never quite steady, as no engine is)
+        for (int i = 0; i < ENG_LAYERS; i++) { const f q0 = e.g[i].v, q1 = e.g[i].step(), r = e.rate[i].step() * live; if (e.l[i].clip < 0) continue; if (q0 + q1 < 1e-4f) skip(e.l[i], r); else loop(e.l[i], r, q0 * amp0, q1 * amp1, a); }
         const f hz = e.dull.step(); if (hz < 18500) { tune(e.q[6], hz, 0.6f, true); run(e.q[6], LOW, a); }
         if (k >= EV_MOTOR) motor(e, k, a); else if (k == EV_ROTOR) rotor(e, a); else if (k == EV_ELECTRIC) electric(e, a);
         const f p0 = o0 * g0, dp = (o1 * g1 - p0) / N; for (int i = 0; i < N; i++) a[i] *= p0 + dp * i; }

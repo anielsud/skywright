@@ -21,6 +21,8 @@
   {"name": "eng_rotor_1", "id": 438604, "look": [3, 33], "lo": 40, "hi": 50, "pulses": 4, "harm": 8, "from": 5, "to": 11},
   {"name": "eng_rotor_2", "id": 693866, "look": [89, 110], "lo": 11, "hi": 15, "from": 97, "to": 103},
   {"name": "eng_rotor_3", "id": 187681, "look": [0, 6.3], "lo": 15, "hi": 21, "from": 0.4, "to": 5.8}]},
+"rotor_in": {"pulses": 1, "harm": 18, "smooth": 200, "pieces": [
+  {"name": "eng_rotor_cabin", "id": 438593, "look": [18, 34], "lo": 11, "hi": 13, "from": 20, "to": 29}]},
 "jet": {"loose": true, "pieces": [
   {"name": "eng_jet_1", "id": 104883, "from": 0.4, "to": 5.8},
   {"name": "eng_jet_2", "id": 104883, "from": 7.6, "to": 11.4},
@@ -30,11 +32,10 @@
   {"name": "eng_fan_1", "id": 817123, "from": 64, "to": 72},
   {"name": "eng_fan_2", "id": 661160, "from": 3, "to": 11}]},
 "dirtbike": {"pulses": 1, "harm": 8, "pieces": [
-  {"name": "eng_dirtbike_1", "id": 450034, "look": [28, 60], "lo": 12, "hi": 26, "harm": 14, "from": 33, "to": 37},
-  {"name": "eng_dirtbike_2", "id": 450031, "look": [15, 100], "lo": 15, "hi": 90, "from": 18, "to": 20.6},
-  {"name": "eng_dirtbike_3", "id": 450031, "look": [15, 100], "lo": 15, "hi": 90, "from": 46, "to": 49},
-  {"name": "eng_dirtbike_4", "id": 450031, "look": [15, 100], "lo": 15, "hi": 90, "from": 34.5, "to": 39.5},
-  {"name": "eng_dirtbike_5", "id": 450031, "look": [15, 100], "lo": 15, "hi": 90, "from": 81.3, "to": 83.8}]},
+  {"name": "eng_dirtbike_1", "id": 148855, "look": [15.2, 21.2], "lo": 30, "hi": 175, "from": 18.2, "to": 20.8},
+  {"name": "eng_dirtbike_2", "id": 148855, "look": [15.2, 21.2], "lo": 30, "hi": 175, "from": 16.2, "to": 17.9},
+  {"name": "eng_dirtbike_3", "id": 148854, "look": [6, 11.8], "lo": 75, "hi": 160, "from": 6.6, "to": 9.1},
+  {"name": "eng_dirtbike_4", "id": 148854, "look": [6, 11.8], "lo": 75, "hi": 160, "from": 9.7, "to": 11.6}]},
 "sportbike": {"pulses": 1, "harm": 14, "win": 0.3, "smooth": 80, "pieces": [
   {"name": "eng_sportbike_1", "id": 734120, "look": [352, 366], "lo": 35, "hi": 46, "pulses": 4, "harm": 8, "from": 355.5, "to": 360},
   {"name": "eng_sportbike_2", "id": 734120, "look": [180, 270], "lo": 9, "hi": 65, "from": 213, "to": 218.5},
@@ -44,8 +45,7 @@
   {"name": "eng_v8_1", "id": 512703, "look": [4, 11.6], "lo": 40, "hi": 54, "pulses": 8, "harm": 5, "from": 5, "to": 11},
   {"name": "eng_v8_2", "id": 391671, "look": [59.5, 67], "lo": 80, "hi": 115, "pulses": 8, "harm": 5, "from": 61, "to": 65},
   {"name": "eng_v8_3", "id": 512703, "look": [13, 19], "lo": 18, "hi": 25, "from": 14.5, "to": 18.3},
-  {"name": "eng_v8_4", "id": 512703, "look": [25, 31], "lo": 25, "hi": 33, "from": 27, "to": 30.4},
-  {"name": "eng_v8_5", "id": 339703, "look": [7.2, 13.4], "lo": 28, "hi": 46, "from": 10.4, "to": 13.2}]},
+  {"name": "eng_v8_4", "id": 512703, "look": [25, 31], "lo": 25, "hi": 33, "from": 27, "to": 30.4}]},
 "outboard": {"pulses": 1, "harm": 12, "smooth": 200, "pieces": [
   {"name": "eng_outboard_1", "id": 637202, "look": [8, 89], "lo": 20, "hi": 40, "from": 85.2, "to": 87.6},
   {"name": "eng_outboard_2", "id": 637202, "look": [8, 89], "lo": 20, "hi": 40, "from": 13, "to": 17.5},

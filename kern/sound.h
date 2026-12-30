@@ -236,13 +236,13 @@ struct Mixer {
     auto out = [&](double g, double tc) { R[E_OUT] = (float)g; R[E_OUTTC] = (float)tc; };
     double lvl = 1;
     if (k == EV_ROTOR) { // the recordings follow rotor speed; on top, made: the blades' slap, the turbine's whine, the tail rotor's buzz
-      const double sp = clampd(e.spool, 0, 1), turning = smooth(0.03, 0.45, sp), load = clampd((e.load - 0.25) / 0.45, 0, 1), n = revs(S, e);
+      const double sp = clampd(e.spool, 0, 1), turning = hi(e.rpm > 50 ? 0.55 : 0, smooth(0.03, 0.45, sp)), load = clampd((e.load - 0.25) / 0.45, 0, 1), n = revs(S, e);
       const double bp = hi(0.5, (S.out[0].a + (S.out[0].b - S.out[0].a) * n) * HOVER_HZ * q.rate * sp); // (the blades passing: with the recordings')
       double side = 0; if (!cockpit && !near) { const double c = dot(fwd, to); side = sq(hi(0, 1 - c * c)) * (1 - ab(to.y) * 0.5); } // (blade slap carries most side-on)
       q.level = (0.15 + 0.85 * turning * (0.75 + 0.5 * load)) * (cockpit ? 0.6 : 1); // (the cabin recording is close-miked: trimmed to match)
       const double m = rec ? 1 / hi(0.05, S.level * (0.32 + 0.68 * n) * q.level) : 1; if (!rec) out(1, 0.1); // (the made parts share the voice's level with the recordings: undone)
       x[0] = (float)bp; x[1] = (float)(turning * (0.15 + 0.85 * load * load) * (0.45 + 0.55 * side) * (cockpit ? 0.35 : 1) * 0.6 * m); x[2] = (float)(300 + 500 * load); x[3] = (float)(4200 + 1800 * sp); x[4] = (float)((4200 + 1800 * sp) * 1.51);
-      x[5] = (float)(0.012 * (0.35 + 0.65 * sp) * m); x[6] = (float)hi(15, e.rpm / 60 * sp * 2); x[7] = (float)(e.tail != 0 ? 0.05 * turning * (0.5 + 0.5 * load) * m : 0); lvl = q.level;
+      x[5] = (float)(rec ? 0 : 0.012 * (0.35 + 0.65 * sp) * m); x[6] = (float)hi(15, e.rpm / 60 * sp * 2); x[7] = (float)(e.tail != 0 ? 0.05 * turning * (0.5 + 0.5 * load) * m : 0); lvl = q.level;
     }
     if (k >= EV_MOTOR) { motorVoice(q, k, e, R, x, rec, out); return; }
     if (rec) {
@@ -270,8 +270,8 @@ struct Mixer {
     Motor& M = motor[k - EV_MOTOR]; if (!q.motor) { q.motor = 1; M.begin(k - EV_MOTOR, seed ^ (u32)(k + 1) * 2654435761u); }
     M.sound(now, e.rpm, e.spool, e.vmax, e.bite < 0 ? 1 : e.bite, groundSpeed, wheelV, onGround, afloat, q.rate, sq(e.n));
     const double* m = &M.m.fire; for (int i = 0; i < 17; i++) x[i] = (float)m[i]; // (fire .. jg, the second its ease)
-    if (rec) { // recorded: what is made up of it falls silent, but for what is round the engine (a boat's water, a gearbox's whine)
-      const EngRec& S = ENG_REC[k]; const double n = clampd((M.rpm - S.rpm0) / (S.rpm1 - S.rpm0), 0, 1.1); voiced(S, n, false, 1, 1, q.rate, 0, R); shut(S, n, e.spool, R); static const u8 OFF_[5] = {2, 3, 7, 8, 10}; for (int i : OFF_) x[i] = 0; out(M.m.gain * S.level * (0.5 + 0.5 * lo(1, n)), M.m.fade);
+    if (rec) { // recorded: what is made up of it falls silent, but for a boat's water
+      const EngRec& S = ENG_REC[k]; const double n = clampd((M.rpm - S.rpm0) / (S.rpm1 - S.rpm0), 0, 1.1); voiced(S, n, false, 1, 1, q.rate, 0, R); shut(S, n, e.spool, R); static const u8 OFF_[7] = {2, 3, 7, 8, 10, 12, 16}; for (int i : OFF_) x[i] = 0; out(M.m.gain * S.level * (0.5 + 0.5 * lo(1, n)), M.m.fade);
     } else out(M.m.gain, M.m.fade);
     for (int i = 0; i < (int)M.nPop; i++) burst(CRACKLE, BAND, M.pop[i].hz, 1, M.pop[i].peak, M.pop[i].dur, ENG, M.pop[i].delay);
   }

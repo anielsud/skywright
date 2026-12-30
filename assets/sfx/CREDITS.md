@@ -8,6 +8,8 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Plane Cessna start stop.wav" by Cheeseheadburger (CC BY 4.0): https://freesound.org/people/Cheeseheadburger/sounds/141519/
 - "Bf-109 - Daimler-Benz Run-Up" by Fight2FlyPhoto (CC BY 3.0): https://freesound.org/people/Fight2FlyPhoto/sounds/142898/
 - "Fw-190 Taxiing" by Fight2FlyPhoto (CC BY 3.0): https://freesound.org/people/Fight2FlyPhoto/sounds/143556/
+- "motorbike crm 250cc 2 stroke ride by fast clip 2.wav" by martian (CC BY 4.0): https://freesound.org/people/martian/sounds/148854/
+- "motorbike crm 250cc kick start rev engine.wav" by martian (CC BY 4.0): https://freesound.org/people/martian/sounds/148855/
 - "balfron thunder M.wav" by hokstnator (CC BY 4.0): https://freesound.org/people/hokstnator/sounds/151201/
 - "Jet Plane Wind Noise Loop of a KC-135 Stratotanker 4.flac" by qubodup (CC0): https://freesound.org/people/qubodup/sounds/162414/
 - "cowbell mountain pastures" by nawerwohl02 (CC0): https://freesound.org/people/nawerwohl02/sounds/184477/
@@ -16,7 +18,6 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Body_Hit_Coat_Against_Wall.wav" by jcdecha (CC0): https://freesound.org/people/jcdecha/sounds/235451/
 - "Tires on Gravel Road 2" by OBXJohn (CC0): https://freesound.org/people/OBXJohn/sounds/251662/
 - "Deep thunder clap 03.wav" by klankbeeld (CC BY 4.0): https://freesound.org/people/klankbeeld/sounds/322210/
-- "Audi V8 Acceleration Sound" by FFKoenigsegg20012017 (CC0): https://freesound.org/people/FFKoenigsegg20012017/sounds/339703/
 - "Air Impact Wrench" by sevenbsb (CC0): https://freesound.org/people/sevenbsb/sounds/349398/
 - "Camera Slider Wheel Clicks" by PotatokingXII (CC0): https://freesound.org/people/PotatokingXII/sounds/352875/
 - "horn_fail_wahwah_2.wav" by TaranP (CC0): https://freesound.org/people/TaranP/sounds/362205/
@@ -37,8 +38,6 @@ Recordings from [Freesound](https://freesound.org), trimmed, looped and level-ma
 - "Thunder sound effect 2" by humanoide9000 (CC BY 4.0): https://freesound.org/people/humanoide9000/sounds/441836/
 - "PLANE_CESSNA152_TAKEOFF_FLIGHT.wav" by keng-wai-chane-chick-te (CC0): https://freesound.org/people/keng-wai-chane-chick-te/sounds/444354/
 - "Auto Shop Soundscape.mp3" by I5AAC (CC0): https://freesound.org/people/I5AAC/sounds/449591/
-- "motorcycle dirt bike motocross onboard riding fast speed various facing front.wav" by kyles (CC0): https://freesound.org/people/kyles/sounds/450031/
-- "motorcycle dirt bike motocross start idle, rev, stop, kick start, false start, drive off pull away pull up stop.wav" by kyles (CC0): https://freesound.org/people/kyles/sounds/450034/
 - "traffic heavy dense nice short police siren woop NY MS.wav" by kyles (CC0): https://freesound.org/people/kyles/sounds/451080/
 - "City Ambience with distant church bells" by florianreichelt (CC0): https://freesound.org/people/florianreichelt/sounds/451731/
 - "window break with axe glass shatter in trailer.wav" by kyles (CC0): https://freesound.org/people/kyles/sounds/452667/

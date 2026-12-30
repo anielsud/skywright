@@ -445,12 +445,6 @@
   "end": 0.4,
   "loop": false
  },
- "eng_rotor_cabin": {
-  "id": 438593,
-  "start": 20.0,
-  "end": 28.0,
-  "loop": true
- },
  "amb_airport": {
   "id": 438124,
   "start": 45,
