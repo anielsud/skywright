@@ -210,10 +210,12 @@ void Store::arrived(int id, int status, Bytes&& b, double now) {
     if (j.pack >= 0) { if (set && size_t(j.pack) < set->packs.size()) { if (j.bytes.size() != set->packs[j.pack].size) { const std::string why = "cut: " + std::to_string(j.bytes.size()) + " of " + std::to_string(set->packs[j.pack].size) + " bytes"; j.todo = t; again(id, why, now); return; } for (auto* p : set->packs[j.pack].files) j.todo.push_back(*p); } }
     else if (j.todo.empty()) j.todo.push_back(j.path);
 }
+// (a file asked for by itself that isn't this set's: its pack was gone from the site, a newer release has other bytes under its name. What a player is told, #928)
+static const char* CHANGED = "a newer Skywright is out and has changed it. Close the game and open it again to update (hash)";
 // one file of a job that has its bytes
 void Store::putOne(int id, double now) {
     Job& j = jobs[id];
-    if (j.todo.empty()) { if (j.waits.empty()) jobs.erase(id); else again(id, "not what the manifest says (hash)", now); return; }
+    if (j.todo.empty()) { if (j.waits.empty()) jobs.erase(id); else again(id, j.pack < 0 ? CHANGED : "not what the manifest says (hash)", now); return; }
     const std::string path = j.todo.front(); j.todo.pop_front();
     // (the set in use says where in the pack; a newer set's file fetched by itself: that set)
     const Entry* e = nullptr; for (const SetP& s : { set, next }) { if (!s) continue; const auto f = s->files.find(path); if (f != s->files.end() && (j.pack < 0 || (s == set && f->second.pack == j.pack))) { e = &f->second; if (j.pack >= 0 || (e->size == j.bytes.size() && hashOf(j.bytes.data(), j.bytes.size()) == e->hash)) break; } }

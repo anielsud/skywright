@@ -17,7 +17,7 @@ export const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h =
 
 // ---------------- palettes (tints over the photo atlas cells) ----------------
 export const PAL = {
-  brick: [0x9a6050, 0x8a5446, 0x8e6656, 0x7a4e42, 0xa88068, 0xa8947e, 0xc8bca8, 0x94604e, 0xd8d2c8],
+  brick: [0x9c4a2c, 0x6a2618, 0xcc6236, 0x6b3a22, 0x864026, 0xa85c3a, 0xd49450, 0xe6b878, 0xb4543a], // (linear, over a grey brick of 0.41: seven reds and browns, tan, buff; white brick is where the map says so)
   brown: [0x5e3426, 0x6c3e2c, 0x523024, 0x74462f], // (vertex colours are linear: these read as chocolate sandstone on the pale ashlar cell)
   lime: [0xe6dcc6, 0xd6c8ac, 0xcfc2a8, 0xe8e2d4, 0xc8bca4, 0xdcd4c4],
   glass: [0x8fb0c8, 0x7aa0a8, 0xb4c2cc, 0x5a6c7c, 0x9aaabb, 0x9fb4a8, 0x6f8aa8, 0xc0c8cc],
