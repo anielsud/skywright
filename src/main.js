@@ -138,7 +138,7 @@ const wind = tunnelPage({ link, audio, settings, analytics, canvas, leave: leave
 let toldPad = false; // (what works the menus: said once)
 const padMenus = padMenu({ controls, state, back: () => window.skywrightBack(), changed: (on) => { fly.hands(); if (on && !toldPad && state() !== 'flight') { toldPad = true; ui.hint(`${controls.padName('jump')} chooses, ${controls.padName('gear')} goes back`, 4000); } }, wake: () => audio.init() });
 function frame(now) {
-  requestAnimationFrame(frame); padMenus.tick(); controls.poll(); yard.poll?.(); audio.tell(); link.set.online.on = net.role ? 1 : 0; tellHow(); wind.tell(); game.due(now); const P = link.frame(); yard.seen?.(); controls.draw(); fly.draw(); wind.draw();
+  requestAnimationFrame(frame); padMenus.tick(); controls.poll(); yard.poll?.(); audio.tell(); link.set.online.on = net.role ? 1 : 0; tellHow(); wind.tell(); game.due(now); const P = link.frame(); yard.seen?.(); controls.draw(); controls.feel(padMenus.using && P.run.state === 2 && !P.run.why && !P.run.warm, now); fly.draw(); wind.draw();
   if (P.run.state === 2 && !P.run.why) { hud.draw(); gvis.draw(P.readouts.look); } audio.frame();
 }
 function onResize() { const w = window.innerWidth, h = window.innerHeight; canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; if (opened) applyQuality(); else game.resize(); }

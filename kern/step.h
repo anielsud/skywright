@@ -208,6 +208,15 @@ struct Going {
     if (L) { I.mDone = L->done != 0; I.mScore = L->done != 0 ? L->score : 0; I.mVs = L->vs; const char* r = text[RUNWAY]; for (int k = 0; k < 8; k++) { I.rwy[k] = r && *r ? (double)(u8)*r : 0; if (r && *r) r++; } }
   }
 
+  // ---- what a controller in the hands feels of it. heavy: knocks, crashes (as the picture shakes with them) and wheels coming down; light: ground that isn't paved, by the speed over it, locked wheels, and the shudder before a stall
+  double knock;
+  void feel(double dt, const Vehicle& A, int seen, bool foot) {
+    const Head& h = A.h; const bool mine = !foot && h.dead == 0; if (!(knock > 0)) knock = 0; for (int i = 0; i < seen && mine; i++) { const Ev& e = FL.EV[i]; if (e.kind == (double)V_LANDING) knock = hi(knock, clampd(e.a[0] / 4, 0.15, 1)); else if (e.kind == (double)V_TOUCH && e.a[4] == 0) knock = hi(knock, clampd(e.a[3] / 10, 0, 0.6)); }
+    double light = 0; if (mine) { const Play::Heard& P = W().its<Play>(Whole::PLAY)->heard; const int s = (int)P.surf; /* (as the ears have it: sound.h) */
+      if (P.rolling != 0 && s != T_RUNWAY && s != T_RAIL && s != T_WATER) light = 0.5 * lo(1, hi(0, P.speed - 1) / 25); if (P.rolling != 0 && P.slip > 2) light = hi(light, 0.4); if (P.scrape > 0) light = hi(light, 0.6); if (S->stallWarn != 0) light = hi(light, 0.35); }
+    auto& I = S->B->show<border::Input>(); I.heavy = (float)lo(1, hi(knock, W().its<Eye>(Whole::EYE)->out.shake)); I.light = (float)light; knock *= fexp(-dt * 7);
+  }
+
   // ---- the step. real: s -> whether it was flown (else it's paused)
   bool step(double real) {
     if (!S->step(real)) return false; while (S->nJob && does(S->job[S->atJob & 63])) { S->atJob++; S->nJob--; } clocked(); /* (the mixer's clock: what this step sounds counts from now) */ air();
@@ -223,7 +232,7 @@ struct Going {
     if (smoke != 0 && A.h.dead == 0) { const Cannon* G = its<Cannon>(CANNONS); for (int k = 0; k < nCannon; k++) if (A.P[(int)G[k].part].alive != 0) Wake::jet(*R.its<Fx>(Whole::FX), A, G[k].tip, G[k].dir); } // (a fireboat's monitors squirt water)
     const V3 at = E.out.at; if (R.its<Street>(Whole::STREET)) trAfter(its<Lights>(LAMPS), at.x, at.z, R.in.clock, R.out.drove != 0);
     if (lead) { m_step(SP_STREAM); before(real, dt); R.in.rush = R.in.rush != 0 && ((Head*)d)->rocketK > 0.5; rnSee(&R, d, n, id, S); after(real); m_step(SP_WORLD); } else m_step(SP_STREAM | SP_WORLD);
-    air(); sound(real); readouts();
+    air(); sound(real); readouts(); feel(real, A, seen, foot);
     if (S->debug != 0) { const Head& h = *(Head*)d; const double v[10] = {h.alpha * 57.3, h.g, h.airspeed, h.mass, h.comx, h.comy, h.comz, h.wx, h.wy, h.wz}; float* o = S->B->show<border::Run>().dbg; for (int k = 0; k < 10; k++) o[k] = (float)v[k]; }
     return true;
   }

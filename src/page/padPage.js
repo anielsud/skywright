@@ -15,11 +15,13 @@ export function padPage(root, { settings, controls, save }) {
       <details${open ? ' open' : ''}><summary>What its buttons do</summary><div class="pad-map">${DOES.map(([, says], k) => `<span>${says}</span><button data-pad="${k}" class="${asked === k ? 'on' : ''}">${asked === k ? 'Press it now…' : named(by[k], q.known)}</button>`).join('')}</div>
       <button data-pad-first${own ? '' : ' disabled'}>Back to how it was</button></details>
       <label class="check"><input type="checkbox" data-pad-over ${L.over ? 'checked' : ''}> Look up and down the other way</label>
+      <label class="check"><input type="checkbox" data-pad-rumble ${settings.rumble !== false ? 'checked' : ''}> Rumble</label>
       <div class="mixer"><label>Dead zone</label><input type="range" min="0.04" max="0.4" step="0.02" value="${L.dead}" data-pad-dead><b>${Math.round(L.dead * 100)}</b></div>`;
     box.querySelector('details').addEventListener('toggle', (e) => { open = e.target.open; if (!open && asked >= 0) ask(-1); });
     box.querySelectorAll('[data-pad]').forEach((b) => b.addEventListener('click', () => ask(asked === +b.dataset.pad ? -1 : +b.dataset.pad)));
     box.querySelector('[data-pad-first]').addEventListener('click', () => { keep(q.id, { ...L, by: {} }); ask(-1); });
     box.querySelector('[data-pad-over]').addEventListener('change', (e) => keep(q.id, { ...layoutOf(settings, q.id), over: e.target.checked }));
+    box.querySelector('[data-pad-rumble]').addEventListener('change', (e) => { settings.rumble = e.target.checked; save(); });
     box.querySelector('[data-pad-dead]').addEventListener('input', (e) => { e.target.nextElementSibling.textContent = Math.round(e.target.value * 100); keep(q.id, { ...layoutOf(settings, q.id), dead: +e.target.value }); });
   }
   // as long as the window is open: a controller connected or changed for another, and the button that was asked for
