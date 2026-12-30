@@ -2,6 +2,11 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.554.0', items: [
+    "The Verrazzano Bridge has its two giant towers and cables: fly under it, or drive across!",
+    "The Bayonne Bridge has its big steel arch.",
+    "The path along the top of the Brooklyn Bridge is clear to walk: no more cable in the way.",
+  ] },
   { v: '1.553.0', items: [
     "From space, New York blends into the land around it: no more pale square!",
     "One rider per seat: bikes built on a Jet Ski no longer have two people squashed into one.",
