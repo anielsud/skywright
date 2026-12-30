@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.556.0', items: [
+    "Android app: opening your saved vehicles no longer closes the game.",
+  ] },
   { v: '1.555.0', items: [
     "New York's subway entrances are here! Look for the green stairs, the glass canopies and the lifts, each with its own station name and train lines.",
     "Rooftop details on New York's buildings now show up from much farther away.",
