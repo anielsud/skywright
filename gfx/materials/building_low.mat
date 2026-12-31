@@ -127,6 +127,7 @@ material {
         { type : sampler2d, name : tData, format : float, precision : high },
         { type : sampler2d, name : tDmg, format : float, precision : high },
         ${BLDG_INST_PARAMS}
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -254,6 +255,7 @@ fragment {
 #define SG_GLOBALS 1
 #include "include/datatex.glsl"
 #include "include/cells.glsl"
+#include "include/shade_in.glsl"
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
 
@@ -576,6 +578,7 @@ fragment {
 #endif
 
         /* ---- Lambert (sun + ambient + hemisphere + lean sky fill), then the Low output ---- */
+        sgSun = 1.0 - shadeInWall(getWorldPosition(), Ng); /* (#874: in the shade of the buildings round it) */
         vec3 lit = lambertDirect(diffuseColor.rgb, Ng, 1.0)
                  + lambertIrradiance(Ng, G_LEANK.x * G_LEANSKY) * (RECIPROCAL_PI * diffuseColor.rgb)
                  + emissiveRad;

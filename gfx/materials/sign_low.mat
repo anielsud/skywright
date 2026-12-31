@@ -41,6 +41,7 @@ material {
         { type : float4, name : now, precision : high },
         { type : sampler2d, name : map, format : float, precision : medium },
         { type : sampler2d, name : kinds, format : float, precision : high },
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     ${SH_HDR}
@@ -49,6 +50,7 @@ material {
 vertex {
 #define SG_GLOBALS 1
 #include "include/fog_vertex.glsl"
+#include "include/shade_in.glsl"
 #include "include/light_vertex.glsl"
 
     void materialVertex(inout MaterialVertexInputs material) {
@@ -60,6 +62,7 @@ vertex {
         highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
         vec3 fogT, fogI, la, ls, n = normalize(N.xyz);
         fogVertex(wpU, camU, viewZ, fogT, fogI);
+        sgSun = 1.0 - shadeIn(material.worldPosition.xyz);
         material.vFogA = vec4(fogT, 0.0);
         material.vFogB = vec4(fogI, 0.0);
         if (N.w > 2.5) {

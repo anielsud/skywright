@@ -108,6 +108,7 @@ struct Mat {
     Material* m = nullptr;
     std::vector<Param> params; /* by caller param id */
     uint32_t refs = 0;
+    int8_t shade = -1;         /* whether it reads the buildings' shade (core_globals.inc c2ShadeGive), -1 not looked up yet */
     int8_t globals = -1;       /* C2: how it takes the global slots (core_globals.inc SgGlobalsRoute), -1 not looked up yet */
     uint8_t globalsCount = 0;  /* C2: uniform route: elements of its gGlobals array (slots 4 .. 4 + count - 1) */
 };
@@ -120,6 +121,7 @@ struct Mi {
     uint32_t refs = 0;
     uint32_t instanceSet = 0;       /* C2: instance set whose row texture is bound here (then used by one drawable only) */
     int instanceParam = -1;         /* C2: ... under this sampler param id */
+    bool shade = false;             /* its material reads the buildings' shade (core_globals.inc) */
     uint8_t globalsCount = 0;       /* C2: >0: its material takes the global slots as a uniform array of this many float4 */
 };
 struct Drawable {
@@ -194,6 +196,7 @@ Core* C = nullptr;
 /* C2 hooks (core_textures.inc, core_views.inc, core_globals.inc) */
 void c2MiCreated(uint32_t miId);
 void c2TextureDestroyed(Tex& t);
+void c2ShadeGone(Texture* t);
 std::string gNoCoreError = "core not created";
 
 /* ---------------- errors ---------------- */
@@ -419,6 +422,7 @@ int opTextureDestroy(const uint8_t* p, uint32_t size) {
     Tex* t = C->textures.get(h.id);
     if (!t) return fail(SG_E_DEAD, h.id, "TEXTURE_DESTROY: texture %u not live", h.id);
     if (t->refs) return fail(SG_E_IN_USE, h.id, "TEXTURE_DESTROY: texture %u bound in %u places", h.id, t->refs);
+    c2ShadeGone(t->t);
     C->engine->destroy(t->t);
     c2TextureDestroyed(*t);
     *t = Tex{};

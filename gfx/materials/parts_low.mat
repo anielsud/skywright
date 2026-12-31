@@ -37,6 +37,7 @@ material {
         { type : sampler2d, name : inst, format : float, precision : high },
         { type : sampler2d, name : lib, format : float, precision : high },
         { type : sampler2d, name : kinds, format : float, precision : high },
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     ${SH_HDR}
@@ -48,6 +49,7 @@ vertex {
 #define SG_INSTANCES materialParams_inst
 #include "include/sg_instances.glsl"
 #include "include/fog_vertex.glsl"
+#include "include/shade_in.glsl"
 #include "include/light_vertex.glsl"
 #include "include/under_light.glsl"
 
@@ -81,6 +83,7 @@ vertex {
         highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
         vec3 fogT, fogI, la, ls;
         fogVertex(wpU, camU, viewZ, fogT, fogI);
+        sgSun = 1.0 - shadeIn(material.worldPosition.xyz);
         standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), look.a, la, ls); la += underLight(n);
         vec3 col = look.rgb * (0.92 + 0.16 * float(hi_.x) / 255.0);
         la *= col * (1.0 - 0.6 * way.g); ls *= 1.0 + 3.0 * way.g;
