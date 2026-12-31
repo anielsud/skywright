@@ -2,7 +2,7 @@
 // vehicles are flown and drawn here (remote.js): what the page passed on is read from the game's memory, and what of ours is to be sent is handed to the page as events.
 import { RemotePlane } from './remote.js';
 import { decodeDesign } from './design.js';
-import { RUNWAYS, RWY } from './world.js';
+import { runwaysAt } from './world.js';
 import { link as pageLink } from './link.js';
 
 const OUT = 18, BREAK = 1, AGAIN = 2; // (kern/peers.h PR_OUT, Inbox.what)
@@ -108,7 +108,7 @@ export class PeersK {
   // the runway with the fewest pilots on it (on or just above the ground)
   freeRunway(world) {
     const E = this.K; if (!E) return 0; this.link.frame();
-    this.nums(E.prRwy(this.S), RUNWAYS.length).set(RUNWAYS.map((r) => r.x));
-    return E.prRunway(this.S, RUNWAYS.length, RWY.len / 2 + 300, world.loc.rwyH + 25);
+    const R = runwaysAt(world.loc); this.nums(E.prRwy(this.S), R.length * 4).set(R.flatMap((r) => [r.x, r.z, r.len / 2 + 300, (r.turn * Math.PI) / 180]));
+    return E.prRunway(this.S, R.length, world.loc.rwyH + 25);
   }
 }

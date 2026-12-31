@@ -91,7 +91,7 @@ async function sounds(K, W, presets, c) {
     H.end();
   } finally { Object.assign(W, was); T.dispose(); }
   const each = { car: 500, 'car heard': 300, plane: 1000, 'plane heard': 500, amb_airport: 60, wind_high: 60, wind_storm: 300, rain_canopy: 200, bird_flock: 2 };
-  return { ...each, ...{ nyc: { amb_city: 300, siren: 1, bird_crow: 2 }, lauterbrunnen: { fall: 300, 'fall heard': 200, amb_cowbells: 60, amb_town: 100, train_horn: 2, bird_crow: 2 }, islands: { bird_gull: 2, amb_town: 60 }, canyon: { bird_crow: 2, river: 100, 'river heard': 50 } }[c.world] };
+  return { ...each, ...{ nyc: { car: 250, 'car heard': 200, /* (its real airport has fewer parked and driving) */ amb_city: 300, siren: 1, bird_crow: 2 }, lauterbrunnen: { fall: 300, 'fall heard': 200, amb_cowbells: 60, amb_town: 100, train_horn: 2, bird_crow: 2 }, islands: { bird_gull: 2, amb_town: 60 }, canyon: { bird_crow: 2, river: 100, 'river heard': 50 } }[c.world] };
 }
 
 // ---- engine voices: each kind through its gears, a jump, a wheelspin, a chop, a stop, a misfire's pitch

@@ -26,7 +26,7 @@ struct Towns {
     const auto in = [&](double x, double z) { const double dx = x - p[0], dz = z - p[1], a = dx * p[2] - dz * p[3], b = dx * p[3] + dz * p[2]; return a > p[4] - pad && a < p[5] + pad && b > p[6] - pad && b < p[7] + pad; };
     double cx = 0, cz = 0; for (int k = 0; k < R.n; k++) { if (in(R.p[k].x, R.p[k].z)) return true; cx += R.p[k].x; cz += R.p[k].z; } return R.n > 0 && in(cx / R.n, cz / R.n);
   }
-  static bool field(double x, double z) { for (const ::plan::Rect& r : ::plan::KEEP) if (x > r.x0 - ::plan::KEEP_BUILDING && x < r.x1 + ::plan::KEEP_BUILDING && z > r.z0 - ::plan::KEEP_BUILDING && z < r.z1 + ::plan::KEEP_BUILDING) return true; return false; }
+  static bool field(double x, double z) { if (MAPD.real) return ::plan::within(x, z, 0, 4, MAPD.real); for (const ::plan::Rect& r : ::plan::KEEP) if (x > r.x0 - ::plan::KEEP_BUILDING && x < r.x1 + ::plan::KEEP_BUILDING && z > r.z0 - ::plan::KEEP_BUILDING && z < r.z1 + ::plan::KEEP_BUILDING) return true; return false; }
 
   // (its streets: streets()'s, its own from here)
   void make(const nature::PlaceData* D, int tier_, double wl) {

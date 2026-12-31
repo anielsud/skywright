@@ -47,7 +47,7 @@ static Movers* begun(Street* S, const char* id, const At& P) {
   for (int k = 0; k < S->nF && k < FLOCKS; k++) {
     Flock& f = S->F[k]; f.c.x = off(7000); f.c.z = off(7000); f.c.y = hi(gridAt(f.c.x, f.c.z), WLD.water) + 60 + r() * 220; f.heading = r() * 6.28; f.t = r() * 100; f.gull = h.gulls; f.i0 = k * BIRDS_; f.i1 = f.i0 + BIRDS_;
     for (int b = (int)f.i0; b < (int)f.i1 && b < S->nB; b++) { Bird& q = S->B[b]; q.p.x = f.c.x + off(30); q.p.y = f.c.y + off(10); q.p.z = f.c.z + off(30); q.v = {0, 0, 0}; q.phase = r() * 6.28; q.alive = 1; } }
-  if (P.town != 0) mvHeli(M, 250, P.rwyH, -60, P.tx, gridAt(P.tx, P.tz), P.tz);
+  if (P.town != 0) mvHeli(M, MAPD.real ? plan::own(MAPD.real).pad[0] : 250, P.rwyH, MAPD.real ? plan::own(MAPD.real).pad[1] : -60, P.tx, gridAt(P.tx, P.tz), P.tz);
   const auto parked = [&](double x, double z) { if (P.wet == 0) return false; const double dx = x - P.ox, dz = z - P.oz, u = dx * P.cs - dz * P.sn, v = dx * P.sn + dz * P.cs; return u > P.box[0] - 700 && u < P.box[1] + 700 && v > P.box[2] - 700 && v < P.box[3] + 700; }; // (their circles keep clear of the water park)
   if (h.boats) for (int i = 0; i < BOATS; i++) { // (where the water is deep)
     double x, z; int tries = 0; do { x = off(12000); z = off(12000); tries++; } while ((gridAt(x, z) > -8 || parked(x, z)) && tries < 200);

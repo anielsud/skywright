@@ -60,4 +60,4 @@ export function photosOf(loc, tier, gfx, have = null) {
   } };
 }
 // the infield is in the stored picture; its colour is wanted by the ground's bake too, found at the same moment as when it is painted here: painted on one texel
-export function infieldColour(W, r, gain) { if (typeof OffscreenCanvas !== 'undefined') paintInfieldImagery(W, new OffscreenCanvas(1, 1), r, gain); }
+export function infieldColour(W, r, gain) { if (typeof OffscreenCanvas !== 'undefined' && !W.loc.airport) paintInfieldImagery(W, new OffscreenCanvas(1, 1), r, gain); }

@@ -9,14 +9,14 @@ import { outOf } from '../../src/kernMod.js';
 import { airportModel } from '../models/placeModels.mjs';
 import { inAirport, KEEP_PARTS } from '../../src/airportGround.js';
 import { Builder } from '../../src/buildings.js';
-import { airportGate } from '../../src/airportKit.js';
+import { airportGate, ownOf } from '../../src/airportKit.js';
 
 export const nodeSuite = { files: ['kern/airport.h', 'kern/airportPlan.h', 'kern/sitesBuild.h', 'kern/placeData.h', 'vendor/kern/game.js', 'kern/placeBuilt.h', 'tools/test/built.js', 'src/airportKit.js', 'src/airportGround.js', 'src/airportPlan.js', 'src/placeModels.js', 'tools/models/airport.mjs', 'assets/models/places.bin.gz', 'src/world.js', 'src/launchpad.js', 'tools/test/airportcheck.js'], headless: true };
 const PLACES = Object.values(LOCATIONS).filter((l) => l && !l.hidden).map((l) => l.id);
 export function cases() { return PLACES.map((id) => ({ id, world: id, cost: 4 })); }
 
 export async function runCase(c) {
-  const { world: W } = await worldAt(c.id), out = [], y = W.loc.rwyH;
+  const { world: W } = await worldAt(c.id), out = [], y = W.loc.rwyH, own = ownOf(W.loc), paved = (x, z) => (!own && W.isPaved(x, z)) || W.groundAt(x, z).type === 'runway'; /* (own: a real airport of its own, kern/airportPlan.h REAL) */
   const check = (name, ok, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: ok ? '' : why });
   const K = airportOf(W), { E } = W.building, { o } = K, { apronLife } = airportModel(), LP = outOf(E, Float32Array, o[16], o[18]), LC = outOf(E, Float32Array, o[17], o[18]), nLamps = LP.length / 3;
   check('kit built', K && K.nSigns >= 20 && nLamps >= 100, `signs ${K?.nSigns}, lamps ${nLamps}`);
@@ -27,11 +27,12 @@ export async function runCase(c) {
   const bad = [];
   for (const s of K.solids) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
     const x = s.x + Math.max(0, s.hx - 0.15) * i / 2, z = s.z + Math.max(0, s.hz - 0.15) * j / 2; /* (0.15: the hold signs, as wide as their words, reach 0.1 m over the 4 m of shoulder that counts as a connector beside its 22 m of tarmac) */
-    if (W.isPaved(x, z) || W.groundAt(x, z).type === 'runway') { bad.push(`(${Math.round(s.x)}, ${Math.round(s.z)}) ${s.hx.toFixed(1)} x ${s.hz.toFixed(1)}`); i = j = 9; }
+    if (paved(x, z)) { bad.push(`(${Math.round(s.x)}, ${Math.round(s.z)}) ${s.hx.toFixed(1)} x ${s.hz.toFixed(1)}`); i = j = 9; }
   }
   check('nothing solid on runways, taxiways or apron', !bad.length, bad.slice(0, 6).join('; '));
   // everything inside the box real places' buildings and the road network keep clear of (realBuildings.js)
-  const out_ = K.solids.filter((s) => [[-1, -1], [-1, 1], [1, -1], [1, 1]].some(([a, b]) => !inAirport(s.x + a * s.hx, s.z + b * s.hz))).map((s) => `(${Math.round(s.x)}, ${Math.round(s.z)})`);
+  const inOwn = (x, z) => { const [x0, z0, x1, z1] = own.box; return (x > x0 && x < x1 && z > z0 && z < z1) || W.heightAt(x, z) < W.waterLevel + 1; }; /* (a real one's approach lights stand in the water round it) */
+  const out_ = K.solids.filter((s) => [[-1, -1], [-1, 1], [1, -1], [1, 1]].some(([a, b]) => !(own ? inOwn : inAirport)(s.x + a * s.hx, s.z + b * s.hz))).map((s) => `(${Math.round(s.x)}, ${Math.round(s.z)})`);
   check('inside the airport no-go box', !out_.length, out_.slice(0, 6).join('; '));
   // lamps: above the ground under them, and not on stilts
   const lamps = [];
@@ -39,11 +40,11 @@ export async function runCase(c) {
   check('lamps 0.2-9 m over the ground (masts 20)', !lamps.length, lamps.slice(0, 6).join('; '));
   // landside gate: outside the airport no-go box's edge, at runway height (none on Bora Bora's islet)
   const gate = airportGate(W.loc);
-  check('landside gate', c.id === 'islands' ? gate === null : gate && gate.x === KEEP_PARTS[1][1] && gate.h === y, JSON.stringify(gate));
+  check('landside gate', c.id === 'islands' || own ? gate === null : gate && gate.x === KEEP_PARTS[1][1] && gate.h === y, JSON.stringify(gate));
   // the ground (airportGround.js): fence clear of pavement and the approach lights, the road out to the gate on level
   // ground at runway height, an infield tint that is plant- or earth-coloured (not sea or concrete)
   const G = K;
-  const fenceBad = G.fenceSegs.filter(([x0, z0, x1, z1]) => [[x0, z0], [x1, z1]].some(([x, z]) => W.isPaved(x, z) || W.groundAt(x, z).type === 'runway'));
+  const fenceBad = G.fenceSegs.filter(([x0, z0, x1, z1]) => [[x0, z0], [x1, z1]].some(([x, z]) => paved(x, z) && Math.abs(W.heightAt(x, z) - y) < 1.5)); /* (a real one's runs along the paved shore below it) */
   check('fence built, off pavement', G.fenceSegs.length > 300 && !fenceBad.length, `${G.fenceSegs.length} segments, ${fenceBad.length} on pavement`);
   if (gate) {
     const off = G.roadPts.map(([x, z]) => [x, Math.abs(W.heightAt(x, z) - y)]).filter(([, d]) => d > 0.6);

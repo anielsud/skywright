@@ -49,11 +49,15 @@ import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 
 export const RWY = { len: 1800, width: 45 };
+import { ownOf } from './airportKit.js';
 export { airportGate } from './airportKit.js'; // where the airport's landside road ends
 // Two parallel runways (the airport is centred on the east one, which has the PAPI and the landing mission).
 // Facing north the west one is on the left, so it is 36L / 18R; the east one is 36R / 18L.
 export { STANDS };
 export const RUNWAYS = [{ x: 0, name: '36R', back: '18L' }, { x: -200, name: '36L', back: '18R' }];
+
+// a place's two: its own airport's, or those (before it is built: World.runways, their names and heights too)
+export const runwaysAt = (loc) => ownOf(loc)?.runs || RUNWAYS.map((r) => ({ x: r.x, z: 0, turn: 0, len: RWY.len, width: RWY.width }));
 
 export const LOCATIONS = {
   // (the generated Alpine Valley was removed: only the four real places are kept; main.js moves old saves to Bora Bora)
@@ -96,7 +100,7 @@ export class World {
     this.startAt = opts.layoutAt || null; this.startHeli = !!opts.heli; // (where the flight starts, about: what's built at load first, the rest after (realCity.js buildTall))
     this.squares = Squares.of(this, this.real?.squares); // (the ground near and far, its roads, lanes, lamps and rails: squares.js; under them and past them, the grids below)
     if (this.loc.city) this.infieldTint = new THREE.Color().setRGB(0.36, 0.43, 0.24, THREE.LinearSRGBColorSpace); /* (sRGB numbers kept as they are, as infieldTint's: mown grass. airportGround.js infieldTint averages the ground round the field, which in a city is roofs and streets) */
-    if (this.real) { this.real.paintHi = (bmp, r, gain) => { if (bmp.stored) { infieldColour(this, r, gain); return null; } const b = groundMapped(bmp, this.real.mapBmp, this.squares?.city, this.real.hi); return paintInfieldImagery(this, b, r, gain) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the squares' ground map, groundMap.js)
+    if (this.real) { this.real.paintHi = (bmp, r, gain) => { if (bmp.stored) { infieldColour(this, r, gain); return null; } const b = groundMapped(bmp, this.real.mapBmp, this.squares?.city, this.real.hi); return (!this.loc.airport && paintInfieldImagery(this, b, r, gain)) || (b !== bmp ? b : null); }; Object.assign(this.detailU, this.real.uniforms(), { satWB: { value: new THREE.Vector4(1, 1, 1, 1) } }, rockUniforms(this.loc)); if (this.detailU.rockK.value.w) this.detailU.satCliff.value.w = 0; } // (the airport's infield painted into the imagery: airportGround.js; over the squares' ground map, groundMap.js)
     this.real?.attach(this); // land past its baked squares streams in while flying (src/geostream.js) and rebuilds what it changes
     { const U = this.detailU; U.landTex.value = null; U.landOn.value = U.landDry.value = 0; U.landOrig.value.set(0, 0); U.landSpan.value = 1; } // (no baked rivers or lakes: off, and compiled out of the terrain shader)
     this.size = this.loc.core || 22000; // (a real place can ask for a bigger detailed core: New York's reaches the Statue of Liberty)
@@ -357,7 +361,7 @@ export class World {
   // ---------------- runway & airport ----------------
   // where its runways are, and all that goes with them: what the airport is made of (kern/airport.h) and drawn by (kern/airside.h) is in the World's own module, `air`
   buildRunway() { // (named by their real heading: kern/placeSteps.h strips)
-    this.runways = this.building.strips.map((r) => ({ ...r, z: 0, threshold: new THREE.Vector3(r.x, r.h, r.len / 2 - 60), heading: 0 })); this.runway = this.runways[0];
+    this.runways = this.building.strips.map((r) => { const a = (r.turn * Math.PI) / 180, l = r.len / 2 - 60; return { ...r, threshold: new THREE.Vector3(r.x + Math.sin(a) * l, r.h, r.z + Math.cos(a) * l), heading: a }; }); this.runway = this.runways[0];
   }
   standOn() { WorldK.of(this); } // (its ground stood on, from here on: what is made next asks it)
   buildAirport() {

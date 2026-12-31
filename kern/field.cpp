@@ -10,7 +10,7 @@
 struct Sq { double x0, z0, sp, size; const float* H; i32 n, pad; };
 struct Fine { double x0, z0, sp, q; const i16* W; const i32* ix; i32 n, B, nb, on; }; // (ix: a block's number by [bj * nb + bi], -1 none; nb: blocks a side)
 struct Pad { double x, z, c, s, hx, hz, h, blend, fill; };
-struct Lev { static constexpr int MOST = 12; double rwyH, blend; i32 nPads, gate; Pad pads[MOST]; }; // (what a World levels: the airport, airportPlan.h, its landside road if it has one (gate), its stunt sites' pads)
+struct Lev { static constexpr int MOST = 12; double rwyH, blend; i32 nPads, gate, real; Pad pads[MOST]; }; // (what a World levels: the airport, airportPlan.h (real: its own), its landside road if it has one (gate), its stunt sites' pads)
 struct Photo { double x0, z0, size; const u8* d; i32 n; };
 struct Rails { const double* p; const i32* end; i32 n; }; // (the mapped railways on the ground: x, z of every point; where each one's points end; how many)
 struct Place { Rails rails; Sq hi, far; Fine fine; Lev lev; double edge, band, liftTo, gain, wl; Geo* geo; const Photo* ph; }; // (liftTo: heights under this outside hi are lifted off the lake unless the photos show water; -Infinity none. ph: hi's photo, far's)
@@ -33,6 +33,7 @@ static inline double sample(const Sq& G, const Ax& X, const Ax& Z) {
 }
 static double padded(const Lev& L, double x, double z, double a);
 static double levelled(const Lev& L, double x, double z, double h) {
+  if (L.real) { const double e = plan::own(L.real).ease, d = plan::outside(x, z, L.real); return padded(L, x, z, d < e ? L.rwyH + (h - L.rwyH) * smooth(0, e, d) : h); }
   const double d = ab(x) < plan::BOX + L.blend && ab(z) < plan::BOX + L.blend ? plan::outside(x, z) : INF, t = smooth(0, L.blend, d); double a = L.rwyH + (h - L.rwyH) * t; // (blend: a tighter apron, an airport on a narrow reef islet)
   if (L.gate && !(x < plan::INX1 - 60 || x > plan::GATE_X + 70)) { const double w = hi(0, lo(1, (26 - ab(z - plan::GATE_Z)) / 12)) * hi(0, lo(1, (plan::GATE_X + 70 - x) / 50)), s = w * w * (3 - 2 * w); a = a + (L.rwyH - a) * s; } // (held at the runways' height along the landside road, out past the gate)
   return padded(L, x, z, a);
@@ -165,6 +166,6 @@ struct InLand { InLand() {} };
 #include "placeSites.h"
 #include "placeFiles.h"
 
-// what a World levels (Lev), told before its ground is asked for: its pads written first where levelPads says (12 at the most, 9 numbers each), then the runways' height, how far the airport's edge blends, whether a road leaves it, how many pads
+// what a World levels (Lev), told before its ground is asked for: its pads written first where levelPads says (12 at the most, 9 numbers each), then the runways' height, how far the airport's edge blends, whether a road leaves it (-k: it is the real one k), how many pads
 EX(levelPads) Pad* levelPads(Place* P) { return P->lev.pads; }
-EX(placeLevel) void placeLevel(Place* P, double rwyH, double blend, int gate, int n) { P->lev.rwyH = rwyH; P->lev.blend = blend; P->lev.gate = gate; P->lev.nPads = n < 0 ? 0 : n > Lev::MOST ? Lev::MOST : n; }
+EX(placeLevel) void placeLevel(Place* P, double rwyH, double blend, int gate, int n) { P->lev.rwyH = rwyH; P->lev.blend = blend; P->lev.gate = gate > 0; P->lev.real = gate < 0 ? -gate : 0; P->lev.nPads = n < 0 ? 0 : n > Lev::MOST ? Lev::MOST : n; }

@@ -4,6 +4,7 @@
 import { putIn } from './kernMod.js';
 import { landE } from './worldK.js';
 import { STEP } from './stepClock.js';
+import { realOf } from './airportKit.js';
 
 // that share, as the module takes it: ms, or under the test stepper (stepClock.js) units of work
 export const share = (ms, units) => (STEP.on ? [0, units] : [ms, 0]);
@@ -16,7 +17,7 @@ export class Field {
   // what World w levels: the airport, its landside road, its stunt sites' pads (null: nothing)
   place(w) {
     const pads = w?.stuntPlan?.pads || [], { E } = this; if (pads.length > 12) throw new Error(`${pads.length} levelled pads: the ground has room for 12 (kern/field.cpp Lev)`);
-    const t = new Float64Array(E.memory.buffer, E.levelPads(this.p) >>> 0, pads.length * 9); pads.forEach((P, i) => t.set([P.x, P.z, P.c, P.s, P.hx, P.hz, P.h, P.blend, P.fill || 0], i * 9)); E.placeLevel(this.p, w?.loc.rwyH ?? 0, w?.loc.padBlend || 700, w?.gate ? 1 : 0, pads.length); this.of = w; this.plan = w?.stuntPlan;
+    const t = new Float64Array(E.memory.buffer, E.levelPads(this.p) >>> 0, pads.length * 9); pads.forEach((P, i) => t.set([P.x, P.z, P.c, P.s, P.hx, P.hz, P.h, P.blend, P.fill || 0], i * 9)); E.placeLevel(this.p, w?.loc.rwyH ?? 0, w?.loc.padBlend || 700, realOf(w?.loc) ? -realOf(w.loc) : w?.gate ? 1 : 0, pads.length); this.of = w; this.plan = w?.stuntPlan;
   }
 }
 export const fieldOf = (D) => D?.F || null;

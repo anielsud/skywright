@@ -6,6 +6,7 @@
 //   wreck(ac, env, how)                     how, of WRECKS: 'wheels off', 'on its roof', 'on its side'; then let lie
 //   tunnel(world, place, { T, way, out, each })  the Dune Buggy driven from the open through the place's longest tunnel, a camera behind it (out: from so many m before its far end, and out of it); each({ t, ac, cam, floor, inside })
 //   follow(world, path, way, { dt, each })  a vehicle carried along a path of points ([x, y, z], on the floor) at 14 m/s with a camera behind it, no physics: many tunnels in the time of one drive; each({ ac, cam, p, i })
+//   takeoff(world, k, back, name)           full power from an end of the world's k-th runway (back: from its far one) till it is 12 m up or a minute has gone: { ac, up: s or 0, run: m used, lost: parts }
 //   Eye                                     the flight's camera worked by hand (../eye.js)
 import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../../src/aircraft.js';
@@ -30,6 +31,12 @@ export function wreck(ac, env, how, at = still()) {
   if (how === 'wheels off') { for (const p of ac.parts.filter((q) => q.gear)) if (p.alive) ac.breakPart(p.i, 'impact'); }
   else { ac.q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), how === 'on its roof' ? Math.PI : Math.PI / 2)); ac.x.y += 1; }
   ac.brake = 1; return steps(ac, env, 4);
+}
+export async function takeoff(world, k, back, name = 'Kestrel') {
+  const { settle, envOf } = await import('./world.mjs'), env = envOf(world), R = world.runways[k], a = (R.turn || 0) * Math.PI / 180 + (back ? Math.PI : 0), l = R.len / 2, at = (v) => [R.x + Math.sin(a) * v, R.z + Math.cos(a) * v], [x, z] = at(l - 60), ac = make(name);
+  settle(world, x, z); ac.spawn(env, new THREE.Vector3(x, world.groundAt(x, z).h, z), a); const parts = () => ac.parts.filter((p) => p.alive).length, had = parts(); let up = 0;
+  steps(ac, env, 60, { controls: () => ({ throttle: 1, pitch: ac.v.length() > 30 ? 0.35 : 0 }), each: (t) => { if (ac.x.y > world.groundAt(ac.x.x, ac.x.z).h + 12) { up = t; return true; } if (Math.round(t * 60) % 600 === 0) settle(world, ac.x.x, ac.x.z); return false; } });
+  const [ex, ez] = at(l); return { ac, up, run: Math.hypot(ac.x.x - ex, ac.x.z - ez), lost: had - parts() };
 }
 const found = new WeakMap(); // (a World's longest tunnel: 14 s to find in New York)
 export async function tunnel(world, place, { T = 25, way = 'chase', speed = 14, out = 0, each = () => false } = {}) {

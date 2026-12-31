@@ -65,41 +65,46 @@ static double groundMax(double x, double z, double r) {
   double m = WLD.water; const double d[5][2] = {{0, 0}, {r, 0}, {-r, 0}, {0, r}, {0, -r}}; for (int i = 0; i < 5; i++) m = hi(m, gridAt(x + d[i][0], z + d[i][1])); return m;
 }
 struct Plan { double s, dist, deg, worst, heading, alt; };
+// a runway: its middle, how long, how high, how it is turned (radians; 0: along z). along: a point w m from its middle towards the end it is taken off from, u m to that way's right
+struct Way { double x, len, h, z = 0, turn = 0; V3 along(double u, double w) const { if (turn == 0) return {x + u, h, z + w}; const double c = fcos(turn), s = fsin(turn); return {x + u * c + w * s, h, z - u * s + w * c}; } };
+static double way(double turn) { return turn * (PI / 180); }
+static double at(const Way& R, double w, double r) { const V3 q = R.along(0, w); return groundMax(q.x, q.z, r); }
 // s = +1 approaches over +z flying towards -z (heading 0), s = -1 from -z (heading pi)
-static Plan approach(double rx, double L, double h) {
+static Plan approach(const Way& R) { const double L = R.len, h = R.h;
   static const double DEGS[4] = {3, 4, 5, 6.5}, TANS[4] = {0.05240777928304121, 0.06992681194351041, 0.08748866352592401, 0.1139356083016455}; // (their tangents as JS has them)
   Plan best = {}; bool any = false; static const double DISTS[4] = {2600, 2000, 1500, 1100}, SIDES[2] = {1, -1};
   for (const double dist : DISTS) for (int k = 0; k < 4; k++) for (const double s : SIDES) {
     const double t = TANS[k]; double worst = INF;
-    for (int d = 0; d <= dist; d += 40) { const double need = h + d * t + 3, g = groundMax(rx, s * (L / 2 - 380 + d), 60); worst = lo(worst, need - g - (d > 500 ? MARGIN : 0)); }
+    for (int d = 0; d <= dist; d += 40) { const double need = h + d * t + 3, g = at(R, s * (L / 2 - 380 + d), 60); worst = lo(worst, need - g - (d > 500 ? MARGIN : 0)); }
     const Plan c = {s, dist, DEGS[k], worst, s > 0 ? 0 : PI, h + dist * t + 3};
     if (worst >= 0) return c;
     if (!any || worst > best.worst) { best = c; any = true; }
   }
   best.alt -= best.worst; return best; // (nothing clean: the best one steepened until it clears)
 }
-static Plan airStart(double rx, double L, double h, double above) {
-  const auto plan = [&](double s) { double need = h + above; for (int d = 0; d <= 3000; d += 100) need = hi(need, groundMax(rx, s * (L / 2 + 1200 - d), 300) + 250); return Plan{s, 0, 0, 0, s > 0 ? 0 : PI, need}; }; // (the start point and the 3 km run in)
+static Plan airStart(const Way& R, double above) { const double L = R.len, h = R.h;
+  const auto plan = [&](double s) { double need = h + above; for (int d = 0; d <= 3000; d += 100) need = hi(need, at(R, s * (L / 2 + 1200 - d), 300) + 250); return Plan{s, 0, 0, 0, s > 0 ? 0 : PI, need}; }; // (the start point and the 3 km run in)
   const Plan a = plan(1), b = plan(-1); return b.alt < a.alt - 50 ? b : a; // (the usual side unless the other is clearly lower)
 }
 
-// ---- put there: a vehicle at the runway's start (RUNWAY; a rocket standing on its tail), in the air on the runway's line (AIR: a helicopter hovering), or on its way in to land (APPROACH: gear and flaps down). x, len, h: the runway;
+// ---- put there: a vehicle at the runway's start (RUNWAY; a rocket standing on its tail), in the air on the runway's line (AIR: a helicopter hovering), or on its way in to land (APPROACH: gear and flaps down);
 // slot: its place among those who start together: side by side, stepped up. -> the plan, and the throttle it starts with
 struct Seated { Plan plan; double throttle; };
-static Seated seat(Vehicle& A, int start, double x, double len, double h, bool heli, bool vertical, double stall, int slot) {
-  Head& H = A.h; const double fast = clampd(stall - stall == 0 ? stall * 1.45 : 45, 32, 110); /* (none it could stall at: 45 m/s) */
-  if (start == AIR) { const Plan p = airStart(x, len, h, heli ? 120 : 450); const double aside = slot ? (slot % 2 ? 1 : -1) * (double)((slot + 1) / 2) * 70 : 0; made::spawn(A, x + aside, p.s * (len / 2 + 1200 + slot * 40), p.heading, 0, true, p.alt + slot * 30, heli ? 0 : fast * 1.1); H.flaps = 0; return {p, heli ? 0.5 : H.hasEngine != 0 ? 0.65 : 0}; }
-  if (start == APPROACH) { const Plan p = approach(x, len, h); made::spawn(A, x, p.s * (len / 2 - 380 + p.dist), p.heading, -0.02, true, p.alt, heli ? 20 : fast); H.gearDown = H.gearT = H.flaps = 1; return {p, heli ? 0.45 : 0.55}; }
-  made::spawn(A, x, len / 2 - 60, 0, vertical ? PI / 2 : 0, false, 0, 0); return {{1, 0, 0, 0, 0, h}, 0};
+static Seated seat(Vehicle& A, int start, const Way& R, bool heli, bool vertical, double stall, int slot) {
+  Head& H = A.h; const double len = R.len, h = R.h; const auto put = [&](double u, double w, double heading, double pitch, bool air, double y, double v) { const V3 q = R.along(u, w); made::spawn(A, q.x, q.z, heading + R.turn, pitch, air, y, v); }; const double fast = clampd(stall - stall == 0 ? stall * 1.45 : 45, 32, 110); /* (none it could stall at: 45 m/s) */
+  if (start == AIR) { const Plan p = airStart(R, heli ? 120 : 450); const double aside = slot ? (slot % 2 ? 1 : -1) * (double)((slot + 1) / 2) * 70 : 0; put(aside, p.s * (len / 2 + 1200 + slot * 40), p.heading, 0, true, p.alt + slot * 30, heli ? 0 : fast * 1.1); H.flaps = 0; return {p, heli ? 0.5 : H.hasEngine != 0 ? 0.65 : 0}; }
+  if (start == APPROACH) { const Plan p = approach(R); put(0, p.s * (len / 2 - 380 + p.dist), p.heading, -0.02, true, p.alt, heli ? 20 : fast); H.gearDown = H.gearT = H.flaps = 1; return {p, heli ? 0.45 : 0.55}; }
+  put(0, len / 2 - 60, 0, vertical ? PI / 2 : 0, false, 0, 0); return {{1, 0, 0, 0, 0, h}, 0};
 }
 
 // where a flight will start, about, before the place's data is in. In the air: the side airStart / approach try first; other: the baked places where those planners choose the runway's other end (bit 1 the landing, bit 2 a helicopter)
-static void guess(const Veh& v, const Cfg& c, int other, double rx, double len, double& x, double& z) {
-  const bool runway = c.start == RUNWAY; x = rx;
-  if (c.landing && !v.boat) { z = (other & 1 ? -1 : 1) * (len / 2 - 380 + 2600); return; }
-  if (v.boat || v.car || v.vertical) { if (runway) z = len / 2 - 60; else x = z = 0; return; }
-  if (c.start == AIR) { z = ((other & 2) && v.heli ? -1 : 1) * (len / 2 + 1200); return; }
-  if (runway) z = len / 2 - 60; else x = z = 0;
+static void guess(const Veh& v, const Cfg& c, int other, const Way& R, double& x, double& z) {
+  const double len = R.len; const auto on = [&](double w) { const V3 q = R.along(0, w); x = q.x; z = q.z; };
+  const bool runway = c.start == RUNWAY;
+  if (c.landing && !v.boat) { on((other & 1 ? -1 : 1) * (len / 2 - 380 + 2600)); return; }
+  if (v.boat || v.car || v.vertical) { if (runway) on(len / 2 - 60); else x = z = 0; return; }
+  if (c.start == AIR) { on(((other & 2) && v.heli ? -1 : 1) * (len / 2 + 1200)); return; }
+  if (runway) on(len / 2 - 60); else x = z = 0;
 }
 } }
 
@@ -111,8 +116,8 @@ EX(stChoose) double* stChoose(int bits, double wingArea, int start, int landStar
 }
 EX(stWater) double* stWater(int spot, double wx, double wz, int river) { using namespace game::starts; double x = 0, z = 0; said[0] = water(spot, wx, wz, river, x, z); said[1] = x; said[2] = z; return said; }
 // start: RUNWAY, AIR or APPROACH; flags: 1 a helicopter, 2 it stands on its tail -> which end of the runway, the throttle
-EX(stSeat) double* stSeat(double* d, const i32* n, int start, double x, double len, double h, int flags, double stall, int slot) { using namespace game::starts; game::Vehicle A = game::vehicleAt(d, n); const Seated p = seat(A, start, x, len, h, flags & 1, (flags & 2) != 0, stall, slot); said[0] = p.plan.s; said[1] = p.throttle; return said; }
-EX(stApproach) double* stApproach(double rx, double len, double h) { using namespace game::starts; const Plan p = approach(rx, len, h); said[0] = p.s; said[1] = p.dist; said[2] = p.deg; said[3] = p.worst; said[4] = p.heading; said[5] = p.alt; return said; }
-EX(stAirStart) double* stAirStart(double rx, double len, double h, double above) { using namespace game::starts; const Plan p = airStart(rx, len, h, above); said[0] = p.s; said[1] = p.heading; said[2] = p.alt; return said; }
+EX(stSeat) double* stSeat(double* d, const i32* n, int start, double x, double z, double turn, double len, double h, int flags, double stall, int slot) { using namespace game::starts; game::Vehicle A = game::vehicleAt(d, n); const Seated p = seat(A, start, {x, len, h, z, way(turn)}, flags & 1, (flags & 2) != 0, stall, slot); said[0] = p.plan.s; said[1] = p.throttle; return said; }
+EX(stApproach) double* stApproach(double x, double z, double turn, double len, double h) { using namespace game::starts; const Plan p = approach({x, len, h, z, way(turn)}); said[0] = p.s; said[1] = p.dist; said[2] = p.deg; said[3] = p.worst; said[4] = p.heading; said[5] = p.alt; return said; }
+EX(stAirStart) double* stAirStart(double x, double z, double turn, double len, double h, double above) { using namespace game::starts; const Plan p = airStart({x, len, h, z, way(turn)}, above); said[0] = p.s; said[1] = p.heading; said[2] = p.alt; return said; }
 // bits, start as stChoose's
-EX(stGuess) double* stGuess(int bits, int start, int other, double rx, double len) { using namespace game::starts; guess({!!(bits & 1), !!(bits & 2), !!(bits & 4), !!(bits & 8), false, 0, false, false}, {start, 0, 0, !!(bits & 128)}, other, rx, len, said[0], said[1]); return said; }
+EX(stGuess) double* stGuess(int bits, int start, int other, double x, double z, double turn, double len) { using namespace game::starts; guess({!!(bits & 1), !!(bits & 2), !!(bits & 4), !!(bits & 8), false, 0, false, false}, {start, 0, 0, !!(bits & 128)}, other, {x, len, 0, z, way(turn)}, said[0], said[1]); return said; }
