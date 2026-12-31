@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.593.0', items: [
+    "New York's streets look much more real: worn sidewalks, sooty walls, fire escapes, shops you can look into, and trash bags, bikes and newspaper boxes by the curb.",
+  ] },
   { v: '1.592.0', items: [
     "You can drive the trains! Get in, look out of the front and push ahead: you have the power, the brakes and the horn. Stop at the stations, as close to the mark as you can.",
   ] },
