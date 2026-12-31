@@ -1201,9 +1201,6 @@
     },
     {
      "output": "trail_blend_low",
-     "needs": [
-      "boatfx"
-     ],
      "variants": [
       "plain"
      ]

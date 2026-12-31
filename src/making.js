@@ -3,7 +3,7 @@
 // What it shows of itself goes to the page as phases of the loading bar (page/flightPage.js), some of which it waits to see painted.
 //   G, the game as main.js has it: LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam, ctl, diag, facts (what a record of a flight's start carries)
 import * as THREE from 'three';
-import { cloneDesign, analyze, encodeDesign } from './design.js';
+import { cloneDesign, analyze, encodeDesign, makePresets } from './design.js';
 import { Stage } from './place.js';
 import { World, LOCATIONS, baseTier, runwaysAt } from './world.js';
 import { Aircraft, REALISM } from './aircraft.js';
@@ -229,20 +229,25 @@ export function making(G, run) {
   // r is the one you are in from now on, the one it was (if it is still there) or `left` the one that stands about
   function change(F, r, left) {
     const { play } = F; board(F, r); if (r.play !== play) { F.play.t = play.t; F.play.look().out[8] = play.look().out[8]; } /* (the flight's own clock goes on) */
-    F.left = left && { ...left, awake: 8, rests(dt, env) { if (this.awake > 0) { this.awake -= dt; this.ac.mimic(dt, env, false); } } }; /* (its propellers and wheels come to rest) */ r.ac.viewQ = flightCam.quaternion; r.round.boards(left?.ac); net.game?.wears(r.ac);
+    if (r.boatFx) r.boatFx.begin(); /* (one wake at a time: this one's) */ F.left = left && { ...left, awake: 8, rests(dt, env) { if (this.awake > 0) { this.awake -= dt; this.ac.mimic(dt, env, false); } } }; /* (its propellers and wheels come to rest) */ r.ac.viewQ = flightCam.quaternion; r.round.boards(left?.ac); net.game?.wears(r.ac);
   }
   // the car in reach taken, a parked one or one on the road: a vehicle of its own where it stood, made behind the black screen
-  let taking = 0;
+  let taking = 0; const STANDING = 1 << 21; // (kern/traffic.h)
   async function take() {
-    const F = run.F, mine = ++taking, S = F.traffic.vehicles.K.S, { E } = noWorld(), at = E.rcTake(S, run.n.pick) >>> 0; if (!at) { run.rides(false, '', IN); return; }
+    const F = run.F, mine = ++taking, S = F.traffic.vehicles.K.S, { E } = noWorld(), pick = run.n.pick, stands = pick >= STANDING, at = (stands ? E.stTake(S, pick) : E.rcTake(S, pick)) >>> 0; if (!at) { run.rides(false, '', IN); return; }
+    if (stands) { const [stock, x, y, z, yaw] = new Float64Array(E.memory.buffer, at, 5); await taken(makePresets()[stock], x, y, z, yaw, -pick, () => E.stBack(S, pick), mine); return; } // (a parked plane, a moored boat, the helicopter: a stock vehicle)
     const [type, x, y, z, yaw, color, n, ...rows] = new Float64Array(E.memory.buffer, at, 7 + 9 * 5), b = new Uint8Array(E.memory.buffer, E.rcNames(type) >>> 0), name = String.fromCharCode(...b.subarray(0, b.indexOf(0))), design = carDesign(name, color, Array.from({ length: n }, (_, k) => rows.slice(k * 5, k * 5 + 5)));
-    let ac = null; try {
-      if (!STREET.includes(name)) throw new Error(`no such car: ${name}`); await picturesReady(design); if (run.F !== F || mine !== taking) return;
-      ac = new Aircraft(design, REALISM[F.cfg.realism]); void ac.stations; F.scene.add(ac.root); const r = dressed(ac, analyze(design), F.world, F.effects); r.car = type * 2 ** 24 + color; ac.spawn(F.env, new THREE.Vector3(x, y, z), yaw, { on: y });
-      const was = held(F); was.round.leaves(); const own = was.car == null ? was : F.left, old = was.car == null ? F.left : was; // (at most two of yours are out: the one you came with and the one you took last; the one before it is an ordinary parked car again)
-      Object.assign(F, r); flies(F, false); F.round.begin(run); const now = held(F); board(F, was); change(F, now, own); if (old) { lent(old.ac, noWorld(), (d, n) => E.rcPut(S, Math.floor(old.car / 2 ** 24), old.car % 2 ** 24, d, n)); gone(F, old); }
+    if (!STREET.includes(name)) { console.error(`no such car: ${name}`); E.rcBack(S); run.rides(false, '', IN); return; } await taken(design, x, y, z, yaw, type * 2 ** 24 + color, () => E.rcBack(S), mine);
+  }
+  // car: what is put back when it is let go of: a street's car, its type and colour; one that stood there, its number under 0 (kern/standing.h). back(): as it was, it can't be made
+  async function taken(design, x, y, z, yaw, car, back, mine) {
+    const F = run.F, S = F.traffic.vehicles.K.S, { E } = noWorld(); let ac = null; try {
+      await picturesReady(design); if (run.F !== F || mine !== taking) return;
+      ac = new Aircraft(design, REALISM[F.cfg.realism]); void ac.stations; F.scene.add(ac.root); const r = dressed(ac, analyze(design), F.world, F.effects); r.car = car; ac.spawn(F.env, new THREE.Vector3(x, y, z), yaw, { on: y });
+      const was = held(F); was.round.leaves(); const own = was.car == null ? was : F.left, old = was.car == null ? F.left : was; // (at most two of yours are out: the one you came with and the one you took last; the one before it is an ordinary parked one again)
+      Object.assign(F, r); flies(F, false); F.round.begin(run); const now = held(F); board(F, was); change(F, now, own); if (old) { if (old.car < 0) E.stBack(S, -old.car); else lent(old.ac, noWorld(), (d, n) => E.rcPut(S, Math.floor(old.car / 2 ** 24), old.car % 2 ** 24, d, n)); gone(F, old); }
       run.rides(true, encodeDesign(design), IN);
-    } catch (e) { console.error('car', e); if (run.F !== F) return; if (ac && F.ac !== ac) { F.scene.remove(ac.root); ac.end(); } E.rcBack(S); run.rides(false, '', IN); }
+    } catch (e) { console.error('taken', e); if (run.F !== F) return; if (ac && F.ac !== ac) { F.scene.remove(ac.root); ac.end(); } back(); run.rides(false, '', IN); }
   }
   // into the other one of yours; then: what is done next (kern/run.h IN_, or BRING)
   function swap(then) { const F = run.F, r = F.left; if (!r) { run.rides(false, '', then); return; } const was = held(F); was.round.leaves(); change(F, r, was); run.rides(true, r.car == null ? '' : encodeDesign(r.ac.design), then); }

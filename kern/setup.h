@@ -24,7 +24,7 @@ static int takes(const Stage& S, int layer, int* f) {
     case lays::world_sky: M(mat::sky_lut); M(mat::sky_low); M(mat::sky_low_space); M(mat::sky_low_melt); P(pic::moon); P(pic::day); P(pic::lights); P(pic::noise); break;
     case lays::world_clouds_mesh: M(mat::cloud_low); P(pic::puffs); break; case lays::world_deck: M(mat::sky_lut); M(mat::deck_low); P(pic::noise); break; case lays::world_space_sheet: M(mat::sky_lut); M(mat::cloudsea_low); P(pic::noise); break;
     case lays::world_rain: M(mat::precip_low_rain); break; case lays::world_snow: M(mat::precip_low_snow); P(pic::glow); break; case lays::post_flare: if (!S.pp) return -1; M(mat::flare_low); break;
-    case lays::fx: M(mat::fx_smoke_low); M(mat::fx_fire_low); if (told(fact::boatfx)) M(mat::trail_blend_low); if (told(fact::streaks)) M(mat::trail_add_low); M(mat::sonic_shell_low); M(mat::sonic_plasma_low); M(mat::sonic_ring_low); P(pic::puff); P(pic::glow); break; // (sonic: the player's, the other players')
+    case lays::fx: M(mat::fx_smoke_low); M(mat::fx_fire_low); M(mat::trail_blend_low); /* (the wake: a flight that has no boat yet may get into one) */ if (told(fact::streaks)) M(mat::trail_add_low); M(mat::sonic_shell_low); M(mat::sonic_plasma_low); M(mat::sonic_ring_low); P(pic::puff); P(pic::glow); break; // (sonic: the player's, the other players')
     case lays::fx_flash: if (t == quality::LOW) return -1; M(mat::glow_quad_low); break;
     case lays::post_screen: if (!fx) return -1; M(mat::post_screen); if (fx & quality::AO) { M(mat::post_ao); M(mat::post_ao_blur); } if (fx & quality::SHAFTS) { M(mat::post_shafts); M(mat::post_shafts2); } break;
     case lays::F_ac_softShadow: if (S.sh) return -1; M(mat::soft_shadow); break; // (High, Ultra: the real one)

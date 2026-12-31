@@ -104,7 +104,7 @@ struct Abroad {
     for (int k = 0; k < nT; k++) { const double v[5] = {L[k * 5], L[k * 5 + 1], 1, 0, L[k * 5 + 2]}; memcpy(T + k * 5, v, 40); }
     At P = {(double)W.data->spot.seed, W.data->spot.rwyH, (double)(nT > 0), nT ? T[0] : 0, nT ? T[1] : 0, 0, 0, 0, 1, 0, {}}; if (const sites::Park* q = btPark(2)) { P.wet = 1; P.ox = q->O.x; P.oz = q->O.z; P.cs = q->cs; P.sn = q->sn; memcpy(P.box, q->box, 32); }
     const double d[3] = {P.seed + 77, 190, 236}; /* (airportPlan.js FIRE) */ const i32 n[8] = {W.tier < 2 ? W.tier : 2, W.tier, city, FLOCKS * BIRDS_, FLOCKS, W.data->more->squares.bed, 0, nT};
-    street = trPlace_(d, n, 0, T, squares::REACHES[W.tier][5] - 300); hfree(T); trMotors(street, F_.cars); areset(); movers = begun(street, id, P); for (int k = 0; k < RIGS; k++) if (movers->R[k].on) lamps(&nav[k], k);
+    street = trPlace_(d, n, 0, T, squares::REACHES[W.tier][5] - 300); hfree(T); trMotors(street, F_.cars); areset(); movers = begun(street, id, P); { const uptr* port = btAir(); standing::about(street, port ? (airport::Airport*)port[48] : 0, btQuay(), movers); } for (int k = 0; k < RIGS; k++) if (movers->R[k].on) lamps(&nav[k], k);
     lights = sgNew(); if ((folk = W.folk)) down = flNew(); if ((streets = W.streets_)) streets->ears.push({this, onto, gone});
   }
   Nav* lit(int k) { return movers->R[k].on ? nav + k : 0; }

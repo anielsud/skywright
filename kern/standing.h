@@ -3,6 +3,7 @@
 #pragma once
 #include "rigs.h"
 #include "airside.h"
+#include "movers.h"
 namespace game { namespace standing {
 enum { PLANES = 4 }; // (the file's: the planes, the small boats, the big one)
 static const double STANDS[6][3] = {{200, -160, 1.2}, {200, -80, 1.6}, {190, 40, 1.4}, {230, 160, 1.8}, {200, 100, 1.5}, {200, -20, 1.3}}; // (where on the apron, x, z and how it's turned: airside.h paints them, tools/models/airport.mjs services them)
@@ -14,11 +15,22 @@ static int kinds() { Read f; return rigs::head().nRig; }
 // one of kind k at (x, y: what it stands or floats on, z), turned by a
 static One stood(int k, double x, double y, double z, double a) { const double c = fcos(a), s = fsin(a); return {k, {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y + rigs::rigOf(k).phase, z, 1}}; }
 static const double AWAY[6][3] = {{-414, 40, -1.5708}, {-414, -5, -1.5708}, {-415, -50, -1.5708}, {-489, 90, 2.1}, {-527, 71, -2.79}, {-489, -39, 2.55}}; // (LaGuardia's stands west of its first runway, clear of the airliners' gates)
+// the stock design of each kind (designs.cpp's list; tools/traffic/stands.mjs PARKED, and its boats in their order), and of the helicopter that goes about
+static const i32 STOCK[8] = {2, 0, 4, 7, 18, 19, 21, 20}; static const i32 HELI_STOCK = 9;
+static double* gone(const double* q) { q += 10 + (int)q[9] * 3; return (double*)q + 1 + (int)*q * 5; } // (which boats are: placeBuilt.h quay's last)
 static const double* standOf(const airport::Airport& A, int i) { return A.real ? AWAY[i] : STANDS[i]; }
 static int apron(const airport::Airport& A, One* o) { Read f; for (int i = 0; i < 6; i++) { const double* s = standOf(A, i); o[i] = stood(i % PLANES, s[0], A.y, s[1], s[2]); } return 6; }
 // quay: placeBuilt.h's -> its boats (o: room for them all, or 0)
 static int moored(const double* q, One* o) {
   if (!q) return 0; Read f; const int small = rigs::head().nRig - PLANES - 1, n = (int)q[9]; q += 10 + n * 3; const int m = (int)*q++; if (o) for (int i = 0; i < m; i++, q += 5) o[i] = stood(PLANES + (q[0] < 0 ? small : (int)fl(q[0] * small)), q[1], q[2], q[3], q[4]); return m;
+}
+// what stands about for a flight that begins, all of it there (traffic.h Waits). A: the airport, quay: the marina's, M: what goes about; each 0: none
+static void about(Street* S, airport::Airport* A, const double* quay, Movers* M) {
+  if (!FILE_) return; const int nP = A && A->y == A->y ? 6 : 0, nB = quay ? moored(quay, 0) : 0, nH = M && M->R[HELI].on ? 1 : 0; One* L = anew<One>(nP + nB + 1); if (nP) { apron(*A, L); A->away = 0; } if (nB) { moored(quay, L + nP); *gone(quay) = 0; }
+  hfree(S->stands); S->stands = (Waits*)halloc((u32)(nP + nB + nH) * sizeof(Waits) + 8); S->nStand = 0; Read f; for (int i = 0; i < nP + nB; i++) {
+    const rigs::Rigged& R = rigs::rigOf(L[i].kind); const rigs::Bit* B = rigs::at<rigs::Bit>(R.at); Waits q = {}; q.what = i < nP ? STAND_PLANE : STAND_BOAT; q.stock = STOCK[L[i].kind]; q.bit = i < nP ? i : i - nP; if (q.bit > 51) continue; q.away = i < nP ? &A->away : gone(quay); q.x = L[i].at[12]; q.y = L[i].at[13] - R.phase; q.z = L[i].at[14]; q.yaw = jatan2(-L[i].at[2], L[i].at[0]);
+    for (int k = 0; k < R.n; k++) { q.hx = hi(q.hx, ab(B[k].box[0]) + B[k].box[3]); q.hz = hi(q.hz, ab(B[k].box[2]) + B[k].box[5]); } S->stands[S->nStand++] = q; }
+  if (nH) { Waits q = {}; q.what = STAND_HELI; q.stock = HELI_STOCK; q.gone = 1; q.hx = 1.5; q.hz = 4; S->stands[S->nStand] = q; M->down = S->stands + S->nStand++; }
 }
 // its planes' stand-ins, told to the airport once
 static void afar(airport::Airport& A) {
@@ -46,12 +58,18 @@ static void open(Roam& T, const One* L, int n) {
 }
 static bool opened(const u8* f, u32 n) { return rigs::kept(FILE_, f, n); }
 // the parked planes: gone where only the area's far form is drawn, and their stand-ins there from PLANES_FAR on
-static void planes(Roam& T, airport::Airport& A) { if (!FILE_) return; afar(A); One o[6]; open(T, o, apron(A, o)); T.F.area = airside::areaOf(A); T.F.park = {{A.park[0], A.park[1], A.park[2]}, airside::PLANES_FAR, 1, 0}; }
-static void boats(Roam& T, const double* quay) { if (!FILE_ || !quay) return; One* o = anew<One>(moored(quay, 0) + 1); open(T, o, moored(quay, o)); T.F.area = {{quay[0], quay[2], quay[1]}, MOORED[roam::tier(T)], 1, 0}; }
+static void planes(Roam& T, airport::Airport& A) { if (!FILE_) return; afar(A); One o[6]; open(T, o, apron(A, o)); T.away = T.F.gone = &A.away; T.F.area = airside::areaOf(A); T.F.park = {{A.park[0], A.park[1], A.park[2]}, airside::PLANES_FAR, 1, 0}; }
+static void boats(Roam& T, const double* quay) { if (!FILE_ || !quay) return; One* o = anew<One>(moored(quay, 0) + 1); open(T, o, moored(quay, o)); T.away = gone(quay); T.F.area = {{quay[0], quay[2], quay[1]}, MOORED[roam::tier(T)], 1, 0}; }
 }
 }
 // the file, unpacked -> whether it is one.
 EX(standsNew) int standsNew(const u8* file, u32 n) { return game::standing::opened(file, n); }
+// a flight's: what stands about, told to its traffic once that and what goes about are made; what came of taking one: { its stock design, x, y, z, which way it faces, its number } (0: it is gone, or was never there), and there again
+EX(stAbout) int stAbout(game::Street* S, game::airport::Airport* A, const double* quay, game::Movers* M) { areset(); game::standing::about(S, A, quay, M); return S->nStand; }
+EX(stTake) const double* stTake(game::Street* S, int i) { using namespace game; static double o[6]; i -= STANDING; if (!S || i < 0 || i >= S->nStand || S->stands[i].gone) return 0; const Waits& q = S->stands[i]; const double v[6] = {(double)q.stock, q.x, q.y, q.z, q.yaw, (double)(i + STANDING)}; memcpy(o, v, sizeof v); S->stood(i, true); if (q.what == STAND_HELI) S->stands[i].gone = GONE_AWAY; return o; }
+EX(stBack) void stBack(game::Street* S, int i) { if (S) S->stood(i - game::STANDING, false); }
+EX(stNear) int stNear(game::Street* S, double x, double y, double z, double ax, double az, int swims) { double d; const int i = S->standingBy({x, y, z}, {ax, 0, az}, game::AT_HAND, swims != 0, d); return i < 0 ? -1 : game::STANDING + i; } // (tests: which someone at x, y, z, looking along ax, az, can get into)
+EX(stSay) const double* stSay(const game::Street* S, int i) { static double o[7]; if (i < 0 || i >= S->nStand) return 0; const game::Waits& q = S->stands[i]; const double v[7] = {(double)q.what, (double)q.stock, (double)q.gone, q.x, q.y, q.z, q.yaw}; memcpy(o, v, sizeof v); return o; } // (tests)
 // for a test: how many planes and their triangles, how far the lowest of them is off the apron, then the boats', and how far the lowest is under the water
 EX(standsSay) double* standsSay(game::airport::Airport* A, const double* quay) {
   using namespace game; using namespace game::standing; double* o = azero<double>(6); if (!FILE_) return o; One* L = anew<One>(moored(quay, 0) + 7);

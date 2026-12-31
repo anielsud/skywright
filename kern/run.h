@@ -79,7 +79,7 @@ struct Sortie {
 #define N_(n) double n;
   RN_NUMS(N_)
 #undef N_
-  border::Border* B; Mixer* M; Pace* P; Govern Q; Job job[64]; int nJob, atJob; Timer timer[32]; int nTimer; double last, at, was, best, stat[STATS], how[8]; bool rode, stays, armed, seen, hinted, mendHinted, reasonsTold; char cfg[TEXT], names[TEXT / 2], title[96], outcome[24];
+  border::Border* B; Mixer* M; Pace* P; Govern Q; Job job[64]; int nJob, atJob; Timer timer[32]; int nTimer; double last, at, was, best, stat[STATS], how[8]; int rode; /* (the kinds got into on this flight, a bit each: told once how it goes) */ bool glides, stays, armed, seen, hinted, mendHinted, reasonsTold; char cfg[TEXT], names[TEXT / 2], title[96], outcome[24];
   Feats feats; double dead, still, ground, boat, damaged; void* going; // (of the vehicle, as the last frame left it; going: what steps the flight there is: step.h)
 
   // ---- small things
@@ -116,7 +116,7 @@ struct Sortie {
   void go() { state = LOADING; tiers(); todo(MAKE); }
   // the place is there, and what flies in it: begun, the loading screen still up. kind: vehicleKind.js KINDS; real: 0 Arcade, 1 Pilot, 2 Simulator; stands: it stands on wheels, skids or water; hint: what its kind is told first (T_HINT's words)
   void made(double now, double k, double r) {
-    B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = sky = leaps = far_ = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; stays = false; /* (stays: whoever flies it can't get out, step.h shut: not offered) */ near_ = mends = spot = lent = pick = 0; rode = false; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0; bolt = __builtin_nan("");
+    B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = sky = leaps = far_ = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; stays = false; /* (stays: whoever flies it can't get out, step.h shut: not offered) */ near_ = mends = spot = lent = pick = 0; rode = 0; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0; bolt = __builtin_nan("");
     for (double& s : stat) s = 0; stat[7] = __builtin_nan(""); title[0] = outcome[0] = 0; if (k == 4 || k == 5 || k == 3 || k == 2) later(now, 1500, T_HINT, k, r); else if (k == 1) later(now, 1500, T_HINT, k, r); feats.begin();
   }
   void failed(const char* s) { leave(false); /* (its loading screen up: a file of the ground that can't be used) */ state = HANGAR; begun = 0; B->tellText(Tell::failed, s); }
@@ -171,7 +171,7 @@ struct Sortie {
   // what TAKE or SWAP came to: another vehicle is the one you are in now. ok: it is (else: it couldn't be); k: its kind; code: the taken one's design, as the others in a session are told it, 0: it is the one you came with; then: IN_ or BRING
   void ride(double now, bool ok, double k, const char* code, int then) { const bool own = !code || !*code;
     if (!ok) { black = 0; put_(1, "It won't start!"); return; } const bool first = !own && then == IN_; kind = k; stallWarn = k == 0; boat = k == 5; lent = !own; over = near_ = mends = spot = leaps = far_ = dead = damaged = 0; still = ground = 1; B->tellText(Tell::ride, own ? "" : code, k, own, 0);
-    todo(then); if (then == IN_) later(now, 300, T_LIGHT); if (first && !rode) { rode = true; later(now, 1500, T_HINT, k, real); }
+    todo(then); if (then == IN_) later(now, 300, T_LIGHT); if (first && !(rode >> (int)k & 1)) { rode |= 1 << (int)k; later(now, 1500, T_HINT, k, real); }
   }
   void put_(int how, const char* s) { B->tellText(Tell::put, s, how, 0, 0); }
   void stepped(bool isOut) { foot = isOut; if (isOut) { hinted = true; say("onFoot"); } noted("foot", isOut ? "out" : "in"); aboutFoot(isOut ? "out" : "in", isOut ? -1 : walked, -1); }
@@ -209,7 +209,7 @@ struct Sortie {
     for (int i = 0; i < nTimer; i++) {
       if (timer[i].at > t) continue; const Timer x = timer[i]; for (int k = i + 1; k < nTimer; k++) timer[k - 1] = timer[k]; nTimer--; i--;
       switch (x.what) {
-        case T_HINT: { static const char* H[] = {"", "hint.heli", "hint.rocket", "hint.car", "hint.bike", "hint.boat"}; say(H[(int)x.a], x.b); break; }
+        case T_HINT: { if (x.a == 0 && glides) { say("glider"); break; } static const char* H[] = {"hint.plane", "hint.heli", "hint.rocket", "hint.car", "hint.bike", "hint.boat"}; say(H[(int)x.a], x.b); break; }
         case T_CREDIT: say("credit"); break;
         case T_PARK: say("park"); break;
         case T_BLACK: todo((int)x.a); later(t, 0, T_LIGHT); break;

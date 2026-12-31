@@ -95,7 +95,7 @@ static int building(Airside& T, const airport::Mesh& M, double x, double y, doub
 }
 // the parked planes' stand-ins, near the terminal and far from it: one mesh, drawn in either
 static void planes(Airside& T) {
-  const int k = building(T, T.A->planes, 0, 0, 0, AS_MID), s = wear(T, WALLS); if (k < 0) return; const u32 m = T.items.p[k].mesh; const int f = T.add(ONE, m, T.draw(m, T.wearing(s), T.how(s, UNIT)), UNIT); T.items.p[f].form = AS_FAR; const double* c = T.A->park; T.F.park = {{c[0], c[1], c[2]}, PLANES_FAR, 1, T.F.park.far};
+  const int k = building(T, T.A->planes, 0, 0, 0, AS_MID), s = wear(T, WALLS); if (k < 0) return; const u32 m = T.items.p[k].mesh; const int f = T.add(ONE, m, T.draw(m, T.wearing(s), T.how(s, UNIT)), UNIT); T.items.p[f].form = AS_FAR; const double* c = T.A->park; T.F.park = {{c[0], c[1], c[2]}, PLANES_FAR, 1, T.F.park.far}; T.F.gone = &T.A->away;
 }
 
 // ---- its lamps

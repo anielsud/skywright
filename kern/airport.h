@@ -23,7 +23,7 @@ struct Own { static constexpr int PARTS = 6, KINDS = 4; int real, nMore, nRuns; 
 // near: the buildings and all that stands round them; far: what of it is seen from afar; planes: the parked ones' stand-ins, end to end (apParked); radar: its aerial; lamps: the kit's (places, colours), and the apron's light masts'
 struct Airport {
   Row<Panel> panels; Row<Face> faces; Row<Sign> signs; Mesh near, far, planes, radar, more[Own::PARTS]; Flat edge, blast, chain, road, face, paved[Own::KINDS], lines; Row<float> blue, green, rabbit; Row<float> lampP, lampC, mastP, mastC; Row<double> segs, solids, way; double picH; uptr OUT[64];
-  double y, len, wide, at[2], turns[3], beacon[3], board[6], park[3]; Way way_[2]; i32 real, nMore, nRw; char ends[2][2][4], title[96]; // (the runways: how high, long and wide, where each is across, what is written at its near end and its far one; where the radar and the beacon are, the name board, how big and which way it looks, the parked planes' middle; the board's words)
+  double y, len, wide, at[2], turns[3], beacon[3], board[6], park[3]; Way way_[2]; double away; /* (which of the parked planes are gone, a bit each: standing.h) */ i32 real, nMore, nRw; char ends[2][2][4], title[96]; // (the runways: how high, long and wide, where each is across, what is written at its near end and its far one; where the radar and the beacon are, the name board, how big and which way it looks, the parked planes' middle; the board's words)
 }; OF_PLACE(Airport, theAir)
 #define APB ::game::airport::theAir()
 static constexpr double PX = 96, PIC_W = 2048, FT = 0.3048, SIGN_H = 1;
