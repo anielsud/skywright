@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.597.0', items: [
+    "The Lauterbrunnen valley looks real now: sharp photos of the ground, thousands of houses in their true shapes with shutters and flowers, rocky cliffs, and rivers that run in their own beds!",
+  ] },
   { v: '1.596.0', items: [
     "There is a race track in New York! Pick a car, start at the race track and wait for the lights to go out. Choose the Grand Prix lap, the short lap or the muddy rallycross lap, and get your best time on the big screen.",
   ] },

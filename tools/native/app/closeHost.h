@@ -15,7 +15,7 @@ struct CloseHost {
     static constexpr int PX = 1024, LEVELS = 9; // (src/nearPhoto.js)
     struct Opened { int i, j; std::vector<uint8_t> b; }; struct Shared { std::mutex lock; std::vector<Opened> in; }; // (what the threads hand back: theirs too, so one that ends after the World is no harm)
     std::shared_ptr<Shared> S; void* w = nullptr; int N = 0; bool etc2 = false; uint32_t tex = 0, puts = 0, lost = 0; std::string dir; std::map<std::pair<int, int>, std::vector<uint8_t>> ready; uint64_t gen = 0;
-    static bool has(const std::string& id) { return id == "canyon"; } // (src/nearPhoto.js PLACES)
+    static bool has(const std::string& id) { return id == "canyon" || id == "lauterbrunnen"; } // (src/nearPhoto.js PLACES)
     void open(const std::string& id, int tier, uint32_t flags, uint32_t big) {
         if (!has(id)) return; etc2 = (flags & SG_CAP_ETC2) != 0; N = game_npAcross(tier, int(big), etc2); S = std::make_shared<Shared>(); dir = "assets/real/" + id + "/"; const uint64_t mine = ++gen;
         fileGet((dir + "photo.json").c_str(), 4, [this, mine](int state, std::vector<uint8_t>&& b) { if (gen != mine) return; if (state == sky::FILE_CAME) w = game_npNew(b.data(), uint32_t(b.size()), N); if (!w) lost++; });

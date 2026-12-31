@@ -151,6 +151,8 @@ Ground textures in `tex/` are CC0 from [Poly Haven](https://polyhaven.com) (aeri
 
 Road surfaces in `tex/roads/` are CC0 from [ambientCG](https://ambientcg.com) (Asphalt015, Asphalt026C's crack pattern, Gravel023), packed by `tools/roads/bake_textures.py`; the markings are drawn by `src/roadSurface.js` to each region's rules (Swiss VSS, US MUTCD).
 
+The grain of open land near by, `tex/roads/land_d.jpg`, is made by `tools/roads/bake_land.py` from CC0 Poly Haven photographs (marble_cliff_04, marble_cliff_05, grass_ground).
+
 The city lots' paving `tex/lots_d.webp` is made by `tools/gfx/bake_lots.py` from those ambientCG road textures and Poly Haven's aerial_grass_rock (all CC0).
 The race circuit's surface `tex/track_d.webp`, `track_n.webp` and `track_m.webp` are made by `tools/bake/track_pictures.py` from Poly Haven's asphalt_pit_lane, red_dirt_mud_01, gravel_floor_02 and granular_concrete (all CC0).
 
@@ -160,6 +162,7 @@ The sky's atmosphere model (Rayleigh/Mie/ozone coefficients, single scattering i
 The Moon (`assets/moon/moon_256.jpg`, `src/moon.js`): the near side, re-projected face-on, from the [NASA Scientific Visualization Studio CGI Moon Kit](https://svs.gsfc.nasa.gov/4720) colour map (`lroc_color_poles_1k.jpg`, built from Lunar Reconnaissance Orbiter LROC WAC mosaics) by `tools/moon/bake.py`; NASA, public domain, credited anyway. Its phase is today's real one.
 Real-world locations (`assets/real/`, baked by `tools/realworld/bake.py`):
 - Satellite imagery (Jungfrau Region and Bora Bora; at all four places, the land past the baked squares, streamed while flying by `src/geostream.js` from EOX's tile service): [Sentinel-2 cloudless](https://s2maps.eu) 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Shadows lifted and colours graded for the game.
+- Aerial imagery and houses (the Lauterbrunnen valley): SWISSIMAGE (`tools/realworld/phototiles.py`: shadows and glare taken out) and swissBUILDINGS3D (`tools/realworld/swissgml.py`, `swisshomes.py`: the houses' own roofs and walls, windows and wood made up), ©[swisstopo](https://www.swisstopo.admin.ch), the Federal Office of Topography, open government data, free to use with the source named.
 - Aerial imagery (Grand Canyon): [NAIP](https://www.fsa.usda.gov/programs-and-services/aerial-photography/imagery-programs/naip-imagery/) (USDA Farm Service Agency, National Agriculture Imagery Program) via the USGS [National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map) NAIP ImageServer, public domain; credited anyway. Shadows lifted for the game; the forest mask comes from its colours.
 - Aerial imagery (New York): [USGS The National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map) "Imagery Only" tile cache (mostly USDA NAIP), public domain.
 - Trees of the yards (New York): the city's 2017 land cover (NYC Open Data he6d-2qns); of the towns round it: [High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/) by Meta and World Resources Institute, 2024 (CC BY 4.0), made into places for trees (`tools/bake/yardtrees.py`)

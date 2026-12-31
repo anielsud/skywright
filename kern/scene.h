@@ -14,7 +14,7 @@ static void p_now(OnePlace*) {}
 #endif
 static void goTo(OnePlace* p); static OnePlace* placeNow(); static OnePlace* placeId(OnePlace* p);
 static void turnTo(OnePlace* p) { if (placeNow() == p) return; goTo(p); p_now(placeId(p)); }
-namespace soil { enum : int { ALBEDO, NORMAL, SHADED, FAR, COVER, NEAR, ASPHALT, GRAVEL, SLABS, PICS, BLANK = PICS, STREETS, ALL_PICS }; enum : int { SWISS, AMERICAN, FRENCH }; } // (BLANK: one white dot; STREETS: a city's under their lamps, stage.h)
+namespace soil { enum : int { ALBEDO, NORMAL, SHADED, FAR, COVER, NEAR, ASPHALT, GRAVEL, SLABS, TURF, PICS, BLANK = PICS, STREETS, ALL_PICS }; enum : int { SWISS, AMERICAN, FRENCH }; } // (BLANK: one white dot; STREETS: a city's under their lamps, stage.h)
 struct Tiled { i32 i, j, set; double no; }; // (an outer tile: which, its set; no: which time it was built)
 struct Ground;
 struct Soil {
@@ -24,12 +24,13 @@ struct Soil {
   double lamp, close, seen, region, city, desert; // (the street lamps; the shadow drawn on what isn't the core or the patch; the World is to be seen; where it is)
   double window, air, home, stays; // (where the squares are drawn, window.h, 0 none; the frame's air; the World's place, here.h; it outlives the flight)
   double weather, high, ratio; // (its weather, weather.h: the lamps by the hour, 0 none; the picture's height and how many of its pixels are one of the page's: points)
-  double track; // (its race circuit, track.h; 0: none)
   double wreck, folk, awnings; // (what has been knocked down there, wreck.h, 0 nothing yet; its people's habits and how far off, squared, a city's awnings are painted: facade.h)
+  double track; // (its race circuit, track.h; 0: none)
   u32 pic[soil::PICS][2]; // (each: the texture, how it is read; 0: not there yet)
   // its own: the tiles, by which their meshes and maps are kept while no layer draws them (rest: that layer's Land)
   Row<Tiled> tiles; Ground* rest; i32 made; // (made: what doesn't change is filled in: placeSoil.h)
 };
+static_assert(__builtin_offsetof(Soil, pic) == 193 * 8, "src/soilK.js SOIL_PICS and tools/test/node/soilfill.mjs NUMS say where the pictures are");
 static const WeatherNums* skyOf(const Soil* s) { const Weather* w = s ? (const Weather*)(uptr)s->weather : 0; return w ? &w->s : 0; }
 struct Ground : land::Land { Stage* S; Soil* of; CloseUp* near; i32 which, seen, layer; }; // (near: the square round the camera it draws, which of the two; seen: as it was put there last)
 
@@ -66,11 +67,11 @@ struct Skins {
   int four(float a = 0, float b = 0, float c = 0, float d = 0) { const float v[4] = {a, b, c, d}; for (int k = OWN; k < at; k++) if (!differ(L.now + k * 4, v, 4)) return k; memcpy(L.now + at * 4, v, 16); return at++; }
   int four(const float* v, int n) { return four(v[0], v[1], v[2], n > 3 ? v[3] : 0); }
   struct Nums { i32 n[24]; int c = 0; Nums() { for (i32& k : n) k = -1; } void add(int r) { n[c++] = r; } };
-  int put(int kind, const Nums& N, int band, const int* pic, int np, float slope = 0, float step = 0) { land::Skin k; memset(&k, 0, sizeof k); k.kind = kind; k.band = band; memcpy(k.num, N.n, sizeof k.num); for (int q = 0; q < 6; q++) k.pic[q] = q < np ? pic[q] : -1; k.slope = slope; k.step = step; L.skins.push(k); return L.skins.n - 1; }
+  int put(int kind, const Nums& N, int band, const int* pic, int np, float slope = 0, float step = 0) { land::Skin k; memset(&k, 0, sizeof k); k.kind = kind; k.band = band; memcpy(k.num, N.n, sizeof k.num); for (int q = 0; q < 7; q++) k.pic[q] = q < np ? pic[q] : -1; k.slope = slope; k.step = step; L.skins.push(k); return L.skins.n - 1; }
   // the photographed ground; skip: which row says what is left out (0: nothing is); a tile's place and maps are its own
   int terrain(int kind, int tile, int skip = 0) {
     Nums N; N.add(four()); N.add(tile ? tile : four()); N.add(tile ? SHADE : NO_SHADE); N.add(skip ? skip : four(1e9f, 1e9f, -1e9f, -1e9f)); N.add(four(1e9f, 1e9f, -1e9f, -1e9f)); N.add(four(1e9f, -1e9f)); /* (no tunnel is cut in it) */ N.add(FARS); N.add(tile ? COVERS : four()); N.add(WINDOW); for (int k = 0; k < 14; k++) N.add(PHOTO + k);
-    static const int A[6] = {so::ALBEDO, so::NORMAL, so::SHADED, so::FAR, so::COVER, so::NEAR}, T[6] = {so::BLANK, so::BLANK, so::BLANK, so::FAR, so::BLANK, so::NEAR}; return put(kind, N, ROCKS, tile ? A : T, 6);
+    static const int A[7] = {so::ALBEDO, so::NORMAL, so::SHADED, so::FAR, so::COVER, so::NEAR, so::TURF}, T[7] = {so::BLANK, so::BLANK, so::BLANK, so::FAR, so::BLANK, so::NEAR, so::TURF}; return put(kind, N, ROCKS, tile ? A : T, 7);
   }
   // the airport's own road (how rough its light a corner is: the pixel's own is 0.96 off the wheels' tracks, 0.84 on them)
   int tarmac() {
@@ -112,7 +113,7 @@ static void reachOf(double& near, double& far); // (how near a square is fine, h
 static void soilTo(Sheets& H, const Soil& s, u32 lots, u32 howLots, bool ledged, const double* close) { // (ledged: the place's real ledges are in the squares: the painted ones at their share)
   Sheets::Feed& f = H.now; float* const to[16] = {f.sun, f.cliff, f.wb, f.hiR, f.rock[0], f.rock[1], f.rock[2], f.rock[3], f.rock[4], f.rock[5], f.rock[6], f.rock[7], f.rock[8], f.sat, f.farR, f.cover}; for (int k = 0; k < 16; k++) ground::row(to[k], k < 14 ? s.ground[k] : k == 14 ? s.far : s.cover);
   if (const Air* A = (const Air*)(uptr)s.air) for (int e = 0; e < 3; e++) f.wb[e] = (float)(s.ground[2][e] * A->wb[e]); double near, far; reachOf(near, far); f.fade[0] = (float)(far * 0.4); f.fade[1] = (float)(1 / (far * 0.45)); f.fade[2] = (float)(near * 0.7); f.fade[3] = (float)(1 / (near * 0.22)); f.light[0] = (float)s.lamp;
-  memcpy(f.hi, s.pic[soil::NEAR], 8); memcpy(f.far, s.pic[soil::FAR], 8); memcpy(f.land, s.pic[soil::COVER], 8); f.grain[0] = s.pic[soil::ASPHALT][0]; f.grain[1] = s.pic[soil::ASPHALT][1] & (aniso(1) - 1); f.pave[0] = lots; f.pave[1] = lots ? howLots : 0; memcpy(f.gravel, s.pic[soil::GRAVEL], 8); memcpy(f.slabs, s.pic[soil::SLABS], 8); memcpy(f.shade, s.pic[s.pic[soil::SHADED][0] ? soil::SHADED : soil::ASPHALT], 8); for (int k = 0; k < 10; k++) ground::row(f.bands[k], s.bands[k]); for (int k = 0; k < 3; k++) f.hills[k] = (float)s.shade[k]; f.hills[3] = s.pic[soil::SHADED][0] ? (float)s.tile[3] : 0; f.light[1] = s.city == 0; f.light[2] = s.desert != 0; f.light[3] = (int)s.region == soil::FRENCH; if (ledged) f.rock[ground::G_LEDGE - ground::G_ROCK][1] *= ground::PAINTED; f.close[0] = (u32)close[0]; f.close[1] = (u32)close[1]; for (int k = 0; k < 4; k++) f.closeR[k] = (float)close[2 + k]; f.closeK = (float)close[6]; f.wet = (float)wxWet((const Weather*)(uptr)s.weather);
+  memcpy(f.hi, s.pic[soil::NEAR], 8); memcpy(f.far, s.pic[soil::FAR], 8); memcpy(f.land, s.pic[soil::COVER], 8); f.grain[0] = s.pic[soil::ASPHALT][0]; f.grain[1] = s.pic[soil::ASPHALT][1] & (aniso(1) - 1); f.pave[0] = lots; f.pave[1] = lots ? howLots : 0; memcpy(f.gravel, s.pic[soil::GRAVEL], 8); memcpy(f.slabs, s.pic[soil::SLABS], 8); f.turf[0] = s.pic[soil::TURF][0]; f.turf[1] = s.pic[soil::TURF][1] & (aniso(1) - 1); memcpy(f.shade, s.pic[s.pic[soil::SHADED][0] ? soil::SHADED : soil::ASPHALT], 8); for (int k = 0; k < 10; k++) ground::row(f.bands[k], s.bands[k]); for (int k = 0; k < 3; k++) f.hills[k] = (float)s.shade[k]; f.hills[3] = s.pic[soil::SHADED][0] ? (float)s.tile[3] : 0; f.light[1] = s.city == 0; f.light[2] = s.desert != 0; f.light[3] = (int)s.region == soil::FRENCH; if (ledged) f.rock[ground::G_LEDGE - ground::G_ROCK][1] *= ground::PAINTED; f.close[0] = (u32)close[0]; f.close[1] = (u32)close[1]; for (int k = 0; k < 4; k++) f.closeR[k] = (float)close[2 + k]; f.closeK = (float)close[6]; f.wet = (float)wxWet((const Weather*)(uptr)s.weather);
 }
 // the far land of a desert (farland.h), from the same: the photographs' numbers and the rock's, the far one's place, the layers' colours; the photographs once both are there
 static void farSoil(FarLand& F) {

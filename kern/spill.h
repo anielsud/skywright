@@ -56,7 +56,15 @@ static void fall(const double* f, int k) { // f: x, z, search radius, the drop s
   for (int e = 0; e < 3; e++) { const double a = m * 2.1 + e * 2.09, o = r * 0.35; float* q = R.puff.add(4); q[0] = s.bx + fcos(a) * o + s.dx * r * 0.2; q[1] = s.by + r * (0.35 + 0.2 * e); q[2] = s.bz + fsin(a) * o + s.dz * r * 0.2; q[3] = r * (1 - 0.15 * e) + e * 0.001; }
   float* q = R.at.add(10); const double v[10] = {(double)k, s.tx, s.ty, s.tz, s.bx, s.by, s.bz, s.dx, s.dz, drop}; for (int e = 0; e < 10; e++) q[e] = v[e];
 }
+// a river in the bed that was cut for it (tools/realworld/rivers.py): n of { x, z, the water's height (-999: the ground's), half its width }. Its edges go a little way into the banks
+static void bed(const double* p, int n) {
+  double along = 0; for (int i = 0; i < n; i++) {
+    const double *a = p + (i ? i - 1 : 0) * 4, *b = p + (i + 1 < n ? i + 1 : n - 1) * 4, *o = p + i * 4; const double dx = b[0] - a[0], dz = b[1] - a[1]; double l = hyp2(dx, dz); if (l == 0) l = 1; if (i) along += hyp2(o[0] - o[-4], o[1] - o[-3]);
+    const double y = o[2] < -900 ? h(o[0], o[1]) + 0.5 : o[2]; const u32 e = R.pos.n / 3; for (int k = -1; k <= 1; k += 2) { float* q = R.pos.add(3); q[0] = o[0]; q[1] = y; q[2] = o[1]; q = R.st.add(4); q[0] = k; q[1] = along; q[2] = lo(0.5, hi(0, (a[2] - b[2]) / l)); q[3] = o[3] + 0.4; q = R.dir.add(2); q[0] = -dz / l; q[1] = dx / l; }
+    if (i) { u32* q = R.idx.add(6); const u32 v[6] = {e - 2, e, e - 1, e - 1, e, e + 1}; for (int k = 0; k < 6; k++) q[k] = v[k]; }
+  }
+}
 // streams: n of them, each half its width then its points (x, z), up to end[k]: rivers first (what is drawn first at a lower level); falls: n of them, 5 numbers each. What they come to is in R
-static void streams(const double* A, const i32* end, int n) { R = {}; for (int big = 1; big >= 0; big--) { for (int k = 0; k < n; k++) { const int from = k ? end[k - 1] : 0, m = (end[k] - from - 1) / 2; const double* p = A + from; if (m > 1 && (p[0] >= 5) == (big == 1)) stream(p[0], p + 1, m); } if (big) R.nRiver = R.idx.n; } }
+static void streams(const double* A, const i32* end, int n, const double* B, const i32* bend, int nb) { R = {}; for (int k = 0; k < nb; k++) { const int from = k ? bend[k - 1] : 0; bed(B + from, (bend[k] - from) / 4); } for (int big = 1; big >= 0; big--) { for (int k = 0; k < n; k++) { const int from = k ? end[k - 1] : 0, m = (end[k] - from - 1) / 2; const double* p = A + from; if (m > 1 && (p[0] >= 5) == (big == 1) && !(big && nb)) stream(p[0], p + 1, m); } if (big) R.nRiver = R.idx.n; } }
 static void falls(const double* A, int n) { R = {}; for (int k = 0; k < n; k++) fall(A + k * 5, k); }
 }
