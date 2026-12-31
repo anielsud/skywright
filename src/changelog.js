@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.564.0', items: [
+    "The Verrazzano Bridge now hangs from its cables all the way to the shore, with nothing underneath.",
+  ] },
   { v: '1.563.0', items: [
     "Get out, walk up to a parked car and drive it away! Look for the ordinary sedans. Your own vehicle waits where you left it.",
   ] },
