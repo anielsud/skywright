@@ -10,7 +10,7 @@
 // Each instance is one tree: the two captured views nearest the actual view (in the tree's own frame) picked in the vertex
 // stage and blended, so a tree turns as it is passed and never snaps from one picture to the next (#878). The second's
 // share, s, is 0 where the second and third nearest tie and 0.5 where the first and second do: nothing jumps where they
-// swap. The star's spokes are as long as the tree reaches that way in those views (the support table, tSup), the corners
+// swap. The outline changes over near that point only (OUTLINE), in dots: the rest of the time it is the nearest view's, clean. The star's spokes are as long as the tree reaches that way in those views (the support table, tSup), the corners
 // blended as the pictures are; lit with the captured normals like the models. N (views per axis) is the tier's (src/flora.js TIER oct: Low 4, Medium 6, High and Ultra 8), the parameter
 // views: the atlas and the support table are laid out by it. IMP_K 8, SMALL_FAR 2500 m: written in as numbers.
 //
@@ -27,7 +27,7 @@
 // PARAMETERS
 //   map, tImpN samplers: the atlas's albedo (sRGB) and normals, mipmapped; tSup sampler: the support table (RGBA8,
 //   IMP_K x variants x N x N, texelFetch); impVar sampler: per variant (cell x, cell y, bounding radius, centre height),
-//   RGBA32F; imp float4 (uLoCut, uBand, uSolid.x, uSolid.y); dims float2 (uDims: the atlas in cells); transl float; views float (N);
+//   RGBA32F; imp float4 (uLoCut, uBand, uSolid.x, uSolid.y); dims float2 (uDims: the atlas in cells); transl float; views float2 (N, the bounding radius of the place's usual tree);
 //   tShadow + tsh (the terrain's sun shadow, as veg_low); rough float2; seen float2 (every tree is there
 //   within the first, m, none past the second: kern/grove.h far); gGlobals (the frame-wide values: SG_GLOBALS 1)
 
@@ -57,7 +57,7 @@ material {
         { type : float4, name : imp, precision : high },
         { type : float2, name : dims, precision : high },
         { type : float, name : transl, precision : high },
-        { type : float, name : views, precision : high },
+        { type : float2, name : views, precision : high },
         { type : float4, name : tsh, precision : high },
         { type : float2, name : rough, precision : high },
         { type : float2, name : seen, precision : high },
@@ -80,6 +80,7 @@ vertex {
 
     /* the billboard's plane (bxo, byo: in the tree's frame) to captured view fa's */
     mat2 toView(vec2 fa, float N, vec3 bxo, vec3 byo) { vec3 fx, fy; frameBasis(hemiOctDec(fa / (N - 1.0) * 2.0 - 1.0), fx, fy); return mat2(dot(bxo, fx), dot(bxo, fy), dot(byo, fx), dot(byo, fy)); }
+    const float OUTLINE = 0.4; /* (the fragment stage's) */
     /* the end of spoke k (8: the middle) of a view's star, on the billboard */
     vec2 spokeEnd(int k, int row, mat2 L, float cDist, float longer) {
         if (k > 7) return vec2(0.0);
@@ -98,11 +99,11 @@ vertex {
         highp vec4 P = materialParams.imp; /* (uLoCut, uBand, uSolid) */
         highp vec3 cam = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
         /* LEAN_VERT_GLSL */
-        float N = materialParams.views; int Ni = int(N + 0.5);
+        float N = materialParams.views.x; int Ni = int(N + 0.5);
         vec4 vr = texelFetch(materialParams_impVar, ivec2(int(iData.x + 0.5), 0), 0);
         /* how much of it there is: nothing past the distance it is seen from, all of it nearer than 0.87 of that (kern/grove.h far) */
         highp vec2 S_ = materialParams.seen; highp float sR = iData.z > 0.0 ? min(iData.z * S_.x, S_.y) : S_.y; if (iData.w > 0.0) sR = min(sR, iData.w);
-        highp float cut = P.x * (iPos.w < 0.0 ? 0.55 : 1.0); /* (the small things' pictures begin nearer: kern/grove.h SMALL_CUT) */
+        highp float cut = P.x * (iPos.w < 0.0 ? 0.55 : clamp(abs(vr.z) * iPos.w / materialParams.views.y, 0.6, 1.6)); /* (a tall tree's picture begins farther off, a low one's nearer: kern/grove.h tallness) */
         highp float sD = distance(cam, iPos.xyz); float sc = abs(iPos.w) * (1.0 - smoothstep(0.87 * sR, sR, sD)), R = abs(vr.z) * sc; /* (vr.z below 0: a stone, which no light comes through) */
         vec2 wood = woodFar(sD, S_.x); highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc * wood.y, 0.0);
         highp vec3 toCam = cam - C; highp float cDist = length(toCam); vec3 vw = toCam / max(cDist, 1e-3);
@@ -132,7 +133,12 @@ vertex {
                 mat2 L2 = toView(v2.xy, N, bxo, byo);
                 /* its spoke that points the same way: seen from above, neighbouring views are turned a quarter or a half from each other */
                 int k2 = impK > 7 ? 8 : (impK + int(floor(atan(L1[0].x * L2[0].y - L1[0].y * L2[0].x, dot(L1[0], L2[0])) / 0.785398 + 0.5)) + 8) % 8;
-                impS = mix(impS, spokeEnd(k2, row0 + int(v2.x + 0.5) * Ni + int(v2.y + 0.5), L2, cDist, position.y), s);
+                vec2 S2 = spokeEnd(k2, row0 + int(v2.x + 0.5) * Ni + int(v2.y + 0.5), L2, cDist, position.y);
+#if IMP_SOLID
+                impS = mix(impS, S2, s);
+#else
+                if (s > OUTLINE && dot(S2, S2) > dot(impS, impS)) impS = S2; /* (room for both outlines while there are two) */
+#endif
                 vec2 cell = vr.xy * N + v2.xy; vAlt = vec4((L2 * impS) * 0.5 + 0.5, cell.x + cell.y * materialParams.dims.x, s);
             }
             vL0 = (L1 * impS) * 0.5 + 0.5; vB0 = vr.xy * N + v1.xy;
@@ -161,6 +167,7 @@ fragment {
 #include "include/light_standard.glsl"
 #include "include/output.glsl"
 
+    const float OUTLINE = 0.4; /* a tree's outline is its nearest view's, and goes over to the next one's from this share of it to an even one: else most trees would have a rim of dots, most of the time */
     float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
     void material(inout MaterialInputs material) {
@@ -174,10 +181,10 @@ fragment {
         vec2 vYaw = vec2(variable_vFogB.w, variable_vTint.w);
         vec2 u0 = (getUV1() + clamp(getUV0(), 0.004, 0.996)) / materialParams.dims;
         vec4 impA = texture(materialParams_map, u0), impNa = texture(materialParams_tImpN, u0);
-        float s = variable_vAlt.w; /* (the same all over a tree) */
+        float s = variable_vAlt.w, edge = 0.5 * smoothstep(OUTLINE, 0.5, s), alpha = impA.a; /* (the same all over a tree; edge: the second view's share of the outline) */
         if (s > 0.0) { float c = floor(variable_vAlt.z + 0.5), w = materialParams.dims.x, cy = floor((c + 0.5) / w);
           vec2 u1 = (vec2(c - cy * w, cy) + clamp(variable_vAlt.xy, 0.004, 0.996)) / materialParams.dims;
-          impA = mix(impA, texture(materialParams_map, u1), s); impNa = mix(impNa, texture(materialParams_tImpN, u1), s); }
+          vec4 impB = texture(materialParams_map, u1); alpha = mix(impA.a, impB.a, edge); impA = mix(impA, impB, s); impNa = mix(impNa, texture(materialParams_tImpN, u1), s); }
 #if IMP_SOLID
         { vec3 leaf = impA.rgb / max(impA.a, 0.15); /* (the picture's clear parts are black: what is averaged in of them taken out) */
           impA.rgb = mix(vec3(0.0175, 0.0252, 0.0050), leaf, smoothstep(0.02, 0.25, impA.a)) * 0.9; }
@@ -185,12 +192,11 @@ fragment {
         impA.rgb /= max(impA.a, 0.15);
 #endif
         vec3 albedo = impA.rgb * variable_vTint.rgb; /* (as bright as the model it is a picture of, veg_low.mat: #878) */
-        float alpha = impA.a;
 #if !IMP_SOLID
         { vec2 mt = u0 * vec2(textureSize(materialParams_map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
           alpha *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28;
-          /* where only one of the two views has the tree: dots, as many as its share (a plain cut would show the nearest's outline alone, and that snaps) */
-          alpha += (0.5 - ign(gl_FragCoord.xy + 17.0)) * min(1.0, 4.0 * s); }
+          /* where only one of the two views has the tree: dots, as many as its share (a plain cut would snap from one outline to the other) */
+          alpha += (0.5 - ign(gl_FragCoord.xy + 17.0)) * min(1.0, 4.0 * edge); }
 #else
         alpha = 1.0;
 #endif

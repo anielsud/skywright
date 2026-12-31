@@ -57,7 +57,7 @@ struct Trees : Kit {
   // to all there are (each)
   u32 dress(u32 m, int as) {
     if (as == LEAFY || as == STONY) { namespace p = par::veg_low; put(m, p::transl, as == LEAFY ? 1.f : 0.f); put(m, p::rough, as == LEAFY ? 0.78f : 0.95f, 0); }
-    else if (as == STAR) { namespace p = par::octimp_low; tex(m, p::map, colour, MIPS); tex(m, p::tImpN, normal, MIPS); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct); put(m, p::rough, 0.78f, 0); }
+    else if (as == STAR) { namespace p = par::octimp_low; tex(m, p::map, colour, MIPS); tex(m, p::tImpN, normal, MIPS); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct, (float)g->usual); put(m, p::rough, 0.78f, 0); }
     else { namespace p = par::tree_far; tex(m, p::map, colour, MIPS); tex(m, p::sgInstances, pic[BLANK], LINEAR); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct); } // (its set's slot known to the renderer before a drawable with trees is given it)
     for (int k = LEAF; k <= SHADE; k++) wearPic(m, as, k); wearShade(m, as); return m;
   }
@@ -80,7 +80,7 @@ struct Trees : Kit {
       const Draw& d = V[k]; nModels += d.n; if (d.b == 1 && !detail) continue; const Plant& p = P[d.a]; Many& m = model[d.b == 2 ? nP * 2 + d.a : d.a * 2 + d.b]; if (!d.n) { if (m.set) m.count(*this, 0); continue; }
       if (!m.mi) { m.mi = dress(mi(p.stone ? mat::veg_low_rock : mat::veg_low), p.stone ? STONY : LEAFY); How w; w.cast = d.b == 1 && p.cast; m.d = draw(d.b == 2 ? p.mid : d.b ? p.near : p.far, m.mi, w); }
       m.fill(*this, d.rec, d.n, d.blk, d.nb, boxOf(d.box), VT, par::veg_low::sgInstances); } }
-    cutNow = (float)g->cut; fullNow = g->full ? (float)g->full : 1e9f; endNow = g->full ? (float)g->end : 1e9f; for (int k = 0; k < nP * 3; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0); if (!m.n || !on) continue; const int v = of(k); const bool swaps = k < nP * 2 && g->swap && g->mids >> v & 1; const float s = g->look[v].small ? (float)SMALL_CUT : 1; put(m.mi, par::veg_low::wind, (float)time, P[v].sway, swaps ? (float)g->swap : cutNow * s, swaps ? (float)(g->swap * MID_BAND) : band); }
+    cutNow = (float)g->cut; fullNow = g->full ? (float)g->full : 1e9f; endNow = g->full ? (float)g->end : 1e9f; for (int k = 0; k < nP * 3; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0); if (!m.n || !on) continue; const int v = of(k); const bool swaps = k < nP * 2 && g->swap && g->mids >> v & 1; put(m.mi, par::veg_low::wind, (float)time, P[v].sway, swaps ? (float)g->swap : cutNow, swaps ? (float)(g->swap * MID_BAND) : band); }
   }
 
   // ---- the pictures within MID_D: a drawable a square and form, shown while its band of distances reaches the square

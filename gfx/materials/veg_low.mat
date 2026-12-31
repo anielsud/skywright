@@ -18,7 +18,7 @@
 // INSTANCE RECORD (3 texels, sgInstances; the game's instanceMatrix e[] and instanceColor c[], as Flora.updateNear wrote them)
 //   t0 = (e12, e13, e14, e5)  position x, y, z; scale
 //   t1 = (e0, e8, c.r, c.g)   cos(yaw) x scale, sin(yaw) x scale; the tree's tint
-//   t2 = (c.b, from, band, 0)            the middle model (#878): from how far it is drawn, and over how much before that it comes
+//   t2 = (c.b, from, band, k)            the middle model (#878): from how far it is drawn, and over how much before that it comes
 //        in, in the dots the plain one leaves (0: from the camera on)
 // VERTEX ATTRIBUTES (game attribute -> Filament slot)
 //   position -> POSITION (FLOAT3), uv -> UV0 (FLOAT2), normal -> CUSTOM0 (FLOAT3), color -> CUSTOM1 (FLOAT3),
@@ -87,9 +87,10 @@ vertex {
         transformed += vec3(sin(W.x * 6.3 + ph), sin(W.x * 7.9 + ph * 1.3) * 0.6, cos(W.x * 5.7 + ph)) * wind * 0.06 * W.y * 4.0;
         /* the hand-off: past uLoCut the impostors draw this tree */
         highp float iDist = distance(ip, cam);
-        float fadeT = smoothstep(W.z - W.w, W.z, iDist);
+        highp float cut = W.z * (t2.w > 0.0 ? t2.w : 1.0); /* (as tall as it is: kern/grove.h tallness; 0: the grass) */
+        float fadeT = smoothstep(cut - W.w, cut, iDist);
         float come = t2.y > 0.0 ? smoothstep(t2.y - t2.z, t2.y, iDist) : 2.0;
-        if (iDist > W.z || come <= 0.0) transformed = vec3(0.0);
+        if (iDist > cut || come <= 0.0) transformed = vec3(0.0);
         /* the instance matrix: yaw x scale (columns (e0, 0, -e8), (0, e5, 0), (e8, 0, e0)) */
         highp float e0 = t1.x, e8 = t1.y, e5 = t0.w;
         highp vec3 wp = ip + vec3(e0 * transformed.x + e8 * transformed.z, e5 * transformed.y, -e8 * transformed.x + e0 * transformed.z);
