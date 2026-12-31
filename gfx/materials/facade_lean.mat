@@ -406,7 +406,7 @@ fragment {
         float tw = mix(tN_, tS, pf) + glass * wm;
         vec3 alb = t.rgb * mix(vec3(1.0), tint, min(tw, 1.0));
 #if LEAN_ROOMS
-#if LEAN_GF
+#if LEAN_GF && LEAN_NEAR
 #else
         /* (#642 High looks: each window's room a little warmer, cooler, greener or paler, by its hash: with the mirror, eight rooms a
            code instead of one; the coated glass and the far blend as before) */
@@ -516,7 +516,7 @@ fragment {
         }
 #endif
 #if LEAN_ROOMS
-#if LEAN_GF
+#if LEAN_GF && LEAN_NEAR
 #else
         Gw *= mix(1.0, 0.6, rmK);
 #endif
@@ -526,7 +526,7 @@ fragment {
         emis += shD;
 #endif
 #if LEAN_ROOMS
-#if LEAN_GF
+#if LEAN_GF && LEAN_NEAR
 #else
         emis += wm * rmD;
 #endif
@@ -558,10 +558,11 @@ fragment {
         /* (#642 Medium content: above Low a window's texels are its room, src/gfx/layers/leanAtlas.js LEAN_ROOM; a lit room shows
            it, the lamp times its picture (x 1.7, chosen by looking at the shops at dusk against Classic Medium), the
            lamp alone where a bay is under about 2 pixels (pf: the far blend) and on the coated glass, as before) */
-#if LEAN_GF
+#if LEAN_GF && LEAN_NEAR
         vec3 roomL = mix(min(t.rgb * 1.7, vec3(1.2)), vec3(1.0), max(pf, glass));
 #else
-        vec3 roomL = mix(min(t.rgb * rmT * 1.7, vec3(1.2)), vec3(1.0), max(pf, glass));
+        /* (a shop's inside is baked as dark as it is behind its glass by day: kern/atlas.cpp SHOP_DAY) */
+        vec3 roomL = mix(min(t.rgb * rmT * (LEAN_GF == 1 ? mix(1.7, 4.2, step(variable_vWin.g, -1.5)) : 1.7), vec3(1.2)), vec3(1.0), max(pf, glass));
 #endif
 #if LEAN_GF && LEAN_NEAR
         /* (#642 High looks: a shop's window near, its room lit by its lamps, Classic's room light: alb x ao x lamp x fall-off x the
