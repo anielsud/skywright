@@ -33,5 +33,5 @@ EX(rcNames) const char* rcNames(int type) { const game::roadcar::Spec* s = game:
 // that car a parked one again, where the vehicle d, n stands now. Not one in pieces, sunk, on its side or off the ground: that is just gone
 EX(rcPut) int rcPut(game::Street* S, int type, int colour, double* d, const i32* n) {
   using namespace game; if (!S) return 0; const Vehicle A = vehicleAt(d, n); const Head& h = A.h; const Qt q = {h.qx, h.qy, h.qz, h.qw}; const V3 up = rot({0, 1, 0}, q), f = rot({0, 0, -1}, q); const roadcar::Spec* s = roadcar::spec(type); int model = -1; for (int k = 0; k < S->nm; k++) if (S->kinds[k] == type) model = k; if (model < 0 || !s || h.dead != 0 || h.drowned != 0 || h.onGround == 0 || up.y < 0.8) return 0;
-  Parked p = {h.xx, h.xy, h.xz, 0, 0, (double)model, 0, 0, 0}; const V3 o = V(h, x) - rot(V(h, com), q); p.x = o.x; p.z = o.z; p.y = o.y - s->rest + 0.03; const double l = hyp2(f.x, f.z); p.s = -f.x / l; p.c = -f.z / l; cars::painted(&p.r, colour); S->park(p); return 1;
+  Parked p = {h.xx, h.xy, h.xz, 0, 0, (double)model, 0, 0, 0, 0, 0}; const V3 o = V(h, x) - rot(V(h, com), q); p.x = o.x; p.z = o.z; p.y = o.y - s->rest + 0.03; const double l = hyp2(f.x, f.z); p.s = -f.x / l; p.c = -f.z / l; cars::painted(&p.r, colour); S->park(p); return 1;
 }

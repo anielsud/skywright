@@ -128,6 +128,7 @@ async def main(a):
                     await stream_round(cdp, r, near, a.wait, a.later)
                     await lift_view(cdp, r)
                     if r.get('eval'): print(json.dumps({'pose': r['name'], 'eval': await cdp.js(r['eval'], timeout=60)}), flush=True)  # (a pose's own probe of the page, after the world has streamed in)
+                    await cdp.js(f"(() => {{ const F = {S}.F, v = F?.traffic?.vehicles; if (!v) return; for (let i = 0; i < 3; i++) v.update(1 / 30, {S}.rig.cam.position); }})()"); await asyncio.sleep(.4)  # (paused, the traffic doesn't follow the camera: the parked cars near it)
                     shot = await cdp.send('Page.captureScreenshot', format='png')
                     out = a.out if len(poses) == 1 else os.path.join(a.out, r['name'] + '.png')
                     open(out, 'wb').write(base64.b64decode(shot['data'])); print(out, flush=True)

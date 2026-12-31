@@ -6,14 +6,15 @@
 //   brake     a car coming down its lane towards the walker standing in the road stops short of him
 //   parked    a car parked at the islands driven into: shoved, it comes to rest, none of them lost
 //   taken     one of each kind of car that can be got into (kern/roadcar.h): it stands as high as it stood parked, sets off, takes a bend on its wheels, and stops
+//   lots      New York's car parks (kern/lots.h) fill round you: their cars stand on the ground, clear of buildings, the airport and each other; the same ones each time you come back, but for the one you took; none stay behind you
 //   knocked   the walker steps out right in front of a car too close to stop: he's knocked over (the car's speed in
 //             him), tumbles, lies a moment and gets back up on his feet, on the ground and out of any building; the car
 //             stops for him while he's down
 import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
 
-export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'src/walker.js', 'kern/afoot.h', 'tools/test/traffichits.js'], headless: true };
-export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }, { id: 'islands shove a parked car', kind: 'parked', world: 'islands', cost: 3 }, { id: 'islands every kind of parked car driven', kind: 'taken', world: 'islands', cost: 4 }]; }
+export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'kern/cars.h', 'kern/lots.h', 'assets/real/nyc/lots.bin.gz', 'src/walker.js', 'kern/afoot.h', 'tools/test/traffichits.js'], headless: true };
+export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }, { id: 'islands shove a parked car', kind: 'parked', world: 'islands', cost: 3 }, { id: 'islands every kind of parked car driven', kind: 'taken', world: 'islands', cost: 4 }, { id: 'nyc car parks', kind: 'lots', world: 'nyc', cost: 5 }]; }
 
 const DT = 1 / 60;
 // a lane near Times Square to test on: long and straight for `need` m, on open street (no building within 2.5 m of it),
@@ -66,9 +67,23 @@ async function taken(add) {
   add('taken: the sports car is the quickest away', Math.max(...Object.values(quick)) === quick.sport, JSON.stringify(quick)); add('taken: every kind of them is parked somewhere here', STREET.every((q) => seen.has(q)), [...seen].join());
 }
 
+async function lots(add) {
+  const { worldAt, settle } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), { Vehicles } = await import('../../src/vehicles.js'); W.reset();
+  const V = new Vehicles(new Stage(), W); V.disposed = true; const K = V.K, go = (x, z) => { settle(W, x, z); for (let k = 0; k < 3; k++) { W.t += DT; V.update(DT, new THREE.Vector3(x, 12, z)); } return V.parked.filter((p) => p.lot); }, name = (p) => `${p.p.x.toFixed(2)} ${p.p.z.toFixed(2)} ${p.type}`;
+  const street = V.parked.filter((p) => !p.lot).length, PLACES = [['beside a stadium', 3326, 650, 1500], ['among shops', 1084, 4278, 150]];
+  for (const [what, x, z, least] of PLACES) {
+    const P = go(x, z).filter((p) => Math.hypot(p.p.x - x, p.p.z - z) < 200), bad = { 'off the ground': 0, 'in a building': 0, 'in another': 0 }, cell = new Map(), k = (a, b) => a * 65536 + b;
+    for (const p of P) { if (Math.abs(W.groundAt(p.p.x, p.p.z, p.p.y + 2).h - p.p.y) > 0.25) bad['off the ground']++; if (inWall(env, p.p.x, p.p.z, p.p.y + 1)) bad['in a building']++; const a = Math.floor(p.p.x / 5), b = Math.floor(p.p.z / 5); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const o of cell.get(k(a + i, b + j)) || []) if (Math.hypot(o.p.x - p.p.x, o.p.z - p.p.z) < 2.2) bad['in another']++; if (!cell.has(k(a, b))) cell.set(k(a, b), []); cell.get(k(a, b)).push(p); }
+    add(`lots: a car park ${what} has its cars`, P.length >= least, `${P.length} within 200 m`); add(`lots: those ${what} stand where a car can`, Object.values(bad).every((n) => n <= P.length * 0.005), JSON.stringify(bad));
+  }
+  const [, x, z] = PLACES[0], was = go(x, z).map(name).sort(), i = V.parked.findIndex((p) => p.lot && p.type === 'sedan' && Math.hypot(p.p.x - x, p.p.z - z) < 100), one = name(V.parked[i]); add('lots: a car in one can be got into', V.K.E.rcTake(K.S, i) >>> 0, one); { const { STREET } = await import('../../src/roadCar.js'), no = [...new Set(V.parked.filter((p) => p.lot && !STREET.includes(p.type)).map((p) => p.type))]; add('lots: only kinds that can be got into', !no.length, no.join()); }
+  const ring = go(-350, 250).filter((p) => Math.hypot(p.p.x + 350, p.p.z - 250) < 28).length; /* (inside LaGuardia's outline, on what was a car park: bays are stored there) */ add('lots: none on the airport', ring === 0, `${ring}`); const far = go(-9000, 9000).filter((p) => Math.hypot(p.p.x - x, p.p.z - z) < 1500).length; add('lots: none stay behind', far === 0, `${far}`);
+  const now = go(x, z).map(name).sort(); add('lots: back again, the same cars but the one taken', now.length === was.length - 1 && !now.includes(one) && now.every((n) => was.includes(n)), `${was.length}, then ${now.length}`); add('lots: the cars at the kerbs are left as they were', V.parked.filter((p) => !p.lot).length === street, `${street}`);
+}
+
 export async function runCase(c, ctx) {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) });
-  if (c.kind === 'parked') { await parked(add, ctx); return out; } if (c.kind === 'taken') { await taken(add); return out; }
+  if (c.kind === 'parked') { await parked(add, ctx); return out; } if (c.kind === 'taken') { await taken(add); return out; } if (c.kind === 'lots') { await lots(add); return out; }
   const { worldAt, settle } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), { Vehicles } = await import('../../src/vehicles.js'), [x0, z0] = W.crowd.ts;
   W.reset(); settle(W, x0, z0);
   const V = new Vehicles(new Stage(), W); V.disposed = true; for (let k = 0; k < 100; k++) { W.t += 0.1; V.update(0.1, new THREE.Vector3(x0, 20, z0)); } // (the stand-in sizes: the real models never arrive in Node; the cars come in as it goes)

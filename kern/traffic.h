@@ -11,6 +11,7 @@
 #include "simd.h"
 #include "flight.h"
 #include "ways.h"
+#include "lots.h"
 #include "noise.h"
 namespace game {
 
@@ -30,7 +31,7 @@ struct Lane {
 };
 struct Bird { V3 p, v; double phase, alive; }; struct Flock { V3 c; double heading, t, gull, i0, i1; };
 struct Out { float* R; i32 n, cap, was, dirty, ver, pad; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour; b: a box round their places; ver: another number each time they change)
-struct Parked { double x, y, z, s, c, type, r, g, b; };
+struct Parked { double x, y, z, s, c, type, r, g, b, sq, key; }; // (sq: 1 + the square whose car park it stands in, 0: none; key: which bay)
 static const u32 DRIVEN = 0x1df; // sedan, hatch, compact, suv, wagon, coupe, sport, pickup (which of cars.h's types someone can get into while they are parked, a bit each: roadcar.h has their designs)
 struct Bump { void* p; Bump* more; }; struct Road;
 
@@ -50,6 +51,8 @@ struct Street {
   Out* out; i32 nOut; float *lp, *lc; i32 nLamp;
   V3 box[8]; double boxId, boxN;
   struct Shoved { Car c; int i; } shoved[12]; i32 nShoved; // (parked cars someone has driven into, while they slide)
+  // a city's car parks (lots.h): its squares near the camera have their cars among the parked ones (lotSq: which squares; gone: bays someone took the car out of); of: a type's number here (cars.h's, -1: none here)
+  const ::Lots* lots; i32 lotSq[64], nLotSq, cP, gone_[256], nGone_; double lotR, lotL[3], cut; i32 of[24]; void lotsNear(); void lotFill(int q);
   Bird* B; i32 nB; Flock* F; i32 nF; Out birds;
   // the new roads (driving.h): their squares; even: a place that is no city, as many cars on a small road as on a big one; the rows of cars that drive there, those not in use; how far they are, how many a metre (land: how much of that in the land round a city); the clock (ways.h), the last drawing's planes
   Road* road; i32 nRoad, roadsAt, even, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, land, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;
@@ -137,14 +140,15 @@ struct Street {
       const double d = cam ? (c.px - camx) * (c.px - camx) + (c.pz - camz) * (c.pz - camz) : 0; if (((c.still > 3 && d > 3600) || c.t > 45) && rejoin(ci)) { for (int j = k; j + 1 < nLoose; j++) loose[j] = loose[j + 1]; nLoose--; continue; }
       const V3 p = {c.px, c.py, c.pz}; if (show(c, p)) { pose(c, p, {c.hx, 0, c.hz}); near_[nNr++] = ci; }
     }
-    if (nShoved) slides(dt); if (cam && nP && (pDirty || (camx - pax) * (camx - pax) + (camy - pay) * (camy - pay) + (camz - paz) * (camz - paz) > PARK_MOVE * PARK_MOVE)) deal(); return tick;
+    if (nShoved) slides(dt); if (cam && (nP || lots) && (pDirty || (camx - pax) * (camx - pax) + (camy - pay) * (camy - pay) + (camz - paz) * (camz - paz) > PARK_MOVE * PARK_MOVE)) { if (lots) lotsNear(); deal(); } return tick;
   }
   // the parked cars within the draw distance, at most capSel, the nearest: again once the camera has moved
   void deal() {
     areset(); struct D { double d; i32 i; }; D* A = anew<D>(nP); int n = 0;
-    for (int i = 0; i < nP; i++) { const Parked& p = P[i]; if (!M[(int)p.type].on) continue; const double dx = p.x - camx, dz = p.z - camz, h = dx * dx + dz * dz; if (h > drawDist * drawDist) continue; A[n++] = {h + (p.y - camy) * (p.y - camy), i}; }
+    for (int i = 0; i < nP; i++) { const Parked& p = P[i]; if (!M[(int)p.type].on) continue; const double dx = p.x - camx, dz = p.z - camz, h = dx * dx + dz * dz; if (h > drawDist * drawDist || (p.sq != 0 && h > lotR * lotR)) continue; A[n++] = {h + (p.y - camy) * (p.y - camy), i}; }
     if (n > capSel) { int a = 0, b = n - 1; while (a < b) { const double v = A[(a + b) / 2].d; int i = a, j = b; while (i <= j) { while (A[i].d < v) i++; while (A[j].d > v) j--; if (i <= j) { D t = A[i]; A[i++] = A[j]; A[j--] = t; } } if (capSel - 1 <= j) b = j; else if (capSel - 1 >= i) a = i; else break; } n = capSel; }
-    for (int k = 0; k < n; k++) { sel[k] = A[k].i; sLod[k] = A[k].d < d1 * d1 ? 0 : A[k].d < d2 * d2 ? 1 : 2; } nSel = n; pax = camx; pay = camy; paz = camz; pDirty = 0;
+    cut = lotR; if (n == capSel) { double most = 0; for (int k = 0; k < n; k++) most = hi(most, A[k].d); cut = lo(cut, __builtin_sqrt(most)); } // (as far as those of the car parks are drawn: the last of them shrink away towards it)
+    for (int k = 0; k < n; k++) { sel[k] = A[k].i; sLod[k] = P[A[k].i].sq != 0 ? (A[k].d < lotL[0] * lotL[0] ? 0 : A[k].d < lotL[1] * lotL[1] ? 1 : A[k].d < lotL[2] * lotL[2] ? 2 : 3) : A[k].d < d1 * d1 ? 0 : A[k].d < d2 * d2 ? 1 : 2; } nSel = n; pax = camx; pay = camy; paz = camz; pDirty = 0;
   }
 
   // ---- the renderer's records
@@ -176,7 +180,7 @@ struct Street {
       for (int k = 0; k < L.nq; k++) if (C[L.q[k]].lod >= 0) car(L.q[k], in > R);
     };
     for (int k = 0; k < nFar; k++) if (far[k] < 0) lane(~far[k]); else car(far[k], false); for (int k = 0; k < nNr; k++) car(near_[k], false);
-    for (int k = 0; k < nSel; k++) { const Parked& c = P[sel[k]]; const Model& m = M[(int)c.type]; const V3 p = {c.x, c.y, c.z}; if (sees(pl, p, out[(int)(&m.lod0)[sLod[k]]].r + 1)) body(m, sLod[k], sLod[k] < 2, {c.c, 0, -c.s}, UP, {c.s, 0, c.c}, p, 0, (float)c.r, (float)c.g, (float)c.b); }
+    for (int k = 0; k < nSel; k++) { const Parked& c = P[sel[k]]; const Model& m = M[(int)c.type]; const V3 p = {c.x, c.y, c.z}; if (sees(pl, p, out[(int)(&m.lod0)[sLod[k]]].r + 1)) { double g = 1; if (c.sq != 0) { const V3 e = p - V3{camx, camy, camz}; g = clampd((cut - __builtin_sqrt(dot(e, e))) / (cut * .12), 0, 1); if (g <= 0) continue; } body(m, sLod[k], sLod[k] < 2, V3{c.c, 0, -c.s} * g, UP * g, V3{c.s, 0, c.c} * g, p, 0, (float)c.r, (float)c.g, (float)c.b); } }
     for (int k = 0; k < nOut; k++) shut(out[k]);
   }
   static void shut(Out& o) { if (o.dirty || o.n != o.was) o.ver++; }
@@ -254,7 +258,7 @@ struct Street {
   // those that were driven into, on their way
   void slides(double dt) { for (int k = nShoved; k--;) { Shoved& q = shoved[k]; Car& c = q.c; slide(c, dt); Parked& p = P[q.i]; p.x = c.px; p.y = c.py + 0.01; p.z = c.pz; p.s = -c.hx; p.c = -c.hz; pDirty = 1; c.still = hyp2(c.vx, c.vz) < 0.05 && ab(c.w) < 0.05 ? c.still + dt : 0; if (c.still > 0.3) shoved[k] = shoved[--nShoved]; } }
   // one of them taken away; one put there
-  void unpark(int i) { if (i < 0 || i >= nP) return; for (int k = nShoved; k--;) if (shoved[k].i == i) shoved[k] = shoved[--nShoved]; else if (shoved[k].i == nP - 1) shoved[k].i = i; P[i] = P[--nP]; pDirty = 1; } void park(const Parked& q) { P[nP++] = q; pDirty = 1; } // (never more than there were: one is only put back after it was taken)
+  void unpark(int i, bool took = true) { if (i < 0 || i >= nP) return; if (took && P[i].sq != 0) gone_[nGone_++ & 255] = (i32)P[i].key; for (int k = nShoved; k--;) if (shoved[k].i == i) shoved[k] = shoved[--nShoved]; else if (shoved[k].i == nP - 1) shoved[k].i = i; P[i] = P[--nP]; pDirty = 1; } void park(const Parked& q) { if (q.sq != 0) for (int k = 0; k < 256; k++) if (gone_[k] == (i32)q.key) gone_[k] = -1; grow(P, cP, nP + 1); P[nP++] = q; pDirty = 1; } // (back in its bay, or where someone left it)
 
   // ---- birds: flocks that wander, each bird steering for its flock's middle; past BIRD_FAR a flock drifts along as it is, not drawn
   void fly(double dt) {

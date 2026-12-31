@@ -6,6 +6,7 @@
 #include "movers.h"
 #include "hangar.h"
 namespace game {
+static const ::Lots* lotsHere(); // (the place's car parks, 0: it has none: abroad.h)
 namespace cars {
 enum { sedan, hatch, compact, suv, wagon, minivan, coupe, sport, pickup, offroad, taxi, police, postvan, utility, towtruck, garbage, ambulance, firetruck, citybus, schoolbus, tanker, tug, cart, TYPES };
 static const char NAMES_[] = "sedan hatch compact suv wagon minivan coupe sport pickup offroad taxi police postvan utility towtruck garbage ambulance firetruck citybus schoolbus tanker tug cart";
@@ -20,6 +21,8 @@ static const i32 PAINT[16] = {0xc8102e, 0xf2f2ee, 0x1d4e89, 0x202326, 0x8a9099, 
 static const int POOL[4] = {620, 1700, 4400, 6400}; static const double PER_M[4] = {.010, .016, .0255, .0255}, LODS[4][2] = {{35, 150}, {38, 170}, {70, 320}, {110, 450}}, NEW[4][4] = {{35, 220, 220, 150}, {38, 170, 370, 170}, {55, 180, 420, 320}, {80, 240, 520, 450}};
 static const double LAND[4] = {.13, .2, .6, .9}; // (by tier: the land round a city has this much of its traffic)
 static const int PARKED[3] = {300, 500, 800}, ABOUT[3] = {62, 106, 166}; static const double DRAWN_[3] = {1200, 1800, 3000}, THICK[3] = {.025, .021, .018}; // (by Low, Medium, High: parked cars drawn at most, the nearest; m, how far off any is drawn. about: those of a place that is no city, on its squares' own lanes; thick: and at most so many a metre of lane, where there are few lanes)
+// a city's car parks, by tier: how far off (m) their cars are drawn (further out the lot's own photograph shows some), how many parked ones at most, to where the full model and the next one go (then the thinnest, 120 triangles); the everyday cars that stand there
+static const double LOT_R[4] = {340, 560, 800, 1000}, LOT_LODS[4][3] = {{10, 25, 60}, {15, 35, 90}, {40, 100, 220}, {80, 200, 400}}; static const int LOT_CAP[4] = {3000, 6000, 8000, 10000}; static const u8 LOT_CARS[] = {sedan, hatch, compact, suv, wagon, coupe, pickup};
 static const double ROOM_L = 7, ROOM_W = 2.6; // (m a parked car takes along a street and across, the gap to the next one with it)
 struct Mover { i32 type, color; double s, v, want; }; /* (s, v, want: round the apron, how far, how fast) */ struct Still { double x, z, yaw; i32 type, color; };
 struct Odds { i32 t[TYPES + 1]; double w[TYPES + 1], sum; int n; void add(int k, double v) { t[n] = k; w[n++] = v; sum += v; } int operator()(Rnd& r) const { double x = r() * sum; for (int i = 0; i < n; i++) if ((x -= w[i]) < 0) return t[i]; return t[0]; } };
@@ -27,15 +30,15 @@ static i32 colour(Rnd& r, int t) { return t <= offroad ? PAINT[(int)fl(r() * 16)
 static void painted(double* to, i32 c) { const V3 k = bench::paintOf(c); to[0] = k.x; to[1] = k.y; to[2] = k.z; }
 
 // a street of these cars: the types there are in the order they are first met, each one's shapes after the last's (four levels of detail and up to eight wheels), a shadow under them all last
-struct Make { const Mover* m; int nm, carts, first, pool; const Still* p; int np, cap, birds, flocks, city, tier, nTypes, even; i32 types[TYPES]; double far, d1, d2, reach, per, land; const double* lods; };
+struct Make { const Mover* m; int nm, carts, first, pool; const Still* p; int np, cap, birds, flocks, city, tier, nTypes, even; i32 types[TYPES]; double far, d1, d2, reach, per, land; const double* lods; const ::Lots* lots; int lotCap; double lotR, lotL[3]; };
 static Street* make(Make& K, Rnd run) {
   i32 of[TYPES]; for (int k = 0; k < K.nTypes; k++) of[K.types[k]] = k;
   double* high = anew<double>(K.np + 1); for (int k = 0; k < K.np; k++) high[k] = gridAt(K.p[k].x, K.p[k].z) + 0.03; // (before what follows: the page may be asked for the ground there, and only the memory in hand is kept safe while it is)
   AtHome h; Street* S = (Street*)halloc(sizeof(Street)); memset((void*)S, 0, sizeof *S); S->nMove = K.nm; S->nc = K.nm + K.carts; S->nm = K.nTypes; S->nOut = K.nTypes * 12 + 1; S->nP = K.np; S->capSel = K.cap < K.np ? K.cap : K.np; S->nB = K.birds; S->nF = K.flocks; S->city = K.city; S->run = run;
-  S->drawDist = K.far; S->d1 = K.d1; S->d2 = K.d2; S->first = S->tail = -1; S->pDirty = 1; S->boxId = -1; const int c = S->nc + 1; S->C = S->keep<Car>(c); S->M = S->keep<Model>(S->nm); S->P = S->keep<Parked>(S->nP + 1); S->sel = S->keep<i32>(S->capSel + 1); S->sLod = S->keep<i32>(S->capSel + 1); S->B = S->keep<Bird>(S->nB + 1); S->F = S->keep<Flock>(S->nF + 1);
+  S->drawDist = K.far; S->d1 = K.d1; S->d2 = K.d2; S->first = S->tail = -1; S->pDirty = 1; S->boxId = -1; const int c = S->nc + 1; S->C = S->keep<Car>(c); S->M = S->keep<Model>(S->nm); S->P = S->keep<Parked>(S->cP = S->nP + 1); for (i32& g : S->gone_) g = -1; if (K.lots) S->capSel = K.lotCap; S->sel = S->keep<i32>(S->capSel + 1); S->sLod = S->keep<i32>(S->capSel + 1); S->lots = K.lots; S->lotR = K.lotR; S->lotL[0] = K.lotL[0]; S->lotL[1] = K.lotL[1]; S->lotL[2] = K.lotL[2]; for (i32& t : S->of) t = -1; for (int k = 0; k < K.nTypes; k++) S->of[K.types[k]] = k; S->B = S->keep<Bird>(S->nB + 1); S->F = S->keep<Flock>(S->nF + 1);
   S->far = S->keep<i32>(c * 2); S->near_ = S->keep<i32>(c * 2); S->loose = S->keep<i32>(c); S->moves = S->keep<i32>(c * 2); S->close = S->keep<i32>(c * 2); S->lp = S->keep<float>(c * 12); S->lc = S->keep<float>(c * 12); S->out = S->keep<Out>(S->nOut);
   for (int k = 0; k < S->nc; k++) { Car& q = S->C[k]; const bool on = k < K.nm; q.type = of[on ? K.m[k].type : cart]; painted(&q.r, on ? K.m[k].color : WHITE); q.path = q.from = q.home = q.segP = q.hz = -1; q.next = -2; q.stopFor = INF; q.stopAt = -9; }
-  for (int k = 0; k < K.np; k++) { const Still& s = K.p[k]; Parked& q = S->P[k]; q = {s.x, high[k], s.z, fsin(s.yaw), fcos(s.yaw), (double)of[s.type], 0, 0, 0}; painted(&q.r, s.color); }
+  for (int k = 0; k < K.np; k++) { const Still& s = K.p[k]; Parked& q = S->P[k]; q = {s.x, high[k], s.z, fsin(s.yaw), fcos(s.yaw), (double)of[s.type], 0, 0, 0, 0, 0}; painted(&q.r, s.color); }
   // (until the models arrive: a car's length and lamps, and nothing to draw)
   for (int k = 0; k < K.nTypes; k++) { S->kinds[k] = K.types[k]; Model& m = S->M[k]; const Kind& t = KIND_[K.types[k]]; m.L = 4.6; m.W = 1.9; m.tall = t.tall; m.only = t.only; const double H[6] = {-0.6, 0.7, -2.3, 0.6, 0.7, -2.3}, T[6] = {-0.6, 0.8, 2.3, 0.6, 0.8, 2.3}; memcpy(&m.h0, H, 48); memcpy(&m.t0, T, 48); }
   if (K.pool) { S->pool0 = K.first; S->nPool = K.pool; S->reach = K.reach; S->even = K.even; S->perM = K.per; S->land = K.land; S->road = S->keep<Road>(MOST_ROADS); S->idle = S->keep<i32>(K.pool + 1); S->gone = S->keep<i32>(S->nc * 2 + 1); for (int k = K.pool - 1; k >= 0; k--) { S->idle[S->nIdle++] = K.first + k; Car& q = S->C[K.first + k]; q.nx1 = q.nx2 = -2; }
@@ -68,6 +71,7 @@ EX(trPlace_) Street* trPlace_(const double* d, const i32* n, const double* spots
   M.push({tanker, WHITE, 0, 6, 7}); M.push({offroad, 0xf2b705, .5, 6, 6}); M.push({tug, WHITE, .25, 4, 4.5}); const int on = M.n; /* (where: of the way round) */
   Make K = {}; { K.first = M.n; K.pool = country ? ABOUT[base] : POOL[tier]; K.reach = country ? DRAWN_[base] : reach; K.per = country ? THICK[base] : PER_M[tier]; K.land = LAND[tier]; K.lods = country ? 0 : NEW[tier]; K.even = country; Odds mixed = {}; for (int k = 0; k <= tanker; k++) if (k != taxi && k != citybus) mixed.add(k, KIND_[k].mix); /* (a city's own stay there) */ for (int k = 0; k < K.pool; k++) { const int type = (country ? mixed : street)(r); M.push({type, colour(r, type), 0, 0, 0}); } }
   u32 seen = 0; const auto type = [&](int t) { if (!(seen >> t & 1)) { seen |= 1u << t; K.types[K.nTypes++] = t; } }; for (int k = 0; k < M.n; k++) type(M[k].type); for (int k = 0; k < P.n; k++) type(P[k].type); type(cart);
+  if (const ::Lots* L = city ? lotsHere() : 0) { for (int t : LOT_CARS) type(t); K.lots = L; K.lotCap = LOT_CAP[tier]; K.lotR = LOT_R[tier]; for (int k = 0; k < 3; k++) K.lotL[k] = LOT_LODS[tier][k]; }
   K.m = M.p; K.nm = M.n; K.carts = 3; K.p = P.p; K.np = P.n; K.cap = PARKED[base]; K.birds = n[3]; K.flocks = n[4]; K.city = city; K.far = DRAWN_[base]; K.d1 = LODS[tier][0]; K.d2 = LODS[tier][1];
   Street* S = make(K, r); apron(S);
   for (int k = 0; k < on; k++) { Car& c = S->C[k]; c.s = M[k].s * S->lanes.a->total; c.v = M[k].v; c.want = M[k].want; S->join(0, k); } Car& t = S->C[on - 1]; t.cart0 = M.n; t.tow = 3; FL.O[0] = on; return S;
@@ -87,6 +91,24 @@ EX(trEnd) void trEnd(Street* S) { S->ways(true); for (int k = 0; k < S->nOut; k+
 EX(trMoved) void trMoved(Street* S, int in) { if (in) S->movedIn(); else S->movedOut(); }
 // after a frame's driving (decided: whether it was more than rolled on), the camera at x, z (NaN: none): the signals
 EX(trAfter) void trAfter(Lights* L, double x, double z, double clock, int decided) { if (x == x && L && decided) L->show(x, z, clock); }
+// the car parks of the squares near the camera filled, those left behind emptied
+void Street::lotsNear() {
+  constexpr double S = 400, OUT_ = 150; const auto off = [&](int a, int c) { return hyp2(hi(0, hi(a * S - camx, camx - (a + 1) * S)), hi(0, hi(c * S - camz, camz - (c + 1) * S))); };
+  for (int k = nLotSq; k--;) { const auto& q = lots->s[lotSq[k]]; if (off(q.a, q.c) < lotR + OUT_) continue; const double sq = lotSq[k] + 1; for (int i = nP; i--;) if (P[i].sq == sq) { bool pushed = false; for (int j = 0; j < nShoved; j++) pushed |= shoved[j].i == i; if (!pushed) unpark(i, false); else P[i].sq = 0; } lotSq[k] = lotSq[--nLotSq]; }
+  for (int a = (int)fl((camx - lotR) / S); a <= (int)fl((camx + lotR) / S); a++) for (int c = (int)fl((camz - lotR) / S); c <= (int)fl((camz + lotR) / S); c++) { const int q = lots->at(a, c); if (q < 0 || off(a, c) > lotR || nLotSq == 64) continue; bool on = false; for (int k = 0; k < nLotSq; k++) on |= lotSq[k] == q; if (!on) { lotSq[nLotSq++] = q; lotFill(q); } }
+}
+void Street::lotFill(int q) {
+  const auto mix = [](u32 h) { h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; return h ^ h >> 16; }; using namespace cars; double odds = 0; for (int t : LOT_CARS) odds += KIND_[t].park;
+  for (u32 k = lots->from[q]; k < lots->from[q + 1]; k++) {
+    const ::Lots::Row R = lots->row(q, k); const double full = .5 + .42 * (mix(k * 2 + 1) / 4294967296.0); // (some rows are fuller than others)
+    for (int i = 0; i < R.n; i++) {
+      const i32 key = (i32)(k * 128 + (u32)i); u32 h = mix((u32)key * 2u + 0x9e3779b9u); if (h / 4294967296.0 > full) continue; const double x = R.x + R.ux * 2.65 * i, z = R.z + R.uz * 2.65 * i; if (plan::within(x, z, 5, 4, MAPD.real)) continue; bool took = false; for (i32 g : gone_) took |= g == key; if (took) continue;
+      h = mix(h + 1); double w = h / 4294967296.0 * odds; int t = LOT_CARS[0]; for (int u : LOT_CARS) if ((w -= KIND_[u].park) < 0) { t = u; break; } h = mix(h + 1); const double side = (R.turned ? -1 : 1) * (h >> 8 & 3 ? 1 : -1), in = ((h >> 12 & 255) / 255.0 - .5) * .5; // (one in four is backed in; none stands just so)
+      Parked p = {x - R.uz * in, 0, z + R.ux * in, R.uz * side, -R.ux * side, (double)of[t], 0, 0, 0, (double)(q + 1), (double)key}; p.y = gridAt(p.x, p.z) + 0.03; painted(&p.r, PAINT[h & 15]); grow(P, cP, nP + 1); P[nP++] = p;
+    }
+  }
+  pDirty = 1;
+}
 // a square's surface came in (a box): the parked cars on it, onto it
 void Street::relevel(double x0, double z0, double x1, double z1) { for (int i = 0; i < nP; i++) { Parked& c = P[i]; if (c.x >= x0 && c.x < x1 && c.z >= z0 && c.z < z1) { c.y = gridAt(c.x, c.z) + 0.03; pDirty = 1; } } }
 EX(trLaid) void trLaid(Street* S, double x0, double z0, double x1, double z1) { S->relevel(x0, z0, x1, z1); }
