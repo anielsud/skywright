@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.567.0', items: [
+    "New York has the real LaGuardia now! Take off from its real runways out over the water, past the terminals, the blue control tower and planes at their gates.",
+  ] },
   { v: '1.566.0', items: [
     "Seven more kinds of parked car to drive: hatchback, little car, SUV, station wagon, coupe, pickup truck, and a very quick sports car.",
   ] },
