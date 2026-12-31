@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.573.0', items: [
+    "Get into the parked planes, the boats at the marina, and the helicopter when it lands! Walk up, hop in and go.",
+  ] },
   { v: '1.572.0', items: [
     "You can get into any car, bus or truck you see now, even one that's driving along: step into the road, wait till it stops, and get in! And cars sound like cars, not planes.",
   ] },
