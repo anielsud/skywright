@@ -39,7 +39,7 @@ export class StreetK {
   // the cars' rows, as they are now (the view made again when the memory has grown, which drops the old one)
   get cars() { const b = this.E.memory.buffer; if (b !== this._b) { this._b = b; this._cars = new Float64Array(b, this.at[0], this.n * SIZE.car); } return this._cars; }
   get nParked() { return this.E.trCount(this.S, 3); } /* (one fewer while you have one of them: kern/roadcar.h) */
-  get parked() { const P = this.f64(2, this.nParked * 9); return Array.from({ length: this.nParked }, (_, i) => { const [x, y, z, s, c, t, r, g, b] = P.subarray(i * 9, i * 9 + 9); return { p: { x, y, z }, s, c, type: this.types[t], r, g, b }; }); }
+  get parked() { this.at[2] = this.E.trAt(this.S, 2) >>> 0; /* (it moves as car parks fill) */ const P = this.f64(2, this.nParked * 11); return Array.from({ length: this.nParked }, (_, i) => { const [x, y, z, s, c, t, r, g, b, lot] = P.subarray(i * 11, i * 11 + 10); return { p: { x, y, z }, s, c, type: this.types[t], r, g, b, lot }; }); }
   // a type's measures and shapes (m: { L, W, head, tail, wheels }; g: { lod: [3, or 4: the farthest only the new roads' cars use], wheels: [] } its shapes' numbers), once its model is in
   model(type, m, g) {
     const M = new Float64Array(this.E.memory.buffer, this.at[1] + this.types.indexOf(type) * SIZE.model * 8, SIZE.model), k = AT.model; M[k.L] = m.L; M[k.W] = m.W; M.set(m.head.slice(0, 2).flat(), k.h0); M.set(m.tail.slice(0, 2).flat(), k.t0); if (!g) return;
