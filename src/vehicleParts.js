@@ -104,9 +104,23 @@ export const ROAD_CARS = {
   wagon: { name: 'Station Wagon', mass: 1380, thrust: 7400, vmax: 56, r: 0.304, eye: [-0.36, 0.62, 0.02] },
   coupe: { name: 'Coupe', mass: 1350, thrust: 10500, vmax: 68, r: 0.3, eye: [-0.35, 0.57, 0.28] },
   sport: { name: 'Sports Car', mass: 1080, thrust: 11000, vmax: 78, all: true, r: 0.308, eye: [-0.3, 0.35, -0.14] },
-  pickup: { name: 'Pickup Truck', mass: 2050, thrust: 11000, vmax: 52, r: 0.376, eye: [-0.37, 0.89, -0.33] } };
+  pickup: { name: 'Pickup Truck', mass: 2050, thrust: 11000, vmax: 52, r: 0.376, eye: [-0.37, 0.89, -0.33] },
+  minivan: { name: 'Minivan', mass: 1850, thrust: 9500, vmax: 52, r: 0.318, eye: [-0.36, 0.87, -0.5] },
+  offroad: { name: 'Offroader', mass: 1700, thrust: 10500, vmax: 46, all: true, r: 0.358, eye: [-0.35, 0.82, 0.33] },
+  taxi: { name: 'Taxi', mass: 1750, thrust: 9000, vmax: 52, r: 0.342, eye: [-0.39, 0.68, -0.61] },
+  police: { name: 'Police Car', mass: 1950, thrust: 14000, vmax: 66, all: true, r: 0.342, eye: [-0.38, 0.68, -0.03] },
+  postvan: { name: 'Post Van', mass: 2100, thrust: 9500, vmax: 38, r: 0.374, eye: [-0.42, 1.04, -1.05] },
+  utility: { name: 'Utility Truck', mass: 3000, thrust: 14000, vmax: 42, r: 0.404, eye: [-0.41, 1.01, -0.52] },
+  towtruck: { name: 'Tow Truck', mass: 4500, thrust: 21000, vmax: 38, r: 0.381, eye: [-0.44, 1.2, -2.79] },
+  garbage: { name: 'Garbage Truck', mass: 9000, thrust: 36000, vmax: 30, r: 0.464, eye: [-0.45, 1.24, -3.12] },
+  ambulance: { name: 'Ambulance', mass: 4200, thrust: 22000, vmax: 44, r: 0.374, eye: [-0.44, 1.11, -1.63] },
+  firetruck: { name: 'Fire Truck', mass: 11000, thrust: 48000, vmax: 36, r: 0.509, eye: [-0.51, 1.25, -2.98] },
+  citybus: { name: 'City Bus', mass: 9500, thrust: 36000, vmax: 30, r: 0.434, eye: [-0.5, 1.19, -3.8] },
+  schoolbus: { name: 'School Bus', mass: 8000, thrust: 32000, vmax: 30, r: 0.435, eye: [-0.49, 1.14, -1.84] },
+  tanker: { name: 'Fuel Tanker', mass: 15000, thrust: 56000, vmax: 32, r: 0.538, eye: [-0.55, 1.62, -6.84] },
+  tug: { name: 'Airport Tug', mass: 3500, thrust: 16000, vmax: 14, all: true, r: 0.44, eye: [-0.4, 1.58, 0.46] } };
 for (const [car, o] of Object.entries(ROAD_CARS)) {
   /* (names of their own: a plane's body is called fus_sport, a player's wheel c_offroad) */
-  def({ id: `car_${car}`, cat: 'fuselage', street: true, name: o.name, desc: 'A car from the street.', mass: o.mass, hp: 2600, color: 0x8a9099, eye: o.eye, engine: { type: 'drive', thrust: o.thrust, vmax: o.vmax, sound: 'piston', idleRpm: 750, maxRpm: 5200, cyl: 4 } });
-  for (const steer of [false, true]) def({ id: `carwheel_${car}${steer ? '_steer' : ''}`, cat: 'car', street: true, name: steer ? 'Front Wheel' : 'Back Wheel', desc: 'A wheel of a car from the street.', mass: 22, hp: 900, color: 0x8a9099, attach: 'gear', gear: { len: 0.3, r: o.r, steer, brake: true, drive: !!o.all || !steer, limit: 9, k: 3 } });
+  def({ id: `car_${car}`, cat: 'fuselage', street: true, name: o.name, desc: 'A car from the street.', mass: o.mass, hp: 2600, color: 0x8a9099, eye: o.eye, engine: { type: 'drive', thrust: o.thrust, vmax: o.vmax, sound: 'v8', idleRpm: 800, maxRpm: 2700, cyl: 8 } });
+  for (const steer of [false, true]) def({ id: `carwheel_${car}${steer ? '_steer' : ''}`, cat: 'car', street: true, name: steer ? 'Front Wheel' : 'Back Wheel', desc: 'A wheel of a car from the street.', mass: Math.max(22, Math.round(o.mass / 55)), hp: 900, color: 0x8a9099, attach: 'gear', gear: { len: 0.3, r: o.r, steer, brake: true, drive: !!o.all || !steer, limit: 9, k: 3 } });
 }

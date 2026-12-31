@@ -146,7 +146,7 @@ struct Afoot {
   // the page's: the stick, the camera's heading, whether to run and to jump; dents: the vehicle has some; t: the crowd's time
   struct In { double sx, sy, yaw, run, jump, dents, t; } in;
   // for the page: near enough the vehicle to get in, to mend it; somewhere to get out
-  // (near_: 1 this one, 2 the other one, 3 a parked car: `pick`, its number)
+  // (near_: 1 this one, 2 the other one, 3 a parked car, or one on the road: `pick`, its number)
   struct Out { double near_, mend, spot, how, far, pick; } out; // (how: Sky's; far: too far from it to walk back, or it's in pieces, or you're in the water: it can be brought)
   // the parachute, for whoever draws it (sited.h): whether it's there, where its lines meet, how it is turned, how much of its width and its height is there
   struct Chute { double on; V3 at; Qt q; double wide, tall; } chute;
@@ -160,7 +160,7 @@ struct Afoot {
     if (hard > 1) { Play::sound(S_IMPACT, lo(0.6, 0.1 + hard / 40), V(h, x)); P.shake(lo(0.4, hard / 40)); ev(Q_BUMP).a[0] = hard; }
   }
   void flown(Play& P, Vehicle& A, double id, bool foot) {
-    foot = foot && you; if (!foot) outOfOther(P, A, id); if (!foot && !crowd) return; areset(); Head& h = A.h; const double dt = P.out.h; const V3 x = V(h, x);
+    foot = foot && you; if (!foot) outOfOther(P, A, id); if (P.street) { double* o = P.street->left; o[3] = 0; if (ld) { const Vehicle L = vehicleAt(ld, ln); game::put(o, V(L.h, x)); o[3] = lo(6, L.h.radius * 0.6); } } /* (the traffic stops behind it) */ if (!foot && !crowd) return; areset(); Head& h = A.h; const double dt = P.out.h; const V3 x = V(h, x);
     for (int k = 0; k < (int)P.out.parts; k++) {
       const bool whole = h.dead == 0; if (foot) { you->go(dt, in.sx, in.sy, in.yaw, (in.run != 0 ? 1 : 0) | (in.jump != 0 ? 2 : 0), bodyOf(A, id), whole, crowd, in.t); in.jump = 0; if (you->fixing > 0) you->mend(dt, whole, V(h, v), *P.fx); }
       if (crowd && down->step(crowd, in.t, dt, &A, id, foot ? you : 0)) { Play::sound(S_IMPACT, foot ? 0.15 : 0.3, foot ? you->F.x : x); if (!foot) V(h, v) = V(h, v) * 0.99; }
@@ -175,14 +175,14 @@ struct Afoot {
     E.walk(w.F.x + V3{0, E.lift, 0}, w.F.head, up ? 1 : w.speed, 4.2 * clampd(E.in.dist, 0.5, 3) * E.back + 2, A.h.dead != 0 ? 0 : bodyOf(A, id));
   }
   // what can be done from here. While it's stopped, somewhere to get out is looked for four times a second, so that it's only offered when there's somewhere to step
-  void offers(const Vehicle& A, double id, double dt, bool foot, const Street* S) {
+  void offers(const Vehicle& A, double id, double dt, bool foot, Street* S) {
     const Head& h = A.h; out.near_ = out.mend = out.how = out.far = 0; out.pick = -1; if (foot) {
       out.how = you->down < 0 ? you->sky.how : 0; if (you->aloft()) return; out.far = h.dead != 0 || you->afloat() || !(len(V(h, x) - you->F.x) < 60);
       if (you->down >= 0) return; const V3 f = you->F.x; const double d = h.dead != 0 ? INF : reach(*bodyOf(A, id), f), own = h.drowned != 0 ? INF : d; out.near_ = own < AT_HAND;
       // another one, nearer than this: the one left standing, or a parked car. Not while this one still goes somewhere without you
       if (h.dead != 0 || h.drowned != 0 || (len(V(h, v)) < 1.5 && (h.onGround != 0 || h.isBoat != 0))) {
         double b = lo(own, AT_HAND) + (own < AT_HAND && !you->facing(V(h, x)) ? 1.5 : 0); if (ld) { const Vehicle L = vehicleAt(ld, ln); const double e = L.h.dead != 0 || L.h.drowned != 0 || !(len(V(L.h, x) - f) < L.h.radius + 6) ? INF : reach(*bodyOf(L, lid), f); if (e < AT_HAND && e + (you->facing(V(L.h, x)) ? 0 : 1.5) < b) { b = e; out.near_ = 2; } }
-        double e = INF; const int k = S && you->F.onGround != 0 ? S->parkedBy(f, you->ahead(), AT_HAND, e) : -1; if (k >= 0 && e < b) { out.near_ = 3; out.pick = k; }
+        if (S && you->F.onGround != 0) { double e = INF; const int k = S->parkedBy(f, you->ahead(), AT_HAND, e); if (k >= 0 && e < b) { b = e; out.near_ = 3; out.pick = k; } e = INF; const int m = S->rollingBy(f, you->ahead(), AT_HAND, e); if (m >= 0 && e < b) { out.near_ = 3; out.pick = ROLLING + m; S->awaits(m, dt); } }
       }
       if (you->afloat() || d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;
       bool hurt = in.dents != 0; for (int k = 0; k < A.np && !hurt; k++) hurt = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; out.mend = hurt; return;
