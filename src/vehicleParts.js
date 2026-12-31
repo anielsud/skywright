@@ -95,7 +95,7 @@ def({ id: 'fus_rocket', cat: 'fuselage', name: 'Rocket Stage', desc: 'Tall fuel 
 // ---------- the street's cars (roadCar.js) ----------
 // Got into where they are parked, never built with: `street` keeps them out of the hangar's parts. The body has its engine in it; its wheels are the parked one's, on short springs.
 // top speeds (m/s) and pushes (N) about what such a car has
-// (all: every wheel drives it, not only the back ones; r: its wheels'; eye: the driver's, from the body's middle)
+// (all: every wheel drives it, not only the back ones; r: its wheels'; eye: the driver's, from the body's middle; grip: of tyres better than a car's 0.8)
 export const ROAD_CARS = {
   sedan: { name: 'Sedan', mass: 1240, thrust: 7000, vmax: 58, r: 0.304, eye: [-0.36, 0.62, 0.02] },
   hatch: { name: 'Hatchback', mass: 1090, thrust: 6500, vmax: 53, r: 0.3, eye: [-0.32, 0.6, -0.01] },
@@ -118,9 +118,17 @@ export const ROAD_CARS = {
   citybus: { name: 'City Bus', mass: 9500, thrust: 36000, vmax: 30, r: 0.434, eye: [-0.5, 1.19, -3.8] },
   schoolbus: { name: 'School Bus', mass: 8000, thrust: 32000, vmax: 30, r: 0.435, eye: [-0.49, 1.14, -1.84] },
   tanker: { name: 'Fuel Tanker', mass: 15000, thrust: 56000, vmax: 32, r: 0.538, eye: [-0.55, 1.62, -6.84] },
-  tug: { name: 'Airport Tug', mass: 3500, thrust: 16000, vmax: 14, all: true, r: 0.44, eye: [-0.4, 1.58, 0.46] } };
+  tug: { name: 'Airport Tug', mass: 3500, thrust: 16000, vmax: 14, all: true, r: 0.44, eye: [-0.4, 1.58, 0.46] },
+  /* (the supercars, #1001) */
+  veyron: { name: 'Bugatti Veyron', mass: 1890, thrust: 21000, vmax: 112, all: true, r: 0.35, eye: [-0.38, 0.46, -0.21], grip: 1.05 },
+  aventador: { name: 'Lamborghini Aventador', mass: 1575, thrust: 17500, vmax: 97, all: true, r: 0.35, eye: [-0.41, 0.49, -0.4], grip: 1.05 },
+  countach: { name: 'Lamborghini Countach', mass: 1490, thrust: 13000, vmax: 82, r: 0.315, eye: [-0.41, 0.41, -0.3], grip: 1.3 },
+  koenig: { name: 'Koenigsegg One:1', mass: 1360, thrust: 16000, vmax: 118, r: 0.35, eye: [-0.36, 0.42, -0.33], grip: 1.8 },
+  porsche: { name: 'Classic Porsche 911', mass: 1080, thrust: 8800, vmax: 64, r: 0.32, eye: [-0.3, 0.56, 0.3], grip: 1.05 },
+  goblin: { name: 'V12 Goblin', mass: 1450, thrust: 15000, vmax: 92, r: 0.36, eye: [-0.36, 0.46, -0.14], grip: 1.6 },
+  formula: { name: 'Formula 1 Car', mass: 740, thrust: 9800, vmax: 96, r: 0.35, eye: [0, 0.4, 0.1], grip: 2.6, sound: 'sportbike' } };
 for (const [car, o] of Object.entries(ROAD_CARS)) {
   /* (names of their own: a plane's body is called fus_sport, a player's wheel c_offroad) */
-  def({ id: `car_${car}`, cat: 'fuselage', street: true, name: o.name, desc: 'A car from the street.', mass: o.mass, hp: 2600, color: 0x8a9099, eye: o.eye, engine: { type: 'drive', thrust: o.thrust, vmax: o.vmax, sound: 'v8', idleRpm: 800, maxRpm: 2700, cyl: 8 } });
-  for (const steer of [false, true]) def({ id: `carwheel_${car}${steer ? '_steer' : ''}`, cat: 'car', street: true, name: steer ? 'Front Wheel' : 'Back Wheel', desc: 'A wheel of a car from the street.', mass: Math.max(22, Math.round(o.mass / 55)), hp: 900, color: 0x8a9099, attach: 'gear', gear: { len: 0.3, r: o.r, steer, brake: true, drive: !!o.all || !steer, limit: 9, k: 3 } });
+  def({ id: `car_${car}`, cat: 'fuselage', street: true, name: o.name, desc: 'A car from the street.', mass: o.mass, hp: 2600, color: 0x8a9099, eye: o.eye, engine: { type: 'drive', thrust: o.thrust, vmax: o.vmax, sound: o.sound || 'v8', idleRpm: 800, maxRpm: 2700, cyl: 8 } });
+  for (const steer of [false, true]) def({ id: `carwheel_${car}${steer ? '_steer' : ''}`, cat: 'car', street: true, name: steer ? 'Front Wheel' : 'Back Wheel', desc: 'A wheel of a car from the street.', mass: Math.max(22, Math.round(o.mass / 55)), hp: 900, color: 0x8a9099, attach: 'gear', gear: { len: 0.3, r: o.r, steer, brake: true, drive: !!o.all || !steer, limit: 9, k: 3, ...(o.grip ? { grip: o.grip } : {}) } });
 }

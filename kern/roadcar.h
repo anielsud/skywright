@@ -27,11 +27,18 @@ static constexpr Spec OF[] = { // (tools/traffic/roadcars.mjs prints these)
   {cars::citybus, "citybus", 0.198, 2, {{-3.058, 0.924}, {2.982, 0.744}}, 0.45},
   {cars::schoolbus, "schoolbus", 0.199, 2, {{-3.024, 0.944}, {1.567, 0.782}}, 0.45},
   {cars::tanker, "tanker", 0.302, 4, {{-6.104, 0.942}, {-2.531, 0.976}, {2.986, 0.976}, {4.293, 0.976}}, 0.45},
-  {cars::tug, "tug", 0.204, 2, {{-1.354, 0.998}, {0.841, 0.94}}, 0.45}};
+  {cars::tug, "tug", 0.204, 2, {{-1.354, 0.998}, {0.841, 0.94}}, 0.45},
+  {cars::veyron, "veyron", 0.114, 2, {{-1.32, 0.839}, {1.379, 0.839}}, 0.45},
+  {cars::aventador, "aventador", 0.115, 2, {{-1.251, 0.845}, {1.468, 0.845}}, 0.45},
+  {cars::countach, "countach", 0.08, 2, {{-1.208, 0.816}, {1.346, 0.817}}, 0.45},
+  {cars::koenig, "koenig", 0.117, 2, {{-1.378, 0.899}, {1.434, 0.916}}, 0.45},
+  {cars::porsche, "porsche", 0.085, 2, {{-1.244, 0.634}, {1.107, 0.634}}, 0.45},
+  {cars::goblin, "goblin", 0.121, 2, {{-1.217, 0.8}, {1.415, 0.908}}, 0.45},
+  {cars::formula, "formula", 0.114, 2, {{-1.457, 0.709}, {1.855, 0.715}}, 0.45}};
 constexpr u32 named() { u32 b = 0; for (const Spec& s : OF) b |= 1u << s.type; return b; }
 static_assert(named() == DRIVEN, "DRIVEN (traffic.h) names every one of them, and no other");
 static const Spec* spec(int type) { for (const Spec& s : OF) if (s.type == type) return &s; return 0; }
-static i32 hexed(const double* c) { for (i32 k : cars::PAINT) { double q[3]; cars::painted(q, k); if (q[0] == c[0] && q[1] == c[1] && q[2] == c[2]) return k; } return cars::WHITE; }
+static i32 hexed(const double* c) { for (i32 k : cars::PAINT) { double q[3]; cars::painted(q, k); if (q[0] == c[0] && q[1] == c[1] && q[2] == c[2]) return k; } for (i32 k : cars::BRIGHT) { double q[3]; cars::painted(q, k); if (q[0] == c[0] && q[1] == c[1] && q[2] == c[2]) return k; } return cars::WHITE; }
 // its parts: { which (0 the body, 1 a wheel, 2 one that steers), x, y, z, mirrored }, the body first and the rest on it
 static Parked LAST; static bool ROLLED = false; // (the last one taken; it was moving)
 struct Row { double what, x, y, z, mirror; }; static const int ROWS = 9; static int rows(const Spec& s) { return 1 + s.axles * 2; }

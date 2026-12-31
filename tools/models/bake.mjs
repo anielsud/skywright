@@ -8,7 +8,7 @@ import { squeezed } from './squeeze.mjs';
 import { tableOf } from './table.mjs';
 import { axleOf, columnsOf, capsuleOf, measured } from './measure.mjs';
 listen(); /* (before any part is built: it hears what each material is called) */
-const { MODELS } = await import('./parts/index.mjs'), { capsuleLayout, capsuleCabin } = await import('./parts/capsule.mjs'), { KIND } = await import('../../src/partModels.js'), { pack } = await import('../bake/pieces.mjs');
+const { MODELS } = await import('./parts/index.mjs'), { capsuleLayout, capsuleCabin } = await import('./parts/capsule.mjs'), { KIND, partsIn } = await import('../../src/partModels.js'), { pack } = await import('../bake/pieces.mjs');
 
 const PROBE = [0x123457, 0xfedcb9]; // two colours no part is painted with, a dark one and a light one: what differs between them is the part's colour
 // a file being filled: put(array, z: numbers a row, sort: what it is) gives its number there, start() begins a piece that is unpacked on its own, settle() packs what is in this one (squeeze.mjs:
@@ -86,7 +86,7 @@ export async function bakePlants() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const write = (name, { raw, cuts, H }, say) => { const f = fileURLToPath(new URL(`../../assets/models/${name}.bin.gz`, import.meta.url)), z = pack(raw, cuts), same = existsSync(f) && readFileSync(f).equals(z); writeFileSync(f, z); console.log(`${say(H)}: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed (${same ? 'as it was' : 'changed'})`); };
   const only = process.argv.slice(2), does = (name) => !only.length || only.includes(name);
-  if (does('parts')) write('parts', bake(), (H) => `${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials`);
+  if (does('parts')) write('parts', bake(), (H) => (writeFileSync(new URL('../../src/partsIn.js', import.meta.url), `// Made by tools/models/bake.mjs parts: which parts assets/models/parts.bin.gz has (partModels.js partsIn)\nexport const PARTS_IN = '${partsIn(H)}';\n`), false) || `${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials`);
   if (does('rooms')) { const raw = await bakeRooms(), f = fileURLToPath(new URL('../../assets/models/rooms.bin.gz', import.meta.url)), z = gzipSync(raw, { level: 9 }); z[9] = 255; writeFileSync(f, z); console.log(`the hangar and the wind tunnel: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed`); }
   if (does('places')) write('places', await bakePlaces(), (H) => `the airport, ${Object.keys(H.airfields).length} real one, the marinas, the helipads, the street furniture, ${Object.keys(H.landmarks).length} landmarks, ${Object.keys(H.parks).length} parks, ${Object.keys(H.trains).length} kinds of train car, ${H.geos.length} shapes`);
   if (does('plants')) write('plants', await bakePlants(), (H) => `the plants, ${Object.entries(H.plants).map(([k, L]) => `${k} ${L.length}`).join(', ')}`);

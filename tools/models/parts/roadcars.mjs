@@ -72,13 +72,14 @@ for (const car of STREET) {
   const F = FILE[car], C = cabinOf(car);
   MODELS[bodyId(car)] = (c, lv) => {
     const g = new THREE.Group(), sk = new THREE.Mesh(piece(F.body, Y0), roadCarBody(c, car)); sk.userData.openOk = 'its windows (glazed) and its underside'; g.add(sk); if (C) g.add(new THREE.Mesh(piece(F.glass, Y0), roadCarGlass()));
-    if (lv && C) { const lining = cabinLining(0xd0cdc6, 0, 0.9), inner = new THREE.Mesh(piece(F.inner, Y0), lining), sides = new THREE.Mesh(lined(piece(F.body, Y0, (x, y, z) => y > C.floor && y < C.belt + 0.06 && Math.abs(x) > C.hw - 0.24 && z > C.z0 && z < C.z1 + 0.1)), lining); for (const m of [inner, sides]) { m.castShadow = false; g.add(m); }
+    if (lv && C) { const lining = cabinLining(0xd0cdc6, 0, 0.9), inner = new THREE.Mesh(F.rear ? lined(piece(F.body, Y0, (x, y, z) => y > C.belt - 0.04 && z > C.z0 - 0.25 && z < C.z1 + 0.3 && Math.abs(x) < C.hw + 0.12)) : piece(F.inner, Y0), lining) /* (a supercar comes without an inside: its skin seen from there) */, sides = new THREE.Mesh(lined(piece(F.body, Y0, (x, y, z) => y > C.floor && y < C.belt + 0.06 && Math.abs(x) > C.hw - 0.24 && z > C.z0 && z < C.z1 + 0.1)), lining); for (const m of [inner, sides]) { m.castShadow = false; g.add(m); }
       CK.cabFinish([inner, sides, ...CK.collect(g, () => cabin(g, C))], [[-C.hw, C.floor - Y0, C.z0], [C.hw, C.roof - Y0, C.z1]]); }
-    if (!C) { const p = [-0.4, 1.39 - Y0, 0.62], dims = [0.5, 0.56, 0.46, 0.2]; g.userData.seats = [{ p, s: 0.82, fit: { at: [p[0], 1.35 - Y0, p[2] + 0.12], dims, floor: 0.86 - Y0, feet: 'pedals' }, controls: { col: [0, 0.34, -0.46], tilt: 0.5, pedZ: -0.72, pedY: -0.48 } }]; } /* (the tug has seats and a wheel of its own, in the open) */
+    if (!C && car === 'formula') { const p = [0, 0.2 - Y0, 0.02], dims = [0.4, 0.5, 0.44, 0.7]; g.userData.seats = [{ p, s: 0.7, fit: { at: [0, 0.16 - Y0, 0.12], dims, floor: 0.1 - Y0, feet: 'pedals' }, controls: { col: [0, 0.34, -0.42], tilt: 0.3, pedZ: -0.86, pedY: 0.02 } }]; } /* (lying in the middle of it, in the open) */
+    else if (!C) { const p = [-0.4, 1.39 - Y0, 0.62], dims = [0.5, 0.56, 0.46, 0.2]; g.userData.seats = [{ p, s: 0.82, fit: { at: [p[0], 1.35 - Y0, p[2] + 0.12], dims, floor: 0.86 - Y0, feet: 'pedals' }, controls: { col: [0, 0.34, -0.46], tilt: 0.5, pedZ: -0.72, pedY: -0.48 } }]; } /* (the tug has seats and a wheel of its own, in the open) */
     return g;
   };
   for (const steer of [false, true]) MODELS[wheelId(car, steer)] = (c) => {
-    const g = new THREE.Group(), strut = new THREE.Group(), wheels = new THREE.Group(), wh = new THREE.Group(), { len } = { len: 0.3 }; wheels.position.y = -len; const w = piece(F.wheel); w.rotateY(Math.PI); wh.add(new THREE.Mesh(w, roadCarBody(c, car))); wheels.add(wh); strut.add(wheels); g.add(strut); /* (the first wheel is a left one: a part is made for the right, and mirrored) */
+    const g = new THREE.Group(), strut = new THREE.Group(), wheels = new THREE.Group(), wh = new THREE.Group(), { len } = { len: 0.3 }; wheels.position.y = -len; const w = piece(F.rear && !steer ? F.rear : F.wheel); w.rotateY(Math.PI); wh.add(new THREE.Mesh(w, roadCarBody(c, car))); wheels.add(wh); strut.add(wheels); g.add(strut); /* (the first wheel is a left one: a part is made for the right, and mirrored) */
     Object.assign(g.userData, { strut, wheels, steer }); return g;
   };
 }
