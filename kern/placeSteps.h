@@ -36,10 +36,11 @@ void Making::clouds(double detail) {
 }
 void Making::hour(double t, double moon) { lit = true; wx->hour(t, moon); wx->light(); }
 void Making::firstWeather() { weather(kind, 1); hour(time, moon); }
-// the airfield's two runways: along z, 1800 m by 45, named by the heading a turned place gives them: 050 -> 05R / 23L
+// the airfield's two runways: along z, 1800 m by 45, named by the heading a turned place gives them: 050 -> 05R / 23L; or its own (airportPlan.h REAL)
 void Making::strips() {
   const int n = (int)jround(data->spot.north / 10); const auto name = [](char* o, int k, char side) { const int v = (k + 71) % 36 + 1; o[0] = (char)('0' + v / 10); o[1] = (char)('0' + v % 10); o[2] = side; o[3] = 0; };
-  for (int k = 0; k < 2; k++) { Strip& s = strip[k]; s.x = STRIP_X[k]; s.len = STRIP_LEN; s.width = STRIP_W; s.h = data->spot.rwyH; name(s.name, n, k ? 'L' : 'R'); name(s.back, n + 18, k ? 'R' : 'L'); }
+  if (data->spot.real) { const plan::Real& R = plan::own(data->spot.real); for (int k = 0; k < 2; k++) { const plan::Way& w = R.run[k]; Strip& s = strip[k]; s = {w.x, w.len, w.width, R.y, {}, {}, w.z, w.turn}; for (int i = 0; i < 3 && w.name[i]; i++) s.name[i] = w.name[i]; for (int i = 0; i < 3 && w.back[i]; i++) s.back[i] = w.back[i]; } return; }
+  for (int k = 0; k < 2; k++) { Strip& s = strip[k]; s.z = s.turn = 0; s.x = STRIP_X[k]; s.len = STRIP_LEN; s.width = STRIP_W; s.h = data->spot.rwyH; name(s.name, n, k ? 'L' : 'R'); name(s.back, n + 18, k ? 'R' : 'L'); }
 }
 }
 EX(plStrips) const game::Making::Strip* plStrips() { return game::theMaking().strip; } // (two of them)

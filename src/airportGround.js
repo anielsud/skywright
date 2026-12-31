@@ -25,6 +25,7 @@ function infieldTint(W) { const g = new THREE.Color(W.loc.colors?.grass?.[1] ?? 
 // left in, so it isn't a flat sheet)
 const FADE = 110;
 export function infieldPaint(W, x, z, c) {
+  if (W.loc.airport) return; /* (a place's own is as its photograph has it) */
   const d = levelIn(x, z);
   if (d <= 0) return;
   W.infieldTint ||= infieldTint(W);

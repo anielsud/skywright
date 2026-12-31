@@ -13,7 +13,9 @@ struct Read { const u8* was; Read() : was(rigs::FILE) { rigs::FILE = FILE_; } ~R
 static int kinds() { Read f; return rigs::head().nRig; }
 // one of kind k at (x, y: what it stands or floats on, z), turned by a
 static One stood(int k, double x, double y, double z, double a) { const double c = fcos(a), s = fsin(a); return {k, {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, x, y + rigs::rigOf(k).phase, z, 1}}; }
-static int apron(const airport::Airport& A, One* o) { Read f; for (int i = 0; i < 6; i++) o[i] = stood(i % PLANES, STANDS[i][0], A.y, STANDS[i][1], STANDS[i][2]); return 6; }
+static const double AWAY[6][3] = {{-414, 40, -1.5708}, {-414, -5, -1.5708}, {-415, -50, -1.5708}, {-489, 90, 2.1}, {-527, 71, -2.79}, {-489, -39, 2.55}}; // (LaGuardia's stands west of its first runway, clear of the airliners' gates)
+static const double* standOf(const airport::Airport& A, int i) { return A.real ? AWAY[i] : STANDS[i]; }
+static int apron(const airport::Airport& A, One* o) { Read f; for (int i = 0; i < 6; i++) { const double* s = standOf(A, i); o[i] = stood(i % PLANES, s[0], A.y, s[1], s[2]); } return 6; }
 // quay: placeBuilt.h's -> its boats (o: room for them all, or 0)
 static int moored(const double* q, One* o) {
   if (!q) return 0; Read f; const int small = rigs::head().nRig - PLANES - 1, n = (int)q[9]; q += 10 + n * 3; const int m = (int)*q++; if (o) for (int i = 0; i < m; i++, q += 5) o[i] = stood(PLANES + (q[0] < 0 ? small : (int)fl(q[0] * small)), q[1], q[2], q[3], q[4]); return m;
@@ -21,7 +23,7 @@ static int moored(const double* q, One* o) {
 // its planes' stand-ins, told to the airport once
 static void afar(airport::Airport& A) {
   if (A.planes.n) return; One o[6]; const int n = apron(A, o); Read f; int m = 0; for (int i = 0; i < n; i++) m += 5 + rigs::rigOf(o[i].kind).nLamp; double *d = anew<double>(m + 1), *w = d;
-  for (int i = 0; i < n; i++) { const rigs::Rigged& R = rigs::rigOf(o[i].kind); const double* q = rigs::at<double>(R.lamps); int faces = 0; for (int k = 0; k < R.nLamp; k += 2 + (int)q[k + 1] * 3) faces++; *w++ = o[i].at[12]; *w++ = o[i].at[13]; *w++ = o[i].at[14]; *w++ = STANDS[i][2]; *w++ = faces; memcpy(w, q, R.nLamp * 8); w += R.nLamp; }
+  for (int i = 0; i < n; i++) { const rigs::Rigged& R = rigs::rigOf(o[i].kind); const double* q = rigs::at<double>(R.lamps); int faces = 0; for (int k = 0; k < R.nLamp; k += 2 + (int)q[k + 1] * 3) faces++; *w++ = o[i].at[12]; *w++ = o[i].at[13]; *w++ = o[i].at[14]; *w++ = standOf(A, i)[2]; *w++ = faces; memcpy(w, q, R.nLamp * 8); w += R.nLamp; }
   apParked(&A, n, d);
 }
 static int pictures(int from, int to, int* o) { if (!FILE_) return 0; Read f; int n = 0; for (int k = from; k < to; k++) n += rigs::pictures(k, o + n, o, n); return n; }
@@ -44,7 +46,7 @@ static void open(Roam& T, const One* L, int n) {
 }
 static bool opened(const u8* f, u32 n) { return rigs::kept(FILE_, f, n); }
 // the parked planes: gone where only the area's far form is drawn, and their stand-ins there from PLANES_FAR on
-static void planes(Roam& T, airport::Airport& A) { if (!FILE_) return; afar(A); One o[6]; open(T, o, apron(A, o)); T.F.area = {{270, A.y + 10, 0}, airside::AREA_FAR, 1, 0}; T.F.park = {{A.park[0], A.park[1], A.park[2]}, airside::PLANES_FAR, 1, 0}; }
+static void planes(Roam& T, airport::Airport& A) { if (!FILE_) return; afar(A); One o[6]; open(T, o, apron(A, o)); T.F.area = airside::areaOf(A); T.F.park = {{A.park[0], A.park[1], A.park[2]}, airside::PLANES_FAR, 1, 0}; }
 static void boats(Roam& T, const double* quay) { if (!FILE_ || !quay) return; One* o = anew<One>(moored(quay, 0) + 1); open(T, o, moored(quay, o)); T.F.area = {{quay[0], quay[2], quay[1]}, MOORED[roam::tier(T)], 1, 0}; }
 }
 }

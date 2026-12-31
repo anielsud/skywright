@@ -7,6 +7,7 @@ import { biome, biomeAll } from '../../src/floraBiome.js';
 import { CELL, STRIDE, TUFT } from '../../src/woodsK.js';
 import { WoodsK, placeBlock, undone, woodsOf } from './woodskit.js';
 import { KEEP_PARTS } from '../../src/airportGround.js';
+import { ownOf } from '../../src/airportKit.js';
 import { noWorld } from '../../src/worldK.js';
 import { WorldK } from '../../src/worldK.js';
 import { GroundK } from '../../src/groundK.js';
@@ -32,7 +33,7 @@ export async function runCase(c) {
   let plants = 0; const own = loc.city ? 'city' : loc.flora ? loc.flora.biome : loc.id, none = F.none, GRASS = [0, 1 / 1.2, 1 / 0.55, 1 / 0.4], mask = (x, z) => w.real.forest(x, z);
   const pair = (bid, q, grass = 1) => { // (what the page's Flora is, at quality q; and what it is given besides)
     const L = { ...loc, id: bid, snowline: loc.flora ? loc.flora.snowline : loc.snowline, q }, vars = (G) => { let k = 0; for (const g of G) { g.vars = []; for (let v = 0; v < g.variants; v++) g.vars.push({ idx: k++ }); } return G; }, T = { base: T4[q][0], cand: T4[q][1] };
-    const f = { w, mask, sharp: !!loc.city, bid, T, groups: vars(biome(L)), keep: KEEP_PARTS, none, parks: !!loc.flora?.bare, cover: { P: grass, grassInit: () => (grass !== 1 ? grass : { per: 1 / 0.4, desert: bid === 'desert', straw: [0.1, 0.12, 0.02], snowline: loc.snowline }) } };
+    const f = { w, mask, sharp: !!loc.city, bid, T, groups: vars(biome(L)), keep: ownOf(loc) ? [[0, 2, 1, 3].map((k) => ownOf(loc).box[k])] : KEEP_PARTS, none, parks: !!loc.flora?.bare, cover: { P: grass, grassInit: () => (grass !== 1 ? grass : { per: 1 / 0.4, desert: bid === 'desert', straw: [0.1, 0.12, 0.02], snowline: loc.snowline }) } };
     if (grass !== 1) return f; return [new WoodsK(woodsOf(f)), { extra: new Map(), rocks: new Set(f.groups.filter((g) => g.rock).flatMap((g) => g.vars.map((v) => v.idx))) }];
   };
   const W = { sampleGrid: (x, z) => w.sampleGrid(x, z) };

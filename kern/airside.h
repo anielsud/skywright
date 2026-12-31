@@ -9,23 +9,27 @@
 #include "airpaint.h"
 namespace game { namespace airport { static double wordsWide(const char* s) { return airpaint::Brush::across(s, airpaint::LETTERS); } }
 namespace airside {
-enum : int { STRIP_A, STRIP_B, TAXIWAY, LINK, APRON, POOLS, GRAIN, CHEVRONS, CHAIN, SIGNS, BOARD, LETTERS, PICS_N, NONE = -1 };
+enum : int { STRIP_A, STRIP_B, TAXIWAY, LINK, APRON, POOLS, GRAIN, CHEVRONS, CHAIN, SIGNS, BOARD, LETTERS, LINES, SLABS, TAR, PICS_N, NONE = -1 };
 struct Airside : Stood { airport::Airport* A; u32 pic[PICS_N]; };
 // (w, h: a picture's size, 0: as the airport has it; format; repeats: across 1, along 2; slant: how sharp at a slant at most, a power of 2)
 struct Painted { i32 w, h, format; u8 repeats, slant; };
-static const Painted PAINTED[PICS_N] = {{512, 4096, SRGBA8, 0, 4}, {512, 4096, SRGBA8, 0, 4}, {128, 256, SRGBA8, 2, 3}, {128, 512, SRGBA8, 2, 3}, {1024, 2048, SRGBA8, 0, 3}, {256, 512, SRGBA8, 0, 0}, {256, 256, SRGBA8, 3, 3}, {256, 256, SRGBA8, 0, 3}, {64, 64, SRGBA8, 1, 3}, {2048, 0, SRGBA8, 0, 3}, {1536, 64, SRGBA8, 0, 3}, {1536, 64, RGBA8, 0, 0}};
+static const Painted PAINTED[PICS_N] = {{512, 4096, SRGBA8, 0, 4}, {512, 4096, SRGBA8, 0, 4}, {128, 256, SRGBA8, 2, 3}, {128, 512, SRGBA8, 2, 3}, {1024, 2048, SRGBA8, 0, 3}, {256, 512, SRGBA8, 0, 0}, {256, 256, SRGBA8, 3, 3}, {256, 256, SRGBA8, 2, 3}, {64, 64, SRGBA8, 1, 3}, {2048, 0, SRGBA8, 0, 3}, {1536, 64, SRGBA8, 0, 3}, {1536, 64, RGBA8, 0, 0}, {128, 256, SRGBA8, 2, 4}, {512, 512, SRGBA8, 3, 3}, {512, 512, SRGBA8, 3, 3}};
 // the apron's stands and its floodlights' masts (x, z), as src/airportPlan.js has them
 static constexpr double STANDS[6][2] = {{200, -160}, {200, -80}, {190, 40}, {230, 160}, {200, 100}, {200, -20}}, MASTS[5][2] = {{104, -196}, {104, 196}, {104, 0}, {326, -196}, {326, 30}};
-enum : int { RUNWAY_A, RUNWAY_B, TAXI, LINKS, APRON_, ASPHALT, SHOULDERS, PADS, FENCE, FACES, NAME, BEACON_, SOCK_, WALLS, L_FIELD, L_MASTS, L_PAPI, L_RABBIT };
+enum : int { RUNWAY_A, RUNWAY_B, TAXI, LINKS, APRON_, ASPHALT, SHOULDERS, PADS, FENCE, FACES, NAME, BEACON_, SOCK_, WALLS, L_FIELD, L_MASTS, L_PAPI, L_RABBIT, TARMAC, CONCRETE_, EDGES, OVERRUN, LINED };
 struct Look { i32 skin; u32 rgb; float rough, metal; u32 glow; i32 map, lit; float across, along, slope, steps; u8 side; float clear; }; // (map, lit: its picture and its light's; across, along: how often it repeats; side: 2 both; clear: how clear a texel may be. Lamps: rgb their kind)
 static const Look LOOKS[] = {
   {SK_STD, 0xffffff, 0.85f, 0, 0, STRIP_A, NONE, 1, 1, -1, -6, 0, 0}, {SK_STD, 0xffffff, 0.85f, 0, 0, STRIP_B, NONE, 1, 1, -1, -6, 0, 0}, {SK_STD, 0xffffff, 0.9f, 0, 0, TAXIWAY, NONE, 1, 45, -1, -4, 0, 0}, {SK_STD, 0xffffff, 0.9f, 0, 0, LINK, NONE, 1, 1, -1, -4, 0, 0},
   {SK_STD, 0xffffff, 0.9f, 0, 0xffffff, APRON, POOLS, 1, 1, -1, -4, 0, 0}, {SK_STD, 0x55565a, 0.92f, 0, 0, GRAIN, NONE, 20, 20, -1, -4, 0, 0}, {SK_STD, 0x77777a, 0.95f, 0, 0, GRAIN, NONE, 2, 120, -1, -4, 0, 0}, {SK_STD, 0xffffff, 0.9f, 0, 0, CHEVRONS, NONE, 1, 1, -1, -4, 0, 0},
   {SK_MASK, 0xffffff, 0.6f, 0.3f, 0, CHAIN, NONE, 1, 1, 0, 0, 2, 0.5f}, {SK_STD, 0xffffff, 0.6f, 0, 0x3a3a3a, SIGNS, SIGNS, 1, 1, 0, 0, 0, 0}, {SK_STD, 0xffffff, 0.6f, 0, 0x9cc8ff, BOARD, LETTERS, 1, 1, 0, 0, 0, 0},
-  {SK_STD, 0x40ff80, 1, 0, 0, NONE, NONE, 1, 1, 0, 0, 0, 0}, {SK_STD, 0xffffff, 0.8f, 0, 0, NONE, NONE, 1, 1, 0, 0, 2, 0}, {SK_BLD, 0xffffff}, {SK_LAMP, 0}, {SK_LAMP, 1}, {SK_LAMP, 2}, {SK_LAMP, 3}};
+  {SK_STD, 0x40ff80, 1, 0, 0, NONE, NONE, 1, 1, 0, 0, 0, 0}, {SK_STD, 0xffffff, 0.8f, 0, 0, NONE, NONE, 1, 1, 0, 0, 2, 0}, {SK_BLD, 0xffffff}, {SK_LAMP, 0}, {SK_LAMP, 1}, {SK_LAMP, 2}, {SK_LAMP, 3},
+  {SK_STD, 0xffffff, 0.92f, 0, 0, TAR, NONE, 1, 1, -1, -3, 0, 0}, {SK_STD, 0xffffff, 0.9f, 0, 0x38332a, SLABS, SLABS, 1, 1, -1, -3, 0, 0}, {SK_STD, 0xd8d8dc, 0.95f, 0, 0, TAR, NONE, 1, 1, -1, -3, 0, 0}, {SK_STD, 0xffffff, 0.9f, 0, 0, CHEVRONS, NONE, 1, 1, -1, -4, 0, 0}, {SK_STD, 0xffffff, 0.9f, 0, 0, LINES, NONE, 1, 1, -1, -5, 0, 0}}; // (the last five: a real airport's paving; its aprons are floodlit at night)
 struct Lamp { float size; bool sharp, dim, always; }; // (sharp: pixels, the same however far off, like the point sources they are; else metres; dim: less bright far off, or rows of them pile up into blobs)
 static const Lamp LAMPS[] = {{4.5f, true, true, false}, {3.2f, false, false, false}, {7, true, false, true}, {6, true, true, false}};
 static constexpr double AREA_FAR = 2500, PLANES_FAR = 800; // (m, at the flight camera's 60°: from there on only the area's big faces, the parked planes as a prism a part)
+
+// where the area's forms change: round its middle, a real one's further off by how far it reaches
+static Swap areaOf(const airport::Airport& A) { if (!A.real) return {{270, A.y + 10, 0}, AREA_FAR, 1, 0}; const plan::Real& R = plan::own(A.real); return {{(R.x0 + R.x1) / 2, A.y + 10, (R.z0b + R.z1) / 2}, AREA_FAR + 600, 1, 0}; }
 
 // ---- the pictures
 // one as it is painted, bottom row first; plain: without its words
@@ -35,7 +39,7 @@ static u8* texels(const airport::Airport& A, int p, bool plain = false) {
   switch (p) {
     case STRIP_A: case STRIP_B: airpaint::strip(w, h, A.len, A.wide, (u32)(101 + ab(A.at[p])), said ? A.ends[p][0] : 0, said ? A.ends[p][1] : 0, o); break; case TAXIWAY: airpaint::taxiway(0, 201, o); break; case LINK: airpaint::taxiway(1, 202, o); break;
     case APRON: airpaint::apron(301, STANDS[0], 6, !plain, o); break; case POOLS: airpaint::floodlit(MASTS[0], 5, o); break; case GRAIN: airpaint::grain(w, o); break; case CHEVRONS: airpaint::chevrons(o); break; case CHAIN: airpaint::chainLink(o); break;
-    case SIGNS: airpaint::faces(A.panels.p, A.panels.n, w, h, o); break; default: airpaint::board(A.title, p == LETTERS, o);
+    case LINES: airpaint::lines(w, h, o); break; case SLABS: airpaint::slabs(w, o); break; case TAR: airpaint::tar(w, o); break; case SIGNS: airpaint::faces(A.panels.p, A.panels.n, w, h, o); break; default: airpaint::board(A.title, p == LETTERS, o);
   } return o;
 }
 static void paint(Airside& T, int p) { if (T.pic[p]) return; int w, h; size(*T.A, p, w, h); T.pic[p] = T.texture(w, h, PAINTED[p].format, Kit::levels(w > h ? w : h)); T.texels(T.pic[p], w, h, texels(*T.A, p), (u32)(w * h * 4)); Kit::mips(T.pic[p]); }
@@ -72,8 +76,15 @@ static void flat(Airside& T, int look, const airport::Flat& F, double up, bool f
   const int n = F.pos.n / 3; if (!n) return; u16* ix = 0; if (fours) { static const u8 Q[6] = {0, 2, 1, 2, 3, 1}; ix = anew<u16>(n / 4 * 6 + 1); for (int i = 0; i < n / 4 * 6; i++) ix[i] = (u16)(i / 6 * 4 + Q[i % 6]); }
   float m[16]; at(m, 0, up, 0); T.single(wear(T, look), {n, F.pos.p, F.nor.p, F.uv.p, 0, ix, fours ? n / 4 * 6 : 0, 2, round(F.pos.p, n)}, m, false);
 }
+// a real one's: its runways as they lie (the second broken where it crosses the first, whose markings go on), its own paving
+static void strips(Airside& T) {
+  const airport::Airport& A = *T.A; for (int r = 0; r < A.nRw; r++) { const airport::Way& W = A.way_[r]; double cut[4] = {-W.len / 2, W.len / 2, 0, 0}; int n = 1;
+    if (r) { const airport::Way& O = A.way_[0]; const double v = W.along(O.x, O.z); if (ab(W.across(O.x, O.z)) < O.len / 2 && ab(v) < W.len / 2) { cut[1] = v - O.wide / 2; cut[2] = v + O.wide / 2; cut[3] = W.len / 2; n = 2; } }
+    for (int k = 0; k < n; k++) { const double a = cut[k * 2], b = cut[k * 2 + 1]; Solid s; for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) { const double u = i ? W.wide / 2 : -W.wide / 2, v = j ? a : b; s.corner(W.X(u, v), 0, W.Z(u, v), 0, 1, 0, i, 0.5 - v / W.len); } s.tri(0, 1, 2); s.tri(2, 1, 3); float m[16]; at(m, 0, A.y + 0.05, 0); T.single(wear(T, RUNWAY_A + r), s.lists(), m, false); } }
+  static const int LOOK[airport::Own::KINDS] = {TARMAC, CONCRETE_, EDGES, OVERRUN}; static const double UP[airport::Own::KINDS] = {0.03, 0.03, 0.025, 0.035}; for (int k = 0; k < airport::Own::KINDS; k++) flat(T, LOOK[k], A.paved[k], UP[k], false); flat(T, LINED, A.lines, 0.04, true);
+}
 static void ground(Airside& T) {
-  const airport::Airport& A = *T.A; for (int r = 0; r < A.nRw; r++) paved(T, RUNWAY_A + r, A.wide, A.len, A.at[r], 0.05, 0); paved(T, TAXI, plan::TAXI_X1 - plan::TAXI_X0, A.len, (plan::TAXI_X0 + plan::TAXI_X1) / 2, 0.03, 0);
+  if (T.A->real) { strips(T); return; } const airport::Airport& A = *T.A; for (int r = 0; r < A.nRw; r++) paved(T, RUNWAY_A + r, A.wide, A.len, A.at[r], 0.05, 0); paved(T, TAXI, plan::TAXI_X1 - plan::TAXI_X0, A.len, (plan::TAXI_X0 + plan::TAXI_X1) / 2, 0.03, 0);
   static const double Z[3] = {880, -880, 0}; for (const double z : Z) { paved(T, LINKS, 22, 60, 50, 0.03, z, true); paved(T, ASPHALT, 160, 22, -100, 0.03, z); } paved(T, APRON_, 232, 400, 214, 0.03, 0); /* (the connectors: to the taxiway, and between the runways) */
   flat(T, SHOULDERS, A.edge, 0.025, true); flat(T, PADS, A.blast, 0.03, true);
 }
@@ -92,6 +103,13 @@ struct Lights { Vec<float> pos, col; double y; void put(double x, double z, u32 
 static void shine(Airside& T, int look, int n, const float* pos, const float* col, const void* ix = 0, int ni = 0) { if (!n) return; const int s = wear(T, look), i = T.points(s, n, pos, col, ix, ni, UNIT); T.burning.push({i, s}); }
 static void lights(Airside& T) {
   using namespace plan; const airport::Airport& A = *T.A; const double W = A.wide / 2, H = A.len / 2; Lights L; L.y = A.y;
+  if (A.real) {
+    for (int r = 0; r < A.nRw; r++) { const airport::Way& R = A.way_[r]; const double W = R.wide / 2, H = R.len / 2; const auto put = [&](double u, double v, u32 rgb, double up = 0.4) { L.put(R.X(u, v), R.Z(u, v), rgb, up); };
+      for (double v = -H; v <= H; v += 60) { put(-W - 1, v, 0xfff0c0); put(W + 1, v, 0xfff0c0); } for (double q = -W; q <= W; q += 4) { put(q, H + 2, 0x30ff60); put(q, -H - 2, 0xff3030); }
+      for (double v = -H + 7.5; v < H; v += 15) put(0, v, v < -H + 300 ? 0xff4030 : 0xfff6e8, 0.06); static const double D[3] = {9, 10.5, 12}; for (double v = H - 60; v > H - 900; v -= 30) for (int s = -1; s <= 1; s += 2) for (const double d : D) put(s * d, v, 0xfff6e8, 0.06); }
+    for (int i = 0; i + 1 < A.blue.n; i += 2) L.put(A.blue.p[i], A.blue.p[i + 1], 0x3070ff); for (int i = 0; i + 1 < A.green.n; i += 2) L.put(A.green.p[i], A.green.p[i + 1], 0x30ff70, 0.06);
+    shine(T, L_FIELD, L.pos.n / 3, L.pos.p, L.col.p); shine(T, L_MASTS, A.mastP.n / 3, A.mastP.p, A.mastC.p); shine(T, L_FIELD, A.lampP.n / 3, A.lampP.p, A.lampC.p); return;
+  }
   for (int r = 0; r < A.nRw; r++) { const double x = A.at[r]; for (double z = -H; z <= H; z += 60) { L.put(x - W - 1, z, 0xfff0c0); L.put(x + W + 1, z, 0xfff0c0); } for (double q = -W; q <= W; q += 4) { L.put(x + q, H + 2, 0x30ff60); L.put(x + q, -H - 2, 0xff3030); } }
   for (double z = -H; z <= H; z += 40) if (!(ab(z - CONNECT[0]) < 16 || ab(z - CONNECT[1]) < 16 || ab(z - CONNECT[2]) < 16)) L.put(TAXI_X0, z, 0x3070ff); /* (on airport.h's fixtures; none on the apron's side) */
   for (const double c : CONNECT) for (int s = -1; s <= 1; s += 2) for (double x = W + 8; x < TAXI_X0; x += 14) L.put(x, c + s * 12, 0x3070ff);
@@ -107,7 +125,9 @@ static void papi(Airside& T) {
 }
 // the rabbit: a lamp a row of the approach's lights, every runway's in a run
 static void rabbit(Airside& T) {
-  using namespace plan; const airport::Airport& A = *T.A; const int R = ALS_ROWS, n = A.nRw * R; Vec<float> p; for (int r = 0; r < A.nRw; r++) for (int k = R; k >= 1; k--) { p.push((float)A.at[r]); p.push((float)(A.y + 1.6)); p.push((float)(A.len / 2 + ALS_START + k * ALS_STEP)); } u16* ix = anew<u16>(n); for (int i = 0; i < n; i++) ix[i] = (u16)(i % A.nRw * R + i / A.nRw); T.rows = R; T.across = A.nRw; shine(T, L_RABBIT, n, p.p, 0, ix, n);
+  using namespace plan; const airport::Airport& A = *T.A; const int R = ALS_ROWS;
+  if (A.real) { const int m = A.rabbit.n / 3, E = m / R; if (!m) return; u16* ix = anew<u16>(m); for (int i = 0; i < m; i++) ix[i] = (u16)(i % E * R + i / E); T.rows = R; T.across = E; shine(T, L_RABBIT, m, A.rabbit.p, 0, ix, m); return; }
+  const int n = A.nRw * R; Vec<float> p; for (int r = 0; r < A.nRw; r++) for (int k = R; k >= 1; k--) { p.push((float)A.at[r]); p.push((float)(A.y + 1.6)); p.push((float)(A.len / 2 + ALS_START + k * ALS_STEP)); } u16* ix = anew<u16>(n); for (int i = 0; i < n; i++) ix[i] = (u16)(i % A.nRw * R + i / A.nRw); T.rows = R; T.across = A.nRw; shine(T, L_RABBIT, n, p.p, 0, ix, n);
 }
 
 // ---- the small things
@@ -116,13 +136,13 @@ static void beacon(Airside& T) { // (a ball 0.6 m across the half, 8 by 6; it fl
   for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { const int a = y * (W + 1) + x + 1, b = a - 1, c = b + W + 1, d = c + 1; if (y) s.tri(a, b, d); if (y != H - 1) s.tri(b, c, d); }
   float m[16], g[3]; const double* q = T.A->beacon; at(m, q[0], q[1], q[2]); T.single(wear(T, BEACON_), s.lists(), m, false); stood::rgb(g, 0x40ff80); for (int k = 0; k < 3; k++) { T.blink[0][k] = 5; T.blink[1][k] = g[k] * 5; }
 }
-static constexpr double SOCK_X = -45, SOCK_Z = 600; // (left of the first runway, by its threshold)
+static V3 sockAt(const airport::Airport& A) { if (A.real) { const plan::Real& R = plan::own(A.real); return {R.sock[0], A.y, R.sock[1]}; } return {-45, A.y, 600}; } // (left of the first runway, by its threshold)
 // a cone's or a cylinder's wall, upright, r0 at the top, r1 at the foot, in `rings`
 static void wall(Solid& s, double r0, double r1, double h, int sides, int rings) {
   const int o = s.n(); const double lean = (r1 - r0) / h; for (int y = 0; y <= rings; y++) { const double v = (double)y / rings, r = v * (r1 - r0) + r0; for (int x = 0; x <= sides; x++) { const double u = (double)x / sides, a = u * (PI * 2), n = fsin(a), c = fcos(a), l = sq(n * n + lean * lean + c * c); s.corner(r * n, -v * h + h / 2, r * c, n / l, lean / l, c / l, u, 1 - v); } }
   for (int x = 0; x < sides; x++) for (int y = 0; y < rings; y++) { const int a = o + y * (sides + 1) + x, b = a + sides + 1; if (r0 > 0 || y) s.tri(a, b, a + 1); if (r1 > 0 || y != rings - 1) s.tri(b, b + 1, a + 1); }
 }
-static void sock(Airside& T) {
+static void sock(Airside& T) { const V3 at_ = sockAt(*T.A); const double SOCK_X = at_.x, SOCK_Z = at_.z;
   Solid s; wall(s, 0, 0.7, 4, 12, 5); for (int i = 0; i < s.n(); i++) { float *p = s.pos.p + i * 3, *n = s.nor.p + i * 3; const float y = p[1], b = n[1]; p[1] = p[2]; p[2] = 2 - y; n[1] = n[2]; n[2] = -b; const bool white = (int)fl(p[2] / 0.81) % 2; s.col.push(1); s.col.push(white ? 1 : 0.35f); s.col.push(white ? 1 : 0.05f); } /* (laid along z, its mouth at 0; red and white bands) */
   float m[16]; at(m, SOCK_X, T.A->y + 7.6, SOCK_Z); T.F.at = {SOCK_X, T.A->y + 7.6, SOCK_Z}; T.single(wear(T, SOCK_), s.lists(), m, false);
   /* its pole: a car's white paint (src/materials.js M.paint), as the vehicles' programs draw it */
@@ -132,7 +152,7 @@ static void sock(Airside& T) {
   const int n = q.n(); const Box all = round(q.pos.p, n); painting::Attr A[painting::NA] = {}; A[painting::POS] = {q.pos.p, 3, 0, 0}; A[painting::NOR] = {q.nor.p, 3, 0, 0}; A[painting::UV] = {q.uv.p, 2, 0, 0}; const painting::Range R = {0, 0, n, 0, q.ix.n}; at(m, SOCK_X, T.A->y + 4, SOCK_Z); double M[16]; for (int k = 0; k < 16; k++) M[k] = m[k]; T.vehicle(0, A, q.ix.p, 2, &R, 1, M, 0, &all, 0, true, m);
 }
 static void board(Airside& T) { // (on the roof slab's edge, facing the apron)
-  const double* b = T.A->board; Solid s; const double w = b[3], h = b[4]; for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) s.corner(i ? w / 2 : -w / 2, j ? -h / 2 : h / 2, 0, 0, 0, 1, i, 1 - j); s.tri(0, 2, 1); s.tri(2, 3, 1); const float m[16] = {0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, (float)b[0], (float)b[1], (float)b[2], 1}; T.single(wear(T, NAME), s.lists(), m, false);
+  const double* b = T.A->board; Solid s; const double w = b[3], h = b[4]; for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) s.corner(i ? w / 2 : -w / 2, j ? -h / 2 : h / 2, 0, 0, 0, 1, i, 1 - j); s.tri(0, 2, 1); s.tri(2, 3, 1); const float c = (float)fcos(b[5]), e = (float)fsin(b[5]), m[16] = {c, 0, -e, 0, 0, 1, 0, 0, e, 0, c, 0, (float)b[0], (float)b[1], (float)b[2], 1}; T.single(wear(T, NAME), s.lists(), m, false);
 }
 
 // ---- a layer of it made, in its World's module. dressed: the materials told (setup.h)
@@ -144,7 +164,7 @@ static void make(Airside& T) {
     case lays::airport_ground: ground(T); break; case lays::airport_lights: lights(T); break; case lays::world_papi: papi(T); break; case lays::world_rabbit: rabbit(T); break; case lays::world_beacon: beacon(T); break; case lays::world_sock: sock(T); break; case lays::airport_nameBoard: board(T); break;
     case lays::world_airfield_signs: flat(T, FACES, A.face, 0, false); break; case lays::airport_fence: flat(T, FENCE, A.chain, 0, false); break;
     case lays::world_radar: building(T, A.radar, A.turns[0], A.turns[1], A.turns[2], 0); T.F.at = {A.turns[0], A.turns[1], A.turns[2]}; break;
-    case lays::world_airportLOD: T.F.area = {{270, A.y + 10, 0}, AREA_FAR, 1, 0}; building(T, A.near, 0, 0, 0, AS_NEAR); building(T, A.far, 0, 0, 0, AS_FAR); break;
+    case lays::world_airportLOD: T.F.area = areaOf(A); building(T, A.near, 0, 0, 0, AS_NEAR); for (int k = 0; k < A.nMore; k++) building(T, A.more[k], 0, 0, 0, AS_NEAR); building(T, A.far, 0, 0, 0, AS_FAR); break;
   }
 }
 static void frame(Airside& T, const Now& f) {

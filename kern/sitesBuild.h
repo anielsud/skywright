@@ -125,13 +125,13 @@ struct Keepout { // (the airfield the site keeps clear of, as the page lays it o
 };
 }
 // The launch complex: found, and everything about it that stands for good, into L and the mesh. d: half the slab, its height over the ground, the spillway, the
-// site's room, the approach lights' half width, start, rows, step, the localizer's distance, the gate (whether, x, z), the runways (n; x, length, width each), the
+// site's room, the approach lights' half width, start, rows, step, the localizer's distance, the gate (whether, x, z; 2: no gate, the complex's own spot), the runways (n; x, length, width each), the
 // fence's parts (n; x0, x1, z0, z1 each), the roads' cells (size, first cell, cells across), then the pieces (n; each x, z, lamps (n; x, y, z, colour), solids
 // (n; x, z, r, y0, y1)). shapes: a piece's stored shape each. nums out: x, z, angle, cos, sin, lowest, highest ground, the slab's top, the trench's floor, then solids
 EX(sbPad) sites::Site* sbPad(Launch* L, const double* d, const sites::Stored* shapes, const i32* start, const double* road, u32 seed) {
   using namespace sites; begin(0); Keepout F{d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8]}; const double* p = d + 9; if (p[0]) F.gate = p + 1; p += 3;
   F.nRw = (int)*p++; F.rw = p; p += F.nRw * 3; F.nFence = (int)*p++; F.fence = p; p += F.nFence * 4; F.C = p[0]; F.i0 = (int)p[1]; F.j0 = (int)p[2]; F.nI = (int)p[3]; F.nJ = (int)p[4]; p += 5; F.start = start; F.road = road;
-  double x, z, score; F.find(x, z, score);
+  double x, z, score; if (d[9] == 2) { x = d[10]; z = d[11]; } else F.find(x, z, score); // (a real airport's has its spot: airportPlan.h)
   const double half = F.half, yaw = jatan2(x - 100, z), cs = fcos(yaw), sn = fsin(yaw); const Frame at{x, z, cs, sn}; // (the trench, local +z, points away from the airfield)
   double low = INF, high = -INF; for (double i = -half; i <= half; i += half / 4) for (double j = -half; j <= half + F.spill; j += half / 4) { const V3 q = at.at(i, j); const double h = gridAt(q.x, q.z); low = lo(low, h); high = hi(high, h); }
   const double top = high + F.raise, floor = high + 0.05;

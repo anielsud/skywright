@@ -147,7 +147,7 @@ int PlaceData::plazasIn(double half, double wl, const double* cut, int nCut) {
   list.n = rings.n = 0; const double lim = half - 50; int n = 0;
   for (int a = 0; a < plazas.n; a++) {
     const float *X = plazas.x + plazas.start[a], *Z = plazas.z + plazas.start[a]; const int m = (int)plazas.count[a]; double x0 = INF, z0 = INF, x1 = -INF, z1 = -INF; for (int i = 0; i < m; i++) { x0 = lo(x0, X[i]); x1 = hi(x1, X[i]); z0 = lo(z0, Z[i]); z1 = hi(z1, Z[i]); }
-    bool off = x0 < -lim || z0 < -lim || x1 > lim || z1 > lim; for (const plan::Rect& r : plan::KEEP) off = off || (x1 > r.x0 - plan::KEEP_ROAD && x0 < r.x1 + plan::KEEP_ROAD && z1 > r.z0 - plan::KEEP_ROAD && z0 < r.z1 + plan::KEEP_ROAD); if (off) continue;
+    bool off = x0 < -lim || z0 < -lim || x1 > lim || z1 > lim; if (spot.real) off = off || plan::within((x0 + x1) / 2, (z0 + z1) / 2, 0, 4, spot.real); else for (const plan::Rect& r : plan::KEEP) off = off || (x1 > r.x0 - plan::KEEP_ROAD && x0 < r.x1 + plan::KEEP_ROAD && z1 > r.z0 - plan::KEEP_ROAD && z0 < r.z1 + plan::KEEP_ROAD); if (off) continue;
     const double cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; for (int q = 0; q < nCut; q++) { const double *c = cut + q * 6, ex = cx - c[0], ez = cz - c[1]; off = off || (ab(ex * c[2] - ez * c[3]) < c[4] && ab(ex * c[3] + ez * c[2]) < c[5]); }
     const auto wet = [&](double x, double z) { return levelled(land.lev, x, z, heightAt(&land, x, z)) < wl + 0.6; }; if (off || wet(cx, cz)) continue; for (int i = 0; i < m && !off; i++) off = wet(X[i], Z[i]); if (off) continue;
     const double rec[8] = {(double)plazas.cls[a], (double)plazas.surf[a], x0, z0, x1, z1, (double)(rings.n / 2), (double)m}; for (double v : rec) list.push(v); for (int i = 0; i < m; i++) { rings.push(X[i]); rings.push(Z[i]); } n++;
@@ -160,7 +160,7 @@ static void localOf(const PlaceData& P, const double* at, double* o) { constexpr
 // the room its landmarks' own models need (clear.h), at most so many: how many (the statue's: all there is within 60 m of her)
 static int clearOf(const PlaceData& P, double (*o)[5], int most) {
   int n = 0; const auto add = [&](const double* where, const double* c) { double q[2]; localOf(P, where, q); const double v[5] = {q[0] + c[0], q[1] + c[1], q[0] + c[2], q[1] + c[3], c[4]}; if (n < most) memcpy(o[n++], v, 40); };
-  if (P.spot.statue) { static constexpr double ROUND[5] = {0, 0, 0, 0, 60}; add(P.spot.stands, ROUND); } for (int k = 0; k < P.spot.marks; k++) if (P.spot.mark[k].clear[4] > 0) add(P.spot.mark[k].at, P.spot.mark[k].clear); return n;
+  if (P.spot.statue) { static constexpr double ROUND[5] = {0, 0, 0, 0, 60}; add(P.spot.stands, ROUND); } for (int k = 0; k < P.spot.marks; k++) if (P.spot.mark[k].clear[4] > 0) add(P.spot.mark[k].at, P.spot.mark[k].clear); if (P.spot.real && n < most) { const double v[5] = {0, 0, 0, 0, (double)-P.spot.real}; memcpy(o[n++], v, 40); for (const auto& g : plan::own(P.spot.real).gone) { const double c[5] = {g[0], g[1], g[0], g[1], g[2]}; if (n < most) memcpy(o[n++], c, 40); } } return n; // (its own airport's: airside.h stands its own buildings)
 }
 // where a start on the road is, about: by the place's own word for it (places.h roadStart: a town of the map's, or a lat, lon), else the middle
 static void roadHint(const PlaceData& P, double* o) {

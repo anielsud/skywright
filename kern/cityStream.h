@@ -84,7 +84,7 @@ struct Bytes {
 
 struct Stream {
   nature::Stored* file; const nature::PlaceData* P; OnePlace* at; char why[300]; bool said, torn, broken, patched; double patch[8]; static const int HERE_ = HERE; // (the place's files, its data, its World's place; why the last job that was refused was, and whether that has been said; torn: one it can't stand without was; broken: a piece of the buildings' file was: the page is told, csFrame, csOpen; the marina's patch)
-  static constexpr int CLEARED = 9; int id, tier, nt, nMast, nPad, nGroup, nHole; City* c; Solids* so; Signs* sg; queue::JobQueue *Q, own; int gen, ownGen; const Tier* T; double x0, z0, tile, q, water, hole[CLEARED][5], now, end, cam[3], look[2], hereAt, viewAt; int lean; bool turned, step, inline_, dead, begun, over, lowCan, tallTurn, farTurn, farMoved, farNew, view, asking;
+  static constexpr int CLEARED = 24; int id, tier, nt, nMast, nPad, nGroup, nHole; City* c; Solids* so; Signs* sg; queue::JobQueue *Q, own; int gen, ownGen; const Tier* T; double x0, z0, tile, q, water, hole[CLEARED][5], now, end, cam[3], look[2], hereAt, viewAt; int lean; bool turned, step, inline_, dead, begun, over, lowCan, tallTurn, farTurn, farMoved, farNew, view, asking;
   Tile* t; Group* G; Row<Rec> recs; double *mast, *pad; int nTall, tapes, todo; Worker w[HERE + 1];
   Row<Job> jobs; Row<i32> queue, tallQ, tallAll; Row<Item> feedQ; int fed; Row<Tape> tape; Row<More> more; Row<Hurt> hurt; Row<Far*> farQ, farOut, all_; Row<Rel> rel; Row<double> padsOut; int unit[2]; i32 lod[2][4];
   double count[COUNTS], st[16], rs[25], cells[64], cutN[19], work[4]; Row<double> miss, crown; Row<i32> cols, tallMass; Row<double> out;

@@ -81,7 +81,7 @@ LOCS = {
     'nyc': dict(
         # LaGuardia (LGA): the centre of runway 04/22, which runs 032/212 true, so game -z points to bearing 032
         # (Manhattan's street grid runs 029: the avenues are almost exactly along the game's z axis)
-        lat0=40.77730, lon0=-73.87740, north=32, rwyH=6, centre=(40.758, -73.985),
+        lat0=40.77730, lon0=-73.87740, north=32, rwyH=4, centre=(40.758, -73.985),
         # 28 km square: Queens round LGA, all of Manhattan, the Bronx shore, Brooklyn, Jersey City and Liberty Island
         hi=(-17000, -8500, 28000), hiN=2048, hiImg=4096, hiZoomH=14, hiZoomI=15,
         far=(-60000, -60000, 120000), farN=1024, farImg=2048, farZoomH=11, farZoomI=11,
@@ -863,6 +863,7 @@ def in_square(p, sq, m=0):
 
 # the game's own airport (src/airportGround.js KEEP_PARTS, KEEP_BUILDING: inside its fence or on its lights' rows, and 5 m):
 # no OSM buildings there. Kept in step with airportGround.js by hand (#358: the fence 25 m out from the airport's own things)
+# (the plan every place without its own airport has; New York's is LaGuardia's real outline: tools/realworld/airfield.py, kern/airfields.h)
 AIRPORT_KEEP = [(-310, 155, -955, 955), (-310, 475, -955, 325), (-230, 30, 930, 1235), (-230, 30, -1120, -930)]
 def in_airport(p, m=5):
     return any(bool(((p[:, 0] > x0 - m) & (p[:, 0] < x1 + m) & (p[:, 1] > z0 - m) & (p[:, 1] < z1 + m)).any()) for x0, x1, z0, z1 in AIRPORT_KEEP)

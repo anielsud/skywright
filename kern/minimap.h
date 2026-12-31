@@ -62,7 +62,7 @@ struct Minimap {
     if ((job.row = e) == res) done();
   }
   // the airport's levelled ground has the colour of the land just outside it (airportGround.js infieldPaint)
-  void infield(double x, double z, double* c) const { double d = 0; for (int q = 0; q < nParts; q++) { const double* p = parts[q]; d = hi(d, lo(lo(x - p[0], p[1] - x), lo(z - p[2], p[3] - z))); } if (d <= 0) return; const double t = lo(1, d / FADE), w = t * t * (3 - 2 * t) * 0.9; for (int k = 0; k < 3; k++) c[k] += (tint[k] - c[k]) * w; }
+  void infield(double x, double z, double* c) const { if (P->lev.real) return; double d = 0; for (int q = 0; q < nParts; q++) { const double* p = parts[q]; d = hi(d, lo(lo(x - p[0], p[1] - x), lo(z - p[2], p[3] - z))); } if (d <= 0) return; const double t = lo(1, d / FADE), w = t * t * (3 - 2 * t) * 0.9; for (int k = 0; k < 3; k++) c[k] += (tint[k] - c[k]) * w; }
   // the tile in hand is made: its picture (twice the size when coarse, smoothly), the runways on it, its place on the sheet
   void done() {
     int at = find(job.i, job.j); if (at < 0) { at = tiles.n; tiles.push({job.i, job.j, 0, frame, 0, (u8*)halloc(BYTES)}); for (int q = 0; q < list.n; q++) if (list.p[q].i == job.i && list.p[q].j == job.j) list.p[q].at = at; }
@@ -74,6 +74,10 @@ struct Minimap {
   }
   // each three pixels wide, dark, by how much of a pixel it covers
   void runways(Tile& t) const {
+    if (P->lev.real) { /* (its own: each as wide as it is, two pixels at the least) */
+      for (const plan::Way& R : plan::own(P->lev.real).run) { const double k = PX / T, w = hi(R.width * k, 2) / 2, l = R.len * k / 2, cx = (R.x - t.i * T) * k, cz = (R.z - t.j * T) * k, a = R.turn == 0 ? w : l, b = R.turn == 0 ? l : w;
+        for (int y = (int)hi(0, fl(cz - b)); y < PX && y < cz + b; y++) for (int x = (int)hi(0, fl(cx - a)); x < PX && x < cx + a; x++) { const double c = (lo(x + 1, cx + a) - hi(x, cx - a)) * (lo(y + 1, cz + b) - hi(y, cz - b)); u8* o = t.px + (y * PX + x) * 4; if (c > 0) for (int m = 0; m < 3; m++) o[m] = (u8)(o[m] + (0x22 - o[m]) * c + 0.5); } }
+      return; }
     const double k = PX / T, z0 = (-len / 2 - t.j * T) * k, z1 = (len / 2 - t.j * T) * k;
     for (int q = 0; q < nWay; q++) { const double a = (way[q] - t.i * T) * k - 1.5, b = a + 3; for (int y = (int)hi(0, fl(z0)); y < PX && y < z1; y++) for (int x = (int)hi(0, fl(a)); x < PX && x < b; x++) { const double c = (lo(x + 1, b) - hi(x, a)) * (lo(y + 1, z1) - hi(y, z0)); u8* o = t.px + (y * PX + x) * 4; if (c > 0) for (int m = 0; m < 3; m++) o[m] = (u8)(o[m] + (0x22 - o[m]) * c + 0.5); } }
   }

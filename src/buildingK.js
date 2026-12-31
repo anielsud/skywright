@@ -38,7 +38,7 @@ export class BuildingK {
   view(T, p, n) { return new T(this.E.memory.buffer, p, n); }
   // the water (kern/waters.h WaterBed), its three colours, whether there is a shore; the runways
   get sea() { return this.view(Float64Array, this.E.plSea() >>> 0, 5).slice(); }
-  get strips() { const p = this.E.plStrips() >>> 0, text = new TextDecoder(); return [p, p + 40].map((q) => { const [x, len, width, h] = this.view(Float64Array, q, 4), b = this.view(Uint8Array, q + 32, 8).slice(); return { x, h, len, width, name: text.decode(b.subarray(0, 3)), back: text.decode(b.subarray(4, 7)) }; }); }
+  get strips() { const p = this.E.plStrips() >>> 0, text = new TextDecoder(); return [p, p + 56].map((q) => { const [x, len, width, h] = this.view(Float64Array, q, 4), b = this.view(Uint8Array, q + 32, 8).slice(), [z, turn] = this.view(Float64Array, q + 40, 2), says = (k) => text.decode(b.subarray(k, k + 3)).replace(/\0/g, ''); return { x, z, turn, h, len, width, name: says(0), back: says(4) }; }); }
   // what lies on the ground out of the map (kern/placeWaters.h): where each is, for what has it drawn; null: none here. streams, falls: the struct, its corners in all and the rivers'; at: ten numbers a fall that was found
   get laid() {
     const { E } = this, [s, f, at, n, l, r, , c, m] = this.view(Float64Array, E.plLaid() >>> 0, 9), of = (p) => { if (!p) return null; const [nAll, nRiver] = this.view(Int32Array, p + 24, 2); return { p, nAll, nRiver }; };

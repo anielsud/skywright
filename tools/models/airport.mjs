@@ -258,7 +258,7 @@ function wheel(A, x, z, r, w) {
 const wheels4 = (A, hx, zf, zr, r, w = 0.3) => { for (const s of [-1, 1]) for (const z of [zf, zr]) wheel(A, s * hx, z, r, w); };
 
 // pushback tug: long low body, a cab offset to one side, push bar at the front
-function tug(A) {
+export function tug(A) {
   wheels4(A, 1.15, 1.6, -1.6, 0.45, 0.45);
   A.box(0, 0.45, 0, 2.6, 0.9, 5.2, C.PLAIN, YEL); A.box(0, 1.35, 0, 2.5, 0.12, 5.0, C.PLAIN, DARK);
   A.box(0.55, 1.35, -1.2, 1.3, 1.25, 1.6, C.PLAIN, YEL); A.box(0.55, 1.75, -0.38, 1.2, 0.75, 0.04, C.PLAIN, GLASS); // cab + windscreen
@@ -266,7 +266,7 @@ function tug(A) {
   A.box(0.55, 2.6, -1.2, 0.18, 0.12, 0.18, C.PLAIN, 0xff8a20); // beacon
 }
 // belt loader: chassis with the conveyor up at an angle, a small driver's seat beside it
-function beltLoader(A) {
+export function beltLoader(A) {
   wheels4(A, 0.85, 1.5, -1.5, 0.32, 0.25);
   A.box(0, 0.32, 0, 1.8, 0.5, 4.4, C.PLAIN, WHITE); A.box(-0.55, 0.82, -1.3, 0.6, 0.9, 0.7, C.PLAIN, WHITE);
   const L = 7.4, a = 0.32, ca = Math.cos(a), sa = Math.sin(a), z0 = -2.6, y0 = 0.9; // conveyor: from low at the back to the hold door at the front
@@ -298,7 +298,7 @@ function gpu(A) {
   A.box(0, 0.55, 1.35, 0.12, 0.12, 0.9, C.PLAIN, GREY); A.cyl(0, -0.6, 1.5, 1.7, 0.35, 0.35, 8, C.PLAIN, DARK, { cap: true });
 }
 // baggage tractor: small open tractor with a canopy
-function tractor(A) {
+export function tractor(A) {
   wheel(A, -0.6, 0.8, 0.32, 0.25); wheel(A, 0.6, 0.8, 0.32, 0.25); wheel(A, -0.6, -0.7, 0.36, 0.3); wheel(A, 0.6, -0.7, 0.36, 0.3);
   A.box(0, 0.35, 0.1, 1.3, 0.6, 2.6, C.PLAIN, WHITE); A.box(0, 0.95, 0.8, 1.2, 0.35, 0.9, C.PLAIN, WHITE);
   for (const [x, z] of [[-0.55, -0.9], [0.55, -0.9], [-0.55, 0.3], [0.55, 0.3]]) A.box(x, 0.95, z, 0.06, 1.1, 0.06, C.PLAIN, DARK);
