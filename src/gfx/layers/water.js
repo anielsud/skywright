@@ -10,7 +10,7 @@ import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.water': [{ output: 'sky_lut' }, { output: 'mirror_solid', tiers: ['high', 'ultra'] }, { output: 'water_low', needs: ['!reef'] }, { output: 'water_low_reef', needs: ['reef'] }, { output: 'water_low_shore', needs: ['!reef', 'shore'] }, { output: 'water_low_shore_reef', needs: ['reef', 'shore'] }, { output: 'water_low_vdepth', needs: ['!reef'] }, { output: 'water_low_vdepth_reef', needs: ['reef'] }],
+  'world.water': [{ output: 'sky_lut' }, { output: 'mirror_solid', tiers: ['high', 'ultra'] }, { output: 'mirror_streak', needs: ['city', 'rain'], tiers: ['medium', 'high', 'ultra'] }, { output: 'water_low', needs: ['!reef'] }, { output: 'water_low_reef', needs: ['reef'] }, { output: 'water_low_shore', needs: ['!reef', 'shore'] }, { output: 'water_low_shore_reef', needs: ['reef', 'shore'] }, { output: 'water_low_vdepth', needs: ['!reef'] }, { output: 'water_low_vdepth_reef', needs: ['reef'] }],
 };
 
 export const ID = 'world.water';

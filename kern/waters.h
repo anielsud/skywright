@@ -4,6 +4,7 @@
 #include "swell.h"
 #include "window.h"
 #include "farWater.h"
+#include "mirrored.h"
 namespace game {
 // a mesh's box, some room round it, and at least so much of it
 static Box around(const float* P, int nv, double room, double least) {
@@ -29,25 +30,40 @@ struct Sea : Aloft {
   // cut away. Smaller than the screen, softer the rougher the water (its smaller sizes); no trees, no traffic. Not at Low; not from high up, where the water mirrors next to nothing but the sky. At Medium only when the camera has gone MOVED m (every EVERY-th frame at most) or turned 3 degrees (TURNS-th), and each LATEST-th: the
   // city twice over is a third of the tablet's frame. In between it stays where it was in the world (row: where the point q from the eye lies in the picture as it was drawn: x, y and w), and it is a little wider than
   // the screen, so that a turn doesn't look past its edge; a jump of the camera draws it at once
-  enum { SEEN = 8 | 16 | 32, EVERY = 6, LATEST = 12, MOVED = 5, TURNS = 4 }; u32 glass[2], aim, eye, solid; i32 gw, gh, since, had[2]; float mirror[4], row[3][4]; double then[3], ahead[3], face[3][3];
+  enum { SEEN = 8 | 16 | 32, EVERY = 6, LATEST = 12, MOVED = 5, TURNS = 4 }; u32 glass[2], aim, eye, solid, streaks, drawnOut, drawer, puller, pulled; i32 gw, gh, since, had[2]; float mirror[4], row[3][4]; double then[3], ahead[3], face[3][3];
+  // In rain what is paved mirrors it too (mirrored.h), and low over a street it is drawn for that instead: mirrored at the height of what lies under the eye (wl; the road, a bridge's deck), its near plane a little under
+  // that, for the streets that go down from there. Whoever reads it goes to where a point stands by that height, so the water has it as well. What stands there is close, so it is drawn every other frame while the eye moves, or it would jump. The ground isn't in it then: from below there is none of it to see, and it can't
+  // read the picture it is drawn into. The street lamps' and the cars' lights are (bit 8)
+  static constexpr double STREET = 40; int kind; double level; u32 sees;
   void reflect(bool on, double high) {
-    static const double SCALE[4] = {0, 0.3, 0.4, 0.5}, REACH[4] = {0, 500, 900, 1500}; const int t = (int)S->in.tier; const double wl = A->w->s.water, *V = A->in.V, *P = A->in.P, up = -(V[4] * V[12] + V[5] * V[13] + V[6] * V[14]) - wl; mirror[0] = 0;
-    const double wide = high * A->in.P[5] / A->in.P[0]; if (!on || !SCALE[t] || !(high > 8) || up < 0.05 || up > REACH[t]) { since = 0; return; } const int w = (int)hi(64, jround(wide * SCALE[t])), h = (int)hi(64, jround(high * SCALE[t]));
+    static const double SCALE[4] = {0, 0.3, 0.4, 0.5}, REACH[4] = {0, 500, 900, 1500}; const int t = (int)S->in.tier; const double water = A->w->s.water; double wl = water; const double *V = A->in.V, *P = A->in.P, eyeY = -(V[4] * V[12] + V[5] * V[13] + V[6] * V[14]); mirror[0] = 0; Mirrored& M_ = theMirrored(); double up = eyeY - water; int now_ = 0;
+    if (M_.n && t) { squares::Face g; if (MAP.on && squares::at(-(V[0] * V[12] + V[1] * V[13] + V[2] * V[14]), -(V[8] * V[12] + V[9] * V[13] + V[10] * V[14]), eyeY, g) && !squares::wet(g) && eyeY - g.y < STREET) { now_ = 1; wl = g.y; up = eyeY - wl; } } /* (the squares' own surface: groundAt goes on to the land past the city, which isn't there yet while a flight is made) */
+    const double far_up = now_ ? STREET : REACH[t]; if (now_ != kind) { kind = now_; since = 0; }
+    const double wide = high * A->in.P[5] / A->in.P[0]; if (!on || !SCALE[t] || !(high > 8) || up < 0.05 || up > far_up) { since = 0; M_.tell(0); return; } const int w = (int)hi(64, jround(wide * SCALE[t])), h = (int)hi(64, jround(high * SCALE[t]));
     if (w != gw || h != gh) {
-      const u32 was[4] = {eye, aim, glass[0], glass[1]}; int lv = levels(w < h ? w : h); if (lv > 6) lv = 6; glass[0] = texture(w, h, RGBA8, lv, ON_TARGET); glass[1] = texture(w, h, DEPTH24, 1, ON_TARGET); aim = target(glass[0], glass[1]); eye = view(aim, SEEN, true); gw = w; gh = h;
+      const u32 was[4] = {eye, aim, glass[0], glass[1]}; int lv = levels(w < h ? w : h); if (lv > 6) lv = 6; glass[0] = texture(w, h, RGBA8, lv, ON_TARGET); glass[1] = texture(w, h, DEPTH24, 1, ON_TARGET); aim = target(glass[0], glass[1]); eye = view(aim, SEEN, true); sees = SEEN; gw = w; gh = h;
       if (t > 1 && !solid) { const u32 m = Kit::mi(mat::mirror_solid); u32* p = only(m, 64); p[3] = 3 << 8; How q; q.order = 40; q.bits = 8; q.cull = false; solid = draw(screenful(*this), m, q); show(solid, true); } /* (what is there, where the shadow twins leave none: mirror_solid.mat) */
-      for (const u32 i : mi) if (i) tex(i, par::water_low::mirror, glass[0], MIPS); static const u8 OF[4] = {VIEW, TARGET, TEX, TEX}; for (int k = 0; k < 4; k++) drop(OF[k], was[k]);
+      for (const u32 i : mi) if (i) tex(i, par::water_low::mirror, glass[0], MIPS); if (puller) tex(puller, par::mirror_streak::from, glass[0], MIPS); static const u8 OF[4] = {VIEW, TARGET, TEX, TEX}; for (int k = 0; k < 4; k++) drop(OF[k], was[k]); if (streaks) { M_.tell(0); drop(VIEW, drawer); drop(TARGET, drawnOut); drop(TEX, streaks); streaks = 0; }
     }
+    if (now_ && !streaks) drawOut(w, h);
     const double broad = t == 1 ? 1.12 : 1, p0 = P[0] / broad, p5 = P[5] / broad; double at_[3], far_ = 0, turned = 0; for (int i = 0; i < 3; i++) at_[i] = -(V[i * 4] * V[12] + V[i * 4 + 1] * V[13] + V[i * 4 + 2] * V[14]); /* (V: the world as the camera has it; at_: where that is) */ for (int i = 0; i < 3; i++) { far_ += (at_[i] - then[i]) * (at_[i] - then[i]); turned += V[i * 4 + 2] * ahead[i]; }
-    const bool draws = t != 1 || !since || since >= LATEST || (since >= EVERY && far_ > MOVED * MOVED) || (since >= TURNS && turned < 0.9986) || far_ > 900 || turned < 0.97 || w != had[0] || h != had[1]; since = draws ? 1 : since + 1;
-    if (draws) { had[0] = w; had[1] = h; for (int i = 0; i < 3; i++) { then[i] = at_[i]; ahead[i] = V[i * 4 + 2]; face[0][i] = p0 * V[i * 4] + P[8] * V[i * 4 + 2]; face[1][i] = p5 * V[i * 4 + 1] + P[9] * V[i * 4 + 2]; face[2][i] = -V[i * 4 + 2]; } }
+    const bool draws = t != 1 || !since || since >= (now_ ? 6 : LATEST) || (now_ ? since >= 2 && (far_ > 0.04 || turned < 0.99995) : (since >= EVERY && far_ > MOVED * MOVED) || (since >= TURNS && turned < 0.9986)) || far_ > 900 || turned < 0.97 || w != had[0] || h != had[1]; since = draws ? 1 : since + 1;
+    if (draws) { level = wl; had[0] = w; had[1] = h; for (int i = 0; i < 3; i++) { then[i] = at_[i]; ahead[i] = V[i * 4 + 2]; face[0][i] = p0 * V[i * 4] + P[8] * V[i * 4 + 2]; face[1][i] = p5 * V[i * 4 + 1] + P[9] * V[i * 4 + 2]; face[2][i] = -V[i * 4 + 2]; } }
     for (int k = 0; k < 3; k++) { double off = 0; for (int i = 0; i < 3; i++) { row[k][i] = (float)face[k][i]; off += face[k][i] * (at_[i] - then[i]); } row[k][3] = (float)off; }
-    mirror[0] = (float)(1 - smooth(REACH[t] * 0.7, REACH[t], up)); mirror[1] = (float)h; mirror[2] = 5; mirror[3] = 0; if (!draws) return;
+    mirror[0] = (float)(1 - smooth(far_up * 0.7, far_up, up)); mirror[1] = (float)h; mirror[2] = 5; mirror[3] = (float)(2 * (level - water)); if (kind) M_.tell(streaks, mirror, row, 2 * level); else M_.tell(0); if (!draws) return;
+    const u32 see = kind ? SEEN & ~16 : SEEN; if (sees != see) { sees = see; layers(eye, (int)see); }
     double c[16] = {}, q[16]; for (int i = 0; i < 3; i++) { for (int j = 0; j < 3; j++) c[i * 4 + j] = V[j * 4 + i]; c[12 + i] = -(V[i * 4] * V[12] + V[i * 4 + 1] * V[13] + V[i * 4 + 2] * V[14]); } c[15] = 1; memcpy(q, P, 128); q[0] = p0; q[5] = p5;
     c[13] -= wl; static const int UP[5] = {1, 4, 6, 9, 13}; for (const int k : UP) c[k] = -c[k]; c[13] += wl; q[9] = -q[9]; // (its own up turned back, so faces keep their winding: what is seen in a point of the water lies where the camera sees that, upside down)
     // (its near plane laid on the water, a hand over it: the bed is only a little under it in places. Lengyel's oblique frustum. pl: the plane, as that camera has it)
-    const double n[3] = {c[1], c[5], c[9]}; double pl[4] = {n[0], n[1], n[2], c[13] - (wl + 0.05)}, m = pl[3]; const double k0 = ((pl[0] > 0) - (pl[0] < 0) + q[8]) / q[0], k1 = ((pl[1] > 0) - (pl[1] < 0) + q[9]) / q[5], k3 = (1 + q[10]) / q[14], f = 2 / (pl[0] * k0 + pl[1] * k1 - pl[2] + m * k3);
-    const double near = q[14] / (q[10] - 1), far = q[14] / (q[10] + 1); q[2] = pl[0] * f; q[6] = pl[1] * f; q[10] = pl[2] * f + 1; q[14] = m * f; camera(eye, c, q, near, far); once(eye);
+    const double n[3] = {c[1], c[5], c[9]}; double pl[4] = {n[0], n[1], n[2], c[13] - (kind ? wl - 1.5 : wl + 0.05)}, m = pl[3]; const double k0 = ((pl[0] > 0) - (pl[0] < 0) + q[8]) / q[0], k1 = ((pl[1] > 0) - (pl[1] < 0) + q[9]) / q[5], k3 = (1 + q[10]) / q[14], f = 2 / (pl[0] * k0 + pl[1] * k1 - pl[2] + m * k3);
+    const double near = q[14] / (q[10] - 1), far = q[14] / (q[10] + 1); q[2] = pl[0] * f; q[6] = pl[1] * f; q[10] = pl[2] * f + 1; q[14] = m * f; camera(eye, c, q, near, far); once(eye); if (kind) { put(puller, par::mirror_streak::lamp, M_.lamp); once(drawer); }
+  }
+  // the wet streets' own picture: that drawn out along its height (mirror_streak.mat). Its view has to come after the mirror's in the frame, and they go by number. Its triangle lies far out, for only this view's camera to see it: the bits
+  // are the sky's bakes' too, and what they draw is drawn over here
+  void drawOut(int w, int h) {
+    static const double OUT = 1e6; const int a = (int)hi(32, w / 2), b = (int)hi(32, h / 3); streaks = texture(a, b, RGBA16F, 3, ON_TARGET); drawnOut = target(streaks); u32 no[16]; int k = 0; drawer = view(drawnOut, 64, true); while (drawer < eye && k < 16) { no[k++] = drawer; drawer = view(drawnOut, 64, true); } while (k) drop(VIEW, no[--k]);
+    double at[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, OUT, 0, 10, 1}, p[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -101. / 99, -1, 0, 0, -200. / 99, 0}; camera(drawer, at, p, 1, 100);
+    if (!puller) { puller = Kit::mi(mat::mirror_streak); float m[16]; memcpy(m, UNIT, 64); m[12] = (float)OUT; How q; q.order = 48; q.bits = 64; q.at = m; pulled = draw(screenful(*this), puller, q); show(pulled, true); } tex(puller, par::mirror_streak::from, glass[0], MIPS);
   }
   enum { PLANE, SHORE, DEEP, POND, KINDS_ }; enum { FINE, OUTER, MASK, PICS };
   enum { S_FINE, S_OUTER = 4, S_FAR = 7, S_DEEP = 11, S_WAT = 20, S_POND = 22 }; enum { O_OUTER = 4, O_FAR = 8, O_WIN = 12, O_COL = 16, O_DEEP = 28, O_WAT = 37, O_NOW = 41, O_MIRROR = 45, O_ROW = 49, OWN = 61 };
@@ -136,7 +152,7 @@ struct Sea : Aloft {
     squares_(); if (groups != seen) { seen = groups; show(plane, (groups & SEA_PLANE) != 0); for (int i = 0; i < has_.n; i++) show(has_.p[i].d, (groups & has_.p[i].group) != 0); }
     if (K && differ(K->fine, cut, FINE_U)) { memcpy(cut, K->fine, FINE_U * 4); const int n = FINE_N * FINE_N; u8* b = anew<u8>(n); for (int k = 0; k < n; k++) b[k] = cut[k >> 5] >> (k & 31) & 1 ? 255 : 0; texels(lay, FINE_N, FINE_N, b, n); } // (the sea is left out of the squares drawn)
     swell.step(*this, A->o.sea[0]); if (T) { T->due(*this, A); if (R.now(T, noneSky())) for (const u32 i : mi) if (i) tex(i, par::water_low::skyLUT, R.is, AROUND); }
-    if (groups) {
+    if (!groups) reflect(theMirrored().n > 0, high); else {
       const WeatherNums& s_ = A->w->s; { float q[4] = {(float)s_.seaX, (float)s_.water, (float)s_.seaZ, (float)s_.seaScale}; if (differ(q, at, 4)) { memcpy(at, q, 16); const float s = q[3], m[16] = {s, 0, 0, 0, 0, 0, -s, 0, 0, 1, 0, 0, q[0], q[1], q[2], 1}; place(plane, m); } } // (it stands in x, y and lies down by this)
       float o[OWN] = {}; put(o, st, 4); put(o + O_OUTER, st + S_OUTER, 3); put(o + O_FAR, st + S_FAR, 4); put(o + O_COL, &s_.lightDir.x, 3); put(o + 19, &s_.seaSun.x, 3); put(o + 22, &s_.seaZen.x, 3); put(o + 25, &s_.seaHor.x, 3); put(o + O_DEEP, st + S_DEEP, 9); o[O_WAT] = (float)s_.seaAmb; o[O_WAT + 1] = (float)s_.seaRough; put(o + O_WAT + 2, st + S_WAT, 2);
       reflect(true, high); memcpy(o + O_MIRROR, mirror, 16); memcpy(o + O_ROW, row, 48);

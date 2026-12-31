@@ -1,0 +1,44 @@
+// mirror_streak.mat (#874): what wet streets read (squares_low.mat SQ_MIRROR): the mirror's picture (kern/waters.h
+// reflect) drawn out along its height, as a rough wet road draws out what stands over it, once each time that picture
+// is drawn, into a smaller one. The road then reads it once a pixel. The streaks are as long everywhere, so they are the
+// same whoever reads them; 20 samples here cost next to nothing, 6 on the road itself showed as dots and cost the tablet.
+//
+// GEOMETRY: one full-screen triangle (kern/skies.h screenful): position -> POSITION, uv -> UV0
+// PARAMETERS
+//   from    the mirror's picture: as the screen has it, alpha 0 where there is only sky
+//   lamp    how much of the lamps is lit (squares_low.mat's)
+// OUT: the light, times how much stands there; and that
+
+material {
+    name : mirror_streak,
+    shadingModel : unlit,
+    vertexDomain : device,
+    blending : opaque,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : from, format : float, precision : medium },
+        { type : float, name : lamp }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 uv = getUV0(); vec4 m = vec4(0.0); vec3 hot = vec3(0.0); float all = 0.0;
+        /* (hot: the lamps' and the lit windows' share by itself. They are far brighter than the screen can have them, and would be gone, drawn out as long as this) */
+        for (int k = 0; k < 20; k++) {
+            float e = float(k) * 0.29 - 1.75, w = 1.0 - 0.173 * abs(e); vec4 t = textureLod(materialParams_from, uv + vec2(0.0, 0.036 * (e + 0.25 * e * abs(e))), 1.5);
+            m += t * w; all += w; hot += t.rgb * (smoothstep(0.35, 0.8, max(t.r, max(t.g, t.b))) * w);
+        }
+        m /= all; hot /= all;
+        /* (the picture is as the screen has it: back to light, water_low.mat) */
+        vec3 d = m.rgb / max(m.a, 0.01); d = min(d * d * (0.7 * d + 0.3), vec3(0.96)); vec3 e = 0.433 * d - 0.0246, q = 1.0 - 0.9837 * d;
+        vec3 lit = (e + sqrt(e * e + 0.952 * d * q)) / (2.0 * q) * 0.6 + hot / (0.25 + max(hot.r, max(hot.g, hot.b))) * vec3(1.0, 0.88, 0.7) * (4.0 * min(materialParams.lamp, 1.0));
+        material.baseColor = vec4(lit * m.a, m.a);
+    }
+}

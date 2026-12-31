@@ -24,6 +24,7 @@
 //   far float4: the hard surfaces fade to the photograph from x m on, over 1 / y m; the strips to what is under them from z m on, over 1 / w
 //   lamp float: the street lamps' light (0 by day)
 //   wet float: rain on the paved ground (#874), 0 dry .. 1
+//   mirror, mirrorK, mirrorX, Y, W: what stands over it (kern/mirrored.h; SQ_MIRROR: the outputs called _wet, which a flight in the rain has above Low): water_low.mat's, but mirrorK.w: twice the height it was mirrored at
 //   shadeTex, shadeK float4: the buildings' shade (kern/groundShade.h): the picture, over the ground again and again (red: the sun they take, green: the sky); one over its side, how it fades with distance (y - z * m), how much of the light throws a shadow. Not in the shadow twins
 
 material {
@@ -187,13 +188,39 @@ fragment {
     /* (#874: rain on paved ground: darker, and the sky in it at a low angle, most in its puddles. shut: how much of the sky the walls round it take) */
     float wetH(highp vec2 c) { c = mod(c, 211.0); return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
     float wetN(highp vec2 p) { highp vec2 c = floor(p); vec2 f = p - c; f = f * f * (3.0 - 2.0 * f); return mix(mix(wetH(c), wetH(c + vec2(1.0, 0.0)), f.x), mix(wetH(c + vec2(0.0, 1.0)), wetH(c + 1.0), f.x), f.y); }
+#if SQ_MIRROR
+    /* what stands over it, out of the water's mirror (kern/waters.h reflect; its picture is upside down, alpha 0 where there is only sky; drawn out along its height already: mirror_streak.mat): the way there from this pixel's point, then as far below the height it was mirrored at as that
+       is over it, so a road that lies higher or lower than the one under the eye has it in its place too. Softer the rougher */
+    highp vec3 seenAt(highp vec3 by) { highp vec4 q = vec4(getWorldPosition() - getWorldCameraPosition() + by, 1.0); highp float w = dot(materialParams.mirrorW, q); return vec3(vec2(dot(materialParams.mirrorX, q), -dot(materialParams.mirrorY, q)) / w * 0.5 + 0.5, w); }
+    vec4 stands(highp vec3 v, highp float y, float rough, vec2 shake) {
+        highp float gone = min(length(v) * 1.5, 120.0) + 8.0; highp vec3 r = normalize(v), c = seenAt(vec3(-r.x * gone, materialParams.mirrorK.w - 2.0 * y - r.y * gone, -r.z * gone)); if (c.z <= 0.0) return vec4(0.0);
+        highp vec2 uv = c.xy + shake; vec4 m = textureLod(materialParams_mirror, uv, rough * 1.4); vec2 in_ = smoothstep(vec2(0.0), vec2(0.04), vec2(0.5) - abs(vec2(uv) - 0.5));
+        return vec4(m.rgb / max(m.a, 0.01), m.a * materialParams.mirrorK.x * in_.x * in_.y);
+    }
+#endif
+    float worn = 1.0; /* (how light the surface is here against its own colour: the wet doesn't stand in cracks, gum and stains as it does on what is smooth) */
     vec3 wetted(vec3 lit, float much, float shut) {
         highp vec3 pw = getWorldPosition(), fn = normalize(cross(dFdx(pw), dFdy(pw))), v = getWorldCameraPosition() - pw; highp float far_ = length(v), c = clamp(v.y / far_, 0.0, 1.0); highp vec2 g = getUserWorldPosition().xz;
         much *= smoothstep(0.8, 0.95, abs(fn.y)); float pool = mix(smoothstep(0.58, 0.76, 0.55 * wetN(g * 0.23) + 0.45 * wetN(g * 0.71)), 0.12, smoothstep(50.0, 160.0, far_));
-        float f = 1.0 - c, f2 = f * f; f = 0.02 + 0.55 * f2 * f2 * f; vec3 sky = G_ENVLITE.w * mix(G_ENVLITE.rgb, G_ENVZEN, sqrt(c)) * (1.0 - 0.75 * shut);
+        float f = 1.0 - c, f2 = f * f; f = 0.02 + 0.55 * f2 * f2 * f;
+#if SQ_MIRROR
+        f = 0.035 + 0.75 * f2 * f2;
+#endif
+        vec3 sky = G_ENVLITE.w * mix(G_ENVLITE.rgb, G_ENVZEN, sqrt(c));
+#if SQ_MIRROR
+        float own = materialParams.mirrorK.x; sky *= 1.0 - 0.75 * shut * (1.0 - own);
+#else
+        const float own = 0.0; sky *= 1.0 - 0.75 * shut;
+#endif
         /* (by night the lamps and windows down the street, drawn out towards the eye: streaks by their bearing, no lamp's own) */
-        if (materialParams.lamp > 0.0) { float az = atan(v.x, v.z) * 26.0, s = wetN(vec2(az, 3.0)) * wetN(vec2(az * 2.7, 9.0)); sky += vec3(1.0, 0.74, 0.44) * (materialParams.lamp * (0.25 + 3.2 * s * s)); }
-        return mix(lit, lit * mix(0.66, 0.56, pool) + sky * f * mix(0.6, 1.0, pool), much);
+        if (materialParams.lamp > 0.0) { float az = atan(v.x, v.z) * 26.0, s = wetN(vec2(az, 3.0)) * wetN(vec2(az * 2.7, 9.0)); sky += vec3(1.0, 0.74, 0.44) * (materialParams.lamp * (0.25 + 3.2 * s * s) * (1.0 - 0.85 * own)); }
+#if SQ_MIRROR
+        if (own > 0.0 && much > 0.0) { vec4 m = stands(v, getUserWorldPosition().y, 1.0 - 0.6 * pool, (vec2(wetN(g * 2.3), wetN(g * 2.3 + 57.0)) - 0.5) * 0.008); sky = mix(sky, m.rgb, m.a); }
+#endif
+#if SQ_MIRROR
+        lit *= mix(1.0, 1.0 - 0.5 * min(materialParams.lamp, 1.0), much * own);
+#endif
+        return mix(lit, lit * mix(0.66, 0.56, pool) + sky * (f * mix(0.6, 1.0, pool) * mix(0.3, 1.0, smoothstep(0.5, 0.92, worn))), much);
     }
 
     void material(inout MaterialInputs material) {
@@ -216,6 +243,7 @@ fragment {
 #else
         float sort = floor(variable_vLa.w * 0.5 + 0.001); vec3 g3 = texture(materialParams_tDet, vec2(variable_vFogB.w, variable_vCol.w)).rgb;
         /* (a city's streets as wear left them: 0.5 as they are. The gum and the joints whole, the rest's grain by how much of it shows) */
+        worn = sort < 0.5 ? 1.0 : 2.0 * (sort < 1.5 ? g3.r : sort < 2.5 ? g3.g : g3.b);
         vec3 diffuse = variable_vCol.rgb * (sort < 0.5 ? mix(1.0, 0.55 + 0.9 * dot(g3, vec3(0.333)), variable_vLa.w) : sort < 1.5 ? 2.0 * g3.r : sort < 2.5 ? 2.0 * g3.g : mix(1.0, 2.0 * g3.b, variable_vLa.w - 6.0));
 #endif
 #if !SQ_STRIP
