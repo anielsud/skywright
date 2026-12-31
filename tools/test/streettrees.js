@@ -35,9 +35,12 @@ export async function runCase() {
   let bad = 0; for (let q = 0; q < a.length; q += 4) { const x = a[q] - S.ci[best] * CELL, z = a[q + 1] - S.cj[best] * CELL; if (!(x >= 0 && x <= CELL && z >= 0 && z <= CELL && a[q + 2] >= 0.4 && a[q + 2] <= 1.25 && a[q + 3] >= 7 && a[q + 3] <= 9)) bad++; }
   out.push({ name: 'nyc: a cell\'s trees as fixed trees (x, z, scale, variant)', ok: a.length === n * 4 && !bad && cellTrees(S, 'none', vars) === null, why: `${key}: ${n} trees, ${bad} bad` });
   // a fixed-only cell: its street trees, nothing else (which of them stand on a road's surface: tools/test/woodsk.js)
-  const N = 4, half = 400 * CELL, G = new Ground({ half, N, step: half * 2 / N, H: new Float32Array((N + 1) ** 2).fill(5) }), at = { ci: S.ci[best], cj: S.cj[best] }, half1 = Math.ceil(n / 3);
+  const N = 4, half = 400 * CELL, G = new Ground({ half, N, step: half * 2 / N, H: new Float32Array((N + 1) ** 2).fill(5) }), at = { ci: S.ci[best], cj: S.cj[best] }, half1 = Math.ceil(n / 3), ends = Math.floor((half1 + 3) / 4); // (woods.h ends)
   const K = new WoodsK({ biome: 0, base: 40, cand: 450, seed: 1, wl: -100, snow: 1e9, off: 0, mul: 1, up: 0, keep: [], none: [], parks: 0, mapped: mappedOf({}), towns: [], kinds: [[0, 0, 0, 1]], roads: { C: 40, i0: 0, j0: 0, nI: 0, nJ: 0, start: new Int32Array(1), d: new Float32Array(0) } }), g = GroundK.of(G);
   const r = K.cell(g, { ...at, d: 2000, only: true }, false, a, half1, null), r2 = K.cell(g, { ...at, d: 200, only: true }, true, a, half1, null);
-  out.push({ name: 'nyc: a fixed-only cell has its street trees, nothing else: a third far away, all of them near', ok: r.n === half1 && r2.n === n && r2.nRest === n - half1 && r2.data[STRIDE] === Math.fround(a[4]) && Math.abs(r2.data[1] - 4.8) < 1e-6, why: `${r.n} and ${r2.n} of ${n}` });
+  out.push({ name: 'nyc: a fixed-only cell has its street trees, nothing else: a few far away, all of them near', ok: r.n === ends && r2.n === n && r2.nRest === n - half1 && r2.data[STRIDE] === Math.fround(a[4]) && Math.abs(r2.data[1] - 4.8) < 1e-6, why: `${r.n} and ${r2.n} of ${n}` });
+  // each level has the ones seen that far, their shares going up along it (grove.h thin)
+  const lv = [1, 2, 3].map((l) => K.cell(g, { ...at, d: 2500, only: true }, l, a, half1, null)), sh = (q) => Array.from({ length: q.n - q.nRest }, (_, k) => q.data[k * STRIDE + 6]);
+  out.push({ name: 'nyc: farther off fewer of them, the nearer ones first to go', ok: lv.every((q, l) => q.nBase === ends && sh(q).every((v, k, S) => (k ? v >= S[k - 1] : v === 0) && v <= 40 * 2 ** (l + 1) / 450 + 1e-5)) && ends < lv[0].n - lv[0].nRest && lv[0].n < lv[1].n && sh(r2).at(-1) === 1, why: lv.map((q) => `${q.n} (${q.nBase}, ${q.nRest})`).join(', ') });
   return out;
 }
