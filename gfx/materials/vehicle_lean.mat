@@ -89,6 +89,7 @@ material {
         { type : float4, name : heatA, precision : high },
         { type : float4, name : heatB, precision : high },
         { type : float4, name : heatC, precision : high },
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     ${SH_HDR}
@@ -98,6 +99,7 @@ vertex {
 #define SG_GLOBALS 1
 #include "include/datatex.glsl"
 #include "include/fog_vertex.glsl"
+#include "include/shade_in.glsl"
 #if LEAN_VL
 #include "include/vehicle_lean.glsl"
 #endif
@@ -128,6 +130,7 @@ vertex {
         material.vPaint = vec4(c0.rgb, c1.x);
 #if LEAN_VL
         vec3 N = material.worldNormal, V = normalize(getWorldCameraPosition() - material.worldPosition.xyz), A, S;
+        sgSun = 1.0 - shadeIn(material.worldPosition.xyz);
         vehicleLight(N, N, V, c1.x, c1.y, c1.z, materialParams.coat.x, 0.0, 1.0, A, S);
         material.vMat = vec4(A, 0.0);
         material.vPos = vec4(S, 0.0);
@@ -142,6 +145,7 @@ fragment {
 #define SG_GLOBALS 1
     precision highp float;
     precision highp int;
+#include "include/shade_in.glsl"
 #include "include/output.glsl"
 #if SG_SHADOW
 #include "include/shadow_out.glsl"
@@ -331,6 +335,7 @@ fragment {
         }
 #endif
         vec3 A, S;
+        sgSun = 1.0 - shadeIn(getWorldPosition());
         vehicleLight(N, N0, V, rough, metal, cc, variable_vFogB.z, max(max(dxy.x, dxy.y), dxy.z), ao, A, S);
 #endif
         vec3 lit = albedo * A + S + materialParams.emissive + glow;

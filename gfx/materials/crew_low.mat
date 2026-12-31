@@ -82,6 +82,7 @@ material {
         { type : float4, name : heatB, precision : high },
         { type : float4, name : heatC, precision : high },
         { type : float4, name : irid, precision : high },
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ shadowReceiver, vsm, fog, ssr, stereo ]
@@ -123,6 +124,7 @@ fragment {
     precision highp float;
     precision highp int;
 #define SG_GLOBALS 1
+#include "include/shade_in.glsl"
 #include "include/output.glsl"
 
     float pow2(const in float x) { return x * x; }
@@ -307,6 +309,7 @@ fragment {
         vec3 Fr = specularColor;
 #endif
         /* the sun */
+        sgSun = 1.0 - shadeIn(getWorldPosition());
         vec3 L = G_SUNDIR;
         vec3 irr = clamp(dot(N, L), 0.0, 1.0) * G_SUNCOLOR;
         vec3 ccIrr = clamp(dot(Ncc, L), 0.0, 1.0) * G_SUNCOLOR;

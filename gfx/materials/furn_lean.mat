@@ -33,6 +33,7 @@ material {
     parameters : [
         { type : sampler2dArray, name : atlasA, format : float, precision : high },
         { type : sampler2d, name : inst, format : float, precision : high },
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -42,6 +43,7 @@ vertex {
 #define SG_GLOBALS 1
 #include "include/datatex.glsl"
 #include "include/fog_vertex.glsl"
+#include "include/shade_in.glsl"
 #include "include/light_lambert.glsl"
 #if LEAN_ENV
 #include "include/lean_env.glsl"
@@ -82,6 +84,7 @@ vertex {
         highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
         vec3 fogT, fogI;
         fogVertex(wpU, camU, -(getViewFromWorldMatrix() * material.worldPosition).z, fogT, fogI);
+        sgSun = 1.0 - shadeInWall(material.worldPosition.xyz, n);
         /* the light of a flat face, as facade_lean's walls, and the building's brightness */
 #if LEAN_ENV
         vec3 E = lambertDirect(vec3(1.0), n, 1.0) + lambertIrradiance(n, vec3(0.0)) * RECIPROCAL_PI + mix(G_LEANK.x * RECIPROCAL_PI * G_LEANSKY, leanEnvFill(n), G_LOOK.x);

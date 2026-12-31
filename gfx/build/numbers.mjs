@@ -14,7 +14,7 @@ export function numbers() {
     let s = text[o.source]; const from = s.search(/^\s*parameters\s*:\s*\[/m); s = from < 0 ? '' : s.slice(from); let depth = 0, end = s.indexOf('['); for (let i = end; i < s.length; i++) { if (s[i] === '[') depth++; else if (s[i] === ']' && !--depth) { end = i; break; } } s = s.slice(0, end); /* (a list's own [n]: counted) */
     for (let k = 0; k < 4 && /\$\{/.test(s); k++) s = s.replace(/\$\{(\w+)\}/g, (_, t) => T[t] ?? readFileSync(SRC + cfg.templates[t], 'utf8'));
     const src = o.source.replace(/\.mat$/, ''), L = (of[src] ||= []); own[name] = { src, names: [] };
-    for (const [, p] of s.replace(/\/\/[^\n]*/g, '').matchAll(/\bname\s*:\s*(\w+)/g)) { if (p === 'gGlobals') continue; if (!L.includes(p)) L.push(p); own[name].names.push(p); }
+    for (const [, p] of s.replace(/\/\/[^\n]*/g, '').matchAll(/\bname\s*:\s*(\w+)/g)) { if (p === 'gGlobals' || p === 'gShade') continue; if (!L.includes(p)) L.push(p); own[name].names.push(p); }
   }
   return { outs, of, own };
 }

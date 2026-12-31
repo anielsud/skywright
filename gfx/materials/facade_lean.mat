@@ -122,6 +122,7 @@ material {
         { type : sampler2d, name : atlas2, format : float, precision : high },
         { type : sampler2d, name : lcodes, format : float, precision : high },
         { type : sampler2d, name : tFacU, format : float, precision : high },
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     ${SH_HDR}
@@ -283,6 +284,7 @@ fragment {
     precision highp float;
     precision highp int;
 #define SG_GLOBALS 1
+#include "include/shade_in.glsl"
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
 #if SG_SHADOW
@@ -369,6 +371,13 @@ fragment {
 #else
         /* (#874: the street's own shade: a wall sees less sky towards its foot, where the houses across, the cars and the ground close it in; roofs count as high up) */
         vec3 E = variable_vLight.rgb * (shF * (1.0 - 0.42 * exp2(-0.16 * variable_vFogB.z)));
+#endif
+#if !SG_SHADOW && !LEAN_FARUP
+        /* (#874: in the shade of the buildings round it, include/shade_in.glsl) */
+        vec3 nS = vertex_worldNormal; float inSh = shadeInWall(getWorldPosition(), nS);
+        E = max(E - clamp(dot(nS, G_SUNDIR), 0.0, 1.0) * getMaterialGlobal1().xyz * (RECIPROCAL_PI * shF * inSh), E * 0.2) * (1.0 - 0.1 * inSh); /* (less the sun, and a little of the sky's stand-in with it, as the ground) */
+#else
+        const float inSh = 0.0;
 #endif
 #if LEAN_WIN
         /* the masks, blended to the code's averages where a bay is under about 2 pixels (the mips cancel window against tint) */
@@ -569,7 +578,7 @@ fragment {
 #if LEAN_ENV
         /* (#642 low sun: and the wall's faint sheen of the sun, include/lean_env.glsl leanEnvSheen, on the wall, not its panes) */
         vec3 Nk = LEAN_N;
-        lit += leanEnvSheen(Nk) * ((1.0 - wm) * shF);
+        lit += leanEnvSheen(Nk) * ((1.0 - wm) * shF * (1.0 - inSh));
 #endif
 #if SG_SHADOW
 #if LEAN_ENV

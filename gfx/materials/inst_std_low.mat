@@ -69,6 +69,7 @@ material {
         { type : float4, name : pbr, precision : high },
         { type : float4, name : fl, precision : high },
         { type : float4, name : fl2, precision : high },
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     ${SH_HDR}
@@ -80,6 +81,7 @@ vertex {
 #define SG_INSTANCES materialParams_inst
 #include "include/sg_instances.glsl"
 #include "include/fog_vertex.glsl"
+#include "include/shade_in.glsl"
 
     void materialVertex(inout MaterialVertexInputs material) {
         highp mat4 im = sgInstanceAffine(0);
@@ -99,7 +101,7 @@ vertex {
             highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
             fogVertex(wpU, camU, viewZ, fogT, fogI);
         }
-        material.vFogA = vec4(fogT, 0.0);
+        material.vFogA = vec4(fogT, shadeIn(material.worldPosition.xyz));
         material.vFogB = vec4(fogI, 0.0);
         material.vN = vec4(normalize(getWorldFromModelNormalMatrix() * n), 0.0);
         material.vCol = vec4(col, 0.0);
@@ -110,6 +112,7 @@ fragment {
     precision highp float;
     precision highp int;
 #define SG_GLOBALS 1
+#include "include/shade_in.glsl"
 #include "include/light_lambert.glsl"
 #include "include/light_standard.glsl"
 #include "include/output.glsl"
@@ -134,6 +137,7 @@ fragment {
             vec3 N = normalize(variable_vN.xyz);
             if (!gl_FrontFacing) N = -N;
             vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
+            sgSun = 1.0 - variable_vFogA.w;
             c = standardLight(dc.rgb, materialParams.pbr.x * rm.g, materialParams.pbr.y * rm.b, N, N, V, emissive);
         } else c = dc.rgb;
         /* three at Low: tone mapping (unless toneMapped is off), sRGB encoding, then the game's fog (c * T + I) */

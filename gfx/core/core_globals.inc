@@ -34,7 +34,25 @@ void c2GlobalsCreate() {
         .sampler(Texture::Sampler::SAMPLER_2D).usage(Texture::Usage::DEFAULT).build(*C->engine);
     for (auto& g : s->globals) { g[0] = g[1] = g[2] = 0; g[3] = 1; } /* Filament's material-global default */
     s->globalsDirty = true;
+    s->shadeNone = Texture::Builder().width(1).height(1).levels(1).format(Texture::InternalFormat::RG16F).sampler(Texture::Sampler::SAMPLER_2D).usage(Texture::Usage::DEFAULT).build(*C->engine);
+    static const uint8_t NIL[4] = {};
+    s->shadeNone->setImage(*C->engine, 0, Texture::PixelBufferDescriptor(copyBytes(NIL, 4), 4, Texture::Format::RG, Texture::Type::HALF, 1, 0, 0, 0, freeCb));
+    s->shadeNow = s->shadeNone;
 }
+
+/* The buildings' shade on what stands in it (#874, include/shade_in.glsl): one picture that every material which declares
+   `gShade` reads. Slot 30 x names it (a texture's id, 0: none); it is bound here, to those there are when it changes and to
+   each new one, so no layer knows of it. */
+constexpr uint32_t SG_G_SHADE = 30;
+inline void c2ShadeGive(Mi& mi) {
+    mi.mi->setParameter("gShade", C->c2->shadeNow, TextureSampler(TextureSampler::MinFilter::LINEAR, TextureSampler::MagFilter::LINEAR, TextureSampler::WrapMode::REPEAT));
+}
+void c2ShadeSet(Texture* t) {
+    if (t == C->c2->shadeNow) return;
+    C->c2->shadeNow = t; for (auto& mi : C->mis.v) if (mi.live && mi.shade) c2ShadeGive(mi);
+}
+/* (it goes: nothing may read it any more) */
+void c2ShadeGone(Texture* t) { if (t == C->c2->shadeNow) c2ShadeSet(C->c2->shadeNone); }
 
 void c2GlobalsUpload() {
     auto* s = C->c2;
@@ -57,6 +75,7 @@ void c2GlobalsFanOut() {
     auto* s = C->c2;
     C->stats.globalsFanout = 0; C->stats.globalsMs = 0;
     if (!s->globalsFanDirty) return;
+    { const Tex* t = C->textures.get((uint32_t)s->globals[SG_G_SHADE][0]); c2ShadeSet(t ? t->t : s->shadeNone); }
     auto t0 = std::chrono::steady_clock::now();
     uint32_t n = 0;
     for (auto& mi : C->mis.v) if (mi.live && mi.globalsCount) { c2GlobalsGive(mi); n++; }
@@ -68,6 +87,8 @@ void c2GlobalsFanOut() {
 void c2GlobalsDestroy() {
     if (C->c2->globalsTex) C->engine->destroy(C->c2->globalsTex);
     C->c2->globalsTex = nullptr;
+    if (C->c2->shadeNone) C->engine->destroy(C->c2->shadeNone);
+    C->c2->shadeNone = C->c2->shadeNow = nullptr;
 }
 
 /* new views start with the current slots 0-3 */
@@ -124,6 +145,8 @@ void c2MiCreated(uint32_t miId) {
     Mi* mi = C->mis.get(miId);
     Mat* m = mi ? C->materials.get(mi->material) : nullptr;
     if (!m) return;
+    if (m->shade < 0) m->shade = m->m->hasParameter("gShade");
+    if (m->shade) { mi->shade = true; c2ShadeGive(*mi); }
     switch (c2GlobalsRoute(m, mi->material)) {
         case SG_GR_TEXTURE:
             if (C->c2->globalsTex)
