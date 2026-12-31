@@ -78,10 +78,10 @@ def walk():
     d = np.minimum(np.abs((X + S / 2) % S - S / 2), np.abs((Y + S / 2) % S - S / 2)) + .0015 * noise(.05); f *= 1 - (.50 + .10 * noise(.25)) * (1 - smooth(.004, .011, d)); f *= 1 - .09 * (1 - smooth(.012, .10, d)) * np.clip(.7 + .5 * noise(.4), 0, 1.4)
     for _ in range(11):  # cracks: across a slab, off its edges
         x, y = R.integers(0, n, 2) * S; side = R.random() < .5; at = R.uniform(.2, 1.3); p = path(x + (at if side else 0), y + (0 if side else at), (np.pi / 2 if side else 0) + R.normal(0, .35), R.uniform(.7, 1.7), .22); f *= 1 - .55 * draw(p, np.linspace(.0055, .003, len(p)))
-    f *= spots(1100, .014, .055, (.42, .7)); f *= spots(420, .008, .02, (.3, .6)); f *= spots(40, .012, .03, (-.22, -.1))
-    for n_, lo, hi, dk in ((22, .10, .5, (.06, .16)), (9, .4, 1.1, (.05, .11))): f *= nd.gaussian_filter(spots(n_, lo, hi, dk, 1.2, .3), .012 * PX, mode='wrap')
-    for _ in range(4):  # something spilt, run off along the slope
-        p = path(*R.uniform(0, M, 2), R.normal(0, .3), R.uniform(.5, 1.5), .12); f *= 1 - .16 * draw(p, np.linspace(.045, .008, len(p)) * R.uniform(.7, 1.3))
+    f *= spots(1700, .02, .06, (.5, .8)); f *= spots(420, .008, .02, (.3, .6)); f *= spots(40, .012, .03, (-.22, -.1))
+    for n_, lo, hi, dk in ((46, .10, .6, (.10, .28)), (18, .4, 1.4, (.08, .18))): f *= nd.gaussian_filter(spots(n_, lo, hi, dk, 1.2, .3), .012 * PX, mode='wrap')
+    for _ in range(9):  # something spilt, run off along the slope
+        p = path(*R.uniform(0, M, 2), R.normal(0, .3), R.uniform(.5, 1.5), .12); f *= 1 - .26 * draw(p, np.linspace(.055, .008, len(p)) * R.uniform(.7, 1.3))
     return f
 
 
