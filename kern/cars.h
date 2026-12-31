@@ -87,7 +87,7 @@ EX(trLevels) const double* trLevels(int tier) { return cars::NEW[tier]; }
 // the types there are: the table's names, and which of them a street has, in its shapes' order
 EX(trNames) const char* trNames() { return cars::NAMES_; }
 EX(trTypes) int trTypes(const Street* S, i32* to) { i32 n = 0; for (int k = 0; k < S->nm; k++) to[n++] = S->kinds[k]; return n; }
-EX(trEnd) void trEnd(Street* S) { S->ways(true); for (int k = 0; k < S->nOut; k++) hfree(S->out[k].R); hfree(S->birds.R); for (Bump* b = S->mem; b;) { Bump* n = b->more; hfree(b); b = n; } hfree(S); }
+EX(trEnd) void trEnd(Street* S) { S->ways(true); for (int k = 0; k < S->nOut; k++) hfree(S->out[k].R); hfree(S->birds.R); for (Bump* b = S->mem; b;) { Bump* n = b->more; hfree(b); b = n; } hfree(S->stands); hfree(S); }
 EX(trMoved) void trMoved(Street* S, int in) { if (in) S->movedIn(); else S->movedOut(); }
 // after a frame's driving (decided: whether it was more than rolled on), the camera at x, z (NaN: none): the signals
 EX(trAfter) void trAfter(Lights* L, double x, double z, double clock, int decided) { if (x == x && L && decided) L->show(x, z, clock); }

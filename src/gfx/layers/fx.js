@@ -4,7 +4,7 @@
 import { ORDER, BITS } from '../layers.js';
 import { drawn } from '../stageK.js';
 /* (the warm-up, src/gfx/LAYERS.md) */
-export const OUTPUTS = { fx: ['fx_smoke_low', 'fx_fire_low', { output: 'trail_blend_low', needs: ['boatfx'] }, { output: 'trail_add_low', needs: ['streaks'] }, /* (the rest: the player's, the other players') */
+export const OUTPUTS = { fx: ['fx_smoke_low', 'fx_fire_low', 'trail_blend_low', { output: 'trail_add_low', needs: ['streaks'] }, /* (the rest: the player's, the other players') */
   { output: 'sonic_shell_low', needs: ['air'] }, { output: 'sonic_plasma_low', needs: ['air'] }, { output: 'sonic_ring_low', needs: ['air'] }, { output: 'sonic_shell_low', needs: ['online'] }, { output: 'sonic_plasma_low', needs: ['online'] }, { output: 'sonic_ring_low', needs: ['online'] }] };
 
 drawn('fx', { order: ORDER.transparent, bits: BITS.world,

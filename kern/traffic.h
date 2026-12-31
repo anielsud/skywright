@@ -33,7 +33,7 @@ struct Bird { V3 p, v; double phase, alive; }; struct Flock { V3 c; double headi
 struct Out { float* R; i32 n, cap, was, dirty, ver, pad; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour; b: a box round their places; ver: another number each time they change)
 struct Parked { double x, y, z, s, c, type, r, g, b, sq, key; }; // (sq: 1 + the square whose car park it stands in, 0: none; key: which bay)
 static const u32 DRIVEN = 0x3fffff; // all but the airport's carts (which of cars.h's types someone can get into, a bit each: roadcar.h has their designs)
-static const int ROLLING = 1 << 20; // (one of the moving cars, by number, among the parked ones': afoot.h pick)
+static const int STANDING = 1 << 21; /* (and one that only stands there: Stand) */ static const int ROLLING = 1 << 20; // (one of the moving cars, by number, among the parked ones': afoot.h pick)
 struct Bump { void* p; Bump* more; }; struct Road;
 
 static const double SIM = 10, FAR = 4, MASS = 0.1, BOUNCE = 0.25, ROLL_DECEL = 4, SLIDE_DECEL = 8, SPIN_DECEL = 2.5, KNOCK_V = 2.5, PARK_MOVE = 10, BIRD_FAR = 2000;
@@ -42,6 +42,9 @@ static inline double sgn0(double x) { return x > 0 ? 1 : x < 0 ? -1 : 0; }
 
 // (lanes by number: 0 the apron's loop, the new roads' from WAY0 on)
 static const int WAY0 = 1 << 20; struct Lanes { Lane *a, **b; Lane*& operator[](int i) { return i < WAY0 ? a : b[i - WAY0]; } Lane* at(int i) const { return i < WAY0 ? a : b[i - WAY0]; } };
+// what else stands about that can be got into (#875; standing.h lists it for a flight): a parked plane, a moored boat, the helicopter while it is down. stock: which stock design it is; x..z: what it stands or floats on; yaw: which way
+// it faces (0: -z); hx, hz: half its width and length; away: where its layer reads which are gone, a bit each, 0: it goes by gone alone; held: how long it still waits for whoever is at its door
+enum { STAND_PLANE, STAND_BOAT, STAND_HELI }; struct Waits { i32 what, stock, gone, bit; double* away; double x, y, z, yaw, hx, hz, held; };
 struct Street {
   Bump* mem; char *at, *end; // (what lasts as long as the traffic: let go together)
   Car* C; i32 nc, nMove; Model* M; i32 nm, city; double drawDist, d1, d2; // (cars: the moving ones first, then the towed carts)
@@ -49,7 +52,7 @@ struct Street {
   double T, simAcc, camx, camy, camz, stop; double streamAcc; bool fresh; i32 frame, cam, night, stepped;
   i32 *nearL, nNear, cNear, *far, nFar, *near_, nNr, *loose, nLoose, *moves, nMv, *close;
   Parked* P; i32 nP, *sel, *sLod, nSel, capSel, pDirty, pAny; double pax, pay, paz;
-  Out* out; i32 nOut; float *lp, *lc; i32 nLamp; double left[4]; i32 waits, waitsAt; double waited; // (left: the other vehicle of yours that stands about, x, y, z and how wide, 0: none; waits: the car someone on foot is at the door of, when that was, and how long it has waited)
+  Out* out; i32 nOut; float *lp, *lc; i32 nLamp; double left[4]; i32 waits, waitsAt; double waited; Waits* stands; i32 nStand; // (left: the other vehicle of yours that stands about, x, y, z and how wide, 0: none; waits: the car someone on foot is at the door of, when that was, and how long it has waited)
   V3 box[8]; double boxId, boxN;
   struct Shoved { Car c; int i; } shoved[12]; i32 nShoved; // (parked cars someone has driven into, while they slide)
   // a city's car parks (lots.h): its squares near the camera have their cars among the parked ones (lotSq: which squares; gone: bays someone took the car out of); of: a type's number here (cars.h's, -1: none here)
@@ -256,6 +259,14 @@ struct Street {
   int parkedBy(V3 f, V3 ahead, double r, double& d) const {
     int at = -1; double best = INF; for (int i = 0; i < nP; i++) { const Parked& q = P[i]; if (ab(q.x - f.x) > 8 || ab(q.z - f.z) > 8 || !(DRIVEN >> kinds[(int)q.type] & 1)) continue; const double k = off(q, f), l = k + (ahead.x * (q.x - f.x) + ahead.z * (q.z - f.z) < 0 ? 1.5 : 0); if (k < r && l < best) { best = l; d = k; at = i; } } return at;
   }
+  // the same of what stands about. A plane fills no more than a lozenge of its width and length. swims: someone in the water, who can climb into a boat only
+  int standingBy(V3 f, V3 ahead, double r, bool swims, double& d) const {
+    int at = -1; double best = INF; for (int i = 0; i < nStand; i++) {
+      const Waits& q = stands[i]; const double dx = f.x - q.x, dz = f.z - q.z, up = f.y - q.y; if (q.gone || (swims && q.what != STAND_BOAT) || !(hyp2(dx, dz) < q.hx + q.hz + r) || up < -2.5 || up > 3) continue; const double s = fsin(q.yaw), c = fcos(q.yaw), u = ab(dx * c - dz * s), w = ab(dx * s + dz * c);
+      const double k = q.what == STAND_PLANE ? hi(0, u / q.hx + w / q.hz - 1) / hyp2(1 / q.hx, 1 / q.hz) : hyp2(hi(0, u - q.hx), hi(0, w - q.hz)), l = k + (-ahead.x * dx - ahead.z * dz < 0 ? 1.5 : 0); if (k < r && l < best) { best = l; d = k; at = i; } } return at;
+  }
+  // one of them gone, or there again
+  void stood(int i, bool gone) { if (i < 0 || i >= nStand) return; Waits& q = stands[i]; q.gone = gone; if (q.away) { const i64 b = (i64)1 << q.bit, was = (i64)*q.away; *q.away = (double)(gone ? was | b : was & ~b); } }
   // the same of those on the road (#875: nobody drives them, they go round by themselves): the nearest that goes slowly enough to be got into; it waits a while for whoever is at its door
   int rollingBy(V3 f, V3 ahead, double r, double& d) const {
     int at = -1; double best = INF; const auto one = [&](int ci) { const Car& c = C[ci]; if (c.thin > 0 || ci >= nMove || ab(c.px - f.x) > 12 || ab(c.pz - f.z) > 12 || !(DRIVEN >> kinds[(int)c.type] & 1) || (c.loose ? hyp2(c.vx, c.vz) : c.v) > 2) return; const Parked q = asParked(c); const double k = off(q, f), l = k + (ahead.x * (q.x - f.x) + ahead.z * (q.z - f.z) < 0 ? 1.5 : 0); if (k < r && l < best) { best = l; d = k; at = ci; } };

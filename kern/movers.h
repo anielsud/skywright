@@ -11,6 +11,7 @@
 namespace game {
 enum { HELI, PLANE, RIGS }; enum { NEAR_ = 1, FAR_ = 2 };
 static const int PIECES = 48, BOATS = 8, LAPS = 1024;
+static const int GONE_AWAY = 2; // (Waits::gone: taken, not just up in the air)
 static const double BOAT_FAR = 1500; // (m: past it a boat goes on round its circle 4 times a second, no wake)
 struct M34 { double m[12]; }; // (rows)
 static M34 times(const M34& a, const M34& b) { M34 o; for (int i = 0; i < 3; i++) for (int j = 0; j < 4; j++) o.m[i * 4 + j] = a.m[i * 4] * b.m[j] + a.m[i * 4 + 1] * b.m[4 + j] + a.m[i * 4 + 2] * b.m[8 + j] + (j == 3 ? a.m[i * 4 + 3] : 0); return o; }
@@ -29,7 +30,7 @@ struct Rig {
 struct Boat { double cx, cz, r, a, sp, x, y, z, yaw, roll, acc, mast; };
 struct Heli { V3 a, b; double t, land, round; }; // (round: there and back, s)
 struct Movers {
-  i32 nB, nPuff, moved, placed; double water; Boat B[BOATS]; Heli H; double lap, lapLen; double L[LAPS + 1][7]; Rig R[RIGS]; double puff[BOATS][4]; float T[BOATS][16]; Out sails;
+  i32 nB, nPuff, moved, placed; Waits* down; /* (the helicopter's, while it is on the ground: traffic.h) */ double water; Boat B[BOATS]; Heli H; double lap, lapLen; double L[LAPS + 1][7]; Rig R[RIGS]; double puff[BOATS][4]; float T[BOATS][16]; Out sails;
 
   // each boat's row of the parts table, and its sail (placed: how often)
   void place() {
@@ -48,10 +49,11 @@ struct Movers {
   }
   // up, across, down and a wait, then back
   void heli(double dt) {
-    Rig& r = R[HELI]; if (!r.on) return; H.t += dt; const double u = modd(H.t, H.round) / H.round, leg = u < 0.5 ? u * 2 : (u - 0.5) * 2; const V3 f = u < 0.5 ? H.a : H.b, g = u < 0.5 ? H.b : H.a, d = g - f;
+    Rig& r = R[HELI]; if (!r.on) return; if (down && down->gone == GONE_AWAY) { r.p.y = -1e4; H.land = 0; return; } /* (someone has it) */ if (down && down->held > 0) { down->held -= dt; if (!down->gone) { r.spin[0] = modd(r.spin[0] + dt * 6, TURN_); return; } } H.t += dt; const double u = modd(H.t, H.round) / H.round, leg = u < 0.5 ? u * 2 : (u - 0.5) * 2; const V3 f = u < 0.5 ? H.a : H.b, g = u < 0.5 ? H.b : H.a, d = g - f;
     const double k = clampd((leg - 0.15) / 0.7, 0, 1), e = k * k * (3 - 2 * k), up = fsin(clampd((leg - 0.05) / 0.9, 0, 1) * 3.141592653589793), h = todayAt(f.x + d.x * e, f.z + d.z * e);
     r.p = {f.x + d.x * e, hi(h, f.y + d.y * e) + 2 + up * 160, f.z + d.z * e}; r.q = mul(turnAbout({0, 1, 0}, jatan2(-d.x, -d.z)), turnAbout({1, 0, 0}, -0.15 * fsin(k * 3.141592653589793)));
     r.spin[0] = modd(r.spin[0] + dt * (leg > 0.03 && leg < 0.97 ? 30 : 6), TURN_); r.spin[1] = modd(r.spin[1] + dt * 50, TURN_); H.land = r.p.y - h < 250 ? 1 : 0;
+    if (down) { down->gone = up * 160 > 0.05; down->x = r.p.x; down->y = r.p.y - 2; down->z = r.p.z; down->yaw = jatan2(-d.x, -d.z); }
   }
   void plane(double dt) {
     Rig& r = R[PLANE]; if (!r.on) return; lap += 52 * dt / lapLen; lap -= fl(lap); const double s = lap * LAPS; const int i = (int)s; const double t = s - i; const double *a = L[i], *b = L[i + 1]; double v[7]; const double sg = a[3] * b[3] + a[4] * b[4] + a[5] * b[5] + a[6] * b[6] < 0 ? -1 : 1;
@@ -59,7 +61,7 @@ struct Movers {
   }
   static constexpr double TURN_ = 6.283185307179586;
 };
-EX(mvNew) Movers* mvNew(const Movers* was, double water) { Movers* M = (Movers*)halloc(sizeof(Movers)); if (was) memcpy(M, was, sizeof *M); else { memset(M, 0, sizeof *M); M->water = water; } M->sails = {}; M->sails.r = 0; M->moved = 1; M->placed++; return M; }
+EX(mvNew) Movers* mvNew(const Movers* was, double water) { Movers* M = (Movers*)halloc(sizeof(Movers)); if (was) memcpy(M, was, sizeof *M); else { memset(M, 0, sizeof *M); M->water = water; } M->down = 0; M->sails = {}; M->sails.r = 0; M->moved = 1; M->placed++; return M; }
 EX(mvBoats) int mvBoats(const Movers* M) { return M->nB; }
 EX(mvSize) int mvSize() { return sizeof(Movers); }
 EX(mvEnd) void mvEnd(Movers* M) { hfree(M->sails.R); hfree(M); }
