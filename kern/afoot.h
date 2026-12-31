@@ -7,6 +7,7 @@
 #include "play.h"
 #include "people.h"
 #include "sky.h"
+#include "riding.h"
 #include "cameras.h"
 #include "made.h"
 namespace game {
@@ -17,7 +18,7 @@ extern "C" double m_figure(int, double, const double*);
 __attribute__((weak)) double m_figure(int, double, const double*) { return 0; }
 #endif
 enum { A_WALK, A_STRIDE, A_MOVED, A_WEARS }; // (what's asked of a figure: folk.cpp)
-enum { Q_FIXED = Q_ENGINEON + 1, Q_KNOCKED, Q_SKY }; enum { S_ROTATE = S_BOOM + 1, S_MOVE, S_STEP }; // (after play.h's: flightK.js EV, playK.js SOUNDS)
+enum { Q_FIXED = Q_ENGINEON + 1, Q_KNOCKED, Q_SKY, Q_TRAIN }; enum { S_ROTATE = S_BOOM + 1, S_MOVE, S_STEP }; // (after play.h's: flightK.js EV, playK.js SOUNDS)
 extern "C" { // (game.cpp's, by people.h)
   Met* crHits(Crowd* C, double t, const Body* B, double r, double x, double y, double z); int crHide(Crowd* C, int plot, int i); void crShow(Crowd* C, int plot, int stamp, int i, double h, const double* up);
   void wkStep(Foot* F, double dt, double mx, double mz, int f, const Body* B, Crowd* C, double t); int dlStep(Doll* D, double dt, const Body* B); void dlJoints(const V3* p, const Qt* q, const double* M, double thigh, double shin, V3* J); void dlBones(const Doll* D, const double* M, V3* p, Qt* q);
@@ -57,7 +58,7 @@ struct Figure {
 // ---- you, on foot. The page reads and writes the numbers up to `down` (walker.js)
 struct Walker {
   Foot F; double phase, speed; V3 at; double turn, down, walked, fixing, side; // (at, turn: the figure's; down: -1, or how the body is: Doll's state; fixing: how much longer it takes; side: 0..1, how far the stick is held to the side)
-  double tick, was, fell; Figure fig; Doll D; Sky sky; // (was: the phase at the last footstep looked for; fell: in the air long enough to land with a thud)
+  double tick, was, fell; Figure fig; Doll D; Sky sky; trains::Ride ride; // (ride: the train they are in; was: the phase at the last footstep looked for; fell: in the air long enough to land with a thud)
   void show() { fig.at = at; fig.turn = turn; }
   // the figure over the feet, its gait from how far they've gone
   void sync(double dt) {
@@ -65,7 +66,7 @@ struct Walker {
     if (F.onGround != 0 && sp > 0.05 && stride > 1e-3) phase = turnOnce(phase + (sp * dt) / stride); else if (sp <= 0.05) { const double to = phase < 0.25 ? 0 : phase < 0.75 ? 0.5 : 1; phase = turnOnce(phase + (to - phase) * lo(1, dt * 6)); } // (coming to a stop: feet together)
     at = F.x; turn = F.head; show(); if (fig.folk != 0) fig.walk(phase, sp, F.air, 0);
   }
-  void place(double x, double z, double way, double y) { const At g = below(x, z, y); F.x = {x, g.h, z}; F.v = {0, 0, 0}; F.head = way; F.onGround = 1; F.air = 0; F.gh = g.h; F.gn = g.n; F.gt = g.type; down = -1; speed = fixing = fell = 0; sky.begin(Sky::ON_FOOT); sky.fold = sky.wide = 0; sync(0); was = phase; }
+  void place(double x, double z, double way, double y) { const At g = below(x, z, y); F.x = {x, g.h, z}; F.v = {0, 0, 0}; F.head = way; F.onGround = 1; F.air = 0; F.gh = g.h; F.gn = g.n; F.gt = g.type; down = -1; speed = fixing = fell = ride.on = 0; sky.begin(Sky::ON_FOOT); sky.fold = sky.wide = 0; sync(0); was = phase; }
   bool aloft() const { return down < 0 && sky.up(); } bool afloat() const { return down < 0 && sky.how == Sky::AFLOAT; }
   // (mx, mz): where to go, its length how fast; f: 1 running, 2 a jump; B: the vehicle, whole: still something to fall on
   void step(double dt, double mx, double mz, int f, const Body* B, bool whole, Crowd* C, double t) {
@@ -77,7 +78,7 @@ struct Walker {
   }
   bool knock(V3 v, double y, double hop) { if (down >= 0 || fig.folk == 0) return false; show(); fig.hit(D, v, y, hop); down = 0; F.v = {0, 0, 0}; speed = 0; return true; }
   // ---- in the air (sky.h), or afloat. Off, at x going at v, facing way
-  void leap(V3 x, V3 v, double way) { F.x = x; F.v = v; F.head = way; F.onGround = 0; F.air = 1; F.gh = -INF; F.gt = T_RUNWAY; down = -1; fixing = fell = 0; sky.begin(Sky::FALLING); stands(); pose(0); }
+  void leap(V3 x, V3 v, double way) { F.x = x; F.v = v; F.head = way; F.onGround = 0; F.air = 1; F.gh = -INF; F.gt = T_RUNWAY; down = -1; fixing = fell = ride.on = 0; sky.begin(Sky::FALLING); stands(); pose(0); }
   // the body's own lengths, from how it stands
   void stands() { if (fig.folk == 0) return; at = F.x; turn = F.head; show(); fig.walk(0, 0, 0, 0); V3 J[NJ]; fig.joints(J); sky.body(J, turn); for (double& m : sky.mix) m = 0; }
   void pose(double dt) { at = F.x; turn = F.head; speed = 0; show(); if (fig.folk == 0 || sky.had == 0) return; sky.posed(D.P, F.x, F.head, dt); fig.lie(D); }
@@ -89,6 +90,10 @@ struct Walker {
   // shoved out of something, that way
   void push(double x, double z) { F.x.x += x; F.x.z += z; const double l = hyp2(x, z); if (l < 1e-6) return; const double nx = x / l, nz = z / l, d = F.v.x * nx + F.v.z * nz; if (d < 0) { F.v.x -= d * nx; F.v.z -= d * nz; } F.blocked++; }
   V3 ahead() const { return {-fsin(F.head), 0, -fcos(F.head)}; }
+  // into the train r, out of it at a stop, and carried by it: standing in the car, off to one end of it from where they look out
+  void boards(const trains::Ride& r) { const double v = ride.view; ride = r; ride.on = 1; ride.view = v; ride.head = ride.at; ride.headWay = ride.way; ride.dark = 0; carried(); }
+  void carried() { const V3 w = unit(V3{ride.way.x, 0, ride.way.z}); F.v = {0, 0, 0}; F.x = ride.at + w * (-.3 * ride.len) + V3{0, 1, 0}; F.head = jatan2(-w.x, -w.z); F.onGround = 1; F.air = 0; F.gt = T_RUNWAY; side = fell = 0; sync(0); was = phase; F.v = ride.way * ride.v; }
+  bool leaves() { V3 p; double a = F.head; if (!ride.out(p, a)) return false; place(p.x, p.z, a, p.y + 1); ride.off = 1; return true; }
   // near enough the vehicle, and facing it (within about 70 degrees of its middle)
   bool facing(V3 x) const { const V3 d = x - F.x, a = ahead(); const double l = hyp2(d.x, d.z); return l < 0.5 || (a.x * d.x + a.z * d.z) / l > 0.3; }
 
@@ -146,7 +151,8 @@ struct Afoot {
   // the page's: the stick, the camera's heading, whether to run and to jump; dents: the vehicle has some; t: the crowd's time
   struct In { double sx, sy, yaw, run, jump, dents, t; } in;
   // for the page: near enough the vehicle to get in, to mend it; somewhere to get out
-  // (near_: 1 this one, 2 the other one, 3 a parked car, one on the road, or a plane or a boat that stands there: `pick`, its number)
+  // (near_: 4 a train that stands, 5 in one, at a stop: out of it, 6 in one that runs; 1 this one, 2 the other one, 3 a parked car, one on the road, or a plane or a boat that stands there: `pick`, its number)
+  trains::Ride train; // (the one that could be got into: near_ 4)
   struct Out { double near_, mend, spot, how, far, pick; } out; // (how: Sky's; far: too far from it to walk back, or it's in pieces, or you're in the water: it can be brought)
   // the parachute, for whoever draws it (sited.h): whether it's there, where its lines meet, how it is turned, how much of its width and its height is there
   struct Chute { double on; V3 at; Qt q; double wide, tall; } chute;
@@ -161,6 +167,7 @@ struct Afoot {
   }
   void flown(Play& P, Vehicle& A, double id, bool foot) {
     foot = foot && you; if (!foot) outOfOther(P, A, id); if (P.street) { double* o = P.street->left; o[3] = 0; if (ld) { const Vehicle L = vehicleAt(ld, ln); game::put(o, V(L.h, x)); o[3] = lo(6, L.h.radius * 0.6); } } /* (the traffic stops behind it) */ if (!foot && !crowd) return; areset(); Head& h = A.h; const double dt = P.out.h; const V3 x = V(h, x);
+    if (foot && you->ride.on != 0) { rides(P, dt * P.out.parts); return; }
     for (int k = 0; k < (int)P.out.parts; k++) {
       const bool whole = h.dead == 0; if (foot) { you->go(dt, in.sx, in.sy, in.yaw, (in.run != 0 ? 1 : 0) | (in.jump != 0 ? 2 : 0), bodyOf(A, id), whole, crowd, in.t); in.jump = 0; if (you->fixing > 0) you->mend(dt, whole, V(h, v), *P.fx); }
       if (crowd && down->step(crowd, in.t, dt, &A, id, foot ? you : 0)) { Play::sound(S_IMPACT, foot ? 0.15 : 0.3, foot ? you->F.x : x); if (!foot) V(h, v) = V(h, v) * 0.99; }
@@ -171,15 +178,22 @@ struct Afoot {
       const double b = FL.O[0]; const bool hit = FL.O[1] != 0; if (b > 1) { Play::sound(S_IMPACT, lo(0.6, 0.1 + b / 40), x); ev(Q_BUMP).a[0] = b; } if (hit) { Play::sound(S_IMPACT, 0.3, F.x); P.shake(0.3); ev(Q_KNOCKED); }
     }
   }
+  // carried by a train: at its last stop, or if it is gone, out of it
+  void rides(Play& P, double dt) {
+    Walker& w = *you; trains::Ride& r = w.ride; in.jump = 0; const bool there = P.street && P.street->rails && r.step(*P.street->rails, P.street->clock); if (!there || r.over != 0 || (r.stands != 0 && r.last != 0)) { const bool here = there && r.stands != 0 && w.leaves(); if (!here) { w.place(r.from.x, r.from.z, w.F.head, r.from.y + 1); r.off = 1; } ev(Q_TRAIN).a[0] = here; return; }
+    w.carried(); r.dark = !(MAP.on && Eye::covered(r.at.x, r.at.z, r.at.y + 1)) && gridAt(r.at.x, r.at.z) > r.at.y + 4 && gridAt(r.head.x, r.head.z) > r.head.y + 4;
+    if (crowd) down->step(crowd, in.t, dt, 0, 0, 0);
+  }
   // the camera over your shoulder
   void look(Eye& E, const Vehicle& A, double id) const {
+    if (you->ride.on != 0) { you->ride.look(E); E.whom = you->F.x; E.back = 1; E.lift = 0; return; } if (you->ride.off != 0) { you->ride.off = 0; E.forget(Eye::WALKING); }
     const Walker& w = *you; const bool up = w.aloft(); E.in.side = up ? 1 : w.side; const V3 on = w.F.x - E.whom; if (up && (E.has & Eye::WALKING) && len(on) < 30) E.pos = E.pos + on; E.whom = w.F.x; /* (it falls with you, by as much as you have: a flight paused holds it still) */ /* (under the parachute all of it shows) */ const bool chute_ = up && w.sky.how == Sky::OPEN, fresh = !(E.has & Eye::WALKING); const double want = !up ? 1 : chute_ ? 3.4 : 1.5, high = chute_ ? 2.6 : 0, k = fresh ? 1 : 1 - fexp(-E.in.dt * 2); E.back += (want - E.back) * k; E.lift += (high - E.lift) * k;
     E.walk(w.F.x + V3{0, E.lift, 0}, w.F.head, up ? 1 : w.speed, 4.2 * clampd(E.in.dist, 0.5, 3) * E.back + 2, A.h.dead != 0 ? 0 : bodyOf(A, id));
   }
   // what can be done from here. While it's stopped, somewhere to get out is looked for four times a second, so that it's only offered when there's somewhere to step
   void offers(const Vehicle& A, double id, double dt, bool foot, Street* S) {
     const Head& h = A.h; out.near_ = out.mend = out.how = out.far = 0; out.pick = -1; if (foot) {
-      out.how = you->down < 0 ? you->sky.how : 0; if (you->aloft()) return; out.far = h.dead != 0 || you->afloat() || !(len(V(h, x) - you->F.x) < 60);
+      if (you->ride.on != 0) { out.near_ = you->ride.open != 0 ? 5 : 6; return; } out.how = you->down < 0 ? you->sky.how : 0; if (you->aloft()) return; out.far = h.dead != 0 || you->afloat() || !(len(V(h, x) - you->F.x) < 60);
       if (you->down >= 0) return; const V3 f = you->F.x; const double d = h.dead != 0 ? INF : reach(*bodyOf(A, id), f), own = h.drowned != 0 ? INF : d; out.near_ = own < AT_HAND;
       // another one, nearer than this: the one left standing, or a parked car. Not while this one still goes somewhere without you
       if (h.dead != 0 || h.drowned != 0 || (len(V(h, v)) < 1.5 && (h.onGround != 0 || h.isBoat != 0))) {
@@ -188,6 +202,7 @@ struct Afoot {
         if (S) for (int k = 0; k < S->nStand; k++) if (Waits& q = S->stands[k]; q.what == STAND_HELI && !q.gone && len(V3{q.x, q.y, q.z} - f) < 40) q.held = 5; /* (it waits for whoever comes) */
         if (S && you->F.onGround != 0) { double e = INF; const int k = S->parkedBy(f, you->ahead(), AT_HAND, e); if (k >= 0 && e < b) { b = e; out.near_ = 3; out.pick = k; } e = INF; const int m = S->rollingBy(f, you->ahead(), AT_HAND, e); if (m >= 0 && e < b) { out.near_ = 3; out.pick = ROLLING + m; S->awaits(m, dt); } }
       }
+      if (S && S->rails && out.near_ == 0 && you->F.onGround != 0 && you->fixing <= 0 && trains::Ride::nears(*S->rails, S->clock, you->F.x, 3.2, train)) out.near_ = 4;
       if (you->afloat() || d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;
       bool hurt = in.dents != 0; for (int k = 0; k < A.np && !hurt; k++) hurt = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; out.mend = hurt; return;
     }

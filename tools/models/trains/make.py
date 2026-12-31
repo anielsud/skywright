@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The trains' cars: their shapes (tools/models/made/trains/<car>.glb, forms near, mid, far, head and tail) and the pictures they all wear (assets/traffic/trains*.webp), painted and built here from measures and
-photographs of the real ones (cars.py). A shape can be swapped for one made in a 3D tool: change its .glb, take its car out of ALL below, and bake.
+photographs of the real ones (cars.py, mountain.py). A shape can be swapped for one made in a 3D tool: change its .glb, take its car out of ALL below, and bake.
 
-  python3 tools/models/trains/make.py [--look DIR: write them there, and look at them with look.py]
+  python3 tools/models/trains/make.py [mountain: the Jungfrau's and the Grand Canyon's, mountain.py, whose pictures are trains2*.webp] [--look DIR: write them there, and look at them with look.py] [--only CAR,CAR: with --look]
   node --import ./tools/test/node/setup.mjs tools/models/bake.mjs places        then: puts the shapes into the game's file of models
 
 The pictures: trains.webp, colour; trains_data.webp, how far a dot leans up, how rough, how much of a metal; trains_more.webp, how much it shines by night, how far it leans along, how much of the car's own paint shows.
@@ -12,11 +12,12 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import kit, coach, cars
+import kit, coach, cars, mountain
 from kit import Art
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 ALL = ['irt', 'bmt', 'sir', 'path', 'lirr', 'mnr', 'njt', 'amtrak', 'tram', 'airtrain', 'electric', 'diesel', 'box', 'hopper', 'tank', 'container']
+MOUNTAIN = ['bls', 'bls_mid', 'zb', 'zb_mid', 'bob', 'bob_mid', 'wab', 'jb', 'blm', 'blm_goods', 'spb_loco', 'spb', 'brb_loco', 'brb', 'funicular', 're', 'swap', 'steam', 'pullman']
 
 def close():
     """what shows from nearer than ten metres (assets/traffic/trains_close.webp, 2 m a side, over and over): dust and drops; brushed grain; scratches. Its middle grey changes nothing, so from further off, where it blurs to that, it is gone"""
@@ -30,14 +31,15 @@ def close():
 def finished(k): return Art.ALL[k].finish().out
 def main():
     t = time.time(); look = sys.argv[sys.argv.index('--look') + 1] if '--look' in sys.argv else None; glbs, pics = look or f'{ROOT}/tools/models/made/trains', look or f'{ROOT}/assets/traffic'; os.makedirs(glbs, exist_ok=True)
-    coach.under(); made = {k: getattr(cars, k)() for k in ALL}
+    far = 'mountain' in sys.argv[1:]; mod, pic = (mountain, 'trains2') if far else (cars, 'trains'); some = sys.argv[sys.argv.index('--only') + 1].split(',') if '--only' in sys.argv and look else MOUNTAIN if far else ALL; kit.S = 90 if far else kit.S; coach.under(); far and mountain.under(); made = {k: getattr(mod, k)() for k in some}
     with mp.get_context('fork').Pool(6) as P:
         for a, o in zip(Art.ALL, P.map(finished, range(len(Art.ALL)), 1)): a.out = o
-    O, at, size = kit.pack(Art.ALL); print('pictures', size, f'{time.time() - t:.0f} s')
+    assert len({a.name for a in Art.ALL}) == len(Art.ALL), 'two Arts of one name'; O, at, size = kit.pack(Art.ALL); print('pictures', size, f'{time.time() - t:.0f} s')
     for k, forms in made.items(): print(k, kit.glb(f'{glbs}/{k}.glb', forms, at, size))
-    for name, a, q in (('trains', O[0], 90), ('trains_data', O[1], 90), ('trains_more', O[2], 90)):
+    for name, a, q in ((pic, O[0], 90), (pic + '_data', O[1], 90), (pic + '_more', O[2], 90)):
         im = Image.fromarray(np.round(np.clip(a, 0, 1) * 255).astype(np.uint8)); half = im.resize((im.width // 2, im.height // 2), Image.BOX)
-        for n, i in ((name, im), (name + '_half', half)) if name == 'trains' else ((name, half),): i.save(f'{pics}/{n}.webp', **(dict(quality=q, method=6) if name == 'trains' else dict(lossless=True, quality=60, method=4))); print(n, i.size, os.path.getsize(f'{pics}/{n}.webp') // 1024, 'KB')
+        for n, i in ((name, im), (name + '_half', half)) if name == pic else ((name, half),): i.save(f'{pics}/{n}.webp', **(dict(quality=q, method=6) if name == pic else dict(lossless=True, quality=60, method=4))); print(n, i.size, os.path.getsize(f'{pics}/{n}.webp') // 1024, 'KB')
+    if far: return print(f'{time.time() - t:.0f} s')
     Image.fromarray(np.round(np.clip(close(), 0, 1) * 255).astype(np.uint8)).save(f'{pics}/trains_close.webp', quality=88, method=6); print('trains_close', os.path.getsize(f'{pics}/trains_close.webp') // 1024, 'KB'); print(f'{time.time() - t:.0f} s')
 
 if __name__ == '__main__': main()
