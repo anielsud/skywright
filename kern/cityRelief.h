@@ -101,7 +101,7 @@ struct Relief {
     const double yd = yF + rise, dw = 1.5, dh = 2.7, d0 = tc - dw / 2; const int nd = palAt[P_rDoor + 1] - palAt[P_rDoor]; M->color(palC[palAt[P_rDoor] + (int)flo(h * 7.3 * nd) % nd]); q4(F.at(d0, 0.04, yd), F.at(d0 + dw, 0.04, yd), F.at(d0 + dw, 0.04, yd + dh), F.at(d0, 0.04, yd + dh), C_TRIM);
     M->color(sc); wallBox(F, d0 - 0.3, d0 + dw + 0.3, 0, 0.35, yd + dh + 0.15, yd + dh + 0.45, C_LIME); if (lv >= 3) for (int e = 0; e < 2; e++) { const double t = e ? d0 + dw + 0.1 : d0 - 0.22; wallBox(F, t, t + 0.12, 0, 0.3, yd + dh - 0.35, yd + dh + 0.15, C_LIME, false); } RSr[R_rStoop]++;
   }
-  NI void inst(Furn* K, double x, double y, double z, double ax, double az, double sx, double sy, double sz, double rise, int col, int cell = C_TRIM) { /* (3: the metres an iron lattice's picture is wide, seen from above or below) */
+  NI void inst(Furn* K, double x, double y, double z, double ax, double az, double sx, double sy, double sz, double rise, int col, int cell = C_TRIM) { if (K->n >= 32767) return; /* (the most one draw takes: over it none would be drawn) */ /* (3: the metres an iron lattice's picture is wide, seen from above or below) */
     u32 j = K->add(x - ox, y, z - oz, ax, az, sx, sy, sz, 3, cell, cell, ti(b[D_seed]), 0, col, col, h2(sx, sz) / 2 + 0.1, sy + ab(rise)); if (rise) { K->mx[j * 16 + 1] = rise; K->ex[j * 6 + 1] = K->ex[j * 6 + 1] - ab(rise) / 2; K->ex[j * 6 + 4] = K->ex[j * 6 + 4] + ab(rise) / 2; } RSr[R_rEscBox]++;
   }
   NI void waterTower(const double* t) {
