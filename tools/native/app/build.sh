@@ -13,7 +13,7 @@ get() { local f="$J/$2-$3.jar"; [ -f "$f" ] || { curl -fsSL "https://dl.google.c
 get webkit webkit 1.19.0-alpha04 87add0f411891de39fe4613ebda6c7768aded9310a593452eb1ea9480fd8f40d
 get core core 1.1.0 76c7cfbe596fe3c09a6983bf1c89e889299c08ac9a3b52ce5182a088d056647e
 CORE=$(cat "$D/core.txt"); [ -z "$TRY" ] || CORE=$((9000 + CORE)) # (the copy to try has a number the site never has: with the site's own it took up the site's set of files for the one it was packed with)
-export SKY_CORE=$CORE; DEFS="-DSKY_CORE=$CORE"; export MANIFEST= RES= JAVA=; mkdir -p "$T/assets"; cp "$D/boot.html" "$T/assets/"
+export SKY_CORE=$CORE; DEFS="-DSKY_CORE=$CORE"; [ -n "$REAL" ] && [ -z "$TRY" ] || DEFS="$DEFS -DSKY_LOSE"; export MANIFEST= RES= JAVA=; mkdir -p "$T/assets"; cp "$D/boot.html" "$T/assets/"
 if [ -n "$PAGE" ]; then
 # the game's own page in the test app, unstamped (COMMIT 'dev'), and what a first start needs
 python3 tools/manifest.py . --seed "$T/assets/seed"; echo "${SITE:-}" > "$T/assets/site.txt"; JAVA="$D/test/Cfg.java"

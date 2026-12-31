@@ -9,8 +9,8 @@
 #include "fmath.h"
 namespace game {
 // (in: build: metres over which the haze comes to its full strength, so what is near stays clear; ring*: the sky's colour near the horizon by direction, skies.h SkyTable.rows; sp*: the haze over the ground from high up, down;
-// lean, look, shade, hdr, tone*, film: quality.js; after `eye`: what changes with the camera or the clock)
-#define AIR_IN(X) X(fogCol, 3) X(fogNear, 1) X(fogFar, 1) X(fogOn, 1) X(lite, 1) X(liteOn, 1) X(skyMix, 1) X(ext, 3) X(fogEnd, 1) X(glow, 3) X(fogSunDir, 3) X(falloff, 1) X(base, 1) X(dens, 1) X(high, 1) X(build, 1) \
+// under: how far below the water the eye is (m; 0: it isn't); lean, look, shade, hdr, tone*, film: quality.js; after `eye`: what changes with the camera or the clock)
+#define AIR_IN(X) X(fogCol, 3) X(fogNear, 1) X(fogFar, 1) X(fogOn, 1) X(lite, 1) X(liteOn, 1) X(skyMix, 1) X(ext, 3) X(fogEnd, 1) X(glow, 3) X(fogSunDir, 3) X(falloff, 1) X(base, 1) X(dens, 1) X(high, 1) X(build, 1) X(under, 1) \
   X(ringA, 3) X(ringB, 3) X(ringK, 3) X(ringP, 3) X(ringZ, 3) X(spA, 3) X(spB, 3) X(spK, 3) X(spP, 3) X(spTau, 1) X(spAlt, 1) \
   X(sunOn, 1) X(sunCol, 3) X(sunI, 1) X(light, 3) X(sunY, 1) X(sunElev, 1) X(hemiOn, 1) X(hemiCol, 3) X(hemiGnd, 3) X(hemiI, 1) X(hemiPos, 3) \
   X(envHz, 3) X(envZen, 3) X(envGnd, 3) X(envK, 1) X(leanSky, 3) X(leanK, 4) X(exposure, 1) X(hdrOn, 1) X(hdrGain, 1) X(hdrThr, 1) X(lookOn, 1) X(lookEnv, 1) X(lookK, 1) X(lookGlass, 1) X(lookSheen, 1) X(shadeOn, 1) X(shadeFill, 1) X(toneHemi, 1) X(toneEnv, 1) X(film, 1) \
@@ -31,6 +31,8 @@ static double ramp(double a, double b, double x) { const double t = lo(1, hi(0, 
 static double lumOf(const double* v) { return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
 static void toned(double* v, double k) { if (k == 1) return; const double y = lumOf(v); for (int i = 0; i < 3; i++) v[i] = y + (v[i] - y) * k; }
 static V3 unit(const double* v) { const double l = sq(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return l > 0 ? V3{v[0] / l, v[1] / l, v[2] / l} : V3{0, 0, 0}; }
+// the light the unlit water is in: the sun's and the sky's, 0.05 to 1
+static double litBy(const AirIn& a) { return lo(1, hi(0.05, (lumOf(a.hemiCol) * a.hemiI[0] * 1.5 + lumOf(a.sunCol) * a.sunI[0] * hi(a.sunY[0], 0)) / 4.5)); }
 struct Weather; struct SkyTable;
 struct Air {
   Weather* w; // (the World's it is made from: weather.h)
@@ -57,6 +59,20 @@ struct Air {
     const double hl = hyp2(a.fogSunDir[0], a.fogSunDir[2]), sf[4] = {hl > 1e-4 ? a.fogSunDir[0] / hl : 1, hl > 1e-4 ? a.fogSunDir[2] / hl : 0, 1 / (fend * 0.55) * j, 0.45 / 0.55 * j + k}; put(o.fogLSF, sf, 4); put(o.skyLSF, sf, 2);
     fall = a.falloff[0] * j + k / 8000; foot = a.base[0] * j; const double lh[4] = {fall, foot, a.dens[0] * j + a.spTau[0] / 8000 * k, 0.3 * j}; put(o.fogLH, lh, 4); put(o.fogSun, a.fogSunDir);
     put(o.fogLin, flat); o.fogLin[3] = a.fogOn[0] && !a.lite[0] ? (float)a.fogNear[0] : -1; o.fogMode[0] = (float)a.fogFar[0]; o.fogMode[1] = (float)a.liteOn[0]; o.fogMode[3] = (float)(a.build[0] * j);
+    if (a.under[0] > 0) murk();
+  }
+  // light as the screen shows it (output.glsl acesFilmic, srgbEncode): the haze's colours are the screen's, the sky's are light
+  void shown(double* c) const {
+    static const double M[2][9] = {{0.59719, 0.35458, 0.04823, 0.07600, 0.90834, 0.01566, 0.02840, 0.13383, 0.83777}, {1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602}}; double v[3];
+    for (int i = 0; i < 3; i++) { v[i] = 0; for (int k = 0; k < 3; k++) v[i] += M[0][i * 3 + k] * c[k] * in.exposure[0] / 0.6; v[i] = (v[i] * (v[i] + 0.0245786) - 0.000090537) / (v[i] * (0.983729 * v[i] + 0.4329510) + 0.238081); }
+    for (int i = 0; i < 3; i++) { double x = 0; for (int k = 0; k < 3; k++) x += M[1][i * 3 + k] * v[k]; x = clampd(x, 0, 1); c[i] = x <= 0.0031308 ? x * 12.92 : 1.055 * fpow(x, 1 / 2.4) - 0.055; }
+  }
+  float sea[3];
+  // under water: nothing but the water's own colour a few tens of metres off, whichever way one looks, up too; darker the deeper, red gone first
+  void murk() {
+    static const double TEAL[3] = {0.07, 0.34, 0.38}, RED[3] = {2.2, 1, 0.9}; const AirIn& a = in; const double light = 0.65 * litBy(a) * fexp(-0.05 * a.under[0]); double c[3], E[3]; const double none[3] = {0, 0, 0};
+    for (int i = 0; i < 3; i++) { c[i] = TEAL[i] * light; E[i] = RED[i] * LOG2E; sea[i] = (float)c[i]; } shown(c); graded(c, 1); put(o.fogLA, c); put(o.fogLZ, c); put(o.fogLB, none); put(o.fogLC, none); put(o.fogLP, none); put(o.fogLGlow, none); put(o.fogLExt, E);
+    fall = 1e-3; foot = 0; const double sf[4] = {o.fogLSF[0], o.fogLSF[1], 0, 0}, lh[4] = {fall, foot, 0.09, 1}; put(o.fogLSF, sf, 4); put(o.fogLH, lh, 4); o.fogMode[3] = 0;
   }
   // the film grade (#874) of the hour: contrast, saturation, warmth (warm lights, cool shade), most of it by day and in the low sun, less under cloud. The materials do it to their own colours
   // (gfx/materials/include/output.glsl filmGrade: the same sums), the haze has it done here: k 1 for its colours, 0 for what is added to one
@@ -88,7 +104,7 @@ struct Air {
     if (a.hdrOn[0]) slot(G_hdr, a.hdrGain[0], a.hdrThr[0], 0, 0); if (a.lookOn[0]) slot(G_look, a.lookEnv[0], a.lookK[0], a.lookGlass[0], a.lookSheen[0] * a.lookEnv[0]); if (a.shadeOn[0]) slot(G_shFill, a.shadeFill[0], 0, 0, 0);
   }
   void sky() {
-    const AirIn& a = in; put(o.sunDir, a.skySun); put(o.sunDisc, a.disc); put(o.stars, a.stars, 1); put(o.grey, a.grey, 1); put(o.greyCol, a.greyCol); put(o.space, a.space, 1);
+    const AirIn& a = in; put(o.sunDir, a.skySun); put(o.sunDisc, a.disc); put(o.stars, a.stars, 1); put(o.grey, a.grey, 1); put(o.greyCol, a.greyCol); if (a.under[0] > 0) { o.grey[0] = 1; memcpy(o.greyCol, sea, 12); } put(o.space, a.space, 1);
     put(o.moonDir, a.moonDir); put(o.moonLit, a.moonLit); put(o.moonCol, a.moonCol); put(o.moonGlow, a.moonGlow); put(o.moonSky, a.moonSky); put(o.moonR, a.moonR, 1);
     put(o.toEcef, a.ecef, 9); put(o.cloudCov, a.cloudCov, 1); put(o.sunLight, a.sunLight); put(o.planetAmb, a.planetAmb); put(o.fogEnd, a.fogEnd, 1);
   }
