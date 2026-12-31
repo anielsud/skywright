@@ -14,7 +14,7 @@ import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
 import { drawn } from '../stageK.js';
 import { onSoil, ofPlace } from '../../soilK.js';
 import { kitFor } from './groundKit.js';
-import { noWorld } from '../../worldK.js';
+import { noWorld, WorldK } from '../../worldK.js';
 import { putIn } from '../../kernMod.js';
 import { standing } from './airportArea.js';
 import { ThingsK, matsOf, FIXED, STRUCT, VCOL, BLEND } from '../../thingsK.js';
@@ -32,6 +32,7 @@ export const OUTPUTS = {
   'world.pad.stand': ['struct_low', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
   'world.marina.group': ['building_low_ddn', 'lamp_pts_low'],
   'world.marina.boats': ['struct_low', 'struct_low_vcol', 'inst_std_low_blend', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
+  'world.track.bikes': ['struct_low', 'struct_low_vcol', 'inst_std_low_blend', 'vehicle_low', { output: 'vehicle_low_blend', warm: false }, 'vehicle_low_a', { output: 'vehicle_low_clip', warm: false }, 'vehicle_lamp_low', { output: 'vehicle_low_l0', warm: false }, { output: 'vehicle_low_l8', warm: false }, 'vehicle_low_blend_l0', { output: 'vehicle_low_clip_l0', warm: false }, { output: 'vehicle_low_add_l0', warm: false }, 'vehicle_lean_px', 'vehicle_lean_cc', 'vehicle_lean_skin', 'vehicle_lean_grime', 'vehicle_lean_e1', 'vehicle_lean_e2', 'vehicle_lean_e3', 'vehicle_lean_glass', 'vehicle_lean_rmap', 'vehicle_lean_decal', 'vehicle_lean_unlit', 'vehicle_lean_skin_r', 'vehicle_lean_skin_w', 'vehicle_lean_grime_w', 'vehicle_lean_e1_w', 'vehicle_lean_e2_w', 'vehicle_lean_e3_w'],
   'world.helipads.group': [{ output: 'inst_std_low', maps: ['nyc'] }, { output: 'inst_std_low_mask', maps: ['nyc'] }, { output: 'struct_low_vcol', maps: ['nyc'] }, { output: 'struct_low_vcol_em', maps: ['nyc'] }, { output: 'lamp_pts_low', maps: ['nyc'] }, { output: 'glow_quad_low', maps: ['nyc'] }],
   'F.chute': ['struct_low_vcol'],
   'F.mission.group': [{ output: 'struct_low', needs: ['rings'] }],
@@ -85,3 +86,4 @@ const worn = (id, life, at, of) => registerLayer({
 });
 worn('world.pad.stand', 'flight', (W) => W.pad, (P) => P.stand);
 standing('world.marina.boats', (W) => !!W.marina, (W) => ({ E: W.building.E, p: W.building.E.btQuay() >>> 0 }), (W) => W.marina.group);
+const bikesOf = (W) => { const { E } = WorldK.of(W); return { E, p: E.stBikes() >>> 0 }; }; standing('world.track.bikes', (W) => W.loc.city && !!bikesOf(W).p, bikesOf, () => ({ visible: true })); // (the motorbikes before the race circuit's pits)

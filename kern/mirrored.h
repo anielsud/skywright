@@ -6,7 +6,7 @@
 #include "outputs.h"
 namespace game {
 struct Mirrored {
-  static constexpr int MOST = 8; u32 mi[MOST], was, none; i32 n; float lamp; bool off; u32 photo[2]; float photoR[4], photoK, gain; /* (the photograph in tiles round the camera, sheets.h close: what grows takes its colour from it, trees.h grass) */ // (whose instances; the picture they were given last; a blank one, till there is any; lamp: how much of the lamps is lit, as they have it; off: told there is nothing in it)
+  static constexpr int MOST = 8; u32 mi[MOST], was, none; i32 n; float lamp; bool off; u32 photo[2]; float photoR[4], photoK, gain, day[3]; /* (the photograph in tiles round the camera, sheets.h close: what grows takes its colour from it, trees.h grass) */ // (whose instances; the picture they were given last; a blank one, till there is any; lamp: how much of the lamps is lit, as they have it; off: told there is nothing in it)
   void clear() { n = 0; was = none = 0; off = true; }
   void add(u32 i, u32 blank) { if (n >= MOST) return; mi[n++] = i; none = blank; was = 0; off = true; Kit::tex(i, par::squares_low::mirror, blank, NEAREST); Kit::put(i, par::squares_low::mirrorK, 0, 0, 0, 0); }
   // k: how much of it, its height in texels, its smallest size, twice the height it is mirrored at; row: waters.h. picture 0: there is none (and the blank one is on, so what it is drawn into can have the ground in it)

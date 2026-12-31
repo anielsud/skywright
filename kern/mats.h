@@ -48,7 +48,7 @@ namespace post_ao { static constexpr int depth = 0, lin = 1, ctr = 2, ao = 3, k 
 namespace post_shafts { static constexpr int src = 0, depth = 1, sun = 2; }
 namespace soft_shadow { static constexpr int k = 0, map = 1; }
 namespace glow_quad_low { static constexpr int pts = 0, color = 1, map = 2; }
-namespace veg_low { static constexpr int sgInstances = 0, map = 1, normalMap = 2, tShadow = 3, wind = 4, transl = 5, tsh = 6, rough = 7, photoR = 8; }
+namespace veg_low { static constexpr int sgInstances = 0, map = 1, normalMap = 2, tShadow = 3, wind = 4, transl = 5, tsh = 6, rough = 7, photoR = 8, day = 9; }
 namespace octimp_low { static constexpr int sgInstances = 0, map = 1, tImpN = 2, tSup = 3, impVar = 4, tShadow = 5, imp = 6, dims = 7, transl = 8, views = 9, tsh = 10, rough = 11, seen = 12; }
 namespace tree_far { static constexpr int sgInstances = 0, map = 1, tSup = 2, impVar = 3, tShadow = 4, imp = 5, dims = 6, transl = 7, views = 8, tsh = 9, seen = 10; }
 namespace impcap_low { static constexpr int sgInstances = 0, map = 1, capt = 2; }

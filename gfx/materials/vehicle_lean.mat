@@ -102,6 +102,7 @@ vertex {
 #include "include/shade_in.glsl"
 #if LEAN_VL
 #include "include/vehicle_lean.glsl"
+#include "include/lamp_light.glsl"
 #endif
 
     void materialVertex(inout MaterialVertexInputs material) {
@@ -132,6 +133,7 @@ vertex {
         vec3 N = material.worldNormal, V = normalize(getWorldCameraPosition() - material.worldPosition.xyz), A, S;
         sgSun = 1.0 - shadeIn(material.worldPosition.xyz);
         vehicleLight(N, N, V, c1.x, c1.y, c1.z, materialParams.coat.x, 0.0, 1.0, A, S);
+        S += lampLight(c0.rgb, mix(c1.x, 0.1, c1.z * 0.6), c1.y, N, V, sgGlobal(31).y);
         material.vMat = vec4(A, 0.0);
         material.vPos = vec4(S, 0.0);
 #else
@@ -152,6 +154,7 @@ fragment {
 #endif
 #if !LEAN_VL
 #include "include/vehicle_lean.glsl"
+#include "include/lamp_light.glsl"
 #endif
 
 #if LEAN_GRIME
@@ -338,19 +341,24 @@ fragment {
         sgSun = 1.0 - shadeIn(getWorldPosition());
         vehicleLight(N, N0, V, rough, metal, cc, variable_vFogB.z, max(max(dxy.x, dxy.y), dxy.z), ao, A, S);
 #endif
-        vec3 lit = albedo * A + S + materialParams.emissive + glow;
+#if LEAN_VL
+        const vec3 lamps = vec3(0.0); /* (in its corners' light already) */
+#else
+        vec3 lamps = lampLight(albedo, mix(rough, 0.1, cc * 0.6), metal, N, V, sgGlobal(31).y); /* (the lamps over where it stands) */
+#endif
+        vec3 lit = albedo * A + S + lamps + materialParams.emissive + glow;
 #if LEAN_GLASS
         /* canopy glass (planeMaterials.js canopy): the Fresnel alpha, the diffuse share by it, premultiplied */
         float fres = pow(1.0 - clamp(abs(dot(V, N)), 0.0, 1.0), 4.0);
         float ga = mix(variable_vMat.w, 0.9, fres);
-        vec3 pre = srgbEncode(acesFilmic(albedo * A * ga + S));
+        vec3 pre = srgbEncode(acesFilmic(albedo * A * ga + S + lamps * ga));
         material.baseColor = vec4(mix(pre, pre * fogT + fogI, ga), ga);
 #elif LEAN_DECAL
         material.baseColor = vec4(finishColor(lit, fogT, fogI).rgb * alpha, alpha);
 #elif SG_SHADOW && !LEAN_VL
         /* (#642 Medium 2: the sun's shadow on the vehicle, its own wings' on the fuselage and others' on it: the paint's light
            less the sun's for the surface's normal; its lamps and glowing livery kept) */
-        SG_FINISH_S(lit, (albedo * A + S) * sgShadeKeepN(N, vec3(0.0)) + materialParams.emissive + glow, fogT, fogI)
+        SG_FINISH_S(lit, (albedo * A + S) * sgShadeKeepN(N, vec3(0.0)) + lamps + materialParams.emissive + glow, fogT, fogI)
 #else
         material.baseColor = finishColor(lit, fogT, fogI);
 #endif

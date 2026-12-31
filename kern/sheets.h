@@ -13,6 +13,7 @@
 #include "squares.h"
 #include "groundShade.h"
 #include "mirrored.h"
+#include "shed.h"
 namespace game {
 struct Sheets : Kit {
   // what the page fills in each frame (src/gfx/layers/squares.js, in this order): the photograph's numbers, the near picture's place and the far
@@ -151,8 +152,8 @@ struct Sheets : Kit {
     }
   }
   void unlap(bool lost) { if (!lost) for (int k = 0; k < nl; k++) { for (const u32 d : laps[k].d) drop(DRAW, d); drop(MESH, laps[k].mesh); } hfree(laps); laps = 0; nl = 0; lapped = 0; }
-  /* (what grows takes the ground's own light with it: the lamps' share, and what the day makes of its photograph, squares_low.mat realGround; veg_low.mat) */
-  float told[4]; void tellGrass() { const Feed& f = now; const float k = f.light[1] ? 1.12f : 1, w[4] = {f.light[0], f.wb[0] * k, f.wb[1] * k, f.wb[2] * k}; { Mirrored& m = theMirrored(); const bool c = f.light[1] && f.close[0]; m.photo[0] = c ? f.close[0] : 0; m.photo[1] = f.close[1]; for (int e = 0; e < 4; e++) m.photoR[e] = c ? f.closeR[e] : 0; m.photoK = f.closeK; m.gain = f.sat[0]; } /* (the colours grass is given have the photograph's gain in them: field.cpp pixel; what it reads from the picture itself hasn't) */ if (!differ(w, told, 4)) return; memcpy(told, w, 16); global(0, 31, w[0], w[1], w[2], w[3]); }
+  // what grows takes the ground's own light with it: what the day makes of its photograph (squares_low.mat realGround), and the photograph itself (trees.h grass, veg_low.mat). The colours grass is given have the photograph's gain in them already (field.cpp pixel); what it reads from the picture itself hasn't
+  void tellGrass() const { const Feed& f = now; Mirrored& m = theMirrored(); const bool c = f.light[1] && f.close[0]; m.photo[0] = c ? f.close[0] : 0; m.photo[1] = f.close[1]; for (int e = 0; e < 4; e++) m.photoR[e] = c ? f.closeR[e] : 0; m.photoK = f.closeK; m.gain = f.sat[0]; for (int e = 0; e < 3; e++) m.day[e] = f.wb[e] * (f.light[1] ? 1.12f : 1); }
   void lapse(bool on) {
     tellGrass();
     namespace P = par::track_low; const ::Track* t = track && track->on && trackPic[0][0] && trackPic[1][0] && trackPic[2][0] ? track : 0; if (t != lapped) { unlap(false); if (t) { laps = (Lap*)halloc((u32)t->n * sizeof(Lap) + 8); memset((void*)laps, 0, (u32)t->n * sizeof(Lap)); nl = t->n; } lapped = t; } if (!t) return;
@@ -170,7 +171,7 @@ struct Sheets : Kit {
   // what it keeps of its own, let go of
   void room() { hfree(laps); laps = 0; nl = 0; lapped = 0; hfree(gs); gs = 0; for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
   void frame(bool on) {
-    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { memset(told, 0, sizeof told); for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; unlap(true); wear[0] = wear[1] = 0; }
+    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; unlap(true); wear[0] = wear[1] = 0; }
     if (of != Q.s || n != m) { if (!lost) { for (int k = 0; k < n; k++) clear(at[k]); for (int j = 0; j < jn * jm; j++) { part(js[j]); unbank(js[j].b); } unlap(false); } room(); seen = 0; at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m;
       ja = cell(Q.a0); jc = cell(Q.c0); jn = m ? cell(Q.a0 + Q.na - 1) - ja + 1 : 0; jm = m ? cell(Q.c0 + Q.nc - 1) - jc + 1 : 0; js = (Joint*)halloc(jn * jm * sizeof(Joint) + 16); memset((void*)js, 0, jn * jm * sizeof(Joint)); }
     if (now.hi[0] && now.far[0] && now.land[0] && now.grain[0] && (now.light[1] || now.grit[0]) && (!(now.light[1] || MAP.has & 16) || (now.gravel[0] && now.slabs[0] && now.turf[0] && now.shade[0]))) {
@@ -186,6 +187,7 @@ struct Sheets : Kit {
       for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; if (J.mesh) pieces(j, on); if (J.b.in != J.b.now) banks(j); for (const u32 d : J.b.d) if (d) { show(d, on); drawn++; } }
       lapse(on);
     }
+    { const float L[2] = {now.light[0], now.light[0] * UNDER_LAMPS}; if (lost || differ(L, LAMPS_SENT, 2)) { memcpy(LAMPS_SENT, L, 8); global(0, 31, L[0], L[1], 0, 0); } }
     end();
   }
 };

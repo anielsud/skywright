@@ -1,7 +1,7 @@
 // Made by gfx/build/warm_manifest.mjs from gfx/materials and the OUTPUTS of src/gfx/layers: don't edit. Which layer draws which material, when (kern/stage.h reads it), and the names.
 #pragma once
 #include "mats.h"
-namespace lays { enum : int { none, F_ac_crew, F_ac_root, F_ac_softShadow, F_chute, F_hud, F_ladder, F_mission_group, F_nav, airport_fence, airport_ground, airport_lights, airport_nameBoard, airport_road, canopy, env_root, evelJump, evelJump_chute, farfield, fx, fx_flash, hangar_crew, hangar_designGroup, hangar_props, hangar_stand, net_crew, net_peers, pictures, post_flare, post_screen, stuntPark, traffic_birds, traffic_boats, traffic_cars, traffic_heli, traffic_pattern, traffic_signals, traffic_trains, tunnel_set, tunnel_crew, tunnel_model, walker, waterPark, world_airfield_signs, world_airportLOD, world_beacon, world_clouds_mesh, world_crowd_fallers, world_crowd_furn, world_crowd_group, world_deck, world_destruct_group, world_detail, world_falls_group, world_flora_cover, world_flora_group, world_helipads_group, world_marina_boats, world_marina_group, world_pad_group, world_pad_stand, world_papi, world_parked, world_parts, world_patch, world_rabbit, world_radar, world_rain, world_sky, world_snow, world_sock, world_space_sheet, world_squares, world_streams_group, world_terrain, world_tiles_group, world_towns_bridgeLights, world_towns_bridges, world_towns_chunks, world_towns_city, world_towns_landmarks, world_towns_rails, world_towns_river, world_towns_signs, world_water, COUNT }; }
+namespace lays { enum : int { none, F_ac_crew, F_ac_root, F_ac_softShadow, F_chute, F_hud, F_ladder, F_mission_group, F_nav, airport_fence, airport_ground, airport_lights, airport_nameBoard, airport_road, canopy, env_root, evelJump, evelJump_chute, farfield, fx, fx_flash, hangar_crew, hangar_designGroup, hangar_props, hangar_stand, net_crew, net_peers, pictures, post_flare, post_screen, stuntPark, traffic_birds, traffic_boats, traffic_cars, traffic_heli, traffic_pattern, traffic_signals, traffic_trains, tunnel_set, tunnel_crew, tunnel_model, walker, waterPark, world_airfield_signs, world_airportLOD, world_beacon, world_clouds_mesh, world_crowd_fallers, world_crowd_furn, world_crowd_group, world_deck, world_destruct_group, world_detail, world_falls_group, world_flora_cover, world_flora_group, world_helipads_group, world_marina_boats, world_marina_group, world_pad_group, world_pad_stand, world_papi, world_parked, world_parts, world_patch, world_rabbit, world_radar, world_rain, world_sky, world_snow, world_sock, world_space_sheet, world_squares, world_streams_group, world_terrain, world_tiles_group, world_towns_bridgeLights, world_towns_bridges, world_towns_chunks, world_towns_city, world_towns_landmarks, world_towns_rails, world_towns_river, world_towns_signs, world_track_bikes, world_water, COUNT }; }
 namespace fact { enum : int { none, air, beams, city, cover, crew_crew_low_clear, crew_crew_low_glass, crew_crew_low_gold, crowd, falls, hud, lamps, lights, navnight, online, parts, rain, reef, rings, rock, rockveg, shore, signs, snow, spot, squares, streaks, streams, unlit, veh_vehicle_lamp_low, veh_vehicle_lean_cc, veh_vehicle_lean_decal, veh_vehicle_lean_e1, veh_vehicle_lean_e1_w, veh_vehicle_lean_e2, veh_vehicle_lean_e2_w, veh_vehicle_lean_e3, veh_vehicle_lean_e3_w, veh_vehicle_lean_glass, veh_vehicle_lean_grime, veh_vehicle_lean_grime_w, veh_vehicle_lean_heat, veh_vehicle_lean_px, veh_vehicle_lean_rmap, veh_vehicle_lean_skin, veh_vehicle_lean_skin_r, veh_vehicle_lean_skin_w, veh_vehicle_lean_unlit, veh_vehicle_low, veh_vehicle_low_a, veh_vehicle_low_add_l0, veh_vehicle_low_blend, veh_vehicle_low_blend_l0, veh_vehicle_low_clip, veh_vehicle_low_clip_l0, veh_vehicle_low_fin, veh_vehicle_low_l0, veh_vehicle_low_l8, COUNT }; }
 namespace outputs {
 static const char* const LAYER[] = {"",
@@ -13,7 +13,7 @@ static const char* const LAYER[] = {"",
   "world.destruct.group", "world.detail", "world.falls.group", "world.flora.cover", "world.flora.group", "world.helipads.group", "world.marina.boats", "world.marina.group", "world.pad.group", "world.pad.stand",
   "world.papi", "world.parked", "world.parts", "world.patch", "world.rabbit", "world.radar", "world.rain", "world.sky", "world.snow", "world.sock",
   "world.space.sheet", "world.squares", "world.streams.group", "world.terrain", "world.tiles.group", "world.towns.bridgeLights", "world.towns.bridges", "world.towns.chunks", "world.towns.city", "world.towns.landmarks",
-  "world.towns.rails", "world.towns.river", "world.towns.signs", "world.water"};
+  "world.towns.rails", "world.towns.river", "world.towns.signs", "world.track.bikes", "world.water"};
 static const char* const FACT[] = {"",
   "air", "beams", "city", "cover", "crew:crew_low_clear", "crew:crew_low_glass", "crew:crew_low_gold", "crowd", "falls", "hud", "lamps", "lights", "navnight", "online",
   "parts", "rain", "reef", "rings", "rock", "rockveg", "shore", "signs", "snow", "spot", "squares", "streaks", "streams", "unlit",
@@ -71,12 +71,12 @@ static const unsigned long long HAS[] = {0,
   0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0x7ull, 0x7ull, 0x7ull, 0x3ull, 0x3ull, 0xffull, 0xffull, 0xffull, 0xffull, 0x1full,
   0x7ffull, 0xfffull, 0x7ffull, 0x7ffull, 0x3ull, 0x3ull, 0x3ull, 0x3ull, 0xfull, 0x3ull, 0x1full, 0x1full, 0x3ull, 0x3ull, 0x3ull, 0x3ull,
   0x1full, 0x1full, 0x3fffull, 0x3ull, 0x1ull, 0xfull, 0x0ull, 0x3ull, 0x7ull, 0xffull, 0x1full, 0x20ull, 0x7ull, 0x5ull, 0x3ull, 0x7ull,
-  0x1ffull, 0x1ffull, 0x1fffull, 0x7ffull, 0x1fffull, 0x7ull, 0x3ull, 0x3ull, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full,
+  0x3ffull, 0x3ffull, 0x1fffull, 0x7ffull, 0x1fffull, 0x7ull, 0x3ull, 0x3ull, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full,
   0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x3ull, 0x3ull, 0x3ull, 0x3ull, 0x7full,
   0x7full, 0x1ull};
 static const short PAR_AT[] = {
   0, 15, 28, 64, 67, 71, 112, 119, 140, 166, 189, 191, 233, 243, 285, 307, 320, 336, 352, 368, 404, 406, 418, 430, 433, 435, 443, 448, 460, 462, 466, 471, 473, 475, 480, 494, 496, 497, 501, 501,
-  503, 506, 514, 520, 523, 525, 528, 537, 550, 561, 564, 566, 568, 575, 577, 578};
+  503, 506, 514, 520, 523, 525, 528, 538, 551, 562, 565, 567, 569, 576, 578, 579};
 static const char* const PAR[] = {
   "diffuse", "emissive", "bld", "uLit", "uProf", "mapTransform", "map", "tAvg", "tFacU", "codes", "tData", "tDmg", "inst", "codesU",
   "nTex", "diffuse", "satHi", "satFar", "satHiR", "satFarR", "photo", "walls", "lean", "uLit", "uProf", "litAt", "lit", "litTex",
@@ -116,10 +116,10 @@ static const char* const PAR[] = {
   "bh2", "lad", "tape", "dyn", "lace", "light", "trail", "pts", "pts2", "color", "map", "from", "lamp", "sun",
   "tint", "film", "src", "ao", "rays", "on", "tint", "clk", "seg", "par", "depth", "lin", "ctr", "ao",
   "k", "src", "src", "depth", "sun", "k", "map", "pts", "color", "map", "sgInstances", "map", "normalMap", "tShadow",
-  "wind", "transl", "tsh", "rough", "photoR", "sgInstances", "map", "tImpN", "tSup", "impVar", "tShadow", "imp", "dims", "transl",
-  "views", "tsh", "rough", "seen", "sgInstances", "map", "tSup", "impVar", "tShadow", "imp", "dims", "transl", "views", "tsh",
-  "seen", "sgInstances", "map", "capt", "tA", "sup", "canR", "satWB", "lean", "uLit", "uProf", "atlasA", "atlas2", "lcodes",
-  "tFacU", "atlasA", "inst", "map"};
+  "wind", "transl", "tsh", "rough", "photoR", "day", "sgInstances", "map", "tImpN", "tSup", "impVar", "tShadow", "imp", "dims",
+  "transl", "views", "tsh", "rough", "seen", "sgInstances", "map", "tSup", "impVar", "tShadow", "imp", "dims", "transl", "views",
+  "tsh", "seen", "sgInstances", "map", "capt", "tA", "sup", "canR", "satWB", "lean", "uLit", "uProf", "atlasA", "atlas2",
+  "lcodes", "tFacU", "atlasA", "inst", "map"};
 // variants: 1 plain, 2 skinned; tiers, maps: a bit each; need: a fact by number, or not it (-), 0 none
 enum { COLD = 1, OWN = 2, NEAR = 4 }; // (never warmed; drawn as itself, no twin; its near ones cast)
 struct Out { short mat; unsigned char twin, variants, tiers, maps, how; short need[2]; };
@@ -211,11 +211,16 @@ static const Out OUT[] = {
   {217, 0, 1, 2, 255, 0, {3, 0}}, {216, 0, 1, 12, 255, 0, {3, 0}}, {218, 0, 1, 1, 255, 0, {3, 0}}, {207, 0, 1, 2, 255, 0, {3, 0}}, {206, 0, 1, 12, 255, 0, {3, 0}}, {209, 0, 1, 2, 255, 0, {3, 0}},
   {208, 0, 1, 12, 255, 0, {3, 0}}, {211, 0, 1, 2, 255, 0, {3, 0}}, {210, 0, 1, 12, 255, 0, {3, 0}}, {213, 0, 1, 2, 255, 0, {3, 0}}, {212, 0, 1, 12, 255, 0, {3, 0}}, {2, 0, 1, 255, 255, 0, {3, 0}},
   {165, 0, 1, 255, 4, 0, {0, 0}}, {168, 0, 1, 255, 4, 0, {0, 0}}, {170, 0, 1, 255, 6, 0, {0, 0}}, {160, 0, 1, 255, 4, 0, {0, 0}}, {161, 0, 1, 255, 4, 0, {0, 0}}, {164, 0, 1, 255, 4, 0, {0, 0}},
-  {182, 0, 1, 255, 4, 0, {0, 0}}, {165, 0, 1, 255, 255, 0, {0, 0}}, {169, 0, 1, 255, 1, 0, {0, 0}}, {161, 0, 1, 14, 255, 0, {3, 0}}, {93, 0, 1, 255, 255, 0, {0, 0}}, {183, 0, 1, 12, 255, 0, {0, 0}},
+  {182, 0, 1, 255, 4, 0, {0, 0}}, {165, 0, 1, 255, 255, 0, {0, 0}}, {169, 0, 1, 255, 1, 0, {0, 0}}, {161, 0, 1, 14, 255, 0, {3, 0}}, {165, 0, 1, 255, 255, 0, {0, 0}}, {166, 0, 1, 255, 255, 0, {0, 0}},
+  {164, 0, 1, 255, 255, 0, {0, 0}}, {111, 0, 1, 255, 255, 0, {0, 0}}, {112, 0, 1, 255, 255, 1, {0, 0}}, {121, 0, 1, 255, 255, 0, {0, 0}}, {120, 0, 1, 255, 255, 1, {0, 0}}, {119, 0, 1, 255, 255, 0, {0, 0}},
+  {113, 0, 1, 255, 255, 1, {0, 0}}, {115, 0, 1, 255, 255, 1, {0, 0}}, {116, 0, 1, 255, 255, 0, {0, 0}}, {118, 0, 1, 255, 255, 1, {0, 0}}, {117, 0, 1, 255, 255, 1, {0, 0}}, {127, 0, 1, 255, 255, 0, {0, 0}},
+  {128, 0, 1, 255, 255, 0, {0, 0}}, {129, 0, 1, 255, 255, 0, {0, 0}}, {130, 0, 1, 255, 255, 0, {0, 0}}, {132, 0, 1, 255, 255, 0, {0, 0}}, {133, 0, 1, 255, 255, 0, {0, 0}}, {134, 0, 1, 255, 255, 0, {0, 0}},
+  {135, 0, 1, 255, 255, 0, {0, 0}}, {142, 0, 1, 255, 255, 0, {0, 0}}, {143, 0, 1, 255, 255, 0, {0, 0}}, {144, 0, 1, 255, 255, 0, {0, 0}}, {141, 0, 1, 255, 255, 0, {0, 0}}, {136, 0, 1, 255, 255, 0, {0, 0}},
+  {137, 0, 1, 255, 255, 0, {0, 0}}, {138, 0, 1, 255, 255, 0, {0, 0}}, {139, 0, 1, 255, 255, 0, {0, 0}}, {140, 0, 1, 255, 255, 0, {0, 0}}, {93, 0, 1, 255, 255, 0, {0, 0}}, {183, 0, 1, 12, 255, 0, {0, 0}},
   {184, 0, 1, 14, 255, 0, {3, 16}}, {98, 0, 1, 255, 255, 0, {-17, 0}}, {99, 0, 1, 255, 255, 0, {17, 0}}, {100, 0, 1, 255, 255, 0, {-17, 21}}, {101, 0, 1, 255, 255, 0, {17, 21}}, {102, 0, 1, 255, 255, 0, {-17, 0}},
   {103, 0, 1, 255, 255, 0, {17, 0}}};
 static const short FROM[] = {0, // (a layer's: from FROM[layer] to FROM[layer + 1])
   0, 4, 33, 34, 35, 36, 37, 38, 40, 41, 42, 43, 44, 46, 47, 55, 60, 61, 64, 74, 75, 79, 106, 108, 135, 139, 167, 194, 195, 200, 205, 206, 209, 212, 238, 264, 265, 267, 272, 276,
   303, 307, 311, 312, 313, 314, 315, 319, 321, 322, 323, 327, 331, 333, 334, 341, 347, 377, 379, 381, 409, 410, 433, 436, 443, 444, 445, 446, 450, 451, 453, 454, 464, 465, 472, 479, 480, 483, 490, 516,
-  523, 524, 525, 526, 535};
+  523, 524, 525, 526, 556, 565};
 }
