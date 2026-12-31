@@ -5,7 +5,7 @@ import { pageCore } from './node/pagecore.mjs';
 import { layerDefs } from '../../src/gfx/layers.js';
 import '../../src/gfx/layers/people.js';
 export const nodeSuite = { files: ['kern/people.h', 'kern/throng.h', 'kern/pen.h', 'kern/setup.h', 'kern/show.h', 'src/gfx/stageK.js', 'src/gfx/layers/people.js', 'tools/test/node/pagecore.mjs', 'tools/test/tapecore.js', 'kern/game.cpp', 'src/peopleK.js', 'src/worldK.js', 'src/crowd.js', 'tools/test/peoplek.js'], headless: true };
-export const cases = () => [{ id: 'crowd low', tier: 'low', world: 'nyc', cost: 4 }, { id: 'crowd ultra', tier: 'ultra', world: 'nyc', cost: 7 }];
+export const cases = () => [{ id: 'crowd low', tier: 'low', world: 'nyc', cost: 4 }, { id: 'crowd ultra', tier: 'ultra', world: 'nyc', cost: 7 }, { id: 'village', tier: 'medium', world: 'lauterbrunnen', cost: 5 }];
 
 const rowsOf = (P) => { const out = []; for (let i = 0; i < P.length; i += 16) out.push(Array.from(P.subarray(i, i + 16))); return out; };
 const order = (a, b) => { for (let k = 0; k < a.length; k++) if (Math.abs(a[k] - b[k]) > 1e-3) return a[k] - b[k]; return 0; };
@@ -25,8 +25,16 @@ async function drawnBy(W, C, rows, add) {
   { const at = C.at; C.k.gather({ x: at.x + 1e5, y: at.y, z: at.z }); go(); const none = T.shown().length; C.k.gather(at); go(); add('drawn: nobody once they are all far behind, and back', none === 0 && T.shown().length === runs, `${none}, then ${T.shown().length} of ${runs}`); }
   LY.end(); await new Promise((r) => setTimeout(r)); P.gfx.flush(); const no = [...T.bad, ...T.left().map((x) => x + ' left')]; /* (the ground's kit goes a moment after its last layer) */ add('drawn: nothing the renderer would refuse, nothing left behind', !no.length, no.slice(0, 4).join('; '));
 }
+// a mountain village's things (kern/people.h lane): its own kinds and none of New York's, on dry land that is no road, and none where there is no village
+async function village(c, add) {
+  const { worldAt, settle } = await import('./node/world.mjs'), { world: W } = await worldAt('lauterbrunnen'), { Crowd } = await import('../../src/crowd.js'); W.reset(); const was = W.qName, held = [...W.group.children]; W.qName = c.tier; const b = new Crowd(W); W.qName = 'low'; const none = new Crowd(W); W.qName = was;
+  const all = (b, x, z) => { const p = new THREE.Vector3(x, settle(W, x, z).height(x, z) + 2, z); while (b.work(p, Infinity)); b.gather(p); const F = b.k.furniture, n = F.length / 9; return Array.from({ length: n }, (_, k) => rowsOf(b.k.rows(F[k * 9], F[k * 9 + 1]))); };
+  const K = all(b, 8519, 4177), own = K.slice(15, -1), L = own.flat(), kinds = own.filter((r) => r.length).length; add('the village has things of its own, and none of a city\'s', L.length > 60 && kinds >= 10 && !K.slice(0, 15).flat().length, `${L.length} of ${kinds} kinds, ${K.slice(0, 15).flat().length} of a city's`);
+  const bad = L.filter((r) => !r.every(Number.isFinite) || W.squares.kind(r[3], r[11]) === 2 || Math.abs(W.squares.height(r[3], r[11]) - r[7]) > 0.6); add('each on the ground there, and on no road', !bad.length, `${bad.length} of ${L.length}${bad.length ? ': ' + bad.slice(0, 5).map((r) => [r[3], r[7], r[11]].map(Math.round).join(' ')).join('; ') : ''}`);
+  add('none at Low', !all(none, 8519, 4177).flat().length, 'some'); for (const o of [...W.group.children]) if (!held.includes(o)) W.group.remove(o);
+}
 export async function runCase(c) {
-  const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
+  const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) }); if (c.id === 'village') { await village(c, add); return out; }
   const { worldAt, settle } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), { Crowd } = await import('../../src/crowd.js'); W.reset();
   const was = W.qName, held = [...W.group.children]; W.qName = c.tier; const b = new Crowd(W); W.qName = was; const [x, z] = b.ts, cam = new THREE.PerspectiveCamera(); cam.position.set(x + 10, settle(W, x, z).height(x, z) + 2, z + 10);
   while (b.work(cam.position, Infinity));

@@ -17,7 +17,11 @@ static const double HOT[][4] = {
 static const double PED[][4] = {
   {40.7718, -73.9722, 300, 0.3}, /* the Mall, Central Park */ {40.7740, -73.9708, 150, 0.12}, /* Bethesda Terrace */ {40.7061, -73.9969, 750, 0.14}, /* the Brooklyn Bridge's promenade */
   {40.7308, -73.9973, 160, 0.1}, /* Washington Square Park */ {40.7480, -74.0048, 1400, 0.06} /* the High Line */};
-static const int NHOT = sizeof(HOT) / 32, NPED = sizeof(PED) / 32;
+// the Jungfrau's villages (and hardly anyone between them: WILD a metre)
+static const double VILLAGES[][4] = {
+  {46.5985, 7.9079, 420, 0.05}, /* Lauterbrunnen */ {46.6053, 7.9212, 420, 0.05}, /* Wengen */ {46.5590, 7.8925, 420, 0.04}, /* Mürren */ {46.6863, 7.8632, 800, 0.06}, /* Interlaken */ {46.6242, 8.0360, 700, 0.05} /* Grindelwald */};
+static const double WILD = 0.004;
+static const int NHOT = sizeof(HOT) / 32, NPED = sizeof(PED) / 32, NVIL = sizeof(VILLAGES) / 32;
 // what they wear, 0xRRGGBB: shirts, trousers, skin, hair. No tans or browns: on the plain figures they read as bare skin (people.h dress keeps trousers apart from the shirt)
 static const double CLOTH[] = {0x1d2a44, 0x111214, 0xe9e7e2, 0x7d8188, 0xa3262a, 0x2f5c9a, 0x7f9a86, 0x3c5a3a, 0x5a2f4f, 0xd9b23a, 0x3f7f86, 0x9fb4c9, 0x2a2c30, 0xdfe3ea, 0x8a2f52, 0x41657e,
   0x23314d, 0x1a1b1e, 0x3b3e45, 0x6b665a, 0x2e3a5a, 0x3a3f36, 0x5d6268, 0x13151a, 0x3a5070, 0xf1c8a8, 0xe0ac86, 0xc68a62, 0xa36a45, 0x7d4c2e, 0x5a3520, 0x16110e, 0x2c1d14, 0x4a3020, 0x8c6a3e, 0xb89a68, 0x9a9a9a, 0x1b1b1b};
@@ -41,10 +45,10 @@ struct Folk : Crowd {
 // (src/realworld.js toLocal)
 static void local(const double* d, Spot& s, const double* at) { const double D = 3.141592653589793 / 180, R = 6371008.8, th = d[0] * D, e = (at[1] - d[2]) * D * R * fcos(d[1] * D), n = (at[0] - d[1]) * D * R; s = {e * fcos(th) - n * fsin(th), -(e * fsin(th) + n * fcos(th)), at[2], at[3]}; }
 } }
-// d: the place's turn, latitude, longitude; the walk's stride; how many people to one there would be (1); a busy spot more, the first (x, z, radius, people a metre: the tests'), if busy
-EX(crNew) game::crowd::Folk* crNew(const double* d, int level, int busy) {
-  using namespace game; using namespace game::crowd; Folk* T = (Folk*)halloc(sizeof(Folk)); memset((void*)T, 0, sizeof *T); T->L = LEVELS[level]; T->L.stride = d[3]; T->L.dens *= d[4]; T->nHot = NHOT + busy; T->nPed = NPED; T->hot = (Spot*)halloc((T->nHot + NPED) * sizeof(Spot)); T->ped = T->hot + T->nHot;
-  if (busy) T->hot[0] = {d[5], d[6], d[7], d[8]}; for (int k = 0; k < NHOT; k++) local(d, T->hot[busy + k], HOT[k]); for (int k = 0; k < NPED; k++) local(d, T->ped[k], PED[k]);
+// d: the place's turn, latitude, longitude; the walk's stride; how many people to one there would be (1); a busy spot more, the first (x, z, radius, people a metre: the tests'), if is & 1; is & 2: the Jungfrau's villages, not New York
+EX(crNew) game::crowd::Folk* crNew(const double* d, int level, int is) {
+  using namespace game; using namespace game::crowd; Folk* T = (Folk*)halloc(sizeof(Folk)); memset((void*)T, 0, sizeof *T); T->L = LEVELS[level]; T->L.stride = d[3]; T->L.dens *= d[4]; const int busy = is & 1, own = is & 2 ? NVIL : NHOT; T->village = is >> 1 & 1; T->base = T->village ? WILD : .03; if (T->village) T->L.furnR *= 1.6; /* (few of them, on open ground) */ T->nHot = own + busy; T->nPed = T->village ? 0 : NPED; T->hot = (Spot*)halloc((T->nHot + NPED) * sizeof(Spot)); T->ped = T->hot + T->nHot;
+  if (busy) T->hot[0] = {d[5], d[6], d[7], d[8]}; for (int k = 0; k < own; k++) local(d, T->hot[busy + k], T->village ? VILLAGES[k] : HOT[k]); for (int k = 0; k < NPED; k++) local(d, T->ped[k], PED[k]);
   const double* c = CLOTH; for (int k = 0; k < 4; k++) { T->cloth[k] = (double*)c; T->nCloth[k] = NCLOTH[k]; c += NCLOTH[k]; } T->g.plot = -1; T->dirty = 1; return T;
 }
 EX(crHot) game::Spot* crHot(game::crowd::Folk* T) { return T->hot; } // (the busiest first)

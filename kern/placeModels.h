@@ -70,7 +70,7 @@ static const char* opened(Store& S, u8* f, u32 n) {
     else if (k.is("geos")) list(v, [&](int, Text g) { S.geos.push(g); });
     else { Text* o = k.is("parks") ? &S.parks : k.is("airport") ? &S.airport : k.is("airfields") ? &S.airfields : k.is("launch") ? &S.launch : k.is("marinas") ? &S.marinas : k.is("helipads") ? &S.helipads : k.is("furniture") ? &S.furniture : k.is("landmarks") ? &S.landmarks : k.is("fans") ? &S.fans : k.is("trains") ? &S.trains : k.is("raceway") ? &S.raceway : 0; if (o) { *o = v; most++; } } });
   for (const plan::Real& R : plan::REAL) if (sound && !in(S.airfields, R.id).n) return "it is of a release with fewer airports"; /* (a device's copy, still the last release's: the page asks the network for the new one) */
-  if (sound && !in(S.furniture, "heap").n) return "it is of a release with less on the sidewalks";
+  if (sound && !in(S.furniture, "waysign").n) return "it is of a release with less on the sidewalks";
   return !sound ? "its header is broken" : most < 10 || !S.arrays.n ? "it isn't all there" : 0;
 }
 static bool here() { return STORE != 0; }
