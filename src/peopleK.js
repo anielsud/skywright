@@ -83,7 +83,7 @@ export class FallersK {
 const metAt = (a) => ({ plot: a[0], i: a[1], x: a[2], y: a[3], z: a[4], yaw: a[5], sp: a[6], h: a[7], ph: a[8], wears: [a[9], a[10], a[11], a[12]] }); // (people.h Met)
 const MET = 13;
 export class CrowdK {
-  constructor(K, { level = 0, meta = {}, stride = 1, busy = null, dens = 1, own = 0 }) { const E = (this.E = K.E); this.of = K; E.areset(); this.p = own || E.crNew(put(E, Float64Array.of(meta.north || 0, meta.lat0 || 0, meta.lon0 || 0, stride, dens, ...(busy || []))), level, busy ? 1 : 0) >>> 0; this.fp = E.crFurn(this.p) >>> 0; this.at = E.crSaid(this.p) >>> 0; }
+  constructor(K, { level = 0, meta = {}, stride = 1, busy = null, dens = 1, own = 0, village = false }) { const E = (this.E = K.E); this.of = K; E.areset(); this.p = own || E.crNew(put(E, Float64Array.of(meta.north || 0, meta.lat0 || 0, meta.lon0 || 0, stride, dens, ...(busy || []))), level, (busy ? 1 : 0) | (village ? 2 : 0)) >>> 0; this.fp = E.crFurn(this.p) >>> 0; this.at = E.crSaid(this.p) >>> 0; }
   roads(all = false) { this.E.crRoads(this.p, all ? 1 : 0); }
   step(c, t, stepped) { this.E.crStep(this.p, c.x, c.y, c.z, t, stepped ? 1 : 0); }
   work(c, ms = Infinity) { return !!this.E.crMore(this.p, c.x, c.y, c.z, ms); } // (one more square in reach; false: none left)
@@ -91,7 +91,7 @@ export class CrowdK {
   get said() { return doubles(this.E, this.at, 9); } get chunks() { return this.E.crCount(this.p); } get people() { return this.said[1]; } get busiest() { return doubles(this.E, this.E.crHot(this.p) >>> 0, 4).slice(); }
   // what to draw: two runs of rows a chunk, near and far, and what stands on the sidewalks, a kind each (people.h THING): [where, how many, which version, box] each
   get runs() { return (this._r = tableOf(this._r, this.E, this.E.crTiles(this.p), this.chunks * 18)); }
-  get furniture() { return (this._f = tableOf(this._f, this.E, this.fp, 135)); }
+  get furniture() { return (this._f = tableOf(this._f, this.E, this.fp, 34 * 9)); }
   rows(at, n) { return new Float32Array(this.E.memory.buffer, at, n * 16); }
   met(p) { const n = answer(this.E)[0], d = doubles(this.E, p >>> 0, n * MET); return Array.from({ length: n }, (_, k) => metAt(d.subarray(k * MET))); }
   around(t, x, z, r) { this.E.areset(); return this.met(this.E.crAround(this.p, t, x, z, r)); }
