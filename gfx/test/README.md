@@ -32,6 +32,7 @@ frame packet size, and shares `lib.js`. Run one with `--page`:
 | `state.html` | `MI_STATE` and blending by material (opaque, masked, transparent, add, custom), culling incl. back faces only and double-sided, depth test/write/func, colour write, polygon offset decals; `DRAWABLE_SET_MI` |
 | `order.html` | `DRAW_ORDER` (opaque channels, priorities, blend order and global blend order), the far-plane sky, `DRAW_LAYERS`, `VIEW_LAYERS`, `VISIBILITY`, per-layer stats, `DRAW_BOX` (culling, near-first priority), `DRAW_PARTS` (the near split: a ranked drawable drawn as its parts near the camera, ranked by their boxes, clipped by its draw range, its material swap, hidden, far, taken away, destroyed, a refused part), `OCC_*` (occlusion culling: an occluder hides a quad as `src/occlusion.js` does, `OCC_LIVE`, `OCC_DEAD`, the switch, the owner destroyed, a refused `OCC_CONFIG`) |
 | `prims.html` | points with a per-point size and round sprites (`test_points.mat`), 1 px lines and line strips, GL point/line limits |
+| `shade.html` | slot 30's texture dropped and its id given to one that can't be read: the core lets go of it (Filament stopped the game there) |
 | `dynamic.html` | byte-range `MESH_DATA` on a 200,000-vertex mesh (4,096-vertex slices) and on indices, 500 `DRAW_RANGE` changes per frame |
 
 ```sh
