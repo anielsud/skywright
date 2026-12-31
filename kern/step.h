@@ -208,13 +208,19 @@ struct Going {
     if (L) { I.mDone = L->done != 0; I.mScore = L->done != 0 ? L->score : 0; I.mVs = L->vs; const char* r = text[RUNWAY]; for (int k = 0; k < 8; k++) { I.rwy[k] = r && *r ? (double)(u8)*r : 0; if (r && *r) r++; } }
   }
 
-  // ---- what a controller in the hands feels of it. heavy: knocks, crashes (as the picture shakes with them) and wheels coming down; light: ground that isn't paved, by the speed over it, locked wheels, and the shudder before a stall
-  double knock;
-  void feel(double dt, const Vehicle& A, int seen, bool foot) {
-    const Head& h = A.h; const bool mine = !foot && h.dead == 0; if (!(knock > 0)) knock = 0; for (int i = 0; i < seen && mine; i++) { const Ev& e = FL.EV[i]; if (e.kind == (double)V_LANDING) knock = hi(knock, clampd(e.a[0] / 4, 0.15, 1)); else if (e.kind == (double)V_TOUCH && e.a[4] == 0) knock = hi(knock, clampd(e.a[3] / 10, 0, 0.6)); }
-    double light = 0; if (mine) { const Play::Heard& P = W().its<Play>(Whole::PLAY)->heard; const int s = (int)P.surf; /* (as the ears have it: sound.h) */
-      if (P.rolling != 0 && s != T_RUNWAY && s != T_RAIL && s != T_WATER) light = 0.5 * lo(1, hi(0, P.speed - 1) / 25); if (P.rolling != 0 && P.slip > 2) light = hi(light, 0.4); if (P.scrape > 0) light = hi(light, 0.6); if (S->stallWarn != 0) light = hi(light, 0.35); }
-    auto& I = S->B->show<border::Input>(); I.heavy = (float)lo(1, hi(knock, W().its<Eye>(Whole::EYE)->out.shake)); I.light = (float)light; knock *= fexp(-dt * 7);
+  // ---- what a controller in the hands feels of it: blows, and nothing else (no engine, no road: what goes on and on is only a nuisance). knock: how hard, 0 to 1, dying away after each.
+  // Damage: what shakes the picture as your vehicle is hit or something breaks off. A jolt: on the ground, its speed changed at once (a hard landing, a drop off something): went is what changed in the last tenth of a second or so
+  // beyond the pull it was under anyway. (Not in the air: there only a tight turn is as sudden.) On foot: coming down by parachute, and being knocked over
+  static constexpr double JOLT = 1.2, MOST = 4.5; // (m/s: what is felt at all, and as hard as it goes)
+  double knock; V3 had, hadAt, pull, went; i32 felt;
+  void feel(double dt, const Head& h, const Play& P, bool foot) {
+    if (!(knock > 0)) knock = 0; knock *= fexp(-dt * 7); if (P.out.shake > 0.25) knock = hi(knock, P.out.shake);
+    const V3 v = V(h, v), x = V(h, x); const bool on = !foot && h.dead == 0 && dt > 0; if (on && felt && len(x - hadAt) < (len(v) + len(had)) * dt + 3) { /* (further than it can have gone: it was put there) */
+      const V3 d = v - had; went = (went + d - pull * dt) * fexp(-dt / 0.08); pull = pull + (d * (1 / dt) - pull) * (1 - fexp(-dt / 0.3)); const double j = len(went); if (j > JOLT && h.onGround != 0) knock = hi(knock, 0.3 + 0.7 * (j - JOLT) / (MOST - JOLT));
+    } else if (dt > 0) pull = went = {0, 0, 0};
+    if (dt > 0) { felt = on; had = v; hadAt = x; }
+    if (foot) for (int i = 0; i < FL.nEv; i++) { const Ev& e = FL.EV[i]; if (e.kind == (double)Q_KNOCKED) knock = hi(knock, 0.8); else if (e.kind == (double)Q_SKY) knock = hi(knock, (int)e.a[0] == Sky::ROUGH ? 1 : (int)e.a[0] == Sky::LANDED ? 0.7 : 0); }
+    knock = lo(1, knock); S->B->show<border::Input>().heavy = (float)knock;
   }
 
   // ---- the step. real: s -> whether it was flown (else it's paused)
@@ -226,13 +232,13 @@ struct Going {
     P.in = {real, (double)foot, c[0], c[1], c[2], c[3], c[5], c[6], c[7], c[4], smoke, high, arm, S->stallWarn, spawn, led, (double)(S->M && S->M->on())}; Afoot& K = *R.its<Afoot>(Whole::AFOOT); K.in = {c[8], c[9], E.out.heading + C().look.yaw, (double)(c[10] != 0), (double)(S->jump != 0), 0, crowdT}; S->jump = 0;
     if (lead) { rnFly(&R, d, n, id, S); sonic(); m_step(SP_LEAD); Vehicle A = vehicleAt(d, n); if (P.own) { P.own->seen(A, d, n, P.out.dt); P.lie(); } } // (nothing breaks then, and nobody is out of it)
     else { before(real, real); rnFrame(&R, d, n, id, S); sonic(); const Head& h = *(Head*)d; if ((int)rig().mode == Eye::COCKPIT && (h.dead != 0 || h.wrecked != 0)) rig().mode = Eye::ORBIT; /* (there's nobody left to see out of it) */ after(real); }
-    const Vehicle A = vehicleAt(d, n); const int seen = lead ? FL.nEv : (int)R.out.looked; const double dt = P.out.dt; if (P.stunts || P.water) for (int i = 0; i < seen; i++) parks(FL.EV[i]);
+    const Vehicle A = vehicleAt(d, n); const int seen = lead ? FL.nEv : (int)R.out.looked; const double dt = P.out.dt; feel(dt, A.h, P, foot); if (P.stunts || P.water) for (int i = 0; i < seen; i++) parks(FL.EV[i]);
     if (lead && P.out.shake > 0) rig().shaken = lo(2, rig().shaken + P.out.shake); shock = P.out.shock; jolt += boom + shock;
     for (int i = 0; i < seen; i++) { if (FL.EV[i].kind == (double)V_DETACH) off(FL.EV[i], A); else if (FL.EV[i].kind == (double)V_WRECK) broke(0); } ours(real, A);
     if (smoke != 0 && A.h.dead == 0) { const Cannon* G = its<Cannon>(CANNONS); for (int k = 0; k < nCannon; k++) if (A.P[(int)G[k].part].alive != 0) Wake::jet(*R.its<Fx>(Whole::FX), A, G[k].tip, G[k].dir); } // (a fireboat's monitors squirt water)
     const V3 at = E.out.at; if (R.its<Street>(Whole::STREET)) trAfter(its<Lights>(LAMPS), at.x, at.z, R.in.clock, R.out.drove != 0);
     if (lead) { m_step(SP_STREAM); before(real, dt); R.in.rush = R.in.rush != 0 && ((Head*)d)->rocketK > 0.5; rnSee(&R, d, n, id, S); after(real); m_step(SP_WORLD); } else m_step(SP_STREAM | SP_WORLD);
-    air(); sound(real); readouts(); feel(real, A, seen, foot);
+    air(); sound(real); readouts();
     if (S->debug != 0) { const Head& h = *(Head*)d; const double v[10] = {h.alpha * 57.3, h.g, h.airspeed, h.mass, h.comx, h.comy, h.comz, h.wx, h.wy, h.wz}; float* o = S->B->show<border::Run>().dbg; for (int k = 0; k < 10; k++) o[k] = (float)v[k]; }
     return true;
   }

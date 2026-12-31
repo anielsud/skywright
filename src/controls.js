@@ -13,7 +13,7 @@ export class Controls {
   constructor(root, onAction, { link = theLink, wake = null, pressed = null, settings = null } = {}) {
     this.root = root; this.onAction = onAction; this.link = link; this.wake = wake; this.settings = settings;
     this.vehicle = 'plane'; this.mode = 'stick'; this.inverted = false; // mode: stick | tilt
-    this.enabled = false; this.up = false; this.fingers = ROLES.map(() => new Set()); this.looking = new Set(); this.lying = []; this.drawn = ''; this.padSent = '0'; this.padIs = null; this.by = []; this.choosing = false; this.shaking = false; this.felt = -1e9; this.menu = 0; this.muted = new Set(); // (menu: a screen with buttons is up, which the controller works, 1, and one the pause button only closes, 2: page/padMenu.js; muted: its buttons pressed in one, which the flight hears again once they've been let go; choosing: Settings is asking which button does something: the game hears none of them)
+    this.enabled = false; this.up = false; this.fingers = ROLES.map(() => new Set()); this.looking = new Set(); this.lying = []; this.drawn = ''; this.padSent = '0'; this.padIs = null; this.by = []; this.choosing = false; this.shaking = 0; this.felt = this.pushed = 0; this.menu = 0; this.muted = new Set(); // (menu: a screen with buttons is up, which the controller works, 1, and one the pause button only closes, 2: page/padMenu.js; muted: its buttons pressed in one, which the flight hears again once they've been let go; choosing: Settings is asking which button does something: the game hears none of them)
     link.on('input.act', (n) => (pressed || this.onAction)(ACTS[n]));
     window.addEventListener('keydown', (e) => this.key(e, true));
     window.addEventListener('keyup', (e) => this.key(e, false));
@@ -114,11 +114,12 @@ export class Controls {
     this.st.classList.toggle('live', !!live); this.knob.style.transform = live ? `translate(${kx}px, ${ky}px)` : '';
     this.pedals.forEach((b, i) => b.classList.toggle('on', !!(held & (1 << i)))); this.handBtn.classList.toggle('on', !!(held & 4));
   }
-  // what the controller's motors do, as the game says (kern/step.h feel). on: it is in the player's hands, and the flight goes on. Asked for a little longer than till the next time, so that it doesn't stutter
+  // what the controller's motors do: one push for each blow the game tells of (kern/step.h feel), the longer the harder. on: it is in the player's hands, and the flight goes on.
+  // A blow dies away in v.heavy: a new one is where it goes up again, and one while the motors still run has to be a good deal harder. (Never asked for over and over: motors stop and start between)
   feel(on, now = performance.now()) {
-    const v = this.link.P.input, still = !on || !v || this.settings?.rumble === false, a = still ? 0 : v.heavy, b = still ? 0 : Math.max(v.light, a * 0.6), go = a > 0.04 || b > 0.04; if (!go && !this.shaking) return; if (go && now - this.felt < 90) return;
-    const motor = pads.now && navigator.getGamepads?.()[pads.now.at]?.vibrationActuator; this.felt = now; this.shaking = go && !!motor; if (!motor) return;
-    try { (go ? motor.playEffect('dual-rumble', { startDelay: 0, duration: 170, strongMagnitude: Math.min(1, a), weakMagnitude: Math.min(1, b) }) : motor.reset?.())?.catch?.(() => {}); } catch { /* one that can't */ }
+    const v = this.link.P.input, a = !on || !v || this.settings?.rumble === false ? 0 : Math.min(1, v.heavy), hit = a > 0.2 && a > this.felt + 0.05 && (now >= this.shaking || a > this.pushed + 0.25); this.felt = a; const over = !on && now < this.shaking; if (!hit && !over) return;
+    const motor = pads.now && navigator.getGamepads?.()[pads.now.at]?.vibrationActuator, long = Math.round(120 + 330 * a); this.shaking = hit && motor ? now + long : 0; this.pushed = a; if (!motor) return;
+    try { (hit ? motor.playEffect('dual-rumble', { startDelay: 0, duration: long, strongMagnitude: a, weakMagnitude: a * 0.7 }) : motor.reset?.())?.catch?.(() => {}); } catch { /* one that can't */ }
   }
   showTouch(on) { this.el.style.display = on ? '' : 'none'; if (on) this.measure(); else { for (const s of this.fingers) s.clear(); this.send('lift'); } }
   // the GET OUT / GET IN button: shown when there's somewhere to go ('out': stopped in the vehicle; 'in': on foot,

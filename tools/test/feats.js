@@ -46,9 +46,9 @@ const RUNS = [
     if (i < 4) return; if (i === 4) { H.way = [...Array(8).fill(TUNNEL[0]), ...through(TUNNEL)]; await inn(X, -2802, 7050); } /* (in; then out in the open again) */ carry(X, H.way, i - 4 < H.way.length ? i - 4 : 1 + (i % 9), (p) => V(p[0], p[1] + 0.8, p[2]));
   }], want: ['tunnel'] },
   { id: 'the canyon', world: 'canyon', car: 'Dirt Bike', cfg: { start: 'runway', landStart: 'evel', realism: 'arcade' }, frames: 900, does: [hold(10, 330, 'w')], want: ['evel', 'stop'] },
-  { id: 'at night, in a storm', car: 'Kestrel', cfg: { start: 'air' }, frames: 700, sky: true, does: [at(5, (H, X) => { up(X, 0, 3000, 0, 60); X.F.world.setTime(23); X.F.world.setWeather('storm'); })], want: ['night', 'storm'] },
+  { id: 'at night, in a storm', still: true, car: 'Kestrel', cfg: { start: 'air' }, frames: 700, sky: true, does: [at(5, (H, X) => { up(X, 0, 3000, 0, 60); X.F.world.setTime(23); X.F.world.setWeather('storm'); })], want: ['night', 'storm'] },
   { id: 'out, walked, mended', car: 'Dune Buggy', cfg: { start: 'runway', landStart: 'road' }, frames: 1500, does: [at(40, (H) => H.hurt()), at(60, (H) => H.tap('x')), at(120, (H) => H.tap('r')), hold(250, 1500, 's'), hold(250, 1500, 'Shift')], want: ['mend', 'walk 100'] },
-  { id: 'by parachute', car: 'Kestrel', cfg: { start: 'air' }, frames: 900, does: [at(8, (H, X) => up(X, 0, 90, 0, 50)), at(12, (H) => H.tap('x'))], want: ['jump'] },
+  { id: 'by parachute', car: 'Kestrel', cfg: { start: 'air' }, frames: 900, does: [at(8, (H, X) => up(X, 0, 90, 0, 50)), at(12, (H) => H.tap('x'))], want: ['jump'], blow: 0.6 },
   { id: 'by parachute, over the sea', car: 'Kestrel', cfg: { start: 'air' }, frames: 900, does: [at(8, (H) => H.up(70)), at(12, (H) => H.tap('x'))], want: ['splash'], not: ['jump'] },
   { id: 'under and onto the bridges', world: 'nyc', car: 'Dragonfly', cfg: { start: 'air' }, frames: 700, does: [at(5, async (H, X) => { await inn(X, -4338, 12046); up(X, -4270, 15, 11969, 30, 2.42); }), (i, H, X) => { if (i > 5 && i < 110) X.F.ac.v.set(-19.8, 0, 22.5); }, at(160, (H, X) => up(X, -4270, 300, 11969, 1)), letDown(360, _(-4358), _(12046), (H, X) => X.F.world.groundAt(-4358, 12046, 60).h + 1.7)], want: ['under 0', 'bridge'], not: ['roof', 'under 1'] },
   { id: 'the landmarks', world: 'nyc', car: 'Dragonfly', cfg: { start: 'air' }, frames: 200, does: [at(5, (H, X) => up(X, 4711, 90, 23790, 1)), at(70, (H, X) => up(X, 4129, 80, 1540, 1)), at(135, (H, X) => up(X, -6225, 90, 3110, 1))], want: ['sight'], not: ['roof', 'bridge', 'under'] },
@@ -61,6 +61,8 @@ export async function runCase(c, { presets }) {
   const r = RUNS.find((q) => q.id === c.run), told = []; let X = null; const run = { ...r, cfg: { ...r.cfg, location: c.world }, does: r.does.map((f) => (i, H) => f(i, H, X)), eyes: { made(x, L) { X = x; L.on('run.feat', (n, b, d, what) => told.push([what, n])); }, seen(x, i) { if (globalThis.process?.env.SEE && i % 25 === 0 && X.F) console.log(c.id, i, X.F.t.toFixed(1), 'alt', X.F.ac.x.y.toFixed(1), 'v', X.F.ac.v.length().toFixed(1), 'ground', X.F.ac.onGround, 'dead', X.F.ac.dead, 'foot', X.F.onFoot, 'walked', X.n.walked, 'fix', X.n.fixing, told.length); } } };
   const S = await staged(c.world, run, presets, async (side, world) => { const o = await side(0); if (r.sky) { world.setTime(12); world.setWeather('clear'); } return o; }), all = told.map(([w, n]) => `${w} ${n}`);
   ok(!S.errors.length, 'nothing failed on the way', S.errors.slice(0, 2).join('; ')); for (const w of r.want) ok(all.some((a) => a === w || a.split(' ')[0] === w), w, `told ${all.join(', ') || 'nothing'}`); for (const w of r.not ?? []) ok(!all.some((a) => a === w || a.split(' ')[0] === w), `no ${w}`, all.join(', '));
+  if (r.still) ok(S.seen.heavy === 0, 'a controller is still', S.seen.heavy);
+  if (r.blow) ok(S.seen.heavy >= r.blow, 'a controller passes the blow on', S.seen.heavy);
   if (r.only) ok(all.every((a) => r.want.includes(a)), 'and nothing else', all.join(', ')); if (!c.id.includes('twice')) { const once = all.filter((a) => !a.startsWith('walk')); ok(new Set(once).size === once.length, 'each told once', all.join(', ')); } return out;
 }
 
