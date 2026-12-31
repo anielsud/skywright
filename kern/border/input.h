@@ -1,14 +1,14 @@
 // Input: the keys, fingers, gamepad and tilt that fly the game, and what the page draws of the controls (../controls.h; the page: src/controls.js). Its part of the border (../border.h; how to fill it in: src/link.js)
 //   key code, down      blur: the window's left, all let go      lift: the controls put away, all fingers off      area role, left, top, width, height, radius: where a control lies
 //   finger role, down/move/up/cancel, id, x, y (role 6: the view itself)      wheel how far      pad on, 10 axes, 20 buttons      bind what, by: what of the controller's does a thing (controls.h Does, HALF)      padHow dead zone, looking up and down inverted      tilt x, y, the screen's angle      how inverted, tilting, flipped      calibrate
-//   act n: a key made a press (gear, camera, ..): done already (../run.h), for the page to know      shown: thr, the rudder, the stick (live, where it sits, where its knob is), pedals: 1 gas, 2 brake, 4 handbrake; heavy, light: how hard a controller's two motors shake, 0 to 1
+//   act n: a key made a press (gear, camera, ..): done already (../run.h), for the page to know      shown: thr, the rudder, the stick (live, where it sits, where its knob is), pedals: 1 gas, 2 brake, 4 handbrake; heavy: how hard a blow a controller passes on, 0 to 1
 #include "controls.h"
-#define INPUT_SHOWS(X, R) X(thr) X(pct) X(rud) X(rudX) X(live) X(sx) X(sy) X(kx) X(ky) X(held) X(heavy) X(light)
+#define INPUT_SHOWS(X, R) X(thr) X(pct) X(rud) X(rudX) X(live) X(sx) X(sy) X(kx) X(ky) X(held) X(heavy)
 #define INPUT_TELLS(X, F) F(act)
 #define INPUT_TAKES(X, R)
 #define INPUT_HEARS(X, F) X(key) X(blur) X(lift) X(area) X(finger) X(wheel) X(pad) X(tilt) X(how) X(calibrate) X(bind) X(padHow)
 SECTION(Input, INPUT, 1, 0)
-static_assert(Input::SHOWS == 12); // (game::Controls::show writes the first ten in this order; ../step.h feel the last two)
+static_assert(Input::SHOWS == 11); // (game::Controls::show writes the first ten in this order; ../step.h feel the last)
 // the controls there are: made the first time they're asked for, and kept as long as the game is
 static game::Controls* controlsOf(Border& B) {
   if (!B.with[Input::NO]) { game::Controls* c = ctlNew(); c->shows = (float*)&B.show<Input>(); B.with[Input::NO] = c; }
