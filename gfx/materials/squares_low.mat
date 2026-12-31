@@ -19,6 +19,7 @@
 // variables: vFogA (fog T, lit from within), vFogB (fog I, grain's u), vLa (light times colour, grain), vLs (light added, how much photograph + 2 x: 0 open land, 1 a block's, 2 paving stones, 3 a hard surface, far off the photograph's),
 //   vCol (colour, grain's v)
 //
+// tDet: a place that is no city: the tarmac's grain, 3 m a turn; a city: what wear left, 12 m a turn (tools/bake/streetgrit.py: red its sidewalks, green its roads, blue the rest)
 // PARAMETERS  squares_land: tClose, closeR float4 (x0, z0, x1, z1, m: nothing of it is in: 0, 0, 0, 0), closeK float (one over the picture's side): the photograph in tiles round the camera (src/nearPhoto.js)
 //   far float4: the hard surfaces fade to the photograph from x m on, over 1 / y m; the strips to what is under them from z m on, over 1 / w
 //   lamp float: the street lamps' light (0 by day)
@@ -113,6 +114,13 @@ vertex {
         if (kind == 2 && code > 0.5) { vec2 d = normalize(code < 128.0 ? vec2(1.0, (code - 64.0) / 63.0) : vec2((code - 192.0) / 63.0, 1.0)); uv = vec2(low * 0.05 - 0.35, dot(wpU.xz, d)); }
         else if (kind == 16 && code > 0.5) { uv = vec2((low - 128.0) * 0.05, code * 0.05); grain += 8.0; }
         if (kind == 9) grain = 16.0; /* (a tunnel's walls and roof: no grain, and the shadow in there is not on them, only on its road) */
+#else
+        /* (GRIT, a city's: way.r + 2 a sidewalk, + 4 a road, + 6 the rest: which channel of the picture. A sidewalk's slabs lie along its kerb: uv across, along) */
+#if !SQ_STRIP
+        highp float to = getPosition().w, code = floor(to / 256.0);
+        if (kind == 2 && code > 0.5) { vec2 d = normalize(code < 128.0 ? vec2(1.0, (code - 64.0) / 63.0) : vec2((code - 192.0) / 63.0, 1.0)); uv = vec2((to - 256.0 * code) * 0.05, dot(wpU.xz, d)); }
+#endif
+        uv /= grain < 2.0 ? 3.0 : 12.0;
 #endif
         material.vFogA = vec4(fogT, glow);
         material.vFogB = vec4(fogI, uv.x);
@@ -206,8 +214,9 @@ fragment {
         }
         }
 #else
-        float det = 0.55 + 0.9 * dot(texture(materialParams_tDet, vec2(variable_vFogB.w, variable_vCol.w) / 3.0).rgb, vec3(0.333));
-        vec3 diffuse = variable_vCol.rgb * mix(1.0, det, variable_vLa.w);
+        float sort = floor(variable_vLa.w * 0.5 + 0.001); vec3 g3 = texture(materialParams_tDet, vec2(variable_vFogB.w, variable_vCol.w)).rgb;
+        /* (a city's streets as wear left them: 0.5 as they are. The gum and the joints whole, the rest's grain by how much of it shows) */
+        vec3 diffuse = variable_vCol.rgb * (sort < 0.5 ? mix(1.0, 0.55 + 0.9 * dot(g3, vec3(0.333)), variable_vLa.w) : sort < 1.5 ? 2.0 * g3.r : sort < 2.5 ? 2.0 * g3.g : mix(1.0, 2.0 * g3.b, variable_vLa.w - 6.0));
 #endif
 #if !SQ_STRIP
         highp vec3 wp = getUserWorldPosition();
