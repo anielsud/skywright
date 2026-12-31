@@ -71,7 +71,7 @@ NI static F2T facades(const St& st, int kind, bool parapet, double hFl) {
   double o[FN], z[FN]; facPlain(o, u); facPlain(z, u); o[F_top] = z[F_top] = parapet ? plain : -1; bool end = false, given = false; // (given: a string course colour of its own, null too)
   auto base = [&](int ground, double gH) { o[F_ground] = ground; o[F_gH] = gH; }; auto bnd = [&](double b, int cell, double col) { o[F_band] = b; o[F_bandCell] = cell; o[F_bandCol] = col; given = true; };
   if (st.glass) { if (hFl >= 6.5) { base(C_SHOP3_N, hFl > 8 ? 5 : 3.6 /* (a height of its own for each would fill the table of programs) */); bnd(0.35, C_METAL, 0x2a2c30); } }
-  else if (st.ground && hFl > 7) { base(C_SHOPFRONT, hFl > 30 ? 4.6 : 4.0); o[F_door2] = C_SHOP_DOOR; o[F_every] = 3; bnd(0.55, C_LIME, bs); o[F_shop] = 1; }
+  else if (st.ground && hFl > 7) { base(C_SHOPFRONT, 4.3); o[F_door2] = C_SHOP_DOOR; o[F_every] = 3; bnd(0.55, C_LIME, bs); o[F_shop] = 1; }
   else if (u == C_CLAP_WIN) { base(C_CLAP_WIN, 3); o[F_door] = C_CLAP_DOOR; }
   else if (u == C_BRICK || u == C_CONCRETE || u == C_METAL) { base(u, 4); o[F_door] = C_GARAGE; }
   else if (kind == 3) { base(u, st.fl); o[F_door] = C_RUST_DOOR; }
