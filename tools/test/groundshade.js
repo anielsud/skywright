@@ -33,7 +33,7 @@ export async function runCase({ id }) {
     /* noon: straight down, no shadow but the building's own; night's other side of the horizon: none */
     settle(0, 0, [0, 1, 0]); ok('the sun overhead: no shadow beside it, the shade at its foot as it was', at(20, 41)[0] < 10 && at(60, 41)[0] < 10 && at(51, 41)[1] > 90, [at(20, 41), at(60, 41), at(51, 41)]); E.gsFrame(p, 0, 0, 0.99, -0.1, 0); ok('no light from under the horizon', E.gsK(p, 3) === 0, E.gsK(p, 3)); settle(0, 0, low); ok('and all of it from above', E.gsK(p, 3) === 1, E.gsK(p, 3));
     E.gsGone(p, 1); settle(0, 0, low); ok('a building gone takes its shadow with it, and no other', at(-20, 41).every((v) => v === 0) && at(41, 41).every((v) => v === 0) && at(294, 300)[0] > 200, [at(-20, 41), at(41, 41), at(294, 300)]);
-    const sh = readFileSync(new URL('../../gfx/materials/include/shade_in.glsl', import.meta.url), 'utf8'); ok('and so is the one the walls read', sh.includes(`p.xz * (1.0 / ${PX * STEP}.0)`) && /880\.0 - length/.test(sh) && Math.abs(E.gsK(p, 1) - 880 / 240) < 1e-6);
+    const sh = readFileSync(new URL('../../gfx/materials/include/shade_in.glsl', import.meta.url), 'utf8'); const gone = E.gsK(p, 1) / E.gsK(p, 2), near = gone - 1 / E.gsK(p, 2), sq = (v) => `${Math.round(v)}.0`; ok('and so is the one the walls read', sh.includes(`.xz * (1.0 / ${PX * STEP}.0)`) && sh.includes(`(${sq(gone * gone)} - dot(d, d)) * (1.0 / ${sq(gone * gone - near * near)})`), [gone, near]);
     ok("the shader's picture is as wide as the one drawn", Math.abs(E.gsK(p, 0) - 1 / (PX * STEP)) < 1e-9 && /shadeTex, gp \* materialParams\.shadeK\.x/.test(readFileSync(new URL('../../gfx/materials/squares_low.mat', import.meta.url), 'utf8')), E.gsK(p, 0));
   } finally { E.gsEnd(p); }
   return out;
