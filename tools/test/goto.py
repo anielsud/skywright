@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smoke import free_port, start_server, launch_chrome, CDP  # noqa: E402
 
 S = 'window.__sky'
+RES = '1'  # (--resolution)
 
 
 def poses_of(paths):
@@ -42,7 +43,7 @@ async def start_flight(cdp, loc, tier, tod, weather, vehicle, start=None, before
     cfg = {'location': loc, 'online': False, 'mode': 'free', 'start': start or 'runway'}
     if tod is not None: cfg['time'] = tod
     if weather: cfg['weather'] = weather
-    await cdp.js(f"""(() => {{ Object.assign({S}.flightCfg, {json.dumps(cfg)}); {S}.settings.quality = {json.dumps(tier)};
+    await cdp.js(f"""(() => {{ Object.assign({S}.flightCfg, {json.dumps(cfg)}); {S}.settings.quality = {json.dumps(tier)}; {S}.settings.resolution = {json.dumps(RES)}; /* (never Auto: two shots of one pose would differ by how busy the machine was) */
         const d = {S}.presets.find((p) => p.name === {json.dumps(vehicle)}) || {S}.presets[0]; {S}.hangar.load(d); {S}.startFlight(); return d.name; }})()""")
     t_go = time.time()
     if before:
@@ -140,4 +141,6 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('poses', nargs='+'); ap.add_argument('--out', default='goto.png', help='a file for one pose, a directory for several'); ap.add_argument('--size', default='1280x720'); ap.add_argument('--wait', type=float, default=8); ap.add_argument('--query', default='', help="the page's query string"); ap.add_argument('--stats', action='store_true', help='print each place\'s load time')
     ap.add_argument('--later', action='store_true', help="run the World's deferred builds (World.later: far tall groups, parked planes) while streaming; without it they show as their far stand-ins")
-    asyncio.run(main(ap.parse_args()))
+    ap.add_argument('--resolution', default=RES, help="how much of the window's own pixels: 1, or 0.75 as the tablet runs")
+    a = ap.parse_args(); RES = a.resolution
+    asyncio.run(main(a))

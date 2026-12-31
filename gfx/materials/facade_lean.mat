@@ -373,15 +373,26 @@ fragment {
 #if LEAN_WIN
         /* the masks, blended to the code's averages where a bay is under about 2 pixels (the mips cancel window against tint) */
         vec2 dx = dFdx(muv), dy = dFdy(muv);
-        float fpB = max(length(dx), length(dy)), pf = smoothstep(0.3, 0.6, fpB);
+        /* (#876: what the read can't tell apart, not what a pixel spans: a wall seen along itself is squeezed one way only, and the sampler reads up to ANI places along that way, so its floors stay
+           when its bays are gone. The narrow way is the span's area over its length. pfH: by all it spans, for what is told by a whole window, not by a texel) */
+        const float ANI = 8.0;
+        float fpB = max(length(dx), length(dy)), pf = smoothstep(0.3, 0.6, max(abs(dx.x * dy.y - dx.y * dy.x) / max(fpB, 1e-6), fpB / ANI)), pfH = smoothstep(0.3, 0.6, fpB);
         float gw = variable_vTint.w, glass = mod(floor(gw), 2.0);
-        float wm = mix(clamp(1.0 - 2.0 * t.a, 0.0, 1.0), (fract(gw) - 0.005) / 0.99, pf);
+        float wS = (fract(gw) - 0.005) / 0.99, tS = (fract(lw) - 0.005) / 0.99;
+#if LEAN_GF
+        float wm = mix(clamp(1.0 - 2.0 * t.a, 0.0, 1.0), wS, pf), tN_ = clamp(2.0 * t.a - 1.0, 0.0, 1.0);
+#else
+        /* (#876: a read across windows (alpha 0) and wall (0.5 + half its tint) comes out between them, which as a texel is a frame: neither, and brick went pale. So once a pixel is as wide as a frame
+           it is told as what it is, so much window and the rest wall, by the wall's own alpha; its colour, dark where the windows are, keeps the wall's tint whole. Not the walls painted in part, a stripe or a shutter in the building's colour: theirs is told by the texel) */
+        float pm = smoothstep(0.05, 0.14, fpB) * (1.0 - step(0.35, tS) * step(tS, 0.8)), tU = max(tS, step(0.8, tS)) /* (tS counts the frames in, which have none) */, aW = 0.5 + 0.5 * min(tU / mix(1.0, max(1.0 - wS, 0.1), glass), 1.0);
+        float wm = mix(mix(clamp(1.0 - 2.0 * t.a, 0.0, 1.0), clamp(1.0 - t.a / aW, 0.0, 1.0), pm), wS, pf), tN_ = mix(clamp(2.0 * t.a - 1.0, 0.0, 1.0), tU, pm);
+#endif
 #if LEAN_CUT
         float cutF = mod(floor(floor(gw) / 2.0), 2.0);
         if (cutF > 0.5 && t.a < 0.25) discard;
         wm *= 1.0 - cutF;
 #endif
-        float tw = mix(clamp(2.0 * t.a - 1.0, 0.0, 1.0), (fract(lw) - 0.005) / 0.99, pf) + glass * wm;
+        float tw = mix(tN_, tS, pf) + glass * wm;
         vec3 alb = t.rgb * mix(vec3(1.0), tint, min(tw, 1.0));
 #if LEAN_ROOMS
 #if LEAN_GF
@@ -391,7 +402,7 @@ fragment {
 #if LEAN_NEAR
         float hq = fract(hv * 7.77);
         vec3 rmT = mix(mix(vec3(1.06, 0.95, 0.84), vec3(0.9, 0.96, 1.08), step(0.25, hq)), mix(vec3(0.95, 1.04, 0.9), vec3(1.04, 1.02, 0.98), step(0.75, hq)), step(0.5, hq));
-        rmT = mix(vec3(1.0), rmT, wm * (1.0 - glass) * (1.0 - pf));
+        rmT = mix(vec3(1.0), rmT, wm * (1.0 - glass) * (1.0 - pfH));
         alb *= rmT;
 #else
         const vec3 rmT = vec3(1.0);
@@ -408,7 +419,7 @@ fragment {
 #if LEAN_DETAIL
         vec2 cell = floor(muv);
         float h = fract(sin(dot(cell + vec2(variable_vLight.w * 61.8, layer * 0.37), vec2(12.9898, 78.233))) * 43758.5453);
-        var = mix(0.85, 0.7, glass) + mix(0.3, 0.6, glass) * mix(h, 0.5, pf);   /* (glass: the panes vary more, as the game's coated glass does) */
+        var = mix(0.85, 0.7, glass) + mix(0.3, 0.6, glass) * mix(h, 0.5, pfH);   /* (glass: the panes vary more, as the game's coated glass does) */
         alb *= 1.0 - 0.35 * (1.0 - wm) * (1.0 - clamp(variable_vFogB.z * 1.25, 0.0, 1.0));
 #endif
         vec3 Gw = variable_vWin.rgb;

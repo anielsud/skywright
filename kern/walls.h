@@ -12,7 +12,7 @@ struct Walled : Kit {
   enum Wall { CARVED, EITHER, PLAIN, GROUND, CUT, WHOLE, WALLS }; // (made in this order, which is Filament's for two drawables of one ranked place: the walls before the ground floors they stand on)
   enum Num { NIGHT, LIT, SHARE, GLOW, DAY, NUMS };
   struct Dress { u32 mi; bool lean; float cut; u32 seen[NUMS]; }; // (seen: which of the numbers it has; cut: alpha under this isn't there)
-  static const u32 LEAN_S = MIPS | REPEAT | aniso(1);
+  static const u32 LEAN_S = MIPS | REPEAT | aniso(3); // (as many as facade_lean.mat's ANI)
   u32 pic[PICS], blank, blank8, slant; i32 tier; Dress wall[WALLS]; float num[NUMS][4]; u32 ver[NUMS]; // (slant: the atlases' sampler, the tier's anisotropy in it)
   static int wallMat(int tier, int w) {
     static const int M[3][WALLS] = {{mat::building_low_dd, mat::facade_lean, mat::facade_lean_p, mat::facade_lean_gf, mat::facade_lean_cut, mat::facade_lean_fu}, {mat::building_low_dd, mat::facade_lean_m, mat::facade_lean_p_m, mat::facade_lean_gf_m, mat::facade_lean_cut_m, mat::facade_lean_fu_m},
