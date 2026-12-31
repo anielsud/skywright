@@ -189,6 +189,7 @@ fragment {
     precision highp float;
     precision highp int;
 #include "include/shade_in.glsl"
+#include "include/lamp_light.glsl"
 #include "include/output.glsl"
 
     const float RECIPROCAL_PI = 0.3183098861837907;
@@ -570,6 +571,7 @@ fragment {
             vec3 Fcc = F_Schlick(vec3(0.04), 1.0, dotNVcc);
             outgoingLight = outgoingLight * (1.0 - clearcoat * Fcc) + (ccDirect + ccIndirect) * clearcoat;
         }
+        float open_ = fC.y > 0.5 ? (gl_FrontFacing ? variable_vCab.x : variable_vCab.z) : 1.0; outgoingLight += open_ * lampLight(diffuseColor.rgb, mix(roughness, 0.1, clearcoat * 0.6), metalnessFactor, normal, V, sgGlobal(31).y); /* (the lamps over where it stands: in its cabin as much as the sky's light gets in) */
         vec4 o = finishColor(outgoingLight, fogT, fogI);
 #if VEH_BLEND
         if (fD.w > 0.5 && fD.w < 1.5) { /* canopy glass (planeMaterials.js canopy): Fresnel alpha, premultiplied by the shader, haze as strong as the glass */

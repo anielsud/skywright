@@ -13,6 +13,7 @@
 #include "squares.h"
 #include "groundShade.h"
 #include "mirrored.h"
+#include "shed.h"
 namespace game {
 struct Sheets : Kit {
   // what the page fills in each frame (src/gfx/layers/squares.js, in this order): the photograph's numbers, the near picture's place and the far
@@ -155,7 +156,6 @@ struct Sheets : Kit {
     namespace P = par::track_low; const ::Track* t = track && track->on && trackPic[0][0] && trackPic[1][0] && trackPic[2][0] ? track : 0; if (t != lapped) { unlap(false); if (t) { laps = (Lap*)halloc((u32)t->n * sizeof(Lap) + 8); memset((void*)laps, 0, (u32)t->n * sizeof(Lap)); nl = t->n; } lapped = t; } if (!t) return;
     const bool fresh = !wear[0]; if (fresh) { for (int k = 0; k < 2; k++) { wear[k] = mi(mat::track_low); offset(wear[k], k ? -2 : -1.5f, k ? -10 : -6); } /* (over the squares' own strips: -1, -4) */ dot = texture(1, 1, RG8); texels(dot, 1, 1, azero<u8>(4), 2); }
     const bool pics = fresh || differ((const float*)trackPic, (const float*)hadPic, 6), light = fresh || wore[0] != now.light[0] || wore[1] != now.wet; static const float NIL[4] = {};
-    if (light) global(0, 31, now.light[0], 0, 0, 0);
     for (const u32 m : wear) { if (pics) { tex(m, P::trackD, trackPic[0][0], trackPic[0][1]); tex(m, P::trackN, trackPic[1][0], trackPic[1][1]); tex(m, P::trackM, trackPic[2][0], trackPic[2][1]); } if (light) { put(m, P::lamp, now.light[0]); put(m, P::wet, now.wet); } if (gs && gs->tex) { tex(m, P::shadeTex, gs->tex, LINEAR | REPEAT); put4(m, P::shadeK, gs->K); } else if (fresh) { tex(m, P::shadeTex, dot, NEAREST); put4(m, P::shadeK, NIL); } }
     memcpy(hadPic, trackPic, sizeof hadPic); wore[0] = now.light[0]; wore[1] = now.wet; const float far = now.fade[2] + 1 / now.fade[3]; bool made = false;
     for (int k = 0; k < nl; k++) { Lap& l = laps[k]; if (!l.mesh && !made) { made = true; lap(l, t->part(k), t->b + t->at[k] + sizeof(::Track::Part), far); } for (const u32 d : l.d) if (d) { show(d, on); drawn += on; } } /* (a part a frame) */
@@ -184,6 +184,7 @@ struct Sheets : Kit {
       for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; if (J.mesh) pieces(j, on); if (J.b.in != J.b.now) banks(j); for (const u32 d : J.b.d) if (d) { show(d, on); drawn++; } }
       lapse(on);
     }
+    { const float L[2] = {now.light[0], now.light[0] * UNDER_LAMPS}; if (lost || differ(L, LAMPS_SENT, 2)) { memcpy(LAMPS_SENT, L, 8); global(0, 31, L[0], L[1], 0, 0); } }
     end();
   }
 };

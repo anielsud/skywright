@@ -113,6 +113,7 @@ fragment {
 #include "include/shade_in.glsl"
 #include "include/light_lambert.glsl"
 #include "include/light_standard.glsl"
+#include "include/lamp_light.glsl"
 #include "include/output.glsl"
 
     void material(inout MaterialInputs material) {
@@ -120,7 +121,7 @@ fragment {
         vec3 n = normalize(variable_vN.xyz);
         vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
         sgSun = 1.0 - variable_vFogA.w;
-        vec3 col = standardLight(variable_vCol.rgb, 0.85, 0.0, n, n, V, variable_vCol.rgb * materialParams.lit);
+        vec3 col = standardLight(variable_vCol.rgb, 0.85, 0.0, n, n, V, variable_vCol.rgb * materialParams.lit) + lampLit(variable_vCol.rgb, n, sgGlobal(31).x);
         material.baseColor = finishColor(col, variable_vFogA.rgb, variable_vFogB.rgb);
     }
 }
