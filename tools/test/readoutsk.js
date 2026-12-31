@@ -69,7 +69,7 @@ export async function runCase(c, ctx) {
 async function fly(c, ctx, W, world, ok, tick) {
   const d = ctx.presets.find((p) => p.name === c.name), ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot), foot = c.id.startsWith('on foot'), env = W.env;
   ac.spawn(env, new THREE.Vector3(0, 0, 500), 0);
-  const stage = new Stage(), mission = c.mode === 'rings' ? new RingRace(world, ac, 'pilot') : c.mode === 'landing' ? new LandingChallenge(world, 1, 0, '36R') : null;
+  const stage = new Stage(), mission = c.mode === 'rings' ? new RingRace(world, ac, 'pilot') : c.mode === 'landing' ? new LandingChallenge(world, 1, world.runway, '36R') : null;
   const camera = new THREE.PerspectiveCamera(60, 4 / 3, 0.2, 60000); camera.updateProjectionMatrix();
   // the page
   const rootN = element('new'), hostN = element('host'), labelsN = element('labels'), F = linkWasm(), link = makeLink();

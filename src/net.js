@@ -168,10 +168,10 @@ export class Net {
     const k = keep || { myId: 1, nextId: 2, myBroken: [], hasFlown: false };
     this.reset();
     Object.assign(this, { role: 'host', peer, room: { loc: c.location, n }, myId: k.myId, hostId: k.myId, nextId: k.nextId, myBroken: k.myBroken, hasFlown: k.hasFlown, mySlot: 0,
-      cfg: { location: c.location, time: c.time, weather: c.weather } });
+      cfg: { location: c.location, time: c.time, weather: c.weather, rwy: c.rwy || 0 } }); // (rwy: whoever joins starts at the same airport)
     this.myDesign = this.ctx.design();
     peer.on('connection', (conn) => this.onClientConn(conn));
-    return { ...this.cfg, mpSlot: 0, rwy: 0 };
+    return { ...this.cfg, mpSlot: 0 };
   }
 
   async join(loc, n, keep, timeout = 15000) {
@@ -200,7 +200,7 @@ export class Net {
   }
 
   // for runway starts in a session
-  freeRunway(world) { return this.game.freeRunway(world); }
+  freeRunway(world, asked) { return this.game.freeRunway(world, asked); }
 
   // host: a new client connected
   onClientConn(conn) {

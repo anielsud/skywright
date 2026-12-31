@@ -8,7 +8,7 @@
 #include "placeSteps.h"
 namespace game {
 struct Built {
-  uptr* air; Parks *stunts, *water; sites::Site *pad, *slab, *marina; Launch* launch; sites::Park park[3]; sites::Decks decks; // (park: the stunt park, the canyon jump, the water park)
+  uptr *air, *air2; Parks *stunts, *water; sites::Site *pad, *slab, *marina; Launch* launch; sites::Park park[3]; sites::Decks decks; // (park: the stunt park, the canyon jump, the water park)
   Row<double> quay; double nest[8]; Row<double> nook; // (quay: what the page asks of the marina, btQuay; nest, nook: what is solid at it, in hits.h hiSpots' order)
 };
 static Built& builtHere(Making& m) { if (!m.built) { m.built = (Built*)halloc(sizeof(Built)); memset((void*)m.built, 0, sizeof(Built)); } return *m.built; }
@@ -23,23 +23,27 @@ bool Making::whole(const char* what) {
 
 // ---- the airport (airport.h), at the runway's height: the stored buildings, near and far, its radar, and everything built round them
 void Making::airfield() {
-  if (!whole()) return; using models::in; using models::Text; areset(); const int real = data->spot.real; const Text A = real ? in(models::STORE->airfields, plan::own(real).id) : models::STORE->airport; Built& B = builtHere(*this); const bool gate = land->lev.gate; const char* i = data->id; const nature::Spot& at = data->spot;
+  if (!data->spot.real) { airfield(0, 0, 2); return; } int at = 0; for (int k = data->spot.real; k; k = plan::own(k).next) { const int n = plan::own(k).nRun; airfield(k, at, n); if (*why) return; at += n; }
+}
+// real: which (0: the plan every other place has); its runways: n of them from the from-th
+void Making::airfield(int real, int from, int n_) {
+  if (!whole()) return; using models::in; using models::Text; areset(); const Text A = real ? in(models::STORE->airfields, plan::own(real).id) : models::STORE->airport; Built& B = builtHere(*this); const bool gate = land->lev.gate; const char* i = data->id; const nature::Spot& at = data->spot;
   sites::Stored shapes[3] = {{}, storedShape(in(A, "far")), storedShape(in(A, "radar", "shape"))}; airport::Own own = {}; own.real = real;
   if (real) { /* (airport.h Own) */
     const auto floats = [](Text t) { airport::List l; l.p = models::take<float>(t, l.n); return l; }; models::list(in(A, "near"), [&](int k, Text t) { if (k < airport::Own::PARTS) { own.more[k] = storedShape(t); own.nMore = k + 1; } }); static const char* const KINDS[airport::Own::KINDS] = {"asphalt", "concrete", "shoulder", "blast"};
     for (int k = 0; k < airport::Own::KINDS; k++) { const Text t = in(A, "paved", KINDS[k]); own.paved[k][0] = floats(in(t, "xz")); own.paved[k][1] = floats(in(t, "uv")); } own.lines[0] = floats(in(A, "lines", "xz")); own.lines[1] = floats(in(A, "lines", "uv")); own.blue = floats(in(A, "blue")); own.green = floats(in(A, "green")); own.fence = floats(in(A, "fence", "xz")); Vec<double> runs = {}; own.nRuns = models::nums(in(A, "fence", "runs"), runs); own.runs = runs.p;
-    int n; double* c = models::triangles(in(A, "coll"), n); if (c) { sites::stand(c, n, 0, at.rwyH, 0, 1, 0); WLD.sh[WLD.nsh++] = shapeOf(c, n, 12); } if (!whole(c && own.nMore && own.paved[0][0].n ? 0 : "the airport")) return;
+    int n; double* c = models::triangles(in(A, "coll"), n); if (c) { sites::stand(c, n, 0, at.rwyH, 0, 1, 0); WLD.sh[WLD.nsh++] = shapeOf(c, n, n_ > 2 ? 24 : 12); } if (!whole(c && own.nMore && own.paved[0][0].n ? 0 : "the airport")) return;
   } else shapes[0] = storedShape(in(A, "near")); if (!whole((real || shapes[0].n) && shapes[1].n && shapes[2].n ? 0 : "the airport")) return;
   /* how the landside road is marked, one lane each way (src/roadSurface.js roadStyle): its middle line, dashed or (America) double; its edge lines, none in Polynesia; its lanes */
   const bool us = named(i, "nyc") || named(i, "canyon"), fr = named(i, "islands"); const double style = (us ? 2 : 1) + 8 * (fr ? 0 : 1) + 32 * (plan::ROAD_W >= 13 ? 2 : 1);
   Vec<double> d = {}, more = {}; Vec<char> says = {}; const auto word = [&](const char* s) { do says.push(*s); while (*s++); };
-  { const double v[6] = {at.rwyH, at.water, strip[0].len, gate ? 1. : 0., real ? models::num(in(A, "nameBoard"), "yaw") : style, 2}; for (const double x : v) d.push(x); } for (const Strip& r : strip) { d.push(r.x); d.push(r.len); d.push(r.width); word(r.name); word(r.back); }
+  { const double v[6] = {at.rwyH, at.water, strip[from].len, gate ? 1. : 0., real ? models::num(in(A, "nameBoard"), "yaw") : style, (double)n_}; for (const double x : v) d.push(x); } for (int k = 0; k < n_; k++) { const Strip& r = strip[from + k]; d.push(r.x); d.push(r.len); d.push(r.width); word(r.name); word(r.back); }
   models::nums(in(A, "radar", "at"), d); models::nums(in(A, "beacon"), d); models::fields(in(A, "nameBoard"), "x y z w h", d);
   { const int k = d.n; d.push(0); const int n = models::nums(in(A, "lamps", "p"), d); d.p[k] = n / 3; models::nums(in(A, "lamps", "c"), d); }
   const int nMore = models::list(in(A, "signs"), [&](int, Text s) { static const char* KINDS[5] = {"hold", "loc", "dir", "dist", "info"}; const Text side[2] = {in(s, "front"), in(s, "back")}, wall = in(s, "frame"); models::fields(s, "x z yaw base h", more); more.push(wall.n && *wall.p == 'f'); for (const Text& t : side) more.push(models::list(t, [](int, Text) {}));
     for (const Text& t : side) models::list(t, [&](int, Text p) { models::list(p, [&](int q, Text v) { if (q) { models::words(v, says); return; } ::Json J(v.p, v.n); const ::Json::Str w = J.str(); int k = 0; while (k < 5 && !w.is(KINDS[k])) k++; more.push(k); }); }); });
   { char t[64]; int k = 0; for (; at.name[k] && k < 40; k++) t[k] = at.name[k] >= 'a' && at.name[k] <= 'z' ? (char)(at.name[k] - 32) : at.name[k]; for (const char* s = " AIRPORT"; ; s++) { t[k++] = *s; if (!*s) break; } if (real) { Vec<char> w = {}; models::words(in(A, "title"), w); for (k = 0; k < w.n && k < 63; k++) t[k] = w.p[k] >= 'a' && w.p[k] <= 'z' ? (char)(w.p[k] - 32) : w.p[k]; t[k] = 0; } word(t); }
-  B.air = apBuild(d.p, says.p, more.p, nMore, shapes, real ? &own : 0);
+  /* (the place's second: in the other airport's room, and hung on the first) */ if (!from) { B.air = apBuild(&thePlace->air, d.p, says.p, more.p, nMore, shapes, real ? &own : 0); thePlace->air.next = 0; } else { B.air2 = apBuild(&thePlace->air2, d.p, says.p, more.p, nMore, shapes, &own); thePlace->air.next = &thePlace->air2; }
 }
 
 // ---- a park's place: where it stands and which way, its triangles stood there; what of it the page asks
@@ -101,7 +105,7 @@ void Making::solids() {
 // ---- the launch complex, on the flattest clear spot of the airfield's own cleared ground
 void Making::launchPad() {
   if (!whole()) return; using models::in; using models::Text; areset(); Built& B = builtHere(*this); Vec<double> d = {}; const bool gate = land->lev.gate; const auto more = [&](auto... v) { (d.push((double)v), ...); }; namespace pd = nature::padPlan; static_assert(pd::SITE == Launch::SITE, "the launch complex's room");
-  more(pd::HALF, pd::RAISE, pd::SPILL, pd::SITE, plan::ALS_HALF, plan::ALS_START, plan::ALS_ROWS, plan::ALS_STEP, plan::LOC_Z); if (data->spot.real) { const plan::Real& R = plan::own(data->spot.real); more(2, R.spot[0], R.spot[1], 2); } else more(gate, gate ? plan::GATE_X : 0, gate ? plan::GATE_Z : 0, 2); for (const Strip& r : strip) more(r.x, r.len, r.width);
+  more(pd::HALF, pd::RAISE, pd::SPILL, pd::SITE, plan::ALS_HALF, plan::ALS_START, plan::ALS_ROWS, plan::ALS_STEP, plan::LOC_Z); if (data->spot.real) { const plan::Real& R = plan::own(data->spot.real); more(2, R.spot[0], R.spot[1], 2); } else more(gate, gate ? plan::GATE_X : 0, gate ? plan::GATE_Z : 0, 2); for (int k = 0; k < 2; k++) more(strip[k].x, strip[k].len, strip[k].width);
   d.push(2); for (int k = 0; k < 2; k++) { const plan::Rect& r = plan::KEEP[k]; more(r.x0, r.x1, r.z0, r.z1); } more(CELL, cells.i0, cells.j0, cells.nI, cells.nJ);
   int n = 0; const Text L = models::STORE->launch; sites::Stored* shapes = anew<sites::Stored>(models::list(L, [](int, Text) {}) + 1); const int count = d.n; d.push(0);
   models::list(L, [&](int k, Text t) { shapes[k] = storedShape(in(t, "shape")); n++; models::nums(in(t, "at"), d); static const char* const EACH[2] = {"lamps", "solids"}; for (const char* a : EACH) { const Text q = in(t, a); d.push(models::list(q, [](int, Text) {})); models::nums(q, d); } }); d.p[count] = n; if (!whole(n ? 0 : "the launch complex")) return;

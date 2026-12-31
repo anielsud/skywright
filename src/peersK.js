@@ -2,7 +2,7 @@
 // vehicles are flown and drawn here (remote.js): what the page passed on is read from the game's memory, and what of ours is to be sent is handed to the page as events.
 import { RemotePlane } from './remote.js';
 import { decodeDesign } from './design.js';
-import { runwaysAt } from './world.js';
+import { runwaysAt, fieldAt } from './world.js';
 import { link as pageLink } from './link.js';
 
 const OUT = 18, BREAK = 1, AGAIN = 2; // (kern/peers.h PR_OUT, Inbox.what)
@@ -105,10 +105,10 @@ export class PeersK {
   // ---- who is where, by the newest each has said (the start of a flight asks, before there is one here)
   // anyone within `within` of x, z, and at height y: less than `band` from it, or (below) anywhere under y + band
   near(x, z, within, y, band, below) { const E = this.K; if (!E) return false; this.link.frame(); return !!E.prNear(this.S, x, z, within, y, band, +below); }
-  // the runway with the fewest pilots on it (on or just above the ground)
-  freeRunway(world) {
-    const E = this.K; if (!E) return 0; this.link.frame();
-    const R = runwaysAt(world.loc); this.nums(E.prRwy(this.S), R.length * 4).set(R.flatMap((r) => [r.x, r.z, r.len / 2 + 300, (r.turn * Math.PI) / 180]));
-    return E.prRunway(this.S, R.length, world.loc.rwyH + 25);
+  // the runway with the fewest pilots on it (on or just above the ground), of the airport that the one asked for is at
+  freeRunway(world, asked = 0) {
+    const E = this.K; if (!E) return asked; this.link.frame();
+    const [at, n] = fieldAt(world.loc, asked), R = runwaysAt(world.loc).slice(at, at + n); this.nums(E.prRwy(this.S), R.length * 4).set(R.flatMap((r) => [r.x, r.z, r.len / 2 + 300, (r.turn * Math.PI) / 180]));
+    return at + E.prRunway(this.S, R.length, world.loc.rwyH + 25);
   }
 }

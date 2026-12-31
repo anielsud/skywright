@@ -157,7 +157,7 @@ export function making(G, run) {
       padOK: () => padStand && !padBusy(world.pad), landStart: (s, k) => world.landStart(s, k), waterPark: () => world.waterParks?.start ?? null });
     let start = pick.start, F_approach = null; const { site, park, wpark } = pick;
     const slot = cfg.mpSlot || 0; // multiplayer: its place among those who start together
-    const rwy = world.runways[net.active ? cfg.mode === 'landing' && world.loc.airport ? 0 : net.freeRunway(world) : cfg.rwy || 0] || world.runway; // online: a runway nobody is on
+    const rwy = world.runways[net.active ? net.freeRunway(world, cfg.rwy || 0) : cfg.rwy || 0] || world.runway; // online: a runway nobody is on
     let parkMsg = null; const place = () => { // (again at the hand-over, on the ground: reseat)
     if (pick.spawn === 'waterpark') ac.spawn(env, wpark.at(slot), wpark.heading); // afloat at the arch, facing the boost strip and the MEGA JUMP
     else if (pick.spawn === 'afloat') ac.spawn(env, pick.at.at(slot), pick.at.heading); // a boat floats at its waterline (Aircraft.spawn), side by side online
@@ -180,12 +180,12 @@ export function making(G, run) {
     const sx = ac.x.x, sz = ac.x.z, ground0 = env.groundAt(sx, sz).h, reseat = ['park', 'runway'].includes(pick.spawn) && start !== 'air' && start !== 'approach'
       ? () => { if (!park?.look?.() && Math.abs(env.groundAt(sx, sz).h - ground0) <= 0.001) return false; place(); rig.fresh(); /* (the camera too: a bridge's deck is tens of metres over the land it stood on till now) */ for (const p of ac.parts) if (p.gear) for (const w of p.gear.wheels) { w.comp = 0; w.contact = false; } return true; } : null;
     if (start === 'air' || start === 'approach') { // (on the runway's line, high enough to clear the hills, or on a glide path that clears the ground)
-      const at = putAt(ac, env, world, start, rwy, st, slot); ctl.setThrottle(at.throttle); if (start === 'approach') F_approach = { s: at.s, x: rwy.x, name: at.s > 0 ? rwy.name : rwy.back || rwy.name };
+      const at = putAt(ac, env, world, start, rwy, st, slot); ctl.setThrottle(at.throttle); if (start === 'approach') F_approach = { s: at.s, rwy, name: at.s > 0 ? rwy.name : rwy.back || rwy.name };
     } else ctl.setThrottle(0);
     const ctlKind = [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }]; ctl.setVehicle(ctlKind[0]); ac.viewQ = flightCam.quaternion; // rockets steer relative to the screen
     let mission = null;
     if (cfg.mode === 'rings') mission = new RingRace(world, ac, cfg.realism);
-    else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
+    else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.rwy, F_approach?.name);
     const F = run.F = { worldKey: key, worldKids: kids, scene, world, effects, traffic, env, cfg, mission, events: [], sounds: [], cfgStart: start };
     F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
     F.reseat = reseat;
