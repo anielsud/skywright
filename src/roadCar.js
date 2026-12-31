@@ -3,7 +3,7 @@
 // material does it for the parked ones. Made when it's first asked for (pictures.js: 'car-<which>-<colour>', and 'car-<which>-data': how rough and how metal), never stored.
 import { CUTS } from './roadCarCuts.js';
 
-export const STREET = Object.keys(CUTS), bodyId = (car) => `fus_${car}`, wheelId = (car, steer) => `c_${car}${steer ? '_steer' : ''}`;
+export const STREET = Object.keys(CUTS), bodyId = (car) => `car_${car}`, wheelId = (car, steer) => `carwheel_${car}${steer ? '_steer' : ''}`;
 const NAME = /^car-([a-z]+)-(data|[0-9a-f]{6})$/, hex = (c) => (c >>> 0).toString(16).padStart(6, '0');
 export const isCar = (name) => { const m = NAME.exec(name); return !!m && m[1] in CUTS; };
 export const carPicture = (car, color) => `car-${car}-${hex(color)}`, carData = (car) => `car-${car}-data`;

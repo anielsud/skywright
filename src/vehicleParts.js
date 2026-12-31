@@ -95,8 +95,18 @@ def({ id: 'fus_rocket', cat: 'fuselage', name: 'Rocket Stage', desc: 'Tall fuel 
 // ---------- the street's cars (roadCar.js) ----------
 // Got into where they are parked, never built with: `street` keeps them out of the hangar's parts. The body has its engine in it; its wheels are the parked one's, on short springs.
 // top speeds (m/s) and pushes (N) about what such a car has
-export const ROAD_CARS = { sedan: { name: 'Sedan', mass: 1240, thrust: 7000, vmax: 58, eye: [-0.36, 0.62, 0.02] } };
+// (all: every wheel drives it, not only the back ones; r: its wheels'; eye: the driver's, from the body's middle)
+export const ROAD_CARS = {
+  sedan: { name: 'Sedan', mass: 1240, thrust: 7000, vmax: 58, r: 0.304, eye: [-0.36, 0.62, 0.02] },
+  hatch: { name: 'Hatchback', mass: 1090, thrust: 6500, vmax: 53, r: 0.3, eye: [-0.32, 0.6, -0.01] },
+  compact: { name: 'Little Car', mass: 880, thrust: 5000, vmax: 45, r: 0.243, eye: [-0.26, 0.56, 0.03] },
+  suv: { name: 'SUV', mass: 1950, thrust: 10500, vmax: 54, all: true, r: 0.376, eye: [-0.37, 0.89, -0.05] },
+  wagon: { name: 'Station Wagon', mass: 1380, thrust: 7400, vmax: 56, r: 0.304, eye: [-0.36, 0.62, 0.02] },
+  coupe: { name: 'Coupe', mass: 1350, thrust: 10500, vmax: 68, r: 0.3, eye: [-0.35, 0.57, 0.28] },
+  sport: { name: 'Sports Car', mass: 1080, thrust: 11000, vmax: 78, all: true, r: 0.308, eye: [-0.3, 0.35, -0.14] },
+  pickup: { name: 'Pickup Truck', mass: 2050, thrust: 11000, vmax: 52, r: 0.376, eye: [-0.37, 0.89, -0.33] } };
 for (const [car, o] of Object.entries(ROAD_CARS)) {
-  def({ id: `fus_${car}`, cat: 'fuselage', street: true, name: o.name, desc: 'A car from the street.', mass: o.mass, hp: 2600, color: 0x8a9099, eye: o.eye, engine: { type: 'drive', thrust: o.thrust, vmax: o.vmax, sound: 'piston', idleRpm: 750, maxRpm: 5200, cyl: 4 } });
-  for (const steer of [false, true]) def({ id: `c_${car}${steer ? '_steer' : ''}`, cat: 'car', street: true, name: steer ? 'Front Wheel' : 'Back Wheel', desc: 'A wheel of a car from the street.', mass: 22, hp: 900, color: 0x8a9099, attach: 'gear', gear: { len: 0.3, r: 0.304, steer, brake: true, drive: !steer, limit: 9, k: 3 } });
+  /* (names of their own: a plane's body is called fus_sport, a player's wheel c_offroad) */
+  def({ id: `car_${car}`, cat: 'fuselage', street: true, name: o.name, desc: 'A car from the street.', mass: o.mass, hp: 2600, color: 0x8a9099, eye: o.eye, engine: { type: 'drive', thrust: o.thrust, vmax: o.vmax, sound: 'piston', idleRpm: 750, maxRpm: 5200, cyl: 4 } });
+  for (const steer of [false, true]) def({ id: `carwheel_${car}${steer ? '_steer' : ''}`, cat: 'car', street: true, name: steer ? 'Front Wheel' : 'Back Wheel', desc: 'A wheel of a car from the street.', mass: 22, hp: 900, color: 0x8a9099, attach: 'gear', gear: { len: 0.3, r: o.r, steer, brake: true, drive: !!o.all || !steer, limit: 9, k: 3 } });
 }
