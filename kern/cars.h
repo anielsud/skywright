@@ -8,13 +8,14 @@
 namespace game {
 static const ::Lots* lotsHere(); // (the place's car parks, 0: it has none: abroad.h)
 namespace cars {
-enum { sedan, hatch, compact, suv, wagon, minivan, coupe, sport, pickup, offroad, taxi, police, postvan, utility, towtruck, garbage, ambulance, firetruck, citybus, schoolbus, tanker, tug, cart, TYPES };
-static const char NAMES_[] = "sedan hatch compact suv wagon minivan coupe sport pickup offroad taxi police postvan utility towtruck garbage ambulance firetruck citybus schoolbus tanker tug cart";
+enum { sedan, hatch, compact, suv, wagon, minivan, coupe, sport, pickup, offroad, taxi, police, postvan, utility, towtruck, garbage, ambulance, firetruck, citybus, schoolbus, tanker, tug, cart, veyron, aventador, countach, koenig, porsche, goblin, formula, TYPES }; // (from veyron on: the supercars, tools/traffic/exotics.mjs, few and far between)
+static const char NAMES_[] = "sedan hatch compact suv wagon minivan coupe sport pickup offroad taxi police postvan utility towtruck garbage ambulance firetruck citybus schoolbus tanker tug cart veyron aventador countach koenig porsche goblin formula";
 // how many of each to one another on the roads, what a city adds to that, and parked (0: none); m to the roof; the smallest kind of new road one takes (ways.h l_class: 6 a side street)
 struct Kind { double mix, city, park, tall, only; }; static const Kind KIND_[TYPES] = {
   {14, 0, 10, 1.6, 15}, {10, 0, 9, 1.6, 15}, {8, 0, 9, 1.6, 15}, {12, 0, 9, 1.9, 15}, {6, 0, 5, 1.6, 15}, {6, 0, 5, 1.9, 15}, {4, 0, 3, 1.6, 15}, {1.5, 0, 0.6, 1.6, 15}, {8, 0, 6, 1.9, 15}, {4, 0, 3, 1.9, 15}, {0.6, 26, 0, 1.6, 15}, {1, 2, 0, 1.6, 15}, {2, 3, 0.8, 2.6, 15},
-  {2, 0, 0.6, 2.4, 15}, {0.7, 0, 0, 2.6, 15}, {0.8, 1.5, 0, 3.3, 7}, {0.5, 1, 0, 2.7, 15}, {0.3, 0, 0, 3.2, 6}, {2, 4, 0, 3.2, 4}, {0.8, 0, 0, 3.1, 6}, {1.2, 0, 0, 3.2, 2}, {0, 0, 0, 1.6, 15}, {0, 0, 0, 1.6, 15}};
-static const i32 PAINT[16] = {0xc8102e, 0xf2f2ee, 0x1d4e89, 0x202326, 0x8a9099, 0xd0d3d6, 0x2e6b3f, 0x6fb7e9, 0x7a2030, 0xe8a43c, 0x3b3f6b, 0xf2f2ee, 0x202326, 0xb0b4b8, 0x5a3a28, 0xe6dccb}, WHITE = 0xffffff;
+  {2, 0, 0.6, 2.4, 15}, {0.7, 0, 0, 2.6, 15}, {0.8, 1.5, 0, 3.3, 7}, {0.5, 1, 0, 2.7, 15}, {0.3, 0, 0, 3.2, 6}, {2, 4, 0, 3.2, 4}, {0.8, 0, 0, 3.1, 6}, {1.2, 0, 0, 3.2, 2}, {0, 0, 0, 1.6, 15}, {0, 0, 0, 1.6, 15},
+  {.45, 0, .4, 1.25, 15}, {.45, 0, .4, 1.25, 15}, {.45, 0, .4, 1.2, 15}, {.45, 0, .4, 1.3, 15}, {.45, 0, .4, 1.35, 15}, {.45, 0, .4, 1.25, 15}, {.35, 0, .3, 1.15, 15}};
+static const i32 PAINT[16] = {0xc8102e, 0xf2f2ee, 0x1d4e89, 0x202326, 0x8a9099, 0xd0d3d6, 0x2e6b3f, 0x6fb7e9, 0x7a2030, 0xe8a43c, 0x3b3f6b, 0xf2f2ee, 0x202326, 0xb0b4b8, 0x5a3a28, 0xe6dccb}, WHITE = 0xffffff, BRIGHT[8] = {0xffb400, 0xd4121a, 0x58c322, 0xff5a00, 0x1f6fe0, 0xf4f4f0, 0x24272b, 0x6b2fb3}; // (bright: the supercars')
 // by the picture's detail (Low, Medium, High, Ultra): the new roads' cars, how many a metre of lane, how far out they drive; how far off (m) a car is drawn with less detail (from the full model:
 // further out at Ultra, #564), and one of the new roads', three to five times as many, by what can be told from the full model: each level from where its surface is about half a pixel off at 1080
 // lines (measured, tools/traffic/far.mjs), then how far there is a contact shadow. Low goes from the second to the last at once: no shape, and so no draw, more than before
@@ -22,11 +23,11 @@ static const int POOL[4] = {620, 1700, 4400, 6400}; static const double PER_M[4]
 static const double LAND[4] = {.13, .2, .6, .9}; // (by tier: the land round a city has this much of its traffic)
 static const int PARKED[3] = {300, 500, 800}, ABOUT[3] = {62, 106, 166}; static const double DRAWN_[3] = {1200, 1800, 3000}, THICK[3] = {.025, .021, .018}; // (by Low, Medium, High: parked cars drawn at most, the nearest; m, how far off any is drawn. about: those of a place that is no city, on its squares' own lanes; thick: and at most so many a metre of lane, where there are few lanes)
 // a city's car parks, by tier: how far off (m) their cars are drawn (further out the lot's own photograph shows some), how many parked ones at most, to where the full model and the next one go (then the thinnest, 120 triangles); the everyday cars that stand there
-static const double LOT_R[4] = {340, 560, 800, 1000}, LOT_LODS[4][3] = {{10, 25, 60}, {15, 35, 90}, {40, 100, 220}, {80, 200, 400}}; static const int LOT_CAP[4] = {3000, 6000, 8000, 10000}; static const u8 LOT_CARS[] = {sedan, hatch, compact, suv, wagon, coupe, pickup, minivan, offroad};
+static const double LOT_R[4] = {340, 560, 800, 1000}, LOT_LODS[4][3] = {{10, 25, 60}, {15, 35, 90}, {40, 100, 220}, {80, 200, 400}}; static const int LOT_CAP[4] = {3000, 6000, 8000, 10000}; static const u8 LOT_CARS[] = {sedan, hatch, compact, suv, wagon, coupe, pickup, minivan, offroad, veyron, aventador, countach, koenig, porsche, goblin, formula};
 static const double ROOM_L = 7, ROOM_W = 2.6; // (m a parked car takes along a street and across, the gap to the next one with it)
-struct Mover { i32 type, color; double s, v, want; }; /* (s, v, want: round the apron, how far, how fast) */ struct Still { double x, z, yaw; i32 type, color; };
+static_assert(TYPES <= MOST_TYPES, "traffic.h has room for them"); struct Mover { i32 type, color; double s, v, want; }; /* (s, v, want: round the apron, how far, how fast) */ struct Still { double x, z, yaw; i32 type, color; };
 struct Odds { i32 t[TYPES + 1]; double w[TYPES + 1], sum; int n; void add(int k, double v) { t[n] = k; w[n++] = v; sum += v; } int operator()(Rnd& r) const { double x = r() * sum; for (int i = 0; i < n; i++) if ((x -= w[i]) < 0) return t[i]; return t[0]; } };
-static i32 colour(Rnd& r, int t) { return t <= offroad ? PAINT[(int)fl(r() * 16)] : WHITE; } // (the rest wear their own livery)
+static i32 paintOf(int t, int k) { return t <= offroad ? PAINT[k & 15] : t >= veyron && t != formula ? BRIGHT[k & 7] : WHITE; } static i32 colour(Rnd& r, int t) { return t <= offroad || t >= veyron ? paintOf(t, (int)fl(r() * 16)) : WHITE; } // (the rest wear their own livery)
 static void painted(double* to, i32 c) { const V3 k = bench::paintOf(c); to[0] = k.x; to[1] = k.y; to[2] = k.z; }
 
 // a street of these cars: the types there are in the order they are first met, each one's shapes after the last's (four levels of detail and up to eight wheels), a shadow under them all last
@@ -56,7 +57,7 @@ static void apron(Street* S) {
 // how many places the towns lay out for a parked car (x, z, yaw each), how many towns (x, z, the way their street goes x, z, their size: a few cars along each where nothing is laid out); reach: how far out a city's cars drive (elsewhere: as far as any are drawn)
 EX(trPlace_) Street* trPlace_(const double* d, const i32* n, const double* spots, const double* towns, double reach) {
   using namespace cars; areset(); Rnd r{(u32)(i64)d[0]}; const int base = n[0], tier = n[1]; const bool city = n[2], country = n[5]; Odds street = {}, still = {};
-  for (int k = 0; k <= tanker; k++) { const double w = KIND_[k].mix + (city ? KIND_[k].city : 0); if (k != tanker) street.add(k, w); if (KIND_[k].park > 0) still.add(k, KIND_[k].park); } if (city) still.add(taxi, 6); // (no fuel tankers in town streets)
+  for (int k = 0; k <= tanker; k++) { const double w = KIND_[k].mix + (city ? KIND_[k].city : 0); if (k != tanker) street.add(k, w); if (KIND_[k].park > 0) still.add(k, KIND_[k].park); } for (int k = veyron; k < TYPES; k++) { street.add(k, KIND_[k].mix); still.add(k, KIND_[k].park); } if (city) still.add(taxi, 6); // (no fuel tankers in town streets)
   Vec<Mover> M; Vec<Still> P;
   // parked: in the drives and squares the scenery lays out, or a few along each town's main street; the airport's car park (x 346 .. 376, z 52 .. 112)
   const auto park = [&](double x, double z, double yaw) { const int type = still(r); P.push({x, z, yaw, type, colour(r, type)}); };
@@ -69,11 +70,11 @@ EX(trPlace_) Street* trPlace_(const double* d, const i32* n, const double* spots
   for (int k = -1; k < 2; k += 2) P.push({(MAPD.real ? plan::own(MAPD.real).fire[0] : d[1]) + k * 6.4, MAPD.real ? plan::own(MAPD.real).fire[1] - 12 : d[2] - 15, 0, firetruck, 0xc8282e}); if (!MAPD.real) for (int k = 0; k < 2; k++) P.push({268, 88 + k * 3.3, 0, cart, WHITE});
   // the airport's own, driving round the apron: the fuel tanker, a yellow follow-me car, and a tug pulling three baggage carts along the path behind it
   M.push({tanker, WHITE, 0, 6, 7}); M.push({offroad, 0xf2b705, .5, 6, 6}); M.push({tug, WHITE, .25, 4, 4.5}); const int on = M.n; /* (where: of the way round) */
-  Make K = {}; { K.first = M.n; K.pool = country ? ABOUT[base] : POOL[tier]; K.reach = country ? DRAWN_[base] : reach; K.per = country ? THICK[base] : PER_M[tier]; K.land = LAND[tier]; K.lods = country ? 0 : NEW[tier]; K.even = country; Odds mixed = {}; for (int k = 0; k <= tanker; k++) if (k != taxi && k != citybus) mixed.add(k, KIND_[k].mix); /* (a city's own stay there) */ for (int k = 0; k < K.pool; k++) { const int type = (country ? mixed : street)(r); M.push({type, colour(r, type), 0, 0, 0}); } }
+  Make K = {}; { K.first = M.n; K.pool = country ? ABOUT[base] : POOL[tier]; K.reach = country ? DRAWN_[base] : reach; K.per = country ? THICK[base] : PER_M[tier]; K.land = LAND[tier]; K.lods = country ? 0 : NEW[tier]; K.even = country; Odds mixed = {}; for (int k = 0; k <= tanker; k++) if (k != taxi && k != citybus) mixed.add(k, KIND_[k].mix); for (int k = veyron; k < TYPES; k++) mixed.add(k, KIND_[k].mix); /* (a city's own stay there) */ for (int k = 0; k < K.pool; k++) { const int type = (country ? mixed : street)(r); M.push({type, colour(r, type), 0, 0, 0}); } }
   u32 seen = 0; const auto type = [&](int t) { if (!(seen >> t & 1)) { seen |= 1u << t; K.types[K.nTypes++] = t; } }; for (int k = 0; k < M.n; k++) type(M[k].type); for (int k = 0; k < P.n; k++) type(P[k].type); type(cart);
   if (const ::Lots* L = city ? lotsHere() : 0) { for (int t : LOT_CARS) type(t); K.lots = L; K.lotCap = LOT_CAP[tier]; K.lotR = LOT_R[tier]; for (int k = 0; k < 3; k++) K.lotL[k] = LOT_LODS[tier][k]; }
   K.m = M.p; K.nm = M.n; K.carts = 3; K.p = P.p; K.np = P.n; K.cap = PARKED[base]; K.birds = n[3]; K.flocks = n[4]; K.city = city; K.far = DRAWN_[base]; K.d1 = LODS[tier][0]; K.d2 = LODS[tier][1];
-  Street* S = make(K, r); apron(S); if (const trains::Trains* T = city ? trains::here() : 0) { S->rolling = (trains::Rolling*)halloc(sizeof(trains::Rolling)); memset((void*)S->rolling, 0, sizeof(trains::Rolling)); S->rails = S->rolling->T = T; S->rolling->tier = tier; }
+  Street* S = make(K, r); apron(S); if (const trains::Trains* T = trains::here()) { S->rolling = (trains::Rolling*)halloc(sizeof(trains::Rolling)); memset((void*)S->rolling, 0, sizeof(trains::Rolling)); S->rails = S->rolling->T = T; S->rolling->tier = tier; }
   for (int k = 0; k < on; k++) { Car& c = S->C[k]; c.s = M[k].s * S->lanes.a->total; c.v = M[k].v; c.want = M[k].want; S->join(0, k); } Car& t = S->C[on - 1]; t.cart0 = M.n; t.tow = 3; FL.O[0] = on; return S;
 }
 // a street with only these on it, nobody parked: m, a type and a colour each (tests). n: how many, the first of the new roads', birds, flocks, a city; d: the draw distance, two detail distances, how far out they drive, how many a metre
@@ -105,7 +106,7 @@ void Street::lotFill(int q) {
     for (int i = 0; i < R.n; i++) {
       const i32 key = (i32)(k * 128 + (u32)i); u32 h = mix((u32)key * 2u + 0x9e3779b9u); if (h / 4294967296.0 > full) continue; const double x = R.x + R.ux * 2.65 * i, z = R.z + R.uz * 2.65 * i; if (plan::within(x, z, 5, 4, MAPD.real)) continue; bool took = false; for (i32 g : gone_) took |= g == key; if (took) continue;
       h = mix(h + 1); double w = h / 4294967296.0 * odds; int t = LOT_CARS[0]; for (int u : LOT_CARS) if ((w -= KIND_[u].park) < 0) { t = u; break; } h = mix(h + 1); const double side = (R.turned ? -1 : 1) * (h >> 8 & 3 ? 1 : -1), in = ((h >> 12 & 255) / 255.0 - .5) * .5; // (one in four is backed in; none stands just so)
-      Parked p = {x - R.uz * in, 0, z + R.ux * in, R.uz * side, -R.ux * side, (double)of[t], 0, 0, 0, (double)(q + 1), (double)key}; p.y = gridAt(p.x, p.z) + 0.03; painted(&p.r, PAINT[h & 15]); grow(P, cP, nP + 1); P[nP++] = p;
+      Parked p = {x - R.uz * in, 0, z + R.ux * in, R.uz * side, -R.ux * side, (double)of[t], 0, 0, 0, (double)(q + 1), (double)key}; p.y = gridAt(p.x, p.z) + 0.03; painted(&p.r, paintOf(t, h & 15)); grow(P, cP, nP + 1); P[nP++] = p;
     }
   }
   pDirty = 1;

@@ -94,7 +94,7 @@ export class RoundK {
   }
   back() { const { f } = this; f.walker.root.visible = false; if (f.pilot) f.ac.built.aboard.hide(f.pilot, false); this.run.G.ctl.vehicle = f.ctlKind[0]; }
   // what C++ has for the page to do outside a step (rnDo): what of it needs the vehicle where it is
-  next() { const { ac } = this.f; let d; handIn(ac); try { d = this.call((E) => E.rnDo(this.run.p)); } finally { handOut(ac); } if (this.placed) { this.placed = false; this.f.walker.look(); } return d; }
+  next() { const { ac } = this.f; let d; handIn(ac); try { d = this.call((E) => E.rnDo(this.run.p)); } finally { handOut(ac); } if (this.placed || this.f.onFoot) { this.placed = false; this.f.walker?.look(); } /* (put somewhere: out of a vehicle, into a train or out of it) */ return d; }
 
   // the picture's own numbers for a drawn frame, a paused one too (kern/picture.h, step.h) -> [the sun on the screen (u, v), its flare, its shafts, bloom, its threshold, warmth, saturation, near, far, contrast, vignette, a crash's shock, the hot air's clock]
   picture(dt, full) {

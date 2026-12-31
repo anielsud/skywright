@@ -33,7 +33,8 @@ struct Lane {
 struct Bird { V3 p, v; double phase, alive; }; struct Flock { V3 c; double heading, t, gull, i0, i1; };
 struct Out { float* R; i32 n, cap, was, dirty, ver, pad; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour; b: a box round their places; ver: another number each time they change)
 struct Parked { double x, y, z, s, c, type, r, g, b, sq, key; }; // (sq: 1 + the square whose car park it stands in, 0: none; key: which bay)
-static const u32 DRIVEN = 0x3fffff; // all but the airport's carts (which of cars.h's types someone can get into, a bit each: roadcar.h has their designs)
+static const int MOST_TYPES = 32; // (of cars.h's types: a bit each in DRIVEN)
+static const u32 DRIVEN = 0x3fffffff & ~(1u << 22); // all but the airport's carts (which of cars.h's types someone can get into, a bit each: roadcar.h has their designs)
 static const int STANDING = 1 << 21; /* (and one that only stands there: Stand) */ static const int ROLLING = 1 << 20; // (one of the moving cars, by number, among the parked ones': afoot.h pick)
 struct Bump { void* p; Bump* more; }; struct Road;
 
@@ -57,14 +58,14 @@ struct Street {
   V3 box[8]; double boxId, boxN;
   struct Shoved { Car c; int i; } shoved[12]; i32 nShoved; // (parked cars someone has driven into, while they slide)
   // a city's car parks (lots.h): its squares near the camera have their cars among the parked ones (lotSq: which squares; gone: bays someone took the car out of); of: a type's number here (cars.h's, -1: none here)
-  const trains::Trains* rails; trains::Rolling* rolling; /* (its trains, trains.h, and as they are drawn; 0: none here) */ const ::Lots* lots; i32 lotSq[64], nLotSq, cP, gone_[256], nGone_; double lotR, lotL[3], cut; i32 of[24]; void lotsNear(); void lotFill(int q);
+  const trains::Trains* rails; trains::Rolling* rolling; /* (its trains, trains.h, and as they are drawn; 0: none here) */ const ::Lots* lots; i32 lotSq[64], nLotSq, cP, gone_[256], nGone_; double lotR, lotL[3], cut; i32 of[MOST_TYPES]; void lotsNear(); void lotFill(int q);
   Bird* B; i32 nB; Flock* F; i32 nF; Out birds;
   // the new roads (driving.h): their squares; even: a place that is no city, as many cars on a small road as on a big one; the rows of cars that drive there, those not in use; how far they are, how many a metre (land: how much of that in the land round a city); the clock (ways.h), the last drawing's planes
   Road* road; i32 nRoad, roadsAt, even, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, land, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;
   const void* motors; i32 nShape; // (what the cars look like, motors.h, 0: not here yet; how many shapes)
   double lods[4]; i32 ticks, decided; // (how far off the new roads' cars go to lod1, lod2, lod3, and lose their contact shadow; steps so far; how many times one of those cars has decided: tests)
   // (kinds: which of the types there are (cars.h) each model is) The one run of chance goes on in run
-  i32 kinds[24]; Rnd run;
+  i32 kinds[MOST_TYPES]; Rnd run;
   void relevel(double x0, double z0, double x1, double z1); double dice(); bool unseen(V3 p, double r) const; int lineId(const Road& r, int sq, int i) const; void ways(bool all); void enter(int k, ways::Head* h); void leave(int k); void retire(int ci); int leadsOn(int li, int deep); int follow(int li); int way(Car& c, int k);
   double limit(const Lane& L, double s, Car* memo, int li) const; int seg(const Lane& L, double s, Car* memo, int li) const; bool yields(int ci, int t, double d, const ways::Joint& j); bool foremost(int ci, int li, double D); bool ringed(int a, int b); double gate(int ci, int li, int t, double D, double dt, bool on); void stepWay(int li, double DT); void onto(int ci); void onLine(int li, int ci); void poseOn(int li, Car& c, V3& p, V3& d); void forks(Road& r); double beside(const Lane& L, int li, double front, int ci, double& u); double merging(int ci, int li, double D, double dt, bool on); bool narrow(int ci, int li, bool take); bool rolls(int li, Lane& L); bool stuck(int li, Car& c);
   bool spawn(int li, double s); void stream(double dt, bool fresh); static double weight(int cls); void pack(bool in); void movedOut(); void movedIn(); int where(double* o); bool pooled(int ci) const { return ci >= pool0 && ci < pool0 + nPool; }

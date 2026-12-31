@@ -1,5 +1,5 @@
-// New York's trains (#232): the subway where it is above ground, the commuter railroads, freight, the light rail. Only to be seen, so far. A train is nowhere kept: where each is follows from the streets'
-// clock (ways.h) and its line's timetable (trains.bin.gz, tools/bake/trains.py, which says what is in it), so it is the same for everyone, and one nobody is near costs nothing.
+// Trains (#232): New York's subway where it is above ground, commuter railroads, freight and light rail; the Jungfrau's main lines, rack and cable railways; the Grand Canyon's. Only to be seen, so far. A train is nowhere kept: where each is follows from the streets'
+// clock (ways.h) and its line's timetable (trains.bin.gz, tools/bake/trains.py, which says what is in it; the mountains': mountain_trains.py), so it is the same for everyone, and one nobody is near costs nothing.
 //   Trains   the file: legs, each a way along the track and how far along it its trains' fronts are, second by second; no two trains are ever in one place (tools/test/trains.js)
 // What is drawn of them: trainsDraw.h
 #pragma once
@@ -7,13 +7,16 @@
 #include "ground.h"
 namespace game {
 namespace trains {
-enum Kind : int { IRT, BMT, SIR, PATH, LIRR, MNR, NJT, AMTRAK, FREIGHT, TRAM, AIRTRAIN, KINDS }; // (trains.py KINDS)
-enum Car_ : int { C_IRT, C_BMT, C_SIR, C_PATH, C_LIRR, C_MNR, C_NJT, C_AMTRAK, C_TRAM, C_AIR, L_ELECTRIC, L_DIESEL, F_BOX, F_HOPPER, F_TANK, F_CONTAINER, CARS_OF };
+enum Kind : int { IRT, BMT, SIR, PATH, LIRR, MNR, NJT, AMTRAK, FREIGHT, TRAM, AIRTRAIN, BLS, ZB, BOB, WAB, JB, BLM, SPB, BRB, FUNI, GOODS, CANYON, KINDS }; // (trains.py KINDS)
+enum Car_ : int { C_IRT, C_BMT, C_SIR, C_PATH, C_LIRR, C_MNR, C_NJT, C_AMTRAK, C_TRAM, C_AIR, L_ELECTRIC, L_DIESEL, F_BOX, F_HOPPER, F_TANK, F_CONTAINER,
+  C_BLS, M_BLS, C_ZB, M_ZB, C_BOB, M_BOB, C_WAB, C_JB, C_BLM, W_BLM, L_SPB, C_SPB, L_BRB, C_BRB, C_FUNI, L_RE, W_SWAP, L_STEAM, C_PULLMAN, CARS_OF }; // (C_ a car, M_ one with no driver's end, L_ a locomotive, F_ W_ a wagon)
 // how big each kind of car is: m from its neighbour's middle to its own, half its width, its roof over the ties (what it looks like: tools/models/trains, which keeps to these)
 struct Look { double len, half, top; };
-static const Look LOOK[CARS_OF] = {{15.6, 1.33, 3.75}, {18.4, 1.42, 3.85}, {18.4, 1.42, 3.85}, {15.5, 1.38, 3.75}, {26, 1.44, 4.05}, {26, 1.44, 4.05}, {25.7, 1.44, 4.4}, {26, 1.44, 3.95}, {29, 1.32, 3.6}, {18, 1.42, 3.7}, {20, 1.44, 4.1}, {22, 1.44, 4.6}, {17.1, 1.44, 4.5}, {17.1, 1.44, 4.2}, {17.1, 1.42, 4.3}, {17.1, 1.35, 4.3}};
+static const Look LOOK[CARS_OF] = {{15.6, 1.33, 3.75}, {18.4, 1.42, 3.85}, {18.4, 1.42, 3.85}, {15.5, 1.38, 3.75}, {26, 1.44, 4.05}, {26, 1.44, 4.05}, {25.7, 1.44, 4.4}, {26, 1.44, 3.95}, {29, 1.32, 3.6}, {18, 1.42, 3.7}, {20, 1.44, 4.1}, {22, 1.44, 4.6}, {17.1, 1.44, 4.5}, {17.1, 1.44, 4.2}, {17.1, 1.42, 4.3}, {17.1, 1.35, 4.3},
+  {25, 1.41, 4.2}, {25, 1.41, 4.2}, {18, 1.32, 3.95}, {18, 1.32, 3.95}, {18, 1.33, 3.9}, {18, 1.33, 3.9}, {14.5, 1.2, 3.55}, {15, 1.3, 3.7}, {16.5, 1.2, 3.6}, {7.5, 1.15, 2.1}, {6, 1.1, 3.4}, {9.3, 1.1, 3.1}, {6.2, 1.1, 3.4}, {8.9, 1.1, 3.1}, {10, 1.2, 3.4}, {16.5, 1.44, 4.1}, {18, 1.38, 4.2}, {25.5, 1.5, 4.7}, {26, 1.5, 4.3}};
 // what a train of each kind is: the cars at its head, then so many more
-struct Made { int lead, leads, car, cars; }; static const Made MADE[KINDS] = {{0, 0, C_IRT, 10}, {0, 0, C_BMT, 10}, {0, 0, C_SIR, 5}, {0, 0, C_PATH, 8}, {0, 0, C_LIRR, 8}, {0, 0, C_MNR, 8}, {L_ELECTRIC, 1, C_NJT, 7}, {L_ELECTRIC, 1, C_AMTRAK, 7}, {L_DIESEL, 2, F_BOX, 22}, {0, 0, C_TRAM, 2}, {0, 0, C_AIR, 2}};
+struct Made { int lead, leads, car, cars, mid; }; /* (mid: what those between the first and the last are, if they are others: 0 none) */ static const Made MADE[KINDS] = {{0, 0, C_IRT, 10}, {0, 0, C_BMT, 10}, {0, 0, C_SIR, 5}, {0, 0, C_PATH, 8}, {0, 0, C_LIRR, 8}, {0, 0, C_MNR, 8}, {L_ELECTRIC, 1, C_NJT, 7}, {L_ELECTRIC, 1, C_AMTRAK, 7}, {L_DIESEL, 2, F_BOX, 22}, {0, 0, C_TRAM, 2}, {0, 0, C_AIR, 2},
+  {0, 0, C_BLS, 4, M_BLS}, {0, 0, C_ZB, 4, M_ZB}, {0, 0, C_BOB, 4, M_BOB}, {0, 0, C_WAB, 4}, {0, 0, C_JB, 4}, {W_BLM, 1, C_BLM, 1}, {L_SPB, 1, C_SPB, 2}, {L_BRB, 1, C_BRB, 2}, {0, 0, C_FUNI, 1}, {L_RE, 2, W_SWAP, 11}, {L_STEAM, 1, C_PULLMAN, 5}};
 static double longOf(int kind) { const Made& m = MADE[kind]; return m.leads * LOOK[m.lead].len + m.cars * LOOK[m.car].len; }
 static const double RAIL = 0.15, EVERY_ = 5; static const int MARK = 32; // (m: the rails' top over the ties', which is the points' height; between points; a mark every so many)
 
@@ -50,7 +53,7 @@ struct Trains {
       for (int k = 0; t < l.nT - 1; k++, t += l.every) {
         const double s = l.front(t); const V3 c = l.at(s - m / 2) - p; double v = __builtin_nan(""); if (dot(c, c) > (r + m / 2) * (r + m / 2)) continue; const Made& M = MADE[l.kind]; double u = 0; const int all = M.leads + M.cars;
         for (int j = 0; j < all; j++) {
-          const int q = l.back ? all - 1 - j : j; const u32 h = ((u32)i * 73856093u ^ (u32)(q / 3) * 19349663u ^ (u32)fl((clock - l.first) / l.every - k + 40) * 83492791u) >> 7; const int make = q < M.leads ? M.lead : l.kind == FREIGHT ? F_BOX + (int)(h % 4) : M.car; const double w = LOOK[make].len;
+          const int q = l.back ? all - 1 - j : j; const u32 h = ((u32)i * 73856093u ^ (u32)(q / 3) * 19349663u ^ (u32)fl((clock - l.first) / l.every - k + 40) * 83492791u) >> 7; const int make = q < M.leads ? M.lead : l.kind == FREIGHT ? F_BOX + (int)(h % 4) : M.mid && q > 0 && q < all - 1 ? M.mid : M.car; const double w = LOOK[make].len;
           const V3 a = l.at(s - u - w * .15), b_ = l.at(s - u - w * .85), d = unit(a - b_); const double at_ = s - u - w * .5; u += w; V3 o = (a + b_) * .5; o.y += RAIL; const V3 e = o - p; if (dot(e, e) < r * r) { if ((at_ < 0 || at_ > l.len) && gridAt(o.x, o.z) < o.y + LOOK[make].top) continue; /* (past the track's end: only as long as the ground is over it) */ if (v != v) v = l.speed(t) * (l.back ? -1 : 1); f(i, k, j, make, h, o, (l.back ? d * -1 : d), j == 0, j == all - 1, v); } } } }
   }
 };
@@ -58,6 +61,20 @@ struct Trains {
 template <class F> static void whole(const Trains& T, double clock, V3 p, double r, F f) {
   int leg = -1, which = 0; double best = INF, fast = 0; V3 at = {0, 0, 0}; const auto done = [&] { if (leg < 0 || best >= r * r) return; const Leg& l = T.L[leg]; f(leg * 4096 + (int)fl((clock - l.first) / l.every) - which, (int)l.kind, at, fast); };
   T.near(clock, p, r + 16, [&](int l, int k, int, int make, u32, V3 o, V3 d, bool, bool, double v) { if (l != leg || k != which) { done(); leg = l; which = k; best = INF; } const double h = LOOK[make].len / 2; const V3 q = o + d * clampd(dot(p - o, d), -h, h), e = q - p; if (dot(e, e) < best) { best = dot(e, e); at = q; fast = ab(v); } }); done();
+}
+// the steam engines' smoke, dt after the last: puffs from the chimney of each near one that isn't under the ground, more of them the harder it goes, called out as f(where, how it moves, how dark, standing)
+struct Chimney { int make; V3 at; double dark; };
+static const Chimney CHIMNEYS[2] = {{L_STEAM, {0, 4.65, -10.2}, .3}, {L_BRB, {0, 3.25, 2.15}, .45}}; // (in the engine's own space, whose -z is forward: mountain.py)
+static constexpr double SMOKE_R = 900;
+template <class F> static void smoke(const Trains& T, double clock, double dt, V3 eye, F f) {
+  if (!T.n) return; bool any = false; for (int i = 0; i < T.n && !any; i++) any = T.L[i].kind == BRB || T.L[i].kind == CANYON; if (!any) return;
+  T.near(clock, eye, SMOKE_R, [&](int leg, int k, int, int make, u32, V3 p, V3 d, bool, bool, double v) {
+    for (const Chimney& c : CHIMNEYS) if (c.make == make) {
+      const double fast = ab(v), a = 2.6 + lo(7, fast * 1.4), by = clock * a + leg * .37 + k * .61; if (fl(by) == fl(by - dt * a)) return;
+      const V3 x = unit(V3{-d.z, 0, d.x}), z = d * -1, y = cross(z, x), q = p + x * c.at.x + y * c.at.y + z * c.at.z; if (gridAt(q.x, q.z) > q.y) return;
+      const double n = fl(by), w = fsin(n * 2.4), u = fcos(n * 1.7); f(q, d * (v * .55) + V3{w * .5, fast > .5 ? 6 + u : 2, u * .5}, c.dark, fast <= .5);
+    }
+  });
 }
 static const Trains* here(); // (the place's; 0: it has none: abroad.h)
 }

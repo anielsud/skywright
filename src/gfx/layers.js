@@ -69,10 +69,11 @@ export const orderOf3 = (renderOrder = 0) => (!renderOrder ? ORDER.world : rende
 // taken. View 1 (the screen) draws every bit but the offscreen ones (coreLoop.js).
 /* (ground, city: stats classes besides world: the core counts draws and triangles per bit, SgStats layerDraws /
    layerTriangles, so a port's figures can be read per family: the ground's layers (#642 P1), the city's buildings (P2).
+   mirror: seen in the water only (kern/waters.h reflect).
    offscreen, offscreenHigh: drawn only by a layer's own offscreen views, never by view 1: bake passes' full-screen quads,
    two so that two passes in one frame don't draw each other's (layers/sky.js). A later port that wants its own stats
    class shares one of ground / city or takes one over for a measurement: src/gfx/LAYERS.md "Bits") */
-export const BITS = { world: 1, cockpit: 2, hud: 4, debug: 8, ground: 16, city: 32, offscreenHigh: 64, offscreen: 128 };
+export const BITS = { world: 1, cockpit: 2, hud: 4, mirror: 8, ground: 16, city: 32, offscreenHigh: 64, offscreen: 128 };
 // The core's test materials (development aids only; gfx/ is not in the Android shell's bundled copy, native/scripts/sync-www.mjs copies src, vendor, tex and assets)
 export const TEST_MATERIAL_DIR = new URL('../../gfx/test/materials/', import.meta.url).href;
 

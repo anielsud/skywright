@@ -21,7 +21,8 @@ static constexpr float SHADED = 0.5f; // (the blob's under real shadows: High, U
 static constexpr double TRAIN_LIGHT = 1.1; // (how bright a train's windows are by night)
 static constexpr double LAMP_SIZE = 1.4; static constexpr float LAMP_LIGHT = 3; // (the cars' lamps: m across, how bright)
 static int tier(const Roam& T) { return (int)T.S->in.tier < 0 ? 0 : (int)T.S->in.tier; }
-static int sized(const Roam& T, int p) { return tier(T) >= quality::HIGH ? p : p == pic::cars ? (int)pic::cars_half : p == pic::cars_data ? (int)pic::cars_data_half : p == pic::trains ? (int)pic::trains_half : p; } // (the cars' pictures: half as big below High)
+static int trainPic(const Roam& T, int p) { return T.S->fact[fact::city] > 0 ? p : p + pic::trains2 - pic::trains; } // (New York's cars have pictures of their own)
+static int sized(const Roam& T, int p) { if (p >= pic::trains && p <= pic::trains_more) p = trainPic(T, p); return tier(T) >= quality::HIGH ? p : p == pic::cars ? (int)pic::cars_half : p == pic::cars_data ? (int)pic::cars_data_half : p == pic::trains ? (int)pic::trains_half : p == pic::trains2 ? (int)pic::trains2_half : p; } // (the cars' pictures: half as big below High)
 static void row(const Roam& T, int look, float* q) {
   if (look < 0) { memset(q, 0, WORDS * 4); memcpy(q, T.own - look, (T.ownWords ? T.ownWords : PICS) * 4); return; }
   const Look& L = LOOKS[look]; memset(q, 0, WORDS * 4); const int p[2] = {L.pic, L.more}; for (int k = 0; k < 2; k++) if (p[k] >= 0) { const int f = sized(T, p[k]); stood::picture(q, k, T.S->pic(f), T.S->read(f)); }
@@ -29,7 +30,7 @@ static void row(const Roam& T, int look, float* q) {
   if (L.skin == SK_BLD) { stood::walls(*T.S, *T.of, tier(T), 0, q); return; }
   const auto has = [&](int h) { return (L.how & h) ? 1.0f : 0.0f; };
   for (int k = 0; k < 3; k++) q[k] = (float)geom::linear(L.rgb >> (16 - k * 8)); q[3] = look == BLOB && tier(T) >= quality::HIGH ? SHADED : L.solid; if (L.skin == SK_HOLLOW) return; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[20] = !(L.how & UNLIT_); q[21] = L.pic >= 0; q[22] = L.more >= 0; q[23] = has(PAINTED_); q[24] = !(L.how & GLARE); q[25] = 1; q[26] = has(SHADED_); q[27] = has(TINTED_);
-  if (L.skin == SK_TRAIN) { stood::picture(q, 2, T.S->pic(pic::trains_more), T.S->read(pic::trains_more)); stood::picture(q, 3, T.S->pic(pic::trains_close), T.S->read(pic::trains_close)); q[12] = 25 / 4096.0f; q[13] = 60 / 4096.0f; /* (from one figure to the next, one line's sign to the next: tools/models/trains/coach.py under) */ const WeatherNums* w = skyOf(T.of); q[4] = q[5] = q[6] = (float)(w ? TRAIN_LIGHT * w->windows : 0); }
+  if (L.skin == SK_TRAIN) { stood::picture(q, 2, T.S->pic(trainPic(T, pic::trains_more)), T.S->read(trainPic(T, pic::trains_more))); stood::picture(q, 3, T.S->pic(pic::trains_close), T.S->read(pic::trains_close)); q[12] = 25 / 4096.0f; q[13] = 60 / 4096.0f; /* (from one figure to the next, one line's sign to the next: tools/models/trains/coach.py under) */ const WeatherNums* w = skyOf(T.of); q[4] = q[5] = q[6] = (float)(w ? TRAIN_LIGHT * w->windows : 0); }
   float* s = q + STATE; s[0] = has(BOTH_) * 2; s[1] = !(L.how & DARK_); s[2] = 1; if (L.how & OVER) s[3] = s[4] = -2; if (L.how & LAID) { s[3] = -4; s[4] = -8; } if (L.skin == SK_MASK) s[5] = 0.5f;
 }
 static int wear(Roam& T, int look) { for (int k = 0; k < T.looks.n; k++) if (T.looks.p[k] == look) return k; T.looks.push(look); T.skins.push(LOOKS[look].skin); row(T, look, T.bank() + (T.skins.n - 1) * WORDS); return T.skins.n - 1; }

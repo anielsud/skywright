@@ -266,7 +266,7 @@ static void turns() { G.parted(nullptr); G.flight = 0; } // (Game::smoke makes t
 static void gone(Figure* f) { figHide(f, G.S); if (f == G.bench) G.bench = nullptr; }
 static void draws(const Ran& r, bool made) { if (made) G.open(r); else G.shut(); game_worldIn(r.home); }
 void gameMake(AAssetManager* files) {
-    game_penFresh(0); const SgViewLayers see{ 1, 0xff & ~(64u | 128u) }; G.t.rec(SG_OP_VIEW_LAYERS, &see, sizeof see); G.t.send(); /* (all but the sky's table: src/gfx/coreLoop.js) */ G.files = files; G.mine[0] = 1; G.w = cells(game_wxNames()); G.A = game_airNew(); G.in = cells(game_anames());
+    game_penFresh(0); const SgViewLayers see{ 1, 0xff & ~(8u | 64u | 128u) }; G.t.rec(SG_OP_VIEW_LAYERS, &see, sizeof see); G.t.send(); /* (all but the sky's table and what only the water shows: src/gfx/coreLoop.js) */ G.files = files; G.mine[0] = 1; G.w = cells(game_wxNames()); G.A = game_airNew(); G.in = cells(game_anames());
     G.S = game_stageNew(); G.host.open(G.S, files); G.show = game_showNew(); G.air = game_showPut(G.show, D_AIR, G.A, nullptr, -1, 0); G.slots = game_showPut(G.show, D_SLOTS, G.A, nullptr, 0, 1); G.idle(0);
     AAsset* a = AAssetManager_open(files, "parts.bin", AASSET_MODE_BUFFER); runDraws = draws; runUndraws = undraws; runTurns = turns;
     figHost.picture = [](const char* n, Pixels& p) { if (carPicture(n, p, [](const char* f, Pixels& q) { return StageHost::now(G.files, f, q.w, q.h, q.px); })) return true; return StageHost::now(G.files, (std::string("pictures/") + n + ".webp").c_str(), p.w, p.h, p.px); }; figHost.tape = [](const double* t) { G.give(t); }; figHost.serve = [] { G.host.serve(); };

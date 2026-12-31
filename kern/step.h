@@ -71,6 +71,8 @@ struct Going {
       case Sortie::SPOT: { const bool any = shut == 0 && outOf(A, 0, K.seats); if (any) { spot = get(FL.O); way = FL.O[3]; } S->spotted(p_clock(), any); return true; }
       case Sortie::OUT: { m_step(SP_OUTS); if (K.you) K.you->place(spot.x, spot.z, way, spot.y + 1); was = (int)rig().mode == Eye::COCKPIT ? (double)Eye::CHASE : rig().mode; rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); C().setVehicle(Controls::WALK); S->B->tellText(border::Run::Tell::station, "", 0, 0, 0); S->stepped(true); return true; }
       case Sortie::IN_: m_step(SP_BACK); C().setVehicle((int)ctl); turned(rig().set((int)was, its<Berths>(SEATS), A)); rig().forget(Eye::LIVE); S->stepped(false); return true;
+      case Sortie::BOARD: if (K.you && R.its<Street>(Whole::STREET)) { K.you->boards(K.train); rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); S->say("boarded"); S->noted("foot", "onto a train"); } return true;
+      case Sortie::ALIGHT: if (K.you && K.you->ride.on != 0) { if (K.you->leaves()) { rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); S->noted("foot", "off the train"); } else S->say("noRoom"); } return true;
       case Sortie::FIX: if (K.you) { K.you->fixing = FIXING; K.you->tick = 0; } return true;
       case Sortie::LEAP: {
         if (shut != 0 || S->foot != 0 || h.dead != 0) { S->leapt(false); return true; } m_step(SP_OUTS); if (!K.you) { S->leapt(false); return true; } was = (int)rig().mode == Eye::COCKPIT ? (double)Eye::CHASE : rig().mode;
@@ -102,6 +104,7 @@ struct Going {
   void act(int a, const Vehicle& A) {
     if (a == Controls::GEAR) S->acted(a, acts::gear(A.h)); else if (a == Controls::FLAPS) S->acted(a, acts::flaps(A.h));
     else if (a == Controls::SMOKE) { if (smokes != 0) smoke = smoke == 0; S->acted(a, smokes == 0 ? 0 : smoke != 0 ? 2 : 1); }
+    else if (a == Controls::CAMERA && S->riding()) { trains::Ride& r = W().its<Afoot>(Whole::AFOOT)->you->ride; r.view = (double)(((int)r.view + 1) % trains::Ride::VIEWS); rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); static const char* VIEW[] = {"Up front", "Window seat", "From outside"}; put(1, VIEW[(int)r.view]); }
     else if (a == Controls::CAMERA) {
       static const char* VIEW[] = {"Chase cam", "Cockpit", "Orbit (drag to look)", "Tower cam", "Fly-by"}; const Berths* B = its<Berths>(SEATS); turned(rig().next(B, A)); const bool in = (int)rig().mode == Eye::COCKPIT; const int k = in && A.h.dead == 0 ? rig().now(B, A) : -1;
       S->B->tellText(border::Run::Tell::station, k < 0 ? "" : nth(text[SEAT_NAMES], k), 0, 0, 0); if (!in) put(1, VIEW[(int)rig().mode]); // (one view a seat, named)
