@@ -27,6 +27,7 @@ import { collimatedHud } from './liveHud.js';
 import { gunzip, Pieces } from './gunzip.js';
 import { KIND, unpacked } from './modelPack.js';
 import { put, room, works } from './worksK.js';
+import { PARTS_IN } from './partsIn.js';
 
 export { KIND };
 export const FACTORY = { M, PM, N: NAMED };
@@ -55,8 +56,11 @@ export async function loadModels(name, waits = [300, 1500], open = openModels) {
   }
 }
 
-let FILE = null;
-try { FILE = await loadModels('parts'); }
+// which parts a file has, in a word: partsIn.js (tools/models/bake.mjs writes it) says which it is that this code was made with. A device's copy from before a new part came is not it, and is asked for again
+export const partsIn = (H) => { const ids = Object.keys(H.measures).sort(); let h = 2166136261; for (const c of ids.join()) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return `${ids.length}-${(h >>> 0).toString(36)}`; };
+let FILE = null, asked = 0;
+// (the third time it is taken as it is: what it lacks may not be needed, and the bake itself starts from the file before)
+try { FILE = await loadModels('parts', undefined, async (b) => { const f = await openModels(b), is = partsIn(f.H); if (is !== PARTS_IN && ++asked < 3) throw new Error(`other parts than this code's (${is}, not ${PARTS_IN})`); return f; }); }
 catch (e) { console.error('part models unavailable', e); }
 export const FILE_ = () => FILE; // (the file itself: shop.js reads it as a table)
 export const hasModel = (id) => !!FILE?.H.parts[id];

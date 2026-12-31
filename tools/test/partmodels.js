@@ -126,7 +126,7 @@ async function madeCase() {
   const L = []; got.traverse((o) => L.push(o)); const badge = L.find((o) => o.name === 'badge'), first = L.find((o) => o.isMesh);
   check('a new piece, in a paint of its own', badge?.parent === got && badge.position.y === 1 && badge.material.color.getHex() === 0xff0000 && badge.material.roughness === 0.4);
   const w0 = []; was.traverse((o) => w0.push(o)); const f0 = w0.find((o) => o.isMesh); check('a piece moved, in one of the game\'s materials', Math.abs(first.position.x - f0.position.x - 0.5) < 1e-6 && first.material === M.steel()); check('the game still knows its wheel', Object.keys(got.userData).join() === Object.keys(was.userData).join());
-  let said = ''; try { edit('b_fork_road', (N) => { const i = N.findIndex((n) => /^0\b/.test(n.name)); N[i].name = 'part'; }); } catch (e) { said = e.message; } check('a part without its first piece is refused', /starts with 0/.test(said), said);
+  let said = ''; try { edit('b_fork_road', (N) => { const i = N.findIndex((n) => /^0\b/.test(n.name)); N[i].name = 'part'; }); } catch (e) { said = e.message; } { const { FILE_, partsIn } = await import('../../src/partModels.js'), { PARTS_IN } = await import('../../src/partsIn.js'); check('the code knows which parts the file has (a device\'s older copy is asked for again)', partsIn(FILE_().H) === PARTS_IN, `${partsIn(FILE_().H)}, ${PARTS_IN}`); } check('a part without its first piece is refused', /starts with 0/.test(said), said);
   return out;
 }
 // a crew capsule's first-person cabin, and what src/capsule.js reads of where the eye goes and the cabin ends
