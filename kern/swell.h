@@ -2,7 +2,7 @@
 // length, most of them within 60 degrees of the wind), each going at the speed its length gives it in deep water, set to come round whole after LOOP seconds. water_low.mat lays the same waves over the
 // water at three sizes, each at its own speed: the sums are alike at every size. A texel: the slope across and along (0.5: level, 0 and 1: SLOPE), the height (0.5: the mean, against TOP of the whole square's
 // spread) and how sharp the crest is there (where it is near breaking). The moments are made a few a frame (step), so nothing waits for them: until all are there the water has none (ready); then each size's
-// picture is the two moments either side of now, one run into the other here, 30 times a second at most, with its smaller sizes (the shader reads one picture a size, not two)
+// picture is the two moments either side of now, one run into the other here, 30 times a second at most (the largest 10), with its smaller sizes (the shader reads one picture a size, not two)
 #pragma once
 #include "skies.h"
 namespace game {
@@ -31,7 +31,7 @@ struct Swell {
   void step(Kit& K, double t) {
     if (!store) return; if (!ready()) { for (int e = 0; e < EACH && made < LAYERS; e++) whole(store + made * ALL, moment(made)), made++; if (ready()) { hfree(W); W = 0; } return; }
     static const double METRES_[SIZES] = {48, 271, 7.3}, ON[SIZES] = {0, 0.37, 0.71}; for (int k = 0; k < SIZES; k++) {
-      if (last[k] >= 0 && t >= last[k] && t - last[k] < 1 / 30.0) continue; last[k] = t; const double r = t / LOOP * __builtin_sqrt(METRES / METRES_[k]) + ON[k], f = (r - __builtin_floor(r)) * LAYERS; const int a = (int)f % LAYERS, w = (int)((f - __builtin_floor(f)) * 256);
+      if (last[k] >= 0 && t >= last[k] && t - last[k] < (k == LONGER ? 1 / 10.0 : 1 / 30.0)) continue; /* (the longest go round slowest) */ last[k] = t; const double r = t / LOOP * __builtin_sqrt(METRES / METRES_[k]) + ON[k], f = (r - __builtin_floor(r)) * LAYERS; const int a = (int)f % LAYERS, w = (int)((f - __builtin_floor(f)) * 256);
       const u8 *A = store + a * ALL, *B = store + (a + 1) % LAYERS * ALL; u8* o = anew<u8>(ALL); for (int i = 0; i < ALL; i++) o[i] = (u8)((A[i] * (256 - w) + B[i] * w + 128) >> 8); give(K, k, o);
     }
   }
