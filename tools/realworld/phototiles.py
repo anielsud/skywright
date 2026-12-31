@@ -8,23 +8,27 @@ photo.json: which there are. How sharp each is, is the place's own: FINE px acro
   python3 tools/realworld/phototiles.py canyon make [i0 j0 i1 j1]
 
 The colours are the place's own photo's: its shadows lifted, in the same tone (whole)."""
-import os, sys, json, gzip, math, hashlib, urllib.parse, numpy as np
+import os, sys, json, gzip, math, hashlib, threading, urllib.parse, urllib.request, urllib.error, numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 from scipy import ndimage
 Image.MAX_IMAGE_PIXELS = None
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import bake as B
+TILES = {'lauterbrunnen': 600} # (a place's own tiles: half as wide, so twice as sharp: .59 m a pixel)
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 TILE, FINE, COARSE, STEEP, SHARE = 1200, 1024, 256, .3, .12 # (m; px; the slope that is steep, and how much of a tile has to be)
 BLOCK, SRC = 1024, 1.17 # (what is asked of the survey at once, px; its metres a pixel)
 ALSO = {'canyon': [[-1200, -2400, 1200, 2400]]} # (m: the airport)
 
-def heights(L):
-    x0, z0, S = L['hi']; n = L['hiN']; d = np.frombuffer(gzip.open(f"{ROOT}/assets/real/{L['id']}/hi.bin.gz").read(), np.uint16).reshape(-1, n)[:n]
+def heights(L): return heightsOf(L, 'hi')
+def heightsOf(L, q):
+    x0, z0, S = L[q]; n = L[q + 'N']; d = np.frombuffer(gzip.open(f"{ROOT}/assets/real/{L['id']}/{q}.bin.gz").read(), np.uint16).reshape(-1, n)[:n]
     return np.cumsum(d.astype(np.uint32), 1).astype(np.uint16) / 8 - 200, S / (n - 1)
 def tiles(L):
     x0, z0, S = L['hi']; return math.ceil(x0 / TILE), math.ceil(z0 / TILE), math.floor((x0 + S) / TILE), math.floor((z0 + S) / TILE) # (whole ones only: up to, not with, the last two)
 def choose(L):
+    i0, j0, i1, j1 = tiles(L)
+    if L['id'] in SWISS: return np.ones((j1 - j0, i1 - i0), bool)
     H, sp = heights(L); gz, gx = np.gradient(H, sp); steep = np.hypot(gx, gz) > STEEP; x0, z0, _ = L['hi']; i0, j0, i1, j1 = tiles(L); fine = np.zeros((j1 - j0, i1 - i0), bool)
     for j in range(j0, j1):
         for i in range(i0, i1):
@@ -77,6 +81,57 @@ def fetch(L):
             if k % 50 == 49: print(f'  {k + 1}/{len(todo)}, {bad} failed', flush=True)
     print('done,', bad, 'failed', flush=True); return bad
 
+# Switzerland's own photograph (swisstopo SWISSIMAGE, open data: free use, its source named), as its map service has it: tiles of 256 px, level 18 is .4 m a pixel here
+SWISS = {'lauterbrunnen': 18}
+def swissTile(L, z, i, j):
+    p = cached(L, f'swissimage{z}/{i}_{j}.jpg')
+    if not os.path.exists(p):
+        os.makedirs(os.path.dirname(p), exist_ok=True); r = urllib.request.Request(f'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{i}/{j}.jpeg', headers={'User-Agent': 'Mozilla/5.0'})
+        for t in range(4):
+            try: b = urllib.request.urlopen(r, timeout=40).read(); break
+            except urllib.error.HTTPError as e:
+                if e.code in (400, 404): b = b''; break
+                if t == 3: raise
+            except OSError:
+                if t == 3: raise
+        q = f'{p}.{os.getpid()}.{threading.get_ident()}'; open(q, 'wb').write(b); os.replace(q, p)
+    return np.asarray(Image.open(p).convert('RGB')) if os.path.getsize(p) else None
+def swiss(L, x0, z0, n, d, k=1):
+    z = SWISS[L['id']] - round(math.log2(k)); N = 256 * 2 ** z; half = math.pi * B.RM; t = (np.arange(n) + .5) * d
+    def px(X, Z): mx, my = B.merc(*B.to_latlon(L, X, Z)); return (mx / half + 1) / 2 * N, (1 - my / half) / 2 * N
+    u, v = px(*np.meshgrid(x0 + t[::max(1, n // 64)], z0 + t[::max(1, n // 64)])); a, c = int(u.min() // 256), int(u.max() // 256) + 1; b, e = int(v.min() // 256), int(v.max() // 256) + 1
+    W = np.zeros(((e - b + 1) * 256, (c - a + 1) * 256, 3), np.uint8); ks = [(i, j) for i in range(a, c + 1) for j in range(b, e + 1)]
+    with ThreadPoolExecutor(8) as ex:
+        for (i, j), q in zip(ks, ex.map(lambda q: swissTile(L, z, *q), ks)):
+            if q is not None: W[(j - b) * 256:(j - b + 1) * 256, (i - a) * 256:(i - a + 1) * 256] = q
+    out = np.zeros((n, n, 3), np.float32)
+    for r in range(0, n, 512): u, v = px(*np.meshgrid(x0 + t, z0 + t[r:r + 512])); out[r:r + 512] = np.stack([ndimage.map_coordinates(W[..., q], [v - b * 256 - .5, u - a * 256 - .5], order=1, output=np.float32, mode='nearest') for q in range(3)], -1)
+    return out, ~ndimage.binary_dilation((out.max(-1) < 3) | (out.min(-1) > 253) & (ndimage.uniform_filter(out.min(-1), 9) > 253.9), iterations=2)
+
+# its colours: old snow and ice as fresh snow is (white, not the grey of August); and what is dark over some 200 m together, a slope in the shade or a wood on one, lighter (lightened: how much, a point
+# every 80 m of the place, tone.npy). Near, whole and far photograph are all made so: they go over into each other with nothing to be matched
+def snowy(L, p, x0, z0, d):
+    n = len(p); f = max(1, n // 128); t = (np.arange(0, n, f) + .5) * d; high = np.clip((heightAt(L, x0 + t, z0 + t) - 1900) / 350, 0, 1); high = high.repeat(f, 0).repeat(f, 1)[:n, :n]
+    l = p @ LUM; w = (high * np.clip((l - 135) / 60, 0, 1) * np.clip(1 - (p.max(-1) - p.min(-1) - 14) / 30, 0, 1))[..., None]; k = np.where(l > 105, (105 + (l - 105) * .55) / np.maximum(l, 1), 1)[..., None] # (what is pale and no snow, a road, a roof: not so bright that the game's sun burns it out)
+    return p * k * (1 - w) + (255 - (255 - p.mean(-1, keepdims=True)) * .55 * np.array([1.02, 1, .97], np.float32)) * w
+# what stood on the ground that day taken back out of it, as far as it goes: the shadows of trees and houses (the game casts its own), glaring cars and awnings, and any colour no ground has (red, blue, pink)
+def calm(p, d):
+    p = np.asarray(p, np.float32); m = G(p, max(9 / d, .8)); l, ml = np.maximum(p @ LUM, 6), np.maximum(m @ LUM, 6); k = np.clip(.8 * ml / l, 1, 2.4) ** .8 * np.clip(1.4 * ml / l, .55, 1); w = np.clip((k - 1) / .8, 0, .7)[..., None]
+    q = p * k[..., None] * (1 - w) + m * (l * k / ml)[..., None] * w; r, g, b = q[..., 0], q[..., 1], q[..., 2]; odd = np.clip(np.maximum(b - g + 1, r - g - 20) / 22, 0, 1)[..., None]
+    return q * (1 - odd) + (q @ LUM)[..., None] * np.array([1.04, 1, .9], np.float32) * odd
+def heightAt(L, x, z):
+    global HTS
+    if HTS is None: HTS = [heightsOf(L, q) for q in ('hi', 'far')]
+    o = None
+    for (H, sp), q in zip(HTS[::-1], ('far', 'hi')): x0, z0, S = L[q]; v = H[np.clip(((z - z0) / sp).astype(int), 0, len(H) - 1)][:, np.clip(((x - x0) / sp).astype(int), 0, len(H) - 1)]; o = v if o is None else np.where(((z > z0) & (z < z0 + S))[:, None] & ((x > x0) & (x < x0 + S)), v, o)
+    return o
+HTS = None
+def lightened(b): return np.clip((80 / np.maximum(b @ LUM, 12)) ** .5, 1, 1.7)[..., None].repeat(3, -1)
+def swissWhole(L):
+    at = f"{ROOT}/assets/real/{L['id']}/"; x0, z0, S = L['hi']; n = L['hiImg']; o, h = swiss(L, x0, z0, n, S / n, 16); k = n // 512; g = lightened(G(o.reshape(512, k, 512, k, 3).mean((1, 3)), 2.)); np.save(cached(L, 'tone.npy'), g.astype(np.float32))
+    Image.fromarray(np.clip(snowy(L, calm(o, S / n), x0, z0, S / n) * toned(L, x0, z0, n, S / n, g) + .5, 0, 252).astype(np.uint8)).save(at + 'hi.jpg', quality=88, subsampling=0, optimize=True)
+    x0, z0, S = L['far']; n = L['farImg']; o, h = swiss(L, x0, z0, n, S / n, 256); Image.fromarray(np.clip(snowy(L, o, x0, z0, S / n) * lightened(G(o, 160 / (S / n))) + .5, 0, 252).astype(np.uint8)).save(at + 'far.jpg', quality=88, subsampling=0, optimize=True)
+
 # ---- the tiles
 fine_ = lambda a, s: ndimage.gaussian_filter(a, (s, s) + (0,) * (a.ndim - 2), truncate=3)
 def G(a, s): # (a wide one on a smaller copy: the same to a thousandth, twenty times as fast)
@@ -111,6 +166,7 @@ def matched(L, x0, z0, n, d):
         p, h = sheet(L, a, b, N, D, WHOLE); q, r = sheet(L, a, b, N, D, WHOLE, y); lit = (h & r & (p @ LUM > 75) & (q @ LUM > 75)).astype(np.float32); g = [over(v, lit, 40) for v in (p, q)]; g = g[0] / np.maximum(g[1], 1); g = np.where(G(lit, 40)[..., None] > .02, g, np.median(g[lit > 0], 0)); print('matched', y, g.mean((0, 1)).round(3), g.min().round(2), g.max().round(2), flush=True); np.save(f, g.astype(np.float32))
     g = np.load(f); at = np.meshgrid((z0 + (np.arange(n) + .5) * d - b) / D - .5, (x0 + (np.arange(n) + .5) * d - a) / D - .5, indexing='ij'); return np.stack([ndimage.map_coordinates(g[..., k], at, order=1, mode='nearest', output=np.float32) for k in range(3)], -1)
 def sheet(L, x0, z0, n, d, k=1, year=''):
+    if L['id'] in SWISS: return swiss(L, x0, z0, n, d, k)
     m = lattice(L) * k; a, b, c, e = under(L, x0, z0, n * d, 0, k); W = np.zeros(((e - b + 1) * BLOCK, (c - a + 1) * BLOCK, 3), np.uint8)
     for p in range(a, c + 1):
         for q in range(b, e + 1):
@@ -121,6 +177,7 @@ def sheet(L, x0, z0, n, d, k=1, year=''):
 # the place's whole photograph made of the same: hi.jpg. In the broad tone of the one it had (kept in the cache), which its far one goes with
 def cached(L, f): return os.path.expanduser(f"~/.cache/skywright-real/{L['id']}/{f}")
 def whole(L):
+    if L['id'] in SWISS: return swissWhole(L)
     import shutil; x0, z0, S = L['hi']; n = L['hiImg']; at = f"{ROOT}/assets/real/{L['id']}/"; was = cached(L, 'hi-before.jpg')
     if not os.path.exists(was): shutil.copy(at + 'hi.jpg', was)
     o, h = survey(L, x0, z0, n, S / n, WHOLE); print('there:', h.mean().round(4), flush=True); own = np.asarray(Image.open(was)).astype(np.float32); o = np.where(h[..., None], lifted(o, WHOLE), own); k = n // 512; small = lambda a: a.reshape(512, k, 512, k, 3).mean((1, 3)); g = G(small(own), 18) / np.maximum(G(small(o), 18), 1); print('tone', g.mean((0, 1)).round(3), g.min().round(2), g.max().round(2), flush=True)
@@ -140,12 +197,13 @@ class Photo:
         L = self.L; d = TILE / n
         if not fine: a = self.own(i * TILE, j * TILE, n, d); return a
         k = 150; N = n + 2 * k; x0, z0 = i * TILE - k * d, j * TILE - k * d
+        if L['id'] in SWISS: q = 48; o, h = swiss(L, i * TILE - q * d, j * TILE - q * d, n + 2 * q, d); o = calm(o, d)[q:-q, q:-q]; return np.clip(snowy(L, o, i * TILE, j * TILE, d) * toned(L, i * TILE, j * TILE, n, d), 0, 252)
         o, h = survey(L, x0, z0, N, d); own = self.own(x0, z0, N, d); g = toned(L, x0, z0, N, d); return np.where(h[..., None], lifted(o) * g, own)[k:-k, k:-k]
 def make(L, box):
     from concurrent.futures import ProcessPoolExecutor
     np.save(cached(L, 'hi.npy'), np.asarray(Image.open(f"{ROOT}/assets/real/{L['id']}/hi.jpg")))
     fine = choose(L); i0, j0, i1, j1 = tiles(L); out = f"{ROOT}/assets/real/{L['id']}/photo"; os.makedirs(out, exist_ok=True); T = [(i, j, bool(fine[j - j0, i - i0])) for j in range(j0, j1) for i in range(i0, i1) if not box or (box[0] <= i < box[2] and box[1] <= j < box[3])]; n = [0, 0]
-    with ProcessPoolExecutor(6, initializer=begin, initargs=(L,)) as ex:
+    with ProcessPoolExecutor(6, initializer=begin, initargs=(L, TILE)) as ex:
         for k, (f, b) in enumerate(ex.map(one, T, chunksize=4)):
             n[f] += b
             if k % 100 == 99: print(f'  {k + 1}/{len(T)}', flush=True)
@@ -155,12 +213,12 @@ def make(L, box):
         if is_ and is_[-3] == j and is_[-1] == i - 1: is_[-1] = i
         else: is_ += [j, i, i]
     json.dump({'v': 1, 'id': h.hexdigest()[:12], 'tile': TILE, 'is': is_}, open(f"{ROOT}/assets/real/{L['id']}/photo.json", 'w'), separators=(',', ':')); print(f'{len(T)} tiles: {n[1] / 1e6:.1f} MB sharp, {n[0] / 1e6:.1f} MB plain; {len(there)} there')
-def begin(L): global PH; PH = Photo(L); PH.out = f"{ROOT}/assets/real/{L['id']}/photo"
+def begin(L, tile): global PH, TILE; TILE = tile; PH = Photo(L); PH.out = f"{ROOT}/assets/real/{L['id']}/photo"
 def one(t):
     i, j, fine = t; a = PH.tile(i, j, FINE if fine else COARSE, fine); p = f'{PH.out}/{i}_{j}.avif'; Image.fromarray(np.clip(a + .5, 0, 255).astype(np.uint8)).save(p + '.tmp', 'AVIF', quality=45, speed=6, max_threads=1); os.replace(p + '.tmp', p); return fine, os.path.getsize(p)
 
 if __name__ == '__main__':
-    L = {**B.LOCS[sys.argv[1]], 'id': sys.argv[1]}; what = sys.argv[2]
+    L = {**B.LOCS[sys.argv[1]], 'id': sys.argv[1]}; TILE = TILES.get(sys.argv[1], TILE); what = sys.argv[2]
     if what == 'choose': f = choose(L); print('\n'.join(''.join('#' if v else '.' for v in r) for r in f), f.sum(), 'of', f.size)
     elif what == 'fetch': sys.exit(1 if fetch(L) else 0)
     elif what == 'whole': whole(L)

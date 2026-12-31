@@ -60,7 +60,7 @@ function under(t) { const o = []; for (let i = 0; i < 3; i++) { const p = t[i], 
 function areaOf(o) { let s = 0; for (let i = 0; i < o.length; i++) { const p = o[i], q = o[(i + 1) % o.length]; s += p[0] * q[1] - p[1] * q[0]; } return Math.abs(s) / 2e4; }
 const landed = (E) => {
   const p = E.shNew() >>> 0, C = new TapeCore(), pen = new Pen(C.ctx(undefined, true), E, p); E.penFresh(1); pen.mats(TapeCore.mats(['squares_land', 'squares_strip']));
-  const at = E.shFeed(p) >>> 0, F = new Float32Array(E.memory.buffer, at, 128), u = new Uint32Array(E.memory.buffer, at + 288, 18); F.set([-1000, -1000, 1 / 9000, 0], 16); F.set([1200, 1e-3, 490, 1 / 150], 64); F[69] = 1; for (let k = 0; k < 9; k++) u[k * 2] = C.give('tex', 1e6 + k);
+  const at = E.shFeed(p) >>> 0, F = new Float32Array(E.memory.buffer, at, 128), u = new Uint32Array(E.memory.buffer, at + 288, 20); F.set([-1000, -1000, 1 / 9000, 0], 16); F.set([1200, 1e-3, 490, 1 / 150], 64); F[69] = 1; for (let k = 0; k < 10; k++) u[k * 2] = C.give('tex', 1e6 + k);
   return { p, C, pen };
 };
 async function countryCase(E, out) {
@@ -93,7 +93,7 @@ export async function runCase(c) {
   };
   try {
     if (c.id === 'flown') {
-      const p = E.shNew() >>> 0; let C, pen; const begin = () => { E.penFresh(1); C = new TapeCore(); pen = new Pen(C.ctx(undefined, true), E, p); pen.mats(TapeCore.mats(NAMES)); const at = E.shFeed(p) >>> 0, f = new Float32Array(E.memory.buffer, at, 72), u = new Uint32Array(E.memory.buffer, at + 288, 18); f.set([-1000, -1000, 1 / 4000, 0], 16); f.set([1200, 1e-3, 490, 1 / 150], 64); for (const k of [0, 1, 2, 3, 8]) u[k * 2] = C.give('tex', 1e6 + k); /* (the last: what wear left, which a city's ground waits for) */ };
+      const p = E.shNew() >>> 0; let C, pen; const begin = () => { E.penFresh(1); C = new TapeCore(); pen = new Pen(C.ctx(undefined, true), E, p); pen.mats(TapeCore.mats(NAMES)); const at = E.shFeed(p) >>> 0, f = new Float32Array(E.memory.buffer, at, 72), u = new Uint32Array(E.memory.buffer, at + 288, 20); f.set([-1000, -1000, 1 / 4000, 0], 16); f.set([1200, 1e-3, 490, 1 / 150], 64); for (const k of [0, 1, 2, 3, 8]) u[k * 2] = C.give('tex', 1e6 + k); /* (the last: what wear left, which a city's ground waits for) */ };
       begin(); const ground = (d) => d.name === 'squares_low', joints = (k) => E.shJoints(p, k); let n = 0, told_ = 0, most = 0, alone = 0, laid = 0, burst = 0, strips = [], rows = 0;
       for (const s of way(E, L)) {
         n++; if (n === 330) begin(); /* (the renderer lost, another made) */ { const r = E.shRim(p), at = E.shRimAt(p) >>> 0; if (r) { const f = new Float32Array(E.memory.buffer, at, r * 6); for (let k = 0; k < r; k++) f[k * 6 + 3] = f[k * 6 + 2] - 2; } }
