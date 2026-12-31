@@ -1203,6 +1203,7 @@
       "crowd"
      ],
      "tiers": [
+      "medium",
       "high",
       "ultra"
      ],

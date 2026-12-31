@@ -5,9 +5,9 @@
 #include "fmath.h"
 namespace game { namespace crowd {
 // by the picture's detail. reach: m people are drawn to; near: m (to a 50 m cell) the detailed figure is; dens: times the people a metre; walk: they walk (it costs nothing more: the pose comes from
-// the same texture); furn: 1 hydrants, bins, 2 and benches on wide pavements; furnR: m it is drawn to; the walk's stride: the file's
+// the same texture); furn: 1 what stands on the sidewalks, 2 and benches where they are wide; furnR: m it is drawn to; the walk's stride: the file's
 static const Looks LEVELS[4] = {
-  {120, 32, 0.22, 1, 0, 0, 0}, /* (Low: fewer, closer; owner's call 2026-12-08: Niam plays Low) */ {160, 45, 0.35, 1, 0, 0, 0}, {320, 60, 0.65, 1, 1, 220, 0}, {460, 85, 1, 1, 2, 320, 0}};
+  {120, 32, 0.22, 1, 0, 0, 0}, /* (Low: fewer, closer; owner's call 2026-12-08: Niam plays Low) */ {160, 45, 0.35, 1, 2, 80, 0}, {320, 60, 0.65, 1, 2, 160, 0}, {460, 85, 1, 1, 2, 320, 0}};
 static const double GEN_MS = 1.5, MOVED = 8, PAUSE = 0.2; // (ms a frame for an arrived chunk's people; m the camera goes, and s that pass, before who is drawn is chosen again)
 // where it is busy: latitude, longitude, radius m, people a metre of pavement in the middle, over 0.03 everywhere; the second list on footways only
 static const double HOT[][4] = {

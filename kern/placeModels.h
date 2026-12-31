@@ -2,7 +2,7 @@
 // street's furniture. Read here where its bytes lie: they are put into this module's memory once, for the session, still packed, and stay there; a piece of the file (kern/packed.h) is opened when something in
 // it is wanted, KEEP of them at most at a time, and all are let go of (rest) once a place is built and once a layer is made of them.
 //   the file: 'SKP2', u32 header length, the header (JSON), the arrays (kern/unpack.h). Header: arrays [[where from the header's end, numbers, kind, bytes]], geos [shape], airport, airfields {} (the real ones: tools/models/airfield.mjs), launch [], marinas {},
-//   helipads, parks {}, landmarks {}, trains { car: { form: { pos, nor, uv, lit, place, idx } } } (tools/models/trains), furniture [geo]. An array is named by its number, or as { "$": number }
+//   helipads, parks {}, landmarks {}, furniture { name: geo } (people.h THING), trains { car: { form: { pos, nor, uv, lit, place, idx } } } (tools/models/trains). An array is named by its number, or as { "$": number }
 //   a shape is one of two sorts: { pos, nor, uv, col, atl, idx } (a building's: sitesBuild.h Stored), { a: [[name, numbers a corner, array]], i: array } (stood.h Given)
 //   one that is missing, broken or not such a file: open says why, and the page asks for it again straight from the network (src/placeModels.js: a release's file may be the one before's); a load that has
 //   none stops with the file's name
@@ -70,6 +70,7 @@ static const char* opened(Store& S, u8* f, u32 n) {
     else if (k.is("geos")) list(v, [&](int, Text g) { S.geos.push(g); });
     else { Text* o = k.is("parks") ? &S.parks : k.is("airport") ? &S.airport : k.is("airfields") ? &S.airfields : k.is("launch") ? &S.launch : k.is("marinas") ? &S.marinas : k.is("helipads") ? &S.helipads : k.is("furniture") ? &S.furniture : k.is("landmarks") ? &S.landmarks : k.is("fans") ? &S.fans : k.is("trains") ? &S.trains : 0; if (o) { *o = v; most++; } } });
   for (const plan::Real& R : plan::REAL) if (sound && !in(S.airfields, R.id).n) return "it is of a release with fewer airports"; /* (a device's copy, still the last release's: the page asks the network for the new one) */
+  if (sound && !in(S.furniture, "heap").n) return "it is of a release with less on the sidewalks";
   return !sound ? "its header is broken" : most < 10 || !S.arrays.n ? "it isn't all there" : 0;
 }
 static bool here() { return STORE != 0; }
