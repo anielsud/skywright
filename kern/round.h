@@ -25,7 +25,7 @@ struct Whole {
     /* see: its way (cameras.h; WALK: you are on foot), the game's time moved, its real time, the world's clock; sits: it looks out of the seat its people were told of (aboard.h Seat); up: that seat's; suit, shows: as cockpit.h Sight; rush: the air rushes past; over: it's over already; inside: heard from the cockpit; can: what could be said, a bit each */
     double mode, moved, dt, t, sits; V3 up; double suit, shows, rush, over, inside, can; } in;
   // met: where the events of meeting the traffic start; drove: the traffic decided its driving; heli.., plane..: where they are, land: its searchlight; lampsHeli.., own: which lamps are on has changed; told: the weather's (weather.h); looked: where the events of the second half start
-  struct Out { double met, drove; V3 heli; double land; V3 plane; double lampsHeli, lampsPlane, own, told, looked; } out;
+  struct Out { double met, drove; V3 heli; double land; V3 plane; double lampsHeli, lampsPlane, own, told, looked; } out; double lampsOn; /* (how much of the lamps is on the vehicle: see) */
 
   int fly(double* d, const i32* n, double id) {
     Play& P = *its<Play>(PLAY); Fx& F = *its<Fx>(FX); Weather& X = *its<Weather>(WEATHER); const V3 eye = in.at; FL.EN = {}; FL.EN.shapes = in.built != 0; put(FL.EN.base, X.s.windBase); put(FL.EN.gust, X.s.gust); FL.EN.th = (double*)X.th.p; FL.EN.nTh = X.th.n;
@@ -67,6 +67,9 @@ struct Whole {
     if (Sight* S = its<Sight>(SIGHT)) { const double g = B && B->felt && !dead ? dot(B->f, unit(rot(in.up, {h.qx, h.qy, h.qz, h.qw}))) : 1; S->step(dead ? 0 : in.moved, g, in.suit != 0, in.shows != 0 && !dead); }
     if (F.rush) F.rush->step(in.dt, cam, V(h, v), h.airFx, in.rush != 0 && !dead);
     { const bool in_ = h.sWet > 0.05 && cam.y < h.sTop - 0.1 && len(cam - V(h, x)) < 40; its<Weather>(WEATHER)->under = in_ ? h.sTop - cam.y : 0; }
+    { /* the lamps on it: as on the paving under it, less the higher it is; in eighths (a change of them has every instance sent again) */
+      const V3 p = V(h, x); double k = 0; if (!dead) { const At g = groundAt(p.x, p.z, p.y + 1); const double up = p.y - g.h; if (up < 16 && (g.type == T_RUNWAY || raceway::about(p))) k = clampd((16 - up) / 12, 0, 1); }
+      lampsOn += (k - lampsOn) * (in.moved > 0 ? 1 - fexp(-6 * in.moved) : 1); UNDER_LAMPS = (float)(fl(lampsOn * 8 + 0.5) / 8); }
     out.told = its<Weather>(WEATHER)->frame(in.dt, in.t, cam, vel); out.own = 0; if (Nav* N = its<Nav>(NAV)) out.own = N->fly(A, in.dt, in.lamps, in.fog);
     plOver(&P, in.over != 0 || (R && R->done != 0) || (L && L->done != 0)); P.ear = {cam, vel, in.inside, in.dt}; P.listen(A); if (Caller* C = its<Caller>(CALLER)) { C->nSaid = 0; C->can = (int)in.can; for (int i = 0; i < nDown && !dead; i++) C->landing(down[i]); C->frame(h, in.dt); } nDown = 0;
     if (Displays* L = its<Displays>(LIVE); L && in.inside != 0 && !dead) L->frame(A, in.dt, B && B->felt ? &B->f : 0, P.heard.wheelV, its<Movers>(MOVERS));

@@ -19,6 +19,7 @@ static const u8 GARAGES[BAYS] = {PIT_A, PIT_D, PIT_B, PIT_C, PIT_A, PIT_B, PIT_A
 static const u32 TEAM[10] = {0xc0241c, 0x2463b8, 0xe07a12, 0x1c8a58, 0x7a35b0, 0x0f8f9c, 0xd9a80f, 0x3c444e, 0xd1457a, 0x5a7d1e}; // (their names: tools/models/raceway/paint.py TEAMS)
 static bool here(); static const ::Track* track(); template <class D> static bool of(const D* P) { return P && P->more && P->more->track.on; } // (is the circuit there, and what is stored of it: abroad.h; does a place have it)
 static V3 at(double x, double y, double z) { return {X0 + AX * x - AZ * z, LEVEL + y, Z0 + AZ * x + AX * z}; }
+static bool about(V3 p) { const double x = p.x - X0, z = p.z - Z0; return here() && ab(x * AX + z * AZ) < 700 && ab(z * AX - x * AZ) < 400; } // (in its floodlights, near enough)
 // a place on the grid (racetrack.py: painted every 8 m, one side and the other), its middle: the first is the one in front; and the way to face
 static V3 grid(int k) { return at(-6.6 - 8 * k, 0, k & 1 ? 3.1 : -3.1); } static const double HEADING = jatan2(-AX, -AZ);
 struct Placed { V3 p; double ax, az; int piece, no; u32 rgb; }; // (its foot on the map; the way its own x goes there)
