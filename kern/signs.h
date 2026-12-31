@@ -10,12 +10,13 @@
 #include "town.h"
 #include "ways.h"
 #include "fmath.h"
+#include "shopKinds.h"
 namespace game {
 struct Signs {
   enum { SHOPS, STREET, SCREENS }; // (runs: lit at night; catching the street light: street signs and painted ads; bright by day too)
   enum { N_SHOP = 80, N_NEON = 24, N_BLADE = 24, N_BB = 16, N_BU = 8, N_PO = 12, N_PAINT = 4, N_TS = 8 }; // (signs.js: how many faces of each kind)
   enum { F_SHOP, F_NEON = N_SHOP, F_BLADE = F_NEON + N_NEON, F_BB = F_BLADE + N_BLADE, F_BU = F_BB + N_BB, F_PO = F_BU + N_BU, F_TS = F_PO + N_PO, F_GREEN = F_TS + N_TS, F_STEEL, F_DARK, F_WHITE, F_GREY, F_STOP, F_ONEWAY, F_GLYPH = F_ONEWAY + 2 }; // (signs.js FACES, in this order)
-  static constexpr double CELL = 250;
+  static constexpr double CELL = 250; static constexpr int BOARD = 10; // (BOARD: numbers a shop's board has, cityRelief.h storefront)
   struct Tier { double bb, wall, paint, ts, tsAll, post, gantry; }; // (signs.js TIER)
   struct Rect { double u0, v0, u1, v1; };
   struct Cell { i32 i, j, at[4], lv, late; }; // (at: its posts, stops, gantries in list; lv: 0 not made, 1 gantries only, 2 all; late: one of its gantries waits for the new roads' lanes)
@@ -52,13 +53,13 @@ struct Signs {
   static V3 back(V3 o, const Frame& F, double d) { return {o.x - F.out.x * d, 0, o.z - F.out.z * d}; }
   static V3 no(V3 a) { return {-a.x, -a.y, -a.z}; }
 
-  // ---- a shop's board's face, lettered or neon, and over some a blade standing out from the wall (b: p, r, from, to along it, y0, y1, its number)
+  // ---- a shop's board's face, lettered or neon, and over some a blade standing out from the wall (b: p, r, from, to along it, y0, y1, its number, its kind)
   void shop(const double* b) {
     Run& q = R[SHOPS]; const Frame F = wall(b, b + 2); const double s = b[8], w = b[5] - b[4], h = b[7] - b[6]; if (w < 1 || h < 0.3) return;
-    const bool neon = frac(s * 97) < 0.2; const double fh = h * 0.86, fw = lo(w - 0.12, fh * (neon ? 4.6 : 4.2)), t0 = b[4] + (w - fw) / 2;
-    rect(q, off(b, F, 0.305), F.along, F.out, t0, b[6] + (h - fh) / 2, t0 + fw, b[6] + (h + fh) / 2, face[neon ? F_NEON + (int)fl(s * 7919) % N_NEON : (int)fl(s * 104729) % N_SHOP]); st[neon ? ST_NEON : ST_SHOP]++;
-    if (!(frac(s * 31) < 0.22 && w > 2.5)) return;
-    const double t = b[4] + 0.35, x = b[0] + F.along.x * t, z = b[1] + F.along.z * t, bw = 0.62, bh = 2.4, yb = b[7] + 0.5; const V3 c = {x + F.out.x * 0.35, 0, z + F.out.z * 0.35}; const Rect& U = face[F_BLADE + (int)fl(s * 6151) % N_BLADE];
+    const int kind = (int)b[9], tube = shops::neonOf(kind, s), blade = w > 2.5 ? shops::bladeOf(kind, s) : -1; const bool neon = tube >= 0; const double fh = h * 0.86, fw = lo(w - 0.12, fh * (neon ? 4.6 : 4.2)), room = w / (w > fw * 2 + 1.5 ? 2 : 1); const Rect& U0 = face[neon ? F_NEON + tube : F_SHOP + shops::faceOf(kind, s)];
+    for (double t = b[4] + room / 2; t < b[5]; t += room) rect(q, off(b, F, 0.34), F.along, F.out, t - fw / 2, b[6] + (h - fh) / 2, t + fw / 2, b[6] + (h + fh) / 2, U0); /* (4 cm off its board: nearer, the board showed through it from a slant; a long board has it twice) */ st[neon ? ST_NEON : ST_SHOP]++;
+    if (blade < 0) return;
+    const double t = b[4] + 0.35, x = b[0] + F.along.x * t, z = b[1] + F.along.z * t, bw = 0.62, bh = 2.4, yb = b[7] + 0.5; const V3 c = {x + F.out.x * 0.35, 0, z + F.out.z * 0.35}; const Rect& U = face[F_BLADE + blade];
     rect(q, c, F.out, no(F.along), 0, yb, bw, yb + bh, U); rect(q, {c.x + F.out.x * bw, 0, c.z + F.out.z * bw}, no(F.out), F.along, 0, yb, bw, yb + bh, U); // (each face read from its side)
     box(q, x + F.out.x * 0.17, z + F.out.z * 0.17, F.out.x, F.out.z, 0.18, 0.03, yb + bh - 0.12, yb + bh - 0.04, face[F_DARK]); st[ST_BLADE]++; // (its bracket)
   }
@@ -184,7 +185,7 @@ struct Signs {
     return O;
   }
   // a relief cell's: its buildings (D, nD numbers), its shops' boards (B, nB of them) where it's near enough for them
-  Out* cell(double x, double z, const double* D, int nD, const double* B, int nB, const Solids* s) { begin(x, z); S = s; for (int a = 0; a < nD; a += RD_H + 3 * (int)D[a + RD_n] + 7 * (int)D[a + RD_tanks]) roof(D + a); for (int k = 0; k < nB; k++) shop(B + k * 9); return done(); }
+  Out* cell(double x, double z, const double* D, int nD, const double* B, int nB, const Solids* s) { begin(x, z); S = s; for (int a = 0; a < nD; a += RD_H + 3 * (int)D[a + RD_n] + 7 * (int)D[a + RD_tanks]) roof(D + a); for (int k = 0; k < nB; k++) shop(B + k * BOARD); return done(); }
   // a street cell's
   Out* street(int c, int lv) {
     Cell& C = cells.p[c]; C.lv = lv; begin(C.i * CELL, C.j * CELL); C.late = 0; if (lv >= 2) { for (int k = C.at[0]; k < C.at[1]; k++) if (old(post + list[k] * 10, C.late)) corner(post + list[k] * 10); for (int k = C.at[1]; k < C.at[2]; k++) if (old(stop + list[k] * 5, C.late)) stopAt(stop + list[k] * 5); } for (int k = C.at[2]; k < C.at[3]; k++) if (!gantry(gant + list[k] * 7)) C.late = 1; return done();

@@ -42,7 +42,7 @@ export class Signs extends Page {
     E.snSurvey(this.p, ...ps, p);
   }
   // a relief cell's signs asked for (D: its buildings' descriptors, boards: the relief's, 9 numbers each, or none) -> their number; let go of
-  cell(x, z, D, boards) { const { E } = this, B = boards || [], n = D.length, p = E.halloc((n + B.length) * 8 + 8) >>> 0, A = new Float64Array(E.memory.buffer, p, n + B.length); A.set(D); A.set(B, n); return E.snAsk(this.p, x, z, p, n, B.length / 9, this.solids.p); }
+  cell(x, z, D, boards) { const { E } = this, B = boards || [], n = D.length, p = E.halloc((n + B.length) * 8 + 8) >>> 0, A = new Float64Array(E.memory.buffer, p, n + B.length); A.set(D); A.set(B, n); return E.snAsk(this.p, x, z, p, n, B.length / 10 /* (signs.h BOARD) */, this.solids.p); }
   drop(id) { if (this.p) this.E.snDrop(this.p, id); }
   free() { if (this.p) { this.E.snFree(this.p); this.p = 0; } this.on = false; }
 }

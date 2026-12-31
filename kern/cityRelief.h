@@ -4,8 +4,15 @@
 // along the wall as seen; floor, top, the floor line over it, whether there's none), wall by wall, and its tanks) kept with the tile or group till its relief is made.
 #pragma once
 #include "cityOut.h"
-enum { D_o, D_ck, D_n, D_tanks, D_hasStreet, D_hasF2, D_yFloor, D_eave, D_wTop, D_parapet, D_part, D_yfV, D_flV, D_raised, D_cut, D_top, D_kind, D_tall, D_seed, D_yg, D_cell, D_col, D_bay, D_glass, D_row, D_prewar, D_cornice, D_shop, D_gH, D_band, D_bandCol, D_endDoor, DH };
-enum { R_flat, R_tanks, R_bulkheads, R_plant, R_units, R_hatches, R_cake, R_screen, R_copper, R_flood, R_crownBox, R_rParapet, R_rCornice, R_rBracket, R_rLedge, R_rSill, R_rSign, R_rAwning, R_rCanopy, R_rBulk, R_rCrown, R_rStoop, R_rEscape, R_rEscBox, R_rTower, NRS }; // (roofStats)
+#include "shopKinds.h"
+enum { D_o, D_ck, D_n, D_tanks, D_hasStreet, D_hasF2, D_yFloor, D_eave, D_wTop, D_parapet, D_part, D_yfV, D_flV, D_raised, D_cut, D_top, D_kind, D_tall, D_seed, D_yg, D_cell, D_col, D_bay, D_glass, D_row, D_prewar, D_cornice, D_shop, D_gH, D_band, D_bandCol, D_endDoor, D_kinds, DH = D_kinds + 5 };
+static_assert(DH == 37, "kern/town.h RD_H and tools/test/ref/cityKern.js DH say so too");
+static const int KINDS_IN = 10, KINDS = 50; // (D_kinds: its shops' kinds, in the order storefront() comes to them: ten to a number, five bits each; 0: by chance)
+SI int kindAt(const double* d, int i) { if (i >= KINDS) return 0; const i64 v = (i64)d[D_kinds + i / KINDS_IN]; return (int)(v >> (i % KINDS_IN * 5) & 31); }
+SI void kindPut(double* d, int i, int kind) { if (i < KINDS) d[D_kinds + i / KINDS_IN] += (double)((i64)kind << (i % KINDS_IN * 5)); }
+// a street wall's shops: where each begins, in metres along it, then the wall's end
+SI void shopCuts(Vec<double>& cuts, double Lw, double nb, double u0) { const double bw = Lw / nb; cuts.push(0); for (double k = cei((u0 + 1) / 3); 3 * k - 1 < u0 + nb; k++) { const double t = (3 * k - 1 - u0) * bw; if (t > 0.5 && t < Lw - 0.5) cuts.push(t); } cuts.push(Lw); }
+enum { R_flat, R_tanks, R_bulkheads, R_plant, R_units, R_hatches, R_cake, R_screen, R_copper, R_flood, R_crownBox, R_rParapet, R_rCornice, R_rBracket, R_rLedge, R_rSill, R_rSign, R_rAwning, R_rCanopy, R_rBulk, R_rCrown, R_rStoop, R_rEscape, R_rEscBox, R_rTower, R_rOut, NRS }; // (roofStats)
 static double RSr[NRS];
 
 // ---- colour tables, linear bytes, sent with the city's first job (cityTables.h): each list's start and length
@@ -17,7 +24,7 @@ SI int plainOf(int u) { return u == C_LIME_WIN || u == C_BROWN_WIN || u == C_WHI
 SI int pick(int p, double h) { int n = palAt[p + 1] - palAt[p]; return palC[palAt[p] + (int)flo(h * n) % n]; }
 
 struct Relief {
-  W* M; Furn *fe, *fe3; double ox, oz; int detLv; Vec<double>* signs; const double* b; const Pt* P; int n; const double *street, *tanks; int lv, nTanks; const double* rows[64]; // (rows: a wall's stretches)
+  W* M; Furn *fe, *fe3; double ox, oz; int detLv; Vec<double>* signs; const double* b; const Pt* P; int n; const double *street, *tanks; int lv, nTanks, unit; const double* rows[64]; // (rows: a wall's stretches)
   Pt* m;
   double hh(int k) { return hash(b[D_o], 700 + k); }
   NI void mitres() {
@@ -39,7 +46,7 @@ struct Relief {
     q4(A, B, C, D, cell, 1); q4(a, A, D, e, cell, 1); q4(B, c, d, C, cell, 1); if (top) q4(D, C, d, e, cell, 1); if (bottom) q4(a, c, B, A, cell, 1);
   }
   void build(const double* desc, int level) {
-    b = desc; lv = level; n = ti(b[D_n]); P = (const Pt*)(b + DH); street = b[D_hasStreet] ? b + DH + 2 * n : 0; tanks = b + DH + 3 * n; nTanks = ti(b[D_tanks]); if (lv < 1 || n < 3 || n > 64) return; bool slope = false; for (int k = 0; k < n; k++) { const int m = street ? ti(street[k]) - 1 : 0; rows[k] = m > 0 ? tanks : 0; if (m > 0) { tanks += 7 * m; nTanks -= m; slope = true; } } Mark mk_(T); mitres(); M->seed = ti(b[D_seed]); M->yg = b[D_yFloor]; /* (D_yg: the lowest ground at its foot: under yFloor where the street falls away, cityFit.h) */ M->top = 0;
+    b = desc; lv = level; n = ti(b[D_n]); P = (const Pt*)(b + DH); street = b[D_hasStreet] ? b + DH + 2 * n : 0; tanks = b + DH + 3 * n; nTanks = ti(b[D_tanks]); unit = 0; if (lv < 1 || n < 3 || n > 64) return; bool slope = false; for (int k = 0; k < n; k++) { const int m = street ? ti(street[k]) - 1 : 0; rows[k] = m > 0 ? tanks : 0; if (m > 0) { tanks += 7 * m; nTanks -= m; slope = true; } } Mark mk_(T); mitres(); M->seed = ti(b[D_seed]); M->yg = b[D_yFloor]; /* (D_yg: the lowest ground at its foot: under yFloor where the street falls away, cityFit.h) */ M->top = 0;
     const int cell = ti(b[D_cell]), col = ti(b[D_col]); const bool glass = b[D_glass], row = b[D_row], prewar = b[D_prewar], F2 = b[D_hasF2]; const double yFloor = b[D_yFloor], eave = b[D_eave], wTop = b[D_wTop], parapet = b[D_parapet], yfV = b[D_yfV], flV = b[D_flV], top = b[D_top], gH = b[D_gH], band = b[D_band], o = b[D_o];
     const bool masonry = !glass && (cell < C_WHITE_WIN || cell == C_LOFT_WIN || cell == C_IRON_WIN) && cell != C_APT && cell != C_WIN_TALL && cell != C_CONCRETE && cell != C_METAL && cell != C_GARAGE; const int plain_ = plainOf(cell), plain = plain_ == C_LIME || plain_ == C_BRICK || plain_ == C_METAL ? plain_ : C_CONCRETE;
     static const OY CR[3][5] = {{{0, -0.95}, {0.1, -0.95}, {0.1, -0.45}, {0.7, -0.36}, {0.7, 0}}, {{0, -1.2}, {0.12, -1.2}, {0.12, -0.42}, {0.6, -0.34}, {0.6, 0}}, {{0, -1.6}, {0.15, -1.5}, {0.15, -0.82}, {1.1, -0.64}, {1.1, 0}}}; static const double BR[3][4] = {{2.2, 0.16, 0.62, 0.5}, {1.8, 0.14, 0.55, 0.56}, {2.0, 0.2, 1.0, 0.4}};
@@ -62,6 +69,7 @@ struct Relief {
         for (int k = 0; k < n; k++) { if (!street[k]) continue; Pt p = P[(k + 1) % n], r = P[k]; const double Lw = h2(r.x - p.x, r.z - p.z); if (Lw < 4) continue; const Fr F = frameOf(p, r); const double nb = hi(1, jround(Lw / b[D_bay])), u0 = b[D_endDoor] ? 0 : -flo(nb / 2), bw = Lw / nb;
           if (shop) storefront(F, p, r, k, Lw, nb, u0, bw, gH);
           else if (glass && gH >= 4) { const double tc = (0.5 - u0) * bw, w = lo(7, Lw - 2); if (w < 3) continue; const double yF = floorAt(k, tc); if (!(yF == yF)) continue; const double y = yF + lo(gH - 0.6, 4.2); M->color(pick(P_rCanopy, hh(5))); wallBox(F, hi(0.5, tc - w / 2), lo(Lw - 0.5, tc + w / 2), 0, 2.6, y, y + 0.35, C_TRIM); RS[R_rCanopy]++; }
+          else if (close && !row && top > 14 && gH > 0 && b[D_kind] != 3 && b[D_kind] != 4 && b[D_kind] != 6 && Lw > 9 && hh(6) < 0.6) { const double tc = (0.5 - u0) * bw, yF = floorAt(k, tc); if (yF == yF) canopy(F, tc, yF, hh(7)); }
           else if (close && (row || cor == 0) && top < 22 && Lw >= 4.5) { const double nl = hi(1, jround(Lw / 6.1)), lw = Lw / nl; if (lv >= 3) M->rel(3); for (int j = 0; j < nl && j < 24; j++) { double h = hash(o * 17 + k, j), tc = j * lw + (h < 0.5 ? 1.45 : lw - 1.45), yF = floorAt(k, tc); if (yF == yF) stoop(F, Lw, tc, yF, rows[k] ? 0.25 : lo(b[D_yFloor] - b[D_yg], 0.5), h); } M->rel(2); }
           if (escape && Lw >= 6.5) { const double nl = hi(1, jround(Lw / 7.6)), lw = Lw / nl; for (int j = 0; j < nl && j < 16; j++) if (hash(o * 13 + k, j + 50) < 0.55) fireEscape(F, j * lw, (j + 1) * lw, highest(k, j * lw, (j + 1) * lw), gH, band, yfV, flV, eave, hash(o * 13 + k, j + 90)); }
         } }
@@ -112,15 +120,40 @@ struct Relief {
     if (ultra) { const double y = ys[0], lh = lo(3.2, y - yF - 0.6), t = t1 - 0.5; put(K1, t - 0.22, D - 0.35, y - lh, 0.05, lh, 0.05); put(K1, t + 0.22, D - 0.35, y - lh, 0.05, lh, 0.05); for (int k = 1; k < 5; k++) put(K1, t, D - 0.35, y - lh + (lh * k) / 5, 0.44, 0.03, 0.03); }
     RSr[R_rEscape]++;
   }
+// what a shop has out on the sidewalk, from a to z along its front, clear of its door at dc
+  NI void outside(const Fr& F, int out, double a, double z, double dc, double y, double s, bool awning) {
+    auto col = [&](int c) { M->color(shops::light(c)); }; auto leg = [&](double t, double o, double w, double y0, double y1) { wallBox(F, t - w, t + w, o - w, o + w, y0, y1, C_TRIM, false, false); };
+    for (int e = 0; e < 2; e++) { const double b0 = e ? dc + 0.8 : a + 0.1, b1 = e ? z - 0.1 : dc - 0.8, w = b1 - b0; if (w < 0.9) continue; auto h = [&](int k) { return frac(s * (17.3 + k * 7.7) + e * 0.37); };
+      if (out == shops::OUT_FRUIT) { // (a stand: a green skirt, its trays sloping to the street, each of one thing)
+        static const int FRUIT[8] = {0xe88a18, 0xc02018, 0x5a9a28, 0xf0d030, 0x7a3a8a, 0xd8c078, 0x2a6a24, 0xe05a20}; const int nt = ti(lo(6, hi(2, jround(w / 0.6)))); const double tw = w / nt; col(0x2a5a34); wallBox(F, b0, b1, 0.15, 1.05, y, y + 0.55, C_TRIM, false, false);
+        for (int i = 0; i < nt; i++) { col(FRUIT[(int)flo(h(i) * 8) & 7]); const double t0 = b0 + i * tw, t1 = t0 + tw - 0.04; q4(F.at(t0, 1.05, y + 0.6), F.at(t1, 1.05, y + 0.6), F.at(t1, 0.15, y + 0.98), F.at(t0, 0.15, y + 0.98), C_TRIM); } }
+      else if (out == shops::OUT_FLOWERS) { static const int BLOOM[6] = {0xe04a80, 0xf0d030, 0xf4f0f0, 0xc02030, 0x8a4ab0, 0xf09030}; const int nt = ti(lo(6, flo(w / 0.45))); for (int i = 0; i < nt; i++) for (int r = 0; r < 2; r++) { const double t = b0 + 0.22 + i * 0.45, o = 0.35 + r * 0.45, y1 = y + (r ? 0.3 : 0.55); col(0x4a5a50); wallBox(F, t - 0.14, t + 0.14, o - 0.14, o + 0.14, y, y1, C_TRIM, false, false); col(BLOOM[(int)flo(h(i * 2 + r) * 6) % 6]); wallBox(F, t - 0.2, t + 0.2, o - 0.2, o + 0.2, y1, y1 + 0.28, C_TRIM, true, false); } }
+      else if (out == shops::OUT_BOXES) { static const int BOX[5] = {0xa07848, 0x1c4fa0, 0xb01c1c, 0x707478, 0xd8a020}; for (int i = 0; i < 3; i++) { const double t = b0 + 0.35 + i * 0.75; if (t + 0.3 > b1) break; const double k = h(i), y1 = y + 0.4 + k * 0.7; col(BOX[(int)flo(k * 49) % 5]); wallBox(F, t - 0.3, t + 0.3, 0.12, 0.7, y, y1, C_TRIM, true, false); } }
+      else if (out == shops::OUT_POLE) { if (e) continue; static const int BAND[5] = {0xe8e8e8, 0xb81e1e, 0xe8e8e8, 0x1c4fa0, 0xe8e8e8}; const double t = a - 0.02, y0 = y + 1.7; for (int i = 0; i < 5; i++) { col(BAND[i]); wallBox(F, t - 0.09, t + 0.09, 0.26, 0.44, y0 + i * 0.17, y0 + (i + 1) * 0.17, C_TRIM, false, false); } col(0xb0b4b8); wallBox(F, t - 0.12, t + 0.12, 0.2, 0.47, y0 - 0.1, y0, C_TRIM); wallBox(F, t - 0.12, t + 0.12, 0.2, 0.47, y0 + 0.85, y0 + 0.95, C_TRIM); }
+      else if (out == shops::OUT_TABLES) { static const int SHADE[4] = {0xb01c1c, 0x1f5a38, 0xe8e0cc, 0x1c2c5a}; const int nt = ti(lo(3, flo(w / 1.7))), shade = SHADE[(int)flo(h(9) * 4) & 3]; const bool shady = !awning && h(8) < 0.6;
+        for (int i = 0; i < nt; i++) { const double t = b0 + w * (i + 0.5) / nt, o = 0.95; col(0xd8d0c0); wallBox(F, t - 0.33, t + 0.33, o - 0.33, o + 0.33, y + 0.7, y + 0.75, C_TRIM); col(0x2a2a2c); leg(t, o, 0.035, y, y + 0.7);
+          for (int c = 0; c < 2; c++) { const double q = t + (c ? 0.62 : -0.62), k = c ? 0.17 : -0.17; wallBox(F, q - 0.19, q + 0.19, o - 0.19, o + 0.19, y + 0.4, y + 0.45, C_TRIM); wallBox(F, q + k - 0.02, q + k + 0.02, o - 0.19, o + 0.19, y, y + 0.85, C_TRIM); }
+          if (shady) { leg(t, o, 0.025, y + 0.75, y + 2.45); col(shade); const double R_ = 0.95, y0 = y + 2.05; const P3 top = F.at(t, o, y0 + 0.45), c[4] = {F.at(t - R_, o + R_ - 0.15, y0), F.at(t + R_, o + R_ - 0.15, y0), F.at(t + R_, o - R_ + 0.15, y0), F.at(t - R_, o - R_ + 0.15, y0)}; for (int q = 0; q < 4; q++) { const P3 f[3] = {c[q], c[(q + 1) & 3], top}, g[3] = {c[(q + 1) & 3], c[q], top}; M->poly(f, 3, C_TRIM); M->poly(g, 3, C_TRIM); } } } } }
+    RSr[R_rOut]++;
+  }
+  // an apartment house's canopy: canvas on poles, from its door to the curb
+  NI void canopy(const Fr& F, double tc, double y, double h) {
+    static const int CANVAS[5] = {0x1f4a32, 0x5a1420, 0x1c2c5a, 0x202020, 0x1f4a32}; const double w = 1.15, D = 3.3, y0 = y + 2.5, y1 = y + 2.95; M->color(shops::light(CANVAS[(int)flo(h * 5) % 5]));
+    const P3 a = F.at(tc - w, 0, y0), b_ = F.at(tc + w, 0, y0), c = F.at(tc + w, D, y0), d = F.at(tc - w, D, y0), A = F.at(tc, 0, y1 + 0.2), B = F.at(tc, D, y1 + 0.2), a1 = F.at(tc - w, 0, y1), b1 = F.at(tc + w, 0, y1), c1 = F.at(tc + w, D, y1), d1 = F.at(tc - w, D, y1);
+    q4(a, d, d1, a1, C_TRIM); q4(d, a, a1, d1, C_TRIM); q4(c, b_, b1, c1, C_TRIM); q4(b_, c, c1, b1, C_TRIM); q4(d1, B, A, a1, C_TRIM); q4(B, c1, b1, A, C_TRIM); q4(a1, A, B, d1, C_TRIM); q4(A, b1, c1, B, C_TRIM); const P3 f[5] = {d, c, c1, B, d1}; M->poly(f, 5, C_TRIM);
+    M->color(shops::light(0xb09050)); for (int e = 0; e < 2; e++) { const double t = tc + (e ? w - 0.06 : 0.06 - w); wallBox(F, t - 0.04, t + 0.04, D - 0.12, D - 0.04, y, y0, C_TRIM, false, false); } RSr[R_rCanopy]++;
+  }
   NI void storefront(const Fr& F, Pt p, Pt r, int k_, double Lw, double nb, double u0, double bw, double gH) { // (a pier between two shops at different levels goes from the lower one's floor to the upper one's top)
-    auto sh = [&](double k) { return hash(b[D_o] * 31 + k, 911); }; const double pw = 0.2; double yWas = NUL; Vec<double> cuts(T, 64); cuts.push(0); for (double k = cei((u0 + 1) / 3); 3 * k - 1 < u0 + nb; k++) { double t = (3 * k - 1 - u0) * bw; if (t > 0.5 && t < Lw - 0.5) cuts.push(t); } cuts.push(Lw);
+    auto sh = [&](double k) { return hash(b[D_o] * 31 + k + k_ * 101, 911); }; const double pw = 0.2; double yWas = NUL; Vec<double> cuts(T, 64); shopCuts(cuts, Lw, nb, u0);
     for (u32 i = 0; i < cuts.n; i++) { const double t = cuts[i], s = sh(i), c = lo(hi(t, pw), Lw - pw), yN = i == cuts.n - 1 ? NUL : floorAt(k_, (t + cuts[i + 1]) / 2), yL = yN == yN ? yWas < yN ? yWas : yN : yWas, yH = yN == yN ? yWas > yN ? yWas : yN : yWas, yF = yN, yS0 = yF + gH * 0.8, yS1 = yF + gH - 0.04, yA = yF + gH * 0.76; yWas = yN;
-      if (yL == yL) { M->color(pick(P_rPier, sh(97))); wallBox(F, c - pw, c + pw, 0, 0.22, yL - 0.3, yH + gH - 0.04 + 0.04, C_TRIM, true, false); } if (i == cuts.n - 1) break; if (!(yF == yF)) continue;
-      const double a = lo(cuts[i] + pw, Lw), z = hi(cuts[i + 1] - pw, 0), w = z - a; if (w < 1.2) continue;
-      M->color(pick(P_rSignB, s)); wallBox(F, a, z, 0, 0.3, yS0, yS1, C_TRIM);
-      if (signs) { const double q[9] = {p.x, p.z, r.x, r.z, a, z, yS0, yS1, s}; signs->put(q, 9); } else { const double lw = w * (0.45 + 0.3 * frac(s * 13.7)), lm = a + (w - lw) / 2, lh = (yS1 - yS0) * 0.42, ym = (yS0 + yS1) / 2; M->color(pick(P_rLetters, frac(s * 7.31))); wallBox(F, lm, lm + lw, 0.3, 0.32, ym - lh / 2, ym + lh / 2, C_TRIM, false, false); } RSr[R_rSign]++;
-      if (s < 0.5) { const double A = a + 0.05, B = z - 0.05, q = sh(i + 41), D = 1.3 + q * 0.4, drop = 0.75, v = 0.28; M->color(pick(P_rAwning, q)); const P3 A0 = F.at(A, 0, yA), B0 = F.at(B, 0, yA), A1 = F.at(A, D, yA - drop), B1 = F.at(B, D, yA - drop), A2 = F.at(A, D, yA - drop - v), B2 = F.at(B, D, yA - drop - v);
+      if (yL == yL) { M->color(pick(P_rPier, sh(97))); wallBox(F, c - pw, c + pw, 0, 0.22, yL - 0.3, yH + gH - 0.04 + 0.04, C_TRIM, true, false); } if (i == cuts.n - 1) break; const int told = kindAt(b, unit++), kind = told ? told : shops::any(frac(s * 53.1)); if (!(yF == yF)) continue;
+      const double a = lo(cuts[i] + pw, Lw), z = hi(cuts[i + 1] - pw, 0), w = z - a; if (w < 1.2) continue; const shops::Kind& K = shops::KIND[kind]; const int neon = shops::neonOf(kind, s); const double q = sh(i + 41);
+      M->color(shops::light(neon >= 0 ? 0x141216 : shops::GROUND[shops::faceOf(kind, s)])); wallBox(F, a, z, 0, 0.3, yS0, yS1, C_TRIM);
+      if (signs) { const double v[10] = {p.x, p.z, r.x, r.z, a, z, yS0, yS1, s, (double)kind}; signs->put(v, 10); } else { const double lw = w * (0.45 + 0.3 * frac(s * 13.7)), lm = a + (w - lw) / 2, lh = (yS1 - yS0) * 0.42, ym = (yS0 + yS1) / 2; M->color(pick(P_rLetters, frac(s * 7.31))); wallBox(F, lm, lm + lw, 0.3, 0.32, ym - lh / 2, ym + lh / 2, C_TRIM, false, false); } RSr[R_rSign]++;
+      const bool awning = q * 100 < K.awning;
+      if (awning) { const double A = a + 0.05, B = z - 0.05, g = frac(q * 77.7), D = 1.3 + g * 0.4, drop = 0.75, v = 0.28; M->color(shops::light(K.awn[(int)flo(g * 3) % 3])); const P3 A0 = F.at(A, 0, yA), B0 = F.at(B, 0, yA), A1 = F.at(A, D, yA - drop), B1 = F.at(B, D, yA - drop), A2 = F.at(A, D, yA - drop - v), B2 = F.at(B, D, yA - drop - v);
         q4(A1, B1, B0, A0, C_TRIM); q4(A0, B0, B1, A1, C_TRIM); q4(A2, B2, B1, A1, C_TRIM); q4(B2, A2, A1, B1, C_TRIM); P3 e[3] = {A0, A2, A1}, f[3] = {B0, B1, B2}; M->poly(e, 3, C_TRIM); M->poly(f, 3, C_TRIM); RSr[R_rAwning]++; }
-      if (lv >= 3) { M->rel(3); M->color(pick(P_rPier, sh(i + 7))); const double dc = (3 * jround((u0 + (a + z) / 2 / bw) / 3) - u0 + 0.5) * bw, dw = 0.7; for (int e = 0; e < 2; e++) { const double b0 = e ? dc + dw : a, b1 = e ? z : dc - dw; if (b1 - b0 > 0.6) { wallBox(F, b0, b1, 0, 0.12, yF - 0.2, yF + 0.6, C_TRIM, true, false); RSr[R_rBulk]++; } } M->rel(2); } }
+      const double dc = (3 * jround((u0 + (a + z) / 2 / bw) / 3) - u0 + 0.5) * bw; if (K.out && lv >= detLv && frac(s * 211.3) * 100 < K.outs) outside(F, K.out, a, z, dc, yF, s, awning);
+      if (lv >= 3) { M->rel(3); M->color(pick(P_rPier, sh(i + 7))); const double dw = 0.7; for (int e = 0; e < 2; e++) { const double b0 = e ? dc + dw : a, b1 = e ? z : dc - dw; if (b1 - b0 > 0.6) { wallBox(F, b0, b1, 0, 0.12, yF - 0.2, yF + 0.6, C_TRIM, true, false); RSr[R_rBulk]++; } } M->rel(2); } }
   }
 };

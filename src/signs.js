@@ -1,7 +1,6 @@
 // Signs (#564, quality ladder): lettering and pictures for a city's street level, Medium up (Low: none of this runs).
-//  - storefronts (High up, with the building relief's sign boards, relief.js signBoard(): its sink): a lettered face on
-//    each board (invented shop names: DELI, PIZZA, PHARMACY...), some of them neon (bright letters on black, lit at
-//    night), and blade signs standing out from the wall over some shops;
+//  - storefronts (with the building relief, kern/cityRelief.h storefront()): a lettered face on each board, by what the shop there sells (kern/shopKinds.h: a deli, a pharmacy, a
+//    laundromat ... invented names), a bar's or a liquor store's in neon (bright letters on black, lit at night), and blade signs standing out from the wall over some shops;
 //  - rooftop billboards (Medium up, on low buildings by a street: invented ads), more of them a tier up; round Times
 //    Square, its facades covered in bright screens (High up: more of them, glowing at night);
 //  - street-name blades at the junctions (the real names: tools/realworld/signs.py, assets/real/<id>/signs.json.gz),

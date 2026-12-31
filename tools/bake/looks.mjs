@@ -86,5 +86,5 @@ for (const [w, L0] of groups) {
     const own = say ? 0 : b.flags & MATERIAL, m = say ? 0 : own || mat, c = say ? (say.col === null ? 0 : to565(say.col) + 1) : b.flags & COLOUR ? b.col + 1 : own && own !== mat ? 0 : said, B = Buffer.alloc(LOOK_LEN); B.writeUInt32LE(lead.o, 0); B.writeUInt16LE(common | (say ? TOLD(say.c) : 0) | m | (c ? COLOUR : 0), 4); B.writeUInt16LE(c ? c - 1 : 0, 6); B.writeInt16LE(Math.round(high * 4), 8); B.writeUInt16LE(A, 10); B.writeUInt16LE(kind, 12); put(b, LOOK, 10, B); nums.pieces++;
   }
 }
-const parts = fits.map((L, i) => (L.some(Boolean) ? joined(L) : Buffer.alloc(0))), tiles = parts.flatMap((p, i) => [p.length, F.hdr.tiles[i * 3 + 1], F.hdr.tiles[i * 3 + 2]]), z = fitsBytes({ ...F.hdr, v: 5 }, parts, tiles); writeFileSync(file, z);
+const parts = fits.map((L, i) => (L.some(Boolean) ? joined(L) : Buffer.alloc(0))), tiles = parts.flatMap((p, i) => [p.length, F.hdr.tiles[i * 3 + 1], F.hdr.tiles[i * 3 + 2]]), z = fitsBytes(F.hdr, parts, tiles); writeFileSync(file, z);
 console.log(`${nums.buildings} buildings of ${nums.pieces} pieces have one look each (${nums.dated} by their year); ${nums.stopped} pieces stop on the one below; ${nums.gone} inside another left out: ${(z.length / 1e6).toFixed(2)} MB`);

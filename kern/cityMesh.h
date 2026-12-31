@@ -18,7 +18,8 @@ static void facWords(const double* o, u8* D) {
   bool bc = o[F_bandCol] == o[F_bandCol], gc = o[F_groundCol] == o[F_groundCol]; D[7] = (o[F_metric] ? 1 : 0) | (o[F_shop] ? 2 : 0) | (gc ? 4 : 0) | (bc ? 8 : 0) | (o[F_cornice] ? 16 : 0) | (o[F_doorUp] ? 32 : 0) | (o[F_flood] ? 64 : 0);
   int b = bc ? ti(o[F_bandCol]) : 0xffffff, g = gc ? ti(o[F_groundCol]) : 0xffffff; D[8] = b >> 16; D[9] = b >> 8; D[10] = b; D[11] = ti(o[F_bandCell]); D[12] = g >> 16; D[13] = g >> 8; D[14] = g; D[15] = o[F_top] < 0 ? up : ti(o[F_top]);
 }
-NI static int facade(const double* o) {
+NI static int facade(const double* o_) {
+  double o[FN]; cp_(o, o_, sizeof o); if (o[F_top] == o[F_upper]) o[F_top] = -1; if (!(o[F_gH] > 0)) o[F_ground] = o[F_upper]; if (!(o[F_band] > 0) && !o[F_cornice]) { o[F_bandCell] = C_LIME; o[F_bandCol] = NUL; } // (what draws the same wall is the same program)
   for (int i = 0; i < facN; i++) { bool eq = true; for (int k = 0; k < FN && eq; k++) eq = facO[i][k] == o[k] || (o[k] != o[k] && facO[i][k] != facO[i][k]); if (eq) return NCELL + i; }
   if (facN + NCELL >= 256) { facFull = true; return NCELL; } cp_(facO[facN], o, sizeof facO[0]); facWords(o, facW[facN]); return NCELL + facN++;
 }

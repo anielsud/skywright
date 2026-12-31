@@ -68,17 +68,18 @@ struct Bld { W* M; FurnW* fw; Vec<double>* rd; Item* I; Foot* F; St st; int curR
 NI static F2T facades(const St& st, int kind, bool parapet, double hFl) {
   F2T r = {false, 0, 0, 0, false, false, 0, NUL, false}; if (st.kiosk) return r; const int u = st.cell, plain = plainOf(u);
   const bool cor = parapet && !st.glass && (st.prewar || st.cornice || kind == 3), brick = u == C_BRICK_WIN || u == C_LOFT_WIN; const double stone = 0xd8ccb4, bs = brick ? stone : NUL; if (kind == 2 || hFl < 4) return r;
-  double o[FN], z[FN]; facPlain(o, u); facPlain(z, u); o[F_top] = z[F_top] = parapet ? plain : -1; bool end = false, given = false; // (given: a string course colour of its own, null too)
+  double o[FN], z[FN]; facPlain(o, u); facPlain(z, u); o[F_top] = z[F_top] = parapet ? plain : -1; bool end = false, given = false, low = false; // (given: a string course colour of its own, null too)
   auto base = [&](int ground, double gH) { o[F_ground] = ground; o[F_gH] = gH; }; auto bnd = [&](double b, int cell, double col) { o[F_band] = b; o[F_bandCell] = cell; o[F_bandCol] = col; given = true; };
-  if (st.glass) { if (hFl >= 6.5) { base(C_SHOP3_N, hFl > 8 ? 5 : 3.6 /* (a height of its own for each would fill the table of programs) */); bnd(0.35, C_METAL, 0x2a2c30); } }
-  else if (st.ground && hFl > 7) { base(C_SHOPFRONT, 4.3); o[F_door2] = C_SHOP_DOOR; o[F_every] = 3; bnd(0.55, C_LIME, bs); o[F_shop] = 1; }
+  if (st.glass && !st.shops) { if (hFl >= 6.5) { base(C_SHOP3_N, hFl > 8 ? 5 : 3.6 /* (a height of its own for each would fill the table of programs) */); bnd(0.35, C_METAL, 0x2a2c30); } }
+  else if (st.ground && hFl > 7) { base(C_SHOPFRONT, 4.3); o[F_door2] = C_SHOP_DOOR; o[F_every] = 3; if (st.glass) bnd(0.55, C_METAL, 0x2a2c30); else bnd(0.55, C_LIME, bs); o[F_shop] = 1; }
+  else if (st.shops && st.ground) { facPlain(o, plain); o[F_top] = parapet ? plain : -1; base(C_SHOPFRONT, 3.3); o[F_door2] = C_SHOP_DOOR; o[F_every] = 3; bnd(0.35, C_LIME, bs); o[F_shop] = 1; low = true; } // (a row of shops one storey high: plain wall over them)
   else if (u == C_CLAP_WIN) { base(C_CLAP_WIN, 3); o[F_door] = C_CLAP_DOOR; }
   else if (u == C_BRICK || u == C_CONCRETE || u == C_METAL) { base(u, 4); o[F_door] = C_GARAGE; }
   else if (kind == 3) { base(u, st.fl); o[F_door] = C_RUST_DOOR; }
   else if (u == C_APT || u == C_WIN_TALL || u == C_WHITE_WIN || u == C_POST_WIN || u == C_RIBBON || u == C_SLAB) { base(u, st.fl); o[F_door] = C_SHOP_DOOR; }
   else if (st.row) { base(C_RUST, 2.6); o[F_door] = C_RUST_DOOR; const double c = brick ? 0x9a8670 : NUL; bnd(0.3, C_LIME, c); o[F_groundCol] = c; end = true; }
   else if (!(hFl < 7)) { base(C_RUST, hFl > 30 ? 5 : 3.6); o[F_door] = C_RUST_DOOR; bnd(hFl > 30 ? 0.5 : 0.35, C_LIME, bs); o[F_groundCol] = bs; }
-  if (o[F_gH] > 0 && hFl - o[F_gH] < 2.4) { const double t = o[F_top]; facPlain(o, u); o[F_top] = t; end = given = false; } // (no room for a floor over the ground floor)
+  if (o[F_gH] > 0 && hFl - o[F_gH] < (low ? 0.6 : 2.4)) { const double t = o[F_top]; facPlain(o, u); o[F_top] = t; end = given = false; } // (no room for a floor over the ground floor)
   r.on = true; r.gH = o[F_gH]; r.endDoor = end; r.shop = o[F_shop]; r.band = o[F_band]; r.bandCol = o[F_bandCol]; r.cornice = cor; if (cor) { o[F_top] = C_LIME; if (!given) o[F_bandCol] = bs; o[F_cornice] = 1; } r.front = facade(o); r.rear = facade(z); return r;
 }
 
@@ -159,6 +160,11 @@ static void partOut(const Box& b) { if (b.fit) { OP->head(OBJ, k_partFit); const
 
 // (a tall group's far pack as it's written: cityBuild.js farPack; t: each one's collision box by its place in the list)
 static struct { Vec<float>* prm; Vec<int>*rings, *edges, *t, *fix; Vec<i16>* pts; Vec<u8>* str; int n; } PK; static int curCell;
+// its shops where the records have them: each to the nearest free front (cityRelief.h storefront, in the order it goes by)
+NI static void placeShops(double* d, const u8* q, Pt at, Ring P, const u8* street, const St& st, const F2T& F2) {
+  Mark mk_(T); Vec<Pt> U(T, 64); for (int k = 0; k < P.n; k++) { if (!street[k]) continue; const Pt &p = P.p[(k + 1) % P.n], &r = P.p[k]; const double Lw = h2(r.x - p.x, r.z - p.z); if (Lw < 4) continue; const double nb = hi(1, jround(Lw / st.bay)); Vec<double> C(T, 64); shopCuts(C, Lw, nb, F2.endDoor ? 0 : -flo(nb / 2)); for (u32 i = 0; i + 1 < C.n; i++) { const double t = (C[i] + C[i + 1]) / 2 / Lw; U.push({p.x + (r.x - p.x) * t, p.z + (r.z - p.z) * t}); } }
+  const int n = *q++ - 2, m = (int)lo(U.n, KINDS); u8* had = mk0<u8>(T, m + 1); for (int s = 0; s < n; s++, q += 3) { const double x = at.x + (i8)q[1], z = at.z + (i8)q[2]; int best = -1; double most = 30 * 30; for (int i = 0; i < m; i++) { if (had[i]) continue; const double e = (U[i].x - x) * (U[i].x - x) + (U[i].z - z) * (U[i].z - z); if (e < most) { most = e; best = i; } } if (best >= 0 && *q < shops::NKIND) { had[best] = 1; kindPut(d, best, *q); } }
+}
 NI static void building(Bld& B) {
   Item& I = *B.I; Rec& R = I.R; Foot& F = I.F; W& M = *B.M; const Fit* ft = I.ft; const bool tall = jobTall; B.curRel = -1; B.hasBase = false; R.g0 += ft->g0; R.g1 += ft->g1;
   if (!F.ok) return; const Ring P = F.P; const double A = footArea(F); if (A < 6) return; Mark mk_(T); const bool part = R.flags & 1; const double o = R.o, hseed = ft->look ? hash(wholeOf(ft->look).o, 19) : hash(jround(F.p0.x * 4), jround(F.p0.z * 4));
@@ -172,7 +178,7 @@ NI static void building(Bld& B) {
   const Whole sty = ft->look ? wholeOf(ft->look) : Whole{o, top, A, R.flags, R.col, kind}; const double h3_ = hash(sty.o, 13); const bool sTall = ft->look ? sty.flags & 1 : tall, sDense = ft->look ? sty.flags & 2 : dense; 
   St& st = B.st; st = St(); st.rcell = -1; const int c5 = ((((sty.col >> 11) & 31) * 255 / 31) << 16) | ((((sty.col >> 5) & 63) * 255 / 63) << 8) | ((sty.col & 31) * 255 / 31);
   auto set = [&](int cell, int col, double bay, double fl) { st.cell = cell; st.col = col; st.bay = bay; st.fl = fl; };
-  if (kiosk) { set(C_SHOPFRONT, pick(P_kiosk, hseed), 3, top - 0.4); st.kiosk = true; ST.kiosks++; if (sty.flags & 128) st.col = c5; } else st = wallsOf(sty, sTall, sDense, hseed);
+  if (kiosk) { set(C_SHOPFRONT, pick(P_kiosk, hseed), 3, top - 0.4); st.kiosk = true; ST.kiosks++; if (sty.flags & 128) st.col = c5; } else { st = wallsOf(sty, sTall, sDense, hseed); if (ft->shop && *ft->shop) { st.shops = *ft->shop > 1; if (!st.glass || st.shops) st.ground = st.shops || (st.ground && st.cell == C_IRON_WIN); } } // (what the city's records say; by chance where they don't)
   // ---- roof shape
   int roof = st.roof; double rise = 0; const int rc = R.roof; if (rc == 6) roof = RF_skillion; else if (rc == 1 || rc == 8 || rc == 7) roof = RF_gable; else if (rc == 2 || rc == 9) roof = RF_hip; else if (rc == 3 || rc == 10) roof = RF_pyramid; else if (rc == 4 || rc == 5) roof = RF_dome; else if (rc == 11) roof = RF_flat; if (st.kiosk || capped) roof = RF_flat;
   const Obb b0 = obbOf(P); // (the one box round it: its roof, its crown, its collisions)
@@ -219,6 +225,7 @@ NI static void building(Bld& B) {
   if (CT.relLv && !st.kiosk && ((roof == RF_flat && !part && parapet > 0) || partTop || (F2.on && !raised))) { B.curRel = B.rd->n; double* d = B.rd->more(DH + P.n * 3); fill_(d, 0, DH * 8);
     d[D_o] = o; d[D_ck] = I.ck; d[D_n] = P.n; d[D_hasStreet] = street != 0; d[D_hasF2] = F2.on; d[D_yFloor] = yFloor; d[D_eave] = eave; d[D_wTop] = wTop; d[D_parapet] = roof == RF_flat && !part ? parapet : 0; d[D_part] = partTop; d[D_yfV] = yfV; d[D_flV] = flV; d[D_raised] = raised; d[D_cut] = ov != 0; d[D_top] = top; d[D_kind] = kind; d[D_tall] = tall; d[D_seed] = M.seed; d[D_yg] = yFloor - lift; d[D_cell] = st.cell; d[D_col] = st.col; d[D_bay] = st.bay; d[D_glass] = st.glass; d[D_row] = st.row; d[D_prewar] = st.prewar; d[D_cornice] = F2.cornice; d[D_shop] = F2.shop; d[D_gH] = F2.gH; d[D_band] = F2.band; d[D_bandCol] = F2.on ? F2.bandCol : NUL; d[D_endDoor] = F2.endDoor;
     cp_(d + DH, P.p, P.n * 16); for (int k = 0; k < P.n; k++) d[DH + 2 * P.n + k] = street ? street[k] : 0;
+    if (F2.shop && street && ft->shop && *ft->shop > 1) placeShops(d, ft->shop, R.P.p[0], P, street, st, F2);
     if (steps && !ov) for (int k = 0; k < P.n; k++) if (const Steps& S = steps[k]; S.n) { const Pt &a = P.p[k], &b = P.p[k + 1 == P.n ? 0 : k + 1]; const double bw = h2(b.x - a.x, b.z - a.z) / hi(1, jround(h2(b.x - a.x, b.z - a.z) / st.bay)); d = B.rd->p + B.curRel; d[DH + 2 * P.n + k] = 1 + S.n; d[D_tanks] += S.n; for (int i = 0; i < S.n; i++) { const Step& s = S.s[i]; const double q[7] = {s.b0 * bw, s.b1 * bw, s.y, s.top, s.up, (double)s.none, 0}; B.rd->put(q, 7); } } }
   // ---- roof
   Look look = {0, 0, -1}; u32 iR0 = M.L[0].n, iR1 = iR0;

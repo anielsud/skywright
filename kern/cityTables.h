@@ -40,7 +40,7 @@ static const double TURNS[52] = {
 struct Tier { double lowR, levelD[3], furnD, relD[3], minA, tanks; i32 nRel, relLv, seg, units, hatch; bool both, platform, stair; }; // (metres: low buildings within lowR; levelD: a tall group's three levels; furnD: roof furniture; relD: relief's levels, nRel of them; minA: the least footprint, m2; relLv: relief's levels built; the rest a roof's furniture)
 static const Tier CITY_TIER[4] = {
   {900, {5000, 3000, 1800}, 1300, {0, 0, 0}, 60, 0.75, 0, 0, 6, 0, 0, false, false, false},
-  {1100, {6000, 3600, 2200}, 2200, {700, 0, 0}, 25, 1, 1, 1, 6, 1, 0, false, false, true},
+  {1100, {6000, 3600, 2200}, 2200, {700, 120, 0}, 25, 1, 2, 2, 6, 1, 0, false, false, true},
   {2400, {14000, 8000, 5000}, 4000, {700, 300, 0}, 0, 1, 2, 2, 10, 2, 2, true, true, true},
   {2600, {15000, 9000, 5500}, 4500, {700, 450, 180}, 0, 1, 3, 3, 12, 3, 2, true, true, true}};
 } }

@@ -3,18 +3,32 @@ import { AH, AW, GLYPHS, GLYPH_ADV, N_BB, N_BLADE, N_BU, N_NEON, N_PAINT, N_PO, 
 
 const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const pick = (a, h) => a[Math.floor(h * a.length) % a.length];
-const SHOP = ['DELI', 'PIZZA', 'PHARMACY', 'LAUNDROMAT', 'HARDWARE', 'BAGELS', 'NAIL SALON', 'BAKERY', 'CAFE', 'DINER', 'GROCERY', 'FLOWERS', 'BARBER', 'SHOE REPAIR',
-  'DRY CLEANERS', 'WINE & LIQUOR', 'BOOKS', 'NOODLES', 'TACOS', 'SUSHI', 'OPTICAL', 'JEWELRY', 'LOCKSMITH', 'FRUIT & VEG', 'PHONES', 'HOT DOGS'];
-const OWNER = ['', 'LUCKY', 'GOLDEN', 'SUNRISE', 'CORNER', 'PARK', 'EMPIRE', 'NEW', 'ROYAL', 'HAPPY', 'METRO', 'BEST', 'TONY\'S', 'MARIA\'S', 'STAR', 'UPTOWN'];
-const SUB = ['EST. 1962', 'OPEN 7 DAYS', 'SINCE 1988', 'OPEN 24 HOURS', 'FAMILY OWNED', 'FRESH DAILY', 'WE DELIVER', ''];
-const SHOP_ST = [ // [bg, fg, font, frame]
-  ['#8a1c18', '#f6f0e2', 'bold {px}px sans-serif', '#e8c860'], ['#1f4a32', '#f2eee4', 'bold {px}px serif', '#e8c860'], ['#1c2c5a', '#ffffff', 'bold {px}px sans-serif', null],
-  ['#f2eee2', '#a01818', 'bold {px}px sans-serif', '#a01818'], ['#202020', '#e8c860', 'bold italic {px}px serif', '#e8c860'], ['#d8b048', '#1a1a1a', 'bold {px}px sans-serif', null],
-  ['#2a5a6a', '#ffffff', 'bold {px}px sans-serif', '#ffffff'], ['#ffffff', '#1c2c5a', 'bold {px}px serif', '#1c2c5a'], ['#b8501c', '#fff8e8', 'bold {px}px sans-serif', null], ['#6a1a2a', '#f2e6c8', 'italic bold {px}px serif', '#d8b048'],
+// the shops' boards, kind after kind as kern/shopKinds.h has them (how many of each there, and each one's ground): [name, ground, letters, font, frame, a line under it]
+const SANS = 'bold {px}px sans-serif', SERIF = 'bold {px}px serif', SLANT = 'italic bold {px}px serif';
+export const SHOPS = [
+  ['DELI GROCERY', '#f0c020', '#b01818', SANS, '#b01818', 'COLD BEER   SANDWICHES   ATM'], ['LUCKY DELI', '#b81e1e', '#ffe24a', SANS, '#ffe24a', 'OPEN 24 HOURS'], ['CORNER GROCERY', '#1f6a34', '#ffffff', SANS, '#f0c020', 'DELI   COFFEE   LOTTO'], ['SUNRISE DELI', '#f0c020', '#1f6a34', SANS, '#1f6a34', 'BREAKFAST ALL DAY'],
+  ['BODEGA', '#f4f0e4', '#b81e1e', SANS, '#b81e1e', 'GROCERIES   SNACKS   SODA'], ['EL SOL DELI', '#b81e1e', '#ffffff', SANS, '#ffffff', 'HERO SANDWICHES'], ['STAR MINI MARKET', '#f0c020', '#1a1a1a', SANS, null, 'ATM   PHONE CARDS   ICE'], ['PARK DELI', '#1f6a34', '#ffe24a', SANS, '#ffe24a', 'FRESH DAILY'],
+  ['SUPERMARKET', '#2a7a30', '#ffffff', SANS, null, 'MEAT   PRODUCE   DAIRY'], ['METRO FOODS', '#c02020', '#ffffff', SANS, '#ffffff', 'LOW PRICES EVERY DAY'], ['FRUIT & VEG', '#f4f0e4', '#2a7a30', SANS, '#2a7a30', 'FROM THE FARM'], ['GREEN MARKET', '#2a7a30', '#ffe24a', SERIF, '#ffe24a', ''], ['HARVEST FOODS', '#e07818', '#ffffff', SANS, null, 'OPEN 7 DAYS'],
+  ['TRATTORIA LUNA', '#1a1818', '#e8c860', SLANT, '#e8c860', ''], ['MARIA\'S', '#5a1420', '#f2e6c8', SLANT, '#d8b048', 'RISTORANTE'], ['THE GREEN FORK', '#1c3a2a', '#f2eee4', SERIF, null, 'KITCHEN & GARDEN'], ['BISTRO NOUR', '#f0e8d4', '#5a1420', SERIF, '#5a1420', ''], ['BLUE LANTERN', '#1c2c5a', '#ffffff', SERIF, '#e8c860', 'SEAFOOD'],
+  ['GOLDEN DRAGON', '#a01818', '#ffe24a', SANS, '#ffe24a', 'NOODLES   DUMPLINGS'], ['SUSHI HANA', '#1a1818', '#ffffff', SANS, '#c02020', ''], ['CASA AZUL', '#2a5a6a', '#ffffff', SERIF, '#f0c020', 'TACOS & MORE'], ['TANDOORI NIGHTS', '#c8501c', '#fff4e0', SERIF, null, ''], ['SMOKE & SALT', '#1a1818', '#f0e8d4', SANS, null, 'BBQ'], ['CHEZ MIMI', '#5a1420', '#ffffff', SLANT, null, ''], ['THAI ORCHID', '#d8b048', '#3a1a3a', SERIF, '#3a1a3a', ''], ['OLIVE TREE', '#1c3a2a', '#e8d8a0', SLANT, '#e8d8a0', 'MEDITERRANEAN'], ['SEOUL GRILL', '#a01818', '#ffffff', SANS, null, ''], ['CITY DINER', '#f0e8d4', '#1c2c5a', SANS, '#a01818', 'SINCE 1954'],
+  ['COFFEE', '#5a3a22', '#f4e8d0', SERIF, '#f4e8d0', 'ROASTED HERE'], ['CORNER BAKERY', '#f0e8d4', '#5a3a22', SLANT, '#5a3a22', 'BREAD   CAKES   PIES'], ['CAFE LULU', '#2a6a68', '#ffffff', SLANT, null, ''], ['SWEET STREET', '#d8a8a0', '#5a1a30', SLANT, '#5a1a30', 'CUPCAKES & ICE CREAM'], ['HOT BAGELS', '#5a3a22', '#ffd88a', SANS, null, 'BAKED ALL DAY'], ['ESPRESSO BAR', '#1a1818', '#ffffff', SANS, null, ''], ['MORNING CUP', '#f0e8d4', '#2a6a68', SERIF, null, 'COFFEE & TEA'],
+  ['PIZZA', '#c02418', '#ffffff', SANS, '#ffffff', 'BY THE SLICE'], ['TONY\'S PIZZA', '#1f6a34', '#ffffff', SANS, '#c02418', 'BRICK OVEN'], ['FRIED CHICKEN', '#f0c020', '#c02418', SANS, '#c02418', ''], ['BURGER STOP', '#c02418', '#ffe24a', SANS, null, 'FRIES & SHAKES'], ['TACOS', '#e07818', '#ffffff', SANS, '#1f6a34', 'BURRITOS   QUESADILLAS'], ['HALAL GRILL', '#f4f0e4', '#1f6a34', SANS, '#1f6a34', 'GYROS   RICE   FALAFEL'], ['CHINESE FOOD', '#c02418', '#ffe24a', SANS, '#ffe24a', 'TAKE OUT'], ['WRAP & ROLL', '#e07818', '#2a1408', SANS, null, ''],
+  ['PHARMACY', '#f8f8f4', '#b81e1e', SANS, null, 'PRESCRIPTIONS   VITAMINS'], ['CITY DRUGS', '#1c4fa0', '#ffffff', SANS, null, 'PHARMACY'], ['PHARMACY', '#f8f8f4', '#1f8a3a', SANS, '#1f8a3a', 'OPEN LATE'], ['RX PHARMACY', '#b81e1e', '#ffffff', SANS, null, ''],
+  ['LAUNDROMAT', '#2a6ac0', '#ffffff', SANS, '#ffffff', 'WASH   DRY   FOLD'], ['BUBBLES', '#f8f8f4', '#2a6ac0', SANS, '#2a6ac0', 'LAUNDROMAT'], ['LAUNDROMAT', '#3a98b8', '#ffffff', SANS, null, 'OPEN 24 HOURS'], ['CLEANERS', '#2a6ac0', '#ffe24a', SANS, null, 'SAME DAY SERVICE'], ['DRY CLEANERS', '#1f6a34', '#ffffff', SANS, '#ffffff', 'ALTERATIONS'],
+  ['BARBER SHOP', '#1c2c5a', '#ffffff', SANS, '#b81e1e', 'HAIRCUTS & SHAVES'], ['SAL\'S BARBERS', '#a01818', '#ffffff', SLANT, '#ffffff', ''], ['BARBER SHOP', '#f4f0e4', '#a01818', SERIF, '#1c2c5a', 'WALK RIGHT IN'],
+  ['NAILS & SPA', '#c85a90', '#ffffff', SLANT, null, ''], ['HAIR STUDIO', '#6a3a90', '#ffffff', SANS, null, 'CUT   COLOR'], ['LILY NAILS', '#f4e4ea', '#a02a68', SLANT, '#a02a68', ''], ['SALON NOIR', '#1a1818', '#ffffff', SERIF, null, ''], ['BEAUTY SUPPLY', '#c85a90', '#ffffff', SANS, '#ffffff', 'WIGS   MAKEUP'],
+  ['THE BLACK CAT', '#1a1818', '#e8c860', SERIF, '#e8c860', 'BAR'], ['O\'HARA\'S', '#1c3a2a', '#e8c860', SERIF, '#e8c860', 'PUB   EST. 1962'],
+  ['WINE & LIQUOR', '#8a1420', '#f2e6c8', SERIF, '#f2e6c8', ''], ['LIQUORS', '#1a1818', '#ffffff', SANS, null, 'WINES   SPIRITS'], ['CELLAR WINES', '#1f4a32', '#f2e6c8', SLANT, '#f2e6c8', ''],
+  ['HARBOR BANK', '#1c2c5a', '#ffffff', SERIF, null, ''], ['RIVER SAVINGS', '#4a5a64', '#ffffff', SANS, null, 'ATM   OPEN SATURDAYS'],
+  ['SHOES', '#1a1818', '#ffffff', SANS, null, ''], ['ATELIER 9', '#f4f0e8', '#1a1818', SERIF, null, ''], ['DENIM & CO', '#1a1818', '#f4f0e8', SANS, null, ''], ['ROSE & THREAD', '#d8d4c8', '#5a1420', SLANT, null, 'CLOTHING'], ['SECOND ACT', '#7a2a3a', '#f4f0e8', SERIF, null, 'VINTAGE'],
+  ['HARDWARE', '#d86818', '#ffffff', SANS, null, 'PAINT   KEYS   TOOLS'], ['KEYS & TOOLS', '#b81e1e', '#ffffff', SANS, '#ffffff', 'HOUSEWARES'], ['PHONES', '#1c4fa0', '#ffffff', SANS, '#f0c020', 'REPAIRS   CASES'], ['CELL CITY', '#f0c020', '#1c2c5a', SANS, null, 'WE FIX SCREENS'],
+  ['FLOWERS', '#2a7a30', '#ffffff', SLANT, null, 'BOUQUETS & PLANTS'], ['BOOKS', '#1f4a32', '#f2e6c8', SERIF, '#f2e6c8', 'NEW & USED'], ['OPTICAL', '#f4f0e8', '#1c4fa0', SANS, null, 'EYE EXAMS'], ['GYM', '#5a6068', '#ffffff', SANS, null, 'FITNESS   YOGA'],
 ];
+const SHOP_ST = [ // (the blades': [ground, letters, frame])
+  ['#8a1c18', '#f6f0e2', '#e8c860'], ['#1f4a32', '#f2eee4', '#e8c860'], ['#1c2c5a', '#ffffff', null], ['#f2eee2', '#a01818', '#a01818'], ['#202020', '#e8c860', '#e8c860'], ['#d8b048', '#1a1a1a', null], ['#2a5a6a', '#ffffff', '#ffffff'], ['#ffffff', '#1c2c5a', '#1c2c5a'], ['#b8501c', '#fff8e8', null], ['#6a1a2a', '#f2e6c8', '#d8b048']];
 const NEON = ['OPEN', 'BAR', 'PIZZA', 'COCKTAILS', 'LIQUORS', 'DINER', 'KARAOKE', 'TATTOO', 'HOTEL', 'BILLIARDS', 'NOODLES', 'OPEN 24 HRS'];
 const NEON_C = ['#ff3a5a', '#3af0ff', '#ffd23a', '#7aff5a', '#ff7af0', '#ff8a2a'];
-const BLADE = ['HOTEL', 'BAR', 'DELI', 'PAWN', 'PIZZA', 'CAFE', 'OPEN', 'GYM', 'SUSHI', 'SHOES', 'BOOKS', 'TAVERN'];
+const BLADE = ['NAILS', 'BAR', 'DELI', '+RX', 'PIZZA', 'CAFE', 'OPEN', 'LAUNDRY', 'SUSHI', 'SHOES', 'BOOKS', 'TAVERN'];
 const PATCH_C = { green: SIGN_GREEN, steel: '#5a5e62', dark: '#1e2024', white: '#e8e8e4', grey: '#8a8c8e' };
 
 function signs() {
@@ -22,15 +36,13 @@ function signs() {
   const adv = [];
   g.fillStyle = '#303236'; g.fillRect(0, 0, AW, AH);
   const fit = (t, font, px, maxW) => { let s = px; g.font = font.replace('{px}', s); while (s > 8 && g.measureText(t).width > maxW) { s -= 2; g.font = font.replace('{px}', s); } return s; };
-  // shop boards: a name (an owner's and the trade), sometimes a line under it, in one of the styles, a frame
+  // shops' boards: a name, a line under it or none, a frame or none
+  if (SHOPS.length !== N_SHOP) throw new Error(`${SHOPS.length} shops' boards, not ${N_SHOP}`);
   for (let i = 0; i < N_SHOP; i++) {
-    const [x, y, w, h] = R_SHOP(i), st = SHOP_ST[i % SHOP_ST.length], trade = SHOP[i % SHOP.length], own = pick(OWNER, hash(i, 3)), sub = pick(SUB, hash(i, 5));
-    const name = own && trade.length < 10 ? own + ' ' + trade : trade;
-    g.fillStyle = st[0]; g.fillRect(x, y, w, h);
-    if (st[3]) { g.strokeStyle = st[3]; g.lineWidth = 3; g.strokeRect(x + 4, y + 4, w - 8, h - 8); }
-    g.fillStyle = st[1]; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const big = sub ? 34 : 42, s = fit(name, st[2], big, w - 22); g.font = st[2].replace('{px}', s); g.fillText(name, x + w / 2, y + (sub ? h * 0.42 : h * 0.53));
-    if (sub) { g.font = 'bold 13px sans-serif'; g.fillText(sub, x + w / 2, y + h * 0.8); }
+    const [x, y, w, h] = R_SHOP(i), [name, ground, letters, font, frame, sub] = SHOPS[i]; g.fillStyle = ground; g.fillRect(x, y, w, h);
+    if (frame) { g.strokeStyle = frame; g.lineWidth = 3; g.strokeRect(x + 4, y + 4, w - 8, h - 8); }
+    g.fillStyle = letters; g.textAlign = 'center'; g.textBaseline = 'middle'; const s = fit(name, font, sub ? 38 : 46, w - 22); g.font = font.replace('{px}', s); g.fillText(name, x + w / 2, y + (sub ? h * 0.41 : h * 0.53));
+    if (sub) { const q = fit(sub, 'bold {px}px sans-serif', 14, w - 24); g.font = `bold ${q}px sans-serif`; g.fillText(sub, x + w / 2, y + h * 0.8); }
   }
   // neon: bright letters on black, a glow round them (the tube's halo)
   for (let i = 0; i < N_NEON; i++) {
@@ -45,9 +57,10 @@ function signs() {
   }
   // blades: the letters stacked down a narrow board
   for (let i = 0; i < N_BLADE; i++) {
-    const [x, y, w, h] = R_BLADE(i), t = BLADE[i % BLADE.length], st = SHOP_ST[(i * 3) % SHOP_ST.length], neon = i >= BLADE.length;
+    const [x, y, w, h] = R_BLADE(i), t = i === 12 ? 'BARBER' : BLADE[i % BLADE.length], st = SHOP_ST[(i * 3) % SHOP_ST.length], neon = i >= BLADE.length && i !== 12 && t !== '+RX' && t !== 'LAUNDRY';
     g.fillStyle = neon ? '#0c0a0e' : st[0]; g.fillRect(x, y, w, h);
-    g.strokeStyle = neon ? NEON_C[i % NEON_C.length] : st[3] || st[1]; g.lineWidth = 3; g.strokeRect(x + 4, y + 4, w - 8, h - 8);
+    g.strokeStyle = neon ? NEON_C[i % NEON_C.length] : st[2] || st[1]; g.lineWidth = 3; g.strokeRect(x + 4, y + 4, w - 8, h - 8);
+    if (t === '+RX') { g.fillStyle = '#f8f8f4'; g.fillRect(x, y, w, h); g.fillStyle = '#1f9a3e'; g.fillRect(x + 22, y + 18, 20, 56); g.fillRect(x + 4, y + 36, 56, 20); 'PHARMACY'.split('').forEach((c, k) => { g.font = 'bold 21px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(c, x + w / 2, y + 90 + k * 21); }); continue; } // (a green cross)
     const n = t.length, lh = Math.min(42, (h - 20) / n); g.font = `bold ${Math.round(lh * 0.9)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = neon ? '#ffffff' : st[1]; if (neon) { g.shadowColor = NEON_C[i % NEON_C.length]; g.shadowBlur = 10; }
     for (let k = 0; k < n; k++) g.fillText(t[k], x + w / 2, y + 10 + lh * (k + 0.5) + (h - 20 - lh * n) / 2);

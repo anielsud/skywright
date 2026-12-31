@@ -1,6 +1,6 @@
 // What New York's buildings are built of: chosen here, for the city near by (cityBuild.h) and the far one (tools/bake/farcity.mjs). A change here: bake the far city again (tools/bake/farcityKey.mjs has this file in its key).
 #pragma once
-struct St { int cell, col; double bay, fl; bool glass, ground, prewar, cornice, row, kiosk; int roof, rcell, rcol; };
+struct St { int cell, col; double bay, fl; bool glass, ground, prewar, cornice, row, kiosk, shops; int roof, rcell, rcol; };
 enum { RF_flat, RF_gable, RF_hip, RF_skillion, RF_pyramid, RF_dome };
 // ---- which walls a building has (#876): by how big it is, what it's for and when it went up, by chance among what New York built then; what the map says it is made of, or tools/bake/looks.mjs
 // of a famous one, goes before. (The far city's colours ask here too: tools/bake/farcity.mjs, through cityWall)

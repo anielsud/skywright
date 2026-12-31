@@ -3,9 +3,16 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { mulberry32 } from '../../src/noise.js';
-export const nodeSuite = { files: ['kern/stood.h', 'kern/signs.h', 'kern/solids.h', 'kern/town.h', 'kern/people.h', 'kern/world.h', 'kern/game.cpp', 'src/signs.js', 'kern/placeSkyline.h', 'tools/test/signskit.js', 'src/solidsK.js', 'src/worldK.js', 'src/realCity.js', 'tools/test/node/drawnrecs.mjs', 'tools/test/signsk.js'] };
-export const cases = () => ['medium', 'high', 'ultra'].map((q) => ({ id: 'nyc ' + q, world: 'nyc', q, cost: 2 }));
+const DH = 37; // (kern/town.h RD_H)
+export const nodeSuite = { files: ['kern/stood.h', 'kern/signs.h', 'kern/shopKinds.h', 'tools/bake/pictures/signs.js', 'kern/solids.h', 'kern/town.h', 'kern/people.h', 'kern/world.h', 'kern/game.cpp', 'src/signs.js', 'kern/placeSkyline.h', 'tools/test/signskit.js', 'src/solidsK.js', 'src/worldK.js', 'src/realCity.js', 'tools/test/node/drawnrecs.mjs', 'tools/test/signsk.js'] };
+export const cases = () => [{ id: 'the shops\' boards' }, ...['medium', 'high', 'ultra'].map((q) => ({ id: 'nyc ' + q, world: 'nyc', q, cost: 2 }))];
 export async function runCase(c) {
+  if (c.id === 'the shops\' boards') { // (kern/shopKinds.h and the picture's painter: the same boards in the same order)
+    const read = (f) => readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), h = read('kern/shopKinds.h'), P = [...read('tools/bake/pictures/signs.js').split('export const SHOPS = [')[1].split('\n];')[0].matchAll(/\['((?:[^'\\]|\\.)*)', '(#[0-9a-f]{6})'/g)].map((m) => [m[1], parseInt(m[2].slice(1), 16)]), ground = [...h.split('GROUND[80] = {')[1].split('};')[0].matchAll(/0x[0-9a-f]+/g)].map((m) => parseInt(m[0], 16));
+    const runs = [...h.split('KIND[NKIND] = {')[1].split('\n\n')[0].split('// each')[0].matchAll(/\{(\d+), (\d+), \d+, \w+, \d+, \d+, \{/g)].map((m) => [+m[1], +m[2]]).slice(1), of = (k) => P.slice(runs[k - 1][0], runs[k - 1][0] + runs[k - 1][1]).map((p) => p[0]); let at = 0, gap = ''; runs.forEach(([a, n], k) => { if (a !== at) gap ||= `kind ${k + 1} from ${a}, not ${at}`; at = a + n; });
+    return [{ name: 'as many boards as faces, kind after kind', ok: P.length === 80 && runs.length === 18 && at === 80 && !gap, why: gap || `${P.length} painted, ${runs.length} kinds, up to ${at}` }, { name: 'each board its face\'s colour', ok: ground.length === 80 && P.every((p, i) => p[1] === ground[i]), why: P.filter((p, i) => p[1] !== ground[i]).map((p) => p[0]).join() },
+      { name: 'the names say what they are', ok: of(6).every((n) => /PHARM|DRUG/.test(n)) && of(7).every((n) => /LAUND|CLEAN|BUBBLES/.test(n)) && of(12).every((n) => /BANK|SAVINGS/.test(n)) && of(16)[0] === 'FLOWERS' && of(17)[0] === 'BOOKS', why: [6, 7, 12, 16, 17].map((k) => of(k).join('/')).join('; ') }];
+  }
   const out = [], add = (name, ok, why) => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
   const { SignsAsked } = await import('./node/drawnrecs.mjs'), { worldAt, settle } = await import('./node/world.mjs'), New = { ...(await import('../../src/signs.js')), ...(await import('./signskit.js')) };
   const { world: W } = await worldAt(c.world), city = W.towns.city, meta = city.D.meta, SD = JSON.parse(gunzipSync(readFileSync(new URL('../../assets/real/nyc/signs.json.gz', import.meta.url))));
@@ -30,8 +37,8 @@ export async function runCase(c) {
   for (let k = 0; k < 40; k++) {
     const cx = TS[0] + (k % 2 ? 0 : (R() - 0.5) * 6000), cz = TS[1] + (k % 2 ? 0 : (R() - 0.5) * 6000), L = [], sb = []; for (let i = 0; i < 24; i++) {
       const n = 4 + (i % 3), x = cx + (R() - 0.5) * 200, z = cz + (R() - 0.5) * 200, w = 5 + R() * 25, y = 5 + R() * 10, h = 5 + R() * (i % 4 ? 30 : 90), a0 = R() * 6, P = Array.from({ length: n }, (_, j) => [x + Math.cos(a0 - j / n * 6.2831853) * w, z + Math.sin(a0 - j / n * 6.2831853) * w]), tanks = i % 5 ? 0 : 1;
-      const D = new Float64Array(32 + 3 * n + 7 * tanks); D[0] = Math.floor(R() * 1e6); D[2] = n; D[3] = tanks; D[4] = i % 7 ? 1 : 0; D[6] = y; D[7] = y + h; D[8] = y + h + 1; P.forEach((p, j) => { D.set(p, 32 + j * 2); D[32 + 2 * n + j] = R() < 0.6 ? 1 : 0; }); L.push(D);
-      const p = P[1], r = P[0]; sb.push([p, r, R() * 2, 3 + R() * (w - 2), y + 3, y + 3.2 + R(), R()]); }
+      const D = new Float64Array(DH + 3 * n + 7 * tanks); D[0] = Math.floor(R() * 1e6); D[2] = n; D[3] = tanks; D[4] = i % 7 ? 1 : 0; D[6] = y; D[7] = y + h; D[8] = y + h + 1; P.forEach((p, j) => { D.set(p, DH + j * 2); D[DH + 2 * n + j] = R() < 0.6 ? 1 : 0; }); L.push(D);
+      const p = P[1], r = P[0]; sb.push([p, r, R() * 2, 3 + R() * (w - 2), y + 3, y + 3.2 + R(), R(), 1 + (i % 18)]); }
     const D = new Float64Array(L.reduce((s, a) => s + a.length, 0)); let at = 0; for (const a of L) { D.set(a, at); at += a.length; } const lv = 1 + (k >> 1) % 2;
     const made = () => { const id = B.cell(cx, cz, D, lv > 1 ? Float64Array.from(sb.flatMap(([p, r, ...v]) => [...p, ...r, ...v])) : null), g = Q.next(), whole = g?.id === id; if (!whole) bad ||= `cell ${k}: not made first`; const m = whole && g.nv ? look('cell ' + k, g) : ''; B.drop(id); return m; };
     const m = made(); if (k < 6) { const t = tris; if (made() === m) same++; else other++; tris = t; }

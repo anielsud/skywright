@@ -9,7 +9,7 @@ export { PQ, LEVELS, FACADE_CUT };
 export const FURN = { low: { seg: 6, units: 0, hatch: 0, both: false, platform: false, stair: false, tanks: 0.75 }, medium: { seg: 6, units: 1, hatch: 0, both: false, platform: false, stair: true },
   high: { seg: 10, units: 2, hatch: 2, both: true, platform: true, stair: true }, ultra: { seg: 12, units: 3, hatch: 2, both: true, platform: true, stair: true } };
 // building relief (relief.js) per tier: the levels built (1 the roofline, 2 the street, 3 the close-up; realCity.js RELIEF_D their reach)
-export const RELIEF_LV = { low: 0, medium: 1, high: 2, ultra: 3 };
+export const RELIEF_LV = { low: 0, medium: 2, high: 2, ultra: 3 };
 export const half = toHalfFloat;
 /* a half float's value (its 16 bits) */
 export function unHalf(h) { const e = (h >> 10) & 31, m = h & 1023, sg = h & 32768 ? -1 : 1; return e === 0 ? sg * m * 2 ** -24 : e === 31 ? (m ? NaN : sg * Infinity) : sg * (1 + m / 1024) * 2 ** (e - 15); }
