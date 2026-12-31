@@ -2,6 +2,15 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.601.0', items: [
+    "At night, street lamps now light up cars, people and your own vehicle in their real colours. At the race track, supercars and motorbikes are parked by the garages for you to drive, and there's an opening to walk over from the starting line.",
+  ] },
+  { v: '1.600.0', items: [
+    "New York's trees look much more real: you can see their branches, the sky between them, and whether they're oaks, maples or planes.",
+  ] },
+  { v: '1.599.0', items: [
+    "Some way off, windows in brick and stone buildings now have blinds pulled down to different heights, instead of all being black.",
+  ] },
   { v: '1.598.0', items: [
     "The mountain villages have come alive: people out walking, benches, flower tubs, yellow hiking signs, a trough with running water, and houses with gutters, roof windows and solar panels!",
   ] },

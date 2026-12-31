@@ -8,6 +8,8 @@
 #pragma once
 #include "pen.h"
 #include "flow.h"
+/* the lamps' light on what is under them (gfx/materials/include/lamp_light.glsl), global slot 31: how much of it there is where the player's vehicle is, 0 to 1 (round.h); what was sent last, -1 nothing yet */
+static float UNDER_LAMPS = 0, LAMPS_SENT[2] = {-1, -1};
 namespace game {
 enum { BATCH, GLASS, FLOOR, SKY, HILLS, FLAT, OVER }; // (shedK.js. FLAT: seen through nothing; OVER: through everything)
 struct Beam { double at[3], to[3], col[3], k, angle, soft; }; // (a lamp: where, at what, its colour and strength, its cone and how much of that is its soft edge)
@@ -65,6 +67,7 @@ struct Room : Kit {
     float S[SLOTS][4] = {}; const Beam& b = tunnel ? f.sun : f.key; const V3 s = tunnel ? sd : kd * -1; const double (*E)[3] = tunnel ? T_ENV : H_ENV; // (slots: frameGlobals.js SLOT; the hangar's vehicle has the lamp over it for its sun, as strong as at its middle)
     set(S[0], s, f.exposure); set(S[1], b.col, tunnel ? b.k : spot(b, get(f.mid)) * K.keyAsSun, 0); set(S[4], unit(get(f.dome.up)), 0); set(S[6], f.dome.ground, hk, 0); for (int k = 0; k < 3; k++) S[5][k] = (float)(f.dome.sky[k] * hk + (tunnel ? f.key.col[k] * f.key.k * T_SKY : 0));
     if (f.fog[3] < 0) { set(S[10], 0, 0, 0, -1); S[11][0] = 1; } else { set(S[10], f.fog, 1, f.fog[3]); S[11][0] = (float)f.fog[4]; } set(S[12], s, 0); set(S[22], E[0], dim, ENV_K); set(S[23], E[1], dim, 0); set(S[24], E[2], dim, 0);
+    if (LAMPS_SENT[0] != 0 || LAMPS_SENT[1] != 0) { LAMPS_SENT[0] = LAMPS_SENT[1] = 0; global(0, 31, 0, 0, 0, 0); } /* (no street lamps in here) */
     for (int i = 0; i < SLOTS; i++) if (i != 3 && (i < 7 || i > 9) && (!said[i] || differ(S[i], slot[i], 4))) { said[i] = 1; memcpy(slot[i], S[i], 16); global(0, i, S[i][0], S[i][1], S[i][2], S[i][3]); }
   }
   // the renderer's tone map (gfx/materials/include/output.glsl), and what it turns into `want`: a colour to be seen as it is

@@ -131,6 +131,7 @@ fragment {
 #include "include/shade_in.glsl"
 #include "include/light_lambert.glsl"
 #include "include/light_standard.glsl"
+#include "include/lamp_light.glsl"
 #include "include/output.glsl"
 #if SG_SHADOW
 #include "include/shadow_out.glsl"
@@ -164,7 +165,7 @@ fragment {
         else dc.rgb *= variable_vCol.rgb;
         if (materialParams.fl3.x > 1.5) emissive *= dc.rgb; /* (floodlit: it gives back its own colours) */
 #endif
-        vec3 c;
+        vec3 c, lamps = vec3(0.0);
         if (fl.x > 0.5) {
             vec3 N = normalize(variable_vN.xyz);
             if (!gl_FrontFacing) N = -N;
@@ -182,9 +183,11 @@ fragment {
             c += dc.rgb * (max(rm.b, 0.35) * G_ENVLITE.rgb * G_ENVLITE.a * 0.55 + lampsOn * vec3(0.05, 0.042, 0.03)) + step(0.04, more.r) * (1.0 - letters) * mix(G_ENVLITE.rgb, G_ENVZEN, 0.5) * G_ENVLITE.a * 0.07; /* (steel in the shade has the bright street and platform in it, which the sky's stand-in knows nothing of; and by night the lamps it passes) */
 #else
             c = standardLight(dc.rgb, materialParams.pbr.x * rm.g, materialParams.pbr.y * rm.b, N, N, V, emissive);
+            if (fl.w > 0.5) lamps = lampLight(dc.rgb, clamp(materialParams.pbr.x * rm.g, 0.0, 1.0), clamp(materialParams.pbr.y * rm.b, 0.0, 1.0), N, V, sgGlobal(31).x); /* (vehicles: the street lamps on them) */
 #endif
         } else c = dc.rgb;
         /* three at Low: tone mapping (unless toneMapped is off), sRGB encoding, then the game's fog (c * T + I) */
+        c += lamps;
         vec3 e = fl2.x > 0.5 ? srgbEncode(acesFilmic(c)) : srgbEncode(max(c, vec3(0.0)));
         vec3 o = e * variable_vFogA.rgb + variable_vFogB.rgb;
 #if IS_BLEND
@@ -194,7 +197,7 @@ fragment {
         { /* (#642 Medium, include/shadow_out.glsl: lit as emissive, (shadowed - lit) as the base colour. A basic material that is
                tone mapped (the airport's white markings, painted things: Classic's Medium draws them lit, and they take its
                shadow) loses the sun as the ground does; one that is not (lamps, glows) keeps its colour) */
-            vec3 k = (fl.x > 0.5 || fl2.x > 0.5) ? sgShadeKeep() : vec3(1.0); vec3 cS = c * k;
+            vec3 k = (fl.x > 0.5 || fl2.x > 0.5) ? sgShadeKeep() : vec3(1.0); vec3 cS = (c - lamps) * k + lamps;
             vec3 eS = fl2.x > 0.5 ? srgbEncode(acesFilmic(cS)) : srgbEncode(max(cS, vec3(0.0)));
             material.baseColor = vec4((eS - e) * variable_vFogA.rgb, dc.a); material.emissive = vec4(max(o, vec3(0.0)), 0.0); }
 #else

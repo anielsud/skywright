@@ -198,7 +198,7 @@ colour conversion). They are the same values, from the same game state, that Cla
 | 28 | shFill (#642 Medium 3): x the share of the lean sky fill a shadow keeps (Medium 0, High and Ultra 0.5) | quality.js SHADOWS fillKeep through SHADE; written only once a view with shadows has set it |
 | 29 | look (#642 low sun, above Low): x the facades' sky light from the environment's colours (1) or the lean sky fill (0), y its strength, z the panes' reflection by their reflected ray (1) or the lean sky (0), w the share of the sun a wall gives back off its surface (0 with x off). Read only by the LEAN_ENV outputs (`include/lean_env.glsl`, which defines `G_LOOK`: no Low program includes it) | quality.js LOOK through Layers (LOOKS by tier); written only once a view above Low has set it |
 | 30 | the buildings' shade (#874, `include/shade_in.glsl`): x the texture's id (0 none), which the core binds to every material with `${SG_SHADE_PARAM}`, y how much of it counts. Sent where no shadows are cast | kern/sheets.h shades |
-| 31 | x how much the lamps burn (0 by day), where there is a race circuit: the grass mown beside it is lit by them (`veg_low`) | kern/sheets.h |
+| 31 | how much the lamps burn (0 by day and in the hangar): x in the streets, on the vehicles and people there and on the grass mown beside the race circuit (`veg_low`); y where the player's vehicle is, less the higher it flies, in eighths (`include/lamp_light.glsl`) | kern/sheets.h, kern/round.h |
 
 Renaming or moving a slot touches `include/globals.glsl`, this table and `frameGlobals.js` only. A new value that
 changes every frame should go in a per-view slot's spare component, not in 4-31 (each change of 4-31 is a fan-out).
