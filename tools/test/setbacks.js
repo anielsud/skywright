@@ -153,7 +153,7 @@ const EXEMPT = { nyc: {
   c263982: 'a low deck ends inside it: left whole as a passage building, 3.8 m over the next street\'s pavement (layout)',
   c2641559: 'through building, a tunnel\'s open approach clips its corner 6.0 m (#368)',
   c2652126: 'through building, a tunnel\'s open approach clips its corner 4.6 m (#368)',
-}, lauterbrunnen: {}, canyon: { r68: 'its boxes cover under 90% of it: new by the airport since the fence moved in (#368)' }, islands: {} };
+}, lauterbrunnen: { r28218: 'its box ends 1.7 m short of the wall a lane runs along: 88% of it covered, since it is as surveyed (#891)' }, canyon: { r68: 'its boxes cover under 90% of it: new by the airport since the fence moved in (#368)' }, islands: {} };
 
 // LAZY_MAX: the most box work any one building may take (cells + verts, counted: a time would depend on the machine)
 // LAZY_MAX raised from 600k when the under-covered footprints got a second, finer pass (kern/finer.h): its

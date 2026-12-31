@@ -209,7 +209,7 @@ async function rules(c) {
   out.push({ name: `${c.id}: no roof reaches over a footprint's empty corners`, ok: !over, why: `${over} roofs reach past their eaves (+0.6 m)${over ? `, worst by ${worst.toFixed(1)} m: ${ex}` : ''}` });
   const hipBad = count((e) => e.roof === 2 && e.rect < 0.9);
   out.push({ name: `${c.id}: hipped roofs only on near-rectangular footprints`, ok: !hipBad, why: `${hipBad} of ${count((e) => e.roof === 2)} hipped roofs on footprints under 0.9 of their rectangle` });
-  const ch = ents.filter((e) => e.kind === 3 && e.ob.hl * e.ob.hw * 4 > 60), noSteeple = ch.filter((e) => {
+  const ch = ents.filter((e) => e.kind === 3 && !e.real && /* (a surveyed one has the tower it has) */ e.ob.hl * e.ob.hw * 4 > 60), noSteeple = ch.filter((e) => {
     const [B, s, n] = e.rng[0], P = B.geo.attributes.position.array; let top = -Infinity; for (let i = s; i < s + n; i++) top = Math.max(top, P[i * 3 + 1]);
     return top < e[1] + e[3] + 4; // (the spire's tip well above the nave's ridge)
   });

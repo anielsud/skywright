@@ -14,9 +14,9 @@ export const PHOTOS = ['color', 'normal', 'rough'].map((k) => `/tools/bake/walls
 // wall roughness. Read from the pixels the gutter pass already has (no extra readback).
 const SRGB_LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 function cellAverages(col, dat, W, CELL, pad, cc) {
-  const out = new Uint8Array(NCELL * 4 * AVG_ROWS), st = Math.max(1, Math.round(cc / 48)), b8 = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
+  const out = new Uint8Array(NCELL * 4 * AVG_ROWS), few = Math.max(1, Math.round(cc / 48)), b8 = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
   for (let cell = 0; cell < NCELL; cell++) {
-    const x0 = (cell % COLS) * CELL + pad, y0 = Math.floor(cell / COLS) * CELL + pad, wr = WIN[cell]?.r;
+    const x0 = (cell % COLS) * CELL + pad, y0 = Math.floor(cell / COLS) * CELL + pad, wr = WIN[cell]?.r, st = [C.WOOD, C.WOOD_WIN, C.WOOD_DOOR, C.RAIL_WOOD].includes(cell) ? 1 : few; // (every dot of boards: their seams lie as evenly as the dots that are read, and at Ultra on the same ones)
     const A = [0, 1].map(() => ({ r: 0, g: 0, b: 0, k: 0, win: 0, tint: 0, n: 0 })); let rough = 0, kr = 0;
     for (let y = y0; y < y0 + cc; y += st) {
       const v = 1 - (y - y0 + 0.5) / cc, a = A[wr && v >= wr[1] && v < wr[3] ? 1 : 0]; // (v up, as the shader's fu.y)
@@ -112,13 +112,16 @@ export function paintAtlas(CELL, matImgs) {
   at(C.WIN_TALL); base(MAT.plaster, 1); window_(47, 17, 34, 90, { transom: 0.22 }); shutters(47, 17, 34, 90, '#4f7f9a'); P(40, 104, 48, 3, '#2a2a2a', { z: 190, rough: 0.4 }); for (let k = 42; k < 88; k += 5) P(k, 90, 1.5, 15, '#2a2a2a', { z: 190, rough: 0.4 }); done();
   at(C.DOOR); base(MAT.plaster, 1); door(42, 26, 44, 102, '#6b4529'); P(36, 16, 56, 6, '#b8b4ac', { z: 170 }); done();
   // chalet timber: horizontal boards, window with flower box; a pair of small windows with red/white shutters
-  // (#597) the photo's weathered boards are near black once lit at Low: screened with a warm brown, so the timber reads
-  // as the Lauterbrunnen, Wengen and Mürren chalets' in sun (old ones ~(105,70,45), newer honey ~(195,140,85); the
-  // per-building tints, realBuildings.js WALLS.wood, spread them over that range), the boards' grain kept
-  const chaletWood = () => { g.save(); g.globalCompositeOperation = 'screen'; g.fillStyle = '#6e3c14'; g.fillRect(0, 0, 128, 128); g.restore(); };
-  at(C.WOOD); base(MAT.chalet, 0.35); chaletWood(); done();
-  at(C.WOOD_WIN); base(MAT.chalet, 0.35); chaletWood(); window_(42, 26, 44, 52, { frame: '#efe8da', sill: null }); flowerBox(36, 87, 56); done();
-  at(C.WOOD_DOOR); base(MAT.chalet, 0.35); chaletWood(); door(40, 22, 48, 106, '#5a3a20', { frame: '#7a5a3a' }); P(34, 12, 60, 8, '#4a3020', { z: 170 }); done();
+  // (#891) the photograph's boards evened out to a pale grey of their own grain, all of its colour the building's: Lauterbrunnen's timber is anything from
+  // nearly black through brown and honey to silver grey (kern/village.h WOODS)
+  const chaletWood = () => {
+    base(MAT.chalet, 1); const x0 = (cellNo % COLS) * CELL + pad, y0 = Math.floor(cellNo / COLS) * CELL + pad, im = g.getImageData(x0, y0, cc, cc), q = im.data; let m = 0, dev = 0; const l = new Float32Array(cc * cc);
+    for (let i = 0; i < l.length; i++) { l[i] = q[i * 4] * 0.3 + q[i * 4 + 1] * 0.59 + q[i * 4 + 2] * 0.11; m += l[i]; } m /= l.length; for (const v of l) dev += (v - m) ** 2; dev = Math.sqrt(dev / l.length) || 1;
+    for (let i = 0; i < l.length; i++) { const v = Math.max(40, Math.min(250, 172 + (l[i] - m) / dev * 19)) * (Math.floor(Math.floor(i / cc) * 128 / cc) % 8 ? 1 : 0.62); q[i * 4] = v; q[i * 4 + 1] = v * 0.985; q[i * 4 + 2] = v * 0.965; } g.putImageData(im, x0, y0);
+  };
+  at(C.WOOD); chaletWood(); done();
+  at(C.WOOD_WIN); chaletWood(); window_(42, 26, 44, 52, { frame: '#efe8da', sill: null }); flowerBox(36, 87, 56); done();
+  at(C.WOOD_DOOR); chaletWood(); door(40, 22, 48, 106, '#5a3a20', { frame: '#7a5a3a' }); P(34, 12, 60, 8, '#4a3020', { z: 170 }); done();
   // natural wood from the pale painted-board photo: its hue and saturation replaced by a wood colour (the luminance kept),
   // so the building's tint can make it any timber from pale to brown
   const woodWash = (mat, col, a) => { base(mat, 1); g.save(); g.globalCompositeOperation = 'color'; g.globalAlpha = a; g.fillStyle = col; g.fillRect(0, 0, 128, 128); g.restore(); };
@@ -318,7 +321,7 @@ export function paintAtlas(CELL, matImgs) {
   g.fillStyle = 'rgba(40,44,44,0.7)'; for (let y = 30; y < 120; y += 8) g.fillRect(48, y, 32, 1); for (const x of [55, 72]) g.fillRect(x, 26, 1, 94);
   g.fillStyle = '#e8e4dc'; g.fillRect(63, 22, 2, 98); done();
   // balcony railings with cut-outs (alpha): carved chalet boards, wrought iron
-  at(C.RAIL_WOOD); base(MAT.timber, 0.4); P(0, 0, 128, 10, '#4a3020', { z: 160 }); P(0, 118, 128, 10, '#4a3020', { z: 160 });
+  at(C.RAIL_WOOD); chaletWood(); P(0, 0, 128, 10, '#a49c92', { tint: 1, z: 160 }); P(0, 118, 128, 10, '#a49c92', { tint: 1, z: 160 });
   for (let k = 0; k < 8; k++) { const cx = 8 + k * 16; for (const c of [g, h]) { c.save(); c.globalCompositeOperation = c === g ? 'destination-out' : 'source-over'; if (c === h) c.fillStyle = hz(90); c.beginPath(); c.ellipse(cx, 52, 3.2, 10, 0, 0, 7); c.moveTo(cx + 4, 80); c.arc(cx, 80, 4, 0, 7); c.moveTo(cx + 2, 98); c.ellipse(cx, 98, 2, 6, 0, 0, 7); c.fill(); c.restore(); } }
   done();
   at(C.RAIL_IRON); g.clearRect(0, 0, 128, 128); d.fillStyle = dat(0, 1, 0.4); d.fillRect(0, 0, 128, 128);

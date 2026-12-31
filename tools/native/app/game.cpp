@@ -60,7 +60,7 @@ enum { IN = 15, SHADOWED = IN, POSTED = IN + 2, SCREEN_ = IN + 4, FILLED = IN + 
 enum { NOW = 63, TAPE = 66, WORDS, COUNT }; // (kern/show.h Show, after its Common)
 enum { D_AIR = 3, D_SLOTS = 4 }; // (its Drawn)
 enum { TEX = 1 }; enum { LINEAR = 1 | 8, MIPS = 5 | 8, REPEAT = 1 << 4 | 1 << 6 }; // (kern/pen.h: a texture's kind; samplers)
-enum { ALB, NOR, SHADE, FAR_, COVER, NEAR_, PAVES, PICS = PAVES + 3 }; // (kern/scene.h Soil::pic)
+enum { ALB, NOR, SHADE, FAR_, COVER, NEAR_, PAVES, PICS = PAVES + 4 }; // (kern/scene.h Soil::pic)
 enum { AR_GROWN, AR_OUTER, AR_TILE, AR_REACH, AR_WATER, AR_STREAMS, AR_FALLS, AR_LAKES, AR_RIVER, AR_HOMES, AR_VIEW }; // (kern/around.h arOf)
 enum { LEAF, STONE, STONE_N, SUN_SHADE }; // (kern/grove.h, src/groveK.js PIC)
 enum { U_BLOOM = 4, U_THRESHOLD, U_WARMTH, U_SATURATION, U_NEAR, U_FAR, U_CONTRAST }; // (kern/picture.h Out)
@@ -75,7 +75,7 @@ static struct Game {
     // the sky with no flight in it
     Weather* own = nullptr; Field* puffs = nullptr; double hour = -1, yaw = 0.6, pitch = 0.12, way = 0; int finger = -1; float fx = 0, fy = 0;
     // a World's
-    OnePlace* home = nullptr; Soil* soil = nullptr; CloseUp* near = nullptr; Shading shading{}; uint32_t pic[PICS][2] = {}, paves[3] = {}, side = 0; double city = 0, seed = 0, lens[2] = { 0.5, 60000 }, eye[7] = {}, fov = 60; bool seen = false, held = false; uint32_t flight = 0; /* (whose smoke is drawn) */
+    OnePlace* home = nullptr; Soil* soil = nullptr; CloseUp* near = nullptr; Shading shading{}; uint32_t pic[PICS][2] = {}, paves[4] = {}, side = 0; double city = 0, seed = 0, lens[2] = { 0.5, 60000 }, eye[7] = {}, fov = 60; bool seen = false, held = false; uint32_t flight = 0; /* (whose smoke is drawn) */
     const void* grown = nullptr; double around[14] = {}, grass = 0; uint32_t leaf[3] = {}; void* canopy = nullptr; bool high = false; // (what grows; what lies round the core: arOf)
     CloseHost close_; uint32_t caps[2] = {}; // (the sharp photograph near by; what the device can: SgEvCaps)
     uint32_t records = 0, bytes = 0, frames = 0, read = 0, worlds = 0, lost = 0; std::string why;
@@ -155,8 +155,8 @@ static struct Game {
     void picture(int k, uint32_t n, uint8_t format, const void* d, int each, bool small, uint32_t how) { const uint32_t id = texture(n, n, format, small ? levels(n) : 1); fill(id, 0, n, n, d, size_t(n) * n * size_t(each)); if (small) { t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); } pic[k][0] = id; pic[k][1] = how; }
     void photo(int k, const PhotoBlocks& P) { const uint32_t id = texture(P.size, P.size, uint8_t(P.format), uint32_t(P.levels.size())); uint32_t n = P.size; for (size_t l = 0; l < P.levels.size(); l++, n = std::max(1u, n / 2)) fill(id, uint32_t(l), n, n, P.levels[l].data(), P.levels[l].size()); pic[k][0] = id; pic[k][1] = MIPS | aniso(); }
     void tell(int high, double ratio) { game_worldIn(home); const double told[4] = { 1, double(high), ratio, game_cvAwnings() }; game_soilTell(soil, told, home, game_cvWreck(), near, A, &pic[0][0]); game_worldIn(nullptr); }
-    void paving() { // (the tarmac's, the gravel's, the slabs': once, for every World)
-        static const char* const N[] = { "tex/roads/asphalt_d.jpg", "tex/roads/gravel_d.jpg", "tex/roads/sidewalk_d.jpg" }; for (int k = 0; k < 3; k++) host.read(N[k], [this, k](int wide, int high, const uint8_t* px) {
+    void paving() { // (the tarmac's, the gravel's, the slabs', the open land's grain: once, for every World)
+        static const char* const N[] = { "tex/roads/asphalt_d.jpg", "tex/roads/gravel_d.jpg", "tex/roads/sidewalk_d.jpg", "tex/roads/land_d.jpg" }; for (int k = 0; k < 4; k++) host.read(N[k], [this, k](int wide, int high, const uint8_t* px) {
             if (!px) { lost++; why = "a picture of the paving is not there"; return; } std::vector<uint8_t> up(size_t(wide) * 4 * size_t(high)); const size_t row = size_t(wide) * 4; for (int y = 0; y < high; y++) memcpy(&up[size_t(y) * row], px + size_t(high - 1 - y) * row, row); /* (the bottom row first, as three has them) */
             const uint32_t id = texture(uint32_t(wide), uint32_t(high), SG_TEX_SRGB8_A8, levels(uint32_t(std::max(wide, high)))); fill(id, 0, uint32_t(wide), uint32_t(high), up.data(), up.size()); t.rec(SG_OP_TEXTURE_MIPMAPS, &id, 4); t.send(); paves[k] = id; });
         host.finish();
@@ -166,7 +166,7 @@ static struct Game {
         close(); home = r.home; W = r.weather; game_worldIn(home); game_penFresh(0); const Lent G = *game_ogLand(); const double* n = game_cuSize(r.tier); near = game_cuNew(int(n[0]), int(n[1]), n[2]); game_worldIn(nullptr); city = G.city; side = uint32_t(G.SR); shading = {}; tier = r.tier; worlds++; if (!paves[0]) paving();
         view(WORLDS, r.tier, r.place->id);
         const auto at = [](double p) { return (const void*)(uintptr_t)p; }; picture(ALB, uint32_t(G.W), SG_TEX_SRGB8_A8, at(G.alb), 4, true, MIPS | aniso()); picture(NOR, uint32_t(G.W), SG_TEX_RGBA8, at(G.nor), 4, true, MIPS | aniso()); picture(SHADE, side, SG_TEX_RGBA8, at(G.shade), 4, false, LINEAR | aniso());
-        photo(NEAR_, r.place->photo[0]); photo(FAR_, r.place->photo[1]); const uint8_t bare[1] = { 0 }; if (G.cover) picture(COVER, uint32_t(G.nCover), SG_TEX_R8, at(G.cover), 1, true, MIPS); else picture(COVER, 1, SG_TEX_R8, bare, 1, false, LINEAR); for (int k = 0; k < 3; k++) { pic[PAVES + k][0] = paves[k]; pic[PAVES + k][1] = MIPS | REPEAT | aniso(); }
+        photo(NEAR_, r.place->photo[0]); photo(FAR_, r.place->photo[1]); const uint8_t bare[1] = { 0 }; if (G.cover) picture(COVER, uint32_t(G.nCover), SG_TEX_R8, at(G.cover), 1, true, MIPS); else picture(COVER, 1, SG_TEX_R8, bare, 1, false, LINEAR); for (int k = 0; k < 4; k++) { pic[PAVES + k][0] = paves[k]; pic[PAVES + k][1] = MIPS | REPEAT | aniso(); }
         soil = game_soilNew(); tell(1080, 1); const double s = num(soil), a = num(A); layer("world.terrain", { s, G.H, G.N, G.half, G.step }); layer("world.patch", { s, num(near) }); layer("world.detail", { s, num(near) }); game_worldIn(home); memcpy(around, game_arOf(), sizeof around); game_worldIn(nullptr); if (G.bed) { double k[6] = {}; if (around[AR_LAKES]) memcpy(k, at(around[AR_LAKES]), sizeof k); layer("world.water", { a, G.bed, k[0], k[1], k[2], k[3], k[4], k[5], num(W) }); } stood(s, a, r); cityUp(s); close_.open(r.place->id, r.tier, caps[0], caps[1]); townUp(*this, s); aloft((Field*)at(G.field), uint32_t(G.seed) + worlds * 7919); flight = 0;
         game_worldIn(home); game_ogLent(); game_worldIn(nullptr); /* (copied) */ for (PhotoBlocks& P : r.place->photo) for (auto& l : P.levels) std::vector<uint8_t>().swap(l);
     }
@@ -175,7 +175,7 @@ static struct Game {
         const auto at = [](double p) { return (const void*)(uintptr_t)p; }; game_worldIn(home); const uintptr_t* port = game_btAir(); const double air_ = port ? double(port[48]) : 0; const double* park[3] = { game_btPark(0), game_btPark(1), game_btPark(2) }; const double quay = num(game_btQuay()), leaps = num(game_btParks(0)), pad = num(game_btPad()), marina = num(game_btMarina()), decks = num(game_btDecks()); game_worldIn(nullptr);
         const auto windy = [&](const char* name, std::initializer_list<double> of, bool low = false, const char* more = nullptr) { layer(name, of, home, more, nullptr, true, low); };
         if (around[AR_OUTER]) { layer("world.tiles.group", { s }, home); layer("farfield", { s }, home); *wx("fogEnd") = (around[AR_REACH] - 1) * around[AR_TILE]; /* (all hazed by there, inside the far land's ragged rim: src/farfield.js) */ }
-        if (around[AR_STREAMS]) layer("world.streams.group", { a, around[AR_STREAMS], 0x5aa7a8, 0xa9a79e }); if (around[AR_FALLS]) layer("world.falls.group", { a, around[AR_FALLS] }); if (around[AR_HOMES]) layer("world.towns.chunks", { s, around[AR_HOMES] }, home); if (around[AR_RIVER]) layer("world.towns.river", { s, around[AR_RIVER], 0x3a5a50 }, home);
+        if (around[AR_STREAMS]) layer("world.streams.group", { a, around[AR_STREAMS], 0x8fa39d, 0xa9a79e }); if (around[AR_FALLS]) layer("world.falls.group", { a, around[AR_FALLS] }); if (around[AR_HOMES]) layer("world.towns.chunks", { s, around[AR_HOMES] }, home); if (around[AR_RIVER]) layer("world.towns.river", { s, around[AR_RIVER], 0x3a5a50 }, home);
         if (air_) for (const char* n : { "airport.ground", "airport.lights", "airport.nameBoard", "airport.fence", "world.papi", "world.rabbit", "world.airfield.signs", "world.airportLOD", "world.parked", "world.radar", "world.beacon", "world.sock" }) windy(n, { s, air_ });
         static const char* const PARK[] = { "stuntPark", "evelJump", "waterPark" }; for (int k = 0; k < 3; k++) if (park[k]) { const std::string board = std::string(k == 2 ? "pictures/stunt-water-" : "pictures/stunt-") + *(const char* const*)(park[k == 1 && park[0] ? 0 : k] + 24) + ".webp"; windy(PARK[k], { s, num(park[k]) }, false, board.c_str()); }
         if (park[1] && leaps != 0) windy("evelJump-chute", { s, leaps, num(park[1]) }); if (pad != 0) windy("world.pad.group", { s, pad }, true); if (marina != 0) windy("world.marina.group", { s, marina }, true); if (quay != 0) windy("world.marina.boats", { s, quay }, true); if (decks != 0) windy("world.helipads.group", { s, decks }, true);

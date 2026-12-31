@@ -8,7 +8,7 @@ import { FACADE_CUT } from './cityShared.js';
 import { mulberry32 } from './noise.js';
 
 const REC = 40, [KEEP, WHOLE] = [1, 2]; // (numbers a building's record has; kern/placeTowns.h TOWN_*)
-const GLASS = 1, THROUGH = 2, IRR = 4, WET = 8, CHALET = 16, STONES = 32, TAGGED = 64, PORCH = 128, STEEPLE = 256; // (kern/village.h RF_*)
+const GLASS = 1, THROUGH = 2, IRR = 4, WET = 8, CHALET = 16, STONES = 32, TAGGED = 64, PORCH = 128, STEEPLE = 256, REAL = 1024; // (kern/village.h RF_*)
 const WALL0 = [0.686, 0.631, 0.552], ROOF0 = [0.144, 0.127, 0.117]; // (what one with no wall or no roof of its own is taken to be made of)
 // a building's own random sequence, seeded from where its middle is (to half a metre); kern/village.h rngOf
 export const buildingRng = (seed, x, z) => mulberry32((Math.imul(Math.round(x * 2), 73856093) ^ Math.imul(Math.round(z * 2), 19349663) ^ Math.imul(seed, 83492791)) >>> 0);
@@ -47,7 +47,7 @@ export class Villages extends SolidsK {
     e = this.at[k] = [f[0], f[1], f[2], f[3], f[4]]; this.own(e, k, no); e.fp = Array.from({ length: n[22] }, (_, i) => [ring[i * 2], ring[i * 2 + 1]]); if (F & THROUGH) e.through = true; e.dk = 'r' + n[24]; e.rng = [[this.chunk(n[23]), n[19], n[20]]]; e.ob = box(5); e.src = n[24];
     if (F & IRR) this.odd(e);
     e.look = { cell: n[31], wall: f[25] < 0 ? WALL0 : [f[25], f[26], f[27]], roof: f[28] < 0 ? ROOF0 : [f[28], f[29], f[30]], glass: !!(F & GLASS) };
-    Object.assign(e, { wet: !!(F & WET), kind: n[33], roof: n[34], rect: f[35], walls: f[36], chalet: !!(F & CHALET), pitch: f[37], rise: f[38], ridge: [f[11], f[12]], overMax: f[39], stones: !!(F & STONES), tagged: !!(F & TAGGED), porch: !!(F & PORCH), steeple: !!(F & STEEPLE) }); return this.live(e); // (what it was built as: tools/test/bldcheck.js)
+    Object.assign(e, { wet: !!(F & WET), kind: n[33], roof: n[34], rect: f[35], walls: f[36], chalet: !!(F & CHALET), pitch: f[37], rise: f[38], ridge: [f[11], f[12]], overMax: f[39], stones: !!(F & STONES), tagged: !!(F & TAGGED), porch: !!(F & PORCH), steeple: !!(F & STEEPLE), real: !!(F & REAL) }); return this.live(e); // (what it was built as: tools/test/bldcheck.js)
   }
   // a square's surface came in: the buildings on it moved up or down onto it
   relayout(b) {

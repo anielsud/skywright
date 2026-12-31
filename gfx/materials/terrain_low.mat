@@ -88,6 +88,7 @@ material {
         { type : sampler2d, name : satFar, format : float, precision : high },
         { type : sampler2d, name : coverTex, format : float, precision : high },
         { type : sampler2d, name : layBits, format : float, precision : high },
+        { type : sampler2d, name : tGrit, format : float, precision : high },
         ${GROUND_PARAMS},
         ${SG_GLOBALS_PARAM}
     ],
@@ -281,6 +282,16 @@ fragment {
         c = realGroundV(c, G.x, G.y, G.z);
 #else
         c = realGroundVR(c, G.x, G.y, G.z, n, vTW, vTW + (getWorldCameraPosition() - getWorldPosition()));
+        /* (a mountain's rock has the grain of the squares' near by (squares_low.mat), and a coarser one over it: seen from kilometres off. Where the photograph is dark with trees, none) */
+        if (materialParams.rockShd.w > 0.0) {
+            float steep = smoothstep(0.2, 0.42, 1.0 - n.y);
+            if (steep > 0.0) { float kx = smoothstep(0.35, 0.65, abs(n.x) / max(abs(n.x) + abs(n.z), 1e-3)); highp vec2 sx = vTW.zy, sz = vTW.xy;
+                highp float off = length(getWorldCameraPosition() - getWorldPosition()); float r1 = 1.0 - smoothstep(700.0, 1000.0, off); vec3 z_ = vec3(0.25), x_ = vec3(0.25); /* (each read only where it shows) */
+                if (kx < 1.0) { if (r1 > 0.0) z_.x = texture(materialParams_tGrit, sz * 0.031).r; z_.y = texture(materialParams_tGrit, sz * 0.0083 + 0.21).b; z_.z = texture(materialParams_tGrit, sz * 0.0021 + 0.43).r; }
+                if (kx > 0.0) { if (r1 > 0.0) x_.x = texture(materialParams_tGrit, sx * 0.031).r; x_.y = texture(materialParams_tGrit, sx * 0.0083 + 0.21).b; x_.z = texture(materialParams_tGrit, sx * 0.0021 + 0.43).r; }
+                vec3 q_ = mix(z_, x_, kx); float a0 = mix(0.25, q_.x, r1), b0 = q_.y, c0 = q_.z;
+                c *= mix(1.0, mix(1.0, a0 * 4.0, 0.7) * mix(1.0, b0 * 4.0, 0.9) * mix(1.0, c0 * 4.0, 0.7), steep * smoothstep(0.03, 0.12, dot(c, vec3(0.3, 0.59, 0.11)))); }
+        }
 #endif
 #else
         vec4 G = variable_vWN;

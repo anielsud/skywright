@@ -7,6 +7,7 @@
 #pragma once
 #include "solids.h"
 #include "world.h"
+#include "realHomes.h"
 #include "people.h"
 #include "fmath.h"
 #include "shapes.h"
@@ -146,7 +147,7 @@ struct Mesh {
 
 // ---- a place's buildings
 struct Rec { float x, base, z, h, r, ob[6], ux, uz, cb[6]; u32 first, n, fp, nfp; i32 chunk, src; float wall[3], roof[3]; i32 cell, flags, kind, shape; float rect, walls, pitch, rise, over; }; // (ob, cb: x, z, ux, uz, hl, hw; cb: its box off the road; flags: RF_*; src: which footprint)
-enum { RF_GLASS = 1, RF_THROUGH = 2, RF_IRR = 4, RF_WET = 8, RF_CHALET = 16, RF_STONES = 32, RF_TAGGED = 64, RF_PORCH = 128, RF_STEEPLE = 256, RF_WHOLE = 512 }; // (WHOLE: a hole in it is a hole in the box: always off a city)
+enum { RF_GLASS = 1, RF_THROUGH = 2, RF_IRR = 4, RF_WET = 8, RF_CHALET = 16, RF_STONES = 32, RF_TAGGED = 64, RF_PORCH = 128, RF_STEEPLE = 256, RF_WHOLE = 512, RF_REAL = 1024 }; // (WHOLE: a hole in it is a hole in the box: always off a city; REAL: as it was surveyed, chalets.h)
 static_assert(sizeof(Rec) == 160 || sizeof(void*) > 4);
 struct Block { i32 i, j, first, n, built; }; // (a chunk: its key, its footprints in `order`)
 struct Pier { double width; i32 area, first, n; };
@@ -155,7 +156,7 @@ struct Piece { i16* pos; i8* tan; u16 *uv, *ix; u8 *col, *atl; double* parts; i3
 static_assert(__builtin_offsetof(Piece, box) == 56 || sizeof(void*) > 4);
 struct Village {
   const i16* head; const u32* start; const i32* pts; /* (the place's: placeData.h Houses) */ i32 nB; double chunk, wl, minA, seed0; i32 style, low; double lodge[8][3]; i32 nLodge; vil::Roads roads; double* segs; Solids* S;
-  Row<Pier> piers; Row<Span> spans; const double* ppts; double* mid; u8* off; Row<Block> blocks; Row<i32> order, out; Row<Rec> recs; Row<double> fps; Mesh M; i32 cur, at, rec0, st[20]; Piece P; u32 packed; u8* lvl; const u32 *foot, *feet; i32 nFeet; // (foot: the houses whose ground is known beforehand, ascending, feet: its lowest and highest, two doubles each: roadside.h)
+  Row<Pier> piers; Row<Span> spans; const double* ppts; double* mid; u8* off; Row<Block> blocks; Row<i32> order, out; Row<Rec> recs; Row<double> fps; Mesh M; i32 cur, at, rec0, st[20]; Piece P; u32 packed; u8* lvl; const RealHomes* real; /* (its houses as they were surveyed, or none) */ const u32 *foot, *feet; i32 nFeet; // (foot: the houses whose ground is known beforehand, ascending, feet: its lowest and highest, two doubles each: roadside.h)
   enum { S_N, S_ROOF, S_TIER = 7, S_BALC, S_PORCH, S_WALK, S_STEEP, S_CUT, S_DROP, S_THROUGH, S_FLAT, S_IRR };
   Ring ringOf(int i) { const u32 a = start[i], n = start[i + 1] - a; Ring R = {mk<Pt>(T, n + 1), (int)n}; for (u32 k = 0; k < n; k++) R.p[k] = {pts[(a + k) * 2] / 10.0, pts[(a + k) * 2 + 1] / 10.0}; return R; }
   static void middle(Ring P, double& cx, double& cz, double& ar) { cx = cz = ar = 0; for (int k = 0; k < P.n; k++) { const Pt &a = P.p[k], &c = P.p[k + 1 == P.n ? 0 : k + 1]; cx += a.x; cz += a.z; ar += a.x * c.z - c.x * a.z; } cx /= P.n; cz /= P.n; ar *= 0.5; }
@@ -192,7 +193,7 @@ struct Village {
   NI void house(int src) {
     const i16* H = head + src * 6; const int kind = H[0] / 100, rsTag = H[3] / 100; const double hTag = H[1] / 100.0, lv = H[2] / 100.0, rhTag = H[4] / 100.0, minH = H[5] / 100.0; Ring P = ringOf(src); double cx, cz, ar; middle(P, cx, cz, ar); Rnd r = rngOf(seed0, cx, cz);
     const bool trop = style == 1, rustic = style == 2, alpine = !style; Obb O = obb(P); if (!O.ok) return; const double A = ab(ar), rect = A / hi(1, O.ar); double g0, g1; stands(src, P, g0, g1);
-    const bool wet = trop && (kind == 7 || g0 < wl + 0.2); if (wet ? A > 900 || g0 < wl - 15 : g0 < wl - 2) return; const double base = wet ? wl + DECK : g0 - 0.6;
+    const bool wet = trop && (kind == 7 || g0 < wl + 0.2); if (wet ? A > 900 || g0 < wl - 15 : g0 < wl - 2) return; if (const RealHomes::House* h = real && real->on && alpine ? real->of(src) : 0) if (surveyed(*real, *h, src, kind, P, O, cx, cz, ar, g0, g1)) return; const double base = wet ? wl + DECK : g0 - 0.6;
     // ---- its roof: 0 flat, 1 gable, 2 hip, 5 a gable cut to the footprint. Gables and hips span its rectangle: only where it nearly is one
     bool boxy = rect >= 0.9; for (int q = 0; boxy && q < 16; q++) { static const double Q[16][2] = {{-1, -1}, {-1, -0.5}, {-1, 0}, {-1, 0.5}, {-1, 1}, {-0.5, -1}, {-0.5, 1}, {0, -1}, {0, 1}, {0.5, -1}, {0.5, 1}, {1, -1}, {1, -0.5}, {1, 0}, {1, 0.5}, {1, 1}}; const double a = Q[q][0] * O.hl, b = Q[q][1] * O.hw; if (outside(P, O.ox + O.ux * a - O.uz * b, O.oz + O.uz * a + O.ux * b) > 0.6) boxy = false; }
     const bool big = A > 450, small = A < 35; int roof = rsTag == 4 ? 1 : rsTag == 3 ? 2 : rsTag; if (roof < 0) roof = ((kind == 4 || kind == 6) && A > 350) || (trop && kind == 1 && big) ? 0 : 1; if (alpine && roof == 0 && kind != 4) roof = 1; if (!alpine && roof != 0 && O.hw > 16 && kind != 3 && !(rustic && (kind == 1 || kind == 5))) roof = 0;
@@ -207,7 +208,7 @@ struct Village {
       if (hTag > 0 && hTag - minH < walls + rise) rise = hi(0, hTag - minH - walls); eave = wet ? walls : (g0 + g1) / 2 + minH + walls - base; }; heights();
     // ---- its walls and colours, by the place
     const double hAbs = (g0 + g1) / 2; bool chalet = false, motel = false; int wc = 0, wcol = 0, rc = 0, rcol = 0; auto one = [&](const int* p, int n) { return p[ti(r() * n)]; };
-    static const int PLASTER[7] = {0xf2ece0, 0xe8dcc4, 0xefe2c8, 0xdcd0b8, 0xe6dccc, 0xd8d4c8, 0xf0e8d8}, WOODS[4] = {0xffffff, 0xf0e0c8, 0xd8b898, 0xc8a080}, TILE[5] = {0x7a5444, 0x6e4a3c, 0x845a48, 0x664436, 0x8a6250}, GREY[4] = {0x6a6c70, 0x5a5c62, 0x7a7266, 0x666058}, SHING[5] = {0x6e6254, 0x5e544a, 0x7a6c5c, 0x645c54, 0x84786a},
+    static const int PLASTER[7] = {0xf2ece0, 0xe8dcc4, 0xefe2c8, 0xdcd0b8, 0xe6dccc, 0xd8d4c8, 0xf0e8d8}, WOODS[4] = {0x9c6642, 0x7a5238, 0xa8998a, 0xc48a58}, TILE[5] = {0x7a5444, 0x6e4a3c, 0x845a48, 0x664436, 0x8a6250}, GREY[4] = {0x6a6c70, 0x5a5c62, 0x7a7266, 0x666058}, SHING[5] = {0x6e6254, 0x5e544a, 0x7a6c5c, 0x645c54, 0x84786a},
       TWALL[8] = {0xf6f2e8, 0xf2ead6, 0xe6efe2, 0xf4dcc8, 0xd8eaee, 0xf6e6b8, 0xffffff, 0xe8d8c0}, TWOOD[4] = {0xfff0dc, 0xf4e0c4, 0xffffff, 0xe8d0b0}, TMETAL[8] = {0xa8442e, 0x8e3a2a, 0x3f6e52, 0x3d5f86, 0xc8c8c4, 0xb8b4aa, 0x5a7a8a, 0x7a2e2a}, THATCH[5] = {0xc8b494, 0xb8a282, 0xd8c49e, 0xa8947a, 0xe6cc96},
       RLOG[5] = {0xd8b898, 0xc8a07c, 0xe8c8a8, 0xb88c68, 0xf0d8bc}, STUCCO[5] = {0xd8b896, 0xc8a07a, 0xe0c8a8, 0xbc9474, 0xd4ae8c}, RMETAL[6] = {0x3f5e48, 0x4a6a4a, 0x56704e, 0x35503e, 0x6a4e3a, 0x5a4232}, RSHING[3] = {0x6a5444, 0x5a463a, 0x7a6250};
     if (trop) {
@@ -264,10 +265,16 @@ struct Village {
     if (wet) stilts(ox, oz, ux, uz, hl, hw, base); M.lyOff = 0;
     st[S_N]++; st[S_ROOF + roof]++; if (chalet && wc == V_CHALET) st[S_TIER]++; if (porch) st[S_PORCH]++; if (walkK >= 0) st[S_WALK]++; if (steeple) st[S_STEEP]++;
     // ---- what's solid, and what destruction.js knows it by
-    Rec R = {}; R.x = cx; R.base = base; R.z = cz; R.h = eave + rise; R.r = sqr(ab(ar) / PI); const Box b = irr ? Box{ox, oz, ux, uz, hl + FOOT_OUT, hw + FOOT_OUT, 0} : cb; auto put = [](float* o, const Box& q) { o[0] = q.x; o[1] = q.z; o[2] = q.ux; o[3] = q.uz; o[4] = q.hl; o[5] = q.hw; }; put(R.ob, b); put(R.cb, cb); R.ux = ux; R.uz = uz; R.first = n0; R.n = M.n - n0; R.fp = fps.n; R.nfp = n; for (int k = 0; k < n; k++) { fps.push(P.p[k].x); fps.push(P.p[k].z); } fps.push(ux); fps.push(uz);
-    R.chunk = cur; R.src = src; made(R); R.flags |= (sb.through ? RF_THROUGH : 0) | (irr ? RF_IRR : 0) | (wet ? RF_WET : 0) | (chalet ? RF_CHALET : 0) | (rc == V_STONES ? RF_STONES : 0) | (hTag > 0 || lv > 0 ? RF_TAGGED : 0) | (porch || walkK >= 0 ? RF_PORCH : 0) | (steeple ? RF_STEEPLE : 0); R.kind = kind; R.shape = roof; R.rect = rect; R.walls = walls; R.pitch = roof == 0 ? 0 : rise / hi(0.1, hw); R.rise = rise; R.over = h2(chalet ? 1.2 : 0.6, overZ >= 0 ? overZ : chalet ? 1.2 : 0.6);
-    const double q[6] = {b.x, b.z, b.ux, b.uz, b.hl, b.hw}; S->add(q, base, base + R.h, 0, src, irr, 0, recs.n); recs.push(R);
+    Rec R = {}; const Box b = solidOf(R, P, cx, cz, ar, {ox, oz, ux, uz, hl, hw, 0}, cb, irr, base, eave + rise, n0, src); R.flags |= (sb.through ? RF_THROUGH : 0) | (irr ? RF_IRR : 0) | (wet ? RF_WET : 0) | (chalet ? RF_CHALET : 0) | (rc == V_STONES ? RF_STONES : 0) | (hTag > 0 || lv > 0 ? RF_TAGGED : 0) | (porch || walkK >= 0 ? RF_PORCH : 0) | (steeple ? RF_STEEPLE : 0);
+    R.kind = kind; R.shape = roof; R.rect = rect; R.walls = walls; R.pitch = roof == 0 ? 0 : rise / hi(0.1, hw); R.rise = rise; R.over = h2(chalet ? 1.2 : 0.6, overZ >= 0 ? overZ : chalet ? 1.2 : 0.6); keepSolid(R, b, irr);
   }
+  // its record: where it stands and its boxes (cb: its box off the road), and what it is made of. -> the box it is solid as
+  Box solidOf(Rec& R, Ring P, double cx, double cz, double ar, const Box& own, const Box& cb, bool irr, double base, double h, u32 n0, int src) {
+    R.x = cx; R.base = base; R.z = cz; R.h = h; R.r = sqr(ab(ar) / PI); const Box b = irr ? Box{own.x, own.z, own.ux, own.uz, own.hl + FOOT_OUT, own.hw + FOOT_OUT, 0} : cb; auto put = [](float* o, const Box& q) { o[0] = q.x; o[1] = q.z; o[2] = q.ux; o[3] = q.uz; o[4] = q.hl; o[5] = q.hw; }; put(R.ob, b); put(R.cb, cb);
+    R.ux = own.ux; R.uz = own.uz; R.first = n0; R.n = M.n - n0; R.fp = fps.n; R.nfp = P.n; for (int k = 0; k < P.n; k++) { fps.push(P.p[k].x); fps.push(P.p[k].z); } fps.push(own.ux); fps.push(own.uz); R.chunk = cur; R.src = src; made(R); return b;
+  }
+  void keepSolid(const Rec& R, const Box& b, bool irr) { const double q[6] = {b.x, b.z, b.ux, b.uz, b.hl, b.hw}; S->add(q, R.base, (double)R.base + R.h, 0, R.src, irr, 0, recs.n); recs.push(R); }
+#include "chalets.h"
   // what a building's made of, from its vertices: its walls' code (most of them), its walls' and roof's colours, glass
   void made(Rec& R) {
     u32 cnt[64] = {0}, nw = 0, nr = 0, glass = 0; double w[3] = {0, 0, 0}, f[3] = {0, 0, 0}; int order_[64], no = 0; for (u32 i = R.first; i < R.first + R.n; i += 4) { const int ny = M.nor[i * 3 + 1], c = M.atl[i * 4] & 63; const u8* C = M.col + i * 3; if (ny > -40 && ny < 40) { for (int k = 0; k < 3; k++) w[k] += C[k] / 255.0; nw++; if (!cnt[c]++) order_[no++] = c; glass += c == V_GLASS_; } else if (ny > 40) { for (int k = 0; k < 3; k++) f[k] += C[k] / 255.0; nr++; } }
