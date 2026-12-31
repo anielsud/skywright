@@ -1,17 +1,19 @@
 // Flora's atlas regions and its biomes' plants: plain data, no three.js.
 
-export const AT = 2048; // foliage atlas layout size (the 1024 version is the same layout scaled)
-// atlas regions in AT pixels -- mirrored in tools/flora/build_atlas.py (REG)
+export const AT = 2048, AH = 3072; // foliage atlas layout size (the 1024 version is the same layout scaled)
+// atlas regions in AT pixels -- mirrored in tools/flora/build_atlas.py and boughs.py (REG)
 export const REG = {
   spray: [0, 0, 1024, 512], broad: [1024, 0, 512, 512], birch: [1536, 0, 512, 512],
   frond: [0, 512, 1024, 512], tropic: [1024, 512, 512, 512], fern: [1536, 512, 512, 512],
   grass: [0, 1024, 1024, 256], flower: [0, 1280, 512, 256], scrub: [512, 1280, 512, 256],
   bark: [1024, 1024, 512, 512], birchbark: [1536, 1024, 256, 512], pine: [0, 1536, 1024, 512],
   juniper: [1024, 1536, 512, 512], white: [1984, 1984, 64, 64],
+  // whole branches, a leaf as large as it is (tools/flora/boughs.py, #1013)
+  locust: [0, 2048, 512, 448], lobed: [512, 2048, 512, 512], oval: [1024, 2048, 512, 512], oak: [1536, 2048, 512, 512],
 };
 // [u0, v0, u1, v1]; the texture is not flipped, so v0 is the top row of the region
-export const UV = Object.fromEntries(Object.entries(REG).map(([k, [x, y, w, h]]) => [k, [(x + 2) / AT, (y + 2) / AT, (x + w - 2) / AT, (y + h - 2) / AT]]));
-UV.whiteP = [(1984 + 32) / AT, (1984 + 32) / AT];
+export const UV = Object.fromEntries(Object.entries(REG).map(([k, [x, y, w, h]]) => [k, [(x + 2) / AT, (y + 2) / AH, (x + w - 2) / AT, (y + h - 2) / AH]]));
+UV.whiteP = [(1984 + 32) / AT, (1984 + 32) / AH];
 
 // The plants of a biome, in the order kern/woods.h has where each grows (its city, alpine, islands, rim, desert: add or move one
 // here and there together; NGROW). kind: what addTrees({kind}) maps to.

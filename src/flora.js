@@ -28,7 +28,7 @@ import { GroveK, LawnK } from './groveK.js';
 import { WorldK, noWorld, ASK } from './worldK.js';
 import { putIn } from './kernMod.js';
 import { textAt } from './placeK.js';
-import { AT, REG } from './floraBiome.js';
+import { AH, AT, REG } from './floraBiome.js';
 import './plantModels.js'; // (their file fetched)
 import { Lanes } from './pool.js';
 import { CELLS } from './jobsK.js';
@@ -48,12 +48,13 @@ function foliageAtlas(size) {
   tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.anisotropy = 8;
   const A = (ATLASES[size] = { tex, ready: false });
   if (typeof Image === 'undefined') return A;
-  const img = new Image(); img.decoding = 'async';
+  const img = new Image(), url = new URL(`../assets/flora/foliage_${size}.webp`, import.meta.url).href; let again = false; img.decoding = 'async';
   /* (unpacked away from the page, its leaves' clear edges as they are: handed over as an image it was unpacked again, on the page, at its upload) */
   const have = (im) => { tex.image = im; tex.needsUpdate = true; A.ready = true; };
-  img.onload = () => { if (typeof createImageBitmap !== 'function') have(img); else createImageBitmap(img, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).then(have, () => have(img)); };
+  /* (asked for before the launch's download is in, it can be the last release's: one of another shape is fetched again, straight from the network; its leaves are elsewhere) */
+  img.onload = () => { if (!again && img.naturalWidth * AH !== img.naturalHeight * AT) { again = true; img.src = `${url}?sky-dl=1`; return; } if (typeof createImageBitmap !== 'function') have(img); else createImageBitmap(img, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).then(have, () => have(img)); };
   img.onerror = () => { tex.image = fallbackAtlas(); tex.needsUpdate = true; A.ready = true; };
-  img.src = new URL(`../assets/flora/foliage_${size}.webp`, import.meta.url).href;
+  img.src = url;
   return A;
 }
 // started by main.js while the hangar is being built, so the picture is decoded long before the first flight starts
@@ -61,7 +62,7 @@ function foliageAtlas(size) {
 export const preloadFoliage = () => foliageAtlas(typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
 // if the atlas can't be loaded (offline before it was ever cached): blotchy silhouettes, so trees still read as trees
 function fallbackAtlas() {
-  const S = 512, k = S / AT, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const S = 512, k = S / AT, cv = document.createElement('canvas'); cv.width = S; cv.height = S * AH / AT;
   const g = cv.getContext('2d'), r = mulberry32(7);
   for (const [name, [x, y, w, h]] of Object.entries(REG)) {
     const bark = name.includes('bark'), col = name === 'white' ? '#fff' : name === 'birchbark' ? '#ddd8cc' : bark ? '#5a4a3c' : '#4d6b2e';
