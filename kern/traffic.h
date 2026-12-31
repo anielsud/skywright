@@ -32,7 +32,8 @@ struct Lane {
 struct Bird { V3 p, v; double phase, alive; }; struct Flock { V3 c; double heading, t, gull, i0, i1; };
 struct Out { float* R; i32 n, cap, was, dirty, ver, pad; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour; b: a box round their places; ver: another number each time they change)
 struct Parked { double x, y, z, s, c, type, r, g, b, sq, key; }; // (sq: 1 + the square whose car park it stands in, 0: none; key: which bay)
-static const u32 DRIVEN = 0x1df; // sedan, hatch, compact, suv, wagon, coupe, sport, pickup (which of cars.h's types someone can get into while they are parked, a bit each: roadcar.h has their designs)
+static const u32 DRIVEN = 0x3fffff; // all but the airport's carts (which of cars.h's types someone can get into, a bit each: roadcar.h has their designs)
+static const int ROLLING = 1 << 20; // (one of the moving cars, by number, among the parked ones': afoot.h pick)
 struct Bump { void* p; Bump* more; }; struct Road;
 
 static const double SIM = 10, FAR = 4, MASS = 0.1, BOUNCE = 0.25, ROLL_DECEL = 4, SLIDE_DECEL = 8, SPIN_DECEL = 2.5, KNOCK_V = 2.5, PARK_MOVE = 10, BIRD_FAR = 2000;
@@ -40,7 +41,7 @@ static inline double modd(double a, double b) { if (a >= 0 && a < b) return a; w
 static inline double sgn0(double x) { return x > 0 ? 1 : x < 0 ? -1 : 0; }
 
 // (lanes by number: 0 the apron's loop, the new roads' from WAY0 on)
-static const int WAY0 = 1 << 20; struct Lanes { Lane *a, **b; Lane*& operator[](int i) { return i < WAY0 ? a : b[i - WAY0]; } };
+static const int WAY0 = 1 << 20; struct Lanes { Lane *a, **b; Lane*& operator[](int i) { return i < WAY0 ? a : b[i - WAY0]; } Lane* at(int i) const { return i < WAY0 ? a : b[i - WAY0]; } };
 struct Street {
   Bump* mem; char *at, *end; // (what lasts as long as the traffic: let go together)
   Car* C; i32 nc, nMove; Model* M; i32 nm, city; double drawDist, d1, d2; // (cars: the moving ones first, then the towed carts)
@@ -48,7 +49,7 @@ struct Street {
   double T, simAcc, camx, camy, camz, stop; double streamAcc; bool fresh; i32 frame, cam, night, stepped;
   i32 *nearL, nNear, cNear, *far, nFar, *near_, nNr, *loose, nLoose, *moves, nMv, *close;
   Parked* P; i32 nP, *sel, *sLod, nSel, capSel, pDirty, pAny; double pax, pay, paz;
-  Out* out; i32 nOut; float *lp, *lc; i32 nLamp;
+  Out* out; i32 nOut; float *lp, *lc; i32 nLamp; double left[4]; i32 waits, waitsAt; double waited; // (left: the other vehicle of yours that stands about, x, y, z and how wide, 0: none; waits: the car someone on foot is at the door of, when that was, and how long it has waited)
   V3 box[8]; double boxId, boxN;
   struct Shoved { Car c; int i; } shoved[12]; i32 nShoved; // (parked cars someone has driven into, while they slide)
   // a city's car parks (lots.h): its squares near the camera have their cars among the parked ones (lotSq: which squares; gone: bays someone took the car out of); of: a type's number here (cars.h's, -1: none here)
@@ -244,7 +245,7 @@ struct Street {
       shovedBy(you, nx * push, nz * push); w[0] += nx * push; w[2] += nz * push; w[3] = w[0]; w[4] = w[2];
     }
     // what is in the way: you, your vehicle, the knocked cars
-    double ob[8 + 4 * 32]; int no = 0; auto add = [&](double x, double y, double z, double r) { if (no < 34) { double* o = ob + no++ * 4; o[0] = x; o[1] = y; o[2] = z; o[3] = r; } }; if (w) add(w[3], w[1], w[4], 0.5); if (A) add(cx, ay, cz, lo(6, pr * 0.75)); for (int k = 0; k < nLoose; k++) { const Car& c = C[loose[k]]; add(c.px, c.py, c.pz, hi(mod(c).W * 0.5, mod(c).L * 0.35)); }
+    double ob[8 + 4 * 32]; int no = 0; auto add = [&](double x, double y, double z, double r) { if (no < 34) { double* o = ob + no++ * 4; o[0] = x; o[1] = y; o[2] = z; o[3] = r; } }; if (w) add(w[3], w[1], w[4], 0.5); if (A) add(cx, ay, cz, lo(6, pr * 0.75)); if (left[3] > 0) add(left[0], left[1], left[2], left[3]); for (int k = 0; k < nLoose; k++) { const Car& c = C[loose[k]]; add(c.px, c.py, c.pz, hi(mod(c).W * 0.5, mod(c).L * 0.35)); }
     if (no) for (int k = 0; k < n; k++) { Car& c = C[close[k]]; if (c.loose) continue; const double hw = mod(c).W * 0.5, hl = mod(c).L * 0.5; double g = INF; for (int i = 0; i < no; i++) { const double* o = ob + i * 4; if (ab(o[1] - c.py) > 4) continue; const double dx = o[0] - c.px, dz = o[2] - c.pz, al = dx * c.hx + dz * c.hz; if (al <= 0 || al > 40) continue; if (ab(dx * c.hz - dz * c.hx) < hw + o[3] + 0.3) g = lo(g, al - hl - o[3]); } if (g < INF) { c.stopFor = g; c.stopAt = frame; } }
     FL.O[0] = bump; FL.O[1] = down;
   }
@@ -254,6 +255,24 @@ struct Street {
   void bars(V3 f, Walker* you) const { for (int i = 0; i < nP; i++) { const Parked& q = P[i]; if (ab(q.x - f.x) > 8 || ab(q.z - f.z) > 8 || !(off(q, f) < 0.3)) continue; const Model& m = M[(int)q.type]; double nx, nz, push; if (outOf(q.x, q.z, q.s, q.c, m.L * 0.5, m.W * 0.5, f.x, f.z, 0.3, true, nx, nz, push)) { shovedBy(you, nx * push, nz * push); f.x += nx * push; f.z += nz * push; } } }
   int parkedBy(V3 f, V3 ahead, double r, double& d) const {
     int at = -1; double best = INF; for (int i = 0; i < nP; i++) { const Parked& q = P[i]; if (ab(q.x - f.x) > 8 || ab(q.z - f.z) > 8 || !(DRIVEN >> kinds[(int)q.type] & 1)) continue; const double k = off(q, f), l = k + (ahead.x * (q.x - f.x) + ahead.z * (q.z - f.z) < 0 ? 1.5 : 0); if (k < r && l < best) { best = l; d = k; at = i; } } return at;
+  }
+  // the same of those on the road (#875: nobody drives them, they go round by themselves): the nearest that goes slowly enough to be got into; it waits a while for whoever is at its door
+  int rollingBy(V3 f, V3 ahead, double r, double& d) const {
+    int at = -1; double best = INF; const auto one = [&](int ci) { const Car& c = C[ci]; if (c.thin > 0 || ci >= nMove || ab(c.px - f.x) > 12 || ab(c.pz - f.z) > 12 || !(DRIVEN >> kinds[(int)c.type] & 1) || (c.loose ? hyp2(c.vx, c.vz) : c.v) > 2) return; const Parked q = asParked(c); const double k = off(q, f), l = k + (ahead.x * (q.x - f.x) + ahead.z * (q.z - f.z) < 0 ? 1.5 : 0); if (k < r && l < best) { best = l; d = k; at = ci; } };
+    for (int k = 0; k < nNear; k++) { const Lane& L = *lanes.at(nearL[k]); for (int j = 0; j < L.nq; j++) one(L.q[j]); } for (int k = 0; k < nLoose; k++) one(loose[k]); return at;
+  }
+  void awaits(int ci, double dt) { if (waits != ci || waitsAt < frame - 30) waited = 0; waits = ci; waitsAt = frame; if ((waited += dt) < 12) { C[ci].stopFor = 0; C[ci].stopAt = frame; } }
+  static Parked asParked(const Car& c) { return {c.px, c.py, c.pz, -c.hx, -c.hz, c.type, c.r, c.g, c.b, 0, 0}; }
+  // one of them gone from the road, for someone to drive (what the airport's tug towed stays where it is) -> as it stood
+  Parked unroll(int ci) {
+    Car& c = C[ci]; const Parked q = asParked(c); for (int k = nLoose; k--;) if (loose[k] == ci) { for (int j = k; j + 1 < nLoose; j++) loose[j] = loose[j + 1]; nLoose--; } int n = 0; for (int k = 0; k < nNr; k++) if (near_[k] != ci) near_[n++] = near_[k]; nNr = n; for (int k = n = 0; k < nFar; k++) if (far[k] != ci) far[n++] = far[k]; nFar = n;
+    if (pooled(ci)) { retire(ci); return q; } for (int j = 0; j < (int)c.tow; j++) { const Car& t = C[(int)c.cart0 + j]; const double h = hyp2(t.fx, t.fz); if (h > 0) park({t.gx, t.gy, t.gz, -t.fx / h, -t.fz / h, t.type, t.r, t.g, t.b, 0, 0}); } c.tow = c.loose = 0; if (c.path >= 0) quit((int)c.path, ci); c.path = c.home = -1; return q;
+  }
+  // is there a street's lane within 3 m of there
+  bool onLane(V3 p) { for (int i = first; i >= 0; i = lanes[i]->next) { Lane& L = *lanes[i]; if (!L.pt || hyp2(L.cx - p.x, L.cz - p.z) > L.r + 4) continue; const ways::Head& h = headOf(L); for (int k = 0; k + 1 < L.n; k++) { const double ax = h.px(L.pt[k]), az = h.pz(L.pt[k]), bx = h.px(L.pt[k + 1]) - ax, bz = h.pz(L.pt[k + 1]) - az, t = clampd(((p.x - ax) * bx + (p.z - az) * bz) / hi(1e-6, bx * bx + bz * bz), 0, 1); if (hyp2(ax + bx * t - p.x, az + bz * t - p.z) < 3 && ab(h.py(L.pt[k]) - p.y) < 3) return true; } } return false; }
+  // a car left standing on the road: one of the traffic's that has stopped, which the others stop behind and which goes when nobody looks; false: there's none to spare
+  bool stray(const Parked& q) {
+    int k = nIdle; while (k-- && C[idle[k]].type != q.type) {} if (k < 0) return false; const int ci = idle[k]; idle[k] = idle[--nIdle]; Car& c = C[ci]; c.px = q.x; c.py = q.y; c.pz = q.z; c.hx = -q.s; c.hz = -q.c; c.r = q.r; c.g = q.g; c.b = q.b; c.at = frame; c.path = c.home = -1; c.next = c.nx1 = c.nx2 = -2; c.from = -1; c.v = c.vx = c.vz = c.w = c.t = c.still = c.thin = c.halt = c.jw = 0; c.brake = 0; c.yaw = jatan2(q.s, q.c); c.loose = 1; loose[nLoose++] = ci; return true;
   }
   // those that were driven into, on their way
   void slides(double dt) { for (int k = nShoved; k--;) { Shoved& q = shoved[k]; Car& c = q.c; slide(c, dt); Parked& p = P[q.i]; p.x = c.px; p.y = c.py + 0.01; p.z = c.pz; p.s = -c.hx; p.c = -c.hz; pDirty = 1; c.still = hyp2(c.vx, c.vz) < 0.05 && ab(c.w) < 0.05 ? c.still + dt : 0; if (c.still > 0.3) shoved[k] = shoved[--nShoved]; } }

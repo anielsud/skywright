@@ -231,11 +231,11 @@ export function making(G, run) {
     const { play } = F; board(F, r); if (r.play !== play) { F.play.t = play.t; F.play.look().out[8] = play.look().out[8]; } /* (the flight's own clock goes on) */
     F.left = left && { ...left, awake: 8, rests(dt, env) { if (this.awake > 0) { this.awake -= dt; this.ac.mimic(dt, env, false); } } }; /* (its propellers and wheels come to rest) */ r.ac.viewQ = flightCam.quaternion; r.round.boards(left?.ac); net.game?.wears(r.ac);
   }
-  // the parked car in reach taken: a vehicle of its own where it stood, made behind the black screen
+  // the car in reach taken, a parked one or one on the road: a vehicle of its own where it stood, made behind the black screen
   let taking = 0;
   async function take() {
     const F = run.F, mine = ++taking, S = F.traffic.vehicles.K.S, { E } = noWorld(), at = E.rcTake(S, run.n.pick) >>> 0; if (!at) { run.rides(false, '', IN); return; }
-    const [type, x, y, z, yaw, color, ...rows] = new Float64Array(E.memory.buffer, at, 31), b = new Uint8Array(E.memory.buffer, E.rcNames(type) >>> 0), name = String.fromCharCode(...b.subarray(0, b.indexOf(0))), design = carDesign(name, color, Array.from({ length: 5 }, (_, k) => rows.slice(k * 5, k * 5 + 5)));
+    const [type, x, y, z, yaw, color, n, ...rows] = new Float64Array(E.memory.buffer, at, 7 + 9 * 5), b = new Uint8Array(E.memory.buffer, E.rcNames(type) >>> 0), name = String.fromCharCode(...b.subarray(0, b.indexOf(0))), design = carDesign(name, color, Array.from({ length: n }, (_, k) => rows.slice(k * 5, k * 5 + 5)));
     let ac = null; try {
       if (!STREET.includes(name)) throw new Error(`no such car: ${name}`); await picturesReady(design); if (run.F !== F || mine !== taking) return;
       ac = new Aircraft(design, REALISM[F.cfg.realism]); void ac.stations; F.scene.add(ac.root); const r = dressed(ac, analyze(design), F.world, F.effects); r.car = type * 2 ** 24 + color; ac.spawn(F.env, new THREE.Vector3(x, y, z), yaw, { on: y });

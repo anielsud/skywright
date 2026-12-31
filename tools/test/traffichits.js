@@ -6,6 +6,7 @@
 //   brake     a car coming down its lane towards the walker standing in the road stops short of him
 //   parked    a car parked at the islands driven into: shoved, it comes to rest, none of them lost
 //   taken     one of each kind of car that can be got into (kern/roadcar.h): it stands as high as it stood parked, sets off, takes a bend on its wheels, and stops
+//   rolling   a car on its way stops for someone in the road, waits while they are at its door, and is theirs; left standing on the road it is one of the traffic's again, which the next one stops behind
 //   lots      New York's car parks (kern/lots.h) fill round you: their cars stand on the ground, clear of buildings, the airport and each other; the same ones each time you come back, but for the one you took; none stay behind you
 //   knocked   the walker steps out right in front of a car too close to stop: he's knocked over (the car's speed in
 //             him), tumbles, lies a moment and gets back up on his feet, on the ground and out of any building; the car
@@ -14,7 +15,7 @@ import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
 
 export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'kern/cars.h', 'kern/lots.h', 'assets/real/nyc/lots.bin.gz', 'src/walker.js', 'kern/afoot.h', 'tools/test/traffichits.js'], headless: true };
-export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }, { id: 'islands shove a parked car', kind: 'parked', world: 'islands', cost: 3 }, { id: 'islands every kind of parked car driven', kind: 'taken', world: 'islands', cost: 4 }, { id: 'nyc car parks', kind: 'lots', world: 'nyc', cost: 5 }]; }
+export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }, { id: 'islands shove a parked car', kind: 'parked', world: 'islands', cost: 3 }, { id: 'islands every kind of parked car driven', kind: 'taken', world: 'islands', cost: 4 }, { id: 'nyc a moving car taken', kind: 'rolling', world: 'nyc', cost: 5 }, { id: 'nyc car parks', kind: 'lots', world: 'nyc', cost: 5 }]; }
 
 const DT = 1 / 60;
 // a lane near Times Square to test on: long and straight for `need` m, on open street (no building within 2.5 m of it),
@@ -60,11 +61,12 @@ async function parked(add, ctx) {
 async function taken(add) {
   const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('islands'), { Vehicles } = await import('../../src/vehicles.js'), { Aircraft, REALISM } = await import('../../src/aircraft.js'), { ROAD_CARS } = await import('../../src/vehicleParts.js'), { STREET, carDesign } = await import('../../src/roadCar.js'), { flat, steps } = await import('./node/scenes.mjs'); W.reset();
   const V = new Vehicles(new Stage(), W); V.disposed = true; const { E, S } = V.K, on = (o) => ({ controls: () => o }), seen = new Set(), quick = {}; add('taken: a design for each car cut from the traffic', Object.keys(ROAD_CARS).join() === STREET.join(), STREET.join());
-  for (let i = 0; i < V.K.nParked;) { const p = E.rcTake(S, i) >>> 0; if (!p) { i++; continue; } /* (gone from the street: the next has its number) */ const v = Float64Array.from(new Float64Array(E.memory.buffer, p, 6 + 25)), car = (() => { const b = new Uint8Array(E.memory.buffer), a = E.rcNames(v[0]) >>> 0; let t = ''; for (let k = a; b[k]; k++) t += String.fromCharCode(b[k]); return t; })(); if (seen.has(car)) continue; seen.add(car);
-    const env = flat(), ac = new Aircraft(carDesign(car, v[5], Array.from({ length: 5 }, (_, k) => [...v.subarray(6 + k * 5, 11 + k * 5)])), REALISM.pilot), go = () => Math.hypot(ac.v.x, ac.v.z); ac.spawn(env, new THREE.Vector3(), 0); steps(ac, env, 3); const high = ac.x.y - ac.com.y, still = go();
+  const nameOf = (type) => { const b = new Uint8Array(E.memory.buffer), a = E.rcNames(type) >>> 0; let t = ''; for (let k = a; b[k]; k++) t += String.fromCharCode(b[k]); return t; }, HEAVY = ['garbage', 'firetruck', 'citybus', 'schoolbus', 'tanker', 'ambulance', 'towtruck', 'utility', 'tug'];
+  for (let type = 0; type < 23; type++) { const p = E.rcOne(type) >>> 0; if (!p) continue; const v = Float64Array.from(new Float64Array(E.memory.buffer, p, 7 + 45)), car = nameOf(type), n = v[6], big = HEAVY.includes(car); seen.add(car);
+    const env = flat(), ac = new Aircraft(carDesign(car, v[5], Array.from({ length: n }, (_, k) => [...v.subarray(7 + k * 5, 12 + k * 5)])), REALISM.pilot), go = () => Math.hypot(ac.v.x, ac.v.z); ac.spawn(env, new THREE.Vector3(), 0); steps(ac, env, 3); const high = ac.x.y - ac.com.y, still = go();
     ac.engineRunning = true; steps(ac, env, 5, on({ throttle: 1 })); const at5 = quick[car] = +go().toFixed(1), f0 = Math.atan2(ac.v.x, ac.v.z); let low = 1; steps(ac, env, 2, { ...on({ throttle: 0.4, yaw: 1 }), each: () => { low = Math.min(low, ac.up.y); } }); const turned = Math.abs(Math.atan2(Math.sin(Math.atan2(ac.v.x, ac.v.z) - f0), Math.cos(Math.atan2(ac.v.x, ac.v.z) - f0))); let t = 0; for (; t < 15 && go() > 0.5; t += 0.1) steps(ac, env, 0.1, on({ rev: 1 }));
-    add(`taken: a ${car} stands, drives, turns and stops`, Math.abs(high - 0.45) < 0.03 && still < 0.1 && at5 > 12 && low > 0.9 && turned > 0.2 && t < 8 && ac.alive().length === 5, `middle ${high.toFixed(3)} m up, ${at5.toFixed(1)} m/s after 5 s, turned ${(turned * 57.3).toFixed(0)} degrees leaning ${(Math.acos(low) * 57.3).toFixed(0)}, stopped in ${t.toFixed(1)} s, ${ac.alive().length} parts, ${ac.mass.toFixed(0)} kg`); ac.end?.(); }
-  add('taken: the sports car is the quickest away', Math.max(...Object.values(quick)) === quick.sport, JSON.stringify(quick)); add('taken: every kind of them is parked somewhere here', STREET.every((q) => seen.has(q)), [...seen].join());
+    add(`taken: a ${car} stands, drives, turns and stops`, Math.abs(high - 0.45) < 0.03 && still < 0.1 && at5 > (big ? 7 : 12) && low > 0.9 && turned > (big ? 0.1 : 0.2) && t < 8 && ac.alive().length === n, `middle ${high.toFixed(3)} m up, ${at5.toFixed(1)} m/s after 5 s, turned ${(turned * 57.3).toFixed(0)} degrees leaning ${(Math.acos(low) * 57.3).toFixed(0)}, stopped in ${t.toFixed(1)} s, ${ac.alive().length} parts, ${ac.mass.toFixed(0)} kg`); ac.end?.(); }
+  add('taken: the sports car is the quickest away', Math.max(...Object.values(quick)) === quick.sport, JSON.stringify(quick)); { const { PARTS } = await import('../../src/parts.js'), { isMotor } = await import('../../src/motorSound.js'), bad = Object.values(PARTS).filter((p) => p.engine?.type === 'drive' && !isMotor(p.engine.sound)).map((p) => `${p.id}: ${p.engine.sound}`); add('taken: nothing that drives sounds like a plane', !bad.length, bad.join()); } add('taken: every one of them has a design', STREET.every((q) => seen.has(q)) && seen.size === 22, [...seen].join());
 }
 
 async function lots(add) {
@@ -93,6 +95,22 @@ export async function runCase(c, ctx) {
   const { L, s0 } = lane, p = new THREE.Vector3(), d = new THREE.Vector3(), cam = new THREE.Vector3();
   const frame = (pos, opts) => { W.t += DT; V.update(DT, cam.copy(pos)); return V.contacts(DT, opts); };
   V.pathPoint(L, s0 + 20, p, d); for (let k = 0; k < 100; k++) { W.t += 0.1; V.update(0.1, cam.set(p.x, p.y + 1, p.z)); } // (the camera there: a jump lets go of every car and fills the streets anew)
+
+  if (c.kind === 'rolling') {
+    const { Aircraft, REALISM } = await import('../../src/aircraft.js'), { STREET, carDesign } = await import('../../src/roadCar.js'), { lent } = await import('../../src/flightK.js'), { E, S } = V.K, ROLLING = 1 << 20, away = new THREE.Vector3();
+    const car = carOn(V, L, s0 + 6, 8); add('rolling: a car on its way', !!car); if (!car) return out; 
+    V.pathPoint(L, s0 + 30, p, d); const you = away.clone().copy(p), ob = { x: you.x, y: you.y, z: you.z }; let got = -1, moved = 0, t = 0;
+    const hold = (x, z) => { new Float64Array(E.memory.buffer, E.rcLeft(S) >>> 0, 4).set([x, ob.y, z, 0.5]); }; // (someone standing there: as the vehicle you left does)
+    for (; t < 12 && got < 0; t += DT) { hold(ob.x, ob.z); frame(you, {}); got = E.rcRolling(S, ob.x - d.x * 1.2, ob.y, ob.z - d.z * 1.2, -d.x, -d.z, DT); }
+    add('rolling: it stops for whoever is in the road, and can be got into', got === ROLLING + car.i, `${got - ROLLING} for ${car.i}, after ${t.toFixed(1)} s`); if (got < 0) return out;
+    hold(0, 0); new Float64Array(E.memory.buffer, E.rcLeft(S) >>> 0, 4)[3] = 0; const was = car.s; let still = got; for (let k = 0; k < 300; k++) { frame(you, {}); still = E.rcRolling(S, ob.x - d.x * 1.2, ob.y, ob.z - d.z * 1.2, -d.x, -d.z, DT); } moved = car.s - was; add('rolling: it waits while someone is at its door', still === got && moved < 1.5, `${moved.toFixed(2)} m in 5 s`);
+    const n0 = V.K.driven().length, parked = V.K.nParked, q = E.rcTake(S, got) >>> 0, v = Float64Array.from(new Float64Array(E.memory.buffer, q, 7 + 45)); V.pathPoint(L, was, p, d); add('rolling: taken where it stood, and no longer among the traffic', q && Math.hypot(v[1] - p.x, v[3] - p.z) < 3 && V.K.driven().length === n0 - 1 && !V.K.driven().some((o) => o.i === car.i), `${Math.hypot(v[1] - p.x, v[3] - p.z).toFixed(1)} m off its place, ${n0} then ${V.K.driven().length}`);
+    const b = new Uint8Array(E.memory.buffer), a = E.rcNames(v[0]) >>> 0; let name = ''; for (let k = a; b[k]; k++) name += String.fromCharCode(b[k]); const ac = new Aircraft(carDesign(name, v[5], Array.from({ length: v[6] }, (_, k) => [...v.subarray(7 + k * 5, 12 + k * 5)])), REALISM.pilot); ac.spawn(env, new THREE.Vector3(v[1], v[2], v[3]), v[4], { on: v[2] }); for (let k = 0; k < 120; k++) { ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 1 }); ac.step(DT, env); }
+    add('rolling: it is a vehicle there, whole and on its wheels', !ac.dead && ac.onGround && Math.hypot(ac.x.x - v[1], ac.x.z - v[3]) < 1.5 && ac.alive().length === v[6], `${name}, ${ac.alive().length} parts`);
+    const put = lent(ac, V.K, (dd, nn) => E.rcPut(S, v[0], v[5], dd, nn)); const at = V.K.list ? V.loose.find((o) => Math.hypot(o.px - ac.x.x, o.pz - ac.x.z) < 1.5) : null; add('rolling: left on the road it is one of the traffic again, stopped there', put === 1 && !!at && V.K.nParked === parked, `${V.loose.length} loose, ${V.K.nParked} parked for ${parked}`);
+    const next = carOn(V, L, s0 + 0.5, 6); if (next) { const s1 = next.s; for (let k = 0; k < 60 * 6; k++) frame(you, {}); const gap = at ? Math.hypot(next.px - at.px, next.pz - at.pz) : 0; add('rolling: and the next one stops behind it', next.s > s1 && gap > 3.5 && !next.loose && next.v < 0.5, `${gap.toFixed(1)} m between their middles, ${next.v.toFixed(1)} m/s`); }
+    return out;
+  }
 
   if (c.kind === 'shove') {
     const { Aircraft, REALISM } = await import('../../src/aircraft.js');

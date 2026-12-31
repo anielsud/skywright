@@ -79,11 +79,11 @@ struct Flying : Flown {
   void named(const bench::Part* P) const { char* t = S->names; int room = (int)sizeof S->names - 2; for (int k = 0; k < n[0]; k++) { const char* q = nth(KIT.names, P[(int)going->number[k]].id); const int m = border::Border::len(q) + 1; if (m > room) break; memcpy(t, q, (u32)m); t += m; room -= m; } *t = t[1] = 0; } // (its parts, for what is said of them)
 
   // ---- into another vehicle (run.h TAKE, SWAP; on the website src/making.js take, swap)
-  // the i-th parked car: gone from the street, a vehicle there, and the one you are in. false: it can't be. Then its figure, and took(): whether that could be made
+  // the parked car numbered i, or a moving one: gone from the street, a vehicle there, and the one you are in. false: it can't be. Then its figure, and took(): whether that could be made
   bool take(int i, Row<bench::Part>& P) {
     const double* c = rcTake(out.street, i); if (!c) { no("nobody can get into that"); return false; } const V3 x = get(c + 1); const double yaw = c[4]; const int what = (int)c[0], paint = (int)c[5]; const char* name = rcNames(what); P.n = 0;
-    for (int r = 0; r < roadcar::ROWS; r++) { // (src/roadCar.js carDesign)
-      const roadcar::Row& q = ((const roadcar::Row*)(c + 6))[r]; char id[40]; int m = 0; const char* const L[3] = {q.what == 0 ? "car_" : "carwheel_", name, q.what == 2 ? "_steer" : ""}; for (const char* s : L) while (*s && m < 39) id[m++] = *s++; id[m] = 0; int at = -1; for (int j = 0; j < KIT.n && at < 0; j++) if (called(nth(KIT.ids, j), id)) at = j;
+    for (int r = 0; r < (int)c[6]; r++) { // (src/roadCar.js carDesign)
+      const roadcar::Row& q = ((const roadcar::Row*)(c + 7))[r]; char id[40]; int m = 0; const char* const L[3] = {q.what == 0 ? "car_" : "carwheel_", name, q.what == 2 ? "_steer" : ""}; for (const char* s : L) while (*s && m < 39) id[m++] = *s++; id[m] = 0; int at = -1; for (int j = 0; j < KIT.n && at < 0; j++) if (called(nth(KIT.ids, j), id)) at = j;
       if (at < 0) { rcBack(out.street); no("the parts' file has no ", id); return false; } bench::Part p = {}; p.id = at; p.mirror = q.mirror != 0; p.colour = paint; p.parent = r ? 0 : -1; p.at = {q.x, q.y, q.z}; p.q = {0, 0, 0, 1}; p.size = {1, 1, 1}; p.power = p.burn = __builtin_nan(""); P.push(p); }
     rnLeave(S); rested(); onward = lent; spare = lent ? (Flown&)*this : left; const Flown was = *this; if (!lent) left = was; (Flown&)*this = {}; lent = true; type = what; colour = paint;
     AtHome y; const bench::Look L = *bench::look(P.p, P.n, false); const i32* r = body(P.p, P.n, L); const int np = n[0]; i32* own = (i32*)halloc((u32)np * 4 + 4); memcpy(own, r, (u32)np * 4); /* (what follows takes the arena) */
