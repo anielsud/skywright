@@ -1,11 +1,28 @@
 // Node suite: a city's bridges kept as models (assets/real/<id>/bridges*.bin.gz, src/bridges.js) as the game opens them: every corner a point,
 // every level there, the cables, the lights, the cable car's towers and what is solid. (Made by tools/bake/bridges.mjs, on the ground as the old roads' release had it: tag old-roads.)
+// And that each hangs by itself: none of the road's own pillars holds its deck up (tools/bake/parts.cpp --bridges leaves them out).
+import { existsSync, readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { LEVELS, bridgesFile, openBridges } from '../../src/bridges.js';
-export const nodeSuite = { files: ['src/bridges.js', 'src/realLandmarks.js', 'src/realCity.js', 'assets/real/*/bridges*.bin.gz'] };
-export function cases() { return ['nyc'].flatMap((id) => [true, false].map((low) => ({ id: `${id}${low ? ', Low' : ''}`, place: id, low, cost: 1 }))); }
-export async function runCase({ place, low }) {
+export const nodeSuite = { files: ['src/bridges.js', 'src/realLandmarks.js', 'src/realCity.js', 'assets/real/*/bridges*.bin.gz', 'assets/real/nyc/squares.json', 'tools/bake/parts.cpp'] };
+export function cases() { return ['nyc'].flatMap((id) => [true, false].map((low) => ({ id: `${id}${low ? ', Low' : ''}`, place: id, low, cost: 1 }))).concat({ id: 'nyc, pillars', place: 'nyc', pillars: true, cost: 1 }); }
+const file = (f) => new URL(`../../assets/real/${f}`, import.meta.url);
+// a square's pillars: [x, z, how high their head is]
+function pillarsOf(place, a, c, names) {
+  const f = file(`${place}/squares/p/${a}_${c}.gz`); if (!existsSync(f)) return []; const b = gunzipSync(readFileSync(f)), base = b.readFloatLE(12), sets = b.readUInt32LE(16), m = b.readUInt32LE(20), at = 28 + sets * 8, L = [];
+  const q = [0, 1, 2, 5].map((k) => { const o = new Uint16Array(m); let v = 0; for (let i = 0; i < m; i++) { const w = b[at + k * 2 * m + i] | b[at + (k * 2 + 1) * m + i] << 8; o[i] = v = (v + ((w >> 1) ^ -(w & 1))) & 65535; } return o; }); let i = 0;
+  for (let k = 0; k < sets; k++) { const is = /^pier_(?!beam|wing)/.test(names[b.readUInt16LE(28 + k * 8)]), n = b.readUInt32LE(32 + k * 8); for (let j = 0; j < n; j++, i++) if (is) L.push([a * 400 + q[0][i] / 160, c * 400 + q[2][i] / 160, base + q[1][i] / 160 + q[3][i] / 1000]); }
+  return L;
+}
+export async function runCase({ place, low, pillars }) {
   const out = [], say = (name, ok, why = '') => out.push({ name, ok, why });
   const z = await (await fetch(new URL(`../../assets/real/${place}/${bridgesFile(low ? 'low' : 'ultra')}`, import.meta.url))).arrayBuffer(), F = await openBridges(z, low ? 'low' : 'ultra'), G = F.H, sound = (T, o, n) => { const a = F.view(T, o, n); return a.length === n && a.every(Number.isFinite); }, close = (a, b, e) => Math.abs(a - b) <= e;
+  if (pillars) {
+    const names = JSON.parse(readFileSync(file(`${place}/squares.json`), 'utf8')).names, done = new Map(); let all = 0; const at = (a, c) => { const k = `${a}_${c}`; if (!done.has(k)) { done.set(k, pillarsOf(place, a, c, names)); all += done.get(k).length; } return done.get(k); };
+    for (const m of G.meshes.filter((q) => q.p0)) { const [x, y, z_] = m.p0, dx = m.p1[0] - x, dy = m.p1[1] - y, dz = m.p1[2] - z_, l = Math.hypot(dx, dz), under = []; for (let a = Math.floor(Math.min(x, x + dx) / 400) - 1; a <= Math.max(x, x + dx) / 400 + 1; a++) for (let c = Math.floor(Math.min(z_, z_ + dz) / 400) - 1; c <= Math.max(z_, z_ + dz) / 400 + 1; c++) for (const p of at(a, c)) { const t = ((p[0] - x) * dx + (p[1] - z_) * dz) / l / l, off = Math.abs((p[0] - x) * dz - (p[1] - z_) * dx) / l; if (t > 0.01 && t < 0.99 && off < 20 && p[2] > y + dy * t - 12) under.push(p.map(Math.round)); }
+      say(`${m.name}: no road pillar under its deck`, !under.length, `${under.length}: ${JSON.stringify(under.slice(0, 3))}`); }
+    say('there are pillars elsewhere', all > 200, `${all} in ${done.size} squares`); return out;
+  }
   say('its bridges', G.meshes.length >= 10 && new Set(G.meshes.map((m) => m.name)).size === G.meshes.length && G.meshes.every((m) => m.box.every(Number.isFinite) && (!m.p0 || Math.hypot(m.p1[0] - m.p0[0], m.p1[2] - m.p0[2]) > 50)), `${G.meshes.length} meshes`);
   G.meshes.forEach((m, i) => { const n = m.n.at(-1) * 4; let why = '';
     /* (what the file holds, not how it was made: every corner a point, an opaque colour, a unit turn, and no quad larger than a bridge has) */
