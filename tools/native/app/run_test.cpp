@@ -167,6 +167,22 @@ static void takes(Game& G) {
     press(K_X); beside = by(6); G.fly(0.3); press(K_X); L = rode(); at(a); G.fly(3); at(b); ok(beside >= 0 && !foot() && L.size() == 1 && stood(0) == planes && stood(1) == boats - 1 && !G.num("dead") && gap(a, b) < 3, "into a moored boat (" + std::to_string(beside) + "): " + std::to_string(int(G.num("parts"))) + " parts, " + std::to_string(int(G.num("mass"))) + " kg; the plane is at its stand again; " + std::to_string(stood(1)) + " of " + std::to_string(boats) + " boats"); ok(unmade(G, 1, false) == 0, "  drawn, all of its materials there"); G.key(K_UP, true); G.fly(4); G.key(K_UP, false); at(b); ok(gap(a, b) > 3 && !G.num("dead"), "  it goes: " + std::to_string(gap(a, b)) + " m in 4 s");
     { const int now = game_vsCount(); G.P.say(RESTART, {}, ""); G.fly(0.1); const bool up = G.comes(); ok(up && by(0) == lot && stood(1) == boats && stood(0) == planes && game_vsCount() == now - 1 && ab(G.num("mass") - mass) < 1, "begun again: your own, all " + std::to_string(by(0)) + " cars parked"); } press(K_X); by(1); G.fly(0.3); press(K_X); G.fly(0.5); G.P.say(END, {}, ""); G.fly(0.2); ok(game_vsCount() == none && G.r->state == 0 && game_worldCount() == 1, "the hangar, straight from a car: nothing is left behind"); figHost.picture = was; G.told.clear();
 }
+// "Bring my vehicle" (#978): each kind left behind, and brought to where you stand, whole and at rest, not sent back to the start
+static void brings(Game& G) {
+    struct Case { const char *place, *how; int stock, off; double within; const char* where; };
+    static std::vector<Case> L; L.clear(); for (int k = 0; k < 21; k++) if (k != 4 && k != 7) L.push_back({ "islands", "\"start\":\"runway\",\"landStart\":\"runway\",\"boatStart\":\"marina\"", k, 200, 65, "" });
+    for (int k : { 0, 10, 14 }) for (int off : { 600, 1500 }) L.push_back({ "islands", "\"start\":\"runway\",\"landStart\":\"runway\"", k, off, 1500, "" });
+    for (int k : { 0, 3, 10 }) for (int off : { 100, 150, 260, 400 }) L.push_back({ "nyc", "\"start\":\"runway\",\"landStart\":\"road\"", k, off, 65, "" });
+    const auto at = [&](double* x) { const std::string s = runSays(false); sscanf(s.c_str() + s.find("\"at\":["), "\"at\":[%lf,%lf,%lf", x, x + 1, x + 2); }; const auto foot = [&](double* w) { const std::string m = runMore(); w[1] = 0; sscanf(m.c_str() + m.find("\"foot\":["), "\"foot\":[%lf,%lf,%lf", w, w + 1, w + 2); return w[1] != 0; };
+    int no = 0; const char* which = getenv("BRING"); /* (0 to 3: a quarter of them; without it, some of each) */ for (const Case& c : L) {
+        const int k_ = no++; if (which ? k_ % 4 != atoi(which) : k_ % 4 != 0) continue; G.P.say(END, {}, ""); G.fly(0.1); char s[300]; snprintf(s, sizeof s, "{\"location\":\"%s\",%s,\"stock\":%d}", c.place, c.how, c.stock); if (!G.up(s)) { ok(false, s); continue; } G.fly(1);
+        const double parts = G.num("parts"); double w[3], a[3], b[3], home[3]; at(home); G.key(K_X, true); G.frame(); G.key(K_X, false); for (int k = 0; k < 60 && !foot(w); k++) { G.fly(0.05); usleep(20000); } if (!foot(w)) { printf("  %s: not out\n", s); continue; }
+        game_worldIn(G.r->home); game_ogStand(runFlying(), c.off); game_worldIn(nullptr); G.fly(0.5); foot(w); G.key(K_X, true); G.frame(); G.key(K_X, false); double u[3]; for (int k = 0; k < 120 && foot(u); k++) { G.fly(0.05); usleep(20000); } usleep(c.off > 500 ? 1700000 : 400000); G.fly(0.5); at(a); G.fly(3); at(b);
+        const double off = hypot(a[0] - w[0], a[2] - w[2]), rolls = hypot(b[0] - a[0], b[2] - a[2]); char t[300]; snprintf(t, sizeof t, "%s, stock %d, %d m off, you at %.0f %.1f %.0f: it is brought %.1f m from you, %.1f m up, rolls %.1f m, falls %.1f; %g of %g parts, ground %g, dead %g", c.place, c.stock, c.off, w[0], w[1], w[2], off, a[1] - w[1], rolls, a[1] - b[1], G.num("parts"), parts, G.num("ground"), G.num("dead"));
+        ok(!foot(u) && off < c.within && G.num("parts") == parts && !G.num("dead") && !G.num("wrecked") && rolls < 5, t);
+    }
+    G.P.say(END, {}, ""); G.fly(0.1); G.told.clear();
+}
 // others in a session: two made-up players, who are nobody's page: what each says, as src/net.js passes it on, and what ours has for them
 static void online(Game& G, const Bytes& parts) {
     enum { JOIN = 4 << 8 | 1, LEFT, RESET, STATE, BROKE, AGAIN, BLDG, DESIGN }; const int n = own(G, parts, 0); std::vector<double> plane(OWN.begin() + 2, OWN.end()); own(G, parts, 10); std::vector<double> car(OWN.begin() + 2, OWN.end()); own(G, parts, 0);
@@ -327,7 +343,7 @@ static void sounds(Game& G) {
     ok(planes >= 1, "the islands: the plane in the circuit is heard"); G.P.say(END, {}, ""); G.fly(0.1);
 }
 static int check(const Bytes& parts) {
-    Game G(parts, 0); if (getenv("SOUND")) { sounds(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("CARS")) { takes(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("LAND")) { land(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("ABOUT")) { parkedOn(G); standsAbout(G); pads(G); goesAbout(G); G.up("{\"location\":\"nyc\",\"start\":\"runway\",\"stock\":0}"); letsGo(G); printf("%d failed\n", bad); return bad != 0; } ok(!G.up("{\"location\":\"islands\",\"start\":\"runway\"}", false) && G.heard("4 "), "nothing on the hangar's bench: no flight, and the page is told why"); runClear(); G.told.clear();
+    Game G(parts, 0); if (getenv("SOUND")) { sounds(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("CARS")) { takes(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("BRING")) { brings(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("LAND")) { land(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("ABOUT")) { parkedOn(G); standsAbout(G); pads(G); goesAbout(G); G.up("{\"location\":\"nyc\",\"start\":\"runway\",\"stock\":0}"); letsGo(G); printf("%d failed\n", bad); return bad != 0; } ok(!G.up("{\"location\":\"islands\",\"start\":\"runway\"}", false) && G.heard("4 "), "nothing on the hangar's bench: no flight, and the page is told why"); runClear(); G.told.clear();
     const std::string A = "\"about\":{\"plane\":\"Test \\\"Bird\\\"\",\"kind\":\"plane\"}", W = A + ",\"location\":\"islands\",\"time\":10,\"weather\":\"clear\",\"moon\":\"full\",\"realism\":\"pilot\"";
     G.up(("{" + W + ",\"stock\":0}").c_str()); const double plain = G.num("mass"); G.P.say(END, {}, ""); G.fly(0.1); G.told.clear(); const int np = own(G, parts, 0);
     ok(G.up(("{" + W + ",\"mode\":\"free\",\"start\":\"runway\"}").c_str()), "a flight over the islands is there"); ok(G.num("parts") == np && G.num("mass") > plain + 10, "what flies is the design from the hangar: " + std::to_string(np) + " parts, " + std::to_string(int(G.num("mass"))) + " kg, not the stock one's " + std::to_string(int(plain)));
@@ -345,7 +361,7 @@ static int check(const Bytes& parts) {
     { Game* g = &G; const float t = 4; g->P.set[size_t(g->P.runTakes)] = t; g->fly(0.1); ok(g->up(("{" + W + ",\"stock\":0,\"start\":\"air\"}").c_str()) && g->num("tier") == 3, "at Ultra too"); g->fly(1); }
     sounds(G); for (const char* place : { "islands", "canyon", "lauterbrunnen", "nyc" }) { G.P.say(END, {}, ""); G.fly(0.1); const bool up = G.up((std::string("{\"location\":\"") + place + "\",\"start\":\"runway\"}").c_str()); const int n = up ? holes(*G.r) : -1; G.fly(1); ok(n == 0 && G.num("ground") == 1 && !G.num("dead"), std::string("over ") + place + ": stood on the runway, all of its ground a height (" + std::to_string(n) + " that are none)"); const std::string t = up ? stands(*G.r) : ""; ok(t.find("airport trees") == 0 && (t.find("tiles") != t.npos || !strcmp(place, "nyc")), std::string("there to be seen over ") + place + ": " + t); }
     streets(G); buildings(G); settles(G); letsGo(G); land(G); parkedOn(G); standsAbout(G); pads(G); goesAbout(G);
-    starts(G); afoot(G); takes(G);
+    starts(G); afoot(G); takes(G); brings(G);
     printf("%d failed\n", bad); return bad != 0;
 }
 static int all(int argc, char** argv);
