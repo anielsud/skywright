@@ -14,7 +14,7 @@ import { GroundK } from '../../src/groundK.js';
 import { Ground } from '../../src/ground.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
-export const nodeSuite = { files: ['kern/placeTrees.h', 'tools/test/woodskit.js', 'kern/flora.h', 'tools/test/node/streettrees.mjs', 'src/woodsK.js', 'src/flora.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/realworld/streettrees.py', 'tools/test/streettrees.js'], headless: true };
+export const nodeSuite = { files: ['kern/placeTrees.h', 'tools/test/woodskit.js', 'kern/flora.h', 'tools/test/node/streettrees.mjs', 'src/woodsK.js', 'src/flora.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/realworld/streettrees.py', 'tools/bake/yardtrees.py', 'tools/test/streettrees.js'], headless: true };
 export function cases() { return [{ id: 'street trees nyc', cost: 1 }]; }
 
 export async function runCase() {
@@ -23,6 +23,12 @@ export async function runCase() {
   for (let k = 0; k < S.C; k++) for (let q = S.start[k]; q < S.start[k + 1]; q++) if (S.X[q] > CELL * 100 || S.Z[q] > CELL * 100) outside++;
   out.push({ name: 'nyc: the census decodes (living trees, every borough)', ok: S.N > 600000 && S.C > 5000 && S.start[S.C] === S.N, why: `${S.N} trees in ${S.C} cells` });
   out.push({ name: 'nyc: every tree inside its cell', ok: !outside, why: `${outside} outside` });
+  // the yards' and the outer towns' (tools/bake/yardtrees.py): the same form, none on top of a street tree
+  const Y = decodeStreetTrees(new Uint8Array(gunzipSync(readFileSync(REPO + 'assets/real/nyc/yards.bin.gz')))), at_ = new Set(), near = (x, z) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if (at_.has(`${Math.floor(x) + i},${Math.floor(z) + j}`)) return true; return false; }; let off = 0, twice = 0, west = 0;
+  for (let k = 0; k < S.C; k++) for (let q = S.start[k]; q < S.start[k + 1]; q++) at_.add(`${Math.floor(S.ci[k] * CELL + S.X[q] / 100)},${Math.floor(S.cj[k] * CELL + S.Z[q] / 100)}`);
+  for (let k = 0; k < Y.C; k++) for (let q = Y.start[k]; q < Y.start[k + 1]; q++) { if (Y.X[q] > CELL * 100 || Y.Z[q] > CELL * 100) off++; if (near(Y.ci[k] * CELL + Y.X[q] / 100, Y.cj[k] * CELL + Y.Z[q] / 100)) twice++; if (Y.ci[k] * CELL < -9000) west++; }
+  out.push({ name: 'nyc: the yards\' trees decode, each inside its cell, New Jersey\'s among them', ok: Y.N > 300000 && !off && west > 20000 && Y.start[Y.C] === Y.N, why: `${Y.N} trees, ${off} outside, ${west} in New Jersey` });
+  out.push({ name: 'nyc: hardly a yard tree on top of a street tree', ok: twice < Y.N * 0.01, why: `${twice} of ${Y.N}` });
   // the cell with the most trees, as Flora's fixed trees
   let best = 0; for (let k = 1; k < S.C; k++) if (S.start[k + 1] - S.start[k] > S.start[best + 1] - S.start[best]) best = k;
   const key = S.ci[best] + ',' + S.cj[best], vars = [{ idx: 7 }, { idx: 8 }, { idx: 9 }], a = cellTrees(S, key, vars), n = S.start[best + 1] - S.start[best];

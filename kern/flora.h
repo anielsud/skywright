@@ -29,7 +29,7 @@ enum { TREES = 1, TUFTS_ = 2 }; // (whose turn for a worker it is: queue.h Ask.w
 enum { STEPPED = 1, DRAWN = 2 };
 
 struct Fixed { i32 i, j, next, made, n, far; double* d; }; // (a cell's fixed trees: x, z, scale, variant each; far: how many of them the far layer has too, -1 all)
-struct Street { u8* file; i32 C; const i16 *ci, *cj; const u32* start; const u16 *x, *z; const u8* d; i32 *at, i0, j0, w; }; // (the survey: tools/realworld/streettrees.py. x, z: cm from the cell's corner; d: the trunk, inches; at: which of its cells is at i, j, -1 none)
+struct Street { u8* file; i32 C; const i16 *ci, *cj; const u32* start; const u16 *x, *z; const u8* d; i32 *at, i0, j0, w; }; // (the survey: tools/realworld/streettrees.py. x, z: cm from the cell's corner; d: the trunk, inches; at: which of its cells is at i, j, -1 none. Two of them: the city's own count of its streets, and what that leaves out, the yards and the towns round it: tools/bake/yardtrees.py)
 struct Job { i32 n, grass, m, k[GRASS]; u8 dense[GRASS], only[GRASS]; };
 struct Back { Job j; i32* t; float* f; i32 at; }; // (trees back from a worker, not all taken in yet)
 struct Slots { Vec<const void*> p; Vec<i32> n, bytes; void add(const void* a, int m, int size) { p.push(a); n.push(m); bytes.push(size); } // (arrays into one block: src/jobsK.js block)
@@ -38,7 +38,7 @@ struct Slots { Vec<const void*> p; Vec<i32> n, bytes; void add(const void* a, in
 struct Flora {
   Grove* G; Lawn* L; Tier T; double wl; i32 perf, planned, begun, missed, on, planted, far; double ax, ay, az, cellMs, R, k, kAt;
   i32 nV, aged; float* size; double* tall; Row<i32> kinds[3]; // (size: a variant's crown and height for who stands too close, 0 a stone; tall: its height; kinds: the street species' variants: young, grown, old; aged 0: one list for all, in the second)
-  Street S; Row<Fixed> fixed; i32 head[1024];
+  Street S[2]; Row<Fixed> fixed; i32 head[1024];
   queue::JobQueue* Q; i32 gen; Row<Job> jobs; Row<Back> backs;
 
   // ---- fixed trees
@@ -47,7 +47,8 @@ struct Flora {
   static double* trees(Vec<double>& V, double x, double z, double s, double v) { double* o = V.add(4); o[0] = x; o[1] = z; o[2] = s; o[3] = v; return o; }
   // the survey's trees of a cell. How big from the trunk: a young model for a thin one (3 in: about two thirds of it), an old one for a thick, each scaled within its age (#600: a 3 in trunk 4-8 m, a
   // 12 in one 11-18 m, an old 20-30 in plane 20-23 m)
-  void surveyed(int i, int j, Vec<double>& V) const {
+  bool counted() const { return S[0].file || S[1].file; }
+  void surveyed(const Street& S, int i, int j, Vec<double>& V) const {
     if (!S.file || i < S.i0 || j < S.j0 || i - S.i0 >= S.w || j - S.j0 >= S.w) return; const int c = S.at[(i - S.i0) * S.w + j - S.j0]; if (c < 0) return;
     for (u32 q = S.start[c]; q < S.start[c + 1]; q++) {
       const u32 h = (u32)S.x[q] * 73856093u ^ (u32)S.z[q] * 19349663u; const double D = S.d[q], e = 0.92 + (h % 17) / 100.0; int a = 1; double s = lo(1, 0.6 + 0.03 * D); if (!aged) s = lo(1, 0.45 + 0.03 * D); else if (D < 6 && kinds[0].n) { a = 0; s = 0.45 + 0.07 * D; } else if (D >= 18 && kinds[2].n) { a = 2; s = lo(1, 0.8 + 0.008 * D); }
@@ -55,23 +56,24 @@ struct Flora {
   }
   static bool parted(double x, double z) { const squares::Slot* s = squares::slotAt(x, z); return s && (s->is & 4); }
   const Fixed& fixedOf(int i, int j) {
-    Fixed& c = cellOf(i, j); if (c.made || !(S.file || planted) || !kinds[1].n) return c; Vec<double> V, all; surveyed(i, j, all); if (!planted) V = all; else {
+    Fixed& c = cellOf(i, j); if (c.made || !(counted() || planted) || !kinds[1].n) return c; Vec<double> V, all, more; surveyed(S[0], i, j, all); surveyed(S[1], i, j, more); if (!planted) V = all; else {
       for (int k = 0; k < all.n; k += 4) if (!parted(all[k], all[k + 1])) memcpy(V.add(4), all.p + k, 32); int most = 512, n; double* o; for (;; most = n) { o = anew<double>(most * 5); n = placed::trees(i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL, o, most); if (n <= most) break; }
       struct Own { i32 at; u32 by; }; Own* w = anew<Own>(n + 1); for (int k = 0; k < n; k++) w[k] = {k, (u32)((u64)o[k * 5 + 4] * 7919 % 65521)}; msort(w, n, [](const Own& a, const Own& b) { return a.by < b.by; }); // (in no order of place: a cell's first ones are what is seen of it from far)
       for (int k = 0; k < n; k++) { const double* t = o + w[k].at * 5; const int a = aged ? t[3] == 'y' && kinds[0].n ? 0 : t[3] == 'o' && kinds[2].n ? 2 : 1 : 1, v = kinds[a].p[(u64)t[4] % kinds[a].n]; trees(V, t[0], t[1], t[2] / tall[v], v); } }
-    c.made = 1; c.n = V.n / 4; if (c.n) { AtHome a; c.d = (double*)halloc(V.n * 8); memcpy(c.d, V.p, V.n * 8); c.far = (c.n + 2) / 3; } /* (a third, at random, in a far cell, as its own trees have base of cand: the bake shuffles each cell's) */ return c;
+    c.made = 1; c.n = (V.n + more.n) / 4; const int a = (V.n / 4 + 2) / 3, b = (more.n / 4 + 2) / 3; /* (a third of each, at random, in a far cell, as its own trees have base of cand: the bakes shuffle each cell's) */
+    if (c.n) { AtHome h; double* o = c.d = (double*)halloc(c.n * 32); const auto put = [&](const Vec<double>& v, int from, int to) { if (to > from) memcpy(o, v.p + from * 4, (to - from) * 32); o += (to - from) * 4; }; put(V, 0, a); put(more, 0, b); put(V, a, V.n / 4); put(more, b, more.n / 4); c.far = a + b; } return c;
   }
   void add(double x, double z, double s, int v) {
     const int i = (int)fl(x / CELL), j = (int)fl(z / CELL); areset(); fixedOf(i, j); Fixed& c = cellOf(i, j); AtHome a; c.made = 1; double* d = (double*)halloc((c.n + 1) * 32); memcpy(d, c.d, c.n * 32); hfree(c.d); c.d = d; d += c.n++ * 4; d[0] = x; d[1] = z; d[2] = s; d[3] = v;
     G->redo(i * CELL + 1, j * CELL + 1, (i + 1) * CELL - 1, (j + 1) * CELL - 1); planned = 0;
   }
-  // the survey's file is in: which cells have street trees (the squares' own too), and all of them made again
-  int survey(u8* b, u32 n) {
-    AtHome a; if (n < 12 || b[0] != 'S' || b[1] != 'T' || b[2] != 'R' || b[3] != '1') { hfree(b); return 0; } i32 C; memcpy(&C, b + 4, 4); if (C < 0 || (u64)C * 8 + 12 > n) { hfree(b); return 0; } S = {}; S.file = b; S.C = C; S.ci = (const i16*)(b + 8); S.cj = S.ci + C; S.start = (const u32*)(S.cj + C); const u32 N = S.start[C]; if ((u64)C * 8 + 12 + (u64)N * 5 > n) { hfree(b); S = {}; return 0; }
-    S.x = (const u16*)(S.start + C + 1); S.z = S.x + N; S.d = (const u8*)(S.z + N); int i0 = 1 << 30, j0 = i0, i1 = -i0, j1 = -i0; auto over = [&](auto f) { for (int k = 0; k < C; k++) f(S.ci[k], S.cj[k], k);
-      if (planted) for (int q = 0; q < MAP.na * MAP.nc; q++) if (MAP.s[q].is & 4) { const double x0 = (MAP.a0 + q % MAP.na) * squares::SIDE_M, z0 = (MAP.c0 + q / MAP.na) * squares::SIDE_M; for (int i = (int)fl(x0 / CELL); i * CELL < x0 + squares::SIDE_M; i++) for (int j = (int)fl(z0 / CELL); j * CELL < z0 + squares::SIDE_M; j++) f(i, j, -1); } };
-    over([&](int i, int j, int) { if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }); if (i1 < i0) return 1; S.i0 = i0; S.j0 = j0; S.w = (int)hi(i1 - i0, j1 - j0) + 1; S.at = (i32*)halloc(S.w * S.w * 4); memset(S.at, 255, S.w * S.w * 4);
-    hfree(G->street); G->street = (u8*)halloc(S.w * S.w); memset(G->street, 0, S.w * S.w); G->si = i0; G->sj = j0; G->sw = S.w; over([&](int i, int j, int k) { const int e = (i - i0) * S.w + j - j0; G->street[e] = 1; if (k >= 0) S.at[e] = k; });
+  // a survey's file is in (k: which of them): which cells have street trees (the squares' own too), and all of them made again
+  int survey(u8* b, u32 n, int which) {
+    AtHome a; Street& S = this->S[which]; if (S.file || n < 12 || b[0] != 'S' || b[1] != 'T' || b[2] != 'R' || b[3] != '1') { hfree(b); return 0; } i32 C; memcpy(&C, b + 4, 4); if (C < 0 || (u64)C * 8 + 12 > n) { hfree(b); return 0; } S = {}; S.file = b; S.C = C; S.ci = (const i16*)(b + 8); S.cj = S.ci + C; S.start = (const u32*)(S.cj + C); const u32 N = S.start[C]; if ((u64)C * 8 + 12 + (u64)N * 5 > n) { hfree(b); S = {}; return 0; }
+    S.x = (const u16*)(S.start + C + 1); S.z = S.x + N; S.d = (const u8*)(S.z + N); int i0 = 1 << 30, j0 = i0, i1 = -i0, j1 = -i0; auto over = [&](auto f) { for (int q = 0; q < 2; q++) for (int k = 0; k < this->S[q].C; k++) f(this->S[q].ci[k], this->S[q].cj[k], k, q);
+      if (planted) for (int q = 0; q < MAP.na * MAP.nc; q++) if (MAP.s[q].is & 4) { const double x0 = (MAP.a0 + q % MAP.na) * squares::SIDE_M, z0 = (MAP.c0 + q / MAP.na) * squares::SIDE_M; for (int i = (int)fl(x0 / CELL); i * CELL < x0 + squares::SIDE_M; i++) for (int j = (int)fl(z0 / CELL); j * CELL < z0 + squares::SIDE_M; j++) f(i, j, -1, 0); } };
+    over([&](int i, int j, int, int) { if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }); if (i1 < i0) return 1; const int w = (int)hi(i1 - i0, j1 - j0) + 1; for (Street& Z : this->S) { Z.i0 = i0; Z.j0 = j0; Z.w = w; hfree(Z.at); Z.at = (i32*)halloc(w * w * 4); memset(Z.at, 255, w * w * 4); }
+    hfree(G->street); G->street = (u8*)halloc(w * w); memset(G->street, 0, w * w); G->si = i0; G->sj = j0; G->sw = w; over([&](int i, int j, int k, int q) { const int e = (i - i0) * w + j - j0; G->street[e] = 1; if (k >= 0) this->S[q].at[e] = k; });
     for (int k = 0; k < fixed.n; k++) forget(fixed.p[k]); G->redo(-INF, -INF, INF, INF); planned = 0; return 1;
   }
   // a square's own trees came in, or went: the cells it reaches into made again
@@ -141,7 +143,7 @@ struct Flora {
   // the camera there; canopy: how far off the far canopy begins (INF: there is none); ms: this frame's share, NaN: as the budget has it
   void frame(double x, double y, double z, double canopy, double ms, int how, queue::Budget* B) {
     const double to = perf >= 2 ? 0.6 : 1; if (!k || !begun) k = kAt = to; k += clampd(to - k, -0.004, 0.004); if (ab(k - kAt) > 0.03 || (k == to && kAt != to)) planned = 0; // (less far where the frames are slow: over a hundred frames, not at once)
-    G->full = T.dense * k; G->end = lo((T.far + canopy::RISE) * k, canopy + canopy::RISE); if ((canopy < INF) != far) { far = canopy < INF; planned = 0; } if (!planned || (x - ax) * (x - ax) + (y - ay) * (y - ay) + (z - az) * (z - az) > MOVED * MOVED) { planned = 1; kAt = k; ax = x; ay = y; az = z; const double Rf = G->end + grove::AHEAD_M; AtHome a; G->plan(x, z, T.dense * k, Rf, S.file ? hi(Rf, STREET_R * k) : Rf); }
+    G->full = T.dense * k; G->end = lo((T.far + canopy::RISE) * k, canopy + canopy::RISE); if ((canopy < INF) != far) { far = canopy < INF; planned = 0; } if (!planned || (x - ax) * (x - ax) + (y - ay) * (y - ay) + (z - az) * (z - az) > MOVED * MOVED) { planned = 1; kAt = k; ax = x; ay = y; az = z; const double Rf = G->end + grove::AHEAD_M; AtHome a; G->plan(x, z, T.dense * k, Rf, counted() ? hi(Rf, STREET_R * k) : Rf); }
     // (the grass found every worker taken last frame: it asks before the trees, so the two take turns. With one worker to share, the trees asking first every frame, no grass came till every
     // tree was made: 10,000 cells, 16 a frame)
     const bool first = missed, stepped = how & STEPPED; if (first) grassFrame(x, y, z, how); const double t1 = p_clock();
@@ -153,7 +155,7 @@ struct Flora {
       const double a = p_clock(); make(e); done++; cellMs += (p_clock() - a - cellMs) * 0.2; }
     if (n && (n == BATCH || !send(c, n, false))) while (n--) giveBack(c[n], 0, false); if (B) B->spent(queue::B_FLORA, p_clock()); if (!first) grassFrame(x, y, z, how);
   }
-  void end() { lanes(0, 0); for (int k = 0; k < fixed.n; k++) hfree(fixed.p[k].d); void* all[] = {S.file, S.at, fixed.p, jobs.p, backs.p, size, tall, kinds[0].p, kinds[1].p, kinds[2].p, this}; for (void* p : all) hfree(p); }
+  void end() { lanes(0, 0); for (int k = 0; k < fixed.n; k++) hfree(fixed.p[k].d); void* all[] = {S[0].file, S[0].at, S[1].file, S[1].at, fixed.p, jobs.p, backs.p, size, tall, kinds[0].p, kinds[1].p, kinds[2].p, this}; for (void* p : all) hfree(p); }
 };
 } }
 EX(gnTier) const double* gnTier(int q) { return (const double*)&game::flora::TIERS[q]; }
@@ -163,7 +165,7 @@ EX(gnNew) game::flora::Flora* gnNew(grove::Grove* G, grove::Lawn* L, const i32* 
   F->size = (float*)halloc(F->nV * 8 + 8); F->tall = (double*)halloc(F->nV * 8 + 8); for (int k = 0; k < F->nV; k++, v += 3) { F->tall[k] = v[1]; F->size[k * 2] = v[2] ? 0 : (float)v[0]; F->size[k * 2 + 1] = v[2] ? 0 : (float)v[1]; } const i32* s = n + 7; for (int q = 0; q < 3; q++) for (int k = 0; k < n[3 + q]; k++) F->kinds[q].push(*s++); return F;
 }
 EX(gnEnd) void gnEnd(game::flora::Flora* F) { F->end(); }
-EX(gnSurvey) int gnSurvey(game::flora::Flora* F, u8* b, u32 n) { return F->survey(b, n); } // (b: ours now. 0: not such a file)
+EX(gnSurvey) int gnSurvey(game::flora::Flora* F, u8* b, u32 n, int which) { return F->survey(b, n, which); } // (b: ours now; which: 0 the streets, 1 the yards. 0: not such a file)
 EX(gnPlant) void gnPlant(game::flora::Flora* F, double x0, double z0, double x1, double z1) { F->plant(x0, z0, x1, z1); }
 EX(gnAdd) void gnAdd(game::flora::Flora* F, double x, double z, double scale, int variant) { F->add(x, z, scale, variant); }
 // new ground came in over a box: its trees made again on it, the old ones drawn till then; and the grass, on the new roads' ground (whose streets aren't where the old network has them)

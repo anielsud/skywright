@@ -13,7 +13,7 @@ static void bare(const double* r, int n) { const int m = WDS.nKeep * 4 + WDS.nTo
 }
 namespace game {
 // ---- a file asked for once a World stands, by whoever is to have it: which file it is and the number of what asked (Growth), under every load's own numbers (placeFiles.h ldFile hands it back here)
-enum { LATE_PLANTS, LATE_STREETS, LATE_CANOPY, LATE_SIGNS, LATE_KINDS = 4, LATE_MOST = 1000 };
+enum { LATE_PLANTS, LATE_STREETS, LATE_CANOPY, LATE_SIGNS, LATE_YARDS, LATE_KINDS, LATE_MOST = 800 };
 #ifdef __wasm__
 IMPORT(lateAsk) void lateAsk(u32 id, const char* path);
 #else
@@ -111,8 +111,8 @@ static Growth* growthNew(const Making& M, int tier, const char*& why) {
   ::Json J(nature::LOOKS); J.obj([&](::Json::Str at) { if (!at.is(M.data->id)) { J.skip(); return; } J.obj([&](::Json::Str w) { if (!w.is("canopy")) { J.skip(); return; } J.obj([&](::Json::Str k) { if (k.is("tree")) lightOf(J, o->canopyTree); else if (k.is("mix")) o->canopyTree[3] = J.num(); else if (k.is("steep")) o->canopyTree[4] = J.num(); else J.skip(); }); }); });
   static i32 count = 0; count = count % (LATE_MOST - 1) + 1; o->id = count; growths().push(o); return o;
 }
-// what comes late asked for: the far canopy; a city's street trees
-static void growthAsks(const Growth& g, const Making& M) { lateOf((u32)g.id * LATE_KINDS + LATE_CANOPY, *M.data, "canopy.bin.gz"); if ((M.of & Making::OF_CITY) && g.F->kinds[1].n) lateOf((u32)g.id * LATE_KINDS + LATE_STREETS, *M.data, "trees.bin.gz"); }
+// what comes late asked for: the far canopy; a city's street trees, and those of its yards and the towns round it
+static void growthAsks(const Growth& g, const Making& M) { lateOf((u32)g.id * LATE_KINDS + LATE_CANOPY, *M.data, "canopy.bin.gz"); if ((M.of & Making::OF_CITY) && g.F->kinds[1].n) for (int k = 0; k < 2; k++) lateOf((u32)g.id * LATE_KINDS + (k ? LATE_YARDS : LATE_STREETS), *M.data, k ? "yards.bin.gz" : "trees.bin.gz"); }
 static void growthEnd(Growth* g) { AtHome h; for (int k = 0; k < growths().n; k++) if (growths().p[k] == g) { growths().cut(k); break; } if (g->far && !g->taken) canopy::cnFree(g->far); g->F->end(); if (g->L) grove::lwFree(g->L); grove::grFree(g->G); hfree(g); }
 
 // the far canopy's file, unpacked (b: n bytes): 'SKN1', u32 header length, JSON { x0, z0, res: the levels' cells, block: cells a side, nb: top blocks a side, blocks: [level, i, j, where] }, then the blocks (tools/realworld/canopy.py); 0: not such a file
@@ -126,7 +126,7 @@ static canopy::Canopy* canopyOf(const u8* b, u32 n, double start, double gain, c
 static bool folkFile(int k, int state, u8* b, u32 n); // (what goes about: abroad.h)
 static bool lateFile(u32 id, int state, u8* b, u32 n) {
   AtHome h; const int kind = id % LATE_KINDS; if (kind == LATE_PLANTS) { if (id) return folkFile((int)(id / LATE_KINDS) - 1, state, b, n); auto& F = plants::file(); if (state) { hfree(b); if (!F.on) { F.why = "assets/models/plants.bin.gz could not be fetched"; F.failed = true; } return true; } F.failed = !F.open(b, n); return !F.failed; } if (kind == LATE_SIGNS) return lateSigns((i32)(id / LATE_KINDS), state, b, n); Growth* g = 0; for (int k = 0; k < growths().n; k++) if (growths().p[k]->id == (i32)(id / LATE_KINDS)) g = growths().p[k]; if (!g || state || (g->far && kind == LATE_CANOPY)) { hfree(b); return true; }
-  Packed f; if (!f.open(b, n, false) || !f.all()) { f.free(); return false; } bool ok; if (kind == LATE_STREETS) { const u32 m = f.size; u8* t = f.taken(); OnePlace* const was = thePlace; thePlace = g->at; /* (which squares have trees of their own) */ ok = g->F->survey(t, m); thePlace = was; } else { g->far = canopyOf(f.out, f.size, g->from, g->gain, g->canopyTree); ok = g->far != 0; f.free(); } return ok;
+  Packed f; if (!f.open(b, n, false) || !f.all()) { f.free(); return false; } bool ok; if (kind == LATE_STREETS || kind == LATE_YARDS) { const u32 m = f.size; u8* t = f.taken(); OnePlace* const was = thePlace; thePlace = g->at; /* (which squares have trees of their own) */ ok = g->F->survey(t, m, kind == LATE_YARDS); thePlace = was; } else { g->far = canopyOf(f.out, f.size, g->from, g->gain, g->canopyTree); ok = g->far != 0; f.free(); } return ok;
 }
 
 // ---- what every cell reads of the place (woods.h), put in once the forests, the towns and the roads are known
