@@ -12,9 +12,11 @@ The track is placed parts (kern/parts.h: panels of ties with their rails, 4.95 o
 The file (little-endian), read by kern/trains.h: u32 'TRN1', legs, period s; a leg (a route's way from one turn to the next): u8 kind, u8 back (its last car leads), u16 stops, u32 points, u32 seconds,
 u32 how often one comes s, u32 when the first does s, u32 where its front starts dm, i32 x, y, z cm of its first point; its stops (u32 dm along); its points, 5 m apart, each what it is more than the one
 before (i16 cm: all x, all y, all z); its table (u16 dm a second); then to a multiple of 4 bytes."""
-import argparse, collections, gzip, heapq, json, math, os, pickle, re, struct
+import argparse, collections, heapq, json, math, os, pickle, re
 import numpy as np
 from scipy.spatial import cKDTree
+import railways
+from railways import Line, smooth, tracks
 A = argparse.ArgumentParser(); A.add_argument('--squares', default='assets/real/nyc/squares'); A.add_argument('--out', default='assets/real/nyc/trains.bin.gz'); A.add_argument('--look'); O = A.parse_args()
 CACHE = os.path.expanduser('~/.cache/skywright-real/nyc/'); LAT0, LON0, NORTH, RE = 40.7773, -73.8774, math.radians(32), 6371000
 KINDS = ['irt', 'bmt', 'sir', 'path', 'lirr', 'mnr', 'njt', 'amtrak', 'freight', 'tram', 'airtrain']; LONG = [156, 184, 92, 124, 208, 208, 200, 210, 420, 58, 36]  # (m from end to end: kern/trains.h has the same)
@@ -22,45 +24,7 @@ KINDS = ['irt', 'bmt', 'sir', 'path', 'lirr', 'mnr', 'njt', 'amtrak', 'freight',
 
 def placed():
     """every piece of track (x, y, z, turn, m long, slope), and the platforms' edges and bumpers (x, y, z)"""
-    names = open(f'{O.squares}/p/names.txt').read().split('\n'); T, E, B = [], [], []
-    for f in sorted(os.listdir(f'{O.squares}/p')):
-        if not re.match(r'-?\d+_-?\d+\.gz$', f): continue
-        b = gzip.open(f'{O.squares}/p/{f}').read(); _, a, c, base, sets, m, _ = struct.unpack_from('<IiifIII', b); S = [struct.unpack_from('<HBBI', b, 28 + k * 8) for k in range(sets)]; u = np.frombuffer(b, np.uint8); at = 28 + sets * 8; q = np.zeros((m, 8), np.int64)
-        for k in range(8): w = u[at + k * 2 * m:at + k * 2 * m + m].astype(np.int64) | u[at + k * 2 * m + m:at + k * 2 * m + 2 * m].astype(np.int64) << 8; q[:, k] = np.cumsum((w >> 1) ^ -(w & 1)) & 65535
-        P = np.c_[a * 400 + q[:, 0] / 160, base + q[:, 1] / 160, c * 400 + q[:, 2] / 160, q[:, 3] / 65536 * 2 * math.pi, q[:, 6] / 1000, (q[:, 7] - 32768) / 4000]; i = 0
-        for p, run, _, n in S:
-            if run != 2:
-                k = names[p]; R = P[i:i + n].copy()
-                if k == 'track' or re.match(r'panelc?4?$', k): R[:, 4] *= 19.8 if k[-1] == '4' else 4.95; T.append(R)
-                elif k == 'platform_edge': E.append(R[:, :3])
-                elif k == 'bumper': B.append(R[:, :3])
-            i += n
-    return np.concatenate(T), np.concatenate(E), np.concatenate(B)
-
-
-class Line:
-    """a line of points: how far along each is, and where so many metres along it is"""
-    def __init__(s, p): p = np.asarray(p, float); d = np.hypot(*np.diff(p[:, [0, 2]], axis=0).T); k = np.r_[True, d > .05]; s.p = p[k]; s.s = np.r_[0, np.cumsum(np.hypot(*np.diff(s.p[:, [0, 2]], axis=0).T))]; s.len = s.s[-1]
-    def at(s, u): return np.column_stack([np.interp(u, s.s, s.p[:, k]) for k in range(3)])
-    def way(s, u): a, b = s.at(np.maximum(np.atleast_1d(u) - 3, 0)), s.at(np.minimum(np.atleast_1d(u) + 3, s.len)); d = (b - a)[:, [0, 2]]; return d / np.maximum(np.hypot(*d.T), 1e-9)[:, None]
-
-
-def tracks(T):
-    n = len(T); d = np.c_[np.sin(T[:, 3]), np.zeros(n), np.cos(T[:, 3])]; h = d * (T[:, 4] / 2)[:, None]; E = np.r_[T[:, :3] - h, T[:, :3] + h]; D = np.r_[-d, d]
-    i, j = cKDTree(E[:, [0, 2]]).query_pairs(1.2, output_type='ndarray').T; g = np.hypot(*(E[i] - E[j])[:, [0, 2]].T); c = -(D[i] * D[j]).sum(1); ok = (i % n != j % n) & (c > .985) & (abs(E[i, 1] - E[j, 1]) < .8); i, j, w = i[ok], j[ok], (g + (1 - c) * 20)[ok]
-    mate = -np.ones(2 * n, int)
-    for k in np.argsort(w, kind='stable'):
-        if mate[i[k]] < 0 and mate[j[k]] < 0: mate[i[k]] = j[k]; mate[j[k]] = i[k]
-    seen, out = np.zeros(n, bool), []
-    for e0 in [e for e in range(2 * n) if mate[e] < 0] + list(range(n)):
-        if seen[e0 % n]: continue
-        e, p = e0, [E[e0]]
-        while not seen[e % n]:
-            k = e % n; seen[k] = True; p.append(T[k, :3]); f = (e + n) % (2 * n)
-            if mate[f] < 0: p.append(E[f]); break
-            e = mate[f]
-        if len(p) > 2: out.append(Line(p))
-    return sorted(out, key=lambda c: -c.len)
+    P, names = railways.placed(O.squares, lambda k: 'track' if k == 'track' or re.match(r'panelc?4?$', k) else k if k in ('platform_edge', 'bumper') else None); T = P['track']; T[:, 4] *= np.where([names[int(k)][-1] == '4' for k in T[:, 6]], 19.8, 4.95); return T[:, :6], P['platform_edge'][:, :3], P['bumper'][:, :3]
 
 
 def lines():
@@ -184,12 +148,6 @@ PERIOD = 230; GAP = 6  # (the streets' clock, kern/ways.h, starts again after 41
 FAST = dict(zip(KINDS, [15.5, 16, 17, 17, 26, 26, 26, 29, 12, 13, 15])); PULL = dict(zip(KINDS, [1, 1, .9, 1, .8, .8, .5, .5, .15, 1, 1])); EVERY = dict(zip(KINDS, [1, 1, 3, 1, 2, 2, 2, 3, 3, 2, 1])); WAIT = 18
 
 
-def smooth(q):
-    """the corners where it goes over to another track rounded off: a mean over 16 m either side, there only"""
-    L = Line(q); u = np.arange(0, L.len, 5.); p = np.vstack([L.at(u), L.p[-1:]]); d = np.diff(p[:, [0, 2]], axis=0); h = np.unwrap(np.arctan2(d[:, 0], d[:, 1])); bend = np.r_[0, abs(np.diff(h)), 0] > .03; near_ = np.convolve(bend, np.ones(9), 'same') > 0; n = 3
-    m = np.pad(p, ((n, n), (0, 0)), mode='edge'); m = sum(m[i:len(p) + i] for i in range(2 * n + 1)) / (2 * n + 1); t = np.convolve(near_, np.ones(5) / 5, 'same')[:, None]; t[0] = t[-1] = 0; return p * (1 - t) + m * t
-
-
 def table(L, kd, s0, end, last):
     """a leg's stops and its table: how far along its front is, every second from s0 to end (last: it stands there before it turns)"""
     v0, a, m = FAST[kd], PULL[kd], LONG[KINDS.index(kd)]; u = np.arange(0, L.len + m + 5, 5.); d = np.diff(L.at(np.minimum(u, L.len))[:, [0, 2]], axis=0); h = np.unwrap(np.arctan2(d[:, 0], d[:, 1])); ok = np.hypot(*d.T) > 1; k = np.where(ok, 1, 0); b = np.zeros(len(u)); g = np.convolve(abs(np.diff(h)) * k[1:], np.ones(8), 'same') / 40; b[1:-1] = g
@@ -272,7 +230,6 @@ out, trains = [], 0
 for n in sorted(on):
     r = ROUTES[n]; total = sum(len(l['t']) for l in r['legs']); p = PERIOD * r['every']; trains += total / p
     for l in r['legs']:
-        L = l['L']; q = np.round(np.vstack([L.at(np.arange(0, L.len, 5.)), L.p[-1:]]) * 100).astype(np.int64); d = np.diff(q, axis=0, prepend=q[:1]); assert abs(d).max() < 32768; t = np.round(l['t'] * 10).astype(np.int64); dt = np.diff(t); assert dt.min() >= 0 and dt.max() < 65536
-        out.append(struct.pack('<BBHIIIII', KINDS.index(r['kind']), l['back'], len(l['stops']), len(q), len(t), p, (on[n] + l['from']) % p, int(t[0])) + struct.pack('<3i', *map(int, q[0])) + struct.pack(f"<{len(l['stops'])}I", *[int(x * 10) for x in l['stops']]) + d.astype('<i2').tobytes(order='F') + dt.astype('<u2').tobytes())
-b = struct.pack('<III', 0x314e5254, len(out), PERIOD) + b''.join(o + bytes(-len(o) % 4) for o in out); open(O.out, 'wb').write(gzip.compress(b, 9, mtime=0)); print(len(out), 'legs,', round(trains), 'trains at once,', os.path.getsize(O.out), 'bytes;', sum(len(l['stops']) for n in on for l in ROUTES[n]['legs']), 'stops')
+        out.append(railways.leg(KINDS.index(r['kind']), l['back'], l['L'], l['t'], l['stops'], p, on[n] + l['from']))
+print(len(out), 'legs,', round(trains), 'trains at once,', railways.write(O.out, out, PERIOD), 'bytes;', sum(len(l['stops']) for n in on for l in ROUTES[n]['legs']), 'stops')
 if O.look: pickle.dump((ROUTES, on, X), open(O.look + '/routes.pkl', 'wb'))

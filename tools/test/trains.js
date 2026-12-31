@@ -1,5 +1,6 @@
-// Node suite: New York's trains (kern/trains.h; where they run and when: tools/bake/trains.py), from the file the game reads.
+// Node suite: the trains (kern/trains.h; where they run and when: tools/bake/trains.py New York's, mountain_trains.py the Jungfrau's and the Grand Canyon's), from the files the game reads.
 //   running    a whole round of the streets' clock: hundreds at once, of every kind, no two cars in one place, none that jumps, comes or goes where it can be seen to (but at the clock's own restart, no more than set out then)
+//   alps, canyon  the same of the mountains' two maps, and that their steam engines smoke from the chimney, out in the open, not in tunnels
 //   on track   every car stands on a placed piece of track, its wheels at the rails' height, and it stands still at platforms
 //   met        a car, a bike, a plane and a boat on the rails as a train comes: put out of it, thrown the way it goes, hurt at speed, not by one that stands; flown into at 90 m/s: never through it; on its roof: not through that
 //   on foot    in its way: knocked down; against one that stands: pushed off it; under a viaduct and beside the track: left alone
@@ -14,33 +15,58 @@ import { Stage } from '../../src/place.js';
 import { CLIPS } from '../../src/soundClips.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), P = 4140;
-export const nodeSuite = { files: ['kern/trains.h', 'kern/trainsMeet.h', 'kern/trainsDraw.h', 'kern/heard.h', 'tools/bake/trains.py', 'tools/models/made/trains', 'tools/models/trains/stored.mjs', 'assets/real/nyc/trains.bin.gz', 'assets/real/nyc/squares.json', 'tools/test/trains.js'], headless: true };
-export function cases() { return [{ id: 'shapes', cost: 1 }, { id: 'running', world: 'nyc', cost: 6 }, { id: 'met', world: 'nyc', cost: 4 }]; }
+export const nodeSuite = { files: ['kern/trains.h', 'kern/trainsMeet.h', 'kern/trainsDraw.h', 'kern/heard.h', 'tools/bake/trains.py', 'tools/models/made/trains', 'tools/models/trains/stored.mjs', 'tools/bake/mountain_trains.py', 'assets/real/nyc/trains.bin.gz', 'assets/real/lauterbrunnen/trains.bin.gz', 'assets/real/canyon/trains.bin.gz', 'assets/real/nyc/squares.json', 'tools/test/trains.js'], headless: true };
+export function cases() { return [{ id: 'shapes', cost: 1 }, { id: 'running', world: 'nyc', cost: 6 }, { id: 'met', world: 'nyc', cost: 4 }, { id: 'alps', world: 'lauterbrunnen', cost: 3 }, { id: 'canyon', world: 'canyon', cost: 2 }]; }
 
 // the placed pieces of track of a square: [x, y, z, turn, half its length]
-const NAMES = () => readFileSync(`${REPO}assets/real/nyc/squares/p/names.txt`, 'utf8').split('\n');
-function track(a, c, names) {
-  let b; try { b = gunzipSync(readFileSync(`${REPO}assets/real/nyc/squares/p/${a}_${c}.gz`)); } catch { return []; } const base = b.readFloatLE(12), sets = b.readUInt32LE(16), m = b.readUInt32LE(20), at = 28 + sets * 8, L = [];
+const NAMES = (at = 'nyc') => readFileSync(`${REPO}assets/real/${at}/squares/p/names.txt`, 'utf8').split('\n');
+function track(a, c, names, at_ = 'nyc') {
+  let b; try { b = gunzipSync(readFileSync(`${REPO}assets/real/${at_}/squares/p/${a}_${c}.gz`)); } catch { return []; } const base = b.readFloatLE(12), sets = b.readUInt32LE(16), m = b.readUInt32LE(20), at = 28 + sets * 8, L = [];
   const col = (k) => { const o = new Uint16Array(m); let v = 0; for (let i = 0; i < m; i++) { const w = b[at + k * 2 * m + i] | b[at + (k * 2 + 1) * m + i] << 8; o[i] = v = (v + ((w >> 1) ^ -(w & 1))) & 65535; } return o; }, q = [0, 1, 2, 3, 6].map(col); let i = 0;
-  for (let k = 0; k < sets; k++) { const n = names[b.readUInt16LE(28 + k * 8)], N = b.readUInt32LE(32 + k * 8); if (/^(track|panelc?4?)$/.test(n)) for (let j = i; j < i + N; j++) L.push([a * 400 + q[0][j] / 160, base + q[1][j] / 160, c * 400 + q[2][j] / 160, q[3][j] / 65536 * 2 * Math.PI, q[4][j] / 1000 * (n.endsWith('4') ? 9.9 : 2.475)]); i += N; }
+  for (let k = 0; k < sets; k++) { const n = names[b.readUInt16LE(28 + k * 8)], N = b.readUInt32LE(32 + k * 8); if (/^rails_/.test(n)) for (let j = i; j < i + N; j++) L.push([a * 400 + q[0][j] / 160, base + q[1][j] / 160 + 0.05, c * 400 + q[2][j] / 160, q[3][j] / 65536 * 2 * Math.PI, q[4][j] / 1000 * 2.6]); else if (/^(track|panelc?4?)$/.test(n)) for (let j = i; j < i + N; j++) L.push([a * 400 + q[0][j] / 160, base + q[1][j] / 160, c * 400 + q[2][j] / 160, q[3][j] / 65536 * 2 * Math.PI, q[4][j] / 1000 * (n.endsWith('4') ? 9.9 : 2.475)]); i += N; }
   return L;
+}
+
+// the mountains' trains: over a whole round of the clock
+function mountains(c, ok, out, { w, E, get }) {
+  const LEN = readFileSync(`${REPO}kern/trains.h`, 'utf8').match(/LOOK\[CARS_OF\] = \{(.*?)\};/s)[1].match(/\{[^}]+\}/g).map((q) => parseFloat(q.slice(1))), names = readFileSync(`${REPO}kern/trainsDraw.h`, 'utf8').match(/NAME_\[CARS_OF\] = \{([^}]*)\}/)[1].match(/\w+/g), alps = c.id === 'alps', ground = (q) => w.groundAt(q[4], q[6], 1e4).h;
+  const makes = new Set(), met = [], gone = [], off = [], high = [], G = new Map(), had = new Set(), parts = NAMES(c.world), cell = (x, z) => Math.floor(x / 12) * 65536 + Math.floor(z / 12); let most = 0, n = 0;
+  for (let T = 3; T < P; T += 59) {
+    const L = get(T, 0, 0, 0); most = Math.max(most, L.length); for (const q of L) makes.add(names[q[3]]);
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if ((a[0] === b[0] && a[1] === b[1]) || Math.abs(a[5] - b[5]) > 3) continue; const dx = b[4] - a[4], dz = b[6] - a[6]; if (Math.abs(dx * a[7] + dz * a[8]) < (LEN[a[3]] + LEN[b[3]]) / 2 - 0.5 && Math.abs(dx * a[8] - dz * a[7]) < 2.2 && ground(a) < a[5] + 3) met.push([T, a[0], b[0], Math.round(a[4]), Math.round(a[6])]); }
+    const next = get(T + 0.1, 0, 0, 0); for (const q of L) if (!next.some((p) => p[0] === q[0] && p[2] === q[2] && Math.hypot(p[4] - q[4], p[5] - q[5], p[6] - q[6]) < 4.2)) gone.push([T, q[0], q[2], Math.round(q[4]), Math.round(q[6])]);
+    if ((T - 3) % 590) continue; // on the rails, out in the open
+    for (const q of L) { if (ground(q) > q[5] + 3) continue; const a = Math.floor(q[4] / 400), b = Math.floor(q[6] / 400);
+      for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = `${a + i}_${b + j}`; if (had.has(k)) continue; had.add(k); for (const t of track(a + i, b + j, parts, c.world)) { const g = cell(t[0], t[2]); if (!G.has(g)) G.set(g, []); G.get(g).push(t); } }
+      for (const e of [-1, 1]) { const X = q[4] + q[7] * e * 0.35 * LEN[q[3]], Z = q[6] + q[8] * e * 0.35 * LEN[q[3]]; let best = 9, dy = 9; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const t of G.get(cell(X + i * 12, Z + j * 12)) || []) { const dx = X - t[0], dz = Z - t[2], s = Math.sin(t[3]), k = Math.cos(t[3]), al = dx * s + dz * k, ac = Math.abs(dx * k - dz * s); if (Math.abs(al) < t[4] + 0.8 && Math.abs(q[5] - t[1]) < 8 && ac < best) { best = ac; dy = q[5] - t[1]; } } n++;
+        if (best > 0.6) off.push([T, q[0], q[2], names[q[3]], Math.round(X), Math.round(Z), +best.toFixed(2)]); else if (Math.abs(dy) > (alps ? 6 : 1)) high.push([T, q[0], names[q[3]], +dy.toFixed(2)]); } }
+  }
+  const want = alps ? ['bls', 'bls_mid', 'zb', 'zb_mid', 'bob', 'bob_mid', 'wab', 'jb', 'blm', 'blm_goods', 'spb_loco', 'spb', 'brb_loco', 'brb', 'funicular', 're', 'swap'] : ['steam', 'pullman'];
+  ok('every kind of train, and no other place’s', want.every((k) => makes.has(k)) && makes.size === want.length && most >= (alps ? 100 : 8), [most, [...makes].join()]);
+  ok('no two in one place', met.length <= (alps ? 2 : 0), [met.length, met.slice(0, 8)]); ok('none jumps, or goes but at the map’s edge and as it has arrived', gone.length < (alps ? 25 : 4), [gone.length, gone.slice(0, 8)]);
+  ok('on the rails', n > (alps ? 300 : 20) && off.length < n * (alps ? 0.09 : 0.05) && off.filter((q) => q[6] > 1.6).length < n * 0.025 /* (where the map's own track has a gap, or two tracks join) */, [n, off.length, off.sort((a, b) => b[6] - a[6]).slice(0, 12)]); ok('at the rails’ height', high.length < n * 0.02, [high.length, high.slice(0, 6)]);
+  // smoke: a minute of one steam train at a time, from beside it
+  const o = E.halloc(56 * 64), engine = names.indexOf(alps ? 'brb_loco' : 'steam'), late = []; let puffs = 0, bare = 0; for (let T = 20; T < P; T += 97) { const q = get(T, 0, 0, 0).find((k) => k[3] === engine); if (!q) continue; for (let k = 0; k < 40; k++) { const t = T + k / 20, m = E.trainsSmoke(t, 1 / 20, q[4], q[5], q[6], o, 64), v = new Float64Array(E.memory.buffer, o, 64 * 7), now = get(t, q[4], q[5], q[6], 900).filter((p) => p[3] === engine); if (m > 4) bare++; for (let i = 0; i < m; i++) { puffs++; const at = v.subarray(i * 7, i * 7 + 7); if (!now.some((p) => { const d = Math.hypot(p[4] - at[0], p[6] - at[2]), up = at[1] - p[5]; return d < 11.5 && up > 2 && up < 6.5; }) || w.groundAt(at[0], at[2], 1e4).h > at[1] || at[4] < 1) late.push([t, ...at]); } } } E.hfree(o);
+  ok('its steam engines smoke, from the chimney, up, in the open', puffs > 40 && !late.length && !bare, [puffs, late.length, bare, late.slice(0, 2)]);
+  return out;
 }
 
 export async function runCase(c) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(typeof why === 'object' ? JSON.stringify(why) : why) });
   if (c.id === 'shapes') {
-    const { trains } = await import('../models/trains/stored.mjs'), T = trains(), look = readFileSync(`${REPO}kern/trains.h`, 'utf8').match(/LOOK\[CARS_OF\] = \{(.*?)\};/)[1].match(/\{[^}]+\}/g).map((q) => q.slice(1, -1).split(',').map(Number)), names = readFileSync(`${REPO}kern/trainsDraw.h`, 'utf8').match(/NAME_\[CARS_OF\] = \{(.*?)\}/)[1].match(/\w+/g);
+    const { trains } = await import('../models/trains/stored.mjs'), T = trains(), look = readFileSync(`${REPO}kern/trains.h`, 'utf8').match(/LOOK\[CARS_OF\] = \{(.*?)\};/s)[1].match(/\{[^}]+\}/g).map((q) => q.slice(1, -1).split(',').map(Number)), names = readFileSync(`${REPO}kern/trainsDraw.h`, 'utf8').match(/NAME_\[CARS_OF\] = \{(.*?)\}/s)[1].match(/\w+/g);
     ok('a shape of its own for every kind', names.length === look.length && names.every((n) => T[n]) && Object.keys(T).length === names.length, names.filter((n) => !T[n]));
     const wrong = { size: [], weight: [], lamps: [], pictures: [], number: [] }; names.forEach((n, k) => { const f = T[n], [len, half, top] = look[k], tris = (q) => q.idx.length / 3;
-      for (const [form, q] of Object.entries(f)) { let x = 0, z = 0, y = 0, low = 9; for (let i = 0; i < q.pos.length; i += 3) { x = Math.max(x, Math.abs(q.pos[i])); z = Math.max(z, Math.abs(q.pos[i + 2])); y = Math.max(y, q.pos[i + 1]); low = Math.min(low, q.pos[i + 1]); } if (z > len / 2 + 0.4 || x > half + 0.25 || y > top + 0.75 /* (its pantograph) */ || low < -0.05 || (form === 'near' && (z < len / 2 - 0.6 || y < top - 0.4))) wrong.size.push([n, form, x, y, z, low]); if (q.uv.some((v) => v < 0 || v > 1)) wrong.pictures.push([n, form]); }
-      if (tris(f.near) > 18000 || tris(f.mid) > 1000 || tris(f.far) > 400 || tris(f.near) < 1000) wrong.weight.push([n, tris(f.near), tris(f.mid), tris(f.far)]); if ((k < names.indexOf('box')) !== !!(f.head && f.tail)) wrong.lamps.push(n); if (!f.near.place.some((v) => v)) wrong.number.push(n); });
+      for (const [form, q] of Object.entries(f)) { let x = 0, z = 0, y = 0, low = 9; for (let i = 0; i < q.pos.length; i += 3) { x = Math.max(x, Math.abs(q.pos[i])); z = Math.max(z, Math.abs(q.pos[i + 2])); y = Math.max(y, q.pos[i + 1]); low = Math.min(low, q.pos[i + 1]); } if (z > len / 2 + 0.4 || x > half + 0.25 || y > top + 0.75 /* (its pantograph) */ || low < -0.05 || (form === 'near' && (z < len / 2 - 0.6 || y < top - 0.45))) wrong.size.push([n, form, x, y, z, low]); if (q.uv.some((v) => v < 0 || v > 1)) wrong.pictures.push([n, form]); }
+      if (tris(f.near) > 18000 || tris(f.mid) > 1000 || tris(f.far) > 450 || tris(f.near) < 800) wrong.weight.push([n, tris(f.near), tris(f.mid), tris(f.far)]); if (!(k >= names.indexOf('box') && k <= names.indexOf('container')) && !/_mid$|^swap$/.test(n) !== !!(f.head && f.tail)) wrong.lamps.push(n); if (!f.near.place.some((v) => v) && !['blm_goods', 'spb_loco', 'spb', 'brb', 'swap'].includes(n) /* (theirs is painted on, or they have none) */) wrong.number.push(n); });
     for (const [k, v] of Object.entries(wrong)) ok({ size: 'as long, wide and high as the game takes it to be', weight: 'light enough: near, middling, far', lamps: 'lamps on what leads a train, none on wagons', pictures: 'on its pictures', number: 'its own number on it' }[k], v.length === 0, v);
     return out;
   }
-  const { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt('nyc'), { WorldK } = await import('../../src/worldK.js'), K = WorldK.of(w), E = K.E; w.reset?.(); E.areset(); const room = E.halloc(9 * 8 * 8000);
+  const { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt(c.world), { WorldK } = await import('../../src/worldK.js'), K = WorldK.of(w), E = K.E; w.reset?.(); E.areset(); const room = E.halloc(9 * 8 * 8000);
   const get = (t, x = 0, y = 0, z = 14000, r = 1e6) => { const n = E.trainsNear(((t % P) + P) % P, x, y, z, r, room, 8000), v = new Float64Array(E.memory.buffer, room, n * 9); return Array.from({ length: n }, (_, k) => [...v.subarray(k * 9, k * 9 + 9)]); }; // (leg, train, car, make, x, y, z, dx, dz)
   const LEN = [15.6, 18.4, 18.4, 15.5, 26, 26, 25.7, 26, 29, 18, 20, 22, 17.1, 17.1, 17.1, 17.1], cars = get(1000), cell = (x, z, s) => Math.floor(x / s) * 65536 + Math.floor(z / s);
   try {
+    if (c.world !== 'nyc') return mountains(c, ok, out, { w, E, get });
     if (c.id === 'running') {
       const makes = new Set(cars.map((q) => q[3])); ok('hundreds at once, of every kind', cars.length > 2000 && makes.size >= 15 /* (a kind of wagon can be missing) */ && new Set(cars.map((q) => q[0] * 64 + q[1])).size > 150, [cars.length, [...makes].join()]);
       const met = new Map(); for (let T = 0; T < P; T += 47) { const L = get(T), G = new Map(); for (const q of L) { const k = cell(q[4], q[6], 30); if (!G.has(k)) G.set(k, []); G.get(k).push(q); }

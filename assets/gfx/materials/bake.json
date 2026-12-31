@@ -1695,39 +1695,43 @@
    "source": "gfx/materials/impsup_low.mat"
   },
   "inst_std_low": {
-   "bytes": 17028,
+   "bytes": 17055,
    "defines": {
     "IS_BLEND": 0,
+    "IS_TRAIN": 0,
     "SG_SHADOW": 0
    },
-   "hash": "cab2d0a2c4c5c414dcd612a19d48e8a1fe7f7025426abee7a5ec80d8e6bc6b16",
+   "hash": "4113cd76033883610850402f21cb45156814db69c84eb3b5506d4b0078050c30",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "inst_std_low_blend": {
-   "bytes": 17041,
+   "bytes": 17068,
    "defines": {
     "IS_BLEND": 1,
+    "IS_TRAIN": 0,
     "SG_SHADOW": 0
    },
-   "hash": "3ab7e95deb353be4b713231b9a202eac51bc97d670b078b605b12d58ab0f8ea6",
+   "hash": "a6464ab1aa3344dd783ac803eecd325d97ec701569a4af65b58f533ce6ab41ad",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "inst_std_low_mask": {
-   "bytes": 21778,
+   "bytes": 21805,
    "defines": {
     "IS_BLEND": 0,
+    "IS_TRAIN": 0,
     "SG_SHADOW": 0
    },
-   "hash": "85673b50cf3bc5137013e367886bba871a09c0aa4e880eda7157eadae3006e40",
+   "hash": "40e913c0bd657ee2412958eee8e72040cf228c40ee255da63d5cfec0c99307e5",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "inst_std_low_sh": {
-   "bytes": 28568,
+   "bytes": 28595,
    "defines": {
     "IS_BLEND": 0,
+    "IS_TRAIN": 0,
     "SG_SHADOW": 1
    },
-   "hash": "5960f2ec661f42998c43a46e163d9aa2ecd22df91098b22f227afaa17d71fa97",
+   "hash": "5d304bb10cc142c66ccb3f6a993354771b1c044aff30eb27f66ea3f5aa7ef6d7",
    "source": "gfx/materials/inst_std_low.mat"
   },
   "inst_std_low_train": {

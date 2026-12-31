@@ -39,6 +39,7 @@ struct Whole {
       Movers& M = *its<Movers>(MOVERS); M.boats(dt, in.now, &eye); M.heli(dt); M.plane(dt); for (int k = 0; k < M.nPuff; k++) { const double* q = M.puff[k]; F.smoke.add(q[0], WLD.water + 0.3, q[1], q[2], 0.2, q[3], 6, 1.5, 5, 0.95, 0.97, 1, 0.5, 0.3, 0); } // (the boats' wakes)
       out.heli = M.R[HELI].p; out.land = M.H.land; out.plane = M.R[PLANE].p;
     }
+    if (Street* S = its<Street>(STREET); S && S->rails) trains::smoke(*S->rails, in.clock, dt, eye, [&](V3 q, V3 v, double dark, bool stands) { const double c = stands ? .93 : .88 - dark; F.smoke.add(q.x, q.y, q.z, v.x, v.y, v.z, stands ? 3 : 6, stands ? .5 : .9, stands ? 3 : 8, c, c, c * 1.01, stands ? .6 : .85, .45, -.3); }); // (the steam engines')
     Nav *a = its<Nav>(NAV_HELI), *b = its<Nav>(NAV_PLANE); out.lampsHeli = a ? a->frame(dt, out.land, 0, in.lamps, in.fog, 0) : 0; out.lampsPlane = b ? b->frame(dt, 1, 0, in.lamps, in.fog, 0) : 0;
     nDown = 0; out.met = FL.nEv; P.met(A); if (F.wake && in.boat != 0) F.wake->step(F, A, dt); const V3 wind = X.s.windBase + X.s.gust; fxStep(&F, dt, wind.x, wind.z);
     if (Wreck* K = its<Wreck>(WRECK); K && K->H.n) for (int k = 0; k < P.out.parts; k++) K->frame(P.out.h, eye.x, eye.z); // (nothing touched yet: nothing to do)

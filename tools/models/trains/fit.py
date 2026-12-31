@@ -9,13 +9,15 @@ def swatches():
     a = Art.ALL[-1]; a.paint[:] = 1.
 
 class Face:
+    turned = False
     def __init__(s, mesh, art, at, frame): s.m, s.art, s.at, s.frame = mesh, art, at, frame   # at(u, v, out) -> a place; frame(u, v) -> (along u, along v, outward)
     @staticmethod
     def side(mesh, art, body, sgn):
         ys, xs = [p[1] for p in body.wall], [p[0] for p in body.wall]
-        def at(u, v, out): return (sgn * (np.interp(v, ys, xs) + out), v, sgn * (body.L / 2 - u))
-        def frame(u, v): d = (np.interp(v + .05, ys, xs) - np.interp(v - .05, ys, xs)) / .1; return (0, 0, -sgn), unit((sgn * d, 1, 0)), unit((sgn, -d, 0))
-        return Face(mesh, art, at, frame)
+        q = -1 if body.same == 2 else sgn   # (2: u from its front on both sides, so that what is to be read has to be turned round on the right one)
+        def at(u, v, out): return (sgn * (np.interp(v, ys, xs) + out), v, q * (body.L / 2 - u))
+        def frame(u, v): d = (np.interp(v + .05, ys, xs) - np.interp(v - .05, ys, xs)) / .1; return (0, 0, -q), unit((sgn * d, 1, 0)), unit((sgn, -d, 0))
+        F = Face(mesh, art, at, frame); F.turned = q != sgn; return F
     @staticmethod
     def end(mesh, art, z, back=False): e = 1 if back else -1; return Face(mesh, art, lambda u, v, out: (e * u, v, z + e * out), lambda u, v: ((e, 0, 0), (0, 1, 0), (0, 0, e)))
     def dir(s, u, v, a, b, c): U, V, N = (np.asarray(q, float) for q in s.frame(u, v)); return unit(U * a + V * b + N * c)
@@ -64,7 +66,7 @@ class Face:
         w = size * .62; W = w * places
         if plate: s.bar(u - W / 2 - size * .2, v - size * .72, u + W / 2 + size * .2, v + size * .72, out, plate)
         for k in range(places):
-            a = u - W / 2 + k * w; F = [(a, v - size * .62), (a + w, v - size * .62), (a + w, v + size * .62), (a, v + size * .62)]; i = [s.m.v(s.at(*p, out + .002), s.dir(*p, 0, 0, 1), 'digits', x, y, 1., 1 + places - 1 - k) for p, (x, y) in zip(F, ((.004, .004), (.096, .004), (.096, .196), (.004, .196)))]; s.m.tri(i[0], i[1], i[2]); s.m.tri(i[0], i[2], i[3])
+            a = u - W / 2 + k * w; F = [(a, v - size * .62), (a + w, v - size * .62), (a + w, v + size * .62), (a, v + size * .62)]; F = [(2 * u - x, y) for x, y in F] if s.turned else F; i = [s.m.v(s.at(*p, out + .002), s.dir(*p, 0, 0, 1), 'digits', x, y, 1., 1 + places - 1 - k) for p, (x, y) in zip(F, ((.004, .004), (.096, .004), (.096, .196), (.004, .196)))]; s.m.tri(i[0], i[1], i[2]); s.m.tri(i[0], i[2], i[3])
     def route(s, u, v, r, out=.004):
         """the line it runs on, picked likewise"""
         F = [(u - r, v - r), (u + r, v - r), (u + r, v + r), (u - r, v + r)]; i = [s.m.v(s.at(*p, out), s.dir(*p, 0, 0, 1), 'routes', x, y, 1., 7) for p, (x, y) in zip(F, ((.01, .01), (.29, .01), (.29, .29), (.01, .29)))]; s.m.tri(i[0], i[1], i[2]); s.m.tri(i[0], i[2], i[3])
