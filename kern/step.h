@@ -72,7 +72,7 @@ struct Going {
       case Sortie::OUT: { m_step(SP_OUTS); if (K.you) K.you->place(spot.x, spot.z, way, spot.y + 1); was = (int)rig().mode == Eye::COCKPIT ? (double)Eye::CHASE : rig().mode; rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); C().setVehicle(Controls::WALK); S->B->tellText(border::Run::Tell::station, "", 0, 0, 0); S->stepped(true); return true; }
       case Sortie::IN_: m_step(SP_BACK); C().setVehicle((int)ctl); turned(rig().set((int)was, its<Berths>(SEATS), A)); rig().forget(Eye::LIVE); S->stepped(false); return true;
       case Sortie::BOARD: if (K.you && R.its<Street>(Whole::STREET)) { K.you->boards(K.train); rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); S->say("boarded"); S->noted("foot", "onto a train"); } return true;
-      case Sortie::ALIGHT: if (K.you && K.you->ride.on != 0) { if (K.you->leaves()) { rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); S->noted("foot", "off the train"); } else S->say("noRoom"); } return true;
+      case Sortie::ALIGHT: if (K.you && K.you->ride.on != 0) { if (K.you->leaves()) { if (const Street* C = R.its<Street>(Whole::STREET)) if (C->rails) C->rails->mine.held = false; rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); S->noted("foot", "off the train"); } else S->say("noRoom"); } return true;
       case Sortie::FIX: if (K.you) { K.you->fixing = FIXING; K.you->tick = 0; } return true;
       case Sortie::LEAP: {
         if (shut != 0 || S->foot != 0 || h.dead != 0) { S->leapt(false); return true; } m_step(SP_OUTS); if (!K.you) { S->leapt(false); return true; } was = (int)rig().mode == Eye::COCKPIT ? (double)Eye::CHASE : rig().mode;
