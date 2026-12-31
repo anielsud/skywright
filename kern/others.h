@@ -28,7 +28,7 @@ static void otherBreaks(Other* O, void* border, Flying* F, double i, int seen) {
     const Ev e = FL.EV[e_]; const int kind = (int)e.kind; const u32 bit = O->S && seen && kind == V_DETACH ? ++O->S->all->ids : 0; if (O->S) O->S->did(e, bit); if (!seen) continue;
     if (kind == V_DETACH) {
       const V3 c = get(e.a + 24), u = get(e.a + 27); heard(Mixer::PL_CRACK, 1, c); F->fx->sparks(c, V(h, v), 25); F->fx->smoke.add(c.x, c.y, c.z, 0, 1, 0, 3, 2, 10, 0.3, 0.3, 0.3, 0.6, 0.6, -0.3);
-      const double P[16] = {c.x, c.y, c.z, u.x, u.y, u.z, 0, 0, 0, 1, e.a[30], e.a[31], e.a[32], hi(5, e.a[33]), e.a[37], 0}; F->play->piece(P, FL.BITS + (int)e.a[35], (int)e.a[36], e.a[34], bit);
+      const double P[18] = {c.x, c.y, c.z, u.x, u.y, u.z, 0, 0, 0, 1, e.a[30], e.a[31], e.a[32], hi(5, e.a[33]), e.a[37], 0, e.a[38], e.a[39]}; F->play->piece(P, FL.BITS + (int)e.a[35], (int)e.a[36], e.a[34], bit);
       if ((int)e.a[0] != Y_WRECK && r) { const int p = (int)O->number[(int)FL.OFF[(int)e.a[1]]]; saw((int)e.a[0] == Y_GEAR ? ::border::SAW_SNAPPED : ::border::SAW_OFF, outing::nth(outing::KIT.names, r->P.p[p].id)); }
     } else if (kind == V_WRECK) { const V3 p = get(e.a); F->fx->explode(p, lo(2, 0.6 + e.a[3] / 50)); heard(Mixer::PL_EXPLOSION, 1, p); saw(::border::SAW_CRASH, ""); }
   }

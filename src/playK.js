@@ -25,11 +25,11 @@ export class PlayK {
   // what else its frames read: the stunt park's and the water park's things (0: none), the traffic, the vehicle's figure
   with(a, b) { const t = this.traffic.S, v = this.ac.vessel.p, w = this.has ||= []; if (w[0] !== a || w[1] !== b || w[2] !== t || w[3] !== v) { this.has = [a, b, t, v]; this.W.E.plWith(this.p, a, b, t, v); } }
   // d: a piece the page has (another pilot's), moved on with the rest from now on; the first of them goes when there are too many
-  piece(d) { const { E } = this.W, n = d.hull.length / 3; E.areset(); const p = E.aalloc(136 + d.hull.byteLength) >>> 0, f = new Float64Array(E.memory.buffer, p, 16 + n * 3); f.set([d.x.x, d.x.y, d.x.z, d.v.x, d.v.y, d.v.z, d.q.x, d.q.y, d.q.z, d.q.w, d.wW.x, d.wW.y, d.wW.z, d.mass, d.radius, d.sleep]); f.set(d.hull, 16); E.plPiece(this.p, p, p + 128, n, d.burning, d.id); }
+  piece(d) { const { E } = this.W, n = d.hull.length / 3; E.areset(); const p = E.aalloc(152 + d.hull.byteLength) >>> 0, f = new Float64Array(E.memory.buffer, p, 18 + n * 3); f.set([d.x.x, d.x.y, d.x.z, d.v.x, d.v.y, d.v.z, d.q.x, d.q.y, d.q.z, d.q.w, d.wW.x, d.wW.y, d.wW.z, d.mass, d.radius, d.sleep, d.air, d.leak]); f.set(d.hull, 18); E.plPiece(this.p, p, p + 144, n, d.burning, d.id); }
   // the pieces that lie about, as they are now, in the order they came: [{ id, x, v, q, mass, radius, sleep, burning, age }]
   pieces() {
-    const E = this.W.E, n = E.plBits(this.p); if (!n) return []; const p = E.plAt(this.p, 5) >>> 0, z = 176 / 8, f = new Float64Array(E.memory.buffer, p, n * z), u = new Uint32Array(E.memory.buffer, p, n * z * 2);
-    return Array.from({ length: n }, (_, k) => { const o = k * z; return { id: u[o * 2 + 34], x: new THREE.Vector3(f[o], f[o + 1], f[o + 2]), v: new THREE.Vector3(f[o + 3], f[o + 4], f[o + 5]), q: new THREE.Quaternion(f[o + 6], f[o + 7], f[o + 8], f[o + 9]), mass: f[o + 13], radius: f[o + 14], sleep: f[o + 15], burning: f[o + 18], age: f[o + 20] }; });
+    const E = this.W.E, n = E.plBits(this.p); if (!n) return []; const p = E.plAt(this.p, 5) >>> 0, z = 192 / 8, f = new Float64Array(E.memory.buffer, p, n * z), u = new Uint32Array(E.memory.buffer, p, n * z * 2);
+    return Array.from({ length: n }, (_, k) => { const o = k * z; return { id: u[o * 2 + 38], x: new THREE.Vector3(f[o], f[o + 1], f[o + 2]), v: new THREE.Vector3(f[o + 3], f[o + 4], f[o + 5]), q: new THREE.Quaternion(f[o + 6], f[o + 7], f[o + 8], f[o + 9]), mass: f[o + 13], radius: f[o + 14], sleep: f[o + 15], air: f[o + 16], burning: f[o + 20], age: f[o + 22] }; });
   }
   // every part that has come off, put where its piece lies now (in a flight's frame: kern/round.h)
   lie() { this.W.E.plLie(this.p); }

@@ -29,7 +29,7 @@ struct Play {
   struct Voice { double n, rpm, spool, idle, top, bite, vmax, ab, burning, dmg, blades, load, tail, x, y, z; } voice[KINDS];
   // what a part is, beside flight.h's: its engine's voice (engines.h EV_*; -1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip; light: a wing, a tail, a wheel...: it hits with its own weight, not the vehicle's (wreck.h impact)
   struct Fact { double sound, blades, smoke, glass, wing, skid, light, sx, sy, sz, r, g, b; }; Row<Fact> fact; i32 anyEngine;
-  struct Bit { Piece P; V3* hull; i32 n; u32 id; double burning, smoking, age, mass; }; static_assert(sizeof(void*) > 4 || (sizeof(Bit) == 176 && __builtin_offsetof(Bit, age) == 160)); /* (src/playK.js pieces reads them; id: which one it is to the vehicle it came off: vessel.h) */ Row<Bit> bits; static constexpr int MOST = 40;
+  struct Bit { Piece P; V3* hull; i32 n; u32 id; double burning, smoking, age, mass; }; static_assert(sizeof(void*) > 4 || (sizeof(Bit) == 192 && __builtin_offsetof(Bit, age) == 176)); /* (src/playK.js pieces reads them; id: which one it is to the vehicle it came off: vessel.h) */ Row<Bit> bits; static constexpr int MOST = 40;
   // ---- the flight's own
   double slow, lastSlow, lastHit, scrapeT, scrape, idleT, pens, endT, hdg, wasG; i32 heights, glowed, musicHigh, clamp, begun, over; double mended; /* (parts lost by the last repair: whole again) */ V3 cx; Qt cq; double spin[64];
   // alone: s since whoever flew it jumped out in the air (0: they didn't, or it has come down); kept: the throttle they left it at; away: 0..1, how far off from you it is, on foot (what happens to it there shakes nothing); bring: it is to be put somewhere (1; 2: there again), whole: x, z, heading, on its tail
@@ -122,7 +122,7 @@ struct Play {
         case V_DETACH: { // (its middle, how fast it goes: flight.h detach)
           const V3 c = get(e.a + 24), u = get(e.a + 27); bool glass = false; for (int j = 0; j < (int)e.a[2]; j++) glass |= fact.p[FL.OFF[(int)e.a[1] + j]].glass != 0;
           sound(S_CRACK, 1, c); if (glass) sound(S_GLASS, 1, c); shake(1.2); fx->sparks(c, v, 25); fx->smoke.add(c.x, c.y, c.z, 0, 1, 0, 3, 2, 10, 0.3, 0.3, 0.3, 0.6, 0.6, -0.3); if (len(u) > 12) slowed(2.2, 8);
-          const double P[16] = {c.x, c.y, c.z, u.x, u.y, u.z, 0, 0, 0, 1, e.a[30], e.a[31], e.a[32], hi(5, e.a[33]), e.a[37], 0}; piece(P, FL.BITS + (int)e.a[35], (int)e.a[36], e.a[34], bit); break;
+          const double P[18] = {c.x, c.y, c.z, u.x, u.y, u.z, 0, 0, 0, 1, e.a[30], e.a[31], e.a[32], hi(5, e.a[33]), e.a[37], 0, e.a[38], e.a[39]}; piece(P, FL.BITS + (int)e.a[35], (int)e.a[36], e.a[34], bit); break;
         }
         case V_WRECK: out.shock += 1.2 * (1 - away); if (s > 25 || anyEngine) { fx->explode(p, lo(2, 0.6 + s / 50)); sound(S_BOOM, 1, p); } else sound(S_IMPACT, 2, p); shake(2); if (away < 0.5) { slow = 2.5; lastSlow = out.t; } break;
         case P_OVER: slowed(1.8, 4); break; case P_MEGA: slowed(1.3, 4); break;

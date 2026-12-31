@@ -23,7 +23,7 @@ struct Mixer {
   static_assert(EV_KINDS * ENG_ROW == 728);
   struct Voice { int made, seq, mis, motor; double t0, lastThr, dmgT, end, g, r, rate, gate, level, blade, bladeT, popT, popped; };
   struct Later { double at; int what; double a, b, c; };
-  struct In { double cx, cy, cz, fx, fy, fz, ux, uy, uz, cockpit, airspeed, stall, rain, place, night, day, g, ax, ay, az, gone, mission, vx, vy, vz; }; // gone: dead or in bits; v: the vehicle's forward
+  struct In { double cx, cy, cz, fx, fy, fz, ux, uy, uz, cockpit, airspeed, stall, rain, place, night, day, g, ax, ay, az, gone, mission, vx, vy, vz, under; }; // gone: dead or in bits; v: the vehicle's forward
   border::Border* B; Dice a; u32 seed; double now, of, step; V3 ear; int def, took, nLater; double creakT, bumpT, hitT, fall[8]; int nFall; Voice v[EV_KINDS]; Later later[16]; Motor motor[EV_KINDS - EV_MOTOR]; double frameIn[25]; Enclosed round;
 
   void make(border::Border* b, u32 s) { memset((void*)this, 0, sizeof *this); B = b; seed = s ? s : 1; a.s = seed; of = -1; def = ON; bumpT = NONE_H; for (Voice& q : v) { q.seq = UNSET; q.lastThr = 0; q.popped = -9; q.dmgT = q.bladeT = q.popT = NONE_H; q.rate = q.gate = q.level = 1; } }
@@ -275,7 +275,7 @@ struct Mixer {
     const double e9[9] = {in.cx, in.cy, in.cz, in.fx, in.fy, in.fz, in.ux, in.uy, in.uz}; for (int i = 0; i < 9; i++) S.ear[i] = (float)e9[i];
     const bool cockpit = in.cockpit != 0, dead = in.gone != 0; const double sp = in.airspeed, ck = cockpit ? 0.65 : 1;
     bool cabin = false; for (int k = 0; k < EV_KINDS; k++) if (P.voice[k].n > 0 && v[k].made && sampled(k) && ENG_REC[k].in[0].clip >= 0) cabin = true;
-    S.lp = (float)(cockpit ? (cabin ? 5000 : 1600) : 20000);
+    S.lp = (float)(in.under > 0 ? SoundRow::DEEP : cockpit ? (cabin ? 5000 : 1600) : 20000); /* (the ears under water: speaker.cpp) */
     groundSpeed = h.speed; wheelV = h.wheelV; onGround = h.rolling != 0; afloat = (int)h.surf == T_WATER;
     for (int k = 0; k < EV_KINDS; k++) {
       float* R = S.eng + k * ENG_ROW; const bool here = P.voice[k].n > 0; R[E_HERE] = here ? 1 : 0;

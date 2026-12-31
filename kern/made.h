@@ -49,10 +49,11 @@ static Made* made(const bench::Part* D, int nD, int mode) {
     p.s0 = s; for (int j = 0; j < (int)f.surfs; j++) { const Face a = sized(FACES[(int)f.surf + j], b.size); game::Surf& o = A.S[s++]; const int role = (int)a.role; V(o, p) = on(T, a.at); V(o, n) = along(T, a.n); V(o, f) = along(T, a.f); V(o, s) = along(T, a.s); o.area = a.area; o.ar = a.ar == a.ar ? a.ar : 0; o.cl0 = g.camber * 9; o.delta = g.delta; o.flap = role == R_FLAP; o.fixed = role == R_FIXED; o.ctrl = role == R_CTRL; o.ail = role == R_AILERON; } p.s1 = s;
     p.w0 = w; if (f.gear) for (int j = 0; j < (f.floats ? 3 : 1); j++) { game::Wheel& o = A.Wh[w++]; V(o, d) = along(T, {0, -1, 0}); if (f.floats) { V(o, t) = on(T, {0, 0, g.flen * (j == 0 ? -0.32 : j == 1 ? 0.32 : 0)}); o.len = g.clen * ls; o.r = g.cr * ls; o.flt = 1; } else { V(o, t) = on(T, {0, 0, 0}); o.len = g.len * ls; o.r = g.r * ls; o.steer = f.steer; o.brake = g.brake; o.drive = f.drive; o.grip = g.grip; } } p.w1 = w;
     p.h0 = q; if (!f.gear) for (int j = 0; j < (int)g.points; j++) A.H[q++] = on(T, POINTS[(int)g.hull + j]); p.h1 = q;
-    { // what it holds of air, and how long that lasts under water once it lets any in (s; 0: for good). A wing's by its strips, a tyre's by its wheel; a body lets it in round its doors, slower the bigger it is. An engine, a frame, a strut holds none
+    { // what it holds of air, and how long that lasts under water once it lets any in (s; 0: for good). A wing's by its strips, a tyre's by its wheel; a body lets it in round its doors, slower the bigger it is. An engine, a frame, a strut holds none (a body with its engine in it is a body)
       V3 a = {INF, INF, INF}, z = {-INF, -INF, -INF}; const auto to = [&](V3 v) { a = {lo(a.x, v.x), lo(a.y, v.y), lo(a.z, v.z)}; z = {hi(z.x, v.x), hi(z.y, v.y), hi(z.z, v.z)}; };
-      const bool eng = f.eng() >= 0; if (f.gear && !f.floats) for (int j = p.w0; j < p.w1; j++) { const game::Wheel& W = A.Wh[j]; const V3 c = V(W, t) + V(W, d) * W.len; const double r = W.r; to(c + V3{-0.4 * r, -r, -r}); to(c + V3{0.4 * r, r, r}); p.air += 0.7 * r * r * r; } else for (int j = 0; j < (int)g.points; j++) to(on(T, POINTS[(int)g.hull + j]));
+      const bool eng = f.eng() >= 0 && (int)g.drag != D_BODY; if (f.gear && !f.floats) for (int j = p.w0; j < p.w1; j++) { const game::Wheel& W = A.Wh[j]; const V3 c = V(W, t) + V(W, d) * W.len; const double r = W.r; to(c + V3{-0.4 * r, -r, -r}); to(c + V3{0.4 * r, r, r}); p.air += 0.7 * r * r * r; } else for (int j = 0; j < (int)g.points; j++) to(on(T, POINTS[(int)g.hull + j]));
       if (!(a.x < INF)) a = z = V(p, c); V(p, lo) = a; V(p, hi) = z; const V3 e = z - a; const double box = e.x * e.y * e.z; p.flt = f.floats;
+      if (f.boat) p.hold = 12 * cbrt(box); /* (a hull: how long it takes to fill, badly hurt: flight.h takesOn) */
       if (f.floats) p.air = 0.6 * box; else if (f.gear || eng || f.boat) {} else if ((int)g.drag == D_BODY) { p.air = 0.55 * box; p.open = g.open; p.leak = (g.open ? 1.5 : 7) * cbrt(p.air); }
       else if (f.surfs) { for (int j = 0; j < (int)f.surfs; j++) { const Face F_ = sized(FACES[(int)f.surf + j], b.size); p.air += 0.07 * F_.area * F_.chord; } p.leak = 60 * cbrt(p.air); } else if (f.round) p.air = 0.5 * box;
     }
@@ -103,7 +104,7 @@ static void boxOf(const Vehicle& A, int k, bool tyres, V3& a, V3& b) {
 template <class F> static void feet(const Vehicle& A, F f) { for (int i = 0; i < A.nh; i++) f(A.H[i]); for (int i = 0; i < A.nw; i++) { const Wheel& W = A.Wh[i]; f(V(W, t) + V(W, d) * (W.len + W.r)); } }
 // on: about how high what it is to stand on is (a lane on a deck under others, on a bridge under its towers); else the highest there
 // out of the water, and what ran in with it
-static void dry(Vehicle& A) { A.h.drowned = A.h.sWet = A.h.sOut = 0; for (int i = 0; i < A.np; i++) { A.P[i].soak = 0; A.P[i].wl = __builtin_nan(""); } }
+static void dry(Vehicle& A) { A.h.drowned = A.h.sWet = A.h.sOut = A.h.swamped = 0; for (int i = 0; i < A.np; i++) { A.P[i].soak = 0; A.P[i].wl = __builtin_nan(""); } }
 // put in the world: heading (0: -z) and pitch; on the ground at (x, z), or a deck over it, or in the air at y, flying at `speed`. A boat: afloat at its waterline
 static void spawn(Vehicle& A, double x, double z, double heading, double pitch, bool air, double y, double speed, double on = INF) {
   Head& h = A.h; Flight F(A); F.q = mul(turnAbout({0, 1, 0}, heading), turnAbout({1, 0, 0}, pitch)); F.w = F.wW = {0, 0, 0}; F.v = rot({0, 0, -1}, F.q) * speed; h.gearDown = h.gearT = 1; dry(A);
