@@ -6,6 +6,18 @@ import base64, glob, json, math, os, re, subprocess, sys, time, urllib.request, 
 sys.dont_write_bytecode = True; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import websockets.sync.client
 import test_store
+# a made-up Xbox controller, plugged into the emulator (evdev's numbers): its stick, triggers, cross and buttons, and motors
+class Pad:
+    A, B, MENU = 304, 305, 315
+    def __init__(self, adb): # (adb: its command line)
+        self.p = subprocess.Popen([*adb, 'shell', 'uinput', '-'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True); stick, cross = {'value': 0, 'minimum': -32768, 'maximum': 32767, 'fuzz': 0, 'flat': 0, 'resolution': 0}, {'value': 0, 'minimum': -1, 'maximum': 1, 'fuzz': 0, 'flat': 0, 'resolution': 0}
+        self.say(command='register', name='Xbox Wireless Controller', vid=0x45e, pid=0x2fd, bus='usb', ff_effects_max=1, configuration=[{'type': 100, 'data': [1, 3, 21]}, {'type': 101, 'data': [*range(304, 319)]}, {'type': 103, 'data': [0, 1, 2, 5, 9, 10, 16, 17]}, {'type': 107, 'data': [80]}],
+            abs_info=[{'code': c, 'info': cross if c > 15 else {**stick, 'minimum': 0, 'maximum': 1023} if c in (9, 10) else stick} for c in (0, 1, 2, 5, 9, 10, 16, 17)]); time.sleep(3)
+    def say(self, **k): self.p.stdin.write(json.dumps({'id': 1, **k}) + '\n'); self.p.stdin.flush()
+    def put(self, kind, code, v): self.say(command='inject', events=[kind, code, v, 0, 0, 0])
+    def tap(self, code, kind=1, v=1): self.put(kind, code, v); time.sleep(.25); self.put(kind, code, 0); time.sleep(.45)
+    def way(self, x, y): self.tap(16 if x else 17, 3, x or y)
+    def close(self): self.p.stdin.close(); self.p.wait(10)
 REPO = test_store.REPO; ID = 'com.skywright.frame'; TOOLS = 9334 + int(os.environ.get('PORT', 5580)) - 5580 # (a port of the Mac's own for each emulator: two runs at once, each with its PORT, keep apart)
 # in the page: its own modules, a receiver in place of the statistics service, and what the game's module or picture would have been fetched as
 READY = "(async () => { const { link } = await import('./src/link.js'); return !!link.P?.run && !document.querySelector('#splash') && link.P.run.state === 0 && !!document.querySelector('#stats')?.textContent; })()"
@@ -78,7 +90,7 @@ def run(apk, g, P_=None):
         K = "JSON.parse(localStorage.getItem('skywright.thumbs') || '{}')"; ok(until(lambda: js(f"Object.values({K}).length") == 1, 60), 'the saved vehicle has its picture'); u = js(f"Object.values({K})[0]") or ','
         if P_: open(f'{P_}/saved.webp', 'wb').write(base64.b64decode(u.split(',')[1]))
         n = js(f"(async () => {{ const i = new Image(); i.src = Object.values({K})[0]; await i.decode(); const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = i.width; c.height = i.height; g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let r = 0; for (let k = 0; k < d.length; k += 4) r += d[k] > d[k + 2] + 60; return [c.width, c.height, r / d.length * 4]; }})()"); ok(n[:2] == [320, 240] and n[2] > .01, f'320 by 240, its red on it: {n}')
-        PART = os.environ.get('PART') # (one of the slow parts by itself: build, lost, tunnel, online, settings, flight; sound: only whether the recordings open)
+        PART = os.environ.get('PART') # (one of the slow parts by itself: build, lost, pad, tunnel, online, settings, flight; sound: only whether the recordings open)
         if PART in (None, 'build'):
             B = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]['bench']; b = B(); ok(b['parts'] == n0 + 1 and b['built'] > 0 and b['crew'] > 0 and 1 < b['round'] < 30 and not b['why'], f'it is built on the bench, somebody in it: {b}')
             mid = lambda: js("(() => { for (const [x, y] of [[.5, .5], [.5, .55], [.45, .5], [.55, .5], [.5, .45]]) { const e = document.elementFromPoint(innerWidth * x, innerHeight * y); if (e?.tagName === 'CANVAS' || e?.id === 'hangar-ui' || e === document.body) return [innerWidth * x * devicePixelRatio, innerHeight * y * devicePixelRatio]; } return null; })()")
@@ -144,6 +156,33 @@ def run(apk, g, P_=None):
             shot('after_lost')
             if PART == 'lost': return
             js(NOBODY % '[]')
+        # a game controller (#881): from the hangar into a flight and back without a finger
+        if PART in (None, 'pad'):
+            js(NOBODY % '[]'); q = Pad(os.environ['ADB'].split()); at = lambda: js("(() => { const e = document.querySelector('.pad-at'); return e && (e.id || e.dataset.a || e.dataset.loc || e.textContent.trim().slice(0, 24)); })()"); page_ = lambda: js("[document.body.classList.contains('pad-on'), document.body.classList.contains('touch-on'), !!document.querySelector('#modal-root .modal'), document.querySelector('#hint').textContent]")
+            try:
+                for _ in range(6): # (the web view tells of one after a press or two)
+                    q.way(1, 0)
+                    if at(): break
+                ok(at(), f'the controller moves about the hangar: {at()}'); shot('pad_hangar')
+                for _ in range(10):
+                    if at() == 'btn-fly': break
+                    q.way(1, 0)
+                ok(at() == 'btn-fly', f'to the way out: {at()}'); q.tap(q.A); ok(until(lambda: page_()[2] and at() == 'go', 15), f'A opens the flight: {at()}'); q.tap(q.B); ok(until(lambda: not page_()[2], 10) and run_()['state'] == 0, 'B closes it, and the app stays open'); q.tap(q.A); until(lambda: page_()[2], 10)
+                press('[data-loc="islands"]'); time.sleep(.5)
+                for _ in range(24): # (a click by the page itself is no finger: still the controller's)
+                    if at() == 'go': break
+                    q.way(0, 1)
+                ok(at() == 'go', f'down to where it starts: {at()}'); q.tap(q.A); ok(until(lambda: run_()['state'] == 2 and run_()['warm'] == 0, 300), 'and it flies'); v = page_(); ok(v[0] and not v[1], f'no touch controls: {v}'); shot('pad_flight')
+                m = js("(() => { const g = [...navigator.getGamepads()].find(Boolean); return g && [g.id, g.mapping, g.vibrationActuator ? g.vibrationActuator.type || 'yes' : null]; })()"); ok(m and m[1] == 'standard', f'the controller, as the web view has it: {m}')
+                q.tap(q.MENU); ok(until(lambda: page_()[2] and at() == 'resume', 10), f'Menu pauses: {at()}'); shot('pad_paused'); q.tap(q.B); ok(until(lambda: not page_()[2], 10) and run_()['state'] == 2, 'B flies on'); adb('shell', 'input', 'tap', '960', '500'); ok(until(lambda: page_()[1], 10), 'a finger: the touch controls are back')
+                q.tap(q.MENU); ok(until(lambda: page_()[2] and at(), 10), f'Menu again: {at()}'); went = []
+                for _ in range(12):
+                    went.append(at())
+                    if went[-1] == 'hangar': break
+                    q.way(0, 1)
+                q.tap(q.A); ok(until(lambda: run_()['state'] == 0, 60), f'and back to the hangar: {went}, {page_()}')
+            finally: q.close()
+            if PART == 'pad': return
         H = lambda: json.loads(js('copied.soundSays()')); h = until(lambda: (lambda h: h['clips'] > 100 and not h['left'] and h)(H()), 300); ok(h, f'every recording is opened: {h or H()}'); h or print('\n'.join([l for l in log() if l.startswith('sound:') or 'sfx' in l][:12]))
         if PART == 'sound': return
         # a flight, by the page's buttons
