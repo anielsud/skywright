@@ -67,18 +67,19 @@ struct Govern {
 struct Sortie {
   using Tell = border::Run::Tell;
   using Controls = border::game::Controls; static constexpr double HANGAR = 0, LOADING = 1, FLIGHT = 2, TUNNEL = 3; enum { MENU = 1, REPORT = 2, HELD = 4 }; enum { A_REPORT = Controls::REPAIR + 1 };
-  // what the JavaScript half is to do. MAKE: a place, from the words given (text); UNMAKE again; ACT which; SPOT: is there somewhere to get out; OUT, IN_: the figure; FIX; QUALITY: the tier, the resolution or the effects changed; SIZE: the window did; RATIO: only how many pixels; PAINTED n
-  enum { NOTHING, MAKE, UNMAKE, ACT, SPOT, OUT, IN_, FIX, QUALITY, SIZE, RATIO, PAINTED, TUNNEL_ON, TUNNEL_OFF, PENS, LEAP, BRING, SET_ }; struct Job { int what; double a; };
+  // what the JavaScript half is to do. MAKE: a place, from the words given (text); UNMAKE again; ACT which; SPOT: is there somewhere to get out; OUT, IN_: the figure; FIX; QUALITY: the tier, the resolution or the effects changed; SIZE: the window did; RATIO: only how many pixels; PAINTED n;
+  // TAKE: the parked car numbered `pick` is to be the vehicle you are in, SWAP then: the other one there is of yours (then: BRING, it is brought here first), each of them answered with ride()
+  enum { NOTHING, MAKE, UNMAKE, ACT, SPOT, OUT, IN_, FIX, QUALITY, SIZE, RATIO, PAINTED, TUNNEL_ON, TUNNEL_OFF, PENS, LEAP, BRING, SET_, TAKE, SWAP }; struct Job { int what; double a; };
   enum { T_HINT, T_CREDIT, T_BLACK, T_LIGHT, T_RACE, T_LANDED, T_PARK, T_DARK }; struct Timer { double at; int what; double a, b; };
   enum { GO = 1, SKIP = 2, CAME = 4, LEFT = 8, FLIES = 16, DRAWN = 32 }; // (tick: a frame; let go for the pacing; the hangar's come to, is left; a flight's to be stepped; the frame before was drawn)
   enum { MOVE_PX = 1280 * 770, STATS = 9, TEXT = 1 << 15 }; enum { PL_PLACE = Mixer::PL_UI + 3, PL_ROTATE = Mixer::PL_UI + 7, PL_MOVE }; // (soundClips.js PLAYS)
   // the numbers the JavaScript half reads and sets, by name (rnNames)
 #define RN_NUMS(X) X(state) X(why) X(foot) X(black) X(over) X(warm) X(pending) X(warmN) X(warmT) X(settling) X(waits) X(debug) X(hud) X(reporting) X(shot) X(tier) X(autoTier) X(scale_) X(level_) X(steer) X(jump) X(dt) X(raw) X(drawnMs) X(ratio) X(low) X(t0) X(kind) X(real) X(stallWarn) X(cam) X(metric) \
-  X(gpuMs) X(players) X(drew) X(near_) X(mends) X(spot) X(down) X(fixing) X(walked) X(begun) X(wantHangar) X(full) X(sky) X(leaps) X(far_)
+  X(gpuMs) X(players) X(drew) X(near_) X(mends) X(spot) X(down) X(fixing) X(walked) X(begun) X(wantHangar) X(full) X(sky) X(leaps) X(far_) X(pick) X(lent)
 #define N_(n) double n;
   RN_NUMS(N_)
 #undef N_
-  border::Border* B; Mixer* M; Pace* P; Govern Q; Job job[64]; int nJob, atJob; Timer timer[32]; int nTimer; double last, at, was, best, stat[STATS], how[8]; bool stays, armed, seen, hinted, mendHinted, reasonsTold; char cfg[TEXT], names[TEXT / 2], title[96], outcome[24];
+  border::Border* B; Mixer* M; Pace* P; Govern Q; Job job[64]; int nJob, atJob; Timer timer[32]; int nTimer; double last, at, was, best, stat[STATS], how[8]; bool rode, stays, armed, seen, hinted, mendHinted, reasonsTold; char cfg[TEXT], names[TEXT / 2], title[96], outcome[24];
   Feats feats; double dead, still, ground, boat, damaged; void* going; // (of the vehicle, as the last frame left it; going: what steps the flight there is: step.h)
 
   // ---- small things
@@ -115,7 +116,7 @@ struct Sortie {
   void go() { state = LOADING; tiers(); todo(MAKE); }
   // the place is there, and what flies in it: begun, the loading screen still up. kind: vehicleKind.js KINDS; real: 0 Arcade, 1 Pilot, 2 Simulator; stands: it stands on wheels, skids or water; hint: what its kind is told first (T_HINT's words)
   void made(double now, double k, double r) {
-    B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = sky = leaps = far_ = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; stays = false; /* (stays: whoever flies it can't get out, step.h shut: not offered) */ near_ = mends = spot = 0; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0; bolt = __builtin_nan("");
+    B->flight++; state = FLIGHT; begun = 1; kind = k; real = r; why = foot = black = over = reporting = shot = debug = sky = leaps = far_ = jump = warmN = settling = waits = 0; hud = 1; warm = pending = 1; warmT = now; t0 = now; stallWarn = k == 0; stays = false; /* (stays: whoever flies it can't get out, step.h shut: not offered) */ near_ = mends = spot = lent = pick = 0; rode = false; dead = damaged = 0; still = ground = 1; boat = k == 5; metric = set().metric; nTimer = 0; bolt = __builtin_nan("");
     for (double& s : stat) s = 0; stat[7] = __builtin_nan(""); title[0] = outcome[0] = 0; if (k == 4 || k == 5 || k == 3 || k == 2) later(now, 1500, T_HINT, k, r); else if (k == 1) later(now, 1500, T_HINT, k, r); feats.begin();
   }
   void failed(const char* s) { leave(false); /* (its loading screen up: a file of the ground that can't be used) */ state = HANGAR; begun = 0; B->tellText(Tell::failed, s); }
@@ -165,8 +166,14 @@ struct Sortie {
   // out of it in the air, at once: from 15 m up, as high as there's air to fall through. (A parachute is always worn: sky.h)
   void leapt(bool any) { if (!any) { say("noRoom"); return; } hinted = true; sky = Sky::FALLING; foot = 1; say("falling"); noted("foot", "jumped"); aboutFoot("jump", -1, -1); }
   // it's too far off, or in pieces: brought to the nearest road or runway, whole, with you in it
-  void bring() { if (foot == 0 || black != 0 || down != 0 || fixing > 0 || sky == Sky::FALLING || sky == Sky::OPEN) return; black = 1; noted("foot", "brought"); later(p_clock(), 200, T_DARK, BRING); }
-  void in() { if (foot == 0 || black != 0 || down != 0 || fixing > 0 || dead != 0) return; if (near_ == 0) { say("walkUp"); return; } black = 1; later(p_clock(), 200, T_BLACK, IN_); }
+  void bring() { if (foot == 0 || black != 0 || down != 0 || fixing > 0 || sky == Sky::FALLING || sky == Sky::OPEN) return; black = 1; noted("foot", "brought"); if (lent != 0) later(p_clock(), 200, T_DARK, SWAP, BRING); else later(p_clock(), 200, T_DARK, BRING); } // (your own, not the car you took)
+  void in() { if (foot == 0 || black != 0 || down != 0 || fixing > 0 || (dead != 0 && near_ < 2)) return; if (near_ == 0) { say("walkUp"); return; } black = 1; if (near_ == 1) later(p_clock(), 200, T_BLACK, IN_); else if (near_ == 2) later(p_clock(), 200, T_DARK, SWAP, IN_); else later(p_clock(), 200, T_DARK, TAKE); }
+  // what TAKE or SWAP came to: another vehicle is the one you are in now. ok: it is (else: it couldn't be); k: its kind; code: the taken one's design, as the others in a session are told it, 0: it is the one you came with; then: IN_ or BRING
+  void ride(double now, bool ok, double k, const char* code, int then) { const bool own = !code || !*code;
+    if (!ok) { black = 0; put_(1, "It won't start!"); return; } const bool first = !own && then == IN_; kind = k; stallWarn = k == 0; boat = k == 5; lent = !own; over = near_ = mends = spot = leaps = far_ = dead = damaged = 0; still = ground = 1; B->tellText(Tell::ride, own ? "" : code, k, own, 0);
+    todo(then); if (then == IN_) later(now, 300, T_LIGHT); if (first && !rode) { rode = true; later(now, 1500, T_HINT, k, real); }
+  }
+  void put_(int how, const char* s) { B->tellText(Tell::put, s, how, 0, 0); }
   void stepped(bool isOut) { foot = isOut; if (isOut) { hinted = true; say("onFoot"); } noted("foot", isOut ? "out" : "in"); aboutFoot(isOut ? "out" : "in", isOut ? -1 : walked, -1); }
   void aboutFoot(const char* what, double m, double back) { static const char* KIND[] = {"plane", "heli", "rocket", "car", "bike", "boat"}; Logbook& L = log(); L.in[0] = m; L.in[1] = back; Json j; j.start(L.text, 200); j.open(); j.s("act", what); j.s("kind", KIND[(int)kind]); j.close(); L.foot(j.n); B->tellText(border::Log::Tell::onFoot, L.out); }
   bool canMend() const { return foot != 0 && black == 0 && down == 0 && !(fixing > 0) && mends != 0; }
@@ -206,7 +213,7 @@ struct Sortie {
         case T_CREDIT: say("credit"); break;
         case T_PARK: say("park"); break;
         case T_BLACK: todo((int)x.a); later(t, 0, T_LIGHT); break;
-        case T_DARK: todo((int)x.a); break;
+        case T_DARK: todo((int)x.a, x.b); break;
         case T_LIGHT: black = 0; break;
         case T_RACE: end(5, x.a, x.b, best); break;
         case T_LANDED: end(land[0] != 0 ? 7 : 6, land[1], land[1], 0); break;
@@ -228,7 +235,7 @@ struct Sortie {
       damaged = 0; for (int k = 0; k < A.np && damaged == 0; k++) damaged = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; if (dead == 0 && Pl.own && Pl.own->dented != 0) damaged = 1; return;
     }
     if (Race* C = R.its<Race>(Whole::RACE)) race(*C); if (Approach* C = R.its<Approach>(Whole::APPROACH)) approach(*C, h);
-    if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_ != 0; mends = K->out.mend != 0; spot = K->out.spot != 0 && !stays; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; if (foot != 0) feats.walks(walked); sky = foot != 0 ? K->out.how : 0; far_ = foot != 0 && K->out.far != 0; }
+    if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_; pick = K->out.pick; if (near_ == 3 && (R.with[Whole::RACE] || R.with[Whole::APPROACH])) near_ = 0; /* (not in the middle of a race or a landing) */ mends = K->out.mend != 0; spot = K->out.spot != 0 && !stays; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; if (foot != 0) feats.walks(walked); sky = foot != 0 ? K->out.how : 0; far_ = foot != 0 && K->out.far != 0; }
     if (foot == 0 && spot != 0 && black == 0 && !hinted && time > 12) { hinted = true; say("canGetOut"); } if (canMend() && !mendHinted) { mendHinted = true; say("canMend"); } // (once a session: the first stop with somewhere to step, the first damage faced)
     if (const Caller* C = R.its<Caller>(Whole::CALLER)) for (int i = 0; M && i < (int)C->nSaid; i++) M->say(call((int)C->said[i]));
     if (Pl.heard.over > 0) end((int)Pl.heard.over, 0, 0, 0);

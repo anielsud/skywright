@@ -50,7 +50,7 @@ figures(WALKER, (ctx, camera) => { const w = ctx.flight?.walker; return w?.rig ?
 // knocked over (crowd.js knock): a figure of their own while they tumble, lie and get up
 figures(FALLERS, (ctx, camera) => (ctx.flight?.world?.crowd?.fallers || []).map((f) => alone(f.w.rig, camera, ctx.on)), { life: 'world' });
 // the other players' crews (remote.js: each vehicle's people as the player's own). Warmed with every outfit on an online flight: a peer's isn't known when the layers are made
-figures(PEER_CREW, (ctx, camera) => [...(ctx.flight?.net?.players?.values() || [])].flatMap((p) => aboard(p.remote?.ac?.built, camera, ctx.on)));
+figures(PEER_CREW, (ctx, camera) => [ctx.flight?.left, ...[...(ctx.flight?.net?.players?.values() || [])].map((p) => p.remote)].flatMap((r) => aboard(r?.ac?.built, camera, ctx.on)));
 
 // the people about town: a line of the frame's (kern/show.h). (Their clock is one of the view's numbers: frameGlobals.js, CONVENTIONS.md "Global slots"; a crowd worked out again is another)
 drawn(CROWD, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx, W) => !!W.crowd?.on, from: (ctx, W) => W.crowd.k, a: (ctx, W, E) => throng(E, W.crowd.k, W.crowd.figures.meta, W.crowd.figures.file), on: (ctx) => ctx.on && shown(ctx.world.crowd.group) }) });

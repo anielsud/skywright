@@ -36,6 +36,7 @@ void figHudSeen(Figure* f, void* hud, const double* eye);
 void figOutline(Figure* f, void* shade);                               // its outline from above, for the painted shadow (kern/softShadow.h)
 int figLeft(const Figure* f);                                          // how many of its parts are still on
 std::string figSays(const Figure* f);
+void figTurn(Figure* to, Figure* from, Flying* F);                      // you are in another of yours now, and it is the flight's; the one it was is drawn beside it, empty (kern/run.h TAKE, SWAP). Those that are shown stay so
 // whoever gets out of it: a figure for the first aboard, made the first time, who isn't in their seat then (src/roundK.js outs) -> kern/afoot.h's Walker; and back in
 struct Fallers; void figStruck(Figure* f, Fallers* L);                 // figures for those of the crowd it knocks over (kern/afoot.h), made ahead; drawn with it while they are down
 struct Walker; Walker* figOuts(Figure* f); void figBack(Figure* f);

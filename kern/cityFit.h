@@ -11,7 +11,7 @@ enum { FB_HERE = 1, FB_G = 2, FB_CUT = 4, FB_OVER = 8, FB_GONE = 16, FB_CAP = 32
 enum { FC_mask, FC_g, FC_cut, FC_over, FC_cap, FC_floor, FC_base, FC_walls, FC_box, FC_walk, FC_look, FCN };
 static const double SLAB = 1.3, COLUMN = 0.65; // (a platform's thickness; half a column's side)
 SI u32 walkLen(int n);
-// g: metres (in the file quarters of one); cap, floor: quarter metres; base: cm. The rest where it lies in the file
+// g: metres (in the file quarters of one); cap, floor: quarter metres; base: cm (a piece's own, over the ground; of any other building, or under 0: where its walls end, over a tunnel). The rest where it lies in the file
 struct Fit { u32 m; double g0, g1; int cap, floor, base, nw; const u8 *cut, *over, *walls, *box, *walk, *look; };
 // look: a building the map has in pieces, as a whole: what its pieces choose their walls by, so that all of them look the same (tools/bake/looks.mjs): u32 which building (chance goes by it), u16 flags
 // (as a record's, with a piece's own material and colour where the map gives it one; 1: tall, 2: among dense streets), u16 colour, i16 height (quarter metres), u16 m2 of ground, u16 kind

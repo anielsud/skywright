@@ -3,7 +3,7 @@
 // What it shows of itself goes to the page as phases of the loading bar (page/flightPage.js), some of which it waits to see painted.
 //   G, the game as main.js has it: LS, settings, renderer, hangar, presets, logbook, sounds, net, rig, cam, ctl, diag, facts (what a record of a flight's start carries)
 import * as THREE from 'three';
-import { cloneDesign, analyze } from './design.js';
+import { cloneDesign, analyze, encodeDesign } from './design.js';
 import { Stage } from './place.js';
 import { World, LOCATIONS, baseTier, RUNWAYS, RWY } from './world.js';
 import { Aircraft, REALISM } from './aircraft.js';
@@ -30,7 +30,11 @@ import { trafficModels } from './trafficModels.js';
 import { newStart, mark, phases } from './startStats.js';
 import { GLASS } from './materials.js';
 import { CABIN } from './cabinLight.js';
+import { STREET, carDesign } from './roadCar.js';
+import { lent } from './flightK.js';
+import { noWorld } from './worldK.js';
 
+const IN = 6; // (kern/run.h IN_)
 const MOON_AGE = { full: 14.77, half: 7.38, crescent: 3.5, new: 0 }; // (days; 'real' keeps today's phase)
 // Geometries, materials and textures reachable from a scene (including material uniforms such as custom shader maps).
 function collectGpu(root) {
@@ -133,11 +137,7 @@ export function making(G, run) {
     const ac = new Aircraft(design, realism);
     scene.add(ac.root);
     void ac.stations; // the cockpit views (stations.js, with a capsule's cabin): made while loading, so their shaders warm up with the rest and the camera button never waits
-    ac.built.aboard.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; whole in its cockpit views
-    const spot = world.wx.dusk;
-    const nav = aircraftLights(ac, { spot }); // running lights (the landing light lights the ground after dark)
     const effects = new Effects({ flash: world.qName !== 'low', world }); // (Low: no glow on the ground from an explosion)
-    const sonic = new SonicFX(ac, effects);
     const traffic = new Traffic(scene, world, presets);
     world.highHideExtra = [traffic.group, traffic.vehicles?.group]; // (not drawn from high up: World.highHide)
     const st = analyze(design);
@@ -186,18 +186,15 @@ export function making(G, run) {
     let mission = null;
     if (cfg.mode === 'rings') mission = new RingRace(world, ac, cfg.realism);
     else if (cfg.mode === 'landing') mission = new LandingChallenge(world, F_approach?.s ?? 1, F_approach?.x ?? 0, F_approach?.name);
-    const F = run.F = { ctlKind, worldKey: key, worldKids: kids, kind: vehicleKind(st), stallWarn: vehicleKind(st) === 'plane', scene, world, ac, nav, effects, sonic, traffic, env, cfg, mission, events: [], sounds: [], cfgStart: start };
+    const F = run.F = { worldKey: key, worldKids: kids, scene, world, effects, traffic, env, cfg, mission, events: [], sounds: [], cfgStart: start };
     F.spawn = { x: ac.x.clone(), q: ac.q.clone() }; // (where it started: tools/test/restart.js compares restarts with fresh starts)
     F.reseat = reseat;
-    if (ac.isRocket) F.streaks = new Streaks(effects); // rockets: air rushing past (a climbing rocket sees only sky)
-    if (ac.isBoat) F.boatFx = new BoatFX(ac, effects); // spray and wake (before the shaders compile)
+    board(F, dressed(ac, st, world, effects));
     run.quality(); // the tier may have changed since the last flight (post effects, shadow cascades)
-    F.callouts = new Callouts(ac, F.kind);
     // engines: already running for air starts; on the ground they start with the first throttle-up (see engineSwitch)
-    const play = F.play = new PlayK({ world, ac, effects, traffic, running: start === 'air' || start === 'approach' }); if (start === 'pad') play.clamp(); // (held down on the stand until the engines lift it)
-    Object.defineProperty(F, 'debris', { get: () => play.pieces() }); // (what has come off anyone's vehicle and lies about: kern/play.h)
-    F.round = new RoundK(F, rig, gsight);
-    F.eng = { get on() { return play.on; }, set on(v) { play.on = v; }, get hold() { return play.hold; } }; for (const [k, of] of [['t', 't'], ['timeScale', 'scale'], ['tOff', 'tOff'], ['turn', 'turn']]) Object.defineProperty(F, k, { get: () => play[of], set(v) { play[of] = v; }, enumerable: true, configurable: true }); Object.defineProperty(F, 'thr', { get: () => play.look().out[5], enumerable: true }); // (the flight's clock and engines: kern/play.h)
+    flies(F, start === 'air' || start === 'approach'); if (start === 'pad') F.play.clamp(); // (held down on the stand until the engines lift it)
+    Object.defineProperty(F, 'debris', { get: () => F.play.pieces() }); // (what has come off anyone's vehicle and lies about: kern/play.h)
+    F.eng = { get on() { return F.play.on; }, set on(v) { F.play.on = v; }, get hold() { return F.play.hold; } }; for (const [k, of] of [['t', 't'], ['timeScale', 'scale'], ['tOff', 'tOff'], ['turn', 'turn']]) Object.defineProperty(F, k, { get: () => F.play[of], set(v) { F.play[of] = v; }, enumerable: true, configurable: true }); Object.defineProperty(F, 'thr', { get: () => F.play.look().out[5], enumerable: true }); // (the flight's clock and engines: kern/play.h)
     ac.engineRunning = F.eng.on; run.made(F, { credit: !!world.loc.credit, park: !!parkMsg }); sounds.begin(run.no, F.eng.on, world, traffic);
     F.net = net; /* (#642 readiness: the players, for New's peers layer, layers/peers.js) */
     net.attach(F);
@@ -217,6 +214,38 @@ export function making(G, run) {
     run.began({ kind: F.kind, vehicle: ctlKind, running: F.eng.on, park: parkMsg || '', start, rwy: rwy.name, site: site?.name, stall: st.stall, track: F.track });
     if (!ac.hasEngine) run.say('glider');
   }
+
+  // ---------- what goes with a vehicle: the flight has it for the one you are in, F.left for the other one of yours, left standing (#875) ----------
+  const WITH = ['ac', 'kind', 'ctlKind', 'stallWarn', 'nav', 'sonic', 'streaks', 'boatFx', 'callouts', 'play', 'round', 'pilot', 'car'], held = (f) => Object.fromEntries(WITH.map((k) => [k, f[k]])), board = (F, r) => { for (const k of WITH) F[k] = r[k]; };
+  // all that shows of one or is heard. st: its analysis
+  function dressed(ac, st, world, effects) {
+    const kind = vehicleKind(st); ac.built.aboard.crewDetail({ pose: true, own: true }); // our crew: posed only when seen and not every frame, #469; whole in its cockpit views
+    return { ac, kind, stallWarn: kind === 'plane', ctlKind: [(st.car || st.boat) && !st.heli ? 'car' : st.rocket ? 'rocket' : 'plane', { bike: !!st.bike }], nav: aircraftLights(ac, { spot: world.wx.dusk }) /* running lights (the landing light lights the ground after dark) */, sonic: new SonicFX(ac, effects),
+      streaks: ac.isRocket ? new Streaks(effects) : undefined, /* rockets: air rushing past (a climbing rocket sees only sky) */ boatFx: ac.isBoat ? new BoatFX(ac, effects) : undefined, /* spray and wake (before the shaders compile) */ callouts: new Callouts(ac, kind) };
+  }
+  // and what steps the one F has now
+  function flies(F, running) { F.play = new PlayK({ world: F.world, ac: F.ac, effects: F.effects, traffic: F.traffic, running }); F.round = new RoundK(F, rig, gsight); }
+  function gone(F, r) { r.round.end(); r.play.end(); r.sonic.dispose(); F.scene.remove(r.ac.root); r.ac.end(); }
+  // r is the one you are in from now on, the one it was (if it is still there) or `left` the one that stands about
+  function change(F, r, left) {
+    const { play } = F; board(F, r); if (r.play !== play) { F.play.t = play.t; F.play.look().out[8] = play.look().out[8]; } /* (the flight's own clock goes on) */
+    F.left = left && { ...left, awake: 8, rests(dt, env) { if (this.awake > 0) { this.awake -= dt; this.ac.mimic(dt, env, false); } } }; /* (its propellers and wheels come to rest) */ r.ac.viewQ = flightCam.quaternion; r.round.boards(left?.ac); net.game?.wears(r.ac);
+  }
+  // the parked car in reach taken: a vehicle of its own where it stood, made behind the black screen
+  let taking = 0;
+  async function take() {
+    const F = run.F, mine = ++taking, S = F.traffic.vehicles.K.S, { E } = noWorld(), at = E.rcTake(S, run.n.pick) >>> 0; if (!at) { run.rides(false, '', IN); return; }
+    const [type, x, y, z, yaw, color, ...rows] = new Float64Array(E.memory.buffer, at, 31), b = new Uint8Array(E.memory.buffer, E.rcNames(type) >>> 0), name = String.fromCharCode(...b.subarray(0, b.indexOf(0))), design = carDesign(name, color, Array.from({ length: 5 }, (_, k) => rows.slice(k * 5, k * 5 + 5)));
+    let ac = null; try {
+      if (!STREET.includes(name)) throw new Error(`no such car: ${name}`); await picturesReady(design); if (run.F !== F || mine !== taking) return;
+      ac = new Aircraft(design, REALISM[F.cfg.realism]); void ac.stations; F.scene.add(ac.root); const r = dressed(ac, analyze(design), F.world, F.effects); r.car = type * 2 ** 24 + color; ac.spawn(F.env, new THREE.Vector3(x, y, z), yaw, { on: y });
+      const was = held(F); was.round.leaves(); const own = was.car == null ? was : F.left, old = was.car == null ? F.left : was; // (at most two of yours are out: the one you came with and the one you took last; the one before it is an ordinary parked car again)
+      Object.assign(F, r); flies(F, false); F.round.begin(run); const now = held(F); board(F, was); change(F, now, own); if (old) { lent(old.ac, noWorld(), (d, n) => E.rcPut(S, Math.floor(old.car / 2 ** 24), old.car % 2 ** 24, d, n)); gone(F, old); }
+      run.rides(true, encodeDesign(design), IN);
+    } catch (e) { console.error('car', e); if (run.F !== F) return; if (ac && F.ac !== ac) { F.scene.remove(ac.root); ac.end(); } E.rcBack(S); run.rides(false, '', IN); }
+  }
+  // into the other one of yours; then: what is done next (kern/run.h IN_, or BRING)
+  function swap(then) { const F = run.F, r = F.left; if (!r) { run.rides(false, '', then); return; } const was = held(F); was.round.leaves(); change(F, r, was); run.rides(true, r.car == null ? '' : encodeDesign(r.ac.design), then); }
 
   // the service worker's counts of what it did with the page's requests (sw.js ST): reset, or read; null if none answers in 1 s
   function swStats(reset) {
@@ -272,7 +301,7 @@ export function making(G, run) {
     freeKept();
     let keepWorld = restarting;
     if (!keepWorld) f.world.dispose();
-    f.round.end(); f.play.end(); f.effects.dispose(); f.sonic.dispose(); f.traffic.dispose(); f.mission?.dispose?.();
+    for (const r of [f, f.left]) if (r) { r.round.end(); r.play.end(); } f.left?.sonic.dispose(); f.effects.dispose(); f.sonic.dispose(); f.traffic.dispose(); f.mission?.dispose?.();
     sounds.end();
     // free geometry and textures (the GPU memory), except what the hangar also uses. Materials stay: their compiled shader
     // programs are shared by key and reused by the next flight, so keeping them avoids recompiling ~100 shaders per flight.
@@ -286,7 +315,7 @@ export function making(G, run) {
       } catch (e) { console.error('keeping the world', e); keepWorld = false; kept = null; f.world.dispose(); }
     }
     for (const kind of ['geo', 'tex']) for (const r of res[kind]) if (!keep[kind].has(r)) r.dispose();
-    f.ac.end(); /* (its numbers in the works) */
+    f.ac.end(); f.left?.ac.end(); /* (its numbers in the works) */
   }
 
   // ---------- launch pad ----------
@@ -305,5 +334,5 @@ export function making(G, run) {
   function siteBusy(x, z, y, r) { return net.active && net.game.near(x, z, r + 10, y, 40, false); }
   // online: someone is already on the pad (or just above it): start from the runway instead
   function padBusy(pad) { return !!(net.active && pad) && net.game.near(pad.x, pad.z, 30, pad.deckY, 40, true); }
-  return { make, unmake, flightReady, hiddenFrame, prewarmWorld, last, get kept() { return kept; }, set kept(k) { kept = k; } }; // (kept: set by the tests, to a World they have already)
+  return { make, unmake, take, swap, flightReady, hiddenFrame, prewarmWorld, last, get kept() { return kept; }, set kept(k) { kept = k; } }; // (kept: set by the tests, to a World they have already)
 }

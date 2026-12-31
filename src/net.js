@@ -182,7 +182,7 @@ export class Net {
         this.joinReject = reject;
         const conn = peer.connect(roomId(loc, n), { serialization: 'json', reliable: true });
         const timer = setTimeout(() => reject(new Error('No answer from that session.')), timeout);
-        conn.on('open', () => conn.send({ type: 'hello', name: this.name, design: this.ctx.design(), realism: this.realism(), id: k.myId || undefined, broken: k.myBroken }));
+        conn.on('open', () => conn.send({ type: 'hello', name: this.name, design: this.ctx.design(), realism: this.realism(), id: k.myId || undefined, broken: k.myBroken, riding: this.riding }));
         conn.on('data', (m) => {
           if (this.conn === conn) { this.onData(m, null); return; }
           if (m?.type === 'full') { clearTimeout(timer); reject(new Error(`That session is full (${MAX_PLAYERS} pilots max).`)); }
@@ -221,7 +221,7 @@ export class Net {
       // after a host hand-off, pilots ask to keep their old id (and so their colour)
       const id = Number.isInteger(m.id) && m.id > 0 && m.id < 1e9 && m.id !== this.myId && !this.players.has(m.id) ? m.id : this.nextId;
       this.nextId = Math.max(this.nextId, id + 1);
-      pl = this.addPlayer({ id, name: m.name, design: m.design, realism: typeof m.realism === 'string' ? m.realism : 'pilot', slot, broken: partList(m.broken) });
+      pl = this.addPlayer({ id, name: m.name, design: m.design, realism: typeof m.realism === 'string' ? m.realism : 'pilot', slot, broken: partList(m.broken), riding: m.riding });
       pl.conn = conn; pl.seen = performance.now();
       conn.send({ type: 'welcome', you: pl.id, host: this.myId, slot, cfg: this.cfg, players: [this.myInfo(), ...[...this.players.values()].filter((p) => p !== pl).map((p) => this.info(p))] });
       this.broadcast({ type: 'join', player: this.info(pl) }, pl.id);
@@ -230,14 +230,14 @@ export class Net {
     conn.on('error', (e) => console.warn('conn error', e));
   }
 
-  info(p) { return { id: p.id, name: p.name, design: p.designCode, realism: p.realism, slot: p.slot, broken: p.broken }; }
-  myInfo() { return { id: this.myId, name: this.name, design: this.myDesign, realism: this.realism(), slot: 0, broken: this.myBroken }; }
+  info(p) { return { id: p.id, name: p.name, design: p.designCode, riding: p.riding, realism: p.realism, slot: p.slot, broken: p.broken }; }
+  myInfo() { return { id: this.myId, name: this.name, design: this.myDesign, riding: this.riding, realism: this.realism(), slot: 0, broken: this.myBroken }; }
 
   addPlayer(p) {
     if (!p || !Number.isSafeInteger(p.id) || p.id < 1) return null;
     if (this.players.has(p.id)) this.removePlayer(p.id, null);
     // remote: their vehicle here (game's: peersK.js). heard: a position has come from them
-    const pl = { id: p.id, name: cleanName(p.name), designCode: p.design, realism: p.realism, slot: p.slot, color: PLAYER_COLORS[(p.id - 1) % PLAYER_COLORS.length],
+    const pl = { id: p.id, name: cleanName(p.name), designCode: p.design, riding: this.rideOf(p.riding), realism: p.realism, slot: p.slot, color: PLAYER_COLORS[(p.id - 1) % PLAYER_COLORS.length],
       broken: partList(p.broken), heard: false, remote: null, conn: null, seen: performance.now() };
     this.players.set(pl.id, pl);
     this.tell('join', pl.id, ...pl.broken); // (with what of theirs had broken before we knew them: no show of it)
@@ -254,6 +254,10 @@ export class Net {
     this.renderPanel();
   }
 
+  // the vehicle someone is in, if it isn't the one they came with (a car they took, #875): its design's code
+  rideOf(code) { if (typeof code !== 'string' || !code || code.length > 4000) return undefined; try { return this.ctx.partsOf(code) ? code : undefined; } catch { return undefined; } }
+  // we are in another one ('': our own again), which is whole
+  rides(code) { this.riding = code || undefined; if (!this.role) return; this.myBroken = []; this.send({ type: 'ride', id: this.myId, design: code }); }
   send(m) { if (this.role === 'client') { if (this.conn?.open) this.conn.send(m); } else if (this.role === 'host') this.broadcast(m); }
   broadcast(m, exceptId) { for (const p of this.players.values()) if (p.id !== exceptId && p.conn?.open) p.conn.send(m); }
 
@@ -281,8 +285,12 @@ export class Net {
         if (from) this.broadcast({ ...m, id }, id);
         break;
       case 'respawn':
-        if (pl) { pl.broken = []; pl.heard = false; this.tell('respawn', pl.id); this.heard(); }
+        if (pl) { if (pl.riding) { pl.riding = undefined; this.game?.afresh?.(pl); } pl.broken = []; pl.heard = false; this.tell('respawn', pl.id); this.heard(); }
         if (from) this.broadcast({ type: 'respawn', id }, id);
+        break;
+      case 'ride':
+        if (pl) { pl.riding = this.rideOf(m.design); pl.broken = []; pl.heard = false; this.game?.afresh?.(pl); this.tell('respawn', pl.id); this.heard(); }
+        if (from) this.broadcast({ type: 'ride', id, design: pl?.riding || '' }, id);
         break;
       case 'join': if (!from && m.player && this.players.size < MAX_PLAYERS) this.addPlayer(m.player); break;
       case 'left': if (!from) this.removePlayer(m.id, 'left'); break;
@@ -356,7 +364,7 @@ export class Net {
     this.panel = document.createElement('div'); this.panel.className = 'mp-panel';
     (document.querySelector('#hud .hud-tr') || fui).appendChild(this.panel);
     this.game.attach(F);
-    if (this.hasFlown) { this.myBroken = []; this.send({ type: 'respawn', id: this.myId }); }
+    this.riding = undefined; if (this.hasFlown) { this.myBroken = []; this.send({ type: 'respawn', id: this.myId }); }
     this.hasFlown = true;
     this.renderPanel();
     const where = `${this.ctx.placeName(this.room.loc) || ''} · Session ${this.room.n}`;

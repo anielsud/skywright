@@ -239,6 +239,11 @@ struct Going {
 };
 static bool stepDoes(Sortie& S, const Sortie::Job& j) { return S.going && ((Going*)S.going)->does(j); }
 
+// ---- another vehicle to be in (run.h TAKE, SWAP). The one you were in is left as it stands, its engine off; then, with the other one's step in place (S->going), what came of it
+EX(rnLeave) void rnLeave(Sortie* S) { if (!S->going) return; Going& G = *(Going*)S->going; Play& P = *G.W().its<Play>(Whole::PLAY); Head& h = *(Head*)G.d; if (P.out.on != 0 && S->M) S->M->stop(Sortie::engines(G.W(), vehicleAt(G.d, G.n))); P.out.on = 0; h.engineRunning = 0; h.throttle = 0; h.vx = h.vy = h.vz = h.wx = h.wy = h.wz = 0; }
+EX(spOn) void spOn(Going* G) { G->S->going = G; } // (this one's step is the flight's from now on)
+EX(rnRide) void rnRide(Sortie* S, double now, int ok, double kind, const char* code, int then) { S->ride(now, ok != 0, kind, code, then); if (ok && S->going) { Going& G = *(Going*)S->going; G.C().setThrottle(0); if (Eye* E = G.W().its<Eye>(Whole::EYE)) { E->has &= ~(int)Eye::LIVE; E->tight = S->lent != 0 ? 0.55 : 1; } } }
+
 // ---- the page's side of it (src/roundK.js, src/cameras.js)
 EX(spNames) const char* spNames() {
 #define N_(n) #n " "

@@ -28,7 +28,7 @@ export class StreetK {
   // S: the street in the module, with nf flocks of birds
   constructor(world, S, { flocks = 0 } = {}) {
     init(); this.world = world; this.W = world ? WorldK.of(world) : noWorld(); this.E = this.W.E; this.S = S >>> 0; this.t = 0; this.drawn = false; this._b = this._ab = null; this.nf = flocks; this.nb_ = flocks * 20;
-    const { E } = this; this.at = Array.from({ length: 5 }, (_, q) => E.trAt(this.S, q) >>> 0); this.n = E.trCount(this.S, 0); this.nShapes = E.trCount(this.S, 1); this.nMove = E.trCount(this.S, 2); this.nParked = E.trCount(this.S, 3); E.areset(); const p = E.aalloc(128) >>> 0, m = E.trTypes(this.S, p); this.types = Array.from(new Int32Array(E.memory.buffer, p, m), (t) => NAMES[t]);
+    const { E } = this; this.at = Array.from({ length: 5 }, (_, q) => E.trAt(this.S, q) >>> 0); this.n = E.trCount(this.S, 0); this.nShapes = E.trCount(this.S, 1); this.nMove = E.trCount(this.S, 2); E.areset(); const p = E.aalloc(128) >>> 0, m = E.trTypes(this.S, p); this.types = Array.from(new Int32Array(E.memory.buffer, p, m), (t) => NAMES[t]);
     this.off = world?.squares?.join((all) => this.S && this.E.trRoads(this.S, all ? 1 : 0));
   }
   // (every car as an object: the tests')
@@ -38,6 +38,7 @@ export class StreetK {
   f64(q, n) { return new Float64Array(this.E.memory.buffer, this.at[q], n); }
   // the cars' rows, as they are now (the view made again when the memory has grown, which drops the old one)
   get cars() { const b = this.E.memory.buffer; if (b !== this._b) { this._b = b; this._cars = new Float64Array(b, this.at[0], this.n * SIZE.car); } return this._cars; }
+  get nParked() { return this.E.trCount(this.S, 3); } /* (one fewer while you have one of them: kern/roadcar.h) */
   get parked() { const P = this.f64(2, this.nParked * 9); return Array.from({ length: this.nParked }, (_, i) => { const [x, y, z, s, c, t, r, g, b] = P.subarray(i * 9, i * 9 + 9); return { p: { x, y, z }, s, c, type: this.types[t], r, g, b }; }); }
   // a type's measures and shapes (m: { L, W, head, tail, wheels }; g: { lod: [3, or 4: the farthest only the new roads' cars use], wheels: [] } its shapes' numbers), once its model is in
   model(type, m, g) {

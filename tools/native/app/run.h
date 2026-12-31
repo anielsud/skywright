@@ -26,4 +26,4 @@ std::string runSays(bool all = true); std::string runMore();      // how it stan
 void runEye(const double* eye);                                   // what is brought in is what is near this camera (x, y, z, how it is turned) and not the flight's, till 0: a test's
 void runClear();                                                 // the last failure forgotten (a test's)
 extern void (*runDraws)(const Ran&, bool making);               // a World made (its layers can be), or about to go (they must)
-extern void (*runUndraws)(Figure*);                            // the vehicle about to go: its materials given back
+extern void (*runTurns)(); /* (you are in another vehicle: what is drawn of the flown one alone is made anew, the vehicles stay) */ extern void (*runUndraws)(Figure*);                            // the vehicle about to go: its materials given back

@@ -22,7 +22,7 @@ let NUMS = null;
 export class RoundK {
   // f: the flight (making.js F); rig: its cameras; gvis: what the g does to the eyes
   constructor(f, rig, gvis) {
-    this.f = f; this.rig = rig; this.gvis = gvis; this.E = WorldK.of(f.world).E; this.p = this.E.rdNew() >>> 0; this.told = []; this.has = []; this.crew = f.ac.built?.aboard || null; if (this.crew) this.crew.flown = true; this.shown = Displays.of(f.ac, f.world);
+    this.f = f; this.ac = f.ac; this.rig = rig; this.gvis = gvis; this.E = WorldK.of(f.world).E; this.p = this.E.rdNew() >>> 0; this.told = []; this.has = []; this.crew = f.ac.built?.aboard || null; if (this.crew) this.crew.flown = true; this.shown = Displays.of(f.ac, f.world);
     const N = noWorld().E; this.foot = N.rdAfoot() >>> 0; this.seats = seatsIn(N, f.ac, N.halloc) >>> 0; this.with(AFOOT, this.foot); /* (there: it outlives a World) */ this.at = [this.E.rdAt(this.p, 0) >>> 0, this.E.rdAt(this.p, 1) >>> 0]; this.g = 0;
   }
   // the flight is C++'s to step from now on (run: runK.js)
@@ -34,6 +34,9 @@ export class RoundK {
     const G = this.G, on = (k) => ({ enumerable: true, configurable: true, get: () => this.G[NUMS[k]] !== 0, set: (v) => { this.G[NUMS[k]] = +!!v; } }), had = ac.smokeOn; Object.defineProperties(ac, { smokeOn: on('smoke'), boomed: on('boomed') }); /* (its smoke, on or off; it has been through Mach 1) */
     ac.smokeOn = had; const w = f.world; G[NUMS.smokes] = +!!ac.hasSmoke; G[NUMS.spawn] = f.env.groundHeightAtSpawn || 0; G[NUMS.rwyH] = w.loc.rwyH; G[NUMS.north] = w.loc.north || 0; G[NUMS.place] = Math.max(0, SPACES.indexOf(w.loc.id)); G[NUMS.ctl] = VEHICLES.indexOf(f.ctlKind[0]); G[NUMS.looks] = this.shown?.looks || 0; this.rig.wish(ac);
   }
+  // left standing while you are in another (rnLeave: its engines off); and the one whose step is the flight's again, the other one of yours (ac, or none) standing about
+  leaves() { const { ac } = this; handIn(ac); try { noWorld().E.rnLeave(this.run.p); } finally { handOut(ac); } if (this.crew) this.crew.flown = false; }
+  boards(other) { const { ac } = this, N = noWorld().E; N.spOn(this.g); this.with(EYE, this.rig.eye(this.f.world)); if (this.crew) this.crew.flown = true; if (other) { handIn(other); N.rdLeft(this.foot, ...blockAt(other), kidOf(other)); } else N.rdLeft(this.foot, 0, 0, 0); if (this.f.walker) this.f.walker.vehicle = ac; this.rig.wish(ac); }
   get G() { const b = noWorld().E.memory.buffer; if (b !== this.gb) { this.gb = b; this._g = new Float64Array(b, this.g, Object.keys(NUMS).length); } return this._g; }
   get(k) { return this.G[NUMS[k]]; }
   text(k, s) { const N = noWorld().E, u = enc.encode(s); N.areset(); N.spText(this.g, k, putIn(N, u, N.aalloc), u.length); }
@@ -69,7 +72,7 @@ export class RoundK {
   }
   // all it has moved, handed out; the others' vehicles; what streams by the traffic
   stream() {
-    const { f, real, run } = this, { ac, world, effects, traffic: tr, env } = f, { rig, logbook, net } = run.G, cam = rig.cam, dt = f.play.look().out[0]; if (!f.steer) rig.take(f.onFoot); tr.moved(this.look().out); tr.vehicles.K.meet = null; if (f.onFoot) f.walker?.look(); world.crowd?.down?.look(); world.pad?.swung(); ac.after();
+    const { f, real, run } = this, { ac, world, effects, traffic: tr, env } = f, { rig, logbook, net } = run.G, cam = rig.cam, dt = f.play.look().out[0]; if (!f.steer) rig.take(f.onFoot); tr.moved(this.look().out); tr.vehicles.K.meet = null; if (f.onFoot) f.walker?.look(); world.crowd?.down?.look(); world.pad?.swung(); ac.after(); f.left?.rests(dt, env);
     for (const e of ac.events) if (e.type === 'debris') try { logbook.partLost(f, e); } catch (err) { console.warn('part_lost', err); } /* (by hand; the rest is told by the step itself) */ ac.events.length = 0; net.update(real, f, cam);
     this.timed('f.traffic', () => tr.stream(dt, effects, cam.position)); // (a long frame's phases, diag.js: own time, the streamers inside not counted)
   }
@@ -98,7 +101,7 @@ export class RoundK {
     d.set([p.x, p.y, p.z, q.x, q.y, q.z, q.w, m[0], m[5]]); d[13] = world.half; d[14] = world.tiles?.far.viewDist() ?? 0; /* (what only the page has: its camera, the ground's reach) */ this.with(WEATHER, world.wx.p); return new Float64Array(E.memory.buffer, E.spPicture(this.g, this.pc, dt, +!!full) >>> 0, 14);
   }
   end() {
-    if (this.crew) this.crew.flown = false; this.shown?.end(); this.shown = null; const N = noWorld().E, { ac } = this.f; if (this.g) { for (const k of ['smokeOn', 'boomed']) Object.defineProperty(ac, k, { value: ac[k], writable: true, enumerable: true, configurable: true }); N.spEnd(this.g); this.g = 0; }
+    if (this.crew) this.crew.flown = false; this.shown?.end(); this.shown = null; const N = noWorld().E, { ac } = this; if (this.g) { for (const k of ['smokeOn', 'boomed']) Object.defineProperty(ac, k, { value: ac[k], writable: true, enumerable: true, configurable: true }); N.spEnd(this.g); this.g = 0; }
     if (this.foot) { N.hfree(this.seats); N.hfree(this.foot); this.foot = 0; } if (this.p) this.E.rdEnd(this.p); if (this.pc) this.E.pcEnd(this.pc); this.p = this.pc = 0;
   }
 }
