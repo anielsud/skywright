@@ -3425,15 +3425,7 @@
    "defines": {
     "TRAIL_ADD": 1
    },
-   "hash": "88f123162d833395dc29e4900b2bfe20eb5f6d1a572755585ad645451e74ab04",
-   "source": "gfx/materials/trail_low.mat"
-  },
-  "trail_blend_low": {
-   "bytes": 9682,
-   "defines": {
-    "TRAIL_ADD": 0
-   },
-   "hash": "704ff85f12be8d278ce0b5ad817463b8f27efa4389c44b0392e61e7dba145617",
+   "hash": "7a43c790d186eb0a0373857ba25c0e17d99fbf84191210b27bdeee58a78e652e",
    "source": "gfx/materials/trail_low.mat"
   },
   "tree_far": {
@@ -4455,70 +4447,82 @@
    "hash": "cafc1fe28b813b02d0e0d6dc1512d1a1f021d0eace63bd08896350c834cbfd23",
    "source": "gfx/materials/vehicle_low.mat"
   },
+  "wake_low": {
+   "bytes": 11768,
+   "defines": {},
+   "hash": "0c0b289c58a76c56548f3a978e30db983ec5a0e9338a839180a1ae82d379f462",
+   "source": "gfx/materials/wake_low.mat"
+  },
   "water_low": {
-   "bytes": 23968,
+   "bytes": 29801,
    "defines": {
     "WATER_CLIP": 1,
+    "WATER_MIRROR": 1,
     "WATER_REEF": 0,
     "WATER_SHORE": 0,
     "WATER_VDEPTH": 0
    },
-   "hash": "1558012c1fccc643c19de48ac12459a4225469f4b35f924a667fce972b52eb4d",
+   "hash": "227d18da7861778fdd993bd8a886ea1012b679ead1816150145f09b16c9c51da",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_reef": {
-   "bytes": 25280,
+   "bytes": 31038,
    "defines": {
     "WATER_CLIP": 1,
+    "WATER_MIRROR": 1,
     "WATER_REEF": 1,
     "WATER_SHORE": 0,
     "WATER_VDEPTH": 0
    },
-   "hash": "11533e25bfd96337b4d38661dc9c1b8604646319ed30f27a49e2ee8dc27f0d62",
+   "hash": "f4aee94622e0d03655ddf7f47020c63948cbed600571328093733b219935f8ff",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_shore": {
-   "bytes": 20509,
+   "bytes": 26532,
    "defines": {
     "WATER_CLIP": 1,
+    "WATER_MIRROR": 1,
     "WATER_REEF": 0,
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 0
    },
-   "hash": "eb34af777b6db1e54cb4f355634cfdcee951734d0049aba2297ff590b7bffe1d",
+   "hash": "52d0dbc36f8a1e4310c5799d27bfb8e9a99395ec596ad8b5f4b7342a7750cff8",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_shore_reef": {
-   "bytes": 21821,
+   "bytes": 27762,
    "defines": {
     "WATER_CLIP": 1,
+    "WATER_MIRROR": 1,
     "WATER_REEF": 1,
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 0
    },
-   "hash": "e18f7f58db2b032a6dfad15bfc6d81a1e7ae05aa3e1635d0aa7b1efad5ec3b6b",
+   "hash": "728dc61c91a71d3f63e002d80c178589503a913a202670b49e5a36312a39fa11",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_vdepth": {
-   "bytes": 16558,
+   "bytes": 21779,
    "defines": {
     "WATER_CLIP": 0,
+    "WATER_MIRROR": 1,
     "WATER_REEF": 0,
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 1
    },
-   "hash": "d2d895e6e3a306c8fa111fe8eaf6eb1a334e25513bc221a275440baf578c2ef4",
+   "hash": "771842885459733a81ec689c4eaead6e74fce54dee82b90e010fedae993bff9a",
    "source": "gfx/materials/water_low.mat"
   },
   "water_low_vdepth_reef": {
-   "bytes": 17861,
+   "bytes": 23004,
    "defines": {
     "WATER_CLIP": 0,
+    "WATER_MIRROR": 1,
     "WATER_REEF": 1,
     "WATER_SHORE": 1,
     "WATER_VDEPTH": 1
    },
-   "hash": "92e5902b0ecbcad97399b3a56de1fbd143fbb9801fe2861f0e76046b27638ba4",
+   "hash": "3a3247d40ba010d7e0ccd6b9754f4847369a2bbd40ef14cf4f5d971b1471264d",
    "source": "gfx/materials/water_low.mat"
   }
  }

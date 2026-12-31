@@ -40,7 +40,10 @@ int opCamera(const uint8_t* p, uint32_t size) {
         if (!std::isfinite(h.worldFromCamera[k]) || !std::isfinite(h.projection[k])) return fail(SG_E_VALUE, h.view, "CAMERA: matrix element %d not finite", k);
     mat4 model, proj;
     memcpy(&model, h.worldFromCamera, 128); memcpy(&proj, h.projection, 128);
-    r.cam->setCustomProjection(proj, h.nearFar[0], h.nearFar[1]);
+    if (r.x && proj[2][3] != 0) { /* (a view of its own: a mirror's projection has the mirror for its near plane, and so no far one worth the name. What it leaves out goes by near and far) */
+        const double n = h.nearFar[0], f = h.nearFar[1]; mat4 cull = proj; cull[0][2] = cull[1][2] = 0; cull[2][2] = -(f + n) / (f - n); cull[3][2] = -2 * f * n / (f - n);
+        r.cam->setCustomProjection(proj, cull, n, f);
+    } else r.cam->setCustomProjection(proj, h.nearFar[0], h.nearFar[1]);
     r.cam->setModelMatrix(model);
     if (!r.x) { memcpy(C->camWorld, h.worldFromCamera, 128); memcpy(C->camProj, h.projection, 128); C->camNear = h.nearFar[0]; } /* (view 1's, as sent: occlusion.inl) */
     return SG_OK;

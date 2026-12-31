@@ -1228,7 +1228,7 @@
      ]
     },
     {
-     "output": "trail_blend_low",
+     "output": "wake_low",
      "variants": [
       "plain"
      ]
@@ -4258,6 +4258,12 @@
   "world.water": {
    "file": "src/gfx/layers/water.js",
    "outputs": [
+    {
+     "output": "sky_lut",
+     "variants": [
+      "plain"
+     ]
+    },
     {
      "output": "water_low",
      "needs": [

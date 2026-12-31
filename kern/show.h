@@ -62,7 +62,7 @@ static void drawLine(Shown& l, const Common& c) {
     case D_CLOUDSEA: ((CloudSea*)p)->frame(on); break;
     case D_DROPS: memcpy(((Drops*)p)->st, v, 16); ((Drops*)p)->frame(on); break; // v: a flake's size, half the picture's height
     case D_FLARE: memcpy(((Flare*)p)->st, v, 72); ((Flare*)p)->frame(on); break; // v: post-processing is on; where the sun is on the screen (2), how much of it is seen, the picture's shape, its colour (3), how much like film
-    case D_SEA: { Sea* s = (Sea*)p; s->begin(); s->frame((int)v[0], (const Window*)(uptr)v[1], (const FarWater*)(uptr)v[2]); s->end(); break; } // v: which groups show, where the squares are drawn (window.h), the outer tiles' water
+    case D_SEA: { Sea* s = (Sea*)p; s->begin(); s->frame((int)v[0], (const Window*)(uptr)v[1], (const FarWater*)(uptr)v[2], v[3]); s->end(); break; } // v: which groups show, where the squares are drawn (window.h), the outer tiles' water, how high the picture is
     case D_RIBBONS: memcpy(((Ribbons*)p)->st, v, 16); ((Ribbons*)p)->frame(on); break; // v: how many corners of it, the picture's height
     case D_FALLS: ((Falls*)p)->frame(on); break;
     case D_FARLAND: l.kit->begin(); farSoil(*(FarLand*)p); ((FarLand*)p)->frame(seen, c.P, c.V, (const FarWater*)(uptr)v[0]); break; // v: the outer tiles' water, and so their squares (farWater.h; 0: none yet)

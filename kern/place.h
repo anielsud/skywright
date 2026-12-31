@@ -23,9 +23,9 @@ struct Making {
   i32 tier, of, at; u32 in; double size, half, coreK, wl, step, st, bake; i32 N, R, W; float *H, *Hh; struct Drapes* drapes; struct WaterBed* bed; struct Built* built; i32 wet[3]; struct Strip { double x, len, width, h; char name[4], back[4]; double z, turn; } strip[plan::RUNWAYS]; i32 nStrip; // (built: placeBuilt.h; bed, wet: waterBed.h; strip: the runways, placeSteps.h;  (drapes: placeWaters.h; N, step: the coarse grid's cells and theirs; R, st, W: the fine one's, and its points a side; bake: the tier's base size)
   Rnd chance; i32 drawn;
   float *cityL, *cityT; i32 dR; double dSt; struct Cells { i32 *start; double* d; i32 i0, j0, nI, nJ, n; } cells;
-  u8 *alb, *nor; struct Shade { double dx, dz, tanE; i32 SR, j; u8* map; bool lit; } shade; u8* waves; float* depth; Row<float> shoreP; Row<u32> shoreI; u8* paving; double said[96];
+  u8 *alb, *nor; struct Shade { double dx, dz, tanE; i32 SR, j; u8* map; bool lit; } shade; float* depth; Row<float> shoreP; Row<u32> shoreI; u8* paving; double said[96];
 
-  static constexpr double CELL = 40, RAIL_STEP = 6, RAIL_BED = 2.5, WAVE_K = 0.09; static const int WAVES = 256, SLICE = 16; // (CELL: m a side; a railway's points this far apart, its bed so wide either side; SLICE: the shadow's rows a go)
+  static constexpr double CELL = 40, RAIL_STEP = 6, RAIL_BED = 2.5; static const int SLICE = 16; // (CELL: m a side; a railway's points this far apart, its bed so wide either side; SLICE: the shadow's rows a go)
   static constexpr double STRIP_LEN = 1800, STRIP_W = 45, STRIP_X[2] = {0, -200}; static constexpr i32 PATCH[4] = {80, 128, 192, 256}, DETAIL[4] = {96, 128, 192, 256}; // (the runways; by tier: the close-up ground's cells a side, closeup.h)
   static constexpr double RES[4] = {180, 220, 420, 420}, BAKE[4] = {384, 640, 1024, 1024}, NEAR_STEP[4] = {4, 3, 2.5, 2}; // (by tier: the coarse grid's cells, the bakes' texels over 22 km, the close-up ground's spacing (closeup.h))
   void sizes() { coreK = size / 22000; half = size / 2; N = (i32)jround(RES[tier] * coreK); step = size / N; bake = BAKE[tier]; R = (i32)jround(bake * coreK / 8) * 8; st = size / R; W = R + 1; }
@@ -59,9 +59,8 @@ struct Making {
     Shade& s = shade; if (s.j < s.SR) { areset(); const int j0 = s.j, j1 = j0 + SLICE < s.SR ? j0 + SLICE : s.SR; u8* o = anew<u8>((j1 - j0) * s.SR); nature::shadow(Hh, R, half, st, s.SR, size, s.dx, s.dz, s.tanE, j0, j1, o); for (int k = 0, e = (j1 - j0) * s.SR; k < e; k++) s.map[(j0 * s.SR + k) * 4] = o[k]; s.j = j1; }
     if (s.j == s.SR) { s.lit = true; for (int k = 0; k < s.SR * s.SR && s.lit; k++) s.lit = s.map[k * 4] >= 254; } return s.SR - s.j;
   }
-  // ---- the water: the ocean's tileable normal picture (48 plane waves), the depth over every point of the fine grid (one texel each: full precision at the shore of a lake at 561 m), and the shore's own mesh
-  void water() { ripples(); depth = (float*)halloc(W * W * 4); for (int k = 0; k < W * W; k++) depth[k] = (float)(Hh[k] - wl); areset(); shore(); atrim(); }
-  void ripples();
+  // ---- the water: the depth over every point of the fine grid (one texel each: full precision at the shore of a lake at 561 m), and the shore's own mesh
+  void water() { depth = (float*)halloc(W * W * 4); for (int k = 0; k < W * W; k++) depth[k] = (float)(Hh[k] - wl); areset(); shore(); atrim(); }
   void shore();
   void run(int k) { (this->*TABLE[k].run)(); }
   bool wanted(const Step& s) const { return (of & s.only) == s.only && !(of & s.none); }
@@ -104,23 +103,6 @@ constexpr int Making::STEPS = sizeof TABLE / sizeof *TABLE;
 static constexpr bool inOrder() { u32 in = Mk::FILES; for (const Mk::Step& s : Making::TABLE) { if ((in & s.needs) != s.needs) return false; if (!s.only) in |= s.makes; if (!s.page && !s.run) return false; } return true; }
 static_assert(inOrder(), "the World's steps: one needs what none before it makes");
 
-// (a Uint8ClampedArray's rounding)
-static inline u8 clamped(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (u8)__builtin_rint(v); }
-struct Cx { double r, i; };
-static void fourier(Cx* a, int n, int st, const Cx* w) { // (in place, n a power of two, st apart; w: e^(2 pi i k / n))
-  for (int i = 1, j = 0; i < n; i++) { int b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { const Cx t = a[i * st]; a[i * st] = a[j * st]; a[j * st] = t; } }
-  for (int L = 2; L <= n; L <<= 1) { const int h = L >> 1, q = n / L; for (int i = 0; i < n; i += L) for (int k = 0; k < h; k++) { Cx &A = a[(i + k) * st], &B = a[(i + k + h) * st]; const Cx& v = w[k * q]; const double x = B.r * v.r - B.i * v.i, y = B.r * v.i + B.i * v.r; B = {A.r - x, A.i - y}; A = {A.r + x, A.i + y}; } }
-}
-// the sum of the waves' slopes, along x and along y, as one inverse Fourier transform's two parts (paint.cpp waves), then as a normal map
-void Making::ripples() {
-  areset(); const int s = WAVES, q = s - 1; const double PI2 = 3.141592653589793 * 2; Cx *w = anew<Cx>(s), *F = azero<Cx>(s * s); u8* on = azero<u8>(s); for (int k = 0; k < s; k++) w[k] = {fcos(PI2 * k / s), fsin(PI2 * k / s)}; Rnd r{5};
-  for (int k = 0; k < 48; k++) {
-    const double f = 1 + fl(fpow(r(), 1.6) * 22), a = r() * PI2; double kx = jround(fcos(a) * f), ky = jround(fsin(a) * f); if (kx == 0 && ky == 0) kx = 1; const double am = 1 / fpow(hyp2(kx, ky), 1.25), ph = r() * 6.28, x = am * kx / 2, y = am * ky / 2, c = fcos(ph), d = fsin(ph); const int u = (int)kx, v = (int)ky;
-    Cx& A = F[(v & q) * s + (u & q)]; A.r += x * c - y * d; A.i += x * d + y * c; Cx& B = F[(-v & q) * s + (-u & q)]; B.r += x * c + y * d; B.i += y * c - x * d; on[u & q] = on[-u & q] = 1;
-  }
-  for (int x = 0; x < s; x++) if (on[x]) fourier(F + x, s, s, w); for (int y = 0; y < s; y++) fourier(F + y * s, s, 1, w);
-  waves = (u8*)halloc(s * s * 4); for (int i = 0; i < s * s; i++) { const double a = -F[i].r * WAVE_K, b = -F[i].i * WAVE_K, l = 1 / sq(a * a + b * b + 1); u8* o = waves + i * 4; o[0] = clamped((a * l * 0.5 + 0.5) * 255); o[1] = clamped((b * l * 0.5 + 0.5) * 255); o[2] = clamped((l * 0.5 + 0.5) * 255); o[3] = 255; }
-}
 // The water along the core's shores as a mesh whose edge is the shoreline: every cell of the fine grid that is partly under water, cut along the water level through the very triangles the ground is drawn with, so that water and
 // land meet exactly; and a ring of wholly wet cells round those, over the plane that draws the rest. The points made once: a grid point's or an edge's number is looked up in two rows' worth of them (a cell touches no others)
 void Making::shore() {
@@ -155,12 +137,12 @@ EX(plName) const char* plName(int k) { return k > 0 && k <= Making::STEPS ? Maki
 EX(plSay) const double* plSay() {
   Making& m = MK; int k = 0; const auto p = [&](const void* a) { m.said[k++] = (double)(uptr)a; }; const auto v = [&](double a) { m.said[k++] = a; };
   v(m.N); v(m.step); v(m.half); v(m.R); v(m.st); v(m.coreK); p(m.H); p(m.Hh); p(m.cityL); p(m.cityT); v(m.dR); v(m.dSt);
-  p(m.cells.start); p(m.cells.d); v(m.cells.i0); v(m.cells.j0); v(m.cells.nI); v(m.cells.nJ); v(m.cells.n); p(m.alb); p(m.nor); p(m.shade.map); v(m.shade.SR); v(m.shade.lit); p(m.waves); p(m.depth); p(m.shoreP.p); v(m.shoreP.n); p(m.shoreI.p); v(m.shoreI.n); p(m.paving); v(m.drawn); p(m.wx); p(m.sky); p(m.here); p(m.close); v(m.stands); v(m.nPlazas); p(m.grown); return m.said;
+  p(m.cells.start); p(m.cells.d); v(m.cells.i0); v(m.cells.j0); v(m.cells.nI); v(m.cells.nJ); v(m.cells.n); p(m.alb); p(m.nor); p(m.shade.map); v(m.shade.SR); v(m.shade.lit); p(m.depth); p(m.shoreP.p); v(m.shoreP.n); p(m.shoreI.p); v(m.shoreI.n); p(m.paving); v(m.drawn); p(m.wx); p(m.sky); p(m.here); p(m.close); v(m.stands); v(m.nPlazas); p(m.grown); return m.said;
 }
 // what the page has taken, to let go of itself (Making WEATHER, CLOUDS)
 EX(plTook) void plTook(int what) { MK.ours &= ~(u32)what; }
 // what the page has taken a copy of (textures) let go
-EX(plLet) void plLet(int what) { Making& m = MK; const auto f = [](auto*& p) { hfree(p); p = 0; }; if (what == 0) { f(m.alb); f(m.nor); f(m.paving); } else if (what == 1) { f(m.waves); f(m.depth); f(m.shoreP.p); f(m.shoreI.p); m.shoreP.n = m.shoreP.c = m.shoreI.n = m.shoreI.c = 0; } else f(m.cells.d); }
+EX(plLet) void plLet(int what) { Making& m = MK; const auto f = [](auto*& p) { hfree(p); p = 0; }; if (what == 0) { f(m.alb); f(m.nor); f(m.paving); } else if (what == 1) { f(m.depth); f(m.shoreP.p); f(m.shoreI.p); m.shoreP.n = m.shoreP.c = m.shoreI.n = m.shoreI.c = 0; } else f(m.cells.d); }
 EX(plChance) double plChance() { MK.drawn++; return MK.chance(); }
 EX(plShade) void plShade(double x, double y, double z) { MK.shadeFrom(x, y, z); }
 EX(plShadeRows) int plShadeRows(double ms) { const double t = p_clock(); int left; do left = MK.shadeRows(); while (left > 0 && p_clock() - t < ms); return left; } // (SLICE rows at least, then more for ms)
