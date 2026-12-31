@@ -113,7 +113,11 @@ fragment {
 #if FURN_CUT
         if (t.a < 0.25) discard;
 #endif
-        vec3 lit = t.rgb * mix(vec3(1.0), variable_vTint.rgb, clamp(2.0 * t.a - 1.0, 0.0, 1.0)) * variable_vLight.rgb;
+        float share = clamp(2.0 * t.a - 1.0, 0.0, 1.0);
+#if FURN_CUT
+        if (abs(variable_vFogB.z - 47.0) < 0.5) share = 1.0;   /* (an iron lattice: painted all over; further off its alpha says how much of it is bar) */
+#endif
+        vec3 lit = t.rgb * mix(vec3(1.0), variable_vTint.rgb, share) * variable_vLight.rgb;
         material.baseColor = finishColor(lit, variable_vFogA.rgb, vec3(variable_vFogA.w, variable_vFogB.xy));
     }
 }

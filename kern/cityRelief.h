@@ -100,8 +100,8 @@ struct Relief {
     const double yd = yF + rise, dw = 1.5, dh = 2.7, d0 = tc - dw / 2; const int nd = palAt[P_rDoor + 1] - palAt[P_rDoor]; M->color(palC[palAt[P_rDoor] + (int)flo(h * 7.3 * nd) % nd]); q4(F.at(d0, 0.04, yd), F.at(d0 + dw, 0.04, yd), F.at(d0 + dw, 0.04, yd + dh), F.at(d0, 0.04, yd + dh), C_TRIM);
     M->color(sc); wallBox(F, d0 - 0.3, d0 + dw + 0.3, 0, 0.35, yd + dh + 0.15, yd + dh + 0.45, C_LIME); if (lv >= 3) for (int e = 0; e < 2; e++) { const double t = e ? d0 + dw + 0.1 : d0 - 0.22; wallBox(F, t, t + 0.12, 0, 0.3, yd + dh - 0.35, yd + dh + 0.15, C_LIME, false); } RSr[R_rStoop]++;
   }
-  NI void inst(Furn* K, double x, double y, double z, double ax, double az, double sx, double sy, double sz, double rise, int col) {
-    u32 j = K->add(x - ox, y, z - oz, ax, az, sx, sy, sz, 0, C_TRIM, C_TRIM, ti(b[D_seed]), 0, col, col, h2(sx, sz) / 2 + 0.1, sy + ab(rise)); if (rise) { K->mx[j * 16 + 1] = rise; K->ex[j * 6 + 1] = K->ex[j * 6 + 1] - ab(rise) / 2; K->ex[j * 6 + 4] = K->ex[j * 6 + 4] + ab(rise) / 2; } RSr[R_rEscBox]++;
+  NI void inst(Furn* K, double x, double y, double z, double ax, double az, double sx, double sy, double sz, double rise, int col, int cell = C_TRIM) { /* (3: the metres an iron lattice's picture is wide, seen from above or below) */
+    u32 j = K->add(x - ox, y, z - oz, ax, az, sx, sy, sz, 3, cell, cell, ti(b[D_seed]), 0, col, col, h2(sx, sz) / 2 + 0.1, sy + ab(rise)); if (rise) { K->mx[j * 16 + 1] = rise; K->ex[j * 6 + 1] = K->ex[j * 6 + 1] - ab(rise) / 2; K->ex[j * 6 + 4] = K->ex[j * 6 + 4] + ab(rise) / 2; } RSr[R_rEscBox]++;
   }
   NI void waterTower(const double* t) {
     Furn* K = fe; const double x = t[0], y = t[1], z = t[2], ux = t[3], uz = t[4], D = t[5], legs = t[6], vx = -uz, vz = ux, c = 0.4 * D, hT = legs + 0.4; const int col = 0x1c1c1c;
@@ -114,11 +114,11 @@ struct Relief {
   }
   NI void fireEscape(const Fr& F, double a, double z, double yF, double gH, double band, double yfV, double flV, double eave, double h) {
     const double Wd = lo(4.2, z - a - 1.4), t0 = (a + z) / 2 - Wd / 2 + (h - 0.5) * (z - a - Wd - 1.2), t1 = t0 + Wd, D = 1.1; if (Wd < 2.4) return; const int nc = palAt[P_rEscape + 1] - palAt[P_rEscape]; int col = palC[palAt[P_rEscape] + (int)flo(h * 17.7 * nc) % nc]; if (frac(h * 41.3) < 0.8) col = frac(h * 97.7) < 0.7 ? 0x17181a : 0x24211f; /* (most are painted black) */ Furn* K1 = lv >= 3 ? fe3 : fe;
-    auto put = [&](Furn* K, double t, double o, double y, double sx, double sy, double sz, double rise = 0) { inst(K, F.px + F.ux * t + F.nx * o, y, F.pz + F.uz * t + F.nz * o, F.ux, F.uz, sx, sy, sz, rise, col); };
+    auto put = [&](Furn* K, double t, double o, double y, double sx, double sy, double sz, double rise = 0, int cell = C_TRIM) { inst(K, F.px + F.ux * t + F.nx * o, y, F.pz + F.uz * t + F.nz * o, F.ux, F.uz, sx, sy, sz, rise, col, cell); }; const int IRON = C_RAIL_IRON; /* (bars one sees through: rails, landings, treads) */
     const double y1 = yF + gH + band, fl0 = cei((y1 + 0.5 - yfV) / flV), tm = (t0 + t1) / 2, fw = 0.75; double ys[24]; int ny = 0; for (double f = fl0; yfV + f * flV < eave - 1.5 && ny < 24; f++) ys[ny++] = yfV + f * flV - 0.05; if (ny < 2) return; const bool ultra = lv >= 3;
-    for (int i = 0; i < ny; i++) { const double y = ys[i]; put(fe, tm, D / 2, y - 0.08, Wd, 0.08, D); put(K1, tm, D - 0.02, y + 0.95, Wd, 0.04, 0.04); put(K1, t0 + 0.02, D / 2, y + 0.95, 0.04, 0.04, D); put(K1, t1 - 0.02, D / 2, y + 0.95, 0.04, 0.04, D);
+    for (int i = 0; i < ny; i++) { const double y = ys[i]; put(fe, tm, D - 0.02, y - 0.1, Wd, 0.1, 0.05); put(fe, tm, D / 2, y - 0.05, Wd, 0.04, D, 0, IRON); put(fe, tm, D - 0.02, y, Wd, 0.97, 0.03, 0, IRON); put(fe, t0 + 0.02, D / 2, y, 0.03, 0.97, D, 0, IRON); put(fe, t1 - 0.02, D / 2, y, 0.03, 0.97, D, 0, IRON); put(K1, tm, D - 0.02, y + 0.95, Wd, 0.04, 0.05);
       if (ultra) { put(K1, tm, D - 0.02, y + 0.45, Wd, 0.03, 0.03); put(K1, t0 + 0.02, D - 0.02, y, 0.04, 0.97, 0.04); put(K1, t1 - 0.02, D - 0.02, y, 0.04, 0.97, 0.04); }
-      if (i + 1 < ny) { const double run = Wd - 0.9, dir = i % 2 ? -1 : 1, rise = ys[i + 1] - y; put(fe, tm, D - fw / 2 - 0.05, y + rise / 2 - 0.1, run, 0.12, fw, dir * rise); if (ultra) put(K1, tm, D - 0.04, y + rise / 2 + 0.85, run, 0.04, 0.04, dir * rise); } }
+      if (i + 1 < ny) { const double run = Wd - 0.9, dir = i % 2 ? -1 : 1, rise = ys[i + 1] - y; put(fe, tm, D - fw - 0.05, y + rise / 2 - 0.1, run, 0.16, 0.04, dir * rise); put(fe, tm, D - 0.07, y + rise / 2 - 0.1, run, 0.16, 0.04, dir * rise); put(fe, tm, D - fw / 2 - 0.05, y + rise / 2 - 0.02, run, 0.03, fw, dir * rise, IRON); put(fe, tm, D - 0.07, y + rise / 2, run, 0.85, 0.03, dir * rise, IRON); if (ultra) put(K1, tm, D - 0.04, y + rise / 2 + 0.85, run, 0.04, 0.04, dir * rise); } }
     if (ultra) { const double y = ys[0], lh = lo(3.2, y - yF - 0.6), t = t1 - 0.5; put(K1, t - 0.22, D - 0.35, y - lh, 0.05, lh, 0.05); put(K1, t + 0.22, D - 0.35, y - lh, 0.05, lh, 0.05); for (int k = 1; k < 5; k++) put(K1, t, D - 0.35, y - lh + (lh * k) / 5, 0.44, 0.03, 0.03); }
     RSr[R_rEscape]++;
   }
