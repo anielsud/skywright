@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.571.0', items: [
+    "Game controllers rumble only when you hit something, break something or land hard now, not all the time.",
+  ] },
   { v: '1.570.0', items: [
     "The car parks in New York are full of cars now, and you can get into any of them and drive away!",
   ] },
