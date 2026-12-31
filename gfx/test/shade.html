@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>skygfx shade</title>
+<style> body { margin: 0; background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; } canvas { display: block; } #out { padding: 8px 12px; white-space: pre; } </style>
+</head>
+<body>
+<canvas id="view" width="320" height="180"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+/* The buildings' shade (core_globals.inc `gShade`): slot 30 names a texture by its id, and ids are used again. The texture is dropped, and a depth one, which nothing may read, gets its id; then a slot
+   changes, so that the core looks the id up again. Filament stopped the game there (1.583.0). The same with a colour picture in its place, and then with a new shade under the old id. */
+import { start, draw, check, finish, failed, fetchBytes, quadMesh, IDENTITY, ortho, lookAtModel } from './lib.js';
+async function main() {
+  const { gfx, initMs } = await start(), alive = () => !gfx.dead && gfx.stats().rendered;
+  const mat = gfx.createMaterial(await fetchBytes('../../assets/gfx/materials/crowd_low.filamat')), mi = gfx.createInstance(mat); /* (one that reads gShade) */
+  gfx.camera(lookAtModel([0, 0, 5], [0, 0, 0]), ortho(-1, 1, -1, 1, 0.1, 10), 0.1, 10);
+  let n = 0; const shade = () => gfx.createTexture({ width: 4, height: 4, format: 'rg16f' }), other = async () => { gfx.globals({ 5: [++n / 10, 0, 0, 1] }); await draw(gfx); };
+  for (const [what, make] of [['a depth picture', () => gfx.createTexture({ width: 8, height: 8, format: 'depth24', target: true })], ['a colour picture', () => gfx.createTexture({ width: 8, height: 8, format: 'rgba8' })]]) {
+    const a = shade(); gfx.globals({ 30: [a, 1, 0, 0] }); await draw(gfx); gfx.destroyTexture(a); gfx.flush(); const b = make(); check(`${what} has the shade's old id`, a === b, `${a} ${b}`); await other(); check(`${what} in its place: still drawing`, alive(), gfx.dead?.message || ''); gfx.destroyTexture(b); gfx.flush();
+  }
+  const a = shade(); gfx.globals({ 30: [a, 1, 0, 0] }); await draw(gfx); gfx.destroyTexture(a); gfx.flush(); const b = shade(); gfx.globals({ 30: [b, 1, 0, 0] }); await draw(gfx); check('a new shade under the old id is taken', a === b && alive() && !gfx.stats().errors, `${a} ${b} ${gfx.stats().errors}`);
+  gfx.destroyInstance?.(mi); finish(gfx, 'shade', { initMs });
+}
+main().catch(failed);
+</script>
+</body>
+</html>
