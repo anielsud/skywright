@@ -17,7 +17,7 @@ enum { TK_GROUP = 0, TK_CELL, TK_LOW, TK_FAR, TK_FA, TK_FURN, TK_FARCITY, TK_N }
 enum { RD_o = 0, RD_n = 2, RD_tanks = 3, RD_hasStreet = 4, RD_hasF2 = 5, RD_yFloor = 6, RD_eave = 7, RD_wTop = 8, RD_raised = 13, RD_H = 37 }; // (a descriptor: cityRelief.h D_*)
 static const double TW_MOVE = 20, TW_PLAN = 100, TW_KEEP = 600, REL_SQ = 125, REL_CAST = 120, REL_MORE = 1.25; // (m the camera moves before the levels, the low tiles are looked at again; a low tile kept this much farther than built; relief: its squares, how near it casts, how much farther kept)
 struct TwRow {
-  u8 used, kind, rel, occ, vis, lv, cast, dirty, fresh, sv, sc, so; // (rel: relief; occ: it hides what's behind it; lv: furniture's far shape; fresh: not shown since its drawable was made; s-: as sent, 2 not yet)
+  u8 used, kind, rel, occ, vis, lv, cast, dirty, fresh, sv, sc, so, mir, sm; // (rel: relief; occ: it hides what's behind it; lv: furniture's far shape; fresh: not shown since its drawable was made; mir: a far cell seen in the water only; s-: as sent, 2 not yet)
   i32 g, base, cap, a, n, b, bn, at, cnt, more, many, sa, sn; // (g: furniture's group; base, cap: its part of its mesh's list; a, n: what is chosen of it; b, bn: furniture's far part; at, cnt: what its drawable is over, more: its other one's (tw); many: how many of it)
   u32 id, tw; double box[6]; double key; i32 pb, cb, st; u8 foot; // (a low tile's cell with tall buildings' ground floors in it: key: which cell's (-1 none), pb, cb: theirs, the last of its plain indices and the first of its composed; foot: they're drawn; st: how many plain ones the renderer was last told)
 };
@@ -37,11 +37,12 @@ struct Town {
   void mark(int i) { TwRow& r = R.p[i]; if (!r.dirty) { r.dirty = 1; dirty.push(i); } }
   void out(int i) { TwRow& r = R.p[i]; if (r.key >= 0) { r.key = -1; for (int k = 0; k < C.n; k++) if (C.p[k].foot == i) { C.p[k].foot = -1; look = 1; } } r.used = 0; r.id = 0; if (!r.dirty) spare.push(i); } // (still in the list of changes: free after the next flush)
   void vis(int i, int v) { TwRow& r = R.p[i]; if (r.vis != v) { r.vis = (u8)v; mark(i); } }
+  void mirrored(int i, int v) { TwRow& r = R.p[i]; if (r.mir != v) { r.mir = (u8)v; mark(i); } }
   void range(int i, int a, int n) { TwRow& r = R.p[i]; if (r.a != a || r.n != n) { r.a = a; r.n = n; mark(i); } }
   void level(int i, int v) { TwRow& r = R.p[i]; if (r.lv != v) { r.lv = (u8)v; mark(i); } }
   void cast(int i, int v) { if (i < 0) return; TwRow& r = R.p[i]; if (r.cast != v) { r.cast = (u8)v; mark(i); } }
   // its drawable is in the render core, hidden, over cnt indices from at; tw: its other one (more indices), 0 none
-  void in(int i, u32 id, u32 tw, int at, int cnt, int more, int many) { TwRow& r = R.p[i]; r.id = id; r.tw = tw; r.at = at; r.cnt = cnt; r.more = more; r.many = many; r.sv = 0; r.fresh = 1; r.sc = r.so = 2; r.sa = at; r.sn = cnt; r.st = more; if (r.key >= 0) look = 1; mark(i); }
+  void in(int i, u32 id, u32 tw, int at, int cnt, int more, int many) { TwRow& r = R.p[i]; r.id = id; r.tw = tw; r.at = at; r.cnt = cnt; r.more = more; r.many = many; r.sv = 0; r.fresh = 1; r.sm = 0; r.sc = r.so = 2; r.sa = at; r.sn = cnt; r.st = more; if (r.key >= 0) look = 1; mark(i); }
   // tall buildings' ground floors: row i has cell key's; cell k's are in the row that has them
   void footOf(int i, double key, int pb, int cb) { TwRow& r = R.p[i]; r.key = key; r.pb = pb; r.cb = cb; for (int k = 0; k < C.n; k++) if (C.p[k].key == key) C.p[k].foot = i; look = 1; }
   void footFor(TwCell& c) { c.foot = -1; if (c.key >= 0) for (int i = 0; i < R.n; i++) if (R.p[i].used && R.p[i].key == c.key) c.foot = i; }
@@ -57,7 +58,7 @@ struct Town {
     for (int k = g.c0; k < g.c0 + g.nc; k++) { TwCell& c = C.p[k]; c.isFar = near && c.far >= 0 && (!ready(c) || past(R.p[c.near].box, farD)); far += c.isFar; if (c.isFar != c.inSet) diff = 1; }
     const bool one = farSet && far >= 2; if (one && (diff || g.fa < 0)) { sets.push((i32)(&g - G.p)); sets.push(far); for (int k = g.c0; k < g.c0 + g.nc; k++) { TwCell& c = C.p[k]; c.inSet = c.isFar; if (c.isFar) sets.push(k - g.c0); } }
     g.one = one; if (g.fa >= 0) vis(g.fa, one);
-    for (int k = g.c0; k < g.c0 + g.nc; k++) { const TwCell& c = C.p[k]; vis(c.near, near && !c.isFar); if (c.foot >= 0) feet(c.foot, near && !c.isFar); if (c.far >= 0) vis(c.far, c.isFar && !one); }
+    for (int k = g.c0; k < g.c0 + g.nc; k++) { const TwCell& c = C.p[k]; vis(c.near, near && !c.isFar); if (c.foot >= 0) feet(c.foot, near && !c.isFar); if (c.far >= 0) { vis(c.far, c.isFar && !one); mirrored(c.far, near && !c.isFar); } }
     const int f = near ? 1 : d > levelD[0] ? 4 : d > levelD[1] ? 3 : 2; if (f != g.from) { g.from = f; froms.push((i32)(&g - G.p)); froms.push(f); } // (the far city draws the classes below)
     int n = 0; if (!near) for (int k = 2; k >= 0; k--) if (d > levelD[k]) n = g.lv[k];
     range(g.row, 0, n); vis(g.row, n > 0);

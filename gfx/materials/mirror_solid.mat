@@ -1,0 +1,31 @@
+// mirror_solid.mat (#979): High's and Ultra's water mirror (kern/waters.h reflect), its last draw: alpha 1 wherever
+// something was drawn. The walls and the ground have their shadow twins there (include/shadow_out.glsl), and in a view
+// without shadows Filament drops such a material's base colour, its alpha with it: the picture had their colours, but the
+// water took them for open sky. One full-screen triangle at the far plane, added where what is there is nearer (the
+// instance's depth function: GREATER), so the sky stays 0.
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, xy in clip space)
+
+material {
+    name : mirror_solid,
+    shadingModel : unlit,
+    vertexDomain : device,
+    blending : add,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    flipUV : false,
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.clipSpaceTransform = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0), vec4(0.0, 0.0, 1.0, 1.0)); /* (the far plane: sky_low.mat) */
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = vec4(0.0, 0.0, 0.0, 1.0);
+    }
+}

@@ -33,7 +33,7 @@ export function gridData() {
 const translate = ([x, y, z]) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
 
 registerLayer({
-  id: ID, views: ['flight'], order: ORDER.ground, bits: BITS.debug, on: false,
+  id: ID, views: ['flight'], order: ORDER.ground, bits: BITS.world, on: false,
   create(ctx) { ctx.made = null; },
   update(ctx) { if (ctx.on && !ctx.made) ctx.made = make(ctx).catch((e) => console.error('dev.grid: ' + (e?.message || e))); },
 });

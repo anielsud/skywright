@@ -13,6 +13,7 @@
 //             far city's aren't ranked: last, only where no building is (ranked, the box holding the camera drew first)
 //   hidden    what a building hides: its boxes (Hider: inscribed in it) to the renderer, which tests each drawable's bounds against them; a damaged
 //             building's don't count from its first blow on
+//   mirror    what the water shows (waters.h reflect): below High a near cell by its far shape, in a drawable only that sees (mir), and none of the small things: relief, roofs' tanks
 //   roofs     tanks, bulkheads: a drawable a kind and group or low tile, its instances in blocks of BLOCK m, the ones in view drawn
 #pragma once
 #include "walls.h"
@@ -30,7 +31,7 @@ struct Mass { // a mesh
 struct Put { i32 mass, buf; u32 at, bytes; void* d; };
 struct Parts { i32 n, w; u32* off; float* box; }; // (n buildings: the first index and how many, plain then composed (w 4), or of one list (w 2); a box each)
 struct Form { // what a row's drawable is made of
-  i32 mass, np, like, nb, nh, nInst, prog, prog2; u8 far, placed, tank, carved, given; Parts P; double* bound; Hider* hide; float *rec, *ex; double x, z; float box[6]; u32 set; Walled::Dress dress; // (np: how many of its indices are plain, first; like: the row whose bounds are its too, -1 its own; a far set's: its group; far: of a far list; the rest a roof furniture's: its instances, their boxes and all of them's about (x, z))
+  i32 mass, np, like, nb, nh, nInst, prog, prog2; u8 far, placed, tank, carved, given, plain; Parts P; double* bound; Hider* hide; float *rec, *ex; double x, z; float box[6]; u32 set, mir; Walled::Dress dress; // (np: how many of its indices are plain, first; like: the row whose bounds are its too, -1 its own; a far set's: its group; far: of a far list; plain: a near cell that has a far one; the rest a roof furniture's: its instances, their boxes and all of them's about (x, z))
 };
 struct Nums { i32 *k, *v; i32 m, n; // a record's number, from 1 in the order asked (the renderer keeps a list as long as the largest it was told)
   static u32 at(i32 x, int m) { return ((u32)x * 2654435761u >> 7) & (u32)(m - 1); }
@@ -75,7 +76,7 @@ struct City : Walled {
     const int i = near.row(kind, base, cap); while (D.n <= i) D.push(Form()); near.R.p[i].rel = rel; memcpy(near.R.p[i].box, b, 48); Form& d = D.p[i]; memset(&d, 0, sizeof d); d.mass = g; d.np = np < 0 ? 0 : np; d.like = -1; d.far = kind == TK_FAR || kind == TK_FA; d.given = 1; made.push(i); return i;
   }
   void rowOff(int i) {
-    TwRow& r = near.R.p[i]; Form& d = D.p[i]; if (r.id) { if (d.set) bin[SET].push(d.set); bin[DRAW].push(r.id); if (r.tw) { bin[DRAW].push(r.tw); stat[ST_TWINS]--; } if (d.dress.mi) bin[MI].push(d.dress.mi); stat[ST_DRAWS]--; } else without(made, i);
+    TwRow& r = near.R.p[i]; Form& d = D.p[i]; if (r.id) { if (d.set) bin[SET].push(d.set); if (d.mir) bin[DRAW].push(d.mir); bin[DRAW].push(r.id); if (r.tw) { bin[DRAW].push(r.tw); stat[ST_TWINS]--; } if (d.dress.mi) bin[MI].push(d.dress.mi); stat[ST_DRAWS]--; } else without(made, i);
     without(redo, i); bare(d); d.mass = -1; near.out(i);
   }
   static void bare(Form& d) { hfree(d.P.off); hfree(d.bound); hfree(d.hide); hfree(d.rec); d.P.off = 0; d.bound = 0; d.hide = 0; d.rec = d.ex = 0; }
@@ -125,8 +126,8 @@ struct City : Walled {
   static bool plain(const TwRow& r, const Form& d) { return d.np == r.cap; }
   void at_(float* t, const TwRow& r, const Mass& m) const { memcpy(t, UNIT, 64); t[0] = t[5] = t[10] = (float)m.s; t[12] = (float)m.x; t[14] = (float)m.z; if (r.kind == TK_FARCITY) t[13] = (float)-sink; }
   void make(int i) {
-    const TwRow r = near.R.p[i]; Form& d = D.p[i]; const Mass& m = M.p[d.mass]; How w; float t[16]; w.at = t; w.cast = caster; d.placed = 0; stat[ST_DRAWS]++; if (r.kind == TK_FURN) { roofs(i, r, d, m, w, t); return; }
-    at_(t, r, m); const bool two = d.np > 0 && d.np < r.cap, city = r.kind == TK_FARCITY; if (city) w.order = order + FAR_LATE; w.from = (u32)(two ? r.base + d.np : r.base); w.count = (u32)(two ? r.cap - d.np : r.cap); d.prog = program(r, d, m, plain(r, d)); const u32 id = draw(m.id, city ? farMi : wall[d.prog].mi, w); u32 tw = 0; const int at = (int)w.from, cnt = (int)w.count;
+    const TwRow r = near.R.p[i]; Form& d = D.p[i]; const Mass& m = M.p[d.mass]; How w; float t[16]; w.at = t; w.cast = caster; d.placed = 0; stat[ST_DRAWS]++; const bool lean = tier < 2; w.bits = lean && (r.rel || r.kind == TK_FURN || d.plain) ? 1 : 1 | 32; if (r.kind == TK_FURN) { roofs(i, r, d, m, w, t); return; }
+    at_(t, r, m); const bool two = d.np > 0 && d.np < r.cap, city = r.kind == TK_FARCITY; if (city) w.order = order + FAR_LATE; w.from = (u32)(two ? r.base + d.np : r.base); w.count = (u32)(two ? r.cap - d.np : r.cap); d.prog = program(r, d, m, plain(r, d)); if (lean && r.kind == TK_FAR) { How q = w; q.bits = 8; q.cast = false; d.mir = draw(m.id, wall[d.prog].mi, q); } const u32 id = draw(m.id, city ? farMi : wall[d.prog].mi, w); u32 tw = 0; const int at = (int)w.from, cnt = (int)w.count;
     if (two) { w.from = (u32)r.base; w.count = (u32)d.np; d.prog2 = program(r, d, m, true); tw = draw(m.id, wall[d.prog2].mi, w); stat[ST_TWINS]++; } near.in(i, id, tw, at, cnt, two ? d.np : 0, 1); tested(i);
   }
   void roofs(int i, const TwRow& r, Form& d, const Mass& m, How& w, float* t) {
@@ -149,7 +150,7 @@ struct City : Walled {
   }
   // where it is: its box, its pieces; when it is first shown, and when they change
   void place(int i) {
-    const TwRow& r = near.R.p[i]; Form& d = D.p[i]; d.placed = 1; const bool city = r.kind == TK_FARCITY; float b[6]; for (int k = 0; k < 6; k++) b[k] = (float)r.box[k]; const u32 f = IN_VIEW | (ranked && !city ? NEAR_FIRST : 0); box(r.id, b, f); if (r.tw) box(r.tw, b, f);
+    const TwRow& r = near.R.p[i]; Form& d = D.p[i]; d.placed = 1; const bool city = r.kind == TK_FARCITY; float b[6]; for (int k = 0; k < 6; k++) b[k] = (float)r.box[k]; const u32 f = IN_VIEW | (ranked && !city ? NEAR_FIRST : 0); box(r.id, b, f); if (r.tw) box(r.tw, b, f); if (d.mir) box(d.mir, b, IN_VIEW);
     if (city) { const Mass& m = M.p[d.mass]; const double o[3] = {m.x, -sink, m.z}; Stretch* p = Kit::parts(r.id, m.runs, 0, P_CULL, 4 * HZ_PIECE); for (int k = 0; k < m.runs; k++) { const int a = k * HZ_PIECE * 3; p[k].from = (u32)a; p[k].count = (u32)(m.ni - a < HZ_PIECE * 3 ? m.ni - a : HZ_PIECE * 3); for (int c = 0; c < 6; c++) p[k].box[c] = (float)(m.run[k * 6 + c] * m.s + o[c % 3] + (c < 3 ? -0.5 : 0.5)); } return; }
     if (d.far) { i32 L[64]; int n = 0, k = 0; if (r.kind == TK_FA) n = cellsOf(i, L, false); else if (d.P.n) { L[0] = -1; n = 1; } if (!n) return; const auto P = [&](int q) -> const Parts& { return L[q] < 0 ? d.P : D.p[near.C.p[L[q]].far].P; }; for (int q = 0; q < n; q++) k += some(P(q), 0); Stretch* p = Kit::parts(r.id, k, 0, P_CULL, FEW_FAR); for (int q = 0; q < n; q++) p = pieces(P(q), 0, p); return; }
     if (!d.P.n) return; auto half = [&](u32 id, int k) { if (split > 0) pieces(d.P, k, Kit::parts(id, some(d.P, k), (float)split, P_FAR, FEW)); else Kit::parts(id, 0, 0, 0); }; half(r.id, plain(r, d) ? 0 : 2); if (r.tw) half(r.tw, 0);
@@ -190,6 +191,7 @@ struct City : Walled {
   void tell(int i) {
     TwRow& r = near.R.p[i]; r.dirty = 0; if (!r.used) { near.spare.push(i); return; } if (!r.id) return; Form& d = D.p[i];
     int s, n; Town::part(r, s, n); int t = r.more; if (r.key >= 0 && !r.foot) { if (r.tw) { s += r.cb; n -= r.cb; t -= r.pb; } else if (plain(r, d)) n -= r.pb; else { s += r.cb; n -= r.cb; } } // (t: its plain half; without the ground floors of tall buildings that are drawn far)
+    if (d.mir) { const int s = (mask >> TK_CELL & 1) && r.mir; if (s != r.sm) { r.sm = (u8)s; if (s && !d.placed) place(i); show(d.mir, s); } }
     const int v = (mask >> r.kind & 1) && r.vis && (n > 0 || t > 0) && (relief || !r.rel);
     if (r.rel && near.casts && caster && r.cast != r.sc) { r.sc = r.cast; if (Kit::casts) { cast(r.id, r.cast); if (r.tw) cast(r.tw, r.cast); } } // (relief casts near the camera only)
     if (r.occ && r.vis != r.so) { r.so = r.vis; live.push((i32)(r.id | (r.vis ? 0x80000000u : 0))); } // (what hides others counts while it's chosen, shown or not)
