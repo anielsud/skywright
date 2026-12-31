@@ -44,9 +44,9 @@ struct Sheets : Kit {
   // the buildings' shade: what was drawn of it (scene.h shades), to the renderer; and where it lies. None where shadows are cast
   void shades(bool lost) {
     if (!gs) return; GroundShade& g = *gs; if (lost) g.tex = 0; if (!kinds) return;
-    if (!g.tex) { g.tex = texture(GroundShade::PX, GroundShade::PX, RG8); u8* z = azero<u8>(GroundShade::PX * GroundShade::PX * 2); texels(g.tex, GroundShade::PX, GroundShade::PX, z, GroundShade::PX * GroundShade::PX * 2); for (int k = 0; k < NMI; k++) if (mis[k]) tex(mis[k], par::squares_low::shadeTex, g.tex, LINEAR | REPEAT); g.was[0] = -1; if (g.ready) { g.ready = false; memset(g.t, 0, sizeof g.t); g.full = false; g.nTo = 0; } g.ready = true; }
-    for (int k = 0; k < g.nTo; k++) { const auto& r = g.to[k]; texelsAt(g.tex, r.k % GroundShade::N * GroundShade::T, r.k / GroundShade::N * GroundShade::T, GroundShade::T, GroundShade::T, r.px, sizeof r.px); } g.nTo = 0;
-    if (differ(g.K, g.was, 4)) { memcpy(g.was, g.K, 16); for (int k = 0; k < NMI; k++) if (mis[k]) put4(mis[k], par::squares_low::shadeK, g.K); }
+    if (!g.tex) { g.high = texture(GroundShade::PX, GroundShade::PX, RG16F); texels(g.high, GroundShade::PX, GroundShade::PX, azero<u16>(GroundShade::PX * GroundShade::PX * 2), GroundShade::PX * GroundShade::PX * 4); g.tex = texture(GroundShade::PX, GroundShade::PX, RG8); u8* z = azero<u8>(GroundShade::PX * GroundShade::PX * 2); texels(g.tex, GroundShade::PX, GroundShade::PX, z, GroundShade::PX * GroundShade::PX * 2); for (int k = 0; k < NMI; k++) if (mis[k]) tex(mis[k], par::squares_low::shadeTex, g.tex, LINEAR | REPEAT); g.was[0] = -1; if (g.ready) { g.ready = false; memset(g.t, 0, sizeof g.t); g.full = false; g.nTo = 0; } g.ready = true; }
+    for (int k = 0; k < g.nTo; k++) { const auto& r = g.to[k]; texelsAt(g.tex, r.k % GroundShade::N * GroundShade::T, r.k / GroundShade::N * GroundShade::T, GroundShade::T, GroundShade::T, r.px, sizeof r.px); texelsAt(g.high, r.k % GroundShade::N * GroundShade::T, r.k / GroundShade::N * GroundShade::T, GroundShade::T, GroundShade::T, r.up, sizeof r.up); } g.nTo = 0;
+    if (differ(g.K, g.was, 4)) { memcpy(g.was, g.K, 16); for (int k = 0; k < NMI; k++) if (mis[k]) put4(mis[k], par::squares_low::shadeK, g.K); global(0, 30, (float)g.high, g.K[3], 0, 0); }
   }
   void start() {
     using namespace squares; first = 1; paved = now.pave[0] != 0; kinds = texture(NLOOK, 2, RGBA32F); float* t = anew<float>(NLOOK * 8);

@@ -32,6 +32,7 @@ material {
         { type : float, name : views, precision : high },
         { type : float4, name : tsh, precision : high },
         { type : float2, name : seen, precision : high },
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -40,6 +41,7 @@ material {
 vertex {
 #define SG_GLOBALS 1
 #include "include/fog_vertex.glsl"
+#include "include/shade_in.glsl"
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
 
@@ -83,7 +85,7 @@ vertex {
             { vec4 S = materialParams.tsh; vec2 st = (C.xz - S.xy) / S.z;
               if (st.x > 0.0 && st.y > 0.0 && st.x < 1.0 && st.y < 1.0) sh = mix(1.0, textureLod(materialParams_tShadow, st, 0.0).r, S.w); }
             /* octimp_low's light: the sun, the sky, the environment, light through the leaves; its broad highlight as one number */
-            vec3 sunC = G_SUNCOLOR * sh; float nl = dot(n, G_SUNDIR);
+            vec3 sunC = G_SUNCOLOR * (sh * (1.0 - 0.8 * shadeIn(wp - getUserWorldFromWorldMatrix()[3].xyz))); float nl = dot(n, G_SUNDIR);
             vec3 o = max(nl, 0.0) * sunC * (RECIPROCAL_PI * alb + 0.004) + lambertIrradiance(n, vec3(0.0)) * (RECIPROCAL_PI * alb);
             if (G_ENVLITE.a > 0.0) {
                 vec3 eSky = (G_ENVLITE.rgb + G_ENVZEN) * 0.5; float ry = 2.0 * dot(n, vw) * n.y - vw.y;

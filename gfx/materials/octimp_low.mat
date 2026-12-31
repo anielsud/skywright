@@ -45,7 +45,8 @@ material {
         { name : vFogA, precision : high },
         { name : vFogB, precision : high },
         { name : vTint, precision : high },
-        { name : vAlt, precision : high }
+        { name : vAlt, precision : high },
+        { name : vShd, precision : high }
     ],
     parameters : [
         { type : sampler2d, name : sgInstances, format : float, precision : high },
@@ -61,6 +62,7 @@ material {
         { type : float4, name : tsh, precision : high },
         { type : float2, name : rough, precision : high },
         { type : float2, name : seen, precision : high },
+        ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
     variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
@@ -72,6 +74,7 @@ vertex {
     highp vec4 sgInstanceTexel(int k) { highp int i = getInstanceIndex(); return texelFetch(materialParams_sgInstances, ivec2((i % 256) * 2 + k, i / 256), 0); }
 #include "include/wood_far.glsl"
 #include "include/fog_vertex.glsl"
+#include "include/shade_in.glsl"
 
     /* hemi-octahedral view directions (flora.js OCT_GLSL): the square [-1,1]^2 covers the upper hemisphere */
     vec2 hemiOctEnc(vec3 d) { d.y = max(d.y, 0.0); d /= (abs(d.x) + abs(d.y) + abs(d.z)); return vec2(d.x + d.z, d.x - d.z); }
@@ -154,6 +157,7 @@ vertex {
         material.vFogB = vec4(fI, vYaw.x);
         material.vTint = vec4(vTint, vYaw.y);
         material.vAlt = vAlt;
+        material.vShd = vec4(0.8 * shadeIn(wp - getUserWorldFromWorldMatrix()[3].xyz));
         material.uv0 = vL0; material.uv1 = vB0;
         material.worldPosition = vec4(wpF, 1.0);
     }
@@ -215,7 +219,7 @@ fragment {
         vec3 dxy = max(abs(dFdx(nView)), abs(dFdy(nView)));
         float roughness = min(max(roughnessFactor, 0.0525) + max(max(dxy.x, dxy.y), dxy.z), 1.0);
         vec3 specularColor = mix(vec3(0.04), albedo, metalnessFactor);
-        vec3 L = G_SUNDIR, sunC = G_SUNCOLOR * floraTS;
+        vec3 L = G_SUNDIR, sunC = G_SUNCOLOR * (floraTS * (1.0 - variable_vShd.x));
         vec3 irrSun = clamp(dot(N, L), 0.0, 1.0) * sunC;
         vec3 directSpecular = irrSun * BRDF_GGX(L, V, N, specularColor, 1.0, roughness);
         vec3 directDiffuse = irrSun * (RECIPROCAL_PI * diffuseC);
