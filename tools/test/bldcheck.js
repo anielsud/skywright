@@ -98,7 +98,7 @@ function kit() {
   out.push({ name: 'kit: two-tier wall ids past the atlas, each two atlas cells', ok: !tb.length, why: tb.join(', ') });
   // facade programs (ground floors): one id per program, past the atlas; each one's cells atlas cells
   const f1 = facade({ upper: C.BRICK_WIN, ground: C.RUST, gH: 3.6, door: C.RUST_DOOR }), f2 = facade({ upper: C.BRICK_WIN, ground: C.RUST, gH: 3.6, door: C.RUST_DOOR });
-  const fb = []; for (let id = 64; id < 256; id++) { const f = facadeSpec(id); if (f && ![f.upper, f.ground, f.door, f.door2, f.top].every((k) => k < 64)) fb.push(id); }
+  const fb = []; for (let id = NCELL; id < 256; id++) { const f = facadeSpec(id); if (f && ![f.upper, f.ground, f.door, f.door2, f.top].every((k) => k < NCELL)) fb.push(id); }
   out.push({ name: 'kit: facade programs: one id each, past the atlas, made of atlas cells', ok: f1 === f2 && f1 >= NCELL && TIER.CHALET === NCELL && TIER.LODGE === NCELL + 1 && !fb.length, why: `ids ${f1}, ${f2}, tiers ${TIER.CHALET}, ${TIER.LODGE}; bad ${fb.join(', ')}` });
   const miss = ['LIME_WIN', 'BROWN_WIN', 'SHOPFRONT', 'SHOP_DOOR', 'RUST', 'RUST_DOOR'].filter((k) => !WINDOW_RECTS[C[k]]);
   out.push({ name: 'kit: cut-stone and ground-floor window cells have window rects', ok: !miss.length, why: miss.join(', ') });
