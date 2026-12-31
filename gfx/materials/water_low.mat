@@ -32,7 +32,7 @@
 //   lace sampler (R8, repeat, mipmapped): foam as it lies on the water (kern/swell.h Lace)
 //   skyLUT sampler (RGBA16F): the sky by direction (sky_lut.mat), what the water mirrors
 //   now float4 (the waves' steepness, 0 until they are made; how windy, 0..1; how much of the sky is the table's: 0 under an overcast; unused); moonSky float3
-//   mirror sampler (RGBA8, mipmapped): what stands over the water as it is seen in it (kern/waters.h reflect), upside down, alpha 0 where there is nothing but sky; mirrorK float4 (how much of it, its height in texels, its smallest size, unused)
+//   mirror sampler (RGBA8, mipmapped): what stands over the water as it is seen in it (kern/waters.h reflect), upside down, alpha 0 where there is nothing but sky; mirrorK float4 (how much of it, its height in texels, its smallest size, twice how far over the water it was mirrored: a street's, in rain)
 //   sunDir, sunCol, skyZen, skyHor, deepCol, shallowCol, sandCol float3; wat float4 (amb, rough, foamAmt, reef)
 //   uTime float; exposure float; fog parameters (params/fog.params, fogLiteV's)
 
@@ -209,7 +209,7 @@ fragment {
         /* what stands over it: along the mirrored ray some way off, as the picture's camera has that; softer the more the slopes too fine to see are spread, and longer than wide, away from the horizon only: past it lies the land's underside */
         vec4 mk = materialParams.mirrorK;
         if (mk.x > 0.0) {
-            highp vec3 c = seenAt(vec3(r.x, -r.y, r.z) * (min(dist, 260.0) + 15.0)); highp vec2 uv = c.xy; vec2 ux = dFdx(uv), uy = dFdy(uv); /* (and as soft as neighbouring pixels are far apart in it) */ float soft = max(sig * 0.45, sqrt(max(dot(ux, ux), dot(uy, uy))) * 2.0) * mk.y, lod = clamp(log2(max(soft, 1.0)) - 1.0, 0.0, mk.z); vec2 up = vec2(0.0, sig * 0.32);
+            highp vec3 c = seenAt(vec3(r.x, -r.y, r.z) * (min(dist, 260.0) + 15.0) + vec3(0.0, mk.w, 0.0)); highp vec2 uv = c.xy; vec2 ux = dFdx(uv), uy = dFdy(uv); /* (and as soft as neighbouring pixels are far apart in it) */ float soft = max(sig * 0.45, sqrt(max(dot(ux, ux), dot(uy, uy))) * 2.0) * mk.y, lod = clamp(log2(max(soft, 1.0)) - 1.0, 0.0, mk.z); vec2 up = vec2(0.0, sig * 0.32);
             vec4 m = textureLod(materialParams_mirror, uv, lod) * 0.4 + textureLod(materialParams_mirror, uv + up * 0.7, lod) * 0.35 + textureLod(materialParams_mirror, uv + up * 1.4, lod) * 0.25;
             /* (the picture is as the screen has it: back to light) */
             vec3 d = m.rgb / max(m.a, 0.01); d = min(d * d * (0.7 * d + 0.3), vec3(0.96)); vec3 e = 0.433 * d - 0.0246, q = 1.0 - 0.9837 * d, lin = (e + sqrt(e * e + 0.952 * d * q)) / (2.0 * q) * (0.6 / materialParams.exposure);
@@ -222,7 +222,7 @@ fragment {
         glint *= 2.2; glint /= 1.0 + glint; /* (eased in: a low sun is a road of light with the waves still in it, not a white sheet) */
 #if WATER_MIRROR
         /* (none where something stands before the sun, as the point has it: along the way to it in the same picture) */
-        if (mk.x > 0.0 && glint > 0.02) { highp vec3 c = seenAt(vec3(sunDir.x, -sunDir.y, sunDir.z) * 400.0); highp vec2 uv = c.xy; float in_ = step(abs(uv.y - 0.5), 0.5) * smoothstep(0.8, 0.55, abs(uv.x - 0.5)); /* (a little to the side of the picture: as at its edge) */ if (c.z > 0.0) glint *= 1.0 - textureLod(materialParams_mirror, vec2(clamp(uv.x, 0.01, 0.99), uv.y), 1.0).a * mk.x * in_; }
+        if (mk.x > 0.0 && glint > 0.02) { highp vec3 c = seenAt(vec3(sunDir.x, -sunDir.y, sunDir.z) * 400.0 + vec3(0.0, mk.w, 0.0)); highp vec2 uv = c.xy; float in_ = step(abs(uv.y - 0.5), 0.5) * smoothstep(0.8, 0.55, abs(uv.x - 0.5)); /* (a little to the side of the picture: as at its edge) */ if (c.z > 0.0) glint *= 1.0 - textureLod(materialParams_mirror, vec2(clamp(uv.x, 0.01, 0.99), uv.y), 1.0).a * mk.x * in_; }
 #endif
         vec3 spec = sunCol * glint;
         float dk = 1.0 - exp(-depth * 0.09);

@@ -113,7 +113,7 @@ struct Things : build::Coats {
   // lamps, a point each: additive, after what's see-through; col 0: white; round: the box they're culled by in the world, and how far off (0: however far), or 0
   int points(int skin, int n, const float* pos, const float* col, const void* ix, int ni, const float* at, const float* round = 0) {
     int w = 2; if (!col) { float* c = anew<float>(n * 3); for (int i = 0; i < n * 3; i++) c[i] = 1; col = c; } if (!ix) { ix = corners(n, w); ni = n; } static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}}; const Buf B[2] = {{pos, (u32)n * 12}, {col, (u32)n * 12}}; const u32 m = mesh(n, A, 2, B, 2, ix, ni, {{0, 0, 0}, {1, 1, 1}}, w, 0);
-    How h = how(skin, at); h.cull = false; h.order = build::THROUGH; const u32 d = draw(m, wearing(skin), h); rank(d, build::THROUGH, 1); if (round) within(d, round, round[6]); const int k = add(POINTS_, m, d, at); items.p[k].own = 1; return k;
+    How h = how(skin, at); h.cull = false; h.order = build::THROUGH; if (what == CARS) h.bits = 1 | 8; /* (head and tail lamps: in the water and the wet streets too) */ const u32 d = draw(m, wearing(skin), h); rank(d, build::THROUGH, 1); if (round) within(d, round, round[6]); const int k = add(POINTS_, m, d, at); items.p[k].own = 1; return k;
   }
   // a vehicle, of n ranges with a place each: a row of the table each, or (alone) one range, posed as a whole. boxes: each range's own, in its place's frame (its pieces culled each by itself), or 0; err: thinned that much for further off, 0: not
   int vehicle(int coat, const painting::Attr* A, const void* ix, int wide, const painting::Range* R, int nr, const double* M, const float* boxes, const Box* round, double err, bool alone, const float* at) {

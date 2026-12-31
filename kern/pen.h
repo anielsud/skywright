@@ -151,6 +151,7 @@ struct Kit {
   // ---- pictures drawn by the renderer itself: a target, a view of it with a camera
   u32 target(u32 colour, u32 depth = 0) { const u32 id = own(TARGET); u32* p = PEN.t.rec(R_TARGET, 6); p[0] = id; p[1] = colour; p[2] = depth; p[3] = 1; p[4] = p[5] = 0; return id; }
   u32 view(u32 target, int see, bool mips) { const u32 id = own(VIEW); u32* p = PEN.t.rec(R_VIEW, 4); p[0] = id; p[1] = 1; p[2] = target; p[3] = mips ? 2 : 0; p = PEN.t.rec(R_VIEW_LAYERS, 2); p[0] = id; p[1] = (u32)see; p = PEN.t.rec(R_CLEAR, 6); p[0] = id; p[1] = 1; p[2] = p[3] = p[4] = p[5] = 0; return id; }
+  static void layers(u32 view, int see) { u32* p = PEN.t.rec(R_VIEW_LAYERS, 2); p[0] = view; p[1] = (u32)see; }
   static void camera(u32 view, const double* at, const double* proj, double near, double far) { u32* p = PEN.t.rec(R_CAMERA, 70); p[0] = view; p[1] = 0; memcpy(p + 2, at, 128); memcpy(p + 34, proj, 128); const double nf[2] = {near, far}; memcpy(p + 66, nf, 16); }
   static void global(u32 view, int slot, float a, float b, float c, float d) { u32* p = PEN.t.rec(R_GLOBALS | view << 16, 6); const float v[4] = {a, b, c, d}; p[0] = 1; p[1] = (u32)slot; memcpy(p + 2, v, 16); } // (a view's own)
   static void once(u32 view) { u32* p = PEN.t.rec(R_VIEW_RENDER, 2); p[0] = view; p[1] = 0; }

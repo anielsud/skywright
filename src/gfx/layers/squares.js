@@ -6,7 +6,7 @@ import { drawn } from '../stageK.js';
 import { onSoil } from '../../soilK.js';
 import { nearPhoto, nearPhotoOver } from '../../nearPhoto.js';
 export const OUTPUTS = { /* (by whether the place has squares, never by its name: kern/setup.h takes() has the same rule. squares_land: a place that is no city; squares_town: the land round a city) */
-  'world.squares': [{ output: 'squares_low', needs: ['squares', 'city'] }, { output: 'squares_pave', needs: ['squares', 'city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'squares_town', needs: ['squares', 'city'], tiers: ['low'] }, { output: 'squares_town_pave', needs: ['squares', 'city'], tiers: ['medium', 'high', 'ultra'] }, { output: 'squares_strip', needs: ['squares'] }, { output: 'squares_land', needs: ['squares', '!city'] }],
+  'world.squares': [{ output: 'squares_low', needs: ['squares', 'city'] }, { output: 'squares_pave', needs: ['city', '!rain'], tiers: ['medium', 'high', 'ultra'] }, { output: 'squares_pave_wet', needs: ['city', 'rain'], tiers: ['medium', 'high', 'ultra'] }, { output: 'squares_town', needs: ['squares', 'city'], tiers: ['low'] }, { output: 'squares_town_pave', needs: ['city', '!rain'], tiers: ['medium', 'high', 'ultra'] }, { output: 'squares_town_pave_wet', needs: ['city', 'rain'], tiers: ['medium', 'high', 'ultra'] }, { output: 'squares_strip', needs: ['squares'] }, { output: 'squares_strip_wet', needs: ['city', 'rain'], tiers: ['medium', 'high', 'ultra'] }, { output: 'squares_land', needs: ['squares', '!city'] }],
 };
 export const ID = 'world.squares';
 registerFacts((g, add) => { if (g.flight?.world) add('squares', g.flight.world.squares); });

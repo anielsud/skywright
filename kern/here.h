@@ -7,8 +7,8 @@
 namespace game { struct Making; struct Finer; }
 struct OnePlace {
   Heap* mem; Heap own; // (mem: what is made while here: its own, or HOME)
-  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Held held; build::List<build::Pic> pictures; game::sites::Building site; game::airport::Airport air, air2; game::Making* making; game::Finer* finer; // (making: its World's build, place.h)
-  constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), held(), pictures(), site(), air(), air2(), making(0), finer(0) {}
+  Ground ground; mapped::Map map; woods::Set woods; squares::Maps maps; squares::Coming coming; game::World world; game::Naturals naturals; game::Hits hits; game::Flown flown; game::vil::Made village; game::Pen pen; game::Mirrored mirrored; game::Held held; build::List<build::Pic> pictures; game::sites::Building site; game::airport::Airport air, air2; game::Making* making; game::Finer* finer; // (making: its World's build, place.h)
+  constexpr OnePlace(Heap* m) : mem(m ? m : &own), own(), ground(), map(), woods(), maps(), coming(), world(), naturals(), hits(), flown(), village(), pen(), mirrored(), held(), pictures(), site(), air(), air2(), making(0), finer(0) {}
 };
 static constinit OnePlace NOWHERE(&HOME), LANDS(0); static OnePlace* thePlace = &NOWHERE;
 static inline Ground& theGround() { return thePlace->ground; }
@@ -22,6 +22,7 @@ static OnePlace* placeNow() { return thePlace; }
 static OnePlace* placeId(OnePlace* p) { return p == &NOWHERE ? 0 : p; } // (as the page knows it)
 static void goTo(OnePlace* p) { thePlace = p; MEM = p->mem; }
 static inline World& theWorld() { return thePlace->world; }
+static inline Mirrored& theMirrored() { return thePlace->mirrored; }
 static inline Naturals& theNaturals() { return thePlace->naturals; }
 static inline Hits& theHits() { return thePlace->hits; }
 static inline Flown& theFlown() { return thePlace->flown; }
