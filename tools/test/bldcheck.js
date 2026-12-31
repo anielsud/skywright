@@ -25,6 +25,7 @@ import { stepping } from '../../src/stepClock.js';
 import { WorldK } from '../../src/worldK.js';
 import * as THREE from 'three';
 import { Builder, C, WINDOW_RECTS, TIER, tierCells, facade, facadeSpec, floodlit, FAC_TEX, occupancy, lightsDark, LIGHT_PROFILES, LY0, LYS } from '../../src/buildings.js';
+import { NCELL } from '../../src/facades.js';
 
 export const nodeSuite = { files: ['src/buildings.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/cityFits.js', 'src/relief.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/cityBuild.h', 'kern/cityStream.h', 'tools/test/cityLook.js', 'tools/test/citystream.js', 'tools/test/tapecore.js', 'tools/test/bldcheck.js'] };
 
@@ -93,7 +94,7 @@ const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
 function kit() {
   const out = [], vals = Object.values(C);
   out.push({ name: 'kit: atlas cells unique and inside the 8 x 9 atlas', ok: new Set(vals).size === vals.length && vals.every((v) => v >= 0 && v < NCELL), why: `${vals.length} cells, max ${Math.max(...vals)}` });
-  const tiers = Object.values(TIER), tb = tiers.filter((t) => t < 64 || tierCells(t).some((k) => k >= 64 || !vals.includes(k)));
+  const tiers = Object.values(TIER), tb = tiers.filter((t) => t < NCELL || tierCells(t).some((k) => k >= NCELL || !vals.includes(k)));
   out.push({ name: 'kit: two-tier wall ids past the atlas, each two atlas cells', ok: !tb.length, why: tb.join(', ') });
   // facade programs (ground floors): one id per program, past the atlas; each one's cells atlas cells
   const f1 = facade({ upper: C.BRICK_WIN, ground: C.RUST, gH: 3.6, door: C.RUST_DOOR }), f2 = facade({ upper: C.BRICK_WIN, ground: C.RUST, gH: 3.6, door: C.RUST_DOOR });
