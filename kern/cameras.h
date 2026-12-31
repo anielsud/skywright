@@ -110,6 +110,13 @@ struct Eye {
     V3 e = head + (pos - head) * t; { V3 from = head; Way w; if (within({at.x, at.y + .5, at.z}, from, e, w)) { const V3 r = e - from; const double s = hyp2(r.x, r.z) * w.t; e = {from.x + r.x * w.t, from.y + (s < .01 ? 0 : clampd(r.y * w.t, w.low * s, w.cap * s)), from.z + r.z * w.t}; } else e.y = hi(e.y, ground(e.x, e.z) + 0.4); } look = head + V3{0, -0.15, 0}; up = {0, 1, 0}; out.at = e; out.q = facing(e, look); out.fov = in.fov + (60 - in.fov) * (1 - fexp(-in.dt * 6)); out.near_ = 0; finish(false);
   }
 
+  // in a train (riding.h): from e along d, or, r m away, round e from behind; the head turns as anywhere
+  void rides(V3 e, V3 d, double r) {
+    const double to = jatan2(-d.x, -d.z), up_ = jatan2(d.y, hyp2(d.x, d.z)); if (!(has & WALKING)) { out.heading = to; low = up_; in.yaw = in.pitch = 0; in.dist = 1; has |= WALKING; } drift(); const double a = to - out.heading, k = 1 - fexp(-in.dt * (r > 0 ? 1.6 : 7)); out.heading += jatan2(fsin(a), fcos(a)) * k; low += (up_ - low) * k;
+    const double yaw = out.heading + in.yaw, p = clampd((r > 0 ? .28 : -low) + in.pitch * .7, -1.2, 1.35), c = fcos(p); const V3 b = V3{fsin(yaw) * c, fsin(p), fcos(yaw) * c}; V3 at = e; if (r > 0) { at = e + b * (r * clampd(in.dist, .4, 4)); at.y = hi(at.y, ground(at.x, at.z) + 1.5); look = e; } else look = e - b * 10;
+    pos = at; up = {0, 1, 0}; out.at = at; out.q = facing(at, look); out.fov = in.fov + (62 - in.fov) * (1 - fexp(-in.dt * 6)); out.near_ = 0; finish(false);
+  }
+
   // what it has is let go of; its place too (LIVE): straight to the next one, and how what was over or beside it held it in is nothing to do with that
   void forget(int what) { has &= ~what; if (what & LIVE) { near_ = 1; low = dip = 0; } }
   void finish(bool cockpit) {

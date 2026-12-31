@@ -68,6 +68,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     falling: () => [by('You jumped! Stick forward to dive, sideways to turn. Tap PARACHUTE any time: it opens by itself near the ground.', 'You jumped! W dives, A D turn. Space opens your parachute: it opens by itself near the ground.', (k) => `You jumped! Left stick forward to dive, sideways to turn. ${k('jump')} opens your parachute: it opens by itself near the ground.`), 6000],
     chute: () => [by('Stick sideways to steer, forward to go down faster. Pull back just before you land!', 'A D steer, W goes down faster. Hold S just before you land!', () => 'Left stick sideways to steer, forward to go down faster. Pull back just before you land!'), 5000],
     splashed: () => [by(`Splash! Tap ${bringIt()} to fly again, or swim to the shore.`, 'Splash! Press X to get your vehicle back, or swim to the shore with W A D.', (k) => `Splash! Press ${k('exit')} to get your vehicle back, or swim to the shore.`), 6000],
+    boarded: () => [by('All aboard! Drag to look around, the camera button for the window seat or from outside. GET OUT at any stop.', 'All aboard! Drag to look around, C for the window seat or from outside. Press X to get out at any stop.', (k) => `All aboard! Right stick to look around, ${k('camera')} for the window seat or from outside. ${k('exit')} to get out at any stop.`), 6000],
     canGetOut: () => [by('Tap GET OUT to climb out and walk around!', 'Press X to climb out and walk around!', (k) => `Press ${k('exit')} to climb out and walk around!`), 4500],
     canMend: () => [by('Your vehicle is damaged: tap REPAIR to fix it!', 'Your vehicle is damaged: press R to fix it!', (k) => `Your vehicle is damaged: press ${k('repair')} to fix it!`), 4500],
   };
@@ -76,7 +77,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   const SAID = {
     gearStays: () => toast('Can’t raise gear on the ground!'), gearDown: () => toast('Gear down'), gearUp: () => toast('Gear up'), flaps: (n) => toast(['Flaps up', 'Flaps 10°', 'Flaps 20°', 'Flaps full'][n]),
     smokeNone: () => toast('Add a Smoke Generator in the hangar for airshow smoke'), smokeOn: () => toast('Smoke on!'), smokeOff: () => toast('Smoke off'),
-    stopFirst: () => toast('Stop first to get out'), landFirst: () => toast('Land first to get out!'), noRoom: () => bad('No room to get out here'), walkUp: () => toast('Walk up to it to get in'),
+    stopFirst: () => toast('Stop first to get out'), landFirst: () => toast('Land first to get out!'), waitForStop: () => toast('Wait for the next stop!'), lastStop: () => good('Last stop! Everybody out'), lineEnds: () => good('End of the line! You are back where you got on'), noRoom: () => bad('No room to get out here'), walkUp: () => toast('Walk up to it to get in'),
     landed: () => good(by(`Down safely! ${bringIt()} brings it to you`, 'Down safely! Press X to get your vehicle back', (k) => `Down safely! Press ${k('exit')} to get your vehicle back`)), roughLanding: () => bad('Ouch! Rough landing'), brought: () => good('Good as new!'),
     faceIt: () => toast('Walk up to it and face it to repair'), nothingToFix: () => toast('Nothing to fix!'),
     fixed: (n) => { const h = $('#hint'); if (/REPAIR|to fix it!/.test(h?.textContent || '')) h.classList.remove('show'); /* (the repair hint, done with) */ good(n ? `All fixed! ${n} part${n > 1 ? 's' : ''} back on` : 'All fixed!'); },
@@ -162,7 +163,7 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     if (R.state === FLIGHT && flight) {
       if (R.warm && R.wait) loadBar.text(COUNTS[R.wait] ? COUNTS[R.wait](R) : R.wait === 9 ? `${SETTLING[9]} ${R.all ? `(${R.all - R.left} of ${R.all})` : ''}` : SETTLING[R.wait]);
       if (hudOn !== !!R.hud) { hudOn = !!R.hud; hud.show(hudOn); controls.showTouch(hudOn && touchOn()); } if (onFoot !== !!R.foot) { onFoot = !!R.foot; controls.setVehicle(...(onFoot ? ['walk'] : flight.vehicle)); document.body.classList.toggle('onfoot', onFoot); }
-      controls.setExit([null, 'out', 'in', 'leap', 'bring'][R.exit], mine()); if (sky !== R.sky) { sky = R.sky; controls.setSky(sky); document.body.classList.toggle('insky', sky === 1 || sky === 2); } controls.setRepair(!!R.mend);
+      controls.setExit([null, 'out', 'in', 'leap', 'bring'][R.exit], mine()); if (sky !== R.sky) { sky = R.sky; controls.setSky(sky); document.body.classList.toggle('insky', sky === 1 || sky === 2 || sky === 4); } controls.setRepair(!!R.mend);
       if (dark !== !!R.black) { dark = !!R.black; let el = $('#blink'); if (!el) { el = document.createElement('div'); el.id = 'blink'; document.body.appendChild(el); } el.classList.toggle('on', dark); } // (a quick fade to black and back)
       const D = $('#debug'), d = R.dbg; if (R.debug) D.textContent = `α ${d[0].toFixed(1)}° g ${d[1].toFixed(2)} V ${d[2].toFixed(1)} m=${Math.round(d[3])} com=${[...d.slice(4, 7)].map((v) => v.toFixed(2))} w=${[...d.slice(7, 10)].map((v) => v.toFixed(2))}`; D.style.display = R.debug ? '' : 'none';
     }

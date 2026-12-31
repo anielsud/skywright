@@ -1,6 +1,7 @@
 // Node suite: the trains (kern/trains.h; where they run and when: tools/bake/trains.py New York's, mountain_trains.py the Jungfrau's and the Grand Canyon's), from the files the game reads.
 //   running    a whole round of the streets' clock: hundreds at once, of every kind, no two cars in one place, none that jumps, comes or goes where it can be seen to (but at the clock's own restart, no more than set out then)
 //   alps, canyon  the same of the mountains' two maps, and that their steam engines smoke from the chimney, out in the open, not in tunnels
+//   ridden     got into from beside it where it stands, on every line that takes people, and ridden to its last stop: never lost, never jumping, the eye ahead of the first car, and at every stop somewhere dry to step out to, near and not inside a wall
 //   on track   every car stands on a placed piece of track, its wheels at the rails' height, and it stands still at platforms
 //   met        a car, a bike, a plane and a boat on the rails as a train comes: put out of it, thrown the way it goes, hurt at speed, not by one that stands; flown into at 90 m/s: never through it; on its roof: not through that
 //   on foot    in its way: knocked down; against one that stands: pushed off it; under a viaduct and beside the track: left alone
@@ -15,8 +16,8 @@ import { Stage } from '../../src/place.js';
 import { CLIPS } from '../../src/soundClips.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), P = 4140;
-export const nodeSuite = { files: ['kern/trains.h', 'kern/trainsMeet.h', 'kern/trainsDraw.h', 'kern/heard.h', 'tools/bake/trains.py', 'tools/models/made/trains', 'tools/models/trains/stored.mjs', 'tools/bake/mountain_trains.py', 'assets/real/nyc/trains.bin.gz', 'assets/real/lauterbrunnen/trains.bin.gz', 'assets/real/canyon/trains.bin.gz', 'assets/real/nyc/squares.json', 'tools/test/trains.js'], headless: true };
-export function cases() { return [{ id: 'shapes', cost: 1 }, { id: 'running', world: 'nyc', cost: 6 }, { id: 'met', world: 'nyc', cost: 4 }, { id: 'alps', world: 'lauterbrunnen', cost: 3 }, { id: 'canyon', world: 'canyon', cost: 2 }]; }
+export const nodeSuite = { files: ['kern/trains.h', 'kern/trainsMeet.h', 'kern/trainsDraw.h', 'kern/heard.h', 'kern/riding.h', 'tools/bake/trains.py', 'tools/models/made/trains', 'tools/models/trains/stored.mjs', 'tools/bake/mountain_trains.py', 'assets/real/nyc/trains.bin.gz', 'assets/real/lauterbrunnen/trains.bin.gz', 'assets/real/canyon/trains.bin.gz', 'assets/real/nyc/squares.json', 'tools/test/trains.js'], headless: true };
+export function cases() { return [{ id: 'shapes', cost: 1 }, { id: 'running', world: 'nyc', cost: 6 }, { id: 'met', world: 'nyc', cost: 4 }, { id: 'alps', world: 'lauterbrunnen', cost: 3 }, { id: 'canyon', world: 'canyon', cost: 2 }, ...['nyc', 'lauterbrunnen', 'canyon'].map((k) => ({ id: `ridden ${k}`, world: k, cost: 4 }))]; }
 
 // the placed pieces of track of a square: [x, y, z, turn, half its length]
 const NAMES = (at = 'nyc') => readFileSync(`${REPO}assets/real/${at}/squares/p/names.txt`, 'utf8').split('\n');
@@ -51,6 +52,22 @@ function mountains(c, ok, out, { w, E, get }) {
   return out;
 }
 
+function ridden(c, ok, out, { w, E }) {
+  const o = E.halloc(48 * 4000), rd = (what, t, p = [0, 0, 0]) => (E.trainsRide(what, ((t % P) + P) % P, ...p, o) ? [...new Float64Array(E.memory.buffer, o, 20)] : null);
+  const m = E.trainsStops(o, 4000), S = Array.from({ length: m }, (_, k) => [...new Float64Array(E.memory.buffer, o + k * 48, 6)]), first = new Map(); for (const s of S) if (!first.has(s[0])) first.set(s[0], s);
+  const all = [...first.values()], pick = all.filter((_, i) => i % Math.ceil(all.length / 24) === 0), never = [], lost = [], jumps = [], wet = [], eyes = [], ends = []; let rides = 0, stops = 0, shut = 0, far = 0;
+  for (const s of pick) {
+    if ([8, 20].includes(s[5])) continue; /* (goods) */ const g = E.halloc(9 * 8 * 64); let r = null, T = 0; for (T = 0; T < P && !r; T += 4) { const n = E.trainsNear(T, s[2], s[3], s[4], 60, g, 64), L = Array.from({ length: n }, (_, k) => [...new Float64Array(E.memory.buffer, g + k * 72, 9)]).filter((q) => q[0] === s[0]); for (const q of L) { r = rd(0, T, [q[4] - q[8] * 2.6, q[5] + 0.3, q[6] + q[7] * 2.6]); if (r && r[15] === s[0]) break; r = null; } } E.hfree(g);
+    if (!r) { never.push(s.map(Math.round)); continue; } rides++; T -= 4; let was = r, stood = true, k = 0; for (; k < 40000; k++) {
+      const dt = 0.25, q = rd(1, T += dt); if (!q) { lost.push([s[0], T, ...was.slice(0, 3).map(Math.round)]); break; } const d = Math.hypot(q[0] - was[0], q[1] - was[1], q[2] - was[2]); far += d; if (d > Math.max(Math.abs(q[12]), Math.abs(was[12])) * dt + 0.6) jumps.push([s[0], T, d]);
+      const e = Math.hypot(q[6] - q[0], q[8] - q[2]); if (e > 240 || q[9] * (q[6] - q[0]) + q[11] * (q[8] - q[2]) < 2) eyes.push([s[0], T, e]);
+      if (q[13] && !stood) { stops++; const a = q[19] ? rd(2, T) : null; if (!a) shut++; else if ( w.groundAt(a[0], a[2], a[1] + 1).type === 1e9 || Math.hypot(a[0] - q[0], a[2] - q[2]) > 32 || a[1] > q[1] + 4) wet.push([s[0], T, ...q.slice(0, 3).map(Math.round), a.slice(0, 3).map(Math.round)]); } stood = !!q[13]; was = q; if ((q[13] && q[14]) || q[18]) break; }
+    if (!(was[13] && was[14]) && !was[18]) ends.push([s[0], T, k]);
+  } E.hfree(o);
+  ok('every line that takes people can be got into', rides > 0 && never.length <= 1 + pick.length * 0.12 /* (one that comes to its only stop here goes no further) */, [rides, never.slice(0, 6)]); ok('never lost, to its last stop', !lost.length && !ends.length, [lost.slice(0, 5), ends.slice(0, 5)]); ok('never jumps', !jumps.length, [jumps.length, jumps.slice(0, 5)]); ok('the view ahead is from its front', !eyes.length, [eyes.length, eyes.slice(0, 5)]); ok('somewhere to step out to, but at a stop in a tunnel or over water', rides > 0 && !wet.length && shut <= stops * 0.1, [stops, shut, Math.round(far / 1000), wet.length, wet.slice(0, 6)]);
+  return out;
+}
+
 export async function runCase(c) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(typeof why === 'object' ? JSON.stringify(why) : why) });
   if (c.id === 'shapes') {
@@ -66,6 +83,7 @@ export async function runCase(c) {
   const get = (t, x = 0, y = 0, z = 14000, r = 1e6) => { const n = E.trainsNear(((t % P) + P) % P, x, y, z, r, room, 8000), v = new Float64Array(E.memory.buffer, room, n * 9); return Array.from({ length: n }, (_, k) => [...v.subarray(k * 9, k * 9 + 9)]); }; // (leg, train, car, make, x, y, z, dx, dz)
   const LEN = [15.6, 18.4, 18.4, 15.5, 26, 26, 25.7, 26, 29, 18, 20, 22, 17.1, 17.1, 17.1, 17.1], cars = get(1000), cell = (x, z, s) => Math.floor(x / s) * 65536 + Math.floor(z / s);
   try {
+    if (c.id.startsWith('ridden')) return ridden(c, ok, out, { w, E, get });
     if (c.world !== 'nyc') return mountains(c, ok, out, { w, E, get });
     if (c.id === 'running') {
       const makes = new Set(cars.map((q) => q[3])); ok('hundreds at once, of every kind', cars.length > 2000 && makes.size >= 15 /* (a kind of wagon can be missing) */ && new Set(cars.map((q) => q[0] * 64 + q[1])).size > 150, [cars.length, [...makes].join()]);
