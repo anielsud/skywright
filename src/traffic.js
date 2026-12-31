@@ -55,7 +55,7 @@ class Flock {
 export class Traffic {
   // (where they start and how the plane's circuit goes: kern/abroad.h; how they move, traffic.h and movers.h; what they look like, and the two aircraft's lamps: roam.h, assets/traffic/rigs.bin.gz)
   constructor(scene, world) {
-    this.scene = scene; this.world = world; this.group = new Place('traffic'); scene.add(this.group); this.vehicles = new Vehicles(scene, world, FLOCKS); const K = this.vehicles.K, M = (this.movers = new MoversK(world, K.S)), [t] = world.net.towns;
+    this.scene = scene; this.world = world; this.group = new Place('traffic'); scene.add(this.group); this.vehicles = new Vehicles(scene, world, FLOCKS); const K = this.vehicles.K, M = (this.movers = new MoversK(world, K.S)), [t] = world.net.towns; K.E.stAbout(K.S, world.air?.p || 0, world.building?.E.btQuay?.() || 0, M.p); // (what stands about, to be got into: kern/standing.h)
     this.flocks = Array.from({ length: FLOCKS }, (_, k) => new Flock(this, k)); const one = (k) => ({ pos: M.at[k], nav: RigLamps.of(world, k) }); if (t) this.heli = one(HELI); this.pattern = one(PLANE);
   }
   birdStrikes(pos, radius) { return this.vehicles.K.strike(pos, radius); } // (where the birds were that it hit: they're gone)

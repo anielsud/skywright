@@ -43,7 +43,8 @@ export class Effects {
 
 // A boat's wake and spray, a rocket's rushing air (kern/trails.h): part of the flight's effects (fx), which draw them and drop them
 export class BoatFX {
-  constructor(ac, fx) { this.ac = ac; this.fx = fx; this.do((d, n) => fx.E.wakeNew(fx.p, d, n)); }
+  constructor(ac, fx) { this.ac = ac; this.fx = fx; this.begin(); }
+  begin() { this.do((d, n) => this.fx.E.wakeNew(this.fx.p, d, n)); }
   do(f) { if (this.fx.p) seen(this.ac, this.fx.K, f); }
   update(dt) { this.do((d, n) => this.fx.E.wakeStep(this.fx.p, d, n, dt)); }
   // a fire monitor's jet: where it leaves part p, and which way, the vehicle's own space (kern/step.h, while its smoke is on)

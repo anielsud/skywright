@@ -14,8 +14,8 @@
 import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
 
-export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'kern/cars.h', 'kern/lots.h', 'assets/real/nyc/lots.bin.gz', 'src/walker.js', 'kern/afoot.h', 'tools/test/traffichits.js'], headless: true };
-export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }, { id: 'islands shove a parked car', kind: 'parked', world: 'islands', cost: 3 }, { id: 'islands every kind of parked car driven', kind: 'taken', world: 'islands', cost: 4 }, { id: 'nyc a moving car taken', kind: 'rolling', world: 'nyc', cost: 5 }, { id: 'nyc car parks', kind: 'lots', world: 'nyc', cost: 5 }]; }
+export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'kern/cars.h', 'kern/lots.h', 'kern/standing.h', 'kern/movers.h', 'assets/traffic/stands.bin.gz', 'assets/real/nyc/lots.bin.gz', 'src/walker.js', 'kern/afoot.h', 'tools/test/traffichits.js'], headless: true };
+export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }, { id: 'islands shove a parked car', kind: 'parked', world: 'islands', cost: 3 }, { id: 'islands every kind of parked car driven', kind: 'taken', world: 'islands', cost: 4 }, { id: 'islands planes and boats that stand there taken', kind: 'stands', world: 'islands', cost: 3 }, { id: 'nyc a moving car taken', kind: 'rolling', world: 'nyc', cost: 5 }, { id: 'nyc car parks', kind: 'lots', world: 'nyc', cost: 5 }]; }
 
 const DT = 1 / 60;
 // a lane near Times Square to test on: long and straight for `need` m, on open street (no building within 2.5 m of it),
@@ -85,7 +85,7 @@ async function lots(add) {
 
 export async function runCase(c, ctx) {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) });
-  if (c.kind === 'parked') { await parked(add, ctx); return out; } if (c.kind === 'taken') { await taken(add); return out; } if (c.kind === 'lots') { await lots(add); return out; }
+  if (c.kind === 'parked') { await parked(add, ctx); return out; } if (c.kind === 'taken') { await taken(add); return out; } if (c.kind === 'stands') { await stands(add); return out; } if (c.kind === 'lots') { await lots(add); return out; }
   const { worldAt, settle } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), { Vehicles } = await import('../../src/vehicles.js'), [x0, z0] = W.crowd.ts;
   W.reset(); settle(W, x0, z0);
   const V = new Vehicles(new Stage(), W); V.disposed = true; for (let k = 0; k < 100; k++) { W.t += 0.1; V.update(0.1, new THREE.Vector3(x0, 20, z0)); } // (the stand-in sizes: the real models never arrive in Node; the cars come in as it goes)
@@ -183,3 +183,32 @@ export async function runCase(c, ctx) {
   }
   return out;
 }
+
+// the planes on the apron, the boats in the marina and the helicopter while it is down (kern/standing.h about; #875): each can be got into from beside it, is a whole stock vehicle that stands or floats where it stood, is gone
+// from there meanwhile and there again when it is given back
+async function stands(add) {
+  const { worldAt } = await import('./node/world.mjs'), { world: W, env } = await worldAt('islands'), { Traffic } = await import('../../src/traffic.js'), { Aircraft, REALISM } = await import('../../src/aircraft.js'), { makePresets } = await import('../../src/design.js'), { stored } = await import('../traffic/stands.mjs'), { noWorld } = await import('../../src/worldK.js'), { putIn } = await import('../../src/kernMod.js');
+  { const { E } = noWorld(), f = stored(); E.areset(); E.standsNew(putIn(E, f, E.aalloc), f.length); } W.reset(); const T = new Traffic(new Stage(), W), { E, S } = T.vehicles.K, f8 = (p, n) => (p ? Float64Array.from(new Float64Array(E.memory.buffer, p >>> 0, n)) : null), all = makePresets(), n = (() => { let k = 0; while (E.stSay(S, k)) k++; return k; })();
+  const L = Array.from({ length: n }, (_, k) => { const [what, stock, gone, x, y, z, yaw] = f8(E.stSay(S, k), 7); return { k, what, stock, gone, x, y, z, yaw, name: all[stock]?.name }; }), planes = L.filter((q) => q.what === 0), boats = L.filter((q) => q.what === 1), heli = L.find((q) => q.what === 2);
+  add('stands: six planes, every boat of the marina, the helicopter', planes.length === 6 && boats.length === W.marina.boats.length && !!heli, `${planes.length} planes, ${boats.length} of ${W.marina.boats.length} boats: ${[...new Set(L.map((q) => q.name))].join(', ')}`);
+  const ANY = ['Tempest', 'Kestrel', 'Albatross', 'Kite', 'Speedboat', 'Jet Ski', 'Pontoon', 'Fireboat', 'Dragonfly'], off = L.filter((q) => !ANY.some((a) => q.name?.includes(a))); add('stands: each is a stock vehicle of the kind that is drawn there', !off.length, off.map((q) => `${q.stock} ${q.name}`).join(', ') || 'all');
+  const kinds = [...new Map([...planes, ...boats].map((q) => [q.stock, q])).values()], bad = [];
+  for (const q of kinds) {
+    const from = []; for (let a = 0; a < 16; a++) for (let r = 0.5; r < 30; r += 0.5) { const dx = Math.sin(a * Math.PI / 8), dz = Math.cos(a * Math.PI / 8); if (E.stNear(S, q.x + dx * r, q.y + 0.5, q.z + dz * r, -dx, -dz, 0) === STANDING_ + q.k) from.push([a, r]); }
+    const round = new Set(from.map(([a]) => a)).size, far = Math.max(...from.map(([, r]) => r)); if (round < 16) bad.push(`${q.name}: offered from ${round} of 16 sides`);
+    const at = f8(E.stTake(S, STANDING_ + q.k), 6); if (!at || at[0] !== q.stock) { bad.push(`${q.name}: not to be taken`); continue; } if (E.stTake(S, STANDING_ + q.k) || !f8(E.stSay(S, q.k), 3)[2] || E.stNear(S, q.x, q.y + 0.5, q.z, 1, 0, 0) === STANDING_ + q.k) bad.push(`${q.name}: still there once it is taken`);
+    const ac = new Aircraft(all[q.stock], REALISM.pilot); ac.spawn(env, new THREE.Vector3(q.x, q.y, q.z), q.yaw, { on: q.y }); const x0 = ac.x.clone(); let hard = 0; for (let k = 0; k < 240; k++) { ac.setControls({ pitch: 0, roll: 0, yaw: 0, throttle: 0, rev: 0, hand: 1 }); ac.step(DT, env); hard = Math.max(hard, ac.v.length()); }
+    const moved = ac.x.distanceTo(x0), whole = ac.alive().length === all[q.stock].parts.length, rests = q.what ? !ac.drowned : ac.onGround; if (ac.dead || !whole || !rests || moved > 1.5) bad.push(`${q.name}: ${ac.dead ? 'dead, ' : ''}${ac.alive().length} of ${all[q.stock].parts.length} parts, ${moved.toFixed(1)} m moved, ${rests ? 'rests' : 'does not rest'}`);
+    ac.end?.(); E.stBack(S, STANDING_ + q.k); if (f8(E.stSay(S, q.k), 3)[2] || E.stNear(S, q.x, q.y + 0.5, q.z, 1, 0, 0) !== STANDING_ + q.k) bad.push(`${q.name}: not there again`);
+  }
+  add('stands: each kind can be got into from every side, stands or floats there whole, is gone meanwhile and back after', kinds.length >= 7 && !bad.length, bad.join('; ') || `${kinds.length} kinds`);
+  { const b = boats[0]; add('stands: someone in the water can climb into a boat, not into a plane', E.stNear(S, b.x, b.y, b.z, 1, 0, 1) >= 0 && E.stNear(S, planes[0].x, planes[0].y, planes[0].z, 1, 0, 1) === -1); }
+  // what the layer reads: a bit each, all 0 when a flight begins
+  { const A = W.air.p; E.stTake(S, STANDING_ + planes[2].k); E.stTake(S, STANDING_ + boats[1].k); const T2 = new Traffic(new Stage(), W), again = Array.from({ length: n }, (_, k) => f8(E.stSay(T2.vehicles.K.S, k), 3)).filter((q) => q[0] < 2 && q[2]); add('stands: a new flight has all of them there again', !again.length && !!A, `${again.length} gone`); T2.dispose(); }
+  // the helicopter: only while it is down, where it is, and it waits
+  { const M = T.movers, cam = new THREE.Vector3(); let down = 0, up = 0, at = null; for (let k = 0; k < 60 * 130; k++) { M.step(DT, cam); const q = f8(E.stSay(S, heli.k), 7); if (q[2]) up++; else { down++; at = q; if (Math.abs(q[4] - (M.at[0].y - 2)) > 0.1) bad.push('elsewhere'); if (down > 30) break; } }
+    if (at) { const got = E.stNear(S, at[3] + 2.5, at[4], at[5], -1, 0, 0) === STANDING_ + heli.k, t = f8(E.stTake(S, STANDING_ + heli.k), 6); M.step(DT, cam); const gone = M.at[0].y < -1000; E.stBack(S, STANDING_ + heli.k); for (let k = 0; k < 5; k++) M.step(DT, cam); add('stands: the helicopter can be got into while it is down, is gone then, and flies on when it is given back', got && all[t[0]].name.includes('Dragonfly') && gone && M.at[0].y > -100, `${got} ${gone} ${M.at[0].y.toFixed(1)}`); }
+    else add('stands: the helicopter comes down', false, `${up} frames up, ${down} down`); }
+  T.dispose();
+}
+const STANDING_ = 1 << 21; // (kern/traffic.h)

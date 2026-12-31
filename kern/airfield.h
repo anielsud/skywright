@@ -12,11 +12,11 @@ struct Swap { V3 at; double dist; i32 on, far; // (a near and a far form: 5% eit
   void step(V3 cam, double k) { const double d = len(at - cam) * k; far = far ? d > dist * 0.95 : d > dist * 1.05; } };
 struct Field {
   static constexpr double STILL = 6000; static constexpr int ROWS_DARK = 3; // (the radar's 5 m arm and the 4 m sock, this far off: their turning is under a pixel; the rabbit's rest between two runs, in rows' time)
-  Swap area, park; V3 at; double wind[3], tans[4]; i32 stood; // (at: the one thing's this layer has)
+  Swap area, park; V3 at; double wind[3], tans[4]; i32 stood; const double* gone; /* (which of the parked planes are gone, a bit each: standing.h. With one gone they are drawn as they are till the area's far form: the stand-ins are all of them) */ // (at: the one thing's this layer has)
   // the PAPI: how steep each lamp's line is (degrees)
   void papi() { static const double A[4] = {2.5, 2.83, 3.17, 3.5}; for (int k = 0; k < 4; k++) tans[k] = ftan(A[k] * 3.141592653589793 / 180); }
   // which forms are drawn
-  int forms(V3 cam, double k) { if (area.on) area.step(cam, k); if (park.on && !area.far) park.step(cam, k); return area.far ? AS_FAR : AS_NEAR | (park.on && park.far ? AS_MID : AS_PARKED); }
+  int forms(V3 cam, double k) { if (area.on) area.step(cam, k); if (park.on && !area.far) park.step(cam, k); return area.far ? AS_FAR : AS_NEAR | (park.on && park.far && !(gone && *gone != 0) ? AS_MID : AS_PARKED); }
   bool still(V3 cam, double k) { const bool s = stood && len(at - cam) * k >= STILL; stood = 1; return s; }
   static void matrix(float* m, V3 x, V3 y, V3 z, V3 p) { const double v[16] = {x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, p.x, p.y, p.z, 1}; for (int i = 0; i < 16; i++) m[i] = (float)v[i]; }
   // the radar: 15 turns a minute

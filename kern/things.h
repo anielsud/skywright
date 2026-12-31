@@ -43,7 +43,7 @@ struct Now { double on, t, eye[3], wide, pix, wind[3], sun[4], dark, flash[2], p
 enum { FIXED, PAPI, RABBIT, RADAR, SOCK, BEACON, AREA, CARS, SIGNALS, BIRDS, BOATS_, RIG, SPANS, SIGNS_, FURN, DEBRIS }; // (thingsK.js)
 
 struct Things : build::Coats {
-  i32 what, which, tick, nBank, runs, nLit, rows, across; Row<i32> skins; Row<Worn> worn; Row<Item> items; float *now, *was, *lit; Row<build::Coat> coats; Row<build::Livery> schemes; Row<i32> spare; Row<Span> spans; Row<Group> groups; Row<Fallen> tops; double reach[8]; i32 nReach; Field F; float blink[2][3]; // (blink: the beacon's colours; which: a rig's number; runs: the run of points drawn, or how often the boats had been placed when their table was sent; lit, nLit: the cars' lamps as last sent)
+  i32 what, which, tick, nBank, runs, nLit, rows, across; Row<i32> skins; Row<Worn> worn; Row<Item> items; float *now, *was, *lit; Row<build::Coat> coats; Row<build::Livery> schemes; Row<i32> spare; Row<Span> spans; Row<Group> groups; Row<Fallen> tops; double reach[8]; i32 nReach; Field F; float blink[2][3]; const double* away; double wasAway; float* stood; /* (which of its rows are gone, a bit each, as last sent; all of them: rowsOf) */ // (blink: the beacon's colours; which: a rig's number; runs: the run of points drawn, or how often the boats had been placed when their table was sent; lit, nLit: the cars' lamps as last sent)
 
   // ---- skins
   // the page's rows and, after them, whether each item is to be seen as far as the page knows; was: as last worn
@@ -127,7 +127,7 @@ struct Things : build::Coats {
     box = 0; S = {}; const int k = add(PAINTED, 0, 0, UNIT); Item& t = items.p[k]; t.v = v; memcpy(t.home, at, 64); if (round) for (int e = 0; e < 3; e++) t.mid[e] = round->c[e]; return k;
   }
   // the places the vehicles' ranges stand in: n, as the renderer reads them
-  void rowsOf(int n, const float* M) { across = n < build::PER_ROW ? (n ? n : 1) : build::PER_ROW; rows = (n + build::PER_ROW - 1) / build::PER_ROW; if (rows < 1) rows = 1; table = texture(across * 4, rows, RGBA32F); float* q = azero<float>(across * rows * 16); memcpy(q, M, n * 64); texels(table, across * 4, rows, q, (u32)(across * rows * 64)); }
+  void rowsOf(int n, const float* M) { across = n < build::PER_ROW ? (n ? n : 1) : build::PER_ROW; rows = (n + build::PER_ROW - 1) / build::PER_ROW; if (rows < 1) rows = 1; table = texture(across * 4, rows, RGBA32F); float* q = azero<float>(across * rows * 16); memcpy(q, M, n * 64); stood = (float*)halloc((u32)(across * rows * 64)); memcpy(stood, q, (u32)(across * rows * 64)); texels(table, across * 4, rows, q, (u32)(across * rows * 64)); }
 
   // ---- structures (gfx/materials/struct_low.mat, glow_quad_low.mat): positions, normals (a glow's: its colours), and (kind) more: 1 where in its picture a corner is, its colour and metalness 2 as numbers, 3 as bytes. prim: 4 triangles, 1 lines
   int built(int skin, const Lists& s, const void* more, int kind, int prim, const float* at, const Ways& w) {
@@ -172,6 +172,7 @@ struct Things : build::Coats {
 
   void frame(const Now& f) {
     const bool on = f.on != 0; const V3 eye = {f.eye[0], f.eye[1], f.eye[2]}; bank(); if (what == BEACON && skins.n) memcpy(now, blink[Field::flash(f.t)], 12); dress();
+    if (away && on && *away != wasAway) { wasAway = *away; const i64 b = (i64)wasAway; float* q = anew<float>(across * rows * 16); memcpy(q, stood, across * rows * 64); for (int i = 0; i < across * rows && i < 52; i++) if (b >> i & 1) memset(q + i * 16, 0, 64); texels(table, across * 4, rows, q, (u32)(across * rows * 64)); }
     if (what <= AREA) { // (the first item is the one that does something)
       const int form = what == AREA ? F.forms(eye, f.wide) : 0; for (int i = 0; i < items.n; i++) { Item& t = items.p[i]; bool v = on && seen(i) && (what != AREA || t.form & form);
         if (v && !i && what == RADAR) F.turn(f.t, eye, f.wide, t.home); if (v && !i && what == SOCK) F.blow({f.wind[0], f.wind[1], f.wind[2]}, eye, f.wide, t.home); if (v && what == PAPI) run(t, F.glide(eye), 4); if (v && what == RABBIT) { const int k = Field::run(f.t, rows); if (k < rows) run(t, k, across); else v = false; } stand(t, v); }
@@ -232,6 +233,6 @@ struct Things : build::Coats {
         faces((float)(f[12] * s.cu - f[14] * s.cv), f[13], (float)(f[12] * s.cv + f[14] * s.cu), nor + v * 4); uv[v * 2] = (float)(i == 1 || i == 2 ? u1 : 0); uv[v * 2 + 1] = (float)(i > 1 ? v1 : 0); u8 *g = col + v * 4, *a = atl + v * 4; g[0] = (u8)(int)(C.x * 255); g[1] = (u8)(int)(C.y * 255); g[2] = (u8)(int)(C.z * 255); g[3] = 255; a[0] = (u8)cell; a[1] = 77; a[2] = 200; a[3] = 0; } } }
     Box own = boxOf(b); for (float& h : own.h) h += 1e-3f; const int k = wall(skins.n - 1, n, pos, nor, uv, col, atl, azero<u8>(n * 4), ix, c, 2, own, UNIT); items.p[k].own = 1; return k;
   }
-  void end_() { for (int k = 0; k < schemes.n; k++) hfree(schemes.p[k].lay); hfree(skins.p); hfree(worn.p); hfree(items.p); hfree(coats.p); hfree(schemes.p); hfree(spare.p); hfree(spans.p); hfree(groups.p); hfree(tops.p); hfree(now); hfree(was); hfree(lit); S = {}; noCoats(); hfree(this); }
+  void end_() { for (int k = 0; k < schemes.n; k++) hfree(schemes.p[k].lay); hfree(skins.p); hfree(worn.p); hfree(items.p); hfree(coats.p); hfree(schemes.p); hfree(spare.p); hfree(spans.p); hfree(groups.p); hfree(tops.p); hfree(now); hfree(was); hfree(lit); hfree(stood); S = {}; noCoats(); hfree(this); }
 };
 }

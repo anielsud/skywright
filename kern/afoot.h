@@ -146,7 +146,7 @@ struct Afoot {
   // the page's: the stick, the camera's heading, whether to run and to jump; dents: the vehicle has some; t: the crowd's time
   struct In { double sx, sy, yaw, run, jump, dents, t; } in;
   // for the page: near enough the vehicle to get in, to mend it; somewhere to get out
-  // (near_: 1 this one, 2 the other one, 3 a parked car, or one on the road: `pick`, its number)
+  // (near_: 1 this one, 2 the other one, 3 a parked car, one on the road, or a plane or a boat that stands there: `pick`, its number)
   struct Out { double near_, mend, spot, how, far, pick; } out; // (how: Sky's; far: too far from it to walk back, or it's in pieces, or you're in the water: it can be brought)
   // the parachute, for whoever draws it (sited.h): whether it's there, where its lines meet, how it is turned, how much of its width and its height is there
   struct Chute { double on; V3 at; Qt q; double wide, tall; } chute;
@@ -182,6 +182,8 @@ struct Afoot {
       // another one, nearer than this: the one left standing, or a parked car. Not while this one still goes somewhere without you
       if (h.dead != 0 || h.drowned != 0 || (len(V(h, v)) < 1.5 && (h.onGround != 0 || h.isBoat != 0))) {
         double b = lo(own, AT_HAND) + (own < AT_HAND && !you->facing(V(h, x)) ? 1.5 : 0); if (ld) { const Vehicle L = vehicleAt(ld, ln); const double e = L.h.dead != 0 || L.h.drowned != 0 || !(len(V(L.h, x) - f) < L.h.radius + 6) ? INF : reach(*bodyOf(L, lid), f); if (e < AT_HAND && e + (you->facing(V(L.h, x)) ? 0 : 1.5) < b) { b = e; out.near_ = 2; } }
+        if (S && (you->F.onGround != 0 || you->afloat())) { double e = INF; const int k = S->standingBy(f, you->ahead(), AT_HAND, you->afloat(), e); if (k >= 0 && e < b) { b = e; out.near_ = 3; out.pick = STANDING + k; S->stands[k].held = 12; } }
+        if (S) for (int k = 0; k < S->nStand; k++) if (Waits& q = S->stands[k]; q.what == STAND_HELI && !q.gone && len(V3{q.x, q.y, q.z} - f) < 40) q.held = 5; /* (it waits for whoever comes) */
         if (S && you->F.onGround != 0) { double e = INF; const int k = S->parkedBy(f, you->ahead(), AT_HAND, e); if (k >= 0 && e < b) { b = e; out.near_ = 3; out.pick = k; } e = INF; const int m = S->rollingBy(f, you->ahead(), AT_HAND, e); if (m >= 0 && e < b) { out.near_ = 3; out.pick = ROLLING + m; S->awaits(m, dt); } }
       }
       if (you->afloat() || d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;

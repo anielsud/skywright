@@ -13,7 +13,7 @@
 #include "screen.h"
 namespace game { namespace outing {
 struct Facts { double voice, blades, smoke, glass, wing, skid, light; V3 tip, dir; double seat; }; // (play.h Play::Fact's, but for the smoke's place and colour, which go by the design; tip, dir: a fireboat's cannon; seat: where someone gets out from beside: 1 a cockpit, 2 a car's body, 3 a fuselage: afoot.h outOf)
-struct Kit_ { const char *ids, *names; const Facts* of; int n; u32 upright; }; static Kit_ KIT; static char why[200];
+struct Kit_ { const char *ids, *names; const Facts* of; int n; u32 upright; }; static Kit_ KIT; static char why[200]; static int STOCKED = -1; /* (the stock design being taken: ogStocked) */
 static const char* nth(const char* s, int k) { return Going::nth(s, k); }
 static bool called(const char* a, const char* b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 static const char* no(const char* a, const char* b = "") { int n = 0; const char* L[2] = {a, b}; for (const char* s : L) while (*s && n < 199) why[n++] = *s++; why[n] = 0; return why; }
@@ -63,6 +63,12 @@ static bool street(const Making& W, Spot& s, double k) {
 static bool lane(Spot& s) { if (!s.road || s.found) return false; double o[6]; if (!ways::start(s.x, s.z, o, s.sees ? s.to : 0)) return false; s.found = true; s.x = o[0]; s.over = o[1]; s.z = o[2]; s.fwd = {o[3], 0, o[4]}; return true; }
 static const char* const STARTS[] = {"runway", "air", "water", "approach", "pad", "park", "road", "evel", "marina", "waterpark"}; // (starts.h's, in its order: src/startChoice.js IDS)
 
+enum { PART_IN = 16 };
+// stock number k of designs.cpp stockAll's list -> its parts, 0: there's no such one, or it has a part the list hasn't
+static int stock(const double* all, int k, Row<bench::Part>& P) {
+  if (!all) return 0; const double *q = all + 1, *e = q + (int)all[0]; int n = (int)*q++; if (k < 0 || k >= n) return 0; for (int i = 0; i < k; i++) q += 1 + (int)*q * PART_IN; n = (int)*q++; P.n = 0; if (q + n * PART_IN > e) return 0;
+  for (int i = 0; i < n; i++, q += PART_IN) { const char* id = (const char*)(uptr)q[0]; int at = -1; for (int j = 0; j < KIT.n && at < 0; j++) if (called(nth(KIT.ids, j), id)) at = j; if (at < 0) return 0; const auto one = [](double v) { return v == v ? v : 1; }; P.push({at, q[8] != 0, (i32)q[9], (i32)q[10], game::get(q + 1), {q[4], q[5], q[6], q[7]}, {one(q[11]), one(q[12]), one(q[13])}, q[14], q[15]}); } return n;
+}
 // what goes with a vehicle: the flight has it for the one you are in, and for the other one of yours, left standing (run.h TAKE, SWAP). lent: a street's car, of that kind and colour; parts: how many its design has; awake: how long its wheels and propellers still have to come to rest; wish: the seat chosen in it
 struct Flown { i32* n; double* d; Play* play; Whole* round; Afoot* afoot; Caller* caller; Going* going; i32* seats; int kind, parts, type, colour; bool lent; double stall, awake, wish; };
 struct Flying : Flown {
@@ -80,27 +86,31 @@ struct Flying : Flown {
 
   // ---- into another vehicle (run.h TAKE, SWAP; on the website src/making.js take, swap)
   // the parked car numbered i, or a moving one: gone from the street, a vehicle there, and the one you are in. false: it can't be. Then its figure, and took(): whether that could be made
-  bool take(int i, Row<bench::Part>& P) {
-    const double* c = rcTake(out.street, i); if (!c) { no("nobody can get into that"); return false; } const V3 x = get(c + 1); const double yaw = c[4]; const int what = (int)c[0], paint = (int)c[5]; const char* name = rcNames(what); P.n = 0;
-    for (int r = 0; r < (int)c[6]; r++) { // (src/roadCar.js carDesign)
+  bool take(int i, Row<bench::Part>& P, const double* all) {
+    const bool stands = i >= STANDING; /* (a plane or a boat: a stock design, of `all` of them) */ const double* c = stands ? stTake(out.street, i) : rcTake(out.street, i); if (!c) { no("nobody can get into that"); return false; } const V3 x = get(c + 1); const double yaw = c[4]; const int what = stands ? i : (int)c[0], paint = stands ? 0 : (int)c[5]; const char* name = stands ? "" : rcNames(what); P.n = 0;
+    STOCKED = stands ? (int)c[0] : -1; if (stands && !stock(all, STOCKED, P)) { stBack(out.street, i); no("no such stock design"); return false; }
+    for (int r = 0; !stands && r < (int)c[6]; r++) { // (src/roadCar.js carDesign)
       const roadcar::Row& q = ((const roadcar::Row*)(c + 7))[r]; char id[40]; int m = 0; const char* const L[3] = {q.what == 0 ? "car_" : "carwheel_", name, q.what == 2 ? "_steer" : ""}; for (const char* s : L) while (*s && m < 39) id[m++] = *s++; id[m] = 0; int at = -1; for (int j = 0; j < KIT.n && at < 0; j++) if (called(nth(KIT.ids, j), id)) at = j;
       if (at < 0) { rcBack(out.street); no("the parts' file has no ", id); return false; } bench::Part p = {}; p.id = at; p.mirror = q.mirror != 0; p.colour = paint; p.parent = r ? 0 : -1; p.at = {q.x, q.y, q.z}; p.q = {0, 0, 0, 1}; p.size = {1, 1, 1}; p.power = p.burn = __builtin_nan(""); P.push(p); }
     rnLeave(S); rested(); onward = lent; spare = lent ? (Flown&)*this : left; const Flown was = *this; if (!lent) left = was; (Flown&)*this = {}; lent = true; type = what; colour = paint;
     AtHome y; const bench::Look L = *bench::look(P.p, P.n, false); const i32* r = body(P.p, P.n, L); const int np = n[0]; i32* own = (i32*)halloc((u32)np * 4 + 4); memcpy(own, r, (u32)np * 4); /* (what follows takes the arena) */
     { Vehicle A = vehicleAt(d, n); FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; made::spawn(A, x.x, x.z, yaw, 0, false, 0, 0, x.y); } air(); const bool smokes = facts(P.p, own, np, false); play->out.t = was.play->out.t; play->out.tOff = was.play->out.tOff; /* (the flight's own clock goes on) */
     static const int SAME[] = {Whole::FX, Whole::EYE, Whole::SIGHT, Whole::WEATHER, Whole::WRECK, Whole::STREET, Whole::MOVERS, Whole::NAV_HELI, Whole::NAV_PLANE, Whole::PAD, Whole::RACE, Whole::APPROACH}, ALIKE[] = {Going::READ, Going::LAMPS, Going::HEARD, Going::TOWN}, SAID[] = {Going::TRACK, Going::RUNWAY}; for (int k : SAME) round->with[k] = was.round->with[k]; round->with[Whole::PLAY] = play; round->in = was.round->in;
+    round->with[Whole::CALLER] = 0; if (kind <= 2) round->with[Whole::CALLER] = called_(L); if (((const Head*)d)->isBoat != 0) wakeNew(fx, d, n);
     play->stunts = was.play->stunts; play->water = was.play->water; play->street = was.play->street; afoot = rdAfoot(); rdGoes(afoot, was.afoot->you, was.afoot->down, was.afoot->crowd, seats); round->with[Whole::AFOOT] = afoot;
-    Going &G = steps(P.p, own, np), &O = *was.going; hfree(own); for (int k : ALIKE) G.with[k] = O.with[k]; for (int k : SAID) if (O.text[k]) spText(&G, k, O.text[k], border::Border::len(O.text[k])); G.smokes = smokes; G.spawn = O.spawn; G.rwyH = O.rwyH; G.north = O.north; G.place = O.place; G.ctl = 1; G.shut = 0; G.fov = O.fov; G.t = O.t; return true;
+    Going &G = steps(P.p, own, np), &O = *was.going; cannons(P.p, own, np); hfree(own); for (int k : ALIKE) G.with[k] = O.with[k]; for (int k : SAID) if (O.text[k]) spText(&G, k, O.text[k], border::Border::len(O.text[k])); G.smokes = smokes; G.spawn = O.spawn; G.rwyH = O.rwyH; G.north = O.north; G.place = O.place; G.ctl = steered(L); G.shut = 0; G.fov = O.fov; G.t = O.t; return true;
   }
   // the car taken has its figure (the ones that show are the host's to turn over), or could not have one: then all is as it was. The one before it is an ordinary parked car again
   void took(bool ok, const bench::Part* P) {
-    if (!ok) { ended(*this); if (onward) (Flown&)*this = spare; else { (Flown&)*this = left; left = spare; } spare = {}; rcBack(out.street); on(); return; }
-    if (spare.d) { rcPut(out.street, spare.type, spare.colour, spare.d, spare.n); ended(spare); } spare = {}; named(P); left.awake = 8; on();
+    if (!ok) { const int what = type; ended(*this); if (onward) (Flown&)*this = spare; else { (Flown&)*this = left; left = spare; } spare = {}; if (what >= STANDING) stBack(out.street, what); else rcBack(out.street); on(); return; }
+    if (spare.d) { if (spare.type >= STANDING) stBack(out.street, spare.type); else rcPut(out.street, spare.type, spare.colour, spare.d, spare.n); ended(spare); } spare = {}; named(P); left.awake = 8; on();
   }
   // into the other one of yours
   bool swap(const bench::Part* own, const bench::Part* taken) { if (!left.d) return false; rnLeave(S); rested(); const Flown was = *this; (Flown&)*this = left; left = was; left.awake = 8; play->out.t = was.play->out.t; play->out.tOff = was.play->out.tOff; round->in = was.round->in; afoot->you = was.afoot->you; named(lent ? taken : own); on(); return true; }
   void rested() { wish = rig->wish; } // (the seat you had there)
-  void on() { spOn(going); rig->wish = wish; rdLeft(afoot, left.d, left.n, left.going ? left.going->id : 0); }
+  static int steered(const bench::Look& L) { return (L.car != 0 || L.boat != 0) && L.heli == 0 ? 1 : L.rocket != 0 ? 2 : 0; }
+  Caller* called_(const bench::Look& L) { caller = (Caller*)halloc(sizeof(Caller)); memset((void*)caller, 0, sizeof *caller); coNew(caller, kind, d, n, L.stall - L.stall == 0 ? hi(18, L.stall * 1.15) : INF); return caller; }
+  void on() { if (((const Head*)d)->isBoat != 0) wakeNew(fx, d, n); spOn(going); rig->wish = wish; rdLeft(afoot, left.d, left.n, left.going ? left.going->id : 0); }
   void ended(Flown& f) { if (f.round) { if (Sonic* Z = (Sonic*)f.round->with[Whole::SONIC]) sonicEnd(fx, Z); } if (f.going) spEnd(f.going); if (f.play) plEnd(f.play); if (f.round) rdEnd(f.round); hfree(f.caller); hfree(f.afoot); hfree(f.seats); hfree(f.n); f = {}; }
 
   // P: the design, n of them; upright: it stands on its tail. In the place it is to fly in. false: it can't (why)
@@ -120,11 +130,11 @@ struct Flying : Flown {
       else if (c.spawn == SPAWN_WATER) { at.x = sea[0]; at.z = sea[1]; at.heading = sea[2]; }
       else if (c.spawn == SPAWN_PARK) { if (lot) { const V3 q = waits(*lot, lot == &B->park[1] ? EVEL : PARK, slot); at.x = q.x; at.z = q.z; at.heading = facing(*lot); if (lot == &B->park[1]) at.says = "DAREDEVIL CANYON JUMP! Full gas, hit the rocket strip!"; } else { on.spawn = at.spawn; on.slot = slot; at = on; lane(at); if (at.sees) at.says = at.name; } }
       if (c.spawn == SPAWN_NONE || c.spawn == SPAWN_RUNWAY || c.spawn == SPAWN_PAD) put_ = seat(A, c.start == AIR || c.start == APPROACH ? c.start : RUNWAY, {Y.x, Y.len, Y.h, Y.z, way(Y.turn)}, L.heli != 0, L.vertical != 0, L.stall, slot); else stand(A); at.ground = groundAt(h.xx, h.xz, INF).h; wings = L.stall; tail = L.vertical != 0; spins = L.heli != 0;
-      border::game::Controls& C = *border::controlsOf(*S->B); const int ctl = (L.car != 0 || L.boat != 0) && L.heli == 0 ? 1 : L.rocket != 0 ? 2 : 0; C.setVehicle(ctl); C.setThrottle(put_.throttle); C.look.yaw = C.look.pitch = 0; C.look.dist = 1; from = V(h, x);
+      border::game::Controls& C = *border::controlsOf(*S->B); const int ctl = steered(L); C.setVehicle(ctl); C.setThrottle(put_.throttle); C.look.yaw = C.look.pitch = 0; C.look.dist = 1; from = V(h, x);
 
       // what it runs into and leaves behind, in the World's own memory
       goTo(home); fx = fxNew(3000, 1500); air(); if (h.isRocket != 0) rushNew(fx); if (h.isBoat != 0) wakeNew(fx, d, n);
-      const bool running = start == AIR || start == APPROACH, smokes = facts(P, row, np, running); if (kind <= 2) { caller = (Caller*)halloc(sizeof(Caller)); memset((void*)caller, 0, sizeof *caller); coNew(caller, kind, d, n, L.stall - L.stall == 0 ? hi(18, L.stall * 1.15) : INF); }
+      const bool running = start == AIR || start == APPROACH, smokes = facts(P, row, np, running); if (kind <= 2) called_(L);
       if (called(w.mode, "rings")) { race = (Race*)halloc(sizeof(Race)); race->begin(W.data->spot.seed, W.data->spot.cloudBase, real, h.radius); } else if (called(w.mode, "landing")) { landing = (Approach*)halloc(sizeof(Approach)); landing->begin(put_.plan.s != 0 ? put_.plan.s : 1, Y.x); }
       eye = rigNew(); sight = (Sight*)halloc(sizeof(Sight)); memset((void*)sight, 0, sizeof *sight); pic = pcNew(); void** R = round->with; R[Whole::PLAY] = play; R[Whole::FX] = fx; R[Whole::EYE] = eye; R[Whole::SIGHT] = sight; R[Whole::WEATHER] = W.wx; R[Whole::WRECK] = W.wreck; R[Whole::CALLER] = caller; R[Whole::RACE] = race; R[Whole::APPROACH] = landing;
 
@@ -193,18 +203,14 @@ struct Flying : Flown {
     out.end(); if (left.d) ended(left); ended(*this); if (fx) fxEnd(fx); if (eye) rigEnd(eye); if (pic) pcEnd(pic); hfree(sight); if (hears) hsEnd(hears); hfree(hears); hfree(race); hfree(landing); hfree(rig); memset((void*)this, 0, sizeof *this);
   }
 };
-enum { PART_IN = 16 }; static Row<bench::Part> DESIGN, TAKEN, NEXT; static bool UPRIGHT; // (the one that flies next; the street's car that is yours, the one being taken)
+static Row<bench::Part> DESIGN, TAKEN, NEXT; static bool UPRIGHT; // (the one that flies next; the street's car that is yours, the one being taken)
 } }
 using game::outing::Flying;
 #define OG game::outing
 EX(ogParts) const char* ogParts(const u8* b, u32 n) { return OG::parts(b, n); } // ("": they are in; else what is wrong with the file)
 EX(ogWhy) const char* ogWhy() { return OG::why; }
-// the design to fly: stock number k of designs.cpp stockAll's list -> its parts, 0: there's no such one, or it has a part the list hasn't
-EX(ogStock) int ogStock(const double* all, int k) {
-  using namespace OG; AtHome x; const double *q = all + 1, *e = q + (int)all[0]; int n = (int)*q++; if (k < 0 || k >= n) return 0; for (int i = 0; i < k; i++) q += 1 + (int)*q * PART_IN; n = (int)*q++; DESIGN.n = 0; if (q + n * PART_IN > e) return 0;
-  for (int i = 0; i < n; i++, q += PART_IN) { const char* id = (const char*)(uptr)q[0]; int at = -1; for (int j = 0; j < KIT.n && at < 0; j++) if (called(nth(KIT.ids, j), id)) at = j; if (at < 0) return 0; const auto one = [](double v) { return v == v ? v : 1; }; DESIGN.push({at, q[8] != 0, (i32)q[9], (i32)q[10], game::get(q + 1), {q[4], q[5], q[6], q[7]}, {one(q[11]), one(q[12]), one(q[13])}, q[14], q[15]}); }
-  UPRIGHT = KIT.upright >> k & 1; return n;
-}
+// the design to fly: stock number k (stock)
+EX(ogStock) int ogStock(const double* all, int k) { AtHome x; const int n = OG::stock(all, k, OG::DESIGN); if (n) OG::UPRIGHT = OG::KIT.upright >> k & 1; return n; }
 // the words of the flight asked for -> the place, the hour, the weather (looks.h WEATHERS), the moon's age (NaN: today's), the stock design (NaN: the bench's); 0: they aren't right
 EX(ogWords) const char* ogWords(game::Sortie* S, double* o) {
   using namespace OG; static Words w; if (!words(S->cfg, w)) return 0; int k = 0, at = 0; ::Json J(nature::WEATHERS); J.obj([&](::Json::Str id) { if (w.sky[0] && id.is(w.sky)) k = at; at++; J.skip(); });
@@ -221,16 +227,22 @@ EX(hgPosing) int hgPosing() { const auto& Q = game::bench::POSE; return Q.on && 
 EX(hgPose) const double* hgPose() { auto& Q = game::bench::POSE; if (!Q.on || !Q.whole) return 0; Q.on = false; areset(); double* o = anew<double>(6 + Q.P.n * OG::PART_IN); const double v[6] = {Q.id, (double)Q.w, (double)Q.h, (double)Q.up, (double)(uptr)Q.scheme.p, (double)Q.P.n}; memcpy(o, v, sizeof v); designRows(Q.P.p, Q.P.n, o + 6); return o; }
 EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace OG; Words w; if (!words(S->cfg, w)) { no("the flight's words are not right"); return 0; } if (!DESIGN.n) { no("nothing to fly"); return 0; } AtHome x; Flying* F = (Flying*)halloc(sizeof(Flying)); memset((void*)F, 0, sizeof *F); goTo(thePlace); if (F->begin(S, read, DESIGN.p, DESIGN.n, UPRIGHT, w)) return F; hfree(F); return 0; }
 // another vehicle to be in (run.h TAKE, SWAP), once its figure is there: ogTake -> the parked car's design, as ogDesign has one (0: it can't be taken: ogWhy), then ogTook; ogSwap: the other one of yours -> 0: there is none; 1: the one you came with, 2: the car. ogKind: which kind you are in
-EX(ogTake) const double* ogTake(Flying* F, int i) { using namespace OG; { AtHome x; if (!F->take(i, NEXT)) return 0; } areset(); double* o = anew<double>(1 + NEXT.n * PART_IN); o[0] = NEXT.n; designRows(NEXT.p, NEXT.n, o + 1); return o; }
+EX(ogTake) const double* ogTake(Flying* F, int i, const double* all) { using namespace OG; { AtHome x; if (!F->take(i, NEXT, all)) return 0; } areset(); double* o = anew<double>(1 + NEXT.n * PART_IN); o[0] = NEXT.n; designRows(NEXT.p, NEXT.n, o + 1); return o; }
+EX(ogStocked) int ogStocked() { return OG::STOCKED; } // (which stock design that is; -1: a car)
 EX(ogTook) void ogTook(Flying* F, int ok) { AtHome x; if (ok) { OG::TAKEN.n = 0; for (int k = 0; k < OG::NEXT.n; k++) OG::TAKEN.push(OG::NEXT.p[k]); } F->took(ok != 0, OG::TAKEN.p); }
 EX(ogSwap) int ogSwap(Flying* F) { return F->swap(OG::DESIGN.p, OG::TAKEN.p) ? 1 + F->lent : 0; }
 EX(ogKind) int ogKind(const Flying* F) { return F->kind; }
-// (tests) whoever is on foot stood beside: 1 the nearest parked car someone can get into, 2 the other vehicle of yours, 3 nothing, 90 m off; 4: that other one stood 14 m ahead of the one you are in -> how many cars are parked
+// (tests) whoever is on foot stood beside: 1 the nearest parked car someone can get into, 2 the other vehicle of yours, 3 nothing, 90 m off; 5 the nearest parked plane, 6 a moored boat; 4: that other one stood 14 m ahead of the one you are in -> how many cars are parked
 EX(ogStand) int ogStand(Flying* F, int by) {
   using namespace game; Street& S = *F->out.street; Walker* w = F->afoot->you; const Head& h = *(const Head*)F->d; if (by == 4 && F->left.d) { Head& o = *(Head*)F->left.d; const V3 to = V(h, x) + rot({0, 0, -14}, {h.qx, h.qy, h.qz, h.qw}); o.xx = to.x; o.xz = to.z; o.xy = V(h, x).y + 1; return S.nP; } if (!w || !by) return S.nP; V3 at = V(h, x), to = at; const auto put = [&] { w->place(to.x, to.z, jatan2(to.x - at.x, to.z - at.z), at.y + 1.5); };
   if (by == 1) { const Parked* q = 0; for (int k = 0; k < S.nP; k++) { const Parked& p = S.P[k]; if (roadcar::spec(S.kinds[(int)p.type]) && (!q || hyp2(p.x - at.x, p.z - at.z) < hyp2(q->x - at.x, q->z - at.z))) q = &p; } if (!q) return -1; at = {q->x, q->y, q->z}; to = {q->x - q->c * 1.9, q->y, q->z + q->s * 1.9}; put(); }
+  if (by == 5 || by == 6) { FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; // (a parked plane, not a glider, a moored boat: from the side there is to stand on)
+    bool found = false; double d; for (int j = 0; j < S.nStand && !found; j++) { const Waits& q = S.stands[j]; if (q.what != by - 5 || q.gone || q.stock == 2 || q.stock == 7) continue; at = {q.x, q.y, q.z}; /* (not every boat lies at a dock) */
+      for (int a = 0; a < 32 && !found; a++) for (double r = 1; r < 25 && !found; r += 0.5) { const V3 p = at + V3{fsin(a * PI / 16) * r, 0, fcos(a * PI / 16) * r}; const At g = made::under(p.x, p.z, at.y + 2.5); if (g.type == T_WATER || ab(g.h - at.y) > 2) continue; if (S.standingBy({p.x, g.h, p.z}, unit(at - p), AT_HAND, false, d) == j && d > 0.8) { to = {p.x, g.h, p.z}; found = true; } } }
+    if (!found) return -2; at.y = to.y; put(); }
   if (by == 2 && F->left.d) { at = V(*(const Head*)F->left.d, x); to = at - V3{3.2, 0, 0}; put(); } if (by == 3) { to = at + V3{90, 0, 0}; put(); } return S.nP;
 }
+EX(ogStands) const double* ogStands(Flying* F, int k) { return stSay(F->out.street, k); } // (tests: what stands about, standing.h)
 EX(ogOther) double* ogOther(Flying* F) { return F->left.d ? &((game::Head*)F->left.d)->xx : 0; } // (tests: where the other one of yours is)
 EX(ogUnder) int ogUnder(const Flying* F) { return F->under(); } // (the loading screen waits for it: the app's; the website's asks World.seatIn)
 EX(ogSettled) int ogSettled(Flying* F) { return F->settled(); } // (its place's files are in, its loading screen is about to go)
