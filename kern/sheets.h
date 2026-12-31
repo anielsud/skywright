@@ -8,6 +8,7 @@
 // was one. What is laid is every square there that is in, whichever way it is drawn: one that turns near is only left out of the pieces, one that turns far is put back, nothing sent but
 // their list. The banks of a joint's squares are one mesh too, laid again in the frame one comes or goes. A square come since is drawn from a mesh of its own till its joint is laid again: once nothing more has come of it for a while, one joint a frame.
 #pragma once
+#include "track.h"
 #include "pen.h"
 #include "squares.h"
 #include "groundShade.h"
@@ -26,7 +27,10 @@ struct Sheets : Kit {
   enum { NEAR_PIC, FAR_PIC, LAND, STRIP = 4, LAND_STRIP, NMI, GROUPS = STRIP }; // (LAND: + these two: the land round a city, in a city's index (squares.h Slot 16): it looks as a place that is no city does, but paved where the land cover says so. What is one mesh is a draw for each of the GROUPS it has)
   struct Banks { u32 mesh, d[GROUPS]; u64 in, now; }; // (in, now: which sides of which squares it has, is to have: 4 bits a square)
   struct Joint { u32 mesh, d[GROUPS], uid[ALL], from[ALL], count[ALL], in, now; u8 sort[ALL]; i32 miss, had, still, owed; u8 live; Banks b; };
-  Feed now, was; One* at; Joint* js; squares::Slot* of; i32 n, ja, jc, jn, jm, laid, first, drawn, tris; u32 kinds, landKinds, mis[NMI], blank, rock; bool paved, mixed; Row<Rim> rims; GroundShade* gs; i32 rimOf, seen, banked; // (banked: how many times a joint's banks have been laid; seen: the count of changes of what is drawn, + 1, that the sides are of)
+  Feed now, was; One* at; Joint* js; squares::Slot* of; i32 n, ja, jc, jn, jm, laid, first, drawn, tris; u32 kinds, landKinds, mis[NMI], blank, rock; bool paved, mixed; Row<Rim> rims; GroundShade* gs;
+  // the race circuit near by (track.h): a mesh a part, what lies flat a draw, what stands on it another; wear: their two materials; shown as far off as the strips are
+  struct Lap { u32 mesh, d[2]; }; const ::Track *track, *lapped; u32 trackPic[3][2], hadPic[3][2], wear[2], dot; Lap* laps; i32 nl; float wore[2];
+  i32 rimOf, seen, banked; // (banked: how many times a joint's banks have been laid; seen: the count of changes of what is drawn, + 1, that the sides are of)
 
   // a place that is no city: its surfaces as its baked roads had them (streets, scene.h): the colour, and how much of which grain (+ 2 the gravel's, + 4 the slabs', + 6 slabs laid one by one)
   // Its tunnels (TUBE, FLOOR, LAMP) are lit as those roads' were, by the day and not from within as New York's are: glow
@@ -146,11 +150,26 @@ struct Sheets : Kit {
       show(J.d[g], on && m); drawn += m > 0;
     }
   }
+  void unlap(bool lost) { if (!lost) for (int k = 0; k < nl; k++) { for (const u32 d : laps[k].d) drop(DRAW, d); drop(MESH, laps[k].mesh); } hfree(laps); laps = 0; nl = 0; lapped = 0; }
+  void lapse(bool on) {
+    namespace P = par::track_low; const ::Track* t = track && track->on && trackPic[0][0] && trackPic[1][0] && trackPic[2][0] ? track : 0; if (t != lapped) { unlap(false); if (t) { laps = (Lap*)halloc((u32)t->n * sizeof(Lap) + 8); memset((void*)laps, 0, (u32)t->n * sizeof(Lap)); nl = t->n; } lapped = t; } if (!t) return;
+    const bool fresh = !wear[0]; if (fresh) { for (int k = 0; k < 2; k++) { wear[k] = mi(mat::track_low); offset(wear[k], k ? -2 : -1.5f, k ? -10 : -6); } /* (over the squares' own strips: -1, -4) */ dot = texture(1, 1, RG8); texels(dot, 1, 1, azero<u8>(4), 2); }
+    const bool pics = fresh || differ((const float*)trackPic, (const float*)hadPic, 6), light = fresh || wore[0] != now.light[0] || wore[1] != now.wet; static const float NIL[4] = {};
+    if (light) global(0, 31, now.light[0], 0, 0, 0);
+    for (const u32 m : wear) { if (pics) { tex(m, P::trackD, trackPic[0][0], trackPic[0][1]); tex(m, P::trackN, trackPic[1][0], trackPic[1][1]); tex(m, P::trackM, trackPic[2][0], trackPic[2][1]); } if (light) { put(m, P::lamp, now.light[0]); put(m, P::wet, now.wet); } if (gs && gs->tex) { tex(m, P::shadeTex, gs->tex, LINEAR | REPEAT); put4(m, P::shadeK, gs->K); } else if (fresh) { tex(m, P::shadeTex, dot, NEAREST); put4(m, P::shadeK, NIL); } }
+    memcpy(hadPic, trackPic, sizeof hadPic); wore[0] = now.light[0]; wore[1] = now.wet; const float far = now.fade[2] + 1 / now.fade[3]; bool made = false;
+    for (int k = 0; k < nl; k++) { Lap& l = laps[k]; if (!l.mesh && !made) { made = true; lap(l, t->part(k), t->b + t->at[k] + sizeof(::Track::Part), far); } for (const u32 d : l.d) if (d) { show(d, on); drawn += on; } } /* (a part a frame) */
+  }
+  void lap(Lap& l, const ::Track::Part& p, const u8* b, float far) {
+    static const Attr A[4] = {{POSITION, 0, U16 | 3, 0, 0, 8}, {CUSTOM0, 1, I8 | 3, 0, 0, 4}, {CUSTOM0 + 1, 2, I16 | 3, 0, 0, 8}, {CUSTOM0 + 2, 3, U8 | 3, NORM, 0, 4}}; const u32 nv = (u32)p.nv; const Buf B[4] = {{b, nv * 8}, {b + nv * 8, nv * 4}, {b + nv * 12, nv * 8}, {b + nv * 20, nv * 4}};
+    const float S = (float)squares::SIDE_M, x = p.a * S, z = p.c * S, up = (float)(p.hi - p.lo) / 2, M[16] = {.01f, 0, 0, 0, 0, .01f, 0, 0, 0, 0, .01f, 0, x - 10, p.lo / 100.f, z - 10, 1}; const Box box = {{S * 50 + 1000, up, S * 50 + 1000}, {S * 50 + 1000, up + 1, S * 50 + 1000}}; const float wb[6] = {x - 10, p.lo / 100.f - 1, z - 10, x + S + 10, p.hi / 100.f + 1, z + S + 10};
+    l.mesh = mesh((int)nv, A, 4, B, 4, b + nv * 24, p.n0 + p.n1, box, 2); How w; w.at = M; for (int k = 0; k < 2; k++) { w.from = k ? (u32)p.n0 : 0; w.count = (u32)(k ? p.n1 : p.n0); if (w.count) { l.d[k] = draw(l.mesh, wear[k], w); within(l.d[k], wb, far); } }
+  }
   // what it keeps of its own, let go of
-  void room() { hfree(gs); gs = 0; for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
+  void room() { hfree(laps); laps = 0; nl = 0; lapped = 0; hfree(gs); gs = 0; for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
   void frame(bool on) {
-    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; }
-    if (of != Q.s || n != m) { if (!lost) { for (int k = 0; k < n; k++) clear(at[k]); for (int j = 0; j < jn * jm; j++) { part(js[j]); unbank(js[j].b); } } room(); seen = 0; at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m;
+    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; unlap(true); wear[0] = wear[1] = 0; }
+    if (of != Q.s || n != m) { if (!lost) { for (int k = 0; k < n; k++) clear(at[k]); for (int j = 0; j < jn * jm; j++) { part(js[j]); unbank(js[j].b); } unlap(false); } room(); seen = 0; at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m;
       ja = cell(Q.a0); jc = cell(Q.c0); jn = m ? cell(Q.a0 + Q.na - 1) - ja + 1 : 0; jm = m ? cell(Q.c0 + Q.nc - 1) - jc + 1 : 0; js = (Joint*)halloc(jn * jm * sizeof(Joint) + 16); memset((void*)js, 0, jn * jm * sizeof(Joint)); }
     if (now.hi[0] && now.far[0] && now.land[0] && now.grain[0] && (now.light[1] || now.grit[0]) && (!(now.light[1] || MAP.has & 16) || (now.gravel[0] && now.slabs[0] && now.shade[0]))) {
       if (!kinds) start(); if (first || differ((const float*)&now, (const float*)&was, sizeof now / 4)) { if (now.light[1] || mixed) rocks(); for (int k = 0; k < NMI; k++) if (mis[k]) look(mis[k], k >= STRIP, k < STRIP && k & 1, now.light[1] || ofLand(k)); was = now; first = 0; }
@@ -163,6 +182,7 @@ struct Sheets : Kit {
         const bool far = D.far && !h->far; auto put = [&](u32 d, bool now_) { if (d) { show(d, on && now_); drawn += now_; } }; put(o.d, !in && !far); put(o.cast, !in && !far); put(o.ds, !in && !far); put(o.df, !in && far); tris += in ? most : squares::trisOf(*h, D.far).part[squares::P_SEA] + (far ? 0 : (int)h->sni / 3);
       }
       for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; if (J.mesh) pieces(j, on); if (J.b.in != J.b.now) banks(j); for (const u32 d : J.b.d) if (d) { show(d, on); drawn++; } }
+      lapse(on);
     }
     end();
   }

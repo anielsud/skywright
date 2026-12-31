@@ -1,0 +1,64 @@
+// Node suite: the race circuit's timed laps and its start's lights (kern/laps.h), stepped by hand along the laps as they are stored (assets/real/nyc/track.bin.gz, kern/track.h Way).
+//   each lap    driven down its middle at an even speed, from before the line round to it: it counts, as that lap and no other, to the hundredth of a second
+//   off it      over the grass and back counts; a corner left out does not, nor does turning back; put somewhere else there is no lap
+//   lights      five reds, one after another, for whoever stands on the grid; then out. Moving off early stops them; nothing happens for one who drives through
+//   drive-…     a robot drives a car round each lap, the ways it doesn't take closed
+//   closed      the ways a lap doesn't take have barriers across them, solid, none of them on the lap
+//   the screen  the page's times among the teams', the quickest first
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+export const nodeSuite = { files: ['kern/laps.h', 'kern/track.h', 'kern/raceway.h', 'assets/real/nyc/track.bin.gz', 'tools/test/laps.js'], headless: true };
+export const cases = () => [{ id: 'laps', world: 'nyc', cost: 4 }, ...[['full', 'veyron'], ['short', 'goblin'], ['rally', 'koenig']].map(([lap, car], k) => ({ id: `drive-${lap}`, world: 'nyc', cost: 30, drive: k, car }))];
+const NAMES = ['the Grand Prix lap', 'the short lap', 'the rallycross lap'], DONE = 2, DROPPED = 4, RED = 8, GO = 16, EARLY = 32, BACKWARDS = 64;
+export function ways() {
+  const b = gunzipSync(readFileSync(new URL('../../assets/real/nyc/track.bin.gz', import.meta.url))); let q = 8; for (let k = b.readUInt32LE(4); k > 0; k--) q += 28 + b.readInt32LE(q + 4) * 24 + (((b.readInt32LE(q + 8) + b.readInt32LE(q + 12)) * 2 + 3) & ~3); q += 4 + b.readUInt32LE(q) * 20; const o = [];
+  for (let k = 0; k < 3; k++) { const n = b.readUInt32LE(q), length = b.readFloatLE(q + 4), half = b.readFloatLE(q + 8); q += 12; const p = Array.from({ length: n }, (_, i) => [0, 4, 8].map((e) => b.readFloatLE(q + i * 12 + e))); q += n * 12; o.push({ n, length, half, p }); }
+  return { ways: o, whole: q === b.length };
+}
+// a car driven round lap k by a robot that looks ahead along its middle and brakes for its bends, the other ways closed: it gets round, on the road, whole, and the lap counts
+async function driven(k, car) {
+  const THREE = await import('three'), { worldAt, settle } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), { WorldK } = await import('../../src/worldK.js'), { E } = WorldK.of(W), { Aircraft, REALISM } = await import('../../src/aircraft.js'), { carDesign } = await import('../../src/roadCar.js'), { ROAD_CARS } = await import('../../src/vehicleParts.js');
+  const l = ways().ways[k], L = l.length, DT = 1 / 60, o = ROAD_CARS[car], mu = (o.grip || 0.8) * 9.81 * 0.55 * (k === 2 ? 0.55 : 1), wheels = (() => { for (let y = 0; y < 32; y++) { const p = E.rcOne(y) >>> 0; if (!p) continue; const v = Float64Array.from(new Float64Array(E.memory.buffer, p, 52)), b = new Uint8Array(E.memory.buffer); let t = ''; for (let i = E.rcNames(y) >>> 0; b[i]; i++) t += String.fromCharCode(b[i]); if (t === car) return [v[5], Array.from({ length: v[6] }, (_, i) => [...v.subarray(7 + i * 5, 12 + i * 5)])]; } return []; })();
+  const at = (s) => { const u = (((s % L) + L) % L) / L * (l.n - 1), i = Math.min(l.n - 2, Math.floor(u)), f = u - i, a = l.p[i], c = l.p[i + 1]; return { x: a[0] + (c[0] - a[0]) * f, y: a[1] + (c[1] - a[1]) * f, z: a[2] + (c[2] - a[2]) * f }; }, turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const N = Math.round(L / 4), v = Array.from({ length: N }, (_, i) => { const a = at(i * 4 - 8), b = at(i * 4), c = at(i * 4 + 8); return Math.min(o.vmax, Math.sqrt(mu / Math.max(1e-4, Math.abs(turn(Math.atan2(c.z - b.z, c.x - b.x) - Math.atan2(b.z - a.z, b.x - a.x))) / 8))); }); for (let r = 0; r < 2; r++) for (let i = N - 1; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[(i + 1) % N] ** 2 + 2 * mu * 0.5 * 4));
+  E.rwShut(k); const p = at(-60), g = at(-55); settle(W, p.x, p.z); const ac = new Aircraft(carDesign(car, ...wheels), REALISM.pilot); ac.spawn(env, new THREE.Vector3(p.x, p.y + 0.3, p.z), Math.atan2(-(g.x - p.x), -(g.z - p.z))); ac.engineRunning = true;
+  const parts = () => ac.parts.filter((q) => q.alive).length, had = parts(), f = new THREE.Vector3(); let q = -60, t = 0, off = 0, offAt = 0, told = 0, last = null, sec = -1, end = 'out of time';
+  for (; t < 330; t += DT) {
+    let by = Infinity, on = q; for (let u = q - 4; u < q + 16; u += 0.5) { const e = at(u), d = Math.hypot(e.x - ac.x.x, e.z - ac.x.z); if (d < by) { by = d; on = u; } } q = on; if (by > off) { off = by; offAt = q; } if (Math.floor(t) > sec) { sec = Math.floor(t); settle(W, ac.x.x, ac.x.z); }
+    const sp = Math.hypot(ac.v.x, ac.v.z), m = at(q + 4 + sp * 0.35), lim = v[Math.floor((((q + sp * 0.12) % L) + L) % L / 4) % N]; f.set(0, 0, -1).applyQuaternion(ac.q); const e = turn(Math.atan2(m.z - ac.x.z, m.x - ac.x.x) - Math.atan2(f.z, f.x));
+    ac.setControls({ pitch: 0, roll: Math.max(-1, Math.min(1, e * (2 + sp * 0.05))), yaw: 0, throttle: sp < lim ? 1 : 0, rev: 0, hand: 0 }); ac.brake = sp > lim + 1 ? 1 : 0; ac.step(DT, env); ac.events.length = 0;
+    const r = new Float64Array(E.memory.buffer, E.rwLap(ac.x.x, ac.x.y, ac.x.z, ac.v.x, ac.v.z, f.x, f.z, DT, 0) >>> 0, 7); told |= r[0]; if (r[0] & DONE) { last = [r[5], r[6]]; end = 'round'; break; } if (ac.dead || by > 60) { end = ac.dead ? 'wrecked' : 'lost'; break; }
+  }
+  E.rwShut(-1); return [{ name: `${NAMES[k]}: a ${car} drives round it, and it counts`, ok: end === 'round' && last[0] === k && !(told & (DROPPED | BACKWARDS)) && off < l.half + 1 && parts() === had, why: `${end} at ${q.toFixed(0)} of ${L.toFixed(0)} m, ${t.toFixed(0)} s, lap ${last}, ${off.toFixed(1)} m off the middle at ${offAt.toFixed(0)}, lost ${had - parts()} parts, told ${told}` }];
+}
+export async function runCase(c) {
+  if (c?.car) return driven(c.drive, c.car);
+  const out = [], add = (name, yes, why = '') => out.push({ name, ok: !!yes, why: String(why) }), { ways: L, whole } = ways(); add('the laps are stored whole, each closed', whole && L.every((l) => Math.hypot(l.p[0][0] - l.p.at(-1)[0], l.p[0][2] - l.p.at(-1)[2]) < 0.1), L.map((l) => `${l.length.toFixed(0)} m`));
+  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), { WorldK } = await import('../../src/worldK.js'), { E } = WorldK.of(W), DT = 1 / 60, V = 50;
+  const at = (l, s) => { const u = (((s % l.length) + l.length) % l.length) / l.length * (l.n - 1), k = Math.min(l.n - 2, Math.floor(u)), f = u - k, a = l.p[k], c = l.p[k + 1], d = Math.hypot(c[0] - a[0], c[2] - a[2]); return { x: a[0] + (c[0] - a[0]) * f, y: a[1] + (c[1] - a[1]) * f, z: a[2] + (c[2] - a[2]) * f, fx: (c[0] - a[0]) / d, fz: (c[2] - a[2]) / d }; };
+  const step = (p, v = V, dt = DT, chance = 0) => { const o = new Float64Array(E.memory.buffer, E.rwLap(p.x, p.y, p.z, p.fx * v, p.fz * v, p.fx, p.fz, dt, chance) >>> 0, 7); return { told: o[0], reds: o[1], run: o[2], t: o[3], no: o[4], which: o[5], last: o[6] }; }, gone = () => step(at(L[0], 0), 0, -1);
+  // from metre a to b of lap l at V; side(s): metres to the right of the middle -> all that was told, and the last state
+  const drive = (l, a, b, side = () => 0, back = 1) => { let told = 0, r = null; for (let s = a; back > 0 ? s <= b : s >= b; s += V * DT * back) { const p = at(l, s), e = side(s); p.x -= p.fz * e; p.z += p.fx * e; p.fx *= back; p.fz *= back; r = step(p); told |= r.told; } return { ...r, told }; };
+  L.forEach((l, k) => { gone(); const r = drive(l, -60, l.length + 5), want = l.length / V; add(`${NAMES[k]} counts, as itself`, r.told & DONE && !(r.told & (DROPPED | BACKWARDS)) && r.which === k && Math.abs(r.last - want) < 0.02 && r.run, `${NAMES[r.which]}, ${r.last?.toFixed(3)} s for ${want.toFixed(3)}; told ${r.told}`); });
+  const l = L[0]; { gone(); const r = drive(l, -60, l.length + 5, (s) => (s > 900 && s < 1000 ? 25 : 0)); add('over the grass and back on the road still counts', r.told & DONE && !(r.told & DROPPED), `told ${r.told}`); }
+  { gone(); let told = drive(l, -60, 500).told; const a = at(l, 500), c = at(l, 2600), d = Math.hypot(c.x - a.x, c.z - a.z), n = Math.ceil(d / (V * DT)); for (let i = 1; i < n; i++) told |= step({ x: a.x + (c.x - a.x) * i / n, y: a.y + (c.y - a.y) * i / n, z: a.z + (c.z - a.z) * i / n, fx: (c.x - a.x) / d, fz: (c.z - a.z) / d }).told; told |= drive(l, 2600, l.length + 5).told; add('a short cut does not count', !(told & DONE) && told & DROPPED, `told ${told}, over ${d.toFixed(0)} m`); }
+  { gone(); drive(l, -60, 700); const r = drive(l, 700, 550, undefined, -1); add('the wrong way round is said', r.told & BACKWARDS, `told ${r.told}, ${JSON.stringify(r)}`); }
+  { gone(); drive(l, -60, 700); const r = step(at(l, 2000)); add('put somewhere else there is no lap', !r.run && !r.told, JSON.stringify(r)); }
+  { gone(); const g = new Float64Array(E.memory.buffer, E.rwGrid(0) >>> 0, 4), p = { x: g[0], y: g[1], z: g[2], fx: -Math.sin(g[3]), fz: -Math.cos(g[3]) }, seen = []; let told = 0, when = 0; for (let t = 0; t < 12; t += DT) { const r = step(p, 0, DT, 0.5); told |= r.told; if (r.told & RED) seen.push(r.reds); if (r.told & GO) when = t; }
+    const gap = Math.min(...L.map((q) => Math.min(...q.p.map((e) => Math.hypot(e[0] - p.x, e[2] - p.z))))); add('five reds on the grid, then they go out, once', seen.join() === '1,2,3,4,5' && told & GO && !(told & EARLY) && when > 5 && when < 9 && gap < 8, `reds ${seen}, out after ${when.toFixed(1)} s, ${gap.toFixed(1)} m off the middle`);
+    gone(); told = 0; for (let t = 0; t < 4; t += DT) told |= step(p, 0).told; for (let t = 0; t < 6; t += DT) { const q = { ...p, x: p.x + p.fx * t, z: p.z + p.fz * t }; told |= step(q, t < 5 ? 1.5 : 0).told; } add('moving off too early stops them', told & EARLY && !(told & GO), `told ${told}`); }
+  { gone(); const r = drive(l, -300, -20); add('nothing for one who drives through', !(r.told & (RED | GO)), `told ${r.told}`); }
+  { const b = new TextEncoder().encode('0\t125.5\tBugatti Veyron\n0\t300.25\tDune Buggy\n0\t125.5\n1\t80\tmini\n\0'), m = E.halloc(b.length) >>> 0; new Uint8Array(E.memory.buffer, m, b.length).set(b); const rows = (k) => { const o = new Float64Array(E.memory.buffer, E.rwTimes(m, k) >>> 0, 62); return { n: o[0], best: o[1], R: Array.from({ length: o[0] }, (_, i) => [...o.slice(2 + i * 3, 5 + i * 3)]) }; }, a = rows(0), c = rows(2); E.hfree(m);
+    add('your times stand among the teams\', the quickest first', a.n === 12 && a.best === 125.5 && a.R.filter((r) => r[0] < 0).map((r) => r[1]).join() === '125.5,300.25' && a.R.every((r, i) => r[2] === i + 1 && (!i || r[1] >= a.R[i - 1][1])) && a.R[11][0] < 0 && c.n === 10 && Number.isNaN(c.best), JSON.stringify([a, c.n])); }
+  // the ways a lap doesn't take: a row of barriers across each where it parts from the lap and comes back, clear of the lap, solid; none without a lap chosen
+  const far = (l, x, z) => { let by = Infinity; for (let k = 0; k < l.n - 1; k++) { const a = l.p[k], c = l.p[k + 1], dx = c[0] - a[0], dz = c[2] - a[2], u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz))); by = Math.min(by, Math.hypot(x - a[0] - dx * u, z - a[2] - dz * u)); } return by; };
+  for (let k = 0; k < 3; k++) {
+    const n = E.rwShut(k), g = new Float64Array(E.memory.buffer, E.rwGates() >>> 0, n * 7).slice(), G = Array.from({ length: n }, (_, i) => g.subarray(i * 7, i * 7 + 7)), blocks = G.filter((q) => q[5] === 0), arrows = G.length - blocks.length, own = L[k], open = [];
+    const near = Math.min(...blocks.flatMap((q) => [-1, 0, 1].map((e) => far(own, q[0] + q[3] * e, q[2] + q[4] * e)))) - own.half; // (from the lap's edge to the nearest end of one)
+    L.forEach((o, j) => { if (j === k) return; let run = false, first = 0; for (let i = 0; i < o.n; i++) { const p = o.p[i], off = far(own, p[0], p[2]) > o.half + own.half + 1.2; if (off && !run) first = i; if (run && !off) for (const e of [first, i - 1]) if (!blocks.some((q) => Math.hypot(q[0] - o.p[e][0], q[2] - o.p[e][2]) < 11)) open.push([j, e]); run = off; } });
+    if (process.env.SHOW) console.log(NAMES[k], n, 'near', near.toFixed(2), JSON.stringify(G.filter((q, i) => q[5] || !i || G[i - 1][5] || Math.hypot(q[0] - G[i - 1][0], q[2] - G[i - 1][2]) > 3).map((q) => q.map((v) => +v.toFixed(2)))));
+    add(`${NAMES[k]}: the other ways are closed, clear of it`, blocks.length >= 12 && arrows >= 3 && near > 0.3 && !open.length && blocks.every((q) => q[6] === 1), `${blocks.length} barriers, ${arrows} arrows, ${near.toFixed(2)} m from its edge, open: ${JSON.stringify(open)}`);
+  }
+  add('and all are open to one who has chosen none', E.rwShut(-1) === 0);
+  return out;
+}

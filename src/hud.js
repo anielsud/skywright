@@ -1,6 +1,7 @@
 // Heads-up display (DOM + small canvases). The page's side: what it shows is worked out by the game (kern/readouts.h) and read from the link's packet; here the words, the elements and
 // the drawing. toast(), center() and station() are told what to say by who calls them.
 import { link } from './link.js';
+import { lapTime } from './page/words.js';
 
 // readouts.h's units: 0 metric, 1 road units (cars, unless metric: mph / km/h stay km/h), 2 imperial
 const UNITS = [{ spdU: 'km/h', altU: 'm', vsU: 'm/s', tempU: '°C' }, { spdU: 'mph', altU: 'ft', vsU: 'fpm', tempU: '°F' }, { spdU: 'kt', altU: 'ft', vsU: 'fpm', tempU: '°F' }];
@@ -117,6 +118,7 @@ export class HUD {
   }
   missionLine(R) {
     if (R.mission === 1) return R.mDone ? `Finished! ${fixed(R.mTime, 1)} s` : `Ring ${R.mIdx + 1}/${RINGS} · ${fixed(R.mTime, 1)} s`;
+    if (R.mission === 3) return `${lapTime(R.mTime * 100, 1)}${R.mBest ? ` · best ${lapTime(R.mBest)}` : ''}`; /* (at the race track) */
     if (R.mission !== 2) return '';
     return R.mDone ? `Score: ${R.mScore}` : R.mDown ? `Touchdown ${fixed(R.mVs, 1)} m/s — now stop!` : `Land on runway ${String.fromCharCode(...R.rwy.filter((c) => c))} · aim for the big white blocks`;
   }

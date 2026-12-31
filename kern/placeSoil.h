@@ -36,7 +36,7 @@ static void soilFor(const Making& m, Soil& s) {
   const nature::PlaceData& P = *m.data; const nature::Spot& at = P.spot; double (*g)[4] = s.ground; const auto &hi_ = P.land.hi, &far_ = P.land.far; rockOf(P.id, s); double sun[3]; P.sunAt(sun); put4(g[G_SUN], sun[0], sun[1], sun[2], 0);
   put4(g[G_CLIFF], at.cliff[0], at.cliff[1], at.cliff[2], g[G_LAYERS][3] ? 0 : at.cliff[3]); put4(g[G_HI], hi_.x0, hi_.z0, 1 / hi_.size, 0); put4(g[G_GAIN], at.satGain, at.deshade, at.detail, 0); put4(s.far, far_.x0, far_.z0, 1 / far_.size, nature::PlaceData::BAND / far_.size);
   if (at.city) put4(s.cover, m.cx, m.cz, 1 / m.cSize, 0); const double t = m.st, d = m.size / (m.shade.SR - 1); put4(s.tile, -m.half - t / 2, -m.half - t / 2, m.size + t, 1); put4(s.shade, -m.half - d / 2, -m.half - d / 2, m.size + d, 0);
-  static const struct { const char* id; int region, folk; } WHERE[] = {{"nyc", soil::AMERICAN, 1}, {"lauterbrunnen", soil::SWISS, 2}, {"canyon", soil::AMERICAN, 0}, {"islands", soil::FRENCH, 3}}; for (const auto& w : WHERE) if (called(P.id, w.id)) { s.region = w.region; s.folk = w.folk; } s.city = at.city; s.desert = at.desert;
+  static const struct { const char* id; int region, folk; } WHERE[] = {{"nyc", soil::AMERICAN, 1}, {"lauterbrunnen", soil::SWISS, 2}, {"canyon", soil::AMERICAN, 0}, {"islands", soil::FRENCH, 3}}; for (const auto& w : WHERE) if (called(P.id, w.id)) { s.region = w.region; s.folk = w.folk; } s.city = at.city; s.desert = at.desert; s.track = at.city ? (double)(uptr)&m.data->more->track : 0;
 }
 }
 // s, as it is now, of the World whose place this is. told: whether the World is to be seen, the picture's height, how many of its pixels are one of the page's,

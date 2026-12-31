@@ -4,6 +4,7 @@
 //   LOOKS    what a thing wears: a program, its numbers by day and by night, its picture; glowing things that are only there at night burn (stood.h Burn)
 //   far off  a park isn't drawn past `hide`; the statue has three forms, each from so far to so far (the core keeps to that)
 //   moves    the parachute, the windsocks and the rings are placed anew each frame, from the struct that says where they are
+//   the race circuit  what stands by it (trackside.h), with New York's landmarks
 //   vehicles the launch stand and the moored boats wear vehicles' paint: the page's (src/gfx/layers/sites.js)
 #pragma once
 #include "stood.h"
@@ -12,8 +13,8 @@
 namespace game { namespace sited {
 // what goes round of the landmarks: a wheel (its hub, its axle, which way it goes across, its rim) and its cars, a train on its track (run: where it is every `apart` m; clock: how far along it is every `step` s)
 struct Turning { i32 item, kind, k; }; struct Wheel { double hub[3], axle[2], along[2], rim; }; struct Rails { Row<float> run, clock; double at[3], apart, step; }; enum : i32 { WHEEL_, CAR_, TRAIN_ };
-struct Sited : Stood { double O[3], hide; void* from; sites::Site* slab; u32 made; i32 slabItem; u32 deck, net; Row<double> at; Row<Turning> turning; Wheel wheel; Rails rails; Row<u32> fans, wears; float litWas; }; // (from: the parks or the race; slab: as drawn, which time it was built; at: what stands where, for what moves; fans: the drawables of a park's spectators, wears: what each of their figures does)
-enum : int { EARTH, PAINT, BOARDS_, LAMPS_, POOL, DECK, STEEL, NET, EDGE, LIGHT, SOCKS, STATUE, FLAME, CABLEWAY, WALLS, SHOWN_, BRIGHT, NEON, L_NIGHT, L_SMALL, RINGS_ };
+struct Sited : Stood { double O[3], hide; void* from; sites::Site* slab; u32 made; i32 slabItem; u32 deck, net; Row<double> at; Row<Turning> turning; Wheel wheel; Rails rails; Row<u32> fans, wears; float litWas; i32 shown, reds; };  // (from: the parks, the race or the race circuit's track; slab: as drawn, which time it was built; at: what stands where, for what moves; shown, reds: which of the race circuit's times are on its screen; the first of its start lights' items, -1: none; fans: the drawables of a park's spectators, wears: what each of their figures does)
+enum : int { EARTH, PAINT, BOARDS_, LAMPS_, POOL, DECK, STEEL, NET, EDGE, LIGHT, SOCKS, STATUE, FLAME, CABLEWAY, WALLS, SHOWN_, BRIGHT, NEON, L_NIGHT, L_SMALL, NETTING, SCREEN_, START_, CARDS_, RINGS_ };
 // rgb: its own colour; glow: the light it gives, k[0] times by day, k[1] by night (a glowing or a clear one: how much of it there is); own: colours a corner of its own
 struct Look { i32 skin; u32 rgb; float metal, rough; u32 glow; float k[2], slope, steps; bool own; };
 static const Look LOOKS[] = {
@@ -22,7 +23,8 @@ static const Look LOOKS[] = {
   {SK_STD, 0xffffff, 0.05f, 0.85f, 0, {0, 0}, 0, 0, false}, {SK_VCOL, 0xffffff, 0.3f, 0.6f, 0, {0, 0}, 0, 0, true}, {SK_MASK, 0x2a2c2e, 0, 0.9f, 0, {0, 0}, 0, 0, false},
   {SK_GLOWING, 0xffffff, 0, 0.3f, 0xffffff, {0.2f, 0.8f}, 0, 0, true}, {SK_GLOW, 1, 0, 0, 0, {0, 0.5f}, -4, -8, false}, {SK_VCOL, 0xffffff, 0, 0.8f, 0, {0, 0}, 0, 0, true},
   {SK_GLOWING, 0xffffff, 0.06f, 0.66f, 0xffffff, {0, 0.9f}, 0, 0, true}, {SK_STRUCT, 0xd8a640, 0.85f, 0.28f, 0xffb040, {0.15f, 3}, 0, 0, false}, {SK_LINE, 0x1a1a1a, 0, 0.8f, 0, {0, 0}, 0, 0, false},
-  {SK_BLD, 0xffffff}, {SK_GLOWING, 0xffffff, 0.05f, 0.7f, 0xffffff, {0, 0.22f}, 0, 0, true}, {SK_GLOWING, 0xffffff, 0.1f, 0.6f, 0xffffff, {0, 0.55f}, 0, 0, true}, {SK_GLOWING, 0xffffff, 0, 0.5f, 0xffffff, {0.05f, 2.2f}, 0, 0, true}, {SK_LAMP, 0}, {SK_LAMP, 1}, {SK_STRUCT, 0xffb020, 0.2f, 0.4f, 0xff8a00, {0, 0}, 0, 0, false}};
+  {SK_BLD, 0xffffff}, {SK_GLOWING, 0xffffff, 0.05f, 0.7f, 0xffffff, {0, 0.22f}, 0, 0, true}, {SK_GLOWING, 0xffffff, 0.1f, 0.6f, 0xffffff, {0, 0.55f}, 0, 0, true}, {SK_GLOWING, 0xffffff, 0, 0.5f, 0xffffff, {0.05f, 2.2f}, 0, 0, true}, {SK_LAMP, 0}, {SK_LAMP, 1},
+  {SK_BLEND, 0xffffff, 0.3f, 0.5f, 0, {0, 0}, 0, 0, false}, {SK_STD, 0x101010, 0, 0.35f, 0xffffff, {0.85f, 1.1f}, 0, 0, false}, {SK_GLOWING, 0xffffff, 0, 0.3f, 0xffffff, {0.9f, 1.3f}, 0, 0, true}, {SK_GLOWING, 0xffffff, 0, 0.85f, 0xffffff, {0, 0.45f}, 0, 0, true}, {SK_STRUCT, 0xffb020, 0.2f, 0.4f, 0xff8a00, {0, 0}, 0, 0, false}};
 static constexpr float POOLS[2][3] = {{1, 0.92f, 0.75f}, {1, 0.94f, 0.8f}}; // (the floodlights' light on the ground, in a park, on a deck)
 static constexpr u32 PASSED[2] = {0x40ff80, 0x20c060}; // (a ring flown through)
 static constexpr double PIT = 110; // (m: a paddock's finer things are drawn from no further off)
@@ -33,14 +35,14 @@ static bool night(const Sited& T) { const WeatherNums* w = stood::sky(T); return
 static double floodlit(const Sited& T) { const WeatherNums* w = stood::sky(T); return w ? hi(0, lo(1, (w->lightsK - 0.3) / 0.35)) : 0; } // (in the last of the dusk, with the towers' crowns)
 static void row(const Sited& T, int look, float* q) {
   memset(q, 0, WORDS * 4); const Race::Ring* r = 0; if (look > RINGS_) { r = ((const Race*)T.from)->ring + (look - RINGS_ - 1); look = RINGS_; } const Look& L = LOOKS[look]; const Soil& s = *T.of;
-  if (L.skin == SK_BLD) { stood::walls(T, 1, stood::tier(T), q); return; } const bool dark = night(T); const double lit = look <= PAINT || look == STATUE || look == FLAME || (look >= SHOWN_ && look <= NEON) ? L.k[0] + (L.k[1] - L.k[0]) * floodlit(T) : r ? r->glow : L.k[dark];
+  if (L.skin == SK_BLD) { stood::walls(T, 1, stood::tier(T), q); return; } const bool dark = night(T); const double lit = look <= PAINT || look == STATUE || look == FLAME || (look >= SHOWN_ && look <= NEON) || look == CARDS_ ? L.k[0] + (L.k[1] - L.k[0]) * floodlit(T) : r ? r->glow : L.k[dark];
   if (L.skin == SK_LAMP) { const WeatherNums* w = stood::sky(T); q[0] = (float)(LAMP_M * T.S->out.pts / (L.rgb ? 3 : 1)); q[1] = 1; q[2] = w ? (float)w->lights : 0; q[4] = (float)(s.high / 2); q[5] = (float)s.ratio; q[8] = q[9] = q[10] = 3; stood::picture(q, 0, T.S->pic(pic::glow), T.S->read(pic::glow)); return; }
   if (L.skin == SK_GLOW) { q[2] = (float)lit; q[3] = 1; memcpy(q + 4, POOLS[L.rgb], 12); q[STATE + 3] = L.slope; q[STATE + 4] = L.steps; stood::picture(q, 0, T.S->pic(pic::glow), T.S->read(pic::glow)); return; }
   if (L.skin == SK_LINE) { q[0] = q[1] = q[2] = 1; q[3] = L.rough; stood::rgb(q + 4, L.rgb); q[7] = 1; return; }
   stood::rgb(q, r && r->passed ? PASSED[0] : L.rgb); if (L.glow) { float e[3]; stood::rgb(e, r && r->passed ? PASSED[1] : L.glow); for (int c = 0; c < 3; c++) q[4 + c] = (float)(e[c] * lit); }
-  if (L.skin != SK_STD && L.skin != SK_MASK) { q[3] = L.metal; q[7] = L.rough; return; }
-  q[3] = 1; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[16] = look == BOARDS_ ? 1.f : look == EARTH ? 2.f : 0.f; q[20] = q[21] = q[24] = q[25] = 1; q[26] = L.own;  float* z = q + STATE; z[1] = z[2] = 1; z[3] = L.slope; z[4] = L.steps; z[5] = look == NET ? 0.5f : 0;
-  const u32 how = MIPS | aniso(lo(3, T.S->sharp())); if (look == DECK) stood::picture(q, 0, T.deck, how); else if (look == NET) stood::picture(q, 0, T.net, MIPS | REPEAT); else { const int p = look == EARTH ? (int)pic::dirt : T.which; const u32 id = T.S->pic(p), h = T.S->read(p); stood::picture(q, 0, id, h); if (look == BOARDS_) stood::picture(q, 2, id, h); }
+  if (L.skin != SK_STD && L.skin != SK_MASK && L.skin != SK_BLEND) { q[3] = L.metal; q[7] = L.rough; return; }
+  q[3] = 1; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[16] = look == BOARDS_ || look == SCREEN_ ? 1.f : look == EARTH ? 2.f : 0.f; q[20] = q[21] = q[24] = q[25] = 1; q[26] = L.own;  float* z = q + STATE; z[1] = z[2] = 1; z[3] = L.slope; z[4] = L.steps; z[5] = look == NET ? 0.5f : 0; if (look == NETTING) { z[0] = 2; z[1] = 0; }
+  const u32 how = MIPS | aniso(lo(3, T.S->sharp())); if (look == DECK) stood::picture(q, 0, T.deck, how); else if (look == NET || look == NETTING) stood::picture(q, 0, T.net, MIPS | REPEAT | (look == NETTING ? how : 0)); else if (look == SCREEN_) { stood::picture(q, 0, T.deck, how); stood::picture(q, 2, T.deck, how); } else { const int p = look == EARTH ? (int)pic::dirt : T.which; const u32 id = T.S->pic(p), h = T.S->read(p); stood::picture(q, 0, id, h); if (look == BOARDS_) stood::picture(q, 2, id, h); }
 }
 static int wear(Sited& T, int look) { for (int k = 0; k < T.looks.n; k++) if (T.looks.p[k] == look) return k; T.looks.push(look); T.skins.push(LOOKS[look > RINGS_ ? (int)RINGS_ : look].skin); row(T, look, T.bank() + (T.skins.n - 1) * WORDS); return T.skins.n - 1; }
 
@@ -68,7 +70,7 @@ static Box boxed(const float* p, int n) { double b[6] = {INF, INF, INF, -INF, -I
 // a mesh where it stands, in whichever way its look is drawn; stays: kept to its box in the world (what moves has only its own)
 static int stand(Sited& T, int look, const Lists& s, const float* m, bool stays = true) {
   const Look& L = LOOKS[look > RINGS_ ? (int)RINGS_ : look]; const int skin = wear(T, look); int i;
-  if (L.skin == SK_STD || L.skin == SK_MASK) { Lists q = s; q.box = boxed(s.pos, s.n); if (!L.own) q.col = 0; i = T.single(skin, q, m, false); }
+  if (L.skin == SK_STD || L.skin == SK_MASK || L.skin == SK_BLEND) { Lists q = s; q.box = boxed(s.pos, s.n); if (!L.own) q.col = 0; i = T.single(skin, q, m, false); }
   else if (L.skin == SK_GLOW) { float* c = anew<float>(s.n * 3); for (int k = 0; k < s.n * 3; k++) c[k] = 1; Lists q = s; q.nor = c; i = T.built(skin, q, s.uv, 1, 4, m, {(double)build::THROUGH, 4, 0, -1}); T.burning.push({i, skin}); }
   else { float* c = 0; if (L.own) { c = anew<float>(s.n * 4); for (int k = 0; k < s.n; k++) { memcpy(c + k * 4, s.col + k * 3, 12); c[k * 4 + 3] = L.metal; } } i = T.built(skin, s, c, c ? 2 : 0, 4, m, {-1, -1, 0, -1}); }
   if (stays) { float b[6]; about(s.pos, s.n, m, b); T.band(i, b, 0, 0); } return i;
@@ -99,19 +101,28 @@ static void facing(float* m, V3 p, V3 to, double k) {
 // A park's spectators (tools/people/fans.mjs the figures and their one movement, tools/models/parks/kit.mjs seated who sits where): a block of a stand is a drawable a figure, each from so far to so far off its box, by
 // the picture's quality. Their row is the city's people's (throng.h; gfx/materials/crowd_low.mat): somebody walking nowhere, whose walk is that movement. So nothing is done for them in a frame.
 static constexpr float FANS_NEAR[4] = {0, 14, 32, 55}, FANS_FAR[4] = {38, 60, 110, 170}; // (m: within the first the finest figure, from the second on the plainest)
-static void fans(Sited& T, const sites::Park& P0, const float* at, int n) {
-  using models::in; using models::num; using models::take; const models::Text F = models::STORE->fans; const int frames = (int)num(F, "frames"), tier = stood::tier(T); if (!n || !frames) return; const float NEAR = FANS_NEAR[tier], FAR = FANS_FAR[tier]; u32 ms[3] = {}, tx[3] = {};
+struct Figures { u32 ms[3], tx[3]; int frames; bool on; };
+static void figures(Sited& T, Figures& G, bool fine) {
+  using models::in; using models::num; using models::take; memset(&G, 0, sizeof G); if (!models::here()) return; const models::Text F = models::STORE->fans; const int frames = G.frames = (int)num(F, "frames"); if (!frames) return; u32 *ms = G.ms, *tx = G.tx;
   models::list(in(F, "levels"), [&](int l, models::Text L) {
-    if (l > 2 || (!l && !NEAR)) return; const int nv = (int)num(L, "verts"); int ni, nm, np, nn; const u16* ix = take<u16>(in(L, "index"), ni); const u8* M = take<u8>(in(L, "mat"), nm); const i16* P = (const i16*)take<u16>(in(L, "pos"), np); const i8* N = take<i8>(in(L, "nor"), nn); if (!ix || nm != nv || np != nv * frames * 3 || nn != np) return;
+    if (l > 2 || (!l && !fine)) return; const int nv = (int)num(L, "verts"); int ni, nm, np, nn; const u16* ix = take<u16>(in(L, "index"), ni); const u8* M = take<u8>(in(L, "mat"), nm); const i16* P = (const i16*)take<u16>(in(L, "pos"), np); const i8* N = take<i8>(in(L, "nor"), nn); if (!ix || nm != nv || np != nv * frames * 3 || nn != np) return;
     float *V = anew<float>(nv * 3), *W = anew<float>(nv), *X = anew<float>(nv * frames * 8); for (int i = 0; i < nv; i++) { for (int e = 0; e < 3; e++) V[i * 3 + e] = P[(i * 3 + e) * frames] / 16384.f; W[i] = M[i]; } for (int f = 0; f < frames; f++) for (int i = 0; i < nv; i++) { float* x = X + (f * nv + i) * 8; x[3] = x[7] = 0; for (int e = 0; e < 3; e++) { const int q = (i * 3 + e) * frames + f; x[e] = P[q] / 16384.f; x[4 + e] = N[q] / 127.f; } }
     static const Attr A[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32, 0, 0, 4}}; const Buf B[2] = {{V, (u32)nv * 12}, {W, (u32)nv * 4}}; ms[l] = T.mesh(nv, A, 2, B, 2, ix, ni, {{0, 0.5f, 0}, {1, 1, 1}});
     tx[l] = T.texture(nv * 2, frames, RGBA32F); T.texels(tx[l], nv * 2, frames, X, (u32)(nv * frames) * 32);
   });
+  G.on = ms[1] && ms[2];
+}
+// k of them, a row each (R), in the box b: the finest figure to `fine` m off it, the next to `plain`, the last to `far` (0: however far)
+static void seated(Sited& T, const Figures& G, const float* R, int k, const float* b, float fine, float plain, float far) {
+  for (int l = 0; l < 3; l++) { if (!G.ms[l]) continue; const u32 i = T.mi(mat::crowd_low); Kit::tex(i, cl::vat, G.tx[l], NEAREST); Kit::put(i, cl::vatK, 1, (float)G.frames, 0, 0); Kit::put(i, cl::reach, 1e6f); Kit::put(i, cl::lit, 0); T.wears.push(i); /* (its own: it has the block's rows) */ Kit::How h; h.cast = l < 2; Many m = {}; m.d = T.draw(G.ms[l], i, h); m.fill(T, R, k, 0, 0, boxOf(b), 4, cl::sgInstances); Kit::band(m.d, b, l == 2 ? far : l ? plain : fine, l == 2 ? plain : l ? fine : 0); T.fans.push(m.d); }
+}
+static void fans(Sited& T, const sites::Park& P0, const float* at, int n) {
+  using models::in; using models::num; const int tier = stood::tier(T); if (!n) return; const float NEAR = FANS_NEAR[tier], FAR = FANS_FAR[tier]; Figures G; figures(T, G, NEAR > 0); if (!G.on) return;
   int from = 0; T.litWas = 0; models::list(in(P0.model, "blocks"), [&](int, models::Text t) {
     const int k = (int)num(t, 0.); if (k <= 0 || from + k > n) return; float *R = anew<float>(k * 16), b[6] = {1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f};
     for (int i = 0; i < k; i++) { const float* s = at + (from + i) * 11; float* r = R + i * 16; const V3 p = P0.at({s[0], s[1], s[2]}); const double yaw = s[3] + P0.yaw, sp = s[4] / 16. * s[6];
       const float q[16] = {(float)p.x, (float)p.y, (float)p.z, 1e6f, (float)(fsin(yaw) * 1e-6), (float)(fcos(yaw) * 1e-6), 0, (float)sp, s[5], 0, s[4], 0, s[7], s[8], s[9], s[10]}; memcpy(r, q, 64); for (int e = 0; e < 3; e++) { b[e] = (float)lo(b[e], q[e] - (e == 1 ? 0.2 : 0.8)); b[e + 3] = (float)hi(b[e + 3], q[e] + (e == 1 ? 2.4 : 0.8)); } }
-    from += k; for (int l = 0; l < 3; l++) { if (!ms[l]) continue; const u32 i = T.mi(mat::crowd_low); Kit::tex(i, cl::vat, tx[l], NEAREST); Kit::put(i, cl::vatK, 1, (float)frames, 0, 0); Kit::put(i, cl::reach, 1e6f); Kit::put(i, cl::lit, 0); T.wears.push(i); /* (its own: it has the block's rows) */ Kit::How h; h.cast = l < 2; Many m = {}; m.d = T.draw(ms[l], i, h); m.fill(T, R, k, 0, 0, boxOf(b), 4, cl::sgInstances); Kit::band(m.d, b, l == 2 ? 0 : l ? FAR : NEAR, l == 2 ? FAR : l ? NEAR : 0); T.fans.push(m.d); }
+    from += k; seated(T, G, R, k, b, NEAR, FAR, 0);
   });
 }
 // a park: its earth (with the lot it lies on, where the page's ground was levelled for one), paint, boards, lamps, pools of light
@@ -139,13 +150,13 @@ static void helipads(Sited& T, const sites::Decks& D) {
   for (int k = 0; k < 2; k++) { const Lists s = roofed(D, [&](const sites::Deck& q) { const models::Text l = in(q.model, LIT[k]); Lists o = {}; int n; o.col = floatsIn(in(l, "c"), n); o.pos = floatsIn(in(l, "p"), n); o.n = n / 3; return o; }); lamps(T, L_NIGHT + k, s.n, s.pos, s.col); }
   const Lists sock = shapeBy(in(models::STORE->helipads, "sock")); int first = -1; for (int k = 0; k < D.n; k++) { for (const double v : D.d[k].sock) T.at.push(v); if (first < 0) first = stand(T, SOCKS, sock, UNIT, false); else { const u32 m = T.items.p[first].mesh; T.add(ONE, m, T.draw(m, T.wearing(wear(T, SOCKS)), T.how(wear(T, SOCKS), UNIT)), UNIT); } } T.rows = first;
 }
-static void marked(Sited& T, const double* at);
+static void marked(Sited& T, const double* at); namespace trackside { static void make(Sited& T, const ::Track& track); static void frame(Sited& T, float* F); }
 // the statue's forms, each from its distance to the next one's, off the nearest's box; its flame; the cables
 static void landmarks(Sited& T, const double* a) {
   const int n = (int)a[1]; const Given* G = (const Given*)(uptr)a[2]; const float* M = floats(a[3]); const double* D = (const double*)(uptr)a[4]; float b[6];
   for (int k = 0; k < n; k++) { const Lists s = listsOf(G[k]); if (!k) { about(s.pos, s.n, M, b); for (int e = 0; e < 6; e++) b[e] += e < 3 ? 0.5f : -0.5f; } const int i = stand(T, STATUE, s, M + k * 16, n < 2); if (n > 1) T.band(i, b, k ? D[k] : 0, k + 1 < n ? D[k + 1] : 0); }
   if (a[5]) stand(T, FLAME, listsOf(G[n]), M + n * 16); if (a[6]) { const float* P = floats(a[7]); const int c = (int)a[6]; const int i = T.built(wear(T, CABLEWAY), {c, P, 0, 0, 0, 0, 0, 2, {}}, 0, 0, 1, UNIT, {(double)build::THROUGH, 0, 2, -1}); float w[6]; about(P, c, UNIT, w); for (int e = 0; e < 6; e++) w[e] += e < 3 ? -1.5f : 1.5f; T.band(i, w, 0, 0); }
-  const double* K = (const double*)(uptr)a[9]; for (int k = 0; k < (int)a[8]; k++) marked(T, K + k * 4); models::rest();
+  const double* K = (const double*)(uptr)a[9]; for (int k = 0; k < (int)a[8]; k++) marked(T, K + k * 4); if (a[10]) trackside::make(T, *(const ::Track*)(uptr)a[10]); models::rest();
 }
 // a landmark's part (tools/models/landmarks/kit.mjs) as a mesh: its rods, a prism each (of three sides, lit as if round, or of four where it's a third of a metre thick), then its flat pieces
 static Lists part(models::Text t) {
@@ -203,7 +214,7 @@ static void parachute(Sited& T) {
   for (int k = 0; k <= CELLS; k++) { const double s = hi(-1, lo(1 - 1e-9, k * 2.0 / CELLS - 1)); const V3 to = {s < 0 ? -0.24 : 0.24, 0.6, 0.02}; line(to, on(s, 1, false), 0.011, cord); line(to, on(s, 4, false), 0.011, cord); } for (double x = -1; x < 2; x += 2) line({0.17 * x, -0.05, 0.02}, {0.24 * x, 0.6, 0.02}, 0.022, strap);
   stand(T, SOCKS, {v, P, N, 0, C, ix, c, 2, {}}, UNIT, false);
 }
-static Sited* open(Stage* S, Soil* s, int layer, int picture) { Sited* T = (Sited*)halloc(sizeof(Sited)); memset((void*)T, 0, sizeof *T); T->S = S; T->of = s; T->layer = layer; T->what = FIXED; T->which = picture; T->runs = -1; T->age = PEN.age; T->slabItem = -1; return T; }
+static Sited* open(Stage* S, Soil* s, int layer, int picture) { Sited* T = (Sited*)halloc(sizeof(Sited)); memset((void*)T, 0, sizeof *T); T->reds = -1; T->S = S; T->of = s; T->layer = layer; T->what = FIXED; T->which = picture; T->runs = -1; T->age = PEN.age; T->slabItem = -1; return T; }
 static void make(Sited& T, const double* a) {
   switch (T.layer) {
     case lays::stuntPark: case lays::waterPark: case lays::evelJump: park(T, *(const sites::Park*)(uptr)a[1]); models::rest(); break; case lays::evelJump_chute: T.from = (void*)(uptr)a[1]; stand(T, PAINT, shapeNo(models::in(((const sites::Park*)(uptr)a[2])->model, "mesh", "chute")), UNIT, false); models::rest(); break;
@@ -225,10 +236,11 @@ static void frame(Sited& T, const Now& f) {
     const double sp = hyp2(f.wind[0], f.wind[2]), droop = 1.35 - lo(1, sp / 8) * 1.2 + fsin(f.t * 3.1) * 0.05, yaw = (sp > 0.05 ? jatan2(f.wind[0], f.wind[2]) : 0) + fsin(f.t * 2.3) * 0.08 * lo(1, sp / 3), a = fcos(droop), b = fsin(droop), c = fcos(yaw), d = fsin(yaw);
     for (int k = 0; k < T.at.n / 3; k++) { const double* p = T.at.p + k * 3; const float m[16] = {(float)c, 0, (float)-d, 0, (float)(d * b), (float)a, (float)(c * b), 0, (float)(a * d), (float)-b, (float)(a * c), 0, (float)p[0], (float)p[1], (float)p[2], 1}; memcpy(T.items.p[T.rows + k].home, m, 64); }
   }
-  if (T.fans.n) { for (int i = 0; i < T.fans.n; i++) T.show(T.fans.p[i], g.on != 0); const float l = (float)(0.3 * floodlit(T)); if (l != T.litWas) { T.litWas = l; for (int i = 0; i < T.wears.n; i++) Kit::put(T.wears.p[i], cl::lit, l); } }
-  if (T.turning.n) goRound(T, f.t); T.frame(g); for (int k = 0; k < T.looks.n; k++) if (T.looks.p[k] == WALLS) T.S->wall[stood::tier(T)].sync(T, (const Wreck*)(uptr)T.of->wreck);
+  if (T.fans.n) { for (int i = 0; i < T.fans.n; i++) T.show(T.fans.p[i], g.on != 0); const float l = (float)((T.layer == lays::world_towns_landmarks ? 0.45 : 0.3) * floodlit(T)); if (l != T.litWas) { T.litWas = l; for (int i = 0; i < T.wears.n; i++) Kit::put(T.wears.p[i], cl::lit, l); } }
+  if (T.layer == lays::world_towns_landmarks) trackside::frame(T, F); if (T.turning.n) goRound(T, f.t); T.frame(g); for (int k = 0; k < T.looks.n; k++) if (T.looks.p[k] == WALLS) T.S->wall[stood::tier(T)].sync(T, (const Wreck*)(uptr)T.of->wreck);
 }
 }
 // (tests: a helipad's picture as it is painted: 0 its deck, 1024 a side, 1 its net, 64)
 EX(sitePicture) u8* sitePicture(int p) { u8* o = anew<u8>(p ? 64 * 64 * 4 : 1024 * 1024 * 4); if (p) sited::netPicture(o); else sited::deckPicture(o); return o; }
 }
+#include "trackside.h"

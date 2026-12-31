@@ -63,7 +63,7 @@ export async function bakePlaces() {
   F.start(); H.airfields = {}; for (const id of ['lga', 'jfk']) H.airfields[id] = down((await import('./airfield.mjs')).airfield(id)); F.start(); H.airport = down(airport()); H.launch = down(launchPieces()); H.marinas = down((await import('./marina.mjs')).marinas()); H.helipads = down((await import('./helipad.mjs')).helipads()); H.furniture = Object.fromEntries(Object.entries((await import('./furniture.mjs')).furniture()).map(([k, g]) => [k, shape(g)]));
   H.landmarks = {}; for (const [name, make] of Object.entries((await import('./landmarks/index.mjs')).LANDMARKS)) { F.start(); H.landmarks[name] = down(make()); }
   { F.start(); const { levels, ...rest } = (await import('../people/fans.mjs')).bakeFans(); H.fans = { ...rest, levels: levels.map((L) => ({ ...L, index: put(L.index, 3, 'idx'), mat: put(L.mat, 1, 'mat'), pos: put(L.pos, 1, 'fanpos'), nor: put(L.nor, 1, 'fannor') })) }; }
-  { F.start(); H.trains = down(await (await import('./trains/stored.mjs')).trains()); }
+  { F.start(); H.trains = down((await import('./trains/stored.mjs')).trains()); H.raceway = down((await import('./trains/stored.mjs')).trains('raceway')); }
   for (const [id, make] of Object.entries(PARKS)) {
     F.start(); const { mesh, coll, ...rest } = make().model(), d = { mesh: {}, coll: put(coll, 20, 'coll'), arrays: {} };
     for (const [k, g] of Object.entries(mesh)) d.mesh[k] = shape(g);

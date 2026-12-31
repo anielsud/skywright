@@ -2,9 +2,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { readGlb } from '../glb.mjs';
 
-const DIR = new URL('../made/trains/', import.meta.url), FORMS = ['near', 'mid', 'far', 'head', 'tail'];
-export function trains() {
-  const out = {};
+const FORMS = ['near', 'mid', 'far', 'head', 'tail'];
+// of: the race circuit's buildings (tools/models/raceway) are kept the same way
+export function trains(of = 'trains') {
+  const out = {}, DIR = new URL(`../made/${of}/`, import.meta.url);
   for (const f of readdirSync(DIR).filter((n) => n.endsWith('.glb')).sort()) {
     const forms = {}; for (const { name, mesh } of readGlb(readFileSync(new URL(f, DIR)), { pictures: true }).nodes) {
       const form = name.split('.')[0]; if (!mesh) continue; if (!FORMS.includes(form)) throw new Error(`${f}: a shape called ${name}; they are ${FORMS.join(', ')}`); const { position: P, normal: N, uv: U, color: C } = mesh.geometry.attributes, I = mesh.geometry.index, n = P.count;

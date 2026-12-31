@@ -10,7 +10,7 @@ import { seat } from './flightK.js';
 
 import { BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS } from './page/words.js';
 export { BOAT_STARTS, LAND_STARTS, AFLOAT_STARTS };
-const IDS = ['runway', 'air', 'water', 'approach', 'pad', 'park', 'road', 'evel', 'marina', 'waterpark']; // (kern/starts.h: RUNWAY ...; after them, a site's own kind)
+const IDS = ['runway', 'air', 'water', 'approach', 'pad', 'park', 'road', 'evel', 'marina', 'waterpark', 'track']; // (kern/starts.h: RUNWAY ...; after them, a site's own kind)
 const SPAWNS = [null, 'waterpark', 'afloat', 'stand', 'park', 'runway', 'pad', 'water'];
 const num = (s) => IDS.indexOf(s);
 const answer = (E, p, n) => new Float64Array(E.memory.buffer, p >>> 0, n);
@@ -31,7 +31,7 @@ export function findWater(world) {
 //   site(st)       the place's own start for this kind of vehicle (World.startSite: a rooftop helipad, the marina), or null
 //   siteBusy(site) online: someone is already on that site
 //   padOK()        the launch pad's stand fits this vehicle and nobody is on the pad
-//   landStart(s)   a car's or bike's start ('park', 'road', 'evel': World.landStart), or null
+//   landStart(s)   a car's or bike's start ('park', 'road', 'evel', 'track': World.landStart), or null
 //   waterPark()    the water park's start arch, or null
 // Returns { start, spawn, site, park, wpark, at }: start is the start id (F.cfgStart); spawn says how to put it there:
 //   'waterpark' (afloat at wpark), 'afloat' (at the site `at`, floating), 'stand' (standing on `site`), 'park' (at
@@ -52,7 +52,8 @@ export function chooseStart(st, cfg, w) {
 // st: the vehicle's stats; rwy: { x, z, turn, len }. In the air: the side main.js planAirStart / planApproach try first.
 const OTHER_END = { lauterbrunnen: 1 | 2 }; // the baked places where those planners choose the runway's other end: 1 for a landing, 2 for a helicopter (tools/test/startchoice.js checks)
 export function guessStart(cfg, st, rwy) {
-  const E = noWorld().E; return Array.from(answer(E, E.stGuess(stBits(st, cfg.mode === 'landing'), num(cfg.start), OTHER_END[cfg.location] || 0, rwy.x, rwy.z || 0, rwy.turn || 0, rwy.len), 2));
+  const E = noWorld().E; if (st.car && !st.heli && cfg.landStart === 'track' && cfg.location === 'nyc' && cfg.mode !== 'landing') { const g = answer(E, E.rwGrid(-1), 3); return [g[0], g[2]]; } /* (the race circuit's grid) */
+  return Array.from(answer(E, E.stGuess(stBits(st, cfg.mode === 'landing'), num(cfg.start), OTHER_END[cfg.location] || 0, rwy.x, rwy.z || 0, rwy.turn || 0, rwy.len), 2));
 }
 // which start it is, for the spot a last one like it really took (LS 'startSpots': the marina, a helipad, the stunt park, the other end of the runway)
 export const startKey = (cfg, st) => [cfg.location, cfg.mode === 'landing' ? 'landing' : 'free', cfg.start, cfg.rwy || 0, st.heli ? 'heli' : st.car ? 'car ' + cfg.landStart + (cfg.landStart === 'road' ? cfg.sight ?? '' : '') : st.boat ? 'boat ' + cfg.boatStart : st.vertical ? 'rocket' : 'plane'].join('|');

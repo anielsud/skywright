@@ -32,7 +32,7 @@ import { GLASS } from './materials.js';
 import { CABIN } from './cabinLight.js';
 import { STREET, carDesign } from './roadCar.js';
 import { lent } from './flightK.js';
-import { noWorld } from './worldK.js';
+import { noWorld, WorldK } from './worldK.js';
 
 const IN = 6; // (kern/run.h IN_)
 const MOON_AGE = { full: 14.77, half: 7.38, crescent: 3.5, new: 0 }; // (days; 'real' keeps today's phase)
@@ -153,6 +153,7 @@ export function making(G, run) {
     const gearOK = ac.parts.some((p) => p.gear && (!p.gear.float || p.gear.skid)); // skids can sit on a runway
     // the launch pad's stand is fitted to a rocket that is about to fly (anything else: to the stock Rocket, so it's never bare)
     const padStand = world.pad?.setStand(...(st.vertical ? [design] : [stockRocket(), STOCK_FIT]));
+    WorldK.of(world).E.rwShut(st.car && !st.heli && cfg.landStart === 'track' && cfg.mode !== 'landing' ? cfg.sight ?? 0 : -1); // (the race circuit: the ways the chosen lap doesn't take are closed)
     const pick = chooseStart(st, cfg, { gearOK, hasEngine: ac.hasEngine, water: () => findWater(world), site: (s) => world.startSite(s), siteBusy: (s) => siteBusy(s.pos.x, s.pos.z, s.y, s.r),
       padOK: () => padStand && !padBusy(world.pad), landStart: (s, k) => world.landStart(s, k), waterPark: () => world.waterParks?.start ?? null });
     let start = pick.start, F_approach = null; const { site, park, wpark } = pick;

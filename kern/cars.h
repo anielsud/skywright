@@ -74,7 +74,7 @@ EX(trPlace_) Street* trPlace_(const double* d, const i32* n, const double* spots
   u32 seen = 0; const auto type = [&](int t) { if (!(seen >> t & 1)) { seen |= 1u << t; K.types[K.nTypes++] = t; } }; for (int k = 0; k < M.n; k++) type(M[k].type); for (int k = 0; k < P.n; k++) type(P[k].type); type(cart);
   if (const ::Lots* L = city ? lotsHere() : 0) { for (int t : LOT_CARS) type(t); K.lots = L; K.lotCap = LOT_CAP[tier]; K.lotR = LOT_R[tier]; for (int k = 0; k < 3; k++) K.lotL[k] = LOT_LODS[tier][k]; }
   K.m = M.p; K.nm = M.n; K.carts = 3; K.p = P.p; K.np = P.n; K.cap = PARKED[base]; K.birds = n[3]; K.flocks = n[4]; K.city = city; K.far = DRAWN_[base]; K.d1 = LODS[tier][0]; K.d2 = LODS[tier][1];
-  Street* S = make(K, r); apron(S); if (const trains::Trains* T = trains::here()) { S->rolling = (trains::Rolling*)halloc(sizeof(trains::Rolling)); memset((void*)S->rolling, 0, sizeof(trains::Rolling)); S->rails = S->rolling->T = T; T->mine.on = T->mine.held = false; S->rolling->tier = tier; }
+  Street* S = make(K, r); apron(S); if (const trains::Trains* T = trains::here()) { S->rolling = (trains::Rolling*)halloc(sizeof(trains::Rolling)); memset((void*)S->rolling, 0, sizeof(trains::Rolling)); S->rails = S->rolling->T = T; T->mine.on = T->mine.held = false; S->rolling->tier = tier; } if (raceway::here()) { S->raceway = (raceway::Buildings*)halloc(sizeof(raceway::Buildings)); memset((void*)S->raceway, 0, sizeof(raceway::Buildings)); S->raceway->track = raceway::track(); }
   for (int k = 0; k < on; k++) { Car& c = S->C[k]; c.s = M[k].s * S->lanes.a->total; c.v = M[k].v; c.want = M[k].want; S->join(0, k); } Car& t = S->C[on - 1]; t.cart0 = M.n; t.tow = 3; FL.O[0] = on; return S;
 }
 // a street with only these on it, nobody parked: m, a type and a colour each (tests). n: how many, the first of the new roads', birds, flocks, a city; d: the draw distance, two detail distances, how far out they drive, how many a metre
@@ -89,7 +89,7 @@ EX(trLevels) const double* trLevels(int tier) { return cars::NEW[tier]; }
 // the types there are: the table's names, and which of them a street has, in its shapes' order
 EX(trNames) const char* trNames() { return cars::NAMES_; }
 EX(trTypes) int trTypes(const Street* S, i32* to) { i32 n = 0; for (int k = 0; k < S->nm; k++) to[n++] = S->kinds[k]; return n; }
-EX(trEnd) void trEnd(Street* S) { S->ways(true); for (int k = 0; k < S->nOut; k++) hfree(S->out[k].R); hfree(S->birds.R); for (Bump* b = S->mem; b;) { Bump* n = b->more; hfree(b); b = n; } hfree(S->stands); if (S->rolling) { S->rolling->end(); hfree(S->rolling); } hfree(S); }
+EX(trEnd) void trEnd(Street* S) { S->ways(true); for (int k = 0; k < S->nOut; k++) hfree(S->out[k].R); hfree(S->birds.R); for (Bump* b = S->mem; b;) { Bump* n = b->more; hfree(b); b = n; } hfree(S->stands); if (S->rolling) { S->rolling->end(); hfree(S->rolling); } if (S->raceway) { S->raceway->end(); hfree(S->raceway); } hfree(S); }
 EX(trMoved) void trMoved(Street* S, int in) { if (in) S->movedIn(); else S->movedOut(); }
 // after a frame's driving (decided: whether it was more than rolled on), the camera at x, z (NaN: none): the signals
 EX(trAfter) void trAfter(Lights* L, double x, double z, double clock, int decided) { if (x == x && L && decided) L->show(x, z, clock); }

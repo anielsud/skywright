@@ -1,6 +1,6 @@
 // The page over a flight, from the loading screen to the end screen: what the game says of its run (kern/border/run.h) is shown here, and what the player chooses goes back as commands.
 // The states: the hangar's page, the loading screen, a flight's with its menus. All the words are here. draw(), once a frame after the crossing, sets what follows the numbers; the events do the rest.
-import { words, startMessage, KINDS } from './words.js';
+import { words, startMessage, lapTime, KINDS } from './words.js';
 import { $, esc, ui } from './ui.js';
 import { LOCATIONS } from './lists.js';
 import { APP_MS } from '../loadBar.js';
@@ -13,8 +13,8 @@ const SETTLING = ['', 'Parking the planes…', 'Laying out the streets…', 'Lay
 const HEIGHTS = ['Above the weather, in the stratosphere!', 'The sky is getting darker…', 'You can see stars in the daytime!', 'Halfway to space!', 'Astronaut wings! (80 km)'];
 const LANDED = ['Butter! ', 'Nice landing! ', 'Firm landing. ', 'Ouch! '];
 
-// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, featsModal, canvas, shot, reported(what) -> whether the app has sent it itself (the copy to try), counts (whether the game counts all of a start: the app), onOver, onBegan(flight, touch)
-export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, featsModal, canvas, shot, reported, counts = false, onOver = () => {}, onBegan = () => {} }) {
+// o: link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected (loadBar.js), touch() (whether the touch controls are wanted), placeName(id), report() -> the black box, upd (updates.js), settingsModal, helpModal, featsModal, canvas, shot, reported(what) -> whether the app has sent it itself (the copy to try), counts (whether the game counts all of a start: the app), read(code) -> the design a share code has, onOver, onBegan(flight, touch)
+export function flightPage({ link, LS, settings, analytics, audio, hud, controls, net, loadBar, expected, touch, placeName, report, upd, settingsModal, helpModal, featsModal, canvas, shot, reported, counts = false, read = () => Promise.reject(), onOver = () => {}, onBegan = () => {} }) {
   let flight = null, went = null, hudOn = true, onFoot = false, sky = 0, dark = false, menu = null, course = ''; const S = () => link.P.run, touchOn = () => document.body.classList.contains('touch-on'), padOn = () => document.body.classList.contains('pad-on');
   // what is told to do something, for the hands it is told to: fingers, a keyboard, or a controller by its own buttons' names
   const by = (fingers, keys, pad) => (touchOn() ? fingers : padOn() ? pad((k) => controls.padName(k)) : keys);
@@ -40,13 +40,13 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
   link.on('run.began', (a, b, c, text) => {
     flight = { place: flight?.place, ...JSON.parse(text) }; flight.own = { kind: flight.kind, vehicle: flight.vehicle }; const on = touch() && !padOn(), metric = settings.units === 'metric'; onBegan(flight, on);
     hud.center(startMessage(flight.kind, flight.start, { loc: placeName(flight.place), rwy: flight.rwy, site: flight.site, touch: on, pad: padOn() && controls.padName('more'), stall: `${Math.round((flight.stall ?? Infinity) * (metric ? 3.6 : 1.944))} ${metric ? 'km/h' : 'kt'}` }), 3500); // (what to do first)
-    audio.newFlight(flight.running, flight.no); audio.music(false); controls.setVehicle(...flight.vehicle); onFoot = false; hudOn = true;
+    audio.newFlight(flight.running, flight.no); audio.music(false); controls.setVehicle(...flight.vehicle); onFoot = false; hudOn = true; driven = went?.name || flight.kind; tellLaps();
     $('#flight-ui').style.display = ''; $('#hangar-ui').style.display = 'none'; controls.showTouch(on); controls.enabled = true; document.body.classList.toggle('touch-on', on); hud.show(true); hud.setTouch(on);
   });
   // the controller taken up, or put down for a finger or a key: the touch controls make way for it, and come back
   const hands = () => { if (!flight || !controls.enabled) return; const on = touch() && !padOn(); if (on === touchOn()) return; document.body.classList.toggle('touch-on', on); controls.showTouch(hudOn && on); hud.setTouch(on); };
   // in another vehicle: a car that was parked, or your own again (#875)
-  link.on('run.ride', (kind, own, c, code) => { if (!flight) return; Object.assign(flight, own ? flight.own : { kind: KINDS[kind], vehicle: [['car', 'bike', 'boat'].includes(KINDS[kind]) ? 'car' : KINDS[kind] === 'rocket' ? 'rocket' : 'plane', { bike: false }] }); if (!onFoot) controls.setVehicle(...flight.vehicle); net.rides(code); });
+  link.on('run.ride', (kind, own, c, code) => { if (!flight) return; Object.assign(flight, own ? flight.own : { kind: KINDS[kind], vehicle: [['car', 'bike', 'boat'].includes(KINDS[kind]) ? 'car' : KINDS[kind] === 'rocket' ? 'rocket' : 'plane', { bike: false }] }); if (!onFoot) controls.setVehicle(...flight.vehicle); net.rides(code); if (own) { driven = went?.name || ''; tellLaps(); } else read(code).then((d) => { driven = d.name; tellLaps(); }, () => {}); });
   link.on('run.over', (again) => {
     if (upd.updatePending) { if (upd.isoOnly) location.reload(); else upd.reloadFresh(); return; } // (isoOnly: for cross-origin isolation, the caches kept: isoCheck)
     if (upd.settingsRestart && upd.restartWanted()) { location.reload(); return; } // (Settings > Smooth edges / Background threads: fixed for the session)
@@ -89,6 +89,8 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     overg: (a, b, of) => bad(`Over-G! ${of} snapped!`), scorch: (a, b, of) => bad(`${of} damaged!`), off: (gear, b, of) => bad(`${of} ${gear ? 'snapped' : 'broke'} off!`), wreck: () => hud.center('CRASH!', 2500), upright: () => toast('Back on your wheels!'), afloat: () => toast('Back the right way up!'), drowned: () => bad('Glub glub! The engine is under water. Get out and swim!'),
     rocketSteer: () => toast('Rocket steering: stick points the nose'), planeSteer: () => toast('Plane steering: stick banks'),
     mach1: (first) => { hud.center('MACH 1!', 2200); if (first) good('You broke the sound barrier!'); }, mach: (n) => hud.center(`MACH ${n}!`, 1800), glider: () => toast('Glider: look for rising air under clouds and over sunny ridges.'),
+    lapFirst: (s) => { hud.center(lapTime(s * 1000), 3500); good('Your first time! Now beat it!'); }, lapBest: (s, by_) => { hud.center(lapTime(s * 1000), 3500); good(`New best lap! ${Math.abs(by_).toFixed(2)} s faster`); }, lapDone: (s, by_) => { hud.center(lapTime(s * 1000), 3000); toast(`${by_.toFixed(2)} s slower than your best`); },
+    lapEarly: () => toast('Too early! Wait for the red lights to go out'), lapBackwards: () => bad('Wrong way!'), lapDropped: () => toast('You left the track, so that lap doesn’t count'),
     count: (n) => hud.center(n ? `${n}` : 'GO!', 800), ring: (n, of) => hud.center(`${n} / ${of}`, 900), credit: () => { const c = LOCATIONS[flight?.place]?.credit; if (c) toast(c); }, park: () => { if (flight?.park) hud.center(flight.park, 3500); }, // (real places: data attribution)
   };
   link.on('run.say', (a, b, c, text) => { const [what, of] = text.split('\t'), h = HINTS[what]; if (h) ui.hint(...h(a)); else SAID[what](a, b, of); });
@@ -128,6 +130,10 @@ export function flightPage({ link, LS, settings, analytics, audio, hud, controls
     <div class="col-buttons"><button class="primary big" data-a="restart">${words(flight?.kind).again}</button><button data-a="watch">Keep watching</button><button data-a="hangar">Back to hangar (repair)${net.active ? ' · leaves the game' : ''}</button></div>`, 'sticky');
     m.el.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => { const a = b.dataset.a; m.close(); if (a === 'restart') now('restart'); if (a === 'hangar') now('end'); }));
   });
+  // ---- the race track's best laps, kept by vehicle: a list a lap (full, short, rallycross), { its name: s }. The game has them for its big screen, and the best of the one you're in
+  let driven = ''; const lapsKept = () => { const L = LS.get('laps', []); return [0, 1, 2].map((k) => L[k] || {}); };
+  const tellLaps = () => say('laps', lapsKept().flatMap((L, k) => [...Object.entries(L).sort((a, b) => a[1] - b[1]).slice(0, 10).map(([n, s]) => `${k}\t${s}\t${n}`), ...(L[driven] ? [`${k}\t${L[driven]}`] : [])]).join('\n'));
+  link.on('run.lap', (which, s) => { const all = lapsKept(), L = all[which]; if (L && s > 0 && !(L[driven] <= s)) { L[driven] = Math.round(s * 1000) / 1000; LS.set('laps', all); } tellLaps(); });
   link.on('run.best', (s) => { const all = LS.get('best', {}); all[course] = s; LS.set('best', all); });
 
   // ---- 🐞 Report a problem: a picture of the screen and exactly where you are, sent (with a note) to the game's analytics as a 'bug_report' event. tools/analytics/reports.py fetches them, and puts the camera back
