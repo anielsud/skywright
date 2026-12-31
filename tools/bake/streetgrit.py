@@ -4,6 +4,7 @@
 12 m x 12 m that goes round and round, 1024 across. Each channel is how light the surface is there against its own colour, 128 as it is (0.5 a doubling):
   red    a sidewalk: slabs of 1.5 m (squares.h SLAB), their joints on the picture's edges, cracks, gum trodden black, stains, the stones in the concrete
   green  a road: patches where it was dug up, sealed cracks, oil, worn stones
+  alpha  a wall: how clean it is, 255 clean (facade_lean.mat); not about 128
   blue   any other hard surface: its grain only
 Drawn after photographs of New York's sidewalks (Wikimedia Commons, 'New York City sidewalk (20314932539)' most of all).
   python3 tools/bake/streetgrit.py       about 5 s; look at it, then commit it
@@ -26,7 +27,8 @@ def wrap(d): return (d + M / 2) % M - M / 2
 
 def noise(size):
     """Smooth noise, about `size` metres a blot, 0 mean, 1 spread"""
-    a = nd.gaussian_filter(R.standard_normal((N, N)).astype(np.float32), size * PX / 2, mode='wrap')
+    s, k = size * PX / 2, 8 if size > .25 else 1; a = nd.gaussian_filter(R.standard_normal((N // k, N // k)).astype(np.float32), s / k, mode='wrap')
+    if k > 1: a = nd.zoom(np.pad(a, 2, mode='wrap'), k, order=1, grid_mode=True, mode='nearest')[2 * k:-2 * k, 2 * k:-2 * k]  # (a broad one needs no fine work)
     return (a - a.mean()) / a.std()
 
 
@@ -96,10 +98,24 @@ def road():
     return f
 
 
+def streaks(wide, tall):
+    a = nd.gaussian_filter(R.standard_normal((N, N)).astype(np.float32), (tall * PX / 2, wide * PX / 2), mode='wrap'); return (a - a.mean()) / a.std()
+
+
+def wall():
+    """How clean a wall is, 1 where it is: soot in blotches, and what rain washed down from sills and cornices. Up is down the picture's rows"""
+    d = .10 * smooth(-.2, 1.9, noise(2.2)) + .05 * smooth(0, 2, noise(.35)); d += .20 * smooth(.5, 2.4, streaks(.09, 2.6)) * smooth(-.6, 1, noise(1.7)) + .13 * smooth(.7, 2.4, streaks(.03, 1.3)) * smooth(-.3, 1.2, noise(1.1))
+    for _ in range(46):  # a drip from the end of a sill: dark at its top, gone in a metre or three
+        x, y, w, l, k = R.uniform(0, M), R.uniform(0, M), R.uniform(.03, .13), R.uniform(1, 3.5), R.uniform(.1, .28); u = wrap(X - x) + .015 * np.sin(Y * 5 + x); down = (y - Y) % M
+        d += k * np.exp(-(u / (w * (.6 + .4 * down / l))) ** 2) * (1 - smooth(0, 1, down / l)) * smooth(0, min(.5, l * .3), down)
+    return 1 - np.clip(d, 0, .62)
+
+
 def main():
     grain = (1 + .06 * noise(.4) + .05 * noise(.05)) * stones(.006, .22, .22, .7); out = []
     for f in (walk(), road(), grain):
         f = f.reshape(N // Z, Z, N // Z, Z).mean((1, 3)); f /= f.mean(); out.append(np.clip(np.round(f * 64) * 2, 0, 255))  # (in steps of two: a third smaller)
+    f = wall().reshape(N // Z, Z, N // Z, Z).mean((1, 3)); print('a wall is %.3f clean' % f.mean()); out.append(np.round(f * 63) * 4 + 3)
     p = os.path.normpath(os.path.join(ROOT, 'tex', 'streetgrit.webp')); Image.fromarray(np.stack(out, -1).astype(np.uint8)).save(p, lossless=True, quality=100, method=6); print(p, os.path.getsize(p) // 1024, 'KB')
 
 

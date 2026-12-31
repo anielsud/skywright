@@ -13,16 +13,19 @@ struct Walled : Kit {
   enum Num { NIGHT, LIT, SHARE, GLOW, DAY, NUMS };
   struct Dress { u32 mi; bool lean; float cut; u32 seen[NUMS]; }; // (seen: which of the numbers it has; cut: alpha under this isn't there)
   static const u32 LEAN_S = MIPS | REPEAT | aniso(3); // (as many as facade_lean.mat's ANI)
-  u32 pic[PICS], blank, blank8, slant; i32 tier; Dress wall[WALLS]; float num[NUMS][4]; u32 ver[NUMS]; // (slant: the atlases' sampler, the tier's anisotropy in it)
+  u32 pic[PICS], blank, blank8, clean, grit, gritHow, slant; i32 tier; Dress wall[WALLS]; float num[NUMS][4]; u32 ver[NUMS]; // (slant: the atlases' sampler, the tier's anisotropy in it)
   static int wallMat(int tier, int w) {
     static const int M[3][WALLS] = {{mat::building_low_dd, mat::facade_lean, mat::facade_lean_p, mat::facade_lean_gf, mat::facade_lean_cut, mat::facade_lean_fu}, {mat::building_low_dd, mat::facade_lean_m, mat::facade_lean_p_m, mat::facade_lean_gf_m, mat::facade_lean_cut_m, mat::facade_lean_fu_m},
       {mat::building_low_dd, mat::facade_lean_r, mat::facade_lean_p_r, mat::facade_lean_gf_r, mat::facade_lean_cut_r, mat::facade_lean_fu_r}}; return M[tier < 2 ? tier : 2][w];
   }
   static int farMat(int tier, bool night) { return night ? (tier ? mat::far_city_low_r_n : mat::far_city_low_n) : tier ? mat::far_city_low_r : mat::far_city_low; } // (night: its windows lit)
-  void blanks() { static const float Z[4] = {0, 0, 0, 0}; blank = texture(1, 1, RGBA32F); texels(blank, 1, 1, Z, 16); blank8 = texture(1, 1, RGBA8); texels(blank8, 1, 1, Z, 4); }
+  void blanks() { static const float Z[4] = {0, 0, 0, 0}; blank = texture(1, 1, RGBA32F); texels(blank, 1, 1, Z, 16); blank8 = texture(1, 1, RGBA8); texels(blank8, 1, 1, Z, 4); static const u32 W = 0xffffffff; clean = texture(1, 1, RGBA8); texels(clean, 1, 1, &W, 4); }
+  // the dirt on the walls near by, once its picture is there (a city's: tools/bake/streetgrit.py)
+  void worn(u32 t, u32 how) { if (t == grit) return; grit = t; gritHow = how; for (Dress& d : wall) if (d.lean && d.mi) dirt(d.mi); }
+  void dirt(u32 m) const { tex(m, par::facade_lean::atlas2, grit ? grit : clean, grit ? gritHow : NEAREST); }
   void dressWall(int w) {
     Dress& d = wall[w]; d = {}; d.mi = mi(wallMat(tier, w)); if (w == CARVED) { full(d.mi, true); d.cut = 0.5f; return; } namespace p = par::facade_lean; d.lean = true;
-    tex(d.mi, p::atlasA, pic[LEAN], LEAN_S); tex(d.mi, p::atlas2, blank8, NEAREST); tex(d.mi, p::lcodes, pic[LCODES], NEAREST); tex(d.mi, p::tFacU, pic[FACADES], NEAREST);
+    tex(d.mi, p::atlasA, pic[LEAN], LEAN_S); dirt(d.mi); tex(d.mi, p::lcodes, pic[LCODES], NEAREST); tex(d.mi, p::tFacU, pic[FACADES], NEAREST);
   }
   void full(u32 m, bool cut) const { // (cut: with holes, by its atlas's alpha or by damage)
     namespace p = par::building_low; tex(m, p::map, pic[cut ? COLOURS : SOLID], cut ? slant : MIPS | aniso(1)); tex(m, p::tData, cut ? pic[DATA] : blank8, cut ? slant : NEAREST); tex(m, p::tDmg, cut ? pic[HOLES] : blank, NEAREST);

@@ -34,7 +34,7 @@ static void streets(City& H) {
 // v: which of it is shown (cityDraw.h S_CITY ..); the switches; how far the far city has sunk. What stands behind tall buildings isn't drawn while the camera is within 150 m of the ground: looked for within 1 km, by 64 of them, 40,000 corners
 static void city(City& H, const double* v, const double* eye, bool drawn) {
   const int no = (int)v[1]; double y = 0; if (drawn && !(no & NO_HIDING) && H.of->home) { OnePlace* const was = placeNow(); turnTo((OnePlace*)(uptr)H.of->home); y = sampleGrid(GND, eye[0], eye[2]); turnTo(was); }
-  if (drawn) { photograph(H); streets(H); }
+  if (drawn) { photograph(H); streets(H); if (H.S->has(pic::grit)) H.worn(H.S->pic(pic::grit), H.S->read(pic::grit) | aniso(H.S->sharp())); }
   double a[City::A_N] = {eye[0], eye[1], eye[2], y, v[0], (double)(!(no & NO_RELIEF) | !(no & UNRANKED) << 1), PIECES, v[2], UPLOAD, (double)!(no & NO_HIDING), 1000, 64, 40000, 150}; hour(H, 1.6 * facade::lit(skyOf(H.of)), a + City::A_HOUR); H.frame(a, drawn); if (drawn) tables(H);
 }
 // v: shown. Where the baked streets are drawn they have rails of their own: their window, as this frame's chunks left it (none till the first of them is)
