@@ -68,4 +68,8 @@ Measured on 2026-12-29 (M1 Pro, busy with other sessions). Correct them when the
 - A pull request that changes only `.md` files runs no tests. Every push to main deploys the site.
 - Release: `python3 tools/release.py BRANCH "Sentence for players."`, after every check has passed.
 
+**The Android app has notes of its own**: `tools/native/APP.md` (how it is put together, what is left, and under "Worth knowing" its traps
+and how to test it on the emulator and the tablet). Read it before touching `tools/native/` or `gfx/core/core_native.cpp`, and write what
+you learn there. Clean up when a piece of work has merged: its branch, its worktree, and the APKs and recordings made for it.
+
 If you hand work to another agent, tell it to read this file first. More on each suite: `tools/test/README.md`.

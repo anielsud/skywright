@@ -30,6 +30,10 @@ void sg_native_swapping(void (*look)(void* display, void* surface, uint32_t numb
 uint32_t sg_native_ended(void);
 /* How many frames were ended with nothing drawn, and so kept from the window (sg_platform_empty) */
 uint32_t sg_native_kept(void);
+/* The graphics are gone for good (the chip or its driver was reset, and all that was sent with it): 1 the window said so, 2 the driver, 3 sg_native_lose, 0 they are fine. Nothing drawn after it shows, and Filament can't
+   begin again on the context it has: the app starts anew (tools/native/app/Graphics.java). lose: for tests, the next picture finds them gone */
+uint32_t sg_native_lost(void);
+void sg_native_lose(void);
 /* Samples a pixel the window has, when asked to smooth edges */
 uint32_t sg_native_samples(void);
 #ifdef __cplusplus

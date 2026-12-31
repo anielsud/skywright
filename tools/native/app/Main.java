@@ -12,6 +12,7 @@ public class Main extends Activity {
     static native void front(boolean on);
     static native void touch(int id, int what, float x, float y, long ms);
     static native String state();
+    static native int lost(); static native boolean lose(int how); // (Graphics.java)
     static native void share(ByteBuffer b);
     static native int size();
     static native void swap(double[] in, double[] out);
@@ -45,7 +46,7 @@ public class Main extends Activity {
             public void surfaceDestroyed(SurfaceHolder s) { if (has == Main.this) { has = null; window(null, 0, 0); } } // (not when a newer activity's has taken its place)
         }); }
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
-        openPage(); Cfg.opened(this); Rec.open(this);
+        openPage(); Cfg.opened(this); Rec.open(this); Graphics.watch(this);
     }
     @Override protected void onResume() { super.onResume(); front(true); storeCheck(); if (page != null) page.onResume(); Update.tick(this, Cfg.updates(this)); }
     @Override protected void onPause() { front(false); Saves.copy(this); if (page != null) page.onPause(); root.drop(); super.onPause(); }
@@ -160,6 +161,7 @@ public class Main extends Activity {
         @JavascriptInterface public String update(boolean must) { Context c = getApplicationContext(); Update.look(c, Cfg.updates(Main.this), must); return !must && Update.now.equals("ready") && !Update.may() ? "later" : Update.now; }
         @JavascriptInterface public boolean install() { return Update.ask(getApplicationContext()); }
         @JavascriptInterface public void left() { Update.left(getApplicationContext()); }
+        @JavascriptInterface public boolean lose(int how) { return Main.lose(how); } // (a test's; does nothing in a player's app)
         @JavascriptInterface public int nothing() { return 0; }
     }
 

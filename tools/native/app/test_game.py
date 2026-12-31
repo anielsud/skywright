@@ -2,7 +2,7 @@
 come back to, ended, and the hangar again; what the statistics would be told, and that nothing leaves the app:
   tools/native/app/build.sh --page page.apk; tools/native/emulator.sh python3 tools/native/app/test_game.py page.apk [--pictures DIR]
 The page is stamped here as a deploy stamps it, so that only the app's own guard keeps its statistics in. How a flight itself goes, with nothing drawn: run_test.sh"""
-import base64, glob, json, math, os, subprocess, sys, time, urllib.request, zipfile
+import base64, glob, json, math, os, re, subprocess, sys, time, urllib.request, zipfile
 sys.dont_write_bytecode = True; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import websockets.sync.client
 import test_store
@@ -78,7 +78,7 @@ def run(apk, g, P_=None):
         K = "JSON.parse(localStorage.getItem('skywright.thumbs') || '{}')"; ok(until(lambda: js(f"Object.values({K}).length") == 1, 60), 'the saved vehicle has its picture'); u = js(f"Object.values({K})[0]") or ','
         if P_: open(f'{P_}/saved.webp', 'wb').write(base64.b64decode(u.split(',')[1]))
         n = js(f"(async () => {{ const i = new Image(); i.src = Object.values({K})[0]; await i.decode(); const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = i.width; c.height = i.height; g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let r = 0; for (let k = 0; k < d.length; k += 4) r += d[k] > d[k + 2] + 60; return [c.width, c.height, r / d.length * 4]; }})()"); ok(n[:2] == [320, 240] and n[2] > .01, f'320 by 240, its red on it: {n}')
-        PART = os.environ.get('PART') # (one of the slow parts by itself: build, tunnel, online, settings, flight; sound: only whether the recordings open)
+        PART = os.environ.get('PART') # (one of the slow parts by itself: build, lost, tunnel, online, settings, flight; sound: only whether the recordings open)
         if PART in (None, 'build'):
             B = lambda: (state(), json.loads([l[5:] for l in log() if l.startswith('more {')][-1]))[1]['bench']; b = B(); ok(b['parts'] == n0 + 1 and b['built'] > 0 and b['crew'] > 0 and 1 < b['round'] < 30 and not b['why'], f'it is built on the bench, somebody in it: {b}')
             mid = lambda: js("(() => { for (const [x, y] of [[.5, .5], [.5, .55], [.45, .5], [.55, .5], [.5, .45]]) { const e = document.elementFromPoint(innerWidth * x, innerHeight * y); if (e?.tagName === 'CANVAS' || e?.id === 'hangar-ui' || e === document.body) return [innerWidth * x * devicePixelRatio, innerHeight * y * devicePixelRatio]; } return null; })()")
@@ -129,6 +129,21 @@ def run(apk, g, P_=None):
             adb('shell', 'input', 'keyevent', 'BACK'); press('[data-a="hangar"]'); until(lambda: run_()['state'] == 0, 20)
         if PART == 'settings':
             m = js("performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => p.includes('/assets/models/'))"); ok(not m, f'no model file fetched by the page: {m[:4]}'); settings('low'); at('high'); time.sleep(12); settings('high'); return
+        # the graphics lost (Graphics.java): in the hangar with a vehicle saved a moment before, in a flight, and a third time soon after, when it asks first. (A still hangar draws nothing, so nothing is noticed till something moves: hence the swipe.) Each time a new process, in the hangar, with nothing of the player's changed
+        if PART in (None, 'lost'):
+            js(CATCH); js("(() => { const L = JSON.parse(localStorage.getItem('skywright.designs')); L.push({ ...L[0], name: 'Late Bird' }); localStorage.setItem('skywright.designs', JSON.stringify(L)); })()")
+            KEPT = "[localStorage.getItem('skywright.designs'), JSON.parse(localStorage.getItem('skywright.settings')).quality]"; had_ = js(KEPT); pid = lambda: adb('shell', 'pidof', ID).strip(); again = lambda: any('graphics: gone' in l for l in log())
+            for k, where in enumerate(('the hangar', 'a flight', 'the hangar, once more')):
+                if k == 1: js(NOBODY % '[]'); press('#btn-fly'); press('[data-loc="islands"]'); press('#go'); ok(until(lambda: run_()['state'] == 2 and run_()['warm'] == 0, 300), 'a flight goes')
+                was = pid(); adb('logcat', '-c'); ok(js('copied.lose(1)'), f'in {where} the graphics go'); adb('shell', 'input', 'swipe', '960', '900', '1060', '900', '400'); ok(until(again, 90), f"noticed: {[l for l in log() if 'graphics' in l]}")
+                if k == 2:
+                    time.sleep(6); ok(pid() == was, 'the third time it waits'); t_ = js("window.__told.filter((e) => e[0] === 'graphics_reset').map((e) => [e[1].why, e[1].n, e[1].stopped, e[1].view])"); ok(t_ == [[3, 3, True, 'hangar']], f'the statistics would know: {t_}'); shot('asks'); adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); x = adb('shell', 'cat', '/sdcard/ui.xml'); b = re.search(r'text="Try again"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x, re.I); ok('keep stopping' in x and b, 'and asks')
+                    if b: b = [int(v) for v in b.groups()]; adb('shell', 'input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2))
+                ok(until(lambda: pid() not in ('', was) and ' ' not in pid(), 60), f'started again by itself: {was} -> {pid()}'); wait(lambda: js(READY), 'the hangar', 240); n = state()['drawn']; ok(until(lambda: state()['drawn'] > n + 3, 60) or state()['idle'] > 20, 'and draws'); ok(run_()['state'] == 0 and js(KEPT) == had_, "in the hangar, the player's vehicles and settings as they were"); js(CATCH)
+            was = pid(); js('setTimeout(() => copied.lose(0), 300)'); ok(until(lambda: pid() not in ('', was) and ' ' not in pid(), 60), f'ended by the driver, as after a real reset: Android opens it again: {was} -> {pid()}'); wait(lambda: js(READY), 'the hangar', 240); ok(js(KEPT) == had_, 'with everything of the player\'s'); js(CATCH)
+            shot('after_lost')
+            if PART == 'lost': return
+            js(NOBODY % '[]')
         H = lambda: json.loads(js('copied.soundSays()')); h = until(lambda: (lambda h: h['clips'] > 100 and not h['left'] and h)(H()), 300); ok(h, f'every recording is opened: {h or H()}'); h or print('\n'.join([l for l in log() if l.startswith('sound:') or 'sfx' in l][:12]))
         if PART == 'sound': return
         # a flight, by the page's buttons

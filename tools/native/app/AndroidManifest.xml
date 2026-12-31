@@ -7,8 +7,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <application android:label="Skywright frame test" android:extractNativeLibs="false" android:hardwareAccelerated="true" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:usesCleartextTraffic="true"><!-- (cleartext: the test's own server on the loopback) -->
-        <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:screenOrientation="fullUser" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|uiMode|density|locale" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <activity android:name=".Main" android:exported="true" android:stateNotNeeded="true" android:launchMode="singleTask" android:screenOrientation="fullUser" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|smallestScreenSize|uiMode|density|locale" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
+        <activity android:name="com.skywright.frame.Again" android:exported="false" android:process=":again" android:excludeFromRecents="true" android:screenOrientation="sensorLandscape" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" /><!-- (Graphics.java) -->
     </application>
 </manifest>
