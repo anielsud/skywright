@@ -12,8 +12,6 @@ static Box around(const float* P, int nv, double room, double least) {
 }
 // the corners' numbers in 16 bits where they fit (in place): how wide they are
 static int narrow(u32* I, int k, int nv) { if (nv > 65535) return 4; u16* o = (u16*)I; for (int i = 0; i < k; i++) o[i] = (u16)I[i]; return 2; }
-// the light the unlit water is in: the sun's and the sky's, 0.05 to 1
-static double litBy(const AirIn& a) { return lo(1, hi(0.05, (lumOf(a.hemiCol) * a.hemiI[0] * 1.5 + lumOf(a.sunCol) * a.sunI[0] * hi(a.sunY[0], 0)) / 4.5)); }
 
 // ---- what a World has of its water, made with it (waterBed.h, spill.h) and there as long as it is: half its core's side, a cell of the fine grid (m), how many a side; the water's own colours where it is
 // deep, shallow and over sand, how much foam, how much reef; the ripples (256 x 256, a normal map that repeats), how far the ground is over the water at each point of the fine grid, the shore's mesh

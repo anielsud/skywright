@@ -46,7 +46,7 @@ struct Thermal { double x, z, r, top, strength; }; // (flight.h Env.th reads the
 // the rain's or the snow's fall since it was last drawn: seen, how many drops, how many steps, the seconds, how far (m), a line's far end from its near one
 struct Shower { i32 on, many, steps; double dt; V3 move, tail; };
 struct Weather {
-  WeatherNums s; double ecef[9]; CloudField* F; Row<Thermal> th; Row<i32> thOf; Shower rain, snow; game::Rnd rnd; V3 wrapped, lit, skySun; double skyHaze; i32 wraps, cloudLit, sky;
+  WeatherNums s; double ecef[9]; CloudField* F; Row<Thermal> th; Row<i32> thOf; Shower rain, snow; game::Rnd rnd; V3 wrapped, lit, skySun; double skyHaze, under; i32 wraps, cloudLit, sky; // (under: how far below the water the eye is)
   enum { BOLT = 1, RELIT = 2 }; // (what a frame tells the page: thunder, light() was done again)
   static constexpr double HIGH_AT = 5000; // (m: below this nothing of the view from space runs)
 
@@ -141,7 +141,7 @@ struct Weather {
     // lightning: the sky's light up at once and down in a quarter of a second (by the clock, however many frames that is), then the light as it was
     if (s.storm) { s.nextBolt -= dt; if (s.nextBolt < 0) { s.nextBolt = 4 + rnd() * 10; s.flash = 1; s.boltIn = 0.5 + rnd() * 4; s.boltPower = rnd(); told |= BOLT; } }
     if (s.flash > 0) { s.flash -= dt * 4; s.hemiI += hi(0, s.flash) * 180 * dt; } else if (s.flash > -1) { s.flash = -2; light(); told |= RELIT; }
-    climb(dt); return told;
+    climb(dt); if (under > 0) s.cloudK = s.sheetK = 0; return told; // (no clouds to be seen from under water)
   }
   void falls(double dt, V3 wind, V3 at, V3 vel) {
     const bool below = at.y < s.cloudBase + 200; s.rainOn = rain.on = s.rain > 0 && below; s.snowOn = snow.on = s.snow > 0 && below; rain.many = (int)fl(5000 * lo(1, s.rain * 0.7)); snow.many = 5000;
@@ -161,12 +161,12 @@ struct Weather {
   }
   double since;
   // a flight's start: the clocks, the gusts, the lightning and the clouds' drift
-  void reset(u32 seed) { rnd.a = seed; s.eye = {}; s.gust = s.gustT = {}; wraps = 0; s.offX = s.offZ = 0; s.nextBolt = 5; s.flash = 0; since = 1; rain.steps = snow.steps = 0; rain.dt = snow.dt = 0; rain.move = snow.move = {}; climb(0); }
+  void reset(u32 seed) { rnd.a = seed; under = 0; s.eye = {}; s.gust = s.gustT = {}; wraps = 0; s.offX = s.offZ = 0; s.nextBolt = 5; s.flash = 0; since = 1; rain.steps = snow.steps = 0; rain.dt = snow.dt = 0; rain.move = snow.move = {}; climb(0); }
 
   // ---- into the frame's air
   void give(Air& A) const {
     AirIn& a = A.in; auto p3 = [](double* o, V3 v) { o[0] = v.x; o[1] = v.y; o[2] = v.z; }; static const V3 TOP_SUN = {1.06 * 2.2, 1.15 * 2.2, 1.3 * 2.2}, NIGHT_SIDE = {0.12, 0.17, 0.26};
-    p3(a.fogCol, s.fogNow); a.fogNear[0] = -1; a.fogFar[0] = 1; a.fogOn[0] = a.lite[0] = a.liteOn[0] = 1; a.skyMix[0] = s.mixNow; p3(a.ext, s.ext); a.fogEnd[0] = s.fogEnd; p3(a.glow, s.glow); p3(a.fogSunDir, s.sunDir); a.falloff[0] = s.falloff; a.base[0] = s.floor; a.dens[0] = s.densNow; a.high[0] = s.up; a.build[0] = s.cover || s.foggy ? 0 : 1500 * s.fogBase / s.densNow; /* (none inside a cloud: it starts at the eye) */
+    p3(a.fogCol, s.fogNow); a.fogNear[0] = -1; a.fogFar[0] = 1; a.fogOn[0] = a.lite[0] = a.liteOn[0] = 1; a.skyMix[0] = s.mixNow; p3(a.ext, s.ext); a.fogEnd[0] = s.fogEnd; p3(a.glow, s.glow); p3(a.fogSunDir, s.sunDir); a.falloff[0] = s.falloff; a.base[0] = s.floor; a.dens[0] = s.densNow; a.high[0] = s.up; a.under[0] = under; a.build[0] = s.cover || s.foggy ? 0 : 1500 * s.fogBase / s.densNow; /* (none inside a cloud: it starts at the eye) */
     a.sunOn[0] = a.hemiOn[0] = 1; p3(a.sunCol, s.sunCol); a.sunI[0] = s.sunI; p3(a.light, s.lightDir); a.sunY[0] = s.sunDir.y; a.sunElev[0] = s.sunElev; p3(a.hemiCol, s.hemiCol); p3(a.hemiGnd, s.hemiGnd); a.hemiI[0] = s.hemiI; p3(a.hemiPos, {0, 1, 0});
     p3(a.envHz, s.horizon); p3(a.envZen, s.zenith); p3(a.envGnd, s.envGnd); a.envK[0] = s.envK; p3(a.leanSky, s.hemiCol * s.hemiI); memcpy(a.leanK, LEAN_K, sizeof LEAN_K);
     p3(a.skySun, s.sunDir); p3(a.disc, s.discNow); a.stars[0] = s.starsNow; a.grey[0] = s.grey; p3(a.greyCol, s.fogC); a.space[0] = s.space; p3(a.moonDir, s.moonDir); p3(a.moonLit, s.moonLit); p3(a.moonCol, s.moonNow); p3(a.moonGlow, s.moonGlow); p3(a.moonSky, s.moonSky); a.moonR[0] = 0.019;
@@ -186,6 +186,7 @@ EX(wxHour) void wxHour(Weather* w, double t, double age) { w->hour(t, age); }
 EX(wxLight) void wxLight(Weather* w) { w->light(); }
 EX(wxSun) double wxSun(const Weather* w) { const V3 c = w->s.sunCol; return (0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z) * w->s.sunI * hi(0, w->s.lightDir.y); } // (what the sun, at night the moon, gives level ground: what a shadow would take away, stage.h In::sun)
 EX(wxWet) double wxWet(const Weather* w) { return w ? lo(1, w->s.rain) : 0; } // (how wet what is paved is, 0 to 1: squares_low.mat wetted)
+EX(wxUnder) double wxUnder(Weather* w, double m) { if (m == m) w->under = m; return w->under; } // (tests: how far below the water the eye is; m: put there)
 EX(wxDusk) int wxDusk(const Weather* w) { return w->s.sunElev < 0.2 || w->s.dark > 0.6; } // (dim enough for a vehicle's landing light to light the ground)
 EX(wxFrame) int wxFrame(Weather* w, double dt, double t, double x, double y, double z, double vx, double vy, double vz) { return w->frame(dt, t, {x, y, z}, {vx, vy, vz}); }
 EX(wxWrap) void wxWrap(Weather* w) { if (w->wraps && w->F) w->wrap(w->wrapped.x, w->wrapped.z); }

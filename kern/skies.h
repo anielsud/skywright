@@ -186,8 +186,8 @@ struct Decks : Aloft {
   SkyTable* T; Reads R; u32 mi[2], d[2], none, noise, how; Look* L[2]; float at[2][3]; i32 rk[2];
   void make() {
     static const float S = 30000, P[12] = {-S, S, 0, S, S, 0, -S, -S, 0, S, -S, 0}; static const u16 I[6] = {0, 2, 1, 2, 3, 1}; const Buf B[1] = {{P, sizeof P}}; const u32 mesh = Kit::mesh(4, AT3, 1, B, 1, I, 6, {{0, 0, 0}, {S, S, 1}}); none = texel(0);
-    static const Ent E[] = {{par::deck_low::deck, 4, 4, ~0}, {par::deck_low::below, 3, 3, ~4}, {par::deck_low::lit, 3, 3, ~7}, {par::deck_low::amb, 3, 3, ~10}, {par::deck_low::sunDir, 3, 3, ~13}, {par::deck_low::hfog, 4, 4, ~16}, {par::deck_low::fogSunDir, 3, 3, ~20}, {par::deck_low::fogSunColor, 3, 3, ~23}, {par::deck_low::fogExtMix, 4, 4, ~26}};
-    for (int k = 0; k < 2; k++) { mi[k] = Kit::mi(mat::deck_low); tex(mi[k], par::deck_low::noiseTex, noise, how); put(mi[k], par::deck_low::exposure, 1); const float white[3] = {1, 1, 1}; put3(mi[k], par::deck_low::fogColor, white); L[k] = look(mi[k], ENTS(E), 30); d[k] = draw(mesh, mi[k]); rk[k] = -1; at[k][0] = __builtin_nanf(""); }
+    static const Ent E[] = {{par::deck_low::deck, 4, 4, ~0}, {par::deck_low::below, 3, 3, ~4}, {par::deck_low::lit, 3, 3, ~7}, {par::deck_low::amb, 3, 3, ~10}, {par::deck_low::sunDir, 3, 3, ~13}, {par::deck_low::hfog, 4, 4, ~16}, {par::deck_low::fogSunDir, 3, 3, ~20}, {par::deck_low::fogSunColor, 3, 3, ~23}, {par::deck_low::fogExtMix, 4, 4, ~26}, {par::deck_low::fogColor, 3, 3, ~30}};
+    for (int k = 0; k < 2; k++) { mi[k] = Kit::mi(mat::deck_low); tex(mi[k], par::deck_low::noiseTex, noise, how); put(mi[k], par::deck_low::exposure, 1); L[k] = look(mi[k], ENTS(E), 33); d[k] = draw(mesh, mi[k]); rk[k] = -1; at[k][0] = __builtin_nanf(""); }
     made = true;
   }
   // how far off its middle is, as the screen's depth has it
@@ -198,7 +198,7 @@ struct Decks : Aloft {
     for (int k = 0; k < 2; k++) { const double solid = s.deckOp * (k ? 0.9 : 1) * s.cloudK; const bool see = on && solid > 0.01; show(d[k], see); if (!see) continue;
       float q[3]; put(q, at_[k], 3); if (differ(q, at[k], 3)) { memcpy(at[k], q, 12); const float m[16] = {1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, q[0], q[1], q[2], 1}; place(d[k], m); }
       const int r = (s.over ? 3 : 1) * 2 + (k == near); if (r != rk[k]) rank(d[k], SEE_THROUGH, rk[k] = r);
-      float* o = L[k]->own; o[0] = (float)s.offX; o[1] = (float)s.offZ; o[2] = (float)solid; o[3] = (float)k; put(o + 4, &s.deckBelow.x, 3); put(o + 7, &s.deckLit.x, 3); put(o + 10, &s.deckAmb.x, 3); put(o + 13, a.skySun, 3); put(o + 16, a.base, 1); put(o + 17, a.falloff, 1); put(o + 18, a.dens, 1); put(o + 19, a.fogEnd, 1); put(o + 20, a.fogSunDir, 3); put(o + 23, a.glow, 3); put(o + 26, a.ext, 3); put(o + 29, a.skyMix, 1); send(L[k]); }
+      float* o = L[k]->own; o[0] = (float)s.offX; o[1] = (float)s.offZ; o[2] = (float)solid; o[3] = (float)k; put(o + 4, &s.deckBelow.x, 3); put(o + 7, &s.deckLit.x, 3); put(o + 10, &s.deckAmb.x, 3); put(o + 13, a.skySun, 3); put(o + 16, a.base, 1); put(o + 17, a.falloff, 1); put(o + 18, a.dens, 1); put(o + 19, a.fogEnd, 1); put(o + 20, a.fogSunDir, 3); put(o + 23, a.glow, 3); put(o + 26, a.ext, 3); put(o + 29, a.skyMix, 1); put(o + 30, a.fogCol, 3); send(L[k]); }
     end();
   }
 };

@@ -34,7 +34,7 @@ struct Play {
   double slow, lastSlow, lastHit, scrapeT, scrape, idleT, pens, endT, hdg, wasG; i32 heights, glowed, musicHigh, clamp, begun, over; double mended; /* (parts lost by the last repair: whole again) */ V3 cx; Qt cq; double spin[64];
   // alone: s since whoever flew it jumped out in the air (0: they didn't, or it has come down); kept: the throttle they left it at; away: 0..1, how far off from you it is, on foot (what happens to it there shakes nothing); bring: it is to be put somewhere (1; 2: there again), whole: x, z, heading, on its tail
   double alone, kept, away; struct Bring { double on, x, z, way, tail; } bring;
-  Fx* fx; Parks *stunts, *water; Street* street; Vessel* own; double id, waterT, waterNear;
+  double gurgle, fizz, froth; Fx* fx; Parks *stunts, *water; Street* street; Vessel* own; double id, waterT, waterNear;
   void begin(bool running, double t) { out.t = t; out.scale = 1; out.on = running; lastSlow = lastHit = waterT = -1e9; endT = mended = bring.on = 0; out.tOff = __builtin_nan(""); over = 0; }
   void slowed(double s, double after) { if (away < 0.5 && out.t - lastSlow > after) { slow = s; lastSlow = out.t; } }
   void shake(double p) { out.shake = lo(2, out.shake + p * (1 - away)); }
@@ -94,6 +94,12 @@ struct Play {
   // the traffic met: shoved aside. (On foot the page meets it with you: walker.js)
   void meet(Vehicle& A) { if (!street || in.foot != 0 || in.led != 0) return; street->contacts(A.h.dead != 0 ? 0 : &A, id, 0, 0); const double b = FL.O[0]; if (b > 1) { sound(S_IMPACT, lo(0.6, 0.1 + b / 40), V(A.h, x)); shake(lo(0.4, b / 40)); ev(Q_BUMP).a[0] = b; } }
 
+  // the air coming out of what is filling, up at the top of the water over it, and its gurgle: a steady fizz while there is any, however little, and some seconds more
+  void bubbles(Head& h, double dt) {
+    fizz = h.sOut > 0 ? 1 : hi(0, fizz - dt / 4); h.sOut = 0; if (fizz <= 0 || h.sWet <= 0 || h.sTop == -INF) return; gurgle -= dt;
+    for (froth += dt * (8 + 22 * fizz); froth >= 1; froth--) { const double a = rnd() * PI * 2, r = h.radius * 0.75 * sq(rnd()), s = 0.2 + 0.35 * rnd(); fx->smoke.add(h.xx + fcos(a) * r, h.sTop + 0.08, h.xz + fsin(a) * r, 0, 0.25, 0, 1.1, s, s * 2.6, 0.95, 0.98, 1, 0.8 * fizz, 0.5, 0); }
+    if (gurgle <= 0) { gurgle = 0.35 + rnd() * 0.5; sound(S_SPLASH, (0.12 + rnd() * 0.12) * fizz, {h.xx, h.sTop, h.xz}); }
+  }
   // ---- what all that did, in the order it happened; what follows from it (a wall's damage) comes after in the same list
   void heardAndSeen(Vehicle& A) {
     Head& h = A.h; for (int k = 0; k < FL.nEv; k++) {
@@ -184,7 +190,7 @@ struct Play {
       if (h.dead == 0) { Flight F(A); F.step(s); h.sTime += s; if (h.dead == 0) F.age(s, in.spawn); } if (clamp) hold(A); if (stunts) stunts->drive(A, s, 1, id); if (water) water->drive(A, s, 2, id); if (h.deepPens != pens) { pens = h.deepPens; ev(Q_PENS); } // (pushed out from deep inside a ramp: which, for the page's notes)
       things(A); birds(A); if (k < parts) meet(A); // (the last part's: once the traffic has moved: met())
     }
-    heardAndSeen(A); pieces(parts, s); if (h.dead != 0) wreckage(h); trails(A); out.held = clamp;
+    heardAndSeen(A); bubbles(A.h, s); pieces(parts, s); if (h.dead != 0) wreckage(h); trails(A); out.held = clamp;
   }
   void met(Vehicle& A) { meet(A); } // (in the traffic's new places)
   // how far it has turned since it took off (flight_end's hitches: diag.js)
