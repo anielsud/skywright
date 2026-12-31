@@ -79,16 +79,24 @@ struct Going {
         rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); C().setVehicle(Controls::WALK); S->B->tellText(border::Run::Tell::station, "", 0, 0, 0); S->leapt(true); return true;
       }
       case Sortie::BRING: {
-        if (!K.you) return true; const V3 at = K.you->F.x; const bool far = placed(P, A, at); P.bring.on = 1; m_step(SP_BACK); C().setVehicle((int)ctl); C().shut(); turned(rig().set((int)was, its<Berths>(SEATS), A)); rig().forget(Eye::LIVE); S->stepped(false); S->say("brought"); S->later(p_clock(), far ? 1500 : 150, Sortie::T_BLACK, Sortie::SET_); return true; } // (far off: the ground there comes in first)
+        if (!K.you) return true; const V3 at = K.you->F.x; const bool far = placed(P, A, at, K.you->F.head); P.bring.on = 1; m_step(SP_BACK); C().setVehicle((int)ctl); C().shut(); turned(rig().set((int)was, its<Berths>(SEATS), A)); rig().forget(Eye::LIVE); S->stepped(false); S->say("brought"); S->later(p_clock(), far ? 1500 : 150, Sortie::T_BLACK, Sortie::SET_); return true; } // (far off: the ground there comes in first)
       case Sortie::SET_: P.bring.on = 2; return true;
       case Sortie::PENS: { Logbook& L = S->log(); double o[4]; const char* f = where(P, V(h, x), o); if (!f) f = "other"; const int k = border::Border::len(f); memcpy(L.text, f, k); L.pens(k); return true; }
     }
     return false;
   }
-  // where it is brought to: a boat where it set off from; the rest to the nearest lane or the runway, whichever is nearer (a plane to the runway, within 4 km) -> whether that's far from `at`
-  bool placed(Play& P, const Vehicle& A, V3 at) const {
+  // the nearest spot to `at` that's all water, or all dry, for some metres round it, within 1.5 km -> whether there is one
+  static bool nearest(V3& at, bool wet) {
+    const auto is = [&](double x, double z) { return (envGround(x, z, INF).type == T_WATER) == wet; };
+    for (double r = 6; r < 1500; r *= 1.12) for (int k = 0; k < 24; k++) { const double a = k * (PI / 12), x = at.x + fcos(a) * r, z = at.z + fsin(a) * r; bool all = is(x, z); for (int j = 0; j < 8 && all; j++) all = is(x + fcos(j * (PI / 4)) * 8, z + fsin(j * (PI / 4)) * 8); if (all) { at = {x, envGround(x, z, INF).h, z}; return true; } }
+    return false;
+  }
+  // where it is brought to: to you, facing as you do (a boat to the nearest water, what doesn't float to the nearest shore); play.h finds the room there. With none, or neither near: a boat where it set
+  // off from, the rest to the nearest lane or the runway, whichever is nearer (a plane to the runway, within 4 km) -> whether where it is brought to is far from `at`
+  bool placed(Play& P, const Vehicle& A, V3 at, double facing) const {
     const Head& h = A.h; Play::Bring& b = P.bring; const double z = MAPD.rwyLen > 200 ? MAPD.rwyLen / 2 - 60 : 0; b = {0, 0, z, 0, (int)S->kind == 2 ? PI / 2 : 0}; double o[6]; const double run = hyp2(at.x, at.z - z);
-    if (h.isBoat != 0) { b.x = home.x; b.z = home.z; b.way = homeWay; } else if ((int)S->kind != 2 && !((int)S->kind == 0 && run < 4000) && ways::start(at.x, at.z, o) && o[5] < run) { b.x = o[0]; b.z = o[2]; b.way = jatan2(-o[3], -o[4]); } return hyp2(b.x - at.x, b.z - at.z) > 250;
+    if (h.isBoat != 0) { b.x = home.x; b.z = home.z; b.way = homeWay; } else if ((int)S->kind != 2 && !((int)S->kind == 0 && run < 4000) && ways::start(at.x, at.z, o) && o[5] < run) { b.x = o[0]; b.z = o[2]; b.way = jatan2(-o[3], -o[4]); } 
+    const bool wet = envGround(at.x, at.z, at.y + 1).type == T_WATER; b.here = at; b.turn = facing; b.near_ = wet == (h.isBoat != 0) || (!wet && A.nw > 0) || nearest(b.here, h.isBoat != 0); const V3 to = b.near_ != 0 ? b.here : V3{b.x, 0, b.z}; return hyp2(to.x - at.x, to.z - at.z) > 250;
   }
   void act(int a, const Vehicle& A) {
     if (a == Controls::GEAR) S->acted(a, acts::gear(A.h)); else if (a == Controls::FLAPS) S->acted(a, acts::flaps(A.h));
