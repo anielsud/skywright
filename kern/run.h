@@ -247,13 +247,13 @@ struct Sortie {
       case Q_ENGINEOFF: if (M) M->stop(engines(R, A)); break;
       case Q_ENGINEON: if (M) M->start(engines(R, A)); break;
       case Q_STRUCK: j.raw(e.a[0] != 0 ? "building at " : "tree at "); tenths(j, e.a[1]); j.raw(" m/s"); noted("hit", s); break;
-      case Q_BUMP: j.raw("traffic car at "); tenths(j, e.a[0]); j.raw(" m/s"); noted("hit", s); break;
+      case Q_BUMP: j.raw(e.a[1] != 0 ? "train at " : "traffic car at "); tenths(j, e.a[0]); j.raw(" m/s"); noted("hit", s); break;
       case Q_BIRD: if (e.a[0] != 0) sayOf("birdHurt", part); else say("bird"); break;
       case Q_PENS: todo(PENS); break;
       case Q_HEIGHT: { const int k = (int)e.a[0]; say("height", k); if (k < 5) { if (k >= 3) play(Mixer::PL_RING); break; } if (M) M->mission(Mixer::M_CHECKPOINT, 12, 12, 0); shake(R, 0.3); Logbook& L = log(); L.in[0] = len(V(A.h, v)); L.space(); B->tellText(border::Log::Tell::space, L.out); break; }
       case Q_FIXED: play_("place"); say("fixed", e.a[0]); aboutFoot("repair", -1, e.a[0]); break;
       case Q_SKY: { static const char* H[] = {"falling", "landed", "roughLanding", "splashed", "", "chute"}; const int k = (int)e.a[0]; if (H[k][0]) say(H[k]); break; }
-      case Q_KNOCKED: noted("foot", "knocked over by a car"); break;
+      case Q_KNOCKED: noted("foot", e.a[0] != 0 ? "knocked over by a train" : "knocked over by a car"); break;
       case Q_REENTRY: say("reentry"); break;
       case V_LANDING: if (foot == 0) say("landing", roFixed(e.a[0], 10), e.a[0] < 1 ? 0 : e.a[0] < 2 ? 1 : e.a[0] < 3.2 ? 2 : 3); break;
       case V_COLLAPSE: sayOf("collapse", part); play(Mixer::PL_WARN); break;

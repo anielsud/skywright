@@ -7,6 +7,7 @@
 #pragma once
 #include "parks.h"
 #include "traffic.h"
+#include "trainsMeet.h"
 #include "fx.h"
 #include "wreck.h"
 #include "engines.h"
@@ -14,7 +15,6 @@
 namespace game {
 enum { Q_SOUND = P_FIRE + 1, Q_ENGINEOFF, Q_STRUCK, Q_BIRD, Q_HEIGHT, Q_REENTRY, Q_BUMP, Q_PENS, Q_ENGINEON };
 enum { S_SPLASH, S_IMPACT, S_CHIRP, S_CRACK, S_GLASS, S_BIRD, S_BOOM }; // (the sounds: playK.js SOUNDS)
-enum { C_WALL = C_OVERLOAD + 1, C_BUILDING, C_TREE, C_BIRD }; // (why a part broke, after flight.h's own)
 
 static Vehicle fresh(double* d, const i32* n) { FL.nEv = FL.nOff = FL.nBits = 0; FL.CAUSE = {}; static const double NOTCH[4] = {0, 0.18, 0.35, 0.6}; Vehicle A = vehicleAt(d, n); A.h.flapDefl = NOTCH[(int)clampd(A.h.flaps, 0, 3)]; return A; } // (flaps: up, 10, 20 degrees, full)
 struct Play {
@@ -93,6 +93,12 @@ struct Play {
   }
   // the traffic met: shoved aside. (On foot the page meets it with you: walker.js)
   void meet(Vehicle& A) { if (!street || in.foot != 0 || in.led != 0) return; street->contacts(A.h.dead != 0 ? 0 : &A, id, 0, 0); const double b = FL.O[0]; if (b > 1) { sound(S_IMPACT, lo(0.6, 0.1 + b / 40), V(A.h, x)); shake(lo(0.4, b / 40)); ev(Q_BUMP).a[0] = b; } }
+
+  // New York's trains, dt after it was last looked at, `on` s into the frame (the streets' clock is still the last one's)
+  void rails(Vehicle& A, double dt, double on) {
+    if (!street || !street->rails || in.led != 0) return; V3 p; const double b = trains::meets(*street->rails, street->clock + on, A, dt, p); if (b < 1) return;
+    const double q = lo(2, b / 18); fx->sparks(p, V(A.h, v), 4 + (int)(q * 8)); if (out.t - lastHit > 0.15) { sound(S_IMPACT, hi(0.15, q), p); lastHit = out.t; } shake(q); if (q > 0.6) out.shock += q * 0.6 * (1 - away); { Ev& e = ev(Q_BUMP); e.a[0] = b; e.a[1] = 1; }
+  }
 
   // the air coming out of what is filling, up at the top of the water over it, and its gurgle: a steady fizz while there is any, however little, and some seconds more
   void bubbles(Head& h, double dt) {
@@ -202,7 +208,7 @@ struct Play {
     const double s = dt / parts; out.dt = dt; out.h = s; out.parts = parts; out.shake = out.shock = 0; heading(h); catching(A); hands(h);
     for (int k = 1; k <= parts; k++) {
       if (h.dead == 0) { Flight F(A); F.step(s); h.sTime += s; if (h.dead == 0) F.age(s, in.spawn); } if (clamp) hold(A); if (stunts) stunts->drive(A, s, 1, id); if (water) water->drive(A, s, 2, id); if (h.deepPens != pens) { pens = h.deepPens; ev(Q_PENS); } // (pushed out from deep inside a ramp: which, for the page's notes)
-      things(A); birds(A); if (k < parts) meet(A); // (the last part's: once the traffic has moved: met())
+      things(A); birds(A); rails(A, s, k * s); if (k < parts) meet(A); // (the last part's: once the traffic has moved: met())
     }
     heardAndSeen(A); bubbles(A.h, s); pieces(parts, s); if (h.dead != 0) wreckage(h); trails(A); out.held = clamp;
   }

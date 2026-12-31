@@ -22,6 +22,7 @@ struct Car { CAR(D_) }; // (next: the lane after this one: -2 not chosen, -1 non
 struct Model { MODEL(D_) double more[39]; }; // (only: the smallest kind of new road it drives on, ways.h l_class; lod0..: its shapes' numbers, lod3 the new roads' cars' alone; h, t: its two head and tail lamps; w0..: x, y, z, radius, shape a wheel, up to 8)
 static const char TNAMES[] = CAR(S_) "|" MODEL(S_);
 
+namespace trains { struct Rolling; struct Trains; }
 struct Walker; static bool hitBy(Walker* w, double vx, double vz, double y, double sp); static void shovedBy(Walker* w, double x, double z); // (whoever is on foot, by a car: afoot.h)
 struct Lane {
   double *x, *z, *L; i32 n; double total, speed, cx, cz, r, last, kin; // (x, z, L: the apron's loop, its points and the length to each)
@@ -56,7 +57,7 @@ struct Street {
   V3 box[8]; double boxId, boxN;
   struct Shoved { Car c; int i; } shoved[12]; i32 nShoved; // (parked cars someone has driven into, while they slide)
   // a city's car parks (lots.h): its squares near the camera have their cars among the parked ones (lotSq: which squares; gone: bays someone took the car out of); of: a type's number here (cars.h's, -1: none here)
-  const ::Lots* lots; i32 lotSq[64], nLotSq, cP, gone_[256], nGone_; double lotR, lotL[3], cut; i32 of[24]; void lotsNear(); void lotFill(int q);
+  const trains::Trains* rails; trains::Rolling* rolling; /* (its trains, trains.h, and as they are drawn; 0: none here) */ const ::Lots* lots; i32 lotSq[64], nLotSq, cP, gone_[256], nGone_; double lotR, lotL[3], cut; i32 of[24]; void lotsNear(); void lotFill(int q);
   Bird* B; i32 nB; Flock* F; i32 nF; Out birds;
   // the new roads (driving.h): their squares; even: a place that is no city, as many cars on a small road as on a big one; the rows of cars that drive there, those not in use; how far they are, how many a metre (land: how much of that in the land round a city); the clock (ways.h), the last drawing's planes
   Road* road; i32 nRoad, roadsAt, even, pool0, nPool, *idle, nIdle, *gone, nGone, streamed, recount; u32 die; double reach, perM, land, metres, clock, rx, rz, cutAt, eye[24]; bool eyed;

@@ -7,7 +7,7 @@
 namespace game {
 struct Roam : Things { Stage* S; Soil* of; i32 layer; Row<i32> looks; const float* own; i32 ownWords; }; // (own: where the numbers of paints that aren't of the table are, rigs.h: a look under 0 is how far on from there; ownWords: whole rows, pictures and all, and T's to let go of: props.h)
 namespace roam {
-enum : int { CARS_, BLOB, LAMPS_, METAL, SIGNAL_HEAD, SIGNAL_LAMP, BIRD, GULL, WHITE_SAIL, SLAB, PANE, ROCK, GLINT, SOOT, BURNT, TOP_WALLS };
+enum : int { CARS_, BLOB, LAMPS_, METAL, SIGNAL_HEAD, SIGNAL_LAMP, BIRD, GULL, WHITE_SAIL, SLAB, PANE, ROCK, GLINT, SOOT, BURNT, TOP_WALLS, ROLLING, LIT_ };
 // a look: its program (things.h SK_*), its colour as written, its metalness, how rough, how solid; how: below; its pictures (stage.h pic; -1 none)
 enum : int { DARK_ = 1, BOTH_ = 2, PAINTED_ = 4, TINTED_ = 8, GLARE = 16, OVER = 32, UNLIT_ = 64, SHADED_ = 128, LAID = 256 }; // (writes no depth; seen from both sides; a colour laid on where its second picture says; a colour a record; as bright as it is, whatever the light; drawn as if nearer than what it lies on; not lit; its corners have colours; as OVER, further)
 struct Look { i32 skin; u32 rgb; float metal, rough, solid; i32 how, pic, more; };
@@ -16,7 +16,7 @@ static const Look LOOKS[] = {
   {SK_STD, 0x2f3a34, 0.4f, 0.6f, 1, 0, -1, -1}, {SK_STD, 0x1a1a14, 0, 0.5f, 1, 0, -1, -1}, {SK_STD, 0xffffff, 0, 1, 1, TINTED_ | GLARE | UNLIT_, -1, -1},
   {SK_STD, 0x2a2a2a, 0, 1, 1, BOTH_, -1, -1}, {SK_STD, 0xe8e8e8, 0, 1, 1, BOTH_, -1, -1}, {SK_STD, 0xffffff, 0, 1, 1, BOTH_, -1, -1}, // (then debris.h's: a chunk's walls, its window; rubble; glass, bright as it tumbles; soot; a hollow's inside; a falling top's walls)
   {SK_STD, 0xffffff, 0, 0.6f, 1, TINTED_ | SHADED_, -1, -1}, {SK_STD, 0xffffff, 0, 0.18f, 1, TINTED_ | SHADED_, -1, -1}, {SK_STD, 0xffffff, 0, 1, 1, TINTED_, -1, -1}, {SK_STD, 0xffffff, 0.4f, 0.06f, 1, TINTED_ | BOTH_, -1, -1},
-  {SK_BLEND, 0xffffff, 0, 1, 1, DARK_ | LAID | UNLIT_, pic::soot, -1}, {SK_HOLLOW, 0x2a221c, 0, 0, 1, 0, -1, -1}, {SK_BLD, 0, 0, 0, 0, 0, -1, -1}};
+  {SK_BLEND, 0xffffff, 0, 1, 1, DARK_ | LAID | UNLIT_, pic::soot, -1}, {SK_HOLLOW, 0x2a221c, 0, 0, 1, 0, -1, -1}, {SK_BLD, 0, 0, 0, 0, 0, -1, -1}, {SK_STD, 0xffffff, 0.35f, 0.45f, 1, TINTED_ | SHADED_, -1, -1}, {SK_STD, 0xffffff, 0, 1, 1, TINTED_ | SHADED_ | GLARE | UNLIT_, -1, -1}}; // (the last two: a train's cars; their lit windows and lamps)
 static constexpr float SHADED = 0.5f; // (the blob's under real shadows: High, Ultra)
 static constexpr double LAMP_SIZE = 1.4; static constexpr float LAMP_LIGHT = 3; // (the cars' lamps: m across, how bright)
 static int tier(const Roam& T) { return (int)T.S->in.tier < 0 ? 0 : (int)T.S->in.tier; }
@@ -74,6 +74,8 @@ static void signals(Roam& T) {
   { geom::Shape B; B.cylinder(0.09, 0.11, 5.2, 6); B.moved(0, geom::shift(0, 2.6, 0)); many(T, METAL, B, B.reach()); } { geom::Shape B; B.box(0.08, 0.08, 3.2); B.moved(0, geom::shift(0, 5, 1.6)); many(T, METAL, B, B.reach()); }
   { geom::Shape B; B.box(0.34, 1, 0.28); B.moved(0, geom::shift(0, 4.4, 3)); many(T, SIGNAL_HEAD, B, B.reach()); } { geom::Shape B; B.circle(0.11, 10); B.moved(0, geom::shift(0, 0, 0.145)); many(T, SIGNAL_LAMP, B, B.reach()); }
 }
+// the trains' cars (trains.h): a shape an item, in its order
+static void trains_(Roam& T) { using namespace trains; for (int k = 0; k < SHAPES; k++) { geom::Shape B; shape(B, k); if (!B.at()) B.plane(.01, .01); if (!B.C.n) B.tint(0, 0xffffff); many(T, k == SHAPES - 1 || k % FORMS >= NEAR_LIT ? LIT_ : ROLLING, B, B.reach()); } }
 // a bird: a wing either side and a tail, flat (its wings beat by its record: traffic.h); gulls on the islands, dark ones elsewhere
 static void birds(Roam& T, bool gulls) {
   static const float P[27] = {0, 0, -0.25f, 0, 0, 0.3f, -1.1f, 1, 0.1f, 0, 0, -0.25f, 1.1f, 1, 0.1f, 0, 0, 0.3f, 0, 0, -0.35f, 0, 0.05f, 0.35f, 0, -0.1f, 0.4f}; geom::Shape B; for (int i = 0; i < 9; i++) B.corner(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], 0, 0, 0, 0, 0); B.flat(); many(T, gulls ? GULL : BIRD, B, B.reach(1.5));

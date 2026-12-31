@@ -3774,6 +3774,17 @@
     }
    ]
   },
+  "traffic.trains": {
+   "file": "src/gfx/layers/traffic.js",
+   "outputs": [
+    {
+     "output": "inst_std_low",
+     "variants": [
+      "plain"
+     ]
+    }
+   ]
+  },
   "tunnel-set": {
    "file": "src/gfx/layers/tunnel.js",
    "outputs": [

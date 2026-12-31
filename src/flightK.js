@@ -14,7 +14,7 @@ export const EV = ['touch', 'spray', 'skid', 'dust', 'scrape', 'impact', 'landin
   'boost', 'bigair', 'loop', 'loopgo', 'overtop', 'jumped', 'chute', 'stopped', 'mega', 'splashdown', 'pushed', 'hoop', 'falls', 'slalom', 'trick', 'fire', // (kern/play.h Q_*)
   'sound', 'engineoff', 'struck', 'bird', 'height', 'reentry', 'bump', 'pens', 'engineon', // (kern/parks.h P_*, then kern/play.h Q_*)
   'fixed', 'knocked']; // (kern/afoot.h Q_*)
-export const WHY = ['impact', 'gear', 'overload', 'wreck'], CAUSE = ['', 'hard_landing', 'scrape', 'hit', 'overload', 'wall', 'building', 'tree', 'bird']; // (Y_*, C_*)
+export const WHY = ['impact', 'gear', 'overload', 'wreck'], CAUSE = ['', 'hard_landing', 'scrape', 'hit', 'overload', 'wall', 'building', 'tree', 'bird', 'train']; // (Y_*, C_*)
 const EVN = 42;
 
 // ---- the fields: name: what the block calls it; '?': true or false there
