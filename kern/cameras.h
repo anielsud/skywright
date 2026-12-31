@@ -84,7 +84,7 @@ struct Eye {
     } else if (mode == ORBIT) {
       if (in.held < 2 && in.focus != 0) in.yaw += in.dt * 0.15; const double c = fcos(in.pitch); pos = to + unit(V3{fsin(in.yaw) * c, fsin(in.pitch) * 0.9 + 0.25, fcos(in.yaw) * c}) * ((R * 2.6 + 10) * tight * in.dist); look = to; up = {0, 1, 0}; held_ = pos; tube = clear(to, R);
     } else if (mode == TOWER) {
-      V3 t = {260, in.rwyH + 34, 210}; if (MAPD.real) { const double* w = plan::own(MAPD.real).tower; t = {w[0], in.rwyH + w[1] - 4, w[2]}; }
+      V3 t = {260, in.rwyH + 34, 210}; if (MAPD.real) { const double* w = plan::nearest(MAPD.real, to.x, to.z).tower; t = {w[0], in.rwyH + w[1] - 4, w[2]}; }
       if (len(t - to) > 3500) { if (!(has & SPOT) || len(spot - to) > 3500) { V3 f = {v.x, 0, v.z}; const double l = len(f); f = f * (lo(1200, l * 15 + 200) / (l == 0 ? 1 : l)); spot = to + f + V3{120, 0, 60}; spot.y = ground(spot.x, spot.z) + 6; has |= SPOT; } t = spot; }
       pos = t; look = to; up = {0, 1, 0}; fov = clampd(deg(2 * jatan(R * 3.5 / len(t - to))) / in.dist, 4, 60);
     } else {

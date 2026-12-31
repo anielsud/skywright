@@ -94,7 +94,8 @@ struct Going {
   // where it is brought to: to you, facing as you do (a boat to the nearest water, what doesn't float to the nearest shore); play.h finds the room there. With none, or neither near: a boat where it set
   // off from, the rest to the nearest lane or the runway, whichever is nearer (a plane to the runway, within 4 km) -> whether where it is brought to is far from `at`
   bool placed(Play& P, const Vehicle& A, V3 at, double facing) const {
-    const Head& h = A.h; Play::Bring& b = P.bring; const double z = MAPD.rwyLen > 200 ? MAPD.rwyLen / 2 - 60 : 0; b = {0, 0, z, 0, (int)S->kind == 2 ? PI / 2 : 0}; double o[6]; const double run = hyp2(at.x, at.z - z);
+    const Head& h = A.h; Play::Bring& b = P.bring; const double z = MAPD.rwyLen > 200 ? MAPD.rwyLen / 2 - 60 : 0; b = {0, 0, z, 0, (int)S->kind == 2 ? PI / 2 : 0}; double o[6], run = hyp2(at.x, at.z - z);
+    if (MAPD.real) { const plan::Real& R = plan::nearest(MAPD.real, at.x, at.z); if (&R != &plan::own(MAPD.real)) { const plan::Way& W = R.run[0]; const double a = W.turn * PI / 180, l = W.len / 2 - 60; b.x = W.x + fsin(a) * l; b.z = W.z + fcos(a) * l; b.way = a + ((int)S->kind == 2 ? PI / 2 : 0); run = hyp2(at.x - b.x, at.z - b.z); } } /* (the airport it is nearer to) */
     if (h.isBoat != 0) { b.x = home.x; b.z = home.z; b.way = homeWay; } else if ((int)S->kind != 2 && !((int)S->kind == 0 && run < 4000) && ways::start(at.x, at.z, o) && o[5] < run) { b.x = o[0]; b.z = o[2]; b.way = jatan2(-o[3], -o[4]); } 
     const bool wet = envGround(at.x, at.z, at.y + 1).type == T_WATER; b.here = at; b.turn = facing; b.near_ = wet == (h.isBoat != 0) || (!wet && A.nw > 0) || nearest(b.here, h.isBoat != 0); const V3 to = b.near_ != 0 ? b.here : V3{b.x, 0, b.z}; return hyp2(to.x - at.x, to.z - at.z) > 250;
   }
@@ -202,7 +203,7 @@ struct Going {
     game::put(I.camAt, E.out.at); I.camQ[0] = E.out.q.x; I.camQ[1] = E.out.q.y; I.camQ[2] = E.out.q.z; I.camQ[3] = E.out.q.w;
     if (!(what & RoState::HIDDEN)) {
       I.isCar = h.isCar != 0; I.isBoat = h.isBoat != 0; I.isHeli = h.isHeli != 0; game::put(I.v, V(h, v)); I.q[0] = h.qx; I.q[1] = h.qy; I.q[2] = h.qz; I.q[3] = h.qw; I.dead = h.dead != 0;
-      if (what & (RoState::SLOW | RoState::MID)) { I.throttle = h.throttle; I.reversing = h.reversing != 0; I.rev = h.rev; I.roll = h.roll; I.pitch = h.pitch; I.yaw = h.yaw; I.hasTarget = 0; if (C && C->done == 0) { I.hasTarget = 1; game::put(I.target, C->ring[(int)C->idx].p); } if (L && L->done == 0) { I.hasTarget = 1; game::put(I.target, {0, rwyH, L->aim}); } }
+      if (what & (RoState::SLOW | RoState::MID)) { I.throttle = h.throttle; I.reversing = h.reversing != 0; I.rev = h.rev; I.roll = h.roll; I.pitch = h.pitch; I.yaw = h.yaw; I.hasTarget = 0; if (C && C->done == 0) { I.hasTarget = 1; game::put(I.target, C->ring[(int)C->idx].p); } if (L && L->done == 0) { I.hasTarget = 1; game::put(I.target, L->target(rwyH)); } }
       if (what & RoState::SLOW) slow(I, A, C, L);
     }
     roFrame(B, *Z, what);

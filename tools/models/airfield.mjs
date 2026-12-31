@@ -1,4 +1,4 @@
-// A real airport's own buildings and paving (New York's LaGuardia), from its plan in airfields/<id>.json (tools/realworld/airfield.py: OpenStreetMap's outlines, the city's heights), kept in
+// A real airport's own buildings and paving (New York's LaGuardia; JFK's buildings: jfk.mjs), from its plan in airfields/<id>.json (tools/realworld/airfield.py: OpenStreetMap's outlines, the city's heights), kept in
 // assets/models/places.bin.gz under `airfields` (bake.mjs) and put up by kern/placeBuilt.h, which adds what follows the ground (kern/airport.h). Heights above the field, x and z as in the plan.
 // What the outlines don't say is traced from photos (Wikimedia Commons, 2022 to 2025): the control tower's stem, white collar, blue drum, cone and small cab; Terminal B's glass under an
 // oversailing roof, its concourses' arched roofs and the two high bridges to them; Terminal C's dark metal over a light ground floor; the Marine Air Terminal's buff brick and its frieze of flying fish.
@@ -10,6 +10,7 @@ import { Builder, C } from '../../src/buildings.js';
 import { farToo } from '../../src/airportPlan.js';
 import { CollisionMesh } from '../../src/collide.js';
 import { shapeOf, tug, beltLoader, tractor } from './airport.mjs';
+import { jfk, ZONES } from './jfk.mjs';
 
 const PLAN = (id) => JSON.parse(readFileSync(new URL(`./airfields/${id}.json`, import.meta.url), 'utf8'));
 const V = (x, y, z) => new THREE.Vector3(x, y, z), dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -97,8 +98,8 @@ function terminalC(P, R, H) {
 }
 // the hangars: metal walls over tall doors along the field's side
 function hangars(P, R, h) {
-  P.walls(R, -0.5, 12.5, C.CONCRETE, 0xc6c2b8); P.walls(R, 12.5, h, C.SEAM, 0xaab2b6); P.flat(R, [], h, 0xaab2b6, C.PLAIN, 0.8);
-  const F = facing(R); F.forEach((p, i) => { const q = F[(i + 1) % F.length], m = dist(p, q); if (m < 40) return; const n = Math.floor(m / 13), u = [(q[0] - p[0]) / m, (q[1] - p[1]) / m], o = [-u[1] * 0.12, u[0] * 0.12], s = (m - n * 13) / 2; for (let k = 0; k < n; k++) { const a = s + k * 13 + 0.5, b = a + 12, at = (t) => [p[0] + u[0] * t + o[0], p[1] + u[1] * t + o[1]], [A, B] = [at(a), at(b)]; P.A.quad([A[0], 0, A[1]], [B[0], 0, B[1]], [B[0], 11, B[1]], [A[0], 11, A[1]], [0, 0, 2, 0, 2, 1, 0, 1], C.HANGAR_DOOR, k % 3 ? 0xd8dcdc : 0xa9b8c2); } });
+  const base = Math.min(12.5, h - 2), door = Math.min(11, h - 1.5); P.walls(R, -0.5, base, C.CONCRETE, 0xc6c2b8); P.walls(R, base, h, C.SEAM, 0xaab2b6); P.flat(R, [], h, 0xaab2b6, C.PLAIN, 0.8);
+  const F = facing(R); F.forEach((p, i) => { const q = F[(i + 1) % F.length], m = dist(p, q); if (m < 40) return; const n = Math.floor(m / 13), u = [(q[0] - p[0]) / m, (q[1] - p[1]) / m], o = [-u[1] * 0.12, u[0] * 0.12], s = (m - n * 13) / 2; for (let k = 0; k < n; k++) { const a = s + k * 13 + 0.5, b = a + 12, at = (t) => [p[0] + u[0] * t + o[0], p[1] + u[1] * t + o[1]], [A, B] = [at(a), at(b)]; P.A.quad([A[0], 0, A[1]], [B[0], 0, B[1]], [B[0], door, B[1]], [A[0], door, A[1]], [0, 0, 2, 0, 2, 1, 0, 1], C.HANGAR_DOOR, k % 3 ? 0xd8dcdc : 0xa9b8c2); } });
 }
 // the Marine Air Terminal (1940): two storeys of buff brick, a frieze of golden flying fish on blue under the parapet, a drum over its round hall
 function marine(P, R) {
@@ -171,21 +172,24 @@ function paved(D) {
 
 // => what kern/placeBuilt.h airfield() puts up
 export function airfield(id) {
-  const D = PLAN(id), cm = new CollisionMesh(), parts = { west: new Part(cm), b: new Part(cm), c: new Part(cm), east: new Part(cm) }, by = (p) => (p[0] < 240 ? parts.west : p[0] < 1030 ? parts.b : p[0] < 1500 ? parts.c : parts.east), signs = [], lamps = { p: [], c: [] };
+  const D = PLAN(id), J = id === 'jfk' ? jfk({ facing, simple, grown, dist, garage, hangars }) : null, cm = new CollisionMesh(), parts = Object.fromEntries((J ? Object.keys(ZONES) : ['west', 'b', 'c', 'east']).map((k) => [k, new Part(cm)])), signs = [], lamps = { p: [], c: [] };
+  const by = J ? (p) => parts[Object.keys(ZONES).reduce((a, b) => (dist(ZONES[a], p) <= dist(ZONES[b], p) ? a : b))] : (p) => (p[0] < 240 ? parts.west : p[0] < 1030 ? parts.b : p[0] < 1500 ? parts.c : parts.east);
   const HOUSE = []; let top = null, nameBoard = null;
   for (const b of D.buildings) {
-    const R = facing(simple(b.ring, b.kind === 'tower' ? 0 : 0.7)), H = b.holes.map((h) => facing(simple(h, 0.7), false)), c = [0, 1].map((e) => R.reduce((s, p) => s + p[e], 0) / R.length), P = by(c); HOUSE.push(b.ring);
+    const R = facing(simple(b.ring, b.kind === 'tower' ? 0 : 0.7)), H = b.holes.map((h) => facing(simple(h, 0.7), false)), c = [0, 1].map((e) => R.reduce((s, p) => s + p[e], 0) / R.length), P = by(c); HOUSE.push(b.ring); if (J) { nameBoard = J.build(P, b, R) || nameBoard; continue; }
     if (b.kind === 'tower') { tower(P, (top = c)); continue; } if (b.kind === 'hangar') { hangars(P, R, b.h); continue; } if (b.kind === 'bridge') { bridge(P, R, b.low, b.h); continue; } if (b.kind === 'parking') { garage(P, R, b.levels || 4); continue; }
     if (b.name === 'Terminal B') nameBoard = headhouse(P, R); else if (/Concourse/.test(b.name)) concourse(P, R); else if (b.name === 'Terminal C') terminalC(P, R, H); else if (/^Marine/.test(b.name)) marine(P, R);
     else if (b.kind === 'terminal') { const h = b.h || 9; P.walls(R, -0.5, h, C.APT, 0xd8d2c6, 3, 3.3); P.flat(R, H, h, 0xd8d2c6); } else { P.walls(R, -0.5, b.h, C.SEAM, 0xc4c8c4); P.flat(R, H, b.h, 0xb0b4b4, C.PLAIN, 0.3); }
   }
+  if (J) { top = J.tower(parts.tower, D.tower); HOUSE.push([[-13, -13], [13, -13], [13, 13], [-13, 13]].map(([x, z]) => [top[0] + x, top[1] + z])); for (const R of D.spans) J.span(by(R[0]), R); for (const [t, x, z, yaw, base, h] of J.names) signs.push({ x, z, yaw, base, h, frame: false, front: [['info', t]] }); }
   const inside = (p, m = 0) => HOUSE.some((R) => within(p, m ? grown(R, m) : R));
   for (const L of D.jets) jet(by(L[0]), L);
   /* where the high bridges land on the concourses: a glass tower for the stairs, to the bridge's roof */
-  for (const b of D.buildings) if (b.kind === 'bridge') { const e = b.ring.reduce((a, p) => (p[1] < a[1] ? p : a)), q = [[e[0] - 11, e[1] - 6], [e[0] + 11, e[1] - 6], [e[0] + 11, e[1] + 9], [e[0] - 11, e[1] + 9]].map((p) => [p[0] + (b.name.includes('East') ? 6 : 14), p[1]]); parts.b.curtain(q, 11, b.h, 4.2); parts.b.flat(q, [], b.h, GREY); }
+  if (!J) for (const b of D.buildings) if (b.kind === 'bridge') { const e = b.ring.reduce((a, p) => (p[1] < a[1] ? p : a)), q = [[e[0] - 11, e[1] - 6], [e[0] + 11, e[1] - 6], [e[0] + 11, e[1] + 9], [e[0] - 11, e[1] + 9]].map((p) => [p[0] + (b.name.includes('East') ? 6 : 14), p[1]]); parts.b.curtain(q, 11, b.h, 4.2); parts.b.flat(q, [], b.h, GREY); }
   /* airliners: at a gate where there is room for one, some gates left free */
   const gates = D.stands.filter((s) => s.gate), taken = []; let n = 0;
-  gates.forEach((s, i) => { const near = Math.min(99, ...taken.map((t) => dist(t.mid, [s.at[0] + Math.sin(s.yaw) * 16, s.at[1] + Math.cos(s.yaw) * 16]))); if (near < 31 || i % 5 === 3) return; const k = near < 38 ? 0.8 : 1; taken.push({ mid: [s.at[0] + Math.sin(s.yaw) * 16, s.at[1] + Math.cos(s.yaw) * 16] });
+  const middle = (s) => [s.at[0] + Math.sin(s.yaw) * 16, s.at[1] + Math.cos(s.yaw) * 16], used = []; if (J) gates.forEach((s, i) => { if (i % 6 !== 3 && !used.some((q) => dist(middle(q), middle(s)) < 32)) used.push(s); }); /* (JFK's: as big as the room to the next lets it be, up to a wide-body) */
+  gates.forEach((s, i) => { const near = Math.min(99, ...(J ? used.filter((q) => q !== s).map(middle) : taken.map((t) => t.mid)).map((m) => dist(m, middle(s)))); if (J ? !used.includes(s) : near < 31 || i % 5 === 3) return; const k = J ? Math.max(0.82, Math.min(1.65, (near - 2) / 36)) : near < 38 ? 0.8 : 1; taken.push({ mid: [s.at[0] + Math.sin(s.yaw) * 16, s.at[1] + Math.cos(s.yaw) * 16] });
     const P = by(s.at); airliner(P, s.at[0], s.at[1], s.yaw, k, TAILS[(n * 5 + 1) % TAILS.length]); const f = [-Math.sin(s.yaw), -Math.cos(s.yaw)], r = [Math.cos(s.yaw), -Math.sin(s.yaw)], put = (make, a, b, yaw) => { const p = [s.at[0] + f[0] * a + r[0] * b, s.at[1] + f[1] * a + r[1] * b]; if (inside(p, 2)) return; P.A.setFrame(p[0], 0, p[1], yaw); make(P.A); P.A.setFrame(0, 0, 0, 0); };
     if (n % 3 === 0) put(tug, 7, 0, s.yaw); if (n % 4 === 1) put(beltLoader, -21 * k, 6.5, s.yaw - Math.PI / 2); if (n % 4 === 2) put(tractor, -7, 7, s.yaw + 0.4); n++; });
   /* a gate's number, on the wall by its bridge */
@@ -201,6 +205,6 @@ export function airfield(id) {
   /* the ground radar on the tower's roof: a bar turning on its post */
   const B = new Builder(); B.seed = 7; B.cyl(0, 0, 0, 0.9, 0.4, 0.3, 8, C.METAL, 0xb8bcc0, { cap: true }); B.box(0, 0.9, 0, 5.2, 0.45, 0.5, C.PLAIN, 0xf0f2f2, { bottom: true });
   const far = new Builder(); far.setFrame(0, 0, 0, 0); for (const P of Object.values(parts)) far.append(shapeOf(P.F)); const near = Object.values(parts).filter((P) => P.A.ni).map((P) => shapeOf(P.A)), list = (L) => Float32Array.from(L.flat());
-  return { near, far: shapeOf(far), coll: cm.build().raw, radar: { at: [top[0], 65.6, top[1]], shape: shapeOf(B) }, beacon: [top[0], 67.6, top[1]], nameBoard, title: { lga: 'LaGuardia Airport' }[id], signs, lamps,
+  return { near, far: shapeOf(far), coll: cm.build().raw, radar: { at: [top[0], J ? D.tower[2] - 1.6 : 65.6, top[1]], shape: shapeOf(B) }, beacon: [top[0], J ? D.tower[2] + 0.4 : 67.6, top[1]], nameBoard, title: { lga: 'LaGuardia Airport', jfk: 'John F. Kennedy International Airport' }[id], signs, lamps,
     paved: paved(D), lines: lines(D), blue: list(D.blue), green: list(D.green), fence: { xz: list(D.fence.flat()), runs: D.fence.map((F) => F.length) }, planes: taken.length };
 }

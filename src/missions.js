@@ -40,10 +40,10 @@ export class RingRace {
 
 export class LandingChallenge {
   // side: +1 = approach from +z (the spawn planner may pick the other end)
-  constructor(world, side = 1, rwyX = 0, rwyName = '36R') {
-    this.world = world; this.rwyName = rwyName; const K = WorldK.of(world); this.S = new KeptK(K, K.E.apSize()); K.E.apNew(this.S.p, side, rwyX); this.aim = new THREE.Vector3(0, world.loc.rwyH, this.N[6]);
+  constructor(world, side = 1, rwy = world.runway, rwyName = '36R') {
+    this.world = world; this.rwyName = rwyName; const K = WorldK.of(world); this.S = new KeptK(K, K.E.apSize()); K.E.apNew(this.S.p, side, rwy.x, rwy.z, rwy.turn, rwy.len, rwy.width); const N = this.N, v = N[6] * side; this.aim = new THREE.Vector3(rwy.x + v * N[13], world.loc.rwyH, rwy.z + v * N[12]);
   }
-  get N() { return this.S.view(11); } // (Approach: done, score, vs, x, z, on the runway, where to aim, crashed, over now, which end it comes from, the runway's x)
+  get N() { return this.S.view(14); } // (Approach: done, score, vs, x, z, on the runway, where to aim, crashed, over now, which end it comes from, the runway's x, z, the cosine and the sine of its turn)
   get side() { return this.N[9]; } get rwyX() { return this.N[10]; }
   get done() { return this.N[0] !== 0; } get score() { return this.done ? this.N[1] : null; }
   update(dt, ac, events) {

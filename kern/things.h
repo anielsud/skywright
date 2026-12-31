@@ -36,14 +36,14 @@ struct Ways { double order, rank, pad, round; };
 struct Span { i32 item, levels, k, n[5]; double a[3], b[3], half; }; // (a bridge: how many of its corners each level draws, the line its distance is from, k: the level drawn)
 struct Group { i32 id, item[3]; u32 mesh; }; // (a cell's signs)
 struct Fallen { i32 id, item; };
-struct Item { i32 kind, form, ver, want; u32 mesh, d; Many many; i32 own; float r, home[16], at[16]; double mid[3]; build::Drawn v; }; // (form: 0, or the airport's forms it's in, a rig's; home: where it is; at: where it was last put; r: how far a shape reaches from its place; mid: its middle; want: thinned; own: its mesh and instance go with it)
+struct Item { i32 kind, form, ver, want; u32 mesh, d; Many many; i32 own; float r, home[16], at[16]; double mid[3]; build::Drawn v; i32 port, ran, across; }; // (form: 0, or the airport's forms it's in, a rig's; home: where it is; at: where it was last put; r: how far a shape reaches from its place; mid: its middle; want: thinned; own: its mesh and instance go with it; port: 1, 2: what moves of a place's first airport and of its second, or that one's form; ran: the run of points drawn; across: how many are in one)
 // a frame, from the page: whether the layer shows, the clock, the camera (its place, how much nearer its field of view brings things, a pixel's size a metre off, its projection x its view); the wind; the light on a vehicle
 // (build/coats.h light); what it is of (Street, Lights, Movers); a rig's lamps: which are lit (0: as they were), their numbers; all: nothing left for a later frame
 struct Now { double on, t, eye[3], wide, pix, wind[3], sun[4], dark, flash[2], pv[16], cam, of, lampOn, lampU[5], all; };
 enum { FIXED, PAPI, RABBIT, RADAR, SOCK, BEACON, AREA, CARS, SIGNALS, BIRDS, BOATS_, RIG, SPANS, SIGNS_, FURN, DEBRIS }; // (thingsK.js)
 
 struct Things : build::Coats {
-  i32 what, which, tick, nBank, runs, nLit, rows, across; Row<i32> skins; Row<Worn> worn; Row<Item> items; float *now, *was, *lit; Row<build::Coat> coats; Row<build::Livery> schemes; Row<i32> spare; Row<Span> spans; Row<Group> groups; Row<Fallen> tops; double reach[8]; i32 nReach; Field F; float blink[2][3]; const double* away; double wasAway; float* stood; /* (which of its rows are gone, a bit each, as last sent; all of them: rowsOf) */ // (blink: the beacon's colours; which: a rig's number; runs: the run of points drawn, or how often the boats had been placed when their table was sent; lit, nLit: the cars' lamps as last sent)
+  i32 what, which, tick, nBank, runs, nLit, rows, across; Row<i32> skins; Row<Worn> worn; Row<Item> items; float *now, *was, *lit; Row<build::Coat> coats; Row<build::Livery> schemes; Row<i32> spare; Row<Span> spans; Row<Group> groups; Row<Fallen> tops; double reach[8]; i32 nReach; Field F, F2; float blink[2][3]; const double* away; double wasAway; float* stood; /* (which of its rows are gone, a bit each, as last sent; all of them: rowsOf) */ // (blink: the beacon's colours; which: a rig's number; runs: the run of points drawn, or how often the boats had been placed when their table was sent; lit, nLit: the cars' lamps as last sent)
 
   // ---- skins
   // the page's rows and, after them, whether each item is to be seen as far as the page knows; was: as last worn
@@ -74,7 +74,7 @@ struct Things : build::Coats {
     const Attr A[4] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, F32 | 2, 0, 0, 12}, {UV0, 2, F32 | 1, 0, 0, 8}, s.col ? Attr{CUSTOM0 + 1, 3, F32 | 2, 0, 0, 12} : Attr{CUSTOM0 + 1, 3, U8 | 3, NORM, 0, 4}};
     const Buf B[4] = {{s.pos, n * 12}, {s.nor ? s.nor : azero<float>(s.n * 3), n * 12}, {s.uv ? s.uv : azero<float>(s.n * 2), n * 8}, {c, n * (s.col ? 12 : 4)}}; return mesh(s.n, A, 4, B, 4, s.ix, s.ni, s.box, s.wide);
   }
-  int add(int kind, u32 m, u32 d, const float* at) { Item t = {}; t.kind = kind; t.mesh = m; t.d = d; t.ver = -1; memcpy(t.home, at, 64); memcpy(t.at, at, 64); if (spare.n) { const int k = spare.p[--spare.n]; items.p[k] = t; return k; } items.push(t); return items.n - 1; }
+  int add(int kind, u32 m, u32 d, const float* at) { Item t = {}; t.kind = kind; t.mesh = m; t.d = d; t.ver = t.ran = -1; memcpy(t.home, at, 64); memcpy(t.at, at, 64); if (spare.n) { const int k = spare.p[--spare.n]; items.p[k] = t; return k; } items.push(t); return items.n - 1; }
   How how(int skin, const float* at) const { How w; w.cast = true; w.at = at; if (skins.p[skin] == SK_BLEND) w.order = build::THROUGH; return w; }
   // a mesh in one place
   int single(int skin, const Lists& s, const float* at, bool black) {
@@ -167,15 +167,15 @@ struct Things : build::Coats {
   }
   // the light on a vehicle, now and then: it is only for what of it the lean programs can't draw (its flashing lamps: always)
   void lights(const Now& f) { double s[4]; const bool due = (tick++ & 15) == 0; for (int k = 0; k < 4; k++) s[k] = due ? f.sun[k] : sunWas[k]; light(s, f.dark, f.flash, 0); }
-  void run(Item& t, int k, int n) { if (k != runs) { runs = k; range(t.d, (u32)(k * n), (u32)n); } }
+  void run(Item& t, int k, int n) { if (k != t.ran) { t.ran = k; range(t.d, (u32)(k * n), (u32)n); } }
   static void planes(const double* m, double* o) { for (int k = 0; k < 6; k++) { const int a = k >> 1; const double s = k & 1 ? 1 : -1; double q[4], l; for (int e = 0; e < 4; e++) q[e] = m[e * 4 + 3] + s * m[e * 4 + a]; l = hyp3(q[0], q[1], q[2]); for (int e = 0; e < 4; e++) *o++ = q[e] / l; } }
 
   void frame(const Now& f) {
     const bool on = f.on != 0; const V3 eye = {f.eye[0], f.eye[1], f.eye[2]}; bank(); if (what == BEACON && skins.n) memcpy(now, blink[Field::flash(f.t)], 12); dress();
     if (away && on && *away != wasAway) { wasAway = *away; const i64 b = (i64)wasAway; float* q = anew<float>(across * rows * 16); memcpy(q, stood, across * rows * 64); for (int i = 0; i < across * rows && i < 52; i++) if (b >> i & 1) memset(q + i * 16, 0, 64); texels(table, across * 4, rows, q, (u32)(across * rows * 64)); }
-    if (what <= AREA) { // (the first item is the one that does something)
-      const int form = what == AREA ? F.forms(eye, f.wide) : 0; for (int i = 0; i < items.n; i++) { Item& t = items.p[i]; bool v = on && seen(i) && (what != AREA || t.form & form);
-        if (v && !i && what == RADAR) F.turn(f.t, eye, f.wide, t.home); if (v && !i && what == SOCK) F.blow({f.wind[0], f.wind[1], f.wind[2]}, eye, f.wide, t.home); if (v && what == PAPI) run(t, F.glide(eye), 4); if (v && what == RABBIT) { const int k = Field::run(f.t, rows); if (k < rows) run(t, k, across); else v = false; } stand(t, v); }
+    if (what <= AREA) { // (the ones with a port do something)
+      const int form = what == AREA ? F.forms(eye, f.wide) : 0, form2 = what == AREA && F2.area.on ? F2.forms(eye, f.wide) : 0; for (int i = 0; i < items.n; i++) { Item& t = items.p[i]; bool v = on && seen(i) && (what != AREA || t.form & (t.port == 2 ? form2 : form)); Field& F = t.port == 2 ? F2 : this->F;
+        if (v && t.port && what == RADAR) F.turn(f.t, eye, f.wide, t.home); if (v && t.port && what == SOCK) F.blow({f.wind[0], f.wind[1], f.wind[2]}, eye, f.wide, t.home); if (v && what == PAPI) run(t, F.glide(eye), 4); if (v && what == RABBIT) { const int k = Field::run(f.t, rows); if (k < rows) run(t, k, t.across); else v = false; } stand(t, v); }
       if (on && (what == SOCK || form & AS_PARKED || (what == FIXED && coats.n))) lights(f); end(); return; }
     if (what >= SPANS) { if (what == SPANS) levels(on, eye); else if (what == SIGNS_) signs(*(Signs*)(uptr)f.of, on, f); else if (what == FURN) { const Crowd* C = (const Crowd*)(uptr)f.of; for (int k = 0; k < items.n && k < 3; k++) { Out o = {}; if (C) { const Tile& t = C->furn[k]; o.R = (float*)(uptr)t.at; o.n = (i32)t.n; o.ver = (i32)t.ver; memcpy(o.b, t.box, 48); } stock(items.p[k], o, on && C); } } else debris((Wreck*)(uptr)f.of, on); end(); return; }
     if (what == CARS) cars(*(Street*)(uptr)f.of, on, f); else if (what == SIGNALS) { Lights& L = *(Lights*)(uptr)f.of; for (int i = 0; i < items.n; i++) stock(items.p[i], L.o[i], on); }

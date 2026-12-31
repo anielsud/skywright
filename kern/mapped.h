@@ -44,7 +44,7 @@ static int plazaAt(double x, double z) { // (-1: none; 1: sand)
   return -1;
 }
 static bool airfield(double x, double z) {
-  if (MAPD.real) return plan::onPaved(plan::own(MAPD.real), x, z); double az = ab(z), L = MAPD.rwyLen / 2; if (az < L + 30) for (int k = 0; k < MAPD.nRwy; k++) if (ab(x - MAPD.rwy[k]) < MAPD.rwyW / 2 + 2) return true;
+  if (MAPD.real) return plan::paved(x, z, MAPD.real); double az = ab(z), L = MAPD.rwyLen / 2; if (az < L + 30) for (int k = 0; k < MAPD.nRwy; k++) if (ab(x - MAPD.rwy[k]) < MAPD.rwyW / 2 + 2) return true;
   if (x > 60 && x < 100 && az < L) return true; if (x > 20 && x < 100 && (ab(z - L + 20) < 15 || ab(z + L - 20) < 15 || az < 15)) return true;
   return (x > 100 && x < 330 && az < 200) || (x > -180 && x < -20 && (ab(z - L + 20) < 11 || ab(z + L - 20) < 11 || az < 11));
 }

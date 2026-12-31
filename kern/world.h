@@ -157,7 +157,7 @@ static At groundAt(double x, double z, double y) {
 }
 // the highest anything stands at (x, z), and a margin round the airport's buildings: contacts are skipped well above it
 static double maxGround(double x, double z) {
-  double m = hi(gridAt(x, z), WLD.water); if (MAP.on) m = hi(m, hi(squares::top(x, z), placed::top(x, z))); if (padNear(x, z)) m = hi(m, WLD.pad.deckY);
+  double m = hi(gridAt(x, z), WLD.water); if (airfield(x, z)) m = hi(m, WLD.rwyH); if (MAP.on) m = hi(m, hi(squares::top(x, z), placed::top(x, z))); if (padNear(x, z)) m = hi(m, WLD.pad.deckY);
   for (int k = 0; k < WLD.nsh; k++) { const Shape& S = *WLD.sh[k]; if (!S.n) continue; double i = fl((x - S.lo[0]) / S.cell), j = fl((z - S.lo[2]) / S.cell); if (i >= 0 && j >= 0 && i < S.nx && j < S.nz) m = hi(m, S.top[(int)j * S.nx + (int)i]); }
   return m + (x > 150 && x < 420 && ab(z) < 260 ? 25 : 0);
 }

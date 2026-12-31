@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.577.0', items: [
+    "New York has its real JFK airport now: pick LaGuardia or JFK to start from, with the real runways, terminals and control tower.",
+  ] },
   { v: '1.576.0', items: [
     "Bring my vehicle now brings it right to where you are, all fixed up!",
   ] },
