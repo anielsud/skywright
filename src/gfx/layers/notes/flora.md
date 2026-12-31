@@ -29,6 +29,10 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
 - **The plants' models are stored** (`assets/models/plants.bin.gz`, `src/plantModels.js`, made by `tools/models/plants.mjs`): a corner is 32 bytes
   (uv `u16x2`, normal `i8x4`, colour `f16x4`, wind `u8x4`; a stone's uv `f32x2`, it repeats) where it was 48, and goes to the core as it lies in the
   file. Comparing pictures of them: freeze `FOG.uTime` and wait for the far cells, or sway and streaming look like a change.
+- **New York's street and park trees are whole branches (#1013)**, not leaf cards: `tools/flora/boughs.py` paints a branch 2.2 to 2.7 m long with its leaves at true size
+  (lower third of the leaf picture, which is 2048 x 3072 since), and `whole()` in `tools/models/plants.mjs` hangs it along real limbs. A species is one row of `WHOLE` there. Light is worked
+  out per corner from how much leaf stands over and round it (`shaded`). Every form has the same boughs in the same places, so none jumps where one form takes over: near folds each along its middle
+  (a flat one shows from under 30 m), the middle one leaves out a third and draws the rest larger. Paint tufts with holes between them: leaves spread evenly shrink to a solid green fin by 40 m.
 - **The impostor capture: two views, one material.** `impcap_low` writes the albedo or the normal by the per-view global
   slot 3 (`getMaterialGlobal3().x`: 0 / 1), two views of the same drawables into an sRGB and an RGBA8 target with one
   depth texture, mipmaps regenerated after each view. The next frame Low's support table (`impsup_low`, Classic's loops,
