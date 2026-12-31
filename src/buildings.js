@@ -12,7 +12,7 @@ import { setLook } from './matLook.js';
 export { C, facade, facadeSpec, floodlit, linHex, tierCells, TIER, LY0, LYS };
 
 // ---------------- atlas layout ----------------
-export const COLS = 8, ROWS = 8, PAD = 1 / 16; // PAD: gutter per side, fraction of a slot
+export const COLS = 8, ROWS = 9, PAD = 1 / 16; // PAD: gutter per side, fraction of a slot
 
 // Window openings per cell in bay fractions (u0, v0, u1, v1; v up), the frame's outer edge. The shader traces the
 // view ray through this opening (reveal of depth `rec`) to the glass plane and on into a room `room` bays deep.
@@ -30,6 +30,8 @@ winCell(C.SHOPFRONT, 8, 44, 112, 58, 0.04, 1.8, 1); winCell(C.SHOP_DOOR, 49, 46,
 winCell(C.GLASS, 0, 16, 128, 112, 0.0, 1.8, 4); winCell(C.BALCONY, 23, 11, 82, 96, 0.06, 1.5);
 winCell(C.DOOR, 46, 34, 36, 24, 0.08, 1.0); winCell(C.CHURCH_WIN, 44, 20, 40, 100, 0.08, 1, 2);
 winCell(C.HANGAR_DOOR, 8, 20, 112, 18, 0.02, 2.5, 4);
+winCell(C.WHITE_WIN, 19, 25, 90, 60, 0.05, 1.4); winCell(C.POST_WIN, 17, 27, 94, 58, 0.05, 1.4); winCell(C.IRON_WIN, 27, 21, 74, 90, 0.12, 1.6); winCell(C.LOFT_WIN, 15, 23, 98, 74, 0.09, 1.6);
+winCell(C.RIBBON, 0, 34, 128, 58, 0, 1.8, 4); winCell(C.SLEEK, 0, 13, 128, 115, 0, 1.8, 4); winCell(C.BRONZE, 0, 26, 128, 102, 0, 1.8, 4); winCell(C.SLAB, 4, 12, 120, 104, 0.05, 1.5);
 export const WINDOW_RECTS = WIN;
 
 // the facade programs (facades.js), drawn: a texture over the table's bytes, re-uploaded when one is added

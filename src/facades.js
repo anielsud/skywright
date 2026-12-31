@@ -2,7 +2,7 @@
 // run in a worker (realCity.js's city worker). buildings.js draws them (FAC_TEX over FAC_DATA, onFacade) and re-exports
 // all of this. The program tables: Facades below.
 
-// 8 x 8 cells, each cell = one 3 m x 3 m facade bay (one window, one floor), 3 m x 3 m of roof or of ground.
+// 8 x 9 cells, each cell = one 3 m x 3 m facade bay (one window, one floor), 3 m x 3 m of roof or of ground.
 export const C = {
   PLAIN: 0, WIN_GREEN: 1, WIN_BLUE: 2, WIN: 3, DOOR: 4, WOOD_WIN: 5, WOOD: 6, STONE_WIN: 7,
   ADOBE_WIN: 8, ADOBE: 9, ADOBE_DOOR: 10, APT: 11, WTANK: 12, GLASS: 13, BALCONY: 14, BOARDS: 15,
@@ -14,6 +14,9 @@ export const C = {
   ROOF_STONES: 56, ROOF_MEMBRANE: 57, SHOP3_N: 58, // (SHOP3_N: a glass tower's lobby)
   LIME: 59, LIME_WIN: 60, BROWN_WIN: 61, // smooth cut stone (ashlar), tinted: limestone / brownstone, tall windows with lintels
   ROOF_TAR: 62, ROOF_GRAVEL: 63, // flat roofs: the tint decides the colour (the ground cells keep most of the photo's)
+  // New York's later walls and its lofts (kern/cityBuild.h chooses by when a building went up): WHITE_WIN glazed white brick, POST_WIN plain brick with wide low windows, IRON_WIN a SoHo cast-iron front, LOFT_WIN
+  // three windows between brick piers, RIBBON windows from end to end, SLEEK panes edge to edge with thin joints, BRONZE dark glass between ribs, SLAB flats of glass between floor slabs, a balcony before some
+  WHITE_WIN: 64, POST_WIN: 65, IRON_WIN: 66, LOFT_WIN: 67, RIBBON: 68, SLEEK: 69, BRONZE: 70, SLAB: 71,
   // (LOG / LOG_WIN: round logs, Grand Canyon cabins and lodges; TIMBER_WIN: light timber, no flower box (Bora Bora);
   // MASONRY_WIN: a chalet's whitewashed ground floor; MOTEL_DOOR: a motel room's door and window off its walkway)
   // ground floors (facade programs below): SHOPFRONT / SHOP_DOOR a New York storefront's display window / its door
@@ -24,9 +27,9 @@ export const C = {
   // tower's mechanical screen; ROOF_STONES an alpine shingle roof weighted with stones on poles (Legschindeldach);
   // ROOF_MEMBRANE a flat roof's light sheet membrane (seams, patches, a drain)
 };
-export const NCELL = 64; /* (8 x 8 atlas cells: buildings.js COLS x ROWS) */
+export const NCELL = 72; /* (8 x 9 atlas cells: buildings.js COLS x ROWS) */
 /* New's lean facade (gfx/materials/facade_lean.mat, src/gfx/layers/leanAtlas.js, #642 facade detail): the array's layers past the
-   64 codes, each a code's texels with a sub-texture of Classic's composed path baked in: corn a moulded cornice (dentils, brackets,
+   cells' codes, each a code's texels with a sub-texture of Classic's composed path baked in: corn a moulded cornice (dentils, brackets,
    the corona's shadow: the first 0.23 of a floor over the top line), band a moulded string course (its bed mould and wash, over
    a piece whose v runs 0..1 across the band), awn a shop's striped awning over the transom (the stripes take the shop's colour).
    A piece reads one through its piece byte (CUSTOM0 w: 1 + the layer, at v >= its top line atl.w; a band or a town's piece: atl.w
@@ -36,7 +39,7 @@ export const leanVar = (kind, code) => { for (let i = 0; i < LEAN_VAR.length; i+
 export const LY0 = 4, LYS = 4; // atl.z holds the height above a building's floor, (h + LY0) * LYS: from LY0 m below it (walls go on down into the ground) to 60 m up
 
 // ---------------- facade programs ----------------
-// A wall quad written with a program id (past the 64 atlas cells) is drawn as a whole facade, picked in the shader from
+// A wall quad written with a program id (past the atlas's cells: from NCELL) is drawn as a whole facade, picked in the shader from
 // the fragment's height above the building's floor (atl.z) and its bay (u): no extra vertices for any of it.
 //  - the ground floor, its first gH metres: its own cell stretched over that height (or metric: a plinth); a door
 //    cell in bay 0 (the writer puts bay 0 where the door goes: -u0), another every `every` bays (shops)

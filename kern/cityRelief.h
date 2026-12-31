@@ -10,8 +10,10 @@ static double RSr[NRS];
 
 // ---- colour tables, linear bytes, sent with the city's first job (cityTables.h): each list's start and length
 enum { P_brick, P_brown, P_lime, P_glass, P_concrete, P_siding, P_kiosk, P_roofs, P_membrane, P_silver, P_tar, P_gravel, P_pavers, P_green, P_plant, P_unit, P_screen, P_hatch, P_hatchLight, P_copper, P_slate, P_staves, P_cone,
-  P_rRow, P_rTenement, P_rStone, P_rCopper, P_rTerra, P_rCoping, P_rMetal, P_rSignB, P_rLetters, P_rAwning, P_rPier, P_rCanopy, P_rStoop, P_rDoor, P_rEscape, NPAL };
+  P_rRow, P_rTenement, P_rStone, P_rCopper, P_rTerra, P_rCoping, P_rMetal, P_rSignB, P_rLetters, P_rAwning, P_rPier, P_rCanopy, P_rStoop, P_rDoor, P_rEscape, P_white, P_post, P_iron, P_ribbon, P_bronze, P_sleek, P_slab, NPAL };
 static int palAt[NPAL + 1], palC[256]; static double RT[52]; // (RT: sines and cosines, JavaScript's, to the bit: cityTables.h)
+// (a wall's own stuff without its windows)
+SI int plainOf(int u) { return u == C_LIME_WIN || u == C_BROWN_WIN || u == C_WHITE_WIN || u == C_IRON_WIN || u == C_RIBBON || u == C_SLAB ? C_LIME : u == C_BRICK_WIN || u == C_POST_WIN || u == C_LOFT_WIN ? C_BRICK : u == C_APT || u == C_WIN_TALL ? C_CONCRETE : u == C_GLASS || u == C_SLEEK || u == C_BRONZE ? C_METAL : u; }
 SI int pick(int p, double h) { int n = palAt[p + 1] - palAt[p]; return palC[palAt[p] + (int)flo(h * n) % n]; }
 
 struct Relief {
@@ -39,7 +41,7 @@ struct Relief {
   void build(const double* desc, int level) {
     b = desc; lv = level; n = ti(b[D_n]); P = (const Pt*)(b + DH); street = b[D_hasStreet] ? b + DH + 2 * n : 0; tanks = b + DH + 3 * n; nTanks = ti(b[D_tanks]); if (lv < 1 || n < 3 || n > 64) return; bool slope = false; for (int k = 0; k < n; k++) { const int m = street ? ti(street[k]) - 1 : 0; rows[k] = m > 0 ? tanks : 0; if (m > 0) { tanks += 7 * m; nTanks -= m; slope = true; } } Mark mk_(T); mitres(); M->seed = ti(b[D_seed]); M->yg = b[D_yFloor]; /* (D_yg: the lowest ground at its foot: under yFloor where the street falls away, cityFit.h) */ M->top = 0;
     const int cell = ti(b[D_cell]), col = ti(b[D_col]); const bool glass = b[D_glass], row = b[D_row], prewar = b[D_prewar], F2 = b[D_hasF2]; const double yFloor = b[D_yFloor], eave = b[D_eave], wTop = b[D_wTop], parapet = b[D_parapet], yfV = b[D_yfV], flV = b[D_flV], top = b[D_top], gH = b[D_gH], band = b[D_band], o = b[D_o];
-    const bool masonry = !glass && cell != C_APT && cell != C_WIN_TALL && cell != C_CONCRETE && cell != C_METAL && cell != C_GARAGE; const int plain = cell == C_LIME_WIN || cell == C_BROWN_WIN || cell == C_LIME ? C_LIME : cell == C_BRICK_WIN || cell == C_BRICK ? C_BRICK : cell == C_GLASS || cell == C_METAL ? C_METAL : C_CONCRETE;
+    const bool masonry = !glass && (cell < C_WHITE_WIN || cell == C_LOFT_WIN || cell == C_IRON_WIN) && cell != C_APT && cell != C_WIN_TALL && cell != C_CONCRETE && cell != C_METAL && cell != C_GARAGE; const int plain_ = plainOf(cell), plain = plain_ == C_LIME || plain_ == C_BRICK || plain_ == C_METAL ? plain_ : C_CONCRETE;
     static const OY CR[3][5] = {{{0, -0.95}, {0.1, -0.95}, {0.1, -0.45}, {0.7, -0.36}, {0.7, 0}}, {{0, -1.2}, {0.12, -1.2}, {0.12, -0.42}, {0.6, -0.34}, {0.6, 0}}, {{0, -1.6}, {0.15, -1.5}, {0.15, -0.82}, {1.1, -0.64}, {1.1, 0}}}; static const double BR[3][4] = {{2.2, 0.16, 0.62, 0.5}, {1.8, 0.14, 0.55, 0.56}, {2.0, 0.2, 1.0, 0.4}};
     const int cor = parapet > 0 && F2 && b[D_cornice] ? (row ? 0 : prewar ? 2 : 1) : -1; const double big = cor == 2 && top < 30 ? 0.7 : 1; OY prof[6]; if (cor >= 0) for (int k = 0; k < 5; k++) prof[k] = {CR[cor][k].o * big, wTop + CR[cor][k].y * big};
     const bool copper = cor == 2 && hh(2) < 0.3 && top > 25; const int corCol = cor < 0 ? 0 : cor == 0 ? pick(P_rRow, hh(1)) : cor == 1 ? pick(P_rTenement, hh(1)) : copper ? pick(P_rCopper, hh(1)) : hh(2) < 0.42 ? pick(P_rTerra, hh(1)) : pick(P_rStone, hh(1)); double* RS = RSr;

@@ -39,12 +39,13 @@ NI static Ring simplify(Arena& A, Ring P, double tol) {
 }
 
 #include "cityFit.h"
+#include "wallKinds.h"
 
 // ---- a job
 struct Foot { Ring P, *H; int nh; Pt p0; bool ok, through; Over* ov; };
 struct Item { Rec R; Foot F; const Fit* ft; int tile; double top, ck; };
 struct Stats { double cut, dropped, through, n, grounded, nested, kiosks, front, ground, parts; }; static Stats ST;
-struct RoofCount { int cells[64]; }; static RoofCount RC;
+struct RoofCount { int cells[NCELL]; }; static RoofCount RC;
 static Item* items; static u32 nItems; static bool jobTall; static Tile* jobTile; static Pt jobMid;
 static Vec<double>*cols, *missV, *crownV, *padsV; static int nPads;
 
@@ -59,25 +60,22 @@ static double footArea(const Foot& F) { double s = 0; for (int h = 0; h < F.nh; 
 struct Obb { bool ok; double cx, cz, ux, uz, hl, hw, ar; };
 NI static Obb obbOf(Ring P) { Obb b = {false, 0, 0, 0, 0, 0, 0, 0}; double o[7]; if (P.n && obb_of((const double*)P.p, P.n, o)) { b.ok = true; cp_(&b.cx, o, 56); } return b; }
 SI Box boxB(const Obb& b) { return {b.cx, b.cz, b.ux, b.uz, b.hl, b.hw, 0}; }
-enum { RF_flat, RF_gable, RF_hip, RF_skillion, RF_pyramid, RF_dome };
-struct St { int cell, col; double bay, fl; bool glass, ground, prewar, cornice, row, kiosk; int roof, rcell, rcol; };
 struct F2T { bool on; int front, rear; double gH; bool endDoor, shop; double band, bandCol; bool cornice; };
 struct Crown { int kind; double h; int tiers, cap; }; // (kind 0 none, 1 screen, 2 cake; cap 0 flat, 1 copper, 2 slate)
 struct FurnW { Pt c; Furn box, tank; };
 struct Bld { W* M; FurnW* fw; Vec<double>* rd; Item* I; Foot* F; St st; int curRel; double lastBase; bool hasBase, foot, split; }; // (foot: only the ground floors of a tall one's walls that go in steps, for its low tile: stepped; split: it has some)
 
-SI int plainOf(int u) { return u == C_LIME_WIN || u == C_BROWN_WIN ? C_LIME : u == C_BRICK_WIN ? C_BRICK : u == C_APT || u == C_WIN_TALL ? C_CONCRETE : u == C_GLASS ? C_METAL : u; }
 NI static F2T facades(const St& st, int kind, bool parapet, double hFl) {
   F2T r = {false, 0, 0, 0, false, false, 0, NUL, false}; if (st.kiosk) return r; const int u = st.cell, plain = plainOf(u);
-  const bool cor = parapet && !st.glass && (st.prewar || st.cornice || kind == 3), brick = u == C_BRICK_WIN; const double stone = 0xd8ccb4, bs = brick ? stone : NUL; if (kind == 2 || hFl < 4) return r;
+  const bool cor = parapet && !st.glass && (st.prewar || st.cornice || kind == 3), brick = u == C_BRICK_WIN || u == C_LOFT_WIN; const double stone = 0xd8ccb4, bs = brick ? stone : NUL; if (kind == 2 || hFl < 4) return r;
   double o[FN], z[FN]; facPlain(o, u); facPlain(z, u); o[F_top] = z[F_top] = parapet ? plain : -1; bool end = false, given = false; // (given: a string course colour of its own, null too)
   auto base = [&](int ground, double gH) { o[F_ground] = ground; o[F_gH] = gH; }; auto bnd = [&](double b, int cell, double col) { o[F_band] = b; o[F_bandCell] = cell; o[F_bandCol] = col; given = true; };
-  if (st.glass) { if (hFl >= 6.5) { base(C_SHOP3_N, hFl > 9 ? 5 : hFl - 3); bnd(0.35, C_METAL, 0x2a2c30); } }
-  else if (st.ground && hFl > 7) { base(C_SHOPFRONT, hFl > 30 ? 4.6 : 4.0); o[F_door2] = C_SHOP_DOOR; o[F_every] = 3; bnd(0.55, C_LIME, bs); o[F_shop] = 1; }
+  if (st.glass) { if (hFl >= 6.5) { base(C_SHOP3_N, hFl > 8 ? 5 : 3.6 /* (a height of its own for each would fill the table of programs) */); bnd(0.35, C_METAL, 0x2a2c30); } }
+  else if (st.ground && hFl > 7) { base(C_SHOPFRONT, 4.3); o[F_door2] = C_SHOP_DOOR; o[F_every] = 3; bnd(0.55, C_LIME, bs); o[F_shop] = 1; }
   else if (u == C_CLAP_WIN) { base(C_CLAP_WIN, 3); o[F_door] = C_CLAP_DOOR; }
   else if (u == C_BRICK || u == C_CONCRETE || u == C_METAL) { base(u, 4); o[F_door] = C_GARAGE; }
   else if (kind == 3) { base(u, st.fl); o[F_door] = C_RUST_DOOR; }
-  else if (u == C_APT || u == C_WIN_TALL) { base(u, st.fl); o[F_door] = C_SHOP_DOOR; }
+  else if (u == C_APT || u == C_WIN_TALL || u == C_WHITE_WIN || u == C_POST_WIN || u == C_RIBBON || u == C_SLAB) { base(u, st.fl); o[F_door] = C_SHOP_DOOR; }
   else if (st.row) { base(C_RUST, 2.6); o[F_door] = C_RUST_DOOR; const double c = brick ? 0x9a8670 : NUL; bnd(0.3, C_LIME, c); o[F_groundCol] = c; end = true; }
   else if (!(hFl < 7)) { base(C_RUST, hFl > 30 ? 5 : 3.6); o[F_door] = C_RUST_DOOR; bnd(hFl > 30 ? 0.5 : 0.35, C_LIME, bs); o[F_groundCol] = bs; }
   if (o[F_gH] > 0 && hFl - o[F_gH] < 2.4) { const double t = o[F_top]; facPlain(o, u); o[F_top] = t; end = given = false; } // (no room for a floor over the ground floor)
@@ -121,10 +119,10 @@ NI static bool roofTop(Bld& B, int kind, Ring P, const Obb& b, double y, double 
   auto at = [&](double u, double n) { return Pt{cx + ux * u + nx * n, cz + uz * u + nz * n}; }; double tk[16][4]; int nt = 0;
   auto fits = [&](double u, double n, double hu, double hn) { if (ab(u) + hu > hl - 0.6 || ab(n) + hn > hw - 0.6) return false; static const double Q[5][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}, {0, 0}}; for (int k = 0; k < 5; k++) { const Pt q = at(u + Q[k][0] * hu, n + Q[k][1] * hn); if (!inside(P, q.x, q.z)) return false; }
     for (int i = 0; i < nt; i++) if (ab(u - tk[i][0]) < hu + tk[i][2] + 0.5 && ab(n - tk[i][1]) < hn + tk[i][3] + 0.5) return false; double* t = tk[nt++]; t[0] = u; t[1] = n; t[2] = hu; t[3] = hn; return true; };
-  const bool glass = st.glass; const int masonry = st.cell == C_BRICK_WIN || st.cell == C_BRICK ? C_BRICK : st.cell == C_LIME_WIN || st.cell == C_BROWN_WIN ? C_LIME : C_CONCRETE; const double side = hh(43) < 0.5 ? 1 : -1; bool wt = false;
+  const bool glass = st.glass; const int plain_ = plainOf(st.cell), masonry = plain_ == C_BRICK || plain_ == C_LIME ? plain_ : C_CONCRETE; const double side = hh(43) < 0.5 ? 1 : -1; bool wt = false;
   if (glass || (jobTall && top > 35)) { const double pu = lo(hl * 0.42, 14), pn = lo(hw * 0.5, 10), ph = 4 + hh(47) * 3, u = -side * hi(0, hl - pu - 0.6) * 0.6 * hh(53); const bool lv = glass || hh(59) < 0.35; if (fits(u, 0, pu, pn)) { const Pt q = at(u, 0); block(B, q.x, q.z, ux, uz, pu, pn, y, y + ph, lv ? C_LOUVRE : masonry, lv ? pick(P_plant, hh(61)) : st.col); RS[R_plant]++; } }
   else if (top > 17 || (top > 9 && CT.stair)) { const bool big = top > 17; const double bu = lo(big ? 2.6 : 1.7, hl * 0.4), bn = lo(big ? 1.9 : 1.3, hw * 0.4), bh = big ? 3.4 : 2.6, u = -side * hi(0, hl - bu - 0.8) * (0.4 + 0.6 * hh(53)), n = (hh(61) - 0.5) * hi(0, hw - bn - 0.8); if (fits(u, n, bu, bn)) { const Pt q = at(u, n); block(B, q.x, q.z, ux, uz, bu, bn, y, y + bh, masonry, st.col); RS[R_bulkheads]++; } }
-  const double pT = glass ? 0 : st.prewar || st.cornice ? (top > 17 ? 0.7 : 0.3) : kind == 4 ? 0.4 : st.cell == C_APT ? 0.3 : 0.15;
+  const double pT = glass ? 0 : st.prewar || st.cornice ? (top > 17 ? 0.7 : 0.3) : kind == 4 ? 0.4 : !st.glass && plain_ != C_METAL && st.cell != C_WIN_TALL && st.cell != C_CONCRETE ? 0.3 : 0.15;
   if (top > 12 && top < 150 && hh(19) < pT * CT.tanks) { const double D = lo(lo(2.6 + sqr(A) * 0.06 + hh(23) * 1.3, 6.4), hw * 1.5 - 1.4);
     if (D >= 2.6) { const double r = D / 2, legs = hh(67) < 0.5 ? 1 + hh(71) * 1.5 : 3 + hh(71) * 3.5, u = side * hi(0, hl - r - 0.9) * (0.55 + 0.45 * hh(73)), n = (hh(79) - 0.5) * hi(0, hw - r - 0.9);
       for (int e = 0; e < 2; e++) { const double n2 = e ? n + (n > 0 ? -1 : 1) * D * 1.25 : n; if ((e && !(A > 1000 && hh(89) < 0.4)) || !fits(u, n2, r * 1.05, r * 1.05)) break; const Pt q = at(u, n2); const double h = hh(n2 == n ? 83 : 85);
@@ -171,24 +169,10 @@ NI static void building(Bld& B) {
   double top = R.top > 0 ? R.top : R.lv > 0 ? R.lv * 3.2 + 1 : kiosk ? (A < 40 ? 3.2 : 4.5) : kind == 0 ? 8 : kind == 2 ? 3.5 : A > 400 ? 12 : 9.5; top = hi(top, mh + 2.5); const bool capped = ft->m & FB_CAP; if (capped) top = lo(top, ft->cap / 4.0); // (a bridge over it: nothing on its roof either)
   const bool raised = part && mh > 0.5; const double yTop = gm + top, yBase = raised ? gm + mh : hi(R.g0 - 3, foot), yBox = hi(R.g0 - 1, foot), lift = !raised ? ft->floor / 4.0 : 0, yFloor = raised ? gm + mh : R.g0 + lift, H = top - (part ? mh : 0);
   // ---- style (sty: the whole building it is a piece of, cityFit.h, or itself)
-  const Whole sty = ft->look ? wholeOf(ft->look) : Whole{o, top, A, R.flags, R.col, kind}; const bool sTall = ft->look ? sty.flags & 1 : tall, sDense = ft->look ? sty.flags & 2 : dense; const double hb = hash(sty.o, 7), h3_ = hash(sty.o, 13);
-  const int date = (sty.flags >> 8) & 7; const bool gT = sty.flags & 4, bT = sty.flags & 8, sT = sty.flags & 16, cT = sty.flags & 32, mT = sty.flags & 64; St& st = B.st; st = St(); st.rcell = -1; const int c5 = ((((sty.col >> 11) & 31) * 255 / 31) << 16) | ((((sty.col >> 5) & 63) * 255 / 63) << 8) | ((sty.col & 31) * 255 / 31);
+  const Whole sty = ft->look ? wholeOf(ft->look) : Whole{o, top, A, R.flags, R.col, kind}; const double h3_ = hash(sty.o, 13); const bool sTall = ft->look ? sty.flags & 1 : tall, sDense = ft->look ? sty.flags & 2 : dense; 
+  St& st = B.st; st = St(); st.rcell = -1; const int c5 = ((((sty.col >> 11) & 31) * 255 / 31) << 16) | ((((sty.col >> 5) & 63) * 255 / 63) << 8) | ((sty.col & 31) * 255 / 31);
   auto set = [&](int cell, int col, double bay, double fl) { st.cell = cell; st.col = col; st.bay = bay; st.fl = fl; };
-  if (kiosk) { set(C_SHOPFRONT, pick(P_kiosk, hseed), 3, top - 0.4); st.kiosk = true; ST.kiosks++; }
-  else if (sty.kind == 3) set(C_LIME_WIN, pick(P_lime, hseed), 3, 4.5);
-  else if (sty.top >= 25 || sTall) {
-    double pg = date >= 6 ? 0.88 : date == 5 ? 0.6 : date == 4 ? 0.4 : date >= 1 ? 0.02 : sty.top > 150 ? 0.72 : sty.top > 70 ? 0.48 : 0.22; if (gT) pg = 1; else if (bT || sT) pg = 0;
-    if (hb < pg || mT) { set(C_GLASS, sty.flags & 128 ? c5 : pick(P_glass, hseed), 6, 4); st.glass = true; }
-    else if ((date >= 1 && date <= 3) || (date == 0 && h3_ < 0.62) || bT || sT) { if (sT || (!bT && h3_ < 0.5)) set(C_LIME_WIN, pick(P_lime, hseed), 2.6, 3.5); else set(C_BRICK_WIN, pick(P_brick, hseed), 2.8, 3.3); st.prewar = true; }
-    else set(cT || h3_ < 0.8 ? C_APT : C_WIN_TALL, pick(P_concrete, hseed), 3, 3.4);
-    if (sty.top < 120 && !st.glass && sty.kind != 6 && hash(sty.o, 3) < 0.6) st.ground = true; else if (st.glass) st.ground = true;
-  } else if (sty.kind == 4) { if (hb < 0.45) set(C_BRICK, pick(P_brick, hseed), 3, 4); else if (hb < 0.8) set(C_CONCRETE, pick(P_concrete, hseed), 3, 4); else set(C_METAL, 0xc8ccd0, 3, 4); }
-  else if (sty.kind == 2) set(C_GARAGE, pick(P_concrete, hseed), 3, 3);
-  else if ((sty.kind == 0 || sty.kind == 7) && !sDense && sty.A < 200 && sty.top < 11.5 && hb < 0.55 && !bT) { set(C_CLAP_WIN, pick(P_siding, hseed), 3, 3); st.roof = h3_ < 0.65 ? RF_gable : RF_hip; st.rcell = h3_ < 0.3 ? C_SHINGLE : C_SLATE; st.rcol = pick(P_roofs, h3_); }
-  else if (sty.A < 220 && sty.top < 20) { if (hb < 0.35) set(C_BROWN_WIN, pick(P_brown, hseed), 2.4, 3.4); else set(C_BRICK_WIN, pick(P_brick, hseed), 2.6, 3.1); st.cornice = st.row = true; }
-  else { if (hb < 0.62) set(C_BRICK_WIN, pick(P_brick, hseed), 2.8, 3.2); else if (hb < 0.82) set(C_LIME_WIN, pick(P_lime, hseed), 2.6, 3.4); else set(C_APT, pick(P_concrete, hseed), 3, 3.1); if (sty.kind == 5 || (sty.kind == 7 && h3_ < 0.45)) st.ground = true; st.cornice = true; }
-  if ((sty.flags & 128) && !st.glass) { st.col = c5;
-    if (st.cell == C_BRICK_WIN || st.cell == C_BRICK) { int q = 0; for (int s = 16; s >= 0; s -= 8) { const int v = (c5 >> s) & 255; q |= (int)lo(255, v * v / 140) << s; } st.col = q; } } // (a brick wall is all tint: the map's colour is a screen's, the tint is light; tools/bake/farcity.mjs brickOf)
+  if (kiosk) { set(C_SHOPFRONT, pick(P_kiosk, hseed), 3, top - 0.4); st.kiosk = true; ST.kiosks++; if (sty.flags & 128) st.col = c5; } else st = wallsOf(sty, sTall, sDense, hseed);
   // ---- roof shape
   int roof = st.roof; double rise = 0; const int rc = R.roof; if (rc == 6) roof = RF_skillion; else if (rc == 1 || rc == 8 || rc == 7) roof = RF_gable; else if (rc == 2 || rc == 9) roof = RF_hip; else if (rc == 3 || rc == 10) roof = RF_pyramid; else if (rc == 4 || rc == 5) roof = RF_dome; else if (rc == 11) roof = RF_flat; if (st.kiosk || capped) roof = RF_flat;
   const Obb b0 = obbOf(P); // (the one box round it: its roof, its crown, its collisions)

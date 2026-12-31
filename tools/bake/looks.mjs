@@ -6,12 +6,13 @@
    - which pieces are one building: those in the same outline (--of: looks_osm.py), or in (or under) a building of city.bin that is still there with them, or, with neither, those standing on one another or wall to wall;
    - what it is as a whole (kern/cityFit.h Whole): the outline's year, use, material and colour; where it has none, what a good part of its pieces' bulk has. A piece keeps a material or colour of its own,
      which someone gave it on purpose;
+   - the famous ones are what they are in life (FAMOUS, below), and old SoHo has its cast-iron fronts;
    - a piece the streets' bake let down to the ground for want of one right under it stops on what it stands on;
    - a piece, or the building round them, that is wholly inside another of them from the ground to its top is left out. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { inside, readRec } from '../../src/cityBuild.js';
+import { hash, inside, readRec } from '../../src/cityBuild.js';
 import { CityFits } from '../../src/cityFits.js';
 import { LOOK, LOOK_LEN, NONE, fitsBytes, joined, split } from './fitCols.mjs';
 
@@ -49,6 +50,23 @@ for (const [k, L] of [...groups]) { if (k.o !== undefined && !k.part) { L.push(k
 const with_ = new Map(); for (const c of pieces) for (const b of new Set(c.Q.flatMap((q) => kept(...q)))) if (!b.of) { b.Q ??= points(b); if (share(c.Q, b) >= 0.5 || share(b.Q, c) >= 0.5) { if (!with_.has(b)) with_.set(b, new Map()); const M = with_.get(b); M.set(c.of, (M.get(c.of) || 0) + share(b.Q, c) * b.A); } }
 for (const [b, M] of with_) join([...M].sort((p, q) => q[1] - p[1])[0][0], b); /* (with the pieces that stand on most of it) */
 
+// ---- the famous ones, as they are in life: where, which wall (kern/wallKinds.h MADE's letter), its colour (0xrrggbb, as light; null: by chance). [lat, lon, wall, colour, name]
+const FAMOUS = [
+  [40.7646, -73.9744, 'L', 0xf6f2e6, 'Plaza Hotel'], [40.7484, -73.9857, 'L', 0xd8ccb8, 'Empire State Building'], [40.7516, -73.9755, 'L', 0xdcdcd8, 'Chrysler Building'], [40.7411, -73.9897, 'L', 0xe0d0b0, 'Flatiron Building'],
+  [40.7124, -74.0083, 'L', 0xeee6d4, 'Woolworth Building'], [40.7590, -73.9794, 'L', 0xd6ccb8, '30 Rockefeller Plaza'], [40.7805, -73.9820, 'L', 0xe8dcc4, 'Ansonia'], [40.7585, -73.9722, 'Z', 0xb08058, 'Seagram Building'],
+  [40.7596, -73.9729, 'G', 0x7cb4ac, 'Lever House'], [40.7489, -73.9680, 'G', 0x88b8b0, 'UN Secretariat'], [40.7533, -73.9766, 'A', 0xdcd8cc, 'MetLife Building'], [40.7530, -73.9785, 'S', 0xb8ccd4, 'One Vanderbilt'],
+  [40.7616, -73.9719, 'A', 0xf2f2ee, '432 Park Avenue'], [40.7664, -73.9810, 'S', 0xa8c0d0, 'Central Park Tower'], [40.7655, -73.9790, 'S', 0x7898c0, 'One57'], [40.7130, -74.0132, 'S', 0xa8c4d8, 'One World Trade Center'],
+  [40.7133, -74.0120, 'S', 0xb0c8d8, '7 World Trade Center'], [40.7109, -74.0116, 'S', 0xa0b8c8, '3 World Trade Center'], [40.7104, -74.0119, 'S', 0xb8ccd8, '4 World Trade Center'], [40.7555, -73.9847, 'S', 0xb4ccd4, 'Bank of America Tower'],
+  [40.7585, -73.9704, 'R', 0xe4e6e6, 'Citigroup Center'], [40.7580, -73.9691, 'R', 0x9c5844, 'Lipstick Building'], [40.7624, -73.9738, 'Z', 0x8c7050, 'Trump Tower'], [40.7685, -73.9830, 'S', 0x8898a4, 'Deutsche Bank Center'],
+  [40.7655, -73.9636, 'W', 0xeceeea, 'Manhattan House'], [40.7515, -74.0068, 'R', 0xb06844, 'Starrett-Lehigh Building'], [40.7637, -73.9752, 'Z', 0x5c5c5c, 'Solow Building'], [40.7539, -74.0007, 'S', 0xa4bccc, '30 Hudson Yards'], [40.7220, -73.9990, 'I', 0xe8dcc0, 'Haughwout Building'],
+];
+const WALL = 'BNLATGWPIFRSZD', TOLD = (c) => (WALL.indexOf(c) + 1) << 11, NORTH = (32 * Math.PI) / 180, place = (lat, lon) => { const k = (Math.PI / 180) * 6371008.8, e = (lon + 73.8774) * k * Math.cos((40.7773 * Math.PI) / 180), n = (lat - 40.7773) * k; return [e * Math.cos(NORTH) - n * Math.sin(NORTH), -(e * Math.sin(NORTH) + n * Math.cos(NORTH))]; }; /* (as looks_osm.py local) */
+const SOHO = [[40.7215, -74.0046], [40.7270, -74.0002], [40.7250, -73.9960], [40.7195, -74.0001], [40.7190, -74.0018]].map((p) => place(...p)), told = new Map(), standing = grid(all.filter((b) => !b.gone)), to565 = (c) => (((c >> 16) * 31 / 255 + 0.5) << 11) | ((((c >> 8) & 255) * 63 / 255 + 0.5) << 5) | (((c & 255) * 31 / 255 + 0.5) | 0);
+const own = (b) => { if (!b.of) { b.Q ??= points(b); join(b, b); } return b.of; };
+for (const [lat, lon, c, col, name] of FAMOUS) { const [x, z] = place(lat, lon); let b = null, r = 0; for (; !b && r <= 40; r += 5) for (let k = 0; k < (r ? 12 : 1); k++) for (const q of standing(x + r * Math.cos(k * Math.PI / 6), z + r * Math.sin(k * Math.PI / 6))) if (holds(q, x + r * Math.cos(k * Math.PI / 6), z + r * Math.sin(k * Math.PI / 6)) && (!b || q.top > b.top)) b = q; if (!b) { console.warn('not there: ' + name); continue; } const g = own(b); told.set(g, { c, col }); console.log(`${name}: ${groups.get(g).length} pieces, ${Math.round(Math.max(...groups.get(g).map((q) => q.top)))} m`); }
+let iron = 0; for (const b of all) { if (b.gone || (b.of && told.has(b.of))) continue; const m = b.P[0], date = (b.flags >> 8) & 7; if (date > 2 || b.top < 11 || b.top > 34 || b.A < 90 || !inside(SOHO, m[0], m[1]) || b.flags & (MATERIAL | COLOUR)) continue; const h = hash(b.o, 31); if (h > 0.75) continue; told.set(own(b), { c: h < 0.6 ? 'I' : 'F', col: null }); iron++; }
+console.log(`${iron} old fronts in SoHo`);
+
 // ---- as a whole, and a piece's place in it
 const nums = { buildings: 0, pieces: 0, dated: 0, stripes: 0, stopped: 0, gone: 0 }, most = (L, key, least = 0) => { const W = new Map(); let all = 0; for (const b of L) { const k = key(b), v = b.A * Math.max(1, b.top - b.base); all += v; if (k) W.set(k, (W.get(k) || 0) + v); } const [k, v] = [...W].sort((p, q) => q[1] - p[1] || p[0] - q[0])[0] || [0, 0]; return v >= least * all ? k : 0; };
 const put = (b, bit, c, buf) => { b.f ??= fits[b.i][b.k] = { m: NONE.m, c: NONE.c.map((q) => Buffer.from(q)) }; b.f.m |= bit; b.f.c[0] = Buffer.from([b.f.m & 255, b.f.m >> 8]); if (buf) b.f.c[c] = buf; };
@@ -61,11 +79,11 @@ for (const [w, L0] of groups) {
   for (const plain of L) if (!plain.part && free(plain) && !plain.out) { const up = L.filter((c) => c.part && !c.out && flat(c) && c.base < 0.5 && c.top >= plain.top - 1); if (plain.Q.every((q) => up.some((c) => holds(c, ...q)))) plain.out = true; }
   for (const b of L) if (b.out) { put(b, GONE); nums.gone++; }
   // its look
-  const D = L.filter((b) => !b.out); if (D.length < 2 && !(D.length && W && (W.date > 0 || W.mat > 0))) continue; const lead = D[0], mat = W && W.mat > 0 ? 1 << W.mat : most(D, (b) => b.flags & MATERIAL, SPEAKS), date = W && W.date > 0 ? W.date : plain ? (plain.flags >> 8) & 7 : most(D, (b) => (b.flags >> 8) & 7);
+  const D = L.filter((b) => !b.out); const say = told.get(w); if (D.length < 2 && !(D.length && ((W && (W.date > 0 || W.mat > 0)) || say))) continue; const lead = D[0], mat = W && W.mat > 0 ? 1 << W.mat : most(D, (b) => b.flags & MATERIAL, SPEAKS), date = W && W.date > 0 ? W.date : plain ? (plain.flags >> 8) & 7 : most(D, (b) => (b.flags >> 8) & 7);
   const said = W && W.col >= 0 ? W.col + 1 : most(D.filter((b) => !(b.flags & MATERIAL) || (b.flags & MATERIAL) === mat), (b) => (b.flags & COLOUR ? b.col + 1 : 0), SPEAKS), kind = W && W.kind !== 7 ? W.kind : most(D, (b) => b.kind + 1) - 1, A = Math.min(65535, Math.round(W ? W.A : lead.A)), high = Math.max(...D.map((b) => b.top));
   const common = (D.some((b) => b.tall) ? 1 : 0) | (D.some((b) => b.f && b.f.m & DENSE) ? 2 : 0) | (date << 8); nums.buildings++; nums.dated += date > 0;
   for (const b of D) {
-    const own = b.flags & MATERIAL, m = own || mat, c = b.flags & COLOUR ? b.col + 1 : own && own !== mat ? 0 : said, B = Buffer.alloc(LOOK_LEN); B.writeUInt32LE(lead.o, 0); B.writeUInt16LE(common | m | (c ? COLOUR : 0), 4); B.writeUInt16LE(c ? c - 1 : 0, 6); B.writeInt16LE(Math.round(high * 4), 8); B.writeUInt16LE(A, 10); B.writeUInt16LE(kind, 12); put(b, LOOK, 10, B); nums.pieces++;
+    const own = say ? 0 : b.flags & MATERIAL, m = say ? 0 : own || mat, c = say ? (say.col === null ? 0 : to565(say.col) + 1) : b.flags & COLOUR ? b.col + 1 : own && own !== mat ? 0 : said, B = Buffer.alloc(LOOK_LEN); B.writeUInt32LE(lead.o, 0); B.writeUInt16LE(common | (say ? TOLD(say.c) : 0) | m | (c ? COLOUR : 0), 4); B.writeUInt16LE(c ? c - 1 : 0, 6); B.writeInt16LE(Math.round(high * 4), 8); B.writeUInt16LE(A, 10); B.writeUInt16LE(kind, 12); put(b, LOOK, 10, B); nums.pieces++;
   }
 }
 const parts = fits.map((L, i) => (L.some(Boolean) ? joined(L) : Buffer.alloc(0))), tiles = parts.flatMap((p, i) => [p.length, F.hdr.tiles[i * 3 + 1], F.hdr.tiles[i * 3 + 2]]), z = fitsBytes({ ...F.hdr, v: 5 }, parts, tiles); writeFileSync(file, z);

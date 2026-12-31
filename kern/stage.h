@@ -96,8 +96,8 @@ struct Stage : Kit {
   // the building walls of a quality (facade.h): their textures, for the host to put what it has baked into: a cell px texels, the lean ones' layers n, in so many levels. The full walls' relief is baked into the lean ones
   static int wallsOf(int f) { const int t = f - PICTURES - pic::walls_low; return t >= 0 && t < quality::TIERS ? t : -1; }
   facade::Sheet* walls(int f, int px, int n, int levels) {
-    if (!landed(f)) return 0; Kept& q = k[f]; q.state = HERE; facade::Sheet& W = wall[wallsOf(f)]; memset((void*)&W, 0, sizeof W); u32* p = W.pic; const int w = px * 8, m = levelsOf(w, w); using X = Walled;
-    p[X::COLOURS] = texture(w, w, SRGBA8, m); p[X::DATA] = texture(w, w, RGBA8, m); if (wallsOf(f) >= quality::HIGH) p[X::SOLID] = texture(w, w, SRGBA8, m); p[X::MEAN] = texture(cells::CELLS, cells::MEANS, RGBA8); p[X::HOLES] = texture(1 + HOLES, SLOTS, RGBA32F); p[X::FACADES] = texture(2, cells::PROGRAMS, RGBA32F); p[X::CODES] = texture(cells::CELLS, 2, RGBA32F); p[X::LCODES] = texture(cells::CELLS, 2, RGBA32F);
+    if (!landed(f)) return 0; Kept& q = k[f]; q.state = HERE; facade::Sheet& W = wall[wallsOf(f)]; memset((void*)&W, 0, sizeof W); u32* p = W.pic; const int w = px * cells::ACROSS, h = px * cells::DOWN, m = levelsOf(w, h); using X = Walled;
+    p[X::COLOURS] = texture(w, h, SRGBA8, m); p[X::DATA] = texture(w, h, RGBA8, m); if (wallsOf(f) >= quality::HIGH) p[X::SOLID] = texture(w, h, SRGBA8, m); p[X::MEAN] = texture(cells::CELLS, cells::MEANS, RGBA8); p[X::HOLES] = texture(1 + HOLES, SLOTS, RGBA32F); p[X::FACADES] = texture(2, cells::PROGRAMS, RGBA32F); p[X::CODES] = texture(cells::CELLS, 2, RGBA32F); p[X::LCODES] = texture(cells::CELLS, 2, RGBA32F);
     q.id = p[X::LEAN] = own(TEX); u32* r = PEN.t.rec(R_TEX, 5); r[0] = q.id; r[1] = r[2] = (u32)n; r[3] = cells::LAYERS; r[4] = (u32)SRGBA8 | 1 << 8 | (u32)levels << 16; this->n[N_TEXTURES]++; return &W;
   }
   void bare(int f) { for (u32& t : wall[wallsOf(f)].pic) { if (t) drop(TEX, t); t = 0; } }

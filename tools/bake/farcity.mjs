@@ -18,7 +18,11 @@
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
-import { readRec, aboveWater, hash, PAL, LEVELS, c565, pick, inside } from '../../src/cityBuild.js';
+import { readRec, aboveWater, hash, LEVELS, inside } from '../../src/cityBuild.js';
+import { WASM } from '../../vendor/kern/build.js';
+import { instance } from '../../src/kernMod.js';
+import { C as CELLS } from '../../src/facades.js';
+import { tablesOf } from '../test/ref/cityKern.js';
 import { FAR_CITY } from '../../src/farCity.js';
 import { farCityKey } from './farcityKey.mjs';
 import { farFile, farRounded, along } from './farPack.mjs';
@@ -54,33 +58,20 @@ function roofColour(cx, cz, ux, uz, hw, hl2) {
 }
 const hex3 = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 const to565 = ([r, g, b]) => (Math.round(Math.min(1, r) * 31) << 11) | (Math.round(Math.min(1, g) * 63) << 5) | Math.round(Math.min(1, b) * 31);
-// the walls' tint: cityBuild.js building()'s style rules, without what needs the streets or the neighbours (kiosks,
-// detached houses among towers); the same hashes, so the same pick as the building drawn near
+// the walls' tint: as the building drawn near picks it (kern/cityBuild.h wallsOf, asked), without what needs the streets or the neighbours (kiosks, detached houses among towers)
 // what a wall near by looks like from afar (facade_lean.mat's far blend): the mean colour of its cell that is the same on every building, and of what takes the building's tint
 // (tools/bake/wallmeans.mjs prints them). In shares of WALL_K (horizon.h K)
-const WALL_K = 0.5, /* of assets/walls, key: */ MEANS_OF = '98710623e92f5573', MEANS = { APT: [0.128, 0.127, 0.123, 0.379, 0.365, 0.352], GLASS: [0.117, 0.122, 0.127, 0.009, 0.01, 0.011], METAL: [0.011, 0.011, 0.011, 0.103, 0.103, 0.103], BRICK: [0, 0, 0, 0.412, 0.408, 0.405],
+const WALL_K = 0.5, /* of assets/walls, key: */ MEANS_OF = '2e2b0f0862439421', MEANS = {
+  APT: [0.128, 0.127, 0.123, 0.379, 0.365, 0.352], GLASS: [0.117, 0.122, 0.127, 0.009, 0.01, 0.011], METAL: [0.011, 0.011, 0.011, 0.103, 0.103, 0.103], BRICK: [0, 0, 0, 0.412, 0.408, 0.405],
   CONCRETE: [0.272, 0.272, 0.272, 0.184, 0.184, 0.184], GARAGE: [0.347, 0.34, 0.318, 0.3, 0.291, 0.279], BRICK_WIN: [0.089, 0.082, 0.076, 0.302, 0.298, 0.295], CLAP_WIN: [0.08, 0.106, 0.109, 0.383, 0.349, 0.227],
-  WIN_TALL: [0.096, 0.118, 0.128, 0.365, 0.352, 0.341], LIME_WIN: [0.062, 0.064, 0.055, 0.391, 0.376, 0.363], BROWN_WIN: [0.049, 0.047, 0.045, 0.398, 0.381, 0.367] };
+  WIN_TALL: [0.096, 0.118, 0.128, 0.365, 0.352, 0.341], LIME_WIN: [0.062, 0.064, 0.055, 0.391, 0.376, 0.363], BROWN_WIN: [0.049, 0.047, 0.045, 0.398, 0.381, 0.367], WHITE_WIN: [0.097, 0.095, 0.089, 0.496, 0.497, 0.487],
+  POST_WIN: [0.09, 0.088, 0.08, 0.274, 0.271, 0.268], IRON_WIN: [0.099, 0.094, 0.087, 0.417, 0.41, 0.391], LOFT_WIN: [0.122, 0.118, 0.105, 0.22, 0.217, 0.214], RIBBON: [0.042, 0.042, 0.043, 0.391, 0.384, 0.362],
+  SLEEK: [0.092, 0.098, 0.102, 0.016, 0.021, 0.025], BRONZE: [0.073, 0.067, 0.063, 0.015, 0.009, 0.005], SLAB: [0.225, 0.226, 0.221, 0.123, 0.122, 0.117] };
 const seen = (cell, tint) => hex3(tint).map((t, c) => (MEANS[cell][c] + MEANS[cell][3 + c] * t) / WALL_K);
-const brickOf = (c) => [16, 8, 0].reduce((q, s) => q | (Math.min(255, Math.trunc((((c >> s) & 255) ** 2) / 140)) << s), 0); // (kern/cityBuild.h building(): a mapped colour as a brick wall's tint)
+const CELL = Object.fromEntries(Object.entries(CELLS).map(([k, v]) => [v, k])), E = fits?.E || instance('build', WASM); { const T = tablesOf(), put = (A) => { const p = E.cityKeep(A.byteLength); new A.constructor(E.memory.buffer, p, A.length).set(A); return p; }; E.cityTables(...T.map(put)); }
 function wallTint(R, top, tall, A) {
-  const p0 = R.P[0], w = R.whole, hseed = w ? hash(w.o, 19) : hash(Math.round(p0[0] * 4), Math.round(p0[1] * 4)); if (w) { R = { ...R, ...w }; ({ top, A } = w); tall = w.flags & 1; } /* (a piece of a building: as the whole of it, kern/cityFit.h Whole) */
-  const h2 = hash(R.o, 7), h3 = hash(R.o, 13), kind = R.kind;
-  const date = (R.flags >> 8) & 7, glassTag = R.flags & 4, brickTag = R.flags & 8, stoneTag = R.flags & 16, concTag = R.flags & 32, metalTag = R.flags & 64;
-  let col, cell = 'APT';
-  if (kind === 3) [cell, col] = ['LIME_WIN', pick(PAL.lime, hseed)];
-  else if (top >= 25 || tall) {
-    let pg = date >= 6 ? 0.88 : date === 5 ? 0.6 : date === 4 ? 0.4 : date >= 1 ? 0.02 : top > 150 ? 0.72 : top > 70 ? 0.48 : 0.22;
-    if (glassTag) pg = 1; else if (brickTag || stoneTag) pg = 0;
-    if (h2 < pg || metalTag) return seen('GLASS', R.flags & 128 ? c565(R.col) : pick(PAL.glass, hseed));
-    if ((date >= 1 && date <= 3) || (date === 0 && h3 < 0.62) || brickTag || stoneTag) [cell, col] = stoneTag || (!brickTag && h3 < 0.5) ? ['LIME_WIN', pick(PAL.lime, hseed)] : ['BRICK_WIN', pick(PAL.brick, hseed)];
-    else [cell, col] = [concTag || h3 < 0.8 ? 'APT' : 'WIN_TALL', pick(PAL.concrete, hseed)];
-  } else if (kind === 4) [cell, col] = h2 < 0.45 ? ['BRICK', pick(PAL.brick, hseed)] : h2 < 0.8 ? ['CONCRETE', pick(PAL.concrete, hseed)] : ['METAL', 0xc8ccd0];
-  else if (kind === 2) [cell, col] = ['GARAGE', pick(PAL.concrete, hseed)];
-  else if ((kind === 0 || kind === 7) && A < 200 && top < 11.5 && h2 < 0.55 && !brickTag) [cell, col] = ['CLAP_WIN', pick(PAL.siding, hseed)];
-  else if (A < 220 && top < 20) [cell, col] = h2 < 0.35 ? ['BROWN_WIN', pick(PAL.brown, hseed)] : ['BRICK_WIN', pick(PAL.brick, hseed)];
-  else [cell, col] = h2 < 0.62 ? ['BRICK_WIN', pick(PAL.brick, hseed)] : h2 < 0.82 ? ['LIME_WIN', pick(PAL.lime, hseed)] : ['APT', pick(PAL.concrete, hseed)];
-  return seen(cell, R.flags & 128 ? (cell === 'BRICK' || cell === 'BRICK_WIN' ? brickOf(c565(R.col)) : c565(R.col)) : col);
+  const p0 = R.P[0], w = R.whole, seed = w ? hash(w.o, 19) : hash(Math.round(p0[0] * 4), Math.round(p0[1] * 4)), b = w || { o: R.o, top, A, flags: R.flags, col: R.col, kind: R.kind }; /* (a piece of a building: as the whole of it, kern/cityFit.h Whole) */
+  const q = E.cityWall(b.o, b.top, b.A, b.flags, b.col, b.kind, w ? w.flags & 1 : tall ? 1 : 0, w ? w.flags & 2 : 0, seed) >>> 0; return seen(CELL[q >>> 24], q & 0xffffff);
 }
 const cls = (rTop, tall) => (!tall ? 0 : rTop >= LEVELS[0] ? 4 : rTop >= LEVELS[1] ? 3 : rTop >= LEVELS[2] ? 2 : 1); // (the tall groups' levels go by city.bin's top, realCity.js buildTall)
 

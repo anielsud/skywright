@@ -1,6 +1,6 @@
 // Buildings (Node suite): the geometry the towns' building kit writes (src/buildings.js Builder) and the real places'
 // buildings made with it (src/realBuildings.js), read back from the built meshes.
-//  - kit: the atlas cells (unique, inside the 8 x 8 atlas, the cut-stone window cells have their window rects); every
+//  - kit: the atlas cells (unique, inside the 8 x 9 atlas, the cut-stone window cells have their window rects); every
 //    face Builder.obox writes faces out of the box (its top up: the bungalow decks and pier decks), whatever the axis
 //  - decks (Bora Bora): every overwater bungalow deck and pier deck (BOARDS, flat, at deck height) faces up, and every
 //    triangle of the buildings is wound the way its normal points (front faces are the ones drawn)
@@ -25,6 +25,7 @@ import { stepping } from '../../src/stepClock.js';
 import { WorldK } from '../../src/worldK.js';
 import * as THREE from 'three';
 import { Builder, C, WINDOW_RECTS, TIER, tierCells, facade, facadeSpec, floodlit, FAC_TEX, occupancy, lightsDark, LIGHT_PROFILES, LY0, LYS } from '../../src/buildings.js';
+import { NCELL } from '../../src/facades.js';
 
 export const nodeSuite = { files: ['src/buildings.js', 'src/realBuildings.js', 'src/villageK.js', 'kern/village.h', 'src/realCity.js', 'src/cityFits.js', 'src/relief.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'kern/cityBuild.h', 'kern/cityStream.h', 'tools/test/cityLook.js', 'tools/test/citystream.js', 'tools/test/tapecore.js', 'tools/test/bldcheck.js'] };
 
@@ -92,13 +93,13 @@ const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
 
 function kit() {
   const out = [], vals = Object.values(C);
-  out.push({ name: 'kit: atlas cells unique and inside the 8 x 8 atlas', ok: new Set(vals).size === vals.length && vals.every((v) => v >= 0 && v < 64), why: `${vals.length} cells, max ${Math.max(...vals)}` });
-  const tiers = Object.values(TIER), tb = tiers.filter((t) => t < 64 || tierCells(t).some((k) => k >= 64 || !vals.includes(k)));
+  out.push({ name: 'kit: atlas cells unique and inside the 8 x 9 atlas', ok: new Set(vals).size === vals.length && vals.every((v) => v >= 0 && v < NCELL), why: `${vals.length} cells, max ${Math.max(...vals)}` });
+  const tiers = Object.values(TIER), tb = tiers.filter((t) => t < NCELL || tierCells(t).some((k) => k >= NCELL || !vals.includes(k)));
   out.push({ name: 'kit: two-tier wall ids past the atlas, each two atlas cells', ok: !tb.length, why: tb.join(', ') });
   // facade programs (ground floors): one id per program, past the atlas; each one's cells atlas cells
   const f1 = facade({ upper: C.BRICK_WIN, ground: C.RUST, gH: 3.6, door: C.RUST_DOOR }), f2 = facade({ upper: C.BRICK_WIN, ground: C.RUST, gH: 3.6, door: C.RUST_DOOR });
-  const fb = []; for (let id = 64; id < 256; id++) { const f = facadeSpec(id); if (f && ![f.upper, f.ground, f.door, f.door2, f.top].every((k) => k < 64)) fb.push(id); }
-  out.push({ name: 'kit: facade programs: one id each, past the atlas, made of atlas cells', ok: f1 === f2 && f1 >= 64 && TIER.CHALET === 64 && TIER.LODGE === 65 && !fb.length, why: `ids ${f1}, ${f2}, tiers ${TIER.CHALET}, ${TIER.LODGE}; bad ${fb.join(', ')}` });
+  const fb = []; for (let id = NCELL; id < 256; id++) { const f = facadeSpec(id); if (f && ![f.upper, f.ground, f.door, f.door2, f.top].every((k) => k < NCELL)) fb.push(id); }
+  out.push({ name: 'kit: facade programs: one id each, past the atlas, made of atlas cells', ok: f1 === f2 && f1 >= NCELL && TIER.CHALET === NCELL && TIER.LODGE === NCELL + 1 && !fb.length, why: `ids ${f1}, ${f2}, tiers ${TIER.CHALET}, ${TIER.LODGE}; bad ${fb.join(', ')}` });
   const miss = ['LIME_WIN', 'BROWN_WIN', 'SHOPFRONT', 'SHOP_DOOR', 'RUST', 'RUST_DOOR'].filter((k) => !WINDOW_RECTS[C[k]]);
   out.push({ name: 'kit: cut-stone and ground-floor window cells have window rects', ok: !miss.length, why: miss.join(', ') });
   // obox at a spread of axes: every face points away from the box centre, the top straight up, winding = normal

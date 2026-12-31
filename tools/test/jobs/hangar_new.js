@@ -187,7 +187,8 @@ export async function atlasTiers(tiers = Object.keys(ATLAS_TIERS)) {
     for (let c = 0; c < NCELL; c++) {
       const r = codes.subarray(c * 4, c * 4 + 4), h = r[2] > r[0] ? Math.max(0, Math.min(1, r[3] - r[1])) : 0, cz = codes[(NCELL + c) * 4 + 2], cw = codes[(NCELL + c) * 4 + 3];
       const row = (k) => av.subarray((k * NCELL + c) * 4, (k * NCELL + c) * 4 + 4), r0 = row(0), r2 = row(2);
-      const cWin = (1 - h) * (r0[3] >> 4) / 15 + h * (r2[3] >> 4) / 15, cCol = [0, 1, 2].map((j) => ((1 - h) * r0[j] + h * r2[j]) / 255);
+      const u0 = (r0[3] >> 4) / 15, u2 = (r2[3] >> 4) / 15, cWin = (1 - h) * u0 + h * u2, w0 = (1 - h) * (1 - u0), w2 = h * (1 - u2), wall = w0 + w2 > 0.02 ? w0 + w2 : 0; /* (each band by how much wall it has: a band nearly all glass has little to say) */
+      const cCol = [0, 1, 2].map((j) => (wall ? w0 * r0[j] + w2 * r2[j] : (1 - h) * r0[j] + h * r2[j]) / (wall || 1) / 255);
       const k = (1 - 0.7 * cw) * 0.96, sum = [0, 0, 0]; let n = 0;
       for (let q = 0; q < NN; q++) { const o = (c * NN + q) * 4; if (arr[o + 3] < 127) continue; for (let j = 0; j < 3; j++) sum[j] += s2l(arr[o + j] / 255); n++; }
       const nCol = sum.map((x) => (n ? x / n / k : 0)), dCol = n && cz < 3.5 ? Math.max(...nCol.map((x, j) => Math.abs(x - cCol[j]))) : 0, dWin = Math.abs(lc[c * 4 + 3] - cWin), dKind = Math.abs(lc[c * 4] - cz);

@@ -12,7 +12,7 @@
 //   BLDG_DATA_TEXTURE  window mask / tint weight from the separate tData atlas (ql2); without it they come from
 //                      the colour atlas' alpha (qls2, "small": 1 - 2a and 2a - 1)
 //   BLDG_CODES_U       candidate (#642 pixel cost; the tablet bench decides): the per-code constants uRect / uCP from a
-//                      uniform array parameter codesU (float4[128]: 0-63 uRect, 64-127 uCP), read as the game's
+//                      uniform array parameter codesU (float4[144]: 0-71 uRect, 72-143 uCP), read as the game's
 //                      program reads its uniform arrays, in place of two texelFetch a pixel from `codes`. The header
 //                      template BLDG_INST_PARAMS declares `inst` (every output) and codesU (these candidates only: the
 //                      other outputs' header text, and so their programs, stay as they were)
@@ -136,6 +136,7 @@ material {
 vertex {
 #define SG_GLOBALS 1
 #include "include/datatex.glsl"
+#include "include/cells.glsl"
 #include "include/fog_vertex.glsl"
 
     float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -222,7 +223,7 @@ vertex {
             material.uv1 = vec2(a0.z + 256.0 * a0.w, a2.z + 256.0 * a2.w);
         }
 #else
-        if (fci > 63.5) { lo = texelFetch(materialParams_tFacU, ivec2(0, int(fci)), 0); hi = texelFetch(materialParams_tFacU, ivec2(1, int(fci)), 0); }
+        if (fci > CELLS - 0.5) { lo = texelFetch(materialParams_tFacU, ivec2(0, int(fci)), 0); hi = texelFetch(materialParams_tFacU, ivec2(1, int(fci)), 0); }
 #endif
         material.vAtl = atl;
 #if BLDG_DAMAGE
@@ -253,6 +254,7 @@ fragment {
     precision highp int;
 #define SG_GLOBALS 1
 #include "include/datatex.glsl"
+#include "include/cells.glsl"
 #include "include/shade_in.glsl"
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
@@ -352,8 +354,8 @@ fragment {
 #if BLDG_FLOOR
         {   /* diagnostic, not a program (#642 facade cost): the cheapest conceivable facade, its base atlas read and the
                lighting only (a composed code draws its code mod 64) */
-            float c0 = mod(ci, 64.0); vec2 cq = vec2(mod(c0, 8.0), floor(c0 / 8.0 + 0.01)), fq = clamp(fract(vMapUv), 0.0, 1.0) * 0.875 + 0.0625;
-            vec4 t0 = textureGrad(materialParams_map, vec2((cq.x + fq.x) / 8.0, 1.0 - (cq.y + 1.0 - fq.y) / 8.0), dUx * (0.875 / 8.0), dUy * (0.875 / 8.0));
+            float c0 = mod(ci, CELLS); vec2 cq = vec2(mod(c0, 8.0), floor(c0 / 8.0 + 0.01)), fq = clamp(fract(vMapUv), 0.0, 1.0) * 0.875 + 0.0625;
+            vec4 t0 = textureGrad(materialParams_map, vec2((cq.x + fq.x) / 8.0, 1.0 - (cq.y + 1.0 - fq.y) / DOWN), dUx * vec2(0.875 / 8.0, 0.875 / DOWN), dUy * vec2(0.875 / 8.0, 0.875 / DOWN));
             vec3 dc = diffuseColor.rgb * t0.rgb * mix(vec3(1.0), vColor, clamp(2.0 * t0.a - 1.0, 0.0, 1.0));
             vec3 litF = lambertDirect(dc, Ng, 1.0) + lambertIrradiance(Ng, G_LEANK.x * G_LEANSKY) * (RECIPROCAL_PI * dc);
             material.baseColor = finishColor(litF, variable_vFogA.rgb, vec3(variable_vFogA.w, variable_vFogB.xy));
@@ -361,7 +363,7 @@ fragment {
         }
 #endif
 #if !BLDG_PLAIN
-        if (ci > 63.5) {
+        if (ci > CELLS - 0.5) {
             vec4 f0 = u16bytes(variable_vFogB.z, variable_vFogB.w), f1 = u16bytes(variable_vFac.x, variable_vFac.y);
             vec4 f2 = u16bytes(variable_vFac.z, variable_vFac.w) / 255.0, f3 = u16bytes(getUV1().x, getUV1().y) / 255.0;
             float gH = f1.x / 20.0, bH = f1.y / 80.0, b0 = floor(vMapUv.x); int fl = int(f1.w + 0.5);
@@ -402,9 +404,9 @@ fragment {
         vec2 cxy = vec2(mod(ci, 8.0), floor(ci / 8.0 + 0.01));
         vec2 fu = fract(muv), bay = floor(muv);
         const float CCF = 0.87500, PADF = 0.06250;
-        vec2 gdx = dUx * vec2(CCF / 8.0, CCF / 8.0), gdy = dUy * vec2(CCF / 8.0, CCF / 8.0);
+        vec2 gdx = dUx * vec2(CCF / 8.0, CCF / DOWN), gdy = dUy * vec2(CCF / 8.0, CCF / DOWN);
         {
-            vec2 ts = vec2(1024.0, 1024.0); float gm = max(length(gdx * ts), length(gdy * ts)), lim = ts.x / 8.0 / 16.0;
+            vec2 ts = vec2(1024.0, 128.0 * DOWN); float gm = max(length(gdx * ts), length(gdy * ts)), lim = ts.x / 8.0 / 16.0;
             if (gm > lim) { gdx *= lim / gm; gdy *= lim / gm; }
         }
         /* per-code constants: the game's uniform arrays uRect[64], uCP[64], now rows 0 and 1 of `codes` */
@@ -413,12 +415,12 @@ fragment {
         vec4 rc = vec4(0.0, variable_vFogB.z, 0.0, variable_vFogB.z + variable_vFogB.w), cp = vec4(0.0, 0.0, variable_vFac.x, variable_vFac.z);
         vec4 bAs = u16bytes(variable_vFac.y, getUV1().x) / 255.0, bAb = u16bytes(variable_vFac.w, getUV1().y) / 255.0;
 #elif BLDG_CODES_U
-        vec4 rc = materialParams.codesU[ii], cp = materialParams.codesU[64 + ii];
+        vec4 rc = materialParams.codesU[ii], cp = materialParams.codesU[int(CELLS) + ii];
 #else
         vec4 rc = texelFetch(materialParams_codes, ivec2(ii, 0), 0), cp = texelFetch(materialParams_codes, ivec2(ii, 1), 0);
 #endif
         vec2 fuc = clamp(fu, 0.0, 1.0) * CCF + PADF;
-        vec2 auv = vec2((cxy.x + fuc.x) / 8.0, 1.0 - (cxy.y + 1.0 - fuc.y) / 8.0);
+        vec2 auv = vec2((cxy.x + fuc.x) / 8.0, 1.0 - (cxy.y + 1.0 - fuc.y) / DOWN);
         vec4 bTex = textureGrad(materialParams_map, auv, gdx, gdy);
 #if BLDG_DATA_TEXTURE
         vec4 bDat = textureGrad(materialParams_tData, auv, gdx, gdy);

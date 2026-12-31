@@ -27,6 +27,8 @@ EX(cityForget) void cityForget() { Arena* const all[] = {&J, &T, &K, &X}; for (A
 // ---- what the page tells it
 // n lists of colours (at: where each starts, one more: the end), the sines and cosines
 EX(cityTables) void cityTables(const int* at, const int* c, const double* rt) { for (int i = 0; i <= NPAL; i++) palAt[i] = at[i]; for (int i = 0; i < at[NPAL]; i++) palC[i] = c[i]; for (int i = 0; i < 52; i++) RT[i] = rt[i]; halfInit(); }
+// which wall a building has, and its colour (cell << 24 | colour): the far city's bake asks (tools/bake/farcity.mjs), once it has told the colours
+EX(cityWall) u32 cityWall(double o, double top, double A, int flags, int col, int kind, int tall, int dense, double seed) { const St s = wallsOf({o, top, A, flags, col, kind}, tall, dense, seed); return (u32)s.cell << 24 | (u32)(s.col & 0xffffff); }
 // a: x0 z0 tile q water minA relLv units hatch tanks stair cut farWalls, then what is left clear for a landmark, five numbers each (cityBuild.h skipped); t: a tile's i, j, first word, tall and low records
 EX(cityInit) void cityInit(const double* a, int na, const int* t, int nt, const double* m, int nm, const double* p, int np) {
   CT.x0 = a[0]; CT.z0 = a[1]; CT.T = a[2]; CT.q = a[3]; CT.water = a[4]; CT.minA = a[5]; CT.relLv = ti(a[6]); CT.units = ti(a[7]); CT.hatch = ti(a[8]); CT.tanks = a[9]; CT.stair = a[10]; CT.cut = a[11]; CT.farW = a[12]; CT.nHole = (na - 13) / 5; CT.hole = mk<double>(K, CT.nHole * 5 + 1); for (int k = 0; k < CT.nHole * 5; k++) CT.hole[k] = a[13 + k];
@@ -70,7 +72,7 @@ static void kindOut(Arena& A, Out& O, const Furn& a, const Furn* b) {
 }
 static void furnOut(Out& O, const FurnW& F) { O.head(OBJ, k_furn); O.num(F.c.x); O.num(F.c.z); kindOut(J, O, F.box, 0); kindOut(J, O, F.tank, 0); }
 static void statsOut(Out& O) {
-  O.head(OBJ, k_stats); O.nums(&ST.cut, sizeof ST / 8); O.nums(RSr, NRS); double c[128]; int n = 0; for (int i = 0; i < 64; i++) if (RC.cells[i]) { c[n++] = i; c[n++] = RC.cells[i]; } O.nums(c, n); O.nums(cols->p, cols->n); O.nums(missV->p, missV->n); O.nums(crownV->p, crownV->n); O.nums(&WORK.index, 4);
+  O.head(OBJ, k_stats); O.nums(&ST.cut, sizeof ST / 8); O.nums(RSr, NRS); double c[NCELL * 2]; int n = 0; for (int i = 0; i < NCELL; i++) if (RC.cells[i]) { c[n++] = i; c[n++] = RC.cells[i]; } O.nums(c, n); O.nums(cols->p, cols->n); O.nums(missV->p, missV->n); O.nums(crownV->p, crownV->n); O.nums(&WORK.index, 4);
 }
 template <class X_> static void cellOut(Out& O, const W& M, double ck, const Vec<double>& rd, u32 nb, const Vec<double>& foot) { // (nb: where the ground floors of tall buildings start in its list, foot: five numbers each: its first corner, its record, its first vertex, how many, its rank)
   const u32 n = M.n, ni = M.L[0].n; const u32 np = plainN(M.atl, M.L[0].p, ni); X_* I = mk<X_>(J, ni + 8); const u32 *L0 = M.L[0].p, pb = plainN(M.atl, L0 + nb, ni - nb), cb = ni - nb - pb; splitTo(M.atl, L0 + nb, ni - nb, 0, I + np - pb, I + np); splitTo(M.atl, L0, nb, 0, I, I + np + cb); /* (theirs in one piece, the last of the plain and the first of the composed: drawn or not as one, cityDraw.h) */ u8* rk = 0; if (foot.n) { rk = mk0<u8>(J, n + 1); for (u32 k = 0; k < foot.n; k += 6) fill_(rk + (u32)foot.p[k + 3], (int)foot.p[k + 5], (u32)foot.p[k + 4]); } O.head(OBJ, k_lcell); O.num(ck); O.num(M.cx); O.num(M.cz); O.num(n); O.num(ni); O.num(np); bufsOut(J, O, M.pos, M.nor, M.uv, M.col, M.cut ? M.sh : 0, M.atl, rk, n);

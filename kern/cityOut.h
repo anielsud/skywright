@@ -52,9 +52,9 @@ static void bufsOut(Arena& A, Out& O, const i16* pos, const i8* nor, const u16* 
   if (rank) for (u32 i = 0; i < n; i++) d[i * 4 + 1] = rank[i];
   quats_8(nor, n, q); O.head(OBJ, k_bufs); O.ta(p, n * 4); O.ta(q, n * 4); O.ta(uv, n * 2); O.ta(c, n * 4); O.ta(atl, n * 4); O.ta(d, n * 4);
 }
-// ---- a list's triangles by the program that draws them: the plain ones (every corner's code under 64: the wall cut's pieces, roofs)
+// ---- a list's triangles by the program that draws them: the plain ones (every corner's code under NCELL: the wall cut's pieces, roofs)
 // first, then the composed (its ground-floor pieces), each kind in its own order
-static const int PLAIN = 64;
+static const int PLAIN = NCELL;
 SI bool plainT(const u8* atl, const u32* t) { return (atl[t[0] * 4] < PLAIN) & (atl[t[1] * 4] < PLAIN) & (atl[t[2] * 4] < PLAIN); }
 static u32 plainN(const u8* atl, const u32* I, u32 n) { u32 k = 0; for (u32 q = 0; q + 2 < n; q += 3) k += plainT(atl, I + q); return k * 3; }
 template <class X> static void splitTo(const u8* atl, const u32* I, u32 n, const int* map, X* P, X* C) { for (u32 q = 0; q + 2 < n; q += 3) { X*& o = plainT(atl, I + q) ? P : C; for (int k = 0; k < 3; k++) *o++ = map ? map[I[q + k]] : I[q + k]; } }

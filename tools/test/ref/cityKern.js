@@ -45,9 +45,9 @@ export function reliefFlat(L) { let n = 0; for (const r of L) n += r.len; const 
 // ---- the jobs' bytes (kern/jobs.cpp JOB_CITY and on)
 const i32 = (L) => Int32Array.from(L), f64 = (L) => Float64Array.from(L), progs = (list) => { const D = new Float64Array(list.length * FN); list.forEach((o, i) => facRow(o, D, i * FN)); return D; };
 let tables = null; // (its colours (cityBuild.js, relief.js) and the few sines and cosines its shapes turn by, JavaScript's own)
-function tablesOf() {
+export function tablesOf() {
   if (tables) return tables;
-  const lists = [...['brick', 'brown', 'lime', 'glass', 'concrete', 'siding', 'kiosk', 'roofs'].map((k) => PAL[k]), ...['membrane', 'silver', 'tar', 'gravel', 'pavers', 'green', 'plant', 'unit', 'screen', 'hatch', 'hatchLight', 'copper', 'slate'].map((k) => ROOF[k]), TANK.staves, TANK.cone, ...['row', 'tenement', 'stone', 'copper', 'terra', 'coping', 'metal', 'sign', 'letters', 'awning', 'pier', 'canopy', 'stoop', 'door', 'escape'].map((k) => PAINT[k])].map((x) => [].concat(x));
+  const lists = [...['brick', 'brown', 'lime', 'glass', 'concrete', 'siding', 'kiosk', 'roofs'].map((k) => PAL[k]), ...['membrane', 'silver', 'tar', 'gravel', 'pavers', 'green', 'plant', 'unit', 'screen', 'hatch', 'hatchLight', 'copper', 'slate'].map((k) => ROOF[k]), TANK.staves, TANK.cone, ...['row', 'tenement', 'stone', 'copper', 'terra', 'coping', 'metal', 'sign', 'letters', 'awning', 'pier', 'canopy', 'stoop', 'door', 'escape'].map((k) => PAINT[k]), ...['white', 'post', 'iron', 'ribbon', 'bronze', 'sleek', 'slab'].map((k) => PAL[k])].map((x) => [].concat(x));
   const at = [0], all = []; for (const x of lists) { all.push(...x); at.push(all.length); }
   const rt =   new Float64Array(52), N = 10, seg = 8;
   for (let k = 0; k < N; k++) { const t = (k + 0.5) * (2 * Math.PI / N); rt[k] = Math.cos(t); rt[10 + k] = Math.sin(t); } rt[20] = Math.sin(Math.PI / N);
