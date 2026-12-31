@@ -115,7 +115,7 @@ def main():
     for n, (k, (x, y, w, h)) in enumerate(REG.items()):
         im = MADE[k](w, h, SCALE[k]); a = np.asarray(im).copy(); print(k, 'covers', round(float((a[..., 3] > 127).mean()), 2)); at.paste(dilate_rgb(im), (x, y)); q = im.resize((w // 2, h // 2), Image.LANCZOS); small.paste(dilate_rgb(q), (x // 2, y // 2))
         sheet.alpha_composite(im.resize((w, h)), (x, y - 2048))
-    for k, im in turf.pictures().items(): x, y, w, h = turf.REG[k]; im = Image.fromarray((im * 255 + .5).astype(np.uint8)); at.paste(im, (x, y)); small.paste(im.resize((w // 2, h // 2), Image.LANCZOS), (x // 2, y // 2))  # (grass, flowers, ferns)
+    for k, im in turf.pictures().items(): x, y, w, h = turf.REG[k]; im = Image.fromarray((im * 255 + .5).astype(np.uint8)); at.paste(im, (x, y)); small.paste(dilate_rgb(im.resize((w // 2, h // 2), Image.LANCZOS)), (x // 2, y // 2))  # (grass, flowers, ferns)
     if '--look' in sys.argv: sheet.convert('RGB').save(sys.argv[sys.argv.index('--look') + 1])
     for size, im in ((2048, at), (1024, small)):
         png = f'{OUT}/.f{size}.png'; im.save(png); subprocess.run(['cwebp', '-quiet', '-q', '92', '-alpha_q', '100', '-exact', png, '-o', f'{OUT}/foliage_{size}.webp'], check=True); os.remove(png); print(size, os.path.getsize(f'{OUT}/foliage_{size}.webp'))

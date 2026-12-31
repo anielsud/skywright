@@ -2,7 +2,7 @@
 
   python3 tools/flora/turf.py --look OUT.png
 
-grass   a strip of turf from the side, 1.2 m wide: hundreds of blades leaning every way out of a closed foot, thinning at both ends so that a card has no upright edge. Nearly without colour of its own and MEAN light on
+grass   a strip of turf from the side, 1.2 m wide: hundreds of blades leaning every way out of a closed foot, thinning at both ends so that a card has no upright edge. Its blades differ in colour but on average it is a plain grey of MEAN light on
         average: kern/woods.h gives each patch the ground's colour over MEAN, so it can't stand out from what it grows in. The same strip drawn taller is long grass
 flower  the same, looser and in its own greens: seed heads, daisies, buttercups, clover
 fern    two fronds lying along u, their stalks at the left; tools/models/plants.mjs bends them"""
@@ -14,12 +14,12 @@ lin = lambda c: np.where(c < .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
 srgb = lambda c: np.where(c < .0031308, c * 12.92, 1.055 * np.clip(c, 0, None) ** (1 / 2.4) - .055)
 ink = lambda c, k: tuple(int(max(0, min(255, v * k))) for v in c) + (255,)
 
-def strip(w, h, metres, seed, n, tall, wide, lean, cols, odds, extra=None):
+def strip(w, h, metres, seed, n, tall, wide, lean, cols, odds, extra=None, foot=.03):
     R = np.random.default_rng(seed); im = Image.new('RGBA', (w * K, h * K)); d = ImageDraw.Draw(im); px = w * K / metres; H = h * K; tops = []
     for z in np.sort(R.random(n)): # back to front: those behind darker
         x = R.random(); end = min(1, min(x, 1 - x) / .16); L = tall * (.4 + .6 * R.random() ** .8) * (1.05 - .3 * z) * (.35 + .65 * end)
         if R.random() > .25 + .75 * end: continue
-        x = (.03 + .94 * x) * metres; a = R.normal(0, lean); bend = R.normal(0, lean * 1.3) + a * .7; wd = wide * R.uniform(.55, 1.25); c = np.array(cols[R.choice(len(cols), p=odds)], float) * (.55 + .5 * z) * R.uniform(.85, 1.15); S = 7; p = np.array([x, 0.]); ang = a; P = []
+        x = (.03 + .94 * x) * metres; a = R.normal(0, lean); bend = R.normal(0, lean * 1.3) + a * .7; wd = wide * R.uniform(.55, 1.25); c = np.array(cols[R.choice(len(cols), p=odds)], float) * (.55 + .5 * z) * R.uniform(.85, 1.15); S = 7; p = np.array([x, foot * R.random() ** 1.5]); ang = a; P = []
         for k in range(S + 1): P.append((p[0] * px, H - p[1] * px)); ang += bend / S; p = p + np.array([math.sin(ang), math.cos(ang)]) * L / S
         for k in range(S):
             t, u = k / S, (k + 1) / S; r0, r1 = wd * px / 2 * (1 - t ** 2.4), wd * px / 2 * (1 - u ** 2.4); sh = .62 + .5 * min(1, t * L / (tall * .5)) # darker at the foot, where the others stand over it
@@ -68,7 +68,7 @@ def bled(im): # what is beside a blade is the blade's colour too, so no smaller 
     return np.dstack([np.clip(out, 0, 1), a[..., 3]])
 
 def pictures():
-    T = [(150, 158, 128), (166, 168, 132), (132, 146, 126), (186, 176, 146)]; g = bled(strip(1024, 256, 1.2, 3, 1500, .235, .0085, .42, T, [.48, .32, .14, .06])); m = g[..., 3] > .5; l = lin(g[..., :3]); l *= MEAN / (l[m] @ [.2126, .7152, .0722]).mean(); g[..., :3] = srgb(np.clip(l, 0, 1))
+    T = [(150, 158, 128), (166, 168, 132), (132, 146, 126), (186, 176, 146)]; g = bled(strip(1024, 256, 1.2, 3, 1500, .235, .0085, .42, T, [.48, .32, .14, .06])); m = g[..., 3] > .5; l = lin(g[..., :3]); l *= MEAN / l[m].mean(0); g[..., :3] = srgb(np.clip(l, 0, 1))
     M = [(112, 134, 62), (140, 146, 78), (92, 120, 58), (178, 160, 104)]; f = bled(strip(512, 256, .95, 4, 330, .44, .0062, .2, M, [.45, .3, .15, .1], meadow)); return {'grass': g, 'flower': f, 'fern': bled(fern(512, 512))}
 
 if __name__ == '__main__':

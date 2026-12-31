@@ -15,6 +15,7 @@
 #pragma once
 #include "grove.h"
 #include "pen.h"
+#include "mirrored.h"
 namespace grove {
 using namespace game;
 enum { SPOKES = 8, VT = 3, IT = 2 }; static const float MID_K = 1.2f; static const double SOLID_D = 400, TRI_D = 2500, DEEP = -5000; // (VT, IT: x 4 numbers a record, a model's and a picture's)
@@ -56,7 +57,7 @@ struct Trees : Kit {
   // ---- material instances: one a drawable (a set needs its own), every sampler bound. Pictures that come late, and the ground's shadow, are given
   // to all there are (each)
   u32 dress(u32 m, int as) {
-    if (as == LEAFY || as == STONY) { namespace p = par::veg_low; put(m, p::transl, as == LEAFY ? 1.f : 0.f); put(m, p::rough, as == LEAFY ? 0.78f : 0.95f, 0); }
+    if (as == LEAFY || as == STONY) { namespace p = par::veg_low; put(m, p::transl, as == LEAFY ? 1.f : 0.f); put(m, p::rough, as == LEAFY ? 0.78f : 0.95f, 0); put(m, p::photoR, 0, 0, 0, 0); }
     else if (as == STAR) { namespace p = par::octimp_low; tex(m, p::map, colour, MIPS); tex(m, p::tImpN, normal, MIPS); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct, (float)g->usual); put(m, p::rough, 0.78f, 0); }
     else { namespace p = par::tree_far; tex(m, p::map, colour, MIPS); tex(m, p::sgInstances, pic[BLANK], LINEAR); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct); } // (its set's slot known to the renderer before a drawable with trees is given it)
     for (int k = LEAF; k <= SHADE; k++) wearPic(m, as, k); wearShade(m, as); return m;
@@ -126,7 +127,7 @@ struct Trees : Kit {
         while (t.subs.n <= k) { Many m = {}; m.mi = dress(miOf(coverMat), LEAFY); m.d = draw(t.mesh, m.mi); m.need(*this, per * size, VT, par::veg_low::sgInstances, 1); const Block one = {0, 1, {}}; blocks(m.set, &one, 1); m.count(*this, per * size); t.subs.push(m); t.nb.push(0); } // (a block of one record, sent first: the renderer keeps the set's records from then on)
         float* rec = anew<float>(e.n * VT * 4); memcpy(rec, e.rec, e.n * VT * 16); records(t.subs.p[k].set, e.page % per * size, e.n, VT, rec); } } l->unsent();
     if (l->dirty) { nGrass = 0; for (int k = 0; k < 3; k++) { Draw D; l->blocks(k, D); Patch& t = patch[k]; t.n = D.n; nGrass += D.n; for (int s = 0; s < t.subs.n; s++) { const int from = D.sub[s], nb = s < D.m ? (s + 1 < DRAWS ? D.sub[s + 1] : D.nb) - from : 0; t.nb.p[s] = nb; if (nb) { blocks(t.subs.p[s].set, D.blk + from, nb); bounds(t.subs.p[s].set, boxOf(D.box)); } } } l->dirty = 0; }
-    for (Patch& t : patch) for (int s = 0; s < t.subs.n; s++) { const bool v = vis && t.nb.p[s]; show(t.subs.p[s].d, v); if (v) put(t.subs.p[s].mi, par::veg_low::wind, (float)time, 1, (float)R, (float)(R * 0.28)); }
+    for (Patch& t : patch) for (int s = 0; s < t.subs.n; s++) { const bool v = vis && t.nb.p[s]; show(t.subs.p[s].d, v); if (!v) continue; namespace p = par::veg_low; const u32 m = t.subs.p[s].mi; put(m, p::wind, (float)time, 1, (float)R, (float)(R * 0.28)); const Mirrored& g = theMirrored(); tex(m, p::normalMap, g.photo[0] ? g.photo[0] : pic[BLANK], g.photo[0] ? g.photo[1] : LINEAR); put(m, p::rough, g.gain, g.photoK); put(m, p::photoR, g.photoR[0], g.photoR[1], g.photoR[2], g.photoR[3]); } /* (the ground's close photograph: veg_low.mat) */
   }
 
   // ---- the atlas

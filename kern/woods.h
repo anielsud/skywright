@@ -215,13 +215,13 @@ static void grass(int ci, int cj, const double* cc) {
     const double gx = fx * (HUES - 1), gz = fz * (HUES - 1); const int gi = (int)lo(gx, HUES - 2), gj = (int)lo(gz, HUES - 2); const double *c0 = cc + (gj * HUES + gi) * 3, *c1 = c0 + HUES * 3;
     for (int q = 0; q < 3; q++) { double a = c0[q], b = c1[q]; a += (c0[3 + q] - a) * (gx - gi); b += (c1[3 + q] - b) * (gx - gi); a += (b - a) * (gz - gj); a *= ms; c[q] = a + (WDS.straw[q] - a) * sa; }
     const bool fern = !dry && F > 0.45 && u2 < (0.12 + 0.25 * F) * (city ? 0.12 : 1), extra = !fern && !mown && (dry ? u2 < 0.3 : F < 0.5 && u2 < (city ? 0.3 : 1) * (0.05 + 0.12 * smooth(0.35, 0.7, N.n2(x / 40, z / 40 + 9))));
-    if (extra && !dry) for (double& v : c) v += (1 - v) * 0.8; else if (!fern) for (double& v : c) v *= (alps ? 0.4 : 0.44) / ART; /* (a patch is as light and as green as the ground it is on) */
+    if (extra && !dry) for (double& v : c) v += (0.85 - v) * 0.85; else if (!fern) for (double& v : c) v *= (city ? 0.44 : 0.72) / ART; /* (a patch is as light and as green as the ground it is on) */
     if (fern) for (double& v : c) v = 0.8 + u * 0.4;
     /* (how wide, how tall: a lawn's a hand high, longer where nobody mows: under a park's trees, in a meadow's thick places) */
     const double wild = smooth(0.1, 0.55, cl), k = fern ? 0.55 + u * 0.45 : dry ? (extra ? 0.6 + u * 0.8 : 0.45 + u * 0.35) : 1.25 + u * 0.4, a = u2 * 40, cs = fcos(a) * k, sn = fsin(a) * k; Tufts& b = B[fern ? 2 : extra ? 1 : 0];
     const double tall = (0.8 + fx * 0.4) * (fern ? k * 0.85 : dry ? (extra ? k : 0.42) : extra ? (alps ? 0.42 : city ? 0.34 : 0.6) : mown ? 0.14 : city ? 0.17 + 0.4 * wild * smooth(0.2, 0.6, F) : alps ? 0.2 + 0.16 * wild : 0.3 + 0.45 * wild), far = hi(k, tall) + 0.3; float* m = b.r.add(12);
     const auto lie = [](double s) { return fl(lo(hi(s / 9 + 0.5, 0), 1) * 255 + 0.5); }; /* (its slope each way, in 255ths of 3: the shader lays it along the ground) */
-    const double v[12] = {x, h - 0.02, z, tall, cs, sn, c[0], c[1], c[2], -(1 + lie(sx) * 256 + lie(sz)), mown ? 0.6 : 0, -lo(1, 0.3 + 1.1 * tall)}, lo_[3] = {far, 0.3 + k, far}; for (int q = 0; q < 12; q++) m[q] = v[q]; for (int q = 0; q < 3; q++) { const float a = v[q] - lo_[q], e = v[q] + far; if (a < b.box[q]) b.box[q] = a; if (e > b.box[q + 3]) b.box[q + 3] = e; }
+    const double v[12] = {x, h - 0.02, z, tall, cs, sn, c[0], c[1], c[2], -(1 + lie(sx) * 256 + lie(sz) + (extra || fern ? 65536 : 0)), mown ? 0.6 : 0, -lo(1, 0.3 + 1.1 * tall)}, lo_[3] = {far, 0.3 + k, far}; for (int q = 0; q < 12; q++) m[q] = v[q]; for (int q = 0; q < 3; q++) { const float a = v[q] - lo_[q], e = v[q] + far; if (a < b.box[q]) b.box[q] = a; if (e > b.box[q + 3]) b.box[q + 3] = e; }
   }
 }
 
