@@ -4448,9 +4448,9 @@
    "source": "gfx/materials/vehicle_low.mat"
   },
   "wake_low": {
-   "bytes": 10236,
+   "bytes": 11768,
    "defines": {},
-   "hash": "92ea2e11f1e419f2f8fdceec8e419e17d1c4e40421c5c650bbff27f1c5843172",
+   "hash": "0c0b289c58a76c56548f3a978e30db983ec5a0e9338a839180a1ae82d379f462",
    "source": "gfx/materials/wake_low.mat"
   },
   "water_low": {
