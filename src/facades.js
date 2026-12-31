@@ -34,7 +34,7 @@ export const NCELL = 72; /* (8 x 9 atlas cells: buildings.js COLS x ROWS) */
    a piece whose v runs 0..1 across the band), awn a shop's striped awning over the transom (the stripes take the shop's colour).
    A piece reads one through its piece byte (CUSTOM0 w: 1 + the layer, at v >= its top line atl.w; a band or a town's piece: atl.w
    0, so all of it); the city's ground floors find their awning layer in lcodes (row 1 w). Layer NCELL + i is LEAN_VAR[i] */
-export const LEAN_VAR = [['corn', C.LIME], ['band', C.LIME], ['band', C.METAL], ['band', C.PLAIN], ['awn', C.SHOPFRONT]];
+export const LEAN_VAR = [['corn', C.LIME], ['band', C.LIME], ['band', C.METAL], ['band', C.PLAIN], ['awn', C.SHOPFRONT], ['clothes', C.SHOPFRONT], ['cafe', C.SHOPFRONT], ['counter', C.SHOPFRONT]];
 export const leanVar = (kind, code) => { for (let i = 0; i < LEAN_VAR.length; i++) if (LEAN_VAR[i][0] === kind && LEAN_VAR[i][1] === code) return NCELL + i; return -1; };
 export const LY0 = 4, LYS = 4; // atl.z holds the height above a building's floor, (h + LY0) * LYS: from LY0 m below it (walls go on down into the ground) to 60 m up
 

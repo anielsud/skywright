@@ -40,8 +40,8 @@ static void pushOut(const Body& B, V3& p, double r) {
 
 // ---- the crowd
 // what stands about on the sidewalks, by the names of its shapes in the file of models (tools/models/street/make.py): placeModels.h's `furniture`, a shape a name
-enum { T_BENCH, T_HYDRANT, T_BASKET, T_BASKETFUL, T_HEAP, T_RECYCLING, T_BOXES, T_NEWS, T_NEWS2, T_MAIL, T_RACK, T_RACK2, T_CONE, T_CRATES, T_HOLE, THINGS };
-static const char* const THING[THINGS] = {"bench", "hydrant", "basket", "basketful", "heap", "recycling", "boxes", "news", "news2", "mail", "rack", "rack2", "cone", "crates", "hole"};
+enum { T_BENCH, T_HYDRANT, T_BASKET, T_BASKETFUL, T_HEAP, T_RECYCLING, T_BOXES, T_NEWS, T_NEWS2, T_MAIL, T_RACK, T_RACK2, T_CONE, T_CRATES, T_HOLE, T_SHADE, THINGS }; // (the last: the soft dark patch under each of the others but the hole, stood.h shades)
+static const char* const THING[T_SHADE] = {"bench", "hydrant", "basket", "basketful", "heap", "recycling", "boxes", "news", "news2", "mail", "rack", "rack2", "cone", "crates", "hole"};
 struct Cell { double x, z, y; i32 p0, n, f0[THINGS], fn[THINGS], side; double out; }; // (side: 1 near, 2 far, 4 its furniture drawn; out: how far from its middle, along x or z, its people go: a walk is filed by its middle and may be 90 m)
 struct Tile { double at, n, ver, box[6]; };
 struct Plot { i32 on, done, stamp, stale; double x0, z0, size; ways::Head* H; u32 uid; Cell* C; float *P, *F[THINGS], *R; i32 nC, nP; }; // (R: its rows as drawn: the near cells', then the far ones'; H: the square whose walks its people are on)
@@ -89,8 +89,13 @@ struct Crowd {
   // shirt, trousers, skin, hair: the trousers another colour than the shirt (all one dark or plain colour, a figure without folds or seams looks undressed)
   static bool alike(int a, int b) { int s = 0; for (int k = 0; k < 24; k += 8) { const int d = (a >> k & 255) - (b >> k & 255); s += d * d; } return s < 3600; }
   void dress() { int at[4]; for (int k = 0; k < 4; k++) at[k] = (int)(g.R() * nCloth[k]); for (int n = 0; n < nCloth[1] && alike((int)cloth[0][at[0]], (int)cloth[1][at[1]]); n++) at[1] = (at[1] + 1) % nCloth[1]; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][at[k]]; }
+  // the dark under a thing: its middle and how far it goes along the thing's x and z (their boxes in tools/models/made/street, and as much round them as the patch fades in)
+  void shaded(int kind, const float* r, int c) {
+    static const float FOOT[T_SHADE - 1][4] = {{0, -.05f, 2.4f, 1}, {0, 0, .9f, .9f}, {0, 0, 1.1f, 1.1f}, {.1f, .15f, 1.6f, 1.6f}, {.1f, .1f, 3.9f, 2}, {0, 0, 2.5f, 1.4f}, {.3f, 0, 2.9f, 1.4f}, {0, 0, 2.1f, .9f}, {0, 0, 1.6f, .9f}, {0, 0, 1.1f, 1}, {0, .05f, 2.1f, .7f}, {0, 0, 2.3f, .9f}, {0, 0, .7f, .7f}, {0, 0, 1.2f, .8f}};
+    const float *f = FOOT[kind], q[16] = {r[0] * f[2], 0, r[2] * f[3], r[3] + r[0] * f[0] + r[2] * f[1], r[4] * f[2], 1, 0, r[7] + r[4] * f[0], r[8] * f[2], 0, r[10] * f[3], r[11] + r[8] * f[0] + r[10] * f[1], 1, 1, 1, 1}; for (float v : q) g.F[T_SHADE].add() = v; g.Fc[T_SHADE].add() = c;
+  }
   // (lean: how much it climbs a metre along its x)
-  bool thing(int kind, double x, double y, double z, double yaw, double lean = 0) { const int k = kindAt(x, z); const double h = heightAt(x, z); if (k < 0 || k == 2 || k == 3 || !(ab(h - y) < 1)) return false; { const double c[3] = {x, h + .5, z}; placed::Hit t; if (placed::inside(c, .3, t)) return false; } y = h; /* (on the ground there, never on the tarmac or over a kerb) */ const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, (float)lean, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; return true; }
+  bool thing(int kind, double x, double y, double z, double yaw, double lean = 0) { const int k = kindAt(x, z); const double h = heightAt(x, z); if (k < 0 || k == 2 || k == 3 || !(ab(h - y) < 1)) return false; { const double c[3] = {x, h + .5, z}; placed::Hit t; if (placed::inside(c, .3, t)) return false; } y = h; /* (on the ground there, never on the tarmac or over a kerb) */ const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, (float)lean, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; shaded(kind, r, c); return true; }
 
   void begin(int plot, u32 seed) {
     g.plot = plot; g.unit = 0; g.R.a = seed; g.cells.clear(); g.segs.clear(); g.C.n = g.P.n = g.Pc.n = g.seg.n = 0; for (int k = 0; k < THINGS; k++) g.F[k].n = g.Fc[k].n = 0;

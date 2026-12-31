@@ -330,6 +330,10 @@ fragment {
 #else
         gC = mix(gC, variable_vTint.b, step(variable_vTint.r, -0.5) * step(fract(hs * 7.31), 0.45));
 #endif
+#if LEAN_ROOMS
+        /* (SHOPS_: half the shops are shelves, the rest clothes, a cafe or a counter: kern/cells.h EXTRAS from its sixth on, the shop front's own picture with another room) */
+        if (abs(gC - 34.0) < 0.5) { float hq = fract(hs * 91.7) * 5.0; if (hq > 2.0) gC = CELLS + 5.0 + floor(hq - 2.0); }
+#endif
         layer = mix(mix(gC, d2p - 1.0, isD2), d0p - 1.0, isD0);
 #endif
 #if LEAN_GRAD
