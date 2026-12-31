@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { Aircraft, REALISM } from '../../src/aircraft.js';
 import { newPart, mirroredOf } from '../../src/design.js';
 import { PARTS } from '../../src/parts.js';
+import { ROAD_CARS } from '../../src/vehicleParts.js';
 import { randomBuilds, fittingBuilds, bikeBuilds } from './meshcheck.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -106,6 +107,7 @@ function stationBuilds() {
   mk('heli cabin with its own seats (no bubble nose)', (add) => { const b = add('fus_heli', [0, 0, 0]); add('fus_boom', [0, 0.38, 4.6], { parent: b }); add('r_main', [0, 1.3, 0.6], { parent: b }); });
   mk('rocket capsule, mirrored', (add, parts) => { const b = add('fus_rocket', [0, 0, 0]); add('e_rocket', [0, 0, 5.2], { parent: b }); parts.forEach((p) => { p.mirror = !p.mirror; }); });
   mk('no cockpit at all', (add) => { const b = add('fus_pod', [0, 0, 0]); add('e_piston', [0, 0, -2.2], { parent: b }); });
+  for (const car of Object.keys(ROAD_CARS)) mk(`a parked ${car}`, (add) => { add(`car_${car}`, [0, 0, 0]); }); // (a low roof is easily in the driver's eyes)
   return out;
 }
 const resized = (d) => { const r = JSON.parse(JSON.stringify(d)); r.name = d.name + ' resized'; r.parts.forEach((q, i) => { q.scale = [[1.35, 1.35, 1.35], [0.8, 0.8, 0.8], [1.6, 1, 1.2]][i % 3]; }); return r; };
@@ -145,6 +147,8 @@ function check(design) {
     // 3. forward line of sight out of the glass
     const clear = sight(tris, st.eye, st, s);
     r.los = clear; if (clear < 3) r.issues.push(`forward view blocked (${clear}/5 rays clear)`);
+    // 4. a car from the street: the traffic ahead and the sky over it, not the roof's edge (up to 10 degrees up, straight ahead)
+    if (st.part?.d.street) { const right = V().crossVectors(st.fwd, st.up).normalize(), level = V(0, 0, -1); let up = -10; for (let k = -10; k <= 30; k += 2) { const h = hits(tris, st.eye, level.clone().applyAxisAngle(right, k * Math.PI / 180)).find((x) => !x.tri.glass); if (!h || h.t > 1.2 * s) up = k; else if (up > -10) break; } r.up = up; if (up < 10) r.issues.push(`the roof is in the way from ${up} degrees up`); }
     res.push(r);
   }
   ac.end();

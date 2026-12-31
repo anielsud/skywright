@@ -5,8 +5,17 @@
 #include "step.h"
 namespace game { namespace roadcar {
 struct Spec { int type; const char* name; double y, front, back, half, rest; }; // (its parts' ids are its name's: fus_, c_, c_.._steer; y: the wheels' part over the body's middle; front, back: how far along its axles are; half: how far to the side its wheels; rest: how high its middle stands)
-static const Spec OF[] = {{cars::sedan, "sedan", 0.068, -1.32, 1.294, 0.7, 0.45}};
-static_assert(sizeof OF == sizeof(Spec) && cars::sedan == 0 && DRIVEN == 1, "DRIVEN (traffic.h) names every one of them, and no other");
+static constexpr Spec OF[] = {
+  {cars::sedan, "sedan", 0.068, -1.32, 1.294, 0.7, 0.45},
+  {cars::hatch, "hatch", 0.064, -1.163, 1.24, 0.695, 0.45},
+  {cars::compact, "compact", 0.007, -0.972, 1.111, 0.573, 0.45},
+  {cars::suv, "suv", 0.14, -1.432, 1.298, 0.729, 0.45},
+  {cars::wagon, "wagon", 0.068, -1.336, 1.298, 0.7, 0.45},
+  {cars::coupe, "coupe", 0.064, -1.19, 1.222, 0.663, 0.45},
+  {cars::sport, "sport", 0.073, -1.103, 1.349, 0.685, 0.45},
+  {cars::pickup, "pickup", 0.14, -1.716, 1.478, 0.73, 0.45}};
+constexpr u32 named() { u32 b = 0; for (const Spec& s : OF) b |= 1u << s.type; return b; }
+static_assert(named() == DRIVEN, "DRIVEN (traffic.h) names every one of them, and no other");
 static const Spec* spec(int type) { for (const Spec& s : OF) if (s.type == type) return &s; return 0; }
 static i32 hexed(const double* c) { for (i32 k : cars::PAINT) { double q[3]; cars::painted(q, k); if (q[0] == c[0] && q[1] == c[1] && q[2] == c[2]) return k; } return cars::WHITE; }
 // its parts: { which (0 the body, 1 a wheel, 2 one that steers), x, y, z, mirrored }, the body first and the rest on it

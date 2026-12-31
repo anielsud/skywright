@@ -31,7 +31,7 @@ struct Lane {
 struct Bird { V3 p, v; double phase, alive; }; struct Flock { V3 c; double heading, t, gull, i0, i1; };
 struct Out { float* R; i32 n, cap, was, dirty, ver, pad; double b[6], r; }; // (records of 16 floats: a matrix's three rows and a colour; b: a box round their places; ver: another number each time they change)
 struct Parked { double x, y, z, s, c, type, r, g, b; };
-static const u32 DRIVEN = 1; // (which of cars.h's types someone can get into while they are parked, a bit each: roadcar.h has their designs)
+static const u32 DRIVEN = 0x1df; // sedan, hatch, compact, suv, wagon, coupe, sport, pickup (which of cars.h's types someone can get into while they are parked, a bit each: roadcar.h has their designs)
 struct Bump { void* p; Bump* more; }; struct Road;
 
 static const double SIM = 10, FAR = 4, MASS = 0.1, BOUNCE = 0.25, ROLL_DECEL = 4, SLIDE_DECEL = 8, SPIN_DECEL = 2.5, KNOCK_V = 2.5, PARK_MOVE = 10, BIRD_FAR = 2000;

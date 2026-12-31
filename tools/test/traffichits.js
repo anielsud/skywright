@@ -5,6 +5,7 @@
 //             stopped out of sight it's among the traffic's cars to come in again
 //   brake     a car coming down its lane towards the walker standing in the road stops short of him
 //   parked    a car parked at the islands driven into: shoved, it comes to rest, none of them lost
+//   taken     one of each kind of car that can be got into (kern/roadcar.h): it stands as high as it stood parked, sets off, takes a bend on its wheels, and stops
 //   knocked   the walker steps out right in front of a car too close to stop: he's knocked over (the car's speed in
 //             him), tumbles, lies a moment and gets back up on his feet, on the ground and out of any building; the car
 //             stops for him while he's down
@@ -12,7 +13,7 @@ import * as THREE from 'three';
 import { Stage } from '../../src/place.js';
 
 export const nodeSuite = { files: ['src/vehicles.js', 'src/trafficK.js', 'kern/traffic.h', 'src/walker.js', 'kern/afoot.h', 'tools/test/traffichits.js'], headless: true };
-export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }, { id: 'islands shove a parked car', kind: 'parked', world: 'islands', cost: 3 }]; }
+export function cases() { return [{ id: 'nyc shove a car', kind: 'shove', world: 'nyc', cost: 5 }, { id: 'nyc cars and the walker', kind: 'walker', world: 'nyc', cost: 6 }, { id: 'islands shove a parked car', kind: 'parked', world: 'islands', cost: 3 }, { id: 'islands every kind of parked car driven', kind: 'taken', world: 'islands', cost: 4 }]; }
 
 const DT = 1 / 60;
 // a lane near Times Square to test on: long and straight for `need` m, on open street (no building within 2.5 m of it),
@@ -55,9 +56,19 @@ async function parked(add, ctx) {
   add('parked: driven into, it is shoved off its place', hit > 0 && then !== was, `bump ${hit.toFixed(2)}`); add('parked: it comes to rest, none lost', where() === rest && V.K.nParked === many, `${V.K.nParked} of ${many}`); add('parked: the buggy takes no damage', b.parts.reduce((t, p) => t + p.dmg, 0) === 0);
 }
 
+async function taken(add) {
+  const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt('islands'), { Vehicles } = await import('../../src/vehicles.js'), { Aircraft, REALISM } = await import('../../src/aircraft.js'), { ROAD_CARS } = await import('../../src/vehicleParts.js'), { STREET, carDesign } = await import('../../src/roadCar.js'), { flat, steps } = await import('./node/scenes.mjs'); W.reset();
+  const V = new Vehicles(new Stage(), W); V.disposed = true; const { E, S } = V.K, on = (o) => ({ controls: () => o }), seen = new Set(), quick = {}; add('taken: a design for each car cut from the traffic', Object.keys(ROAD_CARS).join() === STREET.join(), STREET.join());
+  for (let i = 0; i < V.K.nParked;) { const p = E.rcTake(S, i) >>> 0; if (!p) { i++; continue; } /* (gone from the street: the next has its number) */ const v = Float64Array.from(new Float64Array(E.memory.buffer, p, 6 + 25)), car = (() => { const b = new Uint8Array(E.memory.buffer), a = E.rcNames(v[0]) >>> 0; let t = ''; for (let k = a; b[k]; k++) t += String.fromCharCode(b[k]); return t; })(); if (seen.has(car)) continue; seen.add(car);
+    const env = flat(), ac = new Aircraft(carDesign(car, v[5], Array.from({ length: 5 }, (_, k) => [...v.subarray(6 + k * 5, 11 + k * 5)])), REALISM.pilot), go = () => Math.hypot(ac.v.x, ac.v.z); ac.spawn(env, new THREE.Vector3(), 0); steps(ac, env, 3); const high = ac.x.y - ac.com.y, still = go();
+    ac.engineRunning = true; steps(ac, env, 5, on({ throttle: 1 })); const at5 = quick[car] = +go().toFixed(1), f0 = Math.atan2(ac.v.x, ac.v.z); let low = 1; steps(ac, env, 2, { ...on({ throttle: 0.4, yaw: 1 }), each: () => { low = Math.min(low, ac.up.y); } }); const turned = Math.abs(Math.atan2(Math.sin(Math.atan2(ac.v.x, ac.v.z) - f0), Math.cos(Math.atan2(ac.v.x, ac.v.z) - f0))); let t = 0; for (; t < 15 && go() > 0.5; t += 0.1) steps(ac, env, 0.1, on({ rev: 1 }));
+    add(`taken: a ${car} stands, drives, turns and stops`, Math.abs(high - 0.45) < 0.03 && still < 0.1 && at5 > 12 && low > 0.9 && turned > 0.2 && t < 8 && ac.alive().length === 5, `middle ${high.toFixed(3)} m up, ${at5.toFixed(1)} m/s after 5 s, turned ${(turned * 57.3).toFixed(0)} degrees leaning ${(Math.acos(low) * 57.3).toFixed(0)}, stopped in ${t.toFixed(1)} s, ${ac.alive().length} parts, ${ac.mass.toFixed(0)} kg`); ac.end?.(); }
+  add('taken: the sports car is the quickest away', Math.max(...Object.values(quick)) === quick.sport, JSON.stringify(quick)); add('taken: every kind of them is parked somewhere here', STREET.every((q) => seen.has(q)), [...seen].join());
+}
+
 export async function runCase(c, ctx) {
   const out = [], add = (name, ok, why = '') => out.push({ name, ok: !!ok, why: String(why) });
-  if (c.kind === 'parked') { await parked(add, ctx); return out; }
+  if (c.kind === 'parked') { await parked(add, ctx); return out; } if (c.kind === 'taken') { await taken(add); return out; }
   const { worldAt, settle } = await import('./node/world.mjs'), { world: W, env } = await worldAt('nyc'), { Vehicles } = await import('../../src/vehicles.js'), [x0, z0] = W.crowd.ts;
   W.reset(); settle(W, x0, z0);
   const V = new Vehicles(new Stage(), W); V.disposed = true; for (let k = 0; k < 100; k++) { W.t += 0.1; V.update(0.1, new THREE.Vector3(x0, 20, z0)); } // (the stand-in sizes: the real models never arrive in Node; the cars come in as it goes)
