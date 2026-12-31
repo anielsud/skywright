@@ -524,18 +524,28 @@ export function plantsOf(id, only = null) {
   return out;
 }
 export const PLACES = Object.keys(LOCATIONS).filter((id) => LOCATIONS[id]?.real);
-// the grass round the camera: crossed cards, normals straight up so they light like the ground; split: each card shows a different slice of the strip
-const COVER_WIND = 0.4; // (how far a tuft leans in the wind, a metre up)
+// the grass round the camera, one across and one high (kern/woods.h says how wide and tall each is): a patch of strips three ways across, so that from anywhere some are seen flat; flowers the same with fewer; a fern's fronds rise and bend over. Normals straight up: they light like the ground
+const COVER_WIND = 0.12; // (how far a tuft leans in the wind, at its top)
 export function cover() {
-  const tuft = (uv, w, h, n = 3, split = 1) => {
-    const b = new GB(), up = new V3(0, 1, 0), c = new THREE.Color(1, 1, 1);
+  const up = () => new V3(0, 1, 0), white = (c) => c.setRGB(1, 1, 1), done = (b) => { b.w = b.w.map((_, i) => COVER_WIND * Math.max(0, b.p[i * 3 + 1])); return b.build(); };
+  const tuft = (uv, w, h, n) => { const b = new GB(), c = new THREE.Color(1, 1, 1); for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI + k * 0.4, m = w * 0.15 * (k - 1); b.quad(new V3(Math.cos(a + 1.6) * m, h / 2, Math.sin(a + 1.6) * m), new V3(Math.cos(a) * w / 2, 0, Math.sin(a) * w / 2), new V3(0, h / 2, 0), uv, c, up); } return done(b); };
+  const patch = ([u0, v0, u1, v1], n) => { // (n strips every which way over it, no two alike, each leaning over so that it is seen from above too)
+    const b = new GB(), c = new THREE.Color(1, 1, 1), r = mulberry32(11), uv = [u0, v0, u1, v1 - (v1 - v0) * 0.05]; // (its foot clear of what is painted below it: a small picture's edge ran into that)
     for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI + k * 0.4, ax = new V3(Math.cos(a) * w / 2, 0, Math.sin(a) * w / 2), sl = k % split, du = (uv[2] - uv[0]) / split;
-      b.quad(new V3(Math.cos(a + 1.6) * w * 0.15 * (k - 1), h / 2, Math.sin(a + 1.6) * w * 0.15 * (k - 1)), ax, new V3(0, h / 2, 0), [uv[0] + du * sl, uv[1], uv[0] + du * (sl + 1), uv[3]], c, () => up);
+      const a = ((k * 0.381966) % 1 + 0.06 * r()) * Math.PI, x = Math.cos(a), z = Math.sin(a), far = k ? 0.4 * Math.sqrt((k - 0.4) / n) : 0, to = k * 2.399963, l = 0.38 + 0.12 * r(), lean = (0.09 + 0.05 * r()) * (k % 2 ? 1 : -1);
+      b.quad(new V3(far * Math.cos(to) - z * lean, 0.5, far * Math.sin(to) + x * lean), new V3(x * l, 0, z * l), new V3(-z * lean, 0.5, x * lean), r() < 0.5 ? [uv[2], uv[1], uv[0], uv[3]] : uv, c, up);
     }
-    b.w = b.w.map((_, i) => COVER_WIND * Math.max(0, b.p[i * 3 + 1])); return b.build();
+    return done(b);
   };
-  return { grass: tuft(UV.grass, 0.75, 0.6, 4, 4), flower: tuft(UV.flower, 1.1, 0.55), scrub: tuft(UV.scrub, 1.6, 0.8), fern: tuft(UV.fern, 1.4, 1.1, 2) };
+  const fern = () => {
+    const b = new GB(), r = mulberry32(5), [u0, v0, u1, v1] = UV.fern, half = (v1 - v0) / 2;
+    for (let k = 0; k < 8; k++) {
+      const a = (k + 0.3 * r()) / 8 * Math.PI * 2, l = 0.75 + 0.35 * r(), h = 0.6 + 0.3 * r(), x = Math.cos(a), z = Math.sin(a), v = v0 + (k % 2) * half, at = (t, y) => new V3(x * l * t, h * y, z * l * t);
+      b.card([at(0.02, 0), at(0.3, 0.72), at(0.68, 1), at(1.02, 0.78)], new V3(-z, 0, x), [0.42 * l, 0.42 * l, 0.42 * l, 0.42 * l], [u0, v, u1, v + half], white, up);
+    }
+    return done(b);
+  };
+  return { grass: patch(UV.grass, 7), flower: patch(UV.flower, 3), scrub: tuft(UV.scrub, 1.6, 0.8, 3), fern: fern() };
 }
 
 // ---------------------------------------------------------------- as the renderer takes it

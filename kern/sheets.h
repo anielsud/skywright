@@ -44,7 +44,7 @@ struct Sheets : Kit {
   void look(u32 m, bool strip, bool far, bool land) {
     namespace P = par::squares_low; const Feed& f = now; const u32* pic = far ? f.far : f.hi;
     put3(m, P::satSun, f.sun); put4(m, P::sat, f.sat); put4(m, P::satCliff, f.cliff); put4(m, P::satWB, f.wb); put4(m, P::satHiR, far ? f.farR : f.hiR); for (int k = 0; k < 9; k++) put4(m, P::rockK + k, f.rock[k]);
-    put4(m, P::far, f.fade); put(m, P::lamp, f.light[0]); theMirrored().lamp = f.light[0]; put(m, P::wet, f.wet); put3(m, P::coverR, f.cover); { const u32* g = !land && f.grit[0] ? f.grit : f.grain; tex(m, P::tDet, g[0], g[1]); } tex(m, P::satHi, pic[0], pic[1]); tex(m, P::coverTex, f.land[0], f.land[1]); if (strip) return; if (land && mixed) { tex(m, P::satFar, f.far[0], f.far[1]); put4(m, P::satFarR, f.farR); } if (land) { tex(m, P::tGravel, f.gravel[0], f.gravel[1]); tex(m, P::tSlab, f.slabs[0], f.slabs[1]); tex(m, P::gTables, rock, NEAREST); put4(m, P::sTile, f.hills); tex(m, P::shadowTex, f.shade[0], f.shade[1]); if (!mixed) { tex(m, P::tGrit, f.turf[0], f.turf[1]); const bool c = f.close[0] != 0; static const float NIL[4] = {}; tex(m, P::tClose, c ? f.close[0] : f.hi[0], c ? f.close[1] : f.hi[1]); put4(m, P::closeR, c ? f.closeR : NIL); put(m, P::closeK, f.closeK); } } if (paved && !f.light[1]) tex(m, P::paveA, f.pave[0], f.pave[1]);
+    put4(m, P::far, f.fade); put(m, P::lamp, f.light[0]); theMirrored().lamp = f.light[0]; put(m, P::wet, f.wet); put3(m, P::coverR, f.cover); { const u32* g = !land && f.grit[0] ? f.grit : f.grain; tex(m, P::tDet, g[0], g[1]); } tex(m, P::satHi, pic[0], pic[1]); tex(m, P::coverTex, f.land[0], f.land[1]); if (strip) return; if (land && mixed) { tex(m, P::satFar, f.far[0], f.far[1]); put4(m, P::satFarR, f.farR); } if (land) { tex(m, P::tGravel, f.gravel[0], f.gravel[1]); tex(m, P::tSlab, f.slabs[0], f.slabs[1]); tex(m, P::gTables, rock, NEAREST); put4(m, P::sTile, f.hills); tex(m, P::shadowTex, f.shade[0], f.shade[1]); if (!mixed) { tex(m, P::tGrit, f.turf[0], f.turf[1]); const bool c = f.close[0] != 0; static const float NIL[4] = {}; tex(m, P::tClose, c ? f.close[0] : f.hi[0], c ? f.close[1] : f.hi[1]); put4(m, P::closeR, c ? f.closeR : NIL); put(m, P::closeK, f.closeK); } } if (paved && !f.light[1]) { tex(m, P::paveA, f.pave[0], f.pave[1]); tex(m, P::tGrit, f.turf[0], f.turf[1]); }
   }
   // the buildings' shade: what was drawn of it (scene.h shades), to the renderer; and where it lies. None where shadows are cast
   void shades(bool lost) {
@@ -151,11 +151,13 @@ struct Sheets : Kit {
     }
   }
   void unlap(bool lost) { if (!lost) for (int k = 0; k < nl; k++) { for (const u32 d : laps[k].d) drop(DRAW, d); drop(MESH, laps[k].mesh); } hfree(laps); laps = 0; nl = 0; lapped = 0; }
+  /* (what grows takes the ground's own light with it: the lamps' share, and what the day makes of its photograph, squares_low.mat realGround; veg_low.mat) */
+  float told[4]; void tellGrass() { const Feed& f = now; const float k = f.light[1] ? f.sat[0] * 1.12f : 1, w[4] = {f.light[0], f.wb[0] * k, f.wb[1] * k, f.wb[2] * k}; if (!differ(w, told, 4)) return; memcpy(told, w, 16); global(0, 31, w[0], w[1], w[2], w[3]); }
   void lapse(bool on) {
+    tellGrass();
     namespace P = par::track_low; const ::Track* t = track && track->on && trackPic[0][0] && trackPic[1][0] && trackPic[2][0] ? track : 0; if (t != lapped) { unlap(false); if (t) { laps = (Lap*)halloc((u32)t->n * sizeof(Lap) + 8); memset((void*)laps, 0, (u32)t->n * sizeof(Lap)); nl = t->n; } lapped = t; } if (!t) return;
     const bool fresh = !wear[0]; if (fresh) { for (int k = 0; k < 2; k++) { wear[k] = mi(mat::track_low); offset(wear[k], k ? -2 : -1.5f, k ? -10 : -6); } /* (over the squares' own strips: -1, -4) */ dot = texture(1, 1, RG8); texels(dot, 1, 1, azero<u8>(4), 2); }
     const bool pics = fresh || differ((const float*)trackPic, (const float*)hadPic, 6), light = fresh || wore[0] != now.light[0] || wore[1] != now.wet; static const float NIL[4] = {};
-    if (light) global(0, 31, now.light[0], 0, 0, 0);
     for (const u32 m : wear) { if (pics) { tex(m, P::trackD, trackPic[0][0], trackPic[0][1]); tex(m, P::trackN, trackPic[1][0], trackPic[1][1]); tex(m, P::trackM, trackPic[2][0], trackPic[2][1]); } if (light) { put(m, P::lamp, now.light[0]); put(m, P::wet, now.wet); } if (gs && gs->tex) { tex(m, P::shadeTex, gs->tex, LINEAR | REPEAT); put4(m, P::shadeK, gs->K); } else if (fresh) { tex(m, P::shadeTex, dot, NEAREST); put4(m, P::shadeK, NIL); } }
     memcpy(hadPic, trackPic, sizeof hadPic); wore[0] = now.light[0]; wore[1] = now.wet; const float far = now.fade[2] + 1 / now.fade[3]; bool made = false;
     for (int k = 0; k < nl; k++) { Lap& l = laps[k]; if (!l.mesh && !made) { made = true; lap(l, t->part(k), t->b + t->at[k] + sizeof(::Track::Part), far); } for (const u32 d : l.d) if (d) { show(d, on); drawn += on; } } /* (a part a frame) */
@@ -168,7 +170,7 @@ struct Sheets : Kit {
   // what it keeps of its own, let go of
   void room() { hfree(laps); laps = 0; nl = 0; lapped = 0; hfree(gs); gs = 0; for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
   void frame(bool on) {
-    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; unlap(true); wear[0] = wear[1] = 0; }
+    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { memset(told, 0, sizeof told); for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; unlap(true); wear[0] = wear[1] = 0; }
     if (of != Q.s || n != m) { if (!lost) { for (int k = 0; k < n; k++) clear(at[k]); for (int j = 0; j < jn * jm; j++) { part(js[j]); unbank(js[j].b); } unlap(false); } room(); seen = 0; at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m;
       ja = cell(Q.a0); jc = cell(Q.c0); jn = m ? cell(Q.a0 + Q.na - 1) - ja + 1 : 0; jm = m ? cell(Q.c0 + Q.nc - 1) - jc + 1 : 0; js = (Joint*)halloc(jn * jm * sizeof(Joint) + 16); memset((void*)js, 0, jn * jm * sizeof(Joint)); }
     if (now.hi[0] && now.far[0] && now.land[0] && now.grain[0] && (now.light[1] || now.grit[0]) && (!(now.light[1] || MAP.has & 16) || (now.gravel[0] && now.slabs[0] && now.turf[0] && now.shade[0]))) {
