@@ -11,7 +11,7 @@ export async function runCase(c, { presets }) {
   const out = [], ok = (name, good, why = '') => out.push({ name, ok: !!good, why: String(why) });
   for (const name of ['Fireboat', 'Speedboat', 'Viper', 'Dirt Bike']) {
     const d = presets.find((p) => p.name === name), a = paints(d), E = works(); E.given = () => 1e9; const F = works(), b = paints(d); /* (full: another takes over) */
-    ok(`${name}: painted again in another works, the same materials`, F !== E && a.size > 3 && b.size === a.size && [...b.keys()].every((k) => a.has(k)), `${[...b.keys()].filter((k) => a.has(k)).length} of ${a.size}, ${F === E ? 'one works' : 'two'}`);
+    ok(`${name}: painted again in another works, the same materials`, F !== E && a.size > 3 && b.size === a.size && [...b.keys()].every((k) => a.has(k)), `${[...b.keys()].filter((k) => a.has(k)).length} of ${a.size}, ${F === E ? 'one works' : 'two'}; ${d.parts.length} parts, ${E.given()} given; ${[...a.values()].map(look).join(' ').slice(0, 600)}`);
     const by = new Map(); for (const m of a.values()) by.set(look(m), (by.get(look(m)) || 0) + 1); ok(`${name}: and no two of them look the same`, [...by.values()].every((n) => n === 1), JSON.stringify([...by].filter(([, n]) => n > 1)).slice(0, 300));
   }
   const V = presets.find((p) => p.name === 'Viper'), L = ['', 'racing'].map((livery) => paints({ ...V, livery })), red = paints({ ...V, parts: V.parts.map((p) => ({ ...p, color: 0xff0000 })) }); void L;

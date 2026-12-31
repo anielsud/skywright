@@ -120,9 +120,9 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
     const next = () => { const job = first || pick(queue, mine, started, est, n, hold.size), full = load > FULL || tall > TALL; if (job && !first && (tall > TALL || (place != null && (full || job.c.world !== place)) || (job.c.alone && used))) { if (full) for (const a of mine) started.set(a, started.get(a) - 1); load = tall = 0; first = job; const was = w; was.removeAllListeners(); ended(was).then(() => { hold.delete(resolve); start(); }); return; } first = null; if (job) { used = true; place = job.c.world ?? (job.c.alone ? 'alone' : null); if (ofNYC(aff(job))) hold.add(resolve); const a = aff(job); if (a != null && !mine.has(a)) { mine.add(a); started.set(a, (started.get(a) || 0) + 1); } w.postMessage(job); clearTimeout(late); late = setTimeout(stuck, limitOf(job), job, w.performance.eventLoopUtilization()); } else { w.terminate(); hold.delete(resolve); resolve(); } };
     // (one that never ends: named, failed, and the rest goes to a new worker. Without this a run ends at its time limit with nothing said)
     const stuck = (job, from) => { const u = w.performance.eventLoopUtilization(from).utilization, was = w; results.push({ suite: job.suite, i: job.i, ms: limitOf(job), checks: [{ name: `${job.c.id ?? job.i}: never ended`, ok: false, why: `${Math.round(limitOf(job) / 6000) / 10} minutes, ${u > 0.5 ? 'at work all the while' : 'waiting for something'}` }] }); console.log(`FAIL  ${job.suite}: ${job.c.id ?? job.i}: never ended, ${u > 0.5 ? 'at work' : 'waiting'} (${u.toFixed(2)})`); was.removeAllListeners(); (u > 0.5 ? whereIs(was) : Promise.resolve()).then((at) => { if (at) console.log(`      it is at ${at}`); return ended(was); }).then(() => { hold.delete(resolve); place = null; start(); }); };
-    const start = () => { w = new Worker(fileURLToPath(import.meta.url)); mine = new Set(); w.on('message', (m) => {
+    const start = () => { w = new Worker(fileURLToPath(import.meta.url)); mine = new Set(); const ran = []; /* (its cases so far) */ w.on('message', (m) => {
       if (m.ready) return next();
-      clearTimeout(late); results.push(m); load = m.carried || 0; tall = m.tallest || 0; if (process.env.TEST_MEM) console.log(`tallest ${tall.toFixed(2)} GB after ${m.suite}`);
+      clearTimeout(late); m.after = ran.slice(); ran.push(`${m.suite} ${work.find((x) => x.suite === m.suite && x.i === m.i)?.c.id ?? m.i}`); results.push(m); load = m.carried || 0; tall = m.tallest || 0; if (process.env.TEST_MEM) console.log(`tallest ${tall.toFixed(2)} GB after ${m.suite}`);
       for (const c of m.checks) if (!c.ok || c.skip) console.log(`${c.ok ? 'skip' : knownFails[m.suite]?.[c.name] ? 'known' : 'FAIL'}  ${m.suite}: ${c.name}${c.why ? '  ' + c.why : ''}`);
       next();
     });
@@ -139,7 +139,7 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
     const again = await runFresh(job, limitOf(job));
     if (!failing(again)) {
       const first = r.checks.filter((c) => !c.ok && !knownFails[r.suite]?.[c.name]);
-      flaky.push({ suite: r.suite, id: job.c.id ?? job.i, first }); results[results.indexOf(r)] = { ...again, ms: r.ms };
+      flaky.push({ suite: r.suite, id: job.c.id ?? job.i, first, after: r.after }); results[results.indexOf(r)] = { ...again, ms: r.ms };
     } else for (const c of again.checks) if (!c.ok && !knownFails[again.suite]?.[c.name]) console.log(`FAIL  ${again.suite}: ${c.name} (again on retry)${c.why ? '  ' + c.why : ''}`);
   }
   const measured = {}; for (const r of results) { const w = work.find((x) => x.suite === r.suite && x.i === r.i); if (w) measured[key(w)] = Math.round(r.ms); }
@@ -161,6 +161,7 @@ if (!isMainThread) { // a worker: set up once, then run whatever case it is sent
   if (flaky.length) {
     console.log(`FLAKY  ${flaky.length} case(s) failed once and passed on retry (not counted; worth a look):`);
     for (const f of flaky) for (const c of f.first) console.log(`FLAKY  ${f.suite} ${f.id}: ${c.name}${c.why ? '  ' + c.why : ''}`);
+    for (const f of flaky) console.log(`       ${f.suite} ${f.id} ran after, in its worker: ${f.after?.join(', ') || 'nothing'}`); // (one that fails after the same case each time isn't chance: run the two together, --only, --jobs 1)
   }
   console.log(`${bad.length ? 'FAIL' : 'PASS'}  ${checks.length - bad.length}/${checks.length} checks in ${((performance.now() - t0) / 1000).toFixed(1)} s on ${n} workers`);
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify({ per, checks, flaky }, null, 1));
