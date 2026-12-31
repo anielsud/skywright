@@ -1,7 +1,7 @@
 // The on-screen controls as they look (stick, throttle, rudder, pedals, buttons), and what only the page can hear: keys, fingers on them, the gamepad, the device's tilt. All of it goes to the game
 // (link.js, `input`), where it's made into the flight's controls (kern/controls.h); what comes back is where the knobs are, and the presses a key made.
 import { link as theLink } from './link.js';
-import { layoutOf, pads, table, told } from './padMap.js';
+import { AXES, DOES, HALF, WHOLE, layoutOf, named, pads, table, told } from './padMap.js';
 
 export const KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 's', 'a', 'd', 'q', 'e', 'Shift', 'r', '=', '+', 'Control', 'f', '-', 'b', ' ', 'g', 'v', 'c', 'p', 'Escape', 'h', 'm', 'l', '`', 'x', 'Enter', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']; // (kern/controls.h Key)
 export const ACTS = ['gear', 'flaps', 'camera', 'smoke', 'pause', 'hud', 'map', 'lights', 'debug', 'jump', 'exit', 'repair']; // (Act)
@@ -13,7 +13,7 @@ export class Controls {
   constructor(root, onAction, { link = theLink, wake = null, pressed = null, settings = null } = {}) {
     this.root = root; this.onAction = onAction; this.link = link; this.wake = wake; this.settings = settings;
     this.vehicle = 'plane'; this.mode = 'stick'; this.inverted = false; // mode: stick | tilt
-    this.enabled = false; this.up = false; this.fingers = ROLES.map(() => new Set()); this.looking = new Set(); this.lying = []; this.drawn = ''; this.padSent = '0'; this.padIs = null; this.by = []; this.choosing = false; // (choosing: Settings is asking which button does something: the game hears none of them)
+    this.enabled = false; this.up = false; this.fingers = ROLES.map(() => new Set()); this.looking = new Set(); this.lying = []; this.drawn = ''; this.padSent = '0'; this.padIs = null; this.by = []; this.choosing = false; this.shaking = false; this.felt = -1e9; this.menu = 0; this.muted = new Set(); // (menu: a screen with buttons is up, which the controller works, 1, and one the pause button only closes, 2: page/padMenu.js; muted: its buttons pressed in one, which the flight hears again once they've been let go; choosing: Settings is asking which button does something: the game hears none of them)
     link.on('input.act', (n) => (pressed || this.onAction)(ACTS[n]));
     window.addEventListener('keydown', (e) => this.key(e, true));
     window.addEventListener('keyup', (e) => this.key(e, false));
@@ -90,8 +90,13 @@ export class Controls {
   poll() {
     if (!this.enabled || !(pads.count > 0 || this.padSent !== '0')) return;
     const q = this.choosing ? null : pads.read(); if (q && q.id !== this.padIs) this.layout(q.id);
-    const v = q ? told(q, this.by) : null, s = v ? v.join() : '0'; if (s !== this.padSent) { this.padSent = s; v ? this.send('pad', 1, ...v) : this.send('pad', 0); }
+    const v = q ? told(q, this.by) : null; if (v) this.mute(v); const s = v ? v.join() : '0'; if (s !== this.padSent) { this.padSent = s; v ? this.send('pad', 1, ...v) : this.send('pad', 0); }
   }
+  // the button that leaves a menu is still down as the flight goes on: it mustn't work the brakes or the gear too. (Pause is the flight's own, which goes on by it)
+  mute(v) { const M = this.muted, pause = this.by[DOES.findIndex(([k]) => k === 'pause')] - 1; for (let i = AXES; i < v.length; i++) { if (this.menu && v[i] > 0.3 && (i - AXES !== pause || this.menu > 1)) M.add(i); else if (v[i] < 0.1) M.delete(i); if (M.has(i)) v[i] = 0; } }
+  // how far each thing it can do is pushed now, 0 to 1, in padMap.js's order; and what the player reads for one of them
+  does(q) { if (q.id !== this.padIs) this.layout(q.id); if (!this.by.length) this.by = table(layoutOf(this.settings, q.id)); const v = told(q, this.by); return this.by.map((by) => { if (by < HALF) return by ? v[AXES + by - 1] : 0; const whole = by >= WHOLE, k = by - (whole ? WHOLE : HALF), x = v[k >> 1] * (k & 1 ? -1 : 1); return whole ? (x + 1) / 2 : Math.max(0, x); }); }
+  padName(what) { return named(this.by[DOES.findIndex(([k]) => k === what)], pads.now?.known); }
   // what each of its buttons does: when another controller is picked up, and when Settings has changed it
   layout(id = this.padIs) {
     if (id == null || !this.up) return; const L = layoutOf(this.settings, id); this.padIs = id; this.by = table(L);
@@ -108,6 +113,12 @@ export class Controls {
     const st = this.st.style; st.left = live ? `${sx}px` : ''; st.top = live ? `${sy}px` : ''; st.right = st.bottom = live ? 'auto' : '';
     this.st.classList.toggle('live', !!live); this.knob.style.transform = live ? `translate(${kx}px, ${ky}px)` : '';
     this.pedals.forEach((b, i) => b.classList.toggle('on', !!(held & (1 << i)))); this.handBtn.classList.toggle('on', !!(held & 4));
+  }
+  // what the controller's motors do, as the game says (kern/step.h feel). on: it is in the player's hands, and the flight goes on. Asked for a little longer than till the next time, so that it doesn't stutter
+  feel(on, now = performance.now()) {
+    const v = this.link.P.input, still = !on || !v || this.settings?.rumble === false, a = still ? 0 : v.heavy, b = still ? 0 : Math.max(v.light, a * 0.6), go = a > 0.04 || b > 0.04; if (!go && !this.shaking) return; if (go && now - this.felt < 90) return;
+    const motor = pads.now && navigator.getGamepads?.()[pads.now.at]?.vibrationActuator; this.felt = now; this.shaking = go && !!motor; if (!motor) return;
+    try { (go ? motor.playEffect('dual-rumble', { startDelay: 0, duration: 170, strongMagnitude: Math.min(1, a), weakMagnitude: Math.min(1, b) }) : motor.reset?.())?.catch?.(() => {}); } catch { /* one that can't */ }
   }
   showTouch(on) { this.el.style.display = on ? '' : 'none'; if (on) this.measure(); else { for (const s of this.fingers) s.clear(); this.send('lift'); } }
   // the GET OUT / GET IN button: shown when there's somewhere to go ('out': stopped in the vehicle; 'in': on foot,

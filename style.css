@@ -240,6 +240,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; }
 /* keyboard / gamepad: show the throttle and stick the pilot is commanding (the touch controls show their own) */
 .hud-ctl { position: absolute; left: 14px; bottom: 14px; display: flex; gap: 12px; align-items: flex-end; padding: 10px 12px 8px; border-radius: 12px; background: rgba(0, 0, 0, .4); pointer-events: none; }
 body.touch-on .hud-ctl { display: none; }
+body.pad-on .hud-ctl kbd { display: none; }
+.pad-at { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 9px rgba(0, 0, 0, .55) !important; } /* (where a game controller is: page/padMenu.js) */
 .hud-ctl kbd { display: block; margin-top: 5px; font: 600 10px system-ui, sans-serif; color: rgba(255, 255, 255, .5); text-align: center; white-space: nowrap; }
 .ctl-thr { display: flex; flex-direction: column; align-items: center; width: 52px; }
 .ctl-thr b { font-size: 15px; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
