@@ -18,7 +18,7 @@ enum { C_ON, C_SIGNAL, C_STOP, C_GIVE };                              // (l_ctl)
 enum { J_FREE, J_SIGNALS, J_ALL, J_SIDE, J_CIRCLE };                  // (j_kind)
 struct P3 { i16 x, z, y; u16 v; float s; };                           // (cm from the square's middle and over its base; v: how fast here, cm/s; s: how far along, m)
 // a lane, or a turn (its joint, and its arms: legs). to, from: the junction a lane ends at and comes out of, or the lane a turn leads onto and comes from
-struct Line { i32 at; u16 n, flags; float len, speed; i16 to, from, joint, twin, sib; u16 name; u8 toSq, fromSq, toLeg, fromLeg, cls, ctl, group, kind; i32 next; u16 nnext, hold, merge, split; }; // (merge, split: 0.1 m before its end, after its start, that two cars side by side on it and on the lane it runs together with, parts from, would touch; next, nnext: a lane's rows of Next, or a turn's of meets; sib: another lane here that runs into the same one, round in a ring; hold: cm before a turn's end where a car waits for people on the crossing there; kind: a turn's, format's t_kind)
+struct Line { i32 at; u16 n, flags; float len, speed; i16 to, from, joint, twin, sib; u16 name; u8 toSq, fromSq, toLeg, fromLeg, cls, ctl, group, kind; i32 next; u16 nnext, hold, merge, split; }; // (merge, split: 0.1 m before its end, after its start, that two cars side by side on it and on the lane it runs together with, parts from, would touch; next, nnext: a lane's rows of Next, or a turn's of meets; sib: another lane here that runs into the same one, or ends beside it at the same junction, round in a ring; hold: cm before a turn's end where a car waits for people on the crossing there; kind: a turn's, format's t_kind)
 struct Next { u16 line; u8 sq, pad; };
 struct Joint { float x, z, y, off; u8 kind, groups; u16 turn, nturn, leg, nleg, pad; };
 struct Arm { float yaw; u16 name; i16 cross; u8 cls, in, out, group, ctl, pad[3]; };
@@ -80,6 +80,9 @@ static Head* open(const u8* b, u32 n, int a, int c) {
   }
   // (lanes that run into the same one)
   for (int k = 0; k < nl; k++) if (L[k].sib < 0 && L[k].nnext) { int last = k; const Next& u = N[L[k].next]; for (int j = k + 1; j < nl; j++) if (L[j].nnext && L[j].sib < 0 && N[L[j].next].line == u.line && N[L[j].next].sq == u.sq) { L[last].sib = (i16)j; last = j; } if (last != k) L[last].sib = (i16)k; }
+  // (and those that come to one junction so close to each other that two cars at its line would touch: a ramp beside the street it joins)
+  auto touch = [&](const Line& p, const Line& q) { const P3 &u = P[p.at + p.n - 1], &v = P[q.at + q.n - 1]; return hyp2(u.x - v.x, u.z - v.z) < 200 && ab(u.y - v.y) < 200; };
+  for (int k = 0; k < nl; k++) if (L[k].sib < 0 && !L[k].nnext && L[k].to >= 0) { int last = k; for (int m = k; m >= 0; m = L[m].sib) for (int j = k + 1; j < nl; j++) if (j != last && L[j].sib < 0 && !L[j].nnext && L[j].to == L[k].to && L[j].toSq == L[k].toSq && touch(L[m], L[j])) { L[last].sib = (i16)j; last = j; } if (last != k) L[last].sib = (i16)k; }
   p0 = 0; i32 mt = 0; for (int k = 0; k < nt0; k++) {
     Line& q = L[nl + k]; q.at = at_; q.n = R.t_n[k]; q.speed = R.t_speed[k] * .2f; q.joint = (i16)R.t_joint[k]; q.to = (i16)R.t_to[k]; q.toSq = R.t_to_sq[k]; q.from = (i16)R.t_from[k]; q.fromSq = R.t_from_sq[k]; q.kind = R.t_kind[k]; q.twin = q.sib = -1; q.group = q.toLeg = q.fromLeg = 255; q.next = mt; q.nnext = R.t_nmeet[k]; mt += q.nnext;
     if (!(q.speed > 0)) return (fail(BAD_POINTS, "t_speed"), nullptr); if (!points(R.t_x + p0, R.t_z + p0, R.t_y + p0, q.n, P + at_, q.speed, true)) return (fail(BAD_POINTS, "t_x"), nullptr); at_ += q.n; p0 += q.n; q.len = P[at_ - 1].s;

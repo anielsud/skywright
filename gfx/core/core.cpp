@@ -196,7 +196,7 @@ Core* C = nullptr;
 /* C2 hooks (core_textures.inc, core_views.inc, core_globals.inc) */
 void c2MiCreated(uint32_t miId);
 void c2TextureDestroyed(Tex& t);
-void c2ShadeGone(Texture* t);
+void c2ShadeGone(uint32_t id, Texture* t);
 std::string gNoCoreError = "core not created";
 
 /* ---------------- errors ---------------- */
@@ -422,7 +422,7 @@ int opTextureDestroy(const uint8_t* p, uint32_t size) {
     Tex* t = C->textures.get(h.id);
     if (!t) return fail(SG_E_DEAD, h.id, "TEXTURE_DESTROY: texture %u not live", h.id);
     if (t->refs) return fail(SG_E_IN_USE, h.id, "TEXTURE_DESTROY: texture %u bound in %u places", h.id, t->refs);
-    c2ShadeGone(t->t);
+    c2ShadeGone(h.id, t->t);
     C->engine->destroy(t->t);
     c2TextureDestroyed(*t);
     *t = Tex{};

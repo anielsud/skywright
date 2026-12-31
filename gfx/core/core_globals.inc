@@ -51,8 +51,12 @@ void c2ShadeSet(Texture* t) {
     if (t == C->c2->shadeNow) return;
     C->c2->shadeNow = t; for (auto& mi : C->mis.v) if (mi.live && mi.shade) c2ShadeGive(mi);
 }
-/* (it goes: nothing may read it any more) */
-void c2ShadeGone(Texture* t) { if (t == C->c2->shadeNow) c2ShadeSet(C->c2->shadeNone); }
+/* (it goes: nothing may read it any more, and the slot names nothing: its id is the next texture's, which may be one that can't be read at all, and Filament stops the game for that) */
+void c2ShadeGone(uint32_t id, Texture* t) {
+    float& named = C->c2->globals[SG_G_SHADE][0];
+    if ((uint32_t)named == id) { named = 0; C->c2->globalsDirty = C->c2->globalsFanDirty = true; }
+    if (t == C->c2->shadeNow) c2ShadeSet(C->c2->shadeNone);
+}
 
 void c2GlobalsUpload() {
     auto* s = C->c2;
@@ -75,7 +79,7 @@ void c2GlobalsFanOut() {
     auto* s = C->c2;
     C->stats.globalsFanout = 0; C->stats.globalsMs = 0;
     if (!s->globalsFanDirty) return;
-    { const Tex* t = C->textures.get((uint32_t)s->globals[SG_G_SHADE][0]); c2ShadeSet(t ? t->t : s->shadeNone); }
+    { const Tex* t = C->textures.get((uint32_t)s->globals[SG_G_SHADE][0]); c2ShadeSet(t && t->kind == SG_TEX_2D && t->format == SG_TEX_RG16F && !(t->usage & SG_TU_TARGET) ? t->t : s->shadeNone); }
     auto t0 = std::chrono::steady_clock::now();
     uint32_t n = 0;
     for (auto& mi : C->mis.v) if (mi.live && mi.globalsCount) { c2GlobalsGive(mi); n++; }

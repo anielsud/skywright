@@ -113,9 +113,9 @@ fragment {
        rougher instead */
     const float SLOPE = 0.45;
     highp vec2 laid(highp vec2 p, float by, vec2 turn) { return vec2(p.x * turn.x + p.y * turn.y, -p.x * turn.y + p.y * turn.x) * by; }
-    mediump vec4 sea(mediump vec4 w, mediump vec2 turn) { w = w * 2.0 - 1.0; w.xy *= SLOPE; w.xy = vec2(w.x * turn.x - w.y * turn.y, w.x * turn.y + w.y * turn.x); return w; }
+    vec4 sea(vec4 w, vec2 turn) { w = w * 2.0 - 1.0; w.xy *= SLOPE; w.xy = vec2(w.x * turn.x - w.y * turn.y, w.x * turn.y + w.y * turn.x); return w; }
     float lostOf(float far, float size) { return clamp((log2(far * 128.0 / size) + 0.5) * 0.24, 0.0, 1.0); }
-    mediump vec3 skyLook(mediump vec3 d) { /* (sky_low.mat's) */
+    vec3 skyLook(vec3 d) { /* (sky_low.mat's) */
         return textureLod(materialParams_skyLUT, vec2(atan(d.z, d.x) * 0.1591549 + 0.5, min((0.5 + 0.5 * sqrt(clamp(d.y, 0.0, 1.0))) * 0.6, 0.598437)), 0.0).rgb + materialParams.moonSky * (1.4 - 0.8 * d.y);
     }
 #if WATER_MIRROR
@@ -182,37 +182,36 @@ fragment {
         float depth = max(0.0, -th);
         float dist = length(cam - vW);
         highp vec2 p = vW.xz;
-        /* (colours, slopes and directions at half the bits: most of what is worked out here, and the tablet does those twice as fast. Where on the water, how far, the sun's glint: all of them) */
-        mediump vec3 v = normalize(cam - vW);
+        vec3 v = normalize(cam - vW);
         /* the waves: the long ones, the wind's, and close by the ripples on them; gusts lie on the water in patches some hundred metres across */
         highp vec2 px = dFdx(p), pz = dFdy(p); float far = sqrt(max(dot(px, px), dot(pz, pz)));
-        mediump vec4 nowP = materialParams.now;
-        mediump vec4 patchy = textureLod(materialParams_longer, p * (1.0 / 5200.0) + uTime * 0.0004, 1.0) * 2.0 - 1.0;
-        mediump float gust = clamp(1.0 + patchy.z * 0.9, 0.35, 1.8), still = smoothstep(0.0, 2.5, depth) * 0.75 + 0.25;
-        const mediump vec2 T1 = vec2(0.921, 0.389), T0 = vec2(0.999, 0.05), T2 = vec2(0.809, -0.588), T3 = vec2(0.643, 0.766);
-        mediump vec4 w1 = sea(texture(materialParams_wind, laid(p, 1.0 / 48.0, T1)), T1), w0 = sea(texture(materialParams_longer, laid(p, 1.0 / 271.0, T0)), T0);
-        mediump float a1 = gust * nowP.x * still, a0 = nowP.x * nowP.y * still, a2 = gust * nowP.x * 1.1;
-        mediump vec2 slope = w1.xy * a1 + w0.xy * a0; mediump float l2 = 1.0;
+        vec4 nowP = materialParams.now;
+        vec4 patchy = textureLod(materialParams_longer, p * (1.0 / 5200.0) + uTime * 0.0004, 1.0) * 2.0 - 1.0;
+        float gust = clamp(1.0 + patchy.z * 0.9, 0.35, 1.8), still = smoothstep(0.0, 2.5, depth) * 0.75 + 0.25;
+        const vec2 T1 = vec2(0.921, 0.389), T0 = vec2(0.999, 0.05), T2 = vec2(0.809, -0.588), T3 = vec2(0.643, 0.766);
+        vec4 w1 = sea(texture(materialParams_wind, laid(p, 1.0 / 48.0, T1)), T1), w0 = sea(texture(materialParams_longer, laid(p, 1.0 / 271.0, T0)), T0);
+        float a1 = gust * nowP.x * still, a0 = nowP.x * nowP.y * still, a2 = gust * nowP.x * 1.1;
+        vec2 slope = w1.xy * a1 + w0.xy * a0; float l2 = 1.0;
         if (dist < 260.0) { float near = 1.0 - smoothstep(120.0, 260.0, dist); slope += sea(texture(materialParams_ripple, laid(p, 1.0 / 7.3, T2)), T2).xy * a2 * near; l2 = 1.0 - near * (1.0 - lostOf(far, 7.3)); }
         if (dist < 70.0) slope += sea(texture(materialParams_ripple, laid(p, 1.0 / 1.7, T3) + uTime * 0.11), T3).xy * gust * nowP.x * 0.9 * (1.0 - smoothstep(25.0, 70.0, dist));
-        mediump float s1 = lostOf(far, 48.0) * a1 * a1 * 0.01, s0 = lostOf(far, 271.0) * a0 * a0 * 0.01, s2 = l2 * a2 * a2 * 0.01, sig2 = 0.0008 + s1 + s0 + s2;
+        float s1 = lostOf(far, 48.0) * a1 * a1 * 0.01, s0 = lostOf(far, 271.0) * a0 * a0 * 0.01, s2 = l2 * a2 * a2 * 0.01, sig2 = 0.0008 + s1 + s0 + s2;
         /* what a pixel sees of slopes too fine for it: more of those turned towards the eye, the lower it looks */
-        mediump float sig = sqrt(sig2), nv = clamp(dot(normalize(vec3(-slope.x, 1.0, -slope.y)), v), 0.0, 1.0); /* (at half the bits it can come out over 1, and a power of less than 0 is no number) */ mediump vec2 to = v.xz / max(length(v.xz), 1e-4); slope -= to * sig2 / max(v.y, sig * 0.9);
-        mediump vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
-        mediump float fres = 0.02 + 0.98 * pow(1.0 - nv, 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * sig2 / sqrt(sig));
+        float sig = sqrt(sig2), nv = clamp(dot(normalize(vec3(-slope.x, 1.0, -slope.y)), v), 0.0, 1.0); /* (rounded, it can come out over 1, and a power of less than 0 is no number) */ vec2 to = v.xz / max(length(v.xz), 1e-4); slope -= to * sig2 / max(v.y, sig * 0.9);
+        vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+        float fres = 0.02 + 0.98 * pow(1.0 - nv, 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * sig2 / sqrt(sig));
         /* (a side turned away from the eye would mirror what lies under the horizon: it sees the next wave there, and past that the sky. So the steeper it is, the higher up its ray stays) */
-        mediump float tilt = dot(slope, to); mediump vec3 r = reflect(-v, n); r = normalize(vec3(r.x, sqrt(r.y * r.y + 0.0004 + tilt * tilt * 0.8) + sig * 0.3, r.z));
-        mediump vec3 skyZen = materialParams.skyZen;
-        mediump vec3 sky = mix(mix(materialParams.skyHor, skyZen, 0.45), skyZen, pow(clamp(r.y, 0.0, 1.0), 0.45)) * 0.85;
+        float tilt = dot(slope, to); vec3 r = reflect(-v, n); r = normalize(vec3(r.x, sqrt(r.y * r.y + 0.0004 + tilt * tilt * 0.8) + sig * 0.3, r.z));
+        vec3 skyZen = materialParams.skyZen;
+        vec3 sky = mix(mix(materialParams.skyHor, skyZen, 0.45), skyZen, pow(clamp(r.y, 0.0, 1.0), 0.45)) * 0.85;
         if (nowP.z > 0.0) sky = mix(sky, skyLook(r), nowP.z);
 #if WATER_MIRROR
         /* what stands over it: along the mirrored ray some way off, as the picture's camera has that; softer the more the slopes too fine to see are spread, and longer than wide, away from the horizon only: past it lies the land's underside */
-        mediump vec4 mk = materialParams.mirrorK;
+        vec4 mk = materialParams.mirrorK;
         if (mk.x > 0.0) {
             highp vec3 c = seenAt(vec3(r.x, -r.y, r.z) * (min(dist, 260.0) + 15.0)); highp vec2 uv = c.xy; vec2 ux = dFdx(uv), uy = dFdy(uv); /* (and as soft as neighbouring pixels are far apart in it) */ float soft = max(sig * 0.45, sqrt(max(dot(ux, ux), dot(uy, uy))) * 2.0) * mk.y, lod = clamp(log2(max(soft, 1.0)) - 1.0, 0.0, mk.z); vec2 up = vec2(0.0, sig * 0.32);
-            mediump vec4 m = textureLod(materialParams_mirror, uv + up * 0.15, lod) * 0.55 + textureLod(materialParams_mirror, uv + up * 1.1, lod) * 0.45;
+            vec4 m = textureLod(materialParams_mirror, uv, lod) * 0.4 + textureLod(materialParams_mirror, uv + up * 0.7, lod) * 0.35 + textureLod(materialParams_mirror, uv + up * 1.4, lod) * 0.25;
             /* (the picture is as the screen has it: back to light) */
-            mediump vec3 d = m.rgb / max(m.a, 0.01); d = min(d * d * (0.7 * d + 0.3), vec3(0.96)); mediump vec3 e = 0.433 * d - 0.0246, q = 1.0 - 0.9837 * d, lin = (e + sqrt(e * e + 0.952 * d * q)) / (2.0 * q) * (0.6 / materialParams.exposure);
+            vec3 d = m.rgb / max(m.a, 0.01); d = min(d * d * (0.7 * d + 0.3), vec3(0.96)); vec3 e = 0.433 * d - 0.0246, q = 1.0 - 0.9837 * d, lin = (e + sqrt(e * e + 0.952 * d * q)) / (2.0 * q) * (0.6 / materialParams.exposure);
             sky = mix(sky, lin, m.a * mk.x);
         }
 #endif
@@ -224,11 +223,11 @@ fragment {
         /* (none where something stands before the sun, as the point has it: along the way to it in the same picture) */
         if (mk.x > 0.0 && glint > 0.02) { highp vec3 c = seenAt(vec3(sunDir.x, -sunDir.y, sunDir.z) * 400.0); highp vec2 uv = c.xy; float in_ = step(abs(uv.y - 0.5), 0.5) * smoothstep(0.8, 0.55, abs(uv.x - 0.5)); /* (a little to the side of the picture: as at its edge) */ if (c.z > 0.0) glint *= 1.0 - textureLod(materialParams_mirror, vec2(clamp(uv.x, 0.01, 0.99), uv.y), 1.0).a * mk.x * in_; }
 #endif
-        mediump vec3 spec = sunCol * glint;
-        mediump float dk = 1.0 - exp(-depth * 0.09);
-        mediump vec3 shallowCol = materialParams.shallowCol;
-        mediump vec3 body = mix(shallowCol, materialParams.deepCol, dk);
-        mediump vec3 seabed = materialParams.sandCol * 0.9;
+        vec3 spec = sunCol * glint;
+        float dk = 1.0 - exp(-depth * 0.09);
+        vec3 shallowCol = materialParams.shallowCol;
+        vec3 body = mix(shallowCol, materialParams.deepCol, dk);
+        vec3 seabed = materialParams.sandCol * 0.9;
         float coral = 0.0;
         float reef = materialParams.wat.w;
         if (reef > 0.0 && depth > 0.2 && depth < 16.0 && dist < 25000.0) {
@@ -236,19 +235,19 @@ fragment {
             coral = smoothstep(0.5, 0.6, rn) * smoothstep(16.0, 5.0, depth) * smoothstep(0.2, 1.0, depth) * min(1.0, reef * 4.0);
             seabed = mix(seabed * (0.92 + 0.16 * vnoise(p / 2.1)), vec3(0.19, 0.16, 0.11) + vec3(0.05, 0.08, 0.02) * vnoise(p / 5.0), coral * 0.8);
         }
-        { float path = depth * (1.0 + 1.0 / max(v.y, 0.25)); mediump vec3 T = exp(-vec3(0.38, 0.072, 0.05) * path * (1.0 + coral * 0.3));
+        { float path = depth * (1.0 + 1.0 / max(v.y, 0.25)); vec3 T = exp(-vec3(0.38, 0.072, 0.05) * path * (1.0 + coral * 0.3));
           body = seabed * T + mix(shallowCol * 0.55, body, dk) * (1.0 - T); }
-        mediump float lit = clamp(dot(vec3(0.0, 1.0, 0.0), sunDir) * 0.8 + 0.2, 0.0, 1.0);
+        float lit = clamp(dot(vec3(0.0, 1.0, 0.0), sunDir) * 0.8 + 0.2, 0.0, 1.0);
         body *= (amb * 0.55 + lit * length(sunCol) * 0.45) * mix(1.0, 0.5, dk); body = mix(body, vec3(dot(body, vec3(0.25, 0.6, 0.15))), 0.25 * dk);
         /* the sun through the crests, seen against it */
         { float back = max(dot(v.xz, -sunDir.xz), 0.0) + 0.15, up = max(w1.z * a1 + w0.z * a0 * 1.5, 0.0); body += (shallowCol * 0.7 + materialParams.deepCol * 0.3) * sunCol * back * back * up * 0.35 * dk; }
-        mediump vec3 col = mix(body, sky, fres) + spec;
+        vec3 col = mix(body, sky, fres) + spec;
         float shore = 1.0 - smoothstep(0.0, 1.4, depth);
-        mediump float foam = 0.0;
+        float foam = 0.0;
         /* the wash at the shore: a line of foam that comes in and thins as it runs out, and what it leaves; where the wind is up, the crests break */
         float white = smoothstep(0.5, 1.15, w1.w * a1 + w0.w * a0 * 0.4 + patchy.z * 0.25) * smoothstep(0.35, 1.0, nowP.y) * 0.62;
         if (shore > 0.0 || white > 0.0) {
-            mediump float lace = texture(materialParams_lace, p * (1.0 / 6.1) + vec2(uTime * 0.013, -uTime * 0.009) + w1.xy * 0.12).r * 0.65 + texture(materialParams_lace, p * (1.0 / 1.9) - vec2(uTime * 0.021, uTime * 0.017)).r * 0.35;
+            float lace = texture(materialParams_lace, p * (1.0 / 6.1) + vec2(uTime * 0.013, -uTime * 0.009) + w1.xy * 0.12).r * 0.65 + texture(materialParams_lace, p * (1.0 / 1.9) - vec2(uTime * 0.021, uTime * 0.017)).r * 0.35;
             float x = depth * 0.9 - uTime * 0.21 + patchy.x * 3.0 + w1.z * 0.12, run = fract(x), band = smoothstep(0.0, 0.08, run) * exp(-run * 3.2) * shore, edge = (1.0 - smoothstep(0.0, 0.3, depth)) * 0.6;
             float much = clamp(max(band, edge) * foamAmt * 1.4 + white, 0.0, 1.0); foam = smoothstep(1.0 - much, 1.5 - much, lace + 0.15) * min(much * 2.0, 1.0);
         }
