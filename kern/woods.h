@@ -151,9 +151,12 @@ static inline void put(double x, double y, double z, double sc, int var, double 
 static void fixedOnes(const double* X, int a, int b) { for (const double *p = X + a * 4, *e = X + b * 4; p < e; p += 4) if (!roadway(surfAt(p[0], p[1]))) if (const double h = heightAt(p[0], p[1]); !decked(p[0], p[1], h)) put(p[0], h - 0.2, p[1], p[2], (int)p[3], wrap(p[0] * 1.7 + p[1])); }
 // how many candidates a cell of a level has: its far ones, twice as many a level, all of them
 static int upTo_(int level) { const i64 n = (i64)WDS.base << level; return n < WDS.cand ? (int)n : WDS.cand; }
+// of a cell's nFar fixed trees seen from afar the first few are there to the end, the next ones each less far, as its own trees are (their shares: grove.h falls): how many, and which share the k-th has
+static int ends(int nFar) { return (nFar + 3) / 4; }
+static float shareOf(int k, int nFar) { const int e = ends(nFar); return k < e ? 0 : (float)(k - e + 1) / (nFar - e); }
 static void cell(int ci, int cj, int level, bool only, double dist, const double* X, int nX, int nFar) {
   const double x0 = ci * CELL, z0 = cj * CELL, wl = WDS.wl; const bool dense = level > 0; const int nC = only ? 0 : upTo_(level), nK = WDS.nKind; const u32 seed = hash2(ci, cj, WDS.seed); const Noise& N = *WDS.noise;
-  O = {}; fixedOnes(X, 0, nFar); const int nFixed = O.n; int nBase = 0;
+  O = {}; int nBase = 0, nF = ends(nFar); fixedOnes(X, 0, nF); const float most = level ? (float)upTo_(level) / WDS.cand + 1e-6f : 0; const auto fixed = [&](float to) { for (; nF < nFar && (O.share = shareOf(nF, nFar)) <= to; nF++) fixedOnes(X, nF, nF + 1); }; // (the shares go up along the cell: thin)
   if (nC) {
     double town[64 * 3]; int nT = 0; for (int t = 0; t < WDS.nTown && nT < 64; t++) { const double *w = WDS.town + t * 3, r = CELL / 2 + 360 * w[2] + 400; if (ab(w[0] - x0 - CELL / 2) < r && ab(w[1] - z0 - CELL / 2) < r) { town[nT * 3] = w[0]; town[nT * 3 + 1] = w[1]; town[nT * 3 + 2] = (360 * w[2]) * (360 * w[2]); nT++; } }
     bool airport = false; for (const double *p = WDS.keep, *e = p + WDS.nKeep * 4; p < e; p += 4) if (x0 + CELL > p[0] - 10 && x0 < p[1] + 10 && z0 + CELL > p[2] - 10 && z0 < p[3] + 10) airport = true;
@@ -163,7 +166,7 @@ static void cell(int ci, int cj, int level, bool only, double dist, const double
     const Grow grow = GROWS[WDS.biome]; double all[16], dens[16]; Env e;
     for (int i = 0; i < nC; i++) {
       if (i == WDS.base) nBase = O.n;
-      O.share = i < WDS.base ? 0 : (float)((i + 1.0) / WDS.cand);
+      const float share = i < WDS.base ? 0 : (float)((i + 1.0) / WDS.cand); if (share) fixed(share); O.share = share;
       const u32 at = i * 7; const double fx = rndAt(seed, at), fz = rndAt(seed, at + 1), x = x0 + fx * CELL, z = z0 + fz * CELL, gx = fx * gn, gz = fz * gn; const int ix = gx >= gn - 1 ? gn - 1 : (int)gx, iz = gz >= gn - 1 ? gn - 1 : (int)gz, k0 = iz * M + ix; const double tx = gx - ix, tz = gz - iz;
       auto mix = [&](const float* A) { return (A[k0] * (1 - tx) + A[k0 + 1] * tx) * (1 - tz) + (A[k0 + M] * (1 - tx) + A[k0 + M + 1] * tx) * tz; };
       const double hg = mix(gh); if (hg < wl + 0.5) continue;
@@ -189,7 +192,7 @@ static void cell(int ci, int cj, int level, bool only, double dist, const double
       }
     }
   }
-  if (nC <= WDS.base) nBase = O.n; O.nBase = nBase > nFixed ? nBase : nFixed; const int b = O.n; O.share = -1; if (dense) fixedOnes(X, nFar, nX); O.nRest = O.n - b; // (the near-only fixed trees, last)
+  if (nC <= WDS.base) nBase = O.n; fixed(most); O.nBase = nBase; const int b = O.n; O.share = -1; if (dense) fixedOnes(X, nFar, nX); O.nRest = O.n - b; // (the near-only fixed trees, last)
 }
 
 // ---- 16 m of grass: tufts, flowers (or scrub, in a desert) and ferns, each as the renderer's record (place, height, its turn's cos and sin by its width, colour), and a box a kind. cc: the ground's colour at its

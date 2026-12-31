@@ -1780,19 +1780,19 @@
    "source": "gfx/materials/mark_low.mat"
   },
   "octimp_low": {
-   "bytes": 29114,
+   "bytes": 26864,
    "defines": {
     "IMP_SOLID": 0
    },
-   "hash": "76dd9d381d0171c289e700a68debe6fb59a07d4e302ff9ae525ef245f9c4447c",
+   "hash": "198e01f40de69715a71949e3349d9a695bcc3f217f61c6f2d715b1463c10b387",
    "source": "gfx/materials/octimp_low.mat"
   },
   "octimp_low_solid": {
-   "bytes": 23146,
+   "bytes": 22233,
    "defines": {
     "IMP_SOLID": 1
    },
-   "hash": "de96f89e504253f54ef882d33c69c2cb832a040e53e031e90c1312040dd7b343",
+   "hash": "625ab1b15171d9c3090ea336b052a4cc417671eebe571744281ab14b4f175732",
    "source": "gfx/materials/octimp_low.mat"
   },
   "parts_low": {
@@ -3459,39 +3459,39 @@
    "source": "gfx/materials/tunnel_low.mat"
   },
   "veg_low": {
-   "bytes": 22123,
+   "bytes": 19851,
    "defines": {
     "SG_SHADOW": 0,
     "VEG_ROCK": 0
    },
-   "hash": "0cd425839ad858a244f4a50e8e8ebdf6879b320f8e8b0ca796f3f7aeab902a51",
+   "hash": "94a161d0e672314387ae77567d16ea5c1ab069a23a1a0d65e3f8c24620770ade",
    "source": "gfx/materials/veg_low.mat"
   },
   "veg_low_rock": {
-   "bytes": 18489,
+   "bytes": 18497,
    "defines": {
     "SG_SHADOW": 0,
     "VEG_ROCK": 1
    },
-   "hash": "63a68eeb15adc78ca67167f3ed58b56901bdf0af966c998ba4c582ee0e9259ad",
+   "hash": "291b69e673bc6bcae4e928703a43727960d42df147681c24b853508b15411f86",
    "source": "gfx/materials/veg_low.mat"
   },
   "veg_low_rock_sh": {
-   "bytes": 29497,
+   "bytes": 29662,
    "defines": {
     "SG_SHADOW": 1,
     "VEG_ROCK": 1
    },
-   "hash": "8f95fe96dd56c014a0e3c0c31c56040c8b9b2ca83724127e28aaae1c9b9653be",
+   "hash": "c37e59e61c0f3ac81f67dc26cd481731ce81462bba8fce96c542722131979b27",
    "source": "gfx/materials/veg_low.mat"
   },
   "veg_low_sh": {
-   "bytes": 33812,
+   "bytes": 31505,
    "defines": {
     "SG_SHADOW": 1,
     "VEG_ROCK": 0
    },
-   "hash": "12653c13deb8819823a8ebe3ed2abef34151e81480ebc6b3b1dc2c01174aa5af",
+   "hash": "63bd112a8ace27a80597b6a375fa4d4fa2704e002830424cebf9cb7fc04667b8",
    "source": "gfx/materials/veg_low.mat"
   },
   "vehicle_lamp_low": {

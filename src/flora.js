@@ -99,7 +99,7 @@ export class Flora {
   }
   get E() { return WorldK.of(this.w).E; }
   // the street trees' file, unpacked -> whether it was one (tests: the build has asked for it itself)
-  street(b) { const { E } = this; return !!E.gnSurvey(this.p, putIn(E, b, E.halloc), b.length); }
+  street(b, which = 0) { const { E } = this; return !!E.gnSurvey(this.p, putIn(E, b, E.halloc), b.length, which); }
   // the far canopy, once its file is here
   get canopy() { if (!this.far && this.g) { const { E } = noWorld(), p = E.vgFar(this.g) >>> 0; if (p) this.far = new FarCanopy(this.w, p, this.startR); } return this.far; }
   set canopy(c) { this.far = c; }

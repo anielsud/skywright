@@ -1,0 +1,34 @@
+/* leaf_light.glsl: the light on leaves and on the pictures of trees (veg_low.mat, octimp_low.mat; fragment), after globals.glsl
+   and light_lambert.glsl.
+
+   light_standard.glsl's sum for what a leaf is: no metal, rough (0.78 and up), shine 0.04. A tablet's picture of New York or a
+   forest is mostly leaves, and their light was most of what they cost (#940). What such a surface cannot show is left out: the
+   mirrored sky is the sky it faces, and the sun's shine is one short curve. The three numbers (0.1064, 0.47, 0.0162) are fitted
+   to the full sum over 200,000 random directions: 1.1 of 255 off on average, 3.3 at the 95th of 100, no lighter or darker.
+
+   sunC: the sun's light where the leaf is (shadows in it). shade: the part of the result that a shadow leaves.
+
+   Colours and directions here are written mediump (half precision, which an Adreno works out at twice the rate): 11 bits are
+   more than a screen's 8. Nothing from a place or a hash is. */
+mediump vec3 leafLight(mediump vec3 albedo, mediump vec3 N, mediump vec3 V, mediump vec3 sunC, mediump float transl, out mediump vec3 shade) {
+    mediump vec3 L = G_SUNDIR, gnd = G_ENVGND, eSky = (G_ENVLITE.rgb + G_ENVZEN) * 0.5, amb = G_AMBIENT, hg = G_HEMIGROUND, hs = G_HEMISKY, hd = G_HEMIDIR;
+    mediump float K = G_ENVLITE.a, nl = dot(N, L), nv = clamp(dot(N, V), 0.0, 1.0), lv = dot(L, V), lit = clamp(nl, 0.0, 1.0);
+    mediump vec3 sky = K * mix(gnd, eSky, clamp(N.y * 0.5 + 0.5, 0.0, 1.0)), hemi = amb + mix(hg, hs, 0.5 * dot(N, hd) + 0.5);
+    shade = hemi * (0.31831 * albedo) + sky * (albedo * 0.9838 + 0.0162);
+    mediump float nh = lit + nv, vh = sqrt(clamp(0.5 + 0.5 * lv, 0.0, 1.0)), d = 1.0 - 0.47 * min(nh * nh / max(2.002 + 2.0 * lv, 0.002), 1.0);
+    mediump float shine = 0.1064 * (0.04 + 0.96 * exp2((-5.55473 * vh - 6.98316) * vh)) * lit / (d * d * max(nh, 0.02));
+    /* light through thin leaves, strongest looking towards the sun */
+    mediump float back = clamp(-lv, 0.0, 1.0), thru = transl * (back * back * back * 1.2 + clamp(-nl, 0.0, 1.0) * 0.3);
+    return shade + sunC * (albedo * (lit * 0.31831 + thru * vec3(0.9, 1.0, 0.45)) + shine);
+}
+/* output.glsl's acesFilmic, srgbEncode and filmGrade, the same numbers, in half precision */
+mediump vec3 leafShown(mediump vec3 c) {
+    const mediump mat3 IN = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+    const mediump mat3 OUT = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+    mediump float ex = G_EXPOSURE / 0.6; mediump vec3 g = G_FILM, v = IN * (c * ex);
+    v = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
+    v = clamp(OUT * v, 0.0, 1.0);
+    v = mix(pow(v, vec3(0.41666)) * 1.055 - 0.055, v * 12.92, vec3(lessThanEqual(v, vec3(0.0031308))));
+    v += (v - dot(v, vec3(0.2126, 0.7152, 0.0722))) * g.y;
+    return v + (v - 0.4) * (g.x + g.z * vec3(1.0, 0.25, -1.0)) + g.z * vec3(0.04, 0.01, -0.04);
+}
