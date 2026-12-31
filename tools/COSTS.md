@@ -29,10 +29,11 @@ What was added to the game and what it takes of the tablet's frame rate, so that
 | the same | | from 75 m up | 80.5 -> 80.4 | |
 | Window glass whose panes hang each their own way (#874) | 1.595.0 | W 42 St | 48.1 -> 47.6 | `include/lean_env.glsl` leanEnvRefl |
 | the same | | close to a glass tower | 59.6 -> 57.7 | |
-| Trees of whole branches (#1013), one short reading each | the release after 1.599.0 | Central Park, among the trees | 28.9 -> 26.3 | fewer boughs in the middle form: `whole()` in `tools/models/plants.mjs`; or its distance, `kern/flora.h` TIERS mid |
+| Trees of whole branches (#1013), one short reading each | 1.600.0 | Central Park, among the trees | 28.9 -> 26.3 | fewer boughs in the middle form: `whole()` in `tools/models/plants.mjs`; or its distance, `kern/flora.h` TIERS mid |
 | the same | | over Central Park | 27.5 -> 26.2 | |
 | the same | | three streets, an earlier version | 40.6 -> 36.9, 35.5 -> 34.9, 42.2 -> 40.3 | |
 | Blinds in brick and stone windows (#876) | 1.599.0 | not timed: released on the owner's word, the tablet was in use | a first version, which worked out each window's exact edges for every pixel, cost 35.0 -> 31.6 over brick blocks and was dropped; this one is a few sums and no read | `facade_lean.mat`, `blind` |
+| Grass in the ground's own colour, blades on the ground near by (#1032) | the release after 1.603.0 | not timed: on the list in #1020 | one more picture read for each grass pixel near by, and one on open land and city grass; more leaves a patch | fewer strips a patch: `cover()` in `tools/models/plants.mjs`; or the reach, `kern/woods.h` `grass()` |
 
 **The street look, part by part** (each left out in turn, 2026-12-31): worn ground 0.6 to 1.4 ms (`squares_low.mat`), dirt on the walls 0.6 ms (`facade_lean.mat`), holes in the ironwork nothing. The rest, 1 to 2 ms, is put down to the sills, air conditioners and stairs (`kern/cityRelief.h`) and not measured by itself. What stands on the sidewalks (trash bags, newspaper boxes, bicycles: `kern/people.h`) is not in the rows above, taken with the game paused; with it running and all of it drawn: Bleecker Street 46.9 -> 40.8, First Avenue 40.9 -> 35.4, Columbus Avenue 50.0 -> 41.9, about 1 fps of it the sidewalks'. (To draw it for a test's camera, `crStep` in `kern/outing.h` has to be given that camera: it goes by the flight's own.)
 
