@@ -49,15 +49,17 @@ import { poolForget } from './pool.js';
 import { Crowd } from './crowd.js';
 
 export const RWY = { len: 1800, width: 45 };
-import { ownOf } from './airportKit.js';
+import { ownAll } from './airportKit.js';
 export { airportGate } from './airportKit.js'; // where the airport's landside road ends
 // Two parallel runways (the airport is centred on the east one, which has the PAPI and the landing mission).
 // Facing north the west one is on the left, so it is 36L / 18R; the east one is 36R / 18L.
 export { STANDS };
 export const RUNWAYS = [{ x: 0, name: '36R', back: '18L' }, { x: -200, name: '36L', back: '18R' }];
 
-// a place's two: its own airport's, or those (before it is built: World.runways, their names and heights too)
-export const runwaysAt = (loc) => ownOf(loc)?.runs || RUNWAYS.map((r) => ({ x: r.x, z: 0, turn: 0, len: RWY.len, width: RWY.width }));
+// a place's: its own airports', one after another, or those two (before it is built: World.runways, their names and heights too)
+export const runwaysAt = (loc) => (loc.airport ? ownAll(loc).flatMap((A) => A.runs) : null) || RUNWAYS.map((r) => ({ x: r.x, z: 0, turn: 0, len: RWY.len, width: RWY.width }));
+// the runways of the airport that the k-th of them is of: the first of them, how many
+export const fieldAt = (loc, k) => { let at = 0; for (const A of ownAll(loc)) { if (k < at + A.runs.length) return [at, A.runs.length]; at += A.runs.length; } return [0, runwaysAt(loc).length]; };
 
 export const LOCATIONS = {
   // (the generated Alpine Valley was removed: only the four real places are kept; main.js moves old saves to Bora Bora)

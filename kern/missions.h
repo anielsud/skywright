@@ -32,19 +32,21 @@ EX(rrNew) void rrNew(Race* R, double seed, double cloud, int mode, double radius
 EX(rrFrame) void rrFrame(Race* R, const double* d, double dt, double now) { R->frame(*(const Head*)d, dt, now); }
 
 struct Approach {
-  double done, score, vs, x, z, on, aim, crashed, over; double end, rwy; // (vs: how hard it touched down, NaN: not yet; x, z: where, as if coming from +z; on: the runway; aim: where the blocks are; over: it ended in the last frame. end: which end it comes from, +1 or -1; rwy: the runway's x)
-  void begin(double e, double r) { *this = {}; end = e; rwy = r; vs = NONE_H; aim = MAPD.rwyLen / 2 - 380; }
-  static bool runway(double x, double z) { return ab(x) < MAPD.rwyW / 2 && ab(z) < MAPD.rwyLen / 2; }
+  double done, score, vs, x, z, on, aim, crashed, over; double end, rwy, z0, cs, sn, along_, wide; // (vs: how hard it touched down, NaN: not yet; x, z: where, as if coming from +z; on: the runway; aim: where the blocks are; over: it ended in the last frame. end: which end it comes from, +1 or -1; rwy, z0: the runway's middle; cs, sn: how it is turned; along_, wide: its size)
+  void begin(double e, double r, double rz, double turn, double l, double w) { *this = {}; end = e; rwy = r; z0 = rz; const double a = turn * 3.141592653589793 / 180; cs = fcos(a); sn = fsin(a); along_ = l; wide = w; vs = NONE_H; aim = l / 2 - 380; }
+  bool runway(double u, double v) const { return ab(u) < wide / 2 && ab(v) < along_ / 2; }
+  double across(const Head& h) const { return (h.xx - rwy) * cs - (h.xz - z0) * sn; } double along(const Head& h) const { return (h.xx - rwy) * sn + (h.xz - z0) * cs; }
+  V3 target(double y) const { return {rwy + aim * end * sn, y, z0 + aim * end * cs}; } // (where the blocks are, in the world)
   // hit: this frame's touch-down's speed (NaN none)
   void frame(const Head& h, double hit) {
-    over = 0; if (done != 0) return; if (hit == hit && vs != vs) { vs = hit; x = h.xx - rwy; z = h.xz * end; on = runway(x, z); }
+    over = 0; if (done != 0) return; if (hit == hit && vs != vs) { vs = hit; x = across(h); z = along(h) * end; on = runway(x, z); }
     if (vs == vs && len(V(h, v)) < 2 && h.onGround != 0) { // (stopped)
-      done = over = 1; const double soft = clampd(1 - (vs - 0.6) / 3, 0, 1) * 400, line = clampd(1 - ab(x) / 18, 0, 1) * 250, spot = clampd(1 - ab(z - aim) / 500, 0, 1) * 250, stop = runway(h.xx - rwy, h.xz) ? 100 : 0; score = fl((on != 0 ? soft + line + spot + stop : soft * 0.5) * (h.sLost == 0 ? 1 : 0.3) + 0.5); return; }
+      done = over = 1; const double soft = clampd(1 - (vs - 0.6) / 3, 0, 1) * 400, line = clampd(1 - ab(x) / 18, 0, 1) * 250, spot = clampd(1 - ab(z - aim) / 500, 0, 1) * 250, stop = runway(across(h), along(h)) ? 100 : 0; score = fl((on != 0 ? soft + line + spot + stop : soft * 0.5) * (h.sLost == 0 ? 1 : 0.3) + 0.5); return; }
     if (h.wrecked != 0) { done = over = crashed = 1; score = 0; }
   }
 };
 EX(apSize) int apSize() { return sizeof(Approach); }
-EX(apNew) void apNew(Approach* A, double end, double rwy) { A->begin(end, rwy); }
+EX(apNew) void apNew(Approach* A, double end, double x, double z, double turn, double len, double wide) { A->begin(end, x, z, turn, len, wide); }
 EX(apFrame) void apFrame(Approach* A, const double* d, double hit) { A->frame(*(const Head*)d, hit); }
 
 struct Launch {

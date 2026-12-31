@@ -70,13 +70,13 @@ struct Minimap {
     if (job.res == PX) memcpy(t.px, px, BYTES);
     else for (int y = 0; y < PX; y++) for (int x = 0; x < PX; x++) { const int M = COARSE - 1, i0 = (x + 1) / 2 - 1, j0 = (y + 1) / 2 - 1, u = x & 1 ? 1 : 3, v = y & 1 ? 1 : 3, a = i0 < 0 ? 0 : i0, b = i0 < M ? i0 + 1 : M, c = j0 < 0 ? 0 : j0, d = j0 < M ? j0 + 1 : M;
       const u8 *A = px + (c * COARSE + a) * 4, *B = px + (c * COARSE + b) * 4, *C = px + (d * COARSE + a) * 4, *D = px + (d * COARSE + b) * 4; for (int k = 0; k < 4; k++) t.px[(y * PX + x) * 4 + k] = (u8)(((A[k] * (4 - u) + B[k] * u) * (4 - v) + (C[k] * (4 - u) + D[k] * u) * v + 8) >> 4); }
-    if (inCore(t.i, t.j)) runways(t); lay(t);
+    if (P->lev.real || inCore(t.i, t.j)) runways(t); lay(t);
   }
   // each three pixels wide, dark, by how much of a pixel it covers
   void runways(Tile& t) const {
     if (P->lev.real) { /* (its own: each as wide as it is, two pixels at the least) */
-      for (const plan::Way& R : plan::own(P->lev.real).run) { const double k = PX / T, w = hi(R.width * k, 2) / 2, l = R.len * k / 2, cx = (R.x - t.i * T) * k, cz = (R.z - t.j * T) * k, a = R.turn == 0 ? w : l, b = R.turn == 0 ? l : w;
-        for (int y = (int)hi(0, fl(cz - b)); y < PX && y < cz + b; y++) for (int x = (int)hi(0, fl(cx - a)); x < PX && x < cx + a; x++) { const double c = (lo(x + 1, cx + a) - hi(x, cx - a)) * (lo(y + 1, cz + b) - hi(y, cz - b)); u8* o = t.px + (y * PX + x) * 4; if (c > 0) for (int m = 0; m < 3; m++) o[m] = (u8)(o[m] + (0x22 - o[m]) * c + 0.5); } }
+      const double k = PX / T; plan::each(P->lev.real, [&](const plan::Real& A, int) { for (int q = 0; q < A.nRun; q++) { const plan::Way& R = A.run[q]; const double w = hi(R.width * k, 2) / 2, l = R.len * k / 2, cx = (R.x - t.i * T) * k, cz = (R.z - t.j * T) * k, r = R.turn * 3.141592653589793 / 180, c = fcos(r), s = fsin(r), a = ab(c) * w + ab(s) * l + 1, b = ab(s) * w + ab(c) * l + 1;
+        for (int y = (int)hi(0, fl(cz - b)); y < PX && y < cz + b; y++) for (int x = (int)hi(0, fl(cx - a)); x < PX && x < cx + a; x++) { const double dx = x + 0.5 - cx, dz = y + 0.5 - cz, u = ab(dx * c - dz * s), v = ab(dx * s + dz * c), m = clampd(w + 0.5 - u, 0, 1) * clampd(l + 0.5 - v, 0, 1); u8* o = t.px + (y * PX + x) * 4; if (m > 0) for (int e = 0; e < 3; e++) o[e] = (u8)(o[e] + (0x22 - o[e]) * m + 0.5); } } });
       return; }
     const double k = PX / T, z0 = (-len / 2 - t.j * T) * k, z1 = (len / 2 - t.j * T) * k;
     for (int q = 0; q < nWay; q++) { const double a = (way[q] - t.i * T) * k - 1.5, b = a + 3; for (int y = (int)hi(0, fl(z0)); y < PX && y < z1; y++) for (int x = (int)hi(0, fl(a)); x < PX && x < b; x++) { const double c = (lo(x + 1, b) - hi(x, a)) * (lo(y + 1, z1) - hi(y, z0)); u8* o = t.px + (y * PX + x) * 4; if (c > 0) for (int m = 0; m < 3; m++) o[m] = (u8)(o[m] + (0x22 - o[m]) * c + 0.5); } }

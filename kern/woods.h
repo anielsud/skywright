@@ -80,7 +80,7 @@ static int coverAt(double x, double z) { if (!WDS.cn) return -1; const double i 
 static double forestAt(double x, double z) { // (the mapped forests; past them, or at a place without, noise)
   const int v = coverAt(x, z); return v < 0 ? smooth(-0.02, 0.18, WDS.noise->fbm(x / 260 + 7, z / 260, 3)) : v <= 1 ? 0 : (v - 1) / 254.0;
 }
-static bool keptClear(double x, double z, double m) { if (MAPD.real) return plan::within(x, z, m, 4, MAPD.real); for (const double *p = WDS.keep, *e = p + WDS.nKeep * 4; p < e; p += 4) if (x > p[0] - m && x < p[1] + m && z > p[2] - m && z < p[3] + m) return true; return false; }
+static bool keptClear(double x, double z, double m) { if (MAPD.real) { bool own = false; plan::each(MAPD.real, [&](const plan::Real& R, int) { own = own || plan::taken(R, x, z); }); return own || plan::within(x, z, m, 4, MAPD.real); } for (const double *p = WDS.keep, *e = p + WDS.nKeep * 4; p < e; p += 4) if (x > p[0] - m && x < p[1] + m && z > p[2] - m && z < p[3] + m) return true; return false; }
 // nothing at all grows here; bank: m either side of a mapped river
 static bool noneAt(double x, double z, double bank) {
   for (const double *p = WDS.none, *e = p + WDS.nNone * 8; p < e; p += 8) { const double dx = x - p[0], dz = z - p[1], u = dx * p[2] - dz * p[3], v = dx * p[3] + dz * p[2]; if (u > p[4] && u < p[5] && v > p[6] && v < p[7]) return true; }

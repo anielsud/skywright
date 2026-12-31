@@ -160,7 +160,7 @@ static void localOf(const PlaceData& P, const double* at, double* o) { constexpr
 // the room its landmarks' own models need (clear.h), at most so many: how many (the statue's: all there is within 60 m of her)
 static int clearOf(const PlaceData& P, double (*o)[5], int most) {
   int n = 0; const auto add = [&](const double* where, const double* c) { double q[2]; localOf(P, where, q); const double v[5] = {q[0] + c[0], q[1] + c[1], q[0] + c[2], q[1] + c[3], c[4]}; if (n < most) memcpy(o[n++], v, 40); };
-  if (P.spot.statue) { static constexpr double ROUND[5] = {0, 0, 0, 0, 60}; add(P.spot.stands, ROUND); } for (int k = 0; k < P.spot.marks; k++) if (P.spot.mark[k].clear[4] > 0) add(P.spot.mark[k].at, P.spot.mark[k].clear); if (P.spot.real && n < most) { const double v[5] = {0, 0, 0, 0, (double)-P.spot.real}; memcpy(o[n++], v, 40); for (const auto& g : plan::own(P.spot.real).gone) { const double c[5] = {g[0], g[1], g[0], g[1], g[2]}; if (n < most) memcpy(o[n++], c, 40); } } return n; // (its own airport's: airside.h stands its own buildings)
+  if (P.spot.statue) { static constexpr double ROUND[5] = {0, 0, 0, 0, 60}; add(P.spot.stands, ROUND); } for (int k = 0; k < P.spot.marks; k++) if (P.spot.mark[k].clear[4] > 0) add(P.spot.mark[k].at, P.spot.mark[k].clear); plan::each(P.spot.real, [&](const plan::Real&, int k) { const double v[5] = {0, 0, 0, 0, (double)-k}; if (n < most) memcpy(o[n++], v, 40); }); return n; // (its own airport's: airside.h stands its own buildings)
 }
 // where a start on the road is, about: by the place's own word for it (places.h roadStart: a town of the map's, or a lat, lon), else the middle
 static void roadHint(const PlaceData& P, double* o) {

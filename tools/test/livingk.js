@@ -147,7 +147,7 @@ async function race(K, W, presets) {
 async function landing(K, W, presets) {
   const ac = new Aircraft(JSON.parse(JSON.stringify(some(presets, 'cessna')[0])), REALISM.pilot), L = W.runway.len, R = dice(77), rw = W.runways || [W.runway];
   for (let n = 0; n < 160; n++) {
-    const side = n % 2 ? -1 : 1, rx = rw[n % rw.length]?.x || 0, B = new LandingChallenge(W, side, rx, '09'), b = [], crash = n % 9 === 4, x = rx + (R() - 0.5) * [10, 40, 120][n % 3], z = side * (L / 2 - 380 + (R() - 0.5) * [100, 1200, L * 2.2][(n >> 1) % 3]), vs = R() * [1, 4, 8][n % 3]; ac.stats.partsLost = n % 5 === 3 ? 2 : 0; ac.wrecked = false;
+    const side = n % 2 ? -1 : 1, rx = rw[n % rw.length]?.x || 0, B = new LandingChallenge(W, side, { ...W.runway, x: rx }, '09'), b = [], crash = n % 9 === 4, x = rx + (R() - 0.5) * [10, 40, 120][n % 3], z = side * (L / 2 - 380 + (R() - 0.5) * [100, 1200, L * 2.2][(n >> 1) % 3]), vs = R() * [1, 4, 8][n % 3]; ac.stats.partsLost = n % 5 === 3 ? 2 : 0; ac.wrecked = false;
     for (let f = 0; f < 40; f++) {
       ac.x.set(x + f * 0.1, W.loc.rwyH + (f < 10 ? 10 - f : 0), z - side * f); ac.onGround = f >= 10 && f !== 20; ac.v.set(0, 0, f < 25 ? -30 : n % 7 === 6 ? 2.5 : 1.2); ac.events.length = 0; if (f === 10 || f === 21) ac.events.push({ type: 'bump' }, { type: 'landing', vs: f === 10 ? vs : 9 }); if (crash && f === (n % 2 ? 5 : 15)) ac.wrecked = true;
       b.length = 0; B.update(1 / 30, ac, b); const w = `landing ${n} at ${f}`;

@@ -26,6 +26,8 @@ export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFligh
     return chip('park', 'At the stunt park') + chip('road', 'On the road') + chip('runway', 'On the runway') + chip('evel', 'Daredevil canyon jump', ` data-evel${LOCATIONS[flightCfg.location]?.evel ? '' : ' hidden'}`)
       + (amphib ? chip('marina', 'At the marina') + chip('water', 'Out on the water') : '');
   }
+  // a place with two airports: which one (flightCfg.rwy: its first runway); shown for a start at a runway or in the air
+  const airportsOf = () => LOCATIONS[flightCfg.location]?.airports || [], airportChips = () => { const L = airportsOf(), cur = L.some(([, r]) => r === flightCfg.rwy) ? flightCfg.rwy : 0; flightCfg.rwy = cur; return L.map(([n, r]) => `<button data-rwy="${r}" class="${cur === r ? 'on' : ''}">${esc(n)}</button>`).join(''); };
   // a street start: which of the place's streets with something to see (flightCfg.sight: its name; none: another one each time)
   const sightsOf = () => LOCATIONS[flightCfg.location]?.sights || [], sightChips = () => { const L = sightsOf(), cur = L.includes(flightCfg.sight) ? flightCfg.sight : ''; return ['', ...L].map((n) => `<button data-sight="${esc(n)}" class="${cur === n ? 'on' : ''}">${esc(n || 'Surprise me')}</button>`).join(''); };
   // its number, for the flight; those who fly together start at the same one
@@ -63,7 +65,11 @@ export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFligh
     sights.addEventListener('click', (e) => { const b = e.target.closest('[data-sight]'); if (!b) return; flightCfg.sight = b.dataset.sight; showSights(); audio.play('click'); });
     const pick = (attr, key) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { flightCfg[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); audio.play('click'); }));
     el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const e = el.querySelector('[data-evel]'); if (e) e.hidden = !LOCATIONS[b.dataset.loc]?.evel; const p = el.querySelector('[data-wpark]'); if (p) p.hidden = !LOCATIONS[b.dataset.loc]?.waterPark; })); // the canyon jump and the water park: only where there is one
+    const fields = document.createElement('div'), byAir = () => { const k = s.car && !s.heli ? flightCfg.landStart : s.boat ? flightCfg.boatStart : flightCfg.start; return flightCfg.mode === 'landing' || (k === 'runway' && !s.vertical && !(s.heli && LOCATIONS[flightCfg.location]?.rooftop)) || k === 'air'; };
+    fields.className = 'chips airports'; fields.style.margin = '8px 0'; el.querySelector('.start-row').before(fields); const showFields = () => { fields.innerHTML = airportChips(); fields.hidden = !airportsOf().length || !byAir(); };
+    fields.addEventListener('click', (e) => { const b = e.target.closest('[data-rwy]'); if (!b) return; flightCfg.rwy = +b.dataset.rwy; showFields(); audio.play('click'); });
     pick('loc', 'location'); pick('w', 'weather'); pick('r', 'realism'); pick('m', 'mode'); pick('s', 'start'); pick('ls', 'landStart'); pick('bs', 'boatStart'); pick('moon', 'moon');
+    showFields(); el.querySelectorAll('[data-s], [data-ls], [data-bs], [data-loc], [data-m]').forEach((b) => b.addEventListener('click', showFields));
     showSights(); el.querySelectorAll('[data-ls], [data-loc]').forEach((b) => b.addEventListener('click', showSights)); // (after pick's own: what was chosen is known)
     el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const r = el.querySelector('[data-s="runway"]'); if (r) r.textContent = groundStartLabel(s, flightCfg.location); })); // (a helicopter in New York: the rooftop helipad)
     el.querySelector('#time').addEventListener('input', (e) => { flightCfg.time = +e.target.value; flightCfg.hourSet = true; el.querySelector('#tlab').textContent = timeLabel(flightCfg.time); });
