@@ -4,7 +4,7 @@
 //                      shape; its records are written by the traffic's own module (kern/traffic.h draw) once the camera is known: a car
 //                      out of view is left out, a shape whose records are as they were is not sent again. The contact shadows: one more
 //                      shape. The lights: one points mesh, those lit now its first, sent when one has moved.
-//     traffic.trains   New York's (kern/trains.h): a shape a kind of car, near, far and lit, a record a car: written like the cars', as they are drawn
+//     traffic.trains   New York's (kern/trains.h): its cars' shapes and pictures from tools/models/trains, a shape a kind of car, near, middling, far and its lamps, a record a car: written like the cars', as they are drawn
 //     traffic.signals  the poles, arms, heads and lamps: one instanced drawable each (kern/movers.h Lights), sent when they change
 import { ORDER, BITS } from '../layers.js';
 import { shown } from '../../place.js';
@@ -15,7 +15,7 @@ import { onSoil } from '../../soilK.js';
 export const OUTPUTS = {
   'traffic.cars': ['inst_std_low_mask', 'inst_std_low_blend', 'lamp_pts_low'],
   'traffic.signals': ['inst_std_low'],
-  'traffic.trains': ['inst_std_low'],
+  'traffic.trains': ['inst_std_low_train', 'inst_std_low'],
 };
 
 export const CARS = 'traffic.cars', SIGNALS = 'traffic.signals', TRAINS = 'traffic.trains';

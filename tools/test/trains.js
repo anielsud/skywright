@@ -4,7 +4,8 @@
 //   met        a car, a bike, a plane and a boat on the rails as a train comes: put out of it, thrown the way it goes, hurt at speed, not by one that stands; flown into at 90 m/s: never through it; on its roof: not through that
 //   on foot    in its way: knocked down; against one that stands: pushed off it; under a viaduct and beside the track: left alone
 //   heard      by a line: a train is among what is heard, the nearest two, and it dies away; its horn comes from a train
-//   shapes     every kind of car has a near and a far shape, with windows to light where it has any, no wider nor longer than it is
+//   shapes     every kind of car has its stored shapes (tools/models/trains): a near one, a middling and a far one each much lighter than the one before, lamps where it leads, no wider, longer nor higher than kern/trains.h LOOK says, its
+//              pictures' places inside them, its own number on the near one
 import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -13,8 +14,8 @@ import { Stage } from '../../src/place.js';
 import { CLIPS } from '../../src/soundClips.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), P = 4140;
-export const nodeSuite = { files: ['kern/trains.h', 'kern/trainsMeet.h', 'kern/trainsDraw.h', 'kern/heard.h', 'tools/bake/trains.py', 'assets/real/nyc/trains.bin.gz', 'assets/real/nyc/squares.json', 'tools/test/trains.js'], headless: true };
-export function cases() { return [{ id: 'running', world: 'nyc', cost: 6 }, { id: 'met', world: 'nyc', cost: 4 }]; }
+export const nodeSuite = { files: ['kern/trains.h', 'kern/trainsMeet.h', 'kern/trainsDraw.h', 'kern/heard.h', 'tools/bake/trains.py', 'tools/models/made/trains', 'tools/models/trains/stored.mjs', 'assets/real/nyc/trains.bin.gz', 'assets/real/nyc/squares.json', 'tools/test/trains.js'], headless: true };
+export function cases() { return [{ id: 'shapes', cost: 1 }, { id: 'running', world: 'nyc', cost: 6 }, { id: 'met', world: 'nyc', cost: 4 }]; }
 
 // the placed pieces of track of a square: [x, y, z, turn, half its length]
 const NAMES = () => readFileSync(`${REPO}assets/real/nyc/squares/p/names.txt`, 'utf8').split('\n');
@@ -27,6 +28,15 @@ function track(a, c, names) {
 
 export async function runCase(c) {
   const out = [], ok = (name, good, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!good, why: String(typeof why === 'object' ? JSON.stringify(why) : why) });
+  if (c.id === 'shapes') {
+    const { trains } = await import('../models/trains/stored.mjs'), T = trains(), look = readFileSync(`${REPO}kern/trains.h`, 'utf8').match(/LOOK\[CARS_OF\] = \{(.*?)\};/)[1].match(/\{[^}]+\}/g).map((q) => q.slice(1, -1).split(',').map(Number)), names = readFileSync(`${REPO}kern/trainsDraw.h`, 'utf8').match(/NAME_\[CARS_OF\] = \{(.*?)\}/)[1].match(/\w+/g);
+    ok('a shape of its own for every kind', names.length === look.length && names.every((n) => T[n]) && Object.keys(T).length === names.length, names.filter((n) => !T[n]));
+    const wrong = { size: [], weight: [], lamps: [], pictures: [], number: [] }; names.forEach((n, k) => { const f = T[n], [len, half, top] = look[k], tris = (q) => q.idx.length / 3;
+      for (const [form, q] of Object.entries(f)) { let x = 0, z = 0, y = 0, low = 9; for (let i = 0; i < q.pos.length; i += 3) { x = Math.max(x, Math.abs(q.pos[i])); z = Math.max(z, Math.abs(q.pos[i + 2])); y = Math.max(y, q.pos[i + 1]); low = Math.min(low, q.pos[i + 1]); } if (z > len / 2 + 0.4 || x > half + 0.25 || y > top + 0.75 /* (its pantograph) */ || low < -0.05 || (form === 'near' && (z < len / 2 - 0.6 || y < top - 0.4))) wrong.size.push([n, form, x, y, z, low]); if (q.uv.some((v) => v < 0 || v > 1)) wrong.pictures.push([n, form]); }
+      if (tris(f.near) > 18000 || tris(f.mid) > 1000 || tris(f.far) > 400 || tris(f.near) < 1000) wrong.weight.push([n, tris(f.near), tris(f.mid), tris(f.far)]); if ((k < names.indexOf('box')) !== !!(f.head && f.tail)) wrong.lamps.push(n); if (!f.near.place.some((v) => v)) wrong.number.push(n); });
+    for (const [k, v] of Object.entries(wrong)) ok({ size: 'as long, wide and high as the game takes it to be', weight: 'light enough: near, middling, far', lamps: 'lamps on what leads a train, none on wagons', pictures: 'on its pictures', number: 'its own number on it' }[k], v.length === 0, v);
+    return out;
+  }
   const { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt('nyc'), { WorldK } = await import('../../src/worldK.js'), K = WorldK.of(w), E = K.E; w.reset?.(); E.areset(); const room = E.halloc(9 * 8 * 8000);
   const get = (t, x = 0, y = 0, z = 14000, r = 1e6) => { const n = E.trainsNear(((t % P) + P) % P, x, y, z, r, room, 8000), v = new Float64Array(E.memory.buffer, room, n * 9); return Array.from({ length: n }, (_, k) => [...v.subarray(k * 9, k * 9 + 9)]); }; // (leg, train, car, make, x, y, z, dx, dz)
   const LEN = [15.6, 18.4, 18.4, 15.5, 26, 26, 25.7, 26, 29, 18, 20, 22, 17.1, 17.1, 17.1, 17.1], cars = get(1000), cell = (x, z, s) => Math.floor(x / s) * 65536 + Math.floor(z / s);

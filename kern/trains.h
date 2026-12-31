@@ -9,13 +9,9 @@ namespace game {
 namespace trains {
 enum Kind : int { IRT, BMT, SIR, PATH, LIRR, MNR, NJT, AMTRAK, FREIGHT, TRAM, AIRTRAIN, KINDS }; // (trains.py KINDS)
 enum Car_ : int { C_IRT, C_BMT, C_SIR, C_PATH, C_LIRR, C_MNR, C_NJT, C_AMTRAK, C_TRAM, C_AIR, L_ELECTRIC, L_DIESEL, F_BOX, F_HOPPER, F_TANK, F_CONTAINER, CARS_OF };
-// how each kind of car is made: m from its neighbour's middle to its own, half its width, its roof over the ties; doors a side, windows between them; colours: sides, roof, a band along it (0: none) and how high, its ends
-struct Look { double len, half, top; int doors, panes; u32 side, roof, band; double b0, b1; u32 face; };
-static const Look LOOK[CARS_OF] = {
-  {15.6, 1.33, 3.75, 3, 1, 0xb9bec2, 0x8e9396, 0, 0, 0, 0x23262a}, {18.4, 1.42, 3.85, 4, 1, 0xb4babf, 0x8a8f93, 0, 0, 0, 0x23262a}, {18.4, 1.42, 3.85, 4, 1, 0xb4babf, 0x8a8f93, 0x1d4e9e, 1.3, 1.55, 0x1d3f7a}, {15.5, 1.38, 3.75, 3, 1, 0xc3c8cb, 0x94999c, 0x2a5fa8, 2.95, 3.12, 0x2b2e33},
-  {26, 1.44, 4.05, 2, 5, 0xbfc4c8, 0x93989b, 0x1f4fa0, 1.35, 1.6, 0xf0b428}, {26, 1.44, 4.05, 2, 5, 0xbfc4c8, 0x93989b, 0xb5232f, 1.35, 1.6, 0xb5232f}, {25.7, 1.44, 4.4, 2, 6, 0xc6cacd, 0x9a9ea1, 0x274b9c, 1.35, 1.5, 0x1d2a4a}, {26, 1.44, 3.95, 2, 7, 0xc6cacd, 0x9a9ea1, 0x1b3f6e, 1.75, 2.75, 0x1b3f6e},
-  {29, 1.32, 3.6, 4, 2, 0xe9ebec, 0xb9bdbf, 0x2a5fa8, 1.1, 1.5, 0x20242a}, {18, 1.42, 3.7, 2, 3, 0xe6e8ea, 0xc3c7ca, 0x3f6fae, 1.1, 1.35, 0x20242a},
-  {20, 1.44, 4.1, 0, 0, 0xaeb4b9, 0x6d7276, 0x234a86, 1.4, 2.1, 0x234a86}, {22, 1.44, 4.6, 0, 0, 0xffffff, 0xd9d9d9, 0, 0, 0, 0xffffff}, {17.1, 1.44, 4.5, 0, 0, 0xffffff, 0xe8e8e8, 0, 0, 0, 0xffffff}, {17.1, 1.44, 4.2, 0, 0, 0xffffff, 0xffffff, 0, 0, 0, 0xffffff}, {17.1, 1.42, 4.3, 0, 0, 0xffffff, 0xffffff, 0, 0, 0, 0xffffff}, {17.1, 1.35, 4.3, 0, 0, 0xffffff, 0xffffff, 0, 0, 0, 0xffffff}};
+// how big each kind of car is: m from its neighbour's middle to its own, half its width, its roof over the ties (what it looks like: tools/models/trains, which keeps to these)
+struct Look { double len, half, top; };
+static const Look LOOK[CARS_OF] = {{15.6, 1.33, 3.75}, {18.4, 1.42, 3.85}, {18.4, 1.42, 3.85}, {15.5, 1.38, 3.75}, {26, 1.44, 4.05}, {26, 1.44, 4.05}, {25.7, 1.44, 4.4}, {26, 1.44, 3.95}, {29, 1.32, 3.6}, {18, 1.42, 3.7}, {20, 1.44, 4.1}, {22, 1.44, 4.6}, {17.1, 1.44, 4.5}, {17.1, 1.44, 4.2}, {17.1, 1.42, 4.3}, {17.1, 1.35, 4.3}};
 // what a train of each kind is: the cars at its head, then so many more
 struct Made { int lead, leads, car, cars; }; static const Made MADE[KINDS] = {{0, 0, C_IRT, 10}, {0, 0, C_BMT, 10}, {0, 0, C_SIR, 5}, {0, 0, C_PATH, 8}, {0, 0, C_LIRR, 8}, {0, 0, C_MNR, 8}, {L_ELECTRIC, 1, C_NJT, 7}, {L_ELECTRIC, 1, C_AMTRAK, 7}, {L_DIESEL, 2, F_BOX, 22}, {0, 0, C_TRAM, 2}, {0, 0, C_AIR, 2}};
 static double longOf(int kind) { const Made& m = MADE[kind]; return m.leads * LOOK[m.lead].len + m.cars * LOOK[m.car].len; }
