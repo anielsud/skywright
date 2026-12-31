@@ -13,7 +13,7 @@ import { LOCATIONS } from '../../src/world.js';
 import { readGlb, writeGlb } from './glb.mjs';
 
 const V3 = THREE.Vector3;
-const LEAN_SP = new Set(['pine']); // (species with a lean far-ring form from Medium up: SPECIES[sp](r, { lean }))
+const LEAN_SP = new Set(['pine']), OWN_MID = (g) => g.sp === 'palm' || (g.sp === 'decid' && !!WHOLE[g.opts.form]); // (OWN_MID: whose builder makes its middle form itself: opts.mid; LEAN_SP: species with a lean far-ring form from Medium up: SPECIES[sp](r, { lean }))
 
 // ---------------------------------------------------------------- geometry building
 class GB {
@@ -93,19 +93,13 @@ const ENV = {
 };
 const plBark = (c, x, y, z) => { // London plane: flaking bark, cream and olive patches over grey-brown
   const m = Math.sin(x * 9.1 + y * 2.3) * Math.sin(z * 8.3 - y * 3.1) + 0.4 * Math.sin(y * 5.7 + x * 3);
-  c.setRGB(0.62, 0.58, 0.48).lerp(lin(0.86, 0.84, 0.66), smoothstep(0.1, 0.5, m)).multiplyScalar(0.6 + 0.4 * Math.min(1, y / 3));
+  c.setRGB(0.8, 0.76, 0.62).lerp(lin(1.5, 1.45, 1.15), smoothstep(0.1, 0.5, m)).multiplyScalar(0.6 + 0.4 * Math.min(1, y / 3));
 };
 // Deciduous crowns per species, from reference photos (habit shots: crown width / height, crown base, branching):
 // h + hv: mature height (m, to the crown's top: fitH; NYC street trees mostly 8-20 m, park giants 20-30 m), cb: crown base (share of the height), wr: crown half-width / height, env: outline,
 // leader: a trunk through the crown (else a fork low in it), nl: main limbs, up: how far each limb climbs (crown
 // share), droop: lower limbs bend down, nc: leaf clusters (Low), cs: cluster size, nq: cards a cluster
 const FORMS = {
-  plane: { h: 16, hv: 6, cb: 0.3, wr: 0.36, env: 'round', nl: 5, endLo: 0.4, endHi: 0.9, nc: 16, cs: 1.05, nq: 6, tint: [0.46, 0.52, 0.34], bark: plBark, tk: 1.2 },
-  oak: { h: 15, hv: 6, cb: 0.12, wr: 0.3, env: 'pyramid', leader: true, nl: 9, up: 0.12, droop: 0.14, nc: 18, cs: 0.85, nq: 6, tint: [0.4, 0.47, 0.29] },
-  maple: { h: 12, hv: 4, cb: 0.25, wr: 0.37, env: 'round', nl: 6, endLo: 0.35, endHi: 0.85, nc: 16, cs: 1.05, nq: 6, tint: [0.34, 0.42, 0.25] },
-  linden: { h: 12, hv: 5, cb: 0.15, wr: 0.3, env: 'pyramid', leader: true, nl: 8, up: 0.2, nc: 18, cs: 0.9, nq: 6, tint: [0.42, 0.5, 0.3] },
-  locust: { h: 12, hv: 5, cb: 0.32, wr: 0.4, env: 'vase', nl: 5, endLo: 0.55, endHi: 0.95, bow: 0.05, nc: 22, cs: 0.55, nq: 4, tint: [0.58, 0.64, 0.34], twig: 2 },
-  pear: { h: 9, hv: 3, cb: 0.2, wr: 0.34, env: 'egg', nl: 7, endLo: 0.55, endHi: 1.0, steep: true, nc: 16, cs: 0.85, nq: 6, tint: [0.44, 0.55, 0.32] },
   beech: { h: 20, hv: 8, cb: 0.2, wr: 0.36, env: 'round', leader: true, nl: 8, up: 0.22, nc: 20, cs: 1.0, nq: 6, tint: [0.4, 0.48, 0.27], barkC: [0.82, 0.82, 0.8] },
   raintree: { h: 12, hv: 5, cb: 0.35, wr: 0.62, env: 'umbrella', nl: 6, endLo: 0.35, endHi: 0.75, bow: 0.06, nc: 22, cs: 0.95, nq: 6, tint: [0.42, 0.55, 0.36], uv: 'tropic' },
   almond: { h: 11, hv: 5, cb: 0.25, wr: 0.45, env: 'pyramid', leader: true, tiers: 4, nl: 16, nc: 20, cs: 0.8, nq: 5, tint: [0.44, 0.56, 0.34], uv: 'tropic' },
@@ -148,12 +142,94 @@ export function midOf(g) {
   return b.i.length < I.length * 0.6 ? b.build() : null;
 }
 
-const SPECIES = {
+// ---------------------------------------------------------------- trees of whole branches (#1013)
+// A bough is a painted branch (tools/flora/boughs.py) at its true size, bent along its length and no wider than what is painted on it. A crown is limbs that part and part again, with boughs along
+// them and sky between them; how much light each gets is worked out from how much leaf stands over and round it (shaded), so every branch has its own lit top and dark underside.
+const BOUGH = { // (m, as painted; half: how far out it is painted, a share of its width, at how far along)
+  locust: { long: 2.7, wide: 2.36, half: [[0.04, 0.16], [0.36, 0.44], [0.74, 0.5], [1, 0.4]] }, lobed: { long: 2.6, wide: 2.6, half: [[0.04, 0.1], [0.34, 0.48], [0.72, 0.5], [1, 0.42]] },
+  oval: { long: 2.2, wide: 2.2, half: [[0.04, 0.12], [0.36, 0.46], [0.74, 0.5], [1, 0.46]] }, oak: { long: 2.4, wide: 2.4, half: [[0.04, 0.12], [0.36, 0.46], [0.74, 0.5], [1, 0.4]] },
+};
+// The trees made of them, by form: h + hv: height (m); cb: where the crown starts, wr: its half width, shares of the height; nl: limbs; leader: a trunk to the top with limbs all the way up it (else it parts low into limbs), env: their reach by height;
+// rise: how much a limb climbs, a share of its reach; sag: how far the lowest ones hang instead; steep: limbs stand up; many: boughs a branch; thick: how much light a layer of leaf stops; tk: a stouter trunk
+const WHOLE = {
+  locust: { kind: 'locust', h: 13, hv: 5, cb: 0.26, wr: 0.42, nl: 5.5, many: 3, tint: [0.37, 0.48, 0.47], thick: 0.55 },
+  plane: { kind: 'lobed', h: 16, hv: 6, cb: 0.3, wr: 0.38, nl: 6, many: 3.4, tint: [0.53, 0.59, 0.55], thick: 0.6, tk: 1.35, bark: plBark },
+  maple: { kind: 'lobed', h: 12, hv: 4, cb: 0.25, wr: 0.38, nl: 6.5, many: 3.6, tint: [0.40, 0.48, 0.45], thick: 0.7, round: 1, tk: 1.1 },
+  oak: { kind: 'oak', h: 15, hv: 6, cb: 0.2, wr: 0.3, nl: 18, leader: 1, env: 'pyramid', rise: 0.22, sag: 0.35, many: 3.2, tint: [0.45, 0.54, 0.50], thick: 0.6 },
+  linden: { kind: 'oval', h: 12, hv: 5, cb: 0.2, wr: 0.3, nl: 19, leader: 1, env: 'egg', rise: 0.5, sag: 0.1, many: 3.6, tint: [0.48, 0.55, 0.53], thick: 0.6 },
+  pear: { kind: 'oval', h: 9, hv: 3, cb: 0.22, wr: 0.32, nl: 8, many: 3.2, steep: 1, tint: [0.45, 0.58, 0.50], thick: 0.65 },
+};
+const quad3 = (a, c, d, t) => a.clone().multiplyScalar((1 - t) * (1 - t)).addScaledVector(c, 2 * t * (1 - t)).addScaledVector(d, t * t);
+// fold (the near forms): how far its two halves are folded up or down along its middle, another angle at every step along it, so that a branch seen from close by is not one flat sheet: the same leaf area, more corners
+function bough(b, L, kind, at, dir, roll, k, droop, wind, floor, fold = null, few = false) { // from `at` along dir, k of its true size, rolled about its length, its tip hanging by `droop` of its length
+  const B = BOUGH[kind], [u0, v0, u1, v1] = UV[kind], len = B.long * k, wid = B.wide * k, side = new V3().crossVectors(dir, new V3(0, 1, 0)).normalize().applyAxisAngle(dir, roll), up = new V3().crossVectors(side, dir).normalize(), p = new V3(); b.part('strip'); let prev = null;
+  const half = fold && fold.fine ? B.half.flatMap(([t, h], n) => { const z = B.half[n + 1]; return n && z ? [[t, h], [(t + z[0]) / 2, (h + z[1]) / 2]] : [[t, h]]; }) : few ? [B.half[0], [0.52, 0.5], B.half[3]] : B.half, turn = fold ? [fold() * 0.9 - 0.3, fold() * 0.9 - 0.3] : null;
+  for (const [t, h] of half) {
+    p.copy(at).addScaledVector(dir, len * t); p.y -= droop * len * t * t; const row = []; if (fold) for (const e of [0, 1]) turn[e] = Math.max(-0.75, Math.min(0.85, turn[e] + (fold() - 0.5) * 0.9));
+    for (const e of fold ? [-1, 0, 1] : [-1, 1]) {
+      const a = fold && e ? turn[e > 0 ? 1 : 0] : 0, q = p.clone().addScaledVector(side, e * h * wid * Math.cos(a)).addScaledVector(up, h * wid * Math.sin(a)), n = up.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, -e * Math.sin(a)); q.y = Math.max(q.y, floor);
+      L.push([b.p.length / 3, t, n]); row.push(b.v(q, n, u0 + (u1 - u0) * t, v0 + (v1 - v0) * (0.5 + e * h), WHITE, Math.min(1, wind + 0.25 * t)));
+    }
+    if (prev) for (let c = 0; c + 1 < row.length; c++) { b.i.push(prev[c], row[c], prev[c + 1], prev[c + 1], row[c], row[c + 1]); L.quads.push([prev[c], prev[c + 1], row[c], row[c + 1]]); } prev = row;
+  }
+}
+const WHITE = new THREE.Color(1, 1, 1);
+// the light on every corner of the boughs L: the sky it sees through the leaves of the others (a grid of how much leaf is where, looked through in 14 directions), and which way it faces: out of its own part of the crown, and up
+function shaded(b, L, tint, cen, thick) {
+  const G = 0.8, M = new Map(), key = (x, y, z) => `${Math.floor(x / G)},${Math.floor(y / G)},${Math.floor(z / G)}`, P = b.p, c = new THREE.Color(), n = new V3(), o = new V3(), dirs = [[0, 1, 0, 3]];
+  for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; dirs.push([Math.cos(a) * 0.62, 0.78, Math.sin(a) * 0.62, 2], [Math.cos(a + 0.5) * 0.95, 0.3, Math.sin(a + 0.5) * 0.95, 1]); } dirs.push([0, -1, 0, 0.6]);
+  for (const [p0, p1, q0, q1] of L.quads) { for (let s = 0; s < 4; s++) for (let e = 0; e < 4; e++) { const f = (s + 0.5) / 4, g = (e + 0.5) / 4, at = [0, 1, 2].map((i) => (P[p0 * 3 + i] * (1 - g) + P[p1 * 3 + i] * g) * (1 - f) + (P[q0 * 3 + i] * (1 - g) + P[q1 * 3 + i] * g) * f), h = Math.hypot(P[p1 * 3] - P[p0 * 3], P[p1 * 3 + 1] - P[p0 * 3 + 1], P[p1 * 3 + 2] - P[p0 * 3 + 2]) * 0.8 / 16; const K = key(...at); M.set(K, (M.get(K) || 0) + h); } }
+  const sees = (x, y, z) => { let got = 0, all = 0; for (const [dx, dy, dz, w] of dirs) { let d = 0; for (let s = 1.1; s < 6; s += G) d += M.get(key(x + dx * s, y + dy * s, z + dz * s)) || 0; got += w * Math.exp(-d * thick); all += w; } return got / all; };
+  for (const [i, t, up] of L) {
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], s = sees(x, y, z); o.set(x - cen.x, (y - cen.y) * 0.8, z - cen.z).normalize(); n.copy(up).multiplyScalar(up.y < 0 ? -0.7 : 0.7).addScaledVector(o, 0.75); n.y += 0.15; n.normalize(); b.n.splice(i * 3, 3, n.x, n.y, n.z);
+    c.copy(tint).multiplyScalar((0.12 + 1.3 * s ** 1.4) * (0.78 + 0.3 * t)); b.c.splice(i * 3, 3, c.r, c.g, c.b);
+  }
+}
+
+// One of WHOLE, from photographs: limbs, branches off them, boughs along those: one sees the limbs and the sky through it. q as decid's; o.mid: the middle form, the same tree: trunk and limbs as sticks, two boughs of three, larger
+function whole(r, o, q) {
+  const F = WHOLE[o.form], A = AGE[o.sapling ? 's' : o.age || 'm'], b = new GB(), H = (F.h + r() * F.hv) * A.h, Rw = H * F.wr * A.w * (0.94 + r() * 0.12), clr = (o.clear || 0) * H, y0 = Math.max(H * F.cb, clr * 0.95), fl = clr || -Infinity, R0 = (H * 0.014 + 0.05) * (A.k > 1 ? 1.3 : 1) * (F.tk || 1), up = new V3(0, 1, 0), L = Object.assign([], { quads: [] }), bend0 = q > 0 ? Object.assign(mulberry32(seedOf(r)), { fine: q > 2 }) : (r(), null), wood0 = F.bark || barkCol(lin(0.5, 0.45, 0.4)), size = Math.min(1, 0.45 + H / 18);
+  const pipe = (pts, a, z, seg, wind) => { for (let k = 0; k + 1 < pts.length; k++) { const u = k / (pts.length - 1), v = (k + 1) / (pts.length - 1); b.geo(limb(pts[k], pts[k + 1], a + (z - a) * u, a + (z - a) * v, seg), wood0, 'bark', 1, wind * u); } };
+  const lean = new V3((r() - 0.5) * 0.5, F.leader ? H * 0.9 : y0, (r() - 0.5) * 0.5), foot = new V3(lean.x * 0.1, 0.35, lean.z * 0.1); pipe(o.mid ? [new V3(), lean] : F.leader ? [new V3(), foot, foot.clone().lerp(lean, 0.5), lean] : [new V3(), foot, foot.clone().lerp(lean, 0.35), foot.clone().lerp(lean, 0.7), lean], R0 * 1.25, F.leader ? 0.03 : R0 * 0.78, o.mid ? 4 : q > 1 ? 9 : 7, 0);
+  const nl = Math.max(3, Math.round(F.nl * A.n + r() * 0.8)), hang = [], turn = r() * 6.28;
+  for (let i = 0; i < nl; i++) {
+    let s0, bend, end, rr;
+    if (F.leader) {
+      const t = (i + r() * 0.6) / nl, a = turn + i * 2.4 + (r() - 0.5) * 0.5, y = y0 + (H * 0.88 - y0) * t, w = Math.max(0.5, ENV[F.env](Math.min(0.96, t * 0.94 + 0.03)) * Rw * (0.7 + r() * 0.22)), low = 1 - smoothstep(0, 0.4, t);
+      s0 = lean.clone().multiplyScalar(y / lean.y); end = new V3(s0.x + Math.cos(a) * w, Math.min(H * 0.96, Math.max(fl + 0.5, y + w * (F.rise - (F.sag + F.rise * 0.6) * low))), s0.z + Math.sin(a) * w); bend = s0.clone().lerp(end, 0.5); bend.y += w * 0.12; rr = R0 * 0.42 * (1 - t * 0.55);
+    } else {
+      const a = turn + (i / nl) * Math.PI * 2 + r() * 0.6, first = i === 0, top = i % 2 === 0, high = first ? 0.97 : top ? 0.84 + r() * 0.12 : (F.round ? 0.36 : F.steep ? 0.42 : 0.5) + r() * 0.25, w = first ? Rw * 0.12 : Rw * (F.steep ? (top ? 0.2 + r() * 0.25 : 0.6 + r() * 0.2) : top ? 0.3 + r() * 0.25 : 0.74 + r() * 0.18);
+      end = new V3(Math.cos(a) * w, y0 + (H - y0) * high, Math.sin(a) * w); s0 = lean.clone().multiplyScalar(1 - r() * 0.9 / y0); bend = new V3(end.x * (F.steep ? 0.6 : 0.28), y0 + (end.y - y0) * (F.steep ? 0.5 : 0.72), end.z * (F.steep ? 0.6 : 0.28)); rr = R0 * (first ? 0.8 : 0.62 - 0.05 * (i % 2));
+    }
+    const pts = [0, 0.25, 0.5, 0.75, 1].map((t) => quad3(s0, bend, end, t)), far = s0.distanceTo(end); pipe(o.mid && F.leader ? [pts[0], pts[4]] : o.mid ? [pts[0], pts[2], pts[4]] : F.leader ? [pts[0], pts[2], pts[4]] : pts, rr, 0.03, o.mid ? 3 : q > 0 ? 6 : F.leader ? 4 : 5, 0.3);
+    const ns = F.leader ? Math.max(1, Math.round(far * 0.55)) : Math.max(3, Math.round(6 * A.n));
+    for (let j = 0; j < ns; j++) {
+      const t = 0.3 + 0.62 * (j + r() * 0.5) / ns, p = quad3(s0, bend, end, t), d = quad3(s0, bend, end, Math.min(1, t + 0.05)).sub(p).setY(0).normalize(), h = ((i + j) % 2 ? 1 : -1) * (0.75 + r() * 0.5), out = d.applyAxisAngle(up, h), room = F.leader ? Math.max(0.9, far * (1 - t) * 0.9 + 0.5) : Math.max(1.4 * size, (Rw - Math.hypot(p.x, p.z)) * (0.75 + r() * 0.25)), e = p.clone().addScaledVector(out, Math.min(room, Rw * 0.55)); e.y = Math.min(H * 0.97, Math.max(fl + 0.6, p.y + room * ((F.steep ? 0.5 : 0.1) + r() * 0.35)));
+      const m = p.clone().lerp(e, 0.5); m.y += room * 0.1; if (!o.mid) pipe(q > 0 ? [p, m, e] : [p, e], Math.max(0.016, rr * 0.34), 0.015, 3, 0.5); hang.push([p, m, e, F.many * (room > 2.6 ? 1.25 : F.leader ? 0.8 : 1)]);
+    }
+    hang.push([pts[3], pts[3].clone().lerp(end, 0.5), end, F.many]); if (F.leader && far > 2.5) hang.push([pts[1], pts[2], pts[3], 1.6]);
+  }
+  if (F.leader) { const p = lean.clone().multiplyScalar(0.86); hang.push([p, p.clone().lerp(lean, 0.5), lean, F.many + 1]); }
+  // (every form has the same boughs in the same places, each branch's drawn from a seed of its own: the near forms fold them and add a few, the middle one leaves some out; so nothing moves where one form takes over from another)
+  const own = seedOf(r); let nth = 0;
+  hang.forEach(([p, m, e, many], at0) => {
+    const R = mulberry32(own + at0 * 7919), z = Math.max(1, Math.round(many)), all = z + (q ? Math.round(z * (q - 0.5) * 0.2) : 0);
+    for (let k = 0; k < all; k++) {
+      const u = R(), more = k >= z, t = more ? 0.35 + 0.6 * u : 0.25 + 0.75 * (k + 0.5) / z, at = quad3(p, m, e, t), d = e.clone().sub(p).setY(0); if (d.length() < 0.3) d.set(Math.cos(k * 2.4 + turn), 0, Math.sin(k * 2.4 + turn)); d.normalize().applyAxisAngle(up, k === z - 1 ? (R() - 0.5) * 0.5 : (k % 2 ? 1 : -1) * (0.5 + R() * 0.6)); d.y = R() * 0.55 - 0.12 + (F.steep ? 0.35 : 0); d.normalize();
+      const roll = (R() - 0.5) * 2, big = (0.75 + R() * 0.4) * size * (more ? 0.85 : 1), droop = 0.08 + R() * 0.34; if (!o.mid || nth++ % 3 !== 1) bough(b, L, F.kind, at, d, roll, big * (o.mid ? 1.18 : 1), droop, 0.55, fl, bend0, o.mid);
+    }
+  });
+  shaded(b, L, lin(...(o.tint || F.tint)), new V3(0, y0 + (H - y0) * 0.35, 0), F.thick);
+  return { geo: b.build(), H, R: Rw, sway: 0.28, small: !!o.sapling };
+}
+
+export const SPECIES = {
   // A deciduous tree of one of FORMS, at one of AGE, with detail q (0 Low .. 3 Ultra). The skeleton and the first leaf
   // clusters come from r and rd at every q, so a detailed model (Flora's near trees) is the same tree as the plain
   // one (farther, and the impostor's source) with more on it: twigs, an outer leaf layer and an inner one (rx)
   decid(r, o = {}, q = 0) {
-    const F = FORMS[o.form || 'maple'], A = AGE[o.sapling ? 's' : o.age || 'm'], rd = mulberry32(seedOf(r)), rx = mulberry32(seedOf(r));
+    if (WHOLE[o.form]) return whole(r, o, q);
+    const F = FORMS[o.form], A = AGE[o.sapling ? 's' : o.age || 'm'], rd = mulberry32(seedOf(r)), rx = mulberry32(seedOf(r));
     // o.clear: a street tree's clearance (share of H): crown base and every leaf at least that high, as the city prunes
     // them (NYC: 14 ft over the roadway, 8 over the pavement; the forms' own crown bases, and leaf clusters hanging a few m
     // under them, had foliage on the road and oaks' even under it: cars drove through the crowns)
@@ -440,7 +516,7 @@ export function plantsOf(id, only = null) {
   for (const gr of biome({ ...loc, id: bid, snowline: loc.flora ? loc.flora.snowline : loc.snowline, q: 3 })) for (let v = 0; v < gr.variants; v++) {
     const seed = seedOf(r), opts = gr.ages ? { ...gr.opts, age: gr.ages[v % gr.ages.length] } : gr.opts || {}, kind = kindOf(gr), name = `${id}_${kind}_${(seen[kind] = (seen[kind] || 0) + 1)}`;
     if (only && name !== only) continue;
-    const make = (o, q) => SPECIES[gr.sp](mulberry32(seed), o, q), plain = make(opts, 0), more = plain.rock ? [] : [1, 2, 3].map((q) => make(opts, q)), lean = LEAN_SP.has(gr.sp) ? make({ ...opts, lean: true }, 0) : null, palm = gr.sp === 'palm' ? make({ ...opts, mid: true }, 0) : null;
+    const make = (o, q) => SPECIES[gr.sp](mulberry32(seed), o, q), plain = make(opts, 0), more = plain.rock ? [] : [1, 2, 3].map((q) => make(opts, q)), lean = LEAN_SP.has(gr.sp) ? make({ ...opts, lean: true }, 0) : null, palm = OWN_MID(gr) ? make({ ...opts, mid: true }, 0) : null;
     fitH(gr.sp, plain, ...more, ...(lean ? [lean] : []), ...(palm ? [palm] : [])); const mid = plain.rock ? null : palm ? palm.geo : midOf((lean || plain).geo);
     const P = { at: gr.at, v, name, sp: gr.sp, age: opts.age || 'm', ...flat(plain), forms: { plain: plain.geo, ...(lean ? { lean: lean.geo } : {}), ...(mid ? { mid } : {}), ...Object.fromEntries(more.map((m, k) => [k + 1, m.geo])) } };
     out.push(swapped(P));
