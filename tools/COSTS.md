@@ -21,7 +21,10 @@ What was added to the game and what it takes of the tablet's frame rate, so that
 | the same | | Fifth Avenue, Brooklyn | 39.0 -> 35.1 | |
 | the same | | Steinway Street | 38.3 -> 35.0 | |
 | the same | | over the roofs | 36.0 -> 34.7 | |
+| the same, at Low | | Bleecker Street | 68 -> 66 | |
+| the same, at Low | | First Avenue | 64 -> 61 | |
+| the same, at Low | | Columbus Avenue | 79 -> 76 | |
 
-**The street look, part by part** (each left out in turn, 2026-12-31): worn ground 0.6 to 1.4 ms (`squares_low.mat`), dirt on the walls 0.6 ms (`facade_lean.mat`), holes in the ironwork nothing. The rest, 1 to 2 ms, is put down to the sills, air conditioners and stairs (`kern/cityRelief.h`) and not measured by itself. Not in these numbers: what stands on the sidewalks (trash bags, newspaper boxes, bicycles: `kern/people.h`), which the timing did not draw; the new shop insides; Low.
+**The street look, part by part** (each left out in turn, 2026-12-31): worn ground 0.6 to 1.4 ms (`squares_low.mat`), dirt on the walls 0.6 ms (`facade_lean.mat`), holes in the ironwork nothing. The rest, 1 to 2 ms, is put down to the sills, air conditioners and stairs (`kern/cityRelief.h`) and not measured by itself. What stands on the sidewalks (trash bags, newspaper boxes, bicycles: `kern/people.h`) is not in the rows above, taken with the game paused; with it running and all of it drawn: Bleecker Street 46.9 -> 40.8, First Avenue 40.9 -> 35.4, Columbus Avenue 50.0 -> 41.9, about 1 fps of it the sidewalks'. (To draw it for a test's camera, `crStep` in `kern/outing.h` has to be given that camera: it goes by the flight's own.)
 
 Costs that are not written here were not measured, or not found when this was started (2026-12-31).
