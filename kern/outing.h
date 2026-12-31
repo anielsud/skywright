@@ -240,7 +240,7 @@ EX(ogStand) int ogStand(Flying* F, int by) {
     bool found = false; double d; for (int j = 0; j < S.nStand && !found; j++) { const Waits& q = S.stands[j]; if (q.what != by - 5 || q.gone || q.stock == 2 || q.stock == 7) continue; at = {q.x, q.y, q.z}; /* (not every boat lies at a dock) */
       for (int a = 0; a < 32 && !found; a++) for (double r = 1; r < 25 && !found; r += 0.5) { const V3 p = at + V3{fsin(a * PI / 16) * r, 0, fcos(a * PI / 16) * r}; const At g = made::under(p.x, p.z, at.y + 2.5); if (g.type == T_WATER || ab(g.h - at.y) > 2) continue; if (S.standingBy({p.x, g.h, p.z}, unit(at - p), AT_HAND, false, d) == j && d > 0.8) { to = {p.x, g.h, p.z}; found = true; } } }
     if (!found) return -2; at.y = to.y; put(); }
-  if (by == 2 && F->left.d) { at = V(*(const Head*)F->left.d, x); to = at - V3{3.2, 0, 0}; put(); } if (by == 3) { to = at + V3{90, 0, 0}; put(); } return S.nP;
+  if (by == 2 && F->left.d) { at = V(*(const Head*)F->left.d, x); to = at - V3{3.2, 0, 0}; put(); } if (by == 3 || by >= 100) { to = at + V3{by == 3 ? 90. : by, 0, 0}; put(); } return S.nP;
 }
 EX(ogStands) const double* ogStands(Flying* F, int k) { return stSay(F->out.street, k); } // (tests: what stands about, standing.h)
 EX(ogOther) double* ogOther(Flying* F) { return F->left.d ? &((game::Head*)F->left.d)->xx : 0; } // (tests: where the other one of yours is)

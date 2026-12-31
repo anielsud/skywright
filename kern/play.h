@@ -29,11 +29,11 @@ struct Play {
   struct Voice { double n, rpm, spool, idle, top, bite, vmax, ab, burning, dmg, blades, load, tail, x, y, z; } voice[KINDS];
   // what a part is, beside flight.h's: its engine's voice (engines.h EV_*; -1: none) and blades; its smoke (1 a trail, 2 a water cannon), where and what colour; whether it's glass, or a wing with a tip; light: a wing, a tail, a wheel...: it hits with its own weight, not the vehicle's (wreck.h impact)
   struct Fact { double sound, blades, smoke, glass, wing, skid, light, sx, sy, sz, r, g, b; }; Row<Fact> fact; i32 anyEngine;
-  struct Bit { Piece P; V3* hull; i32 n; u32 id; double burning, smoking, age, mass; }; static_assert(sizeof(void*) > 4 || (sizeof(Bit) == 176 && __builtin_offsetof(Bit, age) == 160)); /* (src/playK.js pieces reads them; id: which one it is to the vehicle it came off: vessel.h) */ Row<Bit> bits; static constexpr int MOST = 40;
+  struct Bit { Piece P; V3* hull; i32 n; u32 id; double burning, smoking, age, mass; }; static_assert(sizeof(void*) > 4 || (sizeof(Bit) == 192 && __builtin_offsetof(Bit, age) == 176)); /* (src/playK.js pieces reads them; id: which one it is to the vehicle it came off: vessel.h) */ Row<Bit> bits; static constexpr int MOST = 40;
   // ---- the flight's own
   double slow, lastSlow, lastHit, scrapeT, scrape, idleT, pens, endT, hdg, wasG; i32 heights, glowed, musicHigh, clamp, begun, over; double mended; /* (parts lost by the last repair: whole again) */ V3 cx; Qt cq; double spin[64];
-  // alone: s since whoever flew it jumped out in the air (0: they didn't, or it has come down); kept: the throttle they left it at; away: 0..1, how far off from you it is, on foot (what happens to it there shakes nothing); bring: it is to be put somewhere (1; 2: there again), whole: x, z, heading, on its tail
-  double alone, kept, away; struct Bring { double on, x, z, way, tail; } bring;
+  // alone: s since whoever flew it jumped out in the air (0: they didn't, or it has come down); kept: the throttle they left it at; away: 0..1, how far off from you it is, on foot (what happens to it there shakes nothing); bring: it is to be put somewhere, whole (1; 2: let go there): here, if there is room for it (near_: 1 there may be, 2 there was: so it stands), else at x, z; the heading, on its tail
+  double alone, kept, away; struct Bring { double on, x, z, way, tail, near_; V3 here; double turn; Qt q; } bring;
   double gurgle, fizz, froth; Fx* fx; Parks *stunts, *water; Street* street; Vessel* own; double id, waterT, waterNear;
   void begin(bool running, double t) { out.t = t; out.scale = 1; out.on = running; lastSlow = lastHit = waterT = -1e9; endT = mended = bring.on = 0; out.tOff = __builtin_nan(""); over = 0; }
   void slowed(double s, double after) { if (away < 0.5 && out.t - lastSlow > after) { slow = s; lastSlow = out.t; } }
@@ -122,7 +122,7 @@ struct Play {
         case V_DETACH: { // (its middle, how fast it goes: flight.h detach)
           const V3 c = get(e.a + 24), u = get(e.a + 27); bool glass = false; for (int j = 0; j < (int)e.a[2]; j++) glass |= fact.p[FL.OFF[(int)e.a[1] + j]].glass != 0;
           sound(S_CRACK, 1, c); if (glass) sound(S_GLASS, 1, c); shake(1.2); fx->sparks(c, v, 25); fx->smoke.add(c.x, c.y, c.z, 0, 1, 0, 3, 2, 10, 0.3, 0.3, 0.3, 0.6, 0.6, -0.3); if (len(u) > 12) slowed(2.2, 8);
-          const double P[16] = {c.x, c.y, c.z, u.x, u.y, u.z, 0, 0, 0, 1, e.a[30], e.a[31], e.a[32], hi(5, e.a[33]), e.a[37], 0}; piece(P, FL.BITS + (int)e.a[35], (int)e.a[36], e.a[34], bit); break;
+          const double P[18] = {c.x, c.y, c.z, u.x, u.y, u.z, 0, 0, 0, 1, e.a[30], e.a[31], e.a[32], hi(5, e.a[33]), e.a[37], 0, e.a[38], e.a[39]}; piece(P, FL.BITS + (int)e.a[35], (int)e.a[36], e.a[34], bit); break;
         }
         case V_WRECK: out.shock += 1.2 * (1 - away); if (s > 25 || anyEngine) { fx->explode(p, lo(2, 0.6 + s / 50)); sound(S_BOOM, 1, p); } else sound(S_IMPACT, 2, p); shake(2); if (away < 0.5) { slow = 2.5; lastSlow = out.t; } break;
         case P_OVER: slowed(1.8, 4); break; case P_MEGA: slowed(1.3, 4); break;
@@ -152,15 +152,29 @@ struct Play {
   void lie() {
     if (own) for (Vessel* S = own->all->first; S; S = S->next) { if (!S->nOff) continue; for (int k = 0; k < S->nTop; k++) { Vessel::Off& o = S->off[k]; if (!o.piece) continue; for (int i = 0; i < bits.n; i++) if (const Piece& P = bits.p[i].P; bits.p[i].id == o.piece) { o.x = {P.x, P.y, P.z}; o.q = {P.qx, P.qy, P.qz, P.qw}; break; } } S->lie(); }
   }
+  static bool solid(V3 p) { Found f; const int w = HITS.at(p, true, f); if (w == H_BUILDING) return !HITS.open(f.k, p); if (w) return true; Hit t; return FL.EN.shapes && WLD.nsh && surfPoint(p, t) && t.t > .1; }
   // your vehicle as new again: the pieces whose every part went back on, gone -> how many parts came back
   int repair(Vehicle& A) { mended = A.h.sLost;
-    const auto down = [&] { Found f; made::setDown(A, [&](V3 p) { const int w = HITS.at(p, true, f); if (w == H_BUILDING) return !HITS.open(f.k, p); if (w) return true; Hit t; return FL.EN.shapes && WLD.nsh && surfPoint(p, t) && t.t > .1; }); };
+    const auto down = [&] { made::setDown(A, solid); };
     if (!own) { const int n = made::mend(A); down(); return n; } bool was[MOST]; for (int k = 0; k < bits.n; k++) was[k] = own->holds(bits.p[k].id); const int n = own->repair(A); down(); own->place(); for (int k = bits.n; k-- > 0;) if (was[k] && !own->holds(bits.p[k].id)) drop(k); return n;
   }
-  // brought to you, whatever became of it: whole, on the ground at bring's place, its engines off
+  // room for it, whole, by `here`: within 60 m (on its tail it stands level, whatever the slope) -> whether there was
+  bool room(Vehicle& A) {
+    const V3 at = bring.here; Vec<int> by = {}; if (street) for (int k = 0; k < street->nP; k++) if (hyp2(street->P[k].x - at.x, street->P[k].z - at.z) < 75 + A.h.radius) by.push(k); // (the parked cars, and what else stands about: not onto those either)
+    const auto solid = [&](V3 p) {
+      if (Play::solid(p)) return true; if (!street) return false; for (int i = 0; i < by.n; i++) if (street->off(street->P[by.p[i]], p) < 1) return true; const double* L = street->left; if (L[3] > 0 && hyp2(p.x - L[0], p.z - L[2]) < L[3] && ab(p.y - L[1]) < L[3]) return true;
+      for (int i = 0; i < street->nStand; i++) { const Waits& q = street->stands[i]; if (!q.gone && hyp2(p.x - q.x, p.z - q.z) < hi(q.hx, q.hz) && ab(p.y - q.y) < 4) return true; } return false;
+    };
+    if (bring.tail == 0) { made::spawn(A, at.x, at.z, bring.turn, 0, false, 0, 0, at.y); return made::setDown(A, solid, 15); }
+    for (int k = 0; k <= 120; k++) { const double a = (k - 1) % 8 * (PI / 4), r = k ? 4. * ((k - 1) / 8 + 1) : 0; made::spawn(A, at.x + fcos(a) * r, at.z + fsin(a) * r, bring.turn, bring.tail, false, 0, 0, at.y); const Flight F(A); if (envGround(F.x.x, F.x.z, at.y).type == T_WATER) continue; bool clear = true; for (int i = 0; i < A.nh && clear; i++) clear = !solid(F.at(A.H[i]) + V3{0, .05, 0}); if (clear) return true; }
+    return false;
+  }
+  // brought to you, whatever became of it: whole, on the ground where you stand or at bring's other place, its engines off
   void brought(Vehicle& A) {
     Head& h = A.h; if (bring.on == 1) { h.dead = h.wrecked = 0; repair(A); while (bits.n && !own) drop(bits.n - 1); out.on = out.hold = alone = clamp = 0; slow = 0; out.scale = 1; ev(Q_ENGINEOFF); }
-    made::spawn(A, bring.x, bring.z, bring.way, bring.tail, false, 0, 0); h.throttle = h.rev = h.airTimeNow = 0; for (int k = 0; k < A.nw; k++) A.Wh[k].comp = A.Wh[k].contact = 0; bring.on = bring.on == 2 ? 0 : 3; /* (1: asked for; 3: held there, put down anew each frame, till the ground round it is in; 2: let go: step.h SET_) */
+    if (bring.near_ == 1) { bring.near_ = room(A) ? 2 : 0; bring.here = V(h, x); bring.q = {h.qx, h.qy, h.qz, h.qw}; }
+    if (bring.near_ != 0) { Flight F(A); F.x = bring.here; F.q = bring.q; F.v = F.w = F.wW = {0, 0, 0}; } else made::spawn(A, bring.x, bring.z, bring.way, bring.tail, false, 0, 0);
+    h.throttle = h.rev = h.airTimeNow = 0; for (int k = 0; k < A.nw; k++) A.Wh[k].comp = A.Wh[k].contact = 0; bring.on = bring.on == 2 ? 0 : 3; /* (1: asked for; 3: held there, put down anew each frame, till the ground round it is in; 2: let go: step.h SET_) */
   }
   // the biggest of them, for the camera when nothing else is left (-1: none)
   int biggest() const { int b = -1; for (int k = 0; k < bits.n; k++) if (b < 0 || bits.p[k].P.mass > bits.p[b].P.mass) b = k; return b; }

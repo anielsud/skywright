@@ -19,7 +19,7 @@ const engSound = (e) => (e.type === 'rotor' ? 'rotor' : e.sound);
 export const engineKinds = (ac) => [...new Set(ac.parts.filter((p) => p.alive && p.engine && engSound(p.engine)).map((p) => engSound(p.engine)))];
 // a sound: which, how loud, where (none: anywhere), and a footstep's softness (kern/afoot.h)
 export const soundOf = (a) => { const at = a[2] === a[2] ? new THREE.Vector3(a[2], a[3], a[4]) : null; if (SOUNDS[a[0]] === 'step') at.ground = a[5]; return [SOUNDS[a[0]], a[1], at]; };
-const STALLWARN = 1, METRIC = 2, ALL = 208, SOUND_IN = 25, SLOW = 1, MID = 2, HIDDEN = 4, OUT = 18;
+const STALLWARN = 1, METRIC = 2, ALL = 208, SOUND_IN = 26, SLOW = 1, MID = 2, HIDDEN = 4, OUT = 18;
 
 // a whole frame of the flight: f(E, its block, its counts, a number of its own) -> what happened
 const frame = (ac, env, f) => { const was = ASK.env, K = into(env, true); handIn(ac, env); let n; try { n = f(K.E, ...blockAt(ac), kidOf(ac)); } finally { ASK.env = was; handOut(ac); } return happenings(K, n); };export class PlayPart extends PlayK {
@@ -114,7 +114,7 @@ export class SoundsPart extends Sounds {
     if (!this.now()) return; const E = this.E, p = cam.position, q = cam.quaternion, I = new Float64Array(E.memory.buffer, E.sndIn(this.M) >>> 0, SOUND_IN);
     const x = q.x, Y = q.y, z = q.z, w = q.w, loc = SPACES.indexOf(s.loc);
     I.set([p.x, p.y, p.z, -2 * (x * z + w * Y), -2 * (Y * z - w * x), 2 * (x * x + Y * Y) - 1, 2 * (x * Y - w * z), 1 - 2 * (x * x + z * z), 2 * (Y * z + w * x), // (its way and up: the quaternion's -z and y)
-      +!!s.cockpit, s.airspeed, +!!s.stall, s.rain, loc < 0 ? 0 : loc, +!!s.night, +!!s.day, s.g, s.at.x, s.at.y, s.at.z, +!!s.gone, +!!s.mission, s.fwd.x, s.fwd.y, s.fwd.z]);
+      +!!s.cockpit, s.airspeed, +!!s.stall, s.rain, loc < 0 ? 0 : loc, +!!s.night, +!!s.day, s.g, s.at.x, s.at.y, s.at.z, +!!s.gone, +!!s.mission, s.fwd.x, s.fwd.y, s.fwd.z, s.under || 0]);
     E.sndFrame(this.M, play.p);
     if (this.hears) { HearsPart.prototype.update.call(this.hears, p, s.dt, s.players, s.cockpit, E.sndClips(this.M)); E.sndWorld(this.M, this.hears.S.p); }
   }

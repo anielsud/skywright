@@ -22,8 +22,8 @@ export const airDensity = (h) => noWorld().E.airAt(h, 0), speedOfSound = (h) => 
 // What came off a vehicle, all in one piece, as it was then: kern/play.h moves it from there, and its parts, still drawn as the vehicle's own, lie on it (kern/vessel.h, which knows it by its number).
 export class Debris {
   // hull: its points about its middle, three numbers each; radius: how far they reach
-  constructor(vessel, id, parts, x, v, wW, mass, hull, radius, burning, name) {
-    this.vessel = vessel; this.id = id; this.parts = parts; this.x = x; this.v = v; this.wW = wW; this.q = new THREE.Quaternion(); this.mass = Math.max(5, mass); this.hull = hull; this.radius = radius; this.sleep = 0; this.burning = burning; this.name = name;
+  constructor(vessel, id, parts, x, v, wW, mass, hull, radius, burning, name, air = 0, leak = 0) {
+    this.vessel = vessel; this.id = id; this.parts = parts; this.x = x; this.v = v; this.wW = wW; this.q = new THREE.Quaternion(); this.mass = Math.max(5, mass); this.hull = hull; this.radius = radius; this.sleep = 0; this.burning = burning; this.name = name; this.air = air; this.leak = leak;
   }
   // gone from the world, its parts with it
   drop() { const S = this.vessel; if (S.p) S.E.vsLost(S.p, this.id); }
@@ -144,7 +144,7 @@ export class Aircraft {
   detach(L, why, a, hull) {
     const at = (i) => new THREE.Vector3(a[i], a[i + 1], a[i + 2]), X = at(3), Q = new THREE.Quaternion(a[6], a[7], a[8], a[9]), com = at(16), names = L.map((k) => this.parts[k].name), c = at(24), v = at(27);
     this.root.quaternion.copy(Q); this.root.position.copy(com).negate().applyQuaternion(Q).add(X); this.root.updateMatrixWorld(true); // (the vehicle where it was: its parts keep their places in the world)
-    const S = this.vessel, deb = new Debris(S, S.E.vsPiece(S.p, L[0]) >>> 0, L.map((k) => this.parts[k].i), c, v, at(30), a[33], hull, a[37], a[34], names[0]);
+    const S = this.vessel, deb = new Debris(S, S.E.vsPiece(S.p, L[0]) >>> 0, L.map((k) => this.parts[k].i), c, v, at(30), a[33], hull, a[37], a[34], names[0], a[38], a[39]);
     const how = FK.CAUSE[a[19]], cause = !how ? null : how === 'wall' ? { why: how, impact: a[20], thr: a[21] } : how === 'building' || how === 'tree' ? { why: how, impact: a[20] } : how === 'bird' ? { why: how } : how === 'overload' ? { why: how, g: a[20] } : how === 'scrape' ? { why: how, impact: a[20] } : { why: how, impact: a[20], [how === 'hit' ? 'thr' : 'limit']: a[21], surf: SURF[a[22]], stunt: !!a[23] };
     this.emit('debris', { debris: deb, why, names, ids: L.map((k) => this.parts[k].p.id), pos: c.clone(), speed: v.length(), cause });
     if (why !== 'wreck') { this.emit('msg', { text: `${names[0]} ${why === 'gear' ? 'snapped off' : 'broke off'}!`, bad: true }); this.onBreak?.(this.parts[L[0]].i); } this.built?.follow(); // (onBreak: the other players told, net.js)
