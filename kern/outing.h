@@ -9,6 +9,7 @@
 #include "starts.h"
 #include "placeWhole.h"
 #include "ladder.h"
+#include "roadcar.h"
 #include "screen.h"
 namespace game { namespace outing {
 struct Facts { double voice, blades, smoke, glass, wing, skid, light; V3 tip, dir; double seat; }; // (play.h Play::Fact's, but for the smoke's place and colour, which go by the design; tip, dir: a fireboat's cannon; seat: where someone gets out from beside: 1 a cockpit, 2 a car's body, 3 a fuselage: afoot.h outOf)
@@ -62,15 +63,50 @@ static bool street(const Making& W, Spot& s, double k) {
 static bool lane(Spot& s) { if (!s.road || s.found) return false; double o[6]; if (!ways::start(s.x, s.z, o, s.sees ? s.to : 0)) return false; s.found = true; s.x = o[0]; s.over = o[1]; s.z = o[2]; s.fwd = {o[3], 0, o[4]}; return true; }
 static const char* const STARTS[] = {"runway", "air", "water", "approach", "pad", "park", "road", "evel", "marina", "waterpark"}; // (starts.h's, in its order: src/startChoice.js IDS)
 
-struct Flying {
-  OnePlace* home; Sortie* S; i32* n; double* d; Fx* fx; Play* play; Eye* eye; Perch* rig; Whole* round; Afoot* afoot; Sight* sight; Caller* caller; Heard* hears; Race* race; Approach* landing; Going* going; Picture* pic; i32* seats; abroad::Abroad out; int start, kind, strip; double t, stall; V3 from; Spot at; double wings, deck; bool tail, spins; /* (deck: the launch pad's, NaN: it doesn't start there) */ // (strip, stall: the runway it begins at and its stalling speed, for what the page is told: records.h)
+// what goes with a vehicle: the flight has it for the one you are in, and for the other one of yours, left standing (run.h TAKE, SWAP). lent: a street's car, of that kind and colour; parts: how many its design has; awake: how long its wheels and propellers still have to come to rest; wish: the seat chosen in it
+struct Flown { i32* n; double* d; Play* play; Whole* round; Afoot* afoot; Caller* caller; Going* going; i32* seats; int kind, parts, type, colour; bool lent; double stall, awake, wish; };
+struct Flying : Flown {
+  OnePlace* home; Sortie* S; Fx* fx; Eye* eye; Perch* rig; Sight* sight; Heard* hears; Race* race; Approach* landing; Picture* pic; abroad::Abroad out; Flown left, spare; int start, strip, real; double t; V3 from; Spot at; double wings, deck; bool tail, spins, onward; /* (onward: it is the one you were in) */ /* (left: the other one, none: its d is 0; spare: while one is being taken, the one that stops being yours) */ /* (deck: the launch pad's, NaN: it doesn't start there) */ // (strip, stall: the runway it begins at and its stalling speed, for what the page is told: records.h)
+
+  // ---- what each vehicle of yours needs made
+  // its own numbers, of the design P, L: what that looks like -> which part of the design each of its parts is (in the arena)
+  const i32* body(const bench::Part* P, int nP, const bench::Look& L) {
+    const made::Made* M = made::made(P, nP, real); const int np = M->n[0], all = 32 + M->rows * 8; char* b = (char*)halloc((u32)all); memcpy(b, M->n, 24); memset(b + 24, 0, 8); memcpy(b + 32, M->d, (u32)M->rows * 8); n = (i32*)b; d = (double*)(b + 32); vehicleAt(d, n).h.oWave = sited(theMaking().data->id, "marina", "waves", 0.06); /* (the swell boats ride) */
+    const i32* row = (const i32*)(M->d + M->rows); kind = starts::kind(L.boat != 0, L.car != 0, L.bike != 0, L.heli != 0, L.rocket != 0, L.vertical != 0, L.wingArea); parts = nP; stall = L.stall; wish = -1; seats = (i32*)halloc((u32)np * 4 + 4); seats[np] = 0; for (int k = 0; k < np; k++) seats[k] = (i32)KIT.of[P[row[k]].id].seat; return row;
+  }
+  void air() { const Head& h = *(const Head*)d; double o[4]; sonicSize(d, n, h.radius, o); round = rdNew(); round->with[Whole::SONIC] = sonicNew(fx, o[0], o[1], o[2], o[3], h.mach); } // (what it does to the air round it, and the frame it all goes through)
+  Going& steps(const bench::Part* P, const i32* row, int np) { double* number = anew<double>(np + 1); for (int k = 0; k < np; k++) number[k] = row[k]; static double ids = 0; going = spNew(S, round, d, n, ++ids, number, np); going->with[Going::RIG] = rig; texts(P, row, np); return *going; }
+  void named(const bench::Part* P) const { char* t = S->names; int room = (int)sizeof S->names - 2; for (int k = 0; k < n[0]; k++) { const char* q = nth(KIT.names, P[(int)going->number[k]].id); const int m = border::Border::len(q) + 1; if (m > room) break; memcpy(t, q, (u32)m); t += m; room -= m; } *t = t[1] = 0; } // (its parts, for what is said of them)
+
+  // ---- into another vehicle (run.h TAKE, SWAP; on the website src/making.js take, swap)
+  // the i-th parked car: gone from the street, a vehicle there, and the one you are in. false: it can't be. Then its figure, and took(): whether that could be made
+  bool take(int i, Row<bench::Part>& P) {
+    const double* c = rcTake(out.street, i); if (!c) { no("nobody can get into that"); return false; } const V3 x = get(c + 1); const double yaw = c[4]; const int what = (int)c[0], paint = (int)c[5]; const char* name = rcNames(what); P.n = 0;
+    for (int r = 0; r < roadcar::ROWS; r++) { // (src/roadCar.js carDesign)
+      const roadcar::Row& q = ((const roadcar::Row*)(c + 6))[r]; char id[40]; int m = 0; const char* const L[3] = {q.what == 0 ? "fus_" : "c_", name, q.what == 2 ? "_steer" : ""}; for (const char* s : L) while (*s && m < 39) id[m++] = *s++; id[m] = 0; int at = -1; for (int j = 0; j < KIT.n && at < 0; j++) if (called(nth(KIT.ids, j), id)) at = j;
+      if (at < 0) { rcBack(out.street); no("the parts' file has no ", id); return false; } bench::Part p = {}; p.id = at; p.mirror = q.mirror != 0; p.colour = paint; p.parent = r ? 0 : -1; p.at = {q.x, q.y, q.z}; p.q = {0, 0, 0, 1}; p.size = {1, 1, 1}; p.power = p.burn = __builtin_nan(""); P.push(p); }
+    rnLeave(S); rested(); onward = lent; spare = lent ? (Flown&)*this : left; const Flown was = *this; if (!lent) left = was; (Flown&)*this = {}; lent = true; type = what; colour = paint;
+    AtHome y; const bench::Look L = *bench::look(P.p, P.n, false); const i32* r = body(P.p, P.n, L); const int np = n[0]; i32* own = (i32*)halloc((u32)np * 4 + 4); memcpy(own, r, (u32)np * 4); /* (what follows takes the arena) */
+    { Vehicle A = vehicleAt(d, n); FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; made::spawn(A, x.x, x.z, yaw, 0, false, 0, 0, x.y); } air(); const bool smokes = facts(P.p, own, np, false); play->out.t = was.play->out.t; play->out.tOff = was.play->out.tOff; /* (the flight's own clock goes on) */
+    static const int SAME[] = {Whole::FX, Whole::EYE, Whole::SIGHT, Whole::WEATHER, Whole::WRECK, Whole::STREET, Whole::MOVERS, Whole::NAV_HELI, Whole::NAV_PLANE, Whole::PAD, Whole::RACE, Whole::APPROACH}, ALIKE[] = {Going::READ, Going::LAMPS, Going::HEARD, Going::TOWN}, SAID[] = {Going::TRACK, Going::RUNWAY}; for (int k : SAME) round->with[k] = was.round->with[k]; round->with[Whole::PLAY] = play; round->in = was.round->in;
+    play->stunts = was.play->stunts; play->water = was.play->water; play->street = was.play->street; afoot = rdAfoot(); rdGoes(afoot, was.afoot->you, was.afoot->down, was.afoot->crowd, seats); round->with[Whole::AFOOT] = afoot;
+    Going &G = steps(P.p, own, np), &O = *was.going; hfree(own); for (int k : ALIKE) G.with[k] = O.with[k]; for (int k : SAID) if (O.text[k]) spText(&G, k, O.text[k], border::Border::len(O.text[k])); G.smokes = smokes; G.spawn = O.spawn; G.rwyH = O.rwyH; G.north = O.north; G.place = O.place; G.ctl = 1; G.shut = 0; G.fov = O.fov; G.t = O.t; return true;
+  }
+  // the car taken has its figure (the ones that show are the host's to turn over), or could not have one: then all is as it was. The one before it is an ordinary parked car again
+  void took(bool ok, const bench::Part* P) {
+    if (!ok) { ended(*this); if (onward) (Flown&)*this = spare; else { (Flown&)*this = left; left = spare; } spare = {}; rcBack(out.street); on(); return; }
+    if (spare.d) { rcPut(out.street, spare.type, spare.colour, spare.d, spare.n); ended(spare); } spare = {}; named(P); left.awake = 8; on();
+  }
+  // into the other one of yours
+  bool swap(const bench::Part* own, const bench::Part* taken) { if (!left.d) return false; rnLeave(S); rested(); const Flown was = *this; (Flown&)*this = left; left = was; left.awake = 8; play->out.t = was.play->out.t; play->out.tOff = was.play->out.tOff; round->in = was.round->in; afoot->you = was.afoot->you; named(lent ? taken : own); on(); return true; }
+  void rested() { wish = rig->wish; } // (the seat you had there)
+  void on() { spOn(going); rig->wish = wish; rdLeft(afoot, left.d, left.n, left.going ? left.going->id : 0); }
+  void ended(Flown& f) { if (f.round) { if (Sonic* Z = (Sonic*)f.round->with[Whole::SONIC]) sonicEnd(fx, Z); } if (f.going) spEnd(f.going); if (f.play) plEnd(f.play); if (f.round) rdEnd(f.round); hfree(f.caller); hfree(f.afoot); hfree(f.seats); hfree(f.n); f = {}; }
 
   // P: the design, n of them; upright: it stands on its tail. In the place it is to fly in. false: it can't (why)
   bool begin(Sortie* s, RoState* read, const bench::Part* P, int nP, bool upright, const Words& w) {
-    using namespace starts; if (!KIT.n) { no("the parts' file is not in"); return false; } S = s; home = thePlace; Making& W = theMaking(); static const char* const REAL[] = {"arcade", "pilot", "sim"}; const int real = among(w.real, REAL, 3, 1);
-    int np; { AtHome x; const made::Made* M = made::made(P, nP, real); np = M->n[0]; const int all = 32 + M->rows * 8; char* b = (char*)halloc((u32)all); memcpy(b, M->n, 24); memset(b + 24, 0, 8); memcpy(b + 32, M->d, (u32)M->rows * 8); n = (i32*)b; d = (double*)(b + 32);
-      const i32* row = (const i32*)(M->d + M->rows); const bench::Look& L = *bench::look(P, nP, upright); Vehicle A = vehicleAt(d, n); Head& h = A.h; h.oWave = sited(W.data->id, "marina", "waves", 0.06); /* (the swell boats ride) */
-      kind = starts::kind(L.boat != 0, L.car != 0, L.bike != 0, L.heli != 0, L.rocket != 0, L.vertical != 0, L.wingArea); seats = (i32*)halloc((u32)np * 4 + 4); seats[np] = 0; for (int k = 0; k < np; k++) seats[k] = (i32)KIT.of[P[row[k]].id].seat;
+    using namespace starts; if (!KIT.n) { no("the parts' file is not in"); return false; } S = s; home = thePlace; Making& W = theMaking(); static const char* const REAL[] = {"arcade", "pilot", "sim"}; real = among(w.real, REAL, 3, 1);
+    { AtHome x; const bench::Look L = *bench::look(P, nP, upright); const i32* row = body(P, nP, L); const int np = n[0]; Vehicle A = vehicleAt(d, n); Head& h = A.h;
       // where: the start asked for, as this vehicle gets it here
       bool stands = false; for (int k = 0; k < np; k++) { const bench::Fact& f = *bench::factOf(P[row[k]].id); stands |= f.gear != 0 && (f.floats == 0 || f.skid != 0); }
       const bool car = L.car != 0 && L.heli == 0, afloat = L.boat != 0 || L.floats != 0 || called(w.start, "water"); at = {}; at.slot = (int)clampd(w.slot, 0, 15); starts::Place here = {}; double sea[3] = {}, river[3] = {}; int wet = 0; const Built* B = W.built;
@@ -78,7 +114,7 @@ struct Flying {
       whole::Site site = {}; here.site = whole::siteOf(W, L.heli != 0, L.boat != 0, site); here.afloat = site.afloat; Peers* others = together(); here.busy = others && here.site && others->near(site.x, site.z, site.r + 10, site.y, 40, false); /* (src/making.js siteBusy) */ if (B && B->launch) { const Launch& L = *B->launch; here.padOK = !(others && others->near(L.x, L.z, 30, L.top + 3, 40, true)); } /* (someone on it, or just over it: src/making.js padBusy) */ deck = __builtin_nan(""); const sites::Park* wetPark = B && B->park[2].there ? &B->park[2] : 0; here.wpark = wetPark != 0;
       const int land = among(w.land, STARTS, 10, PARK); const sites::Park* lot = 0; Spot on = {}; if (car) { if (land == ROAD) here.park = street(W, on, w.sight); else { lot = B && land == EVEL && B->park[1].there ? &B->park[1] : B && B->park[0].there ? &B->park[0] : 0; here.park = lot != 0; } }
       const Choice c = choose({L.car != 0, L.boat != 0, L.heli != 0, L.vertical != 0, L.floats != 0, L.wingArea, stands, h.hasEngine != 0}, {among(w.start, STARTS, 10, RUNWAY), land, among(w.boat, STARTS, 10, MARINA), called(w.mode, "landing")}, here);
-      strip = (int)w.rwy == 1 ? 1 : 0; if (others) { for (int k = 0; k < 2; k++) others->rwy[k] = W.strip[k].x; strip = others->runway(2, W.strip[0].len / 2 + 300, W.data->spot.rwyH + 25); } /* (in a session: the one with the fewest pilots on it) */ stall = L.stall; const Making::Strip& Y = W.strip[strip]; FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; Seated put_ = {}; start = c.start; const int slot = at.slot; at.spawn = c.spawn; at.site = c.site ? site.name : 0;
+      strip = (int)w.rwy == 1 ? 1 : 0; if (others) { for (int k = 0; k < 2; k++) others->rwy[k] = W.strip[k].x; strip = others->runway(2, W.strip[0].len / 2 + 300, W.data->spot.rwyH + 25); } /* (in a session: the one with the fewest pilots on it) */ const Making::Strip& Y = W.strip[strip]; FL.EN = {}; FL.EN.shapes = WLD.nsh != 0; Seated put_ = {}; start = c.start; const int slot = at.slot; at.spawn = c.spawn; at.site = c.site ? site.name : 0;
       if (c.spawn == SPAWN_WATERPARK) { const V3 q = waits(*wetPark, WATERPARK, slot); at.x = q.x; at.z = q.z; at.heading = facing(*wetPark); }
       else if (c.spawn == SPAWN_AFLOAT || c.spawn == SPAWN_STAND) { at.x = site.x; at.z = site.z; at.heading = site.heading; at.over = site.y; if (site.afloat) { const V3 q = site.beside(slot); at.x = q.x; at.z = q.z; } }
       else if (c.spawn == SPAWN_WATER) { at.x = sea[0]; at.z = sea[1]; at.heading = sea[2]; }
@@ -87,16 +123,15 @@ struct Flying {
       border::game::Controls& C = *border::controlsOf(*S->B); const int ctl = (L.car != 0 || L.boat != 0) && L.heli == 0 ? 1 : L.rocket != 0 ? 2 : 0; C.setVehicle(ctl); C.setThrottle(put_.throttle); C.look.yaw = C.look.pitch = 0; C.look.dist = 1; from = V(h, x);
 
       // what it runs into and leaves behind, in the World's own memory
-      goTo(home); fx = fxNew(3000, 1500); { double o[4]; sonicSize(d, n, h.radius, o); Sonic* Z = sonicNew(fx, o[0], o[1], o[2], o[3], h.mach); round = rdNew(); round->with[Whole::SONIC] = Z; } if (h.isRocket != 0) rushNew(fx); if (h.isBoat != 0) wakeNew(fx, d, n);
+      goTo(home); fx = fxNew(3000, 1500); air(); if (h.isRocket != 0) rushNew(fx); if (h.isBoat != 0) wakeNew(fx, d, n);
       const bool running = start == AIR || start == APPROACH, smokes = facts(P, row, np, running); if (kind <= 2) { caller = (Caller*)halloc(sizeof(Caller)); memset((void*)caller, 0, sizeof *caller); coNew(caller, kind, d, n, L.stall - L.stall == 0 ? hi(18, L.stall * 1.15) : INF); }
       if (called(w.mode, "rings")) { race = (Race*)halloc(sizeof(Race)); race->begin(W.data->spot.seed, W.data->spot.cloudBase, real, h.radius); } else if (called(w.mode, "landing")) { landing = (Approach*)halloc(sizeof(Approach)); landing->begin(put_.plan.s != 0 ? put_.plan.s : 1, Y.x); }
       eye = rigNew(); sight = (Sight*)halloc(sizeof(Sight)); memset((void*)sight, 0, sizeof *sight); pic = pcNew(); void** R = round->with; R[Whole::PLAY] = play; R[Whole::FX] = fx; R[Whole::EYE] = eye; R[Whole::SIGHT] = sight; R[Whole::WEATHER] = W.wx; R[Whole::WRECK] = W.wreck; R[Whole::CALLER] = caller; R[Whole::RACE] = race; R[Whole::APPROACH] = landing;
 
       // the step's, the session's
-      AtHome y; afoot = rdAfoot(); rdGoes(afoot, 0, 0, 0, seats); R[Whole::AFOOT] = afoot; rig = spPerch(); double* number = anew<double>(np + 1); for (int k = 0; k < np; k++) number[k] = row[k]; static double ids = 0; Going& G = *(going = spNew(S, round, d, n, ++ids, number, np)); G.with[Going::RIG] = rig; G.with[Going::READ] = read; texts(P, row, np);
+      AtHome y; afoot = rdAfoot(); rdGoes(afoot, 0, 0, 0, seats); R[Whole::AFOOT] = afoot; rig = spPerch(); Going& G = steps(P, row, np); G.with[Going::READ] = read;
       G.smokes = smokes; G.spawn = G.rwyH = W.data->spot.rwyH; G.north = W.data->spot.north; static const char* const SPACES[] = {"open", "alpine", "canyon", "islands"}; G.place = among(W.data->id, SPACES, 4, 0); G.ctl = ctl; G.shut = 0; G.fov = 60;
-      if (landing) { const char* name = landing->end > 0 ? Y.name : Y.back; spText(&G, Going::RUNWAY, name, border::Border::len(name)); } cannons(P, row, np);
-      { AtHome z; char* t = S->names; int left = (int)sizeof S->names - 2; for (int k = 0; k < np; k++) { const char* q = nth(KIT.names, P[row[k]].id); const int m = border::Border::len(q) + 1; if (m > left) break; memcpy(t, q, (u32)m); t += m; left -= m; } *t = t[1] = 0; }
+      if (landing) { const char* name = landing->end > 0 ? Y.name : Y.back; spText(&G, Going::RUNWAY, name, border::Border::len(name)); } cannons(P, row, np); named(P);
       goesAbout(R, G);
       h.engineRunning = play->out.on;
     }
@@ -150,15 +185,15 @@ struct Flying {
   // ---- a frame's step. aspect: the picture's -> whether it was flown (else it's paused)
   bool step(double dt, double aspect) {
     Whole::In& I = round->in; const Head& h = *(const Head*)d; I.now = p_clock(); I.built = WLD.nsh != 0; I.seen = 1; I.deck = deck; I.boat = h.isBoat; I.clock = t - 4140 * fl(t / 4140); I.at = eye->out.at; { Making& W = theMaking(); I.fresh = W.streets_ && !sqReady(W.streets_); if (out.folk) crStep(out.folk, I.at.x, I.at.y, I.at.z, t, 0); }
-    Going& G = *going; { const Launch* L = (const Launch*)round->with[Whole::PAD]; G.arm = L && (!L->stands || L->armT > 0.8); } G.aspect = aspect; G.t = t; G.crowdT = out.folk ? I.clock : 0; lens(aspect); const bool flown = G.step(dt); if (flown) t += dt; G.fov = eye->out.fov > 0 ? eye->out.fov : 60; return flown;
+    Going& G = *going; { const Launch* L = (const Launch*)round->with[Whole::PAD]; G.arm = L && (!L->stands || L->armT > 0.8); } G.aspect = aspect; G.t = t; G.crowdT = out.folk ? I.clock : 0; lens(aspect); const bool flown = G.step(dt); if (flown) t += dt; if (flown && left.d && left.awake > 0) { left.awake -= dt; if (((const Head*)left.d)->dead == 0) vsOther(left.play->own, (Aboard*)left.round->with[Whole::CREW], left.d, left.n, dt, 0, G.spawn, 0); } /* (src/making.js change) */ G.fov = eye->out.fov > 0 ? eye->out.fov : 60; return flown;
   }
   // how its picture is taken, from its camera: P: the lens (its first and sixth numbers are the lens's own), half: the core's half side, reach: how far the far ground goes
   const double* picture(const double* P, double dt, bool full, double reach) { Picture::In& I = pic->in; const Eye::Out& E = eye->out; I.at = E.at; I.q = E.q; I.wide = P[0]; I.tall = P[5]; I.half = theMaking().half; I.reach = reach; going->picture(*pic, dt, full); return &pic->out.u; }
   void end() {
-    out.end(); if (going) spEnd(going); if (play) plEnd(play); if (round) rdEnd(round); if (fx) fxEnd(fx); if (eye) rigEnd(eye); if (pic) pcEnd(pic); hfree(sight); hfree(caller); if (hears) hsEnd(hears); hfree(hears); hfree(race); hfree(landing); hfree(afoot); hfree(rig); hfree(seats); hfree(n); memset((void*)this, 0, sizeof *this);
+    out.end(); if (left.d) ended(left); ended(*this); if (fx) fxEnd(fx); if (eye) rigEnd(eye); if (pic) pcEnd(pic); hfree(sight); if (hears) hsEnd(hears); hfree(hears); hfree(race); hfree(landing); hfree(rig); memset((void*)this, 0, sizeof *this);
   }
 };
-enum { PART_IN = 16 }; static Row<bench::Part> DESIGN; static bool UPRIGHT; // (the one that flies next)
+enum { PART_IN = 16 }; static Row<bench::Part> DESIGN, TAKEN, NEXT; static bool UPRIGHT; // (the one that flies next; the street's car that is yours, the one being taken)
 } }
 using game::outing::Flying;
 #define OG game::outing
@@ -185,6 +220,18 @@ EX(ogDesign) const double* ogDesign(int bench) { using namespace OG; const game:
 EX(hgPosing) int hgPosing() { const auto& Q = game::bench::POSE; return Q.on && Q.whole; } // (whether there is one)
 EX(hgPose) const double* hgPose() { auto& Q = game::bench::POSE; if (!Q.on || !Q.whole) return 0; Q.on = false; areset(); double* o = anew<double>(6 + Q.P.n * OG::PART_IN); const double v[6] = {Q.id, (double)Q.w, (double)Q.h, (double)Q.up, (double)(uptr)Q.scheme.p, (double)Q.P.n}; memcpy(o, v, sizeof v); designRows(Q.P.p, Q.P.n, o + 6); return o; }
 EX(ogNew) Flying* ogNew(game::Sortie* S, game::RoState* read) { using namespace OG; Words w; if (!words(S->cfg, w)) { no("the flight's words are not right"); return 0; } if (!DESIGN.n) { no("nothing to fly"); return 0; } AtHome x; Flying* F = (Flying*)halloc(sizeof(Flying)); memset((void*)F, 0, sizeof *F); goTo(thePlace); if (F->begin(S, read, DESIGN.p, DESIGN.n, UPRIGHT, w)) return F; hfree(F); return 0; }
+// another vehicle to be in (run.h TAKE, SWAP), once its figure is there: ogTake -> the parked car's design, as ogDesign has one (0: it can't be taken: ogWhy), then ogTook; ogSwap: the other one of yours -> 0: there is none; 1: the one you came with, 2: the car. ogKind: which kind you are in
+EX(ogTake) const double* ogTake(Flying* F, int i) { using namespace OG; { AtHome x; if (!F->take(i, NEXT)) return 0; } areset(); double* o = anew<double>(1 + NEXT.n * PART_IN); o[0] = NEXT.n; designRows(NEXT.p, NEXT.n, o + 1); return o; }
+EX(ogTook) void ogTook(Flying* F, int ok) { AtHome x; if (ok) { OG::TAKEN.n = 0; for (int k = 0; k < OG::NEXT.n; k++) OG::TAKEN.push(OG::NEXT.p[k]); } F->took(ok != 0, OG::TAKEN.p); }
+EX(ogSwap) int ogSwap(Flying* F) { return F->swap(OG::DESIGN.p, OG::TAKEN.p) ? 1 + F->lent : 0; }
+EX(ogKind) int ogKind(const Flying* F) { return F->kind; }
+// (tests) whoever is on foot stood beside: 1 the nearest parked car someone can get into, 2 the other vehicle of yours, 3 nothing, 90 m off; 4: that other one stood 14 m ahead of the one you are in -> how many cars are parked
+EX(ogStand) int ogStand(Flying* F, int by) {
+  using namespace game; Street& S = *F->out.street; Walker* w = F->afoot->you; const Head& h = *(const Head*)F->d; if (by == 4 && F->left.d) { Head& o = *(Head*)F->left.d; const V3 to = V(h, x) + rot({0, 0, -14}, {h.qx, h.qy, h.qz, h.qw}); o.xx = to.x; o.xz = to.z; o.xy = V(h, x).y + 1; return S.nP; } if (!w || !by) return S.nP; V3 at = V(h, x), to = at; const auto put = [&] { w->place(to.x, to.z, jatan2(to.x - at.x, to.z - at.z), at.y + 1.5); };
+  if (by == 1) { const Parked* q = 0; for (int k = 0; k < S.nP; k++) { const Parked& p = S.P[k]; if (roadcar::spec(S.kinds[(int)p.type]) && (!q || hyp2(p.x - at.x, p.z - at.z) < hyp2(q->x - at.x, q->z - at.z))) q = &p; } if (!q) return -1; at = {q->x, q->y, q->z}; to = {q->x - q->c * 1.9, q->y, q->z + q->s * 1.9}; put(); }
+  if (by == 2 && F->left.d) { at = V(*(const Head*)F->left.d, x); to = at - V3{3.2, 0, 0}; put(); } if (by == 3) { to = at + V3{90, 0, 0}; put(); } return S.nP;
+}
+EX(ogOther) double* ogOther(Flying* F) { return F->left.d ? &((game::Head*)F->left.d)->xx : 0; } // (tests: where the other one of yours is)
 EX(ogUnder) int ogUnder(const Flying* F) { return F->under(); } // (the loading screen waits for it: the app's; the website's asks World.seatIn)
 EX(ogSettled) int ogSettled(Flying* F) { return F->settled(); } // (its place's files are in, its loading screen is about to go)
 EX(ogStep) int ogStep(Flying* F, double dt, double aspect) { return F->step(dt, aspect); }
@@ -206,7 +253,7 @@ EX(ogPicture) const double* ogPicture(Flying* F, const double* P, double dt, int
 // its body, made and drawn elsewhere (tools/native/app/figure.cpp): what that is made of (its block of numbers, its whole numbers, which part of the design each part is, how many, the design's; how long it is), and once made, given to the flight: how it's
 // drawn, its lamps, its people, its screens and what they show, its seats' views and their names, one after another (step.h Berths; the last three lie where they are till ogEnd). Taken back (all 0) before it goes
 struct Body { double d, n, number, np, parts, len; };
-EX(ogBody) const Body* ogBody(Flying* F) { static Body o; double s[4]; game::sonicSize(F->d, F->n, ((const game::Head*)F->d)->radius, s); const auto p = [](const void* a) { return (double)(uptr)a; }; o = {p(F->d), p(F->n), p(F->going->number), (double)F->n[0], (double)OG::DESIGN.n, s[1]}; return &o; }
+EX(ogBody) const Body* ogBody(Flying* F) { static Body o; double s[4]; game::sonicSize(F->d, F->n, ((const game::Head*)F->d)->radius, s); const auto p = [](const void* a) { return (double)(uptr)a; }; o = {p(F->d), p(F->n), p(F->going->number), (double)F->n[0], (double)F->parts, s[1]}; return &o; }
 EX(ogWears) void ogWears(Flying* F, game::Vessel* S, game::Nav* N, game::Aboard* A, game::Displays* D, int looks, void* berths, const char* names, int len) {
   using namespace game; F->play->own = S; void** R = F->round->with; if (D) D->north = F->going->north; R[Whole::NAV] = N; R[Whole::CREW] = A; R[Whole::LIVE] = D; F->going->with[game::Going::SEATS] = berths; F->going->looks = looks; F->going->sits = -1; if (names) spText(F->going, game::Going::SEAT_NAMES, names, len);
 }

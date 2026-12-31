@@ -159,7 +159,7 @@ window.skywrightReset = (why, n, stopped) => { analytics.capture('graphics_reset
 // keep them for the next visit. On a tablet each picture is a few tens of ms, so they appear over a few seconds.
 async function drawPartThumbs() {
   await bakedThumbs; if (!game.partDrawer) return;
-  const todo = Object.keys(PARTS).filter((id) => !(id in thumbs));
+  const todo = Object.keys(PARTS).filter((id) => !(id in thumbs) && !PARTS[id].street);
   if (!todo.length) return;
   const drawer = game.partDrawer(96); // (drawn by the render core, an answer a frame or two later, #642 H1)
   const later = (f, ms) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: ms }) : setTimeout(f, 16));

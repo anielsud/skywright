@@ -19,10 +19,11 @@ export class PeersK {
     this.F = F;
     const fui = document.getElementById('flight-ui');
     this.labels = document.createElement('div'); this.labels.id = 'mp-labels'; fui.appendChild(this.labels);
-    // tell everyone when one of our parts breaks off
-    const ac = F.ac; ac.onBreak = (i) => { if (this.net.role && this.F?.ac === ac) this.ours((E, p) => E.prBroke(p, i)); };
+    this.wears(F.ac);
     this.link.frame(); this.take(); this.roster();
   }
+  // the vehicle we are in: everyone is told when one of its parts breaks off
+  wears(ac) { ac.onBreak = (i) => { if (this.net.role && this.F?.ac === ac) this.ours((E, p) => E.prBroke(p, i)); }; }
   detach() {
     for (const p of this.shown.values()) this.drop(p);
     this.shown.clear(); this.labels?.remove(); this.labels = this.F = null;
@@ -38,7 +39,7 @@ export class PeersK {
   }
   drop(p) { p.remote?.dispose(); p.remote = null; }
   spawn(pl) {
-    let design; try { design = decodeDesign(pl.designCode); } catch { return; }
+    let design; try { design = decodeDesign(pl.riding || pl.designCode); } catch { return; }
     if (!design.parts.length) return;
     const E = this.K, broken = Array.from({ length: E.prBroken(this.S, pl.id) }, (_, k) => E.prBrokenAt(this.S, pl.id, k));
     try { pl.remote = new RemotePlane({ id: pl.id, design, realism: pl.realism, name: pl.name, color: pl.color, broken }, this.F.scene, this.labels, this.F.effects); } catch (e) { console.warn('remote plane failed', e); return; }

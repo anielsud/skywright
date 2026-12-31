@@ -17,7 +17,7 @@ struct Eye {
   struct In { double dt, moved, held, yaw, pitch, dist, focus, fov, aspect, side, seat[7], near_, rwyH; V3 at; } in; // (held: 2 a finger's on it, 1 one was in the last 2.5 s; focus: looking at `at`, not the vehicle; side: how far the stick is held to the side)
   struct Out { V3 at; Qt q; double fov, near_, yaw, pitch; V3 vel; double shake, heading; } out;
   i32 has; double n, chased, low, near_, dip; // (dip: how far it is held down under a roof, m; low: how far the view has come down under a deck, 0 to 1; near_: how much of its distance it keeps)
-  V3 pos, held_, prev, wantPrev, fly, nose, flat, spot, look, up, whom; double back, lift; // (whom: where who it follows on foot was; back, lift: how many times further back it is, and how much higher it looks, behind someone in the air: afoot.h)
+  V3 pos, held_, prev, wantPrev, fly, nose, flat, spot, look, up, whom; double back, lift, tight; // (tight: how much of its distance behind a vehicle it keeps, an ordinary car's: less, it is a small one among others; whom: where who it follows on foot was; back, lift: how many times further back it is, and how much higher it looks, behind someone in the air: afoot.h)
   static double deg(double r) { return r * (180 / PI); }
   static V3 round(V3 v, double a) { const double s = fsin(a), c = fcos(a); return {v.x * c + v.z * s, v.y, v.z * c - v.x * s}; } // (about +y)
   static double ground(double x, double z) { return hi(gridAt(x, z), WLD.water); }
@@ -72,7 +72,7 @@ struct Eye {
         if (l > 1e-3) { const double tx = f.x / l, tz = f.z / l, a = jatan2(flat.z * tx - flat.x * tz, flat.x * tx + flat.z * tz); flat = unit(round(flat, a * (1 - fexp(-in.moved * 1.6 * l * l * l * l)))); } f = f + (flat - f) * rk;
       }
       if (dot(f, f) < 1e-4) f = {0, 0, -1}; f = unit(f);
-      const double d = (h.isBike ? 6 : R * 2.2 + 8) * in.dist; V3 o = round(f * -d, in.yaw); o.y = d * 0.28 + in.pitch * d * 0.6 - dir.y * d * 0.5; const V3 want = to + o;
+      const double d = (h.isBike ? 6 : (R * 2.2 + 8) * tight) * in.dist; V3 o = round(f * -d, in.yaw); o.y = d * 0.28 + in.pitch * d * 0.6 - dir.y * d * 0.5; const V3 want = to + o;
       if (!(has & LIVE)) { pos = want; has |= LIVE; } if (chased != n - 1) wantPrev = want;
       // behind the wanted spot by a lag worked out whole over the step, for a spot moving steadily: it doesn't hang on the frame's length (a plain blend's shrinks on a long frame and grows back on the next: the plane twitches against the camera)
       const double E = fexp(-in.moved * 5); const V3 mv = want - wantPrev, off = pos - wantPrev; pos = want + off * E + mv * (in.moved > 1e-4 ? -(1 - E) / (5 * in.moved) : -1); wantPrev = want; chased = n;
@@ -82,7 +82,7 @@ struct Eye {
       // about 90 degrees across, whatever the screen's shape (a tall one keeps a sensible height)
       const double wide = deg(2 * jatan(1 / hi(0.5, in.aspect))); pos = e; look = e + rot({0, 0, -1}, t) * 10; out.at = e; out.q = t; out.fov = clampd(clampd(wide, 55, 78) * clampd(in.dist, 0.4, 1.25), 22, 80); out.near_ = in.near_; finish(true); return;
     } else if (mode == ORBIT) {
-      if (in.held < 2 && in.focus != 0) in.yaw += in.dt * 0.15; const double c = fcos(in.pitch); pos = to + unit(V3{fsin(in.yaw) * c, fsin(in.pitch) * 0.9 + 0.25, fcos(in.yaw) * c}) * ((R * 2.6 + 10) * in.dist); look = to; up = {0, 1, 0}; held_ = pos; tube = clear(to, R);
+      if (in.held < 2 && in.focus != 0) in.yaw += in.dt * 0.15; const double c = fcos(in.pitch); pos = to + unit(V3{fsin(in.yaw) * c, fsin(in.pitch) * 0.9 + 0.25, fcos(in.yaw) * c}) * ((R * 2.6 + 10) * tight * in.dist); look = to; up = {0, 1, 0}; held_ = pos; tube = clear(to, R);
     } else if (mode == TOWER) {
       V3 t = {260, in.rwyH + 34, 210};
       if (len(t - to) > 3500) { if (!(has & SPOT) || len(spot - to) > 3500) { V3 f = {v.x, 0, v.z}; const double l = len(f); f = f * (lo(1200, l * 15 + 200) / (l == 0 ? 1 : l)); spot = to + f + V3{120, 0, 60}; spot.y = ground(spot.x, spot.z) + 6; has |= SPOT; } t = spot; }
@@ -117,7 +117,7 @@ struct Eye {
     out.vel = (out.at - prev) * (1 / hi(in.dt, 1e-3)); if (len(out.vel) > 2000) out.vel = {0, 0, 0}; prev = out.at; out.yaw = in.yaw; out.pitch = in.pitch;
   }
 };
-EX(rigNew) Eye* rigNew() { Eye* r = (Eye*)halloc(sizeof(Eye)); memset((void*)r, 0, sizeof *r); r->chased = -9; r->near_ = r->back = 1; r->up = {0, 1, 0}; r->out.q = {0, 0, 0, 1}; return r; }
+EX(rigNew) Eye* rigNew() { Eye* r = (Eye*)halloc(sizeof(Eye)); memset((void*)r, 0, sizeof *r); r->chased = -9; r->near_ = r->back = r->tight = 1; r->up = {0, 1, 0}; r->out.q = {0, 0, 0, 1}; return r; }
 EX(rigEnd) void rigEnd(Eye* r) { hfree(r); }
 // what it has is let go of (forget: Eye::LIVE...); shaken by so much more
 EX(rigForget) void rigForget(Eye* r, int forget) { r->forget(forget); }

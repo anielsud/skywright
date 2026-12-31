@@ -14,7 +14,7 @@ export function hangarPage({ hangar, LS, settings, isTouch, audio, analytics, th
   function buildPalette() {
     $('#cats').innerHTML = CATEGORIES.map((c) => `<button data-cat="${c.id}" class="${c.id === activeCat ? 'on' : ''}"><span>${c.icon}</span>${c.name}</button>`).join('');
     $('#cats').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { activeCat = b.dataset.cat; audio.play('click'); buildPalette(); }));
-    const list = Object.values(PARTS).filter((p) => p.cat === activeCat);
+    const list = Object.values(PARTS).filter((p) => p.cat === activeCat && !p.street); // (a street car's: ../roadCar.js)
     $('#part-list').innerHTML = list.map((p) => `<button class="part-card ${hangar.placing === p.id ? 'on' : ''}" data-id="${p.id}"><img ${thumbs()[p.id] ? `src="${thumbs()[p.id]}"` : ''} alt=""><div><b>${p.name}</b><small>${p.desc}</small><em>${p.mass.toLocaleString()} kg${p.engine ? ` · ${Math.round((p.engine.ab || p.engine.thrust) / 1000)} kN` : ''}</em></div></button>`).join('');
     $('#part-list').querySelectorAll('.part-card').forEach((b) => b.addEventListener('click', () => {
       audio.init();

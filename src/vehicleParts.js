@@ -91,3 +91,12 @@ def({ id: 'c_lightbar', cat: 'car', name: 'Light Bar', desc: 'Four big spotlight
 def({ id: 'c_rearwing', cat: 'car', name: 'Rear Wing', desc: 'Big racing wing on two struts. Just for looks (and bragging).', mass: 16, hp: 400, color: 0x15161a });
 
 def({ id: 'fus_rocket', cat: 'fuselage', name: 'Rocket Stage', desc: 'Tall fuel tank with a pointy nose. Rocket engines at the bottom, fins at the back: it launches standing up!', mass: 1600, hp: 3000, color: 0xf2f2ee });
+
+// ---------- the street's cars (roadCar.js) ----------
+// Got into where they are parked, never built with: `street` keeps them out of the hangar's parts. The body has its engine in it; its wheels are the parked one's, on short springs.
+// top speeds (m/s) and pushes (N) about what such a car has
+export const ROAD_CARS = { sedan: { name: 'Sedan', mass: 1240, thrust: 7000, vmax: 58, eye: [-0.36, 0.62, 0.02] } };
+for (const [car, o] of Object.entries(ROAD_CARS)) {
+  def({ id: `fus_${car}`, cat: 'fuselage', street: true, name: o.name, desc: 'A car from the street.', mass: o.mass, hp: 2600, color: 0x8a9099, eye: o.eye, engine: { type: 'drive', thrust: o.thrust, vmax: o.vmax, sound: 'piston', idleRpm: 750, maxRpm: 5200, cyl: 4 } });
+  for (const steer of [false, true]) def({ id: `c_${car}${steer ? '_steer' : ''}`, cat: 'car', street: true, name: steer ? 'Front Wheel' : 'Back Wheel', desc: 'A wheel of a car from the street.', mass: 22, hp: 900, color: 0x8a9099, attach: 'gear', gear: { len: 0.3, r: 0.304, steer, brake: true, drive: !steer, limit: 9, k: 3 } });
+}

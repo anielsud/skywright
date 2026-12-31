@@ -26,7 +26,7 @@ static constexpr double AT_HAND = 2.5, FIXING = 1.6; // (m from the vehicle's pa
 
 // ---- the vehicle as people.h has it: its live parts' boxes, their hulls and whole tyres. Looked at again when another part is off, or on; id: a number of its own (0: not kept)
 static const Body* bodyOf(const Vehicle& A, double id) {
-  static const int MOST = 256; static double box[8 + MOST * 6], whose = 0; static u64 had = 0; Body* B = (Body*)box; u64 now = 1469598103934665603ull; for (int k = 0; k < A.np; k++) now = (now ^ (A.P[k].alive != 0)) * 1099511628211ull;
+  static const int MOST = 256; static double boxes[2][8 + MOST * 6], whoses[2]; static u64 hads[2]; static int last = 0; if (id != whoses[last]) last ^= 1; /* (two are kept: yours and the one left standing) */ double *box = boxes[last], &whose = whoses[last]; u64& had = hads[last]; Body* B = (Body*)box; u64 now = 1469598103934665603ull; for (int k = 0; k < A.np; k++) now = (now ^ (A.P[k].alive != 0)) * 1099511628211ull;
   if (id == 0 || id != whose || now != had) { int n = 0; for (int k = 0; k < A.np && n < MOST; k++) if (A.P[k].alive != 0) { V3 a, b; made::boxOf(A, k, true, a, b); if (!(a.x < INF)) continue; double* o = box + 8 + n++ * 6; put(o, a); put(o + 3, b); } box[7] = n; whose = id; had = now; }
   B->x = V(A.h, x); B->q = {A.h.qx, A.h.qy, A.h.qz, A.h.qw}; return B;
 }
@@ -142,20 +142,30 @@ struct Fallers {
 
 // ---- all of it, for a flight's frame (round.h). You: 0, not out of the vehicle yet; crowd: 0, none here
 struct Afoot {
-  Walker* you; Fallers* down; Crowd* crowd; const i32* seats; double spotT; // (seats: as outOf has them)
+  Walker* you; Fallers* down; Crowd* crowd; const i32* seats; double spotT; double* ld; const i32* ln; double lid; // (seats: as outOf has them; ld, ln, lid: the other vehicle there is of yours, left standing somewhere, 0: none)
   // the page's: the stick, the camera's heading, whether to run and to jump; dents: the vehicle has some; t: the crowd's time
   struct In { double sx, sy, yaw, run, jump, dents, t; } in;
   // for the page: near enough the vehicle to get in, to mend it; somewhere to get out
-  struct Out { double near_, mend, spot, how, far; } out; // (how: Sky's; far: too far from it to walk back, or it's in pieces, or you're in the water: it can be brought)
+  // (near_: 1 this one, 2 the other one, 3 a parked car: `pick`, its number)
+  struct Out { double near_, mend, spot, how, far, pick; } out; // (how: Sky's; far: too far from it to walk back, or it's in pieces, or you're in the water: it can be brought)
   // the parachute, for whoever draws it (sited.h): whether it's there, where its lines meet, how it is turned, how much of its width and its height is there
   struct Chute { double on; V3 at; Qt q; double wide, tall; } chute;
   void frame(Play& P, Vehicle& A, double id, bool foot) { flown(P, A, id, foot); chute.on = 0; if (foot && you && you->sky.wide > 0) { const Sky& s = you->sky; chute = {1, s.at, s.q, s.wide, s.tall}; } }
+  // your car kept out of the other one of yours, which stands where you left it (by eight points round its own body, a hand's breadth over the ground)
+  void outOfOther(Play& P, Vehicle& A, double id) {
+    Head& h = A.h; if (!ld || h.isCar == 0 || h.dead != 0) return; const Vehicle L = vehicleAt(ld, ln); if (L.h.dead != 0 || !(len(V(L.h, x) - V(h, x)) < h.radius + L.h.radius + 1)) return;
+    const Body& B = *bodyOf(A, id); double b[6] = {INF, INF, INF, -INF, -INF, -INF}; for (int k = 0; k < (int)B.n; k++) for (int i = 0; i < 3; i++) { b[i] = lo(b[i], B.b[k][i]); b[i + 3] = hi(b[i + 3], B.b[k][i + 3]); }
+    V3 q[8]; int n = 0; for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) if (i != 1 || j != 1) q[n++] = rot({mix(b[0], b[3], i * 0.5), b[1] + 0.1, mix(b[2], b[5], j * 0.5)}, B.q); const Body& O = *bodyOf(L, lid); double hard = 0;
+    for (const V3& e : q) { V3 p; if (!outOfVehicle(O, V(h, x) + e, 0.05, p)) continue; const double l = len(p); if (l < 1e-6) continue; const V3 u = p * (1 / l); const double vn = dot(V(h, v), u); V(h, x) = V(h, x) + p; if (vn < 0) { V(h, v) = V(h, v) - u * (1.2 * vn); hard = hi(hard, -vn); } }
+    if (hard > 1) { Play::sound(S_IMPACT, lo(0.6, 0.1 + hard / 40), V(h, x)); P.shake(lo(0.4, hard / 40)); ev(Q_BUMP).a[0] = hard; }
+  }
   void flown(Play& P, Vehicle& A, double id, bool foot) {
-    foot = foot && you; if (!foot && !crowd) return; areset(); Head& h = A.h; const double dt = P.out.h; const V3 x = V(h, x);
+    foot = foot && you; if (!foot) outOfOther(P, A, id); if (!foot && !crowd) return; areset(); Head& h = A.h; const double dt = P.out.h; const V3 x = V(h, x);
     for (int k = 0; k < (int)P.out.parts; k++) {
       const bool whole = h.dead == 0; if (foot) { you->go(dt, in.sx, in.sy, in.yaw, (in.run != 0 ? 1 : 0) | (in.jump != 0 ? 2 : 0), bodyOf(A, id), whole, crowd, in.t); in.jump = 0; if (you->fixing > 0) you->mend(dt, whole, V(h, v), *P.fx); }
       if (crowd && down->step(crowd, in.t, dt, &A, id, foot ? you : 0)) { Play::sound(S_IMPACT, foot ? 0.15 : 0.3, foot ? you->F.x : x); if (!foot) V(h, v) = V(h, v) * 0.99; }
-      if (!foot || !P.street) continue; const Foot& F = you->F; const bool up = you->down < 0; const V3 p = up ? F.x : you->D.x[PELVIS]; double w[6] = {F.x.x, F.x.y, F.x.z, p.x, p.z, up ? 1.0 : 0.0}; P.street->contacts(whole ? &A : 0, id, w, you);
+      if (foot && you->down < 0 && ld) { const Vehicle L = vehicleAt(ld, ln); V3 p; if (L.h.dead == 0 && len(V(L.h, x) - you->F.x) < L.h.radius + 3 && outOfVehicle(*bodyOf(L, lid), you->F.x, WIDE, p)) you->push(p.x, p.z); }
+      if (!foot || !P.street) continue; if (you->down < 0) P.street->bars(you->F.x, you); const Foot& F = you->F; const bool up = you->down < 0; const V3 p = up ? F.x : you->D.x[PELVIS]; double w[6] = {F.x.x, F.x.y, F.x.z, p.x, p.z, up ? 1.0 : 0.0}; P.street->contacts(whole ? &A : 0, id, w, you);
       const double b = FL.O[0]; const bool hit = FL.O[1] != 0; if (b > 1) { Play::sound(S_IMPACT, lo(0.6, 0.1 + b / 40), x); ev(Q_BUMP).a[0] = b; } if (hit) { Play::sound(S_IMPACT, 0.3, F.x); P.shake(0.3); ev(Q_KNOCKED); }
     }
   }
@@ -165,10 +175,16 @@ struct Afoot {
     E.walk(w.F.x + V3{0, E.lift, 0}, w.F.head, up ? 1 : w.speed, 4.2 * clampd(E.in.dist, 0.5, 3) * E.back + 2, A.h.dead != 0 ? 0 : bodyOf(A, id));
   }
   // what can be done from here. While it's stopped, somewhere to get out is looked for four times a second, so that it's only offered when there's somewhere to step
-  void offers(const Vehicle& A, double id, double dt, bool foot) {
-    const Head& h = A.h; out.near_ = out.mend = out.how = out.far = 0; if (foot) {
+  void offers(const Vehicle& A, double id, double dt, bool foot, const Street* S) {
+    const Head& h = A.h; out.near_ = out.mend = out.how = out.far = 0; out.pick = -1; if (foot) {
       out.how = you->down < 0 ? you->sky.how : 0; if (you->aloft()) return; out.far = h.dead != 0 || you->afloat() || !(len(V(h, x) - you->F.x) < 60);
-      if (h.dead != 0 || you->down >= 0) return; const double d = reach(*bodyOf(A, id), you->F.x); out.near_ = d < AT_HAND && h.drowned == 0; if (you->afloat() || d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;
+      if (you->down >= 0) return; const V3 f = you->F.x; const double d = h.dead != 0 ? INF : reach(*bodyOf(A, id), f), own = h.drowned != 0 ? INF : d; out.near_ = own < AT_HAND;
+      // another one, nearer than this: the one left standing, or a parked car. Not while this one still goes somewhere without you
+      if (h.dead != 0 || h.drowned != 0 || (len(V(h, v)) < 1.5 && (h.onGround != 0 || h.isBoat != 0))) {
+        double b = lo(own, AT_HAND) + (own < AT_HAND && !you->facing(V(h, x)) ? 1.5 : 0); if (ld) { const Vehicle L = vehicleAt(ld, ln); const double e = L.h.dead != 0 || L.h.drowned != 0 || !(len(V(L.h, x) - f) < L.h.radius + 6) ? INF : reach(*bodyOf(L, lid), f); if (e < AT_HAND && e + (you->facing(V(L.h, x)) ? 0 : 1.5) < b) { b = e; out.near_ = 2; } }
+        double e = INF; const int k = S && you->F.onGround != 0 ? S->parkedBy(f, you->ahead(), AT_HAND, e) : -1; if (k >= 0 && e < b) { out.near_ = 3; out.pick = k; }
+      }
+      if (you->afloat() || d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;
       bool hurt = in.dents != 0; for (int k = 0; k < A.np && !hurt; k++) hurt = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; out.mend = hurt; return;
     }
     if (h.dead != 0 || !Flight(const_cast<Vehicle&>(A)).slow() || (h.onGround == 0 && h.isBoat == 0)) { out.spot = spotT = 0; return; } if ((spotT -= dt) <= 0) { spotT = 0.25; out.spot = outOf(A, id, seats); }

@@ -10,9 +10,9 @@ import { mark } from './startStats.js';
 import { setCrewView } from './aboard.js';
 import { FB, frameBegin, frameEnd, grant, spent, sub } from './frameBudget.js';
 
-const NOTHING = 0, MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13; // (kern/run.h Sortie: what there is to do)
+const NOTHING = 0, MAKE = 1, UNMAKE = 2, QUALITY = 8, SIZE = 9, RATIO = 10, PAINTED = 11, TUNNEL_ON = 12, TUNNEL_OFF = 13, TAKE = 18, SWAP = 19; // (kern/run.h Sortie: what there is to do)
 const SKIP = 2, CAME = 4, LEFT = 8, FLIES = 16, DRAWN = 32; // (tick's bits)
-const TELLS = ['', 'loading', 'phase', 'ready', 'failed', 'began', 'over', 'menu', 'unmenu', 'ended', 'shot', 'say', 'put', 'station', 'best', 'tier', 'record', 'tunnel', 'feat']; // (border/run.h RUN_TELLS)
+const TELLS = ['', 'loading', 'phase', 'ready', 'failed', 'began', 'over', 'menu', 'unmenu', 'ended', 'shot', 'say', 'put', 'station', 'best', 'tier', 'record', 'tunnel', 'feat', 'ride']; // (border/run.h RUN_TELLS)
 const PHASES = ['load', 'world', 'setup', 'compile', 'frame', 'effects', 'settle'], KINDS = ['plane', 'heli', 'rocket', 'car', 'bike', 'boat'], REAL = ['arcade', 'pilot', 'sim'];
 export const TIERS = ['low', 'medium', 'high', 'ultra'];
 const WAITS = [null, 'early', 'layout', 'under', 'roads', 'trees', 'rocks', 'textures', 'cars', 'paint', 'world']; // (what a loading screen waits for: page/flightPage.js SETTLING)
@@ -48,13 +48,16 @@ export class RunK {
 
   // ---- a flight's there (making.js): what of it is C++'s
   made(F, { credit, park }) {
-    const { E, p, n } = this, on = (k) => ({ get: () => !!n[k], set: (v) => { n[k] = +!!v; }, enumerable: true, configurable: true }); { const L = enc.encode(`${F.ac.parts.map((q) => q.name).join('\0')}\0\0`).subarray(0, 16000), to = new Uint8Array(E.memory.buffer, E.rnText(p, 1) >>> 0, 16384); to.fill(0); to.set(L); } // (the parts' names, for what is said of them)
-   
+    const { E, p, n } = this, on = (k) => ({ get: () => !!n[k], set: (v) => { n[k] = +!!v; }, enumerable: true, configurable: true }); this.names(F.ac);
     E.rnMade(p, performance.now(), KINDS.indexOf(F.kind), Math.max(0, REAL.indexOf(F.cfg.realism)), +credit, +park); this.flightNo = E.rnFlight(p); F.run = p; F.wait = { rec: null };
     const warm = F.wait; Object.defineProperties(warm, { t: { get: () => n.warmT }, n: { get: () => n.warmN }, pending: { get: () => !!n.pending } }); // (what the loading screen of it waits for)
     Object.defineProperties(F, { onFoot: on('foot'), blink: on('black'), shownEnd: on('over'), debug: on('debug'), reporting: on('reporting'), jump: on('jump'), warm: { get: () => (n.warm ? warm : null), enumerable: true }, t0: { get: () => n.t0 },
       paused: { get: () => n.why !== 0, set: (v) => { n.why = v ? n.why | 4 : 0; }, enumerable: true }, endTitle: { get: () => this.words(2) }, outcome: { get: () => this.words(3) } }); F.round.begin(this);
   }
+  // the parts' names, for what is said of them
+  names(ac) { const { E, p } = this, L = enc.encode(`${ac.parts.map((q) => q.name).join('\0')}\0\0`).subarray(0, 16000), to = new Uint8Array(E.memory.buffer, E.rnText(p, 1) >>> 0, 16384); to.fill(0); to.set(L); }
+  // another vehicle is the one you are in now, or couldn't be (ok); code: its design (kern/run.h ride), '': the one you came with
+  rides(ok, code, then) { const { E, p, F } = this; if (ok) this.names(F.ac); this.text(code, (at) => E.rnRide(p, performance.now(), +ok, KINDS.indexOf(F.kind), at, then)); }
   words(k) { const b = new Uint8Array(this.E.memory.buffer, this.E.rnText(this.p, k) >>> 0); return new TextDecoder().decode(b.slice(0, b.indexOf(0))) || null; }
   shown() { this.n.pending = 0; this.n.warmT = performance.now(); } // (the first frame may be drawn)
   failed(why) { this.F = null; this.text(why, (at) => this.E.rnFailed(this.p, at)); this.cross(); }
@@ -72,6 +75,8 @@ export class RunK {
       case PAINTED: { const f = this.painted; this.painted = null; f?.(); break; }
       case TUNNEL_ON: hangar.activate(false); G.tunnel(true); break;
       case TUNNEL_OFF: G.tunnel(false); hangar.activate(true); break;
+      case TAKE: this.make.take(); break;
+      case SWAP: this.make.swap(a); break;
     }
   }
   unmake(restarting) {
