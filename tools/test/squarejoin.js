@@ -60,7 +60,7 @@ function under(t) { const o = []; for (let i = 0; i < 3; i++) { const p = t[i], 
 function areaOf(o) { let s = 0; for (let i = 0; i < o.length; i++) { const p = o[i], q = o[(i + 1) % o.length]; s += p[0] * q[1] - p[1] * q[0]; } return Math.abs(s) / 2e4; }
 const landed = (E) => {
   const p = E.shNew() >>> 0, C = new TapeCore(), pen = new Pen(C.ctx(undefined, true), E, p); E.penFresh(1); pen.mats(TapeCore.mats(['squares_land', 'squares_strip']));
-  const at = E.shFeed(p) >>> 0, F = new Float32Array(E.memory.buffer, at, 128), u = new Uint32Array(E.memory.buffer, at + 288, 16); F.set([-1000, -1000, 1 / 9000, 0], 16); F.set([1200, 1e-3, 490, 1 / 150], 64); F[69] = 1; for (let k = 0; k < 8; k++) u[k * 2] = C.give('tex', 1e6 + k);
+  const at = E.shFeed(p) >>> 0, F = new Float32Array(E.memory.buffer, at, 128), u = new Uint32Array(E.memory.buffer, at + 288, 18); F.set([-1000, -1000, 1 / 9000, 0], 16); F.set([1200, 1e-3, 490, 1 / 150], 64); F[69] = 1; for (let k = 0; k < 9; k++) u[k * 2] = C.give('tex', 1e6 + k);
   return { p, C, pen };
 };
 async function countryCase(E, out) {
