@@ -23,7 +23,7 @@ void othersFrame(void* border, Flying* F, Figure* own, OnePlace* home, const Wea
         if (!f) { if (o) game_otEnd(o); bad.push_back({ q.id, q.gen }); break; } for (int k = 0, i_; (i_ = game_otOff(border, q.id, k)) >= 0; k++) game_otBreak(o, border, F, i_, 0); L.push_back({ q.id, q.gen, o, f, false }); break;
     }
     std::vector<Other*> A; for (One& o : L) A.push_back(o.o); game_otFrame(A.data(), int(A.size()), border, F, dt);
-    for (One& o : L) { const double* s = game_otAt(o.o); const bool on = s[4] != 0; if (on != o.shown) { o.shown = on; if (on) figWith(own, o.f); else figWithout(own, o.f); } } game_worldIn(home);
+    for (One& o : L) { const double* s = game_otAt(o.o); const bool on = s[4] != 0; if (on != o.shown) { o.shown = on; if (on) figWith(own, o.f); else figAway(own, o.f); } } game_worldIn(home);
 }
 int othersScreens(Flying* F) { std::vector<Other*> A; for (One& o : L) A.push_back(o.o); return game_otScreens(F, A.data(), int(A.size())); }
 void othersEnd(Figure* own, OnePlace* home) { while (!L.empty()) { game_worldIn(home); drop(L.size() - 1, own); } bad.clear(); game_worldIn(home); }

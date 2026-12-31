@@ -29,7 +29,7 @@ const SPANS = { nyc: {
   'Robert F. Kennedy Bridge': { a: [-3799.4, 1909.7], b: [-3525.6, 2055.4] }, 'Bronx–Whitestone Bridge': { a: [1678.6, -4617.4], b: [2203.7, -4288.7] } } };
 // Bridges osm.json's 'bridges' hasn't: tower to tower (the Bayonne's: foot to foot) by their piers on OpenStreetMap. They are added to the files as those were at the commit KEPT, whose own
 // models stay to the byte (made again on today's roads some of them move by up to 11 m): --add
-const KEPT = 'origin/main';
+const KEPT = '2f32383001';
 const MORE = { nyc: [
   { name: 'Verrazzano-Narrows Bridge', kind: 'suspension', tower: 211, width: 31, deck: 79, span: 1296, a: [-1557.5, 23115.5], b: [-2298.5, 24177.5], ya: 72, yb: 72, ends: [[-1328, 22788, 50], [-2520, 24496, 50]] },
   { name: 'Bayonne Bridge', kind: 'arch', tower: 99, width: 24, deck: 68, span: 504, a: [-11006.8, 24373.3], b: [-10878.2, 24860.7], ya: 66, yb: 66, ends: [[-11014, 24344, 64], [-10871, 24890, 64]] }] };
