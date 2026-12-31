@@ -27,7 +27,8 @@ async function modelsCheck() {
 // types; the rest have none, and the body pool is small enough to fill): every pair of head and tail lamps belongs to
 // a car body drawn there, faces the way its car drives, and cars don't drive through each other (two cars' footprints
 // overlapping for over 2 s: a car that didn't see the other).
-async function safetyCheck(w, settle) {
+async function safetyCheck(w, settle, t0) { // (t0: when it starts, s: the lights go by it, and who is about; so not at whatever time the suites before it left)
+  const was = w.t; w.t = t0;
   const THREE = await import('three'), { Vehicles } = await import('../../src/vehicles.js'), { toLocal } = await import('../../src/realworld.js');
   const V = new Vehicles(new Stage(), w); V.disposed = true; // (the stand-ins stay: the real models never arrive in Node, and mustn't replace them if they did)
   const types = ['sedan', 'taxi', 'suv', 'hatch', 'compact'].filter((t) => V.K.types.includes(t)), meta = { L: 4.6, W: 1.9, wheels: [], head: [[-0.6, 0.7, -2.3], [0.6, 0.7, -2.3]], tail: [[-0.6, 0.8, 2.3], [0.6, 0.8, 2.3]] };
@@ -68,7 +69,7 @@ async function safetyCheck(w, settle) {
       for (const key of now) { const n = (run.get(key) || 0) + 1; run.set(key, n); if (n === 1) { out.pairs++; first.set(key, desc(what.get(key))); } if (n === Math.ceil(LONG)) { out.long++; if (out.ex.length < 6) out.ex.push(`${first.get(key)}, 2 s later ${desc(what.get(key))}`); } out.worst = Math.max(out.worst, n * DT * EVERY); }
       for (const key of [...run.keys()]) if (!now.has(key)) run.delete(key);
     }
-  } finally { w.night = wasNight; }
+  } finally { w.night = wasNight; w.t = was; }
   return out;
 }
 
@@ -142,10 +143,10 @@ export async function runCase(c, ctx) {
   if (c.lanes) return lanesCheck(w, settle);
   if (c.parks) return parksCheck(w, settle);
   if (c.posts) { const o = await postsCheck(w, settle); return [{ name: `${c.loc}: traffic light poles stand off the roads`, ok: o.n > 50 && o.on <= 0.01 * o.n, why: `${o.on} of ${o.n} on a carriageway (at most 1%)${o.ex.length ? ', e.g. ' + o.ex.join(' ') : ''}` }]; }
-  const o = await safetyCheck(w, settle), lamps = o.groups / Math.max(1, o.samples);
+  const o = await safetyCheck(w, settle, 0), more = [await safetyCheck(w, settle, 15), await safetyCheck(w, settle, 31)] /* (a third of the lights' round of 46 s on, and two) */, lamps = o.groups / Math.max(1, o.samples);
   return [
     { name: `${c.loc}: car lamps only on cars that are drawn`, ok: o.groups > 0 && !o.ghost, why: `${o.ghost} of ${o.groups} lamp sets with no body (${lamps.toFixed(0)} cars lit a frame)` },
     { name: `${c.loc}: traffic faces the way it drives`, ok: o.faced > 100 && !o.back, why: `${o.back} of ${o.faced + o.back} cars backwards` },
-    { name: `${c.loc}: cars don't drive through each other`, ok: o.long <= 0.02 * o.cars / o.samples, why: `${o.long} pairs of cars overlapping for over 2 s (worst ${o.worst.toFixed(1)} s), ${o.pairs} overlaps in all, ~${(o.cars / o.samples).toFixed(0)} cars within 400 m, ${(100 * o.still / Math.max(1, o.still + o.moving)).toFixed(0)}% standing${o.ex.length ? '; e.g. ' + o.ex.slice(0, 2).join('; ') : ''}` },
+    ...[o, ...more].map((o, k) => ({ name: `${c.loc}: cars don't drive through each other${k ? `, ${k} third${k > 1 ? 's' : ''} of the lights' round on` : ''}`, ok: o.long <= 0.02 * o.cars / o.samples, why: `${o.long} pairs of cars overlapping for over 2 s (worst ${o.worst.toFixed(1)} s), ${o.pairs} overlaps in all, ~${(o.cars / o.samples).toFixed(0)} cars within 400 m, ${(100 * o.still / Math.max(1, o.still + o.moving)).toFixed(0)}% standing${o.ex.length ? '; e.g. ' + o.ex.slice(0, 2).join('; ') : ''}` })),
   ];
 }

@@ -119,15 +119,22 @@ int WAY seg(const Lane& L, double s, Car* memo, int li) const {
 }
 // has car c, front d metres short of the line, to wait for others before it takes turn t?
 bool WAY yields(int ci, int t, double d, const ways::Joint& j) {
-  Car& c = C[ci]; Lane& A = *lanes[t]; const Road& r = road[A.road]; const ways::Head& h = *r.H; const ways::Line& q = h.ln(t - r.first); const double wait = c.jw, len = mod(c).L;
+  Car& c = C[ci]; Lane& A = *lanes[t]; const Road& r = road[A.road]; const ways::Head& h = *r.H; const ways::Line& q = h.ln(t - r.first); const double wait = c.jw, len = mod(c).L; const int li = lineId(r, q.fromSq, q.from);
   if (wait < 40) { const int bi = lineId(r, q.toSq, q.to); if (bi >= 0) { if (narrow(ci, bi, wait > 8)) return true;  const Lane& B = *lanes[bi]; if (B.nq) { const Car& o = C[B.q[0]]; double room = o.s - half(o); for (int k = 0; k < A.nq; k++) if (A.q[k] != ci) room -= mod(C[A.q[k]]).L + 2; if (o.v < 3 && room < len + 2.5) return true; } } } // (no room to be clear of it: not into the junction)
   const u16* M = h.of<u16>(h.meet) + q.next; for (int k = 0; k < q.nnext; k++) {
     const int mi = r.first + h.nl + (M[k] & 0x7fff); const Lane& O_ = *lanes[mi]; const ways::Line& e = h.ln(mi - r.first); if (wait < 25 && (O_.nq || (T - O_.mine < .6 && O_.whose != ci))) return true;
-    const int fi = lineId(r, e.fromSq, e.from); if (fi < 0 || wait > 12) continue; const Lane& F = *lanes[fi]; if (!F.nq) continue; const int oi = F.q[F.nq - 1]; Car& o = C[oi]; if (oi == ci || o.path != fi || o.next != mi) continue; const ways::Line& f = road[F.road].H->ln(fi - road[F.road].first);
+    const int fi = lineId(r, e.fromSq, e.from); if (fi < 0 || wait > 12) continue; const Lane& F = *lanes[fi]; if (!F.nq) continue; const int oi = F.q[F.nq - 1]; Car& o = C[oi]; if (oi == ci || o.path != fi || o.next != mi) continue; if (ringed(li, fi) && foremost(ci, li, d)) continue; /* (it stands behind this one, in the lane that ends beside this one's) */ const ways::Line& f = road[F.road].H->ln(fi - road[F.road].first);
     if (M[k] >> 15) { if (j.kind == ways::J_SIGNALS && ways::light(j, f.group, clock) == 0) continue; if (f.ctl == ways::C_STOP && o.halt < .8) continue; const double od = F.total - o.s - half(o); if (od / hi(o.v, 3) < 3.5 + d / hi(c.v, 3)) return true; }
     else if (c.halt > 0 && o.halt > c.halt + .05 && F.total - o.s - half(o) < 3) return true; // (all stop: who stopped first goes first)
   }
   return false;
+}
+// do two lanes end side by side at one junction, or run into the same lane?
+bool WAY ringed(int a, int b) { if (a < 0 || a == b || lanes[a]->road != lanes[b]->road) return false; const Road& r = road[lanes[a]->road]; const int me = a - r.first; for (int s = r.H->ln(me).sib; s >= 0 && s != me; s = r.H->ln(s).sib) if (r.first + s == b) return true; return false; }
+// is nobody between car c, its front D metres short of lane li's end, and the junction? (Whoever has somebody before it must not keep a turn for itself: those who wait for that turn would wait for nobody)
+bool WAY foremost(int ci, int li, double D) {
+  const Lane& L = *lanes[li]; if (L.q[L.nq - 1] != ci) return false; const Road& r = road[L.road]; const ways::Head& h = *r.H; const int me = li - r.first; if (h.ln(me).sib < 0) return true;
+  for (int s = h.ln(me).sib; s != me; s = h.ln(s).sib) { const Lane& O_ = r.L[s]; if (!O_.nq) continue; const int oi = O_.q[O_.nq - 1]; const double od = O_.total - C[oi].s - half(C[oi]); if (od < L.joined && (od < D || (od == D && oi < ci))) return false; } return true;
 }
 // how fast car c may come on to the junction lane li ends at, its front D metres short of it, to take turn t. on: it is on that lane, not only coming to it
 double WAY gate(int ci, int li, int t, double D, double dt, bool on) {
@@ -138,7 +145,7 @@ double WAY gate(int ci, int li, int t, double D, double dt, bool on) {
   if (e.ctl == ways::C_STOP && c.halt < .8) { stop = true; if (on && D < 2.5 && v < .4) c.halt += dt; }
   if (over >= 0 && !hard && ways::crossed(*o.H, over, clock, j.kind == ways::J_SIGNALS ? 0 : D / hi(v, 3) + 1)) stop = true;
   if (e.ctl == ways::C_GIVE && D < 20) w = hi(4, safe(D, 4));
-  if (!stop && t >= 0 && D < v * v / 5 + 8) { if (!hard && yields(ci, t, D, j)) stop = others = true; else if (on) { lanes[t]->mine = T; lanes[t]->whose = ci; const Road& q = road[lanes[t]->road]; const ways::Line& x = q.H->ln(t - q.first); if (const int bi = lineId(q, x.toSq, x.to); bi >= 0) narrow(ci, bi, true); } }
+  if (!stop && t >= 0 && D < v * v / 5 + 8) { if (!hard && yields(ci, t, D, j)) stop = others = true; else if (on && foremost(ci, li, D)) { lanes[t]->mine = T; lanes[t]->whose = ci; const Road& q = road[lanes[t]->road]; const ways::Line& x = q.H->ln(t - q.first); if (const int bi = lineId(q, x.toSq, x.to); bi >= 0) narrow(ci, bi, true); } }
   if (stop) w = lo(w, safe(D - .2, 0)); if (on) { if (others && v < 1) c.jw += dt; if (c.halt > 0) c.halt += dt; } return w;
 }
 // is this one of the steps in which the cars on a lane far off only roll on? Then they have. (Not where cars leave the map or come onto it: they shrink by the metre there)
