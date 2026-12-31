@@ -70,8 +70,8 @@
 //       it), draw one frame] until for `quiet` rounds in a row the World says it is loaded and the near streaming (the 400 m squares, the city's tall groups and low
 //       tiles) has nothing left queued, in a worker or to apply. Use before a check that must not see streaming's
 //       own work. Progress based (#717): a slow machine only takes more rounds; it fails when streaming stops moving
-//       ('streaming stuck', naming what it waits on: nothing changed for 20 rounds and 30 s), or after `max` rounds
-//       that each changed something ('never went quiet').
+//       ('streaming stuck', naming what it waits on: nothing changed for 20 rounds and 30 s, or none of what it waits
+//       on for 120 s), or after `max` rounds that each changed something with no file on its way ('never went quiet').
 //
 // Shader counters
 //   T.counters() -> { stall, programs, drawn, stepped }   (the core's warm ledger: outputs first drawn in
@@ -228,8 +228,10 @@ export function teleport({ pos, q, heading, v = 0 } = {}) {
 // streaming stops moving: nothing it waits on changed for STILL rounds and STILL_S seconds (both: a round count alone
 // is a time guess on a slow machine, a wall clock alone on a fast one; x2 with --ci), 'streaming stuck', naming what
 // it waits on; or after `max` rounds that each changed something (streaming that never ends: a job re-queuing
-// itself), 'never went quiet'.
-const STILL = 20, STILL_S = 30;
+// itself), 'never went quiet'. Rounds with a file on its way don't count towards `max`: files come by the wall clock,
+// and meanwhile work in the background changes something nearly every round, so a busy machine used them up (#628).
+// There it is stuck when none of what it waits on moved for AWAITED_S, whatever else did.
+const STILL = 20, STILL_S = 30, AWAITED_S = 120;
 // what streaming has done and has left: any change is progress (World.waitingOn, the squares' files on their way and those not in yet,
 // and the city's near jobs (tall groups, low tiles) queued, in a worker or waiting to be applied, World.later, the
 // core's drawables, meshes and textures). `busy`: those jobs left (none: the near streaming is done). (Not the
@@ -247,7 +249,7 @@ export async function settle({ quiet = 2, max = 400, chunk = 0.5 } = {}) {
   const ac = F.ac, x = ac.x.clone(), q = ac.q.clone(), pin = () => { ac.x.copy(x); ac.q.copy(q); ac.v.set(0, 0, 0); ac.w?.set?.(0, 0, 0); };
   F.world.finishLater?.(); // (what the game builds after the start (World.later): done first, as a few seconds into a flight)
   F.world.towns?.city?.tallFlush?.(); // (and the tall groups it queued for the city worker meanwhile)
-  const c0 = counters(); const held = {}; let calm = 0, rounds = 0, moved = 0, still = 0, tStill = performance.now(), st = streamState(F), last = JSON.stringify(st);
+  const c0 = counters(); const held = {}; let calm = 0, rounds = 0, moved = 0, still = 0, tStill = performance.now(), st = streamState(F), last = JSON.stringify(st); const awaited = () => `${st.why} ${st.busy} ${st.drawn}`, loading = () => st.why === 'textures' || /squares\.coming/.test(st.busy || ''); let want = awaited(), tWant = tStill, fetching = 0;
   const tell = () => `waiting on ${st.why || st.busy || 'nothing'}; ${rounds} rounds; state ${last}`;
   while (calm < quiet) {
     ++rounds;
@@ -257,8 +259,11 @@ export async function settle({ quiet = 2, max = 400, chunk = 0.5 } = {}) {
     st = streamState(F); const now = JSON.stringify(st);
     calm = !st.why && !st.busy ? calm + 1 : 0;
     if (!calm) { const k = st.why || (st.busy || '').replace(/ \d+/g, '') || 'none'; held[k] = (held[k] || 0) + 1; }
-    if (now !== last) { last = now; still = 0; tStill = performance.now(); if (++moved > max) throw new Error(`streaming never went quiet: ${max} rounds each changed something; ${tell()}`); }
+    if (now !== last) { last = now; still = 0; tStill = performance.now(); if (!loading() && ++moved > max) throw new Error(`streaming never went quiet: ${max} rounds each changed something; ${tell()}`); }
     else if (!calm && ++still >= STILL && performance.now() - tStill > STILL_S * SCALE * 1000) throw new Error(`streaming stuck: nothing it waits on moved in ${still} rounds (${((performance.now() - tStill) / 1000).toFixed(0)} s); ${tell()}`);
+    fetching = loading() ? fetching + 1 : 0; if (fetching > 20) await new Promise((f) => setTimeout(f, 50)); /* (only files left to wait for: the machine left to them) */
+    if (awaited() !== want) { want = awaited(); tWant = performance.now(); }
+    else if (!calm && performance.now() - tWant > AWAITED_S * SCALE * 1000) throw new Error(`streaming stuck: none of what it waits on moved in ${((performance.now() - tWant) / 1000).toFixed(0)} s; ${tell()}`);
   }
   pin();
   const d = since(c0);
