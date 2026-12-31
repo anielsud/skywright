@@ -35,7 +35,7 @@ struct Ride {
   bool out(V3& p, double& facing) const {
     const V3 w = unit(V3{way.x, 0, way.z}), side = {w.z, 0, -w.x}; double best = INF; for (int s = -1; s < 2; s += 2) for (int i = -2; i <= 2; i++) for (int k = 0; k < 12; k++) {
       const double a = half + .9 + (k < 4 ? k * .7 : 2.1 + (k - 3) * 2.5), x = at.x + side.x * a * s + w.x * i * len * .2, z = at.z + side.z * a * s + w.z * i * len * .2; const At g = envGround(x, z, at.y + 2.6); if (g.type == T_WATER || !(g.h > -1e3)) continue; const double y = g.h - at.y; bool wall = false; const Row<Upright>& W = HITS.walls(x, z, 1); for (int q = 0; q < W.n && !wall; q++) { const Upright& b = W.p[q]; if (g.h > b.y1 || g.h + 1.6 < b.y0) continue; const double dx = x - b.x, dz = z - b.z; wall = ab(dx * b.ux + dz * b.uz) < b.hl + .4 && ab(dz * b.ux - dx * b.uz) < b.hw + .4; } if (wall) continue;
-      const double cost = (y > 4 ? INF : y > 2 ? 40 : y > -.6 ? 0 : y > -2.5 ? 2 : 8 - y) + a * .5 + ab(i) * .3; if (cost < best) { best = cost; p = {x, g.h, z}; facing = jatan2(-side.x * s, -side.z * s); } }
+      const double cost = (y > 4 ? INF : y > 2 ? 40 : y > -.6 ? 0 : y > -2.5 ? 2 : 8 - y) + a * .5 + ab(i) * .3; if (cost < best) { best = cost; p = {x, g.h, z}; const V3 f = w * (dot(w, headWay) < 0 ? -1 : 1) + side * (s * .12); facing = jatan2(-f.x, -f.z); /* (along the train, just turned from it: the eye behind them is then beside it) */ } }
     return best < INF;
   }
   // where the eye is and which way it looks, before the head turns
