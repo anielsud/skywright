@@ -14,7 +14,7 @@ export async function runCase() {
   for (const [k, f] of Object.entries(more)) { had[k] = Object.getOwnPropertyDescriptor(P, k); Object.defineProperty(P, k, { configurable: true, writable: true, value: f }); }
   const pad = { index: 0, id: 'made up', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) }; let t = 1000;
   put('window', { addEventListener: (k, f) => (heard[k] ||= []).push(f) }); put('document', Object.assign(page, { body: page.querySelector('body') })); put('navigator', { userAgent: 'Linux', getGamepads: () => [pad] });
-  const { pads } = await import('../../src/padMap.js'), count = pads.count;
+  const { pads } = await import('../../src/padMap.js'), count = pads.count; pads.was.clear(); pads.moved.clear(); pads.now = null; /* (another suite in this worker may have had one) */
   try {
     const { padMenu, nextTo } = await import('../../src/page/padMenu.js'), { Controls } = await import('../../src/controls.js'), { ui } = await import('../../src/page/ui.js');
     // the page's controls without their drawing, sending to a list
