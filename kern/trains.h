@@ -30,8 +30,12 @@ struct Leg {
   double front(double t) const { const double k = fl(t + .5), u = t + .5 - k; const double a = told((i32)k - 1), b = told((i32)k), c = told((i32)k + 1); return a * .5 * (1 - u) * (1 - u) + b * (.5 + u - u * u) + c * .5 * u * u; }
   double speed(double t) const { return (front(t + .1) - front(t - .1)) * 5; }
 };
+// the one train somebody drives, or has driven and left standing (trainsDrive.h): it is where they took it, not where its timetable has it. run: which of its leg's trains; s: how far along its front is; top: as fast as it goes; held: they are in it
+struct Mine { bool on, held, horn, red; i32 leg, n; double run, s, v, top, mark; V3 at[32], way[32]; float len[32];
+  bool over(V3 p, double half) const { for (int i = 0; i < n; i++) { const V3 e = p - at[i]; if (ab(e.y) < 3 && ab(e.x * way[i].z - e.z * way[i].x) < 1.7 && ab(e.x * way[i].x + e.z * way[i].z) < half + len[i] / 2) return true; } return false; }
+};
 struct Trains {
-  u8* b; Leg* L; i32 n; bool on;
+  u8* b; Leg* L; i32 n; bool on; mutable Mine mine;
   void free() { for (int i = 0; L && i < n; i++) { hfree(L[i].mark); hfree(L[i].markT); } hfree(L); hfree(b); memset((void*)this, 0, sizeof *this); }
   bool open(u8* f, u32 size) {
     free(); Packed p; if (!p.open(f, size) || !p.all() || p.size < 12) { p.free(); return false; } const u32 z = p.size; b = p.taken(); const u32 m = Packed::word(b + 4); if (Packed::word(b) != 0x314e5254 /* TRN1 */ || m > 4096) { free(); return false; }
@@ -47,14 +51,21 @@ struct Trains {
     return on = true;
   }
   // every car within r of p at that time of the clock: f(leg, which of its trains, which car, its make, a number of its own, where its middle is, on top of the rails, the way it faces, is it the first, the last, how fast it goes that way); 
+  // which of its leg's trains it is, against the one that is driven: 0 the same, more: it comes after it. (The streets' clock starts again, and the count with it)
+  double after(const Leg& l, double run) const { const double N = 4140.0 / l.every, d = run - mine.run; return d - fl(d / N + .5) * N; }
   template <class F> void near(double clock, V3 p, double r, F f) const {
     for (int i = 0; i < n; i++) {
-      const Leg& l = L[i]; const double m = longOf(l.kind), R = r + m; if (p.x < l.lo_[0] - R || p.x > l.hi_[0] + R || p.z < l.lo_[2] - R || p.z > l.hi_[2] + R) continue; double t = clock - l.first; t -= fl(t / l.every) * l.every;
-      for (int k = 0; t < l.nT - 1; k++, t += l.every) {
-        const double s = l.front(t); const V3 c = l.at(s - m / 2) - p; double v = __builtin_nan(""); if (dot(c, c) > (r + m / 2) * (r + m / 2)) continue; const Made& M = MADE[l.kind]; double u = 0; const int all = M.leads + M.cars;
+      const Leg& l = L[i]; const double m = longOf(l.kind), R = r + m; if (p.x < l.lo_[0] - R || p.x > l.hi_[0] + R || p.z < l.lo_[2] - R || p.z > l.hi_[2] + R) continue; const bool its = mine.on && mine.leg == i; const double now = fl((clock - l.first) / l.every);
+      const auto train = [&](int k, double s, double v) {
+        const V3 c = l.at(s - m / 2) - p; if (dot(c, c) > (r + m / 2) * (r + m / 2)) return; const Made& M = MADE[l.kind]; double u = 0; const int all = M.leads + M.cars;
         for (int j = 0; j < all; j++) {
-          const int q = l.back ? all - 1 - j : j; const u32 h = ((u32)i * 73856093u ^ (u32)(q / 3) * 19349663u ^ (u32)fl((clock - l.first) / l.every - k + 40) * 83492791u) >> 7; const int make = q < M.leads ? M.lead : l.kind == FREIGHT ? F_BOX + (int)(h % 4) : M.mid && q > 0 && q < all - 1 ? M.mid : M.car; const double w = LOOK[make].len;
-          const V3 a = l.at(s - u - w * .15), b_ = l.at(s - u - w * .85), d = unit(a - b_); const double at_ = s - u - w * .5; u += w; V3 o = (a + b_) * .5; o.y += RAIL; const V3 e = o - p; if (dot(e, e) < r * r) { if ((at_ < 0 || at_ > l.len) && gridAt(o.x, o.z) < o.y + LOOK[make].top) continue; /* (past the track's end: only as long as the ground is over it) */ if (v != v) v = l.speed(t) * (l.back ? -1 : 1); f(i, k, j, make, h, o, (l.back ? d * -1 : d), j == 0, j == all - 1, v); } } } }
+          const int q = l.back ? all - 1 - j : j; const u32 h = ((u32)i * 73856093u ^ (u32)(q / 3) * 19349663u ^ (u32)(now - k + 40) * 83492791u) >> 7; const int make = q < M.leads ? M.lead : l.kind == FREIGHT ? F_BOX + (int)(h % 4) : M.mid && q > 0 && q < all - 1 ? M.mid : M.car; const double w = LOOK[make].len;
+          const V3 a = l.at(s - u - w * .15), b_ = l.at(s - u - w * .85), d = unit(a - b_); const double at_ = s - u - w * .5; u += w; V3 o = (a + b_) * .5; o.y += RAIL; const V3 e = o - p; if (dot(e, e) < r * r) { if ((at_ < 0 || at_ > l.len) && gridAt(o.x, o.z) < o.y + LOOK[make].top) continue; /* (past the track's end: only as long as the ground is over it) */ if (v != v) v = l.speed(clock - l.first - (now - k) * l.every) * (l.back ? -1 : 1);
+            if (mine.on && !(its && now - k == mine.run) && !(its && after(l, now - k) == 0) && mine.over(o, w / 2)) continue; /* (another line's that comes by its timetable where this one stands: it isn't there) */ f(i, k, j, make, h, o, (l.back ? d * -1 : d), j == 0, j == all - 1, v); } } };
+      double t = clock - l.first - now * l.every; for (int k = 0; t < l.nT - 1; k++, t += l.every) {
+        if (!its) { train(k, l.front(t), __builtin_nan("")); continue; } const double d = after(l, now - k); if (d == 0) continue; const double s = l.front(t), most = d > 0 ? mine.s - d * (m + 40) : INF; train(k, lo(s, most), s > most ? mine.v * (l.back ? -1 : 1) : __builtin_nan("")); /* (those behind it wait) */ }
+      if (its) train((int)(now - mine.run), mine.s, mine.v * (l.back ? -1 : 1));
+    }
   }
 };
 // whole trains whose nearest place to p is within r: f(a number of its own as long as it runs, its kind, that place, m/s)

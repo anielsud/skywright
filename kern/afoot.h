@@ -91,7 +91,7 @@ struct Walker {
   void push(double x, double z) { F.x.x += x; F.x.z += z; const double l = hyp2(x, z); if (l < 1e-6) return; const double nx = x / l, nz = z / l, d = F.v.x * nx + F.v.z * nz; if (d < 0) { F.v.x -= d * nx; F.v.z -= d * nz; } F.blocked++; }
   V3 ahead() const { return {-fsin(F.head), 0, -fcos(F.head)}; }
   // into the train r, out of it at a stop, and carried by it: standing in the car, off to one end of it from where they look out
-  void boards(const trains::Ride& r) { const double v = ride.view; ride = r; ride.on = 1; ride.view = v; ride.head = ride.at; ride.headWay = ride.way; ride.dark = 0; carried(); }
+  void boards(const trains::Ride& r) { const double v = ride.view; ride = r; ride.on = 1; ride.view = v; ride.head = ride.at; ride.headWay = ride.way; ride.dark = ride.known = ride.mine = 0; carried(); }
   void carried() { const V3 w = unit(V3{ride.way.x, 0, ride.way.z}); F.v = {0, 0, 0}; F.x = ride.at + w * (-.3 * ride.len) + V3{0, 1, 0}; F.head = jatan2(-w.x, -w.z); F.onGround = 1; F.air = 0; F.gt = T_RUNWAY; side = fell = 0; sync(0); was = phase; F.v = ride.way * ride.v; }
   bool leaves() { V3 p; double a = F.head; if (!ride.out(p, a)) return false; place(p.x, p.z, a, p.y + 1); ride.off = 1; return true; }
   // near enough the vehicle, and facing it (within about 70 degrees of its middle)
@@ -180,7 +180,8 @@ struct Afoot {
   }
   // carried by a train: at its last stop, or if it is gone, out of it
   void rides(Play& P, double dt) {
-    Walker& w = *you; trains::Ride& r = w.ride; in.jump = 0; const bool there = P.street && P.street->rails && r.step(*P.street->rails, P.street->clock); if (!there || r.over != 0 || (r.stands != 0 && r.last != 0)) { const bool here = there && r.stands != 0 && w.leaves(); if (!here) { w.place(r.from.x, r.from.z, w.F.head, r.from.y + 1); r.off = 1; } ev(Q_TRAIN).a[0] = here; return; }
+    Walker& w = *you; trains::Ride& r = w.ride; const trains::Trains* T = P.street ? P.street->rails : 0; const double clock = P.street ? P.street->clock : 0; if (T) { trains::Mine& M = T->mine; const auto its = [&] { return trains::Drive::drives(*T, r.leg, fl((clock - T->L[r.leg].first) / T->L[r.leg].every) - r.which_); }; if (r.known != 0 && r.view == trains::Ride::AHEAD && in.sy > .3 && !its()) { trains::Drive::take(*T, clock, r.leg, r.which_); ev(Q_TRAIN).a[0] = 2; } r.mine = M.held = r.known != 0 && its(); if (M.held) { const int did = trains::Drive::drive(*T, clock, dt, in.sy); if (did != 0) { Ev& e = ev(Q_TRAIN); e.a[0] = 2 + did; e.a[1] = M.mark; } if (in.jump != 0) M.horn = true; } }
+    in.jump = 0; const bool there = T && r.step(*T, clock); r.known = there; if (!there || r.over != 0 || (r.stands != 0 && r.last != 0)) { const bool here = there && r.stands != 0 && w.leaves(); if (!here) { w.place(r.from.x, r.from.z, w.F.head, r.from.y + 1); r.off = 1; } if (T) T->mine.held = false; ev(Q_TRAIN).a[0] = here; return; }
     w.carried(); r.dark = !(MAP.on && Eye::covered(r.at.x, r.at.z, r.at.y + 1)) && gridAt(r.at.x, r.at.z) > r.at.y + 4 && gridAt(r.head.x, r.head.z) > r.head.y + 4;
     if (crowd) down->step(crowd, in.t, dt, 0, 0, 0);
   }
