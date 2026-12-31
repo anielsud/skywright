@@ -11,6 +11,7 @@
 #include "nightlamps.h"
 #include "heard.h"
 #include "missions.h"
+#include "laps.h"
 #include "cockpit.h"
 #include "aboard.h"
 #include "displays.h"
@@ -60,6 +61,7 @@ struct Whole {
   int see(double* d, const i32* n, double id, bool more = false) {
     Play& P = *its<Play>(PLAY); Fx& F = *its<Fx>(FX); Eye& E = *its<Eye>(EYE); Vehicle A = vehicleAt(d, n); const Head& h = A.h; const bool dead = h.dead != 0; if (!more) shook(); if (!more) FL.nEv = FL.nOff = FL.nBits = 0; P.out.shake = P.out.shock = 0;
     Race* R = its<Race>(RACE); if (R) R->frame(h, in.moved, in.now); Approach* L = its<Approach>(APPROACH); if (L) L->frame(h, nDown ? down[0] : NONE_H);
+    TIMED.frame(raceway::track(), h.isCar != 0 && !dead && h.wrecked == 0 && P.in.foot == 0 && P.in.led == 0 && !R && !L, V(h, x), V(h, v), rot({0, 0, -1}, {h.qx, h.qy, h.qz, h.qw}), in.moved, raceway::here() ? rnd() : 0);
     Aboard* B = its<Aboard>(CREW); if (B && !dead) { B->pose(A, 0, in.moved); if (in.sits != 0) { const V3 e = B->eye(); E.in.seat[0] = e.x; E.in.seat[1] = e.y; E.in.seat[2] = e.z; } }
     Afoot* K = its<Afoot>(AFOOT); const bool foot = (int)in.mode == Eye::WALK; FL.EN = {}; FL.EN.shapes = in.built != 0; if (foot) K->look(E, A, id); else E.vehicle((int)in.mode, A); cam = E.out.at; vel = E.out.vel;
     if (Sight* S = its<Sight>(SIGHT)) { const double g = B && B->felt && !dead ? dot(B->f, unit(rot(in.up, {h.qx, h.qy, h.qz, h.qw}))) : 1; S->step(dead ? 0 : in.moved, g, in.suit != 0, in.shows != 0 && !dead); }
@@ -76,7 +78,7 @@ struct Whole {
   double down[4]; int nDown; // (this frame's touch-downs, m/s)
 };
 EX(rdChance) void rdChance(u32 s) { FL.seed = s; } // (tests: chance from the same start)
-EX(rdNew) Whole* rdNew() { Whole* R = (Whole*)halloc(sizeof(Whole)); memset((void*)R, 0, sizeof *R); return R; }
+EX(rdNew) Whole* rdNew() { Whole* R = (Whole*)halloc(sizeof(Whole)); memset((void*)R, 0, sizeof *R); TIMED.begin(); return R; }
 EX(rdEnd) void rdEnd(Whole* R) { hfree(R); }
 EX(rdWith) void rdWith(Whole* R, int what, void* p) { R->with[what] = p; }
 EX(rdAt) double* rdAt(Whole* R, int out) { return out ? &R->out.met : &R->in.now; }

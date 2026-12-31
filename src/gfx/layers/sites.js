@@ -7,7 +7,7 @@
 //   world.pad.stand                  that stand, in vehicles' paint: a flight's (launchpad.js setStand). The page's, till vehicles' paints are read in C++ (src/thingsK.js)
 //   world.marina.group, .boats       the marina; the boats moored at it (kern/standing.h), by how near they are
 //   world.helipads.group             every pad joined, and their windsocks
-//   world.towns.landmarks            the statue's three forms, each drawn from its distance to the next one's, her flame; the cables
+//   world.towns.landmarks            the statue's three forms, each drawn from its distance to the next one's, her flame; the cables; the people, nets, screen and lamps beside the race circuit (kern/trackside.h)
 //   F.chute                          your parachute, once you have jumped (kern/afoot.h Chute)
 //   F.mission.group                  the ring race's twelve rings, as the race has them (kern/missions.h Race)
 import { registerLayer, registerFacts, ORDER, BITS } from '../layers.js';
@@ -35,7 +35,8 @@ export const OUTPUTS = {
   'world.helipads.group': [{ output: 'inst_std_low', maps: ['nyc'] }, { output: 'inst_std_low_mask', maps: ['nyc'] }, { output: 'struct_low_vcol', maps: ['nyc'] }, { output: 'struct_low_vcol_em', maps: ['nyc'] }, { output: 'lamp_pts_low', maps: ['nyc'] }, { output: 'glow_quad_low', maps: ['nyc'] }],
   'F.chute': ['struct_low_vcol'],
   'F.mission.group': [{ output: 'struct_low', needs: ['rings'] }],
-  'world.towns.landmarks': [{ output: 'struct_low', maps: ['nyc'] }, { output: 'struct_low_vcol_em', maps: ['nyc'] }, { output: 'struct_low_line', maps: ['nyc', 'lauterbrunnen'] } /* (the Roosevelt Island tram's cables, the cable cars') */],
+  'world.towns.landmarks': [{ output: 'struct_low', maps: ['nyc'] }, { output: 'struct_low_vcol_em', maps: ['nyc'] }, { output: 'struct_low_line', maps: ['nyc', 'lauterbrunnen'] }, /* (the Roosevelt Island tram's cables, the cable cars') */
+    { output: 'crowd_low', maps: ['nyc'] }, { output: 'inst_std_low', maps: ['nyc'] }, { output: 'inst_std_low_blend', maps: ['nyc'] }, { output: 'lamp_pts_low', maps: ['nyc'] } /* (beside the race circuit: kern/trackside.h) */],
 };
 // a site: what it is of, in its World's module (from; none: in the session's; made: the World says it, kern/cityShown.h); its clock and the wind that turns the socks, no gusts (kern/show.h D_SITED)
 const site = (id, { of, a, made = false, from = null, now = 0, on = () => true, more = null, ...def }) => drawn(id, { order: ORDER.world, bits: BITS.world, ...onSoil({ there: (ctx, W) => !!of(W, ctx.flight), from: from && ((ctx, W) => { const s = of(W, ctx.flight); return s ? from(s, W) : null; }), a: made ? ofPlace : (ctx, W, E) => a(of(W, ctx.flight), E, W),

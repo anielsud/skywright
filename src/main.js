@@ -112,7 +112,7 @@ const { autoCheckUpdate, maybeShowWhatsNew } = upd;
 const { settingsModal, helpModal } = settingsPage({ hangar: yard, LS, settings, analytics, audio, changed: game.changed, game, controls, applyQuality, renderInspector,
   buildInfo: upd.buildInfo, updateNow: upd.updateNow, whatsNewModal: upd.whatsNewModal, restartForSettings: upd.restartForSettings,
   autoTier: () => (opened ? TIERS[link.P.run.autoTier] : firstTier) });
-const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, net, counts: !!game.counts, loadBar: new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading')), expected, touch: touchOn, placeName: (l) => LOCATIONS[l]?.name, report: () => blackBox(link), upd, settingsModal, helpModal, featsModal: (back) => feats.open(back), canvas, shot: game.shot, reported: game.reported,
+const fly = flightPage({ link, LS, settings, analytics, audio, hud, controls, net, counts: !!game.counts, read: (code) => yard.read(code), loadBar: new LoadBar($('#loading .load-bar i'), $('#loading p'), $('#loading')), expected, touch: touchOn, placeName: (l) => LOCATIONS[l]?.name, report: () => blackBox(link), upd, settingsModal, helpModal, featsModal: (back) => feats.open(back), canvas, shot: game.shot, reported: game.reported,
   onOver: () => gvis.draw(null),
   // a flight has begun: how it's flown is the game's to say (track), what flies and how it was built the page's
   onBegan({ track }, showTouch) { const d = flown; if (d) analytics.capture('flight_start', { ...track, isolated: !!globalThis.crossOriginIsolated, design: d, build: buildStats.take(), parts: d.parts, part_types: Object.keys(d.part_counts), quality: settings.quality, touch: showTouch, control_mode: settings.controlMode }); } });

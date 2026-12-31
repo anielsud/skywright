@@ -5,12 +5,12 @@
 #include "world.h"
 #include "made.h"
 namespace game { namespace starts {
-enum { RUNWAY, AIR, WATER, APPROACH, PAD, PARK, ROAD, EVEL, MARINA, WATERPARK, SITE, OTHER = -1 }; // (start ids: src/startChoice.js IDS. SITE: the site's own kind)
+enum { RUNWAY, AIR, WATER, APPROACH, PAD, PARK, ROAD, EVEL, MARINA, WATERPARK, TRACK, SITE, OTHER = -1 }; // (start ids: src/startChoice.js IDS. SITE: the site's own kind)
 enum { SPAWN_NONE, SPAWN_WATERPARK, SPAWN_AFLOAT, SPAWN_STAND, SPAWN_PARK, SPAWN_RUNWAY, SPAWN_PAD, SPAWN_WATER };
 enum { AT_NONE, AT_SITE, AT_WATER };
 enum { PLANE, HELI, ROCKET, CAR, BIKE, BOAT }; // (src/vehicleKind.js KINDS)
 static double said[8];
-static bool isLandStart(int s) { return s == PARK || s == ROAD || s == EVEL; }
+static bool isLandStart(int s) { return s == PARK || s == ROAD || s == EVEL || s == TRACK; }
 
 // the player-facing kind (bench.h Sort, in the same order)
 static int kind(bool boat, bool car, bool bike, bool heli, bool rocket, bool vertical, double wingArea) { return bench::sortOf(boat, car, bike, heli, rocket, vertical, wingArea); }

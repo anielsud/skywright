@@ -13,9 +13,12 @@ export const isLand = (k) => k === 'car' || k === 'bike';
 // what a design is, for the statistics
 export const planeKind = (st) => (st.heli ? 'helicopter' : st.car && st.wingArea < 0.5 ? 'car' : st.floats ? 'seaplane' : 'plane');
 
+// a lap's time, of ms: 1:23.456, or with fewer decimals
+export const lapTime = (ms, d = 3) => { const t = Math.round(ms / 10 ** (3 - d)), u = 10 ** d, s = Math.floor(t / u); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.${String(t % u).padStart(d, '0')}`; };
+
 // the start choices the flight setup offers besides the plain ones (kern/starts.h has the rule)
 export const BOAT_STARTS = ['marina', 'waterpark', 'water', 'runway']; // boats' start choices (flightCfg.boatStart): afloat at the marina (the default), at the water park's start arch (where there is one: waterPark.js), out on open water, or sat on the runway
-export const LAND_STARTS = ['park', 'road', 'evel']; // cars' and bikes' start choices besides the runway (flightCfg.landStart; World.landStart)
+export const LAND_STARTS = ['park', 'road', 'evel', 'track']; // cars' and bikes' start choices besides the runway (flightCfg.landStart; World.landStart)
 // An amphibian (a car or bike with a boat hull) can also start afloat: at the marina or out on the water.
 export const AFLOAT_STARTS = ['marina', 'water'];
 
@@ -43,11 +46,11 @@ export function modeChoice(k, R) { // -> { label, name, desc } for realism level
 export function startMessage(k, start, c) {
   const go = c.touch ? 'GAS to go' : c.pad ? `${c.pad} to go` : 'W to go', stick = c.touch || c.pad, steer = stick ? 'steer with the stick' : 'A D to steer', lean = stick ? 'lean into the turns with the stick' : 'A D to lean into the turns';
   const afloat = `Afloat! ${go}, ${steer}. Drive up onto land to ride!`; // (an amphibious car or bike)
-  const at = { runway: `Runway ${c.rwy} · ${c.loc}.`, park: `Stunt park · ${c.loc}.`, road: `On the road · ${c.loc}.`, evel: 'Daredevil canyon jump.',
+  const at = { runway: `Runway ${c.rwy} · ${c.loc}.`, park: `Stunt park · ${c.loc}.`, road: `On the road · ${c.loc}.`, evel: 'Daredevil canyon jump.', track: `Race track · ${c.loc}.`,
     helipad: `Rooftop helipad · ${c.site || c.loc}.`, marina: `At ${c.site || 'the marina'} · ${c.loc}.`, waterpark: `Water park · ${c.loc}.`, water: `On the water · ${c.loc}.` }[start] || `${c.loc}.`;
   const M = {
-    car: { park: `${at} ${go}: hit the ramps, loop the loop!`, evel: `${at} Full gas, hit the ramp and fly the canyon!`, marina: `${at} ${afloat}`, water: `${at} ${afloat}`, '*': `${at} ${go}, ${steer}!` },
-    bike: { park: `${at} ${go}, lean into the turns, full gas for a wheelie!`, evel: `${at} Full gas, hit the ramp and fly the canyon!`, marina: `${at} ${afloat}`, water: `${at} ${afloat}`, '*': `${at} ${go}, ${lean}!` },
+    car: { park: `${at} ${go}: hit the ramps, loop the loop!`, evel: `${at} Full gas, hit the ramp and fly the canyon!`, track: `${at} Wait for the red lights to go out, then race!`, marina: `${at} ${afloat}`, water: `${at} ${afloat}`, '*': `${at} ${go}, ${steer}!` },
+    bike: { park: `${at} ${go}, lean into the turns, full gas for a wheelie!`, evel: `${at} Full gas, hit the ramp and fly the canyon!`, track: `${at} Wait for the red lights to go out, then race!`, marina: `${at} ${afloat}`, water: `${at} ${afloat}`, '*': `${at} ${go}, ${lean}!` },
     heli: {
       air: 'Hovering! Push the stick to fly forwards.',
       approach: 'On final approach. Slow down and hover over the runway, then let down gently.',

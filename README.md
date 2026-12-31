@@ -152,6 +152,7 @@ Ground textures in `tex/` are CC0 from [Poly Haven](https://polyhaven.com) (aeri
 Road surfaces in `tex/roads/` are CC0 from [ambientCG](https://ambientcg.com) (Asphalt015, Asphalt026C's crack pattern, Gravel023), packed by `tools/roads/bake_textures.py`; the markings are drawn by `src/roadSurface.js` to each region's rules (Swiss VSS, US MUTCD).
 
 The city lots' paving `tex/lots_d.webp` is made by `tools/gfx/bake_lots.py` from those ambientCG road textures and Poly Haven's aerial_grass_rock (all CC0).
+The race circuit's surface `tex/track_d.webp`, `track_n.webp` and `track_m.webp` are made by `tools/bake/track_pictures.py` from Poly Haven's asphalt_pit_lane, red_dirt_mud_01, gravel_floor_02 and granular_concrete (all CC0).
 
 Building and town materials in `tools/bake/walls/` are CC0 from [ambientCG](https://ambientcg.com) (Plaster001, Plaster007, WoodSiding001, WoodSiding008, WoodSiding009, Planks037A, Bricks085, Bricks076A, RoofingTiles003, RoofingTiles013A, RoofingTiles014A, CorrugatedSteel009, ThatchedRoof001A, PavingStones128, PavingStones142, Gravel023, Asphalt031, Grass005, Concrete034), packed into one colour / normal / roughness sheet by `tools/towns/bake_materials.py`. Windows, doors, shutters, signs, railings and the rooms behind the glass are painted procedurally on top at start-up.
 

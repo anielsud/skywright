@@ -18,7 +18,7 @@
 // INSTANCE RECORD (3 texels, sgInstances; the game's instanceMatrix e[] and instanceColor c[], as Flora.updateNear wrote them)
 //   t0 = (e12, e13, e14, e5)  position x, y, z; scale
 //   t1 = (e0, e8, c.r, c.g)   cos(yaw) x scale, sin(yaw) x scale; the tree's tint
-//   t2 = (c.b, from, band, k)            the middle model (#878): from how far it is drawn, and over how much before that it comes
+//   t2 = (c.b, from, band (the grass: how much of the lamps' light it takes), k)            the middle model (#878): from how far it is drawn, and over how much before that it comes
 //        in, in the dots the plain one leaves (0: from the camera on)
 // VERTEX ATTRIBUTES (game attribute -> Filament slot)
 //   position -> POSITION (FLOAT3), uv -> UV0 (FLOAT2), normal -> CUSTOM0 (FLOAT3), color -> CUSTOM1 (FLOAT3),
@@ -99,7 +99,7 @@ vertex {
         highp vec3 wp = ip + vec3(e0 * transformed.x + e8 * transformed.z, e5 * transformed.y, -e8 * transformed.x + e0 * transformed.z);
         vec3 n = getCustom0().xyz;
         material.vN = vec4(normalize(vec3(e0 * n.x + e8 * n.z, e5 * n.y, -e8 * n.x + e0 * n.z)), come);
-        material.vCol = vec4(getCustom1().xyz * vec3(t1.z, t1.w, t2.x), 0.0);
+        material.vCol = vec4(getCustom1().xyz * vec3(t1.z, t1.w, t2.x), t2.w > 0.0 ? 0.0 : t2.z * sgGlobal(31).x); /* (grass by the race circuit: in its floodlights, kern/woods.h grass) */
         vec3 fT, fI;
         highp vec3 wpF = wp - getUserWorldFromWorldMatrix()[3].xyz;
         fogVertex(wp, cam, -(getViewFromWorldMatrix() * vec4(wpF, 1.0)).z, fT, fI);
@@ -162,7 +162,7 @@ fragment {
           N = normalize(tbn * mapN); }
 #endif
 #if !VEG_ROCK
-        mediump vec3 shade, outgoing = leafLight(diffuseColor.rgb, N, V, G_SUNCOLOR * (1.0 - variable_vFogB.w), materialParams.transl, shade);
+        mediump vec3 shade, outgoing = leafLight(diffuseColor.rgb, N, V, G_SUNCOLOR * (1.0 - variable_vFogB.w), materialParams.transl, shade); { mediump vec3 own = diffuseColor.rgb * vec3(1.0, 0.86, 0.66) * variable_vCol.w; outgoing += own; shade += own; }
 #else
         /* three's standard lighting (light_standard.glsl's standardLight) with what the hills and buildings take of the sun (leaf_sun.glsl) */
         float roughnessFactor = materialParams.rough.x, metalnessFactor = materialParams.rough.y;

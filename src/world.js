@@ -37,7 +37,7 @@ import { STANDS } from './airportPlan.js';
 import { infieldColour } from './photos.js';
 import { helipads } from './helipad.js';
 import { StuntParks, planStunts } from './stuntPark.js';
-import { roadStart } from './landStart.js';
+import { roadStart, trackStart } from './landStart.js';
 import { Marina } from './marina.js';
 import { WaterParks } from './waterPark.js';
 import { moonAge, loadMoonTexture } from './moon.js';
@@ -273,11 +273,12 @@ export class World {
   // where a vehicle of this kind starts at this place instead of the runway (null: the runway). analyze() result in.
   startSite(st) { return this.sites.find((s) => s.fits(st)) || null; }
   // where a car or bike starts (the flight setup's land choices): 'park' the stunt park's arch, 'evel' the canyon jump's
-  // run-up, 'road' a street among the buildings (landStart.js); null: the runway
+  // run-up, 'road' a street among the buildings, 'track' the race circuit's grid (landStart.js); null: the runway
   // (sight: which of the place's streets with something to see)
   landStart(start, sight = null) {
     if (start === 'road') { const all = (this.roadStarts ||= new Map()), k = this.loc.sights?.[sight] ? sight : null; if (!all.has(k)) all.set(k, roadStart(this, k)); return all.get(k); }
     if (start === 'park' || start === 'evel') return this.stunts?.startFor(start) || null;
+    if (start === 'track') return trackStart(this);
     return null;
   }
   inAirportBox(x, z) { return x > 150 && x < 420 && Math.abs(z) < 260; }

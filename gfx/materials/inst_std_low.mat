@@ -151,7 +151,7 @@ fragment {
 #if IS_TRAIN
         vec4 more = texture(materialParams_emMap, uv); vec3 lampsOn = emissive;
         float top = max(dc.r, max(dc.g, dc.b)), letters = smoothstep(0.08, 0.25, top); /* (what is lit behind a pane: warm white; a sign's letters: in their own colour, by day too) */
-        emissive = more.r * (emissive * mix(vec3(0.62, 0.55, 0.44), dc.rgb / (top + 0.004), letters) + 0.7 * letters * dc.rgb);
+        emissive = more.r * (emissive * mix(vec3(0.62, 0.55, 0.44), dc.rgb / (top + 0.004), letters) + 0.7 * letters * dc.rgb) * mix(vec3(1.0), variable_vCol.rgb, more.b);
         dc.rgb *= mix(vec3(1.0), variable_vCol.rgb, more.b) * variable_vCol.w;
         highp ivec2 dots = textureSize(materialParams_map, 0);
         vec3 near = texture(materialParams_closeMap, uv0 * 20.48 * vec2(1.0, float(dots.y) / float(dots.x))).rgb;
@@ -178,6 +178,7 @@ fragment {
             vec2 lean = (vec2(more.g, rm.r) - 0.50196) * 2.0;
             vec3 Nr = abs(det) > 0.0 ? normalize(N + T * lean.x - B * lean.y) : N;
             c = standardLight(dc.rgb, materialParams.pbr.x * rm.g, materialParams.pbr.y * rm.b, Nr, N, V, emissive);
+            c += dc.rgb * vec3(1.0, 0.94, 0.84) * (materialParams.uvT.z * (0.62 + 0.38 * dot(Nr, vec3(-0.21, 0.8, 0.56)))); /* (the race circuit's floodlights: from above and from the track) */
             c += dc.rgb * (max(rm.b, 0.35) * G_ENVLITE.rgb * G_ENVLITE.a * 0.55 + lampsOn * vec3(0.05, 0.042, 0.03)) + step(0.04, more.r) * (1.0 - letters) * mix(G_ENVLITE.rgb, G_ENVZEN, 0.5) * G_ENVLITE.a * 0.07; /* (steel in the shade has the bright street and platform in it, which the sky's stand-in knows nothing of; and by night the lamps it passes) */
 #else
             c = standardLight(dc.rgb, materialParams.pbr.x * rm.g, materialParams.pbr.y * rm.b, N, N, V, emissive);

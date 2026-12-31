@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.596.0', items: [
+    "There is a race track in New York! Pick a car, start at the race track and wait for the lights to go out. Choose the Grand Prix lap, the short lap or the muddy rallycross lap, and get your best time on the big screen.",
+  ] },
   { v: '1.595.0', items: [
     "Glass towers mirror the city pane by pane.",
   ] },

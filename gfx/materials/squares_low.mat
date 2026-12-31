@@ -282,7 +282,16 @@ fragment {
 #endif
         diffuse = mix(diffuse, c, photo);
 #endif
-        vec3 em = diffuse * vec3(1.0, 0.86, 0.66) * variable_vFogA.w, lit = diffuse * variable_vLa.rgb + variable_vLs.rgb + em;
+        float glow = variable_vFogA.w;
+#if !SQ_STRIP && !SQ_LAND
+        /* (by night the race circuit's floodlights on the grass mown beside it: the land cover's 2, kern/woods.h MOWN) */
+        if (materialParams.lamp > 0.0) {
+            highp vec2 at = (wp.xz - materialParams.coverR.xy) * materialParams.coverR.z * vec2(textureSize(materialParams_coverTex, 0)) - 0.5; ivec2 to = textureSize(materialParams_coverTex, 0) - 2, i = clamp(ivec2(floor(at)), ivec2(0), to); vec2 f = clamp(at - vec2(i), 0.0, 1.0);
+            vec4 mown = vec4(texelFetch(materialParams_coverTex, i, 0).r, texelFetch(materialParams_coverTex, i + ivec2(1, 0), 0).r, texelFetch(materialParams_coverTex, i + ivec2(0, 1), 0).r, texelFetch(materialParams_coverTex, i + ivec2(1, 1), 0).r); mown = step(abs(mown * 255.0 - 2.0), vec4(0.4));
+            glow = max(glow, materialParams.lamp * 0.75 * mix(mix(mown.x, mown.y, f.x), mix(mown.z, mown.w, f.x), f.y));
+        }
+#endif
+        vec3 em = diffuse * vec3(1.0, 0.86, 0.66) * glow, lit = diffuse * variable_vLa.rgb + variable_vLs.rgb + em;
 #if SQ_LAND
         if (open) lit = diffuse * 1.12 * ((sunL + irr) * RECIPROCAL_PI) + 0.012 * RECIPROCAL_PI * sunL + 0.008 * RECIPROCAL_PI * vec3(dot(irr, vec3(0.2126, 0.7152, 0.0722))) + em;
 #endif
