@@ -61,9 +61,9 @@ struct Peers {
   bool near(double x, double z, double within, double y, double band, bool below) {
     for (Peer& q : p) if (q.id && q.n) { const Snap& s = q.at(q.n - 1); if (hyp2(s.x.x - x, s.x.z - z) < within && (below ? s.x.y < y + band : ab(s.x.y - y) < band)) return true; } return false;
   }
-  // the runway (n of them, their x in rwy) with the fewest on it: within half of z = 0, below top
-  int runway(int n, double half, double top) {
-    int best = 0, least = 1 << 30; for (int r = 0; r < n && r < PR_RWYS; r++) { int busy = 0; for (Peer& q : p) if (q.id && q.n) { const Snap& s = q.at(q.n - 1); if (ab(s.x.x - rwy[r]) < 70 && ab(s.x.z) < half && s.x.y < top) busy++; } if (busy < least) { least = busy; best = r; } } return best;
+  // the runway (n of them, in rwy: the middle, half as far along as counts, how it is turned in radians) with the fewest on it, below top
+  int runway(int n, double top) {
+    int best = 0, least = 1 << 30; for (int r = 0; r < n && r < PR_RWYS / 4; r++) { int busy = 0; const double *R = rwy + r * 4, c = R[3] == 0 ? 1 : fcos(R[3]), k = R[3] == 0 ? 0 : fsin(R[3]); for (Peer& q : p) if (q.id && q.n) { const Snap& s = q.at(q.n - 1); const double dx = s.x.x - R[0], dz = s.x.z - R[1]; if (ab(dx * c - dz * k) < 70 && ab(dx * k + dz * c) < R[2] && s.x.y < top) busy++; } if (busy < least) { least = busy; best = r; } } return best;
   }
   // ---- ours: is it time to say where we are (dt: s of real time)?
   bool due(double dt) { if (!(dt >= 0 && dt < 1e9)) return false; sendT += dt; if (sendT < PR_SEND) return false; double m = PR_SEND; while (m * 2 <= sendT) m *= 2; for (; m >= PR_SEND; m /= 2) if (sendT >= m) sendT -= m; return true; } /* (what's left over, exactly) */

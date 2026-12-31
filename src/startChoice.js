@@ -49,10 +49,10 @@ export function chooseStart(st, cfg, w) {
 // Where a flight will start, about ([x, z]), before the place's data is in: the squares round it are fetched and
 // made ready while the World is built (main.js startFlight). Wrong, that work is wasted and done again behind the loading
 // screen: a start in the air was guessed at the airfield, 2 km from where it is, ~8 s of the tablet's settle (#642).
-// st: the vehicle's stats; rwy: { x, len }. In the air: the side main.js planAirStart / planApproach try first.
+// st: the vehicle's stats; rwy: { x, z, turn, len }. In the air: the side main.js planAirStart / planApproach try first.
 const OTHER_END = { lauterbrunnen: 1 | 2 }; // the baked places where those planners choose the runway's other end: 1 for a landing, 2 for a helicopter (tools/test/startchoice.js checks)
 export function guessStart(cfg, st, rwy) {
-  const E = noWorld().E; return Array.from(answer(E, E.stGuess(stBits(st, cfg.mode === 'landing'), num(cfg.start), OTHER_END[cfg.location] || 0, rwy.x, rwy.len), 2));
+  const E = noWorld().E; return Array.from(answer(E, E.stGuess(stBits(st, cfg.mode === 'landing'), num(cfg.start), OTHER_END[cfg.location] || 0, rwy.x, rwy.z || 0, rwy.turn || 0, rwy.len), 2));
 }
 // which start it is, for the spot a last one like it really took (LS 'startSpots': the marina, a helipad, the stunt park, the other end of the runway)
 export const startKey = (cfg, st) => [cfg.location, cfg.mode === 'landing' ? 'landing' : 'free', cfg.start, cfg.rwy || 0, st.heli ? 'heli' : st.car ? 'car ' + cfg.landStart + (cfg.landStart === 'road' ? cfg.sight ?? '' : '') : st.boat ? 'boat ' + cfg.boatStart : st.vertical ? 'rocket' : 'plane'].join('|');
@@ -65,10 +65,10 @@ const height = (world, rwy) => rwy.h ?? world.loc.rwyH;
 // the vehicle put at the runway ('runway'), in the air ('air') or on its way in ('approach') -> { s: which end of the runway, throttle }
 export function putAt(ac, env, world, start, rwy, st, slot) { const [s, throttle] = seat(ac, env, num(start), rwy, height(world, rwy), (st.heli ? 1 : 0) | (st.vertical ? 2 : 0), Number.isFinite(st.stall) ? st.stall : NaN, slot); ac.syncVisual(); return { s, throttle }; }
 export function planApproach(world, rwy) {
-  const E = WorldK.of(world).E, [s, dist, deg, worst, heading, alt] = answer(E, E.stApproach(rwy.x, rwy.len, height(world, rwy)), 6);
+  const E = WorldK.of(world).E, [s, dist, deg, worst, heading, alt] = answer(E, E.stApproach(rwy.x, rwy.z || 0, rwy.turn || 0, rwy.len, height(world, rwy)), 6);
   return { s, dist, deg, worst, heading, alt };
 }
 export function planAirStart(world, rwy, above) {
-  const E = WorldK.of(world).E, [s, heading, alt] = answer(E, E.stAirStart(rwy.x, rwy.len, height(world, rwy), above), 3);
+  const E = WorldK.of(world).E, [s, heading, alt] = answer(E, E.stAirStart(rwy.x, rwy.z || 0, rwy.turn || 0, rwy.len, height(world, rwy), above), 3);
   return { s, heading, alt };
 }

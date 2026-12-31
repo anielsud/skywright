@@ -80,7 +80,7 @@ static int coverAt(double x, double z) { if (!WDS.cn) return -1; const double i 
 static double forestAt(double x, double z) { // (the mapped forests; past them, or at a place without, noise)
   const int v = coverAt(x, z); return v < 0 ? smooth(-0.02, 0.18, WDS.noise->fbm(x / 260 + 7, z / 260, 3)) : v <= 1 ? 0 : (v - 1) / 254.0;
 }
-static bool keptClear(double x, double z, double m) { for (const double *p = WDS.keep, *e = p + WDS.nKeep * 4; p < e; p += 4) if (x > p[0] - m && x < p[1] + m && z > p[2] - m && z < p[3] + m) return true; return false; }
+static bool keptClear(double x, double z, double m) { if (MAPD.real) return plan::within(x, z, m, 4, MAPD.real); for (const double *p = WDS.keep, *e = p + WDS.nKeep * 4; p < e; p += 4) if (x > p[0] - m && x < p[1] + m && z > p[2] - m && z < p[3] + m) return true; return false; }
 // nothing at all grows here; bank: m either side of a mapped river
 static bool noneAt(double x, double z, double bank) {
   for (const double *p = WDS.none, *e = p + WDS.nNone * 8; p < e; p += 8) { const double dx = x - p[0], dz = z - p[1], u = dx * p[2] - dz * p[3], v = dx * p[3] + dz * p[2]; if (u > p[4] && u < p[5] && v > p[6] && v < p[7]) return true; }
@@ -203,7 +203,7 @@ static void grass(int ci, int cj, const double* cc) {
     if (u < smooth(0.1, -0.6, cl) * 0.6) continue;
     const double h = heightAt(x, z); if (h < wl + 0.6 || h > WDS.gSnow + 40) continue;
     if (1 - 3 / hyp3(heightAt(x + 3, z) - h, 3, heightAt(x, z + 3) - h) > 0.42) continue;
-    if ((road && (!MAP.on || squares::oldNet(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && pavingAt((float)x, (float)z))) continue;
+    if ((road && (!MAP.on || squares::oldNet(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && !MAPD.real && pavingAt((float)x, (float)z)) || (MAPD.real && keptClear(x, z, 0))) continue; /* (a real airport's grass is mown) */
     if (MAP.on && squares::here(x, z) && (paved(surfAt(x, z)) || paved(surfAt(x + SPREAD, z)) || paved(surfAt(x - SPREAD, z)) || paved(surfAt(x, z + SPREAD)) || paved(surfAt(x, z - SPREAD)))) continue; // (the new ground's roads and walks aren't where the old ones are)
     const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.95 + u * 0.35; double c[3];
     for (int q = 0; q < 3; q++) { double a = cc[q], b = cc[6 + q]; a += (cc[3 + q] - a) * fx; b += (cc[9 + q] - b) * fx; a += (b - a) * fz; a *= ms; c[q] = a + (WDS.straw[q] - a) * sa; }

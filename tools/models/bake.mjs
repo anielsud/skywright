@@ -60,7 +60,7 @@ export async function bakePlaces() {
   const { PARKS } = await import('./parks/index.mjs'), { airport, launchPieces } = await import('./airport.mjs'), H = { geos: [], parks: {} }, F = filling(H), { put } = F, shape = shapes(H, put);
   const row = (v, k, on) => { const z = k === 'idx' || k === 'run' ? 3 : k === 'rods' ? 8 : on?.pos ? v.length / (on.pos.length / 3) : 1; return v.length && Number.isInteger(z) ? z : 1; }; /* (numbers a corner, in a shape: { idx, pos, ... }) */
   const down = (v, k = '', on = null) => (v === null || typeof v !== 'object' ? v : ArrayBuffer.isView(v) ? { $: put(v, row(v, k, on), k) } : Array.isArray(v) ? v.map((x) => down(x, k)) : Object.fromEntries(Object.entries(v).map(([q, x]) => [q, down(x, q, v)])));
-  F.start(); H.airport = down(airport()); H.launch = down(launchPieces()); H.marinas = down((await import('./marina.mjs')).marinas()); H.helipads = down((await import('./helipad.mjs')).helipads()); H.furniture = (await import('./furniture.mjs')).furniture().map(shape);
+  F.start(); H.airfields = {}; for (const id of ['lga']) H.airfields[id] = down((await import('./airfield.mjs')).airfield(id)); F.start(); H.airport = down(airport()); H.launch = down(launchPieces()); H.marinas = down((await import('./marina.mjs')).marinas()); H.helipads = down((await import('./helipad.mjs')).helipads()); H.furniture = (await import('./furniture.mjs')).furniture().map(shape);
   H.landmarks = {}; for (const [name, make] of Object.entries((await import('./landmarks/index.mjs')).LANDMARKS)) { F.start(); H.landmarks[name] = down(make()); }
   { F.start(); const { levels, ...rest } = (await import('../people/fans.mjs')).bakeFans(); H.fans = { ...rest, levels: levels.map((L) => ({ ...L, index: put(L.index, 3, 'idx'), mat: put(L.mat, 1, 'mat'), pos: put(L.pos, 1, 'fanpos'), nor: put(L.nor, 1, 'fannor') })) }; }
   for (const [id, make] of Object.entries(PARKS)) {
@@ -87,6 +87,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const only = process.argv.slice(2), does = (name) => !only.length || only.includes(name);
   if (does('parts')) write('parts', bake(), (H) => `${Object.keys(H.parts).length} parts, ${H.trees.length} trees, ${H.geos.length} shapes, ${H.arrays.length} arrays, ${H.mats.length} materials`);
   if (does('rooms')) { const raw = await bakeRooms(), f = fileURLToPath(new URL('../../assets/models/rooms.bin.gz', import.meta.url)), z = gzipSync(raw, { level: 9 }); z[9] = 255; writeFileSync(f, z); console.log(`the hangar and the wind tunnel: ${(raw.length / 1e6).toFixed(2)} MB, ${(z.length / 1e6).toFixed(2)} packed`); }
-  if (does('places')) write('places', await bakePlaces(), (H) => `the airport, the marinas, the helipads, the street furniture, ${Object.keys(H.landmarks).length} landmarks, ${Object.keys(H.parks).length} parks, ${H.geos.length} shapes`);
+  if (does('places')) write('places', await bakePlaces(), (H) => `the airport, ${Object.keys(H.airfields).length} real one, the marinas, the helipads, the street furniture, ${Object.keys(H.landmarks).length} landmarks, ${Object.keys(H.parks).length} parks, ${H.geos.length} shapes`);
   if (does('plants')) write('plants', await bakePlants(), (H) => `the plants, ${Object.entries(H.plants).map(([k, L]) => `${k} ${L.length}`).join(', ')}`);
 }

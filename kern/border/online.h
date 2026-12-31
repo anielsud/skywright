@@ -43,7 +43,7 @@ EX(prSample) int prSample(::game::Peers* S, double id, double now) { return S->s
 EX(prBroken) int prBroken(::game::Peers* S, double id) { ::game::Peer* q = S->of(id); return q ? q->nBroken : -1; } /* (-1: not heard of) */
 EX(prBrokenAt) int prBrokenAt(::game::Peers* S, double id, int k) { ::game::Peer* q = S->of(id); return q && k >= 0 && k < q->nBroken ? q->broken[k] : -1; }
 EX(prNear) int prNear(::game::Peers* S, double x, double z, double within, double y, double band, int below) { return S->near(x, z, within, y, band, below); }
-EX(prRunway) int prRunway(::game::Peers* S, int n, double half, double top) { return S->runway(n, half, top); }
+EX(prRunway) int prRunway(::game::Peers* S, int n, double top) { return S->runway(n, top); }
 EX(prDue) int prDue(::game::Peers* S, double dt) { return S->due(dt); }
 // what's in mine, to be sent; and a part of ours that broke, a building we hit
 EX(prOwn) void prOwn(::game::Peers* S, Border* B, double now) { double d[::game::PR_STATE]; S->pack(now, d); B->send((i32)Online::Tell::own, 0, B->flight, d, ::game::PR_STATE, 0, 0, false); }

@@ -110,6 +110,22 @@ static void taxiway(int conn, u32 seed, u8* o) {
   const double y = (40 - 20) * 512 / 60.0; rect(P, 62, 0, 5, 512, YELLOW); rect(P, 0, y, 128, 4, YELLOW); rect(P, 0, y + 8, 128, 4, YELLOW);
   for (int x = 0; x < 128; x += 16) { rect(P, x, y + 18, 9, 4, YELLOW); rect(P, x, y + 26, 9, 4, YELLOW); }
 }
+// a real airport's lines, w across 1.6 m, h along 4 m: left the taxi line, yellow on black; right a hold line, the solid pair first, then the dashed one
+static void lines(int w, int h, u8* o) {
+  const Pic P{o, w, h}; grit(P, 203, 0x3a3b3e, 16); const double m = w / 2 / 1.6; rect(P, 0.6 * m, 0, 0.4 * m, h, YELLOW);
+  const double s = w / 2 / 3.8, x = w / 2; for (int k = 0; k < 2; k++) rect(P, x + (0.45 + k * 0.75) * s, 0, 0.4 * s, h, YELLOW); for (int k = 0; k < 2; k++) for (int j = 0; j < 2; j++) rect(P, x + (2.05 + k * 0.75) * s, j * h / 2, 0.4 * s, h / 4, YELLOW);
+}
+// a taxiway's asphalt, 40 m of it across a picture s x s: patches a shade off, seams where it was laid
+static void tar(int s, u8* o) {
+  const Pic P{o, s, s}; grit(P, 205, 0x505155, 20); Rnd r{205}; for (int k = 0; k < 26; k++) { const double w = 30 + r() * 110, h = 24 + r() * 90, x = r() * (s - w), y = r() * (s - h); rect(P, x, y, w, h, r() < 0.5 ? rgb(0x2a2a2c) : rgb(0x7a7a7c), 0.07); }
+  for (int k = 0; k < 4; k++) rect(P, 0, k * s / 4.0 + r() * 20, s, 1.2, rgb(0x303032), 0.3);
+}
+// concrete in slabs of 7.5 m, 30 m of it across a picture s x s: some a shade off, the joints dark, stains
+static void slabs(int s, u8* o) {
+  const Pic P{o, s, s}; grit(P, 204, 0x9c9a94, 14); Rnd r{204}; const double q = s / 4.0; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { const double v = r(); rect(P, i * q, j * q, q, q, v < 0.5 ? rgb(0x77756f) : rgb(0xc8c6be), 0.05 + 0.1 * r()); }
+  for (int k = 0; k < 14; k++) { const double x = 20 + r() * (s - 40), y = 20 + r() * (s - 40), rx = 3 + r() * 9, ry = 3 + r() * 9; oval(P, x, y, rx, ry, rgb(0x2a2824), 0.1); }
+  const Rgb joint = rgb(0x4a4844); for (int k = 0; k < 4; k++) { rect(P, k * q, 0, 1.6, s, joint, 0.55); rect(P, 0, k * q, s, 1.6, joint, 0.55); }
+}
 // a stand's name: its row's letter, its place in it
 static void standName(double z, char* o) { o[0] = (char)('A' + (int)flo((z + 200) / 70)); o[1] = (char)('1' + (int)jround(ab(z) / 40) % 9); o[2] = 0; }
 // the apron, 1024 x 2048 over x 98..330, z -200..200 (world metres); st: each stand's x, z; named: with their names

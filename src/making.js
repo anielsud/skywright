@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { cloneDesign, analyze, encodeDesign } from './design.js';
 import { Stage } from './place.js';
-import { World, LOCATIONS, baseTier, RUNWAYS, RWY } from './world.js';
+import { World, LOCATIONS, baseTier, runwaysAt } from './world.js';
 import { Aircraft, REALISM } from './aircraft.js';
 import { Traffic } from './traffic.js';
 import { Effects, BoatFX, Streaks } from './effects.js';
@@ -108,7 +108,7 @@ export function making(G, run) {
     const tier = qualityTier(), photos = photosOf(loc, tier, G.core?.loop?.gfx, realData(loc)); groundMapLoc(loc); /* (the aerial photos as the chip holds them; null: the JPEGs, with the streets' ground map painted in, #521, its imagery full size) */
     // C++ has the order of it all (kern/placeFiles.h): here is what it asks of the page: a file's bytes (realworld.js), these made ready, and, the last of them, the words that it is being built on the
     // screen, painted before the page is held by it (the bar glides across it on the compositor: the glide and its label can't change till the block ends)
-    let t = 0; const start = { at: road ? loc.sights?.[cfg.sight]?.slice(1, 3) ?? 'road' : spot || guessStart(cfg, st0, { x: (RUNWAYS[cfg.rwy || 0] || RUNWAYS[0]).x, len: RWY.len }), kept: keptHere, pixels: photos && photos.pixels, map: !photos && GROUND_MAPS.has(loc.id), ready: {
+    let t = 0; const start = { at: road ? loc.sights?.[cfg.sight]?.slice(1, 3) ?? 'road' : spot || guessStart(cfg, st0, runwaysAt(loc)[cfg.rwy || 0] || runwaysAt(loc)[0]), kept: keptHere, pixels: photos && photos.pixels, map: !photos && GROUND_MAPS.has(loc.id), ready: {
       models: placesReady, pictures: () => picturesReady(hangar.design), walls: () => prewarmAtlas(wallPx(tier)), blocks: photos && photos.into,
       cars: () => trafficModels(baseTier(tier)).then(() => { rec.ld.cars = performance.now(); }), // (so the World is built with them: trafficModelsNow; never rejects)
       shown: () => { rec.ld.place = t = performance.now(); return run.phase('world', 'setup'); } } };
@@ -157,7 +157,7 @@ export function making(G, run) {
       padOK: () => padStand && !padBusy(world.pad), landStart: (s, k) => world.landStart(s, k), waterPark: () => world.waterParks?.start ?? null });
     let start = pick.start, F_approach = null; const { site, park, wpark } = pick;
     const slot = cfg.mpSlot || 0; // multiplayer: its place among those who start together
-    const rwy = world.runways[net.active ? net.freeRunway(world) : cfg.rwy || 0] || world.runway; // online: a runway nobody is on
+    const rwy = world.runways[net.active ? cfg.mode === 'landing' && world.loc.airport ? 0 : net.freeRunway(world) : cfg.rwy || 0] || world.runway; // online: a runway nobody is on
     let parkMsg = null; const place = () => { // (again at the hand-over, on the ground: reseat)
     if (pick.spawn === 'waterpark') ac.spawn(env, wpark.at(slot), wpark.heading); // afloat at the arch, facing the boost strip and the MEGA JUMP
     else if (pick.spawn === 'afloat') ac.spawn(env, pick.at.at(slot), pick.at.heading); // a boat floats at its waterline (Aircraft.spawn), side by side online

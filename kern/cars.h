@@ -44,9 +44,9 @@ static Street* make(Make& K, Rnd run) {
 }
 // round the apron, between the stands' boxes (world.js STANDS)
 static void apron(Street* S) {
-  static const double AT[4][2] = {{120, -128}, {120, 128}, {250, 128}, {250, -128}}; int n = 0; for (int i = 0; i < 4; i++) for (double t = 0; t < 1; t += 0.02) n++; Lane& L = *(S->lanes.a = S->keep<Lane>(1)); L.n = n; double* q = S->keep<double>(n * 3); L.x = q; L.z = q + n; L.L = q + n * 2; L.last = NONE_H; L.then = -1; n = 0; double s = 0;
+  static const double HERE[4][2] = {{120, -128}, {120, 128}, {250, 128}, {250, -128}}; const double (*AT)[2] = MAPD.real ? plan::own(MAPD.real).loop : HERE; int n = 0; for (int i = 0; i < 4; i++) for (double t = 0; t < 1; t += 0.02) n++; Lane& L = *(S->lanes.a = S->keep<Lane>(1)); L.n = n; double* q = S->keep<double>(n * 3); L.x = q; L.z = q + n; L.L = q + n * 2; L.last = NONE_H; L.then = -1; n = 0; double s = 0;
   for (int i = 0; i < 4; i++) for (double t = 0; t < 1; t += 0.02, n++) { const double *a = AT[i], *b = AT[(i + 1) % 4]; L.x[n] = a[0] + (b[0] - a[0]) * t; L.z[n] = a[1] + (b[1] - a[1]) * t; if (n) s += hyp2(L.x[n] - L.x[n - 1], L.z[n] - L.z[n - 1]); L.L[n] = s; }
-  L.total = s + hyp2(L.x[n - 1] - L.x[0], L.z[n - 1] - L.z[0]); L.speed = 7; L.loop = 1; L.cx = 185; L.cz = 0; L.r = hyp2(130, 256) / 2 + 10;
+  L.total = s + hyp2(L.x[n - 1] - L.x[0], L.z[n - 1] - L.z[0]); L.speed = 7; L.loop = 1; L.cx = (AT[0][0] + AT[2][0]) / 2; L.cz = (AT[0][1] + AT[2][1]) / 2; L.r = hyp2(AT[2][0] - AT[0][0], AT[1][1] - AT[0][1]) / 2 + 10;
 }
 }
 // d: the place's seed, the fire station's x, z; n: its detail (0 Low .. 2 High; 0 .. 3 Ultra), a city, birds, flocks, whether its squares' lanes are a country's (no city),
@@ -61,9 +61,9 @@ EX(trPlace_) Street* trPlace_(const double* d, const i32* n, const double* spots
   // (along a street: none into another, bumper to bumper or at a corner of two towns' streets. A place is looked for a few times, then there is no room)
   const auto free = [&](double x, double z, double yaw) { const double c = fcos(yaw), s = fsin(yaw); for (int q = 0; q < P.n; q++) { const double dx = P[q].x - x, dz = P[q].z - z, l = ab(dx * s + dz * c), w = ab(dx * c - dz * s), t = ab(fsin(P[q].yaw - yaw)); if (l < ROOM_L + (ROOM_W - ROOM_L) / 2 * t && w < ROOM_W + (ROOM_L - ROOM_W) / 2 * t) return false; } return true; };
   if (!n[6]) for (int t = 0; t < n[7]; t++) { const double* T = towns + t * 5; for (int k = 0; k < 26 * T[4]; k++) { double x, z, yaw; int tries = 0; do { const double along = (r() - 0.5) * 480 * T[4], off = (r() < 0.5 ? -1 : 1) * 5.6; yaw = jatan2(-T[2], -T[3]) + (r() < 0.5 ? PI : 0); x = T[0] + T[2] * along - T[3] * off; z = T[1] + T[3] * along + T[2] * off; } while (!free(x, z, yaw) && ++tries < 12); if (tries < 12) park(x, z, yaw); } }
-  for (int a = 0; a < 4; a++) for (int k = 0; k < 16; k++) if (r() < 0.8) park(350 + a * 7, 56 + k * 3.2, PI / 2);
+  if (!MAPD.real) for (int a = 0; a < 4; a++) for (int k = 0; k < 16; k++) if (r() < 0.8) park(350 + a * 7, 56 + k * 3.2, PI / 2);
   // the crash tenders on the fire station's forecourt, facing out (airportPlan.js FIRE: its bays face -z); two spare baggage carts by the terminal
-  for (int k = -1; k < 2; k += 2) P.push({d[1] + k * 6.4, d[2] - 15, 0, firetruck, 0xc8282e}); for (int k = 0; k < 2; k++) P.push({268, 88 + k * 3.3, 0, cart, WHITE});
+  for (int k = -1; k < 2; k += 2) P.push({(MAPD.real ? plan::own(MAPD.real).fire[0] : d[1]) + k * 6.4, MAPD.real ? plan::own(MAPD.real).fire[1] - 12 : d[2] - 15, 0, firetruck, 0xc8282e}); if (!MAPD.real) for (int k = 0; k < 2; k++) P.push({268, 88 + k * 3.3, 0, cart, WHITE});
   // the airport's own, driving round the apron: the fuel tanker, a yellow follow-me car, and a tug pulling three baggage carts along the path behind it
   M.push({tanker, WHITE, 0, 6, 7}); M.push({offroad, 0xf2b705, .5, 6, 6}); M.push({tug, WHITE, .25, 4, 4.5}); const int on = M.n; /* (where: of the way round) */
   Make K = {}; { K.first = M.n; K.pool = country ? ABOUT[base] : POOL[tier]; K.reach = country ? DRAWN_[base] : reach; K.per = country ? THICK[base] : PER_M[tier]; K.land = LAND[tier]; K.lods = country ? 0 : NEW[tier]; K.even = country; Odds mixed = {}; for (int k = 0; k <= tanker; k++) if (k != taxi && k != citybus) mixed.add(k, KIND_[k].mix); /* (a city's own stay there) */ for (int k = 0; k < K.pool; k++) { const int type = (country ? mixed : street)(r); M.push({type, colour(r, type), 0, 0, 0}); } }

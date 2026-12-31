@@ -39,7 +39,7 @@ export async function runCase(c, { presets }) {
     world.reset(); world.flora?.reset(); if (r.grown) wood(world); world.gust.set(0, 0, 0); world.gustT.set(0, 0, 0); /* (no trees but those the run grows: none left from a case before) */ if (r.from) r.from(ac, env);
     else if (r.park) { const P = world.stunts.park; ac.spawn(env, P.start.pos, P.start.heading); } else if (r.water) { const P = world.waterParks.start; ac.spawn(env, P.at(0), P.heading); }
     else if (r.pad) { world.pad.setStand(ac.design); const P = world.pad.spawnPose(); ac.spawn(env, P.origin, P.heading, { pitch: Math.PI / 2 }); ac.q.copy(P.q); ac.x.copy(ac.com).applyQuaternion(P.q).add(P.origin); ac.rest(env); world.pad.N[1] = 1; /* (its arm swung clear: armT) */ }
-    else if (r.tower || r.walls) { const [B, x, z, y] = tower(world, r.walls ? 6 : 200, !!r.walls); ac.spawn(env, new THREE.Vector3(x, 0, z), Math.atan2(B.ux, B.uz), r.walls ? {} : { air: true, alt: y, speed: 110 }); }
+    else if (r.tower || r.walls) { const [B, x, z, y] = tower(world, r.walls ? 6 : 60 /* (it climbs, that fast: from further off it is over a low one) */, !!r.walls); ac.spawn(env, new THREE.Vector3(x, 0, z), Math.atan2(B.ux, B.uz), r.walls ? {} : { air: true, alt: y, speed: 110 }); }
     else if (r.trees) { const t = (woods[r.id] ||= wood(world)); grow(world, t.at); ac.spawn(env, new THREE.Vector3(t[0], 0, t[2] + 180), 0, { air: true, alt: 9, speed: 60 }); } else { const R = world.runway; ac.spawn(env, new THREE.Vector3(R.x, 0, R.len / 2 - 60), 0); }
     if (r.lift) ac.v.set(0, 1700, 0);
   };
@@ -65,7 +65,7 @@ export async function runCase(c, { presets }) {
 // a tall building with nothing before it for `far` metres: [its wall box, where to start, how high up it to aim]
 function tower(w, far, low) {
   const p = new THREE.Vector3(), L = w.wallBoxes(0, 0, 900, []).filter((b) => b.y1 - b.y0 > 25 && Math.min(b.hl, b.hw) > 5 && b.e?.dk).sort((a, b) => a.x ** 2 + a.z ** 2 - b.x ** 2 - b.z ** 2 || a.x - b.x);
-  for (const B of L) { const g = w.groundAt(B.x, B.z).h, up = low ? 1.5 : (B.y1 - g) * 0.5, on = (d) => w.treeHit(p.set(B.x + B.ux * d, g + up, B.z + B.uz * d), false); let first = null; for (let d = B.hl + far + 10; d > 0; d -= 1) if (on(d)) { first = d; break; } if (first !== null && first < B.hl + 2) return [B, B.x + B.ux * (B.hl + far), B.z + B.uz * (B.hl + far), up]; } throw new Error('no tower stands clear');
+  for (const B of L) { const g = w.groundAt(B.x, B.z).h, up = low ? 1.5 : (B.y1 - g) * 0.5, on = (d) => w.treeHit(p.set(B.x + B.ux * d, g + up, B.z + B.uz * d), false); let first = null; for (let d = B.hl + far + 10; d > 0; d -= 1) if (on(d)) { first = d; break; } if (first !== null && first < B.hl + 2) { const x = B.x + B.ux * (B.hl + far), z = B.z + B.uz * (B.hl + far); return [B, x, z, low ? up : g + up - w.groundAt(x, z).h]; } /* (as high over the ground it starts from as that point of the wall is) */ } throw new Error('no tower stands clear');
 }
 // the trees round a place, grown (the game's own)
 function grow(w, at) { stepping(() => { for (let k = 0; k < 60; k++) { w.flora.update(at, 100); if (!w.flora.grove.left(400)) break; } }); }

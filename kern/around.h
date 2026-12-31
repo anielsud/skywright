@@ -40,7 +40,7 @@ EX(arGrow) double arGrow(double x, double y, double z, double canopy, double ms)
 EX(arColours) void arColours(double* q, int n) {
   using namespace game; Rounds& A = rounds(); Making& M = theMaking(); nature::PlaceData* D = M.data; nature::InLand s;
   if (A.tinted != thePlace) { A.tinted = thePlace; if (D->spot.city) { A.infield[0] = 0.36; A.infield[1] = 0.43; A.infield[2] = 0.24; } else { nature::pdInfield(D, M.wl, 0.3725, 0.498, 0.2078); memcpy(A.infield, D->out, 24); } }
-  double* o = q + n * 2; for (int k = 0; k < n; k++, o += 3) { const double x = q[k * 2], z = q[k * 2 + 1]; nature::pdColour(D, x, z); memcpy(o, D->out, 24); const double d = plan::inside(x, z); if (d <= 0) continue; const double t = lo(1, d / 110), w = t * t * (3 - 2 * t) * 0.9; for (int e = 0; e < 3; e++) o[e] += (A.infield[e] - o[e]) * w; }
+  double* o = q + n * 2; for (int k = 0; k < n; k++, o += 3) { const double x = q[k * 2], z = q[k * 2 + 1]; nature::pdColour(D, x, z); memcpy(o, D->out, 24); const double d = D->spot.real ? 0 : plan::inside(x, z); if (d <= 0) continue; const double t = lo(1, d / 110), w = t * t * (3 - 2 * t) * 0.9; for (int e = 0; e < 3; e++) o[e] += (A.infield[e] - o[e]) * w; }
 }
 // the towns' houses a chunk at a time, those the camera comes near first (each is seen within arOf's reach, and is begun a chunk's side before that)
 EX(arTowns) void arTowns(double x, double z, double ms) { using namespace game; Making& M = theMaking(); if (M.towns && !M.sky_) M.towns->step(x, z, Towns::VIEW[M.tier] + Towns::CHUNK[M.tier], ms); }

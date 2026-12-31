@@ -4,6 +4,7 @@
 #pragma once
 #include "mem.h"
 #include "fmath.h"
+#include "airportPlan.h"
 namespace mapped {
 // ---- cells of a map: (i, j) -> a run of a list (open addressing)
 struct Cells {
@@ -23,7 +24,7 @@ struct Cells {
   void drop() { hfree(key); hfree(run); hfree(list); *this = {}; }
 };
 // (seg: a river's piece: x, z, height, half width at both ends; a plaza: its box, its outline from start, whether it's sand)
-struct Map { Cells river, plaza; double *seg = 0, *box = 0, *ring = 0; i32 *start = 0, *sand = 0; double rwyLen = 0, rwyW = 0, rwy[8] = {}; i32 nRwy = 0, nSeg = 0, nPlaza = 0; };
+struct Map { Cells river, plaza; double *seg = 0, *box = 0, *ring = 0; i32 *start = 0, *sand = 0; double rwyLen = 0, rwyW = 0, rwy[8] = {}; i32 nRwy = 0, nSeg = 0, nPlaza = 0, real = 0; }; // (real: the airport is the place's own, airportPlan.h)
 OF_PLACE(Map, theMap)
 #define MAPD ::mapped::theMap()
 // a river's piece at (x, z), m more of bank counted: how far along (0..1), how far off; false: past its bank
@@ -43,15 +44,15 @@ static int plazaAt(double x, double z) { // (-1: none; 1: sand)
   return -1;
 }
 static bool airfield(double x, double z) {
-  double az = ab(z), L = MAPD.rwyLen / 2; if (az < L + 30) for (int k = 0; k < MAPD.nRwy; k++) if (ab(x - MAPD.rwy[k]) < MAPD.rwyW / 2 + 2) return true;
+  if (MAPD.real) return plan::onPaved(plan::own(MAPD.real), x, z); double az = ab(z), L = MAPD.rwyLen / 2; if (az < L + 30) for (int k = 0; k < MAPD.nRwy; k++) if (ab(x - MAPD.rwy[k]) < MAPD.rwyW / 2 + 2) return true;
   if (x > 60 && x < 100 && az < L) return true; if (x > 20 && x < 100 && (ab(z - L + 20) < 15 || ab(z + L - 20) < 15 || az < 15)) return true;
   return (x > 100 && x < 330 && az < 200) || (x > -180 && x < -20 && (ab(z - L + 20) < 11 || ab(z + L - 20) < 11 || az < 11));
 }
 template <class T> static T* kept(const T* p, int n) { T* o = (T*)halloc(n * sizeof(T) + 8); memcpy(o, p, n * sizeof(T)); return o; }
-// d: the runways' length, width, x's; n: runways, river pieces, plazas (copied: the caller's are let go of)
+// d: the runways' length, width, x's; n: runways (+ 256 * real), river pieces, plazas (copied: the caller's are let go of)
 EX(mappedSet) void mappedSet(const double* d, const i32* n, const double* seg, const double* box, const double* ring, const i32* start, const i32* sand) {
   MAPD.river.drop(); MAPD.plaza.drop(); hfree(MAPD.seg); hfree(MAPD.box); hfree(MAPD.ring); hfree(MAPD.start); hfree(MAPD.sand); MAPD = {};
-  MAPD.rwyLen = d[0]; MAPD.rwyW = d[1]; MAPD.nRwy = n[0]; MAPD.nSeg = n[1]; MAPD.nPlaza = n[2]; for (int k = 0; k < n[0]; k++) MAPD.rwy[k] = d[2 + k];
+  MAPD.rwyLen = d[0]; MAPD.rwyW = d[1]; MAPD.nRwy = n[0] & 255; MAPD.real = n[0] >> 8; MAPD.nSeg = n[1]; MAPD.nPlaza = n[2]; for (int k = 0; k < MAPD.nRwy; k++) MAPD.rwy[k] = d[2 + k];
   if (n[1]) { MAPD.seg = kept(seg, n[1] * 8); double* B = (double*)halloc(n[1] * 32); for (int q = 0; q < n[1]; q++) { const double *s = seg + q * 8, m = hi(s[3], s[7]) + 20; double* b = B + q * 4; b[0] = lo(s[0], s[4]) - m; b[1] = lo(s[1], s[5]) - m; b[2] = hi(s[0], s[4]) + m; b[3] = hi(s[1], s[5]) + m; } MAPD.river.make(100, B, n[1]); hfree(B); }
   if (n[2]) { MAPD.box = kept(box, n[2] * 4); MAPD.start = kept(start, n[2] + 1); MAPD.ring = kept(ring, start[n[2]] * 2); MAPD.sand = kept(sand, n[2]); MAPD.plaza.make(64, box, n[2]); }
 }

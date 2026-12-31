@@ -28,7 +28,7 @@ struct Sites {
     if (g.there) { pad[1] = evelPad(g, runStart() - 10, -2, g.hA); pad[2] = evelPad(g, g.gap + 6, g.gap + 290, g.hB); nPads = nCuts = 3; for (int k = 1; k < 3; k++) cut[k] = {pad[k].x, pad[k].z, pad[k].c, pad[k].s, pad[k].hx, 25}; } // (the jump's run-up and run-out)
   }
   // the place's ground levelled for a World: the airport, its landside road where it has one, these
-  void level(PlaceData* P) const { Lev& L = P->land.lev; const char* i = P->id; const bool motu = i[0] == 'i' && i[1] == 's' && i[2] == 'l'; L.rwyH = P->spot.rwyH; L.blend = P->spot.padBlend; L.gate = !motu; L.nPads = (i32)nPads; for (int k = 0; k < L.nPads; k++) L.pads[k] = pad[k]; } // (airportKit.js airportGate: Motu Mute's airport is reached by boat)
+  void level(PlaceData* P) const { Lev& L = P->land.lev; const char* i = P->id; const bool motu = i[0] == 'i' && i[1] == 's' && i[2] == 'l'; L.rwyH = P->spot.rwyH; L.blend = P->spot.padBlend; L.real = P->spot.real; L.gate = !motu && !L.real; L.nPads = (i32)nPads; for (int k = 0; k < L.nPads; k++) L.pads[k] = pad[k]; } // (airportKit.js airportGate: Motu Mute's airport is reached by boat)
 };
 // the place's plan, its ground levelled by it: there, x, z, yaw, link, how many pads and rectangles, three pads of 9 (Pad), three rectangles of 6
 EX(pdSites) const Sites* pdSites(PlaceData* P) { static Sites S; S.plan(P); S.level(P); return &S; }

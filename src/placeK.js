@@ -13,5 +13,6 @@ export const TABLE = table(0), LOOKS = table(1), SITES = table(2), WEATHERS = ta
 // LEVEL's and KEEP's rectangles [x0, x1, z0, z1], and the numbers by name (airportGround.js, airportKit.js give them out)
 export const PLAN = (() => {
   const d = Array.from(new Float64Array(E.memory.buffer, E.pdPlan() >>> 0, 56)), four = (at) => [0, 4, 8, 12].map((k) => d.slice(at + k, at + k + 4)), P = { LEVEL: four(0), KEEP: four(16) };
+  P.REAL = []; for (let k = 0, p; (p = E.pdOwn(k)); k++) { const [y, x0, z0, x1, z1, ...r] = new Float64Array(E.memory.buffer, E.pdOwnIs(k) >>> 0, 15); P.REAL.push({ id: textAt(E, p), y, box: [x0, z0, x1, z1], runs: [r.slice(0, 5), r.slice(5)].map(([x, z, len, width, turn]) => ({ x, z, len, width, turn })) }); } /* (a place's own airport: its `airport`) */
   ['INX0', 'INX1', 'INZ', 'CORNER_X', 'CORNER_Z', 'FENCE_OUT', 'KEEP_ROAD', 'KEEP_BUILDING', 'FX0', 'FX1', 'FZ', 'GATE_HALF', 'BOX', 'ROAD_X0', 'ROAD_W', 'GATE_X', 'GATE_Z', 'ALS_START', 'ALS_ROWS', 'ALS_STEP', 'ALS_HALF', 'ALS_WIDE', 'LOC_Z', 'TAXI_X0'].forEach((f, i) => (P[f] = d[32 + i])); return P;
 })();
