@@ -67,7 +67,7 @@ static bool opened(const u8* f, u32 n) { return rigs::kept(FILE_, f, n); }
 // the parked planes: gone where only the area's far form is drawn, and their stand-ins there from PLANES_FAR on
 static void planes(Roam& T, airport::Airport& A) { if (!FILE_) return; afar(A); One o[6]; open(T, o, apron(A, o)); T.away = T.F.gone = &A.away; T.F.area = airside::areaOf(A); T.F.park = {{A.park[0], A.park[1], A.park[2]}, airside::PLANES_FAR, 1, 0}; }
 static void boats(Roam& T, const double* quay) { if (!FILE_ || !quay) return; One* o = anew<One>(moored(quay, 0) + 1); open(T, o, moored(quay, o)); T.away = gone(quay); T.F.area = {{quay[0], quay[2], quay[1]}, MOORED[roam::tier(T)], 1, 0}; }
-static void bikesOut(Roam& T) { One o[4]; const int n = bikes(o, true); if (!n) return; open(T, o, n); T.away = &RIDDEN; const V3 p = raceway::at(0, 0, raceway::SHOW_Z); T.F.area = {{p.x, p.y, p.z}, 700, 1, 0}; }
+static void bikesOut(Roam& T) { One o[4]; const int n = bikes(o, true); if (!n) return; open(T, o, n); T.away = &RIDDEN; const V3 p = raceway::at(0, 0, raceway::SHOW_Z); T.F.area = {{p.x, p.y, p.z}, 260, 1, 0}; } /* (m: a bike is a few pixels from there) */
 }
 }
 // the file, unpacked -> whether it is one.
