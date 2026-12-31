@@ -166,7 +166,7 @@ registerLayer({
   |---|---|---|
   | 1 | `world` | every drawn layer |
   | 2, 4 | `cockpit`, `hud` | free: no layer uses them (the HUD port's when it comes) |
-  | 8 | `debug` | `dev.grid` only |
+  | 8 | `mirror` | what only the water's mirror sees: near cells' far shapes (kern/cityDraw.h) |
   | 16 | `ground` | stats class: the ground's layers (terrain, patch, detail, tiles, far field, the layout) |
   | 32 | `city` | stats class: the buildings; also the tree impostor capture's offscreen views at load, 5 km down (layers/notes/flora.md) |
   | 64, 128 | `offscreenHigh`, `offscreen` | offscreen bake passes only; view 1 (the screen) never draws them (coreLoop.js). `offscreen` also carries the hangar's and tunnel's pictures (`pictures`, layers/notes/hangar.md), never alongside the sky's bake (flight only) |

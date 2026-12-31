@@ -235,7 +235,7 @@ struct Stream {
     const int tw = [&] { AtHome h; return ctGroup(c, gx, gz, (int)lv[0], (int)lv[1], (int)lv[2], r, fS, tot - fS); }(); tallAll.push(tw); if (g.hz >= 0 && c->far) { AtHome h; hzOf(c, tw, g.hz); }
     const double* e = m[M_CELLS] + 2; for (int k = many(m[M_CELLS]); k--; e = past(e)) {
       const double* f[11]; fields(e, f); const double ck = f[C_CK][1], *b = f[C_BOX] + 2; const int near_ = row(TK_CELL, ms, whole(f[C_BASE]), whole(f[C_N]), whole(f[C_NP]), false, b); parts(a.A, near_, f[C_PARTS], 4); bounds(a.A, near_, f[C_OCC]); int far_ = -1;
-      if (e[1] == 18) { far_ = row(TK_FAR, ms, whole(f[C_FB]), whole(f[C_FN]), -1, false, b); c->D.p[far_].like = near_; parts(a.A, far_, f[C_FPARTS], 2); }
+      if (e[1] == 18) { far_ = row(TK_FAR, ms, whole(f[C_FB]), whole(f[C_FN]), -1, false, b); c->D.p[far_].like = near_; c->D.p[near_].plain = 1; parts(a.A, far_, f[C_FPARTS], 2); }
       bool foot = false; const double* ft = a.a[A_FOOT]; for (int q_ = 0; q_ < many(ft) && !foot; q_++) foot = ft[2 + q_] == ck; { AtHome h; twCell(&c->near, tw, near_, far_, foot ? ck : -1); } a.cell.push({ck, near_}); tallMass.push(near_);
       if (a.nRd) { Vec<double> D; for (int o = 0; o < a.nRd;) { const int l = Town::len(a.rd + o); if (a.rd[o + 1] == ck) memcpy(D.add(l), a.rd + o, (u32)l * 8); o += l; } if (D.n) { const int kx = (int)fl(ck / 65536), kz = (int)(ck - kx * 65536.0); relCell(x0 + (kx - 32768 + 0.5) * 500, z0 + (kz - 32768 + 0.5) * 500, b, D.p, D.n); } }
     }

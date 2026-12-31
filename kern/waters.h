@@ -26,19 +26,20 @@ struct Spilt { float *pos, *st, *more; u32* ix; i32 nv, nMore, ni, nRiver; };
 struct Sea : Aloft {
   Swell swell; u32 lace; SkyTable* T; Reads R; const Stage* S;
   // ---- what stands over the water, seen in it: the city, the bridges and the ground drawn once more from as far under the water as the eye is over it (as the hangar's floor: shed.h), what lies under the water
-  // cut away. Smaller than the screen, softer the rougher the water (its smaller sizes); no trees, no traffic. Not at Low; not from high up, where the water mirrors next to nothing but the sky. At Medium only every EVERY-th frame: the
+  // cut away. Smaller than the screen, softer the rougher the water (its smaller sizes); no trees, no traffic. Not at Low; not from high up, where the water mirrors next to nothing but the sky. At Medium only when the camera has gone MOVED m (every EVERY-th frame at most) or turned 3 degrees (TURNS-th), and each LATEST-th: the
   // city twice over is a third of the tablet's frame. In between it stays where it was in the world (row: where the point q from the eye lies in the picture as it was drawn: x, y and w), and it is a little wider than
   // the screen, so that a turn doesn't look past its edge; a jump of the camera draws it at once
-  enum { SEEN = 16 | 32, EVERY = 4 }; u32 glass[2], aim, eye; i32 gw, gh, since, had[2]; float mirror[4], row[3][4]; double then[3], ahead[3], face[3][3];
+  enum { SEEN = 8 | 16 | 32, EVERY = 6, LATEST = 12, MOVED = 5, TURNS = 4 }; u32 glass[2], aim, eye, solid; i32 gw, gh, since, had[2]; float mirror[4], row[3][4]; double then[3], ahead[3], face[3][3];
   void reflect(bool on, double high) {
     static const double SCALE[4] = {0, 0.3, 0.4, 0.5}, REACH[4] = {0, 500, 900, 1500}; const int t = (int)S->in.tier; const double wl = A->w->s.water, *V = A->in.V, *P = A->in.P, up = -(V[4] * V[12] + V[5] * V[13] + V[6] * V[14]) - wl; mirror[0] = 0;
     const double wide = high * A->in.P[5] / A->in.P[0]; if (!on || !SCALE[t] || !(high > 8) || up < 0.05 || up > REACH[t]) { since = 0; return; } const int w = (int)hi(64, jround(wide * SCALE[t])), h = (int)hi(64, jround(high * SCALE[t]));
     if (w != gw || h != gh) {
       const u32 was[4] = {eye, aim, glass[0], glass[1]}; int lv = levels(w < h ? w : h); if (lv > 6) lv = 6; glass[0] = texture(w, h, RGBA8, lv, ON_TARGET); glass[1] = texture(w, h, DEPTH24, 1, ON_TARGET); aim = target(glass[0], glass[1]); eye = view(aim, SEEN, true); gw = w; gh = h;
+      if (t > 1 && !solid) { const u32 m = Kit::mi(mat::mirror_solid); u32* p = only(m, 64); p[3] = 3 << 8; How q; q.order = 40; q.bits = 8; q.cull = false; solid = draw(screenful(*this), m, q); show(solid, true); } /* (what is there, where the shadow twins leave none: mirror_solid.mat) */
       for (const u32 i : mi) if (i) tex(i, par::water_low::mirror, glass[0], MIPS); static const u8 OF[4] = {VIEW, TARGET, TEX, TEX}; for (int k = 0; k < 4; k++) drop(OF[k], was[k]);
     }
     const double broad = t == 1 ? 1.12 : 1, p0 = P[0] / broad, p5 = P[5] / broad; double at_[3], far_ = 0, turned = 0; for (int i = 0; i < 3; i++) at_[i] = -(V[i * 4] * V[12] + V[i * 4 + 1] * V[13] + V[i * 4 + 2] * V[14]); /* (V: the world as the camera has it; at_: where that is) */ for (int i = 0; i < 3; i++) { far_ += (at_[i] - then[i]) * (at_[i] - then[i]); turned += V[i * 4 + 2] * ahead[i]; }
-    const bool draws = t != 1 || !since || since >= EVERY || far_ > 900 || turned < 0.97 || w != had[0] || h != had[1]; since = draws ? 1 : since + 1;
+    const bool draws = t != 1 || !since || since >= LATEST || (since >= EVERY && far_ > MOVED * MOVED) || (since >= TURNS && turned < 0.9986) || far_ > 900 || turned < 0.97 || w != had[0] || h != had[1]; since = draws ? 1 : since + 1;
     if (draws) { had[0] = w; had[1] = h; for (int i = 0; i < 3; i++) { then[i] = at_[i]; ahead[i] = V[i * 4 + 2]; face[0][i] = p0 * V[i * 4] + P[8] * V[i * 4 + 2]; face[1][i] = p5 * V[i * 4 + 1] + P[9] * V[i * 4 + 2]; face[2][i] = -V[i * 4 + 2]; } }
     for (int k = 0; k < 3; k++) { double off = 0; for (int i = 0; i < 3; i++) { row[k][i] = (float)face[k][i]; off += face[k][i] * (at_[i] - then[i]); } row[k][3] = (float)off; }
     mirror[0] = (float)(1 - smooth(REACH[t] * 0.7, REACH[t], up)); mirror[1] = (float)h; mirror[2] = 5; mirror[3] = 0; if (!draws) return;

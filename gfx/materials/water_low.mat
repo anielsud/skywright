@@ -119,8 +119,9 @@ fragment {
         return textureLod(materialParams_skyLUT, vec2(atan(d.z, d.x) * 0.1591549 + 0.5, min((0.5 + 0.5 * sqrt(clamp(d.y, 0.0, 1.0))) * 0.6, 0.598437)), 0.0).rgb + materialParams.moonSky * (1.4 - 0.8 * d.y);
     }
 #if WATER_MIRROR
-    /* where the mirror's picture has what lies by from this pixel's point (waters.h reflect, row); z: over 0 before its camera */
-    highp vec3 seenAt(highp vec3 by) { highp vec4 q = vec4(getWorldPosition() - getWorldCameraPosition() + by, 1.0); highp float w = dot(materialParams.mirrorW, q); return vec3(vec2(dot(materialParams.mirrorX, q), -dot(materialParams.mirrorY, q)) / w * 0.5 + 0.5, w); }
+    /* where the mirror's picture has what lies by from this pixel's point (waters.h reflect, row); z: over 0 before its camera. How far the camera has gone since that was drawn counts as for something 400 m off: what is seen in the
+       water lies far behind it, and taken to lie on it leaned over till the next drawing, then sprang back */
+    highp vec3 seenAt(highp vec3 by) { highp vec4 q = vec4(getWorldPosition() - getWorldCameraPosition() + by, 1.0); q.w = min(1.0, length(q.xyz) * 0.0025); highp float w = dot(materialParams.mirrorW, q); return vec3(vec2(dot(materialParams.mirrorX, q), -dot(materialParams.mirrorY, q)) / w * 0.5 + 0.5, w); }
 #endif
     float fineH(vec2 p, out bool wet) {
         vec4 fineGrid = materialParams.fineGrid;
