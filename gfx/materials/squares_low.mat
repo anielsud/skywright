@@ -102,8 +102,8 @@ vertex {
 #endif
         /* (in a tunnel none of the day's light: its own) */
         float in_ = step(0.01, way.b); la *= 1.0 - in_; ls *= 1.0 - in_;
-        /* (the lamps' pools, evened out: what street_low paints one by one) */
-        float glow = way.b + (1.0 - in_) * (way.g == 1.0 || way.g == 2.0 ? 0.0 : 1.0) * materialParams.lamp * smoothstep(-0.2, 0.6, n.y) * 0.9;
+        /* (the lamps' pools, evened out: what street_low paints one by one; none on open ground, a beach or a railway) */
+        float glow = way.b + (1.0 - in_) * (way.g < 0.0 || way.g == 1.0 || way.g == 2.0 ? 0.0 : 1.0) * materialParams.lamp * smoothstep(-0.2, 0.6, n.y) * 0.9;
         vec3 a = abs(n);
         highp vec2 uv = a.y > 0.6 ? wpU.xz : vec2(a.x > a.z ? wpU.z : wpU.x, wpU.y);
         float grain = way.r;

@@ -47,5 +47,7 @@ EX(soilTell) void soilTell(game::Soil* s, const double* told, OnePlace* home, co
   if (const game::Weather* w = m.wx) { const auto& n = w->s; game::put4(s->ground[game::G_WHITE], n.wb.x, n.wb.y, n.wb.z, n.wbSat); game::put4(s->ground[game::G_ROCKSUN], n.rockSun.x, n.rockSun.y, n.rockSun.z, n.rockDay); s->lamp = n.lampsOn; s->tile[3] = m.shade.lit ? 0 : 1 - n.dark * 0.8; } s->close = m.shade.lit ? 0 : 1; // (no hill shades anything: the ground skips the read; else the core's and the patch's dimmed at night, the others' full)
   s->seen = told[0]; s->high = told[1]; s->ratio = told[2]; s->awnings = told[3]; s->window = (double)(uptr)m.window; s->air = (double)(uptr)air; s->home = (double)(uptr)home; s->stays = 1; s->weather = (double)(uptr)m.wx; s->wreck = (double)(uptr)wreck; memcpy(s->pic, pic, sizeof s->pic);
 }
+// a piece of its streets' picture (lamps.h), for the layer that draws the city (townFrames.h)
+namespace game { namespace towns { static u8* litRows(int k, float* at) { const Lamps& L = theMaking().data->more->lamps; if (!L.on) return 0; at[0] = (float)L.x0; at[1] = (float)L.z0; at[2] = (float)(1 / (L.m * (int)Lamps::W)); at[3] = (float)(1 / (L.m * (int)Lamps::H)); return L.rows(k); } } }
 // its World is over: what is drawn of it still goes by what was last told
 EX(soilOver) void soilOver(game::Soil* s, const void* weather) { s->stays = 0; s->weather = (double)(uptr)weather; }

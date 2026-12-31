@@ -66,7 +66,8 @@ async function stamps(ok) {
   const was = realData(loc), cut = (f) => (u) => (u.endsWith(f) ? Promise.resolve(new Response(fileOf(id, f).subarray(0, Math.min(5000, fileOf(id, f).length >> 1)))) : null), gone = (f) => (u) => (u.endsWith(f) ? Promise.resolve(new Response('', { status: 404 })) : null), expect = (name, got, want) => ok(name, got === want ? '' : got, want);
   STAMPS[id].roadside = 'other'; expect('another stamp wanted of what the old roads left', await tried(() => null), `${dir}roadside.bin.gz: made for other data or code (its stamp ${was_}, this game wants other). Bake it again, or stamp it: tools/bake/stamps.mjs`); STAMPS[id].roadside = kept;
   for (const f of ['roadside.bin.gz', 'meta.json', 'hi.bin.gz', 'cover.png', 'osm.json', 'fine.bin.gz', 'city.bin.gz']) { expect(`${f} not there`, await tried(gone(f)), `${dir}${f}: 404`); const m = await tried(cut(f)); ok(`${f} cut short`, m.startsWith(`${dir}${f}: `) ? '' : m, m); }
-  for (const f of ['bridges.bin.gz', 'squares.json', 'lots.bin.gz']) { const m = await tried(cut(f)); ok(`${f} cut short`, m.startsWith(`${dir}${f}: `) ? '' : m, m); }
+  for (const f of ['bridges.bin.gz', 'squares.json', 'lots.bin.gz', 'lamps.bin.gz']) { const m = await tried(cut(f)); ok(`${f} cut short`, m.startsWith(`${dir}${f}: `) ? '' : m, m); }
   ok('the place that was loaded before is as it was', realData(loc) === was ? '' : 'another'); { const m = await tried(cut('roadside.bin.gz'), '?sky-dl=1'); ok('a broken copy the browser kept, the server\'s whole: it loads', m === 'loaded' ? '' : m); }
   { const m = await tried(gone('lots.bin.gz')); ok('no car parks there: it does without', m === 'loaded' ? '' : m, m); }
+  { const m = await tried(gone('lamps.bin.gz')); ok('no picture of its lit streets there: it does without', m === 'loaded' ? '' : m, m); }
 }

@@ -4,15 +4,17 @@
 //   city.bin.gz       (tools/realworld/city.py) 'SKC1', u32 header length, JSON { tile, x0, z0, q, names, tiles: [i, j, first word, tall, low] each }, then the buildings' records, 16-bit words. In pieces: a tile's are opened when it is first wanted
 //   bridges.bin.gz    (src/bridges.js) 'SKBR', u32 header length, JSON, then the models' arrays
 //   lots.bin.gz       (tools/bake/lots.py, lots.h) a city's car parks
+//   lamps.bin.gz      (tools/bake/lamps.py, lamps.h) a city's streets as they are lit from afar
 //   src/stamps.js     { place: { kind: stamp } } between its marks (tools/bake/stamps.mjs writes it), or that text alone
 #pragma once
 #include "placeExtra.h"
 #include "roadside.h"
 #include "glb.h"
 #include "lots.h"
+#include "lamps.h"
 struct Stored {
-  enum { CITY, BRIDGES, STAMPS, SQUARES, FITS, FAR, STATUE, SIDE, LOTS };
-  SquaresIndex squares; FitsFile fits; FarFile far; Roadside side; Lots lots; // (placeExtra.h, roadside.h: what a start asks for besides)
+  enum { CITY, BRIDGES, STAMPS, SQUARES, FITS, FAR, STATUE, SIDE, LOTS, LAMPS };
+  SquaresIndex squares; FitsFile fits; FarFile far; Roadside side; Lots lots; Lamps lamps; // (placeExtra.h, roadside.h: what a start asks for besides)
   struct Tile { i32 i, j, off, tall, low; };
   struct City { Packed f; u32 at; i32 words, n, talls, buildings; double tile, x0, z0, q; Tile* t; u32 text, len; bool on; } city; // (at: where its words start; text, len: its header)
   struct Bridges { Packed f; u32 base, len; } bridges;
@@ -60,12 +62,12 @@ struct Stored {
   }
   void free();
 };
-void Stored::free() { city.f.free(); hfree(city.t); bridges.f.free(); statue.g.let(); hfree(stamps); squares.free(); fits.free(); far.free(); side.free(); lots.free(); }
+void Stored::free() { city.f.free(); hfree(city.t); bridges.f.free(); statue.g.let(); hfree(stamps); squares.free(); fits.free(); far.free(); side.free(); lots.free(); lamps.free(); }
 static Stored* storedNew() { Stored* S = (Stored*)halloc(sizeof(Stored)); memset((void*)S, 0, sizeof *S); return S; }
 static void storedEnd(Stored* S) { if (S) { S->free(); hfree(S); } }
 // file kind k of the place: its n bytes, the place's from now on. false: refused (why, in S)
 static bool openStored(PlaceData* P, int k, u8* z, u32 n) {
-  Stored& S = *P->more; switch (k) { case Stored::CITY: return S.cityOf(z, n); case Stored::BRIDGES: return S.bridgesOf(z, n); case Stored::STATUE: return S.statueOf(z, n); case Stored::LOTS: return S.lots.open(z, n) || S.no("damaged or cut short");
+  Stored& S = *P->more; switch (k) { case Stored::CITY: return S.cityOf(z, n); case Stored::BRIDGES: return S.bridgesOf(z, n); case Stored::STATUE: return S.statueOf(z, n); case Stored::LOTS: return S.lots.open(z, n) || S.no("damaged or cut short"); case Stored::LAMPS: return S.lamps.open(z, n) || S.no("damaged or cut short");
     case Stored::SQUARES: return S.squares.open(z, n, {S.why}); case Stored::FITS: return S.fits.open(z, n, S.squares, S.city.n, S.city.buildings, {S.why}); case Stored::FAR: if (!S.far.open(z, n, S.city.buildings, {S.why})) return false; if (S.stamped(P->id, "farcity", S.far.key)) return true; S.far.free(); return false;
     case Stored::SIDE: { Roadside& L = S.side; if (!L.open(z, n, {S.why})) return false; if (!S.stamped(P->id, "roadside", L.key)) { L.free(); return false; } P->plazas.given(L.plazas, L.count, L.cls, L.surf, L.cx, L.cz); return true; } }
   hfree(S.stamps); S.stamps = z; S.nStamps = n; Json J(z, n); if (J.at() == '{') return true; const char* mark = "/* stamps */"; for (u32 i = 0; i + 12 <= n; i++) { int q = 0; while (q < 12 && z[i + q] == (u8)mark[q]) q++; if (q == 12) return true; } return S.no("no table of stamps");

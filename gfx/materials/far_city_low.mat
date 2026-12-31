@@ -28,7 +28,8 @@
 //   diffuse float3 (three's material colour, 1)
 //   satHi, satFar, satHiR, satFarR  the place's photographs and where they lie, as the ground has them (squares_low.mat); photo: what they are
 //           multiplied by (white balance, gain), and how much of their colour stays (0: they aren't there yet);
-//           walls: x how much wall stands on a square metre of the relief, facing the look, y how bright it is, z its streets' lamps (0 by day)
+//           walls: x how much wall stands on a square metre of the relief, facing the look, y how bright it is
+//   litTex, litAt, lit  (FAR_NIGHT) its streets' picture (kern/lamps.h), where that lies (a corner, 1 / its sides), their light
 //   lean, uLit, uProf  the hour's numbers, as the near walls have them (facade_lean.mat; kern/walls.h hours): the lit windows
 //
 // AT NIGHT its walls have lit windows (#498): no picture, a grid of bays and floors on the world's own axes, the same on every
@@ -137,17 +138,18 @@ fragment {
         /* a face looking up takes the roof's colour; the relief's: the photograph, and of its small buildings' walls (its colour) as much as stands in the way of the look, turned to the camera */
         bool up = N.y > 0.5, relief = up && variable_vAt.z > 0.5; vec3 photo = photograph(variable_vAt.xy);
         vec3 diffuse = materialParams.diffuse * (relief ? photo : up ? variable_vRoof.rgb : variable_vWall.rgb);
-        vec3 lit = lightOn(diffuse, N, clamp(dot(N, G_SUNDIR), 0.0, 1.0));
+        vec3 lit = lightOn(diffuse, N, clamp(dot(N, G_SUNDIR), 0.0, 1.0)); float open_ = 1.0; /* (how much of the ground shows between the small buildings) */
         if (relief) {
             vec3 V = getWorldViewVector(); float h = max(length(V.xz), 1e-3);
             /* (of a house two walls are seen, one to either side: as far as the sun goes, each by itself) */
             vec2 v = V.xz / h, s = G_SUNDIR.xz * 0.7071; float a = dot(v, s), b = v.x * s.y - v.y * s.x;
-            lit = mix(lit, lightOn(variable_vWall.rgb * materialParams.walls.y, vec3(v.x, 0.0, v.y), 0.5 * (max(a + b, 0.0) + max(a - b, 0.0))), 1.0 - exp(-materialParams.walls.x * h / max(V.y, 0.02)));
+            open_ = exp(-materialParams.walls.x * h / max(V.y, 0.02));
+            lit = mix(lit, lightOn(variable_vWall.rgb * materialParams.walls.y, vec3(v.x, 0.0, v.y), 0.5 * (max(a + b, 0.0) + max(a - b, 0.0))), 1.0 - open_);
         }
 #if FAR_NIGHT
         lit += litWindows(p, N, max(length(px), length(py)));
-        /* (the relief's streets under their lamps: what is grey and light in the photograph, as squares_low.mat lights a street) */
-        if (relief) { float l = dot(photo, vec3(0.2126, 0.7152, 0.0722)), grey = 1.0 - smoothstep(0.1, 0.3, (max(max(photo.r, photo.g), photo.b) - min(min(photo.r, photo.g), photo.b)) / max(l, 0.02)); lit += vec3(1.0, 0.86, 0.66) * (materialParams.walls.z * smoothstep(0.1, 0.3, l) * grey); }
+        /* (the relief's streets under their lamps, from the picture of where they are: kern/lamps.h) */
+        if (relief) lit += materialParams.lit * mix(0.25, 1.0, open_) * texture(materialParams_litTex, (variable_vAt.xy - materialParams.litAt.xy) * materialParams.litAt.zw).r;
 #endif
         material.baseColor = finishColor(lit, variable_vFogT.rgb, vec3(variable_vWall.w, variable_vRoof.w, variable_vFogT.w));
     }

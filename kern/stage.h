@@ -23,9 +23,10 @@
 #include "quality.h"
 #include "skypics.h"
 #include "facade.h"
+#include "lamps.h"
 namespace game {
 namespace pic { enum : int { moon, day, lights, noise, puffs, puff, glow, ladder, tape, lots, signs, signs_text, dirt, classic, graffiti, alpine, tropical, water_alpine, water_tropical, water_graffiti, walls_low, walls_medium, walls_high, walls_ultra, ripples, cars, cars_half, cars_data, cars_data_half, blob, grime, panels, soot, skin, tyre, stain, bubble, bubble_rough, bubble_glow, circuit_reg, circuit_livery, tunnel_sign, hangar_signs, hangar_hills,
-  hangar_floor_1024, hangar_floor_2048, hangar_cladding_512, hangar_cladding_1024, hangar_door_512, hangar_door_1024, hangar_plate_256, hangar_plate_512, hangar_plywood_256, hangar_plywood_512, hangar_block_512, hangar_block_1024, hangar_apron_512, hangar_apron_1024, hangar_rubber_256, hangar_rubber_512, brushed, walkway, roundel, tempest, albatross, reg_n360, reg_n172, reg_kite, COUNT }; }
+  hangar_floor_1024, hangar_floor_2048, hangar_cladding_512, hangar_cladding_1024, hangar_door_512, hangar_door_1024, hangar_plate_256, hangar_plate_512, hangar_plywood_256, hangar_plywood_512, hangar_block_512, hangar_block_1024, hangar_apron_512, hangar_apron_1024, hangar_rubber_256, hangar_rubber_512, brushed, walkway, roundel, tempest, albatross, reg_n360, reg_n172, reg_kite, streets, COUNT }; }
 // a picture: its file; how it is stored; flip: its bottom row first; late: a layer is made without it; layers: an array of so many, one under the other in the file, then one more whose red is how solid each texel of them is (none there: no picture at all); how it is read (its sharpness at a slant: as fine as the renderer and the quality have, up to slant, a power of 2)
 struct Pic { const char* file; i32 format; u8 flip, late, slant; u32 read; u8 layers; };
 static const Pic PICT[pic::COUNT] = {
@@ -43,7 +44,7 @@ static const Pic PICT[pic::COUNT] = {
   {"assets/hangar/door_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/door_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plate_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plate_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
   {"assets/hangar/plywood_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/plywood_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/block_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/block_1024_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
   {"assets/hangar/apron_512_w.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/apron_1024_w.webp", SRGBA8, 1, 1, 4, MIPS | REPEAT}, {"assets/hangar/rubber_256_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT}, {"assets/hangar/rubber_512_w.webp", SRGBA8, 1, 1, 2, MIPS | REPEAT},
-  {"pictures/brushed.webp", RGBA8}, {"pictures/walkway.webp", SRGBA8}, {"pictures/roundel.webp", SRGBA8}, {"pictures/livery-tempest.webp", SRGBA8}, {"pictures/livery-albatross.webp", SRGBA8}, {"pictures/reg-N360SW-light.webp", SRGBA8}, {"pictures/reg-N172SW-dark.webp", SRGBA8}, {"pictures/reg-D-KITE-dark.webp", SRGBA8}}; // (a painted body's: how rough, its seams and rivets; a scorch mark: painted; then what the plane in the circuit wears: rigs.h, which says how each is read; the hangar's; the last line, what is parked and moored: standing.h, read as the rigs' are)
+  {"pictures/brushed.webp", RGBA8}, {"pictures/walkway.webp", SRGBA8}, {"pictures/roundel.webp", SRGBA8}, {"pictures/livery-tempest.webp", SRGBA8}, {"pictures/livery-albatross.webp", SRGBA8}, {"pictures/reg-N360SW-light.webp", SRGBA8}, {"pictures/reg-N172SW-dark.webp", SRGBA8}, {"pictures/reg-D-KITE-dark.webp", SRGBA8}, {0, R8, 0, 1, 1, MIPS}}; // (a painted body's: how rough, its seams and rivets; a scorch mark: painted; then what the plane in the circuit wears: rigs.h, which says how each is read; the hangar's; the last line, what is parked and moored: standing.h, read as the rigs' are; and a city's streets by night: empty, the city fills it, lamps.h)
 // (a city's lots: four pavings, and the growth's light and dark over them: tools/gfx/bake_lots.py)
 enum { R_MAT = 0x0120, R_MAT_PARAM, R_MAT_DROP = 0x0123, R_MAT_WARM, R_SHADOWS = 0x0250, R_POST };
 enum { SHADOW_TWIN = mat::COUNT, GLOW_TWIN = mat::COUNT * 2, PICTURES = mat::COUNT * 3, FILES = PICTURES + pic::COUNT }; // (a file's number: a material's, + which twin; a picture's after them)
@@ -61,12 +62,14 @@ struct Stage : Kit {
   i8 fact[fact::COUNT]; // (0, 1; 2: nobody said, which holds either way)
   Kept k[FILES]; Row<i32> want, seen, given; const quality::Shadows* sh; const quality::Post* pp; bool sunUp, posting; i32 tier; u32 posted[12]; Row<SkyTable*> tables; facade::Sheet wall[quality::TIERS];
   u8* px; i32 pw, ph;
+  struct Streets { i32 in; float at[4]; } streets; // (how many pieces of the lit streets are in, lamps.h; where they lie: a corner, 1 / across, 1 / down)
+  u32 lit() const { return streets.in == Lamps::PIECES ? pic(pic::streets) : 0; } // (their picture, once it is whole)
 
   // ---- files
   const Kept& file(int f) const { return k[f]; }
   static int levelsOf(int w, int h) { return Kit::levels(w > h ? w : h); }
   void ask(int f) { Kept& q = k[f]; q.users++; if (q.state != NOT) return; q.state = ASKED; if (f >= PICTURES && !PICT[f - PICTURES].file) paint(f); else { want.push(f); out.asked = want.n; } }
-  void let(int f) { Kept& q = k[f]; if (--q.users > 0) return; q.users = 0; if (q.state == ASKED) return; if (wallsOf(f) >= 0) bare(f); else if (q.id) drop(f < PICTURES ? MATERIAL : TEX, q.id); q.id = 0; q.state = NOT; q.warm = q.due = 0; }
+  void let(int f) { Kept& q = k[f]; if (--q.users > 0) return; q.users = 0; if (q.state == ASKED) return; if (wallsOf(f) >= 0) bare(f); else if (q.id) drop(f < PICTURES ? MATERIAL : TEX, q.id); q.id = 0; q.state = NOT; q.warm = q.due = 0; if (f == PICTURES + pic::streets) streets.in = 0; }
   bool landed(int f) { Kept& q = k[f]; if (q.state != ASKED) return false; if (q.users) return true; q.state = NOT; return false; } // (nobody waits for it any more)
   // where n bytes of a material go, or a picture's w x h pixels (red, green, blue, how solid); 0: not wanted now
   u8* room(int f, int w, int h) {
@@ -103,7 +106,7 @@ struct Stage : Kit {
   void bare(int f) { for (u32& t : wall[wallsOf(f)].pic) { if (t) drop(TEX, t); t = 0; } }
   void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES && wallsOf(f) < 0) { q.state = LOST; q.id = PICT[f - PICTURES].layers ? 0 : clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
   u32 clear(int format) { if (format != R8) format = RGBA8; const u32 t = texture(1, 1, format); texels(t, 1, 1, azero<u8>(4), format == R8 ? 1 : 4); return t; }
-  void paint(int f) { Kept& q = k[f]; const int s = f - PICTURES == pic::ripples || f - PICTURES == pic::soot ? 128 : 256; if (f - PICTURES == pic::blob) { const int w = 64, h = 128; u8* o = anew<u8>(w * h * 4); skypics::blob(o, w, h); q.id = texture(w, h, RGBA8, levelsOf(w, h)); texels(q.id, w, h, o, (u32)(w * h * 4)); mips(q.id); q.state = HERE; return; } u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else if (f - PICTURES == pic::ripples) skypics::ripples(o); else if (f - PICTURES == pic::soot) skypics::soot(o, s); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
+  void paint(int f) { Kept& q = k[f]; if (f - PICTURES == pic::streets) { q.id = texture(Lamps::W, Lamps::H, R8, levels(Lamps::H)); q.state = HERE; memset(&streets, 0, sizeof streets); return; } const int s = f - PICTURES == pic::ripples || f - PICTURES == pic::soot ? 128 : 256; if (f - PICTURES == pic::blob) { const int w = 64, h = 128; u8* o = anew<u8>(w * h * 4); skypics::blob(o, w, h); q.id = texture(w, h, RGBA8, levelsOf(w, h)); texels(q.id, w, h, o, (u32)(w * h * 4)); mips(q.id); q.state = HERE; return; } u8* o = anew<u8>(s * s * 4); if (f - PICTURES == pic::puffs) skypics::puffs(o); else if (f - PICTURES == pic::ripples) skypics::ripples(o); else if (f - PICTURES == pic::soot) skypics::soot(o, s); else skypics::noise(o); q.id = texture(s, s, RGBA8, levels(s)); texels(q.id, s, s, o, (u32)(s * s * 4)); mips(q.id); q.state = HERE; }
   // a picture as a layer binds it
   u32 pic(int p) const { return k[PICTURES + p].id; }
   bool has(int p) const { return k[PICTURES + p].state == HERE; }

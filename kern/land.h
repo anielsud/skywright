@@ -10,16 +10,16 @@
 #include "pen.h"
 namespace land {
 using namespace game;
-enum { NEED_R = 2, NEED_S = 4, NEED_E = 8, NEED_C = 16, ALL = 30 }; // (rock bands, terrain shadow, far imagery's edge, city paving)
+enum { NEED_R = 2, NEED_S = 4, NEED_E = 8, NEED_C = 16, ALL = 30, NEED_L = 32 }; // (rock bands, terrain shadow, far imagery's edge, city paving; a city's lit streets, by night only)
 
 // ---- the programs. A rung: an output and what it has; a ladder: a terrain family's, cheapest first
 struct Rung { i16 out; u8 has; };
-struct Ladder { int n; Rung r[5]; };
+struct Ladder { int n; Rung r[7]; };
 enum { L_CORE, L_DETAIL };
 #define HAS_M (NEED_C | NEED_E)
 #define HAS_S (HAS_M | NEED_S)
 static const Ladder LADDERS[] = {
-  {5, {{mat::terrain_low_layout_lean_nc, 0}, {mat::terrain_low_layout_lean, NEED_C}, {mat::terrain_low_layout_lean_m, HAS_M}, {mat::terrain_low_layout_lean_s, HAS_S}, {mat::terrain_low_layout_lean_f, ALL}}},
+  {7, {{mat::terrain_low_layout_lean_nc, 0}, {mat::terrain_low_layout_lean, NEED_C}, {mat::terrain_low_layout_lean_m, HAS_M}, {mat::terrain_low_layout_lean_s, HAS_S}, {mat::terrain_low_layout_lean_l, NEED_C | NEED_L}, {mat::terrain_low_layout_lean_s_l, HAS_S | NEED_L}, {mat::terrain_low_layout_lean_f, ALL}}},
   {4, {{mat::terrain_low_detail_lean, NEED_C}, {mat::terrain_low_detail_lean_m, HAS_M}, {mat::terrain_low_detail_lean_s, HAS_S}, {mat::terrain_low_detail_lean_f, ALL}}},
 };
 #undef HAS_M
@@ -46,7 +46,7 @@ static const KindOf KIND[KINDS_N] = {
 };
 
 struct Skin { i32 kind, band, num[24], pic[6]; float slope, step; }; // (band: where its rock bands are in the bank; num, pic: which of the bank's each parameter and texture is, -1 not sent; slope, step: nearer the camera by)
-struct Coat { u8 used, own, ok; i16 skin, out; u32 mi; Look* l; float tile[3]; u32 maps[2]; struct { u32 tex, how; } has[8]; }; // (own: one drawable set's. tile: its corner and side, maps: its own; has: the textures bound)
+struct Coat { u8 used, own, ok; i16 skin, out; u32 mi; Look* l; float tile[3]; u32 maps[2]; struct { u32 tex, how; } has[9]; }; // (own: one drawable set's. tile: its corner and side, maps: its own; has: the textures bound)
 struct Bit { u32 id; i32 set, next, coat; i16 skin; u8 used, need; float b[6]; };
 struct Set { i32 first, geo, core; u8 used, hide; u32 mesh, tex[2]; double b[4]; };
 struct Geo { i32 set, from, count, on; float b[6]; }; // (a mesh the page rewrites as the camera moves: what the page says of it each frame)
@@ -59,7 +59,7 @@ static inline void nil(float* b) { for (int k = 0; k < 3; k++) { b[k] = (float)I
 static inline void grow(float* b, const float* a) { for (int k = 0; k < 3; k++) { if (a[k] < b[k]) b[k] = a[k]; if (a[k + 3] > b[k + 3]) b[k + 3] = a[k + 3]; } }
 
 struct Land : Kit {
-  Window* s; float *now, *was; i32 nums, pics, ani, first, ver; u32 white, bits8; // (nums: vec4s in the bank, pics: {texture, sampler} after them; ani: log2 of the kit's anisotropy)
+  Window* s; float *now, *was; i32 nums, pics, ani, first, ver, litAt, litPic; u32 white, bits8; // (nums: vec4s in the bank, pics: {texture, sampler} after them; ani: log2 of the kit's anisotropy; litAt: the bank's row that says where the lit streets lie, the next how brightly, 0 of them none; litPic: their picture)
   Row<Skin> skins; Row<Coat> coats; Row<Bit> p; Row<Set> g; Row<Geo> geos, geoWas; Row<Table> tabs; Row<Core> cores; double half, step;
 
   void open(Window* st, int n, int np, int log2) { s = st; nums = n; pics = np; ani = log2; ver = -1; first = 1; const int w = n * 4 + np * 2; now = (float*)halloc(w * 8); was = now + w; memset(now, 0, w * 8); }
@@ -99,7 +99,9 @@ struct Land : Kit {
       const u32* t = pic(k.pic[q]); if (t[0] == WHITE) { static const u32 W = 0xffffffff; bind(c, q, F.pic[q], dot(white, RGBA8, &W, 4), LINEAR); } else if (t[0]) bind(c, q, F.pic[q], t[0], t[1]); else c.ok = 0;
     }
     bind(c, 6, F.tables, tables(k.band), NEAREST); if (F.bits >= 0 && k.num[K.family == TERRAIN ? 8 : 6] >= 0) bind(c, 7, F.bits, window(), NEAREST);
+    if (lamps(c.out)) { const float* l = now + litAt * 4; const u32* t = pic(litPic); put4(c.mi, pt::litAt, l); put3(c.mi, pt::lit, l[4], l[5], l[6]); if (t[0]) bind(c, 8, pt::litTex, t[0], t[1]); else c.ok = 0; }
   }
+  static bool lamps(int out) { for (const Rung& r : LADDERS[L_CORE].r) if (r.out == out) return r.has & NEED_L; return false; }
   void shed(int i) { Coat& c = coats.p[i]; Kit::drop(MI, c.mi); hfree(c.l); c.l = 0; c.used = 0; }
 
   // which features the ground at a box needs, seen in a skin: each test is the program's own condition, taken over the box
@@ -108,6 +110,7 @@ struct Land : Kit {
     if (num(k, T_ROCK)[3] > 0) n |= NEED_R; if (num(k, T_TILE)[3] > 0) n |= NEED_S;
     if (!(h[2] > 0) || b[0] < h[0] + 0.01 / h[2] || b[3] > h[0] + 0.99 / h[2] || b[2] < h[1] + 0.01 / h[2] || b[5] > h[1] + 0.99 / h[2]) n |= NEED_E; // (its uv 1% inside every edge)
     if (c[2] > 0 && b[0] < c[0] + 1 / (double)c[2] && b[3] > c[0] && b[2] < c[1] + 1 / (double)c[2] && b[5] > c[1]) n |= NEED_C;
+    if (const float* l = litAt && KIND[k.kind].ladder == L_CORE ? now + litAt * 4 : 0) if (l[4] > 0 && b[0] < l[0] + 1 / (double)l[2] && b[3] > l[0] && b[2] < l[1] + 1 / (double)l[3] && b[5] > l[1]) n |= NEED_L;
     return n;
   }
   int outOf(int skin, int need) const {
