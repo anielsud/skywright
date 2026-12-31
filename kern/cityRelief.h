@@ -5,6 +5,7 @@
 #pragma once
 #include "cityOut.h"
 #include "shopKinds.h"
+#include "cells.h"
 enum { D_o, D_ck, D_n, D_tanks, D_hasStreet, D_hasF2, D_yFloor, D_eave, D_wTop, D_parapet, D_part, D_yfV, D_flV, D_raised, D_cut, D_top, D_kind, D_tall, D_seed, D_yg, D_cell, D_col, D_bay, D_glass, D_row, D_prewar, D_cornice, D_shop, D_gH, D_band, D_bandCol, D_endDoor, D_kinds, DH = D_kinds + 5 };
 static_assert(DH == 37, "kern/town.h RD_H and tools/test/ref/cityKern.js DH say so too");
 static const int KINDS_IN = 10, KINDS = 50; // (D_kinds: its shops' kinds, in the order storefront() comes to them: ten to a number, five bits each; 0: by chance)
@@ -65,13 +66,14 @@ struct Relief {
       if (masonry && gH > 0 && band > 0) { const double y = yFloor + gH + band, d = prewar ? 0.2 : 0.14; M->color(bandCol); const OY q[4] = {{0, y - 0.3}, {d, y - 0.3}, {d, y - 0.06}, {0, y}}; if (!slope) sweep(0, q, 4, C_LIME); else courses(q, d, y);
         if (prewar && top > 30 && flV > 2) { const double y2 = eave - 2 * flV + 0.05; if (y2 > y + 6) { const OY w[4] = {{0, y2 - 0.35}, {d, y2 - 0.35}, {d, y2 - 0.08}, {0, y2}}; sweep(0, w, 4, C_LIME); } } RS[R_rLedge]++; }
       const bool close = lv >= detLv;
-      if (street) { const bool shop = b[D_shop], escape = close && fe && masonry && !row && cor != 0 && eave - yFloor > 9 && eave - yFloor < 28 && flV > 2.4;
+      if (street) { const bool shop = b[D_shop], escape = close && fe && masonry && (!row || shop || eave - yFloor > 14.5) /* (a row's tall ones and those over shops are flats) */ && eave - yFloor > 9 && eave - yFloor < 28 && flV > 2.4;
         for (int k = 0; k < n; k++) { if (!street[k]) continue; Pt p = P[(k + 1) % n], r = P[k]; const double Lw = h2(r.x - p.x, r.z - p.z); if (Lw < 4) continue; const Fr F = frameOf(p, r); const double nb = hi(1, jround(Lw / b[D_bay])), u0 = b[D_endDoor] ? 0 : -flo(nb / 2), bw = Lw / nb;
           if (shop) storefront(F, p, r, k, Lw, nb, u0, bw, gH);
           else if (glass && gH >= 4) { const double tc = (0.5 - u0) * bw, w = lo(7, Lw - 2); if (w < 3) continue; const double yF = floorAt(k, tc); if (!(yF == yF)) continue; const double y = yF + lo(gH - 0.6, 4.2); M->color(pick(P_rCanopy, hh(5))); wallBox(F, hi(0.5, tc - w / 2), lo(Lw - 0.5, tc + w / 2), 0, 2.6, y, y + 0.35, C_TRIM); RS[R_rCanopy]++; }
           else if (close && !row && top > 14 && gH > 0 && b[D_kind] != 3 && b[D_kind] != 4 && b[D_kind] != 6 && Lw > 9 && hh(6) < 0.6) { const double tc = (0.5 - u0) * bw, yF = floorAt(k, tc); if (yF == yF) canopy(F, tc, yF, hh(7)); }
           else if (close && (row || cor == 0) && top < 22 && Lw >= 4.5) { const double nl = hi(1, jround(Lw / 6.1)), lw = Lw / nl; if (lv >= 3) M->rel(3); for (int j = 0; j < nl && j < 24; j++) { double h = hash(o * 17 + k, j), tc = j * lw + (h < 0.5 ? 1.45 : lw - 1.45), yF = floorAt(k, tc); if (yF == yF) stoop(F, Lw, tc, yF, rows[k] ? 0.25 : lo(b[D_yFloor] - b[D_yg], 0.5), h); } M->rel(2); }
-          if (escape && Lw >= 6.5) { const double nl = hi(1, jround(Lw / 7.6)), lw = Lw / nl; for (int j = 0; j < nl && j < 16; j++) if (hash(o * 13 + k, j + 50) < 0.55) fireEscape(F, j * lw, (j + 1) * lw, highest(k, j * lw, (j + 1) * lw), gH, band, yfV, flV, eave, hash(o * 13 + k, j + 90)); }
+          if (close && !glass && flV > 2.4 && cell < cells::CELLS) windows(F, k, Lw, nb, bw, cell, yFloor + gH + band, yfV, flV, eave, o);
+          if (escape && Lw >= 6.5) { const double nl = hi(1, jround(Lw / 7.6)), lw = Lw / nl; for (int j = 0; j < nl && j < 16; j++) if (hash(o * 13 + k, j + 50) < 0.8) fireEscape(F, j * lw, (j + 1) * lw, highest(k, j * lw, (j + 1) * lw), gH, band, yfV, flV, eave, hash(o * 13 + k, j + 90)); }
         } }
       if (fe && close) for (int i = 0; i < nTanks; i++) waterTower(tanks + i * 7);
       if (lv >= 3 && masonry && prewar && street && flV > 2.4) { M->rel(3); M->color(bandCol); const double y0 = yFloor + gH + band + 1; for (double y = cei((y0 - yfV) / flV) * flV + yfV + 0.05; y < eave - 1.5 && y < yFloor + 30; y += flV) { double some[64]; if (slope) for (int k = 0; k < n; k++) { some[k] = street[k]; for (int i = 0; rows[k] && i < street[k] - 1; i++) if (rows[k][i * 7 + 3] > y - 0.3) some[k] = 0; } const OY q[4] = {{0, y - 0.1}, {0.09, y - 0.1}, {0.09, y}, {0, y + 0.06}}; sweep(slope ? some : street, q, 4, C_LIME); RS[R_rSill]++; } } }
@@ -111,7 +113,7 @@ struct Relief {
     RSr[R_rTower]++;
   }
   NI void fireEscape(const Fr& F, double a, double z, double yF, double gH, double band, double yfV, double flV, double eave, double h) {
-    const double Wd = lo(4.2, z - a - 1.4), t0 = (a + z) / 2 - Wd / 2 + (h - 0.5) * (z - a - Wd - 1.2), t1 = t0 + Wd, D = 1.1; if (Wd < 2.4) return; const int nc = palAt[P_rEscape + 1] - palAt[P_rEscape], col = palC[palAt[P_rEscape] + (int)flo(h * 17.7 * nc) % nc]; Furn* K1 = lv >= 3 ? fe3 : fe;
+    const double Wd = lo(4.2, z - a - 1.4), t0 = (a + z) / 2 - Wd / 2 + (h - 0.5) * (z - a - Wd - 1.2), t1 = t0 + Wd, D = 1.1; if (Wd < 2.4) return; const int nc = palAt[P_rEscape + 1] - palAt[P_rEscape]; int col = palC[palAt[P_rEscape] + (int)flo(h * 17.7 * nc) % nc]; if (frac(h * 41.3) < 0.8) col = frac(h * 97.7) < 0.7 ? 0x17181a : 0x24211f; /* (most are painted black) */ Furn* K1 = lv >= 3 ? fe3 : fe;
     auto put = [&](Furn* K, double t, double o, double y, double sx, double sy, double sz, double rise = 0) { inst(K, F.px + F.ux * t + F.nx * o, y, F.pz + F.uz * t + F.nz * o, F.ux, F.uz, sx, sy, sz, rise, col); };
     const double y1 = yF + gH + band, fl0 = cei((y1 + 0.5 - yfV) / flV), tm = (t0 + t1) / 2, fw = 0.75; double ys[24]; int ny = 0; for (double f = fl0; yfV + f * flV < eave - 1.5 && ny < 24; f++) ys[ny++] = yfV + f * flV - 0.05; if (ny < 2) return; const bool ultra = lv >= 3;
     for (int i = 0; i < ny; i++) { const double y = ys[i]; put(fe, tm, D / 2, y - 0.08, Wd, 0.08, D); put(K1, tm, D - 0.02, y + 0.95, Wd, 0.04, 0.04); put(K1, t0 + 0.02, D / 2, y + 0.95, 0.04, 0.04, D); put(K1, t1 - 0.02, D / 2, y + 0.95, 0.04, 0.04, D);
@@ -119,6 +121,14 @@ struct Relief {
       if (i + 1 < ny) { const double run = Wd - 0.9, dir = i % 2 ? -1 : 1, rise = ys[i + 1] - y; put(fe, tm, D - fw / 2 - 0.05, y + rise / 2 - 0.1, run, 0.12, fw, dir * rise); if (ultra) put(K1, tm, D - 0.04, y + rise / 2 + 0.85, run, 0.04, 0.04, dir * rise); } }
     if (ultra) { const double y = ys[0], lh = lo(3.2, y - yF - 0.6), t = t1 - 0.5; put(K1, t - 0.22, D - 0.35, y - lh, 0.05, lh, 0.05); put(K1, t + 0.22, D - 0.35, y - lh, 0.05, lh, 0.05); for (int k = 1; k < 5; k++) put(K1, t, D - 0.35, y - lh + (lh * k) / 5, 0.44, 0.03, 0.03); }
     RSr[R_rEscape]++;
+  }
+// the windows of a street wall over its ground floor, those near the street (#993): a sill that stands out, and in some, more in some houses than in others, an air conditioner
+  NI void windows(const Fr& F, int k, double Lw, double nb, double bw, int cell, double y0, double yfV, double flV, double eave, double o) {
+    static const int UNIT[4] = {0xb9b5a8, 0xa39d8c, 0xc9c7c0, 0x8f8c84}; const float* w = cells::CELL[cell]; if (w[6] != 0 || w[0] <= 0 || w[2] >= 1 || w[2] <= w[0]) return; const double wide = (w[2] - w[0]) * bw, much = hh(41) < 0.2 ? 0 : 0.05 + 0.3 * hh(42); if (wide < 0.6 || wide > 3.2) return;
+    auto put = [&](double t, double q, double y, double sx, double sy, double sz, int col) { inst(fe, F.px + F.ux * t + F.nx * q, y, F.pz + F.uz * t + F.nz * q, F.ux, F.uz, sx, sy, sz, 0, col); }; const int stone = hh(43) < 0.5 ? 0x8d8678 : hh(43) < 0.8 ? 0x6e675c : 0x5d3a2c;
+    int row = 0; for (double f = cei((y0 - yfV) / flV - w[1] + 0.02); row < 7 && yfV + (f + w[3]) * flV < eave - 0.2; f++, row++) { const double y = yfV + (f + w[1]) * flV; for (int i = 0; i < nb && i < 60; i++) { const double t = (i + (w[0] + w[2]) / 2) * bw;
+      if (row < 4) put(t, 0.07, y - 0.12, wide + 0.24, 0.12, 0.14, stone);
+      const double h = hash(o * 19 + k * 7 + i, row * 5 + 3); if (h >= much) continue; const double sx = lo(0.68, wide * 0.85), q = frac(h * 531.7), at = t + (wide > 1.5 ? (q < 0.5 ? -1 : 1) * (wide - sx) * 0.42 : 0); const int c = UNIT[(int)flo(q * 4) & 3]; put(at, 0.17, y, sx, 0.42, 0.34, c); put(at, 0.35, y + 0.05, sx - 0.1, 0.32, 0.03, 0x4c4a45); } }
   }
 // what a shop has out on the sidewalk, from a to z along its front, clear of its door at dc
   NI void outside(const Fr& F, int out, double a, double z, double dc, double y, double s, bool awning) {
