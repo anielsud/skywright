@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.566.0', items: [
+    "Seven more kinds of parked car to drive: hatchback, little car, SUV, station wagon, coupe, pickup truck, and a very quick sports car.",
+  ] },
   { v: '1.565.0', items: [
     "Game controllers work in the hangar and the menus now, show their own buttons, and rumble on bumps and landings.",
   ] },
