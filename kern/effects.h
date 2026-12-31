@@ -27,6 +27,6 @@ struct Motes {
 };
 struct Effects : Kit {
   Motes motes; WakeDrawn wake; RushDrawn rush; SonicDrawn sonic; i32 made; u32 pic[2];
-  void frame(const Fx& F, bool on, const float* l) { if (!made) { motes.make(*this, F, pic); made = 1; } motes.frame(*this, F, on, l); if (F.wake) wake.frame(*this, *F.wake, on); if (F.rush) rush.frame(*this, *F.rush, on); sonic.frame(*this, F.sonics, on); end(); }
+  void frame(const Fx& F, bool on, const float* l) { if (!made) { motes.make(*this, F, pic); made = 1; } motes.frame(*this, F, on, l); if (F.wake) wake.frame(*this, *F.wake, on, l); if (F.rush) rush.frame(*this, *F.rush, on); sonic.frame(*this, F.sonics, on); end(); }
 };
 }

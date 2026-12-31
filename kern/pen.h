@@ -84,6 +84,7 @@ struct Kit {
     usage &= ~2; // (a page's image straight into it: only on the website, skygfx.h SG_TU_WEB_UPLOAD)
 #endif
     const u32 id = own(TEX); u32* p = PEN.t.rec(R_TEX, 5); p[0] = id; p[1] = (u32)w; p[2] = (u32)h; p[3] = 1; p[4] = (u32)format | (u32)levels << 16 | (u32)usage << 24; n[N_TEXTURES]++; return id; }
+  void level(u32 tex, int l, int w, int h, const void* d, u32 bytes) { u32* p = PEN.with(R_TEX_DATA, 9, d, bytes); p[0] = tex; p[1] = (u32)l; p[2] = p[3] = p[4] = 0; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = bytes; n[B_TEX] += bytes; } // (one of its smaller sizes)
   void texels(u32 tex, int w, int h, const void* d, u32 bytes) { u32* p = PEN.with(R_TEX_DATA, 9, d, bytes); p[0] = tex; p[1] = p[2] = p[3] = p[4] = 0; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = bytes; n[B_TEX] += bytes; }
   void texelsAt(u32 tex, int x, int y, int w, int h, const void* d, u32 bytes) { u32* p = PEN.with(R_TEX_DATA, 9, d, bytes); p[0] = tex; p[1] = p[4] = 0; p[2] = (u32)x; p[3] = (u32)y; p[5] = (u32)w; p[6] = (u32)h; p[7] = 1; p[8] = bytes; n[B_TEX] += bytes; }
   // what the ground's shaders read of the tunnels and the rock (ground_real.glsl gTables): in its first 24 columns the tunnels' two rows and the rock's bands (rows: those 72, four numbers each), and under them the

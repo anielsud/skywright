@@ -5,7 +5,7 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide).
 Drawn by C++ through the pen, each layer a struct: `kern/waters.h` `Sea` ([`water.js`](../water.js), `world.water`: the sea plane, the core's shore, the layout's water, the lakes), `Ribbons` and
 `Falls` ([`falls.js`](../falls.js), `world.streams.group`, `world.falls.group`); `kern/skies.h` `Cumulus` and `Decks` ([`clouds.js`](../clouds.js), `world.clouds.mesh`: the puffs; `world.deck`: both
 overcast decks), `CloudSea` ([`space.js`](../space.js)), `Drops` ([`precip.js`](../precip.js), `world.rain`, `world.snow`), `Flare` ([`flare.js`](../flare.js)). All of them are set up in one call when the place
-is ready (`kern/setup.h`), out of what C++ has already: `WaterBed` (the ripples, the depths, the shore: `kern/waterBed.h`), `Spilt` (the streams' and the falls' ribbons: `kern/spill.h`), `FarWater` (the outer tiles' depths and dry squares: `kern/farWater.h`). The page says which of it is to be seen. The haze is read from `kern/air.h` where it lies. The suite is `tools/test/airdraw.js`.
+is ready (`kern/setup.h`), out of what C++ has already: `WaterBed` (the depths, the shore: `kern/waterBed.h`), `Spilt` (the streams' and the falls' ribbons: `kern/spill.h`), `FarWater` (the outer tiles' depths and dry squares: `kern/farWater.h`). The page says which of it is to be seen. The haze is read from `kern/air.h` where it lies. The suite is `tools/test/airdraw.js`.
 
 - **Blended draws and the blend order.** All blended layers here are in `ORDER.transparent` with a global blend order of
   `renderOrder x 2 (+ 1)`: three sorts blended objects by renderOrder, then by the projected depth of the object's
@@ -15,6 +15,11 @@ is ready (`kern/setup.h`), out of what C++ has already: `WaterBed` (the ripples,
   its own should take a value in this scheme.
 - **One set of numbers, several programs.** The water's numbers are one set (`Sea::numbers`, from `WaterBed` and `FarWater` as they are that frame), read by an instance for each program (the plane, the shore, water whose corners know their depth), and by one more with a
   city's ponds' own colours. An instance is made for the first piece that needs it.
+- **The waves** (#979) are a wind sea worked out by a Fourier transform (`kern/swell.h` `Swell`): 48 moments of a 48 m square that repeats, made 3 a frame after a place opens and kept in memory with their smaller sizes. Each frame the two
+  moments either side of now are run into each other for three sizes (48, 271 and 7.3 m) and sent as three pictures. What of the slopes is too fine for a pixel makes the water rougher there, so nothing glitters far off.
+- **What stands over the water is mirrored in it** (`Sea::reflect`): the ground, city and bridges drawn once more from under the water, smaller and with blurred sizes. `water_low.mat` reads it along the mirrored ray, and lets no sun
+  glitter where something in it stands before the sun. Not at Low, nor from high up. Such a view leaves draws out by its own near and far (`core_views.inc`): its projection has no useful far plane.
+- **The point in a pixel** is worked out from the ray, not read from the corners: each corner is moved towards the eye by its own share, and two pieces of water did not meet otherwise.
 - **Water that streams** is its squares' (`kern/squares.h`, drawn with the squares' water): the sea is left out where a square is.
 - **The puffs** are laid out, lit, wrapped round the camera and sorted in C++ (`CloudField`, kern/skies.h; the World holds a handle of it), and sent only when the sort is made again (25 m of the camera's way, or new light). The World reads back
   only the clouds' middles, for its thermals.
