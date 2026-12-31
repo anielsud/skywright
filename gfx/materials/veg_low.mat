@@ -73,6 +73,7 @@ vertex {
     highp vec4 sgInstanceTexel(int k) { highp int i = getInstanceIndex(); return texelFetch(materialParams_sgInstances, ivec2((i % 256) * 3 + k, i / 256), 0); }
 #include "include/fog_vertex.glsl"
 #include "include/shade_in.glsl"
+#include "include/leaf_sun.glsl"
 
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec4 t0 = sgInstanceTexel(0), t1 = sgInstanceTexel(1), t2 = sgInstanceTexel(2);
@@ -103,7 +104,7 @@ vertex {
         highp vec3 wpF = wp - getUserWorldFromWorldMatrix()[3].xyz;
         fogVertex(wp, cam, -(getViewFromWorldMatrix() * vec4(wpF, 1.0)).z, fT, fI);
         material.vFogA = vec4(fT, fadeT);
-        material.vFogB = vec4(fI, 0.8 * shadeIn(wp - getUserWorldFromWorldMatrix()[3].xyz));
+        material.vFogB = vec4(fI, leafSunTaken(wp));
         material.worldPosition = vec4(wpF, 1.0);
     }
 }
@@ -114,7 +115,11 @@ fragment {
     precision highp int;
 #include "include/shade_in.glsl"
 #include "include/light_lambert.glsl"
+#if VEG_ROCK
 #include "include/light_standard.glsl"
+#else
+#include "include/leaf_light.glsl"
+#endif
 #include "include/output.glsl"
 #if SG_SHADOW
 #include "include/shadow_out.glsl"
@@ -156,18 +161,17 @@ fragment {
           vec3 mapN = texture(materialParams_normalMap, tuv).xyz * 2.0 - 1.0;
           N = normalize(tbn * mapN); }
 #endif
-        /* the terrain's sun shadow (flora.js terrainShadowed) on the direct light */
-        float floraTS = 1.0;
-        { vec4 S = materialParams.tsh; vec2 st = (wp.xz - S.xy) / S.z;
-          if (st.x > 0.0 && st.y > 0.0 && st.x < 1.0 && st.y < 1.0) floraTS = mix(1.0, texture(materialParams_tShadow, st).r, S.w); }
-        /* three's standard lighting (light_standard.glsl's standardLight) with the sun scaled by floraTS */
+#if !VEG_ROCK
+        mediump vec3 shade, outgoing = leafLight(diffuseColor.rgb, N, V, G_SUNCOLOR * (1.0 - variable_vFogB.w), materialParams.transl, shade);
+#else
+        /* three's standard lighting (light_standard.glsl's standardLight) with what the hills and buildings take of the sun (leaf_sun.glsl) */
         float roughnessFactor = materialParams.rough.x, metalnessFactor = materialParams.rough.y;
         vec3 albedo = diffuseColor.rgb, diffuseC = albedo * (1.0 - metalnessFactor);
         vec3 nView = mat3(getViewFromWorldMatrix()) * nGeo;
         vec3 dxy = max(abs(dFdx(nView)), abs(dFdy(nView)));
         float roughness = min(max(roughnessFactor, 0.0525) + max(max(dxy.x, dxy.y), dxy.z), 1.0);
         vec3 specularColor = mix(vec3(0.04), albedo, metalnessFactor);
-        vec3 L = G_SUNDIR, sunC = G_SUNCOLOR * (floraTS * (1.0 - variable_vFogB.w));
+        vec3 L = G_SUNDIR, sunC = G_SUNCOLOR * (1.0 - variable_vFogB.w);
         vec3 irrSun = clamp(dot(N, L), 0.0, 1.0) * sunC;
         vec3 directSpecular = irrSun * BRDF_GGX(L, V, N, specularColor, 1.0, roughness);
         vec3 directDiffuse = irrSun * (RECIPROCAL_PI * diffuseC);
@@ -191,18 +195,20 @@ fragment {
         vec3 cosineWeighted = iblIrradiance * RECIPROCAL_PI;
         vec3 indirectSpecular = radiance * FssEss + multiScattering * cosineWeighted;
         indirectDiffuse += diffuseC * (1.0 - max(max(totalScattering.r, totalScattering.g), totalScattering.b)) * cosineWeighted;
-#if !VEG_ROCK
-        /* TRANSLUCENCY_GLSL: light through thin leaves, strongest looking towards the sun */
-        { float back = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0);
-          float wrap = clamp(dot(-N, L), 0.0, 1.0);
-          directDiffuse += albedo * vec3(0.9, 1.0, 0.45) * sunC * (back * 1.2 + wrap * 0.3) * materialParams.transl; }
+        vec3 shade = indirectDiffuse + indirectSpecular, outgoing = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular;
 #endif
-        vec3 outgoing = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular;
-#if SG_SHADOW
-        SG_FINISH_S(outgoing, indirectDiffuse + indirectSpecular, variable_vFogA.rgb, variable_vFogB.rgb) /* (#642 Medium 2: in shadow the sun's direct light and the leaves' light through them are gone) */
+#if SG_SHADOW && !VEG_ROCK
+        { mediump vec3 lit = max(leafShown(outgoing) * variable_vFogA.rgb + variable_vFogB.rgb, vec3(0.0)), dark = max(leafShown(shade) * variable_vFogA.rgb + variable_vFogB.rgb, vec3(0.0)); /* (SG_FINISH_S, shadow_out.glsl) */
+          material.baseColor.rgb = dark - lit; material.emissive = vec4(lit, 0.0); material.baseColor.a = diffuseColor.a; }
+#elif SG_SHADOW
+        SG_FINISH_S(outgoing, shade, variable_vFogA.rgb, variable_vFogB.rgb) /* (#642 Medium 2: in shadow the sun's direct light and the leaves' light through them are gone) */
         material.baseColor.a = diffuseColor.a;
 #else
-        material.baseColor = vec4(srgbEncode(acesFilmic(outgoing)) * variable_vFogA.rgb + variable_vFogB.rgb, diffuseColor.a);
+#if VEG_ROCK
+        material.baseColor = vec4(srgbEncode(acesFilmic(outgoing)) * variable_vFogA.rgb + variable_vFogB.rgb, 1.0);
+#else
+        material.baseColor = vec4(leafShown(outgoing) * variable_vFogA.rgb + variable_vFogB.rgb, diffuseColor.a);
+#endif
 #endif
 #if VEG_ROCK
         material.baseColor.a = 1.0;

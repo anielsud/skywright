@@ -75,6 +75,7 @@ vertex {
 #include "include/wood_far.glsl"
 #include "include/fog_vertex.glsl"
 #include "include/shade_in.glsl"
+#include "include/leaf_sun.glsl"
 
     /* hemi-octahedral view directions (flora.js OCT_GLSL): the square [-1,1]^2 covers the upper hemisphere */
     vec2 hemiOctEnc(vec3 d) { d.y = max(d.y, 0.0); d /= (abs(d.x) + abs(d.y) + abs(d.z)); return vec2(d.x + d.z, d.x - d.z); }
@@ -157,7 +158,7 @@ vertex {
         material.vFogB = vec4(fI, vYaw.x);
         material.vTint = vec4(vTint, vYaw.y);
         material.vAlt = vAlt;
-        material.vShd = vec4(0.8 * shadeIn(wp - getUserWorldFromWorldMatrix()[3].xyz));
+        material.vShd = vec4(leafSunTaken(wp));
         material.uv0 = vL0; material.uv1 = vB0;
         material.worldPosition = vec4(wpF, 1.0);
     }
@@ -168,7 +169,7 @@ fragment {
     precision highp float;
     precision highp int;
 #include "include/light_lambert.glsl"
-#include "include/light_standard.glsl"
+#include "include/leaf_light.glsl"
 #include "include/output.glsl"
 
     const float OUTLINE = 0.4; /* a tree's outline is its nearest view's, and goes over to the next one's from this share of it to an even one: else most trees would have a rim of dots, most of the time */
@@ -181,21 +182,21 @@ fragment {
 #endif
         highp vec3 wp = getUserWorldPosition();
         highp vec3 cam = wp + (getWorldCameraPosition() - getWorldPosition());
-        vec3 V = normalize(cam - wp);
-        vec2 vYaw = vec2(variable_vFogB.w, variable_vTint.w);
+        mediump vec3 V = normalize(cam - wp);
+        mediump vec2 vYaw = vec2(variable_vFogB.w, variable_vTint.w);
         vec2 u0 = (getUV1() + clamp(getUV0(), 0.004, 0.996)) / materialParams.dims;
-        vec4 impA = texture(materialParams_map, u0), impNa = texture(materialParams_tImpN, u0);
-        float s = variable_vAlt.w, edge = 0.5 * smoothstep(OUTLINE, 0.5, s), alpha = impA.a; /* (the same all over a tree; edge: the second view's share of the outline) */
+        mediump vec4 impA = texture(materialParams_map, u0), impNa = texture(materialParams_tImpN, u0);
+        mediump float s = variable_vAlt.w, edge = 0.5 * smoothstep(OUTLINE, 0.5, s), alpha = impA.a; /* (the same all over a tree; edge: the second view's share of the outline) */
         if (s > 0.0) { float c = floor(variable_vAlt.z + 0.5), w = materialParams.dims.x, cy = floor((c + 0.5) / w);
           vec2 u1 = (vec2(c - cy * w, cy) + clamp(variable_vAlt.xy, 0.004, 0.996)) / materialParams.dims;
-          vec4 impB = texture(materialParams_map, u1); alpha = mix(impA.a, impB.a, edge); impA = mix(impA, impB, s); impNa = mix(impNa, texture(materialParams_tImpN, u1), s); }
+          mediump vec4 impB = texture(materialParams_map, u1); alpha = mix(impA.a, impB.a, edge); impA = mix(impA, impB, s); impNa = mix(impNa, texture(materialParams_tImpN, u1), s); }
 #if IMP_SOLID
-        { vec3 leaf = impA.rgb / max(impA.a, 0.15); /* (the picture's clear parts are black: what is averaged in of them taken out) */
+        { mediump vec3 leaf = impA.rgb / max(impA.a, 0.15); /* (the picture's clear parts are black: what is averaged in of them taken out) */
           impA.rgb = mix(vec3(0.0175, 0.0252, 0.0050), leaf, smoothstep(0.02, 0.25, impA.a)) * 0.9; }
 #else
         impA.rgb /= max(impA.a, 0.15);
 #endif
-        vec3 albedo = impA.rgb * variable_vTint.rgb; /* (as bright as the model it is a picture of, veg_low.mat: #878) */
+        mediump vec3 albedo = impA.rgb * variable_vTint.rgb; /* (as bright as the model it is a picture of, veg_low.mat: #878) */
 #if !IMP_SOLID
         { vec2 mt = u0 * vec2(textureSize(materialParams_map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
           alpha *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28;
@@ -205,48 +206,9 @@ fragment {
         alpha = 1.0;
 #endif
         /* (the normals' clear parts taken out as the colours' are: else a crown's rim faces away from every light, a black outline) */
-        vec3 impN = mix(vec3(0.0, 1.0, 0.0), impNa.xyz / max(impNa.a, 0.02) * 2.0 - 1.0, smoothstep(0.02, 0.1, impNa.a));
-        vec3 impNO = normalize(impN);
-        vec3 N = normalize(vec3(vYaw.x * impNO.x + vYaw.y * impNO.z, impNO.y, -vYaw.y * impNO.x + vYaw.x * impNO.z));
-        /* the terrain's sun shadow on the direct light */
-        float floraTS = 1.0;
-        { vec4 S = materialParams.tsh; vec2 st = (wp.xz - S.xy) / S.z;
-          if (st.x > 0.0 && st.y > 0.0 && st.x < 1.0 && st.y < 1.0) floraTS = mix(1.0, texture(materialParams_tShadow, st).r, S.w); }
-        /* three's standard lighting with Low's envLite, the sun scaled by floraTS (as veg_low.mat) */
-        float roughnessFactor = materialParams.rough.x, metalnessFactor = materialParams.rough.y;
-        vec3 diffuseC = albedo * (1.0 - metalnessFactor);
-        vec3 nView = mat3(getViewFromWorldMatrix()) * N;
-        vec3 dxy = max(abs(dFdx(nView)), abs(dFdy(nView)));
-        float roughness = min(max(roughnessFactor, 0.0525) + max(max(dxy.x, dxy.y), dxy.z), 1.0);
-        vec3 specularColor = mix(vec3(0.04), albedo, metalnessFactor);
-        vec3 L = G_SUNDIR, sunC = G_SUNCOLOR * (floraTS * (1.0 - variable_vShd.x));
-        vec3 irrSun = clamp(dot(N, L), 0.0, 1.0) * sunC;
-        vec3 directSpecular = irrSun * BRDF_GGX(L, V, N, specularColor, 1.0, roughness);
-        vec3 directDiffuse = irrSun * (RECIPROCAL_PI * diffuseC);
-        vec3 indirectDiffuse = (G_AMBIENT + hemiIrradiance(N)) * (RECIPROCAL_PI * diffuseC);
-        vec3 iblIrradiance = vec3(0.0), radiance = vec3(0.0);
-        float K = G_ENVLITE.a;
-        if (K > 0.0) {
-            vec3 hz = G_ENVLITE.rgb, zen = G_ENVZEN, gnd = G_ENVGND, eSky = (hz + zen) * 0.5;
-            iblIrradiance += (3.141592653589793 * K) * mix(gnd, eSky, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
-            vec3 eR = reflect(-V, N);
-            vec3 eC = mix(gnd, mix(hz, zen, sqrt(clamp(eR.y, 0.0, 1.0))), smoothstep(-0.04, 0.04, eR.y));
-            eC = mix(eC, mix(gnd, eSky, clamp(eR.y * 0.5 + 0.5, 0.0, 1.0)), roughness);
-            radiance += K * eC;
-        }
-        vec2 fab = DFGApprox(N, V, roughness);
-        vec3 FssEss = specularColor * fab.x + fab.y;
-        float Ems = 1.0 - (fab.x + fab.y);
-        vec3 Favg = specularColor + (1.0 - specularColor) * 0.047619;
-        vec3 multiScattering = FssEss * Favg / (1.0 - Ems * Favg) * Ems;
-        vec3 totalScattering = FssEss + multiScattering;
-        vec3 cosineWeighted = iblIrradiance * RECIPROCAL_PI;
-        vec3 indirectSpecular = radiance * FssEss + multiScattering * cosineWeighted;
-        indirectDiffuse += diffuseC * (1.0 - max(max(totalScattering.r, totalScattering.g), totalScattering.b)) * cosineWeighted;
-        { float back = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0);
-          float wrap = clamp(dot(-N, L), 0.0, 1.0);
-          directDiffuse += albedo * vec3(0.9, 1.0, 0.45) * sunC * (back * 1.2 + wrap * 0.3) * (materialParams.transl * step(variable_vFogA.w, 1.5)); }
-        vec3 outgoing = directDiffuse + indirectDiffuse + directSpecular + indirectSpecular;
-        material.baseColor = vec4(srgbEncode(acesFilmic(outgoing)) * variable_vFogA.rgb + variable_vFogB.rgb, alpha);
+        mediump vec3 impN = mix(vec3(0.0, 1.0, 0.0), impNa.xyz / max(impNa.a, 0.02) * 2.0 - 1.0, smoothstep(0.02, 0.1, impNa.a));
+                mediump vec3 N = normalize(vec3(vYaw.x * impN.x + vYaw.y * impN.z, impN.y, -vYaw.y * impN.x + vYaw.x * impN.z));
+        mediump vec3 shade, outgoing = leafLight(albedo, N, V, G_SUNCOLOR * (1.0 - variable_vShd.x), materialParams.transl * step(variable_vFogA.w, 1.5), shade);
+        material.baseColor = vec4(leafShown(outgoing) * variable_vFogA.rgb + variable_vFogB.rgb, alpha);
     }
 }
