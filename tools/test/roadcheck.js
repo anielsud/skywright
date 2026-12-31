@@ -6,7 +6,7 @@ import { carsDrawn, lampsLit, recordsOf } from './node/drawnrecs.mjs';
 
 export const nodeSuite = { files: ['kern/motors.h', 'kern/traffic.h', 'kern/driving.h', 'kern/movers.h', 'src/vehicles.js', 'src/signals.js', 'src/trafficModels.js', 'src/squares.js', 'tools/test/roadcheck.js'] };
 const DIR = (loc) => fileURLToPath(new URL(`../../assets/real/${loc}/squares/t/`, import.meta.url));
-export const cases = () => [{ id: 'nyc traffic safety', loc: 'nyc', world: 'nyc', safety: true, cost: 12 }, { id: 'nyc posts', loc: 'nyc', world: 'nyc', posts: true, cost: 3 }, { id: 'nyc lanes clear', loc: 'nyc', world: 'nyc', lanes: true, cost: 3 }, { id: 'traffic models face forward', models: true, cost: 0.2 }, ...['lauterbrunnen', 'nyc'].filter((loc) => existsSync(DIR(loc))).map((loc) => ({ id: `${loc} tunnel drive`, loc, world: loc, tunnel: true, cost: 6 }))];
+export const cases = () => [{ id: 'nyc traffic safety', loc: 'nyc', world: 'nyc', safety: true, cost: 12 }, { id: 'nyc posts', loc: 'nyc', world: 'nyc', posts: true, cost: 3 }, { id: 'nyc car parks', loc: 'nyc', world: 'nyc', parks: true, cost: 2 }, { id: 'nyc lanes clear', loc: 'nyc', world: 'nyc', lanes: true, cost: 3 }, { id: 'traffic models face forward', models: true, cost: 0.2 }, ...['lauterbrunnen', 'nyc'].filter((loc) => existsSync(DIR(loc))).map((loc) => ({ id: `${loc} tunnel drive`, loc, world: loc, tunnel: true, cost: 6 }))];
 
 // #228: the traffic models face the way they drive. The shipped vehicles.glb, as kern/motors.h turns it:
 // the taxi is the police car's body (same pack), so the two must agree (wheels and lamps where the other has them),
@@ -79,6 +79,15 @@ async function postsCheck(w, settle) {
   return { n, on, ex };
 }
 
+// #984: the cars in a car park past the land cover's picture (x over 11,000, z over 19,500) stand on tarmac, not on lawn (tools/bake/lotpave.py): every bay of the fullest squares there
+async function parksCheck(w, settle) {
+  const { gunzipSync } = await import('node:zlib'), b = gunzipSync(readFileSync(fileURLToPath(new URL('../../assets/real/nyc/lots.bin.gz', import.meta.url)))), nq = b.readUInt32LE(4), n = b.readUInt32LE(8), Q = [], rows = 12 + nq * 8;
+  for (let k = 0, at = 0; k < nq; k++) { const o = 12 + k * 8, q = { a: b.readInt16LE(o), c: b.readInt16LE(o + 2), at, n: b.readUInt32LE(o + 4), bays: 0 }; at += q.n; for (let r = q.at; r < at; r++) q.bays += b[rows + n * 6 + r] & 127; if (q.a * 400 >= 11000 || q.c * 400 >= 19500) Q.push(q); }
+  Q.sort((p, q) => q.bays - p.bays); let hard = 0, all = 0; const worst = [];
+  for (const q of Q.slice(0, 12)) { settle(w, q.a * 400 + 200, q.c * 400 + 200); let h = 0, m = 0; for (let r = q.at; r < q.at + q.n; r++) { const x = q.a * 400 - 100 + b.readUInt16LE(rows + r * 2) / 100, z = q.c * 400 - 100 + b.readUInt16LE(rows + n * 2 + r * 2) / 100, t = b.readUInt16LE(rows + n * 4 + r * 2) / 65536 * 2 * Math.PI, many = b[rows + n * 6 + r] & 127, wide = 2.65; /* (lots.py W) */
+    for (let k = 0; k < many; k++) { const px = x + Math.cos(t) * k * wide, pz = z + Math.sin(t) * k * wide; if (Math.floor(px / 400) !== q.a || Math.floor(pz / 400) !== q.c) continue; m++; h += +(w.groundAt(px, pz, 1e4).type === 'runway'); } } hard += h; all += m; if (h < m * 0.95) worst.push(`${h} of ${m} in ${q.a}, ${q.c}`); }
+  return [{ name: 'nyc: the cars in the outer car parks stand on tarmac', ok: Q.length > 100 && all > 5000 && !worst.length, why: `${hard} of ${all} bays; ${worst.join('; ')}` }];
+}
 // #868: nothing stands in a lane, a car's width of it (0.9 m to each side): where two roads part in height, and where a wall or a walk juts out. The eight places the road pipeline's own check (plan/draw/lanes.cpp, every lane of the map) had found by 2026-12-30
 const PARTINGS = [[-4208, 10456], [-6030, -1121], [-11799, -3189], [-1402, 15726], [602, 4418], [10514, 5626], [1382, 156], [3799, 10899]];
 async function lanesCheck(w, settle) {
@@ -131,6 +140,7 @@ export async function runCase(c, ctx) {
     return [{ name, ok: (inTube > 300 || (out && inTube > 60)) && roofed > inTube * 0.6 && off < 5 && above < 2.5 && alive === ac.parts.length, why: `${best.m.toFixed()} m of tunnel, ${inTube} steps in it, ${roofed} under its roof${out ? ', and out at its far end' : ''}, at most ${above.toFixed(2)} m over its floor, ${alive}/${ac.parts.length} parts, ${off.toFixed(1)} m off the line` }, ...more];
   }
   if (c.lanes) return lanesCheck(w, settle);
+  if (c.parks) return parksCheck(w, settle);
   if (c.posts) { const o = await postsCheck(w, settle); return [{ name: `${c.loc}: traffic light poles stand off the roads`, ok: o.n > 50 && o.on <= 0.01 * o.n, why: `${o.on} of ${o.n} on a carriageway (at most 1%)${o.ex.length ? ', e.g. ' + o.ex.join(' ') : ''}` }]; }
   const o = await safetyCheck(w, settle), lamps = o.groups / Math.max(1, o.samples);
   return [

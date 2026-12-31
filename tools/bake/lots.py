@@ -6,6 +6,7 @@
   node tools/bake/squares_index.mjs assets/real/nyc/squares --water --off 'sign_*' --land assets/real/nyc/squares.json          (the squares' index, always after they change)
   sh tools/bake/squares.sh assets/real/nyc/squares --looks W/looks2.bin
   <python> tools/bake/lots.py --looks W/looks2.bin --cover W/looks.bin                 (cover.png: nothing grows in a car park, and a lawn beside one stays a lawn)
+  tools/bake/lotpave.py: its four steps (past that picture the car parks are cut into the squares as tarmac; --looks once more after it)
   <python> tools/bake/lots.py --looks W/looks2.bin                                     (a minute: the rows. After the buildings change, this one: a bay under one is left out)
 
 Outlines: NYC Open Data "NYC Planimetric Database: Parking Lot" (7cgt-uhhz), 20,429 of them, in ~/.cache/skywright-real/nyc/parking/raw (fetched from
@@ -98,8 +99,8 @@ def main():
     for u in np.unique(i): g[u]=shapely.difference(g[u],shapely.buffer(shapely.union_all(B[k[np.searchsorted(i,u):np.searchsorted(i,u,'right')]]),.5))
     g=shapely.get_parts(g); g=g[(shapely.get_type_id(g)==3)&(shapely.area(g)>150)]
     with Pool(5) as P: R=np.array([r for q_ in P.map(lay,list(g),chunksize=50) for r in q_])
-    # only bays on a block's ground (looks 2): a row is cut where one of the bay's middle, its nose or its tail is on a road, in a park, in the water
-    w=R[:,3].astype(int); r=np.repeat(np.arange(len(R)),w); k=np.arange(len(r))-np.repeat(np.cumsum(w)-w,w); co,si=np.cos(R[r,2]),np.sin(R[r,2]); x,z=R[r,0]+k*W*co,R[r,1]+k*W*si; ok=np.logical_and.reduce([look(x-si*d,z+co*d)==2 for d in (-2.2,0,2.2)]); print(f'{1-ok.mean():.1%} of the bays are not on a block\'s ground: left out')
+    # only bays on a block's ground (looks 2): a row is cut where one of the bay's middle, its nose or its tail is on a road, in a park, in the water (past the land cover's picture a car park is a road's tarmac: lotpave.py)
+    w=R[:,3].astype(int); r=np.repeat(np.arange(len(R)),w); k=np.arange(len(r))-np.repeat(np.cumsum(w)-w,w); co,si=np.cos(R[r,2]),np.sin(R[r,2]); x,z=R[r,0]+k*W*co,R[r,1]+k*W*si; past=(x<-17000)|(z<-8500)|(x>11000)|(z>19500); ok=np.logical_and.reduce([(v==2)|(past&(v==3)) for v in (look(x-si*d,z+co*d) for d in (-2.2,0,2.2))]); print(f'{1-ok.mean():.1%} of the bays are not on a block\'s ground: left out')
     was=np.r_[False,ok[:-1]&(r[1:]==r[:-1])]; first=np.flatnonzero(ok&~was); run=np.cumsum(ok&~was)-1; n=np.bincount(run[ok],minlength=len(first)); R=np.stack([x[first],z[first],R[r[first],2],n,R[r[first],4]],1)
     mid=(R[:,3]-1)*W/2; a=np.floor((R[:,0]+mid*np.cos(R[:,2]))/SIDE).astype(int); c=np.floor((R[:,1]+mid*np.sin(R[:,2]))/SIDE).astype(int); have={tuple(map(int,f[:-3].split('_'))) for f in os.listdir(f'{REPO}/assets/real/nyc/squares/n')}
     m=np.array([w in have for w in zip(a.tolist(),c.tolist())]); R,a,c=R[m],a[m],c[m]; o=np.lexsort((c,a)); R,a,c=R[o],a[o],c[o]; key=np.stack([a,c],1); u,n=np.unique(key,axis=0,return_counts=True)

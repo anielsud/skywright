@@ -15,6 +15,7 @@ export async function runCase(c) {
   const out = [], add = (name, ok, why = '') => out.push({ name: `${c.id}: ${name}`, ok: !!ok, why: String(why) });
   const { worldAt, townsOf, settle } = await import('./node/world.mjs'), { Effects } = await import('../../src/effects.js'), { BuildingK } = await import('../../src/buildingK.js'), { world: W } = await worldAt(c.world), T = W.towns, G = (T.city || T).grid, LM = T.landmarks, R = rng(11), town = !G?.need;
   const H = WorldK.of(W).hits; W.reset();
+  if (town) away(T.city || T, stepping); /* (the tiles another suite flew to go first, #907, #952: they would leave half way through this one, and what is remembered of their buildings with them) */
   const D = W.destruct, box = (e) => D.box(e), some = (L, n) => Array.from({ length: Math.min(n, L.length) }, () => L[Math.floor(R() * L.length)]);
   // a village's chunks nobody has come near: the asking builds them, and only them
   if (!town) { /* (a village of its own, only what is near the middle built: this World's has all) */
