@@ -75,7 +75,7 @@ struct Sortie {
   enum { MOVE_PX = 1280 * 770, STATS = 9, TEXT = 1 << 15 }; enum { PL_PLACE = Mixer::PL_UI + 3, PL_ROTATE = Mixer::PL_UI + 7, PL_MOVE }; // (soundClips.js PLAYS)
   // the numbers the JavaScript half reads and sets, by name (rnNames)
 #define RN_NUMS(X) X(state) X(why) X(foot) X(black) X(over) X(warm) X(pending) X(warmN) X(warmT) X(settling) X(waits) X(debug) X(hud) X(reporting) X(shot) X(tier) X(autoTier) X(scale_) X(level_) X(steer) X(jump) X(dt) X(raw) X(drawnMs) X(ratio) X(low) X(t0) X(kind) X(real) X(stallWarn) X(cam) X(metric) \
-  X(gpuMs) X(players) X(drew) X(near_) X(mends) X(spot) X(down) X(fixing) X(walked) X(begun) X(wantHangar) X(full) X(sky) X(leaps) X(far_) X(pick) X(lent) X(blind)
+  X(gpuMs) X(players) X(drew) X(near_) X(mends) X(spot) X(down) X(fixing) X(walked) X(begun) X(wantHangar) X(full) X(sky) X(leaps) X(far_) X(pick) X(lent) X(blind) X(drives)
 #define N_(n) double n;
   RN_NUMS(N_)
 #undef N_
@@ -139,7 +139,7 @@ struct Sortie {
   }
   void act(int a) {
     static const char* NAME[] = {"gear", "flaps", "camera", "smoke", "pause", "hud", "map", "lights", "debug", "jump", "exit", "repair", "report"}; if (a < 0 || a > A_REPORT) return; noted("action", NAME[a]); if (!flying()) return;
-    if (riding()) { if (a == Controls::EXIT) { if (black != 0) return; if (near_ != 5) { say("waitForStop"); return; } black = 1; later(p_clock(), 200, T_BLACK, ALIGHT); return; } if (a == Controls::CAMERA) { todo(ACT, a); return; } if (a == Controls::JUMP || a == Controls::REPAIR) return; }
+    if (riding()) { if (a == Controls::EXIT) { if (black != 0) return; if (near_ != 5) { say("waitForStop"); return; } black = 1; later(p_clock(), 200, T_BLACK, ALIGHT); return; } if (a == Controls::CAMERA) { todo(ACT, a); return; } if (a == Controls::JUMP) { jump = 1; return; } if (a == Controls::REPAIR) return; }
     if (foot != 0 && (a == Controls::GEAR || a == Controls::FLAPS || a == Controls::SMOKE || a == Controls::CAMERA)) return; // (on foot: the vehicle's switches are out of reach)
     switch (a) {
       case Controls::EXIT: if (foot == 0) { if (leaps != 0) { if (black == 0) todo(LEAP); } else out(); } else if (far_ != 0 && near_ == 0) bring(); else if (sky != Sky::FALLING && sky != Sky::OPEN) in(); break;
@@ -237,7 +237,7 @@ struct Sortie {
       damaged = 0; for (int k = 0; k < A.np && damaged == 0; k++) damaged = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; if (dead == 0 && Pl.own && Pl.own->dented != 0) damaged = 1; return;
     }
     if (Race* C = R.its<Race>(Whole::RACE)) race(*C); if (Approach* C = R.its<Approach>(Whole::APPROACH)) approach(*C, h);
-    if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_; pick = K->out.pick; if ((near_ == 3 || near_ == 4) && (R.with[Whole::RACE] || R.with[Whole::APPROACH])) near_ = 0; /* (not in the middle of a race or a landing) */ mends = K->out.mend != 0; spot = K->out.spot != 0 && !stays; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; if (foot != 0) feats.walks(walked); sky = foot != 0 ? K->out.how : 0; blind = riding() && K->you && K->you->ride.dark != 0; far_ = foot != 0 && K->out.far != 0; }
+    if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_; pick = K->out.pick; if ((near_ == 3 || near_ == 4) && (R.with[Whole::RACE] || R.with[Whole::APPROACH])) near_ = 0; /* (not in the middle of a race or a landing) */ mends = K->out.mend != 0; spot = K->out.spot != 0 && !stays; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; if (foot != 0) feats.walks(walked); sky = foot != 0 ? K->out.how : 0; blind = riding() && K->you && K->you->ride.dark != 0; drives = riding() && K->you && K->you->ride.mine != 0; far_ = foot != 0 && K->out.far != 0; }
     if (foot == 0 && spot != 0 && black == 0 && !hinted && time > 12) { hinted = true; say("canGetOut"); } if (canMend() && !mendHinted) { mendHinted = true; say("canMend"); } // (once a session: the first stop with somewhere to step, the first damage faced)
     if (const Caller* C = R.its<Caller>(Whole::CALLER)) for (int i = 0; M && i < (int)C->nSaid; i++) M->say(call((int)C->said[i]));
     if (Pl.heard.over > 0) end((int)Pl.heard.over, 0, 0, 0);
@@ -254,7 +254,7 @@ struct Sortie {
       case Q_PENS: todo(PENS); break;
       case Q_HEIGHT: { const int k = (int)e.a[0]; say("height", k); if (k < 5) { if (k >= 3) play(Mixer::PL_RING); break; } if (M) M->mission(Mixer::M_CHECKPOINT, 12, 12, 0); shake(R, 0.3); Logbook& L = log(); L.in[0] = len(V(A.h, v)); L.space(); B->tellText(border::Log::Tell::space, L.out); break; }
       case Q_FIXED: play_("place"); say("fixed", e.a[0]); aboutFoot("repair", -1, e.a[0]); break;
-      case Q_TRAIN: say(e.a[0] != 0 ? "lastStop" : "lineEnds"); noted("foot", "off the train"); break;
+      case Q_TRAIN: if (e.a[0] >= 2) { static const char* const DID[] = {"youDrive", "atStop", "redSignal", "stopSoon"}; say(DID[(int)e.a[0] - 2], jround(e.a[1])); if (e.a[0] == 2) noted("foot", "drives a train"); break; } say(e.a[0] != 0 ? "lastStop" : "lineEnds"); noted("foot", "off the train"); break;
       case Q_SKY: { static const char* H[] = {"falling", "landed", "roughLanding", "splashed", "", "chute"}; const int k = (int)e.a[0]; if (H[k][0]) say(H[k]); break; }
       case Q_KNOCKED: noted("foot", e.a[0] != 0 ? "knocked over by a train" : "knocked over by a car"); break;
       case Q_REENTRY: say("reentry"); break;
@@ -321,7 +321,7 @@ struct Sortie {
 
   // ---- what the page is shown
   void shows() {
-    auto& S = B->show<border::Run>(); S.state = state; S.why = why; S.foot = foot; S.exit = !flying() || black != 0 ? 0 : riding() ? (near_ == 5 ? 1 : 0) : foot != 0 ? (near_ != 0 ? 2 : far_ != 0 ? 4 : 0) : spot != 0 ? 1 : leaps != 0 ? 3 : 0; S.sky = riding() ? 4 : foot != 0 ? sky : 0; S.mend = canMend(); S.warm = warm; S.wait = waits; S.black = black != 0 || blind != 0; S.over = over; S.hud = hud; S.tier = tier; S.autoTier = autoTier; S.fps = jround(Q.fps); S.res = jround(ratio * 100); S.lite = Q.level; S.debug = debug;
+    auto& S = B->show<border::Run>(); S.state = state; S.why = why; S.foot = foot; S.exit = !flying() || black != 0 ? 0 : riding() ? (near_ == 5 ? 1 : 0) : foot != 0 ? (near_ != 0 ? 2 : far_ != 0 ? 4 : 0) : spot != 0 ? 1 : leaps != 0 ? 3 : 0; S.sky = riding() ? 4 + (drives != 0) : foot != 0 ? sky : 0; S.mend = canMend(); S.warm = warm; S.wait = waits; S.black = black != 0 || blind != 0; S.over = over; S.hud = hud; S.tier = tier; S.autoTier = autoTier; S.fps = jround(Q.fps); S.res = jround(ratio * 100); S.lite = Q.level; S.debug = debug;
   }
 };
 }

@@ -129,9 +129,9 @@ export class Controls {
     this.el.classList.toggle('can-exit', !!state);
     this.el.querySelector('[data-act="exit"]').textContent = { in: 'GET IN', leap: 'JUMP OUT', bring: `BRING MY ${mine}` }[state] || 'GET OUT';
   }
-  // in the air with no vehicle (kern/sky.h: 1 falling, 2 under a parachute, 3 afloat; 0: on foot): what the JUMP button does then
+  // in the air with no vehicle (kern/sky.h: 1 falling, 2 under a parachute, 3 afloat; 4 in a train, 5 driving it; 0: on foot): what the JUMP button does then
   setSky(how) {
-    if (how === (this.sky || 0)) return; this.sky = how; this.el.classList.toggle('chute', how === 1); this.el.classList.toggle('no-jump', how > 1); this.el.querySelector('[data-act="jump"]').textContent = how === 1 ? 'PARACHUTE' : 'JUMP';
+    if (how === (this.sky || 0)) return; this.sky = how; this.el.classList.toggle('chute', how === 1); this.el.classList.toggle('no-jump', how > 1 && how !== 5); this.el.querySelector('[data-act="jump"]').textContent = how === 1 ? 'PARACHUTE' : how === 5 ? 'HORN' : 'JUMP';
   }
   // the REPAIR button: on foot, facing the vehicle while it's damaged (main.js canRepair)
   setRepair(on) { if (!!on === !!this.repairOn) return; this.repairOn = !!on; this.el.classList.toggle('can-repair', !!on); }

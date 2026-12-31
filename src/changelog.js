@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.592.0', items: [
+    "You can drive the trains! Get in, look out of the front and push ahead: you have the power, the brakes and the horn. Stop at the stations, as close to the mark as you can.",
+  ] },
   { v: '1.591.0', items: [
     "All aboard! Trains now run around the Jungfrau and to the Grand Canyon, with real steam engines puffing up the mountains. And you can ride them, in New York too: walk up to a train at a stop, tap GET IN and enjoy the view from up front, the window seat or outside.",
   ] },
