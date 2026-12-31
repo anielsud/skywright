@@ -62,5 +62,9 @@ vec3 leanEnvRefl(vec3 R, float seed, float ly, float fpB, float city, float glas
     float occ = (1.0 - smoothstep(sk - ew, sk + ew, el)) * city * glass;
     /* (the towers' faces: a wall's environment light, leanEnvFill of a level normal, greyed by a hash a step) */
     vec3 nb = (G_ENVLITE.w * G_LOOK.y) * mix(G_ENVGND, G_ENVLITE.rgb * 0.4 + G_ENVZEN * 0.6, 0.5) * mix(vec3(0.2, 0.22, 0.25), vec3(0.42, 0.38, 0.32), leanEnvH(vec2(bi, 3.0)));
+    /* (#874: their floors, rows of windows darker than the wall between them, and bays; each tower's own, some all strips, some all bands. Gone where they'd be finer than a pixel) */
+    float nf = 38.0 + 30.0 * leanEnvH(vec2(bi, 7.0)), kd = leanEnvH(vec2(bi, 9.0)), fl = abs(fract(el * nf) - 0.5), ba = abs(fract(az * 11.0 * (6.0 + floor(8.0 * leanEnvH(vec2(bi, 5.0))))) - 0.5);
+    float pane = max(1.0 - smoothstep(0.27, 0.4, fl), step(kd, 0.35)) * max(1.0 - smoothstep(0.22, 0.36, ba), step(0.72, kd));
+    nb *= mix(1.0, 1.16 - 0.42 * pane, 1.0 - smoothstep(0.02, 0.12, fpB));
     return mix(c, nb, occ);
 }

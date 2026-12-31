@@ -462,9 +462,16 @@ fragment {
                coated glass tinted head on, its glint. Seen from the air a pane looks down: the towers and the ground, dark */
             {
                 highp vec3 Rv = reflect(-Vv * inversesqrt(dot(Vv, Vv)), LEAN_N);
+#if LEAN_DETAIL
+                /* (#874: no two panes hang quite alike, and each is a little bowed: what they mirror breaks from one to the next and bends in it. Gone once a pane is a pixel or two) */
+                {
+                    vec2 lean_ = (vec2(h, fract(h * 57.31)) - 0.5) * 0.08 + (fract(muv) - 0.5) * (vec2(0.09, 0.07) * (fract(h * 11.7) - 0.3)); lean_ *= glass * (1.0 - pfH);
+                    Rv = normalize(Rv + vec3(LEAN_N.z, 0.0, -LEAN_N.x) * lean_.x + vec3(0.0, lean_.y, 0.0));
+                }
+#endif
                 vec3 envR = leanEnvRefl(Rv, variable_vLight.w * 97.0, variable_vFogB.z, fpB, materialParams.uProf.x, glass);
                 float f5 = f2 * f2 * fr, gl = pow(max(dot(Rv, G_SUNDIR), 0.0), 250.0) * glass;
-                vec3 Gr = envR * mix(mix(vec3(0.04), tN * 0.16, glass), vec3(1.0), f5) + sky * mix(0.6, 0.12, uD) * glass + G_SUNCOLOR * (gl * 0.6 * uD);
+                vec3 Gr = envR * mix(mix(vec3(0.04), tN * 0.3, glass), vec3(1.0), f5) + sky * mix(0.6, 0.12, uD) * glass + G_SUNCOLOR * (gl * 0.6 * uD);
 #if LEAN_FIXED
                 Gp = Gr;
 #else

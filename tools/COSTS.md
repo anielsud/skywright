@@ -15,7 +15,7 @@ What was added to the game and what it takes of the tablet's frame rate, so that
 | the same | | Flatbush | 45.5 -> 45.5 | |
 | the same | | Jersey City | 51 -> 47.5 | |
 | the same | | low over a Queens street | 48 -> 43.5 | |
-| Street look (#993): worn ground, sooty walls, fire escapes, sills and air conditioners | not yet | Bleecker Street | 43.1 -> 38.2 | see below |
+| Street look (#993): worn ground, sooty walls, fire escapes, sills and air conditioners | 1.593.0 | Bleecker Street | 43.1 -> 38.2 | see below |
 | the same | | First Avenue | 36.8 -> 32.7 | |
 | the same | | Columbus Avenue | 46.3 -> 39.3 | |
 | the same | | Fifth Avenue, Brooklyn | 39.0 -> 35.1 | |
@@ -24,6 +24,11 @@ What was added to the game and what it takes of the tablet's frame rate, so that
 | the same, at Low | | Bleecker Street | 68 -> 66 | |
 | the same, at Low | | First Avenue | 64 -> 61 | |
 | the same, at Low | | Columbus Avenue | 79 -> 76 | |
+| Wet streets that mirror the city (#874), rain only | 1.594.0 | W 42 St by night, rain, timed without the street look | 60 -> 56 | lower `STREET` or draw it less often: `kern/waters.h` reflect; a moving camera costs some 2 ms more (not timed) |
+| the same | | the same corner, up the avenue | 51.7 -> 46.8 | |
+| the same | | from 75 m up | 80.5 -> 80.4 | |
+| Window glass whose panes hang each their own way (#874) | the release after 1.594.0 | W 42 St | 48.1 -> 47.6 | `include/lean_env.glsl` leanEnvRefl |
+| the same | | close to a glass tower | 59.6 -> 57.7 | |
 
 **The street look, part by part** (each left out in turn, 2026-12-31): worn ground 0.6 to 1.4 ms (`squares_low.mat`), dirt on the walls 0.6 ms (`facade_lean.mat`), holes in the ironwork nothing. The rest, 1 to 2 ms, is put down to the sills, air conditioners and stairs (`kern/cityRelief.h`) and not measured by itself. What stands on the sidewalks (trash bags, newspaper boxes, bicycles: `kern/people.h`) is not in the rows above, taken with the game paused; with it running and all of it drawn: Bleecker Street 46.9 -> 40.8, First Avenue 40.9 -> 35.4, Columbus Avenue 50.0 -> 41.9, about 1 fps of it the sidewalks'. (To draw it for a test's camera, `crStep` in `kern/outing.h` has to be given that camera: it goes by the flight's own.)
 
