@@ -52,6 +52,7 @@
 //   emissive float3 (the game's diffuse is overwritten by the ground colour, so not a parameter); tTile float4 (tOrig.xy, tSpan, shadowOn); sTile float4 (sOrig.xy, sSpan, tubeN);
 //   skipRect, tubeBox, satFarR, layWin float4; tubeY float2; coverR float3
 //   albedoTex (sRGB), normTex, shadowTex, satFar (sRGB), coverTex (R8) samplers; layBits (float halves, TERRAIN_LAYOUT / LAYOUT_CUT)
+//   litTex, litAt, lit (TERRAIN_LAMPS: a city by night)  its streets' picture (kern/lamps.h), where that lies (a corner, 1 / its sides), their light
 //   gTables  RGBA32F 2048x4 (kern/pen.h rockTable; its last row the rock's colours by height): row 0 tubeA[0..23], row 1 tubeB[0..23], row 2 rockBand[0..9] (the game's uniform arrays)
 //   ground_real parameters: params/ground_real.params
 //   gGlobals: the core's globals texture (bound by the core). The FRAME-WIDE values (fog, sun, sky light, exposure,
@@ -306,12 +307,19 @@ fragment {
         float terrainShadow = shadowOn > 0.0 ? mix(1.0, texture(materialParams_shadowTex, (vTW.xz - materialParams.sTile.xy) / materialParams.sTile.z).r, shadowOn) : 1.0;
 #endif
         vec3 sunL = clamp(dot(n, G_SUNDIR), 0.0, 1.0) * G_SUNCOLOR * terrainShadow, irr = lambertIrradiance(n, G_LEANK.w * G_LEANSKY);
-        vec3 lit = diffuse * ((sunL + irr) * RECIPROCAL_PI) + 0.012 * RECIPROCAL_PI * sunL + 0.008 * RECIPROCAL_PI * vec3(dot(irr, vec3(0.2126, 0.7152, 0.0722))) + materialParams.emissive;
+#if TERRAIN_LAMPS
+        /* (a city's streets under their lamps, from afar: kern/lamps.h) */
+        highp vec2 lu = (vTW.xz - materialParams.litAt.xy) * materialParams.litAt.zw; vec2 inLit = step(abs(lu - 0.5), vec2(0.5));
+        vec3 glows = materialParams.emissive + materialParams.lit * (texture(materialParams_litTex, lu).r * inLit.x * inLit.y);
 #else
-        vec3 lit = diffuse * variable_vLa.rgb + variable_vLe.rgb + materialParams.emissive;
+        vec3 glows = materialParams.emissive;
+#endif
+        vec3 lit = diffuse * ((sunL + irr) * RECIPROCAL_PI) + 0.012 * RECIPROCAL_PI * sunL + 0.008 * RECIPROCAL_PI * vec3(dot(irr, vec3(0.2126, 0.7152, 0.0722))) + glows;
+#else
+        vec3 glows = materialParams.emissive, lit = diffuse * variable_vLa.rgb + variable_vLe.rgb + glows;
 #endif
 #if SG_SHADOW
-        SG_FINISH_E(lit, materialParams.emissive, variable_vFogA.rgb, variable_vFogB.rgb) /* (#642 Medium 3: the emitted light kept in shadow, include/shadow_out.glsl) */
+        SG_FINISH_E(lit, glows, variable_vFogA.rgb, variable_vFogB.rgb) /* (#642 Medium 3: the emitted light kept in shadow, include/shadow_out.glsl) */
 #else
         material.baseColor = finishColor(lit, variable_vFogA.rgb, variable_vFogB.rgb);
 #endif

@@ -28,6 +28,7 @@ export class RoundK {
   // the flight is C++'s to step from now on (run: runK.js)
   begin(run) {
     const { f } = this, { ac } = f, N = noWorld().E, B = berthsOf(ac); this.run = run; N.areset(); this.g = N.spNew(run.p, this.p, ...blockAt(ac), kidOf(ac), putIn(N, Float64Array.from(ac.parts, (p) => p.i), N.aalloc), ac.parts.length) >>> 0;
+    this.sees(RIG, this.rig.q); this.sees(SEATS, B); /* (at once: getting into a car taken from the street is seen to before its first step, and sets the camera) */
     if (!NUMS) { const b = new Uint8Array(N.memory.buffer, N.spNames() >>> 0); NUMS = Object.fromEntries(String.fromCharCode(...b.subarray(0, b.indexOf(0))).trim().split(' ').map((k, i) => [k, i])); }
     this.text(IDS, listed(ac.parts.map((p) => p.p.id))); if (B) this.text(SEAT_NAMES, listed(ac.stations.map((s) => s.name))); if (f.mission?.rwyName !== undefined) this.text(RUNWAY, String(f.mission.rwyName).slice(0, 8));
     const jets = f.boatFx ? ac.parts.flatMap((p, k) => (p.smoke && p.d.cannon ? [k, ...f.boatFx.jet(p)] : [])) : []; if (jets.length) { N.areset(); N.spCannons(this.g, putIn(N, Float64Array.from(jets), N.aalloc), jets.length / 7); }

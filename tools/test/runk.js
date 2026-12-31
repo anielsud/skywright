@@ -25,6 +25,7 @@ import { HEADLESS } from '../../src/aircraft.js';
 import { cloneDesign, analyze } from '../../src/design.js';
 import { mulberry32 } from '../../src/noise.js';
 import { noWorld, WorldK } from '../../src/worldK.js';
+import { fixedOf } from '../../src/lentK.js';
 import { FAR_ON } from '../../src/farCity.js';
 import { POOL } from '../../src/pool.js';
 import { flightLog } from '../../src/page/flightLog.js';
@@ -105,6 +106,7 @@ export async function play(r, late, world, presets) { // (r.eyes: made(X, L) onc
     X = new RunK({ ...common, name: 'new', core, cam, readouts: () => readouts, facts, built: () => ({}), base: () => null, firstTier: () => 'low', view: () => [W, HT], tunnel() {}, tunnelFrame() {} }); X.open(L.way); r.eyes?.made?.(X, L); L.do('run.first', TIERS.indexOf('high'));
     const P = flightPage({ link: L, LS, settings, analytics, audio, hud, controls, net, loadBar: bar, expected, touch: () => false, placeName: (l) => l, report: () => logbook.report(), upd, settingsModal, helpModal: settingsModal, canvas: renderer.domElement, onBegan: (f, touch) => { const t = f.track; if (t?.plane === design.name && t.location === f.place && t.start === f.start && typeof t.engine === 'boolean' && touch === false) seen.begun++; /* (what flight_start is made of: main.js) */ } }), tell = () => P.tell(W, HT, 2, 0); tell(); L.frame(); readouts = new ReadoutsK(L.way);
     draw = () => P.draw(); act = (n) => P.act([...ACTS, 'report'].indexOf(n)); start = (cfg) => P.start({ ...flightCfg, ...cfg, about: { plane: design.name } }, design.name); away = () => P.away(); X.frameOf = (now) => { audio.tell(); tell(); X.due = now; L.frame(); draw(); audio.frame(); };
+  const G0 = noWorld().E, first = fixedOf(G0)[0], low = () => (first < 64 ? Buffer.from(G0.memory.buffer, 0, first + 160).toString('hex') : ''), low0 = low(); // (the module's first bytes are its words, which nothing changes: something written through a pointer to nothing lands there)
   X.frameOf(clock); /* (a frame of the hangar) */ X.make.kept = place(); said.length = core.drawn = 0; seen.ratios = 0; let lastScreen = '', lastState = '';
   const H = {
     key: (k, down) => { if (!down || controls.enabled) L.do('input.key', KEYS.indexOf(k), down ? 1 : 0); }, tap(k) { this.key(k, true); this.key(k, false); }, act,
@@ -130,7 +132,7 @@ export async function play(r, late, world, presets) { // (r.eyes: made(X, L) onc
     const g = X.perf; log.push({ state: [st, !!F?.warm, !!F?.blink, !!F?.shownEnd], flight: F ? [F.t, ...v(F.ac.x), ...v(F.ac.v), F.ac.dead, F.play.on, F.ac.gearDown, F.ac.flaps, F.ac.smokeOn, ...(F.onFoot ? v(F.walker.x ?? F.walker.root.position) : [])] : null, camera: [rig.mode, ...v(cam.position), +cam.fov.toFixed(9), cam.near, cam.far], said: said.slice(), screen, quality: [g.scale, g.level, g.ema, X.tier, pic.ratio, ...pic.size], drawn: [core.drawn, core.view, bar.line], page: [body.at.class || '', controls.enabled, controls.vehicle, controls.exit ?? null, !!controls.mend, hud.visible, page.querySelector('#blink')?.at.class || '', page.querySelector('#flight-ui').style.display || '', page.querySelector('#loading').at.class || ''], sent: sent.slice(), heard: sounds_.splice(0).sort(), kept: { ...store } });
     log.at(-1).said = said.slice(log.at(-1).from = said.done || 0); said.done = said.length; delete log.at(-1).from; log.at(-1).sent = sent.slice(sent.done || 0); sent.done = sent.length;
   }
-  await home(); if (X.F) X.bid('end'); await home(); for (const to = clock + 6000; clock < to;) { clock += 250; for (const t of [...timers]) if (!t.every && t.at <= clock) { stop(t.no); t.f(); } await rest(1); } /* (and a while in the hangar: what puts off giving its memory back, worksK.js, gets to it before this clock is gone) */ ui.hint = hint; return { log, said, sent, screens, states, errors, seen };
+  await home(); if (X.F) X.bid('end'); await home(); for (const to = clock + 6000; clock < to;) { clock += 250; for (const t of [...timers]) if (!t.every && t.at <= clock) { stop(t.no); t.f(); } await rest(1); } /* (and a while in the hangar: what puts off giving its memory back, worksK.js, gets to it before this clock is gone) */ ui.hint = hint; const low1 = low(), at = [...low0].findIndex((q, i) => q !== low1[i]) >> 1; if (low1 !== low0) errors.push(`written through a pointer to nothing: address ${at}, ${low0.slice(at * 2, at * 2 + 16)} -> ${low1.slice(at * 2, at * 2 + 16)}`); return { log, said, sent, screens, states, errors, seen };
 }
 const soundsOf = (L, k) => { try { L.on(`sound.${k}`, () => {}); return true; } catch { return false; } };
 

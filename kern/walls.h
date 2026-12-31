@@ -48,6 +48,9 @@ struct Walled : Kit {
     namespace P = par::far_city_low; bool pics = false; for (int k = 0; k < 4; k++) pics = pics || had.pic[k] != p.pic[k]; if (!pics && !differ(had.q[0], p.q[0], 16)) return; had = p;
     if (pics) { tex(m, P::satHi, p.pic[0], p.pic[1]); tex(m, P::satFar, p.pic[2], p.pic[3]); } put3(m, P::satHiR, p.q[0][0], p.q[0][1], p.q[0][2]); put3(m, P::satFarR, p.q[1][0], p.q[1][1], p.q[1][2]); put4(m, P::photo, p.q[2]); put3(m, P::walls, p.q[3][0], p.q[3][1], p.q[3][2]);
   }
+  // and its streets under their lamps, once their picture is whole (stage.h): at: where it lies; k: how bright
+  struct Lit { float at[4], k; u32 pic, how; };
+  void litFar(u32 m, Lit& had, const Lit& p) { namespace P = par::far_city_low; if (!differ(&had, &p, sizeof p / 4)) return; if (had.pic != p.pic || had.how != p.how) tex(m, P::litTex, p.pic, p.how); had = p; put4(m, P::litAt, p.at); put3(m, P::lit, p.k, p.k * 0.86f, p.k * 0.66f); }
   void undress() { memset(wall, 0, sizeof wall); blank = blank8 = 0; memset(ver, 0, sizeof ver); } // (none of it made)
 };
 // the city's vertex (cityDraw.h LAY), a buffer each: position i16 x 4 (16 a metre), its frame i8 x 4, uv half x 2, colour, atlas, damage u8 x 4. uv1

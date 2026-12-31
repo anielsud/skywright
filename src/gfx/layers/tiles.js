@@ -13,7 +13,7 @@ import { putIn } from '../../kernMod.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.tiles.group': [{ output: 'terrain_low_layout_lean_nc', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean', warm: false }, { output: 'terrain_low_layout_lean_m', needs: ['!rock'] }, { output: 'terrain_low_layout_lean_s', warm: false }, { output: 'terrain_low_layout_lean_f', needs: ['rock'] }],
+  'world.tiles.group': [{ output: 'terrain_low_layout_lean_nc', needs: ['!city', '!rock'] }, { output: 'terrain_low_layout_lean', warm: false }, { output: 'terrain_low_layout_lean_m', needs: ['!rock'] }, { output: 'terrain_low_layout_lean_s', warm: false }, { output: 'terrain_low_layout_lean_l', needs: ['city', 'lamps'], warm: false }, { output: 'terrain_low_layout_lean_s_l', needs: ['city', 'lamps'] }, { output: 'terrain_low_layout_lean_f', needs: ['rock'] }],
 };
 
 const NO = new WeakMap(); let last = 0; const no = (t) => { let n = NO.get(t); if (!n) NO.set(t, (n = ++last)); return n; }; // (which tile, of all that ever were)

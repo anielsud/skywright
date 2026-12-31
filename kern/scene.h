@@ -14,7 +14,7 @@ static void p_now(OnePlace*) {}
 #endif
 static void goTo(OnePlace* p); static OnePlace* placeNow(); static OnePlace* placeId(OnePlace* p);
 static void turnTo(OnePlace* p) { if (placeNow() == p) return; goTo(p); p_now(placeId(p)); }
-namespace soil { enum : int { ALBEDO, NORMAL, SHADED, FAR, COVER, NEAR, ASPHALT, GRAVEL, SLABS, PICS, BLANK = PICS, ALL_PICS }; enum : int { SWISS, AMERICAN, FRENCH }; } // (BLANK: one white dot)
+namespace soil { enum : int { ALBEDO, NORMAL, SHADED, FAR, COVER, NEAR, ASPHALT, GRAVEL, SLABS, PICS, BLANK = PICS, STREETS, ALL_PICS }; enum : int { SWISS, AMERICAN, FRENCH }; } // (BLANK: one white dot; STREETS: a city's under their lamps, stage.h)
 struct Tiled { i32 i, j, set; double no; }; // (an outer tile: which, its set; no: which time it was built)
 struct Ground;
 struct Soil {
@@ -35,8 +35,9 @@ struct Ground : land::Land { Stage* S; Soil* of; CloseUp* near; i32 which, seen,
 namespace ground {
 using namespace land; namespace so = soil;
 // the bank's rows: land.h's first, then what is told, then rows made of that, then constants
-enum : int { ROCKS = FREE_AT, NO_ROCKS = ROCKS + BANDS, PHOTO = NO_ROCKS + BANDS, FARS = PHOTO + 14, COVERS, TILE, SHADE, UNDER, INNER, TILE_CLOSE, NO_SHADE, WINDOW, OWN_ROAD, OWN };
+enum : int { ROCKS = FREE_AT, NO_ROCKS = ROCKS + BANDS, PHOTO = NO_ROCKS + BANDS, FARS = PHOTO + 14, COVERS, TILE, SHADE, UNDER, INNER, TILE_CLOSE, NO_SHADE, WINDOW, OWN_ROAD, LIT_AT, LIT, OWN };
 enum { G_LEDGE = 7, G_LOOK = 13, G_WB = 2, G_HIR = 3, G_ROCK = 4, OWNS = 48 }; // (which of the photograph's rows)
+static constexpr float STREET_LAMP[3] = {1, 0.86f, 0.66f}, STREET_FAR = 0.22f; // (#948: a lit street from afar, as squares_low.mat lights it near by: its lamps' colour, what of it an even mix of road and walk gives back. tools/test/nearfar.py)
 static constexpr float PAINTED = 0.4f; // (#565: the painted ledges' and the rock relief's share on squares with cliff detail, whose real ledges are in the mesh)
 static void row(float* q, const double* d) { for (int k = 0; k < 4; k++) q[k] = (float)d[k]; }
 // a region's asphalt (tint, linear), how worn (cracks, faded paint), its lines' width, dash and gap (country, town), yellow centre lines, from the photos (#228)
@@ -55,6 +56,7 @@ static void feed(Ground& L) {
   }
   const Region& R = REGIONS[(int)s.region]; float* t = at(OWN_ROAD); t[0] = R.yellow; t[1] = R.lit; t[2] = 0; t[3] = (float)s.lamp;
   u32* p = (u32*)(B + L.nums * 4); memcpy(p, s.pic, sizeof s.pic); p[so::BLANK * 2] = WHITE; p[so::BLANK * 2 + 1] = 0;
+  const WeatherNums* n = skyOf(&s); const u32 lit = s.city && n && n->lightsK > .3 ? L.S->lit() : 0; float* g = at(LIT); for (int k = 0; k < 4; k++) at(LIT_AT)[k] = lit ? L.S->streets.at[k] : 0; for (int k = 0; k < 3; k++) g[k] = lit ? (float)s.lamp * STREET_LAMP[k] * STREET_FAR : 0; g[3] = 0; p[so::STREETS * 2] = lit; p[so::STREETS * 2 + 1] = lit ? L.S->read(pic::streets) : 0;
 }
 
 // ---- the skins: each a program's parameters, in land.h's order (FAMILIES)
@@ -77,7 +79,7 @@ struct Skins {
 };
 
 // ---- the layers. Their struct, its materials told (setup.h); then what each draws
-static Ground* open(Stage* S, Soil* s, int layer, bool cut) { Ground* L = (Ground*)halloc(sizeof(Ground)); memset((void*)L, 0, sizeof *L); L->S = S; L->of = s; L->layer = layer; L->age = PEN.age; L->Land::open(cut ? (Window*)(uptr)s->window : 0, (int)OWN + OWNS, so::ALL_PICS, S->sharp()); return L; }
+static Ground* open(Stage* S, Soil* s, int layer, bool cut) { Ground* L = (Ground*)halloc(sizeof(Ground)); memset((void*)L, 0, sizeof *L); L->S = S; L->of = s; L->litAt = LIT_AT; L->litPic = so::STREETS; L->layer = layer; L->age = PEN.age; L->Land::open(cut ? (Window*)(uptr)s->window : 0, (int)OWN + OWNS, so::ALL_PICS, S->sharp()); return L; }
 // the core: the World's heights, as many a side as it has cells and one more. Drawn in this many squares a side (Low: fewer, bigger: a draw is the cost on a tablet, #474)
 static void core(Ground& L, const float* H, int N, double half, double step) { const int k = Skins{L}.terrain(K_CORE, TILE, UNDER); feed(L); L.core(k, H, N, half, step, lo((int)L.S->in.tier == quality::LOW ? 4 : 8, N)); }
 // a square round the camera (closeup.h: 0 the patch, the baked grid itself; 1 the detail, whose own mesh says which way it faces): the box it is picked and culled by moves with it

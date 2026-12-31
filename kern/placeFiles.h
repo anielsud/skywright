@@ -15,7 +15,7 @@ void p_place(u32, int, int, double) {}
 #endif
 } namespace game { static bool lateFile(u32 id, int state, u8* b, u32 n); } namespace squares { static void fileIn(u32 id, int state, u8* b, u32 n); } namespace nature {
 struct Loading {
-  enum { DATA = PlaceData::FILES, PHOTO = DATA, PHOTO_FAR, CITY, BRIDGES, STAMPS, SQUARES, FITS, FARCITY, STREETS, STATUE, SIDE, LOTS, FILES, MODELS = 24, PICTURES, CARS, ATLAS, BLOCKS, READY, WHOLE = 31, LOAD = 4096 };
+  enum { DATA = PlaceData::FILES, PHOTO = DATA, PHOTO_FAR, CITY, BRIDGES, STAMPS, SQUARES, FITS, FARCITY, STREETS, STATUE, SIDE, LOTS, LAMPS, FILES, MODELS = 24, PICTURES, CARS, ATLAS, BLOCKS, READY, WHOLE = 31, LOAD = 4096 };
   // (MODELS to READY: the page's own, told and answered as the files it opens: what stands at a place, the vehicle's pictures, the street cars, the walls' pictures; the photographs as the chip holds them (once the rest is in); that the World is being built, on the screen)
   enum { OPEN, SHARE, DONE, FAILED }; // (what the page is told: open file k (WHOLE: the data is whole); x of the files the bar counts are in; everything is; it ended, ldWhy)
   enum { IS_CITY = 1, HAS_STATUE = 2, SERVED = 4, WANT_MAP = 8, WANT_BLOCKS = 16, HAVE = 32, KEPT = 64, LATE = 128 }; // (what a file is for; LATE: asked for once what names it is in; SERVED: there is a server to ask past the browser's store; WANT_MAP: the streets' picture, to be painted into the photograph; WANT_BLOCKS: the photographs as the chip holds them; HAVE: the place's data is in from before; KEPT: and its World)
@@ -25,7 +25,7 @@ struct Loading {
     {"hi.jpg", 0, true, true}, {"far.jpg", 0, true, true}, {"city.bin.gz", IS_CITY, true, true},
     {"bridges.bin.gz", IS_CITY, false, false}, {"src/stamps.js", 0, true, false, false, true},
     {"squares.json", 0, true, false}, {"buildings.gz", LATE, true, false}, {"farcity.bin.gz", LATE, true, false}, {"groundmap.png", WANT_MAP | IS_CITY, false, false}, {"assets/landmarks/liberty.glb", HAS_STATUE, false, true, false, true},
-    {"roadside.bin.gz", 0, true, false, true}, {"lots.bin.gz", IS_CITY, false, false}};
+    {"roadside.bin.gz", 0, true, false, true}, {"lots.bin.gz", IS_CITY, false, false}, {"lamps.bin.gz", IS_CITY, false, false}};
   enum State : u8 { NO, ASKED, CAME, GIVEN, IN, NONE }; // (not of this place; on its way; here; with the page; opened; there is none and it does without)
   Loading* next; PlaceData* P; u32 num; bool over, busy, whole, told; u16 wants; u8 tier; u32 parts; i32 from; double at0[2]; State at[FILES]; u8* b[FILES]; u32 n[FILES]; bool again[FILES]; char dir[64], photo[64], why[400], path[260]; // (told: of READY; parts: which of the page's own are still to come; from: where it starts: 0 nothing asked for, 1 at at0, 2 on the road; -1: asked)
 
@@ -37,7 +37,7 @@ struct Loading {
 
   void begin() {
     const Stored& S = *P->more; const bool held = wants & HAVE; whole = held; if (wants & KEPT) from = 0;
-    for (int k = held ? SQUARES : 0; k < FILES && !over; k++) { const u16 o = FILE[k].only; if ((wants & o) == o && !(k == SIDE && S.side.on) && !(k == LOTS && S.lots.on) && !(k == SQUARES && S.squares.on) && !(k == STATUE && S.statue.g.file)) ask(k); }
+    for (int k = held ? SQUARES : 0; k < FILES && !over; k++) { const u16 o = FILE[k].only; if ((wants & o) == o && !(k == SIDE && S.side.on) && !(k == LOTS && S.lots.on) && !(k == LAMPS && S.lamps.on) && !(k == SQUARES && S.squares.on) && !(k == STATUE && S.statue.g.file)) ask(k); }
     parts = 1u << MODELS | 1u << PICTURES | 1u << CARS | 1u << ATLAS; for (int k = MODELS; k <= ATLAS && !over; k++) p_place(num, OPEN, k, 0); if (held) more();
   }
   // the squares' index opened as soon as it is here, for what it names; and where it starts, once that is known
@@ -66,7 +66,7 @@ struct Loading {
   }
   // one of the rest opened here (placeOpen.h); false: it won't, and the load is over, or its server asked for it once more
   bool open(int k) {
-    static constexpr u8 KIND[FILES - CITY] = {Stored::CITY, Stored::BRIDGES, Stored::STAMPS, Stored::SQUARES, Stored::FITS, Stored::FAR, 0, Stored::STATUE, Stored::SIDE, Stored::LOTS}; u8* z = b[k]; b[k] = 0; if (openStored(P, KIND[k - CITY], z, n[k])) { at[k] = IN; return true; }
+    static constexpr u8 KIND[FILES - CITY] = {Stored::CITY, Stored::BRIDGES, Stored::STAMPS, Stored::SQUARES, Stored::FITS, Stored::FAR, 0, Stored::STATUE, Stored::SIDE, Stored::LOTS, Stored::LAMPS}; u8* z = b[k]; b[k] = 0; if (openStored(P, KIND[k - CITY], z, n[k])) { at[k] = IN; return true; }
     if (FILE[k].stamped && (wants & SERVED) && !again[k]) { again[k] = true; put(why, put(why, put(why, 0, 400, pathOf(k)), 400, ": "), 400, P->more->why); ask(k, true); return false; } char t[300]; put(t, put(t, 0, 300, pathOf(k)), 300, k == FARCITY ? " is missing or was not made for this game: " : ": "); fail(t, P->more->why); return false;
   }
   void file(int k, int state, u8* z, u32 m) {
