@@ -41,7 +41,9 @@ struct Ride {
   // where the eye is and which way it looks, before the head turns
   void eye(V3& e, V3& d) const { const V3 u = {0, 1, 0}, w = unit(V3{way.x, 0, way.z}); if (view == WINDOW) { /* (at the glass: inside, the frames round the panes are seen from behind) */ e = at + u * 2.35 + V3{-w.z, 0, w.x} * (half + .3); d = {-w.z, 0, w.x}; } else { e = head + u * 2.5; d = headWay; } }
   void look(Eye& E) const {
-    V3 e, d; if (view == OUTSIDE && !(MAP.on && Eye::covered(at.x, at.z, at.y + 1))) { E.rides(at + V3{0, 2, 0}, headWay, 24); return; } eye(e, d); E.rides(e, d, 0);
+    V3 e, d; if (view == OUTSIDE && !(MAP.on && Eye::covered(at.x, at.z, at.y + 1))) { E.rides(at + V3{0, 2, 0}, headWay, 24); return; } eye(e, d);
+    if (view == WINDOW && !(MAP.on && Eye::covered(e.x, e.z, e.y))) { const double g = gridAt(e.x, e.z) + .6; if (g > e.y + 3) { e = head + V3{0, 2.5, 0}; d = headWay; } else e.y = hi(e.y, g); } /* (in a cutting the bank can be nearer than the glass: over it, or, where it is high, the view ahead) */
+    E.rides(e, d, 0);
   }
 };
 } }
