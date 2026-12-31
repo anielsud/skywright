@@ -91,7 +91,7 @@ struct Crowd {
   void dress() { int at[4]; for (int k = 0; k < 4; k++) at[k] = (int)(g.R() * nCloth[k]); for (int n = 0; n < nCloth[1] && alike((int)cloth[0][at[0]], (int)cloth[1][at[1]]); n++) at[1] = (at[1] + 1) % nCloth[1]; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][at[k]]; }
   // the dark under a thing: its middle and how far it goes along the thing's x and z (their boxes in tools/models/made/street, and as much round them as the patch fades in)
   void shaded(int kind, const float* r, int c) {
-    static const float FOOT[T_SHADE - 1][4] = {{0, -.05f, 2.4f, 1}, {0, 0, .9f, .9f}, {0, 0, 1.1f, 1.1f}, {.1f, .15f, 1.6f, 1.6f}, {.1f, .1f, 3.9f, 2}, {0, 0, 2.5f, 1.4f}, {.3f, 0, 2.9f, 1.4f}, {0, 0, 2.1f, .9f}, {0, 0, 1.6f, .9f}, {0, 0, 1.1f, 1}, {0, .05f, 2.1f, .7f}, {0, 0, 2.3f, .9f}, {0, 0, .7f, .7f}, {0, 0, 1.2f, .8f}};
+    static const float FOOT[T_SHADE - 1][4] = {{0, -.05f, 2.16f, .69f}, {0, -.02f, .63f, .58f}, {0, .01f, .81f, .83f}, {.23f, .21f, 1.38f, 1.28f}, {.16f, .17f, 3.58f, 1.6f}, {-.01f, .03f, 2.3f, .99f}, {.33f, .02f, 2.68f, 1.13f}, {0, .01f, 1.78f, .66f}, {-.02f, 0, 1.27f, .68f}, {0, 0, .83f, .74f}, {.03f, .07f, 2.06f, .81f}, {.02f, .01f, 2.3f, .98f}, {0, 0, .54f, .54f}, {.04f, .05f, 1.05f, .63f}};
     const float *f = FOOT[kind], q[16] = {r[0] * f[2], 0, r[2] * f[3], r[3] + r[0] * f[0] + r[2] * f[1], r[4] * f[2], 1, 0, r[7] + r[4] * f[0], r[8] * f[2], 0, r[10] * f[3], r[11] + r[8] * f[0] + r[10] * f[1], 1, 1, 1, 1}; for (float v : q) g.F[T_SHADE].add() = v; g.Fc[T_SHADE].add() = c;
   }
   // (lean: how much it climbs a metre along its x)
