@@ -11,24 +11,32 @@ namespace game {
 struct Homes : Walled {
   enum { TAN, UV, COL, ATL, DMG, IX, PARTS_OF }; static constexpr double NEAR = 250, FEW = 300, REACH = 1000; // (FEW: parts this many triangles apart or less are joined; REACH: m past the view a chunk's meshes are sent from)
   struct Home { i32 vs, nv, ni, nMain, np[2]; u8 lv, carved; u32 mesh, d[2]; float box[6]; double c[3]; i16* pos; u8* data; Stretch* parts; }; // (vs: its first vertex in its chunk; np: parts of its whole and its cut-out triangles; lv: some have a far level; data: till they're sent; pos: kept, they move)
-  struct Chunk { i32 first, n; u8 in; double x, z, r; };
+  struct Chunk { i32 first, n, room; u8 in, lined, tell; double x, z, r; }; // (room: how many pieces it has places for, one that comes and goes; tell: whoever had it made is told when it is sent)
   struct Run { i32 home, a, n, val; }; // (vertices a .. a + n - 1 of a piece; val: their damage, -1 moved)
-  Row<Home> H; Row<Chunk> C; Row<Run> runs; Row<i32> line; Row<void*> spent; Row<i32> whose; i32 shown, ranked, more, fresh, caster; double view, split, at[2], sent[4]; // (line: the chunks with anything in them, as they were finished; sent: chunks, bytes, runs, runs' bytes)
+  Row<Home> H; Row<Chunk> C; Row<Run> runs; Row<i32> line; Row<void*> spent; Row<i32> whose; i32 shown, ranked, more, fresh, caster; double view, split, at[2], sent[4]; void (*came)(void*, int); void* whom; Row<i32> gone; // (line: the chunks with anything in them, as they were finished; sent: chunks, bytes, runs, runs' bytes)
 
   static u32 size(const Home& h, int k) { const u32 v = (u32)h.nv; return k == UV || k == TAN || k == COL || k == ATL || k == DMG ? v * 4 : k == IX ? (u32)h.ni * 2 : 0; }
   static u8* part(const Home& h, int k) { u8* p = h.data; for (int q = 0; q < k; q++) p += size(h, q); return p; }
   int chunk(int block) { Chunk c = {}; c.first = H.n; C.push(c); while (whose.n <= block) whose.push(-1); return whose.p[block] = C.n - 1; } // (whose: which is which of the village's blocks: village.h)
+  // one that comes and goes (placeTowns.h: the houses near the camera), with places for so many pieces; and it is gone: at the next frame, or now if nothing of it is in the renderer (true)
+  int guest(int room) { Chunk c = {}; c.first = H.n; c.room = room; c.tell = 1; for (int k = 0; k < room; k++) H.push(Home{}); C.push(c); return C.n - 1; }
+  bool part_(int c, bool pen) {
+    Chunk& K = C.p[c]; if (!pen) for (int i = K.first; i < K.first + K.n; i++) if (H.p[i].mesh || H.p[i].d[0] || H.p[i].d[1]) { gone.push(c); return false; }
+    for (int q = 0, m = runs.n, o = runs.n = 0; q < m; q++) { const Run r = runs.p[q]; if (r.home < K.first || r.home >= K.first + K.n) runs.p[o++] = r; runs.n = o; }
+    for (int i = K.first; i < K.first + K.n; i++) { Home& h = H.p[i]; for (const u32 d : h.d) drop(DRAW, d); if (h.mesh) scrap(h.mesh); hfree(h.pos); hfree(h.data); hfree(h.parts); h = Home{}; } K.n = 0; K.in = 0; return true;
+  }
+  bool parting(int c) const { for (int k = 0; k < gone.n; k++) if (gone.p[k] == c) return true; return false; }
   void take(int c, const vil::Piece& P) {
     Home h = {}; h.vs = P.vs; h.nv = P.nv; h.ni = P.ni; h.nMain = P.nMain; h.np[0] = P.np[0]; h.np[1] = P.np[1]; h.lv = P.lv != 0; for (int k = 0; k < 6; k++) h.box[k] = (float)P.box[k]; memcpy(h.c, P.c, 24);
     h.pos = (i16*)halloc(h.nv * 8); memcpy(h.pos, P.pos, h.nv * 8); u32 b = 0; for (int k = 0; k < PARTS_OF; k++) b += size(h, k); h.data = (u8*)halloc(b); const void* from[PARTS_OF] = {P.tan, P.uv, P.col, P.atl, 0, P.ix};
     for (int k = 0; k < PARTS_OF; k++) if (from[k]) memcpy(part(h, k), from[k], size(h, k)); else memset(part(h, k), 0, size(h, k));
     const int n = h.np[0] + h.np[1]; h.parts = (Stretch*)halloc(n * sizeof(Stretch) + 4); for (int k = 0; k < n; k++) { const double* q = P.parts + k * 9; h.parts[k].from = (u32)q[0]; h.parts[k].count = (u32)q[1] | (u32)q[2] << 30; for (int a = 0; a < 6; a++) h.parts[k].box[a] = (float)q[3 + a]; }
-    H.push(h); C.p[c].n++;
+    Chunk& K = C.p[c]; if (!K.room) H.push(h); else if (K.n < K.room) H.p[K.first + K.n] = h; else { hfree(h.pos); hfree(h.data); hfree(h.parts); return; } K.n++;
   }
   // a chunk all in: whether there's anything in it
   bool done(int c) {
     Chunk& K = C.p[c]; if (!K.n) return false; float b[6]; memcpy(b, H.p[K.first].box, 24); for (int i = K.first + 1; i < K.first + K.n; i++) for (int k = 0; k < 3; k++) { b[k] = lo(b[k], H.p[i].box[k]); b[k + 3] = hi(b[k + 3], H.p[i].box[k + 3]); }
-    const double w = (double)b[3] - b[0], t = (double)b[4] - b[1], l = (double)b[5] - b[2]; K.x = ((double)b[0] + b[3]) / 2; K.z = ((double)b[2] + b[5]) / 2; K.r = sq(w * w + t * t + l * l) / 2; line.push(c); fresh = 1; return true;
+    const double w = (double)b[3] - b[0], t = (double)b[4] - b[1], l = (double)b[5] - b[2]; K.x = ((double)b[0] + b[3]) / 2; K.z = ((double)b[2] + b[5]) / 2; K.r = sq(w * w + t * t + l * l) / 2; if (!K.lined) { K.lined = 1; line.push(c); } fresh = 1; return true;
   }
   // vertices first .. first + n - 1 of a chunk: their damage (0 whole, a slot of the damage table, 255 gone), or up by dy m
   template <class F> void each(int c, int first, int n, F f) { const Chunk& K = C.p[c]; for (int i = K.first; i < K.first + K.n; i++) { const Home& h = H.p[i]; const int a = first > h.vs ? first - h.vs : 0, b = first + n < h.vs + h.nv ? first + n - h.vs : h.nv; if (b > a) f(i, a, b); } }
@@ -41,6 +49,7 @@ struct Homes : Walled {
       Home& h = H.p[i]; Box B; for (int k = 0; k < 3; k++) { B.c[k] = (float)(((double)h.box[k] + h.box[k + 3] - 2 * h.c[k]) * 8); B.h[k] = (h.box[k + 3] - h.box[k]) * 8; } h.mesh = shell(h.nv, CITY_AT, 7, 6, h.ni, 2, B); fill(h.mesh, 0, 0, h.pos, (u32)h.nv * 8); b += h.nv * 8;
       for (int k = 0; k < IX; k++) { fill(h.mesh, k + 1, 0, part(h, k), size(h, k)); b += size(h, k); } fill(h.mesh, INDEX, 0, part(h, IX), size(h, IX)); b += size(h, IX); spent.push(h.data); h.data = 0; make(h);
     }
+    if (K.tell && came) came(whom, c);
     sent[0]++; sent[1] += b; return b;
   }
   void make(Home& h) {
@@ -55,22 +64,22 @@ struct Homes : Walled {
   // a frame. a: the camera's x, z; shown at all; ranked by nearness; the view (m); where the walls' far level begins; bytes to send at most; the hour (Walled::hours)
   enum { A_X, A_Z, A_SHOWN, A_RANKED, A_VIEW, A_SPLIT, A_BUDGET, A_HOUR, A_N = 18 };
   void frame(const double* a_, int drawn) {
-    double a[A_N]; memcpy(a, a_, sizeof a); begin(); for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); spent.n = 0;
+    double a[A_N]; memcpy(a, a_, sizeof a); begin(); for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); spent.n = 0; for (int k = 0; k < gone.n; k++) part_(gone.p[k], true); gone.n = 0;
     const bool how = (int)a[A_RANKED] != ranked, lv = a[A_SPLIT] != split; ranked = (int)a[A_RANKED]; split = a[A_SPLIT]; if (how || lv) for (int i = 0; i < H.n; i++) if (H.p[i].d[0] || H.p[i].d[1]) if (how || H.p[i].lv) place(H.p[i]);
     if (!wall[EITHER].mi) { blanks(); static const int W[3] = {EITHER, CUT, CARVED}; for (const int w : W) dressWall(w); for (int q = 0; q < line.n; q++) { const Chunk& K = C.p[line.p[q]]; if (K.in) for (int i = K.first; i < K.first + K.n; i++) make(H.p[i]); } } // (made again on the same World: its meshes are in)
-    for (int q = 0; q < runs.n; q++) {
-      const Run r = runs.p[q]; Home& h = H.p[r.home]; const u32 b = (u32)r.n * (r.val < 0 ? 8 : 4); sent[2]++; sent[3] += b; if (r.val < 0) { fill(h.mesh, 0, (u32)r.a * 8, h.pos + r.a * 4, b); continue; }
+    view = a[A_VIEW]; const double dx = a[A_X] - at[0], dz = a[A_Z] - at[1]; if (fresh || more || dx * dx + dz * dz > 2500) { // (what's in reach: looked at again when there's more, or 50 m on)
+      at[0] = a[A_X]; at[1] = a[A_Z]; fresh = more = 0; double left = a[A_BUDGET]; for (int q = 0; q < line.n; q++) { const Chunk& K = C.p[line.p[q]]; const double x = K.x - at[0], z = K.z - at[1]; if (K.in || !K.n || sq(x * x + z * z) > view + REACH + K.r) continue; if (left <= 0) { more = 1; break; } left -= send(line.p[q]); } }
+    for (int q = 0; q < runs.n; q++) { // (after what is sent: a house's light one goes in the frame its dressed one comes)
+      const Run r = runs.p[q]; Home& h = H.p[r.home]; if (!h.mesh) continue; const u32 b = (u32)r.n * (r.val < 0 ? 8 : 4); sent[2]++; sent[3] += b; if (r.val < 0) { fill(h.mesh, 0, (u32)r.a * 8, h.pos + r.a * 4, b); continue; }
       u8* d = anew<u8>(b); memset(d, 0, b); for (int v = 0; v < r.n; v++) d[v * 4] = (u8)r.val; fill(h.mesh, DAMAGE, (u32)r.a * 4, d, b); if (hole(r.val) && !h.carved) { h.carved = 1; for (const u32 id : h.d) if (id) wear(id, wall[CARVED].mi); }
     } runs.n = 0;
-    view = a[A_VIEW]; const double dx = a[A_X] - at[0], dz = a[A_Z] - at[1]; if (fresh || more || dx * dx + dz * dz > 2500) { // (what's in reach: looked at again when there's more, or 50 m on)
-      at[0] = a[A_X]; at[1] = a[A_Z]; fresh = more = 0; double left = a[A_BUDGET]; for (int q = 0; q < line.n; q++) { const Chunk& K = C.p[line.p[q]]; const double x = K.x - at[0], z = K.z - at[1]; if (K.in || sq(x * x + z * z) > view + REACH + K.r) continue; if (left <= 0) { more = 1; break; } left -= send(line.p[q]); } }
     if (drawn) { hours(a + A_HOUR); static const int W[3] = {EITHER, CUT, CARVED}; for (const int w : W) keep(wall[w]);
       if ((int)a[A_SHOWN] != shown) { shown = (int)a[A_SHOWN]; for (int i = 0; i < H.n; i++) for (const u32 id : H.p[i].d) if (id) show(id, shown); } }
     end();
   }
   // the layer gone (gone: the towns too, their meshes with them)
   void leave(int gone) { begin(); dropAll(); undress(); shown = 0; for (int i = 0; i < H.n; i++) { Home& h = H.p[i]; h.d[0] = h.d[1] = 0; if (gone && h.mesh) { scrap(h.mesh); h.mesh = 0; } } }
-  void end_() { for (int i = 0; i < H.n; i++) { hfree(H.p[i].pos); hfree(H.p[i].data); hfree(H.p[i].parts); } for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); hfree(H.p); hfree(C.p); hfree(runs.p); hfree(line.p); hfree(spent.p); hfree(whose.p); Kit::free(); }
+  void end_() { for (int i = 0; i < H.n; i++) { hfree(H.p[i].pos); hfree(H.p[i].data); hfree(H.p[i].parts); } for (int k = 0; k < spent.n; k++) hfree(spent.p[k]); hfree(H.p); hfree(C.p); hfree(runs.p); hfree(gone.p); hfree(line.p); hfree(spent.p); hfree(whose.p); Kit::free(); }
 };
 }
 using game::Homes;
