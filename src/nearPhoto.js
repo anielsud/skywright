@@ -6,7 +6,7 @@ import { SAMPLER } from './gfx/gfx.js';
 import { siteBytes } from './packs.js';
 import { noWorld } from './worldK.js';
 
-export const PLACES = new Set(['canyon']); // (those there are tiles of)
+export const PLACES = new Set(['canyon', 'lauterbrunnen']); // (those there are tiles of)
 export const PX = 1024, LEVELS = 9; // (a tile's texels across, whatever it is stored at; 1024 down to 4)
 const ETC2 = 64; // (gfx/core/skygfx.h SG_CAP_ETC2)
 // how many tiles across, by tier

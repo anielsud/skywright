@@ -4,7 +4,7 @@ POSES.json: a list of poses as tools/test/goto.py takes them ({ location, name, 
 import json, math, os, re, sys, time
 sys.dont_write_bytecode = True; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import test_place, test_store
-ID = 'com.skywright.frame'; PHOTO = ('canyon',) # (src/nearPhoto.js PLACES)
+ID = 'com.skywright.frame'; PHOTO = ('canyon', 'lauterbrunnen') # (src/nearPhoto.js PLACES)
 
 
 def eye_of(p):

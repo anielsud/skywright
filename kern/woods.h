@@ -100,7 +100,7 @@ static void city(const Env& e, double* d) {
   d[4] = (e.E * 0.15 + e.F * 0.06 + e.open * 0.002) * ok; d[5] = (e.E * 0.1 + e.F * 0.02 + e.open * 0.002) * ok;
   d[6] = (0.03 + e.E * 0.4 + e.F * 0.08) * ok; d[7] = e.E * 0.12 * ok; d[8] = e.E * 0.22 * ok; d[9] = FC * 0.25 * ok;
 }
-// (mixed broadleaf in the valley -> spruce -> larch -> krummholz -> rock and snow)
+// (mixed broadleaf in the valley -> spruce -> larch -> krummholz -> rock and snow. Mown meadows have next to nothing on them, a sheer wall no loose stones)
 static void alpine(const Env& e, double* d) {
   const double sn = WDS.snow, tl = sn - 170, h = e.h, FC = e.F * e.C, k35 = upTo(0.3, 0.5, e.s), k25 = upTo(0.25, 0.4, e.s), k46 = upTo(0.4, 0.6, e.s), k45 = upTo(0.45, 0.65, e.s), low = smooth(200, 450, h), snow = upTo(sn - 100, sn, h);
   d[0] = FC * 0.75 * upTo(tl - 420, tl - 180, h) * (0.55 + 0.45 * low) * k35;
@@ -109,12 +109,12 @@ static void alpine(const Env& e, double* d) {
   d[3] = (e.F * 0.35 + 0.02) * (smooth(tl - 520, tl - 380, h) * upTo(tl - 120, tl, h)) * k45;
   d[4] = (0.1 + e.F * 0.4) * (smooth(tl - 240, tl - 120, h) * upTo(tl + 20, tl + 110, h)) * upTo(0.5, 0.7, e.s);
   d[5] = (FC * 0.55 + e.open * 0.006 + 0.5 * e.riv) * upTo(380, 600, h) * k25;
-  d[6] = (e.E * 0.15 + 0.015 + 0.2 * e.riv) * upTo(550, 800, h) * k25;
-  d[7] = (0.02 + e.E * 0.2 + e.F * 0.05 + 0.2 * e.riv) * snow * k46;
-  d[8] = (0.015 + e.E * 0.12 + 0.12 * (smooth(tl - 500, tl - 300, h) * upTo(tl + 60, tl + 160, h))) * snow * k45;
+  d[6] = (e.E * 0.15 + 0.002 + 0.2 * e.riv) * upTo(550, 800, h) * k25;
+  d[7] = (0.002 + e.E * 0.2 + e.F * 0.05 + 0.2 * e.riv) * snow * k46;
+  d[8] = (0.002 + e.E * 0.12 + 0.12 * (smooth(tl - 500, tl - 300, h) * upTo(tl + 60, tl + 160, h))) * snow * k45;
   d[9] = FC * 0.02 * upTo(tl - 200, tl, h) * k35;
   d[10] = (0.002 + e.F * 0.005) * (smooth(300, 500, h) * upTo(tl - 50, tl + 50, h));
-  d[11] = (0.02 + 0.22 * smooth(0.22, 0.5, e.s) + 0.12 * smooth(sn - 500, sn - 200, h) + e.F * 0.015) * upTo(sn - 120, sn + 40, h);
+  d[11] = (0.0006 + 0.2 * smooth(0.22, 0.45, e.s) * upTo(0.45, 0.6, e.s) + 0.12 * smooth(sn - 500, sn - 200, h) * upTo(0.45, 0.6, e.s) + e.F * 0.015) * upTo(sn - 120, sn + 40, h);
 }
 static void islands(const Env& e, double* d) {
   const double w = e.wl, k46 = upTo(0.45, 0.65, e.s), k57 = upTo(0.5, 0.7, e.s), beach = smooth(1.5, 4, w);
@@ -201,7 +201,7 @@ struct Tufts { Vec<float> r; float box[6]; } static B[3];
 static const int MOWN = 2; // (coverAt: grass kept short, with no flowers in it: beside the race circuit, tools/bake/racetrack.py clear)
 static const double SPREAD = 0.6; // (m: how far a tuft leans out over what is beside it)
 static void grass(int ci, int cj, const double* cc) {
-  const double CS = 16, x0 = ci * CS, z0 = cj * CS, wl = WDS.wl; const u32 seed = hash2(ci, cj, 977); const Noise& N = *WDS.noise; const bool dry = WDS.desert, road = P.ni && P.start[P.ni * P.nj], field = ab(x0 - 140) < 800 && ab(z0) < 1500; const double F = forestAt(x0 + CS / 2, z0 + CS / 2); for (Tufts& b : B) { b = {}; for (int q = 0; q < 3; q++) { b.box[q] = 1e30f; b.box[q + 3] = -1e30f; } }
+  const double CS = 16, x0 = ci * CS, z0 = cj * CS, wl = WDS.wl; const u32 seed = hash2(ci, cj, 977); const Noise& N = *WDS.noise; const bool dry = WDS.desert, alps = WDS.biome == 1, /* (the mountains' meadows are mown and grazed: short, and the ground's own green) */ road = P.ni && P.start[P.ni * P.nj], field = ab(x0 - 140) < 800 && ab(z0) < 1500; const double F = forestAt(x0 + CS / 2, z0 + CS / 2); for (Tufts& b : B) { b = {}; for (int q = 0; q < 3; q++) { b.box[q] = 1e30f; b.box[q + 3] = -1e30f; } }
   for (int i = 0, n = (int)jround(CS * CS * WDS.per * (dry ? 0.5 : 1)); i < n; i++) {
     const u32 at = i * 4; const double fx = rndAt(seed, at), fz = rndAt(seed, at + 1), u = rndAt(seed, at + 2), x = x0 + fx * CS, z = z0 + fz * CS, cl = N.n2(x / 7.3 + 3, z / 7.3) * 0.6 + N.n2(x / 2.1, z / 2.1) * 0.4; // (dense patches and thin bits)
     if (u < smooth(0.1, -0.6, cl) * 0.6) continue;
@@ -210,12 +210,12 @@ static void grass(int ci, int cj, const double* cc) {
     if ((road && (!MAP.on || squares::oldNet(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && !MAPD.real && pavingAt((float)x, (float)z)) || (MAPD.real && keptClear(x, z, 0))) continue; /* (a real airport's grass is mown) */
     if (MAP.on && squares::here(x, z) && (paved(surfAt(x, z)) || paved(surfAt(x + SPREAD, z)) || paved(surfAt(x - SPREAD, z)) || paved(surfAt(x, z + SPREAD)) || paved(surfAt(x, z - SPREAD)))) continue; // (the new ground's roads and walks aren't where the old ones are)
     const bool mown = coverAt(x + (u - 0.5) * 9, z + (fx - 0.5) * 9) == MOWN;
-    const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.95 + u * 0.35; double c[3];
-    for (int q = 0; q < 3; q++) { double a = cc[q], b = cc[6 + q]; a += (cc[3 + q] - a) * fx; b += (cc[9 + q] - b) * fx; a += (b - a) * fz; a *= ms; c[q] = a + (WDS.straw[q] - a) * sa; }
+    const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : alps ? 0.1 * u2 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.95 + u * 0.35; double c[3];
+    for (int q = 0; q < 3; q++) { double a = cc[q], b = cc[6 + q]; a += (cc[3 + q] - a) * fx; b += (cc[9 + q] - b) * fx; a += (b - a) * fz; a *= alps ? ms * 0.62 : ms; c[q] = a + (WDS.straw[q] - a) * sa; }
     const bool fern = !dry && F > 0.45 && u2 < 0.12 + 0.25 * F, extra = !fern && !mown && (dry ? u2 < 0.3 : F < 0.5 && u2 < 0.05 + 0.12 * smooth(0.35, 0.7, N.n2(x / 40, z / 40 + 9)));
-    if (extra && !dry) for (double& v : c) v += (1 - v) * 0.55;
+    if (extra && !dry) for (double& v : c) v += (1 - v) * (alps ? 0.1 : 0.55);
     if (fern) { const double k = 0.7 + u * 0.35; c[0] = 0.85 * k; c[1] = 0.9 * k; c[2] = 0.75 * k; }
-    const double k = (fern ? 0.8 : 0.6) + u * 0.8, a = u2 * 40, cs = fcos(a) * k, sn = fsin(a) * k; Tufts& b = B[fern ? 2 : extra ? 1 : 0]; const double tall = k * (0.7 + fx * 0.6) * (mown ? 0.22 : 1), far = tall * 1.3 + 0.3; float* m = b.r.add(12);
+    const double k = (fern ? 0.8 : 0.6) + u * 0.8, a = u2 * 40, cs = fcos(a) * k, sn = fsin(a) * k; Tufts& b = B[fern ? 2 : extra ? 1 : 0]; const double tall = k * (0.7 + fx * 0.6) * (mown ? 0.22 : 1) * (alps ? 0.62 : 1), far = tall * 1.3 + 0.3; float* m = b.r.add(12);
     const double v[12] = {x, h - 0.05, z, tall, cs, sn, c[0], c[1], c[2], 0, mown ? 0.6 : 0, 0}, lo[3] = {far, 0.2, far}; for (int q = 0; q < 12; q++) m[q] = v[q]; for (int q = 0; q < 3; q++) { const float a = v[q] - lo[q], e = v[q] + far; if (a < b.box[q]) b.box[q] = a; if (e > b.box[q + 3]) b.box[q + 3] = e; }
   }
 }

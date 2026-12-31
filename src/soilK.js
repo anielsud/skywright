@@ -8,8 +8,8 @@ import { kitFor, samplerOf, MISSING } from './gfx/layers/groundKit.js';
 import { Pen } from './gfx/pen.js';
 import { canvasOf, pixelRatio } from './gfx/canvasSize.js';
 
-const PICS = 9, SOIL_PICS = 192 * 8; // (kern/scene.h Soil: how many pictures, where they are)
-let paves = null; export const paving = () => (paves ||= ['asphalt_d', 'gravel_d', 'sidewalk_d'].map((n) => ({ value: tex(n, true) }))); // (the tarmac's, the gravel's, the slabs')
+const PICS = 10, SOIL_PICS = 193 * 8; // (kern/scene.h Soil: how many pictures, where they are)
+let paves = null; export const paving = () => (paves ||= ['asphalt_d', 'gravel_d', 'sidewalk_d', 'land_d'].map((n) => ({ value: tex(n, true) }))); // (the tarmac's, the gravel's, the slabs', the open land's grain)
 
 export class SoilK {
   constructor(W) { this.W = new WeakRef(W); this.E = noWorld().E; this.p = this.E.soilNew() >>> 0; this.q = this.E.halloc(32 + PICS * 8) >>> 0; this.n = undefined; this.users = 0; }

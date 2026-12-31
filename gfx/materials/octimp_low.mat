@@ -86,11 +86,12 @@ vertex {
     mat2 toView(vec2 fa, float N, vec3 bxo, vec3 byo) { vec3 fx, fy; frameBasis(hemiOctDec(fa / (N - 1.0) * 2.0 - 1.0), fx, fy); return mat2(dot(bxo, fx), dot(bxo, fy), dot(byo, fx), dot(byo, fy)); }
     const float OUTLINE = 0.4; /* (the fragment stage's) */
     /* the end of spoke k (8: the middle) of a view's star, on the billboard */
-    vec2 spokeEnd(int k, int row, mat2 L, float cDist, float longer) {
+    vec2 spokeEnd(int k, int row, mat2 L, float cDist, float longer, highp float own) {
         if (k > 7) return vec2(0.0);
         vec4 sp = texelFetch(materialParams_tSup, ivec2(k, row), 0);
 #if IMP_SOLID
         float h = mix(sp.g, sp.b, smoothstep(800.0, 2500.0, cDist)) * 1.5 * longer;
+        h *= 0.76 + 0.4 * fract(sin(own * 57.31 + float(k) * 12.9898) * 437.585); /* (no two crowns one outline: the even star reads as a cut-out polygon) */
 #else
         float h = sp.r * 1.5;
 #endif
@@ -132,12 +133,12 @@ vertex {
             vec3 bxo = vec3(cy * bx.x - sy * bx.z, bx.y, sy * bx.x + cy * bx.z), byo = vec3(cy * by.x - sy * by.z, by.y, sy * by.x + cy * by.z);
             mat2 L1 = toView(v1.xy, N, bxo, byo);
             int impK = int(position.x + 0.5), row0 = int(iData.x + 0.5) * Ni * Ni;
-            impS = spokeEnd(impK, row0 + int(v1.x + 0.5) * Ni + int(v1.y + 0.5), L1, cDist, position.y);
+            impS = spokeEnd(impK, row0 + int(v1.x + 0.5) * Ni + int(v1.y + 0.5), L1, cDist, position.y, iData.y);
             if (s > 0.02) {
                 mat2 L2 = toView(v2.xy, N, bxo, byo);
                 /* its spoke that points the same way: seen from above, neighbouring views are turned a quarter or a half from each other */
                 int k2 = impK > 7 ? 8 : (impK + int(floor(atan(L1[0].x * L2[0].y - L1[0].y * L2[0].x, dot(L1[0], L2[0])) / 0.785398 + 0.5)) + 8) % 8;
-                vec2 S2 = spokeEnd(k2, row0 + int(v2.x + 0.5) * Ni + int(v2.y + 0.5), L2, cDist, position.y);
+                vec2 S2 = spokeEnd(k2, row0 + int(v2.x + 0.5) * Ni + int(v2.y + 0.5), L2, cDist, position.y, iData.y);
 #if IMP_SOLID
                 impS = mix(impS, S2, s);
 #else

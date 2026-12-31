@@ -15,7 +15,7 @@ export class Streams {
   constructor(w, { p, nRiver, nAll }, look) {
     this.p = p; this.nRiver = nRiver; this.nAll = nAll;
     // the water's colour (sRGB as a photo of it shows it in sun: the Lütschine's milky grey-turquoise), the gravel banks'
-    this.water = look.water ?? 0x5aa7a8; this.bank = look.bank ?? 0xa9a79e; this.group = new Place('streams'); w.group.add(this.group);
+    this.water = look.water ?? 0x8fa39d; this.bank = look.bank ?? 0xa9a79e; this.group = new Place('streams'); w.group.add(this.group);
   }
   // how much of it is drawn (corners)
   get drawn() { return STREAMS.level >= 2 ? this.nAll : STREAMS.level >= 1 ? this.nRiver : 0; }

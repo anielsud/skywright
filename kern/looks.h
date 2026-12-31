@@ -61,9 +61,8 @@ static const char LOOKS[] = R"LOOKS({
   },
   /* Lauterbrunnen (#566): a U-shaped glacial valley cut into limestone, its walls sheer for 300-500 m. */
   "lauterbrunnen": {
-    /* Sentinel-2's forest and shaded slopes read blue-green under the game's light, the meadows emerald: warmer and a */
-    /* little less saturated (the valley's own photos: yellow-green meadows, dark spruce; Medium with it near them too) */
-    "grade": { "sat": 0.92, "tint": [1.5, 1.05, 0.72] }, /* (#566 look pass: the sunlit meadows yellow-green, as the photos; was 1.12 / 1 / 0.94, red came out 62 on the floor where the photos show ~150) */
+    /* the photograph is Switzerland's own (tools/realworld/phototiles.py): its colours are right as they are, only the day's haze is taken out of them */
+    "grade": { "sat": 1.12, "tint": [1.16, 1.04, 0.86] },
     /* #566 look pass, against the valley's photos (deep blue-grey shade on the walls beside bright yellow-green sunlit */
     /* meadows; distant ridges blue-grey and paler, the snow crisp): light: the sun's and the sky fill's strength (by day); */
     /* haze: { height: its scale height m (the default 750 m left the ridges at 2-3 km clear), */
@@ -82,12 +81,12 @@ static const char LOOKS[] = R"LOOKS({
       /* #566 v2, measured against the Stechelberg photo (shaded walls ~55,75,97, sunlit ~215,213,205): walls in shade */
       /* blue-grey (the sky light), in sun a pale neutral grey (the grade's warm tint above is taken back out by the */
       /* bluish band colour); dark water streaks down the faces, a little rust between them, grassy ledges */
-      "face": { "shade": [0.24, 0.38, 0.68], "lit": [0.72, 0.92, 1.36], "streak": 0.3, "veg": ["#4a5a2a", 0.85], "beds": 0.04, "rust": 0.5, "irregular": 1 },
+      "face": { "shade": [0.31, 0.40, 0.56], "lit": [0.72, 0.92, 1.36], "streak": 0.3, "veg": ["#545a26", 0.85], "beds": 0.04, "rust": 0.5, "irregular": 1 },
       "bands": [
-        [-1e4, "#969ca4"], /* Quinten limestone: the valley's walls */
-        [1450, "#8e897e"], /* shales and marls above the walls */
-        [2100, "#a29e94"], /* the high limestone (Schilthorn, the Lauterbrunnen Wall's crest) */
-        [3000, "#8c8a86"] /* gneiss: the Jungfrau massif */
+        [-1e4, "#a99d97"], /* Quinten limestone: the valley's walls */
+        [1450, "#a08a74"], /* shales and marls above the walls */
+        [2100, "#b69f88"], /* the high limestone (Schilthorn, the Lauterbrunnen Wall's crest) */
+        [3000, "#9d8b7b"] /* gneiss: the Jungfrau massif */
       ]
     },
     /* the valley's big falls (kern/spill.h), from their Wikipedia (de) coordinates, snapped to the wall there. w: the */
@@ -95,7 +94,7 @@ static const char LOOKS[] = R"LOOKS({
     /* cliff detail's walls run on above some lips, #597) */
     /* the rivers and streams (waterways.js, osm.json streams): the glacier water's milky grey-turquoise in sun (photos of the */
     /* Weisse Lütschine at Lauterbrunnen and Stechelberg) and its pale gravel banks */
-    "streams": { "water": "#5aa7a8", "bank": "#a9a79e" },
+    "streams": { "water": "#8fa39d", "bank": "#a9a79e" },
     "falls": [
       { "name": "Staubbach", "lat": 46.58965, "lon": 7.905505, "w": 14, "max": 300 }, /* 297 m free fall over the village */
       { "name": "Trümmelbach", "lat": 46.5695875, "lon": 7.91394444, "w": 10, "max": 35 },

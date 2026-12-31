@@ -28,11 +28,11 @@ static const Ladder LADDERS[] = {
 // ---- the parameters of a source, in the order scene.h gives a skin's
 enum { TERRAIN, STREET };
 struct Par { i16 pid, words; };
-struct Family { int n; Par p[24]; int pics; i16 pic[6], tables, bits; };
+struct Family { int n; Par p[24]; int pics; i16 pic[7], tables, bits; };
 #define GROUND_(N) {N::satSun, 3}, {N::satCliff, 4}, {N::satWB, 4}, {N::satHiR, 4}, {N::rockK, 4}, {N::rockSun, 4}, {N::rockRim, 4}, {N::rockCliff, 4}, {N::rockOpt, 4}, {N::rockShd, 4}, {N::rockLit, 4}, {N::rockVeg, 4}, {N::rockFace, 4}, {N::sat, 4}
 namespace pt = par::terrain_low; namespace ps = par::street_low;
 static const Family FAMILIES[] = {
-  {23, {{pt::emissive, 3}, {pt::tTile, 4}, {pt::sTile, 4}, {pt::skipRect, 4}, {pt::tubeBox, 4}, {pt::tubeY, 2}, {pt::satFarR, 4}, {pt::coverR, 3}, {pt::layWin, 4}, GROUND_(pt)}, 6, {pt::albedoTex, pt::normTex, pt::shadowTex, pt::satFar, pt::coverTex, pt::satHi}, pt::gTables, pt::layBits},
+  {23, {{pt::emissive, 3}, {pt::tTile, 4}, {pt::sTile, 4}, {pt::skipRect, 4}, {pt::tubeBox, 4}, {pt::tubeY, 2}, {pt::satFarR, 4}, {pt::coverR, 3}, {pt::layWin, 4}, GROUND_(pt)}, 7, {pt::albedoTex, pt::normTex, pt::shadowTex, pt::satFar, pt::coverTex, pt::satHi, pt::tGrit}, pt::gTables, pt::layBits},
   {22, {{ps::emissive, 3}, {ps::rA, 4}, {ps::rB, 4}, {ps::rDash, 4}, {ps::rTint, 3}, {ps::uGF, 1}, {ps::layWin, 4}, {ps::rough, 2}, GROUND_(ps)}, 2, {ps::surfTex, ps::satHi}, ps::gTables, ps::layBits},
 };
 #undef GROUND_
@@ -45,8 +45,8 @@ static const KindOf KIND[KINDS_N] = {
   {TERRAIN, L_CORE, 0, 0}, {TERRAIN, L_DETAIL, 0, 0}, {STREET, -1, mat::street_low_tarmac_vl, mat::street_low_tarmac_vl_lamp},
 };
 
-struct Skin { i32 kind, band, num[24], pic[6]; float slope, step; }; // (band: where its rock bands are in the bank; num, pic: which of the bank's each parameter and texture is, -1 not sent; slope, step: nearer the camera by)
-struct Coat { u8 used, own, ok; i16 skin, out; u32 mi; Look* l; float tile[3]; u32 maps[2]; struct { u32 tex, how; } has[9]; }; // (own: one drawable set's. tile: its corner and side, maps: its own; has: the textures bound)
+struct Skin { i32 kind, band, num[24], pic[7]; float slope, step; }; // (band: where its rock bands are in the bank; num, pic: which of the bank's each parameter and texture is, -1 not sent; slope, step: nearer the camera by)
+struct Coat { u8 used, own, ok; i16 skin, out; u32 mi; Look* l; float tile[3]; u32 maps[2]; struct { u32 tex, how; } has[10]; }; // (own: one drawable set's. tile: its corner and side, maps: its own; has: the textures bound)
 struct Bit { u32 id; i32 set, next, coat; i16 skin; u8 used, need; float b[6]; };
 struct Set { i32 first, geo, core; u8 used, hide; u32 mesh, tex[2]; double b[4]; };
 struct Geo { i32 set, from, count, on; float b[6]; }; // (a mesh the page rewrites as the camera moves: what the page says of it each frame)
@@ -98,8 +98,8 @@ struct Land : Kit {
       if (q < 2 && c.maps[q]) { bind(c, q, F.pic[q], c.maps[q], fine); continue; }
       const u32* t = pic(k.pic[q]); if (t[0] == WHITE) { static const u32 W = 0xffffffff; bind(c, q, F.pic[q], dot(white, RGBA8, &W, 4), LINEAR); } else if (t[0]) bind(c, q, F.pic[q], t[0], t[1]); else c.ok = 0;
     }
-    bind(c, 6, F.tables, tables(k.band), NEAREST); if (F.bits >= 0 && k.num[K.family == TERRAIN ? 8 : 6] >= 0) bind(c, 7, F.bits, window(), NEAREST);
-    if (lamps(c.out)) { const float* l = now + litAt * 4; const u32* t = pic(litPic); put4(c.mi, pt::litAt, l); put3(c.mi, pt::lit, l[4], l[5], l[6]); if (t[0]) bind(c, 8, pt::litTex, t[0], t[1]); else c.ok = 0; }
+    bind(c, 7, F.tables, tables(k.band), NEAREST); if (F.bits >= 0 && k.num[K.family == TERRAIN ? 8 : 6] >= 0) bind(c, 8, F.bits, window(), NEAREST);
+    if (lamps(c.out)) { const float* l = now + litAt * 4; const u32* t = pic(litPic); put4(c.mi, pt::litAt, l); put3(c.mi, pt::lit, l[4], l[5], l[6]); if (t[0]) bind(c, 9, pt::litTex, t[0], t[1]); else c.ok = 0; }
   }
   static bool lamps(int out) { for (const Rung& r : LADDERS[L_CORE].r) if (r.out == out) return r.has & NEED_L; return false; }
   void shed(int i) { Coat& c = coats.p[i]; Kit::drop(MI, c.mi); hfree(c.l); c.l = 0; c.used = 0; }

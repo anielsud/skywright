@@ -114,6 +114,7 @@ How many cars there are, how far out and which (`kern/cars.h` ABOUT, THICK, DRAW
 **Tall squares.** A square over 655 m from its lowest point to its highest is stored in height steps of 2 cm, up to 1,310 m (`kern/squares.h` `TALL`, a bit in the file; every other file is as it was). The cut makes its heights even, and those of its borders in the stored squares beside it.
 
 **The Jungfrau** (`lauterbrunnen`): about 5 minutes, 2 of them the cut; 2,121 stored squares, 23 of them tall.
+**Its rivers** lie in beds cut into those squares afterwards (`tools/realworld/rivers.py`, half a minute; its head says how): from swisstopo's 2 m heights, near and far alike, across borders, round what is built. After a new bake of the squares: that again. `osm.json` `beds` is their water (`kern/spill.h` bed), the suite `riverbeds` checks them.
 
 ## The land round New York
 
