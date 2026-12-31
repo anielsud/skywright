@@ -1,4 +1,4 @@
-// Street life (#564, #625): people on New York's pavements, crossings, plazas, park paths and bridge promenades, and the
+// Street life (#564, #625; the Jungfrau's villages #891): people on New York's pavements, crossings, plazas, park paths and bridge promenades, and the
 // street furniture they use (benches, hydrants, litter bins). At Low, fewer people and none of that.
 //
 // Where: the squares' own walks and crossings (kern/ways.h Walk), and what else of them is paved, each kept only where the
@@ -48,7 +48,7 @@ export const strideOf = () => (PEOPLE && typeof document !== 'undefined' ? PEOPL
 export class Crowd {
   constructor(world, busy = null, own = 0) { // (busy: a hot spot more, [x, z, radius m, people per m], the first: the tests'; own: the World's own people, made with it)
     this.w = world; this.busy = busy; this.own = own; this.level = TIER[world.qName] ?? 0;
-    this.on = !!PEOPLE && world.loc?.id === 'nyc' && !!world.squares && !!world.real?.meta && typeof document !== 'undefined';
+    this.on = !!PEOPLE && ['nyc', 'lauterbrunnen'].includes(world.loc?.id) && !!world.squares && !!world.real?.meta && typeof document !== 'undefined';
     this.down = null; // (those knocked over, FallersK; none where there's no crowd)
     this.stats = { chunks: 0, people: 0, furn: 0, near: 0, far: 0, furnDrawn: 0, genMax: 0, gatherMax: 0, gathers: 0 };
     if (!this.on) return;
@@ -61,7 +61,7 @@ export class Crowd {
   }
   // its people, in the World's module as it is now (made again: all of them again, the same ones)
   K(W = WorldK.of(this.w)) {
-    if (this.k?.of === W) return this.k; this.down.clear(null); this.k = new CrowdK(W, { level: this.level, meta: this.w.real.meta, stride: PEOPLE.meta.stride, busy: this.busy, own: this.own });
+    if (this.k?.of === W) return this.k; this.down.clear(null); this.k = new CrowdK(W, { level: this.level, meta: this.w.real.meta, stride: PEOPLE.meta.stride, busy: this.busy, own: this.own, village: this.w.loc.id !== 'nyc' });
     this.own = 0; this.k.roads(); return this.k;
   }
   // (where it is busiest: x, z)

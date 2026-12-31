@@ -2,6 +2,12 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.599.0', items: [
+    "Some way off, windows in brick and stone buildings now have blinds pulled down to different heights, instead of all being black.",
+  ] },
+  { v: '1.598.0', items: [
+    "The mountain villages have come alive: people out walking, benches, flower tubs, yellow hiking signs, a trough with running water, and houses with gutters, roof windows and solar panels!",
+  ] },
   { v: '1.597.0', items: [
     "The Lauterbrunnen valley looks real now: sharp photos of the ground, thousands of houses in their true shapes with shutters and flowers, rocky cliffs, and rivers that run in their own beds!",
   ] },
