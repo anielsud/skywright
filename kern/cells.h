@@ -1,11 +1,11 @@
 // The building walls' 72 cells (src/facades.js C names them), 8 x 9 of them in the stored pictures (assets/walls), as the wall programs know them: where a cell's window is (left, bottom,
 // right, top, in shares of a bay; NO: it has none), how deep it lies and how deep the room behind it is (in bays), what it is (0 a home's, 1 a shop's, 2 stained glass, 3 a sign, 4 an office's; -1 none),
-// how much of a metal the wall is. And the layers the lean walls have past those: a cell's own picture with a moulding or an awning on it.
+// how much of a metal the wall is. And the layers the lean walls have past those: a cell's own picture with a moulding or an awning on it, or a shop front's with another kind of shop behind its glass (facade_lean.mat SHOPS_).
 #pragma once
 namespace cells {
-enum { CELLS = 72, ACROSS = 8, DOWN = CELLS / ACROSS, PROGRAMS = 256, MEANS = 3, EXTRA = 5, LAYERS = CELLS + EXTRA, FRAME = 40, RAIL_WOOD = 46, RAIL_IRON = 47 }; // (PROGRAMS: how many ways a wall is put together there can be, facades.js NFAC; MEANS: rows of the cells' average colours; the last three: with holes in them)
-enum { ITS_OWN, BAND, CORNICE, AWNING }; struct Extra { int kind, cell; };
-static const Extra EXTRAS[EXTRA] = {{CORNICE, 59}, {BAND, 59}, {BAND, 16}, {BAND, 0}, {AWNING, 34}}; // (facades.js LEAN_VAR)
+enum { CELLS = 72, ACROSS = 8, DOWN = CELLS / ACROSS, PROGRAMS = 256, MEANS = 3, EXTRA = 8, LAYERS = CELLS + EXTRA, FRAME = 40, RAIL_WOOD = 46, RAIL_IRON = 47 }; // (PROGRAMS: how many ways a wall is put together there can be, facades.js NFAC; MEANS: rows of the cells' average colours; the last three: with holes in them)
+enum { ITS_OWN, BAND, CORNICE, AWNING, CLOTHES, CAFE, COUNTER }; struct Extra { int kind, cell; };
+static const Extra EXTRAS[EXTRA] = {{CORNICE, 59}, {BAND, 59}, {BAND, 16}, {BAND, 0}, {AWNING, 34}, {CLOTHES, 34}, {CAFE, 34}, {COUNTER, 34}}; // (facades.js LEAN_VAR)
 #define NO 2, 2, -1, -1, 0, 0, -1
 static const float CELL[CELLS][8] = {
   {NO, 0}, {0.3203125f, 0.3046875f, 0.6796875f, 0.7890625f, 0.05f, 1.3f, 0, 0}, {0.3203125f, 0.3046875f, 0.6796875f, 0.7890625f, 0.05f, 1.3f, 0, 0}, {0.3203125f, 0.3046875f, 0.6796875f, 0.7890625f, 0.05f, 1.3f, 0, 0},

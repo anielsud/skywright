@@ -1,26 +1,15 @@
-// New York's street furniture (src/crowd.js, gfx/layers/furniture.js), kept in assets/models/places.bin.gz (bake.mjs): the bench, the hydrant, the litter basket.
+// What stands about on New York's sidewalks (kern/people.h street, src/gfx/layers/furniture.js), kept in assets/models/places.bin.gz (bake.mjs): tools/models/made/street/street.glb, a shape a name, all of
+// them wearing tex/street.webp. street/make.py makes both; a shape can be changed in a 3D tool instead (made/README.md).
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { mergeGeometries } from '../../vendor/addons/BufferGeometryUtils.js';
-import { weld } from './weld.mjs';
+import { readGlb } from './glb.mjs';
 
-const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-const coloured = (g, hex) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-// a park bench facing +z (the person sitting at its middle): New York's Central Park "settee", slats on cast-iron ends, seat 0.45 m
-function bench() {
-  const W = 1.8, wood = 0x6b4a2e, iron = 0x26282b, G = [];
-  for (let k = 0; k < 3; k++) G.push(coloured(box(W, 0.035, 0.1, 0, 0.44, -0.12 + k * 0.12), wood));
-  for (let k = 0; k < 2; k++) G.push(coloured(box(W, 0.09, 0.03, 0, 0.6 + k * 0.14, -0.27 - k * 0.03).rotateX(0), wood));
-  for (const x of [-W / 2 + 0.08, W / 2 - 0.08]) { G.push(coloured(box(0.05, 0.44, 0.06, x, 0.22, 0.12), iron), coloured(box(0.05, 0.85, 0.06, x, 0.42, -0.25), iron), coloured(box(0.05, 0.04, 0.42, x, 0.42, -0.05), iron)); }
-  return mergeGeometries(G);
+export function furniture() {
+  const out = {};
+  for (const { name, mesh } of readGlb(readFileSync(new URL('./made/street/street.glb', import.meta.url)), { pictures: true }).nodes) {
+    if (!mesh) continue; const { position: P, normal: N, uv: U, color: C } = mesh.geometry.attributes, I = mesh.geometry.index, n = P.count, r = (v, k) => Math.round(v * k) / k, g = new THREE.BufferGeometry();
+    if (!I || !U || !C || n > 65535) throw new Error(`street.glb, ${name}: ${n} corners, and it needs triangles, a picture's places and colours`); const put = (k, z, f) => g.setAttribute(k, new THREE.BufferAttribute(Float32Array.from({ length: n * z }, (_, i) => f(i)), z));
+    put('position', 3, (i) => r(P.array[i], 2000)); put('normal', 3, (i) => r(N.array[i], 200)); put('uv', 2, (i) => r(i % 2 ? 1 - U.array[i] : U.array[i], 8192)); /* (glb.mjs turned its rows over) */ put('color', 3, (i) => r(C.getX((i / 3) | 0), 100)); g.setIndex(new THREE.BufferAttribute(Uint16Array.from(I.array), 1)); out[name] = g;
+  }
+  return out;
 }
-// a fire hydrant (NYC's: red-silver body, two side nozzles), 0.8 m
-function hydrant() {
-  const red = 0xa82a22, G = [coloured(new THREE.CylinderGeometry(0.13, 0.15, 0.08, 8).translate(0, 0.04, 0), red), coloured(new THREE.CylinderGeometry(0.1, 0.11, 0.55, 8).translate(0, 0.35, 0), red), coloured(new THREE.CylinderGeometry(0.06, 0.11, 0.14, 8).translate(0, 0.69, 0), 0xb8b8b4)];
-  G.push(coloured(new THREE.CylinderGeometry(0.045, 0.045, 0.34, 6).rotateZ(Math.PI / 2).translate(0, 0.48, 0), red));
-  return mergeGeometries(G);
-}
-// a litter basket (NYC's green mesh can), 0.85 m
-function bin() {
-  return mergeGeometries([coloured(new THREE.CylinderGeometry(0.29, 0.25, 0.8, 10, 1, true).translate(0, 0.4, 0), 0x2f5a3a), coloured(new THREE.CylinderGeometry(0.29, 0.29, 0.05, 10).translate(0, 0.82, 0), 0x223f2a)]);
-}
-export const furniture = () => [bench(), hydrant(), bin()].map(weld);

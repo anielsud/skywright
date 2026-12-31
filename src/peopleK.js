@@ -89,9 +89,9 @@ export class CrowdK {
   work(c, ms = Infinity) { return !!this.E.crMore(this.p, c.x, c.y, c.z, ms); } // (one more square in reach; false: none left)
   gather(c, t = 0) { this.E.crChoose(this.p, c.x, c.y, c.z, t); }
   get said() { return doubles(this.E, this.at, 9); } get chunks() { return this.E.crCount(this.p); } get people() { return this.said[1]; } get busiest() { return doubles(this.E, this.E.crHot(this.p) >>> 0, 4).slice(); }
-  // what to draw: two runs of rows a chunk, near and far, and the furniture's three: [where, how many, which version, box] each
+  // what to draw: two runs of rows a chunk, near and far, and what stands on the sidewalks, a kind each (people.h THING): [where, how many, which version, box] each
   get runs() { return (this._r = tableOf(this._r, this.E, this.E.crTiles(this.p), this.chunks * 18)); }
-  get furniture() { return (this._f = tableOf(this._f, this.E, this.fp, 27)); }
+  get furniture() { return (this._f = tableOf(this._f, this.E, this.fp, 135)); }
   rows(at, n) { return new Float32Array(this.E.memory.buffer, at, n * 16); }
   met(p) { const n = answer(this.E)[0], d = doubles(this.E, p >>> 0, n * MET); return Array.from({ length: n }, (_, k) => metAt(d.subarray(k * MET))); }
   around(t, x, z, r) { this.E.areset(); return this.met(this.E.crAround(this.p, t, x, z, r)); }

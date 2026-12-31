@@ -1,0 +1,30 @@
+# What things cost the tablet
+
+What was added to the game and what it takes of the tablet's frame rate, so that when something new needs room we know what can be bought back and where. Add a row when you release something that costs a measurable amount.
+
+- Tablet: Samsung SM-X210 (Adreno 619), the Android app, Medium, 75% resolution, no frame cap. The aim is a steady 30 fps.
+- Frames a second, before -> after. Only compare the two numbers of one row: the tablet's own speed drifts by the hour, so rows taken on different days don't add up.
+
+| What | Released | Where | fps before -> after | How to buy it back |
+|---|---|---|---|---|
+| Trees: every tree changes to a picture at its own distance, two angles blended, a light middle tree (#878) | 1.531.0 on | Jungfrau, runway | 45 -> 43 | nearer distances: `kern/flora.h` TIERS |
+| the same | | Grand Canyon, runway | 64 -> 60 | |
+| Full car parks (#875) | 1.570.0 | over Citi Field | 56 -> 44 | fewer cars a lot, or a shorter reach |
+| the same | | an ordinary lot | 49 -> 47 | |
+| Yard trees and grass (#542, #940) | 1.582.0 | Queens | 49 -> 44.5 | the owner's first place to buy speed back: `tools/bake/yardtrees.py`, `yardgrass.py` |
+| the same | | Flatbush | 45.5 -> 45.5 | |
+| the same | | Jersey City | 51 -> 47.5 | |
+| the same | | low over a Queens street | 48 -> 43.5 | |
+| Street look (#993): worn ground, sooty walls, fire escapes, sills and air conditioners | not yet | Bleecker Street | 43.1 -> 38.2 | see below |
+| the same | | First Avenue | 36.8 -> 32.7 | |
+| the same | | Columbus Avenue | 46.3 -> 39.3 | |
+| the same | | Fifth Avenue, Brooklyn | 39.0 -> 35.1 | |
+| the same | | Steinway Street | 38.3 -> 35.0 | |
+| the same | | over the roofs | 36.0 -> 34.7 | |
+| the same, at Low | | Bleecker Street | 68 -> 66 | |
+| the same, at Low | | First Avenue | 64 -> 61 | |
+| the same, at Low | | Columbus Avenue | 79 -> 76 | |
+
+**The street look, part by part** (each left out in turn, 2026-12-31): worn ground 0.6 to 1.4 ms (`squares_low.mat`), dirt on the walls 0.6 ms (`facade_lean.mat`), holes in the ironwork nothing. The rest, 1 to 2 ms, is put down to the sills, air conditioners and stairs (`kern/cityRelief.h`) and not measured by itself. What stands on the sidewalks (trash bags, newspaper boxes, bicycles: `kern/people.h`) is not in the rows above, taken with the game paused; with it running and all of it drawn: Bleecker Street 46.9 -> 40.8, First Avenue 40.9 -> 35.4, Columbus Avenue 50.0 -> 41.9, about 1 fps of it the sidewalks'. (To draw it for a test's camera, `crStep` in `kern/outing.h` has to be given that camera: it goes by the flight's own.)
+
+Costs that are not written here were not measured, or not found when this was started (2026-12-31).

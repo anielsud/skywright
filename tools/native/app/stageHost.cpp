@@ -8,7 +8,7 @@
 extern "C" { void kernThreadBegin(); void kernThreadEnd(); struct Baked { double packed, lean, codes, table, n, levels, mip[12]; }; Baked* atlas_walls(const uint8_t* colour, const uint8_t* masks, const uint8_t* relief, int px); } // (kern/atlas.cpp)
 enum { OUT_ASKED = 15 + 19 }; // (kern/stage.h Stage::Out)
 enum Wall { SOLID, COLOURS, DATA, HOLES, MEAN, FACADES, CODES, LEAN, LCODES, PICS }; // (kern/walls.h Walled::Pic)
-static const uint32_t CELLS = 72, ACROSS = 8, ROWS = 3, LAYERS = 77; // (kern/cells.h; the averages: rows a quality, one after the other)
+static const uint32_t CELLS = 72, ACROSS = 8, ROWS = 3, LAYERS = 80; // (kern/cells.h; the averages: rows a quality, one after the other)
 
 void StageHost::open(Stage* s, AAssetManager* a) {
     S = s; files = a; while (game_stageName(4, nMats)) nMats++;

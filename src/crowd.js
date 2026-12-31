@@ -1,5 +1,5 @@
 // Street life (#564, #625): people on New York's pavements, crossings, plazas, park paths and bridge promenades, and the
-// street furniture they use (benches, hydrants, litter bins). At Low, fewer people and no furniture.
+// street furniture they use (benches, hydrants, litter bins). At Low, fewer people and none of that.
 //
 // Where: the squares' own walks and crossings (kern/ways.h Walk), and what else of them is paved, each kept only where the
 // square's surface is for walking on.
@@ -55,7 +55,7 @@ export class Crowd {
     this.t = 0; // (the crowd's clock, s: where everyone is follows from it)
     this.group = new Place('crowd'); world.group.add(this.group); // (nothing in it: shown or not, for all of them: gfx/layers/people.js, furniture.js)
     this.figures = PEOPLE;
-    this.furnished = this.level >= 2; // (the street furniture: gfx/layers/furniture.js)
+    this.furnished = this.level >= 1; // (the street furniture: gfx/layers/furniture.js)
     this.down = new FallersK(world.group, () => Crew.struck());
     this.k = null; world.squares.join((all) => this.k?.roads(all)); /* (the squares' people are worked out from what lies in the module) */
   }

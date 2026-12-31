@@ -15,13 +15,13 @@ struct Given { double corners, indices, wide, pos, nor, uv, col, ix, box, reach;
 struct Arch { double n, lists, own, at, round, span; }; struct Arches { double n, arch, reaches, reach, cables, cable, line; };
 
 namespace stood {
-enum : int { BENCHES, SHOP_SIGNS, STREET_SIGNS, SCREENS, BRIDGES, CABLES, HANGERS, NECKLACE };
+enum : int { BENCHES, SHOP_SIGNS, STREET_SIGNS, SCREENS, BRIDGES, CABLES, HANGERS, NECKLACE, SHADES };
 // skin: its program (things.h SK_*); a structure's: its colour, metalness, light, roughness; a line's or a rod's: its colour, how solid (rough); a point's: how it is seen (Lamp); a wall's: how much its
 // windows shine (metal); pic: which quality's walls (-1: this one's)
 struct Look { i32 skin; u32 rgb; float metal; u32 glow; float rough; i32 pic; };
 static const Look LOOKS[] = {
-  {SK_STD, 0xffffff, 0.1f, 0, 0.7f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1},
-  {SK_BLD, 0xffffff, 0, 0, 0, quality::LOW}, {SK_CABLE, 0, 0, 0, 0, -1}, {SK_LINE, 0x3a3c40, 0, 0, 0.7f, -1}, {SK_LAMP, 1, 0, 0, 0, -1}};
+  {SK_STD, 0xffffff, 0, 0, 0.62f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1}, {SK_STD, 0xffffff, 0, 0, 0.6f, -1},
+  {SK_BLD, 0xffffff, 0, 0, 0, quality::LOW}, {SK_CABLE, 0, 0, 0, 0, -1}, {SK_LINE, 0x3a3c40, 0, 0, 0.7f, -1}, {SK_LAMP, 1, 0, 0, 0, -1}, {SK_BLEND, 0, 0, 0, 1, -1}};
 // a kind of lamps: how big (m; or, sharp, pixels of the page's, the same however far off), dimmed by distance, seen through the haze, the colour over their own; field: lit with the airfield's
 struct Lamp { float size; bool sharp, dim, haze, field; float rgb[3]; };
 static const Lamp LAMPS[] = {{3, false, false, true, false, {3.2f, 2.2f, 1.1f}}, {4.5f, true, true, false, true, {3, 3, 3}}}; // (the street's: sodium; the airfield's own, a bridge's with them: a few pixels across, like the point sources they are)
@@ -49,8 +49,10 @@ static void row(const Stood& T, int look, float* q) {
     case SK_CABLE: case SK_LINE: q[0] = q[1] = q[2] = 1; q[3] = L.rough; rgb(q + 4, L.rgb); q[7] = 1; if (L.skin == SK_CABLE) q[STATE + 2] = 1; return;
     case SK_BLD: walls(*T.S, s, L.pic < 0 ? tier(T) : L.pic, L.metal * windows(T), q); return;
     case SK_STD: { // (its numbers: things.h; its state: drawn from both sides, or not; writes and tests depth)
-      rgb(q, L.rgb); q[3] = 1; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[20] = q[24] = q[25] = 1; q[STATE + 1] = q[STATE + 2] = 1; if (look == BENCHES) { q[26] = 1; return; }
+      rgb(q, L.rgb); q[3] = 1; q[8] = L.rough; q[9] = L.metal; q[12] = q[13] = 1; q[20] = q[24] = q[25] = 1; q[STATE + 1] = q[STATE + 2] = 1; if (look == BENCHES) { const float k = (float)(0.42 * lamps(T)); q[4] = k; q[5] = 0.78f * k; q[6] = 0.5f * k; q[16] = 1; picture(q, 2, T.S->pic(pic::street), T.S->read(pic::street)); /* (the street lamps on it: its own picture, lit) */ q[21] = q[26] = 1; picture(q, 0, T.S->pic(pic::street), T.S->read(pic::street)); return; }
       const double k = signs(T), glow = look == SHOP_SIGNS ? 1.1 * k : look == STREET_SIGNS ? 0.3 * k : 0.5 + SCREEN_GLOW[tier(T)] * k; q[4] = q[5] = q[6] = (float)glow; q[16] = q[21] = 1; const u32 id = T.S->pic(pic::signs), how = T.S->read(pic::signs); picture(q, 0, id, how); picture(q, 2, id, how); return; }
+    /* (the dark under what stands on the sidewalk; lighter where it has a real shadow too) */
+    case SK_BLEND: q[3] = tier(T) >= quality::HIGH ? 0.5f : 0.8f; q[8] = 1; q[12] = q[13] = 1; q[21] = q[24] = q[25] = 1; q[STATE + 2] = 1; q[STATE + 3] = q[STATE + 4] = -2; picture(q, 0, T.S->pic(pic::blob), T.S->read(pic::blob)); return;
     default: return;
   }
 }

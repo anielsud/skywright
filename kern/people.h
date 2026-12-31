@@ -39,9 +39,12 @@ static void pushOut(const Body& B, V3& p, double r) {
 }
 
 // ---- the crowd
-struct Cell { double x, z, y; i32 p0, n, f0[3], fn[3], side; double out; }; // (side: 1 near, 2 far, 4 its furniture drawn; out: how far from its middle, along x or z, its people go: a walk is filed by its middle and may be 90 m)
+// what stands about on the sidewalks, by the names of its shapes in the file of models (tools/models/street/make.py): placeModels.h's `furniture`, a shape a name
+enum { T_BENCH, T_HYDRANT, T_BASKET, T_BASKETFUL, T_HEAP, T_RECYCLING, T_BOXES, T_NEWS, T_NEWS2, T_MAIL, T_RACK, T_RACK2, T_CONE, T_CRATES, T_HOLE, T_SHADE, THINGS }; // (the last: the soft dark patch under each of the others but the hole, stood.h shades)
+static const char* const THING[T_SHADE] = {"bench", "hydrant", "basket", "basketful", "heap", "recycling", "boxes", "news", "news2", "mail", "rack", "rack2", "cone", "crates", "hole"};
+struct Cell { double x, z, y; i32 p0, n, f0[THINGS], fn[THINGS], side; double out; }; // (side: 1 near, 2 far, 4 its furniture drawn; out: how far from its middle, along x or z, its people go: a walk is filed by its middle and may be 90 m)
 struct Tile { double at, n, ver, box[6]; };
-struct Plot { i32 on, done, stamp, stale; double x0, z0, size; ways::Head* H; u32 uid; Cell* C; float *P, *F[3], *R; i32 nC, nP; }; // (R: its rows as drawn: the near cells', then the far ones'; H: the square whose walks its people are on)
+struct Plot { i32 on, done, stamp, stale; double x0, z0, size; ways::Head* H; u32 uid; Cell* C; float *P, *F[THINGS], *R; i32 nC, nP; }; // (R: its rows as drawn: the near cells', then the far ones'; H: the square whose walks its people are on)
 struct Met { double plot, i, x, y, z, yaw, sp, h, ph, shirt, pants, skin, hair; };
 struct Spot { double x, z, r, v; };
 struct Stop { double x, y, z; i32 ok, junction; };
@@ -52,9 +55,9 @@ struct Hash { List<i32> next; List<i32> ki, kj; i32 head[256]; void clear() { ne
   template <class F> bool any(int i, int j, F f) const { for (int e = head[of(i, j)]; e >= 0; e = next.p[e]) if (ki.p[e] == i && kj.p[e] == j && f(e)) return true; return false; } };
 struct Crowd {
   Looks L; Spot *hot, *ped; i32 nHot, nPed; double *cloth[4]; i32 nCloth[4];
-  Plot* B; i32 nB, cB, dirty; Tile* T; Tile furn[3]; float* FR[3]; i32 fCap[3], ver, near, far, people, things;
+  Plot* B; i32 nB, cB, dirty; Tile* T; Tile furn[THINGS]; float* FR[THINGS]; i32 fCap[THINGS], ver, near, far, people, things;
   // the square being worked out
-  struct { i32 plot, unit; ways::Head* H; Rnd R; Hash cells, segs; List<Cell> C; List<float> P, F[3]; List<i32> Pc, Fc[3]; List<double> seg; List<Stop> S; } g;
+  struct { i32 plot, unit; ways::Head* H; Rnd R; Hash cells, segs; List<Cell> C; List<float> P, F[THINGS]; List<i32> Pc, Fc[THINGS]; List<double> seg; List<Stop> S; } g;
 
   // a square's place in the tables, which grow as they fill
   int add(double x0, double z0, double size) {
@@ -86,10 +89,16 @@ struct Crowd {
   // shirt, trousers, skin, hair: the trousers another colour than the shirt (all one dark or plain colour, a figure without folds or seams looks undressed)
   static bool alike(int a, int b) { int s = 0; for (int k = 0; k < 24; k += 8) { const int d = (a >> k & 255) - (b >> k & 255); s += d * d; } return s < 3600; }
   void dress() { int at[4]; for (int k = 0; k < 4; k++) at[k] = (int)(g.R() * nCloth[k]); for (int n = 0; n < nCloth[1] && alike((int)cloth[0][at[0]], (int)cloth[1][at[1]]); n++) at[1] = (at[1] + 1) % nCloth[1]; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][at[k]]; }
-  void thing(int kind, double x, double y, double z, double yaw) { const int k = kindAt(x, z); const double h = heightAt(x, z); if (k < 0 || k == 2 || k == 3 || !(ab(h - y) < 1)) return; { const double c[3] = {x, h + .5, z}; placed::Hit t; if (placed::inside(c, .3, t)) return; } y = h; /* (on the ground there, never on the tarmac or over a kerb) */ const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, 0, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; }
+  // the dark under a thing: its middle and how far it goes along the thing's x and z (their boxes in tools/models/made/street, and as much round them as the patch fades in)
+  void shaded(int kind, const float* r, int c) {
+    static const float FOOT[T_SHADE - 1][4] = {{0, -.05f, 2.16f, .69f}, {0, -.02f, .63f, .58f}, {0, .01f, .81f, .83f}, {.23f, .21f, 1.38f, 1.28f}, {.16f, .17f, 3.58f, 1.6f}, {-.01f, .03f, 2.3f, .99f}, {.33f, .02f, 2.68f, 1.13f}, {0, .01f, 1.78f, .66f}, {-.02f, 0, 1.27f, .68f}, {0, 0, .83f, .74f}, {.03f, .07f, 2.06f, .81f}, {.02f, .01f, 2.3f, .98f}, {0, 0, .54f, .54f}, {.04f, .05f, 1.05f, .63f}};
+    const float *f = FOOT[kind], q[16] = {r[0] * f[2], 0, r[2] * f[3], r[3] + r[0] * f[0] + r[2] * f[1], r[4] * f[2], 1, 0, r[7] + r[4] * f[0], r[8] * f[2], 0, r[10] * f[3], r[11] + r[8] * f[0] + r[10] * f[1], 1, 1, 1, 1}; for (float v : q) g.F[T_SHADE].add() = v; g.Fc[T_SHADE].add() = c;
+  }
+  // (lean: how much it climbs a metre along its x)
+  bool thing(int kind, double x, double y, double z, double yaw, double lean = 0) { const int k = kindAt(x, z); const double h = heightAt(x, z); if (k < 0 || k == 2 || k == 3 || !(ab(h - y) < 1)) return false; { const double c[3] = {x, h + .5, z}; placed::Hit t; if (placed::inside(c, .3, t)) return false; } y = h; /* (on the ground there, never on the tarmac or over a kerb) */ const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, (float)lean, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; shaded(kind, r, c); return true; }
 
   void begin(int plot, u32 seed) {
-    g.plot = plot; g.unit = 0; g.R.a = seed; g.cells.clear(); g.segs.clear(); g.C.n = g.P.n = g.Pc.n = g.seg.n = 0; for (int k = 0; k < 3; k++) g.F[k].n = g.Fc[k].n = 0;
+    g.plot = plot; g.unit = 0; g.R.a = seed; g.cells.clear(); g.segs.clear(); g.C.n = g.P.n = g.Pc.n = g.seg.n = 0; for (int k = 0; k < THINGS; k++) g.F[k].n = g.Fc[k].n = 0;
   }
   // one more walk, or row of what else is paved; true: that was the last, and its people are in
   bool work() {
@@ -118,14 +127,30 @@ struct Crowd {
       { bool good = false; for (int t = 0; t < 5 && !good; t++) { double h[3]; e = tries[t]; good = true; for (int q = 0; q < 3 && good; q++) { const double f = q / 2.0 * len; const int kind = Crowd::foot(a.x + ux * f + nx * e, a.z + uz * f + nz * e, a.y + rise * q / 2, h[q]); good = kind >= 0 && walkedOn(kind) && ab(h[q] - a.y - rise * q / 2) < .3; } good = good && !stands(a.x + nx * e, h[0], a.z + nz * e, b.x + nx * e, h[2], b.z + nz * e); if (good) { y0 = h[0]; up = h[2] - h[0]; } } if (!good) continue; } // (on the walk's own surface, where this one goes; none of it the road's)
       person(a.x + nx * e, y0, a.z + nz * e, len, ux, uz, up, sp, at, 0, yaw);
     }
-    const Stop* E[2] = {&a, &b}; const bool J[2] = {ja, jb}; const double sg[2] = {-1, 1};
-    // a hydrant now and then by the kerb, a bin at the corner, benches where it is wide
-    if (L.furn != 0) {
-      const double kx = -nx * (pave * 0.5 - 0.45), kz = -nz * (pave * 0.5 - 0.45);
-      if (R() < len / 110) { const double t = R(); thing(1, a.x + (b.x - a.x) * t + kx, a.y + rise * t, a.z + (b.z - a.z) * t + kz, R() * 6.28); }
-      for (int e = 0; e < 2; e++) if (J[e] && R() < 0.5) thing(2, E[e]->x - ux * sg[e] * 1.2 + kx * 0.8, E[e]->y, E[e]->z - uz * sg[e] * 1.2 + kz * 0.8, 0);
-      if (L.furn >= 2 && pave >= 4.5) for (double t = 0.2; t < len - 4; t += 25 + R() * 20) if (R() < 0.4) { const double f = t / len, o = pave * 0.5 - 0.9; thing(0, a.x + ux * t - nx * o, a.y + rise * f, a.z + uz * t - nz * o, jatan2(nx, nz)); }
+    if (L.furn != 0) street(pave, sd, a, b, ja, jb, len, ux, uz, nx, nz);
+  }
+  // what stands and lies along the kerb of a stretch of sidewalk (#993): a hydrant now and then, a litter basket at the corner, benches where it is wide; where the houses are tall, newspaper boxes, bicycles
+  // at a rack, a mailbox; and on the evenings the trucks come, some streets' and not others', their trash in heaps. A manhole now and then in the road beside it
+  void street(double pave, double sd, const Stop& a, const Stop& b, bool ja, bool jb, double len, double ux, double uz, double nx, double nz) {
+    Rnd& R = g.R; const double rise = b.y - a.y, lean = rise / len * sd, in = jatan2(nx, nz), edge = -(pave * .5 - .5); auto put = [&](int kind, double t, double o, double yaw) { const double f = t / len; return thing(kind, a.x + ux * t + nx * o, a.y + rise * f, a.z + uz * t + nz * o, yaw, kind == T_HYDRANT || kind == T_CONE ? 0 : ab(yaw - in) < .5 ? lean : 0); };
+    double tall = 0; { const double x = (a.x + b.x) / 2 + nx * 6, z = (a.z + b.z) / 2 + nz * 6; const Row<Upright>& W = HITS.walls(x, z, 14); for (int k = 0; k < W.n; k++) if (W.p[k].hl > 3 && W.p[k].hw > 3) tall = hi(tall, W.p[k].y1 - a.y); }
+    const bool town = tall > 9, out = h2of(a.x, a.z) < (town ? .6 : .25); // (its trash is out)
+    for (int e = 0; e < 2; e++) if ((e ? jb : ja) && R() < (town ? .7 : .3)) put(R() < .4 ? T_BASKETFUL : T_BASKET, e ? len - 1.3 : 1.3, edge + .15, in + (R() - .5));
+    for (double t = 3 + R() * 6; t < len - 3;) {
+      const double p = R(), q = R(), o = edge + (q - .5) * .2; double step = town ? 3 + R() * 6 : 6 + R() * 12; // (how far on the next is)
+      if (p < .09) put(T_HYDRANT, t, edge, in + 3.14159265 + (q - .5) * .4);
+      else if (out && p < .62) { const int n = 1 + (int)(R() * (town ? 4 : 1.5)); double s = t; for (int k = 0; k < n && s < len - 2; k++) { const double w = R(); const int kind = w < .5 ? T_HEAP : w < .75 ? T_RECYCLING : T_BOXES; put(kind, s, edge + .3 + (R() - .5) * .25, in + (R() < .5 ? 3.14159265 : 0) + (R() - .5) * .3); s += (kind == T_HEAP ? 2.7 : kind == T_BOXES ? 2.3 : 1.9) + R() * .4; } step += s - t; }
+      else if (town) { if (p < .72) put(q < .5 ? T_NEWS : T_NEWS2, t, o + .1, in + 3.14159265); else if (p < .84) { put(q < .4 ? T_RACK : T_RACK2, t, o + .25, in + 1.5708 * (R() < .3) + (R() - .5) * .2); step += 1; } else if (p < .87) put(T_MAIL, t, edge + .1, in + 3.14159265); else if (p < .9) put(T_CRATES, t, edge + .1, in + q); else if (p < .92) put(T_CONE, t, edge, q); }
+      if (L.furn >= 2 && pave >= 4.5 && p > .92) put(T_BENCH, t, edge + .5, in);
+      t += step;
     }
+    for (double t = R() * 40; t < len; t += 18 + R() * 40) hole(a.x + ux * t - nx * (pave * .5 + 1.5 + R() * 3), a.y + rise * t / len, a.z + uz * t - nz * (pave * .5 + 1.5 + R() * 3));
+  }
+  static double h2of(double x, double z) { const double v = fsin(fl(x / 120) * 127.1 + fl(z / 120) * 311.7) * 43758.5453; return v - fl(v); }
+  // a manhole's cover, lying as the road does there
+  void hole(double x, double y, double z) {
+    double h[5]; static const double D[5][2] = {{0, 0}, {.4, 0}, {-.4, 0}, {0, .4}, {0, -.4}}; for (int k = 0; k < 5; k++) if (foot(x + D[k][0], z + D[k][1], y, h[k]) != squares::ROAD) return; const double gx = (h[1] - h[2]) / .8, gz = (h[3] - h[4]) / .8; if (ab(gx) > .15 || ab(gz) > .15 || ab(h[1] + h[2] - 2 * h[0]) > .02 || ab(h[3] + h[4] - 2 * h[0]) > .02) return;
+    const int c = cellOf(x, z, h[0]); const float r[16] = {1, 0, 0, (float)x, (float)gx, 1, (float)gz, (float)h[0], 0, 0, 1, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[T_HOLE].add() = q; g.Fc[T_HOLE].add() = c;
   }
   // ---- a square's people (ways.h), on its walks, over its crossings, and about on what else is paved
   static const int OPEN = 40;
@@ -183,10 +208,10 @@ struct Crowd {
   }
   void finish() {
     Plot& C = B[g.plot]; C.done = 1; C.stale = 1; dirty = 1; C.nC = g.C.n; C.nP = g.Pc.n; people += C.nP; C.C = (Cell*)halloc(C.nC * sizeof(Cell) + 16);
-    for (int i = 0; i < g.Pc.n; i++) g.C.p[g.Pc.p[i]].n++; for (int k = 0; k < 3; k++) { things += g.Fc[k].n; for (int i = 0; i < g.Fc[k].n; i++) g.C.p[g.Fc[k].p[i]].fn[k]++; } memcpy(C.C, g.C.p, C.nC * sizeof(Cell));
+    for (int i = 0; i < g.Pc.n; i++) g.C.p[g.Pc.p[i]].n++; for (int k = 0; k < THINGS; k++) { things += g.Fc[k].n; for (int i = 0; i < g.Fc[k].n; i++) g.C.p[g.Fc[k].p[i]].fn[k]++; } memcpy(C.C, g.C.p, C.nC * sizeof(Cell));
     // (p0 and n, f0[k] and fn[k] aren't neighbours in a cell: through a pair of their own)
     i32* two = (i32*)halloc(C.nC * 8 + 8); auto rows = [&](const List<float>& V, const List<i32>& of, auto n, auto at) { for (int c = 0; c < C.nC; c++) two[c * 2 + 1] = n(C.C[c]); float* o = sorted(V, of, two, C.nC, 8); for (int c = 0; c < C.nC; c++) at(C.C[c]) = o ? two[c * 2] : 0; return o; };
-    C.P = rows(g.P, g.Pc, [](Cell& c) { return c.n; }, [](Cell& c) -> i32& { return c.p0; }); for (int k = 0; k < 3; k++) C.F[k] = rows(g.F[k], g.Fc[k], [k](Cell& c) { return c.fn[k]; }, [k](Cell& c) -> i32& { return c.f0[k]; });
+    C.P = rows(g.P, g.Pc, [](Cell& c) { return c.n; }, [](Cell& c) -> i32& { return c.p0; }); for (int k = 0; k < THINGS; k++) C.F[k] = rows(g.F[k], g.Fc[k], [k](Cell& c) { return c.fn[k]; }, [k](Cell& c) -> i32& { return c.f0[k]; });
     hfree(two); C.R = C.nP ? (float*)halloc(C.nP * 64) : 0; stop();
   }
   void stop() { g.H = 0; g.plot = -1; }
@@ -213,16 +238,16 @@ struct Crowd {
   int wanted(V3 c) const { const double gy = heightAt(c.x, c.z), up = gy == gy ? c.y - gy : 0; for (int k = 0; k < nB; k++) { const Plot& C = B[k]; if (!C.on || C.done || (C.H && (!squares::slot(C.H->a, C.H->c)->n || (placed::here(C.H->a, C.H->c) && !placed::at(C.H->a, C.H->c))))) continue; /* (nor before what stands on it is in) */ const double hs = C.size / 2, dx = hi(ab(c.x - (C.x0 + hs)) - hs, 0), dz = hi(ab(c.z - (C.z0 + hs)) - hs, 0); if (sq(dx * dx + dz * dz + up * up) < L.reach + 60) return k; } return -1; }
   // who is drawn from here, and as which figure
   void gather(V3 p) {
-    near = far = 0; bool things = false; int fn[3] = {0, 0, 0}; dirty = 0;
+    near = far = 0; bool things = false; int fn[THINGS] = {}; dirty = 0;
     for (int b = 0; b < nB; b++) { Plot& C = B[b]; if (!C.done) continue; int n[2] = {0, 0};
       for (int c = 0; c < C.nC; c++) { Cell& q = C.C[c]; const double dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = hi(0, sq(dx * dx + dy * dy + dz * dz) - CELL * 0.71); const int s = (d > L.reach ? 0 : d < L.near ? 1 : 2) | (d <= L.reach && d < L.furnR ? 4 : 0);
-        if ((s ^ q.side) & 3) C.stale = 1; if ((s ^ q.side) & 4 || (C.stale & 2)) things = true; q.side = s; if (s & 3) n[(s & 3) - 1] += q.n; if (s & 4) for (int k = 0; k < 3; k++) fn[k] += q.fn[k]; }
+        if ((s ^ q.side) & 3) C.stale = 1; if ((s ^ q.side) & 4 || (C.stale & 2)) things = true; q.side = s; if (s & 3) n[(s & 3) - 1] += q.n; if (s & 4) for (int k = 0; k < THINGS; k++) fn[k] += q.fn[k]; }
       near += n[0]; far += n[1]; if (!C.stale) continue; C.stale = 0;
       for (int k = 0, at = 0; k < 2; k++) { Tile& t = T[b * 2 + k]; float* o = C.R + at * 16; t.at = (double)(uptr)o; t.n = n[k]; t.ver = ++ver; at += n[k]; float *w = o, lw[3] = {__builtin_inff(), __builtin_inff(), __builtin_inff()}, hg[3] = {-lw[0], -lw[0], -lw[0]};
         for (int c = 0; c < C.nC; c++) { const Cell& q = C.C[c]; if ((q.side & 3) != k + 1 || !q.n) continue; memcpy(w, C.P + q.p0 * 16, q.n * 64);
           for (int i = 0; i < q.n; i++, w += 16) for (int s = 0; s < 2; s++) { const float D = w[3] * s, v[3] = {w[0] + w[4] * D, w[1] + w[6] * s, w[2] + w[5] * D}; for (int a = 0; a < 3; a++) { if (v[a] < lw[a]) lw[a] = v[a]; if (v[a] > hg[a]) hg[a] = v[a]; } } }
         for (int a = 0; a < 3; a++) { t.box[a] = lw[a]; t.box[a + 3] = hg[a]; } } }
-    for (int k = 0; k < 3; k++) { if (!things && (int)furn[k].n == fn[k]) continue; if (fn[k] > fCap[k]) { hfree(FR[k]); FR[k] = (float*)halloc((fCap[k] = fn[k] + fn[k] / 2) * 64); }
+    for (int k = 0; k < THINGS; k++) { if (!things && (int)furn[k].n == fn[k]) continue; if (fn[k] > fCap[k]) { hfree(FR[k]); FR[k] = (float*)halloc((fCap[k] = fn[k] + fn[k] / 2) * 64); }
       Tile& t = furn[k]; float* w = FR[k]; t.at = (double)(uptr)w; t.n = fn[k]; t.ver = ++ver; for (int a = 0; a < 3; a++) { t.box[a] = INF; t.box[a + 3] = -INF; }
       for (int b = 0; b < nB; b++) if (B[b].done) for (int c = 0; c < B[b].nC; c++) { const Cell& q = B[b].C[c]; if (!(q.side & 4) || !q.fn[k]) continue; memcpy(w, B[b].F[k] + q.f0[k] * 16, q.fn[k] * 64); for (int i = 0; i < q.fn[k]; i++, w += 16) for (int a = 0; a < 3; a++) { const double v = w[3 + a * 4]; t.box[a] = lo(t.box[a], v); t.box[a + 3] = hi(t.box[a + 3], v); } } }
   }

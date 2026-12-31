@@ -32,13 +32,13 @@ static const i32* solidsIn(Stream& S, int n, int tape, int tile, i32 buf, i32 at
 
 // ---- an answer: kern/cityOut.h's list, read where it lies; its arrays are the page's till they are asked for
 enum { T_NUM, T_STR, T_YES, T_NO, T_NULL, T_NONE, T_ARR, T_NUMS, T_PAIRS, T_OBJ, T_OBJN, T_CID, T_TA };
-static const u8 WIDTH[30] = {0, 5, 6, 6, 7, 4, 4, 15, 16, 4, 5, 6, 16, 0, 6, 11, 18, 8, 11, 3, 3, 9, 8, 2, 13, 0, 17, 3, 19, 7}, BYTES[8] = {1, 1, 2, 2, 4, 4, 4, 8}; // (how many each key list has, cityOut.h k_*; bytes of each type of array)
+static const u8 WIDTH[30] = {0, 5, 6, 6, 7, 4, 4, 15, 16, 4, 5, 6, 16, 0, 6, 11, 18, 8, 11, 3, 3, 9, 8, 2, 14, 0, 17, 3, 19, 7}, BYTES[8] = {1, 1, 2, 2, 4, 4, 4, 8}; // (how many each key list has, cityOut.h k_*; bytes of each type of array)
 enum { J_M, J_A, J_CELLS, J_FW, J_RD, J_PK, J_TIDX, J_N, J_OPS, J_OCC, J_MASKS, J_TILES, J_STATS, J_FAC, J_DONE, J_NPADS, J_PADS };
 enum { A_ALL, A_MAIN, A_I, A_CHUNKED, A_PARTS, A_MESHES, A_FARQ, A_FARV, A_CUTN, A_MAP, A_FOOT };
 enum { M_N, M_NN, M_ROOM, M_A, M_CUT, M_RANK, M_X, M_LVN, M_FS, M_TOT, M_LV, M_FLV, M_BOX, M_GBOX, M_OCC, M_MAP, M_CIS, M_CELLS };
 enum { C_CK, C_CI, C_BASE, C_N, C_NP, C_BOX, C_OCC, C_PARTS, C_FB, C_FN, C_FPARTS };
 enum { L_CK, L_CX, L_CZ, L_N, L_NI, L_NP, L_A, L_I, L_CUT, L_BOX, L_OCC, L_RD, L_CUTN, L_PB, L_CB, L_FOOT };
-enum { R_N, R_NP, R_A, R_IDX, R_RE, R_SPH, R_OCCL, R_AT, R_SIGNS, R_FE, R_N2, R_BOX, R_CUT };
+enum { R_N, R_NP, R_A, R_IDX, R_RE, R_SPH, R_OCCL, R_AT, R_SIGNS, R_FE, R_N2, R_BOX, R_CUT, R_FLIGHTS };
 struct Ref { i32 buf, at, type, n; u32 bytes() const { return (u32)n * BYTES[type]; } };
 static const double* past(const double* a) {
   switch ((int)*a) { case T_NUM: case T_STR: case T_CID: return a + 2; case T_ARR: { int n = (int)a[1]; a += 2; while (n--) a = past(a); return a; } case T_NUMS: return a + 2 + (int)a[1]; case T_PAIRS: return a + 2 + (int)a[1] * 2;
@@ -62,7 +62,7 @@ struct Late { double w; i32 s, n, v; };
 enum { W_M = -1, W_BOX = -2, W_TANK = -3 }; // (a writer's name as a number; else its cell's key)
 struct Pack { i32 refs, n; Answer* A; float* prm; Ref rings, pts, str, edges, I; i32* dk; }; // (what a tall group's far copies are made from; dk: each building's record, -1 none)
 struct Far { i32 g, mass, nearN, base, room, lvN, near2, nr; bool wide, mapped; double gx, gz, cx, cz, key; Pack* P; Ref map; i32* recs; }; // (a tall mesh's far copies to be made: g: its number in town.h; base: where its group's own vertices end; near2: what its near list has down to 35 m)
-struct Rel { bool used; double x, z; i32 row, fe, sign, n, feN; double re[4]; };
+struct Rel { bool used; double x, z; i32 row, fe, flights, sign, n, feN; double re[4]; };
 struct Rec { i32 o, tile, ord; double top; };
 struct Group { i32 gi, gj, r0, n, hz; double key; };
 struct Tile { i32 i, j, off, nTall, nLow, end, lowOff, ord, li, hz, tape, occ, tris; u8 low, queued, coming; double cx, cz; Row<i32> mass, roof, rel; }; // (coming: its answer is being taken in)
@@ -86,7 +86,7 @@ struct Stream {
   nature::Stored* file; const nature::PlaceData* P; OnePlace* at; char why[300]; bool said, torn, broken, patched; double patch[8]; static const int HERE_ = HERE; // (the place's files, its data, its World's place; why the last job that was refused was, and whether that has been said; torn: one it can't stand without was; broken: a piece of the buildings' file was: the page is told, csFrame, csOpen; the marina's patch)
   static constexpr int CLEARED = 24; int id, tier, nt, nMast, nPad, nGroup, nHole; City* c; Solids* so; Signs* sg; queue::JobQueue *Q, own; int gen, ownGen; const Tier* T; double x0, z0, tile, q, water, hole[CLEARED][5], now, end, cam[3], look[2], hereAt, viewAt; int lean; bool turned, step, inline_, dead, begun, over, lowCan, tallTurn, farTurn, farMoved, farNew, view, asking;
   Tile* t; Group* G; Row<Rec> recs; double *mast, *pad; int nTall, tapes, todo; Worker w[HERE + 1];
-  Row<Job> jobs; Row<i32> queue, tallQ, tallAll; Row<Item> feedQ; int fed; Row<Tape> tape; Row<More> more; Row<Hurt> hurt; Row<Far*> farQ, farOut, all_; Row<Rel> rel; Row<double> padsOut; int unit[2]; i32 lod[2][4];
+  Row<Job> jobs; Row<i32> queue, tallQ, tallAll; Row<Item> feedQ; int fed; Row<Tape> tape; Row<More> more; Row<Hurt> hurt; Row<Far*> farQ, farOut, all_; Row<Rel> rel; Row<double> padsOut; int unit[3]; i32 lod[3][4];
   double count[COUNTS], st[16], rs[25], cells[vil::NCELL], cutN[19], work[4]; Row<double> miss, crown; Row<i32> cols, tallMass; Row<double> out;
   struct FarDone { Far* f; const double* a; Answer* A; }; Row<FarDone> farDone; struct RelJob { u8* b; Row<i32> j; } rj; struct RelDone { i32 i, job, at; const double* a; Answer* A; }; Row<RelDone> relDone; u8* rjb; // (rjb: the relief being put in: its descriptors)
   struct Arrival { bool on, here, chunked, first; i32 kind, id, st, left, tape, cut0, nearN; Answer* A; const double *f[17], *a[11], *at; double cx, cz; Pack* P; Row<Late> late; struct Cell { double ck; i32 row; }; Row<Cell> cell; Row<i32> mass; double* rd; i32 nRd; } arr;
@@ -146,7 +146,17 @@ struct Stream {
     // an upright quad a to b, y and what it is stretched by from each end
     void side(const double* a, const double* b, int cell, int col, int mode, double y0, double a0, double b0, double y1, double a1, double b1) { const double du = b[0] - a[0], dn = b[1] - a[1], L = hyp2(du, dn), nx = -dn / L, nz = du / L; quad(vert(a[0], y0, a[1], nx, 0, nz, 0, 0, cell, col, mode, 0, a0, b0)); vert(b[0], y0, b[1], nx, 0, nz, 1, 0, cell, col, mode, 0, a0, b0); vert(b[0], y1, b[1], nx, 0, nz, 1, 1, cell, col, mode, 0, a1, b1); vert(a[0], y1, a[1], nx, 0, nz, 0, 1, cell, col, mode, 0, a1, b1); }
     static void ring(double s, double (*o)[2]) { o[0][0] = -s; o[0][1] = s; o[1][0] = s; o[1][1] = s; o[2][0] = s; o[2][1] = -s; o[3][0] = -s; o[3][1] = -s; }
-    void box() { double R[4][2]; ring(0.5, R); for (int k = 0; k < 4; k++) side(R[k], R[(k + 1) % 4], 255, 0, k % 2 ? 2 : 1, 0, 0, 0, 1, 0, 0); const int o = P.n / 3; for (const auto& r : R) vert(r[0], 1, r[1], 0, 1, 0, r[0] + 0.5, 0.5 - r[1], 254, 1, 3, 0, 0, 0); quad(o); }
+    void box() { double R[4][2]; ring(0.5, R); for (int k = 0; k < 4; k++) side(R[k], R[(k + 1) % 4], 255, 0, k % 2 ? 2 : 1, 0, 0, 0, 1, 0, 0); const int o = P.n / 3; for (const auto& r : R) vert(r[0], 1, r[1], 0, 1, 0, r[0] + 0.5, 0.5 - r[1], 254, 1, 3, 0, 0, 0); quad(o); const int u = P.n / 3; for (int k = 3; k >= 0; k--) vert(R[k][0], 0, R[k][1], 0, -1, 0, R[k][0] + 0.5, 0.5 - R[k][1], 254, 1, 3, 0, 0, 0); quad(u); } /* (its underside too: a fire escape's landings are seen from the street) */
+    // a floor of a fire escape (cityRelief.h fireEscape), as long, high to the next and deep as its instance: its landing and rails, the stair up from it. Of flat pieces seen from both sides: one put in mirrored
+    // (its stair the other way) is as good
+    void flight() {
+      const double R = 0.3, T = 0.045; auto both = [&](const double (*p)[3], const double (*t)[2], double nx, double ny, double nz, int cell, int mode) { for (int e = 1; e > -2; e -= 2) { int o = 0; for (int k = 0; k < 4; k++) { const int v = vert(p[k][0], p[k][1], p[k][2], nx * e, ny * e, nz * e, t[k][0], t[k][1], cell, 0, mode, 0, 0, 0); if (!k) o = v; } if (e > 0) quad(o); else { tri(o, o + 2, o + 1); tri(o, o + 3, o + 2); } } };
+      auto up = [&](double x0, double x1, double z, double y0, double y1, double rise, int cell) { const double p[4][3] = {{x0, y0, z}, {x1, y0 + rise, z}, {x1, y1 + rise, z}, {x0, y1, z}}, t[4][2] = {{0, 0}, {1, 0}, {1, y1 - y0}, {0, y1 - y0}}; both(p, t, 0, 0, 1, cell, 1); };
+      auto flat = [&](double x0, double x1, double z0, double z1, double y, double rise) { const double p[4][3] = {{x0, y, z1}, {x1, y + rise, z1}, {x1, y + rise, z0}, {x0, y, z0}}, t[4][2] = {{x0 + 0.5, 0.5 - z1}, {x1 + 0.5, 0.5 - z1}, {x1 + 0.5, 0.5 - z0}, {x0 + 0.5, 0.5 - z0}}; both(p, t, 0, 1, 0, 255, 3); };
+      flat(-0.5, 0.5, -0.5, 0.5, 0, 0); up(-0.5, 0.5, 0.49, 0, R, 0, 255); up(-0.5, 0.5, 0.5, -0.035, 0.005, 0, 254); up(-0.5, 0.5, 0.5, R - 0.005, R + 0.01, 0, 254);
+      for (int e = -1; e < 2; e += 2) { const double x = e * 0.495, p[4][3] = {{x, 0, 0.5}, {x, 0, -0.5}, {x, R, -0.5}, {x, R, 0.5}}, t[4][2] = {{0, 0}, {1, 0}, {1, R}, {0, R}}; both(p, t, 1, 0, 0, 255, 2); }
+      flat(-0.38, 0.38, -0.2, 0.44, 0, 1); up(-0.38, 0.38, 0.44, -T, T * 0.3, 1, 254); up(-0.38, 0.38, -0.2, -T, T * 0.3, 1, 254); up(-0.38, 0.38, 0.45, 0, 0.26, 1, 255);
+    }
     void lathe(const double (*r)[6], int cell, int col, int mode, double most) { const int seg = far && T.seg > 4 ? 4 : T.seg, m = seg + 1, o = P.n / 3; for (int j = 0; j < 2; j++) for (int k = 0; k <= seg; k++) { const double t = (double)k / seg * PI * 2, s = fsin(t), c_ = fcos(t); vert(s * r[j][0], r[j][1], c_ * r[j][0], s * r[j][3], r[j][4], c_ * r[j][3], (double)k / seg * most, r[j][2], cell, col, mode, 1, r[j][5], 1); } for (int k = 0; k < seg; k++) { const int a = o + k, b = a + m; tri(a, a + 1, b + 1); tri(a, b + 1, b); } }
     void tank() {
       double R[4][2]; if (!far) { ring(0.4, R); for (int k = 0; k < 4; k++) { const double *a = R[k], *b = R[(k + 1) % 4]; side(a, b, 40, 2, 0, 0, 0, 0, 0, 0, 1); if (T.both) side(b, a, 40, 2, 0, 0, 0, 0, 0, 0, 1); } if (T.platform) { ring(0.51, R); for (int k = 0; k < 4; k++) side(R[k], R[(k + 1) % 4], 16, 2, 4, 0, 0, 1, 0, 0.4, 1); } } // (40, 16, 12, 49: facades.js C.FRAME, METAL, WTANK, TRIM)
@@ -154,7 +164,7 @@ struct Stream {
     }
   };
   int unitOf(int tank) {
-    if (unit[tank] >= 0) return unit[tank]; AtHome h; areset(); Shape S = {{}, {}, {}, {}, {}, {}, *T, false}; i32* l = lod[tank]; if (!tank) S.box(); else S.tank(); l[0] = 0; l[1] = S.I.n; l[2] = 0; l[3] = S.I.n; if (tank) { S.far = true; S.tank(); l[2] = l[1]; l[3] = S.I.n - l[1]; }
+    if (unit[tank] >= 0) return unit[tank]; AtHome h; areset(); Shape S = {{}, {}, {}, {}, {}, {}, *T, false}; i32* l = lod[tank]; if (!tank) S.box(); else if (tank == 1) S.tank(); else S.flight(); l[0] = 0; l[1] = S.I.n; l[2] = 0; l[3] = S.I.n; if (tank == 1) { S.far = true; S.tank(); l[2] = l[1]; l[3] = S.I.n - l[1]; }
     const int n = S.P.n / 3; float b[6]; for (int k = 0; k < 6; k++) b[k] = k < 3 ? 1e30f : -1e30f; for (int k = 0; k < n * 3; k++) { float &l = b[k % 3], &h_ = b[k % 3 + 3]; if (S.P[k] < l) l = S.P[k]; if (S.P[k] > h_) h_ = S.P[k]; } const int g = c->mass(L_UNIT, n, S.I.n, false, false, b, 1, 0, 0); u8* p = c->room(g);
     memcpy(p, S.P.p, (u32)n * 12); p += n * 12; i16* t_ = (i16*)p; for (int v = 0; v < n; v++, t_ += 4) { float N[3]; for (int k = 0; k < 3; k++) N[k] = (float)S.N[v * 3 + k]; const double l_ = hyp3(N[0], N[1], N[2]), d = l_ ? l_ : 1, x = N[0] / d, y = N[1] / d, z = N[2] / d; if (z < -0.99999) { t_[0] = 32767; t_[1] = t_[2] = t_[3] = 0; continue; } const double s = sq(2 + 2 * z); t_[0] = (i16)jround(-y / s * 32767); t_[1] = (i16)jround(x / s * 32767); t_[2] = 0; t_[3] = (i16)jround((1 + z) / s * 32767); } p += n * 8; // (src/gfx/quats.js)
     memcpy(p, S.UV.p, (u32)n * 8); p += n * 8; memcpy(p, S.V.p, (u32)n * 4); p += n * 4; memcpy(p, S.E.p, (u32)n * 8); p += n * 8; memset(p, 0, (u32)n * 4); p += n * 4; memcpy(p, S.I.p, (u32)S.I.n * 2); return unit[tank] = g;
@@ -163,28 +173,28 @@ struct Stream {
   int roof(Answer* A, const double* a, int tank, double x, double z, bool rel_, int g, const Row<Late>* L) {
     const double* f[5]; fields(a, f); const int n = whole(f[0]); if (!n) return -1; const int u = unitOf(tank); const i32* l = lod[tank]; const double *b = f[3] + 2, w_[6] = {b[0] + x, b[1], b[2] + z, b[3] + x, b[4], b[5] + z}, at[8] = {x, z, b[0], b[1], b[2], b[3], b[4], b[5]}; u8* dm = 0; bool carved = false;
     if (L) for (int k = 0; k < L->n; k++) { const Late& e = L->p[k]; if (e.w != (tank ? W_TANK : W_BOX)) continue; if (!dm) { dm = (u8*)halloc((u32)n); memset(dm, 0, (u32)n); } for (int i = e.s; i < e.s + e.n && i < n; i++) dm[i] = (u8)e.v; if (e.v) carved = true; }
-    const int r = row(TK_FURN, u, l[0], l[1], -1, rel_, w_); { AtHome h; ctRoof(c, r, n, tank, carved, at); } bounds(A, r, f[4]); if (g >= 0 || l[2] != l[0]) { TwRow& R = c->near.R.p[r]; R.g = g; R.b = l[2] == l[0] ? 0 : l[2]; R.bn = l[2] == l[0] ? 0 : l[3]; c->near.look = 1; }
+    const int r = row(TK_FURN, u, l[0], l[1], -1, rel_, w_); { AtHome h; ctRoof(c, r, n, tank || rel_, carved, at); } /* (relief: drawn with holes, for the ironwork) */ bounds(A, r, f[4]); if (g >= 0 || l[2] != l[0]) { TwRow& R = c->near.R.p[r]; R.g = g; R.b = l[2] == l[0] ? 0 : l[2]; R.bn = l[2] == l[0] ? 0 : l[3]; c->near.look = 1; }
     Item i = {I_ROOF, r, 0, 0, 0, 0, A, {ref(f[1]), ref(f[2])}, dm, 0}; A->refs++; feedQ.push(i); if (g < 0) DRAW(near.vis(r, 1)); return r;
   }
   void furniture(Answer* A, const double* fw, int g, Row<i32>* L) { if (none(fw)) return; const double* f[4]; fields(fw, f); for (int k = 0; k < 2; k++) { const int r = roof(A, f[2 + k], k, f[0][1], f[1][1], false, g, &arr.late); if (r < 0) continue; count[N_BOXES + k] += c->D.p[r].nInst; if (L) L->push(r); } }
 
   // ---- relief: a cell's buildings kept by town.h, which says when it is made; what it is drawn as here
-  int relCell(double x, double z, const double* box, const double* D, int n) { if (!T->nRel) return -1; const int i = DRAW(near.relAdd(x, z, box, D, n)); while (rel.n <= i) rel.push(Rel()); rel.p[i] = {true, x, z, -1, -1, -1, 0, 0, {0, 0, 0, 0}}; return i; }
+  int relCell(double x, double z, const double* box, const double* D, int n) { if (!T->nRel) return -1; const int i = DRAW(near.relAdd(x, z, box, D, n)); while (rel.n <= i) rel.push(Rel()); rel.p[i] = {true, x, z, -1, -1, -1, -1, 0, 0, {0, 0, 0, 0}}; return i; }
   void relDrop(int i) {
-    Rel& r = rel.p[i]; DRAW(near.relRows(i, -1, -1)); if (r.sign >= 0) { if (sg) { AtHome h; snDrop(sg, r.sign); } r.sign = -1; } if (r.fe >= 0) { rowOff(r.fe); r.fe = -1; count[N_REL_FE] -= r.feN; } if (r.row < 0) return;
+    Rel& r = rel.p[i]; DRAW(near.relRows(i, -1, -1)); if (r.sign >= 0) { if (sg) { AtHome h; snDrop(sg, r.sign); } r.sign = -1; } if (r.fe >= 0) { rowOff(r.fe); r.fe = -1; } if (r.flights >= 0) { rowOff(r.flights); r.flights = -1; } count[N_REL_FE] -= r.feN; r.feN = 0; if (r.row < 0) return;
     massOff(c->D.p[r.row].mass); count[N_REL_MADE]--; count[N_REL_TRIS] -= r.re[3] / 3; count[N_REL_VERTS] -= r.n; for (int k = 0; k < 3; k++) count[N_REL_1 + k] -= (r.re[k + 1] - r.re[k]) / 3; r.row = -1;
   }
   void relForget(int i) { if (i < 0 || !rel.p[i].used) return; relDrop(i); DRAW(near.relOut(i)); rel.p[i].used = false; }
   int relPut(int i, const double* D, int nD, const double* a, Answer* A) {
-    relDrop(i); Rel& r = rel.p[i]; r.feN = 0; const double* f[13]; fields(a, f); const double* re = f[R_RE] + 2; const int n = whole(f[R_N]);
+    relDrop(i); Rel& r = rel.p[i]; const double* f[14]; fields(a, f); const double* re = f[R_RE] + 2; const int n = whole(f[R_N]);
     if (sg) { AtHome h; const int nb = re[3] > re[1] && (int)*f[R_SIGNS] == T_NUMS ? many(f[R_SIGNS]) : 0; double* d = (double*)halloc((u32)(nD + nb) * 8 + 8); memcpy(d, D, (u32)nD * 8); if (nb) memcpy(d + nD, f[R_SIGNS] + 2, (u32)nb * 8); r.sign = snAsk(sg, r.x, r.z, d, nD, nb / Signs::BOARD, so); }
-    if (!none(f[R_FE])) { r.fe = roof(A, f[R_FE], 0, r.x, r.z, true, -1, 0); if (r.fe >= 0) count[N_REL_FE] += r.feN = c->D.p[r.fe].nInst; }
+    if (!none(f[R_FE])) { r.fe = roof(A, f[R_FE], 0, r.x, r.z, true, -1, 0); if (r.fe >= 0) count[N_REL_FE] += r.feN = c->D.p[r.fe].nInst; } if (!none(f[R_FLIGHTS])) { r.flights = roof(A, f[R_FLIGHTS], 2, r.x, r.z, true, -1, 0); if (r.flights >= 0) { const int k = c->D.p[r.flights].nInst; r.feN += k; count[N_REL_FE] += k; } }
     if (n && re[3]) {
       const double* b = f[R_BOX] + 2; double w_[6]; inWorld(b, r.x, r.z, w_); const int g = mesh(A, n, f[R_A], ref(f[R_IDX]), {0, 0, 0, 0}, yes(f[R_CUT]), b, r.x, r.z); r.row = row(TK_LOW, g, 0, (int)re[3], whole(f[R_NP]), true, w_); if (none(f[R_OCCL])) DRAW(bounds(r.row, b, 1)); else bounds(A, r.row, f[R_OCCL]); DRAW(near.vis(r.row, 1)); memcpy(r.re, re, 32); r.n = n;
       const double* e = f[R_AT] + 2; int at = 0, k = 0; for (int j = 0; j < many(f[R_AT]); j += 3) { for (; k < (int)e[j]; k++) at += Town::len(D + at); copyOf((int)D[at + RD_o], g, (int)e[j + 1], (int)e[j + 2]); }
       count[N_REL_MADE]++; count[N_REL_TRIS] += re[3] / 3; count[N_REL_VERTS] += n; for (k = 0; k < 3; k++) count[N_REL_1 + k] += (re[k + 1] - re[k]) / 3;
     }
-    DRAW(near.relRows(i, r.row, r.fe)); return n + r.feN * 24;
+    DRAW(near.relRows(i, r.row, r.fe, r.flights)); return n + r.feN * 24;
   }
 
   // ---- what a build brought: a low tile's or a tall group's, a step at a time, the first asked for first

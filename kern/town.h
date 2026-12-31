@@ -25,7 +25,7 @@ struct TwGroup { double x, z; i32 lv[3], row, fa, c0, nc, from, cb, cn, hz; u8 o
 struct TwCell { i32 near, far; u8 isFar, inSet; i32 foot; double key; }; // (key: its number, if its near list lacks ground floors that its low tile draws, else -1; foot: that tile's row: without it the cell is drawn far)
 struct TwTile { double x, z; u8 in; };
 struct TwSq { double box[6]; u8 want, sent, made; };
-struct TwRel { u8 used, busy, sent, made; i32 job, nb, len, ns, rm, fe; double x, z, d, box[6]; double* D; i16* sq; TwSq* S; }; // (job: the one under way; sq: each building's square, -1 none; rm, fe: its rows)
+struct TwRel { u8 used, busy, sent, made; i32 job, nb, len, ns, rm, fe, fl; double x, z, d, box[6]; double* D; i16* sq; TwSq* S; }; // (job: the one under way; sq: each building's square, -1 none; rm, fe: its rows)
 struct TwDue { double d; i32 k; };
 struct Town {
   double levelD[3], furnD, groupR, furnFar, lowR, tileR, relD[3], farD, x, y, z, px, pz; i32 nRel, casts, farSet, look, planned, jobs, head; // (nRel: relief's levels; casts: it casts shadows on this tier)
@@ -87,7 +87,7 @@ struct Town {
   // ---- the relief
   static int len(const double* d) { return RD_H + 3 * (int)d[RD_n] + 7 * (int)d[RD_tanks]; }
   int relAdd(double X, double Z, const double* box, const double* D, int n) {
-    int i; if (spareRel.n) i = spareRel.p[--spareRel.n]; else { i = L.n; L.push(TwRel()); } TwRel& c = L.p[i]; memset(&c, 0, sizeof c); c.used = 1; c.rm = c.fe = -1; c.x = X; c.z = Z; memcpy(c.box, box, 48); c.len = n; c.D = (double*)halloc(n * 8 + 8); memcpy(c.D, D, n * 8);
+    int i; if (spareRel.n) i = spareRel.p[--spareRel.n]; else { i = L.n; L.push(TwRel()); } TwRel& c = L.p[i]; memset(&c, 0, sizeof c); c.used = 1; c.rm = c.fe = c.fl = -1; c.x = X; c.z = Z; memcpy(c.box, box, 48); c.len = n; c.D = (double*)halloc(n * 8 + 8); memcpy(c.D, D, n * 8);
     for (int a = 0; a < n; a += len(c.D + a)) c.nb++;
     c.sq = (i16*)halloc(c.nb * 2 + 2); if (nRel > 1) squares(c); look = 1; return i;
   }
@@ -107,7 +107,7 @@ struct Town {
   void relief() {
     q.n = head = 0;
     for (int i = 0; i < L.n; i++) {
-      TwRel& c = L.p[i]; if (!c.used) continue; const double d = c.d = gap(c.box); cast(c.rm, casts && d < REL_CAST); cast(c.fe, casts && d < REL_CAST);
+      TwRel& c = L.p[i]; if (!c.used) continue; const double d = c.d = gap(c.box); cast(c.rm, casts && d < REL_CAST); cast(c.fe, casts && d < REL_CAST); cast(c.fl, casts && d < REL_CAST);
       if (!within(1, d, c.busy || c.made)) { if (c.made) drops.push(i); c.made = c.busy = c.sent = 0; for (int k = 0; k < c.ns; k++) c.S[k].sent = c.S[k].made = 0; continue; }
       const bool in = within(2, d, true); for (int k = 0; k < c.ns; k++) { TwSq& s = c.S[k]; const int had = c.busy ? s.sent : s.made; const double e = in ? gap(s.box) : 0; s.want = !in ? 1 : within(3, e, had >= 3) ? 3 : within(2, e, had >= 2) ? 2 : 1; }
       if (differs(c)) q.push({d, i});
@@ -130,7 +130,7 @@ struct Town {
   }
   // one of them back: whether it's still to be put in; no: given up, to be made again
   int back(int i, int j, int ok) { if (i >= L.n) return 0; TwRel& c = L.p[i]; if (!c.used || !c.busy || c.job != j) return 0; c.busy = 0; if (!ok) { look = 1; return 0; } c.made = 1; for (int k = 0; k < c.ns; k++) c.S[k].made = c.S[k].sent; return 1; }
-  void relRows(int i, int rm, int fe) { TwRel& c = L.p[i]; c.rm = rm; c.fe = fe; cast(rm, casts && c.d < REL_CAST); cast(fe, casts && c.d < REL_CAST); }
+  void relRows(int i, int rm, int fe, int fl = -1) { TwRel& c = L.p[i]; c.rm = rm; c.fe = fe; c.fl = fl; cast(fl, casts && c.d < REL_CAST); cast(rm, casts && c.d < REL_CAST); cast(fe, casts && c.d < REL_CAST); }
 
   void end() {
     for (int i = 0; i < L.n; i++) relOut(i); void* P[] = {R.p, spare.p, dirty.p, spareRel.p, G.p, C.p, T.p, L.p, want.p, q.p, sets.p, froms.p, drops.p, wants.p, outs.p, job.p}; for (void* p : P) hfree(p);
