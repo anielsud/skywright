@@ -14,13 +14,13 @@ import { instance } from '../../src/kernMod.js';
 import { FITS_V, LOW, TALL, hashBytes } from '../../src/cityFits.js';
 import { pack } from './pieces.mjs';
 
-export const COLS = ['mask', 'g', 'cut', 'over', 'cap', 'floor', 'base', 'walls', 'box', 'walk', 'look'], BAKE_V = 4, SIDE = 400, IN = 0.1; // (a building is of the square the middle of its box is in, as the bake has it; m: nearer the edge than this, either's)
+export const COLS = ['mask', 'g', 'cut', 'over', 'cap', 'floor', 'base', 'walls', 'box', 'walk', 'look', 'shop'], BAKE_V = 4, SIDE = 400, IN = 0.1; // (a building is of the square the middle of its box is in, as the bake has it; m: nearer the edge than this, either's)
 export const fnv = (b) => { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return (h >>> 0).toString(16).padStart(8, '0'); };
 const json = (b, at, n) => { try { return JSON.parse(b.subarray(at, at + n)); } catch { return null; } };
 // the bake's file: its header and where its columns lie; city: the unzipped city.bin it must be of
 export function openFits(raw, city) {
   const hl = raw.length > 4 ? raw.readUInt32LE(0) : 0, H = hl && hl < raw.length ? json(raw, 4, hl) : null; if (H?.v !== BAKE_V) throw new Error(H ? `format ${H.v}, not ${BAKE_V}` : 'not a file of fitted buildings'); const h = fnv(city); if (String(H.city) !== h) throw new Error(`made for city.bin ${H.city}, this one is ${h}`);
-  let at = 4 + hl; H.col = COLS.map((c) => { const a = at, n = H.cols[c] ?? (c === 'look' ? 0 : -1); /* (looks.mjs adds those) */ if (!(n >= 0)) throw new Error(`no column ${c}`); at += n; return [a, n]; }); if (at !== raw.length) throw new Error(`${raw.length} bytes, not ${at}`); return H;
+  let at = 4 + hl; H.col = COLS.map((c) => { const a = at, n = H.cols[c] ?? (c === 'look' || c === 'shop' ? 0 : -1); /* (looks.mjs and shops.mjs add those) */ if (!(n >= 0)) throw new Error(`no column ${c}`); at += n; return [a, n]; }); if (at !== raw.length) throw new Error(`${raw.length} bytes, not ${at}`); return H;
 }
 // -> buildings.gz's bytes before they are packed, and where its pieces start; squares: [a, c, a, c ...]
 export function fitsFile(raw, city, squares) {

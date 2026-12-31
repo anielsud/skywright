@@ -177,7 +177,7 @@ struct Stream {
   void relForget(int i) { if (i < 0 || !rel.p[i].used) return; relDrop(i); DRAW(near.relOut(i)); rel.p[i].used = false; }
   int relPut(int i, const double* D, int nD, const double* a, Answer* A) {
     relDrop(i); Rel& r = rel.p[i]; r.feN = 0; const double* f[13]; fields(a, f); const double* re = f[R_RE] + 2; const int n = whole(f[R_N]);
-    if (sg) { AtHome h; const int nb = re[3] > re[1] && (int)*f[R_SIGNS] == T_NUMS ? many(f[R_SIGNS]) : 0; double* d = (double*)halloc((u32)(nD + nb) * 8 + 8); memcpy(d, D, (u32)nD * 8); if (nb) memcpy(d + nD, f[R_SIGNS] + 2, (u32)nb * 8); r.sign = snAsk(sg, r.x, r.z, d, nD, nb / 9, so); }
+    if (sg) { AtHome h; const int nb = re[3] > re[1] && (int)*f[R_SIGNS] == T_NUMS ? many(f[R_SIGNS]) : 0; double* d = (double*)halloc((u32)(nD + nb) * 8 + 8); memcpy(d, D, (u32)nD * 8); if (nb) memcpy(d + nD, f[R_SIGNS] + 2, (u32)nb * 8); r.sign = snAsk(sg, r.x, r.z, d, nD, nb / Signs::BOARD, so); }
     if (!none(f[R_FE])) { r.fe = roof(A, f[R_FE], 0, r.x, r.z, true, -1, 0); if (r.fe >= 0) count[N_REL_FE] += r.feN = c->D.p[r.fe].nInst; }
     if (n && re[3]) {
       const double* b = f[R_BOX] + 2; double w_[6]; inWorld(b, r.x, r.z, w_); const int g = mesh(A, n, f[R_A], ref(f[R_IDX]), {0, 0, 0, 0}, yes(f[R_CUT]), b, r.x, r.z); r.row = row(TK_LOW, g, 0, (int)re[3], whole(f[R_NP]), true, w_); if (none(f[R_OCCL])) DRAW(bounds(r.row, b, 1)); else bounds(A, r.row, f[R_OCCL]); DRAW(near.vis(r.row, 1)); memcpy(r.re, re, 32); r.n = n;

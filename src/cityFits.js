@@ -18,7 +18,7 @@ export function hashBytes(u8, h = 0x811c9dc5) {
   return ((h ^ u8.byteLength) >>> 0).toString(16).padStart(8, '0');
 }
 
-export const FITS_V = 5, LOW = 1, TALL = 2;
+export const FITS_V = 6, LOW = 1, TALL = 2;
 export class CityFits {
   constructor(z, at = 'buildings.gz') {
     this.name = at; const P = (this.P = Pieces.of(z)); if (!P) this.bad('not a packed file of buildings'); P.need(0, 8); const B = P.out, tag = String.fromCharCode(...B.subarray(0, 4)); if (tag !== 'SKBF') this.bad(`not a file of buildings (${tag})`);

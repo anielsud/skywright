@@ -29,7 +29,7 @@ export const facOpts = (D) => { const out = []; for (let k = 0; k < D.length; k 
 
 // a building's relief descriptor in a flat list of them (kern/cityRelief.h D_*): its header, its corners, which walls face a
 // street, its water towers. What the page asks of one (signs.js, realCity.js relSubs) read where it lies
-const D_o = 0, D_ck = 1, D_n = 2, D_tanks = 3, D_hasStreet = 4, D_hasF2 = 5, D_yFloor = 6, D_eave = 7, D_wTop = 8, D_raised = 13, DH = 32;
+const D_o = 0, D_ck = 1, D_n = 2, D_tanks = 3, D_hasStreet = 4, D_hasF2 = 5, D_yFloor = 6, D_eave = 7, D_wTop = 8, D_raised = 13, DH = 37;
 class ReliefAt {
   constructor(F, a) { this.F = F; this.at = a; this.len = DH + 3 * F[a + D_n] + 7 * F[a + D_tanks]; }
   get o() { return this.F[this.at + D_o]; } get ck() { return this.F[this.at + D_ck]; } get F2() { return !!this.F[this.at + D_hasF2]; } get raised() { return !!this.F[this.at + D_raised]; }
