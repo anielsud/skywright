@@ -17,9 +17,10 @@ static int skinOf(const Wreck&, int k, Skin& s) {
   return w && w[0] == Solids::STR && w[1] == 0 ? K_TANK : K_PLAIN; // (its first name: a water tower)
 }
 // its vertices: v 0 whole, a row of the damage table, 255 gone
+static void villageSuffer(const Village* V, int k, int v); // (placeTowns.h)
 static void paint(const Wreck& K, const House& B, int v) {
   const Solids* S = HITS.town; const Stand* t = S && B.k < S->s.n && S->s.p[B.k].on && S->s.p[B.k].dk == B.dk ? S->s.p + B.k : 0;
-  if (HITS.places) { if (K.homes && t) { const vil::Rec& R = HITS.places->recs.p[B.k]; if (R.n) K.homes->flag(K.homes->whose.p[R.chunk], (int)R.first, (int)R.n, v); } return; }
+  if (HITS.places) { if (K.homes && t) villageSuffer(HITS.places, B.k, v); return; }
   if (!K.city) return; if (const double* r = t ? S->says(*t, looks::RNG) : 0) {
     const Reply& T = S->told.p[t->tape]; int n = (int)r[1]; r += 2; // (a list of three: who wrote them, the first, how many)
     while (n--) { double w; int a, m; if (*r == Solids::NUMS) { w = r[2]; a = (int)r[3]; m = (int)r[4]; } else { const int q = (int)r[3]; w = q == 1 ? -1 : q == 2 || q == 4 ? -2 : -3; a = (int)r[5]; m = (int)r[7]; } if (m) K.city->flag(T.name, w, a, m, v); r = Solids::past(r, T.wide); } // (by name: M, a box, a tank)

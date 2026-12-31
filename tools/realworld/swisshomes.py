@@ -11,7 +11,8 @@ homes.bin: 'SKH1', u32 how many houses, u32 how many faces, u32 how many corners
 face, u16 roofs, u16 walls, u8 x 3 its roof's colour (as swisstopo's photograph has it), u8 1 if a garden's edge comes after its walls, at y 0; a face: u8 how many corners, u8 what (0 roof, 1 wall, 2 garden), u16 0; a corner: i16 x, y, z, cm x 2, from the house's middle and ground. Roofs run anticlockwise from above, walls from outside."""
 import gzip, json, math, os, pickle, struct, sys, numpy as np
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from multiprocessing import get_context
 from shapely import STRtree, make_valid, contains_xy, points, distance
 from shapely.geometry import Polygon, MultiPolygon, LineString
 from shapely.ops import unary_union
@@ -99,10 +100,21 @@ def trim(roof, wall, Z):
             q = np.array((p if p.exterior.is_ccw else p.reverse()).exterior.coords)[:-1]; out.append(np.c_[q[:, 0], (q[:, 0] - r[0, 0]) * k[0] + (q[:, 1] - r[0, 2]) * k[1] + k[2], q[:, 1]])
     in_ = [distance(points(w[:, 0].mean(), w[:, 2].mean()), Z) < .05 for w in wall]
     return out, [w for w, i in zip(wall, in_) if i], int(cut or not all(in_))
+# a floor's outline; and all of one footprint's house (W: what main has read, there in every process begun after it)
+W = {}
+def floor(k): t = [Polygon(np.array(f)[:, [0, 2]]) for f in W['H'][k]['floor']]; return unary_union([make_valid(p).buffer(.02) for p in t if p.area > .01]) if t else Polygon()
+def made(j):
+    H, F, P, ks = W['H'], W['F'], W['P'], W['of'][j]
+    if unary_union([F[k] for k in ks]).intersection(P[j]).area < COVER * P[j].area: return 'footprint not covered'
+    roof = planes(sum((list(H[k]['roof']) for k in ks), []), 0); wall = planes(sum((list(H[k]['wall']) for k in ks), []), 1)
+    roof, wall, cut = trim(roof, wall, P[j].buffer(REACH, join_style='mitre'))
+    if not roof or not wall: return 'nothing left'
+    more = ends(roof, wall); wall += more; c = np.concatenate(roof + wall); x, z = (c[:, 0].min() + c[:, 0].max()) / 2, (c[:, 2].min() + c[:, 2].max()) / 2; y = min(np.concatenate([np.array(t) for k in ks for t in H[k]['floor']])[:, 1])
+    return roof, wall, len(more), cut, x, y, z, garden(j, (x, z), P, W['tree'], P, W['wet'], W['wtree'])
+def many(f, L):
+    with ProcessPoolExecutor(6, mp_context=get_context('fork')) as ex: return list(ex.map(f, L, chunksize=64))
 def main():
-    id_, src = sys.argv[1:3]; PL = {**PT.B.LOCS[id_], 'id': id_}; B = json.load(open(f'{ROOT}/assets/real/{id_}/osm.json'))['buildings']; H = pickle.load(open(src, 'rb')); F = []
-    for h in H:
-        t = [Polygon(np.array(f)[:, [0, 2]]) for f in h['floor']]; F.append(unary_union([make_valid(p).buffer(.02) for p in t if p.area > .01]) if t else Polygon())
+    id_, src = sys.argv[1:3]; PL = {**PT.B.LOCS[id_], 'id': id_}; B = json.load(open(f'{ROOT}/assets/real/{id_}/osm.json'))['buildings']; H = pickle.load(open(src, 'rb')); W['H'] = H; F = many(floor, range(len(H)))
     at = np.array([(np.mean(b[6][::2]), np.mean(b[6][1::2])) for b in B]); lo = np.min([f.bounds[:2] for f in F if f.area], 0) - 80; hi = np.max([f.bounds[2:] for f in F if f.area], 0) + 80
     I = [i for i in np.nonzero(((at > lo) & (at < hi)).all(1))[0] if len(B[i][6]) >= 6]; P = [make_valid(Polygon(np.reshape(B[i][6], (-1, 2)))) for i in I]; tree = STRtree(P); of = {}; none = Counter()
     for k, (h, f) in enumerate(zip(H, F)):
@@ -112,14 +124,10 @@ def main():
         of.setdefault(best[1], []).append(k)
     O = json.load(open(f'{ROOT}/assets/real/{id_}/osm.json')); line = lambda q: LineString(np.reshape(q, (-1, 2))); wet = [line(r[2]).buffer(4.5) for r in O['rails'] if len(r[2]) >= 4] + [line(r[1:]).buffer(r[0] / 2 + 2.5) for r in O['streams'] if len(r) >= 5] + [make_valid(Polygon(np.reshape(r[1], (-1, 2)))).buffer(3) for r in O['lakes'] if len(r[1]) >= 6]; wtree = STRtree(wet)
     heads, faces, corners, tops, yards, sizes = [], [], [], [], [], Counter(); nf = filled = trimmed = 0
-    for j in sorted(of, key=lambda j: I[j]):
-        ks = of[j]
-        if unary_union([F[k] for k in ks]).intersection(P[j]).area < COVER * P[j].area: none['footprint not covered'] += 1; continue
-        roof = planes(sum((list(H[k]['roof']) for k in ks), []), 0); wall = planes(sum((list(H[k]['wall']) for k in ks), []), 1)
-        roof, wall, cut = trim(roof, wall, P[j].buffer(REACH, join_style='mitre')); trimmed += cut
-        if not roof or not wall: none['nothing left'] += 1; continue
-        more = ends(roof, wall); filled += len(more); wall += more; c = np.concatenate(roof + wall); x, z = (c[:, 0].min() + c[:, 0].max()) / 2, (c[:, 2].min() + c[:, 2].max()) / 2; y = min(np.concatenate([np.array(t) for k in ks for t in H[k]['floor']])[:, 1])
-        heads.append((I[j], x, z, y, nf, len(roof), len(wall))); tops.append(roof); g = garden(j, (x, z), P, tree, P, wet, wtree); yards.append(g is not None)
+    W.update(F=F, P=P, of=of, tree=tree, wet=wet, wtree=wtree); js = sorted(of, key=lambda j: I[j])
+    for j, q in zip(js, many(made, js)):
+        if isinstance(q, str): none[q] += 1; continue
+        roof, wall, more, cut, x, y, z, g = q; trimmed += cut; filled += more; heads.append((I[j], x, z, y, nf, len(roof), len(wall))); tops.append(roof); yards.append(g is not None)
         for w, L in ((0, roof), (1, wall), (2, [] if g is None else [np.stack([g[:, 0], np.full(len(g), y), g[:, 1]], 1)])):
             for f in L: faces.append((len(f), w)); corners.append(np.round((f - [x, y, z]) / Q)); nf += 1; sizes[(w, min(len(f), 9))] += 1
     with ThreadPoolExecutor(6) as ex: C = list(ex.map(lambda f: colour(PL, f), tops))

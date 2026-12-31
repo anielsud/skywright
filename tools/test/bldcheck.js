@@ -221,14 +221,14 @@ async function rules(c) {
   if (c.loc === 'lauterbrunnen') {
     const flat = ents.filter((e) => e.roof === 0 && e.kind !== 4).length;
     out.push({ name: `${c.id}: flat roofs on industrial buildings only`, ok: !flat, why: `${flat} non-industrial buildings with flat roofs (of ${count((e) => e.roof === 0)} flat)` });
-    const tiered = count((e) => has(e, new Set([TIER.CHALET]))), wood = count((e) => has(e, FLOWERS)), bal = count((e) => has(e, new Set([C.RAIL_WOOD])));
-    out.push({ name: `${c.id}: chalets on a masonry ground floor, with balconies`, ok: tiered > 2000 && tiered > wood * 0.5 && bal > 500, why: `${tiered} of ${wood} chalets on masonry, ${bal} balconies` });
+    /* (what follows is of those nobody surveyed, one in nine: the surveyed are light ones here, and what they get near by is the suite citydraw's) */ const old = ents.filter((e) => !e.real), tiered = old.filter((e) => has(e, new Set([TIER.CHALET]))).length, wood = old.filter((e) => has(e, FLOWERS)).length, bal = old.filter((e) => has(e, new Set([C.RAIL_WOOD]))).length;
+    out.push({ name: `${c.id}: chalets on a masonry ground floor, with balconies`, ok: tiered > 500 && tiered > wood * 0.5 && bal > 150, why: `${tiered} of ${wood} chalets on masonry, ${bal} balconies` });
     // ground floors (facade programs): doors on the walls facing a street, the plinths, the towns' shop fronts
     const prog = (pred) => count((e) => [...cellsOf(e).keys()].some((k) => { const f = facadeSpec(k); return f && pred(f); }));
     const doors = prog((f) => f.door >= 0), plinths = prog((f) => f.ground === C.STONE || f.ground === C.CONCRETE), shops = prog((f) => f.ground === C.SHOPFRONT), chDoor = prog((f) => f.door === C.MASONRY_DOOR);
     // chalet roofs: low (about 23 degrees, rise / half span 0.4-0.47), the gable's overhang wide; on a slope the ridge
     // runs down it (the gable to the valley); some roofs weighted with stones
-    const chal = ents.filter((e) => e.chalet && (e.roof === 1 || e.roof === 5)), steepC = chal.filter((e) => e.pitch > 0.48 && !e.tagged).length;
+    const chal = ents.filter((e) => e.chalet && !e.real && /* (a surveyed one has the roof it has) */ (e.roof === 1 || e.roof === 5)), steepC = chal.filter((e) => e.pitch > 0.48 && !e.tagged).length;
     let slope = 0, down = 0;
     for (const e of chal) {
       if (e.ob.hl > e.ob.hw * 1.7 && e.ob.hw > e.ob.hl * 0) { /* (long barns keep the ridge on the long axis) */ }
@@ -237,10 +237,10 @@ async function rules(c) {
       if (Math.hypot(gu, gn) < 0.12 || Math.max(e.ob.hl, e.ob.hw) > Math.min(e.ob.hl, e.ob.hw) * 1.6) continue;
       slope++; if (Math.abs(gu) >= Math.abs(gn)) down++;
     }
-    out.push({ name: `${c.id}: chalet roofs low, gables to the valley on slopes`, ok: chal.length > 2000 && steepC <= chal.length * 0.01 && slope > 300 && down >= slope * 0.85, why: `${chal.length} chalet gables, ${steepC} steeper than 0.48; on slopes ${down} of ${slope} with the ridge down the slope` });
+    out.push({ name: `${c.id}: chalet roofs low, gables to the valley on slopes`, ok: chal.length > 800 && steepC <= chal.length * 0.01 && slope > 300 && down >= slope * 0.85, why: `${chal.length} chalet gables, ${steepC} steeper than 0.48; on slopes ${down} of ${slope} with the ridge down the slope` });
     const wide = chal.filter((e) => e.roof === 1 && e.overMax > 1.9).length, stones = count((e) => e.stones && has(e, new Set([C.ROOF_STONES])));
-    out.push({ name: `${c.id}: chalets' wide gable eaves, roofs weighted with stones`, ok: wide > 1000 && stones > 200, why: `${wide} chalets with eaves over 1.9 m at the corner, ${stones} stone roofs` });
-    out.push({ name: `${c.id}: doors on the street, plinths, shop fronts in the towns`, ok: doors > 3000 && chDoor > 500 && plinths > 10000 && shops > 50, why: `${doors} buildings with a door on a street (${chDoor} chalets), ${plinths} on a plinth, ${shops} with shop fronts` });
+    out.push({ name: `${c.id}: chalets' wide gable eaves, roofs weighted with stones`, ok: wide > 400 && stones > 100, why: `${wide} chalets with eaves over 1.9 m at the corner, ${stones} stone roofs` });
+    out.push({ name: `${c.id}: doors on the street, plinths, shop fronts in the towns`, ok: doors > 200 && chDoor > 80 && plinths > 800 && shops > 5, why: `${doors} buildings with a door on a street (${chDoor} chalets), ${plinths} on a plinth, ${shops} with shop fronts` });
   }
   if (c.loc === 'islands') {
     const houses = ents.filter((e) => (e.kind === 0 || e.kind === 7) && !e.wet && !e.tagged), tall = houses.filter((e) => e.walls > 3.7).length, ver = houses.filter((e) => e.porch).length;
