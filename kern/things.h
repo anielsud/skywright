@@ -12,6 +12,7 @@
 #include "build/coats.h"
 #include "airfield.h"
 #include "movers.h"
+#include "trainsDraw.h"
 namespace game {
 struct Par { i8 at, n; i16 pid; };
 struct Wears { int m, n; Par par[7]; int pics; i16 pic[6]; int state; bool alone; }; // (a skin's material; its parameters: where in the row, how many numbers; its pictures; its state: 1 all of it, 2 only how far it's pushed back; alone: an instance each, as a set of records is an instance's)
@@ -40,7 +41,7 @@ struct Item { i32 kind, form, ver, want; u32 mesh, d; Many many; i32 own; float 
 // a frame, from the page: whether the layer shows, the clock, the camera (its place, how much nearer its field of view brings things, a pixel's size a metre off, its projection x its view); the wind; the light on a vehicle
 // (build/coats.h light); what it is of (Street, Lights, Movers); a rig's lamps: which are lit (0: as they were), their numbers; all: nothing left for a later frame
 struct Now { double on, t, eye[3], wide, pix, wind[3], sun[4], dark, flash[2], pv[16], cam, of, lampOn, lampU[5], all; };
-enum { FIXED, PAPI, RABBIT, RADAR, SOCK, BEACON, AREA, CARS, SIGNALS, BIRDS, BOATS_, RIG, SPANS, SIGNS_, FURN, DEBRIS }; // (thingsK.js)
+enum { FIXED, PAPI, RABBIT, RADAR, SOCK, BEACON, AREA, CARS, SIGNALS, BIRDS, BOATS_, RIG, SPANS, SIGNS_, FURN, DEBRIS, TRAINS }; // (thingsK.js)
 
 struct Things : build::Coats {
   i32 what, which, tick, nBank, runs, nLit, rows, across; Row<i32> skins; Row<Worn> worn; Row<Item> items; float *now, *was, *lit; Row<build::Coat> coats; Row<build::Livery> schemes; Row<i32> spare; Row<Span> spans; Row<Group> groups; Row<Fallen> tops; double reach[8]; i32 nReach; Field F, F2; float blink[2][3]; const double* away; double wasAway; float* stood; /* (which of its rows are gone, a bit each, as last sent; all of them: rowsOf) */ // (blink: the beacon's colours; which: a rig's number; runs: the run of points drawn, or how often the boats had been placed when their table was sent; lit, nLit: the cars' lamps as last sent)
@@ -177,7 +178,7 @@ struct Things : build::Coats {
       const int form = what == AREA ? F.forms(eye, f.wide) : 0, form2 = what == AREA && F2.area.on ? F2.forms(eye, f.wide) : 0; for (int i = 0; i < items.n; i++) { Item& t = items.p[i]; bool v = on && seen(i) && (what != AREA || t.form & (t.port == 2 ? form2 : form)); Field& F = t.port == 2 ? F2 : this->F;
         if (v && t.port && what == RADAR) F.turn(f.t, eye, f.wide, t.home); if (v && t.port && what == SOCK) F.blow({f.wind[0], f.wind[1], f.wind[2]}, eye, f.wide, t.home); if (v && what == PAPI) run(t, F.glide(eye), 4); if (v && what == RABBIT) { const int k = Field::run(f.t, rows); if (k < rows) run(t, k, t.across); else v = false; } stand(t, v); }
       if (on && (what == SOCK || form & AS_PARKED || (what == FIXED && coats.n))) lights(f); end(); return; }
-    if (what >= SPANS) { if (what == SPANS) levels(on, eye); else if (what == SIGNS_) signs(*(Signs*)(uptr)f.of, on, f); else if (what == FURN) { const Crowd* C = (const Crowd*)(uptr)f.of; for (int k = 0; k < items.n && k < 3; k++) { Out o = {}; if (C) { const Tile& t = C->furn[k]; o.R = (float*)(uptr)t.at; o.n = (i32)t.n; o.ver = (i32)t.ver; memcpy(o.b, t.box, 48); } stock(items.p[k], o, on && C); } } else debris((Wreck*)(uptr)f.of, on); end(); return; }
+    if (what >= SPANS) { if (what == SPANS) levels(on, eye); else if (what == SIGNS_) signs(*(Signs*)(uptr)f.of, on, f); else if (what == FURN) { const Crowd* C = (const Crowd*)(uptr)f.of; for (int k = 0; k < items.n && k < 3; k++) { Out o = {}; if (C) { const Tile& t = C->furn[k]; o.R = (float*)(uptr)t.at; o.n = (i32)t.n; o.ver = (i32)t.ver; memcpy(o.b, t.box, 48); } stock(items.p[k], o, on && C); } } else if (what == TRAINS) { trains::Rolling* R = f.of ? ((Street*)(uptr)f.of)->rolling : 0; if (on && R) { double P[24]; planes(f.pv, P); R->night = ((Street*)(uptr)f.of)->night; R->draw(((Street*)(uptr)f.of)->clock, {f.eye[0], f.eye[1], f.eye[2]}, f.wide, f.cam ? P : 0); } for (int i = 0; i < items.n; i++) stock(items.p[i], R ? R->o[i] : Out{}, on && R); } else debris((Wreck*)(uptr)f.of, on); end(); return; }
     if (what == CARS) cars(*(Street*)(uptr)f.of, on, f); else if (what == SIGNALS) { Lights& L = *(Lights*)(uptr)f.of; for (int i = 0; i < items.n; i++) stock(items.p[i], L.o[i], on); }
     else if (what == BIRDS) stock(items.p[0], ((Street*)(uptr)f.of)->birds, on); else if (what == BOATS_) boats(*(Movers*)(uptr)f.of, on, f); else rig(((Movers*)(uptr)f.of)->R[which], on, f);
     end();

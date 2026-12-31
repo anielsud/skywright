@@ -30,7 +30,7 @@ function seconds(name) {
 
 // ---- a speaker, with recordings of its own (each a hiss, or for a loop a hum: Node can't open the real ones), and what was said to it written down
 const RATE = 48000, TO = { row: 0, shot: 1, burst: 2, tone: 3, sweep: 4, start: 10, stop: 11, boom: 12, far: 13, mix: 20, quiet: 21, flight: 22, over: 23 };
-const AT = { lp: 9, air: 12, beds: 44, eng: 88, shore: 816, world: 821, near: 1029 }, ROW = 52, BEDS = ['wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop', 'skid_tar', 'skid_loose', 'scrape', 'buffet', 'flap', 'water_fast', 'amb_city_high'];
+const AT = { lp: 9, air: 12, beds: 44, eng: 88, shore: 816, world: 821, near: 1059 }, ROW = 52, BEDS = ['wind_ext', 'wind_cockpit', 'roll_runway', 'roll_grass', 'roll_dirt', 'roll_snow', 'water_taxi', 'float_slap', 'rain', 'amb_sea', 'amb_lake', 'amb_night', 'amb_day', 'fire_loop', 'rattle_loop', 'skid_tar', 'skid_loose', 'scrape', 'buffet', 'flap', 'water_fast', 'amb_city_high'];
 let MODULE = null;
 export class Speaker {
   constructor() {
@@ -47,7 +47,7 @@ const rms = (x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length), dB = 
 // what a message is about, by name
 function namesOf(m) {
   if (m[0] === TO.shot || m[0] === TO.far) return [NAMES[m[1]]]; if (m[0] !== TO.row) return [Object.keys(TO).find((k) => TO[k] === m[0]) || `kind ${m[0]}`];
-  const x = m.slice(1), out = BEDS.filter((_, i) => x[AT.beds + 2 * i] > 0); VOICES.forEach((v, k) => { const r = x.slice(AT.eng + k * ROW, AT.eng + (k + 1) * ROW); if (r[0] && r[27] > 0) out.push(v); }); for (let k = 0; k < 12; k++) if (x[AT.world + k * 15 + 1]) out.push(CLIPS[x[AT.world + k * 15 + 2]]); return out;
+  const x = m.slice(1), out = BEDS.filter((_, i) => x[AT.beds + 2 * i] > 0); VOICES.forEach((v, k) => { const r = x.slice(AT.eng + k * ROW, AT.eng + (k + 1) * ROW); if (r[0] && r[27] > 0) out.push(v); }); for (let k = 0; k < 14; k++) if (x[AT.world + k * 15 + 1]) out.push(CLIPS[x[AT.world + k * 15 + 2]]); return out;
 }
 const Q = (m) => m.map((x) => (Number.isNaN(x) ? 'n' : Math.round(x * 1e5) / 1e5)).join();
 // the page's audio with that for its speaker, allowed to play
@@ -186,7 +186,7 @@ export async function runCase(c, { presets }) {
     const sounds = {}, A = await hear(tape, 0, { sounds }), said = A.flat(); ok('what it is made into is whole, and heard', !sounds.bad && sounds.loud > 0.003, sounds.bad || `the loudest frame ${sounds.loud?.toFixed(4)}, ${said.length} messages`);
     const heard = [...new Set(said.flatMap(namesOf))].join(' '), missing = r.must.filter((m) => !heard.includes(m));
     ok('it was heard to do what it is for', !missing.length, missing.length ? `not heard: ${missing.join(', ')}; heard ${heard}` : '');
-    const rows = said.filter((m) => m[0] === TO.row), odd = rows.filter((m) => m.length !== 1034); ok('every frame’s row is as long as the speaker’s (it takes no other)', rows.length > 20 && !odd.length, `${rows.length} rows, ${odd.length} odd, ${odd[0]?.length}`);
+    const rows = said.filter((m) => m[0] === TO.row), odd = rows.filter((m) => m.length !== 1064); ok('every frame’s row is as long as the speaker’s (it takes no other)', rows.length > 20 && !odd.length, `${rows.length} rows, ${odd.length} odd, ${odd[0]?.length}`);
     ok('its one-shots are finite', oneShots(said).every((m) => m[0] === TO.boom || m[0] === TO.far || m.every(Number.isFinite)), oneShots(said).find((m) => m[0] !== TO.boom && !m.every(Number.isFinite)));
   } finally { tape.T.dispose(); }
   return out;
@@ -194,10 +194,10 @@ export async function runCase(c, { presets }) {
 
 // ---- the speaker alone
 function speaker(ok) {
-  const row = () => { const x = Array(1033).fill(0); x[5] = -1; x[7] = 1; x[AT.lp] = 20000; x[AT.air + 5] = 8; x[AT.air + 22] = NaN; for (let i = 0; i < BEDS.length; i++) x[AT.beds + 2 * i + 1] = NaN; x[AT.shore + 3] = 20000; x[AT.shore + 4] = 1; return x; };
+  const row = () => { const x = Array(1063).fill(0); x[5] = -1; x[7] = 1; x[AT.lp] = 20000; x[AT.air + 5] = 8; x[AT.air + 22] = NaN; for (let i = 0; i < BEDS.length; i++) x[AT.beds + 2 * i + 1] = NaN; x[AT.shore + 3] = 20000; x[AT.shore + 4] = 1; return x; };
   const put = (x, at, v) => { v.forEach((q, i) => { x[at + i] = q; }); return x; }, engine = (x, out = 3.6) => put(x, AT.eng, [1, 2, 1, 1, 0.03, 0, 0, 8, 12, 8 / 343, 20000, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, out, 0.1, 20000]), car = (x, d, side = 0, gen = 1) => put(x, AT.world, [gen, 1, CLIPS.indexOf('veh_road'), -1, side, 0, -d, d / 343, 20000, 1.5, 0.08, 1, 1, 1, 1]);
   const play = (x, s = 1) => { const S = new Speaker(); S.tell(TO.mix, 1, 1, 1, 1); S.tell(TO.flight, 1); S.row(x); S.run(1.5); return { S, x: S.run(s) }; };
-  ok('its row is as long as the border’s', new Speaker().E.skRow() === 1033, new Speaker().E.skRow()); ok('its own clips are numbered as the page has them', new Speaker().E.skOwn() === OWN_CLIPS.at, OWN_CLIPS.at);
+  ok('its row is as long as the border’s', new Speaker().E.skRow() === 1063, new Speaker().E.skRow()); ok('its own clips are numbered as the page has them', new Speaker().E.skOwn() === OWN_CLIPS.at, OWN_CLIPS.at);
   ok('with nothing to play it is silent', rms(play(row()).x) < 1e-6);
   const near = dB(play(car(row(), 10)).x), far = dB(play(car(row(), 100)).x); ok('ten times as far: some 20 dB quieter', near - far > 17 && near - far < 23, `${near.toFixed(1)}, ${far.toFixed(1)}`);
   const alone = play(car(row(), 200)).S.voices(), beside = play(engine(car(row(), 200))).S.voices(), close = play(engine(car(row(), 10), 0.5)).S.voices(); ok('a far car is heard when it is quiet, and not made at all beside a running engine', alone === 1 && beside === 0 && close === 1, `${alone}, ${beside}, ${close}`);
@@ -252,7 +252,7 @@ function lists(ok) {
   const h = readFileSync(`${REPO}kern/engines.h`, 'utf8'), clips = [...h.slice(h.indexOf('#define CLIPS_'), h.indexOf('#define CLIP_ENUM_')).matchAll(/X\((\w+)\)/g)].map((m) => m[1]);
   const voices = h.match(/enum \{ (EV_PISTON.*?), EV_KINDS/)[1].split(', ').map((n) => n.slice(3).toLowerCase());
   ok('the clips are the same, in the same order', clips.length === CLIPS.length && clips.every((n, i) => n === CLIPS[i] || (CLIPS[i] === '' && n === 'w_rocket_idle') || n.startsWith('w_')), clips.filter((n, i) => n !== CLIPS[i]).join());
-  ok('the living world’s thirty are where heard.h has them', CLIPS.slice(16, 30).every((n, i) => (clips[16 + i].startsWith('w_')) && (n === '' || n.startsWith('eng_'))), CLIPS.slice(16, 30).join());
+  ok('the living world’s thirty-one are where heard.h has them', CLIPS.slice(17, 31).every((n, i) => (clips[17 + i].startsWith('w_')) && (n === '' || n.startsWith('eng_'))), CLIPS.slice(17, 31).join());
   ok('the engine voices are the same', voices.join() === VOICES.join(), voices.join());
   for (const n of CLIPS.filter(Boolean)) seconds(n);
   ok('every clip named is there', true);

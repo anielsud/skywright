@@ -368,8 +368,8 @@ EX(sndMission) void sndMission(Mixer* M, int kind, int n, int total, double in) 
 EX(sndStart) void sndStart(Mixer* M, int kinds) { M->start(kinds); }
 EX(sndStop) void sndStop(Mixer* M, int kinds) { M->stop(kinds); }
 EX(sndWorld) void sndWorld(Mixer* M, const Heard* H) { M->world(*H); }
-// which clips the living world may use, a bit each (its first thirty); and whether there's sound at all
-EX(sndClips) int sndClips(const Mixer* M) { int m = 0; for (int c = 0; c < 30; c++) m |= M->has(c) << c; return m; }
+// which clips the living world may use, a bit each (its first thirty-one); and whether there's sound at all
+EX(sndClips) int sndClips(const Mixer* M) { int m = 0; for (int c = 0; c < 31; c++) m |= M->has(c) << c; return m; }
 EX(sndOn) int sndOn(const Mixer* M) { return M->on(); }
 // what the echo is told of what is round (x, y, z), its right (rx, rz): for a look at it alone (tools/test/hitsk.js)
 EX(sndRound) const double* sndRound(double x, double y, double z, double rx, double rz) { static double o[4]; Enclosed e = {}; e.look({x, y, z}, rx, rz, 1); o[0] = e.in; o[1] = e.street; o[2] = e.left; o[3] = e.right; return o; }

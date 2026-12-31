@@ -279,6 +279,13 @@
   "start": 0,
   "end": 3.0
  },
+ "train_roll": {
+  "id": 413387,
+  "start": 13.5,
+  "end": 25.5,
+  "loop": true,
+  "high": 3600
+ },
  "bird_flock": {
   "id": 616623,
   "start": 0.4,

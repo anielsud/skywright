@@ -157,13 +157,13 @@ struct Speaker {
     f *L = bus[to][0], *R = bus[to][1]; const f *a = x[0], *c = x[wide]; for (int i = 0; i < N; i++) { const f u = i * (1.0f / N); L[i] += a[i] * (l0 + (l1 - l0) * u); R[i] += c[i] * (r0 + (r1 - r0) * u); }
   }
 
-  // ---- the living world's voices (heard.h Voice): the nearest cars and planes, a waterfall, a river
+  // ---- the living world's voices (heard.h Voice): the nearest cars and planes, a waterfall, a river, the nearest trains
   struct Voice { f gen; Glide lvl, m[2], rate[2], seen; Loop l[2]; Chain c; bool on; }; Voice wv[SoundRow::VOICES];
   void worldRow(const f* W) {
     for (int k = 0; k < SoundRow::VOICES; k++) {
       Voice& v = wv[k]; const f* R = W + k * SoundRow::VOICE; if (R[1] == 0) { v.lvl.set(0, cof(0.12f)); if (v.on) v.gen = -1; continue; }
       if (!v.on || v.gen != R[0]) { v.gen = R[0]; v.on = true; v.c.on = false; v.lvl.at(0); v.seen.at(1); for (int i = 0; i < 2; i++) { const int c = (int)R[2 + i]; v.l[i] = {has(c) ? c : -1, has(c) && (k < SoundRow::CARS || k >= SoundRow::CARS + SoundRow::PLANES) ? roll() * clip[c].n : 0.0}; v.m[i].at(R[11 + i]); v.rate[i].at(R[13 + i]); } }
-      static const f REF[4] = {10, 14, 100, 50}; const int kind = k < SoundRow::CARS ? 0 : k < SoundRow::CARS + SoundRow::PLANES ? 1 : 2 + (k - SoundRow::CARS - SoundRow::PLANES); place(v.c, R + 4, R[7], R[8], REF[kind], kind == 3 ? 0.7f : 1, 2.7f);
+      static const f REF[5] = {10, 14, 100, 50, 20}; const int kind = k < SoundRow::CARS ? 0 : k < SoundRow::CARS + SoundRow::PLANES ? 1 : k < SoundRow::VOICES - SoundRow::TRAINS ? 2 + (k - SoundRow::CARS - SoundRow::PLANES) : 4; place(v.c, R + 4, R[7], R[8], REF[kind], kind == 3 ? 0.7f : 1, 2.7f);
       v.lvl.set(R[9], cof(mx(0.01f, R[10]))); for (int i = 0; i < 2; i++) { v.m[i].set(R[11 + i], cof(0.1f)); v.rate[i].set(R[13 + i], cof(0.1f)); }
     }
     for (int k = 0; k < SoundRow::WBEDS; k++) { const f* R = W + SoundRow::VOICES * SoundRow::VOICE + k * SoundRow::WBED; Bed& b = wbed[k]; if (R[1] == 0) { if (b.on) b.g.set(0, cof(0.3f)); continue; } if (!has(k)) continue; if (!b.on || wgen[k] != (i32)R[0]) { begin(b, k); wgen[k] = (i32)R[0]; } b.g.set(R[2], cof(1.2f)); if (R[3] > 0) b.rate.set(R[3], cof(0.8f)); }

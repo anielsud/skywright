@@ -3,6 +3,7 @@
 // ground, the traffic and the vehicle where they lie; what comes out is numbers for the speaker (soundRow.h) and lists of clips to play.
 #pragma once
 #include "movers.h"
+#include "trains.h"
 #include "solids.h"
 #include "made.h"
 #include "engines.h"
@@ -12,18 +13,19 @@ struct Dice { u32 s; double roll() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; re
 
 // ---- the living world: a few pooled voices for the nearest cars and planes, beds for where you are, and single sounds
 struct Heard {
-  enum { AIRPORT, TOWN, CITY, HIGH, STORM, COWS, CANOPY, ROAD, FALLING, WATER, FLAPS, GULL, CROW, SIREN, SIREN2, HORN, ENGINES }; // (the clips: soundClips.js CLIPS; then an idle and a high one a kind of engine)
+  enum { AIRPORT, TOWN, CITY, HIGH, STORM, COWS, CANOPY, ROAD, FALLING, WATER, FLAPS, GULL, CROW, SIREN, SIREN2, HORN, TRAIN, ENGINES }; // (the clips: soundClips.js CLIPS; then an idle and a high one a kind of engine)
   enum { PISTON, RADIAL, TURBOPROP, JET, FAN, ROCKET, ROTOR, KINDS }; enum { VALLEY = 1, ALPS, NYC }; // (engines.h; soundK.js PLACES)
   enum { COCKPIT = 1, NIGHT = 2, STORMY = 4 };
-  static constexpr int CARS = SoundRow::CARS, PLANES = SoundRow::PLANES, FALL = CARS + PLANES, RIVER = FALL + 1, VOICES = RIVER + 1, BEDS = ROAD, SHOTS = 24, OTHERS = 24;
+  static constexpr int CARS = SoundRow::CARS, PLANES = SoundRow::PLANES, FALL = CARS + PLANES, RIVER = FALL + 1, RAILS = RIVER + 1, TRAINS = SoundRow::TRAINS, VOICES = RAILS + TRAINS, BEDS = ROAD, SHOTS = 24, OTHERS = 24;
   // Linear trims (clips are normalised to about -26 dB weighted, then the master's -12 dB headroom applies). Weighted dBFS at the reference distance,
   // sliders at 100%: car -32 @10 m, truck -30, flock flaps -36 @20 m, calls -37 @25 m; another plane at full power -33 @15 m (a few dB under your own
   // engine in the chase view). Beds (at full amount, over 7 s): airport -40 (under an idling engine), town -39 (bells to -31), high wind -38 (gusts to
   // -33), storm wind -34, rain on the canopy in a storm -35 (over the rain bed). A waterfall -30 at its foot, -40 at 300 m; cowbells -37 over open meadow
   // (bells to -28); a train's horn down the valley -38 at its peak at 500 m, with a quieter echo off the cliffs. A city's roar -34 low over Midtown, -38 at
-  // 1 km up, and a siren every 30-75 s (-37, 400-1100 m off). A big river -31 at its bank, -42 at 150 m
-  static constexpr double L_CAR = 1.5, L_TRUCK = 2, L_FLOCK = 1.4, L_CALL = 1.1, L_PLANE = 1.4, L_AIRPORT = 0.7, L_TOWN = 0.7, L_HIGH = 1, L_STORM = 1, L_CANOPY = 0.55, L_COWS = 1.3, L_CITY = 1.4, L_FALL = 3, L_HORN = 7.2, L_SIREN = 3.5, L_RIVER = 3.8;
-  static constexpr double CAR_R = 240, PLANE_R = 3500, FLOCK_R = 160, FALL_R = 1800, RAIL_R = 2200, RIVER_R = 450, BIG = 0.8, TURN = 6.283185307179586; // (BIG: a mapped river has no size of its own: a big one)
+  // 1 km up, and a siren every 30-75 s (-37, 400-1100 m off). A big river -31 at its bank, -42 at 150 m.
+  // A train on a viaduct -25 @20 m
+  static constexpr double L_CAR = 1.5, L_TRUCK = 2, L_FLOCK = 1.4, L_CALL = 1.1, L_PLANE = 1.4, L_AIRPORT = 0.7, L_TOWN = 0.7, L_HIGH = 1, L_STORM = 1, L_CANOPY = 0.55, L_COWS = 1.3, L_CITY = 1.4, L_FALL = 3, L_HORN = 7.2, L_SIREN = 3.5, L_RIVER = 3.8, L_TRAIN = 3.4;
+  static constexpr double CAR_R = 240, PLANE_R = 3500, FLOCK_R = 160, FALL_R = 1800, RAIL_R = 2200, RIVER_R = 450, TRAIN_R = 700, BIG = 0.8, TURN = 6.283185307179586; // (BIG: a mapped river has no size of its own: a big one)
   // a voice: gen: another number each time it starts over; clip: its layers (-1 none); delay, air: the travel time and the air's low-pass; ease: how slowly the level goes there; mix, rate: a layer's own
   struct Voice { double gen, on, clip[2], x, y, z, delay, air, level, ease, mix[2], rate[2]; };
   struct Bed { double gen, on, v, rate; }; struct Shot { double clip, x, y, z, gain, ref, delay, rate, air; };
@@ -32,7 +34,7 @@ struct Heard {
   struct Fall { double x, z, h, foot; }; struct Town { double x, z, size; };
 
   Voice v[VOICES]; Bed bed[BEDS]; double nShot; Shot shot[SHOTS]; // (what is played: sound.h world; speaker.cpp)
-  Kind K[KINDS]; i32 place, real, have, nTown, nRail, nFall, nOther, car[CARS], heard; u8 heavy[64]; Dice dice; const Town* town; double* rail; Fall fall[3]; Other who[OTHERS], own[PLANES];
+  Kind K[KINDS]; i32 place, real, have, nTown, nRail, nFall, nOther, car[CARS], rolls[TRAINS], heard; u8 heavy[64]; Dice dice; const Town* town; double* rail; Fall fall[3]; Other who[OTHERS], own[PLANES];
   double t, rankT, flockT[16], ambT, gustT, gustTo, gust, sirenT, hornT, riverT, riverOff; i32 located, hit; double airport, townly, high, cows, city, roofs, over; V3 riverHit, riverP;
 
   bool has(int clip) const { return have >> clip & 1; }
@@ -130,16 +132,23 @@ struct Heard {
     lay(COWS, cows * (f & NIGHT ? 0.25 : 1) * (1 - 0.8 * storm) * L_COWS); lay(CANOPY, f & COCKPIT ? lo(1.6, rain) * L_CANOPY : 0); // (the rain drums on the glass right next to you: not muffled)
   }
 
-  // ---- real places: waterfalls down the cliffs, a siren across the city, trains hooting along the real railways
-  void spots(V3 ear, double dt, double agl) {
+  // ---- real places: waterfalls down the cliffs, a siren across the city, trains hooting along the real railways (New York's: a train that is there)
+  void spots(Street* S, V3 ear, double dt, double agl) {
     int b = -1; double bd = FALL_R; V3 at = {0, 0, 0}; for (int k = 0; k < nFall; k++) { const Fall& q = fall[k]; const V3 p = {q.x, lo(q.foot + q.h, hi(q.foot, ear.y)), q.z}; const double d = len(p - ear); if (d < bd) { bd = d; b = k; at = p; } } // (a line from its foot to its lip, heard from the point of it nearest you)
     Voice& o = v[FALL]; if (b >= 0) { if (o.on == 0 && has(FALLING)) start(o, FALLING, -1); put(o, at, ear); o.level = L_FALL * (1 - up(FALL_R * 0.6, FALL_R, bd)); o.ease = 0.4; } else o.on = 0;
     if (located && city > 0.3) { if (sirenT != sirenT) sirenT = 10 + dice.roll() * 15; sirenT -= dt; if (sirenT < 0) {
       sirenT = 30 + dice.roll() * 45; const double a = dice.roll() * TURN, d = 400 + dice.roll() * 700, x = ear.x + fcos(a) * d, z = ear.z + fsin(a) * d; const int which = dice.roll() < 0.5 ? SIREN2 : SIREN; once(which, {x, hi(gridAt(x, z), WLD.water) + 3, z}, ear, L_SIREN, 120, 0, 0.95 + dice.roll() * 0.1); } }
-    if (!nRail) return; hornT -= dt; if (hornT > 0) return; hornT = 40 + dice.roll() * 50; if (agl > 900) return;
-    int r = -1; double d2 = RAIL_R * RAIL_R; for (int k = 0; k < nRail; k++) { const double x = rail[k * 2] - ear.x, z = rail[k * 2 + 1] - ear.z, d = x * x + z * z; if (d < d2 && d > 250 * 250) { d2 = d; r = k; } } if (r < 0) return;
-    const double x = rail[r * 2], z = rail[r * 2 + 1]; const V3 p = {x, gridAt(x, z) + 4, z}; const double d = len(p - ear); const int n = dice.roll() < 0.5 ? 1 : 2; const double echo = 1.6 + dice.roll() * 1.6, rate = 1.02 + dice.roll() * 0.08;
+    const trains::Trains* T = S ? S->rails : 0; if (!nRail && !T) return; hornT -= dt; if (hornT > 0) return; hornT = 40 + dice.roll() * 50; if (agl > 900) return;
+    int r = -1; double d2 = RAIL_R * RAIL_R; V3 one = {0, 0, 0}; if (T) trains::whole(*T, S->clock, ear, RAIL_R, [&](int, int kind, V3 q, double v) { const V3 e = q - ear; const double d = dot(e, e); if (v > 3 && d < d2 && d > 150 * 150 && (kind >= trains::LIRR && kind <= trains::FREIGHT)) { d2 = d; r = 0; one = q; } }); else for (int k = 0; k < nRail; k++) { const double x = rail[k * 2] - ear.x, z = rail[k * 2 + 1] - ear.z, d = x * x + z * z; if (d < d2 && d > 250 * 250) { d2 = d; r = k; } } if (r < 0) return;
+    const double x = T ? one.x : rail[r * 2], z = T ? one.z : rail[r * 2 + 1]; const V3 p = {x, T ? one.y + 4 : gridAt(x, z) + 4, z}; const double d = len(p - ear); const int n = dice.roll() < 0.5 ? 1 : 2; const double echo = 1.6 + dice.roll() * 1.6, rate = 1.02 + dice.roll() * 0.08;
     for (int k = 0; k < n; k++) { once(HORN, p, ear, L_HORN, 80, k * 1.4 + d / 343, rate); once(HORN, p, ear, L_HORN * 0.3, 80, k * 1.4 + d / 343 + echo, rate); } // (with its echo off the cliffs)
+  }
+
+  // ---- New York's trains: the nearest two that move, from the nearest place of each: a rumble that comes, stays as long as it is long, and goes
+  void trains(Street* S, V3 ear) {
+    struct One { int id, kind; V3 p; double v, d; } near[TRAINS]; int n = 0; if (S && S->rails && has(TRAIN)) trains::whole(*S->rails, S->clock, ear, TRAIN_R, [&](int id, int kind, V3 p, double v) { const double d = len(p - ear); if (v < 0.5 || (n == TRAINS && d >= near[n - 1].d)) return; int i = n < TRAINS ? n++ : n - 1; for (; i && d < near[i - 1].d; i--) near[i] = near[i - 1]; near[i] = {id, kind, p, v, d}; });
+    Voice* q = v + RAILS; bool put_[TRAINS] = {}; for (int s = 0; s < TRAINS; s++) if (q[s].on != 0) { int i = 0; while (i < n && near[i].id != rolls[s]) i++; if (i == n) q[s].on = 0; else put_[i] = true; } for (int i = 0; i < n; i++) if (!put_[i]) for (int s = 0; s < TRAINS; s++) if (q[s].on == 0) { start(q[s], TRAIN, -1); rolls[s] = near[i].id; break; }
+    for (int s = 0; s < TRAINS; s++) if (q[s].on != 0) for (int i = 0; i < n; i++) if (near[i].id == rolls[s]) { const One& o = near[i]; const double d = put(q[s], o.p + V3{0, 1, 0}, ear), sp = lo(1, o.v / 22); q[s].rate[0] = (o.kind == trains::FREIGHT ? 0.72 : o.kind == trains::TRAM || o.kind == trains::AIRTRAIN ? 1.12 : 0.88) + 0.22 * sp; q[s].level = L_TRAIN * (o.kind == trains::TRAM || o.kind == trains::AIRTRAIN ? 0.5 : 1) * sq(sp) * (1 - up(TRAIN_R * 0.5, TRAIN_R, d)); q[s].ease = 0.2; }
   }
 
   // ---- rivers: rushing water at the nearest bit of one, looked for in rings twice a second; the sound glides along the bank as that changes
@@ -153,7 +162,7 @@ struct Heard {
 
   void frame(double dt, V3 ear, int f, double wind, double rain, int clips, int built, Street* S, Movers* M) {
     have = clips; nShot = 0; t += dt; const bool rank = t - rankT > 0.25; if (rank) rankT = t; const double agl = ear.y - hi(gridAt(ear.x, ear.z), WLD.water);
-    cars(S, ear, rank, agl); planes(M, ear, rank); if (rank) birds(S, ear); ambience(ear, dt, agl, f, wind, rain, built); spots(ear, dt, agl); river(ear, dt, agl);
+    cars(S, ear, rank, agl); planes(M, ear, rank); if (rank) birds(S, ear); ambience(ear, dt, agl, f, wind, rain, built); spots(S, ear, dt, agl); river(ear, dt, agl); trains(S, ear);
   }
   void begin(int where, u32 seed, const u8* big, int nBig) {
     place = where; dice.s = seed ? seed : 1; for (int k = 0; k < KINDS; k++) { const EngRec& r = ENG_REC[k + (k >= 3)]; const int m = layersOf(r.out, ENG_OUT); const auto &i = r.out[0], &h = r.out[m - 1]; K[k] = {m > 1 ? 1.0 : 0.0, i.a, i.b, 1.0, h.a, h.b, r.level, r.rpm1 != 0 ? r.rpm0 : __builtin_nan(""), r.rpm1 != 0 ? r.rpm1 : __builtin_nan("")}; } /* (engines.h has the electric motor, fourth, which none of these is) */ for (int k = 0; k < nBig && k < 64; k++) heavy[k] = big[k]; rankT = -1; ambT = 1; gust = gustTo = 0.5; riverT = 1; sirenT = NONE_H; hornT = 15 + dice.roll() * 25;

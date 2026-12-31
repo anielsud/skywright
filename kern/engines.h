@@ -2,8 +2,8 @@
 #pragma once
 namespace game {
 enum { EV_PISTON, EV_RADIAL, EV_TURBOPROP, EV_ELECTRIC, EV_JET, EV_FAN, EV_ROCKET, EV_ROTOR, EV_DIRTBIKE, EV_SPORTBIKE, EV_V8, EV_OUTBOARD, EV_INBOARD, EV_JETSKI, EV_KINDS, EV_MOTOR = EV_DIRTBIKE }; // (src/soundClips.js VOICES)
-// every clip the game's sounds name (src/soundClips.js CLIPS: the same list in the same order). The first thirty are the living world's (heard.h Heard::AIRPORT ...)
-#define CLIPS_(X) X(amb_airport) X(amb_town) X(amb_city) X(wind_high) X(wind_storm) X(amb_cowbells) X(rain_canopy) X(veh_road) X(amb_waterfall) X(amb_river) X(bird_flock) X(bird_gull) X(bird_crow) X(siren_1) X(siren_2) X(train_horn) \
+// every clip the game's sounds name (src/soundClips.js CLIPS: the same list in the same order). The first thirty-one are the living world's (heard.h Heard::AIRPORT ...)
+#define CLIPS_(X) X(amb_airport) X(amb_town) X(amb_city) X(wind_high) X(wind_storm) X(amb_cowbells) X(rain_canopy) X(veh_road) X(amb_waterfall) X(amb_river) X(bird_flock) X(bird_gull) X(bird_crow) X(siren_1) X(siren_2) X(train_horn) X(train_roll) \
   X(w_piston_idle) X(w_piston_high) X(w_radial_idle) X(w_radial_high) X(w_turbo_idle) X(w_turbo_high) X(w_jet_idle) X(w_jet_high) X(w_fan_idle) X(w_fan_high) X(w_rocket_idle) X(w_rocket_high) X(w_rotor_idle) X(w_rotor_high) \
   X(eng_piston_1) X(eng_piston_2) X(eng_piston_3) X(eng_piston_in) X(eng_radial_1) X(eng_radial_2) X(eng_radial_3) X(eng_radial_4) X(eng_turboprop_1) X(eng_turboprop_2) X(eng_turboprop_in1) X(eng_turboprop_in2) X(eng_jet_1) X(eng_jet_2) X(eng_jet_3) X(eng_jet_ab) X(eng_fan_1) X(eng_fan_2) X(eng_fan_cabin) X(eng_rocket) X(eng_rotor_1) X(eng_rotor_cabin) \
   X(eng_dirtbike_1) X(eng_dirtbike_2) X(eng_dirtbike_3) X(eng_dirtbike_4) X(eng_dirtbike_5) X(eng_sportbike_1) X(eng_sportbike_2) X(eng_sportbike_3) X(eng_sportbike_4) X(eng_sportbike_5) X(eng_v8_1) X(eng_v8_2) X(eng_v8_3) X(eng_v8_4) X(eng_outboard_1) X(eng_outboard_2) X(eng_outboard_3) X(eng_inboard_1) X(eng_inboard_2) X(eng_inboard_3) X(eng_jetski_1) X(eng_jetski_2) X(eng_jetski_3) X(eng_jetski_4) \

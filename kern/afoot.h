@@ -165,7 +165,9 @@ struct Afoot {
       const bool whole = h.dead == 0; if (foot) { you->go(dt, in.sx, in.sy, in.yaw, (in.run != 0 ? 1 : 0) | (in.jump != 0 ? 2 : 0), bodyOf(A, id), whole, crowd, in.t); in.jump = 0; if (you->fixing > 0) you->mend(dt, whole, V(h, v), *P.fx); }
       if (crowd && down->step(crowd, in.t, dt, &A, id, foot ? you : 0)) { Play::sound(S_IMPACT, foot ? 0.15 : 0.3, foot ? you->F.x : x); if (!foot) V(h, v) = V(h, v) * 0.99; }
       if (foot && you->down < 0 && ld) { const Vehicle L = vehicleAt(ld, ln); V3 p; if (L.h.dead == 0 && len(V(L.h, x) - you->F.x) < L.h.radius + 3 && outOfVehicle(*bodyOf(L, lid), you->F.x, WIDE, p)) you->push(p.x, p.z); }
-      if (!foot || !P.street) continue; if (you->down < 0) P.street->bars(you->F.x, you); const Foot& F = you->F; const bool up = you->down < 0; const V3 p = up ? F.x : you->D.x[PELVIS]; double w[6] = {F.x.x, F.x.y, F.x.z, p.x, p.z, up ? 1.0 : 0.0}; P.street->contacts(whole ? &A : 0, id, w, you);
+      if (!foot || !P.street) continue; if (you->down < 0) P.street->bars(you->F.x, you);
+      if (you->down < 0 && P.street->rails) { V3 p, v; const int m = trains::meets(*P.street->rails, P.street->clock, you->F.x, 1.7, p, v); if (m) { shovedBy(you, p.x, p.z); if (m == 2 && hitBy(you, v.x, v.z, you->F.x.y + 0.9, hyp2(v.x, v.z))) { Play::sound(S_IMPACT, 0.3, you->F.x); P.shake(0.3); ev(Q_KNOCKED).a[0] = 1; } } }
+      const Foot& F = you->F; const bool up = you->down < 0; const V3 p = up ? F.x : you->D.x[PELVIS]; double w[6] = {F.x.x, F.x.y, F.x.z, p.x, p.z, up ? 1.0 : 0.0}; P.street->contacts(whole ? &A : 0, id, w, you);
       const double b = FL.O[0]; const bool hit = FL.O[1] != 0; if (b > 1) { Play::sound(S_IMPACT, lo(0.6, 0.1 + b / 40), x); ev(Q_BUMP).a[0] = b; } if (hit) { Play::sound(S_IMPACT, 0.3, F.x); P.shake(0.3); ev(Q_KNOCKED); }
     }
   }

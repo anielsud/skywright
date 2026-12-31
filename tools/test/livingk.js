@@ -51,8 +51,8 @@ export async function runCase(c, { presets }) {
 }
 
 // the living world's numbers (kern/heard.h through src/soundK.js Hears): its voices, its beds (kern/soundRow.h world), its single sounds
-const VOICE = 15, WHO = [...Array(6).fill('car'), ...Array(4).fill('plane'), 'fall', 'river'], BED0 = WHO.length * VOICE, SHOT0 = BED0 + 7 * 4;
-const worldFrame = (H, b, cam, dt, L, cockpit) => H.update(cam, dt, L, cockpit, CLIPS.slice(0, 30).reduce((m, n, k) => (!n || b.has(n) ? m | (1 << k) : m), 0));
+const VOICE = 15, WHO = [...Array(6).fill('car'), ...Array(4).fill('plane'), 'fall', 'river', 'train', 'train'], BED0 = WHO.length * VOICE, SHOT0 = BED0 + 7 * 4;
+const worldFrame = (H, b, cam, dt, L, cockpit) => H.update(cam, dt, L, cockpit, CLIPS.slice(0, 31).reduce((m, n, k) => (!n || b.has(n) ? m | (1 << k) : m), 0));
 // a motor as the game works it out (kern/heard.h Motor: Mix, fire .. fade), and its pops
 const MIX = ['fire', 'ease', 'log', 'pre', 'lp', 'form', 'rf', 'rg', 'ram', 'bf', 'bg', 'wh', 'whg', 'wg', 'wl', 'wlg', 'jg', 'gain', 'fade'];
 function motorFrame(v, now, kind, e, s, multi) {
@@ -62,7 +62,7 @@ function motorFrame(v, now, kind, e, s, multi) {
 }
 
 const ENGINE_CLIPS = ['eng_piston_idle', 'eng_piston_high', 'eng_radial_idle', 'eng_radial_high', 'eng_turboprop_ext', 'eng_jet_idle', 'eng_jet_high', 'eng_fan_idle', 'eng_rocket', 'eng_rotor_idle', 'eng_rotor_high'];
-const WORLD_CLIPS = ['amb_airport', 'amb_town', 'amb_city', 'wind_high', 'wind_storm', 'amb_cowbells', 'rain_canopy', 'veh_road', 'amb_waterfall', 'amb_river', 'bird_flock', 'bird_gull', 'bird_crow', 'siren_1', 'siren_2', 'train_horn'];
+const WORLD_CLIPS = ['amb_airport', 'amb_town', 'amb_city', 'wind_high', 'wind_storm', 'amb_cowbells', 'rain_canopy', 'veh_road', 'amb_waterfall', 'amb_river', 'bird_flock', 'bird_gull', 'bird_crow', 'siren_1', 'siren_2', 'train_horn', 'train_roll'];
 async function sounds(K, W, presets, c) {
   const T = new Traffic(new Stage(), W, presets), was = { W: W.W, rain: W.rain, night: W.night }, b = new Ears(), pick = ['Cessna', 'Jet', 'Rocket', 'Heli', 'Boat', 'Car', 'Bike'], fly = [];
   for (const n of pick) { const d = presets.find((p) => p.name.toLowerCase().includes(n.toLowerCase())) || presets[fly.length * 3]; const ac = new Aircraft(JSON.parse(JSON.stringify(d)), REALISM.pilot); fly.push({ name: n, remote: { ac } }); }

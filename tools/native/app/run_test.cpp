@@ -168,6 +168,18 @@ static void takes(Game& G) {
     { const int now = game_vsCount(); G.P.say(RESTART, {}, ""); G.fly(0.1); const bool up = G.comes(); ok(up && by(0) == lot && stood(1) == boats && stood(0) == planes && game_vsCount() == now - 1 && ab(G.num("mass") - mass) < 1, "begun again: your own, all " + std::to_string(by(0)) + " cars parked"); } press(K_X); by(1); G.fly(0.3); press(K_X); G.fly(0.5); G.P.say(END, {}, ""); G.fly(0.2); ok(game_vsCount() == none && G.r->state == 0 && game_worldCount() == 1, "the hangar, straight from a car: nothing is left behind"); figHost.picture = was; G.told.clear();
 }
 // "Bring my vehicle" (#978): each kind left behind, and brought to where you stand, whole and at rest, not sent back to the start
+// New York's trains: the car you are in stood in one's way, then you on foot
+static void rails(Game& G) {
+    const auto num3 = [](const std::string& s, const char* k, double* v) { v[0] = v[1] = v[2] = 0; const size_t i = s.find(k); if (i != std::string::npos) sscanf(s.c_str() + i + strlen(k), "%lf,%lf,%lf", v, v + 1, v + 2); };
+    for (int by : { 8, 7 }) {
+        G.P.say(END, {}, ""); G.fly(0.1); if (!G.up("{\"location\":\"nyc\",\"start\":\"runway\",\"landStart\":\"road\",\"stock\":10}")) { ok(false, "New York, for its trains"); return; } G.fly(1); double w[3] = {};
+        if (by == 7) { G.key(K_X, true); G.frame(); G.key(K_X, false); for (int k = 0; k < 60 && !w[1]; k++) { G.fly(0.05); usleep(20000); num3(runMore(), "\"foot\":[", w); } if (!w[1]) { ok(false, "out of the car, for a train"); return; } }
+        game_worldIn(G.r->home); const int put = game_ogStand(runFlying(), by); game_worldIn(nullptr); G.told.clear(); double fast = 0, a[3], b[3]; const char* of = by == 8 ? "\"at\":[" : "\"foot\":["; const auto says = [&] { return by == 8 ? runSays(false) : runMore(); }; G.frame(); num3(says(), of, a);
+        for (int k = 0; k < 40; k++) { G.fly(0.1); num3(says(), of, b); fast = std::max(fast, hypot(b[0] - a[0], b[2] - a[2]) / 0.1); memcpy(a, b, sizeof a); }
+        const double left = G.num("parts"); ok(put == 1 && fast > 3 && fast < 80 && (by == 7 || left < 10 || G.num("dead")), std::string(by == 8 ? "a car" : "someone on foot") + " in a train's way: thrown at " + std::to_string(fast) + " m/s, " + std::to_string(int(left)) + " parts left, dead " + std::to_string(int(G.num("dead"))));
+    }
+    G.P.say(END, {}, ""); G.fly(0.1); G.told.clear();
+}
 static void brings(Game& G) {
     struct Case { const char *place, *how; int stock, off; double within; const char* where; };
     static std::vector<Case> L; L.clear(); for (int k = 0; k < 21; k++) if (k != 4 && k != 7) L.push_back({ "islands", "\"start\":\"runway\",\"landStart\":\"runway\",\"boatStart\":\"marina\"", k, 200, 65, "" });
@@ -343,7 +355,7 @@ static void sounds(Game& G) {
     ok(planes >= 1, "the islands: the plane in the circuit is heard"); G.P.say(END, {}, ""); G.fly(0.1);
 }
 static int check(const Bytes& parts) {
-    Game G(parts, 0); if (getenv("SOUND")) { sounds(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("CARS")) { takes(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("BRING")) { brings(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("LAND")) { land(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("ABOUT")) { parkedOn(G); standsAbout(G); pads(G); goesAbout(G); G.up("{\"location\":\"nyc\",\"start\":\"runway\",\"stock\":0}"); letsGo(G); printf("%d failed\n", bad); return bad != 0; } ok(!G.up("{\"location\":\"islands\",\"start\":\"runway\"}", false) && G.heard("4 "), "nothing on the hangar's bench: no flight, and the page is told why"); runClear(); G.told.clear();
+    Game G(parts, 0); if (getenv("SOUND")) { sounds(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("CARS")) { takes(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("RAILS")) { rails(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("BRING")) { brings(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("LAND")) { land(G); printf("%d failed\n", bad); return bad != 0; } if (getenv("ABOUT")) { parkedOn(G); standsAbout(G); pads(G); goesAbout(G); G.up("{\"location\":\"nyc\",\"start\":\"runway\",\"stock\":0}"); letsGo(G); printf("%d failed\n", bad); return bad != 0; } ok(!G.up("{\"location\":\"islands\",\"start\":\"runway\"}", false) && G.heard("4 "), "nothing on the hangar's bench: no flight, and the page is told why"); runClear(); G.told.clear();
     const std::string A = "\"about\":{\"plane\":\"Test \\\"Bird\\\"\",\"kind\":\"plane\"}", W = A + ",\"location\":\"islands\",\"time\":10,\"weather\":\"clear\",\"moon\":\"full\",\"realism\":\"pilot\"";
     G.up(("{" + W + ",\"stock\":0}").c_str()); const double plain = G.num("mass"); G.P.say(END, {}, ""); G.fly(0.1); G.told.clear(); const int np = own(G, parts, 0);
     ok(G.up(("{" + W + ",\"mode\":\"free\",\"start\":\"runway\"}").c_str()), "a flight over the islands is there"); ok(G.num("parts") == np && G.num("mass") > plain + 10, "what flies is the design from the hangar: " + std::to_string(np) + " parts, " + std::to_string(int(G.num("mass"))) + " kg, not the stock one's " + std::to_string(int(plain)));
@@ -361,7 +373,7 @@ static int check(const Bytes& parts) {
     { Game* g = &G; const float t = 4; g->P.set[size_t(g->P.runTakes)] = t; g->fly(0.1); ok(g->up(("{" + W + ",\"stock\":0,\"start\":\"air\"}").c_str()) && g->num("tier") == 3, "at Ultra too"); g->fly(1); }
     sounds(G); for (const char* place : { "islands", "canyon", "lauterbrunnen", "nyc" }) { G.P.say(END, {}, ""); G.fly(0.1); const bool up = G.up((std::string("{\"location\":\"") + place + "\",\"start\":\"runway\"}").c_str()); const int n = up ? holes(*G.r) : -1; G.fly(1); ok(n == 0 && G.num("ground") == 1 && !G.num("dead"), std::string("over ") + place + ": stood on the runway, all of its ground a height (" + std::to_string(n) + " that are none)"); const std::string t = up ? stands(*G.r) : ""; ok(t.find("airport trees") == 0 && (t.find("tiles") != t.npos || !strcmp(place, "nyc")), std::string("there to be seen over ") + place + ": " + t); }
     streets(G); buildings(G); settles(G); letsGo(G); land(G); parkedOn(G); standsAbout(G); pads(G); goesAbout(G);
-    starts(G); afoot(G); takes(G); brings(G);
+    starts(G); afoot(G); takes(G); brings(G); rails(G);
     printf("%d failed\n", bad); return bad != 0;
 }
 static int all(int argc, char** argv);
