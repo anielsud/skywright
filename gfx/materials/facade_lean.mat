@@ -249,10 +249,10 @@ vertex {
 #endif
         material.vFogA = vec4(fogT, fogI.r);
 #if LEAN_GF
-        material.vFogB = vec4(fogI.gb, ly + 100.0 * step(0.5, n.y), code + CELLS * d0p + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
+        material.vFogB = vec4(fogI.gb, ly + 1000.0 * step(0.5, n.y), code + CELLS * d0p + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
         material.vTint = vec4(fShop > 0.5 ? vec3(-1.0, hb, k1.w > 0.5 ? k1.w : code) : tint, glass + 2.0 * d2p + 256.0 * every + 0.005 + 0.99 * clamp(k0.w, 0.0, 1.0));
 #else
-        material.vFogB = vec4(fogI.gb, ly + 100.0 * step(0.5, n.y), code + CELLS * tinf + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
+        material.vFogB = vec4(fogI.gb, ly + 1000.0 * step(0.5, n.y), code + CELLS * tinf + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
         float cutC = 0.0;
 #if LEAN_CUT
         cutC = (abs(code - 40.0) < 0.5 || abs(code - 46.0) < 0.5 || abs(code - 47.0) < 0.5) ? 1.0 : 0.0;   /* (src/buildings.js CUT_CELLS) */
@@ -594,6 +594,7 @@ fragment {
         emis += wm * lamp * (on * (ax - kq) * (0.7 + 0.3 * fract(h * 7.13)) * (1.0 + 0.6 * pfo));
 #endif
         E += vec3(1.0, 0.78, 0.52) * (materialParams.lean.w * (1.0 - wm) * exp2(-0.866 * max(variable_vFogB.z, 0.0)));
+        if (variable_vFogB.z > 990.0) E += vec3(1.0, 0.86, 0.66) * (sgGlobal(31).x * 0.8 * exp2(-0.7 * max(variable_vFogB.z - 1000.0, 0.0))); /* (what faces up near the street, a fruit stand's trays, a cellar's doors: the lamps over them, as the ground has them; vertex: 1000 more than how high it is) */
 #endif
         vec3 lit = alb * E + emis;
 #if LEAN_ENV

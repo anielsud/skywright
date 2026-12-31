@@ -23,7 +23,7 @@ static const double* standOf(const airport::Airport& A, int i) { return A.real ?
 static int apron(const airport::Airport& A, One* o) { Read f; for (int i = 0; i < 6; i++) { const double* s = standOf(A, i); o[i] = stood(i % PLANES, s[0], A.y, s[1], s[2]); } return 6; }
 // quay: placeBuilt.h's -> its boats (o: room for them all, or 0)
 static int moored(const double* q, One* o) {
-  if (!q) return 0; const int small = SMALL, n = (int)q[9]; q += 10 + n * 3; const int m = (int)*q++; if (o) for (int i = 0; i < m; i++, q += 5) o[i] = stood(PLANES + (q[0] < 0 ? small : (int)fl(q[0] * small)), q[1], q[2], q[3], q[4]); return m;
+  if (!q) return 0; Read f; const int small = SMALL, n = (int)q[9]; q += 10 + n * 3; const int m = (int)*q++; if (o) for (int i = 0; i < m; i++, q += 5) o[i] = stood(PLANES + (q[0] < 0 ? small : (int)fl(q[0] * small)), q[1], q[2], q[3], q[4]); return m;
 }
 // the motorbikes before the pits, between the exotic cars that stand there (cars.h trPlace_ has those): how many (o: room for them, or 0)
 static double RIDDEN = 0; // (which are away)
@@ -33,7 +33,7 @@ static int bikes(One* o, bool here) {
 }
 // what stands about for a flight that begins, all of it there (traffic.h Waits). A: the airport, quay: the marina's, M: what goes about; each 0: none
 static void about(Street* S, airport::Airport* A, const double* quay, Movers* M) {
-  if (!FILE_) return; const int nP = A && A->y == A->y ? 6 : 0, nB = quay ? moored(quay, 0) : 0, nK = bikes(0, raceway::here()), nH = M && M->R[HELI].on ? 1 : 0; One* L = anew<One>(nP + nB + nK + 1); if (nP) { apron(*A, L); A->away = 0; } if (nB) { moored(quay, L + nP); *gone(quay) = 0; } bikes(L + nP + nB, nK > 0); RIDDEN = 0;
+  if (!FILE_) return; const int nP = A && A->y == A->y ? 6 : 0, nB = quay ? moored(quay, 0) : 0, nK = bikes(0, S->raceway != 0), nH = M && M->R[HELI].on ? 1 : 0; One* L = anew<One>(nP + nB + nK + 1); if (nP) { apron(*A, L); A->away = 0; } if (nB) { moored(quay, L + nP); *gone(quay) = 0; } bikes(L + nP + nB, nK > 0); RIDDEN = 0;
   hfree(S->stands); S->stands = (Waits*)halloc((u32)(nP + nB + nK + nH) * sizeof(Waits) + 8); S->nStand = 0; Read f; for (int i = 0; i < nP + nB + nK; i++) {
     const rigs::Rigged& R = rigs::rigOf(L[i].kind); const rigs::Bit* B = rigs::at<rigs::Bit>(R.at); Waits q = {}; q.what = i < nP ? STAND_PLANE : i < nP + nB ? STAND_BOAT : STAND_BIKE; q.stock = STOCK[L[i].kind]; q.bit = i < nP ? i : i < nP + nB ? i - nP : i - nP - nB; if (q.bit > 51) continue; q.away = i < nP ? &A->away : i < nP + nB ? gone(quay) : &RIDDEN; q.x = L[i].at[12]; q.y = L[i].at[13] - R.phase; q.z = L[i].at[14]; q.yaw = jatan2(-L[i].at[2], L[i].at[0]);
     for (int k = 0; k < R.n; k++) { q.hx = hi(q.hx, ab(B[k].box[0]) + B[k].box[3]); q.hz = hi(q.hz, ab(B[k].box[2]) + B[k].box[5]); } S->stands[S->nStand++] = q; }
