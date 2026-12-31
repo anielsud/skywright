@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.575.0', items: [
+    "Any car, bus or truck you drive into the water now floats for a while before it sinks.",
+    "Damaged boats fill up and go down, broken-off wheels and wings float, and everything sounds dull under water.",
+  ] },
   { v: '1.574.0', items: [
     "Buildings keep their windows when you see them from the side or from far away, and more of them light up at night.",
   ] },

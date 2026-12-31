@@ -106,7 +106,7 @@ EX(under) void under(double x, double y, double z, double dx, double dy, double 
 EX(names) const char* names() { return NAMES; }
 // the world a vehicle is in: d: the wind's base and gust, then thermals; ground, wind: 1 the page answers; shapes: its structures count
 EX(envSet) void envSet(double* d, int nTh, int ground, int wind, int shapes) { for (int k = 0; k < 3; k++) { FL.EN.base[k] = d[k]; FL.EN.gust[k] = d[3 + k]; } FL.EN.th = d + 6; FL.EN.nTh = nTh; FL.EN.ground = ground; FL.EN.wind = wind; FL.EN.shapes = shapes; }
-// what happened in the last call: nEv events (40 numbers each), and the parts of each piece that came off
+// what happened in the last call: nEv events (42 numbers each), and the parts of each piece that came off
 EX(events) Ev* events() { return FL.EV; }
 EX(offs) i32* offs() { return FL.OFF; }
 EX(bits) V3* bits() { return FL.BITS; }

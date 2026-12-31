@@ -15,7 +15,7 @@ export const EV = ['touch', 'spray', 'skid', 'dust', 'scrape', 'impact', 'landin
   'sound', 'engineoff', 'struck', 'bird', 'height', 'reentry', 'bump', 'pens', 'engineon', // (kern/parks.h P_*, then kern/play.h Q_*)
   'fixed', 'knocked']; // (kern/afoot.h Q_*)
 export const WHY = ['impact', 'gear', 'overload', 'wreck'], CAUSE = ['', 'hard_landing', 'scrape', 'hit', 'overload', 'wall', 'building', 'tree', 'bird']; // (Y_*, C_*)
-const EVN = 40;
+const EVN = 42;
 
 // ---- the fields: name: what the block calls it; '?': true or false there
 class Row { constructor(t, b, k) { init(); this._b = b || { f: new Float64Array(SIZE[t]) }; this._o = b ? SIZE.head + START(b, t) + k * SIZE[t] : 0; } get _f() { return this._b.f; } }
