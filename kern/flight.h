@@ -344,7 +344,7 @@ struct Flight {
         V3 at_ = at(a + V3{(u + 0.5) * c.x, c.y / 2, (w_ + 0.5) * c.z}); const double f = clampd((p.wl - at_.y + up) / (2 * up), 0, 1); if (f <= 0) continue; p.sub += f * share; at_.y -= up * (1 - f); const V3 r = at_ - x; impulse(r, {0, RHO_W * GR * room * share * f * dt, 0});
         for (int k = 0; k < 3; k++) { if (k == 2 && p.gear && p.w1 > p.w0 && A.Wh[(int)p.w0].contact) continue; const double vn = dot(velAt(r), ax[k]), solid = p.wing && k == 1 ? 0.6 : k == 1 ? 0.7 : hi(0.25, full); impulse(r, ax[k] * -(vn * lo(0.5 * RHO_W * C[k] * face[k] * solid * f * (ab(vn) + 0.8) * dt, 0.4 / eff(r, ax[k])))); }
       }
-      under += p.sub * p.mass; if (p.leak > 0 && (p.open || torn)) { const double was = p.soak; p.soak = lo(1, p.soak + dt * p.sub / p.leak * (p.dmg > p.hp * 0.55 ? 3 : 1)); h.sOut += (p.soak - was) * p.air; }
+      under += p.sub * p.mass; if (p.leak > 0 && (p.open || torn)) { const double was = p.soak; p.soak = lo(1, p.soak + dt * sq(p.sub) / p.leak * (p.dmg > p.hp * 0.55 ? 3 : 1)); h.sOut += (p.soak - was) * p.air; }
     }
     if (h.isCar && ab(h.driveF) > 1) { // (its driven wheels, off the bottom, paddle it along, no faster than 2.5 m/s, the way they point)
       int nD = 0; for (int i = 0; i < A.np; i++) if (A.P[i].alive && A.P[i].gear) for (int k = A.P[i].w0; k < A.P[i].w1; k++) nD += A.Wh[k].drive != 0;

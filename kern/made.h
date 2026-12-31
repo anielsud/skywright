@@ -54,7 +54,7 @@ static Made* made(const bench::Part* D, int nD, int mode) {
       const bool eng = f.eng() >= 0 && (int)g.drag != D_BODY; if (f.gear && !f.floats) for (int j = p.w0; j < p.w1; j++) { const game::Wheel& W = A.Wh[j]; const V3 c = V(W, t) + V(W, d) * W.len; const double r = W.r; to(c + V3{-0.4 * r, -r, -r}); to(c + V3{0.4 * r, r, r}); p.air += 0.7 * r * r * r; } else for (int j = 0; j < (int)g.points; j++) to(on(T, POINTS[(int)g.hull + j]));
       if (!(a.x < INF)) a = z = V(p, c); V(p, lo) = a; V(p, hi) = z; const V3 e = z - a; const double box = e.x * e.y * e.z; p.flt = f.floats;
       if (f.boat) p.hold = 12 * cbrt(box); /* (a hull: how long it takes to fill, badly hurt: flight.h takesOn) */
-      if (f.floats) p.air = 0.6 * box; else if (f.gear || eng || f.boat) {} else if ((int)g.drag == D_BODY) { p.air = 0.55 * box; p.open = g.open; p.leak = (g.open ? 1.5 : 7) * cbrt(p.air); }
+      if (f.floats) p.air = 0.6 * box; else if (f.gear || eng || f.boat) {} else if ((int)g.drag == D_BODY) { p.air = 0.55 * box; p.open = g.open; p.leak = (g.open ? 1.5 : 7.8) * cbrt(p.air); }
       else if (f.surfs) { for (int j = 0; j < (int)f.surfs; j++) { const Face F_ = sized(FACES[(int)f.surf + j], b.size); p.air += 0.07 * F_.area * F_.chord; } p.leak = 60 * cbrt(p.air); } else if (f.round) p.air = 0.5 * box;
     }
     if (f.eng() >= 0) { // (which way it pushes: a rotor up, the rest forwards)
