@@ -115,7 +115,7 @@ export async function runCase(c) {
     // every level builds, street furniture and all (Medium up: benches, hydrants, bins), on the same World as if it were
     // that quality (a level's own setup only reads the quality's name)
     { const errs = [];
-      for (const q of ['medium', 'high', 'ultra']) { try { const c2 = new Crowd(Object.create(W, { qName: { value: q } })); if (!c2.on) errs.push(`${q}: off`); if (c2.furnished === (q === 'medium')) errs.push(`${q}: furniture`); c2.group?.removeFromParent(); } catch (e) { errs.push(`${q}: ${e.message}`); } }
+      for (const q of ['medium', 'high', 'ultra']) { try { const c2 = new Crowd(Object.create(W, { qName: { value: q } })); if (!c2.on) errs.push(`${q}: off`); if (!c2.furnished) errs.push(`${q}: furniture`); c2.group?.removeFromParent(); } catch (e) { errs.push(`${q}: ${e.message}`); } }
       add('the crowd builds at every level, furniture and all', !errs.length, errs.join('; ') || 'medium, high, ultra'); }
     if (!C?.on) return out;
     const [x, z] = C.ts, y = settle(W, x, z).height(x, z), cam = new THREE.PerspectiveCamera(); cam.position.set(x + 10, (y === y ? y : 0) + 2, z + 10);

@@ -12,7 +12,7 @@ const KEYS = [[], ['b', 'y0', 'y1', 'tile', 'p'], ['cx', 'cz', 'ux', 'uz', 'hl',
   OCC, [...OCC, 'tk'], ['cx', 'cz', 'box', 'tank'], ['n', 'rec', 'ex', 'bb', 'occL'], BUFS, ['ck', 'cx', 'cz', 'n', 'ni', 'np', 'a', 'I', 'cut', 'box', 'occL', 'rd', 'cutN', 'pb', 'cb', 'foot'], [], ['prm', 'rings', 'pts', 'str', 'edges', 'n'],
   ['all', 'main', 'I', 'chunked', 'parts', 'meshes', 'farQuads', 'farVerts', 'cutN', 'map', 'foot'], ['n', 'nN', 'room', 'a', 'cut', 'rank', 'X', 'lvN', 'fS', 'tot', 'lv', 'fLv', 'box', 'gbox', 'occL', 'map', 'cis', 'cells'],
   TC, [...TC, 'fb', 'fn', 'fparts'], ['n', 'off', 'box'], ['n', 'off', 'box'], ['nL', 'b0', 'h', 'K', 'off', 'oE', 'F', 'runs', 'over'], ['nL', 'b0', 'h', 'J', 'lv', 'F', 'runs', 'over'], ['n', 'a'],
-  ['n', 'np', 'a', 'idx', 're', 'sph', 'occL', 'at', 'signs', 'fe', 'n2', 'box', 'cut'], [], ['M', 'A', 'cells', 'fw', 'rd', 'pk', 'tIdx', 'n', 'ops', 'occ', 'masks', 'tiles', 'stats', 'fac', 'done', 'npads', 'pads'], ['cx', 'cz', 'n'], CUTN,
+  ['n', 'np', 'a', 'idx', 're', 'sph', 'occL', 'at', 'signs', 'fe', 'n2', 'box', 'cut', 'flights'], [], ['M', 'A', 'cells', 'fw', 'rd', 'pk', 'tIdx', 'n', 'ops', 'occ', 'masks', 'tiles', 'stats', 'fac', 'done', 'npads', 'pads'], ['cx', 'cz', 'n'], CUTN,
   ['st', 'rs', 'cells', 'cols', 'miss', 'crowns', 'work']];
 const TYPES = [Int8Array, Uint8Array, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array];
 const BOX_KEYS = ['parts', 'below', 'through', 'passage', 'fixed', 'dk', 'look', 'type', 'lz', 'lzT', 're', 'rng']; // (a collision box's own: kern/cityBuild.h O_*, a bit each)

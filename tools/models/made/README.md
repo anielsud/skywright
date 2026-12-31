@@ -33,3 +33,7 @@ Trees, bushes, logs and stones work the same way (`tools/models/plants.mjs`).
 - **Vertex colour** darkens or tints (the inside of a crown is darker). None: plain. Blender keeps nothing brighter than white, so flowers brighter than that come back a little duller.
 - **Wind**: an attribute named `_WIND`, 0 still to 1 swaying most. None: more the higher up.
 - Where it stands: metres, +Y up, the foot of the trunk at 0, 0, 0. At most 65,535 corners. There are tens of thousands of trees in view: keep to about as many triangles as it had.
+
+# What stands on New York's sidewalks
+
+`street/street.glb`: benches, hydrants, trash bags, newspaper boxes, bicycles and so on, a shape a name (kern/people.h `THING` has the names and says how often each is put out). `python3 tools/models/street/make.py --look out.png` makes it and the one picture they all wear, `tex/street.webp`, and a sheet of them all to look at; then bake `places`. A new thing: a function there, its name in `THING`, and where it goes in `street` (kern/people.h).

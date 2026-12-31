@@ -10,7 +10,7 @@ enum { GO_STREET, GO_LIGHTS, GO_MOVERS, GO_GULLS, GO_BOATS, GO_PLANE, GO_HELI, G
 template <class G> void townUp(G& g, double soil) {
     g.layer("world.destruct.group", { soil }, g.home, nullptr, nullptr, false, true); game_worldIn(g.home); const bool any = game_gaPeople() != nullptr; game_worldIn(nullptr); if (!any) return;
     g.layer("world.crowd.group", { soil }, g.home, nullptr, [soil] { static double q[16]; memcpy(q, game_gaPeople(), 5 * 8); q[0] = soil; q[3] = double(uintptr_t(game_gaFigures())); return (const double*)q; });
-    g.layer("world.crowd.furn", { soil }, g.home); // (High and Ultra)
+    g.layer("world.crowd.furn", { soil }, g.home); // (Medium and up)
 }
 template <class G> void livingUp(G& g, double soil) {
     const double* q = game_ogGoes(runFlying()); if (!q || !q[GO_STREET]) return; const auto up = [&](const char* name, double of, double more = 0) { if (of) g.layer(name, { soil, of, more }, g.home, nullptr, nullptr, false, true); };
