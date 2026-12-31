@@ -10,7 +10,7 @@ namespace game {
 // what it is given, all doubles (X: one, R: a row), by name (roNames)
 #define RO_IN(X, R) X(metric) X(tagsMetric) X(isCar) X(isBoat) X(isHeli) X(speed) R(at, 3) R(v, 3) R(q, 4) X(ground) X(north) X(airFx) X(mach) X(skin) X(hasRetract) X(gearDown) X(gearT) X(gearParts) X(land) X(flaps) X(brake) X(svcBrake) X(hand) \
   X(hasSmoke) X(smokeOn) X(stalled) X(stallLamp) X(abOn) X(burning) X(burnMin) X(dead) X(g) X(throttle) X(reversing) X(rev) X(roll) X(pitch) X(yaw) R(camAt, 3) R(camQ, 4) R(proj, 16) \
-  X(mission) X(mDone) X(mTime) X(mIdx) X(mScore) X(mVs) R(rwy, 8) X(hasTarget) R(target, 3) X(nRings) R(rings, 36) X(nOthers) R(others, 20) X(nTags) R(tags, 30) R(look, 6)
+  X(mission) X(mDone) X(mTime) X(mIdx) X(mScore) X(mVs) X(mBest) R(rwy, 8) X(hasTarget) R(target, 3) X(nRings) R(rings, 36) X(nOthers) R(others, 20) X(nTags) R(tags, 30) R(look, 6)
 struct RoIn {
 #define X_(n) double n;
 #define R_(n, k) double n[k];
@@ -69,8 +69,8 @@ static void roFrame(border::Border& B, RoState& St, int due) {
   S.gear = in.hasRetract == 0 ? 3 : in.gearT > 0.95 ? 0 : in.gearT < 0.05 ? 1 : 2; S.flaps = (int)in.flaps; // (the page has the settings' degrees)
   S.rocketLit = in.burning != 0; S.burn = in.burning != 0 ? roFixed(hi(0, in.burnMin), 1) : 0;
   S.g = roFixed(in.g, 10); S.gUnder = in.g < 0; S.gWarn = ab(in.g) > 6;
-  // the mode's line: 1 the ring race, 2 the landing
-  S.mission = (int)in.mission; S.mDone = in.mDone != 0; S.mIdx = (int)in.mIdx; S.mTime = in.mission == 1 ? roFixed(in.mTime, 10) : 0; S.mScore = in.mDone != 0 && in.mission == 2 ? in.mScore : 0; S.mDown = in.mVs == in.mVs && in.mission == 2; S.mVs = S.mDown != 0 ? roFixed(in.mVs, 10) : 0; for (int k = 0; k < 8; k++) S.rwy[k] = in.rwy[k];
+  // the mode's line: 1 the ring race, 2 the landing, 3 a lap of the race circuit
+  S.mission = (int)in.mission; S.mDone = in.mDone != 0; S.mIdx = (int)in.mIdx; S.mBest = in.mission == 3 ? jround(in.mBest * 1000) : 0; S.mTime = in.mission == 1 || in.mission == 3 ? roFixed(in.mTime, 10) : 0; S.mScore = in.mDone != 0 && in.mission == 2 ? in.mScore : 0; S.mDown = in.mVs == in.mVs && in.mission == 2; S.mVs = S.mDown != 0 ? roFixed(in.mVs, 10) : 0; for (int k = 0; k < 8; k++) S.rwy[k] = in.rwy[k];
   // the minimap: where you are and head, the rings, the others
   S.x = in.at[0]; S.z = in.at[2]; S.heading = jatan2(f.x, -f.z);
   S.nRings = in.nRings; S.ringAt = (int)in.mIdx; for (int k = 0; k < 36; k++) S.rings[k] = k < (int)in.nRings * 3 ? in.rings[k] : 0;

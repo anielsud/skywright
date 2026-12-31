@@ -23,15 +23,19 @@ export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFligh
   function landChips(amphib = false) {
     const cur = LAND_STARTS.includes(flightCfg.landStart) || flightCfg.landStart === 'runway' || (amphib && AFLOAT_STARTS.includes(flightCfg.landStart)) ? flightCfg.landStart : 'park';
     const chip = (id, label, extra = '') => `<button data-ls="${id}" class="${cur === id ? 'on' : ''}"${extra}>${label}</button>`;
-    return chip('park', 'At the stunt park') + chip('road', 'On the road') + chip('runway', 'On the runway') + chip('evel', 'Daredevil canyon jump', ` data-evel${LOCATIONS[flightCfg.location]?.evel ? '' : ' hidden'}`)
+    return chip('park', 'At the stunt park') + chip('road', 'On the road') + chip('runway', 'On the runway') + chip('track', 'At the race track', ` data-track${LOCATIONS[flightCfg.location]?.track ? '' : ' hidden'}`) + chip('evel', 'Daredevil canyon jump', ` data-evel${LOCATIONS[flightCfg.location]?.evel ? '' : ' hidden'}`)
       + (amphib ? chip('marina', 'At the marina') + chip('water', 'Out on the water') : '');
   }
   // a place with two airports: which one (flightCfg.rwy: its first runway); shown for a start at a runway or in the air
   const airportsOf = () => LOCATIONS[flightCfg.location]?.airports || [], airportChips = () => { const L = airportsOf(), cur = L.some(([, r]) => r === flightCfg.rwy) ? flightCfg.rwy : 0; flightCfg.rwy = cur; return L.map(([n, r]) => `<button data-rwy="${r}" class="${cur === r ? 'on' : ''}">${esc(n)}</button>`).join(''); };
   // a street start: which of the place's streets with something to see (flightCfg.sight: its name; none: another one each time)
   const sightsOf = () => LOCATIONS[flightCfg.location]?.sights || [], sightChips = () => { const L = sightsOf(), cur = L.includes(flightCfg.sight) ? flightCfg.sight : ''; return ['', ...L].map((n) => `<button data-sight="${esc(n)}" class="${cur === n ? 'on' : ''}">${esc(n || 'Surprise me')}</button>`).join(''); };
+  // the race circuit: which of its laps (flightCfg.lap: kern/laps.h FULL, SHORT, RALLY); the ways the others take are closed
+  const LAPS = ['Grand Prix lap', 'Short lap', 'Rallycross lap'], lapNo = () => (LAPS[flightCfg.lap] ? flightCfg.lap : 0), atTrack = () => flightCfg.landStart === 'track' && !!LOCATIONS[flightCfg.location]?.track;
+  const lapChips = () => LAPS.map((n, k) => `<button data-lap="${k}" class="${lapNo() === k ? 'on' : ''}">${n}</button>`).join('');
   // its number, for the flight; those who fly together start at the same one
   function sightNo(session = null) {
+    if (atTrack()) return lapNo();
     const L = sightsOf(), k = L.indexOf(flightCfg.sight); if (k >= 0 || !L.length) return k; if (session != null) return session % L.length;
     const last = LS.get('lastSight', {}), was = last[flightCfg.location] ?? -1, n = was < 0 || L.length < 2 ? Math.floor(Math.random() * L.length) : (was + 1 + Math.floor(Math.random() * (L.length - 1))) % L.length; LS.set('lastSight', { ...last, [flightCfg.location]: n }); return n;
   }
@@ -61,10 +65,10 @@ export function flightSetup({ hangar, LS, flightCfg, audio, hud, net, startFligh
     <div class="start-row"><div class="chips">${s.car && !s.heli ? landChips(!!s.boat) : s.boat ? boatChips() : `<button data-s="runway" class="${flightCfg.start === 'runway' ? 'on' : ''}">${groundStartLabel(s, flightCfg.location)}</button><button data-s="air" class="${flightCfg.start === 'air' ? 'on' : ''}">In the air</button>${s.floats ? `<button data-s="water" class="${flightCfg.start === 'water' ? 'on' : ''}">On the water</button>` : ''}`}</div>
     <div class="start-go"><button data-close>Back</button><button class="primary big" id="go">${W.go} ▶</button></div></div>`, 'wide');
     const el = m.el, sights = document.createElement('div'); sights.className = 'chips sights'; sights.style.margin = '8px 0'; if (s.car && !s.heli) el.querySelector('.start-row').before(sights);
-    const showSights = () => { sights.hidden = flightCfg.landStart !== 'road' || !sightsOf().length; sights.innerHTML = sightChips(); };
-    sights.addEventListener('click', (e) => { const b = e.target.closest('[data-sight]'); if (!b) return; flightCfg.sight = b.dataset.sight; showSights(); audio.play('click'); });
+    const showSights = () => { sights.hidden = !atTrack() && (flightCfg.landStart !== 'road' || !sightsOf().length); sights.innerHTML = atTrack() ? lapChips() : sightChips(); };
+    sights.addEventListener('click', (e) => { const b = e.target.closest('[data-sight], [data-lap]'); if (!b) return; if (b.dataset.lap) flightCfg.lap = +b.dataset.lap; else flightCfg.sight = b.dataset.sight; showSights(); audio.play('click'); });
     const pick = (attr, key) => el.querySelectorAll(`[data-${attr}]`).forEach((b) => b.addEventListener('click', () => { flightCfg[key] = b.dataset[attr]; el.querySelectorAll(`[data-${attr}]`).forEach((x) => x.classList.toggle('on', x === b)); audio.play('click'); }));
-    el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { const e = el.querySelector('[data-evel]'); if (e) e.hidden = !LOCATIONS[b.dataset.loc]?.evel; const p = el.querySelector('[data-wpark]'); if (p) p.hidden = !LOCATIONS[b.dataset.loc]?.waterPark; })); // the canyon jump and the water park: only where there is one
+    el.querySelectorAll('[data-loc]').forEach((b) => b.addEventListener('click', () => { for (const k of ['evel', 'track']) { const e = el.querySelector(`[data-${k}]`); if (e) e.hidden = !LOCATIONS[b.dataset.loc]?.[k]; } const p = el.querySelector('[data-wpark]'); if (p) p.hidden = !LOCATIONS[b.dataset.loc]?.waterPark; })); // the canyon jump, the race track and the water park: only where there is one
     const fields = document.createElement('div'), byAir = () => { const k = s.car && !s.heli ? flightCfg.landStart : s.boat ? flightCfg.boatStart : flightCfg.start; return flightCfg.mode === 'landing' || (k === 'runway' && !s.vertical && !(s.heli && LOCATIONS[flightCfg.location]?.rooftop)) || k === 'air'; };
     fields.className = 'chips airports'; fields.style.margin = '8px 0'; el.querySelector('.start-row').before(fields); const showFields = () => { fields.innerHTML = airportChips(); fields.hidden = !airportsOf().length || !byAir(); };
     fields.addEventListener('click', (e) => { const b = e.target.closest('[data-rwy]'); if (!b) return; flightCfg.rwy = +b.dataset.rwy; showFields(); audio.play('click'); });

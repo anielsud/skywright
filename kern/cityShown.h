@@ -72,7 +72,7 @@ static const double* landmarks(Making& M) {
     double* D = anew<double>(3); memcpy(D, FORMS, 24); L.add(3).add(at(G)).add(at(T)).add(at(D)).add(1);
   } else L.add(0).add(0).add(0).add(0).add(0);
   double* K = anew<double>(nMark * 4 + 1); for (int k = 0; k < nMark; k++) { markOf(M.data, k, K + k * 4); K[k * 4 + 3] = at(M.data->spot.mark[k].name); }
-  return L.add(nWire).add(at(wire)).add(nMark).add(at(K)).a; // (the landmarks that are models of their own: where each is, its name)
+  return L.add(nWire).add(at(wire)).add(nMark).add(at(K)).add(raceway::of(M.data) ? at(&M.data->more->track) : 0).a; // (the landmarks that are models of their own: where each is, its name)
 }
 } // (cityshown)
 

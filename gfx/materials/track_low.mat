@@ -1,0 +1,142 @@
+// track_low.mat: the race circuit's surface near by (#1003; kern/track.h, drawn by kern/sheets.h over the squares, whose triangles these are again): asphalt, dirt, gravel, its kerbs and what is painted on it.
+// Its pictures: tools/bake/track_pictures.py; what each corner says: tools/bake/racetrack.py skin.
+//
+// VERTEX ATTRIBUTES
+//   position -> POSITION USHORT4, not normalised: cm in the square, 10 m over in x and z (the drawable's matrix takes it off)
+//   custom0  -> CUSTOM0  BYTE4: the normal's x and z * 127, the way the lap goes: x * 127, the kind (0 asphalt, 1 dirt, 2 gravel, 3 kerb, 4 paint)
+//   custom1  -> CUSTOM1  SHORT4, cm: right of the middle, along (from a whole 56 m of the lap), where the racing line is (right of the middle), how far in from the edge
+//   custom2  -> CUSTOM2  UBYTE4, normalised: rubber laid, tyre marks, dirt carried on, the way's z (0.5: none)
+// variables: vA (fog T, across), vB (fog I, 256 x the kind + along), vC (light times colour, the racing line), vD (from the edge, rubber, marks, dirt), vE (the way x, z; the normal's x, z)
+//
+// The light is a corner's as the squares have it (light_vertex.glsl); what a pixel's own lean changes of the sun's is put to it here, and the shine: rubbered asphalt and wet dirt under a low sun.
+// Reads per pixel: the colour, the relief, the marks, and the buildings' shade or the shadow map.
+
+material {
+    name : track_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0, custom1, custom2 ],
+    variables : [
+        { name : vA, precision : high }, { name : vB, precision : high }, { name : vC, precision : high }, { name : vD, precision : high }, { name : vE, precision : high }
+    ],
+    parameters : [
+        { type : float, name : lamp, precision : high },
+        { type : float, name : wet, precision : high },
+        { type : sampler2dArray, name : trackD, format : float, precision : high },
+        { type : sampler2dArray, name : trackN, format : float, precision : high },
+        { type : sampler2d, name : trackM, format : float, precision : high },
+        { type : sampler2d, name : shadeTex, format : float, precision : high },
+        { type : float4, name : shadeK, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    ${SH_HDR}
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+#include "include/light_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 c0 = getCustom0(), c1 = getCustom1() * 0.01, c2 = getCustom2();
+        highp vec2 nn = c0.xy / 127.0; vec3 n = vec3(nn.x, sqrt(max(1.0 - dot(nn, nn), 0.01)), nn.y), la, ls;
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz, camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI; fogVertex(wpU, camU, viewZ, fogT, fogI);
+        standardFactors(n, normalize(getWorldCameraPosition() - material.worldPosition.xyz), 0.95, la, ls);
+        material.vA = vec4(fogT, c1.x);
+        material.vB = vec4(fogI, floor(c0.w + 0.5) * 256.0 + c1.y);
+        material.vC = vec4(la, c1.z);
+        material.vD = vec4(c1.w, c2.xyz);
+        material.vE = vec4(c0.z / 127.0, (c2.w * 255.0 - 127.0) / 127.0, nn);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/light_lambert.glsl"
+#include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#include "include/under_keep.glsl"
+#endif
+    float hash(highp vec2 c) { c = mod(c, 211.0); return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
+    float noise(highp vec2 p) { highp vec2 c = floor(p); vec2 f = p - c; f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(c), hash(c + vec2(1.0, 0.0)), f.x), mix(hash(c + vec2(0.0, 1.0)), hash(c + 1.0), f.x), f.y); }
+    float bell(float x) { return exp(-x * x); }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float k = floor((variable_vB.w + 64.0) / 256.0), u = variable_vA.w, v = variable_vB.w - 256.0 * k, line = u - variable_vC.w, e = variable_vD.x, rubber = variable_vD.y, marks = variable_vD.z, dust = variable_vD.w;
+        highp vec3 wp = getUserWorldPosition(), toEye = getWorldCameraPosition() - getWorldPosition(); highp float dist = length(toEye); toEye /= dist;
+        /* (over and over is seen from high up: the same again, three times as large and turned, light and dark) */
+        float layer = min(k, 3.0); /* (concrete: the kerbs' under their paint) */ vec2 q = vec2(u, v) * (k == 1.0 ? 0.5 : 0.5); /* (each 2 m a side: 28 times in 56 m) */
+        vec3 c = texture(materialParams_trackD, vec3(q, layer)).rgb, r = texture(materialParams_trackN, vec3(q, layer)).rgb, m = texture(materialParams_trackM, vec2(u / 14.0 + 0.5, v / 56.0)).rgb;
+        float big = noise(wp.xz * 0.11), mid = noise(wp.xz * 0.9), fine = clamp(1.0 - dist / 60.0, 0.0, 1.0);
+        vec2 lean = (r.rg - 0.5) * 2.0; float rough = r.b, shine = 0.0;
+        if (k < 0.5) {
+            /* asphalt: patches, seams and tar; pale where nobody drives, near black where everybody does, streaked along; marbles and dust off the line */
+            c *= 0.35 + 1.3 * m.g; c *= 0.9 + 0.2 * big;
+            float on = bell(line / 1.75), rub = clamp(rubber * on * (0.35 + 1.25 * m.r) + 0.25 * rubber * bell(line / 3.6) * m.r, 0.0, 1.0);
+            float skid = m.b * marks * bell((line) / 3.2); rub = max(rub, skid);
+            float off = (1.0 - on) * (0.5 + 0.5 * mid);
+            c = mix(c, c * vec3(1.5, 1.43, 1.3) + vec3(0.012, 0.010, 0.007), off * 0.55);
+            c = mix(c, vec3(0.018, 0.018, 0.019) + c * 0.16, rub * 0.88); lean *= 1.0 - 0.55 * rub; rough = mix(0.86, 0.5, rub); shine = 0.35 + 0.65 * rub;
+            /* the edge: crumbled, sand and grass blown in over it */
+            float in_ = e + (mid - 0.5) * 0.28 + (c.g - 0.09) * 1.2;
+            c = mix(c, vec3(0.150, 0.128, 0.088) * (0.7 + 0.6 * mid), (1.0 - smoothstep(0.0, 0.45, in_)) * 0.75);
+            float grit = clamp(dust * 1.5 - mid * 0.45 - 0.15 * m.r, 0.0, 1.0); c = mix(c, vec3(0.185, 0.118, 0.070) * (0.75 + 0.5 * m.r), grit * 0.85); shine *= 1.0 - grit;
+            /* the white line, 15 cm wide, a little in from the edge: worn through where wheels cross it */
+            float w = max(fwidth(e), 0.004), a = clamp((e - 0.14) / w + 0.5, 0.0, 1.0) * clamp((0.31 - e) / w + 0.5, 0.0, 1.0); a *= min(1.0, 0.17 / w + 0.15);
+            a *= (1.0 - 0.8 * smoothstep(0.52, 0.8, mid * 0.5 + 0.5 * dot(r, vec3(0.333)) + 0.2 * rub)) * (1.0 - 0.7 * grit); vec3 white = vec3(0.60, 0.595, 0.57) * (0.86 + 0.22 * m.r); c = mix(c, white, a); shine = mix(shine, 0.4, a);
+        } else if (k < 1.5) {
+            /* dirt: two worn ruts a side of the line, polished and damp, what they throw out banked up beside them, loose and pale; grass in from the edges */
+            float wob = (noise(wp.xz * 0.09) - 0.5) * 1.3, a = abs(line + wob * 0.5) - 0.84, b = abs(line - 1.7 + wob) - 0.84, ra = bell(a / 0.36), rb = 0.75 * bell(b / 0.32); float rut = max(ra, rb);
+            float throwd = bell((abs(line) - 2.5 - 0.7 * wob) / 0.7), ripple = sin(v * 5.2 + 2.0 * noise(wp.xz * 0.6) * 3.0) * marks * bell(line / 2.0);
+            lean.x += clamp(-2.0 * a / 0.27 * ra * 0.17 * sign(line) - 2.0 * b / 0.25 * rb * 0.17 * sign(line - 1.7), -0.3, 0.3) * fine; lean.y += 0.10 * ripple * fine;
+            c *= 0.72 + 0.5 * big; c = mix(c, c * vec3(0.40, 0.37, 0.34), rut * (0.72 + 0.28 * m.r)); c = mix(c, c * 1.45 + vec3(0.026, 0.020, 0.013), throwd * 0.8); c *= 0.92 + 0.16 * m.r; lean *= 1.0 - 0.45 * rut; rough = mix(0.95, 0.55, rut * smoothstep(0.35, 0.7, big)); shine = 0.5 * rut * smoothstep(0.35, 0.7, big);
+            float in_ = e + (mid - 0.5) * 2.2 + (big - 0.5) * 1.6 + (r.r - 0.5) * 0.8; c = mix(c, vec3(0.080, 0.100, 0.036) * (0.6 + 0.8 * dot(r, vec3(0.333)) + 0.3 * mid), max(1.0 - smoothstep(0.35, 1.0, in_), 1.0 - smoothstep(0.0, 0.25, e)) * 0.92);
+        } else if (k < 2.5) {
+            /* gravel: raked along the track into shallow furrows, 45 cm apart; trodden into the ground at its edges */
+            float at = u * 13.96 + 1.6 * noise(wp.xz * 0.5); lean.x += 0.20 * cos(at) * fine; c *= vec3(0.70, 0.67, 0.62) * (0.93 + 0.09 * sin(at)) * (0.78 + 0.44 * big);
+            float in_ = e + (mid - 0.5) * 0.9; c = mix(c, vec3(0.12, 0.115, 0.055) * (0.7 + 0.5 * mid), (1.0 - smoothstep(0.0, 0.7, in_)) * 0.85);
+        } else if (k > 4.5) {
+            /* concrete, cast in slabs 5 m a side: a sealed joint between, each its own grey; oil and tyres where cars stand and turn */
+            vec2 sl = vec2(u, v) / 5.0; vec2 f = abs(fract(sl) - 0.5); float w = max(max(fwidth(sl.x), fwidth(sl.y)), 0.003), joint = clamp((max(f.x, f.y) - 0.4965) / w + 0.5, 0.0, 1.0) * min(1.0, 0.007 / w + 0.15);
+            c *= vec3(0.62, 0.61, 0.585) * (0.86 + 0.2 * hash(floor(sl) + 17.0)) * (0.82 + 0.3 * big + 0.1 * mid); c = mix(c, vec3(0.035), joint * 0.75);
+            float oil = smoothstep(0.62, 0.92, 0.6 * noise(wp.xz * 0.45 + 31.0) + 0.4 * mid); c = mix(c, c * 0.42, oil * 0.7); c = mix(c, vec3(0.05), clamp(m.b * 0.55 + 0.25 * max(m.r - 0.55, 0.0), 0.0, 0.5)); rough = mix(0.88, 0.5, oil); shine = 0.25 + 0.4 * oil;
+        } else {
+            /* paint on concrete: red and white, 1.4 m each; chipped, and black where tyres have run over it */
+            float worn = dot(texture(materialParams_trackD, vec3(q * 0.37 + 0.31, 1.0)).rgb, vec3(2.4)), chip = smoothstep(0.88, 1.06, 0.55 * worn + 0.42 * mid); vec3 bare = c * 0.62;
+            float w = max(fwidth(v), 0.004), s = clamp((abs(fract(v / 2.8) - 0.5) - 0.25) * 2.8 / w + 0.5, 0.0, 1.0); s = mix(s, 0.5, smoothstep(1.4, 3.5, w));
+            vec3 paint = k < 3.5 ? mix(vec3(0.42, 0.026, 0.018), vec3(0.60, 0.595, 0.57), s) : vec3(0.62, 0.615, 0.59); paint *= 0.72 + 0.56 * c.g;
+            c = mix(paint, bare, chip * (k < 3.5 ? 0.75 : 0.6));
+            float scuff = k < 3.5 ? bell((u - 0.35) / 0.45) * (0.25 + 0.75 * m.r) : bell(line * 0.0) * m.r * 0.35; c = mix(c, vec3(0.03), clamp(scuff * 0.62 + m.b * 0.3, 0.0, 0.8)); shine = 0.4; rough = 0.6;
+            if (k < 3.5) c = mix(c, vec3(0.14, 0.12, 0.085), smoothstep(0.98, 1.22, u + (mid - 0.5) * 0.35) * 0.7);
+        }
+        /* light: the corner's, and what this dot's lean takes from the sun or gives */
+        vec2 way = normalize(variable_vE.xy + vec2(1e-4, 0.0)); vec3 n0 = vec3(variable_vE.z, 0.0, variable_vE.w); n0.y = sqrt(max(1.0 - dot(n0, n0), 0.01)); vec2 across = vec2(-way.y, way.x); vec2 sl = across * lean.x + way * lean.y;
+        vec3 n = normalize(n0 + vec3(sl.x, 0.0, sl.y)); float s0 = max(dot(n0, G_SUNDIR), 0.0), s1 = max(dot(n, G_SUNDIR), 0.0);
+        vec3 sun = G_SUNCOLOR * RECIPROCAL_PI, la = max(variable_vC.rgb + sun * (s1 - s0), variable_vC.rgb * 0.15) * (1.0 - 0.45 * clamp(length(lean) - 0.25, 0.0, 0.6));
+        /* the shine: the sun's glint, wide on worn asphalt; the sky in it, low along the road */
+        vec3 h = normalize(G_SUNDIR + toEye); float a2 = rough * rough; a2 *= a2; float nh = clamp(dot(n, h), 0.0, 1.0), d = nh * nh * (a2 - 1.0) + 1.0, nv = clamp(dot(n, toEye), 0.04, 1.0), f = pow(1.0 - nv, 5.0);
+        vec3 spec = shine * (sun * s1 * min(a2 / (d * d), 12.0) * 0.045 * (1.0 + 6.0 * f) + G_ENVLITE.w * mix(G_ENVLITE.rgb, G_ENVZEN, 0.35) * f * 0.30 * (1.0 - 0.5 * rough));
+        vec3 em = c * vec3(1.0, 0.86, 0.66) * (materialParams.lamp * 0.9), lit = c * la + spec + em;
+        if (materialParams.wet > 0.0) { float pool = mix(smoothstep(0.58, 0.76, 0.55 * noise(wp.xz * 0.23) + 0.45 * noise(wp.xz * 0.71)), 0.12, smoothstep(50.0, 160.0, dist)), g = 1.0 - clamp(toEye.y, 0.0, 1.0), g2 = g * g; g = 0.02 + 0.55 * g2 * g2 * g; vec3 sky = G_ENVLITE.w * mix(G_ENVLITE.rgb, G_ENVZEN, 0.4); lit = mix(lit, em + (lit - em) * mix(0.62, 0.5, pool) + sky * g * mix(0.6, 1.0, pool), materialParams.wet * (k > 1.5 && k < 2.5 ? 0.4 : 1.0)); }
+#if SG_SHADOW
+        SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * underKeep(n0) + em, variable_vA.rgb, variable_vB.rgb)
+#else
+        /* (the buildings' shade: squares_low.mat's) */
+        highp vec2 gp = wp.xz; vec2 sd = texture(materialParams_shadeTex, gp * materialParams.shadeK.x).rg * clamp(materialParams.shadeK.y - materialParams.shadeK.z * dist, 0.0, 1.0);
+        vec3 skyL = max(G_AMBIENT + mix(G_HEMIGROUND, G_HEMISKY, 0.5 * G_HEMIDIR.y + 0.5), vec3(0.0)), fillL = G_LEANK.w * G_LEANSKY, keep = (skyL + 0.8 * fillL) / max(max(G_SUNDIR.y, 0.0) * G_SUNCOLOR + skyL + fillL, vec3(1e-4));
+        lit = (lit - em) * mix(vec3(1.0), keep, sd.r * materialParams.shadeK.w) * (1.0 - 0.42 * sd.g) + em;
+        material.baseColor = finishColor(lit, variable_vA.rgb, variable_vB.rgb);
+#endif
+    }
+}

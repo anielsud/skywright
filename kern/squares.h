@@ -14,7 +14,7 @@
 namespace placed { static void forget(); } // (parts.h: the parts it holds let go of, with their library)
 namespace squares {
 // (these are the bake's numbers: a new one gets a line at the end, here, and nowhere else)
-enum { GROUND, ROAD, WALK, KERB, SIDE, STONE, DECK, UNDER, PIER, TUBE, FLOOR, LAMP, WHITE, YELLOW, WATER, SAND, GRAVEL, PAVERS, BALLAST, NKIND, LOT = NKIND, NLOOK }; // (LOT: only a look: ground that a built block encloses. Which is, the converter says: tools/bake/squares.cpp lots)
+enum { GROUND, ROAD, WALK, KERB, SIDE, STONE, DECK, UNDER, PIER, TUBE, FLOOR, LAMP, WHITE, YELLOW, WATER, SAND, GRAVEL, PAVERS, BALLAST, LOT, DIRT, NKIND, NLOOK = NKIND }; // (LOT: only a look, never a corner's kind: ground that a built block encloses. Which is, the converter says: tools/bake/squares.cpp lots)
 enum { FLAT = 1, SOFT = 2, LINE = 4, LAID = 8 }; // (part of the sheet that lies on the land; bare land, coloured from the air photograph; only ever a strip; paving stones, where a tier has them)
 enum { ON_HARD = 0, ON_SAND = 1, ON_ROCK = 2, ON_GRASS = 3, ON_WATER = 5 }; // (world.h T_*)
 struct Kind { u8 flags, on, old; float rgb[3], rough, grain, glow = 0; u8 under = ROAD; }; // (old: the same thing's number as whoever asks for the kind of ground has it, ground.h, crowd.h: water has none there, and goes as a tunnel's lip, where nothing is put; grain: how much of the tarmac's texture it shows; glow: lit from within, by none of the day's light; under: what a strip of it lies on, and fades to)
@@ -38,6 +38,8 @@ static const Kind KINDS[NKIND] = {
   /* gravel  */ {FLAT, ON_SAND, 7, {.250f, .230f, .200f}, .95f, 1},
   /* pavers  */ {FLAT | LAID, ON_HARD, 6, {.255f, .175f, .140f}, .88f, .8f},
   /* ballast */ {FLAT, ON_SAND, 10, {.165f, .150f, .135f}, .97f, 1},
+  /* lot     */ {FLAT | SOFT, ON_GRASS, 0, {.120f, .135f, .070f}, .95f, 1},
+  /* dirt    */ {FLAT, ON_SAND, 7, {.205f, .128f, .074f}, .97f, 1}, // (packed earth: a rallycross track's)
 };
 static const double SIDE_M = 400; static const int SIDE_CM = 40000, SEA_CM = 45; // (SEA_CM: ground this low is the sea, in a bake with no water of its own: the converter)
 enum { P_SOFT, P_HARD, P_BUILT, P_SEA, NPART }; // (a square's triangles, in this order; the last its water, drawn with the sea: waters.h)

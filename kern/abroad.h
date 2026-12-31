@@ -90,7 +90,8 @@ static int ready() {
 }
 
 } static const ::Lots* lotsHere() { if (!thePlace->making) return 0; const nature::PlaceData* D = theMaking().data; return D && D->more && D->more->lots.on ? &D->more->lots : 0; }
-static const trains::Trains* trains::here() { if (!thePlace->making) return 0; const nature::PlaceData* D = theMaking().data; return D && D->more && D->more->trains.on ? &D->more->trains : 0; } namespace abroad {
+static const trains::Trains* trains::here() { if (!thePlace->making) return 0; const nature::PlaceData* D = theMaking().data; return D && D->more && D->more->trains.on ? &D->more->trains : 0; }
+static bool raceway::here() { return thePlace->making && of(theMaking().data); } static const ::Track* raceway::track() { return here() ? &theMaking().data->more->track : 0; } namespace abroad {
 // ---- all of it, for one flight of the app's: in the session's memory, in the place it flies in
 struct Abroad {
   Street* street; Movers* movers; Nav nav[RIGS]; Lights* lights; crowd::Folk* folk; Fallers* down; double t; squares::Going* streets;

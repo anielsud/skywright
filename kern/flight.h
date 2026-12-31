@@ -163,9 +163,10 @@ struct Flight {
   void damage(int i, double amount) { Part& p = A.P[i]; if (!p.alive) return; p.dmg += amount; if (!p.scorched && p.dmg > p.hp * 0.55) { p.scorched = 1; ev(V_SCORCH, i); } if (p.dmg >= p.hp) breakPart(i, Y_IMPACT); }
 
   // ---- steering
+  double tyres() const { double g = 0; for (int k = 0; k < A.nw; k++) g = hi(g, A.Wh[k].grip); return g; } // (its best wheel's)
   double steerAngle(int k = -1) const {
     const Wheel* W = k >= 0 ? A.Wh + k : 0; if (!h.isCar) return -(W && W->tz > com.z ? -1 : 1) * h.yaw * 0.55 * clampd(1 - h.airspeed / 45, 0.15, 1); if (h.isBike) return h.bSteer;
-    const double s = h.hasStunt ? len(v) : hyp2(v.x, v.z), L = h.wheelbase, turn = h.hasD ? (h.antiRoll >= 1 ? h.turnG * GR : lo(h.turnG * GR, h.rollG / (1 - h.antiRoll) * 0.8)) : h.cornerG;
+    const double s = h.hasStunt ? len(v) : hyp2(v.x, v.z), L = h.wheelbase, tG = h.hasD ? hi(h.turnG, tyres() * 0.85) : 0, turn = h.hasD ? (h.antiRoll >= 1 ? tG * GR : lo(tG * GR, h.rollG / (1 - h.antiRoll) * 0.8)) : h.cornerG;
     /* (on a banked turn or a wall it can turn tighter than its tyres alone would let it: by how far it leans to one side. Over the top of a loop it leans to neither) */
     const double cg = turn + (h.hasStunt ? GR * ftan(lo(1.3, fasin(ab(cl1(rot({1, 0, 0}, q).y))))) : 0), th = -cmd() * lo(0.6, jatan(L * cg / hi(1, s * s))); if (!W || !W->hasL) return th; const double sn = fsin(th); return jatan((W->L * sn) / (L * fcos(th) + W->xo * sn));
   }
@@ -382,7 +383,8 @@ struct Flight {
         if (-vn > 1.2 && !W.was) { Ev& e = ev(V_TOUCH, i); put(e.a, pt); e.a[3] = -vn; e.a[4] = water; e.a[5] = W.flt; }
         double N = kB * lo(comp, W.len * 0.7) - cB * vn; if (comp > W.len * 0.7) N += hi(0, lo(kB * 20 * (comp - W.len * 0.7), (0.5 - dot(v0 + cross(w0, rr), g.n)) / (eff(rr, g.n) * dt) - N)); N = lo(hi(0, N), skim); /* (its bump stop: it stops the wheel and lets it out at a walking pace, never throws it. By how they all moved before any was seen to: the first no more than the last) */
         V3 f = {0, 0, -1}; if (W.steer) { const double a = steerAngle(k); f = {-fsin(a), 0, -fcos(a)}; } f = rot(f, q); f = unit(f + g.n * -dot(f, g.n)); const V3 l = unit(cross(g.n, f)); const double vf = dot(vp, f), vl = dot(vp, l); double mR = g.type == T_GRASS ? 0.05 : 0.025, mL = 0.9;
-        if (W.brake) mR += hi(h.brake, h.svcBrake) * (h.isBike ? 0.95 : 0.65); const double hand = h.isCar && h.hand > 0 && W.tz > com.z ? h.hand : 0; const bool D = h.hasD; const double drift = D && hand && h.drift > 0 && ab(vf) > 5 ? h.drift : 0; if (D && !W.flt && !water) mL = h.latMu * (g.type == T_GRASS || g.type == T_SAND ? 0.85 : 1);
+        const bool soft = g.type == T_GRASS || g.type == T_SAND; const double good = h.hasD && !soft && !water ? hi(1, W.grip / 0.8) : 1; /* (better tyres than a car's stop and hold it better too, on a road) */
+        if (W.brake) mR += hi(h.brake, h.svcBrake) * (h.isBike ? 0.95 : 0.65 * good); const double hand = h.isCar && h.hand > 0 && W.tz > com.z ? h.hand : 0; const bool D = h.hasD; const double drift = D && hand && h.drift > 0 && ab(vf) > 5 ? h.drift : 0; if (D && !W.flt && !water) mL = hi(h.latMu, good > 1 ? W.grip : 0) * (soft ? 0.85 : 1);
         if (drift) { mR += hand * 0.1; mL *= 1 - 0.7 * hand * drift; } else if (hand) { mR += hand * 0.6; mL *= 1 - 0.5 * hand; } const bool lock = D && !h.abs && W.brake && hi(h.brake, h.svcBrake) > 0.75 && ab(vf) > 2; if (lock) mL *= 0.35;
         if (W.flt) { mR = water ? 0.03 + lo(0.12, ab(vf) * 0.004) : 0.35; mL = water ? 0.35 : 0.5; } else if (water) { mR = 0.16; mL = 0.45; }
         const double Ff = -cl1(vf / 0.4) * mR * N, Fl = -cl1(vl / 0.25) * mL * N, grip = W.grip ? W.grip : 0.8, Fd = W.drive && nDrive ? clampd(h.driveF / nDrive, -grip * N, grip * N) * (water ? 0.6 : 1) * (1 - (drift ? 0.3 : 1) * hand) : 0; double Fx = Ff + Fd, Fy = Fl; const double cap = hi(hi(mL, mR), W.grip) * N, tot = hyp2(Fx, Fy);

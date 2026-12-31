@@ -236,7 +236,7 @@ struct Sortie {
       dead = h.dead != 0; still = Flight(const_cast<Vehicle&>(A)).slow(); ground = h.onGround != 0; { const double up = x.y - hi(gridAt(x.x, x.z), WLD.water); leaps = foot == 0 && !stays && dead == 0 && ground == 0 && up > 15 && up < 12000 && Pl.in.led == 0; } const double s[STATS] = {h.sTime, h.sSpeed, h.sAlt, h.sG, h.sLandings, h.sBest, h.sDist, h.sLost, h.sMach}; memcpy(stat, s, sizeof s);
       damaged = 0; for (int k = 0; k < A.np && damaged == 0; k++) damaged = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; if (dead == 0 && Pl.own && Pl.own->dented != 0) damaged = 1; return;
     }
-    if (Race* C = R.its<Race>(Whole::RACE)) race(*C); if (Approach* C = R.its<Approach>(Whole::APPROACH)) approach(*C, h);
+    if (Race* C = R.its<Race>(Whole::RACE)) race(*C); if (Approach* C = R.its<Approach>(Whole::APPROACH)) approach(*C, h); if (TIMED.told) laps();
     if (Afoot* K = R.its<Afoot>(Whole::AFOOT)) { near_ = K->out.near_; pick = K->out.pick; if ((near_ == 3 || near_ == 4) && (R.with[Whole::RACE] || R.with[Whole::APPROACH])) near_ = 0; /* (not in the middle of a race or a landing) */ mends = K->out.mend != 0; spot = K->out.spot != 0 && !stays; down = K->you && K->you->down >= 0; fixing = K->you ? K->you->fixing : 0; walked = K->you ? K->you->walked : 0; if (foot != 0) feats.walks(walked); sky = foot != 0 ? K->out.how : 0; blind = riding() && K->you && K->you->ride.dark != 0; drives = riding() && K->you && K->you->ride.mine != 0; far_ = foot != 0 && K->out.far != 0; }
     if (foot == 0 && spot != 0 && black == 0 && !hinted && time > 12) { hinted = true; say("canGetOut"); } if (canMend() && !mendHinted) { mendHinted = true; say("canMend"); } // (once a session: the first stop with somewhere to step, the first damage faced)
     if (const Caller* C = R.its<Caller>(Whole::CALLER)) for (int i = 0; M && i < (int)C->nSaid; i++) M->say(call((int)C->said[i]));
@@ -307,6 +307,11 @@ struct Sortie {
     feats.done(Feats::rings); if (best > 0 && C.time < best) feats.done(Feats::best);
     const bool pb = !(best > 0) || C.time < best; if (pb) { best = C.time; B->tell(Tell::best, C.time); if (M) M->mission(Mixer::M_RECORD, 1, 12, 2.6); } later(p_clock(), 1500, T_RACE, C.time, pb);
   }
+  // the race circuit's laps (laps.h): its lights, a lap done, one that doesn't count
+  void laps() {
+    Laps& L = TIMED; const int m = L.told; if (m & Laps::RED && M) M->mission(Mixer::M_COUNT, 0, 12, 0); if (m & Laps::GO) { if (M) M->mission(Mixer::M_GO, 0, 12, 0); say("count", 0); } if (m & Laps::EARLY) say("lapEarly"); if (m & Laps::BACKWARDS) say("lapBackwards"); if (m & Laps::DROPPED) say("lapDropped");
+    if (!(m & Laps::DONE)) return; double& b = L.best[L.which]; const bool first = !(b > 0), pb = first || L.last < b; if (M) M->mission(pb ? Mixer::M_WIN : Mixer::M_CHECKPOINT, 12, 12, 0); say(pb ? first ? "lapFirst" : "lapBest" : "lapDone", L.last, first ? L.which : L.last - b); if (pb) b = L.last; B->tell(Tell::lap, L.which, L.last);
+  }
   void approach(const Approach& C, const Head&) {
     if (C.over == 0) return; const bool bad = C.crashed != 0; if (!bad) feats.done(Feats::stars, jround(C.score / 200)); Logbook& L = log(); L.in[0] = 1; L.in[1] = bad; L.in[2] = C.score; L.in[3] = bad ? __builtin_nan("") : C.vs; L.in[4] = !bad && C.on != 0; L.mission(); B->tellText(border::Log::Tell::missionDone, L.out);
     if (M) M->mission(bad || C.score < 300 ? Mixer::M_FAIL : C.score > 500 ? Mixer::M_WIN : Mixer::M_OK, 1, 12, 0); const double v[6] = {(double)bad, C.score, C.vs, C.x, C.z - C.aim, (double)(C.on != 0)}; memcpy(land, v, sizeof v); later(p_clock(), 800, T_LANDED);
@@ -342,6 +347,7 @@ static void hear(Border& B, Run::Hear what, const Rec& r) {
     case H::tunnel: S->tunnel(n != 0); break;
     case H::note: S->noted(n ? "center" : "toast", r.text()); break;
     case H::first: S->autoTier = clampd(n, 0, 3); S->tiers(); break;
+    case H::laps: ::game::TIMED.tell(r.text()); break;
     default: break;
   }
 }
