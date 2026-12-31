@@ -68,7 +68,7 @@ struct Whole {
     if (F.rush) F.rush->step(in.dt, cam, V(h, v), h.airFx, in.rush != 0 && !dead);
     { const bool in_ = h.sWet > 0.05 && cam.y < h.sTop - 0.1 && len(cam - V(h, x)) < 40; its<Weather>(WEATHER)->under = in_ ? h.sTop - cam.y : 0; }
     { /* the lamps on it: as on the paving under it, less the higher it is; in eighths (a change of them has every instance sent again) */
-      const V3 p = V(h, x); double k = 0; if (!dead) { const At g = groundAt(p.x, p.z, p.y + 1); const double up = p.y - g.h; if (up < 16 && (g.type == T_RUNWAY || raceway::about(p))) k = clampd((16 - up) / 12, 0, 1); }
+      const bool walks = (int)in.mode == Eye::WALK; const V3 p = walks ? cam : V(h, x); /* (on foot: on you, and what stands about there) */ double k = 0; if (!dead || walks) { const At g = groundAt(p.x, p.z, p.y + 1); const double up = p.y - g.h; if (up < 16 && (g.type == T_RUNWAY || raceway::about(p))) k = clampd((16 - up) / 12, 0, 1); }
       lampsOn += (k - lampsOn) * (in.moved > 0 ? 1 - fexp(-6 * in.moved) : 1); UNDER_LAMPS = (float)(fl(lampsOn * 8 + 0.5) / 8); }
     out.told = its<Weather>(WEATHER)->frame(in.dt, in.t, cam, vel); out.own = 0; if (Nav* N = its<Nav>(NAV)) out.own = N->fly(A, in.dt, in.lamps, in.fog);
     plOver(&P, in.over != 0 || (R && R->done != 0) || (L && L->done != 0)); P.ear = {cam, vel, in.inside, in.dt}; P.listen(A); if (Caller* C = its<Caller>(CALLER)) { C->nSaid = 0; C->can = (int)in.can; for (int i = 0; i < nDown && !dead; i++) C->landing(down[i]); C->frame(h, in.dt); } nDown = 0;

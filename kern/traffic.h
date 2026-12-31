@@ -46,7 +46,7 @@ static inline double sgn0(double x) { return x > 0 ? 1 : x < 0 ? -1 : 0; }
 static const int WAY0 = 1 << 20; struct Lanes { Lane *a, **b; Lane*& operator[](int i) { return i < WAY0 ? a : b[i - WAY0]; } Lane* at(int i) const { return i < WAY0 ? a : b[i - WAY0]; } };
 // what else stands about that can be got into (#875; standing.h lists it for a flight): a parked plane, a moored boat, the helicopter while it is down. stock: which stock design it is; x..z: what it stands or floats on; yaw: which way
 // it faces (0: -z); hx, hz: half its width and length; away: where its layer reads which are gone, a bit each, 0: it goes by gone alone; held: how long it still waits for whoever is at its door
-enum { STAND_PLANE, STAND_BOAT, STAND_HELI }; struct Waits { i32 what, stock, gone, bit; double* away; double x, y, z, yaw, hx, hz, held; };
+enum { STAND_PLANE, STAND_BOAT, STAND_HELI, STAND_BIKE }; struct Waits { i32 what, stock, gone, bit; double* away; double x, y, z, yaw, hx, hz, held; };
 struct Street {
   Bump* mem; char *at, *end; // (what lasts as long as the traffic: let go together)
   Car* C; i32 nc, nMove; Model* M; i32 nm, city; double drawDist, d1, d2; // (cars: the moving ones first, then the towed carts)

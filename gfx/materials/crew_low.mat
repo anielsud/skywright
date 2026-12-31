@@ -125,6 +125,7 @@ fragment {
     precision highp int;
 #define SG_GLOBALS 1
 #include "include/shade_in.glsl"
+#include "include/lamp_light.glsl"
 #include "include/output.glsl"
 
     float pow2(const in float x) { return x * x; }
@@ -357,6 +358,7 @@ fragment {
         outgoing = outgoing * (1.0 - 0.157 * max3(sheenColor)) + sheenSpecularDirect + sheenSpecularIndirect;
         vec3 Fcc = F_Schlick(vec3(0.04), 1.0, clamp(dot(Ncc, V), 0.0, 1.0));
         outgoing = outgoing * (1.0 - clearcoat * Fcc) + (clearcoatSpecularDirect + clearcoatSpecularIndirect) * clearcoat;
+        outgoing += ca * lampLight(diffuseColor, roughness, metalnessFactor, N, V, sgGlobal(31).y); /* (the lamps over where they are) */
 #if CREW_CLEAR
         /* crew.js clearMaterial's opaque_fragment: the diffuse share faded by the alpha, the reflections added whole
            (premultiplied), then three's tone mapping and encoding, and the fog mixed in by the alpha */
