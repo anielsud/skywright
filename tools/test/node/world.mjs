@@ -30,7 +30,7 @@ Villages.raw = true; // (a village chunk's vertices as they were written, for wh
 
 const worlds = new Map();
 // the table of squares (kern/squares.h Map s) the session has, and the one a World reads: the same, a World's from its making on
-const table = (w) => [noWorld().E, WorldK.of(w).E].map((E) => new Uint32Array(E.memory.buffer, (E.squareMap() >>> 0) + 28, 1)[0]).join();
+const table = (w) => [noWorld().E, WorldK.of(w).E].map((E) => { const m = new Uint32Array(E.memory.buffer, E.squareMap() >>> 0, 8); return [m[0], m[1], m[2], m[3], m[7]]; }).join(); // (which squares it has, and where: another may come to lie where it lay)
 // a worker goes on to another place only when no case is left for the one it has (run.mjs pick): that one's World goes
 export const only = (id) => { for (const [k, o] of [...worlds]) if (k !== id) { worlds.delete(k); if (!o.world.disposed) o.world.dispose(); } }; // (its module's memory back at once: it lies in the session's, src/worldK.js make, for the next one's; and its squares, the session's too: one World at a time has any)
 // before each case (run.mjs): the World as it was made, whatever the one before did to it: its sky and clock, the ground streamed in, the map drawn, who's about, and C++'s chance from its start
@@ -51,7 +51,7 @@ const renderer = new Proxy({}, { get: (t, k) => (k === 'then' ? undefined : () =
 // draws (cityBuild.js FACADE_CUT): for what asks which facade a building was given; a World of its own
 // own: a World of its own under that name, for a suite that damages what stands in it (solidsk.js)
 export async function worldAt(id, { time = 11, composed = false, own = '' } = {}) {
-  const key = id + (composed ? ' composed' : '') + (own ? ' ' + own : ''); if (worlds.has(key)) return worlds.get(key);
+  const key = id + (composed ? ' composed' : '') + (own ? ' ' + own : ''); { const had = worlds.get(key); if (had && (had.world.disposed || table(had.world) === had.table)) return had; } /* (asked here too: a case that doesn't say which World it needs has none made afresh for it) */
   only(null); const t0 = performance.now(), loc = LOCATIONS[id];
   if (!loc) throw new Error(`no location ${id}`);
   // (offline: the land streamed in past the baked squares (geostream.js) is left out. It only reaches beyond the
