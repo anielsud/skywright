@@ -21,7 +21,7 @@ import { canvasOf, pixelRatio } from './gfx/canvasSize.js';
 import { PTS } from './gfx/quality.js';
 
 // (kern/things.h)
-export const STD = 0, MASK = 1, BLEND = 2, LAMP = 3, BLD = 4, STRUCT = 5, VCOL = 6, GLOWING = 7, LINE = 8, CABLE = 9, GLOW = 10, HOLLOW = 11;
+export const STD = 0, MASK = 1, BLEND = 2, LAMP = 3, BLD = 4, STRUCT = 5, VCOL = 6, GLOWING = 7, LINE = 8, CABLE = 9, GLOW = 10, HOLLOW = 11, TRAIN = 12;
 export const FIXED = 0, PAPI = 1, RABBIT = 2, RADAR = 3, SOCK = 4, BEACON = 5, AREA = 6, CARS = 7, SIGNALS = 8, BIRDS = 9, BOATS = 10, RIG = 11, SPANS = 12, SIGNS = 13, FURN = 14, DEBRIS = 15;
 export const NEAR = 1, PARKED = 2, MID = 4, FAR = 8; // (the airport's forms: kern/airfield.h; a rig's: moversK.js)
 const WORDS = 48, STATE = 28, PICS = 36, NEAREST = 0, BANK = 34; // (BANK: a line's first word out: kern/show.h)

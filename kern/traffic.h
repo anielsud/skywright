@@ -157,9 +157,9 @@ struct Street {
   }
 
   // ---- the renderer's records
-  static void put(Out& o, const float* m, float r, float g, float b) {
+  static void put(Out& o, const float* m, float r, float g, float b, float w_ = 1) {
     if (o.n == o.cap) { const int k = o.cap ? o.cap * 2 : 16; float* q = (float*)halloc(k * 64); memset(q, 0, k * 64); if (o.R) { memcpy(q, o.R, o.cap * 64); hfree(o.R); } o.R = q; o.cap = k; o.dirty = 1; }
-    float* R = o.R + o.n++ * 16; const float v[4] = {r, g, b, 1}; v128_t other = wasm_i32x4_splat(0); for (int i = 0; i < 4; i++) { const v128_t w = wasm_v128_load(i < 3 ? m + i * 4 : v); other = wasm_v128_or(other, wasm_v128_xor(w, wasm_v128_load(R + i * 4))); wasm_v128_store(R + i * 4, w); } if (wasm_v128_any_true(other)) o.dirty = 1;
+    float* R = o.R + o.n++ * 16; const float v[4] = {r, g, b, w_}; v128_t other = wasm_i32x4_splat(0); for (int i = 0; i < 4; i++) { const v128_t w = wasm_v128_load(i < 3 ? m + i * 4 : v); other = wasm_v128_or(other, wasm_v128_xor(w, wasm_v128_load(R + i * 4))); wasm_v128_store(R + i * 4, w); } if (wasm_v128_any_true(other)) o.dirty = 1;
     for (int k = 0; k < 3; k++) { const double x = m[k * 4 + 3]; o.b[k] = lo(o.b[k], x); o.b[3 + k] = hi(o.b[3 + k], x); }
   }
   static void open(Out& o) { o.was = o.n; o.n = 0; o.dirty = 0; for (int k = 0; k < 3; k++) { o.b[k] = INF; o.b[3 + k] = -INF; } }
