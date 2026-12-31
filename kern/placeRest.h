@@ -1,10 +1,10 @@
-// The rest a World is made with (place.h's last steps): its people (crowd.h: New York's), what knocks its buildings down (wreck.h), and the land past its core map (outer.h), begun here; what is made of them comes as the
+// The rest a World is made with (place.h's last steps): its people (crowd.h: New York's, the Jungfrau's), what knocks its buildings down (wreck.h), and the land past its core map (outer.h), begun here; what is made of them comes as the
 // camera goes. And the end of it all: what a World has of the session's memory, given back when no page had it. The new ground's squares are begun of the place's own index (squaresOf)
 #pragma once
 #include "placeSkyline.h"
 namespace game {
 static double FOLK_STRIDE = 0; // (the walk's stride, of the people's own file, assets/people/crowd.json; 0: the file isn't here, nobody walks)
-void Making::crowd() { const char* i = data->id; if (!streets_ || !(FOLK_STRIDE > 0) || !(i[0] == 'n' && i[1] == 'y' && i[2] == 'c' && !i[3])) return; const double d[5] = {data->north, data->lat0, data->lon0, FOLK_STRIDE, 1}; folk = crNew(d, tier, 0); crRoads(folk, 0); } // (on the squares' own pavements, as they come; the page makes its own: src/crowd.js)
+void Making::crowd() { const bool city = called(data->id, "nyc"); if (!streets_ || !(FOLK_STRIDE > 0) || !(city || called(data->id, "lauterbrunnen"))) return; const double d[5] = {data->north, data->lat0, data->lon0, FOLK_STRIDE, 1}; folk = crNew(d, tier, city ? 0 : 2); crRoads(folk, 0); } // (on the squares' own pavements, as they come; the page makes its own: src/crowd.js)
 
 // by tier: chunks, shards of glass, mounds of rubble, fires there may be at once; and how thick the dust
 static Wreck* wreckOf(int tier) {

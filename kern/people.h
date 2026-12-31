@@ -39,9 +39,11 @@ static void pushOut(const Body& B, V3& p, double r) {
 }
 
 // ---- the crowd
-// what stands about on the sidewalks, by the names of its shapes in the file of models (tools/models/street/make.py): placeModels.h's `furniture`, a shape a name
-enum { T_BENCH, T_HYDRANT, T_BASKET, T_BASKETFUL, T_HEAP, T_RECYCLING, T_BOXES, T_NEWS, T_NEWS2, T_MAIL, T_RACK, T_RACK2, T_CONE, T_CRATES, T_HOLE, T_SHADE, THINGS }; // (the last: the soft dark patch under each of the others but the hole, stood.h shades)
-static const char* const THING[T_SHADE] = {"bench", "hydrant", "basket", "basketful", "heap", "recycling", "boxes", "news", "news2", "mail", "rack", "rack2", "cone", "crates", "hole"};
+// what stands about on the sidewalks, by the names of its shapes in the file of models (tools/models/street/make.py, alp.py): placeModels.h's `furniture`, a shape a name
+enum { T_BENCH, T_HYDRANT, T_BASKET, T_BASKETFUL, T_HEAP, T_RECYCLING, T_BOXES, T_NEWS, T_NEWS2, T_MAIL, T_RACK, T_RACK2, T_CONE, T_CRATES, T_HOLE,
+  /* a mountain village's (alp.py) */ T_VILLAGE, T_WAYSIGN = T_VILLAGE, T_TROUGH, T_PLANK, T_PICNIC, T_TUB, T_PLANTER, T_ROBI, T_ABIN, T_LOGS, T_FLAG, T_CAFE, T_CHALK, T_LETTERS, T_BUSSTOP, T_PATHMAP, T_SNOWPOLE, T_BALES, T_BIKES, T_SHADE, THINGS }; // (the last: the soft dark patch under each of the others but the hole, stood.h shades)
+static const char* const THING[T_SHADE] = {"bench", "hydrant", "basket", "basketful", "heap", "recycling", "boxes", "news", "news2", "mail", "rack", "rack2", "cone", "crates", "hole",
+  "waysign", "trough", "plank", "picnic", "tub", "planter", "robi", "abin", "logs", "swissflag", "cafe", "chalk", "letters", "busstop", "pathmap", "snowpole", "bales", "abikes"};
 struct Cell { double x, z, y; i32 p0, n, f0[THINGS], fn[THINGS], side; double out; }; // (side: 1 near, 2 far, 4 its furniture drawn; out: how far from its middle, along x or z, its people go: a walk is filed by its middle and may be 90 m)
 struct Tile { double at, n, ver, box[6]; };
 struct Plot { i32 on, done, stamp, stale; double x0, z0, size; ways::Head* H; u32 uid; Cell* C; float *P, *F[THINGS], *R; i32 nC, nP; }; // (R: its rows as drawn: the near cells', then the far ones'; H: the square whose walks its people are on)
@@ -54,7 +56,7 @@ struct Hash { List<i32> next; List<i32> ki, kj; i32 head[256]; void clear() { ne
   void put(int i, int j) { const u32 h = of(i, j); next.add() = head[h]; ki.add() = i; kj.add() = j; head[h] = next.n - 1; }
   template <class F> bool any(int i, int j, F f) const { for (int e = head[of(i, j)]; e >= 0; e = next.p[e]) if (ki.p[e] == i && kj.p[e] == j && f(e)) return true; return false; } };
 struct Crowd {
-  Looks L; Spot *hot, *ped; i32 nHot, nPed; double *cloth[4]; i32 nCloth[4];
+  Looks L; Spot *hot, *ped; i32 nHot, nPed, village; double base; /* (village: the Jungfrau's; base: people a metre of pavement anywhere) */ double *cloth[4]; i32 nCloth[4];
   Plot* B; i32 nB, cB, dirty; Tile* T; Tile furn[THINGS]; float* FR[THINGS]; i32 fCap[THINGS], ver, near, far, people, things;
   // the square being worked out
   struct { i32 plot, unit; ways::Head* H; Rnd R; Hash cells, segs; List<Cell> C; List<float> P, F[THINGS]; List<i32> Pc, Fc[THINGS]; List<double> seg; List<Stop> S; } g;
@@ -68,7 +70,7 @@ struct Crowd {
   static int kindAt(double x, double z) { double h; int k; return laidAt(x, z, h, k) ? k : -1; }
   static double heightAt(double x, double z) { double h; int k; return laidAt(x, z, h, k) ? h : __builtin_nan(""); }
   double densAt(double x, double z, bool foot) const { // (people a metre of pavement)
-    double d = 0.03; const Spot* S = foot ? ped : hot; for (int k = 0, n = foot ? nPed : nHot; k < n; k++) { const double t = 1 - hyp2(x - S[k].x, z - S[k].z) / S[k].r; if (t > 0) d += S[k].v * t * t * (3 - 2 * t); }
+    double d = base; const Spot* S = foot ? ped : hot; for (int k = 0, n = foot ? nPed : nHot; k < n; k++) { const double t = 1 - hyp2(x - S[k].x, z - S[k].z) / S[k].r; if (t > 0) d += S[k].v * t * t * (3 - 2 * t); }
     if (foot) { const double t = 1 - hyp2(x - hot[0].x, z - hot[0].z) / hot[0].r; if (t > 0) d += hot[0].v * t; } return d * L.dens; // (Times Square's plazas are footways too)
   }
   bool inRoad(double x, double z) const { const int i = (int)fl(x / 50), k = (int)fl(z / 50); for (int a = i - 2; a <= i + 2; a++) for (int b = k - 2; b <= k + 2; b++) if (g.segs.any(a, b, [&](int e) {
@@ -91,7 +93,8 @@ struct Crowd {
   void dress() { int at[4]; for (int k = 0; k < 4; k++) at[k] = (int)(g.R() * nCloth[k]); for (int n = 0; n < nCloth[1] && alike((int)cloth[0][at[0]], (int)cloth[1][at[1]]); n++) at[1] = (at[1] + 1) % nCloth[1]; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][at[k]]; }
   // the dark under a thing: its middle and how far it goes along the thing's x and z (their boxes in tools/models/made/street, and as much round them as the patch fades in)
   void shaded(int kind, const float* r, int c) {
-    static const float FOOT[T_SHADE - 1][4] = {{0, -.05f, 2.16f, .69f}, {0, -.02f, .63f, .58f}, {0, .01f, .81f, .83f}, {.23f, .21f, 1.38f, 1.28f}, {.16f, .17f, 3.58f, 1.6f}, {-.01f, .03f, 2.3f, .99f}, {.33f, .02f, 2.68f, 1.13f}, {0, .01f, 1.78f, .66f}, {-.02f, 0, 1.27f, .68f}, {0, 0, .83f, .74f}, {.03f, .07f, 2.06f, .81f}, {.02f, .01f, 2.3f, .98f}, {0, 0, .54f, .54f}, {.04f, .05f, 1.05f, .63f}};
+    static const float FOOT[T_SHADE][4] = {{0, -.05f, 2.16f, .69f}, {0, -.02f, .63f, .58f}, {0, .01f, .81f, .83f}, {.23f, .21f, 1.38f, 1.28f}, {.16f, .17f, 3.58f, 1.6f}, {-.01f, .03f, 2.3f, .99f}, {.33f, .02f, 2.68f, 1.13f}, {0, .01f, 1.78f, .66f}, {-.02f, 0, 1.27f, .68f}, {0, 0, .83f, .74f}, {.03f, .07f, 2.06f, .81f}, {.02f, .01f, 2.3f, .98f}, {0, 0, .54f, .54f}, {.04f, .05f, 1.05f, .63f}, {},
+      /* the village's */ {0, 0, .8f, .8f}, {0, .2f, 2.6f, 1.43f}, {0, .03f, 2.21f, .84f}, {.01f, 0, 2.78f, 2.13f}, {0, -.01f, 1.11f, 1.1f}, {-.01f, 0, 1.59f, .84f}, {0, .04f, .75f, .73f}, {0, 0, .82f, .82f}, {0, 0, 2.94f, 1.18f}, {0, 0, .54f, .54f}, {-.08f, .08f, 3.22f, 3.22f}, {.01f, 0, 1.02f, .89f}, {0, -.02f, .83f, .66f}, {0, -.01f, .76f, .4f}, {0, 0, 2.71f, 1.1f}, {0, 0, .36f, .36f}, {0, -.03f, 2.95f, 1.63f}, {.01f, .01f, 2.26f, 1.05f}};
     const float *f = FOOT[kind], q[16] = {r[0] * f[2], 0, r[2] * f[3], r[3] + r[0] * f[0] + r[2] * f[1], r[4] * f[2], 1, 0, r[7] + r[4] * f[0], r[8] * f[2], 0, r[10] * f[3], r[11] + r[8] * f[0] + r[10] * f[1], 1, 1, 1, 1}; for (float v : q) g.F[T_SHADE].add() = v; g.Fc[T_SHADE].add() = c;
   }
   // (lean: how much it climbs a metre along its x)
@@ -127,7 +130,7 @@ struct Crowd {
       { bool good = false; for (int t = 0; t < 5 && !good; t++) { double h[3]; e = tries[t]; good = true; for (int q = 0; q < 3 && good; q++) { const double f = q / 2.0 * len; const int kind = Crowd::foot(a.x + ux * f + nx * e, a.z + uz * f + nz * e, a.y + rise * q / 2, h[q]); good = kind >= 0 && walkedOn(kind) && ab(h[q] - a.y - rise * q / 2) < .3; } good = good && !stands(a.x + nx * e, h[0], a.z + nz * e, b.x + nx * e, h[2], b.z + nz * e); if (good) { y0 = h[0]; up = h[2] - h[0]; } } if (!good) continue; } // (on the walk's own surface, where this one goes; none of it the road's)
       person(a.x + nx * e, y0, a.z + nz * e, len, ux, uz, up, sp, at, 0, yaw);
     }
-    if (L.furn != 0) street(pave, sd, a, b, ja, jb, len, ux, uz, nx, nz);
+    if (L.furn != 0) village ? lane(pave, sd, a, b, ja, jb, len, ux, uz, nx, nz) : street(pave, sd, a, b, ja, jb, len, ux, uz, nx, nz);
   }
   // what stands and lies along the kerb of a stretch of sidewalk (#993): a hydrant now and then, a litter basket at the corner, benches where it is wide; where the houses are tall, newspaper boxes, bicycles
   // at a rack, a mailbox; and on the evenings the trucks come, some streets' and not others', their trash in heaps. A manhole now and then in the road beside it
@@ -145,6 +148,42 @@ struct Crowd {
       t += step;
     }
     for (double t = R() * 40; t < len; t += 18 + R() * 40) hole(a.x + ux * t - nx * (pave * .5 + 1.5 + R() * 3), a.y + rise * t / len, a.z + uz * t - nz * (pave * .5 + 1.5 + R() * 3));
+  }
+  // ---- a mountain village's (#891): what stands along its walks and lanes, and behind them where there is room
+  // is there room for something r m round, on ground that is nearly level (y: its own), off the road and clear of walls and trunks?
+  static bool room(double x, double z, double r, double y0, double& y) {
+    const auto on = [](double x, double z, double& h) { squares::Face f; if (!MAP.on || !squares::sheet(x, z, f) || squares::wet(f) || !walkedOn(f.kind)) return false; h = f.y; return true; }; double h; if (!on(x, z, y) || ab(y - y0) > 2) return false;
+    for (int q = 0; q < 4; q++) { const double e = q < 2 ? r : -r, a = q & 1 ? e : 0, b = q & 1 ? 0 : e; if (!on(x + a, z + b, h) || ab(h - y) > .1 + r * .12) return false; }
+    const Row<Upright>& W = HITS.walls(x, z, r + 1); for (int i = 0; i < W.n; i++) { const Upright& B = W.p[i]; if (B.y1 < y + .2 || B.y0 > y + 3) continue; const double dx = x - B.x, dz = z - B.z; if (ab(dx * B.ux + dz * B.uz) < B.hl + r && ab(-dx * B.uz + dz * B.ux) < B.hw + r) return false; }
+    const Row<Trunk>& T = HITS.stems(x, z, r + 2); for (int i = 0; i < T.n; i++) if (hyp2(x - T.p[i].x, z - T.p[i].z) < r + T.p[i].r + .3) return false; const double c[3] = {x, y + .5, z}; placed::Hit t; return !placed::inside(c, .3, t);
+  }
+  // it, put there: turned by yaw, standing upright
+  void put(int kind, double x, double y, double z, double yaw) { const int c = cellOf(x, z, y); const float C = (float)fcos(yaw), S = (float)fsin(yaw), r[16] = {C, 0, S, (float)x, 0, 1, 0, (float)y, -S, 0, C, (float)z, 1, 1, 1, 1}; for (float q : r) g.F[kind].add() = q; g.Fc[kind].add() = c; shaded(kind, r, c); }
+  void lane(double pave, double sd, const Stop& a, const Stop& b, bool ja, bool jb, double len, double ux, double uz, double nx, double nz) {
+    Rnd& R = g.R; const double rise = b.y - a.y, in = jatan2(nx, nz), edge = -(pave * .5 - .35), back = pave * .5; /* (o: from the walk's middle, away from the road) */
+    const auto at = [&](int kind, double t, double o, double yaw, double r) { if (t < 0 || t > len) return false; const double x = a.x + ux * t + nx * o, z = a.z + uz * t + nz * o; double y; if (!room(x, z, r, a.y + rise * t / len, y)) return false; put(kind, x, y, z, yaw); return true; };
+    int homes = 0; { const double x = (a.x + b.x) / 2, z = (a.z + b.z) / 2; const Row<Upright>& W = HITS.walls(x, z, 45); i32 last = -1; for (int k = 0; k < W.n; k++) if (W.p[k].hl > 2.5 && W.p[k].hw > 2.5 && W.p[k].id != last) homes++, last = W.p[k].id; }
+    const double busy = densAt((a.x + b.x) / 2, (a.z + b.z) / 2, false) / hi(L.dens, 1e-6), PI_ = 3.14159265; const bool town = homes > 3, centre = busy > .025;
+    for (int e = 0; e < 2; e++) if (e ? jb : ja) { const double t = e ? len - 1.5 : 1.5; const double p = R(); if (p < .3) at(T_WAYSIGN, t, back - .3, in + R() * 6.28, .15); else if (p < .36) at(T_PATHMAP, t, back + .8, in, 1); else if (p < .44) at(T_ROBI, t, back - .25, in, .2); }
+    if (!town && homes < 2) { // out among the meadows
+      for (double t = R() * 25; t < len; t += 25) at(T_SNOWPOLE, t, edge, in, .05);
+      const double p = R(), t = R() * len; if (p < .1) at(T_BALES, t, back + 4 + R() * 6, in + R() * 3, 1.6); else if (p < .2) at(T_PLANK, t, back + .6, in, .9) ? (void)(R() < .5 && at(T_ROBI, t + 1.8, back + .5, in, .2)) : (void)0; else if (p < .25) at(T_PICNIC, t, back + 2.5, in + (R() - .5), 1.3); return;
+    }
+    for (double t = 2 + R() * 7; t < len - 1;) {
+      const double p = R(), q = R(); double step = (centre ? 4 : 7) + R() * (centre ? 7 : 14);
+      if (p < .24) { at(T_TUB, t, q < .5 ? edge + .1 : back - .1, in + q * 6, .35); if (q < .3) at(T_TUB, t + 1.1, q < .5 ? edge + .1 : back - .1, in + q * 9, .35); }
+      else if (p < .38) at(T_PLANTER, t, back + .1, in, .6);
+      else if (p < .47) { at(T_PLANK, t, back + .15, in, .8); if (q < .35) at(T_ABIN, t + 1.5, back, in, .25); }
+      else if (p < .53) at(T_BIKES, t, back + .4, in + PI_ * (q < .5), .9);
+      else if (p < .62) { at(T_LOGS, t, back + 1.2 + q, in, 1.1); step += 2; }
+      else if (p < .66) { at(T_TROUGH, t, back + .7, in, 1); step += 2; }
+      else if (p < .69) at(T_LETTERS, t, back - .1, in, .25);
+      else if (p < .72) at(T_FLAG, t, back + 1.5, q * 6.28, .4);
+      else if (p < (centre ? .9 : .74)) { const int n = 1 + (int)(q * 3.2); int k = 0; for (; k < n; k++) if (!at(T_CAFE, t + 1.5 + k * 3.1, back + 1.9, in + (R() - .5) * .5, 1.4)) break; if (k) { at(T_CHALK, t, back - .2, in + .3, .35); step += k * 3.1; } }
+      else if (p < (centre ? .93 : .8)) at(T_PICNIC, t, back + 2.2, in + (q - .5), 1.3);
+      else if (p > .985) at(T_BUSSTOP, t, edge, in + PI_ / 2, .1);
+      t += step;
+    }
   }
   static double h2of(double x, double z) { const double v = fsin(fl(x / 120) * 127.1 + fl(z / 120) * 311.7) * 43758.5453; return v - fl(v); }
   // a manhole's cover, lying as the road does there

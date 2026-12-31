@@ -3,7 +3,7 @@
 //              lead to a line that begins or ends at that very cm; nobody has a light or a sign to stop at, no street a name; those near the town on the ground there; a car
 //              that starts on the road stands on one of them
 //   low ..     at every level of detail: as many cars about as there used to be, as far as cars are drawn; no taxi, no city bus; minutes of driving with nobody
-//              lost, off the ground or stuck for good; nobody walks
+//              lost, off the ground or stuck for good; people walk in the Jungfrau's villages (#891), nowhere in Bora Bora
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -33,7 +33,7 @@ export async function runCase(c) {
     }
     const { Vehicles } = await import('../../src/vehicles.js'), V = new Vehicles({ add() {}, remove() {} }, w, 0), K = V.K, cam = { x: TOWN[0], y: 40, z: TOWN[1] };
     try {
-      ok('as many as it is given', K.nMove === ABOUT[tier] + 3, K.nMove); { const first = K.nMove - ABOUT[tier], pool = K.list.slice(first, K.nMove).map((q) => q.type); ok('no city bus, no taxi', !pool.some((t) => t === 'taxi' || t === 'citybus'), pool); } ok('nobody walks', !w.crowd?.on);
+      ok('as many as it is given', K.nMove === ABOUT[tier] + 3, K.nMove); { const first = K.nMove - ABOUT[tier], pool = K.list.slice(first, K.nMove).map((q) => q.type); ok('no city bus, no taxi', !pool.some((t) => t === 'taxi' || t === 'citybus'), pool); } ok(c.place === 'islands' ? 'nobody walks' : 'people walk in its villages', !!w.crowd?.on === (c.place !== 'islands'));
       const stood = new Map(), many = []; let low = 0, far = 0, long = 0, lost = 0, sum = 0, n = 0; for (let i = 0; i < 1800; i++) { w.t += 0.1; V.update(0.1, cam); if (i % 10) continue; const D = K.driven(); many.push(D.length); for (const q of D) { n++; sum += q.v; if (!(q.y > -5 && q.y < 4000)) lost++; const d = Math.hypot(q.x - cam.x, q.z - cam.z); far = Math.max(far, d); if (q.v < 0.1) { const k = (stood.get(q.i) || 0) + 1; stood.set(q.i, k); long = Math.max(long, k); } else stood.delete(q.i); if (d < 500) { if (S.height(q.x, q.z) === S.height(q.x, q.z) && Math.abs(q.y - 0.02 - w.groundAt(q.x, q.z, q.y + 0.3).h) > 0.35) low++; } } }
       ok('as many about as there were', Math.min(...many) > ABOUT[tier] * 0.7 && Math.max(...many) <= ABOUT[tier], [Math.min(...many), Math.max(...many)]); ok('as far as they are drawn', far > FAR[tier] * 0.9 && far < FAR[tier] * 1.02, far); ok('they get on', sum / n > 6 && long < 60, [sum / n, long]); ok('none lost, none off the ground', !lost && !low, [lost, low]);
     } finally { V.dispose(); }
