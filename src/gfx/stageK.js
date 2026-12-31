@@ -12,6 +12,7 @@ import { pictureIn, pictureOnce } from '../pictures.js';
 import { roomPicture } from '../roomPictures.js';
 import { registerLayer } from './layers.js';
 import { wallsOf, bakeWalls } from './walls.js';
+import { NCELL } from '../facades.js';
 import { HDR, SHADE, LOOK, GROUND_LOOK, PTS } from './quality.js';
 
 export const MATERIAL_DIR = new URL('../../assets/gfx/materials/', import.meta.url).href;
@@ -72,8 +73,8 @@ export class StageK {
   // the ways the building walls are put together (kern/facade.h), as the page has them
   // the building walls of a quality: baked, and put into the textures they are given (kern/walls.h Pic: their order; the averages after them)
   walls(f, P) {
-    if (this.gfx.dead) return; const B = bakeWalls(P), E = this.E, g = this.gfx, a = E.stageWalls(this.p, f, P.px, B.n, B.levels) >>> 0; if (!a) return; this.serve(); g.flush(); const [solid, colours, data, , mean, , codes, lean, lcodes] = new Uint32Array(E.memory.buffer, a, 9).slice(), all = { width: B.w, height: B.w }; new Uint8Array(E.memory.buffer, a + 36, P.avg.length).set(P.avg);
-    for (const [id, d] of [[solid, B.packed], [colours, P.map], [data, P.data]]) if (id) { g.textureData(id, d, all); g.generateMipmaps(id); } g.textureData(mean, P.avg, { width: 64, height: P.avg.length / 256 }); for (const [id, d] of [[codes, B.table], [lcodes, B.codes]]) g.textureData(id, d, { width: 64, height: 2 });
+    if (this.gfx.dead) return; const B = bakeWalls(P), E = this.E, g = this.gfx, a = E.stageWalls(this.p, f, P.px, B.n, B.levels) >>> 0; if (!a) return; this.serve(); g.flush(); const [solid, colours, data, , mean, , codes, lean, lcodes] = new Uint32Array(E.memory.buffer, a, 9).slice(), all = { width: B.w, height: B.h }; new Uint8Array(E.memory.buffer, a + 36, P.avg.length).set(P.avg);
+    for (const [id, d] of [[solid, B.packed], [colours, P.map], [data, P.data]]) if (id) { g.textureData(id, d, all); g.generateMipmaps(id); } g.textureData(mean, P.avg, { width: NCELL, height: P.avg.length / (NCELL * 4) }); for (const [id, d] of [[codes, B.table], [lcodes, B.codes]]) g.textureData(id, d, { width: NCELL, height: 2 });
     g.textureData(lean, B.lean, { width: B.n, height: B.n, depth: B.layers }); B.mips.forEach((m, i) => g.textureData(lean, m.data, { level: i + 1, width: m.size, height: m.size, depth: B.layers })); this.settle(f);
   }
   lost(f, e) { if (this.gfx.dead) return; this.why = e; if (f >= this.nm * 3) console.warn(`${this.nameOf(f)}: ${e?.message || e}: drawn without it`); this.E.stageLost(this.p, f); this.serve(); this.settle(f, e); }

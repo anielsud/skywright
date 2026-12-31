@@ -25,6 +25,13 @@ export const PAL = {
   siding: [0xeae6dc, 0xd8dce0, 0xe4d4b4, 0xc8d4c0, 0xf0e8e0, 0xd8c8b8],
   kiosk: [0x2e4a3a, 0x5a2420, 0x26304a, 0x2c2c2e, 0x6a5428, 0x3a3e42], // (a kiosk's frames and fascia: dark green, oxblood, navy, black, bronze, gunmetal)
   roofs: [0x5a5c60, 0x6a6c70, 0x7a6a5c, 0x6e4a3c, 0x4e5056],
+  white: [0xf2f3f0, 0xe6eaea, 0xf4efe2, 0xe9e6dc], // (glazed brick)
+  post: [0x9c4a2c, 0x7c3420, 0xb4683e, 0xd8a468, 0xe6c08c, 0x6a3220, 0xc8885a], // (the plain brick of the 1950s on: red, brown, tan, buff)
+  iron: [0xe8e2d2, 0xd6ccb4, 0xf0ede4, 0xb8bcb4, 0xe2d2a8, 0x8c9894, 0xc89c84], // (painted cast iron)
+  ribbon: [0xe2ded4, 0xccc8bc, 0xf0eee8, 0xa8b8bc, 0xb8a48c, 0xd8ccb0], // (the bands between windows from end to end: stone, concrete, painted metal)
+  bronze: [0xe0a878, 0x9c8068, 0x70706e, 0xb89a78, 0x5c5450], // (what dark glass gives back, and its ribs)
+  sleek: [0xa4c4dc, 0x8cb0d0, 0xc4d8e4, 0x98bccc, 0x84a0c4, 0xb0c8c4], // (clear, blue and green glass)
+  slab: [0xf0eee8, 0xdcdad4, 0xc8c8c4, 0xe8dcc8], // (bare floors)
 };
 // roofs and what stands on them (sRGB, as the photos show them: stored as MeshW's linear bytes)
 export const L = (a) => (Array.isArray(a) ? a.map(linHex) : linHex(a));

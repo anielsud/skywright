@@ -23,6 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { C as CELLS } from '../../src/buildings.js';
+import { NCELL } from '../../src/facades.js';
 
 export const nodeSuite = { files: ['src/cityFits.js', 'tools/bake/looks.mjs', 'kern/cityFit.h', 'kern/cityBuild.h', 'kern/cityRelief.h', 'kern/city.cpp', 'tools/test/ref/cityKern.js', 'src/jobsK.js', 'kern/jobs.cpp', 'kern/jobGround.h', 'kern/jobKinds.h', 'tools/bake/fits.mjs', 'tools/bake/fitCols.mjs', 'tools/bake/fits_keep.mjs', 'tools/bake/farcityFits.mjs', 'tools/bake/squares_index.mjs'], headless: true };
 const REPO = fileURLToPath(new URL('../../', import.meta.url)), REAL = REPO + 'assets/real/nyc/squares/';
@@ -95,7 +96,7 @@ export async function runCase({ id }) {
     const buf = (o) => JSON.stringify(o.r.cells.map((c) => Array.from(c.a.position))); put('the ground at the floor: as with no word of it', buf(level) === buf(none));
     /* the street walls' triangles, each building's: along the wall (m from its corner 0), height, whether of the ground floor's kind */
     const walls = (o, cells = o.r.cells) => { const W = BL.map(() => []); for (const c of cells) { const P = c.a.position, n = P.length / c.n, I = c.I, A = c.a.atl; for (let q = 0; q < I.length; q += 3) { const v = [0, 1, 2].map((k) => { const i = I[q + k]; return [P[i * n] / 16 + c.cx - 500, P[i * n + 1] / 16, P[i * n + 2] / 16 + c.cz - 500, A[i * 4]]; });
-      for (const [b, B_] of BL.entries()) { const [x, z] = B_.P[0]; if (v.every((p) => Math.abs(p[0] - x - 18) < 0.04 && p[2] > z - 0.05 && p[2] < z + 24.05)) W[b].push(v.map((p) => [p[2] - z, p[1], p[3] >= 64])); } } } return W; };
+      for (const [b, B_] of BL.entries()) { const [x, z] = B_.P[0]; if (v.every((p) => Math.abs(p[0] - x - 18) < 0.04 && p[2] > z - 0.05 && p[2] < z + 24.05)) W[b].push(v.map((p) => [p[2] - z, p[1], p[3] >= NCELL])); } } } return W; };
     const S = walls(slope), N = walls(level), side = (T, x, y) => T.map((a, k) => { const b = T[(k + 1) % 3]; return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]); }), over = (L, x, y) => L.filter((T) => { const s = side(T, x, y); return s.every((v) => v >= 0) || s.every((v) => v <= 0); }).length;
     /* (twice: more than the 6 cm the upper wall is let down over the stretches) */
     const whole = (S, N) => { let bad = '', stepped = 0, seen = 0; S.forEach((L, b) => { if (!L.length) { bad ||= `${b}: no wall`; return; } const top = Math.max(...L.flat().map((p) => p[1])); for (let x = 0.33; x < 24; x += 0.71) for (let y = base - 5.283; y < top - 0.1; y += 0.43) { seen++; const n = over(L, x, y), m = over(N[b], x, y); if ((n < 1 && y > base + Math.max(-3, at_(x / 24)) + 0.05) || (m < 1 && y > base) || m > 1 || (n > 1 && over(L, x, y - 0.07) > 1 && over(L, x, y + 0.07) > 1)) bad ||= `${b}: ${n} pieces at ${x.toFixed(2)}, ${y.toFixed(2)}, on the level ${m}`; } if (new Set(L.flat().map((p) => p[1])).size > new Set(N[b].flat().map((p) => p[1])).size) stepped++; }); return { bad, stepped, seen }; }, { bad, stepped, seen } = whole(S, N);

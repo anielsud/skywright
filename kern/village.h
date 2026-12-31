@@ -18,7 +18,7 @@ namespace vil {
 struct Made { Arena RD{1 << 16, true}; Row<double> STREETS; }; OF_PLACE(Made, theMade) // (RD: the roads' index, kept; STREETS: the streets asked for, till a village takes them)
 #define VL ::game::vil::theMade()
 enum { V_PLAIN = 0, V_WGREEN, V_WBLUE, V_WIN, V_DOOR, V_WOODW, V_WOOD, V_STONEW, V_ADOBEW, V_ADOBE, V_ADOBED, V_APT, V_BALC = 14, V_BOARDS, V_METAL, V_TILES = 18, V_SLATE, V_SEAM, V_SHINGLE = 22, V_DARKWOOD = 24, V_CONC, V_CHURCH, V_THATCH = 28,
-  V_LOG, V_STONE, V_CLAP = 32, V_CLAPW, V_SHOP, V_DARKTILE = 38, V_FRAME = 40, V_ADOBEW2 = 42, V_SHOPD, V_TIMBERW, V_MASONW, V_RAILW, V_RAILI, V_LOGW, V_TRIM, V_MOTEL = 51, V_CLAPD = 53, V_WOODD, V_MASOND, V_STONES, V_GRAVEL = 63, V_CHALET = 64, V_LODGE }; // (facades.js C, TIER)
+  V_LOG, V_STONE, V_CLAP = 32, V_CLAPW, V_SHOP, V_DARKTILE = 38, V_FRAME = 40, V_ADOBEW2 = 42, V_SHOPD, V_TIMBERW, V_MASONW, V_RAILW, V_RAILI, V_LOGW, V_TRIM, V_MOTEL = 51, V_CLAPD = 53, V_WOODD, V_MASOND, V_STONES, V_GRAVEL = 63, V_CHALET = NCELL, V_LODGE }; // (facades.js C, TIER)
 static const double DECK = 1.7, FOOT_OUT = 1; // m above the water: bungalow floors and pier decks; an irregular building's box round its footprint, wider by
 static u8 LIN[256]; static double LINF[256];
 static double toLin(double c) { return c < 0.04045 ? 0.0773993808 * c : fpow(c * 0.9478672986 + 0.0521327014, 2.4); }

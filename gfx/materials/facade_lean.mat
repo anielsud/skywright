@@ -132,6 +132,7 @@ vertex {
 #include "include/fog_vertex.glsl"
 #include "include/light_lambert.glsl"
 #include "include/datatex.glsl"
+#include "include/cells.glsl"
 
     float bh1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 #if LEAN_ENV
@@ -159,9 +160,9 @@ vertex {
            program's ground code, ground colour, the storey's v and the shade under a band; no doors, no shop colours (a few
            pixels from 1.8 km on). The vertex stage only: the pixel program is unchanged */
 #if LEAN_FARUP
-        if (code > 63.5) code = u16bytes(texelFetch(materialParams_tFacU, ivec2(0, int(code)), 0).x, texelFetch(materialParams_tFacU, ivec2(1, int(code)), 0).x).x;
+        if (code > CELLS - 0.5) code = u16bytes(texelFetch(materialParams_tFacU, ivec2(0, int(code)), 0).x, texelFetch(materialParams_tFacU, ivec2(1, int(code)), 0).x).x;
 #else
-        if (code > 63.5) {
+        if (code > CELLS - 0.5) {
             highp vec4 cwl = texelFetch(materialParams_tFacU, ivec2(0, int(code)), 0), cwh = texelFetch(materialParams_tFacU, ivec2(1, int(code)), 0);
             vec4 c0w = u16bytes(cwl.x, cwh.x), c1w = u16bytes(cwl.y, cwh.y), c3w = u16bytes(cwl.w, cwh.w);
             float cgH = c1w.x / 20.0, cbH = c1w.y / 80.0, cfl = c1w.w;
@@ -247,10 +248,10 @@ vertex {
 #endif
         material.vFogA = vec4(fogT, fogI.r);
 #if LEAN_GF
-        material.vFogB = vec4(fogI.gb, ly + 100.0 * step(0.5, n.y), code + 64.0 * d0p + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
+        material.vFogB = vec4(fogI.gb, ly + 100.0 * step(0.5, n.y), code + CELLS * d0p + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
         material.vTint = vec4(fShop > 0.5 ? vec3(-1.0, hb, k1.w > 0.5 ? k1.w : code) : tint, glass + 2.0 * d2p + 256.0 * every + 0.005 + 0.99 * clamp(k0.w, 0.0, 1.0));
 #else
-        material.vFogB = vec4(fogI.gb, ly + 100.0 * step(0.5, n.y), code + 64.0 * tinf + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
+        material.vFogB = vec4(fogI.gb, ly + 100.0 * step(0.5, n.y), code + CELLS * tinf + 0.005 + 0.99 * clamp(k0.z, 0.0, 1.0));
         float cutC = 0.0;
 #if LEAN_CUT
         cutC = (abs(code - 40.0) < 0.5 || abs(code - 46.0) < 0.5 || abs(code - 47.0) < 0.5) ? 1.0 : 0.0;   /* (src/buildings.js CUT_CELLS) */
@@ -285,6 +286,7 @@ fragment {
 #define SG_GLOBALS 1
 #include "include/light_lambert.glsl"
 #include "include/output.glsl"
+#include "include/cells.glsl"
 #if SG_SHADOW
 #include "include/shadow_out.glsl"
 #endif
@@ -304,17 +306,17 @@ fragment {
 #if !LEAN_GF
         /* the wall's top line per pixel (CUSTOM0 w, header): over it the parapet's layer; under it a cornice's shade */
         {
-            float ti = floor(layer / 64.0), hasT = step(0.5, ti), corn = step(64.5, ti), tc = ti - 1.0;
+            float ti = floor(layer / CELLS), hasT = step(0.5, ti), corn = step(CELLS + 0.5, ti), tc = ti - 1.0;
             float tv = muv.y - floor(floor(getUV1().y) / 8.0), isT = hasT * step(0.0, tv);
-            layer = mix(layer - 64.0 * ti, tc, isT);
+            layer = mix(layer - CELLS * ti, tc, isT);
             shF = 1.0 - 0.45 * corn * smoothstep(-0.12, 0.0, tv) * (1.0 - isT);
         }
 #endif
 #if LEAN_GF
         /* the ground floor's layer by bay: a door at bay 0, door2 every n-th bay, else the ground code (header: the packing) */
-        float d0p = floor(layer / 64.0), gwi = floor(variable_vTint.w), ev = floor(gwi / 256.0), d2p = floor((gwi - 256.0 * ev) / 2.0);
+        float d0p = floor(layer / CELLS), gwi = floor(variable_vTint.w), ev = floor(gwi / 256.0), d2p = floor((gwi - 256.0 * ev) / 2.0);
         float b0 = floor(muv.x), isD0 = step(0.5, d0p) * (1.0 - step(0.5, abs(b0))), isD2 = step(0.5, d2p) * (1.0 - step(0.5, mod(b0, max(ev, 1.0))));
-        float gC = layer - 64.0 * d0p;
+        float gC = layer - CELLS * d0p;
         /* a shop's three-bay group: its colour's hash (the game's shopH per vertex), and some groups an awning (the code's awning
            layer, vTint.b: #642 facade detail) */
         float hs = fract(sin(dot(vec2(variable_vTint.g, floor((b0 + 1.0) / 3.0)), vec2(12.9898, 78.233))) * 43758.5453);
@@ -331,7 +333,7 @@ fragment {
 #if LEAN_GRAD
         /* the old layout: an 8 x 8 atlas of padded cells, the cell by fract(), the gradients by hand */
         vec2 dUx = dFdx(muv), dUy = dFdy(muv), cxy = vec2(mod(layer, 8.0), floor(layer / 8.0 + 0.01)), fuc = fract(muv) * 0.875 + 0.0625;
-        vec4 t = textureGrad(materialParams_atlas2, vec2((cxy.x + fuc.x) / 8.0, 1.0 - (cxy.y + 1.0 - fuc.y) / 8.0), dUx * (0.875 / 8.0), dUy * (0.875 / 8.0));
+        vec4 t = textureGrad(materialParams_atlas2, vec2((cxy.x + fuc.x) / 8.0, 1.0 - (cxy.y + 1.0 - fuc.y) / DOWN), dUx * vec2(0.875 / 8.0, 0.875 / DOWN), dUy * vec2(0.875 / 8.0, 0.875 / DOWN));
 #else
         /* (#642 facade detail: a LOD bias of -0.5, half a level finer: mid-distance windows keep their rectangles and mullions, as
            Classic's capped gradients did, instead of the next level's rounder dots; the far blend's pf is from the derivatives) */

@@ -166,6 +166,37 @@ export function paintAtlas(CELL, matImgs) {
   };
   at(C.BRICK); brick(); done();
   at(C.BRICK_WIN); brick(); window_(36, 28, 56, 62, { frame: '#b9b2a6', sill: null }); P(30, 93, 68, 5, '#d8d0c4', { tint: 0.5, z: 168, rough: 0.6 }); Z(30, 97, 68, 1, 140); P(32, 20, 64, 6, '#d0c8bc', { tint: 0.5, z: 165 }); done(); // (its trim partly in the brick's colour: white, it washed the wall out from afar)
+  // ---- New York after its first towers, and its lofts (kern/cityBuild.h: which building has which)
+  // an air conditioner through the wall under a window, its louvred grille
+  const ac = (x, y) => { P(x, y, 19, 10, '#8a8a86', { z: 142, rough: 0.6 }); for (let k = 2; k < 10; k += 2.4) { g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(x + 1, y + k, 17, 1); } };
+  // wide steel or aluminium windows, low and long: a fixed pane between two that open
+  const wide = (x, y, w, hh, frame) => { P(x - 2, y - 2, w + 4, hh + 4, frame, { z: 116, rough: 0.45 }); glass(x, y, w, hh); for (const k of [0.27, 0.73]) P(x + w * k - 1.25, y, 2.5, hh, frame, { z: 118, rough: 0.45 }); };
+  // the glazed white brick flats of the 1950s and 60s: a smooth bright skin, its joints grey, a thin sill
+  at(C.WHITE_WIN); P(0, 0, 128, 128, '#f1f1ee', { tint: 1, rough: 0.28 });
+  for (let y = 0, r = 0; y < 128; y += 128 / 40, r++) { g.fillStyle = 'rgba(90,92,96,0.26)'; g.fillRect(0, y, 128, 0.6); for (let x = (r & 1) * 128 / 30; x < 128; x += 128 / 15) { const v = R(); g.fillStyle = v < 0.5 ? `rgba(70,76,84,${0.02 + v * 0.1})` : `rgba(255,255,255,${(v - 0.5) * 0.5})`; g.fillRect(x, y, 128 / 15, 3.2); g.fillStyle = 'rgba(90,92,96,0.26)'; g.fillRect(x, y, 0.6, 3.2); } }
+  wide(22, 28, 84, 54, '#c9ccce'); P(18, 84, 92, 3, '#dcdcd8', { tint: 0.6, z: 158, rough: 0.5 }); ac(26, 93); done();
+  // plain brick flats of the same years: the same wide windows in a flat wall, no stone but the sill
+  at(C.POST_WIN); brick(); wide(20, 30, 88, 52, '#a9a8a2'); P(16, 84, 96, 3, '#b8b0a4', { tint: 0.6, z: 158, rough: 0.6 }); ac(54, 92); done();
+  // cast iron: a tall window under a flat arch between two half columns, their capitals and feet, a moulded cornice at every floor
+  at(C.IRON_WIN); const irn = { tint: 1, rough: 0.5 }; P(0, 0, 128, 128, '#dcdad4', { ...irn, z: 128 });
+  P(23, 17, 82, 97, '#c4c2bc', { ...irn, z: 112 }); P(27, 21, 74, 90, '#d4d2cc', { ...irn, z: 104 }); glass(30, 24, 68, 86); P(62.5, 24, 3, 86, '#d4d2cc', { ...irn, z: 110 }); P(30, 66, 68, 3, '#d4d2cc', { ...irn, z: 110 });
+  for (const x of [-9, 110]) { for (const [dx, w, z, c] of [[0, 27, 150, '#d6d4ce'], [3, 21, 176, '#e6e4de'], [8, 11, 196, '#f2f0ea']]) P(x + dx, 18, w, 98, c, { ...irn, z }); P(x - 2, 14, 31, 7, '#f0eee8', { ...irn, z: 204 }); P(x - 1, 21, 29, 2, '#a8a6a0', { ...irn, z: 150 }); P(x - 2, 110, 31, 8, '#e8e6e0', { ...irn, z: 200 }); }
+  P(0, 0, 128, 5, '#f4f2ec', { ...irn, z: 214 }); P(0, 5, 128, 4, '#dedcd6', { ...irn, z: 180 }); P(0, 9, 128, 3, '#8f8d88', { ...irn, z: 136 }); P(0, 118, 128, 10, '#d8d6d0', { ...irn, z: 146 }); P(0, 118, 128, 1.5, '#a09e98', { ...irn, z: 130 }); done();
+  // a loft building's bay: three tall sashes between broad brick piers, a brick spandrel under a stone sill
+  at(C.LOFT_WIN); brick(); P(13, 19, 102, 3, '#c8beb0', { tint: 0.5, z: 160 }); P(15, 22, 98, 76, '#5e625e', { z: 110, rough: 0.6 });
+  for (const x of [17, 49.5, 82]) { glass(x, 24, 29, 72); P(x, 58, 29, 2.5, '#6a6e6a', { z: 114, rough: 0.6 }); } P(11, 98, 106, 5, '#c8beb0', { tint: 0.5, z: 166, rough: 0.7 }); Z(11, 102, 106, 1, 140); for (const x of [0, 122]) { g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(x, 0, 6, 128); } done();
+  // windows from end to end between plain bands (1950s and 60s offices): thin posts, the bands in the building's colour
+  at(C.RIBBON); P(0, 0, 128, 128, '#e4e2dc', { tint: 1, rough: 0.6 }); for (let k = 0; k < 50; k++) { g.fillStyle = `rgba(0,0,0,${R() * 0.03})`; g.fillRect(R() * 128, R() * 128, 20, 1); }
+  for (const x of [0, 64]) { P(x, 0, 1, 34, '#8e8c88', { tint: 1, z: 118 }); P(x, 92, 1, 36, '#8e8c88', { tint: 1, z: 118 }); } P(0, 31, 128, 3, '#f0eee8', { tint: 1, z: 150 }); P(0, 92, 128, 4, '#f4f2ec', { tint: 1, z: 164 }); P(0, 95, 128, 1.2, '#8a8884', { tint: 1, z: 130 });
+  grad(0, 34, 128, 58, '#3e5466', '#1c2a36', { win: 1, rough: 0.05, z: 108 }); for (let x = 0; x < 128; x += 32) P(x, 34, 2.4, 58, '#8c9094', { z: 122, rough: 0.35 }); done();
+  // the smooth glass towers since 2000: panes edge to edge, a hair of a joint, the floor's edge a faint band behind the glass
+  at(C.SLEEK); grad(0, 0, 128, 128, '#466074', '#223442', { win: 1, rough: 0.03, z: 128 }); P(0, 0, 128, 13, '#8296a4', { tint: 0.5, z: 128, rough: 0.12 }); P(0, 13, 128, 1.2, '#b4c0c8', { tint: 0.4, z: 134, rough: 0.2 }); for (const x of [0, 64]) P(x, 0, 1.6, 128, '#a4b0ba', { tint: 0.4, z: 134, rough: 0.2 }); done();
+  // dark glass behind bronze ribs that run the whole height, a bronze panel at each floor (the Seagram Building's wall, 1958, and its many followers)
+  at(C.BRONZE); P(0, 0, 128, 26, '#4a3a2c', { tint: 0.55, z: 118, rough: 0.4 }); P(0, 0, 128, 1.5, '#241c16', { z: 108 }); P(0, 24.5, 128, 1.5, '#6a5442', { tint: 0.4, z: 134, rough: 0.35 }); grad(0, 26, 128, 102, '#33291f', '#15110e', { win: 1, rough: 0.05, z: 112 });
+  for (let x = 0; x < 128; x += 128 / 3) { P(x, 0, 5, 128, '#5a4634', { tint: 0.45, z: 186, rough: 0.35 }); P(x + 1.5, 0, 2, 128, '#7c624a', { tint: 0.45, z: 210, rough: 0.3 }); } done();
+  // flats of glass from floor to ceiling between bare floor slabs, a glass-fronted balcony's rail across the lower part
+  at(C.SLAB); P(0, 0, 128, 128, '#b4b8ba', { tint: 0.6, z: 112, rough: 0.4 }); glass(4, 12, 120, 104); for (const x of [0, 40, 82, 125]) P(x, 12, 3, 104, '#a2a8ac', { z: 118, rough: 0.35 }); P(0, 0, 128, 12, '#ecebe6', { tint: 1, z: 190, rough: 0.7 }); P(0, 11, 128, 1.2, '#7e7d79', { tint: 1, z: 140 });
+  P(4, 86, 120, 2, '#c8ccd0', { z: 196, rough: 0.3 }); for (let x = 4; x < 124; x += 30) P(x, 86, 1.4, 34, '#c8ccd0', { z: 190, rough: 0.3 }); g.fillStyle = 'rgba(150,176,186,0.35)'; g.fillRect(4, 88, 120, 30); P(0, 116, 128, 12, '#d6d5d0', { tint: 1, z: 176, rough: 0.7 }); done();
   // clapboard (islands, ranch houses): painted boards, white trim, louvred shutters
   at(C.CLAP); base(MAT.clap, 1); done();
   at(C.CLAP_WIN); base(MAT.clap, 1); P(40, 22, 48, 70, '#f6f6f2', { z: 150 }); window_(46, 28, 36, 58, { frame: '#ffffff', sill: '#f0f0ea' }); shutters(46, 28, 36, 58, '#2f7f86'); done();
@@ -184,7 +215,7 @@ export function paintAtlas(CELL, matImgs) {
   at(C.SHOPFRONT); base(MAT.ashlar, 0.5); shopTop(); P(4, 42, 120, 60, '#e8e8e6', { tint: 1, z: 136, rough: 0.5 }); glass(8, 44, 112, 58); P(62, 44, 4, 58, '#e8e8e6', { tint: 1, z: 138, rough: 0.5 });
   bulk(4, 120); pier(0, 4); pier(124, 4); done();
   // its door: recessed between two narrow display windows, a glazed door with a kick plate
-  at(C.SHOP_DOOR); base(MAT.ashlar, 0.5); shopTop(); g.fillStyle = '#f6eed6'; g.font = 'bold 12px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('DELI & GROCERY', 64, 12.5, 112); // (the shop's name over its door) P(4, 42, 120, 86, '#e8e8e6', { tint: 1, z: 136, rough: 0.5 }); for (const x of [8, 88]) { glass(x, 44, 32, 58); bulk(x - 4, 40); }
+  at(C.SHOP_DOOR); base(MAT.ashlar, 0.5); shopTop(); g.fillStyle = '#f6eed6'; g.font = 'bold 12px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('DELI & GROCERY', 64, 12.5, 112); /* (the shop's name over its door) */ P(4, 42, 120, 86, '#e8e8e6', { tint: 1, z: 136, rough: 0.5 }); for (const x of [8, 88]) { glass(x, 44, 32, 58); bulk(x - 4, 40); }
   P(44, 42, 40, 86, '#24221f', { z: 96, rough: 0.8 }); P(46, 44, 36, 84, '#e0e0de', { tint: 1, z: 104, rough: 0.45 }); glass(49, 46, 30, 72); P(49, 118, 30, 8, '#a8a8a4', { z: 106, rough: 0.3 });
   P(76, 80, 2, 10, '#d8d4c8', { z: 112, rough: 0.3 }); pier(0, 4); pier(124, 4); done();
   // a rusticated stone base (Striver's Row, the pre-war apartment houses, a brownstone's raised basement): deep

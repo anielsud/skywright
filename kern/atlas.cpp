@@ -35,7 +35,7 @@ static void begin(Atlas* S) { int n = S->n * S->n; S->bl = anew<float>(n * 3); S
 
 // layer L (kind: 0 a code's own, 1 band, 2 corn, 3 awn; c its code; cut: a cut-out cell). Returns 1 when it has window texels
 static int base(Atlas* Sp, int L, int kind, int c, int cut) {
-  const Atlas& S = *Sp; const int N = S.n, NN = N * N, w = S.w, x0 = (c % 8) * S.cp + S.pd, y0 = (7 - (c >> 3)) * S.cp + S.pd, *F0 = S.f0; const float* q = S.codes + (S.ncell + c) * 4; const double cz = q[2], cw = q[3];
+  const Atlas& S = *Sp; const int N = S.n, NN = N * N, w = S.w, x0 = (c % cells::ACROSS) * S.cp + S.pd, y0 = (cells::DOWN - 1 - c / cells::ACROSS) * S.cp + S.pd, *F0 = S.f0; const float* q = S.codes + (S.ncell + c) * 4; const double cz = q[2], cw = q[3];
   const bool selfLit = cz > 1.5 && cz < 3.5, glass = cz > 3.5, RK = S.nrm != 0; double tw = 0, wm = 0, mean[3] = { 0, 0, 0 }; int any = 0;
   Alpha AT[256]; for (int i = 0; i < 256; i++) { const double a = i / 255.0, m = lo(1, hi(0, 1 - 2 * a)); AT[i] = { m, lo(1, hi(0, 2 * a - 1)), (1 - 0.7 * cw * (1 - m)) * (1 - 0.04 * (1 - m)) }; }
   for (int y = 0; y < N; y++) { const int ys = kind == 1 ? (int)fl(y * S.bandV) : y, ya = F0[ys], yb = F0[ys] + 1 > F0[ys + 1] ? F0[ys] + 1 : F0[ys + 1]; const double v = (y + 0.5) / N;
@@ -140,8 +140,8 @@ static void pack(const u8* col, const u8* d, int W, int H, u8* out) {
 // cells' table (as the full program reads it: a row of windows, a row of the rest), how wide a layer is, how many levels with the first, then the smaller levels
 struct Baked { double packed, lean, codes, table, n, levels, mip[12]; };
 EX(walls) Baked* walls(const u8* col, const u8* masks, const u8* nrm, int px) {
-  static const double FAR[5] = {1, 0.55, 0.25, 0.1, 0.05}; Baked* B = azero<Baked>(1); const int w = px * 8, pad = (int)jround(px / 16.0), n = px == 128 ? 112 : px - 2 * pad > 224 ? 224 : px - 2 * pad; int levels = 1; while (n >> levels) levels++;
-  u8* packed = anew<u8>(w * w * 4); pack(col, masks, w, w, packed); float* table = anew<float>(cells::CELLS * 8); for (int c = 0; c < cells::CELLS; c++) for (int k = 0; k < 8; k++) table[((k >> 2) * cells::CELLS + c) * 4 + (k & 3)] = cells::CELL[c][k];
+  static const double FAR[5] = {1, 0.55, 0.25, 0.1, 0.05}; Baked* B = azero<Baked>(1); const int w = px * cells::ACROSS, high = px * cells::DOWN, pad = (int)jround(px / 16.0), n = px == 128 ? 112 : px - 2 * pad > 224 ? 224 : px - 2 * pad; int levels = 1; while (n >> levels) levels++;
+  u8* packed = anew<u8>(w * high * 4); pack(col, masks, w, high, packed); float* table = anew<float>(cells::CELLS * 8); for (int c = 0; c < cells::CELLS; c++) for (int k = 0; k < 8; k++) table[((k >> 2) * cells::CELLS + c) * 4 + (k & 3)] = cells::CELL[c][k];
   double* s2l = anew<double>(256); for (int i = 0; i < 256; i++) { const double x = i / 255.0; s2l[i] = x <= 0.04045 ? x / 12.92 : fpow((x + 0.055) / 1.055, 2.4); } u8* l2s = anew<u8>(4096); for (int i = 0; i < 4096; i++) { const double x = i / 4095.0; l2s[i] = (u8)jround(255 * (x <= 0.0031308 ? x * 12.92 : 1.055 * fpow(x, 1 / 2.4) - 0.055)); }
   const int NL = cells::LAYERS, m = levels - 1; i32* size = anew<i32>(m); double* far = anew<double>(m); u8** mip = anew<u8*>(m); for (int k = 0; k < m; k++) { size[k] = n >> (k + 1); far[k] = FAR[k < 5 ? k : 4]; mip[k] = anew<u8>(size[k] * size[k] * NL * 4); B->mip[k] = (double)(uptr)mip[k]; }
   Atlas S = {}; S.rs = (double)(px - 2 * pad) / n; S.bandV = 0.15; S.reliefK = 0.7; S.reliefUp = 0.85; S.reliefLeft = 0.4; S.winT = 0.4; S.s2l = s2l; S.l2s = l2s; S.src = packed; S.cutA = col; S.nrm = px == 128 ? 0 : nrm; S.codes = table; S.arr = anew<u8>(n * n * NL * 4); S.lc = azero<float>(cells::CELLS * 8); S.mip = mip; S.size = size; S.far = far; /* (bandV: a band's piece reads this share of a floor, about its height) */

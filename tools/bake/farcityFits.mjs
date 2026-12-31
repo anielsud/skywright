@@ -21,5 +21,5 @@ export function farFits(dir, H, U) {
     left--; R.was = R.P; R.cap = Infinity; R.whole = null; if (!D) return true; const m = D[k++]; R.g0 += D[k++]; R.g1 += D[k++]; const cap = D[k++]; if (m & 32) { R.cap = cap; nums.lowered++; } if (m & 32768) { const [o, top, A, flags, col, kind] = D.subarray(k, (k += 6)); R.whole = { o, top, A, flags, col, kind }; }
     const P = ring(); if (P.length) { nums.cut++; R.P = P; R.holes = Array.from({ length: D[k++] }, ring); } if (m & 16) nums.gone++; return !(m & 16);
   };
-  return { z, at, next, nums };
+  return { z, at, next, nums, E };
 }
