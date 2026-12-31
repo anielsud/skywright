@@ -12,6 +12,10 @@
 // Outputs (materials.json):
 //   inst_std_low        opaque (signals; plain standard / basic parts)
 //   inst_std_low_mask   masked: three's alphaTest (the traffic's alphaTest 0.5: maskThreshold, per instance too)
+//   inst_std_low_train  opaque, with relief: the trains' cars (tools/models/trains: IS_TRAIN; kern/roam.h). rmMap's R is how far a dot leans
+//                       up, closeMap (2 m a side) the dust and scratches one sees from close by, emMap's R how much it shines, G how far it leans along, B how much of the instance's colour shows; CUSTOM1's R only darkens, its G (8 a step of 255)
+//                       says which place of the car's number a corner shows (texel 3's w: that number, and 10000 times its line; uvT: how far on
+//                       in the picture the next figure is, the next line)
 //   inst_std_low_blend  transparent: three's NormalBlending (straight alpha), premultiplied here (Filament's transparent)
 //
 // INSTANCE RECORD (sampler `inst`, RGBA32F, 4 texels a record, 256 a row: the core's instance table)
@@ -62,6 +66,7 @@ material {
         { type : sampler2d, name : map, format : float, precision : high },
         { type : sampler2d, name : rmMap, format : float, precision : high },
         { type : sampler2d, name : emMap, format : float, precision : high },
+        ${IS_MORE}
         { type : float4, name : uvT, precision : high },
         { type : float4, name : fl3, precision : high },
         { type : float4, name : diffuse, precision : high },
@@ -85,15 +90,19 @@ vertex {
 
     void materialVertex(inout MaterialVertexInputs material) {
         highp mat4 im = sgInstanceAffine(0);
-        vec4 ic = sgInstanceTexel(3);
+        highp vec4 ic = sgInstanceTexel(3);
         material.worldPosition = sgInstanceWorldPosition(im);
         /* three's instanced normal: the instance matrix's rotation with its scale divided out twice (defaultnormal_vertex) */
         mat3 bm = mat3(im);
         vec3 n = bm * (getCustom0().xyz / max(vec3(dot(bm[0], bm[0]), dot(bm[1], bm[1]), dot(bm[2], bm[2])), vec3(1e-12)));
         vec4 fl2 = materialParams.fl2;
         vec3 col = vec3(1.0);
+#if IS_TRAIN
+        col = ic.rgb;
+#else
         if (fl2.z > 0.5) col *= getCustom1().rgb;
         if (fl2.w > 0.5) col *= ic.rgb;
+#endif
         vec3 fogT = vec3(1.0), fogI = vec3(0.0);
         if (fl2.y > 0.5) {
             highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
@@ -104,7 +113,14 @@ vertex {
         material.vFogA = vec4(fogT, shadeIn(material.worldPosition.xyz));
         material.vFogB = vec4(fogI, 0.0);
         material.vN = vec4(normalize(getWorldFromModelNormalMatrix() * n), 0.0);
+#if IS_TRAIN
+        material.vCol = vec4(col, getCustom1().r);
+        highp float place = floor(getCustom1().g * 31.875 + 0.5);
+        if (place > 0.5) material.uv0.x += place > 6.5 ? floor(ic.w * 0.0001) * materialParams.uvT.y : floor(mod(floor(ic.w / pow(10.0, place - 1.0) + 0.001), 10.0)) * materialParams.uvT.x;
+        material.vN.w = fract(ic.w * 0.6180339); /* (how dirty this one is) */
+#else
         material.vCol = vec4(col, 0.0);
+#endif
     }
 }
 
@@ -123,22 +139,49 @@ fragment {
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
         vec4 fl = materialParams.fl, fl2 = materialParams.fl2;
+        #if IS_TRAIN
+        highp vec2 uv0 = getUV0(), uv = uv0;
+#else
         vec2 uv0 = getUV0(), uv = uv0 * materialParams.uvT.xy + materialParams.uvT.zw; /* (the map's transform: three's mapTransform without rotation) */
+#endif
         vec4 dc = materialParams.diffuse;
         vec4 rm = fl.z > 0.5 ? texture(materialParams_rmMap, uv) : vec4(1.0);
         if (fl.y > 0.5) dc *= texture(materialParams_map, uv);
         vec3 emissive = materialParams.emissive;
+#if IS_TRAIN
+        vec4 more = texture(materialParams_emMap, uv); vec3 lampsOn = emissive;
+        float top = max(dc.r, max(dc.g, dc.b)), letters = smoothstep(0.08, 0.25, top); /* (what is lit behind a pane: warm white; a sign's letters: in their own colour, by day too) */
+        emissive = more.r * (emissive * mix(vec3(0.62, 0.55, 0.44), dc.rgb / (top + 0.004), letters) + 0.7 * letters * dc.rgb);
+        dc.rgb *= mix(vec3(1.0), variable_vCol.rgb, more.b) * variable_vCol.w;
+        highp ivec2 dots = textureSize(materialParams_map, 0);
+        vec3 near = texture(materialParams_closeMap, uv0 * 20.48 * vec2(1.0, float(dots.y) / float(dots.x))).rgb;
+        float worn = 0.4 + 0.8 * variable_vN.w, dirt = clamp((near.r - 0.44) * max((rm.g - 0.27) * 1.9, 0.12) * worn, 0.0, 0.6);
+        dc.rgb = mix(dc.rgb * (0.75 + 0.5 * near.g) * (1.06 - 0.12 * worn), vec3(0.021, 0.016, 0.011), dirt) + near.b * 0.10 * rm.b;
+        rm.g = clamp(rm.g * (0.8 + 0.4 * near.g) + dirt * 0.5, 0.04, 1.0);
+#else
         if (materialParams.fl3.x > 0.5 && materialParams.fl3.x < 1.5) emissive *= texture(materialParams_emMap, uv0).rgb;
         if (fl.w > 0.5) dc.rgb *= mix(vec3(1.0), variable_vCol.rgb, rm.r); /* (trafficModels.js: paint only where the mask says) */
         else dc.rgb *= variable_vCol.rgb;
         if (materialParams.fl3.x > 1.5) emissive *= dc.rgb; /* (floodlit: it gives back its own colours) */
+#endif
         vec3 c;
         if (fl.x > 0.5) {
             vec3 N = normalize(variable_vN.xyz);
             if (!gl_FrontFacing) N = -N;
             vec3 V = normalize(getWorldCameraPosition() - getWorldPosition());
             sgSun = 1.0 - variable_vFogA.w;
+#if IS_TRAIN
+            /* its relief: which way its picture lies on it, from how both change across the screen */
+            highp vec3 dp1 = dFdx(getWorldPosition()), dp2 = dFdy(getWorldPosition()); highp vec2 d1 = dFdx(uv0), d2 = dFdy(uv0);
+            highp float det = d1.x * d2.y - d2.x * d1.y; highp float sgn = det < 0.0 ? -1.0 : 1.0;
+            vec3 T = normalize((dp1 * d2.y - dp2 * d1.y) * sgn + vec3(1e-9)), B = normalize((dp2 * d1.x - dp1 * d2.x) * sgn + vec3(1e-9)); /* (along it to the right; down it) */
+            vec2 lean = (vec2(more.g, rm.r) - 0.50196) * 2.0;
+            vec3 Nr = abs(det) > 0.0 ? normalize(N + T * lean.x - B * lean.y) : N;
+            c = standardLight(dc.rgb, materialParams.pbr.x * rm.g, materialParams.pbr.y * rm.b, Nr, N, V, emissive);
+            c += dc.rgb * (max(rm.b, 0.35) * G_ENVLITE.rgb * G_ENVLITE.a * 0.55 + lampsOn * vec3(0.05, 0.042, 0.03)) + step(0.04, more.r) * (1.0 - letters) * mix(G_ENVLITE.rgb, G_ENVZEN, 0.5) * G_ENVLITE.a * 0.07; /* (steel in the shade has the bright street and platform in it, which the sky's stand-in knows nothing of; and by night the lamps it passes) */
+#else
             c = standardLight(dc.rgb, materialParams.pbr.x * rm.g, materialParams.pbr.y * rm.b, N, N, V, emissive);
+#endif
         } else c = dc.rgb;
         /* three at Low: tone mapping (unless toneMapped is off), sRGB encoding, then the game's fog (c * T + I) */
         vec3 e = fl2.x > 0.5 ? srgbEncode(acesFilmic(c)) : srgbEncode(max(c, vec3(0.0)));

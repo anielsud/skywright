@@ -1730,6 +1730,26 @@
    "hash": "5960f2ec661f42998c43a46e163d9aa2ecd22df91098b22f227afaa17d71fa97",
    "source": "gfx/materials/inst_std_low.mat"
   },
+  "inst_std_low_train": {
+   "bytes": 18510,
+   "defines": {
+    "IS_BLEND": 0,
+    "IS_TRAIN": 1,
+    "SG_SHADOW": 0
+   },
+   "hash": "78e22d3e360c4bebd1cf797f52b4edb839e8f874f7ac7a3283d0ce2fe011fcb7",
+   "source": "gfx/materials/inst_std_low.mat"
+  },
+  "inst_std_low_train_sh": {
+   "bytes": 30476,
+   "defines": {
+    "IS_BLEND": 0,
+    "IS_TRAIN": 1,
+    "SG_SHADOW": 1
+   },
+   "hash": "35d67697a3b71bfcd137dedb6bf1d8f63a2fbc06226bdd678084d937dafa8ed8",
+   "source": "gfx/materials/inst_std_low.mat"
+  },
   "lamp_pts_low": {
    "bytes": 10189,
    "defines": {

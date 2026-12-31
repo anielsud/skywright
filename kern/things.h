@@ -16,7 +16,7 @@
 namespace game {
 struct Par { i8 at, n; i16 pid; };
 struct Wears { int m, n; Par par[7]; int pics; i16 pic[6]; int state; bool alone; }; // (a skin's material; its parameters: where in the row, how many numbers; its pictures; its state: 1 all of it, 2 only how far it's pushed back; alone: an instance each, as a set of records is an instance's)
-enum { SK_STD, SK_MASK, SK_BLEND, SK_LAMP, SK_BLD, SK_STRUCT, SK_VCOL, SK_GLOWING, SK_LINE, SK_CABLE, SK_GLOW, SK_HOLLOW, SKINS }; // (thingsK.js)
+enum { SK_STD, SK_MASK, SK_BLEND, SK_LAMP, SK_BLD, SK_STRUCT, SK_VCOL, SK_GLOWING, SK_LINE, SK_CABLE, SK_GLOW, SK_HOLLOW, SK_TRAIN, SKINS }; // (thingsK.js)
 #define STD_ 7, {{0, 4, par::inst_std_low::diffuse}, {4, 3, par::inst_std_low::emissive}, {8, 4, par::inst_std_low::pbr}, {12, 4, par::inst_std_low::uvT}, {16, 4, par::inst_std_low::fl3}, {20, 4, par::inst_std_low::fl}, {24, 4, par::inst_std_low::fl2}}, 3, {par::inst_std_low::map, par::inst_std_low::rmMap, par::inst_std_low::emMap}, 1, true
 #define STRUCT_ 2, {{0, 4, par::struct_low::albedo}, {4, 4, par::struct_low::emis}}, 0, {}
 static const Wears WEARS[SKINS] = {{mat::inst_std_low, STD_}, {mat::inst_std_low_mask, STD_}, {mat::inst_std_low_blend, STD_},
@@ -24,7 +24,7 @@ static const Wears WEARS[SKINS] = {{mat::inst_std_low, STD_}, {mat::inst_std_low
   {mat::building_low_ddn, 5, {{0, 3, par::building_low::diffuse}, {4, 3, par::building_low::emissive}, {8, 4, par::building_low::bld}, {12, 4, par::building_low::uLit}, {16, 4, par::building_low::uProf}}, 6, {par::building_low::map, par::building_low::tData, par::building_low::tAvg, par::building_low::tFacU, par::building_low::codes, par::building_low::tDmg}, 0, false},
   {mat::struct_low, STRUCT_, 2, false}, {mat::struct_low_vcol, STRUCT_, 2, false}, {mat::struct_low_vcol_em, STRUCT_, 2, false},
   {mat::struct_low_line, STRUCT_, 0, false}, {mat::struct_low_cable, STRUCT_, 1, false}, {mat::glow_quad_low, 2, {{0, 4, par::glow_quad_low::pts}, {4, 3, par::glow_quad_low::color}}, 1, {par::glow_quad_low::map}, 2, false},
-  {mat::cavity_low, 1, {{0, 4, par::cavity_low::diffuse}}, 0, {}, 0, true}};
+  {mat::cavity_low, 1, {{0, 4, par::cavity_low::diffuse}}, 0, {}, 0, true}, {mat::inst_std_low_train, 7, {{0, 4, par::inst_std_low::diffuse}, {4, 3, par::inst_std_low::emissive}, {8, 4, par::inst_std_low::pbr}, {12, 4, par::inst_std_low::uvT}, {16, 4, par::inst_std_low::fl3}, {20, 4, par::inst_std_low::fl}, {24, 4, par::inst_std_low::fl2}}, 4, {par::inst_std_low::map, par::inst_std_low::rmMap, par::inst_std_low::emMap, par::inst_std_low::closeMap}, 1, true}};
 #undef STD_
 #undef STRUCT_
 static const int WORDS = 48, STATE = 28, PICS = 36, REC4 = 4; // (a row: its parameters; the state: its side, whether it writes and tests depth, its slope and steps, how clear a texel may be; its pictures: a texture and how it's read, each)
