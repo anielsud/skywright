@@ -27,18 +27,18 @@ function lined(g) { const P = g.attributes.position, N = g.attributes.normal, I 
 // (z, across), the back one (none: no room for it). The sedan's was set by hand; the others' are its own, by where their windows are
 const SEDAN = { floor: 0.27, z0: -0.98, z1: 1.38, belt: 0.88, hw: 0.74, roof: 1.27, mirror: -0.33, dash: [-0.56, 0.6, 0.86], seat: { x: 0.36, y: 0.4, z: 0.2, dims: [0.5, 0.56, 0.46, 0.36] }, back: { y: 0.42, z: 1.0, dims: [1.24, 0.5, 0.46, 0.38] } };
 // (a low roof: the seat on the floor, leaning well back, and a smaller driver, or their eyes would be up against it)
-function measured(F) {
-  const at = (o) => { const v = bytes(o.v, Int16Array), L = []; for (let k = 0; k < v.length; k += 3) L.push([v[k] / 1000, v[k + 1] / 1000, v[k + 2] / 1000]); return L; }, lo = (L, e) => Math.min(...L.map((p) => p[e])), hi = (L, e) => Math.max(...L.map((p) => p[e])), top = hi(at(F.glass), 1);
-  const G = at(F.glass).filter((p) => p[1] > 0.6 * F.H), side = G.filter((p) => Math.abs(p[0]) > 0.45), front = G.filter((p) => p[1] > top - 0.05); /* (not the glass over its lamps) */
-  const belt = lo(side, 1) - 0.02, z0 = lo(G, 2) + 0.03, z1 = hi(G, 2) - 0.05, hw = hi(side.filter((p) => p[1] < belt + 0.08), 0) - 0.029, roof = top - 0.02, floor = lo(at(F.body).filter((p) => Math.abs(p[0]) < 0.5 && Math.abs(p[2]) < 0.6), 1) + 0.085, zf = z0 + 0.42, low = roof - floor < 0.8, y = low ? floor + 0.03 : Math.max(floor + 0.05, Math.min(floor + 0.3, roof - 0.87)), z = zf + (low ? 0.64 : 0.76), x = 0.36 / 0.74 * hw, w = Math.min(0.5, 2 * (hw - x) - 0.04), zb = Math.min(z1 - 0.36, z + 0.86);
-  return { floor, z0, z1, belt, hw, roof, mirror: lo(front, 2) + 0.12, dash: [zf, belt - 0.28, belt - 0.02], seat: { x, y, z, dims: [w, Math.min(0.56, roof - y - 0.3), 0.46, low ? 0.75 : 0.36], s: low ? 0.7 : 0.82 }, back: zb - z < 0.66 ? null : { y: y + 0.02, z: zb, dims: [2 * hw - 0.24, Math.min(0.5, roof - y - 0.34), 0.46, 0.38] } };
+function measured(F, back = Infinity) {
+  const at = (o) => { const v = bytes(o.v, Int16Array), L = []; for (let k = 0; k < v.length; k += 3) L.push([v[k] / 1000, v[k + 1] / 1000, v[k + 2] / 1000]); return L; }, lo = (L, e) => Math.min(...L.map((p) => p[e])), hi = (L, e) => Math.max(...L.map((p) => p[e])), top = hi(at(F.glass).filter((p) => p[2] < back && Math.abs(p[0]) > 0.4), 1);
+  const G = at(F.glass).filter((p) => p[1] > 0.6 * Math.min(F.H, top + 0.1) && p[2] < back), side = G.filter((p) => Math.abs(p[0]) > 0.45), front = G.filter((p) => p[1] > top - 0.05); /* (not the glass over its lamps) */
+  const belt = lo(side, 1) - 0.02, z0 = lo(G, 2) + 0.03, z1 = hi(G, 2) - 0.05, hw = hi(side.filter((p) => p[1] < belt + 0.08), 0) - 0.029, roof = top - 0.02, low0 = lo(at(F.body).filter((p) => Math.abs(p[0]) < 0.5 && Math.abs(p[2]) < 0.6), 1) + 0.085, floor = low0 > belt - 0.4 ? belt - 0.72 : Math.max(belt - 0.72, low0), /* (a truck's cab: over its frame) */ low = roof - floor < 0.8, y = low ? floor + 0.03 : Math.max(floor + 0.05, Math.min(floor + 0.3, roof - 0.87)), z = Math.min(z0 + 0.42 + (low ? 0.64 : 0.76), z1 - 0.34, lo(front, 2) + 0.8), /* (an upright windscreen: near it, or the roof is all there is to see) */ zf = Math.max(z0 + 0.12, z - (low ? 0.64 : 0.76)), /* (a short cab: all of it closer) */ x = 0.36 / 0.74 * hw, w = Math.min(0.5, 2 * (hw - x) - 0.04), zb = Math.min(z1 - 0.36, z + 0.86);
+  return { floor, z0, z1, belt, hw, roof, mirror: lo(front, 2) + 0.12, dash: [zf, belt - 0.28, belt - 0.02], seat: { x, y, z, dims: [w, Math.min(0.56, roof - y - 0.3), 0.46, low ? 0.75 : 0.36], s: low ? 0.7 : 0.82 }, rows: z1 - z > 2.6 ? Math.floor((z1 - z - 0.9) / 0.85) : 0, back: z1 - z > 2.6 || zb - z < 0.66 ? null : { y: y + 0.02, z: zb, dims: [2 * hw - 0.24, Math.min(0.5, roof - y - 0.34), 0.46, 0.38] } };
 }
-export const cabinOf = (car) => (car === 'sedan' ? SEDAN : measured(FILE[car]));
+export const cabinOf = (car) => (car === 'sedan' ? SEDAN : FILE[car].glass.tris ? measured(FILE[car], FILE[car].cab) : null); // (the airport's tug: its windows are painted on, and nobody sees in)
 
 function cabin(g, C) {
   const b = new Bag(), nb = new Bag(), Y = (y) => y - Y0, dz = C.seat.z - SEDAN.seat.z, up = C.floor - SEDAN.floor, plastic = (c) => NAMED['made.paint'](c, 0, 0.75, 1, false), trim = plastic(0x8d8e8c), soft = plastic(0x6f7173), cloth = CK.suede(0x9a9b9c), black = CK.satinBlack(), top = plastic(0x55585c); // (light: little of the day gets in, and dark trim shows as black)
   CK.box(b, null, [0, Y(C.floor), (C.z0 + C.z1) / 2], [2 * C.hw - 0.06, 0.02, C.z1 - C.z0], CK.foam(0x6a6c70)); // carpet
-  CK.box(b, null, [0, Y(C.floor + 0.09), C.back ? 0.1 + dz : (C.dash[0] + C.z1) / 2 - 0.05], [0.2, 0.18, C.back ? 1.5 : C.z1 - C.dash[0] - 0.1], trim); // the tunnel, with its lever and handbrake
+  CK.box(b, null, [0, Y(C.floor + 0.09), C.back ? 0.1 + dz : C.rows ? C.seat.z - 0.2 : (C.dash[0] + C.z1) / 2 - 0.05], [0.2, 0.18, C.back ? 1.5 : C.rows ? 0.8 : C.z1 - C.dash[0] - 0.1], trim); // the tunnel, with its lever and handbrake
   nb.add(bar(V(0, Y(C.floor + 0.18), -0.12 + dz), V(0, Y(C.floor + 0.32), -0.09 + dz), 0.018, 0.014, true, 8), M.chrome()); { const k = new THREE.SphereGeometry(0.026, 12, 8); k.translate(0, Y(C.floor + 0.33), -0.088 + dz); nb.add(k, black); }
   nb.add(bar(V(0.05, Y(C.floor + 0.19), 0.28 + dz), V(0.05, Y(C.floor + 0.25), 0.06 + dz), 0.026, 0.022, true, 8), black);
   // bulkhead and dash: a rounded profile across, a hood over the dials, a screen in the middle, vents and a glovebox line
@@ -54,7 +54,7 @@ function cabin(g, C) {
   const seat = (sx, S, rests, mat) => { const s = seatGeo(...S.dims); s.translate(sx, Y(S.y), S.z); b.add(s, mat); const [, h, , t] = S.dims; for (const r of rests) { const at = V(sx + r, Y(S.y) + (h + 0.1) * Math.cos(t), S.z + (h + 0.1) * Math.sin(t)), c = new THREE.CapsuleGeometry(0.055, 0.14, 4, 10); c.rotateZ(Math.PI / 2); c.scale(1, 1.2, 0.8); c.rotateX(t); c.translate(at.x, at.y, at.z); b.add(c, mat);
     for (const q of [-0.05, 0.05]) nb.add(bar(V(sx + r + q, Y(S.y) + (h - 0.04) * Math.cos(t), S.z + (h - 0.04) * Math.sin(t) + 0.015), V(sx + r + q, at.y, at.z), 0.01, 0.01, true, 6), M.chrome()); }
     CK.box(b, null, [sx, Y((S.y - 0.05 + C.floor) / 2), S.z - S.dims[2] * 0.45], [S.dims[0] * 0.8, Math.max(0.02, S.y - 0.05 - C.floor), S.dims[2] * 0.7], trim); };
-  for (const sx of [-1, 1]) seat(sx * C.seat.x, C.seat, [0], cloth); if (C.back) seat(0, C.back, [-C.seat.x, C.seat.x], cloth); else CK.box(b, null, [0, Y((C.floor + C.belt) / 2), C.z1 - 0.01], [2 * C.hw - 0.08, C.belt - C.floor, 0.03], trim); // (or the wall behind the front ones)
+  for (const sx of [-1, 1]) seat(sx * C.seat.x, C.seat, [0], cloth); if (C.back) seat(0, C.back, [-C.seat.x, C.seat.x], cloth); else if (C.rows) { /* (a bus's: a bench either side of the aisle, one behind another) */ for (let k = 0; k < C.rows; k++) for (const sx of [-1, 1]) seat(sx * (C.hw - 0.42), { y: C.seat.y, z: C.seat.z + 0.95 + k * 0.85, dims: [0.76, 0.5, 0.42, 0.2] }, [], cloth); } else CK.box(b, null, [0, Y((C.floor + C.belt) / 2), C.z1 - 0.01], [2 * C.hw - 0.08, C.belt - C.floor, 0.03], trim); // (or the wall behind the front ones)
   CK.box(b, null, [0, Y(C.belt), C.z1 + 0.02], [2 * C.hw - 0.16, 0.02, 0.36], trim); // the shelf behind it
   // door cards with an armrest and a handle
   for (const sx of [-1, 1]) for (const [za, zb] of [[C.dash[0] + 0.06, C.seat.z + 0.12], ...(C.back ? [[C.seat.z + 0.2, C.back.z - 0.02]] : [])]) { CK.box(b, null, [sx * (C.hw - 0.01), Y((C.floor + 0.05 + C.belt) / 2), (za + zb) / 2], [0.02, C.belt - C.floor - 0.05, zb - za], trim);
@@ -71,9 +71,10 @@ function cabin(g, C) {
 for (const car of STREET) {
   const F = FILE[car], C = cabinOf(car);
   MODELS[bodyId(car)] = (c, lv) => {
-    const g = new THREE.Group(), sk = new THREE.Mesh(piece(F.body, Y0), roadCarBody(c, car)); sk.userData.openOk = 'its windows (glazed) and its underside'; g.add(sk); g.add(new THREE.Mesh(piece(F.glass, Y0), roadCarGlass()));
-    if (lv) { const lining = cabinLining(0xd0cdc6, 0, 0.9), inner = new THREE.Mesh(piece(F.inner, Y0), lining), sides = new THREE.Mesh(lined(piece(F.body, Y0, (x, y, z) => y > C.floor && y < C.belt + 0.06 && Math.abs(x) > C.hw - 0.24 && z > C.z0 && z < C.z1 + 0.1)), lining); for (const m of [inner, sides]) { m.castShadow = false; g.add(m); }
+    const g = new THREE.Group(), sk = new THREE.Mesh(piece(F.body, Y0), roadCarBody(c, car)); sk.userData.openOk = 'its windows (glazed) and its underside'; g.add(sk); if (C) g.add(new THREE.Mesh(piece(F.glass, Y0), roadCarGlass()));
+    if (lv && C) { const lining = cabinLining(0xd0cdc6, 0, 0.9), inner = new THREE.Mesh(piece(F.inner, Y0), lining), sides = new THREE.Mesh(lined(piece(F.body, Y0, (x, y, z) => y > C.floor && y < C.belt + 0.06 && Math.abs(x) > C.hw - 0.24 && z > C.z0 && z < C.z1 + 0.1)), lining); for (const m of [inner, sides]) { m.castShadow = false; g.add(m); }
       CK.cabFinish([inner, sides, ...CK.collect(g, () => cabin(g, C))], [[-C.hw, C.floor - Y0, C.z0], [C.hw, C.roof - Y0, C.z1]]); }
+    if (!C) { const p = [-0.4, 1.39 - Y0, 0.62], dims = [0.5, 0.56, 0.46, 0.2]; g.userData.seats = [{ p, s: 0.82, fit: { at: [p[0], 1.35 - Y0, p[2] + 0.12], dims, floor: 0.86 - Y0, feet: 'pedals' }, controls: { col: [0, 0.34, -0.46], tilt: 0.5, pedZ: -0.72, pedY: -0.48 } }]; } /* (the tug has seats and a wheel of its own, in the open) */
     return g;
   };
   for (const steer of [false, true]) MODELS[wheelId(car, steer)] = (c) => {
