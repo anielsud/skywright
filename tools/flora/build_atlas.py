@@ -1,4 +1,5 @@
 """Build the vegetation texture atlas (assets/flora/foliage_*.webp) from CC0 Poly Haven foliage scans.
+(This makes the upper two thirds; the whole branches under them are painted by boughs.py, which starts from this one's picture as committed: BASE there.)
 
     python3 tools/flora/fetch.py /tmp/ph             # download the source textures (1k diffuse + alpha)
     python3 tools/flora/build_atlas.py /tmp/ph assets/flora
