@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'; import * as THREE from 'three';
 import { GLTFLoader } from '../../vendor/addons/GLTFLoader.js'; import { MeshoptDecoder } from '../../vendor/addons/meshopt_decoder.module.js'; import { floatsOf } from '../../src/threeFast.js';
 
-const CARS = ['sedan'], at = new URL('../../assets/traffic/', import.meta.url), b = readFileSync(new URL('vehicles.glb', at)), g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '');
+const CARS = ['sedan', 'hatch', 'compact', 'suv', 'wagon', 'coupe', 'sport', 'pickup'], at = new URL('../../assets/traffic/', import.meta.url), b = readFileSync(new URL('vehicles.glb', at)), g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '');
 g.scene.updateMatrixWorld(true); const { vehicles, atlas: [AW, AH] } = g.scene.userData, by = {}; g.scene.traverse((o) => { if (o.isMesh) by[o.name] = o; });
 const read = (o) => { const A = o.geometry.attributes, n = A.position.count, P = floatsOf(A.position, 3, n).slice(), N = floatsOf(A.normal, 3, n).slice(), U = floatsOf(A.uv, 2, n).slice(), v = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
   for (let i = 0; i < n; i++) { v.fromArray(P, i * 3).applyMatrix4(o.matrixWorld).toArray(P, i * 3); v.fromArray(N, i * 3).applyMatrix3(nm).normalize().toArray(N, i * 3); U[i * 2] *= AW; U[i * 2 + 1] *= AH; } return { P, N, U, I: o.geometry.index.array }; };
@@ -17,14 +17,14 @@ function tiles(L) { const T = []; for (const G of L) for (let k = 0; k < G.I.len
 // the windows' foot and black shapes of seats, a wheel and a mirror over that. H: how high it is
 function sorted(G, isGlass, H) {
   const n = G.I.length / 3, kind = Array(n).fill('body'), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], at = (k, q, e) => G.P[G.I[k * 3 + q] * 3 + e];
-  for (let k = 0; k < n; k++) if (isGlass(box(G, k * 3))) { kind[k] = 'glass'; for (let q = 0; q < 3; q++) for (let e = 0; e < 3; e++) { lo[e] = Math.min(lo[e], at(k, q, e)); hi[e] = Math.max(hi[e], at(k, q, e)); } }
+  for (let k = 0; k < n; k++) if (isGlass(box(G, k * 3))) { kind[k] = 'glass'; if ((at(k, 0, 1) + at(k, 1, 1) + at(k, 2, 1)) / 3 < 0.6 * H) continue; /* (over its lamps: no window) */ for (let q = 0; q < 3; q++) for (let e = 0; e < 3; e++) { lo[e] = Math.min(lo[e], at(k, q, e)); hi[e] = Math.max(hi[e], at(k, q, e)); } }
   // its loose pieces: corners in the same 2 mm are one
   const up = new Map(), root = (a) => { while (up.get(a) !== a) { up.set(a, up.get(up.get(a))); a = up.get(a); } return a; }, key = (k, q) => { const a = [0, 1, 2].map((e) => Math.round(at(k, q, e) * 500)).join(); if (!up.has(a)) up.set(a, a); return a; };
   const own = []; for (let k = 0; k < n; k++) { const a = root(key(k, 0)); for (let q = 1; q < 3; q++) up.set(root(key(k, q)), a); own.push(key(k, 0)); }
   const B = new Map(); for (let k = 0; k < n; k++) { if (kind[k] === 'glass') continue; const r = root(own[k]), b = B.get(r) || [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let q = 0; q < 3; q++) for (let e = 0; e < 3; e++) { b[e] = Math.min(b[e], at(k, q, e)); b[e + 3] = Math.max(b[e + 3], at(k, q, e)); } B.set(r, b); }
   const mid = [0, lo[1] - 0.1, (lo[2] + hi[2]) / 2], foot = lo[1];
   for (let k = 0; k < n; k++) {
-    if (kind[k] === 'glass') continue; const b = B.get(root(own[k])); if (b[0] > lo[0] && b[3] < hi[0] && b[2] > lo[2] && b[5] < hi[2] && b[1] > foot - 0.25 && b[4] < H - 0.04) { kind[k] = 'blind'; continue; }
+    if (kind[k] === 'glass') continue; const b = B.get(root(own[k])); if (b[0] > lo[0] - 0.02 && b[3] < hi[0] + 0.02 && b[2] > lo[2] && b[5] < hi[2] && b[1] > foot - 0.25 && b[4] < H - 0.04) { kind[k] = 'blind'; continue; }
     const c = [0, 1, 2].map((e) => (at(k, 0, e) + at(k, 1, e) + at(k, 2, e)) / 3), u = [0, 1, 2].map((e) => at(k, 1, e) - at(k, 0, e)), v = [0, 1, 2].map((e) => at(k, 2, e) - at(k, 0, e)), N = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...N) || 1;
     if (Math.abs(c[0]) > hi[0] || c[2] < lo[2] || c[2] > hi[2] || c[1] < foot - 0.12) continue;
     if (N[1] / l > 0.9 && c[1] < foot + 0.12) kind[k] = 'blind'; else if (N.reduce((t, x, e) => t + (x / l) * (mid[e] - c[e]), 0) > 0.05) kind[k] = 'inner';

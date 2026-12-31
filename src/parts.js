@@ -105,7 +105,7 @@ export function ensureUv1(obj) {
 // build(color, { detail }): detail 0 (default) is the plain part every physics query uses (partInfo); 1-2 add the
 // visual-only detail of partDetail.js. Builders read it as lv.
 // Every part here is a model (partModels.js; what made it: tools/models/parts/).
-export function def(p) { const b = p.build; p.build = b ? (c, o) => ensureUv1(b(c, o?.detail || 0)) : (c, o) => ensureUv1(modelOf(p.id, c, o?.detail || 0)); /* (a model has them, but for its live panels' meshes) */ PARTS[p.id] = p; }
+export function def(p) { if (PARTS[p.id]) throw new Error(`two parts are called ${p.id}`); const b = p.build; p.build = b ? (c, o) => ensureUv1(b(c, o?.detail || 0)) : (c, o) => ensureUv1(modelOf(p.id, c, o?.detail || 0)); /* (a model has them, but for its live panels' meshes) */ PARTS[p.id] = p; }
 
 // --- Fuselages ---
 def({ id: 'fus_light', cat: 'fuselage', name: 'Light Cabin', desc: 'Four-seat high-wing cabin. The classic trainer body.', mass: 380, hp: 900, color: C.white });
