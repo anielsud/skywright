@@ -39,7 +39,7 @@ export async function runCase({ place, tier }) {
     };
     const at = (x, y, z, pitch = 0, yaw = 0) => { cam.position.set(x, y, z); cam.rotation.set(pitch, yaw, 0, 'YXZ'); };
     const base = W.loc.cloudBase;
-    at(100, W.waterLevel + 60, 200); await scene('noon by the water');
+    at(100, W.waterLevel + 60, 200); W.update(1 / 30, cam, vel, []); for (let i = 0; i < 20; i++) await draw(); /* (the waves are worked out a few moments a frame: swell.h) */ await scene('noon by the water');
     W.setTime(19.2); vel.set(40, 2, -30); at(2500, 900, -3100, -0.2, 1.2); await scene('dusk'); W.setTime(23.5); await scene('night');
     for (const [w, t] of [['overcast', 10], ['rain', 16], ['snow', 9]]) { W.setWeather(w); W.setTime(t); at(300 + t * 50, base - 700, -500, 0, t); await scene(w); at(400, base + 60, -700, -0.1, 1); await scene(w + ' in the cloud'); at(500, base + 1500, 900, -0.5, 2); await scene(w + ' from above'); }
     for (const [k, key, side] of [['day', 'day', 256], ['lights', 'lights', 128]]) { const t = new THREE.Texture({ key, complete: true, width: side, height: side, naturalWidth: side, naturalHeight: side }); t.version = 1; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; if (k === 'day') t.colorSpace = THREE.SRGBColorSpace; EARTH[k] = t; } /* (the Earth's pictures, as globe.js has them) */

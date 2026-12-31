@@ -1,10 +1,11 @@
-// What trails behind what flies or sails, its numbers and its drawing (gfx/materials/trail_low.mat). Both belong to the flight's effects (Fx: fx.h), which drop them; drawn by effects.h.
+// What trails behind what flies or sails, its numbers and its drawing (gfx/materials/wake_low.mat, trail_low.mat). Both belong to the flight's effects (Fx: fx.h), which drop them; drawn by effects.h.
 //   Wake   a boat's: a point dropped behind it now and then, three strips laid over them (the foam from its transom, the two arms of the V), and the spray it throws up: a sheet
 //          off each side of the bow, a rooster tail off a motor up on the plane, a fan off the outside of a hard turn, a splash when it slams down, a fire monitor's jet
 //   Rush   rocket mode's: faint lines of air going by the camera, so that speed and which way it goes read even against nothing but sky; they fade as the air thins
 #pragma once
 #include "pen.h"
 #include "fx.h"
+#include "swell.h"
 namespace game {
 static const int OVERLAID = 40; // (layers.js ORDER.transparent)
 static const Box ANYWHERE = {{0, 0, 0}, {1e5f, 1e4f, 1e5f}};
@@ -68,17 +69,18 @@ struct Rush {
 };
 // ---- how they are drawn
 struct WakeDrawn {
-  u32 m, d; i32 ver, count;
-  void frame(Kit& K, const Wake& W, bool on) {
+  u32 m, d, mi; i32 ver, count; float light[3];
+  // l: the smoke's light, on its lit side and its other
+  void frame(Kit& K, const Wake& W, bool on, const float* l) {
     const int n = W.n; if (!d) {
       u16 *ix = anew<u16>((Wake::N - 1) * 18), *q = ix; for (int i = 0; i < Wake::N - 1; i++) for (int s = 0; s < 3; s++) { const int a = i * 6 + s * 2; const int c[6] = {a, a + 6, a + 1, a + 1, a + 6, a + 7}; for (const int k : c) *q++ = (u16)k; }
-      m = ribbon(K, Wake::N * 6, ix, (Wake::N - 1) * 18, 4); const u32 mi = K.mi(mat::trail_blend_low); Kit::How w; w.cull = false; w.count = 3; d = K.draw(m, mi, w); Kit::rank(d, OVERLAID, 4); Kit::offset(mi, -4, -4); Kit::put(mi, par::trail_low::trail, 1, 1, 0, 0); ver = -1;
+      m = ribbon(K, Wake::N * 6, ix, (Wake::N - 1) * 18, 4); mi = K.mi(mat::wake_low); Kit::tex(mi, par::wake_low::lace, Lace::make(K), MIPS | REPEAT); Kit::How w; w.cull = false; w.count = 3; d = K.draw(m, mi, w); Kit::rank(d, OVERLAID, 4); Kit::offset(mi, -4, -4); light[0] = ver = -1;
     }
-    on = on && n > 1; K.show(d, on); if (!on || ver == W.ver) return; ver = W.ver;
+    on = on && n > 1; K.show(d, on); if (!on) return; { float q[3]; for (int k = 0; k < 3; k++) q[k] = l[k] * 0.6f + l[k + 3] * 0.4f; if (differ(q, light, 3)) { memcpy(light, q, 12); Kit::put3(mi, par::wake_low::light, q); } } if (ver == W.ver) return; ver = W.ver;
     float *pos = anew<float>(n * 18), *col = anew<float>(n * 24), *o = pos, *c = col;
     for (int i = 0; i < n; i++) {
-      const Wake::Pt& p = W.at(i); const double fade = clampd(1 - p.age / Wake::LIFE, 0, 1), k = fade * fade * p.k * clampd(p.age / 0.25, 0, 1), w = p.w0 + p.age * 0.45, arm = p.w0 + p.age * p.spread * 3.2, aw = 0.35 + p.age * 0.12;
-      const double S[3][3] = {{-w, w, 0.42 * k}, {arm - aw, arm + aw, 0.24 * k}, {-arm - aw, -arm + aw, 0.24 * k}}; for (const auto& s : S) for (int e = 0; e < 2; e++) { *o++ = (float)(p.x + p.sx * s[e]); *o++ = (float)p.y; *o++ = (float)(p.z + p.sz * s[e]); *c++ = 0.93f; *c++ = 0.96f; *c++ = 0.98f; *c++ = (float)s[2]; }
+      const Wake::Pt& p = W.at(i); const double fade = clampd(1 - p.age / Wake::LIFE, 0, 1), k = fade * fade * p.k * clampd(p.age / 0.25, 0, 1), w = p.w0 + p.age * 0.45, arm = p.w0 + p.age * p.spread * 3.2, aw = 0.4 + p.age * 0.24;
+      const double S[3][3] = {{-w, w, 0.78 * k}, {arm - aw, arm + aw, 0.6 * k}, {-arm - aw, -arm + aw, 0.6 * k}}; for (int j = 0; j < 3; j++) for (int e = 0; e < 2; e++) { const double* s = S[j]; *o++ = (float)(p.x + p.sx * s[e]); *o++ = (float)p.y; *o++ = (float)(p.z + p.sz * s[e]); *c++ = e ? 1.f : -1.f; *c++ = j ? 1.f : 0.f; *c++ = (float)s[2]; *c++ = 0; }
     }
     K.again(m, 0, pos, (u32)n * 72); K.again(m, 1, col, (u32)n * 96); if (count != n) { count = n; Kit::range(d, 0, (u32)(n - 1) * 18); }
   }

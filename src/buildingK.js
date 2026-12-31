@@ -14,7 +14,7 @@ import { strideOf } from './crowd.js';
 const TIERS = ['low', 'medium', 'high', 'ultra'], [WAITS, FAILED] = [-1, -2], ALL = 15, [START, HELI] = [8, 512], KINDS = Object.keys(WEATHERS); // (kern/place.h Making: DONE's others, FILES, OF_*)
 // (kern/place.h plSay, in its order: _: where something lies)
 const SAYS = ['N', 'step', 'half', 'R', 'st', 'coreK', '_H', '_Hh', '_cityL', '_cityT', 'dR', 'dSt', '_cells', '_points', 'i0', 'j0', 'nI', 'nJ', 'points',
-  '_alb', '_nor', '_shade', 'SR', 'lit', '_waves', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_wx', '_sky', '_here', '_close', 'stands', 'plazas', '_grown'];
+  '_alb', '_nor', '_shade', 'SR', 'lit', '_depth', '_shoreP', 'shoreP', '_shoreI', 'shoreI', '_paving', 'drawn', '_wx', '_sky', '_here', '_close', 'stands', 'plazas', '_grown'];
 
 export class BuildingK {
   // o: { time, moon (its age), weather: what it starts with; start: where, about ([x, z]; null: nowhere), by helicopter (heli) }

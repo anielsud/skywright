@@ -5,7 +5,7 @@ and the break-up pieces and additive flames in [`vehicleShow.js`](../vehicleShow
 (`kern/things.h debris`, `kern/nightlamps.h`), which decides and draws the rest; the suite `structk` runs both beside the JavaScript they were. Materials:
 `gfx/materials/fx_low.mat` (`fx_smoke_low`, `fx_fire_low`), `cavity_low.mat`, `sonic_low.mat` (`sonic_shell_low`,
 `sonic_plasma_low`, `sonic_ring_low`), `landing_low.mat` (`landing_beam_low`, `landing_pool_low`), `hud_low.mat`, `trail_low.mat`
-(`trail_blend_low`, `trail_add_low`), and
+(`wake_low`, `trail_add_low`), and
 `vehicle_low_add_l0` (a new output of `vehicle_low.mat`).
 
 ## What Classic adds to the scene, and how New draws it
@@ -33,7 +33,7 @@ transonic condensation are smoke-pool particles).
 | landing-light beams | a cone mesh per landing lamp, ShaderMaterial, additive, tone mapped | `landing_beam_low` |
 | the landing light's pool on the ground | a SpotLight in every lit program after dark | a VISUAL TRADE: one decal on the ground under the spot's cone (`landing_pool_low`, added: the spot's light on a ground of albedo 0.12, per pixel cone, falloff and N.L, tone mapped); it lights only the ground, not walls or vehicles. Kept (#642 looks rest): a spot cone per vertex (position, direction, cone and colour in three global slots, cone x N.L x falloff added to the diffuse) costs +32 vertex instructions in `struct_low` (428 -> 460, +7.5%), as much in each of the ground, road and facade programs, in every vertex of the frame by day too (no dormant branch, but no free skip either), and the walls are quads tens of metres across: a pool evaluated at their corners does not show |
 | the fighter's HUD (liveHud.js collimatedHud) | a ShaderMaterial on the combiner glass; from the cockpit drawn after the scene (renderHudOverlay) | `F.hud` ([`hud.js`](../hud.js), `hud_low`), drawn by C++ (`kern/hud.h` Hud): the page says once a frame where the glass is, whether it is watched from the cockpit, and what the aircraft says (north, where the velocity points, its wheels); the heading, pitch, bank, eye and marker are worked out there and only what changed is sent. The ladder and tape R8 textures once; of the numbers' canvas (liveHud.js, the one thing left to the page: its letters) the fields that changed. From the cockpit in the overlay channel, the depth test off, the overlay's values |
-| a boat's wake (boatFX.js) | one ribbon Mesh rebuilt every frame (MeshBasicMaterial, vertex colours, transparent, polygon offset) | `fx`, `trail_blend_low` (`kern/trails.h` Wake): the used vertices sent when it has been stepped (up to ~27 KB a frame) |
+| a boat's wake (boatFX.js) | one ribbon Mesh rebuilt every frame (MeshBasicMaterial, vertex colours, transparent, polygon offset) | `fx`, `wake_low` (`kern/trails.h` Wake): the used vertices sent when it has been stepped (up to ~27 KB a frame) |
 | the rocket mode's speed streaks (streaks.js) | 80 additive 1-px LineSegments round the camera | `fx`, `trail_add_low` (`kern/trails.h` Rush), 1-px lines as Classic's |
 
 Everything the snapshots found Classic adding in these flights is drawn (the toppling top is ported but was seen only in a

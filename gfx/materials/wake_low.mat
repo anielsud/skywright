@@ -1,0 +1,63 @@
+// wake_low.mat: a boat's wake (kern/trails.h Wake): strips laid on the water behind it, their foam in lace that thins and breaks up as it ages, over water still pale with the air stirred into it.
+// Lit by the hour as the smoke is. Premultiplied; fog per vertex. trail_blend_low (plain strips) until #979.
+// VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, world), CUSTOM0 (FLOAT4): how far across its strip (-1..1), 0 the middle strip, 1 an arm, how strong, 0
+// VARIABLES (4 of 5): vHow (CUSTOM0), vOn (xy: where on the water, m), vFogA (rgb fog T), vFogB (rgb fog I)
+// PARAMETERS: lace (waters.h Lace), light float3; gGlobals (SG_GLOBALS 1: fog, exposure)
+
+material {
+    name : wake_low,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    depthCulling : true,
+    culling : none,
+    doubleSided : true,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0 ],
+    variables : [
+        { name : vHow, precision : high },
+        { name : vOn, precision : high },
+        { name : vFogA, precision : high },
+        { name : vFogB, precision : high }
+    ],
+    parameters : [
+        { type : sampler2d, name : lace, format : float, precision : medium },
+        { type : float3, name : light, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm, fog, ssr, stereo ]
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+    void materialVertex(inout MaterialVertexInputs material) {
+        vec3 fogT, fogI;
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
+        highp vec3 camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz;
+        fogVertex(wpU, camU, -(getViewFromWorldMatrix() * material.worldPosition).z, fogT, fogI);
+        material.vHow = getCustom0();
+        material.vOn = vec4(wpU.xz, 0.0, 0.0);
+        material.vFogA = vec4(fogT, 0.0);
+        material.vFogB = vec4(fogI, 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 p = variable_vOn.xy; vec4 how = variable_vHow;
+        float across = 1.0 - how.x * how.x, much = how.z * across * 1.25;
+        float lace = texture(materialParams_lace, p * (1.0 / 3.7)).r * 0.6 + texture(materialParams_lace, p.yx * (1.0 / 1.3)).r * 0.4;
+        float foam = smoothstep(1.0 - much, 1.5 - much, lace + 0.2) * min(much * 2.5, 1.0) * 0.92, stirred = (1.0 - how.y) * how.z * across * 0.3;
+        float a = max(foam, stirred);
+        vec3 col = mix(vec3(0.22, 0.42, 0.42), vec3(0.88, 0.92, 0.94), foam / max(a, 1e-4) * foam) * materialParams.light;
+        vec3 o = srgbEncode(acesFilmic(col * variable_vFogA.rgb + variable_vFogB.rgb));
+        material.baseColor = vec4(o * a, a);
+    }
+}

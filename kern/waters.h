@@ -1,7 +1,7 @@
 // The water, drawn whole (kern/pen.h, as kern/skies.h's layers): the sea about the camera, the core's shores, the squares' water and the lakes
 // (water_low.mat); the streams' ribbons (stream_low.mat); the waterfalls and their mist (fall_low.mat).
 #pragma once
-#include "skies.h"
+#include "swell.h"
 #include "window.h"
 #include "farWater.h"
 namespace game {
@@ -14,8 +14,8 @@ static Box around(const float* P, int nv, double room, double least) {
 static int narrow(u32* I, int k, int nv) { if (nv > 65535) return 4; u16* o = (u16*)I; for (int i = 0; i < k; i++) o[i] = (u16)I[i]; return 2; }
 
 // ---- what a World has of its water, made with it (waterBed.h, spill.h) and there as long as it is: half its core's side, a cell of the fine grid (m), how many a side; the water's own colours where it is
-// deep, shallow and over sand, how much foam, how much reef; the ripples (256 x 256, a normal map that repeats), how far the ground is over the water at each point of the fine grid, the shore's mesh
-struct WaterBed { double half, step, cells, deep[3], shallow[3], sand[3], foam, reef; u8* waves; float* depth; float* shore; u32* ix; i32 nv, ni; };
+// deep, shallow and over sand, how much foam, how much reef; how far the ground is over the water at each point of the fine grid, the shore's mesh
+struct WaterBed { double half, step, cells, deep[3], shallow[3], sand[3], foam, reef; float* depth; float* shore; u32* ix; i32 nv, ni; };
 // the streams' ribbons (st: 4 numbers a corner, more: 2; the rivers' corners first), or the falls' (st: 4; more: their mist, 4 a puff)
 struct Spilt { float *pos, *st, *more; u32* ix; i32 nv, nMore, ni, nRiver; };
 
@@ -24,8 +24,32 @@ struct Spilt { float *pos, *st, *more; u32* ix; i32 nv, nMore, ni, nRiver; };
 // squares', each of a group that is shown or not. The light on it, the sky in it, the wind's ripples and where the plane is: the weather's (weather.h). st: the heights' grids, its own
 // colours, how much foam and whether there's a reef, a pond's own colours and foam
 struct Sea : Aloft {
-  enum { PLANE, SHORE, DEEP, POND, KINDS_ }; enum { FINE, NRM, OUTER, MASK, PICS };
-  enum { S_FINE, S_OUTER = 4, S_FAR = 7, S_DEEP = 11, S_WAT = 20, S_POND = 22 }; enum { O_OUTER = 4, O_FAR = 8, O_WIN = 12, O_COL = 16, O_DEEP = 28, O_WAT = 37, OWN = 41 };
+  Swell swell; u32 lace; SkyTable* T; Reads R; const Stage* S;
+  // ---- what stands over the water, seen in it: the city, the bridges and the ground drawn once more from as far under the water as the eye is over it (as the hangar's floor: shed.h), what lies under the water
+  // cut away. Smaller than the screen, softer the rougher the water (its smaller sizes); no trees, no traffic. Not at Low; not from high up, where the water mirrors next to nothing but the sky. At Medium only every EVERY-th frame: the
+  // city twice over is a third of the tablet's frame. In between it stays where it was in the world (row: where the point q from the eye lies in the picture as it was drawn: x, y and w), and it is a little wider than
+  // the screen, so that a turn doesn't look past its edge; a jump of the camera draws it at once
+  enum { SEEN = 16 | 32, EVERY = 4 }; u32 glass[2], aim, eye; i32 gw, gh, since, had[2]; float mirror[4], row[3][4]; double then[3], ahead[3], face[3][3];
+  void reflect(bool on, double high) {
+    static const double SCALE[4] = {0, 0.3, 0.4, 0.5}, REACH[4] = {0, 500, 900, 1500}; const int t = (int)S->in.tier; const double wl = A->w->s.water, *V = A->in.V, *P = A->in.P, up = -(V[4] * V[12] + V[5] * V[13] + V[6] * V[14]) - wl; mirror[0] = 0;
+    const double wide = high * A->in.P[5] / A->in.P[0]; if (!on || !SCALE[t] || !(high > 8) || up < 0.05 || up > REACH[t]) { since = 0; return; } const int w = (int)hi(64, jround(wide * SCALE[t])), h = (int)hi(64, jround(high * SCALE[t]));
+    if (w != gw || h != gh) {
+      const u32 was[4] = {eye, aim, glass[0], glass[1]}; int lv = levels(w < h ? w : h); if (lv > 6) lv = 6; glass[0] = texture(w, h, RGBA8, lv, ON_TARGET); glass[1] = texture(w, h, DEPTH24, 1, ON_TARGET); aim = target(glass[0], glass[1]); eye = view(aim, SEEN, true); gw = w; gh = h;
+      for (const u32 i : mi) if (i) tex(i, par::water_low::mirror, glass[0], MIPS); static const u8 OF[4] = {VIEW, TARGET, TEX, TEX}; for (int k = 0; k < 4; k++) drop(OF[k], was[k]);
+    }
+    const double broad = t == 1 ? 1.12 : 1, p0 = P[0] / broad, p5 = P[5] / broad; double at_[3], far_ = 0, turned = 0; for (int i = 0; i < 3; i++) at_[i] = -(V[i * 4] * V[12] + V[i * 4 + 1] * V[13] + V[i * 4 + 2] * V[14]); /* (V: the world as the camera has it; at_: where that is) */ for (int i = 0; i < 3; i++) { far_ += sq(at_[i] - then[i]); turned += V[i * 4 + 2] * ahead[i]; }
+    const bool draws = t != 1 || !since || since >= EVERY || far_ > 900 || turned < 0.97 || w != had[0] || h != had[1]; since = draws ? 1 : since + 1;
+    if (draws) { had[0] = w; had[1] = h; for (int i = 0; i < 3; i++) { then[i] = at_[i]; ahead[i] = V[i * 4 + 2]; face[0][i] = p0 * V[i * 4] + P[8] * V[i * 4 + 2]; face[1][i] = p5 * V[i * 4 + 1] + P[9] * V[i * 4 + 2]; face[2][i] = -V[i * 4 + 2]; } }
+    for (int k = 0; k < 3; k++) { double off = 0; for (int i = 0; i < 3; i++) { row[k][i] = (float)face[k][i]; off += face[k][i] * (at_[i] - then[i]); } row[k][3] = (float)off; }
+    mirror[0] = (float)(1 - smooth(REACH[t] * 0.7, REACH[t], up)); mirror[1] = (float)h; mirror[2] = 5; mirror[3] = 0; if (!draws) return;
+    double c[16] = {}, q[16]; for (int i = 0; i < 3; i++) { for (int j = 0; j < 3; j++) c[i * 4 + j] = V[j * 4 + i]; c[12 + i] = -(V[i * 4] * V[12] + V[i * 4 + 1] * V[13] + V[i * 4 + 2] * V[14]); } c[15] = 1; memcpy(q, P, 128); q[0] = p0; q[5] = p5;
+    c[13] -= wl; static const int UP[5] = {1, 4, 6, 9, 13}; for (const int k : UP) c[k] = -c[k]; c[13] += wl; q[9] = -q[9]; // (its own up turned back, so faces keep their winding: what is seen in a point of the water lies where the camera sees that, upside down)
+    // (its near plane laid on the water, a hand over it: the bed is only a little under it in places. Lengyel's oblique frustum. pl: the plane, as that camera has it)
+    const double n[3] = {c[1], c[5], c[9]}; double pl[4] = {n[0], n[1], n[2], c[13] - (wl + 0.05)}, m = pl[3]; const double k0 = ((pl[0] > 0) - (pl[0] < 0) + q[8]) / q[0], k1 = ((pl[1] > 0) - (pl[1] < 0) + q[9]) / q[5], k3 = (1 + q[10]) / q[14], f = 2 / (pl[0] * k0 + pl[1] * k1 - pl[2] + m * k3);
+    const double near = q[14] / (q[10] - 1), far = q[14] / (q[10] + 1); q[2] = pl[0] * f; q[6] = pl[1] * f; q[10] = pl[2] * f + 1; q[14] = m * f; camera(eye, c, q, near, far); once(eye);
+  }
+  enum { PLANE, SHORE, DEEP, POND, KINDS_ }; enum { FINE, OUTER, MASK, PICS };
+  enum { S_FINE, S_OUTER = 4, S_FAR = 7, S_DEEP = 11, S_WAT = 20, S_POND = 22 }; enum { O_OUTER = 4, O_FAR = 8, O_WIN = 12, O_COL = 16, O_DEEP = 28, O_WAT = 37, O_NOW = 41, O_MIRROR = 45, O_ROW = 49, OWN = 61 };
   struct Piece { u32 id, mesh, d; i32 group; }; /* (group: farWater.h SeaPart) */
   const WaterBed* bed; i32 seaVer, maskVer; u32 pic[PICS], none, noneF, lay, mi[KINDS_], plane; Look* L[KINDS_]; Row<Piece> has_; struct Pool { u32 id, due; }* pools; u32* wets; const squares::Slot* of; i32 nwet, npool, fresh, seen; u32 ids, cut[FINE_U]; float at[4];
   // the World's numbers of it (st), and what the outer tiles' water is now (null: none yet): their depths and their dry squares, when they have been made again
@@ -37,7 +61,7 @@ struct Sea : Aloft {
     if (W->maskVer && W->maskVer != maskVer) { came(MASK, W->M, R8); texels(pic[MASK], W->M, W->M, W->mask, (u32)(W->M * W->M)); maskVer = W->maskVer; }
   }
   void came(int k, int side, int format) { if (!pic[k]) { pic[k] = texture(side, side, format); fresh |= 1 << k; } }
-  static u32 how(int k) { return k == NRM ? MIPS | REPEAT : k == OUTER ? LINEAR : NEAREST; }
+  static u32 how(int k) { return k == OUTER ? LINEAR : NEAREST; }
   // the plane: 300 km, cells of 200 m out to 1.2 km, then each a third longer than the last: none longer than about a third of its distance from the camera
   // (which stays within 1 km of its middle), so the water's rise with the depth, worked out at the corners, holds between them
   u32 grid() {
@@ -48,11 +72,11 @@ struct Sea : Aloft {
   }
   // all of it but the squares'. lake: the lakes end to end (corners, indices, then where: in the World's place, the depths, the indices), whether they are a city's ponds
   void open(const WaterBed* B, const double* lake) {
-    bed = B; st[S_FAR + 3] = 1; numbers(0); const int n = (int)B->cells + 1; came(FINE, n, R32F); texels(pic[FINE], n, n, B->depth, (u32)(n * n * 4)); pic[NRM] = texture(256, 256, RGBA8, levels(256)); texels(pic[NRM], 256, 256, B->waves, 256 * 256 * 4); mips(pic[NRM]); make();
+    bed = B; st[S_FAR + 3] = 1; numbers(0); const int n = (int)B->cells + 1; came(FINE, n, R32F); texels(pic[FINE], n, n, B->depth, (u32)(n * n * 4)); swell.open(*this); lace = Lace::make(*this); R.is = 0; make();
     if (B->ni) give(SHORE, SEA_SHORE, B->shore, 0, B->nv, B->ix, B->ni); if (lake[0]) give(lake[5] ? POND : DEEP, SEA_LAKES, (const float*)(uptr)lake[2], (const float*)(uptr)lake[3], (int)lake[0], (const u32*)(uptr)lake[4], (int)lake[1]);
   }
   void give(int kind, int group, const float* P, const float* deep, int nv, const u32* ix, int ni) { u32* I = anew<u32>(ni); memcpy(I, ix, (u32)ni * 4); const int w = narrow(I, ni, nv); piece(kind, group, P, deep, nv, I, ni, w); }
-  void leave() { hfree(has_.p); hfree(wets); hfree(pools); }
+  void leave() { swell.end(); hfree(has_.p); hfree(wets); hfree(pools); }
   void make() {
     none = texture(1, 1, R8); texels(none, 1, 1, azero<u8>(4), 1); noneF = texture(1, 1, R16F); texels(noneF, 1, 1, azero<u8>(4), 2); lay = texture(FINE_N, FINE_N, R8); texels(lay, FINE_N, FINE_N, azero<u8>(FINE_N * FINE_N), FINE_N * FINE_N);
     made = true; fresh = 0; seen = -1; plane = draw(grid(), wear(PLANE)); at[3] = __builtin_nanf("");
@@ -60,11 +84,12 @@ struct Sea : Aloft {
   // an instance of a kind, made for the first piece that needs it
   u32 wear(int k) {
     if (mi[k]) return mi[k]; const bool reef = st[S_WAT + 1] > 0; static const int M[KINDS_][2] = {{mat::water_low, mat::water_low_reef}, {mat::water_low_shore, mat::water_low_shore_reef}, {mat::water_low_vdepth, mat::water_low_vdepth_reef}, {mat::water_low_vdepth, mat::water_low_vdepth_reef}};
-    const u32 i = mi[k] = Kit::mi(M[k][reef]); for (int q = 0; q < PICS; q++) bind(i, q); tex(i, par::water_low::layCut, lay, NEAREST); put(i, par::water_low::exposure, 1);
-    static const Ent E[] = {{par::water_low::fineGrid, 4, 4, ~0}, {par::water_low::outer, 4, 4, ~O_OUTER}, {par::water_low::farM, 4, 4, ~O_FAR}, {par::water_low::layWin, 4, 4, ~O_WIN}, {par::water_low::sunDir, 3, 3, ~O_COL}, {par::water_low::sunCol, 3, 3, ~19}, {par::water_low::skyZen, 3, 3, ~22}, {par::water_low::skyHor, 3, 3, ~25}, {par::water_low::deepCol, 3, 3, ~O_DEEP}, {par::water_low::shallowCol, 3, 3, ~31}, {par::water_low::sandCol, 3, 3, ~34}, {par::water_low::wat, 4, 4, ~O_WAT}, {par::water_low::uTime, 1, 1, AIR(sea)}, HAZE_OF(water_low)};
+    const u32 i = mi[k] = Kit::mi(M[k][reef]); for (int q = 0; q < PICS; q++) bind(i, q); tex(i, par::water_low::layCut, lay, NEAREST); put(i, par::water_low::exposure, 1); tex(i, par::water_low::wind, swell.tex[Swell::WIND], MIPS | REPEAT); tex(i, par::water_low::longer, swell.tex[Swell::LONGER], MIPS | REPEAT); tex(i, par::water_low::ripple, swell.tex[Swell::RIPPLE], MIPS | REPEAT); tex(i, par::water_low::lace, lace, MIPS | REPEAT); tex(i, par::water_low::mirror, gw ? glass[0] : none, gw ? MIPS : NEAREST); tex(i, par::water_low::skyLUT, R.is ? R.is : noneSky(), AROUND);
+    static const Ent E[] = {{par::water_low::fineGrid, 4, 4, ~0}, {par::water_low::outer, 4, 4, ~O_OUTER}, {par::water_low::farM, 4, 4, ~O_FAR}, {par::water_low::layWin, 4, 4, ~O_WIN}, {par::water_low::sunDir, 3, 3, ~O_COL}, {par::water_low::sunCol, 3, 3, ~19}, {par::water_low::skyZen, 3, 3, ~22}, {par::water_low::skyHor, 3, 3, ~25}, {par::water_low::deepCol, 3, 3, ~O_DEEP}, {par::water_low::shallowCol, 3, 3, ~31}, {par::water_low::sandCol, 3, 3, ~34}, {par::water_low::wat, 4, 4, ~O_WAT}, {par::water_low::uTime, 1, 1, AIR(sea)}, {par::water_low::now, 4, 4, ~O_NOW}, {par::water_low::mirrorK, 4, 4, ~O_MIRROR}, {par::water_low::mirrorX, 4, 4, ~O_ROW}, {par::water_low::mirrorY, 4, 4, ~(O_ROW + 4)}, {par::water_low::mirrorW, 4, 4, ~(O_ROW + 8)}, {par::water_low::moonSky, 3, 3, AIR(moonSky)}, HAZE_OF(water_low)};
     L[k] = look(i, ENTS(E), OWN); return i;
   }
-  void bind(u32 i, int k) { static const int P[PICS] = {par::water_low::fineTex, par::water_low::nrm, par::water_low::outerTex, par::water_low::farMask}; const u32 t = pic[k] ? pic[k] : k == OUTER ? noneF : none; if (t) tex(i, P[k], t, how(k)); }
+  u32 blank; u32 noneSky() { if (!blank) { blank = texture(1, 1, RGBA16F); texels(blank, 1, 1, azero<u8>(8), 8); } return blank; }
+  void bind(u32 i, int k) { static const int P[PICS] = {par::water_low::fineTex, par::water_low::outerTex, par::water_low::farMask}; const u32 t = pic[k] ? pic[k] : k == OUTER ? noneF : none; if (t) tex(i, P[k], t, how(k)); }
   // a piece of water in world metres: its corners (deep: with the ground's depth under each; two: and how much of the open sea's own is taken instead)
   u32 piece(int kind, int group, const float* P, const float* deep, int nv, const void* I, int ni, int w, bool two = false) {
     const u8 dn = two ? 8 : 4; const Attr V[2] = {{POSITION, 0, F32 | 2, 0, 0, 12}, {CUSTOM0, 1, (u8)(F32 | (two ? 1 : 0)), 0, 0, dn}}; const Buf B[2] = {{P, (u32)nv * 12}, {deep, (u32)nv * dn}}; const int k = deep ? 2 : 1;
@@ -104,14 +129,17 @@ struct Sea : Aloft {
     if (!I.n) return 0; const int nv = P.n / 3, w = narrow(I.p, I.n, nv); return piece(DEEP, SEA_SQUARES, P.p, D.p, nv, I.p, I.n, w, two);
   }
   // groups: which are shown, a bit each; K: where the squares are drawn (window.h; null: nowhere); W: the outer tiles' water
-  void frame(int groups, const Window* K, const FarWater* W) {
+  void frame(int groups, const Window* K, const FarWater* W, double high) {
     numbers(W);
     if (fresh) { for (int k = 0; k < PICS; k++) if (fresh >> k & 1) for (const u32 i : mi) if (i) bind(i, k); fresh = 0; }
     squares_(); if (groups != seen) { seen = groups; show(plane, (groups & SEA_PLANE) != 0); for (int i = 0; i < has_.n; i++) show(has_.p[i].d, (groups & has_.p[i].group) != 0); }
     if (K && differ(K->fine, cut, FINE_U)) { memcpy(cut, K->fine, FINE_U * 4); const int n = FINE_N * FINE_N; u8* b = anew<u8>(n); for (int k = 0; k < n; k++) b[k] = cut[k >> 5] >> (k & 31) & 1 ? 255 : 0; texels(lay, FINE_N, FINE_N, b, n); } // (the sea is left out of the squares drawn)
+    swell.step(*this, A->o.sea[0]); if (T) { T->due(*this, A); if (R.now(T, noneSky())) for (const u32 i : mi) if (i) tex(i, par::water_low::skyLUT, R.is, AROUND); }
     if (groups) {
       const WeatherNums& s_ = A->w->s; { float q[4] = {(float)s_.seaX, (float)s_.water, (float)s_.seaZ, (float)s_.seaScale}; if (differ(q, at, 4)) { memcpy(at, q, 16); const float s = q[3], m[16] = {s, 0, 0, 0, 0, 0, -s, 0, 0, 1, 0, 0, q[0], q[1], q[2], 1}; place(plane, m); } } // (it stands in x, y and lies down by this)
       float o[OWN] = {}; put(o, st, 4); put(o + O_OUTER, st + S_OUTER, 3); put(o + O_FAR, st + S_FAR, 4); put(o + O_COL, &s_.lightDir.x, 3); put(o + 19, &s_.seaSun.x, 3); put(o + 22, &s_.seaZen.x, 3); put(o + 25, &s_.seaHor.x, 3); put(o + O_DEEP, st + S_DEEP, 9); o[O_WAT] = (float)s_.seaAmb; o[O_WAT + 1] = (float)s_.seaRough; put(o + O_WAT + 2, st + S_WAT, 2);
+      reflect(true, high); memcpy(o + O_MIRROR, mirror, 16); memcpy(o + O_ROW, row, 48);
+      { const double wind = hyp2(s_.windBase.x, s_.windBase.z); o[O_NOW] = (float)(swell.ready() ? (st[S_WAT] >= 1 ? 1.15 : 0.85) * (0.7 + lo(wind, 14) * 0.06) : 0); o[O_NOW + 1] = (float)lo(1, (st[S_WAT] >= 1 ? 0.5 : 0.2) + wind * 0.045); o[O_NOW + 2] = T && T->made && s_.domeOn ? 1 : 0; }
       o[O_WIN + 2] = 1; if (K) { o[O_WIN] = (float)(K->fx * FINE_M); o[O_WIN + 1] = (float)(K->fz * FINE_M); o[O_WIN + 2] = (float)FINE_M; o[O_WIN + 3] = (float)FINE_N; }
       for (int k = 0; k < KINDS_; k++) if (mi[k]) { memcpy(L[k]->own, o, sizeof o); if (k == POND) { put(L[k]->own + O_DEEP, st + S_POND, 9); put(L[k]->own + O_WAT + 2, st + S_POND + 9, 1); } send(L[k]); }
     }
