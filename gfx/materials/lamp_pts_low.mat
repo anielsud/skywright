@@ -6,6 +6,8 @@
 // opacity, fog; AdditiveBlending, which is SRC_ALPHA, ONE for a straight-alpha material: the shader multiplies rgb by
 // alpha here, Filament's add being ONE, ONE), with the game's fog (shaders.js installFog, per vertex) and the runway
 // lights' distance dimming (world.js rwyLightsMat's onBeforeCompile: vColor *= clamp(450 / depth, 0.16, 1)), then owned.
+// Since #874 the glow is worked out (a white-hot middle, a wide halo in the lamp's colour) and the map is not read: its even slope came
+// out as a flat white ball. The parameter stays, for those who set it. No cost on the tablet.
 // Size: gl_PointSize written in materialVertex (INTERFACE.md section 8, points): three's size x pixel ratio, x
 // (drawing-buffer height / 2) / depth with sizeAttenuation. Map read at (pointCoord.x, 1 - pointCoord.y), as three.
 // VERTEX ATTRIBUTES: position -> POSITION (FLOAT3, the object's frame); colour -> CUSTOM0 (FLOAT4: rgb linear, w unused)
@@ -59,7 +61,7 @@ vertex {
         }
         material.vFogA = vec4(fogT, 0.0);
         material.vFogB = vec4(fogI, 0.0);
-        material.vCol = vec4(col, 0.0);
+        material.vCol = vec4(col, 1.0 - smoothstep(6.0, 20.0, px)); /* (w: a lamp of a few pixels is lit evenly, or it would flicker and be dimmer than one near by) */
     }
 }
 
@@ -71,10 +73,11 @@ fragment {
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
-        vec4 t = texture(materialParams_map, vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y));
-        vec3 c = materialParams.color * variable_vCol.rgb * t.rgb;
-        float a = materialParams.pts.z * t.a;
-        vec3 o = srgbEncode(acesFilmic(c)) * variable_vFogA.rgb + variable_vFogB.rgb;
+        /* (#874: a small white-hot middle and a wide soft glow in the lamp's own colour, worked out and not read from the picture, whose even slope came out as a flat white ball) */
+        vec2 q = gl_PointCoord * 2.0 - 1.0; float r2 = dot(q, q), f = max(1.0 - r2, 0.0), core = exp(-r2 * 18.0) * f;
+        vec3 c = materialParams.color * variable_vCol.rgb; float m = max(max(c.r, c.g), c.b), a = materialParams.pts.z;
+        vec3 o = mix(sqrt(c / max(m, 1e-4)), vec3(1.0), core) * (min(m, 1.0) * min(core + f * f * mix(0.62, 1.0, variable_vCol.w), 1.0));
+        o = o * variable_vFogA.rgb + variable_vFogB.rgb * f;
 #if SG_HDR
         o += sgHdr(c, o) * variable_vFogA.rgb; /* (#642 Medium 3: the glow twin's highlight, include/output.glsl) */
 #endif

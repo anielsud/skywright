@@ -211,7 +211,11 @@ fragment {
         vec3 sgD = srgbEncode(acesFilmic(col));
         material.baseColor = vec4(sgD + sgHdr(col, sgD), 1.0); /* (#642 Medium 3: the sun disc's highlight, include/output.glsl; a fixed gain) */
 #else
-        material.baseColor = vec4(srgbEncode(acesFilmic(col)), 1.0);
+        /* (#874: the sun's glow, for the qualities without bloom and the lens flare: close round it and wide, in its own colour. Its light as in flare_low.mat) */
+        float far_ = 1.0 - cs, most = max(max(materialParams.sunDisc.r, materialParams.sunDisc.g), materialParams.sunDisc.b);
+        vec3 glow = materialParams.sunDisc * ((0.8 / (1.0 + far_ * 1500.0) + 0.3 / (1.0 + far_ * 90.0)) * min(most, 1.0) / max(most, 1e-4) * (1.0 - below) * (1.0 - materialParams.grey));
+        vec3 sgD = srgbEncode(acesFilmic(col));
+        material.baseColor = vec4(sgD + glow * (1.0 - sgD), 1.0);
 #endif
     }
 }

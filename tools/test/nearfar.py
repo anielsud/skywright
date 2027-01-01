@@ -13,7 +13,7 @@ PLACES = {
     'city': {'midtown': ('nyc', -6000, 7000, 50, 5000, 20, 9), 'queens': ('nyc', -500, 3500, 300, 5000, 20, 9), 'brooklyn': ('nyc', -3000, 13000, 30, 5000, 20, 9), 'harlem': ('nyc', -5500, 0, 200, 5000, 20, 9)},
 }
 HIDE = "(()=>{document.querySelectorAll('#flight-ui,#hud,#touch-ui').forEach(e=>e.style.visibility='hidden');return 1})()"
-A = argparse.ArgumentParser(); A.add_argument('out'); A.add_argument('set', choices=PLACES); A.add_argument('hours'); A.add_argument('--weather', default='clear'); A.add_argument('--tier', default='medium'); A.add_argument('--only'); A.add_argument('--at', help='a place of your own: map,x,z,heading,distance,down,fov'); a = A.parse_args()
+A = argparse.ArgumentParser(); A.add_argument('out'); A.add_argument('set', choices=PLACES); A.add_argument('hours'); A.add_argument('--weather', default='clear'); A.add_argument('--tier', default='medium'); A.add_argument('--only'); A.add_argument('--wait', default='14', help='s a picture: 40 on a busy machine, or the far trees are missing and it comes out too light'); A.add_argument('--at', help='a place of your own: map,x,z,heading,distance,down,fov'); a = A.parse_args()
 P = {'here': (lambda v: (v[0], *map(float, v[1:])))(a.at.split(','))} if a.at else {k: v for k, v in PLACES[a.set].items() if not a.only or k in a.only.split(',')}
 hours, names, HERE = [float(h) for h in a.hours.split(',')], list(P), os.path.dirname(os.path.abspath(__file__)); os.makedirs(a.out, exist_ok=True)
 poses = {n: [] for n in names}
@@ -25,7 +25,7 @@ for n, (place, x, z, hd, D, down, fov) in P.items():
 jobs = [] # (two browsers at once, no more: the machine is shared)
 for i in (0, 1):
     q = [p for n in names[i::2] for p in poses[n]]
-    if q: f = f'{a.out}/poses{i}.json'; json.dump(q, open(f, 'w')); jobs.append(subprocess.Popen(['python3', f'{HERE}/goto.py', f, '--out', a.out + '/', '--size', '900x600', '--wait', '14'], stdout=open(f'{a.out}/log{i}.txt', 'w'), stderr=subprocess.STDOUT))
+    if q: f = f'{a.out}/poses{i}.json'; json.dump(q, open(f, 'w')); jobs.append(subprocess.Popen(['python3', f'{HERE}/goto.py', f, '--out', a.out + '/', '--size', '900x600', '--wait', a.wait], stdout=open(f'{a.out}/log{i}.txt', 'w'), stderr=subprocess.STDOUT))
 bad = [j.wait() for j in jobs]
 W, H = 480, 320; sheet = Image.new('RGB', (len(hours) * 2 * W, len(P) * H)); d = ImageDraw.Draw(sheet); lum = lambda m: .2126 * m[0] + .7152 * m[1] + .0722 * m[2]
 for j, n in enumerate(names):
