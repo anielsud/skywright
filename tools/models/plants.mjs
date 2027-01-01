@@ -472,6 +472,17 @@ export function cover() {
     }
     return done(b);
   };
+  /* the Canyon's low bush, a dome of leafy branches from one foot, each turned and tipped its own way (three crossed pictures of a bush showed as just that) */
+  const low = () => {
+    const b = new GB(), r = mulberry32(8), c = new THREE.Color(), n = 15, uv = UV.sage;
+    for (let k = 0; k < n; k++) {
+      const out = Math.sqrt((k + 0.3) / n), a = k * 2.399963 + 0.5 * r(), e = 1.45 - 1.12 * out + 0.15 * (r() - 0.5), l = 0.64 + 0.14 * r(), d = new V3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)), side = new V3().crossVectors(d, up()).normalize().applyAxisAngle(d, (r() - 0.5) * 1.7), q = 0.8 + 0.3 * r(), i = b.p.length / 3;
+      if (!k) b.part('strip'); /* (dark at the foot and inside, light at the ends; the normals out of the dome) */
+      for (const [t, w] of [[0.02, 0.12], [0.5, 0.42], [1, 0.42]]) for (const s of [-1, 1]) { const p = d.clone().multiplyScalar(l * t).addScaledVector(side, s * w * l); p.y = Math.max(0, p.y - 0.1 * t * t); const lit = q * (0.42 + 0.68 * t * (0.7 + 0.3 * d.y)); c.setRGB(lit * 0.6, lit * 0.6, lit * 0.44); b.v(p, d.clone().multiplyScalar(0.6).add(up()).normalize(), uv[0] + (uv[2] - uv[0]) * (0.05 + 0.95 * t), uv[1] + (uv[3] - uv[1]) * (0.5 + s * w * 1.15), c, 0); }
+      for (const j of [0, 2]) b.i.push(i + j, i + j + 1, i + j + 2, i + j + 2, i + j + 1, i + j + 3);
+    }
+    return done(b);
+  };
   const fern = () => {
     const b = new GB(), r = mulberry32(5), [u0, v0, u1, v1] = UV.fern, half = (v1 - v0) / 2;
     for (let k = 0; k < 8; k++) {
@@ -494,7 +505,7 @@ export function cover() {
   });
   const tall = patch(UV.meadow, 7); { const w = tall.attributes.wind.array, y = tall.attributes.position.array; for (let k = 0; k < w.length; k++) { const top = y[k * 3 + 1] > 0.5; w[k] = top ? 0.42 : 0.05; } }
   const short = patch(UV.grass, 7); short.attributes.wind.array.fill(0);
-  return { grass: short, flower: tall, lawnNear, meadowNear, scrub: tuft(UV.scrub, 1.6, 0.8, 3), fern: fern() };
+  return { grass: short, flower: tall, lawnNear, meadowNear, scrub: low(), fern: fern() };
 }
 
 // ---------------------------------------------------------------- as the renderer takes it
