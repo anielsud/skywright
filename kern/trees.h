@@ -107,7 +107,7 @@ struct Trees : Kit {
     for (int sent = 0; sent < 3000000;) {
       Draw d; const int k = g->lump(d); if (k < 0) break; dropGone(); Clump& c = clump[k]; c.block = !rich && k >= L1 * L1; memcpy(c.box, d.box, 24);
       for (int s = 0; s * MOST < d.n || s < c.subs.n; s++) {
-        if (s == c.subs.n) { Sub u = {}; u.m.mi = dress(mi(rich ? mat::octimp_low : mat::octimp_low), STAR); How w; if (c.block) w.count = 12; u.m.d = draw(rich ? star : c.block ? far : diamond, u.m.mi, w); u.cut = -1; c.subs.push(u); }
+        if (s == c.subs.n) { Sub u = {}; u.m.mi = dress(mi(rich ? mat::octimp_low : mat::octimp_low_solid), STAR); How w; if (c.block) w.count = 12; u.m.d = draw(c.block ? far : star, u.m.mi, w); u.cut = -1; c.subs.push(u); }
         Sub& u = c.subs.p[s]; const int a = s * MOST, n = d.n - a; u.has = n < 0 ? 0 : n < MOST ? n : MOST; if (!u.has) continue; const int b0 = d.sub[s], b1 = s + 1 < DRAWS ? d.sub[s + 1] : d.nb;
         u.m.fill(*this, d.rec + a * 8, u.has, d.blk + b0, b1 - b0, boxOf(d.box), IT, u.tri ? par::tree_far::sgInstances : par::octimp_low::sgInstances);
       }
@@ -116,7 +116,7 @@ struct Trees : Kit {
     dropGone(); if (!placed || (eye[0] - px) * (eye[0] - px) + (eye[1] - py) * (eye[1] - py) + (eye[2] - pz) * (eye[2] - pz) > 400) { placed = 1; px = eye[0]; py = eye[1]; pz = eye[2]; const int n = g->place(); for (int k = 0; k < n; k++) amount(g->out.p[k]); }
     for (Clump& c : clump) { if (!c.subs.n) continue;
       if (c.block) { const int was = c.subs.p[0].tri, tri = boxGap(c.box, eye[0], eye[1], eye[2]) > TRI_D + (was ? -100 : 100); // (triangles once all of it is past TRI_D, 100 m either way)
-        for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; if (u.tri == tri || !u.m.set) continue; const u32 m = u.other ? u.other : dress(mi(tri ? mat::tree_far : mat::octimp_low), tri ? TRIANGLE : STAR); u.other = u.m.mi; u.m.mi = m; u.tri = tri; wear(u.m.d, m); range(u.m.d, tri ? 12 : 0, tri ? 3 : 12); u.cut = -1; } }
+        for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; if (u.tri == tri || !u.m.set) continue; const u32 m = u.other ? u.other : dress(mi(tri ? mat::tree_far : mat::octimp_low_solid), tri ? TRIANGLE : STAR); u.other = u.m.mi; u.m.mi = m; u.tri = tri; wear(u.m.d, m); range(u.m.d, tri ? 12 : 0, tri ? 3 : 12); u.cut = -1; } }
       for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; show(u.m.d, on && c.on && u.m.n > 0); if (u.full != fullNow || u.end != endNow || u.cut < 0) { u.full = fullNow; u.end = endNow; put(u.m.mi, u.tri ? par::tree_far::seen : par::octimp_low::seen, fullNow, endNow); } if (u.cut != cutNow) { u.cut = cutNow; put(u.m.mi, u.tri ? par::tree_far::imp : par::octimp_low::imp, cutNow, band, (float)MID_D, 1e9f); } } }
   }
   void noPictures() { for (Row<Stand>* R : rows()) for (int k = 0; k < R->n; k++) for (const Many& m : R->p[k].form) if (m.d) show(m.d, false); for (Clump& c : clump) for (int s = 0; s < c.subs.n; s++) show(c.subs.p[s].m.d, false); }
