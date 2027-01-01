@@ -125,6 +125,7 @@ footprints and writes the file. They stand with their chunk as light ones (a wal
 
 **The Jungfrau** (`lauterbrunnen`): about 5 minutes, 2 of them the cut; 2,121 stored squares, 23 of them tall.
 **After a new bake of its squares**, in this order: its rivers (below), `tools/realworld/roadlevel.py` (six junctions where two roads met at different heights, #891: its head says how; then laneclear at the same spots, with the lanes as they are now), `tools/realworld/laneclear.py` (walls that run on across a side road, #868; the Canyon has one too), `tools/realworld/verges.py` (kerbed pavements where hardly anybody lives become verges), the index with `--photo`.
+**Its roads** are New York's pipeline's since 2027-01-01 (#891), cut into those squares after all of that: `tools/realworld/jungfrau_roads/README.md` says how, what they are made of, and its traps. Of the steps above `roadlevel.py` and `laneclear.py` are for the old roads only.
 **Its rivers** lie in beds cut into those squares afterwards (`tools/realworld/rivers.py`, half a minute; its head says how): from swisstopo's 2 m heights, near and far alike, across borders, round what is built. After a new bake of the squares: that again. `osm.json` `beds` is their water (`kern/spill.h` bed), the suite `riverbeds` checks them.
 
 ## The land round New York

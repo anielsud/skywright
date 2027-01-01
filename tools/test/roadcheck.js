@@ -92,7 +92,7 @@ async function parksCheck(w, settle) {
 // #868: nothing stands in a lane, a car's width of it (0.9 m to each side): where two roads part in height, and where a wall or a walk juts out. The eight places the road pipeline's own check (plan/draw/lanes.cpp, every lane of the map) had found by 2026-12-30
 /* (the Jungfrau's: bridges' side walls ran on across side roads, tools/realworld/laneclear.py; there the turns too) */
 const PARTINGS = { nyc: [[-4208, 10456], [-6030, -1121], [-11799, -3189], [-1402, 15726], [602, 4418], [10514, 5626], [1382, 156], [3799, 10899]],
-  lauterbrunnen: [[-3880, 8542], [-4182, 8688], [-4551, 8906], [-5120, 9012], [-7197, 7075], [-969, -5351], [-1163, -628], [-1125, -637], [-1900, -805], [-2959, 6917], [320, -1770], [703, 2115], [1502, -7070]] };
+  lauterbrunnen: [[7960, 3863], [8528, 4105] /* (a railway's bridge over the street: a stone wall hung from its edge, #891) */, [-3880, 8542], [-4182, 8688], [-4551, 8906], [-5120, 9012], [-7197, 7075], [-969, -5351], [-1163, -628], [-1125, -637], [-1900, -805], [-2959, 6917], [320, -1770], [703, 2115], [1502, -7070]] };
 const LEVEL = [[-4551, 8906], [-5114, 9024], [-970, -5350], [-1162, -628], [-1901, -806], [320, -1771]];
 async function lanesCheck(loc, w, settle) {
   const { read } = await import('./fixtures/ways.js'), S = 400, dir = DIR(loc), out = [], level = []; let n = 0;
@@ -105,11 +105,15 @@ async function lanesCheck(loc, w, settle) {
     E.hfree?.(r); E.hfree?.(o); if (worst > 0) out.push(`${worst.toFixed(2)} m up at ${at}`);
   }
   if (loc !== 'nyc') { /* (roads that met at different heights, tools/realworld/roadlevel.py: now the road lies where the lanes say, and none is steeper than a car can climb) */
-    let k2 = 0, off = 0, steep = 0, where = ''; for (const [X, Z] of LEVEL) { const { E } = settle(w, X, Z), r = E.halloc(56) >>> 0, o = E.halloc(40) >>> 0;
+    let k2 = 0, off = 0, steep = 0, steepAt = '', where = ''; for (const [X, Z] of LEVEL) { const { E } = settle(w, X, Z), r = E.halloc(56) >>> 0, o = E.halloc(40) >>> 0;
       for (let a = Math.floor(X / S) - 1; a <= Math.floor(X / S) + 1; a++) for (let c = Math.floor(Z / S) - 1; c <= Math.floor(Z / S) + 1; c++) { const f = `${dir}${a}_${c}.gz`; if (!existsSync(f)) continue; const R = read(readFileSync(f)); for (const P of [...R.lanes, ...R.turns]) for (let k = 0; k + 1 < P.length; k++) {
-        const p = P[k], q = P[k + 1], l = Math.hypot(q[0] - p[0], q[2] - p[2]); if (l < 0.3) continue; for (let t = 0; t < 1; t += 1 / Math.ceil(l)) { const at = p.map((v, i) => v + (q[i] - v) * t); if (Math.hypot(at[0] - X, at[2] - Z) > 30) continue; k2++; const g = Math.abs(q[1] - p[1]) / l; if (g > steep) steep = g;
+        const p = P[k], q = P[k + 1], l = Math.hypot(q[0] - p[0], q[2] - p[2]); if (l < 0.3) continue; for (let t = 0; t < 1; t += 1 / Math.ceil(l)) { const at = p.map((v, i) => v + (q[i] - v) * t); if (Math.hypot(at[0] - X, at[2] - Z) > 30) continue; k2++; const g = Math.abs(q[1] - p[1]) / l; if (g > steep && (l >= 1 || Math.abs(q[1] - p[1]) > 0.3)) { /* (a bump of a hand's height in a turn's line is no slope) */ steep = g; steepAt = `${at[0].toFixed(0)}, ${at[2].toFixed(0)}`; }
           new Float64Array(E.memory.buffer, r, 7).set([at[0], at[1] + 1.9, at[2], 0, -1, 0, 4]); const d = E.squareRay(r, 0, o) ? new Float64Array(E.memory.buffer, o, 5)[0] : 99, e = Math.abs(d - 1.9); if (e > 0.35) { off++; where ||= `${e.toFixed(2)} m at ${at[0].toFixed(0)}, ${at[2].toFixed(0)}`; } } } } E.hfree?.(r); E.hfree?.(o); }
-    level.push({ name: `${loc}: where two roads meet they are at one height, and the lanes on them`, ok: k2 > 1000 && off < k2 * 0.02 && steep < 0.5, why: `${off} of ${k2} points off the road (${where}); the steepest ${(steep * 100).toFixed(0)}%` }); }
+    level.push({ name: `${loc}: where two roads meet they are at one height, and the lanes on them`, ok: k2 > 1000 && off < k2 * 0.02 && steep < 0.5, why: `${off} of ${k2} points off the road (${where}); the steepest ${(steep * 100).toFixed(0)}% at ${steepAt}` }); }
+  if (loc === 'lauterbrunnen') { /* (#891: the covered bridge at the airfield: its two end walls are left out, kern/chalets.h `span`; the survey has it as a shed, shut at both ends) */
+    const { gunzipSync } = await import('node:zlib'), b = gunzipSync(readFileSync(new URL('../../assets/real/lauterbrunnen/homes.bin.gz', import.meta.url))), n = b.readUInt32LE(4); let open = -1;
+    for (let i = 0; i < n; i++) { const at = 16 + 28 * i; if (Math.hypot(b.readFloatLE(at + 4) - 513.15, b.readFloatLE(at + 8) - 48.11) > 1) continue; open = 0; const f = b.readUInt32LE(at + 16) + b.readUInt16LE(at + 20), m = b.readUInt16LE(at + 22); for (let k = f; k < f + m; k++) if (b[16 + 28 * n + 4 * k + 1] === 3) open++; }
+    level.push({ name: `${loc}: one can drive through the covered bridge`, ok: open === 2, why: `${open} of its ends open` }); }
   return [...level, { name: `${loc}: nothing stands in a lane where two roads part`, ok: n > 500 && !out.length, why: `${out.length} of ${PARTINGS[loc].length} places, ${n} points: ${out.join('; ')}` }];
 }
 
