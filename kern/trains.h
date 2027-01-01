@@ -9,11 +9,13 @@ namespace game {
 namespace trains {
 enum Kind : int { IRT, BMT, SIR, PATH, LIRR, MNR, NJT, AMTRAK, FREIGHT, TRAM, AIRTRAIN, BLS, ZB, BOB, WAB, JB, BLM, SPB, BRB, FUNI, GOODS, CANYON, KINDS }; // (trains.py KINDS)
 enum Car_ : int { C_IRT, C_BMT, C_SIR, C_PATH, C_LIRR, C_MNR, C_NJT, C_AMTRAK, C_TRAM, C_AIR, L_ELECTRIC, L_DIESEL, F_BOX, F_HOPPER, F_TANK, F_CONTAINER,
-  C_BLS, M_BLS, C_ZB, M_ZB, C_BOB, M_BOB, C_WAB, C_JB, C_BLM, W_BLM, L_SPB, C_SPB, L_BRB, C_BRB, C_FUNI, L_RE, W_SWAP, L_STEAM, C_PULLMAN, CARS_OF }; // (C_ a car, M_ one with no driver's end, L_ a locomotive, F_ W_ a wagon)
+  C_BLS, M_BLS, C_ZB, M_ZB, C_BOB, M_BOB, C_WAB, C_JB, C_BLM, W_BLM, L_SPB, C_SPB, L_BRB, C_BRB, C_FUNI, L_RE, W_SWAP, L_STEAM, C_PULLMAN, L_ELECTRIC_DOWN, CARS_OF }; // (C_ a car, M_ one with no driver's end, L_ a locomotive, F_ W_ a wagon)
 // how big each kind of car is: m from its neighbour's middle to its own, half its width, its roof over the ties (what it looks like: tools/models/trains, which keeps to these)
 struct Look { double len, half, top; };
 static const Look LOOK[CARS_OF] = {{15.6, 1.33, 3.75}, {18.4, 1.42, 3.85}, {18.4, 1.42, 3.85}, {15.5, 1.38, 3.75}, {26, 1.44, 4.05}, {26, 1.44, 4.05}, {25.7, 1.44, 4.4}, {26, 1.44, 3.95}, {29, 1.32, 3.6}, {18, 1.42, 3.7}, {20, 1.44, 4.1}, {22, 1.44, 4.6}, {17.1, 1.44, 4.5}, {17.1, 1.44, 4.2}, {17.1, 1.42, 4.3}, {17.1, 1.35, 4.3},
-  {25, 1.41, 4.2}, {25, 1.41, 4.2}, {18, 1.32, 3.95}, {18, 1.32, 3.95}, {18, 1.33, 3.9}, {18, 1.33, 3.9}, {14.5, 1.2, 3.55}, {15, 1.3, 3.7}, {16.5, 1.2, 3.6}, {7.5, 1.15, 2.1}, {6, 1.1, 3.4}, {9.3, 1.1, 3.1}, {6.2, 1.1, 3.4}, {8.9, 1.1, 3.1}, {10, 1.2, 3.4}, {16.5, 1.44, 4.1}, {18, 1.38, 4.2}, {25.5, 1.5, 4.7}, {26, 1.5, 4.3}};
+  {25, 1.41, 4.2}, {25, 1.41, 4.2}, {18, 1.32, 3.95}, {18, 1.32, 3.95}, {18, 1.33, 3.9}, {18, 1.33, 3.9}, {14.5, 1.2, 3.55}, {15, 1.3, 3.7}, {16.5, 1.2, 3.6}, {7.5, 1.15, 2.1}, {6, 1.1, 3.4}, {9.3, 1.1, 3.1}, {6.2, 1.1, 3.4}, {8.9, 1.1, 3.1}, {10, 1.2, 3.4}, {16.5, 1.44, 4.1}, {18, 1.38, 4.2}, {25.5, 1.5, 4.7}, {26, 1.5, 4.3}, {20, 1.44, 4.1}};
+// one is another but for its pantograph, folded where there is no wire: which
+static int plain(int make) { return make == L_ELECTRIC_DOWN ? L_ELECTRIC : make; }
 // what a train of each kind is: the cars at its head, then so many more
 struct Made { int lead, leads, car, cars, mid; }; /* (mid: what those between the first and the last are, if they are others: 0 none) */ static const Made MADE[KINDS] = {{0, 0, C_IRT, 10}, {0, 0, C_BMT, 10}, {0, 0, C_SIR, 5}, {0, 0, C_PATH, 8}, {0, 0, C_LIRR, 8}, {0, 0, C_MNR, 8}, {L_ELECTRIC, 1, C_NJT, 7}, {L_ELECTRIC, 1, C_AMTRAK, 7}, {L_DIESEL, 2, F_BOX, 22}, {0, 0, C_TRAM, 2}, {0, 0, C_AIR, 2},
   {0, 0, C_BLS, 4, M_BLS}, {0, 0, C_ZB, 4, M_ZB}, {0, 0, C_BOB, 4, M_BOB}, {0, 0, C_WAB, 4}, {0, 0, C_JB, 4}, {W_BLM, 1, C_BLM, 1}, {L_SPB, 1, C_SPB, 2}, {L_BRB, 1, C_BRB, 2}, {0, 0, C_FUNI, 1}, {L_RE, 2, W_SWAP, 11}, {L_STEAM, 1, C_PULLMAN, 5}};
@@ -21,7 +23,7 @@ static double longOf(int kind) { const Made& m = MADE[kind]; return m.leads * LO
 static const double RAIL = 0.15, EVERY_ = 5; static const int MARK = 32; // (m: the rails' top over the ties', which is the points' height; between points; a mark every so many)
 
 struct Leg {
-  u8 kind, back; u16 stops; u32 n, nT, every, first; double s0, len, lo_[3], hi_[3]; i32 at0[3]; const u32* stop; const i16* d[3]; const u16* dt; i32* mark; u32* markT;
+  u8 kind, back; u16 stops; u32 n, nT, every, first; double s0, len, wire[2], lo_[3], hi_[3]; i32 at0[3]; const u32* stop; const i16* d[3]; const u16* dt; i32* mark; u32* markT;
   V3 point(u32 k) const { if (k >= n) k = n - 1; const u32 m = k / MARK; i32 q[3]; for (int e = 0; e < 3; e++) { i32 v = mark[m * 3 + (u32)e]; for (u32 i = m * MARK + 1; i <= k; i++) v += d[e][i]; q[e] = v; } return {q[0] / 100.0, q[1] / 100.0, q[2] / 100.0}; }
   // s m along it; before its start and past its end: straight on
   V3 at(double s) const { const double u = s / EVERY_; const double k = clampd(fl(u), 0, (double)n - 2); const V3 a = point((u32)k), b = point((u32)k + 1); return a + (b - a) * (k + 2 >= n ? (s - k * EVERY_) / hi(len - k * EVERY_, .01) : u - k); }
@@ -46,8 +48,9 @@ struct Trains {
       l.stop = (const u32*)(q + 36); for (int e = 0; e < 3; e++) l.d[e] = (const i16*)(l.stop + l.stops) + (u32)e * l.n; l.dt = (const u16*)(l.d[2] + l.n); at = (ends + 3) & ~3ull;
       l.mark = (i32*)halloc((l.n / MARK + 1) * 12); l.markT = (u32*)halloc((l.nT / MARK + 1) * 4); i32 v[3] = {l.at0[0], l.at0[1], l.at0[2]}; double x0[3] = {INF, INF, INF}, x1[3] = {-INF, -INF, -INF}; for (u32 k = 0; k < l.n; k++) { for (int e = 0; e < 3; e++) { v[e] += l.d[e][k]; if (k % MARK == 0) l.mark[k / MARK * 3 + (u32)e] = v[e]; x0[e] = lo(x0[e], v[e] / 100.0); x1[e] = hi(x1[e], v[e] / 100.0); } }
       memcpy(l.lo_, x0, 24); memcpy(l.hi_, x1, 24); u32 t = 0; for (u32 k = 0; k < l.nT; k++) { if (k % MARK == 0) l.markT[k / MARK] = t; if (k + 1 < l.nT) t += l.dt[k]; }
-      const V3 a = l.point(l.n - 2), c = l.point(l.n - 1); l.len = (l.n - 2) * EVERY_ + hyp2(c.x - a.x, c.z - a.z);
+      const V3 a = l.point(l.n - 2), c = l.point(l.n - 1); l.len = (l.n - 2) * EVERY_ + hyp2(c.x - a.x, c.z - a.z); l.wire[0] = -INF; l.wire[1] = INF;
     }
+    if (at + 4 + m * 8ull <= z && Packed::word(b + at) == 0x45524957 /* WIRE: from where to where each leg has one over it, 10 cm; a file without it: everywhere */) for (u32 i = 0; i < m; i++) for (u32 e = 0; e < 2; e++) L[i].wire[e] = Packed::word(b + at + 4 + i * 8 + e * 4) / 10.0;
     return on = true;
   }
   // every car within r of p at that time of the clock: f(leg, which of its trains, which car, its make, a number of its own, where its middle is, on top of the rails, the way it faces, is it the first, the last, how fast it goes that way); 
@@ -59,7 +62,7 @@ struct Trains {
       const auto train = [&](int k, double s, double v) {
         const V3 c = l.at(s - m / 2) - p; if (dot(c, c) > (r + m / 2) * (r + m / 2)) return; const Made& M = MADE[l.kind]; double u = 0; const int all = M.leads + M.cars;
         for (int j = 0; j < all; j++) {
-          const int q = l.back ? all - 1 - j : j; const u32 h = ((u32)i * 73856093u ^ (u32)(q / 3) * 19349663u ^ (u32)(now - k + 40) * 83492791u) >> 7; const int make = q < M.leads ? M.lead : l.kind == FREIGHT ? F_BOX + (int)(h % 4) : M.mid && q > 0 && q < all - 1 ? M.mid : M.car; const double w = LOOK[make].len;
+          const int q = l.back ? all - 1 - j : j; const u32 h = ((u32)i * 73856093u ^ (u32)(q / 3) * 19349663u ^ (u32)(now - k + 40) * 83492791u) >> 7; int make = q < M.leads ? M.lead : l.kind == FREIGHT ? F_BOX + (int)(h % 4) : M.mid && q > 0 && q < all - 1 ? M.mid : M.car; const double w = LOOK[make].len; if (make == L_ELECTRIC && !(s - u - w * .5 > l.wire[0] && s - u - w * .5 < l.wire[1])) make = L_ELECTRIC_DOWN;
           const V3 a = l.at(s - u - w * .15), b_ = l.at(s - u - w * .85), d = unit(a - b_); const double at_ = s - u - w * .5; u += w; V3 o = (a + b_) * .5; o.y += RAIL; const V3 e = o - p; if (dot(e, e) < r * r) { if ((at_ < 0 || at_ > l.len) && gridAt(o.x, o.z) < o.y + LOOK[make].top) continue; /* (past the track's end: only as long as the ground is over it) */ if (v != v) v = l.speed(clock - l.first - (now - k) * l.every) * (l.back ? -1 : 1);
             if (mine.on && !(its && now - k == mine.run) && !(its && after(l, now - k) == 0) && mine.over(o, w / 2)) continue; /* (another line's that comes by its timetable where this one stands: it isn't there) */ f(i, k, j, make, h, o, (l.back ? d * -1 : d), j == 0, j == all - 1, v); } } };
       double t = clock - l.first - now * l.every; for (int k = 0; t < l.nT - 1; k++, t += l.every) {

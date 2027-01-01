@@ -130,6 +130,15 @@ def lirr():
     M = c.build([(1.35, 3.0, .15), (L - 1.35, 3.0, .15)], rails=False, rim='blackish'); E = c.E; [shield(None, E, W, s=s) for s in (1, -1)]; [E.lamp(s * x, y, q) for s in (-1, 1) for x, y, q in ((.8, 1.71, .095), (1.08, 1.71, .08), (.18, 3.57, .09))]; E.window(0, 2.17, 3.03, .21, .12, .05, art='rubber'); E.ring(E.rounded(-.37, 1.3, .37, 3.24, .05), .025, .014, 'blackish'); E.number(0, 3.33, .115, plate=None, out=.016)
     for s in (-1, 1): E.tube([(s * .43, 2.0, 0), (s * .43, 2.0, .05), (s * .43, 2.7, .05), (s * .43, 2.7, 0)], .012); [E.bar(*sorted((s * .46, s * 1.32))[:1], y, max(s * .46, s * 1.32), y + .055, .05, 'blackish') for y in (1.95, 1.43)]; E.tube([(s * 1.36, 1.3, 0), (s * 1.36, 1.3, .05), (s * 1.36, 2.1, .05), (s * 1.36, 2.1, 0)], .012)
     E.bar(-.62, 1.2, .62, 1.34, .1, 'blackish'); [B_.hatch(q, 'hatch', z0, z1, .8) for B_ in (c.B,) for q in M[:2] for z0, z1 in ((-9.4, -5.4), (5.4, 9.4))]; c.below(8.9, [(-7., 7.)], 1.33, seed=11); c.ends(half=1.36); return c.forms([(s * x, y, -m - .035) for s in (-1, 1) for x, y in ((.8, 1.71), (.18, 3.57))], [(s * 1.08, 1.71, -m - .035) for s in (-1, 1)], .1)
+OTHER = {}   # cars that are another but for how far up their pantograph is: name: forms
+def either(q, z, y, near, up, other, s=1):
+    """a pantograph, up so far; and what its corners would be with it up as far as `other`"""
+    a = len(q.P); pantograph(q, z, y, near, up, s); m = Mesh(); pantograph(m, z, y, near, other, s); assert len(m.P) == len(q.P) - a; return q, a, m
+def also(name, forms, two):
+    """the car once more, its pantograph the other way"""
+    OTHER[name] = dict(forms)
+    for k, (q, a, m) in zip(('near', 'mid'), two): n = Mesh(); n.P, n.N, n.U, n.C, n.K, n.I = (list(v) for v in (q.P, q.N, q.U, q.C, q.K, q.I)); n.P[a:a + len(m.P)] = m.P; n.N[a:a + len(m.N)] = m.N; OTHER[name][k] = n
+    return forms
 def mnr():
     """Metro-North's (the M8 of 2011): red below its windows, black towards its ends; a red face"""
     def bands(a):
@@ -217,16 +226,16 @@ def electric():
     M = c.build([(5.35, 1.5, .2), (L - 5.35, 1.5, .2)], floor=.95); T = 1.05; d = lambda x, y, z: (lambda n: (x * (1 - .13 * n * n * min(1, max(0, (y - 1) / 1.))), y, z - np.sign(z) * n * (.26 * (x / 1.44) ** 2 + T * np.clip((y - 1.75) / 1.6, 0, 1.06) ** 1.15)))(np.clip(1 - (m - abs(z)) / 3., 0, 1))
     for e in (False, True):
         E = Face.end(M[0], 'electric back' if e else 'electric front', m if e else -m, e); [shield(None, E, W, s=s) for s in (1, -1)]; [E.lamp(s * x, y, q) for s in (-1, 1) for x, y, q in ((.96, 1.47, .085), (1.08, 1.665, .055), (.13, 3.27, .06))]; [E.ring([(s * x, y) for x, y in POD][::s], .025, .012, 'blackish') for s in (1, -1)]; [E.number(s * .53, 3.27, .13, plate=None) for s in (1, -1)]
-    [q.warp(d, L, ('electric side', 'electric roof')) for q in M]
+    [q.warp(d, L, ('electric side', 'electric roof')) for q in M]; two = []
     for k, q in enumerate(M[:2]):
-        q.box(-.8, .8, 3.76, 3.9, -2.4, 2.4, 'hatch', c=.95); pantograph(q, -5.0, 3.78, k == 0, 1.45, -1); pantograph(q, 5.0, 3.78, k == 0, .22); q.box(-1.34, 1.34, .3, 1.02, -2.6, 2.6, 'box', faces='LRUFB', c=.75, low=.5); [q.box(-1.25, 1.25, .6, .98, *z, 'iron', c=.6) for z in ((-m + .3, -m + .6), (m - .6, m - .3))]; bogies(q, 5.6, 1.42, .55, 1.4, near=k == 0, c=.7)
+        q.box(-.8, .8, 3.76, 3.9, -2.4, 2.4, 'hatch', c=.95); two.append(either(q, -5.0, 3.78, k == 0, 1.45, .22, -1)); pantograph(q, 5.0, 3.78, k == 0, .22); q.box(-1.34, 1.34, .3, 1.02, -2.6, 2.6, 'box', faces='LRUFB', c=.75, low=.5); [q.box(-1.25, 1.25, .6, .98, *z, 'iron', c=.6) for z in ((-m + .3, -m + .6), (m - .6, m - .3))]; bogies(q, 5.6, 1.42, .55, 1.4, near=k == 0, c=.7)
         [q.box(-1.36, 1.36, .84, 1.1, *z, 'dark', faces='LRFB', c=.75) for z in ((-m + .1, -2.6), (2.6, m - .1))]
     for q in M[:2]: # (a plow at each end, its middle foremost)
         for e in (-1, 1):
             for s in (-1, 1): z = e * (m - .3); q.quad([(0, .9, z), (s * 1.3, .95, z - e * .15), (s * 1.38, .2, z - e * .05), (0, .16, z + e * .42)], 'iron', [(0, .09), (1.3, .09), (1.4, .01), (0, .01)], unit((s * .25, .35, e)), (.8, .8, .5, .5))
     for e in (-1, 1): z = e * (m - .12); [M[0].box(x - .05, x + .05, .98, 1.06, *sorted((z, z + e * .1)), h) for x, h in ((-.85, 'red'), (.85, 'red'), (-.7, 'bright'), (.7, 'bright'))]
     for e in (-1, 1): z = e * (m - .1); M[0].box(-.3, .3, .55, .9, *sorted((z, z + e * .28)), 'coupler', c=.8); [pipe(M[0], [(s * .5, .92, z), (s * .52, .7, z + e * .2), (s * .56, .45, z + e * .1), (s * .58, .7, z)], .025, 'rubber') for s in (-1, 1)]; [pipe(M[0], [(s * 1.2, .5, z), (s * 1.2, .5, z + e * .12), (s * 1.2, 1.2, z + e * .12), (s * 1.2, 1.2, z)], .02) for s in (-1, 1)]
-    pipe(M[0], [(-.55, 4.0, -4.2), (-.55, 4.05, 0), (-.55, 4.0, 4.2)], .03, 'red'); [M[0].box(-.6, -.5, 3.8, 4.0, z - .05, z + .05, 'red', c=.8) for z in (-3.6, -1.8, 0, 1.8, 3.6)]; return c.forms([(s * .96, 1.47, -m - .03) for s in (-1, 1)] + [(s * .13, 3.27, -m - .03) for s in (-1, 1)], [(s * 1.08, 1.665, -m - .03) for s in (-1, 1)], .09, d)
+    pipe(M[0], [(-.55, 4.0, -4.2), (-.55, 4.05, 0), (-.55, 4.0, 4.2)], .03, 'red'); [M[0].box(-.6, -.5, 3.8, 4.0, z - .05, z + .05, 'red', c=.8) for z in (-3.6, -1.8, 0, 1.8, 3.6)]; return also('electric_down', c.forms([(s * .96, 1.47, -m - .03) for s in (-1, 1)] + [(s * .13, 3.27, -m - .03) for s in (-1, 1)], [(s * 1.08, 1.665, -m - .03) for s in (-1, 1)], .09, d), two)
 
 # ---- freight: a car's own paint (kern/trainsDraw.h PAINT) shows where its Art says so
 def box_face(m, art, x, z, sgn): return Face(m, art, lambda u, v, o: (sgn * (x + o), v, z - sgn * u), lambda u, v: ((0, 0, -sgn), (0, 1, 0), (sgn, 0, 0)))   # a flat side x m off the middle; u from z, forward on the right side, back on the left

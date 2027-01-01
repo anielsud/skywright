@@ -127,3 +127,10 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
   - Round your vehicle it lies flat (`PRESSED`, `kern/round.h`), and nothing grows through houses and porches (`indoors`, `kern/flora.h`).
   - In `goto.py` pictures the first place at High has no grass for about 25 s: it is only late. Use a longer `--wait`.
   - `Greens` (`kern/setup.h`) is copied by length in `src/flora.js` `greens()`: a new number there needs that length changed too.
+- **Light in a wood's shade (#1033, High and Ultra).** Under the real shadows a leaf kept only the sky's light: next to nothing facing
+  sideways or down, on top of the shade painted into the tree, and the grade's contrast took what was left to 0. `leafRound`
+  (`leaf_light.glsl`) adds the sun's light that comes by way of the leaves round it, in the light and in the shadow alike, so a shadow
+  is never the lighter. Only in `veg_low_sh`: Low and Medium have no shadows and are as they were. `LEAF_ROUND` 0.3 was chosen by
+  looking (0.2 still black crowns, 0.45 flat). Share of the picture under 8 of 255, before and after: Lauterbrunnen [560, -890]
+  heading 30 at noon 43 and 11% (Medium: 6), Ultra 44 and 11%, a wood on Bora Bora [2600, -2600] 15 and 2%. Nothing tests it: look again
+  there with `goto.py` after changing the light on leaves. Behind a hill there is no sun to pass on: that dusk is another matter.

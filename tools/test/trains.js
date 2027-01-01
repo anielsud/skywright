@@ -22,10 +22,10 @@ export function cases() { return [{ id: 'shapes', cost: 1 }, { id: 'running', wo
 
 // the placed pieces of track of a square: [x, y, z, turn, half its length]
 const NAMES = (at = 'nyc') => readFileSync(`${REPO}assets/real/${at}/squares/p/names.txt`, 'utf8').split('\n');
-function track(a, c, names, at_ = 'nyc') {
+function track(a, c, names, at_ = 'nyc', wires = false) {
   let b; try { b = gunzipSync(readFileSync(`${REPO}assets/real/${at_}/squares/p/${a}_${c}.gz`)); } catch { return []; } const base = b.readFloatLE(12), sets = b.readUInt32LE(16), m = b.readUInt32LE(20), at = 28 + sets * 8, L = [];
   const col = (k) => { const o = new Uint16Array(m); let v = 0; for (let i = 0; i < m; i++) { const w = b[at + k * 2 * m + i] | b[at + (k * 2 + 1) * m + i] << 8; o[i] = v = (v + ((w >> 1) ^ -(w & 1))) & 65535; } return o; }, q = [0, 1, 2, 3, 6].map(col); let i = 0;
-  for (let k = 0; k < sets; k++) { const n = names[b.readUInt16LE(28 + k * 8)], N = b.readUInt32LE(32 + k * 8); if (/^rails_/.test(n)) for (let j = i; j < i + N; j++) L.push([a * 400 + q[0][j] / 160, base + q[1][j] / 160 + 0.05, c * 400 + q[2][j] / 160, q[3][j] / 65536 * 2 * Math.PI, q[4][j] / 1000 * 2.6]); else if (/^(track|panelc?4?)$/.test(n)) for (let j = i; j < i + N; j++) L.push([a * 400 + q[0][j] / 160, base + q[1][j] / 160, c * 400 + q[2][j] / 160, q[3][j] / 65536 * 2 * Math.PI, q[4][j] / 1000 * (n.endsWith('4') ? 9.9 : 2.475)]); i += N; }
+  for (let k = 0; k < sets; k++) { const n = names[b.readUInt16LE(28 + k * 8)], N = b.readUInt32LE(32 + k * 8); if (wires) { if (/^wire_(span|plain)$/.test(n)) for (let j = i; j < i + N; j++) L.push([a * 400 + q[0][j] / 160, 0, c * 400 + q[2][j] / 160, q[3][j] / 65536 * 2 * Math.PI, q[4][j] / 1000 * (n === 'wire_span' ? 30 : 10)]); } else if (/^rails_/.test(n)) for (let j = i; j < i + N; j++) L.push([a * 400 + q[0][j] / 160, base + q[1][j] / 160 + 0.05, c * 400 + q[2][j] / 160, q[3][j] / 65536 * 2 * Math.PI, q[4][j] / 1000 * 2.6]); else if (/^(track|panelc?4?)$/.test(n)) for (let j = i; j < i + N; j++) L.push([a * 400 + q[0][j] / 160, base + q[1][j] / 160, c * 400 + q[2][j] / 160, q[3][j] / 65536 * 2 * Math.PI, q[4][j] / 1000 * (n.endsWith('4') ? 9.9 : 2.475)]); i += N; }
   return L;
 }
 
@@ -100,7 +100,7 @@ export async function runCase(c) {
   }
   const { worldAt } = await import('./node/world.mjs'), { world: w } = await worldAt(c.world), { WorldK } = await import('../../src/worldK.js'), K = WorldK.of(w), E = K.E; w.reset?.(); E.areset(); const room = E.halloc(9 * 8 * 8000);
   const get = (t, x = 0, y = 0, z = 14000, r = 1e6) => { const n = E.trainsNear(((t % P) + P) % P, x, y, z, r, room, 8000), v = new Float64Array(E.memory.buffer, room, n * 9); return Array.from({ length: n }, (_, k) => [...v.subarray(k * 9, k * 9 + 9)]); }; // (leg, train, car, make, x, y, z, dx, dz)
-  const LEN = [15.6, 18.4, 18.4, 15.5, 26, 26, 25.7, 26, 29, 18, 20, 22, 17.1, 17.1, 17.1, 17.1], cars = get(1000), cell = (x, z, s) => Math.floor(x / s) * 65536 + Math.floor(z / s);
+  const LEN = readFileSync(`${REPO}kern/trains.h`, 'utf8').match(/LOOK\[CARS_OF\] = \{(.*?)\};/s)[1].match(/\{[^}]+\}/g).map((q) => parseFloat(q.slice(1))), cars = get(1000), cell = (x, z, s) => Math.floor(x / s) * 65536 + Math.floor(z / s);
   try {
     if (c.id.startsWith('ridden')) return ridden(c, ok, out, { w, E, get });
     if (c.id.startsWith('driven')) return driven(c, ok, out, { w, E, get });
@@ -111,6 +111,10 @@ export async function runCase(c) {
         for (const a of L) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const b of G.get(cell(a[4] + i * 30, a[6] + j * 30, 30)) || []) { if (b[0] < a[0] || (b[0] === a[0] && b[1] <= a[1]) || Math.abs(a[5] - b[5]) > 3.5) continue; if (touch(a, b, LEN)) met.set(`${a[0]}-${b[0]}`, [T, Math.round(a[4]), Math.round(a[5]), Math.round(a[6]), Math.round(w.groundAt(a[4], a[6], 1e4).h)]); } }
       const seen = [...met.values()].filter((q) => q[4] - q[2] < 4); ok('no two in one place, but deep in tunnels', seen.length === 0 && met.size <= 3, { met: [...met], seen });
       let max = 0, gone = []; for (let T = 5; T < P; T += 173) { const a = new Map(); for (const q of get(T)) { const k = `${q[0]}:${q[2]}`; if (!a.has(k)) a.set(k, []); a.get(k).push(q); } for (const q of get(T + 0.1)) { const d = Math.min(...(a.get(`${q[0]}:${q[2]}`) || []).map((p) => Math.hypot(p[4] - q[4], p[6] - q[6])), 1e9); if (d > 4) gone.push([T, q[0], q[2], Math.round(q[4]), Math.round(q[6])]); else max = Math.max(max, d); } } ok('none jumps', max < 4.2 && gone.length < 60, [max, gone.length, gone.slice(0, 4)]);
+      // the electric engines (10: their pantograph up, 35: folded): up where there is a wire, folded where there is none
+      const wire = new Map(), know = new Set(), all = NAMES(), up = [0, 0], down = [0, 0], odd = []; for (const T of [0, 1100, 2300, 3500]) for (const q of get(T)) { if (q[3] !== 10 && q[3] !== 35) continue; if (w.groundAt(q[4], q[6], 1e4).h > q[5] + 3) continue; const a = Math.floor(q[4] / 400), b = Math.floor(q[6] / 400); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = `${a + i}_${b + j}`; if (know.has(k)) continue; know.add(k); for (const t of track(a + i, b + j, all, 'nyc', true)) for (let u = -t[4]; u <= t[4]; u += 5) wire.set(cell(t[0] + Math.sin(t[3]) * u, t[2] + Math.cos(t[3]) * u, 5), 1); }
+        let on = false; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) on ||= wire.has(cell(q[4] + i * 5, q[6] + j * 5, 5)); const n = q[3] === 10 ? up : down; n[on ? 1 : 0]++; if (on !== (q[3] === 10)) odd.push([T, q[0], q[3], Math.round(q[4]), Math.round(q[6])]); }
+      ok('an electric engine’s pantograph is up under a wire, folded where there is none', up[1] > 8 && down[0] > 2 && up[0] <= up[1] * 0.15 /* (a low bridge) */ && down[1] <= down[0] * 0.5 /* (another track's, close by) */, { up, down, odd: odd.slice(0, 12) });
       const s0 = get(P - 0.05), s1 = get(0.05), near = s0.filter((q) => s1.some((p) => p[0] === q[0] && p[2] === q[2] && Math.hypot(p[4] - q[4], p[6] - q[6]) < 4)).length; ok('nothing happens as the clock starts again', near > s0.length * 0.99 && Math.abs(s0.length - s1.length) < 60, [near, s0.length, s1.length]);
       // on the rails
       const names = NAMES(), G = new Map(), had = new Set(), off = [], high = []; let n = 0, still = 0; for (const T of [700, 2900]) for (const q of get(T)) {

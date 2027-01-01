@@ -11,7 +11,8 @@ The track is placed parts (kern/parts.h: panels of ties with their rails, 4.95 o
   when      every train of a route goes by one table, so many seconds after the one before; no two are ever in the same place
 The file (little-endian), read by kern/trains.h: u32 'TRN1', legs, period s; a leg (a route's way from one turn to the next): u8 kind, u8 back (its last car leads), u16 stops, u32 points, u32 seconds,
 u32 how often one comes s, u32 when the first does s, u32 where its front starts dm, i32 x, y, z cm of its first point; its stops (u32 dm along); its points, 5 m apart, each what it is more than the one
-before (i16 cm: all x, all y, all z); its table (u16 dm a second); then to a multiple of 4 bytes."""
+before (i16 cm: all x, all y, all z); its table (u16 dm a second); then to a multiple of 4 bytes.
+After the last leg: u32 'WIRE', and for each leg u32 from, u32 to, dm along it: where there is a wire over it (wires.py), so that what takes its current from it has its pantograph up there and folded elsewhere."""
 import argparse, collections, heapq, json, math, os, pickle, re
 import numpy as np
 from scipy.spatial import cKDTree
@@ -226,10 +227,21 @@ for go in range(150):
     if best is None or w > best[0]: best = (w, on)
 on = best[1]; print(len(ROUTES), 'routes,', len(on), 'run;', round(best[0] / worth.sum(), 3), 'of what they are worth; left out:', [(ROUTES[n]['kind'], ROUTES[n]['legs'][0]['name'], round(sum(l['L'].len for l in ROUTES[n]['legs']))) for n in range(len(ROUTES)) if n not in on])
 assert not any(clash(p, q, on[p], on[q]) for p in on for q in on if p < q)
-out, trains = [], 0
+out, trains, WIRES = [], 0, []
+def under():
+    """where the wires are (tools/bake/wires.py): points every 5 m"""
+    P, names = railways.placed(O.squares, lambda k: 'w' if k in ('wire_span', 'wire_plain') else None)
+    if 'w' not in P: sys.exit('no wires in the squares: run wires.py first')
+    W = P['w']; n = len(W); l = W[:, 4] * np.array([60. if names[int(k)] == 'wire_span' else 20. for k in W[:, 6]]); u = np.linspace(-.5, .5, 13); return cKDTree(np.stack([W[:, [0]] + np.sin(W[:, [3]]) * l[:, None] * u, W[:, [2]] + np.cos(W[:, [3]]) * l[:, None] * u], -1).reshape(-1, 2)), np.repeat(W[:, 1], 13)
+WIRE = under()
+def wire(L):
+    """from where to where a leg has a wire over it: its longest stretch, short gaps counted in (0, 0: none worth it)"""
+    u = np.arange(0, L.len, 10.); p = L.at(u); far, i = WIRE[0].query(p[:, [0, 2]]); on = np.flatnonzero((far < 3.2) & (abs(WIRE[1][i] - p[:, 1] - 5.2) < 1.6))
+    if not len(on): return 0., 0.
+    r = max(np.split(on, np.flatnonzero(np.diff(on) > 60) + 1), key=lambda r: r[-1] - r[0]); return (float(u[r[0]]), float(u[r[-1]])) if r[-1] - r[0] >= 40 else (0., 0.)
 for n in sorted(on):
     r = ROUTES[n]; total = sum(len(l['t']) for l in r['legs']); p = PERIOD * r['every']; trains += total / p
     for l in r['legs']:
-        out.append(railways.leg(KINDS.index(r['kind']), l['back'], l['L'], l['t'], l['stops'], p, on[n] + l['from']))
-print(len(out), 'legs,', round(trains), 'trains at once,', railways.write(O.out, out, PERIOD), 'bytes;', sum(len(l['stops']) for n in on for l in ROUTES[n]['legs']), 'stops')
+        WIRES.append(wire(l['L'])); out.append(railways.leg(KINDS.index(r['kind']), l['back'], l['L'], l['t'], l['stops'], p, on[n] + l['from']))
+print(len(out), 'legs,', round(trains), 'trains at once,', railways.write(O.out, out, PERIOD, WIRES), 'bytes;', sum(len(l['stops']) for n in on for l in ROUTES[n]['legs']), 'stops')
 if O.look: pickle.dump((ROUTES, on, X), open(O.look + '/routes.pkl', 'wb'))

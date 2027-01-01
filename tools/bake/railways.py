@@ -62,5 +62,8 @@ def leg(kind, back, L, t, stops, every, first):
     return struct.pack('<BBHIIIII', kind, back, len(stops), len(q), len(t), every, first % every, int(t[0])) + struct.pack('<3i', *map(int, q[0])) + struct.pack(f'<{len(stops)}I', *[int(x * 10) for x in stops]) + d.astype('<i2').tobytes(order='F') + dt.astype('<u2').tobytes()
 
 
-def write(out, legs, period):
-    b = struct.pack('<III', 0x314e5254, len(legs), period) + b''.join(o + bytes(-len(o) % 4) for o in legs); open(out, 'wb').write(gzip.compress(b, 9, mtime=0)); return os.path.getsize(out)
+def write(out, legs, period, wires=None):
+    """wires: (from, to) for each leg, m: where there is one over it"""
+    b = struct.pack('<III', 0x314e5254, len(legs), period) + b''.join(o + bytes(-len(o) % 4) for o in legs)
+    if wires is not None: b += struct.pack('<I', 0x45524957) + np.round(np.asarray(wires) * 10).astype('<u4').tobytes()
+    open(out, 'wb').write(gzip.compress(b, 9, mtime=0)); return os.path.getsize(out)
