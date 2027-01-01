@@ -3593,39 +3593,39 @@
    "source": "gfx/materials/tunnel_low.mat"
   },
   "veg_low": {
-   "bytes": 21794,
+   "bytes": 22604,
    "defines": {
     "SG_SHADOW": 0,
     "VEG_ROCK": 0
    },
-   "hash": "36effc3dd5269892f501c4efb8fb5ee650c6895d58d76ac870887aa289a46eba",
+   "hash": "2d7938f203a7e42d1953c97915a11db34f9f9ab8d662ae959d3c4057d184ae4f",
    "source": "gfx/materials/veg_low.mat"
   },
   "veg_low_rock": {
-   "bytes": 20243,
+   "bytes": 21049,
    "defines": {
     "SG_SHADOW": 0,
     "VEG_ROCK": 1
    },
-   "hash": "304eed13919e9c2e6c0fa71b977261413080be1b2f345d96e13409f181eecd71",
+   "hash": "28201c3c88996196453c85618fa5962259baf6c77e15f400fe8dc03123aaed9c",
    "source": "gfx/materials/veg_low.mat"
   },
   "veg_low_rock_sh": {
-   "bytes": 31973,
+   "bytes": 33017,
    "defines": {
     "SG_SHADOW": 1,
     "VEG_ROCK": 1
    },
-   "hash": "4554624c2c8cff5429fc69f703ec1176c4c216802ad2bbd352263a66f0e7461d",
+   "hash": "d308995806dfa668fe00fabb82d66f3683c91ba24f2453333b76ccb48802ba27",
    "source": "gfx/materials/veg_low.mat"
   },
   "veg_low_sh": {
-   "bytes": 34084,
+   "bytes": 35134,
    "defines": {
     "SG_SHADOW": 1,
     "VEG_ROCK": 0
    },
-   "hash": "19db9295e8b9ca1cca09fa5f6c53406df473521c4843b0661ce8fed2b656d23d",
+   "hash": "fa89802665a168fa35ff84ab83219e265cbd049401c9254004fac695532f92d1",
    "source": "gfx/materials/veg_low.mat"
   },
   "vehicle_lamp_low": {
