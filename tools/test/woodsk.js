@@ -62,7 +62,7 @@ export async function runCase(c) {
   const near = []; for (const x of [-250, -190, -100, 0, 30, 80, 140, 325, 400]) for (const z of [-905, -300, 0, 210, 880]) near.push([Math.floor(x / 16), Math.floor(z / 16)]);
   for (const [kind, P] of Object.entries(by)) for (const [x, z] of P) for (const d of kind === 'stunts' ? [-160, 0, 140] : [-24, 0, 24]) near.push([Math.floor((x + d) / 16), Math.floor((z + d / 2) / 16)]);
   { const [k] = pair(own, 3), b = []; let n = 0, paved = 0; for (let q = 0; q < 24 + near.length; q++) {
-      const [ci, cj] = q < 24 ? [-40 + q * 7, 30 - q * 5] : near[q - 24], cc = Array.from({ length: 12 }, (_, i) => 0.05 + ((q * 7 + i * 3) % 11) / 20), R = k.tufts(K, ci, cj, cc);
+      const [ci, cj] = q < 24 ? [-40 + q * 7, 30 - q * 5] : near[q - 24], cc = Array.from({ length: 75 }, (_, i) => 0.05 + ((q * 7 + i * 3) % 11) / 20), R = k.tufts(K, ci, cj, cc);
       for (const a of ['g', 'e', 'f']) { const A = R[a]; if (![...A].every(Number.isFinite)) b.push(`${ci}, ${cj} ${a}: not a number`); held(A, TUFT, 0); for (let u = 0; u < A.length; u += TUFT) paved += Math.abs(A[u] - w.runway.x) < w.runway.width / 2 - 1 && Math.abs(A[u + 2] - w.runway.z) < w.runway.len / 2 - 1 ? 1 : 0; n += A.length / TUFT; } }
     add('grass grows, none of it on the runway', !b.length && n > 100 && !paved, b[0] || `${Math.round(n)} tufts, ${paved} on the runway`); }
   add('nothing on the plazas, the stunt sites, the marina or in the rivers', !Object.keys(got).length && Object.values(by).some((P) => P.length), JSON.stringify(got)); undone(K);

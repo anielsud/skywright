@@ -37,6 +37,14 @@ static bool outOf(const Vehicle& A, double id, const i32* seats) {
   const Body* B = bodyOf(A, id); double span = 0; for (int k = 0; k < (int)B->n; k++) { const double* b = B->b[0] + k * 6; span = hi(span, hi(len(get(b)), len(get(b + 3)))); } const V3 s = Flight(const_cast<Vehicle&>(A)).at(V(A.P[from], c)); double top = -INF; for (int k = 0; k < A.np; k++) if (A.P[k].alive != 0 && A.P[k].wl > top) top = A.P[k].wl; return exitSpot(*B, s, roundAt(s.x, s.z, span + 3.5, 0), top);
 }
 
+// where to get out of a wreck: beside the biggest piece of it (play.h Lies), which is where the picture looks; on land or in the water, and some way off if there's nowhere right there
+static bool outOfWreck(const Play::Lies& L) {
+  Body B; B.x = L.x; B.q = L.q; B.n = 1; memcpy(B.b[0], L.box, sizeof L.box); const At sea = envGround(L.x.x, L.x.z, INF); const double top = sea.type == T_WATER ? sea.h : -INF, span = hi(len(get(L.box)), len(get(L.box + 3)));
+  const V3 s = {L.x.x, hi(L.x.y, top), L.x.z}; if (top == -INF && !(below(s.x, s.z, s.y).h > s.y - span - 3)) return false; /* (it is still in the air) */ if (exitSpot(B, s, roundAt(s.x, s.z, span + 3.5, 0), top)) return true;
+  for (double r = span + 4; r < 60; r *= 1.8) for (int k = 0; k < 8; k++) { const double x = s.x + fcos(k * (PI / 4)) * r, z = s.z + fsin(k * (PI / 4)) * r; const At g = envGround(x, z, INF); if (exitSpot(B, {x, g.h, z}, roundAt(x, z, span + 3.5, 0), g.type == T_WATER ? g.h : -INF)) return true; }
+  return false;
+}
+
 // ---- someone's figure (crew.js Crew): its bones where they lie, how big it is, how high its hips' rest is over its feet; and where its feet are, which way it faces. All as the page's root has them
 struct Figure {
   double folk, scale, lift, thigh, shin; V3* bones; V3 at; double turn; Qt* turns() const { return (Qt*)(bones + NBONE); }
@@ -192,7 +200,7 @@ struct Afoot {
     E.walk(w.F.x + V3{0, E.lift, 0}, w.F.head, up ? 1 : w.speed, 4.2 * clampd(E.in.dist, 0.5, 3) * E.back + 2, A.h.dead != 0 ? 0 : bodyOf(A, id));
   }
   // what can be done from here. While it's stopped, somewhere to get out is looked for four times a second, so that it's only offered when there's somewhere to step
-  void offers(const Vehicle& A, double id, double dt, bool foot, Street* S) {
+  void offers(const Vehicle& A, double id, double dt, bool foot, Street* S, const Play::Lies* lies) { // (lies: the wreck, if it is one that lies still)
     const Head& h = A.h; out.near_ = out.mend = out.how = out.far = 0; out.pick = -1; if (foot) {
       if (you->ride.on != 0) { out.near_ = you->ride.open != 0 ? 5 : 6; return; } out.how = you->down < 0 ? you->sky.how : 0; if (you->aloft()) return; out.far = h.dead != 0 || you->afloat() || !(len(V(h, x) - you->F.x) < 60);
       if (you->down >= 0) return; const V3 f = you->F.x; const double d = h.dead != 0 ? INF : reach(*bodyOf(A, id), f), own = h.drowned != 0 ? INF : d; out.near_ = own < AT_HAND;
@@ -207,7 +215,7 @@ struct Afoot {
       if (you->afloat() || d > AT_HAND || you->fixing > 0 || !you->facing(V(h, x))) return;
       bool hurt = in.dents != 0; for (int k = 0; k < A.np && !hurt; k++) hurt = A.P[k].alive == 0 || A.P[k].dmg > 0 || A.P[k].scorched != 0; out.mend = hurt; return;
     }
-    if (h.dead != 0 || !Flight(const_cast<Vehicle&>(A)).slow() || (h.onGround == 0 && h.isBoat == 0)) { out.spot = spotT = 0; return; } if ((spotT -= dt) <= 0) { spotT = 0.25; out.spot = outOf(A, id, seats); }
+    if (h.dead != 0 ? !lies : !Flight(const_cast<Vehicle&>(A)).slow() || (h.onGround == 0 && h.isBoat == 0)) { out.spot = spotT = 0; return; } if ((spotT -= dt) <= 0) { spotT = 0.25; out.spot = h.dead != 0 ? outOfWreck(*lies) : outOf(A, id, seats); }
   }
 };
 

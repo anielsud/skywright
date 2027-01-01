@@ -172,6 +172,7 @@ fragment {
         vec3 pave = P.rgb * materialParams.satWB.rgb * ((0.9 + 0.2 * h2) * (0.82 + 0.36 * smoothstep(0.02, 0.4, l)));
         vec3 park = mix(vec3(0.105, 0.085, 0.058), vec3(0.062, 0.092, 0.03), smoothstep(0.28, 0.5, P.a)) * materialParams.satWB.rgb;
         c = mix(c, park, (as_ < 0.5 ? 0.9 : 0.75) * (1.0 - bare)); c *= 0.4 + 1.2 * P.a;
+        float blades = 0.7 * (1.0 - bare) * (1.0 - smoothstep(50.0, 110.0, dist)); if (blades > 0.0) c *= mix(1.0, texture(materialParams_tGrit, p * 0.38).g * 4.0, blades); /* (the grass from above, near by: tools/roads/bake_land.py) */
         return mix(c, pave, bare * (1.0 - veg) * (1.0 - smoothstep(500.0, 900.0, dist)));
     }
 #else
@@ -276,12 +277,12 @@ fragment {
             float steep = smoothstep(0.24, 0.5, 1.0 - n.y), kx = smoothstep(0.35, 0.65, abs(n.x) / max(abs(n.x) + abs(n.z), 1e-3)); highp vec2 sx = wp.zy, sz = wp.xy; vec2 grass = vec2(1.0), rock = vec2(1.0);
             /* (read only where it shows: each read costs a phone's chip. g1, g2, r1: how much of the finer ones is left this far off) */
             highp float off = length(getWorldCameraPosition() - getWorldPosition()); float g1 = 1.0 - smoothstep(110.0, 170.0, off), g2 = 1.0 - smoothstep(420.0, 640.0, off), r1 = 1.0 - smoothstep(420.0, 640.0, off);
-            if (steep < 1.0) { if (g1 > 0.0) grass.x = mix(1.0, texture(materialParams_tGrit, wp.xz * 0.19).g * 4.0, g1); if (g2 > 0.0) grass.y = mix(1.0, texture(materialParams_tGrit, wp.zx * 0.041 + 0.37).g * 4.0, g2); }
+            if (steep < 1.0) { if (g1 > 0.0) grass.x = mix(1.0, texture(materialParams_tGrit, wp.xz * 0.38).g * 4.0, g1); if (g2 > 0.0) grass.y = mix(1.0, texture(materialParams_tGrit, wp.zx * 0.041 + 0.37, 2.5).g * 4.0, g2); }
             if (steep > 0.0) { vec2 z_ = vec2(0.25), x_ = vec2(0.25);
                 if (kx < 1.0) { if (r1 > 0.0) z_.x = texture(materialParams_tGrit, sz * 0.047).r; z_.y = texture(materialParams_tGrit, sz * 0.0083 + 0.21).b; }
                 if (kx > 0.0) { if (r1 > 0.0) x_.x = texture(materialParams_tGrit, sx * 0.047).r; x_.y = texture(materialParams_tGrit, sx * 0.0083 + 0.21).b; }
                 rock = mix(z_, x_, kx) * 4.0; rock.x = mix(1.0, rock.x, r1); }
-            c *= mix(mix(1.0, grass.x, 0.55) * mix(1.0, grass.y, 0.5), rock.x * mix(1.0, rock.y, 0.8), steep);
+            c *= mix(mix(1.0, grass.x, 0.7) * mix(1.0, grass.y, 0.5), rock.x * mix(1.0, rock.y, 0.8), steep);
         }
 #endif
 #if SQ_TOWN

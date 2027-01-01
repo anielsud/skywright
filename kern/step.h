@@ -68,7 +68,7 @@ struct Going {
     const Vehicle A = vehicleAt(d, n); const Head& h = A.h; Whole& R = W(); Afoot& K = *R.its<Afoot>(Whole::AFOOT); Play& P = *R.its<Play>(Whole::PLAY); if (j.what == Sortie::SPOT || j.what == Sortie::OUT) { FL.EN = {}; FL.EN.shapes = R.in.built != 0; }
     switch (j.what) {
       case Sortie::ACT: act((int)j.a, A); return true;
-      case Sortie::SPOT: { const bool any = shut == 0 && outOf(A, 0, K.seats); if (any) { spot = get(FL.O); way = FL.O[3]; } S->spotted(p_clock(), any); return true; }
+      case Sortie::SPOT: { Play::Lies lies; const bool any = shut == 0 && (h.dead != 0 ? P.lies(h, lies) && outOfWreck(lies) : outOf(A, 0, K.seats)); if (any) { spot = get(FL.O); way = FL.O[3]; } S->spotted(p_clock(), any); return true; }
       case Sortie::OUT: { m_step(SP_OUTS); if (K.you) K.you->place(spot.x, spot.z, way, spot.y + 1); was = (int)rig().mode == Eye::COCKPIT ? (double)Eye::CHASE : rig().mode; rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); C().setVehicle(Controls::WALK); S->B->tellText(border::Run::Tell::station, "", 0, 0, 0); S->stepped(true); return true; }
       case Sortie::IN_: m_step(SP_BACK); C().setVehicle((int)ctl); turned(rig().set((int)was, its<Berths>(SEATS), A)); rig().forget(Eye::LIVE); S->stepped(false); return true;
       case Sortie::BOARD: if (K.you && R.its<Street>(Whole::STREET)) { K.you->boards(K.train); rig().forget(Eye::WALKING); turned(Perch::TURN | Perch::NEAR); S->say("boarded"); S->noted("foot", "onto a train"); } return true;
