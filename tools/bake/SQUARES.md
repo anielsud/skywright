@@ -107,7 +107,7 @@ A railway's track is a placed part, 5.2 m of it at a time, laid along the line i
 Once an index has any `t`, no old lane that touches a square is driven, so squares without a road need no file. A road on a square the game makes itself has no stored ground to lie on, and that square's ground would have no road in it either: the converter stops and names the place (bake the ground again: a square with a road is stored).
 How many cars there are, how far out and which (`kern/cars.h` ABOUT, THICK, DRAWN_): as on the old roads, with no taxis or city buses. Nobody walks there: people are New York's (`src/crowd.js`, `kern/placeRest.h` crowd).
 **Its photograph near by** (`photo/<i>_<j>.avif`, `photo.json`; `tools/realworld/phototiles.py`): tiles of 1.2 km, 1024 px where the ground is rugged and 256 where not. The game holds those round the camera in one picture and goes over into the whole photograph at the edges (`src/nearPhoto.js`).
-In the Jungfrau sharp means where people live: 14 houses or more to a tile of 600 m (and all of the Lauterbrunnen valley).
+In the Jungfrau sharp means where people live: 14 houses or more to a tile of 600 m (and all of the Lauterbrunnen valley). Where nobody lives but the ground reaches 1,850 m (rock, snow, pasture) a tile is 512 px, packed harder (`phototiles.py` `MID`, `ALP`): about 10 MB for all of them.
 
 Only squares show it: the terrain has the wide photograph alone. So a place with tiles needs a square wherever one lies: `squares_index.mjs ... --as <the index> --photo <photo.json>` adds those that are missing, as squares of the rim, which the game makes of the terrain's own heights (569 in the Canyon; the Jungfrau has tiles, and so squares, over all of its map: `phototiles.py lauterbrunnen rest all`. What is shown grows only over tiles that are all there: one missing stops it).
 
@@ -121,7 +121,7 @@ footprints and writes the file. They stand with their chunk as light ones (a wal
 **Tall squares.** A square over 655 m from its lowest point to its highest is stored in height steps of 2 cm, up to 1,310 m (`kern/squares.h` `TALL`, a bit in the file; every other file is as it was). The cut makes its heights even, and those of its borders in the stored squares beside it.
 
 **The Jungfrau** (`lauterbrunnen`): about 5 minutes, 2 of them the cut; 2,121 stored squares, 23 of them tall.
-**After a new bake of its squares**, in this order: its rivers (below), `tools/realworld/laneclear.py` (walls that run on across a side road, #868; the Canyon has one too), `tools/realworld/verges.py` (kerbed pavements where hardly anybody lives become verges), the index with `--photo`.
+**After a new bake of its squares**, in this order: its rivers (below), `tools/realworld/roadlevel.py` (six junctions where two roads met at different heights, #891: its head says how; then laneclear at the same spots, with the lanes as they are now), `tools/realworld/laneclear.py` (walls that run on across a side road, #868; the Canyon has one too), `tools/realworld/verges.py` (kerbed pavements where hardly anybody lives become verges), the index with `--photo`.
 **Its rivers** lie in beds cut into those squares afterwards (`tools/realworld/rivers.py`, half a minute; its head says how): from swisstopo's 2 m heights, near and far alike, across borders, round what is built. After a new bake of the squares: that again. `osm.json` `beds` is their water (`kern/spill.h` bed), the suite `riverbeds` checks them.
 
 ## The land round New York

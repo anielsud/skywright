@@ -1755,19 +1755,19 @@
    "source": "gfx/materials/inst_std_low.mat"
   },
   "lamp_pts_low": {
-   "bytes": 10189,
+   "bytes": 8243,
    "defines": {
     "SG_HDR": 0
    },
-   "hash": "bf45fea68a93c1d3305b12f9398a536b192a5ea161c16fb5c52f95fcd2926323",
+   "hash": "e1c0635e4e0e7d99126fbfa07e92cef2a502e928de08c9296b50cbdbf6d6f2cc",
    "source": "gfx/materials/lamp_pts_low.mat"
   },
   "lamp_pts_low_hdr": {
-   "bytes": 10405,
+   "bytes": 8461,
    "defines": {
     "SG_HDR": 1
    },
-   "hash": "3b2e823416d85dadf653169c214d380ddb836b8b836346a230911a1b3986968a",
+   "hash": "54d88968eb0ed83d779dfb2b0eb6b2e8c3ea665acb357292c99fa4852b9328d7",
    "source": "gfx/materials/lamp_pts_low.mat"
   },
   "landing_beam_low": {
@@ -2089,13 +2089,13 @@
    "source": "gfx/materials/sign_low.mat"
   },
   "sky_low": {
-   "bytes": 14273,
+   "bytes": 14570,
    "defines": {
     "SG_HDR": 0,
     "SKY_MELT": 0,
     "SKY_SPACE": 0
    },
-   "hash": "b4b4d454e6a021951fa188a399f4c85b45d3df56c2a52ecad0f76ec492be7163",
+   "hash": "1b438437ead0d233bb2eb40a8492296fffa61d61a98bcd94e5b5895cd1879e2e",
    "source": "gfx/materials/sky_low.mat"
   },
   "sky_low_hdr": {
@@ -2105,27 +2105,27 @@
     "SKY_MELT": 0,
     "SKY_SPACE": 0
    },
-   "hash": "fc8623a615fbda40a77d2b5fd8a3360927573f494c53d0bdedb4505dc5891af5",
+   "hash": "5efaa1aa5bfdd5f4b629c5d39044f15f8d625fda95b89365be98c92e6f5b4bc7",
    "source": "gfx/materials/sky_low.mat"
   },
   "sky_low_melt": {
-   "bytes": 18481,
+   "bytes": 18778,
    "defines": {
     "SG_HDR": 0,
     "SKY_MELT": 1,
     "SKY_SPACE": 1
    },
-   "hash": "8b9c6eed106a70570d44452692f76cad7bd7316143af99e5e9f1867f1c7b772c",
+   "hash": "f2406861001aef29b79990e074f5123e5def422769ad32255ba90528a1b514cc",
    "source": "gfx/materials/sky_low.mat"
   },
   "sky_low_space": {
-   "bytes": 17703,
+   "bytes": 17997,
    "defines": {
     "SG_HDR": 0,
     "SKY_MELT": 0,
     "SKY_SPACE": 1
    },
-   "hash": "483a56c9638dbeaa75b149644d39bcd749f0176e2c61be82b2c34dfc76f73d43",
+   "hash": "49498dbac1f21b4038825aefd36781e7fc488d5649dd460ea1e2d3588e638d0b",
    "source": "gfx/materials/sky_low.mat"
   },
   "sky_lut": {
