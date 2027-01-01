@@ -32,11 +32,27 @@ struct Town { double x, z, size; i32 name, len; }; // (name: where in names)
 struct Lines { game::Row<double> d; game::Row<i32> end; void none() { d.n = end.n = 0; } void let() { hfree(d.p); hfree(end.p); } }; // (lists of numbers after each other, and where each ends)
 // every mapped building outside a city, and the piers, as osm.json has them: what kern/village.h builds them from (a World's towns read them here)
 struct Houses {
-  game::Row<i16> head; game::Row<u32> start; game::Row<i32> pts, pier; game::Row<double> wide, ends; // (head: a building's kind, heights, levels, roof ... times 100, six each; pts: its outline, x, z in tenths of a metre, from start[k] to start[k + 1]; pier: an area or a walk, its first point in ends, how many; wide: how wide a walk is)
-  void none() { head.n = start.n = pts.n = pier.n = wide.n = ends.n = 0; start.push(0); } int n() const { return start.n - 1; }
+  game::Row<i16> head; game::Row<u32> start; game::Row<i32> pts, pier; game::Row<double> wide, ends; game::Row<u32> near, whose; i32 gx, gz, gw, gh; // (near, whose, gx ..: by 100 m cells, which outlines reach into each: close) (head: a building's kind, heights, levels, roof ... times 100, six each; pts: its outline, x, z in tenths of a metre, from start[k] to start[k + 1]; pier: an area or a walk, its first point in ends, how many; wide: how wide a walk is)
+  void none() { head.n = start.n = pts.n = pier.n = wide.n = ends.n = near.n = whose.n = 0; start.push(0); } int n() const { return start.n - 1; }
   void house(Json& J) { int i = 0; J.arr([&] { if (i < 6) head.push((i16)(i32)jround(J.num() * 100)); else if (i == 6) J.arr([&] { pts.push((i32)jround(J.num() * 10)); }); else J.skip(); i++; }); if (i < 7 || pts.n & 1) J.fail(); start.push((u32)pts.n >> 1); }
   void walk(Json& J) { int i = 0, area = 0; double w = 0; const i32 a = ends.n; J.arr([&] { if (i == 0) { const char c = J.at(); area = c == 't' || c == 'f' ? J.yes() : J.num() != 0; } else if (i == 1) w = J.num(); else if (i == 2) J.arr([&] { ends.push(J.num()); }); else J.skip(); i++; }); if (i < 3 || (ends.n - a) & 1) { J.fail(); return; } const i32 v[3] = {area, a / 2, (ends.n - a) / 2}; for (i32 q : v) pier.push(q); wide.push(w); }
-  void let() { hfree(head.p); hfree(start.p); hfree(pts.p); hfree(pier.p); hfree(wide.p); hfree(ends.p); }
+  // is x, z in a house or less than r m (CLOSE at most) from one's outline? (the cells are made the first time it is asked: in the place's memory)
+  static constexpr int SIDE = 100; static constexpr double CLOSE = 5;
+  void sortOut() {
+    const int N = n(); i32 b[4] = {1 << 30, 1 << 30, -(1 << 30), -(1 << 30)}; const auto cells = [&](int k, i32* c) { if (start.p[k + 1] - start.p[k] < 3) return false; double x0 = INF, z0 = INF, x1 = -INF, z1 = -INF; for (u32 q = start.p[k]; q < start.p[k + 1]; q++) { const double x = pts.p[q * 2] / 10.0, z = pts.p[q * 2 + 1] / 10.0; x0 = lo(x0, x); x1 = hi(x1, x); z0 = lo(z0, z); z1 = hi(z1, z); } c[0] = (i32)fl((x0 - CLOSE) / SIDE); c[1] = (i32)fl((z0 - CLOSE) / SIDE); c[2] = (i32)fl((x1 + CLOSE) / SIDE); c[3] = (i32)fl((z1 + CLOSE) / SIDE); return true; };
+    i32 c[4]; for (int k = 0; k < N; k++) if (cells(k, c)) for (int q = 0; q < 2; q++) { b[q] = c[q] < b[q] ? c[q] : b[q]; b[q + 2] = c[q + 2] > b[q + 2] ? c[q + 2] : b[q + 2]; }
+    gx = b[0]; gz = b[1]; gw = b[2] < b[0] ? 0 : b[2] - b[0] + 1; gh = gw ? b[3] - b[1] + 1 : 0; near.n = whose.n = 0; for (int k = 0; k <= gw * gh; k++) near.push(0);
+    for (int k = 0; k < N; k++) if (cells(k, c)) for (int j = c[1]; j <= c[3]; j++) for (int i = c[0]; i <= c[2]; i++) near.p[(j - gz) * gw + i - gx + 1]++; for (int k = 0; k < gw * gh; k++) near.p[k + 1] += near.p[k]; const u32 m = near.p[gw * gh]; for (u32 k = 0; k < m; k++) whose.push(0);
+    for (int k = N; k--;) if (cells(k, c)) for (int j = c[1]; j <= c[3]; j++) for (int i = c[0]; i <= c[2]; i++) whose.p[--near.p[(j - gz) * gw + i - gx + 1]] = (u32)k; for (int k = 0; k < gw * gh; k++) near.p[k] = near.p[k + 1]; near.p[gw * gh] = m; /* (each cell's count ran down to where it begins) */
+  }
+  bool close(double x, double z, double r) const {
+    const int i = (int)fl(x / SIDE) - gx, j = (int)fl(z / SIDE) - gz; if (i < 0 || j < 0 || i >= gw || j >= gh) return false; const u32 c = (u32)(j * gw + i);
+    for (u32 e = near.p[c]; e < near.p[c + 1]; e++) { const u32 k = whose.p[e], s = start.p[k], m = start.p[k + 1] - s; bool in = false; for (u32 a = 0, b = m - 1; a < m; b = a++) {
+      const double ax = pts.p[(s + a) * 2] / 10.0, az = pts.p[(s + a) * 2 + 1] / 10.0, bx = pts.p[(s + b) * 2] / 10.0, bz = pts.p[(s + b) * 2 + 1] / 10.0, ex = bx - ax, ez = bz - az, l = ex * ex + ez * ez, t = l > 0 ? clampd(((x - ax) * ex + (z - az) * ez) / l, 0, 1) : 0, u = ax + ex * t - x, v = az + ez * t - z;
+      if (u * u + v * v < r * r) return true; if ((az > z) != (bz > z) && x < ex * (z - az) / ez + ax) in = !in; } if (in) return true; }
+    return false;
+  }
+  void let() { hfree(head.p); hfree(start.p); hfree(pts.p); hfree(pier.p); hfree(wide.p); hfree(ends.p); hfree(near.p); hfree(whose.p); }
 };
 struct PlaceData {
   enum { META, HI, FAR, COVER, OSM, GEO, FINE, FILES, PHOTO_HI = FILES, PHOTO_FAR };
