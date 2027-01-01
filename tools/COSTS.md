@@ -29,12 +29,13 @@ What was added to the game and what it takes of the tablet's frame rate, so that
 | the same | | from 75 m up | 80.5 -> 80.4 | |
 | Window glass whose panes hang each their own way (#874) | 1.595.0 | W 42 St | 48.1 -> 47.6 | `include/lean_env.glsl` leanEnvRefl |
 | the same | | close to a glass tower | 59.6 -> 57.7 | |
-| Trees of whole branches (#1013), one short reading each | 1.600.0 | Central Park, among the trees | 28.9 -> 26.3 | fewer boughs in the middle form: `whole()` in `tools/models/plants.mjs`; or its distance, `kern/flora.h` TIERS mid |
+| Trees of whole branches (#1013), one short reading each | 1.600.0 | Central Park, among the trees | 28.9 -> 26.3 (a poor view: inside a crown) | fewer boughs in the middle form: `whole()` in `tools/models/plants.mjs`; or its distance, `kern/flora.h` TIERS mid |
 | the same | | over Central Park | 27.5 -> 26.2 | |
 | the same | | three streets, an earlier version | 40.6 -> 36.9, 35.5 -> 34.9, 42.2 -> 40.3 | |
 | Blinds in brick and stone windows (#876) | 1.599.0 | not timed: released on the owner's word, the tablet was in use | a first version, which worked out each window's exact edges for every pixel, cost 35.0 -> 31.6 over brick blocks and was dropped; this one is a few sums and no read | `facade_lean.mat`, `blind` |
 | Grass in the ground's own colour, blades on the ground near by (#1032) | 1.605.0 | not timed: on the list in #1020 | one more picture read for each grass pixel near by, and one on open land and city grass; more leaves a patch | fewer strips a patch: `cover()` in `tools/models/plants.mjs`; or the reach, `kern/woods.h` `grass()` |
-| Grass as blades, tall meadows, wind (#1032) | 1.611.0 | not timed: on the list in #1020 | near by about 750 patches of 1,000 to 1,500 corners, those in view only, in place of 7 see-through strips each | `NEAR_` in `kern/trees.h` (Medium: lawns 10 m, long grass 15 m), or fewer blades in `tools/models/plants.mjs` |
+| Grass as blades, tall meadows, wind (#1032) | 1.611.0 | Central Park on foot: a lawn, a road through the woods, by the lake | 27.0 -> 23.4, 32.5 -> 29.0, 24.1 -> 21.9 (the app as put right in 1.614.0, against 1.610.0) | `NEAR_` in `kern/trees.h` (Medium: lawns 10 m, long grass 15 m), or fewer blades in `tools/models/plants.mjs` |
+| **Bought back**: trees out of view left out, grass with a program of its own, blades solid; and close trees with every twig a shape (#1020) | 2027-01-01 | the same three, over the park, First Avenue | 23.5 -> 29.6, 29.0 -> 34.8, 21.9 -> 24.6, 25.7 -> 27.1, 32.9 -> 35.0 | the close trees: `by` in `kern/trees.h` (14 m at Medium) |
 | Glow round the sun, and lamps that glow in their own colour (#874) | 2027-01-01 | towards the low sun | 34.6 -> 34.5 | nothing to buy back: sums in `sky_low.mat` and `lamp_pts_low.mat`, no draw and one picture read less |
 | the same | | a street with traffic, 22:00 | 36.2 -> 36.8 | |
 | the same | | a runway, 22:00 | 54.1 -> 54.0 | |
