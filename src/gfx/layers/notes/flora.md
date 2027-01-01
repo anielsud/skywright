@@ -36,6 +36,16 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
 - **Right by the camera (14 m; 20 m at High and Ultra) a tree is its `twigs` form** (#1020): each bough is some 15 twigs with sharp leaves, each folded along its stem and tipped its own way, where they are painted
   on the bough's sheet (`tools/flora/boughs.py` writes their places to `tools/flora/twigs.json`; run it, then bake the plants). 12,000 to 25,000 triangles, so only the few trees that near: `kern/grove.h` `closest`,
   looked for again every 4 m. The `near` form comes in over the last of it, in dots. Bark there is at its true size (`rindOn`).
+- **The other places' plants are made the same way (#1022)**: `tools/flora/needles.py` paints their branches (spruce, fir, larch, pine, juniper, birch, the islands' large leaves, sagebrush), a palm's leaf, birch bark and
+  the Canyon's low scrub; `boughs.py` puts them in the picture (2048 x 4096 since). In `tools/models/plants.mjs`: `conifer()` (`CONIFER`, whorls up a trunk), `dome()` (`DOME`: junipers, pinyons, rain trees), `bush()`, and `WHOLE`
+  for beech, birch, almond, mango and cottonwood. To try one: change its row, `bake.mjs plants`, look from 10 m, 40 m and across a valley. Worth knowing:
+  - Whorls spaced evenly up a spruce leave its tip a bare stick with a knob on it: `taper` sets them closer towards the top.
+  - The middle form picks its boughs by another share than the one they are turned by (the golden section), or a whole side goes missing. A tree under 14 m keeps more of them: it has few.
+  - A bough longer than 2.7 m is parted into three near by, or its leaves are twice their size.
+  - The close forms are stored in rounder numbers (`pack(g, true)`): 15.4 MB became 11.9, and nothing to see.
+  - Scrub and ferns on the ground have colours of their own (`grass()` in `kern/woods.h`); grass takes the ground's.
+- **Leaves are lit at their corners** (`veg_low.mat`): light is the picture's colour times a number, plus a little shine, so a pixel only multiplies; and a pixel that is air is thrown away before anything else is done. 10 to 15% more
+  frames in a wood on the tablet, the same picture.
 - **Bark is one grey photograph** (`rind`, mean 0.2 in linear light) times a colour at the corners. Before, a dark photograph times a dark colour gave trunks of 1% brightness: black.
 - **Every quality sends only the trees in view.** `models()` cuts them into blocks of up to 16 by which of 16 ways they are from the camera. Low and Medium had none until #1020: a tree behind you cost as much as one in front.
 - **What only the grass does is in the grass's own program** (`VEG_GRASS`): code no tree runs still costs every corner of every tree. The blades near by have a third (`VEG_BLADE`): solid, lit at their corners.

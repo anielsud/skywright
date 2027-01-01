@@ -75,11 +75,11 @@ export async function bakePlaces() {
 // each place's plants and the grass (plants.mjs), a piece a form of each place's: what one quality draws is a piece or two
 export async function bakePlants() {
   const { PLACES, cover, pack: corners, plantsOf } = await import('./plants.mjs'), H = { plants: {}, cover: {} }, F = filling(H), { put } = F;
-  const kept = (g) => { const { n, idx, box, ball, ...a } = corners(g), r = (x) => Math.round(x * 1e4) / 1e4; return { n, tris: idx.length / 3, idx: put(idx, 3, 'idx'), ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, put(v, v.length / n, k)])), ...(a.uv instanceof Float32Array ? { wide: 1 } : {}), box: box.map(r), ball: ball.map(r) }; };
+  const kept = (g, near) => { const { n, idx, box, ball, ...a } = corners(g, near), r = (x) => Math.round(x * 1e4) / 1e4; return { n, tris: idx.length / 3, idx: put(idx, 3, 'idx'), ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, put(v, v.length / n, k)])), ...(a.uv instanceof Float32Array ? { wide: 1 } : {}), box: box.map(r), ball: ball.map(r) }; };
   F.start(); for (const [k, g] of Object.entries(cover())) H.cover[k] = kept(g);
   for (const id of PLACES) {
     const L = plantsOf(id); H.plants[id] = L.map((P) => ({ ...P, forms: {} }));
-    for (const form of ['plain', 'lean', 'mid', '1', '2', '3', 'twigs']) { F.start(); L.forEach((P, i) => { if (P.forms[form]) H.plants[id][i].forms[form] = kept(P.forms[form]); }); }
+    for (const form of ['plain', 'lean', 'mid', '1', '2', '3', 'twigs']) { F.start(); L.forEach((P, i) => { if (P.forms[form]) H.plants[id][i].forms[form] = kept(P.forms[form], form > 0 || form === 'twigs'); }); }
   }
   return F.done();
 }

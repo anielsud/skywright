@@ -1,4 +1,4 @@
-"""Whole branches with their leaves at true size, painted into the lower third of the vegetation atlas (#1013).
+"""Whole branches with their leaves at true size, painted into the lower half of the vegetation atlas (#1013; needles.py: the other places', #1022).
 
     python3 tools/flora/boughs.py [--look OUT.png]
 
@@ -6,16 +6,19 @@ A bough lies along x: it leaves its limb at the left, its tip is at the right. S
 (tools/models/plants.mjs hangs them at that size). Everything else in the atlas is left as it is: build_atlas.py makes that. The rectangles are src/floraBiome.js REG's.
 """
 import io, json, math, os, subprocess, sys
-import turf  # (beside this file)
+import turf, needles  # (beside this file)
 import numpy as np
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_atlas import dilate_rgb
 
 OUT = 'assets/flora'
-REG = {'locust': (0, 2048, 512, 448), 'lobed': (512, 2048, 512, 512), 'oval': (1024, 2048, 512, 512), 'oak': (1536, 2048, 512, 512)}
-W, H = 2048, 3072
-TWIGS = {'locust': (1024, 2560), 'lobed': (1280, 2560), 'oval': (1536, 2560), 'oak': (1792, 2560)}  # (two a kind, one above the other, each 256 px and TWIG m: what stands by the camera is made of these, tools/models/plants.mjs twigs)
+REG = {'locust': (0, 2048, 512, 448), 'lobed': (512, 2048, 512, 512), 'oval': (1024, 2048, 512, 512), 'oak': (1536, 2048, 512, 512),
+       'spruce': (0, 3072, 512, 512), 'fir': (512, 3072, 512, 512), 'larch': (1024, 3072, 512, 512), 'pine': (1536, 3072, 512, 512), 'juniper': (0, 3584, 512, 512), 'birch': (512, 3584, 512, 512), 'tropic': (1024, 3584, 512, 512), 'sage': (1536, 3584, 512, 512)}
+W, H = 2048, 4096
+GONE = [(0, 0, 2048, 512), (1024, 512, 512, 512), (0, 1280, 1024, 256), (1024, 1024, 512, 512), (0, 1536, 1536, 512)]  # (the old trees' leaves and bark: nothing is made of them any more)
+TWIGS = {'locust': (1024, 2560), 'lobed': (1280, 2560), 'oval': (1536, 2560), 'oak': (1792, 2560),
+         **{k: (256 * n, 0) for n, k in enumerate(needles.SCALE)}}  # (two a kind, one above the other, each 256 px and TWIG m: what stands by the camera is made of these, tools/models/plants.mjs twigs)
 TWIG, EACH = .5, 15  # (m a side; how many to a bough)
 RIND = (1536, 1536)  # (448 px square: 1 m of bark)
 SS = 4  # (painted this much larger, then made small)
@@ -76,6 +79,7 @@ def frond(s, p, a, l, light):
 # a blade's outline from its stalk to its tip: (how far along, how far out to one side), shares of its length
 BLADE = {
     'lobed': [(.0, .02), (.05, .2), (-.02, .42), (.2, .36), (.32, .56), (.42, .34), (.56, .4), (.62, .16), (.8, .14), (1., 0)],  # plane, maple: five points
+    'tropic': [(.0, .02), (.12, .05), (.3, .14), (.55, .25), (.75, .28), (.9, .2), (.98, .08), (1., 0)],  # tropical almond: broadest towards its end
     'oval': [(.0, .04), (.05, .26), (.2, .39), (.42, .4), (.65, .29), (.85, .13), (1., 0)],  # linden, pear: a heart with a drawn out tip
     'oak': [(.0, .02), (.15, .1), (.2, .3), (.3, .32), (.34, .1), (.48, .1), (.52, .36), (.64, .34), (.66, .1), (.78, .09), (.84, .2), (.9, .08), (1., 0)],  # pin oak: narrow lobes, deep bays
 }
@@ -110,12 +114,14 @@ def broad(w, h, metres, seed, shape, size, base, many, twigs_=8):
     return s.im.resize((w, h), Image.LANCZOS)
 
 
-SCALE = {'locust': 2.7, 'lobed': 2.6, 'oval': 2.2, 'oak': 2.4}
-MADE = {'locust': locust, 'lobed': lambda w, h, m: broad(w, h, m, 11, 'lobed', .16, (104, 138, 52), 6), 'oval': lambda w, h, m: broad(w, h, m, 12, 'oval', .105, (100, 136, 54), 8), 'oak': lambda w, h, m: broad(w, h, m, 13, 'oak', .145, (96, 130, 50), 7)}
+SCALE = {'locust': 2.7, 'lobed': 2.6, 'oval': 2.2, 'oak': 2.4, **needles.SCALE}
+MADE = {'locust': locust, 'lobed': lambda w, h, m: broad(w, h, m, 11, 'lobed', .16, (104, 138, 52), 6), 'oval': lambda w, h, m: broad(w, h, m, 12, 'oval', .105, (100, 136, 54), 8), 'oak': lambda w, h, m: broad(w, h, m, 13, 'oak', .145, (96, 130, 50), 7),
+        'tropic': lambda w, h, m: broad(w, h, m, 24, 'tropic', .25, needles.GREEN['tropic'], 6, 6), **{k: (lambda w, h, m, k=k, n=n: needles.branch(sys.modules[__name__], k, w, h, m, 20 + n)) for n, k in enumerate(needles.SCALE) if k != 'tropic'}}
 
 
 def twig(kind, seed):
     """One leafy twig, leaves and all at true size, from the lower left corner to the upper right: its model is folded along it"""
+    if kind in needles.SCALE: return needles.twig(sys.modules[__name__], kind, seed)
     s = Paint(256, 256, TWIG, seed); R = s.R; far = .6 if kind == 'locust' else .7; at = lambda t, e: (TWIG * (.05 + t * far) - e * .7071, TWIG * (t * far - .45) + e * .7071); up = math.pi / 4; L = []
     if kind == 'locust':
         for a, b in zip(np.linspace(0, .8, 9), np.linspace(.1, .9, 9)): s.wood(at(a, 0), at(b, 0), .0035, .003, (84, 76, 52))
@@ -161,14 +167,18 @@ def tall(im, k): t = Image.new('RGBA', (W // k, H // k), (0, 0, 0, 0)); t.paste(
 
 def main():
     BASE = 'edbbc61cc'; at, small = (Image.open(io.BytesIO(subprocess.run(['git', 'show', f'{BASE}:{OUT}/foliage_{n}.webp'], capture_output=True, check=True).stdout)).convert('RGBA') for n in (2048, 1024))  # (always from the atlas as it was before these: packed again and again it would wear out)
-    at, small = tall(at, 1), tall(small, 2); sheet = Image.new('RGBA', (2048, 1024), (150, 165, 190, 255))
+    at, small = tall(at, 1), tall(small, 2); sheet = Image.new('RGBA', (2048, 2048), (150, 165, 190, 255))
+    for x, y, w, h in GONE: at.paste((0, 0, 0, 0), (x, y, x + w, y + h)); small.paste((0, 0, 0, 0), (x // 2, y // 2, (x + w) // 2, (y + h) // 2))
     for n, (k, (x, y, w, h)) in enumerate(REG.items()):
         im = MADE[k](w, h, SCALE[k]); a = np.asarray(im).copy(); print(k, 'covers', round(float((a[..., 3] > 127).mean()), 2)); at.paste(dilate_rgb(im), (x, y)); q = im.resize((w // 2, h // 2), Image.LANCZOS); small.paste(dilate_rgb(q), (x // 2, y // 2))
         sheet.alpha_composite(im.resize((w, h)), (x, y - 2048))
     layout(); im = rind(); at.paste(im, RIND); small.paste(im.resize((224, 224), Image.LANCZOS), (RIND[0] // 2, RIND[1] // 2)); sheet.alpha_composite(im, (0, 512))
     for k, (x, y) in TWIGS.items():
-        for n in (0, 1): im = twig(k, 31 + n); at.paste(dilate_rgb(im), (x, y + 256 * n)); small.paste(dilate_rgb(im.resize((128, 128), Image.LANCZOS)), (x // 2, (y + 256 * n) // 2)); sheet.alpha_composite(im, (x, y - 2048 + 256 * n))
-    for k, im in turf.pictures().items(): x, y, w, h = turf.REG[k]; im = Image.fromarray((im * 255 + .5).astype(np.uint8)); at.paste(im, (x, y)); small.paste(dilate_rgb(im.resize((w // 2, h // 2), Image.LANCZOS)), (x // 2, y // 2))  # (grass, flowers, ferns)
+        for n in (0, 1): im = twig(k, 31 + n); at.paste(dilate_rgb(im), (x, y + 256 * n)); small.paste(dilate_rgb(im.resize((128, 128), Image.LANCZOS)), (x // 2, (y + 256 * n) // 2)); y < 2048 or sheet.alpha_composite(im, (x, y - 2048 + 256 * n))
+    for im, x, y in ((needles.birch_bark(None), 1536, 1024), (needles.frond(sys.modules[__name__]), 0, 512), (needles.scrub(sys.modules[__name__]), 512, 1280)): at.paste(dilate_rgb(im), (x, y)); small.paste(dilate_rgb(im.resize((im.width // 2, im.height // 2), Image.LANCZOS)), (x // 2, y // 2))
+    for k, im in turf.pictures().items():
+        if k == 'flower': continue
+        x, y, w, h = turf.REG[k]; im = Image.fromarray((im * 255 + .5).astype(np.uint8)); at.paste(im, (x, y)); small.paste(dilate_rgb(im.resize((w // 2, h // 2), Image.LANCZOS)), (x // 2, y // 2))  # (grass, flowers, ferns)
     if '--look' in sys.argv: sheet.convert('RGB').save(sys.argv[sys.argv.index('--look') + 1])
     for size, im in ((2048, at), (1024, small)):
         png = f'{OUT}/.f{size}.png'; im.save(png); subprocess.run(['cwebp', '-quiet', '-q', '92', '-alpha_q', '100', '-exact', png, '-o', f'{OUT}/foliage_{size}.webp'], check=True); os.remove(png); print(size, os.path.getsize(f'{OUT}/foliage_{size}.webp'))

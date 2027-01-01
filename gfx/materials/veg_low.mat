@@ -82,7 +82,7 @@ vertex {
 #include "include/fog_vertex.glsl"
 #include "include/shade_in.glsl"
 #include "include/leaf_sun.glsl"
-#if VEG_BLADE
+#if !VEG_ROCK
 #include "include/light_lambert.glsl"
 #include "include/leaf_light.glsl"
 #endif
@@ -171,6 +171,17 @@ vertex {
             mediump vec3 dark, lit = leafLight(material.vCol.rgb, nW, normalize(cam - wp), G_SUNCOLOR * (1.0 - material.vFogB.w), materialParams.transl, dark), own = material.vCol.rgb * vec3(1.0, 0.86, 0.66) * material.vCol.w;
             material.vFogA = vec4(max(leafShown(lit + own) * fT + fI, vec3(0.0)), 0.0); material.vFogB = vec4(max(leafShown(dark + own) * fT + fI, vec3(0.0)), 0.0); }
 #endif
+#if !VEG_BLADE && !VEG_ROCK
+        { /* (leaves: lit here too. Their light is the picture's colour times a number, and a little shine: a pixel is left with that, and most of a wood's pixels are leaves) */
+            mediump vec3 dark, c = material.vCol.rgb, lit = leafLight(c, nW, normalize(cam - wp), G_SUNCOLOR * (1.0 - material.vFogB.w), materialParams.transl, dark), none, bare = leafLight(vec3(0.0), nW, normalize(cam - wp), G_SUNCOLOR * (1.0 - material.vFogB.w), materialParams.transl, none);
+#if VEG_GRASS
+            mediump vec3 own = c * vec3(1.0, 0.86, 0.66) * material.vCol.w; lit += own; dark += own;
+#endif
+#if SG_SHADOW && !VEG_GRASS
+            { mediump vec3 round_ = leafRound(c, nW, G_SUNCOLOR * (1.0 - material.vFogB.w)); lit += round_; dark += round_; } /* (#1033) */
+#endif
+            const mediump vec3 W3 = vec3(0.2126, 0.7152, 0.0722); material.vFogB.w = dot(bare, W3); material.vCol = vec4(dark - none, dot(none, W3)); material.vN.xyz = lit - bare; }
+#endif
         material.worldPosition = vec4(wpF, 1.0);
     }
 }
@@ -225,23 +236,21 @@ fragment {
         vec2 tuv = uv;
 #endif
         vec4 diffuseColor = texture(materialParams_map, tuv);
+#if VEG_ROCK
         diffuseColor.rgb *= variable_vCol.rgb;
+#endif
         { vec2 mt = uv * vec2(textureSize(materialParams_map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
           diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28; }
+#if !VEG_ROCK
+        if (diffuseColor.a < 0.5) discard; /* (the air between leaves: nothing more to do) */
+#else
         vec3 nGeo = normalize(variable_vN.xyz), N = nGeo;
-#if VEG_ROCK
         { mat3 tbn = getTangentFrame(wp, nGeo, uv);
           vec3 mapN = texture(materialParams_normalMap, tuv).xyz * 2.0 - 1.0;
           N = normalize(tbn * mapN); }
 #endif
 #if !VEG_ROCK
-        mediump vec3 shade, outgoing = leafLight(diffuseColor.rgb, N, V, G_SUNCOLOR * (1.0 - variable_vFogB.w), materialParams.transl, shade);
-#if SG_SHADOW && !VEG_GRASS
-        { mediump vec3 round_ = leafRound(diffuseColor.rgb, N, G_SUNCOLOR * (1.0 - variable_vFogB.w)); outgoing += round_; shade += round_; }
-#endif
-#if VEG_GRASS
-        { mediump vec3 own = diffuseColor.rgb * vec3(1.0, 0.86, 0.66) * variable_vCol.w; outgoing += own; shade += own; }
-#endif
+        mediump vec3 shade = diffuseColor.rgb * variable_vCol.rgb + variable_vCol.w, outgoing = diffuseColor.rgb * variable_vN.xyz + variable_vFogB.w; /* (lit at its corners) */
 #else
         /* three's standard lighting (light_standard.glsl's standardLight) with what the hills and buildings take of the sun (leaf_sun.glsl) */
         float roughnessFactor = materialParams.rough.x, metalnessFactor = materialParams.rough.y;

@@ -127,7 +127,7 @@ static void rim(const Env& e, double* d) {
   const double h = e.h, k = upTo(0.35, 0.55, e.s), k6 = upTo(0.35, 0.6, e.s), t = 0.4 + 0.6 * e.C, up = smooth(1500, 1700, h);
   d[0] = e.F * (0.3 + 0.7 * e.C) * 0.85 * smooth(1950, 2150, h) * upTo(0.3, 0.5, e.s); d[1] = (0.01 + e.F * 0.28 * t) * (smooth(1150, 1350, h) * upTo(2150, 2400, h)) * k;
   d[2] = (0.005 + e.F * 0.22 * t) * (up * upTo(2150, 2400, h)) * k; d[3] = e.F * 0.3 * (up * upTo(2250, 2450, h)) * k;
-  d[4] = (0.04 + 0.15 * e.F) * k6; d[5] = (0.03 + 0.1 * e.F) * k6; d[6] = 0.003 * smooth(1900, 2100, h); d[7] = 0.003 + 0.05 * smooth(0.3, 0.6, e.s);
+  d[4] = (0.04 + 0.15 * e.F) * k6; d[5] = (0.03 + 0.1 * e.F) * k6 + (0.36 + 0.24 * e.C) * upTo(1550, 1800, h) * upTo(0.45, 0.8, e.s); /* (below the rim: blackbrush all over the shelves and the slopes that hold soil, #892) */ d[6] = 0.003 * smooth(1900, 2100, h); d[7] = 0.003 + 0.05 * smooth(0.3, 0.6, e.s);
 }
 static void desert(const Env& e, double* d) {
   const double f = upTo(0.22, 0.38, e.s), k = upTo(0.3, 0.45, e.s), k2 = upTo(0.25, 0.4, e.s);
@@ -217,8 +217,9 @@ static void grass(int ci, int cj, const double* cc) {
     const double hx = gx * (HUES - 1), hz = gz * (HUES - 1); const int gi = (int)lo(hx, HUES - 2), gj = (int)lo(hz, HUES - 2); const double *c0 = cc + (gj * HUES + gi) * 3, *c1 = c0 + HUES * 3;
     for (int q = 0; q < 3; q++) { double a = c0[q], b = c1[q]; a += (c0[3 + q] - a) * (hx - gi); b += (c1[3 + q] - b) * (hx - gi); a += (b - a) * (hz - gj); a *= ms; c[q] = a + (WDS.straw[q] - a) * sa; }
     const bool fern = !dry && !city && F > 0.45 && u2 < 0.12 + 0.25 * F, /* (none in New York: a park's lawn has no ferns) */ wood = city && F > 0.2 && F < 0.6 && cl > 0.3, extra = !fern && !mown && (dry ? u2 < 0.3 : !city || lot || wood); /* (long grass: a meadow's, an empty lot's, in the thick places under a park's trees) */
-    if (!fern) for (double& v : c) v *= (city ? 0.66 : 0.72) / ART; /* (a patch is as light and as green as the ground it is on) */
-    if (fern) for (double& v : c) v = 0.8 + u * 0.4;
+    const bool bush = dry && extra; if (bush) { const double sage = u2 / 0.3, k = 0.78 + u * 0.4; c[0] = k * (1 - 0.06 * sage); c[1] = k * (0.96 + 0.1 * sage); c[2] = k * (0.84 + 0.4 * sage); } /* (the Canyon's bushes have colours of their own, blackbrush to sagebrush, not the red ground's) */
+    else if (!fern) for (double& v : c) v *= (city ? 0.66 : 0.72) / ART; /* (a patch is as light and as green as the ground it is on) */
+    if (fern) for (double& v : c) v = 0.42 + u * 0.28; /* (they stand in the trees' shade: lighter, they shone) */
     /* (how wide, how tall: a lawn's a hand high, longer where nobody mows: under a park's trees, in a meadow's thick places) */
     const double wild = smooth(0.1, 0.55, cl), k = fern ? 0.55 + u * 0.45 : dry ? (extra ? 0.6 + u * 0.8 : 0.45 + u * 0.35) : extra ? 1.6 + u * 0.4 : 1.25 + u * 0.4, a = u2 * 40, cs = fcos(a) * k, sn = fsin(a) * k; Tufts& b = B[fern ? 2 : extra ? 1 : 0];
     const double tall = (0.8 + fx * 0.4) * (fern ? k * 0.85 : dry ? (extra ? k : 0.42) : !extra ? (city && !mown ? 0.11 : 0.08) : lot ? 0.5 + 0.4 * wild : wood ? 0.3 + 0.2 * wild : alps ? 0.5 + 0.25 * wild : 0.38 + 0.4 * wild), far = hi(k, tall) + 0.3; float* m = b.r.add(12);
