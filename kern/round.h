@@ -70,6 +70,7 @@ struct Whole {
     { /* the lamps on it: as on the paving under it, less the higher it is; in eighths (a change of them has every instance sent again) */
       const bool walks = (int)in.mode == Eye::WALK; const V3 p = walks ? cam : V(h, x); /* (on foot: on you, and what stands about there) */ double k = 0; if (!dead || walks) { const At g = groundAt(p.x, p.z, p.y + 1); const double up = p.y - g.h; if (up < 16 && (g.type == T_RUNWAY || raceway::about(p))) k = clampd((16 - up) / 12, 0, 1); }
       lampsOn += (k - lampsOn) * (in.moved > 0 ? 1 - fexp(-6 * in.moved) : 1); UNDER_LAMPS = (float)(fl(lampsOn * 8 + 0.5) / 8); }
+    { const V3 p = V(h, x); PRESSED[0] = (float)p.x; PRESSED[1] = (float)p.y; PRESSED[2] = (float)p.z; PRESSED[3] = dead ? 0 : h.isCar != 0 ? 2.1f : 2.5f; } /* (the grass lies flat round it, or it would stand up through its floor) */
     out.told = its<Weather>(WEATHER)->frame(in.dt, in.t, cam, vel); out.own = 0; if (Nav* N = its<Nav>(NAV)) out.own = N->fly(A, in.dt, in.lamps, in.fog);
     plOver(&P, in.over != 0 || (R && R->done != 0) || (L && L->done != 0)); P.ear = {cam, vel, in.inside, in.dt}; P.listen(A); if (Caller* C = its<Caller>(CALLER)) { C->nSaid = 0; C->can = (int)in.can; for (int i = 0; i < nDown && !dead; i++) C->landing(down[i]); C->frame(h, in.dt); } nDown = 0;
     if (Displays* L = its<Displays>(LIVE); L && in.inside != 0 && !dead) L->frame(A, in.dt, B && B->felt ? &B->f : 0, P.heard.wheelV, its<Movers>(MOVERS));

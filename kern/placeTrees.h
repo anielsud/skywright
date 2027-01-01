@@ -2,7 +2,7 @@
 // (grove.h, flora.h), what each cell reads of the place (woods.h: the species, the towns, the mapped forests, the road points, where nothing grows), a city's street trees and the far canopy once their files
 // are in (lateAsk). src/flora.js holds it for the page; its drawing takes it as it is (vgGreens: setup.h greens).
 //   assets/models/plants.bin.gz  (tools/models/bake.mjs) in pieces: 'SKP2', u32 header length, JSON { plants: { place: [{ at: its group in GROUPS, v: which of it, age, H, R, sway, rock, small, hit, forms: { plain, lean, 1, 2, 3, mid } }] },
-//                                cover: { grass, flower, scrub, fern }, arrays: [byte offset, numbers, kind, bytes] }; a form (Shoot): { n: corners, tris, idx, pos, uv, nor, col, wind: arrays by number, wide, box, ball }. Arrays as unpack.h has them
+//                                cover: { grass, flower, scrub, fern, lawnNear, meadowNear }, arrays: [byte offset, numbers, kind, bytes] }; a form (Shoot): { n: corners, tris, idx, pos, uv, nor, col, wind: arrays by number, wide, box, ball }. Arrays as unpack.h has them
 #pragma once
 #include "placeStand.h"
 #include "placeSoil.h"
@@ -29,7 +29,7 @@ struct Shoot { i32 n, tris, a[ARRAYS]; bool wide, on; double box[6], ball[4]; };
 struct Plant { char place[16]; i32 at, v; double H, R, sway; char age; bool rock, small, hit; Shoot form[6]; }; // (its forms: the plain one, a leaner one for far off, what stands by the camera at Medium, High, Ultra, then the middle one, on past the plain)
 struct Arr { u32 at; i32 n, kind, len; };
 struct PlantFile {
-  Packed f; u32 base = 0; bool on = false, failed = false; Row<Plant> P = {}; Row<Arr> A = {}; Shoot cover[4] = {}; const char* why = "assets/models/plants.bin.gz is not here yet"; // (cover: grass, flower, scrub, fern)
+  Packed f; u32 base = 0; bool on = false, failed = false; Row<Plant> P = {}; Row<Arr> A = {}; Shoot cover[6] = {}; const char* why = "assets/models/plants.bin.gz is not here yet"; // (cover: short grass, long grass, scrub, fern; then both grasses as shapes, near by)
   static bool truth(::Json& J) { const char c = J.at(); return c == 't' || c == 'f' ? J.yes() : J.num() != 0; }
   static void formOf(::Json& J, Shoot& o) {
     static const char* const N[ARRAYS] = {"idx", "pos", "uv", "nor", "col", "wind"}; o = {}; o.on = true;
@@ -43,7 +43,7 @@ struct PlantFile {
     const u32 len = Packed::word(f.out + 4); base = 8 + len; if (len > f.size - 8 || !f.need(0, base)) return no("assets/models/plants.bin.gz: cut short"); int grows = 0;
     ::Json J(f.out + 8, len); J.obj([&](::Json::Str k) {
       if (k.is("arrays")) J.arr([&] { double v[4] = {0, 0, 0, 0}; some(J, v, 4); A.push({(u32)v[0], (i32)v[1], (i32)v[2], (i32)v[3]}); });
-      else if (k.is("cover")) J.obj([&](::Json::Str g) { const int q = g.is("grass") ? 0 : g.is("flower") ? 1 : g.is("scrub") ? 2 : g.is("fern") ? 3 : -1; if (q < 0) J.skip(); else { formOf(J, cover[q]); grows |= 1 << q; } });
+      else if (k.is("cover")) J.obj([&](::Json::Str g) { const int q = g.is("grass") ? 0 : g.is("flower") ? 1 : g.is("scrub") ? 2 : g.is("fern") ? 3 : g.is("lawnNear") ? 4 : g.is("meadowNear") ? 5 : -1; if (q < 0) J.skip(); else { formOf(J, cover[q]); grows |= 1 << q; } });
       else if (k.is("plants")) J.obj([&](::Json::Str place) { J.arr([&] {
         Plant p; memset((void*)&p, 0, sizeof p); p.age = 'm'; for (u32 i = 0; i < place.n && i < 15; i++) p.place[i] = (char)place.p[i];
         J.obj([&](::Json::Str a) {
@@ -52,7 +52,7 @@ struct PlantFile {
           else if (a.is("forms")) J.obj([&](::Json::Str g) { const int q = g.is("plain") ? PLAIN : g.is("lean") ? LEAN : g.is("1") ? 2 : g.is("2") ? 3 : g.is("3") ? 4 : g.is("mid") ? HALFWAY : -1; if (q < 0) J.skip(); else formOf(J, p.form[q]); }); else J.skip(); });
         P.push(p); }); });
       else J.skip(); });
-    bool ok = J.done() && grows == 15 && P.n; for (int k = 0; k < A.n && ok; k++) ok = A.p[k].len >= 0 && A.p[k].n >= 0 && A.p[k].kind >= 0 && A.p[k].kind <= 5 && (u64)base + A.p[k].at + (u32)A.p[k].len <= f.size; for (int k = 0; k < P.n && ok; k++) { ok = P.p[k].form[PLAIN].on; for (const Shoot& o : P.p[k].form) ok = ok && whole(o); } for (const Shoot& o : cover) ok = ok && whole(o);
+    bool ok = J.done() && grows == 63 && P.n; for (int k = 0; k < A.n && ok; k++) ok = A.p[k].len >= 0 && A.p[k].n >= 0 && A.p[k].kind >= 0 && A.p[k].kind <= 5 && (u64)base + A.p[k].at + (u32)A.p[k].len <= f.size; for (int k = 0; k < P.n && ok; k++) { ok = P.p[k].form[PLAIN].on; for (const Shoot& o : P.p[k].form) ok = ok && whole(o); } for (const Shoot& o : cover) ok = ok && whole(o);
     if (!ok) return no("assets/models/plants.bin.gz: its header is broken (tools/models/bake.mjs)"); why = ""; return on = true;
   }
   // array k put together, in the arena; 0: the file is broken there
@@ -155,7 +155,7 @@ EX(vgGreens) const double* vgGreens(game::Growth* g, int most) {
   using namespace game; using namespace plants; const Growing& W = g->of; const auto& P = Growth::LOOKS_[W.tier]; const int across = g->gx > g->gy ? g->gx : g->gy, side = most < 8192 ? most : 8192; int cs = P.cs; while (across * P.oct * cs > side && cs > 32) cs /= 2;
   const Shoot* L[150]; int n = 0; const auto no = [&](const Shoot& f) { for (int k = 0; k < n; k++) if (L[k] == &f) return k; L[n] = &f; return n++; }; const bool detail = flora::TIERS[W.tier].near != 0; grove::Plant* p = anew<grove::Plant>(W.n);
   for (int k = 0; k < W.n; k++) { const Plant& q = *W.P[k]; const double* b = W.near(k).ball; p[k] = {(float)b[0], (float)b[1], (float)b[2], (float)(b[3] * 1.02), (float)q.sway, q.rock, !q.rock && !q.small, (u32)no(W.far(k)), detail ? (u32)no(W.near(k)) : 0, q.form[HALFWAY].on ? (u32)no(q.form[HALFWAY]) + 1 : 0}; }
-  Greens* o = anew<Greens>(1); const Shoot* const cover[3] = {file().cover, file().cover + (g->desert ? 2 : 1), file().cover + 3}; for (int k = 0; k < 3; k++) o->grass[k] = g->L ? no(*cover[k]) : -1;
+  Greens* o = anew<Greens>(1); const Shoot* const cover[3] = {file().cover + (g->desert ? 1 : 0), file().cover + (g->desert ? 2 : 1), file().cover + 3}; for (int k = 0; k < 3; k++) { o->grass[k] = g->L ? no(*cover[k]) : -1; if (k < 2) o->blades[k] = !g->L || (k && g->desert) ? -1 : no(file().cover[g->desert ? 5 : 4 + k]); }
   PlantForm* F = anew<PlantForm>(n); for (int k = 0; k < n; k++) if (!file().lie(*L[k], F[k])) return 0;
   const double v[13] = {(double)(uptr)g->G, (double)(uptr)g->L, (double)W.n, W.tier >= 2 ? 1.0 : 0.0, detail ? 1.0 : 0.0, (double)g->gx, (double)g->gy, (double)P.oct, (double)cs, g->band, (double)n, (double)(uptr)F, (double)(uptr)p}; memcpy((void*)o, v, sizeof v); return (const double*)o;
 }

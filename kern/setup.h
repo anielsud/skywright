@@ -71,7 +71,7 @@ EX(holdNew) Hold* holdNew(Stage* S, int layer, int more) { S->begin(); int f[MOS
 EX(holdLet) void holdLet(Stage* S, Hold* h) { S->begin(); S->letAll(h); }
 // the trees as the page has them: what they are drawn from (grove.h; no grass: 0), their numbers, how many forms there are, then where the forms and the plants are; which form is each of the grass's (-1: none)
 struct PlantForm { double corners, indices, pos, uv, nor, col, wind, idx, wide, box[6]; }; // (a plant's form, assets/models/plants.bin.gz: src/plantModels.js; wide: its uv as f32; its box: low corner, high corner)
-struct Greens { double grove, lawn, plants, rich, detail, gx, gy, oct, cell, band, forms, form, plant, grass[3]; };
+struct Greens { double grove, lawn, plants, rich, detail, gx, gy, oct, cell, band, forms, form, plant, grass[3], blades[2]; }; /* (blades: the two grasses as shapes, near by) */
 static grove::Trees* greens(Stage* S, const Greens& g) {
   static const Attr A[2][5] = {{{POSITION, 0, F32 | 2, 0, 0, 12}, {UV0, 1, U16 | 1, NORM, 0, 4}, {CUSTOM0, 2, I8 | 3, NORM, 0, 4}, {CUSTOM0 + 1, 3, F16 | 3, 0, 0, 8}, {CUSTOM0 + 2, 4, U8 | 3, NORM, 0, 4}}, {{POSITION, 0, F32 | 2, 0, 0, 12}, {UV0, 1, F32 | 1, 0, 0, 8}, {CUSTOM0, 2, I8 | 3, NORM, 0, 4}, {CUSTOM0 + 1, 3, F16 | 3, 0, 0, 8}, {CUSTOM0 + 2, 4, U8 | 3, NORM, 0, 4}}};
   const i32 n[7] = {(i32)g.plants, (i32)g.rich, (i32)g.detail, (i32)g.gx, (i32)g.gy, (i32)g.oct, (i32)g.cell}; grove::Plant* P = (grove::Plant*)(uptr)g.plant; grove::Trees* t = grove::treesNew((grove::Grove*)(uptr)g.grove, (grove::Lawn*)(uptr)g.lawn, n, P, g.band); t->age = PEN.age;
@@ -79,7 +79,7 @@ static grove::Trees* greens(Stage* S, const Greens& g) {
     const PlantForm& f = ((const PlantForm*)(uptr)g.form)[k]; const bool w = f.wide != 0; const u32 c = (u32)f.corners; auto at = [](double p) { return (const void*)(uptr)p; }; const Buf B[5] = {{at(f.pos), c * 12}, {at(f.uv), c * (w ? 8 : 4)}, {at(f.nor), c * 4}, {at(f.col), c * 8}, {at(f.wind), c * 4}};
     Box b; for (int q = 0; q < 3; q++) { b.c[q] = (float)((f.box[q] + f.box[q + 3]) / 2); b.h[q] = (float)((f.box[q + 3] - f.box[q]) / 2); } id[k] = t->mesh((int)c, A[w], 5, B, 5, at(f.idx), (int)f.indices, b);
   }
-  for (int k = 0; k < t->nP; k++) { t->P[k].far = id[t->P[k].far]; t->P[k].near = t->detail ? id[t->P[k].near] : 0; if (t->P[k].mid) t->P[k].mid = id[t->P[k].mid - 1]; } for (int k = 0; k < 3; k++) t->patch[k].mesh = g.grass[k] < 0 ? 0 : id[(int)g.grass[k]];
+  for (int k = 0; k < t->nP; k++) { t->P[k].far = id[t->P[k].far]; t->P[k].near = t->detail ? id[t->P[k].near] : 0; if (t->P[k].mid) t->P[k].mid = id[t->P[k].mid - 1]; } for (int k = 0; k < 3; k++) t->patch[k].mesh = g.grass[k] < 0 ? 0 : id[(int)g.grass[k]]; for (int k = 0; k < 2; k++) t->blades[k] = g.blades[k] < 0 ? 0 : id[(int)g.blades[k]];
   u8* w = anew<u8>(4); memset(w, 255, 4); t->texels(t->pic[grove::BLANK] = t->texture(1, 1, RGBA8), 1, 1, w, 4); t->coverMat = S->k[(int)S->in.tier == quality::MEDIUM ? (int)mat::veg_low : S->twin(mat::veg_low)].id; return t;
 }
 

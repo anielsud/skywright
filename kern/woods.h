@@ -198,6 +198,7 @@ static void cell(int ci, int cj, int level, bool only, double dist, const double
 // ---- 16 m of grass: tufts, flowers (or scrub, in a desert) and ferns, each as the renderer's record (place, height, its turn's cos and sin by its width, colour), and a box a kind. cc: the ground's colour, HUES
 // by HUES over it
 struct Tufts { Vec<float> r; float box[6]; } static B[3];
+static const int LONG = 3; // (coverAt: grass nobody mows: New York's empty lots, tools/bake/emptylots.py)
 static const int MOWN = 2; // (coverAt: grass kept short, with no flowers in it: beside the race circuit, tools/bake/racetrack.py clear)
 static const int HUES = 5; // (the ground's colour is given at this many places along a cell's side: every 4 m)
 static const double SPREAD = 0.8, ART = 0.4; // (m: how far a patch reaches out over what is beside it; how light its picture is on average: tools/flora/turf.py MEAN)
@@ -205,23 +206,23 @@ static void grass(int ci, int cj, const double* cc) {
   const double CS = 16, x0 = ci * CS, z0 = cj * CS, wl = WDS.wl; const u32 seed = hash2(ci, cj, 977); const Noise& N = *WDS.noise; const bool dry = WDS.desert, city = WDS.parks, alps = WDS.biome == 1, /* (the mountains' meadows are mown and grazed: short, and the ground's own green) */ road = P.ni && P.start[P.ni * P.nj], field = ab(x0 - 140) < 800 && ab(z0) < 1500; const double F = forestAt(x0 + CS / 2, z0 + CS / 2); for (Tufts& b : B) { b = {}; for (int q = 0; q < 3; q++) { b.box[q] = 1e30f; b.box[q + 3] = -1e30f; } }
   for (int i = 0, n = (int)jround(CS * CS * WDS.per * (dry ? 0.5 : 1)); i < n; i++) {
     const u32 at = i * 4; const double fx = rndAt(seed, at), fz = rndAt(seed, at + 1), u = rndAt(seed, at + 2), x = x0 + fx * CS, z = z0 + fz * CS, cl = N.n2(x / 7.3 + 3, z / 7.3) * 0.6 + N.n2(x / 2.1, z / 2.1) * 0.4; // (dense patches and thin bits)
-    if (u < smooth(0.1, -0.6, cl) * (city ? 0.15 : alps ? 0.3 : 0.6)) continue;
+    if (u < smooth(0.1, -0.6, cl) * (alps ? 0.04 : city ? 0.15 : 0.4)) continue;
     const double h = heightAt(x, z); if (h < wl + 0.6 || h > WDS.gSnow + 40) continue;
     const double sx = heightAt(x + 3, z) - h, sz = heightAt(x, z + 3) - h; if (1 - 3 / hyp3(sx, 3, sz) > 0.42) continue;
     if ((road && (!MAP.on || squares::oldNet(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && !MAPD.real && pavingAt((float)x, (float)z)) || (MAPD.real && keptClear(x, z, 0))) continue; /* (a real airport's grass is mown) */
     if (MAP.on && squares::here(x, z) && (paved(surfAt(x, z)) || paved(surfAt(x + SPREAD, z)) || paved(surfAt(x - SPREAD, z)) || paved(surfAt(x, z + SPREAD)) || paved(surfAt(x, z - SPREAD)))) continue; // (the new ground's roads and walks aren't where the old ones are)
-    const bool mown = coverAt(x + (u - 0.5) * 9, z + (fx - 0.5) * 9) == MOWN;
+    const int land = coverAt(x + (u - 0.5) * 9, z + (fx - 0.5) * 9); const bool mown = land == MOWN || (field && ab(x - 80) < 330 && ab(z) < 1000), /* (inside the airfield's fence, about) */ lot = city && land == LONG;
     const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : alps ? 0.1 * u2 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.85 + u * 0.3; double c[3];
     const double gx = fx * (HUES - 1), gz = fz * (HUES - 1); const int gi = (int)lo(gx, HUES - 2), gj = (int)lo(gz, HUES - 2); const double *c0 = cc + (gj * HUES + gi) * 3, *c1 = c0 + HUES * 3;
     for (int q = 0; q < 3; q++) { double a = c0[q], b = c1[q]; a += (c0[3 + q] - a) * (gx - gi); b += (c1[3 + q] - b) * (gx - gi); a += (b - a) * (gz - gj); a *= ms; c[q] = a + (WDS.straw[q] - a) * sa; }
-    const bool fern = !dry && F > 0.45 && u2 < (0.12 + 0.25 * F) * (city ? 0.12 : 1), extra = !fern && !mown && (dry ? u2 < 0.3 : F < 0.5 && u2 < (city ? 0.3 : 1) * (0.05 + 0.12 * smooth(0.35, 0.7, N.n2(x / 40, z / 40 + 9))));
-    if (extra && !dry) for (double& v : c) v += (0.85 - v) * 0.85; else if (!fern) for (double& v : c) v *= (city ? 0.44 : 0.72) / ART; /* (a patch is as light and as green as the ground it is on) */
+    const bool fern = !dry && F > 0.45 && u2 < (0.12 + 0.25 * F) * (city ? 0.12 : 1), wood = city && F > 0.2 && F < 0.6 && cl > 0.3, extra = !fern && !mown && (dry ? u2 < 0.3 : !city || lot || wood); /* (long grass: a meadow's, an empty lot's, in the thick places under a park's trees) */
+    if (!fern) for (double& v : c) v *= (city ? 0.66 : 0.72) / ART; /* (a patch is as light and as green as the ground it is on) */
     if (fern) for (double& v : c) v = 0.8 + u * 0.4;
     /* (how wide, how tall: a lawn's a hand high, longer where nobody mows: under a park's trees, in a meadow's thick places) */
-    const double wild = smooth(0.1, 0.55, cl), k = fern ? 0.55 + u * 0.45 : dry ? (extra ? 0.6 + u * 0.8 : 0.45 + u * 0.35) : 1.25 + u * 0.4, a = u2 * 40, cs = fcos(a) * k, sn = fsin(a) * k; Tufts& b = B[fern ? 2 : extra ? 1 : 0];
-    const double tall = (0.8 + fx * 0.4) * (fern ? k * 0.85 : dry ? (extra ? k : 0.42) : extra ? (alps ? 0.42 : city ? 0.34 : 0.6) : mown ? 0.14 : city ? 0.17 + 0.4 * wild * smooth(0.2, 0.6, F) : alps ? 0.2 + 0.16 * wild : 0.3 + 0.45 * wild), far = hi(k, tall) + 0.3; float* m = b.r.add(12);
+    const double wild = smooth(0.1, 0.55, cl), k = fern ? 0.55 + u * 0.45 : dry ? (extra ? 0.6 + u * 0.8 : 0.45 + u * 0.35) : extra ? 1.6 + u * 0.4 : 1.25 + u * 0.4, a = u2 * 40, cs = fcos(a) * k, sn = fsin(a) * k; Tufts& b = B[fern ? 2 : extra ? 1 : 0];
+    const double tall = (0.8 + fx * 0.4) * (fern ? k * 0.85 : dry ? (extra ? k : 0.42) : !extra ? (city && !mown ? 0.11 : 0.08) : lot ? 0.5 + 0.4 * wild : wood ? 0.3 + 0.2 * wild : alps ? 0.5 + 0.25 * wild : 0.38 + 0.4 * wild), far = hi(k, tall) + 0.3; float* m = b.r.add(12);
     const auto lie = [](double s) { return fl(lo(hi(s / 9 + 0.5, 0), 1) * 255 + 0.5); }; /* (its slope each way, in 255ths of 3: the shader lays it along the ground) */
-    const double v[12] = {x, h - 0.02, z, tall, cs, sn, c[0], c[1], c[2], -(1 + lie(sx) * 256 + lie(sz) + (extra || fern ? 65536 : 0)), mown ? 0.6 : 0, -lo(1, 0.3 + 1.1 * tall)}, lo_[3] = {far, 0.3 + k, far}; for (int q = 0; q < 12; q++) m[q] = v[q]; for (int q = 0; q < 3; q++) { const float a = v[q] - lo_[q], e = v[q] + far; if (a < b.box[q]) b.box[q] = a; if (e > b.box[q + 3]) b.box[q + 3] = e; }
+    const double v[12] = {x, h - 0.02, z, tall, cs, sn, c[0], c[1], c[2], -(1 + lie(sx) * 256 + lie(sz) + (fern || (dry && extra) ? 65536 : 0)), mown ? 0.6 : 0, -lo(1, 0.35 + 1.1 * tall)}, lo_[3] = {far, 0.3 + k, far}; for (int q = 0; q < 12; q++) m[q] = v[q]; for (int q = 0; q < 3; q++) { const float a = v[q] - lo_[q], e = v[q] + far; if (a < b.box[q]) b.box[q] = a; if (e > b.box[q + 3]) b.box[q + 3] = e; }
   }
 }
 

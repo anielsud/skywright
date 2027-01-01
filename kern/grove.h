@@ -210,14 +210,14 @@ struct Grove {
 
 // ---- the grass round the camera: 16 m cells (kern/woods.h grass), each kind (tufts, flowers, ferns) with its records in the renderer's buffers in pages of a
 // fixed size, so that coming to a new cell sends that cell and nothing else; which pages are drawn is their blocks
-struct Plot { i32 ci, cj, on, have, job, no, n[3]; float b[3][6]; };
+struct Plot { i32 ci, cj, on, have, job, no, n[3]; float b[3][6]; float* rec; }; // (rec: the two grasses' records, for their shapes near by)
 struct Page { i32 of, n; }; // (whose: a plot's place, -1 nobody's)
 struct Lawn {
-  enum { M = 32, TUFT = 12 }; Plot P[M * M]; Row<Page> pg[3]; i32 size[3], subs[3], low[3], dirty, ai, aj; double R, x, z; Row<i32> out; Row<Send> sends; // (size: records a page; subs: pages a draw; low: no page free before it)
+  enum { M = 32, TUFT = 12 }; Plot P[M * M]; Row<Page> pg[3]; i32 size[3], subs[3], low[3], dirty, ai, aj; double R, x, z; i32 moved; Row<i32> out; Row<Send> sends; // (size: records a page; subs: pages a draw; low: no page free before it)
   Plot& at(int i, int j) { return P[(i & (M - 1)) * M + (j & (M - 1))]; }
   static double gap(int i, int j, double x, double z) { const double a = hi(0, ab((i + 0.5) * 16 - x) - 8), b = hi(0, ab((j + 0.5) * 16 - z) - 8); return a * a + b * b; }
   void unsent() { for (int k = 0; k < sends.n; k++) hfree(sends.p[k].rec); sends.n = 0; }
-  void drop(Plot& c) { if (c.have) for (int k = 0; k < 3; k++) { const int me = (i32)(&c - P); for (int p = 0; p < pg[k].n; p++) if (pg[k].p[p].of == me) { pg[k].p[p].of = -1; if (p < low[k]) low[k] = p; } } c.on = c.have = c.job = 0; dirty = 1; }
+  void drop(Plot& c) { if (c.have) for (int k = 0; k < 3; k++) { const int me = (i32)(&c - P); for (int p = 0; p < pg[k].n; p++) if (pg[k].p[p].of == me) { pg[k].p[p].of = -1; if (p < low[k]) low[k] = p; } } hfree(c.rec); c.rec = 0; c.on = c.have = c.job = 0; dirty = moved = 1; }
   // the camera now: what's far let go; out: the cells wanted, nearest first
   int look(double X, double Z, double r) {
     x = X; z = Z; if (r != R) { R = r; dirty = 1; } const int ci = (int)fl(x / 16), cj = (int)fl(z / 16), n = (int)__builtin_ceil(R / 16); if (ci != ai || cj != aj) { ai = ci; aj = cj; dirty = 1; } const double keep = (R + 16) * (R + 16); for (Plot& c : P) if (c.on && gap(c.ci, c.cj, x, z) > keep) drop(c);
@@ -226,7 +226,14 @@ struct Lawn {
   }
   // a cell's, made (n of each kind, their records one kind after another, their boxes): in pages, to be sent
   void put(Plot& c, const i32* n, const float* rec, const float* b) {
-    c.have = 1; c.job = 0; dirty = 1; memcpy(c.b, b, 72); for (int k = 0; k < 3; k++) { c.n[k] = n[k]; for (int f = 0; f < n[k]; f += size[k]) { int p = low[k]; while (p < pg[k].n && pg[k].p[p].of >= 0) p++; if (p == pg[k].n) pg[k].push({}); low[k] = p + 1; const int m = n[k] - f < size[k] ? n[k] - f : size[k]; pg[k].p[p] = {(i32)(&c - P), m}; float* q = (float*)halloc(m * TUFT * 4); memcpy(q, rec + f * TUFT, m * TUFT * 4); sends.push({k, p, m, q}); } rec += n[k] * TUFT; }
+    c.have = 1; c.job = 0; dirty = moved = 1; memcpy(c.b, b, 72); { const int m = n[0] + n[1]; hfree(c.rec); c.rec = m ? (float*)halloc(m * TUFT * 4) : 0; if (m) memcpy(c.rec, rec, m * TUFT * 4); } for (int k = 0; k < 3; k++) { c.n[k] = n[k]; for (int f = 0; f < n[k]; f += size[k]) { int p = low[k]; while (p < pg[k].n && pg[k].p[p].of >= 0) p++; if (p == pg[k].n) pg[k].push({}); low[k] = p + 1; const int m = n[k] - f < size[k] ? n[k] - f : size[k]; pg[k].p[p] = {(i32)(&c - P), m}; float* q = (float*)halloc(m * TUFT * 4); memcpy(q, rec + f * TUFT, m * TUFT * 4); sends.push({k, p, m, q}); } rec += n[k] * TUFT; }
+  }
+  // a grass's (k: 0 short, 1 long) records within N of the camera, by squares of 4 m, a block each (so that only those in view are drawn)
+  void close(int k, double N, Vec<float>& out, Vec<Block>& blk) const {
+    enum { S = 32 }; const int i0 = (int)fl(x / 4) - S / 2, j0 = (int)fl(z / 4) - S / 2; Vec<Q> V; Vec<const float*> at;
+    for (const Plot& c : P) if (c.on && c.rec && c.n[k] && gap(c.ci, c.cj, x, z) < N * N) { const float* r = c.rec + (k ? c.n[0] * TUFT : 0); for (int q = 0; q < c.n[k]; q++, r += TUFT) { const double a = r[0] - x, b = r[2] - z; if (a * a + b * b > N * N) continue; const int i = (int)fl(r[0] / 4.) - i0, j = (int)fl(r[2] / 4.) - j0; if (i < 0 || j < 0 || i >= S || j >= S) continue; V.push({(double)(i * S + j), at.n}); at.push(r); } }
+    msort(V.p, V.n, [](const Q& a, const Q& b) { return a.d < b.d; });
+    for (int q = 0; q < V.n; q++) { const float* r = at[V[q].k]; if (!q || V[q].d != V[q - 1].d) { Block b; b.first = q; b.n = 0; for (int e = 0; e < 3; e++) { b.b[e] = 1e30f; b.b[e + 3] = -1e30f; } blk.push(b); } Block& b = blk[blk.n - 1]; b.n++; const float far = 1.1f + r[3]; for (int e = 0; e < 3; e++) { b.b[e] = (float)lo(b.b[e], r[e] - far); b.b[e + 3] = (float)hi(b.b[e + 3], r[e] + far); } memcpy(out.add(TUFT), r, TUFT * 4); }
   }
   // what's drawn of a kind: a block a page within reach, by draw (D.sub, D.m of them)
   void blocks(int k, Draw& D) {
@@ -265,7 +272,7 @@ EX(grCellN) void grCellN(G* g, int k) { const Cell& c = g->C[k]; FL.O[0] = (doub
 
 typedef Lawn N;
 EX(lwNew) N* lwNew(const i32* size, const i32* subs) { N* l = fresh<N>(); memcpy(l->size, size, 12); memcpy(l->subs, subs, 12); l->ai = 1 << 30; return l; }
-EX(lwFree) void lwFree(N* l) { for (auto& p : l->pg) hfree(p.p); hfree(l->out.p); l->unsent(); hfree(l->sends.p); hfree(l); }
+EX(lwFree) void lwFree(N* l) { for (Plot& c : l->P) hfree(c.rec); for (auto& p : l->pg) hfree(p.p); hfree(l->out.p); l->unsent(); hfree(l->sends.p); hfree(l); }
 EX(lwClear) void lwClear(N* l) { for (Plot& c : l->P) if (c.on) l->drop(c); l->unsent(); }
 // new ground is in over a box: what grew there is let go, to be made again
 EX(lwRedo) void lwRedo(N* l, double x0, double z0, double x1, double z1) { for (Plot& c : l->P) if (c.on && c.ci * 16 < x1 + 1 && c.ci * 16 + 16 > x0 - 1 && c.cj * 16 < z1 + 1 && c.cj * 16 + 16 > z0 - 1) l->drop(c); }
