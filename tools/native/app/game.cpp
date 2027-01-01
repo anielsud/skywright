@@ -5,6 +5,7 @@
 //   in the hangar   the building, what stands in it, its floor (hall.cpp) and the vehicle on the bench (yardHost.cpp)
 //   else            (nothing on the bench: the test page) a sky of its own to look at: a finger off the page looks round, the page's first number is the hour
 //                   and round it the traffic, the birds, the boats, the plane in the circuit, the helicopter and a city's people (living.h)
+#include <sys/system_properties.h>
 #include "frame.h"
 #include "run.h"
 #ifdef SKY_REC
@@ -102,6 +103,18 @@ static struct Game {
     void make(Due d) { if (d.city) { game_worldIn(home); const double* q = game_cvOf(d.no); if (q) memcpy(d.of + 1, q + 1, 15 * 8); game_worldIn(nullptr); } game_worldIn(d.at); Kit* k = game_layerNew(S, d.hold, d.of); give(game_penTape(k)); Shown* l = game_showPut(show, game_layerKind(d.no), k, d.at, d.after, ++ids); game_worldIn(nullptr); L.push_back({ d.name, d.no, d.hold, k, l, d.at, d.windy, d.low }); }
     void missed(const Due& d) { why = d.name + ": its files are not all there"; lost++; game_holdLet(S, d.hold); host.serve(); }
     void come() { for (size_t k = 0; k < due.size();) { const int is = game_stageReady(S, due[k].hold); if (!is) { k++; continue; } const Due d = due[k]; due.erase(due.begin() + long(k)); if (is == 1) make(d); else missed(d); } }
+#ifdef SKY_LOSE
+    /* for a test: layers not to draw, by name, and parts of the trees (adb shell setprop debug.sky.off "a b"): what each costs */
+    void hideNow() {
+        static char off[PROP_VALUE_MAX] = ""; static bool told = false; if (frames % 8 == 0) { char now[PROP_VALUE_MAX] = ""; __system_property_get("debug.sky.off", now); if (strcmp(now, off)) { strcpy(off, now); told = false; } } if (!off[0]) { if (Shown* t = line("world.flora.group")) t->v[9] = 0; return; }
+        const std::string all = std::string(" ") + off + " "; const auto has = [&](const std::string& q) { return all.find(" " + q + " ") != std::string::npos; }; std::vector<std::string> words; for (size_t a = 0, b; (b = all.find(" ", a)) != std::string::npos; a = b + 1) if (b > a) words.push_back(all.substr(a, b - a)); std::string names; const bool every = has("all");
+        for (Layer& l : L) { names += std::string(l.name) + " "; bool any = every; for (const auto& w : words) any = any || std::string(l.name).find(w) != std::string::npos; if (any) l.line->on = 0; }
+        if (Shown* t = line("world.flora.group")) t->v[9] = has("t1") * 1 + has("t2") * 2 + has("t4") * 4 + has("t8") * 8;
+        if (!told) { told = true; for (size_t k = 0; k < names.size(); k += 900) __android_log_print(ANDROID_LOG_INFO, "SkyFrame", "layers %s", names.substr(k, 900).c_str()); }
+    }
+#else
+    void hideNow() {}
+#endif
     void drop(size_t k) { Layer l = L[k]; L.erase(L.begin() + long(k)); game_showOut(show, l.line); game_worldIn(l.home); game_layerEnd(S, l.no, l.kit); give(game_penTape(nullptr)); game_worldIn(nullptr); game_holdLet(S, l.hold); host.serve(); }
     void close() { hallOut(); for (const Due& d : due) game_holdLet(S, d.hold); if (!due.empty()) host.serve(); due.clear(); while (!L.empty()) drop(L.size() - 1); W = nullptr; }
     void aloft(Field* clouds, uint32_t dice) { const double a = num(A), q = num(W); layer("world.sky", { a, q }); layer("world.clouds.mesh", { a, num(clouds) }); layer("world.deck", { a, q }); layer("world.space.sheet", { a, q }); layer("world.rain", { a, double(dice) }); layer("world.snow", { a, double(dice ^ 0x5bd1e995) }); }
@@ -250,7 +263,7 @@ static struct Game {
         t.rec(SG_OP_CAMERA, &k, sizeof k); t.rec(SG_OP_CLEAR, &cl, sizeof cl); t.send(); double* o = game_stageIn(S);
         if (o[SHADOWED] || o[POSTED]) { const double q[8] = { game_wxSun(W), double(r.shadows), 1, mine[0], u ? 1.0 : 0.0, u ? u[U_SATURATION] : 0, u ? u[U_CONTRAST] : 0, u ? u[U_WARMTH] : 0 }, g[2] = { u ? u[U_BLOOM] : 0.5, u ? u[U_THRESHOLD] : 4 }; if (memcmp(o + 3, q, sizeof q) || memcmp(o + 11, g, sizeof g)) { memcpy(o + 3, q, sizeof q); memcpy(o + 11, g, sizeof g); game_stageNow(S); host.serve(); looks(); } } // (above Low: the sun's strength, the grade, the switches)
         double* C = (double*)show; if (home) { smoke(r); C[62] = num(A); world(f); } put("eye", eye); put("P", C + 6); put("V", C + 22); C[62] = num(A); C[NOW]++; C[61] = 1; if (halls) hallNow(f, C, k.worldFromCamera); else if (blown) blowNow(f, C); else { air->v[0] = num(W); slots->v[0] = fresh; fresh = false; for (Shown* l : { air, slots }) { l->run = C[NOW]; l->on = 1; } }
-        for (Layer& l : L) { l.line->run = C[NOW]; l.line->on = !(l.low && high); } body(f, r, C); if (flight && u) laidNow(*this, C + 6, C + 22, c->world, f.pw, f.ph, mine[1] > 0 ? mine[1] : 1, r.level < 1, o[POSTED] != 0); for (const char* q : { "world.rain", "world.snow" }) if (Shown* l = line(q)) { l->v[0] = 0.25; l->v[1] = f.ph / 2.0; }
+        for (Layer& l : L) { l.line->run = C[NOW]; l.line->on = !(l.low && high); } body(f, r, C); hideNow(); if (flight && u) laidNow(*this, C + 6, C + 22, c->world, f.pw, f.ph, mine[1] > 0 ? mine[1] : 1, r.level < 1, o[POSTED] != 0); for (const char* q : { "world.rain", "world.snow" }) if (Shown* l = line(q)) { l->v[0] = 0.25; l->v[1] = f.ph / 2.0; }
         frames++; game_showFrame(show, nullptr); give(C + TAPE); if (Layer* l = up("F.ac.softShadow"); l && l->line->out[0] != 0) { game_worldIn(l->home); figOutline(runFigure(), l->kit); game_worldIn(nullptr); }
     }
     void world(const Frame& f) {

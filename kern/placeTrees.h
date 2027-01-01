@@ -89,7 +89,7 @@ struct Growing {
 
 // ---- a World's: the session's (AtHome), as its cells are drawn by what outlives a place
 struct Growth {
-  static constexpr struct Look { i32 oct, cs, atlas; } LOOKS_[4] = {{4, 64, 1024}, {6, 48, 1024}, {8, 80, 2048}, {8, 112, 2048}}; // (the trees' pictures: views an axis, pixels a view; the leaves' photograph's side)
+  static constexpr struct Look { i32 oct, cs, atlas; } LOOKS_[4] = {{4, 64, 1024}, {6, 64, 1024}, {8, 80, 2048}, {8, 112, 2048}}; // (the trees' pictures: views an axis, pixels a view; the leaves' photograph's side)
   static constexpr double CANOPY_R = 2700; // (m: Low's trees give way to the far canopy here, just past the dense ring; the others' where their trees end)
   plants::Growing of; flora::Flora* F; grove::Grove* G; grove::Lawn* L; canopy::Canopy* far; i32 id, gx, gy; double band, from; bool desert, taken; OnePlace* at; // (id: LATE's; far: the canopy, from: how far off it begins, taken: the page has it, and ends it; at: whose place)
   double canopyTree[5], gain;
