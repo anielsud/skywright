@@ -69,12 +69,14 @@ PostState gPost;
 bool postOn() { return gPost.on; }
 
 /* Classic's Medium grade in display space (post.js GradeShader: l = luminance; c = mix(l, c, saturation);
-   c = (c - 0.5) * contrast + 0.5; c += (0.02, 0.005, -0.02) * warmth), clamped as Classic's gl_FragColor is */
+   c = (c - 0.5) * contrast + 0.5; c += (0.02, 0.005, -0.02) * warmth), clamped as Classic's gl_FragColor is; its dark end as below */
 math::float3 postGrade(math::float3 c, SgPostConfig const& g) {
     float l = c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f;
     math::float3 o = l + (c - l) * g.saturation;
-    o = (o - 0.5f) * g.contrast + 0.5f;
-    o += math::float3(0.02f, 0.005f, -0.02f) * g.warmth;
+    /* (below the middle a curve that bends to black, as steep there: the line takes as much from all that is dark, and what
+       was under a tenth, a roof or a road in the shade, came out black, #1070; the warmth as little where there is next to no light) */
+    for (int i = 0; i < 3; i++) o[i] = o[i] < 0.5f ? 0.5f * std::pow(2.0f * std::max(o[i], 0.0f), g.contrast) : (o[i] - 0.5f) * g.contrast + 0.5f;
+    o += math::float3(0.02f, 0.005f, -0.02f) * (g.warmth * std::min(1.0f, l * 5.0f));
     return clamp(o, 0.0f, 1.0f);
 }
 
