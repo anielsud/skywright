@@ -4,7 +4,7 @@ From [`src/gfx/LAYERS.md`](../../LAYERS.md) (the general guide).
 
 Layers: [`flora.js`](../flora.js) (`world.flora.group`: the near and mid models of trees, shrubs, logs and rocks, a
 city's street trees with them, and the octahedral impostors; `canopy`: the far canopy). Materials:
-`gfx/materials/veg_low.mat` (`veg_low`, `veg_low_rock`), `octimp_low.mat` (`octimp_low`, `octimp_low_solid`),
+`gfx/materials/veg_low.mat` (`veg_low`, `veg_low_rock`, `veg_low_grass`, `veg_low_blade`), `octimp_low.mat` (`octimp_low`, `octimp_low_solid`),
 `impcap_low.mat`, `impsup_low.mat`, `canopy_low.mat`; the frame-wide values are the global slots (`SG_GLOBALS 1`).
 Every quality. The ground cover: [medium-content.md](medium-content.md).
 
@@ -33,6 +33,12 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
   (lower third of the leaf picture, which is 2048 x 3072 since), and `whole()` in `tools/models/plants.mjs` hangs it along real limbs. A species is one row of `WHOLE` there. Light is worked
   out per corner from how much leaf stands over and round it (`shaded`). Every form has the same boughs in the same places, so none jumps where one form takes over: near folds each along its middle
   (a flat one shows from under 30 m), the middle one leaves out a third and draws the rest larger. Paint tufts with holes between them: leaves spread evenly shrink to a solid green fin by 40 m.
+- **Right by the camera (14 m; 20 m at High and Ultra) a tree is its `twigs` form** (#1020): each bough is some 15 twigs with sharp leaves, each folded along its stem and tipped its own way, where they are painted
+  on the bough's sheet (`tools/flora/boughs.py` writes their places to `tools/flora/twigs.json`; run it, then bake the plants). 12,000 to 25,000 triangles, so only the few trees that near: `kern/grove.h` `closest`,
+  looked for again every 4 m. The `near` form comes in over the last of it, in dots. Bark there is at its true size (`rindOn`).
+- **Bark is one grey photograph** (`rind`, mean 0.2 in linear light) times a colour at the corners. Before, a dark photograph times a dark colour gave trunks of 1% brightness: black.
+- **Every quality sends only the trees in view.** `models()` cuts them into blocks of up to 16 by which of 16 ways they are from the camera. Low and Medium had none until #1020: a tree behind you cost as much as one in front.
+- **What only the grass does is in the grass's own program** (`VEG_GRASS`): code no tree runs still costs every corner of every tree. The blades near by have a third (`VEG_BLADE`): solid, lit at their corners.
 - **The impostor capture: two views, one material.** `impcap_low` writes the albedo or the normal by the per-view global
   slot 3 (`getMaterialGlobal3().x`: 0 / 1), two views of the same drawables into an sRGB and an RGBA8 target with one
   depth texture, mipmaps regenerated after each view. The next frame Low's support table (`impsup_low`, Classic's loops,

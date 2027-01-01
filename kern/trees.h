@@ -22,7 +22,7 @@ enum { SPOKES = 8, VT = 3, IT = 2 }; static const float MID_K = 1.2f; static con
 enum Pic { LEAF, STONE, STONE_N, SHADE, BLANK, PICS }; // (the page's textures: the leaves, the stones and their normals, the ground's sun shadow, a white one)
 enum Dress { LEAFY, STONY, STAR, TRIANGLE };
 static const u32 LEAF_S = MIPS | aniso(1), STONE_S = LEAF_S | REPEAT; // (aniso: src/aniso.js LOW_ANISO)
-struct Plant { float x, y, z, R, sway; i32 stone, cast; u32 far, near, mid; }; // (its ball; its meshes; mid: 0 none)
+struct Plant { float x, y, z, R, sway; i32 stone, cast; u32 far, near, mid, twigs; }; // (its ball; its meshes; mid, twigs: 0 none)
 struct Stand { i32 a, b, c, used; float box[6]; Many form[2]; float cut[2], full[2], end[2]; };
 struct Sub { Many m; u32 other; i32 has, tri; float cut, full, end; }; // (other: its material instance in its other form, once it has been)
 struct Clump { Row<Sub> subs; i32 on, block; float box[6]; };
@@ -30,7 +30,7 @@ struct Patch { u32 mesh; Row<Many> subs; Row<i32> nb; i32 n; };
 static float farOf(const float* b, const double* e) { double f = 0; for (int q = 0; q < 3; q++) { const double a = hi(ab(e[q] - b[q]), ab(e[q] - b[q + 3])); f += a * a; } return (float)f; }
 
 struct Trees : Kit {
-  Grove* g; Lawn* l; Plant* P; i32 nP, rich, detail, gx, gy, oct, cell, w, h; float band; u32 coverMat; // (detail: the near models drawn; gx, gy variants, oct views, cell px in the atlas)
+  Grove* g; Lawn* l; Plant* P; i32 nP, rich, detail, gx, gy, oct, cell, w, h; float band; u32 coverMat, bladeMat; // (detail: the near models drawn; gx, gy variants, oct views, cell px in the atlas)
   u32 pic[PICS]; float shade[4], look[4]; i32 dressed[PICS + 1]; double eye[3], time; bool on;
   Many* model; Row<Stand> near, pool; Clump clump[L1 * L1 + L2 * L2]; Patch patch[3]; u32 blades[2]; Many close[2]; double bx, bz; double px, py, pz; i32 placed, nModels, nGrass;
   u32 star, diamond, far, table, colour, normal, reachOf; float cutNow, fullNow, endNow;
@@ -68,20 +68,21 @@ struct Trees : Kit {
   }
   void wearShade(u32 m, int as) const { put4(m, as <= STONY ? par::veg_low::tsh : as == STAR ? par::octimp_low::tsh : par::tree_far::tsh, shade); }
   template <class F> void each(F f) {
-    for (int k = 0; k < nP * 3; k++) if (model[k].mi) f(model[k].mi, P[of(k)].stone ? STONY : LEAFY);
+    for (int k = 0; k < nP * 4; k++) if (model[k].mi) f(model[k].mi, P[of(k)].stone ? STONY : LEAFY);
     for (Row<Stand>* R : rows()) for (int k = 0; k < R->n; k++) for (const Many& m : R->p[k].form) if (m.mi) f(m.mi, STAR);
     for (Clump& c : clump) for (int k = 0; k < c.subs.n; k++) { const Sub& u = c.subs.p[k]; f(u.m.mi, u.tri ? TRIANGLE : STAR); if (u.other) f(u.other, u.tri ? STAR : TRIANGLE); }
     for (Patch& q : patch) for (int k = 0; k < q.subs.n; k++) f(q.subs.p[k].mi, LEAFY);
   }
 
-  // ---- the models (in model[]: a variant's plain and detailed one, then every variant's middle one)
-  int of(int k) const { return k < nP * 2 ? k >> 1 : k - nP * 2; }
+  // ---- the models (in model[]: a variant's plain and detailed one, then every variant's middle one, then every variant's for right by the camera)
+  int of(int k) const { return k < nP * 2 ? k >> 1 : (k - nP * 2) % nP; }
   void models() {
     Vec<Draw> V; if (g->models(V, g->lo) >= 0) { nModels = 0; for (int k = 0; k < V.n; k++) {
       const Draw& d = V[k]; nModels += d.n; if (d.b == 1 && !detail) continue; const Plant& p = P[d.a]; Many& m = model[d.b == 2 ? nP * 2 + d.a : d.a * 2 + d.b]; if (!d.n) { if (m.set) m.count(*this, 0); continue; }
       if (!m.mi) { m.mi = dress(mi(p.stone ? mat::veg_low_rock : mat::veg_low), p.stone ? STONY : LEAFY); How w; w.cast = d.b == 1 && p.cast; m.d = draw(d.b == 2 ? p.mid : d.b ? p.near : p.far, m.mi, w); }
       m.fill(*this, d.rec, d.n, d.blk, d.nb, boxOf(d.box), VT, par::veg_low::sgInstances); } }
-    cutNow = (float)g->cut; fullNow = g->full ? (float)g->full : 1e9f; endNow = g->full ? (float)g->end : 1e9f; for (int k = 0; k < nP * 3; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0); if (!m.n || !on) continue; const int v = of(k); const bool swaps = k < nP * 2 && g->swap && g->mids >> v & 1; put(m.mi, par::veg_low::wind, (float)time, P[v].sway, swaps ? (float)g->swap : cutNow, swaps ? (float)(g->swap * MID_BAND) : band); }
+    V.n = 0; if (g->closest(V) >= 0) for (int k = 0; k < V.n; k++) { const Draw& d = V[k]; const Plant& p = P[d.a]; Many& m = model[nP * 3 + d.a]; if (!d.n) { if (m.set) m.count(*this, 0); continue; } if (!m.mi) { m.mi = dress(mi(mat::veg_low), LEAFY); How w; w.cast = p.cast; m.d = draw(p.twigs, m.mi, w); } m.fill(*this, d.rec, d.n, d.blk, d.nb, boxOf(d.box), VT, par::veg_low::sgInstances); }
+    cutNow = (float)g->cut; fullNow = g->full ? (float)g->full : 1e9f; endNow = g->full ? (float)g->end : 1e9f; for (int k = 0; k < nP * 4; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0); if (!m.n || !on) continue; const int v = of(k); const bool swaps = k < nP * 2 && g->swap && g->mids >> v & 1; if (k >= nP * 3) put(m.mi, par::veg_low::wind, (float)time, P[v].sway, (float)g->by, (float)(g->by * grove::TWIG_BAND)); else put(m.mi, par::veg_low::wind, (float)time, P[v].sway, swaps ? (float)g->swap : cutNow, swaps ? (float)(g->swap * MID_BAND) : band); }
   }
 
   // ---- the pictures within MID_D: a drawable a square and form, shown while its band of distances reaches the square
@@ -129,7 +130,7 @@ struct Trees : Kit {
     if (l->dirty) { nGrass = 0; for (int k = 0; k < 3; k++) { Draw D; l->blocks(k, D); Patch& t = patch[k]; t.n = D.n; nGrass += D.n; for (int s = 0; s < t.subs.n; s++) { const int from = D.sub[s], nb = s < D.m ? (s + 1 < DRAWS ? D.sub[s + 1] : D.nb) - from : 0; t.nb.p[s] = nb; if (nb) { blocks(t.subs.p[s].set, D.blk + from, nb); bounds(t.subs.p[s].set, boxOf(D.box)); } } } l->dirty = 0; }
     /* near by, each blade a shape: new ones when the camera has moved on, or cells came in */
     const double NEAR_[2] = {blades[0] ? (rich ? 15. : 10.) : 0, blades[1] ? (rich ? 24. : 15.) : 0}; const double ax = l->x - bx, az = l->z - bz; const bool again = l->moved || ax * ax + az * az > 2.25; if (again && vis) { l->moved = 0; bx = l->x; bz = l->z;
-      for (int k = 0; k < 2; k++) if (blades[k]) { Many& m = close[k]; if (!m.mi) { m.mi = dress(miOf(coverMat), LEAFY); m.d = draw(blades[k], m.mi); } Vec<float> rec; Vec<Block> blk; l->close(k, NEAR_[k] + 1.5, rec, blk); const int n = rec.n / Lawn::TUFT; if (n) { float b[6]; empty(b); for (int q = 0; q < blk.n; q++) grow(b, blk[q]); float* r = anew<float>(rec.n); memcpy(r, rec.p, rec.n * 4); m.fill(*this, r, n, blk.p, blk.n, boxOf(b), VT, par::veg_low::sgInstances); } else m.n = 0; } }
+      for (int k = 0; k < 2; k++) if (blades[k]) { Many& m = close[k]; if (!m.mi) { m.mi = dress(miOf(bladeMat), LEAFY); m.d = draw(blades[k], m.mi); } Vec<float> rec; Vec<Block> blk; l->close(k, NEAR_[k] + 1.5, rec, blk); const int n = rec.n / Lawn::TUFT; if (n) { float b[6]; empty(b); for (int q = 0; q < blk.n; q++) grow(b, blk[q]); float* r = anew<float>(rec.n); memcpy(r, rec.p, rec.n * 4); m.fill(*this, r, n, blk.p, blk.n, boxOf(b), VT, par::veg_low::sgInstances); } else m.n = 0; } }
     const auto air = [&](u32 m, double band) { namespace p = par::veg_low; put(m, p::wind, (float)time, 1, (float)R, (float)band); const Mirrored& g = theMirrored(); tex(m, p::normalMap, g.photo[0] ? g.photo[0] : pic[BLANK], g.photo[0] ? g.photo[1] : LINEAR); put(m, p::rough, g.gain, g.photoK); put4(m, p::press, PRESSED); put(m, p::photoR, g.photoR[0], g.photoR[1], g.photoR[2], g.photoR[3]); if (g.day[0] > 0) { put3(m, p::day, g.day); put4(m, p::sun, g.sun); } }; /* (the ground's close photograph: veg_low.mat) */
     for (int k = 0; k < 2; k++) if (close[k].mi) { const bool v = vis && close[k].n; show(close[k].d, v); if (v) air(close[k].mi, NEAR_[k]); }
     for (int k = 0; k < 3; k++) for (int s = 0; s < patch[k].subs.n; s++) { const bool v = vis && patch[k].nb.p[s]; show(patch[k].subs.p[s].d, v); if (v) air(patch[k].subs.p[s].mi, k < 2 ? NEAR_[k] : 0); }
@@ -183,7 +184,7 @@ struct Trees : Kit {
 // n: variants, rich, detail, the atlas's gx, gy, oct, cell; P: the variants; l: no grass 0
 static Trees* treesNew(Grove* g, Lawn* l, const i32* n, const Plant* P, double band) {
   Trees* t = fresh<Trees>(); t->g = g; t->l = l; t->nP = n[0]; t->rich = n[1]; t->detail = n[2]; t->gx = n[3]; t->gy = n[4]; t->oct = n[5]; t->cell = n[6]; t->w = t->gx * t->oct * t->cell; t->h = t->gy * t->oct * t->cell; t->band = (float)band; t->shade[2] = 1;
-  t->P = (Plant*)halloc(t->nP * sizeof(Plant)); memcpy(t->P, P, t->nP * sizeof(Plant)); t->model = (Many*)halloc(t->nP * 3 * sizeof(Many)); memset(t->model, 0, t->nP * 3 * sizeof(Many)); g->mids = 0; for (int k = 0; k < t->nP; k++) if (P[k].mid) g->mids |= (u64)1 << k; g->fresh(); if (l) for (Plot& c : l->P) if (c.on) l->drop(c); if (l) l->unsent(); return t;
+  t->P = (Plant*)halloc(t->nP * sizeof(Plant)); memcpy(t->P, P, t->nP * sizeof(Plant)); t->model = (Many*)halloc(t->nP * 4 * sizeof(Many)); memset(t->model, 0, t->nP * 4 * sizeof(Many)); g->mids = g->twigs = 0; for (int k = 0; k < t->nP; k++) { if (P[k].mid) g->mids |= (u64)1 << k; if (P[k].twigs) g->twigs |= (u64)1 << k; } g->by = !t->detail ? 0 : t->rich ? 20 : 14; /* (m: by what stands that near, a few trees at most) */ g->fresh(); if (l) for (Plot& c : l->P) if (c.on) l->drop(c); if (l) l->unsent(); return t;
 }
 // ---- what the page calls: a picture has come; the ground's shadow lies elsewhere
 EX(foPic) void foPic(Trees* t, int k, u32 tex) { t->pic[k] = tex; t->dressed[k] = 1; }
