@@ -88,7 +88,9 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
   - `veg_low.mat`, `lawn`: a patch sinks into the ground with distance, lies on its slope, and near by takes its colour
     from the same close photograph as the ground (`kern/sheets.h` `tellGrass()` -> `kern/trees.h` `grass()`). The ground
     itself has blades from above near by (`squares_low.mat`, `tGrit`'s green). To hide the edge of a patch, make the two
-    agree in colour; do not tint the patch by hand.
+    agree in colour; do not tint the patch by hand. Each corner reads the
+    photograph where it stands, not once for the whole patch: on the Jungfrau's sharp tiles (0.4 m a pixel) patches
+    of one colour showed as jagged dark pieces.
   - The colours were screen values used as light, on both sides (`kern/around.h` `arColours`, `src/flora.js`
     `colours()`): patches looked pale. They are converted now, so don't add a gain to make up for it.
   - A new parameter or picture in a material reads as black until `node gfx/build/warm_manifest.mjs` is run, and a source
