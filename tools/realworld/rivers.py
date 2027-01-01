@@ -8,6 +8,7 @@ one lies on the ground right across the river it becomes a slab with an undersid
   W: any folder; SQ: the squares as they were BEFORE any bed was cut (git show, or a new bake's): a second cut of the same ones is refused
   python3 tools/realworld/rivers.py lauterbrunnen W list SQ                                           W/list.bin: which squares; the survey's missing tiles are fetched
   sh tools/bake/squares.sh SQ --country --tell W/tell.bin --of W/list.bin
+  (rivers that came later, beside those that have beds: ... W list SQ Kander Simme, by name, SQ the squares as they are now: their beds are added to the others')
   python3 tools/realworld/rivers.py lauterbrunnen W cut SQ                                            W/redo.bin; and osm.json: `beds`, [x, z, the water's height (-999: as the ground there lies), half its width] over and over, a river each; `streams`, the small ones off the roads
   sh tools/bake/squares.sh SQ --country --redo W/redo.bin --of W/list.bin --to W/s                    (then W/s/n and W/s/f over the place's, and tools/bake/squares_index.mjs as SQUARES.md says)
 Needs numpy, scipy, tifffile, imagecodecs, shapely 2.1."""
@@ -22,9 +23,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import swissheig
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); SIDE = 400; STEP = 4.; DEEP = .5; FINE = .2; CLEAR = .5
 GROUND, ROAD, WALK, KERB, SIDEW, STONE, UNDER, SAND, GRAVEL, BALLAST = 0, 1, 2, 3, 4, 5, 7, 15, 16, 18; P_SOFT, P_HARD, P_BUILT, P_SEA = 0, 1, 2, 3
 def polys(g): return [p for p in shapely.get_parts(shapely.get_parts([g])) if p.geom_type == 'Polygon' and p.area > .02]
-def rivers(id_):
+def named(id_, names):
+    """rivers by their names, of bake.py's cached map, where squares are stored"""
+    M = json.load(open(f'{ROOT}/assets/real/{id_}/meta.json')); E = json.load(open(os.path.expanduser(f'~/.cache/skywright-real/{id_}/osm/waterways.json')))['elements']; have = stored(f'{ROOT}/assets/real/{id_}/squares'); ok = unary_union([box(a * SIDE, c * SIDE, (a + 1) * SIDE, (c + 1) * SIDE) for a, c in have]); out = []
+    for e in E:
+        t = e.get('tags', {}); g = e.get('geometry', [])
+        if t.get('name') not in names or t.get('waterway') != 'river' or t.get('tunnel') in ('yes', 'culvert', 'flooded') or len(g) < 2: continue
+        for l in shapely.get_parts(shapely.line_merge(LineString(np.c_[SH.to_local(M, np.array([p['lat'] for p in g]), np.array([p['lon'] for p in g]))]).intersection(ok), directed=True)):
+            if l.geom_type == 'LineString' and l.length > 20: out.append(np.asarray(shapely.segmentize(l, 8).coords))
+    return out
+def rivers(id_, names=None):
     """the map's rivers, those that follow on one another as one line -> [n x 2]"""
-    S = [np.reshape(s[1:], (-1, 2)) for s in json.load(open(f'{ROOT}/assets/real/{id_}/osm.json'))['streams'] if s[0] >= 5]; L = [s for s in S if len(s) > 2]; i = 0
+    S = named(id_, names) if names else [np.reshape(s[1:], (-1, 2)) for s in json.load(open(f'{ROOT}/assets/real/{id_}/osm.json'))['streams'] if s[0] >= 5]; L = [s for s in S if len(s) > 2]; i = 0
     while i < len(L):
         for j in range(len(L)):
             if j != i and np.hypot(*(L[i][-1] - L[j][0])) < 1.5: L[i] = np.r_[L[i], L[j][1:]]; del L[j]; i = 0; break
@@ -61,8 +71,8 @@ def survey(id_, lines):
         r[~ok, 2] = np.nan; out.append(r)
     return out
 def stored(SQ): return {tuple(map(int, f[:-3].split('_'))) for f in os.listdir(f'{SQ}/n') if f.endswith('.gz')}
-def listed(id_, W, SQ):
-    os.makedirs(W, exist_ok=True); L = rivers(id_); S = survey(id_, L); have = stored(SQ); on = set()
+def listed(id_, W, SQ, *names):
+    os.makedirs(W, exist_ok=True); L = rivers(id_, names); open(f'{W}/more', 'w').write(' '.join(names)); S = survey(id_, L); have = stored(SQ); on = set()
     for i, (p, s) in enumerate(zip(L, S)):
         L[i] = p + across(p) * s[:, :1]
         for x, z in L[i]:
@@ -124,7 +134,7 @@ def shapes(R):
             if q: out.append(unary_union(q).buffer(.05).simplify(FINE))
     return shapely.segmentize(unary_union(beds), 9), unary_union(tops)   # (a bed falls between its bends too)
 def job(a):
-    (A, C), T, bed, top, S, tree, houses = a; O = np.array([A * SIDE, C * SIDE]); B = box(0, 0, SIDE, SIDE); move = lambda g: shapely.transform(g, lambda c: c - O); bed, top = move(bed), move(top); houses = [move(h) for h in houses]; P = S[:, :2] - O
+    (A, C), T, bed, top, S, tree, houses = a; O = np.array([A * SIDE, C * SIDE]); B = box(0, 0, SIDE, SIDE); move = lambda g: shapely.transform(g, lambda c: c - O); bed, top = move(bed), move(top); houses = [move(h) for h in houses]; P = (S[S[:, 5] > 0] if S.shape[1] > 5 else S)[:, :2] - O   # (a river's middle: what lies there crosses it)
     r = lambda v: np.rint(np.asarray(v) * 100).astype(int); out = []; note = []; N = T[0]; F = flat(N); hard = N[F & ~np.isin(N[:, 1], (GROUND, SAND, GRAVEL))]; g = plan(hard[:, 2:]); g = g[shapely.intersects(g, top)] if len(hard) else []; H = unary_union([shapely.make_valid(q).buffer(.01) for q in g]) if len(g) else Polygon()
     mid = unary_union([Point(p).buffer(2.2) for p in P[(np.abs(P - 200) < 215).all(1)]] or [Polygon()]); over = [q for q in polys(H.intersection(top)) if q.intersects(mid)]; cross = unary_union(over) if over else Polygon(); beside = H.difference(cross.buffer(.02)); keep = unary_union([beside.buffer(CLEAR, join_style='mitre')] + [h.buffer(1., join_style='mitre') for h in houses]) if (len(g) or houses) else Polygon()
     if cross.area: keep = keep.difference(cross.buffer(3))
@@ -183,7 +193,7 @@ def job(a):
         pts = np.unique(np.array(rim).reshape(-1, 2), axis=0) / 100.; bs = {}
         def low(xy): y = water(xy) * 100 - DEEP * 100; return y
         for p in polys(bed):
-            for t in shapely.get_parts(shapely.constrained_delaunay_triangles(p)): c = shapely.get_coordinates(t)[:3]; put(c, low(c), P_HARD, GRAVEL)
+            for t in shapely.get_parts(shapely.constrained_delaunay_triangles(p)): c = shapely.get_coordinates(t)[:3]; put(c, low(c), *((P_SOFT, GROUND) if S.shape[1] > 5 else (P_HARD, GRAVEL)))   # (what is hard has no lake over it)
         be = bed.boundary; keys = np.array(list(h)) if h else np.zeros((0, 2)); vals = np.array(list(h.values()))
         for p in polys(ring):
             p2 = withpts(p, pts); p = p2 if p2.is_valid else p
@@ -209,7 +219,53 @@ def cut(id_, W, SQ):
         if note[0][0]: print(at, 'slabs, their m2, triangles near was, is, far was, is', note[0])
         for T in out: f.write(struct.pack('<i', len(T))); f.write(T.tobytes())
     f.close(); np.array(on, '<i4').tofile(f'{W}/list2.bin'); print(len(on), 'squares cut; triangles', sum(len(j[1][0]) for j in jobs), '->', sum(len(r[1][0]) for r in res if r[1]), 'near,', sum(len(j[1][1]) for j in jobs), '->', sum(len(r[1][1]) for r in res if r[1]), 'far')
-    O['beds'] = [[round(float(v), 2) for v in np.c_[r[0][:, :3], r[0][:, 3]].ravel()] for r in R]; O['streams'] = dried(O, built, top)
+    O['beds'] = (O['beds'] if open(f'{W}/more').read() else []) + [[round(float(v), 2) for v in np.c_[r[0][:, :3], r[0][:, 3]].ravel()] for r in R]; O['streams'] = dried(O, built, top)
     with open(f'{ROOT}/assets/real/{id_}/osm.json', 'w') as f: json.dump(O, f, separators=(',', ':'))
 def run(j): j = list(j); j[5] = shapely.STRtree(shapely.points(j[4][:, :2])) if len(j[4]) else None; return ((j[0], None, []) if j[5] is None or not j[3].area else job(j))
-if __name__ == '__main__': {'list': listed, 'cut': cut}[sys.argv[3]](sys.argv[1], sys.argv[2], sys.argv[4])
+
+# ---- a river between two lakes at the map's own water level (#1070: the Aare at Interlaken was the photograph's blue on ground that lay up to 15 m over the lakes): its bed is cut BELOW that level, in the squares and in the
+# map's heights, and so the lakes' water is in it, to float in and with no trees.   python3 tools/realworld/rivers.py lauterbrunnen W lakelist SQ; squares.sh --tell; ... W lakecut SQ; squares.sh --redo, as above. The outlines: bake.py's cached map (osm/land*.json)
+LAKE = {'lauterbrunnen': ('Aare', (-2500, -1750, -1100, 3900), 3.)}      # (its name, where, how deep)
+def outline(id_):
+    """the river's outlines that its named middle runs through, and that middle"""
+    name, b, _ = LAKE[id_]; M = json.load(open(f'{ROOT}/assets/real/{id_}/meta.json')); d = os.path.expanduser(f'~/.cache/skywright-real/{id_}/osm'); read = lambda f: json.load(open(f'{d}/{f}.json'))['elements']; at = lambda g: np.c_[SH.to_local(M, np.array([p['lat'] for p in g]), np.array([p['lon'] for p in g]))]; G = []
+    for e in read('land') + read('land_rel'):
+        t = e.get('tags', {})
+        if not (t.get('natural') == 'water' or t.get('waterway') == 'riverbank'): continue
+        if e['type'] == 'way' and len(e.get('geometry', [])) > 3: G.append(shapely.make_valid(Polygon(at(e['geometry']))))
+        elif 'members' in e:
+            ring = lambda inner: unary_union(list(shapely.get_parts(shapely.polygonize(shapely.get_parts([unary_union([LineString(at(m['geometry'])) for m in e['members'] if len(m.get('geometry') or []) > 1 and (m['role'] == 'inner') == inner])])))) or [Polygon()]); G.append(ring(False).difference(ring(True)))
+    L = [LineString(at(e['geometry'])).intersection(box(*b)) for e in read('waterways') if e.get('tags', {}).get('name') == name and len(e.get('geometry', [])) > 1]; mid = unary_union([l for l in L if not l.is_empty])
+    g = unary_union([q for q in polys(unary_union([shapely.make_valid(q).intersection(box(*b)) for q in G if q.intersects(mid)]).buffer(.5).buffer(-.5)) if q.area > 2000]); return g, mid
+def heights(id_): M = json.load(open(f'{ROOT}/assets/real/{id_}/meta.json')); q = M['hi']; u = np.frombuffer(gzip.decompress(open(f'{ROOT}/assets/real/{id_}/hi.bin.gz', 'rb').read()), '<u2').reshape(q['n'], q['n']).astype(np.int64); return M, q, np.cumsum(u, axis=1) % 65536
+def lakelist(id_, W, SQ):
+    os.makedirs(W, exist_ok=True); g, mid = outline(id_); M, q, U = heights(id_); deep = LAKE[id_][2]; sp = q['size'] / (q['n'] - 1); x0, z0, x1, z1 = (int(v) for v in g.bounds); X, Z = np.meshgrid(np.arange(x0, x1, 4.) + 2, np.arange(z0, z1, 4.) + 2); h = ndimage.map_coordinates(U / 8 - 200, [(Z - q['z0']) / sp, (X - q['x0']) / sp], order=1)
+    dry = shapely.contains_xy(g.buffer(4), X, Z) & (h > M['water'] - deep + .5); dry = unary_union([box(x - 2, z - 2, x + 2, z + 2) for x, z in zip(X[dry], Z[dry])]).buffer(6).buffer(-3); bed = unary_union([p for p in polys(g.intersection(dry)) if p.area > 300]).simplify(.4)      # (what is lake already stays)
+    have = stored(SQ); near = bed.buffer(24); on = sorted(k for k in have if near.intersects(box(k[0] * SIDE, k[1] * SIDE, (k[0] + 1) * SIDE, (k[1] + 1) * SIDE))); np.array(on, '<i4').tofile(f'{W}/list.bin'); open(f'{W}/bed.wkb', 'wb').write(shapely.to_wkb(bed)); open(f'{W}/mid.wkb', 'wb').write(shapely.to_wkb(mid)); print(round(bed.area), 'm2 of', round(g.area), 'to be cut,', len(on), 'squares')
+def lakecut(id_, W, SQ):
+    bed, mid = (shapely.from_wkb(open(f'{W}/{f}.wkb', 'rb').read()) for f in ('bed', 'mid')); M, q, U = heights(id_); deep = LAKE[id_][2]; floor = M['water'] - deep; Q = told(W); land = Land(Q); O = json.load(open(f'{ROOT}/assets/real/{id_}/osm.json')); H = [shapely.make_valid(Polygon(np.reshape(b[6], (-1, 2)))) for b in O['buildings'] if len(b[6]) >= 6]; tr = shapely.STRtree(H)
+    hard = np.concatenate([shapely.transform(plan(N[flat(N) & ~np.isin(N[:, 1], (GROUND, SAND, GRAVEL)), 2:]), lambda c, o=o: c + np.array(o) * SIDE) for o, (N, F) in Q.items()]); built = Near(np.concatenate([hard, np.array([H[i] for i in tr.query(bed.buffer(60), predicate='intersects')])]))
+    # how far each bit of its edge has to go back to meet the land at a slope of 2 in 3, FAR m at the most
+    FAR = 22.; E = []
+    for p in polys(bed):
+        for ring in [p.exterior, *p.interiors]:
+            n = max(8, int(ring.length / 5)); c = np.array([ring.interpolate(i / n, normalized=True).coords[0] for i in range(n)]); d = np.roll(c, -1, 0) - np.roll(c, 1, 0); d /= np.maximum(np.hypot(*d.T), 1e-6)[:, None]; o = np.c_[-d[:, 1], d[:, 0]]; o[shapely.contains_xy(p, *(c + o * .6).T)] *= -1
+            R = np.arange(1, FAR + .1); hh = np.array([land.at(*(c + o * r).T) for r in R]); hh = np.where(np.isnan(hh), floor + .7 * R[:, None], hh); ok = hh - floor <= R[:, None] * .7; back = np.where(ok.any(0), R[ok.argmax(0)], FAR)
+            back = np.maximum(ndimage.gaussian_filter1d(back, 2, mode='wrap'), 1.); wall = built.distance(shapely.points(c)) < np.minimum(back, 7) + 1; E.append(np.c_[c, np.full(n, floor + DEEP), back, wall, np.zeros(n)])
+    E = np.concatenate(E); top = unary_union([bed, *shapely.buffer(shapely.points(E[:, :2]), E[:, 3], quad_segs=3)]).simplify(.3); m = [l.interpolate(t).coords[0] for l in shapely.get_parts(shapely.get_parts([mid])) for t in np.arange(0, l.length, 4)]; m = np.array([v for v in m if bed.contains(Point(v))]); S = np.r_[E, np.c_[m, np.full(len(m), floor + DEEP), np.zeros((len(m), 2)), np.ones(len(m))]]; bed = shapely.segmentize(bed, 20); jobs = []
+    lost = {(x, z) for a, c in Q for x in (a - 1, a, a + 1) for z in (c - 1, c, c + 1)} - stored(SQ); top = top.difference(unary_union([box(a * SIDE, c * SIDE, (a + 1) * SIDE, (c + 1) * SIDE).buffer(1, join_style='mitre') for a, c in lost] or [Polygon()]))
+    for (a, c), T in Q.items():
+        b = box(a * SIDE - 20, c * SIDE - 20, a * SIDE + 420, c * SIDE + 420); near = np.abs(S[:, :2] - [(a + .5) * SIDE, (c + .5) * SIDE]).max(1) < 260; jobs.append(((a, c), T, bed.intersection(b), top.intersection(b), S[near], None, [H[i] for i in tr.query(b) if H[i].intersects(top)]))
+    with Pool(5) as X: res = X.map(run, jobs, chunksize=1)
+    on = []
+    with open(f'{W}/redo.bin', 'wb') as f:
+        for at, out, note in res:
+            if out is None: continue
+            on.append(at); print(at, 'slabs, their m2, triangles near was, is, far was, is', note[0])
+            for T in out: f.write(struct.pack('<i', len(T))); f.write(T.tobytes())
+    np.array(on, '<i4').tofile(f'{W}/list2.bin')
+    # the map's own heights, which say what is water and how deep (19.5 m apart: those a little way out too, or its edge would be dry; none that a square the game makes is made of: its border is a stored one's)
+    sp = q['size'] / (q['n'] - 1); g = bed.buffer(sp * .55); x0, z0, x1, z1 = g.bounds; i = np.arange(int((x0 - q['x0']) / sp), int((x1 - q['x0']) / sp) + 2); j = np.arange(int((z0 - q['z0']) / sp), int((z1 - q['z0']) / sp) + 2); I, J = np.meshgrid(i, j); k = shapely.contains_xy(g, q['x0'] + I * sp, q['z0'] + J * sp)
+    made = unary_union([box(a * SIDE, c * SIDE, (a + 1) * SIDE, (c + 1) * SIDE) for a, c in lost]).buffer(sp, join_style='mitre'); k &= ~shapely.contains_xy(made, q['x0'] + I * sp, q['z0'] + J * sp); low = int(round((floor - .5 + 200) * 8)); V = U[J[k], I[k]]; U[J[k], I[k]] = np.minimum(V, low); print(int((V > low).sum()), 'heights lowered')
+    D = np.diff(U, axis=1, prepend=0) % 65536; open(f'{ROOT}/assets/real/{id_}/hi.bin.gz', 'wb').write(gzip.compress(D.astype('<u2').tobytes(), 9, mtime=0)); print(len(on), 'squares cut')
+if __name__ == '__main__': {'list': listed, 'cut': cut, 'lakelist': lakelist, 'lakecut': lakecut}[sys.argv[3]](sys.argv[1], sys.argv[2], *sys.argv[4:])
