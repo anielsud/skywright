@@ -20,7 +20,7 @@ struct Cell { i32 ci, cj; float* d; i32 n, nBase, nRest, job, tile, over, at; do
 struct Land { i32 i, j, n, segs, refs, live; double x0, z0, st; float* H; }; // (an outer tile's heights, kept while anything stands on them)
 struct Lump { i32 ki, kj, used, on, dirty, far, vis, big, leave, n, nBig, built, cells, news; float b[6]; }; // (a chunk drawn as one; for a block: big: it is drawn as one, leave: till its chunks are in; cells: in it as drawn, news: of its cells changed since)
 struct Block { u32 first, n; float b[6]; void clear(u32 f) { first = f; n = 0; for (int q = 0; q < 3; q++) { b[q] = CLEAR; b[q + 3] = -CLEAR; } } void take(float x, float y, float z, float r) { const float v[3] = {x, y, z}; n++; for (int q = 0; q < 3; q++) { if (v[q] - r < b[q]) b[q] = v[q] - r; if (v[q] + r > b[q + 3]) b[q + 3] = v[q] + r; } } };
-struct Draw { i32 a, b, c, n, m, nb; float* rec; Block* blk; i32 sub[DRAWS]; float box[6]; }; // (what it is: a, b, c; n records, m without the small things; nb blocks, of them the k-th MOST records' from sub[k])
+struct Draw { i32 a, b, c, n, m, nb; float* rec; Block* blk; float* far; i32 sub[DRAWS]; float box[6]; }; // (what it is: a, b, c; n records, m without the small things; nb blocks, of them the k-th MOST records' from sub[k]; far: how far off the farthest-seen tree of each block is seen, m)
 struct Q { double d; i32 k; };
 struct Send { i32 kind, page, n; float* rec; }; // (records of the grass still to be sent, and where to)
 struct Tree { u64 key; const float* t; };
@@ -41,6 +41,7 @@ struct Grove {
   // a tree grows out of the ground. Into a picture's record: that distance / full (0: the end), and the most it may be (m, 0: no limit): the small things before their chunk leaves them out
   static double falls(double share) { const double q = sq(sq(sq(share))); return 1 / (q * sq(q)); }
   static void far(const float* p, bool small, float* w) { w[0] = p[6] > 0 ? (float)falls(p[6]) : 0; w[1] = p[6] < 0 ? (float)STREET_SEEN : small ? (float)(SMALL_FAR - 100) : 0; }
+  double reach(const float* p, bool small) const { float w[2]; far(p, small, w); const double r = full && w[0] > 0 ? ::lo(w[0] * full, end) : full ? end : 1e9; return w[1] > 0 ? ::lo(r, (double)w[1]) : r; } // (that, in m)
   // the level a cell d m off must have: that of the nearest tree of it that can be seen before the next plan
   int level(double d, double Rd) const { if (!full) return d < Rd; const double m = d - AHEAD_M; if (m <= Rd) return top; int l = 0; while (l < top && Rd * falls(base * (1 << l) / cand) > m) l++; return l; }
   static int count(const Cell& c) { return c.dense ? c.n : c.nBase; }
@@ -141,12 +142,14 @@ struct Grove {
   }
   void write(Lump& L, int span, Draw& D) {
     D = {}; empty(D.box); L.cells = 0; Vec<Cell*> V; int n = 0; for (int i = L.ki * span; i < (L.ki + 1) * span; i++) for (int j = L.kj * span; j < (L.kj + 1) * span; j++) if (Cell* c = cellAt(i, j)) if (c->d) { c->shown = 1; L.cells++; const int m = drawn(*c); if (m) { V.push(c); n += m; } } if (!n) return;
-    Vec<Block> K; D.rec = anew<float>(n * 8); float* w = D.rec; int at = 0; Block b;
-    auto end = [&] { if (b.n) { K.push(b); grow(D.box, b); } }; b.clear(0);
+    Vec<Block> K; Vec<float> F; struct T { const float* p; float far; }; double most_ = 0; D.rec = anew<float>(n * 8); float* w = D.rec; int at = 0; Block b;
+    auto end = [&] { if (b.n) { F.push((float)most_); K.push(b); grow(D.box, b); } }; b.clear(0);
     for (int pass = 0; pass < 2; pass++) { for (int e = 0; e < V.n; e++) { end(); b.clear(at % MOST);
-        for (const float *p = V[e]->d, *z = p + drawn(*V[e]) * STRIDE; p < z; p += STRIDE) { const Look& k = look[(int)p[4]]; if (k.small != pass) continue; if (at == MOST * DRAWS) break; if (at % MOST == 0) { end(); b.clear(0); D.sub[at / MOST] = K.n; } // (a run ends with its draw)
+        /* (those seen from farthest off first, a block for each 7% nearer: the renderer is given the blocks with a tree to be seen from where the camera is, trees.h sift.) */
+        const int m = drawn(*V[e]); T* L_ = anew<T>(m + 1); int nL = 0; for (const float *p = V[e]->d, *z = p + m * STRIDE; p < z; p += STRIDE) if (look[(int)p[4]].small == pass) L_[nL++] = {p, (float)reach(p, pass)}; msort(L_, nL, [](const T& x, const T& y) { return x.far > y.far; }); most_ = nL ? L_[0].far : 0;
+        for (int q = 0; q < nL; q++) { const float* p = L_[q].p; const Look& k = look[(int)p[4]]; if (at == MOST * DRAWS) break; if (b.n >= 8 && L_[q].far < most_ * 0.93) { end(); b.clear(at % MOST); most_ = L_[q].far; } if (at % MOST == 0) { end(); b.clear(0); D.sub[at / MOST] = K.n; most_ = L_[q].far; } // (a run ends with its draw)
           w[0] = p[0]; w[1] = p[1]; w[2] = p[2]; w[3] = pass ? -p[3] : p[3]; w[4] = p[4]; w[5] = p[5]; far(p, pass, w + 6); w += 8; at++; b.take(p[0], p[1] + k.bY * p[3], p[2], k.bR * p[3] + 1); } } end(); b.n = 0; if (!pass) D.m = at; }
-    D.a = L.ki; D.b = L.kj; D.n = at; D.blk = K.p; D.nb = K.n; for (int s = (at + MOST - 1) / MOST; s < DRAWS; s++) D.sub[s] = K.n;
+    D.a = L.ki; D.b = L.kj; D.n = at; D.blk = K.p; D.far = F.p; D.nb = K.n; for (int s = (at + MOST - 1) / MOST; s < DRAWS; s++) D.sub[s] = K.n;
   }
   // how much of a chunk to draw: not its small things once all of it is far; none while all of it is near enough for the nearer pictures
   bool placed(Lump& L) { const double g = boxGap(L.b, cx, cy, cz); double f = 0; { const double a = hi(ab(cx - L.b[0]), ab(cx - L.b[3])), b = hi(ab(cy - L.b[1]), ab(cy - L.b[4])), c = hi(ab(cz - L.b[2]), ab(cz - L.b[5])); f = sq(a * a + b * b + c * c); }
