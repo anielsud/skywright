@@ -7,8 +7,7 @@ import * as Q from '../../src/gfx/quality.js';
 import { FILES } from '../../src/gfx/stageK.js';
 import { NavLights } from '../../src/navLights.js';
 import { TUBES } from '../../src/shaders.js';
-import { SoilK } from '../../src/soilK.js';
-import { soilFill } from './node/soilfill.mjs';
+import { standIn } from './node/soilfill.mjs';
 import { show, DRAWN } from '../../src/showK.js';
 import { begun } from '../../src/gfx/pen.js';
 import { idsFrom } from '../../src/penIds.js';
@@ -44,8 +43,8 @@ async function whole(c, { ok, add }) {
   } finally { Object.assign(FILES, keep); console.error = err; X.dispose?.(); W.flora.canopy = had; far.dispose(); }
 }
 
-export async function runCase(c) {
-  if (!c.whole) SoilK.prototype.fill = soilFill; /* (a second terrain with rock of its own on the one World) */
+export async function runCase(c) { const own = c.whole ? () => {} : standIn(); /* (a second terrain with rock of its own on the one World) */ try { return await run(c); } finally { own(); } }
+async function run(c) {
   const get = document.getElementById, real = performance.now, out = [], ok = (name, good, why = '') => out.push({ name, ok: !!good, why: String(why) }), add = (name, bad, why = '') => ok(name, !bad, bad || why), R = mulberry32(3); let clock = 0;
   document.getElementById = (id) => (id === 'c' ? PAGE : get.call(document, id)); performance.now = () => clock; if (c.whole) { try { await whole(c, { ok, add }); } finally { document.getElementById = get; performance.now = real; } return out; }
   const { worldAt } = await import('./node/world.mjs'), { world: W } = await worldAt(c.place); W.reset(); const X = new Effects({ flash: true, world: W }), F = { world: W, effects: X, warm: false }, X2 = new Effects({ flash: true, world: W }), G = W.terrainMat, U = G.userData.U, own = (value) => ({ value }), v4 = () => new THREE.Vector4(R(), R(), R(), R());

@@ -1,6 +1,7 @@
 // How src/soilK.js filled kern/scene.h Soil by hand from a World's materials, before kern/placeSoil.h did: what the new one is held against (suite loadk), and how a stand-in World with
-// numbers of the test's own is told (landk, onecall: SoilK.prototype.fill = soilFill).
+// numbers of the test's own is told (landk, onecall: standIn).
 import { WorldK } from '../../../src/worldK.js';
+import { SoilK } from '../../../src/soilK.js';
 import { air } from '../../../src/airK.js';
 import { REGION } from '../../../src/roadSurface.js';
 import { canvasOf, pixelRatio } from '../../../src/gfx/canvasSize.js';
@@ -15,3 +16,5 @@ export function soilFill(W, pics) { // (W.window: where the squares are drawn, k
     four(F, o, U.satFarR?.value); four(F, o + 4, U.coverR.value); F[o + 7] = 0; F.set([a.value.x, a.value.y, U.tSpan.value, U.shadowOn.value, s.value.x, s.value.y, U.sSpan.value, 0], o + 8); four(F, o + 16, U.skipRect.value); four(F, o + 20, W.patchMat.userData.U.skipRect.value); o += 24;
     F.set([LAMPS.on, W.detailMat.userData.U.shadowOn.value, W.group.visible ? 1 : 0, Math.max(0, REGIONS.indexOf(REGION[loc.id])), loc.city ? 1 : 0, loc.desert ? 1 : 0, W.window || 0, air().p, at, W.disposed ? 0 : 1, W.wx?.p || 0, canvasOf()?.height || 2, pixelRatio(), W.destruct?.p || 0, FOLK[loc.id] || 0, W.awnD2 || 0, 0], o); new Uint32Array(E.memory.buffer, p + NUMS * 8, PICS * 2).set(pics);
 }
+// in the game's own one's place, until what this gives back is called: left there, every suite after it in the same worker was drawn by this one (#894)
+export function standIn() { const own = SoilK.prototype.fill; SoilK.prototype.fill = soilFill; return () => { SoilK.prototype.fill = own; }; }
