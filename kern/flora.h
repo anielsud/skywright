@@ -89,13 +89,14 @@ struct Flora {
     areset(); const grove::Cell c = G->C[k]; const Fixed& X = fixedOf(c.ci, c.cj); const int t = G->tileOf(c); double q[5]; const float* H = 0; if (t > 0) { const grove::Land& l = G->land.p[t - 1]; q[0] = l.x0; q[1] = l.z0; q[2] = l.st; q[3] = l.n; q[4] = l.segs; H = l.H; }
     iptr at[3]; const int n = woods::woodsMake(c.ci, c.cj, c.dist, c.want << 2 | (c.only ? 2 : 0), X.d, X.n, X.far < 0 ? X.n : X.far, q, H, at); take(k, 0, (float*)at[0], (int)hi(n, 0), (int)at[1], (int)at[2], c.want, c.only);
   }
-  // the ground's own colour at the corners of cells (the picture's, on the page), and on the new roads' ground the grass that is painted there
+  // the ground's own colour over cells (woods.h HUES) (the picture's, on the page), and on the new roads' ground the grass that is painted there
+  enum { HUED = woods::HUES * woods::HUES };
   void colours(const int* k, int m, double* cc) {
-    static double q[GRASS * 4 * 5]; const int n = m * 4; for (int e = 0; e < n; e++) { const grove::Plot& c = L->P[k[e >> 2]]; q[e * 2] = c.ci * CS + (e & 1) * CS; q[e * 2 + 1] = c.cj * CS + (e >> 1 & 1) * CS; } m_living(L_COLOURS, (double)(uptr)q, n, 0, 0);
-    static const double VERGE[3] = {0.07, 0.1, 0.034}; for (int e = 0; e < n; e++) { double* c = q + n * 2 + e * 3; if (squares::here(q[e * 2], q[e * 2 + 1]) && !squares::country(q[e * 2], q[e * 2 + 1])) { const double l = 0.75 + 0.9 * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]); for (int i = 0; i < 3; i++) c[i] += (VERGE[i] * l - c[i]) * 0.85; } memcpy(cc + e * 3, c, 24); }
+    static double q[GRASS * HUED * 5]; const int n = m * HUED; for (int e = 0; e < n; e++) { const grove::Plot& c = L->P[k[e / HUED]]; const int i = e % HUED; q[e * 2] = (c.ci + i % woods::HUES / (woods::HUES - 1.)) * CS; q[e * 2 + 1] = (c.cj + i / woods::HUES / (woods::HUES - 1.)) * CS; } m_living(L_COLOURS, (double)(uptr)q, n, 0, 0);
+    static const double VERGE[3] = {0.07, 0.1, 0.034}; for (int e = 0; e < n; e++) { double* c = q + n * 2 + e * 3; if (squares::here(q[e * 2], q[e * 2 + 1]) && !squares::country(q[e * 2], q[e * 2 + 1])) { const double l = 0.75 + 0.9 * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]); for (int i = 0; i < 3; i++) c[i] += (VERGE[i] * l - c[i]) * 0.85; } else { const double v = 1 - smooth(0.08, 0.3, 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]); c[0] *= 1 + 0.05 * v; c[1] *= 1 + 0.02 * v; c[2] *= 1 - 0.2 * v; /* (ground_real.glsl realGround) */ } memcpy(cc + e * 3, c, 24); }
   }
   void tufts(int k) {
-    double cc[12]; colours(&k, 1, cc); areset(); const grove::Plot& c = L->P[k]; iptr at[9]; woods::grassMake(c.ci, c.cj, cc, at); i32 n[3], m = 0; for (int q = 0; q < 3; q++) m += n[q] = (i32)at[q * 3 + 2]; float *r = anew<float>(m * 12 + 1), *w = r, b[18]; for (int q = 0; q < 3; q++) { memcpy(w, (const void*)at[q * 3], n[q] * 48); w += n[q] * 12; memcpy(b + q * 6, (const void*)at[q * 3 + 1], 24); }
+    double cc[HUED * 3]; colours(&k, 1, cc); areset(); const grove::Plot& c = L->P[k]; iptr at[9]; woods::grassMake(c.ci, c.cj, cc, at); i32 n[3], m = 0; for (int q = 0; q < 3; q++) m += n[q] = (i32)at[q * 3 + 2]; float *r = anew<float>(m * 12 + 1), *w = r, b[18]; for (int q = 0; q < 3; q++) { memcpy(w, (const void*)at[q * 3], n[q] * 48); w += n[q] * 12; memcpy(b + q * 6, (const void*)at[q * 3 + 1], 24); }
     sown(k, 0, n, r, b);
   }
   void sown(int k, int job, const i32* n, const float* r, const float* b) { grove::Plot& c = L->P[k]; if (!c.on || c.have || c.job != job) return; AtHome a; L->put(c, n, r, b); }
@@ -117,11 +118,11 @@ struct Flora {
     V.add(far, m, 8); return V.pack(len);
   }
   u8* grassJob(const int* k, int m, const double* cc, int& len) {
-    Slots V; i32* c1 = anew<i32>(1); *c1 = m; V.add(c1, 1, 4); for (int q = 0; q < m; q++) { const grove::Plot& c = L->P[k[q]]; i32* n = azero<i32>(10); V.add(n, 10, 4); rows(V, n, c.ci * CS, c.cj * CS, CS, true); n[8] = c.ci; n[9] = c.cj; V.add(cc + q * 12, 12, 8); } V.add(0, 0, 8); return V.pack(len);
+    Slots V; i32* c1 = anew<i32>(1); *c1 = m; V.add(c1, 1, 4); for (int q = 0; q < m; q++) { const grove::Plot& c = L->P[k[q]]; i32* n = azero<i32>(10); V.add(n, 10, 4); rows(V, n, c.ci * CS, c.cj * CS, CS, true); n[8] = c.ci; n[9] = c.cj; V.add(cc + q * HUED * 3, HUED * 3, 8); } V.add(0, 0, 8); return V.pack(len);
   }
   // cells to a free worker (false: there is none)
   bool send(const int* k, int m, bool grass) {
-    int n; { AtHome a; n = Q->ask(gen, {grass ? TUFTS_ : TREES, 1, grass ? 1 : JOBS, 0, -1, 0}, p_clock()); } if (!n) return false; const int w = Q->worker(n); m_living(L_READY, w, 0, 0, 0); double cc[GRASS * 12]; if (grass) colours(k, m, cc); areset(); int len; u8* b = grass ? grassJob(k, m, cc, len) : treesJob(k, m, len);
+    int n; { AtHome a; n = Q->ask(gen, {grass ? TUFTS_ : TREES, 1, grass ? 1 : JOBS, 0, -1, 0}, p_clock()); } if (!n) return false; const int w = Q->worker(n); m_living(L_READY, w, 0, 0, 0); static double cc[GRASS * HUED * 3]; if (grass) colours(k, m, cc); areset(); int len; u8* b = grass ? grassJob(k, m, cc, len) : treesJob(k, m, len);
     Job j = {}; j.n = n; j.grass = grass; j.m = m; for (int q = 0; q < m; q++) { j.k[q] = k[q]; if (grass) L->P[k[q]].job = n; else { const grove::Cell& c = G->C[k[q]]; j.dense[q] = c.want; j.only[q] = c.only; AtHome a; G->sent(k[q], n); } } { AtHome a; jobs.push(j); } m_living(L_SEND, n, grass ? JOB_TUFTS : JOB_CELLS, (double)(uptr)b, len); return true;
   }
   // an answer (t, f: jobs.cpp; ours now): grass is taken in at once, trees in a frame's share

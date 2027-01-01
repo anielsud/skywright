@@ -76,3 +76,24 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
 - **Impostor blocks (#642 cull2).** An impostor chunk's records in blocks of 64 in Flora's own order (`IMP_BLOCKS`:
   nothing moved, so its counts keep their meaning), each block's box over its crowns sent before the records: the core
   draws the blocks in view only, still one draw. The layer's vertex work 61 / 56 / 56 -> 45 / 41 / 39 M (A / B / C).
+
+- **Grass (#1032).** How it is made and what broke on the way:
+  - The strips are painted by `tools/flora/turf.py` (turf, a meadow strip, two fern fronds; `--look OUT.png` shows them)
+    and pasted into the foliage pictures by `boughs.py`. Turf is plain grey round one average (`MEAN` 0.40; `ART` 0.4 in
+    `kern/woods.h`): its colour comes from the ground. After shrinking a picture, bleed the colours again
+    (`dilate_rgb`), or the blades get dark specks at their edges.
+  - The patches' shapes are `cover()` in `tools/models/plants.mjs` (bake: `tools/models/bake.mjs plants`); where they
+    stand, how tall and what leans is `grass()` in `kern/woods.h`. The ground's colour goes along for a 5 x 5 grid a
+    cell (75 numbers), the slope packed in slot 9 of the record.
+    `woods::HUES` says how many: the workers' job checks it (`kern/jobs.cpp` cellsJob), and four tests make colours of
+    their own (`woodsk`, `newroads`, `settingk` through the jobs, and the browser's `jobs/floraworker.js`).
+  - `veg_low.mat`, `lawn`: a patch sinks into the ground with distance, lies on its slope, and near by takes its colour
+    from the same close photograph as the ground (`kern/sheets.h` `tellGrass()` -> `kern/trees.h` `grass()`). The ground
+    itself has blades from above near by (`squares_low.mat`, `tGrit`'s green). To hide the edge of a patch, make the two
+    agree in colour; do not tint the patch by hand. Each corner reads the
+    photograph where it stands, not once for the whole patch: on the Jungfrau's sharp tiles (0.4 m a pixel) patches
+    of one colour showed as jagged dark pieces.
+  - The colours were screen values used as light, on both sides (`kern/around.h` `arColours`, `src/flora.js`
+    `colours()`): patches looked pale. They are converted now, so don't add a gain to make up for it.
+  - A new parameter or picture in a material reads as black until `node gfx/build/warm_manifest.mjs` is run, and a source
+    with variants (`veg_low`, `veg_low_sh`, `veg_low_rock`, `veg_low_rock_sh`) needs all of them built.
