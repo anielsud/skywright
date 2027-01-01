@@ -1,5 +1,5 @@
-// The hangar in New mode (#642 H1), run by tools/test/jobs.py at the end of the hangar job, in the page it reloaded with
-// Settings > Developer > Renderer set to New (its new_renderer step): the builder's loop against the render core's layers.
+// The hangar in New mode (#642 H1), run by tools/test/jobs.py's flight and high jobs
+// (render_core): the builder's loop against the render core's layers.
 //   inHangar()   the hangar's layers are made and none failed, and the core draws them; then, on the Kestrel: a held Move
 //                step only rewrites the vehicle's part table (no new records), the release's one rebuild is drawn from
 //                new batches, a paint and a part placed and removed each draw, and the core reported no error
@@ -21,9 +21,9 @@ async function settle(timeout = 60) {
     const ready = LAYERS.every((id) => L[id]?.ready || L[id]?.failed);
     if (ready && !h.env.loading && !h.job && h.env.props) break;
     if (performance.now() - t0 > timeout * 1000) throw new Error('the hangar did not settle in New mode: ' + JSON.stringify(L));
-    h.needsRender = true; await frames(1);
+    h.needsRender = true; await undrawn(() => frames(1));
   }
-  h.needsRender = true; await frames(3);
+  h.needsRender = true; await shown(3);
 }
 const veh = () => S().gfx.core.layers.live.get('hangar.designGroup')?.ctx.veh;
 function common(fails) {
@@ -94,7 +94,7 @@ export async function restarts(n = 2) {
     await undrawn(async () => { for (let i = 0; i < 6000 && !(s.F && s.F !== old && s.F.t > 0.3 && !s.F.warm); i++) await frames(1); });
     if (!s.F || s.F === old) { fails.push(`Fly again ${k + 1} did not start`); break; }
     win.push({ ...delta(a, world()), joints: joints() - j }); /* (the restart itself: from Fly again to the new flight up) */
-    s.F.world.finishLater?.(); await frames(3); snaps.push(take());
+    s.F.world.finishLater?.(); await shown(3); snaps.push(take());
     try { await H.settle(); } catch (e) { fails.push('streaming did not settle after Fly again ' + (k + 1) + ': ' + e.message); } /* (the start streamed in: the next restart starts from it) */
   }
   const dAll = delta(w0, world()), made = (d) => { const q = d.by['world.squares'] || {}; return d.drawables - Math.min(q.drawables || 0, 2 * d.joints) + d.meshes - Math.min(q.meshes || 0, d.joints) + d.textures; };
@@ -154,8 +154,8 @@ async function tunnel(fails) {
     for (let k = 0; k < 1200 && !s.tunnel?.ready; k++) await frames(1);
     const t = s.tunnel; if (!t?.ready) { fails.push('the tunnel did not open'); return 'not open'; }
     for (let k = 0; k < 600; k++) { const L = c.layers.report(); if (TUNNEL.every((id) => L[id]?.ready || L[id]?.failed)) break; await frames(1); }
-    t.st.V = 100; await frames(6); const slow = c.stats?.draws;
-    t.st.V = 700; t.st.mode = 2; t.flow.setMode(2); await frames(6); /* (Mach 2: the cones; the pressure colours) */
+    t.st.V = 100; await shown(6); const slow = c.stats?.draws;
+    t.st.V = 700; t.st.mode = 2; t.flow.setMode(2); await shown(6); /* (Mach 2: the cones; the pressure colours) */
     const L = c.layers.report();
     for (const id of TUNNEL) if (!L[id]) fails.push(`tunnel layer ${id} not made`); else if (L[id].failed) fails.push(`tunnel layer ${id}: ${L[id].failed}`);
     if (!(t.flow.active > 8) || t.flow.dirty) fails.push(`the smoke: ${t.flow.active} lines${t.flow.dirty ? ', not all traced' : ''}`);

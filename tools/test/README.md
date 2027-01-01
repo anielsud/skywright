@@ -118,18 +118,14 @@ file of ours fails while it runs. The old suites' modules export the checks the 
 wiring at the place a job is in: call it once per map, while it is up, with every `{ name, location, cfg, start }` the
 job started there.
 
-The hangar job ends with two renderer checks (#642).
-- `renderer Classic: fetched no render core`: no request for `vendor/gfx/`, `src/gfx/gfx.js` or
-  `src/gfx/coreLoop.js` while the job ran in Classic.
-- `renderer New: core boots and flies`: the page reloads with Settings > Developer > Renderer set to New. The core
-  starts, and a flight at Bora Bora flies 3 s. It fails on any uncaught error, console error, core error event or
-  failed layer.
-- Inside it, `renderer New: the hangar builds and draws` (before the flight; `jobs/hangar_new.js`, #642 H1): the hangar's
-  layers are made and drawn; on the Kestrel a held Move step only rewrites the vehicle's part table (no new records), the
-  release's rebuild, a paint and a part placed and removed each draw, with no core error. `renderer New: back in the
-  hangar` (after the flight): the hangar's layers made and drawn again.
-
-That second check takes about 16 s locally and 12 s under SwiftShader (`SKY_SWIFTSHADER=1`, as on CI).
+The **flight** and **high** jobs have no module of their own: jobs.py runs them (`render_core`), with the page's side in
+`jobs/hangar_new.js`. They were the end of the hangar job until #1028; they need nothing of it or of each other.
+- **flight**: a start that fails says so and Try again brings the game up; a fresh boot; the builder (a held move, a paint, a
+  part placed and removed, the pictures, the wind tunnel); a flight at Bora Bora with an explosion, a splash, a boom and a
+  crash; two Fly agains; back in the hangar, which holds no World; the walls' codes at every tier.
+- **high**: a boot, a High flight (the shadow map, post-processing and ground cover, switched off and on; Fly again), then
+  a Medium one (none of the first two).
+- Both fail on any uncaught error, console error, core error or failed layer, and on a shader first drawn with no warm-up.
 
 Geodata (`src/geostream.js`'s tiles from AWS Terrain Tiles and EOX, fetched in its Web Worker) never comes from the
 outside network: jobs.py intercepts both hosts over CDP (`Fetch`) and serves `tools/test/fixtures/geo/<z>/<x>/<y>.png|jpg`,
