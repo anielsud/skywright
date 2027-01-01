@@ -185,6 +185,19 @@ function outside(fp, x, z) {
   return inside ? 0 : d;
 }
 const ROOF_CELLS = new Set([C.TILES, C.DARKTILE, C.SLATE, C.SHINGLE, C.SEAM, C.THATCH, C.ROOF_GRAVEL, C.ROOF_STONES]);
+// how many gardens the house file has (kern/realHomes.h: a house's last face, if it has one), and how many pairs of them have edges that cross
+async function fencesAcross(id) {
+  const { readFileSync } = await import('node:fs'), { gunzipSync } = await import('node:zlib'), b = gunzipSync(readFileSync(new URL(`../../assets/real/${id}/homes.bin.gz`, import.meta.url))), [n, nf, nc] = [4, 8, 12].map((o) => b.readUInt32LE(o)), F = 16 + n * 28, C = F + nf * 4, E = [], grid = new Map(), pairs = new Set();
+  for (let k = 0, f = 0, at = 0, g = 0; k < n; k++) {
+    const h = 16 + k * 28, x = b.readFloatLE(h + 4), z = b.readFloatLE(h + 8), faces = b.readUInt16LE(h + 20) + b.readUInt16LE(h + 22); for (let i = 0; i < faces; i++) at += b[F + f++ * 4]; if (!b[h + 27]) continue;
+    const m = b[F + f++ * 4], P = Array.from({ length: m }, (_, i) => [x + b.readInt16LE(C + (at + i) * 2) * .02, z + b.readInt16LE(C + (nc * 2 + at + i) * 2) * .02]); at += m; g++; P.forEach((p, i) => E.push([g, p, P[(i + 1) % m]]));
+  }
+  const side = (a, c, p) => (c[0] - a[0]) * (p[1] - a[1]) - (c[1] - a[1]) * (p[0] - a[0]), count = E.at(-1)?.[0] || 0;
+  for (const e of E) for (let i = Math.floor(Math.min(e[1][0], e[2][0]) / 20); i * 20 <= Math.max(e[1][0], e[2][0]); i++) for (let j = Math.floor(Math.min(e[1][1], e[2][1]) / 20); j * 20 <= Math.max(e[1][1], e[2][1]); j++) {
+    const k = i + ',' + j, L = grid.get(k) || grid.set(k, []).get(k); for (const q of L) if (q[0] !== e[0] && side(e[1], e[2], q[1]) * side(e[1], e[2], q[2]) < 0 && side(q[1], q[2], e[1]) * side(q[1], q[2], e[2]) < 0) pairs.add(q[0] + ' ' + e[0]); L.push(e);
+  }
+  return [count, pairs.size];
+}
 const FLOWERS = new Set([C.WOOD_WIN, TIER.CHALET]); // (the chalet timber cells, with their geranium boxes)
 
 // each place's own rules, from the buildings as built (Low)
@@ -221,6 +234,7 @@ async function rules(c) {
     const flat = ents.filter((e) => e.roof === 0 && e.kind !== 4).length;
     out.push({ name: `${c.id}: flat roofs on industrial buildings only`, ok: !flat, why: `${flat} non-industrial buildings with flat roofs (of ${count((e) => e.roof === 0)} flat)` });
     // every house is one of the house file's: as it was surveyed, or worked out from its outline (swisshomes.py), so all are built and dressed alike (chalets.h; what they get near by is the suite citydraw's). Only the churches without a survey are village.h's, and the few a road cuts back too far (94)
+    { const [n, cross] = await fencesAcross('lauterbrunnen'); out.push({ name: `${c.id}: no garden's fence crosses another's`, ok: n > 10000 && cross < 20, why: `${cross} pairs of ${n} gardens` }); }
     const old = ents.filter((e) => !e.real && e.kind !== 3); out.push({ name: `${c.id}: every house in the house file's manner`, ok: old.length < 130 && ents.length > 30000, why: `${old.length} of ${ents.length} houses the old way${old.length ? `, one at ${old[0][0].toFixed(0)}, ${old[0][2].toFixed(0)}` : ''}` });
   }
   if (c.loc === 'islands') {
