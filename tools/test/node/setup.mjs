@@ -91,6 +91,8 @@ globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {}
 globalThis.Image = class { constructor() { this.width = 1; this.height = 1; } addEventListener() {} removeEventListener() {} set src(v) { this._src = v; setTimeout(() => this.onload?.(), 0); } get src() { return this._src; } decode() { return Promise.resolve(); } };
 // a JPEG's size from its frame header (its pixels stay zeros)
 function jpegSize(u) { for (let o = 2; o + 9 < u.length;) { if (u[o] !== 0xff) return null; const m = u[o + 1], len = (u[o + 2] << 8) | u[o + 3]; if (m >= 0xc0 && m <= 0xc2) return { width: (u[o + 7] << 8) | u[o + 8], height: (u[o + 5] << 8) | u[o + 6] }; o += 2 + len; } return null; }
+// (nor does WebP: 1 x 1, which the game warns of and does without. Said for every World made, it hid what matters: this one warning isn't printed here)
+{ const warn = console.warn; console.warn = (...a) => { if (a[0] === 'walls:' && /\.webp: 1 across, not \d+$/.test(a[1])) return; warn.apply(console, a); }; }
 globalThis.createImageBitmap = async (src, opt = {}) => {
   let size = { width: src?.width ?? 1, height: src?.height ?? 1 };
   if (src?.arrayBuffer) {

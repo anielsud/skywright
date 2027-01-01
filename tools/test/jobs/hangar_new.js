@@ -10,6 +10,7 @@
 //   back()       after a flight: the hangar's layers made again, drawn, no core error
 // Each returns { ok, detail, fails: [what failed] }; jobs.py prints them as checks.
 const S = () => window.__sky;
+const undrawn = async (fn) => (await import('./harness.js')).undrawn(fn); // (a wait nobody looks at)
 const frames = (n) => new Promise((r) => { let k = 0; const f = () => (++k >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 const LAYERS = ['env.root', 'hangar.props', 'hangar.designGroup', 'hangar.stand', 'hangar.crew'];
 
@@ -90,7 +91,7 @@ export async function restarts(n = 2) {
   snaps.push(take());
   for (let k = 0; k < n; k++) {
     const a = world(), j = joints(), old = s.F; s.restartFlight();
-    for (let i = 0; i < 6000 && !(s.F && s.F !== old && s.F.t > 0.3 && !s.F.warm); i++) await frames(1);
+    await undrawn(async () => { for (let i = 0; i < 6000 && !(s.F && s.F !== old && s.F.t > 0.3 && !s.F.warm); i++) await frames(1); });
     if (!s.F || s.F === old) { fails.push(`Fly again ${k + 1} did not start`); break; }
     win.push({ ...delta(a, world()), joints: joints() - j }); /* (the restart itself: from Fly again to the new flight up) */
     s.F.world.finishLater?.(); await frames(3); snaps.push(take());
@@ -213,13 +214,15 @@ const ATLAS_COL_TOL = 0.12, ATLAS_WIN_TOL = 0.15; /* (the fixed bake's worst: 0.
 // switches toggled together too; the ledger check after the job covers every state.
 // where a flight's time went, stage by stage: [what, frames, seconds], in window.__stages (jobs.py prints it when a step runs out of time)
 const stages = () => { const L = (window.__stages = []), loop = S().gfx.core.loop; let n = loop.frames, t = performance.now(); return (what) => { L.push([what, loop.frames - n, Math.round((performance.now() - t) / 100) / 10]); n = loop.frames; t = performance.now(); return L; }; };
+// n frames, the last one drawn (the first only let a switch take effect)
+const shown = (n) => undrawn(() => frames(n - 1));
 export async function high(loc = 'islands') {
   const fails = [], s = S(), was = s.settings.quality, out = {}, stage = stages();
   try {
     s.settings.quality = 'high'; /* (nothing else told: a quality set just before the start is this flight's, its photographs too) */
     Object.assign(s.flightCfg, { location: loc, online: false, mode: 'free', start: 'runway' }); s.hangar.load(s.presets[0]); s.startFlight();
     for (let k = 0; k < 6000 && !(s.F && !s.F.warm); k++) await frames(1); stage('loading');
-    for (let k = 0; k < 6000 && !(s.F && s.F.t > 3 && !s.F.warm); k++) await frames(1); stage('3 s flown');
+    await undrawn(async () => { for (let k = 0; k < 6000 && !(s.F && s.F.t > 3 && !s.F.warm); k++) await frames(1); }); stage('3 s flown');
     if (!(s.F && s.F.t > 3)) { fails.push('the High flight did not fly 3 s'); return { ok: false, fails, detail: '' }; }
     const c = s.gfx.core, L = c.layers, rep = L.report(), st0 = c.stats;
     for (const [k, v] of Object.entries(rep)) if (v.failed) fails.push(`layer ${k}: ${v.failed}`);
@@ -239,17 +242,17 @@ export async function high(loc = 'islands') {
     if (!(Q.HDR.gain > 0)) fails.push(`the glow twins' gain is ${Q.HDR.gain} with post on`);
     if (!L.live.get('post.flare')?.ctx?.C) fails.push('the flare layer (post.flare) was not made at High');
     out.on = { hdrTwins, draws: st0?.draws, casters: st0?.shadowCasters, casterTris: st0?.shadowCasterTriangles, mapBytes: st0?.shadowMapBytes, twins, vehTwin, post: st0?.postOn, postBytes: st0?.postTargetBytes };
-    L.setPost(false); await frames(6);
+    L.setPost(false); await shown(6);
     if (c.stats?.postOn) fails.push('Layers.setPost(false) left post-processing on');
     if (Q.HDR.gain !== 0) fails.push(`the glow twins' gain is ${Q.HDR.gain} with post off`);
-    L.setPost(true); await frames(6);
+    L.setPost(true); await shown(6);
     if (!c.stats?.postOn) fails.push('Layers.setPost(true) did not turn it back on');
-    L.setPost(false); L.setShadows(false); await frames(6);
-    L.setShadows(true); L.setPost(true); await frames(6);
+    L.setPost(false); L.setShadows(false); await shown(6);
+    L.setShadows(true); L.setPost(true); await shown(6);
     if (!c.stats?.postOn || !c.stats?.shadowOn) fails.push('both switches off and on together did not end on');
-    L.setShadows(false); await frames(6);
+    L.setShadows(false); await shown(6);
     if (c.stats?.shadowOn) fails.push('Layers.setShadows(false) left the shadow map on');
-    L.setShadows(true); await frames(6);
+    L.setShadows(true); await shown(6);
     if (!c.stats?.shadowOn) fails.push('Layers.setShadows(true) did not turn it back on');
     /* (#642 Medium content: the ground cover drawn (world.flora.group's cover: src/flora.js GroundCover's tufts through veg_low),
        then the content switches off and on: the cover (flora.js COVER), the buildings' relief (buildings.js RELIEF), the signs'
@@ -257,15 +260,15 @@ export async function high(loc = 'islands') {
     stage('switches'); const FL = await import('/src/gfx/layers/flora.js'), BL = await import('/src/gfx/layers/buildings.js'), cov = () => L.live.get('world.flora.group')?.ctx?.flora?.cover;
     for (let k = 0; k < 600 && !(cov()?.n > 0); k++) await frames(1);
     stage('cover'); out.cover = cov()?.n ?? null; if (!(cov()?.n > 0)) fails.push('the ground cover drew no tufts at High');
-    FL.COVER.on = false; BL.RELIEF.on = false; L.show('world.towns.signs', false); await frames(6);
-    FL.COVER.on = true; BL.RELIEF.on = true; L.show('world.towns.signs', true); await frames(6);
+    FL.COVER.on = false; BL.RELIEF.on = false; L.show('world.towns.signs', false); await shown(6);
+    FL.COVER.on = true; BL.RELIEF.on = true; L.show('world.towns.signs', true); await shown(6);
     /* (#642 keep meshes: a Fly again at High: the World's layers kept (none made again), the shadow map on and casting,
        the ground cover still drawn) */
     { const made0 = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0), old = s.F; stage('its switch'); s.restartFlight();
-      for (let k = 0; k < 6000 && !(s.F && s.F !== old && s.F.t > 1 && !s.F.warm); k++) await frames(1);
+      await undrawn(async () => { for (let k = 0; k < 6000 && !(s.F && s.F !== old && s.F.t > 1 && !s.F.warm); k++) await frames(1); });
       stage('again'); if (!s.F || s.F === old) fails.push('the Fly again at High did not start');
       else {
-        await frames(6); const st = c.stats, made = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0) - made0;
+        await shown(6); const st = c.stats, made = Object.values(L.sentReport()).filter((v) => v.life === 'world').reduce((n, v) => n + v.made, 0) - made0;
         if (made) fails.push(`the Fly again at High made ${made} of the World's layers again`);
         if (!st?.shadowOn || !(st?.shadowCasters > 0)) fails.push(`after the Fly again at High: shadow map ${st?.shadowOn ? 'on' : 'off'}, ${st?.shadowCasters} casters`);
         if (!(cov()?.n > 0)) fails.push('after the Fly again at High the ground cover drew no tufts');
@@ -273,7 +276,7 @@ export async function high(loc = 'islands') {
       } }
     if (c.errors.length) fails.push('core errors: ' + c.errors.slice(0, 5).map((e) => `${e.code}: ${e.message}`).join('; '));
   } finally {
-    s.endFlight(); for (let k = 0; k < 600 && (s.F || document.getElementById('hangar-ui').style.display !== ''); k++) await frames(1);
+    s.endFlight(); await undrawn(async () => { for (let k = 0; k < 600 && (s.F || document.getElementById('hangar-ui').style.display !== ''); k++) await frames(1); });
     s.settings.quality = was; s.applyQuality?.();
   }
   return { ok: !fails.length, fails, detail: `High ${loc}: ${JSON.stringify(out.on)}, cover ${out.cover} tufts; shadows, post and both switched off and on; the cover, relief and signs off and on; after a Fly again ${JSON.stringify(out.again)}; [stage, frames, s] ${JSON.stringify(stage('back'))}` };
@@ -301,6 +304,6 @@ export async function medium(loc = 'islands') {
     }
     if (c.errors.length) fails.push('core errors: ' + c.errors.slice(0, 5).map((e) => `${e.code}: ${e.message}`).join('; '));
     detail = `Medium ${loc}: ${st.draws} draws, ${Math.round(st.triangles / 1000)}k triangles, no shadow map, no post`;
-  } finally { s.endFlight(); await frames(6); s.settings.quality = was; s.applyQuality?.(); }
+  } finally { s.endFlight(); await shown(6); s.settings.quality = was; s.applyQuality?.(); }
   return { ok: !fails.length, fails, detail };
 }

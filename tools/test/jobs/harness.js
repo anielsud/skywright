@@ -65,6 +65,8 @@
 //   T.untilFrames(cond, { max = 60, what })  check cond() once per drawn frame; throws after max frames
 //   T.until(cond, { what, timeout = 120 })   poll a state (every 20 ms) that the game reaches by itself (a DOM
 //       change, an async load); throws after the safety timeout
+//   T.undrawn(fn)                        fn() with its frames' drawing calls left out, then one frame drawn: for waits nobody looks at
+//       (T.restart, a vehicle swapped in and T.settle do it themselves). A drawn frame is what costs on CI
 //   T.settle({ quiet = 2, max = 400, chunk = 0.5 }) -> { rounds, frames, stepped }
 //       streaming quiet: holds the vehicle where it is and repeats [step `chunk` game s (the world streams in round
 //       it), draw one frame] until for `quiet` rounds in a row the World says it is loaded and the near streaming (the 400 m squares, the city's tall groups and low
@@ -138,6 +140,11 @@ export function frames(n = 1, { what } = {}) {
     if (n <= 0) { clearTimeout(timer); res({ frames: 0, ms: 0 }); } else requestAnimationFrame(f);
   });
 }
+// fn() with its frames not drawn (jobs.py GL_WAITS: only the drawing calls are left out), for waits nobody looks at: a restart, streaming, seconds of flight. The frame after it is drawn.
+// Not for a place's first loading: its warm-up draws every program once
+export async function undrawn(fn) {
+  const M = window.__undrawn; M.on++; try { return await fn(); } finally { M.on--; if (!M.on) await frames(1); }
+}
 // cond() checked once per drawn frame; throws after `max` frames
 export async function untilFrames(cond, { max = 60, what = 'a condition' } = {}) {
   for (let k = 0; !cond(); k++) { if (k >= max) throw new Error(`${what}: not reached in ${max} frames`); await frames(1, { what: `${what} (frame ${k + 1} of at most ${max})` }); }
@@ -186,13 +193,13 @@ export async function startFlight(name, location, cfg = {}) {
   release();
   if (swap) { Object.assign(old.cfg, want); S.swapVehicle(d); }
   else { if (old) S.endFlight(); S.hangar.load(d); S.startFlight(want); }
-  const r = await running(old, `${d.name} at ${location} to start (${swap ? 'swapped in' : 'new World'})`, t0);
+  const wait = () => running(old, `${d.name} at ${location} to start (${swap ? 'swapped in' : 'new World'})`, t0), r = await (swap ? undrawn(wait) : wait());
   return { ...r, how: swap ? 'swapped in' : 'new World', frames: drawn - f0 };
 }
 export async function restart() {
   const S = sky(), old = S.F, t0 = performance.now(), f0 = drawn; if (!old) throw new Error('restart: no flight');
   release(); S.restartFlight();
-  const r = await running(old, `${old.ac.design.name} to restart`, t0);
+  const r = await undrawn(() => running(old, `${old.ac.design.name} to restart`, t0));
   return { ...r, how: 'restarted', frames: drawn - f0 };
 }
 export async function endFlight() {
@@ -244,7 +251,8 @@ export function streamState(F) {
   return { why: W.waitingOn?.() ?? (W.loaded?.() === false ? 'world' : null), busy, drawn: Q?.state(2) ?? null,
     later: W.later?.length || 0, drawables: st.drawables || 0, mesh: st.meshBytes || 0, tex: st.textureBytes || 0 };
 }
-export async function settle({ quiet = 2, max = 400, chunk = 0.5 } = {}) {
+export const settle = (o) => undrawn(() => settled(o));
+async function settled({ quiet = 2, max = 400, chunk = 0.5 } = {}) {
   const S = sky(), F = S.F; if (!F) throw new Error('settle: no flight');
   const ac = F.ac, x = ac.x.clone(), q = ac.q.clone(), pin = () => { ac.x.copy(x); ac.q.copy(q); ac.v.set(0, 0, 0); ac.w?.set?.(0, 0, 0); };
   F.world.finishLater?.(); // (what the game builds after the start (World.later): done first, as a few seconds into a flight)
@@ -327,7 +335,7 @@ function makeT(job, opts) {
 
     start: startFlight, restart, end: endFlight,
     advance, stepUntil, go, state, teleport,
-    frames, untilFrames, until, settle,
+    frames, untilFrames, until, settle, undrawn,
     counters, since,
     noStalls(name, c0) { const d = since(c0); return T.check(name, d.stall === 0, d.stall ? `${d.stall} first drawn with no warm-up: ${shaderNames(d.messages)}` : ''); },
     get failed() { return failed; },
@@ -340,6 +348,7 @@ export async function coreChecks(T) {
   const { MISSING } = await import(new URL('src/gfx/layers/groundKit.js', location.href).href);
   const C = sky().gfx.core, L = C.layers, w = L?.warmReport(), failed = Object.entries(L?.report?.() || {}).filter(([, r]) => r.failed).map(([k, r]) => `${k}: ${r.failed}`);
   T.check('render core: up to the end', !!C.loop && !C.dead, C.dead?.message || C.failed || '');
+  { const M = window.__undrawn; T.check('render core: frames drawn, and some left out while only waiting', !!M && !M.on && M.drawn > 1000, M ? `${M.drawn} drawing calls made, ${M.left} left out${M.on ? ', a wait still under way' : ''}` : 'the switch is not there (jobs.py GL_WAITS)'); }
   T.check('render core: no errors', C.errors.length === 0, C.errors.slice(0, 4).map((e) => e.message).join(' | '));
   T.check('render core: every layer drew', !!L && !failed.length, failed.join(' | ').slice(0, 800));
   T.check('render core: every texture a layer asked for exists (or its drawables are never drawn)', !MISSING.size, [...MISSING].join(', '));

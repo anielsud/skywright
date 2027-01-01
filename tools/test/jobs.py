@@ -35,6 +35,12 @@ S = 'window.__sky'
 # every WebGL context the page makes, from its start: { c: the canvas, t: the kind, stack } (hangar_new.js checks there is only the game's)
 GL_MADE = r"""(() => { const seen = (window.__glMade = []); for (const C of [self.HTMLCanvasElement, self.OffscreenCanvas]) { if (!C) continue; const g = C.prototype.getContext;
   C.prototype.getContext = function (t, o) { const r = g.call(this, t, o); if (r && /webgl/.test(t) && !seen.some((s) => s.c === this)) seen.push({ c: this, t, stack: (new Error().stack || '').split('\n').slice(2, 5).join(' | ') }); return r; }; } })();"""
+# the drawing calls left out while a job only waits (harness.js undrawn): everything else a frame does is done, in the game, the core and WebGL. On CI's software
+# GPU those calls are nearly all a frame costs (2 to 3 s at High). on: how many waits are under way; left, drawn: calls left out, and made (harness.js checks there were both)
+GL_WAITS = r"""(() => { const M = (window.__undrawn = { on: 0, left: 0, drawn: 0 }), wrap = (o) => { for (const k of Object.getOwnPropertyNames(o)) if (/^(multiDraw|draw)(Arrays|Elements|RangeElements)/.test(k)) { const f = o[k];
+    o[k] = function (...a) { if (M.on) { M.left++; return undefined; } M.drawn++; return f.apply(this, a); }; } };
+  const P = self.WebGL2RenderingContext?.prototype; if (!P) return; wrap(P); const get = P.getExtension, had = new Set();
+  P.getExtension = function (n) { const e = get.call(this, n); if (e && /draw/.test(n) && !/buffers/.test(n)) { const p = Object.getPrototypeOf(e); if (!had.has(p)) { had.add(p); wrap(p); } } return e; }; })();"""
 SAVE_LOW = "(() => { const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{}'); delete s.renderer; s.quality = 'low'; s.v = Math.max(3, s.v || 0); localStorage.setItem(k, JSON.stringify(s)); return 1; })()"
 GRACE = 120  # s past a step's own (page-side) safety timeout before this side calls the page hung
 GEO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'geo')
@@ -168,6 +174,7 @@ class Job:
         cdp = self.cdp
         if os.environ.get('SKY_CORES'):  # (as on a machine with so many: CI's have 4, which is two stream workers)
             await cdp.send('Emulation.setHardwareConcurrencyOverride', hardwareConcurrency=int(os.environ['SKY_CORES']))
+        await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=GL_WAITS)
         await cdp.send('Page.navigate', url=self.url)
         t = 240 if self.a.ci else 90
         await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", t, 'the game to boot (window.__sky, splash gone)')

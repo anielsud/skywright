@@ -121,7 +121,7 @@ export async function streamingQuiet(S, rounds = 240) {
 export async function settled(S, { mem = false } = {}) {
   S.F?.world?.finishLater?.(); // (World.later done: counts as a few seconds into a flight)
   S.advance(1);
-  if (mem) { await streamingQuiet(S); await upload(); await upload(); }
+  if (mem) await (await import('./jobs/harness.js')).undrawn(async () => { await streamingQuiet(S); await upload(); await upload(); }); // (what is sent to the GPU is sent all the same)
   return snap(S);
 }
 export const sameSpawn = (a, b, tol = 1e-3) => a.spawn.every((x, i) => Math.abs(x - b.spawn[i]) <= tol);
