@@ -146,7 +146,7 @@ export class Flora {
     return 0;
   }
   // the ground's own colour (World.baseColor: the imagery, the streamed tiles', the airport's infield; its height and slope aren't asked for), as light: kern/around.h arColours
-  colours(p, n) { const { E } = noWorld(), P = new Float64Array(E.memory.buffer, p, n * 2).slice(), O = new Float64Array(n * 3), c = new THREE.Color(), light = (v) => (v < 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); for (let k = 0; k < n; k++) { this.w.baseColor(P[k * 2], P[k * 2 + 1], 0, 0, c); O[k * 3] = light(c.r); O[k * 3 + 1] = light(c.g); O[k * 3 + 2] = light(c.b); } new Float64Array(E.memory.buffer, p + n * 16, n * 3).set(O); return 0; }
+  colours(p, n) { const W = this.w, how = W.real?.hiBmp?.stored ? 'groundColor' : 'baseColor', /* (a stored photograph has the airfield painted in already, #1032) */ { E } = noWorld(), P = new Float64Array(E.memory.buffer, p, n * 2).slice(), O = new Float64Array(n * 3), c = new THREE.Color(), light = (v) => (v < 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); for (let k = 0; k < n; k++) { W[how](P[k * 2], P[k * 2 + 1], 0, 0, c); O[k * 3] = light(c.r); O[k * 3 + 1] = light(c.g); O[k * 3 + 2] = light(c.b); } new Float64Array(E.memory.buffer, p + n * 16, n * 3).set(O); return 0; }
   // called by TerrainTiles whenever it may have built or dropped tiles: those that changed go to the grove, which moves the
   // trees on them with the ground (or makes the cells that waited for it)
   tilesChanged(tiles) {

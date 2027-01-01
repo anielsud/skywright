@@ -9,7 +9,7 @@
 #pragma once
 #include "outing.h"
 namespace game {
-struct Rounds { i32 at; bool on; double count, infield[3]; OnePlace* tinted; };
+struct Rounds { i32 at; bool on; double count; };
 static Rounds& rounds() { static Rounds A; return A; }
 }
 EX(arOf) const double* arOf() {
@@ -36,16 +36,14 @@ EX(arFar) int arFar(canopy::FarLand* f, double x, double z, double now) {
 EX(arGrow) double arGrow(double x, double y, double z, double canopy, double ms) {
   using namespace game; Making& M = theMaking(); if (!M.grown) return 0; flora::Flora* F = M.grown->F; if (M.outer && M.outer->trees(x, y, z)) gnAgain(F, -1); const double R = gnFrame(F, x, y, z, canopy, ms, 2, 0); return hi(0, R);
 }
-// the ground's own colour at n points (living.h L_COLOURS), for the grass: the photograph's, and over the airport's levelled ground that of the land just outside it (airportGround.js infieldPaint)
+// the ground's own colour at n points (living.h L_COLOURS), for the grass: the photograph's. The stored ones have the airfield's own ground painted in (airportGround.js), so it isn't done here again: what was had another green at Bora Bora than the ground (#1032)
 EX(arColours) void arColours(double* q, int n) {
-  using namespace game; Rounds& A = rounds(); Making& M = theMaking(); nature::PlaceData* D = M.data; nature::InLand s;
-  if (A.tinted != thePlace) { A.tinted = thePlace; if (D->spot.city) { A.infield[0] = 0.36; A.infield[1] = 0.43; A.infield[2] = 0.24; } else { nature::pdInfield(D, M.wl, 0.3725, 0.498, 0.2078); memcpy(A.infield, D->out, 24); } }
+  using namespace game; nature::PlaceData* D = theMaking().data; nature::InLand s;
   double* o = q + n * 2; for (int k = 0; k < n; k++, o += 3) {
-    const double x = q[k * 2], z = q[k * 2 + 1]; nature::pdColour(D, x, z); memcpy(o, D->out, 24); const double d = D->spot.real ? 0 : plan::inside(x, z);
-    if (d > 0) { const double t = lo(1, d / 110), w = t * t * (3 - 2 * t) * 0.9; for (int e = 0; e < 3; e++) o[e] += (A.infield[e] - o[e]) * w; }
+    nature::pdColour(D, q[k * 2], q[k * 2 + 1]); memcpy(o, D->out, 24);
     for (int e = 0; e < 3; e++) { const double c = o[e]; o[e] = c < 0.04045 ? c / 12.92 : fpow((c + 0.055) / 1.055, 2.4); } /* (as light, as the ground's shader has the photograph) */
   }
 }
 // the towns' houses a chunk at a time, those the camera comes near first (each is seen within arOf's reach, and is begun a chunk's side before that)
 EX(arTowns) void arTowns(double x, double z, double ms) { using namespace game; Making& M = theMaking(); if (M.towns && !M.sky_) M.towns->step(x, z, Towns::VIEW[M.tier] + Towns::CHUNK[M.tier], ms); }
-EX(arOver) void arOver() { game::rounds().on = false; game::rounds().tinted = 0; }
+EX(arOver) void arOver() { game::rounds().on = false; }

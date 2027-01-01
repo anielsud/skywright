@@ -202,5 +202,6 @@ EX(shFrame) void shFrame(Sheets* S, int on) { S->frame(on); }
 EX(shDrawn) int shDrawn(Sheets* S, int tris) { return tris ? S->tris : S->drawn; }
 // (tests and tools: how many joints were laid so far (-1: how many times banks were), how many there are, how many squares are drawn from them, how many far ones aren't; how many banks are drawn, how many squares have a mesh of their own, how many of those strips)
 EX(shJoints) int shJoints(Sheets* S, int what) { int k = 0; if (what <= 0) return what ? S->banked : S->laid; for (int j = 0; j < S->jn * S->jm; j++) { const Sheets::Joint& J = S->js[j]; k += what == 1 ? J.mesh != 0 : what == 2 ? __builtin_popcount(J.in) : what == 3 ? J.miss : 0; } if (what > 3) for (int i = 0; i < S->n; i++) { const Sheets::One& o = S->at[i]; k += o.on && (what == 4 ? o.nb != 0 : what == 5 ? o.uid != 0 : o.ds != 0); } return k; }
-EX(shFree) void shFree(Sheets* S) { S->room(); hfree(S->rims.p); S->free(); hfree(S); }
+// (the close photograph goes with it: what grows is drawn before the next place's ground has told it of its own, #1067)
+EX(shFree) void shFree(Sheets* S) { theMirrored().photo[0] = 0; S->room(); hfree(S->rims.p); S->free(); hfree(S); }
 }
