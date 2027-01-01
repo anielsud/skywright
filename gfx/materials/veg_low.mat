@@ -8,6 +8,8 @@
 //                 normal never flipped, translucency)
 //   veg_low_grass the grass and flowers, strips and blades (VEG_GRASS: a program of its own, so that no corner of a tree
 //                 carries the grass's work)
+//   veg_low_blade the grass near by, where each blade is a shape (VEG_GRASS, VEG_BLADE): solid, and lit at its corners. With the leaves' program, which looks for
+//                 holes and lights each pixel, a lawn on the tablet ran at half the speed (1.611.0)
 //   veg_low_rock  rocks (veg3c with the detail rock map and normal map, opaque, front faces), VEG_ROCK
 // Kept from the game: the wind (trunk sway growing with height, branch-tip flutter: WIND_GLSL), the hand-off to the
 // impostors (instances past uLoCut collapsed to a point, a dithered fade over uBand: ign(gl_FragCoord)), the alpha that
@@ -80,6 +82,10 @@ vertex {
 #include "include/fog_vertex.glsl"
 #include "include/shade_in.glsl"
 #include "include/leaf_sun.glsl"
+#if VEG_BLADE
+#include "include/light_lambert.glsl"
+#include "include/leaf_light.glsl"
+#endif
 
     void materialVertex(inout MaterialVertexInputs material) {
         highp vec4 t0 = sgInstanceTexel(0), t1 = sgInstanceTexel(1), t2 = sgInstanceTexel(2);
@@ -90,7 +96,13 @@ vertex {
         /* WIND_GLSL */
         highp vec3 transformed = position;
 #if VEG_GRASS
-        highp vec2 bladeUv = material.uv0; bool stalk = bladeUv.x >= 2.0; /* (stalk: a blade that is a shape of its own: tools/models/plants.mjs blades) */
+        highp vec2 bladeUv = material.uv0; 
+#if VEG_BLADE
+        const bool stalk = true;
+#else
+        const bool stalk = false;
+#endif
+        /* (stalk: a blade that is a shape of its own: tools/models/plants.mjs blades) */
 #else
         {
         float sway = sin(W.x * 1.1 + ip.x * 0.05 + ip.z * 0.07) + 0.5 * sin(W.x * 2.3 + ip.z * 0.13);
@@ -147,7 +159,6 @@ vertex {
         if (t2.y > -65600.0) { vec3 up = normalize(vec3(-hang.x, 1.0, -hang.y)), sun = materialParams.sun.xyz; float k = mix(1.0, clamp((max(sun.y, 0.2) * 0.75 + 0.25) / (max(dot(up, sun), 0.0) * 0.75 + 0.25), 0.65, 2.0), materialParams.sun.w), sh = smoothstep(1.0, 1.6, k); material.vCol.rgb *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh) * k; } /* (the photograph's own shade on a slope taken out, as realGround does) */
         if (t2.y > -65600.0) { /* (straw, seed heads, flowers: colours of their own, more of them here and less there; and the field lightens as a gust lays it over) */
             float gold = stalk && bladeUv.x > 8.0 ? 1.0 : clamp(0.62 + 0.5 * sin(ip.x * 0.083 + 1.7 * sin(ip.z * 0.031)) * sin(ip.z * 0.067 + 0.9), 0.15, 1.0); vec3 own = stalk ? getCustom1().xyz : vec3(1.15, 0.96, 0.52); /* (the strips' straw) */ material.vCol.rgb = mix(material.vCol.rgb, own * (gold == 1.0 ? 1.0 : clamp(dot(material.vCol.rgb / max(dot(own, vec3(0.33)), 0.05), vec3(0.33)) * (stalk ? 2.6 : 1.35), 0.2, 1.5)), share * gold * (stalk ? 1.0 : 1.0 - smoothstep(cut * 0.3, cut * 0.85, iDist))) * (1.0 + 0.3 * (gust - 0.5) * up01 * smoothstep(0.1, 0.5, e5)); }
-        if (stalk) material.uv0 = vec2(2016.0 / 2048.0, 2016.0 / 3072.0); /* (the leaf picture's white) */
         material.vCol.rgb *= materialParams.day; /* (as the ground under it takes the day: kern/sheets.h tellGrass) */
 #endif
         vec3 fT, fI;
@@ -155,6 +166,11 @@ vertex {
         fogVertex(wp, cam, -(getViewFromWorldMatrix() * vec4(wpF, 1.0)).z, fT, fI);
         material.vFogA = vec4(fT, fadeT);
         material.vFogB = vec4(fI, leafSunTaken(wp));
+#if VEG_BLADE
+        { /* (lit here, at its corners, for the sun and for a shadow: a blade is a few pixels wide, and its pixels have nothing left to do) */
+            mediump vec3 dark, lit = leafLight(material.vCol.rgb, nW, normalize(cam - wp), G_SUNCOLOR * (1.0 - material.vFogB.w), materialParams.transl, dark), own = material.vCol.rgb * vec3(1.0, 0.86, 0.66) * material.vCol.w;
+            material.vFogA = vec4(max(leafShown(lit + own) * fT + fI, vec3(0.0)), 0.0); material.vFogB = vec4(max(leafShown(dark + own) * fT + fI, vec3(0.0)), 0.0); }
+#endif
         material.worldPosition = vec4(wpF, 1.0);
     }
 }
@@ -191,6 +207,13 @@ fragment {
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
+#if VEG_BLADE
+#if SG_SHADOW
+        material.baseColor = vec4(variable_vFogB.rgb - variable_vFogA.rgb, 1.0); material.emissive = vec4(variable_vFogA.rgb, 0.0);
+#else
+        material.baseColor = vec4(variable_vFogA.rgb, 1.0);
+#endif
+#else
         { float dots = ign(gl_FragCoord.xy); if (dots < variable_vFogA.w || dots >= variable_vN.w) discard; }
         highp vec3 wp = getUserWorldPosition();
         highp vec3 cam = wp + (getWorldCameraPosition() - getWorldPosition());
@@ -265,6 +288,7 @@ fragment {
 #endif
 #if VEG_ROCK
         material.baseColor.a = 1.0;
+#endif
 #endif
     }
 }
