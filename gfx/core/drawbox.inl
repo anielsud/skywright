@@ -25,6 +25,7 @@
    The stand-in box would make Filament's own frustum test wrong, so a ranked drawable has Filament's culling off while
    it is ranked (the core's box test above does it) and its own box and culling back when the flag goes. The rings
    (below) stay for SG_BOX_NEAR_FIRST without SG_BOX_CULL.
+   While the sun's shadow map is on, what throws or takes a shadow keeps its real box instead (drawBoxRank, castSeen).
 
    Near split (DRAW_PARTS, #642 near split). The tall group's cell the camera stands in is one drawable ~500 m across
    whose triangles draw in their list's order, far ones before near: 0.4-1.1 of the screen's facade fragments shaded
@@ -41,6 +42,30 @@ std::vector<uint32_t> gBoxed; /* drawables with a box (dense; Drawable::boxIndex
 constexpr uint32_t RANK_K = 120; /* Z buckets a priority: two an octave from 8 m */
 /* the stand-in depth of bucket b: 2^(3 + b/2) x 1.25 (even b) or 1.75 (odd b), mid-bucket (top mantissa bit 0 or 1) */
 inline double rankD(uint32_t b) { return std::ldexp((b & 1) ? 1.75 : 1.25, int(3 + b / 2)); }
+/* With the sun's shadow map on (shadows.inl) two things are otherwise (#1070):
+   - what throws a shadow is drawn while its SHADOW can reach the view, not only while it is in view itself: its box swept away from the sun (castSeen). Else the shadow
+     of a house beside the picture came and went as the camera turned;
+   - a ranked drawable keeps its real box, and Filament's culling by it: the shadow map is laid round the boxes of all that throws or takes a shadow, and round the stand-in
+     boxes, which are nowhere, it was laid wrong, otherwise every frame, or not at all. Its place in the order is then its priority and its own depth. */
+bool shadowOn(); const float* c2SunSlot(); float shadowReach(); /* (shadows.inl, core_globals.inc; how far off shadows are drawn, m) */
+struct Sweep { bool on = false; double d[3] = {}, up = 1, far = 0; } gSweep; /* (this frame's: away from the sun, the sun's height, how far) */
+void sweepFrame() {
+    gSweep.on = false; if (!shadowOn()) return; const float* s = c2SunSlot(); const double l = std::sqrt(double(s[0]) * s[0] + double(s[1]) * s[1] + double(s[2]) * s[2]); if (!(l > 1e-6)) return;
+    for (int k = 0; k < 3; k++) gSweep.d[k] = -s[k] / l; gSweep.up = std::max(0.05, s[1] / l); gSweep.far = shadowReach(); gSweep.on = true;
+}
+/* is a box in view, or (casts) can its shadow be */
+bool castSeen(float4 const* planes, const float* b, double3 const& cam, bool casts) {
+    if (boxInFrustum(planes, b)) return true;
+    if (!casts || !gSweep.on) return false;
+    const double len = std::min(800.0, 1.5 * (double(b[4]) - b[1]) / gSweep.up); /* (to ground half as far again below its top as its foot is) */
+    const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dy = std::max({ double(b[1]) - cam.y, 0.0, cam.y - double(b[4]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
+    const double r = gSweep.far + len; if (dx * dx + dy * dy + dz * dz > r * r) return false;
+    for (int k = 0; k < 6; k++) { /* (out if all of it, and all of it moved, is beyond one plane) */
+        float4 const& p = planes[k]; double n = p.w, m = 0; for (int q = 0; q < 3; q++) { n += p[q] * (p[q] > 0 ? double(b[q]) : double(b[q + 3])); m += p[q] * gSweep.d[q]; }
+        if (n + std::min(0.0, m * len) > 0) return false;
+    }
+    return true;
+}
 inline bool rankedFlags(uint8_t f) { return (f & SG_BOX_NEAR_FIRST) && (f & SG_BOX_CULL); }
 struct RankItem { double r, c; uint32_t id, part; const float* box; }; /* (part: 0 the drawable, k + 1 its part k, RUN_BIT | (k + 1) its cull run k) */
 constexpr uint32_t RUN_BIT = 0x800u;
@@ -168,7 +193,7 @@ void splitRank(Drawable& d, uint32_t id, PartSet& ps, Frustum const& frustum, do
     for (uint32_t k = 0; k < ps.p.size(); k++) {
         Part& q = ps.p[k];
         const uint32_t s0 = std::max(q.off, a), t0 = std::min(q.off + q.count, e), n = t0 > s0 ? t0 - s0 : 0;
-        bool in = n > 0 && boxInFrustum(frustum.getNormalizedPlanes(), q.box);
+        bool in = n > 0 && castSeen(frustum.getNormalizedPlanes(), q.box, cam, rm.isShadowCaster(dri));
         if (in && q.lvl && (q.lvl == 1) != (boxDist(q.box, cam) < ps.lv)) in = false; /* (SG_PARTS_LEVELS: a part of the other level here) */
         if (in && !q.made) {
             q.e = EntityManager::get().create();
@@ -260,6 +285,7 @@ int opDrawBox(const uint8_t* p, uint32_t size) {
 
 /* the frame's pass, after the packet (so this frame's CAMERA and boxes) and before the stats */
 void drawBoxFrame() {
+    sweepFrame();
     if (gBoxed.empty()) return;
     auto& rm = C->engine->getRenderableManager();
     const Frustum frustum = C->camera->getFrustum();
@@ -268,7 +294,7 @@ void drawBoxFrame() {
         Drawable& d = C->drawables.v[id];
         const float* b = d.box;
         if (d.boxFlags & SG_BOX_CULL) {
-            bool out = !boxInFrustum(frustum.getNormalizedPlanes(), b); /* (Filament's test written out: instancing.inl boxInFrustum) */
+            bool out = !castSeen(frustum.getNormalizedPlanes(), b, cam, gSweep.on && rm.isShadowCaster(rm.getInstance(d.e))); /* (Filament's test written out: instancing.inl boxInFrustum) */
             if (!out && (d.boxFar > 0 || d.boxNear > 0)) { /* (SG_BOX_FAR: past its draw distance, horizontally; SG_BOX_NEAR: within it) */
                 const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
                 const double r2 = dx * dx + dz * dz;
@@ -340,7 +366,9 @@ void drawBoxRank() {
         const mat4 inv = inverse(mat4(tm.getWorldTransform(tm.getInstance(e))));
         const double4 l = inv * double4(p, 1.0);
         auto ri = rm.getInstance(e);
-        rm.setAxisAlignedBoundingBox(ri, Box{ float3(l.xyz / l.w), float3(0.0f) });
+        const bool real = gSweep.on && (rm.isShadowCaster(ri) || rm.isShadowReceiver(ri)); if (rm.isCullingEnabled(ri) != real) rm.setCulling(ri, real);
+        if (real) rm.setAxisAlignedBoundingBox(ri, rigidTransform(Box().set(float3(it.box[0], it.box[1], it.box[2]), float3(it.box[3], it.box[4], it.box[5])), mat4f(inv)));
+        else rm.setAxisAlignedBoundingBox(ri, Box{ float3(l.xyz / l.w), float3(0.0f) });
         if (rm.getPriority(ri) != pri) rm.setPriority(ri, pri);
         gRankLast.push_back(it.id | ((it.part & RUN_BIT ? 0xFFFu : it.part) << 20)); gRankLast.push_back(slot); /* (a cull run: part 4095) */
     }
@@ -369,12 +397,13 @@ void cullRuns(Drawable& d, PartSet& ps, Frustum const& frustum, double3 const& c
     const auto prim = primOf(m->primitive); const uint32_t a = d.offset, e = d.offset + d.count;
     const double far2 = d.boxFar > 0 ? double(d.boxFar) * d.boxFar : -1;
     const uint32_t win = ps.flags & (SG_PARTS_WITHIN | SG_PARTS_BEYOND); const double lv2 = double(ps.near) * ps.near; /* (#642 lod-far: a distance level's pieces) */
+    const bool casts = rm.isShadowCaster(rm.getInstance(d.e));
     seg.clear(); uint32_t culled = 0; bool noJoin = false;
     for (Part const& q : ps.p) {
         const uint32_t s0 = std::max(q.off, a), t0 = std::min(q.off + q.count, e);
         if (t0 <= s0) continue;
         const float* b = q.box;
-        bool in = boxInFrustum(frustum.getNormalizedPlanes(), b);
+        bool in = castSeen(frustum.getNormalizedPlanes(), b, cam, casts);
         if (in && far2 > 0) {
             const double dx = std::max({ double(b[0]) - cam.x, 0.0, cam.x - double(b[3]) }), dz = std::max({ double(b[2]) - cam.z, 0.0, cam.z - double(b[5]) });
             in = dx * dx + dz * dz <= far2;

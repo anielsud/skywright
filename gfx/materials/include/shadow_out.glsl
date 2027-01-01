@@ -31,11 +31,14 @@ highp vec3 sgShadeKeepN(vec3 n, vec3 fill) {
 }
 highp vec3 sgShadeKeep() { return sgShadeKeepN(vec3(0.0, 1.0, 0.0), G_LEANK.w * G_LEANSKY); }
 
+/* (the least of its colour on the screen a surface keeps in shadow: the tone curve's foot takes the more the darker a thing is,
+   so tar roofs and roads in the shade came out black where lighter ones beside them kept half, #1070) */
+#define SG_SHADE_LEAST 0.5
 /* (never under 0, as some nearly black walls and roofs came out: the colour grading's table is looked up by a logarithm, and what
    has none was drawn bright red or yellow: a black tower at Hudson Yards) */
 #define SG_FINISH_S(LIT, SH, FT, FI) { \
     vec4 sgL = max(finishColor((LIT), FT, FI), vec4(0.0)); \
-    vec4 sgS = max(finishColor((SH), FT, FI), vec4(0.0)); \
+    vec4 sgS = max(finishColor((SH), FT, FI), sgL * SG_SHADE_LEAST); \
     material.baseColor = vec4(sgS.rgb - sgL.rgb, 1.0); \
     material.emissive = vec4(sgL.rgb, 0.0); }
 
