@@ -67,6 +67,14 @@ def garden(j, at, P, tree, others, wet, wtree):
 def colour(L, faces):
     g = unary_union([make_valid(Polygon(f[:, [0, 2]])) for f in faces]); g = g.buffer(-.7) if g.buffer(-.7).area > 4 else g; x0, z0, x1, z1 = g.bounds; d = .4; n = int(max(x1 - x0, z1 - z0) / d) + 2
     p, _ = PT.swiss(L, x0, z0, n, d); t = (np.arange(n) + .5) * d; X, Z = np.meshgrid(x0 + t, z0 + t); q = p[contains_xy(g, X, Z)]; return np.median(q, 0) if len(q) else np.array([110, 100, 92.])
+# the gardens, each kept off those laid out before it, so that no fence crosses another; one with too little left round its house is none. {footprint: outline} -> the same
+def apart(G, P):
+    js = sorted(G); A = [make_valid(Polygon(G[j])) for j in js]; tree = STRtree(A); out = {}
+    for i, j in enumerate(js):
+        g = A[i]; near = [out[js[k]] for k in tree.query(g) if k < i and js[k] in out]
+        if near: g = max(polys(g.difference(unary_union(near).buffer(.5, join_style='mitre')).buffer(-.6, join_style='mitre').buffer(.6, join_style='mitre')), key=lambda a: a.area, default=Polygon()).simplify(.3)
+        if g.area > 1.5 * P[j].area and len(g.exterior.coords) < 24 and g.contains(P[j].centroid): out[j] = g
+    return {j: np.array(g.exterior.coords)[:-1] for j, g in out.items()}
 # does a garden's edge run over water? The map lacks the Aare in places, or has it as a line far narrower than it is: the photograph knows, turquoise, as nothing else here is
 def wetted(L, g):
     x0, z0 = g.min(0) - 1; d = .5; p, _ = PT.swiss(L, x0, z0, int((g.max(0) - g.min(0)).max() / d) + 5, d); e = np.concatenate([a + (b - a) * np.linspace(0, 1, 2 + int(np.hypot(*(b - a))))[:, None] for a, b in zip(g, np.roll(g, -1, 0))]); i = ((e - [x0, z0]) / d).astype(int); q = p[i[:, 1], i[:, 0]]
@@ -233,10 +241,10 @@ def main():
     print(surveyed, 'as surveyed,', len(got) - surveyed - gone, 'worked out from their outlines,', gone, 'on ground others take up')
     yard = [j for j, q in got.items() if q and q[7] is not None]
     with ThreadPoolExecutor(8) as ex: off = {j for j, a in zip(yard, ex.map(lambda j: wetted(PL, got[j][7]), yard)) if a}
-    print(len(off), 'gardens of', len(yard), 'would stand in water: none there')
+    lawn = apart({j: got[j][7] for j in yard if j not in off}, P); print(len(yard) - len(off) - len(lawn), 'gardens had no room beside their neighbours\''); print(len(off), 'gardens of', len(yard), 'would stand in water: none there')
     for j in sorted(got):
         q = got[j]
-        if j in off: q = (*q[:7], None)
+        if q and q[7] is not None: q = (*q[:7], lawn.get(j))
         if q is None: c = P[j].centroid; heads.append((I[j], c.x, c.y, 0., nf, 0, 0)); tops.append(None); yards.append(False); continue
         roof, wall, more, cut, x, y, z, g = q; trimmed += cut; filled += more; heads.append((I[j], x, z, y, nf, len(roof), len(wall))); tops.append(roof); yards.append(g is not None)
         for w, L in ((0, roof), (1, wall), (2, [] if g is None else [np.stack([g[:, 0], np.full(len(g), y), g[:, 1]], 1)])):
