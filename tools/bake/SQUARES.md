@@ -109,6 +109,8 @@ How many cars there are, how far out and which (`kern/cars.h` ABOUT, THICK, DRAW
 **Its photograph near by** (`photo/<i>_<j>.avif`, `photo.json`; `tools/realworld/phototiles.py`): tiles of 1.2 km, 1024 px where the ground is rugged and 256 where not. The game holds those round the camera in one picture and goes over into the whole photograph at the edges (`src/nearPhoto.js`).
 In the Jungfrau sharp means where people live: 14 houses or more to a tile of 600 m (and all of the Lauterbrunnen valley).
 
+Only squares show it: the terrain has the wide photograph alone. So a place with tiles needs a square wherever one lies: `squares_index.mjs ... --as <the index> --photo <photo.json>` adds those that are missing, as squares of the rim, which the game makes of the terrain's own heights (275 in the Jungfrau, 569 in the Canyon: until 1.604.0 those were a blur a few hundred metres out of a town).
+
 **The Jungfrau's houses** (`homes.bin.gz`): 45,000 of them with the roofs and walls the federal survey measured. `tools/realworld/swissgml.py fetch` gets the sheets, `swissgml.py` reads them, `swisshomes.py` matches them to the map's
 footprints and writes the file. They stand with their chunk as light ones (a wall is one picture), and in full near the camera (`kern/placeTowns.h`: DRESSED, 700 m at Medium and 1 km above it, never at Low). All of Interlaken in full was
 11 million corners and the browser's page died: whatever is added to a house goes on the dressed one.
@@ -119,6 +121,7 @@ footprints and writes the file. They stand with their chunk as light ones (a wal
 **Tall squares.** A square over 655 m from its lowest point to its highest is stored in height steps of 2 cm, up to 1,310 m (`kern/squares.h` `TALL`, a bit in the file; every other file is as it was). The cut makes its heights even, and those of its borders in the stored squares beside it.
 
 **The Jungfrau** (`lauterbrunnen`): about 5 minutes, 2 of them the cut; 2,121 stored squares, 23 of them tall.
+**After a new bake of its squares**, in this order: its rivers (below), `tools/realworld/laneclear.py` (walls that run on across a side road, #868; the Canyon has one too), `tools/realworld/verges.py` (kerbed pavements where hardly anybody lives become verges), the index with `--photo`.
 **Its rivers** lie in beds cut into those squares afterwards (`tools/realworld/rivers.py`, half a minute; its head says how): from swisstopo's 2 m heights, near and far alike, across borders, round what is built. After a new bake of the squares: that again. `osm.json` `beds` is their water (`kern/spill.h` bed), the suite `riverbeds` checks them.
 
 ## The land round New York
