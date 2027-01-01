@@ -29,7 +29,8 @@ const settle = async (gfx) => { for (let i = 0; i < 6; i++) await draw(gfx); };
 const tr = (x, y, z, s = 1) => [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, y, z, 1];
 const grade = (c, sat, con, warm) => { /* (post.js GradeShader, display space; c in 0..255) */
   const v = c.map((x) => x / 255), l = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2], w = [0.02, 0.005, -0.02];
-  return v.map((x, i) => Math.min(1, Math.max(0, ((l + (x - l) * sat) - 0.5) * con + 0.5 + w[i] * warm)) * 255);
+  const bend = (o) => (o < 0.5 ? 0.5 * (2 * Math.max(o, 0)) ** con : (o - 0.5) * con + 0.5); /* (the dark end bends to black: gfx/core/post.inl, #1070) */
+  return v.map((x, i) => Math.min(1, Math.max(0, bend(l + (x - l) * sat) + w[i] * warm * Math.min(1, l * 5))) * 255);
 };
 
 async function main() {
