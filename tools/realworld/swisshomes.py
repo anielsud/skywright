@@ -132,7 +132,7 @@ def planes(tris, wall):
                 out.append(back(q))
     return out
 def trim(roof, wall, Z):
-    """What of a house lies within Z, a few metres round its footprint on the map (its platform's canopy or its neighbour goes on past it): the roofs cut there, the walls beyond left out."""
+    """What of a house lies within Z, a few metres round its footprint on the map (its platform's canopy or its neighbour goes on past it): the roofs and the walls cut there. (A wall was kept whole or left out whole, by its middle: houses stood open at their ends, #1070.)"""
     out, cut = [], 0
     for r in roof:
         if distance(points(r[:, 0], r[:, 2]), Z).max() < .05: out.append(r); continue
@@ -140,8 +140,19 @@ def trim(roof, wall, Z):
         for p in polys(make_valid(Polygon(r[:, [0, 2]])).intersection(Z)):
             if p.area < LEAST[0]: continue
             q = np.array((p if p.exterior.is_ccw else p.reverse()).exterior.coords)[:-1]; out.append(np.c_[q[:, 0], (q[:, 0] - r[0, 0]) * k[0] + (q[:, 1] - r[0, 2]) * k[1] + k[2], q[:, 1]])
-    in_ = [distance(points(w[:, 0].mean(), w[:, 2].mean()), Z) < .05 for w in wall]
-    return out, [w for w, i in zip(wall, in_) if i], int(cut or not all(in_))
+    kept = []; near = Z.buffer(.05)
+    for w in wall:
+        if distance(points(w[:, 0], w[:, 2]), Z).max() < .05: kept.append(w); continue
+        cut = 1; d = w[:, [0, 2]] - w[0, [0, 2]]; u = d[np.argmax(np.hypot(*d.T))]; l = np.hypot(*u)
+        if l < .3: continue
+        u = u / l; t = d @ u; a, b = w[0, [0, 2]] + u * t.min(), w[0, [0, 2]] + u * t.max(); g = make_valid(Polygon(np.c_[t, w[:, 1]])); way = np.sign(Polygon(np.c_[t, w[:, 1]]).exterior.is_ccw - .5)
+        for q in getattr(LineString([a, b]).intersection(near), 'geoms', [LineString([a, b]).intersection(near)]):
+            if q.is_empty or q.length < .3: continue
+            s = (np.array(q.coords)[:, :2] - w[0, [0, 2]]) @ u
+            for p in polys(clip_by_rect(g, s.min(), -1e5, s.max(), 1e5)):
+                if p.area < LEAST[1]: continue
+                c = np.array(p.exterior.coords)[:-1]; c = c if p.exterior.is_ccw == (way > 0) else c[::-1]; kept.append(np.c_[w[0, 0] + c[:, 0] * u[0], c[:, 1], w[0, 2] + c[:, 0] * u[1]])
+    return out, kept, int(cut)
 # a floor's outline; and all of one footprint's house (W: what main has read, there in every process begun after it)
 W = {}
 def floor(k): t = [Polygon(np.array(f)[:, [0, 2]]) for f in W['H'][k]['floor']]; return unary_union([make_valid(p).buffer(.02) for p in t if p.area > .01]) if t else Polygon()
@@ -239,6 +250,13 @@ def likely(j):
             face(wall, [to(a, b0, 0), to(a, b1, 0), to(a, b1, E), to(a, m, top), to(a, b0, E)], turn(s, 0))
         done.append((x0, y0, x1, y1, along))
     return roof, wall, 0, 0, c[0], 0., c[1], garden(j, tuple(c), W['P'], W['tree'], W['P'], W['wet'], W['wtree'])
+# which of the houses stand in another (the map's outlines and the survey's lie over one another in places): a third or more of one under the other's roofs, its own eaves left out, and no higher than it (a tower stays)
+def within(Q):
+    G = [unary_union([make_valid(Polygon(f[:, [0, 2]])) for f in q[0]]) for q in Q]; G = [g.buffer(-min(1.1, .15 * math.sqrt(g.area))) for g in G]; top = [max(f[:, 1].max() for f in q[0]) for q in Q]; out = set()
+    for a, b in zip(*STRtree(G).query(G, predicate='intersects')):
+        if a == b or a in out or b in out or not G[a].area or (G[a].area, a) > (G[b].area, b): continue
+        if G[a].intersection(G[b]).area > max(1.5, G[a].area / 3) and top[a] < top[b] + .5: out.add(int(a))
+    return out
 # ---- one building that the map has as several footprints, wall to wall: a roof that runs on from one into the next, or goes on in step down a slope (LEVEL). All its parts are made of one thing, by its largest, in one draw of colours, under one colour of roof
 LEVEL, STOREY = 1.5, 2.65  # (STOREY: chalets.h)
 def together(P, tops, ground, kinds):
@@ -296,6 +314,7 @@ def main():
         if q == 'on ground others take up': under += 1; got[j] = None
         elif isinstance(q, str): none[q] += 1
         else: got[j] = q
+    js = sorted(j for j in got if got[j]); inner = within([got[j] for j in js]); got.update({js[i]: None for i in inner}); print(len(inner), 'houses in another: left out'); under += len(inner)
     print(surveyed, 'as surveyed,', len(got) - surveyed - under, 'worked out from their outlines,', under, 'on ground others take up')
     yard = [j for j, q in got.items() if q and q[7] is not None]
     with ThreadPoolExecutor(8) as ex: off = {j for j, a in zip(yard, ex.map(lambda j: wetted(PL, got[j][7]), yard)) if a}
