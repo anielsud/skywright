@@ -12,7 +12,7 @@ namespace game {
 #define WX_PLACE(N, T) N(sunLat) N(north) N(cloudBase) N(fogFloor) N(water) N(coarse) N(desert) N(kSun) N(kSky) N(hazeH) N(hazeFloor) N(hazeBlue) N(sat) N(gain) T(tint)
 #define WX_KIND(N, T) N(wind) N(turb) N(dark) N(haze) N(cover) N(murk) N(clouds) N(rain) N(snow) N(storm) N(clear) N(foggy)
 #define WX_SKY(N, T) N(time) N(moonAge) T(sunDir) N(sunElev) T(moonDir) N(moonElev) N(moonE) N(moonFrac) N(moonBright) T(horizon) T(zenith) \
-  N(day) N(golden) N(night) N(lightsK) N(deckNight) N(nightK) N(moonK) T(lightDir) T(sunTint) T(sunCol) N(sunI) T(hemiCol) T(hemiGnd) N(hemiI) T(wb) N(wbSat) T(rockSun) N(rockDay) \
+  N(day) N(golden) N(night) N(lightsK) N(deckNight) N(nightK) N(moonK) T(lightDir) T(sunTint) T(sunCol) N(sunI) T(hemiCol) T(hemiGnd) N(hemiI) N(leafSky) T(wb) N(wbSat) T(rockSun) N(rockDay) \
   T(fogC) N(fogBase) T(ext) N(mix) N(falloff) N(floor) T(glow) T(seaSun) T(seaZen) T(seaHor) N(seaAmb) N(seaRough) T(disc) N(stars) N(grey) T(moonLit) T(moonCol) T(moonGlow) T(moonSky) \
   N(deckOp) T(deckBelow) T(deckLit) T(deckAmb) T(cSun) T(cTop) T(cBottom) T(cLit) T(cShade) N(envK) T(envGnd) N(lampsOn) N(windows) N(lights) \
   N(gen) N(bakes) N(bakedAt) N(alt)
@@ -89,9 +89,12 @@ struct Weather {
     const double mUp = smooth(-0.02, 0.12, s.moonElev), moonK = s.moonK = s.moonBright * mUp * clearSky * (1 - 0.75 * s.cover);
     s.sunCol = sun; s.sunI = 3.2 * day * (1 - dark * 0.85) * s.kSun; if (el < 0) { s.sunCol = hexOf(0x9fb6e6); s.sunI = (0.1 + 1.3 * moonK) * clearSky; }
     s.lightDir = el >= 0 ? s.sunDir : mUp > 0 ? game::unit(V3{s.moonDir.x, hi(s.moonDir.y, 0.22), s.moonDir.z}) : game::unit(V3{0.25, 1, 0.15});
+    // the sky's light on the land goes with the sky, not with the sun: a clear one still glows when the sun is down, and the land under it was black (#1063). leafSky: how much of it the
+    // leaves pass on among themselves (gfx/materials/include/leaf_light.glsl leafSky), once the sun is low and hills stand before it; none by day, when the sun does
+    const double dusk = smooth(-0.16, 0.1, el); s.leafSky = 5 * golden;
     auto grey = [](double k) { return hexOf(0x808890) * k; };
-    const V3 skyC = s.hemiCol = mixed(mixed(mixed(hexOf(0x9ec4ff), hexOf(0xffb27a), golden * 0.5), hexOf(0x0a1020), 1 - day), grey(0.3 + day * 0.7), dark * 0.85); s.hemiGnd = hexOf(0x4a4436) * (0.3 + day * 0.7);
-    s.hemiI = (0.25 + day * 0.9) * (1 + (s.kSky - 1) * day) + (el < 0 ? 0.08 + 0.4 * moonK : 0); balance(sun, day);
+    const V3 skyC = s.hemiCol = mixed(mixed(mixed(hexOf(0x9ec4ff), hexOf(0xffb27a), golden * 0.5), hexOf(0x0a1020), 1 - dusk), grey(0.3 + dusk * 0.7), dark * 0.85); s.hemiGnd = hexOf(0x4a4436) * (0.3 + dusk * 0.7);
+    s.hemiI = (0.25 + dusk * 0.9) * (1 + (s.kSky - 1) * dusk) + (el < 0 ? 0.08 + 0.4 * moonK : 0); balance(sun, day);
     // the haze: the sky's own horizon colour, greyed by the clouds' cover; the low sun's glow stays in the sky, not in the flat colour. A moonlit night's is the faint blue
     // of its sky (the dome adds the same), so far hills fade into it, not black
     V3 hz = s.horizon; const V3 zen = s.zenith; const double top = most(hz); if (top > 0.95) hz = hz * (0.95 / top);
@@ -167,7 +170,7 @@ struct Weather {
   void give(Air& A) const {
     AirIn& a = A.in; auto p3 = [](double* o, V3 v) { o[0] = v.x; o[1] = v.y; o[2] = v.z; }; static const V3 TOP_SUN = {1.06 * 2.2, 1.15 * 2.2, 1.3 * 2.2}, NIGHT_SIDE = {0.12, 0.17, 0.26};
     p3(a.fogCol, s.fogNow); a.fogNear[0] = -1; a.fogFar[0] = 1; a.fogOn[0] = a.lite[0] = a.liteOn[0] = 1; a.skyMix[0] = s.mixNow; p3(a.ext, s.ext); a.fogEnd[0] = s.fogEnd; p3(a.glow, s.glow); p3(a.fogSunDir, s.sunDir); a.falloff[0] = s.falloff; a.base[0] = s.floor; a.dens[0] = s.densNow; a.high[0] = s.up; a.under[0] = under; a.build[0] = s.cover || s.foggy ? 0 : 1500 * s.fogBase / s.densNow; /* (none inside a cloud: it starts at the eye) */
-    a.sunOn[0] = a.hemiOn[0] = 1; p3(a.sunCol, s.sunCol); a.sunI[0] = s.sunI; p3(a.light, s.lightDir); a.sunY[0] = s.sunDir.y; a.sunElev[0] = s.sunElev; p3(a.hemiCol, s.hemiCol); p3(a.hemiGnd, s.hemiGnd); a.hemiI[0] = s.hemiI; p3(a.hemiPos, {0, 1, 0});
+    a.sunOn[0] = a.hemiOn[0] = 1; p3(a.sunCol, s.sunCol); a.sunI[0] = s.sunI; p3(a.light, s.lightDir); a.sunY[0] = s.sunDir.y; a.sunElev[0] = s.sunElev; p3(a.hemiCol, s.hemiCol); p3(a.hemiGnd, s.hemiGnd); a.hemiI[0] = s.hemiI; a.leafSky[0] = s.leafSky; p3(a.hemiPos, {0, 1, 0});
     p3(a.envHz, s.horizon); p3(a.envZen, s.zenith); p3(a.envGnd, s.envGnd); a.envK[0] = s.envK; p3(a.leanSky, s.hemiCol * s.hemiI); memcpy(a.leanK, LEAN_K, sizeof LEAN_K);
     p3(a.skySun, s.sunDir); p3(a.disc, s.discNow); a.stars[0] = s.starsNow; a.grey[0] = s.grey; p3(a.greyCol, s.fogC); a.space[0] = s.space; p3(a.moonDir, s.moonDir); p3(a.moonLit, s.moonLit); p3(a.moonCol, s.moonNow); p3(a.moonGlow, s.moonGlow); p3(a.moonSky, s.moonSky); a.moonR[0] = 0.019;
     memcpy(a.ecef, ecef, sizeof ecef); a.cloudCov[0] = s.cloudCov; p3(a.sunLight, TOP_SUN); p3(a.planetAmb, NIGHT_SIDE); a.clock[0] = a.seaClock[0] = s.t; p3(a.planetCam, s.planetCam); a.planetC[0] = s.planetC; a.cloudOff[0] = s.offX; a.cloudOff[1] = s.offZ;

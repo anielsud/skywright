@@ -41,6 +41,9 @@ export async function runCase({ id, place, tier }) {
   ok('the haze builds with distance in clear air, and starts at the eye in cloud and fog; the shaders are told', noon.over > 0 && cumulus.over > 0 && grey.over === 0 && murk.over === 0 && noon.slot === noon.over && /dist \/ \(dist \+ G_FOGMODE\.w\)/.test(readFileSync(new URL('../../gfx/materials/include/fog_vertex.glsl', import.meta.url), 'utf8')), Z);
   ok('clear air is clear close by and hazy far off', noon.near < 0.01 && noon.far > 0.6, Z); ok('clearer under a clear sky than under cumulus, clearest close by; fog is the thickest', noon.far < cumulus.far && cumulus.near < grey.near && grey.near < murk.near, Z);
   ok("the glow is strongest in the low sun, none at night, and never takes the haze past white", Math.max(...low.glow) > Math.max(...noon.glow) && Math.max(...dark.glow) < 0.02 && [noon, low].every((q) => q.sunward.every((v) => v <= 1.0001)), Z);
+  /* (#1063: a valley the sun had left was black under a bright sky, and so was everything at sunset) */
+  { W.setWeather('clear'); const X = W.wx, one = (k) => X.heap[X.at(k, 1)], land = (t) => { W.setTime(t); const a = X.at('hemiCol', 3), c = X.heap.slice(a, a + 3); return { sky: one('hemiI') * (c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722), leaf: one('leafSky') }; }, [day, low, set, dark] = [12, 17.5, 18, 21].map(land), Z = JSON.stringify([day, low, set, dark]);
+    ok('the land keeps the light of the sky while the sky has it, and is dark by night', low.sky > day.sky * 0.9 && set.sky > day.sky * 0.35 && dark.sky < day.sky * 0.05, Z); ok('leaves pass the light of the sky on when the sun is low, not by day or night', day.leaf === 0 && low.leaf > 3 && set.leaf > 3 && dark.leaf === 0, Z); }
   W.dispose(); ok("the weather's memory given back with the World", W.wx.p === 0 && Number.isFinite(W.sun.intensity) && W.wx.thermals.length === 0);
   return out;
 }

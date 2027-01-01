@@ -62,6 +62,7 @@ highp vec4 sgGlobal(int k) { return k == 7 ? vec4(getMaterialGlobal1().w, 0.0, 0
 #define G_HEMIDIR    (sgGlobal(4).xyz)
 #define G_HEMISKY    (sgGlobal(5).xyz)
 #define G_HEMIGROUND (sgGlobal(6).xyz)
+#define G_LEAFSKY    (sgGlobal(6).w) /* (#1063: how much of the sky's light leaves pass on: kern/weather.h) */
 #define G_FOGLIN     (sgGlobal(10))
 #define G_FOGMODE    (vec4(sgGlobal(11).xy, getMaterialGlobal2().w, sgGlobal(11).w)) /* z fogLE0: per view, slot 2 w */
 #define G_FOGSUN     (sgGlobal(12))

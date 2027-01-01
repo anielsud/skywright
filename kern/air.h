@@ -12,7 +12,7 @@ namespace game {
 // under: how far below the water the eye is (m; 0: it isn't); lean, look, shade, hdr, tone*, film: quality.js; after `eye`: what changes with the camera or the clock)
 #define AIR_IN(X) X(fogCol, 3) X(fogNear, 1) X(fogFar, 1) X(fogOn, 1) X(lite, 1) X(liteOn, 1) X(skyMix, 1) X(ext, 3) X(fogEnd, 1) X(glow, 3) X(fogSunDir, 3) X(falloff, 1) X(base, 1) X(dens, 1) X(high, 1) X(build, 1) X(under, 1) \
   X(ringA, 3) X(ringB, 3) X(ringK, 3) X(ringP, 3) X(ringZ, 3) X(spA, 3) X(spB, 3) X(spK, 3) X(spP, 3) X(spTau, 1) X(spAlt, 1) \
-  X(sunOn, 1) X(sunCol, 3) X(sunI, 1) X(light, 3) X(sunY, 1) X(sunElev, 1) X(hemiOn, 1) X(hemiCol, 3) X(hemiGnd, 3) X(hemiI, 1) X(hemiPos, 3) \
+  X(sunOn, 1) X(sunCol, 3) X(sunI, 1) X(light, 3) X(sunY, 1) X(sunElev, 1) X(hemiOn, 1) X(hemiCol, 3) X(hemiGnd, 3) X(hemiI, 1) X(leafSky, 1) X(hemiPos, 3) \
   X(envHz, 3) X(envZen, 3) X(envGnd, 3) X(envK, 1) X(leanSky, 3) X(leanK, 4) X(exposure, 1) X(hdrOn, 1) X(hdrGain, 1) X(hdrThr, 1) X(lookOn, 1) X(lookEnv, 1) X(lookK, 1) X(lookGlass, 1) X(lookSheen, 1) X(shadeOn, 1) X(shadeFill, 1) X(toneHemi, 1) X(toneEnv, 1) X(film, 1) \
   X(skySun, 3) X(disc, 3) X(stars, 1) X(grey, 1) X(greyCol, 3) X(space, 1) X(moonDir, 3) X(moonLit, 3) X(moonCol, 3) X(moonGlow, 3) X(moonSky, 3) X(moonR, 1) \
   X(ecef, 9) X(cloudCov, 1) X(sunLight, 3) X(planetAmb, 3) \
@@ -96,7 +96,7 @@ struct Air {
   void lights() {
     const AirIn& a = in; const V3 s = unit(a.light), h = unit(a.hemiPos); const double si = a.sunOn[0] ? a.sunI[0] : 0, hi_ = a.hemiOn[0] ? a.hemiI[0] : 0; double v[3]; has = 0;
     slot(G_sunDir, s.x, s.y, s.z, a.exposure[0]); slot(G_sunColor, a.sunCol[0] * si, a.sunCol[1] * si, a.sunCol[2] * si, 0); slot(G_film, grade[0], grade[1], grade[2], 0); slot(G_hemiDir, h.x, h.y, h.z, 0);
-    for (int i = 0; i < 3; i++) v[i] = a.hemiCol[i] * hi_; toned(v, a.toneHemi[0]); slot(G_hemiSky, v[0], v[1], v[2], 0); slot(G_hemiGround, a.hemiGnd[0] * hi_, a.hemiGnd[1] * hi_, a.hemiGnd[2] * hi_, 0);
+    for (int i = 0; i < 3; i++) v[i] = a.hemiCol[i] * hi_; toned(v, a.toneHemi[0]); slot(G_hemiSky, v[0], v[1], v[2], 0); slot(G_hemiGround, a.hemiGnd[0] * hi_, a.hemiGnd[1] * hi_, a.hemiGnd[2] * hi_, a.leafSky[0]);
     if (a.fogOn[0]) slot(G_fogLin, o.fogLin[0], o.fogLin[1], o.fogLin[2], a.fogNear[0]); else slot(G_fogLin, 0, 0, 0, -1); slot(G_fogMode, a.fogOn[0] ? a.fogFar[0] : 1, a.fogOn[0] ? a.liteOn[0] : 0, 0, o.fogMode[3]); // (its z: in ambient's w)
     slot(G_fogSun, o.fogSun); slot(G_fogLA, o.fogLA); slot(G_fogLB, o.fogLB); slot(G_fogLC, o.fogLC); slot(G_fogLP, o.fogLP); slot(G_fogLZ, o.fogLZ); slot(G_fogLExt, o.fogLExt); slot(G_fogLGlow, o.fogLGlow); slot(G_fogLSF, o.fogLSF, 4); slot(G_fogLH, o.fogLH, 4);
     memcpy(v, a.envHz, 24); toned(v, a.toneEnv[0]); slot(G_envLite, v[0], v[1], v[2], a.envK[0]); memcpy(v, a.envZen, 24); toned(v, a.toneEnv[0]); slot(G_envZen, v[0], v[1], v[2], 0); slot(G_envGnd, a.envGnd[0], a.envGnd[1], a.envGnd[2], 0);
