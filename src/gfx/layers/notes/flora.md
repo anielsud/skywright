@@ -85,6 +85,8 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
   - The patches' shapes are `cover()` in `tools/models/plants.mjs` (bake: `tools/models/bake.mjs plants`); where they
     stand, how tall and what leans is `grass()` in `kern/woods.h`. The ground's colour goes along for a 5 x 5 grid a
     cell (75 numbers), the slope packed in slot 9 of the record.
+    `woods::HUES` says how many: the workers' job checks it (`kern/jobs.cpp` cellsJob), and four tests make colours of
+    their own (`woodsk`, `newroads`, `settingk` through the jobs, and the browser's `jobs/floraworker.js`).
   - `veg_low.mat`, `lawn`: a patch sinks into the ground with distance, lies on its slope, and near by takes its colour
     from the same close photograph as the ground (`kern/sheets.h` `tellGrass()` -> `kern/trees.h` `grass()`). The ground
     itself has blades from above near by (`squares_low.mat`, `tGrit`'s green). To hide the edge of a patch, make the two

@@ -41,7 +41,7 @@ export async function floraWorkerCheck(T, n = 12) {
     const G = F.cover;
     if (!G?.P) out.push('no grass at this quality');
     else {
-      const gs = [], g = W.ground, lo = -g.half + 20, hi = -g.half + g.hR * g.hStep - 20, inside = (i) => i * 16 > lo && (i + 1) * 16 < hi, ci0 = Math.floor(ac.x / 16), cj0 = Math.floor(ac.z / 16), cc = Array.from({ length: 12 }, (_, i) => 0.05 + (i * 3 % 11) / 20);
+      const gs = [], g = W.ground, lo = -g.half + 20, hi = -g.half + g.hR * g.hStep - 20, inside = (i) => i * 16 > lo && (i + 1) * 16 < hi, ci0 = Math.floor(ac.x / 16), cj0 = Math.floor(ac.z / 16), cc = Array.from({ length: 75 }, (_, i) => 0.05 + (i * 3 % 11) / 20);
       F.cover.lawn.look(ac.x, ac.z, F.cover.R); for (let k = 0; k < 1024; k++) { const c = F.cover.lawn.cell(k); if (Math.abs(c.ci - ci0) < 4 && Math.abs(c.cj - cj0) < 3 && inside(c.ci) && inside(c.cj)) gs.push(c); }
       const pg = gs.map((c) => OWN.tufts(WorldK.of(W), c.ci, c.cj, cc)); w.ground(W); // (the page's first, with the worker's ground, in one task)
       const r = await w.send(jobOf(F, gs.map((c) => c.k), gs.flatMap(() => cc), 2)); if (r.err) { T.check('the flora worker ran (grass)', false, r.err); return; } const outs = tuftsOf(gs.length, r.bufs);
