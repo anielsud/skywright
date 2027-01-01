@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const nodeSuite = { files: ['kern/people.h', 'src/peopleK.js', 'kern/afoot.h', 'src/walker.js', 'src/crowd.js', 'src/crew.js', 'kern/folk/*', 'vendor/kern/folk.js', 'kern/folk.cpp', 'assets/people/gait.json', 'assets/people/crowd.json', 'assets/people/crowd.bin', 'tools/people/crowd.mjs', 'tools/test/crowd.js'], headless: true };
-export function cases() { return [{ id: 'bake', kind: 'bake', cost: 3 }, { id: 'nyc crowd at Low', kind: 'nyc', world: 'nyc', cost: 4 }, { id: 'ragdoll', kind: 'ragdoll', cost: 4 }, { id: 'nyc knocked over', kind: 'knock', world: 'nyc', cost: 8 }]; }
+export function cases() { return [{ id: 'bake', kind: 'bake', cost: 3 }, { id: 'nyc crowd at Low', kind: 'nyc', world: 'nyc', cost: 4 }, { id: 'ragdoll', kind: 'ragdoll', cost: 4 }, { id: 'nyc knocked over', kind: 'knock', world: 'nyc', cost: 8 }, { id: 'nyc what stands on the sidewalks', kind: 'things', world: 'nyc', cost: 8 }]; }
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 
 // every chunk of people worked out
@@ -108,6 +108,25 @@ export async function runCase(c) {
       add('walker: and isn\'t held back by them (walks on past)', w.x.x > b.x + 2 && w.shoved > 0, `${(w.x.x - b.x).toFixed(1)} m past where they stood, ${w.shoved} shoves`);
     }
     return out;
+  }
+  if (c.kind === 'things') { // what stands on the sidewalks: some hold as a wall does, the rest goes flying and lies where it lands, and a restart has it all back
+    const { worldAt, settle } = await import('./node/world.mjs'), { world, env } = await worldAt('nyc'), { Crowd } = await import('../../src/crowd.js'), { Aircraft, REALISM } = await import('../../src/aircraft.js'), { makePresets } = await import('../../src/design.js');
+    const C = new Crowd(Object.create(world, { qName: { value: 'high' } })), [x0, z0] = C.ts, cam = new THREE.PerspectiveCamera(); cam.position.set(x0, settle(world, x0, z0).height(x0, z0) + 2, z0); everyone(C, cam); const K = C.K(), dt = 1 / 60;
+    const NAMES = ['bench', 'hydrant', 'basket', 'basketful', 'heap', 'recycling', 'boxes', 'news', 'news2', 'mail', 'rack', 'rack2', 'cone', 'crates', 'hole', 'sack', 'sack2', 'carton'], HARD = ['bench', 'hydrant', 'mail', 'rack', 'rack2'];
+    const rows = (k) => { const F = K.furniture, at = F[k * 9], n = F[k * 9 + 1]; return Array.from(K.rows(at, n)); }, all = () => { K.gather(cam.position); return NAMES.map((_, k) => rows(k)); }, was = all(), near = (x, z, r = 1) => env.walls(x, z, r, []).filter((w) => w.y1 - w.y0 < 1.6 && Math.hypot(w.x - x, w.z - z) < .7).length;
+    const car = makePresets().find((p) => p.name === 'Dune Buggy'), met = {}, bad = [], done = []; let flew = 0, worst = 0, still = 0, nan = 0, under = 0;
+    for (let k = 0; k < 14; k++) for (let i = 0, n = 0; i < was[k].length / 16 && n < 3; i++) {
+      const R = was[k].slice(i * 16, i * 16 + 16), [x, y, z] = [R[3], R[7], R[11]], name = NAMES[k]; n++; met[name] = n; if (HARD.includes(name) !== near(x, z) > 0) { bad.push(`${name}: ${near(x, z)} walls there`); continue; } if (HARD.includes(name)) continue;
+      if (done.some(([a, b]) => Math.hypot(a - x, b - z) < 7)) { n--; continue; } done.push([x, z]); /* (not one that lies in the way of the last) */
+      const ac = new Aircraft(JSON.parse(JSON.stringify(car)), REALISM.pilot); ac.spawn(env, new THREE.Vector3(x + 5, y, z), Math.PI / 2); ac.x.y = y + .8; ac.v.set(-12, 0, 0); const had = K.loose; let hit = 0, v; for (let s = 0; s < 45 && !(hit > .05); s++) { ac.x.x -= .1; ({ hit, v } = K.ram(ac)); } /* (driven up to it) */ if (!(hit > 0) || K.loose <= had) { bad.push(`${name}: not hit`); continue; }
+      const lost = 12 + v[0]; if (!(lost > 0 && lost < 4)) bad.push(`${name}: took ${lost.toFixed(2)} m/s off a car at 12`); worst = Math.max(worst, lost); ac.x.y += 300; flew++;
+    }
+    add('sidewalk things: what stands fast is a wall, what is loose is none but is hit', !bad.length && flew > 12, `${bad.slice(0, 4).join('; ')} ${JSON.stringify(met)}, the most off the car ${worst.toFixed(2)} m/s`);
+    const n0 = K.loose; let t = world.t, most = 0; for (let s = 0; s < 60 * 14; s++) { t += dt; const a = performance.now(); K.step(cam.position, t, false); most = Math.max(most, performance.now() - a); }
+    const now = all(), moved = now.flatMap((r, k) => { const o = []; for (let i = 0; i < r.length; i += 16) { const R = r.slice(i, i + 16); if (R.some((v) => !Number.isFinite(v))) nan++; if (R[5] !== 0 && k < 18 && (Math.abs(R[1]) + Math.abs(R[9]) > .02 || k > 14)) { o.push(R); const g = world.groundAt(R[3], R[11], R[7] + 2).h; if (R[7] < g - .9) under++; } } return o; });
+    add('sidewalk things: they land, lie still, none under the ground', !nan && !under && moved.length > 5 && K.loose === n0, `${n0} loose, ${moved.length} lie tipped over, ${under} under the ground, ${nan} not finite`);
+    { const v0 = K.furniture[4 * 9 + 2]; for (let s = 0; s < 30; s++) { t += dt; K.step(cam.position, t, false); } still = K.furniture[4 * 9 + 2] === v0; } add('sidewalk things: once still, nothing is sent again', still);
+    K.E.crTidy(K.p); const back = all(); add('sidewalk things: a restart has them all back', JSON.stringify(back) === JSON.stringify(was) && K.loose === 0, `${K.loose} loose`); return out;
   }
   if (c.kind === 'nyc') {
     const { worldAt, settle } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), { Crowd } = await import('../../src/crowd.js'), C = new Crowd(W);

@@ -92,7 +92,7 @@ struct Play {
     for (int k = 0; k < n; k++) { const V3 p = get(to + k * 3); fx->feathers(p); sound(S_BIRD, 1, p); const int i = nearest(A, p); if (i < 0) continue; const Part& P = A.P[i]; const bool e = P.eng >= 0; ev(Q_BIRD, i).a[0] = e; hurt(A, i, P.hp * (e ? 0.35 : 0.08), C_BIRD, 0, 0); }
   }
   // the traffic met: shoved aside. (On foot the page meets it with you: walker.js)
-  void meet(Vehicle& A) { if (!street || in.foot != 0 || in.led != 0) return; street->contacts(A.h.dead != 0 ? 0 : &A, id, 0, 0); const double b = FL.O[0]; if (b > 1) { sound(S_IMPACT, lo(0.6, 0.1 + b / 40), V(A.h, x)); shake(lo(0.4, b / 40)); ev(Q_BUMP).a[0] = b; } }
+  void meet(Vehicle& A) { if (in.foot == 0 && in.led == 0 && A.h.dead == 0) { V3 at; const double b = clutterMeet(A, id, at); if (b > .4) { if (out.t - lastHit > .12) { sound(S_IMPACT, lo(.5, .08 + b / 40), at); lastHit = out.t; } fx->dust(at, {0, 0, 0}, 3, 2); shake(lo(.3, b / 40)); ev(Q_BUMP).a[0] = b; } } if (!street || in.foot != 0 || in.led != 0) return; street->contacts(A.h.dead != 0 ? 0 : &A, id, 0, 0); const double b = FL.O[0]; if (b > 1) { sound(S_IMPACT, lo(0.6, 0.1 + b / 40), V(A.h, x)); shake(lo(0.4, b / 40)); ev(Q_BUMP).a[0] = b; } }
 
   // New York's trains, dt after it was last looked at, `on` s into the frame (the streets' clock is still the last one's)
   void rails(Vehicle& A, double dt, double on) {

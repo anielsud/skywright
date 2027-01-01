@@ -91,7 +91,10 @@ export class CrowdK {
   get said() { return doubles(this.E, this.at, 9); } get chunks() { return this.E.crCount(this.p); } get people() { return this.said[1]; } get busiest() { return doubles(this.E, this.E.crHot(this.p) >>> 0, 4).slice(); }
   // what to draw: two runs of rows a chunk, near and far, and what stands on the sidewalks, a kind each (people.h THING): [where, how many, which version, box] each
   get runs() { return (this._r = tableOf(this._r, this.E, this.E.crTiles(this.p), this.chunks * 18)); }
-  get furniture() { return (this._f = tableOf(this._f, this.E, this.fp, 34 * 9)); }
+  get furniture() { return (this._f = tableOf(this._f, this.E, this.fp, 37 * 9)); }
+  // a vehicle into what stands loose on the sidewalks -> how hard (tests: in play kern/play.h meet does); loose: how many lie about or fly
+  ram(ac, id = 1) { let r = 0; seen(ac, this.of, (d, n) => { r = { hit: this.E.crRam(this.p, d, n, id), v: answer(this.E).slice(0, 2) }; }); return r; }
+  get loose() { return this.E.crLoose(this.p); }
   rows(at, n) { return new Float32Array(this.E.memory.buffer, at, n * 16); }
   met(p) { const n = answer(this.E)[0], d = doubles(this.E, p >>> 0, n * MET); return Array.from({ length: n }, (_, k) => metAt(d.subarray(k * MET))); }
   around(t, x, z, r) { this.E.areset(); return this.met(this.E.crAround(this.p, t, x, z, r)); }

@@ -23,6 +23,7 @@ struct Model { MODEL(D_) double more[39]; }; // (only: the smallest kind of new 
 static const char TNAMES[] = CAR(S_) "|" MODEL(S_);
 
 namespace trains { struct Rolling; struct Trains; } namespace raceway { struct Buildings; }
+static void clutterShove(double x, double z, double ux, double uz, double hl, double hw, double y, double tall, double& vx, double& vz); // (people.h)
 struct Walker; static bool hitBy(Walker* w, double vx, double vz, double y, double sp); static void shovedBy(Walker* w, double x, double z); // (whoever is on foot, by a car: afoot.h)
 struct Lane {
   double *x, *z, *L; i32 n; double total, speed, cx, cz, r, last, kin; // (x, z, L: the apron's loop, its points and the length to each)
@@ -205,6 +206,7 @@ struct Street {
         const double qx = c.px + c.hx * reach * t, qz = c.pz + c.hz * reach * t; double nx, nz, push; if (!outOf(b.x, b.z, b.ux, b.uz, b.hl, b.hw, qx, qz, r, true, nx, nz, push) || (b.open && HITS.open(b.id, {qx, c.py + 1, qz}))) continue;
         const double vn = c.vx * nx + c.vz * nz; c.px += nx * push; c.pz += nz * push; if (vn < 0) { c.vx -= (1 + BOUNCE) * vn * nx; c.vz -= (1 + BOUNCE) * vn * nz; c.w += t * reach * (c.hx * nz - c.hz * nx) * -vn * 0.3; }
       } }
+    if (c.vx * c.vx + c.vz * c.vz > 1) clutterShove(c.px, c.pz, c.hx, c.hz, m.L * .5, m.W * .5, c.py, m.tall, c.vx, c.vz); /* (and into what is loose on the sidewalk) */
     const At g = groundAt(c.px, c.pz, c.py + 2); if (g.h == g.h) c.py = g.h + 0.02;
   }
   // a circle (qx, qz, r) out of a box standing at x, z along (ux, uz): the way out and how far; false: clear of it
