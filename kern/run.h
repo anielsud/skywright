@@ -161,7 +161,7 @@ struct Sortie {
 
   // ---- out of the vehicle and back: behind a quick fade to black
   void out() {
-    if (foot != 0 || black != 0 || dead != 0) return; if (!(still != 0 && (ground != 0 || boat != 0))) { say(ground != 0 ? "stopFirst" : "landFirst"); return; } todo(SPOT);
+    if (foot != 0 || black != 0) return; if (still == 0 || (dead == 0 && ground == 0 && boat == 0)) { say(ground != 0 || dead != 0 ? "stopFirst" : "landFirst"); return; } todo(SPOT);
   }
   void spotted(double now, bool any) { if (!any) { say("noRoom"); return; } black = 1; later(now, 200, T_BLACK, (int)OUT); }
   // out of it in the air, at once: from 15 m up, as high as there's air to fall through. (A parachute is always worn: sky.h)
