@@ -10,7 +10,7 @@ beyond its sheets) is worked out from its outline (likely): as high and as steep
 other surveyed houses take up is written with no roofs: nothing stands there. Churches without a survey are left out of the file: village.h builds them, with their steeples.
 
 homes.bin: 'SKH1', u32 how many houses, u32 how many faces, u32 how many corners; a house: u32 its footprint's number, f32 x, z (its middle), f32 the ground's height there by the survey, u32 its first
-face, u16 roofs, u16 walls, u8 x 3 its roof's colour (as swisstopo's photograph has it), u8: bit 0 a garden's edge comes after its walls, at y 0; bits 1-2, 3-7 what it is made of (1 timber, 2 plaster, 3 a barn) and the draw of its colours, if it is a part of one building with its neighbours (together), else 0; a face: u8 how many corners, u8 what (0 roof, 1 wall, 2 garden), u16 (a part of a building: its first two faces have the low and the high half of the number of the house in this file whose ground all its parts go by, the lowest; else 0); a corner: i16 x, y, z, cm x 2, from the house's middle and ground. Roofs run anticlockwise from above, walls from outside."""
+face, u16 roofs, u16 walls, u8 x 3 its roof's colour (as swisstopo's photograph has it), u8: bit 0 a garden's edge comes after its walls, at y 0; bits 1-2, 3-7 what it is made of (1 timber, 2 plaster, 3 a barn) and the draw of its colours, if it is a part of one building with its neighbours (together), else 0; a face: u8 how many corners, u8 what (0 roof, 1 wall, 2 garden, 3 the open end of a covered bridge: SPANS), u16 (a part of a building: its first two faces have the low and the high half of the number of the house in this file whose ground all its parts go by, the lowest; else 0); a corner: i16 x, y, z, cm x 2, from the house's middle and ground. Roofs run anticlockwise from above, walls from outside."""
 import gzip, json, math, os, pickle, struct, sys, numpy as np
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -20,6 +20,26 @@ from shapely.geometry import Polygon, MultiPolygon, LineString
 from shapely.ops import unary_union
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import phototiles as PT  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')); FINE, LEAST, COVER, REACH, Q = .12, {0: .8, 1: .7}, .2, 4, .02
+SPANS = {'lauterbrunnen': [(513.15, 48.11)]}      # (the covered bridges: a survey has them as buildings; x, z of their middles)
+def spans(b, where):
+    """homes.bin with the two narrowest walls of each covered bridge marked as open"""
+    b = bytearray(b); n, nf, nc = struct.unpack('<3I', b[4:16]); o = 16 + 28 * n; F = np.frombuffer(bytes(b[o:o + 4 * nf]), np.uint8).reshape(-1, 4); C = np.frombuffer(bytes(b[o + 4 * nf:]), '<i2').reshape(3, -1); at = np.r_[0, np.cumsum(F[:, 0].astype(int))]; done = 0
+    for i in range(n):
+        h = struct.unpack('<IfffIHH4B', b[16 + 28 * i:44 + 28 * i])
+        if not any(math.hypot(h[1] - x, h[2] - z) < 1 for x, z in where): continue
+        w = list(range(h[4] + h[5], h[4] + h[5] + h[6])); L = [np.hypot(np.ptp(C[0, at[k]:at[k + 1]].astype(int)), np.ptp(C[2, at[k]:at[k + 1]].astype(int))) for k in w]
+        for k in np.argsort(L)[:2]: b[o + 4 * w[k] + 1] = 3
+        done += 1
+    assert done == len(where), (done, where); return bytes(b)
+GONE = {'lauterbrunnen': [(-2187.99, 1149.74)]}      # (houses the survey no longer has room for: a street runs through the middle of them; x, z as in the file)
+def gone(b, where):
+    """homes.bin with nothing standing at those places (a footprint with no roofs)"""
+    n, nf, nc = struct.unpack('<3I', b[4:16]); o = 16 + 28 * n; F = np.frombuffer(b[o:o + 4 * nf], np.uint8).reshape(-1, 4); C = np.frombuffer(b[o + 4 * nf:], '<i2').reshape(3, -1); kf = np.ones(nf, bool); H = []; done = 0; less = 0
+    for i in range(n):
+        h = list(struct.unpack('<IfffIHH4B', b[16 + 28 * i:44 + 28 * i])); f, m = h[4], h[5] + h[6]; h[4] -= less
+        if any(math.hypot(h[1] - x, h[2] - z) < 1 for x, z in where): kf[f:f + m] = False; h[5] = h[6] = 0; less += m; done += 1
+        H.append(struct.pack('<IfffIHH4B', *h))
+    assert done == len(where), (done, where); kc = np.repeat(kf, F[:, 0]); return b[:4] + struct.pack('<3I', n, int(kf.sum()), int(kc.sum())) + b''.join(H) + F[kf].tobytes() + C[:, kc].tobytes()
 polys = lambda g: [p for p in (g.geoms if hasattr(g, 'geoms') else [g]) if isinstance(p, Polygon) and p.area > 0]
 # the wall under a gable that the survey has a roof for and no wall (a cross gable that begins above the eaves): from its two eaves' ends to its peak, a little back from the roof's edge
 def ends(roof, wall):
@@ -301,5 +321,5 @@ def main():
             for f in range(h[4], ends_[i]): corners[f] = corners[f] + [0, up, 0]
             heads[i] = (*h[:3], y, *h[4:])
     V = np.concatenate(corners); assert np.abs(V).max() < 32767, V.max(0); out = b'SKH1' + struct.pack('<III', len(heads), len(faces), len(V)) + b''.join(struct.pack('<IfffIHH4B', *h, *map(int, c), int(g) | o) for h, c, g, o in zip(heads, C, yards, bits)) + b''.join(struct.pack('<BBH', *f, m) for f, m in zip(faces, mark)) + V.astype('<i2').T.tobytes()
-    open(p, 'wb').write(gzip.compress(out, 9, mtime=0)); print(f'{len(heads)} footprints of {len(H)} surveyed houses, {len(faces)} faces, {len(V)} corners, {os.path.getsize(p) / 1e3:.0f} KB'); print(sum(yards), 'gardens,', filled, 'gable walls put in,', trimmed, 'trimmed to their footprints,', dict(none)); print(sorted(sizes.items()))
+    out = gone(spans(out, SPANS.get(id_, [])), GONE.get(id_, [])); open(p, 'wb').write(gzip.compress(out, 9, mtime=0)); print(f'{len(heads)} footprints of {len(H)} surveyed houses, {len(faces)} faces, {len(V)} corners, {os.path.getsize(p) / 1e3:.0f} KB'); print(sum(yards), 'gardens,', filled, 'gable walls put in,', trimmed, 'trimmed to their footprints,', dict(none)); print(sorted(sizes.items()))
 if __name__ == '__main__': main()

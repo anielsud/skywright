@@ -210,6 +210,8 @@ static void grass(int ci, int cj, const double* cc) {
     if (u < smooth(0.1, -0.6, cl) * (alps ? 0.04 : city ? 0.15 : 0.4)) continue;
     const double h = heightAt(x, z); if (h < wl + 0.6 || h > WDS.gSnow + 40) continue;
     const double sx = heightAt(x + 3, z) - h, sz = heightAt(x, z + 3) - h; if (1 - 3 / hyp3(sx, 3, sz) > 0.42) continue;
+    if (sx * sx + sz * sz > 2 && (ab(heightAt(x + 1, z) - h - sx / 3) > 0.4 || ab(heightAt(x, z + 1) - h - sz / 3) > 0.4)) continue; /* (a wall in between, and no slope: a patch laid along that would stick out of it) */
+    bool wall = false; for (double r = 1; r > 0.4; r -= 0.5) wall = wall || ab(heightAt(x - r, z) + heightAt(x + r, z) - 2 * h) > 0.7 || ab(heightAt(x, z - r) + heightAt(x, z + r) - 2 * h) > 0.7; if (wall) continue; /* (nor on a wall, or right behind its parapet: the blades would come through it) */
     if ((road && (!MAP.on || squares::oldNet(x, z)) && nearRoad(x, z, 4)) || noneAt((float)x, (float)z, 10) || (field && !MAPD.real && pavingAt((float)x, (float)z)) || (MAPD.real && keptClear(x, z, 0))) continue; /* (a real airport's grass is mown) */
     if (MAP.on && squares::here(x, z) && (paved(surfAt(x, z)) || paved(surfAt(x + SPREAD, z)) || paved(surfAt(x - SPREAD, z)) || paved(surfAt(x, z + SPREAD)) || paved(surfAt(x, z - SPREAD)))) continue; // (the new ground's roads and walks aren't where the old ones are)
     const int land = coverAt(x + (u - 0.5) * 9, z + (fx - 0.5) * 9); const bool mown = land == MOWN || (field && ab(x - 80) < 330 && ab(z) < 1000), /* (inside the airfield's fence, about) */ lot = city && land == LONG;
