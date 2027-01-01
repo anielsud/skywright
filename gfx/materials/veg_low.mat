@@ -177,6 +177,9 @@ vertex {
 #if VEG_GRASS
             mediump vec3 own = c * vec3(1.0, 0.86, 0.66) * material.vCol.w; lit += own; dark += own;
 #endif
+#if !VEG_GRASS
+            { mediump vec3 sky = leafSky(c, material.vFogB.w); lit += sky; dark += sky; } /* (#1063) */
+#endif
 #if SG_SHADOW && !VEG_GRASS
             { mediump vec3 round_ = leafRound(c, nW, G_SUNCOLOR * (1.0 - material.vFogB.w)); lit += round_; dark += round_; } /* (#1033) */
 #endif

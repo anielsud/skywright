@@ -29,6 +29,10 @@ mediump vec3 leafLight(mediump vec3 albedo, mediump vec3 N, mediump vec3 V, medi
 mediump vec3 leafRound(mediump vec3 albedo, mediump vec3 N, mediump vec3 sunC) {
     mediump vec3 L = G_SUNDIR; return albedo * sunC * vec3(0.92, 1.0, 0.74) * (LEAF_ROUND * clamp(L.y * 2.0, 0.0, 1.0) * (1.0 - clamp(dot(N, L), 0.0, 1.0)));
 }
+/* with the sun low or behind a hill (#1063): the sky's light, passed on from leaf to leaf, from every side alike. How much: kern/weather.h leafSky, 0 by day;
+   taken: what the hills take of the sun (leaf_sun.glsl): all of it there, less than half where the sun still comes, or trees outshine the lawn they stand on.
+   Near trees, their pictures and the farthest (tree_far.mat) alike; not the grass, which is lit as its ground is */
+mediump vec3 leafSky(mediump vec3 albedo, mediump float taken) { return albedo * G_HEMISKY * (G_LEAFSKY * (0.13 + 0.18831 * taken)); }
 /* output.glsl's acesFilmic, srgbEncode and filmGrade, the same numbers, in half precision */
 mediump vec3 leafShown(mediump vec3 c) {
     const mediump mat3 IN = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));

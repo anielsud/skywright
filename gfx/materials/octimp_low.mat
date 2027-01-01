@@ -209,7 +209,7 @@ fragment {
         /* (the normals' clear parts taken out as the colours' are: else a crown's rim faces away from every light, a black outline) */
         mediump vec3 impN = mix(vec3(0.0, 1.0, 0.0), impNa.xyz / max(impNa.a, 0.02) * 2.0 - 1.0, smoothstep(0.02, 0.1, impNa.a));
                 mediump vec3 N = normalize(vec3(vYaw.x * impN.x + vYaw.y * impN.z, impN.y, -vYaw.y * impN.x + vYaw.x * impN.z));
-        mediump vec3 shade, outgoing = leafLight(albedo, N, V, G_SUNCOLOR * (1.0 - variable_vShd.x), materialParams.transl * step(variable_vFogA.w, 1.5), shade);
+        mediump vec3 shade, outgoing = leafLight(albedo, N, V, G_SUNCOLOR * (1.0 - variable_vShd.x), materialParams.transl * step(variable_vFogA.w, 1.5), shade); outgoing += leafSky(albedo, variable_vShd.x);
         material.baseColor = vec4(leafShown(outgoing) * variable_vFogA.rgb + variable_vFogB.rgb, alpha);
     }
 }
