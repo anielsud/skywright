@@ -3593,39 +3593,63 @@
    "source": "gfx/materials/tunnel_low.mat"
   },
   "veg_low": {
-   "bytes": 27085,
+   "bytes": 20556,
    "defines": {
     "SG_SHADOW": 0,
+    "VEG_GRASS": 0,
     "VEG_ROCK": 0
    },
-   "hash": "885cb76a8ad86c1516cb00cb304be0e342e0125bd8f62eee0b747eb5652657db",
+   "hash": "1cd0c652b2a7cf3684245a5654af6eb519b6c99d6a1b9543143e3b712b8cae78",
+   "source": "gfx/materials/veg_low.mat"
+  },
+  "veg_low_grass": {
+   "bytes": 25475,
+   "defines": {
+    "SG_SHADOW": 0,
+    "VEG_GRASS": 1,
+    "VEG_ROCK": 0
+   },
+   "hash": "a9e0b44ff49aacf4c4d3bfff4145253aaaf86eb70339ef897c2eca2534203e0d",
+   "source": "gfx/materials/veg_low.mat"
+  },
+  "veg_low_grass_sh": {
+   "bytes": 38460,
+   "defines": {
+    "SG_SHADOW": 1,
+    "VEG_GRASS": 1,
+    "VEG_ROCK": 0
+   },
+   "hash": "d80b21ca1a409003ac634cbd6caa77094e9feec63dabe325f1ceafcc8b27a631",
    "source": "gfx/materials/veg_low.mat"
   },
   "veg_low_rock": {
-   "bytes": 25499,
+   "bytes": 19188,
    "defines": {
     "SG_SHADOW": 0,
+    "VEG_GRASS": 0,
     "VEG_ROCK": 1
    },
-   "hash": "a6867c8f8682ff61246dd89bfd4d7d3cac1620e4b38391b15b1f44c697a9b6c2",
+   "hash": "d09d898b85f35d44b75b69d500c0256d8587a22a4e1e81c02b7fe3c7b11bfc0c",
    "source": "gfx/materials/veg_low.mat"
   },
   "veg_low_rock_sh": {
-   "bytes": 38866,
+   "bytes": 30350,
    "defines": {
     "SG_SHADOW": 1,
+    "VEG_GRASS": 0,
     "VEG_ROCK": 1
    },
-   "hash": "bb3654d1e4ef0d300e7108cb4e3e2639da549232b77f165b3488291c21afe9ee",
+   "hash": "8b41b8a290f5ec12f90115b7f46bf066bf4677135b6d8ac485ae2a371ad6ec8a",
    "source": "gfx/materials/veg_low.mat"
   },
   "veg_low_sh": {
-   "bytes": 41021,
+   "bytes": 32233,
    "defines": {
     "SG_SHADOW": 1,
+    "VEG_GRASS": 0,
     "VEG_ROCK": 0
    },
-   "hash": "22beace91ab074104c6b7bfaa27d4896abbd56ca4f60a76a9d0b45c52f77432e",
+   "hash": "085aed4fc427873dc8ba149027c78f117712f06574d40df057766e9d0a3483fa",
    "source": "gfx/materials/veg_low.mat"
   },
   "vehicle_lamp_low": {

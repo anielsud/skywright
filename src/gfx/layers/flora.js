@@ -13,12 +13,12 @@ import { shown } from '../../place.js';
 export const OUTPUTS = {
   'world.flora.group': ['veg_low', { output: 'veg_low_rock', needs: ['rockveg'] }, 'octimp_low', 'octimp_low_solid', { output: 'tree_far', tiers: ['low', 'medium'] }, 'impcap_low', 'impsup_low'],
   'canopy': ['canopy_low'],
-  'world.flora.cover': [{ output: 'veg_low', tiers: ['medium', 'high', 'ultra'], twin: false }], /* (#642 Medium content: the ground cover, veg_low itself where it receives no shadow (Medium); High and Ultra draw it with the trees' veg_low twin, already warmed for them (#642 High looks: kern/setup.h greens)) */
+  'world.flora.cover': [{ output: 'veg_low_grass', tiers: ['medium'], twin: false }, { output: 'veg_low_grass', tiers: ['high', 'ultra'] }], /* (the ground cover: veg_low.mat with the grass's own corners; as itself at Medium, where no shadow falls on it, its shadow twin at High and Ultra: kern/setup.h greens) */
 };
 
 export const ID = 'world.flora.group', CANOPY_ID = 'canopy';
 const TREE_ORDER = orderOf3(100), CANOPY_ORDER = orderOf3(LATE + 0.05); /* (kern/setup.h has them) */
-/* the ground cover (Medium up: src/flora.js GroundCover): at Medium it receives no shadow (veg_low itself, not its twin: kern/setup.h); at High and Ultra it does
+/* the ground cover (Medium up: src/flora.js GroundCover): at Medium it receives no shadow (veg_low_grass itself, not its twin: kern/setup.h); at High and Ultra it does
    (#642 High looks: received, the tufts round the camera had pulled Filament's LiSPSM warp to the first metres and the trees' shadows beside them went
    faint and soft; those tiers' shadow maps start the warp at 20 m, quality.js SHADOWS nearHint) */
 export const COVER = { on: true, ctx: null };

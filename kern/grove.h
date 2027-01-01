@@ -177,20 +177,21 @@ struct Grove {
 
   static double sq2(double a) { return a * a; }
   static int wedge(double x, double z) { const int w = (int)((jatan2(z, x) / 3.141592653589793 + 1) * 8); return w > 15 ? 15 : w; } // (which of 16 round the camera)
+  // (in blocks of 16, by which way they are: the renderer draws those in view and leaves out the trees behind the camera)
   // V: a set for each variant and detail (0 the plain model, 1 the detailed one within `near`), then the middle ones (2: past `swap`, a variant that has one), empty ones too; -1: as they are. top: how far they'd reach
   int models(Vec<Draw>& V, double top) {
     const double step = most ? 45 : 20, mx = cx - nx, my = cy - ny, mz = cz - nz; if (!nearDirty && mx * mx + my * my + mz * mz < step * step) return -1; nearDirty = 0; nx = cx; ny = cy; nz = cz; if (most) reach(top); else cut = top;
     swap = mid && mids ? lo2(mid, cut * 0.45) : 0; const double r = cut * MOST_K + step + 15, n1 = lo2(near, swap ? swap : cut * 0.7), n2 = n1 * n1, band = swap * MID_BAND, full2 = sq2(swap + step), mid2 = sq2(hi(0, swap - band - step)); Vec<Tree> L; // (over the change both are there, each its share of the dots: veg_low.mat)
     for (int i = (int)fl((cx - r) / CELL); i <= (int)fl((cx + r) / CELL); i++) for (int j = (int)fl((cz - r) / CELL); j <= (int)fl((cz + r) / CELL); j++) if (const Cell* c = cellAt(i, j)) if (c->d) for (const float *p = c->d, *e = p + count(*c) * STRIDE; p < e; p += STRIDE) {
-      const double x = p[0] - cx, y = p[1] - cy, z = p[2] - cz, d = x * x + y * y + z * z; const u32 v = (u32)p[4]; if (d > sq2(cut * tallness(look[v], p[3]) + step + 15)) continue; const u64 rest = (u64)(most ? wedge(x, z) : 0) << 32 | (u32)(d * 64); const bool two = swap && mids >> v & 1;
+      const double x = p[0] - cx, y = p[1] - cy, z = p[2] - cz, d = x * x + y * y + z * z; const u32 v = (u32)p[4]; if (d > sq2(cut * tallness(look[v], p[3]) + step + 15)) continue; const u64 rest = (u64)wedge(x, z) << 32 | (u32)(d * 64); const bool two = swap && mids >> v & 1;
       if (!two || d < full2) L.push({(u64)(v * 2 + (d < n2)) << 36 | rest, p}); if (two && d > mid2) L.push({(u64)(nLook * 2 + v) << 36 | rest, p}); }
-    msort(L.p, L.n, [](const Tree& a, const Tree& b) { return a.key < b.key; }); float* rec = anew<float>(L.n * 12); Block* blk = anew<Block>(most ? L.n + 1 : 1);
+    msort(L.p, L.n, [](const Tree& a, const Tree& b) { return a.key < b.key; }); float* rec = anew<float>(L.n * 12); Block* blk = anew<Block>(L.n + 1);
     for (int s = 0, at = 0; s < nLook * 3; s++) { const bool far = s >= nLook * 2; const int v0 = far ? s - nLook * 2 : s >> 1;
       Draw D = {}; D.a = v0; D.b = far ? 2 : s & 1; D.rec = rec + at * 12; D.blk = blk; const Look& l = look[v0]; empty(D.box); Block all, b; all.clear(0); b.n = 0; int w = -1; const float up = 1.2f;
       for (; at < L.n && (int)(L[at].key >> 36) == s; at++) { if (D.n >= MOST) continue; const float* p = L[at].t; float* o = rec + at * 12; const double yw = p[5], z = p[3], tq = yw * 7.31 - fl(yw * 7.31), tw = yw * 3.17 - fl(yw * 3.17) - 0.5, tn = 0.82 + 0.36 * tq; // (a brightness and a slight warm or cool shift of its own: the pictures' too)
         o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o[3] = p[3]; o[4] = fcos(yw) * z; o[5] = fsin(yw) * z; o[6] = tn * (1 + tw * 0.22); o[7] = tn; o[8] = tn * (1 - tw * 0.22); o[9] = far ? (float)swap : 0; o[10] = (float)band; o[11] = !far && swap && mids >> v0 & 1 ? 1 : (float)tallness(l, p[3]);
-        const float R = l.bR * p[3] * up + 2, my2 = p[1] + l.bY * p[3]; all.take(p[0], my2, p[2], R); if (most) { const int v = (int)(L[at].key >> 32 & 15); if (!b.n || v != w || b.n >= 64) { if (b.n) blk[D.nb++] = b; b.clear(D.n); w = v; } b.take(p[0], my2, p[2], R); } D.n++; }
-      if (b.n && most) blk[D.nb++] = b; blk += D.nb; if (D.n) memcpy(D.box, all.b, 24); V.push(D);
+        const float R = l.bR * p[3] * up + 2, my2 = p[1] + l.bY * p[3]; all.take(p[0], my2, p[2], R); { const int v = (int)(L[at].key >> 32 & 15); if (!b.n || v != w || b.n >= 16) { if (b.n) blk[D.nb++] = b; b.clear(D.n); w = v; } b.take(p[0], my2, p[2], R); } D.n++; }
+      if (b.n) blk[D.nb++] = b; blk += D.nb; if (D.n) memcpy(D.box, all.b, 24); V.push(D);
     }
     return V.n;
   }
