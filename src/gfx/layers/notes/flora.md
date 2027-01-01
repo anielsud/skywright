@@ -134,3 +134,9 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
   looking (0.2 still black crowns, 0.45 flat). Share of the picture under 8 of 255, before and after: Lauterbrunnen [560, -890]
   heading 30 at noon 43 and 11% (Medium: 6), Ultra 44 and 11%, a wood on Bora Bora [2600, -2600] 15 and 2%. Nothing tests it: look again
   there with `goto.py` after changing the light on leaves. Behind a hill there is no sun to pass on: that dusk is another matter.
+- **Trees when the sun is low or behind a hill (#1063, every quality).** With no sun on it a tree had only the sky's light and came out black while
+  the sky was still bright. `leafSky` (`leaf_light.glsl`, and the same sum in `tree_far.mat`) has leaves pass the sky's light on: how much is one
+  number a frame (`kern/weather.h` `leafSky`, in the spare fourth number of slot 6), 0 by day, all of it where a hill takes the sun and less than half elsewhere.
+  Stronger sky light alone does not do it: the fields go white before the trees can be seen. The grass is left out: it is lit as its ground is.
+  The sky's light on everything now fades with the sky (`dusk`), not with the sun. Nearly black at Medium, before and after: Lauterbrunnen [560, -890]
+  heading 30 at 17.5 h 77 and 25%, the valley from above (heading 180, dist 300) 32 and 2%, at 18 h 61 and 21%.

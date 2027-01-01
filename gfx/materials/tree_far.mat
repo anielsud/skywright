@@ -86,7 +86,7 @@ vertex {
               if (st.x > 0.0 && st.y > 0.0 && st.x < 1.0 && st.y < 1.0) sh = mix(1.0, textureLod(materialParams_tShadow, st, 0.0).r, S.w); }
             /* octimp_low's light: the sun, the sky, the environment, light through the leaves; its broad highlight as one number */
             vec3 sunC = G_SUNCOLOR * (sh * (1.0 - 0.8 * shadeIn(wp - getUserWorldFromWorldMatrix()[3].xyz))); float nl = dot(n, G_SUNDIR);
-            vec3 o = max(nl, 0.0) * sunC * (RECIPROCAL_PI * alb + 0.004) + lambertIrradiance(n, vec3(0.0)) * (RECIPROCAL_PI * alb);
+            vec3 o = max(nl, 0.0) * sunC * (RECIPROCAL_PI * alb + 0.004) + lambertIrradiance(n, G_LEAFSKY * (1.0 - 0.592 * sh) * G_HEMISKY) * (RECIPROCAL_PI * alb);
             if (G_ENVLITE.a > 0.0) {
                 vec3 eSky = (G_ENVLITE.rgb + G_ENVZEN) * 0.5; float ry = 2.0 * dot(n, vw) * n.y - vw.y;
                 o += G_ENVLITE.a * (alb * mix(G_ENVGND, eSky, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) + 0.04 * mix(G_ENVGND, eSky, clamp(ry * 0.5 + 0.5, 0.0, 1.0)));
