@@ -14,6 +14,7 @@
 #include "../../kern/squares.h"
 #include "../../kern/fmath.h"
 #include "meshoptimizer.h"
+#include <set>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -211,12 +212,14 @@ static void tellAll(const string& from, const string& list, const string& to) {
 }
 static Bytes whole(const string& f) { FILE* u = fopen(f.c_str(), "rb"); if (!u) die(f + ": not there"); Bytes b; u8 t[1 << 16]; size_t n; while ((n = fread(t, 1, sizeof t, u)) > 0) b.insert(b.end(), t, t + n); fclose(u); return b; }
 static int redone(const string& from, const string& list, const string& file, const string& to) {
-  FILE* u = fopen(file.c_str(), "rb"); if (!u) die(file + ": not there"); auto num = [&] { i32 v; if (fread(&v, 4, 1, u) != 1) die(file + ": cut short"); return v; }; int wrote = 0; mkdir((to + "/n").c_str(), 0755); mkdir((to + "/f").c_str(), 0755);
+  FILE* u = fopen(file.c_str(), "rb"); if (!u) die(file + ": not there"); auto num = [&] { i32 v; if (fread(&v, 4, 1, u) != 1) die(file + ": cut short"); return v; }; int wrote = 0; i64 was = 0, kept = 0; mkdir((to + "/n").c_str(), 0755); mkdir((to + "/f").c_str(), 0755);
   for (const auto& at : listOf(list)) { const string name = std::to_string(at[0]) + "_" + std::to_string(at[1]) + ".gz"; Square S[2]; areset(); again(from + "/n/" + name, from + "/f/" + name, S);
-    for (Square& s : S) { s.T.clear(); for (i32 n = num(); n > 0; n--) { Face3 F; const i32 part = num(), look = num(); if (part < 0 || part >= squares::NPART || look < 0 || look >= squares::NLOOK) die(name + ": a kind there is not"); F.part = (u8)part; F.look = (u8)look; for (P3& p : F.p) { p.x = num(); p.y = num(); p.z = num(); } s.T.push_back(F); } }
+    for (Square& s : S) { s.T.clear(); for (i32 n = num(); n > 0; n--) { Face3 F; const i32 part = num(), look = num(); if (part < 0 || part >= squares::NPART || look < 0 || look >= squares::NLOOK) die(name + ": a kind there is not"); F.part = (u8)part; F.look = (u8)look; for (P3& p : F.p) { p.x = num(); p.y = num(); p.z = num(); } s.T.push_back(F); }
+      auto said = [](const P3& p) { return std::to_string(p.x) + " " + std::to_string(p.y) + " " + std::to_string(p.z); }; std::set<string> on; for (const Face3& F : s.T) if (F.look == squares::KERB || F.look == squares::WALK) for (const P3& p : F.p) on.insert(said(p)); /* (a kerb's line stays only along a pavement) */
+      vector<vector<P3>> K; for (const auto& r : s.kerbs) { vector<P3> q; for (const P3& p : r) { was++; if (on.count(said(p))) { q.push_back(p); kept++; continue; } if (q.size() > 1) K.push_back(q); q.clear(); } if (q.size() > 1) K.push_back(q); } s.kerbs = K; }
     put(to, name, at.data(), S); wrote++;
     for (const char* k : {"/n/", "/f/"}) { const Bytes was = whole(from + k + name); if (was.size() < 12 || !(was[3] & 4)) continue; const size_t len = 2 + was[10] + was[11] * 256; Bytes b = whole(to + k + name); b[3] |= 4; b.insert(b.begin() + 10, was.begin() + 10, was.begin() + 10 + (long)len); FILE* w = fopen((to + k + name).c_str(), "wb"); if (!w || fwrite(b.data(), 1, b.size(), w) != b.size() || fclose(w)) die(name + ": cannot be written"); } }
-  if (fgetc(u) != EOF) die(file + ": more in it than the squares"); fclose(u); return wrote;
+  if (fgetc(u) != EOF) die(file + ": more in it than the squares"); fclose(u); printf("%lld of %lld points of kerb lines kept\n", (long long)kept, (long long)was); return wrote;
 }
 static vector<string> ownIn(const string& d) { vector<string> L; DIR* q = opendir(d.c_str()); if (!q) die(d + ": not there"); while (dirent* e = readdir(q)) { int a, c, k = 0; if (sscanf(e->d_name, "%d_%d.own%n", &a, &c, &k) == 2 && k && !e->d_name[k]) L.push_back(std::to_string(a) + "_" + std::to_string(c) + ".gz"); } closedir(q); std::sort(L.begin(), L.end()); return L; }
 static vector<string> filesIn(const string& d) { vector<string> L; DIR* q = opendir(d.c_str()); if (!q) die(d + ": not there"); while (dirent* e = readdir(q)) { int a, c, k = 0; if (sscanf(e->d_name, "%d_%d.gz%n", &a, &c, &k) == 2 && k && !e->d_name[k]) L.push_back(e->d_name); } closedir(q); std::sort(L.begin(), L.end()); return L; }
