@@ -273,7 +273,7 @@ struct Village {
     R.x = cx; R.base = base; R.z = cz; R.h = h; R.r = sqr(ab(ar) / PI); const Box b = irr ? Box{own.x, own.z, own.ux, own.uz, own.hl + FOOT_OUT, own.hw + FOOT_OUT, 0} : cb; auto put = [](float* o, const Box& q) { o[0] = q.x; o[1] = q.z; o[2] = q.ux; o[3] = q.uz; o[4] = q.hl; o[5] = q.hw; }; put(R.ob, b); put(R.cb, cb);
     R.ux = own.ux; R.uz = own.uz; R.first = n0; R.n = M.n - n0; R.fp = fps.n; R.nfp = P.n; for (int k = 0; k < P.n; k++) { fps.push(P.p[k].x); fps.push(P.p[k].z); } fps.push(own.ux); fps.push(own.uz); R.chunk = cur; R.src = src; made(R); return b;
   }
-  void keepSolid(const Rec& R, const Box& b, bool irr) { const double q[6] = {b.x, b.z, b.ux, b.uz, b.hl, b.hw}; S->add(q, R.base, (double)R.base + R.h, 0, R.src, irr, 0, recs.n); recs.push(R); }
+  void keepSolid(const Rec& R, const Box& b, bool irr) { const double q[6] = {b.x, b.z, b.ux, b.uz, b.hl, b.hw}; const int k = S->add(q, R.base, (double)R.base + R.h, 0, R.src, irr, 0, recs.n); S->s.p[k].slope = R.rise > 0 && R.rise < R.h ? R.rise : 0; recs.push(R); }
 #include "chalets.h"
   // what a building's made of, from its vertices: its walls' code (most of them), its walls' and roof's colours, glass
   void made(Rec& R) {
