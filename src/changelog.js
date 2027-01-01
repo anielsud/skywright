@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.631.0', items: [
+    "The mountains run smoother on the tablet, and far-away trees look more like trees.",
+  ] },
   { v: '1.630.0', items: [
     "The Aare runs through Interlaken as real water from lake to lake, and five more rivers in the Jungfrau have water too.",
   ] },
