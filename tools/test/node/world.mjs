@@ -38,7 +38,7 @@ export function afresh() {
   for (const [k, o] of [...worlds]) if (table(o.world) !== o.table) { worlds.delete(k); if (!o.world.disposed) o.world.dispose(); } /* (a case put squares of its own in the session's module, or forgot those there were: this World has none any more, no roads and no ground but the coarse; made anew when it is next asked for) */
   for (const { world: w, was } of worlds.values()) {
     w.setWeather(was.weather); w.windBase.copy(was.wind); /* (each setWeather draws a new wind) */ w.rnd = mulberry32(w.loc.seed * 7 + 1); w.setTime(was.time); w.night = was.night; w.reset(); w.t = was.t; w.gust.set(0, 0, 0); w.gustT.set(0, 0, 0); if (w.crowd && 'on' in w.crowd && w.crowd.on !== was.crowd) w.crowd.on = was.crowd;
-    settle.clear(w); const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); WorldK.of(w).E.rdChance(0x9e3779b9);
+    w.highHide({ position: { x: 0, y: -1e4, z: 0 } }); delete w.highHideExtra; /* (left from 20 km up, what stands on the ground was hidden for whoever came next: a wreck's debris, 2027-01) */ settle.clear(w); const D = w.real; if (D) { dropAll(D.stream); D.stream.tint = [1, 1, 1]; D.stream.tintDone = false; D.zMax = 10; D.attach(w); } w.mapTiles?.dispose(); WorldK.of(w).E.rdChance(0x9e3779b9);
   }
   noWorld().E.rdChance(0x9e3779b9);
 }
