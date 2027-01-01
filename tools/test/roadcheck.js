@@ -107,8 +107,8 @@ async function lanesCheck(loc, w, settle) {
 }
 
 const lengthOf = (P, i, j) => { let s = 0; for (; i < j; i++) s += Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][2] - P[i][2]); return s; };
-// the longest way under the ground that lanes lead through, from 25 m before it, those in the open (a car set down under a bridge's slab right before a mouth is none's drive: the Jungfrau at -3901, 8565): lines (fixtures/ways.js) joined where they meet, their points more than 5 m under the land seen from afar
-export const longest = async (loc, w, settle) => (await tunnels(loc, w)).find(({ L }) => opens(w, settle, L));
+// the longest way under the ground that lanes lead through: lines (fixtures/ways.js) joined where they meet, their points more than 5 m under the land seen from afar
+export const longest = async (loc, w) => (await tunnels(loc, w))[0];
 // every such way, the longest first: { L: its points, a, b: the first and last under the ground, m }
 export async function tunnels(loc, w, deep = 5) {
   const { read } = await import('./fixtures/ways.js'), dir = DIR(loc), at = new Map(), under = (p) => w.groundAt(p[0], p[2], 1e4).h - p[1] > deep, key = (p) => `${Math.round(p[0] * 10)} ${Math.round(p[2] * 10)}`, all = [], ways = [];
@@ -119,13 +119,12 @@ export async function tunnels(loc, w, deep = 5) {
   }
   return ways.sort((p, q) => q.m - p.m);
 }
-function opens(w, settle, L) { settle(w, L[0][0], L[0][2]); for (let k = 0, s = 0; s < 8; s += .5) { while (k + 2 < L.length && s > lengthOf(L, 0, k + 1)) k++; const [p, q] = [L[k], L[k + 1]], f = (s - lengthOf(L, 0, k)) / (lengthOf(L, k, k + 1) || 1), [x, y, z] = [0, 1, 2].map((e) => p[e] + (q[e] - p[e]) * f); if (w.groundAt(x, z, 1e4).h - y > 2) return false; } return true; }
 
 export async function runCase(c, ctx) {
   if (c.models) return modelsCheck();
   const { worldAt, settle, envOf } = await import('./node/world.mjs'), w = (await worldAt(c.loc)).world;
   if (c.tunnel) { // a car driven into the place's longest tunnel stays on its floor, under the hill or the river, in one piece
-    const THREE = await import('three'), { Aircraft, REALISM } = await import('../../src/aircraft.js'), env = envOf(w), best = await longest(c.loc, w, settle), name = `${c.loc}: a car drives through a tunnel on its floor`; if (!best) return [{ name, ok: false, why: 'no tunnel' }];
+    const THREE = await import('three'), { Aircraft, REALISM } = await import('../../src/aircraft.js'), env = envOf(w), best = await longest(c.loc, w), name = `${c.loc}: a car drives through a tunnel on its floor`; if (!best) return [{ name, ok: false, why: 'no tunnel' }];
     /* (a point every metre) */ const P = []; for (let k = 0; k + 1 < best.L.length; k++) { const p = best.L[k], q = best.L[k + 1], l = Math.hypot(q[0] - p[0], q[2] - p[2]); for (let s = 0; s < l; s++) P.push({ x: p[0] + (q[0] - p[0]) * s / l, y: p[1] + (q[1] - p[1]) * s / l, z: p[2] + (q[2] - p[2]) * s / l, tube: k >= best.a && k < best.b }); }
     settle(w, P[0].x, P[0].z); const { E } = w.squares, d = new THREE.Vector3(P[3].x - P[0].x, 0, P[3].z - P[0].z).normalize(), ac = new Aircraft(ctx.presets.find((x) => x.name === 'Dune Buggy'), REALISM.pilot); ac.spawn(env, new THREE.Vector3(P[0].x, P[0].y + 1, P[0].z), Math.atan2(-d.x, -d.z));
     let inTube = 0, roofed = 0, above = 0, off = 0, out = false, bi = 0; const last = P.findLastIndex((p) => p.tube), at = { x: P[0].x, z: P[0].z };
