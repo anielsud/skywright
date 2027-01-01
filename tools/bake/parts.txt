@@ -146,3 +146,57 @@ part subway_stair solid well 1.54 4.72 .03 box -.95 .95 -.3 1.2 -2.45 2.45 thin 
 part subway_exit solid well 1.54 4.72 .03 box -.95 .95 -.3 1.2 -2.45 2.45 thin 1.3
 part subway_canopy thin 1.2
 part subway_lift solid box -1.05 1.05 -.3 3.1 -1.05 1.05
+# railway stations in the open (tools/bake/stations.py)
+kind st_conc  #98948a .9  0   0
+kind st_red   #9c3a33 .7  0   0
+kind st_tan   #a08a68 .9  0   0
+kind st_pale  #d8d6cd .7  0   0
+kind st_blue  #2c4f8c .5  .1  0
+kind st_grey  #8f979b .5  .3  0
+kind st_green #2f5a46 .55 .1  0
+kind st_dark  #2b3033 .6  .1  0
+kind st_brick #94694c .92 0   0
+part st_edge solid floor
+part st_slab solid floor
+part st_girder solid
+part st_cap solid
+part st_column solid
+part st_bridge solid floor
+part st_well solid floor well 1.5 4.66 .03
+part st_legs solid thin .8
+part st_rail solid box -.13 -.04 0 1.1 -3 3 thin .8
+part st_gate solid thin .8
+part st_post_* solid thin .8
+part st_beam_* thin .6
+part st_roof solid thin 1.3
+part st_lamp solid lamp 0 4.4 0 box -.15 .15 0 4.6 -.15 .15
+part st_bench solid box -.25 .3 0 .9 -.9 .9
+part st_house solid box -1.05 1.05 0 3.1 -4.5 4.5
+part st_steps solid floor
+part st_bin thin .8
+kind st_white #e4e2da .7 0 .12
+part st_hall solid thin 1.5
+part st_hall_end thin 1.5
+part panel_st_blue face
+part panel_st_black face
+# JFK's AirTrain (tools/bake/airtrain.py)
+kind air_conc #9c988d .9  0   0
+part air_track solid floor
+part air_outer solid
+part air_inner solid floor
+part air_pier solid thin 1.3
+part air_shaft solid thin 1.3
+part air_box solid
+part air_mouth solid
+part air_bumper solid
+# the wires over the electric railways (tools/bake/wires.py): thin, and many
+kind wire      #3a3f3e .6  .3  0
+kind wire_post #7d8683 .55 .35 0
+kind wire_rib  #6b4a3a .4  0   0
+part wire_span thin .3
+part wire_plain thin .45
+part wire_mast solid box -.15 .15 -1 0 -.13 .13
+part wire_foot thin .5
+part wire_arm thin .5
+part wire_beam thin .8
+part wire_drop thin .5

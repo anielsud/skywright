@@ -2,6 +2,11 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.617.0', items: [
+    "New York's train stations now have platforms, roofs and stairs, and the trains stop at them.",
+    "Ride the AirTrain at JFK airport! It runs high above the road and around the terminals.",
+    "Electric trains and trams now have wires over their tracks.",
+  ] },
   { v: '1.616.0', items: [
     "No more ferns or trash bags on the grass in Central Park.",
   ] },
