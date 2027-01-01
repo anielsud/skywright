@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.611.0', items: [
+    "Grass is real now! Walk through tall mountain meadows full of flowers and watch the wind blow across them. Central Park has short, mown grass, and empty lots in New York are overgrown.",
+  ] },
   { v: '1.610.0', items: [
     "Grass on steep hills now matches the hill.",
   ] },
