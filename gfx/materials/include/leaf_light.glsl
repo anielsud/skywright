@@ -10,6 +10,7 @@
 
    Colours and directions here are written mediump (half precision, which an Adreno works out at twice the rate): 11 bits are
    more than a screen's 8. Nothing from a place or a hash is. */
+const mediump float LEAF_ROUND = 0.3;
 mediump vec3 leafLight(mediump vec3 albedo, mediump vec3 N, mediump vec3 V, mediump vec3 sunC, mediump float transl, out mediump vec3 shade) {
     mediump vec3 L = G_SUNDIR, gnd = G_ENVGND, eSky = (G_ENVLITE.rgb + G_ENVZEN) * 0.5, amb = G_AMBIENT, hg = G_HEMIGROUND, hs = G_HEMISKY, hd = G_HEMIDIR;
     mediump float K = G_ENVLITE.a, nl = dot(N, L), nv = clamp(dot(N, V), 0.0, 1.0), lv = dot(L, V), lit = clamp(nl, 0.0, 1.0);
@@ -20,6 +21,13 @@ mediump vec3 leafLight(mediump vec3 albedo, mediump vec3 N, mediump vec3 V, medi
     /* light through thin leaves, strongest looking towards the sun */
     mediump float back = clamp(-lv, 0.0, 1.0), thru = transl * (back * back * back * 1.2 + clamp(-nl, 0.0, 1.0) * 0.3);
     return shade + sunC * (albedo * (lit * 0.31831 + thru * vec3(0.9, 1.0, 0.45)) + shine);
+}
+/* in a wood's shade (#1033; the shadow twins, High and Ultra): the sun's light come to a leaf or a trunk by way of the leaves round it, from every side alike. Without it
+   what faces sideways or down had next to nothing once the shadow took the sun, on top of the shade painted into the tree, and the grade's contrast made it black (43% of a
+   forest's picture under 8 of 255). Less where the sun falls on it already, and added in the light and in the shadow alike: so a shadow is never the lighter of the two.
+   sunC: as leafLight's: none of it behind a hill */
+mediump vec3 leafRound(mediump vec3 albedo, mediump vec3 N, mediump vec3 sunC) {
+    mediump vec3 L = G_SUNDIR; return albedo * sunC * vec3(0.92, 1.0, 0.74) * (LEAF_ROUND * clamp(L.y * 2.0, 0.0, 1.0) * (1.0 - clamp(dot(N, L), 0.0, 1.0)));
 }
 /* output.glsl's acesFilmic, srgbEncode and filmGrade, the same numbers, in half precision */
 mediump vec3 leafShown(mediump vec3 c) {

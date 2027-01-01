@@ -236,6 +236,9 @@ fragment {
 #endif
 #if !VEG_ROCK
         mediump vec3 shade, outgoing = leafLight(diffuseColor.rgb, N, V, G_SUNCOLOR * (1.0 - variable_vFogB.w), materialParams.transl, shade);
+#if SG_SHADOW && !VEG_GRASS
+        { mediump vec3 round_ = leafRound(diffuseColor.rgb, N, G_SUNCOLOR * (1.0 - variable_vFogB.w)); outgoing += round_; shade += round_; }
+#endif
 #if VEG_GRASS
         { mediump vec3 own = diffuseColor.rgb * vec3(1.0, 0.86, 0.66) * variable_vCol.w; outgoing += own; shade += own; }
 #endif
