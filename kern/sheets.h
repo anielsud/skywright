@@ -169,7 +169,8 @@ struct Sheets : Kit {
     l.mesh = mesh((int)nv, A, 4, B, 4, b + nv * 24, p.n0 + p.n1, box, 2); How w; w.at = M; for (int k = 0; k < 2; k++) { w.from = k ? (u32)p.n0 : 0; w.count = (u32)(k ? p.n1 : p.n0); if (w.count) { l.d[k] = draw(l.mesh, wear[k], w); within(l.d[k], wb, far); } }
   }
   // what it keeps of its own, let go of
-  void room() { hfree(laps); laps = 0; nl = 0; lapped = 0; hfree(gs); gs = 0; for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
+  // (the close photograph goes too: what grows is drawn before the next place's ground has told it of its own, tellGrass, #1067)
+  void room() { theMirrored().photo[0] = 0; hfree(laps); laps = 0; nl = 0; lapped = 0; hfree(gs); gs = 0; for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
   void frame(bool on) {
     const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; unlap(true); wear[0] = wear[1] = 0; }
     if (of != Q.s || n != m) { if (!lost) { for (int k = 0; k < n; k++) clear(at[k]); for (int j = 0; j < jn * jm; j++) { part(js[j]); unbank(js[j].b); } unlap(false); } room(); seen = 0; at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m;

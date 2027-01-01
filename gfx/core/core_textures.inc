@@ -213,7 +213,7 @@ int opMiTexture(const uint8_t* p, uint32_t size) {
     Tex* t = C->textures.get(h.texture);
     if (mi->instanceSet && int(h.param) == mi->instanceParam) /* (instancing.inl owns that sampler) */
         return fail(SG_E_IN_USE, h.mi, "MI_TEXTURE: param %u of instance %u holds the rows of instances %u", h.param, h.mi, mi->instanceSet);
-    if (!t) return fail(SG_E_DEAD, h.mi, "MI_TEXTURE: texture %u not live", h.texture);
+    if (!t) return fail(SG_E_DEAD, h.mi, "MI_TEXTURE: texture %u not live ('%s' of material %u)", h.texture, q->name.c_str(), mi->material);
     FmtInfo f; fmtInfo(t->format, f);
     /* Filament aborts on a non-sampleable texture or (with its debug checks) a sampler-type mismatch: check first */
     if (f.cls == FC_DEPTH) return fail(SG_E_VALUE, h.mi, "MI_TEXTURE: %s targets are not sampleable", f.name);

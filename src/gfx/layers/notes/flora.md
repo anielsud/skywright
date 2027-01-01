@@ -141,3 +141,5 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
   Stronger sky light alone does not do it: the fields go white before the trees can be seen. The grass is left out: it is lit as its ground is.
   The sky's light on everything now fades with the sky (`dusk`), not with the sun. Nearly black at Medium, before and after: Lauterbrunnen [560, -890]
   heading 30 at 17.5 h 77 and 27%, the valley from above (heading 180, dist 300) 32 and 1%, at 18 h 61 and 14% (after: with the trees of #1058).
+- **An airfield's grass is blades near by and nothing past them** (#1032): the painted strips, a hand high on mown ground, are stars from above. The Canyon's tufts stay. Its colour is the photograph's as
+  stored, which has the airfield painted in already: don't tint it again.
