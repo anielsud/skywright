@@ -31,7 +31,7 @@ const tr = (x, y, z, s = 1) => [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, y, z, 1];
 
 async function main() {
   const { gfx } = await start();
-  const M = await materials(gfx, ['test_shadow', 'test_flat_opaque']);
+  const M = await materials(gfx, ['test_shadow', 'test_flat_opaque']), T = await materials(gfx, ['test_flat_add', 'test_flat_transparent']);
   const quad = quadMesh(gfx, 12, 12), cube = cubeMesh(gfx);
   const TINT = [0.8, 0.6, 0.4, 1], SHADE = 0.4;
   const shMi = gfx.createInstance(M.test_shadow); gfx.setParam(shMi, 'tint', 'float4', TINT); gfx.setParam(shMi, 'shade', 'float', SHADE);
@@ -96,6 +96,32 @@ async function main() {
   check('off again: the lit picture back exactly', Object.values(off2).every((c) => near(c, LIT, 2)) && !st2.shadowOn && st2.shadowCasters === 0 && st2.shadowMapBytes === 0, { off2, st2: { on: st2.shadowOn, c: st2.shadowCasters } });
   const w2 = gfx.warmInfo();
   check('ledger after off: the plain program was warm (drawn in loading)', w2.unwarmed === 0, w2);
+
+  /* what is see-through throws none, whatever its drawable asks (#1070: the plane's lamps threw round shadows), and does again once it wears something solid */
+  gfx.shadows(true, opts);
+  for (const name of ['test_flat_add', 'test_flat_transparent']) {
+    const thin = gfx.createInstance(T[name]); gfx.setParam(thin, 'tint', 'float4', [0.2, 0.2, 0.2, 0.5]);
+    const d = gfx.createDrawable({ mesh: cube, mi: thin, transform: tr(-7, 4, 4, 2), cast: true }); await draw(gfx); await draw(gfx);
+    const made = at(-11, 4); gfx.castShadows(d, true); await draw(gfx); await draw(gfx); const asked = at(-11, 4), n = gfx.stats().shadowCasters;
+    check(`${name}: see-through, throws no shadow, made so or asked to later`, near(made, LIT, 2) && near(asked, LIT, 2) && n === 2, { made, asked, casters: n });
+    gfx.setMaterial(d, cubeMi); await draw(gfx); await draw(gfx); check(`${name}: and one once it is solid`, near(at(-11, 4), DARK, 4), at(-11, 4));
+    gfx.setMaterial(d, thin); await draw(gfx); await draw(gfx); check(`${name}: and none again`, near(at(-11, 4), LIT, 2), at(-11, 4)); gfx.destroyDrawable(d);
+  }
+  gfx.shadows(false);
+
+  /* sorted near to far by their boxes (DRAW_BOX cull + near first, as the houses are): each has a stand-in place in the order, up to 2^62 m off, and the shadow map, laid round the
+     boxes of all that throws or takes a shadow, was laid wrong or not at all, by how the camera stood (#1070); and a thing beside the picture throws its shadow into it */
+  const boxOf = (x, y, z, h) => [x - h, y - h, z - h, x + h, y + h, z + h], many = [];
+  for (let i = 0; i < 150; i++) { const x = -15 + (i % 30), y = 0.5 + Math.floor(i / 30) * 0.05, z = 7 + Math.floor(i / 30) * 0.3, d = gfx.createDrawable({ mesh: cube, mi: cubeMi, transform: tr(x, y, z, 0.2), cast: true }); gfx.drawBox(d, boxOf(x, y, z, 0.1), { cull: true, nearFirst: true }); many.push(d); }
+  gfx.drawBox(cL, boxOf(-7, 4, 0, 1), { cull: true, nearFirst: true }); gfx.drawBox(cR, boxOf(7, 4, 0, 1), { cull: true, nearFirst: true });
+  for (const [far, cascades] of [[60, 1], [600, 2], [2000, 3], [4000, 1]]) {
+    gfx.shadows(true, { mapSize: 2048, cascades, far }); await draw(gfx); await draw(gfx); await draw(gfx); const a = at(-11, 0), b = at(-3.5, 4.5);
+    check(`sorted by their boxes, shadows to ${far} m in ${cascades}: the cube's is there, and only there`, near(a, DARK, 6) && near(b, LIT, 2), { shadow: a, sunlit: b });
+  }
+  const side = gfx.createDrawable({ mesh: cube, mi: cubeMi, transform: tr(-18, 6, 4, 2), cast: true }); gfx.drawBox(side, boxOf(-18, 6, 4, 1), { cull: true, nearFirst: true });
+  sunAt(-1, 1, 0); gfx.shadows(true, opts); await draw(gfx); await draw(gfx); await draw(gfx);
+  check('a cube beside the picture throws its shadow into it', near(at(-12, 4), DARK, 6), at(-12, 4));
+  gfx.shadows(false); await draw(gfx); sunAt(1, 1, 0); for (const d of [...many, side]) gfx.destroyDrawable(d); for (const d of [cL, cR]) gfx.drawBox(d, boxOf(0, 0, 0, 1), { cull: false });
 
   const e0 = gfx.stats().errors;
   gfx.shadows(true, { ...opts, mapSize: 1000 }); gfx.shadows(true, { ...opts, cascades: 5 }); gfx.castShadows(99999, true);

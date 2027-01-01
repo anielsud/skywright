@@ -132,6 +132,7 @@ struct Drawable {
     uint8_t layers = 1, order = 0;
     bool visible = true;
     bool inScene = false;           /* in the Filament scene: exactly while shown (applyLayerMask) */
+    bool casts = false;             /* asked to throw a shadow (it does while what it wears is solid: shadows.inl shadowCasterMaterial) */
     bool inPost = false;            /* ... that scene being the screen pass's, not the world's: an overlay while POST_SCREEN draws (post.inl) */
     bool culled = false;            /* DRAW_BOX: outside the camera's frustum this frame (drawbox.inl) */
     uint8_t boxFlags = 0;           /* DRAW_BOX flags, 0 = no box */
@@ -575,7 +576,7 @@ RenderableManager::PrimitiveType primOf(uint8_t p) {
                  case SG_TRIANGLE_STRIP: return P::TRIANGLE_STRIP; default: return P::TRIANGLES; }
 }
 
-bool shadowReceiverMaterial(Mi const& mi); /* shadows.inl */
+bool shadowReceiverMaterial(Mi const& mi); bool shadowCasterMaterial(Mi const& mi); /* shadows.inl */
 int opDrawableCreate(const uint8_t* p, uint32_t size) {
     SgDrawableCreate h; if (size != sizeof h) return fail(SG_E_RECORD, 0, "DRAWABLE_CREATE: size"); memcpy(&h, p, sizeof h);
     Drawable* d = C->drawables.slotFor(h.id);
@@ -606,11 +607,11 @@ int opDrawableCreate(const uint8_t* p, uint32_t size) {
         .channel(h.order >> 3)
         .priority(h.order & 7)
         .culling((h.flags & SG_D_CULLING) != 0)
-        .castShadows((h.flags & SG_D_CAST_SHADOWS) != 0)
+        .castShadows((h.flags & SG_D_CAST_SHADOWS) != 0 && shadowCasterMaterial(*mi))
         .receiveShadows((h.flags & SG_D_RECEIVE_SHADOWS) != 0 || shadowReceiverMaterial(*mi)) /* (#642 Medium: shadows.inl's receive rule) */
         .build(*C->engine, e);
     d->live = true; d->e = e; d->mesh = h.mesh; d->mi = h.mi; d->offset = h.offset; d->count = count;
-    d->layers = h.layers ? h.layers : 1; d->order = h.order; d->visible = !(h.flags & SG_D_HIDDEN);
+    d->layers = h.layers ? h.layers : 1; d->order = h.order; d->visible = !(h.flags & SG_D_HIDDEN); d->casts = (h.flags & SG_D_CAST_SHADOWS) != 0;
     d->inScene = d->visible; if (d->visible) C->scene->addEntity(e); /* (hidden: out of the scene, applyLayerMask) */
     if (postOverlay(*d)) applyLayerMask(*d);
     d->denseIndex = (uint32_t)C->liveDrawables.size(); C->liveDrawables.push_back(h.id);
