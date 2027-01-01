@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 export const nodeSuite = { files: ['src/soilK.js', 'kern/scene.h', 'kern/squares.h', 'kern/meshopt.h', 'kern/ground.cpp', 'src/jobsK.js', 'src/squares.js', 'kern/squareStream.h', 'src/gunzip.js'], headless: true };
 const DIR = fileURLToPath(new URL('../../assets/real/nyc/squares/', import.meta.url));
 export const linked = () => existsSync(DIR + 'n');
-export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'in any order' }, { id: 'index', alone: true }, ...(linked() ? [{ id: 'baked, near', lv: 'n', cost: 20 }, { id: 'baked, far', lv: 'f', cost: 8 }] : [])]; }
+export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'in any order' }, { id: 'index', alone: true }, ...(linked() ? [{ id: 'baked, near', lv: 'n', cost: 20 }, { id: 'baked, far', lv: 'f', cost: 8 }, { id: 'baked, places' }] : [])]; }
 
 // ---- the plainest pack
 const i32 = (...v) => new Uint8Array(Int32Array.from(v).buffer), cat = (L) => { const o = new Uint8Array(L.reduce((n, a) => n + a.length, 0)); let p = 0; for (const a of L) { o.set(a, p); p += a.length; } return o; };
@@ -180,6 +180,13 @@ export async function runCase(c) {
     no('a kerb along corners that are not there', near(gz(one(W.near, Q0(W), { second: true, base: -400, had: Q0(W).length, lines: W.lines, broken: cat([bits([0]), bits([sg(5000), 2])]) }))), /kerbs or lines/); no('lines without their heights', near(gz(files({ ...W, lines: cat([bits([0, 10]), bits([2, 2])]) }).n)), /kerbs or lines/);
     { const E = await K(); index(E, [[4, 5]]); const F = both(openSquare, whole, 5, 5); ok('a square the index has not: not taken', !hold(E, F.n) && !hold(E, F.f)); }
     for (const [name, w, open] of [['far', files({ ...W, over: true }).f, far], ['near', files({ ...W, over: true }).n, near]]) { let threw = 0, s = 7; const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2654435761) + 12345) >>> 0) / 4294967296); for (let k = 0; k < 2000; k++) { const b = w.slice(); for (let q = 0; q < 3; q++) b[Math.floor(rnd() * b.length)] = Math.floor(rnd() * 256); try { open(gz(b))(); } catch (e) { threw++; if (/unreachable|out of bounds/.test(e.message)) { ok(`${name}: spoilt bytes`, false, e.message); return out; } } } ok(`${name}: bytes spoilt at random: opened or refused, never a crash`, threw > 200, threw); }
+    return out;
+  }
+  if (c.id === 'baked, places') { /* what was wrong once, near and far: rivers that were lawn (#1023: tools/bake/rivercut.py), the ground before shops (#1008: tools/bake/shopwalk.py) */
+    const E = await K(), WATER_ = 14, WALK = 2, LAND = [0, 19], places = [['the Hutchinson by Co-op City', -1677, -11566, [WATER_]], ['under its railway bridge', -825, -10775, [WATER_]], ['over Pelham Bridge', -724, -10915, [WATER_]], ['its island', -998, -10970, LAND], ['its bank', -1450, -11300, LAND], ['Flushing Creek', 3880, -100, [WATER_]], ["the Arthur Kill behind Prall's Island", -13100, 30200, [WATER_]], ['Fresh Kills', -11000, 32950, [WATER_]], ['before a barber shop, First Avenue', -4627.2, 9335.3, [WALK], 1], ['before shops on East 86th Street', -5386.8, 3194.2, [WALK], 1], ['a lawn in Tompkins Square', -4500, 9420, LAND]];
+    index(E, [...new Set(places.map(([, x, z]) => `${Math.floor(x / 400)} ${Math.floor(z / 400)}`))].map((k) => k.split(' ').map(Number)));
+    for (const far of [1, 0]) for (const [name, x, z, kinds, only] of places) { if (far && only) continue; const a = Math.floor(x / 400), q = Math.floor(z / 400), of = (lv) => openSquare(new Uint8Array(readFileSync(`${DIR}${lv}/${a}_${q}.gz`)), a, q, lv === 'f' ? 1 : 0, 0, ...(lv === 'n' ? [F0()] : [])), F0 = () => { const f = openSquare(new Uint8Array(readFileSync(`${DIR}f/${a}_${q}.gz`)), a, q, 1, 0); return f.slice(0, new Uint32Array(f.buffer, 0, 3)[2]); };
+      hold(E, of('f')); if (!far) hold(E, of('n')); const R = ask(E, [x, 6, z]); ok(`${name}, ${far ? 'far' : 'near'}`, kinds.includes(R[1]) && (kinds[0] !== WATER_ || Math.abs(R[0]) < 0.3), `kind ${R[1]} at ${R[0]} m`); }
     return out;
   }
   // the baked ones, against another reader: three's meshopt decoder
