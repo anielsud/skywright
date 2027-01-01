@@ -22,7 +22,7 @@ struct Ride {
   }
   static bool nears(const Trains& T, double clock, V3 f, double most, Ride& r) {
     double best = most; bool any = false; T.near(clock, f, 40, [&](int leg, int which, int j, int make, u32, V3 p, V3 d, bool, bool, double v) {
-      const Leg& l = T.L[leg]; if (!takes(l.kind) || make == W_BLM || (make >= L_ELECTRIC && make <= F_CONTAINER) || make == L_SPB || make == L_BRB || make == L_STEAM || ab(v) > .2) return; const double q = reach(f, make, p, d); if (!(q < best) || !goesOn(l, front(T, leg, clock, which))) return;
+      const Leg& l = T.L[leg]; if (!takes(l.kind) || make == W_BLM || (make >= L_ELECTRIC && make <= F_CONTAINER) || make == L_SPB || make == L_BRB || make == L_STEAM || make == L_ELECTRIC_DOWN || ab(v) > .2) return; const double q = reach(f, make, p, d); if (!(q < best) || !goesOn(l, front(T, leg, clock, which))) return;
       best = q; any = true; r.from = f; r.leg = leg; r.car = j; r.make = make; r.at = p; r.way = d; r.v = v; r.half = LOOK[make].half; r.len = LOOK[make].len; });
     return any;
   }

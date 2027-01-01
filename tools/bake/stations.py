@@ -133,6 +133,9 @@ def line(t):
     return 'air' if 'AirTrain' in o and 'Newark' not in o else 'lirr' if 'Long Island Rail' in o or 'LIRR' in o else 'mnr' if 'Metro-North' in o else 'sir' if 'Staten' in o else 'path' if 'Trans-Hudson' in o or 'PATH' in o else 'tram' if 'Light Rail' in o else 'njt' if 'New Jersey Transit' in o or 'NJ Transit' in o else 'sub' if 'New York City Transit' in o or 'Subway' in o else None
 
 
+def here_(p): return [int(p[0]), int(p[2])]
+
+
 def main():
     P, names = railways.placed(SQ, lambda k: 'track' if k == 'track' or k in ('panel', 'panelc', 'panel4', 'panelc4', 'air_track') else 'have' if k == 'platform_edge' else 'post' if k.startswith(('canopy_post',)) else None)
     T = P['track']; T[:, 4] *= [19.8 if names[int(k)][-1] == '4' else 5. if names[int(k)] == 'air_track' else 4.95 for k in T[:, 6]]; C = railways.tracks(T[:, :6]); W = railset.ways(M); have = cKDTree(P['have'][:, [0, 2]])
@@ -140,6 +143,7 @@ def main():
     ka = cKDTree(T[[names[int(k)] == 'air_track' for k in T[:, 6]]][:, [0, 2]]) if 'air_track' in names else None; AIR = np.array([ka is not None and float(np.median(ka.query(v[:, [0, 2]])[0])) < 3 for v in Q])
     E = json.load(open(railset.OSM))['elements']; nodes = [(e['tags'].get('name'), *railways.local(M, e['lat'], e['lon']), e['tags']) for e in E if e['type'] == 'node' and e['tags'].get('railway') in ('station', 'halt') and e['tags'].get('name')]; kn = cKDTree([n[1:3] for n in nodes])
     R, why = [], collections.Counter()
+    short = {}
     for e in E:
         t = e.get('tags') or {}
         if e['type'] != 'way' or t.get('railway') != 'platform': continue
@@ -166,18 +170,18 @@ def main():
                 r = np.flatnonzero(ok); r0, r1 = r[0], r[-1] + 1; lo, hi, gap, twin = lo[r0:r1], hi[r0:r1], gap[r0:r1], twin[r0:r1]; J = I[r0:r1]; w = np.where(hi > 0, hi, np.median(hi[hi > 0]))
                 isl = np.median(gap) < 90 and np.median(w) > np.median(gap) - edge - 1.6; wide = gap - 2 * edge if isl else np.minimum(w - edge, gap - 1.9 - edge); wide = np.where(wide > 40, np.median(wide), wide); wide = median_filter(wide, 9, mode='nearest')
                 if not np.isfinite(wide).all(): print('   no width:', e['id'], who, name, len(J)); continue
-                if np.median(wide) < 1.5: why['no room between its tracks'] += 1; continue
+                if np.median(wide) < 1.05: short.setdefault(e['id'], []).append((who, name, here_(Q[k][J[len(J) // 2]]), 'island' if isl else 'side', round(float(np.median(wide)), 2), round(float(np.median(gap)), 1), round(float(np.median(lo)), 1), round(float(np.median(w)), 1), len(J) * 3)); continue
                 other = int(np.median(twin[twin >= 0])) if isl and (twin >= 0).any() else -1
                 m2 = J[len(J) // 2]; here = Q[k][m2][[0, 2]]
                 if isl and any(z[0] == other and np.hypot(*(z[2] - here)) < 60 and not (z[0] == k and np.hypot(*(z[2] - here)) < 2.5) for z in seen): continue
-                seen.append((k, s, here)); R.append(dict(k=k, s=s, J=J, wide=np.clip(wide, 1.3, 11.), island=bool(isl), who=who, name=name, high=high, edge=edge, id=e['id'], under=t.get('tunnel', 'no') != 'no')); why['island' if isl else 'side'] += 1
+                seen.append((k, s, here)); R.append(dict(k=k, s=s, J=J, wide=np.clip(wide, 1.05, 11.), island=bool(isl), who=who, name=name, high=high, edge=edge, id=e['id'], under=t.get('tunnel', 'no') != 'no')); why['island' if isl else 'side'] += 1
     # (one platform from two outlines: the longer of them)
     R.sort(key=lambda r: -len(r['J'])); K = set(); out = []
     for r in R:
         m = {(r['k'], r['s'], int(j)) for j in r['J']}
         if len(m & K) > .2 * len(m): why['twice'] += 1; continue
         K |= m; out.append(r)
-    R = out; print(dict(why)); print(collections.Counter(r['who'] for r in R)); print(f"{len(R)} platforms, {sum(len(r['J']) for r in R) * 3 / 1000:.1f} km; width 10/50/90%:", np.percentile([np.median(r['wide']) for r in R], [10, 50, 90]).round(1))
+    R = out; built = {r['id'] for r in R}; short = {k: v for k, v in short.items() if k not in built}; print(len(short), 'platforms not built at all, no room:'); [print('  ', k, *v) for k, v in short.items()]; print(dict(why)); print(collections.Counter(r['who'] for r in R)); print(f"{len(R)} platforms, {sum(len(r['J']) for r in R) * 3 / 1000:.1f} km; width 10/50/90%:", np.percentile([np.median(r['wide']) for r in R], [10, 50, 90]).round(1))
     if '--look' in sys.argv: json.dump([dict(who=r['who'], name=r['name'], island=r['island'], m=len(r['J']) * 3, wide=round(float(np.median(r['wide'])), 1), at=[round(float(v), 1) for v in Q[r['k']][r['J'][len(r['J']) // 2]]]) for r in R], open(railset.TMP / 'stations.json', 'w')); print(railset.TMP / 'stations.json'); return
     # ---- the ground beside each: behind it, and past its two ends
     ask = []
@@ -186,9 +190,27 @@ def main():
         r['pos'] = lambda v, x, y=0., r=r: railset.beside(r['L'], r['s'], v, x + r['edge'], y + RAIL + r['high']); mid = (r['u'][1:] + r['u'][:-1]) / 2; ask += [r['pos'](mid, r['w'] + (.4 if not r['island'] else -.5 * r['w'])), r['pos'](np.array([u[0] - 2.6, u[-1] + 2.6]), np.median(r['w']) / 2)]
     H = railset.heights(SQ, np.concatenate(ask)[:, [0, 2]]); o = 0
     for r in R: n = len(r['w']); r['g'] = H[o:o + n]; r['ge'] = H[o + n:o + n + 2]; o += n + 2
-    A = Places(); flights = []; stat = collections.Counter(); B = railset.houses()
+    A = Places(); stat = collections.Counter(); B = railset.houses()
     def FREE(r, v, x, dr):                  # room for a stair down: no house, no track, on the ground beside it
         p = railset.beside(r['L'], r['s'], v + (1 if r['s'] > 0 else -1) * np.linspace(-1.5, dr * 1.65 + 1.5, 9), x + r['edge'], 0.); return tree.query(p[:, [0, 2]])[0].min() > 2.6 and not shapely.intersects(shapely.LineString(p[:, [0, 2]]).buffer(1.3), B.geometries[B.query(shapely.LineString(p[:, [0, 2]]).buffer(1.3))]).any()
+    # where along each a stair would have nothing over it all the way: a bridge, mostly
+    def flight(r, i):
+        """a stair by piece i of a platform: its steps (x, y, z, the way down, how high each), and the way on for its slab; down behind it, or up from it to the street beside a cut. None: neither"""
+        u, w, s = r['u'], r['w'], r['s']; v = (u[i] + u[i + 1]) / 2; g = r['g'][i]; W_ = float(np.median(w))
+        if not np.isfinite(g) or r['island']: return None
+        dr = float(r['pos'](np.array([v]), 0.)[0, 1]) - g; ahead = railset.turn(r['L'], s, v); z = np.array([math.sin(ahead), 0, math.cos(ahead)])
+        if dr > 2.4 and W_ > 2.: x, a = w[i] + 1., 0.
+        elif -11 < dr < -1.3 and W_ > 2.6: x, a = w[i] - 1.05, -dr
+        else: return None
+        m = max(round(abs(dr) / .9), 1); p = r['pos'](np.array([v]), x)[0] + UP * a; return [(p + z * (j * 1.45) - UP * (abs(dr) * j / m), ahead, abs(dr) / m / .9) for j in range(m)], dr
+    ask = []; r_ = []
+    for r in R:
+        r['fl'] = {}; n = len(r['w'])
+        for i in range(n):
+            e = flight(r, i)
+            if e: r['fl'][i] = e; ask += [(p[0], p[2], p[1] + .5) for p, *_ in e[0]]; r_.append((r, i, len(e[0]), [p[1] for p, *_ in e[0]]))
+    top_ = railset.over(SQ, np.array(ask))[0]; o = 0
+    for r, i, m, y_ in r_: r.setdefault('clear', {})[i] = bool((top_[o:o + m] >= np.array(y_) + 2.5).all()); o += m
     for r in R:
         u, w, pos, s = r['u'], r['w'], r['pos'], r['s']; col, pan = LIKE[r['who']][2:]; n = len(w); half = PIECE
         def piece(name, i, x, y=0., sx=1., sy=1., flip=False):
@@ -207,12 +229,16 @@ def main():
         # the way to the street, a third of the way from each end: down a covered stair behind it, or through the platform; or up to the street beside a cut
         skip = set(); wells = []; yt = lambda v: float(pos(np.array([v]), 0.)[0, 1])
         for f in (.3, .7) if long > 75 else (.35,):
-            i = int(n * f); v = (u[i] + u[i + 1]) / 2; g = r['g'][i]; dr = yt(v) - g if np.isfinite(g) else 0.; ahead = railset.turn(r['L'], s, v)
-            if dr > 2.4 and not r['island'] and W_ > 2. and FREE(r, v, w[i] + 1.1, dr):
-                m = max(round(dr / .9), 1); a = pos(np.array([v]), w[i] + 1.)[0]; z = np.array([math.sin(ahead), 0, math.cos(ahead)]); skip.add(i - (1 if s > 0 else 0)); skip.add(i); n0 = len(A.a); [A.put('stair', a + z * (j * 1.45) - UP * (dr * j / m), ahead, 1., dr / m / .9) for j in range(m)]; one('st_bridge', v + (-.85 if s > 0 else .85), w[i] + .95, sx=1.9); stat['stairs down'] += 1; flights.append((n0, len(A.a))); r.setdefault('stair', []).append(i)
-            elif dr > 2.4 and W_ > 3.5: one('st_well', v, w[i] / 2 if r['island'] else w[i] - 1.15); wells.append(v); stat['stairs inside'] += 1
-            elif dr < -1.3 and dr > -11 and not r['island'] and W_ > 2.6:
-                up = -dr; m = max(round(up / .9), 1); x = w[i] - 1.05; a = pos(np.array([v]), x)[0] + UP * up; z = np.array([math.sin(ahead), 0, math.cos(ahead)]); n0 = len(A.a); [A.put('stair', a + z * (j * 1.45) - UP * (up * j / m), ahead, 1., up / m / .9) for j in range(m)]; one('st_bridge', v + (-.85 if s > 0 else .85), w[i] + .1, y=up, sx=2.6); wells.append(v + (1 if s > 0 else -1) * m * .72); stat['stairs up'] += 1; flights.append((n0, len(A.a)))
+            i = int(n * f); taken = r.setdefault('taken', []); half_ = range(0, n) if long <= 75 else range(0, n // 2) if f < .5 else range(n // 2, n)
+            j = next((j for j in sorted(half_, key=lambda j: abs(j - i)) if r.get('clear', {}).get(j) and all(abs(j - q) * PIECE > 16 for q in taken) and (r['fl'][j][1] < 0 or FREE(r, (u[j] + u[j + 1]) / 2, w[j] + 1.1, r['fl'][j][1]))), None)
+            if j is not None:
+                stat['stairs further along'] += j != i; i = j; taken.append(i); v = (u[i] + u[i + 1]) / 2; S, dr = r['fl'][i]; [A.put('stair', p, t, 1., h) for p, t, h in S]; out_ = v + (-.85 if s > 0 else .85)
+                if dr > 0: skip.add(i - (1 if s > 0 else 0)); skip.add(i); one('st_bridge', out_, w[i] + .95, sx=1.9); stat['stairs down'] += 1
+                else: one('st_bridge', out_, w[i] + .1, y=-dr, sx=2.6); wells.append(v + (1 if s > 0 else -1) * len(S) * .72); stat['stairs up'] += 1
+                continue
+            v = (u[i] + u[i + 1]) / 2; g = r['g'][i]; dr = yt(v) - g if np.isfinite(g) else 0.
+            if dr > 2.4 and W_ > 3.5: one('st_well', v, w[i] / 2 if r['island'] else w[i] - 1.15); wells.append(v); stat['stairs inside'] += 1
+            elif r['fl'].get(i): stat['no room for a stair'] += 1; print('   no room for a stair:', r['name'], here_(pos(np.array([v]), 0.)[0]), round(dr, 1), 'under a bridge' if not any(r['clear'].values()) else 'a house or a track beside it')
         for i in range(n):
             if not r['island'] and not low and i not in skip: piece('st_rail', i, w[i])
         # roofs over its middle, posts under them, and the waiting room; lamps along the rest
@@ -247,7 +273,7 @@ def main():
             else: A.put('st_gate', pos(np.array([v]), x / 2)[0], away, x - .2, 1.); stat['railing'] += 1
     # what stands on a platform but has no room under a bridge over it goes (all its heights are from the platform)
     TALL = dict(st_roof=3.6, st_post_blue=3.6, st_post_grey=3.6, st_post_green=3.6, st_beam_blue=3.6, st_beam_grey=3.6, st_beam_green=3.6, st_lamp=4.7, st_house=3.3); I = [i for i, v in enumerate(A.a) if v[0] in TALL]; H = np.array([[x + math.cos(t) * e * sx + math.sin(t) * f, z - math.sin(t) * e * sx + math.cos(t) * f, y + .5] for i in I for _, x, y, z, t, sx, *_ in [A.a[i]] for e, f in ((0, 0), (-.5, -2), (.5, -2), (-.5, 2), (.5, 2))])
-    low = railset.over(SQ, H)[0].reshape(-1, 5).min(1); gone = {i for i, r in zip(I, low) if r < A.a[i][2] + TALL[A.a[i][0]]}; L = [i for a, b in flights for i in range(a, b) if A.a[i][0] == 'stair']; free = dict(zip(L, railset.over(SQ, np.array([[A.a[i][1], A.a[i][3], A.a[i][2] + .5] for i in L]))[0])); blocked = [(a, b) for a, b in flights if any(free[i] < A.a[i][2] + 2.5 for i in range(a, b) if i in free)]; gone |= {i for a, b in blocked for i in range(a, b)}; print(len(blocked), 'of', len(flights), 'flights of stairs run into a bridge: left out')
+    low = railset.over(SQ, H)[0].reshape(-1, 5).min(1); gone = {i for i, r in zip(I, low) if r < A.a[i][2] + TALL[A.a[i][0]]}
     print('no room under a bridge:', dict(collections.Counter(A.a[i][0] for i in gone))); A.a = [v for i, v in enumerate(A.a) if i not in gone]
     print(dict(stat)); railset.into(SQ, 'stations', parts(), A)
 
