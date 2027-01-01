@@ -2,6 +2,12 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.603.0', items: [
+    "The supercars' paint now reaches the edges of every panel, and their stickers and details are much sharper.",
+  ] },
+  { v: '1.602.0', items: [
+    "The whole Jungfrau region has its real houses now, and sharp ground where people live: Interlaken, Grindelwald, Mürren, Brienz and the rest.",
+  ] },
   { v: '1.601.0', items: [
     "At night, street lamps now light up cars, people and your own vehicle in their real colours. At the race track, supercars and motorbikes are parked by the garages for you to drive, and there's an opening to walk over from the starting line.",
   ] },

@@ -28,7 +28,12 @@ def tiles(L):
     x0, z0, S = L['hi']; return math.ceil(x0 / TILE), math.ceil(z0 / TILE), math.floor((x0 + S) / TILE), math.floor((z0 + S) / TILE) # (whole ones only: up to, not with, the last two)
 def choose(L):
     i0, j0, i1, j1 = tiles(L)
-    if L['id'] in SWISS: return np.ones((j1 - j0, i1 - i0), bool)
+    if L['id'] in SWISS: # (where houses stand, and what lies between them; the valley whole)
+        N = np.zeros((j1 - j0, i1 - i0)); b = json.load(open(f"{ROOT}/assets/real/{L['id']}/osm.json"))['buildings']
+        for q in b:
+            i, j = int(q[6][0] // TILE) - i0, int(q[6][1] // TILE) - j0
+            if 0 <= i < i1 - i0 and 0 <= j < j1 - j0: N[j, i] += 1
+        v = np.zeros(N.shape, bool); a, c, e, g = VALLEY; v[c - j0:g - j0, a - i0:e - i0] = True; return ndimage.binary_closing(N >= HOUSES, np.ones((2, 2)), border_value=0) | v
     H, sp = heights(L); gz, gx = np.gradient(H, sp); steep = np.hypot(gx, gz) > STEEP; x0, z0, _ = L['hi']; i0, j0, i1, j1 = tiles(L); fine = np.zeros((j1 - j0, i1 - i0), bool)
     for j in range(j0, j1):
         for i in range(i0, i1):
@@ -82,7 +87,7 @@ def fetch(L):
     print('done,', bad, 'failed', flush=True); return bad
 
 # Switzerland's own photograph (swisstopo SWISSIMAGE, open data: free use, its source named), as its map service has it: tiles of 256 px, level 18 is .4 m a pixel here
-SWISS = {'lauterbrunnen': 18}
+SWISS = {'lauterbrunnen': 18}; LUSH, HOUSES, VALLEY = 22, 14, (12, 4, 20, 14) # (how much greener than its red and blue a meadow may be; houses a tile, to be worth a sharp one; tiles of the valley of Lauterbrunnen)
 def swissTile(L, z, i, j):
     p = cached(L, f'swissimage{z}/{i}_{j}.jpg')
     if not os.path.exists(p):
@@ -111,6 +116,7 @@ def swiss(L, x0, z0, n, d, k=1):
 # its colours: old snow and ice as fresh snow is (white, not the grey of August); and what is dark over some 200 m together, a slope in the shade or a wood on one, lighter (lightened: how much, a point
 # every 80 m of the place, tone.npy). Near, whole and far photograph are all made so: they go over into each other with nothing to be matched
 def snowy(L, p, x0, z0, d):
+    g = p[..., 1] - (p[..., 0] + p[..., 2]) / 2; p = p.copy(); p[..., 1] -= np.maximum(g - LUSH, 0) * .6 # (a well-fed meadow in June: the game's own sun makes neon of it)
     n = len(p); f = max(1, n // 128); t = (np.arange(0, n, f) + .5) * d; high = np.clip((heightAt(L, x0 + t, z0 + t) - 1900) / 350, 0, 1); high = high.repeat(f, 0).repeat(f, 1)[:n, :n]
     l = p @ LUM; w = (high * np.clip((l - 135) / 60, 0, 1) * np.clip(1 - (p.max(-1) - p.min(-1) - 14) / 30, 0, 1))[..., None]; k = np.where(l > 105, (105 + (l - 105) * .55) / np.maximum(l, 1), 1)[..., None] # (what is pale and no snow, a road, a roof: not so bright that the game's sun burns it out)
     return p * k * (1 - w) + (255 - (255 - p.mean(-1, keepdims=True)) * .55 * np.array([1.02, 1, .97], np.float32)) * w
@@ -197,7 +203,7 @@ class Photo:
         L = self.L; d = TILE / n
         if not fine: a = self.own(i * TILE, j * TILE, n, d); return a
         k = 150; N = n + 2 * k; x0, z0 = i * TILE - k * d, j * TILE - k * d
-        if L['id'] in SWISS: q = 48; o, h = swiss(L, i * TILE - q * d, j * TILE - q * d, n + 2 * q, d); o = calm(o, d)[q:-q, q:-q]; return np.clip(snowy(L, o, i * TILE, j * TILE, d) * toned(L, i * TILE, j * TILE, n, d), 0, 252)
+        if L['id'] in SWISS: q = 48; o, h = swiss(L, i * TILE - q * d, j * TILE - q * d, n + 2 * q, d, FINE // n); o = calm(o, d)[q:-q, q:-q]; return np.clip(snowy(L, o, i * TILE, j * TILE, d) * toned(L, i * TILE, j * TILE, n, d), 0, 252)
         o, h = survey(L, x0, z0, N, d); own = self.own(x0, z0, N, d); g = toned(L, x0, z0, N, d); return np.where(h[..., None], lifted(o) * g, own)[k:-k, k:-k]
 def make(L, box):
     from concurrent.futures import ProcessPoolExecutor
