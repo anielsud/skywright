@@ -5,6 +5,7 @@
 #include "pen.h"
 #include "outputs.h"
 namespace game {
+static float PRESSED[4]; // (where your vehicle is, and how far round it the grass is pressed flat: round.h see, trees.h grass)
 struct Mirrored {
   static constexpr int MOST = 8; u32 mi[MOST], was, none; i32 n; float lamp; bool off; u32 photo[2]; float photoR[4], photoK, gain, day[3], sun[4]; /* (the photograph in tiles round the camera, sheets.h close: what grows takes its colour from it, trees.h grass) */ // (whose instances; the picture they were given last; a blank one, till there is any; lamp: how much of the lamps is lit, as they have it; off: told there is nothing in it)
   void clear() { n = 0; was = none = 0; off = true; }

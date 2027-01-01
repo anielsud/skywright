@@ -32,7 +32,7 @@ static float farOf(const float* b, const double* e) { double f = 0; for (int q =
 struct Trees : Kit {
   Grove* g; Lawn* l; Plant* P; i32 nP, rich, detail, gx, gy, oct, cell, w, h; float band; u32 coverMat; // (detail: the near models drawn; gx, gy variants, oct views, cell px in the atlas)
   u32 pic[PICS]; float shade[4], look[4]; i32 dressed[PICS + 1]; double eye[3], time; bool on;
-  Many* model; Row<Stand> near, pool; Clump clump[L1 * L1 + L2 * L2]; Patch patch[3]; double px, py, pz; i32 placed, nModels, nGrass;
+  Many* model; Row<Stand> near, pool; Clump clump[L1 * L1 + L2 * L2]; Patch patch[3]; u32 blades[2]; Many close[2]; double bx, bz; double px, py, pz; i32 placed, nModels, nGrass;
   u32 star, diamond, far, table, colour, normal, reachOf; float cutNow, fullNow, endNow;
   i32 step, from, captured, stones, had; u32 cv[3], ct[3], cdepth, cquad; Row<u32> cd, cs, cm; // (the capture's own things)
 
@@ -127,7 +127,12 @@ struct Trees : Kit {
         while (t.subs.n <= k) { Many m = {}; m.mi = dress(miOf(coverMat), LEAFY); m.d = draw(t.mesh, m.mi); m.need(*this, per * size, VT, par::veg_low::sgInstances, 1); const Block one = {0, 1, {}}; blocks(m.set, &one, 1); m.count(*this, per * size); t.subs.push(m); t.nb.push(0); } // (a block of one record, sent first: the renderer keeps the set's records from then on)
         float* rec = anew<float>(e.n * VT * 4); memcpy(rec, e.rec, e.n * VT * 16); records(t.subs.p[k].set, e.page % per * size, e.n, VT, rec); } } l->unsent();
     if (l->dirty) { nGrass = 0; for (int k = 0; k < 3; k++) { Draw D; l->blocks(k, D); Patch& t = patch[k]; t.n = D.n; nGrass += D.n; for (int s = 0; s < t.subs.n; s++) { const int from = D.sub[s], nb = s < D.m ? (s + 1 < DRAWS ? D.sub[s + 1] : D.nb) - from : 0; t.nb.p[s] = nb; if (nb) { blocks(t.subs.p[s].set, D.blk + from, nb); bounds(t.subs.p[s].set, boxOf(D.box)); } } } l->dirty = 0; }
-    for (Patch& t : patch) for (int s = 0; s < t.subs.n; s++) { const bool v = vis && t.nb.p[s]; show(t.subs.p[s].d, v); if (!v) continue; namespace p = par::veg_low; const u32 m = t.subs.p[s].mi; put(m, p::wind, (float)time, 1, (float)R, (float)(R * 0.28)); const Mirrored& g = theMirrored(); tex(m, p::normalMap, g.photo[0] ? g.photo[0] : pic[BLANK], g.photo[0] ? g.photo[1] : LINEAR); put(m, p::rough, g.gain, g.photoK); put(m, p::photoR, g.photoR[0], g.photoR[1], g.photoR[2], g.photoR[3]); if (g.day[0] > 0) { put3(m, p::day, g.day); put4(m, p::sun, g.sun); } } /* (the ground's close photograph: veg_low.mat) */
+    /* near by, each blade a shape: new ones when the camera has moved on, or cells came in */
+    const double NEAR_[2] = {blades[0] ? (rich ? 15. : 10.) : 0, blades[1] ? (rich ? 24. : 15.) : 0}; const double ax = l->x - bx, az = l->z - bz; const bool again = l->moved || ax * ax + az * az > 2.25; if (again && vis) { l->moved = 0; bx = l->x; bz = l->z;
+      for (int k = 0; k < 2; k++) if (blades[k]) { Many& m = close[k]; if (!m.mi) { m.mi = dress(miOf(coverMat), LEAFY); m.d = draw(blades[k], m.mi); } Vec<float> rec; Vec<Block> blk; l->close(k, NEAR_[k] + 1.5, rec, blk); const int n = rec.n / Lawn::TUFT; if (n) { float b[6]; empty(b); for (int q = 0; q < blk.n; q++) grow(b, blk[q]); float* r = anew<float>(rec.n); memcpy(r, rec.p, rec.n * 4); m.fill(*this, r, n, blk.p, blk.n, boxOf(b), VT, par::veg_low::sgInstances); } else m.n = 0; } }
+    const auto air = [&](u32 m, double band) { namespace p = par::veg_low; put(m, p::wind, (float)time, 1, (float)R, (float)band); const Mirrored& g = theMirrored(); tex(m, p::normalMap, g.photo[0] ? g.photo[0] : pic[BLANK], g.photo[0] ? g.photo[1] : LINEAR); put(m, p::rough, g.gain, g.photoK); put4(m, p::press, PRESSED); put(m, p::photoR, g.photoR[0], g.photoR[1], g.photoR[2], g.photoR[3]); if (g.day[0] > 0) { put3(m, p::day, g.day); put4(m, p::sun, g.sun); } }; /* (the ground's close photograph: veg_low.mat) */
+    for (int k = 0; k < 2; k++) if (close[k].mi) { const bool v = vis && close[k].n; show(close[k].d, v); if (v) air(close[k].mi, NEAR_[k]); }
+    for (int k = 0; k < 3; k++) for (int s = 0; s < patch[k].subs.n; s++) { const bool v = vis && patch[k].nb.p[s]; show(patch[k].subs.p[s].d, v); if (v) air(patch[k].subs.p[s].mi, k < 2 ? NEAR_[k] : 0); }
   }
 
   // ---- the atlas

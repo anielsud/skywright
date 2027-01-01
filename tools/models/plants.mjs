@@ -545,7 +545,21 @@ export function cover() {
     }
     return done(b);
   };
-  return { grass: patch(UV.grass, 7), flower: patch(UV.flower, 3), scrub: tuft(UV.scrub, 1.6, 0.8, 3), fern: fern() };
+  /* grass as shapes, near by (veg_low.mat stalk): position: where its foot is (and how high, 1 the grass's height); uv.x: 4 + 20 x how far to the side (m), uv.y: how far it leans, in heights; the normal's level part: which way it leans; wind: how much of the colour is its own, not the ground's. A flower: uv.x 12, wind: how often there is one */
+  const blades = (seed, make) => { const b = new GB(), r = mulberry32(seed); b.part('strip'); make(r, (x, z, a, rows, col, own) => { const n = new V3(Math.cos(a), 2.6, Math.sin(a)), c = new THREE.Color(); let was = null; rows.forEach(([y, lean, wide], k) => { col(c, y, k); const s = own instanceof Function ? own(y, k) : own, p = new V3(x, y, z), at = wide ? [b.v(p, n, 4 - wide * 20, lean, c, s), b.v(p, n, 4 + wide * 20, lean, c, s)] : [b.v(p, n, 4, lean, c, s)]; if (was) { if (was.length === 2 && at.length === 2) b.i.push(was[0], was[1], at[0], at[0], was[1], at[1]); else if (was.length === 2) b.i.push(was[0], was[1], at[0]); else if (at.length === 2) b.i.push(was[0], at[1], at[0]); } was = at; }); }, b); return b.build(); };
+  const spot = (r, R) => { const a = r() * Math.PI * 2, l = R * Math.sqrt(r()); return [Math.cos(a) * l, Math.sin(a) * l]; };
+  const STRAW = [0.46, 0.385, 0.21], lawnNear = blades(21, (r, blade) => { for (let k = 0; k < 460; k++) { const [x, z] = spot(r, 0.62), h = 0.55 + 0.6 * r(), t = 0.75 + 0.5 * r(), dry = r() < 0.07 ? 0.5 : 0; blade(x, z, r() * 6.283, [[0, 0, 0.0032 + 0.0018 * r()], [h, 0.15 + 0.75 * r(), 0]], (c, y) => { const q = (y ? 1 : 0.5) * t; if (dry) c.setRGB(STRAW[0] * (y ? 1 : 0.4), STRAW[1] * (y ? 1 : 0.4), STRAW[2] * (y ? 1 : 0.4)); else c.setRGB(q * 0.97, q * 1.03, q * 0.9); }, dry); } });
+  const meadowNear = blades(22, (r, blade, b) => {
+    for (let k = 0; k < 220; k++) { const [x, z] = spot(r, 0.62), h = 0.32 + 0.42 * r() * (0.6 + 0.4 * r()) + 0.1, t = 0.75 + 0.5 * r(), l = 0.06 + 0.34 * r(), w = 0.0036 + 0.003 * r(), dry = r() < 0.16 ? 0.6 : 0.04; blade(x, z, r() * 6.283, [[0, 0, w], [h * 0.62, l * 0.35, w * 0.85], [h * (0.97 - 0.2 * l), l, 0]], (c, y, i) => { const q = [0.22, 0.55, 0.85][i] * t; if (dry > 0.1) c.setRGB(STRAW[0] * q * 1.6, STRAW[1] * q * 1.6, STRAW[2] * q * 1.6); else c.setRGB(q * 0.8, q * 0.98, q * 0.62); }, dry); }
+    for (let k = 0; k < 52; k++) { const [x, z] = spot(r, 0.66), h = 0.72 + 0.3 * r(), l = 0.04 + 0.16 * r(), a = r() * 6.283, t = 0.8 + 0.4 * r(), red = r() < 0.3 ? 0.8 : 1, w = 0.0032 + 0.003 * r(), nod = l + 0.03 + 0.07 * r(); /* a stem, then its head of seeds */
+      blade(x, z, a, [[0, 0, 0.0013], [h * 0.84, l * 0.7, 0.0009], [h * 0.91, l * 0.85 + 0.01, w], [h, nod, 0]], (c, y, i) => { const q = [0.5, 1.3, 1.65, 1.8][i] * t; c.setRGB(STRAW[0] * q, STRAW[1] * q * red, STRAW[2] * q * (red < 1 ? 1.15 : 1)); }, (y, i) => [0.25, 0.75, 0.95, 1][i]); }
+    /* flowers: yarrow and daisies (white), buttercups, clover and scabious: flat heads on a stem, some fields full of them and some without */
+    for (let k = 0; k < 12; k++) { const [x, z] = spot(r, 0.6), h = 0.55 + 0.38 * r(), l = 0.03 + 0.1 * r(), a = r() * 6.283, kind = [0, 0, 1, 0, 2, 1, 0, 1, 2, 0, 0, 1][k], col = [[0.78, 0.78, 0.7], [0.75, 0.56, 0.03], [0.42, 0.2, 0.44]][kind], R = [0.017, 0.009, 0.012][kind] * (0.75 + 0.5 * r()), n = new V3(Math.cos(a), 1.6, Math.sin(a)), c = new THREE.Color(), often = 0.3 + 0.5 * r();
+      blade(x, z, a, [[0, 0, 0.0014], [h * 0.98, l, 0.0009]], (c) => c.setRGB(0.34, 0.4, 0.2), 0); c.setRGB(...col.map((v) => v * 0.8)); const m = b.v(new V3(x, h + 0.012, z), n, 12, l, c, often), ring = []; c.setRGB(...col); for (let q = 0; q < 6; q++) ring.push(b.v(new V3(x + Math.cos(q * 1.047) * R, h - 0.008 - (q % 2 ? 0.008 : 0), z + Math.sin(q * 1.047) * R), n, 12, l, c, often)); for (let q = 0; q < 6; q++) b.i.push(m, ring[(q + 1) % 6], ring[q]); }
+  });
+  const tall = patch(UV.meadow, 7); { const w = tall.attributes.wind.array, y = tall.attributes.position.array; for (let k = 0; k < w.length; k++) { const top = y[k * 3 + 1] > 0.5; w[k] = top ? 0.42 : 0.05; } }
+  const short = patch(UV.grass, 7); short.attributes.wind.array.fill(0);
+  return { grass: short, flower: tall, lawnNear, meadowNear, scrub: tuft(UV.scrub, 1.6, 0.8, 3), fern: fern() };
 }
 
 // ---------------------------------------------------------------- as the renderer takes it

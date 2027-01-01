@@ -9,7 +9,7 @@ fern    two fronds lying along u, their stalks at the left; tools/models/plants.
 import math, sys, numpy as np
 from PIL import Image, ImageDraw
 K = 3; MEAN = 0.40
-REG = {'fern': (1536, 512, 512, 512), 'grass': (0, 1024, 1024, 256), 'flower': (0, 1280, 512, 256)}
+REG = {'fern': (1536, 512, 512, 512), 'grass': (0, 1024, 1024, 256), 'flower': (0, 1280, 512, 256), 'meadow': (0, 2560, 1024, 512)}
 lin = lambda c: np.where(c < .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
 srgb = lambda c: np.where(c < .0031308, c * 12.92, 1.055 * np.clip(c, 0, None) ** (1 / 2.4) - .055)
 ink = lambda c, k: tuple(int(max(0, min(255, v * k))) for v in c) + (255,)
@@ -44,6 +44,15 @@ def meadow(R, d, px, tops):
             r = px * R.uniform(.008, .011)
             for _ in range(40): a, b = R.random() * 6.28, r * R.random() ** .5; d.ellipse([q[0] + b * math.cos(a) - r * .18, q[1] + b * math.sin(a) - r * .3, q[0] + b * math.cos(a) + r * .18, q[1] + b * math.sin(a) + r * .3], fill=ink((192, 122, 164), s * R.uniform(.7, 1.2)))
 
+def seeds(R, d, px, tops): # (long grass gone to seed: stems over the blades, each with its head)
+    H = d.im.size[1]
+    for _ in range(150):
+        x = .06 + .88 * R.random(); end = min(1, min(x, 1 - x) / .14); L = (.36 + .17 * R.random()) * (.6 + .4 * end); a = R.normal(0, .09); x *= 1.2; s = R.uniform(.8, 1.15); P = [np.array([(x + math.sin(a) * t * L + a * .25 * t * t * L) * px, H - math.cos(a) * t * L * px]) for t in np.linspace(0, 1, 9)]
+        d.line([tuple(p) for p in P], fill=ink((190, 188, 158), s * .85), width=max(2, int(px * .0016)))
+        e = P[-1] - P[-2]; e = e / (np.hypot(*e) or 1); o = np.array([-e[1], e[0]]); n = 26; long = R.uniform(.05, .085) * px; fat = R.uniform(.0035, .0075) * px
+        for i in range(n):
+            t = i / n; c = P[-1] - e * (1 - t) * long + o * fat * math.sin(math.pi * (.1 + .86 * t)) * R.uniform(-1, 1); r = px * .0019; d.ellipse([c[0] - r, c[1] - r * 2, c[0] + r, c[1] + r * 2], fill=ink((216, 210, 178), s * R.uniform(.7, 1.1)))
+
 def fern(w, h):
     im = Image.new('RGBA', (w * K, h * K)); d = ImageDraw.Draw(im)
     for f in range(2):
@@ -69,12 +78,13 @@ def bled(im): # what is beside a blade is the blade's colour too, so no smaller 
 
 def pictures():
     T = [(150, 158, 128), (166, 168, 132), (132, 146, 126), (186, 176, 146)]; g = bled(strip(1024, 256, 1.2, 3, 1500, .235, .0085, .42, T, [.48, .32, .14, .06])); m = g[..., 3] > .5; l = lin(g[..., :3]); l *= MEAN / l[m].mean(0); g[..., :3] = srgb(np.clip(l, 0, 1))
-    M = [(112, 134, 62), (140, 146, 78), (92, 120, 58), (178, 160, 104)]; f = bled(strip(512, 256, .95, 4, 330, .44, .0062, .2, M, [.45, .3, .15, .1], meadow)); return {'grass': g, 'flower': f, 'fern': bled(fern(512, 512))}
+    Y = [(176, 180, 140), (186, 184, 142), (160, 172, 136), (196, 188, 156)]; y = bled(strip(1024, 512, 1.2, 5, 900, .44, .0068, .13, Y, [.4, .3, .15, .15], seeds)); m = y[..., 3] > .5; l = lin(y[..., :3]); l *= MEAN / l[m].mean(0); y[..., :3] = srgb(np.clip(l, 0, 1))
+    M = [(112, 134, 62), (140, 146, 78), (92, 120, 58), (178, 160, 104)]; f = bled(strip(512, 256, .95, 4, 330, .44, .0062, .2, M, [.45, .3, .15, .1], meadow)); return {'grass': g, 'meadow': y, 'flower': f, 'fern': bled(fern(512, 512))}
 
 if __name__ == '__main__':
     P = pictures()
     if '--look' in sys.argv:
-        s = Image.new('RGBA', (1040, 1100), (120, 140, 90, 255)); y = 0
-        for k in ('grass', 'flower', 'fern'): im = Image.fromarray((P[k] * 255 + .5).astype(np.uint8)); s.alpha_composite(im, (0, y)); q = im.resize((im.width // 4, im.height // 4), Image.BOX); s.alpha_composite(q, (780, y + 10)) if k != 'grass' else None; y += im.height + 10
+        s = Image.new('RGBA', (1040, 1620), (120, 140, 90, 255)); y = 0
+        for k in ('grass', 'meadow', 'flower', 'fern'): im = Image.fromarray((P[k] * 255 + .5).astype(np.uint8)); s.alpha_composite(im, (0, y)); q = im.resize((im.width // 4, im.height // 4), Image.BOX); s.alpha_composite(q, (780, y + 10)) if k != 'grass' else None; y += im.height + 10
         s.convert('RGB').save(sys.argv[sys.argv.index('--look') + 1]); print({k: round(float((v[..., 3] > .5).mean()), 2) for k, v in P.items()}); sys.exit()
     sys.exit('boughs.py puts these in the picture: run that')

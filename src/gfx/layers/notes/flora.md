@@ -97,3 +97,17 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
     `colours()`): patches looked pale. They are converted now, so don't add a gain to make up for it.
   - A new parameter or picture in a material reads as black until `node gfx/build/warm_manifest.mjs` is run, and a source
     with variants (`veg_low`, `veg_low_sh`, `veg_low_rock`, `veg_low_rock_sh`) needs all of them built.
+- **Grass as blades (#1032, after the owner's photo of an alpine field).** What replaced the patches near the camera:
+  - Two grasses: short (kind 0: lawns, airfields) and long (kind 1: meadows, the islands, New York's empty lots). Which grows where:
+    `grass()` in `kern/woods.h`. Empty lots are 3 in `cover.png` (`LONG`), written by `tools/bake/emptylots.py` from the city's list
+    of lots; run it again after `yardgrass.py`.
+  - Near by (`NEAR_` in `kern/trees.h`) every blade, stem, seed head and flower is a shape of its own (`blades()`, `lawnNear`,
+    `meadowNear` in `tools/models/plants.mjs`), past that painted strips (`turf.py` `meadow`). The blades have no sides in the file:
+    a corner is its foot, how far to the side and how far it leans, and `veg_low.mat` (`stalk`) makes it at least a pixel wide.
+  - The near ones are drawn from the cells' own records, kept in `Plot.rec`, in blocks of 4 m so that only those in view are drawn.
+  - The wind is in `veg_low.mat` (`gust`): waves that run over the field, lighter where they lay it over.
+  - Straw is a colour of its own, as light as the ground under it allows; strips take it from a constant in the shader. Given in the
+    strips' corners as well it was applied twice, and fields turned orange.
+  - Round your vehicle it lies flat (`PRESSED`, `kern/round.h`), and nothing grows through houses and porches (`indoors`, `kern/flora.h`).
+  - In `goto.py` pictures the first place at High has no grass for about 25 s: it is only late. Use a longer `--wait`.
+  - `Greens` (`kern/setup.h`) is copied by length in `src/flora.js` `greens()`: a new number there needs that length changed too.

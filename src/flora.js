@@ -105,7 +105,7 @@ export class Flora {
   get canopy() { if (!this.far && this.g) { const { E } = noWorld(), p = E.vgFar(this.g) >>> 0; if (p) this.far = new FarCanopy(this.w, p, this.startR); } return this.far; }
   set canopy(c) { this.far = c; }
   // what its drawing is made of (kern/setup.h greens)
-  greens(E) { const p = E.vgGreens(this.g, this.w.renderer.capabilities.maxTextureSize) >>> 0; if (!p) throw new Error('assets/models/plants.bin.gz: an array of it is broken'); const g = [...new Float64Array(E.memory.buffer, p, 16)]; this.impCell = g[8]; return g; }
+  greens(E) { const p = E.vgGreens(this.g, this.w.renderer.capabilities.maxTextureSize) >>> 0; if (!p) throw new Error('assets/models/plants.bin.gz: an array of it is broken'); const g = [...new Float64Array(E.memory.buffer, p, 18)]; this.impCell = g[8]; return g; }
   // how far the models reach now (m)
   get reach() { return this.grove.cut; }
   // still at it: cells to make, or something to draw again

@@ -48,7 +48,7 @@ const P = {
   post_shafts: ['src', 'depth', 'sun'],
   soft_shadow: ['k', 'map'],
   glow_quad_low: ['pts', 'color', 'map'],
-  veg_low: ['sgInstances', 'map', 'normalMap', 'tShadow', 'wind', 'transl', 'tsh', 'rough', 'photoR', 'day', 'sun'],
+  veg_low: ['sgInstances', 'map', 'normalMap', 'tShadow', 'wind', 'transl', 'tsh', 'rough', 'photoR', 'day', 'sun', 'press'],
   octimp_low: ['sgInstances', 'map', 'tImpN', 'tSup', 'impVar', 'tShadow', 'imp', 'dims', 'transl', 'views', 'tsh', 'rough', 'seen'],
   tree_far: ['sgInstances', 'map', 'tSup', 'impVar', 'tShadow', 'imp', 'dims', 'transl', 'views', 'tsh', 'seen'],
   impcap_low: ['sgInstances', 'map', 'capt'],

@@ -99,7 +99,12 @@ struct Flora {
     double cc[HUED * 3]; colours(&k, 1, cc); areset(); const grove::Plot& c = L->P[k]; iptr at[9]; woods::grassMake(c.ci, c.cj, cc, at); i32 n[3], m = 0; for (int q = 0; q < 3; q++) m += n[q] = (i32)at[q * 3 + 2]; float *r = anew<float>(m * 12 + 1), *w = r, b[18]; for (int q = 0; q < 3; q++) { memcpy(w, (const void*)at[q * 3], n[q] * 48); w += n[q] * 12; memcpy(b + q * 6, (const void*)at[q * 3 + 1], 24); }
     sown(k, 0, n, r, b);
   }
-  void sown(int k, int job, const i32* n, const float* r, const float* b) { grove::Plot& c = L->P[k]; if (!c.on || c.have || c.job != job) return; AtHome a; L->put(c, n, r, b); }
+  // (nothing grows through a house, nor through a porch beside one: 2.6 m deep, kern/village.h veranda)
+  static void indoors(const grove::Plot& c, i32* n, float* r) {
+    if (WDS.parks || n[0] + n[1] + n[2] == 0) return; const Row<Upright>& W = HITS.walls((c.ci + 0.5) * CS, (c.cj + 0.5) * CS, 15); if (!W.n) return; const double m = WDS.biome == 2 ? 2.9 : 0.4; float* to = r;
+    for (int k = 0; k < 3; k++) { int left = 0; for (int q = 0; q < n[k]; q++, r += 12) { bool in = false; for (int i = 0; i < W.n && !in; i++) { const Upright& b = W.p[i]; const double dx = r[0] - b.x, dz = r[2] - b.z; in = r[1] < b.y1 && r[1] > b.y0 - 3 && ab(dx * b.ux + dz * b.uz) < b.hl + m && ab(dx * b.uz - dz * b.ux) < b.hw + m; } if (in) continue; if (to != r) memcpy(to, r, 48); to += 12; left++; } n[k] = left; }
+  }
+  void sown(int k, int job, const i32* n, const float* r, const float* b) { grove::Plot& c = L->P[k]; if (!c.on || c.have || c.job != job) return; i32 m[3] = {n[0], n[1], n[2]}; indoors(c, m, (float*)r); AtHome a; L->put(c, m, r, b); }
 
   // ---- the workers'. What a job holds: jobs.cpp JOB_CELLS, JOB_TUFTS
   // the rows of the place's two big tables that a square of side s at (x0, z0) can reach, into V; which they are: n[0..7]
