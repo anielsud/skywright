@@ -216,7 +216,7 @@ static void grass(int ci, int cj, const double* cc) {
     const double u2 = rndAt(seed, at + 3), sa = dry ? 0.55 : alps ? 0.1 * u2 : 0.12 + 0.3 * smooth(0.1, 0.6, cl) * u2, ms = 0.85 + u * 0.3; double c[3];
     const double hx = gx * (HUES - 1), hz = gz * (HUES - 1); const int gi = (int)lo(hx, HUES - 2), gj = (int)lo(hz, HUES - 2); const double *c0 = cc + (gj * HUES + gi) * 3, *c1 = c0 + HUES * 3;
     for (int q = 0; q < 3; q++) { double a = c0[q], b = c1[q]; a += (c0[3 + q] - a) * (hx - gi); b += (c1[3 + q] - b) * (hx - gi); a += (b - a) * (hz - gj); a *= ms; c[q] = a + (WDS.straw[q] - a) * sa; }
-    const bool fern = !dry && F > 0.45 && u2 < (0.12 + 0.25 * F) * (city ? 0.12 : 1), wood = city && F > 0.2 && F < 0.6 && cl > 0.3, extra = !fern && !mown && (dry ? u2 < 0.3 : !city || lot || wood); /* (long grass: a meadow's, an empty lot's, in the thick places under a park's trees) */
+    const bool fern = !dry && !city && F > 0.45 && u2 < 0.12 + 0.25 * F, /* (none in New York: a park's lawn has no ferns) */ wood = city && F > 0.2 && F < 0.6 && cl > 0.3, extra = !fern && !mown && (dry ? u2 < 0.3 : !city || lot || wood); /* (long grass: a meadow's, an empty lot's, in the thick places under a park's trees) */
     if (!fern) for (double& v : c) v *= (city ? 0.66 : 0.72) / ART; /* (a patch is as light and as green as the ground it is on) */
     if (fern) for (double& v : c) v = 0.8 + u * 0.4;
     /* (how wide, how tall: a lawn's a hand high, longer where nobody mows: under a park's trees, in a meadow's thick places) */
