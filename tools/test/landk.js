@@ -4,8 +4,8 @@
 import { show } from '../../src/showK.js';
 import * as THREE from 'three';
 import { pageCore } from './node/pagecore.mjs';
-import { paving, SoilK } from '../../src/soilK.js';
-import { soilFill, LAMPS } from './node/soilfill.mjs';
+import { paving } from '../../src/soilK.js';
+import { standIn, LAMPS } from './node/soilfill.mjs';
 import { squaresOf } from './node/window.mjs';
 import { FILES } from '../../src/gfx/stageK.js';
 import { terrainMaterial } from '../../src/shaders.js';
@@ -58,9 +58,9 @@ function coreWas(W, K) {
 
 export async function runCase(c) {
   noWorld().E.squareForget(); /* (squares another suite's case left in the session's module) */
-  SoilK.prototype.fill = soilFill; /* (stand-in Worlds, with numbers of their own) */
+  const own = standIn(); /* (stand-in Worlds, with numbers of their own) */
   R = mulberry32(5); const out = [], ok = (name, good, detail = '') => out.push({ name, ok: !!good, why: String(detail) }), add = (name, bad, detail = '') => ok(name, !bad, bad || detail), back = calm(), first = () => { const o = { bad: '' }; o.see = (b) => { o.bad ||= b; }; return o; };
-  try { await CASES[c.what](c, { ok, add, first }); } finally { back(); } return out;
+  try { await CASES[c.what](c, { ok, add, first }); } finally { back(); own(); } return out;
 }
 const CASES = {
   async terrain(c, { ok, add, first }) {

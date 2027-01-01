@@ -9,7 +9,7 @@
 #include "village.h"
 namespace game {
 struct Homes : Walled {
-  enum { TAN, UV, COL, ATL, DMG, IX, PARTS_OF }; static constexpr double NEAR = 250, FEW = 300, REACH = 1000; // (FEW: parts this many triangles apart or less are joined; REACH: m past the view a chunk's meshes are sent from)
+  enum { TAN, UV, COL, ATL, DMG, IX, PARTS_OF }; static constexpr double NEAR = 250, FEW = 300, REACH = 1000, FINE = 300; // (FEW: parts this many triangles apart or less are joined; REACH: m past the view a chunk's meshes are sent from; FINE: how near the small things on a dressed house are drawn, chalets.h small)
   struct Home { i32 vs, nv, ni, nMain, np[2]; u8 lv, carved; u32 mesh, d[2]; float box[6]; double c[3]; i16* pos; u8* data; Stretch* parts; }; // (vs: its first vertex in its chunk; np: parts of its whole and its cut-out triangles; lv: some have a far level; data: till they're sent; pos: kept, they move)
   struct Chunk { i32 first, n, room; u8 in, lined, tell; double x, z, r; }; // (room: how many pieces it has places for, one that comes and goes; tell: whoever had it made is told when it is sent)
   struct Run { i32 home, a, n, val; }; // (vertices a .. a + n - 1 of a piece; val: their damage, -1 moved)
@@ -27,7 +27,7 @@ struct Homes : Walled {
   }
   bool parting(int c) const { for (int k = 0; k < gone.n; k++) if (gone.p[k] == c) return true; return false; }
   void take(int c, const vil::Piece& P) {
-    Home h = {}; h.vs = P.vs; h.nv = P.nv; h.ni = P.ni; h.nMain = P.nMain; h.np[0] = P.np[0]; h.np[1] = P.np[1]; h.lv = P.lv != 0; for (int k = 0; k < 6; k++) h.box[k] = (float)P.box[k]; memcpy(h.c, P.c, 24);
+    Home h = {}; h.vs = P.vs; h.nv = P.nv; h.ni = P.ni; h.nMain = P.nMain; h.np[0] = P.np[0]; h.np[1] = P.np[1]; h.lv = !P.lv ? 0 : C.p[c].room ? 2 : 1; for (int k = 0; k < 6; k++) h.box[k] = (float)P.box[k]; memcpy(h.c, P.c, 24);
     h.pos = (i16*)halloc(h.nv * 8); memcpy(h.pos, P.pos, h.nv * 8); u32 b = 0; for (int k = 0; k < PARTS_OF; k++) b += size(h, k); h.data = (u8*)halloc(b); const void* from[PARTS_OF] = {P.tan, P.uv, P.col, P.atl, 0, P.ix};
     for (int k = 0; k < PARTS_OF; k++) if (from[k]) memcpy(part(h, k), from[k], size(h, k)); else memset(part(h, k), 0, size(h, k));
     const int n = h.np[0] + h.np[1]; h.parts = (Stretch*)halloc(n * sizeof(Stretch) + 4); for (int k = 0; k < n; k++) { const double* q = P.parts + k * 9; h.parts[k].from = (u32)q[0]; h.parts[k].count = (u32)q[1] | (u32)q[2] << 30; for (int a = 0; a < 6; a++) h.parts[k].box[a] = (float)q[3 + a]; }
@@ -57,7 +57,7 @@ struct Homes : Walled {
     for (int k = 0; k < 2; k++) { w.from = (u32)(k ? h.nMain : 0); w.count = (u32)(k ? h.ni - h.nMain : h.nMain); h.d[k] = w.count ? draw(h.mesh, wall[h.carved ? CARVED : k ? CUT : EITHER].mi, w) : 0; if (h.d[k]) show(h.d[k], shown); } place(h);
   }
   void place(const Home& h) {
-    const float lv = h.lv ? (float)split : 0; const Stretch* s = h.parts; for (int k = 0; k < 2; s += h.np[k++]) {
+    const float lv = h.lv == 2 ? (float)lo(split, FINE) : h.lv ? (float)split : 0; const Stretch* s = h.parts; for (int k = 0; k < 2; s += h.np[k++]) {
       if (!h.d[k]) continue; box(h.d[k], h.box, IN_VIEW | WITHIN_FAR | (ranked ? NEAR_FIRST : 0), (float)view); if (!(ranked || lv > 0) || !(h.np[k] > 1 || lv > 0)) continue; // (levels: never drawn whole, which would draw both)
       memcpy(parts(h.d[k], h.np[k], (float)NEAR, (u32)(ranked ? P_FAR : P_CULL) | (lv > 0 ? P_LEVELS : 0), (u32)FEW, lv), s, h.np[k] * sizeof(Stretch)); }
   }
