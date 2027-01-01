@@ -396,8 +396,8 @@ export const SPECIES = {
       alpenrose: { kind: 'oval', n: 26, k: s * 0.32, wide: s * 1.05, tint: [0.25, 0.33, 0.29], up: 1, bloom: [[0.55, 0.05, 0.13], 0.024, 60] },
       jungle: { kind: 'tropic', n: 30, k: s * 0.24, wide: s * 0.72, tint: [0.32, 0.43, 0.36], up: 1.3, droop: 0.3 },
       hibiscus: { kind: 'oval', n: 32, k: s * 0.31, wide: s * 0.68, tint: [0.31, 0.43, 0.34], up: 1.3, bloom: [[0.55, 0.02, 0.025], 0.06, 22] },
-      sage: { kind: 'sage', n: 32, k: s * 0.52, wide: s * 0.78, tint: [0.35, 0.36, 0.315], up: 1.25, droop: -0.1, stems: 1, bark: [0.5, 0.44, 0.38] }, // big sagebrush, grey-silver
-      scrub: { kind: 'sage', n: 26, k: s * 0.52, wide: s * 0.9, tint: [0.25, 0.25, 0.17], up: 1.15, droop: -0.1, stems: 1, bark: [0.42, 0.38, 0.33] }, // blackbrush, saltbush
+      sage: { kind: 'sage', n: 32, k: s * 0.52, wide: s * 0.78, tint: [0.4, 0.4, 0.345], up: 1.25, droop: -0.1, stems: 1, bark: [0.5, 0.44, 0.38] }, // big sagebrush, grey-silver
+      scrub: { kind: 'sage', n: 26, k: s * 0.52, wide: s * 0.9, tint: [0.36, 0.35, 0.265], up: 1.15, droop: -0.1, stems: 1, bark: [0.42, 0.38, 0.33] }, // blackbrush, saltbush
     }[o.what || 'park'];
     return bush(r, o, q, { s, ...F });
   },

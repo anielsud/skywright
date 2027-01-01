@@ -91,7 +91,7 @@ export function biomeAll(loc) {
       { sp: 'pine', opts: { pinyon: true }, variants: 2, ages: ['m', 'y'] },
       { sp: 'juniper', opts: { h: 4 }, variants: 2 },
       { sp: 'shrub', kind: 'shrub', opts: { what: 'sage', s: 0.8 }, variants: 2 }, // big sagebrush
-      { sp: 'shrub', opts: { what: 'scrub', s: 0.6 }, variants: 2 },
+      { sp: 'shrub', opts: { what: 'scrub', s: 0.85 }, variants: 2 },
       { sp: 'dead', variants: 1 },
       { sp: 'rock', opts: { tint: [0.95, 0.8, 0.68] }, variants: 4, rock: true }, // pale Kaibab limestone / sandstone
     ];

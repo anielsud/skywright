@@ -127,7 +127,7 @@ static void rim(const Env& e, double* d) {
   const double h = e.h, k = upTo(0.35, 0.55, e.s), k6 = upTo(0.35, 0.6, e.s), t = 0.4 + 0.6 * e.C, up = smooth(1500, 1700, h);
   d[0] = e.F * (0.3 + 0.7 * e.C) * 0.85 * smooth(1950, 2150, h) * upTo(0.3, 0.5, e.s); d[1] = (0.01 + e.F * 0.28 * t) * (smooth(1150, 1350, h) * upTo(2150, 2400, h)) * k;
   d[2] = (0.005 + e.F * 0.22 * t) * (up * upTo(2150, 2400, h)) * k; d[3] = e.F * 0.3 * (up * upTo(2250, 2450, h)) * k;
-  d[4] = (0.04 + 0.15 * e.F) * k6; d[5] = (0.03 + 0.1 * e.F) * k6; d[6] = 0.003 * smooth(1900, 2100, h); d[7] = 0.003 + 0.05 * smooth(0.3, 0.6, e.s);
+  d[4] = (0.04 + 0.15 * e.F) * k6; d[5] = (0.03 + 0.1 * e.F) * k6 + (0.36 + 0.24 * e.C) * upTo(1550, 1800, h) * upTo(0.45, 0.8, e.s); /* (below the rim: blackbrush all over the shelves and the slopes that hold soil, #892) */ d[6] = 0.003 * smooth(1900, 2100, h); d[7] = 0.003 + 0.05 * smooth(0.3, 0.6, e.s);
 }
 static void desert(const Env& e, double* d) {
   const double f = upTo(0.22, 0.38, e.s), k = upTo(0.3, 0.45, e.s), k2 = upTo(0.25, 0.4, e.s);
