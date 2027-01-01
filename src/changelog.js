@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.618.0', items: [
+    "The Hutchinson River in the Bronx is real water now, and so are Flushing Creek and the channel behind Prall's Island: take a boat up them!",
+    "In New York the sidewalk goes right up to the shop doors, with no more strips of lawn in between.",
+  ] },
   { v: '1.617.0', items: [
     "New York's train stations now have platforms, roofs and stairs, and the trains stop at them.",
     "Ride the AirTrain at JFK airport! It runs high above the road and around the terminals.",
