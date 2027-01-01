@@ -11,7 +11,7 @@ import numpy as np, shapely
 from scipy.spatial import cKDTree
 import railways, railset
 from railset import Places
-NYC = Path(__file__).resolve().parents[2] / 'assets/real/nyc'; SQ = NYC / 'squares'; M = dict(lat0=40.7773, lon0=-73.8774, north=32); SPAN = 60.; HIGH = 5.55; TRAM = 4.9; HANG = 1.3; STEP = 4.; BAY = 5.
+NYC = Path(__file__).resolve().parents[2] / 'assets/real/nyc'; SQ = NYC / 'squares'; M = dict(lat0=40.7773, lon0=-73.8774, north=32); SPAN = 60.; HIGH = 5.55; TRAM = 4.9; HANG = 1.3; STEP = 4.; BAY = 5.; REACH = np.arange(2.7, 18, .3)
 
 
 def parts():
@@ -87,7 +87,7 @@ def main():
         return L[lo:hi + 1], m, s
     def foot(j, x, sg, m, s):
         """where a mast can stand, from x outwards: how far, and how high its foot is"""
-        X = np.arange(2.7, 9.6, .3) * sg + x; p = q[j, [0, 2]] + X[:, None] * s; h, k = railset.sampled(p); e = edge.query(p)[0]; best = None
+        X = REACH * sg + x; p = q[j, [0, 2]] + X[:, None] * s; h, k = railset.sampled(p); e = edge.query(p)[0]; best = None
         for x_, p_, h_, k_, e_ in zip(X, p, h, k, e):
             clear = min((abs(x_ - v) for v in m), default=9)
             if clear < 2.35 or e_ < 2.2 or not np.isfinite(h_): continue
@@ -95,7 +95,7 @@ def main():
             if best is None or bad < best[0]: best = (bad, x_, (q[j, 1] - .9 if deck else h_), deck)
         return best
     # every point a mast might stand on, asked for at once
-    want = np.flatnonzero(wired); s = np.column_stack([d[want][:, 1], -d[want][:, 0]]); railset.sample(SQ, (q[want][:, None, :][:, :, [0, 2]] + s[:, None] * np.r_[-np.arange(2.7, 9.6, .3), np.arange(2.7, 9.6, .3)][None, :, None]).reshape(-1, 2))
+    want = np.flatnonzero(wired); s = np.column_stack([d[want][:, 1], -d[want][:, 0]]); railset.sample(SQ, (q[want][:, None, :][:, :, [0, 2]] + s[:, None] * np.r_[-REACH, REACH][None, :, None]).reshape(-1, 2))
     for c in np.argsort([-x.len for x in C]):
         W = wired[o[c]:o[c + 1]]; h = np.unwrap(np.arctan2(D[c][:, 0], D[c][:, 1])) if len(W) > 2 else np.zeros(len(W)); e = np.arange(len(h)); bend = np.abs(h[np.minimum(e + 4, len(h) - 1)] - h[np.maximum(e - 4, 0)]) / (8 * STEP)      # (over 32 m: the pieces of track have small kinks)
         for a, b in runs(W, 4):
@@ -119,11 +119,11 @@ def main():
                 elif len(L) <= 2 and (f[0] or f[1]) and (len(L) == 1 or f[0] and f[1]):
                     for (v, k), e, sg in ([(L[0], min((z for z in f if z), key=lambda z: z[0]), 0)] if len(L) == 1 else [(L[0], f[0], -1), (L[1], f[1], 1)]):
                         x_ = mast(e, HANG + .8); r = abs(x_ - v); w = q[j, [0, 2]] + s * x_; A.put('wire_arm', (w[0], top + q[k, 1] - q[j, 1], w[1]), t + (math.pi if x_ > v else 0), r / 3)
-                elif f[0] and f[1]:
-                    x0, x1 = mast(f[0], HANG + 1.5), mast(f[1], HANG + 1.5); k = max(1, round((x1 - x0) / BAY)); l = (x1 - x0) / k
+                elif f[0] or f[1]:              # (a mast on one side only: the beam ends just past the last track, and hangs from it)
+                    x0, x1 = (mast(e, HANG + 1.5) if e else L[z][0] + 1.3 * (1 if z else -1) for z, e in ((0, f[0]), (-1, f[1]))); stat['on one leg'] += not (f[0] and f[1]); k = max(1, round((x1 - x0) / BAY)); l = (x1 - x0) / k
                     for z in range(k): w = q[j, [0, 2]] + s * (x0 + (z + .5) * l); A.put('wire_beam', (w[0], top + HANG + .7, w[1]), t, l / BAY)
                     for v, k in L: w = q[k, [0, 2]]; A.put('wire_drop', (w[0], top + q[k, 1] - q[j, 1], w[1]), t)
-                else: stat['no room for a mast'] += 1
+                else: stat['no room for a mast'] += 1; print('   no mast:', q[j].round().astype(int).tolist(), len(L), 'tracks', [round(v, 1) for v, _ in L], 'all across', [round(v, 1) for v in m], [bool(z) for z in f])
     for c in range(len(C)):                 # from frame to frame, and out past the last
         for a, b in runs(wired[o[c]:o[c + 1]], 4):
             x = np.unique([v for v in at[c] if a <= v <= b]); y = np.array([0, TRAM if np.median(E[o[c] + a:o[c] + b + 1]) == 2 else HIGH, 0])

@@ -135,6 +135,8 @@ air_pier
 air_shaft
 air_box
 air_mouth
+air_beam
+air_yard
 air_bumper
 st_edge
 st_slab

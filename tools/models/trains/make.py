@@ -31,7 +31,7 @@ def close():
 def finished(k): return Art.ALL[k].finish().out
 def main():
     t = time.time(); look = sys.argv[sys.argv.index('--look') + 1] if '--look' in sys.argv else None; glbs, pics = look or f'{ROOT}/tools/models/made/trains', look or f'{ROOT}/assets/traffic'; os.makedirs(glbs, exist_ok=True)
-    far = 'mountain' in sys.argv[1:]; mod, pic = (mountain, 'trains2') if far else (cars, 'trains'); some = sys.argv[sys.argv.index('--only') + 1].split(',') if '--only' in sys.argv and look else MOUNTAIN if far else ALL; kit.S = 90 if far else kit.S; coach.under(); far and mountain.under(); made = {k: getattr(mod, k)() for k in some}
+    far = 'mountain' in sys.argv[1:]; mod, pic = (mountain, 'trains2') if far else (cars, 'trains'); some = sys.argv[sys.argv.index('--only') + 1].split(',') if '--only' in sys.argv and look else MOUNTAIN if far else ALL; kit.S = 90 if far else kit.S; coach.under(); far and mountain.under(); made = {k: getattr(mod, k)() for k in some}; far or made.update(cars.OTHER)
     with mp.get_context('fork').Pool(6) as P:
         for a, o in zip(Art.ALL, P.map(finished, range(len(Art.ALL)), 1)): a.out = o
     assert len({a.name for a in Art.ALL}) == len(Art.ALL), 'two Arts of one name'; O, at, size = kit.pack(Art.ALL); print('pictures', size, f'{time.time() - t:.0f} s')

@@ -189,6 +189,8 @@ part air_shaft solid thin 1.3
 part air_box solid
 part air_mouth solid
 part air_bumper solid
+part air_beam solid thin 1.3
+part air_yard floor solid
 # the wires over the electric railways (tools/bake/wires.py): thin, and many
 kind wire      #3a3f3e .6  .3  0
 kind wire_post #7d8683 .55 .35 0

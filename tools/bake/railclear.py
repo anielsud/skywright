@@ -15,7 +15,7 @@ ROOM = dict(track=4., air=6.2, st=3.6)      # how near its middle a trunk may no
 
 def about():
     """points along everything to be kept clear, and how wide"""
-    P, names = railways.placed(str(NYC / 'squares'), lambda k: 'air' if k == 'air_track' else 'track' if k == 'track' or k.startswith('panel') and not k.startswith('panel_') else 'st' if k in ('st_edge', 'st_slab', 'st_steps', 'st_house') else None); out = []
+    P, names = railways.placed(str(NYC / 'squares'), lambda k: 'air' if k in ('air_track', 'air_yard') else 'track' if k == 'track' or k.startswith('panel') and not k.startswith('panel_') else 'st' if k in ('st_edge', 'st_slab', 'st_steps', 'st_house') else None); out = []
     for k, r in ROOM.items():
         T = P[k]; long = np.array([5. if names[int(n)][-1] not in '4' and k != 'track' else 19.8 if names[int(n)][-1] == '4' else 4.95 for n in T[:, 6]]) * T[:, 4]
         for u in np.linspace(-.5, .5, 9): m = (long > 6) | (np.isclose(abs(u), .5) | (u == 0)); d = (u * long)[m]; out.append(np.column_stack([T[m, 0] + np.sin(T[m, 3]) * d, T[m, 1], T[m, 2] + np.cos(T[m, 3]) * d, np.full(m.sum(), r)]))
