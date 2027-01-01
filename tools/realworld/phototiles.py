@@ -6,6 +6,7 @@ photo.json: which there are. How sharp each is, is the place's own: FINE px acro
   python3 tools/realworld/phototiles.py canyon fetch             the survey's photo under the fine ones, into ~/.cache/skywright-real/<id>/phototiles
   python3 tools/realworld/phototiles.py canyon whole             the place's whole photo (hi.jpg and its smaller ones) made again of the same survey (usgsfiles.py whole); then tools/bake/photos.py
   python3 tools/realworld/phototiles.py canyon make [i0 j0 i1 j1]
+  python3 tools/realworld/phototiles.py lauterbrunnen rest [all|high]  the fine ones that aren't there, alone (all: the plain ones too; high: those with ground above 1,850 m, made again)
 
 The colours are the place's own photo's: its shadows lifted, in the same tone (whole)."""
 import os, sys, json, gzip, math, hashlib, threading, urllib.parse, urllib.request, urllib.error, numpy as np
@@ -115,11 +116,13 @@ def swiss(L, x0, z0, n, d, k=1):
 
 # its colours: old snow and ice as fresh snow is (white, not the grey of August); and what is dark over some 200 m together, a slope in the shade or a wood on one, lighter (lightened: how much, a point
 # every 80 m of the place, tone.npy). Near, whole and far photograph are all made so: they go over into each other with nothing to be matched
-def snowy(L, p, x0, z0, d):
+def snowy(L, p, x0, z0, d, raw=None): # (raw: as the survey has it, by which snow is told: in the sun white, in the shade a light blue; pale scree and limestone are neither)
+    raw = np.asarray(p if raw is None else raw, np.float32)
     g = p[..., 1] - (p[..., 0] + p[..., 2]) / 2; p = p.copy(); p[..., 1] -= np.maximum(g - LUSH, 0) * .6 # (a well-fed meadow in June: the game's own sun makes neon of it)
     n = len(p); f = max(1, n // 128); t = (np.arange(0, n, f) + .5) * d; high = np.clip((heightAt(L, x0 + t, z0 + t) - 1900) / 350, 0, 1); high = high.repeat(f, 0).repeat(f, 1)[:n, :n]
-    l = p @ LUM; w = (high * np.clip((l - 135) / 60, 0, 1) * np.clip(1 - (p.max(-1) - p.min(-1) - 14) / 30, 0, 1))[..., None]; k = np.where(l > 105, (105 + (l - 105) * .55) / np.maximum(l, 1), 1)[..., None] # (what is pale and no snow, a road, a roof: not so bright that the game's sun burns it out)
-    return p * k * (1 - w) + (255 - (255 - p.mean(-1, keepdims=True)) * .55 * np.array([1.02, 1, .97], np.float32)) * w
+    c = (high * np.clip((raw[..., 2] - raw[..., 0] - 4) / 14, 0, 1))[..., None]; pl = np.maximum(p @ LUM, raw @ LUM)[..., None]; p = p * (1 - c) + pl * (.5 + .5 * raw / np.maximum(raw @ LUM, 1)[..., None]) * c # (the shade up there is blue: calm had made it brown)
+    l = p @ LUM; rl = raw @ LUM; sun = np.clip((rl - 178) / 34, 0, 1) * np.clip(1 - (raw.max(-1) - raw.min(-1) - 18) / 26, 0, 1); shade = np.clip((rl - 104) / 26, 0, 1) * np.clip((raw[..., 2] - raw[..., 0] - 5) / 8, 0, 1) * (1 - sun); w = (high * np.maximum(sun, shade))[..., None]; snow = np.maximum(rl, p.mean(-1))[..., None]; blue = (shade / np.maximum(sun + shade, 1e-3))[..., None] * np.array([-.05, 0, .05], np.float32); k = np.where(l > 105, (105 + (l - 105) * .55) / np.maximum(l, 1), 1)[..., None] # (what is pale and no snow, a road, a roof: not so bright that the game's sun burns it out)
+    return p * k * (1 - w) + (255 - (255 - snow) * .55 * np.array([1.02, 1, .97], np.float32)) * (1 + blue) * w
 # what stood on the ground that day taken back out of it, as far as it goes: the shadows of trees and houses (the game casts its own), glaring cars and awnings, and any colour no ground has (red, blue, pink)
 def calm(p, d):
     p = np.asarray(p, np.float32); m = G(p, max(9 / d, .8)); l, ml = np.maximum(p @ LUM, 6), np.maximum(m @ LUM, 6); k = np.clip(.8 * ml / l, 1, 2.4) ** .8 * np.clip(1.4 * ml / l, .55, 1); w = np.clip((k - 1) / .8, 0, .7)[..., None]
@@ -135,7 +138,7 @@ HTS = None
 def lightened(b): return np.clip((80 / np.maximum(b @ LUM, 12)) ** .5, 1, 1.7)[..., None].repeat(3, -1)
 def swissWhole(L):
     at = f"{ROOT}/assets/real/{L['id']}/"; x0, z0, S = L['hi']; n = L['hiImg']; o, h = swiss(L, x0, z0, n, S / n, 16); k = n // 512; g = lightened(G(o.reshape(512, k, 512, k, 3).mean((1, 3)), 2.)); np.save(cached(L, 'tone.npy'), g.astype(np.float32))
-    Image.fromarray(np.clip(snowy(L, calm(o, S / n), x0, z0, S / n) * toned(L, x0, z0, n, S / n, g) + .5, 0, 252).astype(np.uint8)).save(at + 'hi.jpg', quality=88, subsampling=0, optimize=True)
+    Image.fromarray(np.clip(snowy(L, calm(o, S / n), x0, z0, S / n, o) * toned(L, x0, z0, n, S / n, g) + .5, 0, 252).astype(np.uint8)).save(at + 'hi.jpg', quality=88, subsampling=0, optimize=True)
     x0, z0, S = L['far']; n = L['farImg']; o, h = swiss(L, x0, z0, n, S / n, 256); Image.fromarray(np.clip(snowy(L, o, x0, z0, S / n) * lightened(G(o, 160 / (S / n))) + .5, 0, 252).astype(np.uint8)).save(at + 'far.jpg', quality=88, subsampling=0, optimize=True)
 
 # ---- the tiles
@@ -203,12 +206,12 @@ class Photo:
         L = self.L; d = TILE / n
         if not fine: a = self.own(i * TILE, j * TILE, n, d); return a
         k = 150; N = n + 2 * k; x0, z0 = i * TILE - k * d, j * TILE - k * d
-        if L['id'] in SWISS: q = 48; o, h = swiss(L, i * TILE - q * d, j * TILE - q * d, n + 2 * q, d, FINE // n); o = calm(o, d)[q:-q, q:-q]; return np.clip(snowy(L, o, i * TILE, j * TILE, d) * toned(L, i * TILE, j * TILE, n, d), 0, 252)
+        if L['id'] in SWISS: q = 48; o, h = swiss(L, i * TILE - q * d, j * TILE - q * d, n + 2 * q, d, FINE // n); raw = o[q:-q, q:-q]; o = calm(o, d)[q:-q, q:-q]; return np.clip(snowy(L, o, i * TILE, j * TILE, d, raw) * toned(L, i * TILE, j * TILE, n, d), 0, 252)
         o, h = survey(L, x0, z0, N, d); own = self.own(x0, z0, N, d); g = toned(L, x0, z0, N, d); return np.where(h[..., None], lifted(o) * g, own)[k:-k, k:-k]
-def make(L, box):
+def make(L, box, rest=False):
     from concurrent.futures import ProcessPoolExecutor
     np.save(cached(L, 'hi.npy'), np.asarray(Image.open(f"{ROOT}/assets/real/{L['id']}/hi.jpg")))
-    fine = choose(L); i0, j0, i1, j1 = tiles(L); out = f"{ROOT}/assets/real/{L['id']}/photo"; os.makedirs(out, exist_ok=True); T = [(i, j, bool(fine[j - j0, i - i0])) for j in range(j0, j1) for i in range(i0, i1) if not box or (box[0] <= i < box[2] and box[1] <= j < box[3])]; n = [0, 0]
+    fine = choose(L); i0, j0, i1, j1 = tiles(L); out = f"{ROOT}/assets/real/{L['id']}/photo"; os.makedirs(out, exist_ok=True); T = [(i, j, bool(fine[j - j0, i - i0])) for j in range(j0, j1) for i in range(i0, i1) if (not box or (box[0] <= i < box[2] and box[1] <= j < box[3])) and not (rest == 'high' and heightAt(L, np.arange(i, i + 1.01, .1) * TILE, np.arange(j, j + 1.01, .1) * TILE).max() < 1850) and not (rest and rest != 'high' and (rest != 'all' and not fine[j - j0, i - i0] or os.path.exists(f'{out}/{i}_{j}.avif')))]; n = [0, 0]
     with ProcessPoolExecutor(6, initializer=begin, initargs=(L, TILE)) as ex:
         for k, (f, b) in enumerate(ex.map(one, T, chunksize=4)):
             n[f] += b
@@ -229,3 +232,4 @@ if __name__ == '__main__':
     elif what == 'fetch': sys.exit(1 if fetch(L) else 0)
     elif what == 'whole': whole(L)
     elif what == 'make': make(L, [int(v) for v in sys.argv[3:7]])
+    elif what == 'rest': make(L, None, sys.argv[3] if len(sys.argv) > 3 else True)
