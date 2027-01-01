@@ -45,9 +45,25 @@ What was added to the game and what it takes of the tablet's frame rate, so that
 | Glow round the sun, and lamps that glow in their own colour (#874) | 2027-01-01 | towards the low sun | 34.6 -> 34.5 | nothing to buy back: sums in `sky_low.mat` and `lamp_pts_low.mat`, no draw and one picture read less |
 | the same | | a street with traffic, 22:00 | 36.2 -> 36.8 | |
 | the same | | a runway, 22:00 | 54.1 -> 54.0 | |
+| Far trees cut to their outline out to 700 m, rounder past that, pictures of 64 px (#1060) | next | Jungfrau: the valley, Grindelwald, Interlaken | 24.1 -> 21.2, 28.7 -> 28.5, 28.9 -> 28.2 | `SOLID_D`-to-`MID_D` in `kern/trees.h` stands(); `LOOKS_` in `kern/placeTrees.h` |
+| **Bought back**: open land drawn by a program of its own, without what walls, slabs, concrete and tracks need; the same picture (#1060) | next | Jungfrau: the valley, with the trees above | 20.3 -> 27.5 | nothing to buy back: `squares_low.mat` SQ_OPEN, `kern/sheets.h` OPEN |
+| **Bought back**: trees nobody can see from here not sent, and four corners for eight past 1.3 km | next | the same | 26.8 -> 28.2 | `sift`, `DIA_D` in `kern/trees.h` |
 
 **Tried and not worth it: drawing fewer pixels and scaling the picture up well** (#874, 2027-01-01). Filament's own scalers on the Adreno 619, ms a frame, Bleecker Street / First Avenue: as it is (75% of the window, which Android stretches for nothing) 26.4 / 29.4; 75% through Filament's plain stretch 38.6 / 40.4; 60% plain 31.8 / 34.1; 60% with Qualcomm's SGSR 33.6 / 35.8; 60% with AMD's FSR 37.1 / 39.7. Going through a picture of its own and the passes after it costs about 12 ms, a 75 to 60% cut in pixels saves 6 to 7, SGSR itself takes about 2. Only a single pass of our own could come near to even.
 
 **The street look, part by part** (each left out in turn, 2026-12-31): worn ground 0.6 to 1.4 ms (`squares_low.mat`), dirt on the walls 0.6 ms (`facade_lean.mat`), holes in the ironwork nothing. The rest, 1 to 2 ms, is put down to the sills, air conditioners and stairs (`kern/cityRelief.h`) and not measured by itself. What stands on the sidewalks (trash bags, newspaper boxes, bicycles: `kern/people.h`) is not in the rows above, taken with the game paused; with it running and all of it drawn: Bleecker Street 46.9 -> 40.8, First Avenue 40.9 -> 35.4, Columbus Avenue 50.0 -> 41.9, about 1 fps of it the sidewalks'. (To draw it for a test's camera, `crStep` in `kern/outing.h` has to be given that camera: it goes by the flight's own.)
 
 Costs that are not written here were not measured, or not found when this was started (2026-12-31).
+
+## Where a picture of the Lauterbrunnen valley goes (2027-01-01, the tablet, Medium, 35.5 ms after the rows above)
+
+Each layer left out in turn on one flight, the whole picture timed again between (`adb shell setprop debug.sky.off "squares"`, test app only: `tools/native/app/game.cpp` hideNow; words are parts of layers' names, or t1 t2 t4 t8 for near trees, tree pictures, far trees, grass; `all`).
+
+| Left out | ms saved |
+|---|---|
+| trees past 700 m (8.3 of it with a quarter of the pixels: it is their corners, not their pixels) | 10.3 |
+| the ground's squares (22.0 before open land had its own program) | 9.2 |
+| tree pictures to 700 m | 3.9 |
+| the ground beyond the squares | 2.0 |
+| water, sky, towns, airport, people and traffic, grass | under 0.5 each |
+| nothing drawn at all still takes | 11.1 |
