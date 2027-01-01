@@ -10,7 +10,7 @@ beyond its sheets) is worked out from its outline (likely): as high and as steep
 other surveyed houses take up is written with no roofs: nothing stands there. Churches without a survey are left out of the file: village.h builds them, with their steeples.
 
 homes.bin: 'SKH1', u32 how many houses, u32 how many faces, u32 how many corners; a house: u32 its footprint's number, f32 x, z (its middle), f32 the ground's height there by the survey, u32 its first
-face, u16 roofs, u16 walls, u8 x 3 its roof's colour (as swisstopo's photograph has it), u8 1 if a garden's edge comes after its walls, at y 0; a face: u8 how many corners, u8 what (0 roof, 1 wall, 2 garden), u16 0; a corner: i16 x, y, z, cm x 2, from the house's middle and ground. Roofs run anticlockwise from above, walls from outside."""
+face, u16 roofs, u16 walls, u8 x 3 its roof's colour (as swisstopo's photograph has it), u8: bit 0 a garden's edge comes after its walls, at y 0; bits 1-2, 3-7 what it is made of (1 timber, 2 plaster, 3 a barn) and the draw of its colours, if it is a part of one building with its neighbours (together), else 0; a face: u8 how many corners, u8 what (0 roof, 1 wall, 2 garden), u16 (a part of a building: its first two faces have the low and the high half of the number of the house in this file whose ground all its parts go by, the lowest; else 0); a corner: i16 x, y, z, cm x 2, from the house's middle and ground. Roofs run anticlockwise from above, walls from outside."""
 import gzip, json, math, os, pickle, struct, sys, numpy as np
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -211,6 +211,36 @@ def likely(j):
             face(wall, [to(a, b0, 0), to(a, b1, 0), to(a, b1, E), to(a, m, top), to(a, b0, E)], turn(s, 0))
         done.append((x0, y0, x1, y1, along))
     return roof, wall, 0, 0, c[0], 0., c[1], garden(j, tuple(c), W['P'], W['tree'], W['P'], W['wet'], W['wtree'])
+# ---- one building that the map has as several footprints, wall to wall: a roof that runs on from one into the next, or goes on in step down a slope (LEVEL). All its parts are made of one thing, by its largest, in one draw of colours, under one colour of roof
+LEVEL, STOREY = 1.5, 2.65  # (STOREY: chalets.h)
+def together(P, tops, ground, kinds):
+    """[outline], [roofs or None], [the ground each stands at], [what the map calls each] -> [[its parts' numbers]], [the byte's bits for each part]"""
+    R = []
+    for t in tops:
+        L = []
+        for v in t or []:
+            m = np.cross(v - v[0], np.roll(v, -1, 0) - v[0]).sum(0); l = np.linalg.norm(m)
+            if l > 8: m = m / l * (1 if m[1] > 0 else -1); L.append((m, m @ v.mean(0), make_valid(Polygon(v[:, [0, 2]])).buffer(.6)))
+        R.append(L)
+    lead = list(range(len(P))); wide = [p.buffer(.3) for p in P]
+    def top(i):
+        while lead[i] != i: lead[i] = lead[lead[i]]; i = lead[i]
+        return i
+    def on(a, b):
+        if a[0] @ b[0] < .99: return False
+        g = a[2].intersection(b[2])
+        if g.area < 1.8: return False
+        c = g.centroid; y = [(f[1] - f[0][0] * c.x - f[0][2] * c.y) / f[0][1] for f in (a, b)]; return abs(y[0] - y[1]) < (LEVEL if a[0][1] < .985 else .3)
+    for i, j in zip(*STRtree(wide).query(wide)):
+        if i < j and R[i] and R[j] and kinds[i] != 3 and kinds[j] != 3 and top(i) != top(j) and wide[i].intersection(wide[j]).area > 1.5 and any(on(a, b) for a in R[i] for b in R[j]): lead[top(i)] = top(j)
+    G = {}
+    for i in range(len(P)): G.setdefault(top(i), []).append(i)
+    G = [g for g in G.values() if len(g) > 1]; bits = [0] * len(P)
+    for g in G:
+        k = max(g, key=lambda i: P[i].area); eave, peak = (f([v[:, 1].min() if f is min else v[:, 1].max() for v in tops[k]]) - ground[k] + .6 for f in (min, max)); c = P[k].centroid; h = (abs(int(c.x * 10)) * 73856093 ^ abs(int(c.y * 10)) * 19349663) >> 3; A = P[k].area  # (the rules of chalets.h, for the largest)
+        made_ = 3 if kinds[k] == 2 or A < 38 or peak < 4.4 else 2 if eave > 10.5 or A > 520 else 1 if h % 1000 < {1: 450, 4: 250, 6: 250}.get(kinds[k], 720) else 2
+        for i in g: bits[i] = made_ << 1 | (h // 1000 & 31) << 3
+    return G, bits
 # how high a surveyed house's eaves are and how steep its broadest roof
 def manner(roof):
     a = [np.cross(f - f[0], np.roll(f, -1, 0) - f[0]).sum(0) for f in roof]; k = int(np.argmax([np.linalg.norm(v) for v in a])); v = a[k]; return roof[k][:, 1].min(), np.hypot(v[0], v[2]) / max(abs(v[1]), 1e-6)
@@ -252,6 +282,16 @@ def main():
     p = f'{ROOT}/assets/real/{id_}/homes.bin.gz'; f32 = lambda v: round(float(np.float32(v)), 2); W.update(PL=PL, tops=tops, had=before(p), key=[(h[0], f32(h[1]), f32(h[2]), h[5]) for h in heads]); 
     with ThreadPoolExecutor(8) as ex: C = list(ex.map(shade, range(len(tops))))  # (threads: a process begun by fork can't fetch the photograph's tiles on a Mac)
     C = np.clip(np.round(C), 0, 255).astype(int); print('roofs: middle colour', np.median(C, 0), 'tenths of their brightness', np.percentile(C.mean(1), [10, 50, 90]))
-    V = np.concatenate(corners); assert np.abs(V).max() < 32767, V.max(0); out = b'SKH1' + struct.pack('<III', len(heads), len(faces), len(V)) + b''.join(struct.pack('<IfffIHH4B', *h, *map(int, c), int(g)) for h, c, g in zip(heads, C, yards)) + b''.join(struct.pack('<BBH', *f, 0) for f in faces) + V.astype('<i2').T.tobytes()
+    at = {i: n for n, i in enumerate(I)}; G, bits = together([P[at[h[0]]] for h in heads], tops, [h[3] for h in heads], [B[h[0]][0] for h in heads]); print(len(G), 'buildings are', sum(map(len, G)), 'footprints; the largest', max(map(len, G)))
+    for g in G: a = np.array([P[at[heads[i][0]]].area for i in g]); C[g] = np.round((C[g] * a[:, None]).sum(0) / a.sum()).astype(int)
+    mark = [0] * nf; ends_ = [h[4] for h in heads[1:]] + [nf]
+    for g in G:
+        # (one level for all of it: a part stands whole storeys over its lowest, so that their floors are in line and a roof runs on as it does)
+        low = min(g, key=lambda i: heads[i][3])
+        for i in g:
+            h = heads[i]; y = heads[low][3] + STOREY * math.floor((h[3] - heads[low][3]) / STOREY + 1e-6); up = round((h[3] - y) / Q); mark[h[4]], mark[h[4] + 1] = low & 65535, low >> 16
+            for f in range(h[4], ends_[i]): corners[f] = corners[f] + [0, up, 0]
+            heads[i] = (*h[:3], y, *h[4:])
+    V = np.concatenate(corners); assert np.abs(V).max() < 32767, V.max(0); out = b'SKH1' + struct.pack('<III', len(heads), len(faces), len(V)) + b''.join(struct.pack('<IfffIHH4B', *h, *map(int, c), int(g) | o) for h, c, g, o in zip(heads, C, yards, bits)) + b''.join(struct.pack('<BBH', *f, m) for f, m in zip(faces, mark)) + V.astype('<i2').T.tobytes()
     open(p, 'wb').write(gzip.compress(out, 9, mtime=0)); print(f'{len(heads)} footprints of {len(H)} surveyed houses, {len(faces)} faces, {len(V)} corners, {os.path.getsize(p) / 1e3:.0f} KB'); print(sum(yards), 'gardens,', filled, 'gable walls put in,', trimmed, 'trimmed to their footprints,', dict(none)); print(sorted(sizes.items()))
 if __name__ == '__main__': main()
