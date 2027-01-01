@@ -43,6 +43,7 @@ inline bool boxInFrustum(math::float4 const* P, const float* b) {
     }
     return true;
 }
+bool castSeen(math::float4 const* planes, const float* b, math::double3 const& cam, bool casts); /* (drawbox.inl) */
 std::vector<uint32_t> gBlockSets; /* (instance sets with blocks: Instances::blockIndex) */
 struct BlockInfo { uint32_t sets = 0, blocks = 0, drawn = 0, culled = 0, packs = 0; } gBlockInfo; /* the last frame's (sg_cull_info) */
 /* records [first, first + count) of a set's table from src: one linear run of texels, up to three rectangles (head of a
@@ -268,10 +269,11 @@ void instBlocksFrame() {
         if (!d.visible || d.culled) continue; /* (not drawn anyway: what it had is kept) */
         const double far2 = s->far > 0 ? double(s->far) * s->far : -1;
         bool changed = s->dirty; uint32_t n = 0, culled = 0, inBlocks = 0;
+        const bool casts = rm.isShadowCaster(rm.getInstance(d.e)); /* (a tree beside the picture throws its shadow into it) */
         for (size_t k = 0; k < s->blocks.size(); k++) {
             auto const& b = s->blocks[k]; const float* x = b.box;
             const uint32_t cnt = b.first >= s->count ? 0 : std::min(b.count, s->count - b.first);
-            bool in = cnt > 0 && boxInFrustum(frustum.getNormalizedPlanes(), x);
+            bool in = cnt > 0 && castSeen(frustum.getNormalizedPlanes(), x, cam, casts);
             if (in && far2 > 0) {
                 const double dx = std::max({ double(x[0]) - cam.x, 0.0, cam.x - double(x[3]) }), dz = std::max({ double(x[2]) - cam.z, 0.0, cam.z - double(x[5]) });
                 in = dx * dx + dz * dz <= far2;

@@ -14,7 +14,8 @@
    two programs it can draw (warm.inl SG_WARM_SHADOW). Every other material (unlit, no multiplier) ignores the light
    and the receive flag (Filament filters both out of its program key): nothing changes for it.
    Who casts: what the caller says (DRAWABLE_CREATE flag SG_D_CAST_SHADOWS, or DRAW_SHADOWS at run time); a caster is
-   drawn into the shadow map with its material's depth program (warm.inl SG_WARM_CASTER). */
+   drawn into the shadow map with its material's depth program (warm.inl SG_WARM_CASTER). Never what is see-through
+   (shadowCasterMaterial). */
 
 static_assert(sizeof(SgShadowConfig) == 48, "SgShadowConfig");
 
@@ -28,6 +29,7 @@ struct ShadowState {
 ShadowState gShadow;
 
 bool shadowOn() { return gShadow.on; }
+float shadowReach() { return gShadow.cfg.shadowFar > 0 ? gShadow.cfg.shadowFar : 2000.0f; }
 const float* c2SunSlot(); /* core_globals.inc: global slot 0 (xyz towards the sun) */
 
 void shadowApplyOptions() {
@@ -76,11 +78,20 @@ int opShadowConfig(const uint8_t* p, uint32_t size) {
 }
 
 /* the receive rule: a shadow-multiplier material's drawables receive, everyone else's keep what they were made with */
+bool shadowCasterMaterial(Mi const& mi);
 void shadowOnSetMi(Drawable& d, Mi& mi) {
+    if (d.casts) { auto& rm = C->engine->getRenderableManager(); const auto ri = rm.getInstance(d.e); const bool on = shadowCasterMaterial(mi); if (rm.isShadowCaster(ri) != on) { rm.setCastShadows(ri, on); partsShadows(d); } }
     Mat* m = C->materials.get(mi.material);
     if (m && m->m->hasShadowMultiplier()) { auto& rm = C->engine->getRenderableManager(); rm.setReceiveShadows(rm.getInstance(d.e), true); partsShadows(d); }
 }
 bool shadowReceiverMaterial(Mi const& mi) { Mat* m = C->materials.get(mi.material); return m && m->m->hasShadowMultiplier(); }
+/* What is see-through throws no shadow, whatever its drawable asks: a light's glow or a pane would darken the ground as
+   if it were solid, and a glow drawn as a point has its size in the picture's pixels, which in the shadow map are metres
+   (the plane's lamps threw round shadows 50 m wide, on and off with its strobes: #1070) */
+bool shadowCasterMaterial(Mi const& mi) {
+    Mat* m = C->materials.get(mi.material); if (!m) return true;
+    const BlendingMode b = m->m->getBlendingMode(); return b == BlendingMode::OPAQUE || b == BlendingMode::MASKED;
+}
 
 /* DRAW_SHADOWS: u32 count + count x { drawable, flags (SG_D_CAST_SHADOWS) }: who casts, at run time */
 int opDrawShadows(const uint8_t* p, uint32_t size) {
@@ -92,7 +103,7 @@ int opDrawShadows(const uint8_t* p, uint32_t size) {
         Drawable* d = C->drawables.get(e[0]);
         if (!d) { bad = fail(SG_E_DEAD, e[0], "DRAW_SHADOWS[%u]: drawable %u not live", i, e[0]); continue; }
         if (e[1] & ~uint32_t(SG_D_CAST_SHADOWS)) { bad = fail(SG_E_VALUE, e[0], "DRAW_SHADOWS[%u]: flags 0x%x (SG_D_CAST_SHADOWS only)", i, e[1]); continue; }
-        rm.setCastShadows(rm.getInstance(d->e), (e[1] & SG_D_CAST_SHADOWS) != 0); partsShadows(*d); /* (and its parts' and cull runs', drawbox.inl) */
+        d->casts = (e[1] & SG_D_CAST_SHADOWS) != 0; { const Mi* w = C->mis.get(d->mi); rm.setCastShadows(rm.getInstance(d->e), d->casts && (!w || shadowCasterMaterial(*w))); } partsShadows(*d); /* (and its parts' and cull runs', drawbox.inl) */
     }
     return bad;
 }
