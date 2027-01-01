@@ -7,8 +7,9 @@ page against flights in a shared World (each map built once per job, each vehicl
   python3 tools/test/jobs.py hangar islands --quality low --keep
   python3 tools/test/jobs.py nyc --quality low --ci  # as CI runs it (one matrix entry per job)
 
-Jobs: hangar (boot, audio, modals, hangar shot, wind tunnel; then the render core: Classic fetched none of it, and a
-short flight in New mode, #642), nyc, islands, canyon-lauterbrunnen. The in-page side,
+Jobs: hangar (boot, audio, modals, hangar shot, wind tunnel), flight (a start that fails, the builder, a flight with its
+effects, Fly again, back in the hangar) and high (a High flight, then a Medium one), both run from this side (render_core),
+nyc, islands, canyon-lauterbrunnen, ultra. The in-page side,
 and the API a job uses (T.step, T.check, T.start, T.advance, T.frames, ...), is tools/test/jobs/harness.js.
 
 Each step prints PASS/FAIL with its wall time, the frames drawn and the game seconds stepped in it. A step fails if
@@ -26,7 +27,7 @@ import websockets
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from smoke import CDP, Problems, QuietHandler, ROOT, free_port, start_server, launch_chrome  # noqa: E402
 
-JOBS = ['hangar', 'nyc', 'islands', 'canyon-lauterbrunnen', 'ultra']
+JOBS = ['hangar', 'flight', 'high', 'nyc', 'islands', 'canyon-lauterbrunnen', 'ultra']
 # these run with every JavaScript view of the core's memory dropped after every call into it, as happens in a player's game whenever that
 # memory grows (the game's compiled module lives in it: src/lentK.js). Code that keeps a view past a call fails here each time, not once in a while
 STALE = {'nyc', 'islands', 'ultra'}
@@ -35,6 +36,12 @@ S = 'window.__sky'
 # every WebGL context the page makes, from its start: { c: the canvas, t: the kind, stack } (hangar_new.js checks there is only the game's)
 GL_MADE = r"""(() => { const seen = (window.__glMade = []); for (const C of [self.HTMLCanvasElement, self.OffscreenCanvas]) { if (!C) continue; const g = C.prototype.getContext;
   C.prototype.getContext = function (t, o) { const r = g.call(this, t, o); if (r && /webgl/.test(t) && !seen.some((s) => s.c === this)) seen.push({ c: this, t, stack: (new Error().stack || '').split('\n').slice(2, 5).join(' | ') }); return r; }; } })();"""
+# the drawing calls left out while a job only waits (harness.js undrawn): everything else a frame does is done, in the game, the core and WebGL. On CI's software
+# GPU those calls are nearly all a frame costs (2 to 3 s at High). on: how many waits are under way; left, drawn: calls left out, and made (harness.js checks there were both)
+GL_WAITS = r"""(() => { const M = (window.__undrawn = { on: 0, left: 0, drawn: 0 }), wrap = (o) => { for (const k of Object.getOwnPropertyNames(o)) if (/^(multiDraw|draw)(Arrays|Elements|RangeElements)/.test(k)) { const f = o[k];
+    o[k] = function (...a) { if (M.on) { M.left++; return undefined; } M.drawn++; return f.apply(this, a); }; } };
+  const P = self.WebGL2RenderingContext?.prototype; if (!P) return; wrap(P); const get = P.getExtension, had = new Set();
+  P.getExtension = function (n) { const e = get.call(this, n); if (e && /draw/.test(n) && !/buffers/.test(n)) { const p = Object.getPrototypeOf(e); if (!had.has(p)) { had.add(p); wrap(p); } } return e; }; })();"""
 SAVE_LOW = "(() => { const k = 'skywright.settings', s = JSON.parse(localStorage.getItem(k) || '{}'); delete s.renderer; s.quality = 'low'; s.v = Math.max(3, s.v || 0); localStorage.setItem(k, JSON.stringify(s)); return 1; })()"
 GRACE = 120  # s past a step's own (page-side) safety timeout before this side calls the page hung
 GEO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'geo')
@@ -168,6 +175,7 @@ class Job:
         cdp = self.cdp
         if os.environ.get('SKY_CORES'):  # (as on a machine with so many: CI's have 4, which is two stream workers)
             await cdp.send('Emulation.setHardwareConcurrencyOverride', hardwareConcurrency=int(os.environ['SKY_CORES']))
+        await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=GL_WAITS)
         await cdp.send('Page.navigate', url=self.url)
         t = 240 if self.a.ci else 90
         await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", t, 'the game to boot (window.__sky, splash gone)')
@@ -198,6 +206,9 @@ class Job:
                 await cdp.send('Emulation.setCPUThrottlingRate', rate=self.a.cpu_throttle)
             self.geo = GeoTiles(cdp, self.a.geo)
             await self.geo.enable()
+            if self.job in ('flight', 'high'):  # (no module of its own: each starts the game itself)
+                await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=GL_WAITS)
+                return await self.render_core()
             # boot: this side's own step (the page has no harness until it is up)
             t0 = time.time()
             try:
@@ -218,24 +229,27 @@ class Job:
             opts = {'quality': self.a.quality, 'ci': self.a.ci}
             await cdp.js(f"import('/tools/test/jobs/harness.js').then((h) => {{ h.runJob({json.dumps(self.job)}, {json.dumps(opts)}); return 1; }})", timeout=120)
             await self.events_loop()
-            if self.job == 'hangar':
-                await self.render_core()
 
     def on_request(self, method, p):
         if method == 'Network.requestWillBeSent':
             self.requested.append(p.get('request', {}).get('url', ''))
 
     async def render_core(self):
-        """The render core in the game (#642): what a player sees when it cannot start (graphics_stopped), then a fresh boot, the
-        hangar, a flight of a few seconds with no uncaught error, console error or core error event; then sets off the
-        effects (an explosion, a splash, a sonic boom, a crash into the ground) and checks their layers drew them (#642 P9),
-        restarts, the wind tunnel, a Medium flight, and the warm-up's ledger over all of it."""
-        cdp, probs, name, t0 = self.cdp, self.probs, 'core: boots and flies', time.time()
+        """The render core in the game (#642), in two jobs that need nothing of each other. flight: what a player sees when it
+        cannot start (graphics_stopped), then a fresh boot, the hangar, a flight of a few seconds with no uncaught error,
+        console error or core error event, its effects (an explosion, a splash, a sonic boom, a crash into the ground: their
+        layers drew them, #642 P9), restarts, back in the hangar, the wind tunnel. high: a boot, a High flight, then a Medium
+        one. Each ends with the warm-up's ledger over all it did."""
+        flight = self.job == 'flight'
+        cdp, probs, name, t0 = self.cdp, self.probs, 'core: boots and flies' if flight else 'core: boots, and flies at High and Medium', time.time()
         t = 240 if self.a.ci else 90
         err, detail = None, ''
         try:
-            await self.graphics_stopped()
-            await cdp.js(SAVE_LOW)
+            if flight:
+                await self.graphics_stopped()
+                await cdp.js(SAVE_LOW)
+            else:
+                await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=SAVE_LOW)  # (its page starts once)
             await cdp.send('Page.addScriptToEvaluateOnNewDocument', source=GL_MADE)  # (every WebGL context the page makes: one, the game's)
             await cdp.send('Page.navigate', url=self.url)
             await cdp.wait_for(f"{S} && {S}.hangar && {S}.presets.length && !document.getElementById('splash')", t, 'the game to boot')
@@ -250,93 +264,18 @@ class Job:
             self.line(rec == 0, 'core: one that lived ends the failures in a row', 0, detail=f'failed launches on record: {rec}')
             if self.a.quality:
                 await cdp.js(f'{S}.settings.quality = {json.dumps(self.a.quality)}; {S}.applyQuality(); 1')
-            hn = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.inHangar())", timeout=t * 2)  # (#642 H1: the builder's loop on the core)
-            self.results.append(('core: the hangar builds and draws', hn['ok'], 0))
-            self.line(hn['ok'], 'core: the hangar builds and draws', 0, detail=hn['detail'] if hn['ok'] else '; '.join(hn['fails'])[:400])
-            if not hn['ok']: print('      ' + '; '.join(hn['fails'])[:600], flush=True)
-            await cdp.js(f"(() => {{ Object.assign({S}.flightCfg, {{ location: 'islands', online: false, mode: 'free', start: 'runway' }}); {S}.hangar.load({S}.presets[0]); {S}.startFlight(); return 1; }})()")
-            await cdp.wait_for(f'{S}.F && {S}.F.t > 3 && !{S}.F.warm', t * 2, 'the flight to fly 3 s')
-            r = await cdp.js(f"(() => {{ const c = {S}.gfx.core; return {{ errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), frames: c.loop.frames, draws: c.stats?.draws, layers: c.layers.report(), misses: [...{S}.gfx.misses.keys()] }}; }})()")
-            bad = [f'{k}: {v["failed"]}' for k, v in r['layers'].items() if v['failed']]
-            if r['errors'] or bad:
-                raise AssertionError('core errors: ' + '; '.join(r['errors'][:5] + bad))
-            detail = f"{r['frames']} core frames, {r['draws']} draws, layers {', '.join(r['layers']) or 'none'}"
-            # (#642 P9: the effects: an explosion, a splash, a sonic boom, then the vehicle flown into the ground
-            # (a break-up); about 2 s of frames, then no core error, every effect layer made and drawing)
-            fx = await cdp.js(f"""(async () => {{ const S = {S}, F = S.F, ac = F.ac, raf = () => new Promise((r) => requestAnimationFrame(r));
-                const p = ac.x.clone(); p.z -= 60; F.effects.explosion(p, 1); F.effects.splash(p, 20); F.sonic.boom();
-                /* (#642 looks rest: a building's debris in New mode, the destruct layer's records (a typed-array fault there once
-                   killed the renderer unnoticed): wall chunks of a windowed cell and a plain one, glass shards, round p) */
-                const X = F.world.destruct, Cm = await import('/src/facades.js');
-                X.fx = F.effects; for (let i = 0; i < 24; i++) X.bit(false, p.x + (i % 5) * 2, p.y + 4, p.z + (i % 3) * 2, 1.2, i % 2 ? Cm.C.GLASS : Cm.C.PLAIN, 0.4, 0.5, 0.6);
-                for (let i = 0; i < 12; i++) X.bit(true, p.x + i, p.y + 3, p.z, 0.4, 0, 0.6, 0.7, 0.8);
-                const g = F.world.heightAt(ac.x.x, ac.x.z); ac.x.y = g + 12; ac.v.set(0, -45, -30); ac.syncVisual?.();
-                const t0 = F.t; while (F.t - t0 < 1.5) await raf();
-                const veh = () => S.gfx.core.loop.layers.live.get('F.ac.root')?.ctx.veh?.now; /* (a loaded machine draws few frames in 1.5 s) */
-                const lying = () => [F.ac.vessel].reduce((n, S) => {{ const B = S?.built, T = B && S.nOff && veh()?.built === B && veh().counts.uploads ? new Float32Array(S.E.memory.buffer, S.E.vsAt(S.p, 5) >>> 0, S.floats) : null; return n + (T ? B.rows.filter((k, r) => S.off(k) && (T[r * 16 + 15] || T[(r + B.rows.length) * 16 + 15])).length : 0); }}, 0); /* (their pieces with a place in the table the layer sent) */
-                for (let i = 0; i < 300 && F.debris?.length && !lying(); i++) await raf();
-                const c = S.gfx.core, L = c.loop.layers, rep = L.report(), sm = F.effects.smoke.look(), fi = F.effects.fire.look();
-                const dm = await import('/src/gfx/layers/destruct.js'), ds = dm.destructStats(L);
-                return {{ chunks: (ds?.chunks || []).reduce((n, q) => n + q.n, 0), shards: ds?.pools?.[1]?.n ?? 0, errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), rep: Object.fromEntries(['fx', 'world.destruct.group', 'F.nav'].map((k) => [k, rep[k] || null])),
-                  smoke: sm.spawns, fire: fi.spawns, alive: sm.t < sm.end, rings: F.sonic.look().rings, debris: F.debris?.length ?? 0, pieces: lying(), dead: !!ac.dead }}; }})()""", timeout=60)
-            missing = [k for k, v in fx['rep'].items() if not v or v['failed'] or not v['ready']]
-            if fx['errors'] or missing or not fx['smoke'] or not fx['fire'] or not fx['alive']:
-                raise AssertionError(f"effects: core errors {fx['errors'][:5]}, layers missing or failed {missing}, records smoke {fx['smoke']} fire {fx['fire']} alive {fx['alive']}")
-            if fx['chunks'] < 2 or fx['shards'] < 2:
-                raise AssertionError(f"effects: a building's debris not drawn (chunk records {fx['chunks']}, shard records {fx['shards']})")
-            if fx['debris'] and not fx['pieces']:
-                raise AssertionError(f"effects: {fx['debris']} break-up pieces in the flight, none drawn")
-            detail += f"; effects: {fx['smoke']} smoke and {fx['fire']} fire records, {fx['rings']} boom rings, {fx['debris']} break-up pieces ({fx['pieces']} meshes drawn), building debris {fx['chunks']} chunk and {fx['shards']} shard records"
-            # (readiness 3: the restart test, restart.js's counts)
-            rs = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.restarts(2))", timeout=t * 3)
-            self.results.append(('core: Fly again keeps one World, its listeners and layers flat', rs['ok'], 0))
-            self.line(rs['ok'], 'core: Fly again keeps one World, its listeners and layers flat', 0, detail=rs['detail'] if rs['ok'] else '; '.join(rs['fails'])[:400])
-            if not rs['ok']: print('      ' + '; '.join(rs['fails'])[:600] + ' (' + rs['detail'] + ')', flush=True)
-            hb = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.back())", timeout=t * 2)  # (back from the flight: the hangar's layers again)
-            self.results.append(('core: back in the hangar', hb['ok'], 0))
-            self.line(hb['ok'], 'core: back in the hangar', 0, detail=hb['detail'] if hb['ok'] else '; '.join(hb['fails'])[:400])
-            # (readiness 3: "the hangar holds no World" in New: nothing keeps it (kept, the stream pool, flora) and, after a
-            # forced collection, no World is alive at all (Runtime.queryObjects counts what is reachable: a WeakRef can still
-            # resolve for a collection or two). Before #727 / #728 the last World stayed whole here, ~1.3 GB at New York)
-            hw = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.holds())", timeout=60)
-            await cdp.send('HeapProfiler.enable'); await cdp.send('HeapProfiler.collectGarbage', _timeout=120)
-            proto = (await cdp.send('Runtime.evaluate', expression='window.__jobWorldProto'))['result']['objectId']
-            arr = (await cdp.send('Runtime.queryObjects', _timeout=120, prototypeObjectId=proto, objectGroup='job'))['objects']['objectId']
-            alive = (await cdp.send('Runtime.callFunctionOn', objectId=arr, functionDeclaration='function () { return this.length; }', returnByValue=True))['result']['value']
-            await cdp.send('Runtime.releaseObjectGroup', objectGroup='job'); await cdp.js('delete window.__jobWorldProto, 1')
-            hok = not hw['kept'] and not hw['holds'] and alive == 0
-            self.results.append(('core: the hangar holds no World', hok, 0))
-            hd = f"{alive} World(s) alive after a forced collection" + (', kept' if hw['kept'] else '') + (', held by ' + ', '.join(hw['holds']) if hw['holds'] else '')
-            self.line(hok, 'core: the hangar holds no World', 0, detail=hd)
-            if not hok: print('      ' + hd, flush=True)
-            if not hok and os.environ.get('SKY_HEAP'):  # (what holds it: tools/test/whoholds.mjs SKY_HEAP's file World)
-                with open(os.environ['SKY_HEAP'], 'w') as f:
-                    take = lambda m, p: f.write(p['chunk']) if m == 'HeapProfiler.addHeapSnapshotChunk' else None
-                    cdp.handlers.append(take); await cdp.send('HeapProfiler.takeHeapSnapshot', _timeout=900, reportProgress=False); cdp.handlers.remove(take)
-            # (#642 D1: the wind tunnel warms its own outputs behind its opening screen: open it, wind past Mach 1 (the cone),
-            # back to the hangar; its first draws go in the ledger below. Its opening waited on with this step's safety net, t: the
-            # fixed 60 s it had was 2x what a CI runner takes, a flake on a slow one, #717)
-            tn = await cdp.js(f"""(async () => {{ const S = {S}, raf = () => new Promise((r) => requestAnimationFrame(r)); S.openTunnel(); const t0 = performance.now();
-                while (performance.now() - t0 < {t * 1000} && (!S.tunnel?.ready || document.querySelector('#tunnel-ui .wt-load'))) await raf();
-                const ok = !!S.tunnel?.ready && !document.querySelector('#tunnel-ui .wt-load'), inp = document.querySelector('#tunnel-ui input[data-k=V]');
-                if (inp) {{ inp.value = 1000; inp.dispatchEvent(new Event('input')); }} for (let i = 0; i < 60; i++) await raf();
-                const fail = Object.entries(S.gfx.core.layers.report()).filter(([k, v]) => v.failed).map(([k, v]) => k + ': ' + v.failed); S.closeTunnel(); for (let i = 0; i < 20; i++) await raf();
-                return {{ ok: ok && !fail.length, ms: Math.round(performance.now() - t0), fail }}; }})()""", timeout=t * 2)
-            self.results.append(('core: the wind tunnel opens', tn['ok'], 0))
-            self.line(tn['ok'], 'core: the wind tunnel opens', 0, detail=f"{tn['ms']} ms to its first frame" if tn['ok'] else '; '.join(tn['fail'])[:400] or 'still opening')
-            # (#642 Medium 3: every tier's lean facade codes against Classic's cells at that tier: kind, window share, wall colour)
-            at = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.atlasTiers())", timeout=t * 2)
-            self.results.append(('core: the lean facade codes are the atlas\'s cells at every tier', at['ok'], 0))
-            self.line(at['ok'], 'core: the lean facade codes are the atlas\'s cells at every tier', 0, detail=at['detail'] if at['ok'] else '; '.join(at['fails'])[:400])
-            # (#642: a flight at High: shadows and post-processing on, their switches off and on; and one at Medium, made for the
-            # tablet: neither there. The ledger below covers both)
-            for fn, what in (('high', "core: a High flight with the sun's shadows"), ('medium', 'core: a Medium flight, no shadow map, no post-processing')):
-                # (on CI's software GPU a High frame takes seconds, over a hundred of them near the step's limit: a quarter of the pixels, nothing here is about the picture)
-                if self.a.ci: await cdp.send('Emulation.setDeviceMetricsOverride', width=640, height=360, deviceScaleFactor=1, mobile=False)
-                md = await cdp.js(f"import('/tools/test/jobs/hangar_new.js').then((m) => m.{fn}())", timeout=t * 3)
-                if self.a.ci: await cdp.send('Emulation.clearDeviceMetricsOverride')
-                self.results.append((what, md['ok'], 0))
-                self.line(md['ok'], what, 0, detail=md['detail'] if md['ok'] else '; '.join(md['fails'])[:400])
+            if flight:
+                detail = await self.fly(t)
+            else:
+                # (#642: a flight at High: shadows and post-processing on, their switches off and on; and one at Medium, made for the
+                # tablet: neither there. The ledger below covers both)
+                for fn, what in (('high', "core: a High flight with the sun's shadows"), ('medium', 'core: a Medium flight, no shadow map, no post-processing')):
+                    # (on CI's software GPU a High frame takes seconds, over a hundred of them near the step's limit: a quarter of the pixels, nothing here is about the picture)
+                    if self.a.ci: await cdp.send('Emulation.setDeviceMetricsOverride', width=640, height=360, deviceScaleFactor=1, mobile=False)
+                    md = await cdp.js(f"import('/tools/test/jobs/hangar_new.js').then((m) => m.{fn}())", timeout=t * 3)
+                    if self.a.ci: await cdp.send('Emulation.clearDeviceMetricsOverride')
+                    self.results.append((what, md['ok'], 0))
+                    self.line(md['ok'], what, 0, detail=md['detail'] if md['ok'] else '; '.join(md['fails'])[:400])
             # (#642 D1, the warm-up: the core's first-draw ledger over the hangar, the flight, its effects, the hangar again and the tunnel:
             # no (material, variant) first drawn after a loading phase without a warm draw, and no layer asked for an output
             # it did not declare (OUTPUTS). Exact counts, no timing: gfx/core/warm.inl)
@@ -363,12 +302,94 @@ class Job:
         if not ok:
             await self.fail_shot(name)
 
+    async def fly(self, t):
+        """The flight job between its boot and the ledger (render_core)."""
+        cdp = self.cdp
+        hn = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.inHangar())", timeout=t * 2)  # (#642 H1: the builder's loop on the core)
+        self.results.append(('core: the hangar builds and draws', hn['ok'], 0))
+        self.line(hn['ok'], 'core: the hangar builds and draws', 0, detail=hn['detail'] if hn['ok'] else '; '.join(hn['fails'])[:400])
+        if not hn['ok']: print('      ' + '; '.join(hn['fails'])[:600], flush=True)
+        await cdp.js(f"(() => {{ Object.assign({S}.flightCfg, {{ location: 'islands', online: false, mode: 'free', start: 'runway' }}); {S}.hangar.load({S}.presets[0]); {S}.startFlight(); return 1; }})()")
+        await cdp.wait_for(f'{S}.F && {S}.F.t > 3 && !{S}.F.warm', t * 2, 'the flight to fly 3 s')
+        r = await cdp.js(f"(() => {{ const c = {S}.gfx.core; return {{ errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), frames: c.loop.frames, draws: c.stats?.draws, layers: c.layers.report(), misses: [...{S}.gfx.misses.keys()] }}; }})()")
+        bad = [f'{k}: {v["failed"]}' for k, v in r['layers'].items() if v['failed']]
+        if r['errors'] or bad:
+            raise AssertionError('core errors: ' + '; '.join(r['errors'][:5] + bad))
+        detail = f"{r['frames']} core frames, {r['draws']} draws, layers {', '.join(r['layers']) or 'none'}"
+        # (#642 P9: the effects: an explosion, a splash, a sonic boom, then the vehicle flown into the ground
+        # (a break-up); about 2 s of frames, then no core error, every effect layer made and drawing)
+        fx = await cdp.js(f"""(async () => {{ const S = {S}, F = S.F, ac = F.ac, raf = () => new Promise((r) => requestAnimationFrame(r));
+            const p = ac.x.clone(); p.z -= 60; F.effects.explosion(p, 1); F.effects.splash(p, 20); F.sonic.boom();
+            /* (#642 looks rest: a building's debris in New mode, the destruct layer's records (a typed-array fault there once
+               killed the renderer unnoticed): wall chunks of a windowed cell and a plain one, glass shards, round p) */
+            const X = F.world.destruct, Cm = await import('/src/facades.js');
+            X.fx = F.effects; for (let i = 0; i < 24; i++) X.bit(false, p.x + (i % 5) * 2, p.y + 4, p.z + (i % 3) * 2, 1.2, i % 2 ? Cm.C.GLASS : Cm.C.PLAIN, 0.4, 0.5, 0.6);
+            for (let i = 0; i < 12; i++) X.bit(true, p.x + i, p.y + 3, p.z, 0.4, 0, 0.6, 0.7, 0.8);
+            const g = F.world.heightAt(ac.x.x, ac.x.z); ac.x.y = g + 12; ac.v.set(0, -45, -30); ac.syncVisual?.();
+            const t0 = F.t; while (F.t - t0 < 1.5) await raf();
+            const veh = () => S.gfx.core.loop.layers.live.get('F.ac.root')?.ctx.veh?.now; /* (a loaded machine draws few frames in 1.5 s) */
+            const lying = () => [F.ac.vessel].reduce((n, S) => {{ const B = S?.built, T = B && S.nOff && veh()?.built === B && veh().counts.uploads ? new Float32Array(S.E.memory.buffer, S.E.vsAt(S.p, 5) >>> 0, S.floats) : null; return n + (T ? B.rows.filter((k, r) => S.off(k) && (T[r * 16 + 15] || T[(r + B.rows.length) * 16 + 15])).length : 0); }}, 0); /* (their pieces with a place in the table the layer sent) */
+            for (let i = 0; i < 300 && F.debris?.length && !lying(); i++) await raf();
+            const c = S.gfx.core, L = c.loop.layers, rep = L.report(), sm = F.effects.smoke.look(), fi = F.effects.fire.look();
+            const dm = await import('/src/gfx/layers/destruct.js'), ds = dm.destructStats(L);
+            return {{ chunks: (ds?.chunks || []).reduce((n, q) => n + q.n, 0), shards: ds?.pools?.[1]?.n ?? 0, errors: c.errors.map((e) => `${{e.code}} op ${{e.op}}: ${{e.message}}`), rep: Object.fromEntries(['fx', 'world.destruct.group', 'F.nav'].map((k) => [k, rep[k] || null])),
+              smoke: sm.spawns, fire: fi.spawns, alive: sm.t < sm.end, rings: F.sonic.look().rings, debris: F.debris?.length ?? 0, pieces: lying(), dead: !!ac.dead }}; }})()""", timeout=60)
+        missing = [k for k, v in fx['rep'].items() if not v or v['failed'] or not v['ready']]
+        if fx['errors'] or missing or not fx['smoke'] or not fx['fire'] or not fx['alive']:
+            raise AssertionError(f"effects: core errors {fx['errors'][:5]}, layers missing or failed {missing}, records smoke {fx['smoke']} fire {fx['fire']} alive {fx['alive']}")
+        if fx['chunks'] < 2 or fx['shards'] < 2:
+            raise AssertionError(f"effects: a building's debris not drawn (chunk records {fx['chunks']}, shard records {fx['shards']})")
+        if fx['debris'] and not fx['pieces']:
+            raise AssertionError(f"effects: {fx['debris']} break-up pieces in the flight, none drawn")
+        detail += f"; effects: {fx['smoke']} smoke and {fx['fire']} fire records, {fx['rings']} boom rings, {fx['debris']} break-up pieces ({fx['pieces']} meshes drawn), building debris {fx['chunks']} chunk and {fx['shards']} shard records"
+        # (readiness 3: the restart test, restart.js's counts)
+        rs = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.restarts(2))", timeout=t * 3)
+        self.results.append(('core: Fly again keeps one World, its listeners and layers flat', rs['ok'], 0))
+        self.line(rs['ok'], 'core: Fly again keeps one World, its listeners and layers flat', 0, detail=rs['detail'] if rs['ok'] else '; '.join(rs['fails'])[:400])
+        if not rs['ok']: print('      ' + '; '.join(rs['fails'])[:600] + ' (' + rs['detail'] + ')', flush=True)
+        hb = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.back())", timeout=t * 2)  # (back from the flight: the hangar's layers again)
+        self.results.append(('core: back in the hangar', hb['ok'], 0))
+        self.line(hb['ok'], 'core: back in the hangar', 0, detail=hb['detail'] if hb['ok'] else '; '.join(hb['fails'])[:400])
+        # (readiness 3: "the hangar holds no World" in New: nothing keeps it (kept, the stream pool, flora) and, after a
+        # forced collection, no World is alive at all (Runtime.queryObjects counts what is reachable: a WeakRef can still
+        # resolve for a collection or two). Before #727 / #728 the last World stayed whole here, ~1.3 GB at New York)
+        hw = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.holds())", timeout=60)
+        await cdp.send('HeapProfiler.enable'); await cdp.send('HeapProfiler.collectGarbage', _timeout=120)
+        proto = (await cdp.send('Runtime.evaluate', expression='window.__jobWorldProto'))['result']['objectId']
+        arr = (await cdp.send('Runtime.queryObjects', _timeout=120, prototypeObjectId=proto, objectGroup='job'))['objects']['objectId']
+        alive = (await cdp.send('Runtime.callFunctionOn', objectId=arr, functionDeclaration='function () { return this.length; }', returnByValue=True))['result']['value']
+        await cdp.send('Runtime.releaseObjectGroup', objectGroup='job'); await cdp.js('delete window.__jobWorldProto, 1')
+        hok = not hw['kept'] and not hw['holds'] and alive == 0
+        self.results.append(('core: the hangar holds no World', hok, 0))
+        hd = f"{alive} World(s) alive after a forced collection" + (', kept' if hw['kept'] else '') + (', held by ' + ', '.join(hw['holds']) if hw['holds'] else '')
+        self.line(hok, 'core: the hangar holds no World', 0, detail=hd)
+        if not hok: print('      ' + hd, flush=True)
+        if not hok and os.environ.get('SKY_HEAP'):  # (what holds it: tools/test/whoholds.mjs SKY_HEAP's file World)
+            with open(os.environ['SKY_HEAP'], 'w') as f:
+                take = lambda m, p: f.write(p['chunk']) if m == 'HeapProfiler.addHeapSnapshotChunk' else None
+                cdp.handlers.append(take); await cdp.send('HeapProfiler.takeHeapSnapshot', _timeout=900, reportProgress=False); cdp.handlers.remove(take)
+        # (#642 D1: the wind tunnel warms its own outputs behind its opening screen: open it, wind past Mach 1 (the cone),
+        # back to the hangar; its first draws go in the ledger below. Its opening waited on with this step's safety net, t: the
+        # fixed 60 s it had was 2x what a CI runner takes, a flake on a slow one, #717)
+        tn = await cdp.js(f"""(async () => {{ const S = {S}, raf = () => new Promise((r) => requestAnimationFrame(r)), {{ undrawn }} = await import('/tools/test/jobs/harness.js'); S.openTunnel(); const t0 = performance.now();
+            while (performance.now() - t0 < {t * 1000} && (!S.tunnel?.ready || document.querySelector('#tunnel-ui .wt-load'))) await raf();
+            const ok = !!S.tunnel?.ready && !document.querySelector('#tunnel-ui .wt-load'), inp = document.querySelector('#tunnel-ui input[data-k=V]');
+            if (inp) {{ inp.value = 1000; inp.dispatchEvent(new Event('input')); }} await undrawn(async () => {{ for (let i = 0; i < 60; i++) await raf(); }});
+            const fail = Object.entries(S.gfx.core.layers.report()).filter(([k, v]) => v.failed).map(([k, v]) => k + ': ' + v.failed); S.closeTunnel(); await undrawn(async () => {{ for (let i = 0; i < 20; i++) await raf(); }});
+            return {{ ok: ok && !fail.length, ms: Math.round(performance.now() - t0), fail }}; }})()""", timeout=t * 2)
+        self.results.append(('core: the wind tunnel opens', tn['ok'], 0))
+        self.line(tn['ok'], 'core: the wind tunnel opens', 0, detail=f"{tn['ms']} ms to its first frame" if tn['ok'] else '; '.join(tn['fail'])[:400] or 'still opening')
+        # (#642 Medium 3: every tier's lean facade codes against Classic's cells at that tier: kind, window share, wall colour)
+        at = await cdp.js("import('/tools/test/jobs/hangar_new.js').then((m) => m.atlasTiers())", timeout=t * 2)
+        self.results.append(('core: the lean facade codes are the atlas\'s cells at every tier', at['ok'], 0))
+        self.line(at['ok'], 'core: the lean facade codes are the atlas\'s cells at every tier', 0, detail=at['detail'] if at['ok'] else '; '.join(at['fails'])[:400])
+        return detail
+
     async def graphics_stopped(self):
         """A core that cannot start (its wasm blocked): the page starts again by itself once, then stops and says so (main.js
         onDead, graphicsStopped) instead of going round for ever; with the wasm back, Try again brings the game up."""
         cdp, probs, t = self.cdp, self.probs, 240 if self.a.ci else 90
-        probs.take()
-        await cdp.js('localStorage.removeItem("skywright.gfxFails"); 1')
+        probs.take()  # (a fresh browser: no failed starts on record)
         await cdp.send('Network.setBlockedURLs', urls=['*skygfx.wasm*'])
         try:
             await cdp.send('Page.navigate', url=self.url)

@@ -3,7 +3,7 @@ name: Tests
 # Every PR runs the whole suite, as parallel jobs:
 # - the browser jobs (tools/test/jobs.py, one matrix entry each): headless Chrome with WebGL via SwiftShader (no GPU),
 #   booted once per job, each map built once and every vehicle swapped into it, game time stepped, frames drawn only
-#   for what is about drawing: hangar (boot, audio, windows, wind tunnel), nyc, islands, canyon-lauterbrunnen, ultra
+#   for what is about drawing: hangar (boot, audio, windows, wind tunnel), flight, high, nyc, islands, canyon-lauterbrunnen, ultra
 #   (Lauterbrunnen built at Ultra whatever --quality: every program links, within 16 texture units). Every
 #   step fails on console errors, failed requests and shader stalls. Screenshots are attached to the run.
 # - the Node tier (its job below): every logic, physics and geometry suite (known failures listed in
@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [hangar, nyc, islands, canyon-lauterbrunnen, ultra]
+        job: [hangar, flight, high, nyc, islands, canyon-lauterbrunnen, ultra]
     name: browser (${{ matrix.job }})
     env:
       SKY_CDP_TIMEOUT: '120' # (software WebGL on the runner: a screenshot can take long)

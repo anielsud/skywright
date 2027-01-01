@@ -21,8 +21,8 @@ export function cityKeep() {
 }
 
 export async function cityWorkerCheck(T) {
-  const W = T.F.world, C = W.towns?.city, pool = streamPool(), all = () => [...kept.by.values()].flat(), some = (kind) => all().some((j) => j.kind === kind && j.got), late = !kept.world; if (C && pool && late) await T.until(() => kept.world, { what: "the city's first job sent" }); /* (a slow machine's flight begins before its workers have room for one) */ T.log(late ? 'the city had sent no job yet as the flight began' : 'the city had sent jobs as the flight began'); if (!T.check('the city and its workers', !!C && !!pool && kept.world === W, !C ? 'no city' : !pool ? 'no workers' : kept.world === W ? '' : 'its jobs were not kept: another World\'s sent the first (cityKeep)')) return;
-  await T.until(() => kept.dead || (some(TALL) && some(FAR)), { what: 'a tall group and its far copies back from the workers', timeout: 300 }); /* (some 330 jobs and 190 frames on a slow machine with one worker: 150 to 245 s on GitHub's) */
+  const W = T.F.world, C = W.towns?.city, pool = streamPool(), all = () => [...kept.by.values()].flat(), some = (kind) => all().some((j) => j.kind === kind && j.got), late = !kept.world; if (C && pool && late) await T.undrawn(() => T.until(() => kept.world, { what: "the city's first job sent" })); /* (a slow machine's flight begins before its workers have room for one) */ T.log(late ? 'the city had sent no job yet as the flight began' : 'the city had sent jobs as the flight began'); if (!T.check('the city and its workers', !!C && !!pool && kept.world === W, !C ? 'no city' : !pool ? 'no workers' : kept.world === W ? '' : 'its jobs were not kept: another World\'s sent the first (cityKeep)')) return;
+  await T.undrawn(() => T.until(() => kept.dead || (some(TALL) && some(FAR)), { what: 'a tall group and its far copies back from the workers', timeout: 300 })); /* (some 330 jobs and 190 frames on a slow machine with one worker: 150 to 245 s on GitHub's) */
   const n = {}, bad = {}; let bytes = 0;
   for (const L of kept.by.values()) {
     const R = new Runner(); for (const j of L) {

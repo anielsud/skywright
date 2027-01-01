@@ -23,6 +23,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PAGE = ['src/*', 'index.html', 'style.css', 'sw.js', 'assets/*', 'vendor/*', 'tools/test/jobs.py', 'tools/test/jobs/harness.js', 'tools/test/jobs/wiring.js']
 JOBS = {
     'hangar': PAGE + ['tools/test/jobs/hangar.js', 'tools/test/tunnelcheck.js'],
+    'flight': PAGE + ['tools/test/jobs/hangar_new.js', 'tools/test/restart.js'],
+    'high': PAGE + ['tools/test/jobs/hangar_new.js'],
     'nyc': PAGE + ['tools/test/jobs/nyc.js', 'tools/test/smoke.js', 'tools/test/padcheck.js', 'tools/test/helipadcheck.js', 'tools/test/shadercheck.js', 'tools/test/stunts.js', 'tools/test/waterpark.js', 'tools/test/walls.js', 'tools/bake/*'],
     'islands': PAGE + ['tools/test/jobs/islands.js', 'tools/test/smoke.js', 'tools/test/padcheck.js', 'tools/test/shadercheck.js', 'tools/test/sr71flight.js', 'tools/bake/*'],
     'canyon-lauterbrunnen': PAGE + ['tools/test/jobs/canyon-lauterbrunnen.js', 'tools/test/smoke.js', 'tools/test/padcheck.js', 'tools/test/shadercheck.js', 'tools/test/restart.js', 'tools/test/jobs/wiring.js', 'tools/bake/*'],
