@@ -24,7 +24,7 @@ KINDS = ['irt', 'bmt', 'sir', 'path', 'lirr', 'mnr', 'njt', 'amtrak', 'freight',
 
 def placed():
     """every piece of track (x, y, z, turn, m long, slope), and the platforms' edges and bumpers (x, y, z)"""
-    P, names = railways.placed(O.squares, lambda k: 'track' if k == 'track' or re.match(r'panelc?4?$', k) else k if k in ('platform_edge', 'bumper') else None); T = P['track']; T[:, 4] *= np.where([names[int(k)][-1] == '4' for k in T[:, 6]], 19.8, 4.95); return T[:, :6], P['platform_edge'][:, :3], P['bumper'][:, :3]
+    P, names = railways.placed(O.squares, lambda k: 'track' if k == 'track' or re.match(r'(panelc?4?|air_track)$', k) else 'platform_edge' if k in ('platform_edge', 'st_edge') else 'bumper' if k in ('bumper', 'air_bumper') else None); T = P['track']; T[:, 4] *= [19.8 if names[int(k)][-1] == '4' else 5. if names[int(k)] == 'air_track' else 4.95 for k in T[:, 6]]; return T[:, :6], P['platform_edge'][:, :3], P['bumper'][:, :3]
 
 
 def lines():
@@ -202,7 +202,7 @@ ROUTES = KEPT; print('how often:', collections.Counter((r['kind'], r['every']) f
 P_, O_, S_, E_ = [], [], [], []
 for n, r in enumerate(ROUTES):
     for l in r['legs']: u, a, b = held(l); P_.append(beyond(l['L'], u)); O_.append(np.full(len(u), n)); S_.append(a); E_.append(b)
-P_, O_, S_, E_ = map(np.concatenate, (P_, O_, S_, E_)); pairs = cKDTree(P_ * [1, .8, 1]).query_pairs(2.9, output_type='ndarray'); pairs = pairs[O_[pairs[:, 0]] != O_[pairs[:, 1]]]; BAD = {}
+P_, O_, S_, E_ = map(np.concatenate, (P_, O_, S_, E_)); pairs = cKDTree(P_ * [1, .4, 1]).query_pairs(2.9, output_type='ndarray'); pairs = pairs[O_[pairs[:, 0]] != O_[pairs[:, 1]]]; BAD = {}
 for a, b in ((0, 1), (1, 0)):
     i, j = pairs[:, a], pairs[:, b]
     for p in np.unique(np.c_[O_[i], O_[j]], axis=0):
