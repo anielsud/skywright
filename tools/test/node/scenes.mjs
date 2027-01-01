@@ -40,7 +40,7 @@ export async function takeoff(world, k, back, name = 'Kestrel') {
 }
 const found = new WeakMap(); // (a World's longest tunnel: 14 s to find in New York)
 export async function tunnel(world, place, { T = 25, way = 'chase', speed = 14, out = 0, each = () => false } = {}) {
-  const { settle, envOf } = await import('./world.mjs'), { longest } = await import('../roadcheck.js'), env = envOf(world), best = found.get(world) ?? await longest(place, world); found.set(world, best); if (!best) throw new Error(`no tunnel at ${place}`);
+  const { settle, envOf } = await import('./world.mjs'), { longest } = await import('../roadcheck.js'), env = envOf(world), best = found.get(world) ?? await longest(place, world, settle); found.set(world, best); if (!best) throw new Error(`no tunnel at ${place}`);
   const P = []; for (let k = 0; k + 1 < best.L.length; k++) { const p = best.L[k], q = best.L[k + 1], l = Math.hypot(q[0] - p[0], q[2] - p[2]); for (let s = 0; s < l; s++) P.push({ x: p[0] + (q[0] - p[0]) * s / l, y: p[1] + (q[1] - p[1]) * s / l, z: p[2] + (q[2] - p[2]) * s / l, inside: k >= best.a && k < best.b }); }
   settle(world, P[0].x, P[0].z); const ac = make('Dune Buggy'), cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 6e4), eye = new Eye(cam); eye.set(way);
   let bi = 0; if (out) { let last = P.length - 1; while (last > 0 && !P[last].inside) last--; bi = Math.max(0, last - out); }
