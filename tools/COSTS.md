@@ -45,9 +45,9 @@ What was added to the game and what it takes of the tablet's frame rate, so that
 | Glow round the sun, and lamps that glow in their own colour (#874) | 2027-01-01 | towards the low sun | 34.6 -> 34.5 | nothing to buy back: sums in `sky_low.mat` and `lamp_pts_low.mat`, no draw and one picture read less |
 | the same | | a street with traffic, 22:00 | 36.2 -> 36.8 | |
 | the same | | a runway, 22:00 | 54.1 -> 54.0 | |
-| Far trees cut to their outline out to 700 m, rounder past that, pictures of 64 px (#1060) | next | Jungfrau: the valley, Grindelwald, Interlaken | 24.1 -> 21.2, 28.7 -> 28.5, 28.9 -> 28.2 | `SOLID_D`-to-`MID_D` in `kern/trees.h` stands(); `LOOKS_` in `kern/placeTrees.h` |
-| **Bought back**: open land drawn by a program of its own, without what walls, slabs, concrete and tracks need; the same picture (#1060) | next | Jungfrau: the valley, with the trees above | 20.3 -> 27.5 | nothing to buy back: `squares_low.mat` SQ_OPEN, `kern/sheets.h` OPEN |
-| **Bought back**: trees nobody can see from here not sent, and four corners for eight past 1.3 km | next | the same | 26.8 -> 28.2 | `sift`, `DIA_D` in `kern/trees.h` |
+| Far trees cut to their outline out to 700 m, rounder past that, pictures of 64 px (#1060) | 2027-01-01 | Jungfrau: the valley, Grindelwald, Interlaken | 24.1 -> 21.2, 28.7 -> 28.5, 28.9 -> 28.2 | `SOLID_D`-to-`MID_D` in `kern/trees.h` stands(); `LOOKS_` in `kern/placeTrees.h` |
+| **Bought back**: open land drawn by a program of its own, without what walls, slabs, concrete and tracks need; the same picture (#1060) | 2027-01-01 | Jungfrau: the valley, with the trees above | 20.3 -> 27.5 | nothing to buy back: `squares_low.mat` SQ_OPEN, `kern/sheets.h` OPEN |
+| **Bought back**: trees nobody can see from here not sent, and four corners for eight past 1.3 km | 2027-01-01 | the same | 26.8 -> 28.2 | `sift`, `DIA_D` in `kern/trees.h` |
 
 **Tried and not worth it: drawing fewer pixels and scaling the picture up well** (#874, 2027-01-01). Filament's own scalers on the Adreno 619, ms a frame, Bleecker Street / First Avenue: as it is (75% of the window, which Android stretches for nothing) 26.4 / 29.4; 75% through Filament's plain stretch 38.6 / 40.4; 60% plain 31.8 / 34.1; 60% with Qualcomm's SGSR 33.6 / 35.8; 60% with AMD's FSR 37.1 / 39.7. Going through a picture of its own and the passes after it costs about 12 ms, a 75 to 60% cut in pixels saves 6 to 7, SGSR itself takes about 2. Only a single pass of our own could come near to even.
 
