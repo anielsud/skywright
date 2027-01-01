@@ -18,7 +18,7 @@
 // INSTANCE RECORD (3 texels, sgInstances; the game's instanceMatrix e[] and instanceColor c[], as Flora.updateNear wrote them)
 //   t0 = (e12, e13, e14, e5)  position x, y, z; scale
 //   t1 = (e0, e8, c.r, c.g)   cos(yaw) x scale, sin(yaw) x scale; the tree's tint
-//   t2 = (c.b, from, band (the grass: how much of the lamps' light it takes), k)            the middle model (#878): from how far it is drawn, and over how much before that it comes
+//   t2 = (c.b, from (the grass: its slope, kern/woods.h), band (the grass: how much of the lamps' light it takes), k)            the middle model (#878): from how far it is drawn, and over how much before that it comes
 //        in, in the dots the plain one leaves (0: from the camera on)
 // VERTEX ATTRIBUTES (game attribute -> Filament slot)
 //   position -> POSITION (FLOAT3), uv -> UV0 (FLOAT2), normal -> CUSTOM0 (FLOAT3), color -> CUSTOM1 (FLOAT3),
@@ -31,7 +31,7 @@
 //   uv0 (vMapUv, vNormalMapUv), world position (vViewPosition, vFogWorldPos): built-ins
 // PARAMETERS
 //   wind float4 (uTime, uSway, uLoCut, uBand); transl float (uTransl); map sampler (leaves: the foliage atlas, sRGB,
-//   mipmapped; rocks: the detail rock map); normalMap sampler (rocks); tShadow sampler (the terrain's sun shadow,
+//   mipmapped; rocks: the detail rock map); normalMap sampler (rocks; the grass: the ground's close photograph, photoR float4 where it is in, rough.y one over its side, rough.x the photograph's gain, day float3 what the day makes of it); tShadow sampler (the terrain's sun shadow,
 //   R8 in RGBA8) and tsh float4 (uSOrig.xy, uSSpan, uShadowOn); rough float2 (roughness, metalness); gGlobals: the frame-wide
 //   sun, sky light, envLite, fog and exposure (the global slots: SG_GLOBALS 1, CONVENTIONS.md "Global slots")
 // Rock textures are three textures with flipY (the image's bottom row is texel row 0): the core uploads images top row
@@ -61,6 +61,8 @@ material {
         { type : float, name : transl, precision : high },
         { type : float4, name : tsh, precision : high },
         { type : float2, name : rough, precision : high },
+        { type : float4, name : photoR, precision : high },
+        { type : float3, name : day, precision : high },
         ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
@@ -90,16 +92,21 @@ vertex {
         transformed += vec3(sin(W.x * 6.3 + ph), sin(W.x * 7.9 + ph * 1.3) * 0.6, cos(W.x * 5.7 + ph)) * wind * 0.06 * W.y * 4.0;
         /* the hand-off: past uLoCut the impostors draw this tree */
         highp float iDist = distance(ip, cam);
-        highp float cut = W.z * (t2.w > 0.0 ? t2.w : 1.0); /* (as tall as it is: kern/grove.h tallness; 0: the grass) */
-        float fadeT = smoothstep(cut - W.w, cut, iDist);
+        highp float cut = W.z * (t2.w != 0.0 ? abs(t2.w) : 1.0); /* (as tall as it is: kern/grove.h tallness; under 0: the grass, short grass not as far) */
+        bool lawn = t2.y < 0.0; float fadeT = lawn ? 0.0 : smoothstep(cut - W.w, cut, iDist); if (lawn) transformed.y *= 1.0 - smoothstep(cut * 0.5, cut, iDist); /* (it sinks into the ground with distance) */
         float come = t2.y > 0.0 ? smoothstep(t2.y - t2.z, t2.y, iDist) : 2.0;
         if (iDist > cut || come <= 0.0) transformed = vec3(0.0);
         /* the instance matrix: yaw x scale (columns (e0, 0, -e8), (0, e5, 0), (e8, 0, e0)) */
         highp float e0 = t1.x, e8 = t1.y, e5 = t0.w;
         highp vec3 wp = ip + vec3(e0 * transformed.x + e8 * transformed.z, e5 * transformed.y, -e8 * transformed.x + e0 * transformed.z);
+        if (lawn) { highp float s = mod(-t2.y - 1.0, 65536.0), sx = floor(s / 256.0); wp.y += dot(vec2(sx, s - 256.0 * sx) / 85.0 - 1.5, wp.xz - ip.xz); } /* (and lies along its slope) */
         vec3 n = getCustom0().xyz;
         material.vN = vec4(normalize(vec3(e0 * n.x + e8 * n.z, e5 * n.y, -e8 * n.x + e0 * n.z)), come);
         material.vCol = vec4(getCustom1().xyz * vec3(t1.z, t1.w, t2.x), t2.w > 0.0 ? 0.0 : t2.z * sgGlobal(31).x); /* (grass by the race circuit: in its floodlights, kern/woods.h grass) */
+        /* (the grass: the ground's close photograph where it stands, if there is one here (photoR, rough.y: squares_low.mat closeR, closeK; it is in the slot of the stones' normal map), with realGround's own way with its greens) */
+        if (lawn && t2.y > -65600.0) { highp vec2 in2 = min(ip.xz - materialParams.photoR.xy, materialParams.photoR.zw - ip.xz); float much = smoothstep(0.0, 300.0, min(in2.x, in2.y));
+            if (much > 0.0) { vec3 c = textureLod(materialParams_normalMap, wp.xz * materialParams.rough.y, 1.0).rgb; float g = 1.0 - smoothstep(0.08, 0.3, dot(c, vec3(0.3, 0.59, 0.11))); c *= vec3(1.0 + 0.05 * g, 1.0 + 0.02 * g, 1.0 - 0.2 * g) * materialParams.rough.x * 1.8 * (0.92 + 0.16 * fract(ip.x * 7.13 + ip.z * 3.77)); material.vCol.rgb = mix(material.vCol.rgb, c, much); } }
+        if (lawn) material.vCol.rgb *= materialParams.day; /* (as the ground under it takes the day: kern/sheets.h tellGrass) */
         vec3 fT, fI;
         highp vec3 wpF = wp - getUserWorldFromWorldMatrix()[3].xyz;
         fogVertex(wp, cam, -(getViewFromWorldMatrix() * vec4(wpF, 1.0)).z, fT, fI);

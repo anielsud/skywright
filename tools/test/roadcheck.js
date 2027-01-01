@@ -6,7 +6,7 @@ import { carsDrawn, lampsLit, recordsOf } from './node/drawnrecs.mjs';
 
 export const nodeSuite = { files: ['kern/motors.h', 'kern/traffic.h', 'kern/driving.h', 'kern/movers.h', 'src/vehicles.js', 'src/signals.js', 'src/trafficModels.js', 'src/squares.js', 'tools/test/roadcheck.js'] };
 const DIR = (loc) => fileURLToPath(new URL(`../../assets/real/${loc}/squares/t/`, import.meta.url));
-export const cases = () => [{ id: 'nyc traffic safety', loc: 'nyc', world: 'nyc', safety: true, cost: 12 }, { id: 'nyc posts', loc: 'nyc', world: 'nyc', posts: true, cost: 3 }, { id: 'nyc car parks', loc: 'nyc', world: 'nyc', parks: true, cost: 2 }, { id: 'nyc lanes clear', loc: 'nyc', world: 'nyc', lanes: true, cost: 3 }, { id: 'traffic models face forward', models: true, cost: 0.2 }, ...['lauterbrunnen', 'nyc'].filter((loc) => existsSync(DIR(loc))).map((loc) => ({ id: `${loc} tunnel drive`, loc, world: loc, tunnel: true, cost: 6 }))];
+export const cases = () => [{ id: 'nyc traffic safety', loc: 'nyc', world: 'nyc', safety: true, cost: 12 }, { id: 'nyc posts', loc: 'nyc', world: 'nyc', posts: true, cost: 3 }, { id: 'nyc car parks', loc: 'nyc', world: 'nyc', parks: true, cost: 2 }, { id: 'nyc lanes clear', loc: 'nyc', world: 'nyc', lanes: true, cost: 3 }, { id: 'lauterbrunnen lanes clear', loc: 'lauterbrunnen', world: 'lauterbrunnen', lanes: true, cost: 2 }, { id: 'traffic models face forward', models: true, cost: 0.2 }, ...['lauterbrunnen', 'nyc'].filter((loc) => existsSync(DIR(loc))).map((loc) => ({ id: `${loc} tunnel drive`, loc, world: loc, tunnel: true, cost: 6 }))];
 
 // #228: the traffic models face the way they drive. The shipped vehicles.glb, as kern/motors.h turns it:
 // the taxi is the police car's body (same pack), so the two must agree (wheels and lamps where the other has them),
@@ -90,18 +90,20 @@ async function parksCheck(w, settle) {
   return [{ name: 'nyc: the cars in the outer car parks stand on tarmac', ok: Q.length > 100 && all > 5000 && !worst.length, why: `${hard} of ${all} bays; ${worst.join('; ')}` }];
 }
 // #868: nothing stands in a lane, a car's width of it (0.9 m to each side): where two roads part in height, and where a wall or a walk juts out. The eight places the road pipeline's own check (plan/draw/lanes.cpp, every lane of the map) had found by 2026-12-30
-const PARTINGS = [[-4208, 10456], [-6030, -1121], [-11799, -3189], [-1402, 15726], [602, 4418], [10514, 5626], [1382, 156], [3799, 10899]];
-async function lanesCheck(w, settle) {
-  const { read } = await import('./fixtures/ways.js'), S = 400, dir = DIR('nyc'), out = []; let n = 0;
-  for (const [X, Z] of PARTINGS) {
-    const { E } = settle(w, X, Z), r = E.halloc(56) >>> 0, o = E.halloc(40) >>> 0, ray = (...a) => { new Float64Array(E.memory.buffer, r, 7).set(a); return E.squareRay(r, 0, o) ? new Float64Array(E.memory.buffer, o, 1)[0] : -1; }; let worst = 0, at = '';
-    for (let a = Math.floor(X / S) - 1; a <= Math.floor(X / S) + 1; a++) for (let c = Math.floor(Z / S) - 1; c <= Math.floor(Z / S) + 1; c++) { const f = `${dir}${a}_${c}.gz`; if (!existsSync(f)) continue; for (const P of read(readFileSync(f)).lanes) for (let k = 0; k + 1 < P.length; k++) {
+/* (the Jungfrau's: bridges' side walls ran on across side roads, tools/realworld/laneclear.py; there the turns too) */
+const PARTINGS = { nyc: [[-4208, 10456], [-6030, -1121], [-11799, -3189], [-1402, 15726], [602, 4418], [10514, 5626], [1382, 156], [3799, 10899]],
+  lauterbrunnen: [[-3880, 8542], [-4182, 8688], [-4551, 8906], [-5120, 9012], [-7197, 7075], [-969, -5351], [-1163, -628], [-1125, -637], [-1900, -805], [-2959, 6917], [320, -1770], [703, 2115], [1502, -7070]] };
+async function lanesCheck(loc, w, settle) {
+  const { read } = await import('./fixtures/ways.js'), S = 400, dir = DIR(loc), out = []; let n = 0;
+  for (const [X, Z] of PARTINGS[loc]) {
+    const { E } = settle(w, X, Z), r = E.halloc(56) >>> 0, o = E.halloc(40) >>> 0, ray = (...a) => { new Float64Array(E.memory.buffer, r, 7).set(a); if (!E.squareRay(r, 0, o)) return -1; const H = new Float64Array(E.memory.buffer, o, 5); return loc !== 'nyc' && (Math.abs(H[2]) > 0.3 || H[4] < 4) ? -1 : H[0]; /* (upright, and no road or ground) */ }; let worst = 0, at = '';
+    for (let a = Math.floor(X / S) - 1; a <= Math.floor(X / S) + 1; a++) for (let c = Math.floor(Z / S) - 1; c <= Math.floor(Z / S) + 1; c++) { const f = `${dir}${a}_${c}.gz`; if (!existsSync(f)) continue; const R = read(readFileSync(f)); for (const P of loc === 'nyc' ? R.lanes : [...R.lanes, ...R.turns]) for (let k = 0; k + 1 < P.length; k++) {
       const [x, y, z] = P[k], dx = P[k + 1][0] - x, dy = P[k + 1][1] - y, dz = P[k + 1][2] - z, l = Math.hypot(dx, dz); if (l < 0.05) continue;
       for (let s = 0; s < l; s += 0.5) { const t = s / l, px = x + dx * t, py = y + dy * t, pz = z + dz * t; if (Math.hypot(px - X, pz - Z) > 25) continue; n++;
-        for (const u of [-0.9, -0.45, 0, 0.45, 0.9]) { const qx = px - dz / l * u, qz = pz + dx / l * u, d = ray(qx, py + 1.9, qz, 0, -1, 0, 1.55), g = ray(qx, py + 0.6, qz, dx / l, 0, dz / l, 0.6), h = Math.max(d < 0 ? 0 : 1.9 - d, g < 0 ? 0 : 0.6); if (h > worst) { worst = h; at = `${qx.toFixed(1)}, ${qz.toFixed(1)}`; } } } } }
+        for (const u of [-0.9, -0.45, 0, 0.45, 0.9]) { const qx = px - dz / l * u, qz = pz + dx / l * u, d = loc === 'nyc' ? ray(qx, py + 1.9, qz, 0, -1, 0, 1.55) : -1 /* (the Jungfrau's old layout has roads that lie on one another at some of these, and ramps between them: another fault) */, g = ray(qx, py + 0.6, qz, dx / l, 0, dz / l, 0.6), h = Math.max(d < 0 ? 0 : 1.9 - d, g < 0 ? 0 : 0.6); if (h > worst) { worst = h; at = `${qx.toFixed(1)}, ${qz.toFixed(1)}`; } } } } }
     E.hfree?.(r); E.hfree?.(o); if (worst > 0) out.push(`${worst.toFixed(2)} m up at ${at}`);
   }
-  return [{ name: 'nyc: nothing stands in a lane where two roads part', ok: n > 500 && !out.length, why: `${out.length} of ${PARTINGS.length} places, ${n} points: ${out.join('; ')}` }];
+  return [{ name: `${loc}: nothing stands in a lane where two roads part`, ok: n > 500 && !out.length, why: `${out.length} of ${PARTINGS[loc].length} places, ${n} points: ${out.join('; ')}` }];
 }
 
 const lengthOf = (P, i, j) => { let s = 0; for (; i < j; i++) s += Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][2] - P[i][2]); return s; };
@@ -140,7 +142,7 @@ export async function runCase(c, ctx) {
     const alive = ac.parts.filter((q) => q.alive).length;
     return [{ name, ok: (inTube > 300 || (out && inTube > 60)) && roofed > inTube * 0.6 && off < 5 && above < 2.5 && alive === ac.parts.length, why: `${best.m.toFixed()} m of tunnel, ${inTube} steps in it, ${roofed} under its roof${out ? ', and out at its far end' : ''}, at most ${above.toFixed(2)} m over its floor, ${alive}/${ac.parts.length} parts, ${off.toFixed(1)} m off the line` }, ...more];
   }
-  if (c.lanes) return lanesCheck(w, settle);
+  if (c.lanes) return lanesCheck(c.loc, w, settle);
   if (c.parks) return parksCheck(w, settle);
   if (c.posts) { const o = await postsCheck(w, settle); return [{ name: `${c.loc}: traffic light poles stand off the roads`, ok: o.n > 50 && o.on <= 0.01 * o.n, why: `${o.on} of ${o.n} on a carriageway (at most 1%)${o.ex.length ? ', e.g. ' + o.ex.join(' ') : ''}` }]; }
   const o = await safetyCheck(w, settle, 0), more = [await safetyCheck(w, settle, 15), await safetyCheck(w, settle, 31)] /* (a third of the lights' round of 46 s on, and two) */, lamps = o.groups / Math.max(1, o.samples);
