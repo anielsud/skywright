@@ -291,12 +291,12 @@ def main():
     heads, faces, corners, tops, yards, sizes = [], [], [], [], [], Counter(); nf = filled = trimmed = 0
     W.update(F=F, P=P, of=of, tree=tree, wet=wet, wtree=wtree); js = sorted(of); got = dict(zip(js, many(made, js))); none.update(q for q in got.values() if isinstance(q, str)); got = {j: q for j, q in got.items() if not isinstance(q, str)}
     used = [F[k] for j in got for k in of[j]]; like = [(q[4], q[5], P[j].area, B[I[j]][0], e - q[6], k) for j, q in got.items() for e, k in [manner(q[0])] if k < 1.6 and 1.8 < e - q[6] < 16]; box = PL['hi']
-    W.update(B=[B[i] for i in I], used=used, utree=STRtree(used), like=np.array(like), hi=PT.B.read_heights(f'{ROOT}/assets/real/{id_}/hi.bin.gz', PL['hiN']), box=box); rest = [j for j in range(len(P)) if j not in got and B[I[j]][0] != 3 and P[j].area >= 6]; surveyed, gone = len(got), 0
+    W.update(B=[B[i] for i in I], used=used, utree=STRtree(used), like=np.array(like), hi=PT.B.read_heights(f'{ROOT}/assets/real/{id_}/hi.bin.gz', PL['hiN']), box=box); rest = [j for j in range(len(P)) if j not in got and B[I[j]][0] != 3 and P[j].area >= 6]; surveyed, under = len(got), 0
     for j, q in zip(rest, many(likely, rest)):
-        if q == 'on ground others take up': gone += 1; got[j] = None
+        if q == 'on ground others take up': under += 1; got[j] = None
         elif isinstance(q, str): none[q] += 1
         else: got[j] = q
-    print(surveyed, 'as surveyed,', len(got) - surveyed - gone, 'worked out from their outlines,', gone, 'on ground others take up')
+    print(surveyed, 'as surveyed,', len(got) - surveyed - under, 'worked out from their outlines,', under, 'on ground others take up')
     yard = [j for j, q in got.items() if q and q[7] is not None]
     with ThreadPoolExecutor(8) as ex: off = {j for j, a in zip(yard, ex.map(lambda j: wetted(PL, got[j][7]), yard)) if a}
     lawn = apart({j: got[j][7] for j in yard if j not in off}, P); print(len(yard) - len(off) - len(lawn), 'gardens had no room beside their neighbours\''); print(len(off), 'gardens of', len(yard), 'would stand in water: none there')
