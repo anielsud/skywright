@@ -18,7 +18,9 @@ export async function runCase({ id }) {
       if (mid > p.y - 0.05) (HARD.has(S.kind(p.x, p.z)) ? wet : land).push(at); if (h(-p.hw - 6) < p.y - 0.1 && h(p.hw + 6) < p.y - 0.1) over.push(at);
     }
   }
+  // a river at the lakes' own level (rivers.py LAKE, #1070): there the lakes' water is over its bed, on its middle and 8 m to either side, but under a bridge. Was the photograph's blue on dry ground
+  const A = [[-1306, -1395], [-1464, -1140], [-1565, -967], [-1659, -791], [-1754, -615], [-1792, -319], [-1853, -131], [-1957, 40], [-2011, 124], [-2177, 374], [-2247, 560], [-2274, 656], [-2053, 1038], [-1955, 1312], [-2007, 1497], [-1682, 2232]], dry = []; for (const [x, z] of A) { settle(w, x, z); for (const o of [-8, 0, 8]) if (w.groundAt(x + o, z).type !== 'water') dry.push(`${x + o} ${z}`); }
   const few = (A, of = n) => `${A.length} of ${of} points${A.length ? `: ${A.slice(0, 6).join('; ')}` : ''}`;
-  return [{ name: `${id}: a river's water stands over its bed (all but one point in a hundred)`, ok: n > 5000 && land.length < n / 100, why: few(land) }, { name: `${id}: and under the land beside it`, ok: over.length < n / 200, why: few(over) },
+  return [{ name: `${id}: the Aare is water from lake to lake`, ok: !dry.length, why: few(dry, A.length * 3) }, { name: `${id}: a river's water stands over its bed (all but one point in a hundred)`, ok: n > 5000 && land.length < n / 100, why: few(land) }, { name: `${id}: and under the land beside it`, ok: over.length < n / 200, why: few(over) },
     { name: `${id}: it runs over no road`, ok: !wet.length, why: few(wet) }, { name: `${id}: nor uphill, but in a gorge`, ok: uphill.length < n / 50, why: few(uphill) }, { name: `${id}: no stream lies on a road`, ok: roads.length < N.length / 200, why: few(roads, N.length) }];
 }
