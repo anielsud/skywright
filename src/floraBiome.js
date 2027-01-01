@@ -10,6 +10,8 @@ export const REG = {
   juniper: [1024, 1536, 512, 512], white: [1984, 1984, 64, 64],
   // whole branches, a leaf as large as it is (tools/flora/boughs.py, #1013)
   locust: [0, 2048, 512, 448], lobed: [512, 2048, 512, 512], oval: [1024, 2048, 512, 512], oak: [1536, 2048, 512, 512],
+  rind: [1536, 1536, 448, 448], // (1 m of bark, grey: boughs.py)
+  locustTwig: [1024, 2560, 256, 512], lobedTwig: [1280, 2560, 256, 512], ovalTwig: [1536, 2560, 256, 512], oakTwig: [1792, 2560, 256, 512], // (two a kind, one above the other)
   meadow: [0, 2560, 1024, 512], // (tools/flora/turf.py)
 };
 // [u0, v0, u1, v1]; the texture is not flipped, so v0 is the top row of the region

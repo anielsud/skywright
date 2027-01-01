@@ -16,7 +16,7 @@ mediump vec3 leafLight(mediump vec3 albedo, mediump vec3 N, mediump vec3 V, medi
     mediump vec3 sky = K * mix(gnd, eSky, clamp(N.y * 0.5 + 0.5, 0.0, 1.0)), hemi = amb + mix(hg, hs, 0.5 * dot(N, hd) + 0.5);
     shade = hemi * (0.31831 * albedo) + sky * (albedo * 0.9838 + 0.0162);
     mediump float nh = lit + nv, vh = sqrt(clamp(0.5 + 0.5 * lv, 0.0, 1.0)), d = 1.0 - 0.47 * min(nh * nh / max(2.002 + 2.0 * lv, 0.002), 1.0);
-    mediump float shine = 0.1064 * (0.04 + 0.96 * exp2((-5.55473 * vh - 6.98316) * vh)) * lit / (d * d * max(nh, 0.02));
+    mediump float shine = 0.1064 * (0.04 + 0.96 * exp2((-5.55473 * vh - 6.98316) * vh)) * lit / (d * d * max(nh, 0.02)) * clamp(1.4 + 1.4 * lv, 0.0, 1.0); /* (none against the sun: what is seen there is the leaf's far side, and it came out white) */
     /* light through thin leaves, strongest looking towards the sun */
     mediump float back = clamp(-lv, 0.0, 1.0), thru = transl * (back * back * back * 1.2 + clamp(-nl, 0.0, 1.0) * 0.3);
     return shade + sunC * (albedo * (lit * 0.31831 + thru * vec3(0.9, 1.0, 0.45)) + shine);

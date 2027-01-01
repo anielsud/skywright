@@ -10,7 +10,7 @@
 #include "pen.h"
 namespace grove {
 using game::Row; using game::MOST; using woods::CELL;
-static const double MID_D = 700, NEAR_PAD = 150, NEAR_MOVE = 75, SMALL_FAR = 2500, STREET_SEEN = 800, AHEAD_M = CELL * 0.7072 + 150, STREET_NEAR = STREET_SEEN + AHEAD_M, BIG_FAR = 3000; static const float CLEAR = 1e30f; static const double SMALL_CUT = 0.55, MID_BAND = 0.2, LEAST = 0.6, MOST_K = 1.6; // (MID_BAND: the change to the middle model, of its distance)
+static const double MID_D = 700, NEAR_PAD = 150, NEAR_MOVE = 75, SMALL_FAR = 2500, STREET_SEEN = 800, AHEAD_M = CELL * 0.7072 + 150, STREET_NEAR = STREET_SEEN + AHEAD_M, BIG_FAR = 3000; static const float CLEAR = 1e30f; static const double SMALL_CUT = 0.55, MID_BAND = 0.2, TWIG_BAND = 0.12, TWIG_STEP = 4, LEAST = 0.6, MOST_K = 1.6; // (MID_BAND: the change to the middle model, of its distance)
 // a tree is its picture from where it is about as big on the screen as any other then: of the models' reach, the place's usual tree all of it, a taller one more, up to MOST_K, a lower one less, down to LEAST; a small thing SMALL_CUT
 // (by its bounding ball; octimp_low.mat works out the same, #878). The usual one (usual()): the mean of the place's kinds, each by how much of the picture it covers, so that all of them together cost as much as with one distance for every tree
 
@@ -30,7 +30,8 @@ static inline double boxGap(const float* b, double x, double y, double z) { retu
 static inline int fdiv(int a, int b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
 
 struct Grove {
-  i32 N, nLook, most, per, frame, sort, dirt, nearDirty, standDirty, standAt, near0, si, sj, sw; u64 mids; double mid, swap, lo, near, cut, nx, ny, nz, sx, sy, sz, cx, cy, cz, full, end, base, cand, usual; i32 top; // (full, end: every tree is there within full m, none past end; base, cand: a far cell's candidates, all of them, top: the level that has them all, flora.h; full 0: two levels, no distances of their own)
+  i32 N, nLook, most, per, frame, sort, dirt, nearDirty, standDirty, standAt, near0, si, sj, sw; u64 mids, twigs; double by, tx, ty, tz, mid, swap, lo, near, cut, nx, ny, nz, sx, sy, sz, cx, cy, cz, full, end, base, cand, usual; i32 top; // (full, end: every tree is there within full m, none past end; base, cand: a far cell's candidates, all of them, top: the level that has them all, flora.h; full 0: two levels, no distances of their own)
+  // (twigs: which have a form for right by the camera, every twig a shape of its own, by: within how far (m, 0: not at this quality), tx, ty, tz: where the camera was when they were last looked for)
   // (mids: which variants have a middle model, mid: from how far, swap: as it is now; most: models at once, 0 no limit; per: cells a tile's side, 0 no tiles; sort: the queue isn't in order; dirt: a chunk may want making; cut: how far the models reach now; si, sj, sw: the street trees' table)
   Look* look; Cell* C; u8* street; Row<i32> live, front, out, gone, freeL; Row<Q> q; i32 head; Row<Land> land; i32 tiles[TN * TN]; Lump small[L1 * L1], big[L2 * L2];
 
@@ -67,7 +68,7 @@ struct Grove {
   void queue(Cell& c) { if (c.queued || c.job) return; c.queued = 1; q.push({c.dist, (i32)(&c - C)}); sort = 1; }
   void changed(Cell& c) {
     c.shown = 0; const int ki = fdiv(c.ci, CH), kj = fdiv(c.cj, CH); Lump& B = lumpAt(fdiv(ki, BIG), fdiv(kj, BIG), true); Lump& L = B.big ? B : lumpAt(ki, kj, false); dirty(L); L.news++;
-    if (off(c, sx, sz) < MID_D + NEAR_PAD + CELL) standDirty = 1; if (c.dist < lo * MOST_K + 400) nearDirty = 1;
+    if (off(c, sx, sz) < MID_D + NEAR_PAD + CELL) standDirty = 1; if (c.dist < lo * MOST_K + 400) nearDirty = 3;
   }
   void drop(Cell& c) { idle(c); if (c.d) { hfree(c.d); c.d = 0; changed(c); } leaveTile(c.tile); const int e = live.p[--live.n]; live.p[c.at] = e; C[e].at = c.at; c.on = c.queued = 0; c.tile = 0; }
   bool trees(int i, int j) const { return street && i >= si && j >= sj && i - si < sw && j - sj < sw && street[(i - si) * sw + j - sj]; } // (a cell with street trees)
@@ -106,11 +107,11 @@ struct Grove {
     idle(c); hfree(c.d); c.d = (float*)halloc(n * STRIDE * 4); memcpy(c.d, D, n * STRIDE * 4); c.n = n; c.nBase = nBase; c.nRest = nRest; c.dense = dense; c.had = only; c.reseat = c.no = 0; stand(c, t); changed(c); if (!job) c.regen = 0; else if (c.regen) queue(c); if (c.want > dense) queue(c); /* (nearer since it was asked for: what there is of it now, the rest to come) */ return 1;
   }
   void redo(double x0, double z0, double x1, double z1) { for (int k = 0; k < live.n; k++) { Cell& c = C[live.p[k]]; const double x = c.ci * CELL, z = c.cj * CELL; if ((c.d || c.job) && x < x1 && x + CELL > x0 && z < z1 && z + CELL > z0) { c.regen = 1; queue(c); } } } // (made again, the old ones drawn till then)
-  void clear() { while (live.n) drop(C[live.p[live.n - 1]]); front.n = q.n = head = 0; nearDirty = standDirty = 1; }
+  void clear() { while (live.n) drop(C[live.p[live.n - 1]]); front.n = q.n = head = 0; nearDirty = 3; standDirty = 1; }
 
   int left(double d) const { int n = 0; for (int k = 0; k < live.n; k++) { const Cell& c = C[live.p[k]]; n += (c.queued || c.job) && c.dist < d; } return n; }
   // everything drawn again, by a new flight's renderer
-  void fresh() { nearDirty = standDirty = dirt = 1; near0 = standAt = 0; nx = 1e9; gone.n = 0; for (int k = 0; k < L1 * L1 + L2 * L2; k++) { Lump& L = lumpNo(k); if (!L.used) continue; L.on = 0; L.built = -99; Lump* B = k < L1 * L1 ? has(fdiv(L.ki, BIG), fdiv(L.kj, BIG), true) : &L; const bool one = B && B->big; L.dirty = one == (k >= L1 * L1); L.leave = 0; } }
+  void fresh() { nearDirty = 3; standDirty = dirt = 1; near0 = standAt = 0; nx = 1e9; gone.n = 0; for (int k = 0; k < L1 * L1 + L2 * L2; k++) { Lump& L = lumpNo(k); if (!L.used) continue; L.on = 0; L.built = -99; Lump* B = k < L1 * L1 ? has(fdiv(L.ki, BIG), fdiv(L.kj, BIG), true) : &L; const bool one = B && B->big; L.dirty = one == (k >= L1 * L1); L.leave = 0; } }
 
   // ---- the chunks
   Lump* has(int i, int j, bool b) { Lump& L = b ? big[(i & (L2 - 1)) * L2 + (j & (L2 - 1))] : small[(i & (L1 - 1)) * L1 + (j & (L1 - 1))]; return L.used && L.ki == i && L.kj == j ? &L : 0; }
@@ -178,9 +179,21 @@ struct Grove {
   static double sq2(double a) { return a * a; }
   static int wedge(double x, double z) { const int w = (int)((jatan2(z, x) / 3.141592653589793 + 1) * 8); return w > 15 ? 15 : w; } // (which of 16 round the camera)
   // (in blocks of 16, by which way they are: the renderer draws those in view and leaves out the trees behind the camera)
+  // a tree as the renderer has it: where, how large, turned, its own shade
+  static void written(const float* p, float* o) { const double yw = p[5], z = p[3], tq = yw * 7.31 - fl(yw * 7.31), tw = yw * 3.17 - fl(yw * 3.17) - 0.5, tn = 0.82 + 0.36 * tq; // (a brightness and a slight warm or cool shift of its own: the pictures' too)
+    o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o[3] = p[3]; o[4] = fcos(yw) * z; o[5] = fsin(yw) * z; o[6] = tn * (1 + tw * 0.22); o[7] = tn; o[8] = tn * (1 - tw * 0.22); o[9] = 0; o[10] = 0; o[11] = 1; }
+  // the trees right by the camera, whose twigs are shapes: a set a variant, each tree a block of its own; -1: as they are
+  int closest(Vec<Draw>& V) {
+    if (!(by > 0) || !twigs) return -1; if (!(nearDirty & 2) && sq2(cx - tx) + sq2(cy - ty) + sq2(cz - tz) < sq2(TWIG_STEP)) return -1; nearDirty &= ~2; tx = cx; ty = cy; tz = cz; const double r = by + TWIG_STEP; Vec<Tree> L;
+    for (int i = (int)fl((cx - r) / CELL); i <= (int)fl((cx + r) / CELL); i++) for (int j = (int)fl((cz - r) / CELL); j <= (int)fl((cz + r) / CELL); j++) if (const Cell* c = cellAt(i, j)) if (c->d) for (const float *p = c->d, *e = p + count(*c) * STRIDE; p < e; p += STRIDE) { const u32 v = (u32)p[4]; const double d = sq2(p[0] - cx) + sq2(p[1] - cy) + sq2(p[2] - cz); if (twigs >> v & 1 && d < r * r) L.push({(u64)v << 36 | (u32)(d * 64), p}); }
+    msort(L.p, L.n, [](const Tree& a, const Tree& b) { return a.key < b.key; }); float* rec = anew<float>(L.n * 12 + 1); Block* blk = anew<Block>(L.n + 1); int at = 0;
+    for (int v = 0; v < nLook; v++) if (twigs >> v & 1) { Draw D = {}; D.a = v; D.b = 3; D.rec = rec + at * 12; D.blk = blk + at; empty(D.box); Block all; all.clear(0); const Look& l = look[v];
+      for (; at < L.n && (int)(L[at].key >> 36) == v; at++, D.n++, D.nb++) { const float* p = L[at].t; written(p, rec + at * 12); const float R = l.bR * p[3] * 1.2f + 2, my = p[1] + l.bY * p[3]; blk[at].clear(D.n); blk[at].take(p[0], my, p[2], R); all.take(p[0], my, p[2], R); } if (D.n) memcpy(D.box, all.b, 24); V.push(D); }
+    return V.n;
+  }
   // V: a set for each variant and detail (0 the plain model, 1 the detailed one within `near`), then the middle ones (2: past `swap`, a variant that has one), empty ones too; -1: as they are. top: how far they'd reach
   int models(Vec<Draw>& V, double top) {
-    const double step = most ? 45 : 20, mx = cx - nx, my = cy - ny, mz = cz - nz; if (!nearDirty && mx * mx + my * my + mz * mz < step * step) return -1; nearDirty = 0; nx = cx; ny = cy; nz = cz; if (most) reach(top); else cut = top;
+    const double step = most ? 45 : 20, mx = cx - nx, my = cy - ny, mz = cz - nz; if (!(nearDirty & 1) && mx * mx + my * my + mz * mz < step * step) return -1; nearDirty &= ~1; nx = cx; ny = cy; nz = cz; if (most) reach(top); else cut = top;
     swap = mid && mids ? lo2(mid, cut * 0.45) : 0; const double r = cut * MOST_K + step + 15, n1 = lo2(near, swap ? swap : cut * 0.7), n2 = n1 * n1, band = swap * MID_BAND, full2 = sq2(swap + step), mid2 = sq2(hi(0, swap - band - step)); Vec<Tree> L; // (over the change both are there, each its share of the dots: veg_low.mat)
     for (int i = (int)fl((cx - r) / CELL); i <= (int)fl((cx + r) / CELL); i++) for (int j = (int)fl((cz - r) / CELL); j <= (int)fl((cz + r) / CELL); j++) if (const Cell* c = cellAt(i, j)) if (c->d) for (const float *p = c->d, *e = p + count(*c) * STRIDE; p < e; p += STRIDE) {
       const double x = p[0] - cx, y = p[1] - cy, z = p[2] - cz, d = x * x + y * y + z * z; const u32 v = (u32)p[4]; if (d > sq2(cut * tallness(look[v], p[3]) + step + 15)) continue; const u64 rest = (u64)wedge(x, z) << 32 | (u32)(d * 64); const bool two = swap && mids >> v & 1;
@@ -188,8 +201,8 @@ struct Grove {
     msort(L.p, L.n, [](const Tree& a, const Tree& b) { return a.key < b.key; }); float* rec = anew<float>(L.n * 12); Block* blk = anew<Block>(L.n + 1);
     for (int s = 0, at = 0; s < nLook * 3; s++) { const bool far = s >= nLook * 2; const int v0 = far ? s - nLook * 2 : s >> 1;
       Draw D = {}; D.a = v0; D.b = far ? 2 : s & 1; D.rec = rec + at * 12; D.blk = blk; const Look& l = look[v0]; empty(D.box); Block all, b; all.clear(0); b.n = 0; int w = -1; const float up = 1.2f;
-      for (; at < L.n && (int)(L[at].key >> 36) == s; at++) { if (D.n >= MOST) continue; const float* p = L[at].t; float* o = rec + at * 12; const double yw = p[5], z = p[3], tq = yw * 7.31 - fl(yw * 7.31), tw = yw * 3.17 - fl(yw * 3.17) - 0.5, tn = 0.82 + 0.36 * tq; // (a brightness and a slight warm or cool shift of its own: the pictures' too)
-        o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; o[3] = p[3]; o[4] = fcos(yw) * z; o[5] = fsin(yw) * z; o[6] = tn * (1 + tw * 0.22); o[7] = tn; o[8] = tn * (1 - tw * 0.22); o[9] = far ? (float)swap : 0; o[10] = (float)band; o[11] = !far && swap && mids >> v0 & 1 ? 1 : (float)tallness(l, p[3]);
+      const bool twiggy = (s & 1) && !far && by > 0 && twigs >> v0 & 1; /* (within `by` its twigs take over) */
+      for (; at < L.n && (int)(L[at].key >> 36) == s; at++) { if (D.n >= MOST) continue; const float* p = L[at].t; float* o = rec + at * 12; const double z = p[3]; written(p, o); o[9] = far ? (float)swap : twiggy ? (float)by : 0; o[10] = (float)(twiggy ? by * TWIG_BAND : band); o[11] = !far && swap && mids >> v0 & 1 ? 1 : (float)tallness(l, p[3]);
         const float R = l.bR * p[3] * up + 2, my2 = p[1] + l.bY * p[3]; all.take(p[0], my2, p[2], R); { const int v = (int)(L[at].key >> 32 & 15); if (!b.n || v != w || b.n >= 16) { if (b.n) blk[D.nb++] = b; b.clear(D.n); w = v; } b.take(p[0], my2, p[2], R); } D.n++; }
       if (b.n) blk[D.nb++] = b; blk += D.nb; if (D.n) memcpy(D.box, all.b, 24); V.push(D);
     }
@@ -247,7 +260,7 @@ typedef Grove G;
 template <class T> static T* fresh() { T* p = (T*)halloc(sizeof(T)); memset(p, 0, sizeof(T)); return p; }
 // n: cells a side of the table, variants, most models, cells a tile's side; L: the variants
 EX(grNew) G* grNew(const i32* n, const Look* L, double lo, double near) { G* g = fresh<G>(); g->N = n[0]; g->nLook = n[1]; g->most = n[2]; g->per = n[3]; g->lo = g->cut = lo; g->near = near; g->nx = 1e9; g->top = 1; g->C = (Cell*)halloc(g->N * g->N * sizeof(Cell)); memset(g->C, 0, g->N * g->N * sizeof(Cell)); g->look = (Look*)halloc(g->nLook * sizeof(Look)); memcpy(g->look, L, g->nLook * sizeof(Look)); g->usual = Grove::usualOf(L, g->nLook); return g; }
-EX(grMid) void grMid(G* g, double mid) { g->mid = mid; g->nearDirty = 1; } // (from how far the middle models are drawn)
+EX(grMid) void grMid(G* g, double mid) { g->mid = mid; g->nearDirty = 3; } // (from how far the middle models are drawn)
 EX(grFree) void grFree(G* g) { g->clear(); for (int k = 0; k < g->land.n; k++) hfree(g->land.p[k].H); void* all[] = {g->C, g->look, g->street, g->live.p, g->front.p, g->out.p, g->gone.p, g->freeL.p, g->q.p, g->land.p, g}; for (void* p : all) hfree(p); }
 EX(grStreet) void grStreet(G* g, const u8* at, int i0, int j0, int w) { hfree(g->street); g->street = (u8*)halloc(w * w); memcpy(g->street, at, w * w); g->si = i0; g->sj = j0; g->sw = w; }
 EX(grTile) void grTile(G* g, int i, int j, double x0, double z0, double st, int segs, int n, const float* H) { g->tileIs(i, j, x0, z0, st, segs, n, H); }

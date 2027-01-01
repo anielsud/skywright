@@ -5,7 +5,7 @@
 A bough lies along x: it leaves its limb at the left, its tip is at the right. SCALE is how many metres the picture is long, so a leaf comes out as large as it is
 (tools/models/plants.mjs hangs them at that size). Everything else in the atlas is left as it is: build_atlas.py makes that. The rectangles are src/floraBiome.js REG's.
 """
-import io, math, os, subprocess, sys
+import io, json, math, os, subprocess, sys
 import turf  # (beside this file)
 import numpy as np
 from PIL import Image, ImageDraw
@@ -15,6 +15,9 @@ from build_atlas import dilate_rgb
 OUT = 'assets/flora'
 REG = {'locust': (0, 2048, 512, 448), 'lobed': (512, 2048, 512, 512), 'oval': (1024, 2048, 512, 512), 'oak': (1536, 2048, 512, 512)}
 W, H = 2048, 3072
+TWIGS = {'locust': (1024, 2560), 'lobed': (1280, 2560), 'oval': (1536, 2560), 'oak': (1792, 2560)}  # (two a kind, one above the other, each 256 px and TWIG m: what stands by the camera is made of these, tools/models/plants.mjs twigs)
+TWIG, EACH = .5, 15  # (m a side; how many to a bough)
+RIND = (1536, 1536)  # (448 px square: 1 m of bark)
 SS = 4  # (painted this much larger, then made small)
 
 
@@ -55,7 +58,11 @@ def locust(w, h, metres, seed=3):
     for (p, a, l, z) in leaves[:len(leaves) // 3]: frond(s, p, a, l, .34 + .5 * z)
     for a, b, r0, r1 in wood: s.wood(a, b, r0, r1, (74, 62, 48))
     for (p, a, l, z) in leaves[len(leaves) // 3:]: frond(s, p, a, l, .42 + .85 * z)
+    TUFTS['locust'] = (metres, s.H, [(p, a, float(t)) for (p, a, _), t in zip(twigs, np.linspace(.2, .9, len(twigs)) )], wood)
     return s.im.resize((w, h), Image.LANCZOS)
+
+
+TUFTS = {}  # (a kind's picture: its length and height in m, its tufts: where, which way, how light; its wood)
 
 
 def frond(s, p, a, l, light):
@@ -99,11 +106,54 @@ def broad(w, h, metres, seed, shape, size, base, many, twigs_=8):
     for z, (p, a) in order[:half]: tuft(z, p, a)
     for a, b, r0, r1 in wood: s.wood(a, b, r0, r1, (82, 70, 56))
     for z, (p, a) in order[half:]: tuft(z, p, a)
+    TUFTS[shape, size] = (metres, s.H, [(p, a, z) for z, (p, a) in order], wood)
     return s.im.resize((w, h), Image.LANCZOS)
 
 
 SCALE = {'locust': 2.7, 'lobed': 2.6, 'oval': 2.2, 'oak': 2.4}
 MADE = {'locust': locust, 'lobed': lambda w, h, m: broad(w, h, m, 11, 'lobed', .16, (104, 138, 52), 6), 'oval': lambda w, h, m: broad(w, h, m, 12, 'oval', .105, (100, 136, 54), 8), 'oak': lambda w, h, m: broad(w, h, m, 13, 'oak', .145, (96, 130, 50), 7)}
+
+
+def twig(kind, seed):
+    """One leafy twig, leaves and all at true size, from the lower left corner to the upper right: its model is folded along it"""
+    s = Paint(256, 256, TWIG, seed); R = s.R; far = .6 if kind == 'locust' else .7; at = lambda t, e: (TWIG * (.05 + t * far) - e * .7071, TWIG * (t * far - .45) + e * .7071); up = math.pi / 4; L = []
+    if kind == 'locust':
+        for a, b in zip(np.linspace(0, .8, 9), np.linspace(.1, .9, 9)): s.wood(at(a, 0), at(b, 0), .0035, .003, (84, 76, 52))
+        for t, side in [(.16, 1), (.24, -1), (.38, 1), (.47, -1), (.6, 1), (.68, -1), (.82, 1), (.84, -1), (.86, 0)]: frond(s, at(t, 0), up + side * R.uniform(.75, 1.15), R.uniform(.17, .215) * (1 - .15 * t), .45 + .5 * R.random())
+    else:
+        size, base, n = {'lobed': (.15, (104, 138, 52), 10), 'oval': (.1, (100, 136, 54), 15), 'oak': (.135, (96, 130, 50), 12)}[kind]
+        for a, b in zip(np.linspace(0, .7, 8), np.linspace(.1, .8, 8)): s.wood(at(a, .008 * math.sin(a * 9)), at(b, .008 * math.sin(b * 9)), .004 * (1.2 - a), .004 * (1.2 - b), (92, 80, 60))
+        for k in range(n):
+            t = .12 + .68 * (k + .5) / n; side = 1 if k % 2 else -1; a = up + side * R.uniform(.55, 1.25) * (1 - .45 * t); stalk = size * R.uniform(.18, .42); p = at(t, 0); q = np.add(p, (math.cos(a) * stalk, math.sin(a) * stalk)); L.append((R.random(), p, q, a))
+        L.append((.9, at(.78, 0), at(.84, 0), up)); L.sort(key=lambda q: q[0])
+        for z, p, q, a in L: s.wood(p, q, .0017, .0014, (118, 128, 62)); blade(s, q, a + R.uniform(-.25, .25), size * R.uniform(.78, 1.1), kind, np.asarray(base) * (.5 + .36 * z) * np.array([R.uniform(.9, 1.16), 1, R.uniform(.78, 1.1)]), R.uniform(.6, 1))
+    return s.im.resize((256, 256), Image.LANCZOS)
+
+
+def pieces(wood):
+    """the painted wood in fewer, longer pieces: the stem in three, each side twig in one"""
+    runs = []
+    for a, b, r0, r1 in wood:
+        if runs and np.allclose(runs[-1][-1][1], a): runs[-1].append((a, b, r0, r1))
+        else: runs.append([(a, b, r0, r1)])
+    return [(c[0][0], c[-1][1], c[0][2], c[-1][3]) for n, run in enumerate(runs) for c in ([run[k:k + 3] for k in range(0, len(run), 3)] if n == 0 else [run])]
+
+
+def layout():
+    """where a bough's twigs are, for its model: [along, across (shares of its length and width), which way, how light], and its side twigs' wood -> tools/flora/twigs.json"""
+    out = {}
+    for k, (metres, H, tufts, wood) in TUFTS.items():
+        k = k if isinstance(k, str) else k[0]; P = np.array([t[0] for t in tufts]); got = [int(np.argmax(P[:, 0]))]
+        while len(got) < min(EACH, len(P)): got.append(int(np.argmax(np.min(np.hypot(*(P[:, None] - P[None, got]).transpose(2, 0, 1)), axis=1))))
+        r4 = lambda *v: [round(float(x), 3) for x in v]; flat = lambda p: (p[0] / metres, -p[1] / H)
+        out[k] = {'twigs': [r4(*flat(tufts[g][0]), -tufts[g][1], tufts[g][2]) for g in got], 'wood': [r4(*flat(a), *flat(b), r0, r1) for a, b, r0, r1 in pieces(wood)]}
+    json.dump(out, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'twigs.json'), 'w'), separators=(',', ':'))
+
+
+def rind(size=448):
+    """Bark with its grain, from a photograph of 1 m of it (Poly Haven bark_brown_02, CC0: its colour by its hollows' shade), made grey and mid-bright: a tree's own colour is its model's. Goes on over its edges"""
+    at = os.path.expanduser('~/.cache/skywright-real/polyhaven/t/bark_brown_02_'); d, ao = (np.asarray(Image.open(at + n + '.jpg').convert('RGB').resize((size, size), Image.LANCZOS), float) / 255 for n in ('Diffuse', 'AO')); c = d ** 2.2 * ao.mean(2, keepdims=True) ** 1.5
+    g = c.mean(2, keepdims=True); c = g * .6 + c * .4; c *= .2 / c.mean((0, 1)).mean(); c = .2 * (np.maximum(c, 1e-4) / .2) ** 1.15; c *= .2 / c.mean(); return Image.fromarray((np.clip(c, 0, 1) ** (1 / 2.2) * 255 + .5).astype(np.uint8)).convert('RGBA')
 
 
 def tall(im, k): t = Image.new('RGBA', (W // k, H // k), (0, 0, 0, 0)); t.paste(im, (0, 0)); return t
@@ -115,6 +165,9 @@ def main():
     for n, (k, (x, y, w, h)) in enumerate(REG.items()):
         im = MADE[k](w, h, SCALE[k]); a = np.asarray(im).copy(); print(k, 'covers', round(float((a[..., 3] > 127).mean()), 2)); at.paste(dilate_rgb(im), (x, y)); q = im.resize((w // 2, h // 2), Image.LANCZOS); small.paste(dilate_rgb(q), (x // 2, y // 2))
         sheet.alpha_composite(im.resize((w, h)), (x, y - 2048))
+    layout(); im = rind(); at.paste(im, RIND); small.paste(im.resize((224, 224), Image.LANCZOS), (RIND[0] // 2, RIND[1] // 2)); sheet.alpha_composite(im, (0, 512))
+    for k, (x, y) in TWIGS.items():
+        for n in (0, 1): im = twig(k, 31 + n); at.paste(dilate_rgb(im), (x, y + 256 * n)); small.paste(dilate_rgb(im.resize((128, 128), Image.LANCZOS)), (x // 2, (y + 256 * n) // 2)); sheet.alpha_composite(im, (x, y - 2048 + 256 * n))
     for k, im in turf.pictures().items(): x, y, w, h = turf.REG[k]; im = Image.fromarray((im * 255 + .5).astype(np.uint8)); at.paste(im, (x, y)); small.paste(dilate_rgb(im.resize((w // 2, h // 2), Image.LANCZOS)), (x // 2, y // 2))  # (grass, flowers, ferns)
     if '--look' in sys.argv: sheet.convert('RGB').save(sys.argv[sys.argv.index('--look') + 1])
     for size, im in ((2048, at), (1024, small)):
