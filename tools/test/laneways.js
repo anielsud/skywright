@@ -31,6 +31,7 @@ export async function runCase(c) {
       ok('a start on the road: where it was, on a lane, the way it goes', Math.hypot(p.x - START[0], p.z - START[1]) < 1 && by < 1.5, [p.x, p.z, by]);
       return out;
     }
+    await (await import('../../src/trafficModels.js')).trafficModels('low'); /* (the cars at their real sizes, as in the game: else a suite that had loaded them before this one, places, changed how they drove here, #894) */
     const { Vehicles } = await import('../../src/vehicles.js'), V = new Vehicles({ add() {}, remove() {} }, w, 0), K = V.K, cam = { x: TOWN[0], y: 40, z: TOWN[1] };
     try {
       ok('as many as it is given', K.nMove === ABOUT[tier] + 3, K.nMove); { const first = K.nMove - ABOUT[tier], pool = K.list.slice(first, K.nMove).map((q) => q.type); ok('no city bus, no taxi', !pool.some((t) => t === 'taxi' || t === 'citybus'), pool); } ok(c.place === 'islands' ? 'nobody walks' : 'people walk in its villages', !!w.crowd?.on === (c.place !== 'islands'));
