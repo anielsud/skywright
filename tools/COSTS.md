@@ -39,7 +39,7 @@ What was added to the game and what it takes of the tablet's frame rate, so that
 | Every plant of the other places as whole branches (#1022) | 1.619.0 | Jungfrau: in the forest on foot, its edge, the valley | 25.4 -> 21.1, 23.5 -> 23.5, 24.8 -> 24.7 | `by` in `kern/trees.h`, or fewer twigs on a spruce (`twigs()` in `tools/models/plants.mjs`; 16,000 triangles by the camera, 3,500 near) |
 | the same, and scrub all over the Canyon's shelves (#892) | 1.619.0 | Canyon: on a shelf, over the rim's junipers | 42.1 -> 37, 32.8 -> 31.5 | fewer bushes: `rim()` in `kern/woods.h`, `d[5]` |
 | the same | 1.619.0 | Bora Bora: among the palms, over the trees | 26.8 -> 26.8, 31.9 -> 32.5 | |
-| **Bought back**: leaves and grass strips lit at their corners, and the air between leaves thrown away first (`veg_low.mat`); the same picture | 1.619.0 | Jungfrau: in the forest, its edge; Central Park: a lawn, woods road, lakeside, over it; First Avenue | 21.1 -> 24.2, 23.5 -> 26.0; 29.9 -> 34.1, 33.8 -> 36.2, 24.1 -> 27.4, 26.4 -> 27.8; 34.8 -> 35.9 | |
+| **Bought back**: leaves and grass strips lit at their corners, and the air between leaves thrown away first (`veg_low.mat`); the same picture | 1.619.0 | Jungfrau: in the forest, its edge; Central Park: a lawn, woods road, lakeside, over it; First Avenue | 21.1 -> 24.4, 23.5 -> 26.2; 29.9 -> 34.2, 33.8 -> 36.2, 24.1 -> 27.4, 26.4 -> 27.8; 34.8 -> 35.9 | |
 | Glow round the sun, and lamps that glow in their own colour (#874) | 2027-01-01 | towards the low sun | 34.6 -> 34.5 | nothing to buy back: sums in `sky_low.mat` and `lamp_pts_low.mat`, no draw and one picture read less |
 | the same | | a street with traffic, 22:00 | 36.2 -> 36.8 | |
 | the same | | a runway, 22:00 | 54.1 -> 54.0 | |
