@@ -82,7 +82,7 @@ struct Trees : Kit {
       if (!m.mi) { m.mi = dress(mi(p.stone ? mat::veg_low_rock : mat::veg_low), p.stone ? STONY : LEAFY); How w; w.cast = d.b == 1 && p.cast; m.d = draw(d.b == 2 ? p.mid : d.b ? p.near : p.far, m.mi, w); }
       m.fill(*this, d.rec, d.n, d.blk, d.nb, boxOf(d.box), VT, par::veg_low::sgInstances); } }
     V.n = 0; if (g->closest(V) >= 0) for (int k = 0; k < V.n; k++) { const Draw& d = V[k]; const Plant& p = P[d.a]; Many& m = model[nP * 3 + d.a]; if (!d.n) { if (m.set) m.count(*this, 0); continue; } if (!m.mi) { m.mi = dress(mi(mat::veg_low), LEAFY); How w; w.cast = p.cast; m.d = draw(p.twigs, m.mi, w); } m.fill(*this, d.rec, d.n, d.blk, d.nb, boxOf(d.box), VT, par::veg_low::sgInstances); }
-    cutNow = (float)g->cut; fullNow = g->full ? (float)g->full : 1e9f; endNow = g->full ? (float)g->end : 1e9f; for (int k = 0; k < nP * 4; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0); if (!m.n || !on) continue; const int v = of(k); const bool swaps = k < nP * 2 && g->swap && g->mids >> v & 1; if (k >= nP * 3) put(m.mi, par::veg_low::wind, (float)time, P[v].sway, (float)g->by, (float)(g->by * grove::TWIG_BAND)); else put(m.mi, par::veg_low::wind, (float)time, P[v].sway, swaps ? (float)g->swap : cutNow, swaps ? (float)(g->swap * MID_BAND) : band); }
+    cutNow = (float)g->cut; fullNow = g->full ? (float)g->full : 1e9f; endNow = g->full ? (float)g->end : 1e9f; for (int k = 0; k < nP * 4; k++) { Many& m = model[k]; if (!m.mi) continue; show(m.d, on && m.n > 0 && !(off & 1)); if (!m.n || !on) continue; const int v = of(k); const bool swaps = k < nP * 2 && g->swap && g->mids >> v & 1; if (k >= nP * 3) put(m.mi, par::veg_low::wind, (float)time, P[v].sway, (float)g->by, (float)(g->by * grove::TWIG_BAND)); else put(m.mi, par::veg_low::wind, (float)time, P[v].sway, swaps ? (float)g->swap : cutNow, swaps ? (float)(g->swap * MID_BAND) : band); }
   }
 
   // ---- the pictures within MID_D: a drawable a square and form, shown while its band of distances reaches the square
@@ -96,7 +96,7 @@ struct Trees : Kit {
       }
     }
     for (int k = 0; k < near.n; k++) { Stand& s = near.p[k]; const double gap = boxGap(s.box, eye[0], eye[1], eye[2]), a2 = gap * gap, b2 = farOf(s.box, eye);
-      for (int f = 0; f < 2; f++) if (s.form[f].mi) { const double a = f ? SOLID_D : 0, b = rich || f ? MID_D : SOLID_D; show(s.form[f].d, on && a2 < b * b && b2 >= a * a); if (s.full[f] != fullNow || s.end[f] != endNow || s.cut[f] < 0) { s.full[f] = fullNow; s.end[f] = endNow; put(s.form[f].mi, par::octimp_low::seen, fullNow, endNow); } if (s.cut[f] != cutNow) { s.cut[f] = cutNow; put(s.form[f].mi, par::octimp_low::imp, cutNow, band, (float)a, (float)b); } } }
+      for (int f = 0; f < 2; f++) if (s.form[f].mi) { const double a = f ? SOLID_D : 0, b = rich || f ? MID_D : SOLID_D; show(s.form[f].d, on && !(off & 2) && a2 < b * b && b2 >= a * a); if (s.full[f] != fullNow || s.end[f] != endNow || s.cut[f] < 0) { s.full[f] = fullNow; s.end[f] = endNow; put(s.form[f].mi, par::octimp_low::seen, fullNow, endNow); } if (s.cut[f] != cutNow) { s.cut[f] = cutNow; put(s.form[f].mi, par::octimp_low::imp, cutNow, band, (float)a, (float)b); } } }
     for (int k = 0; k < pool.n; k++) for (const Many& m : pool.p[k].form) if (m.d) show(m.d, false);
   }
 
@@ -117,7 +117,7 @@ struct Trees : Kit {
     for (Clump& c : clump) { if (!c.subs.n) continue;
       if (c.block) { const int was = c.subs.p[0].tri, tri = boxGap(c.box, eye[0], eye[1], eye[2]) > TRI_D + (was ? -100 : 100); // (triangles once all of it is past TRI_D, 100 m either way)
         for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; if (u.tri == tri || !u.m.set) continue; const u32 m = u.other ? u.other : dress(mi(tri ? mat::tree_far : mat::octimp_low_solid), tri ? TRIANGLE : STAR); u.other = u.m.mi; u.m.mi = m; u.tri = tri; wear(u.m.d, m); range(u.m.d, tri ? 12 : 0, tri ? 3 : 12); u.cut = -1; } }
-      for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; show(u.m.d, on && c.on && u.m.n > 0); if (u.full != fullNow || u.end != endNow || u.cut < 0) { u.full = fullNow; u.end = endNow; put(u.m.mi, u.tri ? par::tree_far::seen : par::octimp_low::seen, fullNow, endNow); } if (u.cut != cutNow) { u.cut = cutNow; put(u.m.mi, u.tri ? par::tree_far::imp : par::octimp_low::imp, cutNow, band, (float)MID_D, 1e9f); } } }
+      for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; show(u.m.d, on && !(off & 4) && c.on && u.m.n > 0); if (u.full != fullNow || u.end != endNow || u.cut < 0) { u.full = fullNow; u.end = endNow; put(u.m.mi, u.tri ? par::tree_far::seen : par::octimp_low::seen, fullNow, endNow); } if (u.cut != cutNow) { u.cut = cutNow; put(u.m.mi, u.tri ? par::tree_far::imp : par::octimp_low::imp, cutNow, band, (float)MID_D, 1e9f); } } }
   }
   void noPictures() { for (Row<Stand>* R : rows()) for (int k = 0; k < R->n; k++) for (const Many& m : R->p[k].form) if (m.d) show(m.d, false); for (Clump& c : clump) for (int s = 0; s < c.subs.n; s++) show(c.subs.p[s].m.d, false); }
 
@@ -173,11 +173,12 @@ struct Trees : Kit {
   }
 
   // a frame: e: the camera, how far the models may reach, the time (s), how far the grass does; cover: whether it is drawn
+  int off; // (a test: what not to draw: 1 models, 2 near pictures, 4 far chunks, 8 grass)
   void frame(const double* e, int shown, int cover, int n, int bit) {
     double v[6]; memcpy(v, e, 48); e = v; begin(); if (!had) make(); memcpy(eye, e, 24); /* (e is in the arena) */ on = shown; time = e[4]; g->frame++; g->cx = eye[0]; g->cy = eye[1]; g->cz = eye[2]; if (e[3] != g->lo) { g->lo = e[3]; g->nearDirty = 1; }
     for (int k = LEAF; k <= PICS; k++) if (dressed[k]) { dressed[k] = 0; if (k == PICS) each([&](u32 m, int as) { wearShade(m, as); }); else each([&](u32 m, int as) { wearPic(m, as, k); }); }
     if (captured && !stones && pic[STONE] && !step) captured = 0; if ((!captured && pic[LEAF]) || step) capture(n, bit); // (the stones' picture came late: again)
-    models(); if (l && pic[LEAF]) grass(shown && cover, e[5]); if (captured) { stands(); chunks(); } else noPictures(); end();
+    models(); if (l && pic[LEAF]) grass(shown && cover && !(off & 8), e[5]); if (captured) { stands(); chunks(); } else noPictures(); end();
   }
   void end_() { for (Row<Stand>* R : rows()) hfree(R->p); for (Clump& c : clump) hfree(c.subs.p); for (Patch& p : patch) { hfree(p.subs.p); hfree(p.nb.p); } hfree(cd.p); hfree(cs.p); hfree(cm.p); hfree(P); hfree(model); free(); hfree(this); }
 };
