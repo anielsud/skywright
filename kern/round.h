@@ -73,7 +73,7 @@ struct Whole {
     out.told = its<Weather>(WEATHER)->frame(in.dt, in.t, cam, vel); out.own = 0; if (Nav* N = its<Nav>(NAV)) out.own = N->fly(A, in.dt, in.lamps, in.fog);
     plOver(&P, in.over != 0 || (R && R->done != 0) || (L && L->done != 0)); P.ear = {cam, vel, in.inside, in.dt}; P.listen(A); if (Caller* C = its<Caller>(CALLER)) { C->nSaid = 0; C->can = (int)in.can; for (int i = 0; i < nDown && !dead; i++) C->landing(down[i]); C->frame(h, in.dt); } nDown = 0;
     if (Displays* L = its<Displays>(LIVE); L && in.inside != 0 && !dead) L->frame(A, in.dt, B && B->felt ? &B->f : 0, P.heard.wheelV, its<Movers>(MOVERS));
-    if (K && P.own) K->in.dents = P.own->dented; if (K) K->offers(A, id, in.dt, foot, its<Street>(STREET)); return FL.nEv;
+    if (K && P.own) K->in.dents = P.own->dented; Play::Lies lies; if (K) K->offers(A, id, in.dt, foot, its<Street>(STREET), dead && !foot && P.lies(h, lies) ? &lies : 0); return FL.nEv;
   }
   V3 cam, vel; double shaken; // (the camera's, this frame; shaken: what has shaken it since its last)
   void shake(double a) { shaken = lo(2, shaken + a); }

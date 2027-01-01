@@ -62,7 +62,7 @@ static const unsigned long long HAS[] = {0,
   0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x3fffull, 0x3fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull,
   0x1fffull, 0x5fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x1fffull, 0x7full, 0x7full, 0x1fffull, 0x1fffull, 0xffffffffull, 0xffffffffull,
   0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0x1ffffffffull, 0x1ffffffffull, 0xffffffffull, 0x1ffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0x7ull, 0xfull,
-  0x1ffffffull, 0x3ffffffull, 0x7fffffffull, 0x7f81ffffffull, 0x18781ffffffull, 0x18783ffffffull, 0x187ffffffffull, 0x7full, 0x1ffffffull, 0x7dffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull,
+  0x1ffffffull, 0x7ffffffull, 0xffffffffull, 0x7f05ffffffull, 0x18f01ffffffull, 0x18f07ffffffull, 0x18fffffffffull, 0x7full, 0x1ffffffull, 0xf9ffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull, 0xffffffffull,
   0xffffffffull, 0xeffffffffull, 0xffffffffull, 0xffffffffull, 0xeffffffffull, 0xffffffffull, 0x7ull, 0x1fffffull, 0x3ffffffull, 0x3ffffffull, 0x3ffffffull, 0x3ffffffull, 0x3ffffffull, 0x3ffffffull, 0x3ffffffull, 0x3ffffffull,
   0x3ffffffull, 0x7fffffull, 0x7fffffull, 0x7fffffull, 0x7fffffull, 0x7fffffull, 0x7fffffull, 0x7fffffull, 0x7fffffull, 0x7fffffull, 0x7fffffull, 0x7fffffull, 0x3ull, 0x1fffffffull, 0xffffffffffull, 0x3ffffffffffull,
   0x3ffull, 0x3ffffffffffull, 0x3ffffffffffull, 0x3ffffffffffull, 0x3ffffffffffull, 0x3ffffffffffull, 0x3ffffffffffull, 0x3fffffull, 0x1fffull, 0xffffull, 0xffffull, 0xffffull, 0xffffull, 0xffffull, 0xfffffffffull, 0xfffffffffull,
@@ -71,12 +71,12 @@ static const unsigned long long HAS[] = {0,
   0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0xfffull, 0x7ull, 0x7ull, 0x7ull, 0x3ull, 0x3ull, 0xffull, 0xffull, 0xffull, 0xffull, 0x1full,
   0x7ffull, 0xfffull, 0x7ffull, 0x7ffull, 0x3ull, 0x3ull, 0x3ull, 0x3ull, 0xfull, 0x3ull, 0x1full, 0x1full, 0x3ull, 0x3ull, 0x3ull, 0x3ull,
   0x1full, 0x1full, 0x3fffull, 0x3ull, 0x1ull, 0xfull, 0x0ull, 0x3ull, 0x7ull, 0xffull, 0x1full, 0x20ull, 0x7ull, 0x5ull, 0x3ull, 0x7ull,
-  0xffull, 0xffull, 0x1fffull, 0x7ffull, 0x1fffull, 0x7ull, 0x3ull, 0x3ull, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full,
+  0x3ffull, 0x3ffull, 0x1fffull, 0x7ffull, 0x1fffull, 0x7ull, 0x3ull, 0x3ull, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full,
   0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x7full, 0x3ull, 0x3ull, 0x3ull, 0x3ull, 0x7full,
   0x7full, 0x1ull};
 static const short PAR_AT[] = {
   0, 15, 28, 64, 67, 71, 112, 119, 140, 166, 189, 191, 233, 243, 285, 307, 320, 336, 352, 368, 404, 406, 418, 430, 433, 435, 443, 448, 460, 462, 466, 471, 473, 475, 480, 494, 496, 497, 501, 501,
-  503, 506, 514, 520, 523, 525, 528, 536, 549, 560, 563, 565, 567, 574, 576, 577};
+  503, 506, 514, 520, 523, 525, 528, 538, 551, 562, 565, 567, 569, 576, 578, 579};
 static const char* const PAR[] = {
   "diffuse", "emissive", "bld", "uLit", "uProf", "mapTransform", "map", "tAvg", "tFacU", "codes", "tData", "tDmg", "inst", "codesU",
   "nTex", "diffuse", "satHi", "satFar", "satHiR", "satFarR", "photo", "walls", "lean", "uLit", "uProf", "litAt", "lit", "litTex",
@@ -84,8 +84,8 @@ static const char* const PAR[] = {
   "layBits", "tGrit", "satSun", "sat", "satCliff", "satWB", "satHiR", "rockK", "rockSun", "rockRim", "rockCliff", "rockOpt", "rockShd", "rockLit",
   "rockVeg", "rockFace", "satHi", "gTables", "gTablesU", "litAt", "lit", "litTex", "now", "map", "kinds", "now", "inst", "lib",
   "kinds", "far", "lamp", "wet", "coverR", "kinds", "tDet", "coverTex", "shadeTex", "shadeK", "satSun", "sat", "satCliff", "satWB",
-  "satHiR", "rockK", "rockSun", "rockRim", "rockCliff", "rockOpt", "rockShd", "rockLit", "rockVeg", "rockFace", "satHi", "gTables", "paveA", "mirror",
-  "mirrorK", "mirrorX", "mirrorY", "mirrorW", "tGravel", "tSlab", "shadowTex", "sTile", "tClose", "closeR", "closeK", "tGrit", "satFar", "satFarR",
+  "satHiR", "rockK", "rockSun", "rockRim", "rockCliff", "rockOpt", "rockShd", "rockLit", "rockVeg", "rockFace", "satHi", "gTables", "paveA", "tGrit",
+  "mirror", "mirrorK", "mirrorX", "mirrorY", "mirrorW", "tGravel", "tSlab", "shadowTex", "sTile", "tClose", "closeR", "closeK", "satFar", "satFarR",
   "lamp", "wet", "trackD", "trackN", "trackM", "shadeTex", "shadeK", "rough", "farMaskO", "farMask", "satFar", "satFarR", "satSun", "sat",
   "satCliff", "satWB", "satHiR", "rockK", "rockSun", "rockRim", "rockCliff", "rockOpt", "rockShd", "rockLit", "rockVeg", "rockFace", "satHi", "gTables",
   "emissive", "rA", "rB", "rDash", "rTint", "uGF", "layWin", "layBits", "surfTex", "rough", "satSun", "sat", "satCliff", "satWB",
@@ -116,10 +116,10 @@ static const char* const PAR[] = {
   "bh2", "lad", "tape", "dyn", "lace", "light", "trail", "pts", "pts2", "color", "map", "from", "lamp", "sun",
   "tint", "film", "src", "ao", "rays", "on", "tint", "clk", "seg", "par", "depth", "lin", "ctr", "ao",
   "k", "src", "src", "depth", "sun", "k", "map", "pts", "color", "map", "sgInstances", "map", "normalMap", "tShadow",
-  "wind", "transl", "tsh", "rough", "sgInstances", "map", "tImpN", "tSup", "impVar", "tShadow", "imp", "dims", "transl", "views",
-  "tsh", "rough", "seen", "sgInstances", "map", "tSup", "impVar", "tShadow", "imp", "dims", "transl", "views", "tsh", "seen",
-  "sgInstances", "map", "capt", "tA", "sup", "canR", "satWB", "lean", "uLit", "uProf", "atlasA", "atlas2", "lcodes", "tFacU",
-  "atlasA", "inst", "map"};
+  "wind", "transl", "tsh", "rough", "photoR", "day", "sgInstances", "map", "tImpN", "tSup", "impVar", "tShadow", "imp", "dims",
+  "transl", "views", "tsh", "rough", "seen", "sgInstances", "map", "tSup", "impVar", "tShadow", "imp", "dims", "transl", "views",
+  "tsh", "seen", "sgInstances", "map", "capt", "tA", "sup", "canR", "satWB", "lean", "uLit", "uProf", "atlasA", "atlas2",
+  "lcodes", "tFacU", "atlasA", "inst", "map"};
 // variants: 1 plain, 2 skinned; tiers, maps: a bit each; need: a fact by number, or not it (-), 0 none
 enum { COLD = 1, OWN = 2, NEAR = 4 }; // (never warmed; drawn as itself, no twin; its near ones cast)
 struct Out { short mat; unsigned char twin, variants, tiers, maps, how; short need[2]; };
