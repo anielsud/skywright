@@ -15,7 +15,7 @@ import gzip, json, math, os, pickle, struct, sys, numpy as np
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from multiprocessing import get_context
-from shapely import STRtree, make_valid, contains_xy, points, distance, clip_by_rect
+from shapely import STRtree, make_valid, contains_xy, points, distance, clip_by_rect, set_precision
 from shapely.geometry import Polygon, MultiPolygon, LineString
 from shapely.ops import unary_union
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import phototiles as PT  # noqa: E402
@@ -79,6 +79,14 @@ def apart(G, P):
 def wetted(L, g):
     x0, z0 = g.min(0) - 1; d = .5; p, _ = PT.swiss(L, x0, z0, int((g.max(0) - g.min(0)).max() / d) + 5, d); e = np.concatenate([a + (b - a) * np.linspace(0, 1, 2 + int(np.hypot(*(b - a))))[:, None] for a, b in zip(g, np.roll(g, -1, 0))]); i = ((e - [x0, z0]) / d).astype(int); q = p[i[:, 1], i[:, 0]]
     return ((q[:, 2] > q[:, 0] + 18) & (q[:, 1] > q[:, 0] + 18) & (q.sum(1) > 210)).mean() > .06
+# triangles side by side as one shape, the hairs between them closed. GEOS 3.14 gives back nothing, or a piece, for about one in 500 (a roof with one slope, a house open at the side): what comes out is held against what went in, and made another way if it isn't that
+def joined(T):
+    o = T[0][0]; P = [make_valid(Polygon(q - o)) for q in T]; want = unary_union(P).area; best = Polygon(); G = lambda g, d, how: g.buffer(d, join_style=how)
+    for way in (lambda: G(unary_union([G(p, .03, 'mitre') for p in P]), -.03, 'mitre'), lambda: G(set_precision(unary_union([G(p, .03, 'mitre') for p in P]), .001), -.03, 'mitre'), lambda: G(unary_union([G(p, .03, 'bevel') for p in P]), -.03, 'bevel'), lambda: unary_union([set_precision(p, .01) for p in P])):
+        g = way()
+        if abs(g.area - want) < abs(best.area - want): best = g
+        if abs(best.area - want) < .03 * want + .1: break
+    return [Polygon(np.array(p.exterior.coords) + o) for p in polys(best)]
 # triangles that lie in one plane, as outlines. -> [corners x 3]
 def planes(tris, wall):
     T = np.array([t[:3] for t in tris], float); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); a = np.linalg.norm(n, axis=1); k = a > .02; T, n = T[k], n[k] / a[k, None]; a = a[k]; out = []; left = np.ones(len(T), bool); order = np.argsort(-a)
@@ -95,7 +103,7 @@ def planes(tris, wall):
         else:
             if c[1] < .1: continue
             to = lambda p: np.stack([p[..., 0], -p[..., 2]], -1); back = lambda q: np.array([[x, (d - c[0] * x + c[2] * z) / c[1], -z] for x, z in q])
-        for p in polys(unary_union([make_valid(Polygon(q)).buffer(.03, join_style='mitre') for q in to(g)]).buffer(-.03, join_style='mitre')):
+        for p in joined(to(g)):
             p = p.simplify(FINE)
             for p in polys(p):
                 if p.area < LEAST[wall]: continue

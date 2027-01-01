@@ -6,7 +6,7 @@ photo.json: which there are. How sharp each is, is the place's own: FINE px acro
   python3 tools/realworld/phototiles.py canyon fetch             the survey's photo under the fine ones, into ~/.cache/skywright-real/<id>/phototiles
   python3 tools/realworld/phototiles.py canyon whole             the place's whole photo (hi.jpg and its smaller ones) made again of the same survey (usgsfiles.py whole); then tools/bake/photos.py
   python3 tools/realworld/phototiles.py canyon make [i0 j0 i1 j1]
-  python3 tools/realworld/phototiles.py lauterbrunnen rest [all|high]  the fine ones that aren't there, alone (all: the plain ones too; high: those with ground above 1,850 m, made again)
+  python3 tools/realworld/phototiles.py lauterbrunnen rest [all|high]  the fine ones that aren't there, alone (all: the plain ones too; high: those with ground above ALP m, made again)
 
 The colours are the place's own photo's: its shadows lifted, in the same tone (whole)."""
 import os, sys, json, gzip, math, hashlib, threading, urllib.parse, urllib.request, urllib.error, numpy as np
@@ -17,7 +17,7 @@ Image.MAX_IMAGE_PIXELS = None
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import bake as B
 TILES = {'lauterbrunnen': 600} # (a place's own tiles: half as wide, so twice as sharp: .59 m a pixel)
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-TILE, FINE, COARSE, STEEP, SHARE = 1200, 1024, 256, .3, .12 # (m; px; the slope that is steep, and how much of a tile has to be)
+TILE, FINE, COARSE, STEEP, SHARE = 1200, 1024, 256, .3, .12; MID, ALP = 512, 1850 # (MID: of a Swiss place's tiles where nobody lives those with ground above ALP m: what one flies close by up there, rock and snow; packed harder: 6 KB each, 10 MB in all, where the rest's way would be 40)  (m; px; the slope that is steep, and how much of a tile has to be)
 BLOCK, SRC = 1024, 1.17 # (what is asked of the survey at once, px; its metres a pixel)
 ALSO = {'canyon': [[-1200, -2400, 1200, 2400]]} # (m: the airport)
 
@@ -206,12 +206,12 @@ class Photo:
         L = self.L; d = TILE / n
         if not fine: a = self.own(i * TILE, j * TILE, n, d); return a
         k = 150; N = n + 2 * k; x0, z0 = i * TILE - k * d, j * TILE - k * d
-        if L['id'] in SWISS: q = 48; o, h = swiss(L, i * TILE - q * d, j * TILE - q * d, n + 2 * q, d, FINE // n); raw = o[q:-q, q:-q]; o = calm(o, d)[q:-q, q:-q]; return np.clip(snowy(L, o, i * TILE, j * TILE, d, raw) * toned(L, i * TILE, j * TILE, n, d), 0, 252)
+        if L['id'] in SWISS: q = 48 * n // FINE; o, h = swiss(L, i * TILE - q * d, j * TILE - q * d, n + 2 * q, d, FINE // n); raw = o[q:-q, q:-q]; o = calm(o, d)[q:-q, q:-q]; return np.clip(snowy(L, o, i * TILE, j * TILE, d, raw) * toned(L, i * TILE, j * TILE, n, d), 0, 252)
         o, h = survey(L, x0, z0, N, d); own = self.own(x0, z0, N, d); g = toned(L, x0, z0, N, d); return np.where(h[..., None], lifted(o) * g, own)[k:-k, k:-k]
 def make(L, box, rest=False):
     from concurrent.futures import ProcessPoolExecutor
     np.save(cached(L, 'hi.npy'), np.asarray(Image.open(f"{ROOT}/assets/real/{L['id']}/hi.jpg")))
-    fine = choose(L); i0, j0, i1, j1 = tiles(L); out = f"{ROOT}/assets/real/{L['id']}/photo"; os.makedirs(out, exist_ok=True); T = [(i, j, bool(fine[j - j0, i - i0])) for j in range(j0, j1) for i in range(i0, i1) if (not box or (box[0] <= i < box[2] and box[1] <= j < box[3])) and not (rest == 'high' and heightAt(L, np.arange(i, i + 1.01, .1) * TILE, np.arange(j, j + 1.01, .1) * TILE).max() < 1850) and not (rest and rest != 'high' and (rest != 'all' and not fine[j - j0, i - i0] or os.path.exists(f'{out}/{i}_{j}.avif')))]; n = [0, 0]
+    fine = choose(L); i0, j0, i1, j1 = tiles(L); out = f"{ROOT}/assets/real/{L['id']}/photo"; os.makedirs(out, exist_ok=True); T = [(i, j, bool(fine[j - j0, i - i0])) for j in range(j0, j1) for i in range(i0, i1) if (not box or (box[0] <= i < box[2] and box[1] <= j < box[3])) and not (rest == 'high' and heightAt(L, np.arange(i, i + 1.01, .1) * TILE, np.arange(j, j + 1.01, .1) * TILE).max() < ALP) and not (rest and rest != 'high' and (rest != 'all' and not fine[j - j0, i - i0] or os.path.exists(f'{out}/{i}_{j}.avif')))]; n = [0, 0]
     with ProcessPoolExecutor(6, initializer=begin, initargs=(L, TILE)) as ex:
         for k, (f, b) in enumerate(ex.map(one, T, chunksize=4)):
             n[f] += b
@@ -224,7 +224,7 @@ def make(L, box, rest=False):
     json.dump({'v': 1, 'id': h.hexdigest()[:12], 'tile': TILE, 'is': is_}, open(f"{ROOT}/assets/real/{L['id']}/photo.json", 'w'), separators=(',', ':')); print(f'{len(T)} tiles: {n[1] / 1e6:.1f} MB sharp, {n[0] / 1e6:.1f} MB plain; {len(there)} there')
 def begin(L, tile): global PH, TILE; TILE = tile; PH = Photo(L); PH.out = f"{ROOT}/assets/real/{L['id']}/photo"
 def one(t):
-    i, j, fine = t; a = PH.tile(i, j, FINE if fine else COARSE, fine); p = f'{PH.out}/{i}_{j}.avif'; Image.fromarray(np.clip(a + .5, 0, 255).astype(np.uint8)).save(p + '.tmp', 'AVIF', quality=45, speed=6, max_threads=1); os.replace(p + '.tmp', p); return fine, os.path.getsize(p)
+    i, j, fine = t; mid = not fine and PH.L['id'] in SWISS and heightAt(PH.L, np.arange(i, i + 1.01, .1) * TILE, np.arange(j, j + 1.01, .1) * TILE).max() >= ALP; a = PH.tile(i, j, FINE if fine else MID if mid else COARSE, fine or mid); p = f'{PH.out}/{i}_{j}.avif'; Image.fromarray(np.clip(a + .5, 0, 255).astype(np.uint8)).save(p + '.tmp', 'AVIF', quality=25 if mid else 45, speed=4 if mid else 6, max_threads=1); os.replace(p + '.tmp', p); return fine, os.path.getsize(p)
 
 if __name__ == '__main__':
     L = {**B.LOCS[sys.argv[1]], 'id': sys.argv[1]}; TILE = TILES.get(sys.argv[1], TILE); what = sys.argv[2]
