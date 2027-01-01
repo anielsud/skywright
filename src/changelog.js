@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.620.0', items: [
+    "Trees in the shade aren't black any more on High and Ultra: you can see their leaves and bark.",
+  ] },
   { v: '1.619.0', items: [
     "At JFK, the AirTrain no longer bumps into roads, and electric trains fold down their roof arms where there are no wires.",
   ] },
