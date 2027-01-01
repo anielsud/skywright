@@ -1,6 +1,6 @@
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/bake_ground.cpp b/tools/proto/plan/bake_ground.cpp
---- a/tools/proto/plan/bake_ground.cpp
-+++ b/tools/proto/plan/bake_ground.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/bake_ground.cpp b/tools/proto/plan/bake_ground.cpp
+--- a/tools/proto/plan/bake_ground.cpp	2026-12-29 10:18:21
++++ b/tools/proto/plan/bake_ground.cpp	2027-01-01 10:57:12
 @@ -22,9 +22,10 @@
  #include <functional>
  #include <algorithm>
@@ -108,9 +108,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/bake_ground.cpp b/tools/proto/p
 + vector<Tri> Zf;if(const char*f=getenv("BAKE_TELL")?"-":getenv("BAKE_FAR")){t=now();vector<Tri> Z=far_version(Y,100,40);double q;size_t o3=count_open(Z,q);printf("  open edges %zu (%.2f km)\n",o3,q);facing(Z,"far");{Look L(Z);distance(Y,L);}far_rest(S,f,Z,50);Zf=Z;printf("  %.1f s\n",now()-t);t=now();}
 + vector<Tri> strips;for(auto&q:paint)if(kk(q.a)==KERB)strips.push_back(q);Y.insert(Y.end(),paint.begin(),paint.end());vector<Tri>().swap(T);vector<Tri>().swap(X);if(OUT!="-")write_page(OUT,S,Y);if(const char*f=getenv("BAKE_TELL"))tell(f,S,Y,Zf,FAR_REST,strips);if(const char*f=getenv("BAKE_PACK")){t=now();write_pack(f,S,Y,strips);printf("  %.1f s\n",now()-t);}
   printf("total %.1f s\n",now()-t0);}
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/bake_traffic.cpp b/tools/proto/plan/bake_traffic.cpp
---- a/tools/proto/plan/bake_traffic.cpp
-+++ b/tools/proto/plan/bake_traffic.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/bake_traffic.cpp b/tools/proto/plan/bake_traffic.cpp
+--- a/tools/proto/plan/bake_traffic.cpp	2026-12-30 21:09:36
++++ b/tools/proto/plan/bake_traffic.cpp	2027-01-01 11:38:45
 @@ -35,8 +35,9 @@
      bool mw=false,street=false;for(auto&l:J.L){int k=N.S[l.s].cls;mw|=k==MOTORWAY;street|=k>=PRIMARY&&k<=LIVING;}      /* (West Street and 12th Avenue count as a motorway in the map, and cross streets meet them at signals) */
      set<int>gs;bool big=false;for(int g=0;g<n;g++){auto&l=J.L[g];if(N.S[l.s].cls<=TERTIARY||N.S[l.s].cls>=TLINK&&N.S[l.s].cls<=TELINK)big=true;if(!l.in)continue;if(l.bar>=0||arms>=4||mw&&street)gs.insert(c.grp[g]);}
@@ -141,9 +141,21 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/bake_traffic.cpp b/tools/proto/
    if(P.size()){lock_guard<mutex> z(PM);for(auto&p:P)PO.push_back(p);}}
  // a footpath's loose end, and its ends at a road, are joined to the sidewalk beside them: the sidewalk is parted there
  static void joinPaths(){if(!FP0)return;vector<int>deg(ND.size(),0),pd(ND.size(),0),cr(ND.size(),0);for(auto&w:W)if(!w.gone)for(int n:{w.a,w.b}){deg[n]++;if(w.s<-1){pd[n]++;if(w.kind==W_CROSS)cr[n]++;}}
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/bake_traffic_plan.py b/tools/proto/plan/bake_traffic_plan.py
---- a/tools/proto/plan/bake_traffic_plan.py
-+++ b/tools/proto/plan/bake_traffic_plan.py
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/bake_traffic_lanes.h b/tools/proto/plan/bake_traffic_lanes.h
+--- a/tools/proto/plan/bake_traffic_lanes.h	2026-12-29 10:58:27
++++ b/tools/proto/plan/bake_traffic_lanes.h	2027-01-01 15:32:30
+@@ -119,7 +119,7 @@
+   void lanes(){for(auto&j:J)for(auto&l:j.L)l.lin=l.lout=-1,l.nin=l.nout=0;
+     for(size_t i=0;i<S.size();i++){Street&s=S[i];if(s.br.empty())continue;auto leg=[&](int j,int d,double t)->Leg*{for(auto&l:J[j].L)if(l.s==(int)i&&l.d==d&&fabs(l.t-t)<.01)return&l;return nullptr;};
+       for(size_t k=0;k+1<s.br.size();k++){int a=id_.at(s.br[k].j),b=id_.at(s.br[k+1].j);double ta=s.br[k].tb,tb=s.br[k+1].ta,room=tb-ta;if(room<1)continue;Leg*A=leg(a,1,ta),*B=leg(b,-1,tb);double x=A?A->back:0,y=B?B->back:0;if(A&&A->bar>=0)x=A->bar;if(B&&B->bar>=0)y=B->bar;
+-        if((J[a].dead||J[b].dead)&&room-x-y<4){note["stubs too short for a lane"]++;continue;}if(room-x-y<2){double q=max(room-2,0.0)/max(x+y,1e-9);x*=q;y*=q;note["lanes squeezed between two junctions"]++;}
++        if(a==b&&room-x-y<4){note["short links inside one junction, no lane"]++;continue;}/* (its turns cross there anyway; cars on such a lane gave way to each other for good) */if((J[a].dead||J[b].dead)&&room-x-y<4){note["stubs too short for a lane"]++;continue;}if(room-x-y<2){double q=max(room-2,0.0)/max(x+y,1e-9);x*=q;y*=q;note["lanes squeezed between two junctions"]++;}
+         double u=ta+x,v=tb-y;vector<pair<double,double>>r;double b0=-1;int w0=9;                // (where the plan has no height, or a one-way street turns against itself, the lane is cut)
+         for(double t=u;;t+=1){double q=min(t,v);bool sk=skipAt(s,q);int w=wayAt(s,q);if(b0>=0&&(sk||w!=w0||q>=v)){double e=q>=v&&!sk&&w==w0?v:q-1;if(e-b0>=2)r.push_back({b0,e});else if(q>=v&&r.empty()&&u==b0)r.push_back({u,v});b0=-1;}if(b0<0&&!sk&&q<v){b0=q;w0=w;}if(q>=v)break;}
+         for(auto[c,d]:r)for(int dir:{1,-1}){if(s.one&&wayAt(s,(c+d)/2)!=dir)continue;int n=lanesOf(s,dir),f=L.size();bool atA=c<=u+.01,atB=d>=v-.01;
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/bake_traffic_plan.py b/tools/proto/plan/bake_traffic_plan.py
+--- a/tools/proto/plan/bake_traffic_plan.py	2026-12-30 21:03:32
++++ b/tools/proto/plan/bake_traffic_plan.py	2027-01-01 10:42:08
 @@ -32,7 +32,7 @@
          try: w=float(str(t.get('width','')).split()[0])
          except (ValueError,IndexError): w=0
@@ -153,9 +165,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/bake_traffic_plan.py b/tools/pr
  def main():
      out=Path(sys.argv[1]) if len(sys.argv)>1 else H.parent/'stages/out/traffic_work/plan.bin'; out.parent.mkdir(parents=True,exist_ok=True); B=C.Baked(); M=B.meta; n=len(M); say('streets',n)
      A=dict(P=B.P.astype(np.float64).ravel(),h=B.h.astype(np.float32),fl=(B.dk.astype(np.uint8)|(B.tun.astype(np.uint8)<<1)|(B.skip.astype(np.uint8)<<2)),off=B.off.astype(np.int64),way=ways(B))
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/city.cpp b/tools/proto/plan/draw/city.cpp
---- a/tools/proto/plan/draw/city.cpp
-+++ b/tools/proto/plan/draw/city.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/city.cpp b/tools/proto/plan/draw/city.cpp
+--- a/tools/proto/plan/draw/city.cpp	2026-12-25 03:20:31
++++ b/tools/proto/plan/draw/city.cpp	2027-01-01 09:58:29
 @@ -31,7 +31,7 @@
  double City::ground(V2 p)const{ if(double w=airfield(p);w>0){ if(w>=1) return AIR_Y; double g=recordAt(p); return std::isnan(g)?g:g+(AIR_Y-g)*w; } return recordAt(p); }
  double City::beyond(V2 p)const{ if(!by.p) return 0; const double*h=by.as<double>(); const float*v=(const float*)(h+5); int nx=h[3],nz=h[4]; double x=clip((p.x-h[0])/h[2],0.0,nx-1.001),z=clip((p.z-h[1])/h[2],0.0,nz-1.001); int i=x,j=z; x-=i; z-=j; const float*q=v+(long)j*nx+i; return (q[0]*(1-x)+q[1]*x)*(1-z)+(q[nx]*(1-x)+q[nx+1]*x)*z; }
@@ -165,9 +177,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/city.cpp b/tools/proto/pla
    return v[0]*(1-fc)*(1-fr)+v[1]*fc*(1-fr)+v[2]*(1-fc)*fr+v[3]*fc*fr; }
  vector<pair<int,int>> City::squares(double t)const{ std::set<pair<int,int>> s; pair<int,int> last{1<<30,0}; for(long i=0;i<N;i++) if(!skip[i]){ pair<int,int> k{(int)std::floor(P[i].x/t),(int)std::floor(P[i].z/t)}; if(k!=last) s.insert(last=k); } return{s.begin(),s.end()}; }
  // the squares of 400 m with land in them though no street runs through: beaches, shores of parks, marsh (one point in a thousand of the record's, every 5 m, over 0.4 m)
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/city.h b/tools/proto/plan/draw/city.h
---- a/tools/proto/plan/draw/city.h
-+++ b/tools/proto/plan/draw/city.h
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/city.h b/tools/proto/plan/draw/city.h
+--- a/tools/proto/plan/draw/city.h	2026-12-25 03:20:31
++++ b/tools/proto/plan/draw/city.h	2027-01-01 10:01:37
 @@ -21,7 +21,7 @@
    double recordAt(V2 p)const; Mapped by; double beyond(V2 p)const;      /* (the game's own ground, for the land outside the record) */  double ground(V2 p)const;                      // (the checked ground record; nan: none)
    vector<pair<int,int>> squares(double t)const; vector<pair<int,int>> landSquares()const; };
@@ -177,9 +189,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/city.h b/tools/proto/plan/
  inline double airfield(V2 p){ if(p.x<-322||p.x>557||p.z<-1132||p.z>1247) return 0; double d=AIR_EASE; for(auto&b:AIR) d=min(d,std::hypot(max(0.0,max(b.x0-p.x,p.x-b.x1)),max(0.0,max(b.z0-p.z,p.z-b.z1)))); return 1-ease(d/AIR_EASE); }      // (1 on it, 0 off it)
  Geo offAirfield(const Geo&g);                    // (what of an area lies off it)
  struct Fan{Geo area;vector<int> kin;vector<pair<Pts,Vi>> lines;};       // (several one-way roads side by side before a wide street: see laneFan)
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/draw.h b/tools/proto/plan/draw/draw.h
---- a/tools/proto/plan/draw/draw.h
-+++ b/tools/proto/plan/draw/draw.h
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/draw.h b/tools/proto/plan/draw/draw.h
+--- a/tools/proto/plan/draw/draw.h	2026-12-25 02:35:08
++++ b/tools/proto/plan/draw/draw.h	2027-01-01 13:38:22
 @@ -10,7 +10,7 @@
  struct Deck{Geo V;const Field*f;Geo walk,way;};      // (walk: the part of it that is sidewalk, a kerb's height above its road; way: where one walks on it and a little past its ends, kept clear)
  struct Of{int i;long k;int s;};
@@ -189,9 +201,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/draw.h b/tools/proto/plan/
  struct RailHole{ V2 c,t,n; double lo,hi,L,y,roof,up,a,b,top; Geo hole,cut,sill; };      // (top: how high the wall over its group stands)
  struct Lids{ Bags const*B=0; Box b; int nx=0,nz=0; vector<int> start; vector<pair<int,int>> item; void set(const Bags&B,const Box&bx); double over(V2 p,double y)const; };      // (the ground and roads as drawn, in flat pieces: the lowest of them over a point that lies higher than y; inf: none)
  struct Rail{ vector<RailHole> m; vector<Vi> heads; Geo apron,apronIn; void side_by_side(const std::function<bool(const Pts&,double)>&track); void head(const Vi&g,const Vd&tops,Bags&B,const std::function<double(V2)>&ground,const Geo&rd,const std::function<double(V2)>&road)const;      // (mouths side by side, in order across: they share one headwall)
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/export.py b/tools/proto/plan/draw/export.py
---- a/tools/proto/plan/draw/export.py
-+++ b/tools/proto/plan/draw/export.py
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/export.py b/tools/proto/plan/draw/export.py
+--- a/tools/proto/plan/draw/export.py	2026-12-24 21:41:31
++++ b/tools/proto/plan/draw/export.py	2027-01-01 10:03:00
 @@ -55,7 +55,9 @@
              for q in range(z['feat_part'][k],z['feat_part'][k+1]):
                  R=[z['xy'][z['ring'][r]:z['ring'][r+1]].astype(float) for r in range(z['part_ring'][q],z['part_ring'][q+1])]; g=shapely.make_valid(shapely.simplify(shapely.Polygon(R[0],[r for r in R[1:] if len(r)>3]),0.08)) if len(R[0])>3 else None
@@ -212,9 +224,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/export.py b/tools/proto/pl
  G=D.ground_(); T=sorted(G.TD.glob('t_*.npz')); newest=max(p.stat().st_mtime for p in T); g=O/'ground.bin'
  if not g.exists() or g.stat().st_mtime<newest:
      with open(O/'ground.tmp','wb') as f:
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/ground.cpp b/tools/proto/plan/draw/ground.cpp
---- a/tools/proto/plan/draw/ground.cpp
-+++ b/tools/proto/plan/draw/ground.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/ground.cpp b/tools/proto/plan/draw/ground.cpp
+--- a/tools/proto/plan/draw/ground.cpp	2026-12-25 03:20:31
++++ b/tools/proto/plan/draw/ground.cpp	2027-01-01 13:38:31
 @@ -36,14 +36,14 @@
    if(PROBE) printf("  anchor e %.3f zr %.3f g %.3f y %.3f cap %.2f deck %.1f away\n",e,zr,g,y,cap(p),dks.empty()?999:dist(DU,p,999));
    if(on) return y; y=bury(p,y); for(auto&d:dks){ double w=dist(d.V,p,8.0001); if(w>8) continue; double v=d.f->at(w>0?nearest(d.V,p).q:p),lo=0.25; if(PROBE) printf("  anchor deck w %.3f v %.3f at p %.3f y %.3f walk %d area %.0f box %.0f %.0f %.0f %.0f\n",w,v,d.f->at(p),y,!d.walk.empty(),d.V.area(),d.V.box().x0,d.V.box().z0,d.V.box().x1,d.V.box().z1); if(!A.empty()&&abs(f0(p)-v)<0.7) { lo=0.03+0.22*clamp01(dist(A,p,3)/3); if(!d.walk.empty()&&within(d.walk,p,3)&&within(A,p,2.5)) lo=-KERB; } y=min(y,v-lo+max(w-3,0.0)*0.6); } return y; }      // (beside a bridge the ground stays below its edge: flush with it beside a road that leaves it at its height, the end of a median)
@@ -233,9 +245,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/ground.cpp b/tools/proto/p
    if(u>0) y=grass(p,below)*u+y*(1-u); y+=max(least-y,0.0)*(1-u);      // (and towards a wall's end it becomes the bank it runs out into)
    if(!on) for(auto&m:mo){ V2 q=m.at(p); double a=m.wide(),s=abs(q.z); if(s<a+3||in_(m.by,p,0.02)) y=max(y,m.roof-std::hypot(max(abs(q.x-3)-3,0.0),max(s-a-1.8,0.0))*1.1); }      // (but always up to a tunnel's roof beside and behind its face, also where the land falls away)
    for(auto&m:mo){ double lo=INF,hi=-INF; for(auto&o:m.op){lo=min(lo,o.h);hi=max(hi,o.h);} if(hi-lo<1.5) continue; V2 q=m.at(p); if(q.x>-0.1&&q.x<8&&abs(q.z)<m.wide()+0.3){y=max(y,m.h+5.1);on=false;} }      // (and whole right behind it between two openings, also where the upper road ends at the same corner)
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/lines.cpp b/tools/proto/plan/draw/lines.cpp
---- a/tools/proto/plan/draw/lines.cpp
-+++ b/tools/proto/plan/draw/lines.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/lines.cpp b/tools/proto/plan/draw/lines.cpp
+--- a/tools/proto/plan/draw/lines.cpp	2026-12-30 08:58:40
++++ b/tools/proto/plan/draw/lines.cpp	2027-01-01 10:08:18
 @@ -5,8 +5,8 @@
    std::array<Mark,KINDS> o; bool hw=s.hw(); double W=s.w; int n=s.n; double PW=min(3.0,max(2.1,(W-s.md-n*3.3)/max(s.pr+s.pl,1))); double L=W/2-(s.pl?PW:hw?min(1.2,max((W-n*3.6)/2,0.55)):0),R=-W/2+(s.pr?PW:hw?min(3.0,max((W-n*3.6)*0.7,0.55)):0); auto put=[&](Kind k,Vd at,bool y,double w,bool d){o[k]={true,std::move(at),y,w,d};}; Vd v;
    if((hw||s.cls=="motorway_link"||s.cls=="trunk_link")&&s.one){ L=W/2-SHOULDER; double q=n>1?min(LANEW,(W-2*SHOULDER)/n):W-2*SHOULDER; R=n>1?L-n*q:-W/2+SHOULDER; for(int m=n-1;m>0;m--) v.push_back(L-q*m); put(LANE,v,false,0.15,true); }      // (from the yellow line, lane by lane; what is left over is the right-hand shoulder)
@@ -256,9 +268,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/lines.cpp b/tools/proto/pl
    Geos fa; for(size_t k=0;k<st.size();k++) for(auto&F:laneFan(st,k)) if(std::find(F.kin.begin(),F.kin.end(),i)!=F.kin.end()) fa.push_back(buffer(F.area,-1.2));      // (roads that lie side by side before a wider street: its lanes, not each road's own)
    if(!fa.empty()){ less(unite(fa)); for(auto&F:laneFan(st,i)){ Geos cu; for(auto*u:near){ bool k=isIn(bs,u); for(int x:F.kin) k|=u==&st[x]; if(!k) cu.push_back(buffer(u->G,4.5)); } Geo c=unite(cu),big=clipped(whole,F.area.box().grown(5)),I2=unite({buffer(big,-0.4),big&open_});
        for(auto&[q,J]:F.lines){ Vb on_; for(int k:J) on_.push_back((s.dk[k]!=0)==dk); for(auto e:spans(on_)) if(e.n()>2) for(auto&z:lineParts((line(cut(q,e.a-1,e.b+1))-c)&I2)) if(z.length()>1) out.push_back({coords(z),false,0.15,true}); } } }
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/piers.cpp b/tools/proto/plan/draw/piers.cpp
---- a/tools/proto/plan/draw/piers.cpp
-+++ b/tools/proto/plan/draw/piers.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/piers.cpp b/tools/proto/plan/draw/piers.cpp
+--- a/tools/proto/plan/draw/piers.cpp	2026-12-24 22:32:13
++++ b/tools/proto/plan/draw/piers.cpp	2027-01-01 12:48:47
 @@ -20,7 +20,7 @@
      if(!ok){lost();continue;} double u0=INF,u1=-INF; for(auto&s:stand){u0=min(u0,s.u);u1=max(u1,s.u);} bool one=stand.size()==1; double lo=min(u0-1,0.5-q[8]),hi=max(u1+1,q[8]-0.5),top=own-THICK+0.05,deep=1.2;
      Vd foot; auto feet=[&]{ foot.clear(); for(auto&s:stand){ if(!std::isnan(s.o)){ V2 p=c+n*s.u; double v=NAN_; for(auto&[R,f]:roads) if(has(*R,p)){ double z=f(p); if(z<own-1.5&&!(abs(z-s.o)>=abs(v-s.o))) v=z; } if(!std::isnan(v)){foot.push_back(v-0.1);continue;} } double g=INF; for(V2 r:RD){ V2 p=c+n*s.u+r*0.9; double a=Q.floor(p),b=in_(Q.Gd,p)?Q.grass(p):a; g=min(g,b<a-1.4?b:a); } foot.push_back(min(g,top-deep)-1.5); } }; /* (where a lower bridge comes down beside it the ground under both is drawn as the open ground, lower than under one) */ feet(); double tall_=top-deep-*std::min_element(foot.begin(),foot.end()),wide=max(u1-u0-9,0.0); deep+=0.03*max(tall_-10,0.0)+(one?0.3:0.03*wide);
@@ -268,9 +280,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/piers.cpp b/tools/proto/pl
      double fl=*std::min_element(foot.begin(),foot.end()),fh=*std::max_element(foot.begin(),foot.end()),tall=top-deep-fl,hb; bool square=tall>13; hb=square?1.25:1;
      auto beam=[&](double a,double b,double y1,double y0,double l){ stood.beams.push_back({c,n,a,b,y1,y0,l}); Pts p{c+n*a-t*l,c+n*b-t*l,c+n*b+t*l,c+n*a+t*l}; prism(bag,{p,p},{Vd(4,y1),Vd(4,y0)}); };
      if(slim); else if(one){ double u=stand[0].u,w=min(1.5,0.4*(hi-lo)/2+0.4),tip=min(0.55,0.38*deep),x[4]={lo,max(u-w,lo+0.1),min(u+w,hi-0.1),hi},yb[4]={top-tip,top-deep,top-deep,top-tip}; stood.heads.push_back({c,n,{x[0],x[1],x[2],x[3]},{yb[0],yb[1],yb[2],yb[3]},top,hb}); vector<Pts> S; vector<Vd> Y; for(int i=0;i<4;i++){ V2 m=c+n*x[i]; S.push_back({m-t*hb,m+t*hb,m+t*hb,m-t*hb}); Y.push_back({top,top,yb[i],yb[i]}); } prism(bag,S,Y); } else beam(lo,hi,top,top-deep,hb);      // (the head: full depth over the column, thin at the deck's edges)
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/place.cpp b/tools/proto/plan/draw/place.cpp
---- a/tools/proto/plan/draw/place.cpp
-+++ b/tools/proto/plan/draw/place.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/place.cpp b/tools/proto/plan/draw/place.cpp
+--- a/tools/proto/plan/draw/place.cpp	2026-12-29 09:55:51
++++ b/tools/proto/plan/draw/place.cpp	2027-01-01 13:38:31
 @@ -32,7 +32,7 @@
    Geo Ne; if(wl&&!Li.empty()){ Geo w=Li; if(!mo.empty()){ Geos c; for(auto&m:mo){ double z=m.wide()+1.7; auto at=[&](double u,double v){return m.c+m.t*u+m.n*v;}; c.push_back(polygon({at(-0.12,-z),at(16,-z),at(16,z),at(-0.12,z)})); } w=w-unite(c); }      // (a strip of raised ground less than a metre and a half wide: never higher than the higher of what lies on its two sides; it stood there as a thin wedge)
      Geos a; for(const Geo*g:{&A,&Bl,&Le,&Go,&Gd}) if(!g->empty()) a.push_back(*g); Geo all=unite(a); Geos K_; for(auto&k:polys(w-opened(w,0.75,0.8,false))) if(k.area()>=0.02&&k.length()>=1&&lengthNear(k,all,0.03)>0.3*k.length()) K_.push_back(k);
@@ -280,9 +292,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/place.cpp b/tools/proto/pl
    Geo Fr; if(shaped&&!rw->apron.empty()&&!Go.empty()){ Fr=flat(Go&rw->apron); if(!Fr.empty()) Go=flat(Go-Fr); sheet[6].R=Go; }
    if(!Ne.empty()) sheet.push_back({Ne,[this](V2 p){double v=beside(p),y=lid(p);return v>-1e8?min(y,v):y;},GROUND}); if(!Fr.empty()) sheet.push_back({Fr,[this](V2 p){return before(p);},GROUND}); if(!Rb.empty()){ nBed=sheet.size(); sheet.push_back({Rs,bedOf(&rw->f),FLOOR}); join(sheet,b); } if(!wet.empty()){ nWet=sheet.size(); sheet.push_back({wet,[this](V2 p){return level(p);},WATER}); } for(size_t i=0;i<sheet.size();i++) dump(("S"+std::to_string(i)).c_str(),sheet[i].R); }
  void Square::kerbsAndWalls(){ auto&st=S.st; auto&PA=S.parts;      // the kerbs: along a road's edge where there is ground beyond it, not another road or a bridge at its height; along a street of the city the ground behind stands a kerb's height above the road, a highway has none
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/surface.cpp b/tools/proto/plan/draw/surface.cpp
---- a/tools/proto/plan/draw/surface.cpp
-+++ b/tools/proto/plan/draw/surface.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/surface.cpp b/tools/proto/plan/draw/surface.cpp
+--- a/tools/proto/plan/draw/surface.cpp	2026-12-29 10:54:59
++++ b/tools/proto/plan/draw/surface.cpp	2027-01-01 12:07:43
 @@ -47,16 +47,19 @@
  static bool seenByAll(const Geo&k,const Box&sq,double far=60){      // whether each square that this island reaches into sees all of it: a square sees the streets up to 70 m past its border, and an island cut by that is no island there but a strip open at its end
    const Box&b=k.box(); auto ok=[&](double lo,double hi,double line){ return lo>line+16||hi<line-16||line-lo<far&&hi-line<far; }; return ok(b.x0,b.x1,sq.x0)&&ok(b.x0,b.x1,sq.x1)&&ok(b.z0,b.z1,sq.z0)&&ok(b.z0,b.z1,sq.z1); }
@@ -305,9 +317,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/surface.cpp b/tools/proto/
    lap("    1 dents"); U=buffer(thin(buffer(thin(buffer(U,0.8)),-0.8-rOut)),rOut); lap("    1 round"); Geos md; for(Street*s:med){ if(s->one||s->md<1) continue; Geos oth; for(auto&u:st) if(&u!=s&&u.G.box().meets(s->G.box(),4)) oth.push_back(u.G); Geo q=line(s->P)-buffer(unite(oth),3); for(auto&k:parts(q)) if(k.length()>8) md.push_back(buffer(k,s->md/2,16,s->md>TIP?ROUND:FLAT)); }      // (a street with its own median: a strip down its middle, stopping short of every crossing)
    lap("    1 medians"); Geos out; for(auto&g:polys(U)){ Rings r=rings(g); Geos hs; for(auto&h:r.holes){ Geo p=polygon(h); size_t n0=hs.size(); double rr=p.area()<ISLAND?1.5:0.75; for(auto&k:polys(buffer(buffer(p,-rr),rr))) if(k.area()>20) hs.push_back(k); if(!seenByAll(p,sq)){ Geo o=unite(Geos(hs.begin()+n0,hs.end())); for(auto&k:polys(o.empty()?p:p-o)) if(k.area()>0.02&&std::hypot(k.box().x1-k.box().x0,k.box().z1-k.box().z0)<30&&atBorder(k,sq)) hs.push_back(buffer(k,0.01)&p); /* (a point or a neck only: a long hair of grass down a road stays paved over) */ } } Geo s=polygon(r.shell); out.push_back(hs.empty()?s:s-unite(hs)); }      // (islands: their points rounded, specks paved over)
    if(!md.empty()) out=polys(unite(out)-unite(md));      // (a street's own median always stays: it is no island by its size, which the square's window can cut)
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/tubes.cpp b/tools/proto/plan/draw/tubes.cpp
---- a/tools/proto/plan/draw/tubes.cpp
-+++ b/tools/proto/plan/draw/tubes.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/tubes.cpp b/tools/proto/plan/draw/tubes.cpp
+--- a/tools/proto/plan/draw/tubes.cpp	2026-12-30 17:51:17
++++ b/tools/proto/plan/draw/tubes.cpp	2027-01-01 13:25:49
 @@ -12,13 +12,17 @@
    constexpr double FRONT=-0.35; Bags&B=Q.B; Bag waste; Bag&face=STAND?waste:B[SIDE]; V2 c=m.c,t=m.t,n=m.n; auto at=[&](double u,double y,double d){return up(c+t*d+n*u,y);}; double w_[2]={wide[0],wide[1]}; for(int s=0;s<2;s++) while(w_[s]>0.5&&!Q.A.empty()){ V2 p=c-t*0.1+n*(s?holes.back().hi+w_[1]:holes[0].lo-w_[0]); if(!has(Q.A,p)||Q.f0(p)<(s?holes.back():holes[0]).hr+2) break; w_[s]-=0.1; }      /* (no end of it in a street up there) */
    double lo=holes[0].lo-w_[0],hi=holes.back().hi+w_[1],foot=INF,hr=-INF; int k=max((int)((hi-lo)/2),2)+1; Vd us(k),g(k),tp(k); for(int i=0;i<k;i++){us[i]=lo+(hi-lo)*i/(k-1);g[i]=Q.floor(c+t*0.9+n*us[i]);} for(auto&h:holes){foot=min(foot,h.hr-0.6);hr=max(hr,h.hr+h.roof);}
@@ -345,9 +357,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/tubes.cpp b/tools/proto/pl
        for(auto&h:holes){ Stand::Room r{c,t,n,h.lo,h.hi,h.hr,h.roof,0,{}}; for(auto&q:h.of){ long a=q.k,e=q.k; for(auto&T:K.tubes) if(T.i==q.i&&(q.s>0?std::labs(q.k-T.a):std::labs(q.k-T.b))<33) e=q.s>0?min(T.b,a+45):max(T.a,a-45); r.way.emplace_back(); for(long k=a;;k+=q.s){ r.way.back().push_back({K.P[k].x,K.P[k].z,K.h[k],K.meta[q.i].w/2}); if(k==e||q.s*(e-k)<0) break; } } Q.out.stand.rooms.push_back(r); } } }      // (beside an open side the face is no wider than the gallery)
    V2 mc{Q.cx,Q.cz}; double hw=Q.h; for(size_t z_=0;z_<al.size();z_++){ auto&t_=al[z_]; int i=t_.i; long a=t_.a,b=t_.b,a0=a,b0=b; for(auto&m:Q.mo) for(auto&q:m.of) if(q.i==i){ if(q.s>0&&std::labs(q.k-a)<33) a=q.k; else if(q.s<0&&std::labs(q.k-b)<33) b=q.k; } Pts P=K.line(a,b+1); Vd h=K.high(a,b+1); int m=P.size(); if(m<3) continue; Vb k(m-1),kn(m-1); bool some=false; double w=K.meta[i].w/2;
      for(int j=0;j+1<m;j++){ V2 c=(P[j]+P[j+1])*0.5; k[j]=c.x>=bx.x0&&c.x<bx.x1&&c.z>=bx.z0&&c.z<bx.z1&&!K.skip[a+j]&&!K.skip[a+j+1]; kn[j]=!K.skip[a+j]&&!K.skip[a+j+1]&&boxOf({P[j],P[j+1]}).grown(w+0.1).meets(bx); some|=kn[j]; } Vb op[2]={Vb(m-1,0),Vb(m-1,0)}; Pts t=tangents(P); auto gap=[&](V2 p){return max(abs(p.x-mc.x),abs(p.z-mc.z));};
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/walls.cpp b/tools/proto/plan/draw/walls.cpp
---- a/tools/proto/plan/draw/walls.cpp
-+++ b/tools/proto/plan/draw/walls.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/draw/walls.cpp b/tools/proto/plan/draw/walls.cpp
+--- a/tools/proto/plan/draw/walls.cpp	2026-12-24 23:31:11
++++ b/tools/proto/plan/draw/walls.cpp	2027-01-01 13:38:31
 @@ -22,19 +22,19 @@
      if(!k.empty()) for(auto&q:polys(k-others)) if(q.area()>0.05&&Q.f0(pointOn(q))<hmin-2.5) gone.push_back(q);      // (or with a low road beside it: that road keeps its own width)
      if(!gone.empty()) A=flat(A-buffer(unite(gone),0.01));
@@ -400,9 +412,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/draw/walls.cpp b/tools/proto/pl
    auto un=[](const Geos&l){ Geos p; for(auto&g:l) join(p,polys(g)); return buffer(buffer(unite(p),0.02),-0.02); }; W->zone=un(zone); W->ledge=un(ledge); W->low=un(low); return W; }
  vector<pair<Pts,Vd>> evenTop(Pts q,Vd y,const Box&bx){
    // a parapet's line and the height of its foot along it, from the ground's own height y each metre: dips and spikes a few metres long evened out (not at the square's border, where the next square's must meet it), cut where the ground falls away steeply (there it ends square)
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/bridges.cpp b/tools/proto/plan/streets/bridges.cpp
---- a/tools/proto/plan/streets/bridges.cpp
-+++ b/tools/proto/plan/streets/bridges.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/streets/bridges.cpp b/tools/proto/plan/streets/bridges.cpp
+--- a/tools/proto/plan/streets/bridges.cpp	2026-12-29 10:04:08
++++ b/tools/proto/plan/streets/bridges.cpp	2027-01-01 11:58:05
 @@ -1,9 +1,12 @@
  // bridges.cpp: which stretches of a street are on a bridge, in a tunnel or on the ground; roads side by side kept apart; tapers that would reach into a road at another height
  #include "plan.h"
@@ -418,9 +430,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/bridges.cpp b/tools/pro
    for(auto q:spans(t)){ if(d[q.b-1]-d[q.a]<TUNNEL) continue; if(above(s,q.a,q.b,v)&&median(v)>-3){ if(median(v)>DH) for(int i=q.a;i<q.b;i++) s.dk[i]=1; } else for(int i=q.a;i<q.b;i++) s.tun[i]=1; }      // (the map's 'tunnel' that lies on or over the ground is a covered or lower road, not a tunnel)
    for(int i=0;i<n;i++) if(s.tun[i]) s.dk[i]=0; auto bl=spans(s.dk); for(size_t k=0;k+1<bl.size();k++){ int b=bl[k].b,a=bl[k+1].a; if(any(s.tun,b,a)) continue; double g=d[a]-d[b-1]; if(g<GAP||g<200&&above(s,b,a,v)&&percentile(v,20)>3) std::fill(s.dk.begin()+b,s.dk.begin()+a,1); }      // (a longer one that stands clear of the ground nearly all along is bridge too)
    if(up) for(auto q:spans(s.dk)) if(d[q.b-1]-d[q.a]<SPAN&&q.a>0&&q.b<n&&!any(s.up,q.a,q.b)) std::fill(s.dk.begin()+q.a,s.dk.begin()+q.b,0); }
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/by_hand.txt b/tools/proto/plan/streets/by_hand.txt
---- a/tools/proto/plan/streets/by_hand.txt
-+++ b/tools/proto/plan/streets/by_hand.txt
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/streets/by_hand.txt b/tools/proto/plan/streets/by_hand.txt
+--- a/tools/proto/plan/streets/by_hand.txt	2026-12-29 07:59:56
++++ b/tools/proto/plan/streets/by_hand.txt	2027-01-01 12:08:10
 @@ -8,31 +8,10 @@
  #     edge   it begins here and goes on beyond the map: no dead end
  #     at     it passes here
@@ -455,9 +467,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/by_hand.txt b/tools/pro
 -join   602.1 227.6 2.80
 +edge   425 120 568.0
 +join   487.9 120 568.0
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/io.cpp b/tools/proto/plan/streets/io.cpp
---- a/tools/proto/plan/streets/io.cpp
-+++ b/tools/proto/plan/streets/io.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/streets/io.cpp b/tools/proto/plan/streets/io.cpp
+--- a/tools/proto/plan/streets/io.cpp	2026-12-24 15:11:02
++++ b/tools/proto/plan/streets/io.cpp	2027-01-01 09:58:29
 @@ -40,5 +40,5 @@
  string sha1(const string&s){ unsigned char d[20]; CC_SHA1(s.data(),(CC_LONG)s.size(),d); string o; char q[3]; for(int i=0;i<20;i++){snprintf(q,3,"%02x",d[i]);o+=q;} return o; }
  void Ground::open(const string&d){ dir=d; DIR*D=opendir(d.c_str()); if(!D) throw runtime_error("no ground record "+d); while(auto*e=readdir(D)){ int i,j; if(sscanf(e->d_name,"t_%d_%d.npz",&i,&j)==2) t[{i,j}]=std::make_unique<Tile>(); } closedir(D); }
@@ -465,9 +477,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/io.cpp b/tools/proto/pl
 -  for(int i=0;i<4;i++){ long x=c0+(i&1),z=r0+(i>>1),tx=fl(x),tz=fl(z); if(last.first!=tx||last.second!=tz){ last={(int)tx,(int)tz}; auto q=t.find(last); g=0; if(q!=t.end()){ Tile&k=*q->second; std::call_once(k.f,[&]{ Npz n(dir+"/t_"+std::to_string(tx)+"_"+std::to_string(tz)+".npz"); Array a=n.get("h"); if(a.type!="<i2"||a.size()!=(size_t)NT*NT) throw runtime_error("ground tile of another kind"); const int16_t*q=a.as<int16_t>(); if(std::any_of(q,q+a.size(),[](int16_t v){return v!=-32768;})) k.h.assign(q,q+a.size()); }); g=k.h.empty()?0:k.h.data(); } } if(!g) return NAN_; int16_t a=g[(z-tz*NT)*NT+x-tx*NT]; if(a==-32768) return NAN_; v[i]=(float)a/100.0f; }
 +  for(int i=0;i<4;i++){ long x=c0+(i&1),z=r0+(i>>1),tx=fl(x),tz=fl(z); if(last.first!=tx||last.second!=tz){ last={(int)tx,(int)tz}; auto q=t.find(last); g=0; if(q!=t.end()){ Tile&k=*q->second; std::call_once(k.f,[&]{ Npz n(dir+"/t_"+std::to_string(tx)+"_"+std::to_string(tz)+".npz"); Array a=n.get("h"); if(a.type!="<i2"||a.size()!=(size_t)NT*NT) throw runtime_error("ground tile of another kind"); const int16_t*q=a.as<int16_t>(); if(std::any_of(q,q+a.size(),[](int16_t v){return v!=-32768;})) k.h.assign(q,q+a.size()); }); g=k.h.empty()?0:k.h.data(); } } if(!g) return NAN_; int16_t a=g[(z-tz*NT)*NT+x-tx*NT]; if(a==-32768) return NAN_; v[i]=(float)a/20.0f+1300.0f; }
    return v[0]*(1-fc)*(1-fr)+v[1]*fc*(1-fr)+v[2]*(1-fc)*fr+v[3]*fc*fr; }
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/plan.h b/tools/proto/plan/streets/plan.h
---- a/tools/proto/plan/streets/plan.h
-+++ b/tools/proto/plan/streets/plan.h
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/streets/plan.h b/tools/proto/plan/streets/plan.h
+--- a/tools/proto/plan/streets/plan.h	2026-12-29 10:03:58
++++ b/tools/proto/plan/streets/plan.h	2027-01-01 11:58:05
 @@ -19,7 +19,7 @@
  struct Section{ int n,pr,pl; double md,w; bool ms; };
  struct Edge0{ Pts P; Vd h; vector<int8_t> lv; int a,b,name; double off; int cls; bool one; int n,pr,pl; double md; bool ms; double w,L; int sg,k; bool out=false; int node(int end)const{return end?b:a;} Pts from(int end)const{return end?turned(P):P;} };
@@ -477,9 +489,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/plan.h b/tools/proto/pl
    int way(int e)const{return !one||sg.empty()?1:e?sg.back():sg[0];} vector<int8_t> ways()const;      // (sg: from each of its nodes to the next, whether traffic runs along its points or against them; ways: the same at every point, 0 on a two-way street)
   
    bool inner(Node x)const{for(size_t k=1;k+1<nodes.size();k++)if(nodes[k]==x)return true;return false;} bool has(Node x)const{return std::find(nodes.begin(),nodes.end(),x)!=nodes.end();} };
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/ramps.cpp b/tools/proto/plan/streets/ramps.cpp
---- a/tools/proto/plan/streets/ramps.cpp
-+++ b/tools/proto/plan/streets/ramps.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/streets/ramps.cpp b/tools/proto/plan/streets/ramps.cpp
+--- a/tools/proto/plan/streets/ramps.cpp	2026-12-24 17:09:17
++++ b/tools/proto/plan/streets/ramps.cpp	2027-01-01 11:58:05
 @@ -34,8 +34,8 @@
    auto put=[&](Lay&a,double xs,double xe,double De,Node end,int cj){      // the ramp's new line: from xe (De from the road's middle) straight to the full lane at xs, on to x0, the curve to xt, then its own
      Street&s=st[a.i]; const Track&T=a.T; Pts P; double Dl=a.O-a.w/2; for(double x=xe;x<a.x0;x+=1) P.push_back(T.at(x,a.sd*(x<xs?De+(Dl-De)*(x-xe)/(xs-xe):Dl))); for(double x=a.x0;x<a.xt;x+=1) P.push_back(T.at(x,a.sd*(T.half[T.ix(x)]+a.w/2-a.lap+sq(x-a.x0)/(2*a.R)))); double front=P.size(); size_t cut_=P.size(); while(a.kt<(int)a.Q.size()-3&&len(a.Q[a.kt]-P.back())<0.5) a.kt++;
@@ -491,9 +503,9 @@ diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/ramps.cpp b/tools/proto
      s.put(a.e,P); s.box=stripBox(s.P,s.w); s.hold(a.e); (a.e?s.nodes.back():s.nodes[0])=end; (a.e?s.nb:s.na)=end; std::erase_if(s.tp,[&](auto&q){return q.e==a.e;}); auto kin=[&](Street&q){ q.kin.insert(std::upper_bound(q.kin.begin(),q.kin.end(),end),end); q.kin.erase(std::unique(q.kin.begin(),q.kin.end()),q.kin.end()); }; kin(s); std::set<int> on; for(int z=T.ix(xe);z<=T.ix(a.xt);z++) on.insert(T.st[z]); for(int j:on) kin(st[j]);
      s.h.assign(s.P.size(),0); s.dk.assign(s.P.size(),0); s.tun.assign(s.P.size(),0); runs(s,false); G.put(st,a.i); if(cj<0) return; Street&u=st[cj]; int k=T.k[T.ix(xe)]; double v=(double)k/(u.P.size()-1); size_t c=1; while(c+1<u.nu.size()&&u.nu[c]<v) c++; u.nodes.insert(u.nodes.begin()+c,end); u.nu.insert(u.nu.begin()+c,v); if(!u.sg.empty()) u.sg.insert(u.sg.begin()+c,u.sg[c-1]);
      V2 q=T.P[T.ix(xe)],t=tangents(u.P)[k]; double h=u.h[k]; int lv=u.dk[k]?2:0; p.pos[end]={{q,t,u.w,h,lv},{q,t*-1,u.w,h,lv},{s.at(a.e),leave(s.from(a.e)),s.w,h,lv}}; };
-diff -ruN -x *.o -x __pycache__ tools/proto/plan/streets/strokes.cpp b/tools/proto/plan/streets/strokes.cpp
---- a/tools/proto/plan/streets/strokes.cpp
-+++ b/tools/proto/plan/streets/strokes.cpp
+diff -ruN -x *.o -x __pycache__ -x viewer_notes.jsonl a/tools/proto/plan/streets/strokes.cpp b/tools/proto/plan/streets/strokes.cpp
+--- a/tools/proto/plan/streets/strokes.cpp	2026-12-29 13:35:58
++++ b/tools/proto/plan/streets/strokes.cpp	2027-01-01 11:58:05
 @@ -35,13 +35,13 @@
        double a=T[g-1].w,b=T[g].w; fork.push_back(!L&&!R?NONE:L&&R?(sum+min(a,b)>=0.85*max(a,b)?2:0):first); cut_.push_back(dn[x]+(L||R?0:(lo?-1:1)*min(20.0,0.4*e_))); }
      if(std::any_of(sh.begin(),sh.end(),[](double v){return v!=0;})&&P.size()>1){      // (the street's measured middle, one shift for the whole stretch, easing from one to the next)

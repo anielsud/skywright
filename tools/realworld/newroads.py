@@ -122,11 +122,23 @@ def lines(W):
 def past(k, m):
     t, w = LINES[k]; d, i = t.query(m, distance_upper_bound=4000); return np.where(np.isfinite(d), d - w[np.minimum(i, len(w) - 1)], 1e9)
 CARRY = (ROAD, SAND, GRAVEL, PAVERS)
+def spare(a):
+    """a square's old paved ground that is no street's, over 2.5 m from any: its pieces; the new roads' land; its tracks"""
+    k, old, new, W = a; lines(W); near = old[0]; look = near[:, 1]; flat = (near[:, 0] != BUILT) & ~raised(near); m = corners(near)[:, :, [0, 2]].mean(1); lot = flat & (look == ROAD); st = past('street', m[lot]); lot[lot] = (st > 250) & (past('path', m[lot]) >= np.minimum(st, 150)); t = new[0] if new is not None else near[:0]
+    w = flat & np.isin(look, (SAND, GRAVEL)); w[w] = past('bed', m[w]) > 300; return k, polys(joined(near[lot]).buffer(-100).buffer(110)) if lot.any() else [], joined(t[(t[:, 0] == HARD) & (t[:, 1] != BALLAST)]), joined(near[w])
+LEFT = [(1682, -9360), (1689, -9410)]      # (an old main road's slip road, a dead end now)
+def lots(R):
+    """which of them stay: a camp's lanes, a farm's, the first metres of its track. Not what an old road left beside the new one: that lies within 12 m of it and leads to no track. Judged piece by whole piece, over the squares' borders -> of each square, them"""
+    P = [(r[0], q) for r in R for q in r[1]]; g = np.array([q for _, q in P], object); i, j = shapely.STRtree(g).query(g, predicate='dwithin', distance=30); _, lab = connected_components(coo_matrix((np.ones(len(i)), (i, j)), (len(g), len(g))), directed=False); near = lambda e, d: (lambda L: (L, shapely.STRtree(L)))(np.array([x for r in R for x in shapely.get_parts([r[e]]) if not x.is_empty], object)); (N, tn), (T, tt) = near(2, 0), near(3, 0); out = {}; said = [0, 0]
+    for c in range(lab.max() + 1):
+        k = np.flatnonzero(lab == c); q = unary_union(list(g[k])); b = q.buffer(1300, quad_segs=1); far = q.difference(unary_union([shapely.intersection(N[x], b) for x in tn.query(b)]).buffer(1200, quad_segs=2)).area; keep = q.area > 4e5 and not any(q.distance(shapely.Point(x * 100, z * 100)) < 300 for x, z in LEFT) and (far > max(5e5, .3 * q.area) or len(tt.query(q.buffer(150, quad_segs=1), predicate='intersects')) > 0); said[keep] += q.area / 1e4
+        if keep:
+            for x in k: out.setdefault(P[x][0], []).append(g[x])
+    say('paved ground off the streets, m2: %.0f goes, %.0f stays' % tuple(said)); return {k: unary_union(v) for k, v in out.items()}
 def about(a):
     """a square's share of what the gap is made of: old roads, new ones, beds to keep"""
-    (A, C), old, new, W = a; lines(W); near = old[0]; look = near[:, 1]; flat = near[:, 0] != BUILT; up = raised(near); own = whose(near); m = corners(near)[:, :, [0, 2]].mean(1); foot = flat & (look == ROAD) & ~up; i = np.flatnonzero(foot); st = past('street', m[i]); foot[i] = past('path', m[i]) < np.minimum(st, 150); lot = np.zeros(len(near), bool); lot[i] = (st > 250) & ~foot[i]
-    if lot.any():      # (paved ground that is no street's: a car park, the first metres of a farm's track. It stays, and reaches to the new road)
-        L = [q for q in polys(joined(near[lot]).buffer(-100).buffer(110)) if q.area > 4e5]; z = unary_union(L); shapely.prepare(z); j = np.flatnonzero(lot); lot[j] = shapely.contains_xy(z, m[j]) if L else False; foot |= lot
+    (A, C), old, new, W, z = a; lines(W); near = old[0]; look = near[:, 1]; flat = near[:, 0] != BUILT; up = raised(near); own = whose(near); m = corners(near)[:, :, [0, 2]].mean(1); foot = flat & (look == ROAD) & ~up; i = np.flatnonzero(foot); st = past('street', m[i]); foot[i] = past('path', m[i]) < np.minimum(st, 150); lot = np.zeros(len(near), bool); lot[i] = (st > 250) & ~foot[i]
+    if lot.any(): j = np.flatnonzero(lot); lot[j] = shapely.contains_xy(z, m[j]) if z is not None else False; foot |= lot
     rd = flat & np.isin(look, (ROAD, KERB)) & ~foot; w = np.flatnonzero(flat & (look == WALK)); O = joined(near[rd & ~up])
     if len(w) and not O.is_empty: z = O.buffer(600, quad_segs=1); shapely.prepare(z); hit = shapely.intersects(z, plan(near[w])); rd[w[hit]] = True; O = joined(near[rd & ~up])
     bed = joined(near[flat & (look == BALLAST) & ~up]); wet = (near[:, 0] == HARD) & (look == GRAVEL); wet[wet] = past('bed', m[wet]) < 300; river = joined(near[wet]); carry = {}; N = Polygon(); walls = []
@@ -157,8 +169,9 @@ def outline(a):
     g = g.difference(box(*OWN)); g = g.buffer(-40, join_style='mitre').buffer(40, join_style='mitre'); g = unary_union([p for p in polys(g) if p.area > 6e4]); m = b.buffer(2500, join_style='mitre'); return at, [shapely.to_wkb(x) for x in (shapely.set_precision(shapely.intersection(g, m), 1.), N.intersection(m), shapely.multilinestrings(q[shapely.intersects(q, m)]) if len(q) else walls)], off
 def gap(W, only):
     Q, D = told(W), drawn(W); on = sorted(k for k in set(D) & set(Q) if not only or any((k[0] + i, k[1] + j) in only for i in (-1, 0, 1) for j in (-1, 0, 1))); say(len(Q), 'squares,', len(D), 'with new pieces; not stored:', sorted(set(D) - set(Q)))
+    with Pool(6) as X: stay = lots(X.map(spare, [(k, Q[k], D[k], W) for k in on], chunksize=8))
     with Pool(6) as X:
-        R = X.map(about, [(k, Q[k], D[k], W) for k in on], chunksize=8); say('told apart'); by = {r[0]: r for r in R}; J = []
+        R = X.map(about, [(k, Q[k], D[k], W, stay.get(k)) for k in on], chunksize=8); say('told apart'); by = {r[0]: r for r in R}; J = []
         for a, c in on: n = [(a + i, c + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]; r = [by[k] for k in n if k in by]; J.append(((a, c), *[[x[e] for x in r] for e in range(1, 6)], [k for k in n if k not in Q]))
         G = X.map(outline, J, chunksize=8)
     own = [shapely.intersection(shapely.from_wkb(g[1][0]), box(g[0][0] * SQ, g[0][1] * SQ, (g[0][0] + 1) * SQ, (g[0][1] + 1) * SQ)).area for g in G]; say('the gap: %.2f km2' % (sum(own) / 1e10), 'new road on squares made in the game, m2:', [(g[0], round(g[2])) for g in G if g[2] > 1])
@@ -233,7 +246,7 @@ def cut1(a):
         if lv == 0: up = np.zeros(len(o), bool); up[over] = True; bye = dead & (~flat | up); gone3 = cKDTree(corners(o[bye & ~flat]).astype(float).mean(1)) if (bye & ~flat).any() else None; keep3 = cKDTree(corners(o[~bye & ~flat]).astype(float).mean(1)) if (~bye & ~flat).any() else None
         else:
             bye = np.zeros(len(o), bool); b = np.flatnonzero(~flat); m = corners(o[b]).astype(float).mean(1); d = gone3.query(m)[0] if gone3 is not None and len(b) else np.full(len(b), 1e9); e = keep3.query(m)[0] if keep3 is not None and len(b) else np.full(len(b), 1e9); bye[b] = d < e; up = raised(o); bye |= up & (look != BALLAST)
-        sheet = flat & ~up; was = Sheet(o[sheet]); q = plan(o); hit = sheet & shapely.intersects(G, q); inside = hit & shapely.contains_properly(G, q); hit &= ~inside; L = [o[~bye & ~hit & ~inside]]; turn = np.sign(np.median(np.sign(area2(o[sheet & (look == GROUND)])))) if (sheet & (look == GROUND)).any() else 1
+        sheet = flat & ~up; was = Sheet(o[sheet]); q = plan(o); hit = sheet & shapely.intersects(G, q); inside = hit & shapely.contains_properly(G, q); hit &= ~inside; L = [o[~bye & ~hit & ~inside]]; turn = -1      # (which way round a triangle is that looks up)
         nf = n[:, 0] != BUILT; nb = n[~nf]; L.append(nb); nq = plan(n); a2 = area2(n); stand = nf & (a2 == 0); L.append(n[stand & shapely.intersects(G.buffer(2), shapely.linestrings(corners(n)[:, :, [0, 2]].astype(float))) & ~shapely.within(shapely.points(corners(n).astype(float).mean(1)[:, [0, 2]]), box(*OWN))]); nf &= ~stand; wf = nf & walled(n, nf); gr = nf & ~wf & (n[:, 1] == GROUND) & shapely.intersects(G, nq); nf0 = nf; nf = nf & ((n[:, 1] != GROUND) | wf); nh = nf & shapely.intersects(G, nq); ni = nh & shapely.contains_properly(G, nq); nh &= ~ni; now = Sheet(n[nf0])
         beds = o[sheet & (look == GRAVEL)]; beds = Sheet(beds) if len(beds) else None; over_bed = lambda p, t: beds is not None and t[1] in (ROAD, KERB, WALK) and beds.at(*[[v] for v in p.representative_point().coords[0]])[0] < t[[3, 6, 9]].mean() - 150      # (what is left of an old bridge's road over the river)
         pieces = []; rim = []; on = lambda c: off(GT, shapely.points(c)) < 1.01
@@ -321,7 +334,7 @@ def cut1(a):
                     c = np.round(np.array([np.asarray(x.exterior.coords)[:3] for x in shapely.get_parts(shapely.constrained_delaunay_triangles(p))])); f_ = c.reshape(-1, 2); y = S_.at(*f_.T); y = np.array([V[q, 1].min() if len(q) else h for q, h in zip(T_.query_ball_point(f_, 8), y)]); m_ = np.isnan(y);      # (the bed's height where a bank stands over it)
                     i_ = T_.query(f_)[1]; y[m_] = V[i_[m_], 1]; lk = np.bincount(fl[i_ // 3, 1]).argmax(); lk = lk if lk in NATURAL else GROUND
                     x = np.zeros((len(c), 11), np.int32); x[:, 1] = lk; x[:, 0] = SOFT if lk == GROUND else HARD; x[:, [2, 5, 8]] = c[:, :, 0]; x[:, [4, 7, 10]] = c[:, :, 1]; x[:, [3, 6, 9]] = even(y, (f_ % SQ == 0).any(1)).reshape(-1, 3); a2 = area2(x); w = np.sign(a2) != turn; x[w] = x[w][:, [0, 1, 2, 3, 4, 8, 9, 10, 5, 6, 7]]; L.append(x[a2 != 0])
-        r = closed(np.concatenate(L).astype(np.int32), shapely.union_all([G.buffer(100)] + [shapely.union_all(q[gone_]).buffer(500)])); out.append(r)
+        r = closed(np.concatenate(L).astype(np.int32), shapely.union_all([G.buffer(100)] + [shapely.union_all(q[gone_]).buffer(500)])); down = (r[:, 0] != BUILT) & (area2(r) > 0); r[down] = r[down][:, [0, 1, 2, 3, 4, 8, 9, 10, 5, 6, 7]]; out.append(r)
         if tall: r[:, [3, 6, 9]] = np.round(r[:, [3, 6, 9]] / 2) * 2
     return at, out, tall, note
 def streets(W):
