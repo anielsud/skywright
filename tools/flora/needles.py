@@ -154,6 +154,26 @@ def frond(boughs, w=1024, h=512):
     return s.im.resize((w, h), Image.LANCZOS)
 
 
+
+def scrub(boughs, w=512, h=256, metres=1.6):
+    """The Canyon's low bushes from the side (blackbrush, sagebrush), their feet on the lower edge: grey stems fanning out from the ground, each parting twice, small leaves thickest at the ends"""
+    s = boughs.Paint(h, w, metres * h / w, 77); R = s.R; top = metres * h / w; runs = []; wood = []; B = (112, 98, 80)
+    for k in range(25):
+        u = (k + .5) / 25 * 2 - 1; a = u * 1.24 + R.normal(0, .05); l = top * (.9 - .1 * abs(u)) * R.uniform(.74, 1.); P, A = boughs.curve(R, (-.01, u * .05), a, l, 6, -u * .35, .07); z = R.random()
+        for j in range(6): wood.append((P[j], P[j + 1], .0065 * (1 - j / 8), .0065 * (1 - (j + 1) / 8)))
+        runs.append((P[4:], A[4:], z))
+        for j in range(2, 6):
+            for e in (-1, 1):
+                Q, C = boughs.curve(R, P[j], A[j] + e * R.uniform(.4, .8), l * R.uniform(.2, .34) * (1.3 - j * .1), 3, -e * .4, .1); wood.append((Q[0], Q[1], .0035, .0028)); wood.append((Q[1], Q[2], .0028, .002)); runs.append((Q[1:], C[1:], min(1, max(0, z + R.normal(0, .2)))))
+                T, D = boughs.curve(R, Q[1], C[1] - e * .7, l * R.uniform(.1, .18), 2, e * .2, .1); wood.append((T[0], T[1], .0025, .002)); runs.append((T, D, min(1, max(0, z + R.normal(0, .2)))))
+    runs.sort(key=lambda q: q[2]); cut = len(runs) // 3; was = GREEN['sage']; GREEN['sage'] = (140, 142, 100)
+    dress = lambda q: coat(s, 'sage', [np.asarray(p) for p in q[0]], q[1], (.5 + .5 * q[2]) * (.62 + .5 * min(1, max(0, q[0][-1][0]) / top)))
+    for q in runs[:cut]: dress(q)
+    for a, b, r0, r1 in wood: s.wood(a, b, r0, r1, B)
+    for q in runs[cut:]: dress(q)
+    GREEN['sage'] = was; return s.im.resize((h, w), Image.LANCZOS).transpose(Image.ROTATE_90)
+
+
 if __name__ == '__main__':
     import boughs
     S = Image.new('RGBA', (2048, 1536), (150, 165, 190, 255))

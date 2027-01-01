@@ -16,7 +16,7 @@ OUT = 'assets/flora'
 REG = {'locust': (0, 2048, 512, 448), 'lobed': (512, 2048, 512, 512), 'oval': (1024, 2048, 512, 512), 'oak': (1536, 2048, 512, 512),
        'spruce': (0, 3072, 512, 512), 'fir': (512, 3072, 512, 512), 'larch': (1024, 3072, 512, 512), 'pine': (1536, 3072, 512, 512), 'juniper': (0, 3584, 512, 512), 'birch': (512, 3584, 512, 512), 'tropic': (1024, 3584, 512, 512), 'sage': (1536, 3584, 512, 512)}
 W, H = 2048, 4096
-GONE = [(0, 0, 2048, 512), (1024, 512, 512, 512), (0, 1280, 512, 256), (1024, 1024, 512, 512), (0, 1536, 1536, 512)]  # (the old trees' leaves and bark: nothing is made of them any more)
+GONE = [(0, 0, 2048, 512), (1024, 512, 512, 512), (0, 1280, 1024, 256), (1024, 1024, 512, 512), (0, 1536, 1536, 512)]  # (the old trees' leaves and bark: nothing is made of them any more)
 TWIGS = {'locust': (1024, 2560), 'lobed': (1280, 2560), 'oval': (1536, 2560), 'oak': (1792, 2560),
          **{k: (256 * n, 0) for n, k in enumerate(needles.SCALE)}}  # (two a kind, one above the other, each 256 px and TWIG m: what stands by the camera is made of these, tools/models/plants.mjs twigs)
 TWIG, EACH = .5, 15  # (m a side; how many to a bough)
@@ -175,7 +175,7 @@ def main():
     layout(); im = rind(); at.paste(im, RIND); small.paste(im.resize((224, 224), Image.LANCZOS), (RIND[0] // 2, RIND[1] // 2)); sheet.alpha_composite(im, (0, 512))
     for k, (x, y) in TWIGS.items():
         for n in (0, 1): im = twig(k, 31 + n); at.paste(dilate_rgb(im), (x, y + 256 * n)); small.paste(dilate_rgb(im.resize((128, 128), Image.LANCZOS)), (x // 2, (y + 256 * n) // 2)); y < 2048 or sheet.alpha_composite(im, (x, y - 2048 + 256 * n))
-    for im, x, y in ((needles.birch_bark(None), 1536, 1024), (needles.frond(sys.modules[__name__]), 0, 512)): at.paste(dilate_rgb(im), (x, y)); small.paste(dilate_rgb(im.resize((im.width // 2, im.height // 2), Image.LANCZOS)), (x // 2, y // 2))
+    for im, x, y in ((needles.birch_bark(None), 1536, 1024), (needles.frond(sys.modules[__name__]), 0, 512), (needles.scrub(sys.modules[__name__]), 512, 1280)): at.paste(dilate_rgb(im), (x, y)); small.paste(dilate_rgb(im.resize((im.width // 2, im.height // 2), Image.LANCZOS)), (x // 2, y // 2))
     for k, im in turf.pictures().items():
         if k == 'flower': continue
         x, y, w, h = turf.REG[k]; im = Image.fromarray((im * 255 + .5).astype(np.uint8)); at.paste(im, (x, y)); small.paste(dilate_rgb(im.resize((w // 2, h // 2), Image.LANCZOS)), (x // 2, y // 2))  # (grass, flowers, ferns)

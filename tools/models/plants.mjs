@@ -142,7 +142,7 @@ const WHOLE = {
   linden: { kind: 'oval', h: 12, hv: 5, cb: 0.2, wr: 0.3, nl: 19, leader: 1, env: 'egg', rise: 0.5, sag: 0.1, many: 3.6, tint: [0.48, 0.55, 0.53], thick: 0.6 },
   pear: { kind: 'oval', h: 9, hv: 3, cb: 0.22, wr: 0.32, nl: 8, many: 3.2, steep: 1, tint: [0.45, 0.58, 0.50], thick: 0.65 },
   beech: { kind: 'oval', h: 20, hv: 8, cb: 0.2, wr: 0.34, nl: 13, leader: 1, env: 'round', rise: 0.5, sag: 0.1, many: 1.6, big: 2.3, tint: [0.4, 0.5, 0.45], thick: 0.5, bark: (c, x, y) => c.setRGB(0.8, 0.8, 0.76).multiplyScalar(0.6 + 0.4 * Math.min(1, y / 3)) },
-  birch: { kind: 'birch', h: 9, hv: 5, cb: 0.25, wr: 0.27, nl: 15, leader: 1, env: 'egg', rise: 0.75, sag: 0, many: 2, big: 1.05, hangs: 0.5, skin: 'birchbark', tint: [0.5, 0.56, 0.5], thick: 0.45, bark: (c, x, y) => c.setRGB(1, 1, 1).multiplyScalar(0.55 + 0.45 * Math.min(1, y / 1.5)) },
+  birch: { kind: 'birch', h: 9, hv: 5, cb: 0.25, wr: 0.27, nl: 17, leader: 1, env: 'egg', rise: 0.75, sag: 0, many: 2.6, big: 0.82, hangs: 0.34, keep: 1.5, skin: 'birchbark', tint: [0.37, 0.42, 0.37], thick: 0.45, bark: (c, x, y) => c.setRGB(1, 1, 1).multiplyScalar(0.55 + 0.45 * Math.min(1, y / 1.5)) },
   almond: { kind: 'tropic', h: 11, hv: 5, cb: 0.22, wr: 0.42, nl: 17, leader: 1, env: 'pyramid', rise: 0.12, sag: 0, tiers: 5, many: 2, big: 0.8, tint: [0.46, 0.56, 0.46], thick: 0.5 },
   jungle: { kind: 'tropic', h: 9, hv: 4, cb: 0.2, wr: 0.4, nl: 5, many: 2.4, round: 1, big: 0.95, tint: [0.33, 0.45, 0.39], thick: 0.5 }, // (mango, breadfruit)
   cottonwood: { kind: 'oval', h: 13, hv: 6, cb: 0.2, wr: 0.42, nl: 6, many: 2, round: 1, big: 1.3, tint: [0.56, 0.62, 0.42], thick: 0.5 },
@@ -199,7 +199,7 @@ function shaded(b, L, tint, cen, thick, G = 0.8) { // (cen: a place, or one for 
 function whole(r, o, q) {
   const F = WHOLE[o.form], A = AGE[o.sapling ? 's' : o.age || 'm'], b = new GB(), H = (F.h + r() * F.hv) * A.h, Rw = H * F.wr * A.w * (0.94 + r() * 0.12), clr = (o.clear || 0) * H, y0 = Math.max(H * F.cb, clr * 0.95), fl = clr || -Infinity, R0 = (H * 0.014 + 0.05) * (A.k > 1 ? 1.3 : 1) * (F.tk || 1), up = new V3(0, 1, 0), L = Object.assign([], { quads: [] }), bend0 = q > 0 ? Object.assign(mulberry32(seedOf(r)), { fine: q > 2 }) : (r(), null), wood0 = F.bark || barkCol(lin(0.46, 0.43, 0.39)), size = Math.min(1, 0.45 + H / 18), skin = F.skin || 'rind';
   const pipe = (pts, a, z, seg, wind) => { for (let k = 0; k + 1 < pts.length; k++) { const u = k / (pts.length - 1), v = (k + 1) / (pts.length - 1); if (o.close && a > 0.03) { rindOn(b, pts[k], pts[k + 1], a + (z - a) * u, a + (z - a) * v, wood0, wind * u, skin); continue; } b.geo(limb(pts[k], pts[k + 1], a + (z - a) * u, a + (z - a) * v, seg), wood0, skin, 1, wind * u); } };
-  const lean = new V3((r() - 0.5) * 0.5, F.leader ? H * 0.9 : y0, (r() - 0.5) * 0.5), foot = new V3(lean.x * 0.1, 0.35, lean.z * 0.1); pipe(o.mid ? [new V3(), lean] : F.leader ? [new V3(), foot, foot.clone().lerp(lean, 0.5), lean] : [new V3(), foot, foot.clone().lerp(lean, 0.35), foot.clone().lerp(lean, 0.7), lean], R0 * 1.25, F.leader ? 0.03 : R0 * 0.78, o.mid ? 4 : q > 1 ? 9 : 7, 0);
+  const lean = new V3((r() - 0.5) * 0.5, F.leader ? H * 0.9 : y0, (r() - 0.5) * 0.5), foot = new V3(lean.x * 0.1, 0.35, lean.z * 0.1); pipe(o.mid ? [new V3(), lean] : F.leader ? [new V3(), foot, foot.clone().lerp(lean, 0.5), lean] : [new V3(), foot, foot.clone().lerp(lean, 0.35), foot.clone().lerp(lean, 0.7), lean], R0 * 1.25, F.leader ? 0.03 : R0 * 0.78, o.mid ? 4 : q > 2 ? 9 : 7, 0);
   const nl = Math.max(3, Math.round(F.nl * A.n + r() * 0.8)), hang = [], turn = r() * 6.28;
   for (let i = 0; i < nl; i++) {
     let s0, bend, end, rr;
@@ -214,7 +214,7 @@ function whole(r, o, q) {
     const ns = F.leader ? Math.max(1, Math.round(far * 0.55)) : Math.max(3, Math.round(6 * A.n));
     for (let j = 0; j < ns; j++) {
       const t = 0.3 + 0.62 * (j + r() * 0.5) / ns, p = quad3(s0, bend, end, t), d = quad3(s0, bend, end, Math.min(1, t + 0.05)).sub(p).setY(0).normalize(), h = ((i + j) % 2 ? 1 : -1) * (0.75 + r() * 0.5), out = d.applyAxisAngle(up, h), room = F.leader ? Math.max(0.9, far * (1 - t) * 0.9 + 0.5) : Math.max(1.4 * size, (Rw - Math.hypot(p.x, p.z)) * (0.75 + r() * 0.25)), e = p.clone().addScaledVector(out, Math.min(room, Rw * 0.55)); e.y = Math.min(H * 0.97, Math.max(fl + 0.6, p.y + room * ((F.steep ? 0.5 : 0.1) + r() * 0.35)));
-      const m = p.clone().lerp(e, 0.5); m.y += room * 0.1; if (!o.mid) pipe(q > 0 ? [p, m, e] : [p, e], Math.max(0.016, rr * 0.34), 0.015, 3, 0.5); hang.push([p, m, e, F.many * (room > 2.6 ? 1.25 : F.leader ? 0.8 : 1)]);
+      const m = p.clone().lerp(e, 0.5); m.y += room * 0.1; if (!o.mid) pipe(q > 0 ? [p, m, e] : [p, e], Math.max(0.016, rr * 0.34), 0.015, 3, 0.5); hang.push([p, m, e, (F.big && H < 14 && F.kind === 'oval' ? 1.7 : 1) * F.many * (room > 2.6 ? 1.25 : F.leader ? 0.8 : 1)]);
     }
     hang.push([pts[3], pts[3].clone().lerp(end, 0.5), end, F.many]); if (F.leader && far > 2.5) hang.push([pts[1], pts[2], pts[3], 1.6]);
   }
@@ -225,7 +225,7 @@ function whole(r, o, q) {
     const R = mulberry32(own + at0 * 7919), z = Math.max(1, Math.round(many)), all = z + (q ? Math.round(z * (q - 0.5) * 0.2) : 0);
     for (let k = 0; k < all; k++) {
       const u = R(), more = k >= z, t = more ? 0.35 + 0.6 * u : 0.25 + 0.75 * (k + 0.5) / z, at = quad3(p, m, e, t), d = e.clone().sub(p).setY(0); if (d.length() < 0.3) d.set(Math.cos(k * 2.4 + turn), 0, Math.sin(k * 2.4 + turn)); d.normalize().applyAxisAngle(up, k === z - 1 ? (R() - 0.5) * 0.5 : (k % 2 ? 1 : -1) * (0.5 + R() * 0.6)); d.y = R() * 0.55 - 0.12 + (F.steep ? 0.35 : 0); d.normalize();
-      const roll = (R() - 0.5) * 2, big = (0.75 + R() * 0.4) * size * (more ? 0.85 : 1), droop = 0.08 + R() * 0.34 + (F.hangs || 0); if (F.big) { if (!more) leafed(b, L, F.kind, at, d, roll, big * F.big, droop, 0.55, fl, { o, q, R, wood: wood0, bend: bend0, nth: nth++, seed: own + at0 * 7919 + k * 131 + 7 }); } else if (o.close) { if (!more) twigs(b, L, F.kind, at, d, roll, big, droop, 0.55, fl, mulberry32(own + at0 * 7919 + k * 131 + 7), wood0); } else if (!o.mid || nth++ % 3 !== 1) bough(b, L, F.kind, at, d, roll, big * (o.mid ? 1.18 : 1), droop, 0.55, fl, bend0, o.mid);
+      const roll = (R() - 0.5) * 2, big = (0.75 + R() * 0.4) * size * (more ? 0.85 : 1), droop = 0.08 + R() * 0.34 + (F.hangs || 0); if (F.big) { if (!more) leafed(b, L, F.kind, at, d, roll, big * F.big, droop, 0.55, fl, { o, q, R, wood: wood0, bend: bend0, nth: nth++, keep: H < 14 ? 1.3 : F.keep, seed: own + at0 * 7919 + k * 131 + 7 }); } else if (o.close) { if (!more) twigs(b, L, F.kind, at, d, roll, big, droop, 0.55, fl, mulberry32(own + at0 * 7919 + k * 131 + 7), wood0); } else if (!o.mid || nth++ % 3 !== 1) bough(b, L, F.kind, at, d, roll, big * (o.mid ? 1.18 : 1), droop, 0.55, fl, bend0, o.mid);
     }
   });
   shaded(b, L, lin(...(o.tint || F.tint)), new V3(0, y0 + (H - y0) * 0.35, 0), F.thick, H < 8 && F.big ? Math.max(0.3, H / 12) : undefined);
@@ -241,24 +241,24 @@ function leafed(b, L, kind, at, dir, roll, k, droop, wind, floor, { o, q, wood, 
 }
 
 // A conifer: a straight trunk, whorls of branches up it, each a large bough (two, a short way along, where it is bare by the trunk). kind, n: whorls, per: branches in one; top, low: how far a branch climbs at the top and at the foot of
-// the crown (rad); droop: how far its end hangs; bare: how much of a branch has no green; hang: every other bough stands on its edge, as a spruce's hanging twigs do; wide: a bough's share of its branch's length
+// the crown (rad); taper: how much closer the whorls stand towards the top, where the branches are short (1: evenly; its tip was a bare stick); droop: how far its end hangs; bare: how much of a branch has no green; hang: every other bough stands on its edge, as a spruce's hanging twigs do; wide: a bough's share of its branch's length
 const CONIFER = {
-  spruce: { kind: 'spruce', n: 20, per: 6.2, top: 0.55, low: -0.42, droop: 0.2, hang: 1.05, tint: [0.23, 0.275, 0.25], thick: 0.36, bark: [0.42, 0.42, 0.36] },
-  fir: { kind: 'fir', n: 19, per: 5.2, top: 0.4, low: -0.12, droop: 0.1, hang: 0.35, tint: [0.23, 0.28, 0.27], thick: 0.42, bark: [0.66, 0.64, 0.6] },
-  larch: { kind: 'larch', n: 16, per: 4.4, top: 0.6, low: -0.2, droop: 0.28, hang: 0.9, tint: [0.36, 0.44, 0.36], thick: 0.34, bark: [0.58, 0.44, 0.36] },
+  spruce: { kind: 'spruce', n: 20, taper: 1.3, per: 6.2, top: 0.55, low: -0.42, droop: 0.2, hang: 1.05, tint: [0.23, 0.275, 0.25], thick: 0.36, bark: [0.42, 0.42, 0.36] },
+  fir: { kind: 'fir', n: 19, taper: 1.3, per: 5.2, top: 0.4, low: -0.12, droop: 0.1, hang: 0.35, tint: [0.23, 0.28, 0.27], thick: 0.42, bark: [0.66, 0.64, 0.6] },
+  larch: { kind: 'larch', n: 16, taper: 1.3, per: 4.4, top: 0.6, low: -0.2, droop: 0.28, hang: 0.9, tint: [0.29, 0.35, 0.28], thick: 0.34, bark: [0.58, 0.44, 0.36] },
   pine: { kind: 'pine', n: 13, per: 4, top: 0.75, low: -0.3, droop: -0.06, hang: 0.5, bare: 0.38, twos: 1, tint: [0.31, 0.36, 0.32], thick: 0.42, bark: [0.86, 0.54, 0.38] },
 };
 function conifer(r, o, q, F, { H, R0, base, env, trunk }) { // R0: the widest branch (m); base: where the crown starts (m); env(t): a branch's share of R0 at t up the crown
   const b = new GB(), L = Object.assign([], { quads: [] }), own = seedOf(r), bend = q > 0 ? Object.assign(mulberry32(own + 1), { fine: q > 2 }) : null, wood = barkCol(lin(...F.bark)), lean = new V3((r() - 0.5) * H * 0.02, H * 0.97, (r() - 0.5) * H * 0.02), axis = (y) => lean.clone().multiplyScalar(y / lean.y), up = new V3(0, 1, 0), lift = (a, e) => new V3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e));
   const pipe = (p, z, a, c, seg, wind) => o.close && a > 0.035 ? rindOn(b, p, z, a, c, wood, wind) : b.geo(limb(p, z, a, c, seg), wood, 'rind', 1, wind);
-  if (o.mid) b.geo(limb(new V3(), lean, trunk, 0.04, 4), wood, 'rind', 1); else { const P = [0, 0.06, 0.4, 0.75, 1].map((t) => lean.clone().multiplyScalar(t)), R = [1.3, 1, 0.68, 0.34, 0.06]; for (let k = 0; k < 4; k++) pipe(P[k], P[k + 1], trunk * R[k], trunk * R[k + 1], q > 1 ? 9 : 7, 0); }
+  if (o.mid) b.geo(limb(new V3(), lean, trunk, 0.04, 4), wood, 'rind', 1); else { const P = [0, 0.06, 0.4, 0.75, 1].map((t) => lean.clone().multiplyScalar(t)), R = [1.3, 1, 0.68, 0.34, 0.06]; for (let k = 0; k < 4; k++) pipe(P[k], P[k + 1], trunk * R[k], trunk * R[k + 1], q > 2 ? 9 : 7, 0); }
   const nW = Math.max(6, Math.round(F.n * (o.n || 1) * (0.94 + r() * 0.12))); let nth = 0, at0 = 0;
   for (let w = 0; w < nW; w++) {
-    const t = w / (nW - 1), y = base + (H * 0.95 - base) * t ** 0.92, n = t > 0.86 ? 3 : Math.max(3, Math.round(F.per + r() - 0.5)), turn = r() * 6.28;
+    const t = w / (nW - 1), y = base + (H * 0.96 - base) * (F.taper ? 1 - (1 - t) ** F.taper : t ** 0.92), n = t > 0.86 ? (F.taper ? 4 : 3) : Math.max(3, Math.round(F.per + r() - 0.5)), turn = r() * 6.28;
     for (let k = 0; k < n; k++) {
       const S = mulberry32(own + ++at0 * 7919), a = turn + k / n * 6.283 + (S() - 0.5) * 0.7, len = Math.max(0.35, R0 * env(t) * (0.78 + S() * 0.34)), y1 = y + (S() - 0.5) * (H - base) / nW * 0.9, e = F.low + (F.top - F.low) * smoothstep(0, 1, t) + (S() - 0.5) * 0.2, d = lift(a, e), p = axis(y1), bare = (F.bare || 0) * (1 - 0.6 * t), B = BOUGH[F.kind], roll = (k + w) % 2 && F.hang ? (S() < 0.5 ? -1 : 1) * F.hang * (0.75 + S() * 0.4) : (S() - 0.5) * 0.7;
       const limbs = F.bare || q > 0 || o.close; if (limbs && !o.mid && len > 0.8) pipe(p, p.clone().addScaledVector(d, len * (F.bare ? 0.72 : 0.5)), Math.max(0.018, len * 0.014), 0.012, 3, 0.3);
-      const go = (from, dir, ro, size) => leafed(b, L, F.kind, from, dir, ro, size, F.droop * (1 - 0.5 * t), 0.35 + 0.3 * (1 - t), -Infinity, { o, q, wood, bend, nth: nth++, seed: own + at0 * 131 + nth * 7 });
+      const go = (from, dir, ro, size) => leafed(b, L, F.kind, from, dir, ro, size, F.droop * (1 - 0.5 * t), 0.35 + 0.3 * (1 - t), -Infinity, { o, q, wood, bend, nth: nth++, keep: F.taper && t > 0.6 ? 1.25 : 1.8, seed: own + at0 * 131 + nth * 7 });
       const reach = len * (1 - bare) / B.long; go(p.clone().addScaledVector(d, len * bare), d, roll, F.twos ? Math.min(reach, 1.15) : reach);
       if (F.twos && len > 1.6) for (const j of [0, 1]) { const u = bare * (0.9 + 0.5 * j) + S() * 0.12, v = d.clone().applyAxisAngle(up, (j ? 1 : -1) * (0.7 + S() * 0.4)); v.y += 0.12; go(p.clone().addScaledVector(d, len * u), v.normalize(), (S() - 0.5) * 1.1, Math.min(1.1, len * (1 - u) * 0.75 / B.long)); }
     }
@@ -277,7 +277,7 @@ const DOME = {
 function dome(r, o, q, F, H) {
   const A = AGE[o.age || 'm'], b = new GB(), L = Object.assign([], { quads: [] }), own = seedOf(r), bend = q > 0 ? Object.assign(mulberry32(own + 1), { fine: q > 2 }) : null, wood = barkCol(lin(...F.bark)), up = new V3(0, 1, 0), R = H * F.r * A.w * (0.9 + r() * 0.2), yc = H * F.y, hy = H * F.h, turn = r() * 6.28, lump = [r() * 6, r() * 6], limbs = [], t0 = H * F.trunk * (A.k > 1 ? 1.25 : 1) + 0.03;
   const pipe = (pts, a, z, seg, wind) => { for (let k = 0; k + 1 < pts.length; k++) { const u = k / (pts.length - 1), v = (k + 1) / (pts.length - 1), x = a + (z - a) * u, y = a + (z - a) * v; if (o.close && x > 0.04) rindOn(b, pts[k], pts[k + 1], x, y, wood, wind * u); else b.geo(limb(pts[k], pts[k + 1], x, y, o.mid ? 3 : seg), wood, 'rind', 1, wind * u); } };
-  const fork = new V3((r() - 0.5) * 0.1 * H, H * F.y * (F.low > -0.3 ? 0.42 : 0.3), (r() - 0.5) * 0.1 * H); pipe([new V3(0, -0.05, 0), fork.clone().multiplyScalar(0.45), fork], t0 * 1.25, t0 * 0.9, q > 1 ? 9 : 7, 0);
+  const fork = new V3((r() - 0.5) * 0.1 * H, H * F.y * (F.low > -0.3 ? 0.42 : 0.3), (r() - 0.5) * 0.1 * H); pipe([new V3(0, -0.05, 0), fork.clone().multiplyScalar(0.45), fork], t0 * 1.25, t0 * 0.9, q > 2 ? 9 : 7, 0);
   for (let k = 0; k < F.stems; k++) { const S = mulberry32(own + k * 31), a = turn + k * 2.4, w = R * (0.2 + 0.55 * Math.sqrt((k + 0.5) / F.stems)), e = new V3(Math.cos(a) * w, yc + hy * (0.45 * (1 - w / R) + 0.05 + S() * 0.15), Math.sin(a) * w), m = fork.clone().lerp(e, 0.5); m.y += hy * 0.12; limbs.push([m, e]); pipe(o.mid ? [fork, e] : [fork, quad3(fork, m, e, 0.5), e], t0 * 0.62, t0 * 0.16, 5, 0.3); }
   for (let k = 0; k < F.n; k++) {
     const S = mulberry32(own + k * 7919), y = 1 - (1 - F.low) * (k + 0.5) / F.n, w = Math.sqrt(1 - y * y), a = turn + k * 2.399963 + (S() - 0.5) * 0.3, d = new V3(Math.cos(a) * w, y, Math.sin(a) * w), big = 0.86 + 0.14 * Math.sin(a * 3 + lump[0]) * Math.cos(y * 4 + lump[1]) + (S() - 0.5) * 0.12, out = F.inner * (0.8 + S() * 0.35) * big, p = new V3(d.x * R * out, yc + d.y * hy * out, d.z * R * out), size = F.k * H * A.w * (0.8 + S() * 0.4) / BOUGH[F.kind].long * 2.2;
@@ -320,7 +320,7 @@ export const SPECIES = {
   spruce(r, o = {}, q = 0) {
     if (o.krumm) { const s = (o.h || 1.8) + r() * (o.hv ?? 1); return { ...bush(r, o, q, { kind: 'pine', s, wide: s * 0.95, n: 42, k: s * 0.19, up: 1.15, droop: -0.15, tint: [0.19, 0.25, 0.22], stems: 1 }), sway: 0.1 }; }
     const A = AGE[o.age || 'm'], F = CONIFER[o.fir ? 'fir' : o.larch ? 'larch' : 'spruce'], H = ((o.h || 19) + r() * (o.hv ?? 11)) * A.h, R0 = H * (o.w || 0.2) * (0.9 + r() * 0.2) * A.w + 0.35, base = H * (o.base ?? (0.04 + r() * 0.1)) * A.cb + 0.5, flat = o.fir && o.age === 'o';
-    const m = conifer(r, { ...o, n: Math.min(1.1, 0.5 + H / 40) }, q, F, { H, R0, base, trunk: H * 0.0115 + 0.07, env: (t) => (Math.min(1, 0.72 + 2.2 * t) * (1 - t) ** 0.85 + 0.06) * (flat ? 1 + 1.6 * smoothstep(0.75, 1, t) : 1) }); return { ...m, R: R0, sway: 0.22 };
+    const m = conifer(r, { ...o, n: Math.min(1.1, 0.5 + H / 40) }, q, F, { H, R0, base, trunk: H * 0.0115 + 0.07, env: (t) => (Math.min(1, 0.72 + 2.2 * t) * (1 - t) ** 1.02 + 0.075) * (flat ? 1 + 1.6 * smoothstep(0.75, 1, t) : 1) }); return { ...m, R: R0, sway: 0.22 };
   },
   // what was a round crown of leaves for the smaller trees: birch, the islands' mangoes and breadfruits, a river's cottonwoods
   broadleaf(r, o = {}, q = 0) { return whole(r, { ...o, form: o.birch ? 'birch' : o.spread ? 'cottonwood' : 'jungle' }, q); },
@@ -396,7 +396,7 @@ export const SPECIES = {
       alpenrose: { kind: 'oval', n: 26, k: s * 0.32, wide: s * 1.05, tint: [0.25, 0.33, 0.29], up: 1, bloom: [[0.55, 0.05, 0.13], 0.024, 60] },
       jungle: { kind: 'tropic', n: 30, k: s * 0.24, wide: s * 0.72, tint: [0.32, 0.43, 0.36], up: 1.3, droop: 0.3 },
       hibiscus: { kind: 'oval', n: 32, k: s * 0.31, wide: s * 0.68, tint: [0.31, 0.43, 0.34], up: 1.3, bloom: [[0.55, 0.02, 0.025], 0.06, 22] },
-      sage: { kind: 'sage', n: 32, k: s * 0.52, wide: s * 0.78, tint: [0.33, 0.36, 0.35], up: 1.25, droop: -0.1, stems: 1, bark: [0.5, 0.44, 0.38] }, // big sagebrush, grey-silver
+      sage: { kind: 'sage', n: 32, k: s * 0.52, wide: s * 0.78, tint: [0.35, 0.36, 0.315], up: 1.25, droop: -0.1, stems: 1, bark: [0.5, 0.44, 0.38] }, // big sagebrush, grey-silver
       scrub: { kind: 'sage', n: 26, k: s * 0.52, wide: s * 0.9, tint: [0.25, 0.25, 0.17], up: 1.15, droop: -0.1, stems: 1, bark: [0.42, 0.38, 0.33] }, // blackbrush, saltbush
     }[o.what || 'park'];
     return bush(r, o, q, { s, ...F });
@@ -499,13 +499,13 @@ export function cover() {
 
 // ---------------------------------------------------------------- as the renderer takes it
 // a corner in 32 bytes: position 3 x f32 (to half a millimetre), uv 2 x u16 of 0-1 (a stone's, which repeats: 2 x f32), normal 4 x i8, colour 4 x f16 (some are brighter than 1), wind u8 (four times: a corner's numbers start on a word); corners alike are one
-const half = THREE.DataUtils.toHalfFloat, STEP = 2048;
-export function pack(g) {
+const toHalf = THREE.DataUtils.toHalfFloat, STEP = 2048;
+export function pack(g, near = false) { // near: the forms with the most corners, kept in rounder numbers (1 mm, a colour to 1.5%, a direction to 4 degrees): half the bytes, and no eye tells
   const A = g.attributes, n = A.position.count, P = A.position.array, N = A.normal.array, T = A.uv.array, C = A.color.array, W = A.wind.array, I = g.index?.array || Uint32Array.from({ length: n }, (_, i) => i), at = new Map(), to = new Uint32Array(n), from = [];
-  let lo = 0, hi = 0; for (const t of T) { lo = Math.min(lo, t); hi = Math.max(hi, t); } const wide = lo < 0 || hi > 1, c1 = (x) => Math.min(1, Math.max(0, x)), q = (x) => Math.round(x * STEP) / STEP;
+  let lo = 0, hi = 0; for (const t of T) { lo = Math.min(lo, t); hi = Math.max(hi, t); } const wide = lo < 0 || hi > 1, c1 = (x) => Math.min(1, Math.max(0, x)), step = near ? STEP / 2 : STEP, q = (x) => Math.round(x * step) / step, half = near ? (x) => (toHalf(x) + 8) & 0xfff0 : toHalf, turn = near ? 8 : 1, sway = near ? 15 : 1;
   for (const w of W) if (w < 0 || w > 1) throw new Error(`wind ${w}: from 0 to 1`);
   const p = new Float32Array(n * 3).map((_, i) => q(P[i])), u = wide ? Float32Array.from(T, q) : Uint16Array.from(T, (t) => Math.round(c1(t) * 65535)), nn = new Int8Array(n * 4), c = new Uint16Array(n * 4), w = new Uint8Array(n * 4);
-  for (let i = 0; i < n; i++) { const L = Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) || 1; for (let k = 0; k < 3; k++) { nn[i * 4 + k] = Math.round(N[i * 3 + k] / L * 127); c[i * 4 + k] = half(C[i * 3 + k]); } c[i * 4 + 3] = half(1); w.fill(Math.round(W[i] * 255), i * 4, i * 4 + 4); }
+  for (let i = 0; i < n; i++) { const L = Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) || 1; for (let k = 0; k < 3; k++) { nn[i * 4 + k] = Math.max(-127, Math.min(127, Math.round(N[i * 3 + k] / L * 127 / turn) * turn)); c[i * 4 + k] = half(C[i * 3 + k]); } c[i * 4 + 3] = half(1); w.fill(Math.round(W[i] * 255 / sway) * sway, i * 4, i * 4 + 4); }
   const B = [[p, 3], [u, 2], [nn, 4], [c, 4], [w, 4]];
   for (let i = 0; i < n; i++) { const key = B.map(([a, z]) => a.subarray(i * z, i * z + z).join()).join('|'); let k = at.get(key); if (k === undefined) { at.set(key, (k = from.length)); from.push(i); } to[i] = k; }
   const [pos, uv, nor, col, wind] = B.map(([a, z]) => { const o = new a.constructor(from.length * z); from.forEach((i, k) => o.set(a.subarray(i * z, i * z + z), k * z)); return o; });
