@@ -42,6 +42,9 @@ export async function runCase(c) {
   add('people and street furniture round the corner', b.stats.people > 80 && (c.tier === 'low') === !b.stats.furn && near.every((L) => L.length > 5 && L.flat().every(Number.isFinite)), `${b.stats.people} people, ${b.stats.furn} pieces; ${near[0].length} near and ${near[1].length} far drawn`);
   await drawn(W, b, near, add);
   if (c.tier === 'ultra') { const F = b.k.furniture, n = [0, 1, 2].map((k) => rowsOf(b.k.rows(F[k * 9], F[k * 9 + 1])).length); add('hydrants (the benches and bins are parts of their squares)', n[1] > 20 && !n[0] && !n[2], n.join()); }
+  if (c.tier === 'ultra') { /* trash, boxes, crates and newspapers stand where there are houses, not on a park's grass */
+    const city = (px, pz) => { const p = new THREE.Vector3(px, settle(W, px, pz).height(px, pz) + 2, pz); while (b.work(p, Infinity)); b.gather(p); const F = b.k.furniture; return [4, 5, 6, 7, 8, 13].map((k) => rowsOf(b.k.rows(F[k * 9], F[k * 9 + 1])).filter((r) => Math.hypot(r[3] - px, r[11] - pz) < 150).length).reduce((a, n) => a + n, 0); };
+    const park = city(-6700, 4300), town = city(x, z); add('no trash in the park by the lake, and some in the streets', !park && town > 3, `${park} in the park, ${town} in the streets`); }
   const about = b.around(x, z, 60); add('the people about a point are by it', about.length > 3 && about.every((o) => Math.hypot(o.x - x, o.z - z) < 75 && [o.y, o.yaw, o.sp].every(Number.isFinite)), `${about.length}`);
   for (const o of [...W.group.children]) if (!held.includes(o)) W.group.remove(o); /* (the World is shared: another suite looks at all it holds) */ return out;
 }
