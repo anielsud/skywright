@@ -338,12 +338,12 @@ struct Village {
     for (double t = 0; t <= L; t += 4) for (double sd = -1; sd <= 1; sd += 2) { const double px = a.x + ux * t - uz * sd * (w / 2 - 0.15), pz = a.z + uz * t + ux * sd * (w / 2 - 0.15), g = ground(px, pz); if (g > y - 0.6) continue; pile(px, pz, lo(g, wl - 0.5), y - 0.25, 0.24, 0x5a4634); }
   }
 
-  // ---- the chunk as the render core draws it: its next piece (0: no more), the vertices of a run of its triangles spanning under 65,536, 28 bytes
+  // ---- the chunk as the render core draws it: its next piece (0: no more), the vertices of a run of its triangles spanning 65,535 at most, 28 bytes
   // each, about the piece's middle; the triangles by what draws them (cut-out cells apart), distance level and tile (PIECE m), each such part with its box
   int pack() {
     static const double PIECE = 125, LIFT = 48; const u32 nt = M.ni / 3; if (packed >= nt) return 0; T.reset(); const u32* I = M.idx; u32 vs = ~0u, vm = 0, t0 = packed, t1 = t0;
     if (!t0) { hfree(lvl); lvl = (u8*)halloc(nt + 1); fill_(lvl, 0, nt); for (int s = 0; s < 2; s++) { const Row<u32>& R = s ? M.far : M.near; for (int k = 0; k < R.n; k += 2) fill_(lvl + R.p[k] / 3, s + 1, R.p[k + 1] / 3); } }
-    for (; t1 < nt; t1++) { const u32 *q = I + t1 * 3; u32 a = q[0], b = q[0]; for (int j = 1; j < 3; j++) { if (q[j] < a) a = q[j]; if (q[j] > b) b = q[j]; } const u32 s = a < vs ? a : vs, m = b > vm ? b : vm; if (t1 > t0 && m - s >= 65536) break; vs = s; vm = m; } packed = t1;
+    for (; t1 < nt; t1++) { const u32 *q = I + t1 * 3; u32 a = q[0], b = q[0]; for (int j = 1; j < 3; j++) { if (q[j] < a) a = q[j]; if (q[j] > b) b = q[j]; } const u32 s = a < vs ? a : vs, m = b > vm ? b : vm; if (t1 > t0 && m - s >= 65535) break; /* (65,535 itself is no vertex: WebGL takes it as the end of a strip, and every triangle after it is made of its neighbours' corners) */ vs = s; vm = m; } packed = t1;
     const u32 nv = vm + 1 - vs, n = t1 - t0; const float* X = M.pos + vs * 3; float b[6] = {1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f}; for (u32 v = 0; v < nv; v++) for (int k = 0; k < 3; k++) { const float x = X[v * 3 + k]; if (x < b[k]) b[k] = x; if (x > b[k + 3]) b[k + 3] = x; }
     P.vs = vs; P.nv = nv; P.ni = n * 3; for (int k = 0; k < 6; k++) P.box[k] = jround(((double)b[k] + (k < 3 ? -1 : 1) * (k == 1 || k == 4 ? LIFT : 1)) * 100) / 100; for (int k = 0; k < 3; k++) P.c[k] = ((double)b[k] + b[k + 3]) / 2;
     const int nx = ti(hi(1, cei(((double)b[3] - b[0]) / PIECE))), nz = ti(hi(1, cei(((double)b[5] - b[2]) / PIECE))), nt1 = nx * nz, nk = nt1 * 3, nK = nk * 2; u32 *key = mk<u32>(T, n), *cnt = mk0<u32>(T, nK), *at_ = mk<u32>(T, nK + 1), *fill = mk<u32>(T, nK); float* tb = mk<float>(T, nK * 6); for (int k = 0; k < nK; k++) for (int j = 0; j < 6; j++) tb[k * 6 + j] = j < 3 ? 1e30f : -1e30f;

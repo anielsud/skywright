@@ -35,6 +35,7 @@ struct Back { Job j; i32* t; float* f; i32 at; }; // (trees back from a worker, 
 struct Slots { Vec<const void*> p; Vec<i32> n, bytes; void add(const void* a, int m, int size) { p.push(a); n.push(m); bytes.push(size); } // (arrays into one block: src/jobsK.js block)
   u8* pack(int& len) { int o = (p.n * 8 + 15) & ~15; const int h = o; for (int k = 0; k < p.n; k++) if (n[k]) o = (o + n[k] * bytes[k] + 15) & ~15; u8* b = azero<u8>(o); i32* H = (i32*)b; int at = h; for (int k = 0; k < p.n; k++) if (n[k]) { H[k * 2] = at; H[k * 2 + 1] = n[k]; memcpy(b + at, p[k], n[k] * bytes[k]); at = (at + n[k] * bytes[k] + 15) & ~15; } len = o; return b; } };
 
+static int houseRoom(float* D, int n, const float* size); // (placeTrees.h)
 struct Flora {
   Grove* G; Lawn* L; Tier T; double wl; i32 perf, planned, begun, missed, on, planted, far; double ax, ay, az, cellMs, R, k, kAt;
   i32 nV, aged; float* size; double* tall; Row<i32> kinds[3]; // (size: a variant's crown and height for who stands too close, 0 a stone; tall: its height; kinds: the street species' variants: young, grown, old; aged 0: one list for all, in the second)
@@ -80,9 +81,9 @@ struct Flora {
   void plant(double x0, double z0, double x1, double z1) { if (!kinds[1].n) return; for (int i = (int)fl(x0 / CELL); i * CELL < x1; i++) for (int j = (int)fl(z0 / CELL); j * CELL < z1; j++) forget(cellOf(i, j)); AtHome a; G->redo(x0, z0, x1, z1); planned = 0; }
 
   // ---- cells made, here or by a worker
-  // a cell's trees as they were made (D: n of them, its far ones first, those only seen near last), less those with no room among the decks and piers of the new roads
+  // a cell's trees as they were made (D: n of them, its far ones first, those only seen near last), less those with no room among the decks and piers of the new roads, or in a house
   void take(int k, int job, float* D, int n, int nBase, int nRest, int dense, int only) {
-    if (n && partRoom(D, n, size)) { int m = 0, a = 0, b = 0; for (int q = 0; q < n; q++) if (D[q * woods::STRIDE + 3] != 0) { if (m != q) memcpy(D + m * woods::STRIDE, D + q * woods::STRIDE, woods::STRIDE * 4); m++; a += q < nBase; b += q >= n - nRest; } n = m; nBase = a; nRest = b; }
+    if (n && (partRoom(D, n, size) | houseRoom(D, n, size))) { int m = 0, a = 0, b = 0; for (int q = 0; q < n; q++) if (D[q * woods::STRIDE + 3] != 0) { if (m != q) memcpy(D + m * woods::STRIDE, D + q * woods::STRIDE, woods::STRIDE * 4); m++; a += q < nBase; b += q >= n - nRest; } n = m; nBase = a; nRest = b; }
     AtHome a; G->put(k, job, D, n, nBase, nRest, dense, only);
   }
   void make(int k) {

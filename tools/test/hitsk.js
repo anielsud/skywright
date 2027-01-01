@@ -16,6 +16,10 @@ export async function runCase(c) {
   const { worldAt, townsOf, settle } = await import('./node/world.mjs'), { Effects } = await import('../../src/effects.js'), { BuildingK } = await import('../../src/buildingK.js'), { world: W } = await worldAt(c.world), T = W.towns, G = (T.city || T).grid, LM = T.landmarks, R = rng(11), town = !G?.need;
   const H = WorldK.of(W).hits; W.reset();
   if (town) away(T.city || T, stepping); /* (the tiles another suite flew to go first, #907, #952: they would leave half way through this one, and what is remembered of their buildings with them) */
+  if (c.id === 'lauterbrunnen') { /* (no tree in a house of the map's: one in twenty was, #1070) */
+    const { readFileSync } = await import('node:fs'), E = T.grid.E, [x, z] = [-900, 500], P = JSON.parse(readFileSync(new URL('../../assets/real/lauterbrunnen/osm.json', import.meta.url))).buildings.map((b) => b[6]).filter((p) => p.length >= 6 && Math.hypot(p[0] - x, p[1] - z) < 900); for (let k = 0; k < 400; k++) W.flora.update({ x, y: 620, z }, 0.016, 1e9);
+    const n = E.hiStems(x, z, 700), t = new Float64Array(E.memory.buffer, new Float64Array(E.memory.buffer, E.answer() >>> 0, 1)[0], n * 5).slice(), bad = []; for (let k = 0; k < n; k++) { const X = t[k * 5], Z = t[k * 5 + 2]; if (P.some((p) => { let i = false; for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) if ((p[a + 1] > Z) !== (p[b + 1] > Z) && X < (p[b] - p[a]) * (Z - p[a + 1]) / (p[b + 1] - p[a + 1]) + p[a]) i = !i; return i; })) bad.push([Math.round(X), Math.round(Z)]); }
+    add('no tree grows in a house', n > 200 && !bad.length, `${bad.length} of ${n}: ${JSON.stringify(bad.slice(0, 4))}`); }
   const D = W.destruct, box = (e) => D.box(e), some = (L, n) => Array.from({ length: Math.min(n, L.length) }, () => L[Math.floor(R() * L.length)]);
   // a village's chunks nobody has come near: the asking builds them, and only them
   if (!town) { /* (a village of its own, only what is near the middle built: this World's has all) */
