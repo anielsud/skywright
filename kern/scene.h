@@ -140,6 +140,7 @@ static void shades(Sheets& H, const Soil& s, const double* eye) {
 struct ShadeTry { Solids s; GroundShade g; };
 EX(gsNew) ShadeTry* gsNew() { ShadeTry* t = (ShadeTry*)halloc(sizeof(ShadeTry)); memset((void*)t, 0, sizeof *t); t->g.next = -1; return t; }
 EX(gsBox) void gsBox(ShadeTry* t, double x, double z, double ux, double uz, double hl, double hw, double h, int tile) { const double b[6] = {x, z, ux, uz, hl, hw}; t->s.add(b, 0, h, tile, -1, false, -1, 0); }
+EX(gsPitch) void gsPitch(ShadeTry* t, int k, double rise) { t->s.s.p[k].slope = (float)rise; }
 EX(gsGone) void gsGone(ShadeTry* t, int tile) { t->s.drop(tile); }
 EX(gsFrame) int gsFrame(ShadeTry* t, double x, double z, double lx, double ly, double lz) { const double l[3] = {lx, ly, lz}; t->g.light(l); t->g.frame(t->s, x, z, [](int) {}); return t->g.nTo; }
 EX(gsTile) const void* gsTile(const ShadeTry* t, int k) { return &t->g.to[k]; }
