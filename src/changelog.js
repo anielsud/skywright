@@ -2,6 +2,9 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.621.0', items: [
+    "The trees, palms and bushes in the mountains, the Grand Canyon and Bora Bora look much more real, the canyon has lots more bushes, and forests and parks run smoother.",
+  ] },
   { v: '1.620.0', items: [
     "Trees in the shade aren't black any more on High and Ultra: you can see their leaves and bark.",
   ] },
