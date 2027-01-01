@@ -38,6 +38,8 @@ vec3 rockBands(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     float st = 1.0 - n.y, lc = dot(c, vec3(0.2126, 0.7152, 0.0722)), top = smoothstep(-30.0, 30.0, y - rockOpt.w);
     c = mix(c, lc * rockRim.rgb, rockRim.w * top * (1.0 - smoothstep(0.05, 0.2, st)));
     float a = rockK.w * max(smoothstep(rockOpt.y, rockOpt.z, st), rockOpt.x * (1.0 - top));
+    /* (snow and ice that hang on a steep face stay what the photograph has there: brighter than any rock of a place with such faces) */
+    float snow = smoothstep(0.5, 0.72, lc) * step(0.001, rockShd.w) * smoothstep(1700.0, 2300.0, p.y); a *= 1.0 - snow;
     if (a <= 0.0 && st <= 0.114) return c; /* (no rock in it, and too flat for a wall or a ledge: all below leaves it as it is) */
     /* (what a place's walls have besides layers and ledges, looks.h rock.face: streaks, rust, growth, crooked beds. A place with none, the Canyon, is spared its noise) */
     bool face = rockShd.w > 0.0; float n1 = 0.5, m = 0.5, fs = 0.0, streak = 0.0, rust = 0.0;
@@ -64,7 +66,7 @@ vec3 rockBands(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     b *= 1.0 + 0.06 * sin(y * 0.55 + rockFace.z * 5.0 * n1) * (1.0 - rockFace.z * smoothstep(0.75, 0.35, m)) * (1.0 - smoothstep(1.5, 4.0, fw));
     float lb = dot(b, vec3(0.2126, 0.7152, 0.0722));
     c = mix(c, b * clamp(mix(1.0, lc / max(lb, 1e-3), 0.3), 0.75, 1.35), a);
-    float wall = smoothstep(0.2, 0.55, st) * rockSun.w, sl = smoothstep(-0.1, 0.5, dot(n, rockSun.xyz));
+    float wall = smoothstep(0.2, 0.55, st) * rockSun.w * (1.0 - snow), sl = smoothstep(-0.1, 0.5, dot(n, rockSun.xyz));
     highp float yy = y + 1.5 * sin(p.x * 0.031 + p.z * 0.023), cy = yy / rockCliff.x;
     float f = fract(cy), h = fract(floor(cy) * 0.618034);
     float cliff = clamp(st * 3.5 - 0.4, 0.0, 1.0), kL = cliff * clamp(1.52 - 4.35 * fw / rockCliff.x, 0.0, 1.0), kJ = cliff * clamp(1.5 - fw, 0.0, 1.0);
@@ -80,10 +82,14 @@ vec3 rockBands(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     if (face) {
         float rk = a / rockK.w, rk2 = rk * rk * cliff, yb = yy + 9.0 * (n1 - 0.5);
         c *= (1.0 + rockFace.x * rk2 * (0.4 + 0.6 * m) * (0.6 * sin(yb * 0.11) + 0.4 * fs * sin(yb * 0.37 + h * 3.0))) * (1.0 - rockLit.w * rk2 * streak) * (1.0 + rockFace.y * rk2 * rust * vec3(0.06, -0.03, -0.12));
-        c = mix(c, rockVeg.rgb * (0.75 + 0.5 * m), rockVeg.w * cliff * rk * (1.0 - rk) * 3.0 * smoothstep(0.35, 0.6, n1 * 0.6 + m * 0.4));
+        c = mix(c, rockVeg.rgb * (0.75 + 0.5 * m), rockVeg.w * (1.0 - smoothstep(1700.0, 2300.0, p.y)) * cliff * rk * (1.0 - rk) * 3.0 * smoothstep(0.35, 0.6, n1 * 0.6 + m * 0.4));
     }
     return c * mix(vec3(1.0), mix(rockShd.rgb, rockLit.rgb, sl), wall);
 }
+
+/* no ground is whiter than .92; what comes near it goes there ever more slowly, so that snow keeps its hollows and furrows
+   (and white: a place's tint is for its meadows and rock) */
+vec3 groundTop(vec3 c) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(c, l * vec3(0.97, 1.0, 1.07), 0.85 * smoothstep(0.6, 1.0, min(c.r, min(c.g, c.b)))); vec3 e = max(c - 0.5, 0.0); return c - e + e / (1.0 + e * 1.7); }
 
 vec3 realGround(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     vec3 satSun = materialParams.satSun; float satGain = materialParams.sat.x, satDeshade = materialParams.sat.y;
@@ -99,7 +105,7 @@ vec3 realGround(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
 #endif
     c *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh);
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, materialParams.satWB.w);
-    return min(c * k * satGain * materialParams.satWB.rgb, vec3(0.92));
+    return min(groundTop(c * k * satGain * materialParams.satWB.rgb), vec3(0.92));
 }
 
 /* realGround with its normal-dependent terms from the vertex stage (#642 ground lean candidates): k (the deshade from the
@@ -113,5 +119,5 @@ vec3 realGroundV(vec3 c, float k, float cw, float ct) {
     c = mix(c, materialParams.satCliff.rgb * ct, cliff * materialParams.satCliff.a);
     c *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh);
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, materialParams.satWB.w);
-    return min(c * k * materialParams.sat.x * materialParams.satWB.rgb, vec3(0.92));
+    return min(groundTop(c * k * materialParams.sat.x * materialParams.satWB.rgb), vec3(0.92));
 }
