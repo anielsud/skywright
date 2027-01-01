@@ -184,7 +184,7 @@ def tram():
     [q.warp(d, L) for q in M]
     for x in J: # (the bellows, standing in from its sides)
         z = m - x; M[0].box(-1.36, 1.36, .42, 2.9, z - .4, z - .36, 'dark', c=.8); M[0].box(-1.36, 1.36, .42, 2.9, z + .36, z + .4, 'dark', c=.8)
-    for k, q in enumerate(M[:2]): [q.box(-.85, .85, 3.18, 3.42, *z, 'hatch', faces='LRFBT', c=.95) for z in ((-12., -9.4), (-7.6, -4.6), (4.6, 7.6), (9.4, 12.))]; pantograph(q, 0, 3.2, k == 0, .28); bogies(q, [-10.9, -3.6, 3.6, 10.9], 1.12, .33, .9, near=k == 0)
+    for k, q in enumerate(M[:2]): [q.box(-.85, .85, 3.18, 3.42, *z, 'hatch', faces='LRFBT', c=.95) for z in ((-12., -9.4), (-7.6, -4.6), (4.6, 7.6), (9.4, 12.))]; pantograph(q, 0, 3.2, k == 0, 1.4); bogies(q, [-10.9, -3.6, 3.6, 10.9], 1.12, .33, .9, near=k == 0)
     M[0].box(-.2, .2, .4, .6, -m - .3, m + .3, 'dark', c=.5); return c.forms([(s * .9, .97, -m - .03) for s in (-1, 1)], [(s * 1.09, .97, -m - .03) for s in (-1, 1)], .09, d)
 
 def airtrain():
@@ -219,7 +219,7 @@ def electric():
         E = Face.end(M[0], 'electric back' if e else 'electric front', m if e else -m, e); [shield(None, E, W, s=s) for s in (1, -1)]; [E.lamp(s * x, y, q) for s in (-1, 1) for x, y, q in ((.96, 1.47, .085), (1.08, 1.665, .055), (.13, 3.27, .06))]; [E.ring([(s * x, y) for x, y in POD][::s], .025, .012, 'blackish') for s in (1, -1)]; [E.number(s * .53, 3.27, .13, plate=None) for s in (1, -1)]
     [q.warp(d, L, ('electric side', 'electric roof')) for q in M]
     for k, q in enumerate(M[:2]):
-        q.box(-.8, .8, 3.76, 3.9, -2.4, 2.4, 'hatch', c=.95); pantograph(q, -5.0, 3.78, k == 0, .34, -1); pantograph(q, 5.0, 3.78, k == 0, .22); q.box(-1.34, 1.34, .3, 1.02, -2.6, 2.6, 'box', faces='LRUFB', c=.75, low=.5); [q.box(-1.25, 1.25, .6, .98, *z, 'iron', c=.6) for z in ((-m + .3, -m + .6), (m - .6, m - .3))]; bogies(q, 5.6, 1.42, .55, 1.4, near=k == 0, c=.7)
+        q.box(-.8, .8, 3.76, 3.9, -2.4, 2.4, 'hatch', c=.95); pantograph(q, -5.0, 3.78, k == 0, 1.45, -1); pantograph(q, 5.0, 3.78, k == 0, .22); q.box(-1.34, 1.34, .3, 1.02, -2.6, 2.6, 'box', faces='LRUFB', c=.75, low=.5); [q.box(-1.25, 1.25, .6, .98, *z, 'iron', c=.6) for z in ((-m + .3, -m + .6), (m - .6, m - .3))]; bogies(q, 5.6, 1.42, .55, 1.4, near=k == 0, c=.7)
         [q.box(-1.36, 1.36, .84, 1.1, *z, 'dark', faces='LRFB', c=.75) for z in ((-m + .1, -2.6), (2.6, m - .1))]
     for q in M[:2]: # (a plow at each end, its middle foremost)
         for e in (-1, 1):
