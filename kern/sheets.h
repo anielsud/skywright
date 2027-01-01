@@ -153,7 +153,7 @@ struct Sheets : Kit {
   }
   void unlap(bool lost) { if (!lost) for (int k = 0; k < nl; k++) { for (const u32 d : laps[k].d) drop(DRAW, d); drop(MESH, laps[k].mesh); } hfree(laps); laps = 0; nl = 0; lapped = 0; }
   // what grows takes the ground's own light with it: what the day makes of its photograph (squares_low.mat realGround), and the photograph itself (trees.h grass, veg_low.mat). The colours grass is given have the photograph's gain in them already (field.cpp pixel); what it reads from the picture itself hasn't
-  void tellGrass() const { const Feed& f = now; Mirrored& m = theMirrored(); const bool c = f.light[1] && f.close[0]; m.photo[0] = c ? f.close[0] : 0; m.photo[1] = f.close[1]; for (int e = 0; e < 4; e++) m.photoR[e] = c ? f.closeR[e] : 0; m.photoK = f.closeK; m.gain = f.sat[0]; for (int e = 0; e < 3; e++) m.day[e] = f.wb[e] * (f.light[1] ? 1.12f : 1); }
+  void tellGrass() const { const Feed& f = now; Mirrored& m = theMirrored(); const bool c = f.light[1] && f.close[0]; m.photo[0] = c ? f.close[0] : 0; m.photo[1] = f.close[1]; for (int e = 0; e < 4; e++) m.photoR[e] = c ? f.closeR[e] : 0; m.photoK = f.closeK; m.gain = f.sat[0]; for (int e = 0; e < 3; e++) { m.day[e] = f.wb[e] * (f.light[1] ? 1.12f : 1); m.sun[e] = f.sun[e]; } m.sun[3] = f.light[1] ? f.sat[1] : 0; }
   void lapse(bool on) {
     tellGrass();
     namespace P = par::track_low; const ::Track* t = track && track->on && trackPic[0][0] && trackPic[1][0] && trackPic[2][0] ? track : 0; if (t != lapped) { unlap(false); if (t) { laps = (Lap*)halloc((u32)t->n * sizeof(Lap) + 8); memset((void*)laps, 0, (u32)t->n * sizeof(Lap)); nl = t->n; } lapped = t; } if (!t) return;
