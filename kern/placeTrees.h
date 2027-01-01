@@ -129,6 +129,11 @@ static bool lateFile(u32 id, int state, u8* b, u32 n) {
   Packed f; if (!f.open(b, n, false) || !f.all()) { f.free(); return false; } bool ok; if (kind == LATE_STREETS || kind == LATE_YARDS) { const u32 m = f.size; u8* t = f.taken(); OnePlace* const was = thePlace; thePlace = g->at; /* (which squares have trees of their own) */ ok = g->F->survey(t, m, kind == LATE_YARDS); thePlace = was; } else { g->far = canopyOf(f.out, f.size, g->from, g->gain, g->canopyTree); ok = g->far != 0; f.free(); } return ok;
 }
 
+// those of a cell's trees (D: n of them, flora.h take) that would stand in a house of the map's, or grow through its wall: scale 0. size: a variant's crown, 0 a stone. -> how many. (A city's are kept to its parks and streets)
+static int flora::houseRoom(float* D, int n, const float* size) {
+  if (!thePlace->making || WDS.parks) return 0; nature::PlaceData* P = theMaking().data; if (!P || P->houses.n() < 1) return 0; if (!P->houses.near.n) { nature::InLand home; P->houses.sortOut(); }
+  int out = 0; for (float* p = D; n--; p += woods::STRIDE) if (p[3] != 0 && P->houses.close(p[0], p[2], lo(nature::Houses::CLOSE - 1, 0.5 + 0.4 * size[(int)p[4] * 2] * ab((double)p[3])))) { p[3] = 0; out++; } return out;
+}
 // ---- what every cell reads of the place (woods.h), put in once the forests, the towns and the roads are known
 void Making::wooded(const Growth& g) {
   const plants::Growing& W = g.of; const nature::Spot& S = data->spot; const flora::Tier& T = flora::TIERS[W.tier]; const auto& fl_ = S.flora; const auto r6 = [](double v) { return jround(v * 1e6) / 1e6; }; const auto high = [&](double h) { return (h - fl_.from) * fl_.k; }; const bool grass = T.grass != 0, wood = cover != 0;
