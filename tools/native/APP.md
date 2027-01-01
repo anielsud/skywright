@@ -128,6 +128,9 @@ The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's a
 
 ## Worth knowing
 
+- **A layer's row of numbers is passed on twice**: by the page (`src/flora.js` and the other layers' js) and by the app (`tools/native/app/game.cpp`, `layer()`). Add a number to a struct in `kern/setup.h` and both copies must grow. In 1.611.0 the app's stayed short: near grass was drawn with whole trees' branches, and only in the app. `grovek` compares the plants' three; other layers have no such check.
+- **Before releasing a change to a layer, look at the app's own picture on the tablet**, not only its frame rate. The website's picture doesn't show a fault of the app's.
+- Run `node tools/native/core.mjs` before building a test APK: one with another core number refuses the files the test server offers ("couldn't load nyc").
 - Google's developer verification for apps installed outside the Play Store is due to go worldwide in 2027. The app will then need a registered developer, or an extra step on the tablet.
 - The real app needs Android 13 (the web shell: 7). A tablet on an older one keeps the web shell.
 - **If the graphics are lost** (the chip or its driver reset; rare), the app starts itself again in the hangar, with the saved vehicles copied first (`Graphics.java`; noticed in `core_native.cpp` as a picture goes to the window). The third time in ten minutes it asks first. The flight is gone. On the tablet (Adreno 619) none of that gets its turn: after a real reset the driver kills the whole process within a tenth of a second (measured 2026-12-30), and `android:stateNotNeeded` on `Main` has Android open it again by itself, 4 s in all; without it the app is just gone. `copied.lose(0)` kills it that way, `lose(1)` makes believe, `lose(2)` really overloads the chip (it gets 2 s, then is reset); none does anything in a player's app.
