@@ -5,7 +5,9 @@ footprints (osm.json `buildings`): assets/real/<id>/homes.bin.gz, which kern/rea
   python3 tools/realworld/swisshomes.py lauterbrunnen HOMES.pkl      (HOMES.pkl: the survey's houses, swissgml.py)
 
 A survey's face is many triangles: those in one plane are one outline here, corners less than FINE m off a straight line left out. What is smaller than LEAST (a chimney's sides) is left out.
-A footprint's houses are those of the survey that lie mostly on it; it is built of them if they cover COVER of it. All others are built as before.
+A footprint's houses are those of the survey that lie mostly on it; it is built of them if they cover COVER of it. One that the survey has nothing for (a hut, a house newer or older than the survey, one
+beyond its sheets) is worked out from its outline (likely): as high and as steep as a surveyed one of its size near by, a ridge along it or down the slope, a cross gable over each wing. One that lies on ground
+other surveyed houses take up is written with no roofs: nothing stands there. Churches without a survey are left out of the file: village.h builds them, with their steeples.
 
 homes.bin: 'SKH1', u32 how many houses, u32 how many faces, u32 how many corners; a house: u32 its footprint's number, f32 x, z (its middle), f32 the ground's height there by the survey, u32 its first
 face, u16 roofs, u16 walls, u8 x 3 its roof's colour (as swisstopo's photograph has it), u8 1 if a garden's edge comes after its walls, at y 0; a face: u8 how many corners, u8 what (0 roof, 1 wall, 2 garden), u16 0; a corner: i16 x, y, z, cm x 2, from the house's middle and ground. Roofs run anticlockwise from above, walls from outside."""
@@ -13,11 +15,11 @@ import gzip, json, math, os, pickle, struct, sys, numpy as np
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from multiprocessing import get_context
-from shapely import STRtree, make_valid, contains_xy, points, distance
+from shapely import STRtree, make_valid, contains_xy, points, distance, clip_by_rect
 from shapely.geometry import Polygon, MultiPolygon, LineString
 from shapely.ops import unary_union
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import phototiles as PT  # noqa: E402
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')); FINE, LEAST, COVER, REACH, Q = .12, {0: .8, 1: .7}, .5, 4, .02
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')); FINE, LEAST, COVER, REACH, Q = .12, {0: .8, 1: .7}, .2, 4, .02
 polys = lambda g: [p for p in (g.geoms if hasattr(g, 'geoms') else [g]) if isinstance(p, Polygon) and p.area > 0]
 # the wall under a gable that the survey has a roof for and no wall (a cross gable that begins above the eaves): from its two eaves' ends to its peak, a little back from the roof's edge
 def ends(roof, wall):
@@ -65,6 +67,10 @@ def garden(j, at, P, tree, others, wet, wtree):
 def colour(L, faces):
     g = unary_union([make_valid(Polygon(f[:, [0, 2]])) for f in faces]); g = g.buffer(-.7) if g.buffer(-.7).area > 4 else g; x0, z0, x1, z1 = g.bounds; d = .4; n = int(max(x1 - x0, z1 - z0) / d) + 2
     p, _ = PT.swiss(L, x0, z0, n, d); t = (np.arange(n) + .5) * d; X, Z = np.meshgrid(x0 + t, z0 + t); q = p[contains_xy(g, X, Z)]; return np.median(q, 0) if len(q) else np.array([110, 100, 92.])
+# does a garden's edge run over water? The map lacks the Aare in places, or has it as a line far narrower than it is: the photograph knows, turquoise, as nothing else here is
+def wetted(L, g):
+    x0, z0 = g.min(0) - 1; d = .5; p, _ = PT.swiss(L, x0, z0, int((g.max(0) - g.min(0)).max() / d) + 5, d); e = np.concatenate([a + (b - a) * np.linspace(0, 1, 2 + int(np.hypot(*(b - a))))[:, None] for a, b in zip(g, np.roll(g, -1, 0))]); i = ((e - [x0, z0]) / d).astype(int); q = p[i[:, 1], i[:, 0]]
+    return ((q[:, 2] > q[:, 0] + 18) & (q[:, 1] > q[:, 0] + 18) & (q.sum(1) > 210)).mean() > .06
 # triangles that lie in one plane, as outlines. -> [corners x 3]
 def planes(tris, wall):
     T = np.array([t[:3] for t in tris], float); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); a = np.linalg.norm(n, axis=1); k = a > .02; T, n = T[k], n[k] / a[k, None]; a = a[k]; out = []; left = np.ones(len(T), bool); order = np.argsort(-a)
@@ -111,12 +117,105 @@ def made(j):
     if not roof or not wall: return 'nothing left'
     more = ends(roof, wall); wall += more; c = np.concatenate(roof + wall); x, z = (c[:, 0].min() + c[:, 0].max()) / 2, (c[:, 2].min() + c[:, 2].max()) / 2; y = min(np.concatenate([np.array(t) for k in ks for t in H[k]['floor']])[:, 1])
     return roof, wall, len(more), cut, x, y, z, garden(j, (x, z), P, W['tree'], P, W['wet'], W['wtree'])
+# ---- a house nobody surveyed, from its outline
+def frame(p):
+    """Its rectangle: the middle, the way along, half its length and half its width."""
+    q = np.array(p.minimum_rotated_rectangle.exterior.coords)[:4]; a, b = q[1] - q[0], q[2] - q[1]; l, w = np.hypot(*a), np.hypot(*b); u = a / l if l >= w else b / w; return q.mean(0), u, max(l, w) / 2, min(l, w) / 2
+def boxes(p, c, u):
+    """The rectangles it is made of, the largest first, along and across its own way: [x0, y0, x1, y1]; and how much of it they are."""
+    R = np.array([[u[0], u[1]], [-u[1], u[0]]]); r = Polygon((np.array(p.exterior.coords) - c) @ R.T).buffer(0); left, out, whole = r, [], r.area
+    while len(out) < 4:
+        big = max(polys(left), key=lambda a: a.area, default=None)
+        if big is None or big.area < max(6, .07 * whole): break
+        v = np.array(big.simplify(.25).exterior.coords)
+        def line(t):
+            t = np.sort(t); k = [t[0]]
+            for a in t[1:]:
+                if a - k[-1] > .6: k.append(a)
+            return k
+        X, Y = line(v[:, 0]), line(v[:, 1]); best = (0, None)
+        if len(X) > 14 or len(Y) > 14: break
+        for i, x0 in enumerate(X):
+            for x1 in X[i + 1:]:
+                for k, y0 in enumerate(Y):
+                    for y1 in Y[k + 1:]:
+                        a = (x1 - x0) * (y1 - y0)
+                        if a > best[0] and min(x1 - x0, y1 - y0) > 1.8 and Polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]).intersection(big).area > .95 * a: best = (a, (x0, y0, x1, y1))
+        if best[1] is None or best[0] < max(6, .07 * whole): break
+        x0, y0, x1, y1 = best[1]; out.append(best[1]); left = left.difference(Polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]).buffer(.05, join_style='mitre'))
+    return out, sum((b[2] - b[0]) * (b[3] - b[1]) for b in out) / whole
+def likely(j):
+    p = W['P'][j]; kind, hTag, lv = W['B'][j][:3]; near = [W['used'][k] for k in W['utree'].query(p)]; whole = p.area
+    if near: p = make_valid(p).difference(unary_union(near).buffer(.1))
+    p = max(polys(p.buffer(-.4, join_style='mitre').buffer(.4, join_style='mitre')), key=lambda a: a.area, default=None)
+    if p is None or p.area < max(6, .4 * whole): return 'on ground others take up' if near else 'too small'
+    p = Polygon(p.exterior).simplify(.15); A = p.area; c, u, hl, hw = frame(p); q = W['like']; h = abs(int(c[0] * 10) * 73856093 ^ int(c[1] * 10) * 19349663) & 0xffff
+    d = np.hypot(*(q[:, :2] - c).T) * .5 + 400 * np.abs(np.log(q[:, 2] / A)) + 250 * (q[:, 3] != kind); five = q[np.argsort(d)[:5]]; eave, pitch = five[np.argsort(five[:, 4])[1 + h % 3], 4:]; eave = min(eave, .9 * A ** .5 + 1.2)  # (not the highest or the lowest of the five nearest it: one may be a tower)
+    n = W['hi'].shape[0]; x0, z0, S = W['box']; g = [W['hi'][int(np.clip((z - z0) / S * (n - 1) + .5, 0, n - 1)), int(np.clip((x - x0) / S * (n - 1) + .5, 0, n - 1))] for x, z in (c + u * 20, c - u * 20, c + [-u[1] * 20, u[0] * 20], c - [-u[1] * 20, u[0] * 20])]; su, sn = (g[0] - g[1]) / 40, (g[2] - g[3]) / 40
+    fall = min(6, abs(su) * 2 * hl + abs(sn) * 2 * hw); big = A > 45; side, end = (.9, 1.2) if big and A < 600 else (.35, .4)
+    if hw > 12: pitch = min(pitch, .3)
+    if lv > 0: eave = lv * 2.8 + .6
+    if hTag > 0: eave = max(2.4, hTag - hw * pitch)
+    eave = max(eave, fall + 1.9); roof, wall = [], []; X = lambda a, b, y: [c[0] + u[0] * a - u[1] * b, y, c[1] + u[1] * a + u[0] * b]
+    def face(L, v, up):  # (turned the way the file has it: a roof seen from above, a wall from outside, v the way it looks)
+        v = np.array(v, float); m = sum(np.cross(a - v[0], b - v[0]) for a, b in zip(v, np.roll(v, -1, 0))); L.append(v if m @ np.array(up, float) > 0 else v[::-1])
+    way = lambda a, b: [u[0] * a - u[1] * b, 0, u[1] * a + u[0] * b]; B, cover = boxes(p, c, u)
+    if pitch < .1 or cover < .86 or not B:
+        # its own outline: a flat roof, or one ridge over all of it, cut to the eaves
+        flat = pitch < .1; out = p if flat else p.buffer(side, join_style='mitre', mitre_limit=1.5); M = np.array([[u[0], u[1]], [-u[1], u[0]]]); loc = lambda g: Polygon(np.round((np.array(g.exterior.coords) - c) @ M.T, 3) + 0.)  # (rounded: a corner a hair off the ridge's line breaks the cut)
+        o, r = loc(out), loc(p); y = (lambda b: eave) if flat else (lambda b: eave + (hw - abs(b)) * pitch)
+        for a in ([None] if flat else [-1, 1]):
+            for f in polys(o if a is None else clip_by_rect(o, -99, min(0, 99 * a), 99, max(0, 99 * a))): face(roof, [X(s, b, y(b)) for s, b in np.array(f.exterior.coords)[:-1]], (0, 1, 0))
+        v = np.array(r.exterior.coords); v = v if r.exterior.is_ccw else v[::-1]
+        for a, b in zip(v, v[1:]):
+            if np.hypot(*(b - a)) < .3: continue
+            t = [b, a] if flat or a[1] * b[1] >= 0 or min(abs(a[1]), abs(b[1])) < .1 else [b, a + (b - a) * a[1] / (a[1] - b[1]), a]; e = b - a; face(wall, [X(*a, 0), X(*b, 0)] + [X(*s, y(s[1])) for s in t], way(e[1], -e[0]))
+        return roof, wall, 0, 0, c[0], 0., c[1], garden(j, tuple(c), W['P'], W['tree'], W['P'], W['wet'], W['wtree'])
+    # a ridge over each rectangle: along the main one, or down the slope if it is a house nearly as wide as long; over a wing away from the one it stands at, into whose roof it runs
+    done = []; W_ = W['P']; M = np.array([[u[0], u[1]], [-u[1], u[0]]])
+    def clear(x0, y0, x1, y1):  # (a neighbour's wall on that side: no eaves there)
+        f = Polygon([X(a, b, 0)[::2] for a, b in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]); return not any(k != j and W_[k].intersection(f).area > .15 * f.area for k in W['tree'].query(f))
+    for i, (x0, y0, x1, y1) in enumerate(B):
+        lx, ly = x1 - x0, y1 - y0; along, host, at = lx >= ly, None, 0
+        if not i and len(B) == 1 and max(lx, ly) < 1.7 * min(lx, ly) and max(abs(su), abs(sn)) > .05: along = abs(su) > abs(sn)
+        for k, b in enumerate(done):
+            o = [(min(y1, b[3]) - max(y0, b[1]), 1, abs(x0 - b[2]) < .7), (min(y1, b[3]) - max(y0, b[1]), -1, abs(x1 - b[0]) < .7), (min(x1, b[2]) - max(x0, b[0]), 2, abs(y0 - b[3]) < .7), (min(x1, b[2]) - max(x0, b[0]), -2, abs(y1 - b[1]) < .7)]; s = max((t for t in o if t[2] and t[0] > 1), default=None)
+            if s: host, at = b, s[1]; break
+        if host: along = abs(at) == 1
+        # (from here on a runs along its ridge, b across it; to: back into the house's own frame)
+        a0, a1, b0, b1 = (x0, x1, y0, y1) if along else (y0, y1, x0, x1); to = (lambda a, b, y: X(a, b, y)) if along else (lambda a, b, y: X(b, a, y)); turn = (lambda a, b: way(a, b)) if along else (lambda a, b: way(b, a)); m, w = (b0 + b1) / 2, (b1 - b0) / 2
+        cross = host and host[4] != along; E = eave if not host or cross else eave - .5; k = pitch
+        if cross: hw_ = (host[3] - host[1]) / 2 if host[4] else (host[2] - host[0]) / 2; k = pitch * min(1, .97 * hw_ / w)
+        elif host: k = pitch * min(1, .9)
+        strip = lambda a, b, c_, d: clear(a, b, c_, d) if along else clear(b, a, d, c_); sb = [side if strip(a0 + .3, b0 - 1, a1 - .3, b0 - .1) else 0, side if strip(a0 + .3, b1 + .1, a1 - .3, b1 + 1) else 0]; ea = [end if strip(a0 - 1, b0 + .3, a0 - .1, b1 - .3) else 0, end if strip(a1 + .1, b0 + .3, a1 + 1, b1 - .3) else 0]
+        top = E + w * k; near_ = 0 if at > 0 else 1  # (the end that stands at its host)
+        for s, o in ((-1, sb[0]), (1, sb[1])):
+            e, r = [a0 - ea[0], a1 + ea[1]], [a0 - ea[0], a1 + ea[1]]; sg = -1 if near_ == 0 else 1
+            if host: wall_at = (host[2] if at == 1 else host[0] if at == -1 else host[3] if at == 2 else host[1]); e[near_] = wall_at - sg * o * k / pitch if cross else wall_at; r[near_] = wall_at + sg * w * k / pitch if cross else wall_at
+            face(roof, [to(e[0], m + s * (w + o), E - o * k), to(e[1], m + s * (w + o), E - o * k), to(r[1], m, top), to(r[0], m, top)], (0, 1, 0))
+            # the wall under that eave, but for where a wing stands at it
+            gaps = sorted((max(a0, g[0] if along else g[1]), min(a1, g[2] if along else g[3])) for g in B[i + 1:] if abs((g[1] if along else g[0]) - b1 if s > 0 else (g[3] if along else g[2]) - b0) < .7); t = a0
+            for g0, g1 in gaps + [(a1, a1)]:
+                if g0 - t > .3: b = m + s * w; face(wall, [to(t, b, 0), to(g0, b, 0), to(g0, b, E), to(t, b, E)], turn(0, s))
+                t = max(t, g1)
+        for s, a in ((-1, a0), (1, a1)):
+            if host and (s < 0) == (near_ == 0): continue
+            face(wall, [to(a, b0, 0), to(a, b1, 0), to(a, b1, E), to(a, m, top), to(a, b0, E)], turn(s, 0))
+        done.append((x0, y0, x1, y1, along))
+    return roof, wall, 0, 0, c[0], 0., c[1], garden(j, tuple(c), W['P'], W['tree'], W['P'], W['wet'], W['wtree'])
+# how high a surveyed house's eaves are and how steep its broadest roof
+def manner(roof):
+    a = [np.cross(f - f[0], np.roll(f, -1, 0) - f[0]).sum(0) for f in roof]; k = int(np.argmax([np.linalg.norm(v) for v in a])); v = a[k]; return roof[k][:, 1].min(), np.hypot(v[0], v[2]) / max(abs(v[1]), 1e-6)
+def shade(i): return W['had'].get(W['key'][i], np.zeros(3)) if W['tops'][i] is None or W['key'][i] in W['had'] else colour(W['PL'], W['tops'][i])
+def before(p):
+    """The colours in the file that is there, by footprint, place and how many roofs: a house that stays as it was keeps its own."""
+    if not os.path.exists(p): return {}
+    b = gzip.decompress(open(p, 'rb').read()); n = struct.unpack('<I', b[4:8])[0]; return {(h[0], round(h[1], 2), round(h[2], 2), h[5]): np.array(h[7:10], float) for h in struct.iter_unpack('<IfffIHH4B', b[16:16 + 28 * n]) if h[5]}
 def many(f, L):
     with ProcessPoolExecutor(6, mp_context=get_context('fork')) as ex: return list(ex.map(f, L, chunksize=64))
 def main():
     id_, src = sys.argv[1:3]; PL = {**PT.B.LOCS[id_], 'id': id_}; B = json.load(open(f'{ROOT}/assets/real/{id_}/osm.json'))['buildings']; H = pickle.load(open(src, 'rb')); W['H'] = H; F = many(floor, range(len(H)))
-    at = np.array([(np.mean(b[6][::2]), np.mean(b[6][1::2])) for b in B]); lo = np.min([f.bounds[:2] for f in F if f.area], 0) - 80; hi = np.max([f.bounds[2:] for f in F if f.area], 0) + 80
-    I = [i for i in np.nonzero(((at > lo) & (at < hi)).all(1))[0] if len(B[i][6]) >= 6]; P = [make_valid(Polygon(np.reshape(B[i][6], (-1, 2)))) for i in I]; tree = STRtree(P); of = {}; none = Counter()
+    I = [i for i in range(len(B)) if len(B[i][6]) >= 6]; P = [make_valid(Polygon(np.reshape(B[i][6], (-1, 2)))) for i in I]; tree = STRtree(P); of = {}; none = Counter()
     for k, (h, f) in enumerate(zip(H, F)):
         if not f.area or not len(h['roof']) or 'unsichtbar' in h['kind'] or 'Unter' in h['kind']: none['no house: ' + h['kind']] += 1; continue
         best = max(((P[j].intersection(f).area, j) for j in tree.query(f)), default=(0, -1))
@@ -124,14 +223,27 @@ def main():
         of.setdefault(best[1], []).append(k)
     O = json.load(open(f'{ROOT}/assets/real/{id_}/osm.json')); line = lambda q: LineString(np.reshape(q, (-1, 2))); wet = [line(r[2]).buffer(4.5) for r in O['rails'] if len(r[2]) >= 4] + [line(r[1:]).buffer(r[0] / 2 + 2.5) for r in O['streams'] if len(r) >= 5] + [make_valid(Polygon(np.reshape(r[1], (-1, 2)))).buffer(3) for r in O['lakes'] if len(r[1]) >= 6]; wtree = STRtree(wet)
     heads, faces, corners, tops, yards, sizes = [], [], [], [], [], Counter(); nf = filled = trimmed = 0
-    W.update(F=F, P=P, of=of, tree=tree, wet=wet, wtree=wtree); js = sorted(of, key=lambda j: I[j])
-    for j, q in zip(js, many(made, js)):
-        if isinstance(q, str): none[q] += 1; continue
+    W.update(F=F, P=P, of=of, tree=tree, wet=wet, wtree=wtree); js = sorted(of); got = dict(zip(js, many(made, js))); none.update(q for q in got.values() if isinstance(q, str)); got = {j: q for j, q in got.items() if not isinstance(q, str)}
+    used = [F[k] for j in got for k in of[j]]; like = [(q[4], q[5], P[j].area, B[I[j]][0], e - q[6], k) for j, q in got.items() for e, k in [manner(q[0])] if k < 1.6 and 1.8 < e - q[6] < 16]; box = PL['hi']
+    W.update(B=[B[i] for i in I], used=used, utree=STRtree(used), like=np.array(like), hi=PT.B.read_heights(f'{ROOT}/assets/real/{id_}/hi.bin.gz', PL['hiN']), box=box); rest = [j for j in range(len(P)) if j not in got and B[I[j]][0] != 3 and P[j].area >= 6]; surveyed, gone = len(got), 0
+    for j, q in zip(rest, many(likely, rest)):
+        if q == 'on ground others take up': gone += 1; got[j] = None
+        elif isinstance(q, str): none[q] += 1
+        else: got[j] = q
+    print(surveyed, 'as surveyed,', len(got) - surveyed - gone, 'worked out from their outlines,', gone, 'on ground others take up')
+    yard = [j for j, q in got.items() if q and q[7] is not None]
+    with ThreadPoolExecutor(8) as ex: off = {j for j, a in zip(yard, ex.map(lambda j: wetted(PL, got[j][7]), yard)) if a}
+    print(len(off), 'gardens of', len(yard), 'would stand in water: none there')
+    for j in sorted(got):
+        q = got[j]
+        if j in off: q = (*q[:7], None)
+        if q is None: c = P[j].centroid; heads.append((I[j], c.x, c.y, 0., nf, 0, 0)); tops.append(None); yards.append(False); continue
         roof, wall, more, cut, x, y, z, g = q; trimmed += cut; filled += more; heads.append((I[j], x, z, y, nf, len(roof), len(wall))); tops.append(roof); yards.append(g is not None)
         for w, L in ((0, roof), (1, wall), (2, [] if g is None else [np.stack([g[:, 0], np.full(len(g), y), g[:, 1]], 1)])):
             for f in L: faces.append((len(f), w)); corners.append(np.round((f - [x, y, z]) / Q)); nf += 1; sizes[(w, min(len(f), 9))] += 1
-    with ThreadPoolExecutor(6) as ex: C = list(ex.map(lambda f: colour(PL, f), tops))
+    p = f'{ROOT}/assets/real/{id_}/homes.bin.gz'; f32 = lambda v: round(float(np.float32(v)), 2); W.update(PL=PL, tops=tops, had=before(p), key=[(h[0], f32(h[1]), f32(h[2]), h[5]) for h in heads]); 
+    with ThreadPoolExecutor(8) as ex: C = list(ex.map(shade, range(len(tops))))  # (threads: a process begun by fork can't fetch the photograph's tiles on a Mac)
     C = np.clip(np.round(C), 0, 255).astype(int); print('roofs: middle colour', np.median(C, 0), 'tenths of their brightness', np.percentile(C.mean(1), [10, 50, 90]))
     V = np.concatenate(corners); assert np.abs(V).max() < 32767, V.max(0); out = b'SKH1' + struct.pack('<III', len(heads), len(faces), len(V)) + b''.join(struct.pack('<IfffIHH4B', *h, *map(int, c), int(g)) for h, c, g in zip(heads, C, yards)) + b''.join(struct.pack('<BBH', *f, 0) for f in faces) + V.astype('<i2').T.tobytes()
-    p = f'{ROOT}/assets/real/{id_}/homes.bin.gz'; open(p, 'wb').write(gzip.compress(out, 9, mtime=0)); print(f'{len(heads)} footprints of {len(H)} surveyed houses, {len(faces)} faces, {len(V)} corners, {os.path.getsize(p) / 1e3:.0f} KB'); print(sum(yards), 'gardens,', filled, 'gable walls put in,', trimmed, 'trimmed to their footprints,', dict(none)); print(sorted(sizes.items()))
+    open(p, 'wb').write(gzip.compress(out, 9, mtime=0)); print(f'{len(heads)} footprints of {len(H)} surveyed houses, {len(faces)} faces, {len(V)} corners, {os.path.getsize(p) / 1e3:.0f} KB'); print(sum(yards), 'gardens,', filled, 'gable walls put in,', trimmed, 'trimmed to their footprints,', dict(none)); print(sorted(sizes.items()))
 if __name__ == '__main__': main()
