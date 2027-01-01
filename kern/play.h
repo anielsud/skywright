@@ -185,6 +185,13 @@ struct Play {
   // the biggest of them, for the camera when nothing else is left (-1: none)
   int biggest() const { int b = -1; for (int k = 0; k < bits.n; k++) if (b < 0 || bits.p[k].P.mass > bits.p[b].P.mass) b = k; return b; }
 
+  struct Lies { V3 x; Qt q; double box[6]; }; // (box: in its own frame)
+  // the wreck, once it lies still: its biggest piece, or where it was, if that is gone -> whether it does
+  bool lies(const Head& h, Lies& L) const {
+    const int k = biggest(); if (len(V(h, v)) > 0) return false; L = {V(h, x), {h.qx, h.qy, h.qz, h.qw}, {-0.5, -0.5, -0.5, 0.5, 0.5, 0.5}}; if (k < 0) return true; const Bit& b = bits.p[k]; L.x = {b.P.x, b.P.y, b.P.z}; L.q = {b.P.qx, b.P.qy, b.P.qz, b.P.qw};
+    for (int i = 0; i < b.n; i++) { const double p[3] = {b.hull[i].x, b.hull[i].y, b.hull[i].z}; for (int j = 0; j < 3; j++) { L.box[j] = lo(L.box[j], p[j]); L.box[j + 3] = hi(L.box[j + 3], p[j]); } } return true;
+  }
+
   // how fast what is left of it goes, once nothing flies it: the biggest piece's speed, none once that lies still or only settles
   void wreckage(Head& h) { const int k = biggest(); const Piece* P = k < 0 ? 0 : &bits.p[k].P; V3 v = P && P->sleep <= 2 ? V3{P->vx, P->vy, P->vz} : V3{0, 0, 0}; if (len(v) < 0.5) v = {0, 0, 0}; put(&h.vx, v); h.airspeed = h.groundSpeed = len(v); h.mach = 0; }
 
