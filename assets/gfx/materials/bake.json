@@ -1815,20 +1815,31 @@
    "hash": "3e1b782ca8693ab171b0c64a8bf342055d7a4dc35b4339eb009542a31eeb3cee",
    "source": "gfx/materials/mirror_streak.mat"
   },
-  "octimp_low": {
-   "bytes": 27238,
+  "octimp_far": {
+   "bytes": 20390,
    "defines": {
+    "IMP_ONE": 1,
+    "IMP_SOLID": 1
+   },
+   "hash": "42f7d0dbd0099622d8d9d8c442c14161390b4c7bca6ae743fac45a168d4e157c",
+   "source": "gfx/materials/octimp_low.mat"
+  },
+  "octimp_low": {
+   "bytes": 27251,
+   "defines": {
+    "IMP_ONE": 0,
     "IMP_SOLID": 0
    },
-   "hash": "d81d9a51ba1135f5f89062bd1e48d71135040cf8c916e42fc844ed5b09c31d31",
+   "hash": "a7826ddec94efaf920594317d6705720efaa410647b19dd03ad0886cc1a739a5",
    "source": "gfx/materials/octimp_low.mat"
   },
   "octimp_low_solid": {
-   "bytes": 22493,
+   "bytes": 22506,
    "defines": {
+    "IMP_ONE": 0,
     "IMP_SOLID": 1
    },
-   "hash": "7931761e0e888f6d6683a2ebfbc8849262db8766fb4671a9102dfef3d124e583",
+   "hash": "74c33eb9887c6999360007cb2eace86ab660ad51e45485cd3898748eb2c5d1f3",
    "source": "gfx/materials/octimp_low.mat"
   },
   "parts_low": {

@@ -11,7 +11,7 @@ import { shown } from '../../place.js';
 /* #642 D1, the warm-up (src/gfx/LAYERS.md "Warm-up"): every output this module's layers can ever draw, as static data
    (gfx/build/warm_manifest.mjs reads it into assets/gfx/materials/warm.json; ctx.material refuses any other) */
 export const OUTPUTS = {
-  'world.flora.group': ['veg_low', { output: 'veg_low_rock', needs: ['rockveg'] }, 'octimp_low', 'octimp_low_solid', { output: 'tree_far', tiers: ['low', 'medium'] }, 'impcap_low', 'impsup_low'],
+  'world.flora.group': ['veg_low', { output: 'veg_low_rock', needs: ['rockveg'] }, 'octimp_low', 'octimp_low_solid', { output: 'tree_far', tiers: ['low', 'medium'] }, { output: 'octimp_far', tiers: ['low', 'medium'] }, 'impcap_low', 'impsup_low'],
   'canopy': ['canopy_low'],
   'world.flora.cover': [{ output: 'veg_low_grass', tiers: ['medium'], twin: false }, { output: 'veg_low_grass', tiers: ['high', 'ultra'] }, { output: 'veg_low_blade', tiers: ['medium'], twin: false }, { output: 'veg_low_blade', tiers: ['high', 'ultra'] }], /* (the ground cover: veg_low.mat with the grass's own corners; as itself at Medium, where no shadow falls on it, its shadow twin at High and Ultra: kern/setup.h greens) */
 };
