@@ -1,0 +1,4 @@
+// lanes_out.mjs T_FOLDER OUT: every lane's and turn's line as points half a metre apart (x, y, z, cm, i32): what newroads.py keeps walls' slivers out of
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'; import { homedir } from 'node:os'; const { read } = await import(homedir() + '/Development/sw-loop/tools/test/fixtures/ways.js');
+const [dir, out] = process.argv.slice(2), o = []; for (const f of readdirSync(dir)) { const r = read(readFileSync(`${dir}/${f}`)); for (const S of [r.lanes, r.turns]) for (const p of S) for (let k = 0; k + 1 < p.length; k++) { const a = p[k], b = p[k + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) * 2)); for (let s = 0; s < n; s++) for (let e = 0; e < 3; e++) o.push(Math.round((a[e] + (b[e] - a[e]) * s / n) * 100)); } }
+writeFileSync(out, Int32Array.from(o)); console.log(o.length / 3, 'points of lanes');

@@ -3,6 +3,7 @@
 //   wall, a pond; its heights, kinds, normals, walls and roofs are known sums. And what must not pass: files cut short, a corner or a kind that
 //   isn't, a square the index doesn't have, a near one without its far one, or with another's
 //   streamed: near and far files that come in any order, late, broken or not at all
+//   the ground looks up            on the Jungfrau every level piece of it, or it is not drawn
 //   the baked squares, where they are linked in (assets/real/nyc/squares: not in git): every one opened, and the height answered over its triangles
 //   against the triangles as they lie in the packed file, read here by another reader (no code shared with the game's)
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -11,8 +12,9 @@ import { fileURLToPath } from 'node:url';
 
 export const nodeSuite = { files: ['src/soilK.js', 'kern/scene.h', 'kern/squares.h', 'kern/meshopt.h', 'kern/ground.cpp', 'src/jobsK.js', 'src/squares.js', 'kern/squareStream.h', 'src/gunzip.js'], headless: true };
 const DIR = fileURLToPath(new URL('../../assets/real/nyc/squares/', import.meta.url));
+const ALPS = DIR.replace('/nyc/', '/lauterbrunnen/');
 export const linked = () => existsSync(DIR + 'n');
-export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'in any order' }, { id: 'index', alone: true }, ...(linked() ? [{ id: 'baked, near', lv: 'n', cost: 20 }, { id: 'baked, far', lv: 'f', cost: 8 }, { id: 'baked, places' }] : [])]; }
+export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'in any order' }, { id: 'index', alone: true }, ...(existsSync(ALPS + 'n') ? [{ id: 'the ground looks up', cost: 6 }] : []), ...(linked() ? [{ id: 'baked, near', lv: 'n', cost: 20 }, { id: 'baked, far', lv: 'f', cost: 8 }, { id: 'baked, places' }] : [])]; }
 
 // ---- the plainest pack
 const i32 = (...v) => new Uint8Array(Int32Array.from(v).buffer), cat = (L) => { const o = new Uint8Array(L.reduce((n, a) => n + a.length, 0)); let p = 0; for (const a of L) { o.set(a, p); p += a.length; } return o; };
@@ -181,6 +183,11 @@ export async function runCase(c) {
     { const E = await K(); index(E, [[4, 5]]); const F = both(openSquare, whole, 5, 5); ok('a square the index has not: not taken', !hold(E, F.n) && !hold(E, F.f)); }
     for (const [name, w, open] of [['far', files({ ...W, over: true }).f, far], ['near', files({ ...W, over: true }).n, near]]) { let threw = 0, s = 7; const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2654435761) + 12345) >>> 0) / 4294967296); for (let k = 0; k < 2000; k++) { const b = w.slice(); for (let q = 0; q < 3; q++) b[Math.floor(rnd() * b.length)] = Math.floor(rnd() * 256); try { open(gz(b))(); } catch (e) { threw++; if (/unreachable|out of bounds/.test(e.message)) { ok(`${name}: spoilt bytes`, false, e.message); return out; } } } ok(`${name}: bytes spoilt at random: opened or refused, never a crash`, threw > 200, threw); }
     return out;
+  }
+  if (c.id === 'the ground looks up') { /* (#891: a piece of it that looks down is not drawn: the sky showed through the meadow beside the airfield, 10 ha of it, and nothing else notices, for one stands on it all the same) */
+    const { MeshoptDecoder: M } = await import('../../vendor/addons/meshopt_decoder.module.js'); await M.ready; const FLAT = [0, 1, 2, 3, 15, 16, 17, 18, 19], bad = [0, 0], why = []; let n = 0;
+    for (const f of readdirSync(ALPS + 'n')) { const Q = [], zf = new Uint8Array(readFileSync(`${ALPS}f/${f}`)); [unfile(M, zf, Q), unfile(M, new Uint8Array(readFileSync(`${ALPS}n/${f}`)), Q)].forEach(({ tris }, near) => { let m = 0; for (const t of tris) { if (!FLAT.includes(t[0] & 255)) continue; const [A, B, C] = [Q[t[1]], Q[t[2]], Q[t[3]]], d = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]); n++; if (d < 0) m -= d / 2e4; } bad[near] += m; if (m > 1500) why.push(`${f} ${near ? 'near' : 'far'} ${m.toFixed(0)} m2`); }); }
+    ok('on the Jungfrau, near and far', n > 1e6 && !why.length && bad[0] < 15e3 && bad[1] < 3e3 /* (folds of a few m2, as the far ground always had) */, `${bad[0].toFixed(0)} m2 far, ${bad[1].toFixed(0)} near of ${n} pieces look down: ${why.slice(0, 12).join('; ')}`); return out;
   }
   if (c.id === 'baked, places') { /* what was wrong once, near and far: rivers that were lawn (#1023: tools/bake/rivercut.py), the ground before shops (#1008: tools/bake/shopwalk.py) */
     const E = await K(), WATER_ = 14, WALK = 2, LAND = [0, 19], places = [['the Hutchinson by Co-op City', -1677, -11566, [WATER_]], ['under its railway bridge', -825, -10775, [WATER_]], ['over Pelham Bridge', -724, -10915, [WATER_]], ['its island', -998, -10970, LAND], ['its bank', -1450, -11300, LAND], ['Flushing Creek', 3880, -100, [WATER_]], ["the Arthur Kill behind Prall's Island", -13100, 30200, [WATER_]], ['Fresh Kills', -11000, 32950, [WATER_]], ['before a barber shop, First Avenue', -4627.2, 9335.3, [WALK], 1], ['before shops on East 86th Street', -5386.8, 3194.2, [WALK], 1], ['a lawn in Tompkins Square', -4500, 9420, LAND]];
