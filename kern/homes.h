@@ -94,6 +94,8 @@ EX(hmShift) void hmShift(Homes* h, int c, int first, int n, double dy) { h->shif
 EX(hmMarked) int hmMarked(Homes* h, double* o) {
   int n = 0; o[0] = o[1] = 1e9; o[2] = o[3] = -1e9; for (int i = 0; i < h->H.n; i++) { const Homes::Home& P = h->H.p[i]; if (!P.data) continue; const u8* d = Homes::part(P, Homes::DMG); for (int v = 0; v < P.nv; v++) if (d[v * 4]) { const double x = P.c[0] + P.pos[v * 4] / 16.0, z = P.c[2] + P.pos[v * 4 + 2] / 16.0; n++; o[0] = lo(o[0], x); o[1] = lo(o[1], z); o[2] = hi(o[2], x); o[3] = hi(o[3], z); } } return n;
 }
+// (the tests': the most vertices any of its pieces has; over 65,535, the last one's number is the one WebGL ends a strip with: village.h pack)
+EX(hmMost) int hmMost(Homes* h) { int n = 0; for (int i = 0; i < h->H.n; i++) n = h->H.p[i].nv > n ? h->H.p[i].nv : n; return n; }
 EX(hmFrame) void hmFrame(Homes* h, const double* a, int drawn) { h->frame(a, drawn); }
 EX(hmLeave) void hmLeave(Homes* h, int gone) { h->leave(gone); }
 // (the page's and the tests': 0-2 a chunk's middle and how far it reaches; 3 chunks sent, 4 bytes, 5 runs, 6 runs' bytes; 7 pieces of a chunk; 8 its first piece)
