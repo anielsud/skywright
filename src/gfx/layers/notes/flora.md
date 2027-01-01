@@ -46,6 +46,7 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
   - Scrub and ferns on the ground have colours of their own (`grass()` in `kern/woods.h`); grass takes the ground's.
 - **Leaves are lit at their corners** (`veg_low.mat`): light is the picture's colour times a number, plus a little shine, so a pixel only multiplies; and a pixel that is air is thrown away before anything else is done. 10 to 15% more
   frames in a wood on the tablet, the same picture.
+- **Each tuft of grass has a distance of its own** (the record's last number, `grass()` in `kern/woods.h`, a share of the quality's reach): one distance for all made a ring where the grass ended (#1052).
 - **Bark is one grey photograph** (`rind`, mean 0.2 in linear light) times a colour at the corners. Before, a dark photograph times a dark colour gave trunks of 1% brightness: black.
 - **Every quality sends only the trees in view.** `models()` cuts them into blocks of up to 16 by which of 16 ways they are from the camera. Low and Medium had none until #1020: a tree behind you cost as much as one in front.
 - **What only the grass does is in the grass's own program** (`VEG_GRASS`): code no tree runs still costs every corner of every tree. The blades near by have a third (`VEG_BLADE`): solid, lit at their corners.

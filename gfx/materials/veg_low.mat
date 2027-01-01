@@ -118,7 +118,7 @@ vertex {
 #if VEG_GRASS
         float fadeT = 0.0, up01 = transformed.y, come = 2.0;
         /* (the grass sinks into the ground with distance. W.w: to where its blades are shapes: they sink before that, and the painted strips come up) */
-        { float near = abs(W.w); if (stalk) cut = near; transformed.y *= stalk ? 1.0 - smoothstep(near * 0.7, near, iDist) : (1.0 - smoothstep(cut * 0.5, cut, iDist)) * (near > 0.0 ? smoothstep(near * 0.55, near * 0.85, iDist) : 1.0); if (!stalk && iDist < near * 0.55) cut = 0.0; }
+        { float near = abs(W.w); if (stalk) cut = near; transformed.y *= stalk ? 1.0 - smoothstep(near * 0.7, near, iDist) : (1.0 - smoothstep(cut * 0.7, cut, iDist)) * (near > 0.0 ? smoothstep(near * 0.55, near * 0.85, iDist) : 1.0); if (!stalk && iDist < near * 0.55) cut = 0.0; }
 #else
         float fadeT = smoothstep(cut - W.w, cut, iDist), come = t2.y > 0.0 ? smoothstep(t2.y - t2.z, t2.y, iDist) : 2.0;
 #endif
