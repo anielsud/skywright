@@ -18,6 +18,7 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
 - **Draw grain.** A drawable a variant and detail for the models, in blocks round the camera at High and Ultra. The impostors within
   700 m: a drawable a 550 m square and form, nearest first, shown for a form only while its box reaches that form's band of distances.
   Past that: one a chunk of 3 x 3 cells, or a far block of 18 x 18, a block a cell, the small things last so that a far one draws fewer.
+  Eight corners and one view from 1.3 km (`octimp_far`), four corners past 2.4 km, a triangle for a far block past 2.5 km.
   A set over 32,767 (Filament's `MAX_INSTANCE_COUNT`) is split by count.
 - **A chunk isn't sent again for each cell that changes in it**: a far block is about 100,000 trees at Ultra. It waits half a second
   (a block 1.5 s) unless a third of it is new (`due`).

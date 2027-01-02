@@ -33,12 +33,12 @@ struct Folk : Crowd {
   void look(bool all) { roads(all); ways = MAP.wayed; }
   // the next square in reach begun, if none is being worked out, and gone on with for ms; false: nothing to do
   bool more(V3 c, double ms) {
-    const double t0 = p_clock(); if (g.plot < 0) { if (MAP.wayed != ways) look(false); const int k = wanted(c); if (k < 0) return false; beginOn(k); }
+    HITS.folk = this; const double t0 = p_clock(); if (g.plot < 0) { if (MAP.wayed != ways) look(false); const int k = wanted(c); if (k < 0) return false; beginOn(k); }
     while (g.plot >= 0 && !work()) if (p_clock() - t0 > ms) return true; said.chunks++; return true;
   }
   void choose(V3 c, double t) { const double t0 = p_clock(); gather(c); eye = c; last = t; looked = 1; said.gathers++; said.near = near; said.far = far; said.people = people; said.things = things; said.gatherMost = hi(said.gatherMost, p_clock() - t0); }
   void step(V3 c, double t, bool stepped) {
-    const double t0 = p_clock(); if (more(c, stepped ? INF : GEN_MS)) said.genMost = hi(said.genMost, p_clock() - t0);
+    HITS.folk = this; tumble(clampd(t - looseT, 0, .1)); looseT = t; const double t0 = p_clock(); if (more(c, stepped ? INF : GEN_MS)) said.genMost = hi(said.genMost, p_clock() - t0);
     if (dirty || ((!looked || len(c - eye) > MOVED) && (stepped || t - last > PAUSE))) choose(c, t); said.ms = p_clock() - t0;
   }
 };
@@ -54,6 +54,10 @@ EX(crNew) game::crowd::Folk* crNew(const double* d, int level, int is) {
 EX(crHot) game::Spot* crHot(game::crowd::Folk* T) { return T->hot; } // (the busiest first)
 // the squares that are in looked at again (all: they are all going)
 EX(crRoads) void crRoads(game::crowd::Folk* T, int all) { T->look(all != 0); }
+// (tests) a vehicle into what is loose; how many things are; all of it back where it stood
+EX(crRam) double crRam(game::crowd::Folk* T, double* d, const i32* n, double id) { using namespace game; HITS.folk = T; Vehicle A = vehicleAt(d, n); V3 at; const double b = clutterMeet(A, id, at); FL.O[0] = V(A.h, v).x; FL.O[1] = V(A.h, v).z; return b; } // (O: how fast it goes then, x and z)
+EX(crLoose) int crLoose(game::crowd::Folk* T) { return T->nLoose; }
+EX(crTidy) void crTidy(game::crowd::Folk* T) { T->tidy(); }
 // a frame of it, the camera there, at the World's time t (stepped: under the test stepper, all of a chunk at once)
 EX(crStep) void crStep(game::crowd::Folk* T, double x, double y, double z, double t, int stepped) { T->step({x, y, z}, t, stepped); }
 // (outside a frame: tests) one more square in reach, for ms: 0: none left; who is drawn chosen again

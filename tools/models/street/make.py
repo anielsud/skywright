@@ -229,6 +229,8 @@ def build():
         for k in range(4): a, b = I[k], I[(k + 1) % 4]; q.quad([(a[0], .02, a[1]), (b[0], .02, b[1]), (b[0], h, b[1]), (a[0], h, a[1])], art + 'in', U, unit((-(a[0] + b[0]), 0, -(a[1] + b[1]))), (.35, .35, .9, .9)); c, d = (a[0] * w / i, a[1] * w / i), (b[0] * w / i, b[1] * w / i); q.quad([(c[0], h, c[1]), (d[0], h, d[1]), (b[0], h, b[1]), (a[0], h, a[1])], art, [(0, .25), (.33, .25), (.33, .27), (0, .27)], (0, 1, 0))
         q.quad([(i, .02, i), (i, .02, -i), (-i, .02, -i), (-i, .02, i)], art + 'in', [(.33, 0), (.33, .33), (0, .33), (0, 0)], (0, 1, 0), .4); m.add(turned(q, x, y, z, turn))
     m = K['crates'] = Mesh(); crate(m, -.2, 0, 0, .06, 'crate'); crate(m, -.19, .285, .015, -.12, 'crate1'); crate(m, .22, 0, .05, .5, 'crate')
+    # one of each, for when a heap is driven into (kern/people.h SOLID_)
+    m = K['sack'] = Mesh(); bags(m, [(0, 0, 0, .35, .54, 20, 'bag', 0)]); m = K['sack2'] = Mesh(); bags(m, [(0, 0, 0, .35, .54, 40, 'clear', 0)]); m = K['carton'] = Mesh(); bundle(m, 0, 0, 0, .78, .58, .2, 0, 4)
     m = K['hole'] = Mesh(); n = 14; c = m.v((0, .012, 0), (0, 1, 0), 'hole', 0, 0); r = [m.v((.41 * np.cos(t), .012, .41 * np.sin(t)), (0, 1, 0), 'hole', .41 * np.cos(t), .41 * np.sin(t)) for t in np.linspace(0, 2 * np.pi, n + 1)]; [m.tri(c, r[k], r[k + 1]) for k in range(n)]
 
 def main():

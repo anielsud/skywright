@@ -8,18 +8,20 @@
 // In the middle of cityBuild.h: it needs its Tile, its records and simplify().
 #pragma once
 enum { FB_HERE = 1, FB_G = 2, FB_CUT = 4, FB_OVER = 8, FB_GONE = 16, FB_CAP = 32, FB_FLOOR = 64, FB_WALLS = 128, FB_FAR = 256, FB_DENSE = 512, FB_ROOF = 1024, FB_BASE = 2048, FB_BOX = 4096, FB_WALK = 8192, FB_PLAIN = 16384, FB_LOOK = 32768 }; // (PLAIN: on streets like the old ones, not fitted to them: its street wall goes down into the ground as anyone's, its g is in cm: tools/bake/fits_old.mjs)
-enum { FC_mask, FC_g, FC_cut, FC_over, FC_cap, FC_floor, FC_base, FC_walls, FC_box, FC_walk, FC_look, FC_shop, FCN };
+enum { FC_mask, FC_g, FC_cut, FC_over, FC_cap, FC_floor, FC_base, FC_walls, FC_box, FC_walk, FC_look, FC_shop, FC_room, FCN };
 static const double SLAB = 1.3, COLUMN = 0.65; // (a platform's thickness; half a column's side)
 SI u32 walkLen(int n);
 // g: metres (in the file quarters of one); cap, floor: quarter metres; base: cm (a piece's own, over the ground; of any other building, or under 0: where its walls end, over a tunnel). The rest where it lies in the file
-struct Fit { u32 m; double g0, g1; int cap, floor, base, nw; const u8 *cut, *over, *walls, *box, *walk, *look, *shop; };
+struct Fit { u32 m; double g0, g1; int cap, floor, base, nw; const u8 *cut, *over, *walls, *box, *walk, *look, *shop, *room; };
 // look: a building the map has in pieces, as a whole: what its pieces choose their walls by, so that all of them look the same (tools/bake/looks.mjs): u32 which building (chance goes by it), u16 flags
 // (as a record's, with a piece's own material and colour where the map gives it one; 1: tall, 2: among dense streets), u16 colour, i16 height (quarter metres), u16 m2 of ground, u16 kind
 // shop: its shops (tools/bake/shops.mjs), for each building with walls to a street: u8 0: not known, 1: it has none, else 2 + how many; then each: u8 its kind (shopKinds.h), i8 i8 where, metres from the
 // first corner of its record
+// room: how much sidewalk there is before its walls to a street (tools/bake/stoops.mjs): u8 0: not known, 1: more than a flight of steps ever needs, 2: then a u8 for each of those walls, quarters of a metre
+// from it to the road, 31: that or more
 static const u32 LOOK = 14; struct Whole { double o, top, A; int flags, col, kind; };
 template <class X> SI X rd_(const u8*& p) { X v; cp_(&v, p, sizeof v); p += sizeof v; return v; }
-struct FitCols { const u8 *p[FCN], *e[FCN]; bool bad, bare; // (bare: the bake's own file, which says nothing of shops)
+struct FitCols { const u8 *p[FCN], *e[FCN]; bool bad, bare; // (bare: the bake's own file, which says nothing of shops or of room)
   // k bytes of column c, taken (0: it has not so many left)
   const u8* take(int c, u32 k) { const u8* q = p[c]; if (bad || (u32)(e[c] - q) < k) { bad = true; return 0; } p[c] = q + k; return q; }
   int outline(int c) { const u8* q = take(c, 2); if (!q) return 0; const int n = rd_<u16>(q); if (n) take(c, 8 + (n - 1) * 4); return n; }
@@ -38,6 +40,7 @@ template <class N> static bool fitNext(FitCols& C, Fit& f, N own) {
   if (m & FB_WALK) { f.walk = C.p[FC_walk]; if (!f.walls) C.bad = true; for (int k = 0; k < f.nw && !C.bad; k++) if (f.walls[k >> 3] >> (k & 7) & 1) if ((q = C.take(FC_walk, 1))) C.take(FC_walk, walkLen(*q)); }
   if (m & FB_LOOK) f.look = C.take(FC_look, LOOK);
   if (m & FB_WALLS && !C.bare) if ((f.shop = C.take(FC_shop, 1)) && *f.shop > 2) C.take(FC_shop, (*f.shop - 2) * 3);
+  if (m & FB_WALLS && !C.bare) if ((f.room = C.take(FC_room, 1)) && *f.room == 2) { int k = 0; for (int i = 0; i < f.nw; i++) k += f.walls[i >> 3] >> (i & 7) & 1; C.take(FC_room, k); }
   return !C.bad;
 }
 static bool fitBad = false; // (a file that isn't of this city: the job stops, jobs.cpp)

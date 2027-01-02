@@ -15,7 +15,7 @@
 namespace grove { struct Grove; }
 namespace game {
 namespace vil { struct Village; }
-struct Wreck; struct Launch;
+struct Wreck; struct Launch; struct Crowd;
 struct Upright { double x, z, ux, uz, hl, hw, y0, y1; i32 id; u8 own, open; }; // (a wall's box. id: whose: those of one thing are never pushed into each other; own: one of several; open: there may be a way through)
 struct Trunk { double x, y, z, r, h; };
 struct Fell { i32 i, j, k; }; // (a tree: its cell, its number there; a lamp or a post of the new roads, parts.h: its square, -1 less its number there)
@@ -26,10 +26,11 @@ enum { H_MARK = 1 << 28, H_PART = 3 << 28 }; // (Upright.id: a building's number
 // (each in the header of what it asks)
 static int groveHit(const grove::Grove* g, V3 p, int k, i32* cell); static void groveStems(const grove::Grove* g, double x, double z, double r, Vec<double>& V);
 static int villageLacks(const vil::Village* v, double x0, double z0, double x1, double z1); static void villageNeed(const vil::Village* v, double x, double z, double r); static V3 villageMid(const vil::Village* v, int k);
+static void clutterWalls(const Crowd* c, double x, double z, double r, bool loose, Row<Upright>& out); static bool clutterAt(const Crowd* c, V3 p); static void clutterReset(Crowd* c);
 static bool wreckOpen(const Wreck* w, int dk, V3 p); static bool wreckTop(const Wreck* w, V3 p); static bool padHit(const Launch* p, V3 at);
 
 struct Hits {
-  const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; i32 built; // (places: town is a village's, built as something comes near; built: all of it is)
+  const grove::Grove* grove; Solids* town; const vil::Village* places; Wreck* wreck; const Launch* pad; Crowd* folk; /* (what stands on the sidewalks is theirs: people.h) */ i32 built; // (places: town is a village's, built as something comes near; built: all of it is)
   Solids marks; Row<Upright> strung; Row<Nest> spot; Row<Nook> nook; // (marks: the landmarks' boxes, dk: whose; strung: the big bridges, each whole with its cables: solid to nobody, but there to be seen)
   Row<Fell> felled; Row<i32> lows, ks; Row<Upright> got; Row<Trunk> stem; Row<Wall> mine; // (lows: the buildings lowered; the rest: the last answers)
   struct Met { i32 who, id; double t; } met[64]; i32 nMet, who; // (when a car last ran into a wall)
@@ -52,7 +53,7 @@ struct Hits {
   bool down(const Fell& t) const { for (int e = felled.n - 1; e >= 0; e--) if (felled.p[e].k == t.k && felled.p[e].i == t.i && felled.p[e].j == t.j) return true; return false; }
   bool fell(const Fell& t) { if (t.k < 0) { placed::Head* h = placed::at(t.i, t.j); if (!h || -1 - t.k >= h->n || h->pl()[-1 - t.k].down) return false; placed::down(*h, h->pl()[-1 - t.k]); return true; } if (down(t)) return false; felled.push(t); return true; } // (false: it was down already)
 
-  void reset() { felled.n = 0; placed::stand(); if (town) for (int e = 0; e < lows.n; e++) { Stand& t = town->s.p[lows.p[e]]; if (t.low) { t.h = t.was; t.low = 0; } } lows.n = 0; }
+  void reset() { clutterReset(folk); felled.n = 0; placed::stand(); if (town) for (int e = 0; e < lows.n; e++) { Stand& t = town->s.p[lows.p[e]]; if (t.low) { t.h = t.was; t.low = 0; } } lows.n = 0; }
 
   // ---- what p is in (need() first: a village's chunks round it)
   bool small(V3 p) const {
@@ -63,13 +64,14 @@ struct Hits {
     f = {}; if (trees && grove) for (int k = 0; (k = groveHit(grove, p, k, &f.tree.i)) >= 0; k++) { f.tree.k = k; if (!felled.n || !down(f.tree)) return f.what = H_TREE; }
     if (trees && placed::has()) if (placed::Hit h; placed::inside(&p.x, 0.6, h)) { if (placed::partOf(*h.p).flags & placed::SOLID) { f.k = -2; return f.what = H_WALL; } f.tree = {h.h->a, h.h->c, -1 - (i32)(h.p - h.h->pl())}; return f.what = H_TREE; } // (a pier, a railing; a lamp, a post, a hydrant)
     bool other; f.k = building(p, other); if (other) { f.k = -2; return f.what = H_WALL; } if (f.k >= 0) return f.what = town->s.p[f.k].dk >= 0 ? H_BUILDING : H_WALL;
-    return f.what = (wreck && wreckTop(wreck, p)) || (pad && padHit(pad, p)) || small(p) ? H_WALL : H_NONE;
+    return f.what = (wreck && wreckTop(wreck, p)) || (pad && padHit(pad, p)) || small(p) || clutterAt(folk, p) ? H_WALL : H_NONE;
   }
 
   // ---- the walls within r (in got; the last answer is gone)
   static bool far(double x, double z, double bx, double bz, double R) { return (bx - x) * (bx - x) + (bz - z) * (bz - z) > R * R; }
-  Row<Upright>& walls(double x, double z, double r) {
-    got.n = 0; if (town) {
+  // (loose: and the litter baskets, bags and boxes, which hold up someone on foot; a vehicle sends them flying: Crowd::ram)
+  Row<Upright>& walls(double x, double z, double r, bool loose = false) {
+    got.n = 0; clutterWalls(folk, x, z, r, loose, got); if (town) {
       need(x - r, z - r, x + r, z + r); ks.n = 0; town->around(x, z, r, [&](int k, Stand& t) { if (t.h > 0.3 && !far(x, z, t.x, t.z, r + t.r)) ks.push(k); });
       for (int e = 0; e < ks.n; e++) { const int k = ks.p[e]; know(k); const Stand& t = town->s.p[k]; const u8 o = t.dk >= 0; if (!t.np) { got.push({t.x, t.z, t.ux, t.uz, t.hl, t.hw, t.y, t.y + t.h, k, 0, o}); continue; }
         for (int i = 0; i < t.np; i++) { const Block& b = t.part[i]; if (!far(x, z, b.x, b.z, r + hyp2(b.hl, b.hw))) got.push({b.x, b.z, b.ux, b.uz, b.hl, b.hw, t.y, t.y + t.h, k, 1, o}); } }
