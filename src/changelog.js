@@ -5,6 +5,9 @@ export const CHANGELOG = [
   { v: '1.641.0', items: [
     "On the tablet, the first flight after an update no longer freezes as it starts.",
   ] },
+  { v: '1.641.0', items: [
+    "On the tablet, the first flight after an update no longer freezes as it starts.",
+  ] },
   { v: '1.640.0', items: [
     "The Aare, the lakes by Interlaken and Bora Bora's beaches have smooth edges instead of steps, and no trees stand in the mountain lakes.",
   ] },
