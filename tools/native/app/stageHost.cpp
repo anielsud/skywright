@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <android/imagedecoder.h>
 #include <android/log.h>
+#include <sys/system_properties.h>
 #include <memory>
 #include <thread>
 extern "C" { void kernThreadBegin(); void kernThreadEnd(); struct Baked { double packed, lean, codes, table, n, levels, mip[12]; }; Baked* atlas_walls(const uint8_t* colour, const uint8_t* masks, const uint8_t* relief, int px); } // (kern/atlas.cpp)
@@ -68,11 +69,16 @@ void StageHost::bakeWalls(int f, const std::string& quality, std::vector<std::ve
     kernThreadBegin(); const Baked* B = atlas_walls(P[0].px.data(), P[1].px.data(), P[2].px.empty() ? nullptr : P[2].px.data(), px); std::mutex m; std::condition_variable c; bool sent = false;
     post([&] {
         const uint32_t n = uint32_t(B->n), levels = uint32_t(B->levels), big = uint32_t(row) * uint32_t(h), W = uint32_t(w), H = uint32_t(h); auto lies = [](double p) { return (const void*)(uintptr_t)p; };
-        if (uint32_t* to = game_stageWalls(S, f, px, int(n), int(levels))) {
+        /* TRIAL: debug.sky.walls = a file of the app's: m.px u.px (plain) m6.astc m8.astc u6.astc */
+        char tv[PROP_VALUE_MAX] = ""; __system_property_get("debug.sky.walls", tv); std::vector<uint8_t> tb; uint32_t tn = 0, tl = 0, side = 0; const bool packed = strstr(tv, ".astc");
+        if (strlen(tv) > 3) { AAsset* a = AAssetManager_open(files, (std::string("trial/") + tv).c_str(), AASSET_MODE_BUFFER); if (a) { tb.resize(size_t(AAsset_getLength(a))); AAsset_read(a, tb.data(), tb.size()); AAsset_close(a); tn = tv[0] == 'u' ? 336 : 168; tl = tv[0] == 'u' ? 9 : 8; side = packed ? tv[1] - '0' : 1; } }
+        __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "TRIAL walls '%s' %u bytes, %u", tv, uint32_t(tb.size()), tn);
+        if (uint32_t* to = game_stageWalls(S, f, px, int(tn ? tn : n), int(tn ? tl : levels) | (packed && tn ? (side == 6 ? SG_TEX_SRGB_ASTC_6X6 : SG_TEX_SRGB_ASTC_8X8) << 8 : 0))) {
             uint32_t id[PICS]; memcpy(id, to, sizeof id); memcpy(to + PICS, mean.data(), mean.size()); take(); /* (the textures are there before what goes into them) */
             const std::pair<int, const void*> L[] = { { SOLID, lies(B->packed) }, { COLOURS, P[0].px.data() }, { DATA, P[1].px.data() } }; for (auto& q : L) if (id[q.first]) { fill(id[q.first], q.second, big, W, H); mips(id[q.first]); }
             fill(id[MEAN], mean.data(), uint32_t(mean.size()), CELLS, ROWS); fill(id[CODES], lies(B->table), CELLS * 32, CELLS, 2); fill(id[LCODES], lies(B->codes), CELLS * 32, CELLS, 2);
-            for (uint32_t k = 0; k < levels; k++) { const uint32_t s = n >> k; fill(id[LEAN], lies(k ? B->mip[k - 1] : B->lean), s * s * LAYERS * 4, s, s, LAYERS, k); }
+            if (tn) { size_t o = packed ? 0 : 8; for (uint32_t k = 0; k < tl; k++) { const uint32_t z = tn >> k, c = (z + side - 1) / side, b = c * c * LAYERS * (packed ? 16 : 4); fill(id[LEAN], &tb[o], b, z, z, LAYERS, k); o += b; } }
+            else for (uint32_t k = 0; k < levels; k++) { const uint32_t s = n >> k; fill(id[LEAN], lies(k ? B->mip[k - 1] : B->lean), s * s * LAYERS * 4, s, s, LAYERS, k); }
             walls++; if (!all) plain++;
         }
         { std::lock_guard<std::mutex> l(m); sent = true; c.notify_one(); }

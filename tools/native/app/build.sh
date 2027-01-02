@@ -20,7 +20,7 @@ python3 tools/manifest.py . --seed "$T/assets/seed"; echo "${SITE:-}" > "$T/asse
 elif [ -z "$REAL" ]; then
 # the copy of the site's files packed with the app, for a first start with no network (store.h): here the test page. SITE=URL: where the app fetches from (none: nowhere)
 mkdir -p "$T/assets/seed/assets"; mkdir -p "$T/assets/seed/assets/walls"; cp assets/walls/averages.bin assets/walls/low-*.webp "$T/assets/seed/assets/walls/"
-cp "$D"/page/* tools/test/borderScript.js "$T/assets/seed/"
+cp "$D"/page/* tools/test/borderScript.js "$T/assets/seed/"; mkdir -p "$T/assets/trial"; cp "$TRIAL"/* "$T/assets/trial/"
 python3 - src/link.js src/linkApp.js "$T/assets/seed" <<'END' # (the border's page side, and all it imports, under src/ as on the site)
 import os, re, shutil, sys
 todo, to, had = sys.argv[1:-1], sys.argv[-1], set()
