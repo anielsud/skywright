@@ -13,7 +13,7 @@
 #include <vector>
 struct Stage; struct Hold;
 extern "C" {
-double* game_penTape(void* kit); Stage* game_stageNew(); double* game_stageIn(Stage*); const char* game_stageName(int what, int i); const int* game_stageWants(Stage*); uint8_t* game_stageRoom(Stage*, int f, int w, int h); uint32_t game_stageCame(Stage*, int f); uint32_t* game_stageWalls(Stage*, int f, int px, int n, int levels); void game_stageLost(Stage*, int f); int game_stageReady(const Stage*, const Hold*); Hold* game_holdNew(Stage*, int layer, int more);
+double* game_penTape(void* kit); Stage* game_stageNew(); double* game_stageIn(Stage*); const char* game_stageName(int what, int i); const int* game_stageWants(Stage*); uint8_t* game_stageRoom(Stage*, int f, int w, int h); uint32_t game_stageCame(Stage*, int f); uint32_t* game_stageWalls(Stage*, int f, int px, int n, int levels, int format); void game_stageLost(Stage*, int f); int game_stageReady(const Stage*, const Hold*); Hold* game_holdNew(Stage*, int layer, int more);
 }
 struct Records { // (what the page itself writes: gfx/core/skygfx.h)
     std::vector<uint32_t> w; uint32_t n = 0;

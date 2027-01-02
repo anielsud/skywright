@@ -1,11 +1,12 @@
 #include "stageHost.h"
 #include "store.h"
+#include "photo/photo.h"
 #include <algorithm>
 #include <android/imagedecoder.h>
 #include <android/log.h>
 #include <memory>
 #include <thread>
-extern "C" { void kernThreadBegin(); void kernThreadEnd(); struct Baked { double packed, lean, codes, table, n, levels, mip[12]; }; Baked* atlas_walls(const uint8_t* colour, const uint8_t* masks, const uint8_t* relief, int px); } // (kern/atlas.cpp)
+extern "C" { void kernThreadBegin(); void kernThreadEnd(); struct Baked { double packed, lean, codes, table, n, levels, mip[12]; }; Baked* atlas_walls(const uint8_t* colour, const uint8_t* masks, const uint8_t* relief, int px); Baked* atlas_flat(const uint8_t* colour, const uint8_t* masks, int px, int pack); } // (kern/atlas.cpp)
 enum { OUT_ASKED = 15 + 19 }; // (kern/stage.h Stage::Out)
 enum Wall { SOLID, COLOURS, DATA, HOLES, MEAN, FACADES, CODES, LEAN, LCODES, PICS }; // (kern/walls.h Walled::Pic)
 static const uint32_t CELLS = 72, ACROSS = 8, ROWS = 3, LAYERS = 80; // (kern/cells.h; the averages: rows a quality, one after the other)
@@ -52,27 +53,35 @@ void StageHost::finish() { while (out) { { std::unique_lock<std::mutex> l(lock);
 void StageHost::fill(uint32_t tex, const void* d, uint32_t bytes, uint32_t w, uint32_t h, uint32_t depth, uint32_t level) { const SgTextureData q{ tex, level, 0, 0, 0, w, h, depth, bytes }; t.rec(SG_OP_TEXTURE_DATA, &q, sizeof q, d, bytes); t.send(); }
 void StageHost::mips(uint32_t tex) { t.rec(SG_OP_TEXTURE_MIPMAPS, &tex, 4); t.send(); }
 void StageHost::askWalls(int f, const std::string& quality) {
-    std::vector<std::string> names = { "assets/walls/averages.bin" }; for (const char* k : { "colour", "masks", "relief" }) if (quality != "low" || strcmp(k, "relief")) names.push_back("assets/walls/" + quality + "-" + k + ".webp");
+    std::vector<std::string> names = { "assets/walls/averages.bin" }; for (const char* k : { "colour", "masks" }) names.push_back("assets/walls/" + quality + "-" + k + ".webp"); names.push_back("assets/walls/lean-" + (quality == "ultra" ? "high" : quality) + ".ktx2"); names.push_back("assets/walls/lean-codes.bin");
     struct All { std::vector<std::vector<uint8_t>> got; size_t left; }; auto A = std::make_shared<All>(); A->got.resize(names.size()); A->left = names.size();
     for (size_t i = 0; i < names.size(); i++) fileGet(names[i].c_str(), 5, [=, this](int state, std::vector<uint8_t>&& b) {
         if (state == sky::FILE_CAME) A->got[i] = std::move(b); else __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "walls: %s: %.*s", names[i].c_str(), int(b.size()), (const char*)b.data()); if (!--A->left) work([=, this] { std::thread([&] { bakeWalls(f, quality, A->got); }).join(); }); /* (a thread of its own: kernThreadEnd is for one that ends, and this host's own go on to the next quality's) */
     });
 }
+// The near walls' layers, stored finished and compressed (src/gfx/walls.js: the sets, their sizes, what a device without a format with an alpha gets: plain, without the finest level)
+struct Lean { uint32_t n = 0, format = 0; std::vector<uint8_t> codes; std::vector<std::vector<uint8_t>> levels; };
+static bool lean(const std::vector<uint8_t>& file, const std::vector<uint8_t>& all, int set, Lean& o) {
+    static const uint32_t N[] = { 224, 336, 448 }; const size_t codes = CELLS * 32; Photo F; if (file.empty() || all.size() != codes * 3 || !F.open(file.data(), uint32_t(file.size())) || F.width() != N[set] || F.height() != N[set] || F.layers() != LAYERS) return false;
+    o.format = sg_picture_format(F.blockWidth(), F.blockHeight()); const uint32_t from = !o.format || o.format == SG_TEX_SRGB_ETC2; if (from) o.format = SG_TEX_SRGB8_A8; o.n = N[set] >> from; o.codes.assign(&all[set * codes], &all[set * codes] + codes);
+    for (uint32_t k = from; k < F.levels(); k++) { const uint32_t z = F.bytes(k, o.format); std::vector<uint8_t> v(size_t(z) * LAYERS); for (uint32_t l = 0; l < LAYERS; l++) if (!z || !F.make(k, o.format, &v[size_t(z) * l], l)) return false; o.levels.push_back(std::move(v)); }
+    return !(o.n >> o.levels.size()) && o.n >> (o.levels.size() - 1);
+}
 // On a thread that ends with it. What is baked lies in the module's memory, this thread's: it is let go once the game's thread has sent it on
 void StageHost::bakeWalls(int f, const std::string& quality, std::vector<std::vector<uint8_t>>& got) {
-    static const struct { const char* name; int px; } SETS[] = { { "low", 128 }, { "medium", 192 }, { "high", 256 }, { "ultra", 384 } }; static const uint8_t PLAIN[3][4] = { { 196, 190, 180, 255 }, { 0, 0, 217, 255 }, { 128, 128, 255, 255 } };
-    int at = 0; while (at < 3 && quality != SETS[at].name) at++; const int px = SETS[at].px, w = px * int(ACROSS), h = px * int(CELLS / ACROSS); const size_t row = size_t(w) * 4; Picture P[3]; bool all = got[0].size() >= (at + 1) * CELLS * 4 * ROWS;
-    for (size_t i = 1; i < got.size() && all; i++) { AImageDecoder* D = nullptr; Picture& p = P[i - 1]; all = !got[i].empty() && AImageDecoder_createFromBuffer(got[i].data(), got[i].size(), &D) == ANDROID_IMAGE_DECODER_SUCCESS && decode(D, p) && p.w == w && p.h == h; got[i] = {}; }
+    static const struct { const char* name; int px; } SETS[] = { { "low", 128 }, { "medium", 192 }, { "high", 256 }, { "ultra", 384 } }; static const uint8_t PLAIN[2][4] = { { 196, 190, 180, 255 }, { 0, 0, 217, 255 } };
+    int at = 0; while (at < 3 && quality != SETS[at].name) at++; const int px = SETS[at].px, w = px * int(ACROSS), h = px * int(CELLS / ACROSS); const size_t row = size_t(w) * 4; Picture P[2]; Lean Q; const bool stored = lean(got[3], got[4], at < 2 ? at : 2, Q); if (!stored) { Q = {}; __android_log_print(ANDROID_LOG_WARN, "SkyFrame", "walls: no lean set for %s: coarser ones", quality.c_str()); } bool all = got[0].size() >= (at + 1) * CELLS * 4 * ROWS;
+    for (size_t i = 1; i < 3 && all; i++) { AImageDecoder* D = nullptr; Picture& p = P[i - 1]; all = !got[i].empty() && AImageDecoder_createFromBuffer(got[i].data(), got[i].size(), &D) == ANDROID_IMAGE_DECODER_SUCCESS && decode(D, p) && p.w == w && p.h == h; got[i] = {}; }
     std::vector<uint8_t> mean(CELLS * 4 * ROWS, 190); if (all) memcpy(mean.data(), &got[0][size_t(at) * mean.size()], mean.size());
-    for (size_t i = 0; i + 1 < got.size(); i++) { std::vector<uint8_t>& v = P[i].px; if (!all) { v.resize(row * size_t(h)); for (size_t k = 0; k < v.size(); k++) v[k] = PLAIN[i][k & 3]; } else for (int y = 0; y < h / 2; y++) std::swap_ranges(&v[size_t(y) * row], &v[size_t(y) * row] + row, &v[size_t(h - 1 - y) * row]); /* (the bottom row first) */ }
-    kernThreadBegin(); const Baked* B = atlas_walls(P[0].px.data(), P[1].px.data(), P[2].px.empty() ? nullptr : P[2].px.data(), px); std::mutex m; std::condition_variable c; bool sent = false;
+    for (size_t i = 0; i < 2; i++) { std::vector<uint8_t>& v = P[i].px; if (!all) { v.resize(row * size_t(h)); for (size_t k = 0; k < v.size(); k++) v[k] = PLAIN[i][k & 3]; } else for (int y = 0; y < h / 2; y++) std::swap_ranges(&v[size_t(y) * row], &v[size_t(y) * row] + row, &v[size_t(h - 1 - y) * row]); /* (the bottom row first) */ }
+    kernThreadBegin(); const Baked* B = stored ? atlas_flat(P[0].px.data(), P[1].px.data(), px, at >= 2) : atlas_walls(P[0].px.data(), P[1].px.data(), nullptr, px); std::mutex m; std::condition_variable c; bool sent = false;
     post([&] {
-        const uint32_t n = uint32_t(B->n), levels = uint32_t(B->levels), big = uint32_t(row) * uint32_t(h), W = uint32_t(w), H = uint32_t(h); auto lies = [](double p) { return (const void*)(uintptr_t)p; };
-        if (uint32_t* to = game_stageWalls(S, f, px, int(n), int(levels))) {
+        const uint32_t n = stored ? Q.n : uint32_t(B->n), levels = stored ? uint32_t(Q.levels.size()) : uint32_t(B->levels), big = uint32_t(row) * uint32_t(h), W = uint32_t(w), H = uint32_t(h); auto lies = [](double p) { return (const void*)(uintptr_t)p; };
+        if (uint32_t* to = game_stageWalls(S, f, px, int(n), int(levels), stored ? int(Q.format) : SG_TEX_SRGB8_A8)) {
             uint32_t id[PICS]; memcpy(id, to, sizeof id); memcpy(to + PICS, mean.data(), mean.size()); take(); /* (the textures are there before what goes into them) */
             const std::pair<int, const void*> L[] = { { SOLID, lies(B->packed) }, { COLOURS, P[0].px.data() }, { DATA, P[1].px.data() } }; for (auto& q : L) if (id[q.first]) { fill(id[q.first], q.second, big, W, H); mips(id[q.first]); }
-            fill(id[MEAN], mean.data(), uint32_t(mean.size()), CELLS, ROWS); fill(id[CODES], lies(B->table), CELLS * 32, CELLS, 2); fill(id[LCODES], lies(B->codes), CELLS * 32, CELLS, 2);
-            for (uint32_t k = 0; k < levels; k++) { const uint32_t s = n >> k; fill(id[LEAN], lies(k ? B->mip[k - 1] : B->lean), s * s * LAYERS * 4, s, s, LAYERS, k); }
+            fill(id[MEAN], mean.data(), uint32_t(mean.size()), CELLS, ROWS); fill(id[CODES], lies(B->table), CELLS * 32, CELLS, 2); fill(id[LCODES], stored ? Q.codes.data() : lies(B->codes), CELLS * 32, CELLS, 2);
+            for (uint32_t k = 0; k < levels; k++) { const uint32_t s = n >> k; if (stored) fill(id[LEAN], Q.levels[k].data(), uint32_t(Q.levels[k].size()), s, s, LAYERS, k); else fill(id[LEAN], lies(k ? B->mip[k - 1] : B->lean), s * s * LAYERS * 4, s, s, LAYERS, k); }
             walls++; if (!all) plain++;
         }
         { std::lock_guard<std::mutex> l(m); sent = true; c.notify_one(); }

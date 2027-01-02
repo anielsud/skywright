@@ -11,7 +11,9 @@ import { EARTH } from '../globe.js';
 import { pictureIn, pictureOnce } from '../pictures.js';
 import { roomPicture } from '../roomPictures.js';
 import { registerLayer } from './layers.js';
-import { wallsOf, bakeWalls } from './walls.js';
+import { wallsOf, bakeWalls, flatWalls } from './walls.js';
+import { sendLayers } from './stored.js';
+import { TEXFMT } from './gfx.js';
 import { NCELL } from '../facades.js';
 import { HDR, SHADE, LOOK, GROUND_LOOK, PTS } from './quality.js';
 
@@ -59,7 +61,7 @@ export class StageK {
   serve() {
     this.pen.send(); if (!this.v[O.asked]) return; const E = this.E, a = E.stageWants(this.p) >>> 0, L = new Int32Array(E.memory.buffer, a, new Int32Array(E.memory.buffer, a, 1)[0] + 1).slice(1);
     for (const f of L) if (f < this.nm * 3) { const bytes = FILES.material(this.nameOf(f)); bytes.catch(() => {}); this.chain = this.chain.then(() => bytes).then((b) => this.came(f, b), (e) => this.lost(f, e)); } /* (in the order asked for, the downloads side by side) */
-    else { const file = this.nameOf(f); if (file.startsWith(WALLS)) Promise.resolve().then(() => FILES.walls(file.slice(WALLS.length))).then((P) => this.walls(f, P)).catch((e) => this.lost(f, e)); else if (!(file in LATE)) Promise.resolve().then(() => FILES.picture(file)).then((im) => this.picture(f, im), (e) => this.lost(f, e)); else this.late.set(f, file); }
+    else { const file = this.nameOf(f); if (file.startsWith(WALLS)) Promise.resolve().then(() => FILES.walls(file.slice(WALLS.length), this.gfx)).then((P) => this.walls(f, P)).catch((e) => this.lost(f, e)); else if (!(file in LATE)) Promise.resolve().then(() => FILES.picture(file)).then((im) => this.picture(f, im), (e) => this.lost(f, e)); else this.late.set(f, file); }
   }
   came(f, b) {
     if (this.gfx.dead) return; const E = this.E, a = E.stageRoom(this.p, f, b.byteLength, 0) >>> 0; if (!a) return; /* (nobody wants it now) */ new Uint8Array(E.memory.buffer, a, b.byteLength).set(b); const id = E.stageCame(this.p, f) >>> 0, n = this.nameOf(f); this.gfx.adopt(id, paramsOf(n), n); this.serve(); this.settle(f);
@@ -73,8 +75,9 @@ export class StageK {
   // the ways the building walls are put together (kern/facade.h), as the page has them
   // the building walls of a quality: baked, and put into the textures they are given (kern/walls.h Pic: their order; the averages after them)
   walls(f, P) {
-    if (this.gfx.dead) return; const B = bakeWalls(P), E = this.E, g = this.gfx, a = E.stageWalls(this.p, f, P.px, B.n, B.levels) >>> 0; if (!a) return; this.serve(); g.flush(); const [solid, colours, data, , mean, , codes, lean, lcodes] = new Uint32Array(E.memory.buffer, a, 9).slice(), all = { width: B.w, height: B.h }; new Uint8Array(E.memory.buffer, a + 36, P.avg.length).set(P.avg);
+    if (this.gfx.dead) return; const L = P.lean, B = L ? { ...flatWalls(P, /high|ultra/.test(this.nameOf(f))), ...L } : bakeWalls(P), E = this.E, g = this.gfx, a = E.stageWalls(this.p, f, P.px, B.n, L ? L.levels.length : B.levels, TEXFMT[L ? L.format : 'srgba8']) >>> 0; if (!a) return; this.serve(); g.flush(); const [solid, colours, data, , mean, , codes, lean, lcodes] = new Uint32Array(E.memory.buffer, a, 9).slice(), all = { width: B.w, height: B.h }; new Uint8Array(E.memory.buffer, a + 36, P.avg.length).set(P.avg);
     for (const [id, d] of [[solid, B.packed], [colours, P.map], [data, P.data]]) if (id) { g.textureData(id, d, all); g.generateMipmaps(id); } g.textureData(mean, P.avg, { width: NCELL, height: P.avg.length / (NCELL * 4) }); for (const [id, d] of [[codes, B.table], [lcodes, B.codes]]) g.textureData(id, d, { width: NCELL, height: 2 });
+    if (L) { sendLayers(g, lean, L); return this.settle(f); }
     g.textureData(lean, B.lean, { width: B.n, height: B.n, depth: B.layers }); B.mips.forEach((m, i) => g.textureData(lean, m.data, { level: i + 1, width: m.size, height: m.size, depth: B.layers })); this.settle(f);
   }
   lost(f, e) { if (this.gfx.dead) return; this.why = e; if (f >= this.nm * 3) console.warn(`${this.nameOf(f)}: ${e?.message || e}: drawn without it`); this.E.stageLost(this.p, f); this.serve(); this.settle(f, e); }
