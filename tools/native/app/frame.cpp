@@ -112,12 +112,12 @@ struct App {
 #ifdef SKY_REC
         REC.at[Rec::border] = now() - t0;
 #endif
-        const bool goes = gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } if (goes) { sg_native_show(int64_t(ms * 1e6), 0); /* (shown as soon as it is done: held back to come at even times, pictures the GPU takes a whole frame's time over kept the window's few buffers, and the next ones waited to be begun: 1.499.0, on the tablet) */ sg_frame(nullptr, 0); shown(); } events();
+        const bool goes = gameFrame(f); { std::lock_guard<std::mutex> l(gCross); game_borderOut(gBorder, t, now()); } const bool holds = goes && gameHolds(); if (holds) sg_native_turn(); else if (goes) { sg_native_show(int64_t(ms * 1e6), 0); /* (shown as soon as it is done: held back to come at even times, pictures the GPU takes a whole frame's time over kept the window's few buffers, and the next ones waited to be begun: 1.499.0, on the tablet) */ sg_frame(nullptr, 0); shown(); } events();
         { const bool own = b == &gOwn; if (own) gCopy.lock(); const int32_t c = b->native.load(std::memory_order_relaxed); b->native.store(c + 1, std::memory_order_relaxed); std::atomic_thread_fence(std::memory_order_release); give(b->out, out); b->native.store(c + 2, std::memory_order_release); if (own) gCopy.unlock(); }
         if (const uint32_t why = sg_native_lost()) { LOG("graphics lost: %u", why); sg_platform_context(1); { std::lock_guard<std::mutex> l(lock); lost = why; } done.notify_all(); return; } /* (Graphics.java) */
-        SgStats s; sg_stats(&s); drawn += goes && s.rendered; if (goes && s.rendered) resized(); if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; } const double d[5] = { now() - t0, s.cpuMs, double(s.draws), double(s.triangles), double(!goes || s.rendered != 0) }; runDrew(d, s.gpuMs > 0 ? s.gpuMs : 0); if (goes && s.rendered) handed += (d[0] - handed) * 0.1; edges(runSmooth());
+        SgStats s; sg_stats(&s); const bool drew = goes && !holds && s.rendered; drawn += drew; if (drew) resized(); if (s.errors > errors) { if (!errors) error = sg_last_error(); errors = s.errors; } const double d[5] = { now() - t0, s.cpuMs, double(s.draws), double(s.triangles), double(!goes || drew) }; runDrew(d, s.gpuMs > 0 ? s.gpuMs : 0); if (drew) handed += (d[0] - handed) * 0.1; edges(runSmooth());
 #ifdef SKY_REC
-        { double* q = REC.at; const auto set = [q](int k, double v) { q[k] = v; }; static const double from = now(); set(Rec::ms, now() - from); set(Rec::gap, gap); set(Rec::ours, d[0]); set(Rec::cpu, Rec::cpuNow() - cpu0); set(Rec::core, s.cpuMs); set(Rec::apply, s.applyMs); set(Rec::render, s.renderMs); set(Rec::corestats, s.statsMs); set(Rec::ready, f.draw); set(Rec::goes, goes); set(Rec::drew, goes && s.rendered); set(Rec::pending, s.gpuPending); set(Rec::behind, double(s.frame) - s.gpuDoneFrame); set(Rec::latency, s.gpuLatencyMs);
+        { double* q = REC.at; const auto set = [q](int k, double v) { q[k] = v; }; static const double from = now(); set(Rec::ms, now() - from); set(Rec::gap, gap); set(Rec::ours, d[0]); set(Rec::cpu, Rec::cpuNow() - cpu0); set(Rec::core, s.cpuMs); set(Rec::apply, s.applyMs); set(Rec::render, s.renderMs); set(Rec::corestats, s.statsMs); set(Rec::ready, f.draw); set(Rec::goes, goes); set(Rec::drew, drew); set(Rec::pending, s.gpuPending); set(Rec::behind, double(s.frame) - s.gpuDoneFrame); set(Rec::latency, s.gpuLatencyMs);
           set(Rec::draws, s.draws); set(Rec::ktris, s.triangles / 1e3); set(Rec::programs, s.programs); set(Rec::compiles, s.compilesPending); set(Rec::texMB, s.textureBytes / 1048576.0); set(Rec::meshMB, s.meshBytes / 1048576.0); set(Rec::errors, s.errors); set(Rec::pw, pw); set(Rec::ph, ph); set(Rec::w, w); set(Rec::h, h); set(Rec::dt, dt); set(Rec::touches, double(now_.size())); REC.row(); }
 #endif
     }
@@ -161,8 +161,8 @@ static void tooMuch() {
 }
 #endif
 #define JNI(R, name) extern "C" JNIEXPORT R JNICALL Java_com_skywright_frame_Main_##name
-JNI(void, start)(JNIEnv* E, jclass, jobject assets, jstring dir, jstring materials) {
-    if (A.loop) return; const char *d = E->GetStringUTFChars(dir, 0), *m = E->GetStringUTFChars(materials, 0); sg_native_shaders((std::string(d) + "/shaders").c_str(), m); E->ReleaseStringUTFChars(dir, d); E->ReleaseStringUTFChars(materials, m);
+JNI(void, start)(JNIEnv* E, jclass, jobject assets, jstring dir) {
+    if (A.loop) return; const char* d = E->GetStringUTFChars(dir, 0); sg_native_shaders((std::string(d) + "/shaders").c_str()); E->ReleaseStringUTFChars(dir, d);
     A.files = AAssetManager_fromJava(E, E->NewGlobalRef(assets)); A.start(); /* (the process's own assets: they outlive any activity) */
 }
 JNI(void, window)(JNIEnv* E, jclass, jobject surface, jint w, jint h) { ANativeWindow* n = surface ? ANativeWindow_fromSurface(E, surface) : nullptr; A.call([=] { A.window(n, w, h); }); }

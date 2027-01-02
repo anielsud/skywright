@@ -67,7 +67,6 @@ for s in ("256","512"):
     b=open("assets/hangar/props_"+s+".bin","rb").read(); n=struct.unpack_from("<I",b)[0]; at=4+4*n
     for i,k in enumerate(struct.unpack_from("<%dI"%n,b,4)): open(sys.argv[1]+"/props_%s_%d.webp"%(s,i),"wb").write(b[at:at+k]); at+=k' "$T/assets/hangar"
 mkdir -p "$T/assets/pictures"; for f in $(node --import ./tools/test/node/setup.mjs "$D/vehicles.mjs" "$T/assets"); do cp "assets/pictures/$f.webp" "$T/assets/pictures/"; done # (what vehicles are built of, and the pictures they may wear: figure.cpp)
-cat "$T"/assets/materials/* | shasum -a 256 | cut -c1-16 > "$T/assets/materials.txt" # (others: the kept shaders are begun again)
 # the stored photographs' opener (gfx/photo/photo.h): Basis Universal's reader, as it comes with Filament, built once; which there are (src/photos.js)
 B="$FIL_SRC/third_party/basisu"; CXX=$(ls -d "${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"/ndk/*/toolchains/llvm/prebuilt/*/bin | tail -1)/aarch64-linux-android33-clang
 [ -f "$J/basis-2.1.o" ] || { "$CXX++" -std=c++17 -O3 -w -DNDEBUG -fPIC -fno-exceptions -fno-rtti -DBASISD_SUPPORT_KTX2_ZSTD=1 -I"$B" -c "$B/transcoder/basisu_transcoder.cpp" -o "$T/basis.o"; mv "$T/basis.o" "$J/basis-2.1.o"; }

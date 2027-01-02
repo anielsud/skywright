@@ -7,7 +7,7 @@ import java.io.*; import java.net.*; import java.nio.*; import java.util.*;
 /** The app's frame (../APP.md): the core's window, the page over it, see-through; who gets which touch; messages and numbers between the page and the C++ (frame.cpp). */
 public class Main extends Activity {
     static { System.loadLibrary("frame"); }
-    static native void start(android.content.res.AssetManager files, String dir, String materials);
+    static native void start(android.content.res.AssetManager files, String dir);
     static native void window(Surface s, int w, int h); // (returns once the old one is let go)
     static native void front(boolean on);
     static native void touch(int id, int what, float x, float y, long ms);
@@ -39,7 +39,7 @@ public class Main extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; getWindow().setDecorFitsSystemWindows(false);
-        start(getApplicationContext().getAssets(), getFilesDir().getPath(), asset("materials.txt")); openStore(); root = new Root(); setContentView(root);
+        start(getApplicationContext().getAssets(), getFilesDir().getPath()); openStore(); root = new Root(); setContentView(root);
         if (Cfg.GAME) { view = new SurfaceView(this); root.addView(view, new FrameLayout.LayoutParams(-1, -1)); view.getHolder().addCallback(new SurfaceHolder.Callback() {
             public void surfaceCreated(SurfaceHolder s) { }
             public void surfaceChanged(SurfaceHolder s, int f, int w, int h) { has = Main.this; window(s.getSurface(), w, h); }

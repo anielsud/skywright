@@ -138,7 +138,11 @@ void statsOnRead() {
     s.textureBytes = uint32_t(std::min<uint64_t>(tex, 0xFFFFFFFFu));
     s.skinBytes = gSkin.live * 16384u;
     s.skins = gSkin.live; s.skinnedDrawables = gSkin.skinned;
+#ifdef __EMSCRIPTEN__
     s.compilesPending = gCompile.pending;
+#else
+    s.compilesPending = warmLeft(); /* (and the warm draws still to come) */
+#endif
     s.programs = gFrame.programs ? gFrame.programs() : 0xFFFFFFFFu;
     s.contextLost = gFrame.lost ? 1 : 0;
     s.drawables = (uint32_t)C->liveDrawables.size();

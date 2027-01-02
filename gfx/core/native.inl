@@ -5,6 +5,8 @@ uint32_t sg_native_samples(void) { return C && SwapChain::isMSAASwapChainSupport
 void sgNativeEngine(void* platform); void sgNativeSwaps(void); /* (core_native.cpp; the second: nothing is on its way to the window) */
 static uint32_t gNativeFlags;
 void sg_native_smooth(uint32_t on) { gNativeFlags = (gNativeFlags & ~1u) | (on ? 1 : 0); }
+uint32_t sg_native_making(void) { return C ? gCompile.pending + uint32_t(gWarm.queue.size() - gWarm.asked) : 0; }
+void sg_native_turn(void) { if (!C) return; warmAsk(); C->engine->flush(); C->engine->pumpMessageQueues(); C->stats.compilesPending = warmLeft(); }
 void sg_native_finish(void) { if (C) C->engine->flushAndWait(); }
 int32_t sg_native_window(void* window, uint32_t width, uint32_t height) {
     if (!C) return fail(SG_E_STATE, 0, "sg_native_window: core not created");

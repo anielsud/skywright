@@ -14,30 +14,20 @@ extern "C" void sg_platform_caps(SgPlatformCaps* out) { *out = SgPlatformCaps{ S
 #include "shader_store.h"
 #include <EGL/egl.h>
 #include <backend/Platform.h>
-#include <link.h>
+#include <filament/MaterialEnums.h>
 namespace {
 typedef unsigned GLu; typedef int GLi; typedef unsigned GLe;
 std::atomic<uint32_t> gLinked{ 0 }, gLoaded{ 0 }; std::atomic<int> gFormats{ -1 };
-ShaderStore gStore; std::string gPath, gMaterials; std::once_flag* gOpen = nullptr;
+ShaderStore gStore; std::string gPath; std::once_flag* gOpen = nullptr;
 template <class T> T gl(const char* name) { return (T)eglGetProcAddress(name); }
 
-/* this library's own build id: another build of the core, other shaders may come of the same material */
-int buildId(dl_phdr_info* i, size_t, void* out) {
-    const uintptr_t me = (uintptr_t)&buildId; bool mine = false;
-    for (int k = 0; k < i->dlpi_phnum; k++) { auto const& p = i->dlpi_phdr[k]; const uintptr_t a = i->dlpi_addr + p.p_vaddr; if (p.p_type == PT_LOAD && me >= a && me < a + p.p_memsz) mine = true; }
-    if (!mine) return 0;
-    for (int k = 0; k < i->dlpi_phnum; k++) { auto const& p = i->dlpi_phdr[k]; if (p.p_type != PT_NOTE) continue;
-        const uint8_t* a = (const uint8_t*)(i->dlpi_addr + p.p_vaddr), *e = a + p.p_memsz;
-        while (a + 12 <= e) { uint32_t n[3]; memcpy(n, a, 12); const uint8_t* name = a + 12, *d = name + ((n[0] + 3) & ~3u); if (n[2] == 3 && n[0] == 4 && !memcmp(name, "GNU", 4)) { ((std::string*)out)->assign((const char*)d, n[1]); return 1; } a = d + ((n[1] + 3) & ~3u); } }
-    return 1;
-}
 /* at the first program asked for: on a thread with the context, so the driver can be asked who it is */
 void openStore() {
-    std::string s; dl_iterate_phdr(buildId, &s); if (s.empty()) return; /* (a build with no id can't tell itself from the next: nothing kept) */
+    std::string s = "1 " + std::to_string(filament::MATERIAL_VERSION); /* (Filament's version, as its materials know it. The first number: one up if its programs ever come to hang on more than their text and constants) */
     auto str = gl<const unsigned char* (*)(GLe)>("glGetString"); auto num = gl<void (*)(GLe, GLi*)>("glGetIntegerv");
     for (GLe q : { 0x1F00u, 0x1F01u, 0x1F02u }) { const unsigned char* t = str(q); if (!t) return; s += '\n'; s += (const char*)t; } /* (vendor, renderer, version: Adreno's says which build of the driver) */
     GLi n = 0; num(0x87FE /* GL_NUM_PROGRAM_BINARY_FORMATS */, &n); gFormats = n; if (n < 1) return;
-    s += '\n'; s += gMaterials; gStore.open(gPath.c_str(), ShaderStore::sumOf(s.data(), s.size()));
+    gStore.open(gPath.c_str(), ShaderStore::sumOf(s.data(), s.size()));
 }
 uint32_t linked() { return gLinked; }
 }
@@ -86,7 +76,7 @@ extern "C" __attribute__((visibility("hidden"))) EGLContext eglCreateContext(EGL
 extern "C" uint32_t sg_native_lost(void) { return gLost; }
 extern "C" void sg_native_lose(void) { gLose = 1; }
 
-extern "C" void sg_native_shaders(const char* path, const char* materials) { gPath = path ? path : ""; gMaterials = materials ? materials : ""; }
+extern "C" void sg_native_shaders(const char* path) { gPath = path ? path : ""; }
 extern "C" void sg_native_shader_counts(uint32_t out[7]) {
     std::lock_guard<std::mutex> l(gStore.lock); const uint32_t v[7] = { gLinked, gLoaded, gStore.kept, gStore.missed, gStore.dropped, gStore.cut, uint32_t(gFormats < 0 ? 0 : int(gFormats)) }; memcpy(out, v, sizeof v);
 }
@@ -98,7 +88,7 @@ extern "C" void sgNativeEngine(void* platform) {
         [](const void* k, size_t nk, void* v, size_t nv) -> size_t { std::call_once(*gOpen, openStore); return gStore.get(k, nk, v, nv); });
 }
 #else
-extern "C" void sg_native_shaders(const char*, const char*) {}
+extern "C" void sg_native_shaders(const char*) {}
 extern "C" void sg_native_shader_counts(uint32_t out[7]) { for (int i = 0; i < 7; i++) out[i] = 0; }
 extern "C" void sgNativeEngine(void*) {}
 extern "C" void sgNativeSwaps(void) {}

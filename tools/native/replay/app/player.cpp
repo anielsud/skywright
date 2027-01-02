@@ -32,7 +32,7 @@ struct Run {
 
 extern "C" JNIEXPORT jstring JNICALL Java_com_skywright_replay_Main_play(JNIEnv* E, jclass, jobject surface, jstring path, jint w, jint h) {
     ANativeWindow* win = ANativeWindow_fromSurface(E, surface); const char* file = E->GetStringUTFChars(path, 0); Reader R{gzopen(file, "rb"), {}};
-    uint32_t end[2] = {}; if (FILE* f = fopen(file, "rb")) { fseek(f, -8, SEEK_END); fread(end, 4, 2, f); fclose(f); } sg_native_shaders((std::string(file) + ".shaders").c_str(), std::to_string(end[0]).c_str()); /* (a recording's materials are in it: its gzip check stands for them) */ E->ReleaseStringUTFChars(path, file); gzbuffer(R.f, 1 << 20);
+    sg_native_shaders((std::string(file) + ".shaders").c_str()); E->ReleaseStringUTFChars(path, file); gzbuffer(R.f, 1 << 20);
     ALooper_prepare(0); ANativeWindow_setFrameRate(win, 90, 0); errors = 0; firstError.clear();
     const double t0 = now(); int rc = sg_create(win, w, h, 1); const double made = now() - t0; if (rc) return E->NewStringUTF((std::string("{\"failed\":\"") + sg_last_error() + "\"}").c_str());
     Entry e; double load = 0; uint32_t frames = 0;
