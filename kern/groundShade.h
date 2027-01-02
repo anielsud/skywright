@@ -34,11 +34,11 @@ struct GroundShade {
     }
   }
   // the same for what stands in it: how much of the sun is taken, and up to what height. A point is in the shade below the line from the box's top edge down the light, so the height falls with the way back to the box.
-  // Not over the building's own ground (its own roofs and set-back floors: their boxes say no height of theirs)
+  // A pitched roof shades as a box as high as its middle: one up to its ridge darkened its neighbours' roofs, which it clears (#1070). Not over the building's own ground (its own roofs and set-back floors: their boxes say no height of theirs)
   void cast(const double (*p)[2], int n, const Stand& s, const Block& b, const Block* own, int no, double ox, double oz, double l) {
     double top_ = 1e9, bot = -1e9; for (int k = 0; k < n; k++) { top_ = lo(top_, p[k][1]); bot = hi(bot, p[k][1]); } const double ax = -(lx * b.ux + lz * b.uz) / l, az = -(-lx * b.uz + lz * b.ux) / l; // (the way to the light along the box's own sides)
     // (how far back to its near face, by either pair of its sides: u, v along them, each a straight line over a row of texels)
-    const double ku = ab(ax) > 1e-3 ? (ax > 0 ? -1 : 1) / ab(ax) : 0, kv = ab(az) > 1e-3 ? (az > 0 ? -1 : 1) / ab(az) : 0, bu = ku ? -b.hl / ab(ax) : 0, bv = kv ? -b.hw / ab(az) : 0, x0 = ox + (.5 - M) * STEP; const float H = (float)(s.y + s.h), il = (float)(1 / l), du = (float)(ku * b.ux * STEP), dv = (float)(-kv * b.uz * STEP);
+    const double ku = ab(ax) > 1e-3 ? (ax > 0 ? -1 : 1) / ab(ax) : 0, kv = ab(az) > 1e-3 ? (az > 0 ? -1 : 1) / ab(az) : 0, bu = ku ? -b.hl / ab(ax) : 0, bv = kv ? -b.hw / ab(az) : 0, x0 = ox + (.5 - M) * STEP; const float H = (float)(s.y + s.h - s.slope * .5), il = (float)(1 / l), du = (float)(ku * b.ux * STEP), dv = (float)(-kv * b.uz * STEP);
     const int y0_ = (int)hi(M - 1, fl(top_)), y1_ = (int)lo(M + T, fl(bot)); for (int y = y0_; y <= y1_; y++) {
       const double c = lo(bot - 1e-6, hi(top_ + 1e-6, y + .5)); double a = 1e9, e = -1e9; for (int k = 0, m = n - 1; k < n; m = k++) { const double y0 = p[m][1], y1 = p[k][1]; if ((y0 > c) == (y1 > c)) continue; const double x = p[m][0] + (c - y0) / (y1 - y0) * (p[k][0] - p[m][0]); a = lo(a, x); e = hi(e, x); }
       const float tall = (float)(lo(bot, y + 1) - hi(top_, y)); if (e <= a || tall <= 0) continue; const int xa = (int)hi(M - 1, fl(a)), xb = (int)lo(M + T, fl(e)); if (xb < xa) continue;
