@@ -40,10 +40,19 @@ static void pushOut(const Body& B, V3& p, double r) {
 
 // ---- the crowd
 // what stands about on the sidewalks, by the names of its shapes in the file of models (tools/models/street/make.py, alp.py): placeModels.h's `furniture`, a shape a name
-enum { T_BENCH, T_HYDRANT, T_BASKET, T_BASKETFUL, T_HEAP, T_RECYCLING, T_BOXES, T_NEWS, T_NEWS2, T_MAIL, T_RACK, T_RACK2, T_CONE, T_CRATES, T_HOLE,
+enum { T_BENCH, T_HYDRANT, T_BASKET, T_BASKETFUL, T_HEAP, T_RECYCLING, T_BOXES, T_NEWS, T_NEWS2, T_MAIL, T_RACK, T_RACK2, T_CONE, T_CRATES, T_HOLE, T_SACK, T_SACK2, T_CARTON, /* (the last three: what a heap comes apart into, never put out) */
   /* a mountain village's (alp.py) */ T_VILLAGE, T_WAYSIGN = T_VILLAGE, T_TROUGH, T_PLANK, T_PICNIC, T_TUB, T_PLANTER, T_ROBI, T_ABIN, T_LOGS, T_FLAG, T_CAFE, T_CHALK, T_LETTERS, T_BUSSTOP, T_PATHMAP, T_SNOWPOLE, T_BALES, T_BIKES, T_SHADE, THINGS }; // (the last: the soft dark patch under each of the others but the hole, stood.h shades)
-static const char* const THING[T_SHADE] = {"bench", "hydrant", "basket", "basketful", "heap", "recycling", "boxes", "news", "news2", "mail", "rack", "rack2", "cone", "crates", "hole",
+static const char* const THING[T_SHADE] = {"bench", "hydrant", "basket", "basketful", "heap", "recycling", "boxes", "news", "news2", "mail", "rack", "rack2", "cone", "crates", "hole", "sack", "sack2", "carton",
   "waysign", "trough", "plank", "picnic", "tub", "planter", "robi", "abin", "logs", "swissflag", "cafe", "chalk", "letters", "busstop", "pathmap", "snowpole", "bales", "abikes"};
+// what each is to whoever runs into it: its box (its middle and half of it, along its own x and z; how high) and what it weighs, kg; 0: it stands fast, as a wall does. parts: what it comes apart into, how many
+struct Solid { float cx, cz, hx, hz, h, kg; i32 part, parts; };
+static const Solid SOLID_[T_SHADE] = {{0, -.05f, .9f, .25f, .9f}, {0, 0, .2f, .2f, .79f}, {0, 0, .3f, .3f, 1.02f, 28}, {.2f, .2f, .5f, .45f, 1.02f, 40}, {.16f, .17f, 1.5f, .6f, 1, 95, T_SACK, 8}, {0, .03f, .93f, .36f, .95f, 36, T_SACK2, 4}, {.3f, .02f, 1.1f, .42f, .5f, 40, T_CARTON, 4}, {0, 0, .73f, .22f, 1.07f, 95}, {0, 0, .5f, .24f, 1.09f, 65}, {0, 0, .31f, .27f, 1.27f}, {0, .05f, .83f, .25f, 1}, {0, 0, .9f, .3f, 1},
+  {0, 0, .18f, .18f, .7f, 4}, {.03f, .05f, .4f, .22f, .56f, 14}, {}, {0, 0, .33f, .33f, .5f, 11}, {0, 0, .33f, .33f, .5f, 8}, {0, 0, .4f, .3f, .2f, 9},
+  /* the village's */ {0, 0, .08f, .08f, 2.8f}, {0, .2f, 1.1f, .5f, .8f}, {0, .03f, .95f, .25f, .9f}, {0, 0, 1.2f, .85f, .6f}, {0, 0, .36f, .36f, .6f, 70}, {0, 0, .64f, .26f, .6f}, {0, 0, .15f, .15f, 1.38f, 18}, {0, 0, .26f, .26f, 1.05f, 30}, {0, 0, 1.3f, .44f, 1.4f}, {0, 0, .1f, .1f, 6.9f}, {0, 0, .9f, .9f, .8f, 55}, {0, 0, .33f, .25f, 1.1f, 9}, {0, 0, .24f, .16f, 1.4f}, {0, 0, .08f, .06f, 2.8f}, {0, 0, 1.15f, .15f, 2.5f}, {0, 0, .05f, .05f, 1.9f, 3}, {0, 0, 1.3f, .65f, 2.3f}, {0, 0, .95f, .3f, 1}};
+// one that was knocked loose: a rigid body of its box's corners (flight.h pieceStep) about its middle, c from its foot; where it stood, as it was
+struct Loose { i32 kind, plot, stamp, live; Piece P; V3 hull[8], c; double age; }; struct Gone { i32 plot, stamp, kind, i, shade; float row[16], under[16]; };
+// what runs into things: a box on the ground, its speed and weight
+struct Ram { double x, z, ux, uz, hl, hw, y0, y1; V3 v; double kg; };
 struct Cell { double x, z, y; i32 p0, n, f0[THINGS], fn[THINGS], side; double out; }; // (side: 1 near, 2 far, 4 its furniture drawn; out: how far from its middle, along x or z, its people go: a walk is filed by its middle and may be 90 m)
 struct Tile { double at, n, ver, box[6]; };
 struct Plot { i32 on, done, stamp, stale; double x0, z0, size; ways::Head* H; u32 uid; Cell* C; float *P, *F[THINGS], *R; i32 nC, nP; }; // (R: its rows as drawn: the near cells', then the far ones'; H: the square whose walks its people are on)
@@ -58,6 +67,7 @@ struct Hash { List<i32> next; List<i32> ki, kj; i32 head[256]; void clear() { ne
 struct Crowd {
   Looks L; Spot *hot, *ped; i32 nHot, nPed, village; double base; /* (village: the Jungfrau's; base: people a metre of pavement anywhere) */ double *cloth[4]; i32 nCloth[4];
   Plot* B; i32 nB, cB, dirty; Tile* T; Tile furn[THINGS]; float* FR[THINGS]; i32 fCap[THINGS], ver, near, far, people, things;
+  static constexpr int MOST_LOOSE = 96; Loose* ls; i32 nLoose, flung, boxId, boxN; Row<Gone> gone; V3 box[8]; double looseT; // (flung: some moved since they were last drawn; box: the vehicle's that last ran into any, by its number and its parts)
   // the square being worked out
   struct { i32 plot, unit; ways::Head* H; Rnd R; Hash cells, segs; List<Cell> C; List<float> P, F[THINGS]; List<i32> Pc, Fc[THINGS]; List<double> seg; List<Stop> S; } g;
 
@@ -93,7 +103,7 @@ struct Crowd {
   void dress() { int at[4]; for (int k = 0; k < 4; k++) at[k] = (int)(g.R() * nCloth[k]); for (int n = 0; n < nCloth[1] && alike((int)cloth[0][at[0]], (int)cloth[1][at[1]]); n++) at[1] = (at[1] + 1) % nCloth[1]; for (int k = 0; k < 4; k++) g.P.add() = (float)cloth[k][at[k]]; }
   // the dark under a thing: its middle and how far it goes along the thing's x and z (their boxes in tools/models/made/street, and as much round them as the patch fades in)
   void shaded(int kind, const float* r, int c) {
-    static const float FOOT[T_SHADE][4] = {{0, -.05f, 2.16f, .69f}, {0, -.02f, .63f, .58f}, {0, .01f, .81f, .83f}, {.23f, .21f, 1.38f, 1.28f}, {.16f, .17f, 3.58f, 1.6f}, {-.01f, .03f, 2.3f, .99f}, {.33f, .02f, 2.68f, 1.13f}, {0, .01f, 1.78f, .66f}, {-.02f, 0, 1.27f, .68f}, {0, 0, .83f, .74f}, {.03f, .07f, 2.06f, .81f}, {.02f, .01f, 2.3f, .98f}, {0, 0, .54f, .54f}, {.04f, .05f, 1.05f, .63f}, {},
+    static const float FOOT[T_SHADE][4] = {{0, -.05f, 2.16f, .69f}, {0, -.02f, .63f, .58f}, {0, .01f, .81f, .83f}, {.23f, .21f, 1.38f, 1.28f}, {.16f, .17f, 3.58f, 1.6f}, {-.01f, .03f, 2.3f, .99f}, {.33f, .02f, 2.68f, 1.13f}, {0, .01f, 1.78f, .66f}, {-.02f, 0, 1.27f, .68f}, {0, 0, .83f, .74f}, {.03f, .07f, 2.06f, .81f}, {.02f, .01f, 2.3f, .98f}, {0, 0, .54f, .54f}, {.04f, .05f, 1.05f, .63f}, {}, {}, {}, {},
       /* the village's */ {0, 0, .8f, .8f}, {0, .2f, 2.6f, 1.43f}, {0, .03f, 2.21f, .84f}, {.01f, 0, 2.78f, 2.13f}, {0, -.01f, 1.11f, 1.1f}, {-.01f, 0, 1.59f, .84f}, {0, .04f, .75f, .73f}, {0, 0, .82f, .82f}, {0, 0, 2.94f, 1.18f}, {0, 0, .54f, .54f}, {-.08f, .08f, 3.22f, 3.22f}, {.01f, 0, 1.02f, .89f}, {0, -.02f, .83f, .66f}, {0, -.01f, .76f, .4f}, {0, 0, 2.71f, 1.1f}, {0, 0, .36f, .36f}, {0, -.03f, 2.95f, 1.63f}, {.01f, .01f, 2.26f, 1.05f}};
     const float *f = FOOT[kind], q[16] = {r[0] * f[2], 0, r[2] * f[3], r[3] + r[0] * f[0] + r[2] * f[1], r[4] * f[2], 1, 0, r[7] + r[4] * f[0], r[8] * f[2], 0, r[10] * f[3], r[11] + r[8] * f[0] + r[10] * f[1], 1, 1, 1, 1}; for (float v : q) g.F[T_SHADE].add() = v; g.Fc[T_SHADE].add() = c;
   }
@@ -286,17 +296,78 @@ struct Crowd {
         for (int c = 0; c < C.nC; c++) { const Cell& q = C.C[c]; if ((q.side & 3) != k + 1 || !q.n) continue; memcpy(w, C.P + q.p0 * 16, q.n * 64);
           for (int i = 0; i < q.n; i++, w += 16) for (int s = 0; s < 2; s++) { const float D = w[3] * s, v[3] = {w[0] + w[4] * D, w[1] + w[6] * s, w[2] + w[5] * D}; for (int a = 0; a < 3; a++) { if (v[a] < lw[a]) lw[a] = v[a]; if (v[a] > hg[a]) hg[a] = v[a]; } } }
         for (int a = 0; a < 3; a++) { t.box[a] = lw[a]; t.box[a + 3] = hg[a]; } } }
+    { const auto shown = [&](const Loose& l) { const double dx = l.P.x - p.x, dz = l.P.z - p.z; return dx * dx + dz * dz < L.furnR * L.furnR; }; for (int e = 0; e < nLoose; e++) if (shown(ls[e])) { fn[ls[e].kind]++; fn[T_SHADE] += !ls[e].live; } if (flung) things = true; flung = 0; }
     for (int k = 0; k < THINGS; k++) { if (!things && (int)furn[k].n == fn[k]) continue; if (fn[k] > fCap[k]) { hfree(FR[k]); FR[k] = (float*)halloc((fCap[k] = fn[k] + fn[k] / 2) * 64); }
       Tile& t = furn[k]; float* w = FR[k]; t.at = (double)(uptr)w; t.n = fn[k]; t.ver = ++ver; for (int a = 0; a < 3; a++) { t.box[a] = INF; t.box[a + 3] = -INF; }
-      for (int b = 0; b < nB; b++) if (B[b].done) for (int c = 0; c < B[b].nC; c++) { const Cell& q = B[b].C[c]; if (!(q.side & 4) || !q.fn[k]) continue; memcpy(w, B[b].F[k] + q.f0[k] * 16, q.fn[k] * 64); for (int i = 0; i < q.fn[k]; i++, w += 16) for (int a = 0; a < 3; a++) { const double v = w[3 + a * 4]; t.box[a] = lo(t.box[a], v); t.box[a + 3] = hi(t.box[a + 3], v); } } }
+      for (int b = 0; b < nB; b++) if (B[b].done) for (int c = 0; c < B[b].nC; c++) { const Cell& q = B[b].C[c]; if (!(q.side & 4) || !q.fn[k]) continue; memcpy(w, B[b].F[k] + q.f0[k] * 16, q.fn[k] * 64); for (int i = 0; i < q.fn[k]; i++, w += 16) for (int a = 0; a < 3; a++) { const double v = w[3 + a * 4]; t.box[a] = lo(t.box[a], v); t.box[a + 3] = hi(t.box[a + 3], v); } }
+      for (int e = 0; e < nLoose; e++) { const Loose& l = ls[e]; const double dx = l.P.x - p.x, dz = l.P.z - p.z; if (!(dx * dx + dz * dz < L.furnR * L.furnR) || (k == T_SHADE ? l.live : l.kind != k)) continue; drawn(l, k == T_SHADE, w); for (int a = 0; a < 3; a++) { const double v = w[3 + a * 4]; t.box[a] = lo(t.box[a], v); t.box[a + 3] = hi(t.box[a + 3], v); } w += 16; } }
   }
+
+  // ---- what stands on the sidewalks, to whoever runs into it: as a wall, or sent flying
+  // each within r, as it stands: f(kind, its row, its plot, which of the kind's rows, its cell)
+  template <class Fn> void stood(double x, double z, double r, Fn f) const {
+    if (L.furn == 0 || !things) return; const double far = r + CELL * .5 + 2; for (int b = 0; b < nB; b++) { const Plot& C = B[b]; if (!C.done || x < C.x0 - far || x > C.x0 + C.size + far || z < C.z0 - far || z > C.z0 + C.size + far) continue;
+      for (int c = 0; c < C.nC; c++) { const Cell& q = C.C[c]; if (ab(q.x - x) > far || ab(q.z - z) > far) continue; for (int k = 0; k < T_SHADE; k++) if (SOLID_[k].h > 0) for (int i = q.f0[k]; i < q.f0[k] + q.fn[k]; i++) { float* R = C.F[k] + i * 16; if (R[5] != 0 && ab(R[3] - x) < r + 2 && ab(R[11] - z) < r + 2) f(k, R, b, i, q); } } }
+  }
+  static Upright boxOf(int kind, const float* R) { const Solid& s = SOLID_[kind]; const double x = R[3] + R[0] * s.cx + R[2] * s.cz, z = R[11] + R[8] * s.cx + R[10] * s.cz; const u32 h = ((u32)(i32)fl(x * 100) * 73856093u ^ (u32)(i32)fl(z * 100) * 19349663u) * 2654435761u; return {x, z, R[0], R[8], s.hx, s.hz, R[7] - .1, (double)R[7] + s.h, H_PART + (i32)(h >> 4), 0, 0}; }
+  void walls(double x, double z, double r, bool loose, Row<Upright>& out) const { stood(x, z, r, [&](int k, const float* R, int, int, const Cell&) { if (loose || SOLID_[k].kg == 0) out.push(boxOf(k, R)); }); }
+  bool within(V3 p) const { bool in = false; stood(p.x, p.z, 2, [&](int k, const float* R, int, int, const Cell&) { if (in || SOLID_[k].kg != 0) return; const Upright b = boxOf(k, R); const double dx = p.x - b.x, dz = p.z - b.z; in = p.y < b.y1 && p.y > b.y0 - 1 && ab(dx * b.ux + dz * b.uz) < b.hl && ab(-dx * b.uz + dz * b.ux) < b.hw; }); return in; }
+  // its row, where it is now; under: the dark under one that lies still
+  static void drawn(const Loose& l, bool under, float* w) {
+    const Piece& P = l.P; if (under) { const float d = (float)(P.radius * 1.7), q[16] = {d, 0, 0, (float)P.x, 0, 1, 0, (float)(P.y - low(l)), 0, 0, d, (float)P.z, 1, 1, 1, 1}; memcpy(w, q, 64); return; }
+    const Qt q = {P.qx, P.qy, P.qz, P.qw}; const V3 a = rot({1, 0, 0}, q), b = rot({0, 1, 0}, q), c = rot({0, 0, 1}, q), o = V3{P.x, P.y, P.z} - rot(l.c, q); const float m[16] = {(float)a.x, (float)b.x, (float)c.x, (float)o.x, (float)a.y, (float)b.y, (float)c.y, (float)o.y, (float)a.z, (float)b.z, (float)c.z, (float)o.z, 1, 1, 1, 1}; memcpy(w, m, 64);
+  }
+  static double low(const Loose& l) { const Qt q = {l.P.qx, l.P.qy, l.P.qz, l.P.qw}; double y = 0; for (const V3& h : l.hull) y = lo(y, rot(h, q).y); return -y; }
+  Loose& fresh() { if (!ls) ls = (Loose*)halloc(MOST_LOOSE * sizeof(Loose)); if (nLoose == MOST_LOOSE) { int k = 0; while (k < nLoose - 1 && ls[k].live) k++; memmove(ls + k, ls + k + 1, (nLoose - 1 - k) * sizeof(Loose)); nLoose--; } return ls[nLoose++] = {}; }
+  void loosen(int kind, const float* R, int plot, int i, const Cell& q, V3 v, V3 spin) {
+    Plot& C = B[plot]; Gone g = {plot, C.stamp, kind, i, -1}; float *row = C.F[kind] + i * 16, *S = C.F[T_SHADE]; float M[16]; memcpy(M, R, 64); memcpy(g.row, M, 64);
+    double best = 1; for (int e = q.f0[T_SHADE]; e < q.f0[T_SHADE] + q.fn[T_SHADE]; e++) { const double d = hyp2(S[e * 16 + 3] - M[3], S[e * 16 + 11] - M[11]); if (S[e * 16 + 5] != 0 && d < best) { best = d; g.shade = e; } }
+    if (g.shade >= 0) { memcpy(g.under, S + g.shade * 16, 64); memset(S + g.shade * 16, 0, 44); S[g.shade * 16 + 3] = M[3]; S[g.shade * 16 + 7] = M[7]; S[g.shade * 16 + 11] = M[11]; } gone.push(g); for (int e = 0; e < 11; e++) if ((e & 3) != 3) row[e] = 0;
+    const Solid& s = SOLID_[kind]; const int n = hi(1, s.parts); for (int e = 0; e < n; e++) {
+      Loose& l = fresh(); l.kind = s.parts ? s.part : kind; l.plot = plot; l.stamp = C.stamp; l.live = 1; const Solid& o = SOLID_[l.kind]; l.c = {o.cx, o.h / 2, o.cz}; for (int k = 0; k < 8; k++) l.hull[k] = {k & 1 ? o.hx : -o.hx, k & 2 ? o.h / 2 : -o.h / 2, k & 4 ? o.hz : -o.hz};
+      const double along = s.parts ? ((e % (n / 2)) + .5) / (n / 2) * 2 - 1 : 0, over = s.parts ? e < n / 2 ? -.4 : .4 : 0, yaw = jatan2(M[2], M[0]) + (s.parts ? rnd() * 6.28 : 0); const double lx = (s.parts ? s.cx + along * (s.hx - o.hx) : o.cx), lz = s.parts ? s.cz + over * s.hz : o.cz;
+      Piece& P = l.P; P.x = M[3] + M[0] * lx + M[2] * lz; P.z = M[11] + M[8] * lx + M[10] * lz; P.y = M[7] + o.h / 2 + .03 + (s.parts ? rnd() * .25 : 0); P.qy = fsin(yaw / 2); P.qw = fcos(yaw / 2); P.mass = o.kg; P.radius = hyp3(o.hx, o.h / 2, o.hz); P.air = o.kg * .002;
+      const double k = s.parts ? .55 + rnd() * .6 : 1; const V3 j = s.parts ? V3{rnd() - .5, rnd() * .5, rnd() - .5} * (len(v) * .35) : V3{0, 0, 0}, u = v * k + j; P.vx = u.x; P.vy = u.y; P.vz = u.z; P.wx = spin.x * k; P.wy = spin.y + (rnd() - .5) * 3; P.wz = spin.z * k; }
+    flung = 1; dirty = 1;
+  }
+  // a box that drives into what is loose: each thing away from it, and what of the blow comes back to it. -> the hardest blow (closing speed, by the thing's share of the weight), and where
+  static double apart(const Ram& A, const Upright& b, double& nx, double& nz) { // (how far they overlap, 0: not; n: from it to the thing)
+    const double ax[4][2] = {{A.ux, A.uz}, {-A.uz, A.ux}, {b.ux, b.uz}, {-b.uz, b.ux}}; double best = INF; for (const auto& a : ax) { const double X = a[0], Z = a[1], d = (b.x - A.x) * X + (b.z - A.z) * Z, e = A.hl * ab(A.ux * X + A.uz * Z) + A.hw * ab(-A.uz * X + A.ux * Z) + b.hl * ab(b.ux * X + b.uz * Z) + b.hw * ab(-b.uz * X + b.ux * Z) - ab(d); if (e <= 0) return 0; if (e < best) { best = e; nx = d < 0 ? -X : X; nz = d < 0 ? -Z : Z; } } return best;
+  }
+  double ram(Ram& A, V3& at) {
+    if (L.furn == 0 || !(nLoose || things)) return 0; double most = 0, nx = 0, nz = 0; const double R = hyp2(A.hl, A.hw) + 1.6;
+    const auto blow = [&](double kg, V3 u, V3& kick, V3& spin) { const double vn = (A.v.x - u.x) * nx + (A.v.z - u.z) * nz; kick = spin = {0, 0, 0}; if (vn <= 0) return 0.; const double j = 1.3 * vn / (1 / A.kg + 1 / kg), dv = j / kg, tx = A.v.x - u.x - vn * nx, tz = A.v.z - u.z - vn * nz; kick = {nx * dv + tx * .3, lo(4.5, vn * .28) * (.7 + .6 * rnd()), nz * dv + tz * .3}; spin = V3{nz, 0, -nx} * lo(14, vn * .9); A.v.x -= nx * j / A.kg; A.v.z -= nz * j / A.kg; return vn * lo(1, kg * 6 / A.kg); };
+    struct Hit { int kind, plot, i; const Cell* q; }; Hit hits[24]; int n = 0; stood(A.x, A.z, R, [&](int k, const float* w, int b, int i, const Cell& q) { if (SOLID_[k].kg == 0 || n == 24 || w[7] > A.y1 || w[7] + SOLID_[k].h < A.y0 + .05) return; if (apart(A, boxOf(k, w), nx, nz) > 0) hits[n++] = {k, b, i, &q}; });
+    for (int e = 0; e < n; e++) { const Hit& h = hits[e]; const float* w = B[h.plot].F[h.kind] + h.i * 16; const Upright b = boxOf(h.kind, w); if (!(apart(A, b, nx, nz) > 0)) continue; V3 kick, spin; const double q = blow(SOLID_[h.kind].kg, {0, 0, 0}, kick, spin); if (q > most) { most = q; at = {b.x, b.y0 + .5, b.z}; } loosen(h.kind, w, h.plot, h.i, *h.q, kick, spin); }
+    for (int e = 0; e < nLoose; e++) { Loose& l = ls[e]; Piece& P = l.P; const double r = P.radius * .7; if (ab(P.x - A.x) > R || ab(P.z - A.z) > R || P.y - r > A.y1 || P.y + r < A.y0 + .05) continue; const Upright b = {P.x, P.z, 1, 0, r, r, P.y - r, P.y + r, 0, 0, 0}; const double in = apart(A, b, nx, nz); if (!(in > 0)) continue;
+      P.x += nx * in; P.z += nz * in; V3 kick, spin; const double q = blow(P.mass, {P.vx, P.vy, P.vz}, kick, spin); if (q > 0) { P.vx += kick.x; P.vy = hi(P.vy, kick.y); P.vz += kick.z; P.wx += spin.x; P.wy += spin.y; P.wz += spin.z; if (q > most && e >= nLoose - 24) { most = q; at = {P.x, P.y, P.z}; } } P.sleep = 0; l.live = 1; l.age = 0; flung = 1; dirty = 1; }
+    return most;
+  }
+  // those in the air, tumbling and sliding, dt on: till each lies still
+  void tumble(double dt) {
+    for (int e = nLoose; e--;) { Loose& l = ls[e]; if (!B[l.plot].on || B[l.plot].stamp != l.stamp) { memmove(ls + e, ls + e + 1, (nLoose - 1 - e) * sizeof(Loose)); nLoose--; flung = 1; dirty = 1; continue; } if (!l.live || !(dt > 0)) continue;
+      const int n = (int)hi(1, __builtin_ceil(dt * 120)); double hit[5]; Piece& P = l.P; for (int k = 0; k < n; k++) { pieceStep(P, l.hull, 8, dt / n, hit, 1); P.wx *= 1 - lo(1, 1.2 * dt / n); P.wy *= 1 - lo(1, 1.2 * dt / n); P.wz *= 1 - lo(1, 1.2 * dt / n); }
+      const Row<Upright>& W = HITS.walls(P.x, P.z, 2); const double r = P.radius * .6; for (int k = 0; k < W.n; k++) { const Upright& b = W.p[k]; if (b.y1 < P.y || b.y0 > P.y + r || (b.open && HITS.open(b.id, {P.x, P.y, P.z}))) continue; double nx, nz, push; if (!Street::outOf(b.x, b.z, b.ux, b.uz, b.hl, b.hw, P.x, P.z, r, true, nx, nz, push)) continue; P.x += nx * push; P.z += nz * push; const double vn = P.vx * nx + P.vz * nz; if (vn < 0) { P.vx -= 1.3 * vn * nx; P.vz -= 1.3 * vn * nz; } }
+      l.age += dt; if (P.sleep > .25 || l.age > 12) l.live = 0; flung = 1; dirty = 1; }
+    for (int e = gone.n; e--;) if (const Gone& q = gone.p[e]; B[q.plot].stamp != q.stamp) gone.p[e] = gone.p[--gone.n];
+  }
+  void tidy() { for (int e = 0; e < gone.n; e++) { const Gone& q = gone.p[e]; Plot& C = B[q.plot]; if (C.stamp != q.stamp || !C.done) continue; memcpy(C.F[q.kind] + q.i * 16, q.row, 64); if (q.shade >= 0) memcpy(C.F[T_SHADE] + q.shade * 16, q.under, 64); } gone.n = 0; nLoose = 0; flung = 1; dirty = 1; }
 };
+static void clutterWalls(const Crowd* c, double x, double z, double r, bool loose, Row<Upright>& out) { if (c) c->walls(x, z, r, loose, out); }
+static bool clutterAt(const Crowd* c, V3 p) { return c && c->within(p); } static void clutterReset(Crowd* c) { if (c) c->tidy(); }
+static void clutterShove(double x, double z, double ux, double uz, double hl, double hw, double y, double tall, double& vx, double& vz) { if (!HITS.folk) return; V3 at; Ram R = {x, z, ux, uz, hl, hw, y + .15, y + tall, {vx, 0, vz}, 1400}; HITS.folk->ram(R, at); vx = R.v.x; vz = R.v.z; } // (a car of the traffic that was knocked off its lane)
+// your vehicle into what is loose -> how hard, and where
+static double clutterMeet(Vehicle& A, double id, V3& at) {
+  Crowd* C = HITS.folk; if (!C || C->L.furn == 0 || !(C->things || C->nLoose)) return 0; Flight F(A); i32 alive = 0; for (int i = 0; i < A.np; i++) alive += A.P[i].alive != 0; if ((i32)id != C->boxId || alive != C->boxN) { F.makeBox(); memcpy(C->box, F.box, sizeof C->box); C->boxId = (i32)id; C->boxN = alive; }
+  V3 f = rot({0, 0, -1}, F.q); f.y = 0; if (dot(f, f) < 1e-4) { f = rot({1, 0, 0}, F.q); f.y = 0; } f = unit(f); double l[2] = {INF, INF}, h[2] = {-INF, -INF}, y0 = INF, y1 = -INF; for (const V3& b : C->box) { const V3 k = F.at(b); const double u[2] = {k.x * f.x + k.z * f.z, -k.x * f.z + k.z * f.x}; for (int e = 0; e < 2; e++) { l[e] = lo(l[e], u[e]); h[e] = hi(h[e], u[e]); } y0 = lo(y0, k.y); y1 = hi(y1, k.y); }
+  const double u = (l[0] + h[0]) / 2, v = (l[1] + h[1]) / 2; Ram R = {u * f.x - v * f.z, u * f.z + v * f.x, f.x, f.z, (h[0] - l[0]) / 2, (h[1] - l[1]) / 2, y0, y1, F.v, hi(50, A.h.mass)}; const double b = C->ram(R, at); F.v = R.v; return b;
+}
 
 // ---- on foot
 struct Foot { V3 x, v; double head, onGround, air, blocked, shoved, gh; V3 gn; double gt; };
 struct Round { const Upright* S; i32 nS; const Trunk* T; i32 nT; const Body* V; }; // (what is solid round someone)
 // the walls and tunnels within r, the trees' trunks, and vehicle V
-static Round roundAt(double x, double z, double r, const Body* V) { const Row<Upright>& S = HITS.walls(x, z, r); const Row<Trunk>& T = HITS.stems(x, z, r); return {S.p, S.n, T.p, T.n, V}; }
+static Round roundAt(double x, double z, double r, const Body* V) { const Row<Upright>& S = HITS.walls(x, z, r, true); const Row<Trunk>& T = HITS.stems(x, z, r); return {S.p, S.n, T.p, T.n, V}; }
 // a roof under (x, z) that y is over, or on: the top of a wall's box well above what else is there (never a kerb's or a railing's: those are walked round)
 static void roofed(At& g, double x, double z, double y, const Round& R) {
   for (int k = 0; k < R.nS; k++) { const Upright& B = R.S[k]; if (B.y1 > y + STEP_UP || B.y1 < g.h + 2.5) continue; const double dx = x - B.x, dz = z - B.z; if (ab(dx * B.ux + dz * B.uz) > B.hl || ab(-dx * B.uz + dz * B.ux) > B.hw || (B.open && HITS.open(B.id, {x, B.y1 - 0.5, z}))) continue; g.h = B.y1; g.n = {0, 1, 0}; g.type = T_RUNWAY; g.built = 1; g.d = y + 0.75 - g.h; }

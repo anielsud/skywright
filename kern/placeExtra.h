@@ -48,7 +48,7 @@ static bool hex8(Json::Str s, u32& v) { v = 0; if (!s.n || s.n > 8) return false
 
 // (Q: the squares; tiles, buildings: how many the city has)
 struct FitsFile {
-  static const int FORMAT = 6; struct Part { u32 at, bytes, hash; u8 all, ok; }; Packed f; u32 len; i32 n; Part* t; bool on;
+  static const int FORMAT = 7; struct Part { u32 at, bytes, hash; u8 all, ok; }; Packed f; u32 len; i32 n; Part* t; bool on;
   void free() { f.free(); hfree(t); t = 0; on = false; n = 0; }
   bool open(u8* z, u32 m, const SquaresIndex& Q, i32 tiles, i32 buildings, Why S) {
     free(); const auto bad = [&](const char* s) { if (s) S.put(0, s); free(); return false; }; if (!f.open(z, m, false) || !f.at) return bad("not a packed file of buildings"); if (f.size < 8 || !f.need(0, 8)) return bad("damaged or cut short");
@@ -60,7 +60,7 @@ struct FitsFile {
       else if (k.is("tiles")) { Part p = {}; J.arr([&] { if (q == 0) { const double b = J.num(); right &= b >= 0 && b < 1e9 && b == fl(b); p.at = (u32)at; p.bytes = right ? (u32)b : 0; at += p.bytes; } else if (q == 1) p.all = (u8)J.num() & 3; else { right &= hex8(J.str(), p.hash); T.push(p); } q = (q + 1) % 3; }); }
       else J.skip(); });
     t = T.p; n = T.n; for (int k = 0; k < Q.na * Q.nc; k++) no += Q.is[k] && !(Q.is[k] & (16 | 32)) && !seen[k]; hfree(seen); if (!J.done() || q || !right) return bad("damaged or cut short");
-    if (v != FORMAT) { S.put(S.num(S.put(0, "format "), v), ", this game reads 6"); return bad(0); } if (at != f.size) { S.num(S.put(S.num(0, f.size), " bytes, not "), (double)at); return bad(0); }
+    if (v != FORMAT) { S.put(S.num(S.put(0, "format "), v), ", this game reads 7"); return bad(0); } if (at != f.size) { S.num(S.put(S.num(0, f.size), " bytes, not "), (double)at); return bad(0); }
     if (no) { S.put(S.num(0, no), " squares it is not of: put it in place again (tools/bake/fits.mjs)"); return bad(0); }
     if (count != buildings || n != tiles) { S.num(S.put(S.num(S.put(0, "made for a city of "), count), " buildings, this one has "), buildings); return bad(0); } on = true; return true;
   }

@@ -8,7 +8,7 @@
 #include "cells.h"
 enum { D_o, D_ck, D_n, D_tanks, D_hasStreet, D_hasF2, D_yFloor, D_eave, D_wTop, D_parapet, D_part, D_yfV, D_flV, D_raised, D_cut, D_top, D_kind, D_tall, D_seed, D_yg, D_cell, D_col, D_bay, D_glass, D_row, D_prewar, D_cornice, D_shop, D_gH, D_band, D_bandCol, D_endDoor, D_kinds, DH = D_kinds + 5 };
 static_assert(DH == 37, "kern/town.h RD_H and tools/test/ref/cityKern.js DH say so too");
-static const int KINDS_IN = 10, KINDS = 50; // (D_kinds: its shops' kinds, in the order storefront() comes to them: ten to a number, five bits each; 0: by chance)
+static const int KINDS_IN = 10, KINDS = 50; // (D_kinds: its shops' kinds, in the order storefront() comes to them: ten to a number, five bits each; 0: by chance. Of a building without shops: the room before each of its walls, quarters of a metre, cityFit.h; 0: not known)
 SI int kindAt(const double* d, int i) { if (i >= KINDS) return 0; const i64 v = (i64)d[D_kinds + i / KINDS_IN]; return (int)(v >> (i % KINDS_IN * 5) & 31); }
 SI void kindPut(double* d, int i, int kind) { if (i < KINDS) d[D_kinds + i / KINDS_IN] += (double)((i64)kind << (i % KINDS_IN * 5)); }
 // a street wall's shops: where each begins, in metres along it, then the wall's end
@@ -67,11 +67,11 @@ struct Relief {
         if (prewar && top > 30 && flV > 2) { const double y2 = eave - 2 * flV + 0.05; if (y2 > y + 6) { const OY w[4] = {{0, y2 - 0.35}, {d, y2 - 0.35}, {d, y2 - 0.08}, {0, y2}}; sweep(0, w, 4, C_LIME); } } RS[R_rLedge]++; }
       const bool close = lv >= detLv;
       if (street) { const bool shop = b[D_shop], escape = close && fe && masonry && (!row || shop || eave - yFloor > 14.5) /* (a row's tall ones and those over shops are flats) */ && eave - yFloor > 9 && eave - yFloor < 28 && flV > 2.4;
-        for (int k = 0; k < n; k++) { if (!street[k]) continue; Pt p = P[(k + 1) % n], r = P[k]; const double Lw = h2(r.x - p.x, r.z - p.z); if (Lw < 4) continue; const Fr F = frameOf(p, r); const double nb = hi(1, jround(Lw / b[D_bay])), u0 = b[D_endDoor] ? 0 : -flo(nb / 2), bw = Lw / nb;
+        for (int k = 0; k < n; k++) { if (!street[k]) continue; nDoor = 0; Pt p = P[(k + 1) % n], r = P[k]; const double Lw = h2(r.x - p.x, r.z - p.z); if (Lw < 4) continue; const Fr F = frameOf(p, r); const double nb = hi(1, jround(Lw / b[D_bay])), u0 = b[D_endDoor] ? 0 : -flo(nb / 2), bw = Lw / nb;
           if (shop) storefront(F, p, r, k, Lw, nb, u0, bw, gH);
           else if (glass && gH >= 4) { const double tc = (0.5 - u0) * bw, w = lo(7, Lw - 2); if (w < 3) continue; const double yF = floorAt(k, tc); if (!(yF == yF)) continue; const double y = yF + lo(gH - 0.6, 4.2); M->color(pick(P_rCanopy, hh(5))); wallBox(F, hi(0.5, tc - w / 2), lo(Lw - 0.5, tc + w / 2), 0, 2.6, y, y + 0.35, C_TRIM); RS[R_rCanopy]++; }
           else if (close && !row && top > 14 && gH > 0 && b[D_kind] != 3 && b[D_kind] != 4 && b[D_kind] != 6 && Lw > 9 && hh(6) < 0.6) { const double tc = (0.5 - u0) * bw, yF = floorAt(k, tc); if (yF == yF) canopy(F, tc, yF, hh(7)); }
-          else if (close && (row || cor == 0) && top < 22 && Lw >= 4.5) { const double nl = hi(1, jround(Lw / 6.1)), lw = Lw / nl; if (lv >= 3) M->rel(3); for (int j = 0; j < nl && j < 24; j++) { double h = hash(o * 17 + k, j), tc = j * lw + (h < 0.5 ? 1.45 : lw - 1.45), yF = floorAt(k, tc); if (yF == yF) stoop(F, Lw, tc, yF, rows[k] ? 0.25 : lo(b[D_yFloor] - b[D_yg], 0.5), h); } M->rel(2); }
+          else if (close && (row || cor == 0) && top < 22 && Lw >= 4.5) { const double nl = hi(1, jround(Lw / 6.1)), lw = Lw / nl; if (lv >= 3) M->rel(3); for (int j = 0; j < nl && j < 24; j++) { double h = hash(o * 17 + k, j), tc = j * lw + (h < 0.5 ? 1.45 : lw - 1.45), yF = floorAt(k, tc); if (yF == yF) stoop(F, Lw, tc, yF, rows[k] ? 0.25 : lo(b[D_yFloor] - b[D_yg], 0.5), h, kindAt(b, k) / 4.0, j * lw, (j + 1) * lw); } M->rel(2); }
           if (close && !glass && flV > 2.4 && cell < cells::CELLS) windows(F, k, Lw, nb, bw, cell, yFloor + gH + band, yfV, flV, eave, o);
           if (close && Lw > 7 && top > 14 && gH > 0 && b[D_kind] != 3 && b[D_kind] != 4 && (shop || !(row || cor == 0)) && hh(47) < 0.07) shed(F, k, Lw, hh(48));
           if (escape && Lw >= 6.5) { const double nl = hi(1, jround(Lw / 7.6)), lw = Lw / nl; for (int j = 0; j < nl && j < 16; j++) if (hash(o * 13 + k, j + 50) < 0.8) fireEscape(F, j * lw, (j + 1) * lw, highest(k, j * lw, (j + 1) * lw), gH, band, yfV, flV, eave, hash(o * 13 + k, j + 90)); }
@@ -91,15 +91,36 @@ struct Relief {
     for (int k = 0; k < n; k++) if (const double* q = rows[k]) { const Pt p = P[(k + 1) % n], r = P[k]; if (h2(r.x - p.x, r.z - p.z) < 0.3) continue; const Fr F = frameOf(p, r); for (int i = 0; i < street[k] - 1; i++, q += 7) { if (!q[5] && ab(q[3] - y) > 0.6) wallBox(F, q[0], q[1], 0, d, q[3] - 0.3, q[3], C_LIME); if (!all[k] && q[3] <= y + 0.05) wallBox(F, q[0], q[1], 0, d, y - 0.3, y, C_LIME); } }
   }
   // (down: how far the ground may lie under the floor at a door: the flight goes on that much, a few steps more, under the walk where it isn't so low)
-  NI void stoop(const Fr& F, double Lw, double tc, double yFloor, double down, double h) {
+  // room: from the wall to the road (0: not known). Straight out only where that leaves CLEAR of sidewalk; else down along the wall, from a to z the lot's own stretch of it; and none where even that is in the way
+  static constexpr double CLEAR = 2.4, PASS = 1.2;
+  NI void stoop(const Fr& F, double Lw, double tc, double yFloor, double down, double h, double room, double a, double z) {
+    if (room > 0 && room < 1.2 + (6 + cei(down / (1.7 / 7) - 0.05)) * 0.32 + 0.15 + CLEAR) { if (room >= 1.3 + PASS) sideStoop(F, tc, yFloor, down, h, tc - a < z - tc, lo(z, Lw - 0.1) - tc, tc - hi(a, 0.1)); return; }
     const double Wd = 1.9, yF = yFloor - down, rise = 1.7 + down, N = 7 + cei(down / (1.7 / 7) - 0.05), tr = 0.32, land = 1.2, D = land + (N - 1) * tr, cw = 0.3, rail = 0.9; if (tc - Wd / 2 - cw < 0.2 || tc + Wd / 2 + cw > Lw - 0.2) return; const double t0 = tc - Wd / 2, t1 = tc + Wd / 2; const int sc = pick(P_rStoop, h); M->color(sc);
     for (int i = 0; i < N; i++) { const double oi = i ? land + (i - 1) * tr : 0, o1 = land + i * tr, y = yF + rise * (1 - i / N), yb = yF + rise * (1 - (i + 1) / N); if (i < N - 1) q4(F.at(t0, o1, yb), F.at(t1, o1, yb), F.at(t1, o1, y), F.at(t0, o1, y), C_LIME); q4(F.at(t0, oi, y), F.at(t0, o1, y), F.at(t1, o1, y), F.at(t1, oi, y), C_LIME); }
     const double yb = yF + rise / N, yL = yF; q4(F.at(t0, D, yL), F.at(t1, D, yL), F.at(t1, D, yb), F.at(t0, D, yb), C_LIME);
     for (int e = 0; e < 2; e++) { const double a = e ? t1 : t0 - cw, c = e ? t1 + cw : t0, oe = D + 0.15; auto yt = [&](double q) { return yF + (q <= land ? rise : rise * (1 - (q - land) / (D - land + tr))) + rail; }; const double yl = yt(land), y0 = yt(0);
       auto side = [&](double t, bool f) { P3 q[5] = {F.at(t, 0, yL), F.at(t, oe, yL), F.at(t, oe, yF + 0.95), F.at(t, land, yl), F.at(t, 0, y0)}; if (!f) { P3 w = q[0]; q[0] = q[4]; q[4] = w; w = q[1]; q[1] = q[3]; q[3] = w; } M->poly(q, 5, C_LIME); }; side(a, true); side(c, false);
       q4(F.at(a, 0, y0), F.at(a, land, yl), F.at(c, land, yl), F.at(c, 0, y0), C_LIME); q4(F.at(a, land, yl), F.at(a, oe, yF + 0.95), F.at(c, oe, yF + 0.95), F.at(c, land, yl), C_LIME); q4(F.at(a, oe, yL), F.at(c, oe, yL), F.at(c, oe, yF + 0.95), F.at(a, oe, yF + 0.95), C_LIME); }
-    const double yd = yF + rise, dw = 1.5, dh = 2.7, d0 = tc - dw / 2; const int nd = palAt[P_rDoor + 1] - palAt[P_rDoor]; M->color(palC[palAt[P_rDoor] + (int)flo(h * 7.3 * nd) % nd]); q4(F.at(d0, 0.04, yd), F.at(d0 + dw, 0.04, yd), F.at(d0 + dw, 0.04, yd + dh), F.at(d0, 0.04, yd + dh), C_TRIM);
-    M->color(sc); wallBox(F, d0 - 0.3, d0 + dw + 0.3, 0, 0.35, yd + dh + 0.15, yd + dh + 0.45, C_LIME); if (lv >= 3) for (int e = 0; e < 2; e++) { const double t = e ? d0 + dw + 0.1 : d0 - 0.22; wallBox(F, t, t + 0.12, 0, 0.3, yd + dh - 0.35, yd + dh + 0.15, C_LIME, false); } RSr[R_rStoop]++;
+    upperDoor(F, tc, yF + rise, h, sc);
+  }
+  struct Door { double t, y; } doors[24]; int nDoor; // (of the wall in hand)
+  // the door at the top of a stoop, and the hood over it
+  NI void upperDoor(const Fr& F, double tc, double yd, double h, int sc) {
+    static const struct { double most; int cell; float u0, v0, u1, v1; } DOOR[3] = {{0.55, C_RUST_DOOR, 46, 24, 82, 116}, {0.9, C_WOOD_DOOR, 40, 22, 88, 128}, {1.01, C_CLAP_DOOR, 42, 24, 86, 128}}; // (the painted ones of the walls' pictures, cut out of their cells: tools/bake/walls/paint.js, of 128)
+    const double dw = 1.5, dh = 2.7, d0 = tc - dw / 2, q = frac(h * 7.3); int i = 0; while (q >= DOOR[i].most) i++; const auto& D = DOOR[i]; M->color(sc); for (int e = 0; e < 2; e++) wallBox(F, e ? d0 + dw : d0 - 0.2, e ? d0 + dw + 0.2 : d0, 0, 0.4, yd, yd + dh + 0.15, C_LIME, false, false); /* (stone jambs, and the door set back between them, but out past the string course, which would run across it; a place is kept in sixteenths of a metre) */ M->color(0xffffff); const u32 n0 = M->n; q4(F.at(d0, 0.27, yd), F.at(d0 + dw, 0.27, yd), F.at(d0 + dw, 0.27, yd + dh), F.at(d0, 0.27, yd + dh), D.cell);
+    for (u32 k = n0; k < M->n; k++) { const u32 e = k - n0; M->uv[k * 2] = half((e == 1 || e == 2 ? D.u1 : D.u0) / 128); M->uv[k * 2 + 1] = half(1 - (e < 2 ? D.v1 : D.v0) / 128); } if (nDoor < 24) doors[nDoor++] = {tc, yd};
+    M->color(sc); wallBox(F, d0 - 0.3, d0 + dw + 0.3, 0, 0.5, yd + dh, yd + dh + 0.45, C_LIME); if (lv >= 3) for (int e = 0; e < 2; e++) { const double t = e ? d0 + dw + 0.1 : d0 - 0.22; wallBox(F, t, t + 0.12, 0, 0.3, yd + dh - 0.35, yd + dh + 0.15, C_LIME, false); } RSr[R_rStoop]++;
+  }
+  // the flight along the wall: the landing before the door, a cheek wall before both and across the closed end, and the steps down the way the lot is wider (on: on along the wall's own way; r, l: how much of the lot is on and back from the door)
+  NI void sideStoop(const Fr& F, double tc, double yFloor, double down, double h, bool on, double r, double l) {
+    const double yF = yFloor - down, rise = 1.7 + down, N = 7 + cei(down / (1.7 / 7) - 0.05), half = 0.85, cw = 0.2, od = 1.1, oe = od + cw, rail = 0.9, far = on ? r : l, back = on ? l : r, tr = lo(0.3, (far - half - 0.25) / (N - 1)); if (tr < 0.22 || back < half + cw) return;
+    const double land = 2 * half, ue = land + (N - 1) * tr + 0.15, yd = yF + rise, yl = yd + rail, yn = yF + 0.95, s = on ? 1 : -1, t0 = tc - s * half; const int sc = pick(P_rStoop, h); M->color(sc);
+    struct Q3 { double u, o, y; }; auto face = [&](const Q3* q, int n) { P3 w[5]; for (int i = 0; i < n; i++) { const Q3& e = q[on ? i : n - 1 - i]; w[i] = F.at(t0 + s * e.u, e.o, e.y); } M->poly(w, n, C_LIME, 3); }; auto quad = [&](Q3 a, Q3 c, Q3 d, Q3 e) { const Q3 q[4] = {a, c, d, e}; face(q, 4); };
+    for (int i = 0; i < N; i++) { const double u0 = i ? land + (i - 1) * tr : 0, u1 = land + i * tr, y = yF + rise * (1 - i / N), yb = yF + rise * (1 - (i + 1) / N); if (i < N - 1) quad({u0, 0, y}, {u0, od, y}, {u1, od, y}, {u1, 0, y}); quad({u1, od, yb}, {u1, 0, yb}, {u1, 0, y}, {u1, od, y}); }
+    const Q3 out[5] = {{-cw, oe, yF}, {ue, oe, yF}, {ue, oe, yn}, {land, oe, yl}, {-cw, oe, yl}}, in[5] = {{0, od, yl}, {land, od, yl}, {ue, od, yn}, {ue, od, yF}, {0, od, yF}}; face(out, 5); face(in, 5);
+    quad({-cw, od, yl}, {-cw, oe, yl}, {land, oe, yl}, {land, od, yl}); quad({land, od, yl}, {land, oe, yl}, {ue, oe, yn}, {ue, od, yn}); quad({ue, oe, yF}, {ue, od, yF}, {ue, od, yn}, {ue, oe, yn});
+    quad({-cw, 0, yF}, {-cw, oe, yF}, {-cw, oe, yl}, {-cw, 0, yl}); quad({0, od, yd}, {0, 0, yd}, {0, 0, yl}, {0, od, yl}); quad({-cw, 0, yl}, {-cw, od, yl}, {0, od, yl}, {0, 0, yl});
+    upperDoor(F, tc, yd, h, sc);
   }
   NI void inst(Furn* K, double x, double y, double z, double ax, double az, double sx, double sy, double sz, double rise, int col, int cell = C_TRIM) { if (K->n >= 32767) return; /* (the most one draw takes: over it none would be drawn) */ /* (3: the metres an iron lattice's picture is wide, seen from above or below) */
     u32 j = K->add(x - ox, y, z - oz, ax, az, sx, sy, sz, 3, cell, cell, ti(b[D_seed]), 0, col, col, h2(sx, sz) / 2 + 0.1, sy + ab(rise)); if (rise) { K->mx[j * 16 + 1] = rise; K->ex[j * 6 + 1] = K->ex[j * 6 + 1] - ab(rise) / 2; K->ex[j * 6 + 4] = K->ex[j * 6 + 4] + ab(rise) / 2; } RSr[R_rEscBox]++;
@@ -141,7 +162,7 @@ struct Relief {
   NI void windows(const Fr& F, int k, double Lw, double nb, double bw, int cell, double y0, double yfV, double flV, double eave, double o) {
     static const int UNIT[4] = {0xb9b5a8, 0xa39d8c, 0xc9c7c0, 0x8f8c84}; const float* w = cells::CELL[cell]; if (w[6] != 0 || w[0] <= 0 || w[2] >= 1 || w[2] <= w[0]) return; const double wide = (w[2] - w[0]) * bw, much = hh(41) < 0.2 ? 0 : 0.05 + 0.3 * hh(42); if (wide < 0.6 || wide > 3.2) return;
     auto put = [&](double t, double q, double y, double sx, double sy, double sz, int col) { inst(fe, F.px + F.ux * t + F.nx * q, y, F.pz + F.uz * t + F.nz * q, F.ux, F.uz, sx, sy, sz, 0, col); }; const int stone = hh(43) < 0.5 ? 0x8d8678 : hh(43) < 0.8 ? 0x6e675c : 0x5d3a2c;
-    int row = 0; for (double f = cei((y0 - yfV) / flV - w[1] + 0.02); row < 7 && yfV + (f + w[3]) * flV < eave - 0.2; f++, row++) { const double y = yfV + (f + w[1]) * flV; for (int i = 0; i < nb && i < 60; i++) { const double t = (i + (w[0] + w[2]) / 2) * bw;
+    int row = 0; for (double f = cei((y0 - yfV) / flV - w[1] + 0.02); row < 7 && yfV + (f + w[3]) * flV < eave - 0.2; f++, row++) { const double y = yfV + (f + w[1]) * flV; for (int i = 0; i < nb && i < 60; i++) { const double t = (i + (w[0] + w[2]) / 2) * bw; bool door = false; for (int e = 0; e < nDoor; e++) door |= ab(doors[e].t - t) < wide / 2 + 1 && y > doors[e].y - 0.3 && y < doors[e].y + 3.3; if (door) continue; /* (no sill across a stoop's door) */
       if (row < 3) put(t, 0.07, y - 0.12, wide + 0.24, 0.12, 0.14, stone);
       const double h = hash(o * 19 + k * 7 + i, row * 5 + 3); if (h >= much) continue; const double sx = lo(0.68, wide * 0.85), q = frac(h * 531.7), at = t + (wide > 1.5 ? (q < 0.5 ? -1 : 1) * (wide - sx) * 0.42 : 0); const int c = UNIT[(int)flo(q * 4) & 3]; put(at, 0.17, y, sx, 0.42, 0.34, c); if (row < 3) put(at, 0.35, y + 0.05, sx - 0.1, 0.32, 0.03, 0x4c4a45); } }
   }

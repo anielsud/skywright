@@ -5,7 +5,7 @@
 #include "earfull.h"
 
 enum { C_APT = 11, C_GLASS = 13, C_METAL = 16, C_SLATE = 19, C_SEAM = 20, C_SHINGLE = 22, C_BRICK = 23, C_CONCRETE = 25, C_GARAGE = 27, C_BRICK_WIN = 31, C_CLAP = 32, C_CLAP_WIN = 33, C_SHOPFRONT = 34, C_PAVERS = 36, C_WIN_TALL = 39,
-  C_FRAME = 40, C_LOUVRE = 41, C_SHOP_DOOR = 43, C_RAIL_WOOD = 46, C_RAIL_IRON = 47, C_TRIM = 49, C_RUST = 50, C_RUST_DOOR = 52, C_CLAP_DOOR = 53, C_ROOF_MEMBRANE = 57, C_SHOP3_N = 58, C_LIME = 59, C_LIME_WIN = 60, C_BROWN_WIN = 61, C_ROOF_TAR = 62, C_ROOF_GRAVEL = 63, C_WHITE_WIN, C_POST_WIN, C_IRON_WIN, C_LOFT_WIN, C_RIBBON, C_SLEEK, C_BRONZE, C_SLAB, NCELL }; // (facades.js C)
+  C_FRAME = 40, C_LOUVRE = 41, C_SHOP_DOOR = 43, C_RAIL_WOOD = 46, C_RAIL_IRON = 47, C_TRIM = 49, C_RUST = 50, C_RUST_DOOR = 52, C_CLAP_DOOR = 53, C_WOOD_DOOR = 54, C_ROOF_MEMBRANE = 57, C_SHOP3_N = 58, C_LIME = 59, C_LIME_WIN = 60, C_BROWN_WIN = 61, C_ROOF_TAR = 62, C_ROOF_GRAVEL = 63, C_WHITE_WIN, C_POST_WIN, C_IRON_WIN, C_LOFT_WIN, C_RIBBON, C_SLEEK, C_BRONZE, C_SLAB, NCELL }; // (facades.js C)
 static const double PQ = 16, LY0 = 4, LYS = 4;
 
 // ---- facade programs (facades.js Facades): each its 16 options, defaults filled in, null as NaN: [upper, ground, gH, door, door2,
