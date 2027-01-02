@@ -1,0 +1,9 @@
+// For tools/realworld/shores.py: the borders the game gives the squares it makes itself (kern/bare.h), where a stored one lies beside: the stored one's has to be the same, to the cm. Of the heights as they are now.
+//   node --import ./tools/test/node/setup.mjs tools/realworld/shore_sides.mjs PLACE OUT.json       -> { "a,c": { side (0 low x, 1 high x, 2 low z, 3 high z): [cm along it, height in cm, ...] } } of the stored squares
+import { readFileSync, writeFileSync } from 'node:fs';
+import { worldAt } from '../test/node/world.mjs'; import { read } from '../test/bare.js'; import { recipe } from '../bake/bare.mjs'; import { openSquare } from '../../src/jobsK.js';
+const [id, out] = process.argv.slice(2), ix = JSON.parse(readFileSync(new URL(`../../assets/real/${id}/squares.json`, import.meta.url))), runs = (L) => { const s = new Set(); for (let i = 0; i < (L || []).length; i += 3) for (let a = L[i + 1]; a <= L[i + 2]; a++) s.add(a + ',' + L[i]); return s; };
+const M = runs(ix.m), R = runs(ix.r), G = runs(ix.g), N = new Set(); for (let i = 0; i < ix.n.length; i += 2) N.add(ix.n[i] + ',' + ix.n[i + 1]);
+const made = (a, c) => (N.has(a + ',' + c) ? false : M.has(a + ',' + c) ? true : undefined), rim = (a, c) => R.has(a + ',' + c), { world: w } = await worldAt(id, 'composed'), O = {}; let n = 0;
+for (const k of N) { const [a, c] = k.split(',').map(Number); for (const [i, j, e, o] of [[-1, 0, 0, 1], [1, 0, 1, 0], [0, -1, 2, 3], [0, 1, 3, 2]]) { if (!made(a + i, c + j) || G.has((a + i) + ',' + (c + j))) continue; const B = read(openSquare(recipe(w, a + i, c + j, made, rim), a + i, c + j, 1, 2)), at = new Map(); for (let q = 0; q < B.nt * 3; q++) { const v = B.I[q]; if ((e < 2 ? B.x(v) : B.z(v)) === (o & 1 ? 40000 : 0)) at.set(e < 2 ? B.z(v) : B.x(v), B.y(v)); } (O[k] ||= {})[e] = [...at].flat(); n++; } }
+writeFileSync(out, JSON.stringify(O)); console.log(n, 'borders'); process.exit(0);
