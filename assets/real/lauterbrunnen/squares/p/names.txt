@@ -4,3 +4,8 @@ rails_2
 rails_3
 rails_4
 road_lamp
+mouth_board_l
+mouth_board_r
+mouth_plate
+mouth_post
+mouth_wires

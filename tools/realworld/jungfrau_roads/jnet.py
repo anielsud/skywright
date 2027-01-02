@@ -79,9 +79,9 @@ for chain in roads_:
     X=[];nn=[];wi=[]
     for k,(i,f) in enumerate(chain):
         p,n=W[i]['P'],W[i]['n']; p,n=(p,n) if f else (p[::-1],n[::-1]); p,n=(p[1:],n[1:]) if k else (p,n); X.append(p);nn+=list(n);wi+=[k]*len(p)
-    X=np.concatenate(X); wi=np.array(wi); S=np.r_[0,np.cumsum(np.hypot(*np.diff(X,axis=0).T))]; L=S[-1]; ins=(np.abs(X)<HALF).all(1)
+    X=np.concatenate(X); wi=np.array(wi); S=np.r_[0,np.cumsum(np.hypot(*np.diff(X,axis=0).T))]; L=S[-1]; ins=inside(X)
     if L<2: continue
-    s=np.linspace(0,L,max(int(round(L/STEP)),1)+1); P=np.c_[np.interp(s,S,X[:,0]),np.interp(s,S,X[:,1])]; k=wi[np.clip(np.searchsorted(S,s-1e-9,'right'),1,len(S)-1)]; P=aside(shifted(P,s,S,nn)); g=(np.abs(P)<HALF).all(1)&~field(P); e=np.flatnonzero(np.diff(np.r_[0,g.astype(int),0]))
+    s=np.linspace(0,L,max(int(round(L/STEP)),1)+1); P=np.c_[np.interp(s,S,X[:,0]),np.interp(s,S,X[:,1])]; k=wi[np.clip(np.searchsorted(S,s-1e-9,'right'),1,len(S)-1)]; P=aside(shifted(P,s,S,nn)); g=inside(P)&~field(P); e=np.flatnonzero(np.diff(np.r_[0,g.astype(int),0]))
     lev=np.zeros(len(s),np.int8)
     for j,(i,f) in enumerate(chain):
         t=W[i]['tags']; lev[k==j]=3 if t.get('tunnel','no')!='no' or t.get('covered')=='yes' else 2 if t.get('bridge','no')!='no' else 0

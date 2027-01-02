@@ -1,0 +1,21 @@
+// Squares that the game has made itself till now, of the map's heights (kern/bare.h), written down as stored ones, so that a road can be laid in them (newroads.py): the very ground the game makes there, its borders with every
+// point a stored square's has (#1069: the Jungfrau's roads beyond the valley).
+//   node --import ./tools/test/node/setup.mjs tools/realworld/new_squares.mjs PLACE LIST.bin OUT      LIST: which (i32 a, c); those that are stored already are left out and said; a rugged one (the index's g) is taken with its crags' points, as Medium draws it
+//   -> OUT.list (i32 a, c), OUT.tell (as squares.sh --tell writes: of each, near then far, how many triangles, of each its part, look and corners in cm), OUT.json (the index's m, r and g without them; squares/g and squares/d of the rugged ones are for the caller to take out)
+//   sh tools/bake/squares.sh ANY --country --new --redo OUT.tell --of OUT.list --to FOLDER
+import { readFileSync, writeFileSync } from 'node:fs';
+import { worldAt } from '../test/node/world.mjs'; import { read } from '../test/bare.js'; import { recipe, creasesOf } from '../bake/bare.mjs'; import { openSquare } from '../../src/jobsK.js';
+const [id, list, out] = process.argv.slice(2), ix = JSON.parse(readFileSync(new URL(`../../assets/real/${id}/squares.json`, import.meta.url))), FULL = 256 * 15;
+const runs = (L) => { const s = new Set(); for (let i = 0; i < (L || []).length; i += 3) for (let a = L[i + 1]; a <= L[i + 2]; a++) s.add(a + ',' + L[i]); return s; }, flat = (s) => { const m = []; for (const [a, c] of [...s].map((k) => k.split(',').map(Number)).sort((p, q) => p[1] - q[1] || p[0] - q[0])) if (m.length && m.at(-3) === c && m.at(-1) === a - 1) m[m.length - 1] = a; else m.push(c, a, a); return m; };
+const M = runs(ix.m), R = runs(ix.r), G = runs(ix.g), N = new Set(); for (let i = 0; i < ix.n.length; i += 2) N.add(ix.n[i] + ',' + ix.n[i + 1]);
+const b = readFileSync(list), I = new Int32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), want = []; let had = 0; const rough = [], none = [];
+for (let i = 0; i < I.length; i += 2) { const k = I[i] + ',' + I[i + 1]; if (N.has(k)) had++; else if (!M.has(k)) none.push(k); else { want.push(k); if (G.has(k)) rough.push(k); } }
+const raw = (d, k) => readFileSync(new URL(`../../assets/real/${id}/squares/${d}/${k.replace(',', '_')}.bin`, import.meta.url)), crags = (k, far) => { const b = new Uint8Array(Buffer.concat([raw('g', k), ...(far ? [] : [raw('d', k)])])); new Int32Array(b.buffer, 40, 1)[0] = far ? 0 : 1; return b; };   // (as tools/test/bare.js reads them)
+let ring = 0; for (const k of want) { const [a, c] = k.split(',').map(Number); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const q = (a + i) + ',' + (c + j); if (!N.has(q) && !M.has(q)) { M.add(q); R.add(q); ring++; } } } /* (none lies beside the old terrain) */
+const W = new Set(want), made = (a, c) => { const k = a + ',' + c; return N.has(k) ? false : M.has(k) ? true : undefined; }, rim = (a, c) => R.has(a + ',' + c) && !W.has(a + ',' + c), { world: w } = await worldAt(id, 'composed'), X = creasesOf(w, ix.x), L = [], T = []; let tris = 0, open = 0;
+for (const k of want) {
+  const [a, c] = k.split(',').map(Number), J = recipe(w, a, c, made, rim, null, X), what = new Int32Array(J.buffer, 16, 1); if (what[0] & 15) open++; what[0] |= FULL; /* (each side with all its points, whatever is beside it) */
+  L.push(a, c); for (const far of [0, 1]) { const B = read(openSquare(G.has(k) ? crags(k, far) : J, a, c, far, 2)), t = new Int32Array(1 + B.nt * 11); t[0] = B.nt; for (let q = 0; q < B.nt; q++) { t[1 + q * 11] = 0; t[2 + q * 11] = 0; for (let e = 0; e < 3; e++) { const v = B.I[q * 3 + e]; t.set([B.x(v), B.y(v), B.z(v)], 3 + q * 11 + e * 3); } } T.push(Buffer.from(t.buffer)); tris += B.nt; }
+}
+writeFileSync(out + '.list', Buffer.from(Int32Array.from(L).buffer)); writeFileSync(out + '.tell', Buffer.concat(T)); for (const k of want) { M.delete(k); R.delete(k); G.delete(k); } writeFileSync(out + '.json', JSON.stringify({ ...ix, m: flat(M), r: flat(R), g: flat(G) }) + '\n');
+console.log(`${want.length} squares, ${tris} triangles; ${had} stored already; rugged ones among them: ${rough.length} ${rough.slice(0, 30)}; not on the map: ${none.length}; with a side open: ${open}; made ones added round them: ${ring}`); process.exit(0);
