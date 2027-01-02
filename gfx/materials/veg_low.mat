@@ -245,7 +245,12 @@ fragment {
         { vec2 mt = uv * vec2(textureSize(materialParams_map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
           diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28; }
 #if !VEG_ROCK
+#if SG_SHADOW
         if (diffuseColor.a < 0.5) discard; /* (the air between leaves: nothing more to do) */
+#else
+        if (diffuseColor.a <= 0.5 - 0.5 * max(fwidth(diffuseColor.a), 1e-3)) discard; /* (the air between leaves. An edge covers as many of a pixel's four samples as it has of the pixel: octimp_low.mat) */
+#endif
+        diffuseColor.a -= 0.48;
 #else
         vec3 nGeo = normalize(variable_vN.xyz), N = nGeo;
         { mat3 tbn = getTangentFrame(wp, nGeo, uv);

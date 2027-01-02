@@ -28,7 +28,8 @@
 //   map, tImpN samplers: the atlas's albedo (sRGB) and normals, mipmapped; tSup sampler: the support table (RGBA8,
 //   IMP_K x variants x N x N, texelFetch); impVar sampler: per variant (cell x, cell y, bounding radius, centre height),
 //   RGBA32F; imp float4 (uLoCut, uBand, uSolid.x, uSolid.y); dims float2 (uDims: the atlas in cells); transl float; views float2 (N, the bounding radius of the place's usual tree);
-//   tShadow + tsh (the terrain's sun shadow, as veg_low); rough float2; seen float2 (every tree is there
+//   tShadow + tsh (the terrain's sun shadow, as veg_low); rough float2 (x: 0.5 where the picture has four samples a pixel, and
+//   the outline's outer half pixel covers some of them; 0: a plain cut); seen float2 (every tree is there
 //   within the first, m, none past the second: kern/grove.h far); gGlobals (the frame-wide values: SG_GLOBALS 1)
 
 material {
@@ -113,7 +114,7 @@ vertex {
         vec2 wood = woodFar(sD, S_.x); highp vec3 C = iPos.xyz + vec3(0.0, vr.w * sc * wood.y, 0.0);
         highp vec3 toCam = cam - C; highp float cDist = length(toCam); vec3 vw = toCam / max(cDist, 1e-3);
         bool impOut = cDist < P.z || cDist >= P.w; /* (the alpha-tested near form: P.z 0; High and Ultra's far chunks are that form too, from MID_D) */
-        impOut = impOut || sD >= sR || cDist < cut - P.y || (iPos.w < 0.0 && cDist > 2500.0);
+        impOut = impOut || sD >= sR || sD < cut - P.y || (iPos.w < 0.0 && cDist > 2500.0);
         vec3 bx = vec3(0.0), by = vec3(0.0); vec2 impS = vec2(0.0), vL0 = vec2(0.0), vB0 = vec2(0.0), vYaw = vec2(1.0, 0.0); highp vec4 vAlt = vec4(0.0);
         if (!impOut) {
             float cy = cos(iData.y), sy = sin(iData.y); vYaw = vec2(cy, sy);
@@ -156,7 +157,7 @@ vertex {
         }
         float tq = fract(iData.y * 7.31), tw = fract(iData.y * 3.17) - 0.5;
         vec3 vTint = (0.82 + 0.36 * tq) * vec3(1.0 + tw * 0.22, 1.0, 1.0 - tw * 0.22);
-        float vFadeT = smoothstep(cut - P.y, cut, cDist);
+        float vFadeT = smoothstep(cut - P.y, cut, sD); /* (by its foot, as the model goes: veg_low.mat. By its middle, seen from above, some of its dots were neither's, and the ground showed in them: #1060) */
         highp vec3 wp = impOut ? C : C + (bx * (impS.x * wood.x) + by * (impS.y * wood.y)) * R;
         highp vec3 wpF = wp - getUserWorldFromWorldMatrix()[3].xyz;
         vec3 fT, fI;
@@ -212,7 +213,12 @@ fragment {
         { vec2 mt = u0 * vec2(textureSize(materialParams_map, 0)); vec2 dx = dFdx(mt), dy = dFdy(mt);
           alpha *= 1.0 + max(0.0, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8))) * 0.28;
           /* where only one of the two views has the tree: dots, as many as its share (a plain cut would snap from one outline to the other) */
-          alpha += (0.5 - ign(gl_FragCoord.xy + 17.0)) * min(1.0, 4.0 * edge); }
+          float dots = min(1.0, 4.0 * edge), soft = dots > 0.0 ? 0.0 : materialParams.rough.x * max(fwidth(alpha), 1e-3);
+          alpha += (0.5 - ign(gl_FragCoord.xy + 17.0)) * dots;
+          /* the edge covers as many of a pixel's samples as it has of the pixel (alphaToCoverage; the renderer makes it (a - MASK) / fwidth(a) + 0.5: #1060).
+             Not among the dots: they differ from pixel to pixel, so fwidth would be wide everywhere (a dark halo of half-covered pixels): there a pixel is whole or nothing */
+          if (alpha <= 0.5 - soft) discard;
+          alpha = dots > 0.0 ? 1.0 : alpha - 0.48; }
 #else
         alpha = 1.0;
 #endif
