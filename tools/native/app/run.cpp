@@ -107,7 +107,7 @@ struct Run {
         if (F) {
             { const double *e = held ? held : out.eye, *h = out.head; const double c[5] = {e ? e[0] : h[at_("xx")], e ? e[1] : h[at_("xy")], e ? e[2] : h[at_("xz")], e ? -2 * (e[3] * e[5] + e[6] * e[4]) : 0, e ? 2 * (e[3] * e[3] + e[4] * e[4]) - 1 : 0}; game_wmNear(W->home, c); } // (what is wanted round it: kern/placeWhole.h)
             game_worldIn(W->home); if (o & FLIES) { heard = game_ogStep(F, dt, aspect) != 0; steps += heard; othersFrame(B, F, fig, W->home, out.weather, dt); n("players") = othersMany(B); game_maFrame(B, F); padNow(F); } out.flying = true; out.t += heard ? dt : 0;
-            if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { calm = 0; n("warmT") = p_clock(); mark_(3); } else { calm = busy ? 0 : calm + (drew[4] != 0); const bool more_ = calm < 3; const int under = game_ogUnder(F); if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), !under ? 3 : more_ ? 9 : 0, 1, under, 0, more_)) { mark_(4); game_ogSettled(F); game_rcReady(F, mark, n("warmN"), how == 1); game_pfFlight(F, 1); draftAt = now + 5000; } } }
+            if (F && n("warm") != 0) { n("warmN")++; if (n("warmN") == 1) { calm = 0; n("warmT") = p_clock(); mark_(3); } else { calm = busy ? 0 : calm + (drew[4] != 0); const bool more_ = calm < 3; const int under = game_ogUnder(F), trees = TREES_LEFT; if (n("settling") == 0) { n("settling") = 1; tell(T_PHASE, P_SETTLE, P_SETTLE); } if (const int how = game_rnSettle(S, p_clock(), !under ? 3 : more_ ? 9 : trees ? 5 : 0, 1, under, 0, more_)) { mark_(4); game_ogSettled(F); game_rcReady(F, mark, n("warmN"), how == 1); game_pfFlight(F, 1); draftAt = now + 5000; } } }
             if (F && n("warm") == 0 && n("state") == 2 && now >= draftAt) { draftAt = now + 20000; game_rcDraft(F); } /* (its flight_end so far, for the page to keep: Android may close the app without a word) */
             game_worldIn(nullptr);
         } else game_rnStep(S, dt); // (its controls rest)
@@ -130,6 +130,7 @@ void runMake(void* border, const char* parts, unsigned bytes) {
     hookStep([](int what) { // (step.h SP_*: whoever gets out, what the screens show. The World's streaming comes with the frame: wmNear, game.cpp land; the others' vehicles after the step: othersFrame)
         if (what == SCREENS && R.F) { othersScreens(R.F); return; } if ((what != OUTS && what != BACK) || !R.F) return; game_worldIn(nullptr); Walker* w = nullptr; if (what == OUTS) w = figOuts(R.fig); else figBack(R.fig); game_worldIn(R.W->home); if (w) game_ogOut(R.F, w); });
 }
+int TREES_LEFT = 0; bool runWarm() { return R.F && R.n("warm") != 0; }
 const Ran& runFrame(double now, double aspect, int busy) { R.frame(now, aspect, busy); return R.out; }
 const double* runPicture(const double* P, double reach) { if (!R.F) return nullptr; game_worldIn(R.W->home); double *e = const_cast<double*>(R.out.eye), was[7]; if (R.held && e) { memcpy(was, e, sizeof was); memcpy(e, R.held, sizeof was); } /* (a test's camera: the sun's flare as it sees it) */ const double* o = game_ogPicture(R.F, P, R.n("dt"), R.out.level < 1, reach); if (R.held && e) memcpy(e, was, sizeof was); game_worldIn(nullptr); return o; }
 void runChip(double ms) { if (R.S) game_rnGovernChip(game_rnGovern(R.S), ms); }

@@ -22,6 +22,7 @@ struct Yard; Yard* runYard();                                    // the hangar's
 struct Wind { const double *eye, *root; void *flow, *movers; double* d; const int32_t *n, *who; }; const Wind* runWind(); // the wind tunnel, open (0: shut): its camera (where 3, which way it is turned 4; 48 degrees, 0.1 to 400 m), where the bench's vehicle hangs in it (16), what tunnel-set takes: the smoke, what moves in the room, the block it is blown at by (figure.h FigBlown) (kern/windAlone.h)
 Fx* runFx();                                                    // the flight's smoke, dust and flashes (0: no flight)
 void runDice(uint32_t seed);                                     // the weather's and the crowd's dice from here (else the clock's): a test's flight is the same each time
+bool runWarm(); extern int TREES_LEFT;                            // a flight is there but its loading screen still up; cells of trees still to be made then (game.cpp land), which it waits for
 std::string runSays(bool all = true); std::string runMore();      // how it stands; more: the vehicle, by itself (the app's state has no room for it: a line of the log)
 void runEye(const double* eye);                                   // what is brought in is what is near this camera (x, y, z, how it is turned) and not the flight's, till 0: a test's
 void runClear();                                                 // the last failure forgotten (a test's)
