@@ -128,6 +128,8 @@ The same sources, built with `--real`: ID `com.anielsud.skywright`, the site's a
 
 ## Worth knowing
 
+- **What a browser lets pass can end the app.** A read through a null pointer is harmless in wasm (address 0 is memory like any other), so every suite passes and the app stops: 0/0 as a direction, all comparisons with it false, no corner picked (#1091, out for a day). New C++ that works on baked triangles must expect some with no size, and gets a small native test run by `kern/native/check.sh` (`tubes_test.cpp`). Go to the place on the tablet before releasing.
+- **Two sessions on the tablet spoil each other's runs** (one test app, each stops the other's). Before using it: `ps -axo command | grep "adb -s"`, and ask the other sessions.
 - **A layer's row of numbers is passed on twice**: by the page (`src/flora.js` and the other layers' js) and by the app (`tools/native/app/game.cpp`, `layer()`). Add a number to a struct in `kern/setup.h` and both copies must grow. In 1.611.0 the app's stayed short: near grass was drawn with whole trees' branches, and only in the app. `grovek` compares the plants' three; other layers have no such check.
 - **Before releasing a change to a layer, look at the app's own picture on the tablet**, not only its frame rate. The website's picture doesn't show a fault of the app's.
 - Run `node tools/native/core.mjs` before building a test APK: one with another core number refuses the files the test server offers ("couldn't load nyc").
