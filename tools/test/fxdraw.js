@@ -21,7 +21,7 @@ import { mulberry32 } from '../../src/noise.js';
 import { idsFrom } from '../../src/penIds.js';
 for (const f of ['fx', 'hud', 'screen', 'softShadow']) await import(`../../src/gfx/layers/${f}.js`);
 export const nodeSuite = { files: ['kern/effects.h', 'kern/trails.h', 'kern/sonic.h', 'kern/hud.h', 'kern/screen.h', 'kern/softShadow.h', 'kern/world.h', 'kern/fx.h', 'kern/pen.h', 'kern/game.cpp', 'src/effects.js', 'src/gfx/layers/fx.js', 'src/gfx/layers/hud.js', 'src/gfx/layers/screen.js', 'src/gfx/layers/softShadow.js', 'src/liveHud.js', 'src/look.js', 'src/gfx/quality.js', 'src/flightK.js', 'src/sonic.js', 'tools/test/pieces.js', 'tools/test/node/besideFx.mjs', 'tools/test/fxdraw.js'], headless: true };
-export const cases = () => [{ id: 'particles', cost: 3 }, { id: 'wake', what: 'wake', boat: 'Speedboat', cost: 3 }, { id: 'wake, monitors', what: 'wake', boat: 'Fireboat', cost: 3 }, { id: 'streaks', cost: 2 }, { id: 'sonic', cost: 4 }, { id: 'hud', cost: 2 }, ...['low', 'medium', 'high', 'ultra', 'ultra, occlusion too'].map((q) => ({ id: `screen, ${q}`, what: 'screen', q: q.split(',')[0], ao: q.includes('too'), cost: 1 })), ...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `shadow, ${q}`, what: 'shadow', q, world: 'islands', cost: 6 }))];
+export const cases = () => [...['low', 'medium'].map((q) => ({ id: `shadow in a tunnel, ${q}`, what: 'under', q, world: 'nyc', cost: 4 })), { id: 'particles', cost: 3 }, { id: 'wake', what: 'wake', boat: 'Speedboat', cost: 3 }, { id: 'wake, monitors', what: 'wake', boat: 'Fireboat', cost: 3 }, { id: 'streaks', cost: 2 }, { id: 'sonic', cost: 4 }, { id: 'hud', cost: 2 }, ...['low', 'medium', 'high', 'ultra', 'ultra, occlusion too'].map((q) => ({ id: `screen, ${q}`, what: 'screen', q: q.split(',')[0], ao: q.includes('too'), cost: 1 })), ...['low', 'medium', 'high', 'ultra'].map((q) => ({ id: `shadow, ${q}`, what: 'shadow', q, world: 'islands', cost: 6 }))];
 
 const PAGE = { width: 960, height: 540 }; let R;
 export async function runCase(c, ctx) {
@@ -167,5 +167,12 @@ const CASES = {
     }
     add('every number drawn is finite', bad, `420 frames, seen in ${seen}`); if (shade) ok('nothing drawn, nothing sent', !seen && !sent, `${seen} ${sent}`); else ok('seen, not seen, faint, past an edge', seen > 250 && seen < 400 && dim > 20 && edge > 10, `${seen} ${dim} ${edge}`); ok('nothing changed, nothing sent', idle === 0, idle);
     B.end(); add('nothing refused, nothing left', await gone(B.N));
+  },
+  // in a tunnel (the Holland Tunnel's, a low sun): no sun gets there: the shadow lies right under the plane and on its road, flat, and doesn't climb the wall where the street over it begins (#1026)
+  async under({ c, ok, presets }) {
+    const { worldAt, settle } = await import('./node/world.mjs'), { world: W } = await worldAt('nyc'), h = HEADLESS.on; HEADLESS.on = false; const ac = new Aircraft(structuredClone(presets.find((p) => p.name === 'Kestrel'))); HEADLESS.on = h; new THREE.Group().add(ac.root);
+    const L = new THREE.Vector3(0.7, 0.5, 0.5).normalize(), sun = { color: new THREE.Color(1, 1, 1), intensity: 3 }, w = new Proxy(W, { get: (o, k) => (k === 'q' ? { shadows: SHADED[c.q] } : k === 'qName' ? c.q : k === 'sun' ? sun : k === 'lightDir' ? L : o[k]), set: (o, k, v) => { o[k] = v; return true; } }), B = await setUp(['F.ac.softShadow'], { world: w, ac });
+    const X = -7629.57, Z = 11204.11; settle(W, X, Z); const y = W.groundAt(X, Z, -20).h; ac.x.set(X, y + 2, Z); ac.root.position.copy(ac.x); B.on(true); for (let i = 0; i < 3; i++) B.frame(null); const E = W.squares.E, b = drawn(B.N), P = b.length ? [...FLOATS(b[0].M.bufs[0])] : [], off = (e, m) => Math.max(...P.filter((_, k) => k % 3 === e).map((v) => Math.abs(v - m)));
+    ok('in the tunnel', !!E.squareTunnel(X, Z, y + 2)); ok('flat on its road', P.length > 0 && off(1, y) < 1, P.length ? off(1, y).toFixed(2) : 'none drawn'); ok('right under it, whichever way the sun is', P.length > 0 && Math.abs(P[120] - X) < 1.5 && Math.abs(P[122] - Z) < 1.5, [P[120] - X, P[122] - Z].map((v) => v.toFixed(2)).join(' ')); B.end();
   },
 };

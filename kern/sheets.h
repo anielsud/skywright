@@ -14,6 +14,7 @@
 #include "groundShade.h"
 #include "mirrored.h"
 #include "shed.h"
+#include "tubes.h"
 namespace game {
 struct Sheets : Kit {
   // what the page fills in each frame (src/gfx/layers/squares.js, in this order): the photograph's numbers, the near picture's place and the far
@@ -21,7 +22,7 @@ struct Sheets : Kit {
   struct Feed { float sun[4], sat[4], cliff[4], wb[4], hiR[4], rock[9][4], farR[4], cover[4], fade[4], light[4]; u32 hi[2], far[2], land[2], grain[2], pave[2], gravel[2], slabs[2], shade[2], grit[2], turf[2]; float bands[10][4], hills[4]; u32 close[2]; float closeR[4], closeK, wet; }; // (close: the photograph in tiles round the camera, src/nearPhoto.js: the picture, how it is read; closeR: what of it is in, x0, z0, x1, z1; closeK: one over its side; wet: rain on what is paved, 0 to 1; bands: the rock's, by height; shade, hills: the hills' shadow, where it lies and how much of it is drawn. light: the lamps', 1 a place that is no city, 1 a desert, 1 the islands)
   struct Rim { i32 x, z; float h, old; i32 side; float out; }; // (cm in the square; the new ground's height and the old's there, m, and the old's OUT further out)
   static constexpr double OUT = 4;
-  struct One { u32 uid, mesh, strips, d, cast, ds, df, on, open, dfo; u8 need, rimmed, got; Rim* bank; i32 nb; }; // (uid: of the block its own mesh is made from, 0 none; need: its sides with the old ground beyond them, a bit each (ends); rimmed: those its bank is asked for; got: those it has; bank: the points of it, nb of them; df: a near one's far triangles; open, dfo: the open land of d and df, where that has a program of its own: OPEN; on: it is drawn, from its own mesh or its joint's)
+  struct One { u32 uid, mesh, strips, d, cast, ds, df, on, open, dfo, tube, dt; u8 need, rimmed, got, tubed; Rim* bank; i32 nb; }; // (uid: of the block its own mesh is made from, 0 none; need: its sides with the old ground beyond them, a bit each (ends); rimmed: those its bank is asked for; got: those it has; bank: the points of it, nb of them; df: a near one's far triangles; open, dfo: the open land of d and df, where that has a program of its own: OPEN; on: it is drawn, from its own mesh or its joint's)
   static constexpr int SIDE = 4, ALL = SIDE * SIDE, REST = 15, WORTH = 240, GAP = 1500; // (a joint is laid again once its squares drawn on their own have cost WORTH draws, and none has come for REST frames, or they have cost four times that; GAP: so many triangles out of view are drawn rather than another draw begun)
   // uid: the far block each square was laid from, 0 none; from, count: where its corners are in the mesh, and those of its open land (the second; none where that isn't drawn on its own); in: a bit each that is drawn from here, as the renderer has it; now: as it is to have it; miss: how many
   // are drawn far from meshes of their own; had, still, since: that a frame ago, for how many frames it has been so, and how many draws they have cost since there were any; live: a square of it is still in; sort: which of the GROUPS each is of; b: its banks, in, now: whose
@@ -31,6 +32,8 @@ struct Sheets : Kit {
   Feed now, was; One* at; Joint* js; squares::Slot* of; i32 n, ja, jc, jn, jm, laid, first, drawn, tris; u32 kinds, landKinds, mis[NMI], blank, rock; bool paved, mixed; Row<Rim> rims; GroundShade* gs;
   // the race circuit near by (track.h): a mesh a part, what lies flat a draw, what stands on it another; wear: their two materials; shown as far off as the strips are
   struct Lap { u32 mesh, d[2]; }; const ::Track *track, *lapped; u32 trackPic[3][2], hadPic[3][2], wear[2], dot; Lap* laps; i32 nl; float wore[2];
+  // the insides of a city's tunnels (tubes.h): a mesh a near square that has any (One tube, drawn by dt; tubed: looked for), one a frame, once its lamps are in
+  u32 tubePic[2], tubeHad[2], tubeMi; bool tubeNow;
   i32 rimOf, seen, banked; // (banked: how many times a joint's banks have been laid; seen: the count of changes of what is drawn, + 1, that the sides are of)
 
   // a place that is no city: its surfaces as its baked roads had them (streets, scene.h): the colour, and how much of which grain (+ 2 the gravel's, + 4 the slabs', + 6 slabs laid one by one; 20 a wall of laid stones)
@@ -61,7 +64,7 @@ struct Sheets : Kit {
     const auto dress_ = [&](u32 m, bool land) { tex(m, par::squares_low::kinds, land ? landKinds : kinds, NEAREST); }; for (int k = 0; k < OPEN; k++) { const bool land = ofLand(k); if (land && !mixed) { mis[k] = 0; continue; } mis[k] = mi(rain ? k >= STRIP ? mat::squares_strip_wet : land ? mat::squares_town_pave_wet : mat::squares_pave_wet : k >= STRIP ? mat::squares_strip : land ? paved ? mat::squares_town_pave : mat::squares_town : now.light[1] ? mat::squares_land : paved ? mat::squares_pave : mat::squares_low); dress_(mis[k], land); if (k >= STRIP) offset(mis[k], -1, -4); if (rain) theMirrored().add(mis[k], blank); }
     for (int k = 0; k < GROUPS; k++) { const bool land = ofLand(k); u32& m = mis[OPEN + k] = 0; const int as = now.light[1] ? mat::squares_land_open : paved ? mat::squares_town_pave_open : mat::squares_town_open; if (!mat[as] || (now.light[1] ? land : !(land && mixed))) continue; m = mi(as); dress_(m, land); }
   }
-  void clear(One& o, bool all = true) { drop(DRAW, o.dfo); drop(DRAW, o.open); drop(DRAW, o.df); drop(DRAW, o.ds); drop(DRAW, o.cast); drop(DRAW, o.d); drop(MESH, o.strips); drop(MESH, o.mesh); const One w = o; o = {}; if (all) hfree(w.bank); else { o.bank = w.bank; o.nb = w.nb; o.rimmed = w.rimmed; o.got = w.got; o.need = w.need; } }
+  void clear(One& o, bool all = true) { drop(DRAW, o.dt); drop(MESH, o.tube); drop(DRAW, o.dfo); drop(DRAW, o.open); drop(DRAW, o.df); drop(DRAW, o.ds); drop(DRAW, o.cast); drop(DRAW, o.d); drop(MESH, o.strips); drop(MESH, o.mesh); const One w = o; o = {}; if (all) hfree(w.bank); else { o.bank = w.bank; o.nb = w.nb; o.rimmed = w.rimmed; o.got = w.got; o.need = w.need; } }
   static bool ofLand(int k) { return k == LAND_STRIP || (k >= LAND && k < STRIP) || k >= OPEN + LAND; }
   // which picture a square has: the near one's place is all round it, or the far one. The land round a city has both, and goes from the one into the other as the ground without squares does (squares_low.mat photoAt)
   bool farPic(i32 a, i32 c) const { if (land(a, c)) return false; const Feed& f = now; const float u = (float)((a + .5) * squares::SIDE_M - f.hiR[0]) * f.hiR[2], v = (float)((c + .5) * squares::SIDE_M - f.hiR[1]) * f.hiR[2]; return !(u > .008f && v > .008f && u < .992f && v < .992f); }
@@ -156,6 +159,16 @@ struct Sheets : Kit {
   void unlap(bool lost) { if (!lost) for (int k = 0; k < nl; k++) { for (const u32 d : laps[k].d) drop(DRAW, d); drop(MESH, laps[k].mesh); } hfree(laps); laps = 0; nl = 0; lapped = 0; }
   // what grows takes the ground's own light with it: what the day makes of its photograph (squares_low.mat realGround), and the photograph itself (trees.h grass, veg_low.mat). The colours grass is given have the photograph's gain in them already (field.cpp pixel); what it reads from the picture itself hasn't
   void tellGrass() const { const Feed& f = now; Mirrored& m = theMirrored(); const bool c = f.light[1] && f.close[0]; m.photo[0] = c ? f.close[0] : 0; m.photo[1] = f.close[1]; for (int e = 0; e < 4; e++) m.photoR[e] = c ? f.closeR[e] : 0; m.photoK = f.closeK; m.gain = f.sat[0]; for (int e = 0; e < 3; e++) { m.day[e] = f.wb[e] * (f.light[1] ? 1.12f : 1); m.sun[e] = f.sun[e]; } m.sun[3] = f.light[1] ? f.sat[1] : 0; }
+  void tubesOn() {
+    tubeNow = false; if (!tubePic[0] || !mat[mat::tube_low] || now.light[1]) return; const bool fresh = !tubeMi; if (fresh) { tubeMi = mi(mat::tube_low); offset(tubeMi, -1, -4); }
+    if (fresh || tubePic[0] != tubeHad[0] || tubePic[1] != tubeHad[1]) { tex(tubeMi, par::tube_low::tunnel, tubePic[0], tubePic[1]); tubeHad[0] = tubePic[0]; tubeHad[1] = tubePic[1]; }
+  }
+  void tube(One& o, const squares::Head& h, const void* parts) {
+    o.tubed = 1; if (!tubes::count(h)) return; tubeNow = true; const tubes::Made T = tubes::make(h, (const placed::Head*)parts); if (!T.ni) return;
+    static const Attr A[3] = {{POSITION, 0, U16 | 3, 0, 0, 28}, {CUSTOM0, 0, F32 | 3, 0, 8, 28}, {CUSTOM0 + 1, 0, I8 | 3, 0, 24, 28}}; const Buf B = {T.v, (u32)T.nv * 28}; const void* ix = T.ix; const bool wide = T.nv > 65535; if (!wide) { u16* w = anew<u16>((u32)T.ni); for (int k = 0; k < T.ni; k++) w[k] = (u16)T.ix[k]; ix = w; }
+    int lo_ = 65535, hi_ = 0; for (int k = 0; k < T.nv; k++) { lo_ = T.v[k].y < lo_ ? T.v[k].y : lo_; hi_ = T.v[k].y > hi_ ? T.v[k].y : hi_; } const float up = .01f * h.up, half = squares::SIDE_CM / 2.f; const Box box = {{half, (lo_ + hi_) / 2.f, half}, {half, (hi_ - lo_) / 2.f + 1, half}};
+    const float M[16] = {.01f, 0, 0, 0, 0, up, 0, 0, 0, 0, .01f, 0, (float)(h.a * squares::SIDE_M), h.y0 / 100.f, (float)(h.c * squares::SIDE_M), 1}; o.tube = mesh(T.nv, A, 3, &B, 1, ix, T.ni, box, wide ? 4 : 2); How w; w.at = M; o.dt = draw(o.tube, tubeMi, w);
+  }
   void lapse(bool on) {
     tellGrass();
     namespace P = par::track_low; const ::Track* t = track && track->on && trackPic[0][0] && trackPic[1][0] && trackPic[2][0] ? track : 0; if (t != lapped) { unlap(false); if (t) { laps = (Lap*)halloc((u32)t->n * sizeof(Lap) + 8); memset((void*)laps, 0, (u32)t->n * sizeof(Lap)); nl = t->n; } lapped = t; } if (!t) return;
@@ -174,18 +187,18 @@ struct Sheets : Kit {
   // (the close photograph goes too: what grows is drawn before the next place's ground has told it of its own, tellGrass, #1067)
   void room() { theMirrored().photo[0] = 0; hfree(laps); laps = 0; nl = 0; lapped = 0; hfree(gs); gs = 0; for (int k = 0; k < n; k++) hfree(at[k].bank); hfree(at); hfree(js); at = 0; js = 0; n = jn = jm = 0; }
   void frame(bool on) {
-    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; unlap(true); wear[0] = wear[1] = 0; }
+    const squares::Map& Q = MAP; const int m = Q.na * Q.nc; const bool lost = !live(); begin(); if (lost) { for (int k = 0; k < n; k++) hfree(at[k].bank); memset((void*)at, 0, n * sizeof(One)); memset((void*)js, 0, jn * jm * sizeof(Joint)); kinds = landKinds = rock = seen = 0; unlap(true); wear[0] = wear[1] = 0; tubeMi = 0; }
     if (of != Q.s || n != m) { if (!lost) { for (int k = 0; k < n; k++) clear(at[k]); for (int j = 0; j < jn * jm; j++) { part(js[j]); unbank(js[j].b); } unlap(false); } room(); seen = 0; at = (One*)halloc(m * sizeof(One) + 16); memset((void*)at, 0, m * sizeof(One)); of = Q.s; n = m;
       ja = cell(Q.a0); jc = cell(Q.c0); jn = m ? cell(Q.a0 + Q.na - 1) - ja + 1 : 0; jm = m ? cell(Q.c0 + Q.nc - 1) - jc + 1 : 0; js = (Joint*)halloc(jn * jm * sizeof(Joint) + 16); memset((void*)js, 0, jn * jm * sizeof(Joint)); }
     if (now.hi[0] && now.far[0] && now.land[0] && now.grain[0] && (now.light[1] || now.grit[0]) && (!(now.light[1] || MAP.has & 16) || (now.gravel[0] && now.slabs[0] && now.turf[0] && now.shade[0]))) {
       if (!kinds) start(); if (first || differ((const float*)&now, (const float*)&was, sizeof now / 4)) { if (now.light[1] || mixed) rocks(); for (int k = 0; k < NMI; k++) if (mis[k]) look(mis[k], k == STRIP || k == LAND_STRIP, k < STRIP || k >= OPEN ? k & 1 : false, now.light[1] || ofLand(k)); was = now; first = 0; }
-      shades(lost); join(); for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; J.now = J.b.now = 0; J.miss = 0; J.live = 0; }
+      shades(lost); join(); tubesOn(); for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; J.now = J.b.now = 0; J.miss = 0; J.live = 0; }
       const bool turned = seen != Q.ver + 1; seen = Q.ver + 1; drawn = tris = 0; for (int k = 0; k < n; k++) {
         const squares::Slot& s = Q.s[k]; One& o = at[k]; if (!s.f && !s.n && !o.uid && !o.rimmed) continue; if (turned) o.need = ends(k); const i32 a = Q.a0 + k % Q.na, c = Q.c0 + k / Q.na, A = cell(a), C = cell(c); Joint& J = js[(C - jc) * jn + A - ja]; const int e = (c - C * SIDE) * SIDE + a - A * SIDE; const bool has = s.f && J.uid[e] == s.f->uid; J.live |= has;
         const squares::Drawn D = s.shown == 1 && s.n && o.uid == s.n->uid ? squares::Drawn{s.n, true} : squares::drawn(s); const squares::Head* h = D.h; o.on = 0; if (!h) { if (o.uid || o.rimmed) clear(o); continue; }
         const bool in = has && D.far; if (in) { J.now |= 1u << e; if (o.uid && !(s.n && o.uid == s.n->uid)) clear(o, false); } else { if (o.uid != h->uid) { clear(o, false); make(o, *h); } J.miss += D.far && s.f; } // (its near mesh is kept as long as that is in)
         const int most = in ? s.f->part[squares::P_SEA] : 0; if (!(in ? most > 0 : o.d || o.df || o.open || o.dfo)) continue; o.on = 1; if (rims.n && k == rimOf) bank(); if (o.nb) J.b.now |= (u64)(o.need & o.got) << e * 4;
-        const bool far = D.far && !h->far; auto put = [&](u32 d, bool now_) { if (d) { show(d, on && now_); drawn += now_; } }; put(o.open, !in && !far); put(o.dfo, !in && far); put(o.d, !in && !far); put(o.cast, !in && !far); put(o.ds, !in && !far); put(o.df, !in && far); tris += in ? most : squares::trisOf(*h, D.far).part[squares::P_SEA] + (far ? 0 : (int)h->sni / 3);
+        const bool far = D.far && !h->far; auto put = [&](u32 d, bool now_) { if (d) { show(d, on && now_); drawn += now_; } }; put(o.open, !in && !far); put(o.dfo, !in && far); put(o.d, !in && !far); put(o.cast, !in && !far); put(o.ds, !in && !far); if (tubeMi && !in && !far && !o.tubed && !tubeNow && !h->far && (s.p || !(s.is & 4) || s.lost & 8)) tube(o, *h, s.p); put(o.dt, !in && !far); put(o.df, !in && far); tris += in ? most : squares::trisOf(*h, D.far).part[squares::P_SEA] + (far ? 0 : (int)h->sni / 3);
       }
       for (int j = 0; j < jn * jm; j++) { Joint& J = js[j]; if (J.mesh) pieces(j, on); if (J.b.in != J.b.now) banks(j); for (const u32 d : J.b.d) if (d) { show(d, on); drawn++; } }
       lapse(on);
