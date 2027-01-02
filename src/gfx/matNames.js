@@ -6,7 +6,7 @@ const P = {
   far_city_low: ['diffuse', 'satHi', 'satFar', 'satHiR', 'satFarR', 'photo', 'walls', 'lean', 'uLit', 'uProf', 'litAt', 'lit', 'litTex'],
   terrain_low: ['emissive', 'tTile', 'sTile', 'skipRect', 'tubeBox', 'tubeY', 'satFarR', 'coverR', 'layWin', 'albedoTex', 'normTex', 'shadowTex', 'satFar', 'coverTex', 'layBits', 'tGrit', 'satSun', 'sat', 'satCliff', 'satWB', 'satHiR', 'rockK', 'rockSun', 'rockRim', 'rockCliff', 'rockOpt', 'rockShd', 'rockLit', 'rockVeg', 'rockFace', 'satHi', 'gTables', 'gTablesU', 'litAt', 'lit', 'litTex'],
   sign_low: ['now', 'map', 'kinds'],
-  parts_low: ['now', 'inst', 'lib', 'kinds'],
+  parts_low: ['now', 'inst', 'lib', 'kinds', 'grit'],
   squares_low: ['far', 'lamp', 'wet', 'coverR', 'kinds', 'tDet', 'coverTex', 'shadeTex', 'shadeK', 'satSun', 'sat', 'satCliff', 'satWB', 'satHiR', 'rockK', 'rockSun', 'rockRim', 'rockCliff', 'rockOpt', 'rockShd', 'rockLit', 'rockVeg', 'rockFace', 'satHi', 'gTables', 'paveA', 'tGrit', 'mirror', 'mirrorK', 'mirrorX', 'mirrorY', 'mirrorW', 'tGravel', 'tSlab', 'shadowTex', 'sTile', 'tClose', 'closeR', 'closeK', 'satFar', 'satFarR'],
   track_low: ['lamp', 'wet', 'trackD', 'trackN', 'trackM', 'shadeTex', 'shadeK'],
   tube_low: ['tunnel'],

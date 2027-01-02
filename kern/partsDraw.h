@@ -13,19 +13,24 @@
 namespace game {
 struct PartsDraw : Kit {
   // what a frame is drawn by (partsShown.h; the tests, in this order)
-  struct Feed { double x, y, z, clock, lamps, see, shade, glow; float pts[4], pts2[4], col[4]; u32 map[2], on, text; double read; }; // (see: how much farther than Low this tier sees; shade: how far what throws a shadow does, m, 0 none; glow: how far lamps are seen lit; text: the signs' picture, 0 not in yet; read: how far off a big sign is lettered)
+  struct Feed { double x, y, z, clock, lamps, see, shade, glow; float pts[4], pts2[4], col[4]; u32 map[2], on, text; double read; u32 grit[2]; }; // (see: how much farther than Low this tier sees; shade: how far what throws a shadow does, m, 0 none; glow: how far lamps are seen lit; text: the signs' picture, 0 not in yet; read: how far off a big sign is lettered; grit: what parts are made of, tex/partgrit.webp)
   enum { PAGE = 64, PAGES = MOST / PAGE, NODES = 85, SETS = 8, NONE = 255 };
   struct Block { u32 first, count; float box[6]; };
-  struct Set { u32 mi, d, set; Block* b; i32 *next, free, used; bool cast, dirty; float told[4]; };
+  struct Set { u32 mi, d, set; Block* b; i32 *next, free, used; bool cast, dirty; u32 grit; float told[4]; };
   struct Sq { u32 uid; i32 stir, wayed; u8 band[NODES]; i32 page[NODES]; }; // (band: what a cell is drawn at, NONE: not itself; page: the first of its pages, each telling the next, -1 none. Cells: the square, its 4, their 16, 64)
   const struct Stage* stage; const struct Soil* soil; /* (where what it is fed is read from: partsShown.h) */ Feed now; Sq** at; squares::Slot* of; i32 n, libVer; u32 lib, kinds, mesh_; Set S[SETS]; i32 nSet; bool pressed; double frameRecs;
   u32 glowMi, glowD, glowM; i32 glowVer, glowN; double gx, gz; Boards signs;
 
+  // what a kind of surface is made of: its picture's number + 1 (tools/bake/part_pictures.py), 0 a plain colour (signs, lamps, glass)
+  static int madeOf(const char* n) {
+    static const struct { const char* name; int of; } MADE[] = {{"conc", 1}, {"plat", 1}, {"pier", 1}, {"side", 1}, {"stone", 1}, {"st_conc", 1}, {"air_conc", 1}, {"roof", 1}, {"st_pale", 1}, {"st_tan", 1}, {"screen", 1}, {"steel", 2}, {"pole", 2}, {"rail", 2}, {"wire_post", 2}, {"st_grey", 2}, {"st_green", 2}, {"st_blue", 2}, {"st_dark", 2}, {"sub_green", 2}, {"tie", 3}, {"wood", 3}, {"ballast", 4}, {"soil", 4}, {"st_brick", 5}};
+    for (const auto& m : MADE) { int e = 0; while (m.name[e] && m.name[e] == n[e]) e++; if (m.name[e] == n[e]) return m.of; } return 0;
+  }
   void start() {
     const placed::Lib& L = *placed::store().lib; libVer = placed::store().ver; const int Q = placed::QUADS * 4, w = 128 * Q, h = ((int)L.clusters + 127) / 128; float* t = (float*)halloc((u32)(w * h) * 16); memset(t, 0, (u32)(w * h) * 16);
     for (u32 k = 0; k < L.clusters * Q; k++) { const placed::Vtx& v = L.vtx()[k]; float* o = t + k * 4; o[0] = v.x * .001f; o[1] = v.y * .001f; o[2] = v.z * .001f; auto q = [](i8 c) { return (int)jround(c * 31 / 127.0) + 31; }; o[3] = (float)(q(v.n[0]) + 63 * (q(v.n[1]) + 63 * q(v.n[2])) + 262144 * v.kind); }
     lib = texture(w, h, RGBA32F); hfree(held); held = t; texels(lib, w, h, t, (u32)(w * h) * 16); /* (kept till the next: the renderer reads it where it lies) */
-    float* c = anew<float>(L.kinds * 8); static const char* LIT[6] = {"red", "amber", "green", "glassdark", "state", "lamp"}; for (u32 k = 0; k < L.kinds; k++) { const placed::Kind& q = L.kind()[k]; float *a = c + k * 4, *b = a + L.kinds * 4; a[0] = q.rgb[0]; a[1] = q.rgb[1]; a[2] = q.rgb[2]; a[3] = q.rough; b[0] = q.lit; b[1] = q.metal; b[2] = b[3] = 0; for (int i = 0; i < 6; i++) { int e = 0; while (LIT[i][e] && LIT[i][e] == q.name[e]) e++; if (LIT[i][e] == q.name[e]) b[2] = (float)(i + 1); } }
+    float* c = anew<float>(L.kinds * 8); static const char* LIT[6] = {"red", "amber", "green", "glassdark", "state", "lamp"}; for (u32 k = 0; k < L.kinds; k++) { const placed::Kind& q = L.kind()[k]; float *a = c + k * 4, *b = a + L.kinds * 4; a[0] = q.rgb[0]; a[1] = q.rgb[1]; a[2] = q.rgb[2]; a[3] = q.rough; b[0] = q.lit; b[1] = q.metal; b[2] = 0; b[3] = (float)madeOf(q.name); for (int i = 0; i < 6; i++) { int e = 0; while (LIT[i][e] && LIT[i][e] == q.name[e]) e++; if (LIT[i][e] == q.name[e]) b[2] = (float)(i + 1); } }
     kinds = texture((int)L.kinds, 2, RGBA32F); texels(kinds, (int)L.kinds, 2, c, L.kinds * 32);
     float* p = anew<float>(Q * 3); u16* ix = anew<u16>(placed::QUADS * 6); for (int k = 0; k < Q; k++) { p[k * 3] = (float)k; p[k * 3 + 1] = p[k * 3 + 2] = 0; } for (int k = 0; k < placed::QUADS; k++) { static const u8 C[6] = {0, 1, 2, 0, 2, 3}; for (int e = 0; e < 6; e++) ix[k * 6 + e] = (u16)(k * 4 + C[e]); }
     static const Attr A[1] = {{POSITION, 0, F32 | 2, 0, 0, 12}}; const Buf B = {p, (u32)Q * 12}; mesh_ = mesh(Q, A, 1, &B, 1, ix, placed::QUADS * 6, {{0, 0, 0}, {1, 1, 1}});
@@ -33,7 +38,7 @@ struct PartsDraw : Kit {
   float* held; float glowTold[12];
   int setFor(bool cast) { for (int k = 0; k < nSet; k++) if (S[k].cast == cast && S[k].free >= 0) return k; if (nSet == SETS) return -1; Set& s = S[nSet]; s = {}; s.cast = cast; s.told[0] = -1;
     s.b = (Block*)halloc(PAGES * sizeof(Block)); s.next = (i32*)halloc(PAGES * 4); for (int k = 0; k < PAGES; k++) { s.b[k] = {(u32)k * PAGE, 0, {0, 0, 0, 0, 0, 0}}; s.next[k] = k + 1 < PAGES ? k + 1 : -1; }
-    s.mi = mi(mat::parts_low); tex(s.mi, par::parts_low::lib, lib, NEAREST); tex(s.mi, par::parts_low::kinds, kinds, NEAREST); How h; h.cull = false; h.cast = cast; s.d = draw(mesh_, s.mi, h); s.set = set(s.d, PAGES * PAGE, 2, par::parts_low::inst, PAGES * PAGE, {{0, 0, 0}, {1, 1, 1}}); blocks(s.set, s.b, PAGES); return nSet++; }
+    s.mi = mi(mat::parts_low); tex(s.mi, par::parts_low::lib, lib, NEAREST); tex(s.mi, par::parts_low::kinds, kinds, NEAREST); s.grit = 0; How h; h.cull = false; h.cast = cast; s.d = draw(mesh_, s.mi, h); s.set = set(s.d, PAGES * PAGE, 2, par::parts_low::inst, PAGES * PAGE, {{0, 0, 0}, {1, 1, 1}}); blocks(s.set, s.b, PAGES); return nSet++; }
   void clearSets(bool live_) { for (int k = 0; k < nSet; k++) { Set& s = S[k]; if (live_) { drop(SET, s.set); drop(DRAW, s.d); drop(MI, s.mi); } hfree(s.b); hfree(s.next); s = {}; } nSet = 0; }
   void clear(bool live_) {
     for (int k = 0; k < n; k++) { hfree(at[k]); at[k] = 0; } clearSets(live_); if (live_) { drop(MESH, mesh_); drop(TEX, lib); drop(TEX, kinds); drop(DRAW, glowD); drop(MESH, glowM); drop(MI, glowMi); signs.clear(*this); } signs.none(); mesh_ = lib = kinds = glowD = glowM = glowMi = 0; glowVer = -1; glowN = 0; libVer = 0;
@@ -81,8 +86,8 @@ struct PartsDraw : Kit {
       if (!lib) start(); pressed = false; for (int k = 0; k < m; k++) {
         const placed::Head* h = (const placed::Head*)of[k].p; Sq*& q = at[k]; if (q && (!h || q->uid != h->uid || q->stir != h->stir || (h->lit && q->wayed != Q.wayed))) { for (int i = 0; i < NODES; i++) if (q->band[i] != NONE) release(*q, i); hfree(q); q = 0; } if (!h || !h->n) continue;
         if (!q) { q = (Sq*)halloc(sizeof(Sq)); q->uid = h->uid; q->stir = h->stir; q->wayed = Q.wayed; memset(q->band, NONE, NODES); for (i32& p : q->page) p = -1; } look(*h, *q, 0, 0); }
-      const float v[4] = {(float)(now.clock - 138 * fl(now.clock / 138)), (float)now.lamps, 0, 0};
-      for (int k = 0; k < nSet; k++) { Set& s = S[k]; if (s.dirty) { s.dirty = false; blocks(s.set, s.b, PAGES); float b[6] = {1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f}; for (int i = 0; i < PAGES; i++) if (s.b[i].count) for (int e = 0; e < 3; e++) { b[e] = (float)lo(b[e], s.b[i].box[e]); b[3 + e] = (float)hi(b[3 + e], s.b[i].box[3 + e]); } if (s.used) bounds(s.set, boxOf(b)); } if (differ(v, s.told, 4)) { memcpy(s.told, v, 16); put4(s.mi, par::parts_low::now, v); } show(s.d, now.on && s.used); }
+      const float v[4] = {(float)(now.clock - 138 * fl(now.clock / 138)), (float)now.lamps, now.grit[0] ? 1.f : 0.f, 0};
+      for (int k = 0; k < nSet; k++) { Set& s = S[k]; if (s.dirty) { s.dirty = false; blocks(s.set, s.b, PAGES); float b[6] = {1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f}; for (int i = 0; i < PAGES; i++) if (s.b[i].count) for (int e = 0; e < 3; e++) { b[e] = (float)lo(b[e], s.b[i].box[e]); b[3 + e] = (float)hi(b[3 + e], s.b[i].box[3 + e]); } if (s.used) bounds(s.set, boxOf(b)); } if (now.grit[0] && s.grit != now.grit[0]) { s.grit = now.grit[0]; tex(s.mi, par::parts_low::grit, now.grit[0], now.grit[1]); } if (differ(v, s.told, 4)) { memcpy(s.told, v, 16); put4(s.mi, par::parts_low::now, v); } show(s.d, now.on && s.used); }
       glow(); signs.frame(*this, of, n, kinds, {now.x, now.y, now.z, now.read, now.see, (float)now.lamps, now.text, now.on != 0});
     }
     end();
@@ -93,6 +98,8 @@ EX(pdNew) PartsDraw* pdNew() { PartsDraw* D = (PartsDraw*)halloc(sizeof(PartsDra
 EX(pdLetters) void pdLetters(PartsDraw* D, const float* p) { memcpy(&D->signs.L, p, sizeof(Boards::Letters)); }
 EX(pdFeed) PartsDraw::Feed* pdFeed(PartsDraw* D) { return &D->now; }
 EX(pdFrame) void pdFrame(PartsDraw* D) { D->frame(); }
+// (tests: what a kind of surface is made of, by its name)
+EX(pdMadeOf) int pdMadeOf(const char* name) { return PartsDraw::madeOf(name); }
 EX(pdFree) void pdFree(PartsDraw* D) { D->clear(false); hfree(D->at); hfree(D->held); D->free(); hfree(D); }
 // what there is, for tools: 0 clusters, 1 draws, 2 pages in use, 3 records written in the last frame, 4 1: not all of it fitted, 5 lamps lit, 8 signs lettered, 9 pieces of their lettering, 10 times that was made; 6 and 7: clusters in view of a camera (its matrix from the world to the screen, 16 numbers at m), and of them those that throw a shadow
 EX(pdCount) double pdCount(PartsDraw* D, int what, const double* m) {

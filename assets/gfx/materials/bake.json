@@ -1843,19 +1843,19 @@
    "source": "gfx/materials/octimp_low.mat"
   },
   "parts_low": {
-   "bytes": 17943,
+   "bytes": 18802,
    "defines": {
     "SG_SHADOW": 0
    },
-   "hash": "768ccdd0f264ae133ca114ab2769831e9db732de9202023a417e4aa8a9b15408",
+   "hash": "42d7615a925b7de1a608fcd9ea72b8ca07811bfb5aea41840d94fcfca2a45d26",
    "source": "gfx/materials/parts_low.mat"
   },
   "parts_low_sh": {
-   "bytes": 30416,
+   "bytes": 31526,
    "defines": {
     "SG_SHADOW": 1
    },
-   "hash": "36aa28cdb1f37cdd57fc6db87deaaf8a319899b1eebff48641cda61624a1a0a1",
+   "hash": "7802e975bb17f914c33dea66c7118e905ffa5930657f1adbf4386f4b6c958cda",
    "source": "gfx/materials/parts_low.mat"
   },
   "post_ao": {
