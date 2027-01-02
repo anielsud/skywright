@@ -2,6 +2,10 @@
 // When you bump VERSION in src/version.js, add an entry here with the same version, written for players
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
+  { v: '1.634.0', items: [
+    "New York: hydrants, bins, mailboxes and benches on the sidewalk can be hit now. Light things fly off, heavy ones stop you.",
+    "New York: where the sidewalk is narrow, the front steps of brownstones run down along the house and leave room to walk.",
+  ] },
   { v: '1.633.0', items: [
     "On Low and Medium, roofs no longer have dark patches from the house next door.",
   ] },
