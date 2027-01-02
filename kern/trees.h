@@ -18,7 +18,7 @@
 #include "mirrored.h"
 namespace grove {
 using namespace game;
-enum { SPOKES = 8, VT = 3, IT = 2 }; static const float MID_K = 1.2f; static const double SOLID_D = 400, TRI_D = 2500, DIA_D = 1300, DEEP = -5000; // (VT, IT: x 4 numbers a record, a model's and a picture's)
+enum { SPOKES = 8, VT = 3, IT = 2 }; static const float MID_K = 1.2f; static const double SOLID_D = 400, TRI_D = 2500, DIA_D = 1300, FOUR_D = 2400, DEEP = -5000; // (VT, IT: x 4 numbers a record, a model's and a picture's)
 enum Pic { LEAF, STONE, STONE_N, SHADE, BLANK, PICS }; // (the page's textures: the leaves, the stones and their normals, the ground's sun shadow, a white one)
 enum { DIAMOND_I = 0, TRIANGLE_I = 12, STAR_I = 15 }; // (where each form of a far tree begins in the one mesh of them all)
 enum Dress { LEAFY, STONY, STAR, TRIANGLE };
@@ -71,7 +71,7 @@ struct Trees : Kit {
   template <class F> void each(F f) {
     for (int k = 0; k < nP * 4; k++) if (model[k].mi) f(model[k].mi, P[of(k)].stone ? STONY : LEAFY);
     for (Row<Stand>* R : rows()) for (int k = 0; k < R->n; k++) for (const Many& m : R->p[k].form) if (m.mi) f(m.mi, STAR);
-    for (Clump& c : clump) for (int k = 0; k < c.subs.n; k++) { const Sub& u = c.subs.p[k]; f(u.m.mi, u.tri ? TRIANGLE : STAR); if (u.other) f(u.other, u.tri ? STAR : TRIANGLE); }
+    for (Clump& c : clump) for (int k = 0; k < c.subs.n; k++) { const Sub& u = c.subs.p[k]; f(u.m.mi, u.tri ? TRIANGLE : STAR); if (u.other) f(u.other, c.block && !u.tri ? TRIANGLE : STAR); }
     for (Patch& q : patch) for (int k = 0; k < q.subs.n; k++) f(q.subs.p[k].mi, LEAFY);
   }
 
@@ -115,7 +115,7 @@ struct Trees : Kit {
     for (int sent = 0; sent < 3000000;) {
       Draw d; const int k = g->lump(d); if (k < 0) break; dropGone(); Clump& c = clump[k]; c.block = !rich && k >= L1 * L1; memcpy(c.box, d.box, 24); memcpy(c.at, eye, 24);
       for (int s = 0; s * MOST < d.n || s < c.subs.n; s++) {
-        if (s == c.subs.n) { Sub u = {}; u.m.mi = dress(mi(rich ? mat::octimp_low : mat::octimp_low_solid), STAR); How w; u.dia = c.block; if (!rich) { w.from = c.block ? DIAMOND_I : STAR_I; w.count = c.block ? 12 : SPOKES * 3; } u.m.d = draw(rich ? star : far, u.m.mi, w); u.cut = -1; c.subs.push(u); }
+        if (s == c.subs.n) { Sub u = {}; u.m.mi = dress(mi(rich ? mat::octimp_low : c.block ? mat::octimp_far : mat::octimp_low_solid), STAR); How w; u.dia = c.block; if (!rich) { w.from = STAR_I; w.count = SPOKES * 3; } u.m.d = draw(rich ? star : far, u.m.mi, w); u.cut = -1; c.subs.push(u); }
         Sub& u = c.subs.p[s]; const int a = s * MOST, n = d.n - a; u.has = n < 0 ? 0 : n < MOST ? n : MOST; if (!u.has) continue; const int b0 = d.sub[s], b1 = s + 1 < DRAWS ? d.sub[s + 1] : d.nb;
         const Block* B = d.blk + b0; int nB = b1 - b0; u.forget(); { u.nb = nB; u.blk = (Block*)halloc(nB * sizeof(Block) + 8); memcpy(u.blk, B, nB * sizeof(Block)); u.far = (float*)halloc(nB * 4 + 8); memcpy(u.far, d.far + b0, nB * 4); u.in = (u8*)halloc(nB + 8); memset(u.in, 2, nB + 8); sift(u, B, nB); }
         u.m.fill(*this, d.rec + a * 8, u.has, B, nB, boxOf(d.box), IT, u.tri ? par::tree_far::sgInstances : par::octimp_low::sgInstances);
@@ -126,10 +126,11 @@ struct Trees : Kit {
     for (int k = 0, left = 4; k < L1 * L1 + L2 * L2 && left > 0; k++) { Clump& c = clump[k]; if (!c.subs.n || !c.on) continue; const double x = eye[0] - c.at[0], y = eye[1] - c.at[1], z = eye[2] - c.at[2]; if (x * x + y * y + z * z < 900) continue; memcpy(c.at, eye, 24); bool other = false; for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; const Block* B; int nB; if (u.m.set && u.nb && sift(u, B, nB)) { blocks(u.m.set, B, nB); other = true; } } left -= other; }
     if (!placed || (eye[0] - px) * (eye[0] - px) + (eye[1] - py) * (eye[1] - py) + (eye[2] - pz) * (eye[2] - pz) > 400) { placed = 1; px = eye[0]; py = eye[1]; pz = eye[2]; const int n = g->place(); for (int k = 0; k < n; k++) amount(g->out.p[k]); }
     for (Clump& c : clump) { if (!c.subs.n) continue;
-      if (c.block) { const int was = c.subs.p[0].tri, tri = boxGap(c.box, eye[0], eye[1], eye[2]) > TRI_D + (was ? -100 : 100); // (triangles once all of it is past TRI_D, 100 m either way)
-        for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; if (u.tri == tri || !u.m.set) continue; const u32 m = u.other ? u.other : dress(mi(tri ? mat::tree_far : mat::octimp_low_solid), tri ? TRIANGLE : STAR); u.other = u.m.mi; u.m.mi = m; u.tri = tri; wear(u.m.d, m); range(u.m.d, tri ? TRIANGLE_I : DIAMOND_I, tri ? 3 : 12); u.cut = -1; } }
-      /* (a chunk past DIA_D, where a tree is some 7 pixels tall on the tablet: four corners round its middle and not eight, 50 m either way) */
-      else if (!rich) { const int dia = boxGap(c.box, eye[0], eye[1], eye[2]) > DIA_D + (c.subs.p[0].dia ? -50 : 50); for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; if (u.dia != dia) { u.dia = dia; range(u.m.d, dia ? DIAMOND_I : STAR_I, dia ? 12 : SPOKES * 3); } } }
+      if (c.block) { const int was = c.subs.p[0].tri, tri = boxGap(c.box, eye[0], eye[1], eye[2]) > TRI_D + (was ? -100 : 100); // (triangles once all of it is past TRI_D, 100 m either way; till then all eight corners, one view: the nearest of a block can be 1 km off)
+        for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; if (u.tri == tri || !u.m.set) continue; const u32 m = u.other ? u.other : dress(mi(tri ? mat::tree_far : mat::octimp_far), tri ? TRIANGLE : STAR); u.other = u.m.mi; u.m.mi = m; u.tri = tri; wear(u.m.d, m); range(u.m.d, tri ? TRIANGLE_I : STAR_I, tri ? 3 : SPOKES * 3); u.cut = -1; } }
+      /* (a chunk past DIA_D: one view of each tree, not two that blend, octimp_far; past FOUR_D four corners round its middle, not eight. From DIA_D on they showed: a round crown 18 pixels tall was a diamond. 50 m either way) */
+      else if (!rich) { const double far_ = boxGap(c.box, eye[0], eye[1], eye[2]); const int was = c.subs.p[0].dia, dia = (far_ > DIA_D + (was ? -50 : 50)) + (far_ > FOUR_D + (was > 1 ? -50 : 50));
+        for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; if (u.dia == dia || !u.m.set) continue; if (!u.dia != !dia) { const u32 m = u.other ? u.other : dress(mi(dia ? mat::octimp_far : mat::octimp_low_solid), STAR); u.other = u.m.mi; u.m.mi = m; wear(u.m.d, m); u.cut = -1; } u.dia = dia; range(u.m.d, dia > 1 ? DIAMOND_I : STAR_I, dia > 1 ? 12 : SPOKES * 3); } }
       for (int s = 0; s < c.subs.n; s++) { Sub& u = c.subs.p[s]; show(u.m.d, on && !(off & 4) && c.on && u.m.n > 0); if (u.full != fullNow || u.end != endNow || u.cut < 0) { u.full = fullNow; u.end = endNow; put(u.m.mi, u.tri ? par::tree_far::seen : par::octimp_low::seen, fullNow, endNow); } if (u.cut != cutNow) { u.cut = cutNow; put(u.m.mi, u.tri ? par::tree_far::imp : par::octimp_low::imp, cutNow, band, (float)MID_D, 1e9f); } } }
   }
   void noPictures() { for (Row<Stand>* R : rows()) for (int k = 0; k < R->n; k++) for (const Many& m : R->p[k].form) if (m.d) show(m.d, false); for (Clump& c : clump) for (int s = 0; s < c.subs.n; s++) show(c.subs.p[s].m.d, false); }

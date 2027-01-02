@@ -204,6 +204,7 @@
     "octimp_low":            { "source": "octimp_low.mat", "defines": {}, "templates": { "IMP_STATE": "blending : masked, maskThreshold : 0.5, alphaToCoverage : false" }, "programs": ["flora.js impostorMaterial octimp<nv>x4l2 (IMP_LEAN)"] },
     "tree_far":              { "source": "tree_far.mat", "defines": {}, "programs": ["octimp_low_solid on the far blocks at Low and Medium: a triangle a tree, coloured at its corners (#642 tablet geometry)"] },
     "octimp_low_solid":      { "source": "octimp_low.mat", "defines": { "IMP_SOLID": 1 }, "templates": { "IMP_STATE": "blending : opaque" }, "programs": ["flora.js impostorMaterial octimp<nv>x4l2s (IMP_LEAN, IMP_SOLID)"] },
+    "octimp_far":            { "source": "octimp_low.mat", "defines": { "IMP_SOLID": 1, "IMP_ONE": 1 }, "templates": { "IMP_STATE": "blending : opaque" }, "programs": ["octimp_low_solid past DIA_D (kern/trees.h): one view of a tree, never two blended"] },
     "impcap_low":            { "source": "impcap_low.mat", "defines": {}, "programs": ["flora.js Flora.capture MRT (two views here)"] },
     "impsup_low":            { "source": "impsup_low.mat", "defines": {}, "programs": ["flora.js impostorSupport"] },
     "canopy_low":            { "source": "canopy_low.mat", "defines": {}, "programs": ["farCanopy.js canopyMaterial farCanopy3"] },

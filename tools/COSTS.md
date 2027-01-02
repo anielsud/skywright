@@ -48,6 +48,9 @@ What was added to the game and what it takes of the tablet's frame rate, so that
 | Far trees cut to their outline out to 700 m, rounder past that, pictures of 64 px (#1060) | 2027-01-01 | Jungfrau: the valley, Grindelwald, Interlaken | 24.1 -> 21.2, 28.7 -> 28.5, 28.9 -> 28.2 | `SOLID_D`-to-`MID_D` in `kern/trees.h` stands(); `LOOKS_` in `kern/placeTrees.h` |
 | **Bought back**: open land drawn by a program of its own, without what walls, slabs, concrete and tracks need; the same picture (#1060) | 2027-01-01 | Jungfrau: the valley, with the trees above | 20.3 -> 27.5 | nothing to buy back: `squares_low.mat` SQ_OPEN, `kern/sheets.h` OPEN |
 | **Bought back**: trees nobody can see from here not sent, and four corners for eight past 1.3 km | 2027-01-01 | the same | 26.8 -> 28.2 | `sift`, `DIA_D` in `kern/trees.h` |
+| **Bought back**: no rock worked out on slopes too gentle for rock (28 to 44 degrees in the Alps); one view of a tree past 1.3 km, not two blended; chunks of 825 m (#1060) | 2027-01-01 | Jungfrau: the valley, Grindelwald, Interlaken | 28 -> 29.3, 31.5 -> 33.5, 32.2 -> 33.6 | nothing to buy back: `ground_real.glsl` rockBands; `octimp_far` |
+| Far crowns keep eight corners to 2.4 km, not 1.3: they were diamonds up to 18 pixels tall (#1060) | 2027-01-01 | the same | 29.3 -> 28.7, 33.5 -> 31.5, 33.6 -> 32.5 | `FOUR_D` in `kern/trees.h` |
+| All of #1060's together, 1.630.0 -> now | 2027-01-01 | Canyon: the rim, its pines; Bora Bora: palms, a grove | 35.0 -> 46.6, 34.3 -> 39.3; 25.4 -> 26.4, 32.8 -> 32.9 (the Canyon without the row above) | |
 
 **Tried and not worth it: drawing fewer pixels and scaling the picture up well** (#874, 2027-01-01). Filament's own scalers on the Adreno 619, ms a frame, Bleecker Street / First Avenue: as it is (75% of the window, which Android stretches for nothing) 26.4 / 29.4; 75% through Filament's plain stretch 38.6 / 40.4; 60% plain 31.8 / 34.1; 60% with Qualcomm's SGSR 33.6 / 35.8; 60% with AMD's FSR 37.1 / 39.7. Going through a picture of its own and the passes after it costs about 12 ms, a 75 to 60% cut in pixels saves 6 to 7, SGSR itself takes about 2. Only a single pass of our own could come near to even.
 
@@ -67,3 +70,5 @@ Each layer left out in turn on one flight, the whole picture timed again between
 | the ground beyond the squares | 2.0 |
 | water, sky, towns, airport, people and traffic, grass | under 0.5 each |
 | nothing drawn at all still takes | 11.1 |
+
+Tried here and not worth it (ms of 35): a third program for level meadows, without the cliffs' code, 0.3 (a pixel that leaves early costs next to nothing); the rock's noise from a table, 0.1; a cheaper arctangent in the trees' program, 0. Blending two views of each tree between 700 m and 1.3 km takes some 3, and without it they flick from one view to the next. Runs settle on one of two sets of the ground's squares, 306,000 or 323,000 triangles, 0.8 ms apart: compare like with like.

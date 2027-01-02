@@ -60,7 +60,7 @@ const kinds = (C) => { const S = [...C.set.values()].map((s) => { const d = C.dr
 // what is shown that shouldn't be, or not as it should: an empty set, a picture's square past its band of distances, a triangle or a block of the wrong corners
 const shownBad = (C, x, y, z) => { for (const s of kinds(C).models) if (s.shown && !s.count) return 'a model with nothing to draw is shown';
   for (const s of kinds(C).near) { const b = s.box, g = [x, y, z].map((v, q) => Math.abs(v - b.center[q])), least = Math.hypot(...g.map((v, q) => Math.max(0, v - b.half[q]))), most = Math.hypot(...g.map((v, q) => v + b.half[q])); if (least > s.imp[3] + 1 || most < s.imp[2] - 1) return `a square ${least.toFixed(0)} to ${most.toFixed(0)} m off shown for ${s.imp[2]} to ${s.imp[3]}`; }
-  for (const d of C.draw.values()) { const n = C.mi.get(d.mi)?.name; if (n === 'tree_far' ? d.from !== 12 || d.count !== 3 : n === 'octimp_low_solid' && !(d.from === 0 && d.count === 12) && !(d.from === 15 && d.count === 24)) return `${n} draws ${d.count} from ${d.from}`; } return ''; };
+  for (const d of C.draw.values()) { const n = C.mi.get(d.mi)?.name; if (n === 'tree_far' ? d.from !== 12 || d.count !== 3 : n === 'octimp_far' ? !(d.from === 0 && d.count === 12 || d.from === 15 && d.count === 24) : n === 'octimp_low_solid' && (d.from !== 15 || d.count !== 24)) return `${n} draws ${d.count} from ${d.from}`; } return ''; };
 
 // one lane between the trees and the grass (a device with one or two workers), answered between frames: they take turns (src/flora.js update). The
 // trees asked first every frame, and the grass came when 10,000 cells were done

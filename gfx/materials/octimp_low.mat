@@ -128,12 +128,17 @@ vertex {
             if (v2.z > v1.z) { vt = v1; v1 = v2; v2 = vt; }
             if (v3.z > v2.z) { vt = v2; v2 = v3; v3 = vt; }
             /* (only for a tree big enough on the screen for the snap to show, about 8 to 14 pixels: the second view is work for every corner of thousands of trees, 6 fps on the tablet if all have it) */
+#if IMP_ONE
+            const float s = 0.0; /* (octimp_far: too small on the screen for the change of view to show, and no code for it) */
+#else
             float s = (v2.z - v3.z) / max(v1.z + v2.z - 2.0 * v3.z, 1e-4) * smoothstep(0.005, 0.009, R / cDist);
+#endif
             frameBasis(vw, bx, by);
             vec3 bxo = vec3(cy * bx.x - sy * bx.z, bx.y, sy * bx.x + cy * bx.z), byo = vec3(cy * by.x - sy * by.z, by.y, sy * by.x + cy * by.z);
             mat2 L1 = toView(v1.xy, N, bxo, byo);
             int impK = int(position.x + 0.5), row0 = int(iData.x + 0.5) * Ni * Ni;
             impS = spokeEnd(impK, row0 + int(v1.x + 0.5) * Ni + int(v1.y + 0.5), L1, cDist, position.y, iData.y);
+#if !IMP_ONE
             if (s > 0.02) {
                 mat2 L2 = toView(v2.xy, N, bxo, byo);
                 /* its spoke that points the same way: seen from above, neighbouring views are turned a quarter or a half from each other */
@@ -146,6 +151,7 @@ vertex {
 #endif
                 vec2 cell = vr.xy * N + v2.xy; vAlt = vec4((L2 * impS) * 0.5 + 0.5, cell.x + cell.y * materialParams.dims.x, s);
             }
+#endif
             vL0 = (L1 * impS) * 0.5 + 0.5; vB0 = vr.xy * N + v1.xy;
         }
         float tq = fract(iData.y * 7.31), tw = fract(iData.y * 3.17) - 0.5;
@@ -187,10 +193,14 @@ fragment {
         mediump vec2 vYaw = vec2(variable_vFogB.w, variable_vTint.w);
         vec2 u0 = (getUV1() + clamp(getUV0(), 0.004, 0.996)) / materialParams.dims;
         mediump vec4 impA = texture(materialParams_map, u0), impNa = texture(materialParams_tImpN, u0);
+#if IMP_ONE
+        mediump float alpha = impA.a;
+#else
         mediump float s = variable_vAlt.w, edge = 0.5 * smoothstep(OUTLINE, 0.5, s), alpha = impA.a; /* (the same all over a tree; edge: the second view's share of the outline) */
         if (s > 0.0) { float c = floor(variable_vAlt.z + 0.5), w = materialParams.dims.x, cy = floor((c + 0.5) / w);
           vec2 u1 = (vec2(c - cy * w, cy) + clamp(variable_vAlt.xy, 0.004, 0.996)) / materialParams.dims;
           mediump vec4 impB = texture(materialParams_map, u1); alpha = mix(impA.a, impB.a, edge); impA = mix(impA, impB, s); impNa = mix(impNa, texture(materialParams_tImpN, u1), s); }
+#endif
 #if IMP_SOLID
         { mediump vec3 leaf = impA.rgb / max(impA.a, 0.15); /* (the picture's clear parts are black: what is averaged in of them taken out) */
           impA.rgb = mix(vec3(0.0175, 0.0252, 0.0050), leaf, smoothstep(0.02, 0.25, impA.a)) * 0.9; }

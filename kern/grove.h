@@ -4,7 +4,7 @@
 // own records and blocks (a run of records with a box: it draws the runs in view), three ways by distance:
 //  - the models near the camera (models()): a set a variant and detail, in the order they are drawn, nearest first
 //  - pictures of them out to MID_D (stands()): a 550 m square at a time, nearest first, so that a crown hides the ones behind it cheaply
-//  - simpler pictures past that (lump()): 6 x 6 cells a draw, or 18 x 18 far away; a block a cell; the small things after the trees, so
+//  - simpler pictures past that (lump()): 3 x 3 cells a draw, or 18 x 18 far away; a block a cell; the small things after the trees, so
 //    that a far one draws fewer. Only what changed is written again
 #pragma once
 #include "pen.h"
@@ -14,7 +14,7 @@ static const double MID_D = 700, NEAR_PAD = 150, NEAR_MOVE = 75, SMALL_FAR = 250
 // a tree is its picture from where it is about as big on the screen as any other then: of the models' reach, the place's usual tree all of it, a taller one more, up to MOST_K, a lower one less, down to LEAST; a small thing SMALL_CUT
 // (by its bounding ball; octimp_low.mat works out the same, #878). The usual one (usual()): the mean of the place's kinds, each by how much of the picture it covers, so that all of them together cost as much as with one distance for every tree
 
-using woods::STRIDE; enum { DRAWS = 12, CH = 6, BIG = 3, RINGS = 48, L1 = 32, L2 = 16, TN = 32}; static const int AGAIN = 30; // (STREET_SEEN: the near-only street trees; AHEAD_M: a cell is made this much before its nearest tree can be seen: half its diagonal, and how far the camera goes between two plans; CH cells a chunk's side, BIG chunks a block's; MOST: records a draw; L1, L2, TN: sides of the tables below, places by remainder; AGAIN: frames between two makings of a chunk, three times that for a block; less while much of it is new: due)
+using woods::STRIDE; enum { DRAWS = 12, CH = 3, BIG = 6, RINGS = 48, L1 = 64, L2 = 16, TN = 32}; static const int AGAIN = 30; // (STREET_SEEN: the near-only street trees; AHEAD_M: a cell is made this much before its nearest tree can be seen: half its diagonal, and how far the camera goes between two plans; CH cells a chunk's side, BIG chunks a block's; MOST: records a draw; L1, L2, TN: sides of the tables below, places by remainder; AGAIN: frames between two makings of a chunk, three times that for a block; less while much of it is new: due)
 struct Look { float R, H, bR, bY; i32 hit, small; }; // (a variant: its crown, height, bounding ball's radius and middle; something to run into; gone past SMALL_FAR)
 struct Cell { i32 ci, cj; float* d; i32 n, nBase, nRest, job, tile, over, at; double dist; u8 on, dense, want, only, had, sn, regen, reseat, no, shown, queued; }; // (tile: the Land it stands on, 0 the core; job: in a worker, over: the Land it is made on there; at: in live; only: its street trees; had: made so; sn: near enough for the near-only ones; no: a worker couldn't)
 struct Land { i32 i, j, n, segs, refs, live; double x0, z0, st; float* H; }; // (an outer tile's heights, kept while anything stands on them)
