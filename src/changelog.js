@@ -3,7 +3,7 @@
 // (what they can see or do now), not for developers.
 export const CHANGELOG = [
   { v: '1.643.0', items: [
-    "Trees have softer edges on Low and Medium.",
+    "Trees no longer get see-through dots as you fly toward them.",
     "On the website, trees fill in sooner when a flight starts.",
   ] },
   { v: '1.642.0', items: [

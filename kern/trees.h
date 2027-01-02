@@ -59,7 +59,7 @@ struct Trees : Kit {
   // to all there are (each)
   u32 dress(u32 m, int as) {
     if (as == LEAFY || as == STONY) { namespace p = par::veg_low; put(m, p::transl, as == LEAFY ? 1.f : 0.f); put(m, p::rough, as == LEAFY ? 0.78f : 0.95f, 0); put(m, p::photoR, 0, 0, 0, 0); put3(m, p::day, 1, 1, 1); put(m, p::sun, 0, 1, 0, 0); }
-    else if (as == STAR) { namespace p = par::octimp_low; tex(m, p::map, colour, MIPS); tex(m, p::tImpN, normal, MIPS); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct, (float)g->usual); put(m, p::rough, rich ? 0 : 0.5f, 0); } /* (rough: how far out past its outline a tree's edge fades, of a pixel: Low and Medium, whose window has samples to cover some of) */
+    else if (as == STAR) { namespace p = par::octimp_low; tex(m, p::map, colour, MIPS); tex(m, p::tImpN, normal, MIPS); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct, (float)g->usual); put(m, p::rough, 0.78f, 0); }
     else { namespace p = par::tree_far; tex(m, p::map, colour, MIPS); tex(m, p::sgInstances, pic[BLANK], LINEAR); tex(m, p::tSup, reachOf, NEAREST); tex(m, p::impVar, table, NEAREST); put(m, p::dims, (float)(gx * oct), (float)(gy * oct)); put(m, p::transl, 1); put(m, p::views, (float)oct); } // (its set's slot known to the renderer before a drawable with trees is given it)
     for (int k = LEAF; k <= SHADE; k++) wearPic(m, as, k); wearShade(m, as); return m;
   }
