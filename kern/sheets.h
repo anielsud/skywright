@@ -167,7 +167,7 @@ struct Sheets : Kit {
     o.tubed = 1; if (!tubes::count(h)) return; tubeNow = true; const tubes::Made T = tubes::make(h, (const placed::Head*)parts); if (!T.ni) return;
     static const Attr A[3] = {{POSITION, 0, U16 | 3, 0, 0, 28}, {CUSTOM0, 0, F32 | 3, 0, 8, 28}, {CUSTOM0 + 1, 0, I8 | 3, 0, 24, 28}}; const Buf B = {T.v, (u32)T.nv * 28}; const void* ix = T.ix; const bool wide = T.nv > 65535; if (!wide) { u16* w = anew<u16>((u32)T.ni); for (int k = 0; k < T.ni; k++) w[k] = (u16)T.ix[k]; ix = w; }
     int lo_ = 65535, hi_ = 0; for (int k = 0; k < T.nv; k++) { lo_ = T.v[k].y < lo_ ? T.v[k].y : lo_; hi_ = T.v[k].y > hi_ ? T.v[k].y : hi_; } const float up = .01f * h.up, half = squares::SIDE_CM / 2.f; const Box box = {{half, (lo_ + hi_) / 2.f, half}, {half, (hi_ - lo_) / 2.f + 1, half}};
-    const float M[16] = {.01f, 0, 0, 0, 0, up, 0, 0, 0, 0, .01f, 0, (float)(h.a * squares::SIDE_M), h.y0 / 100.f, (float)(h.c * squares::SIDE_M), 1}; o.tube = mesh(T.nv, A, 3, &B, 1, ix, T.ni, box, wide ? 4 : 2); How w; w.at = M; o.dt = draw(o.tube, tubeMi, w);
+    const float M[16] = {.01f, 0, 0, 0, 0, up, 0, 0, 0, 0, .01f, 0, (float)(h.a * squares::SIDE_M), h.y0 / 100.f, (float)(h.c * squares::SIDE_M), 1}; o.tube = mesh(T.nv, A, 3, &B, 1, ix, T.ni, box, wide ? 4 : 2); How w; w.at = M; w.order = order - 1; /* (before the squares, so that depth leaves out their own plain walls behind it: 4 ms of the tablet's 17.5 inside a tunnel) */ o.dt = draw(o.tube, tubeMi, w);
   }
   void lapse(bool on) {
     tellGrass();
