@@ -4,7 +4,7 @@
 // own records and blocks (a run of records with a box: it draws the runs in view), three ways by distance:
 //  - the models near the camera (models()): a set a variant and detail, in the order they are drawn, nearest first
 //  - pictures of them out to MID_D (stands()): a 550 m square at a time, nearest first, so that a crown hides the ones behind it cheaply
-//  - simpler pictures past that (lump()): 6 x 6 cells a draw, or 18 x 18 far away; a block a cell; the small things after the trees, so
+//  - simpler pictures past that (lump()): 3 x 3 cells a draw, or 18 x 18 far away; a block a cell; the small things after the trees, so
 //    that a far one draws fewer. Only what changed is written again
 #pragma once
 #include "pen.h"
