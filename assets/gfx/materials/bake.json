@@ -1816,30 +1816,30 @@
    "source": "gfx/materials/mirror_streak.mat"
   },
   "octimp_far": {
-   "bytes": 20390,
+   "bytes": 20438,
    "defines": {
     "IMP_ONE": 1,
     "IMP_SOLID": 1
    },
-   "hash": "42f7d0dbd0099622d8d9d8c442c14161390b4c7bca6ae743fac45a168d4e157c",
+   "hash": "5329ee2ba04bf011a5d4f3f36638327466d2ef4bf935fc47f89bbe6741afcc50",
    "source": "gfx/materials/octimp_low.mat"
   },
   "octimp_low": {
-   "bytes": 27251,
+   "bytes": 27299,
    "defines": {
     "IMP_ONE": 0,
     "IMP_SOLID": 0
    },
-   "hash": "a7826ddec94efaf920594317d6705720efaa410647b19dd03ad0886cc1a739a5",
+   "hash": "41800797838c55e2f52dec79a8191558da362dc302d96177c145cb30b23b3610",
    "source": "gfx/materials/octimp_low.mat"
   },
   "octimp_low_solid": {
-   "bytes": 22506,
+   "bytes": 22554,
    "defines": {
     "IMP_ONE": 0,
     "IMP_SOLID": 1
    },
-   "hash": "74c33eb9887c6999360007cb2eace86ab660ad51e45485cd3898748eb2c5d1f3",
+   "hash": "cfe8703568d1d8aa7740337d92f544c8371b93712a6bd6afa28fb05b22f7f123",
    "source": "gfx/materials/octimp_low.mat"
   },
   "parts_low": {

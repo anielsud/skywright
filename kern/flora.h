@@ -24,13 +24,13 @@ static const Tier TIERS[4] = {
   {woods::OPEN_C, 40, 2500, 12000, 200, 0, 2, 0, 0, 0, 0, 140}, {1000, 60, 2000, 13000, 220, 50, 3, 0, 90, 1 / 1.2, 120, 150}, {2000, 150, 3200, 16000, 700, 160, 5, 14000, 110, 1 / 0.55, 200, 320}, {2800, 240, 4200, 19000, 1200, 220, 7, 24000, 150, 1 / 0.4, 260, 450}};
 // (m) a city's street trees reach this far at every quality: to the detailed ground's edge (fine 0.9 km, loaded 2.5 km); the far canopy past it has the parks and woods, not the streets
 static const double STREET_R = 2500, MOVED = 150, FIRST_MS = 40, GRASS_MS = 2.5, CS = 16;
-static const int BATCH = 16, JOBS = 2, GRASS = 32, AHEAD = 48; // (cells a job, jobs at once; cells of grass a job; new ones of those a step under the test stepper)
+static const int BATCH = 32, JOBS = 3, GRASS = 32, AHEAD = 48; // (cells a job (32: what a Job holds), jobs at once: a job goes out once a frame, so these are what says how soon a place has its trees: 16 and 2 took 7 s round Lauterbrunnen, 32 and 3 take 4 (#1073); cells of grass a job; new ones of those a step under the test stepper)
 enum { TREES = 1, TUFTS_ = 2 }; // (whose turn for a worker it is: queue.h Ask.what)
 enum { STEPPED = 1, DRAWN = 2 };
 
 struct Fixed { i32 i, j, next, made, n, far; double* d; }; // (a cell's fixed trees: x, z, scale, variant each; far: how many of them the far layer has too, -1 all)
 struct Street { u8* file; i32 C; const i16 *ci, *cj; const u32* start; const u16 *x, *z; const u8* d; i32 *at, i0, j0, w; }; // (the survey: tools/realworld/streettrees.py. x, z: cm from the cell's corner; d: the trunk, inches; at: which of its cells is at i, j, -1 none. Two of them: the city's own count of its streets, and what that leaves out, the yards and the towns round it: tools/bake/yardtrees.py)
-struct Job { i32 n, grass, m, k[GRASS]; u8 dense[GRASS], only[GRASS]; };
+struct Job { i32 n, grass, m, k[GRASS]; u8 dense[GRASS], only[GRASS]; }; static_assert(BATCH <= GRASS, "a Job has room for GRASS cells");
 struct Back { Job j; i32* t; float* f; i32 at; }; // (trees back from a worker, not all taken in yet)
 struct Slots { Vec<const void*> p; Vec<i32> n, bytes; void add(const void* a, int m, int size) { p.push(a); n.push(m); bytes.push(size); } // (arrays into one block: src/jobsK.js block)
   u8* pack(int& len) { int o = (p.n * 8 + 15) & ~15; const int h = o; for (int k = 0; k < p.n; k++) if (n[k]) o = (o + n[k] * bytes[k] + 15) & ~15; u8* b = azero<u8>(o); i32* H = (i32*)b; int at = h; for (int k = 0; k < p.n; k++) if (n[k]) { H[k * 2] = at; H[k * 2 + 1] = n[k]; memcpy(b + at, p[k], n[k] * bytes[k]); at = (at + n[k] * bytes[k] + 15) & ~15; } len = o; return b; } };
