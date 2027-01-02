@@ -11,3 +11,7 @@ export function storedTexture(gfx, { width, height, format, levels }) {
   });
   return id;
 }
+// the same of a picture in layers, as the near building walls' are (walls.js): a texture there already. Some layers at a time, whole ones: ASTC all of a level's (as above)
+export function sendLayers(gfx, id, { n, format, levels }) {
+  levels.forEach((b, level) => { const s = Math.max(1, n >> level), side = SIDE[format] || 1, one = Math.ceil(s / side) ** 2 * (SIDE[format] ? 16 : 4), all = b.length / one, k = format.startsWith('astc') ? all : Math.max(1, Math.floor(STRIP / one)); for (let z = 0; z < all; z += k) { const depth = Math.min(k, all - z); gfx.textureData(id, b.subarray(z * one, (z + depth) * one), { level, z, width: s, height: s, depth }); } });
+}

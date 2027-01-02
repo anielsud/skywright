@@ -55,25 +55,25 @@ export function useSolid(root, S) {
     const cut = !!o.geometry.attributes.dmg?.cut; if (m.solidTwin && !cut) o.material = m.solidTwin; else if (m.cutTwin && cut) o.material = m.cutTwin; });
 }
 
-// The facade atlas's pictures, painted by tools/bake/walls.py (tools/bake/walls/paint.js) and stored without loss: colour (its alpha: cut-outs), masks (window, tint,
-// roughness) and relief (above Low only, which has no use for it), at each quality's cell size, and the cells' averages: AVG_ROWS rows a size, one after the other.
+// The facade atlas's pictures, painted by tools/bake/walls.py (tools/bake/walls/paint.js) and stored without loss: colour (its alpha: cut-outs) and masks (window, tint,
+// roughness), at each quality's cell size (near walls are drawn from finer ones: src/gfx/walls.js LEAN), and the cells' averages: AVG_ROWS rows a size, one after the other.
 export const WALLS = [[128, 'low'], [192, 'medium'], [256, 'high'], [384, 'ultra']], AVG_ROWS = 3;
 export const wallPx = (q) => (WALLS.find((w) => w[1] === q) || WALLS[2])[0]; // (a quality's cell size)
-const PLAIN = { map: [196, 190, 180, 255], data: [0, 0, 217, 255], nrm: [128, 128, 255, 255] }, FILES = { map: 'colour', data: 'masks', nrm: 'relief' };
+const PLAIN = { map: [196, 190, 180, 255], data: [0, 0, 217, 255] }, FILES = { map: 'colour', data: 'masks' };
 const _atlases = new Map();
 // a picture's bytes, the bottom row first
 async function pixels(url, W) {
   const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); const b = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'flipY' });
   if (b.width !== W) throw new Error(`${url}: ${b.width} across, not ${W}`); const c = new OffscreenCanvas(b.width, b.height), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); b.close(); return new Uint8Array(g.getImageData(0, 0, c.width, c.height).data.buffer);
 }
-// the atlas at a cell size: its textures (map, data, nrm, avg). Plain till its pictures are in (ready: a start waits for that), then filled in where it is
+// the atlas at a cell size: its textures (map, data, avg). Plain till its pictures are in (ready: a start waits for that), then filled in where it is
 export function buildingAtlas(cellPx = 256) {
   let A = _atlases.get(cellPx); if (A) return A; const W = cellPx * COLS, H = cellPx * ROWS, at = WALLS.findIndex((w) => w[0] === cellPx), name = WALLS[at][1];
   const tex = (k) => { const d = new Uint8Array(W * H * 4); new Uint32Array(d.buffer).fill(new Uint32Array(Uint8Array.from(PLAIN[k]).buffer)[0]); const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.UnsignedByteType); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; };
-  A = { cellPx, map: tex('map'), data: tex('data'), nrm: name === 'low' ? null : tex('nrm'), avg: new THREE.DataTexture(new Uint8Array(NCELL * 4 * AVG_ROWS).fill(190), NCELL, AVG_ROWS, THREE.RGBAFormat, THREE.UnsignedByteType), ready: null };
+  A = { cellPx, map: tex('map'), data: tex('data'), avg: new THREE.DataTexture(new Uint8Array(NCELL * 4 * AVG_ROWS).fill(190), NCELL, AVG_ROWS, THREE.RGBAFormat, THREE.UnsignedByteType), ready: null };
   A.map.colorSpace = THREE.SRGBColorSpace; A.avg.magFilter = A.avg.minFilter = THREE.NearestFilter; A.avg.generateMipmaps = false; A.avg.needsUpdate = true; _atlases.set(cellPx, A);
   if (typeof createImageBitmap === 'undefined') return A; /* (Node) */
-  const keys = ['map', 'data', 'nrm'].filter((k) => A[k]), avg = async () => { const r = await fetch('assets/walls/averages.bin'); if (!r.ok) throw new Error(`averages.bin: ${r.status}`); const n = NCELL * 4 * AVG_ROWS; return new Uint8Array(await r.arrayBuffer(), at * n, n); };
+  const keys = ['map', 'data'], avg = async () => { const r = await fetch('assets/walls/averages.bin'); if (!r.ok) throw new Error(`averages.bin: ${r.status}`); const n = NCELL * 4 * AVG_ROWS; return new Uint8Array(await r.arrayBuffer(), at * n, n); };
   A.ready = Promise.all([avg(), ...keys.map((k) => pixels(`assets/walls/${name}-${FILES[k]}.webp`, W))]).then(([a, ...P]) => {
     A.avg.image.data.set(a); keys.forEach((k, i) => { A[k].image.data = P[i]; }); for (const t of [A.avg, ...keys.map((k) => A[k])]) t.needsUpdate = true; return true;
   }).catch((e) => { console.warn('walls:', e.message); _atlases.delete(cellPx); return false; }); /* (plain walls; asked for again with the next place) */
@@ -172,7 +172,7 @@ export function buildingMaterial({ cellPx = 256, interiors = true, ground = fals
   if (lean) interiors = false;
   if (!lean || ground) solid = false;
   const mat = lean ? new THREE.MeshLambertMaterial({ map: A.map, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground || solid ? 0 : 0.5 })
-    : new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.nrm, vertexColors: true, roughness: 1, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground ? 0 : 0.5 });
+    : new THREE.MeshStandardMaterial({ map: A.map, vertexColors: true, roughness: 1, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0, alphaTest: ground ? 0 : 0.5 });
   if (ground) { mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -6; }
   mat.normalScale?.set(1, 1);
   const U = { tData: { value: A.data }, tAvg: { value: A.avg }, tFac: { value: FAC_TEX }, tFacU: { value: FAC_UTEX }, uRect: { value: rectArr() }, uCP: { value: parArr() } };

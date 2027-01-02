@@ -16,6 +16,7 @@ struct Photo {
     uint32_t width() const { return t.get_width(); }
     uint32_t height() const { return t.get_height(); }
     uint32_t levels() const { return t.get_levels() ? t.get_levels() : 1; }
+    uint32_t layers() const { return t.get_layers() ? t.get_layers() : 1; } /* (of an array: the building walls', a layer a kind of wall) */
     uint32_t blockWidth() const { return t.get_block_width(); }
     uint32_t blockHeight() const { return t.get_block_height(); }
     /* the transcoder's name for an SG_TEX_*; false: not one this file can become */
@@ -38,7 +39,7 @@ struct Photo {
     uint32_t bytes(uint32_t level, uint32_t format) const {
         basist::transcoder_texture_format f; return level < levels() && target(format, f) ? blocks(level, f) * basist::basis_get_bytes_per_block_or_pixel(f) : 0;
     }
-    bool make(uint32_t level, uint32_t format, uint8_t* out) {
-        basist::transcoder_texture_format f; return level < levels() && target(format, f) && t.transcode_image_level(level, 0, 0, out, blocks(level, f), f);
+    bool make(uint32_t level, uint32_t format, uint8_t* out, uint32_t layer = 0) {
+        basist::transcoder_texture_format f; return level < levels() && target(format, f) && t.transcode_image_level(level, layer, 0, out, blocks(level, f), f);
     }
 };

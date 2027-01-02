@@ -101,10 +101,10 @@ struct Stage : Kit {
   u32 place(int f, int w, int h) { if (!landed(f)) return 0; Kept& q = k[f]; q.state = HERE; return q.id = texture(w, h, PICT[f - PICTURES].format, levelsOf(w, h), 2); }
   // the building walls of a quality (facade.h): their textures, for the host to put what it has baked into: a cell px texels, the lean ones' layers n, in so many levels. The full walls' relief is baked into the lean ones
   static int wallsOf(int f) { const int t = f - PICTURES - pic::walls_low; return t >= 0 && t < quality::TIERS ? t : -1; }
-  facade::Sheet* walls(int f, int px, int n, int levels) {
+  facade::Sheet* walls(int f, int px, int n, int levels, int format) { // (px: a cell of the whole pictures; n: of the lean walls' layers, kept in that format)
     if (!landed(f)) return 0; Kept& q = k[f]; q.state = HERE; facade::Sheet& W = wall[wallsOf(f)]; memset((void*)&W, 0, sizeof W); u32* p = W.pic; const int w = px * cells::ACROSS, h = px * cells::DOWN, m = levelsOf(w, h); using X = Walled;
     p[X::COLOURS] = texture(w, h, SRGBA8, m); p[X::DATA] = texture(w, h, RGBA8, m); if (wallsOf(f) >= quality::HIGH) p[X::SOLID] = texture(w, h, SRGBA8, m); p[X::MEAN] = texture(cells::CELLS, cells::MEANS, RGBA8); p[X::HOLES] = texture(1 + HOLES, SLOTS, RGBA32F); p[X::FACADES] = texture(2, cells::PROGRAMS, RGBA32F); p[X::CODES] = texture(cells::CELLS, 2, RGBA32F); p[X::LCODES] = texture(cells::CELLS, 2, RGBA32F);
-    q.id = p[X::LEAN] = own(TEX); u32* r = PEN.t.rec(R_TEX, 5); r[0] = q.id; r[1] = r[2] = (u32)n; r[3] = cells::LAYERS; r[4] = (u32)SRGBA8 | 1 << 8 | (u32)levels << 16; this->n[N_TEXTURES]++; return &W;
+    q.id = p[X::LEAN] = own(TEX); u32* r = PEN.t.rec(R_TEX, 5); r[0] = q.id; r[1] = r[2] = (u32)n; r[3] = cells::LAYERS; r[4] = (u32)format | 1 << 8 | (u32)levels << 16; this->n[N_TEXTURES]++; return &W;
   }
   void bare(int f) { for (u32& t : wall[wallsOf(f)].pic) { if (t) drop(TEX, t); t = 0; } }
   void lost(int f) { if (!landed(f)) return; Kept& q = k[f]; if (f >= PICTURES && wallsOf(f) < 0) { q.state = LOST; q.id = PICT[f - PICTURES].layers ? 0 : clear(PICT[f - PICTURES].format); return; } q.state = NOT; if (q.pinned) { q.pinned = q.warm = q.due = 0; q.users--; out.busy--; } } // (whoever holds it lets it go as if it were here: let)
@@ -195,7 +195,7 @@ EX(stageWants) const i32* stageWants(Stage* S) { S->given.n = 0; S->given.push(S
 EX(stageRoom) u8* stageRoom(Stage* S, int f, int w, int h) { S->begin(); return S->room(f, w, h); }
 EX(stageCame) u32 stageCame(Stage* S, int f) { S->came(f); return S->k[f].id; }
 // the building walls of a quality, baked by the host from what is stored: their textures (0: nobody wants them now), by walls.h Pic, for it to fill; after them where the cells' averages go. And the ways a wall is put together, 16 bytes each, as whoever adds one writes them
-EX(stageWalls) u32* stageWalls(Stage* S, int f, int px, int n, int levels) { S->begin(); facade::Sheet* W = S->walls(f, px, n, levels); return W ? W->pic : 0; }
+EX(stageWalls) u32* stageWalls(Stage* S, int f, int px, int n, int levels, int format) { S->begin(); facade::Sheet* W = S->walls(f, px, n, levels, format); return W ? W->pic : 0; }
 EX(stagePlace) u32 stagePlace(Stage* S, int f, int w, int h) { S->begin(); return S->place(f, w, h); }
 EX(stageLost) void stageLost(Stage* S, int f) { S->begin(); S->lost(f); }
 EX(stageReady) int stageReady(const Stage* S, const Hold* h) { return S->ready(*h); }
