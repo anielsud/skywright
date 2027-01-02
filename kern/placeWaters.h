@@ -69,7 +69,7 @@ void Making::waterways() {
     J.arr([&] { double lat = 0, lon = 0, w = 6, most = 1e4, r = 200; J.obj([&](::Json::Str k) { double* v = k.is("lat") ? &lat : k.is("lon") ? &lon : k.is("w") ? &w : k.is("max") ? &most : k.is("r") ? &r : 0; if (v) *v = J.num(); else J.skip(); });
       const double E = (lon - P.lon0) * D * ER * fcos(P.lat0 * D), N = (lat - P.lat0) * D * ER; if (nf < 8) { const double v[5] = {E * fcos(th) - N * fsin(th), -(E * fsin(th) + N * fcos(th)), r, most, w}; memcpy(fall + nf++ * 5, v, 40); } }); }); }); if (J.bad) __builtin_trap();
   areset();
-  if (nf) { spill::falls(fall, nf); drapes->spilt(Drapes::FALLS); } if (on && P.streams.end.n) { spill::streams(P.streams.d.p, P.streams.end.p, P.streams.end.n, P.beds.d.p, P.beds.end.p, P.beds.end.n); drapes->spilt(Drapes::STREAMS); } atrim();
+  if (nf) { spill::falls(fall, nf); drapes->spilt(Drapes::FALLS); } if (on && P.streams.end.n) { spill::streams(P.streams.d.p, P.streams.end.p, P.streams.end.n, P.beds.d.p, P.beds.end.p, P.beds.end.n, P.brooks.d.p, P.brooks.end.p, P.brooks.end.n); drapes->spilt(Drapes::STREAMS); } atrim();
 }
 // the lakes above the World's water level (the valley lakes at its level are its water): flat, at their own level, a little over it, the depth under each point by the ground as it lies, the roads' and the layout's
 void Making::ponds() {

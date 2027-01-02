@@ -10,8 +10,8 @@ static double h(double x, double z) { return gridAt(x, z); }
 struct Made { Vec<float> pos, st, dir, puff, at; Vec<u32> idx; int nRiver; } static R; // (st: which edge, m along, the slope, half the width; or which edge, lip to foot, a number of its own, the drop)
 
 static bool openAt(double x, double z) { double t = 0; for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { const int v = coverAt(x + a * 12, z + b * 12); t += v <= 1 ? 0 : (v - 1) / 254.0; } return t / 9 <= 0.5; }
-static void stream(double hw, const double* p, int n) {
-  double* Y = anew<double>(n); for (int i = 0; i < n; i++) Y[i] = h(p[i * 2], p[i * 2 + 1]);
+static void stream(double hw, const double* p, int n, const double* own = 0) { // (own: its points' heights, if it has them; else the ground's here)
+  double* Y = anew<double>(n); for (int i = 0; i < n; i++) Y[i] = own ? own[i] : h(p[i * 2], p[i * 2 + 1]);
   const double wl = (WLD.water == WLD.water ? WLD.water : -1e4) + 0.3; double along = 0; int prev = -1;
   for (int i = 0; i < n; i++) {
     const int a = i ? i - 1 : 0, b = i + 1 < n ? i + 1 : n - 1; const double x = p[i * 2], z = p[i * 2 + 1], dx = p[b * 2] - p[a * 2], dz = p[b * 2 + 1] - p[a * 2 + 1]; double l = hyp2(dx, dz); if (l == 0) l = 1;
@@ -64,7 +64,14 @@ static void bed(const double* p, int n) {
     if (i) { u32* q = R.idx.add(6); const u32 v[6] = {e - 2, e, e - 1, e - 1, e, e + 1}; for (int k = 0; k < 6; k++) q[k] = v[k]; }
   }
 }
-// streams: n of them, each half its width then its points (x, z), up to end[k]: rivers first (what is drawn first at a lower level); falls: n of them, 5 numbers each. What they come to is in R
-static void streams(const double* A, const i32* end, int n, const double* B, const i32* bend, int nb) { R = {}; for (int k = 0; k < nb; k++) { const int from = k ? bend[k - 1] : 0; bed(B + from, (bend[k] - from) / 4); } for (int big = 1; big >= 0; big--) { for (int k = 0; k < n; k++) { const int from = k ? end[k - 1] : 0, m = (end[k] - from - 1) / 2; const double* p = A + from; if (m > 1 && (p[0] >= 5) == (big == 1) && !(big && nb)) stream(p[0], p + 1, m); } if (big) R.nRiver = R.idx.n; } }
+// streams: n of them, each half its width then its points (x, z), up to end[k] (C: the small ones with their heights, x, z, y, in their stead): rivers first (what is drawn first at a lower level); falls: n of them, 5 numbers each. What they come to is in R
+static void streams(const double* A, const i32* end, int n, const double* B, const i32* bend, int nb, const double* C, const i32* cend, int nc) {
+  R = {}; for (int k = 0; k < nb; k++) { const int from = k ? bend[k - 1] : 0; bed(B + from, (bend[k] - from) / 4); }
+  for (int big = 1; big >= 0; big--) {
+    if (big ? !nb : !nc) for (int k = 0; k < n; k++) { const int from = k ? end[k - 1] : 0, m = (end[k] - from - 1) / 2; const double* p = A + from; if (m > 1 && (p[0] >= 5) == (big == 1)) stream(p[0], p + 1, m); }
+    if (big) R.nRiver = R.idx.n;
+  }
+  for (int k = 0; k < nc; k++) { const int from = k ? cend[k - 1] : 0, m = (cend[k] - from - 1) / 3; const double* p = C + from; if (m < 2) continue; double *q = anew<double>(m * 2), *y = anew<double>(m); for (int i = 0; i < m; i++) { q[i * 2] = p[1 + i * 3]; q[i * 2 + 1] = p[2 + i * 3]; y[i] = p[3 + i * 3]; } stream(p[0], q, m, y); }
+}
 static void falls(const double* A, int n) { R = {}; for (int k = 0; k < n; k++) fall(A + k * 5, k); }
 }

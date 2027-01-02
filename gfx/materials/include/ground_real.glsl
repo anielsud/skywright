@@ -94,6 +94,14 @@ vec3 rockBands(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
    (and white: a place's tint is for its meadows and rock) */
 vec3 groundTop(vec3 c) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(c, l * vec3(0.97, 1.0, 1.07), 0.85 * smoothstep(0.6, 1.0, min(c.r, min(c.g, c.b)))); vec3 e = max(c - 0.5, 0.0); return c - e + e / (1.0 + e * 1.7); }
 
+/* (snow up in a mountain place: the photograph has it as white as it can be, and the game's sun on that was past what a screen shows: one flat, yellowish white with no hollow or furrow in it. Up there what is bright is eased
+   down, always the brighter the brighter it was, and the paler the nearer it is to snow's own cool white: #1069) */
+vec3 snowTop(vec3 c, float y) {
+    float up = smoothstep(1700.0, 2300.0, y) * step(0.001, materialParams.rockShd.w); if (up <= 0.0) return c;
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), to = 0.5 * (1.0 - exp(-l * 2.3)), w = smoothstep(0.22, 0.5, min(c.r, min(c.g, c.b)));
+    return mix(c, mix(c * min(to / max(l, 1e-3), 1.0), to * vec3(0.95, 1.0, 1.09), w), up);
+}
+
 vec3 realGround(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     vec3 satSun = materialParams.satSun; float satGain = materialParams.sat.x, satDeshade = materialParams.sat.y;
     float lit = max(dot(n, satSun), 0.0) * 0.75 + 0.25, ref = max(satSun.y, 0.2) * 0.75 + 0.25;
@@ -108,7 +116,7 @@ vec3 realGround(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
 #endif
     c *= vec3(1.0 + 0.06 * sh, 1.0 + 0.03 * sh, 1.0 - 0.3 * sh);
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, materialParams.satWB.w);
-    return min(groundTop(c * k * satGain * materialParams.satWB.rgb), vec3(0.92));
+    return snowTop(min(groundTop(c * k * satGain * materialParams.satWB.rgb), vec3(0.92)), p.y);
 }
 
 /* realGround with its normal-dependent terms from the vertex stage (#642 ground lean candidates): k (the deshade from the
