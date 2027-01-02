@@ -1,0 +1,94 @@
+// tube_low.mat: the insides of a city's road tunnels near by (#1026; kern/tubes.h, drawn by kern/sheets.h over the squares, whose triangles these are again): glazed tiles, a ledge with its railing, a panelled ceiling, and the dirt on them.
+// Its pictures: tools/bake/tunnel_pictures.py (the lamps' light is in them: no daylight is in here).
+//
+// VERTEX ATTRIBUTES
+//   position -> POSITION USHORT4, not normalised: as the squares' own corners (squares_low.mat), the drawable's matrix theirs
+//   custom0  -> CUSTOM0  FLOAT4, m: along (a lamp at every whole 7), up the wall from its foot (the ceiling: across), how far off the wall the nearest row of lamps hangs (0: none), how high over the foot
+//   custom1  -> CUSTOM1  BYTE4: which way along goes, x and z * 127; 1 the ceiling, 2 a railway's walls, 3 its ceiling
+// variables: vA (fog T, along), vB (fog I, up), vC (the lamps, the ceiling), vD (to the eye: along, up, off the wall)
+//
+// Reads per pixel: the picture and the dirt. The shine is worked out: the row of lamps mirrored in the glaze, each tile a little askew.
+
+material {
+    name : tube_low,
+    shadingModel : unlit,
+    culling : back,
+    depthWrite : true,
+    depthCulling : true,
+    blending : opaque,
+    vertexDomain : object,
+    flipUV : false,
+    requires : [ custom0, custom1 ],
+    variables : [
+        { name : vA, precision : high }, { name : vB, precision : high }, { name : vC, precision : high }, { name : vD, precision : high }
+    ],
+    parameters : [
+        { type : sampler2dArray, name : tunnel, format : float, precision : high },
+        ${SG_GLOBALS_PARAM}
+    ],
+    ${SH_HDR}
+}
+
+vertex {
+#define SG_GLOBALS 1
+#include "include/fog_vertex.glsl"
+
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 c0 = getCustom0(), c1 = getCustom1(); highp vec2 t = c1.xy / 127.0;
+        highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz, camU = (getUserWorldFromWorldMatrix() * vec4(getWorldCameraPosition(), 1.0)).xyz, e = camU - wpU;
+        highp float viewZ = -(getViewFromWorldMatrix() * material.worldPosition).z;
+        vec3 fogT, fogI; fogVertex(wpU, camU, viewZ, fogT, fogI);
+        material.vA = vec4(fogT, c0.x);
+        material.vB = vec4(fogI, c0.y);
+        material.vC = vec4(c0.zw, c1.z, 0.0);
+        material.vD = vec4(dot(e.xz, t), e.y, dot(e.xz, vec2(t.y, -t.x)), 0.0);
+    }
+}
+
+fragment {
+    precision highp float;
+    precision highp int;
+#define SG_GLOBALS 1
+#include "include/output.glsl"
+#if SG_SHADOW
+#include "include/shadow_out.glsl"
+#endif
+    float hash(highp vec2 c) { c = mod(c, 211.0); return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
+    /* a row of lamps over every whole 7 m of u, 1.4 m long each, as a tile throws it back from p the way r: how much of it, blurred by w */
+    float row(highp vec3 p, vec3 r, float off, float up, float w) {
+        float s = off / max(r.z, 0.02); highp vec2 q = p.xy + r.xy * s; float b = w * s + 0.10, e = w * s * 1.4 + 0.12, y = (q.y - up) / b, x = abs(fract(q.x / 7.0 + 0.5) - 0.5) * 7.0;
+        float dash = clamp((0.7 + e * 0.5 - x) / e, 0.0, 1.0); dash = mix(dash, 0.2, clamp(e / 3.0 - 0.3, 0.0, 1.0));
+        return exp(-y * y) * dash * min(1.0, 0.16 / b);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp float u = variable_vA.w, v = variable_vB.w; float what = floor(variable_vC.z + 0.5); bool rail = what > 1.5, roof = what == 1.0 || what == 3.0; float dist = length(variable_vD.xyz);
+        highp vec2 q = vec2(u / 7.0, roof ? v / 7.0 : clamp(1.0 - v / 4.78, 0.001, 0.999)) /* (the picture's top row is its first) */; highp vec2 dx = dFdx(q), dy = dFdy(q); if (rail) { q = vec2(u / 7.0, 1.0 - (0.68 + 0.22 * abs(fract(v / 2.6) * 2.0 - 1.0)) / 4.78); dx.y *= 0.2; dy.y *= 0.2; } /* (bare concrete: the ledge's, between its slots and its coping) */
+        highp float n7 = floor(u / 7.0), at = u - n7 * 7.0;
+        if (what < 0.5 && v > 1.04) {
+            /* (a door and a call box are in the picture: most stretches have none, but the tiles from beside them) */
+            if (at > 4.80 && at < 5.70 && v < 3.06 && hash(vec2(n7, 3.0)) > 0.16) q.x -= 1.6333333 / 7.0;
+            if (at > 2.42 && at < 2.82 && v > 2.25 && v < 2.85 && hash(vec2(n7, 8.0)) > 0.30) q.x += 1.75 / 7.0;
+        }
+        vec3 c = textureGrad(materialParams_tunnel, vec3(q, what == 1.0 ? 1.0 : 0.0), dx, dy).rgb, d = texture(materialParams_tunnel, vec3(u / (roof ? 31.0 : 49.0) + (roof ? 0.37 : 0.0), roof ? 0.06 + 0.44 * abs(fract(v / 17.0) * 2.0 - 1.0) : clamp(1.0 - v / 4.78, 0.004, 0.996), 2.0)).rgb;
+        /* dirt: soot over it all, unevenly; where water has come through, lime and rust */
+        float soot = clamp(d.r * 1.25 - 0.12, 0.0, 1.0), wet = roof ? 0.0 : clamp(d.g, 0.0, 1.0), lum = dot(c, vec3(0.3, 0.5, 0.2));
+        c = mix(c, vec3(lum) * vec3(0.44, 0.40, 0.34), soot * 0.78); c = mix(c, c * vec3(0.62, 0.43, 0.25) + vec3(0.010, 0.006, 0.002), clamp(wet * 1.3, 0.0, 1.0) * 0.72); c = mix(c, vec3(0.34, 0.33, 0.29), smoothstep(0.55, 0.95, wet) * 0.45);
+        /* light: pools under the lamps and dim between them, the ceiling they hang from dim all over but round each */
+        float n = abs(at - 7.0 * floor(at / 7.0 + 0.5)); float pool = exp(-n * n / 3.2);
+        vec3 lit = rail ? c * (roof ? 0.45 : 0.75) : c * (roof ? 0.30 + 0.16 * pool : mix(0.50, 0.50 + 0.42 * pool, smoothstep(0.6, 3.6, v)));
+        /* the glaze: the lamps in it, as long streaks the lower one looks along it */
+        if (what < 0.5 && variable_vC.x > 0.5) {
+            highp vec3 e = variable_vD.xyz / dist; highp vec2 tile = floor(vec2(at, v) / 0.1166667) + vec2(n7 * 60.0, 0.0); float tiles = smoothstep(1.04, 1.08, v), fine = clamp(1.0 - dist / 45.0, 0.0, 1.0), dull = clamp(0.25 + 0.55 * d.b + 0.4 * soot, 0.0, 1.0);
+            vec3 n = normalize(vec3((hash(tile) - 0.5) * 0.05 * fine, (hash(tile + 57.0) - 0.5) * 0.05 * fine, 1.0)); vec3 r = reflect(-e, n); float nv = clamp(dot(n, e), 0.0, 1.0), f = 0.04 + 0.96 * pow(1.0 - nv, 5.0), w = mix(0.05, 0.16, dull);
+            float s = row(vec3(u, v, 0.0), r, variable_vC.x, variable_vC.y, w) + 0.7 * row(vec3(u, v, 0.0), r, variable_vC.x + 6.8, variable_vC.y, w);
+            vec3 over = vec3(1.0, 0.90, 0.72); f *= tiles * (1.0 - 0.72 * dull) * smoothstep(0.10, 0.30, lum + 0.06); lit += over * f * (4.5 * s + 0.16);
+        }
+#if SG_SHADOW
+        SG_FINISH_S(lit, lit, variable_vA.rgb, variable_vB.rgb)
+#else
+        material.baseColor = finishColor(lit, variable_vA.rgb, variable_vB.rgb);
+#endif
+    }
+}

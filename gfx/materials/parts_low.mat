@@ -12,12 +12,13 @@
 //       the stretch up and the rise's high byte; the stretch along and 1: a signal whose state is known
 // lib: RGBA32F, 12 texels a cluster, 128 clusters a row: x, y, z (m), the normal and the kind in one: (nx + 31) + 63 * ((ny + 31) + 63 * (nz + 31)) + 262144 * kind
 // kinds: RGBA32F, a column a kind. Row 0 rgb the colour, a the roughness; row 1 r how much it shines at night, g the metalness,
-//   b what lamp of a signal it is: 1 red, 2 amber, 3 green, 4 the walkers' face, 5 whichever is lit (what a signal is from far)
+//   b what lamp of a signal it is: 1 red, 2 amber, 3 green, 4 the walkers' face, 5 whichever is lit (what a signal is from far); 6 a tunnel's lamp, lit day and night
+//   a what it is made of: 0 nothing but its colour, else its picture in `grit` + 1 (tex/partgrit.webp, tools/bake/part_pictures.py)
 //
-// All light is per vertex (light_vertex.glsl), as the squares' (squares_low.mat); nothing is read per pixel.
-// variables: vFogA (fog T, light of its own), vFogB (fog I), vLa (the light there is of the sun and sky, times the colour), vLs (light added)
+// All light is per vertex (light_vertex.glsl), as the squares' (squares_low.mat); a pixel reads what it is made of.
+// variables: vFogA (fog T, light of its own), vFogB (fog I), vLa (the light there is of the sun and sky, times the colour), vLs (light added), vMade (where on its picture, which)
 //
-// PARAMETERS  now float4: the signals' clock (s, 0 to 138: two cycles of three groups, three of two), the street lamps' light (0 by day), -, -
+// PARAMETERS  now float4: the signals' clock (s, 0 to 138: two cycles of three groups, three of two), the street lamps' light (0 by day), 1 once `grit` is in, -
 
 material {
     name : parts_low,
@@ -30,13 +31,14 @@ material {
     instanced : true,
     flipUV : false,
     variables : [
-        { name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vLa, precision : high }, { name : vLs, precision : high }
+        { name : vFogA, precision : high }, { name : vFogB, precision : high }, { name : vLa, precision : high }, { name : vLs, precision : high }, { name : vMade, precision : high }
     ],
     parameters : [
         { type : float4, name : now, precision : high },
         { type : sampler2d, name : inst, format : float, precision : high },
         { type : sampler2d, name : lib, format : float, precision : high },
         { type : sampler2d, name : kinds, format : float, precision : high },
+        { type : sampler2dArray, name : grit, format : float, precision : medium },
         ${SG_SHADE_PARAM},
         ${SG_GLOBALS_PARAM}
     ],
@@ -61,7 +63,7 @@ vertex {
         highp int w = int(v.w + 0.5), kind = w >> 18, nn = w & 262143;
         vec4 look = texelFetch(materialParams_kinds, ivec2(kind, 0), 0), way = texelFetch(materialParams_kinds, ivec2(kind, 1), 0);
         /* a signal: which of its lamps is lit (1 red, 2 amber, 3 green, 0: not known) */
-        float shine = way.r * materialParams.now.y; int lamp = int(way.b + 0.5);
+        float shine = way.r * materialParams.now.y; int lamp = int(way.b + 0.5); if (lamp == 6) { lamp = 0; shine = 3.2; }
         if ((hi_.w & 1) == 0) lamp = 0;
         if (lamp > 0) {
             highp int ph = who >> 12; highp float cyc = ph >= 2048 ? 69.0 : 46.0, p = mod(materialParams.now.x + float(ph & 2047) / 2048.0 * cyc, cyc);
@@ -72,10 +74,13 @@ vertex {
         }
         highp float t = float(W.x) * 9.58737992e-5, c = cos(t), s = sin(t), rise = (float(hi_.y + 256 * hi_.z) - 32768.0) / 4000.0;
         highp vec3 k = vec3(W.yzw) * 0.001, q = v.xyz * vec3(k.x, k.y, k.z);
+        highp vec3 own_ = q;
         q = vec3(q.x * c + q.z * s, q.y + v.z * rise, q.z * c - q.x * s);
         material.worldPosition = mulMat4x4Float3(getWorldFromModelMatrix(), A.xyz + q);
         /* (its normal, stretched and leaning as it is) */
         highp vec3 n = vec3(float(nn % 63), float((nn / 63) % 63), float(nn / 3969)) - 31.0;
+        /* (its picture lies on it as it stands, whichever way it is turned: 3 m a side, on the plane it faces most, each part somewhere else on it) */
+        { vec3 a = abs(n); highp vec2 m = a.y > max(a.x, a.z) ? own_.xz : a.x > a.z ? vec2(own_.z, -own_.y) : vec2(own_.x, -own_.y); material.vMade = vec4(m / 3.0 + vec2(float(hi_.x & 15), float(hi_.x >> 4)) * 0.3125, way.a * materialParams.now.z, 0.0); }
         n.xy /= k.xy; n.z = (n.z - rise * n.y) / k.z; n = normalize(vec3(n.x * c + n.z * s, n.y, n.z * c - n.x * s));
 
         highp vec3 wpU = (getUserWorldFromWorldMatrix() * material.worldPosition).xyz;
@@ -109,7 +114,9 @@ fragment {
 
     void material(inout MaterialInputs material) {
         prepareMaterial(material);
-        vec3 em = vec3(variable_vFogA.w, variable_vFogB.w, variable_vLa.w), lit = variable_vLa.rgb + variable_vLs.rgb + em;
+        vec3 em = vec3(variable_vFogA.w, variable_vFogB.w, variable_vLa.w), la = variable_vLa.rgb;
+        if (variable_vMade.z > 0.5) { vec3 m = texture(materialParams_grit, vec3(variable_vMade.xy, floor(variable_vMade.z - 0.5))).rgb * 4.0; la *= m; em *= m; }
+        vec3 lit = la + variable_vLs.rgb + em;
 #if SG_SHADOW
         highp vec3 pw = getWorldPosition(), fn = normalize(cross(dFdx(pw), dFdy(pw))); if (dot(fn, getWorldCameraPosition() - pw) < 0.0) fn = -fn;
         SG_FINISH_S(lit, max(lit - em, vec3(0.0)) * underKeep(fn) + em, variable_vFogA.rgb, variable_vFogB.rgb)

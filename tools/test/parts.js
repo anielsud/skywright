@@ -10,7 +10,7 @@
 //                      back again; none from behind; a subway entrance's stairs and its lines' discs; a frame that changes nothing makes nothing; broken faces refused; a square without any as it was
 //   packed             the real ones, where they are linked in (assets/real/nyc/squares: not in git): every one opened, and a run as long as what it stands for
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { crossroads, town } from './fixtures/ways.js';
 import { TapeCore } from './tapecore.js';
@@ -18,7 +18,7 @@ import { letters, CELLS, TW } from '../../src/signText.js';
 
 export const nodeSuite = { files: ['kern/parts.h', 'kern/partsDraw.h', 'kern/partsShown.h', 'kern/boards.h', 'src/signText.js', 'src/gfx/layers/parts.js', 'gfx/materials/sign_low.mat', 'kern/squares.h', 'kern/squaresAsk.h', 'kern/squareStream.h', 'src/jobsK.js', 'src/squares.js', 'gfx/materials/parts_low.mat', 'tools/bake/parts.txt', 'tools/test/fixtures/ways.js', 'tools/test/tapecore.js'], headless: true };
 const DIR = fileURLToPath(new URL('../../assets/real/nyc/squares/', import.meta.url));
-export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'drawn' }, { id: 'signs' }, ...(existsSync(DIR + 'p') ? [{ id: 'packed', cost: 8 }] : [])]; }
+export function cases() { return [{ id: 'opened and asked' }, { id: 'broken files' }, { id: 'streamed' }, { id: 'drawn' }, { id: 'surfaces' }, { id: 'signs' }, ...(existsSync(DIR + 'p') ? [{ id: 'packed', cost: 8 }] : [])]; }
 
 const SOLID = 1, BREAKS = 2, HANGS = 4, LAMP = 8, SIGNAL = 16, TREE = 32, FLOOR = 64, FACE = 128, QUADS = 3;
 const KINDS = ['steel', 'red', 'amber', 'green', 'state', 'glass', 'sign_green', 'sign_white', 'sign_yellow', 'sign_black', 'sign_red', 'sign_blue'];
@@ -115,6 +115,12 @@ export async function runCase(c) {
       { const { Q } = await run(gone); ok('no library: said', said.some((m) => /parts\.gz.*no placed parts/.test(m)), said); ok('and nothing asked for or found', !said.some((m) => /\/p\//.test(m)) && Q.hit({ x: 100, y: 3, z: 100 }) === null && Q.progress() === 1, said); Q.dispose(); }
       { const { Q } = await run(() => new Uint8Array(gzipSync(library()))); ok('a library without one of the names: said which', said.some((m) => /it has no gone/.test(m)), said); Q.dispose(); }
     } finally { console.error = err; }
+  }
+  if (c.id === 'surfaces') {
+    /* (#1026's texture review: nothing of New York's library is a plain colour but what is one really, or is too small to tell) */
+    const b = gunzipSync(readFileSync(DIR + 'parts.gz')), nk = b.readUInt32LE(4), at = E.halloc(32) >>> 0, PLAIN = /^(bark|leaf|glass|glassdark|dark|lamp|lampglass|globe_.*|sign.*|route_.*|tact.*|stop|amber|green|red|state|white|cap|hydrant|signal|st_white|st_red|wire|wire_rib|wire_ins.*)$/;
+    const plain = []; let made = 0; for (let k = 0; k < nk; k++) { const n = b.toString('latin1', 32 + k * 40, 48 + k * 40).split('\0')[0]; new Uint8Array(E.memory.buffer, at, 32).fill(0); new Uint8Array(E.memory.buffer, at, 16).set(Buffer.from(n)); const of = E.pdMadeOf(at); if (of) made++; if (of > 5 || (!of && !PLAIN.test(n))) plain.push(n); } E.hfree(at);
+    ok('every surface of the library is made of something, or plain for a reason', !plain.length && made > 20, `${made} made of something; plain: ${plain.join(' ')}`);
   }
   if (c.id === 'drawn') {
     const { Pen } = await import('../../src/gfx/pen.js'), T0 = crossroads({ kind: 1, far: 190 }); T0.joints[0].off = 7; const wz = town(T0).get('0_0').z, w = openWays(wz, 0, 0), tag = (row) => row | 4 << 16; index(0, 0, 3, 1); lib(); E.wayPut(putIn(E, w));

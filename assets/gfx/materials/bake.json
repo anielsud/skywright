@@ -1843,19 +1843,19 @@
    "source": "gfx/materials/octimp_low.mat"
   },
   "parts_low": {
-   "bytes": 17862,
+   "bytes": 18802,
    "defines": {
     "SG_SHADOW": 0
    },
-   "hash": "028cc0aaa8cd8718aeff8dc34cf3b99eb44ad4c1062c905e75bf063785644f9f",
+   "hash": "42d7615a925b7de1a608fcd9ea72b8ca07811bfb5aea41840d94fcfca2a45d26",
    "source": "gfx/materials/parts_low.mat"
   },
   "parts_low_sh": {
-   "bytes": 30306,
+   "bytes": 31526,
    "defines": {
     "SG_SHADOW": 1
    },
-   "hash": "046023da19250f6e5275c13dc7fde014ae9c397d8f3140e56a8b3af2db55af6a",
+   "hash": "7802e975bb17f914c33dea66c7118e905ffa5930657f1adbf4386f4b6c958cda",
    "source": "gfx/materials/parts_low.mat"
   },
   "post_ao": {
@@ -3688,6 +3688,22 @@
    "defines": {},
    "hash": "9df70207da8b4c1783a38bd442c8ee905e09cca707f4949d405cdbd970083dd6",
    "source": "gfx/materials/tree_far.mat"
+  },
+  "tube_low": {
+   "bytes": 13233,
+   "defines": {
+    "SG_SHADOW": 0
+   },
+   "hash": "8fbdf8437c56476230cd0b0bb0eec86955b397c260a1478ff76f53beff57477f",
+   "source": "gfx/materials/tube_low.mat"
+  },
+  "tube_low_sh": {
+   "bytes": 23800,
+   "defines": {
+    "SG_SHADOW": 1
+   },
+   "hash": "a2396e1fa5e3f609b2aca3cc46fc6736ec371fc696ad8dd542fc8ea0ec0dc669",
+   "source": "gfx/materials/tube_low.mat"
   },
   "tunnel_cone_low": {
    "bytes": 6086,
