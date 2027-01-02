@@ -192,7 +192,7 @@ export class RealData {
     return {
       satHi: { value: this.tex.hi }, satFar: { value: this.tex.far },
       satHiR: { value: new THREE.Vector4(h.x0, h.z0, 1 / h.size, 0) }, satFarR: { value: new THREE.Vector4(f.x0, f.z0, 1 / f.size, 5000 / f.size) }, // (w: the fading band into the streamed land, shaders.js satColor; kern/placeData.h BAND)
-      satSun: { value: this.captureSun() }, satGain: { value: this.gain }, satDeshade: { value: this.loc.sat?.deshade ?? DESHADE }, satDetail: { value: this.loc.sat?.detail ?? 1 },
+      satSun: { value: this.captureSun() }, satGain: { value: this.gain }, satDeshade: { value: this.loc.sat?.deshade ?? DESHADE }, satDetail: { value: this.loc.sat?.detail ?? 1 }, satEase: { value: this.loc.sat?.ease ?? 0 },
       satCliff: { value: new THREE.Vector4(...(this.loc.cliff || [0.15, 0.14, 0.125, 0.75])) }, // colour of steep rock the photo can't see, and how much
     };
   }

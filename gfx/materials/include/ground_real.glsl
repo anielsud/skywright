@@ -5,7 +5,7 @@
    cameraPosition -> the camera in user world space (argument `cam`). Used by terrain_low (all variants) and
    sidewalk_low's ground fade (and later the roads' ground fade).
 
-   Parameters (params/ground_real.params): satSun float3; sat float4 (x satGain, y satDeshade, z satDetail);
+   Parameters (params/ground_real.params): satSun float3; sat float4 (x satGain, y satDeshade, z satDetail, w how soon bright ground is eased: groundTop);
    satCliff, satWB, satHiR float4; rockK, rockSun, rockRim, rockCliff, rockOpt, rockShd, rockLit, rockVeg,
    rockFace float4 (rockOpt.w, rockFace.w: from what height the last band and the second are). Samplers: satHi (sRGB), gTables
    (RGBA32F; row 2 = rockBand[0..9], see terrain_low.mat; row 3 the bands' colours by height, kern/pen.h rockTable). */
@@ -91,8 +91,9 @@ vec3 rockBands(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
 }
 
 /* no ground is whiter than .92; what comes near it goes there ever more slowly, so that snow keeps its hollows and furrows
-   (and white: a place's tint is for its meadows and rock) */
-vec3 groundTop(vec3 c) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(c, l * vec3(0.97, 1.0, 1.07), 0.85 * smoothstep(0.6, 1.0, min(c.r, min(c.g, c.b)))); vec3 e = max(c - 0.5, 0.0); return c - e + e / (1.0 + e * 1.7); }
+   (and white: a place's tint is for its meadows and rock). sat.w: how much more so here, 0 as anywhere: among mountains the
+   photograph has snow as white as it can be, and in the game's sun that was one flat white (#1069) */
+vec3 groundTop(vec3 c) { float k = 1.7 + materialParams.sat.w, from = 0.85 / k, w = 0.85 * smoothstep(0.6, 1.0, min(c.r, min(c.g, c.b))); vec3 e = max(c - from, 0.0); c += e / (1.0 + e * k) - e; return mix(c, dot(c, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.95, 1.0, 1.09), w); }
 
 vec3 realGround(vec3 c, vec3 n, highp vec3 p, highp vec3 cam) {
     vec3 satSun = materialParams.satSun; float satGain = materialParams.sat.x, satDeshade = materialParams.sat.y;

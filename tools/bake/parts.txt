@@ -202,3 +202,12 @@ part wire_foot thin .5
 part wire_arm thin .5
 part wire_beam thin .8
 part wire_drop thin .5
+# (the Jungfrau's tunnel mouths: tools/realworld/jungfrau_roads/mouths.py)
+kind mouth_back  #e6e4dc .6  0  .05
+kind mouth_black #17181a .6  0  0
+kind mouth_blue  #1b4f9c .5  0  .05
+kind mouth_steel #8d9496 .5  .5 0
+part mouth_board_* thin 1.2
+part mouth_plate thin 1.2
+part mouth_post thin .8
+part mouth_wires thin .5
