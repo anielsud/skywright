@@ -12,7 +12,7 @@
 //       the stretch up and the rise's high byte; the stretch along and 1: a signal whose state is known
 // lib: RGBA32F, 12 texels a cluster, 128 clusters a row: x, y, z (m), the normal and the kind in one: (nx + 31) + 63 * ((ny + 31) + 63 * (nz + 31)) + 262144 * kind
 // kinds: RGBA32F, a column a kind. Row 0 rgb the colour, a the roughness; row 1 r how much it shines at night, g the metalness,
-//   b what lamp of a signal it is: 1 red, 2 amber, 3 green, 4 the walkers' face, 5 whichever is lit (what a signal is from far)
+//   b what lamp of a signal it is: 1 red, 2 amber, 3 green, 4 the walkers' face, 5 whichever is lit (what a signal is from far); 6 a tunnel's lamp, lit day and night
 //
 // All light is per vertex (light_vertex.glsl), as the squares' (squares_low.mat); nothing is read per pixel.
 // variables: vFogA (fog T, light of its own), vFogB (fog I), vLa (the light there is of the sun and sky, times the colour), vLs (light added)
@@ -61,7 +61,7 @@ vertex {
         highp int w = int(v.w + 0.5), kind = w >> 18, nn = w & 262143;
         vec4 look = texelFetch(materialParams_kinds, ivec2(kind, 0), 0), way = texelFetch(materialParams_kinds, ivec2(kind, 1), 0);
         /* a signal: which of its lamps is lit (1 red, 2 amber, 3 green, 0: not known) */
-        float shine = way.r * materialParams.now.y; int lamp = int(way.b + 0.5);
+        float shine = way.r * materialParams.now.y; int lamp = int(way.b + 0.5); if (lamp == 6) { lamp = 0; shine = 3.2; }
         if ((hi_.w & 1) == 0) lamp = 0;
         if (lamp > 0) {
             highp int ph = who >> 12; highp float cyc = ph >= 2048 ? 69.0 : 46.0, p = mod(materialParams.now.x + float(ph & 2047) / 2048.0 * cyc, cyc);

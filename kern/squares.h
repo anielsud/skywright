@@ -28,7 +28,7 @@ static const Kind KINDS[NKIND] = {
   /* deck    */ {0, ON_HARD, 2, {.091f, .082f, .070f}, .93f, 1},
   /* under   */ {0, ON_HARD, 3, {.200f, .200f, .195f}, .90f, .4f},
   /* pier    */ {0, ON_HARD, 3, {.265f, .260f, .245f}, .90f, .5f},
-  /* tube    */ {0, ON_HARD, 3, {.420f, .415f, .390f}, .70f, .2f, .6f},
+  /* tube    */ {0, ON_HARD, 3, {.300f, .280f, .232f}, .70f, .2f, .5f},
   /* floor   */ {0, ON_HARD, 2, {.091f, .082f, .070f}, .93f, 1, .5f},
   /* lamp    */ {0, ON_HARD, 3, {1.00f, .860f, .620f}, .60f, 0, 3},
   /* white   */ {LINE, ON_HARD, 2, {.640f, .640f, .620f}, .75f, .5f},

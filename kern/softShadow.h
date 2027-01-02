@@ -25,11 +25,12 @@ struct SoftShadow : Kit {
   }
   void lie(V3 x, double h, double near) {
     if (!d) make();
-    const double *c = in.sun, *M = in.at, cx = in.box[0], cz = in.box[1], hx = in.box[2], hz = in.box[3], e = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) * in.power * hi(0, in.light[1]), lit = smooth(0.05, 0.8, e), up = hi(in.light[1], LOW), lx = in.light[0] * lit / up, lz = in.light[2] * lit / up; // (straight down as the sun goes)
-    const double tol = 1.5 + 0.6 * hi(hx, hz); double base = x.y - h; float p[NV * 3], on[NV * 3]; memset(on, 0, sizeof on);
+    const bool under = squares::tunnel(x.x, x.z, x.y); /* (in a tunnel no sun: it falls straight down, and lies on that road only, flat where a corner is past the wall) */
+    const double *c = in.sun, *M = in.at, cx = in.box[0], cz = in.box[1], hx = in.box[2], hz = in.box[3], e = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) * in.power * hi(0, in.light[1]), lit = under ? 0 : smooth(0.05, 0.8, e), up = hi(in.light[1], LOW), lx = in.light[0] * lit / up, lz = in.light[2] * lit / up; // (straight down as the sun goes)
+    const double tol = under ? 1 : 1.5 + 0.6 * hi(hx, hz); double base = x.y - h; float p[NV * 3], on[NV * 3]; memset(on, 0, sizeof on);
     for (int t = -1; t < NV; t++) { // (-1: its middle, whose ground is the one it lies on)
       const double u = cx + (t < 0 ? 0 : (double)(t % S) / N * 2 - 1) * hx, v = cz + (t < 0 ? 0 : (double)(t / S) / N * 2 - 1) * hz, qx = M[0] * u + M[8] * v + M[12], qy = M[1] * u + M[9] * v + M[13], qz = M[2] * u + M[10] * v + M[14], drop = hi(0, qy - base), X = qx - lx * drop, Z = qz - lz * drop, y = groundAt(X, Z, x.y).h;
-      if (t < 0) { base = y; continue; } p[t * 3] = (float)X; p[t * 3 + 1] = (float)(y + LIFT); p[t * 3 + 2] = (float)Z; on[t * 3] = ab(y - base) < tol ? 1 : 0;
+      if (t < 0) { base = y; continue; } if (under && ab(y - base) >= tol) { p[t * 3] = (float)X; p[t * 3 + 1] = (float)(base + LIFT); p[t * 3 + 2] = (float)Z; continue; } p[t * 3] = (float)X; p[t * 3 + 1] = (float)(y + LIFT); p[t * 3 + 2] = (float)Z; on[t * 3] = ab(y - base) < tol ? 1 : 0;
     }
     if (differ(p, P, NV * 3)) { memcpy(P, p, sizeof P); again(body, 0, P, sizeof P); } if (differ(on, K, NV * 3)) { memcpy(K, on, sizeof K); again(body, 1, K, sizeof K); } const float dark = (float)(near * (DULL + (SUN - DULL) * lit)); if (dark != k) put(m, par::soft_shadow::k, k = dark);
   }
