@@ -75,3 +75,7 @@ Each layer left out in turn on one flight, the whole picture timed again between
 | nothing drawn at all still takes | 11.1 |
 
 Tried here and not worth it (ms of 35): a third program for level meadows, without the cliffs' code, 0.3 (a pixel that leaves early costs next to nothing); the rock's noise from a table, 0.1; a cheaper arctangent in the trees' program, 0. Blending two views of each tree between 700 m and 1.3 km takes some 3, and without it they flick from one view to the next. Runs settle on one of two sets of the ground's squares, 306,000 or 323,000 triangles, 0.8 ms apart: compare like with like.
+
+### A flight's start: the programs the driver makes (#1088; the tablet, Lauterbrunnen at Medium)
+
+About 99 drawing programs. Made from nothing: 9 s on a thread of their own, behind the loading screen, which goes at 21 s. Taken from the kept file, as after an ordinary update: none made, the screen goes at 8.7 s. One program takes 50 to 200 ms, the skies and the player's vehicle 300 to 900. What made three of them take 2.8 s each was 24 layers of paint written out one after the other: a loop now (`vehicle_low.mat`). Raising the thread's priority changes nothing: it is the driver's own pace, and it makes one at a time.

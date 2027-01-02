@@ -10,6 +10,7 @@ struct Frame { double dt, t, now; int w, h, pw, ph; const Touch* touches; int nT
 static const int NUMBERS = 64;
 void gameMake(AAssetManager* files);  // there is a core now, and nothing in it
 bool gameFrame(const Frame& f);       // before sg_frame, on its thread. draw: the core will draw this one -> false: nothing moved in the hangar, no sg_frame: the picture stays
+bool gameHolds();                     // nobody can see the picture (the splash, the loading screen) and some of its shaders are still being made: it isn't drawn yet, or it would stand still till they are
 bool gameWhole();                     // the hangar has been drawn with all its shaders and pictures: the page's cover may go
 uint32_t gameIdle();                  // frames since that weren't, on end
 void gameEvent(uint32_t op, const uint8_t* p, uint32_t bytes); // what the core tells (skygfx.h SG_EV_*)

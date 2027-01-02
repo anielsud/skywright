@@ -23,6 +23,10 @@ int main() {
         if (n % 97 == 0) { ShaderStore s; s.open(p, 7); ok(get(s, 9) == 1, "written on after a cut"); } }
     srand(1); for (int t = 0; t < 4000; t++) { std::string w = whole; w[rand() % w.size()] ^= 1 << rand() % 8; spit(p, w); ShaderStore s; ok(s.open(p, 7), "a spoilt file opens"); int n = 0; for (int k = 0; k < 6; k++) { int g = get(s, k); ok(g >= 0, "spoilt: never a wrong value"); n += g; } ok(n < 6, "spoilt: seen"); }
     spit(p, whole); { ShaderStore s; ok(s.open(p, 8) && s.dropped && !s.kept && !get(s, 1), "another stamp: begun again"); } ok(slurp(p).size() == 24, "and the old gone");
+    { unlink(p); int all = 0; for (int day = 0; day < 40; day++) { // what is used every day stays, however much comes and goes beside it, and the file stays small
+        ShaderStore s; s.KEEP = 400000; s.FULL = 640000; ok(s.open(p, 7), "a full file opens"); if (day) for (int k = 0; k < 20; k++) ok(get(s, k) == 1, "used every day: still there"); else for (int k = 0; k < 20; k++) put(s, k);
+        for (int k = 0; k < 30; k++) put(s, 1000 + all++); s.close(); ok(slurp(p).size() < 900000, "no bigger than that"); ok(access((std::string(p) + ".new").c_str(), F_OK), "nothing left beside it"); }
+      ShaderStore s; s.open(p, 7); ok(!get(s, 1000) && get(s, 1000 + all - 1) == 1, "the oldest gone, the newest there"); for (int k = 0; k < all; k++) ok(get(s, 1000 + k) >= 0, "never a wrong value"); } unlink(p);
     int most = 0; for (int t = 0; t < 60; t++) { // killed while writing, over and over, on one file
         pid_t c = fork(); if (!c) { ShaderStore s; s.open(p, 7); for (int k = s.kept;; k++) put(s, k % 100000); } usleep(500 + rand() % 3000); kill(c, SIGKILL); waitpid(c, 0, 0);
         ShaderStore s; ok(s.open(p, 7), "opens after a kill"); for (int k = 0; k < int(s.kept); k++) ok(get(s, k) == 1, "killed: all that's there is right"); ok(int(s.kept) >= most, "killed: nothing lost that was there"); most = s.kept; if (most > 4000) { s.close(); unlink(p); most = 0; } }

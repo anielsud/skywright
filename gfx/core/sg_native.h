@@ -5,9 +5,13 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* Before sg_create: keep compiled programs in this file (shader_store.h). `materials` names what the shaders come from (a hash of the
-   material files): another name, another build of the core or another driver, and the file is begun again. Null: none kept. */
-void sg_native_shaders(const char* path, const char* materials);
+/* Before sg_create: keep compiled programs in this file (shader_store.h), whatever build of the app made them: only another driver or another Filament
+   begins it again. Null: none kept. */
+void sg_native_shaders(const char* path);
+/* Programs that are asked for before anything is drawn with them (MATERIAL_WARM) are made on Filament's own thread. While there are
+   some still to come (making) and nobody can see the picture, call this in place of sg_frame: a picture drawn then would stand still until each program it needs is made (#1088) */
+uint32_t sg_native_making(void);
+void sg_native_turn(void);
 /* out[0..6] since the last sg_create: programs linked from source, programs taken from their kept binary, programs in the file now, asked for and
    not there, 1 if the file was begun again, bytes cut off its end (a write that was killed), binary formats the driver has (0: it can keep none) */
 void sg_native_shader_counts(uint32_t out[7]);

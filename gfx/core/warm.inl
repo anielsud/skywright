@@ -35,7 +35,7 @@ constexpr uint32_t WARM_ALL = SG_WARM_PLAIN | SG_WARM_SKINNED | SG_WARM_SHADOW |
 struct WarmState {
     bool loading = true;
     uint32_t perFrame = 4;
-    std::vector<SgWarmItem> queue; size_t head = 0; /* (one variant bit per item) */
+    std::vector<SgWarmItem> queue; size_t head = 0, asked = 0; /* (one variant bit per item; asked: how many of them their programs are asked for, native builds) */
     std::vector<WarmLive> live;                      /* in the scene for the frame being drawn */
     VertexBuffer* vb = nullptr; IndexBuffer* ib = nullptr; Texture* t2 = nullptr; Texture* tArr = nullptr;
     std::vector<MaterialInstance*> mis;              /* by material id: the warm draws' instance */
@@ -131,9 +131,31 @@ int opLoadPhase(const uint8_t* p, uint32_t size) {
     return SG_OK;
 }
 
+/* whether the state the core is in can draw it at all (#642 Medium: shadows on or off) */
+bool warmable(SgWarmItem const& it, Mat const& m) {
+    const bool sh = shadowOn(), mul = m.m->hasShadowMultiplier(); return !((it.variants >= SG_WARM_SHADOW && !sh) || (it.variants == SG_WARM_PLAIN && mul && sh));
+}
+
+#ifndef __EMSCRIPTEN__
+/* A native build's drivers make a program on a thread of Filament's own if it is asked for ahead of its first draw (Material::compile), so what is queued here is asked for first, and
+   only drawn once all of it is made: a draw that comes sooner has to wait for it, and the picture stands still (#1088: 3 to 5 s at a time at the first start after an update). */
+void warmAsk() {
+    for (size_t& i = gWarm.asked; i < gWarm.queue.size(); i++) {
+        const SgWarmItem it = gWarm.queue[i]; Mat* m = C->materials.get(it.material); if (!m || (warmMark(it.material) & (it.variants | (it.variants << 8))) || !warmable(it, *m)) continue;
+        const uint32_t need = it.variants == SG_WARM_SHADOW ? uint32_t(UserVariantFilterBit::DIRECTIONAL_LIGHTING) | uint32_t(UserVariantFilterBit::SHADOW_RECEIVER)
+                            : it.variants == SG_WARM_SKINNED || it.variants == SG_WARM_CASTER_SKINNED ? uint32_t(UserVariantFilterBit::SKINNING) : 0u;
+        gCompile.pending++; m->m->compile(backend::CompilerPriorityQueue::HIGH, UserVariantFilterMask(need), nullptr, [](Material*) { if (gCompile.pending) gCompile.pending--; });
+    }
+}
+uint32_t warmLeft() { return gCompile.pending + uint32_t(gWarm.queue.size() - gWarm.head + gWarm.live.size()); }
+#endif
+
 /* before the frame's render: the next warm draws into the scene (only when the frame will be drawn) */
 void warmBefore() {
     if (gWarm.head >= gWarm.queue.size() || !gWarm.live.empty()) return;
+#ifndef __EMSCRIPTEN__
+    if (gCompile.pending) return;
+#endif
     if (!warmResources()) return;
     Engine& E = *C->engine;
     static const mat4f bone[1] = { mat4f() };
@@ -142,8 +164,7 @@ void warmBefore() {
         Mat* m = C->materials.get(it.material);
         uint16_t& mk = warmMark(it.material);
         if (!m || (mk & (it.variants | (it.variants << 8)))) { gWarm.skipped++; continue; } /* (gone, or warmed / drawn already) */
-        { const bool sh = shadowOn(), mul = m->m->hasShadowMultiplier(); /* (#642 Medium: only what this state can draw) */
-          if ((it.variants >= SG_WARM_SHADOW && !sh) || (it.variants == SG_WARM_PLAIN && mul && sh)) { gWarm.skipped++; continue; } }
+        if (!warmable(it, *m)) { gWarm.skipped++; continue; }
         MaterialInstance* mi = warmInstance(it.material, *m); if (!mi) continue;
         Entity e = EntityManager::get().create();
         RenderableManager::Builder b(1);
@@ -154,7 +175,7 @@ void warmBefore() {
         C->scene->addEntity(e);
         gWarm.live.push_back({ it.material, uint8_t(it.variants), e });
     }
-    if (gWarm.head >= gWarm.queue.size()) { gWarm.queue.clear(); gWarm.head = 0; }
+    if (gWarm.head >= gWarm.queue.size()) { gWarm.queue.clear(); gWarm.head = gWarm.asked = 0; }
 }
 
 /* after the frame: a drawn frame warmed what was up, and its shown drawables are looked at by the ledger */

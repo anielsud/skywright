@@ -1022,6 +1022,9 @@ int32_t sg_frame(const uint8_t* packet, uint32_t bytes) {
     c2BeforeFrame(); /* C2: globals texture upload */
     shadowBeforeFrame(); /* #642 Medium: the sun's direction, while its shadow map is on */
     screenBeforeFrame(); /* #642 Ultra post: view 1's way to the screen, its targets and this frame's numbers */
+#ifndef __EMSCRIPTEN__
+    warmAsk(); /* #1088 */
+#endif
     warmBefore(); /* #642 D1: the next warm draws into the scene */
     if (frameStatsCanRender() && framePolicyBegin()) { /* C2h: not while the context is lost; G1: beginFrame, frame_policy.inl */
         c2RenderViews(); /* C2: offscreen views, view 1, screen overlays, readbacks (was: render(C->view)) */

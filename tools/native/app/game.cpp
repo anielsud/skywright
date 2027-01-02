@@ -6,6 +6,7 @@
 //   else            (nothing on the bench: the test page) a sky of its own to look at: a finger off the page looks round, the page's first number is the hour
 //                   and round it the traffic, the birds, the boats, the plane in the circuit, the helicopter and a city's people (living.h)
 #include <sys/system_properties.h>
+#include "sg_native.h"
 #include "frame.h"
 #include "run.h"
 #ifdef SKY_REC
@@ -292,6 +293,7 @@ void gameEvent(uint32_t op, const uint8_t* p, uint32_t) {
     if (op == SG_EV_CAPS) { memcpy(G.caps, p, sizeof G.caps); return; } if (op != SG_EV_READBACK) return; SgEvReadback h; memcpy(&h, p, sizeof h); if (h.format != SG_TEX_RGBA32F) return; const int n = int(h.width * h.height * 16); float* to = game_stageReadRoom(n); memcpy(to, p + sizeof h, size_t(n)); G.read++; if (Weather* w = game_stageRead(G.S, h.requestId, to)) game_wxLight(w);
 }
 static std::atomic<int> BUSY_NOW{ 0 }; // (of what is drawn with, how much is still to come: gameSays)
+static bool HOLDS = false; // (gameHolds)
 static std::atomic<bool> ALL_THERE{ false }; // (the page asks on a thread of its own)
 bool gameFrame(const Frame& f) {
     static double held[7]; const bool holds = G.held = f.in[8] == 1; if (holds) memcpy(held, f.in + 9, sizeof held); runEye(holds ? held : nullptr); // (a test's camera: page/index.html eye)
@@ -311,9 +313,11 @@ bool gameFrame(const Frame& f) {
     { double* q = REC.at; q[Rec::run] = t1 - t0; q[Rec::draw] = Rec::wall() - t1; for (int k = 0; k < 7; k++) q[Rec::ex + k] = G.eye[k]; q[Rec::fov] = G.fov; q[Rec::near] = G.lens[0]; q[Rec::far] = G.lens[1]; const double* v = G.home && runFigure() ? figRoot(runFigure()) : nullptr; for (int k = 0; k < 3; k++) q[Rec::vx + k] = v ? v[12 + k] : 0; q[Rec::state] = r.state; q[Rec::tier] = r.tier; q[Rec::level] = r.level; q[Rec::ratio] = r.ratio; q[Rec::share] = r.share; q[Rec::flight] = r.flight; q[Rec::steps] = r.t;
       q[Rec::waiting] = G.host.waiting(); q[Rec::due] = double(G.due.size()); q[Rec::layers] = double(G.L.size()); static uint32_t was[2]; q[Rec::records] = G.records - was[0]; q[Rec::bytes] = G.bytes - was[1]; was[0] = G.records; was[1] = G.bytes; /* (this frame's) */ if (G.home) { int left[2]; game_worldIn(G.home); memcpy(left, game_arLeft(), sizeof left); game_worldIn(nullptr); q[Rec::land] = left[0]; q[Rec::undrawn] = left[1]; } }
 #endif
+    HOLDS = sg_native_making() && (r.state == 1 || runWarm() || (G.home == nullptr && G.halls && G.whole <= 2));
     f.out[0] = f.t; f.out[1] = G.hour; f.out[2] = G.eye[2]; return goes;
 }
 double gameShare() { return G.home || G.halls ? G.mine[2] : 1; }
+bool gameHolds() { return HOLDS; }
 bool gameWhole() { return ALL_THERE; }
 uint32_t gameIdle() { return G.home ? 0 : G.rests; }
 std::string gameSays() {
