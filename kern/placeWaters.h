@@ -10,6 +10,33 @@ namespace game {
 // into triangles; MURK: the depth the water is drawn with per metre of real depth (a city's pond is silty: its bed gone within a metre or two of the shore)
 namespace lakes { using namespace vil;
 static constexpr double STEP = 12, MOST = 1500, MURK = 3;
+// the lake's triangles: its outline's, cut ear by ear, and each point inside put into the one it lies in; and of each two with a side in common the other diagonal wherever that is the better one (Delaunay). (Ear cutting with the
+// points inside as holes left nine tenths of the water to long thin triangles, and the depth between their corners lay across it in dark bands: #1069)
+struct Even { const Pt* D; vil::Vec<u32> t; vil::Vec<i32> N, todo; // (three corners a triangle, all turned the same way; N: a side, from its corner to the next, as the other triangle has it, -1: none)
+  Even(const Pt* D_, u32 n) : D(D_), t(T, n * 6 + 64), N(T, n * 6 + 64), todo(T, 256) {}
+  static i32 next(i32 s) { return s / 3 * 3 + (s + 1) % 3; }
+  static double turn(const Pt& A, const Pt& B, const Pt& C) { return (B.z - A.z) * (C.x - A.x) - (B.x - A.x) * (C.z - A.z); }
+  void join(i32 s, i32 r) { N.p[s] = r; if (r >= 0) N.p[r] = s; }
+  void outline(const vil::Vec<u32>& tr) {
+    double way = 0; for (u32 k = 0; k + 2 < tr.n; k += 3) way += turn(D[tr.p[k]], D[tr.p[k + 1]], D[tr.p[k + 2]]); for (u32 k = 0; k + 2 < tr.n; k += 3) { t.push(tr.p[k]); t.push(tr.p[k + (way > 0 ? 1 : 2)]); t.push(tr.p[k + (way > 0 ? 2 : 1)]); }
+    struct Side { u32 a, b; i32 at; }; const i32 n = (i32)t.n; u32 cap = 16; while (cap < (u32)n * 2) cap *= 2; Side* H = mk<Side>(T, cap); for (u32 k = 0; k < cap; k++) H[k].at = -1;
+    for (i32 s = 0; s < n; s++) { const u32 a = t.p[s], b = t.p[next(s)]; N.push(-1); u32 h = ((a < b ? a : b) * 2654435761u ^ (a < b ? b : a) * 40503u) & (cap - 1); while (H[h].at >= 0 && !(H[h].a == b && H[h].b == a)) h = (h + 1) & (cap - 1);
+      if (H[h].at < 0) H[h] = {a, b, s}; else if (N.p[H[h].at] < 0) { join(s, H[h].at); todo.push(s); } }
+    settle();
+  }
+  void settle() {
+    for (i32 most = (i32)t.n * 40; todo.n && most > 0; most--) { const i32 s = todo.p[--todo.n], r = N.p[s]; if (r < 0) continue; const i32 s1 = next(s), s2 = next(s1), r1 = next(r), r2 = next(r1); const u32 a = t.p[s], b = t.p[s1], c = t.p[s2], d = t.p[r2]; /* (a to b in common: c on one side of it, d on the other) */
+      if (!(turn(D[c], D[a], D[d]) > 1e-6 && turn(D[d], D[b], D[c]) > 1e-6)) continue; const auto wide = [&](u32 p) { const double ux = D[a].x - D[p].x, uz = D[a].z - D[p].z, vx = D[b].x - D[p].x, vz = D[b].z - D[p].z; return (ux * vx + uz * vz) / hi(1e-9, ab(ux * vz - uz * vx)); }; /* (the angle at p, its cotangent) */
+      if (wide(c) + wide(d) > -1e-6) continue; const i32 bc = N.p[s1], ad = N.p[r1]; t.p[s1] = d; t.p[r1] = c; join(s, ad); join(r, bc); join(s1, r1); todo.push(s); todo.push(r); todo.push(s2); todo.push(r2); } // (a d c; b c d)
+    todo.n = 0;
+  }
+  bool holds(i32 k, const Pt& q, int& out) const { double least = -1e-9; out = -1; for (int e = 0; e < 3; e++) { const double v = turn(D[t.p[k * 3 + e]], D[t.p[k * 3 + (e + 1) % 3]], q); if (v < least) { least = v; out = e; } } return out < 0; }
+  i32 near = 0;
+  void put(u32 q) { const Pt& Q = D[q]; i32 k = near, n = (i32)t.n / 3; int e; bool in = false; if (!n) return;
+    for (int step = 0; step < 400; step++) { if ((in = holds(k, Q, e))) break; const i32 r = N.p[k * 3 + e]; if (r < 0) break; k = r / 3; } if (!in) for (k = 0; k < n; k++) if ((in = holds(k, Q, e))) break; if (!in) return; // (walked to from the last one; round a bay that fails)
+    const i32 s = k * 3; const u32 a = t.p[s], b = t.p[s + 1], c = t.p[s + 2]; const i32 nb = N.p[s + 1], nc = N.p[s + 2], o = (i32)t.n; const u32 more[6] = {b, c, q, c, a, q}; for (const u32 v : more) { t.push(v); N.push(-1); } t.p[s + 2] = q; // (a b q; b c q; c a q)
+    join(o, nb); join(o + 3, nc); join(s + 1, o + 2); join(o + 1, o + 5); join(o + 4, s + 2); todo.push(s); todo.push(o); todo.push(o + 3); settle(); near = k; }
+};
 static void cut(const Pt* R, int m, Row<double>& P, Row<u32>& I) {
   T.reset(); const int o = P.n / 2; if (m > 2 && R[0].x == R[m - 1].x && R[0].z == R[m - 1].z) m--; if (m < 3) return;
   double x0 = INF, z0 = INF, x1 = -INF, z1 = -INF; for (int k = 0; k < m; k++) { x0 = lo(x0, R[k].x); x1 = hi(x1, R[k].x); z0 = lo(z0, R[k].z); z1 = hi(z1, R[k].z); P.push(R[k].x); P.push(R[k].z); }
@@ -20,8 +47,7 @@ static void cut(const Pt* R, int m, Row<double>& P, Row<u32>& I) {
       for (int k = 0; k < ne; k++) { const int i = E[k]; const Pt &a = R[i ? i - 1 : m - 1], &b = R[i]; const double ax = a.x - x, az = a.z - z, bx = b.x - x, bz = b.z - z; if ((ax > r && bx > r) || (ax < -r && bx < -r)) continue;
         const double dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz, t = hi(0, lo(1, -(ax * dx + az * dz) / (L ? L : 1))), u = ax + dx * t, v = az + dz * t; if (u * u + v * v <= r * r) { in = false; break; } }
       if (in) { P.push(x); P.push(z); } } }
-  const int all = P.n / 2 - o; int* h = mk<int>(T, all - m + 2); for (int k = 0; k <= all - m + 1; k++) h[k] = k ? m + k - 1 : 0; const Pt* D = (const Pt*)P.p + o; vil::Vec<u32> tr(T, 256); earcut(D, h, all - m + 1, tr); /* (a point inside: a hole of one) */
-  for (u32 k = 0; k + 2 < tr.n; k += 3) { const u32 a = tr[k], b = tr[k + 1], c = tr[k + 2]; const bool up = (D[b].z - D[a].z) * (D[c].x - D[a].x) - (D[b].x - D[a].x) * (D[c].z - D[a].z) > 0; I.push(o + a); I.push(o + (up ? b : c)); I.push(o + (up ? c : b)); }
+  const int all = P.n / 2 - o, two[2] = {0, m}; const Pt* D = (const Pt*)P.p + o; vil::Vec<u32> tr(T, 256); earcut(D, two, 1, tr); Even E2(D, (u32)all); E2.outline(tr); for (int k = m; k < all; k++) E2.put((u32)k); for (u32 k = 0; k < E2.t.n; k++) I.push(o + E2.t.p[k]);
 }
 }
 // each as what draws it reads it (waters.h Spilt, Sea; stood.h Given; sited.h), there as long as the World is. wet: the rivers and streams, the falls; at: ten numbers a fall that was found (spill.h fall);

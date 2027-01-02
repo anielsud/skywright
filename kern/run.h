@@ -33,7 +33,7 @@ struct Govern {
     if (slowT > OVER_S) {
       if (raised == raised && now - raised < REGRET) wait = lo(WAIT, wait * 2); raised = __builtin_nan("");
       if (s > least + 0.005) s = hi(least, lo(s - 0.04, s * __builtin_sqrt(due_ * AIM / took))); else if (!manual && l < 3 && slowT > SLOW_S) l++; else return false;
-    } else if (fastT > wait && (s < 1 || l > 0)) { if (raised == raised && now - raised >= REGRET) wait = hi(ROOM_S, wait / 2); /* (the last one held) */ if (l > 0) l--; else s = lo(1, s + 0.08); raised = now; } else return false;
+    } else if (fastT > wait && (s < 1 || l > 0)) { if (raised == raised && now - raised >= REGRET) wait = hi(ROOM_S, wait / 2); /* (the last one held) */ if (l > 0 && s >= 0.9) l--; else if (s < 1) s = lo(1, s + 0.08); else l--; /* (the size first: what was given up for it at the smallest size didn't fit there, and the shadows came on for 2 s in every 30, #1069) */ raised = now; } else return false;
     took *= s * s / (scale * scale); ema = lo(ema, due_); scale = s; level = l; slowT = fastT = 0; lastChange = now; return true;
   }
   void begin() { tells = false; took = held = __builtin_nan(""); scale = there[0] = 1; level = there[1] = 0; ema = 16.7; fps = 60; slowT = fastT = lastChange = 0; wait = FAST_S; raised = __builtin_nan(""); }
