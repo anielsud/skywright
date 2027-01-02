@@ -17,7 +17,7 @@ EX(arOf) const double* arOf() {
   const double v[14] = {p(M.grown), p(M.outer), M.outer ? M.outer->T : 0, M.outer ? (double)M.outer->R : 0, M.outer ? p(nature::ouWater(M.outer)) : 0, L[0], L[1], L[4], L[5], M.towns && !M.sky_ ? p(M.towns->H) : 0, M.towns ? game::Towns::VIEW[M.tier] : 0, (double)M.tier, p(M.bed), 0}; memcpy(o, v, sizeof v); return o;
 }
 // what of the land past the core is still to be made: its tiles, twice (kern/outer.h left), and the squares that nothing draws until then
-EX(arLeft) const int* arLeft() { static int o[2]; o[0] = o[1] = 0; if (thePlace->making) if (const nature::Outer* O = game::theMaking().outer) { o[0] = O->left(); o[1] = O->holes(); } return o; }
+EX(arLeft) const int* arLeft() { static int o[3]; o[0] = o[1] = o[2] = 0; if (thePlace->making) { game::Making& M = game::theMaking(); if (const nature::Outer* O = M.outer) { o[0] = O->left(); o[1] = O->holes(); } if (M.grown && M.grown->F) o[2] = M.grown->F->G->left(1e9); } return o; } // (o[2]: cells of trees still to be made)
 // (L, f: 0, made and not drawn: tests)
 EX(arTile) int arTile(game::Ground* L, double x, double z) {
   using namespace game; Rounds& A = rounds(); Making& M = theMaking(); nature::Outer* O = M.outer; if (!O) return 0; nature::InLand s;
