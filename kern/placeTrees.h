@@ -130,6 +130,16 @@ static bool lateFile(u32 id, int state, u8* b, u32 n) {
 }
 
 // those of a cell's trees (D: n of them, flora.h take) that would stand in a house of the map's, or grow through its wall: scale 0. size: a variant's crown, 0 a stone. -> how many. (A city's are kept to its parks and streets)
+// trees in a lake above the place's water level (that the planting knows: woods.h wl): told by the lakes' outlines (#1090)
+static int flora::lakeRoom(float* D, int n) {
+  if (!thePlace->making || WDS.parks || !n) return 0; const nature::PlaceData* P = theMaking().data; if (!P) return 0; const nature::Lines& L = P->lakes; double b[4] = {1e9, 1e9, -1e9, -1e9}; int out = 0;
+  for (int q = 0; q < n; q++) { const float* o = D + q * woods::STRIDE; b[0] = lo(b[0], o[0]); b[1] = lo(b[1], o[2]); b[2] = hi(b[2], o[0]); b[3] = hi(b[3], o[2]); }
+  for (int l = 0, i = 0; l < L.end.n; i = L.end.p[l++]) {
+    const double *p = L.d.p + i + 1, *e = L.d.p + L.end.p[l]; double c[4] = {1e9, 1e9, -1e9, -1e9}; for (const double* v = p; v + 1 < e; v += 2) { c[0] = lo(c[0], v[0]); c[1] = lo(c[1], v[1]); c[2] = hi(c[2], v[0]); c[3] = hi(c[3], v[1]); } if (c[0] > b[2] || c[2] < b[0] || c[1] > b[3] || c[3] < b[1]) continue;
+    for (int q = 0; q < n; q++) { float* o = D + q * woods::STRIDE; if (o[3] == 0) continue; bool in = false; for (const double *v = p, *w = e - 2; v + 1 < e; w = v, v += 2) if ((v[1] > o[2]) != (w[1] > o[2]) && o[0] < (w[0] - v[0]) * (o[2] - v[1]) / (w[1] - v[1]) + v[0]) in = !in; if (in) { o[3] = 0; out++; } }
+  }
+  return out;
+}
 static int flora::houseRoom(float* D, int n, const float* size) {
   if (!thePlace->making || WDS.parks) return 0; nature::PlaceData* P = theMaking().data; if (!P || P->houses.n() < 1) return 0; if (!P->houses.near.n) { nature::InLand home; P->houses.sortOut(); }
   int out = 0; for (float* p = D; n--; p += woods::STRIDE) if (p[3] != 0 && P->houses.close(p[0], p[2], lo(nature::Houses::CLOSE - 1, 0.5 + 0.4 * size[(int)p[4] * 2] * ab((double)p[3])))) { p[3] = 0; out++; } return out;
