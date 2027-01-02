@@ -144,3 +144,12 @@ Every quality. The ground cover: [medium-content.md](medium-content.md).
   heading 30 at 17.5 h 77 and 27%, the valley from above (heading 180, dist 300) 32 and 1%, at 18 h 61 and 14% (after: with the trees of #1058).
 - **An airfield's grass is blades near by and nothing past them** (#1032): the painted strips, a hand high on mown ground, are stars from above. The Canyon's tufts stay. Its colour is the photograph's as
   stored, which has the airfield painted in already: don't tint it again.
+
+## Soft edges, and no dots of ground (#1060)
+- A leaf's edge covers as many of a pixel's samples as it has of the pixel (`alphaToCoverage`), at Low and Medium, which draw with four samples. Filament makes the coverage itself: `(alpha - maskThreshold) / fwidth(alpha) + 0.5`, and throws away what is below the threshold, so the threshold is 0.02 and the shaders hand it `alpha - 0.48`. High and Ultra have one sample a pixel and smooth afterwards: their cut is the plain one (`rough.x` 0 in `octimp_low`, the `SG_SHADOW` twins of `veg_low`).
+- Trap: never let `fwidth` see per-pixel noise. Where a picture goes from one view to the next its outline is made of dots, and there it is the plain cut; softened, every such tree had a dark halo.
+- Model and picture must fade by the same distance. The picture went by the tree's middle and the model by its foot, so from above some dots belonged to neither and the ground showed through.
+
+## How soon the trees are there (#1073)
+- On the website a job goes to the workers once a frame, so cells a job x jobs at once (`BATCH`, `JOBS`, `kern/flora.h`) is what sets the pace: 16 x 2 took 7 s round Lauterbrunnen (7,800 cells), 32 x 3 takes 4, with no slower frames on an M1 Pro. A `Job` holds 32 cells: more wrote past its end and no tree came at all.
+- In flight the website keeps up: at 300 m/s rarely more than 60 cells behind, for a second.
